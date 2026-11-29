@@ -28,6 +28,8 @@ import type { Engagement } from "#/lib/engagement";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
 import type { PersonDetail, ResultPerson } from "#/search/result";
+import { touchesFor } from "#/server/person-touches";
+import { sourcesFor } from "./resume-files";
 
 /** 数据页那张表的一行。 */
 export type PersonRow = Pick<
@@ -132,16 +134,8 @@ export type SegmentView = Pick<
 
 export type PersonProfile = PersonDetail["person"];
 
-type PersonData = {
-	person: PersonProfile;
-	segments: SegmentView[];
-};
-
-/** 两个详情入口共用可见名片。人员编号优先，可见的工号也能定位到同一份档案。 */
-async function profileFor(
-	store: Pick<DbExecutor, "select">,
-	reference: string,
-) {
+/** 详情在同一快照内读取名片、简历版本和联系流水。优先按人员编号定位，其次按可见的工号定位。 */
+async function profileFor(store: DbExecutor, reference: string) {
 	const [person] = await store
 		.select({
 			personId: personCard.personId,
@@ -173,18 +167,18 @@ async function profileFor(
 		)
 		.orderBy(desc(eq(personCard.personId, reference)))
 		.limit(1);
-	return person ?? null;
+	if (!person) return null;
+	const sources = await sourcesFor(store, person.personId);
+	const touches = await touchesFor(store, person.personId);
+	return { person, sources, touches };
 }
 
 /** `scope` 看得到的一个人的档案和每一段；看不到和没有这个人一样是 null。 */
-export async function personData(
-	scope: Scope,
-	reference: string,
-): Promise<PersonData | null> {
+export async function personData(scope: Scope, reference: string) {
 	return withReadSnapshot(scope, async (client) => {
 		const { version } = await deriveStandard(client);
-		const person = await profileFor(drizzle(client), reference);
-		if (!person) return null;
+		const profile = await profileFor(drizzle(client), reference);
+		if (!profile) return null;
 
 		const { rows } = await client.query<
 			Omit<SegmentView, "skills"> & { skills: SegmentView["skills"] | null }
@@ -200,10 +194,10 @@ export async function personData(
 		 from experience x
 		 where x.person_id = $1
 		 order by x.start_date, x.id`,
-			[person.personId, version],
+			[profile.person.personId, version],
 		);
 		return {
-			person,
+			...profile,
 			segments: rows.map((row) => ({
 				...row,
 				skills: row.skills ?? [],
@@ -216,13 +210,10 @@ export async function personData(
  * 单人详情只读取展示所需的字段，存储身份与解析状态留在服务端。`scope` 看不到的人和没有
  * 这个人一样是 null。
  */
-export function personDetail(
-	scope: Scope,
-	reference: string,
-): Promise<PersonDetail | null> {
+export function personDetail(scope: Scope, reference: string) {
 	return withCorpusSnapshot(scope, async (store) => {
-		const person = await profileFor(store, reference);
-		if (!person) return null;
+		const profile = await profileFor(store, reference);
+		if (!profile) return null;
 		const timeline = await store
 			.select({
 				id: experience.id,
@@ -253,8 +244,8 @@ export function personDetail(
 			.from(experience)
 			.leftJoin(companyAlias, eq(companyAlias.rawName, experience.company))
 			.leftJoin(company, eq(company.name, companyAlias.company))
-			.where(eq(experience.personId, person.personId))
+			.where(eq(experience.personId, profile.person.personId))
 			.orderBy(asc(experience.startDate), asc(experience.id));
-		return { person, timeline };
+		return { ...profile, timeline } satisfies PersonDetail;
 	});
 }

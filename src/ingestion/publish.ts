@@ -7,10 +7,10 @@ import { phrasesOf } from "#/corpus/route-texts";
 import { asReader, authorizedPool } from "#/db/snapshot";
 import { contactKeys } from "#/identity/contacts";
 import { exactPersonId, matches } from "#/identity/match";
+import { appendTouch } from "#/server/person-touches";
 import type { Decision } from "./decision";
 import { periods, type Resume, resumeSchema, sanitized } from "./resume";
 import type { Touch } from "./touch";
-import { appendTouch } from "./touch-store";
 
 export type ImportRow = {
 	id: string;

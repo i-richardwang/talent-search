@@ -1,8 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { decisionSchema } from "#/ingestion/decision";
-import { touchSchema } from "#/ingestion/touch";
-import { addTouch, changeTouch } from "#/ingestion/touch-store";
+import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
+import { addTouch, changeTouch } from "#/server/person-touches";
 import { organizations } from "./accounts";
 import { administrator, authenticated } from "./auth-functions";
 import { wakeIngestionJob } from "./jobs";
@@ -83,16 +83,12 @@ export const addResume = createServerFn({ method: "POST" })
 			file.size > 20 * 1024 * 1024
 		)
 			throw new Error("请选择 20 MB 以内的 PDF 文件");
-		const touch = ["touched", "notes", "intent", "nextFollowUp"].some((k) =>
-			String(input.get(k) ?? "").trim(),
-		)
-			? touchSchema.parse({
-					intent: input.get("intent") || null,
-					nextFollowUp: input.get("nextFollowUp") || null,
-					touched: input.get("touched") || null,
-					notes: input.get("notes") ?? "",
-				})
-			: null;
+		const touch = optionalTouchSchema.parse({
+			intent: input.get("intent") || null,
+			nextFollowUp: input.get("nextFollowUp") || null,
+			touched: input.get("touched") || null,
+			notes: input.get("notes") ?? "",
+		});
 		return { file, pool, touch };
 	})
 	.handler(async ({ context, data }) => {

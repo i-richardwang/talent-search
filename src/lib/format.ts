@@ -5,6 +5,16 @@ export function dots(...parts: (string | null | undefined)[]) {
 	return parts.filter(Boolean).join(" · ");
 }
 
+export function touchSummary(person: {
+	touchIntent: string;
+	lastTouchedAt: string | null;
+}) {
+	return dots(
+		person.touchIntent,
+		person.lastTouchedAt && `最近联系 ${person.lastTouchedAt}`,
+	);
+}
+
 export function positionLabel(e: {
 	talentType: string;
 	recentCompany: string;
@@ -16,14 +26,16 @@ export function positionLabel(e: {
 	curLevel: string;
 }) {
 	if (e.talentType === "外部候选人")
-		return dots(
-			e.talentType,
-			e.recentCompany,
-			e.recentTitle,
-			e.touchIntent,
-			e.lastTouchedAt && `最近联系 ${e.lastTouchedAt}`,
-		);
+		return dots(e.talentType, e.recentCompany, e.recentTitle, touchSummary(e));
 	return dots(e.curDept, e.curTitle, e.curLevel);
+}
+
+export function localDate(now: Date) {
+	return [
+		now.getFullYear(),
+		String(now.getMonth() + 1).padStart(2, "0"),
+		String(now.getDate()).padStart(2, "0"),
+	].join("-");
 }
 
 export function period(start: string, end: string | null) {

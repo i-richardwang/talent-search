@@ -6,7 +6,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { Scope } from "#/db/snapshot";
-import { touchesFor } from "#/ingestion/touch-store";
 import { tableQuery } from "#/lib/paging";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
 import { validateCommit } from "#/search/commit-input";
@@ -21,7 +20,6 @@ import { canExport, listPeople, personData, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
 import { type JobKind, requestJob } from "./jobs";
 import { understandingConfigured } from "./llm";
-import { sourcesFor } from "./resume-files";
 import { reviewJudge } from "./review";
 import {
 	taskLog as runLog,
@@ -87,12 +85,8 @@ async function viewed<T extends { person: { personId: string } }>(
 	const scope = { account: viewer.id };
 	const detail = await load(scope, personId);
 	if (!detail) return null;
-	const [sources, touches] = await Promise.all([
-		sourcesFor(viewer.id, detail.person.personId),
-		touchesFor(viewer.id, detail.person.personId),
-	]);
 	await recordView(viewer.id, detail.person.personId);
-	return { ...detail, sources, touches };
+	return detail;
 }
 
 /** 单人详情的显示属性与经历时间线。 */

@@ -8,7 +8,7 @@ import { EDUCATION_LADDER } from "#/corpus/contract";
 import type { IdentityCandidate } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
 import type { Resume } from "#/ingestion/resume";
-import { hasTouch, type Touch, touchSchema } from "#/ingestion/touch";
+import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
 
 const blank: Resume = {
 	name: "",
@@ -41,9 +41,7 @@ export function ResumeReview({
 			value,
 		})),
 	);
-	const pendingTouch = hasTouch(touch) ? touch : null;
-	const invalidTouch =
-		pendingTouch !== null && !touchSchema.safeParse(pendingTouch).success;
+	const contact = optionalTouchSchema.safeParse(touch);
 	const draft: Resume = {
 		...profile,
 		experiences: jobs.map((job) => job.value),
@@ -177,14 +175,18 @@ export function ResumeReview({
 				>
 					添加经历
 				</Button>
-				<TouchFields value={touch} onChange={setTouch} />
+				<TouchFields
+					error={contact.error?.issues[0]?.message}
+					value={touch}
+					onChange={setTouch}
+				/>
 				<Button
-					disabled={invalidTouch}
+					disabled={!contact.success}
 					onClick={() =>
 						onDecision({
 							action: "new",
 							draft,
-							touch: pendingTouch,
+							touch: contact.data,
 						})
 					}
 				>
@@ -202,13 +204,13 @@ export function ResumeReview({
 							</p>
 						))}
 						<Button
-							disabled={invalidTouch}
+							disabled={!contact.success}
 							onClick={() =>
 								onDecision({
 									action: "link",
 									personId: m.personId,
 									draft,
-									touch: pendingTouch,
+									touch: contact.data,
 								})
 							}
 						>

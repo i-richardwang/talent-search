@@ -20,9 +20,9 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { EDUCATION_LADDER } from "#/corpus/contract";
+import { TOUCH_DAY, TOUCH_ORDER } from "#/db/touch-order";
 import type { Resume } from "#/ingestion/resume";
 import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
-import { TOUCH_DAY, TOUCH_ORDER } from "#/ingestion/touch-order";
 import { AUDIT_ACTIONS } from "#/lib/audit";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { ORG_SEPARATOR } from "#/lib/org";

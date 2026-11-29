@@ -3,7 +3,7 @@ import { prunePhrases } from "#/corpus/phrases";
 import { corpusTransaction } from "#/corpus/session";
 import { pool } from "#/db";
 import { authorizedPool, withReadSnapshot } from "#/db/snapshot";
-import { TOUCH_ORDER } from "#/ingestion/touch-order";
+import { TOUCH_ORDER } from "#/db/touch-order";
 import { orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 
@@ -130,12 +130,14 @@ export async function poolBoard(
 				name: string;
 				company: string;
 				title: string;
-				touched: string | null;
-				intent: string;
-				nextFollowUp: string | null;
-				notes: string;
+				lastTouchedAt: string | null;
+				touchIntent: string;
+				nextFollowUpAt: string | null;
+				latestNotes: string;
 			}>(
-				`select m.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,p.last_touched_at::text as touched,p.touch_intent as intent,p.next_follow_up_at::text as "nextFollowUp",coalesce(last.notes,'') as notes
+				`select m.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,
+	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
+	p.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
  from pool_member m join person_card p using(person_id)
  left join lateral (
    select t.notes from person_touch t where t.person_id=m.person_id and t.notes<>''

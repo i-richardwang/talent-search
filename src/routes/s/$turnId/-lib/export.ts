@@ -1,3 +1,4 @@
+import { localDate } from "#/lib/format";
 import type { Pick } from "./picks";
 
 /** 名单与匹配证据的唯一导出列定义，导出对话框共用这些名字。 */
@@ -37,12 +38,7 @@ export async function exportWorkbook(
 }
 
 export function exportName(now = new Date()) {
-	const day = [
-		now.getFullYear(),
-		String(now.getMonth() + 1).padStart(2, "0"),
-		String(now.getDate()).padStart(2, "0"),
-	].join("-");
-	return `人才搜索-${day}.xlsx`;
+	return `人才搜索-${localDate(now)}.xlsx`;
 }
 
 export function download(name: string, file: Blob) {

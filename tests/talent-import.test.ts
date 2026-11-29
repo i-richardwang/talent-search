@@ -3,6 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/ingestion/resume";
 import { answerResume, ORG, OWNER, openSearch, seed, setup } from "./fixture";
 
@@ -17,11 +18,20 @@ const { pool } = await import("#/db");
 const { search } = await import("#/search/search");
 const { withReadSnapshot } = await import("#/db/snapshot");
 const api = await import("#/server/talent-import");
-const touchStore = await import("#/ingestion/touch-store");
+const touchStore = await import("#/server/person-touches");
 const pools = await import("#/server/talent-pools");
 const originals = await import("#/server/resume-files");
 const { runTask } = await import("#/server/tasks");
 const { files } = await import("#/storage/files");
+
+const visibleSources = (user: string, person: string) =>
+	withReadSnapshot({ account: user }, (c) =>
+		originals.sourcesFor(drizzle(c), person),
+	);
+const visibleTouches = (user: string, person: string) =>
+	withReadSnapshot({ account: user }, (c) =>
+		touchStore.touchesFor(drizzle(c), person),
+	);
 
 function pdf(text: string | string[], imageOnly = false) {
 	const pages = typeof text === "string" ? [text] : text;
@@ -300,7 +310,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	const first = await ingest("Synthetic resume", draft);
 	assert.equal(first.status, "added", first.message);
 	assert.ok(first.person_id);
-	const sources = await originals.sourcesFor("limited", first.person_id);
+	const sources = await visibleSources("limited", first.person_id);
 	assert.equal(sources.length, 1);
 	const src = sources[0];
 	assert.ok(src);
@@ -352,10 +362,8 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		touched: "2024-04-05",
 		notes: "合成接触记录",
 	});
-	const savedTouch = (
-		await touchStore.touchesFor("limited", first.person_id)
-	)[0];
-	assert.equal(savedTouch?.touched, "2024-04-05");
+	const savedTouch = (await visibleTouches("limited", first.person_id))[0];
+	assert.equal(savedTouch?.touch.touched, "2024-04-05");
 	assert.ok(savedTouch);
 	assert.equal(savedTouch.canEdit, false);
 	await assert.rejects(touchStore.changeTouch("limited", savedTouch.id, null));
@@ -487,7 +495,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 			notes: "联系",
 		}),
 	);
-	const employeeHistory = await touchStore.touchesFor(OWNER, "internal-test");
+	const employeeHistory = await visibleTouches(OWNER, "internal-test");
 	assert.equal(employeeHistory.length, 1);
 	assert.equal(employeeHistory[0]?.canEdit, false);
 	const employeeCard = await withReadSnapshot({ account: OWNER }, (c) =>
@@ -515,11 +523,8 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		touched: null,
 		notes: "受限记录",
 	});
-	assert.deepEqual(
-		await touchStore.touchesFor("limited", restricted.person_id),
-		[],
-	);
-	const [privateFile] = await originals.sourcesFor(OWNER, restricted.person_id);
+	assert.deepEqual(await visibleTouches("limited", restricted.person_id), []);
+	const [privateFile] = await visibleSources(OWNER, restricted.person_id);
 	assert.ok(privateFile);
 	assert.equal(
 		(await originals.resumeResponse("limited", privateFile.id, false)).status,
@@ -587,14 +592,8 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	await api.decideImport("limited", blocked.id, { action: "cancel" });
 	const sync = await runTask("sync", { wait: true });
 	assert.equal(sync?.failure, null);
-	assert.equal(
-		(await originals.sourcesFor("limited", first.person_id)).length,
-		2,
-	);
-	assert.equal(
-		(await originals.sourcesFor("limited", "internal-test")).length,
-		1,
-	);
+	assert.equal((await visibleSources("limited", first.person_id)).length, 2);
+	assert.equal((await visibleSources("limited", "internal-test")).length, 1);
 	await pool.query("update auth_user set role='admin' where id=$1", [OWNER]);
 	await pools.setTalentPool(OWNER, {
 		id: "nested",
@@ -655,10 +654,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 			).rows[0].person_id,
 			restricted.person_id,
 		);
-		assert.equal(
-			(await originals.sourcesFor(OWNER, restricted.person_id)).length,
-			1,
-		);
+		assert.equal((await visibleSources(OWNER, restricted.person_id)).length, 1);
 		const valid = await readFile(employeesFile, "utf8");
 		const linkedRow = `${sample.join(",")},${restricted.person_id}`;
 		const conflicting = linkedRow.replace("SYN-JOIN", "SYN-OTHER");
@@ -715,13 +711,10 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		touched: null,
 		notes: "跨池记录",
 	});
-	const sharedHistory = await touchStore.touchesFor(OWNER, first.person_id);
+	const sharedHistory = await visibleTouches(OWNER, first.person_id);
 	await pools.removeMember(OWNER, "external", first.person_id);
-	assert.deepEqual(
-		await touchStore.touchesFor(OWNER, first.person_id),
-		sharedHistory,
-	);
-	assert.deepEqual(await touchStore.touchesFor("limited", first.person_id), []);
+	assert.deepEqual(await visibleTouches(OWNER, first.person_id), sharedHistory);
+	assert.deepEqual(await visibleTouches("limited", first.person_id), []);
 	assert.equal(
 		(await originals.resumeResponse(OWNER, src.id, false)).status,
 		404,
@@ -818,7 +811,7 @@ test("人工选择独立入池优先于编辑后完全相同的姓名、联系�
 	assert.equal(ambiguous.status, "review");
 	await api.decideImport(OWNER, ambiguous.id, { action: "cancel" });
 	for (const person of [first.person_id, created.person_id]) {
-		assert.equal((await originals.sourcesFor(OWNER, person)).length, 1);
+		assert.equal((await visibleSources(OWNER, person)).length, 1);
 		assert.equal(
 			(
 				await pool.query(
@@ -905,7 +898,7 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 		pools.removeMember(reader, "external", first.person_id),
 		/录入者或管理员/,
 	);
-	let sources = await originals.sourcesFor(reader, first.person_id);
+	let sources = await visibleSources(reader, first.person_id);
 	assert.equal(sources.length, 2);
 	assert.deepEqual(sources[0]?.contacts, {
 		...original.contacts,
@@ -922,7 +915,7 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 			action: "link",
 			personId: first.person_id,
 		});
-		sources = await originals.sourcesFor(reader, first.person_id);
+		sources = await visibleSources(reader, first.person_id);
 		assert.equal(sources[0]?.filename, `Revision ${i}.pdf`);
 		assert.equal(sources.length, i + 2);
 		assert.deepEqual(sources[0]?.contacts, {
@@ -1236,16 +1229,16 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 		touch: revised,
 	});
 	assert.equal((await state(revision)).touch, null);
-	const sources = await originals.sourcesFor(author, person);
+	const sources = await visibleSources(author, person);
 	assert.equal(sources.length, 2);
 	assert.deepEqual(
 		sources.map((s) => s.latest),
 		[true, false],
 	);
-	const history = await touchStore.touchesFor(author, person);
+	const history = await visibleTouches(author, person);
 	assert.ok(history);
 	assert.deepEqual(
-		history.map(({ author, touched, notes, canEdit }) => ({
+		history.map(({ author, touch: { touched, notes }, canEdit }) => ({
 			author,
 			touched,
 			notes,
@@ -1280,7 +1273,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	await assert.rejects(
 		api.decideImport(peer, repeat, { action: "link", personId: person }),
 	);
-	const details = await touchStore.touchesFor(peer, person);
+	const details = await visibleTouches(peer, person);
 	assert.equal(details.length, 4);
 	const board = await pools.poolBoard(peer, {
 		pool: poolId,
@@ -1294,10 +1287,10 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 			name: resume.name,
 			company: job.company,
 			title: job.title,
-			touched: details[0]?.created,
-			intent: "已联系未明确",
-			nextFollowUp: null,
-			notes: "约定稍后联系",
+			lastTouchedAt: details[0]?.created,
+			touchIntent: "已联系未明确",
+			nextFollowUpAt: null,
+			latestNotes: "约定稍后联系",
 		},
 	]);
 	assert.equal(board.list.table.page, 1);
@@ -1361,9 +1354,9 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	await assert.rejects(
 		touchStore.changeTouch(admin, details[0]?.id ?? 0, null),
 	);
-	assert.deepEqual(await touchStore.touchesFor(admin, person), []);
+	assert.deepEqual(await visibleTouches(admin, person), []);
 	await pool.query("delete from account_scope where user_id=$1", [peer]);
-	assert.deepEqual(await originals.sourcesFor(peer, person), []);
+	assert.deepEqual(await visibleSources(peer, person), []);
 	assert.equal((await listPeople(scope, "海桥", 1)).total, 0);
 	assert.ok(
 		!(
@@ -1372,7 +1365,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	);
 	await assert.rejects(touchStore.addTouch(peer, person, firstTouch));
 	const peerEntry = details.find(
-		(t) => t.author === peer && t.notes === "约定稍后联系",
+		(t) => t.author === peer && t.touch.notes === "约定稍后联系",
 	);
 	assert.ok(peerEntry);
 	await assert.rejects(touchStore.changeTouch(peer, peerEntry.id, null));
@@ -1525,4 +1518,48 @@ test("联系时间分桶与求职状态按人计数，目录日期条件与名�
 		"p.touch_intent='开放可聊' and p.last_touched_at >= current_date-interval '30 days'",
 	);
 	assert.equal(recent.total, 1);
+});
+
+test("并发登记后，已有快照内的名片与流水仍对应同一时刻", async () => {
+	await pools.ensureDefaultPool();
+	const { person_id: person, status } = await ingest("touch snapshot", {
+		...draft,
+		name: "合成快照测试",
+		school: "快照学院",
+		contacts: { phone: "", wechat: "", email: "" },
+		experiences: [
+			{
+				title: "合成测试岗",
+				company: "快照公司",
+				description: "快照核对",
+				start: "2020-02",
+				end: "2023-01",
+			},
+		],
+	});
+	assert.equal(status, "added");
+	const scope = { account: OWNER };
+	await withReadSnapshot(scope, async (c) => {
+		const { rows } = await c.query(
+			"select touch_intent from person_card where person_id=$1",
+			[person],
+		);
+		assert.equal(rows[0]?.touch_intent, "未触达");
+		await touchStore.addTouch(OWNER, person, {
+			intent: "推进中",
+			touched: "2025-04-05",
+			notes: "确定意向",
+		});
+		assert.deepEqual(await touchStore.touchesFor(drizzle(c), person), []);
+	});
+	const { personData, personDetail } = await import("#/server/data");
+	for (const read of [personData, personDetail]) {
+		const detail = await read(scope, person);
+		assert.ok(detail);
+		assert.equal(detail.person.touchIntent, "推进中");
+		assert.equal(detail.touches.length, 1);
+		assert.equal(detail.touches[0]?.touch.intent, detail.person.touchIntent);
+		assert.equal(detail.touches[0]?.touch.touched, detail.person.lastTouchedAt);
+		assert.equal(detail.sources.length, 1);
+	}
 });

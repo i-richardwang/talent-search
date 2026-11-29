@@ -1,25 +1,19 @@
 import { useId } from "react";
 import { Input } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
-import {
-	hasTouch,
-	TOUCH_INTENTS,
-	type Touch,
-	touchSchema,
-} from "#/ingestion/touch";
+import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
 
 export const emptyTouch: Touch = { touched: null, notes: "" };
 export function TouchFields({
 	value,
 	onChange,
+	error,
 }: {
 	value: Touch;
+	error?: string;
 	onChange: (value: Touch) => void;
 }) {
 	const id = useId();
-	const error = hasTouch(value)
-		? touchSchema.safeParse(value).error
-		: undefined;
 	return (
 		<div className="grid gap-2 sm:grid-cols-2">
 			<label htmlFor={`${id}-date`}>
@@ -77,7 +71,7 @@ export function TouchFields({
 			</label>
 			{error && (
 				<p role="alert" className="sm:col-span-2">
-					{error.issues[0]?.message}
+					{error}
 				</p>
 			)}
 		</div>

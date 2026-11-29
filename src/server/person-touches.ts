@@ -1,12 +1,17 @@
 import "@tanstack/react-start/server-only";
+import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { corpusTransaction } from "#/corpus/session";
-import { asReader, withReadSnapshot } from "#/db/snapshot";
-import { type Touch, touchSchema } from "./touch";
-import { TOUCH_ORDER } from "./touch-order";
+import { asReader, type DbExecutor } from "#/db/snapshot";
+import { TOUCH_ORDER } from "#/db/touch-order";
+import { type Touch, touchSchema } from "#/ingestion/touch";
 
-const writablePerson = `select m.person_id from pool_member m where
+const CONTACTABLE_PEOPLE = `select m.person_id from pool_member m where
  not exists(select from visible_employment h where h.person_id=m.person_id)`;
+
+const ACTIVE_VIEWER_JOIN =
+	"join auth_user viewer on viewer.id=current_setting('talent.scope',true) and viewer.banned is not true";
+const CAN_EDIT = `(t.author_id=viewer.id or viewer.role='admin') and t.person_id in (${CONTACTABLE_PEOPLE})`;
 
 // 账号管理先锁账号再改组织范围、角色或停用状态；写入联系时保持同一授权直到提交。
 async function lockAccount(c: PoolClient, user: string) {
@@ -19,25 +24,27 @@ async function lockAccount(c: PoolClient, user: string) {
 export async function appendTouch(
 	c: PoolClient,
 	user: string,
-	person: string,
+	personId: string,
 	input: Touch,
 ) {
 	const t = touchSchema.parse(input);
 	await lockAccount(c, user);
 	const visible = await asReader(c, user, () =>
-		c.query(`select 1 from (${writablePerson}) p where person_id=$1`, [person]),
+		c.query(`select 1 from (${CONTACTABLE_PEOPLE}) p where person_id=$1`, [
+			personId,
+		]),
 	);
 	if (!visible.rowCount) return false;
 	await c.query(
 		`insert into person_touch(person_id,author_id,touched_at,intent,next_follow_up_at,notes)
 	values($1,$2,$3,$4,$5,$6)`,
-		[person, user, t.touched, t.intent, t.nextFollowUp, t.notes],
+		[personId, user, t.touched, t.intent, t.nextFollowUp, t.notes],
 	);
 	return true;
 }
-export function addTouch(user: string, person: string, touch: Touch) {
+export function addTouch(user: string, personId: string, touch: Touch) {
 	return corpusTransaction(async (c) => {
-		if (!(await appendTouch(c, user, person, touch)))
+		if (!(await appendTouch(c, user, personId, touch)))
 			throw new Error("找不到可登记联系的人才");
 	});
 }
@@ -46,9 +53,8 @@ export function changeTouch(user: string, id: number, input: Touch | null) {
 		await lockAccount(c, user);
 		const allowed = await asReader(c, user, () =>
 			c.query(
-				`select t.id from person_touch t join auth_user u on u.id=$1 and u.banned is not true
-			where t.id=$2 and (t.author_id=u.id or u.role='admin') and t.person_id in (${writablePerson})`,
-				[user, id],
+				`select t.id from person_touch t ${ACTIVE_VIEWER_JOIN} where t.id=$1 and ${CAN_EDIT}`,
+				[id],
 			),
 		);
 		if (!allowed.rowCount) throw new Error("找不到可修改的联系记录");
@@ -61,26 +67,22 @@ export function changeTouch(user: string, id: number, input: Touch | null) {
 		} else await c.query("delete from person_touch where id=$1", [id]);
 	});
 }
-export async function touchesFor(user: string, person: string) {
-	return withReadSnapshot(
-		{ account: user },
-		async (c) =>
-			(
-				await c.query<
-					Touch & {
-						id: number;
-						author: string;
-						created: string;
-						canEdit: boolean;
-					}
-				>(
-					`select t.id,coalesce(a.name,'历史记录（作者未登记）') as author,t.touched_at::text as touched,t.intent,
-			t.next_follow_up_at::text as "nextFollowUp",t.notes,(t.created_at at time zone 'UTC')::date::text as created,
-			(coalesce(t.author_id=$2,false) or coalesce(viewer.role='admin',false)) and t.person_id in (${writablePerson}) as "canEdit"
-		from person_touch t left join auth_user a on a.id=t.author_id join auth_user viewer on viewer.id=$2 and viewer.banned is not true
-		where t.person_id=$1 order by ${TOUCH_ORDER}`,
-					[person, user],
-				)
-			).rows,
-	);
+export type TouchEntry = {
+	id: number;
+	author: string;
+	created: string;
+	canEdit: boolean;
+	touch: Touch;
+};
+
+export async function touchesFor(store: DbExecutor, personId: string) {
+	const { rows } = await store.execute<TouchEntry>(sql`
+		select t.id, coalesce(a.name, '历史记录（作者未登记）') as author,
+			(t.created_at at time zone 'UTC')::date::text as created,
+			coalesce(${sql.raw(CAN_EDIT)},false) as "canEdit",
+			jsonb_build_object('touched',t.touched_at,'intent',t.intent,
+				'nextFollowUp',t.next_follow_up_at,'notes',t.notes) as touch
+		from person_touch t ${sql.raw(ACTIVE_VIEWER_JOIN)} left join auth_user a on a.id=t.author_id
+		where t.person_id=${personId} order by ${sql.raw(TOUCH_ORDER)}`);
+	return rows;
 }

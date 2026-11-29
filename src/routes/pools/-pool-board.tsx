@@ -198,16 +198,16 @@ export function PoolBoard({ board }: { board: Board }) {
 														{dots(m.company, m.title) || "—"}
 													</TableCell>
 													<TableCell cellLabel="求职状态">
-														{m.intent || "—"}
+														{m.touchIntent || "—"}
 													</TableCell>
 													<TableCell cellLabel="下次跟进日">
-														{m.nextFollowUp ?? "—"}
+														{m.nextFollowUpAt ?? "—"}
 													</TableCell>
 													<TableCell cellLabel="最近接触日期">
-														{m.touched ?? "—"}
+														{m.lastTouchedAt ?? "—"}
 													</TableCell>
 													<TableCell cellLabel="接触备注">
-														{m.notes || "—"}
+														{m.latestNotes || "—"}
 													</TableCell>
 												</TableRow>
 											);

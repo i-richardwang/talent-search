@@ -5,33 +5,29 @@ import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
 import { confirmModal } from "#/components/ui/modal";
 import { toast } from "#/components/ui/toast";
 import { type Touch, touchSchema } from "#/ingestion/touch";
+import { localDate } from "#/lib/format";
 import type { PersonDetail } from "#/search/result";
+import type { TouchEntry } from "#/server/person-touches";
 import { recordTouch, reviseTouch } from "#/server/talent-functions";
 import { emptyTouch, TouchFields } from "./touch-fields";
 
-type History = Awaited<
-	ReturnType<typeof import("#/ingestion/touch-store").touchesFor>
->;
 export function PersonTouches({
 	person,
 	items,
 }: {
 	person: PersonDetail["person"];
-	items: History;
+	items: TouchEntry[];
 }) {
 	const router = useRouter();
 	const panel = useId();
 	const [adding, setAdding] = useState(false);
-	if (!person.touchIntent && !items.length) return null;
+	const candidate = person.talentType === "外部候选人";
+	if (!candidate && !items.length) return null;
 	return (
 		<section className="grid gap-3">
-			<h3>触达状态与联系记录</h3>
-			{person.touchIntent && (
+			<h3>联系记录</h3>
+			{candidate && (
 				<>
-					<p>
-						{person.touchIntent} · 最近联系 {person.lastTouchedAt ?? "—"} ·
-						下次跟进 {person.nextFollowUpAt ?? "—"}
-					</p>
 					<CollapsibleTrigger
 						panelId={panel}
 						open={adding}
@@ -51,7 +47,7 @@ export function PersonTouches({
 				</>
 			)}
 			{items.map((entry) => (
-				<TouchEntry key={entry.id} entry={entry} />
+				<ContactRecord key={entry.id} entry={entry} />
 			))}
 		</section>
 	);
@@ -63,18 +59,25 @@ function TouchForm({
 	initial?: Touch;
 	save: (value: Touch) => Promise<void>;
 }) {
-	const fresh = () => ({
-		...emptyTouch,
-		touched: new Date().toLocaleDateString("sv-SE"),
-	});
-	const [value, setValue] = useState<Touch>(() => initial ?? fresh());
+	const [value, setValue] = useState<Touch>(
+		() =>
+			initial ?? {
+				...emptyTouch,
+				touched: localDate(new Date()),
+			},
+	);
+	const contact = touchSchema.safeParse(value);
 	const [saving, setSaving] = useState(false);
 	return (
 		<div className="grid gap-2">
-			<TouchFields value={value} onChange={setValue} />
+			<TouchFields
+				error={contact.error?.issues[0]?.message}
+				value={value}
+				onChange={setValue}
+			/>
 			<Button
 				size="small"
-				disabled={saving || !touchSchema.safeParse(value).success}
+				disabled={saving || !contact.success}
 				onClick={async () => {
 					try {
 						setSaving(true);
@@ -92,7 +95,8 @@ function TouchForm({
 		</div>
 	);
 }
-function TouchEntry({ entry }: { entry: History[number] }) {
+function ContactRecord({ entry }: { entry: TouchEntry }) {
+	const { touch } = entry;
 	const router = useRouter();
 	const [editing, setEditing] = useState(false);
 	async function revise(touch: Touch | null) {
@@ -104,11 +108,11 @@ function TouchEntry({ entry }: { entry: History[number] }) {
 		<article className="grid gap-1">
 			<p>
 				{entry.author} ·{" "}
-				{entry.touched ?? `接触日期未填，登记于 ${entry.created}`}
+				{touch.touched ?? `接触日期未填，登记于 ${entry.created}`}
 			</p>
-			{entry.intent && <p>求职状态 · {entry.intent}</p>}
-			{entry.nextFollowUp && <p>下次跟进 · {entry.nextFollowUp}</p>}
-			{entry.notes && <p className="whitespace-pre-wrap">{entry.notes}</p>}
+			{touch.intent && <p>求职状态 · {touch.intent}</p>}
+			{touch.nextFollowUp && <p>下次跟进 · {touch.nextFollowUp}</p>}
+			{touch.notes && <p className="whitespace-pre-wrap">{touch.notes}</p>}
 			{entry.canEdit && (
 				<div className="flex gap-2">
 					<Button size="small" onClick={() => setEditing(!editing)}>
@@ -136,17 +140,7 @@ function TouchEntry({ entry }: { entry: History[number] }) {
 					</Button>
 				</div>
 			)}
-			{editing && (
-				<TouchForm
-					initial={{
-						touched: entry.touched,
-						intent: entry.intent,
-						nextFollowUp: entry.nextFollowUp,
-						notes: entry.notes,
-					}}
-					save={revise}
-				/>
-			)}
+			{editing && <TouchForm initial={touch} save={revise} />}
 		</article>
 	);
 }

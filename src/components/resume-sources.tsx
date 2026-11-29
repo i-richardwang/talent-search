@@ -4,7 +4,6 @@ import { Button } from "#/components/ui/button";
 import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
 import { confirmModal } from "#/components/ui/modal";
 import { toast } from "#/components/ui/toast";
-
 import { dropMember } from "#/server/talent-functions";
 
 type Sources = Awaited<

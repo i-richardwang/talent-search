@@ -1,5 +1,5 @@
 import { DescriptionsItem } from "#/components/ui/descriptions";
-import { dots } from "#/lib/format";
+import { dots, touchSummary } from "#/lib/format";
 import type { PersonDetail } from "#/search/result";
 
 export function ExternalProfile({
@@ -16,10 +16,10 @@ export function ExternalProfile({
 				{person.recentTitle || "—"}
 			</DescriptionsItem>
 			<DescriptionsItem label="求职状态">
-				{dots(
-					person.touchIntent,
-					person.lastTouchedAt && `最近联系 ${person.lastTouchedAt}`,
-				)}
+				{touchSummary(person)}
+			</DescriptionsItem>
+			<DescriptionsItem label="下次跟进">
+				{person.nextFollowUpAt ?? "—"}
 			</DescriptionsItem>
 			<DescriptionsItem label="所属人才池">
 				{person.pools.join("、") || "—"}

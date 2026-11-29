@@ -25,11 +25,11 @@ drop view catalog.person, catalog.experience, catalog.rating, catalog.status,
 commit;
 ```
 
-随后运行 `bun run db:push` 重建视图与依赖的读取策略。遇到 `profile_original_per_pool_person` 的唯一约束提示，选择保留表数据（`No, add the constraint without truncating the table`）。重启应用后首次读取会装载 RLS 条件。切换连接前用授权账号与受限账号分别核对资料。
+按库中已有结构执行下一节适用的归档事务，空表同样保留已分配过的编号。随后运行一次 `bun run db:push` 重建视图与依赖的读取策略。遇到 `profile_original_per_pool_person` 的唯一约束提示，选择保留表数据（`No, add the constraint without truncating the table`）。重启应用后首次读取会装载 RLS 条件。切换连接前用授权账号与受限账号分别核对资料。
 
 ## 将按池登记的联系流水升级为按人共享
 
-在停写副本上，先归档旧表的每一行。归档保留池号以便核对。应用读取角色不能访问归档 schema。两个视图各自包含名片查询，均需重建。
+在停写副本上，先归档旧表的每一行和联系编号序列的位置。归档保留池号以便核对，新记录的编号接在旧序列之后，包括已经删除的记录占用过的编号。应用读取角色不能访问归档 schema。两个视图各自包含名片查询，均需重建。
 
 ```sql
 begin;
@@ -38,6 +38,10 @@ revoke all on schema touch_archive from public;
 do $$ begin
   if to_regclass('public.pool_touch') is not null then
     create table touch_archive.history as table public.pool_touch;
+    create table touch_archive.numbering as
+      select greatest(max(id), pg_sequence_last_value(
+        pg_get_serial_sequence('public.pool_touch','id')::regclass)) as last_id
+      from public.pool_touch;
     drop table public.pool_touch;
   end if;
 end $$;
@@ -55,6 +59,7 @@ create table touch_archive.history as
   select row_number() over (order by pool_id,person_id)::int as id,
          pool_id,person_id,null::text as author_id,touched_at,coalesce(notes,'') as notes,now() as created_at
   from public.pool_member where touched_at is not null or btrim(notes) <> '';
+create table touch_archive.numbering as select max(id) as last_id from touch_archive.history;
 alter table public.pool_member drop column touched_at, drop column notes;
 drop view if exists catalog.person, public.person_card;
 commit;
@@ -74,8 +79,8 @@ do $$ begin
                except select id,person_id,author_id,touched_at,notes,created_at from public.person_touch)
   then raise exception '联系记录回填不一致'; end if;
 end $$;
-select setval(pg_get_serial_sequence('public.person_touch','id'),coalesce(max(id),1),count(*)>0)
-  from public.person_touch;
+select setval(pg_get_serial_sequence('public.person_touch','id'),coalesce(last_id,1),last_id is not null)
+  from touch_archive.numbering;
 commit;
 ```
 
