@@ -7,7 +7,7 @@ import type { Plugin } from "vite";
  * 组件走自己的出错分支，不伪造任何数据。
  */
 
-const FUNCTIONS = /\/src\/server\/(?:auth-)?functions\.ts$/;
+const FUNCTIONS = /\/src\/server\/(?:(?:auth|talent)-)?functions\.ts$/;
 const PREFIX = "\0design-system-stub:";
 
 export function stubsPlugin(): Plugin {

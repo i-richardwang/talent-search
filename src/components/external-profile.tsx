@@ -1,5 +1,6 @@
 import { DescriptionsItem } from "#/components/ui/descriptions";
-import { dots, touchSummary } from "#/lib/format";
+import { Tag } from "#/components/ui/tag";
+import { dots } from "#/lib/format";
 import type { PersonDetail } from "#/search/result";
 
 export function ExternalProfile({
@@ -16,13 +17,34 @@ export function ExternalProfile({
 				{person.recentTitle || "—"}
 			</DescriptionsItem>
 			<DescriptionsItem label="求职状态">
-				{touchSummary(person)}
+				<span className="inline-flex flex-wrap items-center gap-2">
+					{person.touchIntent ? (
+						<Tag size="small">{person.touchIntent}</Tag>
+					) : (
+						"—"
+					)}
+					{person.lastTouchedAt && (
+						<span className="text-fg-secondary text-xs tabular-nums">
+							最近联系 {person.lastTouchedAt}
+						</span>
+					)}
+				</span>
 			</DescriptionsItem>
 			<DescriptionsItem label="下次跟进">
-				{person.nextFollowUpAt ?? "—"}
+				<span className="tabular-nums">{person.nextFollowUpAt ?? "—"}</span>
 			</DescriptionsItem>
 			<DescriptionsItem label="所属人才池">
-				{person.pools.join("、") || "—"}
+				{person.pools.length > 0 ? (
+					<span className="inline-flex flex-wrap gap-1.5">
+						{person.pools.map((pool) => (
+							<Tag key={pool} size="small" variant="outlined">
+								{pool}
+							</Tag>
+						))}
+					</span>
+				) : (
+					"—"
+				)}
 			</DescriptionsItem>
 			<DescriptionsItem label="学历">
 				{dots(person.educationLevel, person.school, person.schoolTier) || "—"}

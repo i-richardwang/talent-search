@@ -1,0 +1,106 @@
+.ui-upload {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	width: 100%;
+}
+
+.ui-upload-dragger {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	padding: 24px 16px;
+	border: 1px dashed var(--color-border);
+	border-radius: var(--radius-lg);
+	background: var(--color-fill-quaternary);
+	color: var(--color-fg);
+	text-align: center;
+	cursor: pointer;
+	transition:
+		background 150ms var(--ease-out),
+		border-color 150ms var(--ease-out),
+		box-shadow 150ms var(--ease-out);
+
+	&:hover:not(:disabled) {
+		border-color: var(--color-fg-tertiary);
+		background: var(--color-fill-tertiary);
+	}
+
+	@apply focus-ring;
+
+	&[data-dragging] {
+		border-color: var(--color-primary);
+		background: var(--color-primary-bg);
+	}
+
+	&:disabled {
+		cursor: not-allowed;
+		opacity: 0.6;
+	}
+}
+
+.ui-upload-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	margin-bottom: 2px;
+	color: var(--color-fg-tertiary);
+}
+
+.ui-upload-title {
+	font-size: var(--text-base);
+	font-weight: 500;
+	line-height: 1.5;
+	color: var(--color-fg);
+}
+
+.ui-upload-desc {
+	font-size: var(--text-xs);
+	line-height: 1.5;
+	color: var(--color-fg-tertiary);
+}
+
+.ui-upload-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ui-upload-item {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	min-height: 36px;
+	padding: 4px 8px 4px 10px;
+	border: 1px solid var(--color-border-secondary);
+	border-radius: var(--radius-md);
+	background: var(--color-container);
+	font-size: var(--text-sm);
+	color: var(--color-fg);
+}
+
+.ui-upload-item-icon {
+	flex: none;
+	color: var(--color-fg-tertiary);
+}
+
+.ui-upload-item-name {
+	min-width: 0;
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-upload-item-size {
+	flex: none;
+	font-size: var(--text-xs);
+	color: var(--color-fg-tertiary);
+	font-variant-numeric: tabular-nums;
+}

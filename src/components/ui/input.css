@@ -122,3 +122,15 @@
 	align-items: center;
 	color: var(--color-fg-tertiary);
 }
+
+.ui-textarea-root {
+	height: auto;
+	align-items: stretch;
+	padding-block: 8px;
+}
+
+.ui-textarea-input {
+	min-height: 4.5rem;
+	line-height: 1.5714;
+	resize: vertical;
+}

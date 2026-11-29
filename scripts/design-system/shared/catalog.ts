@@ -149,7 +149,8 @@ const CATALOG = [
 			component("tag", "标签", "Tag", { sizing: "tag" }),
 			component("avatar", "头像", "Avatar"),
 			component("hotkey", "快捷键", "Hotkey"),
-			component("input", "输入框", "Input", { sizing: "input" }),
+			component("input", "输入框", "Input · TextArea", { sizing: "input" }),
+			component("upload", "文件上传", "Upload"),
 			component("auto-complete", "自动补全", "AutoComplete", {
 				sizing: "input",
 			}),
@@ -300,6 +301,16 @@ const CATALOG = [
 				source: ["src/components/org-picker.tsx"],
 				title: "组织树",
 			},
+			{
+				name: "PersonTouches · ResumeSources",
+				slug: "talent-pool",
+				source: [
+					"src/components/person-touches.tsx",
+					"src/components/resume-sources.tsx",
+					"src/components/touch-fields.tsx",
+				],
+				title: "候选人与联系记录",
+			},
 		],
 		title: "业务组件",
 	},
@@ -346,6 +357,10 @@ const CATALOG = [
 				slug: "admin",
 				source: [
 					"src/routes/-components/admin-page.tsx",
+					"src/routes/pools/-pool-board.tsx",
+					"src/routes/pools/-resume-upload.tsx",
+					"src/routes/pools/-pool-settings.tsx",
+					"src/routes/pools/-resume-review.tsx",
 					"src/routes/tasks/-components/task-board.tsx",
 					"src/routes/audit/-components/audit-table.tsx",
 					"src/routes/accounts/-components/account-table.tsx",

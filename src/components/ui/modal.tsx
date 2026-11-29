@@ -101,6 +101,29 @@ export function ModalContent({
 	);
 }
 
+/** 弹窗表脚；配合 `flush` 正文传 `sticky` 可在长表单滚动时吸底贴边。 */
+export function ModalFooter({
+	children,
+	className,
+	sticky,
+}: {
+	children: ReactNode;
+	className?: string;
+	sticky?: boolean;
+}) {
+	return (
+		<div
+			className={cn(
+				"ui-modal-footer",
+				sticky && "ui-modal-footer-sticky",
+				className,
+			)}
+		>
+			{children}
+		</div>
+	);
+}
+
 function ModalClose() {
 	return (
 		<Dialog.Close aria-label="关闭" className="ui-modal-close">
@@ -115,6 +138,8 @@ interface ModalProps {
 	children: ReactNode;
 	/** 落在面板上，宽度由它给（`max-w-*`）。 */
 	className?: string;
+	/** 去掉正文内边距，给自带滚动与吸底栏的复合表单。 */
+	flush?: boolean;
 	/** 不要「取消 / 确定」表脚。 */
 	noFooter?: boolean;
 	okIcon?: LucideIcon;
@@ -133,6 +158,7 @@ export function Modal({
 	onCancel,
 	okText = "确定",
 	okIcon,
+	flush,
 	noFooter,
 	className,
 	afterClose,
@@ -162,9 +188,9 @@ export function Modal({
 						<ModalTitle>{title}</ModalTitle>
 						<ModalClose />
 					</div>
-					<ModalContent>{children}</ModalContent>
+					<ModalContent flush={flush}>{children}</ModalContent>
 					{!noFooter && (
-						<div className="ui-modal-footer">
+						<ModalFooter>
 							<Button onClick={onCancel}>取消</Button>
 							<Button
 								icon={okIcon}
@@ -174,7 +200,7 @@ export function Modal({
 							>
 								{okText}
 							</Button>
-						</div>
+						</ModalFooter>
 					)}
 				</ModalPopup>
 			</ModalPortal>
@@ -268,7 +294,7 @@ function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
 						{config.content && (
 							<div className="ui-modal-confirm-body">{config.content}</div>
 						)}
-						<div className="ui-modal-footer">
+						<ModalFooter>
 							<Button onClick={cancel}>取消</Button>
 							<Button
 								danger
@@ -278,7 +304,7 @@ function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
 							>
 								{config.okText ?? "确定"}
 							</Button>
-						</div>
+						</ModalFooter>
 					</ModalContent>
 				</ModalPopup>
 			</ModalPortal>

@@ -15,13 +15,14 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { Empty } from "#/components/ui/empty";
 import { Hotkey } from "#/components/ui/hotkey";
-import { Input } from "#/components/ui/input";
+import { Input, TextArea } from "#/components/ui/input";
 import { Popover } from "#/components/ui/popover";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Segmented } from "#/components/ui/segmented";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { Tooltip } from "#/components/ui/tooltip";
+import { Upload } from "#/components/ui/upload";
 import { cn } from "#/lib/utils";
 import { useCurrentPage } from "../../state";
 
@@ -96,12 +97,17 @@ export function GalleryPage() {
 						<ActionIcon icon={Trash} title="删除" />
 					</div>
 				</Card>
-				<Card name="Input · Checkbox · Radio" title="输入与选择">
+				<Card name="Input · TextArea · Checkbox · Radio" title="输入与选择">
 					<div className="flex flex-col gap-3">
 						<Input
 							aria-label="需求"
 							placeholder="描述要找的人，比如做过支付风控的后端"
 							prefix={<Search className="size-4 text-fg-tertiary" />}
+						/>
+						<TextArea
+							aria-label="接触备注"
+							placeholder="记录本次沟通要点或后续安排…"
+							rows={2}
 						/>
 						<div className="flex flex-wrap items-center justify-between gap-3">
 							<Checkbox defaultChecked>只看在职</Checkbox>
@@ -185,6 +191,14 @@ export function GalleryPage() {
 							<Skeleton.Text rows={3} />
 						</div>
 					</div>
+				</Card>
+				<Card name="Upload" title="文件上传">
+					<Upload
+						accept="application/pdf,.pdf"
+						description="支持多选或拖拽 PDF，每份不超过 20 MB"
+						onFiles={() => {}}
+						title="上传候选人简历"
+					/>
 				</Card>
 			</div>
 		</div>

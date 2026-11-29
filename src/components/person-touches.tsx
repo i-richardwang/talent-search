@@ -1,11 +1,25 @@
 import { useRouter } from "@tanstack/react-router";
+import {
+	CalendarClockIcon,
+	MessageSquareTextIcon,
+	PencilLineIcon,
+	PlusIcon,
+	TrashIcon,
+} from "lucide-react";
 import { useId, useState } from "react";
+import { ActionIcon } from "#/components/ui/action-icon";
+import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
-import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
+import { Collapsible } from "#/components/ui/collapsible";
+import { Form } from "#/components/ui/form";
+import { Icon } from "#/components/ui/icon";
 import { confirmModal } from "#/components/ui/modal";
+import { Tag } from "#/components/ui/tag";
+import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { type Touch, touchSchema } from "#/ingestion/touch";
 import { localDate } from "#/lib/format";
+import { cn } from "#/lib/utils";
 import type { PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import { recordTouch, reviseTouch } from "#/server/talent-functions";
@@ -14,49 +28,109 @@ import { emptyTouch, TouchFields } from "./touch-fields";
 export function PersonTouches({
 	person,
 	items,
+	variant = "pane",
 }: {
 	person: PersonDetail["person"];
 	items: TouchEntry[];
+	/** `pane` 对齐工作台右栏带图标小节，`drawer` 对齐数据页抽屉的 `DetailSection`。 */
+	variant?: "pane" | "drawer";
 }) {
 	const router = useRouter();
 	const panel = useId();
 	const [adding, setAdding] = useState(false);
 	const candidate = person.talentType === "外部候选人";
 	if (!candidate && !items.length) return null;
+
+	const drawer = variant === "drawer";
+
 	return (
-		<section className="grid gap-3">
-			<h3>联系记录</h3>
-			{candidate && (
-				<>
-					<CollapsibleTrigger
-						panelId={panel}
-						open={adding}
-						onOpenChange={setAdding}
+		<section className="flex flex-col gap-2">
+			<div
+				className={cn(
+					"flex items-center justify-between gap-2",
+					!drawer && "px-2 py-1",
+				)}
+			>
+				<h3
+					className={cn(
+						"flex",
+						drawer ? "items-baseline gap-1.5" : "items-center gap-2",
+					)}
+				>
+					{!drawer && (
+						<Icon
+							className="text-fg-tertiary"
+							icon={MessageSquareTextIcon}
+							size={16}
+						/>
+					)}
+					<Text size="sm" type="secondary" weight="medium">
+						联系记录
+					</Text>
+					{items.length > 0 && (
+						<Text className="tabular-nums" size="xs" type="quaternary">
+							{items.length} 条
+						</Text>
+					)}
+				</h3>
+				{candidate && (
+					<Button
+						aria-controls={adding ? panel : undefined}
+						aria-expanded={adding}
+						icon={PlusIcon}
+						onClick={() => setAdding((open) => !open)}
+						size="small"
+						type={adding ? "text" : "default"}
 					>
-						登记联系
-					</CollapsibleTrigger>
-					<Collapsible id={panel} open={adding}>
+						{adding ? "收起" : "登记联系"}
+					</Button>
+				)}
+			</div>
+
+			{candidate && (
+				<Collapsible id={panel} open={adding}>
+					<Block className="mb-1" padding={16} variant="filled">
 						<TouchForm
+							onCancel={() => setAdding(false)}
 							save={async (touch) => {
 								await recordTouch({ data: { person: person.personId, touch } });
 								setAdding(false);
 								await router.invalidate();
 							}}
 						/>
-					</Collapsible>
-				</>
+					</Block>
+				</Collapsible>
 			)}
-			{items.map((entry) => (
-				<ContactRecord key={entry.id} entry={entry} />
-			))}
+
+			{items.length > 0 ? (
+				<div className="flex flex-col gap-2">
+					{items.map((entry) => (
+						<ContactRecord entry={entry} key={entry.id} />
+					))}
+				</div>
+			) : (
+				candidate &&
+				!adding && (
+					<Text
+						className={cn(!drawer && "px-2", "py-1")}
+						size="sm"
+						type="tertiary"
+					>
+						还没有联系记录，点击右上角「登记联系」记录沟通情况。
+					</Text>
+				)
+			)}
 		</section>
 	);
 }
+
 function TouchForm({
 	initial,
+	onCancel,
 	save,
 }: {
 	initial?: Touch;
+	onCancel?: () => void;
 	save: (value: Touch) => Promise<void>;
 }) {
 	const [value, setValue] = useState<Touch>(
@@ -66,81 +140,132 @@ function TouchForm({
 				touched: localDate(new Date()),
 			},
 	);
-	const contact = touchSchema.safeParse(value);
 	const [saving, setSaving] = useState(false);
+	const contact = touchSchema.safeParse(value);
+
 	return (
-		<div className="grid gap-2">
+		<Form
+			layout="vertical"
+			onFormSubmit={async () => {
+				if (saving || !contact.success) return;
+				setSaving(true);
+				try {
+					await save(contact.data);
+					toast.success("联系记录已保存");
+				} catch {
+					toast.error("联系记录未保存，请稍后重试");
+				} finally {
+					setSaving(false);
+				}
+			}}
+		>
 			<TouchFields
 				error={contact.error?.issues[0]?.message}
-				value={value}
 				onChange={setValue}
+				value={value}
 			/>
-			<Button
-				size="small"
-				disabled={saving || !contact.success}
-				onClick={async () => {
-					try {
-						setSaving(true);
-						await save(value);
-						toast.success("接触记录已保存");
-					} catch {
-						toast.error("接触记录未保存");
-					} finally {
-						setSaving(false);
-					}
-				}}
-			>
-				{!initial ? "保存联系记录" : "保存修改"}
-			</Button>
-		</div>
+			<div className="flex justify-end gap-2">
+				{onCancel && (
+					<Button disabled={saving} onClick={onCancel} size="small">
+						取消
+					</Button>
+				)}
+				<Button
+					disabled={!contact.success}
+					htmlType="submit"
+					loading={saving}
+					size="small"
+					type="primary"
+				>
+					{!initial ? "保存联系记录" : "保存修改"}
+				</Button>
+			</div>
+		</Form>
 	);
 }
+
 function ContactRecord({ entry }: { entry: TouchEntry }) {
 	const { touch } = entry;
 	const router = useRouter();
 	const [editing, setEditing] = useState(false);
-	async function revise(touch: Touch | null) {
-		await reviseTouch({ data: { id: entry.id, touch } });
+
+	async function revise(next: Touch | null) {
+		await reviseTouch({ data: { id: entry.id, touch: next } });
 		setEditing(false);
 		await router.invalidate();
 	}
+
 	return (
-		<article className="grid gap-1">
-			<p>
-				{entry.author} ·{" "}
-				{touch.touched ?? `接触日期未填，登记于 ${entry.created}`}
-			</p>
-			{touch.intent && <p>求职状态 · {touch.intent}</p>}
-			{touch.nextFollowUp && <p>下次跟进 · {touch.nextFollowUp}</p>}
-			{touch.notes && <p className="whitespace-pre-wrap">{touch.notes}</p>}
-			{entry.canEdit && (
-				<div className="flex gap-2">
-					<Button size="small" onClick={() => setEditing(!editing)}>
-						{editing ? "取消修改" : "修改记录"}
-					</Button>
-					<Button
-						size="small"
-						onClick={() =>
-							confirmModal({
-								title: "删除这条接触记录？",
-								content: `${entry.author} 登记的这条记录将被删除，此操作无法撤销。`,
-								okText: "删除记录",
-								onOk: async () => {
-									try {
-										await revise(null);
-									} catch (e) {
-										toast.error("接触记录未删除");
-										throw e;
-									}
-								},
-							})
-						}
-					>
-						删除记录
-					</Button>
+		<Block gap={8} padding={12} variant="outlined">
+			<div className="flex items-start justify-between gap-2">
+				<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+					<Text size="sm" weight="medium">
+						{entry.author}
+					</Text>
+					<Text className="tabular-nums" size="xs" type="tertiary">
+						{touch.touched ?? `登记于 ${entry.created}`}
+					</Text>
+					{touch.intent && <Tag size="small">{touch.intent}</Tag>}
 				</div>
+				{entry.canEdit && (
+					<div className="flex shrink-0 items-center gap-0.5">
+						<ActionIcon
+							icon={PencilLineIcon}
+							onClick={() => setEditing((open) => !open)}
+							size="small"
+							title={editing ? "取消修改" : "修改记录"}
+						/>
+						<ActionIcon
+							icon={TrashIcon}
+							onClick={() =>
+								confirmModal({
+									title: "删除这条联系记录？",
+									content: `${entry.author} 登记的这条记录将被删除，此操作无法撤销。`,
+									okText: "删除记录",
+									onOk: async () => {
+										try {
+											await revise(null);
+											toast.success("联系记录已删除");
+										} catch (e) {
+											toast.error("联系记录未删除，请稍后重试");
+											throw e;
+										}
+									},
+								})
+							}
+							size="small"
+							title="删除记录"
+						/>
+					</div>
+				)}
+			</div>
+
+			{touch.nextFollowUp && (
+				<p className="flex items-center gap-1.5 text-fg-secondary text-xs tabular-nums">
+					<Icon
+						className="text-fg-tertiary"
+						icon={CalendarClockIcon}
+						size={13}
+					/>
+					下次跟进 · {touch.nextFollowUp}
+				</p>
 			)}
-			{editing && <TouchForm initial={touch} save={revise} />}
-		</article>
+
+			{touch.notes && (
+				<p className="read-cjk whitespace-pre-wrap text-fg text-sm">
+					{touch.notes}
+				</p>
+			)}
+
+			{editing && (
+				<Block className="mt-1" padding={12} variant="filled">
+					<TouchForm
+						initial={touch}
+						onCancel={() => setEditing(false)}
+						save={revise}
+					/>
+				</Block>
+			)}
+		</Block>
 	);
 }
