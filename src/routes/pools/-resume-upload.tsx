@@ -13,6 +13,7 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { Input } from "#/components/ui/input";
 import { toast } from "#/components/ui/toast";
+import { optionalTouchSchema } from "#/ingestion/touch";
 import { addResume } from "#/server/talent-functions";
 import type { PoolSummary } from "#/server/talent-pools";
 
@@ -30,6 +31,7 @@ export function ResumeUpload({
 	const [touch, setTouch] = useState(emptyTouch);
 	const [uploadError, setUploadError] = useState("");
 	const [uploading, setUploading] = useState(false);
+	const contact = optionalTouchSchema.safeParse(touch);
 	async function upload(files: File[], poolId: string) {
 		if (!files.length) return;
 		setUploading(true);
@@ -41,6 +43,8 @@ export function ResumeUpload({
 				form.set("pool", poolId);
 				form.set("file", file);
 				form.set("notes", touch.notes);
+				if (touch.intent) form.set("intent", touch.intent);
+				if (touch.nextFollowUp) form.set("nextFollowUp", touch.nextFollowUp);
 				if (touch.touched) form.set("touched", touch.touched);
 				try {
 					await addResume({ data: form });
@@ -102,7 +106,7 @@ export function ResumeUpload({
 					className="grid w-full gap-3"
 					onSubmit={async (e) => {
 						e.preventDefault();
-						if (!selected || uploading) return;
+						if (!selected || uploading || !contact.success) return;
 						const form = e.currentTarget;
 						const input = form.elements.namedItem("files") as HTMLInputElement;
 						const files = Array.from(input.files ?? []);
@@ -122,11 +126,19 @@ export function ResumeUpload({
 							disabled={!selected || uploading}
 						/>
 					</label>
-					<TouchFields value={touch} onChange={setTouch} />
+					<TouchFields
+						error={contact.error?.issues[0]?.message}
+						value={touch}
+						onChange={setTouch}
+					/>
 					<p className="text-sm text-fg-secondary">
 						接触信息选填。批量上传时，每份简历分别记入这条接触记录。
 					</p>
-					<Button htmlType="submit" loading={uploading} disabled={!selected}>
+					<Button
+						htmlType="submit"
+						loading={uploading}
+						disabled={!selected || !contact.success}
+					>
 						上传简历
 					</Button>
 				</form>

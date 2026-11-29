@@ -25,37 +25,66 @@ drop view catalog.person, catalog.experience, catalog.rating, catalog.status,
 commit;
 ```
 
-随后运行 `bun run db:push` 重建视图与依赖的读取策略。遇到 `profile_original_per_pool_person` 的唯一约束提示，选择保留表数据（`No, add the constraint without truncating the table`）。重启应用后首次读取会装载 RLS 条件。切换连接前用授权账号与受限账号分别核对资料。
+按库中已有结构执行下一节适用的归档事务，空表同样保留已分配过的编号。随后运行一次 `bun run db:push` 重建视图与依赖的读取策略。遇到 `profile_original_per_pool_person` 的唯一约束提示，选择保留表数据（`No, add the constraint without truncating the table`）。重启应用后首次读取会装载 RLS 条件。切换连接前用授权账号与受限账号分别核对资料。
 
-## 将已有池成员的接触信息转为逐条记录
+## 将按池登记的联系流水升级为按人共享
 
-已有 `pool_member.touched_at`、`pool_member.notes` 的库，在停用应用和作业的备份副本上先保存非空记录，再执行 `bun run db:push`。同时需要补版本序号时，先执行上一节的 SQL，两节共用一次 push。归档仅部署角色可读。
+在停写副本上，先归档旧表的每一行和联系编号序列的位置。归档保留池号以便核对，新记录的编号接在旧序列之后，包括已经删除的记录占用过的编号。应用读取角色不能访问归档 schema。两个视图各自包含名片查询，均需重建。
 
 ```sql
 begin;
-create schema touch_archive;
+create schema if not exists touch_archive;
 revoke all on schema touch_archive from public;
-create table touch_archive.member_touch as
-  select pool_id, person_id, touched_at, coalesce(notes, '') as notes
-  from public.pool_member where touched_at is not null or btrim(notes) <> '';
-alter table public.pool_member drop column touched_at, drop column notes;
+do $$ begin
+  if to_regclass('public.pool_touch') is not null then
+    create table touch_archive.history as table public.pool_touch;
+    create table touch_archive.numbering as
+      select greatest(max(id), pg_sequence_last_value(
+        pg_get_serial_sequence('public.pool_touch','id')::regclass)) as last_id
+      from public.pool_touch;
+    drop table public.pool_touch;
+  end if;
+end $$;
+drop view if exists catalog.person, public.person_card;
 commit;
 ```
 
-push 提示是否清空 `profile_source` 时选择保留数据（`No, add the constraint without truncating the table`）。创建 `pool_touch` 后执行以下回填。旧版只保存最后一次填写的日期和备注，无法还原撰写人，详情显示「历史记录（作者未登记）」。登记时间取回填时间，接触日期保留原值。
+如果旧库的接触信息仍在 `pool_member.touched_at` 和 `pool_member.notes`，用下面这段事务替代上面的归档步骤。此版本只记录最后一次联系，作者按未知保存。
 
 ```sql
 begin;
-insert into public.pool_touch (pool_id, person_id, touched_at, notes)
-  select a.pool_id, a.person_id, a.touched_at, a.notes from touch_archive.member_touch a
-  where not exists (select from public.pool_touch t where t.pool_id=a.pool_id
-                    and t.person_id=a.person_id and t.author_id is null);
-select (select count(*) from touch_archive.member_touch) as archived,
-       (select count(*) from public.pool_touch where author_id is null) as restored;
+create schema if not exists touch_archive;
+revoke all on schema touch_archive from public;
+create table touch_archive.history as
+  select row_number() over (order by pool_id,person_id)::int as id,
+         pool_id,person_id,null::text as author_id,touched_at,coalesce(notes,'') as notes,now() as created_at
+  from public.pool_member where touched_at is not null or btrim(notes) <> '';
+create table touch_archive.numbering as select max(id) as last_id from touch_archive.history;
+alter table public.pool_member drop column touched_at, drop column notes;
+drop view if exists catalog.person, public.person_card;
 commit;
 ```
 
-两项计数一致后，再用有权限的账号抽查详情并切换应用连接。新装库直接执行 `bun run db:push`。
+执行 `bun run db:push`。如提示为已有表添加唯一约束，选择保留数据。随后运行以下事务。相同编号只写一次；任一旧字段或总数不一致，整笔回填回滚。停写期间可重复执行回填。
+
+```sql
+begin;
+insert into public.person_touch(id,person_id,author_id,touched_at,notes,created_at)
+  overriding system value
+  select id,person_id,author_id,touched_at,notes,created_at from touch_archive.history
+  on conflict(id) do nothing;
+do $$ begin
+  if (select count(*) from public.person_touch) <> (select count(*) from touch_archive.history)
+     or exists(select id,person_id,author_id,touched_at,notes,created_at from touch_archive.history
+               except select id,person_id,author_id,touched_at,notes,created_at from public.person_touch)
+  then raise exception '联系记录回填不一致'; end if;
+end $$;
+select setval(pg_get_serial_sequence('public.person_touch','id'),coalesce(last_id,1),last_id is not null)
+  from touch_archive.numbering;
+commit;
+```
+
+重启后用授权与受限账号分别检查同一人的历史及名单筛选，再开放写入。
 
 ## 从员工单表版本升级
 

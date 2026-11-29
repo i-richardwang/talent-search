@@ -20,8 +20,9 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { EDUCATION_LADDER } from "#/corpus/contract";
+import { TOUCH_DAY, TOUCH_ORDER } from "#/db/touch-order";
 import type { Resume } from "#/ingestion/resume";
-import type { Touch } from "#/ingestion/touch";
+import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
 import { AUDIT_ACTIONS } from "#/lib/audit";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { ORG_SEPARATOR } from "#/lib/org";
@@ -314,31 +315,41 @@ export const poolMember = pgTable(
 		),
 	],
 );
-export const poolTouch = pgTable(
-	"pool_touch",
+export const personTouch = pgTable(
+	"person_touch",
 	{
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-		poolId: text("pool_id").notNull(),
-		personId: text("person_id").notNull(),
-		// 作者未知的接触记录保留空值。
+		personId: personKey(),
 		authorId: accountId("author_id"),
 		touchedAt: date("touched_at"),
-		notes: text("notes").notNull(),
+		intent: text("intent", { enum: TOUCH_INTENTS }),
+		nextFollowUpAt: date("next_follow_up_at"),
+		notes: text("notes").notNull().default(""),
 		createdAt: created(),
 	},
 	(t) => [
-		foreignKey({
-			columns: [t.poolId, t.personId],
-			foreignColumns: [poolMember.poolId, poolMember.personId],
-		}).onDelete("cascade"),
 		check(
-			"touch_has_date_or_notes",
-			sql`${t.touchedAt} is not null or btrim(${t.notes})<>''`,
+			"person_touch_has_content",
+			sql`${t.touchedAt} is not null or ${t.intent} is not null or ${t.nextFollowUpAt} is not null or ${t.notes} ~ '[^[:space:]]'`,
 		),
-		index("touch_member_date").on(t.poolId, t.personId, t.touchedAt, t.id),
+		check("person_touch_notes_length", sql`char_length(${t.notes})<=2000`),
+		check(
+			"person_touch_intent_valid",
+			sql`${t.intent} in (${sql
+				.join(
+					TOUCH_INTENTS.map((v) => sql`${v}`),
+					sql`,`,
+				)
+				.inlineParams()})`,
+		),
+		check(
+			"person_touch_follow_up_order",
+			sql`${t.nextFollowUpAt} >= ${t.touchedAt}`,
+		),
+		index("person_touch_person_date").on(t.personId, t.touchedAt, t.id),
 		readPolicy(
-			"touch_pool_scope",
-			sql`${t.poolId} in (select id from visible_pool)`,
+			"person_touch_visible",
+			sql`${ALL} or ${t.personId} in (select person_id from pool_member where pool_id in (select id from visible_pool)) or ${t.personId} in (select person_id from visible_employment)`,
 		),
 	],
 );
@@ -434,6 +445,8 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	pdf as (select distinct on (s.person_id) s.id,s.person_id,s.parsed from profile_source s
 	where s.pool_id in (${POOLS}) order by s.person_id,s.captured_at desc,s.seq desc)
 	select p.person_id,h.emp_id,case when h.person_id is not null then '在职员工' else '外部候选人' end as talent_type,
+	case when h.person_id is null then coalesce(touch.intent,case when touch.last_touched_at is null then '未触达' else '已联系未明确' end) else '' end as touch_intent,
+	touch.last_touched_at,touch.next_follow_up_at,
 	md5(coalesce(h.person_id,'') || coalesce(array_to_json(a.ids)::text,'') || coalesce((select string_agg(s.id,',' order by s.id) from profile_source s where s.person_id=p.person_id and s.pool_id=any(a.ids)), '')) as access_key, coalesce(a.pools,'{}') as pools,coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
 	case when h.person_id is not null then p.name else d.parsed->>'name' end as name,
 	case when h.person_id is not null then p.school else coalesce(d.parsed->>'school','') end as school,
@@ -450,6 +463,9 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	coalesce(h.cur_seq_l1,'') as cur_seq_l1,coalesce(h.cur_seq_l2,'') as cur_seq_l2,coalesce(h.cur_seq_l3,'') as cur_seq_l3,
 	coalesce(h.cur_level,'') as cur_level,coalesce(h.cur_level_band,'') as cur_level_band,h.cur_level_rank,h.hire_date,coalesce(h.recruitment,'') as recruitment
 	from person p left join hr h using(person_id) left join accessible a using(person_id) left join pdf d using(person_id)
+	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
+	max(${sql.raw(TOUCH_DAY)}) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
+	from person_touch t group by t.person_id) touch on h.person_id is null and touch.person_id=p.person_id
 	left join lateral(select e.company,e.title from profile_experience pe join experience e on e.id=pe.experience_id
 		where pe.profile_id=d.id order by e.end_date desc nulls first,e.start_date desc,e.id limit 1) j on true
 	where h.person_id is not null or a.person_id is not null`;
@@ -457,6 +473,9 @@ export const personCard = pgView("person_card", {
 	personId: text("person_id").notNull(),
 	empId: text("emp_id"),
 	accessKey: text("access_key").notNull(),
+	touchIntent: text("touch_intent").notNull(),
+	lastTouchedAt: date("last_touched_at"),
+	nextFollowUpAt: date("next_follow_up_at"),
 	talentType: text("talent_type").notNull(),
 	recentCompany: text("recent_company").notNull(),
 	recentTitle: text("recent_title").notNull(),
@@ -709,6 +728,9 @@ export const catalog = pgSchema("catalog");
 
 export const catalogPerson = catalog
 	.view("person", {
+		touch_intent: text("touch_intent"),
+		last_touched_at: date("last_touched_at"),
+		next_follow_up_at: date("next_follow_up_at"),
 		talent_type: text("talent_type"),
 		pools: text("pools").array(),
 		person_id: text("person_id"),
@@ -726,7 +748,7 @@ export const catalogPerson = catalog
 		cur_seq_l2: text("cur_seq_l2"),
 		cur_seq_l3: text("cur_seq_l3"),
 	})
-	.as(sql`select person_id,talent_type,pools,
+	.as(sql`select person_id,talent_type,pools,nullif(touch_intent,'') as touch_intent,last_touched_at,next_follow_up_at,
 		nullif(cur_level_band, '') as level_band, cur_level_rank as level_rank,
 		nullif(education_level, '') as education, education_rank,
 		nullif(school, '') as school, nullif(school_tier, '') as school_tier,
@@ -1327,7 +1349,7 @@ export const auditEvent = pgTable(
 
 /** 每张含个人或来源资料的表都随读者角色安装这里定义的策略。 */
 export const SCOPED_TABLES = [
-	poolTouch,
+	personTouch,
 	resumeImport,
 	person,
 	personIdentity,

@@ -7,10 +7,10 @@ import { phrasesOf } from "#/corpus/route-texts";
 import { asReader, authorizedPool } from "#/db/snapshot";
 import { contactKeys } from "#/identity/contacts";
 import { exactPersonId, matches } from "#/identity/match";
+import { appendTouch } from "#/server/person-touches";
 import type { Decision } from "./decision";
 import { periods, type Resume, resumeSchema, sanitized } from "./resume";
 import type { Touch } from "./touch";
-import { appendTouch } from "./touch-store";
 
 export type ImportRow = {
 	id: string;
@@ -163,7 +163,10 @@ export async function adjudicateImport(
 		return false;
 	}
 	const r = sanitized(resumeSchema.parse(choice.draft ?? t.draft));
-	const task = { ...t, touch: choice.touch ?? t.touch };
+	const task = {
+		...t,
+		touch: choice.touch === undefined ? t.touch : choice.touch,
+	};
 	if (choice.action === "new") return publish(c, task, r, null, "added");
 	if (!(await candidates(c, t, r)).some((m) => m.personId === choice.personId))
 		throw new Error("找不到可关联的档案，请重新核对");
@@ -195,8 +198,7 @@ async function publish(
 			[t.owner_id, existing ? "talent-link" : "talent-add", id],
 		);
 	}
-	if (t.touch && (t.touch.touched || t.touch.notes))
-		await appendTouch(c, t.owner_id, t.pool_id, id, t.touch);
+	if (t.touch) await appendTouch(c, t.owner_id, id, t.touch);
 	await c.query(
 		"update resume_import set status=$2,draft=null,touch=null,file_id=null,person_id=$3,message='' where id=$1",
 		[t.id, status, id],

@@ -20,7 +20,6 @@ import { canExport, listPeople, personData, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
 import { type JobKind, requestJob } from "./jobs";
 import { understandingConfigured } from "./llm";
-import { sourcesFor } from "./resume-files";
 import { reviewJudge } from "./review";
 import {
 	taskLog as runLog,
@@ -86,9 +85,8 @@ async function viewed<T extends { person: { personId: string } }>(
 	const scope = { account: viewer.id };
 	const detail = await load(scope, personId);
 	if (!detail) return null;
-	const sources = await sourcesFor(viewer.id, detail.person.personId);
 	await recordView(viewer.id, detail.person.personId);
-	return { ...detail, sources };
+	return detail;
 }
 
 /** 单人详情的显示属性与经历时间线。 */

@@ -1,18 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { decisionSchema } from "#/ingestion/decision";
-import { touchSchema } from "#/ingestion/touch";
+import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
+import { addTouch, changeTouch } from "#/server/person-touches";
 import { organizations } from "./accounts";
 import { administrator, authenticated } from "./auth-functions";
 import { wakeIngestionJob } from "./jobs";
 import { decideImport, reviewImport, uploadResume } from "./talent-import";
-import {
-	addTouch,
-	changeTouch,
-	poolBoard,
-	removeMember,
-	setTalentPool,
-} from "./talent-pools";
+import { poolBoard, removeMember, setTalentPool } from "./talent-pools";
 
 export const loadPoolBoard = createServerFn({ method: "GET" })
 	.middleware([authenticated])
@@ -40,23 +35,20 @@ export const changePool = createServerFn({ method: "POST" })
 	.handler(({ context, data }) => setTalentPool(context.viewer.id, data));
 export const recordTouch = createServerFn({ method: "POST" })
 	.middleware([authenticated])
-	.validator(
-		z.object({ pool: z.string(), person: z.string(), touch: touchSchema }),
-	)
+	.validator(z.object({ person: z.string(), touch: touchSchema }))
 	.handler(({ context, data }) =>
-		addTouch(context.viewer.id, data.pool, data.person, data.touch),
+		addTouch(context.viewer.id, data.person, data.touch),
 	);
 export const reviseTouch = createServerFn({ method: "POST" })
 	.middleware([authenticated])
 	.validator(
 		z.object({
-			pool: z.string(),
 			id: z.int().positive(),
 			touch: touchSchema.nullable(),
 		}),
 	)
 	.handler(({ context, data }) =>
-		changeTouch(context.viewer.id, data.pool, data.id, data.touch),
+		changeTouch(context.viewer.id, data.id, data.touch),
 	);
 export const dropMember = createServerFn({ method: "POST" })
 	.middleware([authenticated])
@@ -91,7 +83,9 @@ export const addResume = createServerFn({ method: "POST" })
 			file.size > 20 * 1024 * 1024
 		)
 			throw new Error("请选择 20 MB 以内的 PDF 文件");
-		const touch = touchSchema.parse({
+		const touch = optionalTouchSchema.parse({
+			intent: input.get("intent") || null,
+			nextFollowUp: input.get("nextFollowUp") || null,
 			touched: input.get("touched") || null,
 			notes: input.get("notes") ?? "",
 		});

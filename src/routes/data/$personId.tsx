@@ -25,12 +25,13 @@ function useClose() {
 }
 
 function PersonPage() {
-	const { person, segments, sources } = Route.useLoaderData();
+	const { person, segments, sources, touches } = Route.useLoaderData();
 	return (
 		<PersonRecord
 			close={useClose()}
 			person={person}
 			sources={sources}
+			touches={touches}
 			segments={segments}
 		/>
 	);

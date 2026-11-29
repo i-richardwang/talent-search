@@ -14,7 +14,7 @@ import {
 	TableSkeletonRows,
 } from "#/components/ui/table";
 import { TextLink } from "#/components/ui/text-link";
-import { dots, integer } from "#/lib/format";
+import { dots, integer, touchSummary } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
 import type { PersonRow } from "#/server/data";
 import { listSearch, useSearchDraft } from "../../-components/admin-page";
@@ -129,7 +129,11 @@ export function PeopleTable({
 											</TableCell>
 											<TableCell cellLabel="当前" className="text-fg-secondary">
 												{row.talentType === "外部候选人"
-													? dots(row.recentCompany, row.recentTitle)
+													? dots(
+															row.recentCompany,
+															row.recentTitle,
+															touchSummary(row),
+														)
 													: dots(row.curDept, row.curTitle)}
 											</TableCell>
 											<TableCell

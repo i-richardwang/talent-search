@@ -25,6 +25,8 @@ import type { Facets } from "#/search/result";
 import { visibleText } from "./render";
 
 const FACETS: Facets = {
+	touchIntent: [],
+	touchRecency: [],
 	talentType: [],
 	pool: [],
 	seq: [

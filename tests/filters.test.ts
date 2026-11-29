@@ -16,6 +16,8 @@ import type { View } from "#/routes/s/$turnId/-lib/view-params";
 import type { Facets } from "#/search/result";
 
 const FACETS: Facets = {
+	touchIntent: [{ value: "开放可聊", n: 5 }],
+	touchRecency: [{ value: "半年以上未联系", n: 5 }],
 	talentType: [{ value: "外部候选人", n: 5 }],
 	pool: [{ value: "示例池", n: 5 }],
 	seq: [
@@ -203,6 +205,8 @@ describe("控件侧", () => {
 			fields({}).map((f) => f.title),
 			[
 				"人才类型",
+				"求职状态",
+				"联系时间",
 				"人才池",
 				"序列",
 				"职级",

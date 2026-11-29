@@ -2,6 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { BriefcaseBusinessIcon, RotateCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ExternalProfile } from "#/components/external-profile";
+import { PersonTouches } from "#/components/person-touches";
 import { ResumeSources } from "#/components/resume-sources";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { NavHeaderTitle } from "#/components/ui/app-layout";
@@ -201,10 +202,12 @@ export function PersonFailed() {
 export function Person({
 	person: e,
 	sources = [],
+	touches = [],
 	timeline,
 	evidence,
 }: {
 	person: PersonDetail["person"];
+	touches?: Parameters<typeof PersonTouches>[0]["items"];
 	sources?: Parameters<typeof ResumeSources>[0]["items"];
 	timeline: PersonDetail["timeline"];
 	evidence: Evidence[];
@@ -259,6 +262,7 @@ export function Person({
 					)}
 				</Descriptions>
 
+				<PersonTouches key={e.personId} items={touches} person={e} />
 				<ResumeSources items={sources} personId={e.personId} />
 				<Career>
 					<CareerBar counted={counted} hireDate={e.hireDate} rows={timeline} />

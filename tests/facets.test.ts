@@ -303,6 +303,8 @@ describe("分面预告的数就是点下去会得到的数", () => {
 			(key) =>
 				key !== "pool" &&
 				key !== "talentType" &&
+				key !== "touchIntent" &&
+				key !== "touchRecency" &&
 				key !== "seq" &&
 				key !== "skill" &&
 				key !== "industry" &&

@@ -8,7 +8,7 @@ import { EDUCATION_LADDER } from "#/corpus/contract";
 import type { IdentityCandidate } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
 import type { Resume } from "#/ingestion/resume";
-import type { Touch } from "#/ingestion/touch";
+import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
 
 const blank: Resume = {
 	name: "",
@@ -41,6 +41,7 @@ export function ResumeReview({
 			value,
 		})),
 	);
+	const contact = optionalTouchSchema.safeParse(touch);
 	const draft: Resume = {
 		...profile,
 		experiences: jobs.map((job) => job.value),
@@ -174,8 +175,21 @@ export function ResumeReview({
 				>
 					添加经历
 				</Button>
-				<TouchFields value={touch} onChange={setTouch} />
-				<Button onClick={() => onDecision({ action: "new", draft, touch })}>
+				<TouchFields
+					error={contact.error?.issues[0]?.message}
+					value={touch}
+					onChange={setTouch}
+				/>
+				<Button
+					disabled={!contact.success}
+					onClick={() =>
+						onDecision({
+							action: "new",
+							draft,
+							touch: contact.data,
+						})
+					}
+				>
 					作为独立人才入池
 				</Button>
 			</Block>
@@ -190,12 +204,13 @@ export function ResumeReview({
 							</p>
 						))}
 						<Button
+							disabled={!contact.success}
 							onClick={() =>
 								onDecision({
 									action: "link",
 									personId: m.personId,
 									draft,
-									touch,
+									touch: contact.data,
 								})
 							}
 						>

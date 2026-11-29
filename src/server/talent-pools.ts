@@ -3,8 +3,7 @@ import { prunePhrases } from "#/corpus/phrases";
 import { corpusTransaction } from "#/corpus/session";
 import { pool } from "#/db";
 import { authorizedPool, withReadSnapshot } from "#/db/snapshot";
-import type { Touch } from "#/ingestion/touch";
-import { appendTouch, TOUCH_ORDER } from "#/ingestion/touch-store";
+import { TOUCH_ORDER } from "#/db/touch-order";
 import { orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 
@@ -16,40 +15,6 @@ export async function ensureDefaultPool() {
 	);
 }
 
-export function addTouch(
-	user: string,
-	poolId: string,
-	person: string,
-	touch: Touch,
-) {
-	return corpusTransaction(async (c) => {
-		await authorizedPool(c, user, poolId);
-		await appendTouch(c, user, poolId, person, touch);
-	});
-}
-export function changeTouch(
-	user: string,
-	poolId: string,
-	id: number,
-	touch: Touch | null,
-) {
-	return corpusTransaction(async (c) => {
-		await authorizedPool(c, user, poolId);
-		const where =
-			"where pool_id=$1 and id=$2 and (author_id=$3 or exists(select from auth_user where id=$3 and role='admin' and banned is not true))";
-		const keys = [poolId, id, user];
-		if (touch && !touch.touched && !touch.notes)
-			throw new Error("请填写接触日期或备注");
-		const result = touch
-			? await c.query(`update pool_touch set touched_at=$4,notes=$5 ${where}`, [
-					...keys,
-					touch.touched,
-					touch.notes,
-				])
-			: await c.query(`delete from pool_touch ${where}`, keys);
-		if (!result.rowCount) throw new Error("找不到可修改的接触记录");
-	});
-}
 export async function removeMember(
 	user: string,
 	poolId: string,
@@ -81,7 +46,7 @@ export async function removeMember(
 			[personId],
 		);
 		await c.query(
-			"delete from person where person_id=$1 and not exists(select from profile_source where person_id=$1) and not exists(select from pool_member where person_id=$1)",
+			"delete from person where person_id=$1 and not exists(select from employment where person_id=$1) and not exists(select from profile_source where person_id=$1) and not exists(select from pool_member where person_id=$1)",
 			[personId],
 		);
 		await prunePhrases(c);
@@ -165,16 +130,19 @@ export async function poolBoard(
 				name: string;
 				company: string;
 				title: string;
-				touched: string | null;
-				notes: string;
+				lastTouchedAt: string | null;
+				touchIntent: string;
+				nextFollowUpAt: string | null;
+				latestNotes: string;
 			}>(
-				`select m.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,last.touched_at::text as touched,coalesce(last.notes,'') as notes
+				`select m.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,
+	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
+	p.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
  from pool_member m join person_card p using(person_id)
  left join lateral (
-   select max(t.touched_at) as touched_at,
-     (array_agg(t.notes order by ${TOUCH_ORDER}) filter (where t.notes<>''))[1] as notes
-   from pool_touch t where t.pool_id=m.pool_id and t.person_id=m.person_id
- ) last on true
+   select t.notes from person_touch t where t.person_id=m.person_id and t.notes<>''
+   order by ${TOUCH_ORDER} limit 1
+ ) last on p.touch_intent<>''
  where m.pool_id=$1 order by p.name,m.person_id limit $2 offset $3`,
 				[poolId, at.limit, at.offset],
 			);
