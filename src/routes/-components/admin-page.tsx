@@ -32,7 +32,7 @@ export function AdminPage({
  * 新的一页还没取回来。打开、关上右侧的详情不算——路径变了，列表那一段地址没变。
  */
 export function useListPending(
-	path: "/data" | "/terms" | "/audit" | "/accounts",
+	path: "/pools" | "/data" | "/terms" | "/audit" | "/accounts",
 ) {
 	return useRouterState({
 		select: (state) =>

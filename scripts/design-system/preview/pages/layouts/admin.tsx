@@ -5,6 +5,7 @@ import { AccountTable } from "#/routes/accounts/-components/account-table";
 import { AuditTable } from "#/routes/audit/-components/audit-table";
 import { PeopleTable } from "#/routes/data/-components/people-table";
 import { PersonRecord } from "#/routes/data/-components/person-drawer";
+import { PoolBoard, type ReviewPayload } from "#/routes/pools/-pool-board";
 import { TaskBoard } from "#/routes/tasks/-components/task-board";
 import { TermRecord } from "#/routes/terms/-components/term-drawer";
 import { TermTable } from "#/routes/terms/-components/term-table";
@@ -24,9 +25,9 @@ import { PEOPLE } from "../../samples/people";
 import { LayoutSwitch, Shell } from "./home";
 
 /*
- * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放任务、数据、词表、审计、账号五页的
- * 产品内容（`task-board.tsx`、`people-table.tsx`、`term-table.tsx`、`audit-table.tsx`、
- * `account-table.tsx`）。
+ * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放外部人才池、任务、数据、词表、
+ * 审计、账号六页的产品内容（`-pool-board.tsx`、`task-board.tsx`、`people-table.tsx`、
+ * `term-table.tsx`、`audit-table.tsx`、`account-table.tsx`）。
  * 哪一页由内存 router 的地址决定，导航栏底上的几项和页底的切换都能换。服务端函数
  * 在设计系统里是调用即失败的桩：找词和翻页按地址上的 `q`、`page` 在样例上算，
  * 一页的行数是产品的 `pageAt` 给的；「立即运行」和「日志」落在各自取不到的那一支。
@@ -36,16 +37,17 @@ import { LayoutSwitch, Shell } from "./home";
  * 被占用的那一支。
  */
 
-type Page = "tasks" | "data" | "terms" | "audit" | "accounts";
+type Page = "pools" | "tasks" | "data" | "terms" | "audit" | "accounts";
 
 /**
- * 地址在 `/data` 下是数据页，`/terms` 下是「标签」页，`/audit` 下是审计页，`/accounts` 下是
- * 账号页，其余是任务页。
+ * 地址在 `/pools` 下是外部人才池，`/data` 下是数据页，`/terms` 下是「标签」页，
+ * `/audit` 下是审计页，`/accounts` 下是账号页，其余是任务页。
  */
 function usePage(): Page {
 	return useRouterState({
 		select: (state) => {
 			const path = state.location.pathname;
+			if (path.startsWith("/pools")) return "pools";
 			if (path.startsWith("/data")) return "data";
 			if (path.startsWith("/terms")) return "terms";
 			if (path.startsWith("/audit")) return "audit";
@@ -210,8 +212,164 @@ function Accounts() {
 	);
 }
 
+const SAMPLE_POOLS = [
+	{
+		id: "external",
+		name: "外部人才池",
+		org_path: null,
+		created: "2026-10-01",
+		creator: "系统",
+	},
+	{
+		id: "tech-reserve",
+		name: "技术中心储备池",
+		org_path: "示例科技>技术中心",
+		created: "2026-11-12",
+		creator: "演示管理员",
+	},
+];
+
+const SAMPLE_POOL_MEMBERS = [
+	{
+		personId: "T0101",
+		name: "林示例",
+		company: "示例云科技",
+		title: "资深推荐算法工程师",
+		lastTouchedAt: "2026-11-18",
+		touchIntent: "开放可聊",
+		nextFollowUpAt: "2026-12-20",
+		latestNotes: "目前稳定，年底拿完年终奖后可进一步聊。",
+	},
+	{
+		personId: "T0102",
+		name: "周示例",
+		company: "示例出行",
+		title: "架构师",
+		lastTouchedAt: "2026-11-26",
+		touchIntent: "积极看机会",
+		nextFollowUpAt: "2026-12-03",
+		latestNotes: "对平台工程方向兴趣高，已约下周初聊。",
+	},
+];
+
+const SAMPLE_POOL_IMPORTS = [
+	{
+		id: "imp-1",
+		filename: "林示例-2026最新版.pdf",
+		status: "added",
+		message: "",
+		person_id: "T0101",
+	},
+	{
+		id: "imp-2",
+		filename: "陈示例-简历.pdf",
+		status: "review",
+		message: "请确认是否为同一人",
+		person_id: null,
+	},
+];
+
+const SAMPLE_REVIEW: ReviewPayload = {
+	draft: {
+		name: "陈示例",
+		school: "示例理工大学",
+		education: "硕士",
+		contacts: {
+			phone: "13900000002",
+			email: "chen.sample@example.invalid",
+			wechat: "chen_sample",
+		},
+		experiences: [
+			{
+				company: "示例数据科技",
+				title: "高级推荐算法工程师",
+				start: "2022-06",
+				end: "至今",
+				description: "负责信息流召回与粗排模型迭代，搭建离线特征评估流水线。",
+			},
+			{
+				company: "示例互联网公司",
+				title: "算法工程师",
+				start: "2019-07",
+				end: "2022-05",
+				description: "参与搜索相关性排序与多目标优化。",
+			},
+		],
+	},
+	touch: {
+		touched: "2026-11-26",
+		intent: "开放可聊",
+		nextFollowUp: "2026-12-18",
+		notes: "猎头推荐，可约下周电话沟通。",
+	},
+	candidates: [
+		{
+			personId: "T0101",
+			name: "林示例",
+			school: "示例理工大学",
+			education: "硕士",
+			jobs: [
+				{
+					id: 1,
+					company: "示例数据科技",
+					title: "推荐算法工程师",
+					start: "2022-06",
+					end: null,
+				},
+			],
+		},
+	],
+};
+
+function Pools() {
+	const search = useRouterState({
+		select: (state) =>
+			state.location.search as {
+				poolId?: string;
+				tab?: "members" | "imports";
+				page?: number;
+			},
+	});
+	const selected = search.poolId ?? "external";
+	const tab = search.tab === "imports" ? "imports" : "members";
+	const board =
+		tab === "imports"
+			? {
+					pools: SAMPLE_POOLS,
+					selected,
+					list: {
+						tab: "imports" as const,
+						table: pageOfRows(SAMPLE_POOL_IMPORTS, search.page),
+					},
+				}
+			: {
+					pools: SAMPLE_POOLS,
+					selected,
+					list: {
+						tab: "members" as const,
+						table: pageOfRows(SAMPLE_POOL_MEMBERS, search.page),
+					},
+				};
+	return (
+		<AdminPage title="外部人才池">
+			<PoolBoard
+				actions={{
+					review: async () => SAMPLE_REVIEW,
+					decide: async () => {},
+					upload: async () => {},
+					savePool: async () => {},
+					orgs: async () => ORG_TREE,
+					refresh: () => {},
+				}}
+				board={board}
+			/>
+		</AdminPage>
+	);
+}
+
 function Admin() {
 	const page = usePage();
+	if (page === "pools") return <Pools />;
 	if (page === "data") return <Data />;
 	if (page === "terms") return <Terms />;
 	if (page === "audit") return <Audit />;
@@ -228,10 +386,20 @@ function PageSwitch() {
 				void navigate(
 					next === "tasks"
 						? { to: "/tasks" }
-						: { search: { page: undefined, q: "" }, to: `/${next}` },
+						: next === "pools"
+							? {
+									search: {
+										page: undefined,
+										poolId: undefined,
+										tab: undefined,
+									},
+									to: "/pools",
+								}
+							: { search: { page: undefined, q: "" }, to: `/${next}` },
 				)
 			}
 			options={[
+				{ label: "外部人才池", value: "pools" },
 				{ label: "任务", value: "tasks" },
 				{ label: "数据", value: "data" },
 				{ label: "标签", value: "terms" },

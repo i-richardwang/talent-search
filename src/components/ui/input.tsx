@@ -1,7 +1,7 @@
 "use client";
 
 import { Input as BaseInput } from "@base-ui/react/input";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
 /*
@@ -39,6 +39,7 @@ interface InputProps
 		"size" | "prefix" | "render" | "className" | "style"
 	> {
 	className?: string;
+	invalid?: boolean;
 	prefix?: ReactNode;
 	size?: InputSize;
 	suffix?: ReactNode;
@@ -48,6 +49,7 @@ interface InputProps
 export function Input({
 	className,
 	disabled,
+	invalid,
 	prefix,
 	size = "middle",
 	suffix,
@@ -60,8 +62,53 @@ export function Input({
 			data-disabled={disabled ? "" : undefined}
 		>
 			{prefix && <span className="ui-input-slot">{prefix}</span>}
-			<BaseInput className="ui-input-input" disabled={disabled} {...props} />
+			<BaseInput
+				aria-invalid={invalid || undefined}
+				className="ui-input-input"
+				data-invalid={invalid ? "" : undefined}
+				disabled={disabled}
+				{...props}
+			/>
 			{suffix && <span className="ui-input-slot">{suffix}</span>}
+		</div>
+	);
+}
+
+interface TextAreaProps
+	extends Omit<ComponentProps<"textarea">, "size" | "className" | "style"> {
+	className?: string;
+	invalid?: boolean;
+	size?: InputSize;
+	variant?: InputVariant;
+}
+
+/** 与 Input 同族的多行输入，复用自动描边/填充、聚焦环与校验红边令牌。 */
+export function TextArea({
+	className,
+	disabled,
+	invalid,
+	rows = 3,
+	size = "middle",
+	variant,
+	...props
+}: TextAreaProps) {
+	return (
+		<div
+			className={cn(
+				inputVariants({ size, variant }),
+				"ui-textarea-root",
+				className,
+			)}
+			data-disabled={disabled ? "" : undefined}
+		>
+			<textarea
+				aria-invalid={invalid || undefined}
+				className="ui-input-input ui-textarea-input"
+				data-invalid={invalid ? "" : undefined}
+				disabled={disabled}
+				rows={rows}
+				{...props}
+			/>
 		</div>
 	);
 }

@@ -4,7 +4,7 @@ import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Icon } from "#/components/ui/icon";
-import { Input, type InputSize } from "#/components/ui/input";
+import { Input, type InputSize, TextArea } from "#/components/ui/input";
 import {
 	Table,
 	TableBody,
@@ -196,6 +196,16 @@ function Usage() {
 					prefix={<span className="text-fg-tertiary text-xs">HEX</span>}
 				/>
 			</Example>
+			<Example
+				description="多行输入用同族 TextArea，复用自动描边/填充与聚焦环令牌。"
+				title="多行备注"
+			>
+				<TextArea
+					aria-label="接触备注"
+					defaultValue="目前稳定在职，约好年底拿完年终奖后再深入聊技术架构岗位。"
+					rows={3}
+				/>
+			</Example>
 		</ExampleGrid>
 	);
 }
@@ -207,13 +217,13 @@ export function InputPage() {
 			facts={[
 				`${LOOKS.length} 种外观`,
 				`${COMPONENT_TIERS.input.length} 种尺寸`,
-				"前后插槽",
+				"单行与多行同族",
 			]}
 			rules={{
 				notes: [
-					"单行输入用 Input；图标与提交放进前后插槽，不在框外另画一圈。",
+					"单行输入用 Input，多行输入用同族 TextArea；图标与提交放进前后插槽，不在框外另画一圈。",
 					'不传 variant 时浅色描边、深色填充，由样式按主题选；深浅两侧都要填充时写 variant="filled"（设计系统的数值框）。',
-					"聚焦时边框只加深到 border 那一档，外面一圈淡环；不变成主色的边。",
+					"聚焦时边框只加深到 border 那一档，外面一圈淡环；受控校验不通过时传 invalid 切到错误色边与淡红聚焦环。",
 					"表上方找词用 SearchBar，不拿 Input 加一个「搜索」按钮拼。",
 					"尺寸用 size，不覆盖高度、圆角和内边距；宽度属于外层布局。",
 					"只有图标的清空、提交按钮用 ActionIcon，并写 aria-label。",

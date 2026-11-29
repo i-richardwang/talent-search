@@ -51,6 +51,7 @@ import { TextLinkPage } from "./components/text-link";
 import { ToastPage } from "./components/toast";
 import { ToolbarPage } from "./components/toolbar";
 import { TooltipPage } from "./components/tooltip";
+import { UploadPage } from "./components/upload";
 import { ColorsPage } from "./foundations/colors";
 import { IconsPage } from "./foundations/icons";
 import { MotionPage } from "./foundations/motion";
@@ -73,6 +74,7 @@ import { EvidencePage } from "./product/evidence";
 import { OrgPickerPage } from "./product/org-picker";
 import { ResultListPage } from "./product/result-list";
 import { StatusBadgePage } from "./product/status-badge";
+import { TalentPoolPage } from "./product/talent-pool";
 import { ThreadPage } from "./product/thread";
 import { TimelinePage } from "./product/timeline";
 
@@ -94,6 +96,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/avatar": AvatarPage,
 	"components/hotkey": HotkeyPage,
 	"components/input": InputPage,
+	"components/upload": UploadPage,
 	"components/search-bar": SearchBarPage,
 	"components/choice-menu": ChoiceMenuPage,
 	"components/auto-complete": AutoCompletePage,
@@ -148,6 +151,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"product/thread": ThreadPage,
 	"product/status-badge": StatusBadgePage,
 	"product/org-picker": OrgPickerPage,
+	"product/talent-pool": TalentPoolPage,
 	"layouts/login": LoginPage,
 	"layouts/home": HomePage,
 	"layouts/workspace": WorkspacePage,

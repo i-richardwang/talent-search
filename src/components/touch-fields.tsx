@@ -1,77 +1,94 @@
-import { useId } from "react";
-import { Input } from "#/components/ui/input";
+import { Form } from "#/components/ui/form";
+import { Input, TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
 
-export const emptyTouch: Touch = { touched: null, notes: "" };
+export const emptyTouch: Touch = {
+	touched: null,
+	intent: null,
+	nextFollowUp: null,
+	notes: "",
+};
+
+/** 联系记录字段组：自带纵向字段排布与跟进日期就地校验提示。 */
 export function TouchFields({
+	error,
 	value,
 	onChange,
-	error,
 }: {
-	value: Touch;
 	error?: string;
+	value: Touch;
 	onChange: (value: Touch) => void;
 }) {
-	const id = useId();
+	const dateOrderInvalid = Boolean(
+		value.touched && value.nextFollowUp && value.nextFollowUp < value.touched,
+	);
+	const followUpError = dateOrderInvalid
+		? "下次跟进日期不能早于联系日期"
+		: undefined;
+	const generalError = !dateOrderInvalid ? error : undefined;
+
 	return (
-		<div className="grid gap-2 sm:grid-cols-2">
-			<label htmlFor={`${id}-date`}>
-				接触日期
-				<Input
-					id={`${id}-date`}
-					type="date"
-					value={value.touched ?? ""}
-					onChange={(e) =>
-						onChange({ ...value, touched: e.target.value || null })
-					}
-				/>
-			</label>
-			<label htmlFor={`${id}-follow`}>
-				下次跟进日期
-				<Input
-					id={`${id}-follow`}
-					type="date"
-					min={value.touched ?? undefined}
-					value={value.nextFollowUp ?? ""}
-					onChange={(e) =>
-						onChange({ ...value, nextFollowUp: e.target.value || null })
-					}
-				/>
-			</label>
-			<fieldset className="sm:col-span-2">
-				<legend>求职状态</legend>
+		<div className="flex flex-col gap-4">
+			<div className="grid items-start gap-4 sm:grid-cols-2">
+				<Form.Field label="接触日期" layout="vertical" name="touched">
+					<Input
+						onChange={(e) =>
+							onChange({ ...value, touched: e.target.value || null })
+						}
+						type="date"
+						value={value.touched ?? ""}
+					/>
+				</Form.Field>
+				<Form.Field
+					error={followUpError}
+					label="下次跟进日期"
+					layout="vertical"
+					name="nextFollowUp"
+				>
+					<Input
+						invalid={dateOrderInvalid}
+						min={value.touched ?? undefined}
+						onChange={(e) =>
+							onChange({ ...value, nextFollowUp: e.target.value || null })
+						}
+						type="date"
+						value={value.nextFollowUp ?? ""}
+					/>
+				</Form.Field>
+			</div>
+			<Form.Field label="求职状态" layout="vertical" name="intent">
 				<RadioGroup
 					aria-label="求职状态"
-					className="flex flex-wrap gap-2"
-					value={value.intent ?? ""}
+					className="flex flex-wrap gap-x-4 gap-y-2"
 					onChange={(v) =>
 						onChange({
 							...value,
 							intent: TOUCH_INTENTS.find((i) => i === v) ?? null,
 						})
 					}
+					value={value.intent ?? ""}
 				>
 					<Radio value="">未填写</Radio>
 					{TOUCH_INTENTS.map((i) => (
-						<Radio value={i} key={i}>
+						<Radio key={i} value={i}>
 							{i}
 						</Radio>
 					))}
 				</RadioGroup>
-			</fieldset>
-			<label className="sm:col-span-2" htmlFor={`${id}-notes`}>
-				接触备注
-				<Input
-					id={`${id}-notes`}
+			</Form.Field>
+			<Form.Field label="接触备注" layout="vertical" name="notes">
+				<TextArea
 					maxLength={2000}
-					value={value.notes}
 					onChange={(e) => onChange({ ...value, notes: e.target.value })}
+					placeholder="记录本次沟通要点、顾虑或后续安排…"
+					rows={3}
+					value={value.notes}
 				/>
-			</label>
-			{error && (
-				<p role="alert" className="sm:col-span-2">
-					{error}
+			</Form.Field>
+			{generalError && (
+				<p className="ui-form-field-error" role="alert">
+					{generalError}
 				</p>
 			)}
 		</div>

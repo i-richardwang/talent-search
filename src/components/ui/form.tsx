@@ -63,17 +63,24 @@ interface FormFieldProps
 	className?: string;
 	/** label 下方的一行说明。 */
 	desc?: ReactNode;
+	/** 受控校验提示；不传时由 Base UI 的 Field.Error 接管原生校验。 */
+	error?: ReactNode;
 	label?: ReactNode;
+	/** 覆盖所属 Form 的排法，也允许在非单提交表单里直接按纵向排。 */
+	layout?: FormLayout;
 }
 
 function FormField({
 	children,
 	className,
 	desc,
+	error,
 	label,
+	layout: layoutProp,
 	...rest
 }: FormFieldProps) {
-	const layout = use(FormLayoutContext);
+	const inherited = use(FormLayoutContext);
+	const layout = layoutProp ?? inherited;
 	return (
 		<Field.Root
 			className={cn(
@@ -96,7 +103,13 @@ function FormField({
 				)}
 			>
 				{children}
-				<Field.Error className="ui-form-field-error" />
+				{error ? (
+					<p className="ui-form-field-error" role="alert">
+						{error}
+					</p>
+				) : (
+					<Field.Error className="ui-form-field-error" />
+				)}
 			</div>
 		</Field.Root>
 	);

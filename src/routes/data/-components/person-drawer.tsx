@@ -104,8 +104,17 @@ export function PersonRecord({
 				</>
 			}
 		>
-			<PersonTouches key={person.personId} items={touches} person={person} />
-			<ResumeSources items={sources} personId={person.personId} />
+			<PersonTouches
+				items={touches}
+				key={person.personId}
+				person={person}
+				variant="drawer"
+			/>
+			<ResumeSources
+				items={sources}
+				personId={person.personId}
+				variant="drawer"
+			/>
 			{segments.length === 0 ? (
 				<Empty
 					description="名下还没有经历记录，请联系管理员。"

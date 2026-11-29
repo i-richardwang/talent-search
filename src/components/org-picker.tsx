@@ -22,9 +22,9 @@ type Choice = {
 };
 
 /**
- * 选一个账号的数据范围：此刻的组织树，勾上一个组织就连同它下面的各级（下面的各级跟着勾上、
- * 不能单独取消）。上面的框按名字找，找到的列出完整路径。`tree` 为 null 时还在取，树的位置
- * 画占位。底下一行写选了几个组织、一共多少人。
+ * 组织树选择器。多选模式用于账号的数据范围，勾上一个组织就连同它下面的各级（下面的各级跟着
+ * 勾上、不能单独取消）；`single` 模式以单选框挑选单个部门。上面的框按名字找，找到的列出
+ * 完整路径；`tree` 为 null 时画骨架占位。
  */
 export function OrgPicker({
 	tree,
@@ -72,9 +72,11 @@ export function OrgPicker({
 				<ScrollArea className="max-h-64" scrollFade>
 					{single ? (
 						<RadioGroup
-							aria-label="人才池所属部门"
+							aria-label="选择组织"
+							onChange={(v) => {
+								if (!disabled) onChange([v]);
+							}}
 							value={value[0] ?? ""}
-							onChange={(v) => onChange([v])}
 						>
 							{rows}
 						</RadioGroup>
@@ -189,7 +191,9 @@ function OrgRows({
 							</span>
 						)}
 						{single ? (
-							<Radio value={n.path}>{label}</Radio>
+							<div className="min-w-0 flex-1">
+								<Radio value={n.path}>{label}</Radio>
+							</div>
 						) : (
 							<Checkbox
 								checked={covered || value.includes(n.path)}

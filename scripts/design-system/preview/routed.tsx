@@ -31,6 +31,7 @@ const Content = createContext<ReactNode>(null);
 /** 产品组件会链过去、除搜索结果页以外的几条路径。只用来拼 href，每条路由什么都不画。 */
 const PATHS = [
 	"/",
+	"/pools",
 	"/data",
 	"/data/$personId",
 	"/terms",
