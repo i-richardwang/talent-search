@@ -136,7 +136,17 @@ function TouchEntry({ entry }: { entry: History[number] }) {
 					</Button>
 				</div>
 			)}
-			{editing && <TouchForm initial={entry} save={revise} />}
+			{editing && (
+				<TouchForm
+					initial={{
+						touched: entry.touched,
+						intent: entry.intent,
+						nextFollowUp: entry.nextFollowUp,
+						notes: entry.notes,
+					}}
+					save={revise}
+				/>
+			)}
 		</article>
 	);
 }
