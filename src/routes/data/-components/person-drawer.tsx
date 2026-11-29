@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ExternalProfile } from "#/components/external-profile";
+import { PersonTouches } from "#/components/person-touches";
 import { ResumeSources } from "#/components/resume-sources";
 import { Block } from "#/components/ui/block";
 import { CopyButton } from "#/components/ui/copy-button";
@@ -48,10 +49,12 @@ export function PersonDrawer({
 export function PersonRecord({
 	person,
 	sources = [],
+	touches = [],
 	segments,
 	close,
 }: {
 	person: PersonProfile;
+	touches?: Parameters<typeof PersonTouches>[0]["items"];
 	sources?: Parameters<typeof ResumeSources>[0]["items"];
 	segments: SegmentView[];
 	close: () => void;
@@ -101,6 +104,7 @@ export function PersonRecord({
 				</>
 			}
 		>
+			<PersonTouches key={person.personId} items={touches} person={person} />
 			<ResumeSources items={sources} personId={person.personId} />
 			{segments.length === 0 ? (
 				<Empty

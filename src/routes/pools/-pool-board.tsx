@@ -168,6 +168,8 @@ export function PoolBoard({ board }: { board: Board }) {
 										<TableRow>
 											<TableHead>姓名</TableHead>
 											<TableHead>最近公司 / 岗位</TableHead>
+											<TableHead>求职状态</TableHead>
+											<TableHead>下次跟进日</TableHead>
 											<TableHead>最近接触日期</TableHead>
 											<TableHead>接触备注</TableHead>
 										</TableRow>
@@ -194,6 +196,12 @@ export function PoolBoard({ board }: { board: Board }) {
 													</TableCell>
 													<TableCell cellLabel="最近公司 / 岗位">
 														{dots(m.company, m.title) || "—"}
+													</TableCell>
+													<TableCell cellLabel="求职状态">
+														{m.intent || "—"}
+													</TableCell>
+													<TableCell cellLabel="下次跟进日">
+														{m.nextFollowUp ?? "—"}
 													</TableCell>
 													<TableCell cellLabel="最近接触日期">
 														{m.touched ?? "—"}

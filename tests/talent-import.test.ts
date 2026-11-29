@@ -17,6 +17,7 @@ const { pool } = await import("#/db");
 const { search } = await import("#/search/search");
 const { withReadSnapshot } = await import("#/db/snapshot");
 const api = await import("#/server/talent-import");
+const touchStore = await import("#/ingestion/touch-store");
 const pools = await import("#/server/talent-pools");
 const originals = await import("#/server/resume-files");
 const { runTask } = await import("#/server/tasks");
@@ -316,6 +317,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	);
 	assert.equal(hit.total, 1);
 	assert.equal(hit.results[0]?.person.personId, first.person_id);
+	assert.equal(hit.results[0]?.person.touchIntent, "未触达");
 	const { probe } = await import("#/search/execute");
 	const root = await openSearch();
 	const query = {
@@ -346,18 +348,17 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	);
 	const remaining = await probe(query, root);
 	assert.equal(remaining.unconfirmed[0]?.experienceId, firstTwo[1]);
-	await pools.addTouch(OWNER, "external", first.person_id, {
+	await touchStore.addTouch(OWNER, first.person_id, {
 		touched: "2024-04-05",
 		notes: "合成接触记录",
 	});
-	const savedTouch = (await originals.sourcesFor("limited", first.person_id))[0]
-		?.touches[0];
+	const savedTouch = (
+		await touchStore.touchesFor("limited", first.person_id)
+	)[0];
 	assert.equal(savedTouch?.touched, "2024-04-05");
 	assert.ok(savedTouch);
 	assert.equal(savedTouch.canEdit, false);
-	await assert.rejects(
-		pools.changeTouch("limited", "external", savedTouch.id, null),
-	);
+	await assert.rejects(touchStore.changeTouch("limited", savedTouch.id, null));
 	const jobs = await pool.query(
 		"select description,end_date from experience where person_id=$1",
 		[first.person_id],
@@ -463,6 +464,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	await api.decideImport(OWNER, matched.id, {
 		action: "link",
 		personId: "internal-test",
+		touch: { touched: null, notes: "在职关联时跳过联系记录" },
 	});
 	const scoped = await withReadSnapshot({ account: "limited" }, async (c) => ({
 		card: (
@@ -474,6 +476,28 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 			)
 		).rows,
 	}));
+	await touchStore.addTouch("limited", "internal-test", {
+		touched: null,
+		intent: "积极看机会",
+		notes: "",
+	});
+	await assert.rejects(
+		touchStore.addTouch(OWNER, "internal-test", {
+			touched: null,
+			notes: "联系",
+		}),
+	);
+	const employeeHistory = await touchStore.touchesFor(OWNER, "internal-test");
+	assert.equal(employeeHistory.length, 1);
+	assert.equal(employeeHistory[0]?.canEdit, false);
+	const employeeCard = await withReadSnapshot({ account: OWNER }, (c) =>
+		c.query(
+			"select touch_intent,last_touched_at,next_follow_up_at from person_card where person_id='internal-test'",
+		),
+	);
+	assert.deepEqual(employeeCard.rows, [
+		{ touch_intent: "", last_touched_at: null, next_follow_up_at: null },
+	]);
 	assert.equal(scoped.card.emp_id, null);
 	assert.equal(scoped.card.talent_type, "外部候选人");
 	assert.ok(scoped.titles.every((r) => r.title !== "HR 机密岗位"));
@@ -487,6 +511,14 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		"nested",
 	);
 	assert.equal(restricted.status, "added");
+	await touchStore.addTouch(OWNER, restricted.person_id, {
+		touched: null,
+		notes: "受限记录",
+	});
+	assert.deepEqual(
+		await touchStore.touchesFor("limited", restricted.person_id),
+		[],
+	);
 	const [privateFile] = await originals.sourcesFor(OWNER, restricted.person_id);
 	assert.ok(privateFile);
 	assert.equal(
@@ -679,7 +711,17 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 			[src.id],
 		)
 	).rows[0].sha256;
+	await touchStore.addTouch("limited", first.person_id, {
+		touched: null,
+		notes: "跨池记录",
+	});
+	const sharedHistory = await touchStore.touchesFor(OWNER, first.person_id);
 	await pools.removeMember(OWNER, "external", first.person_id);
+	assert.deepEqual(
+		await touchStore.touchesFor(OWNER, first.person_id),
+		sharedHistory,
+	);
+	assert.deepEqual(await touchStore.touchesFor("limited", first.person_id), []);
 	assert.equal(
 		(await originals.resumeResponse(OWNER, src.id, false)).status,
 		404,
@@ -1200,8 +1242,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 		sources.map((s) => s.latest),
 		[true, false],
 	);
-	assert.deepEqual(sources[1]?.touches, []);
-	const history = sources[0]?.touches;
+	const history = await touchStore.touchesFor(author, person);
 	assert.ok(history);
 	assert.deepEqual(
 		history.map(({ author, touched, notes, canEdit }) => ({
@@ -1217,12 +1258,12 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	);
 	const second = history[0];
 	assert.ok(second);
-	await assert.rejects(pools.changeTouch(author, poolId, second.id, null));
-	await pools.changeTouch(peer, poolId, second.id, {
+	await assert.rejects(touchStore.changeTouch(author, second.id, null));
+	await touchStore.changeTouch(peer, second.id, {
 		...revised,
 		notes: "确认后续意向",
 	});
-	await pools.addTouch(peer, poolId, person, {
+	await touchStore.addTouch(peer, person, {
 		touched: "2024-05-02",
 		notes: "",
 	});
@@ -1239,9 +1280,8 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	await assert.rejects(
 		api.decideImport(peer, repeat, { action: "link", personId: person }),
 	);
-	const details = await originals.sourcesFor(peer, person);
-	assert.equal(details.length, 2);
-	assert.equal(details[0]?.touches.length, 4);
+	const details = await touchStore.touchesFor(peer, person);
+	assert.equal(details.length, 4);
 	const board = await pools.poolBoard(peer, {
 		pool: poolId,
 		tab: "members",
@@ -1254,7 +1294,9 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 			name: resume.name,
 			company: job.company,
 			title: job.title,
-			touched: "2024-05-02",
+			touched: details[0]?.created,
+			intent: "已联系未明确",
+			nextFollowUp: null,
 			notes: "约定稍后联系",
 		},
 	]);
@@ -1267,7 +1309,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	assert.equal(inbox.list.tab, "imports");
 	assert.equal(inbox.list.table.total, 2);
 	await assert.rejects(pools.removeMember(peer, poolId, person));
-	await pools.changeTouch(admin, poolId, second.id, null);
+	await touchStore.changeTouch(admin, second.id, null);
 	const { listPeople, personDetail, personData } = await import(
 		"#/server/data"
 	);
@@ -1314,6 +1356,12 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	])
 		assert.ok(header.includes(label), label);
 	assert.doesNotMatch(header, /招聘渠道|入职时间/);
+	await pool.query("update auth_user set banned=true where id=$1", [admin]);
+	await assert.rejects(touchStore.addTouch(admin, person, firstTouch));
+	await assert.rejects(
+		touchStore.changeTouch(admin, details[0]?.id ?? 0, null),
+	);
+	assert.deepEqual(await touchStore.touchesFor(admin, person), []);
 	await pool.query("delete from account_scope where user_id=$1", [peer]);
 	assert.deepEqual(await originals.sourcesFor(peer, person), []);
 	assert.equal((await listPeople(scope, "海桥", 1)).total, 0);
@@ -1322,16 +1370,159 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 			await pools.poolBoard(peer, { pool: poolId, tab: "members", page: 1 })
 		).pools.some((p) => p.id === poolId),
 	);
-	await assert.rejects(pools.addTouch(peer, poolId, person, firstTouch));
-	const peerEntry = details[0]?.touches.find(
+	await assert.rejects(touchStore.addTouch(peer, person, firstTouch));
+	const peerEntry = details.find(
 		(t) => t.author === peer && t.notes === "约定稍后联系",
 	);
 	assert.ok(peerEntry);
-	await assert.rejects(pools.changeTouch(peer, poolId, peerEntry.id, null));
+	await assert.rejects(touchStore.changeTouch(peer, peerEntry.id, null));
 	await pools.removeMember(author, poolId, person);
 	assert.equal(
-		(await pool.query("select from pool_touch where pool_id=$1", [poolId]))
+		(await pool.query("select from person_touch where person_id=$1", [person]))
 			.rowCount,
 		0,
 	);
+});
+
+test("联系时间分桶与求职状态按人计数，目录日期条件与名单一致", async () => {
+	const school = "合成触达测试学院";
+	await pools.ensureDefaultPool();
+	async function candidate(name: string) {
+		const row = await ingest(name, {
+			...draft,
+			name,
+			school,
+			contacts: { email: "", phone: "", wechat: "" },
+			experiences: [
+				{
+					company: name,
+					title: "合成岗位",
+					start: "2020-01",
+					end: "2022-12",
+					description: "合成项目",
+				},
+			],
+		});
+		assert.equal(row.status, "added");
+		return row.person_id as string;
+	}
+	const person = await candidate("合成测试甲");
+	const peer = await candidate("合成测试乙");
+	const spec = (where: string) => ({
+		query: {
+			conditions: [
+				{
+					id: "candidate",
+					from: "person" as const,
+					mode: "must" as const,
+					label: "合成候选人",
+					params: { school },
+					where: `p.school=:school and (${where})`,
+				},
+			],
+		},
+	});
+	const candidateQuery = spec("p.talent_type='外部候选人'");
+	const byCondition = (where: string) => search(spec(where), null);
+	const untouched = await search(
+		candidateQuery,
+		null,
+		{
+			touchIntent: ["未触达"],
+			touchRecency: ["从未联系"],
+		},
+		1,
+	);
+	assert.equal(untouched.total, 2);
+	assert.deepEqual(untouched.facets.touchRecency, [
+		{ value: "从未联系", n: 2 },
+	]);
+
+	assert.equal(untouched.results.length, 1);
+	const full = await search(
+		candidateQuery,
+		null,
+		{ touchRecency: ["从未联系"] },
+		2,
+	);
+	assert.deepEqual(
+		full.results.map((r) => r.person.personId).sort(),
+		[person, peer].sort(),
+	);
+	for (const [intent, follow, notes] of [
+		[null, null, " "],
+		["未知状态", null, "备注"],
+		[null, "2024-04-01", "备注"],
+	]) {
+		await assert.rejects(
+			pool.query(
+				"insert into person_touch(person_id,touched_at,intent,next_follow_up_at,notes) values ($1,$2,$3,$4,$5)",
+				[person, follow ? "2024-04-05" : null, intent, follow, notes],
+			),
+			{ code: "23514" },
+		);
+	}
+	await touchStore.addTouch(OWNER, person, {
+		touched: "2024-04-10",
+		intent: "开放可聊",
+		nextFollowUp: "2024-05-10",
+		notes: "",
+	});
+	assert.equal(
+		(
+			await byCondition(
+				"p.touch_intent='开放可聊' and p.next_follow_up_at <= current_date",
+			)
+		).total,
+		1,
+	);
+	await touchStore.addTouch(OWNER, person, {
+		touched: "2024-04-11",
+		notes: "第二次联系",
+	});
+	const quiet = await search(candidateQuery, null, {
+		touchIntent: ["开放可聊"],
+		touchRecency: ["半年以上未联系"],
+	});
+	assert.equal(quiet.total, 1);
+	assert.equal(quiet.results[0]?.person.lastTouchedAt, "2024-04-11");
+	const due = await byCondition(
+		"p.touch_intent='开放可聊' and p.next_follow_up_at <= current_date",
+	);
+	assert.equal(due.total, 0);
+	const candidates = await byCondition(
+		"p.touch_intent='开放可聊' and p.last_touched_at < current_date-interval '6 months' and p.next_follow_up_at is null",
+	);
+	assert.deepEqual(
+		candidates.results.map((r) => r.person.personId),
+		[person],
+	);
+	const recentDates = (
+		await pool.query<{
+			day: string;
+			bucket: string;
+		}>(`select day::date::text,bucket from (values
+		(current_date-interval '6 months','半年以上未联系'), (current_date-31,'1–6个月'),(current_date-30,'30天内联系')) d(day,bucket)`)
+	).rows;
+	for (const { day, bucket } of recentDates) {
+		await touchStore.addTouch(OWNER, person, {
+			touched: day,
+			notes: "日期边界",
+		});
+		const filtered = await search(candidateQuery, null, {
+			touchRecency: [bucket],
+		});
+		assert.equal(filtered.total, 1, bucket);
+		assert.deepEqual(
+			new Map(filtered.facets.touchRecency.map((f) => [f.value, f.n])),
+			new Map([
+				[bucket, 1],
+				["从未联系", 1],
+			]),
+		);
+	}
+	const recent = await byCondition(
+		"p.touch_intent='开放可聊' and p.last_touched_at >= current_date-interval '30 days'",
+	);
+	assert.equal(recent.total, 1);
 });

@@ -149,6 +149,8 @@ const RESULT_COLUMNS = {
 	empId: personCard.empId,
 	accessKey: personCard.accessKey,
 	talentType: personCard.talentType,
+	touchIntent: personCard.touchIntent,
+	lastTouchedAt: personCard.lastTouchedAt,
 	recentCompany: personCard.recentCompany,
 	recentTitle: personCard.recentTitle,
 	name: personCard.name,
@@ -186,6 +188,13 @@ export function overflowContributors(
  */
 const FACT_COLUMNS: Record<keyof DimSource, SQL> = {
 	talentType: sql`p.talent_type`,
+	touchIntent: sql`p.touch_intent`,
+	touchRecency: sql`case
+		when p.touch_intent is null then null
+		when p.last_touched_at is null then '从未联系'
+		when p.last_touched_at >= current_date - 30 then '30天内联系'
+		when p.last_touched_at > current_date - interval '6 months' then '1–6个月'
+		else '半年以上未联系' end`,
 	pools: sql`p.pools`,
 	months: sql`e.months`,
 	seqL1: sql`e.seq_l1`,

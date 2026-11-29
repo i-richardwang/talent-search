@@ -16,6 +16,8 @@ type SeqPick = { l1: string; l2: string };
 /** 每一维**一个取值**的类型。选中的那些是它的集合还是单个取值，由 `Picked` 说。 */
 export type DimUnit = {
 	talentType: string;
+	touchIntent: string;
+	touchRecency: string;
 	pool: string;
 	seq: SeqPick;
 	level: string;
@@ -41,6 +43,8 @@ export type DimKey = keyof DimUnit;
 const MULTI_KEYS = [
 	"pool",
 	"talentType",
+	"touchIntent",
+	"touchRecency",
 	"seq",
 	"level",
 	"companyTag",
@@ -66,6 +70,8 @@ export type Picked = {
 /** 分面读取的人员与经历属性；没有有效经历时，单值经历属性为空。 */
 export type DimSource = {
 	talentType?: string;
+	touchIntent?: string | null;
+	touchRecency?: string | null;
 	pools?: string[];
 	months: number | null;
 	/** 登记的序列，外部的段是模型对齐的序列（目录视图的 `seq_l1`、`seq_l2`） */
@@ -227,6 +233,8 @@ export const KIND_NAMES = {
  */
 export const DIMENSIONS: { [K in DimKey]: Dimension<K> } = {
 	talentType: plain("人才类型", (f) => f.talentType ?? null),
+	touchIntent: plain("求职状态", (f) => f.touchIntent ?? null),
+	touchRecency: plain("联系时间", (f) => f.touchRecency ?? null),
 	pool: { ...plain("人才池", () => null), values: (f) => f.pools ?? [] },
 	seq: {
 		label: "序列",

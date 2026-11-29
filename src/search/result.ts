@@ -34,6 +34,8 @@ export type ResultPerson = Pick<
 	| "curLevel"
 	| "empId"
 	| "talentType"
+	| "touchIntent"
+	| "lastTouchedAt"
 	| "recentCompany"
 	| "recentTitle"
 	| "accessKey"
@@ -59,8 +61,11 @@ export type PersonDetail = {
 		| "recruitment"
 		| "empId"
 		| "talentType"
+		| "touchIntent"
+		| "lastTouchedAt"
 		| "recentCompany"
 		| "recentTitle"
+		| "nextFollowUpAt"
 		| "pools"
 	>;
 	timeline: (Pick<

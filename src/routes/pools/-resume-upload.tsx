@@ -41,6 +41,8 @@ export function ResumeUpload({
 				form.set("pool", poolId);
 				form.set("file", file);
 				form.set("notes", touch.notes);
+				if (touch.intent) form.set("intent", touch.intent);
+				if (touch.nextFollowUp) form.set("nextFollowUp", touch.nextFollowUp);
 				if (touch.touched) form.set("touched", touch.touched);
 				try {
 					await addResume({ data: form });

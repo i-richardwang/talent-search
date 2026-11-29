@@ -106,3 +106,29 @@ describe("展开", () => {
 		]);
 	});
 });
+
+test("人才联系条件显示状态、相对日期和回访日", async () => {
+	for (const [where, field, value] of [
+		["p.touch_intent='积极看机会'", "求职状态", "积极看机会"],
+		[
+			"p.last_touched_at < current_date - interval '6 months'",
+			"最近联系日期",
+			"6 个月前",
+		],
+		[
+			"p.last_touched_at >= current_date - interval '30 days'",
+			"最近联系日期",
+			"30 天前",
+		],
+		["p.next_follow_up_at <= current_date", "下次跟进日期", "今天"],
+	] as const) {
+		const result = await explainCondition(
+			{ ...experience(where), from: "person" },
+			STREAMS,
+		);
+		const row = result.options[0]?.rows[0];
+		assert.ok(row?.kind === "fact");
+		assert.equal(row.field, field);
+		assert.ok(row.value.some((p) => ("tag" in p ? p.tag : p.word) === value));
+	}
+});

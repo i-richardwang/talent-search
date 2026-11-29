@@ -2,7 +2,7 @@ import { z } from "zod";
 import { resumeSchema } from "./resume";
 import { touchSchema } from "./touch";
 
-const edits = { draft: resumeSchema.optional(), touch: touchSchema.optional() };
+const edits = { draft: resumeSchema.optional(), touch: touchSchema.nullish() };
 
 export const decisionSchema = z.discriminatedUnion("action", [
 	z.object({ action: z.literal("new"), ...edits }),

@@ -55,6 +55,25 @@ const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 	label: "人才",
 	rows: "一个可见的人",
 	columns: {
+		touch_intent: {
+			type: "text",
+			label: "求职状态",
+			dimension: "touchIntent",
+			values: "enum",
+			meaning:
+				"非在职人才最近明确的意向；未触达表示没有记录，已联系未明确表示有记录但没有意向。在职员工为空。",
+		},
+		last_touched_at: {
+			type: "date",
+			label: "最近联系日期",
+			meaning:
+				"最近联系日期，未填日期按 UTC 登记日计算。空值表示从未联系或为在职员工。查从未联系的候选人用 touch_intent = '未触达'。",
+		},
+		next_follow_up_at: {
+			type: "date",
+			label: "下次跟进日期",
+			meaning: "最近一次联系约定的回访日。未约定或在职员工为空。",
+		},
 		talent_type: {
 			type: "text",
 			label: "人才类型",
