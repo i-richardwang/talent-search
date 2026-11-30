@@ -1,5 +1,5 @@
 import { Hotkey } from "#/components/ui/hotkey";
-import { Modal } from "#/components/ui/modal";
+import { Modal, ModalBody } from "#/components/ui/modal";
 import { Text } from "#/components/ui/text";
 import type { SearchMode } from "#/server/turn";
 
@@ -54,8 +54,8 @@ export function KeyHelp({
 	onClose: () => void;
 }) {
 	return (
-		<Modal noFooter onCancel={onClose} open={open} title="快捷键">
-			<div className="flex flex-col gap-8 pt-6 pb-2">
+		<Modal onCancel={onClose} open={open} title="快捷键">
+			<ModalBody className="flex flex-col gap-8 pt-6">
 				{[
 					...(editable ? [EDIT_KEY[mode]] : []),
 					...(mode === "conversation" ? [CHOOSE_KEY] : []),
@@ -71,7 +71,7 @@ export function KeyHelp({
 						<Hotkey keys={key.keys} size="large" />
 					</div>
 				))}
-			</div>
+			</ModalBody>
 		</Modal>
 	);
 }

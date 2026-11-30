@@ -77,6 +77,12 @@
 	&:hover:not(:focus-within, [data-disabled]) {
 		background: var(--color-fill-secondary);
 	}
+
+	/* biome-ignore lint/style/noDescendingSpecificity: variant 排在 .ui-input-invalid 之后，出错时的聚焦边在 .ui-input-invalid 里靠更高的特异性胜出 */
+	&:focus-within {
+		border-color: var(--color-primary-border);
+		box-shadow: 0 0 0 2px var(--color-fill-tertiary);
+	}
 }
 
 :where(:root:not(.dark)) .ui-input-auto {

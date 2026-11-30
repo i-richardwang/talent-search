@@ -10,10 +10,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import {
-	ResultList,
-	SKELETON_DELAY,
-} from "#/routes/s/$turnId/-components/result-list";
+import { SKELETON_DELAY } from "#/routes/-lib/delayed";
+import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
 import type { ListWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";

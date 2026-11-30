@@ -54,8 +54,11 @@ interface MenuCheckboxItemType {
 }
 
 interface MenuRadioGroupType {
+	/** 选中一项后是否收起菜单；切换目标视图/容器时设为 true，筛选多看时留默认 false。 */
+	closeOnClick?: boolean;
 	onValueChange: (value: string) => void;
 	options: {
+		desc?: string;
 		disabled?: boolean;
 		extra?: ReactNode;
 		label: string;
@@ -387,12 +390,20 @@ const itemContent = (
 	reserveIconSpace: boolean,
 	lead?: ReactNode,
 	extra?: ReactNode,
+	desc?: string,
 ) => (
 	<DropdownMenuItemContent>
 		{(lead || reserveIconSpace) && (
 			<DropdownMenuItemIcon>{lead}</DropdownMenuItemIcon>
 		)}
-		<DropdownMenuItemLabel>{label}</DropdownMenuItemLabel>
+		{desc ? (
+			<DropdownMenuItemLabelGroup>
+				<DropdownMenuItemLabel>{label}</DropdownMenuItemLabel>
+				<DropdownMenuItemDesc>{desc}</DropdownMenuItemDesc>
+			</DropdownMenuItemLabelGroup>
+		) : (
+			<DropdownMenuItemLabel>{label}</DropdownMenuItemLabel>
+		)}
 		{extra !== undefined && (
 			<DropdownMenuItemExtra>{extra}</DropdownMenuItemExtra>
 		)}
@@ -445,6 +456,7 @@ const renderRadioGroup = (item: MenuRadioGroupType, index: number) => (
 		{item.options.map((option) => (
 			<Menu.RadioItem
 				className="ui-dropdown-menu-item"
+				closeOnClick={item.closeOnClick}
 				disabled={option.disabled}
 				key={option.value}
 				label={option.label}
@@ -457,6 +469,7 @@ const renderRadioGroup = (item: MenuRadioGroupType, index: number) => (
 						{CHECK}
 					</Menu.RadioItemIndicator>,
 					option.extra,
+					option.desc,
 				)}
 			</Menu.RadioItem>
 		))}

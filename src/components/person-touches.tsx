@@ -77,7 +77,7 @@ export function PersonTouches({
 					<Button
 						aria-controls={adding ? panel : undefined}
 						aria-expanded={adding}
-						icon={PlusIcon}
+						icon={adding ? undefined : PlusIcon}
 						onClick={() => setAdding((open) => !open)}
 						size="small"
 						type={adding ? "text" : "default"}
@@ -187,6 +187,7 @@ function TouchForm({
 function ContactRecord({ entry }: { entry: TouchEntry }) {
 	const { touch } = entry;
 	const router = useRouter();
+	const editPanel = useId();
 	const [editing, setEditing] = useState(false);
 
 	async function revise(next: Touch | null) {
@@ -210,6 +211,8 @@ function ContactRecord({ entry }: { entry: TouchEntry }) {
 				{entry.canEdit && (
 					<div className="flex shrink-0 items-center gap-0.5">
 						<ActionIcon
+							aria-controls={editing ? editPanel : undefined}
+							aria-expanded={editing}
 							icon={PencilLineIcon}
 							onClick={() => setEditing((open) => !open)}
 							size="small"
@@ -240,24 +243,24 @@ function ContactRecord({ entry }: { entry: TouchEntry }) {
 				)}
 			</div>
 
-			{touch.nextFollowUp && (
+			{!editing && touch.nextFollowUp && (
 				<p className="flex items-center gap-1.5 text-fg-secondary text-xs tabular-nums">
 					<Icon
 						className="text-fg-tertiary"
 						icon={CalendarClockIcon}
-						size={13}
+						size={14}
 					/>
 					下次跟进 · {touch.nextFollowUp}
 				</p>
 			)}
 
-			{touch.notes && (
+			{!editing && touch.notes && (
 				<p className="read-cjk whitespace-pre-wrap text-fg text-sm">
 					{touch.notes}
 				</p>
 			)}
 
-			{editing && (
+			<Collapsible id={editPanel} open={editing}>
 				<Block className="mt-1" padding={12} variant="filled">
 					<TouchForm
 						initial={touch}
@@ -265,7 +268,7 @@ function ContactRecord({ entry }: { entry: TouchEntry }) {
 						save={revise}
 					/>
 				</Block>
-			)}
+			</Collapsible>
 		</Block>
 	);
 }

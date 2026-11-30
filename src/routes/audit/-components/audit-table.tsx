@@ -1,6 +1,5 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { SearchXIcon, ShieldCheckIcon } from "lucide-react";
-import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -11,14 +10,17 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-	TableSkeletonRows,
 } from "#/components/ui/table";
 import type { AuditAction } from "#/lib/audit";
 import { dots } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
 import type { AuditRow } from "#/server/audit";
-import { listSearch, useSearchDraft } from "../../-components/admin-page";
-import { TablePager } from "../../-components/table-pager";
+import {
+	ListSurface,
+	listSearch,
+	useSearchDraft,
+} from "../../-components/admin-page";
+import { TablePageLink, TablePager } from "../../-components/table-pager";
 
 const ACTION_TEXT: Record<AuditAction, string> = {
 	search: "搜索",
@@ -47,19 +49,22 @@ function subject(row: AuditRow): string {
 
 /**
  * 审计页的内容：按账号、人或搜索内容找，和操作记录那张表。`pending` 是换词或翻页后新的
- * 一页还没取回，表体画同样行数的占位。
+ * 一页还没取回，已加载的表保持原样。
  */
 export function AuditTable({
 	list,
 	q,
+	targetQuery = q,
 	pending = false,
 }: {
 	list: TablePage<AuditRow>;
 	q: string;
+	targetQuery?: string;
 	pending?: boolean;
 }) {
 	const navigate = useNavigate({ from: "/audit" });
-	const [needle, setNeedle] = useSearchDraft(q);
+	const [needle, setNeedle] = useSearchDraft(targetQuery);
+	const empty = list.rows.length === 0;
 	const search = (needle: string) =>
 		void navigate({ search: listSearch(1, needle) });
 
@@ -74,12 +79,14 @@ export function AuditTable({
 				placeholder="搜索账号、工号、姓名或搜索内容"
 				value={needle}
 			/>
-			<Block className="overflow-hidden" variant="outlined">
-				{list.rows.length === 0 && !pending ? (
+			<ListSurface busy={pending}>
+				{empty ? (
 					<Empty
 						action={
 							q ? (
-								<Button onClick={() => search("")}>清除搜索</Button>
+								<Button disabled={pending} onClick={() => search("")}>
+									清除搜索
+								</Button>
 							) : undefined
 						}
 						icon={q ? SearchXIcon : ShieldCheckIcon}
@@ -88,13 +95,18 @@ export function AuditTable({
 					/>
 				) : (
 					<Table
-						busy={pending}
+						inert={pending}
 						footer={
 							list.pages > 1 && (
 								<TablePager
-									linkTo={(page) => (
-										<Link search={listSearch(page, q)} to="/audit" />
+									linkTo={(page, state) => (
+										<TablePageLink
+											{...state}
+											search={listSearch(page, q)}
+											to="/audit"
+										/>
 									)}
+									pending={pending}
 									table={list}
 									units={{ row: "条", total: "条" }}
 								/>
@@ -111,36 +123,29 @@ export function AuditTable({
 							</TableRow>
 						</TableHeader>
 						<TableBody>
-							{pending ? (
-								<TableSkeletonRows
-									columns={4}
-									rows={Math.max(list.rows.length, 1)}
-								/>
-							) : (
-								list.rows.map((row) => (
-									<TableRow key={row.id}>
-										<TableCell
-											cellLabel="时间"
-											className="whitespace-nowrap text-fg-secondary tabular-nums"
-										>
-											{row.at}
-										</TableCell>
-										<TableCell cellSlot="title" className="whitespace-nowrap">
-											{dots(row.name, row.username)}
-										</TableCell>
-										<TableCell cellLabel="动作" className="whitespace-nowrap">
-											{ACTION_TEXT[row.action]}
-										</TableCell>
-										<TableCell cellLabel="内容" className="text-fg-secondary">
-											{subject(row)}
-										</TableCell>
-									</TableRow>
-								))
-							)}
+							{list.rows.map((row) => (
+								<TableRow key={row.id}>
+									<TableCell
+										cellLabel="时间"
+										className="whitespace-nowrap text-fg-secondary tabular-nums"
+									>
+										{row.at}
+									</TableCell>
+									<TableCell cellSlot="title" className="whitespace-nowrap">
+										{dots(row.name, row.username)}
+									</TableCell>
+									<TableCell cellLabel="动作" className="whitespace-nowrap">
+										{ACTION_TEXT[row.action]}
+									</TableCell>
+									<TableCell cellLabel="内容" className="text-fg-secondary">
+										{subject(row)}
+									</TableCell>
+								</TableRow>
+							))}
 						</TableBody>
 					</Table>
 				)}
-			</Block>
+			</ListSurface>
 		</div>
 	);
 }

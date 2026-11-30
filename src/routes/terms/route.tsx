@@ -2,9 +2,10 @@ import {
 	createFileRoute,
 	Outlet,
 	redirect,
+	useLocation,
 	useParams,
 } from "@tanstack/react-router";
-import { pageParam } from "#/lib/paging";
+import { listQueryText, pageParam } from "#/lib/paging";
 import { excludedTable, termTable } from "#/server/functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
 import { TermTable } from "./-components/term-table";
@@ -25,6 +26,14 @@ type TermSearch = {
 	excluded?: true;
 };
 
+function termSearch(search: Record<string, unknown>): TermSearch {
+	return {
+		q: listQueryText(search.q),
+		page: pageParam(search.page),
+		...(search.excluded === true && { excluded: true }),
+	};
+}
+
 export const Route = createFileRoute("/terms")({
 	beforeLoad: ({ context, search }) => {
 		if (search.excluded && !context.user?.admin)
@@ -33,11 +42,7 @@ export const Route = createFileRoute("/terms")({
 				to: "/terms",
 			});
 	},
-	validateSearch: (search: Record<string, unknown>): TermSearch => ({
-		q: typeof search.q === "string" ? search.q : "",
-		page: pageParam(search.page),
-		...(search.excluded === true && { excluded: true }),
-	}),
+	validateSearch: termSearch,
 	loaderDeps: ({ search }) => ({
 		excluded: search.excluded ?? false,
 		page: search.page,
@@ -56,13 +61,22 @@ function Terms() {
 	// 开着的是哪一个词。它是子路由的参数，所以宽松地取——没开详情时就是 undefined。
 	const { word } = useParams({ strict: false });
 	const pending = useListPending("/terms");
+	const target = useLocation({
+		select: (location) =>
+			location.pathname === "/terms" ? termSearch(location.search) : undefined,
+		structuralSharing: true,
+	});
+	const activeExcluded =
+		user?.admin && target ? Boolean(target.excluded) : excluded;
 
 	return (
 		<AdminPage title="标签">
 			<TermTable
+				activeExcluded={activeExcluded}
 				excluded={excluded}
 				pending={pending}
 				q={q}
+				targetQuery={target?.q ?? q}
 				rejudge={user?.admin ? rejudge : undefined}
 				selected={word}
 				table={table}

@@ -5,13 +5,14 @@ import { pool } from "#/db";
 import { authorizedPool, withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { orgPathOf } from "#/lib/org";
-import { pageAt, tablePage } from "#/lib/paging";
+import { listQueryText, pageAt, tablePage } from "#/lib/paging";
+import { escapeLike } from "#/lib/sql";
+import { DEFAULT_POOL_ID, selectTalentPool } from "#/lib/talent-pool";
 
-const DEFAULT_POOL = "external";
 export async function ensureDefaultPool() {
 	await pool.query(
 		"insert into talent_pool(id,name) values($1,'外部人才池') on conflict(id) do nothing",
-		[DEFAULT_POOL],
+		[DEFAULT_POOL_ID],
 	);
 }
 
@@ -102,28 +103,41 @@ export type PoolSummary = {
 
 export async function poolBoard(
 	user: string,
-	query: { pool?: string; tab: "members" | "imports"; page: number },
+	query: {
+		pool?: string;
+		tab: "members" | "imports";
+		page: number;
+		q?: string;
+	},
 ) {
 	await ensureDefaultPool();
+	const q = listQueryText(query.q);
+	const pattern = q ? `%${escapeLike(q)}%` : null;
 	return withReadSnapshot({ account: user }, async (c) => {
 		const pools = (
 			await c.query<PoolSummary>(
 				"select p.id,p.name,p.org_path,to_char(p.created_at,'YYYY-MM-DD') as created,coalesce(u.name,'系统') as creator from talent_pool p left join auth_user u on u.id=p.created_by order by p.name",
 			)
 		).rows;
-		const selected =
-			pools.find((p) => p.id === query.pool) ??
-			pools.find((p) => p.id === DEFAULT_POOL) ??
-			pools[0];
-		const poolId = selected?.id ?? null;
+		const poolId = selectTalentPool(pools, query.pool)?.id ?? null;
 		if (query.tab === "members") {
-			const total =
-				(
-					await c.query<{ n: number }>(
+			const membersFrom = `from pool_member m join person_card p using(person_id)
+ left join lateral (
+   select t.notes from person_touch t where t.person_id=m.person_id and t.notes<>''
+   order by ${TOUCH_ORDER} limit 1
+ ) last on p.touch_intent<>''
+ where m.pool_id=$1 and ($2::text is null or p.name ilike $2 or p.recent_company ilike $2 or
+ p.recent_title ilike $2 or p.touch_intent ilike $2 or last.notes ilike $2)`;
+			const count = pattern
+				? await c.query<{ n: number }>(
+						`select count(*)::int as n ${membersFrom}`,
+						[poolId, pattern],
+					)
+				: await c.query<{ n: number }>(
 						"select count(*)::int as n from pool_member where pool_id=$1",
 						[poolId],
-					)
-				).rows[0]?.n ?? 0;
+					);
+			const total = count.rows[0]?.n ?? 0;
 			const at = pageAt(total, query.page);
 			const { rows } = await c.query<{
 				personId: string;
@@ -138,28 +152,26 @@ export async function poolBoard(
 				`select m.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,
 	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
 	p.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
- from pool_member m join person_card p using(person_id)
- left join lateral (
-   select t.notes from person_touch t where t.person_id=m.person_id and t.notes<>''
-   order by ${TOUCH_ORDER} limit 1
- ) last on p.touch_intent<>''
- where m.pool_id=$1 order by p.name,m.person_id limit $2 offset $3`,
-				[poolId, at.limit, at.offset],
+ ${membersFrom} order by p.name,m.person_id limit $3 offset $4`,
+				[poolId, pattern, at.limit, at.offset],
 			);
 			return {
 				pools,
+				q,
 				selected: poolId,
 				list: { tab: "members" as const, table: tablePage(rows, total, at) },
 			};
 		}
-		const total = Number(
-			(
-				await c.query("select count(*) from resume_import where pool_id=$1", [
-					poolId,
-				])
-			).rows[0].count,
+		const importsFrom = `from resume_import where pool_id=$1
+ and ($2::text is null or filename ilike $2 or message ilike $2)`;
+		const {
+			rows: [summary],
+		} = await c.query<{ total: number; active: boolean }>(
+			`select (select count(*)::int ${importsFrom}) as total,
+				exists(select from resume_import where pool_id=$1 and status in ('queued','processing')) as active`,
+			[poolId, pattern],
 		);
-
+		const total = summary?.total ?? 0;
 		const at = pageAt(total, query.page);
 		const tasks = (
 			await c.query<{
@@ -169,14 +181,19 @@ export async function poolBoard(
 				message: string;
 				person_id: string | null;
 			}>(
-				"select id,filename,status,message,person_id from resume_import where pool_id=$1 order by created_at desc,id limit $2 offset $3",
-				[poolId, at.limit, at.offset],
+				`select id,filename,status,message,person_id ${importsFrom} order by created_at desc,id limit $3 offset $4`,
+				[poolId, pattern, at.limit, at.offset],
 			)
 		).rows;
 		return {
 			pools,
+			q,
 			selected: poolId,
-			list: { tab: "imports" as const, table: tablePage(tasks, total, at) },
+			list: {
+				tab: "imports" as const,
+				hasActiveImports: summary?.active ?? false,
+				table: tablePage(tasks, total, at),
+			},
 		};
 	});
 }

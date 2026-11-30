@@ -7,7 +7,8 @@ import {
 	confirmModal,
 	Modal,
 	ModalBackdrop,
-	ModalContent,
+	ModalBody,
+	ModalFooter,
 	ModalPopup,
 	ModalPortal,
 	ModalRoot,
@@ -46,6 +47,8 @@ const WIDTHS: { label: string; value: Width }[] = [
 
 const EXPORT_NOTE =
 	"导出的名单包含当前搜索条件下的全部候选人，每位一行，附上命中的证据。";
+
+const EXPORT_COLUMNS = Array.from({ length: 24 }, (_, i) => `导出列 ${i + 1}`);
 
 /** 试用：外壳工具条的打开、关闭、重播作用在这里的对话框上。 */
 function Playground() {
@@ -96,15 +99,22 @@ function Playground() {
 				</Button>
 				<Modal
 					afterClose={afterClose}
-					noFooter={footer === "none"}
-					okText="导出"
 					onCancel={close}
-					onOk={close}
 					open={open}
 					title={title}
 					className={width === "default" ? undefined : width}
 				>
-					<p className="text-fg-secondary text-sm leading-6">{EXPORT_NOTE}</p>
+					<ModalBody>
+						<p className="text-fg-secondary text-sm leading-6">{EXPORT_NOTE}</p>
+					</ModalBody>
+					{footer === "default" && (
+						<ModalFooter>
+							<Button onClick={close}>取消</Button>
+							<Button onClick={close} type="primary">
+								导出
+							</Button>
+						</ModalFooter>
+					)}
 				</Modal>
 			</Stage>
 		</div>
@@ -124,42 +134,36 @@ function States() {
 				</TableHeader>
 				<TableBody>
 					<OverlayRow
-						code="noFooter 不给"
-						label="取消 / 确定"
+						code="ModalBody · ModalFooter"
+						label="长内容在正文滚动，操作栏固定"
 						render={(open, close) => (
-							<Modal onCancel={close} onOk={close} open={open} title="导出名单">
-								<p className="text-fg-secondary text-sm leading-6">
-									{EXPORT_NOTE}
-								</p>
+							<Modal onCancel={close} open={open} title="检查导出列">
+								<ModalBody>
+									<ul className="flex flex-col gap-3 text-sm">
+										{EXPORT_COLUMNS.map((column) => (
+											<li key={column}>{column}</li>
+										))}
+									</ul>
+								</ModalBody>
+								<ModalFooter bordered>
+									<Button onClick={close}>取消</Button>
+									<Button icon={DownloadIcon} onClick={close} type="primary">
+										下载
+									</Button>
+								</ModalFooter>
 							</Modal>
 						)}
 					/>
 					<OverlayRow
-						code="okText · okIcon"
-						label="确定钮写动作、带图标"
+						code="ModalBody"
+						label="只提供正文"
 						render={(open, close) => (
-							<Modal
-								okIcon={DownloadIcon}
-								okText="下载"
-								onCancel={close}
-								onOk={close}
-								open={open}
-								title="导出这 24 人"
-							>
-								<p className="text-fg-secondary text-sm leading-6">
-									{EXPORT_NOTE}
-								</p>
-							</Modal>
-						)}
-					/>
-					<OverlayRow
-						code="noFooter"
-						label="没有表脚"
-						render={(open, close) => (
-							<Modal noFooter onCancel={close} open={open} title="搜索条件">
-								<p className="text-fg-secondary text-sm leading-6">
-									做过搜索推荐相关的后端开发，累计 3 年以上，本科及以上。
-								</p>
+							<Modal onCancel={close} open={open} title="搜索条件">
+								<ModalBody>
+									<p className="text-fg-secondary text-sm leading-6">
+										做过搜索推荐相关的后端开发，累计 3 年以上，本科及以上。
+									</p>
+								</ModalBody>
 							</Modal>
 						)}
 					/>
@@ -177,14 +181,14 @@ function States() {
 									<ModalBackdrop />
 									<ModalPopup panelClassName="max-w-2xl">
 										<ModalTitle className="sr-only">候选人详情</ModalTitle>
-										<ModalContent flush>
+										<ModalBody padded={false}>
 											<div className="flex flex-col gap-2 p-6 text-sm">
 												<span className="font-medium text-base">候选人 A</span>
 												<span className="text-fg-secondary">
 													后端开发 · 2022-03 至今
 												</span>
 											</div>
-										</ModalContent>
+										</ModalBody>
 									</ModalPopup>
 								</ModalPortal>
 							</ModalRoot>
@@ -205,17 +209,11 @@ function ExportList() {
 			{done && <span className="text-fg-tertiary text-xs">已下载</span>}
 			<Modal
 				className="max-w-md"
-				okIcon={DownloadIcon}
-				okText="下载"
 				onCancel={() => setOpen(false)}
-				onOk={() => {
-					setDone(true);
-					setOpen(false);
-				}}
 				open={open}
 				title="导出这 24 人"
 			>
-				<div className="flex flex-col gap-4">
+				<ModalBody className="flex flex-col gap-4">
 					<p className="text-fg-secondary">
 						一份 Excel 表格，保留完整工号和匹配证据。
 					</p>
@@ -226,7 +224,20 @@ function ExportList() {
 							</Tag>
 						))}
 					</div>
-				</div>
+				</ModalBody>
+				<ModalFooter>
+					<Button onClick={() => setOpen(false)}>取消</Button>
+					<Button
+						icon={DownloadIcon}
+						onClick={() => {
+							setDone(true);
+							setOpen(false);
+						}}
+						type="primary"
+					>
+						下载
+					</Button>
+				</ModalFooter>
 			</Modal>
 		</>
 	);
@@ -294,11 +305,17 @@ export function ModalPage() {
 				notes: [
 					"对话框挂在打开它的组件里，用受控的 open；关掉走 onCancel，确定后由调用处关。",
 					"只用来打断需要确认或补一项输入的动作；一次阅读用 Drawer。",
-					"确定钮的文字写动作（okText），需要时用 okIcon 加图标。",
+					"操作按钮写清动作，放在 ModalFooter 中。",
 					"删除这类收不回的动作用 confirmModal({ title, content, okText, onOk }) 问一句：onOk 返回 Promise 时确定钮转圈，兑现后关上；<ModalHost /> 在应用根上挂一次。",
-					"正文里的控件用 components/ui 的组件，宽度用 className 给容器宽度的档（max-w-md 之类）；正文要贴边用 ModalContent 的 flush，不覆盖面板的圆角和内边距。",
+					"ModalBody 负责正文滚动，ModalFooter 是它的同级节点。需要表单时，用 Form 包住两者，提交按钮仍属于同一个表单。提交时以 closable={false} 锁定背板、Esc 与关闭按钮。",
 				],
-				usage: `<Modal\n  okText="导出"\n  onCancel={() => setOpen(false)}\n  onOk={exportList}\n  open={open}\n  title="导出名单"\n>\n  …\n</Modal>`,
+				usage: `<Modal onCancel={close} open={open} title="导出名单">
+  <ModalBody>名单包含当前条件下的候选人。</ModalBody>
+  <ModalFooter>
+    <Button onClick={close}>取消</Button>
+    <Button onClick={exportList} type="primary">导出</Button>
+  </ModalFooter>
+</Modal>`,
 			}}
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用对话框" },

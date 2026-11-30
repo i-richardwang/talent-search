@@ -1,7 +1,11 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { pageParam } from "#/lib/paging";
 import { auditList } from "#/server/functions";
-import { AdminPage, useListPending } from "../-components/admin-page";
+import {
+	AdminPage,
+	listSearchParams,
+	useListPending,
+	useTargetQuery,
+} from "../-components/admin-page";
 import { AuditTable } from "./-components/audit-table";
 
 /**
@@ -12,10 +16,7 @@ export const Route = createFileRoute("/audit")({
 	beforeLoad: ({ context }) => {
 		if (!context.user?.admin) throw redirect({ to: "/" });
 	},
-	validateSearch: (search: Record<string, unknown>) => ({
-		q: typeof search.q === "string" ? search.q : "",
-		page: pageParam(search.page),
-	}),
+	validateSearch: listSearchParams,
 	loaderDeps: ({ search }) => ({ page: search.page, q: search.q }),
 	loader: ({ deps }) => auditList({ data: { page: deps.page, q: deps.q } }),
 	head: () => ({ meta: [{ title: "审计 · 人才搜索" }] }),
@@ -26,9 +27,15 @@ function Audit() {
 	const list = Route.useLoaderData();
 	const { q } = Route.useSearch();
 	const pending = useListPending("/audit");
+	const targetQuery = useTargetQuery("/audit");
 	return (
 		<AdminPage title="审计">
-			<AuditTable list={list} pending={pending} q={q} />
+			<AuditTable
+				list={list}
+				pending={pending}
+				q={q}
+				targetQuery={targetQuery ?? q}
+			/>
 		</AdminPage>
 	);
 }

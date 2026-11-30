@@ -15,6 +15,7 @@ export const loadPoolBoard = createServerFn({ method: "GET" })
 		z.object({
 			page: z.int().positive(),
 			pool: z.string().optional(),
+			q: z.string().optional(),
 			tab: z.enum(["members", "imports"]),
 		}),
 	)

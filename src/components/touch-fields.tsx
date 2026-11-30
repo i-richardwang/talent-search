@@ -12,10 +12,12 @@ export const emptyTouch: Touch = {
 
 /** 联系记录字段组：自带纵向字段排布与跟进日期就地校验提示。 */
 export function TouchFields({
+	disabled,
 	error,
 	value,
 	onChange,
 }: {
+	disabled?: boolean;
 	error?: string;
 	value: Touch;
 	onChange: (value: Touch) => void;
@@ -33,6 +35,7 @@ export function TouchFields({
 			<div className="grid items-start gap-4 sm:grid-cols-2">
 				<Form.Field label="接触日期" layout="vertical" name="touched">
 					<Input
+						disabled={disabled}
 						onChange={(e) =>
 							onChange({ ...value, touched: e.target.value || null })
 						}
@@ -47,6 +50,7 @@ export function TouchFields({
 					name="nextFollowUp"
 				>
 					<Input
+						disabled={disabled}
 						invalid={dateOrderInvalid}
 						min={value.touched ?? undefined}
 						onChange={(e) =>
@@ -59,6 +63,7 @@ export function TouchFields({
 			</div>
 			<Form.Field label="求职状态" layout="vertical" name="intent">
 				<RadioGroup
+					disabled={disabled}
 					aria-label="求职状态"
 					className="flex flex-wrap gap-x-4 gap-y-2"
 					onChange={(v) =>
@@ -79,6 +84,7 @@ export function TouchFields({
 			</Form.Field>
 			<Form.Field label="接触备注" layout="vertical" name="notes">
 				<TextArea
+					disabled={disabled}
 					maxLength={2000}
 					onChange={(e) => onChange({ ...value, notes: e.target.value })}
 					placeholder="记录本次沟通要点、顾虑或后续安排…"

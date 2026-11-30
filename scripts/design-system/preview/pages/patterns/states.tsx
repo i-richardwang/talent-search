@@ -13,15 +13,13 @@ import {
 import { toast } from "#/components/ui/toast";
 import { PageNotFound, TurnNotFound } from "#/routes/-components/dead-end";
 import { COMMIT_FAILED } from "#/routes/-lib/commit";
+import { SKELETON_DELAY } from "#/routes/-lib/delayed";
 import {
 	IncompleteNotice,
 	NotCompleted,
 } from "#/routes/s/$turnId/-components/completeness";
 import { Earlier } from "#/routes/s/$turnId/-components/earlier";
-import {
-	ResultList,
-	SKELETON_DELAY,
-} from "#/routes/s/$turnId/-components/result-list";
+import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import {
 	ListFailed,
 	NoResults,

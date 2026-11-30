@@ -4,7 +4,7 @@ import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Drawer } from "#/components/ui/drawer";
 import { Input } from "#/components/ui/input";
-import { Modal } from "#/components/ui/modal";
+import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
 import { Segmented } from "#/components/ui/segmented";
 import { tokenValue } from "../../../shared/source";
 import {
@@ -120,11 +120,16 @@ export function MotionPage() {
 								<Modal
 									afterClose={afterClose}
 									onCancel={() => setOpen(false)}
-									onOk={() => setOpen(false)}
 									open={open}
 									title="保存为模板"
 								>
-									{content}
+									<ModalBody>{content}</ModalBody>
+									<ModalFooter>
+										<Button onClick={() => setOpen(false)}>取消</Button>
+										<Button onClick={() => setOpen(false)} type="primary">
+											保存
+										</Button>
+									</ModalFooter>
 								</Modal>
 							) : (
 								<Drawer

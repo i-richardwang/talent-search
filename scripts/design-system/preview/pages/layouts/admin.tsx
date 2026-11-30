@@ -1,11 +1,17 @@
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import {
+	useLocation,
+	useNavigate,
+	useRouterState,
+} from "@tanstack/react-router";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
+import { selectTalentPool } from "#/lib/talent-pool";
 import { AdminPage } from "#/routes/-components/admin-page";
 import { AccountTable } from "#/routes/accounts/-components/account-table";
 import { AuditTable } from "#/routes/audit/-components/audit-table";
 import { PeopleTable } from "#/routes/data/-components/people-table";
 import { PersonRecord } from "#/routes/data/-components/person-drawer";
 import { PoolBoard, type ReviewPayload } from "#/routes/pools/-pool-board";
+import { poolSearch } from "#/routes/pools/-search";
 import { TaskBoard } from "#/routes/tasks/-components/task-board";
 import { TermRecord } from "#/routes/terms/-components/term-drawer";
 import { TermTable } from "#/routes/terms/-components/term-table";
@@ -223,7 +229,7 @@ const SAMPLE_POOLS = [
 	{
 		id: "tech-reserve",
 		name: "技术中心储备池",
-		org_path: "示例科技>技术中心",
+		org_path: "示例科技>技术中心>搜索与推荐基础设施研发部",
 		created: "2026-11-12",
 		creator: "演示管理员",
 	},
@@ -267,9 +273,17 @@ const SAMPLE_POOL_IMPORTS = [
 		message: "请确认是否为同一人",
 		person_id: null,
 	},
+	{
+		id: "imp-3",
+		filename: "扫描件-20261128-未识别完整日期.pdf",
+		status: "failed",
+		message: "部分工作经历缺少起止日期，请手工核对后入池",
+		person_id: null,
+	},
 ];
 
 const SAMPLE_REVIEW: ReviewPayload = {
+	capturedOn: "2026-11-28",
 	draft: {
 		name: "陈示例",
 		school: "示例理工大学",
@@ -322,32 +336,45 @@ const SAMPLE_REVIEW: ReviewPayload = {
 };
 
 function Pools() {
-	const search = useRouterState({
-		select: (state) =>
-			state.location.search as {
-				poolId?: string;
-				tab?: "members" | "imports";
-				page?: number;
-			},
+	const search = useLocation({
+		select: (location) => poolSearch(location.search),
+		structuralSharing: true,
 	});
-	const selected = search.poolId ?? "external";
-	const tab = search.tab === "imports" ? "imports" : "members";
+	const selected = selectTalentPool(SAMPLE_POOLS, search.poolId)?.id ?? null;
+	const tab = search.tab ?? "members";
+	const { q } = search;
+	const needle = q.toLowerCase();
+	const members = needle
+		? SAMPLE_POOL_MEMBERS.filter((m) =>
+				[m.name, m.company, m.title, m.touchIntent, m.latestNotes].some((v) =>
+					v.toLowerCase().includes(needle),
+				),
+			)
+		: SAMPLE_POOL_MEMBERS;
+	const imports = needle
+		? SAMPLE_POOL_IMPORTS.filter((t) =>
+				[t.filename, t.message].some((v) => v.toLowerCase().includes(needle)),
+			)
+		: SAMPLE_POOL_IMPORTS;
 	const board =
 		tab === "imports"
 			? {
 					pools: SAMPLE_POOLS,
+					q,
 					selected,
 					list: {
 						tab: "imports" as const,
-						table: pageOfRows(SAMPLE_POOL_IMPORTS, search.page),
+						hasActiveImports: false,
+						table: pageOfRows(imports, search.page),
 					},
 				}
 			: {
 					pools: SAMPLE_POOLS,
+					q,
 					selected,
 					list: {
 						tab: "members" as const,
-						table: pageOfRows(SAMPLE_POOL_MEMBERS, search.page),
+						table: pageOfRows(members, search.page),
 					},
 				};
 	return (
@@ -391,6 +418,7 @@ function PageSwitch() {
 									search: {
 										page: undefined,
 										poolId: undefined,
+										q: "",
 										tab: undefined,
 									},
 									to: "/pools",

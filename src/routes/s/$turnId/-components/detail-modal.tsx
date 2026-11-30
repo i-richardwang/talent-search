@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import {
 	ModalBackdrop,
-	ModalContent,
+	ModalBody,
 	ModalPopup,
 	ModalPortal,
 	ModalRoot,
@@ -31,8 +31,8 @@ export function DetailModal({
 			<ModalPortal>
 				<ModalBackdrop />
 				<ModalPopup panelClassName="max-w-2xl">
-					<ModalTitle className="sr-only">员工详情</ModalTitle>
-					<ModalContent flush>{children}</ModalContent>
+					<ModalTitle className="sr-only">人员详情</ModalTitle>
+					<ModalBody padded={false}>{children}</ModalBody>
 				</ModalPopup>
 			</ModalPortal>
 		</ModalRoot>

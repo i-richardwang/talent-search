@@ -22,6 +22,9 @@ export const within = (path: string, org: string) =>
 export const orgName = (path: string) =>
 	path.slice(path.lastIndexOf(ORG_SEPARATOR) + 1);
 
+/** 面向界面的可读组织路径：把内部存储分隔符转为 ` / `。 */
+export const orgLabel = (path: string) => path.split(ORG_SEPARATOR).join(" / ");
+
 /**
  * 一个账号的几个组织：每个规范化，去掉重复的和被另一个包含的（选了集团再选它下面的部门，
  * 范围还是集团）。一个都没有、或有一个是空的为 null。

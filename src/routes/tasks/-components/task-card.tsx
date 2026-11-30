@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import {
 	CalendarClockIcon,
 	ChevronDownIcon,
@@ -33,7 +32,7 @@ import {
 } from "#/server/functions";
 import type { TaskLane, TaskPages, TaskRunView } from "#/server/tasks";
 import { StatusIcon } from "../../-components/status-badge";
-import { TablePager } from "../../-components/table-pager";
+import { TablePageLink, TablePager } from "../../-components/table-pager";
 import { ago } from "../../-lib/recent";
 import { formatDuration, RUN_STATUS, TASK_NAME } from "../-lib/labels";
 
@@ -244,8 +243,13 @@ function RunHistory({ lane }: { lane: TaskLane }) {
 					</ol>
 					{runs.pages > 1 && (
 						<TablePager
-							linkTo={(to) => (
-								<Link resetScroll={false} search={at(kind, to)} to="/tasks" />
+							linkTo={(to, state) => (
+								<TablePageLink
+									{...state}
+									resetScroll={false}
+									search={at(kind, to)}
+									to="/tasks"
+								/>
 							)}
 							table={runs}
 							units={{ row: "次", total: "次运行" }}

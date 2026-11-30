@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "#/lib/utils";
 import { Block } from "./block";
 import { Flexbox } from "./flex";
 import { Icon, type IconProps } from "./icon";
@@ -81,7 +82,7 @@ export function Empty({
 	return (
 		<Flexbox
 			align="center"
-			className={large ? "ui-empty-large" : undefined}
+			className={cn("ui-empty", large && "ui-empty-large")}
 			gap={large ? 16 : 8}
 			padding={large ? undefined : 16}
 			paddingBlock={large ? 64 : undefined}

@@ -37,13 +37,19 @@
 
 .ui-scroll-area {
 	position: relative;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
 	box-sizing: border-box;
 }
 
 .ui-scroll-area-viewport {
 	position: relative;
 	overscroll-behavior: auto;
+	flex: 1 1 auto;
+	min-height: 0;
 	height: 100%;
+	max-height: inherit;
 	outline: none;
 
 	@apply focus-ring;

@@ -44,8 +44,15 @@
 		0 0 0 1px var(--color-ring);
 }
 
+/* 深色弹窗内的描边与卡片底色按浮层取值。 */
+:where(.dark) .ui-modal-popup-inner {
+	--color-container: var(--color-elevated);
+	--color-border-secondary: var(--color-fill-secondary);
+}
+
 .ui-modal-header {
 	display: flex;
+	flex: none;
 	align-items: center;
 	justify-content: space-between;
 
@@ -83,25 +90,29 @@
 
 	transition: all 160ms var(--ease-soft);
 
-	&:hover {
+	&:hover:not(:disabled) {
 		transform: scale(1.04);
 		color: var(--color-fg);
 		background: var(--color-fill-secondary);
 	}
 
+	&:disabled {
+		cursor: not-allowed;
+		opacity: 0.4;
+	}
+
 	@apply focus-ring;
 }
 
-.ui-modal-content {
+.ui-modal-body {
 	overflow: hidden auto;
 	flex: 1 1 auto;
 	min-height: 0;
-	padding-block: 0 16px;
-	padding-inline: 16px;
 }
 
-.ui-modal-content-flush {
-	padding: 0;
+.ui-modal-body-padded {
+	padding-block: 0 16px;
+	padding-inline: 16px;
 }
 
 .ui-modal-footer {
@@ -115,12 +126,8 @@
 	padding-inline: 16px;
 }
 
-.ui-modal-footer-sticky {
-	position: sticky;
-	z-index: var(--z-index-stick);
-	bottom: 0;
+.ui-modal-footer-bordered {
 	border-top: 1px solid var(--color-border-secondary);
-	background: var(--color-elevated);
 }
 
 .ui-modal-confirm {
@@ -128,8 +135,7 @@
 }
 
 .ui-modal-confirm-body {
-	padding-block: 12px;
-	padding-inline: 16px;
+	padding-block-start: 12px;
 
 	font-size: var(--text-base);
 	line-height: var(--text-base--line-height);

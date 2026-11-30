@@ -6,6 +6,7 @@
  */
 
 export const PAGE_SIZE = 50;
+const LIST_QUERY_MAX = 64;
 
 /** 任务卡上的运行记录一页几行。往前的那些翻页看（`/tasks?derive=3`）。 */
 export const RUNS_PAGE = 6;
@@ -39,12 +40,20 @@ export function pageParam(value: unknown): number | undefined {
 	return Number.isFinite(n) && n > 1 ? n : undefined;
 }
 
+/** 列表搜索词用于地址与查询，空白等同于空词。 */
+export function listQueryText(value: unknown): string {
+	return typeof value === "string" ? value.trim().slice(0, LIST_QUERY_MAX) : "";
+}
+
 /** 一张表的一次请求：搜索词和想看的页码都来自地址栏，什么都可能。越界的页码由 `pageAt` 收。 */
 export function tableQuery(d: { q: unknown; page: unknown }): {
 	q: string;
 	page: number;
 } {
-	return { q: String(d.q ?? "").slice(0, 64), page: Number(d.page) || 1 };
+	return {
+		q: listQueryText(d.q),
+		page: Number(d.page) || 1,
+	};
 }
 
 /** 把想看的页码（`want` 来自地址栏）换算成实际的一页，越界收回最后一页。 */

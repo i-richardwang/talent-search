@@ -187,7 +187,7 @@ function Source({ s, personId }: { s: Sources[number]; personId: string }) {
 				<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fg-secondary text-xs">
 					{contacts.map(({ icon, kind, text }) => (
 						<span className="inline-flex items-center gap-1.5" key={kind}>
-							<Icon className="text-fg-tertiary" icon={icon} size={13} />
+							<Icon className="text-fg-tertiary" icon={icon} size={14} />
 							<span className="tabular-nums">{text}</span>
 						</span>
 					))}

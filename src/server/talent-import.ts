@@ -229,6 +229,7 @@ export async function reviewImport(user: string, id: string) {
 			? await matches(c, t.draft, t.day, t.file_id)
 			: [];
 		return {
+			capturedOn: t.day,
 			draft: t.draft,
 			touch: t.touch,
 			candidates: candidates.map(
