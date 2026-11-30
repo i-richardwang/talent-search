@@ -17,6 +17,7 @@ import type {
 	catalogRating,
 	catalogScale,
 	catalogStatus,
+	catalogTouch,
 } from "#/db/schema";
 import { type DimKey, KIND_NAMES } from "./dimensions";
 
@@ -282,6 +283,38 @@ const experience: CatalogRelation<ColumnsOf<typeof catalogExperience>> = {
 	],
 };
 
+const touch: CatalogRelation<ColumnsOf<typeof catalogTouch>> = {
+	name: "touch",
+	label: "联系记录",
+	rows: "可见外部候选人的一次联系",
+	columns: {
+		person_id: { type: "text", label: "人员编号", meaning: "与候选人关联" },
+		touched_at: {
+			type: "date",
+			label: "联系日期",
+			meaning: "未填时使用 UTC 登记日",
+		},
+		intent: {
+			type: "text",
+			label: "当次求职意向",
+			meaning: "此次联系中明确登记的意向",
+			values: "enum",
+		},
+		next_follow_up_at: {
+			type: "date",
+			label: "约定回访日",
+			meaning: "此次联系约定的日期",
+		},
+		notes: {
+			type: "text",
+			label: "沟通备注",
+			meaning: "当次沟通摘要，可按内容匹配",
+		},
+	},
+	notes: [
+		"历史沟通内容查 touch.notes，当前求职状态和从未联系查 p.touch_intent。",
+	],
+};
 const rating: CatalogRelation<ColumnsOf<typeof catalogRating>> = {
 	name: "rating",
 	label: "评级",
@@ -416,6 +449,7 @@ export const CATALOG: readonly CatalogRelation[] = [
 	rating,
 	status,
 	scale,
+	touch,
 ];
 
 /** 一列的声明；目录里没有这个关系或这一列时为 undefined。 */
@@ -450,5 +484,6 @@ export function catalogText(): string {
 		relation(rating, ""),
 		relation(status, ""),
 		relation(scale, ""),
+		relation(touch, ""),
 	].join("\n\n");
 }

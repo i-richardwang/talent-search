@@ -33,6 +33,7 @@ import {
 import { POOL_ACCESS } from "#/lib/auth";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { ORG_SEPARATOR } from "#/lib/org";
+import { LIST_STATUSES } from "#/lib/sourcing-list";
 import { TASK_KINDS, TASK_TRIGGERS } from "#/lib/task";
 import type { TurnNotes } from "#/search/intent";
 import type { SearchSpec } from "#/search/spec";
@@ -867,6 +868,17 @@ export const catalogStatus = catalog
 	join record_stream rs on rs.stream = r.stream and rs.kind = 'status'
 	where r.person_id in (${HR})`);
 
+export const catalogTouch = catalog
+	.view("touch", {
+		person_id: text("person_id"),
+		touched_at: date("touched_at"),
+		intent: text("intent"),
+		next_follow_up_at: date("next_follow_up_at"),
+		notes: text("notes"),
+	})
+	.as(sql`select t.person_id, ${sql.raw(TOUCH_DAY)} as touched_at, t.intent, t.next_follow_up_at, nullif(btrim(t.notes), '') as notes
+ from person_touch t where t.person_id in (select person_id from pool_member where pool_id in (${POOLS})) and t.person_id not in (${HR})`);
+
 export const catalogScale = catalog
 	.view("scale", {
 		stream: text("stream"),
@@ -882,6 +894,7 @@ export const CATALOG_VIEWS = [
 	catalogRating,
 	catalogStatus,
 	catalogScale,
+	catalogTouch,
 ] as const;
 
 /** 嵌入维数的唯一来源；更换维数必须同时更换 `EMBED_SPACE_ID`。 */
@@ -1391,8 +1404,64 @@ export const experienceVerdict = pgTable(
 	],
 );
 
+export const sourcingList = pgTable(
+	"sourcing_list",
+	{
+		id: text("id").primaryKey(),
+		ownerId: text("owner_id")
+			.notNull()
+			.references(() => authUser.id),
+		name: text("name").notNull(),
+		brief: text("brief").notNull().default(""),
+		status: text("status", { enum: LIST_STATUSES }).notNull().default("active"),
+		searchRootId: text("search_root_id").references(() => searchTurn.id, {
+			onDelete: "set null",
+		}),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		index("sourcing_list_owner").on(t.ownerId, t.status),
+		check(
+			"sourcing_list_fields",
+			sql`name = btrim(name) and char_length(name) between 1 and 80 and char_length(brief) <= 1000 and status in (${enumValues(LIST_STATUSES)})`,
+		),
+		readPolicy("sourcing_list_private", sql`${t.ownerId} = ${SCOPE}`),
+	],
+);
+export const sourcingListMember = pgTable(
+	"sourcing_list_member",
+	{
+		listId: text("list_id")
+			.notNull()
+			.references(() => sourcingList.id, { onDelete: "cascade" }),
+		personId: text("person_id")
+			.notNull()
+			.references(() => person.personId, { onDelete: "cascade" }),
+		note: text("note").notNull().default(""),
+		addedAt: timestamp("added_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.listId, t.personId] }),
+		index("sourcing_list_member_person").on(t.personId),
+		check("sourcing_note_length", sql`char_length(note) <= 500`),
+		readPolicy(
+			"sourcing_member_private",
+			sql`${t.listId} in (select id from sourcing_list where owner_id=${SCOPE}) and ${t.personId} in (select person_id from person_card)`,
+		),
+	],
+);
+
 /** 每张含个人或来源资料的表都随读者角色安装这里定义的策略。 */
 export const SCOPED_TABLES = [
+	sourcingList,
+	sourcingListMember,
 	personTouch,
 	resumeImport,
 	person,

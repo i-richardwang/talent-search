@@ -190,6 +190,7 @@ from 决定这条在问什么：
 - minMonths 是满足这条的段累计的月数，三年以上就是 36。只说一段要多长时写 e.months >= 36。
 
 人的条件：
+- 近期聊过且备注提过出海意向：from 为 person，where 写 exists (select 1 from touch t where t.person_id = p.person_id and t.touched_at >= current_date - interval '30 days' and t.notes ilike :topic)，绑定 :topic 为 %出海%。联系内容不作为经历判据。
 - 有限取值的几列，取值下面给了，原样用。职级、学历说「某档以上」「至少某档」时比档高：
   p.level_rank >= (select s.rank from scale s where s.stream = 'level' and s.value = :band)；
   学历说一档（「要硕士」）是最低要求，同样写成比档高；职级说具体的一两档时写

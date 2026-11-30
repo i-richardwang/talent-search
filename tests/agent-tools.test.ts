@@ -252,7 +252,7 @@ describe("看目录", () => {
 		if (overview.kind !== "overview") return;
 		assert.deepEqual(
 			overview.relations.map((r) => r.name),
-			["person", "experience", "rating", "status", "scale"],
+			["person", "experience", "rating", "status", "scale", "touch"],
 		);
 		assert.doesNotMatch(JSON.stringify(overview), /甲|乙|A0|星河科技/);
 		// 一条语句里数出的每一列，和逐个视图单独数的一样，没有错位

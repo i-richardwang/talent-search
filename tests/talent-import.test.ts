@@ -1873,6 +1873,130 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 	assert.deepEqual(profile.person.pools, ["workbench-target"]);
 });
 
+test("外部沟通备注可检索，个人清单混合收录并随资料授权过滤", async () => {
+	const { account } = await import("./fixture");
+	const actor = await account("catalog-touch-owner", [ORG]);
+	const { discover } = await import("#/server/discover");
+	const { changeList, ownLists, listBoard } = await import(
+		"#/server/sourcing-lists"
+	);
+	const { execute } = await import("#/search/execute");
+	const { catalogSchema } = await import("#/db/catalog-schema");
+	await pool.query(
+		"insert into talent_pool(id,name) values('sourcing-pool','清单测试池')",
+	);
+	const task = await ingest(
+		"new sourcing resume",
+		{
+			...draft,
+			name: "清单外部合成样例",
+			contacts: { phone: "", email: "", wechat: "" },
+		},
+		"sourcing-pool",
+		actor,
+	);
+	if (task.status === "review")
+		await api.decideImport(actor, task.id, { action: "new" });
+	const external = (await state(task.id)).person_id;
+	assert.ok(external);
+	const employee = "SYNTHETIC-LIST-EMPLOYEE";
+	await seed([{ personId: employee, name: "清单内部合成样例", segments: [] }]);
+	await pool.query(
+		"insert into pool_member(pool_id,person_id,added_by,contacts) values('sourcing-pool',$1,$2,'{}')",
+		[employee, actor],
+	);
+	for (const person of [external, employee])
+		await pool.query(
+			"insert into person_touch(person_id,author_id,intent,notes) values($1,$2,'开放可聊','  合成出海需求  ')",
+			[person, actor],
+		);
+	await pool.query(
+		"insert into search_turn(id,root_turn_id,owner_id,spec) values('touch-root','touch-root',$1,$2)",
+		[actor, { conditions: [] }],
+	);
+	await pool.query(
+		"update auth_user set external_pool_access='read' where id=$1",
+		[actor],
+	);
+	const query = {
+		conditions: [
+			{
+				id: "notes",
+				mode: "must" as const,
+				from: "person" as const,
+				label: "沟通提到出海",
+				where:
+					"exists(select 1 from touch t where t.person_id=p.person_id and t.notes ilike :v)",
+				params: { v: "%合成出海需求%" },
+			},
+		],
+	};
+	assert.deepEqual(
+		(await execute(query, "touch-root")).results.map((r) => r.person.personId),
+		[external],
+	);
+	const read = () =>
+		withReadSnapshot({ account: actor }, (c) =>
+			c.query(
+				`select notes,touched_at::text from "${catalogSchema()}".touch where person_id=any($1)`,
+				[[employee, external]],
+			),
+		);
+	assert.deepEqual(
+		(await read()).rows.map((r) => r.notes),
+		["合成出海需求"],
+	);
+	await pool.query(
+		"insert into person_touch(person_id,intent,notes,created_at) values($1,'开放可聊','  ','2026-01-02T02:00:00+08:00')",
+		[external],
+	);
+	const blank = (await read()).rows.find((r) => r.notes === null);
+	assert.equal(blank?.touched_at, "2026-01-01");
+	const overview = await discover({ account: actor }, {});
+	assert.ok(
+		overview.kind === "overview" &&
+			overview.relations.some((r) => r.name === "touch" && r.rows > 0),
+	);
+	const values = await discover(
+		{ account: actor },
+		{ relation: "touch", column: "intent" },
+	);
+	assert.ok(
+		values.kind === "values" &&
+			values.values.some((v) => v.name === "开放可聊"),
+	);
+	const { list } = await changeList(actor, {
+		action: "create",
+		name: "混合清单",
+		brief: "",
+		root: null,
+		people: [external, employee],
+	});
+	assert.equal((await ownLists(actor))[0]?.members, 2);
+	await changeList(actor, { action: "remove", list, person: external });
+	assert.equal((await visibleSources(actor, external)).length, 1);
+	assert.equal((await visibleTouches(actor, external)).length, 2);
+	await changeList(actor, { action: "add", list, people: [external] });
+	await pool.query(
+		"update auth_user set external_pool_access='none' where id=$1",
+		[actor],
+	);
+	assert.equal((await read()).rowCount, 0);
+	assert.deepEqual((await execute(query, "touch-root")).results, []);
+	assert.equal((await ownLists(actor))[0]?.members, 1);
+	assert.deepEqual(
+		(await listBoard(actor, list, { q: "" }, 1))?.table.rows.map(
+			(r) => r.personId,
+		),
+		[employee],
+	);
+	assert.equal(
+		(await changeList(actor, { action: "add", list, people: [external] }))
+			.skipped,
+		1,
+	);
+});
+
 test("进行中导入按池和账号判断，独立于当前搜索", async () => {
 	const selected = "synthetic-pool-active-imports";
 	const elsewhere = "synthetic-pool-other-imports";

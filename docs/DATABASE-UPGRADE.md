@@ -155,3 +155,9 @@ bun run db:import-employees employee_archive
 drop view if exists public.scope_member, public.visible_pool, public.visible_profile,
   public.visible_segment, public.person_card, catalog.person, catalog.experience cascade;
 ```
+
+## 个人寻访清单与联系记录目录
+
+从已开通外部人才池模块的版本升级时，停用应用及任务，备份数据库并验证可恢复性。在备份副本执行 `bun run db:push`，核对新增的 `sourcing_list`、`sourcing_list_member` 表及其约束、读取策略，以及 `catalog.touch` 视图。本次新增目录关系无需删除已有视图。确认差异后在目标库应用同一变更，重启应用以安装读者策略和目录授权。
+
+用两个合成账号核对清单私有性，再分别以只读人才池账号和关闭外部池的账号检索联系备注，核对可见范围。

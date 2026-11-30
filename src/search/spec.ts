@@ -36,6 +36,11 @@ export function queryOfSpec(spec: SearchSpec): Query {
 	return "query" in spec ? spec.query : compileConditions(spec.conditions);
 }
 
+/** 当前参与检索的条件，按记录中的顺序返回。 */
+export function activeConditions(spec: SearchSpec | null) {
+	return spec ? queryOfSpec(spec).conditions.filter((c) => !c.off) : [];
+}
+
 /**
  * 不可信的一份查询 → 形状校验后的查询。RPC 入参走它；模型输出走 `intent.ts` 的 `understood`，
  * 两边用同一份 `draftsOf`。条件里 `where` 合不合白名单在服务端写入前再查（`server/turn.ts`）。

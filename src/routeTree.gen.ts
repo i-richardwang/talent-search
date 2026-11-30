@@ -21,6 +21,8 @@ import { Route as ApiDeriveRouteImport } from './routes/api/derive'
 import { Route as ApiReviewRouteImport } from './routes/api/review'
 import { Route as AuditEventIdRouteImport } from './routes/audit/$eventId'
 import { Route as DataPersonIdRouteImport } from './routes/data/$personId'
+import { Route as ListsIndexRouteImport } from './routes/lists/index'
+import { Route as ListsListIdRouteRouteImport } from './routes/lists/$listId/route'
 import { Route as PoolsPersonIdRouteImport } from './routes/pools/$personId'
 import { Route as STurnIdRouteRouteImport } from './routes/s/$turnId/route'
 import { Route as TasksRunIdRouteImport } from './routes/tasks/$runId'
@@ -28,6 +30,7 @@ import { Route as TermsWordRouteImport } from './routes/terms/$word'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMcpScopeRouteImport } from './routes/api/mcp/$scope'
 import { Route as ApiResumesSourceRouteImport } from './routes/api/resumes/$source'
+import { Route as ListsListIdPersonIdRouteImport } from './routes/lists/$listId/$personId'
 import { Route as ApiResumesPendingTaskRouteImport } from './routes/api/resumes/pending.$task'
 import { Route as STurnIdPPersonIdRouteImport } from './routes/s/$turnId/p.$personId'
 
@@ -91,6 +94,16 @@ const DataPersonIdRoute = DataPersonIdRouteImport.update({
   path: '/$personId',
   getParentRoute: () => DataRouteRoute,
 } as any)
+const ListsIndexRoute = ListsIndexRouteImport.update({
+  id: '/lists/',
+  path: '/lists/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ListsListIdRouteRoute = ListsListIdRouteRouteImport.update({
+  id: '/lists/$listId',
+  path: '/lists/$listId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PoolsPersonIdRoute = PoolsPersonIdRouteImport.update({
   id: '/$personId',
   path: '/$personId',
@@ -126,6 +139,11 @@ const ApiResumesSourceRoute = ApiResumesSourceRouteImport.update({
   path: '/api/resumes/$source',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ListsListIdPersonIdRoute = ListsListIdPersonIdRouteImport.update({
+  id: '/$personId',
+  path: '/$personId',
+  getParentRoute: () => ListsListIdRouteRoute,
+} as any)
 const ApiResumesPendingTaskRoute = ApiResumesPendingTaskRouteImport.update({
   id: '/api/resumes/pending/$task',
   path: '/api/resumes/pending/$task',
@@ -146,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
+  '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
@@ -154,9 +173,11 @@ export interface FileRoutesByFullPath {
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
+  '/lists/': typeof ListsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
+  '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
   '/s/$turnId/p/$personId': typeof STurnIdPPersonIdRoute
 }
@@ -169,6 +190,7 @@ export interface FileRoutesByTo {
   '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
+  '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
@@ -177,9 +199,11 @@ export interface FileRoutesByTo {
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
+  '/lists': typeof ListsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
+  '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
   '/s/$turnId/p/$personId': typeof STurnIdPPersonIdRoute
 }
@@ -193,6 +217,7 @@ export interface FileRoutesById {
   '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
+  '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
@@ -201,9 +226,11 @@ export interface FileRoutesById {
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
+  '/lists/': typeof ListsIndexRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
+  '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
   '/s/$turnId/p/$personId': typeof STurnIdPPersonIdRoute
 }
@@ -218,6 +245,7 @@ export interface FileRouteTypes {
     | '/pools'
     | '/tasks'
     | '/terms'
+    | '/lists/$listId'
     | '/s/$turnId'
     | '/api/derive'
     | '/api/review'
@@ -226,9 +254,11 @@ export interface FileRouteTypes {
     | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
+    | '/lists/'
     | '/api/auth/$'
     | '/api/mcp/$scope'
     | '/api/resumes/$source'
+    | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
     | '/s/$turnId/p/$personId'
   fileRoutesByTo: FileRoutesByTo
@@ -241,6 +271,7 @@ export interface FileRouteTypes {
     | '/pools'
     | '/tasks'
     | '/terms'
+    | '/lists/$listId'
     | '/s/$turnId'
     | '/api/derive'
     | '/api/review'
@@ -249,9 +280,11 @@ export interface FileRouteTypes {
     | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
+    | '/lists'
     | '/api/auth/$'
     | '/api/mcp/$scope'
     | '/api/resumes/$source'
+    | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
     | '/s/$turnId/p/$personId'
   id:
@@ -264,6 +297,7 @@ export interface FileRouteTypes {
     | '/pools'
     | '/tasks'
     | '/terms'
+    | '/lists/$listId'
     | '/s/$turnId'
     | '/api/derive'
     | '/api/review'
@@ -272,9 +306,11 @@ export interface FileRouteTypes {
     | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
+    | '/lists/'
     | '/api/auth/$'
     | '/api/mcp/$scope'
     | '/api/resumes/$source'
+    | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
     | '/s/$turnId/p/$personId'
   fileRoutesById: FileRoutesById
@@ -288,9 +324,11 @@ export interface RootRouteChildren {
   PoolsRouteRoute: typeof PoolsRouteRouteWithChildren
   TasksRouteRoute: typeof TasksRouteRouteWithChildren
   TermsRouteRoute: typeof TermsRouteRouteWithChildren
+  ListsListIdRouteRoute: typeof ListsListIdRouteRouteWithChildren
   STurnIdRouteRoute: typeof STurnIdRouteRouteWithChildren
   ApiDeriveRoute: typeof ApiDeriveRoute
   ApiReviewRoute: typeof ApiReviewRoute
+  ListsIndexRoute: typeof ListsIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiMcpScopeRoute: typeof ApiMcpScopeRoute
   ApiResumesSourceRoute: typeof ApiResumesSourceRoute
@@ -383,6 +421,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DataPersonIdRouteImport
       parentRoute: typeof DataRouteRoute
     }
+    '/lists/': {
+      id: '/lists/'
+      path: '/lists'
+      fullPath: '/lists/'
+      preLoaderRoute: typeof ListsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lists/$listId': {
+      id: '/lists/$listId'
+      path: '/lists/$listId'
+      fullPath: '/lists/$listId'
+      preLoaderRoute: typeof ListsListIdRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pools/$personId': {
       id: '/pools/$personId'
       path: '/$personId'
@@ -431,6 +483,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/resumes/$source'
       preLoaderRoute: typeof ApiResumesSourceRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/lists/$listId/$personId': {
+      id: '/lists/$listId/$personId'
+      path: '/$personId'
+      fullPath: '/lists/$listId/$personId'
+      preLoaderRoute: typeof ListsListIdPersonIdRouteImport
+      parentRoute: typeof ListsListIdRouteRoute
     }
     '/api/resumes/pending/$task': {
       id: '/api/resumes/pending/$task'
@@ -509,6 +568,17 @@ const TermsRouteRouteWithChildren = TermsRouteRoute._addFileChildren(
   TermsRouteRouteChildren,
 )
 
+interface ListsListIdRouteRouteChildren {
+  ListsListIdPersonIdRoute: typeof ListsListIdPersonIdRoute
+}
+
+const ListsListIdRouteRouteChildren: ListsListIdRouteRouteChildren = {
+  ListsListIdPersonIdRoute: ListsListIdPersonIdRoute,
+}
+
+const ListsListIdRouteRouteWithChildren =
+  ListsListIdRouteRoute._addFileChildren(ListsListIdRouteRouteChildren)
+
 interface STurnIdRouteRouteChildren {
   STurnIdPPersonIdRoute: typeof STurnIdPPersonIdRoute
 }
@@ -530,9 +600,11 @@ const rootRouteChildren: RootRouteChildren = {
   PoolsRouteRoute: PoolsRouteRouteWithChildren,
   TasksRouteRoute: TasksRouteRouteWithChildren,
   TermsRouteRoute: TermsRouteRouteWithChildren,
+  ListsListIdRouteRoute: ListsListIdRouteRouteWithChildren,
   STurnIdRouteRoute: STurnIdRouteRouteWithChildren,
   ApiDeriveRoute: ApiDeriveRoute,
   ApiReviewRoute: ApiReviewRoute,
+  ListsIndexRoute: ListsIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiMcpScopeRoute: ApiMcpScopeRoute,
   ApiResumesSourceRoute: ApiResumesSourceRoute,

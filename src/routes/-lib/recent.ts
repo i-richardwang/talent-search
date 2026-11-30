@@ -1,6 +1,6 @@
 import { keywordsOf, keywordTitle } from "#/search/keywords";
 import { labelsInSentence } from "#/search/query";
-import { queryOfSpec } from "#/search/spec";
+import { activeConditions } from "#/search/spec";
 import type { RecentSearch } from "#/server/turn";
 
 /* 最近搜索的一条记录在导航栏、首页和全部记录的抽屉里怎么读。 */
@@ -47,9 +47,7 @@ export function recentSummary(
 
 function active(record: Pick<RecentSearch, "spec">) {
 	if (!record.spec) return "";
-	return labelsInSentence(
-		queryOfSpec(record.spec).conditions.filter((c) => !c.off),
-	);
+	return labelsInSentence(activeConditions(record.spec));
 }
 
 const MINUTE = 60;

@@ -302,6 +302,16 @@ const CATALOG = [
 				title: "组织树",
 			},
 			{
+				name: "ListWorkspace · PersonLists",
+				slug: "sourcing-lists",
+				title: "个人寻访清单",
+				source: [
+					"src/routes/lists/$listId/-list-workspace.tsx",
+					"src/components/person-lists.tsx",
+					"src/components/sourcing-list-actions.tsx",
+				],
+			},
+			{
 				name: "PersonTouches · ResumeSources",
 				slug: "talent-pool",
 				source: [

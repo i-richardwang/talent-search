@@ -8,6 +8,7 @@ import { z } from "zod";
 import { pool } from "#/db";
 import type { Scope } from "#/db/snapshot";
 import { AUDIT_VIEWS, type AuditView } from "#/lib/audit";
+import { EXPORT_MAX } from "#/lib/export";
 import { tableQuery } from "#/lib/paging";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
 import { validateCommit } from "#/search/commit-input";
@@ -15,14 +16,15 @@ import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/search/keywords";
 import { sanitizeFilters, sanitizeLimit } from "#/search/params";
 import type { SearchOutcome } from "#/search/result";
 import { search, suggest } from "#/search/search";
-import { RESULT_MAX } from "#/search/weights";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { administrator, authenticated } from "./auth-functions";
-import { canExport, listPeople, personData, personDetail } from "./data";
+import { listPeople, personData, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
+import { recordExport } from "./export";
 import { type JobKind, requestManualJob } from "./jobs";
 import { understandingConfigured } from "./llm";
 import { reviewJudge } from "./review";
+import { personLists } from "./sourcing-lists";
 import {
 	taskLog as runLog,
 	setAutomaticDerive,
@@ -92,7 +94,10 @@ async function viewed<T extends { person: { personId: string } }>(
 		userId: viewer.id,
 		personIds: [detail.person.personId],
 	});
-	return detail;
+	return {
+		...detail,
+		lists: await personLists(viewer.id, detail.person.personId),
+	};
 }
 
 /** 单人详情的显示属性与经历时间线。 */
@@ -191,12 +196,6 @@ export const deleteRecent = createServerFn({ method: "POST" })
 	.handler(({ data, context }) => deleteSearch(context.viewer.id, data.turnId));
 
 /**
- * 一次导出最多记多少人。全选一次是 `RESULT_MAX` 人，换一组筛选可以接着选，所以留出十倍；
- * 再多的不是在名单上选出来的。
- */
-const EXPORT_MAX = RESULT_MAX * 10;
-
-/**
  * 导出名单之前调：把要导出的人记进操作记录。文件在页面上生成，页面等这一步成了才生成。
  * 名单上的人都在这个账号的数据范围里；按勾选时的资料范围重新校验每个人，权限变动时整份拒绝。
  */
@@ -213,15 +212,7 @@ export const logExport = createServerFn({ method: "POST" })
 			.min(1)
 			.max(EXPORT_MAX),
 	)
-	.handler(async ({ data, context }) => {
-		if (!(await canExport({ account: context.viewer.id }, data)))
-			throw new Error("导出的名单无效");
-		await recordPeople(pool, {
-			action: "export",
-			userId: context.viewer.id,
-			personIds: data.map((p) => p.personId),
-		});
-	});
+	.handler(({ data, context }) => recordExport(context.viewer.id, data));
 
 /** 审计页的表：按账号、被查看或导出的人、搜索的内容找，一页一页地给。 */
 export const auditList = createServerFn({ method: "GET" })
@@ -365,4 +356,15 @@ export const dataPerson = createServerFn({ method: "GET" })
 	}))
 	.handler(({ data, context }) =>
 		viewed(context.viewer, data.personId, personData),
+	);
+
+export const loadListPerson = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(
+		z.object({ listId: z.uuid(), personId: z.string().min(1).max(64) }),
+	)
+	.handler(({ context, data }) =>
+		viewed(context.viewer, data.personId, (scope, personId) =>
+			personData(scope, personId, data.listId),
+		),
 	);
