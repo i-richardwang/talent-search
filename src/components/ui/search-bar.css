@@ -9,8 +9,33 @@
 	}
 }
 
-.ui-search-bar-icon {
+/* 等待较久才淡入转圈，搜索框的尺寸保持不变。 */
+.ui-search-bar-feedback {
+	display: inline-grid;
 	color: var(--color-fg-quaternary);
+
+	> * {
+		grid-area: 1 / 1;
+	}
+
+	&[data-loading] > .ui-search-bar-icon {
+		animation: ui-search-bar-feedback 150ms var(--ease-out) 200ms both reverse;
+	}
+}
+
+.ui-search-bar-spinner {
+	display: inline-flex;
+	opacity: 0;
+	animation: ui-search-bar-feedback 150ms var(--ease-out) 200ms both;
+}
+
+@keyframes ui-search-bar-feedback {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
 }
 
 .ui-search-bar-short-key {

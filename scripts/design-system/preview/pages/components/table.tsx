@@ -11,10 +11,10 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-	TableSkeletonRows,
 } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
 import { TextLink } from "#/components/ui/text-link";
+import { ListSurface } from "#/routes/-components/admin-page";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
@@ -31,7 +31,6 @@ const PEOPLE = [
 
 type Person = (typeof PEOPLE)[number];
 
-const COLUMNS = 4;
 const SHOWN = 3;
 
 function PeopleHeader() {
@@ -93,27 +92,21 @@ function PeopleRow({
 
 function PeopleBody({
 	current,
-	loading,
 	onOpen,
 }: {
 	current?: string;
-	loading?: boolean;
 	onOpen?: (id: string) => void;
 }) {
 	return (
 		<TableBody>
-			{loading ? (
-				<TableSkeletonRows columns={COLUMNS} />
-			) : (
-				PEOPLE.slice(0, SHOWN).map((person) => (
-					<PeopleRow
-						key={person.id}
-						onOpen={onOpen}
-						person={person}
-						selected={person.id === current}
-					/>
-				))
-			)}
+			{PEOPLE.slice(0, SHOWN).map((person) => (
+				<PeopleRow
+					key={person.id}
+					onOpen={onOpen}
+					person={person}
+					selected={person.id === current}
+				/>
+			))}
 		</TableBody>
 	);
 }
@@ -157,7 +150,7 @@ function Playground() {
 					</>
 				}
 			>
-				<Block className="overflow-hidden" variant="outlined">
+				<ListSurface busy={loading}>
 					{empty ? (
 						<Empty
 							description="去掉一条搜索条件，或换一个说法再搜。"
@@ -166,18 +159,17 @@ function Playground() {
 						/>
 					) : (
 						<Table
-							busy={loading}
+							inert={loading}
 							footer={footer ? `共 ${SHOWN} 人，按匹配程度排序` : undefined}
 						>
 							<PeopleHeader />
 							<PeopleBody
 								current={current}
-								loading={loading}
 								onOpen={clickable ? setCurrent : undefined}
 							/>
 						</Table>
 					)}
-				</Block>
+				</ListSurface>
 			</Stage>
 		</div>
 	);
@@ -234,34 +226,26 @@ function Appearances() {
 	);
 }
 
-function Loading() {
+function WaitingForResults() {
 	return (
-		<Block className="overflow-hidden" variant="outlined">
-			<Table busy>
+		<ListSurface busy>
+			<Table inert>
 				<PeopleHeader />
-				<PeopleBody loading />
+				<PeopleBody />
 			</Table>
-		</Block>
+		</ListSurface>
 	);
 }
 
 function NarrowCards() {
 	const [current, setCurrent] = useState("0456");
 	return (
-		<div className="flex flex-wrap items-start gap-5">
-			<Block className="w-full max-w-96 overflow-hidden" variant="outlined">
-				<Table narrow="cards">
-					<PeopleHeader />
-					<PeopleBody current={current} onOpen={setCurrent} />
-				</Table>
-			</Block>
-			<Block className="w-full max-w-96 overflow-hidden" variant="outlined">
-				<Table busy narrow="cards">
-					<PeopleHeader />
-					<PeopleBody loading />
-				</Table>
-			</Block>
-		</div>
+		<Block className="w-full max-w-96 overflow-hidden" variant="outlined">
+			<Table narrow="cards">
+				<PeopleHeader />
+				<PeopleBody current={current} onOpen={setCurrent} />
+			</Table>
+		</Block>
 	);
 }
 
@@ -366,7 +350,7 @@ function Usage() {
 export function TablePage() {
 	return (
 		<DocPage
-			facts={["选中行", "整行可点", "加载占位", "窄宽卡片", "表脚"]}
+			facts={["选中行", "整行可点", "等待更新", "窄宽卡片", "表脚"]}
 			rules={{
 				notes: [
 					"表用 Table，放在一块描边的 Block 里，表脚在表下；圆角和外框归那块面。",
@@ -374,7 +358,7 @@ export function TablePage() {
 					"空表用 Empty，说明当前问题和可执行的下一步。",
 					'通往详情的是整行：TableRow 的 onActivate。名字那格标 cellSlot="title"，里面仍是一个真链接（tabIndex -1），中键、右键、新标签页也能用。',
 					"格里的按钮、链接、勾选框点下去归它们自己，不会触发整行。",
-					"加载中保留表头和外框，表体放 TableSkeletonRows，Table 带 busy。",
+					"已加载的管理列表等待更新时，用 ListSurface 标记等待，保留表格或空态与页码。暂停旧表和分页动作，翻页控件保留焦点。",
 					'narrow="cards" 的表在不到 600px 宽时每行排成卡片；除标题格和动作格外每格写 cellLabel。',
 					'行尾的「…」菜单放在 cellSlot="extra" 的一格里，卡片形态里它排在标题右边（管理页 › 账号）。',
 					"短列（名字、数、日期）不折行，留一列长文字吃掉剩下的宽度（w-full）。",
@@ -395,9 +379,9 @@ export function TablePage() {
 					title: "行的状态",
 				},
 				{
-					children: <Loading />,
+					children: <WaitingForResults />,
 					id: "loading",
-					title: "加载中",
+					title: "等待更新",
 				},
 				{
 					children: <NarrowCards />,

@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import {
 	EllipsisIcon,
 	KeyRoundIcon,
@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
-import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import {
 	DropdownMenuPopup,
@@ -32,7 +31,6 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-	TableSkeletonRows,
 } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
 import { toast } from "#/components/ui/toast";
@@ -40,8 +38,12 @@ import { dots } from "#/lib/format";
 import { type OrgNode, orgName } from "#/lib/org";
 import type { TablePage } from "#/lib/paging";
 import type { AccountRow } from "#/server/accounts";
-import { listSearch, useSearchDraft } from "../../-components/admin-page";
-import { TablePager } from "../../-components/table-pager";
+import {
+	ListSurface,
+	listSearch,
+	useSearchDraft,
+} from "../../-components/admin-page";
+import { TablePageLink, TablePager } from "../../-components/table-pager";
 import { type AccountDialog, AccountModal } from "./account-dialogs";
 
 /**
@@ -67,36 +69,29 @@ export type AccountActions = {
  * 跟一个「已停用」。每个账号写着它的数据范围（组织的名字）和此刻范围里有多少人。
  * 别人的账号行尾有菜单：重置密码、改数据范围、设为或取消管理员、停用（或恢复）；
  * 自己那一行（`self` 是当前账号的用户名）标着「当前账号」，没有菜单，自己的密码在导航栏的
- * 账号菜单里改。`pending` 是换词或翻页后新的一页还没取回，表体画同样行数的占位。
+ * 账号菜单里改。`pending` 是换词或翻页后新的一页还没取回，已加载的表保持原样。
  */
 export function AccountTable({
 	list,
 	q,
+	targetQuery = q,
 	self,
 	actions,
 	pending = false,
 }: {
 	list: TablePage<AccountRow>;
 	q: string;
+	targetQuery?: string;
 	self: string;
 	actions: AccountActions;
 	pending?: boolean;
 }) {
 	const navigate = useNavigate({ from: "/accounts" });
-	const [needle, setNeedle] = useSearchDraft(q);
+	const [needle, setNeedle] = useSearchDraft(targetQuery);
+	const empty = list.rows.length === 0;
 	const search = (needle: string) =>
 		void navigate({ search: listSearch(1, needle) });
 	const [dialog, setDialog] = useState<AccountDialog | null>(null);
-	const [tree, setTree] = useState<OrgNode[] | null>(null);
-
-	// 选数据范围的两步：打开时取一次此刻的组织树
-	const choose = (next: AccountDialog) => {
-		setDialog(next);
-		setTree(null);
-		actions
-			.orgs()
-			.then(setTree, () => toast.error("组织树没有取到，请关上再打开"));
-	};
 
 	const reset = (account: AccountRow) =>
 		confirmModal({
@@ -183,30 +178,39 @@ export function AccountTable({
 				/>
 				<Button
 					icon={PlusIcon}
-					onClick={() => choose({ step: "create" })}
+					onClick={() => setDialog({ step: "create" })}
 					type="primary"
 				>
 					新建账号
 				</Button>
 			</div>
-			<Block className="overflow-hidden" variant="outlined">
-				{list.rows.length === 0 && !pending ? (
+			<ListSurface busy={pending}>
+				{empty ? (
 					// 至少有正在看这一页的管理员自己，表空只会是搜不到
 					<Empty
-						action={<Button onClick={() => search("")}>清除搜索</Button>}
+						action={
+							<Button disabled={pending} onClick={() => search("")}>
+								清除搜索
+							</Button>
+						}
 						icon={SearchXIcon}
 						size="large"
 						title="没有匹配的账号"
 					/>
 				) : (
 					<Table
-						busy={pending}
+						inert={pending}
 						footer={
 							list.pages > 1 && (
 								<TablePager
-									linkTo={(page) => (
-										<Link search={listSearch(page, q)} to="/accounts" />
+									linkTo={(page, state) => (
+										<TablePageLink
+											{...state}
+											search={listSearch(page, q)}
+											to="/accounts"
+										/>
 									)}
+									pending={pending}
 									table={list}
 									units={{ row: "个", total: "个" }}
 								/>
@@ -225,55 +229,48 @@ export function AccountTable({
 							</TableRow>
 						</TableHeader>
 						<TableBody>
-							{pending ? (
-								<TableSkeletonRows
-									columns={4}
-									rows={Math.max(list.rows.length, 1)}
-								/>
-							) : (
-								list.rows.map((account) => (
-									<TableRow key={account.username}>
-										<TableCell cellSlot="title">
-											<span className="flex items-center gap-2">
-												{dots(account.name, account.username)}
-												{account.username === self && (
-													<Tag size="small">当前账号</Tag>
-												)}
-												{account.disabled && <Tag size="small">已停用</Tag>}
-											</span>
-										</TableCell>
-										<TableCell cellLabel="数据范围">
-											<ScopeCell account={account} />
-										</TableCell>
-										<TableCell cellLabel="角色" className="whitespace-nowrap">
-											{account.admin ? "管理员" : "普通用户"}
-										</TableCell>
-										<TableCell cellSlot="extra">
-											{account.username !== self && (
-												<AccountRowMenu
-													account={account}
-													onDisable={() => disable(account)}
-													onEnable={() => void enable(account)}
-													onGrant={() => grant(account)}
-													onReset={() => reset(account)}
-													onRevoke={() => void revoke(account)}
-													onScope={() =>
-														choose({
-															orgs: account.orgs,
-															step: "scope",
-															username: account.username,
-														})
-													}
-												/>
+							{list.rows.map((account) => (
+								<TableRow key={account.username}>
+									<TableCell cellSlot="title">
+										<span className="flex items-center gap-2">
+											{dots(account.name, account.username)}
+											{account.username === self && (
+												<Tag size="small">当前账号</Tag>
 											)}
-										</TableCell>
-									</TableRow>
-								))
-							)}
+											{account.disabled && <Tag size="small">已停用</Tag>}
+										</span>
+									</TableCell>
+									<TableCell cellLabel="数据范围">
+										<ScopeCell account={account} />
+									</TableCell>
+									<TableCell cellLabel="角色" className="whitespace-nowrap">
+										{account.admin ? "管理员" : "普通用户"}
+									</TableCell>
+									<TableCell cellSlot="extra">
+										{account.username !== self && (
+											<AccountRowMenu
+												account={account}
+												onDisable={() => disable(account)}
+												onEnable={() => void enable(account)}
+												onGrant={() => grant(account)}
+												onReset={() => reset(account)}
+												onRevoke={() => void revoke(account)}
+												onScope={() =>
+													setDialog({
+														orgs: account.orgs,
+														step: "scope",
+														username: account.username,
+													})
+												}
+											/>
+										)}
+									</TableCell>
+								</TableRow>
+							))}
 						</TableBody>
 					</Table>
 				)}
-			</Block>
+			</ListSurface>
 			<AccountModal
 				dialog={dialog}
 				onClose={() => setDialog(null)}
@@ -287,7 +284,7 @@ export function AccountTable({
 					return true;
 				}}
 				onScope={actions.setScope}
-				tree={tree}
+				loadOrgs={actions.orgs}
 			/>
 		</div>
 	);

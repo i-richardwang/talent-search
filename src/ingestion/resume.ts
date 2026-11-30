@@ -84,33 +84,63 @@ function boundary(value: string, last: boolean, asOf: string) {
 	}
 	return date;
 }
-/** 草稿中缺少日期的段留待核对，已填写的日期始终按原段号校验。 */
+type CheckedDate = { date: string | null; error?: string; missing?: true };
+
+function checkedDate(
+	raw: string,
+	field: "start" | "end",
+	asOf: string,
+	required: boolean,
+): CheckedDate {
+	const value = raw.trim();
+	if (!value) {
+		const error =
+			field === "start"
+				? "请填写开始日期"
+				: "请填写结束日期，仍在职请填「至今」";
+		return { date: null, error: required ? error : undefined, missing: true };
+	}
+	if (field === "end" && value === "至今") return { date: null };
+	try {
+		return { date: boundary(value, field === "end", asOf) };
+	} catch (error) {
+		return { date: null, error: (error as Error).message };
+	}
+}
+
+/** 草稿允许留空，发布需要完整起止日期；界面与发布使用简历采集日。 */
+export function experienceDates(
+	job: Pick<Resume["experiences"][number], "start" | "end">,
+	asOf: string,
+	stage: "draft" | "publish" = "publish",
+) {
+	const start = checkedDate(job.start, "start", asOf, stage === "publish");
+	const end = checkedDate(job.end, "end", asOf, stage === "publish");
+	if (start.date && end.date && end.date < start.date)
+		return { start, end: { ...end, error: "结束日期早于开始日期" } };
+	return { start, end };
+}
+
 export function periods(
 	r: Resume,
 	asOf: string,
 	stage: "draft" | "publish" = "publish",
 ) {
 	return r.experiences.flatMap((e, i) => {
-		try {
-			const startDate = e.start ? boundary(e.start, false, asOf) : null;
-			const endDate =
-				e.end && e.end !== "至今" ? boundary(e.end, true, asOf) : null;
-			if (!startDate || !e.end) {
-				if (stage === "draft") return [];
-				throw new Error("请核对缺少的起止日期，仍在职请填「至今」");
-			}
-			const stop = endDate ?? asOf;
-			if (stop < startDate) throw new Error("结束日期早于开始日期");
-			return [
-				{
-					...e,
-					startDate,
-					endDate,
-					months: durationMonths(new Date(startDate), new Date(stop)),
-				},
-			];
-		} catch (error) {
-			throw new Error(`第 ${i + 1} 段：${(error as Error).message}`);
-		}
+		const { start, end } = experienceDates(e, asOf, stage);
+		const error = start.error ?? end.error;
+		if (error) throw new Error(`第 ${i + 1} 段：${error}`);
+		if (!start.date || end.missing) return [];
+		return [
+			{
+				...e,
+				startDate: start.date,
+				endDate: end.date,
+				months: durationMonths(
+					new Date(start.date),
+					new Date(end.date ?? asOf),
+				),
+			},
+		];
 	});
 }

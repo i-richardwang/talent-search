@@ -9,12 +9,12 @@ import {
 	FileUpIcon,
 	FolderOpenIcon,
 	RotateCwIcon,
+	SearchXIcon,
 	Settings2Icon,
 	UploadIcon,
 	UsersIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Block } from "#/components/ui/block";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Button } from "#/components/ui/button";
 import {
 	DropdownMenuPopup,
@@ -26,7 +26,7 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { Empty } from "#/components/ui/empty";
 import { Icon } from "#/components/ui/icon";
-import { Modal } from "#/components/ui/modal";
+import { SearchBar } from "#/components/ui/search-bar";
 import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
@@ -35,7 +35,6 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-	TableSkeletonRows,
 } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
@@ -44,16 +43,21 @@ import { toast } from "#/components/ui/toast";
 import type { Decision } from "#/ingestion/decision";
 import type { Touch } from "#/ingestion/touch";
 import { dots } from "#/lib/format";
-import type { OrgNode } from "#/lib/org";
+import { type OrgNode, orgLabel } from "#/lib/org";
+import { selectTalentPool } from "#/lib/talent-pool";
+import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import {
 	StatusBadge,
 	type StatusTone,
 } from "#/routes/-components/status-badge";
-import { TablePager } from "#/routes/-components/table-pager";
+import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
+import { poll } from "#/routes/-lib/poll";
 import type { loadPoolBoard, reviewResume } from "#/server/talent-functions";
+import type { PoolSummary } from "#/server/talent-pools";
 import { PoolSettings } from "./-pool-settings";
 import { ResumeReview } from "./-resume-review";
 import { ResumeUpload } from "./-resume-upload";
+import { poolSearch } from "./-search";
 
 type Board = Awaited<ReturnType<typeof loadPoolBoard>>;
 export type ReviewPayload = Awaited<ReturnType<typeof reviewResume>>;
@@ -90,111 +94,112 @@ function showError(error: unknown) {
 	toast.error(error instanceof Error ? error.message : "操作未完成");
 }
 
-type ReviewDialog = {
-	id: string;
-	filename: string;
-	message: string;
-	value: ReviewPayload;
-};
+type ReviewTask = { id: string; filename: string; message: string };
+
+type PoolDialog =
+	| { kind: "upload"; pool: PoolSummary }
+	| { kind: "settings"; pool: PoolSummary | undefined }
+	| { kind: "loadingReview"; task: ReviewTask }
+	| { kind: "review"; task: ReviewTask; value: ReviewPayload };
 
 export function PoolBoard({
 	board,
 	actions,
 	pending = false,
+	target,
 }: {
 	board: Board;
 	actions: PoolActions;
 	pending?: boolean;
+	target?: ReturnType<typeof poolSearch>;
 }) {
 	const { user } = useLoaderData({ from: "__root__" });
 	const router = useRouter();
 	const navigate = useNavigate({ from: "/pools" });
-	const selected = board.pools.find((p) => p.id === board.selected);
-	const { list } = board;
-	const tasks = list.tab === "imports" ? list.table : null;
-	const [uploadOpen, setUploadOpen] = useState(false);
-	const [manageOpen, setManageOpen] = useState(false);
+	const { list, q } = board;
+	const selected = board.pools.find((pool) => pool.id === board.selected);
+	const activePool = target
+		? selectTalentPool(board.pools, target.poolId)
+		: selected;
+	const activeTab = target ? (target.tab ?? "members") : list.tab;
+	const [needle, setNeedle] = useSearchDraft(
+		target?.q ?? q,
+		`${activePool?.id ?? ""}:${activeTab}`,
+	);
+	const empty = list.table.rows.length === 0;
+	const emptyOwnsPrimary = empty && !q && Boolean(selected);
+	const [dialog, setDialog] = useState<PoolDialog | null>(null);
 
 	function search(
 		pool: string | undefined,
 		tab: "members" | "imports",
 		page = 1,
+		term = q,
 	) {
-		return {
-			poolId: pool,
-			tab: tab === "imports" ? ("imports" as const) : undefined,
-			page: page === 1 ? undefined : page,
-		};
+		return poolSearch({ page, poolId: pool, q: term, tab });
 	}
 
-	const [review, setReview] = useState<ReviewDialog | null>(null);
-	// 关闭动画播完前保留上一帧内容，避免弹窗退场闪空壳
-	const [shownReview, setShownReview] = useState<ReviewDialog | null>(null);
-	if (review && review !== shownReview) setShownReview(review);
-
-	const requested = useRef<string | null>(null);
-	const importing = tasks?.rows.some(
-		(t) => t.status === "queued" || t.status === "processing",
-	);
-	const onPoll = useEffectEvent(() => {
-		void actions.refresh();
-	});
+	const importing = list.tab === "imports" && list.hasActiveImports;
+	const refreshImports = useEffectEvent(actions.refresh);
 
 	useEffect(() => {
-		if (!importing) return;
-		const timer = setInterval(onPoll, 2000);
-		return () => clearInterval(timer);
-	}, [importing]);
+		if (!importing || pending) return;
+		return poll(2000, async () => {
+			await refreshImports();
+			return true;
+		});
+	}, [importing, pending]);
 
-	function closeReview() {
-		requested.current = null;
-		setReview(null);
-	}
-
-	async function openReview(task: {
-		id: string;
-		filename: string;
-		message: string;
-	}) {
-		requested.current = task.id;
+	async function openReview(task: ReviewTask) {
+		const request = { kind: "loadingReview", task } as const;
+		const location = router.state.location.href;
+		setDialog(request);
 		try {
 			const value = await actions.review(task.id);
-			if (requested.current === task.id)
-				setReview({
-					id: task.id,
-					filename: task.filename,
-					message: task.message,
-					value,
-				});
-		} catch (e) {
-			showError(e);
+			const stillHere = router.state.location.href === location;
+			setDialog((current) =>
+				current === request
+					? stillHere
+						? { kind: "review", task, value }
+						: null
+					: current,
+			);
+		} catch (error) {
+			setDialog((current) => (current === request ? null : current));
+			showError(error);
 		}
 	}
 
-	async function resolveTask(id: string, choice: Decision | "retry") {
+	async function showImports(poolId: string) {
+		const alreadyShowingImports =
+			board.selected === poolId &&
+			list.tab === "imports" &&
+			list.table.page === 1 &&
+			!q;
 		try {
-			await actions.decide(id, choice);
-			if (requested.current === id) closeReview();
-		} catch (e) {
-			showError(e);
+			if (alreadyShowingImports) await actions.refresh();
+			else await navigate({ search: search(poolId, "imports", 1, "") });
+		} catch (error) {
+			showError(error);
 		}
 	}
 
-	const reviewActive =
-		review !== null &&
-		Boolean(
-			tasks?.rows.some((t) => t.id === review.id && reviewable(t.status)),
-		);
+	function openUpload() {
+		if (selected) setDialog({ kind: "upload", pool: selected });
+	}
 
 	return (
 		<div className="flex flex-col gap-4">
 			<div className="flex flex-col gap-3">
 				<div className="flex flex-wrap items-center justify-between gap-3">
-					<div className="flex flex-wrap items-center gap-2.5">
+					<div className="flex min-w-0 flex-wrap items-center gap-2.5">
 						<DropdownMenuRoot>
 							<DropdownMenuTrigger>
-								<Button icon={FolderOpenIcon}>
-									<span>{selected?.name ?? "选择人才池"}</span>
+								<Button
+									disabled={board.pools.length === 0}
+									icon={FolderOpenIcon}
+								>
+									<span>{activePool?.name ?? "选择人才池"}</span>
 									<Icon
 										className="text-fg-tertiary"
 										icon={ChevronDownIcon}
@@ -204,97 +209,169 @@ export function PoolBoard({
 							</DropdownMenuTrigger>
 							<DropdownMenuPortal>
 								<DropdownMenuPositioner align="start">
-									<DropdownMenuPopup>
+									<DropdownMenuPopup className="max-w-80">
 										{renderDropdownMenuItems([
 											{
-												type: "radio",
-												value: selected?.id ?? "",
+												closeOnClick: true,
 												onValueChange: (id) =>
-													void navigate({ search: search(id, list.tab) }),
+													void navigate({
+														search: search(id, activeTab, 1, ""),
+													}),
 												options: board.pools.map((p) => ({
-													value: p.id,
+													desc: p.org_path
+														? orgLabel(p.org_path)
+														: "所有登录账号",
 													label: p.name,
-													extra: p.org_path ?? "所有登录账号",
+													value: p.id,
 												})),
+												type: "radio",
+												value: activePool?.id ?? "",
 											},
 										])}
 									</DropdownMenuPopup>
 								</DropdownMenuPositioner>
 							</DropdownMenuPortal>
 						</DropdownMenuRoot>
-						{selected && (
+						{activePool && (
 							<Text size="xs" type="tertiary">
-								可见范围：{selected.org_path ?? "所有登录账号"}
+								可见范围：
+								{activePool.org_path
+									? orgLabel(activePool.org_path)
+									: "所有登录账号"}
 							</Text>
 						)}
 					</div>
 
 					<div className="flex items-center gap-2">
 						{user?.admin && (
-							<Button icon={Settings2Icon} onClick={() => setManageOpen(true)}>
+							<Button
+								disabled={pending}
+								icon={Settings2Icon}
+								onClick={() => setDialog({ kind: "settings", pool: selected })}
+							>
 								管理人才池
 							</Button>
 						)}
-						<Button
-							disabled={!selected}
-							icon={UploadIcon}
-							onClick={() => setUploadOpen(true)}
-							type="primary"
-						>
-							上传简历
-						</Button>
+						{!emptyOwnsPrimary && (
+							<Button
+								disabled={pending || !selected}
+								icon={UploadIcon}
+								onClick={openUpload}
+								type="primary"
+							>
+								上传简历
+							</Button>
+						)}
 					</div>
 				</div>
 
-				<div>
+				<div className="flex flex-wrap items-center gap-3">
 					<Segmented
 						aria-label="人才池视图"
 						onChange={(tab) =>
-							void navigate({ search: search(selected?.id, tab) })
+							void navigate({ search: search(activePool?.id, tab, 1, "") })
 						}
 						options={[
 							{ value: "members", label: "池内候选人" },
 							{ value: "imports", label: "我的导入记录" },
 						]}
-						value={list.tab}
+						value={activeTab}
+					/>
+					<SearchBar
+						aria-label={
+							activeTab === "members"
+								? "搜索姓名、公司、岗位或备注"
+								: "搜索文件名或状态说明"
+						}
+						className="max-w-64"
+						disabled={!activePool}
+						loading={pending}
+						onChange={setNeedle}
+						onSearch={(term) =>
+							void navigate({
+								search: search(activePool?.id, activeTab, 1, term),
+							})
+						}
+						placeholder={
+							activeTab === "members"
+								? "搜索姓名、公司、岗位或备注"
+								: "搜索文件名或状态说明"
+						}
+						value={needle}
 					/>
 				</div>
 			</div>
 
-			<Block className="overflow-hidden" variant="outlined">
-				{list.table.rows.length === 0 && !pending ? (
-					<Empty
-						action={
-							selected && (
+			<ListSurface busy={pending}>
+				{empty ? (
+					!selected ? (
+						<Empty
+							description="请联系管理员配置人才池或数据范围。"
+							icon={FolderOpenIcon}
+							size="large"
+							title="暂无可访问的人才池"
+						/>
+					) : q ? (
+						<Empty
+							action={
 								<Button
+									disabled={pending}
+									onClick={() =>
+										void navigate({
+											search: search(selected.id, list.tab, 1, ""),
+										})
+									}
+								>
+									清除搜索
+								</Button>
+							}
+							icon={SearchXIcon}
+							size="large"
+							title={
+								list.tab === "members"
+									? "没有匹配的候选人"
+									: "没有匹配的导入记录"
+							}
+						/>
+					) : (
+						<Empty
+							action={
+								<Button
+									disabled={pending}
 									icon={UploadIcon}
-									onClick={() => setUploadOpen(true)}
+									onClick={openUpload}
 									type="primary"
 								>
 									上传简历
 								</Button>
-							)
-						}
-						description="支持批量上传 PDF 简历，解析后自动去重入池。"
-						icon={list.tab === "members" ? UsersIcon : FileUpIcon}
-						size="large"
-						title={
-							list.tab === "members" ? "池内还没有候选人" : "还没有导入记录"
-						}
-					/>
+							}
+							description={
+								list.tab === "members"
+									? "支持批量上传 PDF 简历，解析后自动去重入池。"
+									: "你上传到当前人才池的简历解析进度和待确认任务会显示在这里。"
+							}
+							icon={list.tab === "members" ? UsersIcon : FileUpIcon}
+							size="large"
+							title={
+								list.tab === "members" ? "池内还没有候选人" : "还没有导入记录"
+							}
+						/>
+					)
 				) : (
 					<Table
+						inert={pending}
 						aria-label={list.tab === "members" ? "池内候选人" : "我的导入记录"}
-						busy={pending}
 						footer={
 							list.table.pages > 1 && (
 								<TablePager
-									linkTo={(page) => (
-										<Link
+									linkTo={(page, state) => (
+										<TablePageLink
+											{...state}
 											search={search(selected?.id, list.tab, page)}
 											to="/pools"
 										/>
 									)}
+									pending={pending}
 									table={list.table}
 									units={
 										list.tab === "members"
@@ -319,75 +396,68 @@ export function PoolBoard({
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{pending ? (
-										<TableSkeletonRows
-											columns={6}
-											rows={Math.max(list.table.rows.length, 1)}
-										/>
-									) : (
-										list.table.rows.map((m) => {
-											const detail = {
-												to: "/data/$personId",
-												params: { personId: m.personId },
-												search: { q: "", page: undefined },
-											} as const;
-											return (
-												<TableRow
-													key={m.personId}
-													onActivate={() => void router.navigate(detail)}
+									{list.table.rows.map((m) => {
+										const detail = {
+											to: "/data/$personId",
+											params: { personId: m.personId },
+											search: { q: "", page: undefined },
+										} as const;
+										return (
+											<TableRow
+												key={m.personId}
+												onActivate={() => void router.navigate(detail)}
+											>
+												<TableCell
+													cellSlot="title"
+													className="whitespace-nowrap"
 												>
-													<TableCell
-														cellSlot="title"
-														className="whitespace-nowrap"
+													<TextLink
+														render={<Link {...detail} preload={false} />}
+														tabIndex={-1}
 													>
-														<TextLink
-															render={<Link {...detail} preload={false} />}
-															tabIndex={-1}
-														>
-															{m.name}
-														</TextLink>
-													</TableCell>
-													<TableCell
-														cellLabel="最近公司 / 岗位"
-														className="min-w-44 text-fg-secondary"
-													>
-														{dots(m.company, m.title) || "—"}
-													</TableCell>
-													<TableCell
-														cellLabel="求职状态"
-														className="whitespace-nowrap"
-													>
-														{m.touchIntent ? (
-															<Tag size="small">{m.touchIntent}</Tag>
-														) : (
-															"—"
-														)}
-													</TableCell>
-													<TableCell
-														cellLabel="下次跟进日"
-														className="whitespace-nowrap text-fg-secondary tabular-nums"
-													>
-														{m.nextFollowUpAt ?? "—"}
-													</TableCell>
-													<TableCell
-														cellLabel="最近接触日期"
-														className="whitespace-nowrap text-fg-secondary tabular-nums"
-													>
-														{m.lastTouchedAt ?? "—"}
-													</TableCell>
-													<TableCell
-														cellLabel="接触备注"
-														className="text-fg-secondary"
-														title={m.latestNotes || undefined}
-													>
-														<span className="block max-w-44 truncate sm:max-w-72">
-															{m.latestNotes || "—"}
-														</span>
-													</TableCell>
-												</TableRow>
-											);
-										})
-									)}
+														{m.name}
+													</TextLink>
+												</TableCell>
+												<TableCell
+													cellLabel="最近公司 / 岗位"
+													className="min-w-44 text-fg-secondary"
+												>
+													{dots(m.company, m.title) || "—"}
+												</TableCell>
+												<TableCell
+													cellLabel="求职状态"
+													className="whitespace-nowrap"
+												>
+													{m.touchIntent ? (
+														<Tag size="small">{m.touchIntent}</Tag>
+													) : (
+														"—"
+													)}
+												</TableCell>
+												<TableCell
+													cellLabel="下次跟进日"
+													className="whitespace-nowrap text-fg-secondary tabular-nums"
+												>
+													{m.nextFollowUpAt ?? "—"}
+												</TableCell>
+												<TableCell
+													cellLabel="最近接触日期"
+													className="whitespace-nowrap text-fg-secondary tabular-nums"
+												>
+													{m.lastTouchedAt ?? "—"}
+												</TableCell>
+												<TableCell
+													cellLabel="接触备注"
+													className="text-fg-secondary"
+													title={m.latestNotes || undefined}
+												>
+													<span className="block max-w-44 truncate sm:max-w-72">
+														{m.latestNotes || "—"}
+													</span>
+												</TableCell>
+											</TableRow>
+										);
+									})}
 								</TableBody>
 							</>
 						) : (
@@ -400,152 +470,119 @@ export function PoolBoard({
 									</TableRow>
 								</TableHeader>
 								<TableBody>
-									{pending ? (
-										<TableSkeletonRows
-											columns={3}
-											rows={Math.max(list.table.rows.length, 1)}
-										/>
-									) : (
-										list.table.rows.map((t) => {
-											const [label, tone] = statuses[t.status] ?? [
-												t.status,
-												"pending",
-											];
-											return (
-												<TableRow key={t.id}>
-													<TableCell cellSlot="title">{t.filename}</TableCell>
-													<TableCell
-														cellLabel="状态"
-														className="whitespace-nowrap"
-													>
-														<div className="flex flex-col gap-0.5">
-															<StatusBadge tone={tone}>{label}</StatusBadge>
-															{t.message && (
-																<p className="text-fg-secondary text-xs">
-																	{t.message}
-																</p>
-															)}
-														</div>
-													</TableCell>
-													<TableCell
-														cellLabel="操作"
-														className="whitespace-nowrap"
-													>
-														<div className="flex flex-wrap items-center gap-2">
-															{reviewable(t.status) && (
-																<Button
-																	onClick={() => openReview(t)}
-																	size="small"
-																	type={
-																		t.status === "review"
-																			? "primary"
-																			: "default"
-																	}
-																>
-																	确认简历
-																</Button>
-															)}
-															{t.status === "failed" && (
-																<Button
-																	icon={RotateCwIcon}
-																	onClick={() => resolveTask(t.id, "retry")}
-																	size="small"
-																>
-																	重新解析
-																</Button>
-															)}
-															{t.person_id && (
-																<Button
-																	render={
-																		<Link
-																			params={{ personId: t.person_id }}
-																			preload={false}
-																			search={{ q: "", page: undefined }}
-																			to="/data/$personId"
-																		/>
-																	}
-																	size="small"
-																>
-																	查看档案
-																</Button>
-															)}
-														</div>
-													</TableCell>
-												</TableRow>
-											);
-										})
-									)}
+									{list.table.rows.map((t) => {
+										const [label, tone] = statuses[t.status] ?? [
+											t.status,
+											"pending",
+										];
+										return (
+											<TableRow key={t.id}>
+												<TableCell cellSlot="title" className="break-all">
+													{t.filename}
+												</TableCell>
+												<TableCell
+													cellLabel="状态"
+													className="whitespace-nowrap"
+												>
+													<div className="flex flex-col gap-0.5">
+														<StatusBadge tone={tone}>{label}</StatusBadge>
+														{t.message && (
+															<p className="text-fg-secondary text-xs">
+																{t.message}
+															</p>
+														)}
+													</div>
+												</TableCell>
+												<TableCell
+													cellLabel="操作"
+													className="whitespace-nowrap"
+												>
+													<div className="flex flex-wrap items-center gap-2">
+														{reviewable(t.status) && (
+															<Button
+																loading={
+																	dialog?.kind === "loadingReview" &&
+																	dialog.task.id === t.id
+																}
+																onClick={() => void openReview(t)}
+																size="small"
+																type={
+																	t.status === "review" ? "fill" : "default"
+																}
+															>
+																确认简历
+															</Button>
+														)}
+														{t.status === "failed" && (
+															<Button
+																icon={RotateCwIcon}
+																onClick={() =>
+																	actions.decide(t.id, "retry").catch(showError)
+																}
+																size="small"
+															>
+																重新解析
+															</Button>
+														)}
+														{t.person_id && (
+															<Button
+																render={
+																	<Link
+																		params={{ personId: t.person_id }}
+																		preload={false}
+																		search={{ q: "", page: undefined }}
+																		to="/data/$personId"
+																	/>
+																}
+																size="small"
+															>
+																查看档案
+															</Button>
+														)}
+													</div>
+												</TableCell>
+											</TableRow>
+										);
+									})}
 								</TableBody>
 							</>
 						)}
 					</Table>
 				)}
-			</Block>
+			</ListSurface>
 
-			<Modal
-				className="max-w-lg"
-				flush
-				noFooter
-				onCancel={() => setUploadOpen(false)}
-				open={uploadOpen && Boolean(selected)}
-				title={selected ? `上传简历 · ${selected.name}` : "上传简历"}
-			>
-				{selected && (
-					<ResumeUpload
-						key={selected.id}
-						onCancel={() => setUploadOpen(false)}
-						onUpload={actions.upload}
-						onUploaded={async (id) => {
-							setUploadOpen(false);
-							await navigate({ search: search(id, "imports") });
-							await actions.refresh();
-						}}
-						selected={selected}
-					/>
-				)}
-			</Modal>
-
-			{user?.admin && (
-				<Modal
-					className="max-w-md"
-					flush
-					noFooter
-					onCancel={() => setManageOpen(false)}
-					open={manageOpen}
-					title="管理人才池"
-				>
-					<PoolSettings
-						key={selected?.id ?? "new"}
-						loadOrgs={actions.orgs}
-						onCancel={() => setManageOpen(false)}
-						onDone={() => setManageOpen(false)}
-						onSave={actions.savePool}
-						selected={selected}
-					/>
-				</Modal>
+			{dialog?.kind === "upload" && (
+				<ResumeUpload
+					afterClose={(complete) => {
+						setDialog(null);
+						if (complete) void showImports(dialog.pool.id);
+					}}
+					refreshImports={actions.refresh}
+					onUpload={actions.upload}
+					selected={dialog.pool}
+				/>
 			)}
-
-			<Modal
-				afterClose={() => setShownReview(null)}
-				className="max-w-(--container-page)"
-				flush
-				noFooter
-				onCancel={closeReview}
-				open={reviewActive}
-				title={`确认简历 · ${shownReview?.filename ?? ""}`}
-			>
-				{shownReview && (
-					<ResumeReview
-						candidates={shownReview.value.candidates}
-						initial={shownReview.value.draft}
-						initialTouch={shownReview.value.touch}
-						key={shownReview.id}
-						notice={shownReview.message}
-						onDecision={(choice) => resolveTask(shownReview.id, choice)}
-						taskId={shownReview.id}
-					/>
-				)}
-			</Modal>
+			{dialog?.kind === "settings" && (
+				<PoolSettings
+					afterClose={() => setDialog(null)}
+					loadOrgs={actions.orgs}
+					onSave={actions.savePool}
+					selected={dialog.pool}
+				/>
+			)}
+			{dialog?.kind === "review" && (
+				<ResumeReview
+					afterClose={() => setDialog(null)}
+					candidates={dialog.value.candidates}
+					capturedOn={dialog.value.capturedOn}
+					filename={dialog.task.filename}
+					initial={dialog.value.draft}
+					initialTouch={dialog.value.touch}
+					notice={dialog.task.message}
+					onDecision={(choice) => actions.decide(dialog.task.id, choice)}
+					taskId={dialog.task.id}
+				/>
+			)}
 		</div>
 	);
 }

@@ -17,7 +17,7 @@
 		background 150ms var(--ease-out),
 		border-color 150ms var(--ease-out);
 
-	&:hover:not([data-checked]) {
+	&:hover:not([data-disabled], [data-checked]) {
 		border-color: var(--color-fg-tertiary);
 	}
 
@@ -26,6 +26,14 @@
 	&[data-checked] {
 		border-color: var(--color-primary);
 		background: var(--color-primary);
+	}
+
+	&[data-disabled] {
+		cursor: not-allowed;
+		border-color: var(--color-fill);
+		color: var(--color-fg);
+		opacity: 0.35;
+		background: var(--color-fill);
 	}
 }
 
@@ -44,8 +52,19 @@
 	display: inline-flex;
 	gap: 8px;
 	align-items: center;
+	max-width: 100%;
+
+	&:has([data-disabled]) {
+		cursor: not-allowed;
+	}
 }
 
 .ui-radio-text {
+	min-width: 0;
+	flex: 1;
 	color: var(--color-fg);
+
+	.ui-radio-label:has([data-disabled]) > & {
+		color: var(--color-fg-tertiary);
+	}
 }

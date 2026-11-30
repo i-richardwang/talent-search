@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { poll } from "#/routes/s/$turnId/-lib/poll";
+import { poll } from "#/routes/-lib/poll";
 
 function deferred<T>() {
 	let resolve!: (value: T | PromiseLike<T>) => void;

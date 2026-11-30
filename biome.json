@@ -6,7 +6,8 @@
 			"scripts/**",
 			"tests/**",
 			"*.ts",
-			"!src/routeTree.gen.ts"
+			"!src/routeTree.gen.ts",
+			"!!scripts/design-system/dist"
 		]
 	},
 	"formatter": {

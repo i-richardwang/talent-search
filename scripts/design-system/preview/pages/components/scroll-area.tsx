@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Control, Controls } from "../../kit/controls";
@@ -100,6 +101,22 @@ function Usage() {
 				</ScrollArea>
 			</Example>
 			<Example
+				description="内容短时按自身高度收缩，超出上限后在框内滚动并淡出边缘（如弹窗里的组织树）。"
+				title="封顶滚动"
+			>
+				<Block className="w-full overflow-hidden" variant="outlined">
+					<ScrollArea
+						className="max-h-40"
+						scrollFade
+						viewportProps={{
+							className: "data-has-overflow-y:overscroll-y-contain",
+						}}
+					>
+						<PersonRows />
+					</ScrollArea>
+				</Block>
+			</Example>
+			<Example
 				description="内容里有断不开的一行宽文字时，滚动区不被它撑宽。"
 				title="不撑宽外层"
 			>
@@ -122,7 +139,7 @@ export function ScrollAreaPage() {
 			facts={["纵向滚动", "上下淡出"]}
 			rules={{
 				notes: [
-					"高度由外层布局给（如 size-full min-h-0），滚动区自己不定高。",
+					"高度或上限由外层布局给（如 size-full min-h-0、h-60 或 max-h-64），滚动区自己不定高。",
 					"内容里有断不开的宽元素时，滚动区不被它撑宽外层。",
 					"只有还能滚的一端需要提示时用 scrollFade，不另画渐变遮罩。",
 					"viewportProps 设置视口的类名和 ref。overflowEdgeThreshold 可指定离边缘多远时显示对应的溢出状态。",

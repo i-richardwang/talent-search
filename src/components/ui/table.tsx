@@ -5,7 +5,6 @@ import type {
 	ReactNode,
 	SyntheticEvent,
 } from "react";
-import { Skeleton } from "#/components/ui/skeleton";
 import { cn } from "#/lib/utils";
 
 /*
@@ -20,14 +19,12 @@ import { cn } from "#/lib/utils";
 
 interface TableProps
 	extends Omit<ComponentProps<"table">, "className" | "style"> {
-	busy?: boolean;
 	className?: string;
 	footer?: ReactNode;
 	narrow?: "scroll" | "cards";
 }
 
 export function Table({
-	busy,
 	className,
 	footer,
 	narrow = "scroll",
@@ -35,7 +32,6 @@ export function Table({
 }: TableProps) {
 	return (
 		<div
-			aria-busy={busy || undefined}
 			className={cn(
 				"ui-table-wrapper",
 				narrow === "cards" && "ui-table-narrow-cards",
@@ -149,25 +145,4 @@ export function TableCell({
 			{...props}
 		/>
 	);
-}
-
-/** 加载中的表体，表头和外框按平常画；外层 `busy` 同时给上。 */
-export function TableSkeletonRows({
-	columns,
-	rows = 4,
-}: {
-	columns: number;
-	rows?: number;
-}) {
-	return Array.from({ length: rows }, (_, row) => (
-		// biome-ignore lint/suspicious/noArrayIndexKey: 占位行只按位置区分
-		<TableRow aria-hidden key={row}>
-			{Array.from({ length: columns }, (_, column) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: 占位格只按位置区分
-				<TableCell key={column}>
-					<Skeleton height="var(--text-base)" />
-				</TableCell>
-			))}
-		</TableRow>
-	));
 }

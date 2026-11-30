@@ -3,22 +3,24 @@
 import { Radio as BaseRadio } from "@base-ui/react/radio";
 import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
 import type { ComponentProps, ReactNode } from "react";
+import { cn } from "#/lib/utils";
 
-/* `Radio` 只能放在 `RadioGroup` 里；组只持有取值，不带布局，选项由调用处自己排。 */
+/* `Radio` 只能放在 `RadioGroup` 里；组只持有取值与禁用态，不带布局，选项由调用处自己排。 */
 
 type BaseRadioProps = Omit<
 	ComponentProps<typeof BaseRadio.Root>,
-	"className" | "style" | "render" | "children" | "disabled"
+	"className" | "style" | "render" | "children"
 >;
 
 interface RadioProps extends BaseRadioProps {
 	children: ReactNode;
+	className?: string;
 }
 
-export function Radio({ children, ...rest }: RadioProps) {
+export function Radio({ children, className, ...rest }: RadioProps) {
 	return (
 		// biome-ignore lint/a11y/noLabelWithoutControl: 圆点就是这层标签里的控件
-		<label className="ui-radio-label">
+		<label className={cn("ui-radio-label", className)}>
 			<BaseRadio.Root className="ui-radio" {...rest}>
 				<BaseRadio.Indicator className="ui-radio-indicator" />
 			</BaseRadio.Root>
@@ -29,13 +31,7 @@ export function Radio({ children, ...rest }: RadioProps) {
 
 type BaseRadioGroupProps = Omit<
 	BaseRadioGroup.Props<string>,
-	| "className"
-	| "style"
-	| "render"
-	| "children"
-	| "onValueChange"
-	| "onChange"
-	| "disabled"
+	"className" | "style" | "render" | "children" | "onValueChange" | "onChange"
 >;
 
 interface RadioGroupProps extends BaseRadioGroupProps {

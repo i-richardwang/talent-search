@@ -312,16 +312,24 @@ const HR = { name: "招聘同事", username: "hr_user" };
 const ADMIN = { name: "管理员", username: "admin" };
 const LEFT = { name: "离职同事", username: "former_user" };
 
-/** 账号页选数据范围时的组织树：每个部门路径此刻有多少人，由 `orgTree` 拼成树。 */
+/** 账号页与人才池选部门时的组织树：含足够多的一级部门与深层路径，足以触发封顶滚动与截断。 */
 export const ORG_TREE: OrgNode[] = orgTree([
 	{ path: "示例科技>技术中心>平台技术部", people: 412 },
 	{ path: "示例科技>技术中心>推荐算法部", people: 268 },
-	{ path: "示例科技>技术中心>搜索推荐部", people: 197 },
+	{ path: "示例科技>技术中心>搜索与推荐基础设施研发部", people: 197 },
 	{ path: "示例科技>技术中心>推荐平台部", people: 387 },
 	{ path: "示例科技>增长中心>用户增长部", people: 203 },
 	{ path: "示例科技>增长中心>渠道运营部", people: 115 },
 	{ path: "示例科技>出行事业部>运营部", people: 1630 },
 	{ path: "示例科技>出行事业部>产品部", people: 540 },
+	{ path: "示例科技>数据智能部>商业分析组", people: 146 },
+	{ path: "示例科技>安全与风控部>合规审核组", people: 92 },
+	{ path: "示例科技>供应链事业部>调度研发部", people: 310 },
+	{ path: "示例科技>创新业务部>前沿实验室", people: 64 },
+	{ path: "示例科技>战略合作部>生态合作组", people: 48 },
+	{ path: "示例科技>法务与合规部>知识产权组", people: 73 },
+	{ path: "示例科技>财务管理部>预算分析组", people: 89 },
+	{ path: "示例科技>公共事务部>区域发展组", people: 57 },
 	{ path: "示例科技>职能中心>人力资源部", people: 458 },
 ]);
 

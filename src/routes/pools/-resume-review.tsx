@@ -1,5 +1,6 @@
+import { useBlocker } from "@tanstack/react-router";
 import { EyeIcon, LinkIcon, PlusIcon, TrashIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { emptyTouch, TouchFields } from "#/components/touch-fields";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
@@ -7,13 +8,19 @@ import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Form } from "#/components/ui/form";
 import { Input, TextArea } from "#/components/ui/input";
-import { ModalFooter } from "#/components/ui/modal";
-import { Segmented } from "#/components/ui/segmented";
+import {
+	confirmModal,
+	Modal,
+	ModalBody,
+	ModalFooter,
+} from "#/components/ui/modal";
+import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Text } from "#/components/ui/text";
+import { toast } from "#/components/ui/toast";
 import { EDUCATION_LADDER } from "#/corpus/contract";
 import type { IdentityCandidate } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
-import type { Resume } from "#/ingestion/resume";
+import { experienceDates, type Resume } from "#/ingestion/resume";
 import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
 import { dots } from "#/lib/format";
 
@@ -26,20 +33,27 @@ const blank: Resume = {
 };
 
 export function ResumeReview({
+	afterClose,
+	candidates,
+	capturedOn,
+	filename,
 	initial,
 	initialTouch,
 	notice,
-	taskId,
-	candidates,
 	onDecision,
+	taskId,
 }: {
+	afterClose: () => void;
+	candidates: IdentityCandidate[];
+	capturedOn: string;
+	filename: string;
 	initial: Resume | null;
 	initialTouch: Touch | null;
 	notice?: string;
-	taskId: string;
-	candidates: IdentityCandidate[];
 	onDecision: (c: Decision) => Promise<void>;
+	taskId: string;
 }) {
+	const [open, setOpen] = useState(true);
 	const [touch, setTouch] = useState(initialTouch ?? emptyTouch);
 	const [profile, setProfile] = useState(() => {
 		const { experiences: _, ...fields } = initial ?? blank;
@@ -51,6 +65,14 @@ export function ResumeReview({
 			value,
 		})),
 	);
+	// 有疑似重复档案时让 HR 在右侧明确选择归属（关联某人或独立入池），弹窗表脚始终只有一枚主按钮
+	const [target, setTarget] = useState<string>(
+		candidates.length === 0 ? "new" : "",
+	);
+	const [submitting, setSubmitting] = useState(false);
+	const [dirty, setDirty] = useState(false);
+
+	const discard = useRef<Promise<boolean> | null>(null);
 	const parsedTouch = optionalTouchSchema.safeParse(touch);
 	const pendingTouch = parsedTouch.success ? parsedTouch.data : null;
 	const invalidTouch = !parsedTouch.success;
@@ -58,12 +80,51 @@ export function ResumeReview({
 		...profile,
 		experiences: jobs.map((job) => job.value),
 	};
+	const jobErrors = jobs.map(({ value }) => experienceDates(value, capturedOn));
+	const hasJobDateError = jobErrors.some((e) =>
+		Boolean(e.start.error || e.end.error),
+	);
+	const chosenCandidate = candidates.find((c) => c.personId === target);
+
+	function confirmDiscard() {
+		if (discard.current) return discard.current;
+		const { promise, resolve } = Promise.withResolvers<boolean>();
+		discard.current = promise;
+		confirmModal({
+			content: "放弃后，这份简历的修改不会保存。",
+			okText: "放弃修改",
+			onCancel: () => resolve(false),
+			onOk: () => resolve(true),
+			title: "放弃未保存的修改？",
+		});
+		void promise.then(() => {
+			discard.current = null;
+		});
+		return promise;
+	}
+
+	useBlocker({
+		disabled: !open || (!dirty && !submitting),
+		enableBeforeUnload: open && (dirty || submitting),
+		shouldBlockFn: async ({ next }) =>
+			submitting ||
+			(next.routeId !== "/pools" && dirty && !(await confirmDiscard())),
+	});
+
+	async function dismiss() {
+		if (!submitting && (!dirty || (await confirmDiscard()))) setOpen(false);
+	}
+
+	function markDirty() {
+		if (!dirty) setDirty(true);
+	}
 
 	function updateJob(
 		id: string,
 		key: keyof Resume["experiences"][number],
 		value: string,
 	) {
+		markDirty();
 		setJobs((current) =>
 			current.map((job) =>
 				job.id === id ? { ...job, value: { ...job.value, [key]: value } } : job,
@@ -71,9 +132,78 @@ export function ResumeReview({
 		);
 	}
 
+	async function decide(choice: Decision) {
+		if (submitting) return;
+		setSubmitting(true);
+		try {
+			await onDecision(choice);
+			setOpen(false);
+		} finally {
+			setSubmitting(false);
+		}
+	}
+
+	const canSubmit =
+		!submitting &&
+		!invalidTouch &&
+		!hasJobDateError &&
+		Boolean(draft.name.trim()) &&
+		(target === "new" || chosenCandidate !== undefined);
+
+	function choose(value: string) {
+		if (target !== value) markDirty();
+		setTarget(value);
+	}
+
+	function showDecisionError(error: unknown) {
+		toast.error(error instanceof Error ? error.message : "操作未完成");
+	}
+
+	async function submit() {
+		if (!canSubmit) return;
+		try {
+			await decide(
+				chosenCandidate
+					? {
+							action: "link",
+							personId: chosenCandidate.personId,
+							draft,
+							touch: pendingTouch,
+						}
+					: { action: "new", draft, touch: pendingTouch },
+			);
+		} catch (error) {
+			showDecisionError(error);
+		}
+	}
+
+	function confirmAbandonImport() {
+		confirmModal({
+			title: "放弃这份简历的导入？",
+			content:
+				"这次导入的原件将无法再从此记录打开，简历草稿和附带的联系记录也会清除。此操作无法撤销。",
+			okText: "放弃导入",
+			onOk: async () => {
+				try {
+					await decide({ action: "cancel" });
+				} catch (error) {
+					showDecisionError(error);
+					throw error;
+				}
+			},
+		});
+	}
+
 	return (
-		<div className="flex flex-col">
-			<div className="flex flex-col gap-4 px-4 pb-4">
+		<Modal
+			afterClose={afterClose}
+			className="max-w-(--container-page)"
+			closable={!submitting}
+			onCancel={() => void dismiss()}
+			open={open}
+			title={`确认简历 · ${filename}`}
+		>
+			<ModalBody className="flex flex-col gap-4">
 				{notice && <Alert title={notice} type="warning" />}
 				<div className="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
 					<Block gap={16} padding={20} variant="filled">
@@ -99,9 +229,13 @@ export function ResumeReview({
 								<div className="grid gap-4 sm:grid-cols-2">
 									<Form.Field label="姓名" layout="vertical" name="resume-name">
 										<Input
-											onChange={(e) =>
-												setProfile({ ...profile, name: e.target.value })
-											}
+											disabled={submitting}
+											onChange={(e) => {
+												markDirty();
+												setProfile({ ...profile, name: e.target.value });
+											}}
+											placeholder="候选人姓名"
+											required
 											value={draft.name}
 										/>
 									</Form.Field>
@@ -111,40 +245,50 @@ export function ResumeReview({
 										name="resume-school"
 									>
 										<Input
-											onChange={(e) =>
-												setProfile({ ...profile, school: e.target.value })
-											}
+											disabled={submitting}
+											onChange={(e) => {
+												markDirty();
+												setProfile({ ...profile, school: e.target.value });
+											}}
+											placeholder="毕业院校"
 											value={draft.school}
 										/>
 									</Form.Field>
 								</div>
 
 								<Form.Field label="学历" layout="vertical">
-									<Segmented
+									<RadioGroup
 										aria-label="学历"
-										onChange={(education) =>
-											setProfile({ ...profile, education })
-										}
-										options={[
-											{ value: "", label: "未知" },
-											...EDUCATION_LADDER.map((value) => ({
-												value,
-												label: value,
-											})),
-										]}
-										size="small"
+										className="flex flex-wrap gap-x-4 gap-y-2"
+										disabled={submitting}
+										onChange={(education) => {
+											markDirty();
+											setProfile({
+												...profile,
+												education:
+													EDUCATION_LADDER.find((item) => item === education) ??
+													"",
+											});
+										}}
 										value={draft.education}
-									/>
+									>
+										<Radio value="">未知</Radio>
+										{EDUCATION_LADDER.map((value) => (
+											<Radio key={value} value={value}>
+												{value}
+											</Radio>
+										))}
+									</RadioGroup>
 								</Form.Field>
 
 								<div className="grid gap-4 sm:grid-cols-2">
 									{(
 										[
-											["phone", "电话", ""],
-											["wechat", "微信", ""],
-											["email", "邮箱", "sm:col-span-2"],
+											["phone", "电话", "", "手机号或座机"],
+											["wechat", "微信", "", "微信号"],
+											["email", "邮箱", "sm:col-span-2", "电子邮箱"],
 										] as const
-									).map(([key, label, span]) => (
+									).map(([key, label, span, placeholder]) => (
 										<div className={span || undefined} key={key}>
 											<Form.Field
 												label={label}
@@ -152,15 +296,18 @@ export function ResumeReview({
 												name={`contact-${key}`}
 											>
 												<Input
-													onChange={(e) =>
+													disabled={submitting}
+													onChange={(e) => {
+														markDirty();
 														setProfile({
 															...profile,
 															contacts: {
 																...draft.contacts,
 																[key]: e.target.value,
 															},
-														})
-													}
+														});
+													}}
+													placeholder={placeholder}
 													value={draft.contacts[key]}
 												/>
 											</Form.Field>
@@ -179,67 +326,115 @@ export function ResumeReview({
 									</Text>
 								</div>
 
-								{jobs.map(({ id, value: job }, i) => (
-									<Block gap={12} key={id} padding={16} variant="outlined">
-										<div className="flex items-center justify-between gap-2">
-											<Text size="sm" weight="medium">
-												工作经历 {i + 1}
-											</Text>
-											<ActionIcon
-												icon={TrashIcon}
-												onClick={() =>
-													setJobs((current) =>
-														current.filter((item) => item.id !== id),
-													)
-												}
-												size="small"
-												title={`删除第 ${i + 1} 段经历`}
-											/>
-										</div>
+								{jobs.map(({ id, value: job }, i) => {
+									const err = jobErrors[i];
+									return (
+										<Block gap={12} key={id} padding={16} variant="outlined">
+											<div className="flex items-center justify-between gap-2">
+												<Text size="sm" weight="medium">
+													工作经历 {i + 1}
+												</Text>
+												<ActionIcon
+													disabled={submitting}
+													icon={TrashIcon}
+													onClick={() => {
+														markDirty();
+														setJobs((current) =>
+															current.filter((item) => item.id !== id),
+														);
+													}}
+													size="small"
+													title={`删除第 ${i + 1} 段经历`}
+												/>
+											</div>
 
-										<div className="grid gap-3 sm:grid-cols-2">
-											{(
-												[
-													["company", "公司"],
-													["title", "岗位"],
-													["start", "开始日期"],
-													["end", "结束日期或至今"],
-												] as const
-											).map(([key, label]) => (
+											<div className="grid items-start gap-3 sm:grid-cols-2">
 												<Form.Field
-													key={key}
-													label={label}
+													label="公司"
 													layout="vertical"
-													name={`job-${id}-${key}`}
+													name={`job-${id}-company`}
 												>
 													<Input
-														onChange={(e) => updateJob(id, key, e.target.value)}
-														value={job[key]}
+														disabled={submitting}
+														onChange={(e) =>
+															updateJob(id, "company", e.target.value)
+														}
+														placeholder="公司名称"
+														value={job.company}
 													/>
 												</Form.Field>
-											))}
-										</div>
+												<Form.Field
+													label="岗位"
+													layout="vertical"
+													name={`job-${id}-title`}
+												>
+													<Input
+														disabled={submitting}
+														onChange={(e) =>
+															updateJob(id, "title", e.target.value)
+														}
+														placeholder="担任岗位"
+														value={job.title}
+													/>
+												</Form.Field>
+												<Form.Field
+													error={err?.start.error}
+													label="开始日期"
+													layout="vertical"
+													name={`job-${id}-start`}
+												>
+													<Input
+														disabled={submitting}
+														invalid={Boolean(err?.start.error)}
+														onChange={(e) =>
+															updateJob(id, "start", e.target.value)
+														}
+														placeholder="如 2022-06"
+														value={job.start}
+													/>
+												</Form.Field>
+												<Form.Field
+													error={err?.end.error}
+													label="结束日期或至今"
+													layout="vertical"
+													name={`job-${id}-end`}
+												>
+													<Input
+														disabled={submitting}
+														invalid={Boolean(err?.end.error)}
+														onChange={(e) =>
+															updateJob(id, "end", e.target.value)
+														}
+														placeholder="如 2024-09 或 至今"
+														value={job.end}
+													/>
+												</Form.Field>
+											</div>
 
-										<Form.Field
-											label="职责原文"
-											layout="vertical"
-											name={`job-${id}-description`}
-										>
-											<TextArea
-												onChange={(e) =>
-													updateJob(id, "description", e.target.value)
-												}
-												rows={4}
-												value={job.description}
-											/>
-										</Form.Field>
-									</Block>
-								))}
+											<Form.Field
+												label="职责原文"
+												layout="vertical"
+												name={`job-${id}-description`}
+											>
+												<TextArea
+													disabled={submitting}
+													onChange={(e) =>
+														updateJob(id, "description", e.target.value)
+													}
+													rows={4}
+													value={job.description}
+												/>
+											</Form.Field>
+										</Block>
+									);
+								})}
 
 								<div>
 									<Button
+										disabled={submitting}
 										icon={PlusIcon}
-										onClick={() =>
+										onClick={() => {
+											markDirty();
 											setJobs((current) => [
 												...current,
 												{
@@ -252,8 +447,8 @@ export function ResumeReview({
 														description: "",
 													},
 												},
-											])
-										}
+											]);
+										}}
 										size="small"
 									>
 										添加经历
@@ -266,8 +461,12 @@ export function ResumeReview({
 									联系记录（选填）
 								</Text>
 								<TouchFields
+									disabled={submitting}
 									error={parsedTouch.error?.issues[0]?.message}
-									onChange={setTouch}
+									onChange={(next) => {
+										markDirty();
+										setTouch(next);
+									}}
 									value={touch}
 								/>
 							</Block>
@@ -281,54 +480,72 @@ export function ResumeReview({
 								: "确认说明"}
 						</Text>
 						{candidates.length > 0 ? (
-							candidates.map((m) => (
+							<RadioGroup
+								aria-label="选择简历归属"
+								className="flex flex-col gap-3"
+								disabled={submitting}
+								onChange={choose}
+								value={target}
+							>
+								{candidates.map((m) => (
+									<Block
+										clickable
+										gap={12}
+										key={m.personId}
+										onClick={() => {
+											if (!submitting) choose(m.personId);
+										}}
+										padding={16}
+										selected={target === m.personId}
+										variant="outlined"
+									>
+										<Radio className="w-full" value={m.personId}>
+											<span className="flex flex-col gap-0.5">
+												<Text weight="medium">{m.name}</Text>
+												{(m.school || m.education) && (
+													<Text size="xs" type="secondary">
+														{dots(m.school, m.education)}
+													</Text>
+												)}
+											</span>
+										</Radio>
+										{m.jobs.length > 0 && (
+											<ul className="flex flex-col gap-1.5 ps-6 text-fg-secondary text-xs">
+												{m.jobs.map((j) => (
+													<li
+														className="flex flex-wrap items-baseline justify-between gap-x-2"
+														key={j.id}
+													>
+														<span>{dots(j.company, j.title)}</span>
+														<span className="text-fg-tertiary tabular-nums">
+															{j.start} 至 {j.end ?? "今"}
+														</span>
+													</li>
+												))}
+											</ul>
+										)}
+									</Block>
+								))}
 								<Block
-									gap={12}
-									key={m.personId}
+									clickable
+									gap={4}
+									onClick={() => {
+										if (!submitting) choose("new");
+									}}
 									padding={16}
+									selected={target === "new"}
 									variant="outlined"
 								>
-									<div className="flex flex-col gap-0.5">
-										<Text weight="medium">{m.name}</Text>
-										{(m.school || m.education) && (
+									<Radio className="w-full" value="new">
+										<span className="flex flex-col gap-0.5">
+											<Text weight="medium">不是同一人，作为独立人才入池</Text>
 											<Text size="xs" type="secondary">
-												{dots(m.school, m.education)}
+												不关联上述档案，为这份简历新建独立人员档案。
 											</Text>
-										)}
-									</div>
-									{m.jobs.length > 0 && (
-										<ul className="flex flex-col gap-1.5 text-fg-secondary text-xs">
-											{m.jobs.map((j) => (
-												<li
-													className="flex flex-wrap items-baseline justify-between gap-x-2"
-													key={j.id}
-												>
-													<span>{dots(j.company, j.title)}</span>
-													<span className="text-fg-tertiary tabular-nums">
-														{j.start} 至 {j.end ?? "今"}
-													</span>
-												</li>
-											))}
-										</ul>
-									)}
-									<Button
-										block
-										disabled={invalidTouch}
-										icon={LinkIcon}
-										onClick={() =>
-											onDecision({
-												action: "link",
-												personId: m.personId,
-												draft,
-												touch: pendingTouch,
-											})
-										}
-										type="primary"
-									>
-										是同一人，关联这份简历
-									</Button>
+										</span>
+									</Radio>
 								</Block>
-							))
+							</RadioGroup>
 						) : (
 							<Block gap={8} padding={16} variant="outlined">
 								<Text size="sm" type="secondary">
@@ -338,26 +555,30 @@ export function ResumeReview({
 						)}
 					</div>
 				</div>
-			</div>
+			</ModalBody>
 
-			<ModalFooter className="flex-wrap justify-between" sticky>
-				<Button onClick={() => onDecision({ action: "cancel" })} type="text">
+			<ModalFooter bordered className="flex-wrap justify-between">
+				<Button
+					disabled={submitting}
+					onClick={confirmAbandonImport}
+					type="text"
+				>
 					放弃导入
 				</Button>
 				<Button
-					disabled={invalidTouch}
-					onClick={() =>
-						onDecision({
-							action: "new",
-							draft,
-							touch: pendingTouch,
-						})
-					}
-					type={candidates.length === 0 ? "primary" : "default"}
+					disabled={!canSubmit}
+					icon={chosenCandidate ? LinkIcon : undefined}
+					loading={submitting}
+					onClick={submit}
+					type="primary"
 				>
-					作为独立人才入池
+					{chosenCandidate
+						? `关联到「${chosenCandidate.name}」`
+						: target === "new" || candidates.length === 0
+							? "作为独立人才入池"
+							: "请选择归属后入池"}
 				</Button>
 			</ModalFooter>
-		</div>
+		</Modal>
 	);
 }

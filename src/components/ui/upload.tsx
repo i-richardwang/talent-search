@@ -142,7 +142,7 @@ export function Upload({
 				type="button"
 			>
 				<span className="ui-upload-icon">
-					<Icon icon={InboxIcon} size={28} />
+					<Icon icon={InboxIcon} size={36} />
 				</span>
 				<span className="ui-upload-title">{title}</span>
 				{description && <span className="ui-upload-desc">{description}</span>}

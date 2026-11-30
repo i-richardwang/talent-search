@@ -67,8 +67,13 @@ export function NavContent() {
 					icon={FolderOpenIcon}
 					render={
 						<Link
+							search={{
+								page: undefined,
+								poolId: undefined,
+								q: "",
+								tab: undefined,
+							}}
 							to="/pools"
-							search={{ page: undefined, poolId: undefined, tab: undefined }}
 						/>
 					}
 				>

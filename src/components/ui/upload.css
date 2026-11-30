@@ -1,14 +1,14 @@
 .ui-upload {
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
+	gap: 8px;
 	width: 100%;
 }
 
 .ui-upload-dragger {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 	align-items: center;
 	justify-content: center;
 	width: 100%;
@@ -46,8 +46,7 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	margin-bottom: 2px;
-	color: var(--color-fg-tertiary);
+	color: var(--color-fg-quaternary);
 }
 
 .ui-upload-title {
@@ -66,7 +65,7 @@
 .ui-upload-list {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -77,10 +76,10 @@
 	gap: 8px;
 	align-items: center;
 	min-height: 36px;
-	padding: 4px 8px 4px 10px;
+	padding: 4px 8px 4px 12px;
 	border: 1px solid var(--color-border-secondary);
 	border-radius: var(--radius-md);
-	background: var(--color-container);
+	background: var(--color-fill-quaternary);
 	font-size: var(--text-sm);
 	color: var(--color-fg);
 }

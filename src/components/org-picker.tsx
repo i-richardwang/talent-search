@@ -1,14 +1,20 @@
-import { ChevronDownIcon, ChevronRightIcon, SearchIcon } from "lucide-react";
+import {
+	ChevronDownIcon,
+	ChevronRightIcon,
+	RotateCwIcon,
+	SearchIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
+import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Icon } from "#/components/ui/icon";
 import { Input } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Skeleton } from "#/components/ui/skeleton";
-import { ORG_SEPARATOR, type OrgNode, within } from "#/lib/org";
+import { ORG_SEPARATOR, type OrgNode, orgLabel, within } from "#/lib/org";
 
 /** 找组织时最多列几个；再多就该多写几个字。 */
 const FOUND_MAX = 50;
@@ -24,7 +30,7 @@ type Choice = {
 /**
  * 组织树选择器。多选模式用于账号的数据范围，勾上一个组织就连同它下面的各级（下面的各级跟着
  * 勾上、不能单独取消）；`single` 模式以单选框挑选单个部门。上面的框按名字找，找到的列出
- * 完整路径；`tree` 为 null 时画骨架占位。
+ * 完整路径；`tree` 为 null 且无 `error` 时画骨架占位，`error` 存在时给出失败原因与重试入口。
  */
 export function OrgPicker({
 	tree,
@@ -32,7 +38,13 @@ export function OrgPicker({
 	onChange,
 	disabled = false,
 	single = false,
-}: Choice & { tree: OrgNode[] | null }) {
+	error = null,
+	onRetry,
+}: Choice & {
+	tree: OrgNode[] | null;
+	error?: string | null;
+	onRetry?: () => void;
+}) {
 	const [q, setQ] = useState("");
 	const people = value.reduce(
 		(sum, org) => sum + (tree?.find((n) => n.path === org)?.people ?? 0),
@@ -42,13 +54,27 @@ export function OrgPicker({
 		<ul className="flex flex-col py-1">
 			{tree ? (
 				<OrgRows
-					single={single}
 					disabled={disabled}
 					needle={q.trim().toLowerCase()}
 					onChange={onChange}
+					single={single}
 					tree={tree}
 					value={value}
 				/>
+			) : error ? (
+				<li className="flex flex-col items-center gap-2 px-4 py-6 text-center">
+					<p className="text-error text-sm">{error}</p>
+					{onRetry && (
+						<Button
+							disabled={disabled}
+							icon={RotateCwIcon}
+							onClick={onRetry}
+							size="small"
+						>
+							重新加载
+						</Button>
+					)}
+				</li>
 			) : (
 				[0, 1, 2].map((i) => (
 					<li className="px-3 py-1.5" key={i}>
@@ -68,14 +94,19 @@ export function OrgPicker({
 				prefix={<Icon icon={SearchIcon} size={14} />}
 				value={q}
 			/>
-			<Block variant="outlined">
-				<ScrollArea className="max-h-64" scrollFade>
+			<Block className="overflow-hidden" variant="outlined">
+				<ScrollArea
+					className="max-h-64"
+					scrollFade
+					viewportProps={{
+						className: "data-has-overflow-y:overscroll-y-contain",
+					}}
+				>
 					{single ? (
 						<RadioGroup
 							aria-label="选择组织"
-							onChange={(v) => {
-								if (!disabled) onChange([v]);
-							}}
+							disabled={disabled}
+							onChange={(v) => onChange([v])}
 							value={value[0] ?? ""}
 						>
 							{rows}
@@ -87,7 +118,9 @@ export function OrgPicker({
 			</Block>
 			<p className="text-fg-secondary text-xs">
 				{single
-					? (value[0] ?? "请选择一个部门")
+					? value[0]
+						? orgLabel(value[0])
+						: "请选择一个部门"
 					: value.length === 0
 						? "至少选一个组织；选最上一级就是全部有部门的人"
 						: `已选 ${value.length} 个组织，此刻共 ${people} 人`}
@@ -154,9 +187,9 @@ function OrgRows({
 				const label = (
 					<span className="flex min-w-0 flex-1 items-baseline gap-2">
 						<span className="truncate">
-							{found ? n.path.split(ORG_SEPARATOR).join(" / ") : n.name}
+							{found ? orgLabel(n.path) : n.name}
 						</span>
-						<span className="shrink-0 text-fg-secondary text-xs">
+						<span className="shrink-0 text-fg-secondary text-xs tabular-nums">
 							{n.people} 人
 						</span>
 					</span>
@@ -191,9 +224,9 @@ function OrgRows({
 							</span>
 						)}
 						{single ? (
-							<div className="min-w-0 flex-1">
-								<Radio value={n.path}>{label}</Radio>
-							</div>
+							<Radio className="min-w-0 flex-1" value={n.path}>
+								{label}
+							</Radio>
 						) : (
 							<Checkbox
 								checked={covered || value.includes(n.path)}

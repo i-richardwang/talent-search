@@ -1,5 +1,9 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { pageParam } from "#/lib/paging";
+import {
+	createFileRoute,
+	useLocation,
+	useRouter,
+} from "@tanstack/react-router";
+import { toast } from "#/components/ui/toast";
 import {
 	addResume,
 	changePool,
@@ -10,15 +14,13 @@ import {
 } from "#/server/talent-functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
 import { type PoolActions, PoolBoard } from "./-pool-board";
+import { poolSearch } from "./-search";
 
 export const Route = createFileRoute("/pools")({
-	validateSearch: (s: Record<string, unknown>) => ({
-		page: pageParam(s.page),
-		poolId: typeof s.poolId === "string" ? s.poolId : undefined,
-		tab: s.tab === "imports" ? ("imports" as const) : undefined,
-	}),
+	validateSearch: poolSearch,
 	loaderDeps: ({ search }) => ({
 		pool: search.poolId,
+		q: search.q,
 		tab: search.tab ?? ("members" as const),
 		page: search.page ?? 1,
 	}),
@@ -30,12 +32,22 @@ export const Route = createFileRoute("/pools")({
 function Page() {
 	const board = Route.useLoaderData();
 	const pending = useListPending("/pools");
+	const target = useLocation({
+		select: (location) =>
+			location.pathname === "/pools" ? poolSearch(location.search) : undefined,
+		structuralSharing: true,
+	});
 	const router = useRouter();
+	const refresh = () =>
+		router.invalidate({ filter: (match) => match.routeId === Route.id });
+	function refreshAfterWrite() {
+		void refresh().catch(() => toast.error("人才池已更新，列表未能刷新"));
+	}
 	const actions: PoolActions = {
 		review: (id) => reviewResume({ data: id }),
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });
-			await router.invalidate();
+			refreshAfterWrite();
 		},
 		upload: async (poolId, file, touch) => {
 			const form = new FormData();
@@ -49,14 +61,19 @@ function Page() {
 		},
 		savePool: async (data) => {
 			await changePool({ data });
-			await router.invalidate();
+			refreshAfterWrite();
 		},
 		orgs: () => poolOrganizations(),
-		refresh: () => router.invalidate(),
+		refresh,
 	};
 	return (
 		<AdminPage title="外部人才池">
-			<PoolBoard actions={actions} board={board} pending={pending} />
+			<PoolBoard
+				actions={actions}
+				board={board}
+				pending={pending}
+				target={target}
+			/>
 		</AdminPage>
 	);
 }

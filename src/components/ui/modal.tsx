@@ -1,7 +1,6 @@
 "use client";
 
 import { Dialog } from "@base-ui/react/dialog";
-import type { LucideIcon } from "lucide-react";
 import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useState, useSyncExternalStore } from "react";
@@ -86,36 +85,21 @@ export function ModalTitle({
 	);
 }
 
-/** `flush` 去掉内边距，给自己排满整块面板的内容。 */
-export function ModalContent({
-	children,
-	flush,
-}: {
-	children: ReactNode;
-	flush?: boolean;
-}) {
-	return (
-		<div className={cn("ui-modal-content", flush && "ui-modal-content-flush")}>
-			{children}
-		</div>
-	);
-}
-
-/** 弹窗表脚；配合 `flush` 正文传 `sticky` 可在长表单滚动时吸底贴边。 */
-export function ModalFooter({
+/** 弹窗的滚动正文；需要贴边的内容可自行安排内边距。 */
+export function ModalBody({
 	children,
 	className,
-	sticky,
+	padded = true,
 }: {
 	children: ReactNode;
 	className?: string;
-	sticky?: boolean;
+	padded?: boolean;
 }) {
 	return (
 		<div
 			className={cn(
-				"ui-modal-footer",
-				sticky && "ui-modal-footer-sticky",
+				"ui-modal-body",
+				padded && "ui-modal-body-padded",
 				className,
 			)}
 		>
@@ -124,9 +108,36 @@ export function ModalFooter({
 	);
 }
 
-function ModalClose() {
+/** 弹窗表脚；与 `ModalBody` 分区时传 `bordered` 画顶部分隔线。 */
+export function ModalFooter({
+	children,
+	className,
+	bordered,
+}: {
+	children: ReactNode;
+	className?: string;
+	bordered?: boolean;
+}) {
 	return (
-		<Dialog.Close aria-label="关闭" className="ui-modal-close">
+		<div
+			className={cn(
+				"ui-modal-footer",
+				bordered && "ui-modal-footer-bordered",
+				className,
+			)}
+		>
+			{children}
+		</div>
+	);
+}
+
+function ModalClose({ disabled }: { disabled?: boolean }) {
+	return (
+		<Dialog.Close
+			aria-label="关闭"
+			className="ui-modal-close"
+			disabled={disabled}
+		>
 			<X size={16} />
 		</Dialog.Close>
 	);
@@ -138,14 +149,9 @@ interface ModalProps {
 	children: ReactNode;
 	/** 落在面板上，宽度由它给（`max-w-*`）。 */
 	className?: string;
-	/** 去掉正文内边距，给自带滚动与吸底栏的复合表单。 */
-	flush?: boolean;
-	/** 不要「取消 / 确定」表脚。 */
-	noFooter?: boolean;
-	okIcon?: LucideIcon;
-	okText?: ReactNode;
+	/** 为 false 时锁定关闭（忽略背板点击、Esc 与关闭按钮），用于提交/上传中的防误关保护。 */
+	closable?: boolean;
 	onCancel: () => void;
-	onOk?: () => void | Promise<void>;
 	open: boolean;
 	title: ReactNode;
 }
@@ -154,30 +160,16 @@ export function Modal({
 	open,
 	title,
 	children,
-	onOk,
 	onCancel,
-	okText = "确定",
-	okIcon,
-	flush,
-	noFooter,
+	closable = true,
 	className,
 	afterClose,
 }: ModalProps) {
-	const [submitting, setSubmitting] = useState(false);
-	async function submit() {
-		if (submitting) return;
-		setSubmitting(true);
-		try {
-			await onOk?.();
-		} finally {
-			setSubmitting(false);
-		}
-	}
 	return (
 		<ModalRoot
 			onExitComplete={afterClose}
 			onOpenChange={(nextOpen) => {
-				if (open && !nextOpen) onCancel();
+				if (open && !nextOpen && closable) onCancel();
 			}}
 			open={open}
 		>
@@ -186,22 +178,9 @@ export function Modal({
 				<ModalPopup panelClassName={className}>
 					<div className="ui-modal-header">
 						<ModalTitle>{title}</ModalTitle>
-						<ModalClose />
+						<ModalClose disabled={!closable} />
 					</div>
-					<ModalContent flush={flush}>{children}</ModalContent>
-					{!noFooter && (
-						<ModalFooter>
-							<Button onClick={onCancel}>取消</Button>
-							<Button
-								icon={okIcon}
-								loading={submitting}
-								onClick={submit}
-								type="primary"
-							>
-								{okText}
-							</Button>
-						</ModalFooter>
-					)}
+					{children}
 				</ModalPopup>
 			</ModalPortal>
 		</ModalRoot>
@@ -212,6 +191,7 @@ interface ConfirmConfig {
 	title: ReactNode;
 	content?: ReactNode;
 	okText?: ReactNode;
+	onCancel?: () => void;
 	/**
 	 * 返回 Promise 时确定钮转圈，兑现后关上；抛错时留着对话框、确定钮恢复可点，
 	 * 出错的说明由调用处自己给。
@@ -260,7 +240,10 @@ export function confirmModal(config: ConfirmConfig) {
 function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
 	const { config, id, open } = entry;
 	const [loading, setLoading] = useState(false);
-	const cancel = () => closeConfirm(id);
+	const cancel = () => {
+		closeConfirm(id);
+		config.onCancel?.();
+	};
 	const ok = async () => {
 		if (config.onOk) {
 			setLoading(true);
@@ -274,41 +257,35 @@ function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
 		closeConfirm(id);
 	};
 	return (
-		<ModalRoot
-			onExitComplete={() =>
+		<Modal
+			afterClose={() =>
 				setConfirmStack(confirmStack.filter((item) => item.id !== id))
 			}
-			onOpenChange={(nextOpen) => {
-				if (open && !nextOpen) cancel();
-			}}
+			className="ui-modal-confirm"
+			closable={!loading}
+			onCancel={cancel}
 			open={open}
+			title={config.title}
 		>
-			<ModalPortal>
-				<ModalBackdrop />
-				<ModalPopup panelClassName="ui-modal-confirm">
-					<div className="ui-modal-header">
-						<ModalTitle>{config.title}</ModalTitle>
-						<ModalClose />
-					</div>
-					<ModalContent flush>
-						{config.content && (
-							<div className="ui-modal-confirm-body">{config.content}</div>
-						)}
-						<ModalFooter>
-							<Button onClick={cancel}>取消</Button>
-							<Button
-								danger
-								loading={loading}
-								onClick={() => void ok()}
-								type="primary"
-							>
-								{config.okText ?? "确定"}
-							</Button>
-						</ModalFooter>
-					</ModalContent>
-				</ModalPopup>
-			</ModalPortal>
-		</ModalRoot>
+			{config.content && (
+				<ModalBody className="ui-modal-confirm-body">
+					{config.content}
+				</ModalBody>
+			)}
+			<ModalFooter>
+				<Button disabled={loading} onClick={cancel}>
+					取消
+				</Button>
+				<Button
+					danger
+					loading={loading}
+					onClick={() => void ok()}
+					type="primary"
+				>
+					{config.okText ?? "确定"}
+				</Button>
+			</ModalFooter>
+		</Modal>
 	);
 }
 

@@ -6,7 +6,7 @@ import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Form } from "#/components/ui/form";
 import { List, ListItem } from "#/components/ui/list";
-import { Modal } from "#/components/ui/modal";
+import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
 import { Popover } from "#/components/ui/popover";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
@@ -158,6 +158,29 @@ function ExportDialog({
 	const [evidence, setEvidence] = useState(true);
 	const on = evidence && names.length > 0;
 
+	const [exporting, setExporting] = useState(false);
+	const close = () => setOpen(false);
+
+	async function exportList() {
+		setExporting(true);
+		try {
+			// 先记进操作记录，记下了才生成文件。
+			await logExport({
+				data: picked.map(({ personId, accessKey }) => ({
+					personId,
+					accessKey,
+				})),
+			});
+			download(exportName(), await exportWorkbook(picked, names, on));
+			close();
+			toast.success(`已导出 ${picked.length} 人的名单`);
+		} catch {
+			toast.error("没能导出名单，请重试。");
+		} finally {
+			setExporting(false);
+		}
+	}
+
 	return (
 		<>
 			<ToolbarButton
@@ -172,30 +195,12 @@ function ExportDialog({
 			/>
 			<Modal
 				className="max-w-md"
-				okIcon={DownloadIcon}
-				okText="下载"
-				onCancel={() => setOpen(false)}
-				onOk={async () => {
-					try {
-						// 先记进操作记录，记下了才生成文件
-						await logExport({
-							data: picked.map(({ personId, accessKey }) => ({
-								personId,
-								accessKey,
-							})),
-						});
-						download(exportName(), await exportWorkbook(picked, names, on));
-					} catch {
-						toast.error("没能导出名单，请重试。");
-						return;
-					}
-					setOpen(false);
-					toast.success(`已导出 ${picked.length} 人的名单`);
-				}}
+				closable={!exporting}
+				onCancel={close}
 				open={open}
 				title={`导出这 ${picked.length} 人`}
 			>
-				<div className="flex flex-col gap-4">
+				<ModalBody className="flex flex-col gap-4">
 					<p className="text-fg-secondary">
 						一份 Excel 表格，保留完整工号和匹配证据。
 					</p>
@@ -215,7 +220,7 @@ function ExportDialog({
 						>
 							<Checkbox
 								checked={evidence}
-								disabled={names.length === 0}
+								disabled={exporting || names.length === 0}
 								onChange={setEvidence}
 							/>
 						</Form.Field>
@@ -223,7 +228,12 @@ function ExportDialog({
 					{picked.length < reach && (
 						<Alert
 							action={
-								<Button loading={loading} onClick={onAll} size="small">
+								<Button
+									disabled={exporting}
+									loading={loading}
+									onClick={onAll}
+									size="small"
+								>
 									选择全部 {reach} 人
 								</Button>
 							}
@@ -236,7 +246,20 @@ function ExportDialog({
 							type="info"
 						/>
 					)}
-				</div>
+				</ModalBody>
+				<ModalFooter>
+					<Button disabled={exporting} onClick={close}>
+						取消
+					</Button>
+					<Button
+						icon={DownloadIcon}
+						loading={exporting}
+						onClick={exportList}
+						type="primary"
+					>
+						下载
+					</Button>
+				</ModalFooter>
 			</Modal>
 		</>
 	);

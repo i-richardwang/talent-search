@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
 import {
@@ -18,6 +17,7 @@ import type { SearchOutcome } from "#/search/result";
 import type { SearchSpec } from "#/search/spec";
 import { RESULT_PAGE } from "#/search/weights";
 import type { AttemptFault, SearchMode } from "#/server/turn";
+import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";
 import type { Picks } from "../-lib/picks";
 import { reachOf, type View } from "../-lib/view-params";
@@ -25,23 +25,8 @@ import { ClaimProgress, ClaimRow } from "./claim-evidence";
 import { PickDock } from "./pick-dock";
 import { ListFailed, NoResults, ResultHeader } from "./result-state";
 
-/** 占位等过这么久才出现：更快回来的等待里旧画面原样留着，不闪一下占位。 */
-export const SKELETON_DELAY = 200;
-
 /** 占位几行：一屏名单的高度，回来的名单从同一处接着排。 */
 const SKELETON_ROWS = 6;
-
-/** `on` 连续为真满 `SKELETON_DELAY` 毫秒之后才为真，一变假就回到假。 */
-function useDelayed(on: boolean) {
-	const [elapsed, setElapsed] = useState(false);
-	useEffect(() => {
-		setElapsed(false);
-		if (!on) return;
-		const timer = setTimeout(() => setElapsed(true), SKELETON_DELAY);
-		return () => clearTimeout(timer);
-	}, [on]);
-	return on && elapsed;
-}
 
 /** 名单一行的占位，留白与真的一行相同。 */
 function RowSkeleton() {

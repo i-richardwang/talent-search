@@ -34,6 +34,13 @@
 		text-align: start;
 		border-collapse: separate;
 		border-spacing: 0;
+		transition: opacity 150ms var(--ease-out);
+	}
+
+	/* 等待更新超过 200ms 再调暗，快请求不闪动，返回后立即恢复。 */
+	table[inert] {
+		opacity: 0.6;
+		transition-delay: 200ms;
 	}
 
 	.ui-table-cell {

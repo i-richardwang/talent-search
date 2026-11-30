@@ -1,8 +1,30 @@
+import { createLink } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { Button } from "#/components/ui/button";
 import { integer } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
+
+type PageLinkState = { disabled: boolean; current?: true };
+
+/** 保持分页控件和焦点；禁用时由路由链接去掉地址。 */
+export const TablePageLink = createLink(function TablePageAnchor({
+	current,
+	disabled,
+	...props
+}: ComponentProps<"a"> & { disabled?: boolean; current?: true }) {
+	return (
+		<a
+			{...props}
+			aria-current={current ? "page" : undefined}
+			aria-disabled={(!current && disabled) || undefined}
+			role={current ? undefined : props.role}
+			tabIndex={0}
+		/>
+	);
+});
+
+type PageLink = (page: number, state: PageLinkState) => ReactElement;
 
 /**
  * 管理页一张表多于一页时的表脚：这一页是第几到第几行、一共多少，和翻页。只有一页时不用它：
@@ -13,10 +35,12 @@ export function TablePager({
 	table,
 	units,
 	linkTo,
+	pending = false,
 }: {
 	table: TablePage<unknown>;
 	units: { row: string; total: string };
-	linkTo: (page: number) => ReactElement;
+	linkTo: PageLink;
+	pending?: boolean;
 }) {
 	const { from, page, pages, rows, total } = table;
 	return (
@@ -25,7 +49,7 @@ export function TablePager({
 				第 {integer(from)}–{integer(from + rows.length - 1)} {units.row}，共{" "}
 				{integer(total)} {units.total}
 			</p>
-			<PageNav linkTo={linkTo} page={page} pages={pages} />
+			<PageNav linkTo={linkTo} page={page} pages={pages} pending={pending} />
 		</div>
 	);
 }
@@ -52,27 +76,25 @@ function pageItems(page: number, pages: number): PageItem[] {
 	return items;
 }
 
-/**
- * 到头的那一头禁用但位置留着，别的按钮不会跳过去。能去的那一页把 `Link` 交给按钮
- * 渲染，中键、右键也能用。
- */
+/** 上一页、下一页和已选页都保留同一个链接元素，等待取数时阻止重复导航。 */
 function PageNav({
 	page,
 	pages,
 	linkTo,
+	pending,
 }: {
 	page: number;
 	pages: number;
-	linkTo: (page: number) => ReactElement;
+	linkTo: PageLink;
+	pending: boolean;
 }) {
 	const step = (to: number, label: string, icon: typeof ChevronLeftIcon) => {
 		const beyond = to < 1 || to > pages;
 		return (
 			<Button
 				aria-label={label}
-				disabled={beyond}
 				icon={icon}
-				render={beyond ? undefined : linkTo(to)}
+				render={linkTo(beyond ? page : to, { disabled: pending || beyond })}
 				size="small"
 				type="text"
 			/>
@@ -84,9 +106,11 @@ function PageNav({
 			{pageItems(page, pages).map((item) =>
 				typeof item === "number" ? (
 					<Button
-						aria-current={item === page ? "page" : undefined}
 						key={item}
-						render={item === page ? undefined : linkTo(item)}
+						render={linkTo(item, {
+							disabled: pending || item === page,
+							current: item === page ? true : undefined,
+						})}
 						size="small"
 						type={item === page ? "fill" : "text"}
 					>

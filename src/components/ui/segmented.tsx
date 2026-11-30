@@ -28,6 +28,7 @@ interface SegmentedProps<Value extends string = string> {
 	/** 撑满父级宽度，各段等分。 */
 	block?: boolean;
 	className?: string;
+	disabled?: boolean;
 	onChange: (value: Value) => void;
 	options: SegmentedOption<Value>[];
 	size?: SegmentedSize;
@@ -43,6 +44,7 @@ export function Segmented<Value extends string = string>({
 	"aria-label": ariaLabel,
 	block = false,
 	className,
+	disabled,
 	onChange,
 	options,
 	size = "middle",
@@ -91,6 +93,7 @@ export function Segmented<Value extends string = string>({
 				block && "ui-segmented-list-block",
 				className,
 			)}
+			disabled={disabled}
 			onValueChange={(next) => {
 				const picked = next[0];
 				if (picked != null) onChange(picked);

@@ -1563,3 +1563,121 @@ test("并发登记后，已有快照内的名片与流水仍对应同一时刻",
 		assert.equal(detail.sources.length, 1);
 	}
 });
+
+test("人才池搜索按全池过滤和分页，按字面匹配通配符并保留资料范围", async () => {
+	const target = "synthetic-pool-search";
+	await pool.query("insert into talent_pool(id,name) values($1,$2)", [
+		target,
+		"合成搜索验收池",
+	]);
+	const contacts = { phone: "", email: "", wechat: "" };
+	const found = await ingest(
+		"pool search literal",
+		{ ...draft, name: "合成筛选%_成员", contacts },
+		target,
+	);
+	await ingest(
+		"pool search adjacent",
+		{ ...draft, name: "合成筛选 XY 成员", contacts },
+		target,
+	);
+	await ingest("pool search other scope", {
+		...draft,
+		name: "池外筛选%_样例",
+		contacts,
+	});
+	assert.equal(found.status, "added");
+
+	const members = await pools.poolBoard(OWNER, {
+		pool: target,
+		q: "  %_  ",
+		tab: "members",
+		page: 1,
+	});
+	assert.equal(members.q, "%_");
+	assert.equal(members.list.tab, "members");
+	assert.deepEqual(
+		members.list.table.rows.map((row) => row.personId),
+		[found.person_id],
+	);
+	assert.equal(members.list.table.total, 1);
+	assert.equal(
+		(
+			await pools.poolBoard(OWNER, {
+				pool: target,
+				q: " ",
+				tab: "members",
+				page: 1,
+			})
+		).list.table.total,
+		2,
+	);
+
+	await pool.query(
+		`insert into resume_import(pool_id,owner_id,filename,status,message)
+		select $1,$2,'合成%_简历-'||n||'.pdf','failed','可手工核对' from generate_series(1,52) n`,
+		[target, OWNER],
+	);
+	await pool.query(
+		"insert into resume_import(pool_id,owner_id,filename,status) values('external',$1,'合成%_池外.pdf','failed'),($2,$1,'不匹配.pdf','failed')",
+		[OWNER, target],
+	);
+	const imports = await pools.poolBoard(OWNER, {
+		pool: target,
+		q: "%_",
+		tab: "imports",
+		page: 2,
+	});
+	assert.equal(imports.list.tab, "imports");
+	assert.equal(imports.list.table.total, 52);
+	assert.equal(imports.list.table.from, 51);
+	assert.equal(imports.list.table.rows.length, 2);
+	assert.ok(
+		imports.list.table.rows.every((row) => row.filename.includes("%_")),
+	);
+});
+
+test("进行中导入按池和账号判断，独立于当前搜索", async () => {
+	const selected = "synthetic-pool-active-imports";
+	const elsewhere = "synthetic-pool-other-imports";
+	const otherAccount = "synthetic-other-import-owner";
+	await pool.query("insert into talent_pool(id,name) values ($1,$1),($2,$2)", [
+		selected,
+		elsewhere,
+	]);
+	await pool.query(
+		"insert into auth_user(id,name,email,username) values($1,$1,$2,$1)",
+		[otherAccount, `${otherAccount}@example.invalid`],
+	);
+	const queuedId = "hidden-synthetic-import";
+	await pool.query(
+		`insert into resume_import(id,pool_id,owner_id,filename,status)
+			values($1,$2,$3,'合成后台任务.pdf','queued'),
+				('synthetic-other-owner',$2,$4,'别人的合成简历.pdf','processing'),
+				('synthetic-other-pool',$5,$3,'另一个池的合成简历.pdf','queued')`,
+		[queuedId, selected, OWNER, otherAccount, elsewhere],
+	);
+	const read = async () => {
+		const board = await pools.poolBoard(OWNER, {
+			pool: selected,
+			tab: "imports",
+			page: 2,
+			q: "手动核对",
+		});
+		assert.equal(board.list.tab, "imports");
+		return board.list;
+	};
+	const waiting = await read();
+	assert.equal(waiting.table.total, 0);
+	assert.equal(waiting.hasActiveImports, true);
+	await pool.query(
+		"update resume_import set status='failed',message='可手动核对' where id=$1",
+		[queuedId],
+	);
+	const completed = await read();
+	assert.equal(completed.hasActiveImports, false);
+	assert.deepEqual(
+		completed.table.rows.map((row) => row.id),
+		[queuedId],
+	);
+});

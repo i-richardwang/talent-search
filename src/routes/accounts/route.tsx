@@ -1,5 +1,4 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
-import { pageParam } from "#/lib/paging";
 import {
 	accountTable,
 	createAccount,
@@ -9,7 +8,12 @@ import {
 	setAccountRole,
 	setAccountScope,
 } from "#/server/auth-functions";
-import { AdminPage, useListPending } from "../-components/admin-page";
+import {
+	AdminPage,
+	listSearchParams,
+	useListPending,
+	useTargetQuery,
+} from "../-components/admin-page";
 import { type AccountActions, AccountTable } from "./-components/account-table";
 
 /**
@@ -22,10 +26,7 @@ export const Route = createFileRoute("/accounts")({
 		if (!context.user?.admin) throw redirect({ to: "/" });
 		return { self: context.user.username };
 	},
-	validateSearch: (search: Record<string, unknown>) => ({
-		q: typeof search.q === "string" ? search.q : "",
-		page: pageParam(search.page),
-	}),
+	validateSearch: listSearchParams,
 	loaderDeps: ({ search }) => ({ page: search.page, q: search.q }),
 	loader: ({ deps }) => accountTable({ data: { page: deps.page, q: deps.q } }),
 	head: () => ({ meta: [{ title: "账号 · 人才搜索" }] }),
@@ -36,6 +37,7 @@ function Accounts() {
 	const list = Route.useLoaderData();
 	const { q } = Route.useSearch();
 	const pending = useListPending("/accounts");
+	const targetQuery = useTargetQuery("/accounts");
 	const { self } = Route.useRouteContext();
 	const router = useRouter();
 	const actions: AccountActions = {
@@ -69,6 +71,7 @@ function Accounts() {
 				pending={pending}
 				q={q}
 				self={self}
+				targetQuery={targetQuery ?? q}
 			/>
 		</AdminPage>
 	);

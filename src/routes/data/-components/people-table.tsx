@@ -1,6 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SearchXIcon, TableIcon } from "lucide-react";
-import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -11,32 +10,39 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
-	TableSkeletonRows,
 } from "#/components/ui/table";
+import { Tag } from "#/components/ui/tag";
 import { TextLink } from "#/components/ui/text-link";
 import { dots, integer, touchSummary } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
 import type { PersonRow } from "#/server/data";
-import { listSearch, useSearchDraft } from "../../-components/admin-page";
-import { TablePager } from "../../-components/table-pager";
+import {
+	ListSurface,
+	listSearch,
+	useSearchDraft,
+} from "../../-components/admin-page";
+import { TablePageLink, TablePager } from "../../-components/table-pager";
 
 /**
  * 数据页的内容：按姓名、工号或最近公司找人。`selected` 是右侧详情的人员编号；
- * `pending` 是换词或翻页后新的一页还没取回，表体画同样行数的占位。
+ * `pending` 是换词或翻页后新的一页还没取回，已加载的表保持原样。
  */
 export function PeopleTable({
 	list,
 	q,
+	targetQuery = q,
 	selected,
 	pending = false,
 }: {
 	list: TablePage<PersonRow>;
 	q: string;
+	targetQuery?: string;
 	selected: string | undefined;
 	pending?: boolean;
 }) {
 	const navigate = useNavigate({ from: "/data" });
-	const [needle, setNeedle] = useSearchDraft(q);
+	const [needle, setNeedle] = useSearchDraft(targetQuery);
+	const empty = list.rows.length === 0;
 	const search = (needle: string) =>
 		void navigate({ search: listSearch(1, needle) });
 
@@ -51,13 +57,15 @@ export function PeopleTable({
 				placeholder="搜索姓名、工号或最近公司"
 				value={needle}
 			/>
-			<Block className="overflow-hidden" variant="outlined">
-				{list.rows.length === 0 && !pending ? (
+			<ListSurface busy={pending}>
+				{empty ? (
 					// 找不到人时标题已经说完了，下一步是清掉这个词；库是空的才说去哪同步
 					<Empty
 						action={
 							q ? (
-								<Button onClick={() => search("")}>清除搜索</Button>
+								<Button disabled={pending} onClick={() => search("")}>
+									清除搜索
+								</Button>
 							) : undefined
 						}
 						description={q ? undefined : "去任务页运行一次同步。"}
@@ -67,13 +75,18 @@ export function PeopleTable({
 					/>
 				) : (
 					<Table
-						busy={pending}
+						inert={pending}
 						footer={
 							list.pages > 1 && (
 								<TablePager
-									linkTo={(page) => (
-										<Link search={listSearch(page, q)} to="/data" />
+									linkTo={(page, state) => (
+										<TablePageLink
+											{...state}
+											search={listSearch(page, q)}
+											to="/data"
+										/>
 									)}
+									pending={pending}
 									table={list}
 									units={{ row: "个", total: "人" }}
 								/>
@@ -91,71 +104,72 @@ export function PeopleTable({
 							</TableRow>
 						</TableHeader>
 						<TableBody>
-							{pending ? (
-								<TableSkeletonRows
-									columns={5}
-									rows={Math.max(list.rows.length, 1)}
-								/>
-							) : (
-								list.rows.map((row) => {
-									const detail = {
-										params: { personId: row.personId },
-										search: listSearch(list.page, q),
-										to: "/data/$personId",
-									} as const;
-									return (
-										<TableRow
-											data-state={
-												row.personId === selected ? "selected" : undefined
+							{list.rows.map((row) => {
+								const detail = {
+									params: { personId: row.personId },
+									search: listSearch(list.page, q),
+									to: "/data/$personId",
+								} as const;
+								return (
+									<TableRow
+										data-state={
+											row.personId === selected ? "selected" : undefined
+										}
+										key={row.personId}
+										onActivate={() => void navigate(detail)}
+									>
+										<TableCell
+											cellLabel="工号"
+											className={
+												row.empId
+													? "whitespace-nowrap font-mono text-fg-secondary"
+													: "whitespace-nowrap"
 											}
-											key={row.personId}
-											onActivate={() => void navigate(detail)}
 										>
-											<TableCell
-												cellLabel="工号"
-												className="whitespace-nowrap font-mono text-fg-secondary"
+											{row.empId ? (
+												row.empId
+											) : (
+												<Tag size="small">{row.talentType}</Tag>
+											)}
+										</TableCell>
+										{/* 整行已在 Tab 序里；姓名是给中键、右键用的真链接，不另占 Tab 位 */}
+										<TableCell cellSlot="title" className="whitespace-nowrap">
+											{/* 不预取：取一个人的详情会记一行「查看」，指针划过不算看过 */}
+											<TextLink
+												render={<Link {...detail} preload={false} />}
+												tabIndex={-1}
 											>
-												{row.empId ?? row.talentType}
-											</TableCell>
-											{/* 整行已在 Tab 序里；姓名是给中键、右键用的真链接，不另占 Tab 位 */}
-											<TableCell cellSlot="title" className="whitespace-nowrap">
-												{/* 不预取：取一个人的详情会记一行「查看」，指针划过不算看过 */}
-												<TextLink
-													render={<Link {...detail} preload={false} />}
-													tabIndex={-1}
-												>
-													{row.name}
-												</TextLink>
-											</TableCell>
-											<TableCell cellLabel="当前" className="text-fg-secondary">
-												{row.talentType === "外部候选人"
-													? dots(
-															row.recentCompany,
-															row.recentTitle,
-															touchSummary(row),
-														)
-													: dots(row.curDept, row.curTitle)}
-											</TableCell>
-											<TableCell
-												cellLabel="经历"
-												className="whitespace-nowrap text-end tabular-nums"
-											>
-												{integer(row.segments)}
-											</TableCell>
-											<TableCell
-												cellLabel="待处理"
-												className="whitespace-nowrap text-end tabular-nums"
-											>
-												{row.pending === 0 ? "—" : integer(row.pending)}
-											</TableCell>
-										</TableRow>
-									);
-								})
-							)}
+												{row.name}
+											</TextLink>
+										</TableCell>
+										<TableCell cellLabel="当前" className="text-fg-secondary">
+											{row.talentType === "外部候选人"
+												? dots(
+														row.recentCompany,
+														row.recentTitle,
+														touchSummary(row),
+													)
+												: dots(row.curDept, row.curTitle)}
+										</TableCell>
+										<TableCell
+											cellLabel="经历"
+											className="whitespace-nowrap text-end tabular-nums"
+										>
+											{integer(row.segments)}
+										</TableCell>
+										<TableCell
+											cellLabel="待处理"
+											className="whitespace-nowrap text-end tabular-nums"
+										>
+											{row.pending === 0 ? "—" : integer(row.pending)}
+										</TableCell>
+									</TableRow>
+								);
+							})}
 						</TableBody>
 					</Table>
 				)}
-			</Block>
+			</ListSurface>
 		</div>
 	);
 }
