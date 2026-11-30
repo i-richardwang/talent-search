@@ -9,13 +9,17 @@ import {
 	withCorpusSnapshot,
 	withReadSnapshot,
 } from "#/db/snapshot";
-import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export-limit";
+import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
 import { pageAt, tablePage } from "#/lib/paging";
-import { type ListMutation, listMutation } from "#/lib/sourcing-list";
+import {
+	type ListMutation,
+	type ListStatus,
+	listMutation,
+} from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
 import { matchPerson } from "#/search/execute";
 import { labelsInSentence } from "#/search/query";
-import { queryOfSpec, type SearchSpec } from "#/search/spec";
+import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
 import { recordExport } from "./export";
 
 async function addVisible(
@@ -156,17 +160,9 @@ const linked = `from sourcing_list l
  left join (${searchTails}) tail on tail.root_turn_id = l.search_root_id and tail.owner_id = l.owner_id`;
 const columns =
 	"l.id, l.name, l.search_root_id as root, tail.raw_text as title, tail.id as turn, tail.spec";
-function hasActiveConditions(spec: SearchSpec) {
-	if (!spec || typeof spec !== "object") return false;
-	const conditions = "query" in spec ? spec.query?.conditions : spec.conditions;
-	return Array.isArray(conditions) && conditions.some((c) => c && !c.off);
-}
-function activeConditions(spec: SearchSpec | null) {
-	return spec ? queryOfSpec(spec).conditions.filter((c) => !c.off) : [];
-}
 async function readLists(c: PoolClient, user: string, id?: string) {
 	const result = await c.query<
-		Linked & { brief: string; status: "active" | "archived"; members: number }
+		Linked & { brief: string; status: ListStatus; members: number }
 	>(
 		`select ${columns}, l.brief, l.status,
  (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members
@@ -174,11 +170,14 @@ async function readLists(c: PoolClient, user: string, id?: string) {
  order by l.updated_at desc, l.created_at desc, l.id`,
 		id ? [user, id] : [user],
 	);
-	return result.rows.map(({ spec, title, ...row }) => ({
-		...row,
-		title: title || labelsInSentence(activeConditions(spec)) || "搜索条件",
-		hasConditions: activeConditions(spec).length > 0,
-	}));
+	return result.rows.map(({ spec, title, ...row }) => {
+		const conditions = activeConditions(spec);
+		return {
+			...row,
+			title: title || labelsInSentence(conditions) || "搜索条件",
+			hasConditions: conditions.length > 0,
+		};
+	});
 }
 export function ownLists(user: string) {
 	return withReadSnapshot({ account: user }, (c) => readLists(c, user));
@@ -303,11 +302,11 @@ export async function personLists(user: string, person: string) {
 				)
 			).rows,
 			eligible: (
-				await c.query<{ spec: SearchSpec }>(
-					`select distinct tail.spec ${linked} where l.owner_id=$1 and l.status='active' and tail.spec is not null`,
+				await c.query<{ eligible: boolean }>(
+					"select exists(select 1 from sourcing_list where owner_id=$1 and status='active' and search_root_id is not null) as eligible",
 					[user],
 				)
-			).rows.some((r) => hasActiveConditions(r.spec)),
+			).rows[0]?.eligible,
 		}),
 	);
 	const matches = eligible
@@ -321,13 +320,7 @@ export async function personLists(user: string, person: string) {
 					Awaited<ReturnType<typeof matchPerson>>
 				>();
 				for (const row of rows.rows) {
-					if (
-						!row.root ||
-						!row.turn ||
-						!row.spec ||
-						!hasActiveConditions(row.spec)
-					)
-						continue;
+					if (!row.root || !row.turn || !row.spec) continue;
 					let match = byRoot.get(row.root);
 					if (match === undefined) {
 						match = await isolatedMatch(store, row.spec, row.root, person);

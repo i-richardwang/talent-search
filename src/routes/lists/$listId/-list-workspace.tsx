@@ -1,6 +1,5 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import type { ReactNode } from "react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { applyList, ListEditor } from "#/components/sourcing-list-actions";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
@@ -19,10 +18,9 @@ import {
 import { Tag } from "#/components/ui/tag";
 import { TextLink } from "#/components/ui/text-link";
 import { toast } from "#/components/ui/toast";
-import { downloadRoster } from "#/lib/export";
-import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export-limit";
+import { downloadRoster, EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
 import { dots } from "#/lib/format";
-
+import { LIST_STATUS_LABEL } from "#/lib/sourcing-list";
 import { exportMembers, type loadListBoard } from "#/server/list-functions";
 import {
 	AdminPage,
@@ -79,6 +77,7 @@ export function ListWorkspace({
 				rows.map((r, i) => ({ ...r, rank: i + 1, evidence: [] })),
 				[],
 				false,
+				list.name,
 			);
 			toast.success(`已导出 ${rows.length} 人的名单`);
 		} catch (error) {
@@ -113,7 +112,7 @@ export function ListWorkspace({
 					>
 						寻访清单
 					</TextLink>
-					<Tag>{list.status === "active" ? "进行中" : "已归档"}</Tag>
+					<Tag>{LIST_STATUS_LABEL[list.status]}</Tag>
 					{list.turn && (
 						<TextLink
 							render={<Link to="/s/$turnId" params={{ turnId: list.turn }} />}
@@ -132,6 +131,8 @@ export function ListWorkspace({
 						{list.status === "active" ? "归档" : "恢复"}
 					</Button>
 					<Button
+						danger
+						type="primary"
 						onClick={() =>
 							confirmModal({
 								title: "删除这份清单？",
@@ -140,6 +141,7 @@ export function ListWorkspace({
 								okText: "删除",
 								onOk: async () => {
 									if (await applyList({ action: "delete", list: list.id })) {
+										toast.success("已删除清单");
 										await navigate({ to: "/lists" });
 										await refresh();
 									}
@@ -277,8 +279,10 @@ export function ListWorkspace({
 																list: list.id,
 																person: p.personId,
 															})
-														)
+														) {
+															toast.success("已移出清单");
 															await refresh();
+														}
 													},
 												})
 											}

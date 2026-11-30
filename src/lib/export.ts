@@ -1,4 +1,9 @@
 import { localDate } from "#/lib/format";
+import { RESULT_MAX } from "#/search/weights";
+/** 跨多组筛选勾选时，一次操作允许的人员数。 */
+export const EXPORT_MAX = RESULT_MAX * 10;
+export const EXPORT_LIMIT_HINT = `单次最多导出 ${EXPORT_MAX} 人，请缩小筛选范围`;
+
 export type ExportRow = {
 	personId: string;
 	accessKey: string;
@@ -29,8 +34,9 @@ export async function downloadRoster(
 	rows: ExportRow[],
 	names: string[],
 	evidence: boolean,
+	prefix?: string,
 ) {
-	download(exportName(), await exportWorkbook(rows, names, evidence));
+	download(exportName(prefix), await exportWorkbook(rows, names, evidence));
 }
 
 /** 名单与匹配证据的唯一导出列定义，导出对话框共用这些名字。 */
@@ -75,8 +81,14 @@ export async function exportWorkbook(
 	return writeExcelFile([head, ...rows], { sheet: "人才名单" }).toBlob();
 }
 
-export function exportName(now = new Date()) {
-	return `人才搜索-${localDate(now)}.xlsx`;
+export function exportName(prefix = "人才搜索", now = new Date()) {
+	const name =
+		prefix
+			.replace(/[\\/:*?"<>|]+/g, " ")
+			.replace(/\p{Cc}+/gu, " ")
+			.replace(/\s+/g, " ")
+			.trim() || "人才搜索";
+	return `${name}-${localDate(now)}.xlsx`;
 }
 
 function download(name: string, file: Blob) {

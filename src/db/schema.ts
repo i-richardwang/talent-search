@@ -33,6 +33,7 @@ import {
 import { POOL_ACCESS } from "#/lib/auth";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { ORG_SEPARATOR } from "#/lib/org";
+import { LIST_STATUSES } from "#/lib/sourcing-list";
 import { TASK_KINDS, TASK_TRIGGERS } from "#/lib/task";
 import type { TurnNotes } from "#/search/intent";
 import type { SearchSpec } from "#/search/spec";
@@ -1412,9 +1413,7 @@ export const sourcingList = pgTable(
 			.references(() => authUser.id),
 		name: text("name").notNull(),
 		brief: text("brief").notNull().default(""),
-		status: text("status", { enum: ["active", "archived"] })
-			.notNull()
-			.default("active"),
+		status: text("status", { enum: LIST_STATUSES }).notNull().default("active"),
 		searchRootId: text("search_root_id").references(() => searchTurn.id, {
 			onDelete: "set null",
 		}),
@@ -1429,7 +1428,7 @@ export const sourcingList = pgTable(
 		index("sourcing_list_owner").on(t.ownerId, t.status),
 		check(
 			"sourcing_list_fields",
-			sql`name = btrim(name) and char_length(name) between 1 and 80 and char_length(brief) <= 1000 and status in ('active','archived')`,
+			sql`name = btrim(name) and char_length(name) between 1 and 80 and char_length(brief) <= 1000 and status in (${enumValues(LIST_STATUSES)})`,
 		),
 		readPolicy("sourcing_list_private", sql`${t.ownerId} = ${SCOPE}`),
 	],
@@ -1450,6 +1449,7 @@ export const sourcingListMember = pgTable(
 	},
 	(t) => [
 		primaryKey({ columns: [t.listId, t.personId] }),
+		index("sourcing_list_member_person").on(t.personId),
 		check("sourcing_note_length", sql`char_length(note) <= 500`),
 		readPolicy(
 			"sourcing_member_private",

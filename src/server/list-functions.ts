@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { withReadSnapshot } from "#/db/snapshot";
 import { listMutation, memberFilter } from "#/lib/sourcing-list";
 import { authenticated } from "./auth-functions";
 import {
@@ -33,19 +32,4 @@ export const exportMembers = createServerFn({ method: "POST" })
 	.validator(board)
 	.handler(({ context, data }) =>
 		listExportRows(context.viewer.id, data.list, data),
-	);
-export const isListMember = createServerFn({ method: "GET" })
-	.middleware([authenticated])
-	.validator(z.object({ list: z.uuid(), person: z.string().min(1).max(64) }))
-	.handler(({ context, data }) =>
-		withReadSnapshot({ account: context.viewer.id }, async (c) =>
-			Boolean(
-				(
-					await c.query(
-						"select 1 from sourcing_list_member where list_id=$1 and person_id=$2",
-						[data.list, data.person],
-					)
-				).rowCount,
-			),
-		),
 	);

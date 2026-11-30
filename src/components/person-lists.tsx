@@ -79,11 +79,23 @@ export function PersonLists({
 			)}
 			{data && data.matches.length > 0 && (
 				<Block className="flex flex-col gap-2" variant="outlined" padding={12}>
-					<h3>适配的寻访清单</h3>
+					<h3>
+						<Text size="sm" type="secondary" weight="medium">
+							适配的寻访清单
+						</Text>
+					</h3>
 					{data.matches.map((m) => (
 						<div className="flex flex-wrap items-center gap-2" key={m.listId}>
-							<strong>{m.listName}</strong>
-							<Tag>{m.status === "matched" ? "符合条件" : "初筛命中"}</Tag>
+							<TextLink
+								render={
+									<Link to="/lists/$listId" params={{ listId: m.listId }} />
+								}
+							>
+								{m.listName}
+							</TextLink>
+							<Tag size="small">
+								{m.status === "matched" ? "符合条件" : "初筛命中"}
+							</Tag>
 							{m.labels.length > 0 && (
 								<span className="text-fg-secondary text-xs">
 									{m.labels.join("、")}

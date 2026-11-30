@@ -1,19 +1,12 @@
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { PersonDrawer, PersonRecord } from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
-import { dataPerson } from "#/server/functions";
-import { isListMember } from "#/server/list-functions";
+import { loadListPerson } from "#/server/functions";
 
 /** 在个人清单上展开成员档案，关闭后回到同一页。 */
 export const Route = createFileRoute("/lists/$listId/$personId")({
 	loader: async ({ params }) => {
-		if (
-			!(await isListMember({
-				data: { list: params.listId, person: params.personId },
-			}))
-		)
-			throw notFound();
-		const data = await dataPerson({ data: { personId: params.personId } });
+		const data = await loadListPerson({ data: params });
 		if (!data) throw notFound();
 		return data;
 	},

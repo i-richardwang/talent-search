@@ -130,7 +130,16 @@ export type SegmentView = Pick<
 export type PersonProfile = PersonDetail["person"];
 
 /** 详情在同一快照内读取名片、简历版本和联系流水。优先按人员编号定位，其次按可见的工号定位。 */
-async function profileFor(store: DbExecutor, reference: string) {
+async function profileFor(
+	store: DbExecutor,
+	reference: string,
+	listId?: string,
+) {
+	const identity =
+		listId === undefined
+			? sql`${personCard.personId} in (${reference}, (select person_id from employment where emp_id=${reference}))`
+			: sql`${personCard.personId} = ${reference} and exists (select 1 from sourcing_list_member m where m.list_id=${listId} and m.person_id=${personCard.personId})`;
+
 	const [person] = await store
 		.select({
 			personId: personCard.personId,
@@ -157,9 +166,7 @@ async function profileFor(store: DbExecutor, reference: string) {
 			recruitment: personCard.recruitment,
 		})
 		.from(personCard)
-		.where(
-			sql`${personCard.personId} in (${reference}, (select person_id from employment where emp_id=${reference}))`,
-		)
+		.where(identity)
 		.orderBy(desc(eq(personCard.personId, reference)))
 		.limit(1);
 	if (!person) return null;
@@ -169,11 +176,15 @@ async function profileFor(store: DbExecutor, reference: string) {
 }
 
 /** `scope` 看得到的一个人的档案和每一段；看不到和没有这个人一样是 null。 */
-export async function personData(scope: Scope, reference: string) {
+export async function personData(
+	scope: Scope,
+	reference: string,
+	listId?: string,
+) {
 	return withReadSnapshot(scope, async (client) => {
-		const { version } = await deriveStandard(client);
-		const profile = await profileFor(drizzle(client), reference);
+		const profile = await profileFor(drizzle(client), reference, listId);
 		if (!profile) return null;
+		const { version } = await deriveStandard(client);
 
 		const { rows } = await client.query<
 			Omit<SegmentView, "skills"> & { skills: SegmentView["skills"] | null }

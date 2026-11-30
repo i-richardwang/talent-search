@@ -164,6 +164,13 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		assert.deepEqual(match.labels, [condition.label]);
 		await changeList(OWNER, { action: "delete", list: saved.list });
 	}
+	const { personData } = await import("#/server/data");
+	assert.equal(
+		(await personData({ account: OWNER }, ids[0], list))?.person.personId,
+		ids[0],
+	);
+	assert.equal(await personData({ account: OWNER }, ids[2], list), null);
+	assert.equal(await personData({ account: admin }, ids[0], list), null);
 	assert.deepEqual(await ownLists(admin), []);
 	assert.equal(await listBoard(admin, list, { q: "" }, 1), null);
 	await assert.rejects(changeList(admin, { action: "delete", list }));
@@ -347,7 +354,7 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 	);
 });
 test("批量加入与筛选后导出遵守单次人数上限", async () => {
-	const { EXPORT_MAX } = await import("#/lib/export-limit");
+	const { EXPORT_MAX } = await import("#/lib/export");
 	const user = await account("limit-owner", ["清单验收组织"]);
 	const { list } = await changeList(user, {
 		action: "create",

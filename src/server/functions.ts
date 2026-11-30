@@ -8,7 +8,7 @@ import { z } from "zod";
 import { pool } from "#/db";
 import type { Scope } from "#/db/snapshot";
 import { AUDIT_VIEWS, type AuditView } from "#/lib/audit";
-import { EXPORT_MAX } from "#/lib/export-limit";
+import { EXPORT_MAX } from "#/lib/export";
 import { tableQuery } from "#/lib/paging";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
 import { validateCommit } from "#/search/commit-input";
@@ -356,4 +356,15 @@ export const dataPerson = createServerFn({ method: "GET" })
 	}))
 	.handler(({ data, context }) =>
 		viewed(context.viewer, data.personId, personData),
+	);
+
+export const loadListPerson = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(
+		z.object({ listId: z.uuid(), personId: z.string().min(1).max(64) }),
+	)
+	.handler(({ context, data }) =>
+		viewed(context.viewer, data.personId, (scope, personId) =>
+			personData(scope, personId, data.listId),
+		),
 	);

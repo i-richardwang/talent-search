@@ -5,6 +5,7 @@ import { Empty } from "#/components/ui/empty";
 import { GroupBlock, GroupBlockItem } from "#/components/ui/group-block";
 import { Segmented } from "#/components/ui/segmented";
 import { dots } from "#/lib/format";
+import { LIST_STATUS_LABEL, LIST_STATUSES } from "#/lib/sourcing-list";
 import { loadLists } from "#/server/list-functions";
 import { AdminPage } from "../-components/admin-page";
 
@@ -27,10 +28,10 @@ function Lists() {
 				<Segmented
 					aria-label="清单状态"
 					value={status}
-					options={[
-						{ value: "active", label: "进行中" },
-						{ value: "archived", label: "已归档" },
-					]}
+					options={LIST_STATUSES.map((value) => ({
+						value,
+						label: LIST_STATUS_LABEL[value],
+					}))}
 					onChange={(v) =>
 						void navigate({ search: v === "archived" ? { status: v } : {} })
 					}

@@ -160,8 +160,19 @@ describe("导出的工作簿", () => {
 		assert.equal(rows[0]?.length, 8);
 		assert.equal(rows[1]?.length, 8);
 	});
+	test("清单文件名保留名称并清理路径分隔符与非法字符", () => {
+		const day = new Date(2026, 8, 10);
+		assert.equal(
+			exportName('  合成岗位 /\\:*?"<>|备选  ', day),
+			"合成岗位 备选-2026-09-10.xlsx",
+		);
+		assert.equal(exportName("/:*?", day), "人才搜索-2026-09-10.xlsx");
+	});
 	test("文件名带日期", () => {
-		assert.equal(exportName(new Date(2026, 8, 10)), "人才搜索-2026-09-10.xlsx");
+		assert.equal(
+			exportName(undefined, new Date(2026, 8, 10)),
+			"人才搜索-2026-09-10.xlsx",
+		);
 	});
 });
 

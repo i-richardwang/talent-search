@@ -26,6 +26,7 @@ import { keywordsOf } from "#/search/keywords";
 import { labelsInSentence } from "#/search/query";
 import { vocabulary } from "#/search/search";
 import {
+	activeConditions,
 	hasConditions,
 	type QueryInput,
 	queryOfSpec,
@@ -137,9 +138,7 @@ function turnOf(owner: string, id: string) {
 /** 操作记录里这一轮搜的是什么：说的话，或者直接改完之后还在用的条件。 */
 function searched(input: QueryInput): string {
 	if (input.kind === "sentence") return input.text;
-	return labelsInSentence(
-		queryOfSpec(input.spec).conditions.filter((c) => !c.off),
-	);
+	return labelsInSentence(activeConditions(input.spec));
 }
 
 /** 锁住链尾再读取状态，追加与模型补全在这条记录上串行化。调用方已持有链头锁。 */
