@@ -108,16 +108,16 @@ export type PoolSummary = {
 };
 
 const followJoin = `left join lateral(select t.author_id,t.next_follow_up_at from person_touch t
- where t.person_id=p.person_id and t.next_follow_up_at is not null order by ${TOUCH_ORDER} limit 1) f on p.touch_intent<>''`;
-const due = "f.next_follow_up_at <= current_date";
-export async function poolTodos(user: string) {
+ where t.person_id=p.person_id order by ${TOUCH_ORDER} limit 1) f on p.touch_intent<>''`;
+const due = "f.next_follow_up_at <= calendar.today";
+export async function poolTodos(user: string, today?: string) {
 	return withReadSnapshot({ account: user }, async (c) => {
 		const { rows } = await c.query<{ follow: number; imports: number }>(
 			`select
- (select count(*)::int from person_card p ${followJoin} where f.author_id=$1 and ${due}) as follow,
+ (select count(*)::int from person_card p ${followJoin} cross join (select coalesce($2::date,current_date) as today) calendar where f.author_id=$1 and ${due}) as follow,
  (select count(*)::int from resume_import where status in ('review','failed')) as imports
  from auth_user where id=$1 and banned is not true and (role='admin' or external_pool_access='operate')`,
-			[user],
+			[user, today ?? null],
 		);
 		return rows[0] ?? null;
 	});
@@ -168,7 +168,7 @@ export async function joinPool(user: string, poolId: string, people: string[]) {
 			await c.query(
 				`insert into person_identity(person_id,kind,value,origin)
  select i.person_id,i.kind,i.value,$1 from person_identity i join profile_source s on s.pool_id=i.origin and s.person_id=i.person_id
- where s.id=any($2) and s.person_id=any($3)`,
+ where s.id=any($2) and s.person_id=any($3) on conflict do nothing`,
 				args,
 			);
 			await recordPeople(c, {
@@ -188,6 +188,7 @@ export async function poolBoard(
 	user: string,
 	query: PoolFilters & {
 		pool?: string;
+		today?: string;
 		tab: "members" | "imports";
 		page: number;
 		q?: string;
@@ -198,7 +199,7 @@ export async function poolBoard(
 	return withReadSnapshot({ account: user }, async (c) => {
 		const access = await c.query(
 			"select 1 from auth_user where id=$1 and banned is not true and (role='admin' or external_pool_access in ('read','operate')) and (($2='members' and not $3::boolean) or role='admin' or external_pool_access='operate')",
-			[user, query.tab, query.mine ?? false],
+			[user, query.tab, Boolean(query.mine || query.pendingOnly)],
 		);
 		if (!access.rowCount) throw new Error("无权查看此人才池视图");
 		const pools = (
@@ -211,13 +212,14 @@ export async function poolBoard(
 			: (selectTalentPool(pools, query.pool)?.id ?? null);
 		if (query.tab === "members") {
 			const membersFrom = `from person_card p ${followJoin}
+ cross join (select coalesce($7::date,current_date) as today) calendar
  left join lateral (
    select t.notes from person_touch t where t.person_id=p.person_id and t.notes<>''
    order by ${TOUCH_ORDER} limit 1
  ) last on p.touch_intent<>''
  where exists(select from pool_member m where m.person_id=p.person_id and ($1::text is null or m.pool_id=$1))
  and (not $3::boolean or f.author_id=$4) and ($5::text is null or p.touch_intent=$5)
- and ($6::text is null or $6='due' and ${due} or $6='week' and f.next_follow_up_at between current_date and current_date+7 or $6='unset' and p.touch_intent<>'' and f.next_follow_up_at is null)
+ and ($6::text is null or $6='due' and ${due} or $6='week' and f.next_follow_up_at between calendar.today and calendar.today+7 or $6='unset' and p.touch_intent<>'' and f.next_follow_up_at is null)
  and ($2::text is null or p.name ilike $2 or p.recent_company ilike $2 or
  p.recent_title ilike $2 or p.touch_intent ilike $2 or last.notes ilike $2)`;
 			const args = [
@@ -227,6 +229,7 @@ export async function poolBoard(
 				user,
 				query.intent ?? null,
 				query.follow ?? null,
+				query.today ?? null,
 			];
 			const count = await c.query<{ n: number }>(
 				`select count(*)::int as n ${membersFrom}`,
@@ -253,7 +256,7 @@ export async function poolBoard(
 				`select p.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,
 	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
 	f.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
- ${membersFrom} order by ${sort} p.name,p.person_id limit $7 offset $8`,
+ ${membersFrom} order by ${sort} p.name,p.person_id limit $8 offset $9`,
 				[...args, at.limit, at.offset],
 			);
 			return {

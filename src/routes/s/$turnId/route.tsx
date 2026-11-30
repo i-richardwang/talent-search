@@ -82,7 +82,7 @@ function Workbench() {
 	const view = Route.useSearch();
 	const navigate = useNavigate();
 	const { personId } = useParams({ strict: false });
-	const { commit, error: commitError } = useCommit(view.pool);
+	const { commit, error: commitError } = useCommit();
 	// 动作没提交上去：名单没变，说一句、让人再点一次
 	useEffect(() => {
 		if (commitError) toast.error(commitError);

@@ -471,8 +471,13 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 		"合成第二管理员",
 		true,
 		[ORG],
+		"none",
 	);
 	assert.ok(second);
+	assert.equal(
+		(await listAccounts("page.second", 1)).rows[0]?.poolAccess,
+		"operate",
+	);
 	assert.equal(
 		(await requireViewer(await login("page.second", second), true)).admin,
 		true,

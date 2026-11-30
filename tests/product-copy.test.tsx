@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { internalWordsIn } from "#/lib/internal-words";
+import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
+import { StaticRecents } from "#/routes/-lib/recents";
 import {
 	IncompleteNotice,
 	incompleteText,
@@ -82,6 +84,26 @@ describe("产品文案使用常规 SaaS 语言", () => {
 		assert.doesNotMatch(text, /经历或技能/, "AI 搜索这一屏没有关键词的框");
 	});
 
+	test("限定人才池的首页在两种搜索方式中均显示可清除的范围", async () => {
+		for (const asked of [undefined, "keyword"] as const) {
+			const html = await routed(() => (
+				<StaticRecents page={{ rows: [], next: null, total: 0 }}>
+					<HomeScreen
+						pool="示例池"
+						clearPool={() => {}}
+						asked={asked}
+						understanding
+						error={null}
+						onQuery={() => false}
+						todos={{ follow: 1, imports: 0 }}
+					/>
+				</StaticRecents>
+			));
+			assert.match(html, /aria-label="移除 限定范围：示例池"/);
+			assert.match(visibleText(html), /待跟进 1 人/);
+			assert.doesNotMatch(html, /待确认简历/);
+		}
+	});
 	test("关键词首页一维一行，不给说话的框", () => {
 		const html = renderToStaticMarkup(
 			<ZeroState error={null} mode="keyword" onQuery={() => true} />,

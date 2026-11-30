@@ -5,7 +5,9 @@ import {
 	isStepCount,
 	type PrepareStepFunction,
 	type ToolSet,
+	tool,
 } from "ai";
+import type { z } from "zod";
 import { endpointPolicy, positiveInt, thinkingSwitch } from "./endpoint";
 
 const BASE_URL = process.env.EXTRACT_BASE_URL?.trim();
@@ -58,6 +60,9 @@ function touchEndpoint() {
 	return {
 		baseURL: dedicated || process.env.LLM_BASE_URL,
 		apiKey: dedicated ? process.env.TOUCH_API_KEY : process.env.LLM_API_KEY,
+		thinking:
+			process.env.TOUCH_ENABLE_THINKING?.trim() ||
+			(dedicated ? undefined : process.env.LLM_ENABLE_THINKING?.trim()),
 		model: process.env.TOUCH_MODEL?.trim() || process.env.LLM_MODEL,
 	};
 }
@@ -65,21 +70,43 @@ export function touchAssistConfigured() {
 	const { baseURL, model } = touchEndpoint();
 	return Boolean(baseURL && model);
 }
-export async function touchCompletion(instructions: string, prompt: string) {
-	const { text } = await generateText({
-		model: getModel(touchEndpoint().model ?? "", "touch"),
+export async function touchCompletion(
+	instructions: string,
+	prompt: string,
+	inputSchema: z.ZodObject,
+) {
+	const { baseURL, model, apiKey, thinking } = touchEndpoint();
+	if (!baseURL || !model) throw new Error("联系草稿端点未配置");
+	const timeout = positiveInt(process.env.TOUCH_TIMEOUT_MS, 30_000);
+	const provider = createOpenAICompatible({
+		name: "talent-touch",
+		baseURL,
+		apiKey,
+		fetch: endpointPolicy({ timeoutMs: timeout, retries: 1 }),
+		...thinkingSwitch(thinking),
+	});
+	const { toolCalls, text } = await generateText({
+		model: provider(model),
 		instructions,
 		prompt,
+		tools: { draft: tool({ description: "提交联系草稿", inputSchema }) },
+		toolChoice: "auto",
 		temperature: 0,
 		maxRetries: 0,
-		timeout: TIMEOUT_MS,
+		timeout,
 	});
-	return text;
+	if (toolCalls.length === 1 && toolCalls[0]?.toolName === "draft")
+		return toolCalls[0].input;
+	if (toolCalls.length) throw new Error("草稿提交次数无效");
+	// 兼容只返回文字的端点，接受被代码块或说明文字包围的单个 JSON 对象。
+	const start = text.indexOf("{"),
+		end = text.lastIndexOf("}");
+	if (start < 0 || end < start) throw new Error("回答缺少草稿");
+	return JSON.parse(text.slice(start, end + 1)) as unknown;
 }
-type ChatEndpoint = "touch" | "extract" | "align" | "resume";
+type ChatEndpoint = "extract" | "align" | "resume";
 
 function settings(endpoint: ChatEndpoint) {
-	if (endpoint === "touch") return touchEndpoint();
 	if (endpoint === "resume")
 		return {
 			baseURL: process.env.RESUME_BASE_URL?.trim(),
@@ -103,9 +130,7 @@ function getModel(model: string, endpoint: ChatEndpoint) {
 		...(apiKey && { apiKey }),
 		// 每一次请求各自超时、各自重试（见 `endpoint.ts`）
 		fetch: endpointPolicy({ timeoutMs: TIMEOUT_MS, retries: RETRIES }),
-		...(endpoint === "resume" || endpoint === "touch"
-			? {}
-			: thinkingSwitch(ENABLE_THINKING)),
+		...(endpoint === "resume" ? {} : thinkingSwitch(ENABLE_THINKING)),
 	})(model);
 }
 

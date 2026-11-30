@@ -16,3 +16,9 @@ export function poolSearch(search: Record<string, unknown>) {
 		tab: search.tab === "imports" ? ("imports" as const) : undefined,
 	};
 }
+
+export function readOnlyPoolRedirect(search: ReturnType<typeof poolSearch>) {
+	return search.tab === "imports" || search.mine || search.pendingOnly
+		? poolSearch({ poolId: search.poolId, all: search.all })
+		: null;
+}

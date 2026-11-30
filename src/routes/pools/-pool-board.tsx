@@ -27,6 +27,7 @@ import {
 	renderDropdownMenuItems,
 } from "#/components/ui/dropdown-menu";
 import { Empty } from "#/components/ui/empty";
+import { FilterButton } from "#/components/ui/filter-button";
 import { Icon } from "#/components/ui/icon";
 import { Modal, ModalBody } from "#/components/ui/modal";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -68,7 +69,6 @@ export type ReviewPayload = Awaited<ReturnType<typeof reviewResume>>;
 
 /** 人才池页面的全部读写动作，由路由接线，设计系统可传样例桩实现完整交互。 */
 export type PoolActions = {
-	searchPool?: (name: string) => Promise<void>;
 	review: (id: string) => Promise<ReviewPayload>;
 	decide: (id: string, choice: Decision | "retry") => Promise<void>;
 	upload: (poolId: string, file: File, touch: Touch | null) => Promise<void>;
@@ -146,7 +146,14 @@ export function PoolBoard({
 		term = q,
 	) {
 		return poolSearch({
-			...target,
+			...(tab === "imports"
+				? { pendingOnly: target?.pendingOnly }
+				: {
+						mine: target?.mine,
+						intent: target?.intent,
+						follow: target?.follow,
+						sort: target?.sort,
+					}),
 			all: pool ? undefined : target?.all,
 			page,
 			poolId: pool,
@@ -191,10 +198,11 @@ export function PoolBoard({
 			board.selected === poolId &&
 			list.tab === "imports" &&
 			list.table.page === 1 &&
+			!target?.pendingOnly &&
 			!q;
 		try {
 			if (alreadyShowingImports) await actions.refresh();
-			else await navigate({ search: search(poolId, "imports", 1, "") });
+			else await navigate({ search: poolSearch({ poolId, tab: "imports" }) });
 		} catch (error) {
 			showError(error);
 		}
@@ -271,8 +279,8 @@ export function PoolBoard({
 					</div>
 
 					<div className="flex items-center gap-2">
-						{selected && actions.searchPool && (
-							<Button onClick={() => void actions.searchPool?.(selected.name)}>
+						{selected && (
+							<Button render={<Link to="/" search={{ pool: selected.name }} />}>
 								在此池中搜人
 							</Button>
 						)}
@@ -403,6 +411,7 @@ export function PoolBoard({
 						target?.mine ||
 						target?.intent ||
 						target?.follow ||
+						target?.pendingOnly ||
 						target?.all ? (
 						<Empty
 							action={
@@ -745,10 +754,9 @@ function BoardFilter({
 	return (
 		<DropdownMenuRoot>
 			<DropdownMenuTrigger>
-				<Button size="small" aria-label={label}>
+				<FilterButton aria-label={label} active={value !== options[0]?.[0]}>
 					{options.find((o) => o[0] === value)?.[1]}
-					<Icon icon={ChevronDownIcon} size={14} />
-				</Button>
+				</FilterButton>
 			</DropdownMenuTrigger>
 			<DropdownMenuPortal>
 				<DropdownMenuPositioner>

@@ -16,7 +16,7 @@ import {
 	listSearchParams,
 } from "#/routes/-components/admin-page";
 import { type PoolActions, PoolBoard } from "#/routes/pools/-pool-board";
-import { poolSearch } from "#/routes/pools/-search";
+import { poolSearch, readOnlyPoolRedirect } from "#/routes/pools/-search";
 import { TermTable } from "#/routes/terms/-components/term-table";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -168,9 +168,50 @@ describe("PoolBoard 等待态渲染", () => {
 		);
 		assert.match(html, /href="[^"]*pools\/P1/);
 		assert.match(html, /7 天内跟进/);
+		assert.match(html, /data-active="true"/);
+		assert.match(html, /href="[^"]*\/?\?pool=/);
 		assert.doesNotMatch(
 			html,
 			/登记联系|上传简历|我的导入记录|管理人才池|我跟进的/,
+		);
+	});
+	test("单池待确认导入为空时显示筛选空态", async () => {
+		const board = {
+			...emptyBoard,
+			list: {
+				tab: "imports" as const,
+				hasActiveImports: false,
+				table: tablePage([], 0, pageAt(0, 1)),
+			},
+		};
+		const html = await renderAt("/pools", () => (
+			<PoolBoard
+				board={board}
+				actions={NOOP_POOL_ACTIONS}
+				target={poolSearch({
+					poolId: "external",
+					tab: "imports",
+					pendingOnly: true,
+				})}
+			/>
+		));
+		assert.match(html, /没有匹配的导入记录/);
+		assert.doesNotMatch(html, /还没有导入记录|上传简历/);
+	});
+	test("只读账号打开作业旧链接时回到原池候选人视图", () => {
+		for (const restricted of [
+			{ tab: "imports" },
+			{ mine: true },
+			{ pendingOnly: true },
+		]) {
+			const clean = readOnlyPoolRedirect(
+				poolSearch({ poolId: "external", page: 3, ...restricted }),
+			);
+			assert.deepEqual(clean, poolSearch({ poolId: "external" }));
+		}
+		assert.equal(
+			readOnlyPoolRedirect(poolSearch({ all: true, follow: "due" })),
+			null,
 		);
 	});
 	test("池筛选的地址只接受支持的值，保留合法的待办条件", () => {

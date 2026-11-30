@@ -14,7 +14,7 @@ import { useRecents } from "./recents";
 /** 写入记录失败时说什么。区分不了原因，也不必区分：能做的只有重试。 */
 export const COMMIT_FAILED = "没能提交这次搜索，请重试。";
 
-export function useCommit(currentPools?: string[]) {
+export function useCommit() {
 	const navigate = useNavigate();
 	const { reload } = useRecents();
 	// 同一时刻只发一个提交请求：两个请求并发时，先返回的结果会被后返回的覆盖。
@@ -24,7 +24,7 @@ export function useCommit(currentPools?: string[]) {
 	/**
 	 * @param from 人正看着的那一轮：动作作用在它的条件上，新的一轮接在链尾
 	 *   （`server/turn.ts` 的 `createTurn`）。首页没有，开一条新链。
-	 * 在池内发起或继续搜索时沿用当前池筛选，其余视图筛选从默认值开始。
+	 * 从人才池首页提交时可指定首轮池筛选。后续各轮从默认视图开始。
 	 * @returns 成功与否。输入框据此决定要不要清空，失败时留着人刚敲的话好重试。
 	 */
 	const commit = async (
@@ -41,7 +41,7 @@ export function useCommit(currentPools?: string[]) {
 			await navigate({
 				to: "/s/$turnId",
 				params: { turnId },
-				search: { pool: opts.pool ? [opts.pool] : currentPools },
+				search: opts.pool ? { pool: [opts.pool] } : {},
 			});
 			// 这次任务从这一刻起就在最近搜索里
 			void reload();

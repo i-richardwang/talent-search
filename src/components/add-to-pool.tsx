@@ -42,7 +42,13 @@ export function AddToPool({
 			});
 			setOptions(null);
 			toast.success(
-				`已加入 ${added} 人，已在池中 ${existing} 人，跳过 ${internal + skipped} 人`,
+				[
+					added && `已加入 ${added} 人`,
+					existing && `已在池中 ${existing} 人`,
+					internal + skipped && `跳过 ${internal + skipped} 人`,
+				]
+					.filter(Boolean)
+					.join("，"),
 			);
 			await router.invalidate();
 		} catch {

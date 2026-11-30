@@ -81,6 +81,7 @@ export function ResumeSources({
 					</Button>
 					{upload && (
 						<ResumeUpload
+							successHint="可在「外部人才池 → 我的导入记录」查看解析进度"
 							selected={pools[0]}
 							options={pools}
 							onUpload={submitResume}

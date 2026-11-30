@@ -147,7 +147,8 @@ async function insertAccount(tx: Tx, account: NewAccount) {
 			email: `${id}@users.invalid`,
 			name,
 			role: account.role,
-			externalPoolAccess: account.poolAccess,
+			externalPoolAccess:
+				account.role === "admin" ? "operate" : account.poolAccess,
 			username: account.username,
 		})
 		.onConflictDoNothing({ target: authUser.username })

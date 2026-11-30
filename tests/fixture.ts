@@ -401,18 +401,6 @@ function startModelServer() {
 						choices: [{ index: 0, message, finish_reason: finish }],
 						usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
 					});
-				if (!request.tools?.length && chatAnswer) {
-					const content = await chatAnswer(
-						messages.find((m) => m.role === "system")?.content ?? "",
-						users.at(-1) ?? "",
-						request,
-					);
-					reply(
-						{ role: "assistant", content: JSON.stringify(content) },
-						"stop",
-					);
-					return;
-				}
 				const calls = (list: [name: string, input: unknown][]) =>
 					reply(
 						{
@@ -431,6 +419,20 @@ function startModelServer() {
 						},
 						"tool_calls",
 					);
+				if (
+					request.tools?.some((t) => t.function.name === "draft") &&
+					chatAnswer
+				) {
+					const answer = await chatAnswer(
+						messages.find((m) => m.role === "system")?.content ?? "",
+						users.at(-1) ?? "",
+						request,
+					);
+					if (typeof answer === "string")
+						reply({ role: "assistant", content: answer }, "stop");
+					else calls([["draft", answer]]);
+					return;
+				}
 				if (request.tools?.some((t) => t.function.name === "read_page_text")) {
 					const replies = messages.filter((m) => m.role === "tool");
 					const previous = messages.flatMap(
@@ -720,6 +722,12 @@ export async function setup({ corpusWriter = false } = {}) {
 	process.env.EMBED_SPACE_ID = "fake-v1";
 	process.env.LLM_BASE_URL = modelServer.url;
 	process.env.LLM_MODEL = "fake";
+	// 联系草稿默认走同一合成端点，隔离部署方配置的独立地址和交互预算。
+	delete process.env.TOUCH_BASE_URL;
+	delete process.env.TOUCH_MODEL;
+	delete process.env.TOUCH_API_KEY;
+	delete process.env.TOUCH_ENABLE_THINKING;
+	delete process.env.TOUCH_TIMEOUT_MS;
 	// 语料侧那三处聊天调用也指向同一台假端点，回答由 `answerChat` 设置
 	process.env.RESUME_BASE_URL = modelServer.url;
 	process.env.RESUME_MODEL = "fake-resume";

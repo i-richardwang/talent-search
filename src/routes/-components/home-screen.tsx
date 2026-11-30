@@ -1,10 +1,12 @@
 import { Link } from "@tanstack/react-router";
+import { CalendarClockIcon, FileTextIcon, FolderOpenIcon } from "lucide-react";
 import { AppHome } from "#/components/ui/app-layout";
 import {
 	GroupBlock,
 	GroupBlockAction,
 	GroupBlockItem,
 } from "#/components/ui/group-block";
+import { Tag } from "#/components/ui/tag";
 import type { QueryInput } from "#/search/spec";
 import type { SearchMode } from "#/server/turn";
 import {
@@ -30,9 +32,13 @@ export function HomeScreen({
 	understanding,
 	asked,
 	todos,
+	pool,
+	clearPool,
 	error,
 	onQuery,
 }: {
+	pool?: string;
+	clearPool?: () => void;
 	todos?: { follow: number; imports: number } | null;
 	understanding: boolean;
 	asked: "keyword" | undefined;
@@ -49,46 +55,64 @@ export function HomeScreen({
 			layout={(parts) => (
 				<AppHome
 					header={<PageHeader title={null} />}
-					input={parts.input}
+					input={
+						<>
+							{pool && (
+								<div>
+									<Tag
+										closable
+										icon={FolderOpenIcon}
+										onClose={clearPool}
+									>{`限定范围：${pool}`}</Tag>
+								</div>
+							)}
+							{parts.input}
+						</>
+					}
 					title="想找什么样的人？"
 				>
 					{todos && (todos.follow > 0 || todos.imports > 0) && (
-						<nav
-							aria-label="我的待办"
-							className="flex gap-4 text-sm text-fg-secondary"
-						>
+						<GroupBlock title="我的待办">
 							{todos.follow > 0 && (
-								<Link
-									to="/pools"
-									search={{
-										all: true,
-										mine: true,
-										follow: "due",
-										page: undefined,
-										poolId: undefined,
-										tab: undefined,
-										q: "",
-									}}
-								>
-									待跟进 {todos.follow} 人
-								</Link>
+								<GroupBlockItem
+									icon={CalendarClockIcon}
+									title={<>待跟进 {todos.follow} 人</>}
+									render={
+										<Link
+											to="/pools"
+											search={{
+												all: true,
+												mine: true,
+												follow: "due",
+												page: undefined,
+												poolId: undefined,
+												tab: undefined,
+												q: "",
+											}}
+										/>
+									}
+								/>
 							)}
 							{todos.imports > 0 && (
-								<Link
-									to="/pools"
-									search={{
-										all: true,
-										pendingOnly: true,
-										tab: "imports",
-										page: undefined,
-										poolId: undefined,
-										q: "",
-									}}
-								>
-									待确认简历 {todos.imports} 份
-								</Link>
+								<GroupBlockItem
+									icon={FileTextIcon}
+									title={<>待确认简历 {todos.imports} 份</>}
+									render={
+										<Link
+											to="/pools"
+											search={{
+												all: true,
+												pendingOnly: true,
+												tab: "imports",
+												page: undefined,
+												poolId: undefined,
+												q: "",
+											}}
+										/>
+									}
+								/>
 							)}
-						</nav>
+						</GroupBlock>
 					)}
 					{recent === null || recent.total > 0 ? (
 						<RecentBlock />
@@ -98,7 +122,7 @@ export function HomeScreen({
 				</AppHome>
 			)}
 			mode={mode}
-			modeSelect={understanding && <ModeSelect mode={mode} />}
+			modeSelect={understanding && <ModeSelect mode={mode} pool={pool} />}
 			onQuery={onQuery}
 		/>
 	);

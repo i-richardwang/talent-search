@@ -197,6 +197,7 @@ function NewAccountForm({
 	loadOrgs: () => Promise<OrgNode[]>;
 }) {
 	const [access, setAccess] = useState<PoolAccess>("operate");
+	const [admin, setAdmin] = useState(false);
 	const [orgs, setOrgs] = useState<string[]>([]);
 	const { picker } = useOrganizationDirectory(loadOrgs);
 
@@ -215,15 +216,7 @@ function NewAccountForm({
 					return void toast.error("选好这个账号的数据范围再建");
 				try {
 					const name = String(fields.name ?? "").trim();
-					if (
-						!(await onCreate(
-							username,
-							name,
-							fields.role === "admin",
-							orgs,
-							access,
-						))
-					)
+					if (!(await onCreate(username, name, admin, orgs, access)))
 						toast.error(`用户名 ${username} 已被占用，换一个再建`);
 				} catch {
 					toast.error("账号没有建成，请稍后重试");
@@ -259,7 +252,11 @@ function NewAccountForm({
 				>
 					<RadioGroup
 						className="flex gap-6"
-						defaultValue="user"
+						value={admin ? "admin" : "user"}
+						onChange={(v) => {
+							setAdmin(v === "admin");
+							if (v === "admin") setAccess("operate");
+						}}
 						disabled={busy}
 						name="role"
 					>
@@ -267,7 +264,11 @@ function NewAccountForm({
 						<Radio value="admin">管理员</Radio>
 					</RadioGroup>
 				</Form.Field>
-				<AccessFields value={access} onChange={setAccess} disabled={busy} />
+				<AccessFields
+					value={access}
+					onChange={setAccess}
+					disabled={busy || admin}
+				/>
 				<Form.Field desc={SCOPE_DESC} label="数据范围">
 					<OrgPicker
 						disabled={busy}

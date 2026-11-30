@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { submitResume } from "#/components/resume-upload";
 import { toast } from "#/components/ui/toast";
+import { localDate } from "#/lib/format";
 import {
 	changePool,
 	loadPoolBoard,
@@ -15,14 +16,18 @@ import {
 	submitDecision,
 } from "#/server/talent-functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
-import { useCommit } from "../-lib/commit";
+import { useLocalDay } from "../-lib/local-day";
 import { type PoolActions, PoolBoard } from "./-pool-board";
-import { poolSearch } from "./-search";
+import { poolSearch, readOnlyPoolRedirect } from "./-search";
 
 export const Route = createFileRoute("/pools")({
-	beforeLoad: ({ context }) => {
+	beforeLoad: ({ context, search }) => {
 		if (!context.user || context.user.poolAccess === "none")
 			throw redirect({ to: "/" });
+		if (context.user.poolAccess === "read") {
+			const clean = readOnlyPoolRedirect(search);
+			if (clean) throw redirect({ to: "/pools", replace: true, search: clean });
+		}
 	},
 	validateSearch: poolSearch,
 	loaderDeps: ({ search }) => ({
@@ -32,13 +37,17 @@ export const Route = createFileRoute("/pools")({
 		tab: search.tab ?? ("members" as const),
 		page: search.page ?? 1,
 	}),
-	loader: ({ deps }) => loadPoolBoard({ data: deps }),
+	loader: async ({ deps }) => {
+		const today = localDate(new Date());
+		return { today, board: await loadPoolBoard({ data: { ...deps, today } }) };
+	},
 	head: () => ({ meta: [{ title: "外部人才池 · 人才搜索" }] }),
 	component: Page,
 });
 
 function Page() {
-	const board = Route.useLoaderData();
+	const { board, today } = Route.useLoaderData();
+	useLocalDay(today, Route.id);
 	const pending = useListPending("/pools");
 	const target = useLocation({
 		select: (location) =>
@@ -53,17 +62,8 @@ function Page() {
 	function refreshAfterWrite() {
 		void refresh().catch(() => toast.error("人才池已更新，列表未能刷新"));
 	}
-	const { commit } = useCommit();
+
 	const actions: PoolActions = {
-		searchPool: async (name) => {
-			if (
-				!(await commit(
-					{ kind: "spec", spec: { conditions: [] } },
-					{ pool: name },
-				))
-			)
-				toast.error("未能开始搜索");
-		},
 		review: (id) => reviewResume({ data: id }),
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });

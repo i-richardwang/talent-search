@@ -42,11 +42,13 @@ type UploadProgress = {
 
 export function ResumeUpload({
 	selected: initial,
+	successHint,
 	options,
 	afterClose,
 	onUpload,
 	refreshImports,
 }: {
+	successHint?: string;
 	selected: UploadPool;
 	options?: UploadPool[];
 	afterClose: (complete: boolean) => void;
@@ -93,7 +95,10 @@ export function ResumeUpload({
 				}
 			}
 			const submitted = total - failed.length;
-			if (submitted > 0) toast.success(`${submitted} 份简历已提交`);
+			if (submitted > 0)
+				toast.success(
+					[`${submitted} 份简历已提交`, successHint].filter(Boolean).join("，"),
+				);
 			if (failed.length === 0) {
 				setOutcome("complete");
 				return;

@@ -20,7 +20,8 @@ import { assistInput, assistTouch } from "./touch-assist";
 
 export const loadPoolTodos = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.handler(({ context }) => poolTodos(context.viewer.id));
+	.validator(z.object({ today: z.iso.date().optional() }).optional())
+	.handler(({ context, data }) => poolTodos(context.viewer.id, data?.today));
 export const poolOptions = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.handler(({ context }) => listPoolOptions(context.viewer.id));
@@ -39,6 +40,7 @@ export const loadPoolBoard = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(
 		poolFilters.extend({
+			today: z.iso.date().optional(),
 			page: z.int().positive(),
 			pool: z.string().optional(),
 			q: z.string().optional(),
