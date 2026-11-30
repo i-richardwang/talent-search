@@ -401,6 +401,18 @@ function startModelServer() {
 						choices: [{ index: 0, message, finish_reason: finish }],
 						usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
 					});
+				if (!request.tools?.length && chatAnswer) {
+					const content = await chatAnswer(
+						messages.find((m) => m.role === "system")?.content ?? "",
+						users.at(-1) ?? "",
+						request,
+					);
+					reply(
+						{ role: "assistant", content: JSON.stringify(content) },
+						"stop",
+					);
+					return;
+				}
 				const calls = (list: [name: string, input: unknown][]) =>
 					reply(
 						{

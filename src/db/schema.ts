@@ -29,36 +29,48 @@ import {
 	PEOPLE_ACTIONS,
 	TASK_ACTIONS,
 } from "#/lib/audit";
+/**
+ * 登录身份独立于人才库：和员工档案之间没有外键。搜索记录和操作记录引用账号（谁发起的、谁做的），
+ * 所以账号只停用、不删除。
+ */
+import { POOL_ACCESS } from "#/lib/auth";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { ORG_SEPARATOR } from "#/lib/org";
 import { TASK_KINDS, TASK_TRIGGERS } from "#/lib/task";
 import type { TurnNotes } from "#/search/intent";
 import type { SearchSpec } from "#/search/spec";
 import type { TraceStep } from "#/search/trace";
-
-/**
- * 登录身份独立于人才库：和员工档案之间没有外键。搜索记录和操作记录引用账号（谁发起的、谁做的），
- * 所以账号只停用、不删除。
- */
-export const authUser = pgTable("auth_user", {
-	id: text("id").primaryKey(),
-	name: text("name").notNull(),
-	email: text("email").notNull().unique(),
-	emailVerified: boolean("email_verified").notNull().default(false),
-	image: text("image"),
-	createdAt: timestamp("created_at", { withTimezone: true })
-		.notNull()
-		.defaultNow(),
-	updatedAt: timestamp("updated_at", { withTimezone: true })
-		.notNull()
-		.defaultNow()
-		.$onUpdate(() => new Date()),
-	username: text("username").notNull().unique(),
-	role: text("role"),
-	banned: boolean("banned").default(false),
-	banReason: text("ban_reason"),
-	banExpires: timestamp("ban_expires", { withTimezone: true }),
-});
+export const authUser = pgTable(
+	"auth_user",
+	{
+		id: text("id").primaryKey(),
+		name: text("name").notNull(),
+		email: text("email").notNull().unique(),
+		emailVerified: boolean("email_verified").notNull().default(false),
+		image: text("image"),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow()
+			.$onUpdate(() => new Date()),
+		username: text("username").notNull().unique(),
+		role: text("role"),
+		externalPoolAccess: text("external_pool_access", { enum: POOL_ACCESS })
+			.notNull()
+			.default("operate"),
+		banned: boolean("banned").default(false),
+		banReason: text("ban_reason"),
+		banExpires: timestamp("ban_expires", { withTimezone: true }),
+	},
+	(t) => [
+		check(
+			"external_pool_access_valid",
+			sql`${t.externalPoolAccess} in ('none','read','operate')`,
+		),
+	],
+);
 
 /**
  * 账号的数据范围：一行一个组织（部门路径，`lib/org.ts` 的写法），
@@ -166,7 +178,7 @@ const HR = sql`select e.person_id from employment e where ${ALL}
 	union all select m.person_id from (${MEMBERS}) m where m.user_id = ${SCOPE}`;
 const POOL_MEMBERS = sql`select u.id as user_id,p.id as pool_id from auth_user u join talent_pool p
 	on p.visibility='public' or (p.visibility='org' and exists(select from account_scope s where s.user_id=u.id
-		and starts_with(p.org_path || ${SEPARATOR},s.org_path || ${SEPARATOR}))) where u.banned is not true`;
+		and starts_with(p.org_path || ${SEPARATOR},s.org_path || ${SEPARATOR}))) where u.banned is not true and (u.role='admin' or u.external_pool_access<>'none')`;
 const POOLS = sql`select id from talent_pool where ${ALL} union all
 	select pool_id from (${POOL_MEMBERS}) members where members.user_id=${SCOPE}`;
 const PROFILES = sql`select id from profile_source where
@@ -354,7 +366,7 @@ export const personTouch = pgTable(
 		index("person_touch_person_date").on(t.personId, t.touchedAt, t.id),
 		readPolicy(
 			"person_touch_visible",
-			sql`${ALL} or ${t.personId} in (select person_id from pool_member where pool_id in (select id from visible_pool)) or ${t.personId} in (select person_id from visible_employment)`,
+			sql`${ALL} or ${t.personId} in (select person_id from pool_member where pool_id in (select id from visible_pool)) or (exists(select from auth_user u where u.id=${SCOPE} and (u.role='admin' or u.external_pool_access<>'none')) and ${t.personId} in (select person_id from visible_employment))`,
 		),
 	],
 );
@@ -439,7 +451,7 @@ export const resumeImport = pgTable(
 		),
 		readPolicy(
 			"import_owner_scope",
-			sql`${t.ownerId}=${SCOPE} and ${t.poolId} in (select id from visible_pool)`,
+			sql`${t.ownerId}=${SCOPE} and exists(select from auth_user u where u.id=${SCOPE} and (u.role='admin' or u.external_pool_access='operate')) and ${t.poolId} in (select id from visible_pool)`,
 		),
 	],
 );

@@ -29,6 +29,10 @@ import { toast } from "#/components/ui/toast";
 import { dots } from "#/lib/format";
 import { cn } from "#/lib/utils";
 import { dropMember } from "#/server/talent-functions";
+import { usePoolPermissions } from "./pool-permissions";
+import { ResumeUpload, submitResume } from "./resume-upload";
+import { Button } from "./ui/button";
+import { CopyButton } from "./ui/copy-button";
 
 type Sources = Awaited<
 	ReturnType<typeof import("#/server/resume-files").sourcesFor>
@@ -44,6 +48,12 @@ export function ResumeSources({
 	/** `pane` 对齐工作台右栏带图标小节，`drawer` 对齐数据页抽屉的 `DetailSection`。 */
 	variant?: "pane" | "drawer";
 }) {
+	const { operate } = usePoolPermissions();
+	const [upload, setUpload] = useState(false);
+	const router = useRouter();
+	const pools = items
+		.filter((s) => s.latest)
+		.map((s) => ({ id: s.pool_id, name: s.pool }));
 	if (!items.length) return null;
 	const drawer = variant === "drawer";
 	return (
@@ -64,6 +74,25 @@ export function ResumeSources({
 					{items.length} 份
 				</Text>
 			</h3>
+			{operate && pools[0] && (
+				<div>
+					<Button size="small" onClick={() => setUpload(true)}>
+						上传新版简历
+					</Button>
+					{upload && (
+						<ResumeUpload
+							selected={pools[0]}
+							options={pools}
+							onUpload={submitResume}
+							refreshImports={() => router.invalidate()}
+							afterClose={(complete) => {
+								setUpload(false);
+								if (complete) void router.invalidate();
+							}}
+						/>
+					)}
+				</div>
+			)}
 			<div className="flex flex-col gap-2">
 				{items.map((s) => (
 					<Source key={s.id} personId={personId} s={s} />
@@ -189,6 +218,11 @@ function Source({ s, personId }: { s: Sources[number]; personId: string }) {
 						<span className="inline-flex items-center gap-1.5" key={kind}>
 							<Icon className="text-fg-tertiary" icon={icon} size={14} />
 							<span className="tabular-nums">{text}</span>
+							<CopyButton
+								size="small"
+								content={text}
+								title={`复制${{ phone: "手机号", email: "邮箱", wechat: "微信" }[kind] ?? "联系方式"}`}
+							/>
 						</span>
 					))}
 				</div>

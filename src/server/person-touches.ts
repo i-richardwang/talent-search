@@ -2,25 +2,17 @@ import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { corpusTransaction } from "#/corpus/session";
-import { asReader, type DbExecutor } from "#/db/snapshot";
+import { asReader, type DbExecutor, lockPoolOperator } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { type Touch, touchSchema } from "#/ingestion/touch";
 
-const CONTACTABLE_PEOPLE = `select m.person_id from pool_member m where
+export const CONTACTABLE_PEOPLE = `select m.person_id from pool_member m where
  not exists(select from visible_employment h where h.person_id=m.person_id)`;
 
 const ACTIVE_VIEWER_JOIN =
 	"join auth_user viewer on viewer.id=current_setting('talent.scope',true) and viewer.banned is not true";
-const CAN_EDIT = `(t.author_id=viewer.id or viewer.role='admin') and t.person_id in (${CONTACTABLE_PEOPLE})`;
+const CAN_EDIT = `(viewer.role='admin' or viewer.external_pool_access='operate') and (t.author_id=viewer.id or viewer.role='admin') and t.person_id in (${CONTACTABLE_PEOPLE})`;
 
-// 账号管理先锁账号再改组织范围、角色或停用状态；写入联系时保持同一授权直到提交。
-async function lockAccount(c: PoolClient, user: string) {
-	const active = await c.query(
-		"select id from auth_user where id=$1 and banned is not true for share",
-		[user],
-	);
-	if (!active.rowCount) throw new Error("账号不可用");
-}
 export async function appendTouch(
 	c: PoolClient,
 	user: string,
@@ -28,7 +20,7 @@ export async function appendTouch(
 	input: Touch,
 ) {
 	const t = touchSchema.parse(input);
-	await lockAccount(c, user);
+	await lockPoolOperator(c, user);
 	const visible = await asReader(c, user, () =>
 		c.query(`select 1 from (${CONTACTABLE_PEOPLE}) p where person_id=$1`, [
 			personId,
@@ -50,7 +42,7 @@ export function addTouch(user: string, personId: string, touch: Touch) {
 }
 export function changeTouch(user: string, id: number, input: Touch | null) {
 	return corpusTransaction(async (c) => {
-		await lockAccount(c, user);
+		await lockPoolOperator(c, user);
 		const allowed = await asReader(c, user, () =>
 			c.query(
 				`select t.id from person_touch t ${ACTIVE_VIEWER_JOIN} where t.id=$1 and ${CAN_EDIT}`,

@@ -8,14 +8,14 @@ import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
 import { Empty } from "#/components/ui/empty";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { dots, duration, integer, period } from "#/lib/format";
-import { overseasValue } from "#/search/dimensions";
-import type { PersonProfile, SegmentView } from "#/server/data";
 import {
 	DETAIL_LABEL_WIDTH,
 	DetailDrawer,
 	DetailSection,
-} from "../../-components/detail-drawer";
-import { StatusBadge } from "../../-components/status-badge";
+} from "#/routes/-components/detail-drawer";
+import { StatusBadge } from "#/routes/-components/status-badge";
+import { overseasValue } from "#/search/dimensions";
+import type { PersonProfile, SegmentView } from "#/server/data";
 
 /** 数据页一个人的抽屉，这个人和「没有这个工号」共用，宽度只写这一次。 */
 export function PersonDrawer({

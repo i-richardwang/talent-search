@@ -61,24 +61,28 @@ export function NavContent() {
 						<RecentGroup />
 					</NavGroups>
 				)}
+				{user && user.poolAccess !== "none" && (
+					<nav aria-label="人才经营" className="mt-3">
+						<NavItem
+							active={on("/pools")}
+							icon={FolderOpenIcon}
+							render={
+								<Link
+									search={{
+										page: undefined,
+										poolId: undefined,
+										q: "",
+										tab: undefined,
+									}}
+									to="/pools"
+								/>
+							}
+						>
+							外部人才池
+						</NavItem>
+					</nav>
+				)}
 				<div aria-hidden className="min-h-0 flex-1" />
-				<NavItem
-					active={on("/pools")}
-					icon={FolderOpenIcon}
-					render={
-						<Link
-							search={{
-								page: undefined,
-								poolId: undefined,
-								q: "",
-								tab: undefined,
-							}}
-							to="/pools"
-						/>
-					}
-				>
-					外部人才池
-				</NavItem>
 				<NavItem
 					active={on("/data")}
 					icon={TableIcon}

@@ -1,11 +1,13 @@
 import {
 	createFileRoute,
+	Outlet,
+	redirect,
 	useLocation,
 	useRouter,
 } from "@tanstack/react-router";
+import { submitResume } from "#/components/resume-upload";
 import { toast } from "#/components/ui/toast";
 import {
-	addResume,
 	changePool,
 	loadPoolBoard,
 	poolOrganizations,
@@ -13,12 +15,18 @@ import {
 	submitDecision,
 } from "#/server/talent-functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
+import { useCommit } from "../-lib/commit";
 import { type PoolActions, PoolBoard } from "./-pool-board";
 import { poolSearch } from "./-search";
 
 export const Route = createFileRoute("/pools")({
+	beforeLoad: ({ context }) => {
+		if (!context.user || context.user.poolAccess === "none")
+			throw redirect({ to: "/" });
+	},
 	validateSearch: poolSearch,
 	loaderDeps: ({ search }) => ({
+		...search,
 		pool: search.poolId,
 		q: search.q,
 		tab: search.tab ?? ("members" as const),
@@ -34,7 +42,9 @@ function Page() {
 	const pending = useListPending("/pools");
 	const target = useLocation({
 		select: (location) =>
-			location.pathname === "/pools" ? poolSearch(location.search) : undefined,
+			location.pathname.startsWith("/pools")
+				? poolSearch(location.search)
+				: undefined,
 		structuralSharing: true,
 	});
 	const router = useRouter();
@@ -43,22 +53,23 @@ function Page() {
 	function refreshAfterWrite() {
 		void refresh().catch(() => toast.error("人才池已更新，列表未能刷新"));
 	}
+	const { commit } = useCommit();
 	const actions: PoolActions = {
+		searchPool: async (name) => {
+			if (
+				!(await commit(
+					{ kind: "spec", spec: { conditions: [] } },
+					{ pool: name },
+				))
+			)
+				toast.error("未能开始搜索");
+		},
 		review: (id) => reviewResume({ data: id }),
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });
 			refreshAfterWrite();
 		},
-		upload: async (poolId, file, touch) => {
-			const form = new FormData();
-			form.set("pool", poolId);
-			form.set("file", file);
-			form.set("notes", touch?.notes ?? "");
-			if (touch?.intent) form.set("intent", touch.intent);
-			if (touch?.nextFollowUp) form.set("nextFollowUp", touch.nextFollowUp);
-			if (touch?.touched) form.set("touched", touch.touched);
-			await addResume({ data: form });
-		},
+		upload: submitResume,
 		savePool: async (data) => {
 			await changePool({ data });
 			refreshAfterWrite();
@@ -74,6 +85,7 @@ function Page() {
 				pending={pending}
 				target={target}
 			/>
+			<Outlet />
 		</AdminPage>
 	);
 }

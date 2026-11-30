@@ -1,4 +1,5 @@
 import { createFileRoute, useLoaderData } from "@tanstack/react-router";
+import { loadPoolTodos } from "#/server/talent-functions";
 import { HomeScreen } from "./-components/home-screen";
 import { useCommit } from "./-lib/commit";
 
@@ -9,6 +10,8 @@ import { useCommit } from "./-lib/commit";
 export const Route = createFileRoute("/")({
 	validateSearch: (search: Record<string, unknown>): { mode?: "keyword" } =>
 		search.mode === "keyword" ? { mode: "keyword" } : {},
+	loader: ({ context }) =>
+		context.user?.poolAccess === "operate" ? loadPoolTodos() : null,
 	component: Home,
 });
 
@@ -19,6 +22,7 @@ function Home() {
 	const { mode } = Route.useSearch();
 	return (
 		<HomeScreen
+			todos={Route.useLoaderData()}
 			asked={mode}
 			error={error}
 			onQuery={commit}

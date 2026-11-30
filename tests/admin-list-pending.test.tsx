@@ -49,9 +49,13 @@ const POOLS = [
 	},
 ];
 
-async function renderAt(path: string, element: () => React.ReactNode) {
+async function renderAt(
+	path: string,
+	element: () => React.ReactNode,
+	user = { admin: true, poolAccess: "operate" },
+) {
 	const root = createRootRoute({
-		loader: () => ({ user: { admin: true } }),
+		loader: () => ({ user }),
 	});
 	const page = createRoute({
 		getParentRoute: () => root,
@@ -150,6 +154,41 @@ describe("PoolBoard 等待态渲染", () => {
 		},
 	};
 
+	test("只读账号可打开候选人抽屉，页面隐藏维护操作和作业待办", async () => {
+		const html = await renderAt(
+			"/pools",
+			() => (
+				<PoolBoard
+					board={populatedBoard}
+					actions={NOOP_POOL_ACTIONS}
+					target={poolSearch({ mine: undefined, follow: "week", sort: "name" })}
+				/>
+			),
+			{ admin: false, poolAccess: "read" },
+		);
+		assert.match(html, /href="[^"]*pools\/P1/);
+		assert.match(html, /7 天内跟进/);
+		assert.doesNotMatch(
+			html,
+			/登记联系|上传简历|我的导入记录|管理人才池|我跟进的/,
+		);
+	});
+	test("池筛选的地址只接受支持的值，保留合法的待办条件", () => {
+		const search = poolSearch({
+			all: true,
+			mine: true,
+			pendingOnly: true,
+			follow: "due",
+			intent: "任意",
+			sort: "bogus",
+		});
+		assert.equal(search.all, true);
+		assert.equal(search.mine, true);
+		assert.equal(search.pendingOnly, true);
+		assert.equal(search.follow, "due");
+		assert.equal(search.intent, undefined);
+		assert.equal(search.sort, undefined);
+	});
 	test("空态切 Tab 等待时不卸载空态，也不闪出旧 Tab 的表头和骨架行", async () => {
 		const html = await renderAt("/pools", () => (
 			<PoolBoard

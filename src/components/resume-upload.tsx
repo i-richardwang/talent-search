@@ -14,7 +14,23 @@ import { toast } from "#/components/ui/toast";
 import { Upload } from "#/components/ui/upload";
 import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
 import { orgLabel } from "#/lib/org";
-import type { PoolSummary } from "#/server/talent-pools";
+import { addResume } from "#/server/talent-functions";
+import { Radio, RadioGroup } from "./ui/radio";
+export async function submitResume(
+	poolId: string,
+	file: File,
+	touch: Touch | null,
+) {
+	const form = new FormData();
+	form.set("pool", poolId);
+	form.set("file", file);
+	form.set("notes", touch?.notes ?? "");
+	if (touch?.intent) form.set("intent", touch.intent);
+	if (touch?.nextFollowUp) form.set("nextFollowUp", touch.nextFollowUp);
+	if (touch?.touched) form.set("touched", touch.touched);
+	await addResume({ data: form });
+}
+type UploadPool = { id: string; name: string; org_path?: string | null };
 
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
@@ -25,16 +41,20 @@ type UploadProgress = {
 };
 
 export function ResumeUpload({
-	selected,
+	selected: initial,
+	options,
 	afterClose,
 	onUpload,
 	refreshImports,
 }: {
-	selected: PoolSummary;
+	selected: UploadPool;
+	options?: UploadPool[];
 	afterClose: (complete: boolean) => void;
 	onUpload: (poolId: string, file: File, touch: Touch | null) => Promise<void>;
 	refreshImports: () => Promise<void> | void;
 }) {
+	const [poolId, setPoolId] = useState(initial.id);
+	const selected = options?.find((p) => p.id === poolId) ?? initial;
 	const touchPanel = useId();
 	const [outcome, setOutcome] = useState<"open" | "complete" | "cancelled">(
 		"open",
@@ -109,10 +129,29 @@ export function ResumeUpload({
 				}}
 			>
 				<ModalBody className="flex flex-col gap-5">
-					<Text size="sm" type="secondary">
-						可见范围：
-						{selected.org_path ? orgLabel(selected.org_path) : "所有登录账号"}
-					</Text>
+					{options ? (
+						<Form.Field label="所属人才池">
+							<RadioGroup
+								disabled={uploading}
+								value={selected.id}
+								onChange={setPoolId}
+								className="flex flex-wrap gap-3"
+							>
+								{options.map((p) => (
+									<Radio key={p.id} value={p.id}>
+										{p.name}
+									</Radio>
+								))}
+							</RadioGroup>
+						</Form.Field>
+					) : (
+						<Text size="sm" type="secondary">
+							可见范围：
+							{selected.org_path
+								? orgLabel(selected.org_path)
+								: "所有已开通人才池的账号"}
+						</Text>
+					)}
 
 					<Form.Field
 						desc="支持多选或拖拽 PDF，每份不超过 20 MB、120 页"

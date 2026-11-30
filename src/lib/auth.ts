@@ -1,3 +1,9 @@
+export const POOL_ACCESS = ["none", "read", "operate"] as const;
+export type PoolAccess = (typeof POOL_ACCESS)[number];
+export function poolAccessOf(value: unknown): PoolAccess {
+	if (value === "none" || value === "read" || value === "operate") return value;
+	throw new Error("无效的人才池权限");
+}
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
 export const NAME_MAX = 80;

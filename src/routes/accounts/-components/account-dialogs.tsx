@@ -11,7 +11,12 @@ import { Input } from "#/components/ui/input";
 import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { toast } from "#/components/ui/toast";
-import { NAME_MAX, usernameOf } from "#/lib/auth";
+import {
+	NAME_MAX,
+	type PoolAccess,
+	poolAccessOf,
+	usernameOf,
+} from "#/lib/auth";
 import type { OrgNode } from "#/lib/org";
 import { useOrganizationDirectory } from "#/routes/-lib/organization-directory";
 
@@ -28,15 +33,20 @@ type SubmitAccount = (
 	name: string,
 	admin: boolean,
 	orgs: string[],
+	poolAccess: PoolAccess,
 ) => Promise<boolean>;
 
 /** 交给服务端换掉一个账号的数据范围。 */
-type SubmitScope = (username: string, orgs: string[]) => Promise<void>;
+type SubmitScope = (
+	username: string,
+	orgs: string[],
+	poolAccess: PoolAccess,
+) => Promise<void>;
 
 /** 账号页的对话框在哪一步：填新账号、改一个账号的数据范围，或把一个密码交给管理员。 */
 export type AccountDialog =
 	| { step: "create" }
-	| { step: "scope"; username: string; orgs: string[] }
+	| { step: "scope"; username: string; orgs: string[]; poolAccess: PoolAccess }
 	| { step: "issued"; issued: IssuedPassword };
 
 const TITLES = {
@@ -108,10 +118,13 @@ export function AccountModal({
 				<ScopeForm
 					busy={busy}
 					initial={shown.orgs}
+					initialAccess={shown.poolAccess}
 					onClose={onClose}
 					key={view.session}
 					loadOrgs={loadOrgs}
-					onScope={(orgs) => submit(() => onScope(shown.username, orgs))}
+					onScope={(orgs, access) =>
+						submit(() => onScope(shown.username, orgs, access))
+					}
 					username={shown.username}
 				/>
 			)}
@@ -122,6 +135,51 @@ export function AccountModal({
 	);
 }
 
+function AccessFields({
+	value,
+	onChange,
+	disabled,
+}: {
+	value: PoolAccess;
+	onChange: (v: PoolAccess) => void;
+	disabled: boolean;
+}) {
+	return (
+		<Form.Field
+			label="外部人才池与跟进"
+			desc="管理员始终可维护权限范围内的人才池。"
+		>
+			<div className="flex flex-col gap-2">
+				<div className="flex gap-2">
+					<Button
+						disabled={disabled}
+						size="small"
+						onClick={() => onChange("none")}
+					>
+						纯内部盘点（COE）
+					</Button>
+					<Button
+						disabled={disabled}
+						size="small"
+						onClick={() => onChange("operate")}
+					>
+						招聘 / HRBP
+					</Button>
+				</div>
+				<RadioGroup
+					disabled={disabled}
+					value={value}
+					onChange={(v) => onChange(poolAccessOf(v))}
+					className="flex gap-4"
+				>
+					<Radio value="none">关闭</Radio>
+					<Radio value="read">只读</Radio>
+					<Radio value="operate">可维护</Radio>
+				</RadioGroup>
+			</div>
+		</Form.Field>
+	);
+}
 const SCOPE_DESC = "这个账号能搜到、能看到的人：此刻在这些组织里的员工";
 
 /**
@@ -138,6 +196,7 @@ function NewAccountForm({
 	busy: boolean;
 	loadOrgs: () => Promise<OrgNode[]>;
 }) {
+	const [access, setAccess] = useState<PoolAccess>("operate");
 	const [orgs, setOrgs] = useState<string[]>([]);
 	const { picker } = useOrganizationDirectory(loadOrgs);
 
@@ -156,7 +215,15 @@ function NewAccountForm({
 					return void toast.error("选好这个账号的数据范围再建");
 				try {
 					const name = String(fields.name ?? "").trim();
-					if (!(await onCreate(username, name, fields.role === "admin", orgs)))
+					if (
+						!(await onCreate(
+							username,
+							name,
+							fields.role === "admin",
+							orgs,
+							access,
+						))
+					)
 						toast.error(`用户名 ${username} 已被占用，换一个再建`);
 				} catch {
 					toast.error("账号没有建成，请稍后重试");
@@ -200,6 +267,7 @@ function NewAccountForm({
 						<Radio value="admin">管理员</Radio>
 					</RadioGroup>
 				</Form.Field>
+				<AccessFields value={access} onChange={setAccess} disabled={busy} />
 				<Form.Field desc={SCOPE_DESC} label="数据范围">
 					<OrgPicker
 						disabled={busy}
@@ -225,6 +293,7 @@ function NewAccountForm({
 function ScopeForm({
 	username,
 	initial,
+	initialAccess,
 	loadOrgs,
 	onScope,
 	onClose,
@@ -232,16 +301,19 @@ function ScopeForm({
 }: {
 	username: string;
 	initial: string[];
+	initialAccess: PoolAccess;
 	loadOrgs: () => Promise<OrgNode[]>;
-	onScope: (orgs: string[]) => Promise<void>;
+	onScope: (orgs: string[], poolAccess: PoolAccess) => Promise<void>;
 	onClose: () => void;
 	busy: boolean;
 }) {
+	const [access, setAccess] = useState(initialAccess);
 	const [orgs, setOrgs] = useState(initial);
 	const { picker } = useOrganizationDirectory(loadOrgs);
 	return (
 		<>
 			<ModalBody className="flex flex-col gap-4">
+				<AccessFields value={access} onChange={setAccess} disabled={busy} />
 				<p className="text-fg-secondary text-sm">
 					{username} {SCOPE_DESC}。改完对方下一次搜索、打开详情就按新的范围。
 				</p>
@@ -262,7 +334,7 @@ function ScopeForm({
 					onClick={async () => {
 						if (busy || orgs.length === 0) return;
 						try {
-							await onScope(orgs);
+							await onScope(orgs, access);
 							onClose();
 						} catch {
 							toast.error("数据范围没有改成，请稍后重试");

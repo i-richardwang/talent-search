@@ -3,6 +3,7 @@ import {
 	useNavigate,
 	useRouterState,
 } from "@tanstack/react-router";
+import { PersonRecord } from "#/components/person-drawer";
 import { ACCESS_ACTIONS, type AuditAction } from "#/lib/audit";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { selectTalentPool } from "#/lib/talent-pool";
@@ -11,7 +12,6 @@ import { AccountTable } from "#/routes/accounts/-components/account-table";
 import { AuditTable } from "#/routes/audit/-components/audit-table";
 import { AuditPeopleDrawer } from "#/routes/audit/-components/people-drawer";
 import { PeopleTable } from "#/routes/data/-components/people-table";
-import { PersonRecord } from "#/routes/data/-components/person-drawer";
 import { PoolBoard, type ReviewPayload } from "#/routes/pools/-pool-board";
 import { poolSearch } from "#/routes/pools/-search";
 import { RunLogDrawer } from "#/routes/tasks/-components/run-log";

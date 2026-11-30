@@ -34,6 +34,7 @@ import {
 } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
 import { toast } from "#/components/ui/toast";
+import type { PoolAccess } from "#/lib/auth";
 import { dots } from "#/lib/format";
 import { type OrgNode, orgName } from "#/lib/org";
 import type { TablePage } from "#/lib/paging";
@@ -56,9 +57,14 @@ export type AccountActions = {
 		name: string,
 		admin: boolean,
 		orgs: string[],
+		poolAccess: PoolAccess,
 	) => Promise<string | null>;
 	reset: (username: string) => Promise<string>;
-	setScope: (username: string, orgs: string[]) => Promise<void>;
+	setScope: (
+		username: string,
+		orgs: string[],
+		poolAccess: PoolAccess,
+	) => Promise<void>;
 	orgs: () => Promise<OrgNode[]>;
 	setAdmin: (username: string, admin: boolean) => Promise<void>;
 	setDisabled: (username: string, disabled: boolean) => Promise<void>;
@@ -222,6 +228,7 @@ export function AccountTable({
 							<TableRow>
 								<TableHead className="w-1/2">账号</TableHead>
 								<TableHead className="w-1/2">数据范围</TableHead>
+								<TableHead>外部人才池</TableHead>
 								<TableHead>角色</TableHead>
 								<TableHead>
 									<span className="sr-only">操作</span>
@@ -243,6 +250,16 @@ export function AccountTable({
 									<TableCell cellLabel="数据范围">
 										<ScopeCell account={account} />
 									</TableCell>
+									<TableCell
+										cellLabel="外部人才池"
+										className="whitespace-nowrap"
+									>
+										{account.admin || account.poolAccess === "operate"
+											? "可维护"
+											: account.poolAccess === "read"
+												? "只读"
+												: "关闭"}
+									</TableCell>
 									<TableCell cellLabel="角色" className="whitespace-nowrap">
 										{account.admin ? "管理员" : "普通用户"}
 									</TableCell>
@@ -258,6 +275,7 @@ export function AccountTable({
 												onScope={() =>
 													setDialog({
 														orgs: account.orgs,
+														poolAccess: account.poolAccess,
 														step: "scope",
 														username: account.username,
 													})
@@ -274,8 +292,14 @@ export function AccountTable({
 			<AccountModal
 				dialog={dialog}
 				onClose={() => setDialog(null)}
-				onCreate={async (username, name, admin, orgs) => {
-					const password = await actions.create(username, name, admin, orgs);
+				onCreate={async (username, name, admin, orgs, poolAccess) => {
+					const password = await actions.create(
+						username,
+						name,
+						admin,
+						orgs,
+						poolAccess,
+					);
 					if (password === null) return false;
 					setDialog({
 						issued: { kind: "created", password, username },

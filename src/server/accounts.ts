@@ -29,6 +29,8 @@ import {
 	NAME_MAX,
 	PASSWORD_MAX,
 	PASSWORD_MIN,
+	type PoolAccess,
+	poolAccessOf,
 	usernameOf,
 } from "#/lib/auth";
 import { type OrgNode, orgsOf, orgTree, within } from "#/lib/org";
@@ -46,9 +48,11 @@ type AccountChange =
 			orgs: string[];
 			name?: string;
 			role?: string;
+			poolAccess?: string;
 	  }
 	| { action: "set-scope"; username: string; orgs: string[] }
 	| { action: "reset-password"; username: string; password: string }
+	| { action: "set-pool-access"; username: string; poolAccess: string }
 	| { action: "set-role"; username: string; role: string }
 	| { action: "disable" | "enable"; username: string };
 
@@ -96,6 +100,7 @@ type NewAccount = {
 	username: string;
 	name: string;
 	role: Role;
+	poolAccess: PoolAccess;
 	/** 已经取过哈希 */
 	password: string;
 	/** 已经规范化（`checkedOrgs`） */
@@ -142,6 +147,7 @@ async function insertAccount(tx: Tx, account: NewAccount) {
 			email: `${id}@users.invalid`,
 			name,
 			role: account.role,
+			externalPoolAccess: account.poolAccess,
 			username: account.username,
 		})
 		.onConflictDoNothing({ target: authUser.username })
@@ -218,6 +224,7 @@ export async function manageAccount(change: AccountChange): Promise<string> {
 			const account = {
 				username,
 				name: change.name ?? "",
+				poolAccess: poolAccessOf(change.poolAccess ?? "operate"),
 				role: roleOf(change.role ?? "user"),
 				password: await hashed(change.password),
 				orgs: checkedOrgs(change.orgs),
@@ -236,6 +243,16 @@ export async function manageAccount(change: AccountChange): Promise<string> {
 		case "set-role": {
 			const role = roleOf(change.role);
 			await withAccount(username, (tx, userId) => setRole(tx, userId, role));
+			break;
+		}
+		case "set-pool-access": {
+			const externalPoolAccess = poolAccessOf(change.poolAccess);
+			await withAccount(username, async (tx, id) => {
+				await tx
+					.update(authUser)
+					.set({ externalPoolAccess })
+					.where(eq(authUser.id, id));
+			});
 			break;
 		}
 		case "set-scope": {
@@ -308,12 +325,14 @@ export async function createUser(
 	name: string,
 	admin: boolean,
 	orgs: readonly string[],
+	poolAccess: PoolAccess = "operate",
 ): Promise<string | null> {
 	const password = generatedPassword();
 	const account = {
 		username: checkedUsername(username),
 		name,
 		role: roleFor(admin),
+		poolAccess,
 		password: await hashPassword(password),
 		orgs: checkedOrgs(orgs),
 	};
@@ -365,12 +384,18 @@ export async function setUserScope(
 	adminId: string,
 	username: string,
 	orgs: readonly string[],
+	poolAccess?: PoolAccess,
 ) {
 	const checked = checkedOrgs(orgs);
 	await onTree(checked);
-	await changeUser(adminId, username, "set-scope", (tx, userId) =>
-		setScope(tx, userId, checked),
-	);
+	await changeUser(adminId, username, "set-scope", async (tx, userId) => {
+		await setScope(tx, userId, checked);
+		if (poolAccess)
+			await tx
+				.update(authUser)
+				.set({ externalPoolAccess: poolAccess })
+				.where(eq(authUser.id, userId));
+	});
 }
 
 /** 账号页停用或恢复别人的账号。 */
@@ -388,6 +413,7 @@ export async function setUserDisabled(
 }
 
 export type AccountRow = {
+	poolAccess: PoolAccess;
 	username: string;
 	name: string;
 	admin: boolean;
@@ -416,11 +442,12 @@ export async function listAccounts(
 			username: string;
 			name: string;
 			role: string | null;
+			external_pool_access: PoolAccess;
 			banned: boolean | null;
 			orgs: string[];
 			people: number;
 		}>(
-			`select u.username, u.name, u.role, u.banned,
+			`select u.username, u.name, u.role,u.external_pool_access, u.banned,
 				array(select org_path from account_scope s
 					where s.user_id = u.id order by org_path) as orgs,
 				(select count(*)::int from scope_member m where m.user_id = u.id) as people
@@ -435,6 +462,7 @@ export async function listAccounts(
 				username: row.username,
 				name: row.name,
 				admin: isAdmin(row.role),
+				poolAccess: row.external_pool_access,
 				disabled: row.banned === true,
 				orgs: row.orgs,
 				people: row.people,

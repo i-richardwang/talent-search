@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/ingestion/resume";
-import { answerResume, ORG, OWNER, openSearch, seed, setup } from "./fixture";
+import {
+	answerChat,
+	answerResume,
+	ORG,
+	OWNER,
+	openSearch,
+	seed,
+	setup,
+} from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
 const dir = await mkdtemp(join(tmpdir(), "talent-pdf-"));
@@ -1641,6 +1649,144 @@ test("人才池搜索按全池过滤和分页，按字面匹配通配符并保�
 	assert.ok(
 		imports.list.table.rows.every((row) => row.filename.includes("%_")),
 	);
+});
+
+test("模块权限约束资料读取、加池、联系草稿与跨池待办", async () => {
+	const actor = "workbench-operator",
+		source = "workbench-source",
+		target = "workbench-target";
+	await pool.query(
+		"insert into auth_user(id,name,email,username) values($1,$1,$2,$1)",
+		[actor, `${actor}@example.invalid`],
+	);
+	await pool.query("insert into talent_pool(id,name) values($1,$1),($2,$2)", [
+		source,
+		target,
+	]);
+	const empty = { email: "", phone: "", wechat: "" };
+	const a = await ingest(
+		"workbench A",
+		{ ...draft, name: "合成工作台甲", contacts: empty },
+		source,
+		actor,
+	);
+	const b = await ingest(
+		"workbench B",
+		{ ...draft, name: "合成工作台乙", contacts: empty },
+		source,
+		actor,
+	);
+	assert.ok(a.person_id && b.person_id);
+	const person = a.person_id;
+	const basic = { pool: source, tab: "members" as const, page: 1 };
+	const day = (
+		await pool.query<{ day: string }>("select current_date::text as day")
+	).rows[0]?.day;
+	assert.ok(day);
+	await touchStore.addTouch(actor, person, {
+		touched: "2020-01-01",
+		nextFollowUp: day,
+		notes: "约定回访",
+		intent: "推进中",
+	});
+	await touchStore.addTouch(OWNER, person, { touched: day, notes: "补充沟通" });
+	await touchStore.addTouch(OWNER, b.person_id, {
+		touched: "2020-01-01",
+		nextFollowUp: "2020-01-02",
+		notes: "合成回访",
+	});
+	const added = await pools.joinPool(actor, target, [person, person]);
+	assert.deepEqual(added, { added: 1, existing: 0, skipped: 0 });
+	assert.equal((await pools.joinPool(actor, target, [person])).existing, 1);
+	assert.equal((await visibleSources(actor, person)).length, 2);
+	assert.equal(
+		(
+			await pools.poolBoard(actor, {
+				...basic,
+				all: true,
+				mine: true,
+				follow: "due",
+				intent: "推进中",
+			})
+		).list.table.total,
+		1,
+	);
+	assert.deepEqual(
+		(
+			await pools.poolBoard(actor, { ...basic, sort: "follow" })
+		).list.table.rows.map((row) => "personId" in row && row.personId),
+		[b.person_id, person],
+	);
+	assert.deepEqual(
+		(
+			await pools.poolBoard(actor, { ...basic, sort: "recent" })
+		).list.table.rows.map((row) => "personId" in row && row.personId),
+		[person, b.person_id],
+	);
+	await pool.query(
+		"insert into resume_import(pool_id,owner_id,filename,status) values($1,$2,'合成一.pdf','review'),($1,$2,'合成二.pdf','failed'),($1,$3,'合成三.pdf','failed')",
+		[source, actor, OWNER],
+	);
+	assert.deepEqual(await pools.poolTodos(actor), { follow: 1, imports: 2 });
+	const { assistTouch } = await import("#/server/touch-assist");
+	const input = { person, today: "2026-11-30", text: "下周三再聊" };
+	const expected = {
+		touched: input.today,
+		intent: null,
+		nextFollowUp: "2026-12-09",
+		notes: "约定下周三再聊",
+	};
+	const chats: string[] = [];
+	const reset = answerChat((_system, prompt) => {
+		chats.push(prompt);
+		return expected;
+	});
+	try {
+		assert.deepEqual(await assistTouch(actor, input), expected);
+		assert.deepEqual(JSON.parse(chats[0] ?? ""), {
+			today: input.today,
+			calendar: { nextMonday: "2026-12-07", nextMonthMiddle: "2026-12-15" },
+			text: input.text,
+		});
+	} finally {
+		reset();
+	}
+	assert.equal((await visibleTouches(actor, person)).length, 2);
+	const invalid = answerChat(() => ({ ...expected, intent: "无效档位" }));
+	try {
+		await assert.rejects(assistTouch(actor, input), /有效联系记录/);
+	} finally {
+		invalid();
+	}
+	const setAccess = (v: string) =>
+		pool.query("update auth_user set external_pool_access=$2 where id=$1", [
+			actor,
+			v,
+		]);
+	await setAccess("read");
+	assert.equal((await visibleSources(actor, person)).length, 2);
+	assert.ok((await visibleTouches(actor, person)).every((t) => !t.canEdit));
+	assert.equal(await pools.poolTodos(actor), null);
+	await assert.rejects(pools.poolBoard(actor, { ...basic, tab: "imports" }));
+	await assert.rejects(touchStore.addTouch(actor, person, expected));
+	await assert.rejects(pools.joinPool(actor, target, [b.person_id]));
+	await assert.rejects(pools.removeMember(actor, target, person));
+	await assert.rejects(assistTouch(actor, input));
+	await assert.rejects(
+		api.uploadResume(actor, source, "合成.pdf", pdf("blocked")),
+	);
+	await setAccess("none");
+	await assert.rejects(pools.poolBoard(actor, basic));
+	assert.deepEqual(await visibleSources(actor, person), []);
+	assert.deepEqual(await visibleTouches(actor, person), []);
+	assert.deepEqual(await pools.listPoolOptions(actor), []);
+	const { personData } = await import("#/server/data");
+	assert.equal(await personData({ account: actor }, person), null);
+	await setAccess("operate");
+	await pools.removeMember(actor, source, person);
+	const profile = await personData({ account: actor }, person);
+	assert.ok(profile?.segments.length);
+	assert.deepEqual(profile.person.pools, ["workbench-target"]);
 });
 
 test("进行中导入按池和账号判断，独立于当前搜索", async () => {

@@ -41,16 +41,16 @@ function Accounts() {
 	const { self } = Route.useRouteContext();
 	const router = useRouter();
 	const actions: AccountActions = {
-		create: async (username, name, admin, orgs) => {
+		create: async (username, name, admin, orgs, poolAccess) => {
 			const password = await createAccount({
-				data: { admin, name, orgs, username },
+				data: { admin, name, orgs, username, poolAccess },
 			});
 			if (password !== null) await router.invalidate();
 			return password;
 		},
 		reset: (username) => resetPassword({ data: { username } }),
-		setScope: async (username, orgs) => {
-			await setAccountScope({ data: { orgs, username } });
+		setScope: async (username, orgs, poolAccess) => {
+			await setAccountScope({ data: { orgs, username, poolAccess } });
 			await router.invalidate();
 		},
 		orgs: () => organizationTree(),

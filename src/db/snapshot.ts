@@ -195,7 +195,15 @@ export async function withCorpusSnapshot<T>(
 	);
 }
 
+export async function lockPoolOperator(c: PoolClient, user: string) {
+	const allowed = await c.query(
+		"select id from auth_user where id=$1 and banned is not true and (role='admin' or external_pool_access='operate') for share",
+		[user],
+	);
+	if (!allowed.rowCount) throw new Error("需要人才池维护权限");
+}
 export async function authorizedPool(c: PoolClient, user: string, id: string) {
+	await lockPoolOperator(c, user);
 	const ok = await asReader(c, user, () =>
 		c.query("select id from talent_pool where id=$1", [id]),
 	);

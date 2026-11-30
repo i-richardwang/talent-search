@@ -2,12 +2,15 @@ import { DescriptionsItem } from "#/components/ui/descriptions";
 import { Tag } from "#/components/ui/tag";
 import { dots } from "#/lib/format";
 import type { PersonDetail } from "#/search/result";
+import { AddToPool } from "./add-to-pool";
+import { usePoolPermissions } from "./pool-permissions";
 
 export function ExternalProfile({
 	person,
 }: {
 	person: PersonDetail["person"];
 }) {
+	const { operate } = usePoolPermissions();
 	return (
 		<>
 			<DescriptionsItem label="最近公司">
@@ -44,6 +47,9 @@ export function ExternalProfile({
 					</span>
 				) : (
 					"—"
+				)}
+				{operate && (
+					<AddToPool people={[person.personId]} memberships={person.pools} />
 				)}
 			</DescriptionsItem>
 			<DescriptionsItem label="学历">

@@ -53,9 +53,33 @@ export function reviewModel(): string {
 	return process.env.REVIEW_MODEL?.trim() || extractModel();
 }
 
-type ChatEndpoint = "extract" | "align" | "resume";
+function touchEndpoint() {
+	const dedicated = process.env.TOUCH_BASE_URL?.trim();
+	return {
+		baseURL: dedicated || process.env.LLM_BASE_URL,
+		apiKey: dedicated ? process.env.TOUCH_API_KEY : process.env.LLM_API_KEY,
+		model: process.env.TOUCH_MODEL?.trim() || process.env.LLM_MODEL,
+	};
+}
+export function touchAssistConfigured() {
+	const { baseURL, model } = touchEndpoint();
+	return Boolean(baseURL && model);
+}
+export async function touchCompletion(instructions: string, prompt: string) {
+	const { text } = await generateText({
+		model: getModel(touchEndpoint().model ?? "", "touch"),
+		instructions,
+		prompt,
+		temperature: 0,
+		maxRetries: 0,
+		timeout: TIMEOUT_MS,
+	});
+	return text;
+}
+type ChatEndpoint = "touch" | "extract" | "align" | "resume";
 
 function settings(endpoint: ChatEndpoint) {
+	if (endpoint === "touch") return touchEndpoint();
 	if (endpoint === "resume")
 		return {
 			baseURL: process.env.RESUME_BASE_URL?.trim(),
@@ -79,7 +103,9 @@ function getModel(model: string, endpoint: ChatEndpoint) {
 		...(apiKey && { apiKey }),
 		// 每一次请求各自超时、各自重试（见 `endpoint.ts`）
 		fetch: endpointPolicy({ timeoutMs: TIMEOUT_MS, retries: RETRIES }),
-		...(endpoint === "resume" ? {} : thinkingSwitch(ENABLE_THINKING)),
+		...(endpoint === "resume" || endpoint === "touch"
+			? {}
+			: thinkingSwitch(ENABLE_THINKING)),
 	})(model);
 }
 

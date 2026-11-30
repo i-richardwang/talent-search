@@ -44,6 +44,16 @@ function createAuth() {
 				verification: authVerification,
 			},
 		}),
+		user: {
+			additionalFields: {
+				externalPoolAccess: {
+					type: "string",
+					input: false,
+					required: true,
+					defaultValue: "operate",
+				},
+			},
+		},
 		emailAndPassword: {
 			enabled: true,
 			disableSignUp: true,

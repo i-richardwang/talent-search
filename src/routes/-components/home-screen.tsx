@@ -29,9 +29,11 @@ import { ZeroState } from "./zero-state";
 export function HomeScreen({
 	understanding,
 	asked,
+	todos,
 	error,
 	onQuery,
 }: {
+	todos?: { follow: number; imports: number } | null;
 	understanding: boolean;
 	asked: "keyword" | undefined;
 	error: string | null;
@@ -50,6 +52,44 @@ export function HomeScreen({
 					input={parts.input}
 					title="想找什么样的人？"
 				>
+					{todos && (todos.follow > 0 || todos.imports > 0) && (
+						<nav
+							aria-label="我的待办"
+							className="flex gap-4 text-sm text-fg-secondary"
+						>
+							{todos.follow > 0 && (
+								<Link
+									to="/pools"
+									search={{
+										all: true,
+										mine: true,
+										follow: "due",
+										page: undefined,
+										poolId: undefined,
+										tab: undefined,
+										q: "",
+									}}
+								>
+									待跟进 {todos.follow} 人
+								</Link>
+							)}
+							{todos.imports > 0 && (
+								<Link
+									to="/pools"
+									search={{
+										all: true,
+										pendingOnly: true,
+										tab: "imports",
+										page: undefined,
+										poolId: undefined,
+										q: "",
+									}}
+								>
+									待确认简历 {todos.imports} 份
+								</Link>
+							)}
+						</nav>
+					)}
 					{recent === null || recent.total > 0 ? (
 						<RecentBlock />
 					) : (

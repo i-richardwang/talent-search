@@ -6,7 +6,8 @@ import { listAccounts, manageAccount } from "../src/server/accounts";
 
 const USAGE = `用法：
   bun run auth:user list
-  bun run auth:user create --username 用户名 --org 组织 [--org 组织…] [--name 显示名称] [--role user|admin]
+  bun run auth:user create --username 用户名 --org 组织 [--org 组织…] [--name 显示名称] [--role user|admin] [--pool-access none|read|operate]
+  bun run auth:user set-pool-access --username 用户名 --pool-access none|read|operate
   bun run auth:user set-scope --username 用户名 --org 组织 [--org 组织…]
   bun run auth:user reset-password --username 用户名
   bun run auth:user set-role --username 用户名 --role user|admin
@@ -21,6 +22,7 @@ const { values, positionals } = parseArgs({
 	options: {
 		username: { type: "string" },
 		name: { type: "string" },
+		"pool-access": { type: "string" },
 		role: { type: "string" },
 		org: { type: "string", multiple: true },
 	},
@@ -88,6 +90,7 @@ async function run(): Promise<string> {
 							account.username,
 							account.name,
 							account.admin ? "管理员" : "普通用户",
+							account.admin ? "operate" : account.poolAccess,
 							account.orgs.join("、") || "没有数据范围",
 							account.disabled ? "已停用" : "",
 						]
@@ -105,6 +108,7 @@ async function run(): Promise<string> {
 				name,
 				role,
 				orgs: org,
+				poolAccess: values["pool-access"],
 			};
 			const password = await askPassword();
 			return `已创建账号：${await manageAccount({ ...account, password })}`;
@@ -115,6 +119,13 @@ async function run(): Promise<string> {
 			const password = await askPassword();
 			return `已重置密码并撤销全部登录：${await manageAccount({ ...account, password })}`;
 		}
+		case "set-pool-access":
+			takes("username", "pool-access");
+			return manageAccount({
+				action,
+				username: need(username),
+				poolAccess: need(values["pool-access"]),
+			});
 		case "set-role":
 			takes("role", "username");
 			return `已修改角色：${await manageAccount({
