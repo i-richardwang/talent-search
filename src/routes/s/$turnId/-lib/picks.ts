@@ -12,21 +12,9 @@ import { evidenceText } from "./evidence";
  * 选中待导出的一个人：名单上那一行的快照。改筛选后被筛掉的人仍算选中，导出的就是选中的这些
  * 人，留着他最后一次在名单上的样子；还在名单上的，名单更新时快照跟着换成新的那一行。
  */
-export type Pick = {
-	empId: string | null;
-	accessKey: string;
-	talentType: string;
-	recentCompany: string;
-	personId: string;
-	name: string;
-	dept: string | null;
-	title: string | null;
-	level: string | null;
-	/** 在这份名单里排第几，导出时写成一列。 */
-	rank: number;
-	/** 每条主张一格，和 `SearchOutcome.claims` 同序；没命中的是 null。 */
-	evidence: (string | null)[];
-};
+export type { ExportRow as Pick } from "#/lib/export";
+
+import type { ExportRow as Pick } from "#/lib/export";
 
 /** 名单上的一项：渲染需要的数据和选中需要的数据出自同一次推导。 */
 type Row = {
@@ -164,6 +152,9 @@ function rowOf(
 			accessKey: e.accessKey,
 			talentType: e.talentType,
 			recentCompany: e.recentCompany,
+			intent: e.touchIntent,
+			touched: e.lastTouchedAt,
+			follow: e.nextFollowUpAt,
 			personId: e.personId,
 			evidence: lines.map(({ found }) =>
 				found ? evidenceText(found.evidence, found.basis) : null,

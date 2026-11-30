@@ -18,11 +18,13 @@ import { search, suggest } from "#/search/search";
 import { RESULT_MAX } from "#/search/weights";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { administrator, authenticated } from "./auth-functions";
-import { canExport, listPeople, personData, personDetail } from "./data";
+import { listPeople, personData, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
+import { recordExport } from "./export";
 import { type JobKind, requestManualJob } from "./jobs";
 import { understandingConfigured } from "./llm";
 import { reviewJudge } from "./review";
+import { personLists } from "./sourcing-lists";
 import {
 	taskLog as runLog,
 	setAutomaticDerive,
@@ -92,7 +94,10 @@ async function viewed<T extends { person: { personId: string } }>(
 		userId: viewer.id,
 		personIds: [detail.person.personId],
 	});
-	return detail;
+	return {
+		...detail,
+		lists: await personLists(viewer.id, detail.person.personId),
+	};
 }
 
 /** 单人详情的显示属性与经历时间线。 */
@@ -213,15 +218,7 @@ export const logExport = createServerFn({ method: "POST" })
 			.min(1)
 			.max(EXPORT_MAX),
 	)
-	.handler(async ({ data, context }) => {
-		if (!(await canExport({ account: context.viewer.id }, data)))
-			throw new Error("导出的名单无效");
-		await recordPeople(pool, {
-			action: "export",
-			userId: context.viewer.id,
-			personIds: data.map((p) => p.personId),
-		});
-	});
+	.handler(({ data, context }) => recordExport(context.viewer.id, data));
 
 /** 审计页的表：按账号、被查看或导出的人、搜索的内容找，一页一页地给。 */
 export const auditList = createServerFn({ method: "GET" })

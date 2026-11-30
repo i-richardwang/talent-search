@@ -52,6 +52,7 @@ export function ResultList({
 	spec,
 	mode,
 	turnId,
+	root,
 	onChange,
 	onReviseQuery,
 	onEditQuery,
@@ -72,6 +73,7 @@ export function ResultList({
 	/** 这次搜索是对话还是关键词：空态的下一步说法不一样。 */
 	mode: SearchMode;
 	turnId: string;
+	root?: string;
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
 	/** 光标进输入框，对话的输入框换上示范说法；没有地方可写时不给。 */
@@ -233,6 +235,7 @@ export function ResultList({
 		>
 			{content}
 			<PickDock
+				root={root}
 				loading={growing}
 				names={claims.map((claim) => claim.label)}
 				onAll={onAll}

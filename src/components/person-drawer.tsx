@@ -5,6 +5,7 @@ import {
 	DetailSection,
 } from "#/components/detail-drawer";
 import { ExternalProfile } from "#/components/external-profile";
+import { PersonLists } from "#/components/person-lists";
 import { PersonTouches } from "#/components/person-touches";
 import { ResumeSources } from "#/components/resume-sources";
 import { StatusBadge } from "#/components/status-badge";
@@ -47,6 +48,7 @@ export function PersonDrawer({
 
 /** 一个人的档案和他名下的每一段：登记的字段和解析出的结果并排。 */
 export function PersonRecord({
+	lists,
 	person,
 	sources = [],
 	touches = [],
@@ -54,6 +56,7 @@ export function PersonRecord({
 	close,
 }: {
 	person: PersonProfile;
+	lists?: Parameters<typeof PersonLists>[0]["data"];
 	touches?: Parameters<typeof PersonTouches>[0]["items"];
 	sources?: Parameters<typeof ResumeSources>[0]["items"];
 	segments: SegmentView[];
@@ -104,6 +107,7 @@ export function PersonRecord({
 				</>
 			}
 		>
+			<PersonLists data={lists} person={person.personId} />
 			<PersonTouches
 				items={touches}
 				key={person.personId}

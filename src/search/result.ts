@@ -36,6 +36,7 @@ export type ResultPerson = Pick<
 	| "talentType"
 	| "touchIntent"
 	| "lastTouchedAt"
+	| "nextFollowUpAt"
 	| "recentCompany"
 	| "recentTitle"
 	| "accessKey"

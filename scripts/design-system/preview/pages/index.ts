@@ -73,6 +73,7 @@ import { CareerBarPage } from "./product/career-bar";
 import { EvidencePage } from "./product/evidence";
 import { OrgPickerPage } from "./product/org-picker";
 import { ResultListPage } from "./product/result-list";
+import { SourcingListsPage } from "./product/sourcing-lists";
 import { StatusBadgePage } from "./product/status-badge";
 import { TalentPoolPage } from "./product/talent-pool";
 import { ThreadPage } from "./product/thread";
@@ -152,6 +153,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"product/status-badge": StatusBadgePage,
 	"product/org-picker": OrgPickerPage,
 	"product/talent-pool": TalentPoolPage,
+	"product/sourcing-lists": SourcingListsPage,
 	"layouts/login": LoginPage,
 	"layouts/home": HomePage,
 	"layouts/workspace": WorkspacePage,

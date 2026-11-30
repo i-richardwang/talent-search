@@ -9,8 +9,8 @@
 
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
-import { db } from "#/db";
-import { type DbExecutor, type Scope, withCorpusSnapshot } from "#/db/snapshot";
+
+import type { DbExecutor } from "#/db/snapshot";
 import type { Seek } from "./query";
 
 /** 一条「做过什么」捞到的说法，或者它为什么找不了。 */
@@ -36,6 +36,7 @@ function regexProblem(error: unknown): string | null {
 export async function matching<T>(
 	store: DbExecutor,
 	run: () => Promise<T>,
+	subject = "正则",
 ): Promise<{ value: T } | { problem: string }> {
 	await store.execute(sql.raw("savepoint matching"));
 	try {
@@ -46,7 +47,7 @@ export async function matching<T>(
 	} catch (error) {
 		const problem = regexProblem(error);
 		if (problem === null) throw error;
-		return { problem: `正则${problem}` };
+		return { problem: `${subject}${problem}` };
 	} finally {
 		await store.execute(sql.raw("rollback to savepoint matching"));
 		await store.execute(sql.raw("release savepoint matching"));
@@ -78,32 +79,26 @@ async function matchPhrases(
 		: { phraseIds: result.value.rows.map((row) => row.id) };
 }
 
-/** 一条「做过什么」里哪条正则写不对。在进快照前查，原因里说得出是哪一条。 */
-async function patternProblem(seek: Seek): Promise<string | null> {
-	for (const pattern of seek.patterns)
-		try {
-			await db.execute(sql`select '' ~* ${pattern}`);
-		} catch (error) {
-			const problem = regexProblem(error);
-			if (problem === null) throw error;
-			return `正则「${pattern}」${problem}`;
-		}
-	return null;
-}
-
-/** 在替 `scope` 读的同一语料快照里给出每条「做过什么」捞到的说法，再交给 `use` 取数。结果按 `seeks` 的下标。 */
-export async function withMatchedPhrases<T>(
-	scope: Scope,
+/** 同一快照内检验正则并取每条经历条件的候选说法。空语料也能报告无效正则。 */
+export async function matchedPhrasesIn(
+	store: DbExecutor,
 	seeks: readonly Seek[],
-	use: (store: DbExecutor, matched: MatchedPhrases[]) => Promise<T>,
-): Promise<T> {
-	const problems = await Promise.all(seeks.map(patternProblem));
-	return withCorpusSnapshot(scope, async (store) => {
-		const matched: MatchedPhrases[] = [];
-		for (const [i, seek] of seeks.entries()) {
-			const problem = problems[i];
-			matched.push(problem ? { problem } : await matchPhrases(store, seek));
+) {
+	const result: MatchedPhrases[] = [];
+	for (const seek of seeks) {
+		let problem: string | undefined;
+		for (const pattern of seek.patterns) {
+			const checked = await matching(
+				store,
+				() => store.execute(sql`select '' ~* ${pattern}`),
+				`正则「${pattern}」`,
+			);
+			if ("problem" in checked) {
+				problem = checked.problem;
+				break;
+			}
 		}
-		return use(store, matched);
-	});
+		result.push(problem ? { problem } : await matchPhrases(store, seek));
+	}
+	return result;
 }

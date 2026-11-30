@@ -3,6 +3,7 @@ import {
 	ActivityIcon,
 	EllipsisIcon,
 	FolderOpenIcon,
+	ListIcon,
 	ShieldCheckIcon,
 	SquarePenIcon,
 	TableIcon,
@@ -31,7 +32,15 @@ export function NavContent() {
 	const control = useNavControl();
 	const matchRoute = useMatchRoute();
 	const on = (
-		to: "/" | "/pools" | "/data" | "/terms" | "/tasks" | "/audit" | "/accounts",
+		to:
+			| "/"
+			| "/lists"
+			| "/pools"
+			| "/data"
+			| "/terms"
+			| "/tasks"
+			| "/audit"
+			| "/accounts",
 	) => Boolean(matchRoute({ to, fuzzy: to !== "/" }));
 	const folded = control?.prefs.folded ?? [];
 	return (
@@ -60,6 +69,15 @@ export function NavContent() {
 					>
 						<RecentGroup />
 					</NavGroups>
+				)}
+				{user && (
+					<NavItem
+						active={on("/lists")}
+						icon={ListIcon}
+						render={<Link to="/lists" />}
+					>
+						寻访清单
+					</NavItem>
 				)}
 				{user && user.poolAccess !== "none" && (
 					<nav aria-label="人才经营" className="mt-3">

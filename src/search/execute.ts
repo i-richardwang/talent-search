@@ -27,7 +27,7 @@
 import "@tanstack/react-start/server-only";
 import { inArray, type SQL, sql } from "drizzle-orm";
 import { experience, personCard } from "#/db/schema";
-import { chainScope, type DbExecutor } from "#/db/snapshot";
+import { chainScope, type DbExecutor, withCorpusSnapshot } from "#/db/snapshot";
 import type { Engagement } from "#/lib/engagement";
 import { dots } from "#/lib/format";
 import { escapeLike } from "#/lib/sql";
@@ -46,7 +46,7 @@ import {
 	type Overflow,
 } from "./empty";
 import type { SearchFilters } from "./params";
-import { type MatchedPhrases, withMatchedPhrases } from "./phrases";
+import { type MatchedPhrases, matchedPhrasesIn } from "./phrases";
 import {
 	type Claim,
 	type Exclusion,
@@ -151,6 +151,7 @@ const RESULT_COLUMNS = {
 	talentType: personCard.talentType,
 	touchIntent: personCard.touchIntent,
 	lastTouchedAt: personCard.lastTouchedAt,
+	nextFollowUpAt: personCard.nextFollowUpAt,
 	recentCompany: personCard.recentCompany,
 	recentTitle: personCard.recentTitle,
 	name: personCard.name,
@@ -238,6 +239,7 @@ async function materializeHits(
 	conditions: readonly QueryCondition[],
 	matched: ReadonlyMap<number, MatchedPhrases>,
 	rootTurnId: string | null,
+	personId?: string,
 ): Promise<void> {
 	const edges: { cond: number; phraseId: number }[] = [];
 	const whole: number[] = [];
@@ -283,7 +285,7 @@ async function materializeHits(
 		left join experience_verdict v
 			on v.root_turn_id = ${rootTurnId}::text
 			and v.criterion_key = c.criterion_key and v.content = ${SEGMENT_CONTENT}
-		where not e.unemployed and v.fits is distinct from false`);
+		where ${personId ? sql`e.person_id = ${personId} and` : sql``} not e.unemployed and v.fits is distinct from false`);
 	await shareTemp(store, "hit");
 }
 
@@ -679,6 +681,7 @@ type Evaluated =
 	| Overflow
 	| {
 			kind: "ranked";
+			preferred: Set<string>[];
 			/** 名单上的人算数的事实：名单、分面和证据只读它 */
 			facts: Fact[];
 			/** 候选排序所依据的全部段，包含尚未确认的经历。 */
@@ -703,9 +706,11 @@ async function evaluate(
 	shell: Shell,
 	{ claims, gates, prefer, excludes }: Roles,
 	filters: SearchFilters,
+	personId?: string,
 ): Promise<Evaluated> {
 	// 门槛、排除和 URL 上的公司名 / 学校名都按人过滤，在每一条取数 SQL 里生效
 	const person = [
+		...(personId ? [sql`p.person_id = ${personId}`] : []),
 		...[...gates, ...excludes].map((c) => shell.gate(shell.at(c))),
 		...shell.view(filters),
 	];
@@ -785,6 +790,7 @@ async function evaluate(
 		if (!levels.has(row.personId)) levels.set(row.personId, row);
 	return {
 		kind: "ranked",
+		preferred,
 		candidateFacts: all,
 		facts,
 		ranked,
@@ -1104,6 +1110,21 @@ async function prepared<T>(
 		problems: readonly (string | null)[],
 	) => Promise<T>,
 ): Promise<T> {
+	return withCorpusSnapshot(chainScope(rootTurnId), (store) =>
+		preparedIn(store, query, rootTurnId, run),
+	);
+}
+async function preparedIn<T>(
+	store: DbExecutor,
+	query: Query,
+	rootTurnId: string | null,
+	run: (
+		store: DbExecutor,
+		ready: readonly (Compiled | null)[],
+		problems: readonly (string | null)[],
+	) => Promise<T>,
+	personId?: string,
+): Promise<T> {
 	const checked = await Promise.all(
 		query.conditions.map((c) => (c.off ? null : compiledOf(c))),
 	);
@@ -1112,20 +1133,20 @@ async function prepared<T>(
 	const seeking = compiled.flatMap((c, i) =>
 		c && seeks(c.condition) ? [{ index: i, seek: c.condition.seek }] : [],
 	);
-	return withMatchedPhrases(
-		chainScope(rootTurnId),
+	const perSeek = await matchedPhrasesIn(
+		store,
 		seeking.map((s) => s.seek),
-		async (store, perSeek) => {
-			const matched = new Map(
-				seeking.map((s, at) => [s.index, perSeek[at] as MatchedPhrases]),
-			);
-			for (const [i, one] of matched)
-				if ("problem" in one) problems[i] = one.problem;
-			const ready = compiled.map((c, i) => (problems[i] === null ? c : null));
-			await materializeHits(store, query.conditions, matched, rootTurnId);
-			return run(store, ready, problems);
-		},
 	);
+	const matched = new Map(
+		seeking.map((s, at) => [s.index, perSeek[at] as MatchedPhrases]),
+	);
+	for (const [i, one] of matched)
+		if ("problem" in one) problems[i] = one.problem;
+	const ready = compiled.map((c, i) => (problems[i] === null ? c : null));
+	await materializeHits(store, query.conditions, matched, rootTurnId, personId);
+	const value = await run(store, ready, problems);
+	await store.execute(sql`drop table pg_temp.hit`);
+	return value;
 }
 
 /**
@@ -1177,4 +1198,49 @@ function selectedOf(one: Compiled, i: number): SQL {
 			where s.person_id in (
 				select person_id from s group by person_id having sum(months) >= ${c.minMonths})`
 		: sql`select s.person_id, s.id from (${segments}) s`;
+}
+
+/** 以正式名单的门槛、候选事实和链内结论评估一个人。每次只物化此人的经历命中。 */
+export async function matchPerson(
+	store: DbExecutor,
+	query: Query,
+	root: string,
+	person: string,
+) {
+	const roles = rolesOf(query);
+	if (!active(roles)) return null;
+	return preparedIn(
+		store,
+		query,
+		root,
+		async (store, ready, problems) => {
+			if (problems.some(Boolean))
+				throw new InvalidQueryError("关联搜索的条件无法执行");
+			const found = await restricted(store, () =>
+				evaluate(store, new Shell(query, ready), roles, {}, person),
+			);
+			if (found.kind !== "ranked") throw new Error("候选人的经历超过搜索上限");
+			if (!found.candidates.length) return null;
+			const confirmed =
+				found.ranked.total > 0 && found.unconfirmed.length === 0;
+			const facts = confirmed ? found.facts : found.candidateFacts;
+			const hits = new Set<QueryCondition>([
+				...roles.gates,
+				...roles.excludes,
+				...roles.prefer.filter((_, i) => found.preferred[i]?.has(person)),
+			]);
+			for (const fact of facts) {
+				const claim = roles.claims[fact.claim];
+				if (claim) hits.add(claim);
+			}
+			const labels = query.conditions
+				.filter((c) => hits.has(c))
+				.map((c) => c.label);
+			return {
+				status: confirmed ? ("matched" as const) : ("candidate" as const),
+				labels,
+			};
+		},
+		person,
+	);
 }

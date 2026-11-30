@@ -7,6 +7,7 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { CollectToList } from "#/components/sourcing-list-actions";
 import { toast } from "#/components/ui/toast";
 import type { Condition } from "#/search/condition";
 import { keywordsOf, keywordTitle } from "#/search/keywords";
@@ -233,15 +234,17 @@ function Workbench() {
 					<QueryHeader
 						onHelp={() => setHelp(true)}
 						right={
-							!wide &&
-							conversation && (
-								<ConversationDrawer
-									onOpenChange={setThreadOpen}
-									open={threadOpen}
-								>
-									{conversation}
-								</ConversationDrawer>
-							)
+							<>
+								<CollectToList people={[]} root={thread[0]?.id} />
+								{!wide && conversation && (
+									<ConversationDrawer
+										onOpenChange={setThreadOpen}
+										open={threadOpen}
+									>
+										{conversation}
+									</ConversationDrawer>
+								)}
+							</>
 						}
 						title={
 							mode === "conversation"
@@ -252,6 +255,7 @@ function Workbench() {
 				}
 				list={
 					<ResultList
+						root={thread[0]?.id}
 						canMore={canMore}
 						personId={personId}
 						failure={results.length === 0 ? failed : null}

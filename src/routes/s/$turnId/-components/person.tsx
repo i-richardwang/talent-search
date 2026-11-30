@@ -2,6 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { BriefcaseBusinessIcon, RotateCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ExternalProfile } from "#/components/external-profile";
+import { PersonLists } from "#/components/person-lists";
 import { PersonTouches } from "#/components/person-touches";
 import { ResumeSources } from "#/components/resume-sources";
 import { ActionIcon } from "#/components/ui/action-icon";
@@ -200,6 +201,7 @@ export function PersonFailed() {
  * 不在名单上、或名单按人排时是空的。
  */
 export function Person({
+	lists,
 	person: e,
 	sources = [],
 	touches = [],
@@ -207,6 +209,7 @@ export function Person({
 	evidence,
 }: {
 	person: PersonDetail["person"];
+	lists?: Parameters<typeof PersonLists>[0]["data"];
 	touches?: Parameters<typeof PersonTouches>[0]["items"];
 	sources?: Parameters<typeof ResumeSources>[0]["items"];
 	timeline: PersonDetail["timeline"];
@@ -262,6 +265,7 @@ export function Person({
 					)}
 				</Descriptions>
 
+				<PersonLists data={lists} person={e.personId} />
 				<PersonTouches key={e.personId} items={touches} person={e} />
 				<ResumeSources items={sources} personId={e.personId} />
 				<Career>

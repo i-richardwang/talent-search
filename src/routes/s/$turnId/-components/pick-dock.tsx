@@ -2,6 +2,7 @@ import { DownloadIcon, ListIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { AddToPool } from "#/components/add-to-pool";
 import { usePoolPermissions } from "#/components/pool-permissions";
+import { CollectToList } from "#/components/sourcing-list-actions";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -18,8 +19,8 @@ import {
 	ToolbarButton,
 	ToolbarSeparator,
 } from "#/components/ui/toolbar";
+import { downloadRoster, exportColumns } from "#/lib/export";
 import { logExport } from "#/server/functions";
-import { download, exportName, exportWorkbook, FIXED } from "../-lib/export";
 import type { Pick, Picks } from "../-lib/picks";
 import { reachOf } from "../-lib/view-params";
 
@@ -29,11 +30,13 @@ import { reachOf } from "../-lib/view-params";
  */
 export function PickDock({
 	picks,
+	root,
 	names,
 	total,
 	onAll,
 	loading,
 }: {
+	root?: string;
 	picks: Picks;
 	/** 这次查询各主张的名字，按屏幕上的顺序。导出时一条一列。 */
 	names: string[];
@@ -62,6 +65,7 @@ export function PickDock({
 					已选 <span className="tabular-nums">{chosen.length}</span> 人
 				</Text>
 				<Chosen chosen={chosen} onList={new Set(shownIds)} onRemove={remove} />
+				<CollectToList people={chosen.map((p) => p.personId)} root={root} />
 				{operate && external.length > 0 && (
 					<AddToPool
 						people={external.map((p) => p.personId)}
@@ -181,7 +185,7 @@ function ExportDialog({
 					accessKey,
 				})),
 			});
-			download(exportName(), await exportWorkbook(picked, names, on));
+			await downloadRoster(picked, names, on);
 			close();
 			toast.success(`已导出 ${picked.length} 人的名单`);
 		} catch {
@@ -215,7 +219,7 @@ function ExportDialog({
 						一份 Excel 表格，保留完整工号和匹配证据。
 					</p>
 					<div className="flex flex-wrap gap-1.5">
-						{FIXED.map((col) => (
+						{exportColumns(picked).map((col) => (
 							<Tag key={col} variant="outlined">
 								{col}
 							</Tag>
