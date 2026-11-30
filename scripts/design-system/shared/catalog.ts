@@ -233,8 +233,8 @@ const CATALOG = [
 			{
 				slug: "reading",
 				source: [
-					"src/routes/-components/detail-drawer.tsx",
-					"src/routes/data/-components/person-drawer.tsx",
+					"src/components/detail-drawer.tsx",
+					"src/components/person-drawer.tsx",
 					"src/routes/terms/-components/term-drawer.tsx",
 					"src/routes/tasks/-components/task-card.tsx",
 					"src/routes/s/$turnId/-components/person.tsx",
@@ -292,7 +292,7 @@ const CATALOG = [
 			{
 				name: "StatusBadge · StatusIcon",
 				slug: "status-badge",
-				source: ["src/routes/-components/status-badge.tsx"],
+				source: ["src/components/status-badge.tsx"],
 				title: "运行状态",
 			},
 			{
@@ -358,7 +358,7 @@ const CATALOG = [
 				source: [
 					"src/routes/-components/admin-page.tsx",
 					"src/routes/pools/-pool-board.tsx",
-					"src/routes/pools/-resume-upload.tsx",
+					"src/components/resume-upload.tsx",
 					"src/routes/pools/-pool-settings.tsx",
 					"src/routes/pools/-resume-review.tsx",
 					"src/routes/tasks/-components/task-board.tsx",

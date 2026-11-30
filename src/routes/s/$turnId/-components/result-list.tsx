@@ -150,7 +150,7 @@ export function ResultList({
 								params={{ turnId, personId: e.personId }}
 								preload={false}
 								replace
-								search={(prev) => prev}
+								search
 								to="/s/$turnId/p/$personId"
 							/>
 						}

@@ -2,12 +2,17 @@ import "@tanstack/react-start/server-only";
 import { prunePhrases } from "#/corpus/phrases";
 import { corpusTransaction } from "#/corpus/session";
 import { pool } from "#/db";
-import { authorizedPool, withReadSnapshot } from "#/db/snapshot";
+import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/db/pool-access";
+import { asReader, authorizedPool, withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { orgPathOf } from "#/lib/org";
 import { listQueryText, pageAt, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
-import { DEFAULT_POOL_ID, selectTalentPool } from "#/lib/talent-pool";
+import {
+	DEFAULT_POOL_ID,
+	type PoolFilters,
+	selectTalentPool,
+} from "#/lib/talent-pool";
 import { recordPeople } from "./audit";
 
 export async function ensureDefaultPool() {
@@ -103,42 +108,140 @@ export type PoolSummary = {
 	creator: string;
 };
 
+const followJoin = `left join lateral(select t.author_id,t.next_follow_up_at from person_touch t
+ where t.person_id=p.person_id order by ${TOUCH_ORDER} limit 1) f on p.touch_intent<>''`;
+const due = "f.next_follow_up_at <= calendar.today";
+export async function poolTodos(user: string, today?: string) {
+	return withReadSnapshot({ account: user }, async (c) => {
+		const { rows } = await c.query<{ follow: number; imports: number }>(
+			`select
+ (select count(*)::int from person_card p ${followJoin} cross join (select coalesce($2::date,current_date) as today) calendar where f.author_id=$1 and ${due}) as follow,
+ (select count(*)::int from resume_import where status in ('review','failed')) as imports
+ from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL}`,
+			[user, today ?? null],
+		);
+		return rows[0] ?? null;
+	});
+}
+export async function listPoolOptions(user: string) {
+	return withReadSnapshot(
+		{ account: user },
+		async (c) =>
+			(
+				await c.query<{ id: string; name: string }>(
+					"select id,name from talent_pool order by name",
+				)
+			).rows,
+	);
+}
+export async function joinPool(user: string, poolId: string, people: string[]) {
+	return corpusTransaction(async (c) => {
+		await authorizedPool(c, user, poolId);
+		const requested = [...new Set(people)];
+		const { rows: sources } = await asReader(c, user, () =>
+			c.query<{ id: string; person_id: string }>(
+				`select distinct on (s.person_id) s.id,s.person_id from profile_source s join pool_member m using(pool_id,person_id)
+ where s.person_id=any($1) and not exists(select from visible_employment where person_id=s.person_id)
+ order by s.person_id,s.captured_at desc,s.seq desc`,
+				[requested],
+			),
+		);
+		const ids = sources.map((s) => s.id);
+		const { rows: added } = await c.query<{ person_id: string }>(
+			`insert into pool_member(pool_id,person_id,added_by,contacts)
+ select $1,s.person_id,$2,m.contacts from profile_source s join pool_member m using(pool_id,person_id)
+ where s.id=any($3) on conflict do nothing returning person_id`,
+			[poolId, user, ids],
+		);
+		if (added.length) {
+			const members = added.map((row) => row.person_id);
+			const args = [poolId, ids, members];
+			await c.query(
+				`with copies as (
+ insert into profile_source(person_id,source_kind,pool_id,resume_file_id,filename,created_by,captured_at,parsed)
+ select person_id,source_kind,$1,resume_file_id,filename,created_by,captured_at,parsed
+ from profile_source where id=any($2) and person_id=any($3) returning id,person_id)
+ insert into profile_experience(profile_id,person_id,experience_id)
+ select copies.id,pe.person_id,pe.experience_id from copies join profile_experience pe using(person_id)
+ where pe.profile_id=any($2)`,
+				args,
+			);
+			await c.query(
+				`insert into person_identity(person_id,kind,value,origin)
+ select i.person_id,i.kind,i.value,$1 from person_identity i join profile_source s on s.pool_id=i.origin and s.person_id=i.person_id
+ where s.id=any($2) and s.person_id=any($3) on conflict do nothing`,
+				args,
+			);
+			await recordPeople(c, {
+				action: "talent-link",
+				userId: user,
+				personIds: members,
+			});
+		}
+		return {
+			added: added.length,
+			existing: ids.length - added.length,
+			skipped: requested.length - ids.length,
+		};
+	});
+}
 export async function poolBoard(
 	user: string,
-	query: {
+	query: PoolFilters & {
 		pool?: string;
+		today?: string;
 		tab: "members" | "imports";
 		page: number;
 		q?: string;
 	},
 ) {
-	await ensureDefaultPool();
 	const q = listQueryText(query.q);
 	const pattern = q ? `%${escapeLike(q)}%` : null;
 	return withReadSnapshot({ account: user }, async (c) => {
+		const access = await c.query(
+			`select 1 from auth_user u where u.id = $1 and u.banned is not true and ${CAN_READ_POOL} and (($2 = 'members' and not $3::boolean) or ${CAN_OPERATE_POOL})`,
+			[user, query.tab, Boolean(query.mine || query.pendingOnly)],
+		);
+		if (!access.rowCount) throw new Error("无权查看此人才池视图");
 		const pools = (
 			await c.query<PoolSummary>(
 				"select p.id,p.name,p.org_path,to_char(p.created_at,'YYYY-MM-DD') as created,coalesce(u.name,'系统') as creator from talent_pool p left join auth_user u on u.id=p.created_by order by p.name",
 			)
 		).rows;
-		const poolId = selectTalentPool(pools, query.pool)?.id ?? null;
+		const poolId = query.all
+			? null
+			: (selectTalentPool(pools, query.pool)?.id ?? null);
 		if (query.tab === "members") {
-			const membersFrom = `from pool_member m join person_card p using(person_id)
+			const membersFrom = `from person_card p ${followJoin}
+ cross join (select coalesce($7::date,current_date) as today) calendar
  left join lateral (
-   select t.notes from person_touch t where t.person_id=m.person_id and t.notes<>''
+   select t.notes from person_touch t where t.person_id=p.person_id and t.notes<>''
    order by ${TOUCH_ORDER} limit 1
  ) last on p.touch_intent<>''
- where m.pool_id=$1 and ($2::text is null or p.name ilike $2 or p.recent_company ilike $2 or
+ where exists(select from pool_member m where m.person_id=p.person_id and ($1::text is null or m.pool_id=$1))
+ and (not $3::boolean or f.author_id=$4) and ($5::text is null or p.touch_intent=$5)
+ and ($6::text is null or $6='due' and ${due} or $6='week' and f.next_follow_up_at between calendar.today and calendar.today+7 or $6='unset' and p.touch_intent<>'' and f.next_follow_up_at is null)
+ and ($2::text is null or p.name ilike $2 or p.recent_company ilike $2 or
  p.recent_title ilike $2 or p.touch_intent ilike $2 or last.notes ilike $2)`;
-			const count = pattern
-				? await c.query<{ n: number }>(
-						`select count(*)::int as n ${membersFrom}`,
-						[poolId, pattern],
-					)
-				: await c.query<{ n: number }>(
-						"select count(*)::int as n from pool_member where pool_id=$1",
-						[poolId],
-					);
+			const args = [
+				poolId,
+				pattern,
+				query.mine ?? false,
+				user,
+				query.intent ?? null,
+				query.follow ?? null,
+				query.today ?? null,
+			];
+			const count = await c.query<{ n: number }>(
+				`select count(*)::int as n ${membersFrom}`,
+				args,
+			);
+			const sort =
+				query.sort === "recent"
+					? "p.last_touched_at desc nulls last,"
+					: query.sort === "name"
+						? ""
+						: "f.next_follow_up_at asc nulls last,";
 			const total = count.rows[0]?.n ?? 0;
 			const at = pageAt(total, query.page);
 			const { rows } = await c.query<{
@@ -151,11 +254,11 @@ export async function poolBoard(
 				nextFollowUpAt: string | null;
 				latestNotes: string;
 			}>(
-				`select m.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,
+				`select p.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,
 	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
-	p.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
- ${membersFrom} order by p.name,m.person_id limit $3 offset $4`,
-				[poolId, pattern, at.limit, at.offset],
+	f.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
+ ${membersFrom} order by ${sort} p.name,p.person_id limit $8 offset $9`,
+				[...args, at.limit, at.offset],
 			);
 			return {
 				pools,
@@ -164,13 +267,14 @@ export async function poolBoard(
 				list: { tab: "members" as const, table: tablePage(rows, total, at) },
 			};
 		}
-		const importsFrom = `from resume_import where pool_id=$1
- and ($2::text is null or filename ilike $2 or message ilike $2)`;
+		const args = [poolId, pattern];
+		const importsFrom = `from resume_import where ($1::text is null or pool_id=$1)
+ and ($2::text is null or filename ilike $2 or message ilike $2) ${query.pendingOnly ? "and status in ('review','failed')" : ""}`;
 		const {
 			rows: [summary],
 		} = await c.query<{ total: number; active: boolean }>(
 			`select (select count(*)::int ${importsFrom}) as total,
-				exists(select from resume_import where pool_id=$1 and status in ('queued','processing')) as active`,
+				exists(select from resume_import where ($1::text is null or pool_id=$1) and status in ('queued','processing')) as active`,
 			[poolId, pattern],
 		);
 		const total = summary?.total ?? 0;
@@ -184,7 +288,7 @@ export async function poolBoard(
 				person_id: string | null;
 			}>(
 				`select id,filename,status,message,person_id ${importsFrom} order by created_at desc,id limit $3 offset $4`,
-				[poolId, pattern, at.limit, at.offset],
+				[...args, at.limit, at.offset],
 			)
 		).rows;
 		return {

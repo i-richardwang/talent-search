@@ -1,5 +1,6 @@
 import { createMiddleware, createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
+import { poolAccessOf } from "#/lib/auth";
 import { tableQuery } from "#/lib/paging";
 import { requireViewer, viewer } from "./access";
 import {
@@ -13,12 +14,19 @@ import {
 	setUserRole,
 	setUserScope,
 } from "./accounts";
+import { touchAssistConfigured } from "./chat";
 
 /** 当前登录的账号，连同它的数据范围里的组织；没登录为 null。 */
 export const currentUser = createServerFn({ method: "GET" }).handler(
 	async () => {
 		const user = await viewer(getRequestHeaders());
-		return user && { ...user, orgs: await accountOrgs(user.id) };
+		return (
+			user && {
+				...user,
+				touchAssist: user.poolAccess === "operate" && touchAssistConfigured(),
+				orgs: await accountOrgs(user.id),
+			}
+		);
 	},
 );
 
@@ -78,11 +86,13 @@ export const createAccount = createServerFn({ method: "POST" })
 			username: unknown;
 			name: unknown;
 			admin: unknown;
+			poolAccess: unknown;
 			orgs: unknown;
 		}) => ({
 			username: username(d),
 			name: String(d.name ?? ""),
 			admin: d.admin === true,
+			poolAccess: poolAccessOf(d.poolAccess),
 			orgs: orgsIn(d.orgs),
 		}),
 	)
@@ -93,18 +103,22 @@ export const createAccount = createServerFn({ method: "POST" })
 			data.name,
 			data.admin,
 			data.orgs,
+			data.poolAccess,
 		),
 	);
 
-/** 换掉别人的账号的数据范围。 */
+/** 保存目标账号的模块权限和组织范围。 */
 export const setAccountScope = createServerFn({ method: "POST" })
 	.middleware([administrator])
-	.validator((d: { username: unknown; orgs: unknown }) => ({
-		username: username(d),
-		orgs: orgsIn(d.orgs),
-	}))
+	.validator(
+		(d: { username: unknown; orgs: unknown; poolAccess: unknown }) => ({
+			username: username(d),
+			poolAccess: poolAccessOf(d.poolAccess),
+			orgs: orgsIn(d.orgs),
+		}),
+	)
 	.handler(({ data, context }) =>
-		setUserScope(context.viewer.id, data.username, data.orgs),
+		setUserScope(context.viewer.id, data.username, data.orgs, data.poolAccess),
 	);
 
 /** 此刻的组织树，账号页选数据范围用。 */

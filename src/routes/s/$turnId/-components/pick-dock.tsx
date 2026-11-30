@@ -1,5 +1,7 @@
 import { DownloadIcon, ListIcon, XIcon } from "lucide-react";
 import { useState } from "react";
+import { AddToPool } from "#/components/add-to-pool";
+import { usePoolPermissions } from "#/components/pool-permissions";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -45,6 +47,8 @@ export function PickDock({
 	const { clear, picked, remove, shownIds } = picks;
 	// 按名次排，不按点选先后：清单和导出的表同序，核对时一行对一行。
 	const chosen = [...picked.values()].sort((a, b) => a.rank - b.rank);
+	const { operate } = usePoolPermissions();
+	const external = chosen.filter((p) => p.talentType === "外部候选人");
 	if (chosen.length === 0) return null;
 
 	return (
@@ -58,6 +62,12 @@ export function PickDock({
 					已选 <span className="tabular-nums">{chosen.length}</span> 人
 				</Text>
 				<Chosen chosen={chosen} onList={new Set(shownIds)} onRemove={remove} />
+				{operate && external.length > 0 && (
+					<AddToPool
+						people={external.map((p) => p.personId)}
+						internal={chosen.length - external.length}
+					/>
+				)}
 				<ExportDialog
 					loading={loading}
 					names={names}

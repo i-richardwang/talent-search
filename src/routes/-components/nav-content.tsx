@@ -22,7 +22,7 @@ import { LoadFailed, RecentItem } from "./recent-item";
 const GROUPS = ["recent"] as const;
 
 /**
- * 导航栏的内容，每一屏都是这一套：新搜索、最近搜索，管理页的几项沉在滚动区的底上。
+ * 搜索入口和最近搜索在上方。人才池随账号权限显示，数据、标签和管理入口在底部。
  * 还没有搜索记录时最近搜索这一组整个不画：首页那一栏有起步的例子。
  */
 export function NavContent() {
@@ -61,24 +61,28 @@ export function NavContent() {
 						<RecentGroup />
 					</NavGroups>
 				)}
+				{user && user.poolAccess !== "none" && (
+					<nav aria-label="人才经营" className="mt-3">
+						<NavItem
+							active={on("/pools")}
+							icon={FolderOpenIcon}
+							render={
+								<Link
+									search={{
+										page: undefined,
+										poolId: undefined,
+										q: "",
+										tab: undefined,
+									}}
+									to="/pools"
+								/>
+							}
+						>
+							外部人才池
+						</NavItem>
+					</nav>
+				)}
 				<div aria-hidden className="min-h-0 flex-1" />
-				<NavItem
-					active={on("/pools")}
-					icon={FolderOpenIcon}
-					render={
-						<Link
-							search={{
-								page: undefined,
-								poolId: undefined,
-								q: "",
-								tab: undefined,
-							}}
-							to="/pools"
-						/>
-					}
-				>
-					外部人才池
-				</NavItem>
 				<NavItem
 					active={on("/data")}
 					icon={TableIcon}

@@ -22,8 +22,14 @@ import { localDate } from "#/lib/format";
 import { cn } from "#/lib/utils";
 import type { PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
-import { recordTouch, reviseTouch } from "#/server/talent-functions";
+import {
+	draftTouch,
+	recordTouch,
+	reviseTouch,
+} from "#/server/talent-functions";
+import { usePoolPermissions } from "./pool-permissions";
 import { emptyTouch, TouchFields } from "./touch-fields";
+import { TextArea } from "./ui/input";
 
 export function PersonTouches({
 	person,
@@ -38,7 +44,8 @@ export function PersonTouches({
 	const router = useRouter();
 	const panel = useId();
 	const [adding, setAdding] = useState(false);
-	const candidate = person.talentType === "外部候选人";
+	const { operate } = usePoolPermissions();
+	const candidate = operate && person.talentType === "外部候选人";
 	if (!candidate && !items.length) return null;
 
 	const drawer = variant === "drawer";
@@ -91,6 +98,9 @@ export function PersonTouches({
 				<Collapsible id={panel} open={adding}>
 					<Block className="mb-1" padding={16} variant="filled">
 						<TouchForm
+							draft={(text, today) =>
+								draftTouch({ data: { person: person.personId, text, today } })
+							}
 							onCancel={() => setAdding(false)}
 							save={async (touch) => {
 								await recordTouch({ data: { person: person.personId, touch } });
@@ -124,11 +134,13 @@ export function PersonTouches({
 	);
 }
 
-function TouchForm({
+export function TouchForm({
+	draft,
 	initial,
 	onCancel,
 	save,
 }: {
+	draft?: (text: string, today: string) => Promise<Touch>;
 	initial?: Touch;
 	onCancel?: () => void;
 	save: (value: Touch) => Promise<void>;
@@ -141,13 +153,30 @@ function TouchForm({
 			},
 	);
 	const [saving, setSaving] = useState(false);
+	const { assist } = usePoolPermissions();
+	const [memo, setMemo] = useState("");
+	const [open, setOpen] = useState(false);
+	const [parsing, setParsing] = useState(false);
+	async function parseMemo() {
+		if (!draft) return;
+		setParsing(true);
+		try {
+			setValue(await draft(memo, localDate(new Date())));
+			setOpen(false);
+			toast.success("已填入草稿，请确认后保存");
+		} catch {
+			toast.error("未能生成草稿，可重试或手动填写");
+		} finally {
+			setParsing(false);
+		}
+	}
 	const contact = touchSchema.safeParse(value);
 
 	return (
 		<Form
 			layout="vertical"
 			onFormSubmit={async () => {
-				if (saving || !contact.success) return;
+				if (parsing || saving || !contact.success) return;
 				setSaving(true);
 				try {
 					await save(contact.data);
@@ -159,7 +188,38 @@ function TouchForm({
 				}
 			}}
 		>
+			{draft && assist && (
+				<div className="flex flex-col items-start gap-2">
+					<Button
+						size="small"
+						disabled={saving || parsing}
+						onClick={() => setOpen(!open)}
+					>
+						用 AI 整理沟通纪要
+					</Button>
+					{open && (
+						<>
+							<TextArea
+								aria-label="沟通纪要"
+								placeholder="粘贴沟通纪要或聊天记录"
+								maxLength={16000}
+								value={memo}
+								disabled={parsing}
+								onChange={(e) => setMemo(e.target.value)}
+							/>
+							<Button
+								disabled={!memo.trim()}
+								loading={parsing}
+								onClick={parseMemo}
+							>
+								生成草稿
+							</Button>
+						</>
+					)}
+				</div>
+			)}
 			<TouchFields
+				disabled={parsing || saving}
 				error={contact.error?.issues[0]?.message}
 				onChange={setValue}
 				value={value}
@@ -171,7 +231,7 @@ function TouchForm({
 					</Button>
 				)}
 				<Button
-					disabled={!contact.success}
+					disabled={parsing || !contact.success}
 					htmlType="submit"
 					loading={saving}
 					size="small"

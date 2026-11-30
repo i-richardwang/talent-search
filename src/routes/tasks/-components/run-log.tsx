@@ -1,7 +1,7 @@
+import { DetailDrawer } from "#/components/detail-drawer";
 import { CodeBlock } from "#/components/ui/code-block";
 import { Empty } from "#/components/ui/empty";
 import type { TaskLog } from "#/server/tasks";
-import { DetailDrawer } from "../../-components/detail-drawer";
 import { runSummary, TASK_NAME } from "../-lib/labels";
 export function RunLogDrawer({
 	run,

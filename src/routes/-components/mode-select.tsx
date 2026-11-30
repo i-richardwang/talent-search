@@ -33,14 +33,20 @@ const MODES: Record<SearchMode, ChoiceMenuOption<SearchMode>> = {
  * 首页输入托盘动作栏左端的搜索方式。选中哪一种由地址上的 `mode` 决定，切换就是带着
  * 新的 `mode` 回首页，从头开一次新的搜索。
  */
-export function ModeSelect({ mode }: { mode: SearchMode }) {
+export function ModeSelect({
+	mode,
+	pool,
+}: {
+	mode: SearchMode;
+	pool?: string;
+}) {
 	const navigate = useNavigate();
 	const current = MODES[mode];
 	return (
 		<ChoiceMenu
 			onValueChange={(next) =>
 				void navigate({
-					search: next === "keyword" ? { mode: "keyword" } : {},
+					search: { mode: next === "keyword" ? "keyword" : undefined, pool },
 					to: "/",
 				})
 			}

@@ -2,17 +2,45 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { decisionSchema } from "#/ingestion/decision";
 import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
+import { poolFilters } from "#/lib/talent-pool";
 import { addTouch, changeTouch } from "#/server/person-touches";
 import { organizations } from "./accounts";
 import { administrator, authenticated } from "./auth-functions";
 import { wakeIngestionJob } from "./jobs";
 import { decideImport, reviewImport, uploadResume } from "./talent-import";
-import { poolBoard, removeMember, setTalentPool } from "./talent-pools";
+import {
+	joinPool,
+	listPoolOptions,
+	poolBoard,
+	poolTodos,
+	removeMember,
+	setTalentPool,
+} from "./talent-pools";
+import { assistInput, assistTouch } from "./touch-assist";
 
-export const loadPoolBoard = createServerFn({ method: "GET" })
+export const loadPoolTodos = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(z.object({ today: z.iso.date().optional() }).optional())
+	.handler(({ context, data }) => poolTodos(context.viewer.id, data?.today));
+export const poolOptions = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.handler(({ context }) => listPoolOptions(context.viewer.id));
+export const addMember = createServerFn({ method: "POST" })
 	.middleware([authenticated])
 	.validator(
 		z.object({
+			people: z.array(z.string().min(1)).min(1),
+			pool: z.string().min(1),
+		}),
+	)
+	.handler(({ context, data }) =>
+		joinPool(context.viewer.id, data.pool, data.people),
+	);
+export const loadPoolBoard = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(
+		poolFilters.extend({
+			today: z.iso.date().optional(),
 			page: z.int().positive(),
 			pool: z.string().optional(),
 			q: z.string().optional(),
@@ -34,6 +62,10 @@ export const changePool = createServerFn({ method: "POST" })
 		}),
 	)
 	.handler(({ context, data }) => setTalentPool(context.viewer.id, data));
+export const draftTouch = createServerFn({ method: "POST" })
+	.middleware([authenticated])
+	.validator(assistInput)
+	.handler(({ data, context }) => assistTouch(context.viewer.id, data));
 export const recordTouch = createServerFn({ method: "POST" })
 	.middleware([authenticated])
 	.validator(z.object({ person: z.string(), touch: touchSchema }))

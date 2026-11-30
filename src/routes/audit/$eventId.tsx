@@ -1,8 +1,8 @@
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
+import { DetailDrawer } from "#/components/detail-drawer";
 import { Empty } from "#/components/ui/empty";
 import { pageParam } from "#/lib/paging";
 import { auditEventPeople } from "#/server/functions";
-import { DetailDrawer } from "../-components/detail-drawer";
 import { recordIdParam } from "../-lib/record-id";
 import { AuditPeopleDrawer } from "./-components/people-drawer";
 

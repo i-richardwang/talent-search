@@ -7,6 +7,7 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { createContext, type ReactNode, use, useState } from "react";
+import { PoolPermissions } from "#/components/pool-permissions";
 import { type NavPrefs, navPrefsOf } from "#/routes/-lib/nav-prefs";
 import { StaticRecents } from "#/routes/-lib/recents";
 import type { currentUser } from "#/server/auth-functions";
@@ -32,6 +33,7 @@ const Content = createContext<ReactNode>(null);
 const PATHS = [
 	"/",
 	"/pools",
+	"/pools/$personId",
 	"/data",
 	"/data/$personId",
 	"/terms",
@@ -57,6 +59,8 @@ const ROOT_DATA: RootData = {
 		name: "演示管理员",
 		username: "admin",
 		admin: true,
+		poolAccess: "operate",
+		touchAssist: false,
 		orgs: ["示例科技"],
 	},
 	nav: navPrefsOf(undefined),
@@ -68,7 +72,14 @@ const TURN_DATA = { result: OUTCOME, thread: THREAD };
 function memoryRouter(url: string, rootData: RootData) {
 	const root = createRootRoute({
 		component: () => (
-			<StaticRecents page={rootData.recent}>{use(Content)}</StaticRecents>
+			<PoolPermissions
+				value={{
+					operate: rootData.user?.poolAccess === "operate",
+					assist: rootData.user?.touchAssist === true,
+				}}
+			>
+				<StaticRecents page={rootData.recent}>{use(Content)}</StaticRecents>
+			</PoolPermissions>
 		),
 		loader: () => rootData,
 	});

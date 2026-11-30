@@ -1,8 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
+import { PersonRecord } from "#/components/person-drawer";
 import { Button } from "#/components/ui/button";
 import { Segmented } from "#/components/ui/segmented";
-import { PersonRecord } from "#/routes/data/-components/person-drawer";
 import { DetailModal } from "#/routes/s/$turnId/-components/detail-modal";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { SidePanel } from "#/routes/s/$turnId/-components/side-panel";

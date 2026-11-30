@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
+import { CAN_OPERATE_POOL } from "#/db/pool-access";
 import { db, pool } from ".";
 import { catalogSchema } from "./catalog-schema";
 import { SCOPED_TABLES } from "./schema";
@@ -195,7 +196,15 @@ export async function withCorpusSnapshot<T>(
 	);
 }
 
+export async function lockPoolOperator(c: PoolClient, user: string) {
+	const allowed = await c.query(
+		`select id from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL} for share`,
+		[user],
+	);
+	if (!allowed.rowCount) throw new Error("需要人才池维护权限");
+}
 export async function authorizedPool(c: PoolClient, user: string, id: string) {
+	await lockPoolOperator(c, user);
 	const ok = await asReader(c, user, () =>
 		c.query("select id from talent_pool where id=$1", [id]),
 	);

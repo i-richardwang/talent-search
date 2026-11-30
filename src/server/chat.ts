@@ -5,7 +5,9 @@ import {
 	isStepCount,
 	type PrepareStepFunction,
 	type ToolSet,
+	tool,
 } from "ai";
+import type { z } from "zod";
 import { endpointPolicy, positiveInt, thinkingSwitch } from "./endpoint";
 
 const BASE_URL = process.env.EXTRACT_BASE_URL?.trim();
@@ -53,6 +55,51 @@ export function reviewModel(): string {
 	return process.env.REVIEW_MODEL?.trim() || extractModel();
 }
 
+function touchEndpoint() {
+	const dedicated = process.env.TOUCH_BASE_URL?.trim();
+	return {
+		baseURL: dedicated || process.env.LLM_BASE_URL,
+		apiKey: dedicated ? process.env.TOUCH_API_KEY : process.env.LLM_API_KEY,
+		thinking:
+			process.env.TOUCH_ENABLE_THINKING?.trim() ||
+			(dedicated ? undefined : process.env.LLM_ENABLE_THINKING?.trim()),
+		model: process.env.TOUCH_MODEL?.trim() || process.env.LLM_MODEL,
+	};
+}
+export function touchAssistConfigured() {
+	const { baseURL, model } = touchEndpoint();
+	return Boolean(baseURL && model);
+}
+export async function touchCompletion(
+	instructions: string,
+	prompt: string,
+	inputSchema: z.ZodObject,
+) {
+	const { baseURL, model, apiKey, thinking } = touchEndpoint();
+	if (!baseURL || !model) throw new Error("联系草稿端点未配置");
+	const timeout = positiveInt(process.env.TOUCH_TIMEOUT_MS, 30_000);
+	const provider = createOpenAICompatible({
+		name: "talent-touch",
+		baseURL,
+		apiKey,
+		fetch: endpointPolicy({ timeoutMs: timeout, retries: 1 }),
+		...thinkingSwitch(thinking),
+	});
+	const { toolCalls } = await generateText({
+		model: provider(model),
+		instructions,
+		prompt,
+		tools: { draft: tool({ description: "提交联系草稿", inputSchema }) },
+		toolChoice: "required",
+		temperature: 0,
+		maxRetries: 0,
+		timeout,
+	});
+	const [draft] = toolCalls;
+	if (toolCalls.length !== 1 || draft?.toolName !== "draft" || draft.dynamic)
+		throw new Error("需要提交一份联系草稿");
+	return draft.input;
+}
 type ChatEndpoint = "extract" | "align" | "resume";
 
 function settings(endpoint: ChatEndpoint) {

@@ -52,10 +52,13 @@ export async function uploadResume(
 			return id;
 		});
 		await files.put(sha, bytes);
-		const task = await c.query<{ id: string }>(
-			"insert into resume_import(pool_id,owner_id,file_id,filename,touch) values ($1,$2,$3,$4,$5) returning id",
-			[poolId, user, fileId, name.slice(0, 255), touch],
-		);
+		const task = await inTransaction(c, async () => {
+			await authorizedPool(c, user, poolId);
+			return c.query<{ id: string }>(
+				"insert into resume_import(pool_id,owner_id,file_id,filename,touch) values ($1,$2,$3,$4,$5) returning id",
+				[poolId, user, fileId, name.slice(0, 255), touch],
+			);
+		});
 		const id = task.rows[0]?.id;
 		if (!id) throw new Error("未创建导入任务");
 		return id;

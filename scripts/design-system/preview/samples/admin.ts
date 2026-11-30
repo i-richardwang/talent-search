@@ -345,9 +345,17 @@ export const ORG_TREE: OrgNode[] = orgTree([
  * 账号页的账号：一个管理员，一个在用的普通账号，一个停用了的。
  */
 export const ACCOUNT_ROWS: AccountRow[] = [
-	{ ...ADMIN, admin: true, disabled: false, orgs: ["示例科技"], people: 4210 },
+	{
+		...ADMIN,
+		poolAccess: "operate",
+		admin: true,
+		disabled: false,
+		orgs: ["示例科技"],
+		people: 4210,
+	},
 	{
 		...LEFT,
+		poolAccess: "none",
 		admin: false,
 		disabled: true,
 		orgs: ["示例科技>增长中心"],
@@ -355,6 +363,7 @@ export const ACCOUNT_ROWS: AccountRow[] = [
 	},
 	{
 		...HR,
+		poolAccess: "operate",
 		admin: false,
 		disabled: false,
 		orgs: ["示例科技>技术中心", "示例科技>增长中心>用户增长部"],

@@ -1,7 +1,7 @@
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
+import { DetailDrawer } from "#/components/detail-drawer";
 import { Empty } from "#/components/ui/empty";
 import { termDetail } from "#/server/functions";
-import { DetailDrawer } from "../-components/detail-drawer";
 import { TermRecord } from "./-components/term-drawer";
 import { rejudge } from "./-lib/rejudge";
 

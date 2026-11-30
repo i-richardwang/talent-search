@@ -1,7 +1,7 @@
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
+import { PersonDrawer, PersonRecord } from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
 import { dataPerson } from "#/server/functions";
-import { PersonDrawer, PersonRecord } from "./-components/person-drawer";
 
 /**
  * 一个人的每一段经历：登记的内容、推断的序列、抽取出的能力词和投入档，以及这一段

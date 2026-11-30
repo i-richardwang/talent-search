@@ -10,13 +10,14 @@ import {
 	RouterProvider,
 } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PoolPermissions } from "#/components/pool-permissions";
 import { pageAt, tablePage } from "#/lib/paging";
 import {
 	isListPending,
 	listSearchParams,
 } from "#/routes/-components/admin-page";
 import { type PoolActions, PoolBoard } from "#/routes/pools/-pool-board";
-import { poolSearch } from "#/routes/pools/-search";
+import { poolSearch, readOnlyPoolRedirect } from "#/routes/pools/-search";
 import { TermTable } from "#/routes/terms/-components/term-table";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -27,6 +28,8 @@ const NOOP_POOL_ACTIONS: PoolActions = {
 	},
 	decide: async () => {},
 	upload: async () => {},
+	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
+	recordTouch: async () => {},
 	savePool: async () => {},
 	orgs: async () => [],
 	refresh: () => {},
@@ -49,9 +52,13 @@ const POOLS = [
 	},
 ];
 
-async function renderAt(path: string, element: () => React.ReactNode) {
+async function renderAt(
+	path: string,
+	element: () => React.ReactNode,
+	user = { admin: true, poolAccess: "operate" },
+) {
 	const root = createRootRoute({
-		loader: () => ({ user: { admin: true } }),
+		loader: () => ({ user }),
 	});
 	const page = createRoute({
 		getParentRoute: () => root,
@@ -63,7 +70,13 @@ async function renderAt(path: string, element: () => React.ReactNode) {
 		history: createMemoryHistory({ initialEntries: [path] }),
 	});
 	await router.load();
-	return renderToStaticMarkup(<RouterProvider router={router} />);
+	return renderToStaticMarkup(
+		<PoolPermissions
+			value={{ operate: user.poolAccess === "operate", assist: false }}
+		>
+			<RouterProvider router={router} />
+		</PoolPermissions>,
+	);
 }
 
 describe("isListPending", () => {
@@ -150,6 +163,82 @@ describe("PoolBoard 等待态渲染", () => {
 		},
 	};
 
+	test("只读账号可打开候选人抽屉，页面隐藏维护操作和作业待办", async () => {
+		const html = await renderAt(
+			"/pools",
+			() => (
+				<PoolBoard
+					board={populatedBoard}
+					actions={NOOP_POOL_ACTIONS}
+					target={poolSearch({ mine: undefined, follow: "week", sort: "name" })}
+				/>
+			),
+			{ admin: false, poolAccess: "read" },
+		);
+		assert.match(html, /href="[^"]*pools\/P1/);
+		assert.match(html, /7 天内跟进/);
+		assert.match(html, /data-active="true"/);
+		assert.match(html, /href="[^"]*\/?\?pool=/);
+		assert.doesNotMatch(
+			html,
+			/登记联系|上传简历|我的导入记录|管理人才池|我跟进的/,
+		);
+	});
+	test("单池待确认导入为空时显示筛选空态", async () => {
+		const board = {
+			...emptyBoard,
+			list: {
+				tab: "imports" as const,
+				hasActiveImports: false,
+				table: tablePage([], 0, pageAt(0, 1)),
+			},
+		};
+		const html = await renderAt("/pools", () => (
+			<PoolBoard
+				board={board}
+				actions={NOOP_POOL_ACTIONS}
+				target={poolSearch({
+					poolId: "external",
+					tab: "imports",
+					pendingOnly: true,
+				})}
+			/>
+		));
+		assert.match(html, /没有匹配的导入记录/);
+		assert.doesNotMatch(html, /还没有导入记录|上传简历/);
+	});
+	test("只读账号打开作业旧链接时回到原池候选人视图", () => {
+		for (const restricted of [
+			{ tab: "imports" },
+			{ mine: true },
+			{ pendingOnly: true },
+		]) {
+			const clean = readOnlyPoolRedirect(
+				poolSearch({ poolId: "external", page: 3, ...restricted }),
+			);
+			assert.deepEqual(clean, poolSearch({ poolId: "external" }));
+		}
+		assert.equal(
+			readOnlyPoolRedirect(poolSearch({ all: true, follow: "due" })),
+			null,
+		);
+	});
+	test("池筛选的地址只接受支持的值，保留合法的待办条件", () => {
+		const search = poolSearch({
+			all: true,
+			mine: true,
+			pendingOnly: true,
+			follow: "due",
+			intent: "任意",
+			sort: "bogus",
+		});
+		assert.equal(search.all, true);
+		assert.equal(search.mine, true);
+		assert.equal(search.pendingOnly, true);
+		assert.equal(search.follow, "due");
+		assert.equal(search.intent, undefined);
+		assert.equal(search.sort, undefined);
+	});
 	test("空态切 Tab 等待时不卸载空态，也不闪出旧 Tab 的表头和骨架行", async () => {
 		const html = await renderAt("/pools", () => (
 			<PoolBoard

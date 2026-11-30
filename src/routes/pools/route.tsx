@@ -1,40 +1,61 @@
 import {
 	createFileRoute,
+	Outlet,
+	redirect,
 	useLocation,
 	useRouter,
 } from "@tanstack/react-router";
+import { submitResume } from "#/components/resume-upload";
 import { toast } from "#/components/ui/toast";
+import { localDate } from "#/lib/format";
 import {
-	addResume,
 	changePool,
+	draftTouch,
 	loadPoolBoard,
 	poolOrganizations,
+	recordTouch,
 	reviewResume,
 	submitDecision,
 } from "#/server/talent-functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
+import { useLocalDay } from "../-lib/local-day";
 import { type PoolActions, PoolBoard } from "./-pool-board";
-import { poolSearch } from "./-search";
+import { poolSearch, readOnlyPoolRedirect } from "./-search";
 
 export const Route = createFileRoute("/pools")({
+	beforeLoad: ({ context, search }) => {
+		if (!context.user || context.user.poolAccess === "none")
+			throw redirect({ to: "/" });
+		if (context.user.poolAccess === "read") {
+			const clean = readOnlyPoolRedirect(search);
+			if (clean) throw redirect({ to: "/pools", replace: true, search: clean });
+		}
+	},
 	validateSearch: poolSearch,
 	loaderDeps: ({ search }) => ({
+		...search,
 		pool: search.poolId,
 		q: search.q,
 		tab: search.tab ?? ("members" as const),
 		page: search.page ?? 1,
 	}),
-	loader: ({ deps }) => loadPoolBoard({ data: deps }),
+	loader: async ({ deps }) => {
+		const today = localDate(new Date());
+		return { today, board: await loadPoolBoard({ data: { ...deps, today } }) };
+	},
 	head: () => ({ meta: [{ title: "外部人才池 · 人才搜索" }] }),
 	component: Page,
 });
 
 function Page() {
-	const board = Route.useLoaderData();
+	const { board, today } = Route.useLoaderData();
+	useLocalDay(today, Route.id);
 	const pending = useListPending("/pools");
 	const target = useLocation({
 		select: (location) =>
-			location.pathname === "/pools" ? poolSearch(location.search) : undefined,
+			location.pathname.startsWith("/pools")
+				? poolSearch(location.search)
+				: undefined,
 		structuralSharing: true,
 	});
 	const router = useRouter();
@@ -43,22 +64,17 @@ function Page() {
 	function refreshAfterWrite() {
 		void refresh().catch(() => toast.error("人才池已更新，列表未能刷新"));
 	}
+
 	const actions: PoolActions = {
+		draftTouch: (person, text, today) =>
+			draftTouch({ data: { person, text, today } }),
+		recordTouch: (person, touch) => recordTouch({ data: { person, touch } }),
 		review: (id) => reviewResume({ data: id }),
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });
 			refreshAfterWrite();
 		},
-		upload: async (poolId, file, touch) => {
-			const form = new FormData();
-			form.set("pool", poolId);
-			form.set("file", file);
-			form.set("notes", touch?.notes ?? "");
-			if (touch?.intent) form.set("intent", touch.intent);
-			if (touch?.nextFollowUp) form.set("nextFollowUp", touch.nextFollowUp);
-			if (touch?.touched) form.set("touched", touch.touched);
-			await addResume({ data: form });
-		},
+		upload: submitResume,
 		savePool: async (data) => {
 			await changePool({ data });
 			refreshAfterWrite();
@@ -74,6 +90,7 @@ function Page() {
 				pending={pending}
 				target={target}
 			/>
+			<Outlet />
 		</AdminPage>
 	);
 }

@@ -60,7 +60,7 @@ export const AUDIT_LABEL: Record<AuditAction, string> = {
 	"revoke-admin": "取消管理员",
 	"disable-account": "停用账号",
 	"enable-account": "恢复账号",
-	"set-scope": "改数据范围",
+	"set-scope": "修改权限与范围",
 	"request-derive": "请求运行经历解析",
 	"request-review": "请求运行词表整理",
 	"enable-derive-schedule": "开启自动解析",

@@ -29,6 +29,10 @@ import { toast } from "#/components/ui/toast";
 import { dots } from "#/lib/format";
 import { cn } from "#/lib/utils";
 import { dropMember } from "#/server/talent-functions";
+import { usePoolPermissions } from "./pool-permissions";
+import { ResumeUpload, submitResume } from "./resume-upload";
+import { Button } from "./ui/button";
+import { CopyButton } from "./ui/copy-button";
 
 type Sources = Awaited<
 	ReturnType<typeof import("#/server/resume-files").sourcesFor>
@@ -44,6 +48,12 @@ export function ResumeSources({
 	/** `pane` 对齐工作台右栏带图标小节，`drawer` 对齐数据页抽屉的 `DetailSection`。 */
 	variant?: "pane" | "drawer";
 }) {
+	const { operate } = usePoolPermissions();
+	const [upload, setUpload] = useState(false);
+	const router = useRouter();
+	const pools = items
+		.filter((s) => s.latest)
+		.map((s) => ({ id: s.pool_id, name: s.pool }));
 	if (!items.length) return null;
 	const drawer = variant === "drawer";
 	return (
@@ -64,6 +74,26 @@ export function ResumeSources({
 					{items.length} 份
 				</Text>
 			</h3>
+			{operate && pools[0] && (
+				<div>
+					<Button size="small" onClick={() => setUpload(true)}>
+						上传新版简历
+					</Button>
+					{upload && (
+						<ResumeUpload
+							successHint="可在「外部人才池 → 我的导入记录」查看解析进度"
+							selected={pools[0]}
+							options={pools}
+							onUpload={submitResume}
+							refreshImports={() => router.invalidate()}
+							afterClose={(complete) => {
+								setUpload(false);
+								if (complete) void router.invalidate();
+							}}
+						/>
+					)}
+				</div>
+			)}
 			<div className="flex flex-col gap-2">
 				{items.map((s) => (
 					<Source key={s.id} personId={personId} s={s} />
@@ -79,25 +109,10 @@ function Source({ s, personId }: { s: Sources[number]; personId: string }) {
 	const [periods, setPeriods] = useState(false);
 
 	const contacts = [
-		s.contacts.phone && {
-			icon: PhoneIcon,
-			kind: "phone",
-			text: s.contacts.phone,
-		},
-		s.contacts.email && {
-			icon: MailIcon,
-			kind: "email",
-			text: s.contacts.email,
-		},
-		s.contacts.wechat && {
-			icon: MessageCircleIcon,
-			kind: "wechat",
-			text: s.contacts.wechat,
-		},
-	].filter(
-		(item): item is { icon: typeof PhoneIcon; kind: string; text: string } =>
-			Boolean(item),
-	);
+		{ icon: PhoneIcon, label: "手机号", text: s.contacts.phone },
+		{ icon: MailIcon, label: "邮箱", text: s.contacts.email },
+		{ icon: MessageCircleIcon, label: "微信", text: s.contacts.wechat },
+	].filter(({ text }) => text);
 
 	function confirmRemove() {
 		confirmModal({
@@ -185,10 +200,11 @@ function Source({ s, personId }: { s: Sources[number]; personId: string }) {
 
 			{s.latest && contacts.length > 0 && (
 				<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fg-secondary text-xs">
-					{contacts.map(({ icon, kind, text }) => (
-						<span className="inline-flex items-center gap-1.5" key={kind}>
+					{contacts.map(({ icon, label, text }) => (
+						<span className="inline-flex items-center gap-1.5" key={label}>
 							<Icon className="text-fg-tertiary" icon={icon} size={14} />
 							<span className="tabular-nums">{text}</span>
+							<CopyButton size="small" content={text} title={`复制${label}`} />
 						</span>
 					))}
 				</div>

@@ -34,6 +34,7 @@ import {
 } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
 import { toast } from "#/components/ui/toast";
+import { POOL_ACCESS_LABEL, type PoolAccess } from "#/lib/auth";
 import { dots } from "#/lib/format";
 import { type OrgNode, orgName } from "#/lib/org";
 import type { TablePage } from "#/lib/paging";
@@ -56,9 +57,14 @@ export type AccountActions = {
 		name: string,
 		admin: boolean,
 		orgs: string[],
+		poolAccess: PoolAccess,
 	) => Promise<string | null>;
 	reset: (username: string) => Promise<string>;
-	setScope: (username: string, orgs: string[]) => Promise<void>;
+	setPermissions: (
+		username: string,
+		orgs: string[],
+		poolAccess: PoolAccess,
+	) => Promise<void>;
 	orgs: () => Promise<OrgNode[]>;
 	setAdmin: (username: string, admin: boolean) => Promise<void>;
 	setDisabled: (username: string, disabled: boolean) => Promise<void>;
@@ -67,7 +73,7 @@ export type AccountActions = {
 /**
  * 账号页的内容：按用户名或显示名称找、新建账号，和全部账号那张表。停用了的账号名字后面
  * 跟一个「已停用」。每个账号写着它的数据范围（组织的名字）和此刻范围里有多少人。
- * 别人的账号行尾有菜单：重置密码、改数据范围、设为或取消管理员、停用（或恢复）；
+ * 别人的账号行尾有菜单：重置密码、修改权限与范围、设为或取消管理员、停用（或恢复）；
  * 自己那一行（`self` 是当前账号的用户名）标着「当前账号」，没有菜单，自己的密码在导航栏的
  * 账号菜单里改。`pending` 是换词或翻页后新的一页还没取回，已加载的表保持原样。
  */
@@ -222,6 +228,7 @@ export function AccountTable({
 							<TableRow>
 								<TableHead className="w-1/2">账号</TableHead>
 								<TableHead className="w-1/2">数据范围</TableHead>
+								<TableHead>外部人才池</TableHead>
 								<TableHead>角色</TableHead>
 								<TableHead>
 									<span className="sr-only">操作</span>
@@ -243,6 +250,12 @@ export function AccountTable({
 									<TableCell cellLabel="数据范围">
 										<ScopeCell account={account} />
 									</TableCell>
+									<TableCell
+										cellLabel="外部人才池"
+										className="whitespace-nowrap"
+									>
+										{POOL_ACCESS_LABEL[account.poolAccess]}
+									</TableCell>
 									<TableCell cellLabel="角色" className="whitespace-nowrap">
 										{account.admin ? "管理员" : "普通用户"}
 									</TableCell>
@@ -255,10 +268,12 @@ export function AccountTable({
 												onGrant={() => grant(account)}
 												onReset={() => reset(account)}
 												onRevoke={() => void revoke(account)}
-												onScope={() =>
+												onPermissions={() =>
 													setDialog({
 														orgs: account.orgs,
-														step: "scope",
+														poolAccess: account.poolAccess,
+														step: "permissions",
+														admin: account.admin,
 														username: account.username,
 													})
 												}
@@ -274,8 +289,14 @@ export function AccountTable({
 			<AccountModal
 				dialog={dialog}
 				onClose={() => setDialog(null)}
-				onCreate={async (username, name, admin, orgs) => {
-					const password = await actions.create(username, name, admin, orgs);
+				onCreate={async (username, name, admin, orgs, poolAccess) => {
+					const password = await actions.create(
+						username,
+						name,
+						admin,
+						orgs,
+						poolAccess,
+					);
 					if (password === null) return false;
 					setDialog({
 						issued: { kind: "created", password, username },
@@ -283,7 +304,7 @@ export function AccountTable({
 					});
 					return true;
 				}}
-				onScope={actions.setScope}
+				onPermissions={actions.setPermissions}
 				loadOrgs={actions.orgs}
 			/>
 		</div>
@@ -313,13 +334,13 @@ function ScopeCell({ account }: { account: AccountRow }) {
 }
 
 /**
- * 别人的账号行尾的菜单：重置密码，改数据范围，设为或取消管理员，停用或恢复。停用了的账号只有
+ * 别人的账号行尾的菜单：重置密码，修改权限与范围，设为或取消管理员，停用或恢复。停用了的账号只有
  * 恢复，别的事恢复之后再做。
  */
 function AccountRowMenu({
 	account,
 	onReset,
-	onScope,
+	onPermissions,
 	onGrant,
 	onRevoke,
 	onDisable,
@@ -327,7 +348,7 @@ function AccountRowMenu({
 }: {
 	account: AccountRow;
 	onReset: () => void;
-	onScope: () => void;
+	onPermissions: () => void;
 	onGrant: () => void;
 	onRevoke: () => void;
 	onDisable: () => void;
@@ -344,9 +365,9 @@ function AccountRowMenu({
 				},
 				{
 					icon: NetworkIcon,
-					key: "scope",
-					label: "改数据范围",
-					onClick: onScope,
+					key: "permissions",
+					label: "修改权限与范围",
+					onClick: onPermissions,
 				},
 				account.admin
 					? {

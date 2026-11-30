@@ -1,4 +1,9 @@
 import { useState } from "react";
+import {
+	StatusBadge,
+	StatusIcon,
+	type StatusTone,
+} from "#/components/status-badge";
 import { Block } from "#/components/ui/block";
 import { Input } from "#/components/ui/input";
 import { Segmented } from "#/components/ui/segmented";
@@ -10,11 +15,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import {
-	StatusBadge,
-	StatusIcon,
-	type StatusTone,
-} from "#/routes/-components/status-badge";
 import { TaskCard } from "#/routes/tasks/-components/task-card";
 import { RUN_STATUS } from "#/routes/tasks/-lib/labels";
 import type { TaskLane } from "#/server/tasks";

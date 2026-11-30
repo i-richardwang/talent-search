@@ -1,7 +1,13 @@
 import type { ReactNode } from "react";
+import {
+	DETAIL_LABEL_WIDTH,
+	DetailDrawer,
+	DetailSection,
+} from "#/components/detail-drawer";
 import { ExternalProfile } from "#/components/external-profile";
 import { PersonTouches } from "#/components/person-touches";
 import { ResumeSources } from "#/components/resume-sources";
+import { StatusBadge } from "#/components/status-badge";
 import { Block } from "#/components/ui/block";
 import { CopyButton } from "#/components/ui/copy-button";
 import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
@@ -10,14 +16,8 @@ import { ENGAGEMENTS } from "#/lib/engagement";
 import { dots, duration, integer, period } from "#/lib/format";
 import { overseasValue } from "#/search/dimensions";
 import type { PersonProfile, SegmentView } from "#/server/data";
-import {
-	DETAIL_LABEL_WIDTH,
-	DetailDrawer,
-	DetailSection,
-} from "../../-components/detail-drawer";
-import { StatusBadge } from "../../-components/status-badge";
 
-/** 数据页一个人的抽屉，这个人和「没有这个工号」共用，宽度只写这一次。 */
+/** 人员档案抽屉供数据页和人才池共用，由列表路由决定关闭后的地址。 */
 export function PersonDrawer({
 	close,
 	title,

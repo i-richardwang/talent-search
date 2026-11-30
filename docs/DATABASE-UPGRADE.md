@@ -146,3 +146,12 @@ bun run db:import-employees employee_archive
 运行 `bun run db:upgrade-queries` 转换已保存查询中的人员关联列。命令保留条件编号、命名参数和字面值，可以重复运行。员工单表归档导入已包含这一步。
 
 详情链接使用 `person_id`。按工号收藏的链接，仅在当前账号有权查看该雇佣关系时可打开。
+
+## 外部人才池模块权限
+
+既有库升级时，停止应用与后台作业，在升级副本上移除包含旧权限查询的视图及依赖策略，再运行 `bun run db:push` 并重启。首次读取会安装 schema 中的 RLS 条件。保留原账号的维护能力，随后在账号页按需设为只读或关闭。
+
+```sql
+drop view if exists public.scope_member, public.visible_pool, public.visible_profile,
+  public.visible_segment, public.person_card, catalog.person, catalog.experience cascade;
+```

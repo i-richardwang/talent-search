@@ -9,6 +9,7 @@ import {
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { MotionConfig } from "motion/react";
+import { PoolPermissions } from "#/components/pool-permissions";
 import { ModalHost } from "#/components/ui/modal";
 import { Toaster } from "#/components/ui/toast";
 import { loginDestination } from "#/lib/auth";
@@ -75,17 +76,24 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
-	const { recent } = Route.useLoaderData();
+	const { recent, user } = Route.useLoaderData();
 	const login = useLocation({
 		select: (location) => location.pathname === "/login",
 	});
 	if (login) return <Outlet />;
 	return (
-		<RecentsProvider initial={recent}>
-			<AppShell>
-				<Outlet />
-			</AppShell>
-		</RecentsProvider>
+		<PoolPermissions
+			value={{
+				operate: user?.poolAccess === "operate",
+				assist: user?.touchAssist === true,
+			}}
+		>
+			<RecentsProvider initial={recent}>
+				<AppShell>
+					<Outlet />
+				</AppShell>
+			</RecentsProvider>
+		</PoolPermissions>
 	);
 }
 

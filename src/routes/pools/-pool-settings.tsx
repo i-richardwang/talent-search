@@ -133,7 +133,7 @@ export function PoolSettings({
 						/>
 					</Form.Field>
 					<Form.Field
-						desc="默认对所有登录账号可见；按部门授权时，仅该部门及持有上级范围的账号可见"
+						desc="默认对所有已开通人才池的账号可见；按部门授权时，仅该部门及持有上级范围的账号可见"
 						label="可见范围"
 					>
 						<Segmented
@@ -145,7 +145,7 @@ export function PoolSettings({
 								editDraft({ visibility });
 							}}
 							options={[
-								{ value: "public", label: "所有登录账号" },
+								{ value: "public", label: "所有已开通人才池的账号" },
 								{ value: "org", label: "按部门授权" },
 							]}
 							value={draft.visibility}

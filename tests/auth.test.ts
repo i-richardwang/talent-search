@@ -293,6 +293,7 @@ test("停用撤销登录并挡住再登录，恢复后照常；改角色下一�
 			username: "leaving.user",
 			name: "合成离职同事",
 			admin: false,
+			poolAccess: "operate",
 			disabled: true,
 			orgs: [ORG],
 			people: 0,
@@ -404,37 +405,58 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 	]);
 	const moving = `${ORG}>出行事业部`;
 	await assert.rejects(
-		createUser(adminId, "page.user", "", false, []),
+		createUser(adminId, "page.user", "", false, [], "operate"),
 		/数据范围/,
 		"建账号必须给数据范围",
 	);
 	await assert.rejects(
-		createUser(adminId, "page.user", "", false, [`${ORG}>没有这个部门`]),
+		createUser(
+			adminId,
+			"page.user",
+			"",
+			false,
+			[`${ORG}>没有这个部门`],
+			"operate",
+		),
 		/组织树上没有/,
 	);
-	const initial = await createUser(adminId, " Page.User ", "", false, [
-		` ${moving} > 运营部 `,
-		moving,
-	]);
+	const initial = await createUser(
+		adminId,
+		" Page.User ",
+		"",
+		false,
+		[` ${moving} > 运营部 `, moving],
+		"operate",
+	);
 	assert.ok(initial && initial.length === 16);
 	assert.equal(
-		await createUser(adminId, "PAGE.USER", "合成重名", false, [ORG]),
+		await createUser(adminId, "PAGE.USER", "合成重名", false, [ORG], "operate"),
 		null,
 	);
-	await assert.rejects(createUser(adminId, "x", "", false, [ORG]), /用户名/);
+	await assert.rejects(
+		createUser(adminId, "x", "", false, [ORG], "operate"),
+		/用户名/,
+	);
 	assert.deepEqual((await listAccounts("page.user", 1)).rows, [
 		{
 			username: "page.user",
 			name: "page.user",
 			admin: false,
+			poolAccess: "operate",
 			disabled: false,
 			orgs: [moving],
 			people: 1,
 		},
 	]);
-	await setUserScope(adminId, "page.user", [`${ORG}>金融事业部`, moving]);
+	await setUserScope(
+		adminId,
+		"page.user",
+		[`${ORG}>金融事业部`, moving],
+		"read",
+	);
 	assert.equal((await listAccounts("page.user", 1)).rows[0]?.people, 2);
 	const headers = await login("page.user", initial);
+	assert.equal((await requireViewer(headers)).poolAccess, "read");
 	assert.equal((await requireViewer(headers)).admin, false);
 
 	const replacement = await resetUserPassword(adminId, "page.user");
@@ -460,7 +482,13 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 		true,
 		"下一次请求就是管理员",
 	);
+	await manageAccount({
+		action: "set-pool-access",
+		username: "page.user",
+		poolAccess: "none",
+	});
 	await setUserRole(adminId, "page.user", false);
+	assert.equal((await requireViewer(back)).poolAccess, "operate");
 	assert.equal((await requireViewer(back)).admin, false);
 
 	const second = await createUser(
@@ -469,8 +497,23 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 		"合成第二管理员",
 		true,
 		[ORG],
+		"none",
 	);
 	assert.ok(second);
+	await setUserScope(adminId, "page.second", [ORG], "none");
+	assert.equal(
+		(
+			await pool.query(
+				"select external_pool_access from auth_user where username = $1",
+				["page.second"],
+			)
+		).rows[0].external_pool_access,
+		"operate",
+	);
+	assert.equal(
+		(await listAccounts("page.second", 1)).rows[0]?.poolAccess,
+		"operate",
+	);
 	assert.equal(
 		(await requireViewer(await login("page.second", second), true)).admin,
 		true,
@@ -484,7 +527,7 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 		() => resetUserPassword(adminId, "page.admin"),
 		() => setUserRole(adminId, "page.admin", false),
 		() => setUserDisabled(adminId, "page.admin", true),
-		() => setUserScope(adminId, "page.admin", [ORG]),
+		() => setUserScope(adminId, "page.admin", [ORG], "operate"),
 	])
 		await assert.rejects(attempt(), /不能在账号页改自己的账号/);
 	await assert.rejects(
@@ -500,6 +543,7 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 		]),
 		[
 			["page.admin", "reset-password", "page.second"],
+			["page.admin", "set-scope", "page.second"],
 			["page.admin", "grant-admin", "page.second"],
 			["page.admin", "create-account", "page.second"],
 			["page.admin", "revoke-admin", "page.user"],

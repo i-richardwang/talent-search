@@ -24,10 +24,13 @@ export function useCommit() {
 	/**
 	 * @param from 人正看着的那一轮：动作作用在它的条件上，新的一轮接在链尾
 	 *   （`server/turn.ts` 的 `createTurn`）。首页没有，开一条新链。
-	 * 新问题从默认视图开始；上一条记录的 URL 状态不属于查询语义，不能跟着复制。
+	 * 从人才池首页提交时可指定首轮池筛选。后续各轮从默认视图开始。
 	 * @returns 成功与否。输入框据此决定要不要清空，失败时留着人刚敲的话好重试。
 	 */
-	const commit = async (input: QueryInput, opts: { from?: string } = {}) => {
+	const commit = async (
+		input: QueryInput,
+		opts: { from?: string; pool?: string } = {},
+	) => {
 		if (inFlight.current) return false;
 		inFlight.current = true;
 		setError(null);
@@ -38,7 +41,7 @@ export function useCommit() {
 			await navigate({
 				to: "/s/$turnId",
 				params: { turnId },
-				search: {},
+				search: opts.pool ? { pool: [opts.pool] } : {},
 			});
 			// 这次任务从这一刻起就在最近搜索里
 			void reload();

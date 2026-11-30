@@ -4,8 +4,8 @@
  * - 本机命令行（`manageAccount`，`scripts/auth-user.ts`）什么账号都能管，包括建管理员、改角色。
  *   操作的是登录了服务器的人，不是一个账号，不进操作记录。
  * - 浏览器里的账号页（`createUser`、`resetUserPassword`、`setUserRole`、`setUserScope`、
- *   `setUserDisabled`）由管理员用，管除自己以外的全部账号：建账号时选角色和数据范围，重置密码、
- *   改数据范围、设为或取消管理员、停用、恢复。自己的账号在这里不能动，动手的管理员在改动的事务里
+ *   `setUserDisabled`）由管理员用，管除自己以外的全部账号：建账号时选角色、模块权限和组织范围，重置密码、
+ *   修改权限与范围、设为或取消管理员、停用、恢复。自己的账号在这里不能动，动手的管理员在改动的事务里
  *   锁住并核对仍是在用的管理员，所以库里至少剩一个管理员。新密码由这里生成、只交出一次；每一件
  *   都和改动同一个事务记进操作记录。
  *
@@ -25,10 +25,13 @@ import { accountScope, authAccount, authSession, authUser } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
 import type { AccountAction } from "#/lib/audit";
 import {
+	effectivePoolAccess,
 	isAdmin,
 	NAME_MAX,
 	PASSWORD_MAX,
 	PASSWORD_MIN,
+	type PoolAccess,
+	poolAccessOf,
 	usernameOf,
 } from "#/lib/auth";
 import { type OrgNode, orgsOf, orgTree, within } from "#/lib/org";
@@ -46,9 +49,11 @@ type AccountChange =
 			orgs: string[];
 			name?: string;
 			role?: string;
+			poolAccess?: string;
 	  }
 	| { action: "set-scope"; username: string; orgs: string[] }
 	| { action: "reset-password"; username: string; password: string }
+	| { action: "set-pool-access"; username: string; poolAccess: string }
 	| { action: "set-role"; username: string; role: string }
 	| { action: "disable" | "enable"; username: string };
 
@@ -96,6 +101,7 @@ type NewAccount = {
 	username: string;
 	name: string;
 	role: Role;
+	poolAccess: PoolAccess;
 	/** 已经取过哈希 */
 	password: string;
 	/** 已经规范化（`checkedOrgs`） */
@@ -128,6 +134,18 @@ async function setScope(tx: Tx, userId: string, orgs: readonly string[]) {
 		.values(orgs.map((orgPath) => ({ userId, orgPath })));
 }
 
+async function setPoolAccess(
+	tx: Tx,
+	id: string,
+	role: string | null,
+	access: PoolAccess,
+) {
+	await tx
+		.update(authUser)
+		.set({ externalPoolAccess: effectivePoolAccess(role, access) })
+		.where(eq(authUser.id, id));
+}
+
 /** 建一个账号、它的密码凭据和数据范围，返回账号 id；用户名已被占用时为 null。 */
 async function insertAccount(tx: Tx, account: NewAccount) {
 	const name = account.name.trim() || account.username;
@@ -142,6 +160,7 @@ async function insertAccount(tx: Tx, account: NewAccount) {
 			email: `${id}@users.invalid`,
 			name,
 			role: account.role,
+			externalPoolAccess: effectivePoolAccess(account.role, account.poolAccess),
 			username: account.username,
 		})
 		.onConflictDoNothing({ target: authUser.username })
@@ -158,19 +177,19 @@ async function insertAccount(tx: Tx, account: NewAccount) {
 	return id;
 }
 
-/** 锁住这个账号再改它：同一个账号上的两件事不交错。`change` 拿到的是账号 id。 */
+/** 锁住这个账号再改它：同一个账号上的两件事不交错，按锁定后的角色保存权限。 */
 function withAccount(
 	username: string,
-	change: (tx: Tx, userId: string) => Promise<void>,
+	change: (tx: Tx, userId: string, role: string | null) => Promise<void>,
 ) {
 	return db.transaction(async (tx) => {
 		const [account] = await tx
-			.select({ id: authUser.id })
+			.select({ id: authUser.id, role: authUser.role })
 			.from(authUser)
 			.where(eq(authUser.username, username))
 			.for("update");
 		if (!account) throw new Error("用户名不存在");
-		await change(tx, account.id);
+		await change(tx, account.id, account.role);
 	});
 }
 
@@ -195,7 +214,10 @@ async function setPassword(tx: Tx, userId: string, password: string) {
 
 /** 改角色；角色每次请求都从库里读，下一次请求就按新的。 */
 async function setRole(tx: Tx, userId: string, role: Role) {
-	await tx.update(authUser).set({ role }).where(eq(authUser.id, userId));
+	await tx
+		.update(authUser)
+		.set({ role, externalPoolAccess: role === "admin" ? "operate" : undefined })
+		.where(eq(authUser.id, userId));
 }
 
 /** 停用时同时撤销全部登录。 */
@@ -218,6 +240,7 @@ export async function manageAccount(change: AccountChange): Promise<string> {
 			const account = {
 				username,
 				name: change.name ?? "",
+				poolAccess: poolAccessOf(change.poolAccess ?? "operate"),
 				role: roleOf(change.role ?? "user"),
 				password: await hashed(change.password),
 				orgs: checkedOrgs(change.orgs),
@@ -236,6 +259,13 @@ export async function manageAccount(change: AccountChange): Promise<string> {
 		case "set-role": {
 			const role = roleOf(change.role);
 			await withAccount(username, (tx, userId) => setRole(tx, userId, role));
+			break;
+		}
+		case "set-pool-access": {
+			const externalPoolAccess = poolAccessOf(change.poolAccess);
+			await withAccount(username, (tx, id, role) =>
+				setPoolAccess(tx, id, role, externalPoolAccess),
+			);
 			break;
 		}
 		case "set-scope": {
@@ -279,7 +309,7 @@ function changeUser(
 	adminId: string,
 	username: string,
 	action: AccountAction,
-	change: (tx: Tx, userId: string) => Promise<void>,
+	change: (tx: Tx, userId: string, role: string | null) => Promise<void>,
 ) {
 	const target = checkedUsername(username);
 	return db.transaction(async (tx) => {
@@ -293,7 +323,7 @@ function changeUser(
 		const account = locked.find((row) => row.username === target);
 		if (!account) throw new Error("用户名不存在");
 		if (account.id === adminId) throw new Error("不能在账号页改自己的账号");
-		await change(tx, account.id);
+		await change(tx, account.id, account.role);
 		await recordAccount(tx, adminId, action, account.id);
 	});
 }
@@ -308,12 +338,14 @@ export async function createUser(
 	name: string,
 	admin: boolean,
 	orgs: readonly string[],
+	poolAccess: PoolAccess,
 ): Promise<string | null> {
 	const password = generatedPassword();
 	const account = {
 		username: checkedUsername(username),
 		name,
 		role: roleFor(admin),
+		poolAccess,
 		password: await hashPassword(password),
 		orgs: checkedOrgs(orgs),
 	};
@@ -360,17 +392,19 @@ export async function setUserRole(
 	);
 }
 
-/** 账号页换掉别人的账号的数据范围；下一次读取就按新的。 */
+/** 在同一事务内保存目标账号的模块权限和组织范围。 */
 export async function setUserScope(
 	adminId: string,
 	username: string,
 	orgs: readonly string[],
+	poolAccess: PoolAccess,
 ) {
 	const checked = checkedOrgs(orgs);
 	await onTree(checked);
-	await changeUser(adminId, username, "set-scope", (tx, userId) =>
-		setScope(tx, userId, checked),
-	);
+	await changeUser(adminId, username, "set-scope", async (tx, userId, role) => {
+		await setScope(tx, userId, checked);
+		await setPoolAccess(tx, userId, role, poolAccess);
+	});
 }
 
 /** 账号页停用或恢复别人的账号。 */
@@ -388,6 +422,7 @@ export async function setUserDisabled(
 }
 
 export type AccountRow = {
+	poolAccess: PoolAccess;
 	username: string;
 	name: string;
 	admin: boolean;
@@ -416,11 +451,12 @@ export async function listAccounts(
 			username: string;
 			name: string;
 			role: string | null;
+			external_pool_access: PoolAccess;
 			banned: boolean | null;
 			orgs: string[];
 			people: number;
 		}>(
-			`select u.username, u.name, u.role, u.banned,
+			`select u.username, u.name, u.role, u.external_pool_access, u.banned,
 				array(select org_path from account_scope s
 					where s.user_id = u.id order by org_path) as orgs,
 				(select count(*)::int from scope_member m where m.user_id = u.id) as people
@@ -435,6 +471,7 @@ export async function listAccounts(
 				username: row.username,
 				name: row.name,
 				admin: isAdmin(row.role),
+				poolAccess: effectivePoolAccess(row.role, row.external_pool_access),
 				disabled: row.banned === true,
 				orgs: row.orgs,
 				people: row.people,
