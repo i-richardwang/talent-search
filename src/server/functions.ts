@@ -8,6 +8,7 @@ import { z } from "zod";
 import { pool } from "#/db";
 import type { Scope } from "#/db/snapshot";
 import { AUDIT_VIEWS, type AuditView } from "#/lib/audit";
+import { EXPORT_MAX } from "#/lib/export-limit";
 import { tableQuery } from "#/lib/paging";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
 import { validateCommit } from "#/search/commit-input";
@@ -15,7 +16,6 @@ import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/search/keywords";
 import { sanitizeFilters, sanitizeLimit } from "#/search/params";
 import type { SearchOutcome } from "#/search/result";
 import { search, suggest } from "#/search/search";
-import { RESULT_MAX } from "#/search/weights";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { administrator, authenticated } from "./auth-functions";
 import { listPeople, personData, personDetail } from "./data";
@@ -194,12 +194,6 @@ export const deleteRecent = createServerFn({ method: "POST" })
 	.middleware([authenticated])
 	.validator((d: { turnId: unknown }) => ({ turnId: String(d.turnId ?? "") }))
 	.handler(({ data, context }) => deleteSearch(context.viewer.id, data.turnId));
-
-/**
- * 一次导出最多记多少人。全选一次是 `RESULT_MAX` 人，换一组筛选可以接着选，所以留出十倍；
- * 再多的不是在名单上选出来的。
- */
-const EXPORT_MAX = RESULT_MAX * 10;
 
 /**
  * 导出名单之前调：把要导出的人记进操作记录。文件在页面上生成，页面等这一步成了才生成。

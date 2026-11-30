@@ -1,8 +1,10 @@
 import { z } from "zod";
 
+import { EXPORT_MAX } from "#/lib/export-limit";
+
 const key = z.string().min(1).max(64);
 const list = z.uuid();
-const people = z.array(key);
+const people = z.array(key).max(EXPORT_MAX);
 const root = key.nullable();
 const fields = {
 	name: z.string().trim().min(1).max(80),

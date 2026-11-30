@@ -26,7 +26,7 @@ function useClose() {
 	const search = Route.useSearch();
 	const { listId } = Route.useParams();
 	return () =>
-		void navigate({
+		navigate({
 			resetScroll: false,
 			search,
 			params: { listId },
@@ -39,6 +39,7 @@ function PersonPage() {
 	return (
 		<PersonRecord
 			close={useClose()}
+			currentListId={Route.useParams().listId}
 			person={person}
 			sources={sources}
 			touches={touches}

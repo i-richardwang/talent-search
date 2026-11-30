@@ -4,12 +4,14 @@ import { ListEditor } from "#/components/sourcing-list-actions";
 import { Empty } from "#/components/ui/empty";
 import { GroupBlock, GroupBlockItem } from "#/components/ui/group-block";
 import { Segmented } from "#/components/ui/segmented";
+import { dots } from "#/lib/format";
 import { loadLists } from "#/server/list-functions";
 import { AdminPage } from "../-components/admin-page";
 
 export const Route = createFileRoute("/lists/")({
 	validateSearch: (s: Record<string, unknown>): { status?: "archived" } =>
 		s.status === "archived" ? { status: "archived" } : {},
+	head: () => ({ meta: [{ title: "寻访清单 · 人才搜索" }] }),
 	loader: () => loadLists(),
 	component: Lists,
 });
@@ -47,9 +49,7 @@ function Lists() {
 							icon={ListIcon}
 							key={l.id}
 							title={l.name}
-							description={[l.brief, l.root && l.title]
-								.filter(Boolean)
-								.join(" · ")}
+							description={dots(l.brief, l.root && l.title)}
 							extra={`${l.members} 人`}
 							render={<Link to="/lists/$listId" params={{ listId: l.id }} />}
 						/>

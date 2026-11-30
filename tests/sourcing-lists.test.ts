@@ -46,7 +46,8 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	const exclude = judged("排除", ["合成研究岗"], "排除结论", {
 		mode: "exclude",
 	});
-	const query = { conditions: [seek, exclude] };
+	const boost = judged("加分", ["合成研究岗"], "加分职责", { mode: "boost" });
+	const query = { conditions: [seek, exclude, boost] };
 	await pool.query("update search_turn set spec=$2 where id=$1", [
 		root,
 		{ query },
@@ -81,6 +82,8 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	);
 	for (const [i, id] of ids.entries()) {
 		const { matches } = await personLists(OWNER, id);
+		if (i === 0) assert.deepEqual(matches[0]?.labels, [seek.label]);
+		assert.ok(matches.every((m) => !m.labels.includes(exclude.label)));
 		assert.deepEqual(
 			matches.map((m) => [m.status, m.inList, m.turnId, m.listId]),
 			i < 2 ? [[i === 0 ? "matched" : "candidate", true, root, list]] : [],
@@ -201,8 +204,16 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text,attempt,attempt_started_at,trace) values($1,$2,$2,$3,$4,'test-attempt',now(),'[]')",
 		[child, root, OWNER, "合成补充要求"],
 	);
-	assert.equal((await ownLists(OWNER))[0]?.turn, child);
-	assert.equal((await ownLists(OWNER))[0]?.title, "合成补充要求");
+	await pool.query(
+		"update search_turn set raw_text='合成原始需求',attempt='synthetic',attempt_started_at=now(),trace='[]',attempt_done=true where id=$1",
+		[root],
+	);
+	await pool.query(
+		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text,attempt,attempt_started_at,trace) values('list-tail',$1,$2,$3,'再次补充','test-tail',now(),'[]')",
+		[root, child, OWNER],
+	);
+	assert.equal((await ownLists(OWNER))[0]?.turn, "list-tail");
+	assert.equal((await ownLists(OWNER))[0]?.title, "合成原始需求");
 	assert.equal(
 		(await personLists(OWNER, ids[0])).matches[0]?.status,
 		"matched",
@@ -264,4 +275,108 @@ test("历史备注条件解释使用字段含义和联系记录条数", async ()
 		new Map(),
 	);
 	assert.match(JSON.stringify(counted.options), /至少 2 条联系记录/);
+});
+
+test("失效清单独立回滚，语料切换时档案保留个人清单", async () => {
+	const owner = await account("isolated-list-owner", [ORG]);
+	const person = "LIST-FAULT-VISIBLE";
+	await seed([{ personId: person, name: "合成隔离样例", segments: [] }]);
+	for (const [id, where] of [
+		["invalid", "p.unknown_column = :v"],
+		["valid", "p.school <> :v"],
+	] as const) {
+		const query = {
+			conditions: [
+				{
+					id,
+					from: "person",
+					mode: "must",
+					label: "学校",
+					where,
+					params: { v: "合成大学" },
+				},
+			],
+		};
+		await pool.query(
+			"insert into search_turn(id,owner_id,root_turn_id,spec) values($1,$2,$1,$3)",
+			[id, owner, { query }],
+		);
+		await changeList(owner, {
+			action: "create",
+			name: id,
+			brief: "",
+			people: [person],
+			root: id,
+		});
+	}
+	await pool.query("update person set school='合成学院' where person_id=$1", [
+		person,
+	]);
+	const result = await personLists(owner, person);
+	assert.deepEqual(
+		result.members.map((m) => m.name),
+		["invalid", "valid"],
+	);
+	assert.deepEqual(
+		result.matches.map((m) => m.listName),
+		["valid"],
+	);
+	await seed([
+		{
+			personId: "MIXED-A",
+			name: "标准甲",
+			segments: [{ title: "甲", months: 1 }],
+		},
+		{
+			personId: "MIXED-B",
+			name: "标准乙",
+			segments: [{ title: "乙", months: 1 }],
+		},
+	]);
+	await pool.query(
+		"update experience set derived_identity=person_id where person_id in ('MIXED-A','MIXED-B')",
+	);
+	assert.deepEqual(await personLists(owner, person), {
+		members: result.members,
+		matches: [],
+	});
+	const { personDetail } = await import("#/server/data");
+	assert.equal(
+		(await personDetail({ account: owner }, person))?.person.personId,
+		person,
+	);
+});
+test("批量加入与筛选后导出遵守单次人数上限", async () => {
+	const { EXPORT_MAX } = await import("#/lib/export-limit");
+	const user = await account("limit-owner", ["清单验收组织"]);
+	const { list } = await changeList(user, {
+		action: "create",
+		name: "合成大清单",
+		brief: "",
+		people: [],
+		root: null,
+	});
+	await assert.rejects(
+		changeList(user, {
+			action: "add",
+			list,
+			people: Array(EXPORT_MAX + 1).fill("合成人选"),
+		}),
+	);
+	await pool.query(
+		"insert into person(person_id,name) select 'cap-'||i,'测试-'||i from generate_series(1,$1::int) i",
+		[EXPORT_MAX + 1],
+	);
+	await pool.query(
+		"insert into employment(person_id,emp_id,cur_dept_path) select person_id,person_id,'清单验收组织' from person where person_id like 'cap-%'",
+	);
+	await pool.query(
+		"insert into sourcing_list_member(list_id,person_id) select $1,person_id from person where person_id like 'cap-%'",
+		[list],
+	);
+	await assert.rejects(listExportRows(user, list, { q: "" }), /单次最多导出/);
+	assert.equal(
+		(await listExportRows(user, list, { q: "测试-5000" })).length,
+		1,
+	);
 });

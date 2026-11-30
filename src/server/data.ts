@@ -18,12 +18,7 @@ import {
 	type PersonCard,
 	personCard,
 } from "#/db/schema";
-import {
-	type DbExecutor,
-	type Scope,
-	withCorpusSnapshot,
-	withReadSnapshot,
-} from "#/db/snapshot";
+import { type DbExecutor, type Scope, withReadSnapshot } from "#/db/snapshot";
 import type { Engagement } from "#/lib/engagement";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
@@ -211,7 +206,8 @@ export async function personData(scope: Scope, reference: string) {
  * 这个人一样是 null。
  */
 export function personDetail(scope: Scope, reference: string) {
-	return withCorpusSnapshot(scope, async (store) => {
+	return withReadSnapshot(scope, async (client) => {
+		const store = drizzle(client);
 		const profile = await profileFor(store, reference);
 		if (!profile) return null;
 		const timeline = await store

@@ -20,6 +20,8 @@ import { Tag } from "#/components/ui/tag";
 import { TextLink } from "#/components/ui/text-link";
 import { toast } from "#/components/ui/toast";
 import { downloadRoster } from "#/lib/export";
+import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export-limit";
+import { dots } from "#/lib/format";
 
 import { exportMembers, type loadListBoard } from "#/server/list-functions";
 import {
@@ -51,6 +53,44 @@ export function ListWorkspace({
 	const router = useRouter();
 	const [q, setQ] = useSearchDraft(filter.q, list.id);
 	const refresh = () => router.invalidate();
+	const [changing, setChanging] = useState(false);
+	const [exporting, setExporting] = useState(false);
+	async function toggleStatus() {
+		setChanging(true);
+		try {
+			const status = list.status === "active" ? "archived" : "active";
+			if (await applyList({ action: "status", list: list.id, status })) {
+				toast.success(status === "archived" ? "已归档清单" : "已恢复清单");
+				await refresh();
+			}
+		} finally {
+			setChanging(false);
+		}
+	}
+	async function exportRoster() {
+		if (table.total > EXPORT_MAX) {
+			toast.error(EXPORT_LIMIT_HINT);
+			return;
+		}
+		setExporting(true);
+		try {
+			const rows = await exportMembers({ data: filter });
+			await downloadRoster(
+				rows.map((r, i) => ({ ...r, rank: i + 1, evidence: [] })),
+				[],
+				false,
+			);
+			toast.success(`已导出 ${rows.length} 人的名单`);
+		} catch (error) {
+			toast.error(
+				error instanceof Error && error.message === EXPORT_LIMIT_HINT
+					? EXPORT_LIMIT_HINT
+					: "导出失败，请刷新后重试",
+			);
+		} finally {
+			setExporting(false);
+		}
+	}
 	const link = (personId: string) => ({
 		to: "/lists/$listId/$personId" as const,
 		params: { listId: list.id, personId },
@@ -88,18 +128,7 @@ export function ListWorkspace({
 				)}
 				<div className="flex flex-wrap gap-2">
 					<ListEditor list={list} done={refresh} />
-					<Button
-						onClick={async () => {
-							if (
-								await applyList({
-									action: "status",
-									list: list.id,
-									status: list.status === "active" ? "archived" : "active",
-								})
-							)
-								await refresh();
-						}}
-					>
+					<Button loading={changing} onClick={toggleStatus}>
 						{list.status === "active" ? "归档" : "恢复"}
 					</Button>
 					<Button
@@ -122,18 +151,8 @@ export function ListWorkspace({
 					</Button>
 					<Button
 						disabled={!table.total}
-						onClick={async () => {
-							try {
-								const rows = await exportMembers({ data: filter });
-								await downloadRoster(
-									rows.map((r, i) => ({ ...r, rank: i + 1, evidence: [] })),
-									[],
-									false,
-								);
-							} catch {
-								toast.error("导出失败，请刷新后重试");
-							}
-						}}
+						loading={exporting}
+						onClick={exportRoster}
 					>
 						导出 Excel
 					</Button>
@@ -192,7 +211,7 @@ export function ListWorkspace({
 									key={p.personId}
 									onActivate={() => void router.navigate(link(p.personId))}
 								>
-									<TableCell cellSlot="title">
+									<TableCell cellLabel="姓名" cellSlot="title">
 										<TextLink
 											render={
 												<Link
@@ -205,19 +224,20 @@ export function ListWorkspace({
 											{p.name}
 										</TextLink>
 									</TableCell>
-									<TableCell>
-										{[p.dept || p.recentCompany, p.title]
-											.filter(Boolean)
-											.join(" · ")}
+									<TableCell
+										cellLabel="部门 / 公司 · 岗位"
+										className="text-fg-secondary"
+									>
+										{dots(p.dept || p.recentCompany, p.title)}
 									</TableCell>
-									<TableCell>
-										{[p.level || p.intent, p.follow]
-											.filter(Boolean)
-											.join(" · ")}
+									<TableCell
+										cellLabel="职级 / 跟进"
+										className="whitespace-nowrap text-fg-secondary tabular-nums"
+									>
+										{dots(p.level || p.intent, p.follow)}
 									</TableCell>
-									<TableCell>
+									<TableCell cellLabel="个人备注">
 										<MemberNote
-											key={p.personId + p.note}
 											note={p.note}
 											save={async (note) => {
 												if (
@@ -227,13 +247,22 @@ export function ListWorkspace({
 														person: p.personId,
 														note,
 													})
-												)
+												) {
 													await refresh();
+													toast.success("已保存个人备注");
+													return true;
+												}
+												return false;
 											}}
 										/>
 									</TableCell>
-									<TableCell>{p.added}</TableCell>
-									<TableCell>
+									<TableCell
+										cellLabel="加入日期"
+										className="whitespace-nowrap text-fg-secondary tabular-nums"
+									>
+										{p.added}
+									</TableCell>
+									<TableCell cellLabel="操作" cellSlot="extra">
 										<Button
 											size="small"
 											onClick={() =>
@@ -291,9 +320,20 @@ function MemberNote({
 	save,
 }: {
 	note: string;
-	save: (note: string) => Promise<void>;
+	save: (note: string) => Promise<boolean>;
 }) {
-	const [value, setValue] = useState(note);
+	const [draft, setDraft] = useState<string | null>(null);
+	const [saving, setSaving] = useState(false);
+	const value = draft ?? note;
+	async function submit() {
+		if (saving || value === note) return;
+		setSaving(true);
+		try {
+			if (await save(value)) setDraft(null);
+		} finally {
+			setSaving(false);
+		}
+	}
 	return (
 		<div className="flex gap-1">
 			<Input
@@ -301,10 +341,18 @@ function MemberNote({
 				size="small"
 				maxLength={500}
 				value={value}
-				onChange={(e) => setValue(e.target.value)}
+				readOnly={saving}
+				onChange={(e) => setDraft(e.target.value)}
+				onKeyDown={(e) => {
+					if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+						e.preventDefault();
+						e.stopPropagation();
+						void submit();
+					}
+				}}
 			/>
 			{value !== note && (
-				<Button size="small" onClick={() => save(value)}>
+				<Button size="small" loading={saving} onClick={submit}>
 					保存
 				</Button>
 			)}

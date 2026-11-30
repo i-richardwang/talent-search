@@ -43,6 +43,7 @@ function Detail() {
 			sources={sources}
 			touches={touches}
 			lists={lists}
+			currentTurnId={Route.useParams().turnId}
 			evidence={result?.evidence ?? []}
 			timeline={timeline}
 		/>

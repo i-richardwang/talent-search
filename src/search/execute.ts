@@ -1143,10 +1143,20 @@ async function preparedIn<T>(
 	for (const [i, one] of matched)
 		if ("problem" in one) problems[i] = one.problem;
 	const ready = compiled.map((c, i) => (problems[i] === null ? c : null));
-	await materializeHits(store, query.conditions, matched, rootTurnId, personId);
-	const value = await run(store, ready, problems);
-	await store.execute(sql`drop table pg_temp.hit`);
-	return value;
+	const clearHits = () => store.execute(sql`drop table if exists pg_temp.hit`);
+	await clearHits();
+	try {
+		await materializeHits(
+			store,
+			query.conditions,
+			matched,
+			rootTurnId,
+			personId,
+		);
+		return await run(store, ready, problems);
+	} finally {
+		await clearHits();
+	}
 }
 
 /**
@@ -1221,12 +1231,10 @@ export async function matchPerson(
 			);
 			if (found.kind !== "ranked") throw new Error("候选人的经历超过搜索上限");
 			if (!found.candidates.length) return null;
-			const confirmed =
-				found.ranked.total > 0 && found.unconfirmed.length === 0;
+			const confirmed = found.ranked.total > 0;
 			const facts = confirmed ? found.facts : found.candidateFacts;
 			const hits = new Set<QueryCondition>([
 				...roles.gates,
-				...roles.excludes,
 				...roles.prefer.filter((_, i) => found.preferred[i]?.has(person)),
 			]);
 			for (const fact of facts) {

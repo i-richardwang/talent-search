@@ -49,6 +49,7 @@ export function PersonDrawer({
 /** 一个人的档案和他名下的每一段：登记的字段和解析出的结果并排。 */
 export function PersonRecord({
 	lists,
+	currentListId,
 	person,
 	sources = [],
 	touches = [],
@@ -56,6 +57,7 @@ export function PersonRecord({
 	close,
 }: {
 	person: PersonProfile;
+	currentListId?: string;
 	lists?: Parameters<typeof PersonLists>[0]["data"];
 	touches?: Parameters<typeof PersonTouches>[0]["items"];
 	sources?: Parameters<typeof ResumeSources>[0]["items"];
@@ -107,7 +109,13 @@ export function PersonRecord({
 				</>
 			}
 		>
-			<PersonLists data={lists} person={person.personId} />
+			<PersonLists
+				variant="drawer"
+				currentListId={currentListId}
+				onRemoveCurrent={close}
+				data={lists}
+				person={person.personId}
+			/>
 			<PersonTouches
 				items={touches}
 				key={person.personId}

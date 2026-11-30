@@ -23,6 +23,15 @@ export const Route = createFileRoute("/lists/$listId")({
 		if (!board) throw notFound();
 		return { ...board, external };
 	},
+	head: ({ loaderData }) => ({
+		meta: [
+			{
+				title: loaderData
+					? `${loaderData.list.name} · 寻访清单 · 人才搜索`
+					: "寻访清单 · 人才搜索",
+			},
+		],
+	}),
 	component: ListPage,
 });
 

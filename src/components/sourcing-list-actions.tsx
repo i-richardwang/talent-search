@@ -33,11 +33,14 @@ export function ListEditor({
 	const [name, setName] = useState("");
 	const [brief, setBrief] = useState("");
 	const [root, setRoot] = useState("");
+	const [loading, setLoading] = useState(false);
 	const [saving, setSaving] = useState(false);
 	return (
 		<>
 			<Button
+				loading={loading}
 				onClick={async () => {
+					setLoading(true);
 					try {
 						const recent = await loadChoices();
 						if (list?.root && !recent.some((x) => x.id === list.root))
@@ -48,6 +51,8 @@ export function ListEditor({
 						setRoot(list?.root ?? "");
 					} catch {
 						toast.error("未能载入最近搜索");
+					} finally {
+						setLoading(false);
 					}
 				}}
 			>
@@ -91,7 +96,11 @@ export function ListEditor({
 					</Form.Field>
 				</ModalBody>
 				<ModalFooter>
+					<Button disabled={saving} onClick={() => setChoices(null)}>
+						取消
+					</Button>
 					<Button
+						type="primary"
 						disabled={!name.trim()}
 						loading={saving}
 						onClick={async () => {
@@ -143,23 +152,32 @@ export function CollectToList({
 	const [target, setTarget] = useState("");
 	const [name, setName] = useState("");
 	const [bind, setBind] = useState(true);
+	const [loading, setLoading] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const label = people.length ? "加入清单" : "关联到寻访清单";
 	return (
 		<>
 			<Button
 				size="small"
+				loading={loading}
 				onClick={async () => {
+					setLoading(true);
 					try {
 						const lists = (await loadLists()).filter(
 							(l) => l.status === "active",
 						);
 						setOptions(lists);
-						setTarget(lists[0]?.id ?? "");
+						const linked =
+							people.length === 0
+								? lists.find((l) => l.root === root)
+								: undefined;
+						setTarget(linked?.id ?? lists[0]?.id ?? "");
 						setName("");
 						setBind(true);
 					} catch {
 						toast.error("未能载入寻访清单");
+					} finally {
+						setLoading(false);
 					}
 				}}
 			>
@@ -181,6 +199,7 @@ export function CollectToList({
 						{options?.map((l) => (
 							<Radio key={l.id} value={l.id}>
 								{l.name}
+								{!people.length && l.root === root && " · 已关联当前搜索"}
 							</Radio>
 						))}
 						<Radio value="">新建清单</Radio>
@@ -208,7 +227,11 @@ export function CollectToList({
 						) && <p>保存后将替换该清单的关联搜索。</p>}
 				</ModalBody>
 				<ModalFooter>
+					<Button disabled={saving} onClick={() => setOptions(null)}>
+						取消
+					</Button>
 					<Button
+						type="primary"
 						disabled={!target && !name.trim()}
 						loading={saving}
 						onClick={async () => {

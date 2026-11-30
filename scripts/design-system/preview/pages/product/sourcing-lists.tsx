@@ -52,6 +52,7 @@ export function SourcingListsPage() {
 						title: "人员档案中的清单与需求",
 						children: (
 							<PersonLists
+								currentTurnId="sample-turn"
 								person={member.personId}
 								data={{
 									members: [{ id: list.id, name: list.name }],

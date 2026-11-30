@@ -202,6 +202,7 @@ export function PersonFailed() {
  */
 export function Person({
 	lists,
+	currentTurnId,
 	person: e,
 	sources = [],
 	touches = [],
@@ -209,6 +210,7 @@ export function Person({
 	evidence,
 }: {
 	person: PersonDetail["person"];
+	currentTurnId?: string;
 	lists?: Parameters<typeof PersonLists>[0]["data"];
 	touches?: Parameters<typeof PersonTouches>[0]["items"];
 	sources?: Parameters<typeof ResumeSources>[0]["items"];
@@ -265,7 +267,11 @@ export function Person({
 					)}
 				</Descriptions>
 
-				<PersonLists data={lists} person={e.personId} />
+				<PersonLists
+					currentTurnId={currentTurnId}
+					data={lists}
+					person={e.personId}
+				/>
 				<PersonTouches key={e.personId} items={touches} person={e} />
 				<ResumeSources items={sources} personId={e.personId} />
 				<Career>

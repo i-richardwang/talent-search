@@ -3,7 +3,13 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { pool } from "#/db";
-import { asReader, withCorpusSnapshot, withReadSnapshot } from "#/db/snapshot";
+import {
+	asReader,
+	type DbExecutor,
+	withCorpusSnapshot,
+	withReadSnapshot,
+} from "#/db/snapshot";
+import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export-limit";
 import { pageAt, tablePage } from "#/lib/paging";
 import { type ListMutation, listMutation } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
@@ -140,15 +146,21 @@ type Linked = {
 	title: string | null;
 	spec: SearchSpec | null;
 };
-// 只有链尾可以尚在理解中，此时沿用上一轮已经提交的条件。
-const searchTails = `select t.id, t.root_turn_id, t.owner_id, t.created_at, t.raw_text,
- coalesce(t.spec, parent.spec) as spec
- from search_turn t left join search_turn parent on parent.id = t.parent_turn_id
+// 链头给出需求名称，链尾用于导航，最近一次提交给出匹配条件。
+const searchTails = `select t.id, t.root_turn_id, t.owner_id, t.created_at, root.raw_text, latest.spec
+ from search_turn t join search_turn root on root.id = t.root_turn_id
+ left join lateral (select s.spec from search_turn s where s.root_turn_id = root.id and s.spec is not null
+ order by s.created_at desc, s.id desc limit 1) latest on true
  where not exists (select from search_turn child where child.parent_turn_id = t.id)`;
 const linked = `from sourcing_list l
  left join (${searchTails}) tail on tail.root_turn_id = l.search_root_id and tail.owner_id = l.owner_id`;
 const columns =
 	"l.id, l.name, l.search_root_id as root, tail.raw_text as title, tail.id as turn, tail.spec";
+function hasActiveConditions(spec: SearchSpec) {
+	if (!spec || typeof spec !== "object") return false;
+	const conditions = "query" in spec ? spec.query?.conditions : spec.conditions;
+	return Array.isArray(conditions) && conditions.some((c) => c && !c.off);
+}
 function activeConditions(spec: SearchSpec | null) {
 	return spec ? queryOfSpec(spec).conditions.filter((c) => !c.off) : [];
 }
@@ -253,12 +265,33 @@ export async function listExportRows(
 	filter: Filter,
 ) {
 	const rows = await withReadSnapshot({ account: user }, (c) =>
-		readMembers(c, user, list, filter).rows(),
+		readMembers(c, user, list, filter).rows({
+			limit: EXPORT_MAX + 1,
+			offset: 0,
+		}),
 	);
+	if (rows.length > EXPORT_MAX) throw new Error(EXPORT_LIMIT_HINT);
 	if (rows.length) await recordExport(user, rows);
 	return rows;
 }
 
+async function isolatedMatch(
+	store: DbExecutor,
+	spec: SearchSpec,
+	root: string,
+	person: string,
+) {
+	await store.execute(sql`savepoint list_match`);
+	try {
+		return await matchPerson(store, queryOfSpec(spec), root, person);
+	} catch {
+		await store.execute(sql`rollback to savepoint list_match`);
+		console.warn("寻访清单匹配跳过无法执行的搜索条件");
+		return null;
+	} finally {
+		await store.execute(sql`release savepoint list_match`);
+	}
+}
 export async function personLists(user: string, person: string) {
 	const { members, eligible } = await withReadSnapshot(
 		{ account: user },
@@ -274,7 +307,7 @@ export async function personLists(user: string, person: string) {
 					`select distinct tail.spec ${linked} where l.owner_id=$1 and l.status='active' and tail.spec is not null`,
 					[user],
 				)
-			).rows.some((r) => activeConditions(r.spec).length > 0),
+			).rows.some((r) => hasActiveConditions(r.spec)),
 		}),
 	);
 	const matches = eligible
@@ -292,17 +325,12 @@ export async function personLists(user: string, person: string) {
 						!row.root ||
 						!row.turn ||
 						!row.spec ||
-						!activeConditions(row.spec).length
+						!hasActiveConditions(row.spec)
 					)
 						continue;
 					let match = byRoot.get(row.root);
 					if (match === undefined) {
-						match = await matchPerson(
-							store,
-							queryOfSpec(row.spec),
-							row.root,
-							person,
-						);
+						match = await isolatedMatch(store, row.spec, row.root, person);
 						byRoot.set(row.root, match);
 					}
 					if (match)
@@ -315,6 +343,9 @@ export async function personLists(user: string, person: string) {
 						});
 				}
 				return found;
+			}).catch(() => {
+				console.warn("寻访清单匹配快照不可用");
+				return [];
 			})
 		: [];
 	return { members, matches };
