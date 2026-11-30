@@ -6,7 +6,7 @@
  */
 
 import { createFileRoute } from "@tanstack/react-router";
-import { requestJob } from "#/server/jobs";
+import { scheduleAfterResults } from "#/server/jobs";
 import {
 	limitOf,
 	pending,
@@ -25,7 +25,7 @@ export const Route = createFileRoute("/api/review")({
 				const denied = rejectReview(request);
 				if (denied) return denied;
 				const receipt = reviewReceipt(
-					await submit(request, () => requestJob({ kind: "review" })),
+					await submit(request, () => scheduleAfterResults("review")),
 				);
 				if (!receipt.status) return Response.json({ accepted: true });
 				const status = { invalid: 400, missing: 404, taken: 409 }[

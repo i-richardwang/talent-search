@@ -7,6 +7,7 @@ import { phrasesOf } from "#/corpus/route-texts";
 import { asReader, authorizedPool } from "#/db/snapshot";
 import { contactKeys } from "#/identity/contacts";
 import { exactPersonId, matches } from "#/identity/match";
+import { recordPeople } from "#/server/audit";
 import { appendTouch } from "#/server/person-touches";
 import type { Decision } from "./decision";
 import { periods, type Resume, resumeSchema, sanitized } from "./resume";
@@ -193,10 +194,11 @@ async function publish(
 	);
 	if (!original.rowCount) {
 		await saveProfile(c, t, r, id, work);
-		await c.query(
-			"insert into audit_event(user_id,action,person_id) values($1,$2,$3)",
-			[t.owner_id, existing ? "talent-link" : "talent-add", id],
-		);
+		await recordPeople(c, {
+			action: existing ? "talent-link" : "talent-add",
+			userId: t.owner_id,
+			personIds: [id],
+		});
 	}
 	if (t.touch) await appendTouch(c, t.owner_id, id, t.touch);
 	await c.query(

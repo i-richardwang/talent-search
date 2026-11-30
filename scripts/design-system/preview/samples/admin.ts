@@ -28,6 +28,9 @@ function run(
 	return {
 		id,
 		kind,
+		trigger: kind === "sync" ? "cli" : "schedule",
+		requestedBy: null,
+		processed: kind === "derive" ? 2 : null,
 		source: kind === "sync" ? "csv-dir" : "",
 		startedAt: `2026-${startedAt}`,
 		ageSeconds: Math.round(
@@ -287,16 +290,21 @@ function audited(
 	account: Pick<AuditRow, "name" | "username">,
 	did:
 		| { action: "search"; text: string }
-		| { action: "view" | "export"; person: number }
+		| { action: "view" | "export" | "derive-read"; members: number[] }
 		| {
 				action: "create-account" | "disable-account";
 				target: Pick<AccountRow, "name" | "username">;
 		  },
-): AuditRow {
-	const person = "person" in did ? PEOPLE[did.person] : undefined;
+): AuditRow & { members: typeof PEOPLE } {
+	const members =
+		"members" in did ? did.members.flatMap((i) => PEOPLE.slice(i, i + 1)) : [];
+	const person = members.length === 1 ? members[0] : undefined;
 	const target = "target" in did ? did.target : undefined;
 	return {
 		...account,
+		members,
+		people: members.length,
+		runId: null,
 		accountName: target?.name ?? null,
 		accountUsername: target?.username ?? null,
 		action: did.action,
@@ -358,12 +366,16 @@ export const ACCOUNT_ROWS: AccountRow[] = [
  * 审计页的操作记录，新的在前：管理员建了招聘同事的账号、停用了离职同事；招聘同事搜了一次，
  * 看了名单上的两个人，导出了三个人。
  */
-export const AUDIT_ROWS: AuditRow[] = [
-	audited(8, 52, HR, { action: "export", person: 2 }),
-	audited(7, 52, HR, { action: "export", person: 1 }),
-	audited(6, 52, HR, { action: "export", person: 0 }),
-	audited(5, 47, HR, { action: "view", person: 1 }),
-	audited(4, 45, HR, { action: "view", person: 0 }),
+export const AUDIT_ROWS = [
+	audited(
+		7,
+		54,
+		{ name: "外部解析服务", username: "" },
+		{ action: "derive-read", members: [1, 2] },
+	),
+	audited(6, 52, HR, { action: "export", members: [0, 1, 2] }),
+	audited(5, 47, HR, { action: "view", members: [1] }),
+	audited(4, 45, HR, { action: "view", members: [0] }),
 	audited(3, 41, HR, {
 		action: "search",
 		text: "做过推荐系统、带过团队的后端",

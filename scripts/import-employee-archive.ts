@@ -35,7 +35,6 @@ const commonBefore = [
 	"embedding_cache",
 	"completion_cache",
 	"derive_schedule",
-	"task_run",
 	"search_turn",
 ];
 const commonAfter = [
@@ -84,6 +83,11 @@ async function importEmployeeArchive(archive: string) {
 				select ${select.join(",")} from ${src}.${ident(source)} s ${from}`);
 		}
 		for (const table of commonBefore) await copy(table);
+		await copy("task_run", "task_run", "", {
+			trigger: "null",
+			processed: "null",
+			request_event_id: "null",
+		});
 		const queries = await upgradePersonQueries(c);
 		await c.query(`create temp table archive_person on commit drop as select emp_id,gen_random_uuid()::text as person_id from
 			(select emp_id from ${src}.employee union select emp_id from ${src}.audit_event where emp_id is not null) u`);
@@ -119,7 +123,10 @@ async function importEmployeeArchive(archive: string) {
 			"audit_event",
 			"audit_event",
 			"left join archive_person m using(emp_id)",
-			{ person_id: "m.person_id" },
+			{
+				person_ids:
+					"case when m.person_id is not null then array[m.person_id] end",
+			},
 		);
 		for (const { table, column } of sequences) {
 			await c.query(

@@ -2,6 +2,48 @@
 
 所有命令都在停写的备份副本上运行。按库中已有的数据结构选择以下步骤，在副本验收后切换连接。
 
+## 交接解析和整理队列
+
+从任务载荷没有 `trigger` 的版本升级、且已启用 pg-boss 时，先暂停旧应用接收新请求，让原工作进程处理完已入队的解析和整理，再停应用备份。以下查询在副本应返回零行。有结果时，由旧应用处理完后重新备份。
+
+```sql
+select name, state from pgboss.job
+where state in ('created','retry','active')
+  and (name in ('derive','review')
+    or (name='__pgboss__send-it' and data->>'name' in ('derive','review')));
+```
+
+将当前终端的 `DATABASE_URL` 指向停写副本，撤下两个旧排班。新应用启动时会按当前来源重新登记。
+
+```bash
+bun --no-env-file -e '
+  import { PgBoss } from "pg-boss";
+  const boss = new PgBoss({ connectionString: process.env.DATABASE_URL, schedule: false, supervise: false });
+  await boss.start();
+  try {
+    await boss.unschedule("derive");
+    await boss.unschedule("review");
+  } finally {
+    await boss.stop();
+  }
+'
+```
+
+## 将按人写入的审计升级为按次记录
+
+已有统一人才编号、审计表仍含 `person_id` 时，在停写副本运行以下事务，再执行 `bun run db:push`。每条旧审计保留原事件编号、时刻、操作方和人员。来源未知的旧任务显示“来源未记录”。员工单表归档走后面的专用导入步骤。
+
+```sql
+begin;
+alter table public.audit_event drop constraint if exists audit_object_source_v2;
+alter table public.audit_event alter column person_id type text[]
+  using case when person_id is not null then array[person_id] end;
+alter table public.audit_event rename column person_id to person_ids;
+commit;
+```
+
+在副本上核对升级前后的事件总数，按同一人才编号核对导出和服务访问明细后切换。历史数据缺少请求编号，仍一条一条显示。若推送提示为任务运行的请求编号添加唯一约束，选择保留表中数据。
+
 ## 已使用 PDF 人才池的数据库补入版本序号
 
 此步骤适用于已有 `profile_source` 且尚无 `seq` 列的数据库。先停应用及作业，在备份副本执行下列事务。已有资料沿用原先的同刻排序，随后发布的资料由数据库分配序号。

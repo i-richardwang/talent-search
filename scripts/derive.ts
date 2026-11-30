@@ -8,6 +8,7 @@ import { runTask } from "#/server/tasks";
 
 const started = Date.now();
 const run = await runTask("derive", {
+	trigger: "cli",
 	echo: (line) => console.log(line),
 }).finally(() => pool.end());
 

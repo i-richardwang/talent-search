@@ -37,7 +37,9 @@ const PATHS = [
 	"/terms",
 	"/terms/$word",
 	"/tasks",
+	"/tasks/$runId",
 	"/audit",
+	"/audit/$eventId",
 	"/accounts",
 ];
 

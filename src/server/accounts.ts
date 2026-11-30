@@ -23,6 +23,7 @@ import { and, eq, or } from "drizzle-orm";
 import { db } from "#/db";
 import { accountScope, authAccount, authSession, authUser } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
+import type { AccountAction } from "#/lib/audit";
 import {
 	isAdmin,
 	NAME_MAX,
@@ -33,7 +34,7 @@ import {
 import { type OrgNode, orgsOf, orgTree, within } from "#/lib/org";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
-import { type AccountAction, recordAccount } from "./audit";
+import { recordAccount } from "./audit";
 import { getAuth } from "./auth";
 
 /** 命令行上来的一件事。字面都没校验过，在这里校验。 */

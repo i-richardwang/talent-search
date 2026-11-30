@@ -8,12 +8,12 @@ import { after, test } from "node:test";
 import { parseQuery } from "#/search/query-syntax";
 import { OWNER, seed, setup, violates } from "./fixture";
 
-const teardown = await setup();
+const teardown = await setup({ corpusWriter: true });
 after(teardown);
 
-const { listAudit, recordExport, recordView } = await import("#/server/audit");
+const { listAudit, recordPeople, auditPeople } = await import("#/server/audit");
 const { createTurn, deleteSearch } = await import("#/server/turn");
-const { db } = await import("#/db");
+const { db, pool } = await import("#/db");
 const { auditEvent } = await import("#/db/schema");
 
 /** 一行里断言用得上的那几样。 */
@@ -44,42 +44,162 @@ test("搜索和记录同一个事务写下：说的话或改完的条件；没�
 	]);
 });
 
-test("查看和导出一个人一行；按账号、工号、姓名、搜索内容都找得到，新的在前", async () => {
+test("用户操作和资料访问共享同一次导出，一次外部取数只在资料访问出现", async () => {
 	await seed([
 		{ personId: "synthetic-1", name: "合成甲", segments: [] },
 		{ personId: "synthetic-2", name: "合成乙", segments: [] },
 	]);
-	await recordView(OWNER, "synthetic-1");
-	await recordExport(OWNER, ["synthetic-1", "synthetic-2"]);
-	assert.deepEqual(await told("合成乙"), [
-		["synthetic.owner", "export", "synthetic-2"],
-	]);
-	assert.deepEqual(await told("synthetic-1"), [
-		["synthetic.owner", "export", "synthetic-1"],
-		["synthetic.owner", "view", "synthetic-1"],
-	]);
+	const ids = ["synthetic-1", "synthetic-2", "synthetic-1"];
+	await recordPeople(pool, {
+		action: "view",
+		userId: OWNER,
+		personIds: ids.slice(0, 1),
+	});
+	await recordPeople(pool, { action: "export", userId: OWNER, personIds: ids });
+	await recordPeople(pool, { action: "derive-read", personIds: ids });
+	await recordPeople(pool, { action: "derive-read", personIds: [] });
+	const ops = await listAudit("合成乙", 1);
+	assert.deepEqual(
+		ops.rows.map((r) => [r.action, r.people]),
+		[["export", 2]],
+	);
+	const access = await listAudit("synthetic-2", 1, "access");
+	assert.deepEqual(
+		access.rows.map((r) => [r.action, r.people]),
+		[
+			["derive-read", 2],
+			["export", 2],
+		],
+	);
+	assert.equal(access.rows[1]?.id, ops.rows[0]?.id);
+	assert.equal((await listAudit("外部解析服务", 1)).total, 0);
+	assert.equal((await listAudit("外部解析服务", 1, "access")).total, 1);
+	assert.ok(access.rows[0]);
+	const details = await auditPeople(access.rows[0].id, 1);
+	assert.deepEqual(
+		details?.people.rows.map((p) => [p.personId, p.name]),
+		[
+			["synthetic-1", "合成甲"],
+			["synthetic-2", "合成乙"],
+		],
+	);
 	assert.deepEqual(await told("产品"), [
 		["synthetic.owner", "search", "产品经理"],
 	]);
-	const all = await listAudit("synthetic.owner", 1);
-	assert.equal(all.total, 5);
-	assert.equal(all.rows[0]?.personName, "合成乙");
-	assert.match(all.rows[0]?.at ?? "", /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
-	assert.equal((await listAudit("没有这个词", 1)).total, 0);
+	assert.equal((await listAudit("产品", 1, "access")).total, 0);
+	assert.equal((await listAudit("", 1)).total, 4);
+	assert.equal((await listAudit("", 1, "access")).total, 3);
+});
+
+test("大批次按事件计数，已移除档案可按编号定位并翻到最后一个人", async () => {
+	const ids = Array.from({ length: 1000 }, (_, i) => `synthetic-removed-${i}`);
+	await recordPeople(pool, { action: "derive-read", personIds: ids });
+	const batch = await listAudit("synthetic-removed-999", 1, "access");
+	assert.equal(batch.total, 1);
+	assert.equal(batch.rows[0]?.people, 1000);
+	assert.ok(batch.rows[0]);
+	const detail = await auditPeople(batch.rows[0].id, 999);
+	assert.equal(detail?.people.page, 20);
+	assert.deepEqual(detail?.people.rows.at(-1), {
+		personId: ids[999],
+		name: null,
+		empId: null,
+	});
+	assert.equal(await auditPeople(2147483647, 1), null);
 });
 
 test("一行只有一个对象：搜索带内容，查看和导出带人，管理账号带那个账号", async () => {
 	for (const row of [
-		{ action: "search" as const, personId: "synthetic-1", text: "算法" },
+		{ action: "search" as const, personIds: ["synthetic-1"], text: "算法" },
 		{ action: "search" as const },
 		{ action: "view" as const, text: "算法" },
 		{ action: "export" as const },
+		{ action: "export" as const, personIds: [] },
+		{ action: "derive-read" as const, personIds: ["synthetic-1"] },
 		{ action: "view" as const, accountId: OWNER },
-		{ action: "disable-account" as const, personId: "synthetic-1" },
+		{ action: "disable-account" as const, personIds: ["synthetic-1"] },
 		{ action: "create-account" as const },
 	])
 		await assert.rejects(
 			db.insert(auditEvent).values({ userId: OWNER, ...row }),
-			violates("audit_object_source_v2"),
+			violates("audit_event_actor_subject"),
 		);
+});
+
+test("手动运行关联请求，只有解析可以登记已处理的段数", async () => {
+	const [request] = await db
+		.insert(auditEvent)
+		.values({ userId: OWNER, action: "request-derive" })
+		.returning({ id: auditEvent.id });
+	assert.ok(request);
+	for (const [trigger, event] of [
+		["admin", null],
+		["schedule", request.id],
+		[null, request.id],
+		["unknown", null],
+	] as const)
+		await assert.rejects(
+			pool.query(
+				"insert into task_run(kind,trigger,request_event_id,log) values('review',$1,$2,'{}')",
+				[trigger, event],
+			),
+			{ constraint: "task_run_request_origin" },
+		);
+	for (const [kind, processed] of [
+		["derive", -1],
+		["sync", 0],
+	] as const)
+		await assert.rejects(
+			pool.query(
+				"insert into task_run(kind,trigger,processed,log) values($1,'cli',$2,'{}')",
+				[kind, processed],
+			),
+			{ constraint: "task_run_segment_count" },
+		);
+});
+
+test("手动请求和入队原子提交，重复请求只有一条，运行可追溯到发起账号", async () => {
+	const { PgBoss } = await import("pg-boss");
+	const { enqueueManualTask } = await import("#/server/jobs");
+	const { runTask, taskLog } = await import("#/server/tasks");
+	const schema = `${(await pool.query("select current_schema() as s")).rows[0].s}_jobs`;
+	const boss = new PgBoss({
+		connectionString: process.env.DATABASE_URL,
+		schema,
+		schedule: false,
+		supervise: false,
+	});
+	try {
+		await boss.start();
+		await boss.createQueue("review", { policy: "exclusive" });
+		const request = () => enqueueManualTask(boss, OWNER, { kind: "review" });
+		const queued = await Promise.all([request(), request()]);
+		assert.deepEqual(queued.sort(), [false, true]);
+		const [job] = await boss.fetch<{
+			requestEventId: number;
+			trigger: "admin";
+		}>("review");
+		assert.ok(job);
+		const events = async () =>
+			(await listAudit("", 1)).rows.filter(
+				(r) => r.action === "request-review",
+			);
+		const pending = await events();
+		assert.equal(pending.length, 1);
+		assert.equal(pending[0]?.id, job.data.requestEventId);
+		assert.equal(pending[0]?.runId, null);
+		const run = await runTask("review", job.data);
+		assert.ok(run);
+		assert.equal((await events())[0]?.runId, run.runId);
+		assert.equal((await taskLog(run.runId))?.requestedBy, "合成账号");
+		assert.equal(
+			(await listAudit("", 1, "access")).rows.some(
+				(r) => r.action === "request-review",
+			),
+			false,
+		);
+	} finally {
+		await boss.stop();
+		await pool.query(`drop schema if exists "${schema}" cascade`);
+	}
 });

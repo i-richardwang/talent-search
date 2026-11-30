@@ -1,5 +1,10 @@
-import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import {
+	createFileRoute,
+	Outlet,
+	redirect,
+	useRouter,
+} from "@tanstack/react-router";
+import { useCallback, useEffect } from "react";
 import { pageParam } from "#/lib/paging";
 import { TASK_KINDS } from "#/lib/task";
 import { tasksStatus } from "#/server/functions";
@@ -31,23 +36,23 @@ const POLL_IDLE_MS = 10_000;
 function Tasks() {
 	const { judge, lanes, running } = Route.useLoaderData();
 	const router = useRouter();
+	const refresh = useCallback(
+		() => router.invalidate({ filter: (match) => match.routeId === Route.id }),
+		[router],
+	);
 
 	useEffect(() => {
 		const timer = setInterval(
-			() => void router.invalidate(),
+			() => void refresh(),
 			running ? POLL_BUSY_MS : POLL_IDLE_MS,
 		);
 		return () => clearInterval(timer);
-	}, [running, router]);
+	}, [running, refresh]);
 
 	return (
 		<AdminPage title="任务">
-			<TaskBoard
-				busy={running}
-				judge={judge}
-				lanes={lanes}
-				onDone={() => router.invalidate()}
-			/>
+			<TaskBoard busy={running} judge={judge} lanes={lanes} onDone={refresh} />
+			<Outlet />
 		</AdminPage>
 	);
 }

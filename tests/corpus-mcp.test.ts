@@ -20,6 +20,7 @@ const teardown = await setup({ corpusWriter: true });
 after(teardown);
 const { Route } = await import("#/routes/api/mcp/$scope");
 const { runTask } = await import("#/server/tasks");
+const { listAudit } = await import("#/server/audit");
 
 async function connect(t: TestContext, url: URL, token: string) {
 	const client = new Client({ name: "synthetic-agent", version: "1" });
@@ -55,7 +56,7 @@ test("外部 agent 凭各自的凭据，通过 Streamable HTTP 领取并交回�
 		REVIEW_JUDGE: "external",
 	});
 	for (const kind of ["sync", "derive"] as const)
-		assert.equal((await runTask(kind))?.failure, null);
+		assert.equal((await runTask(kind, { trigger: "cli" }))?.failure, null);
 
 	const contentTypes = new Set<string | null>();
 	const http = createServer(async (req, res) => {
@@ -172,8 +173,12 @@ test("外部 agent 凭各自的凭据，通过 Streamable HTTP 领取并交回�
 		]);
 		assert.deepEqual((await call(derive, "derive_list", { kind })).inputs, []);
 	}
+	assert.equal((await listAudit("外部解析服务", 1)).total, 0);
+	const accesses = await listAudit("外部解析服务", 1, "access");
+	assert.equal(accesses.total, 2);
+	assert.ok(accesses.rows.every((r) => r.people > 1));
 	for (const kind of ["derive", "review"] as const)
-		assert.equal((await runTask(kind))?.failure, null);
+		assert.equal((await runTask(kind, { trigger: "cli" }))?.failure, null);
 	const { words, guide } = await call(review, "review_list", { limit: 1 });
 	assert.equal(words.length, 1);
 	assert.equal(guide.identity, words[0].guideIdentity);
@@ -212,7 +217,7 @@ test("外部 agent 凭各自的凭据，通过 Streamable HTTP 领取并交回�
 		error: "这个词已经有人判过了",
 		status: "taken",
 	});
-	assert.equal((await runTask("review"))?.failure, null);
+	assert.equal((await runTask("review", { trigger: "cli" }))?.failure, null);
 	const { pool } = await import("#/db");
 	const term = await pool.query("select reviewed_at from term where word=$1", [
 		words[0].word,
@@ -227,7 +232,7 @@ test("内置 agent 按本批编号交卷，只回复文字不能完成任务，�
 	process.env.DERIVE_MODE = "model";
 	const { pool } = await import("#/db");
 	const { deriveProgress } = await import("#/server/tasks");
-	assert.equal((await runTask("sync"))?.failure, null);
+	assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
 	await pool.query("delete from derive_request");
 	await pool.query("delete from completion_cache");
 	await pool.query("update experience set derived_identity = null");
@@ -261,7 +266,7 @@ test("内置 agent 按本批编号交卷，只回复文字不能完成任务，�
 	});
 	try {
 		assert.match(
-			(await runTask("derive"))?.failure ?? "",
+			(await runTask("derive", { trigger: "cli" }))?.failure ?? "",
 			/tool call|未完成本批工具调用/,
 		);
 	} finally {
@@ -284,7 +289,7 @@ test("内置 agent 按本批编号交卷，只回复文字不能完成任务，�
 		return system.includes("HR 整理") ? { items: [] } : { seq: "" };
 	});
 	try {
-		assert.equal((await runTask("derive"))?.failure, null);
+		assert.equal((await runTask("derive", { trigger: "cli" }))?.failure, null);
 	} finally {
 		restore();
 	}
@@ -297,7 +302,7 @@ test("内置 agent 等待模型时可同步，解析任务保持运行且同类�
 	const { pool } = await import("#/db");
 	const { tasksState } = await import("#/server/tasks");
 	process.env.DERIVE_MODE = "model";
-	assert.equal((await runTask("sync"))?.failure, null);
+	assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
 	await pool.query("delete from derive_request");
 	await pool.query("delete from completion_cache");
 	await pool.query("update experience set derived_identity = null");
@@ -308,7 +313,7 @@ test("内置 agent 等待模型时可同步，解析任务保持运行且同类�
 		await resume.promise;
 		return system.includes("HR 整理") ? { items: [] } : { seq: "" };
 	});
-	const task = runTask("derive");
+	const task = runTask("derive", { trigger: "cli" });
 	try {
 		await Promise.race([
 			asked.promise,
@@ -316,8 +321,8 @@ test("内置 agent 等待模型时可同步，解析任务保持运行且同类�
 				throw new Error(result?.failure ?? "没有进入模型步骤");
 			}),
 		]);
-		assert.equal((await runTask("sync"))?.failure, null);
-		assert.equal(await runTask("derive"), null);
+		assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
+		assert.equal(await runTask("derive", { trigger: "cli" }), null);
 		const lane = (await tasksState()).lanes.find(
 			(row) => row.kind === "derive",
 		);
@@ -358,7 +363,7 @@ test("整理等待嵌入期间允许同步，取回写者锁后按当前经历�
 		await resume.promise;
 		return fakeEmbedding(text);
 	});
-	const review = runTask("review");
+	const review = runTask("review", { trigger: "cli" });
 	try {
 		await Promise.race([
 			entered.promise,
@@ -366,8 +371,8 @@ test("整理等待嵌入期间允许同步，取回写者锁后按当前经历�
 				throw new Error("没有进入嵌入步骤");
 			}),
 		]);
-		assert.equal((await runTask("sync"))?.failure, null);
-		assert.equal(await runTask("review"), null);
+		assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
+		assert.equal(await runTask("review", { trigger: "cli" }), null);
 	} finally {
 		resume.resolve();
 		try {

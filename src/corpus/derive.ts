@@ -190,6 +190,9 @@ async function parseBatch(
 	}));
 }
 
+/** 批次提交前，用同一事务登记本批已经处理的段数。 */
+type RecordBatch = (client: CorpusClient, segments: number) => Promise<void>;
+
 /**
  * 边先删后写，段上记版本，没有边指向的说法行跟着清掉。`staged` 时写进暂存的
  * 两张表，正式表里这些段的旧结果不动。
@@ -199,6 +202,7 @@ async function commitBatch(
 	version: string,
 	staged: boolean,
 	batch: ParsedRow[],
+	recordBatch?: RecordBatch,
 ) {
 	const { texts, links } = phrasePlan(batch);
 	const unanswered = batch.map(
@@ -265,6 +269,7 @@ async function commitBatch(
 				 where e.id = r.id`,
 				inferred,
 			);
+		await recordBatch?.(client, batch.length);
 		await client.query("commit");
 		return unanswered.filter(Boolean).length;
 	} catch (error) {
@@ -328,6 +333,7 @@ export async function derive(
 	session: CorpusSession,
 	report: Report,
 	budgetMs: number,
+	recordBatch?: RecordBatch,
 ): Promise<DeriveOutcome> {
 	const { client } = session;
 	const deadline = Date.now() + budgetMs;
@@ -380,7 +386,13 @@ export async function derive(
 		const last = batch.at(-1);
 		if (!last) break;
 		afterId = last.row.id;
-		const unanswered = await commitBatch(client, version, staged, batch);
+		const unanswered = await commitBatch(
+			client,
+			version,
+			staged,
+			batch,
+			recordBatch,
+		);
 		if (unanswered > 0)
 			report(`  ${unanswered} 段无法解析，已记录；标准变更后会再处理`);
 		done += batch.length;

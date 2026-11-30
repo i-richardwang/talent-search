@@ -19,8 +19,10 @@ import { Route as TasksRouteRouteImport } from './routes/tasks/route'
 import { Route as TermsRouteRouteImport } from './routes/terms/route'
 import { Route as ApiDeriveRouteImport } from './routes/api/derive'
 import { Route as ApiReviewRouteImport } from './routes/api/review'
+import { Route as AuditEventIdRouteImport } from './routes/audit/$eventId'
 import { Route as DataPersonIdRouteImport } from './routes/data/$personId'
 import { Route as STurnIdRouteRouteImport } from './routes/s/$turnId/route'
+import { Route as TasksRunIdRouteImport } from './routes/tasks/$runId'
 import { Route as TermsWordRouteImport } from './routes/terms/$word'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMcpScopeRouteImport } from './routes/api/mcp/$scope'
@@ -78,6 +80,11 @@ const ApiReviewRoute = ApiReviewRouteImport.update({
   path: '/api/review',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuditEventIdRoute = AuditEventIdRouteImport.update({
+  id: '/$eventId',
+  path: '/$eventId',
+  getParentRoute: () => AuditRouteRoute,
+} as any)
 const DataPersonIdRoute = DataPersonIdRouteImport.update({
   id: '/$personId',
   path: '/$personId',
@@ -87,6 +94,11 @@ const STurnIdRouteRoute = STurnIdRouteRouteImport.update({
   id: '/s/$turnId',
   path: '/s/$turnId',
   getParentRoute: () => rootRouteImport,
+} as any)
+const TasksRunIdRoute = TasksRunIdRouteImport.update({
+  id: '/$runId',
+  path: '/$runId',
+  getParentRoute: () => TasksRouteRoute,
 } as any)
 const TermsWordRoute = TermsWordRouteImport.update({
   id: '/$word',
@@ -122,16 +134,18 @@ const STurnIdPPersonIdRoute = STurnIdPPersonIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRouteRoute
-  '/audit': typeof AuditRouteRoute
+  '/audit': typeof AuditRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
   '/pools': typeof PoolsRouteRoute
-  '/tasks': typeof TasksRouteRoute
+  '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
+  '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
@@ -142,16 +156,18 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRouteRoute
-  '/audit': typeof AuditRouteRoute
+  '/audit': typeof AuditRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
   '/pools': typeof PoolsRouteRoute
-  '/tasks': typeof TasksRouteRoute
+  '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
+  '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
@@ -163,16 +179,18 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRouteRoute
-  '/audit': typeof AuditRouteRoute
+  '/audit': typeof AuditRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
   '/pools': typeof PoolsRouteRoute
-  '/tasks': typeof TasksRouteRoute
+  '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
+  '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
@@ -194,7 +212,9 @@ export interface FileRouteTypes {
     | '/s/$turnId'
     | '/api/derive'
     | '/api/review'
+    | '/audit/$eventId'
     | '/data/$personId'
+    | '/tasks/$runId'
     | '/terms/$word'
     | '/api/auth/$'
     | '/api/mcp/$scope'
@@ -214,7 +234,9 @@ export interface FileRouteTypes {
     | '/s/$turnId'
     | '/api/derive'
     | '/api/review'
+    | '/audit/$eventId'
     | '/data/$personId'
+    | '/tasks/$runId'
     | '/terms/$word'
     | '/api/auth/$'
     | '/api/mcp/$scope'
@@ -234,7 +256,9 @@ export interface FileRouteTypes {
     | '/s/$turnId'
     | '/api/derive'
     | '/api/review'
+    | '/audit/$eventId'
     | '/data/$personId'
+    | '/tasks/$runId'
     | '/terms/$word'
     | '/api/auth/$'
     | '/api/mcp/$scope'
@@ -246,11 +270,11 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountsRouteRoute: typeof AccountsRouteRoute
-  AuditRouteRoute: typeof AuditRouteRoute
+  AuditRouteRoute: typeof AuditRouteRouteWithChildren
   DataRouteRoute: typeof DataRouteRouteWithChildren
   LoginRouteRoute: typeof LoginRouteRoute
   PoolsRouteRoute: typeof PoolsRouteRoute
-  TasksRouteRoute: typeof TasksRouteRoute
+  TasksRouteRoute: typeof TasksRouteRouteWithChildren
   TermsRouteRoute: typeof TermsRouteRouteWithChildren
   STurnIdRouteRoute: typeof STurnIdRouteRouteWithChildren
   ApiDeriveRoute: typeof ApiDeriveRoute
@@ -333,6 +357,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiReviewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/audit/$eventId': {
+      id: '/audit/$eventId'
+      path: '/$eventId'
+      fullPath: '/audit/$eventId'
+      preLoaderRoute: typeof AuditEventIdRouteImport
+      parentRoute: typeof AuditRouteRoute
+    }
     '/data/$personId': {
       id: '/data/$personId'
       path: '/$personId'
@@ -346,6 +377,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/s/$turnId'
       preLoaderRoute: typeof STurnIdRouteRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/tasks/$runId': {
+      id: '/tasks/$runId'
+      path: '/$runId'
+      fullPath: '/tasks/$runId'
+      preLoaderRoute: typeof TasksRunIdRouteImport
+      parentRoute: typeof TasksRouteRoute
     }
     '/terms/$word': {
       id: '/terms/$word'
@@ -392,6 +430,18 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AuditRouteRouteChildren {
+  AuditEventIdRoute: typeof AuditEventIdRoute
+}
+
+const AuditRouteRouteChildren: AuditRouteRouteChildren = {
+  AuditEventIdRoute: AuditEventIdRoute,
+}
+
+const AuditRouteRouteWithChildren = AuditRouteRoute._addFileChildren(
+  AuditRouteRouteChildren,
+)
+
 interface DataRouteRouteChildren {
   DataPersonIdRoute: typeof DataPersonIdRoute
 }
@@ -402,6 +452,18 @@ const DataRouteRouteChildren: DataRouteRouteChildren = {
 
 const DataRouteRouteWithChildren = DataRouteRoute._addFileChildren(
   DataRouteRouteChildren,
+)
+
+interface TasksRouteRouteChildren {
+  TasksRunIdRoute: typeof TasksRunIdRoute
+}
+
+const TasksRouteRouteChildren: TasksRouteRouteChildren = {
+  TasksRunIdRoute: TasksRunIdRoute,
+}
+
+const TasksRouteRouteWithChildren = TasksRouteRoute._addFileChildren(
+  TasksRouteRouteChildren,
 )
 
 interface TermsRouteRouteChildren {
@@ -431,11 +493,11 @@ const STurnIdRouteRouteWithChildren = STurnIdRouteRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountsRouteRoute: AccountsRouteRoute,
-  AuditRouteRoute: AuditRouteRoute,
+  AuditRouteRoute: AuditRouteRouteWithChildren,
   DataRouteRoute: DataRouteRouteWithChildren,
   LoginRouteRoute: LoginRouteRoute,
   PoolsRouteRoute: PoolsRouteRoute,
-  TasksRouteRoute: TasksRouteRoute,
+  TasksRouteRoute: TasksRouteRouteWithChildren,
   TermsRouteRoute: TermsRouteRouteWithChildren,
   STurnIdRouteRoute: STurnIdRouteRouteWithChildren,
   ApiDeriveRoute: ApiDeriveRoute,

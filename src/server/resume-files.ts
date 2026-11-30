@@ -5,6 +5,7 @@ import { pool } from "#/db";
 import { type DbExecutor, withReadSnapshot } from "#/db/snapshot";
 import type { Resume } from "#/ingestion/resume";
 import { files } from "#/storage/files";
+import { recordPeople } from "./audit";
 
 // 所有创建和清理共用写者锁。失败时元数据留存，下次继续清理。
 export async function collectFiles() {
@@ -87,10 +88,11 @@ export async function resumeResponse(
 	);
 	if (!record) return new Response(null, { status: 404 });
 	const response = await pdfResponse(record, download);
-	await pool.query(
-		"insert into audit_event(user_id,action,person_id) values($1,$2,$3)",
-		[user, download ? "resume-download" : "resume-preview", record.person_id],
-	);
+	await recordPeople(pool, {
+		action: download ? "resume-download" : "resume-preview",
+		userId: user,
+		personIds: [record.person_id],
+	});
 	return response;
 }
 async function pdfResponse(record: Original, download: boolean) {

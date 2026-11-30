@@ -50,7 +50,7 @@ async function submit(kind: string, standard: string, results: unknown[]) {
 	return body.results.map((r) => r.status);
 }
 async function run(kind: "sync" | "derive") {
-	const task = await runTask(kind);
+	const task = await runTask(kind, { trigger: "cli" });
 	assert.ok(task);
 	assert.equal(task.failure, null);
 }
@@ -110,8 +110,8 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 		),
 	);
 	assert.ok(
-		(await listAudit("", 1)).rows.some(
-			(r) => r.action === "derive-read" && r.personId,
+		(await listAudit("", 1, "access")).rows.some(
+			(r) => r.action === "derive-read" && r.people > 0,
 		),
 	);
 	const parts = [

@@ -132,7 +132,7 @@ export async function pendingInputs(
 		[spec.standard, parts, part, limit],
 	);
 	return {
-		personIds: [...new Set(rows.map((row) => row.person_id))],
+		personIds: rows.map((row) => row.person_id),
 		instructions: spec.system,
 		schema: z.toJSONSchema(spec.schema),
 		standard: spec.standard,
