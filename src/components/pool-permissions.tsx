@@ -1,3 +1,3 @@
-import { createContext, useContext } from "react";
+import { createContext, use } from "react";
 export const PoolPermissions = createContext({ operate: false, assist: false });
-export const usePoolPermissions = () => useContext(PoolPermissions);
+export const usePoolPermissions = () => use(PoolPermissions);

@@ -1819,21 +1819,16 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 	}
 	assert.equal((await visibleTouches(actor, person)).length, 2);
 	process.env.TOUCH_ENABLE_THINKING = "true";
-	const fenced = answerChat((_system, _prompt, request) => {
+	const restoreThinking = answerChat((_system, _prompt, request) => {
+		assert.equal(request.tool_choice, "required");
 		assert.equal(request.enable_thinking, true);
-		return [
-			"对应草稿如下",
-			"```json",
-			JSON.stringify(expected),
-			"```",
-			"请确认",
-		].join("\n");
+		return expected;
 	});
 	try {
 		assert.deepEqual(await assistTouch(actor, input), expected);
 	} finally {
 		delete process.env.TOUCH_ENABLE_THINKING;
-		fenced();
+		restoreThinking();
 	}
 	const invalid = answerChat(() => ({ ...expected, intent: "无效档位" }));
 	try {
@@ -1841,9 +1836,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 	} finally {
 		invalid();
 	}
-	const extra = answerChat(() =>
-		JSON.stringify({ ...expected, extra: "合成字段" }),
-	);
+	const extra = answerChat(() => ({ ...expected, extra: "合成字段" }));
 	try {
 		await assert.rejects(assistTouch(actor, input), /有效联系记录/);
 	} finally {

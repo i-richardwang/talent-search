@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { corpusTransaction } from "#/corpus/session";
+import { CAN_OPERATE_POOL } from "#/db/pool-access";
 import { asReader, type DbExecutor, lockPoolOperator } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { type Touch, touchSchema } from "#/ingestion/touch";
@@ -10,8 +11,8 @@ export const CONTACTABLE_PEOPLE = `select m.person_id from pool_member m where
  not exists(select from visible_employment h where h.person_id=m.person_id)`;
 
 const ACTIVE_VIEWER_JOIN =
-	"join auth_user viewer on viewer.id=current_setting('talent.scope',true) and viewer.banned is not true";
-const CAN_EDIT = `(viewer.role='admin' or viewer.external_pool_access='operate') and (t.author_id=viewer.id or viewer.role='admin') and t.person_id in (${CONTACTABLE_PEOPLE})`;
+	"join auth_user u on u.id = current_setting('talent.scope', true) and u.banned is not true";
+const CAN_EDIT = `${CAN_OPERATE_POOL} and (t.author_id = u.id or u.role = 'admin') and t.person_id in (${CONTACTABLE_PEOPLE})`;
 
 export async function appendTouch(
 	c: PoolClient,

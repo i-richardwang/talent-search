@@ -428,9 +428,7 @@ function startModelServer() {
 						users.at(-1) ?? "",
 						request,
 					);
-					if (typeof answer === "string")
-						reply({ role: "assistant", content: answer }, "stop");
-					else calls([["draft", answer]]);
+					calls([["draft", answer]]);
 					return;
 				}
 				if (request.tools?.some((t) => t.function.name === "read_page_text")) {

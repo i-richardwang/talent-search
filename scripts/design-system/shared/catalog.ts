@@ -233,7 +233,7 @@ const CATALOG = [
 			{
 				slug: "reading",
 				source: [
-					"src/routes/-components/detail-drawer.tsx",
+					"src/components/detail-drawer.tsx",
 					"src/components/person-drawer.tsx",
 					"src/routes/terms/-components/term-drawer.tsx",
 					"src/routes/tasks/-components/task-card.tsx",
@@ -292,7 +292,7 @@ const CATALOG = [
 			{
 				name: "StatusBadge · StatusIcon",
 				slug: "status-badge",
-				source: ["src/routes/-components/status-badge.tsx"],
+				source: ["src/components/status-badge.tsx"],
 				title: "运行状态",
 			},
 			{

@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import { corpusTransaction } from "#/corpus/session";
 import { pool } from "#/db";
+import { CAN_OPERATE_POOL } from "#/db/pool-access";
 import { type DbExecutor, withReadSnapshot } from "#/db/snapshot";
 import type { Resume } from "#/ingestion/resume";
 import { files } from "#/storage/files";
@@ -42,12 +43,12 @@ export async function sourcesFor(store: DbExecutor, personId: string) {
 	}>(sql`with versions as (
   select s.*,row_number() over(partition by s.pool_id order by s.captured_at desc,s.seq desc) as version_rank
   from profile_source s where s.person_id=${personId} and s.source_kind='pdf_resume'
-), viewer as (select id,role='admin' as admin,external_pool_access from auth_user where id=current_setting('talent.scope',true) and banned is not true)
+), viewer as (select u.id, u.role = 'admin' as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
 select s.id,s.filename,coalesce(u.name,'') as uploader,s.pool_id,p.name as pool,
   to_char(s.captured_at,'YYYY-MM-DD') as day,m.contacts,s.version_rank=1 as latest,
   (select coalesce(jsonb_agg(jsonb_build_object('company',e->>'company','title',e->>'title',
     'start',e->>'start','end',e->>'end')),'[]') from jsonb_array_elements(s.parsed->'experiences') e) as periods,
-  (viewer.admin or viewer.external_pool_access='operate') and (m.added_by=viewer.id or coalesce(viewer.admin,false)) as can_remove
+  viewer.operate and (m.added_by=viewer.id or coalesce(viewer.admin,false)) as can_remove
 from versions s join talent_pool p on p.id=s.pool_id join pool_member m using(pool_id,person_id)
 left join auth_user u on u.id=s.created_by cross join viewer
 order by s.captured_at desc,s.seq desc`);

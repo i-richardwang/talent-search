@@ -22,11 +22,8 @@ import { PageHeader } from "./page-header";
 import { LoadFailed, recentIcon } from "./recent-item";
 import { ZeroState } from "./zero-state";
 
-/**
- * 首页的正文。开哪种搜索由地址上的 `mode`（`asked`）和 AI 服务配没配共同决定：
- * 配了时默认 AI 搜索，地址说 `keyword` 才是关键词；没配时只有关键词，也不给切换。
- * 换模式时正文整列重来，写到一半的字不带过去。输入面下面是最近搜索，一条记录都还没有
- * 时放起步的例子。
+/** 搜索首页按模型配置和用户选择展示输入框。池范围只用于首轮搜索。
+ * 搜索框下方按需展示待办和最近搜索；首次使用 AI 搜索时提供可填入的示例。
  */
 export function HomeScreen({
 	understanding,

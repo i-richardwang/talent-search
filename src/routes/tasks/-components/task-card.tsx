@@ -6,6 +6,7 @@ import {
 	ScrollTextIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
+import { StatusIcon } from "#/components/status-badge";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
 import { Block, BlockLink } from "#/components/ui/block";
@@ -24,7 +25,6 @@ import type { TaskKind } from "#/lib/task";
 import { cn } from "#/lib/utils";
 import { requestTask, setAutomaticDeriveEnabled } from "#/server/functions";
 import type { TaskLane, TaskPages, TaskRunView } from "#/server/tasks";
-import { StatusIcon } from "../../-components/status-badge";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 import { ago } from "../../-lib/recent";
 import {

@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { prunePhrases } from "#/corpus/phrases";
 import { corpusTransaction } from "#/corpus/session";
 import { pool } from "#/db";
+import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/db/pool-access";
 import { asReader, authorizedPool, withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { orgPathOf } from "#/lib/org";
@@ -116,7 +117,7 @@ export async function poolTodos(user: string, today?: string) {
 			`select
  (select count(*)::int from person_card p ${followJoin} cross join (select coalesce($2::date,current_date) as today) calendar where f.author_id=$1 and ${due}) as follow,
  (select count(*)::int from resume_import where status in ('review','failed')) as imports
- from auth_user where id=$1 and banned is not true and (role='admin' or external_pool_access='operate')`,
+ from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL}`,
 			[user, today ?? null],
 		);
 		return rows[0] ?? null;
@@ -198,7 +199,7 @@ export async function poolBoard(
 	const pattern = q ? `%${escapeLike(q)}%` : null;
 	return withReadSnapshot({ account: user }, async (c) => {
 		const access = await c.query(
-			"select 1 from auth_user where id=$1 and banned is not true and (role='admin' or external_pool_access in ('read','operate')) and (($2='members' and not $3::boolean) or role='admin' or external_pool_access='operate')",
+			`select 1 from auth_user u where u.id = $1 and u.banned is not true and ${CAN_READ_POOL} and (($2 = 'members' and not $3::boolean) or ${CAN_OPERATE_POOL})`,
 			[user, query.tab, Boolean(query.mine || query.pendingOnly)],
 		);
 		if (!access.rowCount) throw new Error("无权查看此人才池视图");

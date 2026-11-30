@@ -86,14 +86,13 @@ export const createAccount = createServerFn({ method: "POST" })
 			username: unknown;
 			name: unknown;
 			admin: unknown;
-			poolAccess?: unknown;
+			poolAccess: unknown;
 			orgs: unknown;
 		}) => ({
 			username: username(d),
 			name: String(d.name ?? ""),
 			admin: d.admin === true,
-			poolAccess:
-				d.poolAccess === undefined ? undefined : poolAccessOf(d.poolAccess),
+			poolAccess: poolAccessOf(d.poolAccess),
 			orgs: orgsIn(d.orgs),
 		}),
 	)
@@ -108,14 +107,13 @@ export const createAccount = createServerFn({ method: "POST" })
 		),
 	);
 
-/** 换掉别人的账号的数据范围。 */
+/** 保存目标账号的模块权限和组织范围。 */
 export const setAccountScope = createServerFn({ method: "POST" })
 	.middleware([administrator])
 	.validator(
-		(d: { username: unknown; orgs: unknown; poolAccess?: unknown }) => ({
+		(d: { username: unknown; orgs: unknown; poolAccess: unknown }) => ({
 			username: username(d),
-			poolAccess:
-				d.poolAccess === undefined ? undefined : poolAccessOf(d.poolAccess),
+			poolAccess: poolAccessOf(d.poolAccess),
 			orgs: orgsIn(d.orgs),
 		}),
 	)

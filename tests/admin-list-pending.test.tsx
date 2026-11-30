@@ -10,6 +10,7 @@ import {
 	RouterProvider,
 } from "@tanstack/react-router";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PoolPermissions } from "#/components/pool-permissions";
 import { pageAt, tablePage } from "#/lib/paging";
 import {
 	isListPending,
@@ -27,6 +28,8 @@ const NOOP_POOL_ACTIONS: PoolActions = {
 	},
 	decide: async () => {},
 	upload: async () => {},
+	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
+	recordTouch: async () => {},
 	savePool: async () => {},
 	orgs: async () => [],
 	refresh: () => {},
@@ -67,7 +70,13 @@ async function renderAt(
 		history: createMemoryHistory({ initialEntries: [path] }),
 	});
 	await router.load();
-	return renderToStaticMarkup(<RouterProvider router={router} />);
+	return renderToStaticMarkup(
+		<PoolPermissions
+			value={{ operate: user.poolAccess === "operate", assist: false }}
+		>
+			<RouterProvider router={router} />
+		</PoolPermissions>,
+	);
 }
 
 describe("isListPending", () => {

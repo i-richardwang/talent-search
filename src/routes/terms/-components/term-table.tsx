@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ListRestartIcon, SearchXIcon, TagsIcon } from "lucide-react";
+import { StatusBadge } from "#/components/status-badge";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -22,7 +23,6 @@ import {
 	listSearch,
 	useSearchDraft,
 } from "../../-components/admin-page";
-import { StatusBadge } from "../../-components/status-badge";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 
 type View = "terms" | "excluded";

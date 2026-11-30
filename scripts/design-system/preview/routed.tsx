@@ -72,14 +72,14 @@ const TURN_DATA = { result: OUTCOME, thread: THREAD };
 function memoryRouter(url: string, rootData: RootData) {
 	const root = createRootRoute({
 		component: () => (
-			<PoolPermissions.Provider
+			<PoolPermissions
 				value={{
 					operate: rootData.user?.poolAccess === "operate",
 					assist: rootData.user?.touchAssist === true,
 				}}
 			>
 				<StaticRecents page={rootData.recent}>{use(Content)}</StaticRecents>
-			</PoolPermissions.Provider>
+			</PoolPermissions>
 		),
 		loader: () => rootData,
 	});

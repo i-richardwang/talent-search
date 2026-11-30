@@ -109,25 +109,10 @@ function Source({ s, personId }: { s: Sources[number]; personId: string }) {
 	const [periods, setPeriods] = useState(false);
 
 	const contacts = [
-		s.contacts.phone && {
-			icon: PhoneIcon,
-			kind: "phone",
-			text: s.contacts.phone,
-		},
-		s.contacts.email && {
-			icon: MailIcon,
-			kind: "email",
-			text: s.contacts.email,
-		},
-		s.contacts.wechat && {
-			icon: MessageCircleIcon,
-			kind: "wechat",
-			text: s.contacts.wechat,
-		},
-	].filter(
-		(item): item is { icon: typeof PhoneIcon; kind: string; text: string } =>
-			Boolean(item),
-	);
+		{ icon: PhoneIcon, label: "手机号", text: s.contacts.phone },
+		{ icon: MailIcon, label: "邮箱", text: s.contacts.email },
+		{ icon: MessageCircleIcon, label: "微信", text: s.contacts.wechat },
+	].filter(({ text }) => text);
 
 	function confirmRemove() {
 		confirmModal({
@@ -215,15 +200,11 @@ function Source({ s, personId }: { s: Sources[number]; personId: string }) {
 
 			{s.latest && contacts.length > 0 && (
 				<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fg-secondary text-xs">
-					{contacts.map(({ icon, kind, text }) => (
-						<span className="inline-flex items-center gap-1.5" key={kind}>
+					{contacts.map(({ icon, label, text }) => (
+						<span className="inline-flex items-center gap-1.5" key={label}>
 							<Icon className="text-fg-tertiary" icon={icon} size={14} />
 							<span className="tabular-nums">{text}</span>
-							<CopyButton
-								size="small"
-								content={text}
-								title={`复制${{ phone: "手机号", email: "邮箱", wechat: "微信" }[kind] ?? "联系方式"}`}
-							/>
+							<CopyButton size="small" content={text} title={`复制${label}`} />
 						</span>
 					))}
 				</div>

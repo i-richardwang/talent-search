@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
+import { CAN_OPERATE_POOL } from "#/db/pool-access";
 import { withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_INTENTS, touchSchema } from "#/ingestion/touch";
 import { touchCompletion } from "./chat";
@@ -24,7 +25,7 @@ export async function assistTouch(
 	const { person, text, today } = assistInput.parse(input);
 	const visible = await withReadSnapshot({ account: user }, (c) =>
 		c.query(
-			`select 1 from (${CONTACTABLE_PEOPLE}) p join auth_user u on u.id=$2 and (u.role='admin' or u.external_pool_access='operate') where p.person_id=$1`,
+			`select 1 from (${CONTACTABLE_PEOPLE}) p join auth_user u on u.id = $2 and ${CAN_OPERATE_POOL} where p.person_id = $1`,
 			[person, user],
 		),
 	);
@@ -46,7 +47,7 @@ export async function assistTouch(
 			JSON.stringify({ today, calendar, text }),
 			draftFields,
 		);
-		return touchSchema.parse(draftFields.parse(result));
+		return touchSchema.parse(result);
 	} catch (error) {
 		console.error("联系草稿生成失败", {
 			reason: endpointFault(error) ?? "invalid-response",

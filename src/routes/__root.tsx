@@ -82,7 +82,7 @@ function RootComponent() {
 	});
 	if (login) return <Outlet />;
 	return (
-		<PoolPermissions.Provider
+		<PoolPermissions
 			value={{
 				operate: user?.poolAccess === "operate",
 				assist: user?.touchAssist === true,
@@ -93,7 +93,7 @@ function RootComponent() {
 					<Outlet />
 				</AppShell>
 			</RecentsProvider>
-		</PoolPermissions.Provider>
+		</PoolPermissions>
 	);
 }
 

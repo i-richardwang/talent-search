@@ -98,7 +98,9 @@ export function PersonTouches({
 				<Collapsible id={panel} open={adding}>
 					<Block className="mb-1" padding={16} variant="filled">
 						<TouchForm
-							personId={person.personId}
+							draft={(text, today) =>
+								draftTouch({ data: { person: person.personId, text, today } })
+							}
 							onCancel={() => setAdding(false)}
 							save={async (touch) => {
 								await recordTouch({ data: { person: person.personId, touch } });
@@ -133,12 +135,12 @@ export function PersonTouches({
 }
 
 export function TouchForm({
-	personId,
+	draft,
 	initial,
 	onCancel,
 	save,
 }: {
-	personId?: string;
+	draft?: (text: string, today: string) => Promise<Touch>;
 	initial?: Touch;
 	onCancel?: () => void;
 	save: (value: Touch) => Promise<void>;
@@ -156,13 +158,10 @@ export function TouchForm({
 	const [open, setOpen] = useState(false);
 	const [parsing, setParsing] = useState(false);
 	async function parseMemo() {
-		if (!personId) return;
+		if (!draft) return;
 		setParsing(true);
 		try {
-			const draft = await draftTouch({
-				data: { person: personId, text: memo, today: localDate(new Date()) },
-			});
-			setValue(draft);
+			setValue(await draft(memo, localDate(new Date())));
 			setOpen(false);
 			toast.success("已填入草稿，请确认后保存");
 		} catch {
@@ -189,7 +188,7 @@ export function TouchForm({
 				}
 			}}
 		>
-			{personId && assist && (
+			{draft && assist && (
 				<div className="flex flex-col items-start gap-2">
 					<Button
 						size="small"

@@ -13,6 +13,8 @@ import { Radio, RadioGroup } from "#/components/ui/radio";
 import { toast } from "#/components/ui/toast";
 import {
 	NAME_MAX,
+	POOL_ACCESS,
+	POOL_ACCESS_LABEL,
 	type PoolAccess,
 	poolAccessOf,
 	usernameOf,
@@ -36,22 +38,28 @@ type SubmitAccount = (
 	poolAccess: PoolAccess,
 ) => Promise<boolean>;
 
-/** 交给服务端换掉一个账号的数据范围。 */
-type SubmitScope = (
+/** 同时保存账号的模块权限与组织范围。 */
+type SubmitPermissions = (
 	username: string,
 	orgs: string[],
 	poolAccess: PoolAccess,
 ) => Promise<void>;
 
-/** 账号页的对话框在哪一步：填新账号、改一个账号的数据范围，或把一个密码交给管理员。 */
+/** 账号页的对话框在哪一步：填新账号、修改账号权限与范围，或把一个密码交给管理员。 */
 export type AccountDialog =
 	| { step: "create" }
-	| { step: "scope"; username: string; orgs: string[]; poolAccess: PoolAccess }
+	| {
+			step: "permissions";
+			admin: boolean;
+			username: string;
+			orgs: string[];
+			poolAccess: PoolAccess;
+	  }
 	| { step: "issued"; issued: IssuedPassword };
 
 const TITLES = {
 	create: "新建账号",
-	scope: "数据范围",
+	permissions: "权限与范围",
 	created: "新建账号",
 	reset: "重置密码",
 } as const;
@@ -65,13 +73,13 @@ export function AccountModal({
 	loadOrgs,
 	onClose,
 	onCreate,
-	onScope,
+	onPermissions,
 }: {
 	dialog: AccountDialog | null;
 	loadOrgs: () => Promise<OrgNode[]>;
 	onClose: () => void;
 	onCreate: SubmitAccount;
-	onScope: SubmitScope;
+	onPermissions: SubmitPermissions;
 }) {
 	const [view, setView] = useState({ dialog, session: 0 });
 	if (dialog && dialog !== view.dialog)
@@ -114,16 +122,17 @@ export function AccountModal({
 					loadOrgs={loadOrgs}
 				/>
 			)}
-			{shown?.step === "scope" && (
-				<ScopeForm
+			{shown?.step === "permissions" && (
+				<PermissionsForm
 					busy={busy}
 					initial={shown.orgs}
+					admin={shown.admin}
 					initialAccess={shown.poolAccess}
 					onClose={onClose}
 					key={view.session}
 					loadOrgs={loadOrgs}
-					onScope={(orgs, access) =>
-						submit(() => onScope(shown.username, orgs, access))
+					onPermissions={(orgs, access) =>
+						submit(() => onPermissions(shown.username, orgs, access))
 					}
 					username={shown.username}
 				/>
@@ -172,9 +181,11 @@ function AccessFields({
 					onChange={(v) => onChange(poolAccessOf(v))}
 					className="flex gap-4"
 				>
-					<Radio value="none">关闭</Radio>
-					<Radio value="read">只读</Radio>
-					<Radio value="operate">可维护</Radio>
+					{POOL_ACCESS.map((key) => (
+						<Radio key={key} value={key}>
+							{POOL_ACCESS_LABEL[key]}
+						</Radio>
+					))}
 				</RadioGroup>
 			</div>
 		</Form.Field>
@@ -290,31 +301,39 @@ function NewAccountForm({
 	);
 }
 
-/** 改一个账号的数据范围，从它现在的范围开始改。存成了关上对话框。 */
-function ScopeForm({
+/** 按账号当前的权限和组织范围初始化编辑表单。 */
+function PermissionsForm({
 	username,
 	initial,
+	admin,
 	initialAccess,
 	loadOrgs,
-	onScope,
+	onPermissions,
 	onClose,
 	busy,
 }: {
 	username: string;
 	initial: string[];
+	admin: boolean;
 	initialAccess: PoolAccess;
 	loadOrgs: () => Promise<OrgNode[]>;
-	onScope: (orgs: string[], poolAccess: PoolAccess) => Promise<void>;
+	onPermissions: (orgs: string[], poolAccess: PoolAccess) => Promise<void>;
 	onClose: () => void;
 	busy: boolean;
 }) {
-	const [access, setAccess] = useState(initialAccess);
+	const [access, setAccess] = useState<PoolAccess>(
+		admin ? "operate" : initialAccess,
+	);
 	const [orgs, setOrgs] = useState(initial);
 	const { picker } = useOrganizationDirectory(loadOrgs);
 	return (
 		<>
 			<ModalBody className="flex flex-col gap-4">
-				<AccessFields value={access} onChange={setAccess} disabled={busy} />
+				<AccessFields
+					value={access}
+					onChange={setAccess}
+					disabled={busy || admin}
+				/>
 				<p className="text-fg-secondary text-sm">
 					{username} {SCOPE_DESC}。改完对方下一次搜索、打开详情就按新的范围。
 				</p>
@@ -335,10 +354,10 @@ function ScopeForm({
 					onClick={async () => {
 						if (busy || orgs.length === 0) return;
 						try {
-							await onScope(orgs, access);
+							await onPermissions(orgs, access);
 							onClose();
 						} catch {
-							toast.error("数据范围没有改成，请稍后重试");
+							toast.error("权限与范围没有改成，请稍后重试");
 						}
 					}}
 					type="primary"

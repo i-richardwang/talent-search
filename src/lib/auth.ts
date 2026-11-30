@@ -1,5 +1,16 @@
 export const POOL_ACCESS = ["none", "read", "operate"] as const;
 export type PoolAccess = (typeof POOL_ACCESS)[number];
+export const POOL_ACCESS_LABEL: Record<PoolAccess, string> = {
+	none: "关闭",
+	read: "只读",
+	operate: "可维护",
+};
+export function effectivePoolAccess(
+	role: string | null | undefined,
+	access: PoolAccess,
+): PoolAccess {
+	return isAdmin(role) ? "operate" : access;
+}
 export function poolAccessOf(value: unknown): PoolAccess {
 	if (value === "none" || value === "read" || value === "operate") return value;
 	throw new Error("无效的人才池权限");

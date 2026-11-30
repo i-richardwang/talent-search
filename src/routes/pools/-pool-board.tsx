@@ -16,7 +16,9 @@ import {
 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { TouchForm } from "#/components/person-touches";
+import { usePoolPermissions } from "#/components/pool-permissions";
 import { ResumeUpload } from "#/components/resume-upload";
+import { StatusBadge, type StatusTone } from "#/components/status-badge";
 import { Button } from "#/components/ui/button";
 import {
 	DropdownMenuPopup,
@@ -51,14 +53,9 @@ import { dots } from "#/lib/format";
 import { type OrgNode, orgLabel } from "#/lib/org";
 import { selectTalentPool } from "#/lib/talent-pool";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
-import {
-	StatusBadge,
-	type StatusTone,
-} from "#/routes/-components/status-badge";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import { poll } from "#/routes/-lib/poll";
 import type { loadPoolBoard, reviewResume } from "#/server/talent-functions";
-import { recordTouch } from "#/server/talent-functions";
 import type { PoolSummary } from "#/server/talent-pools";
 import { PoolSettings } from "./-pool-settings";
 import { ResumeReview } from "./-resume-review";
@@ -69,6 +66,8 @@ export type ReviewPayload = Awaited<ReturnType<typeof reviewResume>>;
 
 /** 人才池页面的全部读写动作，由路由接线，设计系统可传样例桩实现完整交互。 */
 export type PoolActions = {
+	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
+	recordTouch: (person: string, touch: Touch) => Promise<void>;
 	review: (id: string) => Promise<ReviewPayload>;
 	decide: (id: string, choice: Decision | "retry") => Promise<void>;
 	upload: (poolId: string, file: File, touch: Touch | null) => Promise<void>;
@@ -120,7 +119,7 @@ export function PoolBoard({
 	target?: ReturnType<typeof poolSearch>;
 }) {
 	const { user } = useLoaderData({ from: "__root__" });
-	const operate = user?.poolAccess === "operate" || user?.admin;
+	const { operate } = usePoolPermissions();
 	const router = useRouter();
 	const navigate = useNavigate({ from: "/pools" });
 	const { list, q } = board;
@@ -361,10 +360,9 @@ export function PoolBoard({
 							value={target?.intent ?? ""}
 							options={[
 								["", "全部状态"],
-								...["未触达", "已联系未明确", ...TOUCH_INTENTS].map((v) => [
-									v,
-									v,
-								]),
+								...["未触达", "已联系未明确", ...TOUCH_INTENTS].map(
+									(v) => [v, v] as const,
+								),
 							]}
 							change={(v) => filter({ intent: v })}
 						/>
@@ -693,10 +691,12 @@ export function PoolBoard({
 				>
 					<ModalBody>
 						<TouchForm
-							personId={dialog.person}
+							draft={(text, today) =>
+								actions.draftTouch(dialog.person, text, today)
+							}
 							onCancel={() => setDialog(null)}
 							save={async (touch) => {
-								await recordTouch({ data: { person: dialog.person, touch } });
+								await actions.recordTouch(dialog.person, touch);
 								setDialog(null);
 								await actions.refresh();
 							}}
@@ -748,7 +748,7 @@ function BoardFilter({
 }: {
 	label: string;
 	value: string;
-	options: string[][];
+	options: readonly (readonly [value: string, label: string])[];
 	change: (v: string) => void;
 }) {
 	return (
@@ -765,10 +765,7 @@ function BoardFilter({
 							{
 								type: "radio",
 								value,
-								options: options.map((o) => ({
-									value: o[0] ?? "",
-									label: o[1] ?? "",
-								})),
+								options: options.map(([value, label]) => ({ value, label })),
 								onValueChange: change,
 								closeOnClick: true,
 							},

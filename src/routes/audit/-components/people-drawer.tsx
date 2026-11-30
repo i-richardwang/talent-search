@@ -1,3 +1,4 @@
+import { DetailDrawer } from "#/components/detail-drawer";
 import {
 	Table,
 	TableBody,
@@ -9,7 +10,6 @@ import {
 import { AUDIT_LABEL } from "#/lib/audit";
 import { pageParam } from "#/lib/paging";
 import type { AuditPeople } from "#/server/audit";
-import { DetailDrawer } from "../../-components/detail-drawer";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 import type { AuditSearch } from "../-search";
 

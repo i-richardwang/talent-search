@@ -1,6 +1,6 @@
+import type { StatusTone } from "#/components/status-badge";
 import { dots } from "#/lib/format";
 import type { TaskKind, TaskTrigger } from "#/lib/task";
-import type { StatusTone } from "#/routes/-components/status-badge";
 import type { TaskRunView } from "#/server/tasks";
 
 const TRIGGER_LABEL: Record<TaskTrigger, string> = {

@@ -85,24 +85,20 @@ export async function touchCompletion(
 		fetch: endpointPolicy({ timeoutMs: timeout, retries: 1 }),
 		...thinkingSwitch(thinking),
 	});
-	const { toolCalls, text } = await generateText({
+	const { toolCalls } = await generateText({
 		model: provider(model),
 		instructions,
 		prompt,
 		tools: { draft: tool({ description: "提交联系草稿", inputSchema }) },
-		toolChoice: "auto",
+		toolChoice: "required",
 		temperature: 0,
 		maxRetries: 0,
 		timeout,
 	});
-	if (toolCalls.length === 1 && toolCalls[0]?.toolName === "draft")
-		return toolCalls[0].input;
-	if (toolCalls.length) throw new Error("草稿提交次数无效");
-	// 兼容只返回文字的端点，接受被代码块或说明文字包围的单个 JSON 对象。
-	const start = text.indexOf("{"),
-		end = text.lastIndexOf("}");
-	if (start < 0 || end < start) throw new Error("回答缺少草稿");
-	return JSON.parse(text.slice(start, end + 1)) as unknown;
+	const [draft] = toolCalls;
+	if (toolCalls.length !== 1 || draft?.toolName !== "draft" || draft.dynamic)
+		throw new Error("需要提交一份联系草稿");
+	return draft.input;
 }
 type ChatEndpoint = "extract" | "align" | "resume";
 

@@ -10,8 +10,10 @@ import { toast } from "#/components/ui/toast";
 import { localDate } from "#/lib/format";
 import {
 	changePool,
+	draftTouch,
 	loadPoolBoard,
 	poolOrganizations,
+	recordTouch,
 	reviewResume,
 	submitDecision,
 } from "#/server/talent-functions";
@@ -64,6 +66,9 @@ function Page() {
 	}
 
 	const actions: PoolActions = {
+		draftTouch: (person, text, today) =>
+			draftTouch({ data: { person, text, today } }),
+		recordTouch: (person, touch) => recordTouch({ data: { person, touch } }),
 		review: (id) => reviewResume({ data: id }),
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });

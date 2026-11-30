@@ -1,5 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { ListRestartIcon } from "lucide-react";
+import {
+	DETAIL_LABEL_WIDTH,
+	DetailDrawer,
+	DetailSection,
+} from "#/components/detail-drawer";
+import { StatusBadge } from "#/components/status-badge";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
 import {
@@ -16,12 +22,6 @@ import { TextLink } from "#/components/ui/text-link";
 import { integer } from "#/lib/format";
 import type { Rejudge } from "#/lib/task";
 import type { TermDetail } from "#/server/terms";
-import {
-	DETAIL_LABEL_WIDTH,
-	DetailDrawer,
-	DetailSection,
-} from "../../-components/detail-drawer";
-import { StatusBadge } from "../../-components/status-badge";
 
 /**
  * 一个词的人数、往上属于谁、往下带着谁；判成不是能力的词只有人数和这一句结论。

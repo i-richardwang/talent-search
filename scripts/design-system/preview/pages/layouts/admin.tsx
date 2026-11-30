@@ -247,7 +247,7 @@ function Accounts() {
 							? null
 							: SAMPLE_PASSWORD,
 					reset: async () => SAMPLE_PASSWORD,
-					setScope: async () => {},
+					setPermissions: async () => {},
 					orgs: async () => ORG_TREE,
 					setAdmin: async () => {},
 					setDisabled: async () => {},
@@ -426,6 +426,11 @@ function Pools() {
 					review: async () => SAMPLE_REVIEW,
 					decide: async () => {},
 					upload: async () => {},
+					draftTouch: async (_person, text, today) => ({
+						touched: today,
+						notes: text,
+					}),
+					recordTouch: async () => {},
 					savePool: async () => {},
 					orgs: async () => ORG_TREE,
 					refresh: () => {},

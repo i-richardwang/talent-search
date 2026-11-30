@@ -3,10 +3,7 @@ import { PersonDrawer, PersonRecord } from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
 import { dataPerson } from "#/server/functions";
 
-/**
- * 一个人的每一段经历：登记的内容、推断的序列、抽取出的能力词和投入档，以及这一段
- * 有没有解析到当前版本——没有的话抽取结果是上一版的。
- */
+/** 在人才池列表上展开可见档案，关闭后保留池、筛选、排序和分页。 */
 export const Route = createFileRoute("/pools/$personId")({
 	loader: async ({ params }) => {
 		const data = await dataPerson({ data: { personId: params.personId } });
@@ -17,7 +14,6 @@ export const Route = createFileRoute("/pools/$personId")({
 	notFoundComponent: PersonNotFound,
 });
 
-/** 关掉抽屉是回到刚才那张表，所以词和页码原样带回去。 */
 function useClose() {
 	const navigate = useNavigate();
 	const search = Route.useSearch();

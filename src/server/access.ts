@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { isAdmin, poolAccessOf } from "#/lib/auth";
+import { effectivePoolAccess, isAdmin, poolAccessOf } from "#/lib/auth";
 import { getAuth } from "./auth";
 
 export async function viewer(headers: Headers) {
@@ -14,9 +14,10 @@ export async function viewer(headers: Headers) {
 		id: user.id,
 		name: user.name,
 		username: user.username,
-		poolAccess: isAdmin(user.role)
-			? ("operate" as const)
-			: poolAccessOf(user.externalPoolAccess),
+		poolAccess: effectivePoolAccess(
+			user.role,
+			poolAccessOf(user.externalPoolAccess),
+		),
 		admin: isAdmin(user.role),
 	};
 }
