@@ -20,6 +20,7 @@ import {
 import type { Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
 import { digest, files } from "#/storage/files";
+import { recordPeople } from "./audit";
 
 const capturedDay =
 	"to_char(t.created_at at time zone 'UTC','YYYY-MM-DD') as day";
@@ -243,10 +244,10 @@ export async function reviewImport(user: string, id: string) {
 			),
 		};
 	});
-	if (review.candidates.length)
-		await pool.query(
-			"insert into audit_event(user_id,action,person_id) select $1,'view',id from unnest($2::text[]) id",
-			[user, review.candidates.map((c) => c.personId)],
-		);
+	await recordPeople(pool, {
+		action: "view",
+		userId: user,
+		personIds: review.candidates.map((c) => c.personId),
+	});
 	return review;
 }

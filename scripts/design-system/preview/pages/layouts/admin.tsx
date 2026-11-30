@@ -3,15 +3,18 @@ import {
 	useNavigate,
 	useRouterState,
 } from "@tanstack/react-router";
+import { ACCESS_ACTIONS, type AuditAction } from "#/lib/audit";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { selectTalentPool } from "#/lib/talent-pool";
 import { AdminPage } from "#/routes/-components/admin-page";
 import { AccountTable } from "#/routes/accounts/-components/account-table";
 import { AuditTable } from "#/routes/audit/-components/audit-table";
+import { AuditPeopleDrawer } from "#/routes/audit/-components/people-drawer";
 import { PeopleTable } from "#/routes/data/-components/people-table";
 import { PersonRecord } from "#/routes/data/-components/person-drawer";
 import { PoolBoard, type ReviewPayload } from "#/routes/pools/-pool-board";
 import { poolSearch } from "#/routes/pools/-search";
+import { RunLogDrawer } from "#/routes/tasks/-components/run-log";
 import { TaskBoard } from "#/routes/tasks/-components/task-board";
 import { TermRecord } from "#/routes/terms/-components/term-drawer";
 import { TermTable } from "#/routes/terms/-components/term-table";
@@ -36,9 +39,9 @@ import { LayoutSwitch, Shell } from "./home";
  * `term-table.tsx`、`audit-table.tsx`、`account-table.tsx`）。
  * 哪一页由内存 router 的地址决定，导航栏底上的几项和页底的切换都能换。服务端函数
  * 在设计系统里是调用即失败的桩：找词和翻页按地址上的 `q`、`page` 在样例上算，
- * 一页的行数是产品的 `pageAt` 给的；「立即运行」和「日志」落在各自取不到的那一支。
- * 点开 Talent 0101、「推荐系统」或「不是能力」那张表里的「周报」，右侧出产品的详情抽屉
- *（样例只备了这三份）。账号页上新建账号、重置密码交出的是同一个样例密码，改角色、停用、
+ * 一页的行数由产品的 `pageAt` 给出；任务日志和审计人员明细从当前样例读取。
+ * 点开 Talent 0101、「推荐系统」或「不是能力」那张表里的「周报」，右侧打开详情抽屉。
+ * 账号页上新建账号、重置密码交出的是同一个样例密码，改角色、停用、
  * 恢复不改样例，表不变；当前账号是样例里的管理员 `admin`；新建时用户名填 `admin` 看用户名
  * 被占用的那一支。
  */
@@ -93,6 +96,11 @@ function pageOfRows<T>(rows: T[], want: unknown): TablePage<T> {
 
 /** 任务页：每类任务一张卡，解析正在跑，所以「立即运行」都是禁用的。 */
 function Tasks() {
+	const { opened } = useListView();
+	const run = TASK_LANES.flatMap((l) => l.runs.rows).find(
+		(r) => String(r.id) === opened,
+	);
+	const navigate = useNavigate();
 	const running = TASK_LANES.some((lane) => lane.latest?.outcome === "running");
 	return (
 		<AdminPage title="任务">
@@ -102,6 +110,12 @@ function Tasks() {
 				lanes={TASK_LANES}
 				onDone={() => {}}
 			/>
+			{run && (
+				<RunLogDrawer
+					run={{ ...run, log: run.error ? [run.error] : [] }}
+					close={() => void navigate({ to: "/tasks" })}
+				/>
+			)}
 		</AdminPage>
 	);
 }
@@ -168,13 +182,21 @@ function Terms() {
 
 /** 审计页：账号、人或搜索内容里有这个词就算匹配。 */
 function Audit() {
-	const { page, q } = useListView();
+	const navigate = useNavigate();
+	const { opened, page, q } = useListView();
+	const access = useLocation({ select: (l) => l.search.view === "access" });
+	const selected = AUDIT_ROWS.find((r) => String(r.id) === opened);
+	const membersPage = useLocation({ select: (l) => l.search.members });
+	const accessActions: readonly AuditAction[] = ACCESS_ACTIONS;
 	const found = AUDIT_ROWS.filter((row) =>
+		access ? accessActions.includes(row.action) : row.action !== "derive-read",
+	).filter((row) =>
 		[
 			row.username,
 			row.name,
 			row.personId,
 			row.personName,
+			...row.members.flatMap((p) => [p.name, p.empId, p.personId]),
 			row.text,
 			row.accountUsername,
 			row.accountName,
@@ -182,7 +204,27 @@ function Audit() {
 	);
 	return (
 		<AdminPage title="审计">
-			<AuditTable list={pageOfRows(found, page)} q={q} />
+			<AuditTable
+				view={access ? "access" : "operations"}
+				list={pageOfRows(found, page)}
+				q={q}
+			/>
+			{selected && (
+				<AuditPeopleDrawer
+					eventId={String(selected.id)}
+					search={{ page, q, view: access ? "access" : undefined }}
+					event={{
+						action: selected.action,
+						people: pageOfRows(selected.members, membersPage),
+					}}
+					close={() =>
+						void navigate({
+							to: "/audit",
+							search: { page, q, view: access ? "access" : undefined },
+						})
+					}
+				/>
+			)}
 		</AdminPage>
 	);
 }

@@ -5,7 +5,9 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { pool } from "#/db";
 import type { Scope } from "#/db/snapshot";
+import { AUDIT_VIEWS, type AuditView } from "#/lib/audit";
 import { tableQuery } from "#/lib/paging";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
 import { validateCommit } from "#/search/commit-input";
@@ -14,11 +16,11 @@ import { sanitizeFilters, sanitizeLimit } from "#/search/params";
 import type { SearchOutcome } from "#/search/result";
 import { search, suggest } from "#/search/search";
 import { RESULT_MAX } from "#/search/weights";
-import { listAudit, recordExport, recordView } from "./audit";
+import { auditPeople, listAudit, recordPeople } from "./audit";
 import { administrator, authenticated } from "./auth-functions";
 import { canExport, listPeople, personData, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
-import { type JobKind, requestJob } from "./jobs";
+import { type JobKind, requestManualJob } from "./jobs";
 import { understandingConfigured } from "./llm";
 import { reviewJudge } from "./review";
 import {
@@ -85,7 +87,11 @@ async function viewed<T extends { person: { personId: string } }>(
 	const scope = { account: viewer.id };
 	const detail = await load(scope, personId);
 	if (!detail) return null;
-	await recordView(viewer.id, detail.person.personId);
+	await recordPeople(pool, {
+		action: "view",
+		userId: viewer.id,
+		personIds: [detail.person.personId],
+	});
 	return detail;
 }
 
@@ -210,17 +216,31 @@ export const logExport = createServerFn({ method: "POST" })
 	.handler(async ({ data, context }) => {
 		if (!(await canExport({ account: context.viewer.id }, data)))
 			throw new Error("导出的名单无效");
-		await recordExport(
-			context.viewer.id,
-			data.map((p) => p.personId),
-		);
+		await recordPeople(pool, {
+			action: "export",
+			userId: context.viewer.id,
+			personIds: data.map((p) => p.personId),
+		});
 	});
 
 /** 审计页的表：按账号、被查看或导出的人、搜索的内容找，一页一页地给。 */
 export const auditList = createServerFn({ method: "GET" })
 	.middleware([administrator])
-	.validator(tableQuery)
-	.handler(({ data }) => listAudit(data.q, data.page));
+	.validator((d: { q: unknown; page: unknown; view?: AuditView }) => ({
+		...tableQuery(d),
+		view: z.enum(AUDIT_VIEWS).default("operations").parse(d.view),
+	}))
+	.handler(({ data }) => listAudit(data.q, data.page, data.view));
+
+export const auditEventPeople = createServerFn({ method: "GET" })
+	.middleware([administrator])
+	.validator(
+		z.object({
+			id: z.int32().positive(),
+			page: z.number().optional(),
+		}),
+	)
+	.handler(({ data }) => auditPeople(data.id, data.page));
 
 /** 标签页的表：按标准词、写法或所属的词找，一页一页地给。 */
 export const termTable = createServerFn({ method: "GET" })
@@ -264,9 +284,12 @@ export const rejudgeTerms = createServerFn({ method: "POST" })
 		if (!rejudge) throw new Error("没有这种重新判定的范围");
 		return rejudge;
 	})
-	.handler(async ({ data }): Promise<"queued" | "busy" | "off"> => {
+	.handler(async ({ data, context }): Promise<"queued" | "busy" | "off"> => {
 		if (reviewJudge() === "off") return "off";
-		return (await requestJob({ kind: "review", rejudge: data }))
+		return (await requestManualJob(context.viewer.id, {
+			kind: "review",
+			rejudge: data,
+		}))
 			? "queued"
 			: "busy";
 	});
@@ -294,7 +317,7 @@ export const setAutomaticDeriveEnabled = createServerFn({ method: "POST" })
 			throw new Error("请选择开启或关闭自动解析");
 		return enabled;
 	})
-	.handler(({ data }) => setAutomaticDerive(data));
+	.handler(({ data, context }) => setAutomaticDerive(context.viewer.id, data));
 
 /**
  * 某一次运行输出的每一行。任务台上打开那一次的日志时才取。
@@ -303,7 +326,7 @@ export const setAutomaticDeriveEnabled = createServerFn({ method: "POST" })
  */
 export const taskLog = createServerFn({ method: "GET" })
 	.middleware([administrator])
-	.validator((d: { runId: unknown }) => ({ runId: Number(d.runId) }))
+	.validator(z.object({ runId: z.int32().positive() }))
 	.handler(({ data }) => runLog(data.runId));
 
 /**
@@ -321,10 +344,8 @@ export const requestTask = createServerFn({ method: "POST" })
 		return kind;
 	})
 	.handler(
-		async ({ data }): Promise<{ queued: boolean }> => ({
-			queued: await requestJob(
-				data === "derive" ? { kind: data, manual: true } : { kind: data },
-			),
+		async ({ data, context }): Promise<{ queued: boolean }> => ({
+			queued: await requestManualJob(context.viewer.id, { kind: data }),
 		}),
 	);
 

@@ -8,6 +8,7 @@ import { orgPathOf } from "#/lib/org";
 import { listQueryText, pageAt, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
 import { DEFAULT_POOL_ID, selectTalentPool } from "#/lib/talent-pool";
+import { recordPeople } from "./audit";
 
 export async function ensureDefaultPool() {
 	await pool.query(
@@ -51,10 +52,11 @@ export async function removeMember(
 			[personId],
 		);
 		await prunePhrases(c);
-		await c.query(
-			"insert into audit_event(user_id,action,person_id) values($1,'talent-remove',$2)",
-			[user, personId],
-		);
+		await recordPeople(c, {
+			action: "talent-remove",
+			userId: user,
+			personIds: [personId],
+		});
 	});
 }
 

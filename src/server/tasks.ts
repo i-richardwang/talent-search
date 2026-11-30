@@ -7,7 +7,7 @@
  */
 
 import "@tanstack/react-start/server-only";
-import { eq, sql } from "drizzle-orm";
+import { eq, ne, sql } from "drizzle-orm";
 import type { SyncPart } from "#/corpus/contract";
 import { type DeriveProgress, derive, progress } from "#/corpus/derive";
 import type { Judge } from "#/corpus/judgment";
@@ -22,10 +22,16 @@ import {
 import { type SourceConfig, sourceConfig } from "#/corpus/sources";
 import { sync } from "#/corpus/sync";
 import { db, pool } from "#/db";
-import { deriveSchedule, taskRun } from "#/db/schema";
+import { auditEvent, deriveSchedule, taskRun } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
 import { pageAt, RUNS_PAGE, type TablePage, tablePage } from "#/lib/paging";
-import { type Rejudge, TASK_KINDS, type TaskKind } from "#/lib/task";
+import {
+	type Rejudge,
+	TASK_KINDS,
+	type TaskKind,
+	type TaskOrigin,
+	type TaskTrigger,
+} from "#/lib/task";
 import { configured, reviewJudge } from "./review";
 
 /** 攒多久写一次日志。够短，页面上看着是在动的；够长，上千行不变成上千次往返。 */
@@ -48,6 +54,7 @@ type TaskWork = (
 		source: SourceConfig | null;
 		rejudge: Rejudge | null;
 		part: SyncPart;
+		runId: number;
 	},
 ) => Promise<void>;
 
@@ -57,8 +64,18 @@ const WORK: Record<TaskKind, TaskWork> = {
 		if (!source) throw new Error("同步任务缺少数据源配置");
 		return sync(session, source, report, part);
 	},
-	derive: async (session, report) => {
-		await derive(session, report, DERIVE_BUDGET_MS);
+	derive: async (session, report, { runId }) => {
+		await derive(
+			session,
+			report,
+			DERIVE_BUDGET_MS,
+			async (client, segments) => {
+				await client.query(
+					"update task_run set processed=processed+$2 where id=$1",
+					[runId, segments],
+				);
+			},
+		);
 	},
 	review: async (session, report, { rejudge }) => {
 		const judge = reviewJudge();
@@ -82,6 +99,9 @@ export type TaskOutcome = "running" | "interrupted" | "failed" | "done";
  */
 export type TaskRunView = {
 	id: number;
+	trigger: TaskTrigger | null;
+	requestedBy: string | null;
+	processed: number | null;
 	kind: TaskKind;
 	/** 同步读的是哪个适配器；其余两种是空串 */
 	source: string;
@@ -150,6 +170,14 @@ type TaskHead = StoredRun & { total: number };
 
 const taskSessionName = (runId: number) => `talent-search task ${runId}`;
 
+const runContext = sql`r.kind, r.source, r.trigger, r.processed, u.name as "requestedBy",
+	to_char(r.started_at, 'YYYY-MM-DD HH24:MI') as "startedAt"`;
+const runColumns = sql`${runContext}, r.id, r.error,
+	extract(epoch from now() - r.started_at)::int as "ageSeconds",
+	extract(epoch from (r.finished_at - r.started_at))::int as seconds`;
+const runRequester = sql`left join audit_event a on a.id = r.request_event_id
+	left join auth_user u on u.id = a.user_id`;
+
 async function readTaskHeads(
 	store: Pick<typeof db, "execute">,
 ): Promise<TaskHead[]> {
@@ -159,12 +187,9 @@ async function readTaskHeads(
 				count(*) over (partition by kind)::int as total
 			from task_run order by kind, started_at desc, id desc
 		)
-		select r.kind, r.id, r.source,
-			to_char(r.started_at, 'YYYY-MM-DD HH24:MI') as "startedAt",
-			extract(epoch from now() - r.started_at)::int as "ageSeconds",
-			extract(epoch from (r.finished_at - r.started_at))::int as seconds,
-			r.error, h.total
+		select ${runColumns}, h.total
 		from task_run r join heads h on h.id = r.id
+		${runRequester}
 		for share of r`);
 	return rows;
 }
@@ -178,14 +203,26 @@ async function automaticDeriveEnabled(
 	return rows[0]?.enabled ?? process.env.DERIVE_SCHEDULE_ENABLED !== "false";
 }
 
-export async function setAutomaticDerive(enabled: boolean): Promise<void> {
-	await db
-		.insert(deriveSchedule)
-		.values({ kind: "derive", enabled })
-		.onConflictDoUpdate({
-			target: deriveSchedule.kind,
-			set: { enabled },
-		});
+export async function setAutomaticDerive(
+	userId: string,
+	enabled: boolean,
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const changed = await tx
+			.insert(deriveSchedule)
+			.values({ kind: "derive", enabled })
+			.onConflictDoUpdate({
+				target: deriveSchedule.kind,
+				set: { enabled },
+				setWhere: ne(deriveSchedule.enabled, enabled),
+			})
+			.returning({ kind: deriveSchedule.kind });
+		if (changed.length)
+			await tx.insert(auditEvent).values({
+				userId,
+				action: enabled ? "enable-derive-schedule" : "disable-derive-schedule",
+			});
+	});
 }
 
 export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
@@ -202,6 +239,9 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 		const seen = (row: StoredRun): TaskRunView => ({
 			error: row.error,
 			id: row.id,
+			processed: row.processed,
+			trigger: row.trigger,
+			requestedBy: row.requestedBy,
 			kind: row.kind,
 			outcome: outcome(row, owners.includes(taskSessionName(row.id))),
 			seconds: row.seconds,
@@ -220,11 +260,7 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 			};
 		});
 		const { rows } = await store.execute<StoredRun>(sql`
-		select recent.id, recent.kind, recent.source,
-			to_char(recent.started_at, 'YYYY-MM-DD HH24:MI') as "startedAt",
-			extract(epoch from now() - recent.started_at)::int as "ageSeconds",
-			extract(epoch from (recent.finished_at - recent.started_at))::int as seconds,
-			recent.error
+		select ${runColumns}
 		from (
 			select r.*, row_number() over (partition by r.kind order by r.started_at desc, r.id desc) as n
 			from task_run r
@@ -232,14 +268,15 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 				${sql.param(heads.map((h) => h.kind))}::text[],
 				${sql.param(heads.map((h) => h.id))}::int[]
 			) head(kind, id) on head.kind = r.kind and r.id <= head.id
-		) recent
+		) r
 		join unnest(
 			${sql.param(lanes.map((lane) => lane.kind))}::text[],
 			${sql.param(lanes.map((lane) => lane.at.offset))}::int[],
 			${sql.param(lanes.map((lane) => lane.at.limit))}::int[]
-		) as want(kind, skip, take) on want.kind = recent.kind
-		where recent.n > want.skip and recent.n <= want.skip + want.take
-		order by recent.started_at desc, recent.id desc`);
+		) as want(kind, skip, take) on want.kind = r.kind
+		${runRequester}
+		where r.n > want.skip and r.n <= want.skip + want.take
+		order by r.started_at desc, r.id desc`);
 
 		return {
 			judge: reviewJudge(),
@@ -258,11 +295,16 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 	});
 }
 
-export async function taskLog(runId: number): Promise<string[]> {
-	const { rows } = await db.execute<{ log: string[] }>(
-		sql`select log from task_run where id = ${runId}`,
-	);
-	return rows[0]?.log ?? [];
+export type TaskLog = Pick<
+	TaskRunView,
+	"kind" | "source" | "startedAt" | "trigger" | "processed" | "requestedBy"
+> & { log: string[] };
+
+export async function taskLog(runId: number) {
+	const { rows } = await db.execute<TaskLog>(sql`
+		select ${runContext}, r.log from task_run r
+		${runRequester} where r.id = ${runId}`);
+	return rows[0] ?? null;
 }
 
 /** 当前标准下的解析进度。后台任务用它决定这一轮有没有活，任务台用它画进度。 */
@@ -337,9 +379,9 @@ function causeChain(error: unknown): string[] {
 /** 持有语料锁时检查。共享表锁使管理员的切换与本轮运行记录的发布串行。 */
 async function queuedDeriveNeeded(
 	client: CorpusClient,
-	trigger: "automatic" | "manual",
+	trigger: Exclude<TaskTrigger, "cli">,
 ) {
-	if (trigger === "automatic") {
+	if (trigger !== "admin") {
 		await client.query("lock table derive_schedule in share mode");
 		if (!(await automaticDeriveEnabled(client))) return false;
 	}
@@ -355,17 +397,22 @@ async function registerRun(
 	client: CorpusClient,
 	kind: TaskKind,
 	source: string,
-	trigger?: "automatic" | "manual",
+	origin: TaskOrigin,
 ): Promise<number | null> {
 	try {
 		await client.query("begin");
-		if (trigger && !(await queuedDeriveNeeded(client, trigger))) {
+		if (
+			kind === "derive" &&
+			origin.trigger !== "cli" &&
+			!(await queuedDeriveNeeded(client, origin.trigger))
+		) {
 			await client.query("commit");
 			return null;
 		}
 		const { rows } = await client.query<{ id: number }>(
-			"insert into task_run (kind, source, log) values ($1, $2, '{}'::text[]) returning id",
-			[kind, source],
+			`insert into task_run (kind, source, trigger, request_event_id, processed, log)
+			 values ($1, $2, $3, $4, case when $1='derive' then 0 end, '{}'::text[]) returning id`,
+			[kind, source, origin.trigger, origin.requestEventId],
 		);
 		const row = rows[0];
 		if (!row) throw new Error("没能写入这次任务的记录");
@@ -393,13 +440,12 @@ async function registerRun(
  */
 export async function runTask<K extends TaskKind>(
 	kind: K,
-	options: {
+	options: TaskOrigin & {
 		wait?: boolean;
 		part?: K extends "sync" ? SyncPart : never;
 		echo?: Report;
 		rejudge?: K extends "review" ? Rejudge | null : never;
-		queuedDerive?: K extends "derive" ? "automatic" | "manual" : never;
-	} = {},
+	},
 ): Promise<TaskResult | null> {
 	const session = await acquireCorpusSession(options.wait ?? false, kind);
 	if (!session) return null;
@@ -409,7 +455,7 @@ export async function runTask<K extends TaskKind>(
 			session.client,
 			kind,
 			source?.name ?? "",
-			options.queuedDerive,
+			options,
 		);
 		if (runId === null) return null;
 
@@ -425,6 +471,7 @@ export async function runTask<K extends TaskKind>(
 				await WORK[kind](session, say, {
 					rejudge: options.rejudge ?? null,
 					part: options.part ?? "all",
+					runId,
 					source,
 				});
 			} catch (error) {

@@ -2,14 +2,14 @@ import "@tanstack/react-start/server-only";
 import { hostHeaderValidationResponse } from "@modelcontextprotocol/server";
 import { createCorpusMcp } from "./corpus-mcp";
 import { rejectDerive } from "./derive-api";
-import { requestJob } from "./jobs";
+import { scheduleAfterResults } from "./jobs";
 import { rejectReview } from "./review";
 
 const derive = createCorpusMcp("derive", {
-	schedule: () => requestJob({ kind: "derive" }),
+	schedule: () => scheduleAfterResults("derive"),
 });
 const review = createCorpusMcp("review", {
-	schedule: () => requestJob({ kind: "review" }),
+	schedule: () => scheduleAfterResults("review"),
 });
 
 export async function handleCorpusMcp(

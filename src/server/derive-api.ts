@@ -2,8 +2,9 @@ import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { pendingInputs, saveResults } from "#/corpus/derive-requests";
 import { deriveMode, deriveToken } from "#/corpus/derive-standard";
+import { pool } from "#/db";
 import { withReadSnapshot } from "#/db/snapshot";
-import { recordDeriveRead } from "./audit";
+import { recordPeople } from "./audit";
 import { readBody } from "./request-body";
 
 const MAX_BATCH = 100;
@@ -38,17 +39,18 @@ export async function readDeriveInputs(request: Request) {
 	);
 	if (!params.success)
 		return response({ error: "请检查 kind、limit、part 和 parts" }, 400);
-	return response(await readDeriveBatch(params.data));
+	return response(await readDeriveBatch(params.data, "external"));
 }
 
 export async function readDeriveBatch(
 	options: z.output<typeof deriveOptions>,
-	external = true,
+	reader: "builtin" | "external",
 ) {
 	const { personIds, ...body } = await withReadSnapshot("all", (client) =>
 		pendingInputs(client, options),
 	);
-	if (external) await recordDeriveRead(personIds);
+	if (reader === "external")
+		await recordPeople(pool, { action: "derive-read", personIds });
 	return body;
 }
 

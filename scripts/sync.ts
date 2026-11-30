@@ -23,6 +23,7 @@ const run = await runTask("sync", {
 			: flag === "--knowledge-only"
 				? "knowledge"
 				: "all",
+	trigger: "cli",
 	echo: (line) => console.log(line),
 }).finally(() => pool.end());
 if (!run) throw new Error("排队等锁的调用不会返回 null");

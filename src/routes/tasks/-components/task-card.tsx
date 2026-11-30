@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import {
 	CalendarClockIcon,
 	ChevronDownIcon,
@@ -7,17 +8,13 @@ import {
 import { useId, useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
-import { Block } from "#/components/ui/block";
+import { Block, BlockLink } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
-import { CodeBlock } from "#/components/ui/code-block";
 import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
-import { Drawer } from "#/components/ui/drawer";
-import { Empty } from "#/components/ui/empty";
 import { GroupCard } from "#/components/ui/group-card";
 import { Icon } from "#/components/ui/icon";
 import { Progress } from "#/components/ui/progress";
-import { Skeleton } from "#/components/ui/skeleton";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import type { DeriveProgress } from "#/corpus/derive";
@@ -25,16 +22,17 @@ import type { Judge } from "#/corpus/judgment";
 import { integer } from "#/lib/format";
 import type { TaskKind } from "#/lib/task";
 import { cn } from "#/lib/utils";
-import {
-	requestTask,
-	setAutomaticDeriveEnabled,
-	taskLog,
-} from "#/server/functions";
+import { requestTask, setAutomaticDeriveEnabled } from "#/server/functions";
 import type { TaskLane, TaskPages, TaskRunView } from "#/server/tasks";
 import { StatusIcon } from "../../-components/status-badge";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 import { ago } from "../../-lib/recent";
-import { formatDuration, RUN_STATUS, TASK_NAME } from "../-lib/labels";
+import {
+	formatDuration,
+	RUN_STATUS,
+	runSummary,
+	TASK_NAME,
+} from "../-lib/labels";
 
 const agoOf = (run: TaskRunView) =>
 	ago({ ageSeconds: run.ageSeconds, at: run.startedAt });
@@ -202,20 +200,6 @@ function RunHistory({ lane }: { lane: TaskLane }) {
 	const { kind, runs } = lane;
 	const panelId = useId();
 	const [expanded, setExpanded] = useState(true);
-	const [open, setOpen] = useState(false);
-	const [shown, setShown] = useState<LogView | null>(null);
-
-	// 日志抽屉只有一个；取回来时要是已经点了别的一次，这份作废
-	function openLog(run: TaskRunView) {
-		setShown({ lines: null, failed: false, run });
-		setOpen(true);
-		const keep = (next: Partial<LogView>) =>
-			setShown((now) => (now?.run.id === run.id ? { ...now, ...next } : now));
-		void taskLog({ data: { runId: run.id } }).then(
-			(lines) => keep({ lines }),
-			() => keep({ failed: true }),
-		);
-	}
 	return (
 		<section className="flex flex-col gap-2">
 			<CollapsibleTrigger
@@ -235,8 +219,6 @@ function RunHistory({ lane }: { lane: TaskLane }) {
 							<RunRow
 								defaultExpanded={runs.page === 1 && index === 0}
 								key={run.id}
-								kind={kind}
-								onOpenLog={() => openLog(run)}
 								run={run}
 							/>
 						))}
@@ -257,41 +239,27 @@ function RunHistory({ lane }: { lane: TaskLane }) {
 					)}
 				</div>
 			</Collapsible>
-			{shown && (
-				<RunLog
-					afterClose={() => setShown(null)}
-					kind={kind}
-					log={shown}
-					onClose={() => setOpen(false)}
-					open={open}
-				/>
-			)}
 		</section>
 	);
 }
 
 function RunRow({
-	kind,
 	run,
 	defaultExpanded,
-	onOpenLog,
 }: {
-	kind: TaskKind;
 	run: TaskRunView;
 	defaultExpanded: boolean;
-	onOpenLog: () => void;
 }) {
 	const status = RUN_STATUS[run.outcome];
 	const took = durationOf(run);
 	const [showError, setShowError] = useState(defaultExpanded);
-	const title = `${agoOf(run)}开始的${TASK_NAME[kind]}`;
+	const title = `${agoOf(run)}开始的${TASK_NAME[run.kind]}`;
 	return (
 		<Block
 			as="li"
 			className="group/reveal"
 			clickable
 			gap={4}
-			onClick={onOpenLog}
 			paddingBlock={4}
 			paddingInline={8}
 			variant="borderless"
@@ -300,7 +268,22 @@ function RunRow({
 				<div className="flex min-w-0 items-center gap-2">
 					<StatusIcon tone={status.tone} />
 					<Text className="shrink-0" weight="medium">
-						{status.label}
+						<BlockLink
+							aria-label={`${title}的运行记录`}
+							render={
+								<Link
+									to="/tasks/$runId"
+									params={{ runId: String(run.id) }}
+									search={true}
+									preload={false}
+								/>
+							}
+						>
+							{status.label}
+						</BlockLink>
+					</Text>
+					<Text size="xs" type="secondary">
+						{runSummary(run)}
 					</Text>
 					{took && (
 						<Text className="shrink-0 tabular-nums" size="xs" type="secondary">
@@ -322,7 +305,7 @@ function RunRow({
 							aria-expanded={showError}
 							aria-label={`${showError ? "收起" : "展开"}${title}的错误`}
 							className={cn(
-								"transition-transform duration-200",
+								"relative transition-transform duration-200",
 								!showError && "-rotate-90",
 							)}
 							icon={ChevronDownIcon}
@@ -334,23 +317,17 @@ function RunRow({
 							title={showError ? "收起错误" : "展开错误"}
 						/>
 					)}
-					<ActionIcon
-						aria-label={`${title}的日志`}
-						className="reveal"
+					<Icon
+						aria-hidden
+						className="reveal text-fg-tertiary"
 						icon={ScrollTextIcon}
-						onClick={(event) => {
-							event.stopPropagation();
-							onOpenLog();
-						}}
-						size="small"
-						title="日志"
+						size={16}
 					/>
 				</div>
 			</div>
 			{run.error && showError && (
 				<Text
-					className="cursor-text whitespace-pre-wrap break-words px-1"
-					onClick={(event) => event.stopPropagation()}
+					className="relative cursor-text whitespace-pre-wrap break-words px-1"
 					size="sm"
 					type="tertiary"
 				>
@@ -358,51 +335,5 @@ function RunRow({
 				</Text>
 			)}
 		</Block>
-	);
-}
-
-/** 抽屉里正看着的那一次：还在取时 `lines` 是 null，取不到时 `failed`。 */
-type LogView = {
-	run: TaskRunView;
-	lines: string[] | null;
-	failed: boolean;
-};
-
-/** 一次运行的日志，打开时才取；取不到时说取不到，不停在加载上。 */
-function RunLog({
-	kind,
-	log,
-	open,
-	onClose,
-	afterClose,
-}: {
-	kind: TaskKind;
-	log: LogView;
-	open: boolean;
-	onClose: () => void;
-	afterClose: () => void;
-}) {
-	const { failed, lines, run } = log;
-	return (
-		<Drawer
-			afterClose={afterClose}
-			onClose={onClose}
-			open={open}
-			title={`${TASK_NAME[kind]} · ${run.startedAt} 开始`}
-			width="var(--container-log)"
-		>
-			{failed ? (
-				<Alert
-					title="没能取到这次运行的日志，请关闭后重新打开。"
-					type="error"
-				/>
-			) : lines === null ? (
-				<Skeleton.Text rows={8} size="xs" />
-			) : lines.length === 0 ? (
-				<Empty description="这次运行没有留下输出。" title="没有日志" />
-			) : (
-				<CodeBlock language="日志">{lines.join("\n")}</CodeBlock>
-			)}
-		</Drawer>
 	);
 }

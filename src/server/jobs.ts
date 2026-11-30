@@ -5,8 +5,17 @@
  */
 
 import "@tanstack/react-start/server-only";
-import { PgBoss, type UpdateQueueOptions } from "pg-boss";
-import { type Rejudge, rejudgeOf, type TaskKind } from "#/lib/task";
+import { sql, TransactionRollbackError } from "drizzle-orm";
+import { fromDrizzle, PgBoss, type UpdateQueueOptions } from "pg-boss";
+import { z } from "zod";
+import { db } from "#/db";
+import { auditEvent } from "#/db/schema";
+import {
+	AUTOMATIC_TRIGGERS,
+	type Rejudge,
+	rejudgeOf,
+	type TaskKind,
+} from "#/lib/task";
 import { collectFiles } from "./resume-files";
 import { reviewJudge } from "./review";
 import { processNextResume } from "./talent-import";
@@ -64,7 +73,11 @@ async function setup(boss: PgBoss): Promise<void> {
 		// 策略只能在建队列时定；已有的队列 `createQueue` 不动它，其余设置由 `updateQueue` 写
 		await boss.createQueue(kind, { policy: "exclusive" });
 		await boss.updateQueue(kind, QUEUE);
-		await boss.schedule(kind, SCHEDULE[kind], null, { tz });
+		await boss.schedule(kind, SCHEDULE[kind], { trigger: "schedule" }, { tz });
+		await boss.work(kind, async (jobs) => {
+			if (kind === "review" && reviewJudge() === "off") return;
+			for (const job of jobs) await runTask(kind, jobPayload.parse(job.data));
+		});
 	}
 	await ensureDefaultPool();
 	await boss.createQueue("resume-import", { policy: "exclusive" });
@@ -76,18 +89,8 @@ async function setup(boss: PgBoss): Promise<void> {
 			if (outcome === "idle") break;
 			if (outcome === "published") published = true;
 		}
-		if (published) await boss.send("derive", {});
+		if (published) await boss.send("derive", { trigger: "import" });
 		await collectFiles();
-	});
-	await boss.work<{ manual?: boolean }>("derive", async ([job]) => {
-		await runTask("derive", {
-			queuedDerive: job?.data?.manual === true ? "manual" : "automatic",
-		});
-	});
-	await boss.work<{ rejudge?: unknown }>("review", async ([job]) => {
-		// 关掉的时候不留一行记录：任务台上另有说法（`tasksState`）
-		if (reviewJudge() === "off") return;
-		await runTask("review", { rejudge: rejudgeOf(job?.data?.rejudge) });
 	});
 }
 
@@ -100,20 +103,65 @@ export function startJobs(): Promise<void> {
 	return registry[HANDLE].ready;
 }
 
-/**
- * 现在就来一次。排着或在跑的已经有一个时什么都不发，返回 false——任务台据此
- * 说「已经有一次在排队了」。整理可以带一个重新判定的范围，由这一轮在拿到锁之后退回。
- */
-export async function requestJob({
-	kind,
-	...payload
-}:
-	| { kind: "derive"; manual?: true }
-	| { kind: "review"; rejudge?: Rejudge }): Promise<boolean> {
+const jobPayload = z.discriminatedUnion("trigger", [
+	z.object({ trigger: z.enum(AUTOMATIC_TRIGGERS) }),
+	z.object({
+		trigger: z.literal("admin"),
+		requestEventId: z.int32().positive(),
+		rejudge: z.unknown().transform(rejudgeOf).optional(),
+	}),
+]);
+
+type JobRequest = { kind: "derive" } | { kind: "review"; rejudge?: Rejudge };
+
+async function readyBoss() {
 	const handle = registry[HANDLE];
 	if (!handle) throw new Error("后台任务没有启动：这条路只在应用进程里通");
 	await handle.ready;
-	return (await handle.boss.send(kind, payload)) !== null;
+	return handle.boss;
+}
+
+/** 请求与任务一起提交。exclusive 队列拒绝重复请求时，审计事件一并回滚。 */
+export async function enqueueManualTask(
+	boss: Pick<PgBoss, "send">,
+	userId: string,
+	{ kind, ...options }: JobRequest,
+) {
+	try {
+		return await db.transaction(async (tx) => {
+			const [event] = await tx
+				.insert(auditEvent)
+				.values({
+					userId,
+					action: `request-${kind}`,
+				})
+				.returning({ id: auditEvent.id });
+			if (!event) throw new Error("未记录任务请求");
+			const job = await boss.send(
+				kind,
+				{
+					trigger: "admin",
+					requestEventId: event.id,
+					...options,
+				} satisfies z.input<typeof jobPayload>,
+				{ db: fromDrizzle(tx, sql) },
+			);
+			if (!job) tx.rollback();
+			return true;
+		});
+	} catch (error) {
+		if (error instanceof TransactionRollbackError) return false;
+		throw error;
+	}
+}
+export async function requestManualJob(userId: string, request: JobRequest) {
+	return enqueueManualTask(await readyBoss(), userId, request);
+}
+
+/** 外部结果已提交，请后台检查是否可以让结果生效。 */
+export async function scheduleAfterResults(kind: JobKind) {
+	const boss = await readyBoss();
+	return boss.send(kind, { trigger: "result" });
 }
 
 export async function wakeIngestionJob(kind: "resume-import" | "derive") {
@@ -121,7 +169,10 @@ export async function wakeIngestionJob(kind: "resume-import" | "derive") {
 	if (handle) {
 		try {
 			await handle.ready;
-			await handle.boss.send(kind, {});
+			await handle.boss.send(
+				kind,
+				kind === "derive" ? { trigger: "import" } : {},
+			);
 		} catch {
 			console.warn("后台任务等待下一轮调度", kind);
 		}

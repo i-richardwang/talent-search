@@ -437,7 +437,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	const linkAudits = async () =>
 		(
 			await pool.query(
-				"select count(*)::int as n from audit_event where person_id=$1 and action='talent-link'",
+				"select count(*)::int as n from audit_event where $1=any(person_ids) and action='talent-link'",
 				[first.person_id],
 			)
 		).rows[0].n;
@@ -590,7 +590,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		}),
 	);
 	await api.decideImport("limited", blocked.id, { action: "cancel" });
-	const sync = await runTask("sync", { wait: true });
+	const sync = await runTask("sync", { trigger: "cli", wait: true });
 	assert.equal(sync?.failure, null);
 	assert.equal((await visibleSources("limited", first.person_id)).length, 2);
 	assert.equal((await visibleSources("limited", "internal-test")).length, 1);
@@ -643,7 +643,8 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	process.env.TALENT_CSV_DIR = freshCsv;
 	try {
 		assert.equal(
-			(await runTask("sync", { wait: true, part: "people" }))?.failure,
+			(await runTask("sync", { trigger: "cli", wait: true, part: "people" }))
+				?.failure,
 			null,
 		);
 		assert.equal(
@@ -667,7 +668,11 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 			[valid.replace(linkedRow, conflicting), /已绑定其他在职工号/],
 		] as const) {
 			await writeFile(employeesFile, input);
-			const result = await runTask("sync", { wait: true, part: "people" });
+			const result = await runTask("sync", {
+				trigger: "cli",
+				wait: true,
+				part: "people",
+			});
 			assert.match(result?.failure ?? "", message);
 			const assignments = await pool.query(
 				"select emp_id,person_id from employment where emp_id in ('SYN-JOIN','SYN-OTHER')",
@@ -687,7 +692,8 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	process.env.TALENT_CSV_DIR = knowledgeDir;
 	try {
 		assert.equal(
-			(await runTask("sync", { wait: true, part: "knowledge" }))?.failure,
+			(await runTask("sync", { trigger: "cli", wait: true, part: "knowledge" }))
+				?.failure,
 			null,
 		);
 		assert.equal(
@@ -731,7 +737,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	await originals.collectFiles();
 	await assert.rejects(files.get(blob));
 	const audit = await pool.query(
-		"select action from audit_event where person_id=$1",
+		"select action from audit_event where $1=any(person_ids)",
 		[first.person_id],
 	);
 	for (const a of [
@@ -815,7 +821,7 @@ test("人工选择独立入池优先于编辑后完全相同的姓名、联系�
 		assert.equal(
 			(
 				await pool.query(
-					"select from audit_event where person_id=$1 and action='talent-add'",
+					"select from audit_event where $1=any(person_ids) and action='talent-add'",
 					[person],
 				)
 			).rowCount,

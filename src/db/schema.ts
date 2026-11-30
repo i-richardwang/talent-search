@@ -23,10 +23,15 @@ import { EDUCATION_LADDER } from "#/corpus/contract";
 import { TOUCH_DAY, TOUCH_ORDER } from "#/db/touch-order";
 import type { Resume } from "#/ingestion/resume";
 import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
-import { AUDIT_ACTIONS } from "#/lib/audit";
+import {
+	ACCOUNT_ACTIONS,
+	AUDIT_ACTIONS,
+	PEOPLE_ACTIONS,
+	TASK_ACTIONS,
+} from "#/lib/audit";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { ORG_SEPARATOR } from "#/lib/org";
-import { TASK_KINDS } from "#/lib/task";
+import { TASK_KINDS, TASK_TRIGGERS } from "#/lib/task";
 import type { TurnNotes } from "#/search/intent";
 import type { SearchSpec } from "#/search/spec";
 import type { TraceStep } from "#/search/trace";
@@ -938,20 +943,85 @@ export const deriveSchedule = pgTable(
 	(t) => [check("derive_schedule_kind_derive", sql`${t.kind} = 'derive'`)],
 );
 
+/** schema 中固定的枚举值直接写入 CHECK 表达式。 */
+const enumValues = (values: readonly string[]) =>
+	sql
+		.join(
+			values.map((value) => sql`${value}`),
+			sql`,`,
+		)
+		.inlineParams();
+
+/** 一次业务动作及其当时涉及的人员编号。人员档案移除后仍能按编号追查。 */
+export const auditEvent = pgTable(
+	"audit_event",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+		userId: text("user_id").references(() => authUser.id),
+		action: text("action", { enum: AUDIT_ACTIONS }).notNull(),
+		personIds: text("person_ids").array(),
+		text: text("text"),
+		accountId: text("account_id").references(() => authUser.id),
+	},
+	(t) => [
+		index("audit_event_operations")
+			.on(t.id)
+			.where(sql`${t.userId} is not null`),
+		index("audit_event_people").using("gin", t.personIds),
+		check(
+			"audit_event_actor_subject",
+			sql`
+		(${t.userId} is null) = (${t.action} = 'derive-read') and
+		case
+			when ${t.action} in (${enumValues(PEOPLE_ACTIONS)}) then
+				coalesce(cardinality(${t.personIds}),0) > 0 and array_position(${t.personIds}, null) is null and
+				${t.text} is null and ${t.accountId} is null
+			when ${t.action} = 'search' then ${t.text} is not null and ${t.personIds} is null and ${t.accountId} is null
+			when ${t.action} in (${enumValues(ACCOUNT_ACTIONS)}) then
+				${t.accountId} is not null and ${t.text} is null and ${t.personIds} is null
+			when ${t.action} in (${enumValues(TASK_ACTIONS)})
+				then num_nonnulls(${t.text}, ${t.personIds}, ${t.accountId}) = 0
+			else false end`,
+		),
+	],
+);
+
 /** 一次语料任务的持久记录；实时运行状态由会话锁判断。 */
-export const taskRun = pgTable("task_run", {
-	id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-	kind: text("kind", { enum: TASK_KINDS }).notNull(),
-	/** 同步所用适配器的显示名；其余两种任务为空串 */
-	source: text("source").notNull().default(""),
-	startedAt: timestamp("started_at", { withTimezone: true })
-		.notNull()
-		.defaultNow(),
-	finishedAt: timestamp("finished_at", { withTimezone: true }),
-	log: text("log").array().notNull(),
-	/** 成功与中断均为 null；中断由未完成记录和会话锁共同判断。 */
-	error: text("error"),
-});
+export const taskRun = pgTable(
+	"task_run",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		kind: text("kind", { enum: TASK_KINDS }).notNull(),
+		trigger: text("trigger", { enum: TASK_TRIGGERS }),
+		processed: integer("processed"),
+		requestEventId: integer("request_event_id")
+			.unique()
+			.references(() => auditEvent.id),
+		/** 同步所用适配器的显示名；其余两种任务为空串 */
+		source: text("source").notNull().default(""),
+		startedAt: timestamp("started_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+		finishedAt: timestamp("finished_at", { withTimezone: true }),
+		log: text("log").array().notNull(),
+		/** 成功与中断均为 null；中断由未完成记录和会话锁共同判断。 */
+		error: text("error"),
+	},
+	(t) => [
+		check(
+			"task_run_request_origin",
+			sql`
+		(${t.trigger} is null or ${t.trigger} in (${enumValues(TASK_TRIGGERS)})) and
+		(${t.requestEventId} is not null) = (${t.trigger} is not distinct from 'admin')
+	`,
+		),
+		check(
+			"task_run_segment_count",
+			sql`${t.processed} is null or (${t.kind} = 'derive' and ${t.processed} >= 0)`,
+		),
+	],
+);
 
 /**
  * 词表：对一个短说法的判断——标准写法、宽细归属、是不是能力。判断说的是这个词本身，
@@ -1304,46 +1374,6 @@ export const experienceVerdict = pgTable(
 			columns: [t.rootTurnId],
 			foreignColumns: [searchTurn.id],
 		}).onDelete("cascade"),
-	],
-);
-
-/**
- * 操作记录：哪个账号在什么时候做了什么（`lib/audit.ts`），只追加。一行只有一个对象：搜索记的是
- * 那一轮说的话或改完的条件，查看和导出一个人一行、记工号，管理账号记那个账号。它自己带着内容，
- * 不引用搜索记录和员工档案：搜索被删、员工随同步消失之后，这一行照样读得出来；账号不删除，可以引用。
- * 读者是管理员的审计页（`server/audit.ts`）。
- */
-export const auditEvent = pgTable(
-	"audit_event",
-	{
-		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-		at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
-		userId: text("user_id").references(() => authUser.id),
-		action: text("action", { enum: AUDIT_ACTIONS }).notNull(),
-		/** 查看详情、导出或交给外部解析服务的是谁。 */
-		personId: text("person_id"),
-		/** 搜索的内容。 */
-		text: text("text"),
-		/** 管理的是哪个账号。 */
-		accountId: text("account_id").references(() => authUser.id),
-	},
-	(t) => [
-		check(
-			"audit_object_source_v2",
-			sql`num_nonnulls(${t.text}, ${t.personId}, ${t.accountId}) = 1 and
-				(${t.userId} is null) = (${t.action} = 'derive-read') and
-				case ${t.action}
-					when 'derive-read' then ${t.personId} is not null
-					when 'search' then ${t.text} is not null
-					when 'view' then ${t.personId} is not null
-					when 'resume-preview' then ${t.personId} is not null
- when 'resume-download' then ${t.personId} is not null
- when 'talent-add' then ${t.personId} is not null
- when 'talent-link' then ${t.personId} is not null
- when 'talent-remove' then ${t.personId} is not null
- when 'export' then ${t.personId} is not null
-					else ${t.accountId} is not null end`,
-		),
 	],
 );
 
