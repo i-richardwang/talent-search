@@ -37,8 +37,8 @@ import { LayoutSwitch, Shell } from "./home";
  * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放外部人才池、任务、数据、词表、
  * 审计、账号六页的产品内容（`-pool-board.tsx`、`task-board.tsx`、`people-table.tsx`、
  * `term-table.tsx`、`audit-table.tsx`、`account-table.tsx`）。
- * 哪一页由内存 router 的地址决定，导航栏底上的几项和页底的切换都能换。服务端函数
- * 在设计系统里是调用即失败的桩：找词和翻页按地址上的 `q`、`page` 在样例上算，
+ * 内存路由决定当前页面，导航入口与页底切换共用同一地址。
+ * 查找和翻页按地址上的 `q`、`page` 在样例上算，
  * 一页的行数由产品的 `pageAt` 给出；任务日志和审计人员明细从当前样例读取。
  * 点开 Talent 0101、「推荐系统」或「不是能力」那张表里的「周报」，右侧打开详情抽屉。
  * 账号页上新建账号、重置密码交出的是同一个样例密码，改角色、停用、
@@ -284,6 +284,7 @@ const SAMPLE_POOL_MEMBERS = [
 		company: "示例云科技",
 		title: "资深推荐算法工程师",
 		lastTouchedAt: "2026-11-18",
+		talentType: "外部候选人",
 		touchIntent: "开放可聊",
 		nextFollowUpAt: "2026-12-20",
 		latestNotes: "目前稳定，年底拿完年终奖后可进一步聊。",
@@ -294,6 +295,7 @@ const SAMPLE_POOL_MEMBERS = [
 		company: "示例出行",
 		title: "架构师",
 		lastTouchedAt: "2026-11-26",
+		talentType: "外部候选人",
 		touchIntent: "积极看机会",
 		nextFollowUpAt: "2026-12-03",
 		latestNotes: "对平台工程方向兴趣高，已约下周初聊。",
@@ -382,7 +384,9 @@ function Pools() {
 		select: (location) => poolSearch(location.search),
 		structuralSharing: true,
 	});
-	const selected = selectTalentPool(SAMPLE_POOLS, search.poolId)?.id ?? null;
+	const selected = search.all
+		? null
+		: (selectTalentPool(SAMPLE_POOLS, search.poolId)?.id ?? null);
 	const tab = search.tab ?? "members";
 	const { q } = search;
 	const needle = q.toLowerCase();
@@ -393,11 +397,14 @@ function Pools() {
 				),
 			)
 		: SAMPLE_POOL_MEMBERS;
+	const visibleImports = search.pendingOnly
+		? SAMPLE_POOL_IMPORTS.filter((t) => ["review", "failed"].includes(t.status))
+		: SAMPLE_POOL_IMPORTS;
 	const imports = needle
-		? SAMPLE_POOL_IMPORTS.filter((t) =>
+		? visibleImports.filter((t) =>
 				[t.filename, t.message].some((v) => v.toLowerCase().includes(needle)),
 			)
-		: SAMPLE_POOL_IMPORTS;
+		: visibleImports;
 	const board =
 		tab === "imports"
 			? {
@@ -436,6 +443,7 @@ function Pools() {
 					refresh: () => {},
 				}}
 				board={board}
+				target={search}
 			/>
 		</AdminPage>
 	);

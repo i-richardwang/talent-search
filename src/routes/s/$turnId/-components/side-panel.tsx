@@ -66,7 +66,7 @@ export function SidePanel({
 	return (
 		<div className="h-full" ref={ref}>
 			<DraggablePanel
-				aria-label={open ? "员工详情" : "对话"}
+				aria-label={open ? "人员详情" : "对话"}
 				className="h-full bg-container"
 				classNames={{ content: "overflow-hidden" }}
 				defaultSize={bounds.fallback}

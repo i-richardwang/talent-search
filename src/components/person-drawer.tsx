@@ -6,7 +6,7 @@ import {
 } from "#/components/detail-drawer";
 import { ExternalProfile } from "#/components/external-profile";
 import { PersonLists } from "#/components/person-lists";
-import { PersonTouches } from "#/components/person-touches";
+import { PersonSections } from "#/components/person-sections";
 import { ResumeSources } from "#/components/resume-sources";
 import { StatusBadge } from "#/components/status-badge";
 import { Block } from "#/components/ui/block";
@@ -17,6 +17,9 @@ import { ENGAGEMENTS } from "#/lib/engagement";
 import { dots, duration, integer, period } from "#/lib/format";
 import { overseasValue } from "#/search/dimensions";
 import type { PersonProfile, SegmentView } from "#/server/data";
+import type { TouchEntry } from "#/server/person-touches";
+import type { ResumeSource } from "#/server/resume-files";
+import type { PersonListData } from "#/server/sourcing-lists";
 
 /** 人员档案抽屉供数据页和人才池共用，由列表路由决定关闭后的地址。 */
 export function PersonDrawer({
@@ -58,9 +61,9 @@ export function PersonRecord({
 }: {
 	person: PersonProfile;
 	currentListId?: string;
-	lists?: Parameters<typeof PersonLists>[0]["data"];
-	touches?: Parameters<typeof PersonTouches>[0]["items"];
-	sources?: Parameters<typeof ResumeSources>[0]["items"];
+	lists?: PersonListData;
+	touches?: TouchEntry[];
+	sources?: ResumeSource[];
 	segments: SegmentView[];
 	close: () => void;
 }) {
@@ -109,47 +112,53 @@ export function PersonRecord({
 				</>
 			}
 		>
-			<PersonLists
-				variant="drawer"
-				currentListId={currentListId}
-				onRemoveCurrent={close}
-				data={lists}
-				person={person.personId}
-			/>
-			<PersonTouches
-				items={touches}
+			<PersonSections
+				hasSources={sources.length > 0}
 				key={person.personId}
 				person={person}
-				variant="drawer"
+				touches={touches}
+				files={
+					<>
+						<PersonLists
+							variant="drawer"
+							currentListId={currentListId}
+							onRemoveCurrent={close}
+							data={lists}
+							person={person.personId}
+						/>
+						<ResumeSources
+							items={sources}
+							personId={person.personId}
+							variant="drawer"
+						/>
+					</>
+				}
+				career={
+					segments.length === 0 ? (
+						<Empty
+							description="名下还没有经历记录，请联系管理员。"
+							title="还没有经历记录"
+						/>
+					) : (
+						KINDS.map(([kind, label]) => {
+							const part = segments.filter((one) => one.kind === kind);
+							return part.length === 0 ? null : (
+								<DetailSection
+									count={`${integer(part.length)} 段`}
+									key={kind}
+									title={label}
+								>
+									<div className="flex flex-col gap-2">
+										{part.map((segment) => (
+											<Segment key={segment.id} segment={segment} />
+										))}
+									</div>
+								</DetailSection>
+							);
+						})
+					)
+				}
 			/>
-			<ResumeSources
-				items={sources}
-				personId={person.personId}
-				variant="drawer"
-			/>
-			{segments.length === 0 ? (
-				<Empty
-					description="名下还没有经历记录，请联系管理员。"
-					title="还没有经历记录"
-				/>
-			) : (
-				KINDS.map(([kind, label]) => {
-					const part = segments.filter((one) => one.kind === kind);
-					return part.length === 0 ? null : (
-						<DetailSection
-							count={`${integer(part.length)} 段`}
-							key={kind}
-							title={label}
-						>
-							<div className="flex flex-col gap-2">
-								{part.map((segment) => (
-									<Segment key={segment.id} segment={segment} />
-								))}
-							</div>
-						</DetailSection>
-					);
-				})
-			)}
 		</PersonDrawer>
 	);
 }

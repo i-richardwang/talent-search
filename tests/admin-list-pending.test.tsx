@@ -152,6 +152,7 @@ describe("PoolBoard 等待态渲染", () => {
 						company: "示例科技",
 						title: "工程师",
 						lastTouchedAt: "2026-11-18",
+						talentType: "外部候选人",
 						touchIntent: "开放可聊",
 						nextFollowUpAt: null,
 						latestNotes: "",
@@ -184,6 +185,24 @@ describe("PoolBoard 等待态渲染", () => {
 			/登记联系|上传简历|我的导入记录|管理人才池|我跟进的/,
 		);
 	});
+	test("全池待跟进视图显示范围、恢复入口、勾选与上传", async () => {
+		const html = await renderAt("/pools", () => (
+			<PoolBoard
+				actions={NOOP_POOL_ACTIONS}
+				board={{ ...populatedBoard, selected: null }}
+				target={poolSearch({ all: true, mine: true, follow: "due" })}
+			/>
+		));
+		for (const label of [
+			"查看全部",
+			"今日到期或已逾期",
+			"选择林示例",
+			"上传简历",
+			"最近联系日期",
+			"联系备注",
+		])
+			assert.ok(html.includes(label), label);
+	});
 	test("单池待确认导入为空时显示筛选空态", async () => {
 		const board = {
 			...emptyBoard,
@@ -205,7 +224,8 @@ describe("PoolBoard 等待态渲染", () => {
 			/>
 		));
 		assert.match(html, /没有匹配的导入记录/);
-		assert.doesNotMatch(html, /还没有导入记录|上传简历/);
+		assert.doesNotMatch(html, /还没有导入记录/);
+		assert.equal((html.match(/ui-button-variant-primary/g) ?? []).length, 1);
 	});
 	test("只读账号打开作业旧链接时回到原池候选人视图", () => {
 		for (const restricted of [

@@ -9,9 +9,11 @@ export function AddToPool({
 	people,
 	internal = 0,
 	memberships = [],
+	label = "加入人才池",
 }: {
 	people: string[];
 	internal?: number;
+	label?: string;
 	memberships?: string[];
 }) {
 	const router = useRouter();
@@ -60,13 +62,13 @@ export function AddToPool({
 	return (
 		<>
 			<Button size="small" loading={busy && options === null} onClick={open}>
-				加入人才池
+				{label}
 			</Button>
 			<Modal
 				open={options !== null}
 				closable={!busy}
 				onCancel={() => setOptions(null)}
-				title="加入人才池"
+				title={label}
 			>
 				<ModalBody className="flex flex-col gap-3">
 					{internal > 0 && <p>已选的 {internal} 名在职员工将跳过。</p>}

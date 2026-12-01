@@ -22,6 +22,8 @@ import { labelsInSentence } from "#/search/query";
 import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
 import { recordExport } from "./export";
 
+const HOME_LIST_COUNT = 4;
+
 async function addVisible(
 	c: PoolClient,
 	user: string,
@@ -160,15 +162,24 @@ const linked = `from sourcing_list l
  left join (${searchTails}) tail on tail.root_turn_id = l.search_root_id and tail.owner_id = l.owner_id`;
 const columns =
 	"l.id, l.name, l.search_root_id as root, tail.raw_text as title, tail.id as turn, tail.spec";
-async function readLists(c: PoolClient, user: string, id?: string) {
+async function readLists(
+	c: PoolClient,
+	user: string,
+	{
+		id,
+		status,
+		limit,
+	}: { id?: string; status?: ListStatus; limit?: number } = {},
+) {
 	const result = await c.query<
 		Linked & { brief: string; status: ListStatus; members: number }
 	>(
 		`select ${columns}, l.brief, l.status,
  (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members
- ${linked} where l.owner_id = $1 ${id ? "and l.id = $2" : ""}
- order by l.updated_at desc, l.created_at desc, l.id`,
-		id ? [user, id] : [user],
+ ${linked} where l.owner_id = $1
+ and ($2::text is null or l.id = $2) and ($3::text is null or l.status = $3)
+ order by l.updated_at desc, l.created_at desc, l.id limit $4`,
+		[user, id ?? null, status ?? null, limit ?? null],
 	);
 	return result.rows.map(({ spec, title, ...row }) => {
 		const conditions = activeConditions(spec);
@@ -181,6 +192,32 @@ async function readLists(c: PoolClient, user: string, id?: string) {
 }
 export function ownLists(user: string) {
 	return withReadSnapshot({ account: user }, (c) => readLists(c, user));
+}
+export function homeLists(user: string) {
+	return withReadSnapshot({ account: user }, async (c) => {
+		const lists = await readLists(c, user, {
+			status: "active",
+			limit: HOME_LIST_COUNT,
+		});
+		return lists.map(({ id, name, brief, title, root, members }) => ({
+			id,
+			name,
+			description: brief || (root ? title : ""),
+			members,
+		}));
+	});
+}
+export function linkedLists(user: string, root: string) {
+	return withReadSnapshot(
+		{ account: user },
+		async (c) =>
+			(
+				await c.query<{ id: string; name: string }>(
+					"select id,name from sourcing_list where owner_id=$1 and search_root_id=$2 and status='active' order by updated_at desc,id",
+					[user, root],
+				)
+			).rows,
+	);
 }
 export async function searchChoices(user: string) {
 	return withReadSnapshot({ account: user }, async (c) =>
@@ -250,7 +287,7 @@ export function listBoard(
 	page: number,
 ) {
 	return withReadSnapshot({ account: user }, async (c) => {
-		const [header] = await readLists(c, user, list);
+		const [header] = await readLists(c, user, { id: list });
 		if (!header) return null;
 		const query = readMembers(c, user, list, filter);
 		const n = await query.count();
@@ -291,6 +328,8 @@ async function isolatedMatch(
 		await store.execute(sql`release savepoint list_match`);
 	}
 }
+export type PersonListData = Awaited<ReturnType<typeof personLists>>;
+
 export async function personLists(user: string, person: string) {
 	const { members, eligible } = await withReadSnapshot(
 		{ account: user },

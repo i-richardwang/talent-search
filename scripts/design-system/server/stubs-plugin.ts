@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 
 /*
  * 设计系统没有服务端。RPC 模块在解析时换成虚拟模块，依赖扫描也不会进入数据库与端点。
- * 加载时按 createServerFn 导出生成同名的桩，调用都返回被拒绝的 Promise，
- * 组件走自己的出错分支，不伪造任何数据。
+ * 清单与联系流程读写预览页的内存样例，其余 RPC 走组件自己的出错分支。
  */
 
 const FUNCTIONS = /\/src\/server\/(?:(?:auth|talent|list)-)?functions\.ts$/;
@@ -25,10 +25,25 @@ export function stubsPlugin(): Plugin {
 					/^export const (\w+) = createServerFn\b/gm,
 				),
 			].map(([, name]) => name);
+			const fixture = id.endsWith("/list-functions.ts")
+				? { file: "sourcing", names: ["loadChoices", "loadLists", "saveList"] }
+				: id.endsWith("/talent-functions.ts")
+					? {
+							file: "contacts",
+							names: [
+								"draftTouch",
+								"recordTouch",
+								"reviseTouch",
+								"addMember",
+								"poolOptions",
+							],
+						}
+					: null;
 			return names
-				.map(
-					(name) =>
-						`export const ${name} = () => Promise.reject(new Error("设计系统不连服务端"));`,
+				.map((name) =>
+					name && fixture?.names.includes(name)
+						? `export { ${name} } from ${JSON.stringify(fileURLToPath(new URL(`../preview/samples/${fixture.file}.ts`, import.meta.url)))};`
+						: `export const ${name} = () => Promise.reject(new Error("设计系统不连服务端"));`,
 				)
 				.join("\n");
 		},

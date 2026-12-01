@@ -7,7 +7,7 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { CollectToList } from "#/components/sourcing-list-actions";
+import { SearchLists } from "#/components/sourcing-list-actions";
 import { toast } from "#/components/ui/toast";
 import type { Condition } from "#/search/condition";
 import { keywordsOf, keywordTitle } from "#/search/keywords";
@@ -72,7 +72,7 @@ export const Route = createFileRoute("/s/$turnId")({
 });
 
 function Workbench() {
-	const { thread, result } = Route.useLoaderData();
+	const { thread, lists, result } = Route.useLoaderData();
 	const { turnId } = Route.useParams();
 	const { understanding } = useLoaderData({ from: "__root__" });
 	// loader 保证线程非空、正看着的这一轮在链上
@@ -235,7 +235,7 @@ function Workbench() {
 						onHelp={() => setHelp(true)}
 						right={
 							<>
-								<CollectToList people={[]} root={thread[0]?.id} />
+								<SearchLists lists={lists} root={thread[0]?.id} />
 								{!wide && conversation && (
 									<ConversationDrawer
 										onOpenChange={setThreadOpen}

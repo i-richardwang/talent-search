@@ -312,9 +312,10 @@ const CATALOG = [
 				],
 			},
 			{
-				name: "PersonTouches · ResumeSources",
+				name: "PersonSections · PersonTouches · ResumeSources",
 				slug: "talent-pool",
 				source: [
+					"src/components/person-sections.tsx",
 					"src/components/person-touches.tsx",
 					"src/components/resume-sources.tsx",
 					"src/components/touch-fields.tsx",

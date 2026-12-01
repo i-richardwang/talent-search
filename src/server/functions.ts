@@ -24,7 +24,7 @@ import { recordExport } from "./export";
 import { type JobKind, requestManualJob } from "./jobs";
 import { understandingConfigured } from "./llm";
 import { reviewJudge } from "./review";
-import { personLists } from "./sourcing-lists";
+import { linkedLists, personLists } from "./sourcing-lists";
 import {
 	taskLog as runLog,
 	setAutomaticDerive,
@@ -61,6 +61,7 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 			context,
 		}): Promise<{
 			thread: ThreadTurn[];
+			lists: Awaited<ReturnType<typeof linkedLists>>;
 			result: SearchOutcome | null;
 		} | null> => {
 			// 整条链一次取回：对话栏画的是全部，名单是正看着的这一轮
@@ -68,10 +69,14 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 			const turn = chain?.find((t) => t.id === data.turnId);
 			const head = chain?.[0];
 			if (!chain || !turn || !head) return null;
-			const thread = await explainThread(chain);
-			if (!turn.spec) return { thread, result: null };
+			const [thread, lists] = await Promise.all([
+				explainThread(chain),
+				linkedLists(context.viewer.id, head.id),
+			]);
+			if (!turn.spec) return { thread, lists, result: null };
 			return {
 				thread,
+				lists,
 				result: await search(turn.spec, head.id, data.filters, data.limit),
 			};
 		},

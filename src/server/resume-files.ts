@@ -23,24 +23,26 @@ export async function collectFiles() {
 	});
 }
 
+export type ResumeSource = {
+	id: string;
+	filename: string;
+	uploader: string;
+	pool_id: string;
+	pool: string;
+	day: string;
+	contacts: Resume["contacts"];
+	periods: {
+		company: string;
+		title: string;
+		start: string;
+		end: string;
+	}[];
+	can_remove: boolean;
+	latest: boolean;
+};
+
 export async function sourcesFor(store: DbExecutor, personId: string) {
-	const { rows } = await store.execute<{
-		id: string;
-		filename: string;
-		uploader: string;
-		pool_id: string;
-		pool: string;
-		day: string;
-		contacts: Resume["contacts"];
-		periods: {
-			company: string;
-			title: string;
-			start: string;
-			end: string;
-		}[];
-		can_remove: boolean;
-		latest: boolean;
-	}>(sql`with versions as (
+	const { rows } = await store.execute<ResumeSource>(sql`with versions as (
   select s.*,row_number() over(partition by s.pool_id order by s.captured_at desc,s.seq desc) as version_rank
   from profile_source s where s.person_id=${personId} and s.source_kind='pdf_resume'
 ), viewer as (select u.id, u.role = 'admin' as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)

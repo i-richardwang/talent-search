@@ -1,13 +1,19 @@
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
+import { PencilLineIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import type { ListMutation } from "#/lib/sourcing-list";
 import { loadChoices, loadLists, saveList } from "#/server/list-functions";
+import { ActionIcon } from "./ui/action-icon";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Form } from "./ui/form";
+import { Icon } from "./ui/icon";
 import { Input, TextArea } from "./ui/input";
 import { Modal, ModalBody, ModalFooter } from "./ui/modal";
+import { Popover } from "./ui/popover";
 import { Radio, RadioGroup } from "./ui/radio";
+import { ScrollArea } from "./ui/scroll-area";
+import { TextLink } from "./ui/text-link";
 import { toast } from "./ui/toast";
 
 type List = Awaited<ReturnType<typeof loadLists>>[number];
@@ -18,6 +24,64 @@ export async function applyList(data: ListMutation) {
 		toast.error("清单更新失败，请刷新后重试");
 		return null;
 	}
+}
+
+function ChoiceList({
+	label,
+	options,
+	value,
+	onChange,
+}: {
+	label: string;
+	options: { id: string; title: string }[];
+	value: string;
+	onChange: (id: string) => void;
+}) {
+	const [query, setQuery] = useState("");
+	const current = options.find((o) => o.id === value);
+	const visible = options.filter((o) =>
+		o.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+	);
+	return (
+		<div className="flex min-h-0 flex-col gap-2">
+			<Input
+				aria-label={label}
+				placeholder={label}
+				prefix={
+					<Icon className="text-fg-tertiary" icon={SearchIcon} size={14} />
+				}
+				value={query}
+				onChange={(e) => setQuery(e.target.value)}
+			/>
+			<ScrollArea className="max-h-48" scrollFade>
+				<RadioGroup
+					aria-label={label}
+					value={value}
+					onChange={onChange}
+					className="flex flex-col"
+				>
+					{visible.map((option) => (
+						<Radio
+							row
+							key={option.id}
+							aria-label={option.title}
+							value={option.id}
+						>
+							{option.title}
+						</Radio>
+					))}
+				</RadioGroup>
+				{!visible.length && (
+					<p className="p-2 text-sm text-fg-secondary">
+						没有匹配项，请更换关键词。
+					</p>
+				)}
+			</ScrollArea>
+			{current && !visible.includes(current) && (
+				<p className="text-xs text-fg-secondary">当前选择 · {current.title}</p>
+			)}
+		</div>
+	);
 }
 
 export function ListEditor({
@@ -33,14 +97,11 @@ export function ListEditor({
 	const [name, setName] = useState("");
 	const [brief, setBrief] = useState("");
 	const [root, setRoot] = useState("");
-	const [loading, setLoading] = useState(false);
 	const [saving, setSaving] = useState(false);
 	return (
 		<>
 			<Button
-				loading={loading}
 				onClick={async () => {
-					setLoading(true);
 					try {
 						const recent = await loadChoices();
 						if (list?.root && !recent.some((x) => x.id === list.root))
@@ -51,8 +112,6 @@ export function ListEditor({
 						setRoot(list?.root ?? "");
 					} catch {
 						toast.error("未能载入最近搜索");
-					} finally {
-						setLoading(false);
 					}
 				}}
 			>
@@ -80,20 +139,17 @@ export function ListEditor({
 							onChange={(e) => setBrief(e.target.value)}
 						/>
 					</Form.Field>
-					<Form.Field label="关联搜索（最近 20 次）">
-						<RadioGroup
+					<fieldset className="min-w-0">
+						<legend className="mb-2 text-sm font-medium">
+							关联搜索（最近 20 次）
+						</legend>
+						<ChoiceList
+							label="查找搜索记录"
 							value={root}
 							onChange={setRoot}
-							className="flex flex-col gap-2"
-						>
-							<Radio value="">不关联搜索</Radio>
-							{choices?.map((c) => (
-								<Radio key={c.id} value={c.id}>
-									{c.title}
-								</Radio>
-							))}
-						</RadioGroup>
-					</Form.Field>
+							options={[{ id: "", title: "不关联搜索" }, ...(choices ?? [])]}
+						/>
+					</fieldset>
 				</ModalBody>
 				<ModalFooter>
 					<Button disabled={saving} onClick={() => setChoices(null)}>
@@ -143,46 +199,47 @@ export function ListEditor({
 export function CollectToList({
 	people,
 	root,
+	manage = false,
+	label = manage ? "管理关联" : people.length ? "加入清单" : "关联到寻访清单",
 }: {
 	people: string[];
 	root?: string;
+	label?: string;
+	manage?: boolean;
 }) {
 	const router = useRouter();
 	const [options, setOptions] = useState<List[] | null>(null);
 	const [target, setTarget] = useState("");
 	const [name, setName] = useState("");
 	const [bind, setBind] = useState(true);
-	const [loading, setLoading] = useState(false);
 	const [saving, setSaving] = useState(false);
-	const label = people.length ? "加入清单" : "关联到寻访清单";
+	async function open() {
+		try {
+			const lists = (await loadLists()).filter((l) => l.status === "active");
+			setOptions(lists);
+			const linked =
+				people.length === 0 ? lists.find((l) => l.root === root) : undefined;
+			setTarget(linked?.id ?? lists[0]?.id ?? "");
+			setName("");
+			setBind(true);
+		} catch {
+			toast.error("未能载入寻访清单");
+		}
+	}
 	return (
 		<>
-			<Button
-				size="small"
-				loading={loading}
-				onClick={async () => {
-					setLoading(true);
-					try {
-						const lists = (await loadLists()).filter(
-							(l) => l.status === "active",
-						);
-						setOptions(lists);
-						const linked =
-							people.length === 0
-								? lists.find((l) => l.root === root)
-								: undefined;
-						setTarget(linked?.id ?? lists[0]?.id ?? "");
-						setName("");
-						setBind(true);
-					} catch {
-						toast.error("未能载入寻访清单");
-					} finally {
-						setLoading(false);
-					}
-				}}
-			>
-				{label}
-			</Button>
+			{manage ? (
+				<ActionIcon
+					size="small"
+					title={label}
+					icon={PencilLineIcon}
+					onClick={open}
+				/>
+			) : (
+				<Button size="small" onClick={open}>
+					{label}
+				</Button>
+			)}
 			<Modal
 				open={options !== null}
 				closable={!saving}
@@ -190,20 +247,22 @@ export function CollectToList({
 				title={label}
 			>
 				<ModalBody className="flex flex-col gap-3">
-					<RadioGroup
-						aria-label="寻访清单"
+					<ChoiceList
+						label="查找寻访清单"
 						value={target}
 						onChange={setTarget}
-						className="flex flex-col gap-2"
-					>
-						{options?.map((l) => (
-							<Radio key={l.id} value={l.id}>
-								{l.name}
-								{!people.length && l.root === root && " · 已关联当前搜索"}
-							</Radio>
-						))}
-						<Radio value="">新建清单</Radio>
-					</RadioGroup>
+						options={[
+							...(options ?? []).map((l) => ({
+								id: l.id,
+								title:
+									l.name +
+									(!people.length && l.root === root
+										? " · 已关联当前搜索"
+										: ""),
+							})),
+							{ id: "", title: "新建清单" },
+						]}
+					/>
 					{!target && (
 						<>
 							<Input
@@ -275,6 +334,54 @@ export function CollectToList({
 					</Button>
 				</ModalFooter>
 			</Modal>
+		</>
+	);
+}
+
+export function SearchLists({
+	lists,
+	root,
+}: {
+	lists: Pick<List, "id" | "name">[];
+	root: string | undefined;
+}) {
+	const [first, ...more] = lists;
+	const link = (l: Pick<List, "id" | "name">) => (
+		<TextLink
+			key={l.id}
+			className="max-w-24 truncate sm:max-w-40"
+			title={l.name}
+			render={<Link to="/lists/$listId" params={{ listId: l.id }} />}
+		>
+			{l.name}
+		</TextLink>
+	);
+	return (
+		<>
+			{first && link(first)}
+			{more.length > 0 && (
+				<Popover
+					trigger="click"
+					placement="bottom"
+					content={
+						<ScrollArea
+							className="max-h-48"
+							contentClassName="flex flex-col gap-2"
+						>
+							{more.map(link)}
+						</ScrollArea>
+					}
+				>
+					<Button
+						size="small"
+						type="text"
+						aria-label={`另有关联清单 ${more.length} 份`}
+					>
+						+{more.length}
+					</Button>
+				</Popover>
+			)}
+			<CollectToList people={[]} root={root} manage={Boolean(first)} />
 		</>
 	);
 }

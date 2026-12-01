@@ -249,12 +249,13 @@ export async function poolBoard(
 				name: string;
 				company: string;
 				title: string;
+				talentType: string;
 				lastTouchedAt: string | null;
 				touchIntent: string;
 				nextFollowUpAt: string | null;
 				latestNotes: string;
 			}>(
-				`select p.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,
+				`select p.person_id as "personId",p.name,p.talent_type as "talentType",p.recent_company as company,p.recent_title as title,
 	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
 	f.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
  ${membersFrom} order by ${sort} p.name,p.person_id limit $8 offset $9`,

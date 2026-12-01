@@ -9,13 +9,10 @@ import {
 import { SidePanel } from "#/routes/s/$turnId/-components/side-panel";
 import type { PersonDetail } from "#/search/result";
 import { Routed } from "../../routed";
+import { useSampleTouches } from "../../samples/contacts";
 import { experiencesOf, PEOPLE, resultOf } from "../../samples/people";
 import { LATEST_TURN_ID } from "../../samples/thread";
-import {
-	SAMPLE_EXTERNAL_PERSON,
-	SAMPLE_SOURCES,
-	SAMPLE_TOUCHES,
-} from "../product/talent-pool";
+import { SAMPLE_EXTERNAL_PERSON, SAMPLE_SOURCES } from "../product/talent-pool";
 import { Shell } from "./home";
 
 /*
@@ -70,14 +67,19 @@ const EXTERNAL_TIMELINE: PersonDetail["timeline"] = [
 
 /** 样例里一个人的详情；工号不在样例里就是找不到。 */
 export function PersonPane({ personId }: { personId: string }) {
+	const touches = useSampleTouches();
 	if (personId === SAMPLE_EXTERNAL_PERSON.personId) {
 		return (
 			<Person
 				evidence={[]}
 				person={SAMPLE_EXTERNAL_PERSON}
+				lists={{
+					members: [{ id: "sample-list", name: "平台技术负责人" }],
+					matches: [],
+				}}
 				sources={SAMPLE_SOURCES}
 				timeline={EXTERNAL_TIMELINE}
-				touches={SAMPLE_TOUCHES}
+				touches={touches}
 			/>
 		);
 	}
@@ -102,7 +104,7 @@ const CANDIDATES = [...PEOPLE, SAMPLE_EXTERNAL_PERSON];
  * 候选人的控件。
  */
 export function DetailPage() {
-	const [personId, setPersonId] = useState("T0101");
+	const [personId, setPersonId] = useState(SAMPLE_EXTERNAL_PERSON.personId);
 	const [state, setState] = useState<State>("loaded");
 	return (
 		<Routed url={`/s/${LATEST_TURN_ID}/p/${personId}`}>

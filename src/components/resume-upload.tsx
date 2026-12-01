@@ -51,7 +51,7 @@ export function ResumeUpload({
 	successHint?: string;
 	selected: UploadPool;
 	options?: UploadPool[];
-	afterClose: (complete: boolean) => void;
+	afterClose: (uploadedPool: string | null) => void;
 	onUpload: (poolId: string, file: File, touch: Touch | null) => Promise<void>;
 	refreshImports: () => Promise<void> | void;
 }) {
@@ -119,7 +119,7 @@ export function ResumeUpload({
 
 	return (
 		<Modal
-			afterClose={() => afterClose(outcome === "complete")}
+			afterClose={() => afterClose(outcome === "complete" ? selected.id : null)}
 			className="max-w-lg"
 			closable={!uploading}
 			onCancel={close}
@@ -135,20 +135,22 @@ export function ResumeUpload({
 			>
 				<ModalBody className="flex flex-col gap-5">
 					{options ? (
-						<Form.Field label="所属人才池">
+						<fieldset className="min-w-0">
+							<legend className="mb-2 text-sm font-medium">所属人才池</legend>
 							<RadioGroup
+								aria-label="目标人才池"
 								disabled={uploading}
 								value={selected.id}
 								onChange={setPoolId}
 								className="flex flex-wrap gap-3"
 							>
 								{options.map((p) => (
-									<Radio key={p.id} value={p.id}>
+									<Radio aria-label={p.name} key={p.id} value={p.id}>
 										{p.name}
 									</Radio>
 								))}
 							</RadioGroup>
-						</Form.Field>
+						</fieldset>
 					) : (
 						<Text size="sm" type="secondary">
 							可见范围：

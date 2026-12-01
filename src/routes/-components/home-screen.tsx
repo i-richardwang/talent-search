@@ -1,5 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { CalendarClockIcon, FileTextIcon, FolderOpenIcon } from "lucide-react";
+import {
+	CalendarClockIcon,
+	FileTextIcon,
+	FolderOpenIcon,
+	ListIcon,
+} from "lucide-react";
 import { AppHome } from "#/components/ui/app-layout";
 import {
 	GroupBlock,
@@ -7,7 +12,9 @@ import {
 	GroupBlockItem,
 } from "#/components/ui/group-block";
 import { Tag } from "#/components/ui/tag";
+import { TextLink } from "#/components/ui/text-link";
 import type { QueryInput } from "#/search/spec";
+import type { homeLists } from "#/server/sourcing-lists";
 import type { SearchMode } from "#/server/turn";
 import {
 	ago,
@@ -23,12 +30,13 @@ import { LoadFailed, recentIcon } from "./recent-item";
 import { ZeroState } from "./zero-state";
 
 /** 搜索首页按模型配置和用户选择展示输入框。池范围只用于首轮搜索。
- * 搜索框下方按需展示待办和最近搜索；首次使用 AI 搜索时提供可填入的示例。
+ * 搜索框下方按需展示待办、进行中的寻访清单和最近搜索；首次使用 AI 搜索时提供可填入的示例。
  */
 export function HomeScreen({
 	understanding,
 	asked,
 	todos,
+	lists = [],
 	pool,
 	clearPool,
 	error,
@@ -36,6 +44,7 @@ export function HomeScreen({
 }: {
 	pool?: string;
 	clearPool?: () => void;
+	lists?: Awaited<ReturnType<typeof homeLists>>;
 	todos?: { follow: number; imports: number } | null;
 	understanding: boolean;
 	asked: "keyword" | undefined;
@@ -43,6 +52,9 @@ export function HomeScreen({
 	onQuery: (input: QueryInput) => boolean | Promise<boolean>;
 }) {
 	const { page: recent } = useRecents();
+	const nav = useNavControl();
+	const hasTodos = Boolean(todos && (todos.follow || todos.imports));
+	const hideRecent = recent && nav?.expanded && (hasTodos || lists.length > 0);
 	const mode: SearchMode =
 		understanding && asked !== "keyword" ? "conversation" : "keyword";
 	return (
@@ -68,7 +80,7 @@ export function HomeScreen({
 					}
 					title="想找什么样的人？"
 				>
-					{todos && (todos.follow > 0 || todos.imports > 0) && (
+					{todos && hasTodos && (
 						<GroupBlock title="我的待办">
 							{todos.follow > 0 && (
 								<GroupBlockItem
@@ -111,8 +123,29 @@ export function HomeScreen({
 							)}
 						</GroupBlock>
 					)}
+					{lists.length > 0 && (
+						<GroupBlock
+							title="进行中的寻访清单"
+							action={
+								<TextLink render={<Link to="/lists" />}>查看全部</TextLink>
+							}
+						>
+							{lists.map((list) => (
+								<GroupBlockItem
+									key={list.id}
+									title={list.name}
+									description={list.description}
+									extra={`${list.members} 人`}
+									icon={ListIcon}
+									render={
+										<Link to="/lists/$listId" params={{ listId: list.id }} />
+									}
+								/>
+							))}
+						</GroupBlock>
+					)}
 					{recent === null || recent.total > 0 ? (
-						<RecentBlock />
+						<RecentBlock className={hideRecent ? "lg:hidden" : undefined} />
 					) : (
 						parts.starters
 					)}
@@ -126,12 +159,13 @@ export function HomeScreen({
 }
 
 /** 首页的最近搜索；列不完时「查看全部」打开全部记录的抽屉。 */
-function RecentBlock() {
+function RecentBlock({ className }: { className?: string }) {
 	const control = useNavControl();
 	const { page: recent, reload } = useRecents();
 	const shown = recent?.rows.slice(0, HOME_RECENT_COUNT) ?? [];
 	return (
 		<GroupBlock
+			className={className}
 			action={
 				recent &&
 				recent.total > shown.length && (

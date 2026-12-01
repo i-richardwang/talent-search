@@ -28,22 +28,19 @@ import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { dots } from "#/lib/format";
 import { cn } from "#/lib/utils";
+import type { ResumeSource } from "#/server/resume-files";
 import { dropMember } from "#/server/talent-functions";
 import { usePoolPermissions } from "./pool-permissions";
 import { ResumeUpload, submitResume } from "./resume-upload";
 import { Button } from "./ui/button";
 import { CopyButton } from "./ui/copy-button";
 
-type Sources = Awaited<
-	ReturnType<typeof import("#/server/resume-files").sourcesFor>
->;
-
 export function ResumeSources({
 	items,
 	personId,
 	variant = "pane",
 }: {
-	items: Sources;
+	items: ResumeSource[];
 	personId: string;
 	/** `pane` 对齐工作台右栏带图标小节，`drawer` 对齐数据页抽屉的 `DetailSection`。 */
 	variant?: "pane" | "drawer";
@@ -86,9 +83,9 @@ export function ResumeSources({
 							options={pools}
 							onUpload={submitResume}
 							refreshImports={() => router.invalidate()}
-							afterClose={(complete) => {
+							afterClose={(uploadedPool) => {
 								setUpload(false);
-								if (complete) void router.invalidate();
+								if (uploadedPool) void router.invalidate();
 							}}
 						/>
 					)}
@@ -103,7 +100,7 @@ export function ResumeSources({
 	);
 }
 
-function Source({ s, personId }: { s: Sources[number]; personId: string }) {
+function Source({ s, personId }: { s: ResumeSource; personId: string }) {
 	const router = useRouter();
 	const id = useId();
 	const [periods, setPeriods] = useState(false);

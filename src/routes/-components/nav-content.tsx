@@ -11,7 +11,13 @@ import {
 	UserCogIcon,
 } from "lucide-react";
 import { AppNavHeader } from "#/components/ui/app-layout";
-import { NavGroup, NavGroups, NavItem } from "#/components/ui/nav-item";
+import { Divider } from "#/components/ui/divider";
+import {
+	NavGroup,
+	NavGroups,
+	NavItem,
+	NavSection,
+} from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
@@ -23,7 +29,7 @@ import { LoadFailed, RecentItem } from "./recent-item";
 const GROUPS = ["recent"] as const;
 
 /**
- * 搜索入口和最近搜索在上方。人才池随账号权限显示，数据、标签和管理入口在底部。
+ * 顶区固定账号和核心工作区入口，中区独立滚动最近搜索，底部按底库目录和系统管理分组。
  * 还没有搜索记录时最近搜索这一组整个不画：首页那一栏有起步的例子。
  */
 export function NavContent() {
@@ -52,24 +58,6 @@ export function NavContent() {
 				<NavItem active={on("/")} icon={SquarePenIcon} render={<Link to="/" />}>
 					新搜索
 				</NavItem>
-			</div>
-			<ScrollArea
-				className="mt-px min-h-0 flex-1"
-				contentClassName="flex min-h-full flex-col gap-px px-1 pb-2"
-				scrollFade
-			>
-				{(recent === null || recent.total > 0) && (
-					<NavGroups
-						onValueChange={(open) =>
-							control?.setPrefs({
-								folded: GROUPS.filter((key) => !open.includes(key)),
-							})
-						}
-						value={GROUPS.filter((key) => !folded.includes(key))}
-					>
-						<RecentGroup />
-					</NavGroups>
-				)}
 				{user && (
 					<NavItem
 						active={on("/lists")}
@@ -80,66 +68,100 @@ export function NavContent() {
 					</NavItem>
 				)}
 				{user && user.poolAccess !== "none" && (
-					<nav aria-label="人才经营" className="mt-3">
-						<NavItem
-							active={on("/pools")}
-							icon={FolderOpenIcon}
-							render={
-								<Link
-									search={{
-										page: undefined,
-										poolId: undefined,
-										q: "",
-										tab: undefined,
-									}}
-									to="/pools"
-								/>
-							}
-						>
-							外部人才池
-						</NavItem>
-					</nav>
+					<NavItem
+						active={on("/pools")}
+						icon={FolderOpenIcon}
+						render={
+							<Link
+								search={{
+									page: undefined,
+									poolId: undefined,
+									q: "",
+									tab: undefined,
+								}}
+								to="/pools"
+							/>
+						}
+					>
+						外部人才池
+					</NavItem>
 				)}
-				<div aria-hidden className="min-h-0 flex-1" />
-				<NavItem
-					active={on("/data")}
-					icon={TableIcon}
-					render={<Link search={{ page: undefined, q: "" }} to="/data" />}
-				>
-					数据
-				</NavItem>
-				<NavItem
-					active={on("/terms")}
-					icon={TagsIcon}
-					render={<Link search={{ page: undefined, q: "" }} to="/terms" />}
-				>
-					标签
-				</NavItem>
+			</div>
+			<ScrollArea
+				className="min-h-0 flex-1"
+				contentClassName="flex min-h-full flex-col gap-px px-1 pb-2"
+				scrollFade
+			>
+				{(recent === null || recent.total > 0) && (
+					<>
+						<Divider className="my-2" />
+						<NavGroups
+							onValueChange={(open) =>
+								control?.setPrefs({
+									folded: GROUPS.filter((key) => !open.includes(key)),
+								})
+							}
+							value={GROUPS.filter((key) => !folded.includes(key))}
+						>
+							<RecentGroup />
+						</NavGroups>
+					</>
+				)}
+			</ScrollArea>
+			<div className="px-1">
+				<Divider className="my-2" />
+			</div>
+			<ScrollArea
+				className="ui-nav-footer"
+				contentClassName="flex flex-col px-1 pb-2"
+				scrollFade
+			>
+				<NavSection title="底库目录">
+					<NavItem
+						active={on("/data")}
+						icon={TableIcon}
+						render={<Link search={{ page: undefined, q: "" }} to="/data" />}
+					>
+						数据
+					</NavItem>
+					<NavItem
+						active={on("/terms")}
+						icon={TagsIcon}
+						render={<Link search={{ page: undefined, q: "" }} to="/terms" />}
+					>
+						标签
+					</NavItem>
+				</NavSection>
 				{user?.admin && (
 					<>
-						<NavItem
-							active={on("/tasks")}
-							icon={ActivityIcon}
-							render={<Link to="/tasks" />}
-						>
-							任务
-						</NavItem>
-						<NavItem
-							active={on("/audit")}
-							icon={ShieldCheckIcon}
-							render={<Link search={{ page: undefined, q: "" }} to="/audit" />}
-						>
-							审计
-						</NavItem>
-						<NavItem
-							active={on("/accounts")}
-							icon={UserCogIcon}
-							render={
-								<Link search={{ page: undefined, q: "" }} to="/accounts" />
-							}
-						>
-							账号
-						</NavItem>
+						<Divider className="my-2" />
+						<NavSection title="系统管理">
+							<NavItem
+								active={on("/tasks")}
+								icon={ActivityIcon}
+								render={<Link to="/tasks" />}
+							>
+								任务
+							</NavItem>
+							<NavItem
+								active={on("/audit")}
+								icon={ShieldCheckIcon}
+								render={
+									<Link search={{ page: undefined, q: "" }} to="/audit" />
+								}
+							>
+								审计
+							</NavItem>
+							<NavItem
+								active={on("/accounts")}
+								icon={UserCogIcon}
+								render={
+									<Link search={{ page: undefined, q: "" }} to="/accounts" />
+								}
+							>
+								账号
+							</NavItem>
+						</NavSection>
 					</>
 				)}
 			</ScrollArea>

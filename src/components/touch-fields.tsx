@@ -33,7 +33,7 @@ export function TouchFields({
 	return (
 		<div className="flex flex-col gap-4">
 			<div className="grid items-start gap-4 sm:grid-cols-2">
-				<Form.Field label="接触日期" layout="vertical" name="touched">
+				<Form.Field label="联系日期" layout="vertical" name="touched">
 					<Input
 						disabled={disabled}
 						onChange={(e) =>
@@ -82,7 +82,7 @@ export function TouchFields({
 					))}
 				</RadioGroup>
 			</Form.Field>
-			<Form.Field label="接触备注" layout="vertical" name="notes">
+			<Form.Field label="联系备注" layout="vertical" name="notes">
 				<TextArea
 					disabled={disabled}
 					maxLength={2000}
