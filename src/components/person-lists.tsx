@@ -1,11 +1,8 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { ListIcon } from "lucide-react";
-import { cn } from "#/lib/utils";
 import type { PersonListData } from "#/server/sourcing-lists";
 import { applyList } from "./sourcing-list-actions";
 import { Block } from "./ui/block";
 import { Button } from "./ui/button";
-import { Icon } from "./ui/icon";
 import { confirmModal } from "./ui/modal";
 import { Tag } from "./ui/tag";
 import { Text } from "./ui/text";
@@ -14,45 +11,26 @@ import { TextLink } from "./ui/text-link";
 export function PersonLists({
 	person,
 	data,
-	variant = "pane",
-	currentTurnId,
+	currentTurnIds,
 	currentListId,
 	onRemoveCurrent,
 }: {
-	variant?: "pane" | "drawer";
-	currentTurnId?: string;
+	currentTurnIds?: readonly string[];
 	currentListId?: string;
 	onRemoveCurrent?: () => Promise<void> | void;
 	person: string;
 	data?: PersonListData;
 }) {
 	const router = useRouter();
-	const updated = () => router.invalidate();
 	return (
-		<div className="flex flex-col gap-2">
-			<h3
-				className={cn(
-					"flex items-center gap-2",
-					variant === "pane" && "px-2 py-1",
-				)}
-			>
-				{variant === "pane" && (
-					<Icon icon={ListIcon} size={16} className="text-fg-tertiary" />
-				)}
-				<Text size="sm" type="secondary" weight="medium">
-					寻访清单
-				</Text>
-			</h3>
-			{!data?.members.length && (
-				<Text size="sm" type="tertiary">
-					尚未加入寻访清单。
-				</Text>
-			)}
-			{data && data.members.length > 0 && (
+		<div className="flex min-w-0 flex-col gap-3">
+			{data?.members.length ? (
 				<div className="flex flex-wrap gap-2">
 					{data.members.map((m) => (
 						<Tag
 							key={m.id}
+							size="small"
+							variant="filled"
 							closable
 							onClose={() =>
 								confirmModal({
@@ -64,13 +42,14 @@ export function PersonLists({
 											await applyList({ action: "remove", list: m.id, person })
 										) {
 											if (m.id === currentListId) await onRemoveCurrent?.();
-											await updated();
+											await router.invalidate();
 										}
 									},
 								})
 							}
 						>
 							<TextLink
+								className="break-all"
 								render={<Link to="/lists/$listId" params={{ listId: m.id }} />}
 							>
 								{m.name}
@@ -78,72 +57,100 @@ export function PersonLists({
 						</Tag>
 					))}
 				</div>
+			) : (
+				<Text size="sm" type="tertiary">
+					尚未加入寻访清单。
+				</Text>
 			)}
-			{data && data.matches.length > 0 && (
-				<Block className="flex flex-col gap-2" variant="outlined" padding={12}>
-					<h3>
-						<Text size="sm" type="secondary" weight="medium">
-							适配的寻访清单
-						</Text>
-					</h3>
-					{data.matches.map((m) => (
-						<Block gap={8} padding={12} variant="filled" key={m.listId}>
-							<div className="flex items-start justify-between gap-2">
-								<TextLink
-									render={
-										<Link to="/lists/$listId" params={{ listId: m.listId }} />
-									}
-								>
-									{m.listName}
-								</TextLink>
-								<Tag size="small">
-									{m.status === "matched" ? "符合条件" : "初筛命中"}
-								</Tag>
-							</div>
-							<div className="flex items-center gap-2">
-								<div className="min-w-0 flex-1">
-									{m.labels.length > 0 && (
-										<span className="text-fg-secondary text-xs">
-											{m.labels.join("、")}
-										</span>
-									)}
-								</div>
-								{m.inList ? (
-									<Tag size="small" variant="outlined">
-										已在清单
-									</Tag>
-								) : (
-									<Button
-										size="small"
-										onClick={async () => {
-											if (
-												await applyList({
-													action: "add",
-													list: m.listId,
-													people: [person],
-												})
-											)
-												await updated();
-										}}
-									>
-										加入清单
-									</Button>
-								)}
-								{currentTurnId !== m.turnId && (
-									<Button
-										size="small"
-										render={
-											<Link to="/s/$turnId" params={{ turnId: m.turnId }} />
-										}
-									>
-										去搜索确认
-									</Button>
-								)}
-							</div>
-						</Block>
-					))}
-				</Block>
+			{data && (
+				<PersonListMatches
+					currentTurnIds={currentTurnIds}
+					matches={data.matches}
+					person={person}
+				/>
 			)}
 		</div>
+	);
+}
+
+export function PersonListMatches({
+	person,
+	matches,
+	currentTurnIds,
+	compact = false,
+}: {
+	person: string;
+	matches: PersonListData["matches"];
+	currentTurnIds?: readonly string[];
+	compact?: boolean;
+}) {
+	const router = useRouter();
+	if (!matches.length) return null;
+	return (
+		<Block
+			className="min-w-0 bg-container-secondary"
+			gap={8}
+			paddingBlock={10}
+			paddingInline={12}
+			variant="filled"
+		>
+			<p className="font-medium text-fg-secondary text-xs">
+				适配的寻访清单 · {matches.length}
+			</p>
+			{matches.map((m) => (
+				<div key={m.listId} className="flex flex-col gap-1">
+					<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<div className="me-auto flex min-w-0 flex-wrap items-center gap-1.5">
+							<TextLink
+								className="break-all text-sm"
+								render={
+									<Link to="/lists/$listId" params={{ listId: m.listId }} />
+								}
+							>
+								{m.listName}
+							</TextLink>
+							<Tag size="small" variant="filled">
+								{m.status === "matched" ? "符合条件" : "初筛命中"}
+							</Tag>
+						</div>
+						{m.inList ? (
+							<Tag size="small" variant="filled">
+								已在清单
+							</Tag>
+						) : (
+							<Button
+								size="small"
+								type="fill"
+								onClick={async () => {
+									if (
+										await applyList({
+											action: "add",
+											list: m.listId,
+											people: [person],
+										})
+									)
+										await router.invalidate();
+								}}
+							>
+								加入清单
+							</Button>
+						)}
+						{!currentTurnIds?.includes(m.turnId) && (
+							<TextLink
+								className="text-xs"
+								render={<Link to="/s/$turnId" params={{ turnId: m.turnId }} />}
+							>
+								去搜索确认
+							</TextLink>
+						)}
+					</div>
+					{!compact && m.labels.length > 0 && (
+						<span className="text-fg-secondary text-xs">
+							{m.labels.join("、")}
+						</span>
+					)}
+				</div>
+			))}
+		</Block>
 	);
 }

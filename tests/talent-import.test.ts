@@ -1353,13 +1353,9 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	);
 	const header = visibleText(page);
 	for (const label of [
-		"最近公司",
-		job.company,
-		"最近岗位",
-		job.title,
-		"所属人才池",
+		`${job.title} · ${job.company}`,
+		"人才池",
 		"合成协作池",
-		"学历",
 		resume.school,
 	])
 		assert.ok(header.includes(label), label);

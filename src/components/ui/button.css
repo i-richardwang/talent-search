@@ -52,24 +52,35 @@
 }
 
 .ui-button-size-small {
+	--button-padding-inline: var(--button-padding-small);
 	height: var(--button-height-small);
-	padding-inline: var(--button-padding-small);
+	padding-inline: var(--button-padding-inline);
 	border-radius: var(--radius-sm);
 	font-size: var(--button-font-size-small);
 }
 
 .ui-button-size-middle {
+	--button-padding-inline: var(--button-padding-middle);
 	height: var(--button-height-middle);
-	padding-inline: var(--button-padding-middle);
+	padding-inline: var(--button-padding-inline);
 	border-radius: var(--radius-sm);
 	font-size: var(--button-font-size-middle);
 }
 
 .ui-button-size-large {
+	--button-padding-inline: var(--button-padding-large);
 	height: var(--button-height-large);
-	padding-inline: var(--button-padding-large);
+	padding-inline: var(--button-padding-inline);
 	border-radius: var(--radius-md);
 	font-size: var(--button-font-size-large);
+}
+
+.ui-button-outdent-start {
+	margin-inline-start: calc(var(--button-padding-inline) * -1);
+}
+
+.ui-button-outdent-end {
+	margin-inline-end: calc(var(--button-padding-inline) * -1);
 }
 
 .ui-button-variant-default {

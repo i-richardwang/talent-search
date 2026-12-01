@@ -13,7 +13,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { Tag } from "#/components/ui/tag";
+import { Tag, type TagColor } from "#/components/ui/tag";
 import { COMPONENT_TIERS } from "../../../shared/tokens/registry";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
@@ -26,6 +26,12 @@ type TagVariant = NonNullable<TagProps["variant"]>;
 type TagSize = NonNullable<TagProps["size"]>;
 
 const VARIANTS: TagVariant[] = ["filled", "outlined"];
+const SEMANTIC_COLORS: [color: TagColor, label: string][] = [
+	["success", "开放可聊"],
+	["info", "推进中"],
+	["warning", "暂不看机会"],
+	["error", "暂不联系"],
+];
 
 function Playground() {
 	const [label, setLabel] = useState("支付风控");
@@ -107,6 +113,7 @@ function Appearances() {
 					<TableRow>
 						<TableHead>外观</TableHead>
 						<TableHead>文字</TableHead>
+						<TableHead>语义色</TableHead>
 						<TableHead>可关闭</TableHead>
 						<TableHead>带图标</TableHead>
 					</TableRow>
@@ -119,6 +126,20 @@ function Appearances() {
 								<Tag size={size} variant={variant}>
 									后端
 								</Tag>
+							</TableCell>
+							<TableCell>
+								<div className="flex flex-wrap gap-1.5">
+									{SEMANTIC_COLORS.map(([color, label]) => (
+										<Tag
+											color={color}
+											key={color}
+											size={size}
+											variant={variant}
+										>
+											{label}
+										</Tag>
+									))}
+								</div>
 							</TableCell>
 							<TableCell>
 								<Tag closable size={size} variant={variant}>

@@ -8,10 +8,10 @@ import { Collapsible } from "#/components/ui/collapsible";
 import { Form } from "#/components/ui/form";
 import { Icon } from "#/components/ui/icon";
 import { confirmModal } from "#/components/ui/modal";
-import { Tag } from "#/components/ui/tag";
+import { Tag, type TagColor } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
-import { type Touch, touchSchema } from "#/ingestion/touch";
+import { type Touch, type TouchIntent, touchSchema } from "#/ingestion/touch";
 import { localDate } from "#/lib/format";
 import type { PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
@@ -27,42 +27,59 @@ import { Segmented } from "./ui/segmented";
 
 export type TouchEditor = "new" | number | null;
 
+const TOUCH_INTENT_COLOR: Record<TouchIntent, TagColor> = {
+	积极看机会: "success",
+	开放可聊: "success",
+	推进中: "info",
+	暂不看机会: "warning",
+	暂不联系: "error",
+};
+
+/** 按触达意向映射到系统语义色，未命中时回退到中性灰填充。 */
+export function touchIntentColor(intent?: string | null): TagColor | undefined {
+	return intent && Object.hasOwn(TOUCH_INTENT_COLOR, intent)
+		? TOUCH_INTENT_COLOR[intent as TouchIntent]
+		: undefined;
+}
+
 export function PersonTouches({
 	person,
 	items,
 	editor,
 	edit,
+	flat = false,
 }: {
 	person: PersonDetail["person"];
 	items: TouchEntry[];
 	editor: TouchEditor;
 	edit: (next: TouchEditor) => void;
+	/** 外层已有卡片描边（如独立档案右栏）时去掉条目外框，改用细分隔线。 */
+	flat?: boolean;
 }) {
-	const router = useRouter();
 	const adding = editor === "new";
 	return (
 		<section className="flex flex-col gap-2">
 			{adding && (
 				<Block className="mb-1" padding={16} variant="filled">
-					<TouchForm
-						draft={(text, today) =>
-							draftTouch({ data: { person: person.personId, text, today } })
-						}
-						onCancel={() => edit(null)}
-						save={async (touch) => {
-							await recordTouch({ data: { person: person.personId, touch } });
-							edit(null);
-							await router.invalidate();
-						}}
+					<NewPersonTouch
+						personId={person.personId}
+						onClose={() => edit(null)}
 					/>
 				</Block>
 			)}
 
 			{items.length > 0 ? (
-				<div className="flex flex-col gap-2">
+				<div
+					className={
+						flat
+							? "flex flex-col divide-y divide-border-secondary"
+							: "flex flex-col gap-2"
+					}
+				>
 					{items.map((entry) => (
 						<ContactRecord
 							entry={entry}
+							flat={flat}
 							key={entry.id}
 							editing={editor === entry.id}
 							setEditing={(open) => edit(open ? entry.id : null)}
@@ -78,6 +95,29 @@ export function PersonTouches({
 				)
 			)}
 		</section>
+	);
+}
+
+export function NewPersonTouch({
+	personId,
+	onClose,
+}: {
+	personId: string;
+	onClose: () => void;
+}) {
+	const router = useRouter();
+	return (
+		<TouchForm
+			draft={(text, today) =>
+				draftTouch({ data: { person: personId, text, today } })
+			}
+			onCancel={onClose}
+			save={async (touch) => {
+				await recordTouch({ data: { person: personId, touch } });
+				onClose();
+				await router.invalidate();
+			}}
+		/>
 	);
 }
 
@@ -224,11 +264,13 @@ function ContactRecord({
 	editing,
 	setEditing,
 	disabled,
+	flat,
 }: {
 	entry: TouchEntry;
 	editing: boolean;
 	setEditing: (open: boolean) => void;
 	disabled: boolean;
+	flat: boolean;
 }) {
 	const { touch } = entry;
 	const router = useRouter();
@@ -240,8 +282,8 @@ function ContactRecord({
 		await router.invalidate();
 	}
 
-	return (
-		<Block gap={8} padding={12} variant="outlined">
+	const body = (
+		<>
 			<div className="flex items-start justify-between gap-2">
 				<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 					<Text size="sm" weight="medium">
@@ -250,7 +292,11 @@ function ContactRecord({
 					<Text className="tabular-nums" size="xs" type="tertiary">
 						{touch.touched ?? `登记于 ${entry.created}`}
 					</Text>
-					{touch.intent && <Tag size="small">{touch.intent}</Tag>}
+					{touch.intent && (
+						<Tag color={touchIntentColor(touch.intent)} size="small">
+							{touch.intent}
+						</Tag>
+					)}
 				</div>
 				{entry.canEdit && (
 					<div className="flex shrink-0 items-center gap-0.5">
@@ -315,6 +361,20 @@ function ContactRecord({
 					/>
 				</Block>
 			</Collapsible>
+		</>
+	);
+
+	if (flat) {
+		return (
+			<div className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+				{body}
+			</div>
+		);
+	}
+
+	return (
+		<Block gap={8} padding={12} variant="outlined">
+			{body}
 		</Block>
 	);
 }

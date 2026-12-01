@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
 /*
- * 一排标签，选中项下方一个圆点。只切换，不带面板：内容由调用处按 `activeKey` 渲染。
- * 圆点在服务端渲染时就按选中项定位，首帧不从原点滑过来。
+ * 一排标签，提供 square（底线）与 rounded（胶囊滑块）两种外观。
+ * 只切换，不带面板：内容由调用处按 `activeKey` 渲染。滑块在水合前按选中项定位。
  */
 
 interface TabsItem {
@@ -14,14 +14,21 @@ interface TabsItem {
 	label: ReactNode;
 }
 
-interface TabsProps {
+export interface TabsProps {
 	activeKey: string;
 	className?: string;
 	items: TabsItem[];
 	onChange: (key: string) => void;
+	variant?: "square" | "rounded";
 }
 
-export function Tabs({ activeKey, className, items, onChange }: TabsProps) {
+export function Tabs({
+	activeKey,
+	className,
+	items,
+	onChange,
+	variant = "square",
+}: TabsProps) {
 	return (
 		<TabsPrimitive.Root
 			className={cn("ui-tabs", className)}
@@ -30,14 +37,16 @@ export function Tabs({ activeKey, className, items, onChange }: TabsProps) {
 			}}
 			value={activeKey}
 		>
-			<TabsPrimitive.List className="ui-tabs-list">
+			<TabsPrimitive.List
+				className={cn("ui-tabs-list", `ui-tabs-list-${variant}`)}
+			>
 				<TabsPrimitive.Indicator
-					className="ui-tabs-indicator"
+					className={cn("ui-tabs-indicator", `ui-tabs-indicator-${variant}`)}
 					renderBeforeHydration
 				/>
 				{items.map((item) => (
 					<TabsPrimitive.Tab
-						className="ui-tabs-tab"
+						className={cn("ui-tabs-tab", `ui-tabs-tab-${variant}`)}
 						key={item.key}
 						value={item.key}
 					>

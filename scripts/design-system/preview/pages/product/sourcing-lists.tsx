@@ -47,7 +47,7 @@ export function SourcingListsPage() {
 							<>
 								<CollectToList people={[member.personId]} />
 								<PersonLists
-									currentTurnId="sample-turn"
+									currentTurnIds={["sample-turn"]}
 									person={member.personId}
 									data={{
 										members: lists.filter((l) => member.personId in l.notes),

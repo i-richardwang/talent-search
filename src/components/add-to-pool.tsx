@@ -1,5 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { addMember, poolOptions } from "#/server/talent-functions";
 import { Button } from "./ui/button";
 import { Modal, ModalBody, ModalFooter } from "./ui/modal";
@@ -10,11 +10,13 @@ export function AddToPool({
 	internal = 0,
 	memberships = [],
 	label = "加入人才池",
+	trigger,
 }: {
 	people: string[];
 	internal?: number;
 	label?: string;
 	memberships?: string[];
+	trigger?: (open: () => Promise<void>, loading: boolean) => ReactNode;
 }) {
 	const router = useRouter();
 	const [options, setOptions] = useState<{ id: string; name: string }[] | null>(
@@ -23,6 +25,7 @@ export function AddToPool({
 	const [target, setTarget] = useState("");
 	const [busy, setBusy] = useState(false);
 	async function open() {
+		if (busy) return;
 		setBusy(true);
 		try {
 			const available = (await poolOptions()).filter(
@@ -61,9 +64,13 @@ export function AddToPool({
 	}
 	return (
 		<>
-			<Button size="small" loading={busy && options === null} onClick={open}>
-				{label}
-			</Button>
+			{trigger ? (
+				trigger(open, busy && options === null)
+			) : (
+				<Button size="small" loading={busy && options === null} onClick={open}>
+					{label}
+				</Button>
+			)}
 			<Modal
 				open={options !== null}
 				closable={!busy}

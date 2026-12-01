@@ -90,6 +90,7 @@
 }
 
 .ui-drawer-title {
+	min-width: 0;
 	margin: 0;
 
 	font-size: 17px; /* 不在字阶上：抽屉标题比 16 的大号字再大一点 */

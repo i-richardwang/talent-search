@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { AddToPool } from "#/components/add-to-pool";
-import { TouchForm } from "#/components/person-touches";
+import { TouchForm, touchIntentColor } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
 import { ResumeUpload } from "#/components/resume-upload";
 import { CollectToList } from "#/components/sourcing-list-actions";
@@ -623,7 +623,12 @@ export function PoolBoard({
 													className="whitespace-nowrap"
 												>
 													{m.touchIntent ? (
-														<Tag size="small">{m.touchIntent}</Tag>
+														<Tag
+															color={touchIntentColor(m.touchIntent)}
+															size="small"
+														>
+															{m.touchIntent}
+														</Tag>
 													) : (
 														"—"
 													)}
