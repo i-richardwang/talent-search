@@ -37,8 +37,8 @@ import { LayoutSwitch, Shell } from "./home";
  * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放外部人才池、任务、数据、词表、
  * 审计、账号六页的产品内容（`-pool-board.tsx`、`task-board.tsx`、`people-table.tsx`、
  * `term-table.tsx`、`audit-table.tsx`、`account-table.tsx`）。
- * 哪一页由内存 router 的地址决定，导航栏底上的几项和页底的切换都能换。服务端函数
- * 在设计系统里是调用即失败的桩：找词和翻页按地址上的 `q`、`page` 在样例上算，
+ * 内存路由决定当前页面，导航入口与页底切换共用同一地址。
+ * 查找和翻页按地址上的 `q`、`page` 在样例上算，
  * 一页的行数由产品的 `pageAt` 给出；任务日志和审计人员明细从当前样例读取。
  * 点开 Talent 0101、「推荐系统」或「不是能力」那张表里的「周报」，右侧打开详情抽屉。
  * 账号页上新建账号、重置密码交出的是同一个样例密码，改角色、停用、

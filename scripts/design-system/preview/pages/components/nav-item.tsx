@@ -2,16 +2,23 @@ import {
 	ActivityIcon,
 	EllipsisIcon,
 	MessageSquareTextIcon,
-	PlusIcon,
+	ShieldCheckIcon,
 	TableIcon,
 	TagsIcon,
 	TextSearchIcon,
+	UserCogIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
-import { NavGroup, NavGroups, NavItem } from "#/components/ui/nav-item";
+import { Divider } from "#/components/ui/divider";
+import {
+	NavGroup,
+	NavGroups,
+	NavItem,
+	NavSection,
+} from "#/components/ui/nav-item";
 import {
 	Table,
 	TableBody,
@@ -133,10 +140,22 @@ function Looks() {
 function Usage() {
 	const [current, setCurrent] = useState("tasks");
 	const [open, setOpen] = useState<string[]>(["recent"]);
-	const admin = [
-		{ icon: TableIcon, key: "data", label: "数据" },
-		{ icon: TagsIcon, key: "terms", label: "标签" },
-		{ icon: ActivityIcon, key: "tasks", label: "任务" },
+	const sections = [
+		{
+			title: "底库目录",
+			items: [
+				{ icon: TableIcon, key: "data", label: "数据" },
+				{ icon: TagsIcon, key: "terms", label: "标签" },
+			],
+		},
+		{
+			title: "系统管理",
+			items: [
+				{ icon: ActivityIcon, key: "tasks", label: "任务" },
+				{ icon: ShieldCheckIcon, key: "audit", label: "审计" },
+				{ icon: UserCogIcon, key: "accounts", label: "账号" },
+			],
+		},
 	];
 	return (
 		<ExampleGrid>
@@ -183,27 +202,30 @@ function Usage() {
 				</div>
 			</Example>
 			<Example
-				description="新搜索单独一项放在最上面；管理页三项不成组，沉在导航栏滚动区的底上，所在的那一页是当前项。"
-				title="管理页"
+				description="侧栏底部按用途分组，系统管理仅管理员可见。选一个入口可查看当前页状态。"
+				title="底部导航"
 			>
-				<div className="flex h-72 w-nav flex-col gap-px bg-layout p-1">
-					<NavItem href="#home" icon={PlusIcon} onClick={stay}>
-						新搜索
-					</NavItem>
-					<div aria-hidden className="flex-1" />
-					{admin.map((item) => (
-						<NavItem
-							active={item.key === current}
-							href={`#${item.key}`}
-							icon={item.icon}
-							key={item.key}
-							onClick={(event) => {
-								event.preventDefault();
-								setCurrent(item.key);
-							}}
-						>
-							{item.label}
-						</NavItem>
+				<div className="w-nav bg-layout p-1">
+					{sections.map(({ title, items }) => (
+						<Fragment key={title}>
+							<Divider className="my-2" />
+							<NavSection title={title}>
+								{items.map((item) => (
+									<NavItem
+										active={item.key === current}
+										href={`#${item.key}`}
+										icon={item.icon}
+										key={item.key}
+										onClick={(event) => {
+											event.preventDefault();
+											setCurrent(item.key);
+										}}
+									>
+										{item.label}
+									</NavItem>
+								))}
+							</NavSection>
+						</Fragment>
 					))}
 				</div>
 			</Example>
@@ -223,7 +245,7 @@ export function NavItemPage() {
 					'不去别处、只打开什么的一行（「更多」）传 render={<button type="button" />}。',
 					"这一行说的那件事还在进行（一次搜索 AI 还在处理）给 loading：图标的位置换成转着的圈，做完换回图标。",
 					"标题一行放不下就截断，指针停在被截断的标题上时提示完整的一行。",
-					"几项同属一类时用 NavGroup 包起来，几组放进一个 NavGroups：组名整行可点、收起或展开，展开着哪几组（value）由使用方记住。",
+					"固定分组用 NavSection；可折叠分组用 NavGroup，放在 NavGroups 内：组名整行可点、收起或展开，展开着哪几组（value）由使用方记住。",
 					'一长串同类的记录（最近搜索）给 iconSize="small"；几个固定入口用缺省尺寸。',
 				],
 				usage: `<NavGroups value={open} onValueChange={setOpen}>\n  <NavGroup value="recent" title="最近搜索">\n    <NavItem icon={TextSearchIcon} iconSize="small" render={<Link to="/s/$turnId" params={params} />}>\n      推荐系统 · 某甲科技\n    </NavItem>\n  </NavGroup>\n</NavGroups>`,

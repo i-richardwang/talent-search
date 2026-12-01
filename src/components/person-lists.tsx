@@ -1,6 +1,7 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { ListIcon } from "lucide-react";
-import type { personLists } from "#/server/sourcing-lists";
+import { cn } from "#/lib/utils";
+import type { PersonListData } from "#/server/sourcing-lists";
 import { applyList } from "./sourcing-list-actions";
 import { Block } from "./ui/block";
 import { Button } from "./ui/button";
@@ -23,28 +24,25 @@ export function PersonLists({
 	currentListId?: string;
 	onRemoveCurrent?: () => Promise<void> | void;
 	person: string;
-	data?: Awaited<ReturnType<typeof personLists>>;
+	data?: PersonListData;
 }) {
 	const router = useRouter();
 	const updated = () => router.invalidate();
 	return (
 		<div className="flex flex-col gap-2">
-			<div
-				className={
-					variant === "pane"
-						? "flex items-center justify-between gap-2 px-2 py-1"
-						: "flex items-center justify-between gap-2"
-				}
+			<h3
+				className={cn(
+					"flex items-center gap-2",
+					variant === "pane" && "px-2 py-1",
+				)}
 			>
-				<h3 className="flex items-center gap-2">
-					{variant === "pane" && (
-						<Icon icon={ListIcon} size={16} className="text-fg-tertiary" />
-					)}
-					<Text size="sm" type="secondary" weight="medium">
-						寻访清单
-					</Text>
-				</h3>
-			</div>
+				{variant === "pane" && (
+					<Icon icon={ListIcon} size={16} className="text-fg-tertiary" />
+				)}
+				<Text size="sm" type="secondary" weight="medium">
+					寻访清单
+				</Text>
+			</h3>
 			{!data?.members.length && (
 				<Text size="sm" type="tertiary">
 					尚未加入寻访清单。

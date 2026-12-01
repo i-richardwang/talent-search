@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { ExternalProfile } from "#/components/external-profile";
 import { PersonLists } from "#/components/person-lists";
 import { PersonSections } from "#/components/person-sections";
-import type { PersonTouches } from "#/components/person-touches";
 import { ResumeSources } from "#/components/resume-sources";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { NavHeaderTitle } from "#/components/ui/app-layout";
@@ -17,6 +16,9 @@ import { Skeleton } from "#/components/ui/skeleton";
 import { Text } from "#/components/ui/text";
 import { dots } from "#/lib/format";
 import type { Evidence, PersonDetail } from "#/search/result";
+import type { TouchEntry } from "#/server/person-touches";
+import type { ResumeSource } from "#/server/resume-files";
+import type { PersonListData } from "#/server/sourcing-lists";
 import { countedOf } from "../-lib/claim-lines";
 import { CareerBar } from "./career-bar";
 import { PaneHeader } from "./pane-header";
@@ -212,9 +214,9 @@ export function Person({
 }: {
 	person: PersonDetail["person"];
 	currentTurnId?: string;
-	lists?: Parameters<typeof PersonLists>[0]["data"];
-	touches?: Parameters<typeof PersonTouches>[0]["items"];
-	sources?: Parameters<typeof ResumeSources>[0]["items"];
+	lists?: PersonListData;
+	touches?: TouchEntry[];
+	sources?: ResumeSource[];
 	timeline: PersonDetail["timeline"];
 	evidence: Evidence[];
 }) {
@@ -269,7 +271,7 @@ export function Person({
 				</Descriptions>
 
 				<PersonSections
-					key={e.personId}
+					hasSources={sources.length > 0}
 					person={e}
 					touches={touches}
 					files={

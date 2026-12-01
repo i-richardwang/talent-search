@@ -10,11 +10,13 @@ import { Tabs } from "./ui/tabs";
 export function PersonSections({
 	person,
 	touches,
+	hasSources,
 	career,
 	files,
 }: {
 	person: PersonDetail["person"];
 	touches: TouchEntry[];
+	hasSources: boolean;
 	career: ReactNode;
 	files: ReactNode;
 }) {
@@ -27,7 +29,7 @@ export function PersonSections({
 		...(external || touches.length
 			? [{ key: "touches", label: `联系记录 · ${touches.length}` }]
 			: []),
-		{ key: "files", label: "清单与原件" },
+		{ key: "files", label: external || hasSources ? "清单与原件" : "寻访清单" },
 	];
 	return (
 		<>

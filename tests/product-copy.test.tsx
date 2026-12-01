@@ -54,7 +54,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 			);
 		assert.match(form(false), /AI 整理纪要.*手动填写.*整理为联系记录/);
 		assert.doesNotMatch(form(false), /保存联系记录/);
-		assert.match(form(true), /保存修改/);
+		assert.match(form(true), /联系日期.*联系备注.*保存修改/);
 		assert.doesNotMatch(form(true), /整理为联系记录/);
 	});
 	test("条件使用稳定的人话，不把存储值露给最近搜索", () => {

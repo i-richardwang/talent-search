@@ -30,7 +30,7 @@ import { LoadFailed, recentIcon } from "./recent-item";
 import { ZeroState } from "./zero-state";
 
 /** 搜索首页按模型配置和用户选择展示输入框。池范围只用于首轮搜索。
- * 搜索框下方按需展示待办和最近搜索；首次使用 AI 搜索时提供可填入的示例。
+ * 搜索框下方按需展示待办、进行中的寻访清单和最近搜索；首次使用 AI 搜索时提供可填入的示例。
  */
 export function HomeScreen({
 	understanding,

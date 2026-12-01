@@ -14,7 +14,7 @@ import {
 	UploadIcon,
 	UsersIcon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { AddToPool } from "#/components/add-to-pool";
 import { TouchForm } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
@@ -135,38 +135,47 @@ export function PoolBoard({
 			? selectTalentPool(board.pools, target.poolId)
 			: selected;
 	const activeTab = target ? (target.tab ?? "members") : list.tab;
+	const poolId = activePool?.id;
+	const page = target ? (target.page ?? 1) : list.table.page;
+	const query = target?.q ?? q;
+	const { mine, intent, follow, sort, pendingOnly } = target ?? {};
 	const [needle, setNeedle] = useSearchDraft(
-		target?.q ?? q,
-		`${activePool?.id ?? ""}:${activeTab}`,
+		query,
+		`${poolId ?? ""}:${activeTab}`,
 	);
 	const empty = list.table.rows.length === 0;
-	const filtered = Boolean(
-		q ||
-			target?.mine ||
-			target?.intent ||
-			target?.follow ||
-			target?.pendingOnly,
-	);
+	const filtered = Boolean(q || mine || intent || follow || pendingOnly);
 	const uploadInHeader = board.pools.length > 0 && (!empty || filtered);
-	const scope = JSON.stringify([
-		board.selected,
-		list.tab,
-		list.table.page,
-		q,
-		target,
-	]);
-	const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({
+	// 每次切换列表都开始新的选择，返回相同筛选时也一样。
+	const scope = useMemo(
+		() => ({
+			poolId,
+			activeTab,
+			page,
+			query,
+			mine,
+			intent,
+			follow,
+			sort,
+			pendingOnly,
+		}),
+		[poolId, activeTab, page, query, mine, intent, follow, sort, pendingOnly],
+	);
+	const [selection, setSelection] = useState<{
+		scope: typeof scope;
+		ids: string[];
+	}>({
 		scope,
 		ids: [],
 	});
-	if (selection.scope !== scope) setSelection({ scope, ids: [] });
+	const selectedIds = selection.scope === scope ? selection.ids : [];
 	const candidates =
 		list.tab === "members"
 			? list.table.rows
 					.filter((r) => r.talentType === "外部候选人")
 					.map((r) => r.personId)
 			: [];
-	const picked = candidates.filter((id) => selection.ids.includes(id));
+	const picked = candidates.filter((id) => selectedIds.includes(id));
 	const select = (ids: string[]) => setSelection({ scope, ids });
 	const [dialog, setDialog] = useState<PoolDialog | null>(null);
 
@@ -178,12 +187,12 @@ export function PoolBoard({
 	) {
 		return poolSearch({
 			...(tab === "imports"
-				? { pendingOnly: target?.pendingOnly }
+				? { pendingOnly }
 				: {
-						mine: target?.mine,
-						intent: target?.intent,
-						follow: target?.follow,
-						sort: target?.sort,
+						mine,
+						intent,
+						follow,
+						sort,
 					}),
 			all: pool ? undefined : target?.all,
 			page,
@@ -229,7 +238,7 @@ export function PoolBoard({
 			board.selected === poolId &&
 			list.tab === "imports" &&
 			list.table.page === 1 &&
-			!target?.pendingOnly &&
+			!pendingOnly &&
 			!q;
 		try {
 			if (alreadyShowingImports) await actions.refresh();
@@ -371,7 +380,7 @@ export function PoolBoard({
 							{operate && (
 								<BoardFilter
 									label="归属"
-									value={target?.mine ? "mine" : ""}
+									value={mine ? "mine" : ""}
 									options={[
 										["", "全部可见"],
 										["mine", "我跟进的"],
@@ -381,7 +390,7 @@ export function PoolBoard({
 							)}
 							<BoardFilter
 								label="求职状态"
-								value={target?.intent ?? ""}
+								value={intent ?? ""}
 								options={[
 									["", "全部状态"],
 									...["未触达", "已联系未明确", ...TOUCH_INTENTS].map(
@@ -392,7 +401,7 @@ export function PoolBoard({
 							/>
 							<BoardFilter
 								label="跟进日期"
-								value={target?.follow ?? ""}
+								value={follow ?? ""}
 								options={[
 									["", "全部日期"],
 									["due", "今日及逾期"],
@@ -403,7 +412,7 @@ export function PoolBoard({
 							/>
 							<BoardFilter
 								label="排序"
-								value={target?.sort ?? "follow"}
+								value={sort ?? "follow"}
 								options={[
 									["follow", "跟进日从早到晚"],
 									["recent", "联系日从新到旧"],
@@ -414,10 +423,8 @@ export function PoolBoard({
 						</div>
 					)}
 				</div>
-				{((activeTab === "members" &&
-					target?.mine &&
-					target.follow === "due") ||
-					(activeTab === "imports" && target?.pendingOnly)) && (
+				{((activeTab === "members" && mine && follow === "due") ||
+					(activeTab === "imports" && pendingOnly)) && (
 					<Alert
 						role="status"
 						title={

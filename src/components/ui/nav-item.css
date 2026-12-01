@@ -102,12 +102,26 @@
 	gap: 8px;
 }
 
+.ui-nav-group-title,
+.ui-nav-section-title {
+	@apply py-1 ps-2 font-medium text-xs;
+}
+
 .ui-nav-group-title {
-	padding: 4px 4px 4px 8px;
-	font-size: var(--text-xs);
-	font-weight: 500;
-	line-height: var(--text-xs--line-height);
-	color: var(--color-fg-secondary);
+	@apply pe-1 text-fg-secondary;
+}
+
+.ui-nav-section-title {
+	@apply pe-2 text-fg-tertiary;
+}
+
+.ui-nav-footer {
+	@apply max-h-1/2 shrink-0;
+
+	/* 限高相对于整栏，滚动视口占满分配给底区的高度。 */
+	> .ui-scroll-area-viewport {
+		max-height: none;
+	}
 }
 
 .ui-nav-group-items {

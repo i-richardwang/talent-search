@@ -201,7 +201,7 @@ function Usage() {
 				title="多行备注"
 			>
 				<TextArea
-					aria-label="接触备注"
+					aria-label="联系备注"
 					defaultValue="目前稳定在职，约好年底拿完年终奖后再深入聊技术架构岗位。"
 					rows={3}
 				/>

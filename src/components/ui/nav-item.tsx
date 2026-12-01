@@ -1,7 +1,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { LoaderCircleIcon, type LucideIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { cn } from "#/lib/utils";
 import {
 	AccordionHeader,
@@ -66,6 +66,24 @@ export function NavItem({
 			{link}
 			<div className="ui-nav-item-actions">{actions}</div>
 		</div>
+	);
+}
+
+export function NavSection({
+	title,
+	children,
+}: {
+	title: string;
+	children: ReactNode;
+}) {
+	const heading = useId();
+	return (
+		<section aria-labelledby={heading}>
+			<h2 id={heading} className="ui-nav-section-title">
+				{title}
+			</h2>
+			{children}
+		</section>
 	);
 }
 

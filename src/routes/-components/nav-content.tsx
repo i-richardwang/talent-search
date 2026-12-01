@@ -12,7 +12,12 @@ import {
 } from "lucide-react";
 import { AppNavHeader } from "#/components/ui/app-layout";
 import { Divider } from "#/components/ui/divider";
-import { NavGroup, NavGroups, NavItem } from "#/components/ui/nav-item";
+import {
+	NavGroup,
+	NavGroups,
+	NavItem,
+	NavSection,
+} from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
@@ -107,14 +112,11 @@ export function NavContent() {
 				<Divider className="my-2" />
 			</div>
 			<ScrollArea
-				className="max-h-[45%] shrink-0"
+				className="ui-nav-footer"
 				contentClassName="flex flex-col px-1 pb-2"
 				scrollFade
 			>
-				<nav aria-label="底库目录">
-					<p className="px-2 py-1 font-medium text-fg-tertiary text-xs">
-						底库目录
-					</p>
+				<NavSection title="底库目录">
 					<NavItem
 						active={on("/data")}
 						icon={TableIcon}
@@ -129,37 +131,38 @@ export function NavContent() {
 					>
 						标签
 					</NavItem>
-				</nav>
+				</NavSection>
 				{user?.admin && (
-					<nav aria-label="系统管理">
+					<>
 						<Divider className="my-2" />
-						<p className="px-2 py-1 font-medium text-fg-tertiary text-xs">
-							系统管理
-						</p>
-						<NavItem
-							active={on("/tasks")}
-							icon={ActivityIcon}
-							render={<Link to="/tasks" />}
-						>
-							任务
-						</NavItem>
-						<NavItem
-							active={on("/audit")}
-							icon={ShieldCheckIcon}
-							render={<Link search={{ page: undefined, q: "" }} to="/audit" />}
-						>
-							审计
-						</NavItem>
-						<NavItem
-							active={on("/accounts")}
-							icon={UserCogIcon}
-							render={
-								<Link search={{ page: undefined, q: "" }} to="/accounts" />
-							}
-						>
-							账号
-						</NavItem>
-					</nav>
+						<NavSection title="系统管理">
+							<NavItem
+								active={on("/tasks")}
+								icon={ActivityIcon}
+								render={<Link to="/tasks" />}
+							>
+								任务
+							</NavItem>
+							<NavItem
+								active={on("/audit")}
+								icon={ShieldCheckIcon}
+								render={
+									<Link search={{ page: undefined, q: "" }} to="/audit" />
+								}
+							>
+								审计
+							</NavItem>
+							<NavItem
+								active={on("/accounts")}
+								icon={UserCogIcon}
+								render={
+									<Link search={{ page: undefined, q: "" }} to="/accounts" />
+								}
+							>
+								账号
+							</NavItem>
+						</NavSection>
+					</>
 				)}
 			</ScrollArea>
 		</>

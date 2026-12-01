@@ -99,31 +99,17 @@ export function TouchForm({
 				touched: localDate(new Date()),
 			},
 	);
-	const [saving, setSaving] = useState(false);
+	const [busy, setBusy] = useState(false);
 	const { assist } = usePoolPermissions();
 	const [memo, setMemo] = useState("");
 	const [mode, setMode] = useState<"memo" | "manual" | "confirm">("memo");
-	const assisted = draft && assist && !initial;
-	const [parsing, setParsing] = useState(false);
-	async function parseMemo() {
-		if (!draft) return;
-		setParsing(true);
-		try {
-			setValue(await draft(memo, localDate(new Date())));
-			setMode("confirm");
-		} catch {
-			toast.error("未能生成草稿，可重试或手动填写");
-		} finally {
-			setParsing(false);
-		}
-	}
-	const contact = touchSchema.safeParse(value);
+	const draftFromMemo = assist && !initial ? draft : undefined;
 
-	const modes = assisted && mode !== "confirm" && (
+	const modes = draftFromMemo && mode !== "confirm" && (
 		<Segmented
 			aria-label="登记方式"
 			size="small"
-			disabled={parsing || saving}
+			disabled={busy}
 			value={mode}
 			options={[
 				{ value: "memo", label: "AI 整理纪要" },
@@ -132,7 +118,7 @@ export function TouchForm({
 			onChange={setMode}
 		/>
 	);
-	if (assisted && mode === "memo")
+	if (draftFromMemo && mode === "memo")
 		return (
 			<div className="flex flex-col items-start gap-3">
 				{modes}
@@ -142,18 +128,28 @@ export function TouchForm({
 					placeholder="粘贴聊天记录，或写下沟通情况。例如：今天电话沟通过，对平台研发岗位感兴趣，约好下周二发岗位介绍。"
 					maxLength={16000}
 					value={memo}
-					disabled={parsing}
+					disabled={busy}
 					onChange={(e) => setMemo(e.target.value)}
 				/>
 				<div className="flex w-full justify-end gap-2">
 					{onCancel && (
-						<Button disabled={parsing} onClick={onCancel} size="small">
+						<Button disabled={busy} onClick={onCancel} size="small">
 							取消
 						</Button>
 					)}
 					<Button
 						disabled={!memo.trim()}
-						onClick={parseMemo}
+						onClick={async () => {
+							setBusy(true);
+							try {
+								setValue(await draftFromMemo(memo, localDate(new Date())));
+								setMode("confirm");
+							} catch {
+								toast.error("未能生成草稿，可重试或手动填写");
+							} finally {
+								setBusy(false);
+							}
+						}}
 						size="small"
 						type="primary"
 					>
@@ -163,24 +159,25 @@ export function TouchForm({
 			</div>
 		);
 
+	const contact = touchSchema.safeParse(value);
 	return (
 		<Form
 			layout="vertical"
 			onFormSubmit={async () => {
-				if (parsing || saving || !contact.success) return;
-				setSaving(true);
+				if (busy || !contact.success) return;
+				setBusy(true);
 				try {
 					await save(contact.data);
 					toast.success("联系记录已保存");
 				} catch {
 					toast.error("联系记录未保存，请稍后重试");
 				} finally {
-					setSaving(false);
+					setBusy(false);
 				}
 			}}
 		>
 			{modes}
-			{assisted && mode === "confirm" && (
+			{draftFromMemo && mode === "confirm" && (
 				<div className="flex items-center justify-between gap-2">
 					<Text size="sm" type="secondary">
 						已按纪要填入草稿，可修改后保存。
@@ -188,7 +185,7 @@ export function TouchForm({
 					<Button
 						size="small"
 						type="text"
-						disabled={saving}
+						disabled={busy}
 						onClick={() => setMode("memo")}
 					>
 						重新整理
@@ -197,21 +194,21 @@ export function TouchForm({
 			)}
 
 			<TouchFields
-				disabled={parsing || saving}
+				disabled={busy}
 				error={contact.error?.issues[0]?.message}
 				onChange={setValue}
 				value={value}
 			/>
 			<div className="flex justify-end gap-2">
 				{onCancel && (
-					<Button disabled={saving} onClick={onCancel} size="small">
+					<Button disabled={busy} onClick={onCancel} size="small">
 						取消
 					</Button>
 				)}
 				<Button
-					disabled={parsing || !contact.success}
+					disabled={!contact.success}
 					htmlType="submit"
-					loading={saving}
+					loading={busy}
 					size="small"
 					type="primary"
 				>

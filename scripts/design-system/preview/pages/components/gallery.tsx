@@ -105,7 +105,7 @@ export function GalleryPage() {
 							prefix={<Search className="size-4 text-fg-tertiary" />}
 						/>
 						<TextArea
-							aria-label="接触备注"
+							aria-label="联系备注"
 							placeholder="记录本次沟通要点或后续安排…"
 							rows={2}
 						/>

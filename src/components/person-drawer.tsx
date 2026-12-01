@@ -7,7 +7,6 @@ import {
 import { ExternalProfile } from "#/components/external-profile";
 import { PersonLists } from "#/components/person-lists";
 import { PersonSections } from "#/components/person-sections";
-import type { PersonTouches } from "#/components/person-touches";
 import { ResumeSources } from "#/components/resume-sources";
 import { StatusBadge } from "#/components/status-badge";
 import { Block } from "#/components/ui/block";
@@ -18,6 +17,9 @@ import { ENGAGEMENTS } from "#/lib/engagement";
 import { dots, duration, integer, period } from "#/lib/format";
 import { overseasValue } from "#/search/dimensions";
 import type { PersonProfile, SegmentView } from "#/server/data";
+import type { TouchEntry } from "#/server/person-touches";
+import type { ResumeSource } from "#/server/resume-files";
+import type { PersonListData } from "#/server/sourcing-lists";
 
 /** 人员档案抽屉供数据页和人才池共用，由列表路由决定关闭后的地址。 */
 export function PersonDrawer({
@@ -59,9 +61,9 @@ export function PersonRecord({
 }: {
 	person: PersonProfile;
 	currentListId?: string;
-	lists?: Parameters<typeof PersonLists>[0]["data"];
-	touches?: Parameters<typeof PersonTouches>[0]["items"];
-	sources?: Parameters<typeof ResumeSources>[0]["items"];
+	lists?: PersonListData;
+	touches?: TouchEntry[];
+	sources?: ResumeSource[];
 	segments: SegmentView[];
 	close: () => void;
 }) {
@@ -111,6 +113,7 @@ export function PersonRecord({
 			}
 		>
 			<PersonSections
+				hasSources={sources.length > 0}
 				key={person.personId}
 				person={person}
 				touches={touches}

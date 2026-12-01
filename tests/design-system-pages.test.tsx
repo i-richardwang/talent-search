@@ -8,8 +8,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Person } from "#/routes/s/$turnId/-components/person";
 import { PAGES } from "../scripts/design-system/preview/pages";
 import { PRODUCT_ICONS } from "../scripts/design-system/preview/pages/foundations/icons";
+import {
+	SAMPLE_EXTERNAL_PERSON,
+	SAMPLE_SOURCES,
+} from "../scripts/design-system/preview/pages/product/talent-pool";
+import { Routed } from "../scripts/design-system/preview/routed";
 import { PreviewStateContext } from "../scripts/design-system/preview/state";
 import {
 	catalog,
@@ -57,6 +63,53 @@ test("详情预览先显示履历，并提供带历史条数的联系入口", ()
 	assert.match(text(html), /清单与原件/);
 	assert.match(text(html), /任职经历/);
 	assert.doesNotMatch(text(html), /首次加微信建立联系/);
+});
+
+test("人员详情按人才类型和可见原件命名清单页签", () => {
+	for (const [talentType, sources, label] of [
+		["在职员工", [], "寻访清单"],
+		["在职员工", SAMPLE_SOURCES, "清单与原件"],
+		["外部候选人", [], "清单与原件"],
+	] as const) {
+		const html = renderToStaticMarkup(
+			<Routed url="/s/sample/p/sample">
+				<Person
+					person={{ ...SAMPLE_EXTERNAL_PERSON, talentType }}
+					evidence={[]}
+					timeline={[]}
+					sources={[...sources]}
+				/>
+			</Routed>,
+		);
+		const tabs = [
+			...html.matchAll(/<button[^>]*role="tab"[^>]*>([^<]+)<\/button>/g),
+		].map((match) => match[1]);
+		assert.deepEqual(
+			tabs,
+			talentType === "外部候选人"
+				? ["履历", "联系记录 · 0", label]
+				: ["履历", label],
+		);
+	}
+});
+
+test("单选框预览同时展示列表行的已选与未选状态", () => {
+	const page = "components/radio";
+	const Page = PAGES[page];
+	const html = renderToStaticMarkup(
+		<PreviewStateContext value={previewState(page)}>
+			<Page />
+		</PreviewStateContext>,
+	);
+	const rows = [
+		...html.matchAll(
+			/<label[^>]*class="[^"]*ui-radio-row[^"]*"[^>]*>([\s\S]*?)<\/label>/g,
+		),
+	];
+	assert.deepEqual(
+		rows.map(([, row]) => row?.match(/aria-checked="(true|false)"/)?.[1]),
+		["true", "false", "false"],
+	);
 });
 
 describe("导出名", () => {

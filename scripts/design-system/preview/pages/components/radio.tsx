@@ -133,8 +133,6 @@ function FilterGroup() {
 }
 
 function Usage() {
-	const [order, setOrder] = useState("depth");
-	const [range, setRange] = useState("30");
 	return (
 		<ExampleGrid>
 			<Example
@@ -150,23 +148,30 @@ function Usage() {
 				<RadioGroup
 					aria-label="名单排序"
 					className="flex gap-3"
-					onChange={setOrder}
-					value={order}
+					defaultValue="depth"
 				>
 					<Radio value="depth">按经历深度</Radio>
 					<Radio value="years">按累计年限</Radio>
 				</RadioGroup>
 			</Example>
-			<Example description="选项文字较长时竖排，每项一行。" title="竖排">
+			<Example
+				description="整行可选，选中的一行在末尾显示勾选标记。"
+				title="列表行"
+			>
 				<RadioGroup
-					aria-label="同步范围"
-					className="flex flex-col gap-2"
-					onChange={setRange}
-					value={range}
+					aria-label="寻访清单"
+					className="flex flex-col gap-1"
+					defaultValue="platform"
 				>
-					<Radio value="30">最近 30 天有变动的简历</Radio>
-					<Radio value="all">人才库里的全部简历</Radio>
-					<Radio value="new">只同步新入库的简历</Radio>
+					<Radio row value="platform">
+						平台技术负责人
+					</Radio>
+					<Radio row value="growth">
+						增长产品经理
+					</Radio>
+					<Radio row value="design">
+						设计负责人
+					</Radio>
 				</RadioGroup>
 			</Example>
 		</ExampleGrid>

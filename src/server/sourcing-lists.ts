@@ -22,6 +22,8 @@ import { labelsInSentence } from "#/search/query";
 import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
 import { recordExport } from "./export";
 
+const HOME_LIST_COUNT = 4;
+
 async function addVisible(
 	c: PoolClient,
 	user: string,
@@ -163,16 +165,21 @@ const columns =
 async function readLists(
 	c: PoolClient,
 	user: string,
-	{ id, home }: { id?: string; home?: boolean } = {},
+	{
+		id,
+		status,
+		limit,
+	}: { id?: string; status?: ListStatus; limit?: number } = {},
 ) {
 	const result = await c.query<
 		Linked & { brief: string; status: ListStatus; members: number }
 	>(
 		`select ${columns}, l.brief, l.status,
  (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members
- ${linked} where l.owner_id = $1 ${id ? "and l.id = $2" : ""} ${home ? "and l.status='active'" : ""}
- order by l.updated_at desc, l.created_at desc, l.id ${home ? "limit 4" : ""}`,
-		id ? [user, id] : [user],
+ ${linked} where l.owner_id = $1
+ and ($2::text is null or l.id = $2) and ($3::text is null or l.status = $3)
+ order by l.updated_at desc, l.created_at desc, l.id limit $4`,
+		[user, id ?? null, status ?? null, limit ?? null],
 	);
 	return result.rows.map(({ spec, title, ...row }) => {
 		const conditions = activeConditions(spec);
@@ -187,16 +194,18 @@ export function ownLists(user: string) {
 	return withReadSnapshot({ account: user }, (c) => readLists(c, user));
 }
 export function homeLists(user: string) {
-	return withReadSnapshot({ account: user }, async (c) =>
-		(await readLists(c, user, { home: true })).map(
-			({ id, name, brief, title, root, members }) => ({
-				id,
-				name,
-				description: brief || (root ? title : ""),
-				members,
-			}),
-		),
-	);
+	return withReadSnapshot({ account: user }, async (c) => {
+		const lists = await readLists(c, user, {
+			status: "active",
+			limit: HOME_LIST_COUNT,
+		});
+		return lists.map(({ id, name, brief, title, root, members }) => ({
+			id,
+			name,
+			description: brief || (root ? title : ""),
+			members,
+		}));
+	});
 }
 export function linkedLists(user: string, root: string) {
 	return withReadSnapshot(
@@ -319,6 +328,8 @@ async function isolatedMatch(
 		await store.execute(sql`release savepoint list_match`);
 	}
 }
+export type PersonListData = Awaited<ReturnType<typeof personLists>>;
+
 export async function personLists(user: string, person: string) {
 	const { members, eligible } = await withReadSnapshot(
 		{ account: user },

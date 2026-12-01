@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { PersonSections } from "#/components/person-sections";
-
 import { ResumeSources } from "#/components/resume-sources";
 import { TouchFields } from "#/components/touch-fields";
 import { Block } from "#/components/ui/block";
@@ -92,6 +91,7 @@ function DetailPlayground() {
 			<Stage className="items-stretch">
 				<div className="mx-auto flex w-full max-w-lg flex-col gap-5">
 					<PersonSections
+						hasSources
 						person={SAMPLE_EXTERNAL_PERSON}
 						touches={touches}
 						career={<p>示例云科技 · 资深推荐算法工程师</p>}
@@ -136,7 +136,7 @@ export function TalentPoolPage() {
 						"求职状态使用 Tag 呈现，编辑与删除动作收纳在右上角 ActionIcon，低频移除动作放进下拉菜单。",
 						"联系记录字段自带纵向布局与跟进日期就地校验红框，不套空壳 Form。",
 					],
-					usage: `<PersonSections person={person} touches={touches} career={career} files={files} />`,
+					usage: `<PersonSections hasSources={sources.length > 0} person={person} touches={touches} career={career} files={files} />`,
 				}}
 				sections={[
 					{
@@ -148,7 +148,7 @@ export function TalentPoolPage() {
 						children: (
 							<ExampleGrid>
 								<Example
-									description="登记联系和上传附带接触信息共用同一组字段。"
+									description="登记联系和上传时附带的联系记录共用同一组字段。"
 									title="正常填写"
 								>
 									<TouchFormDemo
