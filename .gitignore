@@ -6,6 +6,10 @@ dist/
 .tanstack/
 .env
 .env.local
+# 本地演示配置、合成原件及 PDF 缓存
+.env.demo
+.env.demo-*/
+.talent-files-demo/
 # 员工数据一律不进版本库
 /data/
 *.parquet
