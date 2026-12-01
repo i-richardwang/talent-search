@@ -1,0 +1,306 @@
+import "@tanstack/react-start/server-only";
+import type { PoolClient } from "pg";
+import { currentTree, deriveStandard } from "#/corpus/derive-standard";
+import { prunePhrases } from "#/corpus/phrases";
+import { phrasesOf } from "#/corpus/route-texts";
+import { corpusTransaction } from "#/corpus/session";
+import { type Table, validate } from "#/corpus/vocabulary-rules";
+import {
+	adjudicateImport,
+	classifyImport,
+	type ImportRow,
+} from "#/ingestion/publish";
+import type { Resume } from "#/ingestion/resume";
+import { appendTouch } from "#/server/person-touches";
+import { joinPool } from "#/server/talent-pools";
+import { digest, files } from "#/storage/files";
+import type { resumePdfs } from "./pdf";
+import {
+	type AccountKey,
+	candidates,
+	employeeHistory,
+	employeeReadings,
+	type PoolKey,
+	pendingImports,
+	resumeFor,
+	touches,
+	vocabulary,
+} from "./scenarios";
+
+export async function publishDemoCorpus(
+	userId: (key: AccountKey) => string,
+	poolId: (key: PoolKey) => string,
+	people: Map<string, string>,
+	pdf: ReturnType<typeof resumePdfs>,
+	day: (offset: number) => string,
+) {
+	async function withImport<T>(
+		input: {
+			resume: Resume;
+			label: string;
+			owner: AccountKey;
+			pool: PoolKey;
+			filename: string;
+			daysAgo: number;
+		},
+		processImport: (c: PoolClient, row: ImportRow) => Promise<T>,
+	) {
+		const bytes = await pdf(input.resume, input.label);
+		const sha = digest(bytes);
+		const capture = day(-input.daysAgo);
+		const owner = userId(input.owner);
+		const pool = poolId(input.pool);
+		return corpusTransaction(async (c) => {
+			await files.put(sha, bytes);
+			const added = await c.query<{ id: string }>(
+				`insert into resume_file(sha256,size_bytes) values($1,$2)
+				on conflict(sha256) do nothing returning id`,
+				[sha, bytes.byteLength],
+			);
+			const file =
+				added.rows[0] ??
+				(
+					await c.query<{ id: string }>(
+						"select id from resume_file where sha256=$1",
+						[sha],
+					)
+				).rows[0];
+			if (!file) throw new Error("未登记简历原件");
+			const task = (
+				await c.query<{ id: string }>(
+					`insert into resume_import (pool_id,owner_id,file_id,filename,status,created_at)
+				values ($1,$2,$3,$4,'processing',$5::date) returning id`,
+					[pool, owner, file.id, input.filename, capture],
+				)
+			).rows[0];
+			if (!task) throw new Error("未创建简历导入任务");
+			return processImport(c, {
+				id: task.id,
+				owner_id: owner,
+				pool_id: pool,
+				file_id: file.id,
+				day: capture,
+				draft: null,
+				touch: null,
+			});
+		});
+	}
+
+	for (const candidate of candidates) {
+		if (people.has(candidate.name))
+			throw new Error(`剧本人员标识重复：${candidate.name}`);
+		const versions = candidate.previous
+			? [candidate.previous, candidate.current]
+			: [candidate.current];
+		let person: string | undefined;
+		for (const version of versions) {
+			const label = version === candidate.previous ? "历史版本" : "最新版本";
+			const resume = resumeFor(candidate, version);
+			person = await withImport(
+				{
+					resume,
+					label,
+					owner: candidate.uploader ?? "admin",
+					pool: candidate.pool,
+					filename: `${candidate.name}_${label}.pdf`,
+					daysAgo: version.daysAgo,
+				},
+				async (c, row) => {
+					const published = person
+						? await adjudicateImport(c, row, {
+								action: "link",
+								personId: person,
+								draft: resume,
+							})
+						: await classifyImport(c, row, resume);
+					const result = (
+						await c.query<{ person_id: string }>(
+							"select person_id from resume_import where id=$1",
+							[row.id],
+						)
+					).rows[0];
+					if (!published || !result?.person_id)
+						throw new Error(`未发布 ${candidate.name} 的${label}简历`);
+					return result.person_id;
+				},
+			);
+		}
+		if (!person) throw new Error(`候选人 ${candidate.name} 无简历`);
+		people.set(candidate.name, person);
+		if (candidate.sharedWith)
+			await joinPool(userId("admin"), poolId(candidate.sharedWith), [person]);
+	}
+
+	for (const touch of touches)
+		await corpusTransaction(async (c) => {
+			const person = people.get(touch.name);
+			if (
+				!person ||
+				!(await appendTouch(c, userId(touch.author), person, {
+					touched: day(-touch.daysAgo),
+					intent: touch.intent,
+					nextFollowUp: touch.due === null ? null : day(touch.due),
+					notes: touch.notes,
+				}))
+			)
+				throw new Error(`未登记 ${touch.name} 的联系记录`);
+		});
+
+	for (const pending of pendingImports) {
+		await withImport(
+			{
+				...pending,
+				label: pending.failure ? "扫描件样例" : "待核对",
+				daysAgo: 0,
+			},
+			async (c, row) => {
+				if (pending.failure) {
+					await c.query(
+						"update resume_import set status='failed',message=$2 where id=$1",
+						[row.id, pending.failure],
+					);
+				} else if (await classifyImport(c, row, pending.resume)) {
+					throw new Error(`待核对简历意外入池：${pending.filename}`);
+				}
+			},
+		);
+	}
+
+	return corpusTransaction(async (c) => {
+		const employee = people.get(employeeHistory.empId);
+		if (!employee) throw new Error("合成样例缺少历史联系对应的员工");
+		// 这是入职前存量流水。当前雇佣关系使登记入口只允许查看。
+		for (const entry of employeeHistory.entries) {
+			await c.query(
+				`insert into person_touch (person_id,author_id,touched_at,intent,next_follow_up_at,notes,created_at)
+				values ($1,$2,$3,$4,$5,$6,$3::date)`,
+				[
+					employee,
+					userId(entry.author),
+					entry.touched,
+					entry.intent,
+					entry.nextFollowUp,
+					entry.notes,
+				],
+			);
+		}
+		return seedDerived(c, people);
+	});
+}
+
+async function seedDerived(c: PoolClient, people: Map<string, string>) {
+	const standard = await deriveStandard(c);
+	const sequences =
+		standard.mode === "text" ? await currentTree(c) : standard.tree;
+	const tree = new Set(sequences.map((pair) => pair.join(">")));
+	const key = (person: string, company: string, title: string) =>
+		JSON.stringify([person, company, title]);
+	type Reading = (typeof employeeReadings)[number][3];
+	const jobs = new Map<string, Reading>();
+	const add = (
+		person: string,
+		company: string,
+		title: string,
+		result: Reading,
+	) => {
+		const id = people.get(person);
+		if (!id) throw new Error(`未找到剧本人员 ${person}`);
+		const jobKey = key(id, company, title);
+		if (jobs.has(jobKey))
+			throw new Error(`重复配置经历解析：${person} / ${company} / ${title}`);
+		jobs.set(jobKey, result);
+	};
+	for (const candidate of candidates)
+		for (const job of candidate.current.jobs)
+			add(candidate.name, job.company, job.title, job);
+	for (const [employee, company, title, result] of employeeReadings)
+		add(employee, company, title, result);
+	const { rows } = await c.query<{
+		id: number;
+		person_id: string;
+		company: string;
+		title: string;
+		description: string;
+	}>(
+		"select id,person_id,company,title,description from experience where kind='external' and not unemployed",
+	);
+
+	// 公司内任职及待业段只有登记信息，保留同步生成的说法。
+	await c.query(
+		"update experience set derived_identity=$1 where kind='internal' or unemployed",
+		[standard.version],
+	);
+	const vocabularyWords = new Set<string>();
+	for (const row of rows) {
+		const rowKey = key(row.person_id, row.company, row.title);
+		const job = jobs.get(rowKey);
+		if (!job)
+			throw new Error(`缺少合成经历的解析结果：${row.company} / ${row.title}`);
+		jobs.delete(rowKey);
+		if (!tree.has(job.sequence.join(">")))
+			throw new Error(`合成简历序列不在目录中：${job.sequence.join(">")}`);
+		await c.query(
+			`update experience set derived_identity=$2,seq_inferred_l1=$3,seq_inferred_l2=$4
+			where id=$1`,
+			[row.id, standard.version, ...job.sequence],
+		);
+		await c.query("delete from experience_phrase where experience_id=$1", [
+			row.id,
+		]);
+		for (const p of phrasesOf(
+			{
+				kind: "external",
+				unemployed: false,
+				title: row.title,
+				description: row.description,
+				seqL1: "",
+				seqL2: "",
+				seqL3: "",
+			},
+			{ items: job.skills },
+		)) {
+			await c.query(
+				"insert into phrase(text) values ($1) on conflict(text_key) do nothing",
+				[p.text],
+			);
+			await c.query(
+				`insert into experience_phrase (experience_id,route,phrase_id,engagement)
+				select $1,$2,id,$4 from phrase where text_key=md5($3)`,
+				[row.id, p.route, p.text, p.engagement],
+			);
+			if (p.route === "skill") vocabularyWords.add(p.text);
+		}
+	}
+	if (jobs.size > 0) throw new Error("部分合成经历未能写入解析结果");
+	await prunePhrases(c);
+
+	const terms: Table = new Map();
+	const reviewedAt = new Date();
+	const decision = (
+		canonical: string,
+		parent: string | null = null,
+		excluded = false,
+	) => ({ canonical, parent, excluded, aliasSentBack: false, reviewedAt });
+	for (const word of vocabularyWords) terms.set(word, decision(word));
+	for (const [parent, children] of Object.entries(vocabulary.groups)) {
+		terms.set(parent, decision(parent));
+		for (const child of children) terms.set(child, decision(child, parent));
+	}
+	for (const [alias, word] of Object.entries(vocabulary.aliases))
+		terms.set(alias, decision(word));
+	for (const word of vocabulary.excluded)
+		terms.set(word, decision(word, null, true));
+	validate(terms);
+	await c.query(
+		`insert into term(word,canonical,parent,excluded,reviewed_at)
+		select *,$5 from unnest($1::text[],$2::text[],$3::text[],$4::bool[])`,
+		[
+			[...terms.keys()],
+			[...terms.values()].map((t) => t.canonical),
+			[...terms.values()].map((t) => t.parent),
+			[...terms.values()].map((t) => t.excluded),
+			reviewedAt,
+		],
+	);
+	return { processed: rows.length, terms: terms.size };
+}

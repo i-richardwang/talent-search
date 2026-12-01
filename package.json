@@ -12,6 +12,8 @@
   },
   "scripts": {
     "dev": "bun --env-file=.env.local --bun vite dev --port 3100",
+    "demo": "bun --no-env-file scripts/demo/cli.ts",
+    "demo:reset": "bun --no-env-file scripts/demo/cli.ts reset",
     "ui": "bun --bun vite --config scripts/design-system/vite.config.ts",
     "build": "bun --bun vite build",
     "preview": "bun --env-file=.env.local --bun vite preview",
