@@ -1,5 +1,6 @@
 import { createFileRoute, useLoaderData } from "@tanstack/react-router";
 import { localDate } from "#/lib/format";
+import { loadHomeLists } from "#/server/list-functions";
 import { loadPoolTodos } from "#/server/talent-functions";
 import { HomeScreen } from "./-components/home-screen";
 import { useCommit } from "./-lib/commit";
@@ -20,9 +21,15 @@ export const Route = createFileRoute("/")({
 		};
 	},
 	loader: async ({ context }) => {
-		if (context.user?.poolAccess !== "operate") return null;
+		if (!context.user) return null;
 		const today = localDate(new Date());
-		return { today, todos: await loadPoolTodos({ data: { today } }) };
+		const [lists, todos] = await Promise.all([
+			loadHomeLists(),
+			context.user.poolAccess === "operate"
+				? loadPoolTodos({ data: { today } })
+				: null,
+		]);
+		return { today: todos ? today : undefined, todos, lists };
 	},
 	component: Home,
 });
@@ -38,6 +45,7 @@ function Home() {
 	const navigate = Route.useNavigate();
 	return (
 		<HomeScreen
+			lists={data?.lists}
 			todos={data?.todos}
 			pool={scopedPool}
 			clearPool={() => void navigate({ search: { mode }, replace: true })}

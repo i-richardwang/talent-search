@@ -1,6 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { QueryBarHandle } from "#/components/query-bar";
+import { SearchLists } from "#/components/sourcing-list-actions";
 import { ConversationDrawer } from "#/routes/s/$turnId/-components/conversation-drawer";
 import { DetailModal } from "#/routes/s/$turnId/-components/detail-modal";
 import { KeyHelp } from "#/routes/s/$turnId/-components/key-help";
@@ -18,6 +19,7 @@ import { queryOfSpec, type SearchSpec } from "#/search/spec";
 import { Routed, useOpenPersonId } from "../../routed";
 import { SPEC } from "../../samples/conditions";
 import { INCOMPLETE_OUTCOME, OUTCOME } from "../../samples/people";
+import { useSampleLists } from "../../samples/sourcing";
 import {
 	COMPLETING_TRACE,
 	COMPLETING_TURN,
@@ -51,6 +53,7 @@ function Workspace({ scene }: { scene: ListScene }) {
 	const navigate = useNavigate();
 	const personId = useOpenPersonId();
 	const wide = useIsWide();
+	const lists = useSampleLists();
 	const composer = useRef<QueryBarHandle>(null);
 	const [threadOpen, setThreadOpen] = useState(false);
 	const [help, setHelp] = useState(false);
@@ -108,14 +111,22 @@ function Workspace({ scene }: { scene: ListScene }) {
 					<QueryHeader
 						onHelp={() => setHelp(true)}
 						right={
-							!wide && (
-								<ConversationDrawer
-									onOpenChange={setThreadOpen}
-									open={threadOpen}
-								>
-									{conversation}
-								</ConversationDrawer>
-							)
+							<>
+								<SearchLists
+									lists={lists.filter(
+										(l) => l.status === "active" && l.root === "sample-root",
+									)}
+									root="sample-root"
+								/>
+								{!wide && (
+									<ConversationDrawer
+										onOpenChange={setThreadOpen}
+										open={threadOpen}
+									>
+										{conversation}
+									</ConversationDrawer>
+								)}
+							</>
 						}
 						title={TASK_TITLE}
 					/>

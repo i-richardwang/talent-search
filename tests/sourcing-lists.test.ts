@@ -15,8 +15,15 @@ const stop = await setup();
 after(stop);
 const { pool } = await import("#/db");
 const { withReadSnapshot } = await import("#/db/snapshot");
-const { changeList, ownLists, listBoard, listExportRows, personLists } =
-	await import("#/server/sourcing-lists");
+const {
+	changeList,
+	homeLists,
+	linkedLists,
+	ownLists,
+	listBoard,
+	listExportRows,
+	personLists,
+} = await import("#/server/sourcing-lists");
 const { execute } = await import("#/search/execute");
 const { explainCondition } = await import("#/server/explain");
 test("个人清单在搜索链、账号与人员可见范围内运行", async () => {
@@ -108,6 +115,13 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		people: [],
 		root,
 	});
+	assert.deepEqual(
+		new Set((await linkedLists(OWNER, root)).map((l) => l.id)),
+		new Set([same.list, list]),
+	);
+	assert.deepEqual(await linkedLists(admin, root), []);
+	assert.deepEqual(await homeLists(admin), []);
+	assert.equal((await homeLists(OWNER))[0]?.id, same.list);
 	const byList = new Map(
 		(await personLists(OWNER, ids[0])).matches.map((m) => [m.listId, m.status]),
 	);
@@ -204,6 +218,8 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	);
 	assert.deepEqual(exports.rows, [{ person_ids: [ids[0]] }]);
 	await changeList(OWNER, { action: "status", list, status: "archived" });
+	assert.deepEqual(await linkedLists(OWNER, root), []);
+	assert.ok(!(await homeLists(OWNER)).some((l) => l.id === list));
 	assert.deepEqual((await personLists(OWNER, ids[0])).matches, []);
 	await changeList(OWNER, { action: "status", list, status: "active" });
 	const child = "list-child";
@@ -241,12 +257,44 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	assert.equal((await ownLists(OWNER))[0]?.root, null);
 	await pool.query("delete from account_scope where user_id=$1", [OWNER]);
 	assert.equal((await ownLists(OWNER))[0]?.members, 0);
+	assert.equal((await homeLists(OWNER))[0]?.members, 0);
 	assert.equal((await listBoard(OWNER, list, { q: "" }, 1))?.table.total, 0);
 	const raw = await withReadSnapshot({ account: admin }, (c) =>
 		c.query("select * from sourcing_list_member"),
 	);
 	assert.equal(raw.rowCount, 0);
 	await changeList(OWNER, { action: "delete", list });
+});
+test("首页只列最近更新的四份进行中清单", async () => {
+	const owner = await account("home-list-owner", [ORG]);
+	const ids = [];
+	for (let i = 0; i < 6; i++) {
+		const { list } = await changeList(owner, {
+			action: "create",
+			name: `合成岗位 ${i}`,
+			brief: "",
+			root: null,
+			people: [],
+		});
+		ids.push(list);
+	}
+	const first = ids[0] as string;
+	await changeList(owner, {
+		action: "edit",
+		list: first,
+		name: "更新后的合成岗位",
+		brief: "",
+		root: null,
+	});
+	await changeList(owner, {
+		action: "status",
+		list: ids[5] as string,
+		status: "archived",
+	});
+	assert.deepEqual(
+		(await homeLists(owner)).map((l) => l.id),
+		[first, ids[4], ids[3], ids[2]],
+	);
 });
 test("历史备注条件解释使用字段含义和联系记录条数", async () => {
 	for (const [op, word] of [

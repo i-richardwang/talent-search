@@ -44,6 +44,21 @@ describe("预览页", () => {
 	}
 });
 
+test("详情预览先显示履历，并提供带历史条数的联系入口", () => {
+	const page = "layouts/detail";
+	const Page = PAGES[page];
+	const html = renderToStaticMarkup(
+		<PreviewStateContext value={previewState(page)}>
+			<Page />
+		</PreviewStateContext>,
+	);
+	assert.match(html, /<button[^>]*role="tab"[^>]*>履历<\/button>/);
+	assert.match(text(html), /联系记录 · 2/);
+	assert.match(text(html), /清单与原件/);
+	assert.match(text(html), /任职经历/);
+	assert.doesNotMatch(text(html), /首次加微信建立联系/);
+});
+
 describe("导出名", () => {
 	test("每页的导出名都是它源文件里的导出；没写源文件的页在组件库里找", async () => {
 		const root = resolve(import.meta.dirname, "..");

@@ -1,7 +1,17 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { MoreHorizontalIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { applyList, ListEditor } from "#/components/sourcing-list-actions";
+import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
+import {
+	DropdownMenuPopup,
+	DropdownMenuPortal,
+	DropdownMenuPositioner,
+	DropdownMenuRoot,
+	DropdownMenuTrigger,
+	renderDropdownMenuItems,
+} from "#/components/ui/dropdown-menu";
 import { Empty } from "#/components/ui/empty";
 import { Input } from "#/components/ui/input";
 import { confirmModal } from "#/components/ui/modal";
@@ -52,7 +62,6 @@ export function ListWorkspace({
 	const [q, setQ] = useSearchDraft(filter.q, list.id);
 	const refresh = () => router.invalidate();
 	const [changing, setChanging] = useState(false);
-	const [exporting, setExporting] = useState(false);
 	async function toggleStatus() {
 		setChanging(true);
 		try {
@@ -70,7 +79,6 @@ export function ListWorkspace({
 			toast.error(EXPORT_LIMIT_HINT);
 			return;
 		}
-		setExporting(true);
 		try {
 			const rows = await exportMembers({ data: filter });
 			await downloadRoster(
@@ -86,9 +94,26 @@ export function ListWorkspace({
 					? EXPORT_LIMIT_HINT
 					: "导出失败，请刷新后重试",
 			);
-		} finally {
-			setExporting(false);
 		}
+	}
+	function confirmDelete() {
+		confirmModal({
+			title: "删除这份清单？",
+			content: "清单及其中的个人备注将被删除，人才档案仍可通过原资料来源查看。",
+			okText: "删除",
+			onOk: async () => {
+				if (
+					await applyList({
+						action: "delete",
+						list: list.id,
+					})
+				) {
+					toast.success("已删除清单");
+					await navigate({ to: "/lists" });
+					await refresh();
+				}
+			},
+		});
 	}
 	const link = (personId: string) => ({
 		to: "/lists/$listId/$personId" as const,
@@ -114,11 +139,12 @@ export function ListWorkspace({
 					</TextLink>
 					<Tag>{LIST_STATUS_LABEL[list.status]}</Tag>
 					{list.turn && (
-						<TextLink
-							render={<Link to="/s/$turnId" params={{ turnId: list.turn }} />}
+						<span
+							className="min-w-0 truncate text-sm text-fg-secondary"
+							title={list.title}
 						>
-							前往关联搜索 · {list.title}
-						</TextLink>
+							关联搜索 · {list.title}
+						</span>
 					)}
 				</div>
 				{list.brief && <p>{list.brief}</p>}
@@ -126,38 +152,50 @@ export function ListWorkspace({
 					<p className="text-sm text-fg-secondary">关联搜索尚无有效条件</p>
 				)}
 				<div className="flex flex-wrap gap-2">
+					{list.turn && (
+						<Button
+							type="primary"
+							render={<Link to="/s/$turnId" params={{ turnId: list.turn }} />}
+						>
+							前往关联搜索
+						</Button>
+					)}
 					<ListEditor list={list} done={refresh} />
-					<Button loading={changing} onClick={toggleStatus}>
-						{list.status === "active" ? "归档" : "恢复"}
-					</Button>
 					<Button
-						danger
-						type="primary"
-						onClick={() =>
-							confirmModal({
-								title: "删除这份清单？",
-								content:
-									"清单及其中的个人备注将被删除，人才档案仍可通过原资料来源查看。",
-								okText: "删除",
-								onOk: async () => {
-									if (await applyList({ action: "delete", list: list.id })) {
-										toast.success("已删除清单");
-										await navigate({ to: "/lists" });
-										await refresh();
-									}
-								},
-							})
-						}
-					>
-						删除清单
-					</Button>
-					<Button
+						type={list.turn ? "default" : "primary"}
 						disabled={!table.total}
-						loading={exporting}
 						onClick={exportRoster}
 					>
 						导出 Excel
 					</Button>
+					<DropdownMenuRoot>
+						<DropdownMenuTrigger>
+							<ActionIcon
+								icon={MoreHorizontalIcon}
+								disabled={changing}
+								title="更多清单操作"
+							/>
+						</DropdownMenuTrigger>
+						<DropdownMenuPortal>
+							<DropdownMenuPositioner align="end">
+								<DropdownMenuPopup>
+									{renderDropdownMenuItems([
+										{
+											key: "status",
+											label: list.status === "active" ? "归档" : "恢复",
+											onClick: toggleStatus,
+										},
+										{
+											key: "delete",
+											label: "删除清单",
+											danger: true,
+											onClick: confirmDelete,
+										},
+									])}
+								</DropdownMenuPopup>
+							</DropdownMenuPositioner>
+						</DropdownMenuPortal>
+					</DropdownMenuRoot>
 				</div>
 			</div>
 			<div className="flex flex-wrap items-center gap-3">
@@ -328,38 +366,53 @@ function MemberNote({
 }) {
 	const [draft, setDraft] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
-	const value = draft ?? note;
 	async function submit() {
-		if (saving || value === note) return;
+		if (saving || draft === null) return;
+		if (draft === note) {
+			setDraft(null);
+			return;
+		}
 		setSaving(true);
 		try {
-			if (await save(value)) setDraft(null);
+			if (await save(draft)) setDraft(null);
 		} finally {
 			setSaving(false);
 		}
 	}
-	return (
-		<div className="flex gap-1">
-			<Input
-				aria-label="个人备注"
+	if (draft === null)
+		return (
+			<Button
 				size="small"
-				maxLength={500}
-				value={value}
-				readOnly={saving}
-				onChange={(e) => setDraft(e.target.value)}
-				onKeyDown={(e) => {
-					if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-						e.preventDefault();
-						e.stopPropagation();
-						void submit();
-					}
-				}}
-			/>
-			{value !== note && (
-				<Button size="small" loading={saving} onClick={submit}>
-					保存
-				</Button>
-			)}
-		</div>
+				type="text"
+				onClick={() => setDraft(note)}
+				className={note ? "text-start" : "text-fg-tertiary"}
+			>
+				<span className="block max-w-48 truncate" title={note || undefined}>
+					{note || "添加备注"}
+				</span>
+			</Button>
+		);
+	return (
+		<Input
+			aria-label="个人备注"
+			autoFocus
+			size="small"
+			maxLength={500}
+			value={draft}
+			readOnly={saving}
+			onChange={(e) => setDraft(e.target.value)}
+			onBlur={submit}
+			onKeyDown={(e) => {
+				if (e.nativeEvent.isComposing || saving) return;
+				if (e.key === "Escape") {
+					e.stopPropagation();
+					setDraft(null);
+				}
+				if (e.key === "Enter") {
+					e.preventDefault();
+					e.currentTarget.blur();
+				}
+			}}
+		/>
 	);
 }

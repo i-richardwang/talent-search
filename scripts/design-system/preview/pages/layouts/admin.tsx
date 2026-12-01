@@ -284,6 +284,7 @@ const SAMPLE_POOL_MEMBERS = [
 		company: "示例云科技",
 		title: "资深推荐算法工程师",
 		lastTouchedAt: "2026-11-18",
+		talentType: "外部候选人",
 		touchIntent: "开放可聊",
 		nextFollowUpAt: "2026-12-20",
 		latestNotes: "目前稳定，年底拿完年终奖后可进一步聊。",
@@ -294,6 +295,7 @@ const SAMPLE_POOL_MEMBERS = [
 		company: "示例出行",
 		title: "架构师",
 		lastTouchedAt: "2026-11-26",
+		talentType: "外部候选人",
 		touchIntent: "积极看机会",
 		nextFollowUpAt: "2026-12-03",
 		latestNotes: "对平台工程方向兴趣高，已约下周初聊。",
@@ -382,7 +384,9 @@ function Pools() {
 		select: (location) => poolSearch(location.search),
 		structuralSharing: true,
 	});
-	const selected = selectTalentPool(SAMPLE_POOLS, search.poolId)?.id ?? null;
+	const selected = search.all
+		? null
+		: (selectTalentPool(SAMPLE_POOLS, search.poolId)?.id ?? null);
 	const tab = search.tab ?? "members";
 	const { q } = search;
 	const needle = q.toLowerCase();
@@ -393,11 +397,14 @@ function Pools() {
 				),
 			)
 		: SAMPLE_POOL_MEMBERS;
+	const visibleImports = search.pendingOnly
+		? SAMPLE_POOL_IMPORTS.filter((t) => ["review", "failed"].includes(t.status))
+		: SAMPLE_POOL_IMPORTS;
 	const imports = needle
-		? SAMPLE_POOL_IMPORTS.filter((t) =>
+		? visibleImports.filter((t) =>
 				[t.filename, t.message].some((v) => v.toLowerCase().includes(needle)),
 			)
-		: SAMPLE_POOL_IMPORTS;
+		: visibleImports;
 	const board =
 		tab === "imports"
 			? {
@@ -436,6 +443,7 @@ function Pools() {
 					refresh: () => {},
 				}}
 				board={board}
+				target={search}
 			/>
 		</AdminPage>
 	);

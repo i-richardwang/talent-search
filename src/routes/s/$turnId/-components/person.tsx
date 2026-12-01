@@ -3,7 +3,8 @@ import { BriefcaseBusinessIcon, RotateCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ExternalProfile } from "#/components/external-profile";
 import { PersonLists } from "#/components/person-lists";
-import { PersonTouches } from "#/components/person-touches";
+import { PersonSections } from "#/components/person-sections";
+import type { PersonTouches } from "#/components/person-touches";
 import { ResumeSources } from "#/components/resume-sources";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { NavHeaderTitle } from "#/components/ui/app-layout";
@@ -267,17 +268,32 @@ export function Person({
 					)}
 				</Descriptions>
 
-				<PersonLists
-					currentTurnId={currentTurnId}
-					data={lists}
-					person={e.personId}
+				<PersonSections
+					key={e.personId}
+					person={e}
+					touches={touches}
+					files={
+						<>
+							{" "}
+							<PersonLists
+								currentTurnId={currentTurnId}
+								data={lists}
+								person={e.personId}
+							/>
+							<ResumeSources items={sources} personId={e.personId} />
+						</>
+					}
+					career={
+						<Career>
+							<CareerBar
+								counted={counted}
+								hireDate={e.hireDate}
+								rows={timeline}
+							/>
+							<Timeline counted={counted} rows={timeline} />
+						</Career>
+					}
 				/>
-				<PersonTouches key={e.personId} items={touches} person={e} />
-				<ResumeSources items={sources} personId={e.personId} />
-				<Career>
-					<CareerBar counted={counted} hireDate={e.hireDate} rows={timeline} />
-					<Timeline counted={counted} rows={timeline} />
-				</Career>
 			</Pane>
 		</div>
 	);

@@ -76,7 +76,7 @@ const ROOT: Record<HomeState, Partial<RootData>> = {
 };
 
 /** 首页的正文：产品的 `HomeScreen`，数据读内存 router 根路由提供的那一份。 */
-function Home() {
+function Home({ working }: { working: boolean }) {
 	const asked = useRouterState({
 		select: (state) => (state.location.search as { mode?: "keyword" }).mode,
 	});
@@ -84,6 +84,19 @@ function Home() {
 	return (
 		<HomeScreen
 			asked={asked}
+			lists={
+				working
+					? [
+							{
+								id: "sample-list",
+								name: "平台技术负责人",
+								description: "承担平台研发与团队建设",
+								members: 1,
+							},
+						]
+					: []
+			}
+			todos={working ? { follow: 2, imports: 1 } : null}
 			error={null}
 			onQuery={() => true}
 			understanding={understanding}
@@ -101,7 +114,7 @@ export function HomePage() {
 		<>
 			<Routed key={state} root={ROOT[state]} url="/">
 				<Shell>
-					<Home />
+					<Home working={state === "recent"} />
 				</Shell>
 			</Routed>
 			<LayoutSwitch<HomeState>

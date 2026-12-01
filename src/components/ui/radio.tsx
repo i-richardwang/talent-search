@@ -2,6 +2,7 @@
 
 import { Radio as BaseRadio } from "@base-ui/react/radio";
 import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
+import { CheckIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
@@ -14,15 +15,18 @@ type BaseRadioProps = Omit<
 
 interface RadioProps extends BaseRadioProps {
 	children: ReactNode;
+	row?: boolean;
 	className?: string;
 }
 
-export function Radio({ children, className, ...rest }: RadioProps) {
+export function Radio({ children, row, className, ...rest }: RadioProps) {
 	return (
 		// biome-ignore lint/a11y/noLabelWithoutControl: 圆点就是这层标签里的控件
-		<label className={cn("ui-radio-label", className)}>
+		<label className={cn("ui-radio-label", row && "ui-radio-row", className)}>
 			<BaseRadio.Root className="ui-radio" {...rest}>
-				<BaseRadio.Indicator className="ui-radio-indicator" />
+				<BaseRadio.Indicator className={row ? "flex" : "ui-radio-indicator"}>
+					{row && <CheckIcon size={16} />}
+				</BaseRadio.Indicator>
 			</BaseRadio.Root>
 			<span className="ui-radio-text">{children}</span>
 		</label>

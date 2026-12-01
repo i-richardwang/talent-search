@@ -73,6 +73,9 @@ function Playground() {
 					>
 						{label}
 					</NavItem>
+					<NavItem href="#lists" icon={TableIcon} extra={4} onClick={stay}>
+						寻访清单
+					</NavItem>
 				</div>
 			</Stage>
 		</div>

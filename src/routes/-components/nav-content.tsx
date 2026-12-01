@@ -11,6 +11,7 @@ import {
 	UserCogIcon,
 } from "lucide-react";
 import { AppNavHeader } from "#/components/ui/app-layout";
+import { Divider } from "#/components/ui/divider";
 import { NavGroup, NavGroups, NavItem } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
@@ -52,12 +53,41 @@ export function NavContent() {
 				<NavItem active={on("/")} icon={SquarePenIcon} render={<Link to="/" />}>
 					新搜索
 				</NavItem>
+				{user && (
+					<NavItem
+						active={on("/lists")}
+						icon={ListIcon}
+						render={<Link to="/lists" />}
+					>
+						寻访清单
+					</NavItem>
+				)}
+				{user && user.poolAccess !== "none" && (
+					<NavItem
+						active={on("/pools")}
+						icon={FolderOpenIcon}
+						render={
+							<Link
+								search={{
+									page: undefined,
+									poolId: undefined,
+									q: "",
+									tab: undefined,
+								}}
+								to="/pools"
+							/>
+						}
+					>
+						外部人才池
+					</NavItem>
+				)}
 			</div>
 			<ScrollArea
-				className="mt-px min-h-0 flex-1"
+				className="min-h-0 flex-1"
 				contentClassName="flex min-h-full flex-col gap-px px-1 pb-2"
 				scrollFade
 			>
+				<Divider className="my-2" />
 				{(recent === null || recent.total > 0) && (
 					<NavGroups
 						onValueChange={(open) =>
@@ -70,53 +100,30 @@ export function NavContent() {
 						<RecentGroup />
 					</NavGroups>
 				)}
-				{user && (
+			</ScrollArea>
+			<div className="max-h-[45%] overflow-y-auto px-1 pb-2">
+				<Divider className="my-2" />
+				<nav aria-label="底库目录">
+					<p className="px-2 text-xs text-fg-tertiary">底库目录</p>
 					<NavItem
-						active={on("/lists")}
-						icon={ListIcon}
-						render={<Link to="/lists" />}
+						active={on("/data")}
+						icon={TableIcon}
+						render={<Link search={{ page: undefined, q: "" }} to="/data" />}
 					>
-						寻访清单
+						数据
 					</NavItem>
-				)}
-				{user && user.poolAccess !== "none" && (
-					<nav aria-label="人才经营" className="mt-3">
-						<NavItem
-							active={on("/pools")}
-							icon={FolderOpenIcon}
-							render={
-								<Link
-									search={{
-										page: undefined,
-										poolId: undefined,
-										q: "",
-										tab: undefined,
-									}}
-									to="/pools"
-								/>
-							}
-						>
-							外部人才池
-						</NavItem>
-					</nav>
-				)}
-				<div aria-hidden className="min-h-0 flex-1" />
-				<NavItem
-					active={on("/data")}
-					icon={TableIcon}
-					render={<Link search={{ page: undefined, q: "" }} to="/data" />}
-				>
-					数据
-				</NavItem>
-				<NavItem
-					active={on("/terms")}
-					icon={TagsIcon}
-					render={<Link search={{ page: undefined, q: "" }} to="/terms" />}
-				>
-					标签
-				</NavItem>
+					<NavItem
+						active={on("/terms")}
+						icon={TagsIcon}
+						render={<Link search={{ page: undefined, q: "" }} to="/terms" />}
+					>
+						标签
+					</NavItem>
+				</nav>
 				{user?.admin && (
-					<>
+					<nav aria-label="系统管理">
+						<Divider className="my-2" />
+						<p className="px-2 text-xs text-fg-tertiary">系统管理</p>
 						<NavItem
 							active={on("/tasks")}
 							icon={ActivityIcon}
@@ -140,9 +147,9 @@ export function NavContent() {
 						>
 							账号
 						</NavItem>
-					</>
+					</nav>
 				)}
-			</ScrollArea>
+			</div>
 		</>
 	);
 }

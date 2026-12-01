@@ -1,11 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import {
-	CalendarClockIcon,
-	MessageSquareTextIcon,
-	PencilLineIcon,
-	PlusIcon,
-	TrashIcon,
-} from "lucide-react";
+import { CalendarClockIcon, PencilLineIcon, TrashIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
@@ -19,7 +13,6 @@ import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { type Touch, touchSchema } from "#/ingestion/touch";
 import { localDate } from "#/lib/format";
-import { cn } from "#/lib/utils";
 import type { PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import {
@@ -30,103 +23,57 @@ import {
 import { usePoolPermissions } from "./pool-permissions";
 import { emptyTouch, TouchFields } from "./touch-fields";
 import { TextArea } from "./ui/input";
+import { Segmented } from "./ui/segmented";
+
+export type TouchEditor = "new" | number | null;
 
 export function PersonTouches({
 	person,
 	items,
-	variant = "pane",
+	editor,
+	edit,
 }: {
 	person: PersonDetail["person"];
 	items: TouchEntry[];
-	/** `pane` 对齐工作台右栏带图标小节，`drawer` 对齐数据页抽屉的 `DetailSection`。 */
-	variant?: "pane" | "drawer";
+	editor: TouchEditor;
+	edit: (next: TouchEditor) => void;
 }) {
 	const router = useRouter();
-	const panel = useId();
-	const [adding, setAdding] = useState(false);
-	const { operate } = usePoolPermissions();
-	const candidate = operate && person.talentType === "外部候选人";
-	if (!candidate && !items.length) return null;
-
-	const drawer = variant === "drawer";
-
+	const adding = editor === "new";
 	return (
 		<section className="flex flex-col gap-2">
-			<div
-				className={cn(
-					"flex items-center justify-between gap-2",
-					!drawer && "px-2 py-1",
-				)}
-			>
-				<h3
-					className={cn(
-						"flex",
-						drawer ? "items-baseline gap-1.5" : "items-center gap-2",
-					)}
-				>
-					{!drawer && (
-						<Icon
-							className="text-fg-tertiary"
-							icon={MessageSquareTextIcon}
-							size={16}
-						/>
-					)}
-					<Text size="sm" type="secondary" weight="medium">
-						联系记录
-					</Text>
-					{items.length > 0 && (
-						<Text className="tabular-nums" size="xs" type="quaternary">
-							{items.length} 条
-						</Text>
-					)}
-				</h3>
-				{candidate && (
-					<Button
-						aria-controls={adding ? panel : undefined}
-						aria-expanded={adding}
-						icon={adding ? undefined : PlusIcon}
-						onClick={() => setAdding((open) => !open)}
-						size="small"
-						type={adding ? "text" : "default"}
-					>
-						{adding ? "收起" : "登记联系"}
-					</Button>
-				)}
-			</div>
-
-			{candidate && (
-				<Collapsible id={panel} open={adding}>
-					<Block className="mb-1" padding={16} variant="filled">
-						<TouchForm
-							draft={(text, today) =>
-								draftTouch({ data: { person: person.personId, text, today } })
-							}
-							onCancel={() => setAdding(false)}
-							save={async (touch) => {
-								await recordTouch({ data: { person: person.personId, touch } });
-								setAdding(false);
-								await router.invalidate();
-							}}
-						/>
-					</Block>
-				</Collapsible>
+			{adding && (
+				<Block className="mb-1" padding={16} variant="filled">
+					<TouchForm
+						draft={(text, today) =>
+							draftTouch({ data: { person: person.personId, text, today } })
+						}
+						onCancel={() => edit(null)}
+						save={async (touch) => {
+							await recordTouch({ data: { person: person.personId, touch } });
+							edit(null);
+							await router.invalidate();
+						}}
+					/>
+				</Block>
 			)}
 
 			{items.length > 0 ? (
 				<div className="flex flex-col gap-2">
 					{items.map((entry) => (
-						<ContactRecord entry={entry} key={entry.id} />
+						<ContactRecord
+							entry={entry}
+							key={entry.id}
+							editing={editor === entry.id}
+							setEditing={(open) => edit(open ? entry.id : null)}
+							disabled={editor !== null && editor !== entry.id}
+						/>
 					))}
 				</div>
 			) : (
-				candidate &&
 				!adding && (
-					<Text
-						className={cn(!drawer && "px-2", "py-1")}
-						size="sm"
-						type="tertiary"
-					>
-						还没有联系记录，点击右上角「登记联系」记录沟通情况。
+					<Text size="sm" type="tertiary">
+						暂无联系记录。
 					</Text>
 				)
 			)}
@@ -155,15 +102,15 @@ export function TouchForm({
 	const [saving, setSaving] = useState(false);
 	const { assist } = usePoolPermissions();
 	const [memo, setMemo] = useState("");
-	const [open, setOpen] = useState(false);
+	const [mode, setMode] = useState<"memo" | "manual" | "confirm">("memo");
+	const assisted = draft && assist && !initial;
 	const [parsing, setParsing] = useState(false);
 	async function parseMemo() {
 		if (!draft) return;
 		setParsing(true);
 		try {
 			setValue(await draft(memo, localDate(new Date())));
-			setOpen(false);
-			toast.success("已填入草稿，请确认后保存");
+			setMode("confirm");
 		} catch {
 			toast.error("未能生成草稿，可重试或手动填写");
 		} finally {
@@ -171,6 +118,45 @@ export function TouchForm({
 		}
 	}
 	const contact = touchSchema.safeParse(value);
+
+	const modes = assisted && mode !== "confirm" && (
+		<Segmented
+			aria-label="登记方式"
+			size="small"
+			disabled={parsing || saving}
+			value={mode}
+			options={[
+				{ value: "memo", label: "AI 整理纪要" },
+				{ value: "manual", label: "手动填写" },
+			]}
+			onChange={setMode}
+		/>
+	);
+	if (assisted && mode === "memo")
+		return (
+			<div className="flex flex-col items-start gap-3">
+				{modes}
+				<TextArea
+					className="w-full"
+					aria-label="沟通纪要"
+					placeholder="粘贴聊天记录，或写下沟通情况。例如：今天电话沟通过，对平台研发岗位感兴趣，约好下周二发岗位介绍。"
+					maxLength={16000}
+					value={memo}
+					disabled={parsing}
+					onChange={(e) => setMemo(e.target.value)}
+				/>
+				<div className="flex gap-2">
+					{onCancel && (
+						<Button disabled={parsing} onClick={onCancel}>
+							取消
+						</Button>
+					)}
+					<Button type="primary" disabled={!memo.trim()} onClick={parseMemo}>
+						整理为联系记录
+					</Button>
+				</div>
+			</div>
+		);
 
 	return (
 		<Form
@@ -188,36 +174,23 @@ export function TouchForm({
 				}
 			}}
 		>
-			{draft && assist && (
-				<div className="flex flex-col items-start gap-2">
+			{modes}
+			{assisted && mode === "confirm" && (
+				<div className="flex items-center justify-between gap-2">
+					<Text size="sm" type="secondary">
+						已按纪要填入草稿，可修改后保存。
+					</Text>
 					<Button
 						size="small"
-						disabled={saving || parsing}
-						onClick={() => setOpen(!open)}
+						type="text"
+						disabled={saving}
+						onClick={() => setMode("memo")}
 					>
-						用 AI 整理沟通纪要
+						重新整理
 					</Button>
-					{open && (
-						<>
-							<TextArea
-								aria-label="沟通纪要"
-								placeholder="粘贴沟通纪要或聊天记录"
-								maxLength={16000}
-								value={memo}
-								disabled={parsing}
-								onChange={(e) => setMemo(e.target.value)}
-							/>
-							<Button
-								disabled={!memo.trim()}
-								loading={parsing}
-								onClick={parseMemo}
-							>
-								生成草稿
-							</Button>
-						</>
-					)}
 				</div>
 			)}
+
 			<TouchFields
 				disabled={parsing || saving}
 				error={contact.error?.issues[0]?.message}
@@ -244,11 +217,20 @@ export function TouchForm({
 	);
 }
 
-function ContactRecord({ entry }: { entry: TouchEntry }) {
+function ContactRecord({
+	entry,
+	editing,
+	setEditing,
+	disabled,
+}: {
+	entry: TouchEntry;
+	editing: boolean;
+	setEditing: (open: boolean) => void;
+	disabled: boolean;
+}) {
 	const { touch } = entry;
 	const router = useRouter();
 	const editPanel = useId();
-	const [editing, setEditing] = useState(false);
 
 	async function revise(next: Touch | null) {
 		await reviseTouch({ data: { id: entry.id, touch: next } });
@@ -274,11 +256,13 @@ function ContactRecord({ entry }: { entry: TouchEntry }) {
 							aria-controls={editing ? editPanel : undefined}
 							aria-expanded={editing}
 							icon={PencilLineIcon}
-							onClick={() => setEditing((open) => !open)}
+							disabled={disabled}
+							onClick={() => setEditing(!editing)}
 							size="small"
 							title={editing ? "取消修改" : "修改记录"}
 						/>
 						<ActionIcon
+							disabled={disabled}
 							icon={TrashIcon}
 							onClick={() =>
 								confirmModal({

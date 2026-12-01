@@ -40,6 +40,7 @@ import {
 	MessageSquareText,
 	MessageSquareWarning,
 	MessagesSquare,
+	MoreHorizontal,
 	Network,
 	PanelLeftClose,
 	PanelLeftOpen,
@@ -155,6 +156,7 @@ export const PRODUCT_ICONS: [
 	["PencilLine", PencilLine, "直接在搜索条件上改的一次"],
 	["ListFilter", ListFilter, "AI 回应里的一条搜索条件，点开看它实际要什么"],
 	["ArrowDown", ArrowDown, "跳转到对话里最新的一句"],
+	["MoreHorizontal", MoreHorizontal, "寻访清单的更多操作"],
 	["Ellipsis", Ellipsis, "更多：一行或一组的操作菜单、列不完的其余几条"],
 	[
 		"TriangleAlert",

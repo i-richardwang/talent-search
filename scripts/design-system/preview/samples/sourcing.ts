@@ -1,0 +1,96 @@
+import { useSyncExternalStore } from "react";
+import type { ListMutation, ListStatus } from "#/lib/sourcing-list";
+
+const initialList = {
+	id: "sample-list",
+	name: "平台技术负责人",
+	brief: "承担平台研发与团队建设",
+	status: "active" as const,
+	members: 1,
+	root: "sample-root",
+	turn: "sample-turn",
+	title: "有平台研发经历",
+	hasConditions: true,
+};
+export const sampleMember = {
+	personId: "sample-person",
+	empId: null,
+	accessKey: "",
+	name: "林示例",
+	dept: "",
+	title: "平台工程师",
+	level: "",
+	talentType: "外部候选人",
+	recentCompany: "示例科技",
+	intent: "开放可聊",
+	touched: "2026-11-18",
+	follow: "2026-12-01",
+	note: "下次讨论岗位方向",
+	added: "2026-11-19",
+};
+
+type SampleList = Omit<typeof initialList, "status" | "root" | "turn"> & {
+	status: ListStatus;
+	root: string | null;
+	turn: string | null;
+	notes: Record<string, string>;
+};
+const choices = Array.from({ length: 20 }, (_, i) => ({
+	id: i === 0 ? "sample-root" : `sample-root-${i}`,
+	title: i === 0 ? initialList.title : `研发岗位需求 ${i}`,
+}));
+let lists: SampleList[] = [
+	{ ...initialList, notes: { [sampleMember.personId]: sampleMember.note } },
+	{ ...initialList, id: "other", name: "技术团队储备", members: 0, notes: {} },
+];
+const listeners = new Set<() => void>();
+function subscribe(fn: () => void) {
+	listeners.add(fn);
+	return () => {
+		listeners.delete(fn);
+	};
+}
+const snapshot = () => lists;
+export function useSampleLists() {
+	return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+export const loadChoices = async () => [...choices];
+export const loadLists = async () => lists;
+export async function saveList({ data }: { data: ListMutation }) {
+	const id = data.action === "create" ? crypto.randomUUID() : data.list;
+	const previous = lists.find((l) => l.id === id);
+	const list: SampleList = {
+		...initialList,
+		...previous,
+		id,
+		notes: { ...previous?.notes },
+	};
+	let added = 0,
+		existing = 0;
+	if (data.action === "create" || data.action === "edit") {
+		list.name = data.name;
+		list.brief = data.brief;
+	}
+	if ("root" in data) {
+		list.root = data.root;
+		list.turn = data.root;
+		list.title = choices.find((c) => c.id === data.root)?.title ?? "";
+		list.hasConditions = Boolean(data.root);
+	}
+	if ("people" in data)
+		for (const person of data.people) {
+			if (person in list.notes) existing++;
+			else {
+				list.notes[person] = "";
+				added++;
+			}
+		}
+	if (data.action === "note") list.notes[data.person] = data.note;
+	if (data.action === "remove") delete list.notes[data.person];
+	if (data.action === "status") list.status = data.status;
+	list.members = Object.keys(list.notes).length;
+	lists = lists.filter((l) => l.id !== id);
+	if (data.action !== "delete") lists = [list, ...lists];
+	for (const notify of listeners) notify();
+	return { list: id, added, existing, skipped: 0 };
+}

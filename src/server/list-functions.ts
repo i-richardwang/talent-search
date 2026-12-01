@@ -4,6 +4,7 @@ import { listMutation, memberFilter } from "#/lib/sourcing-list";
 import { authenticated } from "./auth-functions";
 import {
 	changeList,
+	homeLists,
 	listBoard,
 	listExportRows,
 	ownLists,
@@ -14,6 +15,9 @@ const board = memberFilter.extend({ list: z.uuid() });
 export const loadLists = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.handler(({ context }) => ownLists(context.viewer.id));
+export const loadHomeLists = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.handler(({ context }) => homeLists(context.viewer.id));
 export const loadChoices = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.handler(({ context }) => searchChoices(context.viewer.id));

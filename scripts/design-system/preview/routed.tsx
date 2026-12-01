@@ -63,7 +63,7 @@ const ROOT_DATA: RootData = {
 		username: "admin",
 		admin: true,
 		poolAccess: "operate",
-		touchAssist: false,
+		touchAssist: true,
 		orgs: ["示例科技"],
 	},
 	nav: navPrefsOf(undefined),
