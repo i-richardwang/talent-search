@@ -23,6 +23,7 @@ import { Route as AuditEventIdRouteImport } from './routes/audit/$eventId'
 import { Route as DataPersonIdRouteImport } from './routes/data/$personId'
 import { Route as ListsIndexRouteImport } from './routes/lists/index'
 import { Route as ListsListIdRouteRouteImport } from './routes/lists/$listId/route'
+import { Route as PPersonIdRouteImport } from './routes/p/$personId'
 import { Route as PoolsPersonIdRouteImport } from './routes/pools/$personId'
 import { Route as STurnIdRouteRouteImport } from './routes/s/$turnId/route'
 import { Route as TasksRunIdRouteImport } from './routes/tasks/$runId'
@@ -104,6 +105,11 @@ const ListsListIdRouteRoute = ListsListIdRouteRouteImport.update({
   path: '/lists/$listId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PPersonIdRoute = PPersonIdRouteImport.update({
+  id: '/p/$personId',
+  path: '/p/$personId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PoolsPersonIdRoute = PoolsPersonIdRouteImport.update({
   id: '/$personId',
   path: '/$personId',
@@ -170,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/p/$personId': typeof PPersonIdRoute
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
@@ -196,6 +203,7 @@ export interface FileRoutesByTo {
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/p/$personId': typeof PPersonIdRoute
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
@@ -223,6 +231,7 @@ export interface FileRoutesById {
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/p/$personId': typeof PPersonIdRoute
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
@@ -251,6 +260,7 @@ export interface FileRouteTypes {
     | '/api/review'
     | '/audit/$eventId'
     | '/data/$personId'
+    | '/p/$personId'
     | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
@@ -277,6 +287,7 @@ export interface FileRouteTypes {
     | '/api/review'
     | '/audit/$eventId'
     | '/data/$personId'
+    | '/p/$personId'
     | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
@@ -303,6 +314,7 @@ export interface FileRouteTypes {
     | '/api/review'
     | '/audit/$eventId'
     | '/data/$personId'
+    | '/p/$personId'
     | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
@@ -328,6 +340,7 @@ export interface RootRouteChildren {
   STurnIdRouteRoute: typeof STurnIdRouteRouteWithChildren
   ApiDeriveRoute: typeof ApiDeriveRoute
   ApiReviewRoute: typeof ApiReviewRoute
+  PPersonIdRoute: typeof PPersonIdRoute
   ListsIndexRoute: typeof ListsIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiMcpScopeRoute: typeof ApiMcpScopeRoute
@@ -433,6 +446,13 @@ declare module '@tanstack/react-router' {
       path: '/lists/$listId'
       fullPath: '/lists/$listId'
       preLoaderRoute: typeof ListsListIdRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/p/$personId': {
+      id: '/p/$personId'
+      path: '/p/$personId'
+      fullPath: '/p/$personId'
+      preLoaderRoute: typeof PPersonIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pools/$personId': {
@@ -604,6 +624,7 @@ const rootRouteChildren: RootRouteChildren = {
   STurnIdRouteRoute: STurnIdRouteRouteWithChildren,
   ApiDeriveRoute: ApiDeriveRoute,
   ApiReviewRoute: ApiReviewRoute,
+  PPersonIdRoute: PPersonIdRoute,
   ListsIndexRoute: ListsIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiMcpScopeRoute: ApiMcpScopeRoute,

@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ListMutation } from "#/lib/sourcing-list";
 import { loadChoices, loadLists, saveList } from "#/server/list-functions";
 import { ActionIcon } from "./ui/action-icon";
-import { Button } from "./ui/button";
+import { Button, type ButtonProps } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Form } from "./ui/form";
 import { Icon } from "./ui/icon";
@@ -200,12 +200,14 @@ export function CollectToList({
 	people,
 	root,
 	manage = false,
+	buttonType,
 	label = manage ? "管理关联" : people.length ? "加入清单" : "关联到寻访清单",
 }: {
 	people: string[];
 	root?: string;
 	label?: string;
 	manage?: boolean;
+	buttonType?: ButtonProps["type"];
 }) {
 	const router = useRouter();
 	const [options, setOptions] = useState<List[] | null>(null);
@@ -236,7 +238,7 @@ export function CollectToList({
 					onClick={open}
 				/>
 			) : (
-				<Button size="small" onClick={open}>
+				<Button size="small" onClick={open} type={buttonType}>
 					{label}
 				</Button>
 			)}

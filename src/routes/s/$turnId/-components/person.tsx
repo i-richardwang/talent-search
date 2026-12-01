@@ -1,26 +1,22 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { BriefcaseBusinessIcon, RotateCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { ExternalProfile } from "#/components/external-profile";
-import { PersonLists } from "#/components/person-lists";
+import { CareerBar } from "#/components/career-bar";
+import { PersonActions } from "#/components/person-actions";
 import { PersonSections } from "#/components/person-sections";
-import { ResumeSources } from "#/components/resume-sources";
+import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { NavHeaderTitle } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
-import { CopyButton } from "#/components/ui/copy-button";
-import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
 import { Empty } from "#/components/ui/empty";
 import { Icon } from "#/components/ui/icon";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Text } from "#/components/ui/text";
-import { dots } from "#/lib/format";
 import type { Evidence, PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import type { ResumeSource } from "#/server/resume-files";
 import type { PersonListData } from "#/server/sourcing-lists";
 import { countedOf } from "../-lib/claim-lines";
-import { CareerBar } from "./career-bar";
 import { PaneHeader } from "./pane-header";
 import { Timeline } from "./timeline";
 
@@ -29,18 +25,18 @@ import { Timeline } from "./timeline";
 /** 详情的外壳：页头吸在顶上，滚到哪都看得见在看谁。骨架和详情共用它，换人时页头不跳。 */
 function Pane({
 	title,
-	close,
+	right,
 	children,
 }: {
 	title: ReactNode;
-	close?: ReactNode;
+	right?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
 		<div className="pb-16" data-pane="detail">
 			<PaneHeader
 				className="sticky top-0 z-stick bg-container"
-				right={close}
+				right={right}
 				title={title}
 			/>
 			<div className="flex flex-col gap-4 px-4 pt-4">{children}</div>
@@ -67,59 +63,25 @@ function Career({ children }: { children: ReactNode }) {
 	);
 }
 
-/** 详情顶上的几条属性。骨架按同一张表画标签，换人时标签一栏不跳。 */
-const ATTRIBUTES: {
-	label: string;
-	value: (e: PersonDetail["person"]) => ReactNode;
-}[] = [
-	{ label: "部门", value: (e) => e.curDept || "—" },
-	{ label: "岗位", value: (e) => dots(e.curTitle, e.curLevel) || "—" },
-	{
-		label: "序列",
-		value: (e) => dots(e.curSeqL1, e.curSeqL2, e.curSeqL3) || "—",
-	},
-	{
-		label: "入职时间",
-		value: (e) => <span className="tabular-nums">{e.hireDate ?? "—"}</span>,
-	},
-	{ label: "招聘渠道", value: (e) => e.recruitment || "—" },
-	{
-		label: "学历",
-		value: (e) =>
-			dots(
-				e.educationLevel,
-				e.school,
-				e.schoolTier,
-				e.overseasEducated ? "海外学历" : "",
-			) || "—",
-	},
-];
-
-/** 骨架里各条属性值的宽：长短错开，看得出是几行不同的字。 */
-const PENDING_WIDTHS = ["60%", "45%", "70%", "30%", "40%", "55%"];
-
 /** 骨架里的时间轴画几段：一屏里看得见的段数，够看出是一条时间轴。 */
 const PENDING_STAGES = [0, 1, 2] as const;
 
 /**
- * 换人途中的骨架，和详情同一个形状，属性标签是真的字。等过 `p.$personId.tsx` 的
+ * 换人途中的骨架，和详情同一个形状，等过 `p.$personId.tsx` 的
  * `pendingMs` 才画，快的时候上一个人留着，直到下一个人画出来。
  */
 export function PersonPending() {
 	return (
 		<Pane title={<Skeleton.Text className="w-32" />}>
-			<Descriptions>
-				{ATTRIBUTES.map(({ label }, i) => (
-					<DescriptionsItem key={label} label={label}>
-						{/* 块跟在一个零宽字后面排在行内：这一行有字的基线，和标签按基线对齐时行高不变 */}
-						{"\u200b"}
-						<Skeleton
-							className="inline-block align-middle"
-							width={PENDING_WIDTHS[i]}
-						/>
-					</DescriptionsItem>
-				))}
-			</Descriptions>
+			<div className="flex flex-col gap-1">
+				<Skeleton.Text width="48%" />
+				<Skeleton.Text size="xs" width="66%" />
+			</div>
+			<div className="flex items-center gap-4 border-border-secondary border-b px-2 py-2">
+				<Skeleton.Text size="sm" width={26} />
+				<Skeleton.Text size="sm" width={58} />
+				<Skeleton.Text size="sm" width={58} />
+			</div>
 			<Career>
 				<div className="mb-4">
 					<Skeleton height={10} />
@@ -205,7 +167,7 @@ export function PersonFailed() {
  */
 export function Person({
 	lists,
-	currentTurnId,
+	currentTurnIds,
 	person: e,
 	sources = [],
 	touches = [],
@@ -213,7 +175,7 @@ export function Person({
 	evidence,
 }: {
 	person: PersonDetail["person"];
-	currentTurnId?: string;
+	currentTurnIds?: readonly string[];
 	lists?: PersonListData;
 	touches?: TouchEntry[];
 	sources?: ResumeSource[];
@@ -226,12 +188,9 @@ export function Person({
 		/* 换人时整栏淡入一次；按 personId 换 key 让动画重播。 */
 		<div className="settle" key={e.personId}>
 			<Pane
-				close={
+				right={
 					<>
-						{e.empId && (
-							<CopyButton content={e.empId} size="header" title="复制工号" />
-						)}
-						{/* 关闭是 Link 渲染成的图标按钮：<a> 里嵌 <button> 是非法嵌套。 */}
+						<PersonActions person={e} sources={sources} linkToProfile />
 						<ActionIcon
 							icon={XIcon}
 							render={
@@ -250,40 +209,23 @@ export function Person({
 					</>
 				}
 				title={
-					<>
-						<NavHeaderTitle as="h2">{e.name}</NavHeaderTitle>
-						<Text className="shrink-0 tabular-nums" type="secondary">
-							{e.empId ?? e.talentType}
-						</Text>
-					</>
+					<NavHeaderTitle as="h2">
+						<PersonIdentity person={e} />
+					</NavHeaderTitle>
 				}
 			>
-				<Descriptions>
-					{e.talentType === "外部候选人" ? (
-						<ExternalProfile person={e} />
-					) : (
-						ATTRIBUTES.map(({ label, value }) => (
-							<DescriptionsItem key={label} label={label}>
-								{value(e)}
-							</DescriptionsItem>
-						))
-					)}
-				</Descriptions>
-
+				<PersonSummary
+					person={e}
+					sources={sources}
+					lists={lists}
+					currentTurnIds={currentTurnIds}
+				/>
 				<PersonSections
-					hasSources={sources.length > 0}
 					person={e}
 					touches={touches}
-					files={
-						<>
-							<PersonLists
-								currentTurnId={currentTurnId}
-								data={lists}
-								person={e.personId}
-							/>
-							<ResumeSources items={sources} personId={e.personId} />
-						</>
-					}
+					sources={sources}
+					lists={lists}
+					currentTurnIds={currentTurnIds}
 					career={
 						<Career>
 							<CareerBar

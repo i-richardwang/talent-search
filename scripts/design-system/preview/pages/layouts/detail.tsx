@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Segmented } from "#/components/ui/segmented";
 import { PageHeader } from "#/routes/-components/page-header";
+import { PersonProfile } from "#/routes/p/$personId";
 import {
 	Person,
 	PersonNotFound,
@@ -12,7 +13,11 @@ import { Routed } from "../../routed";
 import { useSampleTouches } from "../../samples/contacts";
 import { experiencesOf, PEOPLE, resultOf } from "../../samples/people";
 import { LATEST_TURN_ID } from "../../samples/thread";
-import { SAMPLE_EXTERNAL_PERSON, SAMPLE_SOURCES } from "../product/talent-pool";
+import {
+	SAMPLE_EXTERNAL_PERSON,
+	SAMPLE_PERSON_LISTS,
+	SAMPLE_SOURCES,
+} from "../product/talent-pool";
 import { Shell } from "./home";
 
 /*
@@ -73,10 +78,7 @@ export function PersonPane({ personId }: { personId: string }) {
 			<Person
 				evidence={[]}
 				person={SAMPLE_EXTERNAL_PERSON}
-				lists={{
-					members: [{ id: "sample-list", name: "平台技术负责人" }],
-					matches: [],
-				}}
+				lists={SAMPLE_PERSON_LISTS}
 				sources={SAMPLE_SOURCES}
 				timeline={EXTERNAL_TIMELINE}
 				touches={touches}
@@ -95,17 +97,21 @@ export function PersonPane({ personId }: { personId: string }) {
 	);
 }
 
-type State = "loaded" | "pending" | "missing";
+type State = "loaded" | "profile" | "pending" | "missing";
 
 const CANDIDATES = [...PEOPLE, SAMPLE_EXTERNAL_PERSON];
 
 /**
- * 人的详情单独成页：产品外壳的内容卡片里，产品的右栏放在正中，页头右端是切换状态和
- * 候选人的控件。
+ * 在产品外壳里预览搜索右栏及独立档案，页头可切换预览状态。
  */
 export function DetailPage() {
 	const [personId, setPersonId] = useState(SAMPLE_EXTERNAL_PERSON.personId);
 	const [state, setState] = useState<State>("loaded");
+	const touches = useSampleTouches();
+	const external = personId === SAMPLE_EXTERNAL_PERSON.personId;
+	const person =
+		CANDIDATES.find((candidate) => candidate.personId === personId) ??
+		SAMPLE_EXTERNAL_PERSON;
 	return (
 		<Routed url={`/s/${LATEST_TURN_ID}/p/${personId}`}>
 			<Shell>
@@ -116,7 +122,8 @@ export function DetailPage() {
 								aria-label="状态"
 								onChange={setState}
 								options={[
-									{ label: "详情", value: "loaded" },
+									{ label: "搜索右栏", value: "loaded" },
+									{ label: "独立档案", value: "profile" },
 									{ label: "换人途中", value: "pending" },
 									{ label: "找不到", value: "missing" },
 								]}
@@ -137,20 +144,39 @@ export function DetailPage() {
 					}
 					title="人的详情"
 				/>
-				<div className="flex min-h-0 flex-1 justify-center">
-					<SidePanel
-						conversation={null}
-						detail={
-							state === "loaded" ? (
-								<PersonPane personId={personId} />
-							) : state === "pending" ? (
-								<PersonPending />
-							) : (
-								<PersonNotFound />
-							)
-						}
+				{state === "profile" ? (
+					<PersonProfile
+						key={personId}
+						person={person}
+						segments={(external
+							? EXTERNAL_TIMELINE
+							: experiencesOf(personId)
+						).map((segment) => ({
+							...segment,
+							derived: true,
+							unanswered: false,
+							skills: [],
+						}))}
+						lists={SAMPLE_PERSON_LISTS}
+						sources={external ? SAMPLE_SOURCES : []}
+						touches={external ? touches : []}
 					/>
-				</div>
+				) : (
+					<div className="flex min-h-0 flex-1 justify-center">
+						<SidePanel
+							conversation={null}
+							detail={
+								state === "loaded" ? (
+									<PersonPane personId={personId} />
+								) : state === "pending" ? (
+									<PersonPending />
+								) : (
+									<PersonNotFound />
+								)
+							}
+						/>
+					</div>
+				)}
 			</Shell>
 		</Routed>
 	);

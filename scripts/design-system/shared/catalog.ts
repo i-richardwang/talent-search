@@ -268,7 +268,7 @@ const CATALOG = [
 			{
 				name: "CareerBar",
 				slug: "career-bar",
-				source: ["src/routes/s/$turnId/-components/career-bar.tsx"],
+				source: ["src/components/career-bar.tsx"],
 				title: "职业轨迹条",
 			},
 			{
@@ -312,9 +312,11 @@ const CATALOG = [
 				],
 			},
 			{
-				name: "PersonSections · PersonTouches · ResumeSources",
+				name: "PersonActions · PersonSummary · PersonSections · PersonTouches · ResumeSources",
 				slug: "talent-pool",
 				source: [
+					"src/components/person-actions.tsx",
+					"src/components/person-summary.tsx",
 					"src/components/person-sections.tsx",
 					"src/components/person-touches.tsx",
 					"src/components/resume-sources.tsx",

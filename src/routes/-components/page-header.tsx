@@ -11,10 +11,12 @@ import { ToggleNavButton, useNavControl } from "./nav-control";
 export function PageHeader({
 	title,
 	right,
+	leadingAction,
 	centered = false,
 }: {
 	title: ReactNode;
 	right?: ReactNode;
+	leadingAction?: ReactNode;
 	centered?: boolean;
 }) {
 	const nav = useNavControl();
@@ -40,6 +42,7 @@ export function PageHeader({
 					{nav && !nav.expanded && (
 						<ToggleNavButton className="max-lg:hidden" />
 					)}
+					{leadingAction}
 					{!centered && heading}
 				</>
 			}

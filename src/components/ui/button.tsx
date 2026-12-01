@@ -18,6 +18,7 @@ import { cn } from "#/lib/utils";
 
 type ButtonType = "default" | "primary" | "fill" | "text";
 type ButtonSize = "small" | "middle" | "large";
+type ButtonOutdent = boolean | "start" | "end";
 
 export interface ButtonProps
 	extends Omit<useRender.ComponentProps<"button">, "type" | "onClick"> {
@@ -28,6 +29,8 @@ export interface ButtonProps
 	icon?: LucideIcon | ReactNode;
 	loading?: boolean;
 	onClick?: (event: MouseEvent<HTMLButtonElement>) => unknown;
+	/** 只对 text：用负外边距抵消水平内边距，使文字与相邻文案边线对齐。 */
+	outdent?: ButtonOutdent;
 	size?: ButtonSize;
 	type?: ButtonType;
 }
@@ -61,6 +64,7 @@ export function Button({
 	icon,
 	loading: loadingProp,
 	onClick,
+	outdent,
 	ref,
 	render,
 	size = "middle",
@@ -77,6 +81,12 @@ export function Button({
 		children !== false &&
 		children !== "";
 	const iconOnly = !hasChildren && Boolean(loading || icon);
+	const outdentClass =
+		type === "text" && outdent
+			? outdent === "end"
+				? "ui-button-outdent-end"
+				: "ui-button-outdent-start"
+			: undefined;
 
 	const defaultProps = {
 		className: cn(
@@ -85,6 +95,7 @@ export function Button({
 			danger && type === "primary" ? "ui-button-danger" : VARIANT[type],
 			block && "ui-button-block",
 			iconOnly && ICON_ONLY[size],
+			outdentClass,
 			className,
 		),
 		children: (

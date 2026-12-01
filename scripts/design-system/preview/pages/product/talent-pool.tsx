@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { PersonActions } from "#/components/person-actions";
 import { PersonSections } from "#/components/person-sections";
-import { ResumeSources } from "#/components/resume-sources";
+import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { TouchFields } from "#/components/touch-fields";
 import { Block } from "#/components/ui/block";
-import { Segmented } from "#/components/ui/segmented";
 import { type Touch, touchSchema } from "#/ingestion/touch";
+import { PageHeader } from "#/routes/-components/page-header";
 import type { PersonDetail } from "#/search/result";
-import { Control, Controls } from "../../kit/controls";
+import type { PersonListData } from "#/server/sourcing-lists";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
@@ -69,43 +70,60 @@ export const SAMPLE_SOURCES = [
 	},
 ];
 
+export const SAMPLE_PERSON_LISTS: PersonListData = {
+	members: [{ id: "sample-list", name: "平台技术负责人" }],
+	matches: [
+		{
+			listId: "sample-platform",
+			listName: "平台算法负责人",
+			turnId: "sample-platform-turn",
+			status: "matched",
+			labels: ["推荐算法"],
+			inList: false,
+		},
+		{
+			listId: "sample-list",
+			listName: "平台技术负责人",
+			turnId: "sample-tech-turn",
+			status: "candidate",
+			labels: ["技术管理"],
+			inList: true,
+		},
+	],
+};
+
 function DetailPlayground() {
 	const touches = useSampleTouches();
-	const [variant, setVariant] = useState<"pane" | "drawer">("pane");
+	const person = SAMPLE_EXTERNAL_PERSON;
 	return (
-		<div className="flex flex-col gap-4">
-			<Controls>
-				<Control>
-					<Segmented<"pane" | "drawer">
-						aria-label="详情容器"
-						onChange={setVariant}
-						options={[
-							{ label: "工作台右栏", value: "pane" },
-							{ label: "数据页抽屉", value: "drawer" },
-						]}
-						size="small"
-						value={variant}
+		<Stage className="items-stretch">
+			<div className="mx-auto w-full max-w-lg">
+				<PageHeader
+					right={
+						<PersonActions
+							person={person}
+							sources={SAMPLE_SOURCES}
+							linkToProfile
+						/>
+					}
+					title={<PersonIdentity person={person} />}
+				/>
+				<div className="flex flex-col gap-4 px-4 pt-4">
+					<PersonSummary
+						person={person}
+						sources={SAMPLE_SOURCES}
+						lists={SAMPLE_PERSON_LISTS}
 					/>
-				</Control>
-			</Controls>
-			<Stage className="items-stretch">
-				<div className="mx-auto flex w-full max-w-lg flex-col gap-5">
 					<PersonSections
-						hasSources
-						person={SAMPLE_EXTERNAL_PERSON}
+						person={person}
 						touches={touches}
+						sources={SAMPLE_SOURCES}
+						lists={SAMPLE_PERSON_LISTS}
 						career={<p>示例云科技 · 资深推荐算法工程师</p>}
-						files={
-							<ResumeSources
-								items={SAMPLE_SOURCES}
-								personId={SAMPLE_EXTERNAL_PERSON.personId}
-								variant={variant}
-							/>
-						}
 					/>
 				</div>
-			</Stage>
-		</div>
+			</div>
+		</Stage>
 	);
 }
 
@@ -129,20 +147,24 @@ export function TalentPoolPage() {
 	return (
 		<Routed url="/data/ext-sample-01">
 			<DocPage
-				facts={["跨池共享联系流水", "简历原件与联系方式", "两处详情容器对齐"]}
+				facts={[
+					"跨池共享联系流水",
+					"简历原件与联系方式",
+					"三处档案共享操作与名片",
+				]}
 				rules={{
 					notes: [
-						"详情默认显示履历。在名片下登记联系会打开联系记录并展开表单。",
-						"求职状态使用 Tag 呈现，编辑与删除动作收纳在右上角 ActionIcon，低频移除动作放进下拉菜单。",
+						"档案默认显示履历。抽屉和搜索右栏的顶栏打开联系表单，独立页在右栏展开表单。",
+						"求职状态和人才池使用填充 Tag。原件、联系记录和寻访清单各有独立分区。",
 						"联系记录字段自带纵向布局与跟进日期就地校验红框，不套空壳 Form。",
 					],
-					usage: `<PersonSections hasSources={sources.length > 0} person={person} touches={touches} career={career} files={files} />`,
+					usage: `<PersonActions person={person} sources={sources} linkToProfile />\n<PersonSummary person={person} sources={sources} lists={lists} />\n<PersonSections person={person} sources={sources} touches={touches} lists={lists} career={career} />`,
 				}}
 				sections={[
 					{
 						children: <DetailPlayground />,
 						id: "detail-blocks",
-						title: "详情区块（联系记录与简历原件）",
+						title: "人员档案",
 					},
 					{
 						children: (

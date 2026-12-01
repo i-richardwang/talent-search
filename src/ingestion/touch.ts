@@ -8,6 +8,8 @@ export const TOUCH_INTENTS = [
 	"暂不联系",
 ] as const;
 
+export type TouchIntent = (typeof TOUCH_INTENTS)[number];
+
 const fields = z
 	.object({
 		touched: z.iso.date().nullable().default(null),

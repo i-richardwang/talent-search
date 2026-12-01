@@ -1,56 +1,79 @@
 /*
- * 圆点的位置读 Base UI 写在指示块上的 `--active-tab-*`。尺寸写成 `:root` 上的组件令牌，
- * 设计系统在预览里改它们。
+ * 提供 square（底线）与 rounded（胶囊滑块）两种外观。滑块位置读 Base UI 写在指示块上的
+ * `--active-tab-*`。尺寸写成 `:root` 上的组件令牌，设计系统在预览里改它们。
  */
 
 :root {
-	--tabs-padding: 10px;
-	--tabs-font-size: 12px;
+	--tabs-padding: 12px;
+	--tabs-font-size: 13px;
 }
 
 .ui-tabs {
 	display: flex;
 	flex-direction: column;
 	width: 100%;
+	overflow-x: auto;
 }
 
 .ui-tabs-list {
 	position: relative;
-	display: inline-flex;
+	display: flex;
+	min-width: max-content;
 	flex-wrap: nowrap;
-	gap: 2px;
 	align-items: center;
+}
+
+.ui-tabs-list-square {
+	width: 100%;
+	gap: 16px;
+	box-shadow: inset 0 -1px 0 var(--color-border-secondary);
+}
+
+.ui-tabs-list-rounded {
+	gap: 4px;
+	align-self: flex-start;
+	padding: 3px;
+	border-radius: var(--radius-lg);
+	background: var(--color-canvas);
 }
 
 .ui-tabs-indicator {
 	pointer-events: none;
 	position: absolute;
-	inset-block-end: 6px;
-	inset-inline-start: calc(
-		var(--active-tab-left) +
-		var(--active-tab-width) /
-		2 -
-		2.5px
-	);
-	width: 5px;
-	height: 5px;
-	border-radius: 50%;
-	background: var(--color-primary);
+	z-index: 0;
 	transition-timing-function: var(--ease-out);
 	transition-duration: 240ms;
-	transition-property: inset-inline-start;
-
-	&:dir(rtl) {
-		inset-inline-start: calc(
-			var(--active-tab-right) +
-			var(--active-tab-width) /
-			2 -
-			2.5px
-		);
-	}
+	transition-property:
+		inset-inline-start, inset-block-start, width, height, transform;
 
 	@media (prefers-reduced-motion: reduce) {
 		transition-duration: 0s;
+	}
+}
+
+.ui-tabs-indicator-square {
+	inset-block-end: 0;
+	inset-inline-start: var(--active-tab-left);
+	width: var(--active-tab-width);
+	height: 2px;
+	background: var(--color-primary);
+
+	&:dir(rtl) {
+		inset-inline-start: var(--active-tab-right);
+	}
+}
+
+.ui-tabs-indicator-rounded {
+	inset-block-start: var(--active-tab-top);
+	inset-inline-start: var(--active-tab-left);
+	width: var(--active-tab-width);
+	height: var(--active-tab-height);
+	border-radius: var(--radius-md);
+	background: var(--color-elevated);
+	box-shadow: var(--elevation-sm);
+
+	&:dir(rtl) {
+		inset-inline-start: var(--active-tab-right);
 	}
 }
 
@@ -65,10 +88,7 @@
 	align-items: center;
 	justify-content: center;
 	box-sizing: border-box;
-	padding-block: 8px 14px;
-	padding-inline: var(--tabs-padding);
 	border: 0;
-	border-radius: var(--radius-md);
 	font-size: var(--tabs-font-size);
 	font-weight: 500;
 	color: var(--color-fg-secondary);
@@ -89,6 +109,10 @@
 
 	@apply focus-ring;
 
+	&:focus-visible {
+		outline-offset: calc(-1 * var(--focus-ring-width));
+	}
+
 	&[data-active] {
 		color: var(--color-primary);
 	}
@@ -96,4 +120,17 @@
 	@media (prefers-reduced-motion: reduce) {
 		transition-duration: 0s;
 	}
+}
+
+.ui-tabs-tab-square {
+	height: auto;
+	padding-block: 8px;
+	padding-inline: calc(var(--tabs-padding) / 3);
+	border-radius: 0;
+}
+
+.ui-tabs-tab-rounded {
+	height: 32px;
+	padding-inline: var(--tabs-padding);
+	border-radius: var(--radius-md);
 }

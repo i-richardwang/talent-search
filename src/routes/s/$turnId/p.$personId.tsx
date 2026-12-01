@@ -31,7 +31,7 @@ export const Route = createFileRoute("/s/$turnId/p/$personId")({
 /** 这个人的档案用父路由那次检索里他的证据，证据不另查库。 */
 function Detail() {
 	const { person, timeline, sources, touches, lists } = Route.useLoaderData();
-	const { result: search } = useLoaderData({ from: "/s/$turnId" });
+	const { result: search, thread } = useLoaderData({ from: "/s/$turnId" });
 	// 按人排的名单没有证据：档案只有时间线
 	const result =
 		search?.order === "evidence"
@@ -43,7 +43,7 @@ function Detail() {
 			sources={sources}
 			touches={touches}
 			lists={lists}
-			currentTurnId={Route.useParams().turnId}
+			currentTurnIds={thread.map((turn) => turn.id)}
 			evidence={result?.evidence ?? []}
 			timeline={timeline}
 		/>

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CareerBar, packLanes, ym } from "#/components/career-bar";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import { ScrollArea } from "#/components/ui/scroll-area";
@@ -12,11 +13,6 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import type { Experience as StoredExperience } from "#/db/schema";
-import {
-	CareerBar,
-	packLanes,
-	ym,
-} from "#/routes/s/$turnId/-components/career-bar";
 import { Timeline } from "#/routes/s/$turnId/-components/timeline";
 import { countedOf } from "#/routes/s/$turnId/-lib/claim-lines";
 import { Control, Controls } from "../../kit/controls";

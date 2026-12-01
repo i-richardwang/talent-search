@@ -1,14 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import {
-	DownloadIcon,
-	EllipsisIcon,
-	EyeIcon,
-	FileTextIcon,
-	MailIcon,
-	MessageCircleIcon,
-	PhoneIcon,
-	TrashIcon,
-} from "lucide-react";
+import { DownloadIcon, EllipsisIcon, EyeIcon, TrashIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
@@ -21,75 +12,157 @@ import {
 	DropdownMenuTrigger,
 	renderDropdownMenuItems,
 } from "#/components/ui/dropdown-menu";
-import { Icon } from "#/components/ui/icon";
 import { confirmModal } from "#/components/ui/modal";
+import { Tabs } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { dots } from "#/lib/format";
-import { cn } from "#/lib/utils";
 import type { ResumeSource } from "#/server/resume-files";
 import { dropMember } from "#/server/talent-functions";
+import { PersonContacts } from "./person-contacts";
 import { usePoolPermissions } from "./pool-permissions";
 import { ResumeUpload, submitResume } from "./resume-upload";
 import { Button } from "./ui/button";
-import { CopyButton } from "./ui/copy-button";
 
-export function ResumeSources({
+/** 简历原件的预览与下载地址，沿用统一资料授权与审计端点。 */
+export function resumeUrl(id: string, download = false) {
+	return `/api/resumes/${encodeURIComponent(id)}${download ? "?download" : ""}`;
+}
+
+/** 各池的最新原件对应可上传新版的目标池。 */
+export function ProfileResumeUpload({
 	items,
-	personId,
-	variant = "pane",
+	afterClose,
 }: {
 	items: ResumeSource[];
-	personId: string;
-	/** `pane` 对齐工作台右栏带图标小节，`drawer` 对齐数据页抽屉的 `DetailSection`。 */
-	variant?: "pane" | "drawer";
+	afterClose: () => void;
 }) {
-	const { operate } = usePoolPermissions();
-	const [upload, setUpload] = useState(false);
 	const router = useRouter();
 	const pools = items
 		.filter((s) => s.latest)
 		.map((s) => ({ id: s.pool_id, name: s.pool }));
-	if (!items.length) return null;
-	const drawer = variant === "drawer";
+	if (!pools[0]) return null;
 	return (
-		<section className="flex flex-col gap-2">
-			<h3
-				className={cn(
-					"flex",
-					drawer ? "items-baseline gap-1.5" : "items-center gap-2 px-2 py-1",
-				)}
-			>
-				{!drawer && (
-					<Icon className="text-fg-tertiary" icon={FileTextIcon} size={16} />
-				)}
-				<Text size="sm" type="secondary" weight="medium">
-					简历原件
-				</Text>
-				<Text className="tabular-nums" size="xs" type="quaternary">
-					{items.length} 份
-				</Text>
-			</h3>
-			{operate && pools[0] && (
-				<div>
-					<Button size="small" onClick={() => setUpload(true)}>
-						上传新版简历
-					</Button>
-					{upload && (
-						<ResumeUpload
-							successHint="可在「外部人才池 → 我的导入记录」查看解析进度"
-							selected={pools[0]}
-							options={pools}
-							onUpload={submitResume}
-							refreshImports={() => router.invalidate()}
-							afterClose={(uploadedPool) => {
-								setUpload(false);
-								if (uploadedPool) void router.invalidate();
-							}}
-						/>
-					)}
+		<ResumeUpload
+			successHint="可在「外部人才池 → 我的导入记录」查看解析进度"
+			selected={pools[0]}
+			options={pools}
+			onUpload={submitResume}
+			refreshImports={() => router.invalidate()}
+			afterClose={(uploadedPool) => {
+				afterClose();
+				if (uploadedPool) void router.invalidate();
+			}}
+		/>
+	);
+}
+
+export function ResumeSources({
+	items,
+	personId,
+	embedPreview = false,
+}: {
+	items: ResumeSource[];
+	personId: string;
+	/** 启用内嵌 PDF 预览与版本切换工具栏，供独立档案页左栏使用。 */
+	embedPreview?: boolean;
+}) {
+	const { operate } = usePoolPermissions();
+	const [upload, setUpload] = useState(false);
+	const [pickedId, setPickedId] = useState<string | null>(null);
+	if (!items.length)
+		return (
+			<Text size="sm" type="tertiary">
+				暂无可查看的简历原件。
+			</Text>
+		);
+	const active =
+		(pickedId ? items.find((s) => s.id === pickedId) : undefined) ??
+		items.find((s) => s.latest) ??
+		items[0];
+	const canUpload = operate && items.some((s) => s.latest);
+	return (
+		<section className="flex flex-col gap-3" aria-label="简历原件">
+			{embedPreview && active ? (
+				<div className="flex flex-col gap-2">
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<div className="min-w-0 flex-1">
+							{items.length > 1 ? (
+								<Tabs
+									activeKey={active.id}
+									items={items.map((item) => ({
+										key: item.id,
+										label: (
+											<span className="inline-flex max-w-44 items-center gap-1.5">
+												<span className="truncate">{item.filename}</span>
+												{item.latest && (
+													<span className="shrink-0 text-fg-tertiary text-xs">
+														最新
+													</span>
+												)}
+											</span>
+										),
+									}))}
+									onChange={setPickedId}
+									variant="rounded"
+								/>
+							) : (
+								<Text className="truncate" size="sm" weight="medium">
+									{active.filename}
+								</Text>
+							)}
+						</div>
+						<div className="flex shrink-0 items-center gap-1">
+							<ActionIcon
+								icon={EyeIcon}
+								render={
+									<a
+										href={resumeUrl(active.id)}
+										rel="noreferrer"
+										target="_blank"
+									/>
+								}
+								size="small"
+								title="在新标签打开原件"
+							/>
+							<ActionIcon
+								icon={DownloadIcon}
+								render={<a href={resumeUrl(active.id, true)} />}
+								size="small"
+								title="下载原件"
+							/>
+							{canUpload && (
+								<Button
+									size="small"
+									type="fill"
+									onClick={() => setUpload(true)}
+								>
+									上传新版简历
+								</Button>
+							)}
+						</div>
+					</div>
+					<iframe
+						className="h-[70vh] min-h-[30rem] w-full rounded-md border border-border-secondary bg-canvas"
+						src={resumeUrl(active.id)}
+						title={active.filename}
+					/>
 				</div>
+			) : (
+				canUpload && (
+					<div className="flex justify-end">
+						<Button size="small" type="fill" onClick={() => setUpload(true)}>
+							上传新版简历
+						</Button>
+					</div>
+				)
+			)}
+			{canUpload && upload && (
+				<ProfileResumeUpload
+					items={items}
+					afterClose={() => setUpload(false)}
+				/>
 			)}
 			<div className="flex flex-col gap-2">
 				{items.map((s) => (
@@ -104,12 +177,6 @@ function Source({ s, personId }: { s: ResumeSource; personId: string }) {
 	const router = useRouter();
 	const id = useId();
 	const [periods, setPeriods] = useState(false);
-
-	const contacts = [
-		{ icon: PhoneIcon, label: "手机号", text: s.contacts.phone },
-		{ icon: MailIcon, label: "邮箱", text: s.contacts.email },
-		{ icon: MessageCircleIcon, label: "微信", text: s.contacts.wechat },
-	].filter(({ text }) => text);
 
 	function confirmRemove() {
 		confirmModal({
@@ -139,9 +206,15 @@ function Source({ s, personId }: { s: ResumeSource; personId: string }) {
 						<Text className="break-all" size="sm" weight="medium">
 							{s.filename}
 						</Text>
-						<Tag size="small">{s.pool}</Tag>
+						<Tag size="small" variant="filled">
+							{s.pool}
+						</Tag>
 						{s.latest && (
-							<Tag size="small" variant="outlined">
+							<Tag
+								className="bg-fill-secondary text-fg"
+								size="small"
+								variant="filled"
+							>
 								最新
 							</Tag>
 						)}
@@ -155,18 +228,14 @@ function Source({ s, personId }: { s: ResumeSource; personId: string }) {
 					<ActionIcon
 						icon={EyeIcon}
 						render={
-							<a
-								href={`/api/resumes/${s.id}`}
-								rel="noreferrer"
-								target="_blank"
-							/>
+							<a href={resumeUrl(s.id)} rel="noreferrer" target="_blank" />
 						}
 						size="small"
 						title="预览原件"
 					/>
 					<ActionIcon
 						icon={DownloadIcon}
-						render={<a href={`/api/resumes/${s.id}?download`} />}
+						render={<a href={resumeUrl(s.id, true)} />}
 						size="small"
 						title="下载原件"
 					/>
@@ -195,16 +264,8 @@ function Source({ s, personId }: { s: ResumeSource; personId: string }) {
 				</div>
 			</div>
 
-			{s.latest && contacts.length > 0 && (
-				<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-fg-secondary text-xs">
-					{contacts.map(({ icon, label, text }) => (
-						<span className="inline-flex items-center gap-1.5" key={label}>
-							<Icon className="text-fg-tertiary" icon={icon} size={14} />
-							<span className="tabular-nums">{text}</span>
-							<CopyButton size="small" content={text} title={`复制${label}`} />
-						</span>
-					))}
-				</div>
+			{s.latest && Object.values(s.contacts).some(Boolean) && (
+				<PersonContacts contacts={s.contacts} />
 			)}
 
 			{s.periods.length > 0 && (

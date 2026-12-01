@@ -318,7 +318,7 @@
 	 * 宽度记在浏览器里，不读这里。
 	 */
 	--container-detail: 25rem;
-	--container-detail-wide: 32.5rem;
+	--container-detail-wide: 36rem;
 
 	/* 任务运行日志的抽屉。 */
 	--container-log: 46rem;

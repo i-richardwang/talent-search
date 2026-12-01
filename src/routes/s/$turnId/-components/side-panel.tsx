@@ -10,7 +10,7 @@ import { PaneHeader } from "./pane-header";
  * 线程是一列对话，最宽 560，再宽就不像对话了；详情最宽 1280。
  */
 export const PANEL_WIDTH = {
-	detail: { fallback: 400, max: 1280, min: 400 },
+	detail: { fallback: 480, max: 1280, min: 420 },
 	thread: { fallback: 400, max: 560, min: 400 },
 } as const;
 

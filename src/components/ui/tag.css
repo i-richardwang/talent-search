@@ -1,4 +1,4 @@
-/* 两档尺寸写成 `:root` 上的组件令牌，设计系统在预览里改它们。 */
+/* 两档尺寸写成 `:root` 上的组件令牌，设计系统在预览里改它们；四套语义色复用全局状态色。 */
 
 :root {
 	--tag-height-small: 20px;
@@ -44,6 +44,30 @@
 .ui-tag-variant-outlined {
 	border: 1px solid var(--color-border-secondary);
 	background: var(--color-container);
+}
+
+.ui-tag-color-success {
+	color: var(--color-success);
+	background: var(--color-success-fill-tertiary);
+	border-color: color-mix(in srgb, var(--color-success) 24%, transparent);
+}
+
+.ui-tag-color-warning {
+	color: var(--color-warning);
+	background: var(--color-warning-fill-tertiary);
+	border-color: color-mix(in srgb, var(--color-warning) 24%, transparent);
+}
+
+.ui-tag-color-error {
+	color: var(--color-error);
+	background: var(--color-error-fill-tertiary);
+	border-color: color-mix(in srgb, var(--color-error) 24%, transparent);
+}
+
+.ui-tag-color-info {
+	color: var(--color-info);
+	background: var(--color-info-fill-tertiary);
+	border-color: color-mix(in srgb, var(--color-info) 24%, transparent);
 }
 
 .ui-tag-close {
