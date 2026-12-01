@@ -145,13 +145,18 @@ export function TouchForm({
 					disabled={parsing}
 					onChange={(e) => setMemo(e.target.value)}
 				/>
-				<div className="flex gap-2">
+				<div className="flex w-full justify-end gap-2">
 					{onCancel && (
-						<Button disabled={parsing} onClick={onCancel}>
+						<Button disabled={parsing} onClick={onCancel} size="small">
 							取消
 						</Button>
 					)}
-					<Button type="primary" disabled={!memo.trim()} onClick={parseMemo}>
+					<Button
+						disabled={!memo.trim()}
+						onClick={parseMemo}
+						size="small"
+						type="primary"
+					>
 						整理为联系记录
 					</Button>
 				</div>

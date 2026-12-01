@@ -5,6 +5,7 @@ import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
 import { CheckIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
+import { Icon } from "./icon";
 
 /* `Radio` 只能放在 `RadioGroup` 里；组只持有取值与禁用态，不带布局，选项由调用处自己排。 */
 
@@ -25,7 +26,7 @@ export function Radio({ children, row, className, ...rest }: RadioProps) {
 		<label className={cn("ui-radio-label", row && "ui-radio-row", className)}>
 			<BaseRadio.Root className="ui-radio" {...rest}>
 				<BaseRadio.Indicator className={row ? "flex" : "ui-radio-indicator"}>
-					{row && <CheckIcon size={16} />}
+					{row && <Icon icon={CheckIcon} size={14} />}
 				</BaseRadio.Indicator>
 			</BaseRadio.Root>
 			<span className="ui-radio-text">{children}</span>

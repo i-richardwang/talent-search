@@ -224,7 +224,8 @@ describe("PoolBoard 等待态渲染", () => {
 			/>
 		));
 		assert.match(html, /没有匹配的导入记录/);
-		assert.doesNotMatch(html, /还没有导入记录|上传简历/);
+		assert.doesNotMatch(html, /还没有导入记录/);
+		assert.equal((html.match(/ui-button-variant-primary/g) ?? []).length, 1);
 	});
 	test("只读账号打开作业旧链接时回到原池候选人视图", () => {
 		for (const restricted of [

@@ -25,7 +25,6 @@ export function NavItem({
 	loading,
 	active,
 	actions,
-	extra,
 	children,
 	className,
 	render,
@@ -37,7 +36,6 @@ export function NavItem({
 	loading?: boolean;
 	active?: boolean;
 	actions?: ReactNode;
-	extra?: ReactNode;
 	children: ReactNode;
 }) {
 	const link = useRender({
@@ -57,7 +55,6 @@ export function NavItem({
 					<Text className="ui-nav-item-title" ellipsis={{ tooltip: true }}>
 						{children}
 					</Text>
-					{extra != null && <span className="ui-nav-item-extra">{extra}</span>}
 				</>
 			),
 		}),

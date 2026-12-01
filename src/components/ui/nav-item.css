@@ -118,10 +118,6 @@
 	line-height: inherit;
 }
 
-.ui-nav-item-extra {
-	@apply shrink-0 rounded-full bg-fill-secondary px-1.5 text-xs text-fg-secondary tabular-nums;
-}
-
 .ui-nav-groups .ui-accordion-item[data-open] {
 	@apply mb-2;
 }

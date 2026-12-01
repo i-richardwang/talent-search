@@ -1,5 +1,5 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { PencilLineIcon } from "lucide-react";
+import { PencilLineIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import type { ListMutation } from "#/lib/sourcing-list";
 import { loadChoices, loadLists, saveList } from "#/server/list-functions";
@@ -7,6 +7,7 @@ import { ActionIcon } from "./ui/action-icon";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Form } from "./ui/form";
+import { Icon } from "./ui/icon";
 import { Input, TextArea } from "./ui/input";
 import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { Popover } from "./ui/popover";
@@ -46,6 +47,9 @@ function ChoiceList({
 			<Input
 				aria-label={label}
 				placeholder={label}
+				prefix={
+					<Icon className="text-fg-tertiary" icon={SearchIcon} size={14} />
+				}
 				value={query}
 				onChange={(e) => setQuery(e.target.value)}
 			/>

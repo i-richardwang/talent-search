@@ -274,7 +274,6 @@ export function Person({
 					touches={touches}
 					files={
 						<>
-							{" "}
 							<PersonLists
 								currentTurnId={currentTurnId}
 								data={lists}

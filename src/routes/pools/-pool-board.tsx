@@ -147,9 +147,7 @@ export function PoolBoard({
 			target?.follow ||
 			target?.pendingOnly,
 	);
-	const uploadInHeader =
-		board.pools.length > 0 &&
-		(!empty || Boolean(q) || (target?.all && filtered));
+	const uploadInHeader = board.pools.length > 0 && (!empty || filtered);
 	const scope = JSON.stringify([
 		board.selected,
 		list.tab,

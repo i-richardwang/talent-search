@@ -24,7 +24,7 @@ import { LoadFailed, RecentItem } from "./recent-item";
 const GROUPS = ["recent"] as const;
 
 /**
- * 搜索入口和最近搜索在上方。人才池随账号权限显示，数据、标签和管理入口在底部。
+ * 顶区固定账号和核心工作区入口，中区独立滚动最近搜索，底部按底库目录和系统管理分组。
  * 还没有搜索记录时最近搜索这一组整个不画：首页那一栏有起步的例子。
  */
 export function NavContent() {
@@ -87,24 +87,34 @@ export function NavContent() {
 				contentClassName="flex min-h-full flex-col gap-px px-1 pb-2"
 				scrollFade
 			>
-				<Divider className="my-2" />
 				{(recent === null || recent.total > 0) && (
-					<NavGroups
-						onValueChange={(open) =>
-							control?.setPrefs({
-								folded: GROUPS.filter((key) => !open.includes(key)),
-							})
-						}
-						value={GROUPS.filter((key) => !folded.includes(key))}
-					>
-						<RecentGroup />
-					</NavGroups>
+					<>
+						<Divider className="my-2" />
+						<NavGroups
+							onValueChange={(open) =>
+								control?.setPrefs({
+									folded: GROUPS.filter((key) => !open.includes(key)),
+								})
+							}
+							value={GROUPS.filter((key) => !folded.includes(key))}
+						>
+							<RecentGroup />
+						</NavGroups>
+					</>
 				)}
 			</ScrollArea>
-			<div className="max-h-[45%] overflow-y-auto px-1 pb-2">
+			<div className="px-1">
 				<Divider className="my-2" />
+			</div>
+			<ScrollArea
+				className="max-h-[45%] shrink-0"
+				contentClassName="flex flex-col px-1 pb-2"
+				scrollFade
+			>
 				<nav aria-label="底库目录">
-					<p className="px-2 text-xs text-fg-tertiary">底库目录</p>
+					<p className="px-2 py-1 font-medium text-fg-tertiary text-xs">
+						底库目录
+					</p>
 					<NavItem
 						active={on("/data")}
 						icon={TableIcon}
@@ -123,7 +133,9 @@ export function NavContent() {
 				{user?.admin && (
 					<nav aria-label="系统管理">
 						<Divider className="my-2" />
-						<p className="px-2 text-xs text-fg-tertiary">系统管理</p>
+						<p className="px-2 py-1 font-medium text-fg-tertiary text-xs">
+							系统管理
+						</p>
 						<NavItem
 							active={on("/tasks")}
 							icon={ActivityIcon}
@@ -149,7 +161,7 @@ export function NavContent() {
 						</NavItem>
 					</nav>
 				)}
-			</div>
+			</ScrollArea>
 		</>
 	);
 }
