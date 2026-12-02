@@ -14,7 +14,6 @@ import {
 	loadPoolBoard,
 	poolOrganizations,
 	recordTouch,
-	reviewResume,
 	submitDecision,
 } from "#/server/talent-functions";
 import { useListPending } from "../-components/admin-page";
@@ -69,7 +68,6 @@ function Page() {
 		draftTouch: (person, text, today) =>
 			draftTouch({ data: { person, text, today } }),
 		recordTouch: (person, touch) => recordTouch({ data: { person, touch } }),
-		review: (id) => reviewResume({ data: id }),
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });
 			refreshAfterWrite();

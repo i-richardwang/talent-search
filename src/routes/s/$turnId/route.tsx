@@ -311,6 +311,12 @@ function Workbench() {
 					<SidePanel
 						conversation={conversation}
 						detail={open ? <Outlet /> : null}
+						onQuickFollowUp={
+							mode === "conversation" && understanding
+								? (text) => commit({ kind: "sentence", text }, { from: turnId })
+								: undefined
+						}
+						quickFollowUpDisabled={working && latest.spec === null}
 					/>
 				}
 				detailModal={

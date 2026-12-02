@@ -6,10 +6,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { pool } from "#/db";
-import type { Scope } from "#/db/snapshot";
+import { type Scope, withReadSnapshot } from "#/db/snapshot";
 import { AUDIT_VIEWS, type AuditView } from "#/lib/audit";
 import { EXPORT_MAX } from "#/lib/export";
 import { tableQuery } from "#/lib/paging";
+import { escapeLike } from "#/lib/sql";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
 import { validateCommit } from "#/search/commit-input";
 import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/search/keywords";
@@ -31,7 +32,7 @@ import {
 	type TaskPages,
 	tasksState,
 } from "./tasks";
-import { describeTerm, listTerms } from "./terms";
+import { describeTerm, listTerms, listTermTree } from "./terms";
 import {
 	createTurn,
 	deleteSearch,
@@ -373,3 +374,71 @@ export const loadListPerson = createServerFn({ method: "GET" })
 			personData(scope, personId, data.listId),
 		),
 	);
+
+/** 技能词典的层级树全量在用词，按当前账号范围计数。 */
+export const termTree = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.handler(({ context }) => listTermTree({ account: context.viewer.id }));
+
+/** 全局命令面板（⌘K）的实时快速检索：跨人员、寻访清单、人才池与最近搜索。 */
+export const quickLookup = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(z.object({ q: z.string().max(60).optional() }).optional())
+	.handler(({ context, data }) => {
+		const raw = (data?.q ?? "").trim();
+		const pattern = raw ? `%${escapeLike(raw)}%` : null;
+		const userId = context.viewer.id;
+		return withReadSnapshot({ account: userId }, async (c) => {
+			const [people, lists, pools, searches] = await Promise.all([
+				pattern
+					? c.query<{
+							personId: string;
+							name: string;
+							company: string;
+							title: string;
+							talentType: string;
+						}>(
+							`select person_id as "personId", name, coalesce(nullif(recent_company, ''), cur_dept) as company,
+ coalesce(nullif(cur_title, ''), recent_title) as title, talent_type as "talentType"
+ from person_card
+ where name ilike $1 or emp_id ilike $1 or recent_company ilike $1 or recent_title ilike $1
+ order by name, person_id limit 6`,
+							[pattern],
+						)
+					: Promise.resolve({ rows: [] }),
+				c.query<{ id: string; name: string; members: number }>(
+					`select l.id, l.name,
+ (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members
+ from sourcing_list l
+ where l.owner_id = $1 and ($2::text is null or l.name ilike $2 or l.brief ilike $2)
+ order by l.status asc, l.updated_at desc, l.id limit 5`,
+					[userId, pattern],
+				),
+				c.query<{ id: string; name: string; members: number }>(
+					`select p.id, p.name,
+ (select count(*)::int from pool_member m join person_card pc using (person_id) where m.pool_id = p.id) as members
+ from talent_pool p
+ where ($1::text is null or p.name ilike $1)
+ order by p.name limit 5`,
+					[pattern],
+				),
+				c.query<{ turnId: string; title: string; mode: string }>(
+					`select t.id as "turnId", coalesce(nullif(root.raw_text, ''), '搜索记录') as title,
+ case when root.raw_text <> '' then 'conversation' else 'keyword' end as mode
+ from search_turn t
+ join search_turn root on root.id = t.root_turn_id
+ where t.owner_id = $1
+   and not exists (select from search_turn child where child.parent_turn_id = t.id)
+   and ($2::text is null or root.raw_text ilike $2 or t.raw_text ilike $2)
+ order by t.created_at desc, t.id desc limit 6`,
+					[userId, pattern],
+				),
+			]);
+			return {
+				people: people.rows,
+				lists: lists.rows,
+				pools: pools.rows,
+				searches: searches.rows,
+			};
+		});
+	});

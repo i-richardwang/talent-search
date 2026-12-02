@@ -115,6 +115,32 @@ export function listTerms(
 	});
 }
 
+export type TermTreeItem = {
+	canonical: string;
+	parent: string | null;
+	aliases: string[];
+	people: number;
+	pending: boolean;
+};
+
+/** 技能词典层级树用的全量在用标准词，按人数降序，由前端按父子关系组树。 */
+export function listTermTree(scope: Scope): Promise<TermTreeItem[]> {
+	return withCorpusSnapshot(scope, async (store) => {
+		const { rows } = await store.execute<TermTreeItem>(sql`
+			with ${IN_USE}, ${headsOf(false)}, ${SPELLINGS}, ${QUEUED}
+			select
+				h.word as canonical,
+				h.parent,
+				coalesce(a.aliases, '{}') as aliases,
+				h.people,
+				h.word in (select head from queued) as pending
+			from heads h
+			left join (${aliasesOf(sql`select word from heads`)}) a on a.head = h.word
+			order by h.people desc, h.word`);
+		return rows;
+	});
+}
+
 /**
  * 一个词的详情，给标签页点开的那一层看。
  *

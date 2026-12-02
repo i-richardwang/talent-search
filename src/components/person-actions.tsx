@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ExternalLinkIcon, MoreHorizontalIcon } from "lucide-react";
+import { Maximize2Icon, MoreHorizontalIcon } from "lucide-react";
 import { useState } from "react";
 import type { PersonDetail } from "#/search/result";
 import type { ResumeSource } from "#/server/resume-files";
@@ -116,7 +116,7 @@ export function PersonActions({
 			)}
 			{linkToProfile && (
 				<ActionIcon
-					icon={ExternalLinkIcon}
+					icon={Maximize2Icon}
 					render={
 						<Link to="/p/$personId" params={{ personId: person.personId }} />
 					}

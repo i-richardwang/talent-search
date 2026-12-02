@@ -9,6 +9,7 @@ import {
 import { Button } from "#/components/ui/button";
 import { type NavPrefs, writeNavPrefs } from "../-lib/nav-prefs";
 import { AllRecentsDrawer } from "./all-recents";
+import { GlobalCommandMenu } from "./global-command";
 import { NavContent } from "./nav-content";
 import {
 	InDrawer,
@@ -26,12 +27,14 @@ import {
 export function AppShell({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [allRecents, setAllRecents] = useState(false);
+	const [commandOpen, setCommandOpen] = useState(false);
 	const docked = useNavDocked();
 	const { pathname } = useLocation();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 换屏就收起抽屉
 	useEffect(() => {
 		setOpen(false);
 		setAllRecents(false);
+		setCommandOpen(false);
 	}, [pathname]);
 
 	const { nav } = useLoaderData({ from: "__root__" });
@@ -52,6 +55,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 		setOpen(false);
 		setAllRecents(true);
 	}, []);
+	const openCommand = useCallback(() => {
+		setOpen(false);
+		setCommandOpen(true);
+	}, []);
 
 	useNavHotkey(toggle);
 
@@ -60,6 +67,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 			value={{
 				expanded: !prefs.collapsed,
 				openAllRecents,
+				openCommand,
 				openDrawer: () => setOpen(true),
 				prefs,
 				setPrefs,
@@ -95,6 +103,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</InDrawer>
 				</nav>
 			</AppNavDrawer>
+			<GlobalCommandMenu onOpenChange={setCommandOpen} open={commandOpen} />
 		</NavControlContext>
 	);
 }

@@ -223,19 +223,35 @@ export async function decideImport(
 
 export async function reviewImport(user: string, id: string) {
 	const review = await withReadSnapshot({ account: user }, async (c) => {
-		const { rows } = await c.query<ImportRow>(
-			`select t.*,${capturedDay} from resume_import t where id=$1 and status in ('review','failed')`,
+		const { rows } = await c.query<
+			ImportRow & {
+				filename: string;
+				message: string;
+				pool_name: string;
+			}
+		>(
+			`select t.*,${capturedDay},coalesce(p.name,'外部人才池') as pool_name from resume_import t
+ left join talent_pool p on p.id=t.pool_id
+ where t.id=$1 and t.status in ('review','failed')`,
 			[id],
 		);
 		const t = rows[0];
 		if (!t) throw new Error("找不到待核对的简历");
-		const candidates = t.draft
-			? await matches(c, t.draft, t.day, t.file_id)
-			: [];
+		const [candidates, queueResult] = await Promise.all([
+			t.draft ? matches(c, t.draft, t.day, t.file_id) : Promise.resolve([]),
+			c.query<{ id: string; filename: string }>(
+				"select id,filename from resume_import where status in ('review','failed') order by created_at desc,id",
+			),
+		]);
 		return {
+			id: t.id,
+			filename: t.filename,
+			poolName: t.pool_name,
+			message: t.message,
 			capturedOn: t.day,
 			draft: t.draft,
 			touch: t.touch,
+			queue: queueResult.rows,
 			candidates: candidates.map(
 				({ personId, name, school, education, jobs }) => ({
 					personId,

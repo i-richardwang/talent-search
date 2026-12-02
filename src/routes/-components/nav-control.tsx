@@ -39,6 +39,7 @@ interface NavControl {
 	prefs: NavPrefs;
 	setPrefs: (patch: Partial<NavPrefs>) => void;
 	openAllRecents: () => void;
+	openCommand: () => void;
 }
 
 export const NavControlContext = createContext<NavControl | null>(null);

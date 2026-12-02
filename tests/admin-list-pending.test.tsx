@@ -23,9 +23,6 @@ import { TermTable } from "#/routes/terms/-components/term-table";
 const ROOT = resolve(import.meta.dirname, "..");
 
 const NOOP_POOL_ACTIONS: PoolActions = {
-	review: async () => {
-		throw new Error("unused");
-	},
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
@@ -42,6 +39,7 @@ const POOLS = [
 		org_path: null,
 		created: "2026-10-01",
 		creator: "系统",
+		members: 1,
 	},
 	{
 		id: "second",
@@ -49,8 +47,11 @@ const POOLS = [
 		org_path: null,
 		created: "2026-10-01",
 		creator: "系统",
+		members: 0,
 	},
 ];
+
+const COUNTS = { totalMembers: 1, dueFollow: 1, pendingImports: 2 };
 
 async function renderAt(
 	path: string,
@@ -129,6 +130,7 @@ describe("isListPending", () => {
 
 describe("PoolBoard 等待态渲染", () => {
 	const emptyBoard = {
+		counts: { totalMembers: 0, dueFollow: 0, pendingImports: 0 },
 		pools: POOLS,
 		q: "",
 		selected: "external",
@@ -139,6 +141,7 @@ describe("PoolBoard 等待态渲染", () => {
 	};
 
 	const populatedBoard = {
+		counts: COUNTS,
 		pools: POOLS,
 		q: "",
 		selected: "external",
@@ -182,10 +185,10 @@ describe("PoolBoard 等待态渲染", () => {
 		assert.match(html, /href="[^"]*\/?\?pool=/);
 		assert.doesNotMatch(
 			html,
-			/登记联系|上传简历|我的导入记录|管理人才池|我跟进的/,
+			/登记联系|上传简历|导入与确认|待我跟进|管理人才池|我跟进的/,
 		);
 	});
-	test("全池待跟进视图显示范围、恢复入口、勾选与上传", async () => {
+	test("全池待跟进视图显示范围、勾选与上传", async () => {
 		const html = await renderAt("/pools", () => (
 			<PoolBoard
 				actions={NOOP_POOL_ACTIONS}
@@ -194,8 +197,7 @@ describe("PoolBoard 等待态渲染", () => {
 			/>
 		));
 		for (const label of [
-			"查看全部",
-			"今日到期或已逾期",
+			"待我跟进",
 			"选择林示例",
 			"上传简历",
 			"跟进进度",
@@ -260,7 +262,7 @@ describe("PoolBoard 等待态渲染", () => {
 		assert.equal(search.intent, undefined);
 		assert.equal(search.sort, undefined);
 	});
-	test("空态切 Tab 等待时不卸载空态，也不闪出旧 Tab 的表头和骨架行", async () => {
+	test("空态切换导入视图等待时不卸载空态，也不闪出旧表头和骨架行", async () => {
 		const html = await renderAt("/pools", () => (
 			<PoolBoard
 				actions={NOOP_POOL_ACTIONS}
@@ -278,10 +280,7 @@ describe("PoolBoard 等待态渲染", () => {
 			html,
 			/<button[^>]*\bdisabled=""[^>]*\baria-disabled="true"[^>]*>[\s\S]*?上传简历<\/button>/,
 		);
-		assert.match(
-			html,
-			/role="tab"[^>]*aria-selected="true"[^>]*>我的导入记录<\/button>/,
-		);
+		assert.match(html, /导入与确认/);
 	});
 
 	test("等待更新时保留表和分页，暂停动作，已加载的分页使用原池和原搜索词", async () => {
@@ -305,10 +304,6 @@ describe("PoolBoard 等待态渲染", () => {
 		assert.match(html, /林示例/);
 		assert.doesNotMatch(html, /ui-skeleton/);
 		assert.match(html, /<table[^>]*\binert=""/);
-		assert.match(
-			html,
-			/role="tab"[^>]*aria-selected="true"[^>]*>我的导入记录<\/button>/,
-		);
 		const pager =
 			html.match(/<nav aria-label="翻页"[^>]*>(.*?)<\/nav>/)?.[1] ?? "";
 		const next = pager.match(/<a [^>]*aria-label="下一页"[^>]*>/)?.[0] ?? "";
@@ -332,7 +327,7 @@ describe("PoolBoard 等待态渲染", () => {
 		}
 	});
 
-	test("目标地址省略池时，选择器立即切回可访问的默认池", async () => {
+	test("目标地址省略池时，主标题立即切回可访问的默认池", async () => {
 		const html = await renderAt("/pools", () => (
 			<PoolBoard
 				actions={NOOP_POOL_ACTIONS}
@@ -345,8 +340,7 @@ describe("PoolBoard 等待态渲染", () => {
 				target={poolSearch({})}
 			/>
 		));
-		assert.match(html, /外部人才池/);
-		assert.doesNotMatch(html, /合成目标人才池/);
+		assert.match(html, /<h1[^>]*>外部人才池<\/h1>/);
 	});
 
 	test("同表翻页期间保留原表与已加载的行", async () => {
@@ -374,6 +368,7 @@ describe("PoolBoard 等待态渲染", () => {
 		);
 
 		const importsBoard = {
+			counts: COUNTS,
 			pools: POOLS,
 			q: "",
 			selected: "external",
@@ -411,8 +406,9 @@ describe("PoolBoard 等待态渲染", () => {
 		);
 		assert.equal(
 			(importsHtml.match(/ui-button-variant-fill/g) ?? []).length,
-			3,
+			2,
 		);
+		assert.match(importsHtml, /href="[^"]*\/pools\/imports\/i1"/);
 
 		const searchEmptyHtml = await renderAt("/pools", () => (
 			<PoolBoard

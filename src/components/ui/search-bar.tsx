@@ -7,11 +7,9 @@ import { Icon } from "./icon";
 import { Input, type InputSize } from "./input";
 
 /*
- * 回车就搜，没有「搜索」按钮；清空同时搜一次空词。整页上按 mod+k 把焦点移进框里：
- * 一页只放一个 SearchBar。expandable 模式默认收起为搜索图标，点开或按快捷键展开。
+ * 回车就搜，没有「搜索」按钮；清空同时搜一次空词。
+ * expandable 模式默认收起为搜索图标，点开或按可选快捷键展开。
  */
-
-const HOTKEY = "mod+k";
 
 export function SearchBar({
 	value,
@@ -24,6 +22,7 @@ export function SearchBar({
 	loading,
 	size = "middle",
 	expandable = false,
+	hotkey,
 }: {
 	value: string;
 	onChange: (value: string) => void;
@@ -34,8 +33,10 @@ export function SearchBar({
 	disabled?: boolean;
 	loading?: boolean;
 	size?: InputSize;
-	/** 紧凑工具栏中默认收起为放大镜图标，点击或按快捷键平滑展开。 */
+	/** 紧凑工具栏中默认收起为放大镜图标，点击平滑展开。 */
 	expandable?: boolean;
+	/** 可选的聚焦快捷键（不传时不抢占全局 ⌘K 命令面板）。 */
+	hotkey?: string;
 }) {
 	const root = useRef<HTMLElement>(null);
 	const [expanded, setExpanded] = useState(false);
@@ -48,17 +49,17 @@ export function SearchBar({
 	}
 
 	const onKey = useEffectEvent((event: KeyboardEvent) => {
-		if (!matchesHotkey(event, HOTKEY)) return;
+		if (!hotkey || !matchesHotkey(event, hotkey)) return;
 		event.preventDefault();
 		if (expandable) setExpanded(true);
 		focusInput();
 	});
 
 	useEffect(() => {
-		if (disabled) return;
+		if (disabled || !hotkey) return;
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [disabled]);
+	}, [disabled, hotkey]);
 
 	if (expandable && !open) {
 		return (
@@ -73,7 +74,7 @@ export function SearchBar({
 				}}
 				size="small"
 				title={placeholder}
-				tooltipProps={{ hotkey: HOTKEY }}
+				tooltipProps={hotkey ? { hotkey } : undefined}
 			/>
 		);
 	}
@@ -138,11 +139,11 @@ export function SearchBar({
 								}}
 								size="small"
 							/>
-						) : !disabled && !expandable ? (
+						) : !disabled && !expandable && hotkey ? (
 							<Hotkey
 								className="ui-search-bar-short-key"
 								compact
-								keys={HOTKEY}
+								keys={hotkey}
 							/>
 						) : undefined
 					}

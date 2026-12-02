@@ -14,6 +14,7 @@ import { CheckboxPage } from "./components/checkbox";
 import { ChoiceMenuPage } from "./components/choice-menu";
 import { CodeBlockPage } from "./components/code-block";
 import { CollapsiblePage } from "./components/collapsible";
+import { CommandMenuPage } from "./components/command-menu";
 import { ContextMenuPage } from "./components/context-menu";
 import { CopyButtonPage } from "./components/copy-button";
 import { DescriptionsPage } from "./components/descriptions";
@@ -26,13 +27,16 @@ import { FilterButtonPage } from "./components/filter-button";
 import { FilterChipPage } from "./components/filter-chip";
 import { FilterPillsPage } from "./components/filter-pills";
 import { FlexPage } from "./components/flex";
+import { FloatingPanelPage } from "./components/floating-panel";
 import { FormPage } from "./components/form";
 import { GalleryPage } from "./components/gallery";
 import { GroupBlockPage } from "./components/group-block";
 import { GroupCardPage } from "./components/group-card";
 import { HotkeyPage } from "./components/hotkey";
 import { IconPage } from "./components/icon";
+import { InlineEditPage } from "./components/inline-edit";
 import { InputPage } from "./components/input";
+import { KanbanPage } from "./components/kanban";
 import { ListPage } from "./components/list";
 import { ModalPage } from "./components/modal";
 import { NavItemPage } from "./components/nav-item";
@@ -51,8 +55,10 @@ import { TagPage } from "./components/tag";
 import { TextPage } from "./components/text";
 import { TextLinkPage } from "./components/text-link";
 import { ToastPage } from "./components/toast";
+import { ToggleGroupPage } from "./components/toggle-group";
 import { ToolbarPage } from "./components/toolbar";
 import { TooltipPage } from "./components/tooltip";
+import { TreePage } from "./components/tree";
 import { UploadPage } from "./components/upload";
 import { ColorsPage } from "./foundations/colors";
 import { IconsPage } from "./foundations/icons";
@@ -107,6 +113,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/checkbox": CheckboxPage,
 	"components/radio": RadioPage,
 	"components/segmented": SegmentedPage,
+	"components/toggle-group": ToggleGroupPage,
 	"components/tabs": TabsPage,
 	"components/form": FormPage,
 	"components/table": TablePage,
@@ -144,6 +151,11 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/context-menu": ContextMenuPage,
 	"components/modal": ModalPage,
 	"components/drawer": DrawerPage,
+	"components/floating-panel": FloatingPanelPage,
+	"components/inline-edit": InlineEditPage,
+	"components/tree": TreePage,
+	"components/command-menu": CommandMenuPage,
+	"components/kanban": KanbanPage,
 	"patterns/query-input": QueryInputPage,
 	"patterns/conditions": ConditionsPage,
 	"patterns/picking": PickingPage,

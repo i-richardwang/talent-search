@@ -4,7 +4,7 @@ import {
 	notFound,
 	useRouter,
 } from "@tanstack/react-router";
-import { PlusIcon, RotateCwIcon } from "lucide-react";
+import { Columns2Icon, PlusIcon, RotateCwIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { PersonActions } from "#/components/person-actions";
 import { PersonCareer } from "#/components/person-career";
@@ -20,6 +20,7 @@ import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Tabs } from "#/components/ui/tabs";
+import { cn } from "#/lib/utils";
 import { dataPerson } from "#/server/functions";
 import { PageHeader } from "../-components/page-header";
 
@@ -48,13 +49,15 @@ export function PersonProfile({
 }: NonNullable<Awaited<ReturnType<typeof dataPerson>>>) {
 	const router = useRouter();
 	const { operate } = usePoolPermissions();
-	const [tab, setTab] = useState("career");
+	const [tab, setTab] = useState<"career" | "sources">("career");
+	const [split, setSplit] = useState(false);
 	const [editor, setEditor] = useState<TouchEditor>(null);
 	const touchHeading = useRef<HTMLHeadingElement>(null);
 	const external = person.talentType === "外部候选人";
 	const canRecord = external && operate;
 	const showSources = external || sources.length > 0;
 	const showTouches = external || touches.length > 0;
+	const isSplit = showSources && split;
 
 	function record() {
 		setEditor((current) => current ?? "new");
@@ -95,7 +98,12 @@ export function PersonProfile({
 			/>
 			<ScrollArea className="min-h-0 flex-1">
 				<main
-					className="mx-auto grid w-full max-w-admin grid-cols-1 gap-6 px-6 pt-6 pb-24 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_24rem]"
+					className={cn(
+						"mx-auto grid w-full grid-cols-1 gap-6 px-6 pt-6 pb-24 lg:items-start",
+						isSplit
+							? "max-w-[92rem] lg:grid-cols-[minmax(0,1fr)_21rem]"
+							: "max-w-admin lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]",
+					)}
 					id="main"
 					tabIndex={-1}
 				>
@@ -104,8 +112,14 @@ export function PersonProfile({
 							<PersonSummary
 								person={person}
 								resumePreview={
-									showSources && tab !== "sources"
-										? () => setTab("sources")
+									showSources && !isSplit && tab === "career"
+										? () => {
+												if (window.matchMedia("(min-width: 80rem)").matches) {
+													setSplit(true);
+												} else {
+													setTab("sources");
+												}
+											}
 										: "hidden"
 								}
 								sources={sources}
@@ -117,6 +131,17 @@ export function PersonProfile({
 							{showSources && (
 								<Tabs
 									activeKey={tab}
+									extra={
+										<Button
+											className="hidden xl:inline-flex"
+											icon={Columns2Icon}
+											onClick={() => setSplit((current) => !current)}
+											size="small"
+											type={isSplit ? "fill" : "text"}
+										>
+											{isSplit ? "退出对照" : "履历与原件对照"}
+										</Button>
+									}
 									items={[
 										{ key: "career", label: "履历" },
 										{
@@ -126,10 +151,27 @@ export function PersonProfile({
 												: "简历原件",
 										},
 									]}
-									onChange={setTab}
+									onChange={(next) => {
+										setSplit(false);
+										setTab(next === "sources" ? "sources" : "career");
+									}}
 								/>
 							)}
-							{showSources && tab === "sources" ? (
+							{isSplit ? (
+								<div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
+									<PersonCareer
+										hireDate={person.hireDate}
+										segments={segments}
+									/>
+									<div className="xl:sticky xl:top-6">
+										<ResumeSources
+											embedPreview
+											items={sources}
+											personId={person.personId}
+										/>
+									</div>
+								</div>
+							) : showSources && tab === "sources" ? (
 								<ResumeSources
 									embedPreview
 									items={sources}
@@ -213,16 +255,21 @@ function MissingProfile() {
 				tabIndex={-1}
 			>
 				<Empty
-					action={<Button render={<Link to="/" />}>返回首页</Button>}
-					description="档案可能已移除，或当前账号无权查看。"
-					title="找不到这份档案"
+					action={
+						<Button render={<Link to="/" />} type="primary">
+							回到搜索
+						</Button>
+					}
+					description="这条人员档案不存在，或当前账号无权查看。"
+					size="large"
+					title="没有找到这位成员"
 				/>
 			</main>
 		</>
 	);
 }
 
-function FailedProfile() {
+function FailedProfile({ reset }: { reset: () => void }) {
 	const router = useRouter();
 	return (
 		<>
@@ -234,12 +281,19 @@ function FailedProfile() {
 			>
 				<Empty
 					action={
-						<Button icon={RotateCwIcon} onClick={() => router.invalidate()}>
-							重新加载
+						<Button
+							icon={RotateCwIcon}
+							onClick={() => {
+								reset();
+								void router.invalidate();
+							}}
+						>
+							重试
 						</Button>
 					}
-					description="请稍后重试。"
-					title="未能打开档案"
+					description="请稍后重试，或返回上一页。"
+					size="large"
+					title="档案加载失败"
 				/>
 			</main>
 		</>

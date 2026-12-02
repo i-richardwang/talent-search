@@ -12,7 +12,7 @@ import { AccountTable } from "#/routes/accounts/-components/account-table";
 import { AuditTable } from "#/routes/audit/-components/audit-table";
 import { AuditPeopleDrawer } from "#/routes/audit/-components/people-drawer";
 import { PeopleTable } from "#/routes/data/-components/people-table";
-import { PoolBoard, type ReviewPayload } from "#/routes/pools/-pool-board";
+import { PoolBoard } from "#/routes/pools/-pool-board";
 import { poolSearch } from "#/routes/pools/-search";
 import { RunLogDrawer } from "#/routes/tasks/-components/run-log";
 import { TaskBoard } from "#/routes/tasks/-components/task-board";
@@ -267,6 +267,7 @@ const SAMPLE_POOLS = [
 		org_path: null,
 		created: "2026-10-01",
 		creator: "系统",
+		members: 2,
 	},
 	{
 		id: "tech-reserve",
@@ -274,6 +275,7 @@ const SAMPLE_POOLS = [
 		org_path: "示例科技>技术中心>搜索与推荐基础设施研发部",
 		created: "2026-11-12",
 		creator: "演示管理员",
+		members: 1,
 	},
 ];
 
@@ -326,57 +328,10 @@ const SAMPLE_POOL_IMPORTS = [
 	},
 ];
 
-const SAMPLE_REVIEW: ReviewPayload = {
-	capturedOn: "2026-11-28",
-	draft: {
-		name: "陈示例",
-		school: "示例理工大学",
-		education: "硕士",
-		contacts: {
-			phone: "13900000002",
-			email: "chen.sample@example.invalid",
-			wechat: "chen_sample",
-		},
-		experiences: [
-			{
-				company: "示例数据科技",
-				title: "高级推荐算法工程师",
-				start: "2022-06",
-				end: "至今",
-				description: "负责信息流召回与粗排模型迭代，搭建离线特征评估流水线。",
-			},
-			{
-				company: "示例互联网公司",
-				title: "算法工程师",
-				start: "2019-07",
-				end: "2022-05",
-				description: "参与搜索相关性排序与多目标优化。",
-			},
-		],
-	},
-	touch: {
-		touched: "2026-11-26",
-		intent: "开放可聊",
-		nextFollowUp: "2026-12-18",
-		notes: "猎头推荐，可约下周电话沟通。",
-	},
-	candidates: [
-		{
-			personId: "T0101",
-			name: "林示例",
-			school: "示例理工大学",
-			education: "硕士",
-			jobs: [
-				{
-					id: 1,
-					company: "示例数据科技",
-					title: "推荐算法工程师",
-					start: "2022-06",
-					end: null,
-				},
-			],
-		},
-	],
+const SAMPLE_POOL_COUNTS = {
+	totalMembers: SAMPLE_POOL_MEMBERS.length,
+	dueFollow: 1,
+	pendingImports: 2,
 };
 
 function Pools() {
@@ -408,6 +363,7 @@ function Pools() {
 	const board =
 		tab === "imports"
 			? {
+					counts: SAMPLE_POOL_COUNTS,
 					pools: SAMPLE_POOLS,
 					q,
 					selected,
@@ -418,6 +374,7 @@ function Pools() {
 					},
 				}
 			: {
+					counts: SAMPLE_POOL_COUNTS,
 					pools: SAMPLE_POOLS,
 					q,
 					selected,
@@ -429,7 +386,6 @@ function Pools() {
 	return (
 		<PoolBoard
 			actions={{
-				review: async () => SAMPLE_REVIEW,
 				decide: async () => {},
 				upload: async () => {},
 				draftTouch: async (_person, text, today) => ({
