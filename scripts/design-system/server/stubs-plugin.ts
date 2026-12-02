@@ -26,7 +26,15 @@ export function stubsPlugin(): Plugin {
 				),
 			].map(([, name]) => name);
 			const fixture = id.endsWith("/list-functions.ts")
-				? { file: "sourcing", names: ["loadChoices", "loadLists", "saveList"] }
+				? {
+						file: "sourcing",
+						names: [
+							"loadChoices",
+							"loadLists",
+							"loadListOrganizations",
+							"saveList",
+						],
+					}
 				: id.endsWith("/talent-functions.ts")
 					? {
 							file: "contacts",
@@ -36,6 +44,9 @@ export function stubsPlugin(): Plugin {
 								"reviseTouch",
 								"addMember",
 								"poolOptions",
+								"setPersonOwner",
+								"loadOwnerCandidates",
+								"loadOperationsOverview",
 							],
 						}
 					: null;

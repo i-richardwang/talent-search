@@ -1,5 +1,10 @@
 import { useRouter } from "@tanstack/react-router";
-import { CalendarClockIcon, PencilLineIcon, TrashIcon } from "lucide-react";
+import {
+	CalendarClockIcon,
+	PencilLineIcon,
+	TrashIcon,
+	TriangleAlertIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
@@ -12,13 +17,14 @@ import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { type Touch, type TouchIntent, touchSchema } from "#/ingestion/touch";
 import { localDate } from "#/lib/format";
-import type { PersonDetail } from "#/search/result";
+import type { PersonDetail, PersonOwnerSummary } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import {
 	draftTouch,
 	recordTouch,
 	reviseTouch,
 } from "#/server/talent-functions";
+import { isOwnedByOther } from "./person-owner";
 import { usePoolPermissions } from "./pool-permissions";
 import { emptyTouch, TouchFields } from "./touch-fields";
 import { TextArea } from "./ui/input";
@@ -43,6 +49,7 @@ export function touchIntentColor(intent?: string | null): TagColor | undefined {
 
 export function PersonTouches({
 	person,
+	owner,
 	items,
 	editor,
 	edit,
@@ -50,6 +57,7 @@ export function PersonTouches({
 	flat = false,
 }: {
 	person: PersonDetail["person"];
+	owner?: Pick<PersonOwnerSummary, "id" | "name">;
 	items: TouchEntry[];
 	editor: TouchEditor;
 	edit: (next: TouchEditor) => void;
@@ -64,6 +72,7 @@ export function PersonTouches({
 			{adding && (
 				<Block className="mb-1" padding={16} variant="filled">
 					<NewPersonTouch
+						owner={owner}
 						personId={person.personId}
 						onClose={() => edit(null)}
 					/>
@@ -109,9 +118,11 @@ export function PersonTouches({
 
 export function NewPersonTouch({
 	personId,
+	owner,
 	onClose,
 }: {
 	personId: string;
+	owner?: Pick<PersonOwnerSummary, "id" | "name">;
 	onClose: () => void;
 }) {
 	const router = useRouter();
@@ -121,6 +132,7 @@ export function NewPersonTouch({
 				draftTouch({ data: { person: personId, text, today } })
 			}
 			onCancel={onClose}
+			owner={owner}
 			save={async (touch) => {
 				await recordTouch({ data: { person: personId, touch } });
 				onClose();
@@ -133,11 +145,13 @@ export function NewPersonTouch({
 export function TouchForm({
 	draft,
 	initial,
+	owner,
 	onCancel,
 	save,
 }: {
 	draft?: (text: string, today: string) => Promise<Touch>;
 	initial?: Touch;
+	owner?: Pick<PersonOwnerSummary, "id" | "name">;
 	onCancel?: () => void;
 	save: (value: Touch) => Promise<void>;
 }) {
@@ -149,10 +163,20 @@ export function TouchForm({
 			},
 	);
 	const [busy, setBusy] = useState(false);
-	const { assist } = usePoolPermissions();
+	const { assist, viewerId } = usePoolPermissions();
 	const [memo, setMemo] = useState("");
 	const [mode, setMode] = useState<"memo" | "manual" | "confirm">("memo");
 	const draftFromMemo = assist && !initial ? draft : undefined;
+	const otherOwner = !initial && isOwnedByOther(owner, viewerId) ? owner : null;
+	const ownerNotice = otherOwner && (
+		<div
+			className="flex w-full items-center gap-1.5 rounded-sm bg-warning-fill-tertiary px-2.5 py-1.5 text-warning text-xs"
+			role="note"
+		>
+			<Icon className="shrink-0" icon={TriangleAlertIcon} size={13} />
+			<span>当前由 {otherOwner.name} 跟进，登记新联系不会自动变更跟进人</span>
+		</div>
+	);
 
 	const modes = draftFromMemo && mode !== "confirm" && (
 		<Segmented
@@ -170,6 +194,7 @@ export function TouchForm({
 	if (draftFromMemo && mode === "memo")
 		return (
 			<div className="flex flex-col items-start gap-3">
+				{ownerNotice}
 				{modes}
 				<TextArea
 					className="w-full"
@@ -225,6 +250,7 @@ export function TouchForm({
 				}
 			}}
 		>
+			{ownerNotice}
 			{modes}
 			{draftFromMemo && mode === "confirm" && (
 				<div className="flex items-center justify-between gap-2">

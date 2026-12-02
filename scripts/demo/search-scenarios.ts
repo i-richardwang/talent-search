@@ -1,3 +1,4 @@
+import type { ListVisibility, MemberStage } from "#/lib/sourcing-list";
 import type { TurnNotes } from "#/search/intent";
 import type { QueryCondition } from "#/search/query";
 import type { SearchSpec } from "#/search/spec";
@@ -276,12 +277,25 @@ export const searches: Search[] = [
 	},
 ];
 
+export const personOwners: {
+	person: string;
+	owner: "admin" | "hrbp_recruiter";
+}[] = [
+	// 周明远最近由 admin 跟进复试，由 admin 接管归属以便在共享清单中演示同事防撞单
+	{ person: "周明远", owner: "admin" },
+	// 梁景行为批量导入复捞人选，尚未登记联系，由 hrbp_recruiter 主动认领跟进
+	{ person: "梁景行", owner: "hrbp_recruiter" },
+];
+
 export const lists: {
 	owner: AccountKey;
 	name: string;
 	brief: string;
 	search?: string;
+	visibility?: ListVisibility;
+	orgPath?: string;
 	members: Record<string, string>;
+	stages?: Record<string, MemberStage>;
 	archived?: boolean;
 }[] = [
 	{
@@ -296,6 +310,37 @@ export const lists: {
 			E1008: "内部搜索算法专家，作为内部调配备选。",
 			E1003: "",
 		},
+		stages: {
+			周明远: "面试中",
+			沈清禾: "待联系",
+			顾延林: "沟通中",
+		},
+	},
+	{
+		owner: "hrbp_recruiter",
+		visibility: "org",
+		orgPath: "示例科技>技术中心",
+		name: "IBG 算法核心岗位联合寻访",
+		brief:
+			"技术中心大模型与推荐算法核心岗位联合寻访，跨 HRBP 与业务负责人协作推进全流程阶段。",
+		members: {
+			杜启明: "待评估多模态图文召回与排序深度。",
+			方叙白: "校招历史面评高分，HC 恢复后优先联系复捞。",
+			梁景行: "已确认年终奖后换工作窗口，同步推荐与推理融合岗位职责。",
+			周明远: "技术一面反馈优秀，待约技术中心负责人终面。",
+			E1008: "已确认内部活水转岗至大模型基础设施组。",
+			沈清禾: "预计年终奖发放后 3 月再启动下一轮沟通。",
+			E1003: "内部推荐算法骨干，作为平行评估备选。",
+		},
+		stages: {
+			杜启明: "待评估",
+			方叙白: "待联系",
+			梁景行: "沟通中",
+			周明远: "面试中",
+			E1008: "已转化",
+			沈清禾: "暂缓",
+			E1003: "待评估",
+		},
 	},
 	{
 		owner: "admin",
@@ -306,6 +351,10 @@ export const lists: {
 			许知遥: "带过商家运营团队，已约业务负责人交流。",
 			宋闻溪: "",
 			E1014: "",
+		},
+		stages: {
+			许知遥: "沟通中",
+			宋闻溪: "待联系",
 		},
 	},
 	{

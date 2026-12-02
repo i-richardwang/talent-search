@@ -1,7 +1,11 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
 import { localDate } from "#/lib/format";
 import { listQueryText, pageParam } from "#/lib/paging";
-import { LIST_SORT } from "#/lib/sourcing-list";
+import {
+	LIST_SORT,
+	MEMBER_STAGES,
+	type MemberStage,
+} from "#/lib/sourcing-list";
 import { followFilter, intentFilter } from "#/lib/talent-pool";
 import { loadListBoard } from "#/server/list-functions";
 import { useLocalDay } from "../../-lib/local-day";
@@ -12,11 +16,17 @@ export const Route = createFileRoute("/lists/$listId")({
 		const intent = intentFilter.safeParse(s.intent);
 		const follow = followFilter.safeParse(s.follow);
 		const sort = LIST_SORT.safeParse(s.sort);
+		const stage =
+			typeof s.stage === "string" &&
+			(MEMBER_STAGES as readonly string[]).includes(s.stage)
+				? (s.stage as MemberStage)
+				: undefined;
 		return {
 			q: listQueryText(s.q) || undefined,
 			page: pageParam(s.page),
 			type:
 				s.type === "在职员工" || s.type === "外部候选人" ? s.type : undefined,
+			stage,
 			intent: intent.success ? intent.data : undefined,
 			follow: follow.success ? follow.data : undefined,
 			sort: sort.success && sort.data !== "added" ? sort.data : undefined,
@@ -30,6 +40,7 @@ export const Route = createFileRoute("/lists/$listId")({
 		const filter = {
 			list: params.listId,
 			type: external ? deps.type : undefined,
+			stage: deps.stage,
 			intent: external && deps.type !== "在职员工" ? deps.intent : undefined,
 			follow: external && deps.type !== "在职员工" ? deps.follow : undefined,
 			sort: external ? deps.sort : undefined,

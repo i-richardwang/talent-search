@@ -5,20 +5,34 @@ import { Icon } from "#/components/ui/icon";
 import { Progress } from "#/components/ui/progress";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import { orgName } from "#/lib/org";
+import type { ListVisibility } from "#/lib/sourcing-list";
 
-type SourcingListCardData = {
+export type SourcingListCardData = {
 	id: string;
 	name: string;
 	description?: string | null;
 	members: number;
 	inProgress: number;
+	converted?: number;
 	dueFollow: number;
+	visibility?: ListVisibility;
+	orgPath?: string | null;
+	ownerName?: string;
+	isOwner?: boolean;
 	active?: boolean;
 };
 
-/** 首页与寻访清单页共用的项目卡片：统一展示名称、规模、推进进度条与待办热度。 */
+/** 首页与寻访清单页共用的项目卡片：统一展示名称、共享范围、规模、推进进度条与阶段统计。 */
 export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 	const active = list.active ?? true;
+	const converted = list.converted ?? 0;
+	const advanced = list.inProgress + converted;
+	const shared = list.visibility === "org";
+	const sharedOrg = list.orgPath ? orgName(list.orgPath) : "";
+	const hasCounts =
+		active && (list.dueFollow > 0 || list.inProgress > 0 || converted > 0);
+
 	return (
 		<Block
 			className="group justify-between"
@@ -27,7 +41,7 @@ export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 			padding={16}
 			variant="outlined"
 		>
-			<div className="flex flex-col gap-1">
+			<div className="flex flex-col gap-1.5">
 				<div className="flex items-start justify-between gap-2">
 					<span className="flex min-w-0 items-center gap-2">
 						<Icon
@@ -47,6 +61,18 @@ export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 						{list.members} 人
 					</span>
 				</div>
+				{shared && (
+					<div className="flex flex-wrap items-center gap-1.5 text-xs">
+						<Tag size="small" variant="filled">
+							{sharedOrg ? `组织共享 · ${sharedOrg}` : "组织共享"}
+						</Tag>
+						{list.ownerName && (
+							<Text size="xs" type="tertiary">
+								由 {list.ownerName} 创建
+							</Text>
+						)}
+					</div>
+				)}
 				{list.description && (
 					<p className="line-clamp-1 text-fg-secondary text-xs">
 						{list.description}
@@ -59,11 +85,11 @@ export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 					<Progress
 						aria-label={`${list.name}推进进度`}
 						max={Math.max(1, list.members)}
-						value={list.inProgress}
+						value={Math.min(advanced, Math.max(1, list.members))}
 					/>
 				)}
 				<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-					<div className="flex items-center gap-1.5 tabular-nums">
+					<div className="flex flex-wrap items-center gap-1.5 tabular-nums">
 						{active && list.dueFollow > 0 && (
 							<Tag color="warning" size="small">
 								{list.dueFollow} 待跟进
@@ -74,7 +100,12 @@ export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 								{list.inProgress} 推进中
 							</Tag>
 						)}
-						{(!active || (list.dueFollow === 0 && list.inProgress === 0)) && (
+						{active && converted > 0 && (
+							<Tag color="success" size="small">
+								{converted} 已转化
+							</Tag>
+						)}
+						{!hasCounts && (
 							<Text size="xs" type="tertiary">
 								{!active
 									? "已归档"

@@ -1,7 +1,11 @@
 import { ListChecksIcon, MessageSquareTextIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { dots } from "#/lib/format";
-import type { InterviewEntry, PersonDetail } from "#/search/result";
+import type {
+	InterviewEntry,
+	PersonDetail,
+	PersonOwnerSummary,
+} from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import type { ResumeSource } from "#/server/resume-files";
 import type { PersonListData } from "#/server/sourcing-lists";
@@ -22,6 +26,7 @@ import { Text } from "./ui/text";
 
 export function PersonSections({
 	person,
+	owner,
 	interviews = [],
 	touches,
 	sources,
@@ -32,6 +37,7 @@ export function PersonSections({
 	onRemoveCurrent,
 }: {
 	person: PersonDetail["person"];
+	owner?: PersonOwnerSummary;
 	interviews?: readonly InterviewEntry[];
 	touches: TouchEntry[];
 	sources: ResumeSource[];
@@ -175,6 +181,7 @@ export function PersonSections({
 			{(active === "touches" || editor !== null) && (
 				<div hidden={active !== "touches"}>
 					<PersonTouches
+						owner={owner}
 						person={person}
 						items={touches}
 						editor={operate && external ? editor : null}

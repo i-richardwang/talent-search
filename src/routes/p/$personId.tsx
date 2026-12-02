@@ -44,6 +44,7 @@ function PersonProfileRoute() {
 type PersonProfileProps = NonNullable<Awaited<ReturnType<typeof dataPerson>>>;
 export function PersonProfile({
 	person,
+	owner,
 	educations,
 	interviews,
 	segments,
@@ -114,6 +115,7 @@ export function PersonProfile({
 				title={null}
 				right={
 					<PersonActions
+						owner={owner}
 						person={person}
 						sources={sources}
 						onRecordTouch={record}
@@ -134,6 +136,7 @@ export function PersonProfile({
 					<div className="flex min-w-0 flex-col gap-5">
 						<div className="border-border-secondary border-b pb-5">
 							<PersonSummary
+								owner={owner}
 								person={person}
 								resumePreview={
 									hasResumeFiles && !isSplit && tab === "career"
@@ -258,6 +261,7 @@ export function PersonProfile({
 								</div>
 								<PersonTouches
 									flat
+									owner={owner}
 									person={person}
 									items={touches}
 									editor={canRecord ? editor : null}

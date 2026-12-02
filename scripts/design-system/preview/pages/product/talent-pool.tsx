@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { PersonActions } from "#/components/person-actions";
 import { PersonInterviews } from "#/components/person-interviews";
+import { PersonOwner } from "#/components/person-owner";
 import { PersonSections } from "#/components/person-sections";
 import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { TouchFields } from "#/components/touch-fields";
@@ -155,12 +156,20 @@ export const SAMPLE_PERSON_LISTS: PersonListData = {
 function DetailPlayground() {
 	const touches = useSampleTouches();
 	const person = SAMPLE_EXTERNAL_PERSON;
+	const owner = {
+		id: "sample-admin",
+		name: "演示管理员",
+		canClaim: false,
+		canTransfer: true,
+		canRelease: true,
+	};
 	return (
 		<Stage className="items-stretch">
 			<div className="mx-auto w-full max-w-lg">
 				<PageHeader
 					right={
 						<PersonActions
+							owner={owner}
 							person={person}
 							sources={SAMPLE_SOURCES}
 							linkToProfile
@@ -170,11 +179,13 @@ function DetailPlayground() {
 				/>
 				<div className="flex flex-col gap-4 px-4 pt-4">
 					<PersonSummary
+						owner={owner}
 						person={person}
 						sources={SAMPLE_SOURCES}
 						lists={SAMPLE_PERSON_LISTS}
 					/>
 					<PersonSections
+						owner={owner}
 						person={person}
 						interviews={SAMPLE_INTERVIEWS}
 						touches={touches}
@@ -226,6 +237,53 @@ export function TalentPoolPage() {
 						children: <DetailPlayground />,
 						id: "detail-blocks",
 						title: "人员档案",
+					},
+					{
+						children: (
+							<div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+								<Block padding={12} variant="outlined">
+									<PersonOwner
+										owner={{
+											id: null,
+											name: "",
+											canClaim: true,
+											canTransfer: true,
+											canRelease: false,
+										}}
+										personId="ext-sample-01"
+										viewerId="sample-admin"
+									/>
+								</Block>
+								<Block padding={12} variant="outlined">
+									<PersonOwner
+										owner={{
+											id: "sample-admin",
+											name: "演示管理员",
+											canClaim: false,
+											canTransfer: true,
+											canRelease: true,
+										}}
+										personId="ext-sample-01"
+										viewerId="sample-admin"
+									/>
+								</Block>
+								<Block padding={12} variant="outlined">
+									<PersonOwner
+										owner={{
+											id: "colleague-1",
+											name: "陈思琪（招聘HRBP）",
+											canClaim: true,
+											canTransfer: true,
+											canRelease: true,
+										}}
+										personId="ext-sample-01"
+										viewerId="sample-admin"
+									/>
+								</Block>
+							</div>
+						),
+						id: "person-owner",
+						title: "跟进归属与防撞单",
 					},
 					{
 						children: (

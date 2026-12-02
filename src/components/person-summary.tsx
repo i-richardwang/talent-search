@@ -2,12 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { EyeIcon, PlusIcon } from "lucide-react";
 import { dots, localDate } from "#/lib/format";
 import { overseasValue } from "#/search/dimensions";
-import type { PersonDetail } from "#/search/result";
+import type { PersonDetail, PersonOwnerSummary } from "#/search/result";
 import type { ResumeSource } from "#/server/resume-files";
 import type { PersonListData } from "#/server/sourcing-lists";
 import { AddToPool } from "./add-to-pool";
 import { PersonContacts } from "./person-contacts";
 import { PersonListMatches } from "./person-lists";
+import { PersonOwner } from "./person-owner";
 import { touchIntentColor } from "./person-touches";
 import { usePoolPermissions } from "./pool-permissions";
 import { resumeUrl } from "./resume-sources";
@@ -37,6 +38,7 @@ export function PersonIdentity({ person }: { person: PersonDetail["person"] }) {
 /** 人员名片：compact 供抽屉和搜索右栏使用，hero 供独立档案页顶部使用。 */
 export function PersonSummary({
 	person,
+	owner,
 	sources,
 	lists,
 	currentTurnIds,
@@ -44,6 +46,7 @@ export function PersonSummary({
 	resumePreview = "link",
 }: {
 	person: PersonDetail["person"];
+	owner?: PersonOwnerSummary;
 	sources: ResumeSource[];
 	lists?: PersonListData;
 	currentTurnIds?: readonly string[];
@@ -241,6 +244,7 @@ export function PersonSummary({
 								{previewResume}
 							</div>
 						)}
+						{owner && <PersonOwner owner={owner} personId={person.personId} />}
 					</Block>
 					{(person.pools.length > 0 || operate) && (
 						<div className="flex flex-wrap items-center gap-1.5">

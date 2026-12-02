@@ -12,13 +12,137 @@ import {
 import { FilterButton } from "#/components/ui/filter-button";
 import { Input } from "#/components/ui/input";
 import { Popover } from "#/components/ui/popover";
-import { Tag } from "#/components/ui/tag";
+import { Tag, type TagColor } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { TOUCH_INTENTS, type Touch, type TouchIntent } from "#/ingestion/touch";
+import { MEMBER_STAGES, type MemberStage } from "#/lib/sourcing-list";
 import type { FollowFilter, IntentFilter } from "#/lib/talent-pool";
 import { cn } from "#/lib/utils";
 import { recordTouch } from "#/server/talent-functions";
+
+export const MEMBER_STAGE_FILTER_OPTIONS: readonly (readonly [
+	MemberStage | "",
+	string,
+])[] = [["", "全部阶段"], ...MEMBER_STAGES.map((v) => [v, v] as const)];
+
+const MEMBER_STAGE_COLOR: Record<MemberStage, TagColor | undefined> = {
+	待评估: undefined,
+	待联系: "warning",
+	沟通中: "info",
+	面试中: "info",
+	已转化: "success",
+	暂缓: undefined,
+};
+
+const MEMBER_STAGE_DOT: Record<MemberStage, string> = {
+	待评估: "bg-fg-quaternary",
+	待联系: "bg-warning",
+	沟通中: "bg-info",
+	面试中: "bg-primary",
+	已转化: "bg-success",
+	暂缓: "bg-fg-quaternary",
+};
+
+/** 岗位推进阶段映射到系统语义色。 */
+export function memberStageColor(stage: MemberStage): TagColor | undefined {
+	return MEMBER_STAGE_COLOR[stage];
+}
+
+/** 岗位推进阶段在看板列头和漏斗中的圆点色。 */
+export function memberStageDotClass(stage: MemberStage): string {
+	return MEMBER_STAGE_DOT[stage];
+}
+
+/** 寻访清单成员推进阶段的行内快捷切换气泡。 */
+export function QuickStagePopover({
+	stage,
+	disabled = false,
+	onSelect,
+}: {
+	stage: MemberStage;
+	disabled?: boolean;
+	onSelect: (next: MemberStage) => Promise<void> | void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [saving, setSaving] = useState(false);
+
+	if (disabled) {
+		return (
+			<Tag color={memberStageColor(stage)} size="small" variant="filled">
+				{stage}
+			</Tag>
+		);
+	}
+
+	async function pick(next: MemberStage) {
+		if (next === stage) {
+			setOpen(false);
+			return;
+		}
+		setSaving(true);
+		try {
+			await onSelect(next);
+			setOpen(false);
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	return (
+		<Popover
+			className="w-56 p-3"
+			content={
+				<fieldset
+					className="m-0 flex flex-col gap-2.5 border-0 p-0"
+					onClick={(e) => e.stopPropagation()}
+					onKeyDown={(e) => e.stopPropagation()}
+				>
+					<Text size="xs" type="secondary" weight="medium">
+						切换推进阶段
+					</Text>
+					<div className="flex flex-wrap gap-1.5">
+						{MEMBER_STAGES.map((item) => {
+							const active = stage === item;
+							return (
+								<button
+									className="focus-ring cursor-pointer rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
+									disabled={saving}
+									key={item}
+									onClick={() => void pick(item)}
+									type="button"
+								>
+									<Tag
+										color={memberStageColor(item)}
+										size="small"
+										variant={active ? "outlined" : "filled"}
+									>
+										{item}
+									</Tag>
+								</button>
+							);
+						})}
+					</div>
+				</fieldset>
+			}
+			onOpenChange={setOpen}
+			open={open}
+			placement="bottomLeft"
+		>
+			<button
+				aria-label={`推进阶段：${stage}，点击切换`}
+				className="focus-ring inline-flex cursor-pointer items-center rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80"
+				onClick={(e) => e.stopPropagation()}
+				title="点击切换推进阶段"
+				type="button"
+			>
+				<Tag color={memberStageColor(stage)} size="small" variant="filled">
+					{stage}
+				</Tag>
+			</button>
+		</Popover>
+	);
+}
 
 export const INTENT_FILTER_OPTIONS: readonly (readonly [
 	IntentFilter | "",

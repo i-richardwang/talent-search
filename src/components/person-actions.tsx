@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Maximize2Icon, MoreHorizontalIcon } from "lucide-react";
 import { useState } from "react";
-import type { PersonDetail } from "#/search/result";
+import type { PersonDetail, PersonOwnerSummary } from "#/search/result";
 import type { ResumeSource } from "#/server/resume-files";
 import { AddToPool } from "./add-to-pool";
 import { copyProfileValue } from "./person-contacts";
@@ -24,11 +24,13 @@ import { Modal, ModalBody } from "./ui/modal";
 
 export function PersonActions({
 	person,
+	owner,
 	sources,
 	linkToProfile = false,
 	onRecordTouch,
 }: {
 	person: PersonDetail["person"];
+	owner?: PersonOwnerSummary;
 	sources: ResumeSource[];
 	linkToProfile?: boolean;
 	onRecordTouch?: () => void;
@@ -132,6 +134,7 @@ export function PersonActions({
 				>
 					<ModalBody>
 						<NewPersonTouch
+							owner={owner}
 							personId={person.personId}
 							onClose={() => setTouchOpen(false)}
 						/>

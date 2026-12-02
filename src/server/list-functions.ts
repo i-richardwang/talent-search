@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { listMutation, memberFilter } from "#/lib/sourcing-list";
+import { organizations } from "./accounts";
 import { authenticated } from "./auth-functions";
 import {
 	changeList,
@@ -45,3 +46,6 @@ export const exportMembers = createServerFn({ method: "POST" })
 	.handler(({ context, data }) =>
 		listExportRows(context.viewer.id, data.list, data),
 	);
+export const loadListOrganizations = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.handler(({ context }) => organizations(context.viewer.id));

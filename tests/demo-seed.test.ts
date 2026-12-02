@@ -349,7 +349,8 @@ const { explainCondition } = await import("#/server/explain");
 const { pendingResumeResponse, resumeResponse } = await import(
 	"#/server/resume-files"
 );
-const { homeLists, ownLists, personLists } = await import(
+const { operationsOverview } = await import("#/server/operations");
+const { homeLists, listBoard, listLists, personLists } = await import(
 	"#/server/sourcing-lists"
 );
 const { listPoolOptions, poolTodos } = await import("#/server/talent-pools");
@@ -432,7 +433,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		turns: 10,
 		files: 21,
 		imports: 21,
-		lists: 8,
+		lists: 9,
 		interviews: 5,
 		interviewRounds: 10,
 	};
@@ -485,7 +486,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			pools: [pub, tech],
 			todos: { follow: 2, imports: 1 },
 			access: "operate",
-			lists: 1,
+			lists: 2,
 		},
 		{
 			username: "biz_lead",
@@ -494,7 +495,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			pools: [pub, tech],
 			todos: null,
 			access: "read",
-			lists: 1,
+			lists: 2,
 		},
 		{
 			username: "coe_analyst",
@@ -503,7 +504,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			pools: [],
 			todos: null,
 			access: "none",
-			lists: 1,
+			lists: 2,
 		},
 	];
 	for (const expected of expectations) {
@@ -544,10 +545,41 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const recruiter = user("hrbp_recruiter").id;
 	const biz = user("biz_lead").id;
 	const coe = user("coe_analyst").id;
+	const adminLists = await listLists(admin);
 	assert.equal(
-		(await ownLists(admin)).filter((item) => item.status === "archived").length,
+		adminLists.filter((item) => item.status === "archived").length,
 		1,
 	);
+	const sharedList = adminLists.find(
+		(item) => item.name === "IBG 算法核心岗位联合寻访",
+	);
+	assert.ok(sharedList);
+	assert.equal(sharedList.visibility, "org");
+	assert.equal(sharedList.orgPath, "示例科技>技术中心");
+	assert.equal(sharedList.isOwner, false);
+	assert.equal(sharedList.members, 7);
+	assert.deepEqual(sharedList.stageCounts, {
+		待评估: 2,
+		待联系: 1,
+		沟通中: 1,
+		面试中: 1,
+		已转化: 1,
+		暂缓: 1,
+	});
+	const recruiterShared = (await listLists(recruiter)).find(
+		(item) => item.id === sharedList.id,
+	);
+	assert.equal(recruiterShared?.isOwner, true);
+	const coeSharedBoard = await listBoard(
+		coe,
+		sharedList.id,
+		{ q: "" },
+		1,
+		true,
+	);
+	assert.equal(coeSharedBoard?.list.isOwner, false);
+	assert.equal(coeSharedBoard?.funnel.total, 2);
+	assert.equal(coeSharedBoard?.funnel.external, 0);
 
 	const { rows: persons } = await pool.query<{
 		name: string;
@@ -561,6 +593,26 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const zhouId = person("周明远");
 	const zhou = await personData({ account: admin }, zhouId);
 	assert.ok(zhou);
+	assert.equal(zhou.owner.id, admin);
+	assert.equal(zhou.owner.name, "admin");
+	const zhouAsRecruiter = await personData({ account: recruiter }, zhouId);
+	assert.equal(zhouAsRecruiter?.owner.id, admin);
+	assert.equal(zhouAsRecruiter?.owner.canClaim, false);
+	const guAsAdmin = await personData({ account: admin }, person("顾延林"));
+	assert.equal(guAsAdmin?.owner.id, recruiter);
+	assert.equal(guAsAdmin?.owner.canClaim, true);
+	const fangAsRecruiter = await personData(
+		{ account: recruiter },
+		person("方叙白"),
+	);
+	assert.equal(fangAsRecruiter?.owner.id, null);
+	assert.equal(fangAsRecruiter?.owner.canClaim, true);
+	const adminOverview = await operationsOverview(admin);
+	assert.equal(adminOverview.outreach.assignedOwners, 15);
+	assert.equal(adminOverview.funnel.membershipsByStage.已转化, 1);
+	const coeOverview = await operationsOverview(coe);
+	assert.equal(coeOverview.coverage.externalPeople, 0);
+	assert.equal(coeOverview.outreach.assignedOwners, 0);
 	assert.equal(zhou.person.pools.length, 2);
 	const zhouTech = zhou.sources.filter((s) => s.pool === tech);
 	assert.equal(zhouTech.length, 2);

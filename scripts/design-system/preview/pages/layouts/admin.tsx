@@ -3,6 +3,7 @@ import {
 	useNavigate,
 	useRouterState,
 } from "@tanstack/react-router";
+import { TalentOperationsOverview } from "#/components/operations-overview";
 import { PersonRecord } from "#/components/person-drawer";
 import { ACCESS_ACTIONS, type AuditAction } from "#/lib/audit";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
@@ -120,6 +121,44 @@ function Tasks() {
 	);
 }
 
+const SAMPLE_OVERVIEW = {
+	coverage: {
+		totalPeople: 49,
+		employees: 29,
+		externalPeople: 20,
+		byRecruitment: { 社招: 13, 主动寻访: 4, 校招: 2, 实习: 1 },
+		withInterviews: 4,
+		withEvaluations: 3,
+	},
+	outreach: {
+		assignedOwners: 8,
+		contacted: 14,
+		dueFollow: 4,
+		byIntent: { 推进中: 3, 积极看机会: 4, 开放可聊: 5, 未触达: 6 },
+	},
+	funnel: {
+		activeLists: 4,
+		totalMemberships: 18,
+		totalUniquePeople: 12,
+		membershipsByStage: {
+			待评估: 6,
+			待联系: 4,
+			沟通中: 3,
+			面试中: 3,
+			已转化: 1,
+			暂缓: 1,
+		},
+		uniquePeopleByStage: {
+			待评估: 5,
+			待联系: 3,
+			沟通中: 3,
+			面试中: 2,
+			已转化: 1,
+			暂缓: 1,
+		},
+	},
+};
+
 /** 人员总库页：按姓名或工号找人。 */
 function Data() {
 	const { opened, page, q } = useListView();
@@ -130,6 +169,7 @@ function Data() {
 	const person = PEOPLE.find((e) => e.personId === opened);
 	return (
 		<AdminPage title="人员总库">
+			<TalentOperationsOverview overview={SAMPLE_OVERVIEW} />
 			<PeopleTable list={pageOfRows(found, page)} q={q} selected={opened} />
 			{person && (
 				<PersonRecord
@@ -298,13 +338,26 @@ const SAMPLE_POOL_MEMBERS = [
 		name: "周示例",
 		company: "示例出行",
 		title: "架构师",
-		ownerId: "demo-owner",
+		ownerId: "sample-admin",
 		ownerName: "演示管理员",
 		lastTouchedAt: "2026-11-26",
 		talentType: "外部候选人",
 		touchIntent: "积极看机会",
 		nextFollowUpAt: "2026-12-03",
 		latestNotes: "对平台工程方向兴趣高，已约下周初聊。",
+	},
+	{
+		personId: "T0103",
+		name: "陆示例",
+		company: "示例智能",
+		title: "大模型算法专家",
+		ownerId: "colleague-1",
+		ownerName: "陈思琪",
+		lastTouchedAt: "2026-11-24",
+		talentType: "外部候选人",
+		touchIntent: "推进中",
+		nextFollowUpAt: "2026-12-05",
+		latestNotes: "已约二面，重点考察推理加速落地。",
 	},
 ];
 
@@ -349,13 +402,19 @@ function Pools() {
 	const tab = search.tab ?? "members";
 	const { q } = search;
 	const needle = q.toLowerCase();
-	const members = needle
-		? SAMPLE_POOL_MEMBERS.filter((m) =>
-				[m.name, m.company, m.title, m.touchIntent, m.latestNotes].some((v) =>
-					v.toLowerCase().includes(needle),
-				),
-			)
-		: SAMPLE_POOL_MEMBERS;
+	const members = SAMPLE_POOL_MEMBERS.filter((m) => {
+		if (search.owner === "mine" && m.ownerId !== "sample-admin") return false;
+		if (search.owner === "unassigned" && m.ownerId !== null) return false;
+		if (!needle) return true;
+		return [
+			m.name,
+			m.company,
+			m.title,
+			m.ownerName,
+			m.touchIntent,
+			m.latestNotes,
+		].some((v) => v.toLowerCase().includes(needle));
+	});
 	const visibleImports = search.pendingOnly
 		? SAMPLE_POOL_IMPORTS.filter((t) => ["review", "failed"].includes(t.status))
 		: SAMPLE_POOL_IMPORTS;

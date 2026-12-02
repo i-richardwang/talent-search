@@ -131,6 +131,17 @@ const OWNER_FILTER_OPTIONS = [
 	{ value: "mine", label: "我跟进的" },
 ] as const;
 
+const OWNER_SELECT_OPTIONS: readonly (readonly [string, string])[] = [
+	["", "全部跟进人"],
+	["mine", "我负责的"],
+	["unassigned", "未分配"],
+];
+
+const READONLY_OWNER_SELECT_OPTIONS: readonly (readonly [string, string])[] = [
+	["", "全部跟进人"],
+	["unassigned", "未分配"],
+];
+
 const IMPORT_FILTER_OPTIONS = [
 	{ value: "all", label: "全部导入" },
 	{ value: "pending", label: "待确认" },
@@ -148,7 +159,13 @@ function showError(error: unknown) {
 }
 
 type PoolDialog =
-	| { kind: "contact"; person: string; name: string }
+	| {
+			kind: "contact";
+			person: string;
+			name: string;
+			ownerId: string | null;
+			ownerName: string;
+	  }
 	| { kind: "upload"; pool: PoolSummary }
 	| { kind: "settings"; pool: PoolSummary | undefined };
 
@@ -177,7 +194,8 @@ export function PoolBoard({
 	children?: ReactNode;
 }) {
 	const { user } = useLoaderData({ from: "__root__" });
-	const { operate } = usePoolPermissions();
+	const { operate, viewerId } = usePoolPermissions();
+	const currentUserId = viewerId ?? user?.id ?? null;
 	const router = useRouter();
 	const navigate = useNavigate({ from: "/pools" });
 	const { counts, list, q } = board;
@@ -192,7 +210,7 @@ export function PoolBoard({
 	const poolId = activePool?.id;
 	const page = target ? (target.page ?? 1) : list.table.page;
 	const query = target?.q ?? q;
-	const { mine, intent, follow, sort, pendingOnly } = target ?? {};
+	const { mine, owner, intent, follow, sort, pendingOnly } = target ?? {};
 	const isDueView =
 		activeTab === "members" && Boolean(mine && follow === "due");
 	const isAllMembersView = activeTab === "members" && !activePool && !isDueView;
@@ -203,7 +221,9 @@ export function PoolBoard({
 		`${poolId ?? ""}:${activeTab}`,
 	);
 	const empty = list.table.rows.length === 0;
-	const filtered = Boolean(q || mine || intent || follow || pendingOnly);
+	const filtered = Boolean(
+		q || mine || owner || intent || follow || pendingOnly,
+	);
 	const uploadInHeader = board.pools.length > 0 && (!empty || filtered);
 
 	const scope = useMemo(
@@ -213,12 +233,24 @@ export function PoolBoard({
 			page,
 			query,
 			mine,
+			owner,
 			intent,
 			follow,
 			sort,
 			pendingOnly,
 		}),
-		[poolId, activeTab, page, query, mine, intent, follow, sort, pendingOnly],
+		[
+			poolId,
+			activeTab,
+			page,
+			query,
+			mine,
+			owner,
+			intent,
+			follow,
+			sort,
+			pendingOnly,
+		],
 	);
 	const [selection, setSelection] = useState<{
 		scope: typeof scope;
@@ -259,6 +291,7 @@ export function PoolBoard({
 				? { pendingOnly }
 				: {
 						mine,
+						owner,
 						intent,
 						follow,
 						sort,
@@ -709,6 +742,18 @@ export function PoolBoard({
 										</>
 									)}
 									<SelectFilter
+										label="跟进人"
+										value={
+											owner === "mine" || owner === "unassigned" ? owner : ""
+										}
+										options={
+											operate
+												? OWNER_SELECT_OPTIONS
+												: READONLY_OWNER_SELECT_OPTIONS
+										}
+										change={(v) => filter({ owner: v || undefined })}
+									/>
+									<SelectFilter
 										label="求职状态"
 										value={intent ?? ""}
 										options={INTENT_FILTER_OPTIONS}
@@ -900,6 +945,7 @@ export function PoolBoard({
 														/>
 													</TableHead>
 													<TableHead>候选人</TableHead>
+													<TableHead>跟进人</TableHead>
 													<TableHead>求职状态</TableHead>
 													<TableHead>跟进进度</TableHead>
 													<TableHead>联系备注</TableHead>
@@ -967,6 +1013,36 @@ export function PoolBoard({
 																</div>
 															</TableCell>
 															<TableCell
+																cellLabel="跟进人"
+																className="whitespace-nowrap"
+															>
+																{m.talentType !== "外部候选人" ? (
+																	<span className="text-fg-tertiary">—</span>
+																) : m.ownerId &&
+																	currentUserId &&
+																	m.ownerId === currentUserId ? (
+																	<Tag
+																		color="info"
+																		size="small"
+																		variant="filled"
+																	>
+																		我负责
+																	</Tag>
+																) : m.ownerId ? (
+																	<Tag
+																		color="warning"
+																		size="small"
+																		variant="filled"
+																	>
+																		{m.ownerName}
+																	</Tag>
+																) : (
+																	<Text size="xs" type="tertiary">
+																		未分配
+																	</Text>
+																)}
+															</TableCell>
+															<TableCell
 																cellLabel="求职状态"
 																className="whitespace-nowrap"
 															>
@@ -981,6 +1057,8 @@ export function PoolBoard({
 																			kind: "contact",
 																			person: m.personId,
 																			name: m.name,
+																			ownerId: m.ownerId,
+																			ownerName: m.ownerName,
 																		})
 																	}
 																	onSaved={actions.refresh}
@@ -1023,6 +1101,8 @@ export function PoolBoard({
 																					kind: "contact",
 																					person: m.personId,
 																					name: m.name,
+																					ownerId: m.ownerId,
+																					ownerName: m.ownerName,
 																				});
 																			}}
 																			size="small"
@@ -1315,6 +1395,7 @@ export function PoolBoard({
 								actions.draftTouch(dialog.person, text, today)
 							}
 							onCancel={() => setDialog(null)}
+							owner={{ id: dialog.ownerId, name: dialog.ownerName }}
 							save={async (touch) => {
 								await actions.recordTouch(dialog.person, touch);
 								setDialog(null);

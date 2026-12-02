@@ -3,7 +3,7 @@ import { ROUND_HAS_EVALUATION } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
 import { emptyStageCounts, type MemberStage } from "#/lib/sourcing-list";
 
-type OperationsOverview = {
+export type OperationsOverview = {
 	coverage: {
 		totalPeople: number;
 		employees: number;
