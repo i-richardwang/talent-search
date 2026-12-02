@@ -1,10 +1,11 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
+import { phrasePlan } from "#/corpus/derive";
 import { currentTree, deriveStandard } from "#/corpus/derive-standard";
 import { prunePhrases } from "#/corpus/phrases";
-import { phrasesOf } from "#/corpus/route-texts";
 import { corpusTransaction } from "#/corpus/session";
 import { type Table, validate } from "#/corpus/vocabulary-rules";
+import { type Route, SHORT_ROUTES } from "#/db/schema";
 import {
 	adjudicateImport,
 	classifyImport,
@@ -218,20 +219,26 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	const { rows } = await c.query<{
 		id: number;
 		person_id: string;
+		kind: "internal" | "external";
+		unemployed: boolean;
 		company: string;
 		title: string;
 		description: string;
+		seq_l1: string;
+		seq_l2: string;
+		seq_l3: string;
 	}>(
-		"select id,person_id,company,title,description from experience where kind='external' and not unemployed",
+		"select id,person_id,kind,unemployed,company,title,description,seq_l1,seq_l2,seq_l3 from experience order by id",
 	);
 
-	// 公司内任职及待业段只有登记信息，保留同步生成的说法。
-	await c.query(
-		"update experience set derived_identity=$1 where kind='internal' or unemployed",
-		[standard.version],
-	);
-	const vocabularyWords = new Set<string>();
+	const batch: Parameters<typeof phrasePlan>[0] = [];
+	const inferred: [number, string, string][] = [];
 	for (const row of rows) {
+		if (row.kind !== "external" || row.unemployed) {
+			batch.push({ row, extraction: { status: "skipped" } });
+			inferred.push([row.id, "", ""]);
+			continue;
+		}
 		const rowKey = key(row.person_id, row.company, row.title);
 		const job = jobs.get(rowKey);
 		if (!job)
@@ -239,41 +246,52 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		jobs.delete(rowKey);
 		if (!tree.has(job.sequence.join(">")))
 			throw new Error(`合成简历序列不在目录中：${job.sequence.join(">")}`);
-		await c.query(
-			`update experience set derived_identity=$2,seq_inferred_l1=$3,seq_inferred_l2=$4
-			where id=$1`,
-			[row.id, standard.version, ...job.sequence],
-		);
-		await c.query("delete from experience_phrase where experience_id=$1", [
-			row.id,
-		]);
-		for (const p of phrasesOf(
-			{
-				kind: "external",
-				unemployed: false,
-				title: row.title,
-				description: row.description,
-				seqL1: "",
-				seqL2: "",
-				seqL3: "",
-			},
-			{ items: job.skills },
-		)) {
-			await c.query(
-				"insert into phrase(text) values ($1) on conflict(text_key) do nothing",
-				[p.text],
-			);
-			await c.query(
-				`insert into experience_phrase (experience_id,route,phrase_id,engagement)
-				select $1,$2,id,$4 from phrase where text_key=md5($3)`,
-				[row.id, p.route, p.text, p.engagement],
-			);
-			if (p.route === "skill") vocabularyWords.add(p.text);
-		}
+		batch.push({
+			row,
+			extraction: { status: "done", value: { items: job.skills } },
+		});
+		inferred.push([row.id, ...job.sequence]);
 	}
 	if (jobs.size > 0) throw new Error("部分合成经历未能写入解析结果");
+
+	const { texts, links } = phrasePlan(batch);
+	await c.query(
+		"insert into phrase(text) select * from unnest($1::text[]) on conflict(text_key) do nothing",
+		[texts],
+	);
+	await c.query(
+		"delete from experience_phrase where experience_id=any($1::int[])",
+		[rows.map((row) => row.id)],
+	);
+	await c.query(
+		`insert into experience_phrase (experience_id,route,phrase_id,engagement)
+		select l.experience_id,l.route,p.id,l.engagement
+		from unnest($1::int[],$2::text[],$3::text[],$4::text[])
+			as l(experience_id,route,text,engagement)
+		join phrase p on p.text_key=md5(l.text)
+		on conflict do nothing`,
+		[
+			links.map((link) => link.experienceId),
+			links.map((link) => link.route),
+			links.map((link) => link.text),
+			links.map((link) => link.engagement),
+		],
+	);
+	await c.query(
+		`update experience e
+		set seq_inferred_l1=r.l1,seq_inferred_l2=r.l2,derived_identity=$4
+		from unnest($1::int[],$2::text[],$3::text[]) as r(id,l1,l2)
+		where e.id=r.id`,
+		[
+			inferred.map(([id]) => id),
+			inferred.map(([, l1]) => l1),
+			inferred.map(([, , l2]) => l2),
+			standard.version,
+		],
+	);
 	await prunePhrases(c);
 
+	const shortRoutes: ReadonlySet<Route> = new Set(SHORT_ROUTES);
 	const terms: Table = new Map();
 	const reviewedAt = new Date();
 	const decision = (
@@ -281,10 +299,16 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		parent: string | null = null,
 		excluded = false,
 	) => ({ canonical, parent, excluded, aliasSentBack: false, reviewedAt });
-	for (const word of vocabularyWords) terms.set(word, decision(word));
+	for (const link of links)
+		if (shortRoutes.has(link.route)) terms.set(link.text, decision(link.text));
 	for (const [parent, children] of Object.entries(vocabulary.groups)) {
-		terms.set(parent, decision(parent));
-		for (const child of children) terms.set(child, decision(child, parent));
+		if (!terms.has(parent)) terms.set(parent, decision(parent));
+		for (const child of children) {
+			const existing = terms.get(child);
+			if (existing?.parent)
+				throw new Error(`词表归属重复配置：${child} -> ${parent}`);
+			terms.set(child, { ...(existing ?? decision(child)), parent });
+		}
 	}
 	for (const [alias, word] of Object.entries(vocabulary.aliases))
 		terms.set(alias, decision(word));
