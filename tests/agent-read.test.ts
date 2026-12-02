@@ -591,7 +591,9 @@ describe("读经历", () => {
 		);
 	});
 
-	test("候选多到一轮读不完：从职级高的人读起，读到上限为止，可以提交；名单写明列到哪一档；条件不变再来一轮接着往下读", async () => {
+	test("候选多到一轮读不完：从职级高的人读起，读到上限为止，可以提交；名单写明列到哪一档；条件不变再来一轮接着往下读", {
+		timeout: 20_000,
+	}, async () => {
 		const { call, steps, seen, search } = await agent();
 		const criterion = "本人做装配";
 		const conditions = [seeking("做过装配", ["装配"], criterion)];

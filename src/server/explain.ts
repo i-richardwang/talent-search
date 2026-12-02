@@ -410,6 +410,21 @@ function comparison(body: AnyNode, ctx: Ctx): Expr {
 		[left, right] = [right, left];
 		op = FLIP[op] ?? op;
 	}
+	if (["~~*", "~~", "!~~*", "!~~"].includes(op)) {
+		const [kind, body] = unwrap(left);
+		const args = body.args;
+		const blankFallback =
+			kind === "CoalesceExpr" &&
+			Array.isArray(args) &&
+			args.length === 2 &&
+			constOf(args[1], ctx) === "";
+		const col = columnOf(blankFallback ? args[0] : left, ctx);
+		const pattern = constOf(right, ctx);
+		if (!col || typeof pattern !== "string") return UNCLEAR;
+		const pieces = likeOf(pattern, op.startsWith("!"));
+		if (blankFallback) pieces.push(word("（空值按空文本匹配）"));
+		return fact(col, pieces);
+	}
 	const col = columnOf(left, ctx);
 	if (!col) return UNCLEAR;
 
@@ -428,12 +443,6 @@ function comparison(body: AnyNode, ctx: Ctx): Expr {
 		return pieces ? fact(ordinal, pieces) : UNCLEAR;
 	}
 
-	if (op === "~~*" || op === "~~" || op === "!~~*" || op === "!~~") {
-		const v = constOf(right, ctx);
-		return typeof v === "string"
-			? fact(col, likeOf(v, op.startsWith("!")))
-			: UNCLEAR;
-	}
 	if (op === "~" || op === "~*" || op === "!~" || op === "!~*") {
 		const v = constOf(right, ctx);
 		return typeof v === "string"

@@ -10,6 +10,13 @@
 import "@tanstack/react-start/server-only";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
+import { ROUND_HAS_EVALUATION } from "#/db/schema";
+import {
+	asReader,
+	authorizedPool,
+	lockPoolOperator,
+	provisionReader,
+} from "#/db/snapshot";
 import { contactKeys } from "#/identity/contacts";
 import { type Resume, sanitized } from "#/ingestion/resume";
 import { recordPeople } from "#/server/audit";
@@ -49,16 +56,22 @@ function topEducation(
 			(b.education_rank ?? 0) - (a.education_rank ?? 0) ||
 			(b.graduation_year ?? 0) - (a.graduation_year ?? 0),
 	)[0];
+	const compatible =
+		!best ||
+		(["school", "major", "education_level", "graduation_year"] as const).every(
+			(key) => !candidate[key] || !best[key] || candidate[key] === best[key],
+		);
+	const fallback = compatible ? candidate : undefined;
 	const education: RecruitingCandidate["education_level"] =
-		candidate.education_level || best?.education_level || "";
+		best?.education_level || fallback?.education_level || "";
 	return {
 		education,
 		educationRank: educationRank(education),
-		school: candidate.school || best?.school || "",
-		major: candidate.major || best?.major || "",
-		graduationYear: candidate.graduation_year ?? best?.graduation_year ?? null,
-		schoolTier: candidate.school_tier || best?.school_tier || "",
-		overseas: candidate.overseas_educated ?? best?.overseas_educated ?? null,
+		school: best?.school || fallback?.school || "",
+		major: best?.major || fallback?.major || "",
+		graduationYear: best?.graduation_year ?? fallback?.graduation_year ?? null,
+		schoolTier: best?.school_tier || fallback?.school_tier || "",
+		overseas: best?.overseas_educated ?? fallback?.overseas_educated ?? null,
 	};
 }
 
@@ -110,45 +123,36 @@ function buildParsed(
 async function resolvePersonId(
 	c: PoolClient,
 	candidate: RecruitingCandidate,
-	poolId: string,
+	actorId: string,
+	externalId: string,
 ): Promise<string | null> {
-	const byCandidateId = await c.query<{ person_id: string }>(
-		`select person_id from person_identity
-		 where kind = 'candidate_id' and value = $1
-		 order by (origin = $2) desc, person_id
-		 limit 1`,
-		[candidate.candidate_id, poolId],
+	const keys = [
+		...contactKeys(candidate),
+		{ kind: "candidate_id", value: externalId },
+	];
+	const { rows } = await asReader(c, actorId, () =>
+		c.query<{ person_id: string }>(
+			`select distinct person_id from unnest($1::text[], $2::text[]) as key(kind,value)
+			 join person_identity using(kind,value)`,
+			[keys.map((k) => k.kind), keys.map((k) => k.value)],
+		),
 	);
-	if (byCandidateId.rows[0]?.person_id) return byCandidateId.rows[0].person_id;
-
-	const hashes = contactKeys({
-		phone: candidate.phone,
-		email: candidate.email,
-	});
-	if (hashes.length === 0) return null;
-	const keys = hashes.map((h) => `${h.kind}:${h.value}`);
-	const byContacts = await c.query<{ person_id: string }>(
-		`select distinct person_id from person_identity
-		 where (kind || ':' || value) = any($1::text[])`,
-		[keys],
-	);
-	if (byContacts.rows.length === 1)
-		return byContacts.rows[0]?.person_id ?? null;
-	return null;
+	if (rows.length > 1)
+		throw new Error(
+			`候选人 ${candidate.candidate_id} 的编号与联系方式命中多个不同人员，身份冲突`,
+		);
+	return rows[0]?.person_id ?? null;
 }
 
 export async function importRecruitingBatch(
 	batch: RecruitingBatch,
 	options: RecruitingImportOptions,
 ): Promise<RecruitingImportSummary> {
+	const namespace = `${batch.source.replaceAll("%", "%25").replaceAll(":", "%3A")}:`;
 	const batchLabel = options.batchLabel?.trim() || "批量导入档案";
+	await provisionReader();
 	return corpusTransaction(async (c) => {
-		const actor = await c.query<{ id: string }>(
-			"select id from auth_user where id = $1 and banned is not true",
-			[options.actorId],
-		);
-		if (!actor.rowCount) throw new Error(`找不到操作账号：${options.actorId}`);
-
+		if (!batch.candidates.length) await lockPoolOperator(c, options.actorId);
 		const poolRows = (
 			await c.query<{ id: string; name: string }>(
 				"select id, name from talent_pool",
@@ -158,6 +162,14 @@ export async function importRecruitingBatch(
 		for (const row of poolRows) {
 			poolByKey.set(row.id, row.id);
 			poolByKey.set(row.name, row.id);
+		}
+
+		const authorized = new Set<string>();
+		for (const candidate of batch.candidates) {
+			const id = poolByKey.get(candidate.pool);
+			if (!id) throw new Error("找不到目标人才池");
+			if (!authorized.has(id)) await authorizedPool(c, options.actorId, id);
+			authorized.add(id);
 		}
 
 		const educationsByCand = new Map<string, RecruitingEducation[]>();
@@ -179,8 +191,8 @@ export async function importRecruitingBatch(
 			roundsByProcess.set(round.process_id, list);
 		}
 
-		const createdIds: string[] = [];
-		const updatedIds: string[] = [];
+		const createdIds = new Set<string>();
+		const updatedIds = new Set<string>();
 		const people = new Map<string, string>();
 		let experienceCount = 0;
 		let educationCount = 0;
@@ -195,7 +207,13 @@ export async function importRecruitingBatch(
 			const expList = experiencesByCand.get(candidate.candidate_id) ?? [];
 			const { resume, summary } = buildParsed(candidate, edList, expList);
 
-			const existingId = await resolvePersonId(c, candidate, poolId);
+			const externalId = namespace + candidate.candidate_id;
+			const existingId = await resolvePersonId(
+				c,
+				candidate,
+				options.actorId,
+				externalId,
+			);
 			const personId = existingId ?? randomUUID();
 			if (!existingId) {
 				await c.query(
@@ -213,53 +231,76 @@ export async function importRecruitingBatch(
 						summary.overseas,
 					],
 				);
-				createdIds.push(personId);
-			} else {
-				updatedIds.push(personId);
+				createdIds.add(personId);
 			}
 			people.set(candidate.candidate_id, personId);
 
-			const existingSource = await c.query<{ id: string }>(
+			const prior = (
+				await c.query<{ id: string; parsed: Resume }>(
+					`select id, parsed from profile_source where person_id=$1 and pool_id=$2 and captured_at <= $3::date
+				 order by captured_at desc, seq desc limit 1`,
+					[personId, poolId, batch.asOf],
+				)
+			).rows[0];
+			if (prior && !batch.hasExperiences)
+				resume.experiences = prior.parsed.experiences;
+			if (prior && !batch.hasEducations) {
+				resume.educations = prior.parsed.educations;
+				if (
+					resume.educations?.length ||
+					!(summary.school || summary.major || summary.education)
+				) {
+					const {
+						school,
+						major,
+						education,
+						graduationYear,
+						schoolTier,
+						overseas,
+					} = prior.parsed;
+					Object.assign(resume, {
+						school,
+						major,
+						education,
+						graduationYear,
+						schoolTier,
+						overseas,
+					});
+				}
+			}
+			const profile = await c.query<{ id: string }>(
+				`insert into profile_source(person_id, source_kind, pool_id, filename, created_by, captured_at, parsed, recruitment)
+				 values($1, 'recruiting_batch', $2, $3, $4, $5::date, $6, $7)
+				 on conflict (person_id, pool_id) where source_kind = 'recruiting_batch'
+				 do update set filename=excluded.filename, created_by=excluded.created_by,
+					captured_at=excluded.captured_at, parsed=excluded.parsed, recruitment=excluded.recruitment
+				 where profile_source.captured_at <= excluded.captured_at returning id`,
+				[
+					personId,
+					poolId,
+					batchLabel,
+					options.actorId,
+					batch.asOf,
+					resume,
+					candidate.recruitment,
+				],
+			);
+			const profileId = profile.rows[0]?.id;
+			if (!profileId) continue;
+			if (existingId) updatedIds.add(personId);
+
+			await c.query(
+				`insert into person_identity(person_id, kind, value, origin)
+				 values($1, 'candidate_id', $2, $3) on conflict do nothing`,
+				[personId, externalId, poolId],
+			);
+			const latest = await c.query<{ id: string }>(
 				`select id from profile_source
-				 where person_id = $1 and pool_id = $2 and source_kind = 'recruiting_batch'
-				 limit 1`,
+				 where person_id = $1 and pool_id = $2
+				 order by captured_at desc, seq desc limit 1`,
 				[personId, poolId],
 			);
-			let profileId: string;
-			if (existingSource.rows[0]?.id) {
-				profileId = existingSource.rows[0].id;
-				await c.query(
-					`update profile_source
-					 set parsed = $2, recruitment = $3, filename = $4, created_by = $5, captured_at = $6::date
-					 where id = $1`,
-					[
-						profileId,
-						resume,
-						candidate.recruitment,
-						batchLabel,
-						options.actorId,
-						batch.asOf,
-					],
-				);
-			} else {
-				const inserted = await c.query<{ id: string }>(
-					`insert into profile_source(person_id, source_kind, pool_id, resume_file_id, filename, created_by, captured_at, parsed, recruitment)
-					 values($1, 'recruiting_batch', $2, null, $3, $4, $5::date, $6, $7)
-					 returning id`,
-					[
-						personId,
-						poolId,
-						batchLabel,
-						options.actorId,
-						batch.asOf,
-						resume,
-						candidate.recruitment,
-					],
-				);
-				const createdProfileId = inserted.rows[0]?.id;
-				if (!createdProfileId) throw new Error("未创建批量导入资料");
-				profileId = createdProfileId;
-			}
+			if (latest.rows[0]?.id !== profileId) continue;
 
 			const existingMember = (
 				await c.query<{ contacts: Resume["contacts"] }>(
@@ -283,11 +324,6 @@ export async function importRecruitingBatch(
 				"delete from person_identity where person_id = $1 and origin = $2 and kind in ('phone', 'email')",
 				[personId, poolId],
 			);
-			await c.query(
-				`insert into person_identity(person_id, kind, value, origin)
-				 values($1, 'candidate_id', $2, $3) on conflict do nothing`,
-				[personId, candidate.candidate_id, poolId],
-			);
 			for (const h of contactKeys(contacts)) {
 				await c.query(
 					`insert into person_identity(person_id, kind, value, origin)
@@ -296,67 +332,40 @@ export async function importRecruitingBatch(
 				);
 			}
 
-			const latest = await c.query<{ id: string }>(
-				`select id from profile_source
-				 where person_id = $1 and pool_id = $2
-				 order by captured_at desc, seq desc limit 1`,
-				[personId, poolId],
-			);
-			if (latest.rows[0]?.id !== profileId) continue;
-
-			await c.query(
-				"delete from person_education where person_id = $1 and origin = $2",
-				[personId, poolId],
-			);
-			const edRows =
-				edList.length > 0
-					? edList.map((ed) => ({
-							school: ed.school,
-							major: ed.major,
-							educationLevel: ed.education_level,
-							educationRank: ed.education_rank,
-							schoolTier: ed.school_tier,
-							overseasEducated: ed.overseas_educated,
-							startDate: ed.start_date,
-							endDate: ed.end_date,
-							graduationYear: ed.graduation_year,
-						}))
-					: summary.school || summary.major || summary.education
-						? [
-								{
-									school: summary.school,
-									major: summary.major,
-									educationLevel: summary.education,
-									educationRank: summary.educationRank,
-									schoolTier: summary.schoolTier,
-									overseasEducated: summary.overseas,
-									startDate: null,
-									endDate: null,
-									graduationYear: summary.graduationYear,
-								},
-							]
-						: [];
-			for (const ed of edRows) {
+			if (batch.hasEducations) {
 				await c.query(
-					`insert into person_education(person_id, origin, school, major, education_level, education_rank, school_tier, overseas_educated, start_date, end_date, graduation_year)
-					 values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-					[
-						personId,
-						poolId,
-						ed.school,
-						ed.major,
-						ed.educationLevel,
-						ed.educationRank,
-						ed.schoolTier,
-						ed.overseasEducated,
-						ed.startDate,
-						ed.endDate,
-						ed.graduationYear,
-					],
+					"delete from person_education where person_id = $1 and origin = $2",
+					[personId, poolId],
 				);
-				educationCount++;
+				for (const ed of edList) {
+					await c.query(
+						`insert into person_education(person_id, origin, school, major, education_level, education_rank, school_tier, overseas_educated, start_date, end_date, graduation_year)
+					 values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+						[
+							personId,
+							poolId,
+							ed.school,
+							ed.major,
+							ed.education_level,
+							ed.education_rank,
+							ed.school_tier,
+							ed.overseas_educated,
+							ed.start_date,
+							ed.end_date,
+							ed.graduation_year,
+						],
+					);
+					educationCount++;
+				}
 			}
-
+			if (!batch.hasExperiences) {
+				if (prior && prior.id !== profileId)
+					await c.query(
+						"update profile_experience set profile_id=$1 where profile_id=$2",
+						[profileId, prior.id],
+					);
+				continue;
+			}
 			await c.query(
 				`delete from profile_experience pe using profile_source s
 				 where pe.profile_id = s.id and s.person_id = $1 and s.pool_id = $2`,
@@ -434,9 +443,9 @@ export async function importRecruitingBatch(
 				`insert into interview_process(
 					person_id, external_id, recruitment, job_title, job_seq_l1, job_seq_l2,
 					target_level, applied_at, ended_at, outcome, outcome_reason,
-					overall_score, evaluation_missing
+					overall_score, evaluation_missing, captured_at
 				)
-				values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+				values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::date)
 				on conflict(person_id, external_id) do update set
 					recruitment = excluded.recruitment,
 					job_title = excluded.job_title,
@@ -448,11 +457,14 @@ export async function importRecruitingBatch(
 					outcome = excluded.outcome,
 					outcome_reason = excluded.outcome_reason,
 					overall_score = excluded.overall_score,
-					evaluation_missing = excluded.evaluation_missing
+					captured_at = excluded.captured_at,
+					evaluation_missing = excluded.evaluation_missing and ($15 or $16 or not exists (
+						select from interview_round ir where ir.process_id = interview_process.id and (${ROUND_HAS_EVALUATION})))
+				where interview_process.captured_at is null or interview_process.captured_at <= excluded.captured_at
 				returning id`,
 				[
 					personId,
-					interview.process_id,
+					namespace + interview.process_id,
 					interview.recruitment,
 					interview.job_title,
 					interview.job_seq_l1,
@@ -464,11 +476,16 @@ export async function importRecruitingBatch(
 					interview.outcome_reason,
 					interview.overall_score,
 					interview.evaluation_missing,
+					batch.asOf,
+					batch.hasInterviewRounds,
+					interview.explicitMissing,
 				],
 			);
 			const processRowId = upserted.rows[0]?.id;
-			if (!processRowId) throw new Error("未保存历史面试流程");
+			if (!processRowId) continue;
+			if (!createdIds.has(personId)) updatedIds.add(personId);
 			interviewCount++;
+			if (!batch.hasInterviewRounds) continue;
 
 			await c.query("delete from interview_round where process_id = $1", [
 				processRowId,
@@ -502,25 +519,26 @@ export async function importRecruitingBatch(
 			}
 		}
 
-		await prunePhrases(c);
-		if (createdIds.length > 0) {
+		if (batch.hasExperiences && (createdIds.size || updatedIds.size))
+			await prunePhrases(c);
+		if (createdIds.size > 0) {
 			await recordPeople(c, {
 				action: "talent-add",
 				userId: options.actorId,
-				personIds: [...new Set(createdIds)],
+				personIds: [...createdIds],
 			});
 		}
-		if (updatedIds.length > 0) {
+		if (updatedIds.size > 0) {
 			await recordPeople(c, {
 				action: "talent-link",
 				userId: options.actorId,
-				personIds: [...new Set(updatedIds)],
+				personIds: [...updatedIds],
 			});
 		}
 
 		return {
-			created: createdIds.length,
-			updated: updatedIds.length,
+			created: createdIds.size,
+			updated: updatedIds.size,
 			experiences: experienceCount,
 			educations: educationCount,
 			interviews: interviewCount,

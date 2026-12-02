@@ -37,12 +37,13 @@ export function interviewOutcomeColor(
 
 function hasRoundEvaluation(round: InterviewRoundEntry): boolean {
 	return Boolean(
-		round.comment ||
-			round.strengths ||
-			round.weaknesses ||
-			round.risks ||
-			round.roundScore ||
-			(round.dimensionScores && Object.keys(round.dimensionScores).length > 0),
+		round.comment?.trim() ||
+			round.strengths?.trim() ||
+			round.weaknesses?.trim() ||
+			round.risks?.trim() ||
+			round.roundScore?.trim() ||
+			(round.dimensionScores &&
+				Object.values(round.dimensionScores).some((v) => String(v).trim())),
 	);
 }
 
@@ -83,8 +84,8 @@ export function PersonInterviews({
 function InterviewProcessCard({ process }: { process: InterviewEntry }) {
 	const seq = dots(process.jobSeqL1, process.jobSeqL2);
 	const span = dateRange(process.appliedAt, process.endedAt);
-	const showMissing =
-		process.evaluationMissing && !process.rounds.some(hasRoundEvaluation);
+	const hasEvaluation =
+		process.overallScore?.trim() || process.rounds.some(hasRoundEvaluation);
 
 	return (
 		<Block as="article" gap={12} padding={16} variant="outlined">
@@ -130,10 +131,12 @@ function InterviewProcessCard({ process }: { process: InterviewEntry }) {
 				</Text>
 			)}
 
-			{showMissing && (
+			{process.evaluationMissing && (
 				<Block padding={12} variant="filled">
 					<Text size="xs" type="tertiary">
-						暂无历史面试评价（未采集或当时未面试）
+						{hasEvaluation
+							? "部分评价缺失"
+							: "暂无历史面试评价（未采集或当时未面试）"}
 					</Text>
 				</Block>
 			)}
@@ -151,7 +154,7 @@ function InterviewProcessCard({ process }: { process: InterviewEntry }) {
 
 function InterviewRoundItem({ round }: { round: InterviewRoundEntry }) {
 	const dimensions = round.dimensionScores
-		? Object.entries(round.dimensionScores)
+		? Object.entries(round.dimensionScores).filter(([, v]) => String(v).trim())
 		: [];
 	const title = round.roundName || `第 ${round.roundNo} 轮`;
 

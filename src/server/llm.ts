@@ -186,7 +186,7 @@ from 决定这条在问什么：
   的段上，一段只有其一。名字按包含匹配：e.company ilike :c，params 里写 "%名字%"。
 - 实习、独立科研/校园/开源项目在 experience.experience_type 上标明（work 全职工作、internship 实习、project 项目经历）。
   实习、兼职、项目不表示没有亲自做过这件事；只有 HR 明确限定了经历类型才筛它，没提到就不添加，
-  也不在 criterion 里自行排除。「实习不算」是对那一条的限定：在那一条的 where 里加 e.experience_type <> 'internship' and e.title not ilike :t。
+  也不在 criterion 里自行排除。「实习不算」是对那一条的限定：在那一条的 where 里加 e.experience_type <> 'internship' and coalesce(e.title, '') not ilike :t。
 - minMonths 是满足这条的段累计的月数，三年以上就是 36。只说一段要多长时写 e.months >= 36。
 
 人的条件：
@@ -212,7 +212,7 @@ from 决定这条在问什么：
 
 历史面试评价（interview、interview_round）：
 - 历史面试评价只作人的筛选或加分条件，不合并为统一排名分，也不参与经历相关性排序。
-- 查历史面试流程在人的条件里写 exists (select 1 from interview iv where iv.person_id = p.person_id and ...)；需要看单轮评语、优势、不足或风险点时查 interview_round（可关联 ir.person_id = p.person_id，或和 interview 用 ir.process_id = iv.id 联合约束）。
+- 查历史面试流程在人的条件里写 exists (select 1 from interview iv where iv.person_id = p.person_id and ...)；需要看单轮评语、优势、不足或风险点时查 interview_round（单独查轮次时关联 ir.person_id = p.person_id）。流程与轮次须同时匹配时，把轮次嵌在同一次流程里：exists (select 1 from interview iv where iv.person_id = p.person_id and iv.outcome = :outcome and exists (select 1 from interview_round ir where ir.process_id = iv.id and ir.risks ilike :risk))。
 - 历史面试否定条件需同时要求有历史面试记录：exists (select 1 from interview iv where iv.person_id = p.person_id) and not exists (select 1 from interview iv where iv.person_id = p.person_id and ...)。
 - 历史面试未通过不代表不适合新岗位，仅在 HR 明确要求时才按历史面评筛选或排除，不要自行排除历史未通过的人。
 
@@ -314,7 +314,7 @@ ${catalogText()}
 
 例二。当前的条件：[]。这句话：外部在大厂做过三年以上增长，实习不算
 {"conditions": [
-  {"label": "外部在头部大厂做增长，累计三年以上，实习不算", "mode": "must", "from": "experience", "seek": {"criterion": "本人负责用户增长：拉新、获客、激活、留存、裂变这类让用户规模变大的工作都算。泛泛的运营、销售业绩的增长、只做投放素材的不算。", "patterns": ["用户增长", "增长(运营|策略|产品|黑客)", "拉新", "获客", "留存", "growth"]}, "where": "e.kind = 'external' and e.company_tag = :tag and e.title not ilike :t", "params": {"tag": "头部大厂", "t": "%实习%"}, "minMonths": 36}],
+  {"label": "外部在头部大厂做增长，累计三年以上，实习不算", "mode": "must", "from": "experience", "seek": {"criterion": "本人负责用户增长：拉新、获客、激活、留存、裂变这类让用户规模变大的工作都算。泛泛的运营、销售业绩的增长、只做投放素材的不算。", "patterns": ["用户增长", "增长(运营|策略|产品|黑客)", "拉新", "获客", "留存", "growth"]}, "where": "e.kind = 'external' and e.company_tag = :tag and e.experience_type <> 'internship' and coalesce(e.title, '') not ilike :t", "params": {"tag": "头部大厂", "t": "%实习%"}, "minMonths": 36}],
  "note": null}
 
 例三。当前的条件：[]。这句话：在甲辰科技做过推荐系统的，只算在甲辰那段

@@ -780,6 +780,15 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		}
 		const result = await execute(query, turn.root_turn_id);
 		assert.ok(result.total > 0, turn.id);
+		if (
+			["demo-search-campus-ai", "demo-search-interview-recall"].includes(
+				turn.id,
+			)
+		)
+			assert.deepEqual(
+				new Set(result.results.map((r) => r.person.name)),
+				new Set(expectedSearch.get(turn.id)),
+			);
 		for (const name of expectedSearch.get(turn.id) ?? [])
 			assert.ok(
 				result.results.some((r) => r.person.name === name),

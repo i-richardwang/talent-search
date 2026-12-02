@@ -53,12 +53,12 @@ const CONTACT_FIELD =
 	/(?:微信(?:号)?|微讯|we\s*chat(?:\s+id)?|wx(?:id)?|vx|电子邮箱|手机号|联系电话|e-?mail|电话|联系方式)[ \t]*[:=][ \t]*[^\r\n,。;]+/gi;
 const WECHAT_HANDLE =
 	/(?:微信(?:号)?|微讯|we[ \t]*chat(?:[ \t]+id)?|\bwx(?:id)?\b|\bvx\b)[ \t]*(?:为|是)?[ \t]*[a-z\d][\w.-]*/gi;
-function clean(text: string, contacts: Contacts) {
+export function cleanContactText(text: string, contacts?: Contacts) {
 	let result = text
 		.normalize("NFKC")
 		.replace(CONTACT_FIELD, "")
 		.replace(WECHAT_HANDLE, "");
-	for (const raw of Object.values(contacts)) {
+	for (const raw of contacts ? Object.values(contacts) : []) {
 		const value = raw.normalize("NFKC").trim();
 		if (value)
 			result = result.replaceAll(
@@ -73,9 +73,9 @@ export function sanitized(r: Resume): Resume {
 		...r,
 		experiences: r.experiences.map((e) => ({
 			...e,
-			company: clean(e.company, r.contacts),
-			title: clean(e.title, r.contacts),
-			description: clean(e.description, r.contacts),
+			company: cleanContactText(e.company, r.contacts),
+			title: cleanContactText(e.title, r.contacts),
+			description: cleanContactText(e.description, r.contacts),
 		})),
 	};
 }

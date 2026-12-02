@@ -138,6 +138,7 @@ export async function publishDemoCorpus(
 
 	const batch = recruitingBatch(
 		{
+			source: "demo-ats",
 			candidates: batchCandidates.map((c) => {
 				const top = c.educations[0];
 				const contact = contacts(c.number);

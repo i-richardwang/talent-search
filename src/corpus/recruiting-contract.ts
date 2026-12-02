@@ -3,10 +3,12 @@
  *
  * 基础三表（`candidates`、`educations`、`experiences`）以 `candidate_id` 关联，
  * 可选的历史面试两表（`interviews`、`interview_rounds`）以 `candidate_id` 与 `process_id` 关联，
- * 导入管线在 `person_identity` 中以 `kind = 'candidate_id'` 保留该外部标识，
+ * 导入管线在 `person_identity` 中按来源保存候选人编号，
  * 实现幂等重跑、保留多次投递历史并严格丢弃面试官身份字段。
  */
 
+import { contactKeys } from "#/identity/contacts";
+import { cleanContactText } from "#/ingestion/resume";
 import { durationMonths } from "#/lib/dates";
 import {
 	EXPERIENCE_TYPES,
@@ -129,7 +131,7 @@ export type RecruitingExperience = {
 	description: string;
 };
 
-export type RecruitingInterview = {
+type RecruitingInterview = {
 	process_id: string;
 	candidate_id: string;
 	recruitment: string;
@@ -143,6 +145,7 @@ export type RecruitingInterview = {
 	outcome_reason: string;
 	overall_score: string;
 	evaluation_missing: boolean;
+	explicitMissing: boolean;
 };
 
 export type RecruitingInterviewRound = {
@@ -160,6 +163,10 @@ export type RecruitingInterviewRound = {
 };
 
 export type RecruitingBatch = {
+	source: string;
+	hasEducations: boolean;
+	hasExperiences: boolean;
+	hasInterviewRounds: boolean;
 	asOf: string;
 	candidates: RecruitingCandidate[];
 	educations: RecruitingEducation[];
@@ -313,6 +320,24 @@ function parseRoundNo(raw: unknown, index: number): number {
 	return value;
 }
 
+function evaluationText(value: unknown): string {
+	const original = text(value);
+	const normalized = original.normalize("NFKC");
+	const cleaned = cleanContactText(normalized)
+		.replace(
+			/(?:员工编号|员工号|工号|(?:employee|staff|emp)[ _-]*(?:id|no|number))[ \t]*[:=#]?[ \t]*[\w.-]+/gi,
+			"",
+		)
+		.replace(
+			/(?:面试官|评审人|考官|interviewer|reviewer)(?:姓名|签名)?[ \t]*[:=][ \t]*[^\n\r,。;:]+/gi,
+			"",
+		);
+	if (cleaned === normalized) return original;
+	return /[\p{L}\p{N}]/u.test(cleaned)
+		? cleaned.replace(/^[\s,;:。]+|[\s,;:]+$/g, "")
+		: "";
+}
+
 function parseDimensionScores(
 	raw: unknown,
 	index: number,
@@ -323,7 +348,7 @@ function parseDimensionScores(
 			"interview_rounds",
 			index,
 			"dimension_scores",
-			`须为扁平键值对象或空值：${JSON.stringify(raw)}`,
+			"须为扁平键值对象或空值",
 		);
 	const proto = Object.getPrototypeOf(raw);
 	if (proto !== Object.prototype && proto !== null)
@@ -333,6 +358,18 @@ function parseDimensionScores(
 	const out: Record<string, string | number> = {};
 	for (const [key, value] of entries) {
 		const name = key.trim();
+		if (
+			/(面试官|评审人|评委|考官|员工号|员工编号|工号|微信|邮箱|邮件|电话|手机|interviewer|reviewer|e[._ -]?mail|phone|mobile|wechat|(?:emp(?:loyee)?|staff)[ _-]*(?:id|no|number))/i.test(
+				name.normalize("NFKC"),
+			) ||
+			cleanContactText(name) !== name.normalize("NFKC")
+		)
+			rowError(
+				"interview_rounds",
+				index,
+				"dimension_scores",
+				"维度名称含个人身份字段",
+			);
 		if (!name)
 			rowError(
 				"interview_rounds",
@@ -350,7 +387,8 @@ function parseDimensionScores(
 				);
 			out[name] = value;
 		} else if (typeof value === "string") {
-			out[name] = value.trim();
+			const score = evaluationText(value);
+			if (score) out[name] = score;
 		} else {
 			rowError(
 				"interview_rounds",
@@ -360,7 +398,7 @@ function parseDimensionScores(
 			);
 		}
 	}
-	return out;
+	return Object.keys(out).length ? out : null;
 }
 
 function roundHasEvaluation(round: RecruitingInterviewRound): boolean {
@@ -381,6 +419,7 @@ function roundHasEvaluation(round: RecruitingInterviewRound): boolean {
  */
 export function recruitingBatch(
 	raw: {
+		source: string;
 		candidates: RawRow[];
 		educations?: RawRow[];
 		experiences?: RawRow[];
@@ -388,10 +427,15 @@ export function recruitingBatch(
 		interview_rounds?: RawRow[];
 	},
 	asOf = localDate(new Date()),
+	today = localDate(new Date()),
 ): RecruitingBatch {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf))
 		throw new Error(`采集日期格式无效：${asOf}`);
 
+	parseDateBoundary(asOf, false, today, false, "批次", "asOf", 0);
+	const source = typeof raw.source === "string" ? raw.source.trim() : "";
+	if (!source) throw new Error("批次 source 须为非空来源名");
+	const contacts = new Set<string>();
 	const candidateIds = new Set<string>();
 	const candidates: RecruitingCandidate[] = raw.candidates.map((row, index) => {
 		checkColumns(row, CANDIDATE_COLUMNS, "candidates", index);
@@ -401,6 +445,15 @@ export function recruitingBatch(
 		if (candidateIds.has(candidate_id))
 			rowError("candidates", index, "candidate_id", `重复：${candidate_id}`);
 		candidateIds.add(candidate_id);
+		for (const { kind, value } of contactKeys({
+			phone: text(row.phone),
+			email: text(row.email),
+		})) {
+			const key = `${kind}:${value}`;
+			if (contacts.has(key))
+				rowError("candidates", index, kind, "多个候选人共用联系方式");
+			contacts.add(key);
+		}
 
 		const pool = text(row.pool);
 		if (!pool) rowError("candidates", index, "pool", "不能为空");
@@ -665,12 +718,13 @@ export function recruitingBatch(
 			applied_at,
 			ended_at,
 			outcome: text(row.outcome),
-			outcome_reason: text(row.outcome_reason),
+			outcome_reason: evaluationText(row.outcome_reason),
 			overall_score: text(row.overall_score),
 			explicitMissing,
 		};
 	});
 
+	const processes = new Map(rawInterviews.map((p) => [p.process_id, p]));
 	const seenRounds = new Set<string>();
 	const evaluatedProcesses = new Set<string>();
 	const interviewRounds: RecruitingInterviewRound[] = (
@@ -680,7 +734,8 @@ export function recruitingBatch(
 		const process_id = text(row.process_id);
 		if (!process_id)
 			rowError("interview_rounds", index, "process_id", "不能为空");
-		if (!processIds.has(process_id))
+		const process = processes.get(process_id);
+		if (!process)
 			rowError(
 				"interview_rounds",
 				index,
@@ -699,7 +754,7 @@ export function recruitingBatch(
 		seenRounds.add(roundKey);
 
 		const interviewedRaw = text(row.interviewed_at);
-		const interviewed_at = interviewedRaw
+		let interviewed_at = interviewedRaw
 			? parseDateBoundary(
 					interviewedRaw,
 					false,
@@ -710,6 +765,23 @@ export function recruitingBatch(
 					index,
 				)
 			: null;
+		if (interviewed_at) {
+			const latest = parseDateBoundary(
+				interviewedRaw,
+				true,
+				asOf,
+				false,
+				"interview_rounds",
+				"interviewed_at",
+				index,
+			);
+			if (process.applied_at && latest < process.applied_at)
+				rowError("interview_rounds", index, "interviewed_at", "早于投递日期");
+			if (process.ended_at && interviewed_at > process.ended_at)
+				rowError("interview_rounds", index, "interviewed_at", "晚于结束日期");
+			if (process.applied_at && interviewed_at < process.applied_at)
+				interviewed_at = process.applied_at;
+		}
 		const dimension_scores = parseDimensionScores(row.dimension_scores, index);
 
 		// 显式只提取契约字段，任何额外列（含面试官身份列）一律丢弃。
@@ -721,10 +793,10 @@ export function recruitingBatch(
 			result: text(row.result),
 			round_score: text(row.round_score),
 			dimension_scores,
-			comment: text(row.comment),
-			strengths: text(row.strengths),
-			weaknesses: text(row.weaknesses),
-			risks: text(row.risks),
+			comment: evaluationText(row.comment),
+			strengths: evaluationText(row.strengths),
+			weaknesses: evaluationText(row.weaknesses),
+			risks: evaluationText(row.risks),
 		};
 		if (roundHasEvaluation(parsed)) evaluatedProcesses.add(process_id);
 		return parsed;
@@ -733,12 +805,18 @@ export function recruitingBatch(
 	const interviews: RecruitingInterview[] = rawInterviews.map(
 		({ explicitMissing, ...rest }) => ({
 			...rest,
+			explicitMissing: explicitMissing === true,
 			evaluation_missing:
-				explicitMissing === true || !evaluatedProcesses.has(rest.process_id),
+				explicitMissing === true ||
+				(!rest.overall_score && !evaluatedProcesses.has(rest.process_id)),
 		}),
 	);
 
 	return {
+		source,
+		hasEducations: raw.educations !== undefined,
+		hasExperiences: raw.experiences !== undefined,
+		hasInterviewRounds: raw.interview_rounds !== undefined,
 		asOf,
 		candidates,
 		educations,

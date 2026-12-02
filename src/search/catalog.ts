@@ -581,7 +581,7 @@ const interviewRound: CatalogRelation<ColumnsOf<typeof catalogInterviewRound>> =
 			},
 		},
 		notes: [
-			"需要按单轮结论、评语、优势、不足或风险点筛选时查 interview_round，可单独关联 person_id 或通过 ir.process_id = iv.id 与 interview 联合约束。",
+			"需要按单轮结论、评语、优势、不足或风险点筛选时查 interview_round，可单独关联 person_id；同时限定流程时在 interview 的子查询内嵌套 exists (select 1 from interview_round ir where ir.process_id = iv.id and ...)。",
 		],
 	};
 const rating: CatalogRelation<ColumnsOf<typeof catalogRating>> = {

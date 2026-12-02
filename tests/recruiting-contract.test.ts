@@ -28,6 +28,7 @@ describe("外部招聘批量导入契约校验", () => {
 	test("合法的多段教育与全职/实习/项目经历通过校验并归一化", () => {
 		const batch = recruitingBatch(
 			{
+				source: "ats",
 				candidates: [BASE_CANDIDATE],
 				educations: [
 					{
@@ -91,13 +92,17 @@ describe("外部招聘批量导入契约校验", () => {
 	test("缺少契约列、重复 candidate_id、孤立引用均报清表名/行号/列名", () => {
 		const { major: _, ...missingMajor } = BASE_CANDIDATE;
 		assert.throws(
-			() => recruitingBatch({ candidates: [missingMajor] }, "2026-01-15"),
+			() =>
+				recruitingBatch(
+					{ source: "ats", candidates: [missingMajor] },
+					"2026-01-15",
+				),
 			/candidates 第 1 行缺少契约列：major/,
 		);
 		assert.throws(
 			() =>
 				recruitingBatch(
-					{ candidates: [BASE_CANDIDATE, BASE_CANDIDATE] },
+					{ source: "ats", candidates: [BASE_CANDIDATE, BASE_CANDIDATE] },
 					"2026-01-15",
 				),
 			/candidates 第 2 行 candidate_id 重复/,
@@ -106,6 +111,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						educations: [
 							{
@@ -129,6 +135,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						experiences: [
 							{
@@ -153,6 +160,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						experiences: [
 							{
@@ -174,6 +182,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						experiences: [
 							{
@@ -195,6 +204,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						experiences: [
 							{
@@ -216,6 +226,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						educations: [
 							{
@@ -279,8 +290,103 @@ describe("外部招聘批量导入契约校验", () => {
 			evaluation_missing: false,
 		};
 
+		const raw = {
+			source: " ats ",
+			candidates: [BASE_CANDIDATE],
+			interviews: [baseProcess],
+		};
+		assert.throws(() => recruitingBatch({ ...raw, source: "  " }), /source/);
+		for (const day of ["2026-02-30", "2026-03-01"])
+			assert.throws(
+				() => recruitingBatch(raw, day, "2026-02-28"),
+				/日期不存在|不能在未来/,
+			);
+		for (const interviewed_at of ["2025-08", "2025-11"])
+			assert.throws(
+				() =>
+					recruitingBatch(
+						{ ...raw, interview_rounds: [{ ...baseRound, interviewed_at }] },
+						"2026-01-15",
+					),
+				/interviewed_at/,
+			);
+		assert.doesNotThrow(() =>
+			recruitingBatch(
+				{
+					...raw,
+					interview_rounds: [{ ...baseRound, interviewed_at: "2025-09" }],
+				},
+				"2026-01-15",
+			),
+		);
+		for (const contact of [
+			{ phone: `+86 ${BASE_CANDIDATE.phone}`, email: "" },
+			{ email: BASE_CANDIDATE.email.toUpperCase(), phone: "" },
+		])
+			assert.throws(
+				() =>
+					recruitingBatch({
+						...raw,
+						candidates: [
+							BASE_CANDIDATE,
+							{ ...BASE_CANDIDATE, ...contact, candidate_id: "another" },
+						],
+					}),
+				/共用联系方式/,
+			);
+		for (const key of [
+			"面试官姓名",
+			"reviewer_id",
+			"员工编号",
+			"手机号",
+			"interviewerEmail",
+		])
+			assert.throws(
+				() =>
+					recruitingBatch({
+						...raw,
+						interview_rounds: [
+							{ ...baseRound, dimension_scores: { [key]: "私密标识" } },
+						],
+					}),
+				(error: Error) =>
+					error.message.includes("dimension_scores") &&
+					!error.message.includes("私密标识"),
+			);
+		const privateText =
+			"面试官：示例甲；评审人：示例乙；考官：示例丙；Interviewer: Test Reviewer；评估扎实。id@private.test，13900012345，微信号：wx_private；工号：E10000";
+		const clean = recruitingBatch({
+			...raw,
+			interviews: [{ ...baseProcess, outcome_reason: privateText }],
+			interview_rounds: [
+				{
+					...baseRound,
+					comment: privateText,
+					strengths: privateText,
+					weaknesses: privateText,
+					risks: privateText,
+					dimension_scores: { 有效: 0, 空白: "  ", 附注: "面试官：示例甲" },
+				},
+			],
+		});
+		assert.equal(clean.source, "ats");
+		assert.deepEqual(clean.interviewRounds[0]?.dimension_scores, { 有效: 0 });
+		for (const field of [
+			clean.interviews[0]?.outcome_reason,
+			...(["comment", "strengths", "weaknesses", "risks"] as const).map(
+				(key) => clean.interviewRounds[0]?.[key],
+			),
+		]) {
+			assert.match(field ?? "", /评估扎实/);
+			assert.doesNotMatch(
+				field ?? "",
+				/示例[甲乙丙]|Reviewer|面试官|考官|评审人|private|E10000|13900012345/,
+			);
+		}
+
 		const batch = recruitingBatch(
 			{
+				source: "ats",
 				candidates: [BASE_CANDIDATE],
 				interviews: [baseProcess, emptyProcess],
 				interview_rounds: [baseRound],
@@ -307,6 +413,7 @@ describe("外部招聘批量导入契约校验", () => {
 		// 仅有空评语空分数的轮次时也自动标记 evaluation_missing = true
 		const blankRoundBatch = recruitingBatch(
 			{
+				source: "ats",
 				candidates: [BASE_CANDIDATE],
 				interviews: [{ ...baseProcess, overall_score: "" }],
 				interview_rounds: [
@@ -331,6 +438,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [{ ...baseProcess, candidate_id: "MISSING" }],
 					},
@@ -342,6 +450,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [baseProcess, baseProcess],
 					},
@@ -353,6 +462,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [baseProcess],
 						interview_rounds: [{ ...baseRound, process_id: "NO-PROC" }],
@@ -365,6 +475,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [baseProcess],
 						interview_rounds: [baseRound, baseRound],
@@ -377,6 +488,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [baseProcess],
 						interview_rounds: [{ ...baseRound, round_no: 0 }],
@@ -389,6 +501,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [
 							{
@@ -406,6 +519,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [baseProcess],
 						interview_rounds: [{ ...baseRound, interviewed_at: "2026-05-01" }],
@@ -418,6 +532,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [baseProcess],
 						interview_rounds: [
@@ -432,6 +547,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [baseProcess],
 						interview_rounds: [{ ...baseRound, dimension_scores: [1, 2] }],
@@ -445,6 +561,7 @@ describe("外部招聘批量导入契约校验", () => {
 			() =>
 				recruitingBatch(
 					{
+						source: "ats",
 						candidates: [BASE_CANDIDATE],
 						interviews: [baseProcess],
 						interview_rounds: [missingRisks],

@@ -63,6 +63,19 @@ describe("展开", () => {
 		]);
 	});
 
+	test("实习排除保留空岗位，说明包括经历类型与岗位", async () => {
+		const { options } = await explainCondition(
+			experience(
+				"e.experience_type <> 'internship' and coalesce(e.title, '') not ilike :t",
+				{ t: "%实习%" },
+			),
+			STREAMS,
+		);
+		const details = JSON.stringify(options);
+		assert.doesNotMatch(details, /unclear/);
+		assert.match(details, /经历类型/);
+		assert.match(details, /空文本/);
+	});
 	test("否定的比较不并成一行", async () => {
 		const { options } = await explainCondition(
 			experience("e.title not ilike '%实习%' or e.title not ilike '%外包%'"),

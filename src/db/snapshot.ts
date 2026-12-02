@@ -95,7 +95,7 @@ async function ensureReader(): Promise<void> {
 }
 
 /** 每个进程第一次读之前建好、授权；失败了下次再试。 */
-function provision(): Promise<void> {
+export function provisionReader(): Promise<void> {
 	provisioned ??= ensureReader().catch((error) => {
 		provisioned = null;
 		throw error;
@@ -123,7 +123,7 @@ export async function asReader<T>(
 	account: string,
 	read: () => Promise<T>,
 ) {
-	await provision();
+	await provisionReader();
 	await client.query("savepoint corpus_reader");
 	try {
 		for (const statement of declare({ account })) {
@@ -144,7 +144,7 @@ export async function withReadSnapshot<T>(
 	scope: Scope,
 	read: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-	await provision();
+	await provisionReader();
 	const client = await pool.connect();
 	let discard = true;
 	try {
@@ -180,7 +180,7 @@ export async function withCorpusSnapshot<T>(
 	scope: Scope,
 	read: (store: DbExecutor) => Promise<T>,
 ): Promise<T> {
-	await provision();
+	await provisionReader();
 	return db.transaction(
 		async (store) => {
 			// 标准是整个语料的事，在切到读者角色之前看全部

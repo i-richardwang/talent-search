@@ -27,6 +27,10 @@ const USER_COE = "user-iv-coe";
 
 before(async () => {
 	await pool.query(
+		"insert into account_scope(user_id, org_path) values ($1, '示例科技')",
+		[OWNER],
+	);
+	await pool.query(
 		`insert into auth_user(id, name, email, username, role, external_pool_access) values
 		 ($1, '技术读者', 'iv-tech@test.invalid', 'iv_tech', 'user', 'read'),
 		 ($2, '产品读者', 'iv-other@test.invalid', 'iv_other', 'user', 'read'),
@@ -119,93 +123,144 @@ describe("历史面试评价全链路", () => {
 	let jiId = "";
 	let chengId = "";
 
-	test("幂等重跑并保留同一候选人多次投递的历史流程", async () => {
-		const batch1 = recruitingBatch(
-			{
-				candidates: [techCandidate, publicCandidate],
-				experiences: [
-					{
-						candidate_id: "IV-CAND-01",
-						type: "work",
-						company: "星澜科技",
-						title: "高级推荐算法工程师",
-						start_date: "2021-07",
-						end_date: "2025-10",
-						description: "主导推荐精排与大模型推理加速。",
-					},
-					{
-						candidate_id: "IV-CAND-02",
-						type: "internship",
-						company: "云枢智能",
-						title: "推荐算法实习生",
-						start_date: "2025-05",
-						end_date: "2025-10",
-						description: "参与推荐系统离线评测与特征建模。",
-					},
-				],
-				interviews: [
-					{
-						process_id: "PROC-2024-01",
-						candidate_id: "IV-CAND-01",
-						recruitment: "社招",
-						job_title: "推荐算法专家",
-						job_seq_l1: "技术",
-						job_seq_l2: "算法",
-						target_level: "P7",
-						applied_at: "2024-04-10",
-						ended_at: "2024-05-02",
-						outcome: "未通过",
-						outcome_reason: "定级不符",
-						overall_score: "3.4/5",
-						evaluation_missing: false,
-					},
-					{
-						process_id: "PROC-2025-EMPTY",
-						candidate_id: "IV-CAND-02",
-						recruitment: "校招",
-						job_title: "推荐算法工程师",
-						job_seq_l1: "技术",
-						job_seq_l2: "算法",
-						target_level: "P6",
-						applied_at: "2025-03-01",
-						ended_at: "2025-03-10",
-						outcome: "未面试",
-						outcome_reason: "候选人暂缓",
-						overall_score: "",
-						evaluation_missing: true,
-					},
-				],
-				interview_rounds: [
-					{
-						process_id: "PROC-2024-01",
-						round_no: 1,
-						round_name: "一面",
-						interviewed_at: "2024-04-16",
-						result: "通过",
-						round_score: "4.1/5",
-						dimension_scores: { 推荐精排: 4.3, 工程实现: 3.9 },
-						comment: "推荐业务理解较深，但大规模架构经验尚浅。",
-						strengths: "精排特征建模扎实",
-						weaknesses: "跨团队架构经验不足",
-						risks: "",
-					},
-					{
-						process_id: "PROC-2024-01",
-						round_no: 2,
-						round_name: "二面",
-						interviewed_at: "2024-04-25",
-						result: "未通过",
-						round_score: "3.2/5",
-						dimension_scores: { 定级匹配: 3.0 },
-						comment: "当时未达到 P7 专家定级要求。",
-						strengths: "",
-						weaknesses: "缺少大团队主导案例",
-						risks: "",
-					},
-				],
-			},
-			"2026-01-15",
-		);
+	const batch1 = recruitingBatch(
+		{
+			source: "ats",
+			candidates: [techCandidate, publicCandidate],
+			experiences: [
+				{
+					candidate_id: "IV-CAND-01",
+					type: "work",
+					company: "星澜科技",
+					title: "高级推荐算法工程师",
+					start_date: "2021-07",
+					end_date: "2025-10",
+					description: "主导推荐精排与大模型推理加速。",
+				},
+				{
+					candidate_id: "IV-CAND-02",
+					type: "internship",
+					company: "云枢智能",
+					title: "推荐算法实习生",
+					start_date: "2025-05",
+					end_date: "2025-10",
+					description: "参与推荐系统离线评测与特征建模。",
+				},
+			],
+			interviews: [
+				{
+					process_id: "PROC-2024-01",
+					candidate_id: "IV-CAND-01",
+					recruitment: "社招",
+					job_title: "推荐算法专家",
+					job_seq_l1: "技术",
+					job_seq_l2: "算法",
+					target_level: "P7",
+					applied_at: "2024-04-10",
+					ended_at: "2024-05-02",
+					outcome: "未通过",
+					outcome_reason: "定级不符",
+					overall_score: "3.4/5",
+					evaluation_missing: false,
+				},
+				{
+					process_id: "PROC-2025-EMPTY",
+					candidate_id: "IV-CAND-02",
+					recruitment: "校招",
+					job_title: "推荐算法工程师",
+					job_seq_l1: "技术",
+					job_seq_l2: "算法",
+					target_level: "P6",
+					applied_at: "2025-03-01",
+					ended_at: "2025-03-10",
+					outcome: "未面试",
+					outcome_reason: "候选人暂缓",
+					overall_score: "",
+					evaluation_missing: true,
+				},
+			],
+			interview_rounds: [
+				{
+					process_id: "PROC-2024-01",
+					round_no: 1,
+					round_name: "一面",
+					interviewed_at: "2024-04-16",
+					result: "通过",
+					round_score: "4.1/5",
+					dimension_scores: { 推荐精排: 4.3, 工程实现: 3.9 },
+					comment: "推荐业务理解较深，但大规模架构经验尚浅。",
+					strengths: "精排特征建模扎实",
+					weaknesses: "跨团队架构经验不足",
+					risks: "",
+				},
+				{
+					process_id: "PROC-2024-01",
+					round_no: 2,
+					round_name: "二面",
+					interviewed_at: "2024-04-25",
+					result: "未通过",
+					round_score: "3.2/5",
+					dimension_scores: { 定级匹配: 3.0 },
+					comment: "当时未达到 P7 专家定级要求。",
+					strengths: "",
+					weaknesses: "缺少大团队主导案例",
+					risks: "",
+				},
+			],
+		},
+		"2026-01-15",
+	);
+	const batch2 = recruitingBatch(
+		{
+			source: "ats",
+			candidates: [techCandidate],
+			experiences: [
+				{
+					candidate_id: "IV-CAND-01",
+					type: "work",
+					company: "星澜科技",
+					title: "高级推荐算法工程师",
+					start_date: "2021-07",
+					end_date: "2025-10",
+					description: "主导推荐精排与大模型推理加速。",
+				},
+			],
+			interviews: [
+				{
+					process_id: "PROC-2025-02",
+					candidate_id: "IV-CAND-01",
+					recruitment: "社招",
+					job_title: "资深推荐与推理算法工程师",
+					job_seq_l1: "技术",
+					job_seq_l2: "算法",
+					target_level: "P7",
+					applied_at: "2025-09-12",
+					ended_at: "2025-10-20",
+					outcome: "通过未入职",
+					outcome_reason: "Offer拒接",
+					overall_score: "4.5/5",
+					evaluation_missing: false,
+				},
+			],
+			interview_rounds: [
+				{
+					process_id: "PROC-2025-02",
+					round_no: 1,
+					round_name: "一面",
+					interviewed_at: "2025-09-18",
+					result: "通过",
+					round_score: "4.6/5",
+					dimension_scores: { 推荐架构: 4.6, 推理优化: 4.7 },
+					comment: "成长迅速，兼具推荐精排与推理算子优化能力。",
+					strengths: "双栈能力稀缺，工程落地强",
+					weaknesses: "",
+					risks: "薪酬预期较高，需提前对齐总包空间",
+				},
+			],
+		},
+		"2026-01-15",
+	);
+	before(async () => {
 		const first = await importRecruitingBatch(batch1, { actorId: OWNER });
 		assert.equal(first.interviews, 2);
 		assert.equal(first.interviewRounds, 2);
@@ -213,63 +268,37 @@ describe("历史面试评价全链路", () => {
 		chengId = first.people.get("IV-CAND-02") ?? "";
 		assert.ok(jiId && chengId);
 
-		// 第二批只导入季明川 2025 年的新投递流程：不应覆盖或删除 2024 年旧流程
-		const batch2 = recruitingBatch(
-			{
-				candidates: [techCandidate],
-				experiences: [
-					{
-						candidate_id: "IV-CAND-01",
-						type: "work",
-						company: "星澜科技",
-						title: "高级推荐算法工程师",
-						start_date: "2021-07",
-						end_date: "2025-10",
-						description: "主导推荐精排与大模型推理加速。",
-					},
-				],
-				interviews: [
-					{
-						process_id: "PROC-2025-02",
-						candidate_id: "IV-CAND-01",
-						recruitment: "社招",
-						job_title: "资深推荐与推理算法工程师",
-						job_seq_l1: "技术",
-						job_seq_l2: "算法",
-						target_level: "P7",
-						applied_at: "2025-09-12",
-						ended_at: "2025-10-20",
-						outcome: "通过未入职",
-						outcome_reason: "Offer拒接",
-						overall_score: "4.5/5",
-						evaluation_missing: false,
-					},
-				],
-				interview_rounds: [
-					{
-						process_id: "PROC-2025-02",
-						round_no: 1,
-						round_name: "一面",
-						interviewed_at: "2025-09-18",
-						result: "通过",
-						round_score: "4.6/5",
-						dimension_scores: { 推荐架构: 4.6, 推理优化: 4.7 },
-						comment: "成长迅速，兼具推荐精排与推理算子优化能力。",
-						strengths: "双栈能力稀缺，工程落地强",
-						weaknesses: "",
-						risks: "薪酬预期较高，需提前对齐总包空间",
-					},
-				],
-			},
-			"2026-01-15",
-		);
-		const second = await importRecruitingBatch(batch2, { actorId: OWNER });
-		assert.equal(second.interviews, 1);
-		assert.equal(second.interviewRounds, 1);
-
-		// 幂等重跑第二批：流程数与轮次数保持不变
 		await importRecruitingBatch(batch2, { actorId: OWNER });
-		const detail = await personDetail("all", jiId);
+	});
+
+	test("幂等重跑并保留同一候选人多次投递的历史流程", async () => {
+		const candidate = {
+			...techCandidate,
+			candidate_id: "repeat",
+			phone: "",
+			email: "",
+		};
+		const cloneForRepeat = (input: typeof batch1) =>
+			recruitingBatch(
+				{
+					source: input.source,
+					interview_rounds: input.interviewRounds,
+					candidates: [candidate],
+					interviews: input.interviews
+						.filter((p) => p.candidate_id === techCandidate.candidate_id)
+						.map((p) => ({ ...p, candidate_id: candidate.candidate_id })),
+					experiences: [],
+					educations: [],
+				},
+				input.asOf,
+			);
+		await importRecruitingBatch(cloneForRepeat(batch1), { actorId: OWNER });
+		const second = cloneForRepeat(batch2);
+		await importRecruitingBatch(second, { actorId: OWNER });
+		const result = await importRecruitingBatch(second, { actorId: OWNER });
+		const repeatId = result.people.get(candidate.candidate_id);
+		assert.ok(repeatId);
+		const detail = await personDetail("all", repeatId);
 		assert.ok(detail);
 		assert.equal(detail.interviews.length, 2);
 		assert.deepEqual(
@@ -278,6 +307,7 @@ describe("历史面试评价全链路", () => {
 		);
 		assert.equal(detail.interviews[0]?.rounds.length, 1);
 		assert.equal(detail.interviews[1]?.rounds.length, 2);
+		await pool.query("delete from person where person_id=$1", [repeatId]);
 	});
 
 	test("严格 RLS 隔离：可见池可见、无池权限/COE 不可见、已入职员工对有池权限账号只读可见", async () => {
@@ -355,12 +385,13 @@ describe("历史面试评价全链路", () => {
 			mode: "must" as const,
 			from: "person" as const,
 			where:
-				"exists (select 1 from interview iv where iv.person_id = p.person_id and iv.outcome = :outcome and iv.has_evaluation = :hasEval and iv.summary_text ilike :kw)",
+				"exists (select 1 from interview iv where iv.person_id = p.person_id and iv.outcome = :outcome and iv.has_evaluation = :hasEval and exists (select 1 from interview_round ir where ir.process_id = iv.id and ir.comment ilike :kw))",
 			params: { outcome: "通过未入职", hasEval: "是", kw: "%推理算子%" },
 		};
 		assert.equal((await compileCondition(passedUnjoined)).ok, true);
 		const explained = await explainCondition(passedUnjoined, new Map());
-		assert.ok(explained.options.length > 0);
+		assert.match(JSON.stringify(explained.options), /推理算子/);
+		assert.doesNotMatch(JSON.stringify(explained.options), /unclear/);
 		assert.equal(
 			explained.options.some((opt) =>
 				opt.rows.some((r) => r.kind === "unclear"),
@@ -498,5 +529,141 @@ describe("历史面试评价全链路", () => {
 			</Routed>,
 		);
 		assert.match(profileHtml, /面试记录 · 2/);
+	});
+	test("仅补面评与流程更新保留教育、经历和轮次，旧结论不覆盖，显式空表清空", async () => {
+		const candidate = {
+			...techCandidate,
+			candidate_id: "partial",
+			email: "",
+			phone: "",
+		};
+		const input = { source: "ats", candidates: [candidate] };
+		const baseline = batch2.interviews[0],
+			round = batch2.interviewRounds[0];
+		assert.ok(baseline && round);
+		const process = {
+			...baseline,
+			candidate_id: "partial",
+			overall_score: "",
+			evaluation_missing: false,
+		};
+		const initial = recruitingBatch(
+			{
+				...input,
+				educations: [
+					{
+						candidate_id: "partial",
+						school: "合成大学",
+						major: "数学",
+						education_level: "硕士",
+						school_tier: "",
+						overseas_educated: null,
+						start_date: "2020",
+						end_date: "2023",
+						graduation_year: 2023,
+					},
+				],
+				experiences: [
+					{
+						candidate_id: "partial",
+						company: "示例公司",
+						type: "work",
+						title: "研究员",
+						start_date: "2023-06",
+						end_date: "2025-10",
+						description: "合成经历",
+					},
+				],
+			},
+			"2026-01-01",
+		);
+		const result = await importRecruitingBatch(initial, { actorId: OWNER });
+		const id = result.people.get("partial");
+		assert.ok(id);
+		const sections = async () =>
+			(
+				await pool.query(
+					`select parsed->'educations' as education, parsed->'experiences' as experiences,
+			(select jsonb_agg(to_jsonb(ed)) from person_education ed where ed.person_id=s.person_id) as stages,
+			(select jsonb_agg(to_jsonb(pe) || to_jsonb(e)) from profile_experience pe join experience e on e.id=pe.experience_id where pe.person_id=s.person_id) as edges
+			from profile_source s where s.person_id=$1`,
+					[id],
+				)
+			).rows[0];
+		const saved = await sections();
+		const save = (
+			day: string,
+			change: Partial<typeof process>,
+			rounds?: typeof batch2.interviewRounds,
+		) =>
+			importRecruitingBatch(
+				recruitingBatch(
+					{
+						...input,
+						interviews: [{ ...process, ...change }],
+						interview_rounds: rounds,
+					},
+					day,
+				),
+				{ actorId: OWNER },
+			);
+		await save("2026-01-02", {}, [round]);
+		const original = (await personDetail("all", id))?.interviews[0]?.rounds;
+		assert.equal(original?.length, 1);
+		await save("2026-01-04", { outcome: "已完结" });
+		await save("2026-01-03", { outcome: "待定" }, []);
+		let current = (await personDetail("all", id))?.interviews[0];
+		assert.equal(current?.outcome, "已完结");
+		assert.equal(current?.evaluationMissing, false);
+		assert.deepEqual(current?.rounds, original);
+		assert.deepEqual(await sections(), saved);
+		const flags = async () =>
+			withReadSnapshot(
+				"all",
+				async (c) =>
+					(
+						await c.query(
+							`select has_evaluation, evaluation_missing from "${catalogSchema()}".interview where person_id=$1`,
+							[id],
+						)
+					).rows[0],
+			);
+		assert.deepEqual(await flags(), {
+			has_evaluation: "是",
+			evaluation_missing: "否",
+		});
+		await save(
+			"2026-01-05",
+			{ evaluation_missing: true, overall_score: "4/5" },
+			[],
+		);
+		current = (await personDetail("all", id))?.interviews[0];
+		assert.ok(current && current.rounds.length === 0);
+		assert.deepEqual(await flags(), {
+			has_evaluation: "是",
+			evaluation_missing: "是",
+		});
+		const html = renderToStaticMarkup(<PersonInterviews items={[current]} />);
+		assert.match(html, /部分评价缺失/);
+		assert.doesNotMatch(html, /暂无历史面试评价/);
+		await save("2026-01-06", {}, []);
+		assert.deepEqual(await flags(), {
+			has_evaluation: "否",
+			evaluation_missing: "是",
+		});
+		await importRecruitingBatch(
+			recruitingBatch(
+				{ ...input, educations: [], experiences: [] },
+				"2026-01-07",
+			),
+			{ actorId: OWNER },
+		);
+		assert.deepEqual(await sections(), {
+			education: [],
+			experiences: [],
+			stages: null,
+			edges: null,
+		});
+		await pool.query("delete from person where person_id=$1", [id]);
 	});
 });

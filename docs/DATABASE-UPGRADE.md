@@ -2,6 +2,30 @@
 
 所有命令都在停写的备份副本上运行。按库中已有的数据结构选择以下步骤，在副本验收后切换连接。
 
+## 从 b092baa 升级招聘批次与经历类型
+
+停用应用、同步命令和后台作业，备份并在恢复出的 PostgreSQL 17 副本上操作。先保存旧段编号和内容键，然后移除需要改定义的视图。下面的事务显式重建生成列表达式并逐段比对；任何旧键变化都会回滚。已有段均为全职工作，历史判断继续使用原键。
+
+```sql
+begin;
+create temporary table before_keys on commit drop as
+  select id, content_key from public.experience;
+drop policy if exists sourcing_member_private on public.sourcing_list_member;
+drop view if exists catalog.person, catalog.experience, public.person_card;
+alter table public.experience add column experience_type text not null default 'work';
+alter table public.experience alter column content_key set expression as (
+  md5(person_id || E'\x1f' || kind || E'\x1f' || unemployed::text || E'\x1f' || (start_date - date '1970-01-01')::text || E'\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\x1f' || company || E'\x1f' || department || E'\x1f' || department_path || E'\x1f' || coalesce(company_meta::text, '') || E'\x1f' || title || E'\x1f' || seq_l1 || E'\x1f' || seq_l2 || E'\x1f' || seq_l3 || E'\x1f' || level || E'\x1f' || description || case when experience_type = 'work' then '' else E'\x1f' || experience_type end)
+);
+do $$ begin
+  if exists (select id, content_key from before_keys
+             except select id, content_key from public.experience)
+  then raise exception '存量经历内容键发生变化'; end if;
+end $$;
+commit;
+```
+
+将 `DATABASE_URL` 指向同一停写副本，执行 `bun run db:push`，建立新表、约束并重建名片与目录视图。Drizzle Kit 可能跳过已有生成列的表达式变更，上面的 SQL 需要先执行。启动新应用以重新安装清单成员读取策略。在副本核对三个视图、受限账号的清单可见范围和历史名单后，再切换连接并恢复写入。
+
 ## 交接解析和整理队列
 
 从任务载荷没有 `trigger` 的版本升级、且已启用 pg-boss 时，先暂停旧应用接收新请求，让原工作进程处理完已入队的解析和整理，再停应用备份。以下查询在副本应返回零行。有结果时，由旧应用处理完后重新备份。

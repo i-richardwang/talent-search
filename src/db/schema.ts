@@ -430,6 +430,7 @@ export const interviewProcess = pgTable(
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 		personId: personKey(),
 		externalId: text("external_id").notNull(),
+		capturedAt: date("captured_at"),
 		recruitment: text("recruitment").notNull().default(""),
 		jobTitle: text("job_title").notNull().default(""),
 		jobSeqL1: text("job_seq_l1").notNull().default(""),
@@ -683,7 +684,7 @@ export const experience = pgTable(
 			.notNull()
 			.unique()
 			.generatedAlwaysAs(
-				sql`md5(person_id || E'\\x1f' || kind || E'\\x1f' || experience_type || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description)`,
+				sql`md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description || case when experience_type = 'work' then '' else E'\\x1f' || experience_type end)`,
 			),
 		derivedIdentity: text("derived_identity"),
 		/**
@@ -1050,23 +1051,43 @@ export const catalogEducation = catalog
 		start_date: date("start_date"),
 		end_date: date("end_date"),
 	})
-	.as(sql`select distinct on (
-		pe.person_id, pe.education_level, pe.school, pe.major, pe.graduation_year, pe.start_date, pe.end_date
+	.as(sql`with stages as (
+		select person_id, origin, education_level, education_rank, school, major, school_tier,
+			overseas_educated, graduation_year, start_date, end_date
+		from person_education where (origin = 'hris' and person_id in (${HR})) or origin in (${POOLS})
+	), latest as (
+		select distinct on (person_id, pool_id) person_id, pool_id, parsed from profile_source
+		where pool_id in (${POOLS}) order by person_id, pool_id, captured_at desc, seq desc
+	), summaries as (
+		select person_id, 'hris' as origin, education_level, education_rank, school, major, school_tier,
+			overseas_educated, graduation_year from person where person_id in (${HR})
+		union all
+		select person_id, pool_id, parsed->>'education',
+			array_position(array[${sql
+				.join(
+					EDUCATION_LADDER.map((level) => sql`${level}`),
+					sql`,`,
+				)
+				.inlineParams()}], parsed->>'education'),
+			parsed->>'school', parsed->>'major', parsed->>'schoolTier',
+			case parsed->>'overseas' when 'true' then true when 'false' then false end,
+			case when (parsed->>'graduationYear') ~ '^[0-9]{4}$' then (parsed->>'graduationYear')::int end
+		from latest
+	), facts as (
+		select * from stages
+		union all
+		select s.*, null::date, null::date from summaries s
+		where coalesce(nullif(s.school,''), nullif(s.major,''), nullif(s.education_level,'')) is not null
+			and not exists (select from stages d where d.person_id=s.person_id and d.origin=s.origin)
 	)
-		pe.person_id,
-		nullif(pe.education_level, '') as education,
-		pe.education_rank,
-		nullif(pe.school, '') as school,
-		nullif(pe.major, '') as major,
-		nullif(pe.school_tier, '') as school_tier,
-		case pe.overseas_educated when true then '是' when false then '否' end as overseas,
-		pe.graduation_year,
-		pe.start_date,
-		pe.end_date
-	from person_education pe
-	where (pe.origin = 'hris' and pe.person_id in (${HR}))
-		or pe.origin in (${POOLS})
-	order by pe.person_id, pe.education_level, pe.school, pe.major, pe.graduation_year, pe.start_date, pe.end_date, pe.id`);
+	select person_id, nullif(education_level,'') as education, max(education_rank) as education_rank,
+		nullif(school,'') as school, nullif(major,'') as major, max(nullif(school_tier,'')) as school_tier,
+		case bool_or(overseas_educated) when true then '是' when false then '否' end as overseas,
+		graduation_year, start_date, end_date from facts
+	group by person_id, nullif(education_level,''), nullif(school,''), nullif(major,''), graduation_year, start_date, end_date`);
+
+export const ROUND_HAS_EVALUATION = `concat_ws('', ir.comment, ir.strengths, ir.weaknesses, ir.risks, ir.round_score) ~ '[^[:space:]]'
+	or exists (select from jsonb_each_text(ir.dimension_scores) d where d.value ~ '[^[:space:]]')`;
 
 export const catalogInterview = catalog
 	.view("interview", {
@@ -1102,8 +1123,7 @@ export const catalogInterview = catalog
 		nullif(ip.overall_score, '') as overall_score,
 		coalesce(r.round_count, 0)::int as round_count,
 		case
-			when not ip.evaluation_missing
-				and (coalesce(r.has_eval, false) or btrim(ip.overall_score) <> '')
+			when coalesce(r.has_eval, false) or ip.overall_score ~ '[^[:space:]]'
 			then '是'
 			else '否'
 		end as has_evaluation,
@@ -1114,12 +1134,7 @@ export const catalogInterview = catalog
 		select
 			count(*)::int as round_count,
 			bool_or(
-				btrim(ir.comment) <> ''
-				or btrim(ir.strengths) <> ''
-				or btrim(ir.weaknesses) <> ''
-				or btrim(ir.risks) <> ''
-				or btrim(ir.round_score) <> ''
-				or (ir.dimension_scores is not null and ir.dimension_scores <> '{}'::jsonb)
+				${sql.raw(ROUND_HAS_EVALUATION)}
 			) as has_eval,
 			nullif(
 				string_agg(

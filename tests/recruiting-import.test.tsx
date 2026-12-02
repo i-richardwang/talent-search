@@ -27,6 +27,10 @@ const USER_OTHER = "user-other-reader";
 
 before(async () => {
 	await pool.query(
+		"insert into account_scope(user_id, org_path) values ($1, '示例科技')",
+		[OWNER],
+	);
+	await pool.query(
 		`insert into auth_user(id, name, email, username, role, external_pool_access) values
 		 ($1, '技术读者', 'tech@test.invalid', 'tech_reader', 'user', 'read'),
 		 ($2, '其他部门读者', 'other@test.invalid', 'other_reader', 'user', 'read')`,
@@ -59,6 +63,7 @@ before(async () => {
 
 describe("experience_type、多段教育、来源渠道与外部批量导入", () => {
 	const batchInput = {
+		source: "ats",
 		candidates: [
 			{
 				candidate_id: "CAND-001",
@@ -169,22 +174,37 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 	let luId = "";
 	let xuId = "";
 
-	test("批量导入幂等写入，保留经历身份并在更新时清理孤儿经历与说法", async () => {
-		const first = await importRecruitingBatch(
+	before(async () => {
+		const baseline = await importRecruitingBatch(
 			recruitingBatch(batchInput, "2026-01-15"),
-			{ actorId: OWNER, batchLabel: "2026校招算法批次" },
+			{ actorId: OWNER },
+		);
+		luId = baseline.people.get("CAND-001") ?? "";
+		xuId = baseline.people.get("CAND-002") ?? "";
+		assert.ok(luId && xuId);
+	});
+
+	test("批量导入幂等写入，保留经历身份并在更新时清理孤儿经历与说法", async () => {
+		const sample = structuredClone(batchInput);
+		sample.source = "update-test";
+		for (const row of sample.candidates) {
+			row.phone = "";
+			row.email = "";
+		}
+		for (const row of sample.experiences) row.title += "（更新用例）";
+		const first = await importRecruitingBatch(
+			recruitingBatch(sample, "2026-01-15"),
+			{ actorId: OWNER },
 		);
 		assert.equal(first.created, 2);
-		assert.equal(first.updated, 0);
-		luId = first.people.get("CAND-001") ?? "";
-		xuId = first.people.get("CAND-002") ?? "";
-		assert.ok(luId && xuId);
-
+		const lu = first.people.get("CAND-001");
+		const xu = first.people.get("CAND-002");
+		assert.ok(lu && xu);
 		// 记录初始经历 id 与模拟解析版本
 		const beforeRows = (
 			await pool.query<{ id: number; experience_type: string; title: string }>(
 				"select id, experience_type, title from experience where person_id = $1 order by id",
-				[luId],
+				[lu],
 			)
 		).rows;
 		assert.equal(beforeRows.length, 2);
@@ -197,17 +217,17 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 		// 相同批次重跑：幂等、不重复建人/资料/教育/经历，且保留原经历 id 与 derived_identity
 		const second = await importRecruitingBatch(
-			recruitingBatch(batchInput, "2026-01-15"),
+			recruitingBatch(sample, "2026-01-15"),
 			{ actorId: OWNER, batchLabel: "2026校招算法批次" },
 		);
 		assert.equal(second.created, 0);
 		assert.equal(second.updated, 2);
-		assert.equal(second.people.get("CAND-001"), luId);
+		assert.equal(second.people.get("CAND-001"), lu);
 
 		const afterRows = (
 			await pool.query<{ id: number; derived_identity: string | null }>(
 				"select id, derived_identity from experience where person_id = $1 order by id",
-				[luId],
+				[lu],
 			)
 		).rows;
 		assert.deepEqual(
@@ -218,20 +238,24 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		const sourceCount = (
 			await pool.query<{ n: number }>(
 				"select count(*)::int as n from profile_source where person_id = $1",
-				[luId],
+				[lu],
 			)
 		).rows[0]?.n;
 		assert.equal(sourceCount, 1);
 
 		// 清除模拟解析版本以保持语料版本一致（供后续快照读取）
-		await pool.query("update experience set derived_identity = null");
+		await pool.query(
+			"update experience set derived_identity = null where id=$1",
+			[firstExpId],
+		);
 
 		// 更新许青崖的经历：移除项目经历后应清理孤儿经历与孤儿说法
-		const xuCandidate = batchInput.candidates[1];
-		const xuEducation = batchInput.educations[2];
-		const xuWork = batchInput.experiences[2];
+		const xuCandidate = sample.candidates[1];
+		const xuEducation = sample.educations[2];
+		const xuWork = sample.experiences[2];
 		assert.ok(xuCandidate && xuEducation && xuWork);
 		const reduced = {
+			source: sample.source,
 			candidates: [xuCandidate],
 			educations: [xuEducation],
 			experiences: [xuWork],
@@ -243,38 +267,39 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		const xuExps = (
 			await pool.query<{ title: string }>(
 				"select title from experience where person_id = $1",
-				[xuId],
+				[xu],
 			)
 		).rows;
 		assert.deepEqual(
 			xuExps.map((r) => r.title),
-			["推荐系统高级工程师"],
+			["推荐系统高级工程师(更新用例)"],
 		);
 		const orphanPhrase = await pool.query(
-			"select 1 from phrase where text = '开源推荐特征计算框架维护者'",
+			"select 1 from phrase where text = '开源推荐特征计算框架维护者(更新用例)'",
 		);
 		assert.equal(orphanPhrase.rowCount, 0);
 
-		// 恢复完整批次供后续检索测试使用
-		await importRecruitingBatch(recruitingBatch(batchInput, "2026-01-15"), {
-			actorId: OWNER,
-			batchLabel: "2026校招算法批次",
-		});
+		await pool.query("delete from person where person_id = any($1)", [
+			[lu, xu],
+		]);
 	});
 
 	test("experience_type 约束、内容键区分与 person_card 最近全职优先", async () => {
+		await pool.query(
+			"insert into person(person_id,name) values('content-key-test','内容键用例')",
+		);
 		// 内部任职或待业段不允许非 work 类型
 		await assert.rejects(
 			pool.query(
 				`insert into experience(person_id, kind, experience_type, start_date, department, title, months)
-				 values ('EMP-1', 'internal', 'internship', '2024-01-01', '算法部', '实习生', 6)`,
+				 values ('content-key-test', 'internal', 'internship', '2024-01-01', '算法部', '实习生', 6)`,
 			),
 			/experience_type_scope_1/,
 		);
 		await assert.rejects(
 			pool.query(
 				`insert into experience(person_id, kind, experience_type, unemployed, start_date, months)
-				 values ('EMP-1', 'external', 'project', true, '2024-01-01', 3)`,
+				 values ('content-key-test', 'external', 'project', true, '2024-01-01', 3)`,
 			),
 			/experience_type_scope_1/,
 		);
@@ -283,16 +308,17 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		const inserted = await pool.query<{ content_key: string }>(
 			`insert into experience(person_id, kind, experience_type, start_date, end_date, company, title, description, months)
 			 values
-			 ('EMP-1', 'external', 'work', '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6),
-			 ('EMP-1', 'external', 'internship', '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6)
+			 ('content-key-test', 'external', 'work', '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6),
+			 ('content-key-test', 'external', 'internship', '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6),
+			 ('content-key-test', 'external', 'project', '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6)
 			 returning content_key`,
 		);
-		assert.equal(inserted.rows.length, 2);
-		assert.notEqual(
-			inserted.rows[0]?.content_key,
-			inserted.rows[1]?.content_key,
-		);
-		await pool.query("delete from experience where person_id = 'EMP-1'");
+		assert.equal(new Set(inserted.rows.map((row) => row.content_key)).size, 3);
+		const legacy =
+			await pool.query(`select content_key, md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description) as old_key from experience
+			where person_id='content-key-test' and experience_type='work'`);
+		assert.equal(legacy.rows[0].content_key, legacy.rows[0].old_key);
+		await pool.query("delete from person where person_id = 'content-key-test'");
 
 		// 许青崖既有更近的 project（2025-11）又有全职 work（2025-08），recent_company/title 应优先全职 work
 		const xu = await personDetail("all", xuId);
@@ -414,7 +440,12 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			}),
 		);
 		assert.equal(techRows.table.length, 3);
-		assert.equal(techRows.view.length, 3);
+		assert.equal(techRows.view.length, 4);
+		assert.ok(
+			techRows.view.some(
+				(row) => row.person_id === "EMP-1" && row.school === "明德大学",
+			),
+		);
 
 		// 产品中心账号看不到技术定向池，只能看到公共池（许青崖 1 段），看不到陆知远的任何教育记录
 		const otherRows = await withReadSnapshot(
@@ -527,5 +558,274 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		assert.doesNotMatch(sourcesHtml, /<iframe/);
 		assert.doesNotMatch(sourcesHtml, /\/api\/resumes\//);
 		assert.match(sourcesHtml, /批量导入/);
+	});
+	test("只读、停用、封禁和跨组织导入整批拒绝且零写入", async () => {
+		for (const [id, access, banned] of [
+			["disabled", "none", false],
+			["banned", "operate", true],
+			["outside", "operate", false],
+		] as const)
+			await pool.query(
+				"insert into auth_user(id,name,email,username,external_pool_access,banned) values($1,$1,$1 || '@test.invalid',$1,$2,$3)",
+				[id, access, banned],
+			);
+		const tables = [
+			"person",
+			"profile_source",
+			"person_identity",
+			"pool_member",
+			"person_education",
+			"experience",
+			"profile_experience",
+			"interview_process",
+			"interview_round",
+			"audit_event",
+		];
+		const snapshot = async () =>
+			Promise.all(
+				tables.map(
+					async (table) =>
+						(
+							await pool.query(
+								`select to_jsonb(t) as row from ${table} t order by to_jsonb(t)`,
+							)
+						).rows,
+				),
+			);
+		const before = await snapshot();
+		const batch = recruitingBatch(
+			{ ...batchInput, candidates: [...batchInput.candidates].reverse() },
+			"2026-01-15",
+		);
+		for (const actorId of [USER_TECH, "disabled", "banned", "outside"]) {
+			await assert.rejects(
+				importRecruitingBatch(batch, { actorId }),
+				/维护权限|找不到这个人才池/,
+			);
+			assert.deepEqual(await snapshot(), before);
+		}
+	});
+
+	test("匹配全部可见身份，编号按来源隔离，不跨权限合人", async () => {
+		const first = batchInput.candidates[0];
+		const second = batchInput.candidates[1];
+		assert.ok(first && second);
+		const save = (source: string, candidate: typeof first, actorId = OWNER) =>
+			importRecruitingBatch(
+				recruitingBatch({ source, candidates: [candidate] }, "2026-01-15"),
+				{ actorId },
+			);
+		await assert.rejects(
+			save("ats", { ...first, phone: second.phone }),
+			/CAND-001.*冲突/,
+		);
+		await assert.rejects(
+			save("ats", { ...first, candidate_id: "split", email: second.email }),
+			/split.*冲突/,
+		);
+		const unrelated = await save("另一个来源", {
+			...first,
+			phone: "",
+			email: "",
+		});
+		assert.equal(unrelated.created, 1);
+		const id = unrelated.people.get(first.candidate_id);
+		assert.notEqual(id, luId);
+		await pool.query(
+			"insert into auth_user(id,name,email,username,external_pool_access) values ('public-writer','测试','writer@test.invalid','public_writer','operate')",
+		);
+		const hidden = await save(
+			"ats",
+			{ ...first, pool: PUBLIC_POOL },
+			"public-writer",
+		);
+		assert.equal(hidden.created, 1);
+		assert.notEqual(hidden.people.get(first.candidate_id), luId);
+		assert.deepEqual(
+			(
+				await pool.query(
+					"select value from person_identity where person_id=$1 and kind='candidate_id'",
+					[id],
+				)
+			).rows,
+			[{ value: "另一个来源:CAND-001" }],
+		);
+		await pool.query("delete from person where person_id=any($1)", [
+			[id, hidden.people.get(first.candidate_id)],
+		]);
+	});
+
+	test("晚到批次保留新批次和当前 PDF 的名片、联系方式、教育与经历", async () => {
+		const base = batchInput.candidates[0],
+			exp = batchInput.experiences[0],
+			ed = batchInput.educations[0];
+		assert.ok(base && exp && ed);
+		const candidate = {
+			...base,
+			candidate_id: "versions",
+			phone: "",
+			email: "versions@test.invalid",
+		};
+		const save = (day: string, name: string, email: string) =>
+			importRecruitingBatch(
+				recruitingBatch(
+					{
+						source: "ats",
+						candidates: [{ ...candidate, name, email }],
+						educations: [
+							{ ...ed, school: name, candidate_id: candidate.candidate_id },
+						],
+						experiences: [
+							{ ...exp, title: name, candidate_id: candidate.candidate_id },
+						],
+					},
+					day,
+				),
+				{ actorId: OWNER },
+			);
+		const result = await save("2026-02-01", "新版", "current@test.invalid");
+		const id = result.people.get("versions");
+		await save("2026-01-01", "晚到", "old@test.invalid");
+		const profile = async () =>
+			(
+				await pool.query(
+					"select parsed, captured_at::date::text as day from profile_source where person_id=$1 and source_kind='recruiting_batch'",
+					[id],
+				)
+			).rows[0];
+		assert.equal((await profile()).day, "2026-02-01");
+		assert.equal((await profile()).parsed.name, "新版");
+		await pool.query(
+			"insert into resume_file(id,sha256,size_bytes) values ('test-pdf','versions',1)",
+		);
+		await pool.query(
+			`insert into profile_source(id,person_id,pool_id,source_kind,resume_file_id,filename,captured_at,parsed)
+			select 'latest-pdf',person_id,pool_id,'pdf_resume','test-pdf','fixture.pdf','2026-03-01',parsed || '{"name":"PDF 名片","school":"PDF 学校"}'::jsonb from profile_source where person_id=$1`,
+			[id],
+		);
+		await pool.query(
+			"update profile_experience set profile_id='latest-pdf' where person_id=$1",
+			[id],
+		);
+		await pool.query(
+			"update person_education set school='PDF 学校' where person_id=$1",
+			[id],
+		);
+		const current = async () =>
+			(
+				await pool.query(
+					`select m.contacts, (select jsonb_agg(i.value order by i.value) from person_identity i where i.person_id=m.person_id and kind in ('phone','email')) as hashes,
+			(select jsonb_agg(to_jsonb(e)) from person_education e where e.person_id=m.person_id) as schools,
+			(select jsonb_agg(to_jsonb(pe)) from profile_experience pe where pe.person_id=m.person_id) as segments
+			from pool_member m where person_id=$1`,
+					[id],
+				)
+			).rows[0];
+		const before = await current();
+		await save("2026-02-15", "历史补录", "history@test.invalid");
+		assert.equal((await profile()).parsed.name, "历史补录");
+		assert.deepEqual(await current(), before);
+		assert.ok(id);
+		assert.equal((await personDetail("all", id))?.person.name, "PDF 名片");
+		await pool.query("delete from person_education where person_id=$1", [id]);
+		const cat = catalogSchema();
+		assert.deepEqual(
+			await withReadSnapshot(
+				{ account: USER_TECH },
+				async (c) =>
+					(
+						await c.query(
+							`select school from "${cat}".education where person_id=$1`,
+							[id],
+						)
+					).rows,
+			),
+			[{ school: "PDF 学校" }],
+		);
+		await pool.query("delete from person where person_id=$1", [id]);
+	});
+
+	test("分阶段教育查学校与学校档，跨池补全属性且不混拼最高学历", async () => {
+		const base = batchInput.candidates[0],
+			undergrad = batchInput.educations[1],
+			master = batchInput.educations[0];
+		assert.ok(base && undergrad && master);
+		const candidate = {
+			...base,
+			candidate_id: "stages",
+			school: "其他学校",
+			education_level: "本科",
+			phone: "",
+			email: "",
+		};
+		const stages = [
+			{
+				...master,
+				candidate_id: "stages",
+				major: "",
+				school_tier: "",
+				overseas_educated: null,
+			},
+			{
+				...undergrad,
+				candidate_id: "stages",
+				school: "仅本科出现的大学",
+				school_tier: "本科特有档",
+			},
+		];
+		const created = await importRecruitingBatch(
+			recruitingBatch({
+				source: "ats",
+				candidates: [candidate],
+				educations: stages,
+			}),
+			{ actorId: OWNER },
+		);
+		const id = created.people.get("stages");
+		assert.ok(id);
+		const profile = await personDetail("all", id);
+		assert.equal(profile?.person.school, master.school);
+		assert.equal(profile?.person.major, "");
+		const { discover } = await import("#/server/discover");
+		const names = await discover(
+			{ account: USER_TECH },
+			{ relation: "education", column: "school", match: ["仅本科"] },
+		);
+		assert.ok(names.kind === "names");
+		assert.deepEqual(names.found[0]?.values, [
+			{ name: "仅本科出现的大学", people: 1 },
+		]);
+		const tiers = await discover(
+			{ account: USER_TECH },
+			{ relation: "education", column: "school_tier" },
+		);
+		assert.ok(
+			tiers.kind === "values" &&
+				tiers.values.some((v) => v.name === "本科特有档"),
+		);
+		await pool.query(
+			`insert into person_education(person_id,origin,school,major,education_level,education_rank,graduation_year,start_date,end_date,school_tier,overseas_educated)
+			select person_id,$2,school,major,education_level,education_rank,graduation_year,start_date,end_date,'985',true from person_education where person_id=$1 and education_level='硕士'`,
+			[id, PUBLIC_POOL],
+		);
+		const cat = catalogSchema();
+		const merged = await withReadSnapshot(
+			{ account: USER_TECH },
+			async (c) =>
+				(
+					await c.query(
+						`select school_tier,overseas from "${cat}".education where person_id=$1 and education='硕士'`,
+						[id],
+					)
+				).rows,
+		);
+		assert.deepEqual(merged, [{ school_tier: "985", overseas: "是" }]);
+		const details = (
+			await personData({ account: USER_TECH }, id)
+		)?.educations.filter((e) => e.educationLevel === "硕士");
+		assert.equal(details?.length, 1);
+		assert.equal(details?.[0]?.schoolTier, "985");
+		assert.equal(details?.[0]?.overseasEducated, true);
+		await pool.query("delete from person where person_id=$1", [id]);
 	});
 });

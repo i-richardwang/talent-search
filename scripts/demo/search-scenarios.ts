@@ -79,12 +79,18 @@ export const searches: Search[] = [
 				conditions: [
 					{
 						id: "campus-edu",
-						label: "25/26 届校招，本科 985",
+						label: "25/26 届校招硕博，本科 985",
 						mode: "must",
 						from: "person",
 						where:
-							"p.recruitment = :rec and p.graduation_year in (2025, 2026) and exists (select 1 from education ed where ed.person_id = p.person_id and ed.education = :bachelor and ed.school_tier = :tier)",
-						params: { rec: "校招", bachelor: "本科", tier: "985" },
+							"p.recruitment = :rec and p.education in (:master, :doctor) and p.graduation_year in (2025, 2026) and exists (select 1 from education ed where ed.person_id = p.person_id and ed.education = :bachelor and ed.school_tier = :tier)",
+						params: {
+							rec: "校招",
+							master: "硕士",
+							doctor: "博士",
+							bachelor: "本科",
+							tier: "985",
+						},
 					},
 					{
 						id: "campus-exp",
@@ -113,18 +119,19 @@ export const searches: Search[] = [
 				conditions: [
 					{
 						id: "interview-passed-unjoined",
-						label: "算法序列历史面试通过未入职且有完整面评",
+						label: "算法序列面试通过，因 HC 冻结或拒接 Offer 未入职",
 						mode: "must",
 						from: "person",
 						where:
-							"exists (select 1 from interview iv where iv.person_id = p.person_id and iv.job_seq_l2 = :seq and iv.outcome = :outcome and iv.has_evaluation = :hasEval)",
-						params: { seq: "算法", outcome: "通过未入职", hasEval: "是" },
+							"exists (select 1 from interview iv where iv.person_id = p.person_id and iv.job_seq_l2 = :seq and iv.outcome = :outcome and iv.outcome_reason in (:freeze, :decline))",
+						params: {
+							seq: "算法",
+							outcome: "通过未入职",
+							freeze: "HC冻结",
+							decline: "Offer拒接",
+						},
 					},
 				],
-				notes: {
-					says: "按历史面试结论与完整评价记录筛选，不同流程评分不直接横向比较。",
-					choices: null,
-				},
 			},
 		],
 	},

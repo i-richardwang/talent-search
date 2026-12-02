@@ -235,20 +235,12 @@ async function educationsFor(
 	personId: string,
 ): Promise<EducationEntry[]> {
 	const { rows } = await store.execute<EducationEntry>(sql`
-		select id, school, major, education_level as "educationLevel",
-			school_tier as "schoolTier", overseas_educated as "overseasEducated",
-			start_date::text as "startDate", end_date::text as "endDate",
-			graduation_year as "graduationYear"
-		from (
-			select distinct on (
-				school, major, education_level, graduation_year, start_date, end_date
-			) *
-			from person_education
-			where person_id = ${personId}
-			order by school, major, education_level, graduation_year, start_date, end_date, id
-		) dedup
-		order by graduation_year desc nulls last, end_date desc nulls last,
-			education_rank desc nulls last, id`);
+		select min(id) as id, school, major, education_level as "educationLevel",
+			coalesce(max(nullif(school_tier,'')),'') as "schoolTier", bool_or(overseas_educated) as "overseasEducated",
+			start_date::text as "startDate", end_date::text as "endDate", graduation_year as "graduationYear"
+		from person_education where person_id = ${personId}
+		group by school, major, education_level, graduation_year, start_date, end_date
+		order by graduation_year desc nulls last, end_date desc nulls last, max(education_rank) desc nulls last, id`);
 	return rows;
 }
 
