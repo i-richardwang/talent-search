@@ -269,7 +269,7 @@ export async function importRecruitingBatch(
 			);
 
 			await c.query(
-				"delete from person_identity where person_id = $1 and origin = $2",
+				"delete from person_identity where person_id = $1 and origin = $2 and kind in ('phone', 'email')",
 				[personId, poolId],
 			);
 			await c.query(

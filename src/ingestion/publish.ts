@@ -65,7 +65,7 @@ async function saveProfile(
 		[t.pool_id, id, t.owner_id, contacts],
 	);
 	await c.query(
-		"delete from person_identity where person_id=$1 and origin=$2",
+		"delete from person_identity where person_id=$1 and origin=$2 and kind in ('phone','email')",
 		[id, t.pool_id],
 	);
 	for (const h of contactKeys(contacts))
