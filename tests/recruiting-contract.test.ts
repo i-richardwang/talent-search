@@ -236,6 +236,224 @@ describe("外部招聘批量导入契约校验", () => {
 			/educations 第 1 行 end_date 早于开始日期/,
 		);
 	});
+
+	test("历史面试流程与轮次校验：忽略面试官字段、显式缺失标记与非法值拒绝", () => {
+		const baseProcess = {
+			process_id: "P-101",
+			candidate_id: "C-1001",
+			recruitment: "校招",
+			job_title: "大模型算法工程师",
+			job_seq_l1: "技术",
+			job_seq_l2: "算法",
+			target_level: "P6",
+			applied_at: "2025-09-01",
+			ended_at: "2025-10-15",
+			outcome: "通过未入职",
+			outcome_reason: "HC冻结",
+			overall_score: "4.6/5",
+			evaluation_missing: false,
+			interviewer_name: "绝不可入库",
+			interviewer_emp_id: "E99999",
+		};
+		const baseRound = {
+			process_id: "P-101",
+			round_no: 1,
+			round_name: "一面",
+			interviewed_at: "2025-09-10",
+			result: "通过",
+			round_score: "4.7/5",
+			dimension_scores: { 算法基础: 4.8, 工程能力: "优秀" },
+			comment: "基础扎实，系统分析清晰。",
+			strengths: "推理优化经验深入",
+			weaknesses: "",
+			risks: "需确认到岗时间",
+			interviewer: "不可保存",
+			interviewer_email: "secret@example.test",
+		};
+		const emptyProcess = {
+			...baseProcess,
+			process_id: "P-102",
+			outcome: "未面试",
+			outcome_reason: "候选人暂缓",
+			overall_score: "",
+			evaluation_missing: false,
+		};
+
+		const batch = recruitingBatch(
+			{
+				candidates: [BASE_CANDIDATE],
+				interviews: [baseProcess, emptyProcess],
+				interview_rounds: [baseRound],
+			},
+			"2026-01-15",
+		);
+		assert.equal(batch.interviews.length, 2);
+		assert.equal(batch.interviewRounds.length, 1);
+		assert.equal(batch.interviews[0]?.evaluation_missing, false);
+		assert.equal(batch.interviews[1]?.evaluation_missing, true);
+		assert.equal(
+			"interviewer_name" in (batch.interviews[0] as Record<string, unknown>),
+			false,
+		);
+		assert.equal(
+			"interviewer" in (batch.interviewRounds[0] as Record<string, unknown>),
+			false,
+		);
+		assert.deepEqual(batch.interviewRounds[0]?.dimension_scores, {
+			算法基础: 4.8,
+			工程能力: "优秀",
+		});
+
+		// 仅有空评语空分数的轮次时也自动标记 evaluation_missing = true
+		const blankRoundBatch = recruitingBatch(
+			{
+				candidates: [BASE_CANDIDATE],
+				interviews: [{ ...baseProcess, overall_score: "" }],
+				interview_rounds: [
+					{
+						...baseRound,
+						round_score: "",
+						dimension_scores: {},
+						comment: "",
+						strengths: "",
+						weaknesses: "",
+						risks: "",
+					},
+				],
+			},
+			"2026-01-15",
+		);
+		assert.equal(blankRoundBatch.interviews[0]?.evaluation_missing, true);
+		assert.equal(blankRoundBatch.interviewRounds[0]?.dimension_scores, null);
+
+		// 孤立 candidate_id / process_id、重复 process_id / (process_id, round_no)
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [{ ...baseProcess, candidate_id: "MISSING" }],
+					},
+					"2026-01-15",
+				),
+			/interviews 第 1 行 candidate_id 在 candidates 中不存在/,
+		);
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [baseProcess, baseProcess],
+					},
+					"2026-01-15",
+				),
+			/interviews 第 2 行 process_id 重复/,
+		);
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [baseProcess],
+						interview_rounds: [{ ...baseRound, process_id: "NO-PROC" }],
+					},
+					"2026-01-15",
+				),
+			/interview_rounds 第 1 行 process_id 在 interviews 中不存在/,
+		);
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [baseProcess],
+						interview_rounds: [baseRound, baseRound],
+					},
+					"2026-01-15",
+				),
+			/interview_rounds 第 2 行 round_no 在流程 P-101 中重复/,
+		);
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [baseProcess],
+						interview_rounds: [{ ...baseRound, round_no: 0 }],
+					},
+					"2026-01-15",
+				),
+			/interview_rounds 第 1 行 round_no 须为正整数/,
+		);
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [
+							{
+								...baseProcess,
+								applied_at: "2025-10-20",
+								ended_at: "2025-10-01",
+							},
+						],
+					},
+					"2026-01-15",
+				),
+			/interviews 第 1 行 ended_at 早于投递日期/,
+		);
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [baseProcess],
+						interview_rounds: [{ ...baseRound, interviewed_at: "2026-05-01" }],
+					},
+					"2026-01-15",
+				),
+			/interview_rounds 第 1 行 interviewed_at 不能在未来/,
+		);
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [baseProcess],
+						interview_rounds: [
+							{ ...baseRound, dimension_scores: { 嵌套: { a: 1 } } },
+						],
+					},
+					"2026-01-15",
+				),
+			/interview_rounds 第 1 行 dimension_scores/,
+		);
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [baseProcess],
+						interview_rounds: [{ ...baseRound, dimension_scores: [1, 2] }],
+					},
+					"2026-01-15",
+				),
+			/interview_rounds 第 1 行 dimension_scores/,
+		);
+		const { risks: _, ...missingRisks } = baseRound;
+		assert.throws(
+			() =>
+				recruitingBatch(
+					{
+						candidates: [BASE_CANDIDATE],
+						interviews: [baseProcess],
+						interview_rounds: [missingRisks],
+					},
+					"2026-01-15",
+				),
+			/interview_rounds 第 1 行缺少契约列：risks/,
+		);
+	});
 });
 
 describe("简历解析 schema 向后兼容性", () => {

@@ -8,6 +8,7 @@ import { Columns2Icon, PlusIcon, RotateCwIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { PersonActions } from "#/components/person-actions";
 import { PersonCareer } from "#/components/person-career";
+import { PersonInterviews } from "#/components/person-interviews";
 import { PersonLists } from "#/components/person-lists";
 import { PersonSummary } from "#/components/person-summary";
 import { PersonTouches, type TouchEditor } from "#/components/person-touches";
@@ -21,6 +22,7 @@ import { Empty } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Tabs } from "#/components/ui/tabs";
 import { cn } from "#/lib/utils";
+import type { EducationEntry, InterviewEntry } from "#/search/result";
 import { dataPerson } from "#/server/functions";
 import { PageHeader } from "../-components/page-header";
 
@@ -40,23 +42,34 @@ function PersonProfileRoute() {
 	return <PersonProfile key={profile.person.personId} {...profile} />;
 }
 
+type PersonProfileProps = Omit<
+	NonNullable<Awaited<ReturnType<typeof dataPerson>>>,
+	"educations" | "interviews"
+> & {
+	educations?: readonly EducationEntry[];
+	interviews?: readonly InterviewEntry[];
+};
+
 export function PersonProfile({
 	person,
 	educations = [],
+	interviews = [],
 	segments,
 	sources,
 	touches,
 	lists,
-}: NonNullable<Awaited<ReturnType<typeof dataPerson>>>) {
+}: PersonProfileProps) {
 	const router = useRouter();
 	const { operate } = usePoolPermissions();
-	const [tab, setTab] = useState<"career" | "sources">("career");
+	const [tab, setTab] = useState<"career" | "interviews" | "sources">("career");
 	const [split, setSplit] = useState(false);
 	const [editor, setEditor] = useState<TouchEditor>(null);
 	const touchHeading = useRef<HTMLHeadingElement>(null);
 	const external = person.talentType === "外部候选人";
 	const canRecord = external && operate;
 	const showSources = external || sources.length > 0;
+	const showInterviews = interviews.length > 0;
+	const showTabs = showSources || showInterviews;
 	const hasResumeFiles = sources.some((s) => s.has_file);
 	const showTouches = external || touches.length > 0;
 	const isSplit = hasResumeFiles && split;
@@ -130,7 +143,7 @@ export function PersonProfile({
 						</div>
 
 						<div className="flex min-w-0 flex-col gap-4">
-							{showSources && (
+							{showTabs && (
 								<Tabs
 									activeKey={tab}
 									extra={
@@ -148,16 +161,32 @@ export function PersonProfile({
 									}
 									items={[
 										{ key: "career", label: "履历" },
-										{
-											key: "sources",
-											label: sources.length
-												? `简历原件 · ${sources.length}`
-												: "简历原件",
-										},
+										...(showInterviews
+											? [
+													{
+														key: "interviews",
+														label: `面试记录 · ${interviews.length}`,
+													},
+												]
+											: []),
+										...(showSources
+											? [
+													{
+														key: "sources",
+														label: sources.length
+															? `简历原件 · ${sources.length}`
+															: "简历原件",
+													},
+												]
+											: []),
 									]}
 									onChange={(next) => {
 										setSplit(false);
-										setTab(next === "sources" ? "sources" : "career");
+										setTab(
+											next === "sources" || next === "interviews"
+												? next
+												: "career",
+										);
 									}}
 								/>
 							)}
@@ -176,6 +205,8 @@ export function PersonProfile({
 										/>
 									</div>
 								</div>
+							) : showInterviews && tab === "interviews" ? (
+								<PersonInterviews items={interviews} />
 							) : showSources && tab === "sources" ? (
 								<ResumeSources
 									embedPreview

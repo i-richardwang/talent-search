@@ -14,6 +14,8 @@ import type { PgViewWithSelection } from "drizzle-orm/pg-core";
 import type {
 	catalogEducation,
 	catalogExperience,
+	catalogInterview,
+	catalogInterviewRound,
 	catalogPerson,
 	catalogRating,
 	catalogScale,
@@ -407,6 +409,181 @@ const touch: CatalogRelation<ColumnsOf<typeof catalogTouch>> = {
 		"历史沟通内容查 touch.notes，当前求职状态和从未联系查 p.touch_intent。",
 	],
 };
+
+const interview: CatalogRelation<ColumnsOf<typeof catalogInterview>> = {
+	name: "interview",
+	label: "历史面试",
+	rows: "一个可见的人的一次历史招聘/面试流程（多次投递各自一行）",
+	columns: {
+		id: {
+			type: "int",
+			label: "流程编号",
+			meaning: "与 interview_round.process_id 关联",
+		},
+		person_id: {
+			type: "text",
+			label: "人员编号",
+			meaning: "只作关联键：interview.person_id = p.person_id",
+		},
+		recruitment: {
+			type: "text",
+			label: "投递渠道",
+			meaning: "当次投递来源，例如社招、校招、实习",
+			values: "enum",
+		},
+		job_title: {
+			type: "text",
+			label: "面试岗位",
+			meaning: "当时面试的岗位名称，可按包含匹配",
+		},
+		job_seq_l1: {
+			type: "text",
+			label: "岗位一级序列",
+			meaning: "当时面试岗位的一级序列",
+		},
+		job_seq_l2: {
+			type: "text",
+			label: "岗位二级序列",
+			meaning: "当时面试岗位的二级序列",
+		},
+		target_level: {
+			type: "text",
+			label: "面试职级",
+			meaning: "当时面试的岗位职级或定级",
+		},
+		applied_at: {
+			type: "date",
+			label: "投递日期",
+			meaning: "当次流程的申请或开始日期",
+		},
+		ended_at: {
+			type: "date",
+			label: "结束日期",
+			meaning: "当次流程的结束日期",
+		},
+		outcome: {
+			type: "text",
+			label: "流程结论",
+			meaning: "例如通过未入职、面试通过、未通过、流程中止、未面试",
+			values: "enum",
+		},
+		outcome_reason: {
+			type: "text",
+			label: "结论原因",
+			meaning: "例如 HC冻结、定级不符、Offer拒接、业务匹配度，可按包含匹配",
+		},
+		overall_score: {
+			type: "text",
+			label: "综合评分原文",
+			meaning: "源系统记录的原始综合评分文字，不同流程口径可能不同",
+		},
+		round_count: {
+			type: "int",
+			label: "面试轮数",
+			meaning: "该流程已记录的面试轮次数量",
+		},
+		has_evaluation: {
+			type: "text",
+			label: "有面试评价",
+			meaning: "是否存在有效历史评价：是、否",
+			values: "enum",
+		},
+		evaluation_missing: {
+			type: "text",
+			label: "评价缺失",
+			meaning: "历史评价是否缺失或未面试：是、否",
+			values: "enum",
+		},
+		summary_text: {
+			type: "text",
+			label: "面评汇总文本",
+			meaning: "各轮评语、优势、不足与风险点的聚合文字，供 ilike 关键词筛选",
+		},
+	},
+	notes: [
+		"历史面试评价反映的是当时岗位与职级下的表现，不同流程评分不横向归一化，也不参与经历相关性排名。",
+		"查历史面试在人的条件里写 exists (select 1 from interview iv where iv.person_id = p.person_id and ...)；写否定条件时同时要求存在历史面试记录。",
+		"历史面试未通过不代表不适合新岗位，仅在 HR 明确要求时才按历史面评筛选或排除。",
+	],
+};
+
+const interviewRound: CatalogRelation<ColumnsOf<typeof catalogInterviewRound>> =
+	{
+		name: "interview_round",
+		label: "面试轮次",
+		rows: "一次历史面试流程中的单轮面试评价（不含面试官身份）",
+		columns: {
+			process_id: {
+				type: "int",
+				label: "流程编号",
+				meaning: "关联 interview.id",
+			},
+			person_id: {
+				type: "text",
+				label: "人员编号",
+				meaning: "只作关联键：interview_round.person_id = p.person_id",
+			},
+			job_title: {
+				type: "text",
+				label: "面试岗位",
+				meaning: "所属流程的面试岗位",
+			},
+			target_level: {
+				type: "text",
+				label: "面试职级",
+				meaning: "所属流程的面试职级",
+			},
+			round_no: {
+				type: "int",
+				label: "轮次序号",
+				meaning: "从 1 开始的轮次序号",
+			},
+			round_name: {
+				type: "text",
+				label: "轮次名称",
+				meaning: "例如一面、二面、三面、HR面",
+			},
+			interviewed_at: {
+				type: "date",
+				label: "面试日期",
+				meaning: "本轮面试日期",
+			},
+			result: {
+				type: "text",
+				label: "单轮结论",
+				meaning: "例如通过、待定、未通过",
+				values: "enum",
+			},
+			round_score: {
+				type: "text",
+				label: "单轮评分原文",
+				meaning: "本轮原始评分文字，不同流程不直接比较",
+			},
+			comment: {
+				type: "text",
+				label: "面试评语",
+				meaning: "本轮主观评语原文，可按包含匹配",
+			},
+			strengths: {
+				type: "text",
+				label: "候选人优势",
+				meaning: "本轮记录的优势要点，可按包含匹配",
+			},
+			weaknesses: {
+				type: "text",
+				label: "候选人不足",
+				meaning: "本轮记录的不足要点，可按包含匹配",
+			},
+			risks: {
+				type: "text",
+				label: "风险与待确认",
+				meaning: "本轮记录的风险点或待确认事项，可按包含匹配",
+			},
+		},
+		notes: [
+			"需要按单轮结论、评语、优势、不足或风险点筛选时查 interview_round，可单独关联 person_id 或通过 ir.process_id = iv.id 与 interview 联合约束。",
+		],
+	};
 const rating: CatalogRelation<ColumnsOf<typeof catalogRating>> = {
 	name: "rating",
 	label: "评级",
@@ -543,6 +720,8 @@ export const CATALOG: readonly CatalogRelation[] = [
 	status,
 	scale,
 	touch,
+	interview,
+	interviewRound,
 ];
 
 /** 一列的声明；目录里没有这个关系或这一列时为 undefined。 */
@@ -579,5 +758,7 @@ export function catalogText(): string {
 		relation(status, ""),
 		relation(scale, ""),
 		relation(touch, ""),
+		relation(interview, ""),
+		relation(interviewRound, ""),
 	].join("\n\n");
 }

@@ -420,6 +420,85 @@ export const personTouch = pgTable(
 		),
 	],
 );
+/**
+ * 一次历史招聘/面试流程：保留同一人多次投递、不同岗位与职级的完整历史，不覆盖旧记录。
+ * 严格不存储面试官姓名、工号等面试官身份信息。
+ */
+export const interviewProcess = pgTable(
+	"interview_process",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		personId: personKey(),
+		externalId: text("external_id").notNull(),
+		recruitment: text("recruitment").notNull().default(""),
+		jobTitle: text("job_title").notNull().default(""),
+		jobSeqL1: text("job_seq_l1").notNull().default(""),
+		jobSeqL2: text("job_seq_l2").notNull().default(""),
+		targetLevel: text("target_level").notNull().default(""),
+		appliedAt: date("applied_at"),
+		endedAt: date("ended_at"),
+		outcome: text("outcome").notNull().default(""),
+		outcomeReason: text("outcome_reason").notNull().default(""),
+		overallScore: text("overall_score").notNull().default(""),
+		evaluationMissing: boolean("evaluation_missing").notNull().default(false),
+	},
+	(t) => [
+		unique("interview_process_person_external").on(t.personId, t.externalId),
+		unique("interview_process_person_identity").on(t.id, t.personId),
+		check(
+			"interview_process_external_set_1",
+			sql`btrim(${t.externalId}) <> ''`,
+		),
+		check(
+			"interview_process_dates_ordered_1",
+			sql`${t.appliedAt} is null or ${t.endedAt} is null or ${t.endedAt} >= ${t.appliedAt}`,
+		),
+		index("interview_process_person").on(
+			t.personId,
+			t.endedAt,
+			t.appliedAt,
+			t.id,
+		),
+		readPolicy(
+			"interview_process_visible",
+			sql`${ALL} or ${t.personId} in (select person_id from pool_member where pool_id in (select id from visible_pool)) or (exists(select from auth_user u where u.id=${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ${t.personId} in (select person_id from visible_employment))`,
+		),
+	],
+);
+/** 一次历史面试流程内的单轮面试评价：保留原始评分与评语，不存储面试官身份。 */
+export const interviewRound = pgTable(
+	"interview_round",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		processId: integer("process_id").notNull(),
+		personId: personKey(),
+		roundNo: integer("round_no").notNull(),
+		roundName: text("round_name").notNull().default(""),
+		interviewedAt: date("interviewed_at"),
+		result: text("result").notNull().default(""),
+		roundScore: text("round_score").notNull().default(""),
+		dimensionScores:
+			jsonb("dimension_scores").$type<Record<string, string | number>>(),
+		comment: text("comment").notNull().default(""),
+		strengths: text("strengths").notNull().default(""),
+		weaknesses: text("weaknesses").notNull().default(""),
+		risks: text("risks").notNull().default(""),
+	},
+	(t) => [
+		foreignKey({
+			name: "interview_round_same_person",
+			columns: [t.processId, t.personId],
+			foreignColumns: [interviewProcess.id, interviewProcess.personId],
+		}).onDelete("cascade"),
+		unique("interview_round_order_1").on(t.processId, t.roundNo),
+		check("interview_round_no_positive_1", sql`${t.roundNo} > 0`),
+		index("interview_round_person").on(t.personId, t.processId, t.roundNo),
+		readPolicy(
+			"interview_round_visible",
+			sql`${t.processId} in (select id from interview_process)`,
+		),
+	],
+);
 export const resumeFile = pgTable(
 	"resume_file",
 	{
@@ -989,6 +1068,119 @@ export const catalogEducation = catalog
 		or pe.origin in (${POOLS})
 	order by pe.person_id, pe.education_level, pe.school, pe.major, pe.graduation_year, pe.start_date, pe.end_date, pe.id`);
 
+export const catalogInterview = catalog
+	.view("interview", {
+		id: integer("id"),
+		person_id: text("person_id"),
+		recruitment: text("recruitment"),
+		job_title: text("job_title"),
+		job_seq_l1: text("job_seq_l1"),
+		job_seq_l2: text("job_seq_l2"),
+		target_level: text("target_level"),
+		applied_at: date("applied_at"),
+		ended_at: date("ended_at"),
+		outcome: text("outcome"),
+		outcome_reason: text("outcome_reason"),
+		overall_score: text("overall_score"),
+		round_count: integer("round_count"),
+		has_evaluation: text("has_evaluation"),
+		evaluation_missing: text("evaluation_missing"),
+		summary_text: text("summary_text"),
+	})
+	.as(sql`select
+		ip.id,
+		ip.person_id,
+		nullif(ip.recruitment, '') as recruitment,
+		nullif(ip.job_title, '') as job_title,
+		nullif(ip.job_seq_l1, '') as job_seq_l1,
+		nullif(ip.job_seq_l2, '') as job_seq_l2,
+		nullif(ip.target_level, '') as target_level,
+		ip.applied_at,
+		ip.ended_at,
+		nullif(ip.outcome, '') as outcome,
+		nullif(ip.outcome_reason, '') as outcome_reason,
+		nullif(ip.overall_score, '') as overall_score,
+		coalesce(r.round_count, 0)::int as round_count,
+		case
+			when not ip.evaluation_missing
+				and (coalesce(r.has_eval, false) or btrim(ip.overall_score) <> '')
+			then '是'
+			else '否'
+		end as has_evaluation,
+		case when ip.evaluation_missing then '是' else '否' end as evaluation_missing,
+		r.summary_text
+	from interview_process ip
+	left join lateral (
+		select
+			count(*)::int as round_count,
+			bool_or(
+				btrim(ir.comment) <> ''
+				or btrim(ir.strengths) <> ''
+				or btrim(ir.weaknesses) <> ''
+				or btrim(ir.risks) <> ''
+				or btrim(ir.round_score) <> ''
+				or (ir.dimension_scores is not null and ir.dimension_scores <> '{}'::jsonb)
+			) as has_eval,
+			nullif(
+				string_agg(
+					nullif(
+						concat_ws(
+							chr(10),
+							nullif(btrim(ir.comment), ''),
+							nullif(btrim(ir.strengths), ''),
+							nullif(btrim(ir.weaknesses), ''),
+							nullif(btrim(ir.risks), '')
+						),
+						''
+					),
+					chr(10)
+					order by ir.round_no, ir.id
+				),
+				''
+			) as summary_text
+		from interview_round ir
+		where ir.process_id = ip.id and ir.person_id = ip.person_id
+	) r on true
+	where ${ALL}
+		or ip.person_id in (select person_id from pool_member where pool_id in (${POOLS}))
+		or (exists(select from auth_user u where u.id = ${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ip.person_id in (${HR}))`);
+
+export const catalogInterviewRound = catalog
+	.view("interview_round", {
+		process_id: integer("process_id"),
+		person_id: text("person_id"),
+		job_title: text("job_title"),
+		target_level: text("target_level"),
+		round_no: integer("round_no"),
+		round_name: text("round_name"),
+		interviewed_at: date("interviewed_at"),
+		result: text("result"),
+		round_score: text("round_score"),
+		comment: text("comment"),
+		strengths: text("strengths"),
+		weaknesses: text("weaknesses"),
+		risks: text("risks"),
+	})
+	.as(sql`select
+		ir.process_id,
+		ir.person_id,
+		nullif(ip.job_title, '') as job_title,
+		nullif(ip.target_level, '') as target_level,
+		ir.round_no,
+		nullif(ir.round_name, '') as round_name,
+		ir.interviewed_at,
+		nullif(ir.result, '') as result,
+		nullif(ir.round_score, '') as round_score,
+		nullif(btrim(ir.comment), '') as comment,
+		nullif(btrim(ir.strengths), '') as strengths,
+		nullif(btrim(ir.weaknesses), '') as weaknesses,
+		nullif(btrim(ir.risks), '') as risks
+	from interview_round ir
+	join interview_process ip on ip.id = ir.process_id and ip.person_id = ir.person_id
+	where ${ALL}
+		or ip.person_id in (select person_id from pool_member where pool_id in (${POOLS}))
+		or (exists(select from auth_user u where u.id = ${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ip.person_id in (${HR}))`);
+
 /** 目录里的全部视图，按目录的顺序。 */
 export const CATALOG_VIEWS = [
 	catalogPerson,
@@ -998,6 +1190,8 @@ export const CATALOG_VIEWS = [
 	catalogStatus,
 	catalogScale,
 	catalogTouch,
+	catalogInterview,
+	catalogInterviewRound,
 ] as const;
 
 /** 嵌入维数的唯一来源；更换维数必须同时更换 `EMBED_SPACE_ID`。 */
@@ -1566,6 +1760,8 @@ export const SCOPED_TABLES = [
 	sourcingList,
 	sourcingListMember,
 	personTouch,
+	interviewProcess,
+	interviewRound,
 	resumeImport,
 	person,
 	personIdentity,

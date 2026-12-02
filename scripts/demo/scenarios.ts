@@ -135,6 +135,35 @@ type BatchJob = {
 	description: string;
 } & Reading;
 
+type BatchInterviewRound = {
+	roundNo: number;
+	roundName: string;
+	interviewedAt: string | null;
+	result: string;
+	roundScore: string;
+	dimensionScores: Record<string, string | number> | null;
+	comment: string;
+	strengths: string;
+	weaknesses: string;
+	risks: string;
+};
+
+type BatchInterview = {
+	processId: string;
+	recruitment: string;
+	jobTitle: string;
+	jobSeqL1: string;
+	jobSeqL2: string;
+	targetLevel: string;
+	appliedAt: string | null;
+	endedAt: string | null;
+	outcome: string;
+	outcomeReason: string;
+	overallScore: string;
+	evaluationMissing?: boolean;
+	rounds: BatchInterviewRound[];
+};
+
 type BatchCandidate = {
 	candidateId: string;
 	name: string;
@@ -143,6 +172,7 @@ type BatchCandidate = {
 	recruitment: string;
 	educations: BatchEducation[];
 	jobs: BatchJob[];
+	interviews?: BatchInterview[];
 };
 
 const recommender = job(
@@ -677,6 +707,74 @@ export const batchCandidates: BatchCandidate[] = [
 				]),
 			},
 		],
+		interviews: [
+			{
+				processId: "PROC-IBG-2025-101",
+				recruitment: "校招",
+				jobTitle: "大模型后训练与推理算法工程师",
+				jobSeqL1: "技术",
+				jobSeqL2: "算法",
+				targetLevel: "P6",
+				appliedAt: "2025-09-12",
+				endedAt: "2025-10-18",
+				outcome: "通过未入职",
+				outcomeReason: "HC冻结",
+				overallScore: "4.6 / 5",
+				rounds: [
+					{
+						roundNo: 1,
+						roundName: "一面",
+						interviewedAt: "2025-09-18",
+						result: "通过",
+						roundScore: "4.7 / 5",
+						dimensionScores: {
+							算法基础: 4.8,
+							模型训练与对齐: 4.7,
+							代码与工程: 4.4,
+						},
+						comment:
+							"对长上下文稀疏注意力与 KV Cache 压缩理解透彻，能从显存带宽和算子访存角度给出可落地的优化方案，现场手写核函数推导清晰。",
+						strengths: "研究深度与推理加速动手能力兼具，实习产出量化效果明确。",
+						weaknesses: "缺少超大规模在线推理服务高可用治理经验。",
+						risks: "",
+					},
+					{
+						roundNo: 2,
+						roundName: "二面",
+						interviewedAt: "2025-09-26",
+						result: "通过",
+						roundScore: "4.6 / 5",
+						dimensionScores: {
+							系统设计: 4.5,
+							后训练方法论: 4.8,
+							问题拆解: 4.6,
+						},
+						comment:
+							"深入讨论了强化学习对齐中的奖励模型过拟合问题及评测集防泄露实践，思路严谨，实验归因非常扎实。",
+						strengths: "独立科研与实验设计能力突出，学习迁移速度快。",
+						weaknesses: "",
+						risks: "",
+					},
+					{
+						roundNo: 3,
+						roundName: "三面",
+						interviewedAt: "2025-10-10",
+						result: "通过",
+						roundScore: "4.5 / 5",
+						dimensionScores: {
+							综合潜力: 4.7,
+							沟通协作: 4.5,
+							团队匹配: 4.5,
+						},
+						comment:
+							"整体技术素质达标且具备长期培养潜力，原计划发放 P6 校招录用，因部门四季度 HC 临时冻结未能推进发薪。",
+						strengths: "目标感明确，对大模型基础设施方向有长期投入意愿。",
+						weaknesses: "",
+						risks: "待确认 2026 年博士毕业答辩节点及提前实习到岗时间。",
+					},
+				],
+			},
+		],
 	},
 	{
 		candidateId: "CAND-IBG-2025-02",
@@ -733,6 +831,23 @@ export const batchCandidates: BatchCandidate[] = [
 					["推荐系统", "主导"],
 					["Python", "做过"],
 				]),
+			},
+		],
+		interviews: [
+			{
+				processId: "PROC-IBG-2025-401",
+				recruitment: "校招",
+				jobTitle: "推荐算法工程师",
+				jobSeqL1: "技术",
+				jobSeqL2: "算法",
+				targetLevel: "P6",
+				appliedAt: "2025-03-08",
+				endedAt: "2025-03-20",
+				outcome: "未面试",
+				outcomeReason: "候选人暂缓面试",
+				overallScore: "",
+				evaluationMissing: true,
+				rounds: [],
 			},
 		],
 	},
@@ -792,6 +907,58 @@ export const batchCandidates: BatchCandidate[] = [
 				]),
 			},
 		],
+		interviews: [
+			{
+				processId: "PROC-IBG-2025-301",
+				recruitment: "实习",
+				jobTitle: "大模型应用算法实习生",
+				jobSeqL1: "技术",
+				jobSeqL2: "算法",
+				targetLevel: "实习生",
+				appliedAt: "2025-11-05",
+				endedAt: "2025-11-22",
+				outcome: "未通过",
+				outcomeReason: "业务匹配度",
+				overallScore: "3.7 / 5",
+				rounds: [
+					{
+						roundNo: 1,
+						roundName: "一面",
+						interviewedAt: "2025-11-11",
+						result: "待定",
+						roundScore: "3.8 / 5",
+						dimensionScores: {
+							建模与论文理解: 4.6,
+							评测体系设计: 4.5,
+							工程实现能力: 2.9,
+						},
+						comment:
+							"建模功底和前沿论文复现非常强，对多智能体评测基准设计有独到见解；但现场排查并发异步代码和 C++/分布式工程基础明显偏弱。",
+						strengths:
+							"数学建模扎实、论文阅读与实验复现速度极快，开源社区活跃。",
+						weaknesses: "生产级高并发工程实现与性能剖析经验偏弱。",
+						risks:
+							"若进入偏工程交付的业务组，上手周期可能较长，需明确是否有资深导师带教及岗位研究占比。",
+					},
+					{
+						roundNo: 2,
+						roundName: "二面",
+						interviewedAt: "2025-11-18",
+						result: "未通过",
+						roundScore: "3.5 / 5",
+						dimensionScores: {
+							工程落地: 3.0,
+							算法创新: 4.3,
+						},
+						comment:
+							"当前团队急需能直接承担线上服务重构的工程型实习生，与候选人偏研究评测的长板不完全匹配，建议后续偏算法研究或评测方向复捞。",
+						strengths: "研究嗅觉好，对 Agent 评测有完整实战案例。",
+						weaknesses: "线上服务稳定性与低延迟改造实战不足。",
+						risks: "需在后续复捞时先核实目标岗位的工程与研究分工。",
+					},
+				],
+			},
+		],
 	},
 	{
 		candidateId: "CAND-IBG-2024-04",
@@ -848,6 +1015,121 @@ export const batchCandidates: BatchCandidate[] = [
 					["推理加速", "主导"],
 					["CUDA", "主导"],
 				]),
+			},
+		],
+		interviews: [
+			{
+				processId: "PROC-IBG-2024-201",
+				recruitment: "社招",
+				jobTitle: "推荐算法专家",
+				jobSeqL1: "技术",
+				jobSeqL2: "算法",
+				targetLevel: "P7",
+				appliedAt: "2024-04-10",
+				endedAt: "2024-05-06",
+				outcome: "未通过",
+				outcomeReason: "定级不符",
+				overallScore: "3.4 / 5",
+				rounds: [
+					{
+						roundNo: 1,
+						roundName: "一面",
+						interviewedAt: "2024-04-16",
+						result: "通过",
+						roundScore: "4.1 / 5",
+						dimensionScores: {
+							推荐精排: 4.3,
+							特征工程: 4.2,
+							架构视野: 3.5,
+						},
+						comment:
+							"电商推荐多目标精排与 Spark 实时特征流水线经验扎实，业务收益拆解清楚。",
+						strengths: "核心精排与特征工程动手能力强。",
+						weaknesses: "当时缺少跨团队大型架构主导经验。",
+						risks: "",
+					},
+					{
+						roundNo: 2,
+						roundName: "二面",
+						interviewedAt: "2024-04-26",
+						result: "未通过",
+						roundScore: "3.2 / 5",
+						dimensionScores: {
+							技术深度: 3.5,
+							定级匹配: 3.0,
+						},
+						comment:
+							"工作年限较短，在 P7 专家定级要求的大规模系统主导与技术路线规划上尚有差距，更符合高潜 P6+，当时岗位无低一档编制故终止。",
+						strengths: "成长速度快，技术自驱力强。",
+						weaknesses: "当时对大规模在线推理架构与跨部门项目推进深度不足。",
+						risks: "",
+					},
+				],
+			},
+			{
+				processId: "PROC-IBG-2025-202",
+				recruitment: "社招",
+				jobTitle: "资深推荐与推理算法工程师",
+				jobSeqL1: "技术",
+				jobSeqL2: "算法",
+				targetLevel: "P7",
+				appliedAt: "2025-09-20",
+				endedAt: "2025-10-28",
+				outcome: "通过未入职",
+				outcomeReason: "Offer拒接",
+				overallScore: "4.4 / 5",
+				rounds: [
+					{
+						roundNo: 1,
+						roundName: "一面",
+						interviewedAt: "2025-09-25",
+						result: "通过",
+						roundScore: "4.5 / 5",
+						dimensionScores: {
+							推荐精排: 4.5,
+							推理优化: 4.6,
+							工程质量: 4.4,
+						},
+						comment:
+							"相比 2024 年成长非常明显，开源推理引擎项目中手写 CUDA 量化算子展现出很强的底层性能调优能力，兼具推荐与推理双栈背景。",
+						strengths: "推荐算法与底层推理加速双栈复合，工程品味高。",
+						weaknesses: "",
+						risks: "",
+					},
+					{
+						roundNo: 2,
+						roundName: "二面",
+						interviewedAt: "2025-10-09",
+						result: "通过",
+						roundScore: "4.4 / 5",
+						dimensionScores: {
+							架构设计: 4.4,
+							业务落地: 4.4,
+							协作影响力: 4.3,
+						},
+						comment:
+							"能清晰规划推荐大模型化后的在线推理成本控制方案，完全达到 P7 技术要求，强烈推荐录用。",
+						strengths: "兼具业务指标敏感度与底层算力成本意识。",
+						weaknesses: "暂未带过 10 人以上团队。",
+						risks: "",
+					},
+					{
+						roundNo: 3,
+						roundName: "HR面",
+						interviewedAt: "2025-10-20",
+						result: "通过",
+						roundScore: "4.2 / 5",
+						dimensionScores: {
+							求职动机: 4.3,
+							稳定性: 4.1,
+						},
+						comment:
+							"候选人对团队业务与技术方向高度认可，但最终因当时现司年终奖与薪酬涨幅预期未谈拢拒接 Offer，后续窗口期值得重点复捞。",
+						strengths: "技术路线清晰，沟通坦诚。",
+						weaknesses: "",
+						risks: "待确认薪酬总包预期及年终奖节点窗口。",
+					},
+				],
 			},
 		],
 	},

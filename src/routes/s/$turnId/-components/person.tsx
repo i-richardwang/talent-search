@@ -173,6 +173,7 @@ export function Person({
 	inConversation = false,
 	person: e,
 	educations = [],
+	interviews = [],
 	sources = [],
 	touches = [],
 	timeline,
@@ -180,6 +181,7 @@ export function Person({
 }: {
 	person: PersonDetail["person"];
 	educations?: PersonDetail["educations"];
+	interviews?: PersonDetail["interviews"];
 	currentTurnIds?: readonly string[];
 	inConversation?: boolean;
 	lists?: PersonListData;
@@ -247,6 +249,7 @@ export function Person({
 				/>
 				<PersonSections
 					person={e}
+					interviews={interviews}
 					touches={touches}
 					sources={sources}
 					lists={lists}

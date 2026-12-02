@@ -30,7 +30,7 @@ function useClose() {
 }
 
 function PersonPage() {
-	const { person, educations, segments, sources, touches, lists } =
+	const { person, educations, interviews, segments, sources, touches, lists } =
 		Route.useLoaderData();
 	const { board } = useLoaderData({ from: "/pools" });
 	const navigate = useNavigate();
@@ -41,6 +41,7 @@ function PersonPage() {
 		<PersonRecord
 			close={useClose()}
 			educations={educations}
+			interviews={interviews}
 			navigation={siblingNavigation(rows, person.personId, (personId) => {
 				void navigate({
 					params: { personId },

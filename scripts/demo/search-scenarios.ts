@@ -104,6 +104,31 @@ export const searches: Search[] = [
 		scores: { 方叙白: 95, 叶知微: 92 },
 	},
 	{
+		key: "interview-recall",
+		owner: "admin",
+		minutesAgo: 95,
+		rounds: [
+			{
+				say: "复捞历史面试通过但因 HC 冻结或 Offer 拒接未入职的算法序列候选人",
+				conditions: [
+					{
+						id: "interview-passed-unjoined",
+						label: "算法序列历史面试通过未入职且有完整面评",
+						mode: "must",
+						from: "person",
+						where:
+							"exists (select 1 from interview iv where iv.person_id = p.person_id and iv.job_seq_l2 = :seq and iv.outcome = :outcome and iv.has_evaluation = :hasEval)",
+						params: { seq: "算法", outcome: "通过未入职", hasEval: "是" },
+					},
+				],
+				notes: {
+					says: "按历史面试结论与完整评价记录筛选，不同流程评分不直接横向比较。",
+					choices: null,
+				},
+			},
+		],
+	},
+	{
 		key: "delivery",
 		owner: "admin",
 		minutesAgo: 80,

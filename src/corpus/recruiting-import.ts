@@ -20,6 +20,7 @@ import type {
 	RecruitingCandidate,
 	RecruitingEducation,
 	RecruitingExperience,
+	RecruitingInterviewRound,
 } from "./recruiting-contract";
 import { phrasesOf } from "./route-texts";
 import { corpusTransaction } from "./session";
@@ -34,6 +35,8 @@ type RecruitingImportSummary = {
 	updated: number;
 	experiences: number;
 	educations: number;
+	interviews: number;
+	interviewRounds: number;
 	people: Map<string, string>;
 };
 
@@ -169,12 +172,20 @@ export async function importRecruitingBatch(
 			list.push(exp);
 			experiencesByCand.set(exp.candidate_id, list);
 		}
+		const roundsByProcess = new Map<string, RecruitingInterviewRound[]>();
+		for (const round of batch.interviewRounds) {
+			const list = roundsByProcess.get(round.process_id) ?? [];
+			list.push(round);
+			roundsByProcess.set(round.process_id, list);
+		}
 
 		const createdIds: string[] = [];
 		const updatedIds: string[] = [];
 		const people = new Map<string, string>();
 		let experienceCount = 0;
 		let educationCount = 0;
+		let interviewCount = 0;
+		let interviewRoundCount = 0;
 
 		for (const candidate of batch.candidates) {
 			const poolId = poolByKey.get(candidate.pool);
@@ -412,6 +423,85 @@ export async function importRecruitingBatch(
 			);
 		}
 
+		// 按 (person_id, external_id) 幂等写入本次批次的历史面试流程，并仅刷新该流程的轮次，不删除同一候选人的其他历史流程。
+		for (const interview of batch.interviews) {
+			const personId = people.get(interview.candidate_id);
+			if (!personId)
+				throw new Error(
+					`找不到历史面试对应的候选人：${interview.candidate_id}`,
+				);
+			const upserted = await c.query<{ id: number }>(
+				`insert into interview_process(
+					person_id, external_id, recruitment, job_title, job_seq_l1, job_seq_l2,
+					target_level, applied_at, ended_at, outcome, outcome_reason,
+					overall_score, evaluation_missing
+				)
+				values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+				on conflict(person_id, external_id) do update set
+					recruitment = excluded.recruitment,
+					job_title = excluded.job_title,
+					job_seq_l1 = excluded.job_seq_l1,
+					job_seq_l2 = excluded.job_seq_l2,
+					target_level = excluded.target_level,
+					applied_at = excluded.applied_at,
+					ended_at = excluded.ended_at,
+					outcome = excluded.outcome,
+					outcome_reason = excluded.outcome_reason,
+					overall_score = excluded.overall_score,
+					evaluation_missing = excluded.evaluation_missing
+				returning id`,
+				[
+					personId,
+					interview.process_id,
+					interview.recruitment,
+					interview.job_title,
+					interview.job_seq_l1,
+					interview.job_seq_l2,
+					interview.target_level,
+					interview.applied_at,
+					interview.ended_at,
+					interview.outcome,
+					interview.outcome_reason,
+					interview.overall_score,
+					interview.evaluation_missing,
+				],
+			);
+			const processRowId = upserted.rows[0]?.id;
+			if (!processRowId) throw new Error("未保存历史面试流程");
+			interviewCount++;
+
+			await c.query("delete from interview_round where process_id = $1", [
+				processRowId,
+			]);
+			const rounds = [
+				...(roundsByProcess.get(interview.process_id) ?? []),
+			].sort((a, b) => a.round_no - b.round_no);
+			for (const round of rounds) {
+				await c.query(
+					`insert into interview_round(
+						process_id, person_id, round_no, round_name, interviewed_at,
+						result, round_score, dimension_scores, comment, strengths, weaknesses, risks
+					)
+					values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+					[
+						processRowId,
+						personId,
+						round.round_no,
+						round.round_name,
+						round.interviewed_at,
+						round.result,
+						round.round_score,
+						round.dimension_scores,
+						round.comment,
+						round.strengths,
+						round.weaknesses,
+						round.risks,
+					],
+				);
+				interviewRoundCount++;
+			}
+		}
+
 		await prunePhrases(c);
 		if (createdIds.length > 0) {
 			await recordPeople(c, {
@@ -433,6 +523,8 @@ export async function importRecruitingBatch(
 			updated: updatedIds.length,
 			experiences: experienceCount,
 			educations: educationCount,
+			interviews: interviewCount,
+			interviewRounds: interviewRoundCount,
 			people,
 		};
 	});

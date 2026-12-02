@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { PersonActions } from "#/components/person-actions";
+import { PersonInterviews } from "#/components/person-interviews";
 import { PersonSections } from "#/components/person-sections";
 import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { TouchFields } from "#/components/touch-fields";
 import { Block } from "#/components/ui/block";
 import { type Touch, touchSchema } from "#/ingestion/touch";
 import { PageHeader } from "#/routes/-components/page-header";
-import type { PersonDetail } from "#/search/result";
+import type { InterviewEntry, PersonDetail } from "#/search/result";
 import type { PersonListData } from "#/server/sourcing-lists";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
@@ -74,6 +75,53 @@ export const SAMPLE_SOURCES = [
 	},
 ];
 
+export const SAMPLE_INTERVIEWS: InterviewEntry[] = [
+	{
+		id: 501,
+		recruitment: "社招",
+		jobTitle: "资深推荐算法工程师",
+		jobSeqL1: "技术",
+		jobSeqL2: "算法",
+		targetLevel: "P7",
+		appliedAt: "2025-09-10",
+		endedAt: "2025-10-12",
+		outcome: "通过未入职",
+		outcomeReason: "HC冻结",
+		overallScore: "4.5 / 5",
+		evaluationMissing: false,
+		rounds: [
+			{
+				id: 601,
+				roundNo: 1,
+				roundName: "一面",
+				interviewedAt: "2025-09-18",
+				result: "通过",
+				roundScore: "4.6 / 5",
+				dimensionScores: { 推荐架构: 4.7, 代码实现: 4.4, 业务理解: 4.5 },
+				comment: "精排多目标建模与在线推理优化经验扎实，能清晰拆解延迟瓶颈。",
+				strengths: "线上调优方法论完整，工程落地与指标归因清晰。",
+				weaknesses: "",
+				risks: "需确认新团队算力资源与晋升通道预期。",
+			},
+		],
+	},
+	{
+		id: 502,
+		recruitment: "校招",
+		jobTitle: "算法工程师",
+		jobSeqL1: "技术",
+		jobSeqL2: "算法",
+		targetLevel: "P6",
+		appliedAt: "2024-03-01",
+		endedAt: "2024-03-10",
+		outcome: "未面试",
+		outcomeReason: "候选人暂缓",
+		overallScore: "",
+		evaluationMissing: true,
+		rounds: [],
+	},
+];
+
 export const SAMPLE_PERSON_LISTS: PersonListData = {
 	members: [{ id: "sample-list", name: "平台技术负责人" }],
 	matches: [
@@ -120,6 +168,7 @@ function DetailPlayground() {
 					/>
 					<PersonSections
 						person={person}
+						interviews={SAMPLE_INTERVIEWS}
 						touches={touches}
 						sources={SAMPLE_SOURCES}
 						lists={SAMPLE_PERSON_LISTS}
@@ -169,6 +218,15 @@ export function TalentPoolPage() {
 						children: <DetailPlayground />,
 						id: "detail-blocks",
 						title: "人员档案",
+					},
+					{
+						children: (
+							<div className="mx-auto w-full max-w-2xl">
+								<PersonInterviews items={SAMPLE_INTERVIEWS} />
+							</div>
+						),
+						id: "interview-evaluations",
+						title: "历史面试评价",
 					},
 					{
 						children: (

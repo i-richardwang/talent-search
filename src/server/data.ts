@@ -24,6 +24,8 @@ import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
 import type {
 	EducationEntry,
+	InterviewEntry,
+	InterviewRoundEntry,
 	PersonDetail,
 	ResultPerson,
 } from "#/search/result";
@@ -182,7 +184,50 @@ async function profileFor(
 	const sources = await sourcesFor(store, person.personId);
 	const touches = await touchesFor(store, person.personId);
 	const educations = await educationsFor(store, person.personId);
-	return { person, educations, sources, touches };
+	const interviews = await interviewsFor(store, person.personId);
+	return { person, educations, interviews, sources, touches };
+}
+
+async function interviewsFor(
+	store: DbExecutor,
+	personId: string,
+): Promise<InterviewEntry[]> {
+	const { rows: processes } = await store.execute<
+		Omit<InterviewEntry, "rounds">
+	>(sql`
+		select id, recruitment, job_title as "jobTitle",
+			job_seq_l1 as "jobSeqL1", job_seq_l2 as "jobSeqL2",
+			target_level as "targetLevel",
+			applied_at::text as "appliedAt", ended_at::text as "endedAt",
+			outcome, outcome_reason as "outcomeReason",
+			overall_score as "overallScore",
+			evaluation_missing as "evaluationMissing"
+		from interview_process
+		where person_id = ${personId}
+		order by coalesce(ended_at, applied_at) desc nulls last,
+			applied_at desc nulls last, id desc`);
+	if (processes.length === 0) return [];
+	const { rows: rounds } = await store.execute<
+		InterviewRoundEntry & { processId: number }
+	>(sql`
+		select id, process_id as "processId", round_no as "roundNo",
+			round_name as "roundName", interviewed_at::text as "interviewedAt",
+			result, round_score as "roundScore",
+			dimension_scores as "dimensionScores",
+			comment, strengths, weaknesses, risks
+		from interview_round
+		where person_id = ${personId}
+		order by process_id, round_no asc, id asc`);
+	const byProcess = new Map<number, InterviewRoundEntry[]>();
+	for (const { processId, ...round } of rounds) {
+		const list = byProcess.get(processId) ?? [];
+		list.push(round);
+		byProcess.set(processId, list);
+	}
+	return processes.map((process) => ({
+		...process,
+		rounds: byProcess.get(process.id) ?? [],
+	}));
 }
 
 async function educationsFor(

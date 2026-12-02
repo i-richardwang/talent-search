@@ -260,6 +260,8 @@ describe("看目录", () => {
 				"status",
 				"scale",
 				"touch",
+				"interview",
+				"interview_round",
 			],
 		);
 		assert.doesNotMatch(JSON.stringify(overview), /甲|乙|A0|星河科技/);

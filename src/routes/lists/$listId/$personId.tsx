@@ -37,7 +37,7 @@ function useClose() {
 }
 
 function PersonPage() {
-	const { person, educations, segments, sources, touches, lists } =
+	const { person, educations, interviews, segments, sources, touches, lists } =
 		Route.useLoaderData();
 	const { table } = useLoaderData({ from: "/lists/$listId" });
 	const navigate = useNavigate();
@@ -49,6 +49,7 @@ function PersonPage() {
 			close={useClose()}
 			currentListId={listId}
 			educations={educations}
+			interviews={interviews}
 			navigation={siblingNavigation(table.rows, person.personId, (personId) => {
 				void navigate({
 					params: { listId, personId },

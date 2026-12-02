@@ -6,7 +6,7 @@ import { PersonCareer } from "#/components/person-career";
 import { PersonSections } from "#/components/person-sections";
 import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
-import type { EducationEntry } from "#/search/result";
+import type { EducationEntry, InterviewEntry } from "#/search/result";
 import type { PersonProfile, SegmentView } from "#/server/data";
 import type { TouchEntry } from "#/server/person-touches";
 import type { ResumeSource } from "#/server/resume-files";
@@ -81,6 +81,7 @@ export function PersonRecord({
 	currentListId,
 	person,
 	educations = [],
+	interviews = [],
 	sources = [],
 	touches = [],
 	segments,
@@ -89,6 +90,7 @@ export function PersonRecord({
 }: {
 	person: PersonProfile;
 	educations?: readonly EducationEntry[];
+	interviews?: readonly InterviewEntry[];
 	currentListId?: string;
 	lists?: PersonListData;
 	touches?: TouchEntry[];
@@ -161,6 +163,7 @@ export function PersonRecord({
 			<PersonSections
 				key={person.personId}
 				person={person}
+				interviews={interviews}
 				touches={touches}
 				sources={sources}
 				lists={lists}

@@ -210,6 +210,12 @@ from 决定这条在问什么：
   where s.stream = r.stream and s.value = 'A')。
 - 「连续两期」：两期首尾相接，后一期的 period_start 是前一期 period_end 的下一天。
 
+历史面试评价（interview、interview_round）：
+- 历史面试评价只作人的筛选或加分条件，不合并为统一排名分，也不参与经历相关性排序。
+- 查历史面试流程在人的条件里写 exists (select 1 from interview iv where iv.person_id = p.person_id and ...)；需要看单轮评语、优势、不足或风险点时查 interview_round（可关联 ir.person_id = p.person_id，或和 interview 用 ir.process_id = iv.id 联合约束）。
+- 历史面试否定条件需同时要求有历史面试记录：exists (select 1 from interview iv where iv.person_id = p.person_id) and not exists (select 1 from interview iv where iv.person_id = p.person_id and ...)。
+- 历史面试未通过不代表不适合新岗位，仅在 HR 明确要求时才按历史面评筛选或排除，不要自行排除历史未通过的人。
+
 写 where 的规矩：一个布尔表达式，不写分号和注释；关系名不带 schema；列都带别名；取值放进
 params，用 :名字 引用；person_id 只作关联键，只能和另一列 person_id 比相等；不限就写 true。
 函数只用常用的日期、聚合、字符串、数值函数。

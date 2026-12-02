@@ -61,6 +61,8 @@ const UNIT: Record<string, string> = {
 	touch: "条",
 	rating: "期",
 	status: "段",
+	interview: "次",
+	interview_round: "轮",
 };
 
 /** 经历的来源那一列：它是一种经历的抬头，不是一行。 */

@@ -406,7 +406,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const summary = await seedDemo({ ...options, reset: false });
 	assert.equal(summary?.employees, 29);
 	assert.equal(summary?.candidates, 20);
-	assert.equal(summary?.results.size, 8);
+	assert.equal(summary?.results.size, 9);
 	assert.equal(await seedDemo({ ...options, reset: false }), null);
 
 	const count = async () =>
@@ -418,17 +418,23 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 				files: number;
 				imports: number;
 				lists: number;
+				interviews: number;
+				interviewRounds: number;
 			}>(`select (select count(*)::int from person) as people,(select count(*)::int from person_touch) as touches,
 		(select count(*)::int from search_turn) as turns,(select count(*)::int from resume_file) as files,
-		(select count(*)::int from resume_import) as imports,(select count(*)::int from sourcing_list) as lists`)
+		(select count(*)::int from resume_import) as imports,(select count(*)::int from sourcing_list) as lists,
+		(select count(*)::int from interview_process) as interviews,
+		(select count(*)::int from interview_round) as "interviewRounds"`)
 		).rows[0];
 	const wanted = {
 		people: 49,
 		touches: 17,
-		turns: 9,
+		turns: 10,
 		files: 21,
 		imports: 21,
 		lists: 8,
+		interviews: 5,
+		interviewRounds: 10,
 	};
 	assert.deepEqual(await count(), wanted);
 	await pool.query(
@@ -590,6 +596,10 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	assert.equal(fang.sources.length, 1);
 	assert.equal(fang.sources[0]?.source_kind, "recruiting_batch");
 	assert.equal(fang.sources[0]?.has_file, false);
+	assert.equal(fang.interviews.length, 1);
+	assert.equal(fang.interviews[0]?.outcome, "通过未入职");
+	assert.equal(fang.interviews[0]?.outcomeReason, "HC冻结");
+	assert.equal(fang.interviews[0]?.rounds.length, 3);
 	assert.equal(
 		(await resumeResponse(admin, fang.sources[0]?.id ?? "", false)).status,
 		404,
@@ -602,6 +612,29 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		new Set(liang.segments.map((s) => s.experienceType)),
 		new Set(["work", "project"]),
 	);
+	assert.equal(liang.interviews.length, 2);
+	assert.deepEqual(
+		liang.interviews.map((iv) => iv.outcome),
+		["通过未入职", "未通过"],
+	);
+	const song = await personData({ account: admin }, person("宋明轩"));
+	assert.equal(song?.interviews.length, 1);
+	assert.ok(song?.interviews[0]?.rounds.some((r) => r.risks.length > 0));
+	const ye = await personData({ account: admin }, person("叶知微"));
+	assert.equal(ye?.interviews.length, 1);
+	assert.equal(ye?.interviews[0]?.evaluationMissing, true);
+	assert.equal(ye?.interviews[0]?.rounds.length, 0);
+	await withReadSnapshot({ account: coe }, async (c) => {
+		const { catalog } = demoTarget(process.env, true);
+		assert.equal(
+			(
+				await c.query<{ n: number }>(
+					`select count(*)::int as n from "${catalog}".interview`,
+				)
+			).rows[0]?.n,
+			0,
+		);
+	});
 	for (const [name, status] of [
 		["周明远", "matched"],
 		["杜启明", "candidate"],
@@ -718,6 +751,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const expectedSearch = new Map([
 		["demo-search-llm-2", ["周明远", "梁景行", "高砚秋"]],
 		["demo-search-campus-ai", ["方叙白", "叶知微"]],
+		["demo-search-interview-recall", ["方叙白", "梁景行"]],
 		["demo-search-delivery", ["许知遥"]],
 		["demo-search-overseas", ["余晨曦"]],
 		["demo-search-spark", ["陆星舟"]],

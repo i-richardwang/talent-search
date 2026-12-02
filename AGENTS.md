@@ -35,7 +35,8 @@
 - 已入池的 PDF 原件经资料授权、按人写审计后返回。待核对或解析失败的原件只对仍能访问目标池的任务上传者开放。模型可按页读文字层或看图，每页至少观察一次。工具回执只传文字，PNG 通过下一步标准 user 消息交给独立离线视觉端点。联系方式在进入经历与说法之前剥离。
   经历按 `experience_type` 区分 `work`（全职，默认）、`internship`（实习）与 `project`（独立科研/校园/开源项目），公司内任职与待业段固定为 `work`，纳入 `experience.content_key`，三类共用同一套说法、解析、词表与检索；`person_card` 的最近公司与岗位优先取全职段，再退回实习或项目。
   多段教育经历存在 `person_education`（按 `origin` 为 `'hris'` 或 `pool_id` 隔离，与 `person_identity` 共享同口径 RLS 策略），并经 `catalog.education` 暴露给查询理解；外部候选人来源渠道存在 `profile_source.recruitment`，经 `person_card` 与 `catalog.person.recruitment` 与员工招聘渠道统一检索。
-  外部招聘批量导入走 `src/corpus/recruiting-contract.ts` 与 `src/corpus/recruiting-import.ts`，在语料写者锁内按 `person_identity(kind='candidate_id')` 或唯一联系特征幂等写入 `profile_source(source_kind='recruiting_batch', resume_file_id=null)`、`person_education` 与经历段，无 PDF 原件时界面不渲染失效预览入口。
+  外部招聘批量导入走 `src/corpus/recruiting-contract.ts` 与 `src/corpus/recruiting-import.ts`，在语料写者锁内按 `person_identity(kind='candidate_id')` 或唯一联系特征幂等写入 `profile_source(source_kind='recruiting_batch', resume_file_id=null)`、`person_education`、经历段以及可选的历史面试流程与轮次（`interview_process`、`interview_round`），无 PDF 原件时界面不渲染失效预览入口。
+  历史面试评价（`interview_process`、`interview_round`）按 `(person_id, external_id)` 保留同一人多次投递与各轮原始评分/评语，严格不存储面试官身份信息，缺失评价显式标记 `evaluation_missing` 且绝不补造；其 RLS 与 `person_touch` 同口径（可见池成员或具读池权限账号可见的已入职员工），并经 `catalog.interview` 与 `catalog.interview_round` 暴露给查询理解，只作筛选或加分、不合并为统一排名分、不参与经历相关性排序。
   同一文件可有多个资料引用，发布和回收共用语料写者锁。可见范围内，核心身份及全部经历完全一致才自动去重，
   联系方式或生涯部分重合须人工核对。人工明确新建时分配独立人员编号。同池可见账号均可补传新版本，移出成员只允许录入者或管理员。
   联系方式按非空字段更新。版本保留原件与原始日期精度，同一池按采集时间、发布序号降序选取检索资料。
