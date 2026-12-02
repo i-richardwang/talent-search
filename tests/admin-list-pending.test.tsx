@@ -23,6 +23,8 @@ import { TermTable } from "#/routes/terms/-components/term-table";
 const ROOT = resolve(import.meta.dirname, "..");
 
 const NOOP_POOL_ACTIONS: PoolActions = {
+	loadAssignees: async () => [],
+	assignOwners: async (people) => ({ updated: people.length, skipped: 0 }),
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
@@ -73,7 +75,11 @@ async function renderAt(
 	await router.load();
 	return renderToStaticMarkup(
 		<PoolPermissions
-			value={{ operate: user.poolAccess === "operate", assist: false }}
+			value={{
+				operate: user.poolAccess === "operate",
+				assist: false,
+				viewerId: "test-viewer",
+			}}
 		>
 			<RouterProvider router={router} />
 		</PoolPermissions>,

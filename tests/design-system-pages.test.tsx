@@ -171,9 +171,8 @@ test("独立档案左侧展示头像与主履历区，右侧常驻清单和联�
 				owner={{
 					id: null,
 					name: "",
-					assignedAt: null,
 					activeProtection: false,
-					canClaim: true,
+					claim: "direct",
 					canTransfer: false,
 					canRelease: false,
 				}}

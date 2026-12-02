@@ -86,9 +86,7 @@ function Page() {
 				data: { action: "assign", people, toUserId },
 			});
 			refreshAfterWrite();
-			return "updated" in res && typeof res.updated === "number"
-				? { updated: res.updated, skipped: res.skipped }
-				: { updated: people.length, skipped: 0 };
+			return res;
 		},
 		refresh,
 	};

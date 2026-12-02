@@ -97,13 +97,8 @@ const ownerCandidates = [
 ];
 export const loadOwnerCandidates = async () => ownerCandidates;
 export async function setPersonOwner({ data }: { data: OwnerMutation }) {
-	if (data.action === "release") return { ownerId: null, ownerName: "" };
-	if (data.action === "transfer") {
-		const target = ownerCandidates.find((c) => c.id === data.toUserId);
-		return {
-			ownerId: target?.id ?? data.toUserId,
-			ownerName: target?.name ?? "",
-		};
-	}
-	return { ownerId: "sample-admin", ownerName: "演示管理员" };
+	return {
+		updated: data.action === "assign" ? data.people.length : 1,
+		skipped: 0,
+	};
 }

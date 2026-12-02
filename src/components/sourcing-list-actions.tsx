@@ -238,10 +238,10 @@ export function ListEditor({
 						onClick={async () => {
 							setSaving(true);
 							try {
-								const share =
-									visibility === "org"
-										? { visibility: "org" as const, orgPath }
-										: { visibility: "private" as const, orgPath: null };
+								const share = {
+									visibility,
+									orgPath: visibility === "org" ? orgPath : null,
+								};
 								const result = await applyList(
 									list
 										? {

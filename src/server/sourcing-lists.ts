@@ -10,7 +10,6 @@ import {
 	withReadSnapshot,
 } from "#/db/snapshot";
 import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
-import { localDate } from "#/lib/format";
 import { ORG_SEPARATOR, orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 import {
@@ -22,7 +21,6 @@ import {
 	type MemberStage,
 } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
-import { isOwnerProtected } from "#/lib/talent-pool";
 import { matchPerson } from "#/search/execute";
 import { labelsInSentence } from "#/search/query";
 import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
@@ -40,18 +38,9 @@ async function resolveVisibility(
 ): Promise<{ visibility: ListVisibility; orgPath: string | null }> {
 	if (current && inputVisibility === undefined && inputOrgPath === undefined)
 		return { visibility: current.visibility, orgPath: current.org_path };
-	if (inputVisibility === undefined && inputOrgPath !== undefined) {
-		if (inputOrgPath === null) return { visibility: "private", orgPath: null };
-		throw new Error("请明确指定可见范围");
-	}
-	const visibility: ListVisibility = inputVisibility ?? "private";
+	const visibility = inputVisibility ?? "private";
 	if (visibility === "private") {
-		if (
-			inputOrgPath !== undefined &&
-			inputOrgPath !== null &&
-			inputOrgPath.trim() !== ""
-		)
-			throw new Error("私有清单不能指定共享组织");
+		if (inputOrgPath?.trim()) throw new Error("私有清单不能指定共享组织");
 		return { visibility: "private", orgPath: null };
 	}
 	const org = inputOrgPath ? orgPathOf(inputOrgPath) : "";
@@ -106,11 +95,7 @@ export async function changeList(user: string, input: ListMutation) {
 
 		const list = data.action === "create" ? randomUUID() : data.list;
 		let lockedMeta:
-			| {
-					status: ListStatus;
-					visibility: ListVisibility;
-					org_path: string | null;
-			  }
+			| { visibility: ListVisibility; org_path: string | null }
 			| undefined;
 
 		if (
@@ -119,12 +104,8 @@ export async function changeList(user: string, input: ListMutation) {
 			data.action === "status" ||
 			data.action === "delete"
 		) {
-			const locked = await c.query<{
-				status: ListStatus;
-				visibility: ListVisibility;
-				org_path: string | null;
-			}>(
-				"select status, visibility, org_path from sourcing_list where id=$1 and owner_id=$2 for update",
+			const locked = await c.query<NonNullable<typeof lockedMeta>>(
+				"select visibility, org_path from sourcing_list where id=$1 and owner_id=$2 for update",
 				[list, user],
 			);
 			if (!locked.rows.length) throw new Error("找不到这份清单");
@@ -235,12 +216,12 @@ export async function changeList(user: string, input: ListMutation) {
 				if (!visible.rowCount) throw new Error("找不到这位清单成员");
 				if (data.action === "stage")
 					await c.query(
-						"update sourcing_list_member set stage=$3, updated_by=$4, updated_at=now() where list_id=$1 and person_id=$2",
+						"update sourcing_list_member set stage=$3, updated_by=$4 where list_id=$1 and person_id=$2",
 						[list, data.person, data.stage, user],
 					);
 				else if (data.action === "note")
 					await c.query(
-						"update sourcing_list_member set note=$3, updated_by=$4, updated_at=now() where list_id=$1 and person_id=$2",
+						"update sourcing_list_member set note=$3, updated_by=$4 where list_id=$1 and person_id=$2",
 						[list, data.person, data.note, user],
 					);
 				else
@@ -295,12 +276,12 @@ type RawListRow = Linked & {
 	orgPath: string | null;
 	ownerName: string;
 	isOwner: boolean;
+};
+type MemberCounts = {
 	members: number;
 	dueFollow: number;
-	s0: number;
-	s1: number;
-	s2: number;
-	s3: number;
+	inProgress: number;
+	advanced: number;
 };
 
 async function readLists(
@@ -322,51 +303,40 @@ async function readLists(
  case when l.owner_id = $1 then l.search_root_id else null end as root,
  case when l.owner_id = $1 then tail.raw_text else null end as title,
  case when l.owner_id = $1 then tail.id else null end as turn,
- tail.spec,
- coalesce(stats.members, 0) as members,
- coalesce(stats."dueFollow", 0) as "dueFollow",
- coalesce(stats.s0, 0) as s0,
- coalesce(stats.s1, 0) as s1,
- coalesce(stats.s2, 0) as s2,
- coalesce(stats.s3, 0) as s3
+ tail.spec
  from sourcing_list l
  join auth_user owner on owner.id = l.owner_id
  join auth_user viewer on viewer.id=$1 and viewer.banned is not true
  left join (${searchTails}) tail on tail.root_turn_id = l.search_root_id and tail.owner_id = l.owner_id
- left join lateral (
-   select
-     count(*)::int as members,
-     count(*) filter (where p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($5::date, current_date))::int as "dueFollow",
-     count(*) filter (where m.stage = '待评估')::int as s0,
-     count(*) filter (where m.stage = '跟进中')::int as s1,
-     count(*) filter (where m.stage = '已推进')::int as s2,
-     count(*) filter (where m.stage = '暂不考虑')::int as s3
-   from sourcing_list_member m
-   join person_card p using (person_id)
-   where m.list_id = l.id
- ) stats on true
  where ($2::text is null or l.id = $2) and ($3::text is null or l.status = $3)
  order by ${limit !== undefined ? "(l.owner_id = $1) desc," : ""} l.updated_at desc, l.created_at desc, l.id limit $4`,
-		[user, id ?? null, status ?? null, limit ?? null, today ?? null],
+		[user, id ?? null, status ?? null, limit ?? null],
 	);
-	return result.rows.map(({ spec, title, s0, s1, s2, s3, ...row }) => {
-		const stageCounts: Record<MemberStage, number> = {
-			待评估: s0,
-			跟进中: s1,
-			已推进: s2,
-			暂不考虑: s3,
-		};
+	if (!result.rows.length) return [];
+	const { rows: counts } = await c.query<MemberCounts & { id: string }>(
+		`select m.list_id as id, count(*)::int as members,
+			count(*) filter(where p.next_follow_up_at <= coalesce($2::date,current_date))::int as "dueFollow",
+			count(*) filter(where m.stage = '跟进中')::int as "inProgress",
+			count(*) filter(where m.stage = '已推进')::int as advanced
+		 from sourcing_list_member m join person_card p using(person_id)
+		 where m.list_id=any($1) group by m.list_id`,
+		[result.rows.map((r) => r.id), today ?? null],
+	);
+	const byList = new Map(counts.map(({ id, ...totals }) => [id, totals]));
+	return result.rows.map(({ spec, title, ...row }) => {
 		const conditions = activeConditions(spec);
 		return {
 			...row,
-			inProgress: s1,
-			advanced: s2,
+			...(byList.get(row.id) ?? {
+				members: 0,
+				dueFollow: 0,
+				inProgress: 0,
+				advanced: 0,
+			}),
 			criteriaLabels: conditions.map((c) => c.label),
-			stageCounts,
 			title: row.isOwner
 				? title || labelsInSentence(conditions) || "搜索条件"
 				: "",
-			hasConditions: row.isOwner && conditions.length > 0,
 		};
 	});
 }
@@ -395,11 +365,9 @@ export function homeLists(user: string, today?: string) {
 				inProgress,
 				advanced,
 				dueFollow,
-				stageCounts,
 				visibility,
 				orgPath,
 				ownerName,
-				isOwner,
 			}) => ({
 				id,
 				name,
@@ -408,11 +376,9 @@ export function homeLists(user: string, today?: string) {
 				inProgress,
 				advanced,
 				dueFollow,
-				stageCounts,
 				visibility,
 				orgPath,
 				ownerName,
-				isOwner,
 			}),
 		);
 	});
@@ -470,22 +436,17 @@ type Member = {
 	updatedByName: string;
 	added: string;
 };
-type RawMember = Omit<Member, "ownerProtected"> & {
-	ownerActive: boolean;
-	ownerAssignedAt: Date | null;
-};
 function readMembers(
 	c: PoolClient,
 	user: string,
 	list: string,
 	filter: MemberFilter,
 ) {
-	const today = filter.today ?? localDate(new Date());
 	const from = `from sourcing_list_member m
- join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
+ join person_card p using (person_id)
  left join auth_user editor on editor.id=m.updated_by
  cross join (select coalesce($6::date, current_date) as today) calendar
- where l.id = $1 and ($2::text is null or p.talent_type = $2)
+ where m.list_id = $1 and ($2::text is null or p.talent_type = $2)
  and ($4::text is null or p.touch_intent = $4)
  and ($7::text is null or m.stage = $7)
  and ($9::text is null
@@ -518,38 +479,15 @@ function readMembers(
 		count: async () =>
 			(await c.query<{ n: number }>(`select count(*)::int as n ${from}`, args))
 				.rows[0]?.n ?? 0,
-		rows: async (at?: { limit: number; offset: number }): Promise<Member[]> =>
+		rows: async (at: { limit: number; offset: number }): Promise<Member[]> =>
 			(
-				await c.query<RawMember>(
-					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.owner_id as "ownerId",p.owner_name as "ownerName",p.owner_active as "ownerActive",p.owner_assigned_at as "ownerAssignedAt",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} ${at ? "limit $10 offset $11" : ""}`,
-					at ? [...args, at.limit, at.offset] : args,
+				await c.query<Member>(
+					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.owner_id as "ownerId",p.owner_name as "ownerName",p.owner_protected as "ownerProtected",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} limit $10 offset $11`,
+					[...args, at.limit, at.offset],
 				)
-			).rows.map(({ ownerActive, ownerAssignedAt, ...row }) => ({
-				...row,
-				ownerProtected: isOwnerProtected(
-					{
-						ownerId: row.ownerId,
-						ownerActive,
-						ownerAssignedAt,
-						lastTouchedAt: row.touched,
-						nextFollowUpAt: row.follow,
-					},
-					today,
-				),
-			})),
+			).rows,
 	};
 }
-type ListFunnel = {
-	total: number;
-	internal: number;
-	external: number;
-	dueFollow: number;
-	inProgress: number;
-	advanced: number;
-	stageCounts: Record<MemberStage, number>;
-	byIntent: Record<string, number>;
-};
-
 export function listBoard(
 	user: string,
 	list: string,
@@ -563,73 +501,30 @@ export function listBoard(
 			today: filter.today,
 		});
 		if (!header) return null;
-		const [funnelResult, intentResult, ownerResult] = await Promise.all([
-			c.query<{
-				total: number;
-				internal: number;
-				external: number;
-				dueFollow: number;
-			}>(
-				`select
- count(*)::int as total,
- count(*) filter (where p.talent_type = '在职员工')::int as internal,
- count(*) filter (where p.talent_type = '外部候选人')::int as external,
- count(*) filter (where p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($2::date, current_date))::int as "dueFollow"
- from sourcing_list_member m
- join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
- where l.id = $1`,
-				[list, filter.today ?? null],
-			),
-			c.query<{ intent: string; n: number }>(
-				`select p.touch_intent as intent, count(*)::int as n
- from sourcing_list_member m
- join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
- where l.id = $1 and p.touch_intent <> ''
- group by p.touch_intent`,
-				[list],
-			),
-			c.query<{ id: string; name: string; count: number }>(
-				`select p.owner_id as id, p.owner_name as name, count(*)::int as count
- from sourcing_list_member m
- join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
- where l.id = $1 and p.talent_type = '外部候选人' and p.owner_id is not null
- group by p.owner_id, p.owner_name
- order by p.owner_name, p.owner_id`,
-				[list],
-			),
-		]);
-		const fRow = funnelResult.rows[0] ?? {
-			total: 0,
-			internal: 0,
-			external: 0,
-			dueFollow: 0,
-		};
-		const byIntent: Record<string, number> = {};
-		for (const row of intentResult.rows) byIntent[row.intent] = row.n;
-		const funnel: ListFunnel = {
-			...fRow,
-			inProgress: header.inProgress,
-			advanced: header.advanced,
-			stageCounts: header.stageCounts,
-			byIntent,
-		};
-
+		const { rows: groups } = await c.query<{
+			id: string | null;
+			name: string;
+			count: number;
+		}>(
+			`select p.owner_id as id, p.owner_name as name, count(*)::int as count
+			 from sourcing_list_member m join person_card p using(person_id)
+			 where m.list_id=$1 and p.talent_type='外部候选人'
+			 group by p.owner_id,p.owner_name order by p.owner_name,p.owner_id`,
+			[list],
+		);
+		const externalMembers = groups.reduce((sum, g) => sum + g.count, 0);
+		const owners = groups.flatMap(({ id, name, count }) =>
+			id === null ? [] : [{ id, name, count }],
+		);
 		const query = readMembers(c, user, list, filter);
 		const n = await query.count();
-		const at = boardView
-			? {
-					page: 1,
-					limit: BOARD_LIMIT,
-					offset: 0,
-					pages: Math.max(1, Math.ceil(n / BOARD_LIMIT)),
-				}
-			: pageAt(n, page);
+		const at = boardView ? pageAt(n, 1, BOARD_LIMIT) : pageAt(n, page);
 		return {
 			boardLimit: BOARD_LIMIT,
 			boardTruncated: boardView && n > BOARD_LIMIT,
 			list: header,
-			funnel,
-			owners: ownerResult.rows,
+			externalMembers,
+			owners,
 			table: tablePage(await query.rows(at), n, at),
 		};
 	});
@@ -679,10 +574,9 @@ export async function personLists(user: string, person: string) {
 					name: string;
 					stage: MemberStage;
 					visibility: ListVisibility;
-					isOwner: boolean;
 					canRemove: boolean;
 				}>(
-					`select l.id,l.name,m.stage,l.visibility,(l.owner_id=$2) as "isOwner",
+					`select l.id,l.name,m.stage,l.visibility,
  (l.status='active' and (l.owner_id=$2 or viewer.role='admin')) is true as "canRemove"
  from sourcing_list l
  join sourcing_list_member m on m.list_id=l.id

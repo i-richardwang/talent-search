@@ -31,7 +31,6 @@ import { chainScope, type DbExecutor, withCorpusSnapshot } from "#/db/snapshot";
 import type { Engagement } from "#/lib/engagement";
 import { dots } from "#/lib/format";
 import { escapeLike } from "#/lib/sql";
-import { OWNER_PROTECTION_DAYS } from "#/lib/talent-pool";
 import {
 	compileWhere,
 	restricted,
@@ -153,7 +152,7 @@ const RESULT_COLUMNS = {
 	touchIntent: personCard.touchIntent,
 	ownerId: personCard.ownerId,
 	ownerName: personCard.ownerName,
-	ownerProtected: sql<boolean>`coalesce(${personCard.ownerId} is not null and ${personCard.ownerActive} and (${personCard.nextFollowUpAt} >= current_date or greatest(${personCard.ownerAssignedAt}::date, ${personCard.lastTouchedAt}) >= current_date - ${sql.raw(String(OWNER_PROTECTION_DAYS))}), false)`,
+	ownerProtected: personCard.ownerProtected,
 	lastTouchedAt: personCard.lastTouchedAt,
 	nextFollowUpAt: personCard.nextFollowUpAt,
 	recentCompany: personCard.recentCompany,

@@ -10,6 +10,7 @@
 begin;
 create temporary table before_keys on commit drop as
   select id, content_key from public.experience;
+drop policy if exists sourcing_list_private on public.sourcing_list;
 drop policy if exists sourcing_member_private on public.sourcing_list_member;
 drop view if exists catalog.person, catalog.experience, public.person_card;
 alter table public.experience add column experience_type text not null default 'work';
@@ -186,9 +187,9 @@ drop view if exists public.scope_member, public.visible_pool, public.visible_pro
 
 用两个合成账号核对清单私有性，再分别以只读人才池账号和关闭外部池的账号检索联系备注，核对可见范围。
 
-## 团队协作寻访工作台（跟进负责人、组织共享清单与推进阶段）
+## 从已有个人寻访清单升级团队协作
 
-从已有个人寻访清单的版本升级时，先停用应用与后台作业并备份数据库。在停写副本上先移除旧的清单读取策略及即将新增列的名片视图：
+已完成上文招聘批次与经历类型升级的副本可直接核对下列结构与权限。从具备招聘批次和面评、仍使用个人寻访清单的版本升级时，先停用应用与后台作业并备份数据库。在停写副本上先移除旧的清单读取策略及即将新增列的名片视图：
 
 ```sql
 begin;
@@ -198,6 +199,6 @@ drop view if exists catalog.person, public.person_card;
 commit;
 ```
 
-将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_by` / `updated_at`（已有成员默认 `待评估`、`updated_by` 留空且外键在账号删除时置空）及约束 `sourcing_member_stage_valid_1`，并重建 `public.person_card`（新增仅对可见外部候选人非空的 `owner_id`、`owner_name`、`owner_active`、`owner_assigned_at`）与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
+将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_by`（已有成员默认 `待评估`、`updated_by` 留空且外键在账号删除时置空）及约束 `sourcing_member_stage_valid_1`，并重建 `public.person_card`（新增外部候选人的 `owner_id`、`owner_name` 和按当前数据库日期计算的 `owner_protected`）与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
 
 重启新应用以通过 `db/snapshot.ts` 安装全部行级安全策略条件。切换连接前，使用全组织维护账号、受限组织账号、只读账号与纯内部账号分别核对：跟进人展示、14 天活跃保护期与转交边界、转交前后两位负责人的到期待办，以及组织共享清单的成员权限过滤、条件标签透出与私有搜索链隔离。

@@ -15,7 +15,7 @@ const { execute, probe } = await import("#/search/execute");
 const { findPhrases, suggest } = await import("#/search/search");
 const { discover } = await import("#/server/discover");
 const { listTerms } = await import("#/server/terms");
-const { canExport, personData, personDetail, listPeople } = await import(
+const { canExport, personData, personDetail, peoplePage } = await import(
 	"#/server/data"
 );
 const { segmentTexts } = await import("#/server/judged");
@@ -127,14 +127,16 @@ describe("详情、数据页和导出", () => {
 
 	test("数据页只列范围里的人；没有数据范围的账号一个人都看不到", async () => {
 		const rows = async (id: string) =>
-			(await listPeople({ account: id }, "", 1)).rows.map((r) => r.personId);
+			(await peoplePage({ account: id }, "", 1)).list.rows.map(
+				(r) => r.personId,
+			);
 		assert.deepEqual(await rows(ride), ["R1"]);
 		assert.deepEqual(await rows(none), []);
 	});
 
 	test("其他部门有不同的序列时，账号看到的解析进度仍按全库标准计算", async () => {
 		const scope = { account: ride };
-		const list = await listPeople(scope, "", 1);
+		const list = (await peoplePage(scope, "", 1)).list;
 		assert.deepEqual(
 			list.rows.map((r) => [r.personId, r.pending]),
 			[["R1", 0]],

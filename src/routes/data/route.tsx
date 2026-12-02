@@ -5,7 +5,7 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import { DataCoverage } from "#/components/data-coverage";
-import { dataList, loadDataCoverage } from "#/server/functions";
+import { dataList } from "#/server/functions";
 import {
 	AdminPage,
 	listSearchParams,
@@ -21,13 +21,7 @@ import { PeopleTable } from "./-components/people-table";
 export const Route = createFileRoute("/data")({
 	validateSearch: listSearchParams,
 	loaderDeps: ({ search }) => ({ page: search.page, q: search.q }),
-	loader: async ({ deps }) => {
-		const [list, overview] = await Promise.all([
-			dataList({ data: { page: deps.page, q: deps.q } }),
-			loadDataCoverage(),
-		]);
-		return { list, overview };
-	},
+	loader: ({ deps }) => dataList({ data: deps }),
 	head: () => ({ meta: [{ title: "人员总库 · 人才搜索" }] }),
 	component: Data,
 });

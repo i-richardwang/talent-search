@@ -8,25 +8,24 @@ import { Text } from "#/components/ui/text";
 import { orgName } from "#/lib/org";
 import type { ListVisibility } from "#/lib/sourcing-list";
 
-export type SourcingListCardData = {
+type SourcingListCardData = {
 	id: string;
 	name: string;
 	description?: string | null;
 	members: number;
 	inProgress: number;
-	advanced?: number;
+	advanced: number;
 	dueFollow: number;
-	visibility?: ListVisibility;
+	visibility: ListVisibility;
 	orgPath?: string | null;
 	ownerName?: string;
-	isOwner?: boolean;
 	active?: boolean;
 };
 
 /** 首页与寻访清单页共用的项目卡片：统一展示名称、共享范围、规模、推进进度条与阶段统计。 */
 export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 	const active = list.active ?? true;
-	const advanced = list.advanced ?? 0;
+	const { advanced } = list;
 	const progressed = list.inProgress + advanced;
 	const shared = list.visibility === "org";
 	const sharedOrg = list.orgPath ? orgName(list.orgPath) : "";

@@ -34,7 +34,7 @@ export async function appendTouch(
 		[personId, user, t.touched, t.intent, t.nextFollowUp, t.notes],
 	);
 	await c.query(
-		"insert into person_owner(person_id, owner_id, assigned_by) values($1, $2, $2) on conflict(person_id) do nothing",
+		"insert into person_owner(person_id, owner_id) values($1, $2) on conflict(person_id) do nothing",
 		[personId, user],
 	);
 	return true;

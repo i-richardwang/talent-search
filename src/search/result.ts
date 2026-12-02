@@ -95,9 +95,8 @@ export type InterviewEntry = {
 export type PersonOwnerSummary = {
 	id: string | null;
 	name: string;
-	assignedAt: string | null;
 	activeProtection: boolean;
-	canClaim: boolean;
+	claim: "direct" | "confirm" | null;
 	canTransfer: boolean;
 	canRelease: boolean;
 };

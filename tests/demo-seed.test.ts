@@ -349,7 +349,7 @@ const { explainCondition } = await import("#/server/explain");
 const { pendingResumeResponse, resumeResponse } = await import(
 	"#/server/resume-files"
 );
-const { dataCoverageOverview } = await import("#/server/data");
+const { peoplePage } = await import("#/server/data");
 const { homeLists, listBoard, listLists, personLists } = await import(
 	"#/server/sourcing-lists"
 );
@@ -558,12 +558,20 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	assert.equal(sharedList.orgPath, "示例科技>技术中心");
 	assert.equal(sharedList.isOwner, false);
 	assert.equal(sharedList.members, 7);
-	assert.deepEqual(sharedList.stageCounts, {
-		待评估: 2,
-		跟进中: 2,
-		已推进: 2,
-		暂不考虑: 1,
-	});
+	const sharedBoard = await listBoard(admin, sharedList.id, { q: "" }, 1);
+	assert.ok(sharedBoard);
+	assert.deepEqual(
+		sharedBoard.table.rows.map((row) => row.stage).sort(),
+		[
+			"待评估",
+			"待评估",
+			"跟进中",
+			"跟进中",
+			"已推进",
+			"已推进",
+			"暂不考虑",
+		].sort(),
+	);
 	const recruiterShared = (await listLists(recruiter)).find(
 		(item) => item.id === sharedList.id,
 	);
@@ -576,8 +584,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		true,
 	);
 	assert.equal(coeSharedBoard?.list.isOwner, false);
-	assert.equal(coeSharedBoard?.funnel.total, 2);
-	assert.equal(coeSharedBoard?.funnel.external, 0);
+	assert.equal(coeSharedBoard?.list.members, 2);
+	assert.equal(coeSharedBoard?.externalMembers, 0);
 
 	const { rows: persons } = await pool.query<{
 		name: string;
@@ -595,18 +603,23 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	assert.equal(zhou.owner.name, "admin");
 	const zhouAsRecruiter = await personData({ account: recruiter }, zhouId);
 	assert.equal(zhouAsRecruiter?.owner.id, admin);
-	assert.equal(zhouAsRecruiter?.owner.canClaim, true);
+	assert.equal(zhouAsRecruiter?.owner.claim, "confirm");
 	const guAsAdmin = await personData({ account: admin }, person("顾延林"));
 	assert.equal(guAsAdmin?.owner.id, recruiter);
-	assert.equal(guAsAdmin?.owner.canClaim, true);
+	assert.equal(guAsAdmin?.owner.claim, "direct");
 	const fangAsRecruiter = await personData(
 		{ account: recruiter },
 		person("方叙白"),
 	);
 	assert.equal(fangAsRecruiter?.owner.id, null);
-	assert.equal(fangAsRecruiter?.owner.canClaim, true);
-	assert.ok((await dataCoverageOverview(admin)).externalPeople > 0);
-	assert.equal((await dataCoverageOverview(coe)).externalPeople, 0);
+	assert.equal(fangAsRecruiter?.owner.claim, "direct");
+	assert.ok(
+		(await peoplePage({ account: admin }, "", 1)).overview.externalPeople > 0,
+	);
+	assert.equal(
+		(await peoplePage({ account: coe }, "", 1)).overview.externalPeople,
+		0,
+	);
 	assert.equal(zhou.person.pools.length, 2);
 	const zhouTech = zhou.sources.filter((s) => s.pool === tech);
 	assert.equal(zhouTech.length, 2);

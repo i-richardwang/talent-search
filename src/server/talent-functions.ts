@@ -159,9 +159,7 @@ export const loadOwnerCandidates = createServerFn({ method: "GET" })
 
 export const loadPoolAssignees = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.validator(
-		z.object({ poolId: z.string().min(1).max(64).nullish() }).optional(),
-	)
+	.validator(z.object({ poolId: z.string().min(1).max(64).nullable() }))
 	.handler(({ context, data }) =>
-		poolAssigneesFor(context.viewer.id, data?.poolId ?? null),
+		poolAssigneesFor(context.viewer.id, data.poolId),
 	);

@@ -130,7 +130,7 @@ export const SAMPLE_PERSON_LISTS: PersonListData = {
 			name: "平台技术负责人",
 			stage: "待评估",
 			visibility: "private",
-			isOwner: true,
+
 			canRemove: true,
 		},
 	],
@@ -160,9 +160,8 @@ function DetailPlayground() {
 	const owner = {
 		id: "sample-admin",
 		name: "演示管理员",
-		assignedAt: "2026-12-01T00:00:00Z",
 		activeProtection: true,
-		canClaim: false,
+		claim: null,
 		canTransfer: true,
 		canRelease: true,
 	};
@@ -233,7 +232,7 @@ export function TalentPoolPage() {
 						"求职状态和人才池使用填充 Tag。原件、联系记录和寻访清单各有独立分区。",
 						"联系记录字段自带纵向布局与跟进日期就地校验红框，不套空壳 Form。",
 					],
-					usage: `<PersonActions person={person} sources={sources} linkToProfile />\n<PersonSummary person={person} sources={sources} lists={lists} />\n<PersonSections person={person} sources={sources} touches={touches} lists={lists} career={career} />`,
+					usage: `<PersonActions owner={owner} person={person} sources={sources} linkToProfile />\n<PersonSummary owner={owner} person={person} sources={sources} lists={lists} />\n<PersonSections owner={owner} person={person} sources={sources} touches={touches} lists={lists} career={career} />`,
 				}}
 				sections={[
 					{
@@ -249,9 +248,8 @@ export function TalentPoolPage() {
 										owner={{
 											id: null,
 											name: "",
-											assignedAt: null,
 											activeProtection: false,
-											canClaim: true,
+											claim: "direct",
 											canTransfer: true,
 											canRelease: false,
 										}}
@@ -264,9 +262,8 @@ export function TalentPoolPage() {
 										owner={{
 											id: "sample-admin",
 											name: "演示管理员",
-											assignedAt: "2026-12-01T00:00:00Z",
 											activeProtection: true,
-											canClaim: false,
+											claim: null,
 											canTransfer: true,
 											canRelease: true,
 										}}
@@ -279,9 +276,8 @@ export function TalentPoolPage() {
 										owner={{
 											id: "colleague-1",
 											name: "陈思琪（招聘HRBP）",
-											assignedAt: "2026-12-01T00:00:00Z",
 											activeProtection: true,
-											canClaim: true,
+											claim: "direct",
 											canTransfer: true,
 											canRelease: true,
 										}}

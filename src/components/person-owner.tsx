@@ -1,32 +1,82 @@
 import { useRouter } from "@tanstack/react-router";
-import { SearchIcon, TriangleAlertIcon, UserRoundIcon } from "lucide-react";
+import { TriangleAlertIcon, UserRoundIcon } from "lucide-react";
 import { useState } from "react";
 import type { OwnerMutation } from "#/lib/talent-pool";
-import type { PersonOwnerSummary } from "#/search/result";
+import { cn } from "#/lib/utils";
+import type { PersonOwnerSummary, ResultPerson } from "#/search/result";
 import { loadOwnerCandidates, setPersonOwner } from "#/server/talent-functions";
+import { AssigneeChoices } from "./assignee-choices";
 import { usePoolPermissions } from "./pool-permissions";
 import { Button } from "./ui/button";
 import { Icon } from "./ui/icon";
-import { Input } from "./ui/input";
 import { confirmModal } from "./ui/modal";
 import { Popover } from "./ui/popover";
-import { ScrollArea } from "./ui/scroll-area";
 import { Tag } from "./ui/tag";
 import { Text } from "./ui/text";
 import { toast } from "./ui/toast";
 
-type OwnerCandidate = { id: string; name: string };
-export type OwnerNoticeTarget = Pick<PersonOwnerSummary, "id" | "name"> & {
-	activeProtection?: boolean;
-};
-
-/** 候选人当前是否由其他同事跟进（防撞单核心判断）。 */
-export function isOwnedByOther(
-	owner: OwnerNoticeTarget | null | undefined,
-	viewerId: string | null | undefined,
-): owner is { id: string; name: string; activeProtection?: boolean } {
-	return Boolean(owner?.id && (!viewerId || owner.id !== viewerId));
+export function OwnerBadge({
+	member,
+	viewerId,
+	compact = false,
+}: {
+	member: Pick<
+		ResultPerson,
+		"talentType" | "ownerName" | "ownerId" | "ownerProtected"
+	>;
+	viewerId: string | null;
+	compact?: boolean;
+}) {
+	if (member.talentType !== "外部候选人") {
+		return compact ? null : <span className="text-fg-tertiary">—</span>;
+	}
+	if (!member.ownerId) {
+		return compact ? null : (
+			<Text size="xs" type="tertiary">
+				未分配
+			</Text>
+		);
+	}
+	const isMine = member.ownerId === viewerId;
+	if (compact) {
+		return (
+			<span
+				className={cn(
+					"inline-flex items-center gap-1 text-xs",
+					isMine
+						? "text-info"
+						: member.ownerProtected
+							? "text-warning"
+							: "text-fg-secondary",
+				)}
+			>
+				<Icon icon={UserRoundIcon} size={11} />
+				<span className="truncate">
+					{isMine ? "由我跟进" : `由 ${member.ownerName} 跟进`}
+				</span>
+			</span>
+		);
+	}
+	return isMine ? (
+		<Tag color="info" size="small" variant="filled">
+			我负责
+		</Tag>
+	) : (
+		<Tag
+			color={member.ownerProtected ? "warning" : undefined}
+			size="small"
+			title={member.ownerProtected ? "近期活跃保护期内" : "已过保护期"}
+			variant="filled"
+		>
+			{member.ownerName}
+		</Tag>
+	);
 }
+
+export type OwnerNoticeTarget = Pick<
+	PersonOwnerSummary,
+	"id" | "name" | "activeProtection"
+>;
 
 /** 登记联系与快捷改状态共用的防撞单提示条：活跃保护期亮警示，已过保护期中性提醒。 */
 export function OwnerNotice({
@@ -38,8 +88,8 @@ export function OwnerNotice({
 	viewerId?: string | null;
 	action: string;
 }) {
-	if (!isOwnedByOther(owner, viewerId)) return null;
-	const active = owner.activeProtection !== false;
+	if (!owner?.id || owner.id === viewerId) return null;
+	const active = owner.activeProtection;
 	return (
 		<div
 			className={
@@ -68,27 +118,17 @@ export function PersonOwner({
 	personId,
 	owner,
 	viewerId,
-	onChanged,
-	fetchCandidates,
-	mutateOwner,
 }: {
 	personId: string;
 	owner: PersonOwnerSummary;
 	viewerId?: string | null;
-	onChanged?: () => Promise<void> | void;
-	fetchCandidates?: (personId: string) => Promise<OwnerCandidate[]>;
-	mutateOwner?: (input: OwnerMutation) => Promise<unknown>;
 }) {
-	const router = useRouter({ warn: false });
+	const router = useRouter();
 	const permissions = usePoolPermissions();
 	const currentViewerId =
 		viewerId !== undefined ? viewerId : (permissions.viewerId ?? null);
 	const [busy, setBusy] = useState(false);
 	const [transferOpen, setTransferOpen] = useState(false);
-	const [candidates, setCandidates] = useState<OwnerCandidate[] | null>(null);
-	const [loadingCandidates, setLoadingCandidates] = useState(false);
-	const [query, setQuery] = useState("");
-
 	const hasOwner = Boolean(owner.id);
 	const isMine = Boolean(
 		owner.id && currentViewerId && owner.id === currentViewerId,
@@ -101,11 +141,9 @@ export function PersonOwner({
 	): Promise<boolean> {
 		setBusy(true);
 		try {
-			if (mutateOwner) await mutateOwner(input);
-			else await setPersonOwner({ data: input });
+			await setPersonOwner({ data: input });
 			toast.success(successMessage);
-			if (onChanged) await onChanged();
-			else await router?.invalidate();
+			await router.invalidate();
 			return true;
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "跟进归属更新失败");
@@ -115,30 +153,8 @@ export function PersonOwner({
 		}
 	}
 
-	async function openTransfer(next: boolean) {
-		setTransferOpen(next);
-		if (!next) {
-			setQuery("");
-			return;
-		}
-		setLoadingCandidates(true);
-		try {
-			const list = fetchCandidates
-				? await fetchCandidates(personId)
-				: await loadOwnerCandidates({ data: { personId } });
-			setCandidates(list);
-		} catch (error) {
-			toast.error(
-				error instanceof Error ? error.message : "未能加载可转交的同事列表",
-			);
-			setTransferOpen(false);
-		} finally {
-			setLoadingCandidates(false);
-		}
-	}
-
 	function handleClaim() {
-		if (isOther && owner.activeProtection) {
+		if (owner.claim === "confirm") {
 			confirmModal({
 				title: `接管「${owner.name}」的跟进归属？`,
 				content:
@@ -170,12 +186,6 @@ export function PersonOwner({
 		});
 	}
 
-	const selectable = (candidates ?? []).filter(
-		(candidate) =>
-			candidate.id !== owner.id &&
-			candidate.name.toLowerCase().includes(query.trim().toLowerCase()),
-	);
-
 	const transferTrigger = owner.canTransfer && (
 		<Popover
 			className="w-60 p-3"
@@ -188,54 +198,27 @@ export function PersonOwner({
 					<Text size="xs" type="secondary" weight="medium">
 						{hasOwner ? "转交跟进给" : "分配跟进给"}
 					</Text>
-					<Input
-						aria-label="筛选同事"
-						onChange={(e) => setQuery(e.target.value)}
-						placeholder="搜索同事姓名"
-						prefix={
-							<Icon className="text-fg-tertiary" icon={SearchIcon} size={13} />
-						}
-						size="small"
-						value={query}
-					/>
-					<ScrollArea className="max-h-44" scrollFade>
-						{loadingCandidates ? (
-							<Text className="block px-1 py-2" size="xs" type="tertiary">
-								正在载入同事列表…
-							</Text>
-						) : selectable.length > 0 ? (
-							<div className="flex flex-col gap-0.5">
-								{selectable.map((candidate) => (
-									<button
-										className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg text-xs transition-colors hover:bg-fill-tertiary disabled:cursor-not-allowed disabled:opacity-50"
-										disabled={busy}
-										key={candidate.id}
-										onClick={async () => {
-											const ok = await runMutation(
-												{
-													action: "transfer",
-													personId,
-													toUserId: candidate.id,
-												},
-												`已转交给 ${candidate.name} 跟进`,
-											);
-											if (ok) setTransferOpen(false);
-										}}
-										type="button"
-									>
-										<span className="truncate">{candidate.name}</span>
-									</button>
-								))}
-							</div>
-						) : (
-							<Text className="block px-1 py-2" size="xs" type="tertiary">
-								{candidates?.length ? "没有匹配的同事" : "暂无可转交的同事"}
-							</Text>
-						)}
-					</ScrollArea>
+					{transferOpen && (
+						<AssigneeChoices
+							key={personId}
+							load={() => loadOwnerCandidates({ data: { personId } })}
+							exclude={owner.id}
+							disabled={busy}
+							onSelect={async (candidate) => {
+								if (
+									await runMutation(
+										{ action: "transfer", personId, toUserId: candidate.id },
+										`已转交给 ${candidate.name} 跟进`,
+									)
+								)
+									setTransferOpen(false);
+							}}
+						/>
+					)}
 				</fieldset>
 			}
-			onOpenChange={(next) => void openTransfer(next)}
+			trigger="click"
+			onOpenChange={setTransferOpen}
 			open={transferOpen}
 			placement="bottomLeft"
 		>
@@ -279,9 +262,9 @@ export function PersonOwner({
 					</>
 				)}
 			</div>
-			{(owner.canClaim || owner.canTransfer || owner.canRelease) && (
+			{(owner.claim || owner.canTransfer || owner.canRelease) && (
 				<div className="flex shrink-0 items-center gap-1">
-					{owner.canClaim && (
+					{owner.claim && (
 						<Button
 							disabled={busy}
 							onClick={handleClaim}

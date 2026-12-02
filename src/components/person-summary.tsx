@@ -244,7 +244,13 @@ export function PersonSummary({
 								{previewResume}
 							</div>
 						)}
-						{owner && <PersonOwner owner={owner} personId={person.personId} />}
+						{owner && (
+							<PersonOwner
+								key={person.personId}
+								owner={owner}
+								personId={person.personId}
+							/>
+						)}
 					</Block>
 					{(person.pools.length > 0 || operate) && (
 						<div className="flex flex-wrap items-center gap-1.5">

@@ -145,7 +145,7 @@ function Lists() {
 								visibility: l.visibility,
 								orgPath: l.orgPath,
 								ownerName: l.ownerName,
-								isOwner: l.isOwner,
+
 								active: status === "active",
 							}}
 						/>

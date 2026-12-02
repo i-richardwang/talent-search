@@ -20,7 +20,13 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { EDUCATION_LADDER } from "#/corpus/contract";
-import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/db/pool-access";
+import {
+	CAN_OPERATE_POOL,
+	CAN_READ_POOL,
+	externalTo,
+	orgContains,
+	poolVisibleTo,
+} from "#/db/pool-access";
 import { TOUCH_DAY, TOUCH_ORDER } from "#/db/touch-order";
 import type { Resume } from "#/ingestion/resume";
 import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
@@ -181,12 +187,11 @@ const SEPARATOR = sql.raw(`'${ORG_SEPARATOR}'`);
 const SCOPE = sql`current_setting('talent.scope', true)`;
 const ALL = sql`${SCOPE} = '*'`;
 const MEMBERS = sql`select distinct s.user_id, e.person_id from account_scope s join auth_user u on u.id=s.user_id and u.banned is not true join employment e
-	on starts_with(e.cur_dept_path || ${SEPARATOR}, s.org_path || ${SEPARATOR})`;
+	on ${sql.raw(orgContains("s.org_path", "e.cur_dept_path"))}`;
 const HR = sql`select e.person_id from employment e where ${ALL}
 	union all select m.person_id from (${MEMBERS}) m where m.user_id = ${SCOPE}`;
 const POOL_MEMBERS = sql`select u.id as user_id,p.id as pool_id from auth_user u join talent_pool p
-	on p.visibility='public' or (p.visibility='org' and exists(select from account_scope s where s.user_id=u.id
-		and starts_with(p.org_path || ${SEPARATOR},s.org_path || ${SEPARATOR}))) where u.banned is not true and ${sql.raw(CAN_READ_POOL)}`;
+	on ${sql.raw(poolVisibleTo("u.id"))} where u.banned is not true and ${sql.raw(CAN_READ_POOL)}`;
 const POOLS = sql`select id from talent_pool where ${ALL} union all
 	select pool_id from (${POOL_MEMBERS}) members where members.user_id=${SCOPE}`;
 const PROFILES = sql`select id from profile_source where
@@ -449,7 +454,6 @@ export const personOwner = pgTable(
 		ownerId: text("owner_id")
 			.notNull()
 			.references(() => authUser.id),
-		assignedBy: accountId("assigned_by"),
 		assignedAt: timestamp("assigned_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
@@ -653,10 +657,12 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	select p.person_id,h.emp_id,case when h.person_id is not null then '在职员工' else '外部候选人' end as talent_type,
 	case when h.person_id is null then coalesce(touch.intent,case when touch.last_touched_at is null then '未触达' else '已联系未明确' end) else '' end as touch_intent,
 	touch.last_touched_at,touch.next_follow_up_at,
-	case when h.person_id is null then po.owner_id end as owner_id,
-	case when h.person_id is null then coalesce(pou.name,'') else '' end as owner_name,
- case when h.person_id is null then po.assigned_at end as owner_assigned_at,
- (h.person_id is null and po.owner_id is not null and pou.banned is not true) as owner_active,
+	po.owner_id as owner_id,
+	coalesce(u.name,'') as owner_name,
+	case when u.id is not null and u.banned is not true and ${sql.raw(CAN_OPERATE_POOL)}
+		and greatest(greatest(po.assigned_at::date, touch.last_touched_at) + 14, touch.next_follow_up_at) >= current_date
+		then ${sql.raw(externalTo("u.id", "po.person_id"))}
+		else false end as owner_protected,
 	md5(coalesce(h.person_id,'') || coalesce(array_to_json(a.ids)::text,'') || coalesce((select string_agg(s.id,',' order by s.id) from profile_source s where s.person_id=p.person_id and s.pool_id=any(a.ids)), '')) as access_key, coalesce(a.pools,'{}') as pools,coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
 	case when h.person_id is not null then p.name else d.parsed->>'name' end as name,
 	case when h.person_id is not null then p.school else coalesce(d.parsed->>'school','') end as school,
@@ -672,7 +678,7 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	case when h.person_id is not null then h.recruitment else coalesce(nullif(d.recruitment,''),d.parsed->>'recruitment','') end as recruitment
 	from person p left join hr h using(person_id) left join accessible a using(person_id) left join pool_profile d using(person_id)
 	left join person_owner po on h.person_id is null and po.person_id=p.person_id
-	left join auth_user pou on pou.id=po.owner_id
+	left join auth_user u on u.id=po.owner_id
 	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
 	max(${sql.raw(TOUCH_DAY)}) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
 	from person_touch t group by t.person_id) touch on h.person_id is null and touch.person_id=p.person_id
@@ -689,8 +695,7 @@ export const personCard = pgView("person_card", {
 	nextFollowUpAt: date("next_follow_up_at"),
 	ownerId: text("owner_id"),
 	ownerName: text("owner_name").notNull(),
-	ownerAssignedAt: timestamp("owner_assigned_at", { withTimezone: true }),
-	ownerActive: boolean("owner_active").notNull(),
+	ownerProtected: boolean("owner_protected").notNull(),
 	talentType: text("talent_type").notNull(),
 	recentCompany: text("recent_company").notNull(),
 	recentTitle: text("recent_title").notNull(),
@@ -1809,7 +1814,7 @@ export const sourcingList = pgTable(
 		),
 		readPolicy(
 			"sourcing_list_visible",
-			sql`${ALL} or ${t.ownerId} = ${SCOPE} or (${t.visibility} = 'org' and exists(select from auth_user u join account_scope s on s.user_id = u.id where u.id = ${SCOPE} and u.banned is not true and starts_with(${t.orgPath} || ${SEPARATOR}, s.org_path || ${SEPARATOR})))`,
+			sql`${ALL} or exists(select from auth_user u where u.id = ${SCOPE} and u.banned is not true and (u.id = ${t.ownerId} or (${t.visibility} = 'org' and exists(select from account_scope s where s.user_id=u.id and starts_with(${t.orgPath} || ${SEPARATOR}, s.org_path || ${SEPARATOR})))))`,
 		),
 	],
 );
@@ -1828,9 +1833,6 @@ export const sourcingListMember = pgTable(
 		addedAt: timestamp("added_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
-		updatedAt: timestamp("updated_at", { withTimezone: true })
-			.notNull()
-			.defaultNow(),
 	},
 	(t) => [
 		primaryKey({ columns: [t.listId, t.personId] }),
@@ -1842,7 +1844,7 @@ export const sourcingListMember = pgTable(
 		),
 		readPolicy(
 			"sourcing_member_visible",
-			sql`${t.listId} in (select id from sourcing_list) and ${t.personId} in (select person_id from person_card)`,
+			sql`${t.listId} in (select id from sourcing_list) and ${t.personId} in (select person_id from visible_employment union all select person_id from pool_member)`,
 		),
 	],
 );

@@ -11,6 +11,7 @@ import { asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
 import { deriveStandard } from "#/corpus/derive-standard";
+import { catalogSchema } from "#/db/catalog-schema";
 import {
 	company,
 	companyAlias,
@@ -19,7 +20,6 @@ import {
 	groupedEducation,
 	type PersonCard,
 	personCard,
-	ROUND_HAS_EVALUATION,
 } from "#/db/schema";
 import { type DbExecutor, type Scope, withReadSnapshot } from "#/db/snapshot";
 import type { Engagement } from "#/lib/engagement";
@@ -36,61 +36,48 @@ import { ownerFor } from "#/server/person-owners";
 import { touchesFor } from "#/server/person-touches";
 import { sourcesFor } from "./resume-files";
 
-export function dataCoverageOverview(user: string) {
-	return withReadSnapshot({ account: user }, async (c) => {
-		const { version } = await deriveStandard(c);
-		const {
-			rows: [people],
-		} = await c.query<{
-			totalPeople: number;
-			employees: number;
-			externalPeople: number;
-			withInterviews: number;
-			withEvaluations: number;
-		}>(`select
-						count(*)::int as "totalPeople",
-						count(*) filter (where p.talent_type = '在职员工')::int as employees,
-						count(*) filter (where p.talent_type = '外部候选人')::int as "externalPeople",
-						count(*) filter (where exists (
-							select 1 from interview_process ip where ip.person_id = p.person_id
-						))::int as "withInterviews",
-						count(*) filter (where exists (
-							select 1 from interview_process ip
-							where ip.person_id = p.person_id
-								and (
-									ip.overall_score ~ '[^[:space:]]'
-									or exists (
-										select 1 from interview_round ir
-										where ir.process_id = ip.id
-											and ir.person_id = ip.person_id
-											and (${ROUND_HAS_EVALUATION})
-									)
-								)
-						))::int as "withEvaluations" from person_card p`);
-		const { rows: channels } = await c.query<{
-			channel: string;
-			n: number;
-		}>(`select coalesce(nullif(btrim(p.recruitment), ''), '未标注') as channel, count(*)::int as n
-					from person_card p
-					where p.talent_type = '外部候选人'
-					group by 1
-					order by n desc, channel asc`);
-		const {
-			rows: [segments],
-		} = await c.query<{ totalSegments: number; parsedSegments: number }>(
-			`select count(*)::int as "totalSegments",
+async function dataCoverage(c: PoolClient, version: string) {
+	const {
+		rows: [people],
+	} = await c.query<{
+		totalPeople: number;
+		employees: number;
+		externalPeople: number;
+		withInterviews: number;
+		withEvaluations: number;
+	}>(`select
+		count(*)::int as "totalPeople",
+		count(*) filter (where p.talent_type = '在职员工')::int as employees,
+		count(*) filter (where p.talent_type = '外部候选人')::int as "externalPeople",
+		count(i.person_id)::int as "withInterviews",
+		count(*) filter(where i.evaluated)::int as "withEvaluations"
+		from person_card p left join (
+			select person_id,bool_or(has_evaluation='是') as evaluated
+			from "${catalogSchema()}".interview group by person_id
+		) i using(person_id)`);
+	const { rows: channels } = await c.query<{
+		channel: string;
+		n: number;
+	}>(`select coalesce(nullif(btrim(p.recruitment), ''), '未标注') as channel, count(*)::int as n
+		from person_card p
+		where p.talent_type = '外部候选人'
+		group by 1
+		order by n desc, channel asc`);
+	const {
+		rows: [segments],
+	} = await c.query<{ totalSegments: number; parsedSegments: number }>(
+		`select count(*)::int as "totalSegments",
    count(*) filter(where derived_identity=$1)::int as "parsedSegments" from experience where not unemployed`,
-			[version],
-		);
-		if (!people || !segments) throw new Error("未能读取数据覆盖统计");
-		return {
-			...people,
-			...segments,
-			byRecruitment: Object.fromEntries(channels.map((r) => [r.channel, r.n])),
-			missingEvaluations: people.withInterviews - people.withEvaluations,
-			pendingSegments: segments.totalSegments - segments.parsedSegments,
-		};
-	});
+		[version],
+	);
+	if (!people || !segments) throw new Error("未能读取数据覆盖统计");
+	return {
+		...people,
+		...segments,
+		byRecruitment: Object.fromEntries(channels.map((r) => [r.channel, r.n])),
+		missingEvaluations: people.withInterviews - people.withEvaluations,
+		pendingSegments: segments.totalSegments - segments.parsedSegments,
+	};
 }
 
 /** 数据页那张表的一行。 */
@@ -116,39 +103,56 @@ export type PersonRow = Pick<
 };
 
 /**
- * 在 `scope` 看得到的人里按名字、工号或最近公司找，一页 `PAGE_SIZE` 个（`lib/paging.ts`）；不给词就按
+ * 在当前账号可见的人里按名字、工号或最近公司找，一页 `PAGE_SIZE` 个（`lib/paging.ts`）；不给词就按
  * 人员编号从头列。
  */
-export async function listPeople(
-	scope: Scope,
+async function readPeople(
+	client: PoolClient,
+	version: string,
+	visibleTotal: number,
 	needle: string,
 	page: unknown,
 ): Promise<TablePage<PersonRow>> {
 	const pattern = `%${escapeLike(needle.trim())}%`;
-	return withReadSnapshot(scope, async (client) => {
-		const { version } = await deriveStandard(client);
-		const match =
-			"(e.name ilike $1 or e.emp_id ilike $1 or e.recent_company ilike $1)";
-		const found = await client.query<{ n: string }>(
-			`select count(*) as n from person_card e where ${match}`,
-			[pattern],
-		);
-		const total = Number(found.rows[0]?.n ?? 0);
-		const at = pageAt(total, page);
-		const { rows } = await client.query<PersonRow>(
-			`select e.person_id as "personId", e.name,e.emp_id as "empId",e.talent_type as "talentType",e.cur_dept as "curDept",e.cur_level as "curLevel",
+	const match =
+		"(e.name ilike $1 or e.emp_id ilike $1 or e.recent_company ilike $1)";
+	const total = needle.trim()
+		? ((
+				await client.query<{ n: number }>(
+					`select count(*)::int as n from person_card e where ${match}`,
+					[pattern],
+				)
+			).rows[0]?.n ?? 0)
+		: visibleTotal;
+	const at = pageAt(total, page);
+	const { rows } = await client.query<PersonRow>(
+		`select e.person_id as "personId", e.name,e.emp_id as "empId",e.talent_type as "talentType",e.cur_dept as "curDept",e.cur_level as "curLevel",
 			e.touch_intent as "touchIntent",e.last_touched_at::text as "lastTouchedAt",e.next_follow_up_at::text as "nextFollowUpAt",e.cur_title as "curTitle",e.recent_company as "recentCompany",e.recent_title as "recentTitle",
 			count(x.id)::int as segments,
-			count(x.id) filter (where x.derived_identity is distinct from $2)::int as pending
+			count(x.id) filter (where not x.unemployed and x.derived_identity is distinct from $2)::int as pending
 		 from person_card e
 		 left join experience x on x.person_id = e.person_id
 		 where ${match}
 		 group by e.touch_intent,e.last_touched_at,e.next_follow_up_at,e.person_id,e.emp_id,e.name,e.cur_dept,e.cur_level,e.cur_title,e.talent_type,e.recent_company,e.recent_title
 		 order by e.person_id
 		 limit ${at.limit} offset ${at.offset}`,
-			[pattern, version],
+		[pattern, version],
+	);
+	return tablePage(rows, total, at);
+}
+
+export function peoplePage(scope: Scope, needle: string, page: unknown) {
+	return withReadSnapshot(scope, async (client) => {
+		const { version } = await deriveStandard(client);
+		const overview = await dataCoverage(client, version);
+		const list = await readPeople(
+			client,
+			version,
+			overview.totalPeople,
+			needle,
+			page,
 		);
-		return tablePage(rows, total, at);
+		return { list, overview };
 	});
 }
 
@@ -219,8 +223,7 @@ async function profileFor(
 			touchIntent: personCard.touchIntent,
 			lastTouchedAt: personCard.lastTouchedAt,
 			nextFollowUpAt: personCard.nextFollowUpAt,
-			ownerAssignedAt: personCard.ownerAssignedAt,
-			ownerActive: personCard.ownerActive,
+			ownerProtected: personCard.ownerProtected,
 			ownerId: personCard.ownerId,
 			ownerName: personCard.ownerName,
 			pools: personCard.pools,
@@ -248,7 +251,7 @@ async function profileFor(
 		.limit(1);
 	if (!row) return null;
 	const owner = await ownerFor(client, row);
-	const { ownerId, ownerName, ownerActive, ownerAssignedAt, ...person } = row;
+	const { ownerId, ownerName, ownerProtected, ...person } = row;
 	const sources = await sourcesFor(store, person.personId);
 	const touches = await touchesFor(store, person.personId);
 	const educations = await educationsFor(store, person.personId);

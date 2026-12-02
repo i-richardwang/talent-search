@@ -1,7 +1,6 @@
 import { PersonLists } from "#/components/person-lists";
 import { CollectToList, ListEditor } from "#/components/sourcing-list-actions";
 import { SourcingListCard } from "#/components/sourcing-list-card";
-import { emptyStageCounts } from "#/lib/sourcing-list";
 import { ListWorkspace } from "#/routes/lists/$listId/-list-workspace";
 import { DocPage } from "../../kit/page";
 import { Routed } from "../../routed";
@@ -41,7 +40,6 @@ export function SourcingListsPage() {
 											advanced: 1,
 											dueFollow: 1,
 											visibility: "private",
-											isOwner: true,
 										}}
 									/>
 									<SourcingListCard
@@ -56,7 +54,6 @@ export function SourcingListsPage() {
 											visibility: "org",
 											orgPath: "示例科技>技术中心",
 											ownerName: "陈思琪（招聘HRBP）",
-											isOwner: false,
 										}}
 									/>
 								</div>
@@ -70,22 +67,8 @@ export function SourcingListsPage() {
 							<ListWorkspace
 								boardTruncated={false}
 								boardLimit={200}
-								funnel={{
-									total: Number(sampleMember.personId in list.notes),
-									internal: 0,
-									external: Number(sampleMember.personId in list.notes),
-									dueFollow: 0,
-									inProgress: list.inProgress,
-									advanced: list.advanced,
-									stageCounts: {
-										...emptyStageCounts(),
-										[member.stage]: Number(sampleMember.personId in list.notes),
-									},
-									byIntent:
-										sampleMember.personId in list.notes
-											? { [sampleMember.intent]: 1 }
-											: {},
-								}}
+								externalMembers={list.members}
+								owners={[]}
 								list={list}
 								table={{
 									rows: sampleMember.personId in list.notes ? [member] : [],
@@ -116,7 +99,7 @@ export function SourcingListsPage() {
 												name: l.name,
 												stage: member.stage,
 												visibility: l.visibility,
-												isOwner: l.isOwner,
+
 												canRemove: l.canRemoveMembers,
 											})),
 										matches: [

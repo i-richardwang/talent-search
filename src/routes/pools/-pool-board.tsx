@@ -33,13 +33,16 @@ import {
 	useState,
 } from "react";
 import { AddToPool } from "#/components/add-to-pool";
+import { AssigneeChoices } from "#/components/assignee-choices";
 import {
 	FOLLOW_FILTER_OPTIONS,
 	FollowUpProgress,
 	INTENT_FILTER_OPTIONS,
+	OwnerFilter,
 	QuickStatusPopover,
 	SelectFilter,
 } from "#/components/candidate-status";
+import { OwnerBadge } from "#/components/person-owner";
 import { TouchForm } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
 import { ResumeUpload } from "#/components/resume-upload";
@@ -62,7 +65,6 @@ import { Empty } from "#/components/ui/empty";
 import { FilterPills } from "#/components/ui/filter-pills";
 import { FloatingPanel } from "#/components/ui/floating-panel";
 import { Icon } from "#/components/ui/icon";
-import { Input } from "#/components/ui/input";
 import { Modal, ModalBody } from "#/components/ui/modal";
 import { NavItem } from "#/components/ui/nav-item";
 import { Popover } from "#/components/ui/popover";
@@ -116,10 +118,10 @@ export type PoolActions = {
 		org: string | null;
 	}) => Promise<void>;
 	orgs: () => Promise<OrgNode[]>;
-	loadAssignees?: (
-		poolId?: string | null,
+	loadAssignees: (
+		poolId: string | null,
 	) => Promise<{ id: string; name: string }[]>;
-	assignOwners?: (
+	assignOwners: (
 		people: string[],
 		toUserId: string | null,
 	) => Promise<{ updated: number; skipped: number }>;
@@ -135,17 +137,6 @@ const IMPORT_STATUS: Record<string, [string, TagColor | undefined]> = {
 	cancelled: ["已放弃", undefined],
 	failed: ["解析未完成", "error"],
 };
-
-const OWNER_SELECT_OPTIONS: readonly (readonly [string, string])[] = [
-	["", "全部跟进人"],
-	["mine", "我负责的"],
-	["unassigned", "未分配"],
-];
-
-const READONLY_OWNER_SELECT_OPTIONS: readonly (readonly [string, string])[] = [
-	["", "全部跟进人"],
-	["unassigned", "未分配"],
-];
 
 const IMPORT_FILTER_OPTIONS = [
 	{ value: "all", label: "全部导入" },
@@ -178,8 +169,6 @@ type PoolDialog =
 type UploadQueueItem = {
 	id: string;
 	name: string;
-	poolId: string;
-	poolName: string;
 	status: "uploading" | "done" | "error";
 	error?: string;
 };
@@ -200,8 +189,7 @@ export function PoolBoard({
 	children?: ReactNode;
 }) {
 	const { user } = useLoaderData({ from: "__root__" });
-	const { operate, viewerId } = usePoolPermissions();
-	const currentUserId = viewerId ?? user?.id ?? null;
+	const { operate, viewerId: currentUserId } = usePoolPermissions();
 	const router = useRouter();
 	const navigate = useNavigate({ from: "/pools" });
 	const { counts, list, q } = board;
@@ -238,25 +226,13 @@ export function PoolBoard({
 			activeTab,
 			page,
 			query,
-
 			owner,
 			intent,
 			follow,
 			sort,
 			pendingOnly,
 		}),
-		[
-			poolId,
-			activeTab,
-			page,
-			query,
-
-			owner,
-			intent,
-			follow,
-			sort,
-			pendingOnly,
-		],
+		[poolId, activeTab, page, query, owner, intent, follow, sort, pendingOnly],
 	);
 	const [selection, setSelection] = useState<{
 		scope: typeof scope;
@@ -275,13 +251,6 @@ export function PoolBoard({
 	const picked = candidates.filter((id) => selectedIds.includes(id));
 	const select = (ids: string[]) => setSelection({ scope, ids });
 	const [dialog, setDialog] = useState<PoolDialog | null>(null);
-	const [bulkOwnerOpen, setBulkOwnerOpen] = useState(false);
-	const [bulkOwnerBusy, setBulkOwnerBusy] = useState(false);
-	const [bulkAssignees, setBulkAssignees] = useState<
-		{ id: string; name: string }[] | null
-	>(null);
-	const [bulkAssigneesLoading, setBulkAssigneesLoading] = useState(false);
-	const [bulkAssigneeQuery, setBulkAssigneeQuery] = useState("");
 	const [navWidth, setNavWidth] = useStoredWidth(
 		"pool-nav-width",
 		POOL_NAV_BOUNDS,
@@ -342,8 +311,6 @@ export function PoolBoard({
 		const batch: UploadQueueItem[] = pdfs.map((file) => ({
 			id: crypto.randomUUID(),
 			name: file.name,
-			poolId: targetPool.id,
-			poolName: targetPool.name,
 			status: file.size > MAX_PDF_BYTES ? "error" : "uploading",
 			error: file.size > MAX_PDF_BYTES ? "超过 20 MB 限制" : undefined,
 		}));
@@ -566,60 +533,6 @@ export function PoolBoard({
 			)}
 		</div>
 	);
-
-	async function openBulkAssign(next: boolean) {
-		setBulkOwnerOpen(next);
-		if (!next) {
-			setBulkAssigneeQuery("");
-			return;
-		}
-		if (!actions.loadAssignees) return;
-		setBulkAssigneesLoading(true);
-		try {
-			setBulkAssignees(await actions.loadAssignees(activePool?.id ?? null));
-		} catch (error) {
-			showError(error);
-			setBulkOwnerOpen(false);
-		} finally {
-			setBulkAssigneesLoading(false);
-		}
-	}
-
-	async function runBulkAssign(toUserId: string | null, label: string) {
-		if (!actions.assignOwners || !picked.length || bulkOwnerBusy) return;
-		setBulkOwnerBusy(true);
-		try {
-			const res = await actions.assignOwners(picked, toUserId);
-			setBulkOwnerOpen(false);
-			select([]);
-			toast.success(
-				res.skipped > 0
-					? `${label}：已更新 ${res.updated} 人，跳过 ${res.skipped} 人（近期保护期或不可见）`
-					: `${label}：已更新 ${res.updated} 人`,
-			);
-		} catch (error) {
-			showError(error);
-		} finally {
-			setBulkOwnerBusy(false);
-		}
-	}
-
-	const colleagueOwners = useMemo(
-		() =>
-			board.owners.filter(
-				(o) => !(operate && currentUserId && o.id === currentUserId),
-			),
-		[board.owners, operate, currentUserId],
-	);
-	const selectableAssignees = useMemo(() => {
-		const source = bulkAssignees ?? colleagueOwners;
-		const needle = bulkAssigneeQuery.trim().toLowerCase();
-		return source.filter(
-			(a) =>
-				a.id !== currentUserId &&
-				(!needle || a.name.toLowerCase().includes(needle)),
-		);
-	}, [bulkAssignees, colleagueOwners, currentUserId, bulkAssigneeQuery]);
 
 	return (
 		<section
@@ -874,18 +787,10 @@ export function PoolBoard({
 						<div className="flex flex-wrap items-center gap-2">
 							{activeTab === "members" ? (
 								<>
-									<SelectFilter
-										label="跟进人"
-										value={owner ?? ""}
-										options={[
-											...(operate
-												? OWNER_SELECT_OPTIONS
-												: READONLY_OWNER_SELECT_OPTIONS),
-											...colleagueOwners.map(
-												(o) => [o.id, `${o.name} · ${o.count}`] as const,
-											),
-										]}
-										change={(v) => filter({ owner: v || undefined })}
+									<OwnerFilter
+										owners={board.owners}
+										value={owner}
+										change={(owner) => filter({ owner })}
 									/>
 									<SelectFilter
 										label="求职状态"
@@ -1150,38 +1055,10 @@ export function PoolBoard({
 																cellLabel="跟进人"
 																className="whitespace-nowrap"
 															>
-																{m.talentType !== "外部候选人" ? (
-																	<span className="text-fg-tertiary">—</span>
-																) : m.ownerId &&
-																	currentUserId &&
-																	m.ownerId === currentUserId ? (
-																	<Tag
-																		color="info"
-																		size="small"
-																		variant="filled"
-																	>
-																		我负责
-																	</Tag>
-																) : m.ownerId ? (
-																	<Tag
-																		color={
-																			m.ownerProtected ? "warning" : undefined
-																		}
-																		size="small"
-																		title={
-																			m.ownerProtected
-																				? "近期活跃保护期内"
-																				: "已过保护期"
-																		}
-																		variant="filled"
-																	>
-																		{m.ownerName}
-																	</Tag>
-																) : (
-																	<Text size="xs" type="tertiary">
-																		未分配
-																	</Text>
-																)}
+																<OwnerBadge
+																	member={m}
+																	viewerId={currentUserId}
+																/>
 															</TableCell>
 															<TableCell
 																cellLabel="求职状态"
@@ -1403,108 +1280,21 @@ export function PoolBoard({
 											</ToolbarButton>
 										)}
 									/>
-									{operate && actions.assignOwners && currentUserId && (
-										<Popover
-											className="w-56 p-2.5"
-											content={
-												<div className="flex flex-col gap-1.5">
-													<button
-														className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
-														disabled={bulkOwnerBusy}
-														onClick={() =>
-															void runBulkAssign(currentUserId, "批量认领跟进")
-														}
-														type="button"
-													>
-														<span>认领由我跟进</span>
-													</button>
-													<Divider className="my-0.5" />
-													<Text className="px-2" size="xs" type="tertiary">
-														分配给同事
-													</Text>
-													{(bulkAssignees ?? colleagueOwners).length > 4 && (
-														<Input
-															aria-label="筛选同事"
-															onChange={(e) =>
-																setBulkAssigneeQuery(e.target.value)
-															}
-															placeholder="搜索同事姓名"
-															size="small"
-															value={bulkAssigneeQuery}
-														/>
-													)}
-													<ScrollArea className="max-h-40" scrollFade>
-														{bulkAssigneesLoading ? (
-															<Text
-																className="block px-2 py-1.5"
-																size="xs"
-																type="tertiary"
-															>
-																正在载入同事列表…
-															</Text>
-														) : selectableAssignees.length > 0 ? (
-															<div className="flex flex-col gap-0.5">
-																{selectableAssignees.map((colleague) => (
-																	<button
-																		className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
-																		disabled={bulkOwnerBusy}
-																		key={colleague.id}
-																		onClick={() =>
-																			void runBulkAssign(
-																				colleague.id,
-																				`分配给 ${colleague.name}`,
-																			)
-																		}
-																		type="button"
-																	>
-																		<span className="truncate">
-																			{colleague.name}
-																		</span>
-																	</button>
-																))}
-															</div>
-														) : (
-															<Text
-																className="block px-2 py-1.5"
-																size="xs"
-																type="tertiary"
-															>
-																{bulkAssigneeQuery.trim()
-																	? "没有匹配的同事"
-																	: "暂无可分配的同事"}
-															</Text>
-														)}
-													</ScrollArea>
-													<Divider className="my-0.5" />
-													<button
-														className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg-secondary text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
-														disabled={bulkOwnerBusy}
-														onClick={() =>
-															void runBulkAssign(null, "批量释放归属")
-														}
-														type="button"
-													>
-														<span>释放跟进归属</span>
-													</button>
-												</div>
+									{operate && currentUserId && (
+										<BulkAssign
+											key={poolId}
+											poolId={poolId ?? null}
+											viewerId={currentUserId}
+											people={picked}
+											actions={actions}
+											onAssigned={() =>
+												setSelection((current) =>
+													current.scope === scope
+														? { scope, ids: [] }
+														: current,
+												)
 											}
-											onOpenChange={(next) => void openBulkAssign(next)}
-											open={bulkOwnerOpen}
-											placement="top"
-										>
-											<ToolbarButton
-												render={
-													<Button
-														icon={UserRoundIcon}
-														loading={bulkOwnerBusy}
-														size="small"
-														type="text"
-													/>
-												}
-											>
-												分配跟进
-											</ToolbarButton>
-										</Popover>
+										/>
 									)}
 									{operate && (
 										<AddToPool
@@ -1682,5 +1472,92 @@ export function PoolBoard({
 			)}
 			{children}
 		</section>
+	);
+}
+
+function BulkAssign({
+	poolId,
+	viewerId,
+	people,
+	actions,
+	onAssigned,
+}: {
+	poolId: string | null;
+	viewerId: string;
+	people: string[];
+	actions: Pick<PoolActions, "assignOwners" | "loadAssignees">;
+	onAssigned: () => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [busy, setBusy] = useState(false);
+	async function assign(toUserId: string | null, label: string) {
+		setBusy(true);
+		try {
+			const { updated, skipped } = await actions.assignOwners(people, toUserId);
+			setOpen(false);
+			onAssigned();
+			toast.success(
+				`${label}：已更新 ${updated} 人${skipped ? `，跳过 ${skipped} 人` : ""}`,
+			);
+		} catch (error) {
+			showError(error);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Popover
+			className="w-56 p-2.5"
+			placement="top"
+			trigger="click"
+			open={open}
+			onOpenChange={setOpen}
+			content={
+				open && (
+					<div className="flex flex-col gap-1.5">
+						<Button
+							disabled={busy}
+							type="text"
+							size="small"
+							onClick={() => assign(viewerId, "批量认领跟进")}
+						>
+							认领由我跟进
+						</Button>
+						<Divider />
+						<Text size="xs" type="tertiary">
+							分配给同事
+						</Text>
+						<AssigneeChoices
+							load={() => actions.loadAssignees(poolId)}
+							exclude={viewerId}
+							disabled={busy}
+							onSelect={(c) => assign(c.id, `分配给 ${c.name}`)}
+						/>
+						<Divider />
+						<Button
+							disabled={busy}
+							type="text"
+							size="small"
+							onClick={() => assign(null, "批量释放归属")}
+						>
+							释放跟进归属
+						</Button>
+					</div>
+				)
+			}
+		>
+			<ToolbarButton
+				render={
+					<Button
+						icon={UserRoundIcon}
+						loading={busy}
+						size="small"
+						type="text"
+					/>
+				}
+			>
+				分配跟进
+			</ToolbarButton>
+		</Popover>
 	);
 }

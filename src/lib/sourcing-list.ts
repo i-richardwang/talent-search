@@ -20,15 +20,6 @@ export type MemberStage = (typeof MEMBER_STAGES)[number];
 export const LIST_SORT = z.enum(["added", "follow", "recent"]);
 export type ListSort = z.infer<typeof LIST_SORT>;
 
-export function emptyStageCounts(): Record<MemberStage, number> {
-	return {
-		待评估: 0,
-		跟进中: 0,
-		已推进: 0,
-		暂不考虑: 0,
-	};
-}
-
 const key = z.string().min(1).max(64);
 const list = z.uuid();
 const people = z.array(key).max(EXPORT_MAX);

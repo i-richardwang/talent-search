@@ -44,7 +44,9 @@ describe("产品文案使用常规 SaaS 语言", () => {
 	test("AI 整理先收纪要，编辑已有联系直接显示字段", () => {
 		const form = (edit: boolean) =>
 			seen(
-				<PoolPermissions value={{ assist: true, operate: true }}>
+				<PoolPermissions
+					value={{ assist: true, operate: true, viewerId: "test-viewer" }}
+				>
 					<TouchForm
 						draft={async (text, touched) => ({ notes: text, touched })}
 						initial={edit ? { notes: "电话初聊", touched: null } : undefined}
@@ -122,16 +124,9 @@ describe("产品文案使用常规 SaaS 语言", () => {
 								inProgress: 1,
 								advanced: 0,
 								dueFollow: 1,
-								stageCounts: {
-									待评估: 2,
-									跟进中: 1,
-									已推进: 0,
-									暂不考虑: 0,
-								},
 								visibility: "private",
 								orgPath: null,
 								ownerName: "演示账号",
-								isOwner: true,
 							},
 						]}
 						todos={{ follow: 1, imports: 0 }}

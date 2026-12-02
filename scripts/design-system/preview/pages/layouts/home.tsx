@@ -95,16 +95,9 @@ function Home({ working }: { working: boolean }) {
 								inProgress: 1,
 								advanced: 0,
 								dueFollow: 1,
-								stageCounts: {
-									待评估: 0,
-									跟进中: 1,
-									已推进: 0,
-									暂不考虑: 0,
-								},
 								visibility: "private",
 								orgPath: null,
 								ownerName: "演示管理员",
-								isOwner: true,
 							},
 						]
 					: []

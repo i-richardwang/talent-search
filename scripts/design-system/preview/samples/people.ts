@@ -36,8 +36,7 @@ export const PEOPLE: PersonCard[] = [
 		touchIntent: "",
 		lastTouchedAt: null,
 		nextFollowUpAt: null,
-		ownerAssignedAt: null,
-		ownerActive: false,
+		ownerProtected: false,
 		ownerId: null,
 		ownerName: "",
 		recentTitle: "",
@@ -71,8 +70,7 @@ export const PEOPLE: PersonCard[] = [
 		touchIntent: "",
 		lastTouchedAt: null,
 		nextFollowUpAt: null,
-		ownerAssignedAt: null,
-		ownerActive: false,
+		ownerProtected: false,
 		ownerId: null,
 		ownerName: "",
 		recentTitle: "",
@@ -106,8 +104,7 @@ export const PEOPLE: PersonCard[] = [
 		touchIntent: "",
 		lastTouchedAt: null,
 		nextFollowUpAt: null,
-		ownerAssignedAt: null,
-		ownerActive: false,
+		ownerProtected: false,
 		ownerId: null,
 		ownerName: "",
 		recentTitle: "",
@@ -141,8 +138,7 @@ export const PEOPLE: PersonCard[] = [
 		touchIntent: "",
 		lastTouchedAt: null,
 		nextFollowUpAt: null,
-		ownerAssignedAt: null,
-		ownerActive: false,
+		ownerProtected: false,
 		ownerId: null,
 		ownerName: "",
 		recentTitle: "",
@@ -176,8 +172,7 @@ export const PEOPLE: PersonCard[] = [
 		touchIntent: "",
 		lastTouchedAt: null,
 		nextFollowUpAt: null,
-		ownerAssignedAt: null,
-		ownerActive: false,
+		ownerProtected: false,
 		ownerId: null,
 		ownerName: "",
 		recentTitle: "",
@@ -211,8 +206,7 @@ export const PEOPLE: PersonCard[] = [
 		touchIntent: "",
 		lastTouchedAt: null,
 		nextFollowUpAt: null,
-		ownerAssignedAt: null,
-		ownerActive: false,
+		ownerProtected: false,
 		ownerId: null,
 		ownerName: "",
 		recentTitle: "",
@@ -553,7 +547,7 @@ export function experience(id: number): SampleExperience {
  */
 export const RESULTS: RankedResult[] = [
 	{
-		person: { ...(PEOPLE[0] as PersonCard), ownerProtected: false },
+		person: PEOPLE[0] as PersonCard,
 		depth: 86,
 		evidence: [
 			evidenceOn(experience(103), {
@@ -583,7 +577,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: { ...(PEOPLE[1] as PersonCard), ownerProtected: false },
+		person: PEOPLE[1] as PersonCard,
 		depth: 78,
 		evidence: [
 			evidenceOn(experience(202), {
@@ -600,7 +594,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: { ...(PEOPLE[2] as PersonCard), ownerProtected: false },
+		person: PEOPLE[2] as PersonCard,
 		depth: 102,
 		evidence: [
 			evidenceOn(experience(303), {
@@ -628,7 +622,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: { ...(PEOPLE[5] as PersonCard), ownerProtected: false },
+		person: PEOPLE[5] as PersonCard,
 		depth: 76,
 		evidence: [
 			evidenceOn(experience(602), {
@@ -656,7 +650,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: { ...(PEOPLE[3] as PersonCard), ownerProtected: false },
+		person: PEOPLE[3] as PersonCard,
 		depth: 67,
 		evidence: [
 			evidenceOn(experience(401), {
@@ -675,7 +669,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: { ...(PEOPLE[4] as PersonCard), ownerProtected: false },
+		person: PEOPLE[4] as PersonCard,
 		depth: 36,
 		evidence: [evidenceOn(experience(501), { route: "description" })],
 		basis: [

@@ -47,7 +47,7 @@ export function memberStageColor(stage: MemberStage): TagColor | undefined {
 	return MEMBER_STAGE_COLOR[stage];
 }
 
-/** 岗位推进阶段在看板列头和漏斗中的圆点色。 */
+/** 岗位推进阶段在看板列头的圆点色。 */
 export function memberStageDotClass(stage: MemberStage): string {
 	return MEMBER_STAGE_DOT[stage];
 }
@@ -89,6 +89,7 @@ export function QuickStagePopover({
 
 	return (
 		<Popover
+			trigger="click"
 			className="w-56 p-3"
 			content={
 				<fieldset
@@ -224,6 +225,7 @@ export function QuickStatusPopover({
 
 	return (
 		<Popover
+			trigger="click"
 			className="w-60 p-3"
 			content={
 				<fieldset
@@ -412,5 +414,32 @@ export function SelectFilter<T extends string>({
 				</DropdownMenuPositioner>
 			</DropdownMenuPortal>
 		</DropdownMenuRoot>
+	);
+}
+
+export function OwnerFilter({
+	owners,
+	value,
+	change,
+}: {
+	owners: { id: string; name: string; count: number }[];
+	value?: string;
+	change: (owner: string | undefined) => void;
+}) {
+	const { operate, viewerId } = usePoolPermissions();
+	return (
+		<SelectFilter
+			label="跟进人"
+			value={value ?? ""}
+			options={[
+				["", "全部跟进人"],
+				...(operate ? [["mine", "我负责的"] as const] : []),
+				["unassigned", "未分配"],
+				...owners
+					.filter((o) => !operate || o.id !== viewerId)
+					.map((o) => [o.id, `${o.name} · ${o.count}`] as const),
+			]}
+			change={(v) => change(v || undefined)}
+		/>
 	);
 }

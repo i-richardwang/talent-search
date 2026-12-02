@@ -6,7 +6,6 @@ import {
 	PencilLineIcon,
 	SearchXIcon,
 	TableIcon,
-	UserRoundIcon,
 	UsersIcon,
 } from "lucide-react";
 import {
@@ -22,10 +21,12 @@ import {
 	INTENT_FILTER_OPTIONS,
 	MEMBER_STAGE_FILTER_OPTIONS,
 	memberStageDotClass,
+	OwnerFilter,
 	QuickStagePopover,
 	QuickStatusPopover,
 	SelectFilter,
 } from "#/components/candidate-status";
+import { OwnerBadge } from "#/components/person-owner";
 import { NewPersonTouch } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
 import { applyList, ListEditor } from "#/components/sourcing-list-actions";
@@ -101,17 +102,6 @@ export type ListSearch = {
 	sort?: ListSort;
 	view?: "board";
 };
-
-const LIST_OWNER_OPTIONS: readonly (readonly [string, string])[] = [
-	["", "全部跟进人"],
-	["mine", "我负责的"],
-	["unassigned", "未分配"],
-];
-
-const READONLY_LIST_OWNER_OPTIONS: readonly (readonly [string, string])[] = [
-	["", "全部跟进人"],
-	["unassigned", "未分配"],
-];
 
 const LIST_SORT_OPTIONS: readonly (readonly [ListSort, string])[] = [
 	["added", "按加入时间"],
@@ -196,61 +186,6 @@ function MemberStatus({
 	);
 }
 
-function MemberOwnerBadge({
-	member,
-	viewerId,
-	compact = false,
-}: {
-	member: MemberRow;
-	viewerId?: string | null;
-	compact?: boolean;
-}) {
-	if (member.talentType !== "外部候选人") {
-		return compact ? null : <span className="text-fg-tertiary">—</span>;
-	}
-	if (!member.ownerId) {
-		return compact ? null : (
-			<Text size="xs" type="tertiary">
-				未分配
-			</Text>
-		);
-	}
-	const isMine = Boolean(viewerId && member.ownerId === viewerId);
-	if (compact) {
-		return (
-			<span
-				className={cn(
-					"inline-flex items-center gap-1 text-xs",
-					isMine
-						? "text-info"
-						: member.ownerProtected
-							? "text-warning"
-							: "text-fg-secondary",
-				)}
-			>
-				<Icon icon={UserRoundIcon} size={11} />
-				<span className="truncate">
-					{isMine ? "由我跟进" : `由 ${member.ownerName} 跟进`}
-				</span>
-			</span>
-		);
-	}
-	return isMine ? (
-		<Tag color="info" size="small" variant="filled">
-			我负责
-		</Tag>
-	) : (
-		<Tag
-			color={member.ownerProtected ? "warning" : undefined}
-			size="small"
-			title={member.ownerProtected ? "近期活跃保护期内" : "已过保护期"}
-			variant="filled"
-		>
-			{member.ownerName}
-		</Tag>
-	);
-}
-
 function MemberActions({
 	member,
 	operate,
@@ -316,15 +251,14 @@ export function ListWorkspace({
 	boardLimit,
 	boardTruncated,
 	list,
-	funnel,
-	owners = [],
+	externalMembers,
+	owners,
 	table,
 	external,
 	search,
 	today,
 	children,
-}: Omit<Board, "owners"> & {
-	owners?: Board["owners"];
+}: Board & {
 	external: boolean;
 	search: ListSearch;
 	today?: string;
@@ -335,8 +269,9 @@ export function ListWorkspace({
 	const canEditMembers = list.canEditMembers;
 	const isShared = list.visibility === "org";
 	const sharedOrgName = list.orgPath ? orgName(list.orgPath) : "";
-	const hasExternalMembers = external && funnel.external > 0;
-	const hasBothTypes = external && funnel.external > 0 && funnel.internal > 0;
+	const internalMembers = list.members - externalMembers;
+	const hasExternalMembers = external && externalMembers > 0;
+	const hasBothTypes = hasExternalMembers && internalMembers > 0;
 	const showTypePills = hasBothTypes || Boolean(search.type);
 	const showExternalFilters =
 		(hasExternalMembers ||
@@ -356,10 +291,6 @@ export function ListWorkspace({
 	};
 	const router = useRouter();
 	const { operate, viewerId } = usePoolPermissions();
-	const colleagueOwners = useMemo(
-		() => owners.filter((o) => !(operate && viewerId && o.id === viewerId)),
-		[owners, operate, viewerId],
-	);
 	const [q, setQ] = useSearchDraft(filter.q, list.id);
 	const refresh = () => router.invalidate();
 	const [changing, setChanging] = useState(false);
@@ -562,23 +493,23 @@ export function ListWorkspace({
 
 	const memberTypeOptions = useMemo(
 		() => [
-			{ value: "全部" as const, label: "全部", count: funnel.total },
-			{ value: "在职员工" as const, label: "在职员工", count: funnel.internal },
+			{ value: "全部" as const, label: "全部", count: list.members },
+			{ value: "在职员工" as const, label: "在职员工", count: internalMembers },
 			{
 				value: "外部候选人" as const,
 				label: "外部候选人",
-				count: funnel.external,
+				count: externalMembers,
 			},
 		],
-		[funnel.total, funnel.internal, funnel.external],
+		[list.members, internalMembers, externalMembers],
 	);
 
 	const progressSummary = useMemo(() => {
-		const parts: string[] = [`共 ${funnel.total} 人`];
-		if (funnel.inProgress > 0) parts.push(`${funnel.inProgress} 跟进中`);
-		if (funnel.advanced > 0) parts.push(`${funnel.advanced} 已推进`);
+		const parts: string[] = [`共 ${list.members} 人`];
+		if (list.inProgress > 0) parts.push(`${list.inProgress} 跟进中`);
+		if (list.advanced > 0) parts.push(`${list.advanced} 已推进`);
 		return parts.join(" · ");
-	}, [funnel.total, funnel.inProgress, funnel.advanced]);
+	}, [list.members, list.inProgress, list.advanced]);
 
 	// 看板列模型：按岗位推进阶段（MEMBER_STAGES）构建横向泳道，所有成员均可跨列拖拽流转阶段
 	const { kanbanColumns, hiddenColumnKeys } = useMemo<{
@@ -799,16 +730,10 @@ export function ListWorkspace({
 			/>
 			{showExternalFilters && (
 				<>
-					<SelectFilter
-						label="跟进人"
-						value={search.owner ?? ""}
-						options={[
-							...(operate ? LIST_OWNER_OPTIONS : READONLY_LIST_OWNER_OPTIONS),
-							...colleagueOwners.map(
-								(o) => [o.id, `${o.name} · ${o.count}`] as const,
-							),
-						]}
-						change={(v) => updateSearch({ owner: v || undefined })}
+					<OwnerFilter
+						value={search.owner}
+						owners={owners}
+						change={(owner) => updateSearch({ owner })}
 					/>
 					<SelectFilter
 						label="求职状态"
@@ -822,7 +747,7 @@ export function ListWorkspace({
 						options={FOLLOW_FILTER_OPTIONS}
 						change={(v) => updateSearch({ follow: v || undefined })}
 					/>
-					{funnel.dueFollow > 0 && (
+					{list.dueFollow > 0 && (
 						<button
 							aria-pressed={search.follow === "due"}
 							className={cn(
@@ -844,7 +769,7 @@ export function ListWorkspace({
 								size={12}
 							/>
 							<span>待跟进</span>
-							<span className="tabular-nums">{funnel.dueFollow}</span>
+							<span className="tabular-nums">{list.dueFollow}</span>
 						</button>
 					)}
 				</>
@@ -1025,11 +950,7 @@ export function ListWorkspace({
 											</Text>
 										)}
 										{isExternal && p.ownerId && (
-											<MemberOwnerBadge
-												compact
-												member={p}
-												viewerId={viewerId}
-											/>
+											<OwnerBadge compact member={p} viewerId={viewerId} />
 										)}
 										{p.note && (
 											<p className="line-clamp-2 text-fg-tertiary text-xs leading-relaxed">
@@ -1168,7 +1089,7 @@ export function ListWorkspace({
 												cellLabel="跟进人"
 												className="whitespace-nowrap"
 											>
-												<MemberOwnerBadge member={p} viewerId={viewerId} />
+												<OwnerBadge member={p} viewerId={viewerId} />
 											</TableCell>
 										)}
 										{hasExternalMembers && (

@@ -245,7 +245,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		"update search_turn set spec=$2,attempt_done=true where id=$1",
 		[child, { conditions: [] }],
 	);
-	assert.equal((await listLists(OWNER))[0]?.hasConditions, false);
+	assert.deepEqual((await listLists(OWNER))[0]?.criteriaLabels, []);
 	assert.deepEqual((await personLists(OWNER, ids[0])).matches, []);
 	await assert.rejects(
 		changeList(OWNER, { action: "link", list, root: child }),

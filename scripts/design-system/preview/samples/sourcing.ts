@@ -1,10 +1,9 @@
 import { useSyncExternalStore } from "react";
-import {
-	emptyStageCounts,
-	type ListMutation,
-	type ListStatus,
-	type ListVisibility,
-	type MemberStage,
+import type {
+	ListMutation,
+	ListStatus,
+	ListVisibility,
+	MemberStage,
 } from "#/lib/sourcing-list";
 import { ORG_TREE } from "./admin";
 
@@ -21,14 +20,12 @@ const initialList = {
 	inProgress: 0,
 	advanced: 0,
 	dueFollow: 1,
-	stageCounts: { ...emptyStageCounts(), 待评估: 1 },
 	root: "sample-root",
 	turn: "sample-turn",
 	title: "有平台研发经历",
 	canEditMembers: true,
 	canRemoveMembers: true,
 	criteriaLabels: ["平台研发"],
-	hasConditions: true,
 };
 export const sampleMember = {
 	personId: "sample-person",
@@ -79,7 +76,6 @@ let lists: SampleList[] = [
 		isOwner: false,
 		members: 0,
 		dueFollow: 0,
-		stageCounts: emptyStageCounts(),
 		notes: {},
 		stages: {},
 	},
@@ -120,7 +116,6 @@ export async function saveList({ data }: { data: ListMutation }) {
 		list.root = data.root;
 		list.turn = data.root;
 		list.title = choices.find((c) => c.id === data.root)?.title ?? "";
-		list.hasConditions = Boolean(data.root);
 	}
 	if ("people" in data)
 		for (const person of data.people) {
@@ -138,14 +133,9 @@ export async function saveList({ data }: { data: ListMutation }) {
 		delete list.stages[data.person];
 	}
 	if (data.action === "status") list.status = data.status;
-	const stageCounts = emptyStageCounts();
-	for (const person of Object.keys(list.notes)) {
-		const stage = list.stages[person] ?? "待评估";
-		stageCounts[stage] += 1;
-	}
-	list.stageCounts = stageCounts;
-	list.inProgress = stageCounts.跟进中;
-	list.advanced = stageCounts.已推进;
+	const stages = Object.values(list.stages);
+	list.inProgress = stages.filter((s) => s === "跟进中").length;
+	list.advanced = stages.filter((s) => s === "已推进").length;
 	list.members = Object.keys(list.notes).length;
 	lists = lists.filter((l) => l.id !== id);
 	if (data.action !== "delete") lists = [list, ...lists];

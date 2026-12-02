@@ -1321,11 +1321,11 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	assert.equal(inbox.list.table.total, 2);
 	await assert.rejects(pools.removeMember(peer, poolId, person));
 	await touchStore.changeTouch(admin, second.id, null);
-	const { listPeople, personDetail, personData } = await import(
+	const { peoplePage, personDetail, personData } = await import(
 		"#/server/data"
 	);
 	const scope = { account: peer };
-	const table = await listPeople(scope, "海桥", 1);
+	const table = (await peoplePage(scope, "海桥", 1)).list;
 	assert.equal(table.total, 1);
 	assert.equal(table.rows[0]?.personId, person);
 	const workbench = await personDetail(scope, person),
@@ -1371,7 +1371,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	assert.deepEqual(await visibleTouches(admin, person), []);
 	await pool.query("delete from account_scope where user_id=$1", [peer]);
 	assert.deepEqual(await visibleSources(peer, person), []);
-	assert.equal((await listPeople(scope, "海桥", 1)).total, 0);
+	assert.equal((await peoplePage(scope, "海桥", 1)).list.total, 0);
 	assert.ok(
 		!(
 			await pools.poolBoard(peer, { pool: poolId, tab: "members", page: 1 })

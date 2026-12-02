@@ -1,7 +1,7 @@
 import { Block } from "#/components/ui/block";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import type { dataCoverageOverview } from "#/server/data";
+import type { peoplePage } from "#/server/data";
 
 function Metric({ label, value }: { label: string; value: number }) {
 	return (
@@ -17,12 +17,10 @@ function Metric({ label, value }: { label: string; value: number }) {
 export function DataCoverage({
 	overview: coverage,
 }: {
-	overview: Awaited<ReturnType<typeof dataCoverageOverview>>;
+	overview: Awaited<ReturnType<typeof peoplePage>>["overview"];
 }) {
 	const hasExternal = coverage.externalPeople > 0;
-	const channels = Object.entries(coverage.byRecruitment).filter(
-		([, count]) => count > 0,
-	);
+	const channels = Object.entries(coverage.byRecruitment);
 
 	return (
 		<section aria-label="人才覆盖">
@@ -51,7 +49,7 @@ export function DataCoverage({
 						</>
 					)}
 				</div>
-				{hasExternal && channels.length > 0 && (
+				{channels.length > 0 && (
 					<div className="flex flex-wrap items-center gap-1.5 border-border-secondary border-t pt-2.5">
 						<Text className="me-1" size="xs" type="tertiary">
 							外部来源

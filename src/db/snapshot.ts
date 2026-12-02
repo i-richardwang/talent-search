@@ -198,11 +198,9 @@ export async function withCorpusSnapshot<T>(
 
 export async function lockPoolOperator(c: PoolClient, user: string) {
 	const allowed = await c.query<{
-		id: string;
 		role: string | null;
-		name: string;
 	}>(
-		`select id, role, name from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL} for share`,
+		`select role from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL} for share`,
 		[user],
 	);
 	const actor = allowed.rows[0];

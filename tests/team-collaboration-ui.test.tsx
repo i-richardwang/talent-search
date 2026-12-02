@@ -8,7 +8,6 @@ import { TouchForm } from "#/components/person-touches";
 import { PoolPermissions } from "#/components/pool-permissions";
 import { SourcingListCard } from "#/components/sourcing-list-card";
 import { pageAt, tablePage } from "#/lib/paging";
-import { emptyStageCounts } from "#/lib/sourcing-list";
 import { ListWorkspace } from "#/routes/lists/$listId/-list-workspace";
 import { type PoolActions, PoolBoard } from "#/routes/pools/-pool-board";
 import { poolSearch } from "#/routes/pools/-search";
@@ -16,6 +15,8 @@ import { Routed } from "../scripts/design-system/preview/routed";
 import { visibleText } from "./render";
 
 const NOOP_POOL_ACTIONS: PoolActions = {
+	loadAssignees: async () => [],
+	assignOwners: async (people) => ({ updated: people.length, skipped: 0 }),
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
@@ -46,9 +47,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 					owner={{
 						id: null,
 						name: "",
-						assignedAt: null,
 						activeProtection: false,
-						canClaim: true,
+						claim: "direct",
 						canTransfer: false,
 						canRelease: false,
 					}}
@@ -70,9 +70,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 					owner={{
 						id: "u-1",
 						name: "陈思琪",
-						assignedAt: "2026-12-01T00:00:00Z",
 						activeProtection: true,
-						canClaim: false,
+						claim: null,
 						canTransfer: true,
 						canRelease: true,
 					}}
@@ -95,9 +94,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 					owner={{
 						id: "u-other",
 						name: "陈思琪",
-						assignedAt: "2026-12-01T00:00:00Z",
 						activeProtection: true,
-						canClaim: true,
+						claim: "confirm",
 						canTransfer: false,
 						canRelease: false,
 					}}
@@ -118,9 +116,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 					owner={{
 						id: "u-other",
 						name: "陈思琪",
-						assignedAt: "2026-10-01T00:00:00Z",
 						activeProtection: false,
-						canClaim: true,
+						claim: "direct",
 						canTransfer: false,
 						canRelease: false,
 					}}
@@ -141,9 +138,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 					owner={{
 						id: "u-other",
 						name: "陈思琪",
-						assignedAt: "2026-12-01T00:00:00Z",
 						activeProtection: true,
-						canClaim: true,
+						claim: "direct",
 						canTransfer: true,
 						canRelease: true,
 					}}
@@ -165,7 +161,7 @@ describe("PersonOwner 防撞单与归属状态", () => {
 				value={{ assist: false, operate: true, viewerId: "u-1" }}
 			>
 				<TouchForm
-					owner={{ id: "u-other", name: "陈思琪" }}
+					owner={{ id: "u-other", name: "陈思琪", activeProtection: true }}
 					save={async () => {}}
 				/>
 			</PoolPermissions>,
@@ -195,7 +191,7 @@ describe("PersonOwner 防撞单与归属状态", () => {
 				value={{ assist: false, operate: true, viewerId: "u-1" }}
 			>
 				<TouchForm
-					owner={{ id: "u-1", name: "我自己" }}
+					owner={{ id: "u-1", name: "我自己", activeProtection: true }}
 					save={async () => {}}
 				/>
 			</PoolPermissions>,
@@ -208,7 +204,7 @@ describe("PersonOwner 防撞单与归属状态", () => {
 			>
 				<TouchForm
 					initial={{ touched: "2026-11-20", notes: "已有备注" }}
-					owner={{ id: "u-other", name: "陈思琪" }}
+					owner={{ id: "u-other", name: "陈思琪", activeProtection: true }}
 					save={async () => {}}
 				/>
 			</PoolPermissions>,
@@ -233,7 +229,6 @@ describe("SourcingListCard 共享与转化统计", () => {
 						visibility: "org",
 						orgPath: "示例科技>技术中心",
 						ownerName: "陈思琪",
-						isOwner: false,
 					}}
 				/>
 			</Routed>,
@@ -283,7 +278,6 @@ describe("PersonLists 阶段徽章与共享微标", () => {
 								name: "IBG 算法联合寻访",
 								stage: "已推进",
 								visibility: "org",
-								isOwner: false,
 								canRemove: false,
 							},
 							{
@@ -291,7 +285,6 @@ describe("PersonLists 阶段徽章与共享微标", () => {
 								name: "我的储备清单",
 								stage: "跟进中",
 								visibility: "private",
-								isOwner: true,
 								canRemove: true,
 							},
 						],
@@ -329,25 +322,15 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 			inProgress: 1,
 			advanced: 1,
 			dueFollow: 0,
-			stageCounts: { ...emptyStageCounts(), 跟进中: 1, 已推进: 1 },
 			root: null,
 			turn: null,
 			title: "",
 			canEditMembers: true,
 			canRemoveMembers: false,
 			criteriaLabels: ["算法研发"],
-			hasConditions: false,
 		},
-		funnel: {
-			total: 2,
-			internal: 1,
-			external: 1,
-			dueFollow: 0,
-			inProgress: 1,
-			advanced: 1,
-			stageCounts: { ...emptyStageCounts(), 跟进中: 1, 已推进: 1 },
-			byIntent: { 推进中: 1 },
-		},
+		externalMembers: 1,
+		owners: [],
 		table: {
 			rows: [
 				{

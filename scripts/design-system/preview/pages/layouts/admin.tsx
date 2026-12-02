@@ -3,6 +3,7 @@ import {
 	useNavigate,
 	useRouterState,
 } from "@tanstack/react-router";
+import { useState } from "react";
 import { DataCoverage } from "#/components/data-coverage";
 import { PersonRecord } from "#/components/person-drawer";
 import { ACCESS_ACTIONS, type AuditAction } from "#/lib/audit";
@@ -298,6 +299,7 @@ const SAMPLE_POOLS = [
 const SAMPLE_POOL_MEMBERS = [
 	{
 		personId: "T0101",
+		poolId: "external",
 		name: "林示例",
 		company: "示例云科技",
 		title: "资深推荐算法工程师",
@@ -312,6 +314,7 @@ const SAMPLE_POOL_MEMBERS = [
 	},
 	{
 		personId: "T0102",
+		poolId: "external",
 		name: "周示例",
 		company: "示例出行",
 		title: "架构师",
@@ -326,6 +329,7 @@ const SAMPLE_POOL_MEMBERS = [
 	},
 	{
 		personId: "T0103",
+		poolId: "tech-reserve",
 		name: "陆示例",
 		company: "示例智能",
 		title: "大模型算法专家",
@@ -364,13 +368,13 @@ const SAMPLE_POOL_IMPORTS = [
 	},
 ];
 
-const SAMPLE_POOL_COUNTS = {
-	totalMembers: SAMPLE_POOL_MEMBERS.length,
-	dueFollow: 1,
-	pendingImports: 2,
-};
-
+const SAMPLE_DAY = "2026-12-03";
+const colleagues = [
+	{ id: "sample-admin", name: "演示管理员" },
+	{ id: "colleague-1", name: "陈思琪" },
+];
 function Pools() {
+	const [roster, setRoster] = useState(SAMPLE_POOL_MEMBERS);
 	const search = useLocation({
 		select: (location) => poolSearch(location.search),
 		structuralSharing: true,
@@ -381,9 +385,35 @@ function Pools() {
 	const tab = search.tab ?? "members";
 	const { q } = search;
 	const needle = q.toLowerCase();
-	const members = SAMPLE_POOL_MEMBERS.filter((m) => {
-		if (search.owner === "mine" && m.ownerId !== "sample-admin") return false;
+	const mine = (m: (typeof roster)[number]) => m.ownerId === "sample-admin";
+	const due = (m: (typeof roster)[number]) =>
+		mine(m) && m.nextFollowUpAt <= SAMPLE_DAY;
+	const inPool = roster.filter(
+		(m) => selected === null || m.poolId === selected,
+	);
+	const owners = colleagues
+		.map((c) => ({
+			...c,
+			count: inPool.filter((m) => m.ownerId === c.id).length,
+		}))
+		.filter((c) => c.count > 0);
+	const members = inPool.filter((m) => {
+		if (search.owner === "mine" && !mine(m)) return false;
 		if (search.owner === "unassigned" && m.ownerId !== null) return false;
+		if (
+			search.owner &&
+			!["mine", "unassigned"].includes(search.owner) &&
+			m.ownerId !== search.owner
+		)
+			return false;
+		if (search.intent && m.touchIntent !== search.intent) return false;
+		if (search.follow === "due" && m.nextFollowUpAt > SAMPLE_DAY) return false;
+		if (
+			search.follow === "week" &&
+			(m.nextFollowUpAt < SAMPLE_DAY || m.nextFollowUpAt > "2026-12-10")
+		)
+			return false;
+		if (search.follow === "unset") return false;
 		if (!needle) return true;
 		return [
 			m.name,
@@ -402,21 +432,30 @@ function Pools() {
 				[t.filename, t.message].some((v) => v.toLowerCase().includes(needle)),
 			)
 		: visibleImports;
+	const summary = {
+		owners,
+		summary: {
+			total: inPool.length,
+			mine: inPool.filter(mine).length,
+			unassigned: inPool.filter((m) => m.ownerId === null).length,
+			dueFollow: inPool.filter(due).length,
+			activeIntent: inPool.length,
+		},
+		counts: {
+			totalMembers: roster.length,
+			dueFollow: roster.filter(due).length,
+			pendingImports: SAMPLE_POOL_IMPORTS.filter((t) =>
+				["review", "failed"].includes(t.status),
+			).length,
+		},
+		pools: SAMPLE_POOLS,
+		q,
+		selected,
+	};
 	const board =
 		tab === "imports"
 			? {
-					owners: [],
-					summary: {
-						total: 0,
-						mine: 0,
-						unassigned: 0,
-						dueFollow: 0,
-						activeIntent: 0,
-					},
-					counts: SAMPLE_POOL_COUNTS,
-					pools: SAMPLE_POOLS,
-					q,
-					selected,
+					...summary,
 					list: {
 						tab: "imports" as const,
 						hasActiveImports: false,
@@ -424,26 +463,43 @@ function Pools() {
 					},
 				}
 			: {
-					owners: [],
-					summary: {
-						total: 0,
-						mine: 0,
-						unassigned: 0,
-						dueFollow: 0,
-						activeIntent: 0,
-					},
-					counts: SAMPLE_POOL_COUNTS,
-					pools: SAMPLE_POOLS,
-					q,
-					selected,
+					...summary,
 					list: {
 						tab: "members" as const,
 						table: pageOfRows(members, search.page),
 					},
 				};
+
 	return (
 		<PoolBoard
 			actions={{
+				loadAssignees: async () => colleagues,
+				assignOwners: async (people, toUserId) => {
+					const changes = new Set(
+						inPool
+							.filter(
+								(m) => people.includes(m.personId) && m.ownerId !== toUserId,
+							)
+							.map((m) => m.personId),
+					);
+					const name = colleagues.find((c) => c.id === toUserId)?.name ?? "";
+					setRoster((rows) =>
+						rows.map((m) =>
+							changes.has(m.personId)
+								? {
+										...m,
+										ownerId: toUserId,
+										ownerName: name,
+										ownerProtected: toUserId !== null,
+									}
+								: m,
+						),
+					);
+					return {
+						updated: changes.size,
+						skipped: people.length - changes.size,
+					};
+				},
 				decide: async () => {},
 				upload: async () => {},
 				draftTouch: async (_person, text, today) => ({
@@ -456,6 +512,7 @@ function Pools() {
 				refresh: () => {},
 			}}
 			board={board}
+			today={SAMPLE_DAY}
 			target={search}
 		/>
 	);
