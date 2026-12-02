@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Touch } from "#/ingestion/touch";
 import type { OwnerMutation } from "#/lib/talent-pool";
-import type { OperationsOverview } from "#/server/operations";
 import type { TouchEntry } from "#/server/person-touches";
 
 let touches: TouchEntry[] = [
@@ -108,41 +107,3 @@ export async function setPersonOwner({ data }: { data: OwnerMutation }) {
 	}
 	return { ownerId: "sample-admin", ownerName: "演示管理员" };
 }
-export const loadOperationsOverview =
-	async (): Promise<OperationsOverview> => ({
-		coverage: {
-			totalPeople: 49,
-			employees: 29,
-			externalPeople: 20,
-			byRecruitment: { 社招: 13, 校招: 2, 主动寻访: 4, 实习: 1 },
-			withInterviews: 4,
-			withEvaluations: 3,
-		},
-		outreach: {
-			assignedOwners: 8,
-			contacted: 14,
-			dueFollow: 4,
-			byIntent: { 推进中: 3, 积极看机会: 4, 开放可聊: 5, 未触达: 6 },
-		},
-		funnel: {
-			activeLists: 4,
-			totalMemberships: 18,
-			totalUniquePeople: 12,
-			membershipsByStage: {
-				待评估: 6,
-				待联系: 4,
-				沟通中: 3,
-				面试中: 3,
-				已转化: 1,
-				暂缓: 1,
-			},
-			uniquePeopleByStage: {
-				待评估: 5,
-				待联系: 3,
-				沟通中: 3,
-				面试中: 2,
-				已转化: 1,
-				暂缓: 1,
-			},
-		},
-	});

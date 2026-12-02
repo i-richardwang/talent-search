@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { TOUCH_INTENTS } from "#/ingestion/touch";
 
+import { EXPORT_MAX } from "#/lib/export";
+
+export const OWNER_PROTECTION_DAYS = 14;
+
 export const intentFilter = z.enum([
 	"未触达",
 	"已联系未明确",
@@ -12,7 +16,6 @@ export type FollowFilter = z.infer<typeof followFilter>;
 
 export const poolFilters = z.object({
 	all: z.literal(true).optional(),
-	mine: z.literal(true).optional(),
 	owner: z.string().min(1).max(64).optional(),
 	pendingOnly: z.literal(true).optional(),
 	intent: intentFilter.optional(),
@@ -23,13 +26,22 @@ export type PoolFilters = z.infer<typeof poolFilters>;
 
 const personId = z.string().min(1).max(64);
 export const ownerMutation = z.discriminatedUnion("action", [
-	z.object({ action: z.literal("claim"), personId }),
+	z.object({
+		action: z.literal("claim"),
+		personId,
+		confirmTakeover: z.boolean().optional(),
+	}),
 	z.object({
 		action: z.literal("transfer"),
 		personId,
 		toUserId: z.string().min(1).max(64),
 	}),
 	z.object({ action: z.literal("release"), personId }),
+	z.object({
+		action: z.literal("assign"),
+		people: z.array(personId).min(1).max(EXPORT_MAX),
+		toUserId: personId.nullable(),
+	}),
 ]);
 export type OwnerMutation = z.infer<typeof ownerMutation>;
 

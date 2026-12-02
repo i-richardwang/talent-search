@@ -150,6 +150,8 @@ const RESULT_COLUMNS = {
 	accessKey: personCard.accessKey,
 	talentType: personCard.talentType,
 	touchIntent: personCard.touchIntent,
+	ownerId: personCard.ownerId,
+	ownerName: personCard.ownerName,
 	lastTouchedAt: personCard.lastTouchedAt,
 	nextFollowUpAt: personCard.nextFollowUpAt,
 	recentCompany: personCard.recentCompany,

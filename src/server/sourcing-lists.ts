@@ -13,7 +13,6 @@ import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
 import { ORG_SEPARATOR, orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 import {
-	emptyStageCounts,
 	type ListMutation,
 	type ListStatus,
 	type ListVisibility,
@@ -27,6 +26,7 @@ import { labelsInSentence } from "#/search/query";
 import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
 import { recordExport } from "./export";
 
+const BOARD_LIMIT = 200;
 const HOME_LIST_COUNT = 4;
 
 async function resolveVisibility(
@@ -93,8 +93,11 @@ export async function changeList(user: string, input: ListMutation) {
 	let discard = true;
 	try {
 		await c.query("begin");
-		const actor = await c.query(
-			"select id from auth_user where id=$1 and banned is not true for share",
+		const actor = await c.query<{
+			role: string | null;
+			external_pool_access: string;
+		}>(
+			"select role,external_pool_access from auth_user where id=$1 and banned is not true for share",
 			[user],
 		);
 		if (!actor.rowCount) throw new Error("账号不可用");
@@ -125,8 +128,8 @@ export async function changeList(user: string, input: ListMutation) {
 			if (!locked.rows.length) throw new Error("找不到这份清单");
 			lockedMeta = locked.rows[0];
 		} else if (data.action !== "create") {
-			const locked = await c.query<{ status: ListStatus }>(
-				"select status from sourcing_list where id=$1 for update",
+			const locked = await c.query<{ status: ListStatus; owner_id: string }>(
+				"select status,owner_id from sourcing_list where id=$1 for update",
 				[list],
 			);
 			if (!locked.rows.length) throw new Error("找不到这份清单");
@@ -134,6 +137,15 @@ export async function changeList(user: string, input: ListMutation) {
 				c.query("select 1 from sourcing_list where id=$1", [list]),
 			);
 			if (!visibleList.rowCount) throw new Error("找不到这份清单");
+			if (
+				locked.rows[0]?.owner_id !== user &&
+				actor.rows[0]?.role !== "admin"
+			) {
+				if (data.action === "remove")
+					throw new Error("仅清单创建人或管理员可移出成员");
+				if (actor.rows[0]?.external_pool_access === "read")
+					throw new Error("只读账号无法修改共享清单成员");
+			}
 			if (locked.rows[0]?.status !== "active") throw new Error("请先恢复清单");
 		}
 
@@ -221,13 +233,13 @@ export async function changeList(user: string, input: ListMutation) {
 				if (!visible.rowCount) throw new Error("找不到这位清单成员");
 				if (data.action === "stage")
 					await c.query(
-						"update sourcing_list_member set stage=$3, updated_at=now() where list_id=$1 and person_id=$2",
-						[list, data.person, data.stage],
+						"update sourcing_list_member set stage=$3, updated_by=$4, updated_at=now() where list_id=$1 and person_id=$2",
+						[list, data.person, data.stage, user],
 					);
 				else if (data.action === "note")
 					await c.query(
-						"update sourcing_list_member set note=$3, updated_at=now() where list_id=$1 and person_id=$2",
-						[list, data.person, data.note],
+						"update sourcing_list_member set note=$3, updated_by=$4, updated_at=now() where list_id=$1 and person_id=$2",
+						[list, data.person, data.note, user],
 					);
 				else
 					await c.query(
@@ -273,6 +285,8 @@ const columns =
 	"l.id, l.name, l.search_root_id as root, tail.raw_text as title, tail.id as turn, tail.spec";
 
 type RawListRow = Linked & {
+	canEditMembers: boolean;
+	canRemoveMembers: boolean;
 	brief: string;
 	status: ListStatus;
 	visibility: ListVisibility;
@@ -280,15 +294,11 @@ type RawListRow = Linked & {
 	ownerName: string;
 	isOwner: boolean;
 	members: number;
-	inProgress: number;
-	converted: number;
 	dueFollow: number;
 	s0: number;
 	s1: number;
 	s2: number;
 	s3: number;
-	s4: number;
-	s5: number;
 };
 
 async function readLists(
@@ -305,56 +315,51 @@ async function readLists(
 		`select l.id, l.name, l.brief, l.status, l.visibility, l.org_path as "orgPath",
  owner.name as "ownerName",
  (l.owner_id = $1) as "isOwner",
+ (l.status='active' and (l.owner_id=$1 or viewer.role='admin' or viewer.external_pool_access<>'read')) is true as "canEditMembers",
+ (l.status='active' and (l.owner_id=$1 or viewer.role='admin')) is true as "canRemoveMembers",
  case when l.owner_id = $1 then l.search_root_id else null end as root,
  case when l.owner_id = $1 then tail.raw_text else null end as title,
  case when l.owner_id = $1 then tail.id else null end as turn,
- case when l.owner_id = $1 then tail.spec else null end as spec,
+ tail.spec,
  coalesce(stats.members, 0) as members,
- coalesce(stats."inProgress", 0) as "inProgress",
- coalesce(stats.converted, 0) as converted,
  coalesce(stats."dueFollow", 0) as "dueFollow",
  coalesce(stats.s0, 0) as s0,
  coalesce(stats.s1, 0) as s1,
  coalesce(stats.s2, 0) as s2,
- coalesce(stats.s3, 0) as s3,
- coalesce(stats.s4, 0) as s4,
- coalesce(stats.s5, 0) as s5
+ coalesce(stats.s3, 0) as s3
  from sourcing_list l
  join auth_user owner on owner.id = l.owner_id
- left join (${searchTails}) tail on l.owner_id = $1 and tail.root_turn_id = l.search_root_id and tail.owner_id = $1
+ join auth_user viewer on viewer.id=$1 and viewer.banned is not true
+ left join (${searchTails}) tail on tail.root_turn_id = l.search_root_id and tail.owner_id = l.owner_id
  left join lateral (
    select
      count(*)::int as members,
-     count(*) filter (where m.stage in ('沟通中', '面试中'))::int as "inProgress",
-     count(*) filter (where m.stage = '已转化')::int as converted,
      count(*) filter (where p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($5::date, current_date))::int as "dueFollow",
      count(*) filter (where m.stage = '待评估')::int as s0,
-     count(*) filter (where m.stage = '待联系')::int as s1,
-     count(*) filter (where m.stage = '沟通中')::int as s2,
-     count(*) filter (where m.stage = '面试中')::int as s3,
-     count(*) filter (where m.stage = '已转化')::int as s4,
-     count(*) filter (where m.stage = '暂缓')::int as s5
+     count(*) filter (where m.stage = '跟进中')::int as s1,
+     count(*) filter (where m.stage = '已推进')::int as s2,
+     count(*) filter (where m.stage = '暂不考虑')::int as s3
    from sourcing_list_member m
    join person_card p using (person_id)
    where m.list_id = l.id
  ) stats on true
  where ($2::text is null or l.id = $2) and ($3::text is null or l.status = $3)
- order by l.updated_at desc, l.created_at desc, l.id limit $4`,
+ order by ${limit !== undefined ? "(l.owner_id = $1) desc," : ""} l.updated_at desc, l.created_at desc, l.id limit $4`,
 		[user, id ?? null, status ?? null, limit ?? null, today ?? null],
 	);
-	return result.rows.map(({ spec, title, s0, s1, s2, s3, s4, s5, ...row }) => {
+	return result.rows.map(({ spec, title, s0, s1, s2, s3, ...row }) => {
 		const stageCounts: Record<MemberStage, number> = {
-			...emptyStageCounts(),
 			待评估: s0,
-			待联系: s1,
-			沟通中: s2,
-			面试中: s3,
-			已转化: s4,
-			暂缓: s5,
+			跟进中: s1,
+			已推进: s2,
+			暂不考虑: s3,
 		};
-		const conditions = row.isOwner ? activeConditions(spec) : [];
+		const conditions = activeConditions(spec);
 		return {
 			...row,
+			inProgress: s1,
+			advanced: s2,
+			criteriaLabels: conditions.map((c) => c.label),
 			stageCounts,
 			title: row.isOwner
 				? title || labelsInSentence(conditions) || "搜索条件"
@@ -386,7 +391,7 @@ export function homeLists(user: string, today?: string) {
 				root,
 				members,
 				inProgress,
-				converted,
+				advanced,
 				dueFollow,
 				stageCounts,
 				visibility,
@@ -399,7 +404,7 @@ export function homeLists(user: string, today?: string) {
 				description: brief || (root ? title : ""),
 				members,
 				inProgress,
-				converted,
+				advanced,
 				dueFollow,
 				stageCounts,
 				visibility,
@@ -459,11 +464,13 @@ type Member = {
 	follow: string | null;
 	stage: MemberStage;
 	note: string;
+	updatedByName: string;
 	added: string;
 };
 function readMembers(c: PoolClient, list: string, filter: MemberFilter) {
 	const from = `from sourcing_list_member m
  join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
+ left join auth_user editor on editor.id=m.updated_by
  cross join (select coalesce($6::date, current_date) as today) calendar
  where l.id = $1 and ($2::text is null or p.talent_type = $2)
  and ($4::text is null or p.touch_intent = $4)
@@ -495,7 +502,7 @@ function readMembers(c: PoolClient, list: string, filter: MemberFilter) {
 		rows: async (at?: { limit: number; offset: number }) =>
 			(
 				await c.query<Member>(
-					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.owner_id as "ownerId",p.owner_name as "ownerName",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.stage,m.note,to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} ${at ? "limit $8 offset $9" : ""}`,
+					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.owner_id as "ownerId",p.owner_name as "ownerName",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} ${at ? "limit $8 offset $9" : ""}`,
 					at ? [...args, at.limit, at.offset] : args,
 				)
 			).rows,
@@ -507,7 +514,7 @@ type ListFunnel = {
 	external: number;
 	dueFollow: number;
 	inProgress: number;
-	converted: number;
+	advanced: number;
 	stageCounts: Record<MemberStage, number>;
 	byIntent: Record<string, number>;
 };
@@ -562,7 +569,7 @@ export function listBoard(
 		const funnel: ListFunnel = {
 			...fRow,
 			inProgress: header.inProgress,
-			converted: header.converted,
+			advanced: header.advanced,
 			stageCounts: header.stageCounts,
 			byIntent,
 		};
@@ -572,12 +579,14 @@ export function listBoard(
 		const at = boardView
 			? {
 					page: 1,
-					limit: 200,
+					limit: BOARD_LIMIT,
 					offset: 0,
-					pages: Math.max(1, Math.ceil(n / 200)),
+					pages: Math.max(1, Math.ceil(n / BOARD_LIMIT)),
 				}
 			: pageAt(n, page);
 		return {
+			boardLimit: BOARD_LIMIT,
+			boardTruncated: boardView && n > BOARD_LIMIT,
 			list: header,
 			funnel,
 			table: tablePage(await query.rows(at), n, at),

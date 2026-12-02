@@ -4,17 +4,14 @@ import {
 	useLoaderData,
 	useParams,
 } from "@tanstack/react-router";
-import { TalentOperationsOverview } from "#/components/operations-overview";
-import { localDate } from "#/lib/format";
-import { dataList } from "#/server/functions";
-import { loadOperationsOverview } from "#/server/talent-functions";
+import { DataCoverage } from "#/components/data-coverage";
+import { dataList, loadDataCoverage } from "#/server/functions";
 import {
 	AdminPage,
 	listSearchParams,
 	useListPending,
 	useTargetQuery,
 } from "../-components/admin-page";
-import { useLocalDay } from "../-lib/local-day";
 import { PeopleTable } from "./-components/people-table";
 
 /**
@@ -25,20 +22,18 @@ export const Route = createFileRoute("/data")({
 	validateSearch: listSearchParams,
 	loaderDeps: ({ search }) => ({ page: search.page, q: search.q }),
 	loader: async ({ deps }) => {
-		const today = localDate(new Date());
 		const [list, overview] = await Promise.all([
 			dataList({ data: { page: deps.page, q: deps.q } }),
-			loadOperationsOverview({ data: { today } }),
+			loadDataCoverage(),
 		]);
-		return { list, overview, today };
+		return { list, overview };
 	},
 	head: () => ({ meta: [{ title: "人员总库 · 人才搜索" }] }),
 	component: Data,
 });
 
 function Data() {
-	const { list, overview, today } = Route.useLoaderData();
-	useLocalDay(today, Route.id);
+	const { list, overview } = Route.useLoaderData();
 	const { user } = useLoaderData({ from: "__root__" });
 	const { q } = Route.useSearch();
 	// 开着的是哪一个人。它是子路由的参数，所以宽松地取——没开详情时就是 undefined。
@@ -48,7 +43,7 @@ function Data() {
 
 	return (
 		<AdminPage title="人员总库">
-			<TalentOperationsOverview overview={overview} />
+			<DataCoverage overview={overview} />
 			<PeopleTable
 				admin={Boolean(user?.admin)}
 				list={list}

@@ -110,7 +110,7 @@ export function HomeScreen({
 											<Link
 												search={poolSearch({
 													all: true,
-													mine: true,
+													owner: "mine",
 													follow: "due",
 												})}
 												to="/pools"

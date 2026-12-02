@@ -19,12 +19,15 @@ const initialList = {
 	isOwner: true,
 	members: 1,
 	inProgress: 0,
-	converted: 0,
+	advanced: 0,
 	dueFollow: 1,
 	stageCounts: { ...emptyStageCounts(), 待评估: 1 },
 	root: "sample-root",
 	turn: "sample-turn",
 	title: "有平台研发经历",
+	canEditMembers: true,
+	canRemoveMembers: true,
+	criteriaLabels: ["平台研发"],
 	hasConditions: true,
 };
 export const sampleMember = {
@@ -44,6 +47,7 @@ export const sampleMember = {
 	follow: "2026-12-01",
 	stage: "待评估" as MemberStage,
 	note: "下次讨论岗位方向",
+	updatedByName: "",
 	added: "2026-11-19",
 };
 
@@ -139,8 +143,8 @@ export async function saveList({ data }: { data: ListMutation }) {
 		stageCounts[stage] += 1;
 	}
 	list.stageCounts = stageCounts;
-	list.inProgress = stageCounts.沟通中 + stageCounts.面试中;
-	list.converted = stageCounts.已转化;
+	list.inProgress = stageCounts.跟进中;
+	list.advanced = stageCounts.已推进;
 	list.members = Object.keys(list.notes).length;
 	lists = lists.filter((l) => l.id !== id);
 	if (data.action !== "delete") lists = [list, ...lists];

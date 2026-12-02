@@ -28,20 +28,16 @@ export const MEMBER_STAGE_FILTER_OPTIONS: readonly (readonly [
 
 const MEMBER_STAGE_COLOR: Record<MemberStage, TagColor | undefined> = {
 	待评估: undefined,
-	待联系: "warning",
-	沟通中: "info",
-	面试中: "info",
-	已转化: "success",
-	暂缓: undefined,
+	跟进中: "info",
+	已推进: "success",
+	暂不考虑: undefined,
 };
 
 const MEMBER_STAGE_DOT: Record<MemberStage, string> = {
 	待评估: "bg-fg-quaternary",
-	待联系: "bg-warning",
-	沟通中: "bg-info",
-	面试中: "bg-primary",
-	已转化: "bg-success",
-	暂缓: "bg-fg-quaternary",
+	跟进中: "bg-info",
+	已推进: "bg-success",
+	暂不考虑: "bg-fg-quaternary",
 };
 
 /** 岗位推进阶段映射到系统语义色。 */

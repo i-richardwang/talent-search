@@ -198,6 +198,27 @@ drop view if exists catalog.person, public.person_card;
 commit;
 ```
 
-将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_at`（已有成员默认 `待评估`）及约束 `sourcing_member_stage_valid_1`，并重建 `public.person_card` 与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
+将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_at`（已有成员默认 `待评估`）及约束 `sourcing_member_stage_valid_2`，并重建 `public.person_card` 与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
 
 重启新应用以通过 `db/snapshot.ts` 安装全部行级安全策略条件。切换连接前，使用全组织维护账号、受限组织账号、只读账号与纯内部账号分别核对：跟进人展示与转交边界、组织共享清单的成员权限过滤与私有搜索链隔离，以及运营统计口径。
+
+## 从六阶段寻访清单升级
+
+在停写副本执行以下事务。保留成员、备注和修改时间，历史修改人留空。旧阶段先映射到四阶段，再校验所有成员。
+
+```sql
+begin;
+alter table public.sourcing_list_member drop constraint if exists sourcing_member_stage_valid_1;
+update public.sourcing_list_member set stage = case stage
+  when '待联系' then '跟进中' when '沟通中' then '跟进中'
+  when '面试中' then '已推进' when '已转化' then '已推进'
+  when '暂缓' then '暂不考虑' end
+where stage in ('待联系','沟通中','面试中','已转化','暂缓');
+alter table public.sourcing_list_member add constraint sourcing_member_stage_valid_2
+  check (stage in ('待评估','跟进中','已推进','暂不考虑'));
+drop policy if exists sourcing_member_visible on public.sourcing_list_member;
+drop view if exists catalog.person, public.person_card;
+commit;
+```
+
+执行 `bun run db:push` 创建可空的 `sourcing_list_member.updated_by`，其外键在账号删除时置空。该命令同时重建名片、依赖的目录视图与成员读取策略。`person_card.owner_assigned_at` 和 `owner_active` 只对可见外部身份反映当前归属。重启应用安装读者策略后，核对各阶段成员数、共享清单条件标签，以及转交前后两位负责人的到期待办。

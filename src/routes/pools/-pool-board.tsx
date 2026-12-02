@@ -126,11 +126,6 @@ const IMPORT_STATUS: Record<string, [string, TagColor | undefined]> = {
 	failed: ["解析未完成", "error"],
 };
 
-const OWNER_FILTER_OPTIONS = [
-	{ value: "all", label: "全部" },
-	{ value: "mine", label: "我跟进的" },
-] as const;
-
 const OWNER_SELECT_OPTIONS: readonly (readonly [string, string])[] = [
 	["", "全部跟进人"],
 	["mine", "我负责的"],
@@ -210,9 +205,9 @@ export function PoolBoard({
 	const poolId = activePool?.id;
 	const page = target ? (target.page ?? 1) : list.table.page;
 	const query = target?.q ?? q;
-	const { mine, owner, intent, follow, sort, pendingOnly } = target ?? {};
+	const { owner, intent, follow, sort, pendingOnly } = target ?? {};
 	const isDueView =
-		activeTab === "members" && Boolean(mine && follow === "due");
+		activeTab === "members" && Boolean(owner === "mine" && follow === "due");
 	const isAllMembersView = activeTab === "members" && !activePool && !isDueView;
 	const isImportsView = activeTab === "imports";
 
@@ -221,9 +216,7 @@ export function PoolBoard({
 		`${poolId ?? ""}:${activeTab}`,
 	);
 	const empty = list.table.rows.length === 0;
-	const filtered = Boolean(
-		q || mine || owner || intent || follow || pendingOnly,
-	);
+	const filtered = Boolean(q || owner || intent || follow || pendingOnly);
 	const uploadInHeader = board.pools.length > 0 && (!empty || filtered);
 
 	const scope = useMemo(
@@ -232,7 +225,7 @@ export function PoolBoard({
 			activeTab,
 			page,
 			query,
-			mine,
+
 			owner,
 			intent,
 			follow,
@@ -244,7 +237,7 @@ export function PoolBoard({
 			activeTab,
 			page,
 			query,
-			mine,
+
 			owner,
 			intent,
 			follow,
@@ -290,7 +283,6 @@ export function PoolBoard({
 			...(tab === "imports"
 				? { pendingOnly }
 				: {
-						mine,
 						owner,
 						intent,
 						follow,
@@ -481,7 +473,7 @@ export function PoolBoard({
 													void navigate({
 														search: poolSearch({
 															all: true,
-															mine: true,
+															owner: "mine",
 															follow: "due",
 														}),
 													}),
@@ -636,7 +628,7 @@ export function PoolBoard({
 										void navigate({
 											search: poolSearch({
 												all: true,
-												mine: true,
+												owner: "mine",
 												follow: "due",
 											}),
 										})
@@ -725,32 +717,15 @@ export function PoolBoard({
 						<div className="flex flex-wrap items-center gap-2">
 							{activeTab === "members" ? (
 								<>
-									{operate && !isDueView && (
-										<>
-											<FilterPills
-												aria-label="跟进归属"
-												onChange={(v) =>
-													filter({ mine: v === "mine" ? true : undefined })
-												}
-												options={OWNER_FILTER_OPTIONS}
-												value={mine ? "mine" : "all"}
-											/>
-											<span
-												aria-hidden
-												className="h-3.5 w-px bg-border-secondary"
-											/>
-										</>
-									)}
 									<SelectFilter
 										label="跟进人"
-										value={
-											owner === "mine" || owner === "unassigned" ? owner : ""
-										}
-										options={
-											operate
+										value={owner ?? ""}
+										options={[
+											...(operate
 												? OWNER_SELECT_OPTIONS
-												: READONLY_OWNER_SELECT_OPTIONS
-										}
+												: READONLY_OWNER_SELECT_OPTIONS),
+											...board.owners.map((o) => [o.id, o.name] as const),
+										]}
 										change={(v) => filter({ owner: v || undefined })}
 									/>
 									<SelectFilter

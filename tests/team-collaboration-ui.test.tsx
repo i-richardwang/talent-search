@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import {
-	SourcingFunnelOverview,
-	TalentOperationsOverview,
-} from "#/components/operations-overview";
+import { DataCoverage } from "#/components/data-coverage";
 import { PersonLists } from "#/components/person-lists";
 import { PersonOwner } from "#/components/person-owner";
 import { TouchForm } from "#/components/person-touches";
@@ -15,7 +12,6 @@ import { emptyStageCounts } from "#/lib/sourcing-list";
 import { ListWorkspace } from "#/routes/lists/$listId/-list-workspace";
 import { type PoolActions, PoolBoard } from "#/routes/pools/-pool-board";
 import { poolSearch } from "#/routes/pools/-search";
-import type { OperationsOverview } from "#/server/operations";
 import { Routed } from "../scripts/design-system/preview/routed";
 import { visibleText } from "./render";
 
@@ -29,42 +25,17 @@ const NOOP_POOL_ACTIONS: PoolActions = {
 	refresh: () => {},
 };
 
-const SAMPLE_OVERVIEW: OperationsOverview = {
-	coverage: {
-		totalPeople: 49,
-		employees: 29,
-		externalPeople: 20,
-		byRecruitment: { 社招: 13, 校招: 2, 主动寻访: 4, 实习: 1 },
-		withInterviews: 4,
-		withEvaluations: 3,
-	},
-	outreach: {
-		assignedOwners: 8,
-		contacted: 14,
-		dueFollow: 3,
-		byIntent: { 推进中: 3, 积极看机会: 4, 开放可聊: 5, 未触达: 6 },
-	},
-	funnel: {
-		activeLists: 4,
-		totalMemberships: 18,
-		totalUniquePeople: 12,
-		membershipsByStage: {
-			待评估: 6,
-			待联系: 4,
-			沟通中: 3,
-			面试中: 3,
-			已转化: 1,
-			暂缓: 1,
-		},
-		uniquePeopleByStage: {
-			待评估: 5,
-			待联系: 3,
-			沟通中: 3,
-			面试中: 2,
-			已转化: 1,
-			暂缓: 1,
-		},
-	},
+const SAMPLE_OVERVIEW = {
+	totalPeople: 49,
+	employees: 29,
+	externalPeople: 20,
+	byRecruitment: { 社招: 13, 校招: 2 },
+	withInterviews: 4,
+	withEvaluations: 3,
+	missingEvaluations: 1,
+	totalSegments: 80,
+	parsedSegments: 60,
+	pendingSegments: 20,
 };
 
 describe("PersonOwner 防撞单与归属状态", () => {
@@ -75,6 +46,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 					owner={{
 						id: null,
 						name: "",
+						assignedAt: null,
+						activeProtection: false,
 						canClaim: true,
 						canTransfer: false,
 						canRelease: false,
@@ -97,6 +70,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 					owner={{
 						id: "u-1",
 						name: "陈思琪",
+						assignedAt: "2026-12-01T00:00:00Z",
+						activeProtection: true,
 						canClaim: false,
 						canTransfer: true,
 						canRelease: true,
@@ -113,14 +88,16 @@ describe("PersonOwner 防撞单与归属状态", () => {
 		assert.doesNotMatch(text, /认领跟进|避免重复触达/);
 	});
 
-	test("他人负责时展示防撞单提示，普通维护者不显示强占操作，管理员显示接管与转交", () => {
+	test("他人负责时展示防撞单提示，维护者可接管，管理员显示接管与转交", () => {
 		const nonAdminHtml = renderToStaticMarkup(
 			<Routed url="/p/P1">
 				<PersonOwner
 					owner={{
 						id: "u-other",
 						name: "陈思琪",
-						canClaim: false,
+						assignedAt: "2026-12-01T00:00:00Z",
+						activeProtection: true,
+						canClaim: true,
 						canTransfer: false,
 						canRelease: false,
 					}}
@@ -132,7 +109,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 		const nonAdminText = visibleText(nonAdminHtml);
 		assert.match(nonAdminText, /由 陈思琪 跟进/);
 		assert.match(nonAdminText, /避免重复触达/);
-		assert.doesNotMatch(nonAdminText, /接管|认领跟进|转交|释放/);
+		assert.match(nonAdminText, /接管/);
+		assert.doesNotMatch(nonAdminText, /转交|释放/);
 
 		const adminHtml = renderToStaticMarkup(
 			<Routed url="/p/P1">
@@ -140,6 +118,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 					owner={{
 						id: "u-other",
 						name: "陈思琪",
+						assignedAt: "2026-12-01T00:00:00Z",
+						activeProtection: true,
 						canClaim: true,
 						canTransfer: true,
 						canRelease: true,
@@ -200,7 +180,7 @@ describe("PersonOwner 防撞单与归属状态", () => {
 });
 
 describe("SourcingListCard 共享与转化统计", () => {
-	test("共享清单卡片展示组织末级名、创建人、推进进度与已转化计数", () => {
+	test("共享清单卡片展示组织末级名、创建人、推进进度与已推进计数", () => {
 		const html = renderToStaticMarkup(
 			<Routed url="/lists">
 				<SourcingListCard
@@ -210,7 +190,7 @@ describe("SourcingListCard 共享与转化统计", () => {
 						description: "跨团队联合推进算法岗位",
 						members: 7,
 						inProgress: 2,
-						converted: 1,
+						advanced: 1,
 						dueFollow: 2,
 						visibility: "org",
 						orgPath: "示例科技>技术中心",
@@ -224,86 +204,33 @@ describe("SourcingListCard 共享与转化统计", () => {
 		assert.match(text, /组织共享 · 技术中心/);
 		assert.match(text, /由 陈思琪 创建/);
 		assert.match(text, /2 待跟进/);
-		assert.match(text, /2 推进中/);
-		assert.match(text, /1 已转化/);
-		// 进度条按 inProgress + converted = 3 / 7 计算
+		assert.match(text, /2 跟进中/);
+		assert.match(text, /1 已推进/);
+		// 进度条按 inProgress + advanced = 3 / 7 计算
 		assert.match(html, /aria-valuenow="3"/);
 		assert.match(html, /aria-valuemax="7"/);
 	});
 });
 
-describe("OperationsOverview 漏斗与权限裁剪", () => {
-	test("寻访转化漏斗展示进行中清单数与各阶段计数，无进行中清单时不渲染", () => {
-		const html = renderToStaticMarkup(
-			<SourcingFunnelOverview funnel={SAMPLE_OVERVIEW.funnel} />,
-		);
-		const text = visibleText(html);
-		assert.match(text, /寻访转化漏斗/);
-		assert.match(text, /4 份进行中清单/);
-		assert.match(text, /18 人次（12 人）/);
-		for (const stage of [
-			"待评估",
-			"待联系",
-			"沟通中",
-			"面试中",
-			"已转化",
-			"暂缓",
-		])
-			assert.match(text, new RegExp(stage));
-
-		const emptyHtml = renderToStaticMarkup(
-			<SourcingFunnelOverview
-				funnel={{
-					activeLists: 0,
-					totalMemberships: 0,
-					totalUniquePeople: 0,
-					membershipsByStage: emptyStageCounts(),
-					uniquePeopleByStage: emptyStageCounts(),
-				}}
-			/>,
-		);
-		assert.equal(emptyHtml, "");
+test("数据覆盖展示经历解析与面评缺口，内部账号只见授权数据", () => {
+	const render = (overview: Parameters<typeof DataCoverage>[0]["overview"]) =>
+		visibleText(renderToStaticMarkup(<DataCoverage overview={overview} />));
+	const text = render(SAMPLE_OVERVIEW);
+	for (const label of [
+		"人才覆盖",
+		"待解析",
+		"外部候选人",
+		"缺少面评",
+		"社招 13",
+	])
+		assert.ok(text.includes(label));
+	const coe = render({
+		...SAMPLE_OVERVIEW,
+		totalPeople: 29,
+		externalPeople: 0,
+		byRecruitment: {},
 	});
-
-	test("人员总库概览对有外池账号展示覆盖与触达运营，对 COE 纯内部账号隐藏外池卡片", () => {
-		const fullHtml = renderToStaticMarkup(
-			<TalentOperationsOverview overview={SAMPLE_OVERVIEW} />,
-		);
-		const fullText = visibleText(fullHtml);
-		assert.match(fullText, /人才覆盖/);
-		assert.match(fullText, /触达运营/);
-		assert.match(fullText, /外部候选人/);
-		assert.match(fullText, /已分配跟进人/);
-		assert.match(fullText, /社招 13/);
-		assert.match(fullText, /校招 2/);
-		assert.match(fullText, /有效面评/);
-
-		const coeHtml = renderToStaticMarkup(
-			<TalentOperationsOverview
-				overview={{
-					coverage: {
-						totalPeople: 29,
-						employees: 29,
-						externalPeople: 0,
-						byRecruitment: {},
-						withInterviews: 0,
-						withEvaluations: 0,
-					},
-					outreach: {
-						assignedOwners: 0,
-						contacted: 0,
-						dueFollow: 0,
-						byIntent: {},
-					},
-					funnel: SAMPLE_OVERVIEW.funnel,
-				}}
-			/>,
-		);
-		const coeText = visibleText(coeHtml);
-		assert.match(coeText, /人才覆盖/);
-		assert.match(coeText, /在职员工/);
-		assert.doesNotMatch(coeText, /触达运营|外部候选人|外部来源|已分配跟进人/);
-	});
+	assert.doesNotMatch(coe, /外部候选人|外部来源/);
 });
 
 describe("PersonLists 阶段徽章与共享微标", () => {
@@ -316,14 +243,14 @@ describe("PersonLists 阶段徽章与共享微标", () => {
 							{
 								id: "l-shared",
 								name: "IBG 算法联合寻访",
-								stage: "面试中",
+								stage: "已推进",
 								visibility: "org",
 								isOwner: false,
 							},
 							{
 								id: "l-private",
 								name: "我的储备清单",
-								stage: "待联系",
+								stage: "跟进中",
 								visibility: "private",
 								isOwner: true,
 							},
@@ -336,15 +263,17 @@ describe("PersonLists 阶段徽章与共享微标", () => {
 		);
 		const text = visibleText(html);
 		assert.match(text, /IBG 算法联合寻访/);
-		assert.match(text, /面试中/);
+		assert.match(text, /已推进/);
 		assert.match(text, /共享/);
 		assert.match(text, /我的储备清单/);
-		assert.match(text, /待联系/);
+		assert.match(text, /跟进中/);
 	});
 });
 
 describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 	const sharedBoardProps = {
+		boardTruncated: false,
+		boardLimit: 200,
 		list: {
 			id: "list-shared",
 			name: "IBG 算法核心岗位联合寻访",
@@ -356,12 +285,15 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 			isOwner: false,
 			members: 2,
 			inProgress: 1,
-			converted: 1,
+			advanced: 1,
 			dueFollow: 0,
-			stageCounts: { ...emptyStageCounts(), 面试中: 1, 已转化: 1 },
+			stageCounts: { ...emptyStageCounts(), 跟进中: 1, 已推进: 1 },
 			root: null,
 			turn: null,
 			title: "",
+			canEditMembers: true,
+			canRemoveMembers: false,
+			criteriaLabels: ["算法研发"],
 			hasConditions: false,
 		},
 		funnel: {
@@ -370,8 +302,8 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 			external: 1,
 			dueFollow: 0,
 			inProgress: 1,
-			converted: 1,
-			stageCounts: { ...emptyStageCounts(), 面试中: 1, 已转化: 1 },
+			advanced: 1,
+			stageCounts: { ...emptyStageCounts(), 跟进中: 1, 已推进: 1 },
 			byIntent: { 推进中: 1 },
 		},
 		table: {
@@ -391,8 +323,9 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 					intent: "推进中",
 					touched: "2026-11-28",
 					follow: "2026-12-10",
-					stage: "面试中" as const,
+					stage: "跟进中" as const,
 					note: "待终面",
+					updatedByName: "",
 					added: "2026-11-20",
 				},
 				{
@@ -410,8 +343,9 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 					intent: "",
 					touched: null,
 					follow: null,
-					stage: "已转化" as const,
+					stage: "已推进" as const,
 					note: "内部转岗确认",
+					updatedByName: "",
 					added: "2026-11-20",
 				},
 			],
@@ -437,8 +371,8 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 		assert.match(text, /组织共享 · 技术中心 · 由 陈思琪 创建/);
 		assert.match(text, /推进阶段/);
 		assert.match(text, /跟进人/);
-		assert.match(text, /面试中/);
-		assert.match(text, /已转化/);
+		assert.match(text, /已推进/);
+		assert.match(text, /跟进中/);
 		assert.doesNotMatch(html, /前往关联搜索|更多清单操作|编辑清单名称/);
 	});
 
@@ -454,7 +388,7 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 			</Routed>,
 		);
 		const text = visibleText(html);
-		for (const stage of ["待评估", "待联系", "沟通中", "面试中", "已转化"])
+		for (const stage of ["待评估", "跟进中", "已推进"])
 			assert.match(text, new RegExp(stage));
 		assert.match(text, /周明远/);
 		assert.match(text, /高砚秋/);
@@ -510,6 +444,14 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 				<PoolBoard
 					actions={NOOP_POOL_ACTIONS}
 					board={{
+						owners: [],
+						summary: {
+							total: 0,
+							mine: 0,
+							unassigned: 0,
+							dueFollow: 0,
+							activeIntent: 0,
+						},
 						counts: { totalMembers: 3, dueFollow: 0, pendingImports: 0 },
 						pools: [
 							{

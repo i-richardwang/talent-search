@@ -197,11 +197,17 @@ export async function withCorpusSnapshot<T>(
 }
 
 export async function lockPoolOperator(c: PoolClient, user: string) {
-	const allowed = await c.query(
-		`select id from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL} for share`,
+	const allowed = await c.query<{
+		id: string;
+		role: string | null;
+		name: string;
+	}>(
+		`select id, role, name from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL} for share`,
 		[user],
 	);
-	if (!allowed.rowCount) throw new Error("需要人才池维护权限");
+	const actor = allowed.rows[0];
+	if (!actor) throw new Error("需要人才池维护权限");
+	return actor;
 }
 export async function authorizedPool(c: PoolClient, user: string, id: string) {
 	await lockPoolOperator(c, user);

@@ -1,4 +1,3 @@
-import { SourcingFunnelOverview } from "#/components/operations-overview";
 import { PersonLists } from "#/components/person-lists";
 import { CollectToList, ListEditor } from "#/components/sourcing-list-actions";
 import { SourcingListCard } from "#/components/sourcing-list-card";
@@ -28,32 +27,9 @@ export function SourcingListsPage() {
 				sections={[
 					{
 						id: "overview",
-						title: "寻访转化漏斗与共享清单卡片",
+						title: "共享清单卡片",
 						children: (
 							<div className="flex flex-col gap-4">
-								<SourcingFunnelOverview
-									funnel={{
-										activeLists: 3,
-										totalMemberships: 14,
-										totalUniquePeople: 10,
-										membershipsByStage: {
-											待评估: 4,
-											待联系: 3,
-											沟通中: 3,
-											面试中: 2,
-											已转化: 1,
-											暂缓: 1,
-										},
-										uniquePeopleByStage: {
-											待评估: 4,
-											待联系: 3,
-											沟通中: 3,
-											面试中: 2,
-											已转化: 1,
-											暂缓: 1,
-										},
-									}}
-								/>
 								<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 									<SourcingListCard
 										list={{
@@ -62,7 +38,7 @@ export function SourcingListsPage() {
 											description: "承担平台研发与团队建设",
 											members: 5,
 											inProgress: 2,
-											converted: 1,
+											advanced: 1,
 											dueFollow: 1,
 											visibility: "private",
 											isOwner: true,
@@ -75,7 +51,7 @@ export function SourcingListsPage() {
 											description: "技术中心大模型与推荐算法核心岗位联合寻访",
 											members: 7,
 											inProgress: 2,
-											converted: 1,
+											advanced: 1,
 											dueFollow: 2,
 											visibility: "org",
 											orgPath: "示例科技>技术中心",
@@ -92,13 +68,15 @@ export function SourcingListsPage() {
 						title: "清单与成员",
 						children: (
 							<ListWorkspace
+								boardTruncated={false}
+								boardLimit={200}
 								funnel={{
 									total: Number(sampleMember.personId in list.notes),
 									internal: 0,
 									external: Number(sampleMember.personId in list.notes),
 									dueFollow: 0,
 									inProgress: list.inProgress,
-									converted: list.converted,
+									advanced: list.advanced,
 									stageCounts: {
 										...emptyStageCounts(),
 										[member.stage]: Number(sampleMember.personId in list.notes),

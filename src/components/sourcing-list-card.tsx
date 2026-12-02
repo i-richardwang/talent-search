@@ -14,7 +14,7 @@ export type SourcingListCardData = {
 	description?: string | null;
 	members: number;
 	inProgress: number;
-	converted?: number;
+	advanced?: number;
 	dueFollow: number;
 	visibility?: ListVisibility;
 	orgPath?: string | null;
@@ -26,12 +26,12 @@ export type SourcingListCardData = {
 /** 首页与寻访清单页共用的项目卡片：统一展示名称、共享范围、规模、推进进度条与阶段统计。 */
 export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 	const active = list.active ?? true;
-	const converted = list.converted ?? 0;
-	const advanced = list.inProgress + converted;
+	const advanced = list.advanced ?? 0;
+	const progressed = list.inProgress + advanced;
 	const shared = list.visibility === "org";
 	const sharedOrg = list.orgPath ? orgName(list.orgPath) : "";
 	const hasCounts =
-		active && (list.dueFollow > 0 || list.inProgress > 0 || converted > 0);
+		active && (list.dueFollow > 0 || list.inProgress > 0 || advanced > 0);
 
 	return (
 		<Block
@@ -85,7 +85,7 @@ export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 					<Progress
 						aria-label={`${list.name}推进进度`}
 						max={Math.max(1, list.members)}
-						value={Math.min(advanced, Math.max(1, list.members))}
+						value={Math.min(progressed, Math.max(1, list.members))}
 					/>
 				)}
 				<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -97,12 +97,12 @@ export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 						)}
 						{active && list.inProgress > 0 && (
 							<Tag color="info" size="small">
-								{list.inProgress} 推进中
+								{list.inProgress} 跟进中
 							</Tag>
 						)}
-						{active && converted > 0 && (
+						{active && advanced > 0 && (
 							<Tag color="success" size="small">
-								{converted} 已转化
+								{advanced} 已推进
 							</Tag>
 						)}
 						{!hasCounts && (

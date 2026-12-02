@@ -100,14 +100,17 @@ export function PersonOwner({
 	}
 
 	function handleClaim() {
-		if (isOther) {
+		if (isOther && owner.activeProtection && !owner.canTransfer) {
 			confirmModal({
 				title: `接管「${owner.name}」的跟进归属？`,
 				content:
 					"接管后该候选人将由你负责跟进，请确认已与原跟进同事沟通，避免重复触达。",
 				okText: "确认接管",
 				onOk: async () => {
-					await runMutation({ action: "claim", personId }, "已接管跟进归属");
+					await runMutation(
+						{ action: "claim", personId, confirmTakeover: true },
+						"已接管跟进归属",
+					);
 				},
 			});
 			return;

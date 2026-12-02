@@ -1,7 +1,6 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { ListIcon, SearchXIcon } from "lucide-react";
 import { useMemo, useState } from "react";
-import { SourcingFunnelOverview } from "#/components/operations-overview";
 import { ListEditor } from "#/components/sourcing-list-actions";
 import { SourcingListCard } from "#/components/sourcing-list-card";
 import { Button } from "#/components/ui/button";
@@ -11,7 +10,6 @@ import { Tabs } from "#/components/ui/tabs";
 import { localDate } from "#/lib/format";
 import { LIST_STATUS_LABEL, LIST_STATUSES } from "#/lib/sourcing-list";
 import { loadLists } from "#/server/list-functions";
-import { loadOperationsOverview } from "#/server/talent-functions";
 import { AdminPage } from "../-components/admin-page";
 import { useLocalDay } from "../-lib/local-day";
 
@@ -21,17 +19,13 @@ export const Route = createFileRoute("/lists/")({
 	head: () => ({ meta: [{ title: "寻访清单 · 人才搜索" }] }),
 	loader: async () => {
 		const today = localDate(new Date());
-		const [rows, overview] = await Promise.all([
-			loadLists({ data: today }),
-			loadOperationsOverview({ data: { today } }),
-		]);
-		return { today, rows, overview };
+		return { today, rows: await loadLists({ data: today }) };
 	},
 	component: Lists,
 });
 
 function Lists() {
-	const { rows, overview, today } = Route.useLoaderData();
+	const { rows, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
 	const { status = "active" } = Route.useSearch();
 	const router = useRouter();
@@ -67,7 +61,6 @@ function Lists() {
 			}
 			title="寻访清单"
 		>
-			<SourcingFunnelOverview funnel={overview.funnel} />
 			<Tabs
 				activeKey={status}
 				extra={
@@ -103,7 +96,7 @@ function Lists() {
 								description: l.brief || (l.root ? l.title : undefined),
 								members: l.members,
 								inProgress: l.inProgress,
-								converted: l.converted,
+								advanced: l.advanced,
 								dueFollow: l.dueFollow,
 								visibility: l.visibility,
 								orgPath: l.orgPath,

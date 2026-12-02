@@ -18,7 +18,9 @@ export function poolSearch(search: Record<string, unknown>) {
 }
 
 export function readOnlyPoolRedirect(search: ReturnType<typeof poolSearch>) {
-	return search.tab === "imports" || search.mine || search.pendingOnly
+	return search.tab === "imports" ||
+		search.owner === "mine" ||
+		search.pendingOnly
 		? poolSearch({ poolId: search.poolId, all: search.all })
 		: null;
 }

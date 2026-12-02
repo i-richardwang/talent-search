@@ -287,6 +287,8 @@ function MemberActions({
 }
 
 export function ListWorkspace({
+	boardLimit,
+	boardTruncated,
 	list,
 	funnel,
 	table,
@@ -302,7 +304,7 @@ export function ListWorkspace({
 }) {
 	const navigate = useNavigate({ from: "/lists/$listId" });
 	const currentDay = today ?? localDate(new Date());
-	const isActive = list.status === "active";
+	const canEditMembers = list.canEditMembers;
 	const isShared = list.visibility === "org";
 	const sharedOrgName = list.orgPath ? orgName(list.orgPath) : "";
 	const hasExternalMembers = external && funnel.external > 0;
@@ -481,7 +483,7 @@ export function ListWorkspace({
 	}
 
 	async function changeStage(member: MemberRow, targetStage: MemberStage) {
-		if (!isActive) return;
+		if (!canEditMembers) return;
 		setOptimisticStages((prev) => ({
 			...prev,
 			[member.personId]: targetStage,
@@ -533,10 +535,10 @@ export function ListWorkspace({
 
 	const progressSummary = useMemo(() => {
 		const parts: string[] = [`共 ${funnel.total} 人`];
-		if (funnel.inProgress > 0) parts.push(`${funnel.inProgress} 推进中`);
-		if (funnel.converted > 0) parts.push(`${funnel.converted} 已转化`);
+		if (funnel.inProgress > 0) parts.push(`${funnel.inProgress} 跟进中`);
+		if (funnel.advanced > 0) parts.push(`${funnel.advanced} 已推进`);
 		return parts.join(" · ");
-	}, [funnel.total, funnel.inProgress, funnel.converted]);
+	}, [funnel.total, funnel.inProgress, funnel.advanced]);
 
 	// 看板列模型：按岗位推进阶段（MEMBER_STAGES）构建横向泳道，所有成员均可跨列拖拽流转阶段
 	const { kanbanColumns, hiddenColumnKeys } = useMemo<{
@@ -560,28 +562,28 @@ export function ListWorkspace({
 				label: stage,
 				indicator: <StageDot className={memberStageDotClass(stage)} />,
 				items: buckets.get(stage) ?? [],
-				droppable: isActive,
+				droppable: canEditMembers,
 				hideable: true,
-				emptyText: isActive ? "拖入成员至此阶段" : "暂无成员",
+				emptyText: canEditMembers ? "拖入成员至此阶段" : "暂无成员",
 			}),
 		);
 
 		const hidden = stageColumns
 			.filter((col) => {
 				if (manualHidden[col.key] !== undefined) return manualHidden[col.key];
-				return col.key === "暂缓" && col.items.length === 0;
+				return col.key === "暂不考虑" && col.items.length === 0;
 			})
 			.map((col) => col.key);
 
 		return { kanbanColumns: stageColumns, hiddenColumnKeys: hidden };
-	}, [viewMode, table.rows, optimisticStages, isActive, manualHidden]);
+	}, [viewMode, table.rows, optimisticStages, canEditMembers, manualHidden]);
 
 	async function handleKanbanMove(
 		member: MemberRow,
 		_fromColumnKey: string,
 		toColumnKey: string,
 	) {
-		if (!isActive || !isMemberStage(toColumnKey)) return;
+		if (!canEditMembers || !isMemberStage(toColumnKey)) return;
 		await changeStage(member, toColumnKey);
 	}
 
@@ -705,6 +707,11 @@ export function ListWorkspace({
 					{progressSummary}
 				</Text>
 			</div>
+			{list.criteriaLabels.length > 0 && (
+				<Text size="xs" type="secondary">
+					搜索条件 · {list.criteriaLabels.join("、")}
+				</Text>
+			)}
 			{list.isOwner ? (
 				<InlineEdit
 					allowEmpty
@@ -899,12 +906,18 @@ export function ListWorkspace({
 					<div className="flex shrink-0 flex-col gap-4 px-6 pt-6 pb-4">
 						{headingBlock}
 						{filterToolbar}
+						{boardTruncated && (
+							<Text size="xs" type="secondary">
+								共 {table.total} 人，看板显示前 {boardLimit}{" "}
+								人，可切换表格查看全部成员。
+							</Text>
+						)}
 					</div>
 					{table.total > 0 ? (
 						<KanbanBoard
-							canDragItem={() => isActive}
+							canDragItem={() => canEditMembers}
 							canDropInColumn={(_item, targetKey) =>
-								isActive && isMemberStage(targetKey)
+								canEditMembers && isMemberStage(targetKey)
 							}
 							columns={kanbanColumns}
 							getItemId={(item) => item.personId}
@@ -985,7 +998,7 @@ export function ListWorkspace({
 											)}
 											<div className="relative z-raise flex items-center gap-0.5">
 												<MemberActions
-													canRemove={isActive}
+													canRemove={list.canRemoveMembers}
 													member={p}
 													onRecordTouch={openTouch}
 													onRemove={() => confirmRemove(p.personId, p.name)}
@@ -1073,7 +1086,7 @@ export function ListWorkspace({
 											className="whitespace-nowrap"
 										>
 											<QuickStagePopover
-												disabled={!isActive}
+												disabled={!canEditMembers}
 												onSelect={(next) => changeStage(p, next)}
 												stage={effectiveStage}
 											/>
@@ -1111,9 +1124,16 @@ export function ListWorkspace({
 												)}
 											</TableCell>
 										)}
-										<TableCell cellLabel="个人备注">
+										<TableCell
+											cellLabel="个人备注"
+											title={
+												p.updatedByName
+													? `最近修改阶段或备注 · ${p.updatedByName}`
+													: undefined
+											}
+										>
 											<MemberNote
-												disabled={!isActive}
+												disabled={!canEditMembers}
 												note={p.note}
 												save={async (note) => {
 													if (
@@ -1145,7 +1165,7 @@ export function ListWorkspace({
 										>
 											<div className="inline-flex flex-nowrap items-center justify-end gap-1">
 												<MemberActions
-													canRemove={isActive}
+													canRemove={list.canRemoveMembers}
 													member={p}
 													onRecordTouch={openTouch}
 													onRemove={() => confirmRemove(p.personId, p.name)}

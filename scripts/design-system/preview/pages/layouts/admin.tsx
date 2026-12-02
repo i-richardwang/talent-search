@@ -3,7 +3,7 @@ import {
 	useNavigate,
 	useRouterState,
 } from "@tanstack/react-router";
-import { TalentOperationsOverview } from "#/components/operations-overview";
+import { DataCoverage } from "#/components/data-coverage";
 import { PersonRecord } from "#/components/person-drawer";
 import { ACCESS_ACTIONS, type AuditAction } from "#/lib/audit";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
@@ -122,41 +122,17 @@ function Tasks() {
 }
 
 const SAMPLE_OVERVIEW = {
-	coverage: {
-		totalPeople: 49,
-		employees: 29,
-		externalPeople: 20,
-		byRecruitment: { 社招: 13, 主动寻访: 4, 校招: 2, 实习: 1 },
-		withInterviews: 4,
-		withEvaluations: 3,
-	},
-	outreach: {
-		assignedOwners: 8,
-		contacted: 14,
-		dueFollow: 4,
-		byIntent: { 推进中: 3, 积极看机会: 4, 开放可聊: 5, 未触达: 6 },
-	},
-	funnel: {
-		activeLists: 4,
-		totalMemberships: 18,
-		totalUniquePeople: 12,
-		membershipsByStage: {
-			待评估: 6,
-			待联系: 4,
-			沟通中: 3,
-			面试中: 3,
-			已转化: 1,
-			暂缓: 1,
-		},
-		uniquePeopleByStage: {
-			待评估: 5,
-			待联系: 3,
-			沟通中: 3,
-			面试中: 2,
-			已转化: 1,
-			暂缓: 1,
-		},
-	},
+	totalPeople: 49,
+	employees: 29,
+	externalPeople: 20,
+	byRecruitment: { 社招: 13, 主动寻访: 4, 校招: 2, 实习: 1 },
+	withInterviews: 4,
+	withEvaluations: 3,
+
+	missingEvaluations: 1,
+	totalSegments: 80,
+	parsedSegments: 60,
+	pendingSegments: 20,
 };
 
 /** 人员总库页：按姓名或工号找人。 */
@@ -169,7 +145,7 @@ function Data() {
 	const person = PEOPLE.find((e) => e.personId === opened);
 	return (
 		<AdminPage title="人员总库">
-			<TalentOperationsOverview overview={SAMPLE_OVERVIEW} />
+			<DataCoverage overview={SAMPLE_OVERVIEW} />
 			<PeopleTable list={pageOfRows(found, page)} q={q} selected={opened} />
 			{person && (
 				<PersonRecord
@@ -426,6 +402,14 @@ function Pools() {
 	const board =
 		tab === "imports"
 			? {
+					owners: [],
+					summary: {
+						total: 0,
+						mine: 0,
+						unassigned: 0,
+						dueFollow: 0,
+						activeIntent: 0,
+					},
 					counts: SAMPLE_POOL_COUNTS,
 					pools: SAMPLE_POOLS,
 					q,
@@ -437,6 +421,14 @@ function Pools() {
 					},
 				}
 			: {
+					owners: [],
+					summary: {
+						total: 0,
+						mine: 0,
+						unassigned: 0,
+						dueFollow: 0,
+						activeIntent: 0,
+					},
 					counts: SAMPLE_POOL_COUNTS,
 					pools: SAMPLE_POOLS,
 					q,

@@ -185,7 +185,7 @@ export function ResultList({
 						</Tag>
 					)}
 					<Text className="min-w-0" ellipsis size="xs" type="secondary">
-						{meta}
+						{dots(meta, e.ownerName && `跟进人 ${e.ownerName}`)}
 					</Text>
 				</div>
 				{evidenced && <ClaimRow lines={lines} />}

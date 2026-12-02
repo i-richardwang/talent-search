@@ -39,6 +39,8 @@ export type ResultPerson = Pick<
 	| "nextFollowUpAt"
 	| "recentCompany"
 	| "recentTitle"
+	| "ownerId"
+	| "ownerName"
 	| "accessKey"
 >;
 
@@ -91,6 +93,8 @@ export type InterviewEntry = {
 export type PersonOwnerSummary = {
 	id: string | null;
 	name: string;
+	assignedAt: string | null;
+	activeProtection: boolean;
 	canClaim: boolean;
 	canTransfer: boolean;
 	canRelease: boolean;

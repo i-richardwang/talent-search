@@ -1,4 +1,5 @@
 import { localDate } from "#/lib/format";
+import type { MemberStage } from "#/lib/sourcing-list";
 import { RESULT_MAX } from "#/search/weights";
 /** 跨多组筛选勾选时，一次操作允许的人员数。 */
 export const EXPORT_MAX = RESULT_MAX * 10;
@@ -18,7 +19,7 @@ export type ExportRow = {
 	intent?: string;
 	touched?: string | null;
 	follow?: string | null;
-	stage?: string;
+	stage?: MemberStage;
 	ownerName?: string;
 	note?: string;
 	evidence: (string | null)[];

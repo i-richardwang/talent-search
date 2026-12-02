@@ -116,11 +116,12 @@ export type PoolSummary = {
 const followJoin = `left join lateral(select t.author_id,t.next_follow_up_at from person_touch t
  where t.person_id=p.person_id order by ${TOUCH_ORDER} limit 1) f on p.touch_intent<>''`;
 const due = "f.next_follow_up_at <= calendar.today";
+const todoOwner = "coalesce(p.owner_id, f.author_id)";
 export async function poolTodos(user: string, today?: string) {
 	return withReadSnapshot({ account: user }, async (c) => {
 		const { rows } = await c.query<{ follow: number; imports: number }>(
 			`select
- (select count(*)::int from person_card p ${followJoin} cross join (select coalesce($2::date,current_date) as today) calendar where f.author_id=$1 and ${due}) as follow,
+ (select count(*)::int from person_card p ${followJoin} cross join (select coalesce($2::date,current_date) as today) calendar where ${todoOwner}=$1 and ${due}) as follow,
  (select count(*)::int from resume_import where status in ('review','failed')) as imports
  from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL}`,
 			[user, today ?? null],
@@ -212,7 +213,7 @@ export async function poolBoard(
 	return withReadSnapshot({ account: user }, async (c) => {
 		const access = await c.query(
 			`select 1 from auth_user u where u.id = $1 and u.banned is not true and ${CAN_READ_POOL} and (($2 = 'members' and not $3::boolean) or ${CAN_OPERATE_POOL})`,
-			[user, query.tab, Boolean(query.mine || query.pendingOnly)],
+			[user, query.tab, Boolean(query.owner === "mine" || query.pendingOnly)],
 		);
 		if (!access.rowCount) throw new Error("无权查看此人才池视图");
 		const pools = (
@@ -231,7 +232,7 @@ export async function poolBoard(
 		}>(
 			`select
  (select count(*)::int from person_card p where exists(select from pool_member m where m.person_id=p.person_id)) as "totalMembers",
- (select count(*)::int from person_card p ${followJoin} cross join (select coalesce($2::date,current_date) as today) calendar where f.author_id=$1 and ${due}) as "dueFollow",
+ (select count(*)::int from person_card p ${followJoin} cross join (select coalesce($2::date,current_date) as today) calendar where ${todoOwner}=$1 and ${due}) as "dueFollow",
  (select count(*)::int from resume_import where status in ('review','failed')) as "pendingImports"`,
 			[user, query.today ?? null],
 		);
@@ -243,28 +244,59 @@ export async function poolBoard(
 		const poolId = query.all
 			? null
 			: (selectTalentPool(pools, query.pool)?.id ?? null);
+		const poolScope =
+			"exists(select from pool_member m where m.person_id=p.person_id and ($1::text is null or m.pool_id=$1))";
+		const { rows: groups } = await c.query<{
+			id: string | null;
+			name: string;
+			count: number;
+			due: number;
+			active: number;
+		}>(
+			`select p.owner_id as id,p.owner_name as name,count(*)::int as count,
+    count(*) filter(where ${todoOwner}=$2 and ${due})::int as due,
+    count(*) filter(where p.touch_intent in ('积极看机会','开放可聊','推进中'))::int as active
+    from person_card p ${followJoin} cross join (select coalesce($3::date,current_date) as today) calendar
+    where ${poolScope} and p.talent_type='外部候选人' group by p.owner_id,p.owner_name order by name,id`,
+			[poolId, user, query.today ?? null],
+		);
+		const summary = {
+			total: 0,
+			mine: 0,
+			unassigned: 0,
+			dueFollow: 0,
+			activeIntent: 0,
+		};
+		const owners: { id: string; name: string; count: number }[] = [];
+		for (const g of groups) {
+			summary.total += g.count;
+			summary.dueFollow += g.due;
+			summary.activeIntent += g.active;
+			if (g.id === user) summary.mine = g.count;
+			if (g.id === null) summary.unassigned = g.count;
+			else owners.push({ id: g.id, name: g.name, count: g.count });
+		}
+		const board = { counts, pools, summary, owners, q, selected: poolId };
 		if (query.tab === "members") {
 			const ownerFilter = query.owner ?? null;
 			const membersFrom = `from person_card p ${followJoin}
- cross join (select coalesce($7::date,current_date) as today) calendar
+ cross join (select coalesce($6::date,current_date) as today) calendar
  left join lateral (
    select t.notes from person_touch t where t.person_id=p.person_id and t.notes<>''
    order by ${TOUCH_ORDER} limit 1
  ) last on p.touch_intent<>''
- where exists(select from pool_member m where m.person_id=p.person_id and ($1::text is null or m.pool_id=$1))
- and (not $3::boolean or f.author_id=$4)
- and ($8::text is null
-   or ($8 = 'mine' and p.owner_id = $4)
-   or ($8 = 'unassigned' and p.touch_intent <> '' and p.owner_id is null)
-   or ($8 not in ('mine', 'unassigned') and p.owner_id = $8))
- and ($5::text is null or p.touch_intent=$5)
- and ($6::text is null or $6='due' and ${due} or $6='week' and f.next_follow_up_at between calendar.today and calendar.today+7 or $6='unset' and p.touch_intent<>'' and f.next_follow_up_at is null)
+ where ${poolScope}
+ and ($7::text is null
+   or ($7 = 'mine' and (case when $5='due' then ${todoOwner} else p.owner_id end) = $3)
+   or ($7 = 'unassigned' and p.touch_intent <> '' and p.owner_id is null)
+   or ($7 not in ('mine', 'unassigned') and p.owner_id = $7))
+ and ($4::text is null or p.touch_intent=$4)
+ and ($5::text is null or $5='due' and ${due} or $5='week' and f.next_follow_up_at between calendar.today and calendar.today+7 or $5='unset' and p.touch_intent<>'' and f.next_follow_up_at is null)
  and ($2::text is null or p.name ilike $2 or p.recent_company ilike $2 or
  p.recent_title ilike $2 or p.touch_intent ilike $2 or p.owner_name ilike $2 or last.notes ilike $2)`;
 			const args = [
 				poolId,
 				pattern,
-				query.mine ?? false,
 				user,
 				query.intent ?? null,
 				query.follow ?? null,
@@ -300,14 +332,11 @@ export async function poolBoard(
 	p.owner_id as "ownerId",p.owner_name as "ownerName",
 	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
 	f.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
- ${membersFrom} order by ${sort} p.name,p.person_id limit $9 offset $10`,
+ ${membersFrom} order by ${sort} p.name,p.person_id limit $8 offset $9`,
 				[...args, at.limit, at.offset],
 			);
 			return {
-				counts,
-				pools,
-				q,
-				selected: poolId,
+				...board,
 				list: { tab: "members" as const, table: tablePage(rows, total, at) },
 			};
 		}
@@ -315,13 +344,13 @@ export async function poolBoard(
 		const importsFrom = `from resume_import where ($1::text is null or pool_id=$1)
  and ($2::text is null or filename ilike $2 or message ilike $2) ${query.pendingOnly ? "and status in ('review','failed')" : ""}`;
 		const {
-			rows: [summary],
+			rows: [importSummary],
 		} = await c.query<{ total: number; active: boolean }>(
 			`select (select count(*)::int ${importsFrom}) as total,
 				exists(select from resume_import where ($1::text is null or pool_id=$1) and status in ('queued','processing')) as active`,
 			[poolId, pattern],
 		);
-		const total = summary?.total ?? 0;
+		const total = importSummary?.total ?? 0;
 		const at = pageAt(total, query.page);
 		const tasks = (
 			await c.query<{
@@ -336,13 +365,10 @@ export async function poolBoard(
 			)
 		).rows;
 		return {
-			counts,
-			pools,
-			q,
-			selected: poolId,
+			...board,
 			list: {
 				tab: "imports" as const,
-				hasActiveImports: summary?.active ?? false,
+				hasActiveImports: importSummary?.active ?? false,
 				table: tablePage(tasks, total, at),
 			},
 		};

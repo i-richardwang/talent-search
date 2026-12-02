@@ -233,8 +233,8 @@ export const visibleSegment = pgView("visible_segment", {
 const id = () => text("id").primaryKey().default(sql`gen_random_uuid()::text`);
 const created = () =>
 	timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
-const accountId = (column: string) =>
-	text(column).references(() => authUser.id);
+const accountId = (column: string, onDelete?: "set null") =>
+	text(column).references(() => authUser.id, { onDelete });
 const bio = () => ({
 	name: text("name").notNull(),
 	educationLevel: text("education_level").notNull().default(""),
@@ -655,6 +655,8 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	touch.last_touched_at,touch.next_follow_up_at,
 	case when h.person_id is null then po.owner_id end as owner_id,
 	case when h.person_id is null then coalesce(pou.name,'') else '' end as owner_name,
+ case when h.person_id is null then po.assigned_at end as owner_assigned_at,
+ (h.person_id is null and po.owner_id is not null and pou.banned is not true) as owner_active,
 	md5(coalesce(h.person_id,'') || coalesce(array_to_json(a.ids)::text,'') || coalesce((select string_agg(s.id,',' order by s.id) from profile_source s where s.person_id=p.person_id and s.pool_id=any(a.ids)), '')) as access_key, coalesce(a.pools,'{}') as pools,coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
 	case when h.person_id is not null then p.name else d.parsed->>'name' end as name,
 	case when h.person_id is not null then p.school else coalesce(d.parsed->>'school','') end as school,
@@ -687,6 +689,8 @@ export const personCard = pgView("person_card", {
 	nextFollowUpAt: date("next_follow_up_at"),
 	ownerId: text("owner_id"),
 	ownerName: text("owner_name").notNull(),
+	ownerAssignedAt: timestamp("owner_assigned_at", { withTimezone: true }),
+	ownerActive: boolean("owner_active").notNull(),
 	talentType: text("talent_type").notNull(),
 	recentCompany: text("recent_company").notNull(),
 	recentTitle: text("recent_title").notNull(),
@@ -1818,6 +1822,7 @@ export const sourcingListMember = pgTable(
 		personId: text("person_id")
 			.notNull()
 			.references(() => person.personId, { onDelete: "cascade" }),
+		updatedBy: accountId("updated_by", "set null"),
 		stage: text("stage", { enum: MEMBER_STAGES }).notNull().default("待评估"),
 		note: text("note").notNull().default(""),
 		addedAt: timestamp("added_at", { withTimezone: true })
@@ -1832,7 +1837,7 @@ export const sourcingListMember = pgTable(
 		index("sourcing_list_member_person").on(t.personId),
 		check("sourcing_note_length", sql`char_length(note) <= 500`),
 		check(
-			"sourcing_member_stage_valid_1",
+			"sourcing_member_stage_valid_2",
 			sql`${t.stage} in (${enumValues(MEMBER_STAGES)})`,
 		),
 		readPolicy(

@@ -151,6 +151,7 @@ function rowOf(
 			accessKey: e.accessKey,
 			talentType: e.talentType,
 			recentCompany: e.recentCompany,
+			ownerName: e.talentType === "外部候选人" ? e.ownerName : undefined,
 			intent: e.touchIntent,
 			touched: e.lastTouchedAt,
 			follow: e.nextFollowUpAt,

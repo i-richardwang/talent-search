@@ -1700,7 +1700,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			await pools.poolBoard(actor, {
 				...basic,
 				all: true,
-				mine: true,
+				owner: "mine",
 				follow: "due",
 				intent: "推进中",
 			})
@@ -1736,7 +1736,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			await pools.poolBoard(actor, {
 				...basic,
 				today: "2026-11-30",
-				mine: true,
+				owner: "mine",
 				follow: "due",
 			})
 		).list.table.total,
@@ -1747,7 +1747,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			await pools.poolBoard(actor, {
 				...basic,
 				today: "2026-11-30",
-				mine: true,
+				owner: "mine",
 				follow: "week",
 			})
 		).list.table.total,
@@ -1766,7 +1766,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			await pools.poolBoard(actor, {
 				...basic,
 				today: day,
-				mine: true,
+				owner: "mine",
 				follow: "due",
 			})
 		).list.table.total,
@@ -1774,7 +1774,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 	);
 	const unset = await pools.poolBoard(actor, {
 		...basic,
-		mine: true,
+		owner: "mine",
 		follow: "unset",
 	});
 	assert.equal(unset.list.tab, "members");

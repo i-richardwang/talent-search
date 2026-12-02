@@ -159,6 +159,8 @@ function DetailPlayground() {
 	const owner = {
 		id: "sample-admin",
 		name: "演示管理员",
+		assignedAt: "2026-12-01T00:00:00Z",
+		activeProtection: true,
 		canClaim: false,
 		canTransfer: true,
 		canRelease: true,
@@ -246,6 +248,8 @@ export function TalentPoolPage() {
 										owner={{
 											id: null,
 											name: "",
+											assignedAt: null,
+											activeProtection: false,
 											canClaim: true,
 											canTransfer: true,
 											canRelease: false,
@@ -259,6 +263,8 @@ export function TalentPoolPage() {
 										owner={{
 											id: "sample-admin",
 											name: "演示管理员",
+											assignedAt: "2026-12-01T00:00:00Z",
+											activeProtection: true,
 											canClaim: false,
 											canTransfer: true,
 											canRelease: true,
@@ -272,6 +278,8 @@ export function TalentPoolPage() {
 										owner={{
 											id: "colleague-1",
 											name: "陈思琪（招聘HRBP）",
+											assignedAt: "2026-12-01T00:00:00Z",
+											activeProtection: true,
 											canClaim: true,
 											canTransfer: true,
 											canRelease: true,

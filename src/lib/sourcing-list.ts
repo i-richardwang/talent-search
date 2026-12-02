@@ -12,11 +12,9 @@ export const LIST_VISIBILITIES = ["private", "org"] as const;
 export type ListVisibility = (typeof LIST_VISIBILITIES)[number];
 export const MEMBER_STAGES = [
 	"待评估",
-	"待联系",
-	"沟通中",
-	"面试中",
-	"已转化",
-	"暂缓",
+	"跟进中",
+	"已推进",
+	"暂不考虑",
 ] as const;
 export type MemberStage = (typeof MEMBER_STAGES)[number];
 export const LIST_SORT = z.enum(["added", "follow", "recent"]);
@@ -25,11 +23,9 @@ export type ListSort = z.infer<typeof LIST_SORT>;
 export function emptyStageCounts(): Record<MemberStage, number> {
 	return {
 		待评估: 0,
-		待联系: 0,
-		沟通中: 0,
-		面试中: 0,
-		已转化: 0,
-		暂缓: 0,
+		跟进中: 0,
+		已推进: 0,
+		暂不考虑: 0,
 	};
 }
 

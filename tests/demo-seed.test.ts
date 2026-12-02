@@ -349,7 +349,7 @@ const { explainCondition } = await import("#/server/explain");
 const { pendingResumeResponse, resumeResponse } = await import(
 	"#/server/resume-files"
 );
-const { operationsOverview } = await import("#/server/operations");
+const { dataCoverageOverview } = await import("#/server/data");
 const { homeLists, listBoard, listLists, personLists } = await import(
 	"#/server/sourcing-lists"
 );
@@ -560,11 +560,9 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	assert.equal(sharedList.members, 7);
 	assert.deepEqual(sharedList.stageCounts, {
 		待评估: 2,
-		待联系: 1,
-		沟通中: 1,
-		面试中: 1,
-		已转化: 1,
-		暂缓: 1,
+		跟进中: 2,
+		已推进: 2,
+		暂不考虑: 1,
 	});
 	const recruiterShared = (await listLists(recruiter)).find(
 		(item) => item.id === sharedList.id,
@@ -597,7 +595,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	assert.equal(zhou.owner.name, "admin");
 	const zhouAsRecruiter = await personData({ account: recruiter }, zhouId);
 	assert.equal(zhouAsRecruiter?.owner.id, admin);
-	assert.equal(zhouAsRecruiter?.owner.canClaim, false);
+	assert.equal(zhouAsRecruiter?.owner.canClaim, true);
 	const guAsAdmin = await personData({ account: admin }, person("顾延林"));
 	assert.equal(guAsAdmin?.owner.id, recruiter);
 	assert.equal(guAsAdmin?.owner.canClaim, true);
@@ -607,12 +605,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	);
 	assert.equal(fangAsRecruiter?.owner.id, null);
 	assert.equal(fangAsRecruiter?.owner.canClaim, true);
-	const adminOverview = await operationsOverview(admin);
-	assert.equal(adminOverview.outreach.assignedOwners, 15);
-	assert.equal(adminOverview.funnel.membershipsByStage.已转化, 1);
-	const coeOverview = await operationsOverview(coe);
-	assert.equal(coeOverview.coverage.externalPeople, 0);
-	assert.equal(coeOverview.outreach.assignedOwners, 0);
+	assert.ok((await dataCoverageOverview(admin)).externalPeople > 0);
+	assert.equal((await dataCoverageOverview(coe)).externalPeople, 0);
 	assert.equal(zhou.person.pools.length, 2);
 	const zhouTech = zhou.sources.filter((s) => s.pool === tech);
 	assert.equal(zhouTech.length, 2);

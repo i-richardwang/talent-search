@@ -305,7 +305,7 @@ export function CollectToList({
 		setOpening(true);
 		try {
 			const lists = (await loadLists()).filter(
-				(l) => l.status === "active" && (people.length > 0 || l.isOwner),
+				(l) => l.canEditMembers && (people.length > 0 || l.isOwner),
 			);
 			setOptions(lists);
 			const linked =

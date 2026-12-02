@@ -241,7 +241,11 @@ export function GlobalCommandMenu({
 							icon: CalendarClockIcon,
 							onSelect: () =>
 								void navigate({
-									search: poolSearch({ all: true, mine: true, follow: "due" }),
+									search: poolSearch({
+										all: true,
+										owner: "mine",
+										follow: "due",
+									}),
 									to: "/pools",
 								}),
 						},

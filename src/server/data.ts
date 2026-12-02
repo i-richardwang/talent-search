@@ -9,6 +9,7 @@
 import "@tanstack/react-start/server-only";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
+import type { PoolClient } from "pg";
 import { deriveStandard } from "#/corpus/derive-standard";
 import {
 	company,
@@ -18,6 +19,7 @@ import {
 	groupedEducation,
 	type PersonCard,
 	personCard,
+	ROUND_HAS_EVALUATION,
 } from "#/db/schema";
 import { type DbExecutor, type Scope, withReadSnapshot } from "#/db/snapshot";
 import type { Engagement } from "#/lib/engagement";
@@ -33,6 +35,63 @@ import type {
 import { ownerFor } from "#/server/person-owners";
 import { touchesFor } from "#/server/person-touches";
 import { sourcesFor } from "./resume-files";
+
+export function dataCoverageOverview(user: string) {
+	return withReadSnapshot({ account: user }, async (c) => {
+		const { version } = await deriveStandard(c);
+		const {
+			rows: [people],
+		} = await c.query<{
+			totalPeople: number;
+			employees: number;
+			externalPeople: number;
+			withInterviews: number;
+			withEvaluations: number;
+		}>(`select
+						count(*)::int as "totalPeople",
+						count(*) filter (where p.talent_type = '在职员工')::int as employees,
+						count(*) filter (where p.talent_type = '外部候选人')::int as "externalPeople",
+						count(*) filter (where exists (
+							select 1 from interview_process ip where ip.person_id = p.person_id
+						))::int as "withInterviews",
+						count(*) filter (where exists (
+							select 1 from interview_process ip
+							where ip.person_id = p.person_id
+								and (
+									ip.overall_score ~ '[^[:space:]]'
+									or exists (
+										select 1 from interview_round ir
+										where ir.process_id = ip.id
+											and ir.person_id = ip.person_id
+											and (${ROUND_HAS_EVALUATION})
+									)
+								)
+						))::int as "withEvaluations" from person_card p`);
+		const { rows: channels } = await c.query<{
+			channel: string;
+			n: number;
+		}>(`select coalesce(nullif(btrim(p.recruitment), ''), '未标注') as channel, count(*)::int as n
+					from person_card p
+					where p.talent_type = '外部候选人'
+					group by 1
+					order by n desc, channel asc`);
+		const {
+			rows: [segments],
+		} = await c.query<{ totalSegments: number; parsedSegments: number }>(
+			`select count(*)::int as "totalSegments",
+   count(*) filter(where derived_identity=$1)::int as "parsedSegments" from experience where not unemployed`,
+			[version],
+		);
+		if (!people || !segments) throw new Error("未能读取数据覆盖统计");
+		return {
+			...people,
+			...segments,
+			byRecruitment: Object.fromEntries(channels.map((r) => [r.channel, r.n])),
+			missingEvaluations: people.withInterviews - people.withEvaluations,
+			pendingSegments: segments.totalSegments - segments.parsedSegments,
+		};
+	});
+}
 
 /** 数据页那张表的一行。 */
 export type PersonRow = Pick<
@@ -142,10 +201,11 @@ export type PersonProfile = PersonDetail["person"];
 
 /** 详情在同一快照内读取名片、简历版本和联系流水。优先按人员编号定位，其次按可见的工号定位。 */
 async function profileFor(
-	store: DbExecutor,
+	client: PoolClient,
 	reference: string,
 	listId?: string,
 ) {
+	const store = drizzle(client);
 	const identity =
 		listId === undefined
 			? sql`${personCard.personId} in (${reference}, (select person_id from employment where emp_id=${reference}))`
@@ -159,6 +219,8 @@ async function profileFor(
 			touchIntent: personCard.touchIntent,
 			lastTouchedAt: personCard.lastTouchedAt,
 			nextFollowUpAt: personCard.nextFollowUpAt,
+			ownerAssignedAt: personCard.ownerAssignedAt,
+			ownerActive: personCard.ownerActive,
 			ownerId: personCard.ownerId,
 			ownerName: personCard.ownerName,
 			pools: personCard.pools,
@@ -185,12 +247,8 @@ async function profileFor(
 		.orderBy(desc(eq(personCard.personId, reference)))
 		.limit(1);
 	if (!row) return null;
-	const { ownerId, ownerName, ...person } = row;
-	const owner = await ownerFor(store, {
-		talentType: person.talentType,
-		ownerId,
-		ownerName,
-	});
+	const owner = await ownerFor(client, row);
+	const { ownerId, ownerName, ownerActive, ownerAssignedAt, ...person } = row;
 	const sources = await sourcesFor(store, person.personId);
 	const touches = await touchesFor(store, person.personId);
 	const educations = await educationsFor(store, person.personId);
@@ -257,7 +315,7 @@ export async function personData(
 	listId?: string,
 ) {
 	return withReadSnapshot(scope, async (client) => {
-		const profile = await profileFor(drizzle(client), reference, listId);
+		const profile = await profileFor(client, reference, listId);
 		if (!profile) return null;
 		const { version } = await deriveStandard(client);
 
@@ -294,7 +352,7 @@ export async function personData(
 export function personDetail(scope: Scope, reference: string) {
 	return withReadSnapshot(scope, async (client) => {
 		const store = drizzle(client);
-		const profile = await profileFor(store, reference);
+		const profile = await profileFor(client, reference);
 		if (!profile) return null;
 		const timeline = await store
 			.select({

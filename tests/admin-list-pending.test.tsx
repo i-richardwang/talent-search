@@ -130,6 +130,14 @@ describe("isListPending", () => {
 
 describe("PoolBoard 等待态渲染", () => {
 	const emptyBoard = {
+		owners: [],
+		summary: {
+			total: 0,
+			mine: 0,
+			unassigned: 0,
+			dueFollow: 0,
+			activeIntent: 0,
+		},
 		counts: { totalMembers: 0, dueFollow: 0, pendingImports: 0 },
 		pools: POOLS,
 		q: "",
@@ -141,6 +149,14 @@ describe("PoolBoard 等待态渲染", () => {
 	};
 
 	const populatedBoard = {
+		owners: [],
+		summary: {
+			total: 0,
+			mine: 0,
+			unassigned: 0,
+			dueFollow: 0,
+			activeIntent: 0,
+		},
 		counts: COUNTS,
 		pools: POOLS,
 		q: "",
@@ -195,7 +211,7 @@ describe("PoolBoard 等待态渲染", () => {
 			<PoolBoard
 				actions={NOOP_POOL_ACTIONS}
 				board={{ ...populatedBoard, selected: null }}
-				target={poolSearch({ all: true, mine: true, follow: "due" })}
+				target={poolSearch({ all: true, owner: "mine", follow: "due" })}
 			/>
 		));
 		for (const label of [
@@ -235,7 +251,7 @@ describe("PoolBoard 等待态渲染", () => {
 	test("只读账号打开作业旧链接时回到原池候选人视图", () => {
 		for (const restricted of [
 			{ tab: "imports" },
-			{ mine: true },
+			{ owner: "mine" },
 			{ pendingOnly: true },
 		]) {
 			const clean = readOnlyPoolRedirect(
@@ -251,14 +267,14 @@ describe("PoolBoard 等待态渲染", () => {
 	test("池筛选的地址只接受支持的值，保留合法的待办条件", () => {
 		const search = poolSearch({
 			all: true,
-			mine: true,
+			owner: "mine",
 			pendingOnly: true,
 			follow: "due",
 			intent: "任意",
 			sort: "bogus",
 		});
 		assert.equal(search.all, true);
-		assert.equal(search.mine, true);
+		assert.equal(search.owner, "mine");
 		assert.equal(search.pendingOnly, true);
 		assert.equal(search.follow, "due");
 		assert.equal(search.intent, undefined);
@@ -370,6 +386,14 @@ describe("PoolBoard 等待态渲染", () => {
 		);
 
 		const importsBoard = {
+			owners: [],
+			summary: {
+				total: 0,
+				mine: 0,
+				unassigned: 0,
+				dueFollow: 0,
+				activeIntent: 0,
+			},
 			counts: COUNTS,
 			pools: POOLS,
 			q: "",

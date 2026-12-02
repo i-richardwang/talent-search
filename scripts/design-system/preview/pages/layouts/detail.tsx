@@ -154,6 +154,8 @@ export function DetailPage() {
 						owner={{
 							id: null,
 							name: "",
+							assignedAt: null,
+							activeProtection: false,
 							canClaim: external,
 							canTransfer: false,
 							canRelease: false,

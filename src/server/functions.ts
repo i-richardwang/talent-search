@@ -19,7 +19,12 @@ import type { SearchOutcome } from "#/search/result";
 import { search, suggest } from "#/search/search";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { administrator, authenticated } from "./auth-functions";
-import { listPeople, personData, personDetail } from "./data";
+import {
+	dataCoverageOverview,
+	listPeople,
+	personData,
+	personDetail,
+} from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
 import { recordExport } from "./export";
 import { type JobKind, requestManualJob } from "./jobs";
@@ -345,6 +350,10 @@ export const requestTask = createServerFn({ method: "POST" })
 			queued: await requestManualJob(context.viewer.id, { kind: data }),
 		}),
 	);
+
+export const loadDataCoverage = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.handler(({ context }) => dataCoverageOverview(context.viewer.id));
 
 /** 数据页的人员列表：按名字或工号找，一页一页地给。 */
 export const dataList = createServerFn({ method: "GET" })
