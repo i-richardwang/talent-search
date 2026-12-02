@@ -1,3 +1,4 @@
+import type { RecruitingBatch } from "#/corpus/recruiting-contract";
 import type { Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
 import type { Engagement } from "#/lib/engagement";
@@ -115,63 +116,21 @@ type Candidate = {
 	previous?: Version;
 };
 
-type BatchEducation = {
-	school: string;
-	major: string;
-	education: Resume["education"];
-	schoolTier: string;
-	overseas: boolean;
-	start: string;
-	end: string;
-	graduationYear: number;
+type BatchInterview = Omit<
+	RecruitingBatch["interviews"][number],
+	"candidate_id" | "explicitMissing" | "evaluation_missing"
+> & {
+	evaluation_missing?: boolean;
+	rounds: Omit<RecruitingBatch["interviewRounds"][number], "process_id">[];
 };
-
-type BatchJob = {
-	type: ExperienceType;
-	company: string;
-	title: string;
-	start: string;
-	end: string;
-	description: string;
-} & Reading;
-
-type BatchInterviewRound = {
-	roundNo: number;
-	roundName: string;
-	interviewedAt: string | null;
-	result: string;
-	roundScore: string;
-	dimensionScores: Record<string, string | number> | null;
-	comment: string;
-	strengths: string;
-	weaknesses: string;
-	risks: string;
-};
-
-type BatchInterview = {
-	processId: string;
-	recruitment: string;
-	jobTitle: string;
-	jobSeqL1: string;
-	jobSeqL2: string;
-	targetLevel: string;
-	appliedAt: string | null;
-	endedAt: string | null;
-	outcome: string;
-	outcomeReason: string;
-	overallScore: string;
-	evaluationMissing?: boolean;
-	rounds: BatchInterviewRound[];
-};
-
 type BatchCandidate = {
 	candidateId: string;
 	name: string;
 	number: number;
 	pool: PoolKey;
 	recruitment: string;
-	educations: BatchEducation[];
-	jobs: BatchJob[];
+	educations: NonNullable<Resume["educations"]>;
+	jobs: (Job & { type: ExperienceType })[];
 	interviews?: BatchInterview[];
 };
 
@@ -709,25 +668,25 @@ export const batchCandidates: BatchCandidate[] = [
 		],
 		interviews: [
 			{
-				processId: "PROC-IBG-2025-101",
+				process_id: "PROC-IBG-2025-101",
 				recruitment: "校招",
-				jobTitle: "大模型后训练与推理算法工程师",
-				jobSeqL1: "技术",
-				jobSeqL2: "算法",
-				targetLevel: "P6",
-				appliedAt: "2025-09-12",
-				endedAt: "2025-10-18",
+				job_title: "大模型后训练与推理算法工程师",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "P6",
+				applied_at: "2025-09-12",
+				ended_at: "2025-10-18",
 				outcome: "通过未入职",
-				outcomeReason: "HC冻结",
-				overallScore: "4.6 / 5",
+				outcome_reason: "HC冻结",
+				overall_score: "4.6 / 5",
 				rounds: [
 					{
-						roundNo: 1,
-						roundName: "一面",
-						interviewedAt: "2025-09-18",
+						round_no: 1,
+						round_name: "一面",
+						interviewed_at: "2025-09-18",
 						result: "通过",
-						roundScore: "4.7 / 5",
-						dimensionScores: {
+						round_score: "4.7 / 5",
+						dimension_scores: {
 							算法基础: 4.8,
 							模型训练与对齐: 4.7,
 							代码与工程: 4.4,
@@ -739,12 +698,12 @@ export const batchCandidates: BatchCandidate[] = [
 						risks: "",
 					},
 					{
-						roundNo: 2,
-						roundName: "二面",
-						interviewedAt: "2025-09-26",
+						round_no: 2,
+						round_name: "二面",
+						interviewed_at: "2025-09-26",
 						result: "通过",
-						roundScore: "4.6 / 5",
-						dimensionScores: {
+						round_score: "4.6 / 5",
+						dimension_scores: {
 							系统设计: 4.5,
 							后训练方法论: 4.8,
 							问题拆解: 4.6,
@@ -756,12 +715,12 @@ export const batchCandidates: BatchCandidate[] = [
 						risks: "",
 					},
 					{
-						roundNo: 3,
-						roundName: "三面",
-						interviewedAt: "2025-10-10",
+						round_no: 3,
+						round_name: "三面",
+						interviewed_at: "2025-10-10",
 						result: "通过",
-						roundScore: "4.5 / 5",
-						dimensionScores: {
+						round_score: "4.5 / 5",
+						dimension_scores: {
 							综合潜力: 4.7,
 							沟通协作: 4.5,
 							团队匹配: 4.5,
@@ -835,18 +794,18 @@ export const batchCandidates: BatchCandidate[] = [
 		],
 		interviews: [
 			{
-				processId: "PROC-IBG-2025-401",
+				process_id: "PROC-IBG-2025-401",
 				recruitment: "校招",
-				jobTitle: "推荐算法工程师",
-				jobSeqL1: "技术",
-				jobSeqL2: "算法",
-				targetLevel: "P6",
-				appliedAt: "2025-03-08",
-				endedAt: "2025-03-20",
+				job_title: "推荐算法工程师",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "P6",
+				applied_at: "2025-03-08",
+				ended_at: "2025-03-20",
 				outcome: "未面试",
-				outcomeReason: "候选人暂缓面试",
-				overallScore: "",
-				evaluationMissing: true,
+				outcome_reason: "候选人暂缓面试",
+				overall_score: "",
+				evaluation_missing: true,
 				rounds: [],
 			},
 		],
@@ -909,25 +868,25 @@ export const batchCandidates: BatchCandidate[] = [
 		],
 		interviews: [
 			{
-				processId: "PROC-IBG-2025-301",
+				process_id: "PROC-IBG-2025-301",
 				recruitment: "实习",
-				jobTitle: "大模型应用算法实习生",
-				jobSeqL1: "技术",
-				jobSeqL2: "算法",
-				targetLevel: "实习生",
-				appliedAt: "2025-11-05",
-				endedAt: "2025-11-22",
+				job_title: "大模型应用算法实习生",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "实习生",
+				applied_at: "2025-11-05",
+				ended_at: "2025-11-22",
 				outcome: "未通过",
-				outcomeReason: "业务匹配度",
-				overallScore: "3.7 / 5",
+				outcome_reason: "业务匹配度",
+				overall_score: "3.7 / 5",
 				rounds: [
 					{
-						roundNo: 1,
-						roundName: "一面",
-						interviewedAt: "2025-11-11",
+						round_no: 1,
+						round_name: "一面",
+						interviewed_at: "2025-11-11",
 						result: "待定",
-						roundScore: "3.8 / 5",
-						dimensionScores: {
+						round_score: "3.8 / 5",
+						dimension_scores: {
 							建模与论文理解: 4.6,
 							评测体系设计: 4.5,
 							工程实现能力: 2.9,
@@ -941,12 +900,12 @@ export const batchCandidates: BatchCandidate[] = [
 							"若进入偏工程交付的业务组，上手周期可能较长，需明确是否有资深导师带教及岗位研究占比。",
 					},
 					{
-						roundNo: 2,
-						roundName: "二面",
-						interviewedAt: "2025-11-18",
+						round_no: 2,
+						round_name: "二面",
+						interviewed_at: "2025-11-18",
 						result: "未通过",
-						roundScore: "3.5 / 5",
-						dimensionScores: {
+						round_score: "3.5 / 5",
+						dimension_scores: {
 							工程落地: 3.0,
 							算法创新: 4.3,
 						},
@@ -1019,25 +978,25 @@ export const batchCandidates: BatchCandidate[] = [
 		],
 		interviews: [
 			{
-				processId: "PROC-IBG-2024-201",
+				process_id: "PROC-IBG-2024-201",
 				recruitment: "社招",
-				jobTitle: "推荐算法专家",
-				jobSeqL1: "技术",
-				jobSeqL2: "算法",
-				targetLevel: "P7",
-				appliedAt: "2024-04-10",
-				endedAt: "2024-05-06",
+				job_title: "推荐算法专家",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "P7",
+				applied_at: "2024-04-10",
+				ended_at: "2024-05-06",
 				outcome: "未通过",
-				outcomeReason: "定级不符",
-				overallScore: "3.4 / 5",
+				outcome_reason: "定级不符",
+				overall_score: "3.4 / 5",
 				rounds: [
 					{
-						roundNo: 1,
-						roundName: "一面",
-						interviewedAt: "2024-04-16",
+						round_no: 1,
+						round_name: "一面",
+						interviewed_at: "2024-04-16",
 						result: "通过",
-						roundScore: "4.1 / 5",
-						dimensionScores: {
+						round_score: "4.1 / 5",
+						dimension_scores: {
 							推荐精排: 4.3,
 							特征工程: 4.2,
 							架构视野: 3.5,
@@ -1049,12 +1008,12 @@ export const batchCandidates: BatchCandidate[] = [
 						risks: "",
 					},
 					{
-						roundNo: 2,
-						roundName: "二面",
-						interviewedAt: "2024-04-26",
+						round_no: 2,
+						round_name: "二面",
+						interviewed_at: "2024-04-26",
 						result: "未通过",
-						roundScore: "3.2 / 5",
-						dimensionScores: {
+						round_score: "3.2 / 5",
+						dimension_scores: {
 							技术深度: 3.5,
 							定级匹配: 3.0,
 						},
@@ -1067,25 +1026,25 @@ export const batchCandidates: BatchCandidate[] = [
 				],
 			},
 			{
-				processId: "PROC-IBG-2025-202",
+				process_id: "PROC-IBG-2025-202",
 				recruitment: "社招",
-				jobTitle: "资深推荐与推理算法工程师",
-				jobSeqL1: "技术",
-				jobSeqL2: "算法",
-				targetLevel: "P7",
-				appliedAt: "2025-09-20",
-				endedAt: "2025-10-28",
+				job_title: "资深推荐与推理算法工程师",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "P7",
+				applied_at: "2025-09-20",
+				ended_at: "2025-10-28",
 				outcome: "通过未入职",
-				outcomeReason: "Offer拒接",
-				overallScore: "4.4 / 5",
+				outcome_reason: "Offer拒接",
+				overall_score: "4.4 / 5",
 				rounds: [
 					{
-						roundNo: 1,
-						roundName: "一面",
-						interviewedAt: "2025-09-25",
+						round_no: 1,
+						round_name: "一面",
+						interviewed_at: "2025-09-25",
 						result: "通过",
-						roundScore: "4.5 / 5",
-						dimensionScores: {
+						round_score: "4.5 / 5",
+						dimension_scores: {
 							推荐精排: 4.5,
 							推理优化: 4.6,
 							工程质量: 4.4,
@@ -1097,12 +1056,12 @@ export const batchCandidates: BatchCandidate[] = [
 						risks: "",
 					},
 					{
-						roundNo: 2,
-						roundName: "二面",
-						interviewedAt: "2025-10-09",
+						round_no: 2,
+						round_name: "二面",
+						interviewed_at: "2025-10-09",
 						result: "通过",
-						roundScore: "4.4 / 5",
-						dimensionScores: {
+						round_score: "4.4 / 5",
+						dimension_scores: {
 							架构设计: 4.4,
 							业务落地: 4.4,
 							协作影响力: 4.3,
@@ -1114,12 +1073,12 @@ export const batchCandidates: BatchCandidate[] = [
 						risks: "",
 					},
 					{
-						roundNo: 3,
-						roundName: "HR面",
-						interviewedAt: "2025-10-20",
+						round_no: 3,
+						round_name: "HR面",
+						interviewed_at: "2025-10-20",
 						result: "通过",
-						roundScore: "4.2 / 5",
-						dimensionScores: {
+						round_score: "4.2 / 5",
+						dimension_scores: {
 							求职动机: 4.3,
 							稳定性: 4.1,
 						},

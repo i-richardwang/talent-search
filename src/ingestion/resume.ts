@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EDUCATION_LADDER, educationRank } from "#/corpus/contract";
-import { durationMonths } from "#/lib/dates";
+import { dateBoundary, durationMonths } from "#/lib/dates";
+import { highestEducation, yearOfGraduationDate } from "#/lib/education";
 import { EXPERIENCE_TYPES, type ExperienceType } from "#/lib/experience";
 
 const label = z.string().trim().max(256);
@@ -40,6 +41,41 @@ export const resumeSchema = z.object({
 export type Resume = z.infer<typeof resumeSchema>;
 type Contacts = Resume["contacts"];
 
+type EducationSummary = Pick<
+	Resume,
+	| "school"
+	| "major"
+	| "education"
+	| "graduationYear"
+	| "schoolTier"
+	| "overseas"
+>;
+
+// 只有描述同一段教育的摘要才可补齐该段缺少的字段。
+export function educationSummary(
+	summary: EducationSummary,
+	stages: Resume["educations"],
+): EducationSummary {
+	const best = highestEducation(stages ?? []);
+	if (!best) return summary;
+	const stage = {
+		...best,
+		graduationYear: best.graduationYear ?? yearOfGraduationDate(best.end),
+	};
+	const compatible = (
+		["school", "major", "education", "graduationYear"] as const
+	).every((key) => !summary[key] || !stage[key] || summary[key] === stage[key]);
+	const fallback = compatible ? summary : undefined;
+	return {
+		school: best.school || fallback?.school || "",
+		major: best.major || fallback?.major || "",
+		education: best.education || fallback?.education || "",
+		graduationYear: stage.graduationYear ?? fallback?.graduationYear ?? null,
+		schoolTier: best.schoolTier || fallback?.schoolTier || "",
+		overseas: best.overseas ?? fallback?.overseas ?? null,
+	};
+}
+
 export function experienceTypeOf(
 	e: Pick<Resume["experiences"][number], "type">,
 ): ExperienceType {
@@ -68,51 +104,27 @@ export function cleanContactText(text: string, contacts?: Contacts) {
 	}
 	return result.replace(EMAIL, "").replace(PHONE, "").trim();
 }
+export function cleanExperience<
+	T extends Pick<
+		Resume["experiences"][number],
+		"company" | "title" | "description"
+	>,
+>(job: T, contacts: Contacts): T {
+	return {
+		...job,
+		company: cleanContactText(job.company, contacts),
+		title: cleanContactText(job.title, contacts),
+		description: cleanContactText(job.description, contacts),
+	};
+}
 export function sanitized(r: Resume): Resume {
 	return {
 		...r,
-		experiences: r.experiences.map((e) => ({
-			...e,
-			company: cleanContactText(e.company, r.contacts),
-			title: cleanContactText(e.title, r.contacts),
-			description: cleanContactText(e.description, r.contacts),
-		})),
+		...educationSummary(r, r.educations),
+		experiences: r.experiences.map((job) => cleanExperience(job, r.contacts)),
 	};
 }
 
-// 保留简历原始粒度。月和年用所在区间边界算时长，展示仍使用原始粒度。
-function boundary(
-	value: string,
-	last: boolean,
-	asOf: string,
-	allowFuture = false,
-) {
-	const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value);
-	if (!m) throw new Error("日期请填写年、年月或年月日");
-	const year = Number(m[1]),
-		month = m[2] ? Number(m[2]) : last ? 12 : 1;
-	const day = m[3]
-		? Number(m[3])
-		: last
-			? new Date(Date.UTC(year, month, 0)).getUTCDate()
-			: 1;
-	if (
-		year < 1000 ||
-		month < 1 ||
-		month > 12 ||
-		day < 1 ||
-		new Date(Date.UTC(year, month - 1, day)).getUTCMonth() !== month - 1
-	)
-		throw new Error("日期不存在");
-	const date = new Date(Date.UTC(year, month - 1, day))
-		.toISOString()
-		.slice(0, 10);
-	if (!allowFuture && date > asOf) {
-		if (last && !m[3] && asOf.startsWith(value)) return asOf;
-		throw new Error("经历日期不能在未来");
-	}
-	return date;
-}
 type CheckedDate = { date: string | null; error?: string; missing?: true };
 
 function checkedDate(
@@ -131,7 +143,7 @@ function checkedDate(
 	}
 	if (field === "end" && value === "至今") return { date: null };
 	try {
-		return { date: boundary(value, field === "end", asOf) };
+		return { date: dateBoundary(value, field, asOf) };
 	} catch (error) {
 		return { date: null, error: (error as Error).message };
 	}
@@ -187,18 +199,8 @@ type NormalizedEducation = {
 	graduationYear: number | null;
 };
 
-function yearFromPeriod(raw: string): number | null {
-	const m = /^(\d{4})(?:-\d{2}(?:-\d{2})?)?$/.exec(raw.trim());
-	if (!m) return null;
-	const year = Number(m[1]);
-	return year >= 1950 && year <= 2100 ? year : null;
-}
-
 /** 校验并归一化简历中的教育经历；无多段教育时，如有顶层学历信息则生成一条对应记录。 */
-export function educationRowsOf(
-	r: Resume,
-	asOf: string,
-): NormalizedEducation[] {
+export function educationRowsOf(r: Resume): NormalizedEducation[] {
 	const raw = r.educations ?? [];
 	const rows: NormalizedEducation[] = [];
 	for (const [i, item] of raw.entries()) {
@@ -211,16 +213,15 @@ export function educationRowsOf(
 		let startDate: string | null = null;
 		let endDate: string | null = null;
 		try {
-			if (startRaw) startDate = boundary(startRaw, false, asOf, true);
+			if (startRaw) startDate = dateBoundary(startRaw, "start", null);
 			if (endRaw && endRaw !== "至今")
-				endDate = boundary(endRaw, true, asOf, true);
+				endDate = dateBoundary(endRaw, "end", null);
 		} catch (error) {
 			throw new Error(`第 ${i + 1} 段教育：${(error as Error).message}`);
 		}
 		if (startDate && endDate && endDate < startDate)
 			throw new Error(`第 ${i + 1} 段教育：结束日期早于开始日期`);
-		const graduationYear =
-			item.graduationYear ?? (endRaw ? yearFromPeriod(endRaw) : null);
+		const graduationYear = item.graduationYear ?? yearOfGraduationDate(endDate);
 		rows.push({
 			school,
 			major,

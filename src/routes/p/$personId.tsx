@@ -13,7 +13,7 @@ import { PersonLists } from "#/components/person-lists";
 import { PersonSummary } from "#/components/person-summary";
 import { PersonTouches, type TouchEditor } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
-import { ResumeSources } from "#/components/resume-sources";
+import { ResumeSources, sourceTab } from "#/components/resume-sources";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Breadcrumb } from "#/components/ui/breadcrumb";
@@ -22,7 +22,6 @@ import { Empty } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Tabs } from "#/components/ui/tabs";
 import { cn } from "#/lib/utils";
-import type { EducationEntry, InterviewEntry } from "#/search/result";
 import { dataPerson } from "#/server/functions";
 import { PageHeader } from "../-components/page-header";
 
@@ -42,18 +41,11 @@ function PersonProfileRoute() {
 	return <PersonProfile key={profile.person.personId} {...profile} />;
 }
 
-type PersonProfileProps = Omit<
-	NonNullable<Awaited<ReturnType<typeof dataPerson>>>,
-	"educations" | "interviews"
-> & {
-	educations?: readonly EducationEntry[];
-	interviews?: readonly InterviewEntry[];
-};
-
+type PersonProfileProps = NonNullable<Awaited<ReturnType<typeof dataPerson>>>;
 export function PersonProfile({
 	person,
-	educations = [],
-	interviews = [],
+	educations,
+	interviews,
 	segments,
 	sources,
 	touches,
@@ -61,8 +53,9 @@ export function PersonProfile({
 }: PersonProfileProps) {
 	const router = useRouter();
 	const { operate } = usePoolPermissions();
-	const [tab, setTab] = useState<"career" | "interviews" | "sources">("career");
-	const [split, setSplit] = useState(false);
+	const [pane, setPane] = useState<
+		"career" | "interviews" | "sources" | "split"
+	>("career");
 	const [editor, setEditor] = useState<TouchEditor>(null);
 	const touchHeading = useRef<HTMLHeadingElement>(null);
 	const external = person.talentType === "外部候选人";
@@ -70,15 +63,25 @@ export function PersonProfile({
 	const showSources = external || sources.length > 0;
 	const showInterviews = interviews.length > 0;
 	const showTabs = showSources || showInterviews;
-	const fileCount = sources.filter((s) => s.has_file).length;
-	const hasResumeFiles = fileCount > 0;
-	const sourcesTabLabel = fileCount
-		? `简历原件 · ${fileCount}`
-		: sources.length
-			? `档案来源 · ${sources.length}`
-			: "简历原件";
+	const { label: sourcesTabLabel, hasFiles: hasResumeFiles } =
+		sourceTab(sources);
 	const showTouches = external || touches.length > 0;
-	const isSplit = hasResumeFiles && split;
+	const isSplit = hasResumeFiles && pane === "split";
+	const tab =
+		(pane === "interviews" && showInterviews) ||
+		(pane === "sources" && showSources)
+			? pane
+			: "career";
+	const career = (
+		<PersonCareer
+			educations={educations}
+			hireDate={person.hireDate}
+			segments={segments}
+		/>
+	);
+	const originals = (
+		<ResumeSources embedPreview items={sources} personId={person.personId} />
+	);
 
 	function record() {
 		setEditor((current) => current ?? "new");
@@ -136,9 +139,9 @@ export function PersonProfile({
 									hasResumeFiles && !isSplit && tab === "career"
 										? () => {
 												if (window.matchMedia("(min-width: 80rem)").matches) {
-													setSplit(true);
+													setPane("split");
 												} else {
-													setTab("sources");
+													setPane("sources");
 												}
 											}
 										: "hidden"
@@ -151,17 +154,13 @@ export function PersonProfile({
 						<div className="flex min-w-0 flex-col gap-4">
 							{showTabs && (
 								<Tabs
-									activeKey={isSplit ? "career" : tab}
+									activeKey={tab}
 									extra={
 										hasResumeFiles ? (
 											<Button
 												className="hidden xl:inline-flex"
 												icon={Columns2Icon}
-												onClick={() => {
-													const next = !split;
-													setSplit(next);
-													if (next) setTab("career");
-												}}
+												onClick={() => setPane(isSplit ? "career" : "split")}
 												size="small"
 												type={isSplit ? "fill" : "text"}
 											>
@@ -189,8 +188,7 @@ export function PersonProfile({
 											: []),
 									]}
 									onChange={(next) => {
-										setSplit(false);
-										setTab(
+										setPane(
 											next === "sources" || next === "interviews"
 												? next
 												: "career",
@@ -200,33 +198,15 @@ export function PersonProfile({
 							)}
 							{isSplit ? (
 								<div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
-									<PersonCareer
-										educations={educations}
-										hireDate={person.hireDate}
-										segments={segments}
-									/>
-									<div className="xl:sticky xl:top-6">
-										<ResumeSources
-											embedPreview
-											items={sources}
-											personId={person.personId}
-										/>
-									</div>
+									{career}
+									<div className="xl:sticky xl:top-6">{originals}</div>
 								</div>
-							) : showInterviews && tab === "interviews" ? (
+							) : tab === "interviews" ? (
 								<PersonInterviews items={interviews} />
-							) : showSources && tab === "sources" ? (
-								<ResumeSources
-									embedPreview
-									items={sources}
-									personId={person.personId}
-								/>
+							) : tab === "sources" ? (
+								originals
 							) : (
-								<PersonCareer
-									educations={educations}
-									hireDate={person.hireDate}
-									segments={segments}
-								/>
+								career
 							)}
 						</div>
 					</div>

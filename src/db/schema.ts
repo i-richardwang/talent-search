@@ -1,4 +1,4 @@
-import { type SQL, sql } from "drizzle-orm";
+import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import {
 	type AnyPgColumn,
 	boolean,
@@ -188,6 +188,23 @@ const POOLS = sql`select id from talent_pool where ${ALL} union all
 const PROFILES = sql`select id from profile_source where
 	(source_kind = 'hris' and person_id in (${HR})) or pool_id in (${POOLS})`;
 const SEGMENTS = sql`select pe.experience_id from profile_experience pe where pe.profile_id in (${PROFILES})`;
+const POLICY_SCOPE = {
+	pools: sql`select id from visible_pool`,
+	employees: sql`select person_id from visible_employment`,
+};
+const CATALOG_SCOPE = { pools: POOLS, employees: HR };
+function visibleHistory(personId: SQLWrapper, scope: typeof POLICY_SCOPE) {
+	return sql`(${ALL}
+		or ${personId} in (select person_id from pool_member where pool_id in (${scope.pools}))
+		or (exists(select from auth_user u where u.id=${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ${personId} in (${scope.employees})))`;
+}
+function visibleOrigin(
+	origin: SQLWrapper,
+	personId: SQLWrapper,
+	scope: typeof POLICY_SCOPE,
+) {
+	return sql`((${origin}='hris' and ${personId} in (${scope.employees})) or ${origin} in (${scope.pools}))`;
+}
 function readPolicy(name: string, using: SQL) {
 	return pgPolicy(name, { for: "select", to: "public", using });
 }
@@ -266,7 +283,7 @@ export const personIdentity = pgTable(
 		index("identity_person").on(t.personId),
 		readPolicy(
 			"identity_channel",
-			sql`(${t.origin}='hris' and ${t.personId} in (select person_id from visible_employment)) or ${t.origin} in (select id from visible_pool)`,
+			visibleOrigin(t.origin, t.personId, POLICY_SCOPE),
 		),
 	],
 );
@@ -306,7 +323,7 @@ export const personEducation = pgTable(
 		index("person_education_person").on(t.personId, t.graduationYear, t.id),
 		readPolicy(
 			"person_education_channel",
-			sql`(${t.origin}='hris' and ${t.personId} in (select person_id from visible_employment)) or ${t.origin} in (select id from visible_pool)`,
+			visibleOrigin(t.origin, t.personId, POLICY_SCOPE),
 		),
 	],
 );
@@ -416,13 +433,13 @@ export const personTouch = pgTable(
 		index("person_touch_person_date").on(t.personId, t.touchedAt, t.id),
 		readPolicy(
 			"person_touch_visible",
-			sql`${ALL} or ${t.personId} in (select person_id from pool_member where pool_id in (select id from visible_pool)) or (exists(select from auth_user u where u.id=${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ${t.personId} in (select person_id from visible_employment))`,
+			visibleHistory(t.personId, POLICY_SCOPE),
 		),
 	],
 );
 /**
- * 一次历史招聘/面试流程：保留同一人多次投递、不同岗位与职级的完整历史，不覆盖旧记录。
- * 严格不存储面试官姓名、工号等面试官身份信息。
+ * 每次投递独立记录岗位、职级和当时的评价。
+ * external_id 在同一人、同一招聘来源内标识一次投递。
  */
 export const interviewProcess = pgTable(
 	"interview_process",
@@ -462,7 +479,7 @@ export const interviewProcess = pgTable(
 		),
 		readPolicy(
 			"interview_process_visible",
-			sql`${ALL} or ${t.personId} in (select person_id from pool_member where pool_id in (select id from visible_pool)) or (exists(select from auth_user u where u.id=${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ${t.personId} in (select person_id from visible_employment))`,
+			visibleHistory(t.personId, POLICY_SCOPE),
 		),
 	],
 );
@@ -590,11 +607,23 @@ export const resumeImport = pgTable(
 		),
 	],
 );
+const EDUCATION_LEVELS = sql`array[${sql
+	.join(
+		EDUCATION_LADDER.map((level) => sql`${level}`),
+		sql`,`,
+	)
+	.inlineParams()}]`;
+function profileGraduationYear(parsed: SQL) {
+	return sql`case when (${parsed}->>'graduationYear') ~ '^[0-9]{4}$' then (${parsed}->>'graduationYear')::int end`;
+}
+function profileOverseas(parsed: SQL) {
+	return sql`case ${parsed}->>'overseas' when 'true' then true when 'false' then false end`;
+}
 // 每个账号只从可见资料合成一张名片。有内部授权时用人事档案，否则用最近一份可见简历。
 const CARDS = sql`with hr as (select * from employment where person_id in (${HR})),
 	accessible as (select m.person_id, array_agg(distinct p.name order by p.name) as pools, array_agg(p.id order by p.id) as ids from pool_member m
 	join talent_pool p on p.id=m.pool_id where p.id in (${POOLS}) group by m.person_id),
-	pdf as (select distinct on (s.person_id) s.id,s.person_id,s.parsed,s.recruitment from profile_source s
+	pool_profile as (select distinct on (s.person_id) s.id,s.person_id,s.parsed,s.recruitment from profile_source s
 	where s.pool_id in (${POOLS}) order by s.person_id,s.captured_at desc,s.seq desc)
 	select p.person_id,h.emp_id,case when h.person_id is not null then '在职员工' else '外部候选人' end as talent_type,
 	case when h.person_id is null then coalesce(touch.intent,case when touch.last_touched_at is null then '未触达' else '已联系未明确' end) else '' end as touch_intent,
@@ -603,21 +632,16 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	case when h.person_id is not null then p.name else d.parsed->>'name' end as name,
 	case when h.person_id is not null then p.school else coalesce(d.parsed->>'school','') end as school,
 	case when h.person_id is not null then p.major else coalesce(d.parsed->>'major','') end as major,
-	case when h.person_id is not null then p.graduation_year else case when (d.parsed->>'graduationYear') ~ '^[0-9]{4}$' then (d.parsed->>'graduationYear')::int end end as graduation_year,
+	case when h.person_id is not null then p.graduation_year else ${profileGraduationYear(sql`d.parsed`)} end as graduation_year,
 	case when h.person_id is not null then p.education_level else coalesce(d.parsed->>'education','') end as education_level,
-	case when h.person_id is not null then p.education_rank else array_position(array[${sql
-		.join(
-			EDUCATION_LADDER.map((level) => sql`${level}`),
-			sql`,`,
-		)
-		.inlineParams()}],d.parsed->>'education') end as education_rank,
+	case when h.person_id is not null then p.education_rank else array_position(${EDUCATION_LEVELS},d.parsed->>'education') end as education_rank,
 	case when h.person_id is not null then p.school_tier else coalesce(d.parsed->>'schoolTier','') end as school_tier,
-	case when h.person_id is not null then p.overseas_educated else case d.parsed->>'overseas' when 'true' then true when 'false' then false end end as overseas_educated,
+	case when h.person_id is not null then p.overseas_educated else ${profileOverseas(sql`d.parsed`)} end as overseas_educated,
 	coalesce(h.cur_dept,'') as cur_dept,coalesce(h.cur_dept_path,'') as cur_dept_path,coalesce(h.cur_title,'') as cur_title,
 	coalesce(h.cur_seq_l1,'') as cur_seq_l1,coalesce(h.cur_seq_l2,'') as cur_seq_l2,coalesce(h.cur_seq_l3,'') as cur_seq_l3,
 	coalesce(h.cur_level,'') as cur_level,coalesce(h.cur_level_band,'') as cur_level_band,h.cur_level_rank,h.hire_date,
 	case when h.person_id is not null then h.recruitment else coalesce(nullif(d.recruitment,''),d.parsed->>'recruitment','') end as recruitment
-	from person p left join hr h using(person_id) left join accessible a using(person_id) left join pdf d using(person_id)
+	from person p left join hr h using(person_id) left join accessible a using(person_id) left join pool_profile d using(person_id)
 	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
 	max(${sql.raw(TOUCH_DAY)}) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
 	from person_touch t group by t.person_id) touch on h.person_id is null and touch.person_id=p.person_id
@@ -1038,6 +1062,14 @@ export const catalogScale = catalog
 	})
 	.as(sql`select stream, value, rank from scale`);
 
+/** 不同可见来源里的同一教育段共用身份，学校档与海外标记由这些来源补齐。 */
+export function groupedEducation(facts: SQL) {
+	return sql`select min(id) as id, person_id, school, major, education_level, max(education_rank) as education_rank,
+		max(nullif(school_tier,'')) as school_tier, bool_or(overseas_educated) as overseas_educated,
+		graduation_year, start_date, end_date from (${facts}) ed
+		group by person_id, school, major, education_level, graduation_year, start_date, end_date`;
+}
+
 export const catalogEducation = catalog
 	.view("education", {
 		person_id: text("person_id"),
@@ -1052,9 +1084,9 @@ export const catalogEducation = catalog
 		end_date: date("end_date"),
 	})
 	.as(sql`with stages as (
-		select person_id, origin, education_level, education_rank, school, major, school_tier,
+		select id, person_id, origin, education_level, education_rank, school, major, school_tier,
 			overseas_educated, graduation_year, start_date, end_date
-		from person_education where (origin = 'hris' and person_id in (${HR})) or origin in (${POOLS})
+		from person_education where ${visibleOrigin(sql`origin`, sql`person_id`, CATALOG_SCOPE)}
 	), latest as (
 		select distinct on (person_id, pool_id) person_id, pool_id, parsed from profile_source
 		where pool_id in (${POOLS}) order by person_id, pool_id, captured_at desc, seq desc
@@ -1062,29 +1094,23 @@ export const catalogEducation = catalog
 		select person_id, 'hris' as origin, education_level, education_rank, school, major, school_tier,
 			overseas_educated, graduation_year from person where person_id in (${HR})
 		union all
-		select person_id, pool_id, parsed->>'education',
-			array_position(array[${sql
-				.join(
-					EDUCATION_LADDER.map((level) => sql`${level}`),
-					sql`,`,
-				)
-				.inlineParams()}], parsed->>'education'),
-			parsed->>'school', parsed->>'major', parsed->>'schoolTier',
-			case parsed->>'overseas' when 'true' then true when 'false' then false end,
-			case when (parsed->>'graduationYear') ~ '^[0-9]{4}$' then (parsed->>'graduationYear')::int end
+		select person_id, pool_id, coalesce(parsed->>'education',''),
+			array_position(${EDUCATION_LEVELS}, parsed->>'education'),
+			coalesce(parsed->>'school',''), coalesce(parsed->>'major',''), parsed->>'schoolTier',
+			${profileOverseas(sql`parsed`)},
+			${profileGraduationYear(sql`parsed`)}
 		from latest
 	), facts as (
 		select * from stages
 		union all
-		select s.*, null::date, null::date from summaries s
+		select null::int,s.*, null::date, null::date from summaries s
 		where coalesce(nullif(s.school,''), nullif(s.major,''), nullif(s.education_level,'')) is not null
 			and not exists (select from stages d where d.person_id=s.person_id and d.origin=s.origin)
 	)
-	select person_id, nullif(education_level,'') as education, max(education_rank) as education_rank,
-		nullif(school,'') as school, nullif(major,'') as major, max(nullif(school_tier,'')) as school_tier,
-		case bool_or(overseas_educated) when true then '是' when false then '否' end as overseas,
-		graduation_year, start_date, end_date from facts
-	group by person_id, nullif(education_level,''), nullif(school,''), nullif(major,''), graduation_year, start_date, end_date`);
+	select person_id, nullif(education_level,'') as education, education_rank,
+		nullif(school,'') as school, nullif(major,'') as major, school_tier,
+		case overseas_educated when true then '是' when false then '否' end as overseas,
+		graduation_year, start_date, end_date from (${groupedEducation(sql`select * from facts`)}) ed`);
 
 export const ROUND_HAS_EVALUATION = `concat_ws('', ir.comment, ir.strengths, ir.weaknesses, ir.risks, ir.round_score) ~ '[^[:space:]]'
 	or exists (select from jsonb_each_text(ir.dimension_scores) d where d.value ~ '[^[:space:]]')`;
@@ -1156,9 +1182,7 @@ export const catalogInterview = catalog
 		from interview_round ir
 		where ir.process_id = ip.id and ir.person_id = ip.person_id
 	) r on true
-	where ${ALL}
-		or ip.person_id in (select person_id from pool_member where pool_id in (${POOLS}))
-		or (exists(select from auth_user u where u.id = ${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ip.person_id in (${HR}))`);
+	where ${visibleHistory(sql`ip.person_id`, CATALOG_SCOPE)}`);
 
 export const catalogInterviewRound = catalog
 	.view("interview_round", {
@@ -1192,9 +1216,7 @@ export const catalogInterviewRound = catalog
 		nullif(btrim(ir.risks), '') as risks
 	from interview_round ir
 	join interview_process ip on ip.id = ir.process_id and ip.person_id = ir.person_id
-	where ${ALL}
-		or ip.person_id in (select person_id from pool_member where pool_id in (${POOLS}))
-		or (exists(select from auth_user u where u.id = ${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ip.person_id in (${HR}))`);
+	where ${visibleHistory(sql`ip.person_id`, CATALOG_SCOPE)}`);
 
 /** 目录里的全部视图，按目录的顺序。 */
 export const CATALOG_VIEWS = [

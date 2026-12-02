@@ -13,5 +13,5 @@ export const EXPERIENCE_TYPE_NAMES: Record<ExperienceType, string> = {
 };
 
 export function isExperienceType(value: unknown): value is ExperienceType {
-	return EXPERIENCE_TYPES.includes(value as ExperienceType);
+	return EXPERIENCE_TYPES.some((type) => type === value);
 }

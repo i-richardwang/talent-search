@@ -37,8 +37,7 @@ function useClose() {
 }
 
 function PersonPage() {
-	const { person, educations, interviews, segments, sources, touches, lists } =
-		Route.useLoaderData();
+	const profile = Route.useLoaderData();
 	const { table } = useLoaderData({ from: "/lists/$listId" });
 	const navigate = useNavigate();
 	const search = Route.useSearch();
@@ -46,24 +45,22 @@ function PersonPage() {
 
 	return (
 		<PersonRecord
+			{...profile}
 			close={useClose()}
 			currentListId={listId}
-			educations={educations}
-			interviews={interviews}
-			navigation={siblingNavigation(table.rows, person.personId, (personId) => {
-				void navigate({
-					params: { listId, personId },
-					replace: true,
-					resetScroll: false,
-					search,
-					to: "/lists/$listId/$personId",
-				});
-			})}
-			person={person}
-			sources={sources}
-			touches={touches}
-			lists={lists}
-			segments={segments}
+			navigation={siblingNavigation(
+				table.rows,
+				profile.person.personId,
+				(personId) => {
+					void navigate({
+						params: { listId, personId },
+						replace: true,
+						resetScroll: false,
+						search,
+						to: "/lists/$listId/$personId",
+					});
+				},
+			)}
 		/>
 	);
 }

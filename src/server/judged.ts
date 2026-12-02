@@ -40,20 +40,20 @@ type SegmentRow = {
  * 整段原文），原文不截断：没交的段按不算存下，模型没看到的内容不能变成一条结论。
  */
 function segmentText(row: SegmentRow): string {
-	const lines =
-		row.kind === "internal"
-			? [
-					`公司内的任职，部门：${row.department_path || row.department || "未登记"}`,
-				]
-			: row.experience_type === "internship"
-				? [`外部实习经历，公司：${row.company || "未登记"}`]
-				: row.experience_type === "project"
-					? [
-							row.company
-								? `独立项目经历，机构：${row.company}`
-								: "独立项目经历",
-						]
-					: [`外部的经历，公司：${row.company || "未登记"}`];
+	const lines: string[] = [];
+	if (row.kind === "internal")
+		lines.push(
+			`公司内的任职，部门：${row.department_path || row.department || "未登记"}`,
+		);
+	else if (row.experience_type === "project")
+		lines.push(
+			row.company ? `独立项目经历，机构：${row.company}` : "独立项目经历",
+		);
+	else {
+		const kind =
+			row.experience_type === "internship" ? "外部实习经历" : "外部的经历";
+		lines.push(`${kind}，公司：${row.company || "未登记"}`);
+	}
 	const seq = dots(row.seq_l1, row.seq_l2, row.seq_l3);
 	if (seq) lines.push(`序列：${seq}`);
 	lines.push(`岗位：${row.title || "未登记"}`);

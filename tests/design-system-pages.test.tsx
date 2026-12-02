@@ -165,6 +165,7 @@ test("独立档案左侧展示头像与主履历区，右侧常驻清单和联�
 	const html = renderToStaticMarkup(
 		<Routed url="/p/ext-sample-01">
 			<PersonProfile
+				interviews={[]}
 				educations={[]}
 				lists={SAMPLE_PERSON_LISTS}
 				person={SAMPLE_EXTERNAL_PERSON}

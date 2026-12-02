@@ -25,6 +25,16 @@ import { usePoolPermissions } from "./pool-permissions";
 import { ResumeUpload, submitResume } from "./resume-upload";
 import { Button } from "./ui/button";
 
+export function sourceTab(sources: readonly ResumeSource[]) {
+	const count = sources.filter((source) => source.has_file).length;
+	const label = count
+		? `简历原件 · ${count}`
+		: sources.length
+			? `档案来源 · ${sources.length}`
+			: "简历原件";
+	return { label, hasFiles: count > 0 };
+}
+
 /** 简历原件的预览与下载地址，沿用统一资料授权与审计端点。 */
 export function resumeUrl(id: string, download = false) {
 	return `/api/resumes/${encodeURIComponent(id)}${download ? "?download" : ""}`;

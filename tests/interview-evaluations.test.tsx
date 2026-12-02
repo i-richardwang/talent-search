@@ -4,6 +4,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { recruitingBatch } from "#/corpus/recruiting-contract";
 import { OWNER, setup } from "./fixture";
 
+import {
+	seedRecruitingScope,
+	USER_COE,
+	USER_OTHER,
+	USER_TECH,
+} from "./recruiting-fixture";
+
 const stop = await setup({ corpusWriter: true });
 after(stop);
 
@@ -19,48 +26,8 @@ const { PersonSections } = await import("#/components/person-sections");
 const { PersonProfile } = await import("#/routes/p/$personId");
 const { Routed } = await import("../scripts/design-system/preview/routed");
 
-const PUBLIC_POOL = "pool-iv-public";
-const TECH_POOL = "pool-iv-tech";
-const USER_TECH = "user-iv-tech";
-const USER_OTHER = "user-iv-other";
-const USER_COE = "user-iv-coe";
-
 before(async () => {
-	await pool.query(
-		"insert into account_scope(user_id, org_path) values ($1, '示例科技')",
-		[OWNER],
-	);
-	await pool.query(
-		`insert into auth_user(id, name, email, username, role, external_pool_access) values
-		 ($1, '技术读者', 'iv-tech@test.invalid', 'iv_tech', 'user', 'read'),
-		 ($2, '产品读者', 'iv-other@test.invalid', 'iv_other', 'user', 'read'),
-		 ($3, '纯内部COE', 'iv-coe@test.invalid', 'iv_coe', 'user', 'none')`,
-		[USER_TECH, USER_OTHER, USER_COE],
-	);
-	await pool.query(
-		`insert into account_scope(user_id, org_path) values
-		 ($1, '示例科技>技术中心'),
-		 ($2, '示例科技>产品中心'),
-		 ($3, '示例科技')`,
-		[USER_TECH, USER_OTHER, USER_COE],
-	);
-	await pool.query(
-		`insert into talent_pool(id, name, visibility, org_path, created_by) values
-		 ($1, '面评公共池', 'public', null, $3),
-		 ($2, '面评技术池', 'org', '示例科技>技术中心', $3)`,
-		[PUBLIC_POOL, TECH_POOL, OWNER],
-	);
-	await pool.query(
-		`insert into person(person_id, name, school, major, graduation_year, education_level, education_rank, school_tier, overseas_educated)
-		 values ('EMP-IV-1', '已入职算法员工', '明德大学', '计算机科学', 2021, '硕士', 4, '985', false)`,
-	);
-	await pool.query(
-		`insert into employment(person_id, emp_id, cur_dept, cur_dept_path, cur_title, cur_level, cur_level_band, cur_level_rank, recruitment)
-		 values ('EMP-IV-1', 'E9901', '算法部', '示例科技>技术中心>算法部', '高级算法工程师', 'P7', 'P7', 7, '社招')`,
-	);
-	await pool.query(
-		`insert into profile_source(person_id, source_kind) values ('EMP-IV-1', 'hris')`,
-	);
+	await seedRecruitingScope(pool);
 	// 为已入职员工写入入职前历史面试记录，验证具读池权限账号可见而纯内部 COE 不可见
 	const insertedProc = await pool.query<{ id: number }>(
 		`insert into interview_process(
@@ -68,7 +35,7 @@ before(async () => {
 			target_level, applied_at, ended_at, outcome, outcome_reason, overall_score, evaluation_missing
 		)
 		values (
-			'EMP-IV-1', 'EMP-PROC-2023', '社招', '高级算法工程师', '技术', '算法',
+			'EMP-1', 'EMP-PROC-2023', '社招', '高级算法工程师', '技术', '算法',
 			'P7', '2023-05-01', '2023-05-28', '面试通过', '已入职', '4.5/5', false
 		)
 		returning id`,
@@ -81,7 +48,7 @@ before(async () => {
 			dimension_scores, comment, strengths, weaknesses, risks
 		)
 		values (
-			$1, 'EMP-IV-1', 1, '一面', '2023-05-12', '通过', '4.5/5',
+			$1, 'EMP-1', 1, '一面', '2023-05-12', '通过', '4.5/5',
 			'{"推荐算法": 4.6}'::jsonb, '入职前技术面评价扎实。', '召回排序基础好', '', ''
 		)`,
 		[empProcId],
@@ -91,7 +58,7 @@ before(async () => {
 describe("历史面试评价全链路", () => {
 	const techCandidate = {
 		candidate_id: "IV-CAND-01",
-		pool: "面评技术池",
+		pool: "技术定向池",
 		name: "季明川",
 		recruitment: "社招",
 		education_level: "硕士",
@@ -106,7 +73,7 @@ describe("历史面试评价全链路", () => {
 	};
 	const publicCandidate = {
 		candidate_id: "IV-CAND-02",
-		pool: "面评公共池",
+		pool: "公共招聘池",
 		name: "程若安",
 		recruitment: "校招",
 		education_level: "硕士",
@@ -123,20 +90,21 @@ describe("历史面试评价全链路", () => {
 	let jiId = "";
 	let chengId = "";
 
+	const techExperience = {
+		candidate_id: "IV-CAND-01",
+		type: "work",
+		company: "星澜科技",
+		title: "高级推荐算法工程师",
+		start_date: "2021-07",
+		end_date: "2025-10",
+		description: "主导推荐精排与大模型推理加速。",
+	};
 	const batch1 = recruitingBatch(
 		{
 			source: "ats",
 			candidates: [techCandidate, publicCandidate],
 			experiences: [
-				{
-					candidate_id: "IV-CAND-01",
-					type: "work",
-					company: "星澜科技",
-					title: "高级推荐算法工程师",
-					start_date: "2021-07",
-					end_date: "2025-10",
-					description: "主导推荐精排与大模型推理加速。",
-				},
+				techExperience,
 				{
 					candidate_id: "IV-CAND-02",
 					type: "internship",
@@ -214,17 +182,7 @@ describe("历史面试评价全链路", () => {
 		{
 			source: "ats",
 			candidates: [techCandidate],
-			experiences: [
-				{
-					candidate_id: "IV-CAND-01",
-					type: "work",
-					company: "星澜科技",
-					title: "高级推荐算法工程师",
-					start_date: "2021-07",
-					end_date: "2025-10",
-					description: "主导推荐精排与大模型推理加速。",
-				},
-			],
+			experiences: [techExperience],
 			interviews: [
 				{
 					process_id: "PROC-2025-02",
@@ -342,12 +300,9 @@ describe("历史面试评价全链路", () => {
 		assert.equal(tech.rounds.length, 4);
 		assert.equal(tech.viewProcess.length, 4);
 		assert.equal(tech.viewRound.length, 4);
-		assert.ok(tech.processes.some((r) => r.person_id === "EMP-IV-1"));
+		assert.ok(tech.processes.some((r) => r.person_id === "EMP-1"));
 
-		const empProfileForTech = await personData(
-			{ account: USER_TECH },
-			"EMP-IV-1",
-		);
+		const empProfileForTech = await personData({ account: USER_TECH }, "EMP-1");
 		assert.equal(empProfileForTech?.interviews.length, 1);
 		assert.equal(empProfileForTech?.interviews[0]?.outcome, "面试通过");
 
@@ -370,10 +325,7 @@ describe("历史面试评价全链路", () => {
 		assert.equal(coe.rounds.length, 0);
 		assert.equal(coe.viewProcess.length, 0);
 		assert.equal(coe.viewRound.length, 0);
-		const empProfileForCoe = await personData(
-			{ account: USER_COE },
-			"EMP-IV-1",
-		);
+		const empProfileForCoe = await personData({ account: USER_COE }, "EMP-1");
 		assert.ok(empProfileForCoe);
 		assert.equal(empProfileForCoe.interviews.length, 0);
 	});
@@ -517,15 +469,7 @@ describe("历史面试评价全链路", () => {
 
 		const profileHtml = renderToStaticMarkup(
 			<Routed url={`/p/${jiId}`}>
-				<PersonProfile
-					educations={jiProfile.educations}
-					interviews={jiProfile.interviews}
-					lists={{ members: [], matches: [] }}
-					person={jiProfile.person}
-					segments={jiProfile.segments}
-					sources={jiProfile.sources}
-					touches={jiProfile.touches}
-				/>
+				<PersonProfile {...jiProfile} lists={{ members: [], matches: [] }} />
 			</Routed>,
 		);
 		assert.match(profileHtml, /面试记录 · 2/);

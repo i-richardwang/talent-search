@@ -5,6 +5,7 @@ import { Empty } from "#/components/ui/empty";
 import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import { educationSpan } from "#/lib/education";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { EXPERIENCE_TYPE_NAMES } from "#/lib/experience";
 import { dots, duration, period } from "#/lib/format";
@@ -13,18 +14,6 @@ import type { SegmentView } from "#/server/data";
 
 const EMPTY_COUNTED: ReadonlySet<number> = new Set();
 
-function educationSpan(ed: EducationEntry): string {
-	if (ed.startDate && ed.endDate)
-		return `${ed.startDate.slice(0, 7)} – ${ed.endDate.slice(0, 7)}`;
-	if (ed.startDate && ed.graduationYear)
-		return `${ed.startDate.slice(0, 7)} – ${ed.graduationYear} 届`;
-	if (ed.startDate) return `${ed.startDate.slice(0, 7)} 入学`;
-	if (ed.endDate) return `${ed.endDate.slice(0, 7)} 毕业`;
-	if (ed.graduationYear) return `${ed.graduationYear} 届`;
-	return "";
-}
-
-/** 教育经历列表（多段或含专业/届别时展示），供档案页、抽屉和搜索右栏共用。 */
 export function PersonEducations({
 	educations,
 }: {
@@ -44,7 +33,11 @@ export function PersonEducations({
 			</h3>
 			<ul className="flex flex-col gap-1.5 px-3">
 				{educations.map((ed) => {
-					const span = educationSpan(ed);
+					const span = educationSpan(
+						ed.startDate?.slice(0, 7),
+						ed.endDate?.slice(0, 7),
+						ed.graduationYear,
+					);
 					return (
 						<li
 							className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1"

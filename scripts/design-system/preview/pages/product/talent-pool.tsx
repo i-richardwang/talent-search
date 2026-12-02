@@ -75,7 +75,7 @@ export const SAMPLE_SOURCES = [
 	},
 ];
 
-export const SAMPLE_INTERVIEWS: InterviewEntry[] = [
+const SAMPLE_INTERVIEWS: InterviewEntry[] = [
 	{
 		id: 501,
 		recruitment: "社招",

@@ -148,6 +148,7 @@ export function DetailPage() {
 				/>
 				{state === "profile" ? (
 					<PersonProfile
+						interviews={[]}
 						key={personId}
 						educations={[]}
 						person={person}

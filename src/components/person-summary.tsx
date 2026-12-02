@@ -97,6 +97,10 @@ export function PersonSummary({
 		person.graduationYear ? `${person.graduationYear}届` : "",
 		person.schoolTier,
 	);
+	const educationLine = dots(
+		education,
+		person.overseasEducated ? "海外学历" : "",
+	);
 	const role = external
 		? dots(person.recentTitle, person.recentCompany)
 		: variant === "hero"
@@ -142,11 +146,8 @@ export function PersonSummary({
 						</div>
 						<p className="text-fg-secondary text-sm">
 							{role || "暂无岗位信息"}
-							{external && education && (
-								<span className="text-fg-tertiary">
-									{" "}
-									· {dots(education, person.overseasEducated ? "海外学历" : "")}
-								</span>
+							{external && educationLine && (
+								<span className="text-fg-tertiary"> · {educationLine}</span>
 							)}
 						</p>
 					</div>
@@ -176,10 +177,8 @@ export function PersonSummary({
 							)
 						)}
 					</div>
-					{external && education && (
-						<p className="text-fg-secondary text-xs">
-							{dots(education, person.overseasEducated ? "海外学历" : "")}
-						</p>
+					{external && educationLine && (
+						<p className="text-fg-secondary text-xs">{educationLine}</p>
 					)}
 				</div>
 			)}

@@ -13,7 +13,7 @@ import {
 	touchIntentColor,
 } from "./person-touches";
 import { usePoolPermissions } from "./pool-permissions";
-import { ResumeSources } from "./resume-sources";
+import { ResumeSources, sourceTab } from "./resume-sources";
 import { Block, BlockLink } from "./ui/block";
 import { Icon } from "./ui/icon";
 import { Tabs } from "./ui/tabs";
@@ -45,13 +45,6 @@ export function PersonSections({
 	const external = person.talentType === "外部候选人";
 	const [tab, setTab] = useState("career");
 	const [editor, setEditor] = useState<TouchEditor>(null);
-	const sourceCount = sources.length;
-	const fileCount = sources.filter((s) => s.has_file).length;
-	const sourcesTabLabel = fileCount
-		? `简历原件 · ${fileCount}`
-		: sourceCount
-			? `档案来源 · ${sourceCount}`
-			: "简历原件";
 	const listCount = lists?.members.length;
 	const items = [
 		{ key: "career", label: "履历" },
@@ -61,11 +54,11 @@ export function PersonSections({
 		...(external || touches.length
 			? [{ key: "touches", label: `联系记录 · ${touches.length}` }]
 			: []),
-		...(external || sourceCount
+		...(external || sources.length
 			? [
 					{
 						key: "sources",
-						label: sourcesTabLabel,
+						label: sourceTab(sources).label,
 					},
 				]
 			: []),

@@ -4,6 +4,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { recruitingBatch } from "#/corpus/recruiting-contract";
 import { OWNER, setup } from "./fixture";
 
+import {
+	PUBLIC_POOL,
+	seedRecruitingScope,
+	USER_OTHER,
+	USER_TECH,
+} from "./recruiting-fixture";
+
 const stop = await setup({ corpusWriter: true });
 after(stop);
 
@@ -20,46 +27,7 @@ const { ResumeSources } = await import("#/components/resume-sources");
 const { PersonProfile } = await import("#/routes/p/$personId");
 const { Routed } = await import("../scripts/design-system/preview/routed");
 
-const PUBLIC_POOL = "pool-public-test";
-const ORG_POOL = "pool-org-tech-test";
-const USER_TECH = "user-tech-reader";
-const USER_OTHER = "user-other-reader";
-
-before(async () => {
-	await pool.query(
-		"insert into account_scope(user_id, org_path) values ($1, '示例科技')",
-		[OWNER],
-	);
-	await pool.query(
-		`insert into auth_user(id, name, email, username, role, external_pool_access) values
-		 ($1, '技术读者', 'tech@test.invalid', 'tech_reader', 'user', 'read'),
-		 ($2, '其他部门读者', 'other@test.invalid', 'other_reader', 'user', 'read')`,
-		[USER_TECH, USER_OTHER],
-	);
-	await pool.query(
-		`insert into account_scope(user_id, org_path) values
-		 ($1, '示例科技>技术中心'),
-		 ($2, '示例科技>产品中心')`,
-		[USER_TECH, USER_OTHER],
-	);
-	await pool.query(
-		`insert into talent_pool(id, name, visibility, org_path, created_by) values
-		 ($1, '公共招聘池', 'public', null, $3),
-		 ($2, '技术定向池', 'org', '示例科技>技术中心', $3)`,
-		[PUBLIC_POOL, ORG_POOL, OWNER],
-	);
-	await pool.query(
-		`insert into person(person_id, name, school, major, graduation_year, education_level, education_rank, school_tier, overseas_educated)
-		 values ('EMP-1', '在职示例', '明德大学', '计算机科学', 2020, '硕士', 4, '985', false)`,
-	);
-	await pool.query(
-		`insert into employment(person_id, emp_id, cur_dept, cur_dept_path, cur_title, cur_level, cur_level_band, cur_level_rank, recruitment)
-		 values ('EMP-1', 'E9001', '算法部', '示例科技>技术中心>算法部', '高级算法工程师', 'P7', 'P7', 7, '社招')`,
-	);
-	await pool.query(
-		`insert into profile_source(person_id, source_kind) values ('EMP-1', 'hris')`,
-	);
-});
+before(() => seedRecruitingScope(pool));
 
 describe("experience_type、多段教育、来源渠道与外部批量导入", () => {
 	const batchInput = {
@@ -334,20 +302,18 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 	});
 
 	test("experience_type 与 recruitment 筛选、分面及 catalog.experience 查询", async () => {
-		const outcome = await execute(
-			{
-				conditions: [
-					{
-						id: "all-people",
-						label: "全部可见人员",
-						mode: "must",
-						from: "person",
-						where: "true",
-					},
-				],
-			},
-			null,
-		);
+		const allPeople = {
+			conditions: [
+				{
+					id: "all-people",
+					label: "全部可见人员",
+					mode: "must" as const,
+					from: "person" as const,
+					where: "true",
+				},
+			],
+		};
+		const outcome = await execute(allPeople, null);
 		assert.deepEqual(
 			new Set(outcome.facets.experienceType.map((f) => f.value)),
 			new Set(["work", "internship", "project"]),
@@ -357,41 +323,17 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			new Set(["校招", "社招"]),
 		);
 
-		const onlyInternship = await execute(
-			{
-				conditions: [
-					{
-						id: "all-people",
-						label: "全部可见人员",
-						mode: "must",
-						from: "person",
-						where: "true",
-					},
-				],
-			},
-			null,
-			{ experienceType: ["internship"] },
-		);
+		const onlyInternship = await execute(allPeople, null, {
+			experienceType: ["internship"],
+		});
 		assert.deepEqual(
 			onlyInternship.results.map((r) => r.person.name),
 			["陆知远"],
 		);
 
-		const onlyCampus = await execute(
-			{
-				conditions: [
-					{
-						id: "all-people",
-						label: "全部可见人员",
-						mode: "must",
-						from: "person",
-						where: "true",
-					},
-				],
-			},
-			null,
-			{ recruitment: ["校招"] },
-		);
+		const onlyCampus = await execute(allPeople, null, {
+			recruitment: ["校招"],
+		});
 		assert.deepEqual(
 			onlyCampus.results.map((r) => r.person.name),
 			["陆知远"],
@@ -528,14 +470,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 		const profileHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
-				<PersonProfile
-					educations={profile.educations}
-					lists={{ members: [], matches: [] }}
-					person={profile.person}
-					segments={profile.segments}
-					sources={profile.sources}
-					touches={profile.touches}
-				/>
+				<PersonProfile {...profile} lists={{ members: [], matches: [] }} />
 			</Routed>,
 		);
 		assert.doesNotMatch(profileHtml, /履历与原件对照/);
@@ -551,6 +486,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		const openEdHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
 				<PersonProfile
+					{...profile}
 					educations={[
 						{
 							id: 999,
@@ -565,9 +501,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 						},
 					]}
 					lists={{ members: [], matches: [] }}
-					person={profile.person}
 					segments={[]}
-					sources={profile.sources}
 					touches={[]}
 				/>
 			</Routed>,
@@ -646,11 +580,15 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			);
 		await assert.rejects(
 			save("ats", { ...first, phone: second.phone }),
-			/CAND-001.*冲突/,
+			(error: Error) =>
+				/candidates 第 1 行.*身份冲突/.test(error.message) &&
+				!error.message.includes(first.candidate_id),
 		);
 		await assert.rejects(
 			save("ats", { ...first, candidate_id: "split", email: second.email }),
-			/split.*冲突/,
+			(error: Error) =>
+				/candidates 第 1 行.*身份冲突/.test(error.message) &&
+				!error.message.includes("split"),
 		);
 		const unrelated = await save("另一个来源", {
 			...first,
@@ -771,6 +709,26 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			),
 			[{ school: "PDF 学校" }],
 		);
+		const inherited = await importRecruitingBatch(
+			recruitingBatch({ source: "ats", candidates: [candidate] }, "2026-03-15"),
+			{ actorId: OWNER },
+		);
+		assert.equal(inherited.updated, 1);
+		const currentProfile = await personData({ account: USER_TECH }, id);
+		assert.ok(currentProfile);
+		assert.equal(currentProfile.person.school, "PDF 学校");
+		assert.equal(currentProfile.segments[0]?.title, "新版");
+		assert.ok(currentProfile.sources.some((s) => s.latest && !s.has_file));
+		assert.ok(
+			currentProfile.sources.some(
+				(s) => !s.latest && s.id === "latest-pdf" && s.has_file,
+			),
+		);
+		const refs = await pool.query(
+			"select s.source_kind from profile_experience pe join profile_source s on s.id=pe.profile_id where pe.person_id=$1",
+			[id],
+		);
+		assert.deepEqual(refs.rows, [{ source_kind: "recruiting_batch" }]);
 		await pool.query("delete from person where person_id=$1", [id]);
 	});
 

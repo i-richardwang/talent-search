@@ -14,6 +14,7 @@ import {
 	type ImportRow,
 } from "#/ingestion/publish";
 import type { Resume } from "#/ingestion/resume";
+import { highestEducation } from "#/lib/education";
 import { appendTouch } from "#/server/person-touches";
 import { joinPool } from "#/server/talent-pools";
 import { digest, files } from "#/storage/files";
@@ -31,6 +32,88 @@ import {
 	touches,
 	vocabulary,
 } from "./scenarios";
+
+async function publishRecruitingCandidates(
+	people: Map<string, string>,
+	poolId: (key: PoolKey) => string,
+	actorId: string,
+	asOf: string,
+) {
+	const batch = recruitingBatch(
+		{
+			source: "demo-ats",
+			candidates: batchCandidates.map((c) => {
+				const top = highestEducation(c.educations);
+
+				return {
+					candidate_id: c.candidateId,
+					pool: poolId(c.pool),
+					name: c.name,
+					recruitment: c.recruitment,
+					education_level: top?.education ?? "",
+					school: top?.school ?? "",
+					major: top?.major ?? "",
+					graduation_year: top?.graduationYear ?? null,
+					school_tier: top?.schoolTier ?? "",
+					overseas_educated: top?.overseas ?? null,
+					...contacts(c.number),
+				};
+			}),
+			educations: batchCandidates.flatMap((c) =>
+				c.educations.map((ed) => ({
+					candidate_id: c.candidateId,
+					school: ed.school,
+					major: ed.major,
+					education_level: ed.education,
+					school_tier: ed.schoolTier,
+					overseas_educated: ed.overseas,
+					start_date: ed.start,
+					end_date: ed.end,
+					graduation_year: ed.graduationYear,
+				})),
+			),
+			experiences: batchCandidates.flatMap((c) =>
+				c.jobs.map((j) => ({
+					candidate_id: c.candidateId,
+					type: j.type,
+					company: j.company,
+					title: j.title,
+					start_date: j.start,
+					end_date: j.end,
+					description: j.description,
+				})),
+			),
+			interviews: batchCandidates.flatMap((c) =>
+				(c.interviews ?? []).map(
+					({ rounds: _, evaluation_missing = false, ...process }) => ({
+						...process,
+						candidate_id: c.candidateId,
+						evaluation_missing,
+					}),
+				),
+			),
+			interview_rounds: batchCandidates.flatMap((c) =>
+				(c.interviews ?? []).flatMap((process) =>
+					process.rounds.map((round) => ({
+						...round,
+						process_id: process.process_id,
+					})),
+				),
+			),
+		},
+		asOf,
+	);
+	const imported = await importRecruitingBatch(batch, {
+		actorId,
+		batchLabel: "IBG 算法外部招聘批次",
+	});
+	for (const c of batchCandidates) {
+		const id = imported.people.get(c.candidateId);
+		if (!id) throw new Error(`批量导入未返回候选人：${c.name}`);
+		if (people.has(c.name)) throw new Error(`剧本人员标识重复：${c.name}`);
+		people.set(c.name, id);
+	}
+}
 
 export async function publishDemoCorpus(
 	userId: (key: AccountKey) => string,
@@ -136,99 +219,7 @@ export async function publishDemoCorpus(
 			await joinPool(userId("admin"), poolId(candidate.sharedWith), [person]);
 	}
 
-	const batch = recruitingBatch(
-		{
-			source: "demo-ats",
-			candidates: batchCandidates.map((c) => {
-				const top = c.educations[0];
-				const contact = contacts(c.number);
-				return {
-					candidate_id: c.candidateId,
-					pool: poolId(c.pool),
-					name: c.name,
-					recruitment: c.recruitment,
-					education_level: top?.education ?? "",
-					school: top?.school ?? "",
-					major: top?.major ?? "",
-					graduation_year: top?.graduationYear ?? null,
-					school_tier: top?.schoolTier ?? "",
-					overseas_educated: top?.overseas ?? null,
-					phone: contact.phone,
-					email: contact.email,
-					wechat: contact.wechat,
-				};
-			}),
-			educations: batchCandidates.flatMap((c) =>
-				c.educations.map((ed) => ({
-					candidate_id: c.candidateId,
-					school: ed.school,
-					major: ed.major,
-					education_level: ed.education,
-					school_tier: ed.schoolTier,
-					overseas_educated: ed.overseas,
-					start_date: ed.start,
-					end_date: ed.end,
-					graduation_year: ed.graduationYear,
-				})),
-			),
-			experiences: batchCandidates.flatMap((c) =>
-				c.jobs.map((j) => ({
-					candidate_id: c.candidateId,
-					type: j.type,
-					company: j.company,
-					title: j.title,
-					start_date: j.start,
-					end_date: j.end,
-					description: j.description,
-				})),
-			),
-			interviews: batchCandidates.flatMap((c) =>
-				(c.interviews ?? []).map((iv) => ({
-					process_id: iv.processId,
-					candidate_id: c.candidateId,
-					recruitment: iv.recruitment,
-					job_title: iv.jobTitle,
-					job_seq_l1: iv.jobSeqL1,
-					job_seq_l2: iv.jobSeqL2,
-					target_level: iv.targetLevel,
-					applied_at: iv.appliedAt,
-					ended_at: iv.endedAt,
-					outcome: iv.outcome,
-					outcome_reason: iv.outcomeReason,
-					overall_score: iv.overallScore,
-					evaluation_missing: iv.evaluationMissing ?? false,
-				})),
-			),
-			interview_rounds: batchCandidates.flatMap((c) =>
-				(c.interviews ?? []).flatMap((iv) =>
-					iv.rounds.map((r) => ({
-						process_id: iv.processId,
-						round_no: r.roundNo,
-						round_name: r.roundName,
-						interviewed_at: r.interviewedAt,
-						result: r.result,
-						round_score: r.roundScore,
-						dimension_scores: r.dimensionScores,
-						comment: r.comment,
-						strengths: r.strengths,
-						weaknesses: r.weaknesses,
-						risks: r.risks,
-					})),
-				),
-			),
-		},
-		day(0),
-	);
-	const imported = await importRecruitingBatch(batch, {
-		actorId: userId("admin"),
-		batchLabel: "IBG 算法外部招聘批次",
-	});
-	for (const c of batchCandidates) {
-		const id = imported.people.get(c.candidateId);
-		if (!id) throw new Error(`批量导入未返回候选人：${c.name}`);
-		if (people.has(c.name)) throw new Error(`剧本人员标识重复：${c.name}`);
-		people.set(c.name, id);
-	}
+	await publishRecruitingCandidates(people, poolId, userId("admin"), day(0));
 
 	for (const touch of touches)
 		await corpusTransaction(async (c) => {

@@ -375,6 +375,27 @@ function countHead(
 	return w ? `${w} ${n} ${unit}${what}这样` : null;
 }
 
+function likeComparison(
+	left: unknown,
+	right: unknown,
+	op: string,
+	ctx: Ctx,
+): Expr {
+	const [kind, expr] = unwrap(left);
+	const args = expr.args;
+	const blankFallback =
+		kind === "CoalesceExpr" &&
+		Array.isArray(args) &&
+		args.length === 2 &&
+		constOf(args[1], ctx) === "";
+	const col = columnOf(blankFallback ? args[0] : left, ctx);
+	const pattern = constOf(right, ctx);
+	if (!col || typeof pattern !== "string") return UNCLEAR;
+	const pieces = likeOf(pattern, op.startsWith("!"));
+	if (blankFallback) pieces.push(word("（空值按空文本匹配）"));
+	return fact(col, pieces);
+}
+
 function comparison(body: AnyNode, ctx: Ctx): Expr {
 	let op = names(body.name)[0] ?? "";
 	let left = body.lexpr;
@@ -406,24 +427,11 @@ function comparison(body: AnyNode, ctx: Ctx): Expr {
 		return head ? { t: "nested", head, inner: sub.inner } : UNCLEAR;
 	}
 
+	if (["~~*", "~~", "!~~*", "!~~"].includes(op))
+		return likeComparison(left, right, op, ctx);
 	if (!lc && rc) {
 		[left, right] = [right, left];
 		op = FLIP[op] ?? op;
-	}
-	if (["~~*", "~~", "!~~*", "!~~"].includes(op)) {
-		const [kind, body] = unwrap(left);
-		const args = body.args;
-		const blankFallback =
-			kind === "CoalesceExpr" &&
-			Array.isArray(args) &&
-			args.length === 2 &&
-			constOf(args[1], ctx) === "";
-		const col = columnOf(blankFallback ? args[0] : left, ctx);
-		const pattern = constOf(right, ctx);
-		if (!col || typeof pattern !== "string") return UNCLEAR;
-		const pieces = likeOf(pattern, op.startsWith("!"));
-		if (blankFallback) pieces.push(word("（空值按空文本匹配）"));
-		return fact(col, pieces);
 	}
 	const col = columnOf(left, ctx);
 	if (!col) return UNCLEAR;

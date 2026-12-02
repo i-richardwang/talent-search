@@ -25,20 +25,8 @@ function useClose() {
 }
 
 function PersonPage() {
-	const { person, educations, interviews, segments, sources, touches, lists } =
-		Route.useLoaderData();
-	return (
-		<PersonRecord
-			close={useClose()}
-			educations={educations}
-			interviews={interviews}
-			person={person}
-			sources={sources}
-			touches={touches}
-			lists={lists}
-			segments={segments}
-		/>
-	);
+	const profile = Route.useLoaderData();
+	return <PersonRecord {...profile} close={useClose()} />;
 }
 
 function PersonNotFound() {

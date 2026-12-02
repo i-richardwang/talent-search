@@ -13,25 +13,9 @@ export function interviewOutcomeColor(
 ): TagColor | undefined {
 	const value = outcome?.trim();
 	if (!value) return undefined;
-	if (
-		value.includes("未通过") ||
-		value.includes("不通过") ||
-		value.includes("淘汰")
-	)
-		return "error";
-	if (
-		value.includes("未入职") ||
-		value.includes("待定") ||
-		value.includes("中止") ||
-		value.includes("放弃")
-	)
-		return "warning";
-	if (
-		value.includes("通过") ||
-		value.includes("录用") ||
-		value.includes("入职")
-	)
-		return "success";
+	if (/未通过|不通过|淘汰/.test(value)) return "error";
+	if (/未入职|待定|中止|放弃/.test(value)) return "warning";
+	if (/通过|录用|入职/.test(value)) return "success";
 	return undefined;
 }
 

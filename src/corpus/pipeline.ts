@@ -1,4 +1,5 @@
 import { durationMonths } from "#/lib/dates";
+import { parseGraduationYear } from "#/lib/education";
 /**
  * 源契约转换为 employee、experience、记录与公司知识各表写入行的纯管线。
  * 拒绝并报告非法、倒置、缺开始日或未来生效的区间；补齐开放区间，合并相邻同键段，
@@ -475,20 +476,6 @@ type Profile = {
 	recruitment: string;
 };
 
-function parseGraduationYear(
-	value: string | undefined,
-): number | null | "invalid" {
-	const raw = value?.trim() ?? "";
-	if (!raw) return null;
-	if (!/^\d{4}$/.test(raw)) return "invalid";
-	const year = Number(raw);
-	return year >= 1950 && year <= 2100 ? year : "invalid";
-}
-
-/**
- * 入职日读不懂时留空并报出来——它不像经历上那两个日期那样定义一段区间，缺了
- * 只是详情页少一行、入职前开放段少一个结束日，为此拒绝整个人反而丢得更多。
- */
 function normalizeProfiles(rows: SourceEmployee[], report: Report): Profile[] {
 	let invalid = 0;
 	let invalidGradYear = 0;

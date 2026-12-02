@@ -15,6 +15,7 @@ import {
 	companyAlias,
 	type Experience,
 	experience,
+	groupedEducation,
 	type PersonCard,
 	personCard,
 } from "#/db/schema";
@@ -218,15 +219,12 @@ async function interviewsFor(
 		from interview_round
 		where person_id = ${personId}
 		order by process_id, round_no asc, id asc`);
-	const byProcess = new Map<number, InterviewRoundEntry[]>();
-	for (const { processId, ...round } of rounds) {
-		const list = byProcess.get(processId) ?? [];
-		list.push(round);
-		byProcess.set(processId, list);
-	}
+	const byProcess = Map.groupBy(rounds, (round) => round.processId);
 	return processes.map((process) => ({
 		...process,
-		rounds: byProcess.get(process.id) ?? [],
+		rounds: (byProcess.get(process.id) ?? []).map(
+			({ processId: _, ...round }) => round,
+		),
 	}));
 }
 
@@ -235,12 +233,11 @@ async function educationsFor(
 	personId: string,
 ): Promise<EducationEntry[]> {
 	const { rows } = await store.execute<EducationEntry>(sql`
-		select min(id) as id, school, major, education_level as "educationLevel",
-			coalesce(max(nullif(school_tier,'')),'') as "schoolTier", bool_or(overseas_educated) as "overseasEducated",
-			start_date::text as "startDate", end_date::text as "endDate", graduation_year as "graduationYear"
-		from person_education where person_id = ${personId}
-		group by school, major, education_level, graduation_year, start_date, end_date
-		order by graduation_year desc nulls last, end_date desc nulls last, max(education_rank) desc nulls last, id`);
+		select id, school, major, education_level as "educationLevel",
+		coalesce(school_tier,'') as "schoolTier", overseas_educated as "overseasEducated",
+		start_date::text as "startDate", end_date::text as "endDate", graduation_year as "graduationYear"
+		from (${groupedEducation(sql`select * from person_education where person_id=${personId}`)}) ed
+		order by graduation_year desc nulls last, end_date desc nulls last, education_rank desc nulls last, id`);
 	return rows;
 }
 

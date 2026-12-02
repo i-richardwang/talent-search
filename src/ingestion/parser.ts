@@ -60,7 +60,7 @@ export async function parseResume(
 				const draft = sanitized(parsed.data);
 				try {
 					periods(draft, asOf, "draft");
-					educationRowsOf(draft, asOf);
+					educationRowsOf(draft);
 				} catch (e) {
 					return { accepted: false, error: (e as Error).message };
 				}

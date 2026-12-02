@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { recruitingBatch } from "#/corpus/recruiting-contract";
 import {
 	educationRowsOf,
+	educationSummary,
 	experienceTypeOf,
 	periods,
 	resumeSchema,
@@ -24,59 +25,61 @@ const BASE_CANDIDATE = {
 	wechat: "",
 };
 
+function parseBatch(tables: Partial<Parameters<typeof recruitingBatch>[0]>) {
+	return recruitingBatch(
+		{ source: "ats", candidates: [BASE_CANDIDATE], ...tables },
+		"2026-01-15",
+	);
+}
+
 describe("外部招聘批量导入契约校验", () => {
 	test("合法的多段教育与全职/实习/项目经历通过校验并归一化", () => {
-		const batch = recruitingBatch(
-			{
-				source: "ats",
-				candidates: [BASE_CANDIDATE],
-				educations: [
-					{
-						candidate_id: "C-1001",
-						school: "启衡大学",
-						major: "计算机科学与技术",
-						education_level: "硕士",
-						school_tier: "985",
-						overseas_educated: false,
-						start_date: "2023-09",
-						end_date: "2026-06",
-						graduation_year: 2026,
-					},
-					{
-						candidate_id: "C-1001",
-						school: "明德大学",
-						major: "软件工程",
-						education_level: "本科",
-						school_tier: "985",
-						overseas_educated: false,
-						start_date: "2019-09",
-						end_date: "2023-06",
-						graduation_year: "",
-					},
-				],
-				experiences: [
-					{
-						candidate_id: "C-1001",
-						type: "internship",
-						company: "云枢智能",
-						title: "大模型算法实习生",
-						start_date: "2025-05",
-						end_date: "2025-11",
-						description: "参与大模型推理加速研发。",
-					},
-					{
-						candidate_id: "C-1001",
-						type: "project",
-						company: "",
-						title: "开源推理引擎项目作者",
-						start_date: "2024-03",
-						end_date: "2025-04",
-						description: "独立实现量化推理算子。",
-					},
-				],
-			},
-			"2026-01-15",
-		);
+		const batch = parseBatch({
+			educations: [
+				{
+					candidate_id: "C-1001",
+					school: "启衡大学",
+					major: "计算机科学与技术",
+					education_level: "硕士",
+					school_tier: "985",
+					overseas_educated: false,
+					start_date: "2023-09",
+					end_date: "2026-06",
+					graduation_year: 2026,
+				},
+				{
+					candidate_id: "C-1001",
+					school: "明德大学",
+					major: "软件工程",
+					education_level: "本科",
+					school_tier: "985",
+					overseas_educated: false,
+					start_date: "2019-09",
+					end_date: "2023-06",
+					graduation_year: "",
+				},
+			],
+			experiences: [
+				{
+					candidate_id: "C-1001",
+					type: "internship",
+					company: "云枢智能",
+					title: "大模型算法实习生",
+					start_date: "2025-05",
+					end_date: "2025-11",
+					description: "参与大模型推理加速研发。",
+				},
+				{
+					candidate_id: "C-1001",
+					type: "project",
+					company: "",
+					title: "开源推理引擎项目作者",
+					start_date: "2024-03",
+					end_date: "2025-04",
+					description: "独立实现量化推理算子。",
+				},
+			],
+		});
 		assert.equal(batch.candidates.length, 1);
 		assert.equal(batch.educations.length, 2);
 		assert.equal(batch.educations[1]?.graduation_year, 2023);
@@ -109,48 +112,38 @@ describe("外部招聘批量导入契约校验", () => {
 		);
 		assert.throws(
 			() =>
-				recruitingBatch(
-					{
-						source: "ats",
-						candidates: [BASE_CANDIDATE],
-						educations: [
-							{
-								candidate_id: "NO-SUCH",
-								school: "启衡大学",
-								major: "计算机",
-								education_level: "本科",
-								school_tier: "985",
-								overseas_educated: false,
-								start_date: "2019-09",
-								end_date: "2023-06",
-								graduation_year: 2023,
-							},
-						],
-					},
-					"2026-01-15",
-				),
+				parseBatch({
+					educations: [
+						{
+							candidate_id: "NO-SUCH",
+							school: "启衡大学",
+							major: "计算机",
+							education_level: "本科",
+							school_tier: "985",
+							overseas_educated: false,
+							start_date: "2019-09",
+							end_date: "2023-06",
+							graduation_year: 2023,
+						},
+					],
+				}),
 			/educations 第 1 行 candidate_id 在 candidates 中不存在/,
 		);
 		assert.throws(
 			() =>
-				recruitingBatch(
-					{
-						source: "ats",
-						candidates: [BASE_CANDIDATE],
-						experiences: [
-							{
-								candidate_id: "C-1001",
-								type: "freelance",
-								company: "星澜科技",
-								title: "算法工程师",
-								start_date: "2024-01",
-								end_date: "2024-06",
-								description: "",
-							},
-						],
-					},
-					"2026-01-15",
-				),
+				parseBatch({
+					experiences: [
+						{
+							candidate_id: "C-1001",
+							type: "freelance",
+							company: "星澜科技",
+							title: "算法工程师",
+							start_date: "2024-01",
+							end_date: "2024-06",
+							description: "",
+						},
+					],
+				}),
 			/experiences 第 1 行 type 无效/,
 		);
 	});
@@ -158,96 +151,108 @@ describe("外部招聘批量导入契约校验", () => {
 	test("拒绝日期倒置、未来经历日期、缺开始日期与非法日历日", () => {
 		assert.throws(
 			() =>
-				recruitingBatch(
-					{
-						source: "ats",
-						candidates: [BASE_CANDIDATE],
-						experiences: [
-							{
-								candidate_id: "C-1001",
-								type: "work",
-								company: "星澜科技",
-								title: "算法工程师",
-								start_date: "2025-06",
-								end_date: "2025-01",
-								description: "",
-							},
-						],
-					},
-					"2026-01-15",
-				),
+				parseBatch({
+					experiences: [
+						{
+							candidate_id: "C-1001",
+							type: "work",
+							company: "星澜科技",
+							title: "算法工程师",
+							start_date: "2025-06",
+							end_date: "2025-01",
+							description: "",
+						},
+					],
+				}),
 			/experiences 第 1 行 end_date 早于开始日期/,
 		);
 		assert.throws(
 			() =>
-				recruitingBatch(
-					{
-						source: "ats",
-						candidates: [BASE_CANDIDATE],
-						experiences: [
-							{
-								candidate_id: "C-1001",
-								type: "work",
-								company: "星澜科技",
-								title: "算法工程师",
-								start_date: "2026-03-01",
-								end_date: "",
-								description: "",
-							},
-						],
-					},
-					"2026-01-15",
-				),
-			/experiences 第 1 行 start_date 不能在未来/,
+				parseBatch({
+					experiences: [
+						{
+							candidate_id: "C-1001",
+							type: "work",
+							company: "星澜科技",
+							title: "算法工程师",
+							start_date: "2026-03-01",
+							end_date: "",
+							description: "",
+						},
+					],
+				}),
+			/experiences 第 1 行 start_date 日期不能在未来/,
 		);
 		assert.throws(
 			() =>
-				recruitingBatch(
-					{
-						source: "ats",
-						candidates: [BASE_CANDIDATE],
-						experiences: [
-							{
-								candidate_id: "C-1001",
-								type: "work",
-								company: "星澜科技",
-								title: "算法工程师",
-								start_date: "",
-								end_date: "2025-06",
-								description: "",
-							},
-						],
-					},
-					"2026-01-15",
-				),
+				parseBatch({
+					experiences: [
+						{
+							candidate_id: "C-1001",
+							type: "work",
+							company: "星澜科技",
+							title: "算法工程师",
+							start_date: "",
+							end_date: "2025-06",
+							description: "",
+						},
+					],
+				}),
 			/experiences 第 1 行 start_date 不能为空/,
 		);
 		assert.throws(
 			() =>
-				recruitingBatch(
-					{
-						source: "ats",
-						candidates: [BASE_CANDIDATE],
-						educations: [
-							{
-								candidate_id: "C-1001",
-								school: "启衡大学",
-								major: "计算机",
-								education_level: "本科",
-								school_tier: "985",
-								overseas_educated: false,
-								start_date: "2023-09",
-								end_date: "2022-06",
-								graduation_year: 2022,
-							},
-						],
-					},
-					"2026-01-15",
-				),
+				parseBatch({
+					educations: [
+						{
+							candidate_id: "C-1001",
+							school: "启衡大学",
+							major: "计算机",
+							education_level: "本科",
+							school_tier: "985",
+							overseas_educated: false,
+							start_date: "2023-09",
+							end_date: "2022-06",
+							graduation_year: 2022,
+						},
+					],
+				}),
 			/educations 第 1 行 end_date 早于开始日期/,
 		);
 	});
 
+	test("省略子表、显式空表和无效输入分别处理", () => {
+		assert.equal(parseBatch({}).hasExperiences, false);
+		assert.equal(parseBatch({ experiences: [] }).hasExperiences, true);
+		for (const key of [
+			"candidates",
+			"experiences",
+			"educations",
+			"interview_rounds",
+		])
+			assert.throws(
+				() => parseBatch(JSON.parse(`{"${key}":null}`)),
+				new RegExp(`${key} 须为行数组`),
+			);
+	});
+	test("错误只指出表、行、列和原因", () => {
+		const privateValue = "private-identity@example.test";
+		for (const column of [
+			"education_level",
+			"graduation_year",
+			"overseas_educated",
+		]) {
+			assert.throws(
+				() =>
+					parseBatch({
+						candidates: [{ ...BASE_CANDIDATE, [column]: privateValue }],
+					}),
+				(error: Error) =>
+					error.message.includes(`candidates 第 1 行 ${column}`) &&
+					!error.message.includes(privateValue),
+			);
+		}
+	});
 	test("历史面试流程与轮次校验：忽略面试官字段、显式缺失标记与非法值拒绝", () => {
 		const baseProcess = {
 			process_id: "P-101",
@@ -357,10 +362,18 @@ describe("外部招聘批量导入契约校验", () => {
 			"面试官：示例甲；评审人：示例乙；考官：示例丙；Interviewer: Test Reviewer；评估扎实。id@private.test，13900012345，微信号：wx_private；工号：E10000";
 		const clean = recruitingBatch({
 			...raw,
-			interviews: [{ ...baseProcess, outcome_reason: privateText }],
+			interviews: [
+				{
+					...baseProcess,
+					outcome_reason: privateText,
+					overall_score: "4/5；Reviewer_Name: Test Reviewer",
+				},
+			],
 			interview_rounds: [
 				{
 					...baseRound,
+					round_name: "一面；面试官姓名：示例甲",
+					round_score: "4/5；工号：E10000",
 					comment: privateText,
 					strengths: privateText,
 					weaknesses: privateText,
@@ -384,6 +397,12 @@ describe("外部招聘批量导入契约校验", () => {
 			);
 		}
 
+		for (const field of [
+			clean.interviews[0]?.overall_score,
+			clean.interviewRounds[0]?.round_score,
+		])
+			assert.equal(field, "4/5");
+		assert.equal(clean.interviewRounds[0]?.round_name, "一面");
 		const batch = recruitingBatch(
 			{
 				source: "ats",
@@ -482,7 +501,7 @@ describe("外部招聘批量导入契约校验", () => {
 					},
 					"2026-01-15",
 				),
-			/interview_rounds 第 2 行 round_no 在流程 P-101 中重复/,
+			/interview_rounds 第 2 行 round_no 在同一流程中重复/,
 		);
 		assert.throws(
 			() =>
@@ -526,7 +545,7 @@ describe("外部招聘批量导入契约校验", () => {
 					},
 					"2026-01-15",
 				),
-			/interview_rounds 第 1 行 interviewed_at 不能在未来/,
+			/interview_rounds 第 1 行 interviewed_at 日期不能在未来/,
 		);
 		assert.throws(
 			() =>
@@ -599,12 +618,35 @@ describe("简历解析 schema 向后兼容性", () => {
 		assert.equal(experienceTypeOf(firstExp), "work");
 		const work = periods(parsed, "2026-01-15");
 		assert.equal(work[0]?.experienceType, "work");
-		const eds = educationRowsOf(parsed, "2026-01-15");
+		const eds = educationRowsOf(parsed);
 		assert.equal(eds.length, 1);
 		assert.equal(eds[0]?.school, "启衡大学");
 		assert.equal(eds[0]?.educationLevel, "硕士");
 	});
 
+	test("同档学历取毕业较晚的一段，删除后摘要跟随剩余教育", () => {
+		const stage = {
+			school: "乙校",
+			education: "硕士" as const,
+			major: "数学",
+			start: "",
+			end: "2025-06",
+			schoolTier: "",
+			overseas: false,
+		};
+		const older = { ...stage, school: "甲校", end: "2023-06", major: "" };
+		const summary = educationSummary(
+			{ school: "甲校", education: "硕士", major: "物理" },
+			[older, stage],
+		);
+		assert.equal(summary.school, "乙校");
+		assert.equal(summary.major, "数学");
+		assert.equal(summary.graduationYear, 2025);
+		const remaining = educationSummary({ school: "", education: "" }, [older]);
+		assert.equal(remaining.school, "甲校");
+		assert.equal(remaining.major, "");
+		assert.equal(remaining.graduationYear, 2023);
+	});
 	test("新版 parsed JSON 支持多段教育与项目/实习经历类型", () => {
 		const modern = resumeSchema.parse({
 			name: "林新版",
@@ -653,7 +695,7 @@ describe("简历解析 schema 向后兼容性", () => {
 				},
 			],
 		});
-		const eds = educationRowsOf(modern, "2026-01-15");
+		const eds = educationRowsOf(modern);
 		assert.equal(eds.length, 2);
 		assert.equal(eds[0]?.graduationYear, 2026);
 		assert.equal(eds[1]?.graduationYear, 2023);
