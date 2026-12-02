@@ -615,6 +615,12 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			s.skills.some((skill) => skill.engagement === "主导"),
 		),
 	);
+	const { rows: missingInternalRoles } = await pool.query<{ n: number }>(
+		`select count(*)::int as n from experience e
+		 where e.kind='internal' and not e.unemployed
+		   and not exists (select 1 from experience_phrase ep where ep.experience_id=e.id and ep.route='role')`,
+	);
+	assert.equal(missingInternalRoles[0]?.n, 0);
 	const excluded = await listTerms({ account: admin }, "", 1, true);
 	assert.deepEqual(
 		new Set(excluded.rows.map((row) => row.canonical)),
@@ -625,6 +631,27 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			(row) => row.canonical === "大数据" && row.children > 0,
 		),
 	);
+	assert.ok(
+		(await listTerms({ account: admin }, "人力资源", 1, false)).rows.some(
+			(row) => row.canonical === "人力资源" && row.children === 2,
+		),
+	);
+	const { rows: termConsistency } = await pool.query<{
+		unjudged: number;
+		orphans: number;
+		aliases_in_use: number;
+	}>(`select
+		(select count(*)::int from term_in_use u left join term t on t.word=u.word
+		 where t.word is null or t.reviewed_at is null) as unjudged,
+		(select count(*)::int from term t left join term_in_use u on u.word=t.word
+		 where u.word is null) as orphans,
+		(select count(*)::int from term t join term_in_use u on u.word=t.word
+		 where t.word<>t.canonical) as aliases_in_use`);
+	assert.deepEqual(termConsistency[0], {
+		unjudged: 0,
+		orphans: 0,
+		aliases_in_use: 4,
+	});
 
 	const { rows: pending } = await pool.query<{
 		id: string;
@@ -664,12 +691,12 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		turns.length,
 	);
 	const expectedSearch = new Map([
-		["demo-search-llm-2", "周明远"],
-		["demo-search-delivery", "许知遥"],
-		["demo-search-overseas", "余晨曦"],
-		["demo-search-spark", "陆星舟"],
-		["demo-search-performance", "高砚秋"],
-		["demo-search-cloud", "唐亦辰"],
+		["demo-search-llm-2", ["周明远", "高砚秋"]],
+		["demo-search-delivery", ["许知遥"]],
+		["demo-search-overseas", ["余晨曦"]],
+		["demo-search-spark", ["陆星舟"]],
+		["demo-search-performance", ["高砚秋"]],
+		["demo-search-cloud", ["唐亦辰"]],
 	]);
 	const isClear = (options: import("#/server/explain").Option[]): boolean =>
 		options.every((option) =>
@@ -693,17 +720,43 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		}
 		const result = await execute(query, turn.root_turn_id);
 		assert.ok(result.total > 0, turn.id);
-		const expected = expectedSearch.get(turn.id);
-		if (expected)
+		for (const name of expectedSearch.get(turn.id) ?? [])
 			assert.ok(
-				result.results.some((r) => r.person.name === expected),
-				`${turn.id} ${expected}`,
+				result.results.some((r) => r.person.name === name),
+				`${turn.id} ${name}`,
 			);
 		if (turn.id === "demo-search-llm") {
 			assert.ok(Array.isArray(turn.trace));
 			assert.ok(turn.trace.some((step) => step.tool === "score"));
 		}
 	}
+	const hrbpAndRecruiting = await execute(
+		{
+			conditions: [
+				{
+					id: "recruiting",
+					label: "做过招聘",
+					mode: "must",
+					from: "experience",
+					where: "true",
+					seek: { patterns: ["招聘"] },
+				},
+				{
+					id: "hrbp",
+					label: "做过 HRBP",
+					mode: "must",
+					from: "experience",
+					where: "true",
+					seek: { patterns: ["(?<![a-z])hrbp(?![a-z])"] },
+				},
+			],
+		},
+		null,
+	);
+	assert.deepEqual(
+		hrbpAndRecruiting.results.map((r) => r.person.name),
+		["叶淮"],
+	);
 
 	const { rows: originals } = await pool.query<{
 		sha256: string;

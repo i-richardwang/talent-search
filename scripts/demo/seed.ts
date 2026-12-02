@@ -192,7 +192,7 @@ async function seed(
 			('review','cli',null,now()-interval '1 minute',now(),$3)`,
 		[
 			processed,
-			[`写入 ${processed} 段合成外部经历的能力词、投入档与推断序列`],
+			[`写入 ${processed} 段合成经历的说法、能力词与推断序列`],
 			[REVIEW_LOG, `预置 ${terms} 个词表项`],
 		],
 	);

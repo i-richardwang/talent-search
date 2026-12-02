@@ -54,14 +54,14 @@ export async function seedWorkbench(
 						spec: { query: { conditions } },
 					}))
 				: [{ say: null, notes: null, spec: search.keywords }];
-		const scoreOf = new Map(
-			Object.entries(("scores" in search && search.scores) || {}).map(
-				([key, score]) => [personId(key), score],
-			),
+		const scored = Object.entries(
+			("scores" in search && search.scores) || {},
+		).map(([key, score]) => ({ key, id: personId(key), score }));
+		const scoreOf = new Map(scored.map(({ id, score }) => [id, score]));
+		const pendingPeople = (("pending" in search && search.pending) || []).map(
+			(key) => ({ key, id: personId(key) }),
 		);
-		const deferred = new Set(
-			(("pending" in search && search.pending) || []).map(personId),
-		);
+		const deferred = new Set(pendingPeople.map(({ id }) => id));
 		let parent: string | null = null;
 		for (const [index, round] of rounds.entries()) {
 			const { say } = round;
@@ -193,6 +193,33 @@ export async function seedWorkbench(
 			const outcome = await execute(query, root);
 			if (outcome.results.length === 0)
 				throw new Error(`演示搜索无结果：${id}`);
+			if (index === rounds.length - 1) {
+				const matched = new Set(outcome.results.map((r) => r.person.personId));
+				for (const entry of scored)
+					if (!matched.has(entry.id))
+						throw new Error(`演示搜索 ${id} 未命中预置评分对象：${entry.key}`);
+				if (pendingPeople.length > 0) {
+					const remaining = await probe(query, root);
+					const unconfirmedIds = remaining.unconfirmed.map(
+						(item) => item.experienceId,
+					);
+					const unconfirmedPeople = new Set(
+						unconfirmedIds.length
+							? (
+									await pool.query<{ person_id: string }>(
+										"select person_id from experience where id=any($1::int[])",
+										[unconfirmedIds],
+									)
+								).rows.map((row) => row.person_id)
+							: [],
+					);
+					for (const entry of pendingPeople)
+						if (!unconfirmedPeople.has(entry.id))
+							throw new Error(
+								`演示搜索 ${id} 未保留待确认候选人：${entry.key}`,
+							);
+				}
+			}
 			results.set(search.key, outcome.total);
 			parent = id;
 		}
