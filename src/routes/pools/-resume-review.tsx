@@ -23,7 +23,7 @@ import { Tabs } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
-import { EDUCATION_LADDER } from "#/corpus/contract";
+import { EDUCATION_LADDER, educationRank } from "#/corpus/contract";
 import type { IdentityCandidate } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
 import { experienceDates, type Resume } from "#/ingestion/resume";
@@ -36,6 +36,52 @@ import {
 import { dots } from "#/lib/format";
 import { PageHeader } from "#/routes/-components/page-header";
 import { poolSearch } from "./-search";
+
+type EducationDraft = NonNullable<Resume["educations"]>[number];
+
+function topEducationIndex(educations: readonly EducationDraft[]): number {
+	let bestIndex = -1;
+	let bestRank = -1;
+	let bestYear = -1;
+	for (let i = 0; i < educations.length; i++) {
+		const ed = educations[i];
+		if (!ed) continue;
+		const rank = educationRank(ed.education) ?? 0;
+		const year = ed.graduationYear ?? 0;
+		if (
+			bestIndex < 0 ||
+			rank > bestRank ||
+			(rank === bestRank && year > bestYear)
+		) {
+			bestIndex = i;
+			bestRank = rank;
+			bestYear = year;
+		}
+	}
+	return bestIndex;
+}
+
+function syncTopEducation(
+	educations: readonly EducationDraft[] | undefined,
+	patch: Partial<
+		Pick<EducationDraft, "school" | "major" | "education" | "graduationYear">
+	>,
+): EducationDraft[] | undefined {
+	if (!educations?.length) return educations ? [...educations] : undefined;
+	const index = topEducationIndex(educations);
+	if (index < 0) return [...educations];
+	return educations.map((ed, i) => (i === index ? { ...ed, ...patch } : ed));
+}
+
+function reviewEducationSpan(ed: EducationDraft): string {
+	if (ed.start && ed.end) return `${ed.start} 至 ${ed.end}`;
+	if (ed.start && ed.graduationYear)
+		return `${ed.start} 至 ${ed.graduationYear} 届`;
+	if (ed.start) return `${ed.start} 入学`;
+	if (ed.end) return `${ed.end} 毕业`;
+	if (ed.graduationYear) return `${ed.graduationYear} 届`;
+	return "";
+}
 
 const blank: Resume = {
 	name: "",
@@ -106,9 +152,16 @@ export function ResumeReview({
 				Number(trimmedGradYear) <= 2100
 			? { value: Number(trimmedGradYear), error: undefined }
 			: { value: null, error: "请输入 4 位毕业年份（如 2026）" };
+	const topEdIdx = topEducationIndex(profile.educations ?? []);
 	const draft: Resume = {
 		...profile,
 		graduationYear: parsedGradYear.value,
+		educations: syncTopEducation(profile.educations, {
+			school: profile.school,
+			major: profile.major ?? "",
+			education: profile.education,
+			graduationYear: parsedGradYear.value,
+		}),
 		experiences: jobs.map((job) => job.value),
 	};
 	const jobErrors = jobs.map(({ value }) => experienceDates(value, capturedOn));
@@ -543,40 +596,69 @@ export function ResumeReview({
 								</Form.Field>
 
 								{draft.educations && draft.educations.length > 0 && (
-									<div className="flex flex-col gap-1.5 rounded-md border border-border-secondary bg-container-secondary px-3 py-2.5">
+									<div className="flex flex-col gap-2 rounded-md border border-border-secondary bg-container-secondary px-3 py-2.5">
 										<Text size="xs" type="secondary" weight="medium">
 											解析出的教育经历（{draft.educations.length}）
 										</Text>
-										<ul className="flex flex-col gap-1 text-fg-secondary text-xs">
-											{draft.educations.map((ed) => (
-												<li
-													className="flex flex-wrap items-baseline justify-between gap-x-2"
-													key={[
-														ed.school,
-														ed.education,
-														ed.major,
-														ed.start,
-														ed.end,
-														ed.graduationYear ?? "",
-													].join("|")}
-												>
-													<span>
-														{dots(
+										<ul className="flex flex-col gap-2 text-fg-secondary text-xs">
+											{draft.educations.map((ed, index) => {
+												const span = reviewEducationSpan(ed);
+												const isTop = index === topEdIdx;
+												return (
+													<li
+														className="flex flex-wrap items-center justify-between gap-2"
+														key={[
 															ed.school,
 															ed.education,
 															ed.major,
-															ed.schoolTier,
-														)}
-													</span>
-													{(ed.start || ed.end || ed.graduationYear) && (
-														<span className="text-fg-tertiary tabular-nums">
-															{ed.start || ed.end
-																? `${ed.start || "?"} 至 ${ed.end || "今"}`
-																: `${ed.graduationYear} 届`}
-														</span>
-													)}
-												</li>
-											))}
+															ed.start,
+															ed.end,
+															ed.graduationYear ?? "",
+														].join("|")}
+													>
+														<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+															<span>
+																{dots(
+																	ed.school,
+																	ed.education,
+																	ed.major,
+																	ed.schoolTier,
+																)}
+															</span>
+															{isTop && (
+																<Tag size="small" variant="filled">
+																	最高学历（随上方同步）
+																</Tag>
+															)}
+														</div>
+														<div className="flex shrink-0 items-center gap-1.5">
+															{span && (
+																<span className="text-fg-tertiary tabular-nums">
+																	{span}
+																</span>
+															)}
+															{draft.educations &&
+																draft.educations.length > 1 && (
+																	<ActionIcon
+																		disabled={submitting}
+																		icon={TrashIcon}
+																		onClick={() => {
+																			markDirty();
+																			setProfile((current) => ({
+																				...current,
+																				educations: (
+																					current.educations ?? []
+																				).filter((_, i) => i !== index),
+																			}));
+																		}}
+																		size="small"
+																		title="移除这段教育经历"
+																	/>
+																)}
+														</div>
+													</li>
+												);
+											})}
 										</ul>
 									</div>
 								)}

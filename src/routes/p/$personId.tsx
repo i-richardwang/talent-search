@@ -70,7 +70,13 @@ export function PersonProfile({
 	const showSources = external || sources.length > 0;
 	const showInterviews = interviews.length > 0;
 	const showTabs = showSources || showInterviews;
-	const hasResumeFiles = sources.some((s) => s.has_file);
+	const fileCount = sources.filter((s) => s.has_file).length;
+	const hasResumeFiles = fileCount > 0;
+	const sourcesTabLabel = fileCount
+		? `简历原件 · ${fileCount}`
+		: sources.length
+			? `档案来源 · ${sources.length}`
+			: "简历原件";
 	const showTouches = external || touches.length > 0;
 	const isSplit = hasResumeFiles && split;
 
@@ -145,13 +151,17 @@ export function PersonProfile({
 						<div className="flex min-w-0 flex-col gap-4">
 							{showTabs && (
 								<Tabs
-									activeKey={tab}
+									activeKey={isSplit ? "career" : tab}
 									extra={
 										hasResumeFiles ? (
 											<Button
 												className="hidden xl:inline-flex"
 												icon={Columns2Icon}
-												onClick={() => setSplit((current) => !current)}
+												onClick={() => {
+													const next = !split;
+													setSplit(next);
+													if (next) setTab("career");
+												}}
 												size="small"
 												type={isSplit ? "fill" : "text"}
 											>
@@ -173,9 +183,7 @@ export function PersonProfile({
 											? [
 													{
 														key: "sources",
-														label: sources.length
-															? `简历原件 · ${sources.length}`
-															: "简历原件",
+														label: sourcesTabLabel,
 													},
 												]
 											: []),

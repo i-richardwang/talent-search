@@ -540,11 +540,40 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		);
 		assert.doesNotMatch(profileHtml, /履历与原件对照/);
 		assert.doesNotMatch(profileHtml, /预览简历/);
+		assert.doesNotMatch(profileHtml, /简历原件 · 1/);
+		assert.match(profileHtml, /档案来源 · 1/);
 		assert.match(profileHtml, /教育经历/);
 		assert.match(profileHtml, /星海理工学院/);
 		assert.match(profileHtml, /启衡大学/);
 		assert.match(profileHtml, /实习/);
 		assert.match(profileHtml, /项目经历/);
+
+		const openEdHtml = renderToStaticMarkup(
+			<Routed url={`/p/${luId}`}>
+				<PersonProfile
+					educations={[
+						{
+							id: 999,
+							school: "未明学院",
+							major: "计算机",
+							educationLevel: "硕士",
+							schoolTier: "",
+							overseasEducated: null,
+							startDate: "2024-09-01",
+							endDate: null,
+							graduationYear: null,
+						},
+					]}
+					lists={{ members: [], matches: [] }}
+					person={profile.person}
+					segments={[]}
+					sources={profile.sources}
+					touches={[]}
+				/>
+			</Routed>,
+		);
+		assert.match(openEdHtml, /2024-09 入学/);
+		assert.doesNotMatch(openEdHtml, /至今/);
 
 		const sourcesHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>

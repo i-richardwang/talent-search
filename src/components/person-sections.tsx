@@ -46,6 +46,12 @@ export function PersonSections({
 	const [tab, setTab] = useState("career");
 	const [editor, setEditor] = useState<TouchEditor>(null);
 	const sourceCount = sources.length;
+	const fileCount = sources.filter((s) => s.has_file).length;
+	const sourcesTabLabel = fileCount
+		? `简历原件 · ${fileCount}`
+		: sourceCount
+			? `档案来源 · ${sourceCount}`
+			: "简历原件";
 	const listCount = lists?.members.length;
 	const items = [
 		{ key: "career", label: "履历" },
@@ -59,7 +65,7 @@ export function PersonSections({
 			? [
 					{
 						key: "sources",
-						label: sourceCount ? `简历原件 · ${sourceCount}` : "简历原件",
+						label: sourcesTabLabel,
 					},
 				]
 			: []),

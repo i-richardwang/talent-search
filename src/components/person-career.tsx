@@ -13,6 +13,17 @@ import type { SegmentView } from "#/server/data";
 
 const EMPTY_COUNTED: ReadonlySet<number> = new Set();
 
+function educationSpan(ed: EducationEntry): string {
+	if (ed.startDate && ed.endDate)
+		return `${ed.startDate.slice(0, 7)} – ${ed.endDate.slice(0, 7)}`;
+	if (ed.startDate && ed.graduationYear)
+		return `${ed.startDate.slice(0, 7)} – ${ed.graduationYear} 届`;
+	if (ed.startDate) return `${ed.startDate.slice(0, 7)} 入学`;
+	if (ed.endDate) return `${ed.endDate.slice(0, 7)} 毕业`;
+	if (ed.graduationYear) return `${ed.graduationYear} 届`;
+	return "";
+}
+
 /** 教育经历列表（多段或含专业/届别时展示），供档案页、抽屉和搜索右栏共用。 */
 export function PersonEducations({
 	educations,
@@ -33,11 +44,7 @@ export function PersonEducations({
 			</h3>
 			<ul className="flex flex-col gap-1.5 px-3">
 				{educations.map((ed) => {
-					const span = ed.startDate
-						? period(ed.startDate, ed.endDate)
-						: ed.graduationYear
-							? `${ed.graduationYear} 届`
-							: "";
+					const span = educationSpan(ed);
 					return (
 						<li
 							className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1"
