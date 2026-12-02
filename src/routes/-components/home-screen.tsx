@@ -4,10 +4,10 @@ import {
 	ChevronRightIcon,
 	FileTextIcon,
 	FolderOpenIcon,
-	ListIcon,
 } from "lucide-react";
-import { ListProgressMeta } from "#/components/candidate-status";
+import { SourcingListCard } from "#/components/sourcing-list-card";
 import { AppHome } from "#/components/ui/app-layout";
+import { Block, BlockLink } from "#/components/ui/block";
 import {
 	GroupBlock,
 	GroupBlockAction,
@@ -26,6 +26,7 @@ import {
 	recentSummary,
 } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
+import { poolSearch } from "../pools/-search";
 import { ModeSelect } from "./mode-select";
 import { useNavControl } from "./nav-control";
 import { PageHeader } from "./page-header";
@@ -33,7 +34,7 @@ import { LoadFailed, recentIcon } from "./recent-item";
 import { ZeroState } from "./zero-state";
 
 /** 搜索首页按模型配置和用户选择展示输入框。池范围只用于首轮搜索。
- * 搜索框下方按需展示待办、进行中的寻访清单和最近搜索；首次使用 AI 搜索时提供可填入的示例。
+ * 搜索框下方按需展示待办提醒、进行中的寻访项目卡片和最近搜索记录；首次使用 AI 搜索时提供可填入的示例。
  */
 export function HomeScreen({
 	understanding,
@@ -89,89 +90,99 @@ export function HomeScreen({
 							className="flex flex-wrap items-center gap-2"
 						>
 							{todos.follow > 0 && (
-								<Link
-									className="inline-flex items-center gap-2 rounded-lg border border-border-secondary bg-container px-3 py-1.5 text-fg text-sm transition-colors hover:bg-fill-tertiary"
-									search={{
-										all: true,
-										mine: true,
-										follow: "due",
-										page: undefined,
-										poolId: undefined,
-										tab: undefined,
-										q: "",
-									}}
-									to="/pools"
+								<Block
+									align="center"
+									clickable
+									gap={8}
+									horizontal
+									paddingBlock={8}
+									paddingInline={12}
+									variant="outlined"
 								>
 									<Icon
 										className="text-warning"
 										icon={CalendarClockIcon}
 										size={14}
 									/>
-									<span>待跟进</span>
-									<span className="font-medium tabular-nums">
-										{todos.follow} 人
-									</span>
+									<BlockLink
+										className="inline-flex items-center gap-2 text-fg text-sm"
+										render={
+											<Link
+												search={poolSearch({
+													all: true,
+													mine: true,
+													follow: "due",
+												})}
+												to="/pools"
+											/>
+										}
+									>
+										<span>待跟进</span>
+										<span className="font-medium tabular-nums">
+											{todos.follow} 人
+										</span>
+									</BlockLink>
 									<Icon
 										className="text-fg-tertiary"
 										icon={ChevronRightIcon}
 										size={14}
 									/>
-								</Link>
+								</Block>
 							)}
 							{todos.imports > 0 && (
-								<Link
-									className="inline-flex items-center gap-2 rounded-lg border border-border-secondary bg-container px-3 py-1.5 text-fg text-sm transition-colors hover:bg-fill-tertiary"
-									search={{
-										all: true,
-										pendingOnly: true,
-										tab: "imports",
-										page: undefined,
-										poolId: undefined,
-										q: "",
-									}}
-									to="/pools"
+								<Block
+									align="center"
+									clickable
+									gap={8}
+									horizontal
+									paddingBlock={8}
+									paddingInline={12}
+									variant="outlined"
 								>
 									<Icon className="text-info" icon={FileTextIcon} size={14} />
-									<span>待确认简历</span>
-									<span className="font-medium tabular-nums">
-										{todos.imports} 份
-									</span>
+									<BlockLink
+										className="inline-flex items-center gap-2 text-fg text-sm"
+										render={
+											<Link
+												search={poolSearch({
+													all: true,
+													pendingOnly: true,
+													tab: "imports",
+												})}
+												to="/pools"
+											/>
+										}
+									>
+										<span>待确认简历</span>
+										<span className="font-medium tabular-nums">
+											{todos.imports} 份
+										</span>
+									</BlockLink>
 									<Icon
 										className="text-fg-tertiary"
 										icon={ChevronRightIcon}
 										size={14}
 									/>
-								</Link>
+								</Block>
 							)}
 						</section>
 					)}
+
 					{lists.length > 0 && (
 						<GroupBlock
-							title="进行中的寻访清单"
 							action={
 								<TextLink render={<Link to="/lists" />}>查看全部</TextLink>
 							}
+							title="进行中的寻访清单"
 						>
-							{lists.map((list) => (
-								<GroupBlockItem
-									key={list.id}
-									title={list.name}
-									description={list.description}
-									extra={
-										<ListProgressMeta
-											dueFollow={list.dueFollow}
-											inProgress={list.inProgress}
-											members={list.members}
-										/>
-									}
-									icon={ListIcon}
-									render={
-										<Link to="/lists/$listId" params={{ listId: list.id }} />
-									}
-								/>
-							))}
+							<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+								{lists.map((list) => (
+									<SourcingListCard key={list.id} list={list} />
+								))}
+							</div>
 						</GroupBlock>
 					)}
+
 					{recent === null || recent.total > 0 ? (
 						<RecentBlock className={hideRecent ? "lg:hidden" : undefined} />
 					) : (

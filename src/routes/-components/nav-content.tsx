@@ -4,6 +4,7 @@ import {
 	EllipsisIcon,
 	FolderOpenIcon,
 	ListIcon,
+	SearchIcon,
 	ShieldCheckIcon,
 	SquarePenIcon,
 	TableIcon,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { AppNavHeader } from "#/components/ui/app-layout";
 import { Divider } from "#/components/ui/divider";
+import { Hotkey } from "#/components/ui/hotkey";
 import {
 	NavGroup,
 	NavGroups,
@@ -54,7 +56,17 @@ export function NavContent() {
 			<AppNavHeader toggle={<ToggleNavButton />}>
 				{user && <AccountMenu user={user} />}
 			</AppNavHeader>
-			<div className="mt-px flex flex-col px-1">
+			<div className="mt-px flex flex-col gap-0.5 px-1">
+				{user && control && (
+					<NavItem
+						extra={<Hotkey compact keys="mod+k" variant="borderless" />}
+						icon={SearchIcon}
+						onClick={control.openCommand}
+						render={<button type="button" />}
+					>
+						快速跳转
+					</NavItem>
+				)}
 				<NavItem active={on("/")} icon={SquarePenIcon} render={<Link to="/" />}>
 					新搜索
 				</NavItem>

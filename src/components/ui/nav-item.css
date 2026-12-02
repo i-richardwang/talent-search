@@ -57,6 +57,13 @@
 	font-size: var(--text-base);
 }
 
+.ui-nav-item-extra {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	padding-inline-end: 6px;
+}
+
 /*
  * 行尾的动作平时透明也不接指针，免得点在看不见的按钮上。焦点只按 `:focus-visible` 判断：
  * 菜单关上时焦点回到开关上，按 `:focus-within` 算的话指针离开后动作还一直亮着。

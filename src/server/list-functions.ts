@@ -30,9 +30,14 @@ export const saveList = createServerFn({ method: "POST" })
 	.handler(({ context, data }) => changeList(context.viewer.id, data));
 export const loadListBoard = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.validator(board.extend({ page: z.int().positive() }))
+	.validator(
+		board.extend({
+			page: z.int().positive(),
+			board: z.boolean().optional(),
+		}),
+	)
 	.handler(({ context, data }) =>
-		listBoard(context.viewer.id, data.list, data, data.page),
+		listBoard(context.viewer.id, data.list, data, data.page, data.board),
 	);
 export const exportMembers = createServerFn({ method: "POST" })
 	.middleware([authenticated])

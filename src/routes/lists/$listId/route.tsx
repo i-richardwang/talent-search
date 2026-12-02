@@ -20,6 +20,7 @@ export const Route = createFileRoute("/lists/$listId")({
 			intent: intent.success ? intent.data : undefined,
 			follow: follow.success ? follow.data : undefined,
 			sort: sort.success && sort.data !== "added" ? sort.data : undefined,
+			view: s.view === "board" ? "board" : undefined,
 		};
 	},
 	loaderDeps: ({ search }) => search,
@@ -36,7 +37,11 @@ export const Route = createFileRoute("/lists/$listId")({
 			q: deps.q ?? "",
 		};
 		const board = await loadListBoard({
-			data: { ...filter, page: deps.page ?? 1 },
+			data: {
+				...filter,
+				page: deps.page ?? 1,
+				board: deps.view === "board" ? true : undefined,
+			},
 		});
 		if (!board) throw notFound();
 		return { ...board, external, today };
@@ -57,7 +62,7 @@ function ListPage() {
 	const data = Route.useLoaderData();
 	useLocalDay(data.today, Route.id);
 	return (
-		<ListWorkspace {...data} search={Route.useSearch()}>
+		<ListWorkspace {...data} key={data.list.id} search={Route.useSearch()}>
 			<Outlet />
 		</ListWorkspace>
 	);

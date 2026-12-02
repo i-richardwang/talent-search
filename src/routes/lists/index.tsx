@@ -1,9 +1,11 @@
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { ListIcon } from "lucide-react";
-import { ListProgressMeta } from "#/components/candidate-status";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { ListIcon, SearchXIcon } from "lucide-react";
+import { useMemo, useState } from "react";
 import { ListEditor } from "#/components/sourcing-list-actions";
+import { SourcingListCard } from "#/components/sourcing-list-card";
+import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
-import { GroupBlock, GroupBlockItem } from "#/components/ui/group-block";
+import { SearchBar } from "#/components/ui/search-bar";
 import { Tabs } from "#/components/ui/tabs";
 import { localDate } from "#/lib/format";
 import { LIST_STATUS_LABEL, LIST_STATUSES } from "#/lib/sourcing-list";
@@ -21,13 +23,27 @@ export const Route = createFileRoute("/lists/")({
 	},
 	component: Lists,
 });
+
 function Lists() {
 	const { rows, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
 	const { status = "active" } = Route.useSearch();
 	const router = useRouter();
 	const navigate = Route.useNavigate();
-	const visible = rows.filter((r) => r.status === status);
+	const [query, setQuery] = useState("");
+	const scoped = useMemo(
+		() => rows.filter((r) => r.status === status),
+		[rows, status],
+	);
+	const visible = useMemo(() => {
+		const needle = query.trim().toLowerCase();
+		if (!needle) return scoped;
+		return scoped.filter((r) =>
+			`${r.name} ${r.brief ?? ""} ${r.title ?? ""}`
+				.toLowerCase()
+				.includes(needle),
+		);
+	}, [scoped, query]);
 	const counts = {
 		active: rows.filter((r) => r.status === "active").length,
 		archived: rows.filter((r) => r.status === "archived").length,
@@ -47,35 +63,52 @@ function Lists() {
 		>
 			<Tabs
 				activeKey={status}
+				extra={
+					scoped.length > 0 && (
+						<SearchBar
+							aria-label="筛选寻访清单"
+							expandable
+							onChange={setQuery}
+							onSearch={setQuery}
+							placeholder="搜索清单名称或说明"
+							value={query}
+						/>
+					)
+				}
 				items={LIST_STATUSES.map((value) => ({
 					key: value,
 					label: `${LIST_STATUS_LABEL[value]} · ${counts[value]}`,
 				}))}
-				onChange={(v) =>
-					void navigate({ search: v === "archived" ? { status: v } : {} })
-				}
+				onChange={(v) => {
+					setQuery("");
+					void navigate({ search: v === "archived" ? { status: v } : {} });
+				}}
 				variant="square"
 			/>
 			{visible.length ? (
-				<GroupBlock>
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					{visible.map((l) => (
-						<GroupBlockItem
-							icon={ListIcon}
+						<SourcingListCard
 							key={l.id}
-							title={l.name}
-							description={l.brief || (l.root ? l.title : undefined)}
-							extra={
-								<ListProgressMeta
-									active={status === "active"}
-									dueFollow={l.dueFollow}
-									inProgress={l.inProgress}
-									members={l.members}
-								/>
-							}
-							render={<Link to="/lists/$listId" params={{ listId: l.id }} />}
+							list={{
+								id: l.id,
+								name: l.name,
+								description: l.brief || (l.root ? l.title : undefined),
+								members: l.members,
+								inProgress: l.inProgress,
+								dueFollow: l.dueFollow,
+								active: status === "active",
+							}}
 						/>
 					))}
-				</GroupBlock>
+				</div>
+			) : query.trim() ? (
+				<Empty
+					action={<Button onClick={() => setQuery("")}>清除搜索</Button>}
+					icon={SearchXIcon}
+					size="large"
+					title={`没有找到包含「${query.trim()}」的清单`}
+				/>
 			) : (
 				<Empty
 					icon={ListIcon}

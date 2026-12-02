@@ -17,6 +17,7 @@ interface TabsItem {
 export interface TabsProps {
 	activeKey: string;
 	className?: string;
+	extra?: ReactNode;
 	items: TabsItem[];
 	onChange: (key: string) => void;
 	variant?: "square" | "rounded";
@@ -25,6 +26,7 @@ export interface TabsProps {
 export function Tabs({
 	activeKey,
 	className,
+	extra,
 	items,
 	onChange,
 	variant = "square",
@@ -53,6 +55,7 @@ export function Tabs({
 						{item.label}
 					</TabsPrimitive.Tab>
 				))}
+				{extra != null && <div className="ui-tabs-extra">{extra}</div>}
 			</TabsPrimitive.List>
 		</TabsPrimitive.Root>
 	);

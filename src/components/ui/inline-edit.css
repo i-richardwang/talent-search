@@ -1,0 +1,61 @@
+/* 就地编辑原语：对齐标准行高与 4px 间距，复用 Input / TextArea 与全局焦点环。 */
+
+.ui-inline-edit-trigger {
+	cursor: text;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	padding: 4px 8px;
+	margin-inline-start: -8px;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	transition: background-color 120ms var(--ease-out);
+
+	@apply focus-ring;
+}
+
+.ui-inline-edit-trigger:hover {
+	background: var(--color-fill-tertiary);
+}
+
+.ui-inline-edit-icon {
+	flex: none;
+	color: var(--color-fg-tertiary);
+	opacity: 0;
+	transition: opacity 120ms var(--ease-out);
+}
+
+.ui-inline-edit-trigger:hover .ui-inline-edit-icon,
+.ui-inline-edit-trigger:focus-visible .ui-inline-edit-icon {
+	opacity: 1;
+}
+
+.ui-inline-edit-placeholder {
+	color: var(--color-fg-tertiary);
+}
+
+.ui-inline-edit-editor {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+}
+
+.ui-inline-edit-editor-multiline {
+	flex-direction: column;
+	align-items: stretch;
+	width: 100%;
+	gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ui-inline-edit-trigger,
+	.ui-inline-edit-icon {
+		transition: none;
+	}
+}

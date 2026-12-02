@@ -63,6 +63,12 @@
 @import "./components/ui/app-layout.css" layer(components);
 @import "./components/ui/nav-item.css" layer(components);
 @import "./components/ui/chat-input.css" layer(components);
+@import "./components/ui/toggle-group.css" layer(components);
+@import "./components/ui/floating-panel.css" layer(components);
+@import "./components/ui/inline-edit.css" layer(components);
+@import "./components/ui/tree.css" layer(components);
+@import "./components/ui/command-menu.css" layer(components);
+@import "./components/ui/kanban.css" layer(components);
 
 /* 工具类按 Vite 的 root 自动扫描；设计系统的 root 在 `scripts/design-system`，
    组件文件里的类要显式扫进来。 */

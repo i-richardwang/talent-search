@@ -27,6 +27,16 @@ export function SourcingListsPage() {
 						title: "清单与成员",
 						children: (
 							<ListWorkspace
+								funnel={{
+									total: Number(sampleMember.personId in list.notes),
+									internal: 0,
+									external: Number(sampleMember.personId in list.notes),
+									dueFollow: 0,
+									byIntent:
+										sampleMember.personId in list.notes
+											? { [sampleMember.intent]: 1 }
+											: {},
+								}}
 								list={list}
 								table={{
 									rows: sampleMember.personId in list.notes ? [member] : [],

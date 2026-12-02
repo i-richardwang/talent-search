@@ -316,11 +316,20 @@ function readMembers(
 			).rows,
 	};
 }
+type ListFunnel = {
+	total: number;
+	internal: number;
+	external: number;
+	dueFollow: number;
+	byIntent: Record<string, number>;
+};
+
 export function listBoard(
 	user: string,
 	list: string,
 	filter: MemberFilter,
 	page: number,
+	boardView = false,
 ) {
 	return withReadSnapshot({ account: user }, async (c) => {
 		const [header] = await readLists(c, user, {
@@ -328,10 +337,57 @@ export function listBoard(
 			today: filter.today,
 		});
 		if (!header) return null;
+		const [funnelResult, intentResult] = await Promise.all([
+			c.query<{
+				total: number;
+				internal: number;
+				external: number;
+				dueFollow: number;
+			}>(
+				`select
+ count(*)::int as total,
+ count(*) filter (where p.talent_type = '在职员工')::int as internal,
+ count(*) filter (where p.talent_type = '外部候选人')::int as external,
+ count(*) filter (where p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($3::date, current_date))::int as "dueFollow"
+ from sourcing_list_member m
+ join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
+ where l.owner_id = $1 and l.id = $2`,
+				[user, list, filter.today ?? null],
+			),
+			c.query<{ intent: string; n: number }>(
+				`select p.touch_intent as intent, count(*)::int as n
+ from sourcing_list_member m
+ join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
+ where l.owner_id = $1 and l.id = $2 and p.touch_intent <> ''
+ group by p.touch_intent`,
+				[user, list],
+			),
+		]);
+		const fRow = funnelResult.rows[0] ?? {
+			total: 0,
+			internal: 0,
+			external: 0,
+			dueFollow: 0,
+		};
+		const byIntent: Record<string, number> = {};
+		for (const row of intentResult.rows) byIntent[row.intent] = row.n;
+		const funnel: ListFunnel = { ...fRow, byIntent };
+
 		const query = readMembers(c, user, list, filter);
 		const n = await query.count();
-		const at = pageAt(n, page);
-		return { list: header, table: tablePage(await query.rows(at), n, at) };
+		const at = boardView
+			? {
+					page: 1,
+					limit: 200,
+					offset: 0,
+					pages: Math.max(1, Math.ceil(n / 200)),
+				}
+			: pageAt(n, page);
+		return {
+			list: header,
+			funnel,
+			table: tablePage(await query.rows(at), n, at),
+		};
 	});
 }
 export async function listExportRows(

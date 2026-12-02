@@ -209,7 +209,8 @@ test("独立档案左侧展示头像与主履历区，右侧常驻清单和联�
 		</Routed>,
 	);
 	const [reading, sidebar] = html.split("<aside ");
-	assert.deepEqual(tabLabels(html), ["履历", "简历原件 · 1"]);
+	assert.deepEqual(tabLabels(reading ?? ""), ["履历", "简历原件 · 1"]);
+	assert.match(reading ?? "", /履历与原件对照/);
 	assert.match(
 		reading ?? "",
 		new RegExp(`<h1[^>]*>${SAMPLE_EXTERNAL_PERSON.name}</h1>`),

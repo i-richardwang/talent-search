@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { touchIntentColor } from "#/components/person-touches";
+import { Button } from "#/components/ui/button";
 import {
 	DropdownMenuPopup,
 	DropdownMenuPortal,
@@ -8,9 +10,15 @@ import {
 	renderDropdownMenuItems,
 } from "#/components/ui/dropdown-menu";
 import { FilterButton } from "#/components/ui/filter-button";
+import { Input } from "#/components/ui/input";
+import { Popover } from "#/components/ui/popover";
 import { Tag } from "#/components/ui/tag";
-import { TOUCH_INTENTS } from "#/ingestion/touch";
+import { Text } from "#/components/ui/text";
+import { toast } from "#/components/ui/toast";
+import { TOUCH_INTENTS, type Touch, type TouchIntent } from "#/ingestion/touch";
 import type { FollowFilter, IntentFilter } from "#/lib/talent-pool";
+import { cn } from "#/lib/utils";
+import { recordTouch } from "#/server/talent-functions";
 
 export const INTENT_FILTER_OPTIONS: readonly (readonly [
 	IntentFilter | "",
@@ -42,15 +50,170 @@ export function CandidateIntentTag({ intent }: { intent?: string | null }) {
 	);
 }
 
+/** 行内快速更新求职状态与下次跟进日，避免每次微调状态都打开完整弹窗。 */
+export function QuickStatusPopover({
+	personId,
+	intent,
+	nextFollowUpAt,
+	today,
+	canOperate,
+	onSaved,
+	onOpenFullTouch,
+	saveTouch,
+}: {
+	personId: string;
+	intent?: string | null;
+	nextFollowUpAt?: string | null;
+	today: string;
+	canOperate: boolean;
+	onSaved: () => Promise<void> | void;
+	onOpenFullTouch?: () => void;
+	saveTouch?: (person: string, touch: Touch) => Promise<void>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const [followDate, setFollowDate] = useState(nextFollowUpAt ?? "");
+
+	if (!canOperate) return <CandidateIntentTag intent={intent} />;
+
+	async function apply(nextIntent: TouchIntent | null, nextFollow?: string) {
+		setSaving(true);
+		try {
+			const payload: Touch = {
+				touched: today,
+				intent: nextIntent,
+				nextFollowUp: (nextFollow ?? followDate) || null,
+				notes: "",
+			};
+			if (saveTouch) await saveTouch(personId, payload);
+			else await recordTouch({ data: { person: personId, touch: payload } });
+			setOpen(false);
+			toast.success("已更新求职状态");
+			await onSaved();
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "状态更新失败");
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	return (
+		<Popover
+			className="w-60 p-3"
+			content={
+				<fieldset
+					className="m-0 flex flex-col gap-3 border-0 p-0"
+					onClick={(e) => e.stopPropagation()}
+					onKeyDown={(e) => e.stopPropagation()}
+				>
+					<Text size="xs" type="secondary" weight="medium">
+						快速更新求职状态
+					</Text>
+					<div className="flex flex-wrap gap-1.5">
+						{TOUCH_INTENTS.map((item) => {
+							const active = intent === item;
+							return (
+								<button
+									className="focus-ring cursor-pointer rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
+									disabled={saving}
+									key={item}
+									onClick={() => void apply(item)}
+									type="button"
+								>
+									<Tag
+										color={touchIntentColor(item)}
+										size="small"
+										variant={active ? "outlined" : "filled"}
+									>
+										{item}
+									</Tag>
+								</button>
+							);
+						})}
+					</div>
+					<div className="flex flex-col gap-1.5 border-border-secondary border-t pt-2.5">
+						<Text size="xs" type="secondary">
+							下次跟进日（选填）
+						</Text>
+						<div className="flex items-center gap-1.5">
+							<Input
+								className="flex-1"
+								disabled={saving}
+								min={today}
+								onChange={(e) => setFollowDate(e.target.value)}
+								size="small"
+								type="date"
+								value={followDate}
+							/>
+							{followDate && (
+								<Button
+									disabled={saving}
+									onClick={() =>
+										void apply(
+											TOUCH_INTENTS.find((v) => v === intent) ?? null,
+											followDate,
+										)
+									}
+									size="small"
+									type="fill"
+								>
+									保存
+								</Button>
+							)}
+						</div>
+					</div>
+					{onOpenFullTouch && (
+						<div className="border-border-secondary border-t pt-2">
+							<Button
+								block
+								onClick={() => {
+									setOpen(false);
+									onOpenFullTouch();
+								}}
+								size="small"
+								type="text"
+							>
+								填写完整沟通纪要…
+							</Button>
+						</div>
+					)}
+				</fieldset>
+			}
+			onOpenChange={(next) => {
+				if (next) setFollowDate(nextFollowUpAt ?? "");
+				setOpen(next);
+			}}
+			open={open}
+			placement="bottomLeft"
+		>
+			<button
+				aria-label="点击更新求职状态"
+				className="focus-ring inline-flex cursor-pointer items-center rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80"
+				onClick={(e) => e.stopPropagation()}
+				title="点击快速更新状态"
+				type="button"
+			>
+				{intent ? (
+					<CandidateIntentTag intent={intent} />
+				) : (
+					<Tag size="small">未触达</Tag>
+				)}
+			</button>
+		</Popover>
+	);
+}
+
 /** 全站统一的跟进进度双行单元格：首行展示带逾期/今日语义色的下次跟进日，次行展示最近联系日。 */
 export function FollowUpProgress({
 	nextFollowUpAt,
 	lastTouchedAt,
 	today,
+	compact = false,
 }: {
 	nextFollowUpAt?: string | null;
 	lastTouchedAt?: string | null;
 	today: string;
+	compact?: boolean;
 }) {
 	if (!nextFollowUpAt && !lastTouchedAt)
 		return <span className="text-fg-tertiary">—</span>;
@@ -60,13 +223,14 @@ export function FollowUpProgress({
 		<div className="flex flex-col gap-0.5 tabular-nums">
 			{nextFollowUpAt && (
 				<span
-					className={
+					className={cn(
 						overdue
 							? "font-medium text-error"
 							: dueToday
 								? "font-medium text-warning"
-								: "text-fg"
-					}
+								: "text-fg",
+						compact && "text-xs",
+					)}
 				>
 					{nextFollowUpAt}
 					{overdue ? " · 逾期" : dueToday ? " · 今日" : ""}
@@ -78,35 +242,6 @@ export function FollowUpProgress({
 				</span>
 			)}
 		</div>
-	);
-}
-
-/** 清单列表与首页卡片共用的推进热度摘要：待跟进与推进中计数加成员总数。 */
-export function ListProgressMeta({
-	members,
-	inProgress,
-	dueFollow,
-	active = true,
-}: {
-	members: number;
-	inProgress: number;
-	dueFollow: number;
-	active?: boolean;
-}) {
-	return (
-		<span className="inline-flex items-center gap-1.5 tabular-nums">
-			{active && dueFollow > 0 && (
-				<Tag color="warning" size="small">
-					{dueFollow} 待跟进
-				</Tag>
-			)}
-			{active && inProgress > 0 && (
-				<Tag color="info" size="small">
-					{inProgress} 推进中
-				</Tag>
-			)}
-			<span>{members} 人</span>
-		</span>
 	);
 }
 
@@ -122,7 +257,6 @@ export function SelectFilter<T extends string>({
 	options: readonly (readonly [value: T, label: string])[];
 	change: (v: T) => void;
 }) {
-	const allowed = new Set<string>(options.map(([optionValue]) => optionValue));
 	return (
 		<DropdownMenuRoot>
 			<DropdownMenuTrigger>
@@ -142,7 +276,8 @@ export function SelectFilter<T extends string>({
 									label: optionLabel,
 								})),
 								onValueChange: (next) => {
-									if (allowed.has(next)) change(next as T);
+									const matched = options.find(([v]) => v === next);
+									if (matched) change(matched[0]);
 								},
 								closeOnClick: true,
 							},

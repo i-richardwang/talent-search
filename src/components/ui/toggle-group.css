@@ -1,0 +1,83 @@
+/* 双态/单选切换组：outlined 外框分隔或 borderless 紧凑组。 */
+
+.ui-toggle-group {
+	display: inline-flex;
+	align-items: center;
+}
+
+.ui-toggle-group-borderless {
+	gap: 2px;
+}
+
+.ui-toggle-group-outlined {
+	overflow: hidden;
+	border: 1px solid var(--color-border-secondary);
+	border-radius: var(--radius-md);
+}
+
+.ui-toggle-group-item {
+	cursor: pointer;
+	user-select: none;
+	display: inline-flex;
+	flex-shrink: 0;
+	gap: 4px;
+	align-items: center;
+	justify-content: center;
+	border: 0;
+	border-radius: var(--radius-md);
+	font: inherit;
+	font-size: var(--text-xs);
+	line-height: var(--text-xs--line-height);
+	color: var(--color-fg-tertiary);
+	white-space: nowrap;
+	background: transparent;
+	outline: none;
+	transition:
+		background 120ms var(--ease-out),
+		color 120ms var(--ease-out);
+
+	@apply focus-ring;
+}
+
+.ui-toggle-group-item:hover:not([data-disabled]) {
+	color: var(--color-fg-secondary);
+	background: var(--color-fill-secondary);
+}
+
+.ui-toggle-group-item[data-pressed] {
+	color: var(--color-fg);
+	background: var(--color-fill-secondary);
+}
+
+.ui-toggle-group-item[data-pressed]:hover:not([data-disabled]) {
+	background: var(--color-fill);
+}
+
+.ui-toggle-group-item[data-disabled] {
+	cursor: not-allowed;
+	color: var(--color-fg-quaternary);
+}
+
+.ui-toggle-group-item-middle {
+	height: 28px;
+	padding-inline: 8px;
+}
+
+.ui-toggle-group-item-small {
+	height: 24px;
+	padding-inline: 6px;
+}
+
+.ui-toggle-group-item-outlined {
+	border-radius: 0;
+}
+
+.ui-toggle-group-item-outlined + .ui-toggle-group-item-outlined {
+	border-inline-start: 1px solid var(--color-border-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ui-toggle-group-item {
+		transition: none;
+	}
+}

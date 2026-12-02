@@ -106,6 +106,7 @@ export type PoolSummary = {
 	org_path: string | null;
 	created: string;
 	creator: string;
+	members: number;
 };
 
 const followJoin = `left join lateral(select t.author_id,t.next_follow_up_at from person_touch t
@@ -205,9 +206,29 @@ export async function poolBoard(
 		if (!access.rowCount) throw new Error("无权查看此人才池视图");
 		const pools = (
 			await c.query<PoolSummary>(
-				"select p.id,p.name,p.org_path,to_char(p.created_at,'YYYY-MM-DD') as created,coalesce(u.name,'系统') as creator from talent_pool p left join auth_user u on u.id=p.created_by order by p.name",
+				`select p.id,p.name,p.org_path,to_char(p.created_at,'YYYY-MM-DD') as created,coalesce(u.name,'系统') as creator,
+ (select count(*)::int from pool_member m join person_card pc using(person_id) where m.pool_id=p.id) as members
+ from talent_pool p left join auth_user u on u.id=p.created_by order by p.name`,
 			)
 		).rows;
+		const {
+			rows: [countsRow],
+		} = await c.query<{
+			totalMembers: number;
+			dueFollow: number;
+			pendingImports: number;
+		}>(
+			`select
+ (select count(*)::int from person_card p where exists(select from pool_member m where m.person_id=p.person_id)) as "totalMembers",
+ (select count(*)::int from person_card p ${followJoin} cross join (select coalesce($2::date,current_date) as today) calendar where f.author_id=$1 and ${due}) as "dueFollow",
+ (select count(*)::int from resume_import where status in ('review','failed')) as "pendingImports"`,
+			[user, query.today ?? null],
+		);
+		const counts = countsRow ?? {
+			totalMembers: 0,
+			dueFollow: 0,
+			pendingImports: 0,
+		};
 		const poolId = query.all
 			? null
 			: (selectTalentPool(pools, query.pool)?.id ?? null);
@@ -262,6 +283,7 @@ export async function poolBoard(
 				[...args, at.limit, at.offset],
 			);
 			return {
+				counts,
 				pools,
 				q,
 				selected: poolId,
@@ -293,6 +315,7 @@ export async function poolBoard(
 			)
 		).rows;
 		return {
+			counts,
 			pools,
 			q,
 			selected: poolId,

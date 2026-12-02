@@ -1,0 +1,112 @@
+/* 树形层级列表：SVG 弯肘参考线、Base UI Collapsible 平滑展开、24px 旋转箭头与完整键盘漫游。 */
+
+.ui-tree {
+	display: flex;
+	flex-direction: column;
+	user-select: none;
+	outline: none;
+}
+
+.ui-tree-row {
+	position: relative;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	border-radius: var(--radius-md);
+	color: var(--color-fg);
+	outline: none;
+	transition: background-color 120ms var(--ease-out);
+
+	@apply focus-ring;
+}
+
+.ui-tree-row:hover {
+	background: var(--color-fill-tertiary);
+}
+
+.ui-tree-row[aria-selected="true"] {
+	background: var(--color-fill-secondary);
+}
+
+.ui-tree-guide {
+	pointer-events: none;
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-start: 0;
+	height: 100%;
+	overflow: visible;
+}
+
+.ui-tree-guide path {
+	fill: none;
+	stroke: var(--color-border-secondary);
+	stroke-width: 1;
+	stroke-linecap: round;
+}
+
+.ui-tree-switcher {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-sm);
+	background: none;
+	color: var(--color-fg-secondary);
+	cursor: pointer;
+	transition:
+		background-color 120ms var(--ease-out),
+		color 120ms var(--ease-out);
+}
+
+.ui-tree-switcher:hover {
+	background: var(--color-fill-secondary);
+	color: var(--color-fg);
+}
+
+.ui-tree-switcher svg {
+	transition: transform 200ms var(--ease-out);
+}
+
+.ui-tree-row[aria-expanded="true"] > .ui-tree-switcher svg {
+	transform: rotate(90deg);
+}
+
+.ui-tree-switcher-leaf {
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.ui-tree-label {
+	display: inline-flex;
+	flex: 1;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	padding-block: 2px;
+	padding-inline: 8px;
+	overflow: hidden;
+	font-size: var(--text-sm);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ui-tree-extra {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding-inline-end: 8px;
+	font-size: var(--text-xs);
+	color: var(--color-fg-tertiary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ui-tree-row,
+	.ui-tree-switcher,
+	.ui-tree-switcher svg {
+		transition: none;
+	}
+}

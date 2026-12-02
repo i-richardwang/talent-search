@@ -5,12 +5,16 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import {
+	CalendarClockIcon,
 	ChevronDownIcon,
 	CircleAlertIcon,
+	CircleCheckIcon,
 	FileUpIcon,
 	FolderInputIcon,
 	FolderOpenIcon,
 	ListPlusIcon,
+	LoaderCircleIcon,
+	PlusIcon,
 	RotateCwIcon,
 	SearchXIcon,
 	Settings2Icon,
@@ -19,18 +23,20 @@ import {
 	XIcon,
 } from "lucide-react";
 import {
+	type DragEvent,
 	type ReactNode,
 	useEffect,
 	useEffectEvent,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { AddToPool } from "#/components/add-to-pool";
 import {
-	CandidateIntentTag,
 	FOLLOW_FILTER_OPTIONS,
 	FollowUpProgress,
 	INTENT_FILTER_OPTIONS,
+	QuickStatusPopover,
 	SelectFilter,
 } from "#/components/candidate-status";
 import { TouchForm } from "#/components/person-touches";
@@ -38,9 +44,11 @@ import { usePoolPermissions } from "#/components/pool-permissions";
 import { ResumeUpload } from "#/components/resume-upload";
 import { CollectToList } from "#/components/sourcing-list-actions";
 import { ActionIcon } from "#/components/ui/action-icon";
-import { Alert } from "#/components/ui/alert";
+import { NavHeader, NavHeaderTitle } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
+import { Divider } from "#/components/ui/divider";
+import { DraggablePanel } from "#/components/ui/draggable-panel";
 import {
 	DropdownMenuPopup,
 	DropdownMenuPortal,
@@ -51,8 +59,12 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { Empty } from "#/components/ui/empty";
 import { FilterPills } from "#/components/ui/filter-pills";
+import { FloatingPanel } from "#/components/ui/floating-panel";
 import { Icon } from "#/components/ui/icon";
 import { Modal, ModalBody } from "#/components/ui/modal";
+import { NavItem } from "#/components/ui/nav-item";
+import { Progress } from "#/components/ui/progress";
+import { ScrollArea } from "#/components/ui/scroll-area";
 import { SearchBar } from "#/components/ui/search-bar";
 import {
 	Table,
@@ -62,7 +74,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { Tabs } from "#/components/ui/tabs";
 import { Tag, type TagColor } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { TextLink } from "#/components/ui/text-link";
@@ -78,27 +89,22 @@ import type { Touch } from "#/ingestion/touch";
 import { dots, localDate } from "#/lib/format";
 import { type OrgNode, orgLabel } from "#/lib/org";
 import { selectTalentPool } from "#/lib/talent-pool";
-import {
-	AdminPage,
-	ListSurface,
-	useSearchDraft,
-} from "#/routes/-components/admin-page";
+import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
+import { PageHeader } from "#/routes/-components/page-header";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import { poll } from "#/routes/-lib/poll";
-import type { loadPoolBoard, reviewResume } from "#/server/talent-functions";
+import { useStoredWidth } from "#/routes/-lib/stored";
+import type { loadPoolBoard } from "#/server/talent-functions";
 import type { PoolSummary } from "#/server/talent-pools";
 import { PoolSettings } from "./-pool-settings";
-import { ResumeReview } from "./-resume-review";
 import { poolSearch } from "./-search";
 
 type Board = Awaited<ReturnType<typeof loadPoolBoard>>;
-export type ReviewPayload = Awaited<ReturnType<typeof reviewResume>>;
 
 /** 人才池页面的全部读写动作，由路由接线，设计系统可传样例桩实现完整交互。 */
 export type PoolActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
 	recordTouch: (person: string, touch: Touch) => Promise<void>;
-	review: (id: string) => Promise<ReviewPayload>;
 	decide: (id: string, choice: Decision | "retry") => Promise<void>;
 	upload: (poolId: string, file: File, touch: Touch | null) => Promise<void>;
 	savePool: (input: {
@@ -125,6 +131,14 @@ const OWNER_FILTER_OPTIONS = [
 	{ value: "mine", label: "我跟进的" },
 ] as const;
 
+const IMPORT_FILTER_OPTIONS = [
+	{ value: "all", label: "全部导入" },
+	{ value: "pending", label: "待确认" },
+] as const;
+
+const MAX_PDF_BYTES = 20 * 1024 * 1024;
+const POOL_NAV_BOUNDS = { fallback: 204, max: 280, min: 184 } as const;
+
 function reviewable(status: string) {
 	return status === "review" || status === "failed";
 }
@@ -133,14 +147,19 @@ function showError(error: unknown) {
 	toast.error(error instanceof Error ? error.message : "操作未完成");
 }
 
-type ReviewTask = { id: string; filename: string; message: string };
-
 type PoolDialog =
 	| { kind: "contact"; person: string; name: string }
 	| { kind: "upload"; pool: PoolSummary }
-	| { kind: "settings"; pool: PoolSummary | undefined }
-	| { kind: "loadingReview"; task: ReviewTask }
-	| { kind: "review"; task: ReviewTask; value: ReviewPayload };
+	| { kind: "settings"; pool: PoolSummary | undefined };
+
+type UploadQueueItem = {
+	id: string;
+	name: string;
+	poolId: string;
+	poolName: string;
+	status: "uploading" | "done" | "error";
+	error?: string;
+};
 
 export function PoolBoard({
 	board,
@@ -161,7 +180,7 @@ export function PoolBoard({
 	const { operate } = usePoolPermissions();
 	const router = useRouter();
 	const navigate = useNavigate({ from: "/pools" });
-	const { list, q } = board;
+	const { counts, list, q } = board;
 	const currentDay = today ?? localDate(new Date());
 	const selected = board.pools.find((pool) => pool.id === board.selected);
 	const activePool = target?.all
@@ -174,6 +193,11 @@ export function PoolBoard({
 	const page = target ? (target.page ?? 1) : list.table.page;
 	const query = target?.q ?? q;
 	const { mine, intent, follow, sort, pendingOnly } = target ?? {};
+	const isDueView =
+		activeTab === "members" && Boolean(mine && follow === "due");
+	const isAllMembersView = activeTab === "members" && !activePool && !isDueView;
+	const isImportsView = activeTab === "imports";
+
 	const [needle, setNeedle] = useSearchDraft(
 		query,
 		`${poolId ?? ""}:${activeTab}`,
@@ -181,7 +205,7 @@ export function PoolBoard({
 	const empty = list.table.rows.length === 0;
 	const filtered = Boolean(q || mine || intent || follow || pendingOnly);
 	const uploadInHeader = board.pools.length > 0 && (!empty || filtered);
-	// 每次切换列表都开始新的选择，返回相同筛选时也一样。
+
 	const scope = useMemo(
 		() => ({
 			poolId,
@@ -213,6 +237,16 @@ export function PoolBoard({
 	const picked = candidates.filter((id) => selectedIds.includes(id));
 	const select = (ids: string[]) => setSelection({ scope, ids });
 	const [dialog, setDialog] = useState<PoolDialog | null>(null);
+	const [navWidth, setNavWidth] = useStoredWidth(
+		"pool-nav-width",
+		POOL_NAV_BOUNDS,
+	);
+
+	// 整页拖拽上传与右下角非阻塞上传队列
+	const dragDepth = useRef(0);
+	const [draggingFile, setDraggingFile] = useState(false);
+	const [uploadQueue, setUploadQueue] = useState<UploadQueueItem[]>([]);
+	const [queueCollapsed, setQueueCollapsed] = useState(false);
 
 	function search(
 		pool: string | undefined,
@@ -229,7 +263,7 @@ export function PoolBoard({
 						follow,
 						sort,
 					}),
-			all: pool ? undefined : target?.all,
+			all: pool ? undefined : true,
 			page,
 			poolId: pool,
 			q: term,
@@ -248,36 +282,106 @@ export function PoolBoard({
 		});
 	}, [importing, pending]);
 
-	async function openReview(task: ReviewTask) {
-		const request = { kind: "loadingReview", task } as const;
-		const location = router.state.location.href;
-		setDialog(request);
-		try {
-			const value = await actions.review(task.id);
-			const stillHere = router.state.location.href === location;
-			setDialog((current) =>
-				current === request
-					? stillHere
-						? { kind: "review", task, value }
-						: null
-					: current,
-			);
-		} catch (error) {
-			setDialog((current) => (current === request ? null : current));
-			showError(error);
+	async function enqueueDroppedFiles(rawFiles: File[]) {
+		const targetPool = activePool ?? board.pools[0];
+		if (!targetPool || !operate) return;
+		const pdfs = rawFiles.filter(
+			(file) =>
+				file.type === "application/pdf" ||
+				file.name.toLowerCase().endsWith(".pdf"),
+		);
+		if (!pdfs.length) {
+			toast.error("请拖入 PDF 格式的简历文件");
+			return;
+		}
+		const batch: UploadQueueItem[] = pdfs.map((file) => ({
+			id: crypto.randomUUID(),
+			name: file.name,
+			poolId: targetPool.id,
+			poolName: targetPool.name,
+			status: file.size > MAX_PDF_BYTES ? "error" : "uploading",
+			error: file.size > MAX_PDF_BYTES ? "超过 20 MB 限制" : undefined,
+		}));
+		setUploadQueue((prev) => [...batch, ...prev]);
+		setQueueCollapsed(false);
+
+		let succeeded = 0;
+		for (let i = 0; i < pdfs.length; i++) {
+			const file = pdfs[i];
+			const entry = batch[i];
+			if (!file || !entry || entry.status === "error") continue;
+			try {
+				await actions.upload(targetPool.id, file, null);
+				succeeded++;
+				setUploadQueue((prev) =>
+					prev.map((item) =>
+						item.id === entry.id ? { ...item, status: "done" } : item,
+					),
+				);
+			} catch (error) {
+				setUploadQueue((prev) =>
+					prev.map((item) =>
+						item.id === entry.id
+							? {
+									...item,
+									status: "error",
+									error: error instanceof Error ? error.message : "上传失败",
+								}
+							: item,
+					),
+				);
+			}
+		}
+		if (succeeded > 0) {
+			toast.success(`${succeeded} 份简历已提交解析`);
+			await actions.refresh();
 		}
 	}
 
-	async function showImports(poolId: string) {
+	function handleDragEnter(e: DragEvent<HTMLElement>) {
+		if (!operate || !board.pools.length) return;
+		if (!e.dataTransfer.types.includes("Files")) return;
+		e.preventDefault();
+		dragDepth.current += 1;
+		setDraggingFile(true);
+	}
+
+	function handleDragOver(e: DragEvent<HTMLElement>) {
+		if (!operate || !board.pools.length) return;
+		if (!e.dataTransfer.types.includes("Files")) return;
+		e.preventDefault();
+		e.dataTransfer.dropEffect = "copy";
+	}
+
+	function handleDragLeave(e: DragEvent<HTMLElement>) {
+		if (!operate || !board.pools.length) return;
+		e.preventDefault();
+		dragDepth.current = Math.max(0, dragDepth.current - 1);
+		if (dragDepth.current === 0) setDraggingFile(false);
+	}
+
+	function handleDrop(e: DragEvent<HTMLElement>) {
+		if (!operate || !board.pools.length) return;
+		e.preventDefault();
+		dragDepth.current = 0;
+		setDraggingFile(false);
+		const dropped = Array.from(e.dataTransfer.files);
+		if (dropped.length) void enqueueDroppedFiles(dropped);
+	}
+
+	async function showImports(targetPoolId: string) {
 		const alreadyShowingImports =
-			board.selected === poolId &&
+			board.selected === targetPoolId &&
 			list.tab === "imports" &&
 			list.table.page === 1 &&
 			!pendingOnly &&
 			!q;
 		try {
 			if (alreadyShowingImports) await actions.refresh();
-			else await navigate({ search: poolSearch({ poolId, tab: "imports" }) });
+			else
+				await navigate({
+					search: poolSearch({ poolId: targetPoolId, tab: "imports" }),
+				});
 		} catch (error) {
 			showError(error);
 		}
@@ -286,14 +390,27 @@ export function PoolBoard({
 	function filter(next: Record<string, unknown>) {
 		void navigate({ search: poolSearch({ ...target, ...next, page: 1 }) });
 	}
+
 	function openUpload() {
 		const pool = selected ?? board.pools[0];
 		if (pool) setDialog({ kind: "upload", pool });
 	}
 
-	const poolSelector = (
-		<div className="flex min-w-0 items-center">
-			<h1 className="sr-only">外部人才池</h1>
+	const viewTitle = isImportsView
+		? activePool
+			? `${activePool.name} · 导入与确认`
+			: "导入与确认"
+		: isDueView
+			? "待我跟进"
+			: (activePool?.name ?? "全部外部候选人");
+
+	const uploadingCount = uploadQueue.filter(
+		(item) => item.status === "uploading",
+	).length;
+	const doneCount = uploadQueue.filter((item) => item.status === "done").length;
+
+	const mobileSwitcher = (
+		<div className="flex min-w-0 items-center md:hidden">
 			<DropdownMenuRoot>
 				<DropdownMenuTrigger>
 					<Button
@@ -302,9 +419,7 @@ export function PoolBoard({
 						icon={FolderOpenIcon}
 						type="text"
 					>
-						<span className="truncate">
-							{activePool?.name ?? (target?.all ? "全部人才池" : "选择人才池")}
-						</span>
+						<span className="truncate">{viewTitle}</span>
 						<Icon
 							className="text-fg-tertiary"
 							icon={ChevronDownIcon}
@@ -317,27 +432,46 @@ export function PoolBoard({
 						<DropdownMenuPopup className="max-w-80">
 							{renderDropdownMenuItems([
 								{
-									closeOnClick: true,
-									onValueChange: (id) =>
+									key: "all-members",
+									label: `全部外部候选人 (${counts.totalMembers})`,
+									onClick: () =>
 										void navigate({
-											search: {
-												...search(id || undefined, activeTab, 1, ""),
-												all: id ? undefined : true,
-											},
+											search: poolSearch({ all: true, tab: "members" }),
 										}),
-									options: [
-										{ label: "全部人才池", value: "" },
-										...board.pools.map((p) => ({
-											desc: p.org_path
-												? orgLabel(p.org_path)
-												: "所有已开通人才池的账号",
-											label: p.name,
-											value: p.id,
-										})),
-									],
-									type: "radio",
-									value: activePool?.id ?? "",
 								},
+								...(operate
+									? [
+											{
+												key: "due-follow",
+												label: `待我跟进 (${counts.dueFollow})`,
+												onClick: () =>
+													void navigate({
+														search: poolSearch({
+															all: true,
+															mine: true,
+															follow: "due",
+														}),
+													}),
+											},
+											{
+												key: "imports",
+												label: `导入与确认 (${counts.pendingImports})`,
+												onClick: () =>
+													void navigate({
+														search: poolSearch({ all: true, tab: "imports" }),
+													}),
+											},
+										]
+									: []),
+								{ type: "divider" },
+								...board.pools.map((p) => ({
+									key: p.id,
+									label: `${p.name} (${p.members})`,
+									onClick: () =>
+										void navigate({
+											search: poolSearch({ poolId: p.id, tab: "members" }),
+										}),
+								})),
 							])}
 						</DropdownMenuPopup>
 					</DropdownMenuPositioner>
@@ -346,9 +480,18 @@ export function PoolBoard({
 		</div>
 	);
 
+	const desktopHeading = (
+		<div className="hidden min-w-0 items-center gap-2 md:flex">
+			<h1 className="truncate font-semibold text-base text-fg">{viewTitle}</h1>
+			{activePool?.org_path && (
+				<Tag size="small">{orgLabel(activePool.org_path)}</Tag>
+			)}
+		</div>
+	);
+
 	const headerRight = (
 		<div className="flex items-center gap-2">
-			{selected && (
+			{selected && !isImportsView && (
 				<Button
 					render={<Link search={{ pool: selected.name }} to="/" />}
 					type="fill"
@@ -380,506 +523,784 @@ export function PoolBoard({
 	);
 
 	return (
-		<AdminPage leadingAction={poolSelector} right={headerRight} title={null}>
-			<div className="flex flex-col gap-4">
-				{operate && (
-					<Tabs
-						activeKey={activeTab}
-						items={[
-							{ key: "members", label: "池内候选人" },
-							{ key: "imports", label: "我的导入记录" },
-						]}
-						onChange={(tab) =>
-							void navigate({
-								search: search(
-									activePool?.id,
-									tab === "imports" ? "imports" : "members",
-									1,
-									"",
-								),
-							})
-						}
-						variant="square"
-					/>
-				)}
-
-				<div className="flex flex-wrap items-center gap-2">
-					{activeTab === "members" ? (
-						<>
-							{operate && (
-								<>
-									<FilterPills
-										aria-label="跟进归属"
-										onChange={(v) =>
-											filter({ mine: v === "mine" ? true : undefined })
-										}
-										options={OWNER_FILTER_OPTIONS}
-										value={mine ? "mine" : "all"}
-									/>
-									<span
-										aria-hidden
-										className="h-3.5 w-px bg-border-secondary"
-									/>
-								</>
-							)}
-							<SelectFilter
-								label="求职状态"
-								value={intent ?? ""}
-								options={INTENT_FILTER_OPTIONS}
-								change={(v) => filter({ intent: v })}
-							/>
-							<SelectFilter
-								label="跟进日期"
-								value={follow ?? ""}
-								options={FOLLOW_FILTER_OPTIONS}
-								change={(v) => filter({ follow: v })}
-							/>
-							<div className="ms-auto flex items-center gap-1.5">
-								<SearchBar
-									aria-label="搜索姓名、公司、岗位或备注"
-									disabled={!activePool && !target?.all}
-									expandable
-									loading={pending}
-									onChange={setNeedle}
-									onSearch={(term) =>
-										void navigate({
-											search: search(activePool?.id, activeTab, 1, term),
-										})
-									}
-									placeholder="姓名、公司或备注"
-									value={needle}
-								/>
-								<SelectFilter
-									label="排序"
-									value={sort ?? "follow"}
-									options={[
-										["follow", "跟进日从早到晚"],
-										["recent", "联系日从新到旧"],
-										["name", "姓名"],
-									]}
-									change={(v) => filter({ sort: v })}
-								/>
-							</div>
-						</>
-					) : (
-						<SearchBar
-							aria-label="搜索文件名或状态说明"
-							className="w-64 max-w-full"
-							disabled={!activePool && !target?.all}
-							loading={pending}
-							onChange={setNeedle}
-							onSearch={(term) =>
-								void navigate({
-									search: search(activePool?.id, activeTab, 1, term),
-								})
-							}
-							placeholder="搜索文件名或状态"
-							value={needle}
-						/>
-					)}
-				</div>
-				{((activeTab === "members" && mine && follow === "due") ||
-					(activeTab === "imports" && pendingOnly)) && (
-					<Alert
-						role="status"
-						title={
-							activeTab === "members"
-								? "仅显示由我跟进、今日到期或已逾期的候选人。"
-								: "仅显示我的待确认简历。"
-						}
-						action={
-							<Button
-								size="small"
-								onClick={() =>
-									navigate({
-										search: poolSearch({
-											all: target?.all,
-											poolId: selected?.id,
-											tab: activeTab,
-										}),
-									})
-								}
-							>
-								查看全部
-							</Button>
-						}
-					/>
-				)}
-			</div>
-
-			<ListSurface busy={pending}>
-				{empty ? (
-					!board.pools.length ? (
-						<Empty
-							description="请联系管理员配置人才池或数据范围。"
-							icon={FolderOpenIcon}
-							size="large"
-							title="暂无可访问的人才池"
-						/>
-					) : filtered ? (
-						<Empty
-							action={
-								<Button
-									disabled={pending}
+		<section
+			aria-label="外部人才池工作区"
+			className="relative flex min-h-0 flex-1 overflow-hidden bg-container"
+			onDragEnter={handleDragEnter}
+			onDragLeave={handleDragLeave}
+			onDragOver={handleDragOver}
+			onDrop={handleDrop}
+		>
+			{/* 左侧可拖拽人才池目录子栏：复用 DraggablePanel 与 NavHeader 与主外壳对齐 */}
+			<div className="hidden h-full shrink-0 md:flex">
+				<DraggablePanel
+					aria-label="人才池目录"
+					className="h-full bg-container-secondary"
+					classNames={{ content: "overflow-hidden" }}
+					defaultSize={POOL_NAV_BOUNDS.fallback}
+					expand
+					maxWidth={POOL_NAV_BOUNDS.max}
+					minWidth={POOL_NAV_BOUNDS.min}
+					onSizeChange={setNavWidth}
+					placement="left"
+					showHandleWideArea={false}
+					size={navWidth}
+				>
+					<NavHeader
+						left={<NavHeaderTitle as="h2">外部人才池</NavHeaderTitle>}
+						right={
+							user?.admin && (
+								<ActionIcon
+									icon={PlusIcon}
 									onClick={() =>
-										void navigate({
-											search: poolSearch({
-												poolId: selected?.id,
-												all: target?.all,
-												tab: list.tab,
-											}),
-										})
+										setDialog({ kind: "settings", pool: undefined })
 									}
-								>
-									{q ? "清除搜索" : "清除筛选"}
-								</Button>
-							}
-							icon={SearchXIcon}
-							size="large"
-							title={
-								list.tab === "members"
-									? "没有匹配的候选人"
-									: "没有匹配的导入记录"
-							}
-						/>
-					) : (
-						<Empty
-							action={
-								operate && (
-									<Button
-										disabled={pending}
-										icon={UploadIcon}
-										onClick={openUpload}
-										type="primary"
-									>
-										上传简历
-									</Button>
-								)
-							}
-							description={
-								list.tab === "members"
-									? operate
-										? "外部人才池用于长期沉淀外部候选人简历与跟进记录。支持批量上传 PDF 简历，解析后自动去重入池。"
-										: "外部人才池用于长期沉淀外部候选人简历与跟进记录。"
-									: "你上传到当前人才池的简历解析进度和待确认任务会显示在这里。"
-							}
-							icon={list.tab === "members" ? UsersIcon : FileUpIcon}
-							size="large"
-							title={
-								list.tab === "members" ? "池内还没有候选人" : "还没有导入记录"
-							}
-						/>
-					)
-				) : (
-					<Table
-						inert={pending}
-						aria-label={list.tab === "members" ? "池内候选人" : "我的导入记录"}
-						footer={
-							list.table.pages > 1 && (
-								<TablePager
-									linkTo={(page, state) => (
-										<TablePageLink
-											{...state}
-											search={search(selected?.id, list.tab, page)}
-											to="/pools"
-										/>
-									)}
-									pending={pending}
-									table={list.table}
-									units={
-										list.tab === "members"
-											? { row: "位", total: "人" }
-											: { row: "条", total: "条" }
-									}
+									size="header"
+									title="新建人才池"
 								/>
 							)
 						}
-						narrow="cards"
+					/>
+					<ScrollArea
+						className="min-h-0 flex-1"
+						contentClassName="flex flex-col gap-0.5 px-2 pb-2"
+						scrollFade
 					>
-						{list.tab === "members" ? (
+						<NavItem
+							active={isAllMembersView}
+							extra={
+								<span className="text-fg-tertiary text-xs tabular-nums">
+									{counts.totalMembers}
+								</span>
+							}
+							icon={UsersIcon}
+							onClick={() =>
+								void navigate({
+									search: poolSearch({ all: true, tab: "members" }),
+								})
+							}
+							render={<button type="button" />}
+						>
+							全部候选人
+						</NavItem>
+						{operate && (
 							<>
-								<TableHeader>
-									<TableRow>
-										<TableHead className="w-10">
-											<Checkbox
-												aria-label="选择本页外部候选人"
-												disabled={!candidates.length}
-												checked={
-													picked.length > 0 &&
-													picked.length === candidates.length
-												}
-												indeterminate={
-													picked.length > 0 && picked.length < candidates.length
-												}
-												onChange={(checked) =>
-													select(checked ? candidates : [])
-												}
-											/>
-										</TableHead>
-										<TableHead className="w-[32%]">候选人</TableHead>
-										<TableHead>求职状态</TableHead>
-										<TableHead>跟进进度</TableHead>
-										<TableHead className="w-[34%]">联系备注</TableHead>
-										{operate && <TableHead />}
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{list.table.rows.map((m) => {
-										const detail = {
-											to: "/pools/$personId",
-											resetScroll: false,
-											params: { personId: m.personId },
-											search: search(selected?.id, list.tab, list.table.page),
-										} as const;
-										const role = dots(m.company, m.title);
-										return (
-											<TableRow
-												key={m.personId}
-												data-state={
-													picked.includes(m.personId) ? "selected" : undefined
-												}
-												onActivate={() => void router.navigate(detail)}
-											>
-												<TableCell cellLabel="选择">
-													{m.talentType === "外部候选人" && (
-														<Checkbox
-															aria-label={`选择${m.name}`}
-															checked={picked.includes(m.personId)}
-															onChange={(checked) =>
-																select(
-																	checked
-																		? [...picked, m.personId]
-																		: picked.filter((id) => id !== m.personId),
-																)
-															}
-														/>
-													)}
-												</TableCell>
-												<TableCell cellSlot="title" className="min-w-44">
-													<div className="flex flex-col gap-0.5">
-														<TextLink
-															render={<Link {...detail} preload={false} />}
-															tabIndex={-1}
-														>
-															{m.name}
-														</TextLink>
-														{role && (
-															<span className="truncate text-fg-secondary text-xs">
-																{role}
-															</span>
-														)}
-													</div>
-												</TableCell>
-												<TableCell
-													cellLabel="求职状态"
-													className="whitespace-nowrap"
-												>
-													<CandidateIntentTag intent={m.touchIntent} />
-												</TableCell>
-												<TableCell
-													cellLabel="跟进进度"
-													className="whitespace-nowrap"
-												>
-													<FollowUpProgress
-														lastTouchedAt={m.lastTouchedAt}
-														nextFollowUpAt={m.nextFollowUpAt}
-														today={currentDay}
-													/>
-												</TableCell>
-												<TableCell
-													cellLabel="联系备注"
-													className="text-fg-secondary"
-													title={m.latestNotes || undefined}
-												>
-													<span className="block max-w-48 truncate sm:max-w-72">
-														{m.latestNotes || "—"}
-													</span>
-												</TableCell>
-												{operate && (
-													<TableCell
-														cellLabel="操作"
-														cellSlot="extra"
-														className="whitespace-nowrap text-end"
-													>
-														{m.talentType === "外部候选人" && (
-															<Button
-																className="text-fg-secondary hover:text-fg"
-																onClick={(e) => {
-																	e.stopPropagation();
-																	setDialog({
-																		kind: "contact",
-																		person: m.personId,
-																		name: m.name,
-																	});
-																}}
-																size="small"
-																type="text"
-															>
-																登记联系
-															</Button>
-														)}
-													</TableCell>
-												)}
-											</TableRow>
-										);
-									})}
-								</TableBody>
-							</>
-						) : (
-							<>
-								<TableHeader>
-									<TableRow>
-										<TableHead className="w-full">文件名</TableHead>
-										<TableHead>状态</TableHead>
-										<TableHead className="text-end">操作</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{list.table.rows.map((t) => {
-										const [label, color] = IMPORT_STATUS[t.status] ?? [
-											t.status,
-											undefined,
-										];
-										const statusTag = (
-											<Tag color={color} size="small">
-												<span>{label}</span>
-												{t.message && <Icon icon={CircleAlertIcon} size={12} />}
+								<NavItem
+									active={isDueView}
+									extra={
+										counts.dueFollow > 0 ? (
+											<Tag color="warning" size="small">
+												{counts.dueFollow}
 											</Tag>
-										);
-										return (
-											<TableRow key={t.id}>
-												<TableCell cellSlot="title" className="break-all">
-													{t.filename}
-												</TableCell>
-												<TableCell
-													cellLabel="状态"
-													className="whitespace-nowrap"
-												>
-													{t.message ? (
-														<Tooltip title={t.message}>{statusTag}</Tooltip>
-													) : (
-														statusTag
-													)}
-												</TableCell>
-												<TableCell
-													cellLabel="操作"
-													cellSlot="extra"
-													className="whitespace-nowrap text-end"
-												>
-													<div className="inline-flex flex-nowrap items-center justify-end gap-1">
-														{reviewable(t.status) && (
-															<Button
-																loading={
-																	dialog?.kind === "loadingReview" &&
-																	dialog.task.id === t.id
-																}
-																onClick={() => void openReview(t)}
-																size="small"
-																type={t.status === "review" ? "fill" : "text"}
-															>
-																确认简历
-															</Button>
-														)}
-														{t.status === "failed" && (
-															<ActionIcon
-																icon={RotateCwIcon}
-																onClick={() =>
-																	actions.decide(t.id, "retry").catch(showError)
-																}
-																size="small"
-																title="重新解析"
-															/>
-														)}
-														{t.person_id && (
-															<Button
-																className="text-fg-secondary hover:text-fg"
-																render={
-																	<Link
-																		params={{ personId: t.person_id }}
-																		preload={false}
-																		search={search(
-																			selected?.id,
-																			list.tab,
-																			list.table.page,
-																		)}
-																		resetScroll={false}
-																		to="/pools/$personId"
-																	/>
-																}
-																size="small"
-																type="text"
-															>
-																查看档案
-															</Button>
-														)}
-													</div>
-												</TableCell>
-											</TableRow>
-										);
-									})}
-								</TableBody>
+										) : (
+											<span className="text-fg-tertiary text-xs tabular-nums">
+												0
+											</span>
+										)
+									}
+									icon={CalendarClockIcon}
+									onClick={() =>
+										void navigate({
+											search: poolSearch({
+												all: true,
+												mine: true,
+												follow: "due",
+											}),
+										})
+									}
+									render={<button type="button" />}
+								>
+									待我跟进
+								</NavItem>
+								<NavItem
+									active={isImportsView}
+									extra={
+										counts.pendingImports > 0 ? (
+											<Tag color="info" size="small">
+												{counts.pendingImports}
+											</Tag>
+										) : undefined
+									}
+									icon={FileUpIcon}
+									onClick={() =>
+										void navigate({
+											search: poolSearch({ all: true, tab: "imports" }),
+										})
+									}
+									render={<button type="button" />}
+								>
+									导入与确认
+								</NavItem>
 							</>
 						)}
-					</Table>
-				)}
-			</ListSurface>
-			{!pending && picked.length > 0 && (
-				<div className="pointer-events-none sticky bottom-6 z-stick flex justify-center">
-					<Toolbar
-						aria-label="已选择的外部候选人"
-						className="pointer-events-auto transition-[opacity,translate] duration-200 ease-out starting:translate-y-2 starting:opacity-0"
-					>
-						<Text aria-live="polite" className="me-2" weight="medium">
-							已选 <span className="tabular-nums">{picked.length}</span> 人
-						</Text>
-						<CollectToList
-							people={picked}
-							label="加入寻访清单"
-							trigger={(open, opening) => (
-								<ToolbarButton
-									onClick={open}
-									render={
-										<Button
-											icon={ListPlusIcon}
-											loading={opening}
-											size="small"
-											type="text"
-										/>
+
+						<Divider className="my-2" />
+						<div className="flex items-center justify-between px-2 py-1">
+							<Text size="xs" type="tertiary" weight="medium">
+								按池查看
+							</Text>
+						</div>
+						{board.pools.map((p) => {
+							const active =
+								!isImportsView && !isDueView && activePool?.id === p.id;
+							return (
+								<NavItem
+									active={active}
+									extra={
+										<span className="text-fg-tertiary text-xs tabular-nums">
+											{p.members}
+										</span>
+									}
+									icon={FolderOpenIcon}
+									key={p.id}
+									onClick={() =>
+										void navigate({
+											search: poolSearch({ poolId: p.id, tab: "members" }),
+										})
+									}
+									render={<button type="button" />}
+									title={
+										p.org_path ? `${p.name} · ${orgLabel(p.org_path)}` : p.name
 									}
 								>
-									加入寻访清单
-								</ToolbarButton>
-							)}
-						/>
-						{operate && (
-							<AddToPool
-								people={picked}
-								label="加入其他池"
-								memberships={selected ? [selected.name] : []}
-								trigger={(open, opening) => (
-									<ToolbarButton
-										onClick={open}
-										render={
-											<Button
-												icon={FolderInputIcon}
-												loading={opening}
-												size="small"
-												type="text"
+									{p.name}
+								</NavItem>
+							);
+						})}
+					</ScrollArea>
+				</DraggablePanel>
+			</div>
+
+			{/* 右侧主工作区 */}
+			<div className="flex min-h-0 min-w-0 flex-1 flex-col">
+				<PageHeader
+					leadingAction={
+						<div className="flex min-w-0 items-center ps-1.5">
+							{mobileSwitcher}
+							{desktopHeading}
+						</div>
+					}
+					right={headerRight}
+					title={null}
+				/>
+				<ScrollArea className="min-h-0 flex-1">
+					<main
+						className="mx-auto flex w-full max-w-admin flex-col gap-5 px-6 pt-5 pb-24"
+						id="main"
+						tabIndex={-1}
+					>
+						<div className="flex flex-wrap items-center gap-2">
+							{activeTab === "members" ? (
+								<>
+									{operate && !isDueView && (
+										<>
+											<FilterPills
+												aria-label="跟进归属"
+												onChange={(v) =>
+													filter({ mine: v === "mine" ? true : undefined })
+												}
+												options={OWNER_FILTER_OPTIONS}
+												value={mine ? "mine" : "all"}
 											/>
+											<span
+												aria-hidden
+												className="h-3.5 w-px bg-border-secondary"
+											/>
+										</>
+									)}
+									<SelectFilter
+										label="求职状态"
+										value={intent ?? ""}
+										options={INTENT_FILTER_OPTIONS}
+										change={(v) => filter({ intent: v })}
+									/>
+									{!isDueView && (
+										<SelectFilter
+											label="跟进日期"
+											value={follow ?? ""}
+											options={FOLLOW_FILTER_OPTIONS}
+											change={(v) => filter({ follow: v })}
+										/>
+									)}
+									<div className="ms-auto flex items-center gap-1.5">
+										<SearchBar
+											aria-label="搜索姓名、公司、岗位或备注"
+											disabled={
+												!activePool && !target?.all && !board.pools.length
+											}
+											expandable
+											loading={pending}
+											onChange={setNeedle}
+											onSearch={(term) =>
+												void navigate({
+													search: search(activePool?.id, activeTab, 1, term),
+												})
+											}
+											placeholder="姓名、公司或备注"
+											value={needle}
+										/>
+										<SelectFilter
+											label="排序"
+											value={sort ?? "follow"}
+											options={[
+												["follow", "跟进日从早到晚"],
+												["recent", "联系日从新到旧"],
+												["name", "姓名"],
+											]}
+											change={(v) => filter({ sort: v })}
+										/>
+									</div>
+								</>
+							) : (
+								<>
+									<FilterPills
+										aria-label="导入状态范围"
+										onChange={(v) =>
+											filter({
+												pendingOnly: v === "pending" ? true : undefined,
+											})
 										}
-									>
-										加入其他池
-									</ToolbarButton>
-								)}
+										options={IMPORT_FILTER_OPTIONS}
+										value={pendingOnly ? "pending" : "all"}
+									/>
+									<div className="ms-auto">
+										<SearchBar
+											aria-label="搜索文件名或状态说明"
+											className="w-64 max-w-full"
+											disabled={!board.pools.length}
+											loading={pending}
+											onChange={setNeedle}
+											onSearch={(term) =>
+												void navigate({
+													search: search(activePool?.id, activeTab, 1, term),
+												})
+											}
+											placeholder="搜索文件名或状态"
+											value={needle}
+										/>
+									</div>
+								</>
+							)}
+						</div>
+
+						<ListSurface busy={pending}>
+							{empty ? (
+								!board.pools.length ? (
+									<Empty
+										description="请联系管理员配置人才池或数据范围。"
+										icon={FolderOpenIcon}
+										size="large"
+										title="暂无可访问的人才池"
+									/>
+								) : filtered ? (
+									<Empty
+										action={
+											<Button
+												disabled={pending}
+												onClick={() =>
+													void navigate({
+														search: poolSearch({
+															poolId: selected?.id,
+															all: selected ? undefined : true,
+															tab: list.tab,
+														}),
+													})
+												}
+											>
+												{q ? "清除搜索" : "查看全部"}
+											</Button>
+										}
+										icon={SearchXIcon}
+										size="large"
+										title={
+											isDueView
+												? "今日没有到期或逾期的跟进任务"
+												: list.tab === "members"
+													? "没有匹配的候选人"
+													: "没有匹配的导入记录"
+										}
+									/>
+								) : (
+									<Empty
+										action={
+											operate && (
+												<Button
+													disabled={pending}
+													icon={UploadIcon}
+													onClick={openUpload}
+													type="primary"
+												>
+													上传简历
+												</Button>
+											)
+										}
+										description={
+											list.tab === "members"
+												? operate
+													? "可将 PDF 简历直接拖入此页面，或点击按钮批量上传，解析后自动去重入池。"
+													: "外部人才池用于长期沉淀外部候选人简历与跟进记录。"
+												: "你上传到人才池的简历解析进度和待确认任务会显示在这里。"
+										}
+										icon={list.tab === "members" ? UsersIcon : FileUpIcon}
+										size="large"
+										title={
+											list.tab === "members"
+												? "池内还没有候选人"
+												: "还没有导入记录"
+										}
+									/>
+								)
+							) : (
+								<Table
+									inert={pending}
+									aria-label={
+										list.tab === "members" ? "池内候选人" : "我的导入记录"
+									}
+									footer={
+										list.table.pages > 1 && (
+											<TablePager
+												linkTo={(page, state) => (
+													<TablePageLink
+														{...state}
+														search={search(selected?.id, list.tab, page)}
+														to="/pools"
+													/>
+												)}
+												pending={pending}
+												table={list.table}
+												units={
+													list.tab === "members"
+														? { row: "位", total: "人" }
+														: { row: "条", total: "条" }
+												}
+											/>
+										)
+									}
+									narrow="cards"
+								>
+									{list.tab === "members" ? (
+										<>
+											<TableHeader>
+												<TableRow>
+													<TableHead className="w-10">
+														<Checkbox
+															aria-label="选择本页外部候选人"
+															disabled={!candidates.length}
+															checked={
+																picked.length > 0 &&
+																picked.length === candidates.length
+															}
+															indeterminate={
+																picked.length > 0 &&
+																picked.length < candidates.length
+															}
+															onChange={(checked) =>
+																select(checked ? candidates : [])
+															}
+														/>
+													</TableHead>
+													<TableHead>候选人</TableHead>
+													<TableHead>求职状态</TableHead>
+													<TableHead>跟进进度</TableHead>
+													<TableHead>联系备注</TableHead>
+													{operate && <TableHead />}
+												</TableRow>
+											</TableHeader>
+											<TableBody>
+												{list.table.rows.map((m) => {
+													const detail = {
+														to: "/pools/$personId",
+														resetScroll: false,
+														params: { personId: m.personId },
+														search: search(
+															selected?.id,
+															list.tab,
+															list.table.page,
+														),
+													} as const;
+													const role = dots(m.company, m.title);
+													return (
+														<TableRow
+															key={m.personId}
+															data-state={
+																picked.includes(m.personId)
+																	? "selected"
+																	: undefined
+															}
+															onActivate={() => void router.navigate(detail)}
+														>
+															<TableCell cellLabel="选择">
+																{m.talentType === "外部候选人" && (
+																	<Checkbox
+																		aria-label={`选择${m.name}`}
+																		checked={picked.includes(m.personId)}
+																		onChange={(checked) =>
+																			select(
+																				checked
+																					? [...picked, m.personId]
+																					: picked.filter(
+																							(id) => id !== m.personId,
+																						),
+																			)
+																		}
+																	/>
+																)}
+															</TableCell>
+															<TableCell
+																cellSlot="title"
+																className="min-w-40 max-w-56"
+															>
+																<div className="flex flex-col gap-0.5">
+																	<TextLink
+																		render={
+																			<Link {...detail} preload={false} />
+																		}
+																		tabIndex={-1}
+																	>
+																		{m.name}
+																	</TextLink>
+																	{role && (
+																		<span className="truncate text-fg-secondary text-xs">
+																			{role}
+																		</span>
+																	)}
+																</div>
+															</TableCell>
+															<TableCell
+																cellLabel="求职状态"
+																className="whitespace-nowrap"
+															>
+																<QuickStatusPopover
+																	canOperate={
+																		operate && m.talentType === "外部候选人"
+																	}
+																	intent={m.touchIntent}
+																	nextFollowUpAt={m.nextFollowUpAt}
+																	onOpenFullTouch={() =>
+																		setDialog({
+																			kind: "contact",
+																			person: m.personId,
+																			name: m.name,
+																		})
+																	}
+																	onSaved={actions.refresh}
+																	personId={m.personId}
+																	saveTouch={actions.recordTouch}
+																	today={currentDay}
+																/>
+															</TableCell>
+															<TableCell
+																cellLabel="跟进进度"
+																className="whitespace-nowrap"
+															>
+																<FollowUpProgress
+																	lastTouchedAt={m.lastTouchedAt}
+																	nextFollowUpAt={m.nextFollowUpAt}
+																	today={currentDay}
+																/>
+															</TableCell>
+															<TableCell
+																cellLabel="联系备注"
+																className="text-fg-secondary"
+																title={m.latestNotes || undefined}
+															>
+																<span className="block max-w-28 truncate 2xl:max-w-64">
+																	{m.latestNotes || "—"}
+																</span>
+															</TableCell>
+															{operate && (
+																<TableCell
+																	cellLabel="操作"
+																	cellSlot="extra"
+																	className="whitespace-nowrap text-end"
+																>
+																	{m.talentType === "外部候选人" && (
+																		<Button
+																			className="text-fg-secondary hover:text-fg"
+																			onClick={(e) => {
+																				e.stopPropagation();
+																				setDialog({
+																					kind: "contact",
+																					person: m.personId,
+																					name: m.name,
+																				});
+																			}}
+																			size="small"
+																			type="text"
+																		>
+																			登记联系
+																		</Button>
+																	)}
+																</TableCell>
+															)}
+														</TableRow>
+													);
+												})}
+											</TableBody>
+										</>
+									) : (
+										<>
+											<TableHeader>
+												<TableRow>
+													<TableHead className="w-full">文件名</TableHead>
+													<TableHead>状态</TableHead>
+													<TableHead className="text-end">操作</TableHead>
+												</TableRow>
+											</TableHeader>
+											<TableBody>
+												{list.table.rows.map((t) => {
+													const [label, color] = IMPORT_STATUS[t.status] ?? [
+														t.status,
+														undefined,
+													];
+													const statusTag = (
+														<Tag color={color} size="small">
+															<span>{label}</span>
+															{t.message && (
+																<Icon icon={CircleAlertIcon} size={12} />
+															)}
+														</Tag>
+													);
+													return (
+														<TableRow key={t.id}>
+															<TableCell cellSlot="title" className="break-all">
+																{t.filename}
+															</TableCell>
+															<TableCell
+																cellLabel="状态"
+																className="whitespace-nowrap"
+															>
+																{t.message ? (
+																	<Tooltip title={t.message}>
+																		{statusTag}
+																	</Tooltip>
+																) : (
+																	statusTag
+																)}
+															</TableCell>
+															<TableCell
+																cellLabel="操作"
+																cellSlot="extra"
+																className="whitespace-nowrap text-end"
+															>
+																<div className="inline-flex flex-nowrap items-center justify-end gap-1">
+																	{reviewable(t.status) && (
+																		<Button
+																			render={
+																				<Link
+																					params={{ taskId: t.id }}
+																					to="/pools/imports/$taskId"
+																				/>
+																			}
+																			size="small"
+																			type={
+																				t.status === "review" ? "fill" : "text"
+																			}
+																		>
+																			确认简历
+																		</Button>
+																	)}
+																	{t.status === "failed" && (
+																		<ActionIcon
+																			icon={RotateCwIcon}
+																			onClick={() =>
+																				actions
+																					.decide(t.id, "retry")
+																					.catch(showError)
+																			}
+																			size="small"
+																			title="重新解析"
+																		/>
+																	)}
+																	{t.person_id && (
+																		<Button
+																			className="text-fg-secondary hover:text-fg"
+																			render={
+																				<Link
+																					params={{ personId: t.person_id }}
+																					preload={false}
+																					search={search(
+																						selected?.id,
+																						list.tab,
+																						list.table.page,
+																					)}
+																					resetScroll={false}
+																					to="/pools/$personId"
+																				/>
+																			}
+																			size="small"
+																			type="text"
+																		>
+																			查看档案
+																		</Button>
+																	)}
+																</div>
+															</TableCell>
+														</TableRow>
+													);
+												})}
+											</TableBody>
+										</>
+									)}
+								</Table>
+							)}
+						</ListSurface>
+
+						{!pending && picked.length > 0 && (
+							<div className="pointer-events-none sticky bottom-6 z-stick flex justify-center">
+								<Toolbar
+									aria-label="已选择的外部候选人"
+									className="pointer-events-auto transition-[opacity,translate] duration-200 ease-out starting:translate-y-2 starting:opacity-0"
+								>
+									<Text aria-live="polite" className="me-2" weight="medium">
+										已选 <span className="tabular-nums">{picked.length}</span>{" "}
+										人
+									</Text>
+									<CollectToList
+										people={picked}
+										label="加入寻访清单"
+										trigger={(open, opening) => (
+											<ToolbarButton
+												onClick={open}
+												render={
+													<Button
+														icon={ListPlusIcon}
+														loading={opening}
+														size="small"
+														type="text"
+													/>
+												}
+											>
+												加入寻访清单
+											</ToolbarButton>
+										)}
+									/>
+									{operate && (
+										<AddToPool
+											people={picked}
+											label="加入其他池"
+											memberships={selected ? [selected.name] : []}
+											trigger={(open, opening) => (
+												<ToolbarButton
+													onClick={open}
+													render={
+														<Button
+															icon={FolderInputIcon}
+															loading={opening}
+															size="small"
+															type="text"
+														/>
+													}
+												>
+													加入其他池
+												</ToolbarButton>
+											)}
+										/>
+									)}
+									<ToolbarSeparator />
+									<ToolbarButton
+										onClick={() => select([])}
+										render={
+											<ActionIcon icon={XIcon} size="small" title="清空已选" />
+										}
+									/>
+								</Toolbar>
+							</div>
+						)}
+					</main>
+				</ScrollArea>
+			</div>
+
+			{/* 整页拖拽上传遮罩 */}
+			{draggingFile && (
+				<div className="pointer-events-none absolute inset-3 z-stick flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-primary border-dashed bg-container/90 backdrop-blur-xs">
+					<Icon className="text-primary" icon={UploadIcon} size={28} />
+					<Text weight="medium">
+						松开即可上传 PDF 简历到「{(activePool ?? board.pools[0])?.name}」
+					</Text>
+					<Text size="xs" type="secondary">
+						后台异步上传解析，不打断当前浏览
+					</Text>
+				</div>
+			)}
+
+			{/* 右下角非阻塞后台上传进度面板 */}
+			{uploadQueue.length > 0 && (
+				<FloatingPanel
+					collapsed={queueCollapsed}
+					footer={
+						<Button
+							onClick={() =>
+								void navigate({
+									search: poolSearch({ all: true, tab: "imports" }),
+								})
+							}
+							size="small"
+							type="text"
+						>
+							查看导入与确认队列
+						</Button>
+					}
+					onClose={uploadingCount === 0 ? () => setUploadQueue([]) : undefined}
+					onToggleCollapse={() => setQueueCollapsed((v) => !v)}
+					title={
+						<span className="flex items-center gap-2 truncate">
+							{uploadingCount > 0 ? (
+								<Icon
+									className="shrink-0 animate-spin text-info"
+									icon={LoaderCircleIcon}
+									size={14}
+								/>
+							) : (
+								<Icon
+									className="shrink-0 text-success"
+									icon={CircleCheckIcon}
+									size={14}
+								/>
+							)}
+							<span className="truncate">
+								{uploadingCount > 0
+									? `正在上传简历（${doneCount}/${uploadQueue.length}）`
+									: `简历上传完成（${doneCount}/${uploadQueue.length}）`}
+							</span>
+						</span>
+					}
+				>
+					<div className="flex flex-col gap-2 py-1">
+						{uploadingCount > 0 && (
+							<Progress
+								aria-label="简历上传进度"
+								max={uploadQueue.length}
+								value={doneCount}
 							/>
 						)}
-						<ToolbarSeparator />
-						<ToolbarButton
-							onClick={() => select([])}
-							render={<ActionIcon icon={XIcon} size="small" title="清空已选" />}
-						/>
-					</Toolbar>
-				</div>
+						{uploadQueue.map((item) => (
+							<div
+								className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-xs hover:bg-fill-tertiary"
+								key={item.id}
+							>
+								<span className="min-w-0 truncate text-fg">{item.name}</span>
+								<span className="shrink-0">
+									{item.status === "uploading" ? (
+										<Tag color="info" size="small">
+											上传中
+										</Tag>
+									) : item.status === "done" ? (
+										<Tag color="success" size="small">
+											已排队
+										</Tag>
+									) : (
+										<Tooltip title={item.error}>
+											<Tag color="error" size="small">
+												失败
+											</Tag>
+										</Tooltip>
+									)}
+								</span>
+							</div>
+						))}
+					</div>
+				</FloatingPanel>
 			)}
 
 			{dialog?.kind === "contact" && (
@@ -923,20 +1344,7 @@ export function PoolBoard({
 					selected={dialog.pool}
 				/>
 			)}
-			{dialog?.kind === "review" && (
-				<ResumeReview
-					afterClose={() => setDialog(null)}
-					candidates={dialog.value.candidates}
-					capturedOn={dialog.value.capturedOn}
-					filename={dialog.task.filename}
-					initial={dialog.value.draft}
-					initialTouch={dialog.value.touch}
-					notice={dialog.task.message}
-					onDecision={(choice) => actions.decide(dialog.task.id, choice)}
-					taskId={dialog.task.id}
-				/>
-			)}
 			{children}
-		</AdminPage>
+		</section>
 	);
 }

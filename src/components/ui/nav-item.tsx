@@ -24,6 +24,7 @@ export function NavItem({
 	iconSize,
 	loading,
 	active,
+	extra,
 	actions,
 	children,
 	className,
@@ -35,6 +36,8 @@ export function NavItem({
 	iconSize?: "small";
 	loading?: boolean;
 	active?: boolean;
+	/** 始终可见的行尾辅助信息（如计数、状态徽章或快捷键），区别于悬停才出现的 `actions`。 */
+	extra?: ReactNode;
 	actions?: ReactNode;
 	children: ReactNode;
 }) {
@@ -55,6 +58,7 @@ export function NavItem({
 					<Text className="ui-nav-item-title" ellipsis={{ tooltip: true }}>
 						{children}
 					</Text>
+					{extra != null && <span className="ui-nav-item-extra">{extra}</span>}
 				</>
 			),
 		}),
