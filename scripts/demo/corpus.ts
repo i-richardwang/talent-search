@@ -3,6 +3,8 @@ import type { PoolClient } from "pg";
 import { phrasePlan } from "#/corpus/derive";
 import { currentTree, deriveStandard } from "#/corpus/derive-standard";
 import { prunePhrases } from "#/corpus/phrases";
+import { recruitingBatch } from "#/corpus/recruiting-contract";
+import { importRecruitingBatch } from "#/corpus/recruiting-import";
 import { corpusTransaction } from "#/corpus/session";
 import { type Table, validate } from "#/corpus/vocabulary-rules";
 import { type Route, SHORT_ROUTES } from "#/db/schema";
@@ -18,7 +20,9 @@ import { digest, files } from "#/storage/files";
 import type { resumePdfs } from "./pdf";
 import {
 	type AccountKey,
+	batchCandidates,
 	candidates,
+	contacts,
 	employeeHistory,
 	employeeReadings,
 	type PoolKey,
@@ -132,6 +136,65 @@ export async function publishDemoCorpus(
 			await joinPool(userId("admin"), poolId(candidate.sharedWith), [person]);
 	}
 
+	const batch = recruitingBatch(
+		{
+			candidates: batchCandidates.map((c) => {
+				const top = c.educations[0];
+				const contact = contacts(c.number);
+				return {
+					candidate_id: c.candidateId,
+					pool: poolId(c.pool),
+					name: c.name,
+					recruitment: c.recruitment,
+					education_level: top?.education ?? "",
+					school: top?.school ?? "",
+					major: top?.major ?? "",
+					graduation_year: top?.graduationYear ?? null,
+					school_tier: top?.schoolTier ?? "",
+					overseas_educated: top?.overseas ?? null,
+					phone: contact.phone,
+					email: contact.email,
+					wechat: contact.wechat,
+				};
+			}),
+			educations: batchCandidates.flatMap((c) =>
+				c.educations.map((ed) => ({
+					candidate_id: c.candidateId,
+					school: ed.school,
+					major: ed.major,
+					education_level: ed.education,
+					school_tier: ed.schoolTier,
+					overseas_educated: ed.overseas,
+					start_date: ed.start,
+					end_date: ed.end,
+					graduation_year: ed.graduationYear,
+				})),
+			),
+			experiences: batchCandidates.flatMap((c) =>
+				c.jobs.map((j) => ({
+					candidate_id: c.candidateId,
+					type: j.type,
+					company: j.company,
+					title: j.title,
+					start_date: j.start,
+					end_date: j.end,
+					description: j.description,
+				})),
+			),
+		},
+		day(0),
+	);
+	const imported = await importRecruitingBatch(batch, {
+		actorId: userId("admin"),
+		batchLabel: "IBG 算法外部招聘批次",
+	});
+	for (const c of batchCandidates) {
+		const id = imported.people.get(c.candidateId);
+		if (!id) throw new Error(`批量导入未返回候选人：${c.name}`);
+		if (people.has(c.name)) throw new Error(`剧本人员标识重复：${c.name}`);
+		people.set(c.name, id);
+	}
+
 	for (const touch of touches)
 		await corpusTransaction(async (c) => {
 			const person = people.get(touch.name);
@@ -213,6 +276,9 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	};
 	for (const candidate of candidates)
 		for (const job of candidate.current.jobs)
+			add(candidate.name, job.company, job.title, job);
+	for (const candidate of batchCandidates)
+		for (const job of candidate.jobs)
 			add(candidate.name, job.company, job.title, job);
 	for (const [employee, company, title, result] of employeeReadings)
 		add(employee, company, title, result);

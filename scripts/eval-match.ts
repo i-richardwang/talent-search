@@ -83,6 +83,7 @@ function fact(s: Segment, id: number): Fact {
 		months: s.months,
 		endDate: s.end,
 		kind: s.route === "role" ? "internal" : "external",
+		experienceType: "work",
 		route: s.route,
 		engagement: s.engagement ?? null,
 		phrase: null,

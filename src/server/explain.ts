@@ -57,6 +57,7 @@ const OPTIONS_MAX = 6;
 /** 子查询里的一行叫一「什么」：至少 2 期绩效、有一段工作经历。 */
 const UNIT: Record<string, string> = {
 	experience: "段",
+	education: "段",
 	touch: "条",
 	rating: "期",
 	status: "段",

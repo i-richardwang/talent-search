@@ -54,12 +54,15 @@ export function PersonSummary({
 	const { operate } = usePoolPermissions();
 	const external = person.talentType === "外部候选人";
 	const latest = sources.find((s) => s.latest) ?? sources[0];
+	const latestFile =
+		sources.find((s) => s.has_file && s.latest) ??
+		sources.find((s) => s.has_file);
 	const hasContacts = Boolean(
 		latest && Object.values(latest.contacts).some(Boolean),
 	);
 	const poolIdByName = new Map(sources.map((s) => [s.pool, s.pool_id]));
 	const previewResume =
-		latest &&
+		latestFile &&
 		resumePreview !== "hidden" &&
 		(typeof resumePreview === "function" ? (
 			<Button
@@ -78,7 +81,7 @@ export function PersonSummary({
 				icon={<Icon icon={EyeIcon} size={14} />}
 				outdent="end"
 				render={
-					<a href={resumeUrl(latest.id)} rel="noreferrer" target="_blank" />
+					<a href={resumeUrl(latestFile.id)} rel="noreferrer" target="_blank" />
 				}
 				size="small"
 				type="text"
@@ -90,6 +93,8 @@ export function PersonSummary({
 	const education = dots(
 		person.educationLevel,
 		person.school,
+		person.major,
+		person.graduationYear ? `${person.graduationYear}届` : "",
 		person.schoolTier,
 	);
 	const role = external
@@ -129,11 +134,19 @@ export function PersonSummary({
 							<Tag size="small" variant="filled">
 								{person.empId ?? person.talentType}
 							</Tag>
+							{external && person.recruitment && (
+								<Tag size="small" variant="filled">
+									{person.recruitment}
+								</Tag>
+							)}
 						</div>
 						<p className="text-fg-secondary text-sm">
 							{role || "暂无岗位信息"}
 							{external && education && (
-								<span className="text-fg-tertiary"> · {education}</span>
+								<span className="text-fg-tertiary">
+									{" "}
+									· {dots(education, person.overseasEducated ? "海外学历" : "")}
+								</span>
 							)}
 						</p>
 					</div>
@@ -147,9 +160,16 @@ export function PersonSummary({
 							<span className="text-fg-tertiary">暂无岗位信息</span>
 						)}
 						{external ? (
-							<Tag size="small" variant="filled">
-								{person.talentType}
-							</Tag>
+							<>
+								<Tag size="small" variant="filled">
+									{person.talentType}
+								</Tag>
+								{person.recruitment && (
+									<Tag size="small" variant="filled">
+										{person.recruitment}
+									</Tag>
+								)}
+							</>
 						) : (
 							person.curDept && (
 								<span className="text-fg-secondary">{person.curDept}</span>
@@ -157,7 +177,9 @@ export function PersonSummary({
 						)}
 					</div>
 					{external && education && (
-						<p className="text-fg-secondary text-xs">{education}</p>
+						<p className="text-fg-secondary text-xs">
+							{dots(education, person.overseasEducated ? "海外学历" : "")}
+						</p>
 					)}
 				</div>
 			)}

@@ -28,6 +28,11 @@ import type { IdentityCandidate } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
 import { experienceDates, type Resume } from "#/ingestion/resume";
 import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
+import {
+	EXPERIENCE_TYPE_NAMES,
+	EXPERIENCE_TYPES,
+	isExperienceType,
+} from "#/lib/experience";
 import { dots } from "#/lib/format";
 import { PageHeader } from "#/routes/-components/page-header";
 import { poolSearch } from "./-search";
@@ -35,6 +40,9 @@ import { poolSearch } from "./-search";
 const blank: Resume = {
 	name: "",
 	school: "",
+	major: "",
+	graduationYear: null,
+	recruitment: "",
 	education: "",
 	contacts: { phone: "", email: "", wechat: "" },
 	experiences: [],
@@ -71,10 +79,13 @@ export function ResumeReview({
 		const { experiences: _, ...fields } = initial ?? blank;
 		return fields;
 	});
+	const [gradYearText, setGradYearText] = useState(() =>
+		initial?.graduationYear ? String(initial.graduationYear) : "",
+	);
 	const [jobs, setJobs] = useState(() =>
 		(initial ?? blank).experiences.map((value) => ({
 			id: crypto.randomUUID(),
-			value,
+			value: { ...value, type: value.type ?? ("work" as const) },
 		})),
 	);
 	const [target, setTarget] = useState<string>(
@@ -87,8 +98,17 @@ export function ResumeReview({
 	const parsedTouch = optionalTouchSchema.safeParse(touch);
 	const pendingTouch = parsedTouch.success ? parsedTouch.data : null;
 	const invalidTouch = !parsedTouch.success;
+	const trimmedGradYear = gradYearText.trim();
+	const parsedGradYear = !trimmedGradYear
+		? { value: null, error: undefined }
+		: /^\d{4}$/.test(trimmedGradYear) &&
+				Number(trimmedGradYear) >= 1950 &&
+				Number(trimmedGradYear) <= 2100
+			? { value: Number(trimmedGradYear), error: undefined }
+			: { value: null, error: "请输入 4 位毕业年份（如 2026）" };
 	const draft: Resume = {
 		...profile,
+		graduationYear: parsedGradYear.value,
 		experiences: jobs.map((job) => job.value),
 	};
 	const jobErrors = jobs.map(({ value }) => experienceDates(value, capturedOn));
@@ -163,6 +183,7 @@ export function ResumeReview({
 		!submitting &&
 		!invalidTouch &&
 		!hasJobDateError &&
+		!parsedGradYear.error &&
 		Boolean(draft.name.trim()) &&
 		(target === "new" || chosenCandidate !== undefined);
 
@@ -442,6 +463,58 @@ export function ResumeReview({
 											value={draft.school}
 										/>
 									</Form.Field>
+									<Form.Field
+										label="专业"
+										layout="vertical"
+										name="resume-major"
+									>
+										<Input
+											disabled={submitting}
+											onChange={(e) => {
+												markDirty();
+												setProfile({ ...profile, major: e.target.value });
+											}}
+											placeholder="所学专业"
+											value={draft.major ?? ""}
+										/>
+									</Form.Field>
+									<Form.Field
+										error={parsedGradYear.error}
+										label="毕业年份"
+										layout="vertical"
+										name="resume-graduation-year"
+									>
+										<Input
+											disabled={submitting}
+											invalid={Boolean(parsedGradYear.error)}
+											onChange={(e) => {
+												markDirty();
+												setGradYearText(e.target.value);
+											}}
+											placeholder="如 2026"
+											value={gradYearText}
+										/>
+									</Form.Field>
+									<div className="sm:col-span-2">
+										<Form.Field
+											label="来源渠道"
+											layout="vertical"
+											name="resume-recruitment"
+										>
+											<Input
+												disabled={submitting}
+												onChange={(e) => {
+													markDirty();
+													setProfile({
+														...profile,
+														recruitment: e.target.value,
+													});
+												}}
+												placeholder="如 社招、校招、实习、主动寻访"
+												value={draft.recruitment ?? ""}
+											/>
+										</Form.Field>
+									</div>
 								</div>
 
 								<Form.Field label="学历" layout="vertical">
@@ -468,6 +541,45 @@ export function ResumeReview({
 										))}
 									</RadioGroup>
 								</Form.Field>
+
+								{draft.educations && draft.educations.length > 0 && (
+									<div className="flex flex-col gap-1.5 rounded-md border border-border-secondary bg-container-secondary px-3 py-2.5">
+										<Text size="xs" type="secondary" weight="medium">
+											解析出的教育经历（{draft.educations.length}）
+										</Text>
+										<ul className="flex flex-col gap-1 text-fg-secondary text-xs">
+											{draft.educations.map((ed) => (
+												<li
+													className="flex flex-wrap items-baseline justify-between gap-x-2"
+													key={[
+														ed.school,
+														ed.education,
+														ed.major,
+														ed.start,
+														ed.end,
+														ed.graduationYear ?? "",
+													].join("|")}
+												>
+													<span>
+														{dots(
+															ed.school,
+															ed.education,
+															ed.major,
+															ed.schoolTier,
+														)}
+													</span>
+													{(ed.start || ed.end || ed.graduationYear) && (
+														<span className="text-fg-tertiary tabular-nums">
+															{ed.start || ed.end
+																? `${ed.start || "?"} 至 ${ed.end || "今"}`
+																: `${ed.graduationYear} 届`}
+														</span>
+													)}
+												</li>
+											))}
+										</ul>
+									</div>
+								)}
 
 								<div className="grid gap-3.5 sm:grid-cols-2">
 									{(
@@ -511,7 +623,7 @@ export function ResumeReview({
 											工作经历（{jobs.length}）
 										</Text>
 										<Text size="xs" type="tertiary">
-											无明确时间的项目可并入对应工作职责
+											可区分全职工作、实习与独立项目经历
 										</Text>
 									</div>
 									<Button
@@ -524,6 +636,7 @@ export function ResumeReview({
 												{
 													id: crypto.randomUUID(),
 													value: {
+														type: "work",
 														company: "",
 														title: "",
 														start: "",
@@ -551,7 +664,7 @@ export function ResumeReview({
 												>
 													<div className="flex items-center justify-between gap-2">
 														<Text size="xs" type="secondary" weight="medium">
-															工作经历 {i + 1}
+															经历 {i + 1}
 														</Text>
 														<ActionIcon
 															disabled={submitting}
@@ -566,6 +679,25 @@ export function ResumeReview({
 															title={`删除第 ${i + 1} 段经历`}
 														/>
 													</div>
+
+													<Form.Field label="经历类型" layout="vertical">
+														<RadioGroup
+															aria-label={`第 ${i + 1} 段经历类型`}
+															className="flex flex-wrap gap-x-4 gap-y-1.5"
+															disabled={submitting}
+															onChange={(nextType) => {
+																if (isExperienceType(nextType))
+																	updateJob(id, "type", nextType);
+															}}
+															value={job.type ?? "work"}
+														>
+															{EXPERIENCE_TYPES.map((t) => (
+																<Radio key={t} value={t}>
+																	{EXPERIENCE_TYPE_NAMES[t]}
+																</Radio>
+															))}
+														</RadioGroup>
+													</Form.Field>
 
 													<div className="grid items-start gap-3 sm:grid-cols-2">
 														<Form.Field

@@ -33,14 +33,18 @@ export const SAMPLE_EXTERNAL_PERSON: PersonDetail["person"] = {
 	hireDate: null,
 	educationLevel: "硕士",
 	school: "示例大学",
+	major: "计算机科学与技术",
+	graduationYear: 2020,
 	schoolTier: "",
 	overseasEducated: null,
-	recruitment: "",
+	recruitment: "社招",
 };
 
 export const SAMPLE_SOURCES = [
 	{
 		id: "src-sample-2",
+		source_kind: "pdf_resume" as const,
+		has_file: true,
 		filename: "林示例-2026最新版.pdf",
 		uploader: "演示管理员",
 		pool_id: "external",

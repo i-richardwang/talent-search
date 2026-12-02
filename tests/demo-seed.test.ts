@@ -405,8 +405,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	await pool.query("delete from auth_user where id=$1", [OWNER]);
 	const summary = await seedDemo({ ...options, reset: false });
 	assert.equal(summary?.employees, 29);
-	assert.equal(summary?.candidates, 16);
-	assert.equal(summary?.results.size, 7);
+	assert.equal(summary?.candidates, 20);
+	assert.equal(summary?.results.size, 8);
 	assert.equal(await seedDemo({ ...options, reset: false }), null);
 
 	const count = async () =>
@@ -423,9 +423,9 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		(select count(*)::int from resume_import) as imports,(select count(*)::int from sourcing_list) as lists`)
 		).rows[0];
 	const wanted = {
-		people: 45,
+		people: 49,
 		touches: 17,
-		turns: 8,
+		turns: 9,
 		files: 21,
 		imports: 21,
 		lists: 8,
@@ -435,7 +435,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		"insert into auth_user(id,name,email,username) values($1,'合成账号','owner@users.invalid','synthetic.owner')",
 		[OWNER],
 	);
-	assert.equal((await seedDemo({ ...options, reset: true }))?.candidates, 16);
+	assert.equal((await seedDemo({ ...options, reset: true }))?.candidates, 20);
 	assert.deepEqual(await count(), wanted);
 	assert.equal(
 		(await pool.query("select from auth_user where id=$1", [OWNER])).rowCount,
@@ -465,8 +465,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const expectations = [
 		{
 			username: "admin",
-			people: 45,
-			external: 16,
+			people: 49,
+			external: 20,
 			pools: [pub, tech, product],
 			todos: { follow: 3, imports: 2 },
 			access: "operate",
@@ -474,8 +474,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		},
 		{
 			username: "hrbp_recruiter",
-			people: 36,
-			external: 13,
+			people: 40,
+			external: 17,
 			pools: [pub, tech],
 			todos: { follow: 2, imports: 1 },
 			access: "operate",
@@ -483,8 +483,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		},
 		{
 			username: "biz_lead",
-			people: 31,
-			external: 13,
+			people: 35,
+			external: 17,
 			pools: [pub, tech],
 			todos: null,
 			access: "read",
@@ -577,6 +577,31 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		null,
 	);
 	assert.equal(await personData({ account: coe }, zhouId), null);
+	const fang = await personData({ account: admin }, person("方叙白"));
+	assert.ok(fang);
+	assert.equal(fang.person.recruitment, "校招");
+	assert.equal(fang.person.major, "计算机科学与技术");
+	assert.equal(fang.person.graduationYear, 2026);
+	assert.equal(fang.educations.length, 2);
+	assert.deepEqual(
+		new Set(fang.segments.map((s) => s.experienceType)),
+		new Set(["internship", "project"]),
+	);
+	assert.equal(fang.sources.length, 1);
+	assert.equal(fang.sources[0]?.source_kind, "recruiting_batch");
+	assert.equal(fang.sources[0]?.has_file, false);
+	assert.equal(
+		(await resumeResponse(admin, fang.sources[0]?.id ?? "", false)).status,
+		404,
+	);
+	const liang = await personData({ account: admin }, person("梁景行"));
+	assert.ok(liang);
+	assert.equal(liang.person.recentCompany, "星澜科技");
+	assert.equal(liang.person.recentTitle, "高级推荐算法工程师");
+	assert.deepEqual(
+		new Set(liang.segments.map((s) => s.experienceType)),
+		new Set(["work", "project"]),
+	);
 	for (const [name, status] of [
 		["周明远", "matched"],
 		["杜启明", "candidate"],
@@ -691,7 +716,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		turns.length,
 	);
 	const expectedSearch = new Map([
-		["demo-search-llm-2", ["周明远", "高砚秋"]],
+		["demo-search-llm-2", ["周明远", "梁景行", "高砚秋"]],
+		["demo-search-campus-ai", ["方叙白", "叶知微"]],
 		["demo-search-delivery", ["许知遥"]],
 		["demo-search-overseas", ["余晨曦"]],
 		["demo-search-spark", ["陆星舟"]],

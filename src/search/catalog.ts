@@ -12,6 +12,7 @@
  */
 import type { PgViewWithSelection } from "drizzle-orm/pg-core";
 import type {
+	catalogEducation,
 	catalogExperience,
 	catalogPerson,
 	catalogRating,
@@ -19,6 +20,7 @@ import type {
 	catalogStatus,
 	catalogTouch,
 } from "#/db/schema";
+import { EXPERIENCE_TYPE_NAMES } from "#/lib/experience";
 import { type DimKey, KIND_NAMES } from "./dimensions";
 
 type ColumnsOf<V> =
@@ -126,6 +128,17 @@ const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 			label: "学校",
 			meaning: "最高学历那所学校的名字",
 		},
+		major: {
+			type: "text",
+			label: "专业",
+			meaning: "最高学历对应的专业名称；多段教育中的各段专业查 education 视图",
+		},
+		graduation_year: {
+			type: "int",
+			label: "毕业年份",
+			meaning:
+				"最高学历的毕业年份（四位整数，如 2025、2026）；多段教育查 education 视图",
+		},
 		school_tier: {
 			type: "text",
 			label: "学校档",
@@ -183,6 +196,15 @@ const experience: CatalogRelation<ColumnsOf<typeof catalogExperience>> = {
 			meaning: "internal 是公司内的任职，external 是外部的经历",
 			values: "enum",
 			says: KIND_NAMES,
+		},
+		experience_type: {
+			type: "text",
+			label: "经历类型",
+			dimension: "experienceType",
+			meaning:
+				"work 是全职工作，internship 是实习，project 是独立科研/校园/开源项目；公司内任职固定为 work",
+			values: "enum",
+			says: EXPERIENCE_TYPE_NAMES,
 		},
 		start_date: { type: "date", label: "开始", meaning: "这一段的开始日" },
 		end_date: {
@@ -275,11 +297,81 @@ const experience: CatalogRelation<ColumnsOf<typeof catalogExperience>> = {
 	},
 	notes: [
 		"待业不是一段工作经历，不在这里。",
+		"experience_type 区分全职工作（work）、实习（internship）与独立科研/校园/开源项目（project）；公司内任职与历史未标注外部段为 work，HR 明确限定经历类型时按此列筛。",
 		"公司和公司的各项属性只在外部的经历上，部门只在公司内的任职上，一段只有其一。",
 		"行业、集团、名企组合说的是那家公司，不是这个人做的事：在外卖公司待过不等于做过外卖业务，做过什么仍写进 seek。",
 		"行业是一棵树，取值连同上级都在数组里：:v = any(e.main_industries) 写上级行业就包含它下面的每一个细分。",
 		"公司没认出来、或认出来了但没有行业时，行业两列为空，不满足任何行业条件；「不是某行业」同样不成立。",
 		"做过什么不按岗位名或部门名的字面筛：写进 seek，命中在 hit 上。",
+	],
+};
+
+const education: CatalogRelation<ColumnsOf<typeof catalogEducation>> = {
+	name: "education",
+	label: "教育经历",
+	rows: "一个可见的人的一段教育经历（本科、硕士、博士等各自一行）",
+	columns: {
+		person_id: {
+			type: "text",
+			label: "人员编号",
+			meaning: "只作关联键：education.person_id = p.person_id",
+		},
+		education: {
+			type: "text",
+			label: "学历",
+			dimension: "education",
+			meaning: "这一段的学历档：高中及以下、大专、本科、硕士、博士",
+			values: "ordinal",
+			rank: "education_rank",
+		},
+		education_rank: {
+			type: "int",
+			label: "学历档高",
+			meaning: "越大越高",
+		},
+		school: {
+			type: "text",
+			label: "学校",
+			meaning: "这一段就读学校的名字，按包含匹配",
+		},
+		major: {
+			type: "text",
+			label: "专业",
+			meaning: "这一段就读专业的名字，按包含匹配",
+		},
+		school_tier: {
+			type: "text",
+			label: "学校档",
+			dimension: "schoolTier",
+			meaning: "这一段学校的档（985、211、QS100 这类），档与档之间不比高低",
+			values: "enum",
+		},
+		overseas: {
+			type: "text",
+			label: "海外学历",
+			dimension: "overseas",
+			meaning: "这一段是不是在海外取得：是、否；为空表示没有记录",
+			values: "enum",
+		},
+		graduation_year: {
+			type: "int",
+			label: "毕业年份",
+			meaning: "这一段的毕业年份（四位整数，如 2025、2026）",
+		},
+		start_date: {
+			type: "date",
+			label: "入学日期",
+			meaning: "这一段教育的开始日期，可能为空",
+		},
+		end_date: {
+			type: "date",
+			label: "毕业日期",
+			meaning: "这一段教育的结束日期，可能为空",
+		},
+	},
+	notes: [
+		"查多段教育组合条件（如本科 985 且硕士计算机/AI 专业、25/26 届）用 exists (select 1 from education ed where ed.person_id = p.person_id and ...) 分别约束每一段。",
+		"部分历史数据只有 person 上的最高学历汇总、没有拆分教育段，只查最高学历时仍优先读 person。",
 	],
 };
 
@@ -446,6 +538,7 @@ export const HIT: CatalogRelation<
 export const CATALOG: readonly CatalogRelation[] = [
 	person,
 	experience,
+	education,
 	rating,
 	status,
 	scale,
@@ -481,6 +574,7 @@ export function catalogText(): string {
 		relation(person, "；人的条件里别名是 p"),
 		relation(experience, "；经历条件里别名是 e"),
 		relation(HIT, "；只在写了 seek 的经历条件里，别名是 h"),
+		relation(education, ""),
 		relation(rating, ""),
 		relation(status, ""),
 		relation(scale, ""),

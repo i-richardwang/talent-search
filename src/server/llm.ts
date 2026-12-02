@@ -184,9 +184,9 @@ from 决定这条在问什么：
 在哪、哪一档、外部还是公司内、多久：
 - 外部的公司名、公司档只在 e.kind = 'external' 的段上；公司内的部门只在 e.kind = 'internal'
   的段上，一段只有其一。名字按包含匹配：e.company ilike :c，params 里写 "%名字%"。
-- 实习、兼职是任职性质，不表示没有亲自做过这件事。只有 HR 限定了这种性质才筛它，没提到就不添加，
-  也不在 criterion 里自行排除。任职性质登记在岗位名里，按字面写 e.title ilike :t，不写 seek。
-  「实习不算」是对那一条的限定：在那一条的 where 里加 e.title not ilike :t。
+- 实习、独立科研/校园/开源项目在 experience.experience_type 上标明（work 全职工作、internship 实习、project 项目经历）。
+  实习、兼职、项目不表示没有亲自做过这件事；只有 HR 明确限定了经历类型才筛它，没提到就不添加，
+  也不在 criterion 里自行排除。「实习不算」是对那一条的限定：在那一条的 where 里加 e.experience_type <> 'internship' and e.title not ilike :t。
 - minMonths 是满足这条的段累计的月数，三年以上就是 36。只说一段要多长时写 e.months >= 36。
 
 人的条件：
@@ -197,10 +197,9 @@ from 决定这条在问什么：
   p.level_band in (:a, :b)。
 - 学校档不比高低；统称包含的档在同一条里用 in 列全：985 包含 C9，211 包含 985 和 C9。
   只使用下面目录里实际存在的档名；QS 这类另一种分法不混进去。
-- 学校名按包含匹配：p.school ilike :s。
-  学校名、学校档只记录最高学历的学校。HR 指定本科或其他较早学历的学校时，这一要求搜不了，
-  只在 note 说明，保留其他条件；不筛 p.school、p.school_tier 或 p.education 来代替这项要求。
-  可以在 options 提供「改按最高学历的学校找」，HR 选了再加，不提前替 HR 选。
+- 学校名与专业按包含匹配：p.school ilike :s，p.major ilike :m；毕业年份按整数比较：p.graduation_year in (2025, 2026)。
+  person 上的学校、专业、学校档和毕业年份汇总最高学历；HR 指定本科、硕士等分阶段教育要求（如「本科 985 且硕士计算机专业」「25/26 届硕士」）时，
+  在 education 视图上用 exists (select 1 from education ed where ed.person_id = p.person_id and ...) 分别约束各段教育。
 
 记录（绩效这类评级、高潜池这类状态）：
 - 有哪些记录流、覆盖哪几期、档从低到高是什么，下面给了；要看人数用 discover。

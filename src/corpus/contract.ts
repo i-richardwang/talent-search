@@ -167,6 +167,8 @@ export type SourceEmployee = Record<
 	string
 > & {
 	overseas_educated: boolean | null;
+	major?: string;
+	graduation_year?: string;
 	linked_person_id?: string;
 	phone?: string;
 	email?: string;
@@ -294,9 +296,15 @@ export function sourceData(raw: {
 			(row, index) => ({
 				...row,
 				...Object.fromEntries(
-					["linked_person_id", "phone", "email"].flatMap((k) => {
-						const v = raw.employees[index]?.[k];
-						return typeof v === "string" && v.trim() ? [[k, v.trim()]] : [];
+					[
+						"linked_person_id",
+						"phone",
+						"email",
+						"major",
+						"graduation_year",
+					].flatMap((k) => {
+						const v = text(raw.employees[index]?.[k]).trim();
+						return v ? [[k, v]] : [];
 					}),
 				),
 				overseas_educated: flag(

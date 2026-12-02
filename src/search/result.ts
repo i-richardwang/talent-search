@@ -42,6 +42,19 @@ export type ResultPerson = Pick<
 	| "accessKey"
 >;
 
+/** 单段教育经历的显示契约。 */
+export type EducationEntry = {
+	id: number;
+	school: string;
+	major: string;
+	educationLevel: string;
+	schoolTier: string;
+	overseasEducated: boolean | null;
+	startDate: string | null;
+	endDate: string | null;
+	graduationYear: number | null;
+};
+
 /** 单人详情的显示契约；不包含内容键、解析版本或筛选档高。 */
 export type PersonDetail = {
 	person: Pick<
@@ -57,6 +70,8 @@ export type PersonDetail = {
 		| "hireDate"
 		| "educationLevel"
 		| "school"
+		| "major"
+		| "graduationYear"
 		| "schoolTier"
 		| "overseasEducated"
 		| "recruitment"
@@ -69,10 +84,12 @@ export type PersonDetail = {
 		| "nextFollowUpAt"
 		| "pools"
 	>;
+	educations: EducationEntry[];
 	timeline: (Pick<
 		Experience,
 		| "id"
 		| "kind"
+		| "experienceType"
 		| "startDate"
 		| "endDate"
 		| "company"

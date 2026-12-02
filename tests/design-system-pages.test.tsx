@@ -165,12 +165,14 @@ test("独立档案左侧展示头像与主履历区，右侧常驻清单和联�
 	const html = renderToStaticMarkup(
 		<Routed url="/p/ext-sample-01">
 			<PersonProfile
+				educations={[]}
 				lists={SAMPLE_PERSON_LISTS}
 				person={SAMPLE_EXTERNAL_PERSON}
 				segments={[
 					{
 						id: 901,
 						kind: "external",
+						experienceType: "work",
 						startDate: "2023-04-01",
 						endDate: null,
 						months: 44,

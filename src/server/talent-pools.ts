@@ -49,6 +49,10 @@ export async function removeMember(
 			[personId, poolId],
 		);
 		await c.query(
+			"delete from person_education where person_id=$1 and origin=$2",
+			[personId, poolId],
+		);
+		await c.query(
 			"delete from experience e where person_id=$1 and not exists(select from profile_experience pe where pe.experience_id=e.id)",
 			[personId],
 		);
@@ -159,8 +163,8 @@ export async function joinPool(user: string, poolId: string, people: string[]) {
 			const args = [poolId, ids, members];
 			await c.query(
 				`with copies as (
- insert into profile_source(person_id,source_kind,pool_id,resume_file_id,filename,created_by,captured_at,parsed)
- select person_id,source_kind,$1,resume_file_id,filename,created_by,captured_at,parsed
+ insert into profile_source(person_id,source_kind,pool_id,resume_file_id,filename,created_by,captured_at,parsed,recruitment)
+ select person_id,source_kind,$1,resume_file_id,filename,created_by,captured_at,parsed,recruitment
  from profile_source where id=any($2) and person_id=any($3) returning id,person_id)
  insert into profile_experience(profile_id,person_id,experience_id)
  select copies.id,pe.person_id,pe.experience_id from copies join profile_experience pe using(person_id)
@@ -171,6 +175,13 @@ export async function joinPool(user: string, poolId: string, people: string[]) {
 				`insert into person_identity(person_id,kind,value,origin)
  select i.person_id,i.kind,i.value,$1 from person_identity i join profile_source s on s.pool_id=i.origin and s.person_id=i.person_id
  where s.id=any($2) and s.person_id=any($3) on conflict do nothing`,
+				args,
+			);
+			await c.query(
+				`insert into person_education(person_id,origin,school,major,education_level,education_rank,school_tier,overseas_educated,start_date,end_date,graduation_year)
+ select e.person_id,$1,e.school,e.major,e.education_level,e.education_rank,e.school_tier,e.overseas_educated,e.start_date,e.end_date,e.graduation_year
+ from person_education e join profile_source s on s.pool_id=e.origin and s.person_id=e.person_id
+ where s.id=any($2) and s.person_id=any($3)`,
 				args,
 			);
 			await recordPeople(c, {

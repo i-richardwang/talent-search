@@ -1,13 +1,81 @@
+import { GraduationCapIcon } from "lucide-react";
 import { CareerBar } from "#/components/career-bar";
 import { StatusBadge } from "#/components/status-badge";
 import { Empty } from "#/components/ui/empty";
+import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
+import { Text } from "#/components/ui/text";
 import { ENGAGEMENTS } from "#/lib/engagement";
+import { EXPERIENCE_TYPE_NAMES } from "#/lib/experience";
 import { dots, duration, period } from "#/lib/format";
-import { placeOf } from "#/search/result";
+import { type EducationEntry, placeOf } from "#/search/result";
 import type { SegmentView } from "#/server/data";
 
 const EMPTY_COUNTED: ReadonlySet<number> = new Set();
+
+/** 教育经历列表（多段或含专业/届别时展示），供档案页、抽屉和搜索右栏共用。 */
+export function PersonEducations({
+	educations,
+}: {
+	educations: readonly EducationEntry[];
+}) {
+	if (!educations.length) return null;
+	return (
+		<section
+			aria-label="教育经历"
+			className="flex flex-col gap-2 border-border-secondary border-t pt-4"
+		>
+			<h3 className="flex items-center gap-2 px-2 py-1">
+				<Icon className="text-fg-tertiary" icon={GraduationCapIcon} size={16} />
+				<Text size="sm" type="secondary" weight="medium">
+					教育经历
+				</Text>
+			</h3>
+			<ul className="flex flex-col gap-1.5 px-3">
+				{educations.map((ed) => {
+					const span = ed.startDate
+						? period(ed.startDate, ed.endDate)
+						: ed.graduationYear
+							? `${ed.graduationYear} 届`
+							: "";
+					return (
+						<li
+							className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1"
+							key={ed.id}
+						>
+							<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
+								{ed.school && (
+									<span className="font-medium text-fg">{ed.school}</span>
+								)}
+								{ed.educationLevel && (
+									<span className="text-fg">{ed.educationLevel}</span>
+								)}
+								{ed.major && (
+									<span className="text-fg-secondary">{ed.major}</span>
+								)}
+								{ed.schoolTier && (
+									<Tag size="small" variant="filled">
+										{ed.schoolTier}
+									</Tag>
+								)}
+								{ed.overseasEducated && (
+									<Tag size="small" variant="filled">
+										海外
+									</Tag>
+								)}
+							</div>
+							{span && (
+								<span className="shrink-0 text-fg-secondary text-xs tabular-nums">
+									{span}
+								</span>
+							)}
+						</li>
+					);
+				})}
+			</ul>
+		</section>
+	);
+}
 
 /**
  * 统一的履历时间轴（供抽屉与独立档案页共用），与搜索右栏共享同一套生涯轨迹条与无框时间轴语言，
@@ -15,12 +83,14 @@ const EMPTY_COUNTED: ReadonlySet<number> = new Set();
  */
 export function PersonCareer({
 	segments,
+	educations = [],
 	hireDate = null,
 }: {
 	segments: SegmentView[];
+	educations?: readonly EducationEntry[];
 	hireDate?: string | null;
 }) {
-	if (!segments.length)
+	if (!segments.length && !educations.length)
 		return (
 			<Empty
 				description="名下还没有经历记录，请联系管理员。"
@@ -29,17 +99,26 @@ export function PersonCareer({
 		);
 	const ordered = [...segments].reverse();
 	return (
-		<div className="flex flex-col">
-			<CareerBar counted={EMPTY_COUNTED} hireDate={hireDate} rows={segments} />
-			<ol>
-				{ordered.map((segment, index) => (
-					<CareerSegment
-						isLast={index === ordered.length - 1}
-						key={segment.id}
-						segment={segment}
+		<div className="flex flex-col gap-4">
+			{segments.length > 0 && (
+				<div className="flex flex-col">
+					<CareerBar
+						counted={EMPTY_COUNTED}
+						hireDate={hireDate}
+						rows={segments}
 					/>
-				))}
-			</ol>
+					<ol>
+						{ordered.map((segment, index) => (
+							<CareerSegment
+								isLast={index === ordered.length - 1}
+								key={segment.id}
+								segment={segment}
+							/>
+						))}
+					</ol>
+				</div>
+			)}
+			<PersonEducations educations={educations} />
 		</div>
 	);
 }
@@ -113,10 +192,17 @@ function CareerSegment({
 				<div className="px-3 py-2">
 					<div className="flex items-start justify-between gap-2">
 						<div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-base">
-							<span className="font-medium text-fg">{place}</span>
-							<span className="text-fg">{s.title || "（无岗位）"}</span>
+							{place && <span className="font-medium text-fg">{place}</span>}
+							<span className={place ? "text-fg" : "font-medium text-fg"}>
+								{s.title || "（无岗位）"}
+							</span>
 							{s.level && (
 								<span className="text-fg-secondary text-xs">{s.level}</span>
+							)}
+							{s.experienceType !== "work" && (
+								<Tag size="small" variant="filled">
+									{EXPERIENCE_TYPE_NAMES[s.experienceType]}
+								</Tag>
 							)}
 							{external && (
 								<Tag size="small" variant="filled">

@@ -49,6 +49,8 @@ export type EmployeeRow = {
 	/** 学历在五档里的位置，从 1 起；没有学历时为空 */
 	education_rank: number | null;
 	school: string;
+	major: string;
+	graduation_year: number | null;
 	/** 最高学历那所学校的档，数据源的写法 */
 	school_tier: string;
 	/** 最高学历是不是在海外取得；没有记录时为空 */
@@ -466,10 +468,22 @@ type Profile = {
 	hire_date: Date | null;
 	education_level: string;
 	school: string;
+	major: string;
+	graduation_year: number | null;
 	school_tier: string;
 	overseas_educated: boolean | null;
 	recruitment: string;
 };
+
+function parseGraduationYear(
+	value: string | undefined,
+): number | null | "invalid" {
+	const raw = value?.trim() ?? "";
+	if (!raw) return null;
+	if (!/^\d{4}$/.test(raw)) return "invalid";
+	const year = Number(raw);
+	return year >= 1950 && year <= 2100 ? year : "invalid";
+}
 
 /**
  * 入职日读不懂时留空并报出来——它不像经历上那两个日期那样定义一段区间，缺了
@@ -477,10 +491,13 @@ type Profile = {
  */
 function normalizeProfiles(rows: SourceEmployee[], report: Report): Profile[] {
 	let invalid = 0;
+	let invalidGradYear = 0;
 	const offLadder = new Map<string, number>();
 	const out = rows.map((row) => {
 		const hire = parseDate(row.hire_date);
 		if (hire === "invalid") invalid++;
+		const gradYear = parseGraduationYear(row.graduation_year);
+		if (gradYear === "invalid") invalidGradYear++;
 		const education = row.education_level.trim();
 		const known = !education || educationRank(education) !== null;
 		if (!known) offLadder.set(education, (offLadder.get(education) ?? 0) + 1);
@@ -491,12 +508,16 @@ function normalizeProfiles(rows: SourceEmployee[], report: Report): Profile[] {
 			hire_date: hire === "invalid" ? null : hire,
 			education_level: known ? education : "",
 			school: row.school.trim(),
+			major: row.major?.trim() ?? "",
+			graduation_year: gradYear === "invalid" ? null : gradYear,
 			school_tier: row.school_tier.trim(),
 			overseas_educated: row.overseas_educated,
 			recruitment: row.recruitment.trim(),
 		};
 	});
 	if (invalid) report(`  员工档案入职日期格式无效 ${invalid} 行，入职日已留空`);
+	if (invalidGradYear)
+		report(`  员工档案毕业年份格式无效 ${invalidGradYear} 行，毕业年份已留空`);
 	if (offLadder.size)
 		report(`  学历不在五档之内 ${tallied(offLadder, "行")}，学历已留空`);
 	return out;
@@ -580,6 +601,8 @@ function buildEmployee(
 				education_level: profile.education_level,
 				education_rank: educationRank(profile.education_level),
 				school: profile.school,
+				major: profile.major,
+				graduation_year: profile.graduation_year,
 				school_tier: profile.school_tier,
 				overseas_educated: profile.overseas_educated,
 				recruitment: profile.recruitment,

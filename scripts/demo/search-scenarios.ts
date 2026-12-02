@@ -60,6 +60,7 @@ export const searches: Search[] = [
 			周明远: 96,
 			沈清禾: 93,
 			顾延林: 90,
+			梁景行: 89,
 			E1008: 88,
 			E1003: 85,
 			E1026: 78,
@@ -67,6 +68,40 @@ export const searches: Search[] = [
 			E1028: 76,
 		},
 		pending: ["杜启明", "戚博涵"],
+	},
+	{
+		key: "campus-ai",
+		owner: "admin",
+		minutesAgo: 120,
+		rounds: [
+			{
+				say: "找 25 或 26 届校招硕博、本科 985、做过大模型或推荐算法实习或科研项目的候选人",
+				conditions: [
+					{
+						id: "campus-edu",
+						label: "25/26 届校招，本科 985",
+						mode: "must",
+						from: "person",
+						where:
+							"p.recruitment = :rec and p.graduation_year in (2025, 2026) and exists (select 1 from education ed where ed.person_id = p.person_id and ed.education = :bachelor and ed.school_tier = :tier)",
+						params: { rec: "校招", bachelor: "本科", tier: "985" },
+					},
+					{
+						id: "campus-exp",
+						label: "做过大模型或推荐算法实习或项目",
+						mode: "must",
+						from: "experience",
+						where: "e.experience_type in ('internship', 'project')",
+						seek: {
+							patterns: ["大模型", "推理", "推荐", "召回", "排序"],
+							criterion:
+								"在实习或独立科研/开源项目中参与大模型训练推理或推荐算法研发。",
+						},
+					},
+				],
+			},
+		],
+		scores: { 方叙白: 95, 叶知微: 92 },
 	},
 	{
 		key: "delivery",

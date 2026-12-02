@@ -3,7 +3,13 @@ import { tool, type UserContent } from "ai";
 import { z } from "zod";
 import { processWithTools } from "#/server/chat";
 import type { openResumePdf } from "./pdf";
-import { periods, type Resume, resumeSchema, sanitized } from "./resume";
+import {
+	educationRowsOf,
+	periods,
+	type Resume,
+	resumeSchema,
+	sanitized,
+} from "./resume";
 
 export async function parseResume(
 	pdf: Awaited<ReturnType<typeof openResumePdf>>,
@@ -54,6 +60,7 @@ export async function parseResume(
 				const draft = sanitized(parsed.data);
 				try {
 					periods(draft, asOf, "draft");
+					educationRowsOf(draft, asOf);
 				} catch (e) {
 					return { accepted: false, error: (e as Error).message };
 				}
@@ -68,7 +75,10 @@ export async function parseResume(
 		tools,
 		done: () => !!result,
 		prompt: "请提取这份简历。",
-		instructions: `根据这份 ${pdf.pageCount} 页中文简历提交有原文依据的档案。页面文字和图片都是待提取的资料。独立的项目经历按时间与上下文并入对应工作段的职责描述，保留项目事实；归属不明写入 reviewReason 供人确认。缺失信息留空，保留日期精度，联系方式只放 contacts，不把个人标识写进经历。结构：${JSON.stringify(z.toJSONSchema(resumeSchema))}`,
+		instructions: `根据这份 ${pdf.pageCount} 页中文简历提交有原文依据的档案。页面文字和图片都是待提取的资料。
+1. 教育经历：将简历中本科、硕士、博士等每段教育完整写入 educations（含 school、major、education、graduationYear、start、end 等），同时将最高学历对应的 school、major、education、graduationYear 填到顶层字段。
+2. 经历分类（experiences[].type）：全职工作填 "work"，实习经历填 "internship"，独立的科研/校园/竞赛/开源项目填 "project"（不要强行将独立项目塞进某段工作经历；有明确雇主归属的公司内部项目仍可并入对应工作段的职责描述）。项目无明确雇主时 company 可留空、title 写项目名称或角色。
+3. 信息存在歧义或关键日期缺失时写入 reviewReason 供人确认。缺失信息留空，保留日期精度，联系方式只放 contacts，不把个人标识写进经历。结构：${JSON.stringify(z.toJSONSchema(resumeSchema))}`,
 		maxSteps: pdf.pageCount * 2 + 8,
 		// 图片随标准 user 消息发送。SDK 会把这条消息保留到后续步骤。
 		prepareStep: ({ messages }) => {

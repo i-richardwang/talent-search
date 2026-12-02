@@ -32,6 +32,7 @@ function fact(p: Partial<Fact> & { personId: string }): Fact {
 		mainIndustries: [],
 		skills: [],
 		kind: "internal",
+		experienceType: "work",
 		level: "",
 		levelRank: null,
 		recruitment: "",

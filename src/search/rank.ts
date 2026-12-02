@@ -4,6 +4,7 @@
  */
 
 import type { Engagement } from "#/lib/engagement";
+import type { ExperienceType } from "#/lib/experience";
 import {
 	DIM_KEYS,
 	type DimKey,
@@ -35,6 +36,7 @@ export type PopulationFact = DimSource & { personId: string };
 export type Fact = PopulationFact & {
 	months: number;
 	kind: "internal" | "external";
+	experienceType: ExperienceType;
 	id: number;
 	/** 属于第几条主张 */
 	claim: number;

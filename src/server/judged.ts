@@ -12,6 +12,7 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import { type DbExecutor, withCorpusSnapshot } from "#/db/snapshot";
+import type { ExperienceType } from "#/lib/experience";
 import { dots } from "#/lib/format";
 import { criterionKey, SEGMENT_CONTENT } from "#/search/verdict";
 
@@ -19,6 +20,7 @@ type SegmentRow = {
 	id: number;
 	content: string;
 	kind: "internal" | "external";
+	experience_type: ExperienceType;
 	company: string;
 	department_path: string;
 	department: string;
@@ -43,7 +45,15 @@ function segmentText(row: SegmentRow): string {
 			? [
 					`公司内的任职，部门：${row.department_path || row.department || "未登记"}`,
 				]
-			: [`外部的经历，公司：${row.company || "未登记"}`];
+			: row.experience_type === "internship"
+				? [`外部实习经历，公司：${row.company || "未登记"}`]
+				: row.experience_type === "project"
+					? [
+							row.company
+								? `独立项目经历，机构：${row.company}`
+								: "独立项目经历",
+						]
+					: [`外部的经历，公司：${row.company || "未登记"}`];
 	const seq = dots(row.seq_l1, row.seq_l2, row.seq_l3);
 	if (seq) lines.push(`序列：${seq}`);
 	lines.push(`岗位：${row.title || "未登记"}`);
@@ -77,7 +87,7 @@ export async function readSegmentTexts(
 	const out = new Map<number, { content: string; text: string }>();
 	if (ids.length === 0) return out;
 	const { rows } = await store.execute<SegmentRow>(sql`
-		select e.id, ${SEGMENT_CONTENT} as content, e.kind, e.company, e.department,
+		select e.id, ${SEGMENT_CONTENT} as content, e.kind, e.experience_type, e.company, e.department,
 			e.department_path, e.title, e.seq_l1, e.seq_l2, e.seq_l3, e.description,
 			coalesce((
 				select json_agg(json_build_object(

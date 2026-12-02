@@ -22,7 +22,11 @@ import { type DbExecutor, type Scope, withReadSnapshot } from "#/db/snapshot";
 import type { Engagement } from "#/lib/engagement";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
-import type { PersonDetail, ResultPerson } from "#/search/result";
+import type {
+	EducationEntry,
+	PersonDetail,
+	ResultPerson,
+} from "#/search/result";
 import { touchesFor } from "#/server/person-touches";
 import { sourcesFor } from "./resume-files";
 
@@ -108,6 +112,7 @@ export type SegmentView = Pick<
 	Experience,
 	| "id"
 	| "kind"
+	| "experienceType"
 	| "startDate"
 	| "endDate"
 	| "months"
@@ -163,6 +168,8 @@ async function profileFor(
 			hireDate: personCard.hireDate,
 			educationLevel: personCard.educationLevel,
 			school: personCard.school,
+			major: personCard.major,
+			graduationYear: personCard.graduationYear,
 			schoolTier: personCard.schoolTier,
 			overseasEducated: personCard.overseasEducated,
 			recruitment: personCard.recruitment,
@@ -174,7 +181,30 @@ async function profileFor(
 	if (!person) return null;
 	const sources = await sourcesFor(store, person.personId);
 	const touches = await touchesFor(store, person.personId);
-	return { person, sources, touches };
+	const educations = await educationsFor(store, person.personId);
+	return { person, educations, sources, touches };
+}
+
+async function educationsFor(
+	store: DbExecutor,
+	personId: string,
+): Promise<EducationEntry[]> {
+	const { rows } = await store.execute<EducationEntry>(sql`
+		select id, school, major, education_level as "educationLevel",
+			school_tier as "schoolTier", overseas_educated as "overseasEducated",
+			start_date::text as "startDate", end_date::text as "endDate",
+			graduation_year as "graduationYear"
+		from (
+			select distinct on (
+				school, major, education_level, graduation_year, start_date, end_date
+			) *
+			from person_education
+			where person_id = ${personId}
+			order by school, major, education_level, graduation_year, start_date, end_date, id
+		) dedup
+		order by graduation_year desc nulls last, end_date desc nulls last,
+			education_rank desc nulls last, id`);
+	return rows;
 }
 
 /** `scope` 看得到的一个人的档案和每一段；看不到和没有这个人一样是 null。 */
@@ -191,7 +221,7 @@ export async function personData(
 		const { rows } = await client.query<
 			Omit<SegmentView, "skills"> & { skills: SegmentView["skills"] | null }
 		>(
-			`select x.id, x.kind, x.start_date::text as "startDate", x.end_date::text as "endDate",
+			`select x.id, x.kind, x.experience_type as "experienceType", x.start_date::text as "startDate", x.end_date::text as "endDate",
 			x.months, x.company, x.department, x.department_path as "departmentPath", x.title, x.level, x.description,
 			x.seq_l1 as "seqL1", x.seq_l2 as "seqL2", x.seq_l3 as "seqL3",
 			x.seq_inferred_l1 as "seqInferredL1", x.seq_inferred_l2 as "seqInferredL2",
@@ -227,6 +257,7 @@ export function personDetail(scope: Scope, reference: string) {
 			.select({
 				id: experience.id,
 				kind: experience.kind,
+				experienceType: experience.experienceType,
 				startDate: experience.startDate,
 				endDate: experience.endDate,
 				company: experience.company,

@@ -32,6 +32,7 @@ import {
 } from "#/lib/audit";
 import { POOL_ACCESS } from "#/lib/auth";
 import { ENGAGEMENTS } from "#/lib/engagement";
+import { EXPERIENCE_TYPES } from "#/lib/experience";
 import { ORG_SEPARATOR } from "#/lib/org";
 import { LIST_STATUSES } from "#/lib/sourcing-list";
 import { TASK_KINDS, TASK_TRIGGERS } from "#/lib/task";
@@ -218,6 +219,8 @@ const bio = () => ({
 	educationLevel: text("education_level").notNull().default(""),
 	educationRank: integer("education_rank"),
 	school: text("school").notNull().default(""),
+	major: text("major").notNull().default(""),
+	graduationYear: integer("graduation_year"),
 	schoolTier: text("school_tier").notNull().default(""),
 	overseasEducated: boolean("overseas_educated"),
 });
@@ -231,6 +234,10 @@ export const person = pgTable(
 		check(
 			"person_education_ranked",
 			sql`(${t.educationLevel}='')=(${t.educationRank} is null)`,
+		),
+		check(
+			"person_graduation_year_valid_1",
+			sql`${t.graduationYear} is null or ${t.graduationYear} between 1950 and 2100`,
 		),
 		readPolicy(
 			"person_canonical_hr",
@@ -259,6 +266,46 @@ export const personIdentity = pgTable(
 		index("identity_person").on(t.personId),
 		readPolicy(
 			"identity_channel",
+			sql`(${t.origin}='hris' and ${t.personId} in (select person_id from visible_employment)) or ${t.origin} in (select id from visible_pool)`,
+		),
+	],
+);
+export const personEducation = pgTable(
+	"person_education",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		personId: personKey(),
+		origin: text("origin").notNull().default("hris"),
+		school: text("school").notNull().default(""),
+		major: text("major").notNull().default(""),
+		educationLevel: text("education_level").notNull().default(""),
+		educationRank: integer("education_rank"),
+		schoolTier: text("school_tier").notNull().default(""),
+		overseasEducated: boolean("overseas_educated"),
+		startDate: date("start_date"),
+		endDate: date("end_date"),
+		graduationYear: integer("graduation_year"),
+	},
+	(t) => [
+		check(
+			"person_education_level_ranked_1",
+			sql`(${t.educationLevel}='')=(${t.educationRank} is null)`,
+		),
+		check(
+			"person_education_dates_ordered_1",
+			sql`${t.startDate} is null or ${t.endDate} is null or ${t.endDate} >= ${t.startDate}`,
+		),
+		check(
+			"person_education_grad_year_valid_1",
+			sql`${t.graduationYear} is null or ${t.graduationYear} between 1950 and 2100`,
+		),
+		check(
+			"person_education_has_content_1",
+			sql`${t.school} <> '' or ${t.major} <> '' or ${t.educationLevel} <> ''`,
+		),
+		index("person_education_person").on(t.personId, t.graduationYear, t.id),
+		readPolicy(
+			"person_education_channel",
 			sql`(${t.origin}='hris' and ${t.personId} in (select person_id from visible_employment)) or ${t.origin} in (select id from visible_pool)`,
 		),
 	],
@@ -402,7 +449,8 @@ export const profileSource = pgTable(
 		capturedAt: timestamp("captured_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
-		// PDF 的个人档案属于该资料的权限范围。HRIS 的通用档案在 person 上。
+		recruitment: text("recruitment").notNull().default(""),
+		// PDF 或批量导入的个人档案属于该资料的权限范围。HRIS 的通用档案在 person 上。
 		parsed: jsonb("parsed").$type<Resume>(),
 	},
 	(t) => [
@@ -410,6 +458,9 @@ export const profileSource = pgTable(
 		uniqueIndex("hris_profile_per_person")
 			.on(t.personId)
 			.where(sql`${t.sourceKind}='hris'`),
+		uniqueIndex("recruiting_batch_profile_per_pool_person")
+			.on(t.personId, t.poolId)
+			.where(sql`${t.sourceKind}='recruiting_batch'`),
 		unique("profile_original_per_pool_person").on(
 			t.resumeFileId,
 			t.poolId,
@@ -417,9 +468,10 @@ export const profileSource = pgTable(
 		),
 		index("profile_versions").on(t.personId, t.poolId, t.capturedAt),
 		check(
-			"profile_origin",
+			"profile_origin_2",
 			sql`(${t.sourceKind}='hris' and ${t.poolId} is null and ${t.resumeFileId} is null and ${t.parsed} is null) or
-	(${t.sourceKind}='pdf_resume' and ${t.poolId} is not null and ${t.resumeFileId} is not null and ${t.parsed} is not null and ${t.filename} is not null)`,
+	(${t.sourceKind}='pdf_resume' and ${t.poolId} is not null and ${t.resumeFileId} is not null and ${t.parsed} is not null and ${t.filename} is not null) or
+	(${t.sourceKind}='recruiting_batch' and ${t.poolId} is not null and ${t.resumeFileId} is null and ${t.parsed} is not null)`,
 		),
 		readPolicy(
 			"profile_scope",
@@ -462,7 +514,7 @@ export const resumeImport = pgTable(
 const CARDS = sql`with hr as (select * from employment where person_id in (${HR})),
 	accessible as (select m.person_id, array_agg(distinct p.name order by p.name) as pools, array_agg(p.id order by p.id) as ids from pool_member m
 	join talent_pool p on p.id=m.pool_id where p.id in (${POOLS}) group by m.person_id),
-	pdf as (select distinct on (s.person_id) s.id,s.person_id,s.parsed from profile_source s
+	pdf as (select distinct on (s.person_id) s.id,s.person_id,s.parsed,s.recruitment from profile_source s
 	where s.pool_id in (${POOLS}) order by s.person_id,s.captured_at desc,s.seq desc)
 	select p.person_id,h.emp_id,case when h.person_id is not null then '在职员工' else '外部候选人' end as talent_type,
 	case when h.person_id is null then coalesce(touch.intent,case when touch.last_touched_at is null then '未触达' else '已联系未明确' end) else '' end as touch_intent,
@@ -470,6 +522,8 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	md5(coalesce(h.person_id,'') || coalesce(array_to_json(a.ids)::text,'') || coalesce((select string_agg(s.id,',' order by s.id) from profile_source s where s.person_id=p.person_id and s.pool_id=any(a.ids)), '')) as access_key, coalesce(a.pools,'{}') as pools,coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
 	case when h.person_id is not null then p.name else d.parsed->>'name' end as name,
 	case when h.person_id is not null then p.school else coalesce(d.parsed->>'school','') end as school,
+	case when h.person_id is not null then p.major else coalesce(d.parsed->>'major','') end as major,
+	case when h.person_id is not null then p.graduation_year else case when (d.parsed->>'graduationYear') ~ '^[0-9]{4}$' then (d.parsed->>'graduationYear')::int end end as graduation_year,
 	case when h.person_id is not null then p.education_level else coalesce(d.parsed->>'education','') end as education_level,
 	case when h.person_id is not null then p.education_rank else array_position(array[${sql
 		.join(
@@ -477,17 +531,19 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 			sql`,`,
 		)
 		.inlineParams()}],d.parsed->>'education') end as education_rank,
-	case when h.person_id is not null then p.school_tier else '' end as school_tier,
-	case when h.person_id is not null then p.overseas_educated end as overseas_educated,
+	case when h.person_id is not null then p.school_tier else coalesce(d.parsed->>'schoolTier','') end as school_tier,
+	case when h.person_id is not null then p.overseas_educated else case d.parsed->>'overseas' when 'true' then true when 'false' then false end end as overseas_educated,
 	coalesce(h.cur_dept,'') as cur_dept,coalesce(h.cur_dept_path,'') as cur_dept_path,coalesce(h.cur_title,'') as cur_title,
 	coalesce(h.cur_seq_l1,'') as cur_seq_l1,coalesce(h.cur_seq_l2,'') as cur_seq_l2,coalesce(h.cur_seq_l3,'') as cur_seq_l3,
-	coalesce(h.cur_level,'') as cur_level,coalesce(h.cur_level_band,'') as cur_level_band,h.cur_level_rank,h.hire_date,coalesce(h.recruitment,'') as recruitment
+	coalesce(h.cur_level,'') as cur_level,coalesce(h.cur_level_band,'') as cur_level_band,h.cur_level_rank,h.hire_date,
+	case when h.person_id is not null then h.recruitment else coalesce(nullif(d.recruitment,''),d.parsed->>'recruitment','') end as recruitment
 	from person p left join hr h using(person_id) left join accessible a using(person_id) left join pdf d using(person_id)
 	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
 	max(${sql.raw(TOUCH_DAY)}) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
 	from person_touch t group by t.person_id) touch on h.person_id is null and touch.person_id=p.person_id
 	left join lateral(select e.company,e.title from profile_experience pe join experience e on e.id=pe.experience_id
-		where pe.profile_id=d.id order by e.end_date desc nulls first,e.start_date desc,e.id limit 1) j on true
+		where pe.profile_id=d.id and not e.unemployed
+		order by (e.experience_type = 'work') desc,e.end_date desc nulls first,e.start_date desc,e.id limit 1) j on true
 	where h.person_id is not null or a.person_id is not null`;
 export const personCard = pgView("person_card", {
 	personId: text("person_id").notNull(),
@@ -513,6 +569,9 @@ export const experience = pgTable(
 			.notNull()
 			.references(() => person.personId, { onDelete: "cascade" }),
 		kind: text("kind", { enum: ["internal", "external"] }).notNull(),
+		experienceType: text("experience_type", { enum: EXPERIENCE_TYPES })
+			.notNull()
+			.default("work"),
 		/** 待业只保留在时间线上，不进入检索、累计工作年限或模型解析。 */
 		unemployed: boolean("unemployed").notNull().default(false),
 		startDate: date("start_date").notNull(),
@@ -545,7 +604,7 @@ export const experience = pgTable(
 			.notNull()
 			.unique()
 			.generatedAlwaysAs(
-				sql`md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description)`,
+				sql`md5(person_id || E'\\x1f' || kind || E'\\x1f' || experience_type || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description)`,
 			),
 		derivedIdentity: text("derived_identity"),
 		/**
@@ -562,6 +621,14 @@ export const experience = pgTable(
 			sql`not ${t.unanswered} or ${t.derivedIdentity} is not null`,
 		),
 		check("experience_kind_valid", sql`${t.kind} in ('internal', 'external')`),
+		check(
+			"experience_type_valid_1",
+			sql`${t.experienceType} in ('work', 'internship', 'project')`,
+		),
+		check(
+			"experience_type_scope_1",
+			sql`(${t.kind} = 'external' and not ${t.unemployed}) or ${t.experienceType} = 'work'`,
+		),
 		check(
 			"experience_place_by_kind",
 			sql`case ${t.kind} when 'internal' then ${t.company} = '' else ${t.department} = '' and ${t.departmentPath} = '' end`,
@@ -759,6 +826,8 @@ export const catalogPerson = catalog
 		education: text("education"),
 		education_rank: integer("education_rank"),
 		school: text("school"),
+		major: text("major"),
+		graduation_year: integer("graduation_year"),
 		school_tier: text("school_tier"),
 		overseas: text("overseas"),
 		recruitment: text("recruitment"),
@@ -771,7 +840,8 @@ export const catalogPerson = catalog
 	.as(sql`select person_id,talent_type,pools,nullif(touch_intent,'') as touch_intent,last_touched_at,next_follow_up_at,
 		nullif(cur_level_band, '') as level_band, cur_level_rank as level_rank,
 		nullif(education_level, '') as education, education_rank,
-		nullif(school, '') as school, nullif(school_tier, '') as school_tier,
+		nullif(school, '') as school, nullif(major, '') as major, graduation_year,
+		nullif(school_tier, '') as school_tier,
 		case overseas_educated when true then '是' when false then '否' end as overseas,
 		nullif(recruitment, '') as recruitment, hire_date,
 		nullif(cur_dept, '') as cur_dept, nullif(cur_seq_l1, '') as cur_seq_l1,
@@ -787,6 +857,7 @@ export const catalogExperience = catalog
 		id: integer("id"),
 		person_id: text("person_id"),
 		kind: text("kind"),
+		experience_type: text("experience_type"),
 		start_date: date("start_date"),
 		end_date: date("end_date"),
 		months: integer("months"),
@@ -806,7 +877,7 @@ export const catalogExperience = catalog
 		seq_l2: text("seq_l2"),
 		skills: text("skills").array(),
 	})
-	.as(sql`select e.id, e.person_id, e.kind, e.start_date, e.end_date, e.months,
+	.as(sql`select e.id, e.person_id, e.kind, e.experience_type, e.start_date, e.end_date, e.months,
 		nullif(e.company, '') as company,
 		nullif(e.company_meta ->> 'company_tag', '') as company_tag,
 		nullif(e.company_meta ->> 'nature', '') as company_nature,
@@ -887,10 +958,42 @@ export const catalogScale = catalog
 	})
 	.as(sql`select stream, value, rank from scale`);
 
+export const catalogEducation = catalog
+	.view("education", {
+		person_id: text("person_id"),
+		education: text("education"),
+		education_rank: integer("education_rank"),
+		school: text("school"),
+		major: text("major"),
+		school_tier: text("school_tier"),
+		overseas: text("overseas"),
+		graduation_year: integer("graduation_year"),
+		start_date: date("start_date"),
+		end_date: date("end_date"),
+	})
+	.as(sql`select distinct on (
+		pe.person_id, pe.education_level, pe.school, pe.major, pe.graduation_year, pe.start_date, pe.end_date
+	)
+		pe.person_id,
+		nullif(pe.education_level, '') as education,
+		pe.education_rank,
+		nullif(pe.school, '') as school,
+		nullif(pe.major, '') as major,
+		nullif(pe.school_tier, '') as school_tier,
+		case pe.overseas_educated when true then '是' when false then '否' end as overseas,
+		pe.graduation_year,
+		pe.start_date,
+		pe.end_date
+	from person_education pe
+	where (pe.origin = 'hris' and pe.person_id in (${HR}))
+		or pe.origin in (${POOLS})
+	order by pe.person_id, pe.education_level, pe.school, pe.major, pe.graduation_year, pe.start_date, pe.end_date, pe.id`);
+
 /** 目录里的全部视图，按目录的顺序。 */
 export const CATALOG_VIEWS = [
 	catalogPerson,
 	catalogExperience,
+	catalogEducation,
 	catalogRating,
 	catalogStatus,
 	catalogScale,
@@ -1466,6 +1569,7 @@ export const SCOPED_TABLES = [
 	resumeImport,
 	person,
 	personIdentity,
+	personEducation,
 	employment,
 	talentPool,
 	poolMember,

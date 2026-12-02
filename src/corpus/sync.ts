@@ -118,7 +118,7 @@ async function stageExperience(
 }
 
 const BIO_COLUMNS =
-	"name, education_level, education_rank, school, school_tier, overseas_educated";
+	"name, education_level, education_rank, school, major, graduation_year, school_tier, overseas_educated";
 const JOB_COLUMNS =
 	"emp_id, cur_dept, cur_dept_path, cur_title, cur_seq_l1, cur_seq_l2, cur_seq_l3, cur_level, cur_level_band, cur_level_rank, hire_date, recruitment";
 const EXPERIENCE_COLUMNS =
@@ -155,6 +155,9 @@ async function reconcile({ client }: CorpusSession): Promise<{
 	);
 	await client.query(
 		"delete from profile_source f where f.source_kind='hris' and not exists(select from staged_person s where s.person_id=f.person_id)",
+	);
+	await client.query(
+		"delete from person_education pe where pe.origin='hris' and not exists(select from staged_person s where s.person_id=pe.person_id)",
 	);
 	await client.query(`delete from profile_experience pe using profile_source f,experience e
 		where f.id=pe.profile_id and f.source_kind='hris' and e.id=pe.experience_id

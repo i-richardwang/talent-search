@@ -1,6 +1,7 @@
 import type { Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
 import type { Engagement } from "#/lib/engagement";
+import type { ExperienceType } from "#/lib/experience";
 
 export const DEMO_PASSWORD = "DemoPass2026!";
 export const accounts = {
@@ -106,11 +107,42 @@ type Candidate = {
 	name: string;
 	number: number;
 	profile: [Resume["education"], string];
+	recruitment?: string;
 	pool: PoolKey;
 	sharedWith?: PoolKey;
 	uploader?: "admin" | "hrbp_recruiter";
 	current: Version;
 	previous?: Version;
+};
+
+type BatchEducation = {
+	school: string;
+	major: string;
+	education: Resume["education"];
+	schoolTier: string;
+	overseas: boolean;
+	start: string;
+	end: string;
+	graduationYear: number;
+};
+
+type BatchJob = {
+	type: ExperienceType;
+	company: string;
+	title: string;
+	start: string;
+	end: string;
+	description: string;
+} & Reading;
+
+type BatchCandidate = {
+	candidateId: string;
+	name: string;
+	number: number;
+	pool: PoolKey;
+	recruitment: string;
+	educations: BatchEducation[];
+	jobs: BatchJob[];
 };
 
 const recommender = job(
@@ -141,6 +173,7 @@ export const candidates: Candidate[] = [
 		name: "周明远",
 		number: 1,
 		profile: ["硕士", "启衡大学"],
+		recruitment: "主动寻访",
 		pool: "tech",
 		sharedWith: "default",
 		previous: {
@@ -187,6 +220,7 @@ export const candidates: Candidate[] = [
 		name: "沈清禾",
 		number: 2,
 		profile: ["博士", "明德大学"],
+		recruitment: "主动寻访",
 		pool: "tech",
 		current: {
 			daysAgo: 12,
@@ -586,6 +620,239 @@ export const candidates: Candidate[] = [
 	},
 ];
 
+export const batchCandidates: BatchCandidate[] = [
+	{
+		candidateId: "CAND-IBG-2026-01",
+		name: "方叙白",
+		number: 21,
+		pool: "tech",
+		recruitment: "校招",
+		educations: [
+			{
+				school: "明德大学",
+				major: "计算机科学与技术",
+				education: "博士",
+				schoolTier: "985",
+				overseas: false,
+				start: "2021-09",
+				end: "2026-06",
+				graduationYear: 2026,
+			},
+			{
+				school: "启衡大学",
+				major: "软件工程",
+				education: "本科",
+				schoolTier: "985",
+				overseas: false,
+				start: "2017-09",
+				end: "2021-06",
+				graduationYear: 2021,
+			},
+		],
+		jobs: [
+			{
+				type: "internship",
+				company: "云枢智能",
+				title: "大模型算法实习生",
+				start: "2025-05",
+				end: "2025-11",
+				description:
+					"参与多模态大语言模型后训练与强化学习对齐，基于 PyTorch 搭建离线评测基准。",
+				...reading(seq.algorithm, [
+					["大模型", "主导"],
+					["PyTorch", "做过"],
+				]),
+			},
+			{
+				type: "project",
+				company: "明德大学人工智能实验室",
+				title: "稀疏注意力推理加速项目负责人",
+				start: "2024-03",
+				end: "2025-04",
+				description:
+					"独立设计长上下文稀疏 KV Cache 压缩方案并编写 CUDA 算子，推理显存占用降低 42%。",
+				...reading(seq.algorithm, [
+					["推理加速", "主导"],
+					["CUDA", "做过"],
+				]),
+			},
+		],
+	},
+	{
+		candidateId: "CAND-IBG-2025-02",
+		name: "叶知微",
+		number: 22,
+		pool: "tech",
+		recruitment: "校招",
+		educations: [
+			{
+				school: "星海理工学院",
+				major: "人工智能",
+				education: "硕士",
+				schoolTier: "QS100",
+				overseas: true,
+				start: "2023-09",
+				end: "2025-06",
+				graduationYear: 2025,
+			},
+			{
+				school: "启衡大学",
+				major: "计算机科学与技术",
+				education: "本科",
+				schoolTier: "985",
+				overseas: false,
+				start: "2019-09",
+				end: "2023-06",
+				graduationYear: 2023,
+			},
+		],
+		jobs: [
+			{
+				type: "internship",
+				company: "甲辰科技",
+				title: "推荐算法实习生",
+				start: "2024-06",
+				end: "2025-01",
+				description:
+					"参与短视频信息流推荐的多目标精排和冷启动召回建模，使用 PyTorch 完成线上实验迭代。",
+				...reading(seq.algorithm, [
+					["推荐系统", "做过"],
+					["召回排序", "做过"],
+					["PyTorch", "做过"],
+				]),
+			},
+			{
+				type: "project",
+				company: "启衡大学数据挖掘课题组",
+				title: "序列推荐特征框架研发",
+				start: "2023-09",
+				end: "2024-05",
+				description:
+					"主导跨域用户行为序列建模项目，使用 Python 开源实验复现框架并在公开榜单取得前三。",
+				...reading(seq.algorithm, [
+					["推荐系统", "主导"],
+					["Python", "做过"],
+				]),
+			},
+		],
+	},
+	{
+		candidateId: "CAND-IBG-2026-03",
+		name: "宋明轩",
+		number: 23,
+		pool: "default",
+		recruitment: "实习",
+		educations: [
+			{
+				school: "启衡大学",
+				major: "数据科学",
+				education: "硕士",
+				schoolTier: "985",
+				overseas: false,
+				start: "2023-09",
+				end: "2026-06",
+				graduationYear: 2026,
+			},
+			{
+				school: "海岬理工学院",
+				major: "数学与应用数学",
+				education: "本科",
+				schoolTier: "211",
+				overseas: false,
+				start: "2019-09",
+				end: "2023-06",
+				graduationYear: 2023,
+			},
+		],
+		jobs: [
+			{
+				type: "internship",
+				company: "星澜科技",
+				title: "大模型应用算法实习生",
+				start: "2025-07",
+				end: "2025-11",
+				description:
+					"负责大模型工具调用链路与知识库检索增强优化，使用 Python 搭建自动化回归评测。",
+				...reading(seq.algorithm, [
+					["大模型", "做过"],
+					["Python", "做过"],
+				]),
+			},
+			{
+				type: "project",
+				company: "",
+				title: "开源多智能体评测框架核心作者",
+				start: "2024-10",
+				end: "2025-06",
+				description:
+					"从 0 到 1 搭建开源大模型多智能体评测基准与沙箱执行器，累计获得 1.2k GitHub Star。",
+				...reading(seq.algorithm, [
+					["大模型", "主导"],
+					["Python", "做过"],
+				]),
+			},
+		],
+	},
+	{
+		candidateId: "CAND-IBG-2024-04",
+		name: "梁景行",
+		number: 24,
+		pool: "tech",
+		recruitment: "社招",
+		educations: [
+			{
+				school: "启衡大学",
+				major: "软件工程",
+				education: "硕士",
+				schoolTier: "985",
+				overseas: false,
+				start: "2019-09",
+				end: "2022-06",
+				graduationYear: 2022,
+			},
+			{
+				school: "启衡大学",
+				major: "计算机科学与技术",
+				education: "本科",
+				schoolTier: "985",
+				overseas: false,
+				start: "2015-09",
+				end: "2019-06",
+				graduationYear: 2019,
+			},
+		],
+		jobs: [
+			{
+				type: "work",
+				company: "星澜科技",
+				title: "高级推荐算法工程师",
+				start: "2022-07",
+				end: "至今",
+				description:
+					"负责电商搜索推荐系统的多目标精排与实时特征工程，基于 Spark 建设样本管线。",
+				...reading(seq.algorithm, [
+					["推荐系统", "主导"],
+					["召回排序", "做过"],
+					["Spark", "做过"],
+				]),
+			},
+			{
+				type: "project",
+				company: "",
+				title: "开源轻量推理引擎项目发起人",
+				start: "2024-01",
+				end: "2025-09",
+				description:
+					"业余从 0 到 1 发起开源轻量大模型推理引擎，手写 CUDA 量化算子支持单卡高吞吐推理。",
+				...reading(seq.algorithm, [
+					["推理加速", "主导"],
+					["CUDA", "主导"],
+				]),
+			},
+		],
+	},
+];
+
 export const touches: {
 	name: string;
 	author: "admin" | "hrbp_recruiter";
@@ -737,7 +1004,7 @@ export const employeeHistory = {
 	] satisfies (Touch & { author: AccountKey })[],
 };
 
-function contacts(number: number) {
+export function contacts(number: number) {
 	const suffix = String(number).padStart(2, "0");
 	return {
 		phone: `+1 202-555-01${suffix}`,
@@ -752,6 +1019,7 @@ export function resumeFor(candidate: Candidate, version: Version): Resume {
 		name: candidate.name,
 		education,
 		school,
+		recruitment: candidate.recruitment ?? "社招",
 		contacts: contacts(candidate.number),
 		experiences: version.jobs.map(
 			({ company, title, description, start, end }) => ({
@@ -845,8 +1113,22 @@ export const vocabulary = {
 			"算法工程师",
 			"机器学习平台资深工程师",
 		],
-		推理加速: ["资深大模型推理架构师"],
-		推荐系统: ["推荐系统工程师", "推荐系统实习生"],
+		大模型: [
+			"大模型算法实习生",
+			"大模型应用算法实习生",
+			"开源多智能体评测框架核心作者",
+		],
+		推理加速: [
+			"资深大模型推理架构师",
+			"稀疏注意力推理加速项目负责人",
+			"开源轻量推理引擎项目发起人",
+		],
+		推荐系统: [
+			"推荐系统工程师",
+			"推荐系统实习生",
+			"推荐算法实习生",
+			"序列推荐特征框架研发",
+		],
 		推荐系统工程师: [
 			"推荐系统高级工程师",
 			"高级推荐算法工程师",

@@ -42,6 +42,7 @@ function PersonProfileRoute() {
 
 export function PersonProfile({
 	person,
+	educations = [],
 	segments,
 	sources,
 	touches,
@@ -56,8 +57,9 @@ export function PersonProfile({
 	const external = person.talentType === "外部候选人";
 	const canRecord = external && operate;
 	const showSources = external || sources.length > 0;
+	const hasResumeFiles = sources.some((s) => s.has_file);
 	const showTouches = external || touches.length > 0;
-	const isSplit = showSources && split;
+	const isSplit = hasResumeFiles && split;
 
 	function record() {
 		setEditor((current) => current ?? "new");
@@ -112,7 +114,7 @@ export function PersonProfile({
 							<PersonSummary
 								person={person}
 								resumePreview={
-									showSources && !isSplit && tab === "career"
+									hasResumeFiles && !isSplit && tab === "career"
 										? () => {
 												if (window.matchMedia("(min-width: 80rem)").matches) {
 													setSplit(true);
@@ -132,15 +134,17 @@ export function PersonProfile({
 								<Tabs
 									activeKey={tab}
 									extra={
-										<Button
-											className="hidden xl:inline-flex"
-											icon={Columns2Icon}
-											onClick={() => setSplit((current) => !current)}
-											size="small"
-											type={isSplit ? "fill" : "text"}
-										>
-											{isSplit ? "退出对照" : "履历与原件对照"}
-										</Button>
+										hasResumeFiles ? (
+											<Button
+												className="hidden xl:inline-flex"
+												icon={Columns2Icon}
+												onClick={() => setSplit((current) => !current)}
+												size="small"
+												type={isSplit ? "fill" : "text"}
+											>
+												{isSplit ? "退出对照" : "履历与原件对照"}
+											</Button>
+										) : undefined
 									}
 									items={[
 										{ key: "career", label: "履历" },
@@ -160,6 +164,7 @@ export function PersonProfile({
 							{isSplit ? (
 								<div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
 									<PersonCareer
+										educations={educations}
 										hireDate={person.hireDate}
 										segments={segments}
 									/>
@@ -178,7 +183,11 @@ export function PersonProfile({
 									personId={person.personId}
 								/>
 							) : (
-								<PersonCareer hireDate={person.hireDate} segments={segments} />
+								<PersonCareer
+									educations={educations}
+									hireDate={person.hireDate}
+									segments={segments}
+								/>
 							)}
 						</div>
 					</div>

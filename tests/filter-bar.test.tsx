@@ -39,6 +39,7 @@ const FACETS: Facets = {
 		{ value: "internal", n: 31 },
 		{ value: "external", n: 0 },
 	],
+	experienceType: [],
 	minMonths: [{ value: 12, n: 33 }],
 	level: [{ value: "P6", n: 20 }],
 	recruitment: [],

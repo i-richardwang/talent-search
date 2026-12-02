@@ -10,7 +10,13 @@ import { exactPersonId, matches } from "#/identity/match";
 import { recordPeople } from "#/server/audit";
 import { appendTouch } from "#/server/person-touches";
 import type { Decision } from "./decision";
-import { periods, type Resume, resumeSchema, sanitized } from "./resume";
+import {
+	educationRowsOf,
+	periods,
+	type Resume,
+	resumeSchema,
+	sanitized,
+} from "./resume";
 import type { Touch } from "./touch";
 
 export type ImportRow = {
@@ -31,9 +37,9 @@ async function saveProfile(
 	work: ReturnType<typeof periods>,
 ) {
 	const created = await c.query<{ id: string }>(
-		`insert into profile_source(person_id,source_kind,pool_id,resume_file_id,filename,created_by,captured_at,parsed)
-		select $1,'pdf_resume',pool_id,file_id,filename,owner_id,created_at,$3 from resume_import where id=$2 returning id`,
-		[id, t.id, r],
+		`insert into profile_source(person_id,source_kind,pool_id,resume_file_id,filename,created_by,captured_at,parsed,recruitment)
+		select $1,'pdf_resume',pool_id,file_id,filename,owner_id,created_at,$3,$4 from resume_import where id=$2 returning id`,
+		[id, t.id, r, r.recruitment?.trim() ?? ""],
 	);
 	const profile = created.rows[0]?.id;
 	if (!profile) throw new Error("未创建资料");
@@ -67,6 +73,28 @@ async function saveProfile(
 			"insert into person_identity(person_id,kind,value,origin) values($1,$2,$3,$4) on conflict do nothing",
 			[id, h.kind, h.value, t.pool_id],
 		);
+	await c.query(
+		"delete from person_education where person_id=$1 and origin=$2",
+		[id, t.pool_id],
+	);
+	for (const ed of educationRowsOf(r, t.day))
+		await c.query(
+			`insert into person_education(person_id,origin,school,major,education_level,education_rank,school_tier,overseas_educated,start_date,end_date,graduation_year)
+			values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+			[
+				id,
+				t.pool_id,
+				ed.school,
+				ed.major,
+				ed.educationLevel,
+				ed.educationRank,
+				ed.schoolTier,
+				ed.overseasEducated,
+				ed.startDate,
+				ed.endDate,
+				ed.graduationYear,
+			],
+		);
 	// 同一池用最新一份简历找人。旧版的原件和归属继续供核对。
 	await c.query(
 		"delete from profile_experience pe using profile_source s where pe.profile_id=s.id and s.person_id=$1 and s.pool_id=$2",
@@ -77,9 +105,18 @@ async function saveProfile(
 			id: number;
 			derived_identity: string | null;
 		}>(
-			`insert into experience(person_id,kind,company,title,description,start_date,end_date,months)
-			values($1,'external',$2,$3,$4,$5,$6,$7) on conflict(content_key) do update set months=greatest(experience.months,excluded.months) returning id,derived_identity`,
-			[id, e.company, e.title, e.description, e.startDate, e.endDate, e.months],
+			`insert into experience(person_id,kind,experience_type,company,title,description,start_date,end_date,months)
+			values($1,'external',$2,$3,$4,$5,$6,$7,$8) on conflict(content_key) do update set months=greatest(experience.months,excluded.months) returning id,derived_identity`,
+			[
+				id,
+				e.experienceType,
+				e.company,
+				e.title,
+				e.description,
+				e.startDate,
+				e.endDate,
+				e.months,
+			],
 		);
 		const row = segment.rows[0];
 		if (!row) throw new Error("未保存经历");
@@ -182,11 +219,22 @@ async function publish(
 	status: "added" | "duplicate",
 ) {
 	const work = periods(r, t.day);
+	educationRowsOf(r, t.day);
 	const id = existing ?? randomUUID();
 	if (!existing)
 		await c.query(
-			"insert into person(person_id,name,school,education_level,education_rank) values($1,$2,$3,$4,$5)",
-			[id, r.name, r.school, r.education, educationRank(r.education)],
+			"insert into person(person_id,name,school,major,graduation_year,education_level,education_rank,school_tier,overseas_educated) values($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+			[
+				id,
+				r.name,
+				r.school,
+				r.major?.trim() ?? "",
+				r.graduationYear ?? null,
+				r.education,
+				educationRank(r.education),
+				r.schoolTier?.trim() ?? "",
+				r.overseas ?? null,
+			],
 		);
 	const original = await c.query(
 		"select 1 from profile_source where person_id=$1 and pool_id=$2 and resume_file_id=$3",

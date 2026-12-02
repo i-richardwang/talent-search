@@ -3,6 +3,7 @@ import { BriefcaseBusinessIcon, RotateCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { CareerBar } from "#/components/career-bar";
 import { PersonActions } from "#/components/person-actions";
+import { PersonEducations } from "#/components/person-career";
 import { PersonSections } from "#/components/person-sections";
 import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
@@ -171,12 +172,14 @@ export function Person({
 	currentTurnIds,
 	inConversation = false,
 	person: e,
+	educations = [],
 	sources = [],
 	touches = [],
 	timeline,
 	evidence,
 }: {
 	person: PersonDetail["person"];
+	educations?: PersonDetail["educations"];
 	currentTurnIds?: readonly string[];
 	inConversation?: boolean;
 	lists?: PersonListData;
@@ -249,14 +252,17 @@ export function Person({
 					lists={lists}
 					currentTurnIds={currentTurnIds}
 					career={
-						<Career>
-							<CareerBar
-								counted={counted}
-								hireDate={e.hireDate}
-								rows={timeline}
-							/>
-							<Timeline counted={counted} rows={timeline} />
-						</Career>
+						<div className="flex flex-col gap-4">
+							<Career>
+								<CareerBar
+									counted={counted}
+									hireDate={e.hireDate}
+									rows={timeline}
+								/>
+								<Timeline counted={counted} rows={timeline} />
+							</Career>
+							<PersonEducations educations={educations} />
+						</div>
 					}
 				/>
 			</Pane>

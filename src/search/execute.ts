@@ -201,6 +201,7 @@ const FACT_COLUMNS: Record<keyof DimSource, SQL> = {
 	seqL1: sql`e.seq_l1`,
 	seqL2: sql`e.seq_l2`,
 	kind: sql`e.kind`,
+	experienceType: sql`e.experience_type`,
 	companyTag: sql`e.company_tag`,
 	mainIndustries: sql`coalesce(e.main_industries, '{}')`,
 	skills: sql`coalesce(e.skills, '{}')`,
