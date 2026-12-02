@@ -172,7 +172,22 @@ describe("PersonOwner 防撞单与归属状态", () => {
 		);
 		assert.match(
 			visibleText(otherHtml),
-			/当前由 陈思琪 跟进，登记新联系不会自动变更跟进人/,
+			/当前由 陈思琪 近期跟进中，登记新联系不会自动变更跟进人/,
+		);
+
+		const expiredOtherHtml = renderToStaticMarkup(
+			<PoolPermissions
+				value={{ assist: false, operate: true, viewerId: "u-1" }}
+			>
+				<TouchForm
+					owner={{ id: "u-other", name: "陈思琪", activeProtection: false }}
+					save={async () => {}}
+				/>
+			</PoolPermissions>,
+		);
+		assert.match(
+			visibleText(expiredOtherHtml),
+			/当前归属 陈思琪（已过保护期），登记新联系不会自动变更跟进人/,
 		);
 
 		const selfHtml = renderToStaticMarkup(
@@ -347,6 +362,7 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 					recentCompany: "云枢智能",
 					ownerId: "u-other",
 					ownerName: "陈思琪",
+					ownerProtected: true,
 					intent: "推进中",
 					touched: "2026-11-28",
 					follow: "2026-12-10",
@@ -367,6 +383,7 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 					recentCompany: "",
 					ownerId: null,
 					ownerName: "",
+					ownerProtected: false,
 					intent: "",
 					touched: null,
 					follow: null,
@@ -397,6 +414,7 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 		const text = visibleText(html);
 		assert.match(text, /组织共享 · 技术中心 · 由 陈思琪 创建/);
 		assert.match(text, /推进阶段/);
+		assert.match(text, /全部跟进人/);
 		assert.match(text, /跟进人/);
 		assert.match(text, /已推进/);
 		assert.match(text, /跟进中/);
@@ -434,6 +452,7 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 				title: "架构师",
 				ownerId: "sample-admin",
 				ownerName: "演示管理员",
+				ownerProtected: true,
 				lastTouchedAt: "2026-11-28",
 				talentType: "外部候选人",
 				touchIntent: "推进中",
@@ -447,6 +466,7 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 				title: "技术负责人",
 				ownerId: "colleague-1",
 				ownerName: "陈思琪",
+				ownerProtected: false,
 				lastTouchedAt: "2026-11-27",
 				talentType: "外部候选人",
 				touchIntent: "积极看机会",
@@ -460,6 +480,7 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 				title: "算法实习生",
 				ownerId: null,
 				ownerName: "",
+				ownerProtected: false,
 				lastTouchedAt: null,
 				talentType: "外部候选人",
 				touchIntent: "未触达",
@@ -511,5 +532,47 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 		assert.match(text, /我负责/);
 		assert.match(text, /陈思琪/);
 		assert.match(text, /未分配/);
+
+		// 单池内筛选「待我跟进」不应劫持左栏全池视图或隐藏池内概览条
+		const singlePoolDueHtml = renderToStaticMarkup(
+			<Routed url="/pools?poolId=external&owner=mine&follow=due">
+				<PoolBoard
+					actions={NOOP_POOL_ACTIONS}
+					board={{
+						owners: [{ id: "colleague-1", name: "陈思琪", count: 1 }],
+						summary: {
+							total: 3,
+							mine: 1,
+							unassigned: 1,
+							dueFollow: 1,
+							activeIntent: 2,
+						},
+						counts: { totalMembers: 3, dueFollow: 1, pendingImports: 0 },
+						pools: [
+							{
+								id: "external",
+								name: "外部人才池",
+								org_path: null,
+								created: "2026-10-01",
+								creator: "系统",
+								members: 3,
+							},
+						],
+						q: "",
+						selected: "external",
+						list: {
+							tab: "members",
+							table: tablePage(rows.slice(0, 1), 1, pageAt(1, 1)),
+						},
+					}}
+					target={poolSearch({
+						poolId: "external",
+						owner: "mine",
+						follow: "due",
+					})}
+				/>
+			</Routed>,
+		);
+		assert.match(singlePoolDueHtml, /aria-label="池内跟进概览"/);
 	});
 });

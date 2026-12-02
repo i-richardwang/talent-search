@@ -62,6 +62,7 @@ import { Empty } from "#/components/ui/empty";
 import { FilterPills } from "#/components/ui/filter-pills";
 import { FloatingPanel } from "#/components/ui/floating-panel";
 import { Icon } from "#/components/ui/icon";
+import { Input } from "#/components/ui/input";
 import { Modal, ModalBody } from "#/components/ui/modal";
 import { NavItem } from "#/components/ui/nav-item";
 import { Popover } from "#/components/ui/popover";
@@ -115,6 +116,9 @@ export type PoolActions = {
 		org: string | null;
 	}) => Promise<void>;
 	orgs: () => Promise<OrgNode[]>;
+	loadAssignees?: (
+		poolId?: string | null,
+	) => Promise<{ id: string; name: string }[]>;
 	assignOwners?: (
 		people: string[],
 		toUserId: string | null,
@@ -166,6 +170,7 @@ type PoolDialog =
 			name: string;
 			ownerId: string | null;
 			ownerName: string;
+			ownerProtected: boolean;
 	  }
 	| { kind: "upload"; pool: PoolSummary }
 	| { kind: "settings"; pool: PoolSummary | undefined };
@@ -213,7 +218,9 @@ export function PoolBoard({
 	const query = target?.q ?? q;
 	const { owner, intent, follow, sort, pendingOnly } = target ?? {};
 	const isDueView =
-		activeTab === "members" && Boolean(owner === "mine" && follow === "due");
+		activeTab === "members" &&
+		!activePool &&
+		Boolean(owner === "mine" && follow === "due");
 	const isAllMembersView = activeTab === "members" && !activePool && !isDueView;
 	const isImportsView = activeTab === "imports";
 
@@ -270,6 +277,11 @@ export function PoolBoard({
 	const [dialog, setDialog] = useState<PoolDialog | null>(null);
 	const [bulkOwnerOpen, setBulkOwnerOpen] = useState(false);
 	const [bulkOwnerBusy, setBulkOwnerBusy] = useState(false);
+	const [bulkAssignees, setBulkAssignees] = useState<
+		{ id: string; name: string }[] | null
+	>(null);
+	const [bulkAssigneesLoading, setBulkAssigneesLoading] = useState(false);
+	const [bulkAssigneeQuery, setBulkAssigneeQuery] = useState("");
 	const [navWidth, setNavWidth] = useStoredWidth(
 		"pool-nav-width",
 		POOL_NAV_BOUNDS,
@@ -555,6 +567,24 @@ export function PoolBoard({
 		</div>
 	);
 
+	async function openBulkAssign(next: boolean) {
+		setBulkOwnerOpen(next);
+		if (!next) {
+			setBulkAssigneeQuery("");
+			return;
+		}
+		if (!actions.loadAssignees) return;
+		setBulkAssigneesLoading(true);
+		try {
+			setBulkAssignees(await actions.loadAssignees(activePool?.id ?? null));
+		} catch (error) {
+			showError(error);
+			setBulkOwnerOpen(false);
+		} finally {
+			setBulkAssigneesLoading(false);
+		}
+	}
+
 	async function runBulkAssign(toUserId: string | null, label: string) {
 		if (!actions.assignOwners || !picked.length || bulkOwnerBusy) return;
 		setBulkOwnerBusy(true);
@@ -581,6 +611,15 @@ export function PoolBoard({
 			),
 		[board.owners, operate, currentUserId],
 	);
+	const selectableAssignees = useMemo(() => {
+		const source = bulkAssignees ?? colleagueOwners;
+		const needle = bulkAssigneeQuery.trim().toLowerCase();
+		return source.filter(
+			(a) =>
+				a.id !== currentUserId &&
+				(!needle || a.name.toLowerCase().includes(needle)),
+		);
+	}, [bulkAssignees, colleagueOwners, currentUserId, bulkAssigneeQuery]);
 
 	return (
 		<section
@@ -808,10 +847,11 @@ export function PoolBoard({
 													: "border-border-secondary bg-container text-fg-secondary hover:bg-fill-tertiary hover:text-fg"
 											}`}
 											onClick={() =>
-												filter({
-													owner: "mine",
-													follow: "due",
-												})
+												filter(
+													owner === "mine" && follow === "due"
+														? { owner: undefined, follow: undefined }
+														: { owner: "mine", follow: "due" },
+												)
 											}
 											type="button"
 										>
@@ -1124,8 +1164,15 @@ export function PoolBoard({
 																	</Tag>
 																) : m.ownerId ? (
 																	<Tag
-																		color="warning"
+																		color={
+																			m.ownerProtected ? "warning" : undefined
+																		}
 																		size="small"
+																		title={
+																			m.ownerProtected
+																				? "近期活跃保护期内"
+																				: "已过保护期"
+																		}
 																		variant="filled"
 																	>
 																		{m.ownerName}
@@ -1153,10 +1200,15 @@ export function PoolBoard({
 																			name: m.name,
 																			ownerId: m.ownerId,
 																			ownerName: m.ownerName,
+																			ownerProtected: m.ownerProtected,
 																		})
 																	}
 																	onSaved={actions.refresh}
-																	owner={{ id: m.ownerId, name: m.ownerName }}
+																	owner={{
+																		id: m.ownerId,
+																		name: m.ownerName,
+																		activeProtection: m.ownerProtected,
+																	}}
 																	personId={m.personId}
 																	saveTouch={actions.recordTouch}
 																	today={currentDay}
@@ -1198,6 +1250,7 @@ export function PoolBoard({
 																					name: m.name,
 																					ownerId: m.ownerId,
 																					ownerName: m.ownerName,
+																					ownerProtected: m.ownerProtected,
 																				});
 																			}}
 																			size="small"
@@ -1352,9 +1405,9 @@ export function PoolBoard({
 									/>
 									{operate && actions.assignOwners && currentUserId && (
 										<Popover
-											className="w-52 p-2"
+											className="w-56 p-2.5"
 											content={
-												<div className="flex flex-col gap-1">
+												<div className="flex flex-col gap-1.5">
 													<button
 														className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
 														disabled={bulkOwnerBusy}
@@ -1365,36 +1418,63 @@ export function PoolBoard({
 													>
 														<span>认领由我跟进</span>
 													</button>
-													{colleagueOwners.length > 0 && (
-														<>
-															<Divider className="my-0.5" />
+													<Divider className="my-0.5" />
+													<Text className="px-2" size="xs" type="tertiary">
+														分配给同事
+													</Text>
+													{(bulkAssignees ?? colleagueOwners).length > 4 && (
+														<Input
+															aria-label="筛选同事"
+															onChange={(e) =>
+																setBulkAssigneeQuery(e.target.value)
+															}
+															placeholder="搜索同事姓名"
+															size="small"
+															value={bulkAssigneeQuery}
+														/>
+													)}
+													<ScrollArea className="max-h-40" scrollFade>
+														{bulkAssigneesLoading ? (
 															<Text
-																className="px-2 py-0.5"
+																className="block px-2 py-1.5"
 																size="xs"
 																type="tertiary"
 															>
-																分配给同事
+																正在载入同事列表…
 															</Text>
-															{colleagueOwners.map((colleague) => (
-																<button
-																	className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
-																	disabled={bulkOwnerBusy}
-																	key={colleague.id}
-																	onClick={() =>
-																		void runBulkAssign(
-																			colleague.id,
-																			`分配给 ${colleague.name}`,
-																		)
-																	}
-																	type="button"
-																>
-																	<span className="truncate">
-																		{colleague.name}
-																	</span>
-																</button>
-															))}
-														</>
-													)}
+														) : selectableAssignees.length > 0 ? (
+															<div className="flex flex-col gap-0.5">
+																{selectableAssignees.map((colleague) => (
+																	<button
+																		className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
+																		disabled={bulkOwnerBusy}
+																		key={colleague.id}
+																		onClick={() =>
+																			void runBulkAssign(
+																				colleague.id,
+																				`分配给 ${colleague.name}`,
+																			)
+																		}
+																		type="button"
+																	>
+																		<span className="truncate">
+																			{colleague.name}
+																		</span>
+																	</button>
+																))}
+															</div>
+														) : (
+															<Text
+																className="block px-2 py-1.5"
+																size="xs"
+																type="tertiary"
+															>
+																{bulkAssigneeQuery.trim()
+																	? "没有匹配的同事"
+																	: "暂无可分配的同事"}
+															</Text>
+														)}
+													</ScrollArea>
 													<Divider className="my-0.5" />
 													<button
 														className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg-secondary text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
@@ -1408,7 +1488,7 @@ export function PoolBoard({
 													</button>
 												</div>
 											}
-											onOpenChange={setBulkOwnerOpen}
+											onOpenChange={(next) => void openBulkAssign(next)}
 											open={bulkOwnerOpen}
 											placement="top"
 										>
@@ -1566,7 +1646,11 @@ export function PoolBoard({
 								actions.draftTouch(dialog.person, text, today)
 							}
 							onCancel={() => setDialog(null)}
-							owner={{ id: dialog.ownerId, name: dialog.ownerName }}
+							owner={{
+								id: dialog.ownerId,
+								name: dialog.ownerName,
+								activeProtection: dialog.ownerProtected,
+							}}
 							save={async (touch) => {
 								await actions.recordTouch(dialog.person, touch);
 								setDialog(null);

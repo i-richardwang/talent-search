@@ -10,6 +10,7 @@ import {
 	withReadSnapshot,
 } from "#/db/snapshot";
 import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
+import { localDate } from "#/lib/format";
 import { ORG_SEPARATOR, orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 import {
@@ -21,6 +22,7 @@ import {
 	type MemberStage,
 } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
+import { isOwnerProtected } from "#/lib/talent-pool";
 import { matchPerson } from "#/search/execute";
 import { labelsInSentence } from "#/search/query";
 import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
@@ -373,7 +375,6 @@ export function listLists(user: string, today?: string) {
 		readLists(c, user, { today }),
 	);
 }
-export const ownLists = listLists;
 
 export function homeLists(user: string, today?: string) {
 	return withReadSnapshot({ account: user }, async (c) => {
@@ -389,6 +390,7 @@ export function homeLists(user: string, today?: string) {
 				brief,
 				title,
 				root,
+				criteriaLabels,
 				members,
 				inProgress,
 				advanced,
@@ -401,7 +403,7 @@ export function homeLists(user: string, today?: string) {
 			}) => ({
 				id,
 				name,
-				description: brief || (root ? title : ""),
+				description: brief || (root ? title : criteriaLabels.join(" · ")),
 				members,
 				inProgress,
 				advanced,
@@ -459,6 +461,7 @@ type Member = {
 	recentCompany: string;
 	ownerId: string | null;
 	ownerName: string;
+	ownerProtected: boolean;
 	intent: string;
 	touched: string | null;
 	follow: string | null;
@@ -467,7 +470,17 @@ type Member = {
 	updatedByName: string;
 	added: string;
 };
-function readMembers(c: PoolClient, list: string, filter: MemberFilter) {
+type RawMember = Omit<Member, "ownerProtected"> & {
+	ownerActive: boolean;
+	ownerAssignedAt: Date | null;
+};
+function readMembers(
+	c: PoolClient,
+	user: string,
+	list: string,
+	filter: MemberFilter,
+) {
+	const today = filter.today ?? localDate(new Date());
 	const from = `from sourcing_list_member m
  join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
  left join auth_user editor on editor.id=m.updated_by
@@ -475,6 +488,10 @@ function readMembers(c: PoolClient, list: string, filter: MemberFilter) {
  where l.id = $1 and ($2::text is null or p.talent_type = $2)
  and ($4::text is null or p.touch_intent = $4)
  and ($7::text is null or m.stage = $7)
+ and ($9::text is null
+  or ($9 = 'mine' and p.owner_id = $8)
+  or ($9 = 'unassigned' and p.talent_type = '外部候选人' and p.owner_id is null)
+  or ($9 not in ('mine', 'unassigned') and p.owner_id = $9))
  and ($5::text is null
   or $5 = 'due' and p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= calendar.today
   or $5 = 'week' and p.touch_intent <> '' and p.next_follow_up_at between calendar.today and calendar.today + 7
@@ -488,6 +505,8 @@ function readMembers(c: PoolClient, list: string, filter: MemberFilter) {
 		filter.follow ?? null,
 		filter.today ?? null,
 		filter.stage ?? null,
+		user,
+		filter.owner ?? null,
 	];
 	const order =
 		filter.sort === "follow"
@@ -499,13 +518,25 @@ function readMembers(c: PoolClient, list: string, filter: MemberFilter) {
 		count: async () =>
 			(await c.query<{ n: number }>(`select count(*)::int as n ${from}`, args))
 				.rows[0]?.n ?? 0,
-		rows: async (at?: { limit: number; offset: number }) =>
+		rows: async (at?: { limit: number; offset: number }): Promise<Member[]> =>
 			(
-				await c.query<Member>(
-					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.owner_id as "ownerId",p.owner_name as "ownerName",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} ${at ? "limit $8 offset $9" : ""}`,
+				await c.query<RawMember>(
+					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.owner_id as "ownerId",p.owner_name as "ownerName",p.owner_active as "ownerActive",p.owner_assigned_at as "ownerAssignedAt",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} ${at ? "limit $10 offset $11" : ""}`,
 					at ? [...args, at.limit, at.offset] : args,
 				)
-			).rows,
+			).rows.map(({ ownerActive, ownerAssignedAt, ...row }) => ({
+				...row,
+				ownerProtected: isOwnerProtected(
+					{
+						ownerId: row.ownerId,
+						ownerActive,
+						ownerAssignedAt,
+						lastTouchedAt: row.touched,
+						nextFollowUpAt: row.follow,
+					},
+					today,
+				),
+			})),
 	};
 }
 type ListFunnel = {
@@ -532,7 +563,7 @@ export function listBoard(
 			today: filter.today,
 		});
 		if (!header) return null;
-		const [funnelResult, intentResult] = await Promise.all([
+		const [funnelResult, intentResult, ownerResult] = await Promise.all([
 			c.query<{
 				total: number;
 				internal: number;
@@ -557,6 +588,15 @@ export function listBoard(
  group by p.touch_intent`,
 				[list],
 			),
+			c.query<{ id: string; name: string; count: number }>(
+				`select p.owner_id as id, p.owner_name as name, count(*)::int as count
+ from sourcing_list_member m
+ join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
+ where l.id = $1 and p.talent_type = '外部候选人' and p.owner_id is not null
+ group by p.owner_id, p.owner_name
+ order by p.owner_name, p.owner_id`,
+				[list],
+			),
 		]);
 		const fRow = funnelResult.rows[0] ?? {
 			total: 0,
@@ -574,7 +614,7 @@ export function listBoard(
 			byIntent,
 		};
 
-		const query = readMembers(c, list, filter);
+		const query = readMembers(c, user, list, filter);
 		const n = await query.count();
 		const at = boardView
 			? {
@@ -589,6 +629,7 @@ export function listBoard(
 			boardTruncated: boardView && n > BOARD_LIMIT,
 			list: header,
 			funnel,
+			owners: ownerResult.rows,
 			table: tablePage(await query.rows(at), n, at),
 		};
 	});
@@ -599,7 +640,7 @@ export async function listExportRows(
 	filter: MemberFilter,
 ) {
 	const rows = await withReadSnapshot({ account: user }, (c) =>
-		readMembers(c, list, filter).rows({
+		readMembers(c, user, list, filter).rows({
 			limit: EXPORT_MAX + 1,
 			offset: 0,
 		}),

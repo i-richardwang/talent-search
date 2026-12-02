@@ -172,6 +172,7 @@ describe("PoolBoard 等待态渲染", () => {
 						title: "工程师",
 						ownerId: null,
 						ownerName: "",
+						ownerProtected: false,
 						lastTouchedAt: "2026-11-18",
 						talentType: "外部候选人",
 						touchIntent: "开放可聊",

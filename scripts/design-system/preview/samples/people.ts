@@ -553,7 +553,7 @@ export function experience(id: number): SampleExperience {
  */
 export const RESULTS: RankedResult[] = [
 	{
-		person: PEOPLE[0] as PersonCard,
+		person: { ...(PEOPLE[0] as PersonCard), ownerProtected: false },
 		depth: 86,
 		evidence: [
 			evidenceOn(experience(103), {
@@ -583,7 +583,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: PEOPLE[1] as PersonCard,
+		person: { ...(PEOPLE[1] as PersonCard), ownerProtected: false },
 		depth: 78,
 		evidence: [
 			evidenceOn(experience(202), {
@@ -600,7 +600,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: PEOPLE[2] as PersonCard,
+		person: { ...(PEOPLE[2] as PersonCard), ownerProtected: false },
 		depth: 102,
 		evidence: [
 			evidenceOn(experience(303), {
@@ -628,7 +628,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: PEOPLE[5] as PersonCard,
+		person: { ...(PEOPLE[5] as PersonCard), ownerProtected: false },
 		depth: 76,
 		evidence: [
 			evidenceOn(experience(602), {
@@ -656,7 +656,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: PEOPLE[3] as PersonCard,
+		person: { ...(PEOPLE[3] as PersonCard), ownerProtected: false },
 		depth: 67,
 		evidence: [
 			evidenceOn(experience(401), {
@@ -675,7 +675,7 @@ export const RESULTS: RankedResult[] = [
 		],
 	},
 	{
-		person: PEOPLE[4] as PersonCard,
+		person: { ...(PEOPLE[4] as PersonCard), ownerProtected: false },
 		depth: 36,
 		evidence: [evidenceOn(experience(501), { route: "description" })],
 		basis: [

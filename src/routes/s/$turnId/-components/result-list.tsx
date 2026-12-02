@@ -190,7 +190,9 @@ export function ResultList({
 					{hasOwnerTag && (
 						<Tag
 							className="shrink-0"
-							color={ownedByMe ? "info" : "warning"}
+							color={
+								ownedByMe ? "info" : e.ownerProtected ? "warning" : undefined
+							}
 							size="small"
 							variant="filled"
 						>

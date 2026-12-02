@@ -72,6 +72,7 @@ export type ListMutation = z.infer<typeof listMutation>;
 export const memberFilter = z.object({
 	q: z.string().max(64).default(""),
 	type: z.enum(["在职员工", "外部候选人"]).optional(),
+	owner: z.string().min(1).max(64).optional(),
 	intent: intentFilter.optional(),
 	stage: z.enum(MEMBER_STAGES).optional(),
 	follow: followFilter.optional(),

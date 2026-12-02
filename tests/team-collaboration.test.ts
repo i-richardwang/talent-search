@@ -14,9 +14,8 @@ const { personData, personDetail } = await import("#/server/data");
 const { dataCoverageOverview } = await import("#/server/data");
 const { deriveStandard } = await import("#/corpus/derive-standard");
 const { search } = await import("#/search/search");
-const { changePersonOwner, ownerCandidatesFor } = await import(
-	"#/server/person-owners"
-);
+const { changePersonOwner, ownerCandidatesFor, poolAssigneesFor } =
+	await import("#/server/person-owners");
 const { addTouch } = await import("#/server/person-touches");
 const {
 	changeList,
@@ -541,9 +540,24 @@ test("团队协作工作台：负责人防撞单、组织共享清单与轻量�
 	});
 	assert.equal(minePool.list.tab, "members");
 	assert.deepEqual(
-		minePool.list.table.rows.map((r) => [r.personId, r.ownerId, r.ownerName]),
-		[["EXT-TECH-1", opA, "招聘顾问A"]],
+		minePool.list.table.rows.map((r) => [
+			r.personId,
+			r.ownerId,
+			r.ownerName,
+			r.ownerProtected,
+		]),
+		[["EXT-TECH-1", opA, "招聘顾问A", true]],
 	);
+	// 池批量分配候选人包含当前 0 归属的同组织维护同事（opB），排除跨组织与只读账号
+	const techPoolAssignees = await poolAssigneesFor(opA, techPool);
+	const assigneeIds = new Set(techPoolAssignees.map((u) => u.id));
+	assert.equal(assigneeIds.has(opA), true);
+	assert.equal(assigneeIds.has(opB), true);
+	assert.equal(assigneeIds.has(techOp), true);
+	assert.equal(assigneeIds.has(admin), true);
+	assert.equal(assigneeIds.has(salesOp), false);
+	assert.equal(assigneeIds.has(readerOnly), false);
+	assert.equal(assigneeIds.has(coe), false);
 	const unassignedPool = await poolBoard(opA, {
 		all: true,
 		owner: "unassigned",
@@ -691,8 +705,8 @@ test("团队协作工作台：负责人防撞单、组织共享清单与轻量�
 		(r) => r.person.personId === "EXT-TECH-1",
 	)?.person;
 	assert.deepEqual(
-		[searched?.ownerId, searched?.ownerName],
-		[opB, "招聘顾问B"],
+		[searched?.ownerId, searched?.ownerName, searched?.ownerProtected],
+		[opB, "招聘顾问B", true],
 	);
 	// 越权组织路径与不合法私有组织组合均被拒绝
 	await assert.rejects(
@@ -969,6 +983,27 @@ test("团队协作工作台：负责人防撞单、组织共享清单与轻量�
 		已推进: 2,
 		暂不考虑: 0,
 	});
+	assert.deepEqual(opABoard.owners, [{ id: opB, name: "招聘顾问B", count: 1 }]);
+	const ownedByOpB = await listBoard(
+		opA,
+		sharedList,
+		{ q: "", owner: opB, today: "2026-12-02" },
+		1,
+	);
+	assert.deepEqual(
+		ownedByOpB?.table.rows.map((r) => [r.personId, r.ownerProtected]),
+		[["EXT-TECH-1", true]],
+	);
+	const unassignedInList = await listBoard(
+		opA,
+		sharedList,
+		{ q: "", owner: "unassigned", today: "2026-12-02" },
+		1,
+	);
+	assert.deepEqual(
+		unassignedInList?.table.rows.map((r) => r.personId),
+		["EXT-PUB-1"],
+	);
 	const interviewOnly = await listBoard(
 		opA,
 		sharedList,

@@ -16,13 +16,51 @@ import { Text } from "./ui/text";
 import { toast } from "./ui/toast";
 
 type OwnerCandidate = { id: string; name: string };
+export type OwnerNoticeTarget = Pick<PersonOwnerSummary, "id" | "name"> & {
+	activeProtection?: boolean;
+};
 
 /** 候选人当前是否由其他同事跟进（防撞单核心判断）。 */
 export function isOwnedByOther(
-	owner: Pick<PersonOwnerSummary, "id" | "name"> | null | undefined,
+	owner: OwnerNoticeTarget | null | undefined,
 	viewerId: string | null | undefined,
-): owner is { id: string; name: string } {
+): owner is { id: string; name: string; activeProtection?: boolean } {
 	return Boolean(owner?.id && (!viewerId || owner.id !== viewerId));
+}
+
+/** 登记联系与快捷改状态共用的防撞单提示条：活跃保护期亮警示，已过保护期中性提醒。 */
+export function OwnerNotice({
+	owner,
+	viewerId,
+	action,
+}: {
+	owner?: OwnerNoticeTarget | null;
+	viewerId?: string | null;
+	action: string;
+}) {
+	if (!isOwnedByOther(owner, viewerId)) return null;
+	const active = owner.activeProtection !== false;
+	return (
+		<div
+			className={
+				active
+					? "flex w-full items-start gap-1.5 rounded-sm bg-warning-fill-tertiary px-2.5 py-1.5 text-warning text-xs"
+					: "flex w-full items-start gap-1.5 rounded-sm bg-fill-tertiary px-2.5 py-1.5 text-fg-secondary text-xs"
+			}
+			role="note"
+		>
+			<Icon
+				className="mt-0.5 shrink-0"
+				icon={active ? TriangleAlertIcon : UserRoundIcon}
+				size={13}
+			/>
+			<span>
+				{active
+					? `当前由 ${owner.name} 近期跟进中，${action}不会自动变更跟进人`
+					: `当前归属 ${owner.name}（已过保护期），${action}不会自动变更跟进人`}
+			</span>
+		</div>
+	);
 }
 
 /** 外部候选人的跟进归属条：区分无人负责、本人负责与同事跟进防撞单，支持认领、转交与释放。 */

@@ -42,7 +42,9 @@ export type ResultPerson = Pick<
 	| "ownerId"
 	| "ownerName"
 	| "accessKey"
->;
+> & {
+	ownerProtected: boolean;
+};
 
 /** 单段教育经历的显示契约。 */
 export type EducationEntry = {

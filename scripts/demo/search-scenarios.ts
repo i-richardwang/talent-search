@@ -280,11 +280,14 @@ export const searches: Search[] = [
 export const personOwners: {
 	person: string;
 	owner: "admin" | "hrbp_recruiter";
+	assignedDaysAgo?: number;
 }[] = [
-	// 周明远最近由 admin 跟进复试，由 admin 接管归属以便在共享清单中演示同事防撞单
+	// 周明远最近由 admin 跟进复试，处于 14 天活跃保护期内，演示同事防撞单提醒
 	{ person: "周明远", owner: "admin" },
-	// 梁景行为批量导入复捞人选，尚未登记联系，由 hrbp_recruiter 主动认领跟进
+	// 梁景行为批量导入复捞人选，尚未登记联系，由 hrbp_recruiter 近期主动认领跟进
 	{ person: "梁景行", owner: "hrbp_recruiter" },
+	// 杜启明为 30 天前分配且无近期联系的历史跟进归属，演示超保护期中性展示与直接接管
+	{ person: "杜启明", owner: "admin", assignedDaysAgo: 30 },
 ];
 
 export const lists: {
@@ -322,7 +325,7 @@ export const lists: {
 		orgPath: "示例科技>技术中心",
 		name: "IBG 算法核心岗位联合寻访",
 		brief:
-			"技术中心大模型与推荐算法核心岗位联合寻访，跨 HRBP 与业务负责人协作推进全流程阶段。",
+			"技术中心大模型与推荐算法核心岗位联合寻访，跨 HRBP 与业务负责人协同评估并推进核心候选人短名单。",
 		members: {
 			杜启明: "待评估多模态图文召回与排序深度。",
 			方叙白: "校招历史面评高分，HC 恢复后优先联系复捞。",

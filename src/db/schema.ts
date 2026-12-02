@@ -1837,7 +1837,7 @@ export const sourcingListMember = pgTable(
 		index("sourcing_list_member_person").on(t.personId),
 		check("sourcing_note_length", sql`char_length(note) <= 500`),
 		check(
-			"sourcing_member_stage_valid_2",
+			"sourcing_member_stage_valid_1",
 			sql`${t.stage} in (${enumValues(MEMBER_STAGES)})`,
 		),
 		readPolicy(

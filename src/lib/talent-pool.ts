@@ -1,9 +1,32 @@
 import { z } from "zod";
 import { TOUCH_INTENTS } from "#/ingestion/touch";
-
 import { EXPORT_MAX } from "#/lib/export";
+import { localDate } from "#/lib/format";
 
 export const OWNER_PROTECTION_DAYS = 14;
+
+/** 判断外部候选人的当前跟进归属是否仍在活跃防撞单保护期内。 */
+export function isOwnerProtected(
+	owner: {
+		ownerId: string | null;
+		ownerActive: boolean;
+		ownerAssignedAt: Date | string | null;
+		lastTouchedAt: string | null;
+		nextFollowUpAt: string | null;
+	},
+	today: string,
+): boolean {
+	if (!owner.ownerId || !owner.ownerActive) return false;
+	if (owner.nextFollowUpAt && owner.nextFollowUpAt >= today) return true;
+	const cutoff = Date.parse(today) - OWNER_PROTECTION_DAYS * 86_400_000;
+	const assignedDay =
+		owner.ownerAssignedAt instanceof Date
+			? localDate(owner.ownerAssignedAt)
+			: (owner.ownerAssignedAt?.slice(0, 10) ?? null);
+	return [assignedDay, owner.lastTouchedAt].some(
+		(day) => day !== null && Date.parse(day) >= cutoff,
+	);
+}
 
 export const intentFilter = z.enum([
 	"未触达",

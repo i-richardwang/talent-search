@@ -42,6 +42,7 @@ export const sampleMember = {
 	recentCompany: "示例科技",
 	ownerId: null as string | null,
 	ownerName: "",
+	ownerProtected: false,
 	intent: "开放可聊",
 	touched: "2026-11-18",
 	follow: "2026-12-01",

@@ -1,6 +1,5 @@
-import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
-import { isOwnedByOther } from "#/components/person-owner";
+import { OwnerNotice, type OwnerNoticeTarget } from "#/components/person-owner";
 import { touchIntentColor } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
 import { Button } from "#/components/ui/button";
@@ -13,7 +12,6 @@ import {
 	renderDropdownMenuItems,
 } from "#/components/ui/dropdown-menu";
 import { FilterButton } from "#/components/ui/filter-button";
-import { Icon } from "#/components/ui/icon";
 import { Input } from "#/components/ui/input";
 import { Popover } from "#/components/ui/popover";
 import { Tag, type TagColor } from "#/components/ui/tag";
@@ -23,7 +21,6 @@ import { TOUCH_INTENTS, type Touch, type TouchIntent } from "#/ingestion/touch";
 import { MEMBER_STAGES, type MemberStage } from "#/lib/sourcing-list";
 import type { FollowFilter, IntentFilter } from "#/lib/talent-pool";
 import { cn } from "#/lib/utils";
-import type { PersonOwnerSummary } from "#/search/result";
 import { recordTouch } from "#/server/talent-functions";
 
 export const MEMBER_STAGE_FILTER_OPTIONS: readonly (readonly [
@@ -188,7 +185,7 @@ export function QuickStatusPopover({
 	saveTouch,
 }: {
 	personId: string;
-	owner?: Pick<PersonOwnerSummary, "id" | "name">;
+	owner?: OwnerNoticeTarget;
 	intent?: string | null;
 	nextFollowUpAt?: string | null;
 	today: string;
@@ -201,7 +198,6 @@ export function QuickStatusPopover({
 	const [open, setOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [followDate, setFollowDate] = useState(nextFollowUpAt ?? "");
-	const otherOwner = isOwnedByOther(owner, viewerId) ? owner : null;
 
 	if (!canOperate) return <CandidateIntentTag intent={intent} />;
 
@@ -235,19 +231,7 @@ export function QuickStatusPopover({
 					onClick={(e) => e.stopPropagation()}
 					onKeyDown={(e) => e.stopPropagation()}
 				>
-					{otherOwner && (
-						<div
-							className="flex items-start gap-1.5 rounded-sm bg-warning-fill-tertiary px-2 py-1.5 text-warning text-xs"
-							role="note"
-						>
-							<Icon
-								className="mt-0.5 shrink-0"
-								icon={TriangleAlertIcon}
-								size={12}
-							/>
-							<span>当前由 {otherOwner.name} 跟进，更新状态不会变更跟进人</span>
-						</div>
-					)}
+					<OwnerNotice action="更新状态" owner={owner} viewerId={viewerId} />
 					<Text size="xs" type="secondary" weight="medium">
 						快速更新求职状态
 					</Text>

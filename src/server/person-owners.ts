@@ -6,7 +6,7 @@ import { asReader, lockPoolOperator, withReadSnapshot } from "#/db/snapshot";
 import { localDate } from "#/lib/format";
 import { ORG_SEPARATOR } from "#/lib/org";
 import {
-	OWNER_PROTECTION_DAYS,
+	isOwnerProtected,
 	type OwnerMutation,
 	ownerMutation,
 } from "#/lib/talent-pool";
@@ -23,16 +23,6 @@ type OwnerState = {
 	lastTouchedAt: string | null;
 	nextFollowUpAt: string | null;
 };
-
-function withinProtection(person: OwnerState, today: string) {
-	if (!person.ownerId || !person.ownerActive) return false;
-	if (person.nextFollowUpAt && person.nextFollowUpAt >= today) return true;
-	const cutoff = Date.parse(today) - OWNER_PROTECTION_DAYS * 86_400_000;
-	return [
-		person.ownerAssignedAt && localDate(person.ownerAssignedAt),
-		person.lastTouchedAt,
-	].some((day) => day !== null && Date.parse(day) >= cutoff);
-}
 
 // $2 是组织路径分隔符，$3 是操作人，u 是待分配的账号。
 const SHARED_SCOPE = `exists(select from account_scope a join account_scope b on
@@ -97,7 +87,7 @@ export function changePersonOwner(
 			(data.action === "assign" ||
 				(data.action === "claim" && !data.confirmTakeover))
 		) {
-			const active = rows.filter((p) => withinProtection(p, today));
+			const active = rows.filter((p) => isOwnerProtected(p, today));
 			for (const [owner, owned] of Map.groupBy(active, (p) => p.ownerId)) {
 				if (!owner || owner === user) continue;
 				for (const id of await contactable(
@@ -188,6 +178,44 @@ export function ownerCandidatesFor(
 	});
 }
 
+/** 查询当前操作人在指定人才池（或全部外池）内可批量分配跟进的同组织在用维护同事。 */
+export function poolAssigneesFor(
+	user: string,
+	poolId?: string | null,
+): Promise<OwnerCandidate[]> {
+	return withReadSnapshot("all", async (c) => {
+		const { rows } = await c.query<OwnerCandidate>(
+			`select u.id, u.name
+			 from auth_user u
+			 where u.banned is not true
+			   and ${CAN_OPERATE_POOL}
+			   and (exists(select from auth_user where id=$3 and role='admin') or ${SHARED_SCOPE})
+			   and (
+			     $1::text is null
+			     or exists (
+			       select 1 from talent_pool p
+			       where p.id = $1
+			         and (
+			           p.visibility = 'public'
+			           or (
+			             p.visibility = 'org'
+			             and exists (
+			               select 1 from account_scope s
+			               where s.user_id = u.id
+			                 and starts_with(p.org_path || $2, s.org_path || $2)
+			             )
+			           )
+			         )
+			     )
+			   )
+			 order by u.name, u.id`,
+			[poolId ?? null, ORG_SEPARATOR, user],
+		);
+		if (!rows.some((row) => row.id === user)) return [];
+		return rows;
+	});
+}
+
 export async function ownerFor(
 	c: PoolClient,
 	p: OwnerState & { talentType: string },
@@ -206,7 +234,7 @@ export async function ownerFor(
 	const isOwner = viewer?.id === p.ownerId;
 	const activeProtection =
 		p.ownerId !== null &&
-		withinProtection(p, today) &&
+		isOwnerProtected(p, today) &&
 		(isOwner ||
 			(await contactable(c, p.ownerId, [p.personId])).has(p.personId));
 	return {

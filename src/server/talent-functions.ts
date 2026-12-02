@@ -3,7 +3,11 @@ import { z } from "zod";
 import { decisionSchema } from "#/ingestion/decision";
 import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
 import { ownerMutation, poolFilters } from "#/lib/talent-pool";
-import { changePersonOwner, ownerCandidatesFor } from "#/server/person-owners";
+import {
+	changePersonOwner,
+	ownerCandidatesFor,
+	poolAssigneesFor,
+} from "#/server/person-owners";
 import { addTouch, changeTouch } from "#/server/person-touches";
 import { organizations } from "./accounts";
 import { administrator, authenticated } from "./auth-functions";
@@ -151,4 +155,13 @@ export const loadOwnerCandidates = createServerFn({ method: "GET" })
 	.validator(z.object({ personId: z.string().min(1).max(64) }))
 	.handler(({ context, data }) =>
 		ownerCandidatesFor(context.viewer.id, data.personId),
+	);
+
+export const loadPoolAssignees = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(
+		z.object({ poolId: z.string().min(1).max(64).nullish() }).optional(),
+	)
+	.handler(({ context, data }) =>
+		poolAssigneesFor(context.viewer.id, data?.poolId ?? null),
 	);

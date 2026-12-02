@@ -227,10 +227,20 @@ export async function seedWorkbench(
 	}
 
 	for (const assignment of personOwners) {
+		const targetPerson = personId(assignment.person);
 		await changePersonOwner(userId(assignment.owner), {
 			action: "claim",
-			personId: personId(assignment.person),
+			personId: targetPerson,
 		});
+		if (assignment.assignedDaysAgo) {
+			const assignedAt = new Date(
+				now.getTime() - assignment.assignedDaysAgo * 86_400_000,
+			);
+			await pool.query(
+				"update person_owner set assigned_at=$2 where person_id=$1",
+				[targetPerson, assignedAt],
+			);
+		}
 	}
 
 	for (const entry of lists) {

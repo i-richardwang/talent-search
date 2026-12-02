@@ -11,6 +11,7 @@ import { localDate } from "#/lib/format";
 import {
 	changePool,
 	draftTouch,
+	loadPoolAssignees,
 	loadPoolBoard,
 	poolOrganizations,
 	recordTouch,
@@ -79,6 +80,7 @@ function Page() {
 			refreshAfterWrite();
 		},
 		orgs: () => poolOrganizations(),
+		loadAssignees: (poolId) => loadPoolAssignees({ data: { poolId } }),
 		assignOwners: async (people, toUserId) => {
 			const res = await setPersonOwner({
 				data: { action: "assign", people, toUserId },

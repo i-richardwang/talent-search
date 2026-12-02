@@ -1,10 +1,5 @@
 import { useRouter } from "@tanstack/react-router";
-import {
-	CalendarClockIcon,
-	PencilLineIcon,
-	TrashIcon,
-	TriangleAlertIcon,
-} from "lucide-react";
+import { CalendarClockIcon, PencilLineIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
@@ -17,14 +12,14 @@ import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { type Touch, type TouchIntent, touchSchema } from "#/ingestion/touch";
 import { localDate } from "#/lib/format";
-import type { PersonDetail, PersonOwnerSummary } from "#/search/result";
+import type { PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import {
 	draftTouch,
 	recordTouch,
 	reviseTouch,
 } from "#/server/talent-functions";
-import { isOwnedByOther } from "./person-owner";
+import { OwnerNotice, type OwnerNoticeTarget } from "./person-owner";
 import { usePoolPermissions } from "./pool-permissions";
 import { emptyTouch, TouchFields } from "./touch-fields";
 import { TextArea } from "./ui/input";
@@ -57,7 +52,7 @@ export function PersonTouches({
 	flat = false,
 }: {
 	person: PersonDetail["person"];
-	owner?: Pick<PersonOwnerSummary, "id" | "name">;
+	owner?: OwnerNoticeTarget;
 	items: TouchEntry[];
 	editor: TouchEditor;
 	edit: (next: TouchEditor) => void;
@@ -122,7 +117,7 @@ export function NewPersonTouch({
 	onClose,
 }: {
 	personId: string;
-	owner?: Pick<PersonOwnerSummary, "id" | "name">;
+	owner?: OwnerNoticeTarget;
 	onClose: () => void;
 }) {
 	const router = useRouter();
@@ -151,7 +146,7 @@ export function TouchForm({
 }: {
 	draft?: (text: string, today: string) => Promise<Touch>;
 	initial?: Touch;
-	owner?: Pick<PersonOwnerSummary, "id" | "name">;
+	owner?: OwnerNoticeTarget;
 	onCancel?: () => void;
 	save: (value: Touch) => Promise<void>;
 }) {
@@ -167,15 +162,8 @@ export function TouchForm({
 	const [memo, setMemo] = useState("");
 	const [mode, setMode] = useState<"memo" | "manual" | "confirm">("memo");
 	const draftFromMemo = assist && !initial ? draft : undefined;
-	const otherOwner = !initial && isOwnedByOther(owner, viewerId) ? owner : null;
-	const ownerNotice = otherOwner && (
-		<div
-			className="flex w-full items-center gap-1.5 rounded-sm bg-warning-fill-tertiary px-2.5 py-1.5 text-warning text-xs"
-			role="note"
-		>
-			<Icon className="shrink-0" icon={TriangleAlertIcon} size={13} />
-			<span>当前由 {otherOwner.name} 跟进，登记新联系不会自动变更跟进人</span>
-		</div>
+	const ownerNotice = !initial && (
+		<OwnerNotice action="登记新联系" owner={owner} viewerId={viewerId} />
 	);
 
 	const modes = draftFromMemo && mode !== "confirm" && (

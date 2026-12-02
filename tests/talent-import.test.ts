@@ -1304,6 +1304,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 			talentType: "外部候选人",
 			ownerId: author,
 			ownerName: author,
+			ownerProtected: true,
 			lastTouchedAt: details[0]?.created,
 			touchIntent: "已联系未明确",
 			nextFollowUpAt: null,
@@ -1876,7 +1877,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	const { account } = await import("./fixture");
 	const actor = await account("catalog-touch-owner", [ORG]);
 	const { discover } = await import("#/server/discover");
-	const { changeList, ownLists, listBoard } = await import(
+	const { changeList, listLists, listBoard } = await import(
 		"#/server/sourcing-lists"
 	);
 	const { execute } = await import("#/search/execute");
@@ -1971,7 +1972,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 		root: null,
 		people: [external, employee],
 	});
-	assert.equal((await ownLists(actor))[0]?.members, 2);
+	assert.equal((await listLists(actor))[0]?.members, 2);
 	await changeList(actor, { action: "remove", list, person: external });
 	assert.equal((await visibleSources(actor, external)).length, 1);
 	assert.equal((await visibleTouches(actor, external)).length, 2);
@@ -1982,7 +1983,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	);
 	assert.equal((await read()).rowCount, 0);
 	assert.deepEqual((await execute(query, "touch-root")).results, []);
-	assert.equal((await ownLists(actor))[0]?.members, 1);
+	assert.equal((await listLists(actor))[0]?.members, 1);
 	assert.deepEqual(
 		(await listBoard(actor, list, { q: "" }, 1))?.table.rows.map(
 			(r) => r.personId,

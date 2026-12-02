@@ -26,6 +26,10 @@ export const Route = createFileRoute("/lists/$listId")({
 			page: pageParam(s.page),
 			type:
 				s.type === "在职员工" || s.type === "外部候选人" ? s.type : undefined,
+			owner:
+				typeof s.owner === "string" && s.owner.trim() && s.owner.length <= 64
+					? s.owner.trim()
+					: undefined,
 			stage,
 			intent: intent.success ? intent.data : undefined,
 			follow: follow.success ? follow.data : undefined,
@@ -40,6 +44,7 @@ export const Route = createFileRoute("/lists/$listId")({
 		const filter = {
 			list: params.listId,
 			type: external ? deps.type : undefined,
+			owner: external && deps.type !== "在职员工" ? deps.owner : undefined,
 			stage: deps.stage,
 			intent: external && deps.type !== "在职员工" ? deps.intent : undefined,
 			follow: external && deps.type !== "在职员工" ? deps.follow : undefined,

@@ -94,12 +94,24 @@ export type ListSearch = {
 	q?: string;
 	page?: number;
 	type?: "在职员工" | "外部候选人";
+	owner?: string;
 	stage?: MemberStage;
 	intent?: IntentFilter;
 	follow?: FollowFilter;
 	sort?: ListSort;
 	view?: "board";
 };
+
+const LIST_OWNER_OPTIONS: readonly (readonly [string, string])[] = [
+	["", "全部跟进人"],
+	["mine", "我负责的"],
+	["unassigned", "未分配"],
+];
+
+const READONLY_LIST_OWNER_OPTIONS: readonly (readonly [string, string])[] = [
+	["", "全部跟进人"],
+	["unassigned", "未分配"],
+];
 
 const LIST_SORT_OPTIONS: readonly (readonly [ListSort, string])[] = [
 	["added", "按加入时间"],
@@ -173,7 +185,11 @@ function MemberStatus({
 			nextFollowUpAt={member.follow}
 			onOpenFullTouch={onOpenFullTouch}
 			onSaved={onSaved}
-			owner={{ id: member.ownerId, name: member.ownerName }}
+			owner={{
+				id: member.ownerId,
+				name: member.ownerName,
+				activeProtection: member.ownerProtected,
+			}}
 			personId={member.personId}
 			today={today}
 		/>
@@ -205,7 +221,11 @@ function MemberOwnerBadge({
 			<span
 				className={cn(
 					"inline-flex items-center gap-1 text-xs",
-					isMine ? "text-info" : "text-warning",
+					isMine
+						? "text-info"
+						: member.ownerProtected
+							? "text-warning"
+							: "text-fg-secondary",
 				)}
 			>
 				<Icon icon={UserRoundIcon} size={11} />
@@ -220,7 +240,12 @@ function MemberOwnerBadge({
 			我负责
 		</Tag>
 	) : (
-		<Tag color="warning" size="small" variant="filled">
+		<Tag
+			color={member.ownerProtected ? "warning" : undefined}
+			size="small"
+			title={member.ownerProtected ? "近期活跃保护期内" : "已过保护期"}
+			variant="filled"
+		>
 			{member.ownerName}
 		</Tag>
 	);
@@ -292,12 +317,14 @@ export function ListWorkspace({
 	boardTruncated,
 	list,
 	funnel,
+	owners = [],
 	table,
 	external,
 	search,
 	today,
 	children,
-}: Board & {
+}: Omit<Board, "owners"> & {
+	owners?: Board["owners"];
 	external: boolean;
 	search: ListSearch;
 	today?: string;
@@ -312,13 +339,15 @@ export function ListWorkspace({
 	const hasBothTypes = external && funnel.external > 0 && funnel.internal > 0;
 	const showTypePills = hasBothTypes || Boolean(search.type);
 	const showExternalFilters =
-		(hasExternalMembers || Boolean(search.intent || search.follow)) &&
+		(hasExternalMembers ||
+			Boolean(search.owner || search.intent || search.follow)) &&
 		search.type !== "在职员工";
 	const viewMode = search.view === "board" ? "board" : "table";
 	const filter = {
 		list: list.id,
 		q: search.q ?? "",
 		type: external ? search.type : undefined,
+		owner: showExternalFilters ? search.owner : undefined,
 		stage: search.stage,
 		intent: showExternalFilters ? search.intent : undefined,
 		follow: showExternalFilters ? search.follow : undefined,
@@ -327,6 +356,10 @@ export function ListWorkspace({
 	};
 	const router = useRouter();
 	const { operate, viewerId } = usePoolPermissions();
+	const colleagueOwners = useMemo(
+		() => owners.filter((o) => !(operate && viewerId && o.id === viewerId)),
+		[owners, operate, viewerId],
+	);
 	const [q, setQ] = useSearchDraft(filter.q, list.id);
 	const refresh = () => router.invalidate();
 	const [changing, setChanging] = useState(false);
@@ -336,6 +369,7 @@ export function ListWorkspace({
 		name: string;
 		ownerId: string | null;
 		ownerName: string;
+		ownerProtected: boolean;
 	} | null>(null);
 
 	// 看板列隐藏与岗位推进阶段乐观移动状态（按清单维度隔离并记忆列显隐偏好）
@@ -518,7 +552,12 @@ export function ListWorkspace({
 		resetScroll: false,
 	});
 	const filtered = Boolean(
-		filter.q || filter.type || filter.stage || filter.intent || filter.follow,
+		filter.q ||
+			filter.type ||
+			filter.owner ||
+			filter.stage ||
+			filter.intent ||
+			filter.follow,
 	);
 
 	const memberTypeOptions = useMemo(
@@ -740,6 +779,7 @@ export function ListWorkspace({
 							v === "外部候选人" || v === "在职员工" ? v : undefined;
 						updateSearch({
 							type: nextType,
+							owner: nextType === "在职员工" ? undefined : search.owner,
 							intent: nextType === "在职员工" ? undefined : search.intent,
 							follow: nextType === "在职员工" ? undefined : search.follow,
 						});
@@ -759,6 +799,17 @@ export function ListWorkspace({
 			/>
 			{showExternalFilters && (
 				<>
+					<SelectFilter
+						label="跟进人"
+						value={search.owner ?? ""}
+						options={[
+							...(operate ? LIST_OWNER_OPTIONS : READONLY_LIST_OWNER_OPTIONS),
+							...colleagueOwners.map(
+								(o) => [o.id, `${o.name} · ${o.count}`] as const,
+							),
+						]}
+						change={(v) => updateSearch({ owner: v || undefined })}
+					/>
 					<SelectFilter
 						label="求职状态"
 						value={search.intent ?? ""}
@@ -880,7 +931,11 @@ export function ListWorkspace({
 					<ModalBody>
 						<NewPersonTouch
 							onClose={() => setContact(null)}
-							owner={{ id: contact.ownerId, name: contact.ownerName }}
+							owner={{
+								id: contact.ownerId,
+								name: contact.ownerName,
+								activeProtection: contact.ownerProtected,
+							}}
 							personId={contact.personId}
 						/>
 					</ModalBody>
@@ -937,6 +992,7 @@ export function ListWorkspace({
 										name: p.name,
 										ownerId: p.ownerId,
 										ownerName: p.ownerName,
+										ownerProtected: p.ownerProtected,
 									});
 								return (
 									<Block clickable gap={8} padding={12} variant="borderless">
@@ -1057,6 +1113,7 @@ export function ListWorkspace({
 										name: p.name,
 										ownerId: p.ownerId,
 										ownerName: p.ownerName,
+										ownerProtected: p.ownerProtected,
 									});
 								return (
 									<TableRow

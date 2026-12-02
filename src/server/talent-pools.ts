@@ -5,11 +5,13 @@ import { pool } from "#/db";
 import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/db/pool-access";
 import { asReader, authorizedPool, withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
+import { localDate } from "#/lib/format";
 import { orgPathOf } from "#/lib/org";
 import { listQueryText, pageAt, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
 import {
 	DEFAULT_POOL_ID,
+	isOwnerProtected,
 	type PoolFilters,
 	selectTalentPool,
 } from "#/lib/talent-pool";
@@ -315,6 +317,7 @@ export async function poolBoard(
 						: "f.next_follow_up_at asc nulls last,";
 			const total = count.rows[0]?.n ?? 0;
 			const at = pageAt(total, query.page);
+			const today = query.today ?? localDate(new Date());
 			const { rows } = await c.query<{
 				personId: string;
 				name: string;
@@ -323,21 +326,41 @@ export async function poolBoard(
 				talentType: string;
 				ownerId: string | null;
 				ownerName: string;
+				ownerActive: boolean;
+				ownerAssignedAt: Date | null;
 				lastTouchedAt: string | null;
 				touchIntent: string;
 				nextFollowUpAt: string | null;
 				latestNotes: string;
 			}>(
 				`select p.person_id as "personId",p.name,p.talent_type as "talentType",p.recent_company as company,p.recent_title as title,
-	p.owner_id as "ownerId",p.owner_name as "ownerName",
+	p.owner_id as "ownerId",p.owner_name as "ownerName",p.owner_active as "ownerActive",p.owner_assigned_at as "ownerAssignedAt",
 	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
 	f.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
  ${membersFrom} order by ${sort} p.name,p.person_id limit $8 offset $9`,
 				[...args, at.limit, at.offset],
 			);
+			const memberRows = rows.map(
+				({ ownerActive, ownerAssignedAt, ...row }) => ({
+					...row,
+					ownerProtected: isOwnerProtected(
+						{
+							ownerId: row.ownerId,
+							ownerActive,
+							ownerAssignedAt,
+							lastTouchedAt: row.lastTouchedAt,
+							nextFollowUpAt: row.nextFollowUpAt,
+						},
+						today,
+					),
+				}),
+			);
 			return {
 				...board,
-				list: { tab: "members" as const, table: tablePage(rows, total, at) },
+				list: {
+					tab: "members" as const,
+					table: tablePage(memberRows, total, at),
+				},
 			};
 		}
 		const args = [poolId, pattern];

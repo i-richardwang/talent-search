@@ -133,7 +133,11 @@ function Lists() {
 							list={{
 								id: l.id,
 								name: l.name,
-								description: l.brief || (l.root ? l.title : undefined),
+								description:
+									l.brief ||
+									(l.root
+										? l.title
+										: l.criteriaLabels.join(" · ") || undefined),
 								members: l.members,
 								inProgress: l.inProgress,
 								advanced: l.advanced,
