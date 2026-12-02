@@ -4,6 +4,7 @@
 	flex: none;
 	gap: 4px;
 	align-items: center;
+	vertical-align: middle;
 	height: 24px;
 	padding-block: 0;
 	padding-inline: 4px 8px;

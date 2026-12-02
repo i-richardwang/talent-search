@@ -1,16 +1,19 @@
 import { Link } from "@tanstack/react-router";
 import {
 	CalendarClockIcon,
+	ChevronRightIcon,
 	FileTextIcon,
 	FolderOpenIcon,
 	ListIcon,
 } from "lucide-react";
+import { ListProgressMeta } from "#/components/candidate-status";
 import { AppHome } from "#/components/ui/app-layout";
 import {
 	GroupBlock,
 	GroupBlockAction,
 	GroupBlockItem,
 } from "#/components/ui/group-block";
+import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
 import { TextLink } from "#/components/ui/text-link";
 import type { QueryInput } from "#/search/spec";
@@ -81,47 +84,66 @@ export function HomeScreen({
 					title="想找什么样的人？"
 				>
 					{todos && hasTodos && (
-						<GroupBlock title="我的待办">
+						<section
+							aria-label="我的待办"
+							className="flex flex-wrap items-center gap-2"
+						>
 							{todos.follow > 0 && (
-								<GroupBlockItem
-									icon={CalendarClockIcon}
-									title={<>待跟进 {todos.follow} 人</>}
-									render={
-										<Link
-											to="/pools"
-											search={{
-												all: true,
-												mine: true,
-												follow: "due",
-												page: undefined,
-												poolId: undefined,
-												tab: undefined,
-												q: "",
-											}}
-										/>
-									}
-								/>
+								<Link
+									className="inline-flex items-center gap-2 rounded-lg border border-border-secondary bg-container px-3 py-1.5 text-fg text-sm transition-colors hover:bg-fill-tertiary"
+									search={{
+										all: true,
+										mine: true,
+										follow: "due",
+										page: undefined,
+										poolId: undefined,
+										tab: undefined,
+										q: "",
+									}}
+									to="/pools"
+								>
+									<Icon
+										className="text-warning"
+										icon={CalendarClockIcon}
+										size={14}
+									/>
+									<span>待跟进</span>
+									<span className="font-medium tabular-nums">
+										{todos.follow} 人
+									</span>
+									<Icon
+										className="text-fg-tertiary"
+										icon={ChevronRightIcon}
+										size={14}
+									/>
+								</Link>
 							)}
 							{todos.imports > 0 && (
-								<GroupBlockItem
-									icon={FileTextIcon}
-									title={<>待确认简历 {todos.imports} 份</>}
-									render={
-										<Link
-											to="/pools"
-											search={{
-												all: true,
-												pendingOnly: true,
-												tab: "imports",
-												page: undefined,
-												poolId: undefined,
-												q: "",
-											}}
-										/>
-									}
-								/>
+								<Link
+									className="inline-flex items-center gap-2 rounded-lg border border-border-secondary bg-container px-3 py-1.5 text-fg text-sm transition-colors hover:bg-fill-tertiary"
+									search={{
+										all: true,
+										pendingOnly: true,
+										tab: "imports",
+										page: undefined,
+										poolId: undefined,
+										q: "",
+									}}
+									to="/pools"
+								>
+									<Icon className="text-info" icon={FileTextIcon} size={14} />
+									<span>待确认简历</span>
+									<span className="font-medium tabular-nums">
+										{todos.imports} 份
+									</span>
+									<Icon
+										className="text-fg-tertiary"
+										icon={ChevronRightIcon}
+										size={14}
+									/>
+								</Link>
 							)}
-						</GroupBlock>
+						</section>
 					)}
 					{lists.length > 0 && (
 						<GroupBlock
@@ -135,7 +157,13 @@ export function HomeScreen({
 									key={list.id}
 									title={list.name}
 									description={list.description}
-									extra={`${list.members} 人`}
+									extra={
+										<ListProgressMeta
+											dueFollow={list.dueFollow}
+											inProgress={list.inProgress}
+											members={list.members}
+										/>
+									}
 									icon={ListIcon}
 									render={
 										<Link to="/lists/$listId" params={{ listId: list.id }} />

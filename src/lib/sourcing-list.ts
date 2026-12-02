@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { EXPORT_MAX } from "#/lib/export";
+import { followFilter, intentFilter } from "#/lib/talent-pool";
 
 export const LIST_STATUSES = ["active", "archived"] as const;
 export type ListStatus = (typeof LIST_STATUSES)[number];
@@ -7,6 +8,8 @@ export const LIST_STATUS_LABEL: Record<ListStatus, string> = {
 	active: "进行中",
 	archived: "已归档",
 };
+export const LIST_SORT = z.enum(["added", "follow", "recent"]);
+export type ListSort = z.infer<typeof LIST_SORT>;
 
 const key = z.string().min(1).max(64);
 const list = z.uuid();
@@ -41,4 +44,9 @@ export type ListMutation = z.infer<typeof listMutation>;
 export const memberFilter = z.object({
 	q: z.string().max(64).default(""),
 	type: z.enum(["在职员工", "外部候选人"]).optional(),
+	intent: intentFilter.optional(),
+	follow: followFilter.optional(),
+	sort: LIST_SORT.optional(),
+	today: z.iso.date().optional(),
 });
+export type MemberFilter = z.infer<typeof memberFilter>;

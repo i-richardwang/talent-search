@@ -1,6 +1,6 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { PencilLineIcon, SearchIcon } from "lucide-react";
-import { useState } from "react";
+import { PencilLineIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import type { ListMutation } from "#/lib/sourcing-list";
 import { loadChoices, loadLists, saveList } from "#/server/list-functions";
 import { ActionIcon } from "./ui/action-icon";
@@ -87,9 +87,15 @@ function ChoiceList({
 export function ListEditor({
 	list,
 	done,
+	buttonType,
+	open,
+	onOpenChange,
 }: {
 	list?: List;
 	done: (id: string) => Promise<void>;
+	buttonType?: ButtonProps["type"];
+	open?: boolean;
+	onOpenChange?: (open: boolean) => void;
 }) {
 	const [choices, setChoices] = useState<Awaited<
 		ReturnType<typeof loadChoices>
@@ -98,30 +104,52 @@ export function ListEditor({
 	const [brief, setBrief] = useState("");
 	const [root, setRoot] = useState("");
 	const [saving, setSaving] = useState(false);
+
+	async function openEditor() {
+		try {
+			const recent = await loadChoices();
+			if (list?.root && !recent.some((x) => x.id === list.root))
+				recent.unshift({ id: list.root, title: list.title });
+			setChoices(recent);
+			setName(list?.name ?? "");
+			setBrief(list?.brief ?? "");
+			setRoot(list?.root ?? "");
+		} catch {
+			toast.error("未能载入最近搜索");
+			onOpenChange?.(false);
+		}
+	}
+
+	const syncOpen = useEffectEvent(() => {
+		void openEditor();
+	});
+
+	useEffect(() => {
+		if (open) syncOpen();
+		else if (open === false) setChoices(null);
+	}, [open]);
+
+	const close = () => {
+		setChoices(null);
+		onOpenChange?.(false);
+	};
+
 	return (
 		<>
-			<Button
-				onClick={async () => {
-					try {
-						const recent = await loadChoices();
-						if (list?.root && !recent.some((x) => x.id === list.root))
-							recent.unshift({ id: list.root, title: list.title });
-						setChoices(recent);
-						setName(list?.name ?? "");
-						setBrief(list?.brief ?? "");
-						setRoot(list?.root ?? "");
-					} catch {
-						toast.error("未能载入最近搜索");
-					}
-				}}
-			>
-				{list ? "编辑清单" : "新建清单"}
-			</Button>
+			{open === undefined && (
+				<Button
+					icon={list ? undefined : PlusIcon}
+					onClick={() => openEditor()}
+					type={buttonType}
+				>
+					{list ? "编辑清单" : "新建清单"}
+				</Button>
+			)}
 			<Modal
 				open={choices !== null}
 				closable={!saving}
 				title={list ? "编辑清单" : "新建清单"}
-				onCancel={() => setChoices(null)}
+				onCancel={close}
 			>
 				<ModalBody className="flex flex-col gap-4">
 					<Form.Field label="名称">
@@ -152,7 +180,7 @@ export function ListEditor({
 					</fieldset>
 				</ModalBody>
 				<ModalFooter>
-					<Button disabled={saving} onClick={() => setChoices(null)}>
+					<Button disabled={saving} onClick={close}>
 						取消
 					</Button>
 					<Button
@@ -180,7 +208,7 @@ export function ListEditor({
 											},
 								);
 								if (result) {
-									setChoices(null);
+									close();
 									await done(result.list);
 								}
 							} finally {
@@ -202,20 +230,25 @@ export function CollectToList({
 	manage = false,
 	buttonType,
 	label = manage ? "管理关联" : people.length ? "加入清单" : "关联到寻访清单",
+	trigger,
 }: {
 	people: string[];
 	root?: string;
 	label?: string;
 	manage?: boolean;
 	buttonType?: ButtonProps["type"];
+	trigger?: (open: () => Promise<void>, loading: boolean) => ReactNode;
 }) {
 	const router = useRouter();
 	const [options, setOptions] = useState<List[] | null>(null);
 	const [target, setTarget] = useState("");
 	const [name, setName] = useState("");
 	const [bind, setBind] = useState(true);
+	const [opening, setOpening] = useState(false);
 	const [saving, setSaving] = useState(false);
 	async function open() {
+		if (opening) return;
+		setOpening(true);
 		try {
 			const lists = (await loadLists()).filter((l) => l.status === "active");
 			setOptions(lists);
@@ -226,19 +259,24 @@ export function CollectToList({
 			setBind(true);
 		} catch {
 			toast.error("未能载入寻访清单");
+		} finally {
+			setOpening(false);
 		}
 	}
 	return (
 		<>
-			{manage ? (
+			{trigger ? (
+				trigger(open, opening)
+			) : manage ? (
 				<ActionIcon
+					disabled={opening}
 					size="small"
 					title={label}
 					icon={PencilLineIcon}
 					onClick={open}
 				/>
 			) : (
-				<Button size="small" onClick={open} type={buttonType}>
+				<Button loading={opening} size="small" onClick={open} type={buttonType}>
 					{label}
 				</Button>
 			)}

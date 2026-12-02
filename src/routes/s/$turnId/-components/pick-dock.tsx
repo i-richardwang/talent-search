@@ -1,4 +1,10 @@
-import { DownloadIcon, ListIcon, XIcon } from "lucide-react";
+import {
+	DownloadIcon,
+	FolderInputIcon,
+	ListIcon,
+	ListPlusIcon,
+	XIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { AddToPool } from "#/components/add-to-pool";
 import { usePoolPermissions } from "#/components/pool-permissions";
@@ -65,11 +71,44 @@ export function PickDock({
 					已选 <span className="tabular-nums">{chosen.length}</span> 人
 				</Text>
 				<Chosen chosen={chosen} onList={new Set(shownIds)} onRemove={remove} />
-				<CollectToList people={chosen.map((p) => p.personId)} root={root} />
+				<CollectToList
+					people={chosen.map((p) => p.personId)}
+					root={root}
+					trigger={(open, opening) => (
+						<ToolbarButton
+							onClick={open}
+							render={
+								<Button
+									icon={ListPlusIcon}
+									loading={opening}
+									size="small"
+									type="text"
+								/>
+							}
+						>
+							加入清单
+						</ToolbarButton>
+					)}
+				/>
 				{operate && external.length > 0 && (
 					<AddToPool
 						people={external.map((p) => p.personId)}
 						internal={chosen.length - external.length}
+						trigger={(open, opening) => (
+							<ToolbarButton
+								onClick={open}
+								render={
+									<Button
+										icon={FolderInputIcon}
+										loading={opening}
+										size="small"
+										type="text"
+									/>
+								}
+							>
+								加入人才池
+							</ToolbarButton>
+						)}
 					/>
 				)}
 				<ExportDialog

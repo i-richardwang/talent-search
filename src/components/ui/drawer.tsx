@@ -3,7 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { AnimatePresence, type MotionProps, motion } from "motion/react";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useRef, useState } from "react";
 import {
 	DialogPresenceBackdrop,
 	DialogPresenceRoot,
@@ -75,6 +75,7 @@ export function DrawerPopup({
 	width: string;
 }) {
 	const { onExitComplete, open } = useDialogPresence();
+	const popupRef = useRef<HTMLDivElement>(null);
 
 	/*
 	 * 退场中的面板在 AnimatePresence 里留着打开时的属性，浮层却按调用处这一次给的重画。
@@ -98,7 +99,10 @@ export function DrawerPopup({
 				`ui-drawer-popup-${placement}`,
 				contained && "ui-drawer-popup-contained",
 			)}
+			initialFocus={popupRef}
+			ref={popupRef}
 			style={{ width }}
+			tabIndex={-1}
 		>
 			<AnimatePresence onExitComplete={onExitComplete}>
 				{open ? (

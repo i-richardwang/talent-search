@@ -24,6 +24,7 @@
 	gap: var(--button-gap);
 	align-items: center;
 	justify-content: center;
+	vertical-align: middle;
 	box-sizing: border-box;
 	border: 1px solid var(--color-border);
 	font-weight: 500;
@@ -39,7 +40,7 @@
 
 	@apply focus-ring;
 
-	&:active:not(:disabled, [aria-disabled="true"]) {
+	&:active:not(.ui-button-variant-text, :disabled, [aria-disabled="true"]) {
 		transform: scale(var(--press-scale));
 	}
 
@@ -152,6 +153,10 @@
 	&:hover:not(:disabled, [aria-disabled="true"]) {
 		background: var(--color-fill-secondary);
 	}
+
+	&:active:not(:disabled, [aria-disabled="true"]) {
+		background: var(--color-fill);
+	}
 }
 
 .ui-button-danger {
@@ -199,6 +204,18 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+}
+
+.ui-button-icon-swap {
+	position: relative;
+}
+
+.ui-button-icon-hidden {
+	visibility: hidden;
+}
+
+.ui-button-icon-spinner {
+	position: absolute;
 }
 
 .ui-button-spinner-slot {

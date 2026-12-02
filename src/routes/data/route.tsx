@@ -1,4 +1,9 @@
-import { createFileRoute, Outlet, useParams } from "@tanstack/react-router";
+import {
+	createFileRoute,
+	Outlet,
+	useLoaderData,
+	useParams,
+} from "@tanstack/react-router";
 import { dataList } from "#/server/functions";
 import {
 	AdminPage,
@@ -16,12 +21,13 @@ export const Route = createFileRoute("/data")({
 	validateSearch: listSearchParams,
 	loaderDeps: ({ search }) => ({ page: search.page, q: search.q }),
 	loader: ({ deps }) => dataList({ data: { page: deps.page, q: deps.q } }),
-	head: () => ({ meta: [{ title: "数据 · 人才搜索" }] }),
+	head: () => ({ meta: [{ title: "人员总库 · 人才搜索" }] }),
 	component: Data,
 });
 
 function Data() {
 	const list = Route.useLoaderData();
+	const { user } = useLoaderData({ from: "__root__" });
 	const { q } = Route.useSearch();
 	// 开着的是哪一个人。它是子路由的参数，所以宽松地取——没开详情时就是 undefined。
 	const { personId } = useParams({ strict: false });
@@ -29,8 +35,9 @@ function Data() {
 	const targetQuery = useTargetQuery("/data");
 
 	return (
-		<AdminPage title="数据">
+		<AdminPage title="人员总库">
 			<PeopleTable
+				admin={Boolean(user?.admin)}
 				list={list}
 				pending={pending}
 				q={q}

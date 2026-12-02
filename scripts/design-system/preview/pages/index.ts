@@ -7,6 +7,7 @@ import { AppLayoutPage } from "./components/app-layout";
 import { AutoCompletePage } from "./components/auto-complete";
 import { AvatarPage } from "./components/avatar";
 import { BlockPage } from "./components/block";
+import { BreadcrumbPage } from "./components/breadcrumb";
 import { ButtonPage } from "./components/button";
 import { ChatInputPage } from "./components/chat-input";
 import { CheckboxPage } from "./components/checkbox";
@@ -23,6 +24,7 @@ import { DropdownMenuPage } from "./components/dropdown-menu";
 import { EmptyPage } from "./components/empty";
 import { FilterButtonPage } from "./components/filter-button";
 import { FilterChipPage } from "./components/filter-chip";
+import { FilterPillsPage } from "./components/filter-pills";
 import { FlexPage } from "./components/flex";
 import { FormPage } from "./components/form";
 import { GalleryPage } from "./components/gallery";
@@ -113,6 +115,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/app-layout": AppLayoutPage,
 	"components/draggable-panel": DraggablePanelPage,
 	"components/nav-item": NavItemPage,
+	"components/breadcrumb": BreadcrumbPage,
 	"components/divider": DividerPage,
 	"components/text-link": TextLinkPage,
 	"components/descriptions": DescriptionsPage,
@@ -130,6 +133,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/copy-button": CopyButtonPage,
 	"components/filter-chip": FilterChipPage,
 	"components/filter-button": FilterButtonPage,
+	"components/filter-pills": FilterPillsPage,
 	"components/progress": ProgressPage,
 	"components/progress-tag": ProgressTagPage,
 	"components/question": QuestionPage,

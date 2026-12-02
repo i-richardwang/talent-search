@@ -145,11 +145,13 @@ const ROSTER_JOBS: [dept: string, title: string][] = [
 export const PEOPLE_ROWS: PersonRow[] = [
 	...PEOPLE.map((e) => ({
 		curDept: e.curDept,
+		curLevel: e.curLevel,
 		empId: e.empId,
 		talentType: e.talentType,
 		recentCompany: e.recentCompany,
 		touchIntent: e.touchIntent,
 		lastTouchedAt: e.lastTouchedAt,
+		nextFollowUpAt: e.nextFollowUpAt,
 		recentTitle: e.recentTitle,
 		curTitle: e.curTitle,
 		personId: e.personId,
@@ -164,10 +166,12 @@ export const PEOPLE_ROWS: PersonRow[] = [
 		const [curDept, curTitle] = ROSTER_JOBS[i % ROSTER_JOBS.length] ?? ["", ""];
 		return {
 			curDept,
+			curLevel: `T${6 + (i % 3)}`,
 			curTitle,
 			recentCompany: "",
 			touchIntent: "",
 			lastTouchedAt: null,
+			nextFollowUpAt: null,
 			recentTitle: "",
 			personId: `T${no}`,
 			empId: `T${no}`,

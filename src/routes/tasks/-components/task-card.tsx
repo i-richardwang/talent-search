@@ -201,7 +201,7 @@ function RunHistory({ lane }: { lane: TaskLane }) {
 	const panelId = useId();
 	const [expanded, setExpanded] = useState(true);
 	return (
-		<section className="flex flex-col gap-2">
+		<section className="flex flex-col">
 			<CollapsibleTrigger
 				onOpenChange={setExpanded}
 				open={expanded}
@@ -213,7 +213,7 @@ function RunHistory({ lane }: { lane: TaskLane }) {
 				</Text>
 			</CollapsibleTrigger>
 			<Collapsible id={panelId} open={expanded}>
-				<div className="flex flex-col gap-2 pt-1">
+				<div className="flex flex-col gap-2 pt-2">
 					<ol className="flex flex-col gap-0.5">
 						{runs.rows.map((run, index) => (
 							<RunRow

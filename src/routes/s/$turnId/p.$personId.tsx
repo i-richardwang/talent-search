@@ -44,6 +44,7 @@ function Detail() {
 			touches={touches}
 			lists={lists}
 			currentTurnIds={thread.map((turn) => turn.id)}
+			inConversation={thread[0]?.mode === "conversation"}
 			evidence={result?.evidence ?? []}
 			timeline={timeline}
 		/>

@@ -11,13 +11,16 @@ import {
 	searchChoices,
 } from "./sourcing-lists";
 
+const day = z.iso.date().optional();
 const board = memberFilter.extend({ list: z.uuid() });
 export const loadLists = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.handler(({ context }) => ownLists(context.viewer.id));
+	.validator(day)
+	.handler(({ context, data }) => ownLists(context.viewer.id, data));
 export const loadHomeLists = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.handler(({ context }) => homeLists(context.viewer.id));
+	.validator(day)
+	.handler(({ context, data }) => homeLists(context.viewer.id, data));
 export const loadChoices = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.handler(({ context }) => searchChoices(context.viewer.id));

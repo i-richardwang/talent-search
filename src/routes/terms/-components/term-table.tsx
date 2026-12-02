@@ -82,12 +82,13 @@ export function TermTable({
 							void navigate({ search: at(1, "", view === "excluded") })
 						}
 						options={VIEWS}
+						size="small"
 						value={activeExcluded ? "excluded" : "terms"}
 					/>
 				)}
 				<SearchBar
 					aria-label={activeExcluded ? "搜索不是能力的词" : "搜索标签"}
-					className="max-w-60"
+					className="w-72 max-w-full"
 					loading={pending}
 					onChange={setNeedle}
 					onSearch={search}

@@ -125,6 +125,7 @@
 	min-width: 0;
 	overflow: hidden;
 	margin: 0;
+	padding-inline: 8px;
 	font-size: var(--text-base);
 	font-weight: 500;
 	line-height: var(--text-base--line-height);

@@ -109,7 +109,7 @@ export function ActionIcon({
 			}
 			size={buttonSize}
 			style={{
-				borderRadius,
+				borderRadius: `var(--action-icon-radius, ${borderRadius})`,
 				height: blockSize,
 				width: blockSize,
 				...style,

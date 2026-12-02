@@ -85,7 +85,9 @@
 	box-sizing: border-box;
 
 	/* 320px 的上限写在 viewport 上：Base UI 量内容时把 --available-width 设成 max-content，
-	   min(320px, max-content) 无效，量到的是没夹住的尺寸。 */
+	   min(320px, max-content) 无效，量到的是没夹住的尺寸。绝对定位的 popup 显式取 max-content，
+	   避免短中文在收窄的定位框里按单字 min-content 竖排换行。 */
+	width: max-content;
 	max-width: var(--available-width);
 	border-radius: var(--radius-sm);
 

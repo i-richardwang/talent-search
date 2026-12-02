@@ -17,7 +17,7 @@ import {
 	reviewResume,
 	submitDecision,
 } from "#/server/talent-functions";
-import { AdminPage, useListPending } from "../-components/admin-page";
+import { useListPending } from "../-components/admin-page";
 import { useLocalDay } from "../-lib/local-day";
 import { type PoolActions, PoolBoard } from "./-pool-board";
 import { poolSearch, readOnlyPoolRedirect } from "./-search";
@@ -83,14 +83,14 @@ function Page() {
 		refresh,
 	};
 	return (
-		<AdminPage title="外部人才池">
-			<PoolBoard
-				actions={actions}
-				board={board}
-				pending={pending}
-				target={target}
-			/>
+		<PoolBoard
+			actions={actions}
+			board={board}
+			pending={pending}
+			target={target}
+			today={today}
+		>
 			<Outlet />
-		</AdminPage>
+		</PoolBoard>
 	);
 }

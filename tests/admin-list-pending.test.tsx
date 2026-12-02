@@ -198,7 +198,8 @@ describe("PoolBoard 等待态渲染", () => {
 			"今日到期或已逾期",
 			"选择林示例",
 			"上传简历",
-			"最近联系日期",
+			"跟进进度",
+			"最近联系 2026-11-18",
 			"联系备注",
 		])
 			assert.ok(html.includes(label), label);
@@ -270,7 +271,7 @@ describe("PoolBoard 等待态渲染", () => {
 		));
 		assert.match(html, /池内还没有候选人/);
 		assert.doesNotMatch(html, /<table\b/);
-		assert.doesNotMatch(html, /最近公司 \/ 岗位/);
+		assert.doesNotMatch(html, /跟进进度/);
 		assert.match(html, /aria-busy="true"/);
 		assert.match(html, /ui-empty/);
 		assert.match(
@@ -279,7 +280,7 @@ describe("PoolBoard 等待态渲染", () => {
 		);
 		assert.match(
 			html,
-			/data-pressed=""[^>]*aria-pressed="true"[^>]*aria-label="我的导入记录"/,
+			/role="tab"[^>]*aria-selected="true"[^>]*>我的导入记录<\/button>/,
 		);
 	});
 
@@ -306,7 +307,7 @@ describe("PoolBoard 等待态渲染", () => {
 		assert.match(html, /<table[^>]*\binert=""/);
 		assert.match(
 			html,
-			/data-pressed=""[^>]*aria-pressed="true"[^>]*aria-label="我的导入记录"/,
+			/role="tab"[^>]*aria-selected="true"[^>]*>我的导入记录<\/button>/,
 		);
 		const pager =
 			html.match(/<nav aria-label="翻页"[^>]*>(.*?)<\/nav>/)?.[1] ?? "";
@@ -357,7 +358,7 @@ describe("PoolBoard 等待态渲染", () => {
 				pending
 			/>
 		));
-		assert.match(html, /最近公司 \/ 岗位/);
+		assert.match(html, /示例科技 · 工程师/);
 		assert.doesNotMatch(html, /ui-skeleton/);
 		assert.match(html, /林示例/);
 		assert.match(html, /\binert=""/);
@@ -410,7 +411,7 @@ describe("PoolBoard 等待态渲染", () => {
 		);
 		assert.equal(
 			(importsHtml.match(/ui-button-variant-fill/g) ?? []).length,
-			2,
+			3,
 		);
 
 		const searchEmptyHtml = await renderAt("/pools", () => (

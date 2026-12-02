@@ -7,9 +7,11 @@
 	flex: none;
 	align-items: center;
 	justify-content: center;
+	vertical-align: middle;
 	margin: 0;
 	padding: 0;
-	border: 1px solid var(--color-border-secondary);
+	border: 1px solid
+		color-mix(in srgb, var(--color-border) 50%, var(--color-primary-border));
 	color: var(--color-canvas);
 	background: var(--color-container);
 	outline: none;
@@ -18,7 +20,7 @@
 		border-color 150ms var(--ease-out);
 
 	&:hover:not([data-disabled], [data-checked], [data-indeterminate]) {
-		border-color: var(--color-border);
+		border-color: var(--color-primary-border);
 	}
 
 	@apply focus-ring;
@@ -56,6 +58,7 @@
 	user-select: none;
 	display: inline-flex;
 	align-items: center;
+	vertical-align: middle;
 	max-width: 100%;
 
 	&:has([data-disabled]) {

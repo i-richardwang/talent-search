@@ -1,10 +1,16 @@
 .ui-toolbar {
+	--action-icon-radius: 9999px;
 	position: relative;
-	padding: 8px 16px;
+	padding: 6px 8px 6px 16px;
 	border: 1px solid var(--color-border-secondary);
 	border-radius: 9999px;
 	background: var(--color-elevated);
 	box-shadow: var(--elevation-md);
+
+	/* 胶囊内的动作按钮同步收成全圆角，悬停底块与外框同心。 */
+	& .ui-button {
+		border-radius: 9999px;
+	}
 
 	/* 深色一侧 border-secondary 和 elevated 同色。 */
 	:where(.dark) & {

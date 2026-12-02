@@ -41,15 +41,17 @@ export function CopyButton({
 			active={active || copied}
 			className={className}
 			icon={copied ? Check : (icon ?? Copy)}
-			onClick={async (event) => {
-				try {
-					await copyText(typeof content === "function" ? content() : content);
-				} catch {
-					toast.error("复制失败，请选中文字后手动复制");
-					return;
-				}
-				setCopied(true);
-				onClick?.(event);
+			onClick={(event) => {
+				void (async () => {
+					try {
+						await copyText(typeof content === "function" ? content() : content);
+					} catch {
+						toast.error("复制失败，请选中文字后手动复制");
+						return;
+					}
+					setCopied(true);
+					onClick?.(event);
+				})();
 			}}
 		/>
 	);

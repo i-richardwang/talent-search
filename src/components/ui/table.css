@@ -50,6 +50,11 @@
 		vertical-align: middle;
 	}
 
+	/* 仅放独立复选框的单元格去掉行盒基线空隙，让方框在表头与行里严格几何居中。 */
+	.ui-table-cell:has(> .ui-checkbox) {
+		line-height: 0;
+	}
+
 	tr > .ui-table-cell:first-child {
 		padding-inline-start: var(--table-padding-edge);
 	}
@@ -160,6 +165,7 @@
 			justify-content: space-between;
 			padding-block: 6px;
 			padding-inline: 0;
+			line-height: var(--text-sm--line-height);
 			text-align: start;
 			white-space: normal;
 			border-bottom: none;
@@ -183,6 +189,7 @@
 		.ui-table-tbody > tr > td[data-slot="title"] {
 			grid-column: 1;
 			grid-row: 1;
+			align-self: stretch;
 			justify-content: flex-start;
 			padding-block: 8px;
 			border-bottom: 1px solid var(--color-border-secondary);
@@ -193,8 +200,13 @@
 		.ui-table-tbody > tr > td[data-slot="extra"] {
 			grid-column: 2;
 			grid-row: 1;
+			align-self: stretch;
 			padding-block: 8px;
 			border-bottom: 1px solid var(--color-border-secondary);
+
+			&::before {
+				display: none;
+			}
 		}
 	}
 }

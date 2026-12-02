@@ -112,6 +112,41 @@ describe("钮上的字", () => {
 		assert.ok(seen({ company: ["某甲科技"] }).includes("某甲科技"));
 		assert.ok(seen({ department: ["推荐平台部"] }).includes("推荐平台部"));
 	});
+
+	test("维度超过 5 个时仅常驻高频维，其余收进更多筛选，已选长尾维自动露出", () => {
+		const dense: Facets = {
+			...FACETS,
+			talentType: [{ value: "外部候选人", n: 12 }],
+			touchIntent: [{ value: "积极看机会", n: 5 }],
+			education: [{ value: "硕士", n: 8 }],
+			recruitment: [{ value: "社招", n: 9 }],
+			overseas: [{ value: "是", n: 3 }],
+		};
+		const collapsed = visibleText(
+			renderToStaticMarkup(
+				<FilterBar
+					fields={filterFields(dense, {})}
+					onChange={() => {}}
+					textFilters={[]}
+				/>,
+			),
+		);
+		for (const title of ["人才类型", "求职状态", "职级", "学历", "更多筛选"])
+			assert.ok(collapsed.includes(title), `看不到「${title}」：${collapsed}`);
+		assert.ok(!collapsed.includes("海外学历"), collapsed);
+
+		const promoted = visibleText(
+			renderToStaticMarkup(
+				<FilterBar
+					fields={filterFields(dense, { overseas: ["是"] })}
+					onChange={() => {}}
+					textFilters={[]}
+				/>,
+			),
+		);
+		assert.ok(promoted.includes("海外学历：是"), promoted);
+		assert.ok(promoted.includes("清除筛选"), promoted);
+	});
 });
 
 describe("菜单里的项", () => {

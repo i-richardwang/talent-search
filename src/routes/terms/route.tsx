@@ -50,7 +50,7 @@ export const Route = createFileRoute("/terms")({
 	}),
 	loader: ({ deps: { excluded, ...query } }) =>
 		(excluded ? excludedTable : termTable)({ data: query }),
-	head: () => ({ meta: [{ title: "标签 · 人才搜索" }] }),
+	head: () => ({ meta: [{ title: "技能词典 · 人才搜索" }] }),
 	component: Terms,
 });
 
@@ -70,7 +70,7 @@ function Terms() {
 		user?.admin && target ? Boolean(target.excluded) : excluded;
 
 	return (
-		<AdminPage title="标签">
+		<AdminPage title="技能词典">
 			<TermTable
 				activeExcluded={activeExcluded}
 				excluded={excluded}

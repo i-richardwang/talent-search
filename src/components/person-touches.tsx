@@ -1,10 +1,9 @@
 import { useRouter } from "@tanstack/react-router";
 import { CalendarClockIcon, PencilLineIcon, TrashIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
-import { Collapsible } from "#/components/ui/collapsible";
 import { Form } from "#/components/ui/form";
 import { Icon } from "#/components/ui/icon";
 import { confirmModal } from "#/components/ui/modal";
@@ -47,12 +46,15 @@ export function PersonTouches({
 	items,
 	editor,
 	edit,
+	onAdd,
 	flat = false,
 }: {
 	person: PersonDetail["person"];
 	items: TouchEntry[];
 	editor: TouchEditor;
 	edit: (next: TouchEditor) => void;
+	/** 空态时提供轻量快捷登记入口，避免往返顶部栏。 */
+	onAdd?: () => void;
 	/** 外层已有卡片描边（如独立档案右栏）时去掉条目外框，改用细分隔线。 */
 	flat?: boolean;
 }) {
@@ -89,9 +91,16 @@ export function PersonTouches({
 				</div>
 			) : (
 				!adding && (
-					<Text size="sm" type="tertiary">
-						暂无联系记录。
-					</Text>
+					<div className="flex items-center justify-between gap-2">
+						<Text size="sm" type="tertiary">
+							暂无联系记录。
+						</Text>
+						{onAdd && (
+							<Button onClick={onAdd} size="small" type="text">
+								登记联系
+							</Button>
+						)}
+					</div>
 				)
 			)}
 		</section>
@@ -274,7 +283,6 @@ function ContactRecord({
 }) {
 	const { touch } = entry;
 	const router = useRouter();
-	const editPanel = useId();
 
 	async function revise(next: Touch | null) {
 		await reviseTouch({ data: { id: entry.id, touch: next } });
@@ -301,8 +309,8 @@ function ContactRecord({
 				{entry.canEdit && (
 					<div className="flex shrink-0 items-center gap-0.5">
 						<ActionIcon
-							aria-controls={editing ? editPanel : undefined}
-							aria-expanded={editing}
+							active={editing}
+							aria-pressed={editing}
 							icon={PencilLineIcon}
 							disabled={disabled}
 							onClick={() => setEditing(!editing)}
@@ -335,24 +343,7 @@ function ContactRecord({
 				)}
 			</div>
 
-			{!editing && touch.nextFollowUp && (
-				<p className="flex items-center gap-1.5 text-fg-secondary text-xs tabular-nums">
-					<Icon
-						className="text-fg-tertiary"
-						icon={CalendarClockIcon}
-						size={14}
-					/>
-					下次跟进 · {touch.nextFollowUp}
-				</p>
-			)}
-
-			{!editing && touch.notes && (
-				<p className="read-cjk whitespace-pre-wrap text-fg text-sm">
-					{touch.notes}
-				</p>
-			)}
-
-			<Collapsible id={editPanel} open={editing}>
+			{editing ? (
 				<Block className="mt-1" padding={12} variant="filled">
 					<TouchForm
 						initial={touch}
@@ -360,7 +351,26 @@ function ContactRecord({
 						save={revise}
 					/>
 				</Block>
-			</Collapsible>
+			) : (
+				<>
+					{touch.nextFollowUp && (
+						<p className="flex items-center gap-1.5 text-fg-secondary text-xs tabular-nums">
+							<Icon
+								className="text-fg-tertiary"
+								icon={CalendarClockIcon}
+								size={14}
+							/>
+							下次跟进 · {touch.nextFollowUp}
+						</p>
+					)}
+
+					{touch.notes && (
+						<p className="read-cjk whitespace-pre-wrap text-fg text-sm">
+							{touch.notes}
+						</p>
+					)}
+				</>
+			)}
 		</>
 	);
 

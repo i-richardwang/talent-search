@@ -65,6 +65,9 @@ export function WorkspaceNotices({
 	const filtering =
 		fields.some((f) => f.options.length > 0) || texts.length > 0;
 
+	const hasConditions =
+		conditions.mode === "conversation" ? conditions.list.length > 0 : true;
+
 	return (
 		<>
 			{earlier && <Earlier latestId={latestId} />}
@@ -75,27 +78,47 @@ export function WorkspaceNotices({
 					<IncompleteNotice incomplete={incomplete} onContinue={onContinue} />
 				)
 			)}
-			{conditions.mode === "conversation" ? (
-				conditions.list.length > 0 && (
-					<QueryChips
-						conditions={conditions.list}
-						onChange={conditions.onRevise}
-					/>
-				)
-			) : (
-				<KeywordBar
-					initial={conditions.keywords ?? undefined}
-					key={turnId}
-					onSearch={conditions.onSearch}
-					ref={conditions.bar}
-				/>
-			)}
-			{filtering && (
-				<FilterBar
-					fields={fields}
-					onChange={onViewChange}
-					textFilters={texts}
-				/>
+			{(hasConditions || filtering) && (
+				<div className="flex flex-col gap-2.5">
+					{conditions.mode === "conversation" ? (
+						conditions.list.length > 0 && (
+							<div className="flex items-start gap-2.5">
+								<span className="flex h-6 shrink-0 items-center text-fg-tertiary text-xs">
+									搜索条件
+								</span>
+								<QueryChips
+									conditions={conditions.list}
+									onChange={conditions.onRevise}
+								/>
+							</div>
+						)
+					) : (
+						<KeywordBar
+							initial={conditions.keywords ?? undefined}
+							key={turnId}
+							onSearch={conditions.onSearch}
+							ref={conditions.bar}
+						/>
+					)}
+					{filtering && (
+						<div
+							className={
+								hasConditions
+									? "flex items-start gap-2.5 border-border-secondary border-t pt-2.5"
+									: "flex items-start gap-2.5"
+							}
+						>
+							<span className="flex h-6 shrink-0 items-center text-fg-tertiary text-xs">
+								结果筛选
+							</span>
+							<FilterBar
+								fields={fields}
+								onChange={onViewChange}
+								textFilters={texts}
+							/>
+						</div>
+					)}
+				</div>
 			)}
 		</>
 	);

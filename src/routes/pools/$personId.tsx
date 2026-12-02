@@ -1,9 +1,18 @@
-import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
-import { PersonDrawer, PersonRecord } from "#/components/person-drawer";
+import {
+	createFileRoute,
+	notFound,
+	useLoaderData,
+	useNavigate,
+} from "@tanstack/react-router";
+import {
+	PersonDrawer,
+	PersonRecord,
+	siblingNavigation,
+} from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
 import { dataPerson } from "#/server/functions";
 
-/** 在人才池列表上展开可见档案，关闭后保留池、筛选、排序和分页。 */
+/** 在人才池列表上展开可见档案，关闭后保留池、筛选、排序和分页；支持在当前页连续切换上下位候选人。 */
 export const Route = createFileRoute("/pools/$personId")({
 	loader: async ({ params }) => {
 		const data = await dataPerson({ data: { personId: params.personId } });
@@ -22,9 +31,23 @@ function useClose() {
 
 function PersonPage() {
 	const { person, segments, sources, touches, lists } = Route.useLoaderData();
+	const { board } = useLoaderData({ from: "/pools" });
+	const navigate = useNavigate();
+	const search = Route.useSearch();
+	const rows = board.list.tab === "members" ? board.list.table.rows : [];
+
 	return (
 		<PersonRecord
 			close={useClose()}
+			navigation={siblingNavigation(rows, person.personId, (personId) => {
+				void navigate({
+					params: { personId },
+					replace: true,
+					resetScroll: false,
+					search,
+					to: "/pools/$personId",
+				});
+			})}
 			person={person}
 			sources={sources}
 			touches={touches}

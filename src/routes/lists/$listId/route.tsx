@@ -1,27 +1,45 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
+import { localDate } from "#/lib/format";
 import { listQueryText, pageParam } from "#/lib/paging";
+import { LIST_SORT } from "#/lib/sourcing-list";
+import { followFilter, intentFilter } from "#/lib/talent-pool";
 import { loadListBoard } from "#/server/list-functions";
+import { useLocalDay } from "../../-lib/local-day";
 import { type ListSearch, ListWorkspace } from "./-list-workspace";
 
 export const Route = createFileRoute("/lists/$listId")({
-	validateSearch: (s: Record<string, unknown>): ListSearch => ({
-		q: listQueryText(s.q) || undefined,
-		page: pageParam(s.page),
-		type: s.type === "在职员工" || s.type === "外部候选人" ? s.type : undefined,
-	}),
+	validateSearch: (s: Record<string, unknown>): ListSearch => {
+		const intent = intentFilter.safeParse(s.intent);
+		const follow = followFilter.safeParse(s.follow);
+		const sort = LIST_SORT.safeParse(s.sort);
+		return {
+			q: listQueryText(s.q) || undefined,
+			page: pageParam(s.page),
+			type:
+				s.type === "在职员工" || s.type === "外部候选人" ? s.type : undefined,
+			intent: intent.success ? intent.data : undefined,
+			follow: follow.success ? follow.data : undefined,
+			sort: sort.success && sort.data !== "added" ? sort.data : undefined,
+		};
+	},
 	loaderDeps: ({ search }) => search,
 	loader: async ({ params, deps, context }) => {
 		const external = context.user?.poolAccess !== "none";
+		const today = localDate(new Date());
 		const filter = {
 			list: params.listId,
 			type: external ? deps.type : undefined,
+			intent: external && deps.type !== "在职员工" ? deps.intent : undefined,
+			follow: external && deps.type !== "在职员工" ? deps.follow : undefined,
+			sort: external ? deps.sort : undefined,
+			today,
 			q: deps.q ?? "",
 		};
 		const board = await loadListBoard({
 			data: { ...filter, page: deps.page ?? 1 },
 		});
 		if (!board) throw notFound();
-		return { ...board, external };
+		return { ...board, external, today };
 	},
 	head: ({ loaderData }) => ({
 		meta: [
@@ -36,8 +54,10 @@ export const Route = createFileRoute("/lists/$listId")({
 });
 
 function ListPage() {
+	const data = Route.useLoaderData();
+	useLocalDay(data.today, Route.id);
 	return (
-		<ListWorkspace {...Route.useLoaderData()} search={Route.useSearch()}>
+		<ListWorkspace {...data} search={Route.useSearch()}>
 			<Outlet />
 		</ListWorkspace>
 	);
