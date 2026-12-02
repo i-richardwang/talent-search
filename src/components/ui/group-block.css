@@ -83,12 +83,10 @@
 	min-height: 58px;
 	font-weight: 500;
 	line-height: 1;
-	transition:
-		background-color 0.1s var(--ease-out),
-		transform 0.2s;
+	transition: background-color 0.1s var(--ease-out);
 
 	&:active {
-		transform: scale(var(--press-scale));
+		background: var(--color-fill-tertiary);
 	}
 
 	.ui-group-block-items:has(> &) {

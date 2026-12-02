@@ -1,5 +1,9 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SearchXIcon, TableIcon } from "lucide-react";
+import {
+	CandidateIntentTag,
+	FollowUpProgress,
+} from "#/components/candidate-status";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -13,7 +17,7 @@ import {
 } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
 import { TextLink } from "#/components/ui/text-link";
-import { dots, integer, touchSummary } from "#/lib/format";
+import { dots, integer, localDate } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
 import type { PersonRow } from "#/server/data";
 import {
@@ -24,8 +28,8 @@ import {
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 
 /**
- * 数据页的内容：按姓名、工号或最近公司找人。`selected` 是右侧详情的人员编号；
- * `pending` 是换词或翻页后新的一页还没取回，已加载的表保持原样。
+ * 人员总库表：按姓名、工号或最近公司查找可见人员。普通账号展示业务状态与跟进进度；
+ * 管理员额外查看经历段数与待解析段数以便核查语料健康度。
  */
 export function PeopleTable({
 	list,
@@ -33,16 +37,19 @@ export function PeopleTable({
 	targetQuery = q,
 	selected,
 	pending = false,
+	admin = false,
 }: {
 	list: TablePage<PersonRow>;
 	q: string;
 	targetQuery?: string;
 	selected: string | undefined;
 	pending?: boolean;
+	admin?: boolean;
 }) {
 	const navigate = useNavigate({ from: "/data" });
 	const [needle, setNeedle] = useSearchDraft(targetQuery);
 	const empty = list.rows.length === 0;
+	const today = localDate(new Date());
 	const search = (needle: string) =>
 		void navigate({ search: listSearch(1, needle) });
 
@@ -50,7 +57,7 @@ export function PeopleTable({
 		<div className="flex flex-col gap-4">
 			<SearchBar
 				aria-label="搜索姓名、工号或最近公司"
-				className="max-w-60"
+				className="max-w-72"
 				loading={pending}
 				onChange={setNeedle}
 				onSearch={search}
@@ -59,7 +66,6 @@ export function PeopleTable({
 			/>
 			<ListSurface busy={pending}>
 				{empty ? (
-					// 找不到人时标题已经说完了，下一步是清掉这个词；库是空的才说去哪同步
 					<Empty
 						action={
 							q ? (
@@ -96,20 +102,30 @@ export function PeopleTable({
 					>
 						<TableHeader>
 							<TableRow>
-								<TableHead>工号</TableHead>
-								<TableHead>姓名</TableHead>
-								<TableHead className="w-full">当前</TableHead>
-								<TableHead className="text-end">经历</TableHead>
-								<TableHead className="text-end">待处理</TableHead>
+								<TableHead className="w-[24%]">人员</TableHead>
+								<TableHead className="w-[38%]">当前岗位</TableHead>
+								<TableHead>状态</TableHead>
+								{admin ? (
+									<>
+										<TableHead className="text-end">经历</TableHead>
+										<TableHead className="text-end">待处理</TableHead>
+									</>
+								) : (
+									<TableHead>跟进进度</TableHead>
+								)}
 							</TableRow>
 						</TableHeader>
 						<TableBody>
 							{list.rows.map((row) => {
+								const isExternal = row.talentType === "外部候选人";
 								const detail = {
 									params: { personId: row.personId },
 									search: listSearch(list.page, q),
 									to: "/data/$personId",
 								} as const;
+								const role = isExternal
+									? dots(row.recentCompany, row.recentTitle)
+									: dots(row.curDept, row.curTitle);
 								return (
 									<TableRow
 										data-state={
@@ -119,50 +135,74 @@ export function PeopleTable({
 										onActivate={() => void navigate(detail)}
 									>
 										<TableCell
-											cellLabel="工号"
-											className={
-												row.empId
-													? "whitespace-nowrap font-mono text-fg-secondary"
-													: "whitespace-nowrap"
-											}
+											cellLabel="人员"
+											cellSlot="title"
+											className="min-w-36"
 										>
-											{row.empId ? (
-												row.empId
+											<div className="flex flex-col gap-0.5">
+												<TextLink
+													render={<Link {...detail} preload={false} />}
+													tabIndex={-1}
+												>
+													{row.name}
+												</TextLink>
+												<span className="text-fg-tertiary text-xs">
+													{row.empId ? (
+														<span className="font-mono">{row.empId}</span>
+													) : (
+														row.talentType
+													)}
+												</span>
+											</div>
+										</TableCell>
+										<TableCell
+											cellLabel="当前岗位"
+											className="text-fg-secondary"
+										>
+											{role || <span className="text-fg-tertiary">—</span>}
+										</TableCell>
+										<TableCell cellLabel="状态" className="whitespace-nowrap">
+											{isExternal ? (
+												<CandidateIntentTag
+													intent={row.touchIntent || "未触达"}
+												/>
 											) : (
-												<Tag size="small">{row.talentType}</Tag>
+												<Tag size="small" variant="filled">
+													{dots("在职", row.curLevel)}
+												</Tag>
 											)}
 										</TableCell>
-										{/* 整行已在 Tab 序里；姓名是给中键、右键用的真链接，不另占 Tab 位 */}
-										<TableCell cellSlot="title" className="whitespace-nowrap">
-											{/* 不预取：取一个人的详情会记一行「查看」，指针划过不算看过 */}
-											<TextLink
-												render={<Link {...detail} preload={false} />}
-												tabIndex={-1}
+										{admin ? (
+											<>
+												<TableCell
+													cellLabel="经历"
+													className="whitespace-nowrap text-end tabular-nums"
+												>
+													{integer(row.segments)}
+												</TableCell>
+												<TableCell
+													cellLabel="待处理"
+													className="whitespace-nowrap text-end tabular-nums"
+												>
+													{row.pending === 0 ? "—" : integer(row.pending)}
+												</TableCell>
+											</>
+										) : (
+											<TableCell
+												cellLabel="跟进进度"
+												className="whitespace-nowrap"
 											>
-												{row.name}
-											</TextLink>
-										</TableCell>
-										<TableCell cellLabel="当前" className="text-fg-secondary">
-											{row.talentType === "外部候选人"
-												? dots(
-														row.recentCompany,
-														row.recentTitle,
-														touchSummary(row),
-													)
-												: dots(row.curDept, row.curTitle)}
-										</TableCell>
-										<TableCell
-											cellLabel="经历"
-											className="whitespace-nowrap text-end tabular-nums"
-										>
-											{integer(row.segments)}
-										</TableCell>
-										<TableCell
-											cellLabel="待处理"
-											className="whitespace-nowrap text-end tabular-nums"
-										>
-											{row.pending === 0 ? "—" : integer(row.pending)}
-										</TableCell>
+												{isExternal ? (
+													<FollowUpProgress
+														lastTouchedAt={row.lastTouchedAt}
+														nextFollowUpAt={row.nextFollowUpAt}
+														today={today}
+													/>
+												) : (
+													<span className="text-fg-tertiary">—</span>
+												)}
+											</TableCell>
+										)}
 									</TableRow>
 								);
 							})}

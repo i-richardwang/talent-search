@@ -26,12 +26,13 @@ function Searchable({
 	initial?: string;
 	onSearched?: (q: string) => void;
 	loading?: boolean;
+	expandable?: boolean;
 }) {
 	const [value, setValue] = useState(initial);
 	return (
 		<SearchBar
 			aria-label={label}
-			className="w-full max-w-96"
+			className={props.expandable ? undefined : "w-full max-w-96"}
 			onChange={setValue}
 			onSearch={(q) => onSearched?.(q)}
 			placeholder={placeholder}
@@ -83,6 +84,7 @@ function States() {
 					<TableRow>
 						<TableHead>空 · 快捷键</TableHead>
 						<TableHead>有字 · 可清空 · 搜索中</TableHead>
+						<TableHead>紧凑可展开</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
@@ -96,6 +98,13 @@ function States() {
 								label="搜索标签"
 								loading
 								placeholder="搜索标签"
+							/>
+						</TableCell>
+						<TableCell>
+							<Searchable
+								expandable
+								label="搜索成员"
+								placeholder="姓名、公司或备注"
 							/>
 						</TableCell>
 					</TableRow>

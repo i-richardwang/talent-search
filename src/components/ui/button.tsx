@@ -3,7 +3,13 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import type { LucideIcon } from "lucide-react";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import {
+	type MouseEvent,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { resolveIcon } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
@@ -11,10 +17,12 @@ import { cn } from "#/lib/utils";
  * 按钮。链接用 `render`（传路由的 `<Link>` 或 `<a>`），不用 `href` / `target`：站内跳转要
  * 走路由。
  *
- * 按下去要等结果的动作，`onClick` 把它的 Promise 交回来：到有结果之前按钮自己停在加载态，
- * 挡住连按，调用处不用另记一份「正在等」。加载态由别处的状态决定时（一次表单提交、一次
- * 导航）才传 `loading`。
+ * 按下去要等结果的动作，`onClick` 把它的 Promise 交回来：按下后立即挡住连按，超过短延迟
+ * 仍未返回才切到加载态，避免剪贴板复制等瞬时异步操作引起闪烁。加载态由别处的状态决定时
+ * （一次表单提交、一次导航）才传 `loading`。
  */
+
+const WAITING_SHOW_MS = 150;
 
 type ButtonType = "default" | "primary" | "fill" | "text";
 type ButtonSize = "small" | "middle" | "large";
@@ -72,8 +80,19 @@ export function Button({
 	...props
 }: ButtonProps) {
 	const [waiting, setWaiting] = useState(false);
+	const pending = useRef(false);
+	const waitTimer = useRef<number | undefined>(undefined);
 	const loading = Boolean(loadingProp || waiting);
 	const interactionDisabled = Boolean(disabled || loading);
+
+	useEffect(
+		() => () => {
+			if (waitTimer.current !== undefined) {
+				window.clearTimeout(waitTimer.current);
+			}
+		},
+		[],
+	);
 
 	const hasChildren =
 		children !== undefined &&
@@ -100,31 +119,59 @@ export function Button({
 		),
 		children: (
 			<>
-				<span
-					aria-hidden={!loading}
-					className={cn(
-						"ui-button-icon-box ui-button-spinner-slot",
-						loading && "ui-button-spinner-slot-show",
-					)}
-				>
-					<span className="ui-spinner" />
-				</span>
-				{icon && !loading ? (
-					<span className="ui-button-icon-box">{resolveIcon(icon)}</span>
-				) : null}
+				{icon ? (
+					<span className="ui-button-icon-box ui-button-icon-swap">
+						<span
+							aria-hidden={loading || undefined}
+							className={cn(
+								"ui-button-icon-box",
+								loading && "ui-button-icon-hidden",
+							)}
+						>
+							{resolveIcon(icon)}
+						</span>
+						{loading && (
+							<span
+								aria-hidden="true"
+								className="ui-spinner ui-button-icon-spinner"
+							/>
+						)}
+					</span>
+				) : (
+					<span
+						aria-hidden={!loading}
+						className={cn(
+							"ui-button-icon-box ui-button-spinner-slot",
+							loading && "ui-button-spinner-slot-show",
+						)}
+					>
+						<span className="ui-spinner" />
+					</span>
+				)}
 				{children}
 			</>
 		),
 		disabled: render ? undefined : disabled,
 		onClick: (event: MouseEvent<HTMLButtonElement>) => {
-			if (interactionDisabled) {
+			if (interactionDisabled || pending.current) {
 				event.preventDefault();
 				return;
 			}
 			const result = onClick?.(event);
 			if (result instanceof Promise) {
-				setWaiting(true);
-				void result.finally(() => setWaiting(false));
+				pending.current = true;
+				waitTimer.current = window.setTimeout(() => {
+					waitTimer.current = undefined;
+					setWaiting(true);
+				}, WAITING_SHOW_MS);
+				void result.finally(() => {
+					pending.current = false;
+					if (waitTimer.current !== undefined) {
+						window.clearTimeout(waitTimer.current);
+						waitTimer.current = undefined;
+					}
+					setWaiting(false);
+				});
 			}
 		},
 		type: render ? undefined : htmlType,

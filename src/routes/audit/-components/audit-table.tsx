@@ -90,12 +90,13 @@ export function AuditTable({
 				<Segmented
 					aria-label="审计视图"
 					options={VIEWS}
+					size="small"
 					value={activeView}
 					onChange={(v) => void navigate({ search: at(1, needle, v) })}
 				/>
 				<SearchBar
 					aria-label={hint}
-					className="max-w-60"
+					className="w-72 max-w-full"
 					loading={pending}
 					onChange={setNeedle}
 					onSearch={search}

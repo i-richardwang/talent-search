@@ -4,7 +4,7 @@ import {
 	notFound,
 	useRouter,
 } from "@tanstack/react-router";
-import { ArrowLeftIcon, PlusIcon, RotateCwIcon } from "lucide-react";
+import { PlusIcon, RotateCwIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { PersonActions } from "#/components/person-actions";
 import { PersonCareer } from "#/components/person-career";
@@ -15,6 +15,7 @@ import { usePoolPermissions } from "#/components/pool-permissions";
 import { ResumeSources } from "#/components/resume-sources";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
+import { Breadcrumb } from "#/components/ui/breadcrumb";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
@@ -65,17 +66,25 @@ export function PersonProfile({
 		<>
 			<PageHeader
 				leadingAction={
-					<ActionIcon
-						icon={ArrowLeftIcon}
-						onClick={() => {
-							if (window.history.length > 1) window.history.back();
-							else void router.navigate({ to: "/" });
-						}}
-						size="header"
-						title="返回"
+					<Breadcrumb
+						className="ms-1.5"
+						items={[
+							{
+								key: "back",
+								label: "返回",
+								onClick: () => {
+									if (window.history.length > 1) window.history.back();
+									else void router.navigate({ to: "/" });
+								},
+							},
+							{
+								key: "person",
+								label: person.name,
+							},
+						]}
 					/>
 				}
-				title="人员档案"
+				title={null}
 				right={
 					<PersonActions
 						person={person}
@@ -183,6 +192,7 @@ export function PersonProfile({
 									items={touches}
 									editor={canRecord ? editor : null}
 									edit={setEditor}
+									onAdd={canRecord ? record : undefined}
 								/>
 							</Block>
 						)}

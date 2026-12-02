@@ -119,6 +119,8 @@ describe("产品文案使用常规 SaaS 语言", () => {
 								name: "合成研发岗位",
 								description: "研发团队",
 								members: 3,
+								inProgress: 1,
+								dueFollow: 1,
 							},
 						]}
 						todos={{ follow: 1, imports: 0 }}

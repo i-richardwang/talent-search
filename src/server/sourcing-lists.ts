@@ -15,6 +15,7 @@ import {
 	type ListMutation,
 	type ListStatus,
 	listMutation,
+	type MemberFilter,
 } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
 import { matchPerson } from "#/search/execute";
@@ -169,17 +170,26 @@ async function readLists(
 		id,
 		status,
 		limit,
-	}: { id?: string; status?: ListStatus; limit?: number } = {},
+		today,
+	}: { id?: string; status?: ListStatus; limit?: number; today?: string } = {},
 ) {
 	const result = await c.query<
-		Linked & { brief: string; status: ListStatus; members: number }
+		Linked & {
+			brief: string;
+			status: ListStatus;
+			members: number;
+			inProgress: number;
+			dueFollow: number;
+		}
 	>(
 		`select ${columns}, l.brief, l.status,
- (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members
+ (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members,
+ (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id and p.touch_intent = '推进中') as "inProgress",
+ (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id and p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($5::date, current_date)) as "dueFollow"
  ${linked} where l.owner_id = $1
  and ($2::text is null or l.id = $2) and ($3::text is null or l.status = $3)
  order by l.updated_at desc, l.created_at desc, l.id limit $4`,
-		[user, id ?? null, status ?? null, limit ?? null],
+		[user, id ?? null, status ?? null, limit ?? null, today ?? null],
 	);
 	return result.rows.map(({ spec, title, ...row }) => {
 		const conditions = activeConditions(spec);
@@ -190,21 +200,28 @@ async function readLists(
 		};
 	});
 }
-export function ownLists(user: string) {
-	return withReadSnapshot({ account: user }, (c) => readLists(c, user));
+export function ownLists(user: string, today?: string) {
+	return withReadSnapshot({ account: user }, (c) =>
+		readLists(c, user, { today }),
+	);
 }
-export function homeLists(user: string) {
+export function homeLists(user: string, today?: string) {
 	return withReadSnapshot({ account: user }, async (c) => {
 		const lists = await readLists(c, user, {
 			status: "active",
 			limit: HOME_LIST_COUNT,
+			today,
 		});
-		return lists.map(({ id, name, brief, title, root, members }) => ({
-			id,
-			name,
-			description: brief || (root ? title : ""),
-			members,
-		}));
+		return lists.map(
+			({ id, name, brief, title, root, members, inProgress, dueFollow }) => ({
+				id,
+				name,
+				description: brief || (root ? title : ""),
+				members,
+				inProgress,
+				dueFollow,
+			}),
+		);
 	});
 }
 export function linkedLists(user: string, root: string) {
@@ -255,18 +272,37 @@ type Member = {
 	note: string;
 	added: string;
 };
-type Filter = { q: string; type?: string };
 function readMembers(
 	c: PoolClient,
 	user: string,
 	list: string,
-	filter: Filter,
+	filter: MemberFilter,
 ) {
 	const from = `from sourcing_list_member m
  join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
+ cross join (select coalesce($7::date, current_date) as today) calendar
  where l.owner_id = $1 and l.id = $2 and ($3::text is null or p.talent_type = $3)
+ and ($5::text is null or p.touch_intent = $5)
+ and ($6::text is null
+  or $6 = 'due' and p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= calendar.today
+  or $6 = 'week' and p.touch_intent <> '' and p.next_follow_up_at between calendar.today and calendar.today + 7
+  or $6 = 'unset' and p.touch_intent <> '' and p.next_follow_up_at is null)
  and concat_ws(' ', p.name, p.cur_dept_path, p.recent_company, m.note) ilike $4`;
-	const args = [user, list, filter.type ?? null, `%${escapeLike(filter.q)}%`];
+	const args = [
+		user,
+		list,
+		filter.type ?? null,
+		`%${escapeLike(filter.q)}%`,
+		filter.intent ?? null,
+		filter.follow ?? null,
+		filter.today ?? null,
+	];
+	const order =
+		filter.sort === "follow"
+			? "p.next_follow_up_at asc nulls last, m.added_at desc, m.person_id"
+			: filter.sort === "recent"
+				? "p.last_touched_at desc nulls last, m.added_at desc, m.person_id"
+				: "m.added_at desc, m.person_id";
 	return {
 		count: async () =>
 			(await c.query<{ n: number }>(`select count(*)::int as n ${from}`, args))
@@ -274,7 +310,7 @@ function readMembers(
 		rows: async (at?: { limit: number; offset: number }) =>
 			(
 				await c.query<Member>(
-					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.note,to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by m.added_at desc,m.person_id ${at ? "limit $5 offset $6" : ""}`,
+					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.note,to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} ${at ? "limit $8 offset $9" : ""}`,
 					at ? [...args, at.limit, at.offset] : args,
 				)
 			).rows,
@@ -283,11 +319,14 @@ function readMembers(
 export function listBoard(
 	user: string,
 	list: string,
-	filter: Filter,
+	filter: MemberFilter,
 	page: number,
 ) {
 	return withReadSnapshot({ account: user }, async (c) => {
-		const [header] = await readLists(c, user, { id: list });
+		const [header] = await readLists(c, user, {
+			id: list,
+			today: filter.today,
+		});
 		if (!header) return null;
 		const query = readMembers(c, user, list, filter);
 		const n = await query.count();
@@ -298,7 +337,7 @@ export function listBoard(
 export async function listExportRows(
 	user: string,
 	list: string,
-	filter: Filter,
+	filter: MemberFilter,
 ) {
 	const rows = await withReadSnapshot({ account: user }, (c) =>
 		readMembers(c, user, list, filter).rows({

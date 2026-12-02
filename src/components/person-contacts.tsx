@@ -1,16 +1,26 @@
-import { MailIcon, MessageCircleIcon, PhoneIcon } from "lucide-react";
+import {
+	CheckIcon,
+	MailIcon,
+	MessageCircleIcon,
+	PhoneIcon,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import type { ResumeSource } from "#/server/resume-files";
 import { Button } from "./ui/button";
 import { copyText } from "./ui/copy-text";
 import { Icon } from "./ui/icon";
 import { toast } from "./ui/toast";
 
+const COPIED_MS = 1600;
+
 export async function copyProfileValue(value: string, label: string) {
 	try {
 		await copyText(value);
 		toast.success(`已复制${label}`);
+		return true;
 	} catch {
 		toast.error(`未能复制${label}`);
+		return false;
 	}
 }
 
@@ -19,6 +29,13 @@ export function PersonContacts({
 }: {
 	contacts: ResumeSource["contacts"];
 }) {
+	const [copied, setCopied] = useState<string | null>(null);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = window.setTimeout(() => setCopied(null), COPIED_MS);
+		return () => window.clearTimeout(timer);
+	}, [copied]);
+
 	const fields = [
 		{ icon: PhoneIcon, label: "手机号", value: contacts.phone },
 		{ icon: MailIcon, label: "邮箱", value: contacts.email },
@@ -31,13 +48,24 @@ export function PersonContacts({
 				const text = value?.trim();
 				if (!text || shown.has(text)) return null;
 				shown.add(text);
+				const isCopied = copied === label;
 				return (
 					<Button
 						aria-label={`复制${label} ${text}`}
 						className="min-w-0 max-w-full text-fg-secondary"
-						icon={<Icon icon={icon} size={14} />}
+						icon={
+							<Icon
+								className={isCopied ? "text-success" : undefined}
+								icon={isCopied ? CheckIcon : icon}
+								size={14}
+							/>
+						}
 						key={label}
-						onClick={() => copyProfileValue(text, label)}
+						onClick={() => {
+							void copyProfileValue(text, label).then((ok) => {
+								if (ok) setCopied(label);
+							});
+						}}
 						size="small"
 						type="text"
 					>

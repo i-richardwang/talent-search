@@ -7,6 +7,7 @@ import { PersonSections } from "#/components/person-sections";
 import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { NavHeaderTitle } from "#/components/ui/app-layout";
+import { Breadcrumb } from "#/components/ui/breadcrumb";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Icon } from "#/components/ui/icon";
@@ -168,6 +169,7 @@ export function PersonFailed() {
 export function Person({
 	lists,
 	currentTurnIds,
+	inConversation = false,
 	person: e,
 	sources = [],
 	touches = [],
@@ -176,6 +178,7 @@ export function Person({
 }: {
 	person: PersonDetail["person"];
 	currentTurnIds?: readonly string[];
+	inConversation?: boolean;
 	lists?: PersonListData;
 	touches?: TouchEntry[];
 	sources?: ResumeSource[];
@@ -183,6 +186,15 @@ export function Person({
 	evidence: Evidence[];
 }) {
 	const counted = countedOf(evidence);
+	const backLink = (
+		<Link
+			from="/s/$turnId/p/$personId"
+			params={(prev) => prev}
+			replace
+			search={(prev) => prev}
+			to="/s/$turnId"
+		/>
+	);
 
 	return (
 		/* 换人时整栏淡入一次；按 personId 换 key 让动画重播。 */
@@ -191,27 +203,37 @@ export function Person({
 				right={
 					<>
 						<PersonActions person={e} sources={sources} linkToProfile />
-						<ActionIcon
-							icon={XIcon}
-							render={
-								<Link
-									from="/s/$turnId/p/$personId"
-									params={(prev) => prev}
-									replace
-									search={(prev) => prev}
-									to="/s/$turnId"
-								/>
-							}
-							size="header"
-							title="关闭详情"
-							tooltipProps={{ hotkey: "esc" }}
-						/>
+						{!inConversation && (
+							<ActionIcon
+								icon={XIcon}
+								render={backLink}
+								size="header"
+								title="关闭详情"
+								tooltipProps={{ hotkey: "esc" }}
+							/>
+						)}
 					</>
 				}
 				title={
-					<NavHeaderTitle as="h2">
-						<PersonIdentity person={e} />
-					</NavHeaderTitle>
+					inConversation ? (
+						<Breadcrumb
+							items={[
+								{
+									key: "chat",
+									label: "对话",
+									render: backLink,
+								},
+								{
+									key: "person",
+									label: <PersonIdentity person={e} />,
+								},
+							]}
+						/>
+					) : (
+						<NavHeaderTitle as="h2">
+							<PersonIdentity person={e} />
+						</NavHeaderTitle>
+					)
 				}
 			>
 				<PersonSummary

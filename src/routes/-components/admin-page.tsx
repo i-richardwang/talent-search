@@ -7,20 +7,24 @@ import { PageHeader } from "./page-header";
 
 type AdminListPath = "/pools" | "/data" | "/terms" | "/audit" | "/accounts";
 
-/** 管理页（`/pools`、`/data`、`/terms`、`/tasks`、`/audit`、`/accounts`）共用的一屏：居中的页头和一条可滚动的内容列。 */
+/** 管理与工作区列表页共用的壳：页头支持左/右动作槽位，正文居中限宽单列滚动。 */
 export function AdminPage({
 	title,
+	leadingAction,
+	right,
 	children,
 }: {
-	title: string;
+	title: ReactNode;
+	leadingAction?: ReactNode;
+	right?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
 		<>
-			<PageHeader centered title={title} />
+			<PageHeader leadingAction={leadingAction} right={right} title={title} />
 			<ScrollArea className="min-h-0 flex-1">
 				<main
-					className="mx-auto flex w-full max-w-admin flex-col gap-9 px-6 pt-6 pb-32"
+					className="mx-auto flex w-full max-w-admin flex-col gap-6 px-6 pt-6 pb-32"
 					id="main"
 					tabIndex={-1}
 				>

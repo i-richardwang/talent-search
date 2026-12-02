@@ -6,18 +6,16 @@ import { ToggleNavButton, useNavControl } from "./nav-control";
 
 /**
  * 一屏主栏顶上的页头：标题在左，`right` 放这一屏的动作。左端按导航栏的状态多一个开关：
- * lg 以下打开导航抽屉，lg 以上导航栏收起时展开它。正文是居中的一列时传 `centered`。
+ * lg 以下打开导航抽屉，lg 以上导航栏收起时展开它。
  */
 export function PageHeader({
 	title,
 	right,
 	leadingAction,
-	centered = false,
 }: {
 	title: ReactNode;
 	right?: ReactNode;
 	leadingAction?: ReactNode;
-	centered?: boolean;
 }) {
 	const nav = useNavControl();
 	const heading = title && (
@@ -43,14 +41,10 @@ export function PageHeader({
 						<ToggleNavButton className="max-lg:hidden" />
 					)}
 					{leadingAction}
-					{!centered && heading}
+					{heading}
 				</>
 			}
 			right={right}
-		>
-			{centered && heading && (
-				<div className="flex min-w-0 flex-1 justify-center">{heading}</div>
-			)}
-		</NavHeader>
+		/>
 	);
 }

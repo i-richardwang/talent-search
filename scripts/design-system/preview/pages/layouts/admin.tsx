@@ -120,7 +120,7 @@ function Tasks() {
 	);
 }
 
-/** 数据页：按姓名或工号找人。 */
+/** 人员总库页：按姓名或工号找人。 */
 function Data() {
 	const { opened, page, q } = useListView();
 	const found = PEOPLE_ROWS.filter(
@@ -129,7 +129,7 @@ function Data() {
 	const navigate = useNavigate();
 	const person = PEOPLE.find((e) => e.personId === opened);
 	return (
-		<AdminPage title="数据">
+		<AdminPage title="人员总库">
 			<PeopleTable list={pageOfRows(found, page)} q={q} selected={opened} />
 			{person && (
 				<PersonRecord
@@ -143,7 +143,7 @@ function Data() {
 	);
 }
 
-/** 「标签」页：词、其他写法或所属的词里有这个词就算匹配。 */
+/** 技能词典页：词、其他写法或所属的词里有这个词就算匹配。 */
 function Terms() {
 	const { excluded, opened, page, q } = useListView();
 	const found = (excluded ? EXCLUDED_ROWS : SKILL_ROWS).filter((row) =>
@@ -155,7 +155,7 @@ function Terms() {
 	const word = opened && decodeURIComponent(opened);
 	const detail = TERM_DETAILS.find((term) => term.canonical === word);
 	return (
-		<AdminPage title="标签">
+		<AdminPage title="技能词典">
 			<TermTable
 				excluded={excluded}
 				q={q}
@@ -427,25 +427,23 @@ function Pools() {
 					},
 				};
 	return (
-		<AdminPage title="外部人才池">
-			<PoolBoard
-				actions={{
-					review: async () => SAMPLE_REVIEW,
-					decide: async () => {},
-					upload: async () => {},
-					draftTouch: async (_person, text, today) => ({
-						touched: today,
-						notes: text,
-					}),
-					recordTouch: async () => {},
-					savePool: async () => {},
-					orgs: async () => ORG_TREE,
-					refresh: () => {},
-				}}
-				board={board}
-				target={search}
-			/>
-		</AdminPage>
+		<PoolBoard
+			actions={{
+				review: async () => SAMPLE_REVIEW,
+				decide: async () => {},
+				upload: async () => {},
+				draftTouch: async (_person, text, today) => ({
+					touched: today,
+					notes: text,
+				}),
+				recordTouch: async () => {},
+				savePool: async () => {},
+				orgs: async () => ORG_TREE,
+				refresh: () => {},
+			}}
+			board={board}
+			target={search}
+		/>
 	);
 }
 
@@ -484,8 +482,8 @@ function PageSwitch() {
 			options={[
 				{ label: "外部人才池", value: "pools" },
 				{ label: "任务", value: "tasks" },
-				{ label: "数据", value: "data" },
-				{ label: "标签", value: "terms" },
+				{ label: "人员总库", value: "data" },
+				{ label: "技能词典", value: "terms" },
 				{ label: "审计", value: "audit" },
 				{ label: "账号", value: "accounts" },
 			]}

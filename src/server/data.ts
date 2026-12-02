@@ -33,8 +33,10 @@ export type PersonRow = Pick<
 	| "name"
 	| "curDept"
 	| "curTitle"
+	| "curLevel"
 	| "touchIntent"
 	| "lastTouchedAt"
+	| "nextFollowUpAt"
 	| "recentCompany"
 	| "recentTitle"
 	| "empId"
@@ -67,14 +69,14 @@ export async function listPeople(
 		const total = Number(found.rows[0]?.n ?? 0);
 		const at = pageAt(total, page);
 		const { rows } = await client.query<PersonRow>(
-			`select e.person_id as "personId", e.name,e.emp_id as "empId",e.talent_type as "talentType",e.cur_dept as "curDept",
-			e.touch_intent as "touchIntent",e.last_touched_at::text as "lastTouchedAt",e.cur_title as "curTitle",e.recent_company as "recentCompany",e.recent_title as "recentTitle",
+			`select e.person_id as "personId", e.name,e.emp_id as "empId",e.talent_type as "talentType",e.cur_dept as "curDept",e.cur_level as "curLevel",
+			e.touch_intent as "touchIntent",e.last_touched_at::text as "lastTouchedAt",e.next_follow_up_at::text as "nextFollowUpAt",e.cur_title as "curTitle",e.recent_company as "recentCompany",e.recent_title as "recentTitle",
 			count(x.id)::int as segments,
 			count(x.id) filter (where x.derived_identity is distinct from $2)::int as pending
 		 from person_card e
 		 left join experience x on x.person_id = e.person_id
 		 where ${match}
-		 group by e.touch_intent,e.last_touched_at,e.person_id,e.emp_id,e.name,e.cur_dept,e.cur_title,e.talent_type,e.recent_company,e.recent_title
+		 group by e.touch_intent,e.last_touched_at,e.next_follow_up_at,e.person_id,e.emp_id,e.name,e.cur_dept,e.cur_level,e.cur_title,e.talent_type,e.recent_company,e.recent_title
 		 order by e.person_id
 		 limit ${at.limit} offset ${at.offset}`,
 			[pattern, version],

@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { touchIntentColor } from "#/components/person-touches";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
 import {
@@ -8,9 +9,10 @@ import {
 	ListViewRow,
 } from "#/components/ui/list";
 import { Skeleton } from "#/components/ui/skeleton";
+import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { Tooltip } from "#/components/ui/tooltip";
-import { positionLabel } from "#/lib/format";
+import { dots, positionLabel } from "#/lib/format";
 import { cn } from "#/lib/utils";
 import type { QueryCondition } from "#/search/query";
 import type { SearchOutcome } from "#/search/result";
@@ -119,6 +121,18 @@ export function ResultList({
 	const graded = claims.some((claim) => claim.mode === "boost");
 	const rows = picks.rows.map(({ person: e, lines }) => {
 		const current = e.personId === personId;
+		const hasIntentTag =
+			e.talentType === "外部候选人" &&
+			Boolean(e.touchIntent) &&
+			e.touchIntent !== "未触达";
+		const meta = hasIntentTag
+			? dots(
+					e.talentType,
+					e.recentCompany,
+					e.recentTitle,
+					e.lastTouchedAt && `最近联系 ${e.lastTouchedAt}`,
+				)
+			: positionLabel(e);
 		return (
 			<ListViewRow
 				className={cn("scroll-my-12", wait?.list === "dim" && "opacity-60")}
@@ -142,7 +156,7 @@ export function ResultList({
 					/>
 				}
 			>
-				<div className="flex items-baseline gap-2">
+				<div className="flex items-center gap-2">
 					<ListViewLink
 						aria-current={current ? "page" : undefined}
 						className="min-w-0 shrink-0"
@@ -161,8 +175,17 @@ export function ResultList({
 							{e.name}
 						</Text>
 					</ListViewLink>
+					{hasIntentTag && (
+						<Tag
+							className="shrink-0"
+							color={touchIntentColor(e.touchIntent)}
+							size="small"
+						>
+							{e.touchIntent}
+						</Tag>
+					)}
 					<Text className="min-w-0" ellipsis size="xs" type="secondary">
-						{positionLabel(e)}
+						{meta}
 					</Text>
 				</div>
 				{evidenced && <ClaimRow lines={lines} />}

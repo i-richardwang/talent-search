@@ -22,6 +22,7 @@
 	/* 尺寸在这里夹住而不在面板上：尺寸给大了是盒子变窄，面板不会离开贴着的那条边 */
 	max-width: 100dvw;
 	max-height: 100dvh;
+	outline: none;
 }
 
 .ui-drawer-popup-left {

@@ -7,6 +7,8 @@ const initialList = {
 	brief: "承担平台研发与团队建设",
 	status: "active" as const,
 	members: 1,
+	inProgress: 0,
+	dueFollow: 1,
 	root: "sample-root",
 	turn: "sample-turn",
 	title: "有平台研发经历",

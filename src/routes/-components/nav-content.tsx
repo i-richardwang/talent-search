@@ -29,7 +29,7 @@ import { LoadFailed, RecentItem } from "./recent-item";
 const GROUPS = ["recent"] as const;
 
 /**
- * 顶区固定账号和核心工作区入口，中区独立滚动最近搜索，底部按底库目录和系统管理分组。
+ * 顶区固定账号和核心工作区入口，中区独立滚动最近搜索，底部按人才目录和系统管理分组。
  * 还没有搜索记录时最近搜索这一组整个不画：首页那一栏有起步的例子。
  */
 export function NavContent() {
@@ -116,20 +116,20 @@ export function NavContent() {
 				contentClassName="flex flex-col px-1 pb-2"
 				scrollFade
 			>
-				<NavSection title="底库目录">
+				<NavSection title="人才目录">
 					<NavItem
 						active={on("/data")}
 						icon={TableIcon}
 						render={<Link search={{ page: undefined, q: "" }} to="/data" />}
 					>
-						数据
+						人员总库
 					</NavItem>
 					<NavItem
 						active={on("/terms")}
 						icon={TagsIcon}
 						render={<Link search={{ page: undefined, q: "" }} to="/terms" />}
 					>
-						标签
+						技能词典
 					</NavItem>
 				</NavSection>
 				{user?.admin && (

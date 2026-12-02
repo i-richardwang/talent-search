@@ -1,11 +1,21 @@
 import { z } from "zod";
 import { TOUCH_INTENTS } from "#/ingestion/touch";
+
+export const intentFilter = z.enum([
+	"未触达",
+	"已联系未明确",
+	...TOUCH_INTENTS,
+]);
+export const followFilter = z.enum(["due", "week", "unset"]);
+export type IntentFilter = z.infer<typeof intentFilter>;
+export type FollowFilter = z.infer<typeof followFilter>;
+
 export const poolFilters = z.object({
 	all: z.literal(true).optional(),
 	mine: z.literal(true).optional(),
 	pendingOnly: z.literal(true).optional(),
-	intent: z.enum(["未触达", "已联系未明确", ...TOUCH_INTENTS]).optional(),
-	follow: z.enum(["due", "week", "unset"]).optional(),
+	intent: intentFilter.optional(),
+	follow: followFilter.optional(),
 	sort: z.enum(["follow", "recent", "name"]).optional(),
 });
 export type PoolFilters = z.infer<typeof poolFilters>;

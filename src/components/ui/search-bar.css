@@ -38,14 +38,32 @@
 	}
 }
 
+@media (prefers-reduced-motion: reduce) {
+	.ui-search-bar-feedback[data-loading] > .ui-search-bar-icon,
+	.ui-search-bar-spinner {
+		animation: none;
+	}
+
+	.ui-search-bar-feedback[data-loading] > .ui-search-bar-icon {
+		opacity: 0;
+	}
+
+	.ui-search-bar-spinner {
+		opacity: 1;
+	}
+}
+
 .ui-search-bar-short-key {
 	pointer-events: none;
-	position: absolute;
-	inset-block-start: 50%;
-	inset-inline-end: 6px;
-	transform: translateY(-50%);
+	flex: none;
 	color: var(--color-fg-tertiary);
-	backdrop-filter: saturate(150%) blur(10px);
+
+	.ui-input-size-small & {
+		min-width: 18px;
+		height: 18px;
+		padding-inline: 5px;
+		font-size: 11px;
+	}
 
 	.ui-search-bar:focus-within & {
 		display: none;

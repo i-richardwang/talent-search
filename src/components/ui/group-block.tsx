@@ -17,23 +17,26 @@ export function GroupBlock({
 	className,
 	children,
 }: {
-	title: string;
+	title?: string;
 	description?: ReactNode;
 	action?: ReactNode;
 	className?: string;
 	children: ReactNode;
 }) {
+	const hasHeader = Boolean(title || description || action);
 	return (
 		<section aria-label={title} className={cn("ui-group-block", className)}>
-			<div className="ui-group-block-header">
-				<div className="ui-group-block-heading">
-					<h2 className="ui-group-block-title">{title}</h2>
-					{description && (
-						<p className="ui-group-block-description">{description}</p>
-					)}
+			{hasHeader && (
+				<div className="ui-group-block-header">
+					<div className="ui-group-block-heading">
+						{title && <h2 className="ui-group-block-title">{title}</h2>}
+						{description && (
+							<p className="ui-group-block-description">{description}</p>
+						)}
+					</div>
+					{action && <div className="ui-group-block-action-slot">{action}</div>}
 				</div>
-				{action && <div className="ui-group-block-action-slot">{action}</div>}
-			</div>
+			)}
 			<div className="ui-group-block-items">{children}</div>
 		</section>
 	);

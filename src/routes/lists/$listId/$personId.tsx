@@ -1,9 +1,18 @@
-import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
-import { PersonDrawer, PersonRecord } from "#/components/person-drawer";
+import {
+	createFileRoute,
+	notFound,
+	useLoaderData,
+	useNavigate,
+} from "@tanstack/react-router";
+import {
+	PersonDrawer,
+	PersonRecord,
+	siblingNavigation,
+} from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
 import { loadListPerson } from "#/server/functions";
 
-/** 在个人清单上展开成员档案，关闭后回到同一页。 */
+/** 在个人清单上展开成员档案，关闭后回到同一页；支持在当前页连续切换上下位成员。 */
 export const Route = createFileRoute("/lists/$listId/$personId")({
 	loader: async ({ params }) => {
 		const data = await loadListPerson({ data: params });
@@ -29,10 +38,24 @@ function useClose() {
 
 function PersonPage() {
 	const { person, segments, sources, touches, lists } = Route.useLoaderData();
+	const { table } = useLoaderData({ from: "/lists/$listId" });
+	const navigate = useNavigate();
+	const search = Route.useSearch();
+	const { listId } = Route.useParams();
+
 	return (
 		<PersonRecord
 			close={useClose()}
-			currentListId={Route.useParams().listId}
+			currentListId={listId}
+			navigation={siblingNavigation(table.rows, person.personId, (personId) => {
+				void navigate({
+					params: { listId, personId },
+					replace: true,
+					resetScroll: false,
+					search,
+					to: "/lists/$listId/$personId",
+				});
+			})}
 			person={person}
 			sources={sources}
 			touches={touches}

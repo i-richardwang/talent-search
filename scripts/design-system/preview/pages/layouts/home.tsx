@@ -92,6 +92,8 @@ function Home({ working }: { working: boolean }) {
 								name: "平台技术负责人",
 								description: "承担平台研发与团队建设",
 								members: 1,
+								inProgress: 1,
+								dueFollow: 1,
 							},
 						]
 					: []

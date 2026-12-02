@@ -95,16 +95,10 @@
 	white-space: nowrap;
 	background: transparent;
 	outline: none;
-	transition:
-		color 120ms var(--ease-out),
-		transform 120ms var(--ease-out);
+	transition: color 120ms var(--ease-out);
 
 	&:hover {
 		color: var(--color-fg);
-	}
-
-	&:active {
-		transform: scale(var(--press-scale));
 	}
 
 	@apply focus-ring;
@@ -133,4 +127,11 @@
 	height: 32px;
 	padding-inline: var(--tabs-padding);
 	border-radius: var(--radius-md);
+	transition:
+		color 120ms var(--ease-out),
+		transform 120ms var(--ease-out);
+
+	&:active {
+		transform: scale(var(--press-scale));
+	}
 }

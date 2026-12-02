@@ -1,7 +1,7 @@
 /* 两档尺寸写成 `:root` 上的组件令牌，设计系统在预览里改它们。 */
 
 :root {
-	--segmented-height-small: 26px;
+	--segmented-height-small: 24px;
 	--segmented-padding-small: 10px;
 	--segmented-font-size-small: 12px;
 	--segmented-height-middle: 32px;

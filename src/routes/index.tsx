@@ -24,12 +24,12 @@ export const Route = createFileRoute("/")({
 		if (!context.user) return null;
 		const today = localDate(new Date());
 		const [lists, todos] = await Promise.all([
-			loadHomeLists(),
+			loadHomeLists({ data: today }),
 			context.user.poolAccess === "operate"
 				? loadPoolTodos({ data: { today } })
 				: null,
 		]);
-		return { today: todos ? today : undefined, todos, lists };
+		return { today, todos, lists };
 	},
 	component: Home,
 });

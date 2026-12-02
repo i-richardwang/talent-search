@@ -25,18 +25,16 @@
 	color: var(--color-fg);
 	cursor: pointer;
 	outline: none;
-	transition:
-		background-color 0.2s,
-		transform 0.2s;
-
-	&:active {
-		transform: scale(var(--press-scale));
-	}
+	transition: background-color 0.15s var(--ease-out);
 
 	&:hover,
 	&[data-highlighted],
 	&[data-checked] {
 		background: var(--color-fill-secondary);
+	}
+
+	&:active {
+		background: var(--color-fill);
 	}
 }
 

@@ -142,10 +142,10 @@ function Usage() {
 	const [open, setOpen] = useState<string[]>(["recent"]);
 	const sections = [
 		{
-			title: "底库目录",
+			title: "人才目录",
 			items: [
-				{ icon: TableIcon, key: "data", label: "数据" },
-				{ icon: TagsIcon, key: "terms", label: "标签" },
+				{ icon: TableIcon, key: "data", label: "人员总库" },
+				{ icon: TagsIcon, key: "terms", label: "技能词典" },
 			],
 		},
 		{
