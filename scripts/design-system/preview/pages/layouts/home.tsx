@@ -93,7 +93,20 @@ function Home({ working }: { working: boolean }) {
 								description: "承担平台研发与团队建设",
 								members: 1,
 								inProgress: 1,
+								converted: 0,
 								dueFollow: 1,
+								stageCounts: {
+									待评估: 0,
+									待联系: 0,
+									沟通中: 1,
+									面试中: 0,
+									已转化: 0,
+									暂缓: 0,
+								},
+								visibility: "private",
+								orgPath: null,
+								ownerName: "演示管理员",
+								isOwner: true,
 							},
 						]
 					: []

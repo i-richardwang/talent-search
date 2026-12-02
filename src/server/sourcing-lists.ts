@@ -10,12 +10,16 @@ import {
 	withReadSnapshot,
 } from "#/db/snapshot";
 import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
+import { ORG_SEPARATOR, orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 import {
+	emptyStageCounts,
 	type ListMutation,
 	type ListStatus,
+	type ListVisibility,
 	listMutation,
 	type MemberFilter,
+	type MemberStage,
 } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
 import { matchPerson } from "#/search/execute";
@@ -24,6 +28,39 @@ import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
 import { recordExport } from "./export";
 
 const HOME_LIST_COUNT = 4;
+
+async function resolveVisibility(
+	c: PoolClient,
+	user: string,
+	inputVisibility: ListVisibility | undefined,
+	inputOrgPath: string | null | undefined,
+	current?: { visibility: ListVisibility; org_path: string | null },
+): Promise<{ visibility: ListVisibility; orgPath: string | null }> {
+	if (current && inputVisibility === undefined && inputOrgPath === undefined)
+		return { visibility: current.visibility, orgPath: current.org_path };
+	if (inputVisibility === undefined && inputOrgPath !== undefined) {
+		if (inputOrgPath === null) return { visibility: "private", orgPath: null };
+		throw new Error("请明确指定可见范围");
+	}
+	const visibility: ListVisibility = inputVisibility ?? "private";
+	if (visibility === "private") {
+		if (
+			inputOrgPath !== undefined &&
+			inputOrgPath !== null &&
+			inputOrgPath.trim() !== ""
+		)
+			throw new Error("私有清单不能指定共享组织");
+		return { visibility: "private", orgPath: null };
+	}
+	const org = inputOrgPath ? orgPathOf(inputOrgPath) : "";
+	if (!org) throw new Error("请选择共享组织");
+	const allowed = await c.query(
+		"select 1 from account_scope s where s.user_id=$2 and starts_with($1 || $3, s.org_path || $3) limit 1",
+		[org, user, ORG_SEPARATOR],
+	);
+	if (!allowed.rowCount) throw new Error("请选择权限范围内的组织");
+	return { visibility: "org", orgPath: org };
+}
 
 async function addVisible(
 	c: PoolClient,
@@ -56,16 +93,50 @@ export async function changeList(user: string, input: ListMutation) {
 	let discard = true;
 	try {
 		await c.query("begin");
+		const actor = await c.query(
+			"select id from auth_user where id=$1 and banned is not true for share",
+			[user],
+		);
+		if (!actor.rowCount) throw new Error("账号不可用");
+
 		const list = data.action === "create" ? randomUUID() : data.list;
-		if (data.action !== "create") {
-			const locked = await c.query(
-				"select status from sourcing_list where id=$1 and owner_id=$2 for update",
+		let lockedMeta:
+			| {
+					status: ListStatus;
+					visibility: ListVisibility;
+					org_path: string | null;
+			  }
+			| undefined;
+
+		if (
+			data.action === "edit" ||
+			data.action === "link" ||
+			data.action === "status" ||
+			data.action === "delete"
+		) {
+			const locked = await c.query<{
+				status: ListStatus;
+				visibility: ListVisibility;
+				org_path: string | null;
+			}>(
+				"select status, visibility, org_path from sourcing_list where id=$1 and owner_id=$2 for update",
 				[list, user],
 			);
 			if (!locked.rows.length) throw new Error("找不到这份清单");
-			if (data.action === "add" && locked.rows[0].status !== "active")
-				throw new Error("请先恢复清单");
+			lockedMeta = locked.rows[0];
+		} else if (data.action !== "create") {
+			const locked = await c.query<{ status: ListStatus }>(
+				"select status from sourcing_list where id=$1 for update",
+				[list],
+			);
+			if (!locked.rows.length) throw new Error("找不到这份清单");
+			const visibleList = await asReader(c, user, () =>
+				c.query("select 1 from sourcing_list where id=$1", [list]),
+			);
+			if (!visibleList.rowCount) throw new Error("找不到这份清单");
+			if (locked.rows[0]?.status !== "active") throw new Error("请先恢复清单");
 		}
+
 		if ("root" in data && data.root) {
 			const root = await c.query(
 				"select id from search_turn where id=$1 and root_turn_id=id and owner_id=$2 for key share",
@@ -73,22 +144,53 @@ export async function changeList(user: string, input: ListMutation) {
 			);
 			if (!root.rowCount) throw new Error("找不到这次搜索");
 		}
+
 		let counts = { added: 0, existing: 0, skipped: 0 };
 		switch (data.action) {
-			case "create":
+			case "create": {
+				const scope = await resolveVisibility(
+					c,
+					user,
+					data.visibility,
+					data.orgPath,
+				);
 				await c.query(
-					"insert into sourcing_list(id,owner_id,name,brief,search_root_id) values($1,$2,$3,$4,$5)",
-					[list, user, data.name, data.brief, data.root],
+					"insert into sourcing_list(id,owner_id,name,brief,visibility,org_path,search_root_id) values($1,$2,$3,$4,$5,$6,$7)",
+					[
+						list,
+						user,
+						data.name,
+						data.brief,
+						scope.visibility,
+						scope.orgPath,
+						data.root,
+					],
 				);
 				if (data.people.length)
 					counts = await addVisible(c, user, list, data.people);
 				break;
-			case "edit":
+			}
+			case "edit": {
+				const scope = await resolveVisibility(
+					c,
+					user,
+					data.visibility,
+					data.orgPath,
+					lockedMeta,
+				);
 				await c.query(
-					"update sourcing_list set name=$2,brief=$3,search_root_id=$4 where id=$1",
-					[list, data.name, data.brief, data.root],
+					"update sourcing_list set name=$2,brief=$3,search_root_id=$4,visibility=$5,org_path=$6 where id=$1",
+					[
+						list,
+						data.name,
+						data.brief,
+						data.root,
+						scope.visibility,
+						scope.orgPath,
+					],
 				);
 				break;
+			}
 			case "link":
 				await c.query(
 					"update sourcing_list set search_root_id=$2 where id=$1",
@@ -107,6 +209,7 @@ export async function changeList(user: string, input: ListMutation) {
 			case "add":
 				counts = await addVisible(c, user, list, data.people);
 				break;
+			case "stage":
 			case "note":
 			case "remove": {
 				const visible = await asReader(c, user, () =>
@@ -116,9 +219,14 @@ export async function changeList(user: string, input: ListMutation) {
 					),
 				);
 				if (!visible.rowCount) throw new Error("找不到这位清单成员");
-				if (data.action === "note")
+				if (data.action === "stage")
 					await c.query(
-						"update sourcing_list_member set note=$3 where list_id=$1 and person_id=$2",
+						"update sourcing_list_member set stage=$3, updated_at=now() where list_id=$1 and person_id=$2",
+						[list, data.person, data.stage],
+					);
+				else if (data.action === "note")
+					await c.query(
+						"update sourcing_list_member set note=$3, updated_at=now() where list_id=$1 and person_id=$2",
 						[list, data.person, data.note],
 					);
 				else
@@ -163,6 +271,26 @@ const linked = `from sourcing_list l
  left join (${searchTails}) tail on tail.root_turn_id = l.search_root_id and tail.owner_id = l.owner_id`;
 const columns =
 	"l.id, l.name, l.search_root_id as root, tail.raw_text as title, tail.id as turn, tail.spec";
+
+type RawListRow = Linked & {
+	brief: string;
+	status: ListStatus;
+	visibility: ListVisibility;
+	orgPath: string | null;
+	ownerName: string;
+	isOwner: boolean;
+	members: number;
+	inProgress: number;
+	converted: number;
+	dueFollow: number;
+	s0: number;
+	s1: number;
+	s2: number;
+	s3: number;
+	s4: number;
+	s5: number;
+};
+
 async function readLists(
 	c: PoolClient,
 	user: string,
@@ -173,38 +301,75 @@ async function readLists(
 		today,
 	}: { id?: string; status?: ListStatus; limit?: number; today?: string } = {},
 ) {
-	const result = await c.query<
-		Linked & {
-			brief: string;
-			status: ListStatus;
-			members: number;
-			inProgress: number;
-			dueFollow: number;
-		}
-	>(
-		`select ${columns}, l.brief, l.status,
- (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members,
- (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id and p.touch_intent = '推进中') as "inProgress",
- (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id and p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($5::date, current_date)) as "dueFollow"
- ${linked} where l.owner_id = $1
- and ($2::text is null or l.id = $2) and ($3::text is null or l.status = $3)
+	const result = await c.query<RawListRow>(
+		`select l.id, l.name, l.brief, l.status, l.visibility, l.org_path as "orgPath",
+ owner.name as "ownerName",
+ (l.owner_id = $1) as "isOwner",
+ case when l.owner_id = $1 then l.search_root_id else null end as root,
+ case when l.owner_id = $1 then tail.raw_text else null end as title,
+ case when l.owner_id = $1 then tail.id else null end as turn,
+ case when l.owner_id = $1 then tail.spec else null end as spec,
+ coalesce(stats.members, 0) as members,
+ coalesce(stats."inProgress", 0) as "inProgress",
+ coalesce(stats.converted, 0) as converted,
+ coalesce(stats."dueFollow", 0) as "dueFollow",
+ coalesce(stats.s0, 0) as s0,
+ coalesce(stats.s1, 0) as s1,
+ coalesce(stats.s2, 0) as s2,
+ coalesce(stats.s3, 0) as s3,
+ coalesce(stats.s4, 0) as s4,
+ coalesce(stats.s5, 0) as s5
+ from sourcing_list l
+ join auth_user owner on owner.id = l.owner_id
+ left join (${searchTails}) tail on l.owner_id = $1 and tail.root_turn_id = l.search_root_id and tail.owner_id = $1
+ left join lateral (
+   select
+     count(*)::int as members,
+     count(*) filter (where m.stage in ('沟通中', '面试中'))::int as "inProgress",
+     count(*) filter (where m.stage = '已转化')::int as converted,
+     count(*) filter (where p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($5::date, current_date))::int as "dueFollow",
+     count(*) filter (where m.stage = '待评估')::int as s0,
+     count(*) filter (where m.stage = '待联系')::int as s1,
+     count(*) filter (where m.stage = '沟通中')::int as s2,
+     count(*) filter (where m.stage = '面试中')::int as s3,
+     count(*) filter (where m.stage = '已转化')::int as s4,
+     count(*) filter (where m.stage = '暂缓')::int as s5
+   from sourcing_list_member m
+   join person_card p using (person_id)
+   where m.list_id = l.id
+ ) stats on true
+ where ($2::text is null or l.id = $2) and ($3::text is null or l.status = $3)
  order by l.updated_at desc, l.created_at desc, l.id limit $4`,
 		[user, id ?? null, status ?? null, limit ?? null, today ?? null],
 	);
-	return result.rows.map(({ spec, title, ...row }) => {
-		const conditions = activeConditions(spec);
+	return result.rows.map(({ spec, title, s0, s1, s2, s3, s4, s5, ...row }) => {
+		const stageCounts: Record<MemberStage, number> = {
+			...emptyStageCounts(),
+			待评估: s0,
+			待联系: s1,
+			沟通中: s2,
+			面试中: s3,
+			已转化: s4,
+			暂缓: s5,
+		};
+		const conditions = row.isOwner ? activeConditions(spec) : [];
 		return {
 			...row,
-			title: title || labelsInSentence(conditions) || "搜索条件",
-			hasConditions: conditions.length > 0,
+			stageCounts,
+			title: row.isOwner
+				? title || labelsInSentence(conditions) || "搜索条件"
+				: "",
+			hasConditions: row.isOwner && conditions.length > 0,
 		};
 	});
 }
-export function ownLists(user: string, today?: string) {
+export function listLists(user: string, today?: string) {
 	return withReadSnapshot({ account: user }, (c) =>
 		readLists(c, user, { today }),
 	);
 }
+export const ownLists = listLists;
+
 export function homeLists(user: string, today?: string) {
 	return withReadSnapshot({ account: user }, async (c) => {
 		const lists = await readLists(c, user, {
@@ -213,13 +378,34 @@ export function homeLists(user: string, today?: string) {
 			today,
 		});
 		return lists.map(
-			({ id, name, brief, title, root, members, inProgress, dueFollow }) => ({
+			({
+				id,
+				name,
+				brief,
+				title,
+				root,
+				members,
+				inProgress,
+				converted,
+				dueFollow,
+				stageCounts,
+				visibility,
+				orgPath,
+				ownerName,
+				isOwner,
+			}) => ({
 				id,
 				name,
 				description: brief || (root ? title : ""),
 				members,
 				inProgress,
+				converted,
 				dueFollow,
+				stageCounts,
+				visibility,
+				orgPath,
+				ownerName,
+				isOwner,
 			}),
 		);
 	});
@@ -266,36 +452,35 @@ type Member = {
 	level: string;
 	talentType: string;
 	recentCompany: string;
+	ownerId: string | null;
+	ownerName: string;
 	intent: string;
 	touched: string | null;
 	follow: string | null;
+	stage: MemberStage;
 	note: string;
 	added: string;
 };
-function readMembers(
-	c: PoolClient,
-	user: string,
-	list: string,
-	filter: MemberFilter,
-) {
+function readMembers(c: PoolClient, list: string, filter: MemberFilter) {
 	const from = `from sourcing_list_member m
  join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
- cross join (select coalesce($7::date, current_date) as today) calendar
- where l.owner_id = $1 and l.id = $2 and ($3::text is null or p.talent_type = $3)
- and ($5::text is null or p.touch_intent = $5)
- and ($6::text is null
-  or $6 = 'due' and p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= calendar.today
-  or $6 = 'week' and p.touch_intent <> '' and p.next_follow_up_at between calendar.today and calendar.today + 7
-  or $6 = 'unset' and p.touch_intent <> '' and p.next_follow_up_at is null)
- and concat_ws(' ', p.name, p.cur_dept_path, p.recent_company, m.note) ilike $4`;
+ cross join (select coalesce($6::date, current_date) as today) calendar
+ where l.id = $1 and ($2::text is null or p.talent_type = $2)
+ and ($4::text is null or p.touch_intent = $4)
+ and ($7::text is null or m.stage = $7)
+ and ($5::text is null
+  or $5 = 'due' and p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= calendar.today
+  or $5 = 'week' and p.touch_intent <> '' and p.next_follow_up_at between calendar.today and calendar.today + 7
+  or $5 = 'unset' and p.touch_intent <> '' and p.next_follow_up_at is null)
+ and concat_ws(' ', p.name, p.cur_dept_path, p.recent_company, p.owner_name, m.note) ilike $3`;
 	const args = [
-		user,
 		list,
 		filter.type ?? null,
 		`%${escapeLike(filter.q)}%`,
 		filter.intent ?? null,
 		filter.follow ?? null,
 		filter.today ?? null,
+		filter.stage ?? null,
 	];
 	const order =
 		filter.sort === "follow"
@@ -310,7 +495,7 @@ function readMembers(
 		rows: async (at?: { limit: number; offset: number }) =>
 			(
 				await c.query<Member>(
-					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.note,to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} ${at ? "limit $8 offset $9" : ""}`,
+					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.owner_id as "ownerId",p.owner_name as "ownerName",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.stage,m.note,to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} ${at ? "limit $8 offset $9" : ""}`,
 					at ? [...args, at.limit, at.offset] : args,
 				)
 			).rows,
@@ -321,6 +506,9 @@ type ListFunnel = {
 	internal: number;
 	external: number;
 	dueFollow: number;
+	inProgress: number;
+	converted: number;
+	stageCounts: Record<MemberStage, number>;
 	byIntent: Record<string, number>;
 };
 
@@ -348,19 +536,19 @@ export function listBoard(
  count(*)::int as total,
  count(*) filter (where p.talent_type = '在职员工')::int as internal,
  count(*) filter (where p.talent_type = '外部候选人')::int as external,
- count(*) filter (where p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($3::date, current_date))::int as "dueFollow"
+ count(*) filter (where p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= coalesce($2::date, current_date))::int as "dueFollow"
  from sourcing_list_member m
  join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
- where l.owner_id = $1 and l.id = $2`,
-				[user, list, filter.today ?? null],
+ where l.id = $1`,
+				[list, filter.today ?? null],
 			),
 			c.query<{ intent: string; n: number }>(
 				`select p.touch_intent as intent, count(*)::int as n
  from sourcing_list_member m
  join sourcing_list l on l.id = m.list_id join person_card p using (person_id)
- where l.owner_id = $1 and l.id = $2 and p.touch_intent <> ''
+ where l.id = $1 and p.touch_intent <> ''
  group by p.touch_intent`,
-				[user, list],
+				[list],
 			),
 		]);
 		const fRow = funnelResult.rows[0] ?? {
@@ -371,9 +559,15 @@ export function listBoard(
 		};
 		const byIntent: Record<string, number> = {};
 		for (const row of intentResult.rows) byIntent[row.intent] = row.n;
-		const funnel: ListFunnel = { ...fRow, byIntent };
+		const funnel: ListFunnel = {
+			...fRow,
+			inProgress: header.inProgress,
+			converted: header.converted,
+			stageCounts: header.stageCounts,
+			byIntent,
+		};
 
-		const query = readMembers(c, user, list, filter);
+		const query = readMembers(c, list, filter);
 		const n = await query.count();
 		const at = boardView
 			? {
@@ -396,7 +590,7 @@ export async function listExportRows(
 	filter: MemberFilter,
 ) {
 	const rows = await withReadSnapshot({ account: user }, (c) =>
-		readMembers(c, user, list, filter).rows({
+		readMembers(c, list, filter).rows({
 			limit: EXPORT_MAX + 1,
 			offset: 0,
 		}),
@@ -430,8 +624,14 @@ export async function personLists(user: string, person: string) {
 		{ account: user },
 		async (c) => ({
 			members: (
-				await c.query<{ id: string; name: string }>(
-					"select l.id,l.name from sourcing_list l join sourcing_list_member m on m.list_id=l.id where m.person_id=$1 and l.owner_id=$2 order by l.name,l.id",
+				await c.query<{
+					id: string;
+					name: string;
+					stage: MemberStage;
+					visibility: ListVisibility;
+					isOwner: boolean;
+				}>(
+					'select l.id,l.name,m.stage,l.visibility,(l.owner_id=$2) as "isOwner" from sourcing_list l join sourcing_list_member m on m.list_id=l.id where m.person_id=$1 order by l.name,l.id',
 					[person, user],
 				)
 			).rows,

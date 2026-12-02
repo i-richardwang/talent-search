@@ -30,6 +30,7 @@ import type {
 	PersonDetail,
 	ResultPerson,
 } from "#/search/result";
+import { ownerFor } from "#/server/person-owners";
 import { touchesFor } from "#/server/person-touches";
 import { sourcesFor } from "./resume-files";
 
@@ -150,7 +151,7 @@ async function profileFor(
 			? sql`${personCard.personId} in (${reference}, (select person_id from employment where emp_id=${reference}))`
 			: sql`${personCard.personId} = ${reference} and exists (select 1 from sourcing_list_member m where m.list_id=${listId} and m.person_id=${personCard.personId})`;
 
-	const [person] = await store
+	const [row] = await store
 		.select({
 			personId: personCard.personId,
 			empId: personCard.empId,
@@ -158,6 +159,8 @@ async function profileFor(
 			touchIntent: personCard.touchIntent,
 			lastTouchedAt: personCard.lastTouchedAt,
 			nextFollowUpAt: personCard.nextFollowUpAt,
+			ownerId: personCard.ownerId,
+			ownerName: personCard.ownerName,
 			pools: personCard.pools,
 			recentCompany: personCard.recentCompany,
 			recentTitle: personCard.recentTitle,
@@ -181,12 +184,18 @@ async function profileFor(
 		.where(identity)
 		.orderBy(desc(eq(personCard.personId, reference)))
 		.limit(1);
-	if (!person) return null;
+	if (!row) return null;
+	const { ownerId, ownerName, ...person } = row;
+	const owner = await ownerFor(store, {
+		talentType: person.talentType,
+		ownerId,
+		ownerName,
+	});
 	const sources = await sourcesFor(store, person.personId);
 	const touches = await touchesFor(store, person.personId);
 	const educations = await educationsFor(store, person.personId);
 	const interviews = await interviewsFor(store, person.personId);
-	return { person, educations, interviews, sources, touches };
+	return { person, owner, educations, interviews, sources, touches };
 }
 
 async function interviewsFor(

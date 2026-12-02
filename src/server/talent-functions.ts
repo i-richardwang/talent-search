@@ -2,7 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { decisionSchema } from "#/ingestion/decision";
 import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
-import { poolFilters } from "#/lib/talent-pool";
+import { ownerMutation, poolFilters } from "#/lib/talent-pool";
+import { operationsOverview } from "#/server/operations";
+import { changePersonOwner, ownerCandidatesFor } from "#/server/person-owners";
 import { addTouch, changeTouch } from "#/server/person-touches";
 import { organizations } from "./accounts";
 import { administrator, authenticated } from "./auth-functions";
@@ -139,3 +141,22 @@ export const addResume = createServerFn({ method: "POST" })
 export const poolOrganizations = createServerFn({ method: "GET" })
 	.middleware([administrator])
 	.handler(({ context }) => organizations(context.viewer.id));
+
+export const setPersonOwner = createServerFn({ method: "POST" })
+	.middleware([authenticated])
+	.validator(ownerMutation)
+	.handler(({ context, data }) => changePersonOwner(context.viewer.id, data));
+
+export const loadOwnerCandidates = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(z.object({ personId: z.string().min(1).max(64) }))
+	.handler(({ context, data }) =>
+		ownerCandidatesFor(context.viewer.id, data.personId),
+	);
+
+export const loadOperationsOverview = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(z.object({ today: z.iso.date().optional() }).optional())
+	.handler(({ context, data }) =>
+		operationsOverview(context.viewer.id, data?.today),
+	);

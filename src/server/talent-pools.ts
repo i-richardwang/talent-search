@@ -244,6 +244,7 @@ export async function poolBoard(
 			? null
 			: (selectTalentPool(pools, query.pool)?.id ?? null);
 		if (query.tab === "members") {
+			const ownerFilter = query.owner ?? null;
 			const membersFrom = `from person_card p ${followJoin}
  cross join (select coalesce($7::date,current_date) as today) calendar
  left join lateral (
@@ -251,10 +252,15 @@ export async function poolBoard(
    order by ${TOUCH_ORDER} limit 1
  ) last on p.touch_intent<>''
  where exists(select from pool_member m where m.person_id=p.person_id and ($1::text is null or m.pool_id=$1))
- and (not $3::boolean or f.author_id=$4) and ($5::text is null or p.touch_intent=$5)
+ and (not $3::boolean or f.author_id=$4)
+ and ($8::text is null
+   or ($8 = 'mine' and p.owner_id = $4)
+   or ($8 = 'unassigned' and p.touch_intent <> '' and p.owner_id is null)
+   or ($8 not in ('mine', 'unassigned') and p.owner_id = $8))
+ and ($5::text is null or p.touch_intent=$5)
  and ($6::text is null or $6='due' and ${due} or $6='week' and f.next_follow_up_at between calendar.today and calendar.today+7 or $6='unset' and p.touch_intent<>'' and f.next_follow_up_at is null)
  and ($2::text is null or p.name ilike $2 or p.recent_company ilike $2 or
- p.recent_title ilike $2 or p.touch_intent ilike $2 or last.notes ilike $2)`;
+ p.recent_title ilike $2 or p.touch_intent ilike $2 or p.owner_name ilike $2 or last.notes ilike $2)`;
 			const args = [
 				poolId,
 				pattern,
@@ -263,6 +269,7 @@ export async function poolBoard(
 				query.intent ?? null,
 				query.follow ?? null,
 				query.today ?? null,
+				ownerFilter,
 			];
 			const count = await c.query<{ n: number }>(
 				`select count(*)::int as n ${membersFrom}`,
@@ -282,15 +289,18 @@ export async function poolBoard(
 				company: string;
 				title: string;
 				talentType: string;
+				ownerId: string | null;
+				ownerName: string;
 				lastTouchedAt: string | null;
 				touchIntent: string;
 				nextFollowUpAt: string | null;
 				latestNotes: string;
 			}>(
 				`select p.person_id as "personId",p.name,p.talent_type as "talentType",p.recent_company as company,p.recent_title as title,
+	p.owner_id as "ownerId",p.owner_name as "ownerName",
 	p.last_touched_at::text as "lastTouchedAt",p.touch_intent as "touchIntent",
 	f.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
- ${membersFrom} order by ${sort} p.name,p.person_id limit $8 offset $9`,
+ ${membersFrom} order by ${sort} p.name,p.person_id limit $9 offset $10`,
 				[...args, at.limit, at.offset],
 			);
 			return {

@@ -7,7 +7,7 @@ import {
 	homeLists,
 	listBoard,
 	listExportRows,
-	ownLists,
+	listLists,
 	searchChoices,
 } from "./sourcing-lists";
 
@@ -16,7 +16,7 @@ const board = memberFilter.extend({ list: z.uuid() });
 export const loadLists = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(day)
-	.handler(({ context, data }) => ownLists(context.viewer.id, data));
+	.handler(({ context, data }) => listLists(context.viewer.id, data));
 export const loadHomeLists = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(day)

@@ -1,5 +1,6 @@
 import { PersonLists } from "#/components/person-lists";
 import { CollectToList, ListEditor } from "#/components/sourcing-list-actions";
+import { emptyStageCounts } from "#/lib/sourcing-list";
 import { ListWorkspace } from "#/routes/lists/$listId/-list-workspace";
 import { DocPage } from "../../kit/page";
 import { Routed } from "../../routed";
@@ -32,6 +33,12 @@ export function SourcingListsPage() {
 									internal: 0,
 									external: Number(sampleMember.personId in list.notes),
 									dueFollow: 0,
+									inProgress: 0,
+									converted: 0,
+									stageCounts: {
+										...emptyStageCounts(),
+										待评估: Number(sampleMember.personId in list.notes),
+									},
 									byIntent:
 										sampleMember.personId in list.notes
 											? { [sampleMember.intent]: 1 }
@@ -60,7 +67,15 @@ export function SourcingListsPage() {
 									currentTurnIds={["sample-turn"]}
 									person={member.personId}
 									data={{
-										members: lists.filter((l) => member.personId in l.notes),
+										members: lists
+											.filter((l) => member.personId in l.notes)
+											.map((l) => ({
+												id: l.id,
+												name: l.name,
+												stage: member.stage,
+												visibility: l.visibility,
+												isOwner: l.isOwner,
+											})),
 										matches: [
 											{
 												listId: list.id,

@@ -123,7 +123,15 @@ const SAMPLE_INTERVIEWS: InterviewEntry[] = [
 ];
 
 export const SAMPLE_PERSON_LISTS: PersonListData = {
-	members: [{ id: "sample-list", name: "平台技术负责人" }],
+	members: [
+		{
+			id: "sample-list",
+			name: "平台技术负责人",
+			stage: "待评估",
+			visibility: "private",
+			isOwner: true,
+		},
+	],
 	matches: [
 		{
 			listId: "sample-platform",

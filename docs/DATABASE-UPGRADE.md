@@ -185,3 +185,19 @@ drop view if exists public.scope_member, public.visible_pool, public.visible_pro
 从已开通外部人才池模块的版本升级时，停用应用及任务，备份数据库并验证可恢复性。在备份副本执行 `bun run db:push`，核对新增的 `sourcing_list`、`sourcing_list_member` 表及其约束、读取策略，以及 `catalog.touch` 视图。本次新增目录关系无需删除已有视图。确认差异后在目标库应用同一变更，重启应用以安装读者策略和目录授权。
 
 用两个合成账号核对清单私有性，再分别以只读人才池账号和关闭外部池的账号检索联系备注，核对可见范围。
+
+## 团队协作寻访工作台（跟进负责人、组织共享清单与推进阶段）
+
+从已有个人寻访清单的版本升级时，先停用应用与后台作业并备份数据库。在停写副本上先移除旧的清单读取策略及即将新增列的名片视图：
+
+```sql
+begin;
+drop policy if exists sourcing_list_private on public.sourcing_list;
+drop policy if exists sourcing_member_private on public.sourcing_list_member;
+drop view if exists catalog.person, public.person_card;
+commit;
+```
+
+将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_at`（已有成员默认 `待评估`）及约束 `sourcing_member_stage_valid_1`，并重建 `public.person_card` 与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
+
+重启新应用以通过 `db/snapshot.ts` 安装全部行级安全策略条件。切换连接前，使用全组织维护账号、受限组织账号、只读账号与纯内部账号分别核对：跟进人展示与转交边界、组织共享清单的成员权限过滤与私有搜索链隔离，以及运营统计口径。

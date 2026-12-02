@@ -87,6 +87,15 @@ export type InterviewEntry = {
 	rounds: InterviewRoundEntry[];
 };
 
+/** 外部候选人的跟进负责人与当前账号的可执行动作。 */
+export type PersonOwnerSummary = {
+	id: string | null;
+	name: string;
+	canClaim: boolean;
+	canTransfer: boolean;
+	canRelease: boolean;
+};
+
 /** 单人详情的显示契约；不包含内容键、解析版本或筛选档高。 */
 export type PersonDetail = {
 	person: Pick<
@@ -116,6 +125,7 @@ export type PersonDetail = {
 		| "nextFollowUpAt"
 		| "pools"
 	>;
+	owner: PersonOwnerSummary;
 	educations: EducationEntry[];
 	interviews: InterviewEntry[];
 	timeline: (Pick<

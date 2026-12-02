@@ -120,7 +120,20 @@ describe("产品文案使用常规 SaaS 语言", () => {
 								description: "研发团队",
 								members: 3,
 								inProgress: 1,
+								converted: 0,
 								dueFollow: 1,
+								stageCounts: {
+									待评估: 2,
+									待联系: 0,
+									沟通中: 1,
+									面试中: 0,
+									已转化: 0,
+									暂缓: 0,
+								},
+								visibility: "private",
+								orgPath: null,
+								ownerName: "演示账号",
+								isOwner: true,
 							},
 						]}
 						todos={{ follow: 1, imports: 0 }}

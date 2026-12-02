@@ -410,9 +410,9 @@ export const quickLookup = createServerFn({ method: "GET" })
 					`select l.id, l.name,
  (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members
  from sourcing_list l
- where l.owner_id = $1 and ($2::text is null or l.name ilike $2 or l.brief ilike $2)
+ where ($1::text is null or l.name ilike $1 or l.brief ilike $1)
  order by l.status asc, l.updated_at desc, l.id limit 5`,
-					[userId, pattern],
+					[pattern],
 				),
 				c.query<{ id: string; name: string; members: number }>(
 					`select p.id, p.name,

@@ -151,6 +151,13 @@ export function DetailPage() {
 						interviews={[]}
 						key={personId}
 						educations={[]}
+						owner={{
+							id: null,
+							name: "",
+							canClaim: external,
+							canTransfer: false,
+							canRelease: false,
+						}}
 						person={person}
 						segments={(external
 							? EXTERNAL_TIMELINE

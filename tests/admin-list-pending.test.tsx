@@ -154,6 +154,8 @@ describe("PoolBoard 等待态渲染", () => {
 						name: "林示例",
 						company: "示例科技",
 						title: "工程师",
+						ownerId: null,
+						ownerName: "",
 						lastTouchedAt: "2026-11-18",
 						talentType: "外部候选人",
 						touchIntent: "开放可聊",

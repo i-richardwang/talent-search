@@ -1,14 +1,26 @@
 import { useSyncExternalStore } from "react";
-import type { ListMutation, ListStatus } from "#/lib/sourcing-list";
+import {
+	emptyStageCounts,
+	type ListMutation,
+	type ListStatus,
+	type ListVisibility,
+	type MemberStage,
+} from "#/lib/sourcing-list";
 
 const initialList = {
 	id: "sample-list",
 	name: "平台技术负责人",
 	brief: "承担平台研发与团队建设",
 	status: "active" as const,
+	visibility: "private" as ListVisibility,
+	orgPath: null as string | null,
+	ownerName: "演示管理员",
+	isOwner: true,
 	members: 1,
 	inProgress: 0,
+	converted: 0,
 	dueFollow: 1,
+	stageCounts: { ...emptyStageCounts(), 待评估: 1 },
 	root: "sample-root",
 	turn: "sample-turn",
 	title: "有平台研发经历",
@@ -24,9 +36,12 @@ export const sampleMember = {
 	level: "",
 	talentType: "外部候选人",
 	recentCompany: "示例科技",
+	ownerId: null as string | null,
+	ownerName: "",
 	intent: "开放可聊",
 	touched: "2026-11-18",
 	follow: "2026-12-01",
+	stage: "待评估" as MemberStage,
 	note: "下次讨论岗位方向",
 	added: "2026-11-19",
 };

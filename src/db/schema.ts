@@ -34,7 +34,11 @@ import { POOL_ACCESS } from "#/lib/auth";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { EXPERIENCE_TYPES } from "#/lib/experience";
 import { ORG_SEPARATOR } from "#/lib/org";
-import { LIST_STATUSES } from "#/lib/sourcing-list";
+import {
+	LIST_STATUSES,
+	LIST_VISIBILITIES,
+	MEMBER_STAGES,
+} from "#/lib/sourcing-list";
 import { TASK_KINDS, TASK_TRIGGERS } from "#/lib/task";
 import type { TurnNotes } from "#/search/intent";
 import type { SearchSpec } from "#/search/spec";
@@ -437,6 +441,27 @@ export const personTouch = pgTable(
 		),
 	],
 );
+/** 外部候选人的当前跟进负责人，用于团队协作防撞单；与联系流水同读取范围。 */
+export const personOwner = pgTable(
+	"person_owner",
+	{
+		personId: personKey().primaryKey(),
+		ownerId: text("owner_id")
+			.notNull()
+			.references(() => authUser.id),
+		assignedBy: accountId("assigned_by"),
+		assignedAt: timestamp("assigned_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		index("person_owner_owner").on(t.ownerId, t.personId),
+		readPolicy(
+			"person_owner_visible",
+			visibleHistory(t.personId, POLICY_SCOPE),
+		),
+	],
+);
 /**
  * 每次投递独立记录岗位、职级和当时的评价。
  * external_id 在同一人、同一招聘来源内标识一次投递。
@@ -628,6 +653,8 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	select p.person_id,h.emp_id,case when h.person_id is not null then '在职员工' else '外部候选人' end as talent_type,
 	case when h.person_id is null then coalesce(touch.intent,case when touch.last_touched_at is null then '未触达' else '已联系未明确' end) else '' end as touch_intent,
 	touch.last_touched_at,touch.next_follow_up_at,
+	case when h.person_id is null then po.owner_id end as owner_id,
+	case when h.person_id is null then coalesce(pou.name,'') else '' end as owner_name,
 	md5(coalesce(h.person_id,'') || coalesce(array_to_json(a.ids)::text,'') || coalesce((select string_agg(s.id,',' order by s.id) from profile_source s where s.person_id=p.person_id and s.pool_id=any(a.ids)), '')) as access_key, coalesce(a.pools,'{}') as pools,coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
 	case when h.person_id is not null then p.name else d.parsed->>'name' end as name,
 	case when h.person_id is not null then p.school else coalesce(d.parsed->>'school','') end as school,
@@ -642,6 +669,8 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	coalesce(h.cur_level,'') as cur_level,coalesce(h.cur_level_band,'') as cur_level_band,h.cur_level_rank,h.hire_date,
 	case when h.person_id is not null then h.recruitment else coalesce(nullif(d.recruitment,''),d.parsed->>'recruitment','') end as recruitment
 	from person p left join hr h using(person_id) left join accessible a using(person_id) left join pool_profile d using(person_id)
+	left join person_owner po on h.person_id is null and po.person_id=p.person_id
+	left join auth_user pou on pou.id=po.owner_id
 	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
 	max(${sql.raw(TOUCH_DAY)}) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
 	from person_touch t group by t.person_id) touch on h.person_id is null and touch.person_id=p.person_id
@@ -656,6 +685,8 @@ export const personCard = pgView("person_card", {
 	touchIntent: text("touch_intent").notNull(),
 	lastTouchedAt: date("last_touched_at"),
 	nextFollowUpAt: date("next_follow_up_at"),
+	ownerId: text("owner_id"),
+	ownerName: text("owner_name").notNull(),
 	talentType: text("talent_type").notNull(),
 	recentCompany: text("recent_company").notNull(),
 	recentTitle: text("recent_title").notNull(),
@@ -1748,6 +1779,10 @@ export const sourcingList = pgTable(
 		name: text("name").notNull(),
 		brief: text("brief").notNull().default(""),
 		status: text("status", { enum: LIST_STATUSES }).notNull().default("active"),
+		visibility: text("visibility", { enum: LIST_VISIBILITIES })
+			.notNull()
+			.default("private"),
+		orgPath: text("org_path"),
 		searchRootId: text("search_root_id").references(() => searchTurn.id, {
 			onDelete: "set null",
 		}),
@@ -1764,7 +1799,14 @@ export const sourcingList = pgTable(
 			"sourcing_list_fields",
 			sql`name = btrim(name) and char_length(name) between 1 and 80 and char_length(brief) <= 1000 and status in (${enumValues(LIST_STATUSES)})`,
 		),
-		readPolicy("sourcing_list_private", sql`${t.ownerId} = ${SCOPE}`),
+		check(
+			"sourcing_list_visibility_org_1",
+			sql`(${t.visibility}='private' and ${t.orgPath} is null) or (${t.visibility}='org' and ${t.orgPath} is not null and btrim(${t.orgPath})<>'')`,
+		),
+		readPolicy(
+			"sourcing_list_visible",
+			sql`${ALL} or ${t.ownerId} = ${SCOPE} or (${t.visibility} = 'org' and exists(select from auth_user u join account_scope s on s.user_id = u.id where u.id = ${SCOPE} and u.banned is not true and starts_with(${t.orgPath} || ${SEPARATOR}, s.org_path || ${SEPARATOR})))`,
+		),
 	],
 );
 export const sourcingListMember = pgTable(
@@ -1776,8 +1818,12 @@ export const sourcingListMember = pgTable(
 		personId: text("person_id")
 			.notNull()
 			.references(() => person.personId, { onDelete: "cascade" }),
+		stage: text("stage", { enum: MEMBER_STAGES }).notNull().default("待评估"),
 		note: text("note").notNull().default(""),
 		addedAt: timestamp("added_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
 	},
@@ -1785,9 +1831,13 @@ export const sourcingListMember = pgTable(
 		primaryKey({ columns: [t.listId, t.personId] }),
 		index("sourcing_list_member_person").on(t.personId),
 		check("sourcing_note_length", sql`char_length(note) <= 500`),
+		check(
+			"sourcing_member_stage_valid_1",
+			sql`${t.stage} in (${enumValues(MEMBER_STAGES)})`,
+		),
 		readPolicy(
-			"sourcing_member_private",
-			sql`${t.listId} in (select id from sourcing_list where owner_id=${SCOPE}) and ${t.personId} in (select person_id from person_card)`,
+			"sourcing_member_visible",
+			sql`${t.listId} in (select id from sourcing_list) and ${t.personId} in (select person_id from person_card)`,
 		),
 	],
 );
@@ -1797,6 +1847,7 @@ export const SCOPED_TABLES = [
 	sourcingList,
 	sourcingListMember,
 	personTouch,
+	personOwner,
 	interviewProcess,
 	interviewRound,
 	resumeImport,

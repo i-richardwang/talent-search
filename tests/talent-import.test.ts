@@ -1302,6 +1302,8 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 			company: job.company,
 			title: job.title,
 			talentType: "外部候选人",
+			ownerId: author,
+			ownerName: author,
 			lastTouchedAt: details[0]?.created,
 			touchIntent: "已联系未明确",
 			nextFollowUpAt: null,

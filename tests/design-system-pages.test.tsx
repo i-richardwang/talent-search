@@ -168,6 +168,13 @@ test("独立档案左侧展示头像与主履历区，右侧常驻清单和联�
 				interviews={[]}
 				educations={[]}
 				lists={SAMPLE_PERSON_LISTS}
+				owner={{
+					id: null,
+					name: "",
+					canClaim: true,
+					canTransfer: false,
+					canRelease: false,
+				}}
 				person={SAMPLE_EXTERNAL_PERSON}
 				segments={[
 					{
