@@ -933,11 +933,13 @@ test("团队协作工作台：负责人防撞单、组织共享清单与轻量�
 	const creatorPersonLists = await personLists(techOp, "EMP-TECH-1");
 	assert.equal(creatorPersonLists.members.length, 1);
 	assert.equal(creatorPersonLists.members[0]?.stage, "已推进");
+	assert.equal(creatorPersonLists.members[0]?.canRemove, true);
 	assert.equal(creatorPersonLists.matches.length, 1);
 
 	const collabPersonLists = await personLists(opA, "EMP-TECH-1");
 	assert.equal(collabPersonLists.members.length, 1);
 	assert.equal(collabPersonLists.members[0]?.isOwner, false);
+	assert.equal(collabPersonLists.members[0]?.canRemove, false);
 	assert.equal(collabPersonLists.members[0]?.visibility, "org");
 	assert.equal(collabPersonLists.members[0]?.stage, "已推进");
 	assert.deepEqual(collabPersonLists.matches, []);

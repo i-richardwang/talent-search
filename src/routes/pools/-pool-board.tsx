@@ -19,6 +19,7 @@ import {
 	SearchXIcon,
 	Settings2Icon,
 	UploadIcon,
+	UserRoundIcon,
 	UsersIcon,
 	XIcon,
 } from "lucide-react";
@@ -63,6 +64,7 @@ import { FloatingPanel } from "#/components/ui/floating-panel";
 import { Icon } from "#/components/ui/icon";
 import { Modal, ModalBody } from "#/components/ui/modal";
 import { NavItem } from "#/components/ui/nav-item";
+import { Popover } from "#/components/ui/popover";
 import { Progress } from "#/components/ui/progress";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -113,6 +115,10 @@ export type PoolActions = {
 		org: string | null;
 	}) => Promise<void>;
 	orgs: () => Promise<OrgNode[]>;
+	assignOwners?: (
+		people: string[],
+		toUserId: string | null,
+	) => Promise<{ updated: number; skipped: number }>;
 	refresh: () => Promise<void> | void;
 };
 
@@ -262,6 +268,8 @@ export function PoolBoard({
 	const picked = candidates.filter((id) => selectedIds.includes(id));
 	const select = (ids: string[]) => setSelection({ scope, ids });
 	const [dialog, setDialog] = useState<PoolDialog | null>(null);
+	const [bulkOwnerOpen, setBulkOwnerOpen] = useState(false);
+	const [bulkOwnerBusy, setBulkOwnerBusy] = useState(false);
 	const [navWidth, setNavWidth] = useStoredWidth(
 		"pool-nav-width",
 		POOL_NAV_BOUNDS,
@@ -547,6 +555,33 @@ export function PoolBoard({
 		</div>
 	);
 
+	async function runBulkAssign(toUserId: string | null, label: string) {
+		if (!actions.assignOwners || !picked.length || bulkOwnerBusy) return;
+		setBulkOwnerBusy(true);
+		try {
+			const res = await actions.assignOwners(picked, toUserId);
+			setBulkOwnerOpen(false);
+			select([]);
+			toast.success(
+				res.skipped > 0
+					? `${label}：已更新 ${res.updated} 人，跳过 ${res.skipped} 人（近期保护期或不可见）`
+					: `${label}：已更新 ${res.updated} 人`,
+			);
+		} catch (error) {
+			showError(error);
+		} finally {
+			setBulkOwnerBusy(false);
+		}
+	}
+
+	const colleagueOwners = useMemo(
+		() =>
+			board.owners.filter(
+				(o) => !(operate && currentUserId && o.id === currentUserId),
+			),
+		[board.owners, operate, currentUserId],
+	);
+
 	return (
 		<section
 			aria-label="外部人才池工作区"
@@ -714,6 +749,88 @@ export function PoolBoard({
 						id="main"
 						tabIndex={-1}
 					>
+						{activeTab === "members" &&
+							!isDueView &&
+							board.summary.total > 0 && (
+								<section
+									aria-label="池内跟进概览"
+									className="flex flex-wrap items-center gap-2 text-xs"
+								>
+									{operate && (
+										<button
+											aria-pressed={owner === "mine" && !follow}
+											className={`focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${
+												owner === "mine" && !follow
+													? "border-info/40 bg-info-fill-tertiary font-medium text-info"
+													: "border-border-secondary bg-container text-fg-secondary hover:bg-fill-tertiary hover:text-fg"
+											}`}
+											onClick={() =>
+												filter({
+													owner:
+														owner === "mine" && !follow ? undefined : "mine",
+													follow: undefined,
+												})
+											}
+											type="button"
+										>
+											<span>我负责的</span>
+											<span className="font-semibold tabular-nums">
+												{board.summary.mine}
+											</span>
+										</button>
+									)}
+									<button
+										aria-pressed={owner === "unassigned"}
+										className={`focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${
+											owner === "unassigned"
+												? "border-primary/40 bg-primary-fill-tertiary font-medium text-primary"
+												: "border-border-secondary bg-container text-fg-secondary hover:bg-fill-tertiary hover:text-fg"
+										}`}
+										onClick={() =>
+											filter({
+												owner:
+													owner === "unassigned" ? undefined : "unassigned",
+											})
+										}
+										type="button"
+									>
+										<span>未分配</span>
+										<span className="font-semibold tabular-nums">
+											{board.summary.unassigned}
+										</span>
+									</button>
+									{operate && (
+										<button
+											aria-pressed={owner === "mine" && follow === "due"}
+											className={`focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${
+												owner === "mine" && follow === "due"
+													? "border-warning/40 bg-warning-fill-tertiary font-medium text-warning"
+													: "border-border-secondary bg-container text-fg-secondary hover:bg-fill-tertiary hover:text-fg"
+											}`}
+											onClick={() =>
+												filter({
+													owner: "mine",
+													follow: "due",
+												})
+											}
+											type="button"
+										>
+											<span>待我跟进</span>
+											<span
+												className={`font-semibold tabular-nums ${board.summary.dueFollow > 0 ? "text-warning" : ""}`}
+											>
+												{board.summary.dueFollow}
+											</span>
+										</button>
+									)}
+									<span className="inline-flex items-center gap-1.5 rounded-full bg-fill-tertiary/60 px-2.5 py-1 text-fg-tertiary">
+										<span>活跃意向</span>
+										<span className="font-medium text-fg-secondary tabular-nums">
+											{board.summary.activeIntent}
+										</span>
+									</span>
+								</section>
+							)}
 						<div className="flex flex-wrap items-center gap-2">
 							{activeTab === "members" ? (
 								<>
@@ -724,7 +841,9 @@ export function PoolBoard({
 											...(operate
 												? OWNER_SELECT_OPTIONS
 												: READONLY_OWNER_SELECT_OPTIONS),
-											...board.owners.map((o) => [o.id, o.name] as const),
+											...colleagueOwners.map(
+												(o) => [o.id, `${o.name} · ${o.count}`] as const,
+											),
 										]}
 										change={(v) => filter({ owner: v || undefined })}
 									/>
@@ -1037,6 +1156,7 @@ export function PoolBoard({
 																		})
 																	}
 																	onSaved={actions.refresh}
+																	owner={{ id: m.ownerId, name: m.ownerName }}
 																	personId={m.personId}
 																	saveTouch={actions.recordTouch}
 																	today={currentDay}
@@ -1230,6 +1350,82 @@ export function PoolBoard({
 											</ToolbarButton>
 										)}
 									/>
+									{operate && actions.assignOwners && currentUserId && (
+										<Popover
+											className="w-52 p-2"
+											content={
+												<div className="flex flex-col gap-1">
+													<button
+														className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
+														disabled={bulkOwnerBusy}
+														onClick={() =>
+															void runBulkAssign(currentUserId, "批量认领跟进")
+														}
+														type="button"
+													>
+														<span>认领由我跟进</span>
+													</button>
+													{colleagueOwners.length > 0 && (
+														<>
+															<Divider className="my-0.5" />
+															<Text
+																className="px-2 py-0.5"
+																size="xs"
+																type="tertiary"
+															>
+																分配给同事
+															</Text>
+															{colleagueOwners.map((colleague) => (
+																<button
+																	className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
+																	disabled={bulkOwnerBusy}
+																	key={colleague.id}
+																	onClick={() =>
+																		void runBulkAssign(
+																			colleague.id,
+																			`分配给 ${colleague.name}`,
+																		)
+																	}
+																	type="button"
+																>
+																	<span className="truncate">
+																		{colleague.name}
+																	</span>
+																</button>
+															))}
+														</>
+													)}
+													<Divider className="my-0.5" />
+													<button
+														className="focus-ring flex w-full cursor-pointer items-center justify-between rounded-sm border-0 bg-transparent px-2 py-1.5 text-start text-fg-secondary text-xs transition-colors hover:bg-fill-tertiary disabled:opacity-50"
+														disabled={bulkOwnerBusy}
+														onClick={() =>
+															void runBulkAssign(null, "批量释放归属")
+														}
+														type="button"
+													>
+														<span>释放跟进归属</span>
+													</button>
+												</div>
+											}
+											onOpenChange={setBulkOwnerOpen}
+											open={bulkOwnerOpen}
+											placement="top"
+										>
+											<ToolbarButton
+												render={
+													<Button
+														icon={UserRoundIcon}
+														loading={bulkOwnerBusy}
+														size="small"
+														type="text"
+													/>
+												}
+											>
+												分配跟进
+											</ToolbarButton>
+										</Popover>
+									)}
 									{operate && (
 										<AddToPool
 											people={picked}

@@ -5,6 +5,7 @@ import { ListEditor } from "#/components/sourcing-list-actions";
 import { SourcingListCard } from "#/components/sourcing-list-card";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
+import { FilterPills } from "#/components/ui/filter-pills";
 import { SearchBar } from "#/components/ui/search-bar";
 import { Tabs } from "#/components/ui/tabs";
 import { localDate } from "#/lib/format";
@@ -31,10 +32,22 @@ function Lists() {
 	const router = useRouter();
 	const navigate = Route.useNavigate();
 	const [query, setQuery] = useState("");
-	const scoped = useMemo(
+	const [scope, setScope] = useState<"all" | "mine" | "shared">("all");
+	const byStatus = useMemo(
 		() => rows.filter((r) => r.status === status),
 		[rows, status],
 	);
+	const hasShared = useMemo(
+		() => byStatus.some((r) => r.visibility === "org"),
+		[byStatus],
+	);
+	const effectiveScope = hasShared ? scope : "all";
+	const scoped = useMemo(() => {
+		if (effectiveScope === "mine") return byStatus.filter((r) => r.isOwner);
+		if (effectiveScope === "shared")
+			return byStatus.filter((r) => r.visibility === "org");
+		return byStatus;
+	}, [byStatus, effectiveScope]);
 	const visible = useMemo(() => {
 		const needle = query.trim().toLowerCase();
 		if (!needle) return scoped;
@@ -48,6 +61,22 @@ function Lists() {
 		active: rows.filter((r) => r.status === "active").length,
 		archived: rows.filter((r) => r.status === "archived").length,
 	};
+	const scopeOptions = useMemo(
+		() => [
+			{ value: "all" as const, label: "全部", count: byStatus.length },
+			{
+				value: "mine" as const,
+				label: "我创建的",
+				count: byStatus.filter((r) => r.isOwner).length,
+			},
+			{
+				value: "shared" as const,
+				label: "团队共享",
+				count: byStatus.filter((r) => r.visibility === "org").length,
+			},
+		],
+		[byStatus],
+	);
 	return (
 		<AdminPage
 			right={
@@ -64,15 +93,25 @@ function Lists() {
 			<Tabs
 				activeKey={status}
 				extra={
-					scoped.length > 0 && (
-						<SearchBar
-							aria-label="筛选寻访清单"
-							expandable
-							onChange={setQuery}
-							onSearch={setQuery}
-							placeholder="搜索清单名称或说明"
-							value={query}
-						/>
+					byStatus.length > 0 && (
+						<div className="flex flex-wrap items-center gap-2">
+							{hasShared && (
+								<FilterPills
+									aria-label="清单来源"
+									onChange={setScope}
+									options={scopeOptions}
+									value={effectiveScope}
+								/>
+							)}
+							<SearchBar
+								aria-label="筛选寻访清单"
+								expandable
+								onChange={setQuery}
+								onSearch={setQuery}
+								placeholder="搜索清单名称或说明"
+								value={query}
+							/>
+						</div>
 					)
 				}
 				items={LIST_STATUSES.map((value) => ({
@@ -81,6 +120,7 @@ function Lists() {
 				}))}
 				onChange={(v) => {
 					setQuery("");
+					setScope("all");
 					void navigate({ search: v === "archived" ? { status: v } : {} });
 				}}
 				variant="square"

@@ -117,6 +117,7 @@ export function SourcingListsPage() {
 												stage: member.stage,
 												visibility: l.visibility,
 												isOwner: l.isOwner,
+												canRemove: l.canRemoveMembers,
 											})),
 										matches: [
 											{

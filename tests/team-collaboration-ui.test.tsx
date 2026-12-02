@@ -108,9 +108,32 @@ describe("PersonOwner 防撞单与归属状态", () => {
 		);
 		const nonAdminText = visibleText(nonAdminHtml);
 		assert.match(nonAdminText, /由 陈思琪 跟进/);
-		assert.match(nonAdminText, /避免重复触达/);
+		assert.match(nonAdminText, /近期活跃，避免重复触达/);
 		assert.match(nonAdminText, /接管/);
 		assert.doesNotMatch(nonAdminText, /转交|释放/);
+
+		const expiredHtml = renderToStaticMarkup(
+			<Routed url="/p/P1">
+				<PersonOwner
+					owner={{
+						id: "u-other",
+						name: "陈思琪",
+						assignedAt: "2026-10-01T00:00:00Z",
+						activeProtection: false,
+						canClaim: true,
+						canTransfer: false,
+						canRelease: false,
+					}}
+					personId="P1"
+					viewerId="u-1"
+				/>
+			</Routed>,
+		);
+		const expiredText = visibleText(expiredHtml);
+		assert.match(expiredText, /由 陈思琪 跟进/);
+		assert.match(expiredText, /已过保护期/);
+		assert.match(expiredText, /接管/);
+		assert.doesNotMatch(expiredText, /避免重复触达/);
 
 		const adminHtml = renderToStaticMarkup(
 			<Routed url="/p/P1">
@@ -246,6 +269,7 @@ describe("PersonLists 阶段徽章与共享微标", () => {
 								stage: "已推进",
 								visibility: "org",
 								isOwner: false,
+								canRemove: false,
 							},
 							{
 								id: "l-private",
@@ -253,6 +277,7 @@ describe("PersonLists 阶段徽章与共享微标", () => {
 								stage: "跟进中",
 								visibility: "private",
 								isOwner: true,
+								canRemove: true,
 							},
 						],
 						matches: [],
@@ -267,6 +292,8 @@ describe("PersonLists 阶段徽章与共享微标", () => {
 		assert.match(text, /共享/);
 		assert.match(text, /我的储备清单/);
 		assert.match(text, /跟进中/);
+		assert.match(html, /移出「我的储备清单」/);
+		assert.doesNotMatch(html, /移出「IBG 算法联合寻访」/);
 	});
 });
 
@@ -325,7 +352,7 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 					follow: "2026-12-10",
 					stage: "跟进中" as const,
 					note: "待终面",
-					updatedByName: "",
+					updatedByName: "林琳",
 					added: "2026-11-20",
 				},
 				{
@@ -373,6 +400,7 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 		assert.match(text, /跟进人/);
 		assert.match(text, /已推进/);
 		assert.match(text, /跟进中/);
+		assert.match(text, /由 林琳 更新/);
 		assert.doesNotMatch(html, /前往关联搜索|更多清单操作|编辑清单名称/);
 	});
 
@@ -444,13 +472,13 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 				<PoolBoard
 					actions={NOOP_POOL_ACTIONS}
 					board={{
-						owners: [],
+						owners: [{ id: "colleague-1", name: "陈思琪", count: 1 }],
 						summary: {
-							total: 0,
-							mine: 0,
-							unassigned: 0,
-							dueFollow: 0,
-							activeIntent: 0,
+							total: 3,
+							mine: 1,
+							unassigned: 1,
+							dueFollow: 1,
+							activeIntent: 2,
 						},
 						counts: { totalMembers: 3, dueFollow: 0, pendingImports: 0 },
 						pools: [
@@ -476,6 +504,10 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 		);
 		const text = visibleText(html);
 		assert.match(text, /全部跟进人/);
+		assert.match(text, /我负责的 1/);
+		assert.match(text, /未分配 1/);
+		assert.match(text, /待我跟进 1/);
+		assert.match(text, /活跃意向 2/);
 		assert.match(text, /我负责/);
 		assert.match(text, /陈思琪/);
 		assert.match(text, /未分配/);

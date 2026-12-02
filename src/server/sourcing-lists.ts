@@ -639,8 +639,14 @@ export async function personLists(user: string, person: string) {
 					stage: MemberStage;
 					visibility: ListVisibility;
 					isOwner: boolean;
+					canRemove: boolean;
 				}>(
-					'select l.id,l.name,m.stage,l.visibility,(l.owner_id=$2) as "isOwner" from sourcing_list l join sourcing_list_member m on m.list_id=l.id where m.person_id=$1 order by l.name,l.id',
+					`select l.id,l.name,m.stage,l.visibility,(l.owner_id=$2) as "isOwner",
+ (l.status='active' and (l.owner_id=$2 or viewer.role='admin')) is true as "canRemove"
+ from sourcing_list l
+ join sourcing_list_member m on m.list_id=l.id
+ join auth_user viewer on viewer.id=$2 and viewer.banned is not true
+ where m.person_id=$1 order by l.name,l.id`,
 					[person, user],
 				)
 			).rows,

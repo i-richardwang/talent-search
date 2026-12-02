@@ -131,6 +131,7 @@ export const SAMPLE_PERSON_LISTS: PersonListData = {
 			stage: "待评估",
 			visibility: "private",
 			isOwner: true,
+			canRemove: true,
 		},
 	],
 	matches: [

@@ -14,6 +14,7 @@ import {
 	loadPoolBoard,
 	poolOrganizations,
 	recordTouch,
+	setPersonOwner,
 	submitDecision,
 } from "#/server/talent-functions";
 import { useListPending } from "../-components/admin-page";
@@ -78,6 +79,15 @@ function Page() {
 			refreshAfterWrite();
 		},
 		orgs: () => poolOrganizations(),
+		assignOwners: async (people, toUserId) => {
+			const res = await setPersonOwner({
+				data: { action: "assign", people, toUserId },
+			});
+			refreshAfterWrite();
+			return "updated" in res && typeof res.updated === "number"
+				? { updated: res.updated, skipped: res.skipped }
+				: { updated: people.length, skipped: 0 };
+		},
 		refresh,
 	};
 	return (

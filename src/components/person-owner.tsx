@@ -100,11 +100,11 @@ export function PersonOwner({
 	}
 
 	function handleClaim() {
-		if (isOther && owner.activeProtection && !owner.canTransfer) {
+		if (isOther && owner.activeProtection) {
 			confirmModal({
 				title: `接管「${owner.name}」的跟进归属？`,
 				content:
-					"接管后该候选人将由你负责跟进，请确认已与原跟进同事沟通，避免重复触达。",
+					"该候选人正处于近期跟进保护期内，接管后将由你负责跟进，请确认已与原跟进同事沟通，避免重复触达。",
 				okText: "确认接管",
 				onOk: async () => {
 					await runMutation(
@@ -115,7 +115,10 @@ export function PersonOwner({
 			});
 			return;
 		}
-		void runMutation({ action: "claim", personId }, "已认领跟进");
+		void runMutation(
+			{ action: "claim", personId },
+			isOther ? "已接管跟进归属" : "已认领跟进",
+		);
 	}
 
 	function handleRelease() {
@@ -220,13 +223,21 @@ export function PersonOwner({
 					<Tag color="info" size="small" variant="filled">
 						由我跟进
 					</Tag>
-				) : (
+				) : owner.activeProtection ? (
 					<>
 						<Tag color="warning" size="small" variant="filled">
 							<Icon icon={TriangleAlertIcon} size={12} />
 							<span>由 {owner.name} 跟进</span>
 						</Tag>
-						<span className="text-fg-secondary">避免重复触达</span>
+						<span className="text-fg-secondary">近期活跃，避免重复触达</span>
+					</>
+				) : (
+					<>
+						<Tag size="small" variant="filled">
+							<Icon icon={UserRoundIcon} size={12} />
+							<span>由 {owner.name} 跟进</span>
+						</Tag>
+						<span className="text-fg-tertiary">已过保护期</span>
 					</>
 				)}
 			</div>

@@ -56,30 +56,32 @@ export function PersonLists({
 									</Tag>
 								)}
 							</div>
-							<ActionIcon
-								icon={XIcon}
-								onClick={() =>
-									confirmModal({
-										title: `移出「${m.name}」？`,
-										content: "此人在该清单中的个人备注也会删除。",
-										okText: "移出",
-										onOk: async () => {
-											if (
-												await applyList({
-													action: "remove",
-													list: m.id,
-													person,
-												})
-											) {
-												if (m.id === currentListId) await onRemoveCurrent?.();
-												await router.invalidate();
-											}
-										},
-									})
-								}
-								size="small"
-								title={`移出「${m.name}」`}
-							/>
+							{m.canRemove && (
+								<ActionIcon
+									icon={XIcon}
+									onClick={() =>
+										confirmModal({
+											title: `移出「${m.name}」？`,
+											content: "此人在该清单中的个人备注也会删除。",
+											okText: "移出",
+											onOk: async () => {
+												if (
+													await applyList({
+														action: "remove",
+														list: m.id,
+														person,
+													})
+												) {
+													if (m.id === currentListId) await onRemoveCurrent?.();
+													await router.invalidate();
+												}
+											},
+										})
+									}
+									size="small"
+									title={`移出「${m.name}」`}
+								/>
+							)}
 						</div>
 					))}
 				</div>

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { touchIntentColor } from "#/components/person-touches";
+import { usePoolPermissions } from "#/components/pool-permissions";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
 import {
@@ -119,12 +120,14 @@ export function ResultList({
 	const evidenced = claims.length > 0;
 	// 必须的条件名单上人人都命中，几条里命中几条只在有加分条件时因人而异
 	const graded = claims.some((claim) => claim.mode === "boost");
+	const { viewerId } = usePoolPermissions();
 	const rows = picks.rows.map(({ person: e, lines }) => {
 		const current = e.personId === personId;
+		const isExternal = e.talentType === "外部候选人";
 		const hasIntentTag =
-			e.talentType === "外部候选人" &&
-			Boolean(e.touchIntent) &&
-			e.touchIntent !== "未触达";
+			isExternal && Boolean(e.touchIntent) && e.touchIntent !== "未触达";
+		const hasOwnerTag = isExternal && Boolean(e.ownerId && e.ownerName);
+		const ownedByMe = Boolean(viewerId && e.ownerId === viewerId);
 		const meta = hasIntentTag
 			? dots(
 					e.talentType,
@@ -184,8 +187,18 @@ export function ResultList({
 							{e.touchIntent}
 						</Tag>
 					)}
+					{hasOwnerTag && (
+						<Tag
+							className="shrink-0"
+							color={ownedByMe ? "info" : "warning"}
+							size="small"
+							variant="filled"
+						>
+							{ownedByMe ? "我负责" : `由 ${e.ownerName} 跟进`}
+						</Tag>
+					)}
 					<Text className="min-w-0" ellipsis size="xs" type="secondary">
-						{dots(meta, e.ownerName && `跟进人 ${e.ownerName}`)}
+						{meta}
 					</Text>
 				</div>
 				{evidenced && <ClaimRow lines={lines} />}

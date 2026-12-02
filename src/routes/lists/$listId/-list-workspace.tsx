@@ -173,6 +173,7 @@ function MemberStatus({
 			nextFollowUpAt={member.follow}
 			onOpenFullTouch={onOpenFullTouch}
 			onSaved={onSaved}
+			owner={{ id: member.ownerId, name: member.ownerName }}
 			personId={member.personId}
 			today={today}
 		/>
@@ -977,6 +978,11 @@ export function ListWorkspace({
 										{p.note && (
 											<p className="line-clamp-2 text-fg-tertiary text-xs leading-relaxed">
 												{p.note}
+												{p.updatedByName && (
+													<span className="ms-1 text-fg-quaternary">
+														· {p.updatedByName}
+													</span>
+												)}
 											</p>
 										)}
 										<div className="flex items-center justify-between gap-2 pt-0.5">
@@ -1132,25 +1138,32 @@ export function ListWorkspace({
 													: undefined
 											}
 										>
-											<MemberNote
-												disabled={!canEditMembers}
-												note={p.note}
-												save={async (note) => {
-													if (
-														await applyList({
-															action: "note",
-															list: list.id,
-															person: p.personId,
-															note,
-														})
-													) {
-														await refresh();
-														toast.success("已保存个人备注");
-														return true;
-													}
-													return false;
-												}}
-											/>
+											<div className="flex flex-col gap-0.5">
+												<MemberNote
+													disabled={!canEditMembers}
+													note={p.note}
+													save={async (note) => {
+														if (
+															await applyList({
+																action: "note",
+																list: list.id,
+																person: p.personId,
+																note,
+															})
+														) {
+															await refresh();
+															toast.success("已保存个人备注");
+															return true;
+														}
+														return false;
+													}}
+												/>
+												{p.updatedByName && (
+													<Text size="xs" type="tertiary">
+														由 {p.updatedByName} 更新
+													</Text>
+												)}
+											</div>
 										</TableCell>
 										<TableCell
 											cellLabel="加入日期"
