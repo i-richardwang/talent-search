@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import readExcelFile from "read-excel-file/node";
+import { roleLine } from "#/lib/person-status";
 import { account, ORG, seed, setup } from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
@@ -10,8 +11,7 @@ const { pool } = await import("#/db");
 const { withReadSnapshot } = await import("#/db/snapshot");
 const { exportWorkbook } = await import("#/lib/export");
 const { DEFAULT_POOL_ID } = await import("#/lib/talent-pool");
-const { personData, personDetail, peoplePage } = await import("#/server/data");
-const { deriveStandard } = await import("#/corpus/derive-standard");
+const { personDetail, peoplePage } = await import("#/server/data");
 const { search } = await import("#/search/search");
 const { changePersonOwner, ownerCandidatesFor, poolAssigneesFor } =
 	await import("#/server/person-owners");
@@ -216,7 +216,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 
 	// 初始状态：未认领
-	const beforeOpA = await personData({ account: opA }, "EXT-TECH-1");
+	const beforeOpA = await personDetail({ account: opA }, "EXT-TECH-1");
 	assert.deepEqual(beforeOpA?.owner, {
 		id: null,
 		name: "",
@@ -234,7 +234,10 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		canTransfer: true,
 		canRelease: false,
 	});
-	const beforeReader = await personData({ account: readerOnly }, "EXT-TECH-1");
+	const beforeReader = await personDetail(
+		{ account: readerOnly },
+		"EXT-TECH-1",
+	);
 	assert.deepEqual(beforeReader?.owner, {
 		id: null,
 		name: "",
@@ -247,11 +250,11 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	// 首次联系自动认领
 	await addTouch(opA, "EXT-TECH-1", {
 		touched: "2026-11-20",
-		intent: "推进中",
+		intent: "流程中",
 		nextFollowUp: "2026-12-01",
 		notes: "初次电话沟通意向良好",
 	});
-	const afterFirstTouch = await personData({ account: opA }, "EXT-TECH-1");
+	const afterFirstTouch = await personDetail({ account: opA }, "EXT-TECH-1");
 	assert.deepEqual(afterFirstTouch?.owner, {
 		id: opA,
 		name: "招聘顾问A",
@@ -400,22 +403,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		page: 1,
 		today: "2026-12-02",
 	});
-	// 人才池只回答池里有谁：没有个人待办计数，也没有概览胶囊的汇总
-	assert.deepEqual(Object.keys(techScope).sort(), [
-		"counts",
-		"list",
-		"owners",
-		"pools",
-		"q",
-		"selected",
-	]);
-	assert.deepEqual(Object.keys(techScope.counts).sort(), [
-		"pendingImports",
-		"totalMembers",
-	]);
-	assert.deepEqual(techScope.owners, [
-		{ id: opB, name: "招聘顾问B", count: 1 },
-	]);
+	assert.deepEqual(techScope.owners, [{ id: opB, name: "招聘顾问B" }]);
 	// 管理员也只能把目标人可联系的候选人分配给他。
 	assert.deepEqual(
 		await changePersonOwner(admin, {
@@ -528,7 +516,10 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		/无权查看/,
 	);
 	// salesOp 看到 HYBRID-SALES 是员工，名片与详情均清空跟进人
-	const hybridForSales = await personData({ account: salesOp }, "HYBRID-SALES");
+	const hybridForSales = await personDetail(
+		{ account: salesOp },
+		"HYBRID-SALES",
+	);
 	assert.equal(hybridForSales?.person.talentType, "在职员工");
 	assert.deepEqual(hybridForSales?.owner, {
 		id: null,
@@ -538,6 +529,36 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		canTransfer: false,
 		canRelease: false,
 	});
+
+	// 入池后入职的人：看得到他雇佣关系的账号在池名单上读到现任的部门、岗位、职级，名字下面那一行
+	// 和详情一样；按现任的部门、岗位找得到，按入职前的外部公司找不到
+	await pool.query(
+		"update employment set cur_dept='销售一部', cur_title='销售主管' where person_id='HYBRID-SALES'",
+	);
+	async function salesPool(q: string) {
+		const board = await poolBoard(salesOp, {
+			tab: "members",
+			page: 1,
+			q,
+		});
+		assert.ok(board.list.tab === "members");
+		return board.list.table.rows;
+	}
+	const [hybridRow] = await salesPool("销售主管");
+	assert.ok(hybridRow);
+	assert.deepEqual(
+		[hybridRow.personId, hybridRow.talentType, roleLine(hybridRow)],
+		["HYBRID-SALES", "在职员工", "销售一部 · 销售主管 · P6"],
+	);
+	assert.equal(hybridRow.recentCompany, "合成外企");
+	assert.deepEqual(
+		(await salesPool("销售一部")).map((r) => r.personId),
+		["HYBRID-SALES"],
+	);
+	assert.deepEqual(
+		(await salesPool("合成外企")).map((r) => r.personId),
+		["EXT-PUB-1"],
+	);
 
 	// RLS 隔离：COE 与跨组织账号无法通过 person_owner 直接读取
 	const coeOwners = await withReadSnapshot({ account: coe }, (c) =>
@@ -551,13 +572,18 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 
 	// 池成员列表返回 ownerId / ownerName 且支持按负责人筛选
 	const minePool = await poolBoard(opA, {
-		all: true,
 		owner: "mine",
 		tab: "members",
 		page: 1,
 		today: "2026-12-02",
 	});
+	assert.equal(minePool.selected, null);
 	assert.equal(minePool.list.tab, "members");
+	assert.equal(
+		(await poolBoard(opA, { pool: "missing-pool", tab: "members", page: 1 }))
+			.selected,
+		null,
+	);
 	assert.deepEqual(
 		minePool.list.table.rows.map((r) => [
 			r.personId,
@@ -578,7 +604,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal(assigneeIds.has(readerOnly), false);
 	assert.equal(assigneeIds.has(coe), false);
 	const unassignedPool = await poolBoard(opA, {
-		all: true,
 		owner: "unassigned",
 		tab: "members",
 		page: 1,
@@ -589,7 +614,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		["EXT-PUB-1"],
 	);
 	const bySpecificOwner = await poolBoard(opB, {
-		all: true,
 		owner: opA,
 		tab: "members",
 		page: 1,
@@ -599,17 +623,13 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		bySpecificOwner.list.table.rows.map((r) => r.personId),
 		["EXT-TECH-1"],
 	);
-	assert.deepEqual(minePool.owners, [{ id: opA, name: "招聘顾问A", count: 1 }]);
-	// 首页待跟进与「我的跟进」的待我跟进同一口径，人数和列出的人一致
+	assert.deepEqual(minePool.owners, [{ id: opA, name: "招聘顾问A" }]);
+	// 首页待跟进与「我的跟进」的待跟进同一口径，人数和列出的人一致
 	async function expectDue(id: string, n: number) {
 		const b = await followUps(id, { today: "2026-12-02", page: 1 });
 		assert.deepEqual(
-			[
-				b.table.total,
-				b.counts.due,
-				(await poolTodos(id, "2026-12-02"))?.follow,
-			],
-			[n, n, n],
+			[b.table.total, (await poolTodos(id, "2026-12-02"))?.follow],
+			[n, n],
 		);
 	}
 	await expectDue(opA, 1);
@@ -621,7 +641,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		toUserId: techOp,
 	});
 	const techOwned = await poolBoard(techOp, {
-		all: true,
 		owner: "mine",
 		tab: "members",
 		page: 1,
@@ -632,7 +651,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		"HYBRID-SALES",
 	]);
 	const opAOwned = await poolBoard(opA, {
-		all: true,
 		owner: "mine",
 		tab: "members",
 		page: 1,
@@ -652,13 +670,13 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		personId: "EXT-TECH-1",
 	});
 	assert.equal(
-		(await personData({ account: techOp }, "EXT-TECH-1"))?.owner.id,
+		(await personDetail({ account: techOp }, "EXT-TECH-1"))?.owner.id,
 		null,
 	);
 	await expectDue(opB, 1);
 	await changePersonOwner(opB, { action: "claim", personId: "EXT-TECH-1" });
 	assert.equal(
-		(await personData({ account: opB }, "EXT-TECH-1"))?.owner.id,
+		(await personDetail({ account: opB }, "EXT-TECH-1"))?.owner.id,
 		opB,
 	);
 
@@ -762,33 +780,36 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal(sharedAdded, 3);
 
 	// 创建人视角：可见自身私有搜索链与完整成员
-	const creatorLists = await listLists(techOp, "2026-12-02");
+	const creatorLists = await listLists(techOp);
 	const creatorShared = creatorLists.find((l) => l.id === sharedList);
 	assert.ok(creatorShared);
 	assert.equal(creatorShared.isOwner, true);
 	assert.equal(creatorShared.visibility, "org");
 	assert.equal(creatorShared.orgPath, TECH_ORG);
-	assert.equal(creatorShared.ownerName, "研发HRBP");
 	assert.equal(creatorShared.root, privateRoot);
 	assert.equal(creatorShared.turn, privateRoot);
 	assert.equal(creatorShared.title, "寻找研发部核心架构师");
-	assert.equal(creatorShared.members, 3);
+	assert.equal(
+		(await listBoard(techOp, sharedList, { q: "" }, 1))?.list.members,
+		3,
+	);
 
 	// 上级账号 opA：可见共享清单，但绝不泄露创建人的私有搜索链
-	const opALists = await listLists(opA, "2026-12-02");
+	const opALists = await listLists(opA);
 	const opAShared = opALists.find((l) => l.id === sharedList);
 	assert.ok(opAShared);
 	assert.equal(opAShared.isOwner, false);
 	assert.equal(opAShared.visibility, "org");
 	assert.equal(opAShared.orgPath, TECH_ORG);
-	assert.equal(opAShared.ownerName, "研发HRBP");
 	assert.equal(opAShared.root, null);
-	assert.deepEqual(opAShared.criteriaLabels, ["高职级"]);
 	assert.ok(!("spec" in opAShared));
 	assert.equal(opAShared.turn, null);
-	assert.equal(opAShared.title, "");
-	assert.equal(opAShared.members, 3);
-	assert.equal((await homeLists(opA, "2026-12-02"))[0]?.id, sharedList);
+	assert.equal(opAShared.title, "高职级");
+	assert.equal(
+		(await listBoard(opA, sharedList, { q: "" }, 1))?.list.members,
+		3,
+	);
+	assert.equal((await homeLists(opA))[0]?.id, sharedList);
 	assert.deepEqual(await linkedLists(opA, privateRoot), []);
 
 	// 跨组织账号 salesOp 不可见该共享清单
@@ -896,14 +917,14 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		action: "stage",
 		list: sharedList,
 		person: "EMP-TECH-1",
-		stage: "已推进",
+		stage: "已推荐",
 	});
 	// 协作者 opA 可以推进外部候选人阶段、写备注、加入可见成员
 	await changeList(opA, {
 		action: "stage",
 		list: sharedList,
 		person: "EXT-TECH-1",
-		stage: "已推进",
+		stage: "已推荐",
 	});
 	await changeList(opA, {
 		action: "stage",
@@ -945,7 +966,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	// 协作者 personLists 展示共享清单成员归属，但绝不泄露创建人私有搜索链匹配
 	const creatorPersonLists = await personLists(techOp, "EMP-TECH-1");
 	assert.equal(creatorPersonLists.members.length, 1);
-	assert.equal(creatorPersonLists.members[0]?.stage, "已推进");
+	assert.equal(creatorPersonLists.members[0]?.stage, "已推荐");
 	assert.equal(creatorPersonLists.members[0]?.canRemove, true);
 	assert.equal(creatorPersonLists.matches.length, 1);
 
@@ -953,10 +974,10 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal(collabPersonLists.members.length, 1);
 	assert.equal(collabPersonLists.members[0]?.canRemove, false);
 	assert.equal(collabPersonLists.members[0]?.visibility, "org");
-	assert.equal(collabPersonLists.members[0]?.stage, "已推进");
+	assert.equal(collabPersonLists.members[0]?.stage, "已推荐");
 	assert.deepEqual(collabPersonLists.matches, []);
 
-	// 校验阶段统计与按阶段筛选
+	// 最近修改人、按跟进人和按阶段筛选
 	const opABoard = await listBoard(
 		opA,
 		sharedList,
@@ -972,11 +993,12 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		opABoard.table.rows.find((r) => r.personId === "EMP-TECH-1")?.updatedByName,
 		"内部COE",
 	);
-	assert.equal(opABoard.list.pending, 0);
-	assert.equal(opABoard.list.inProgress, 1);
-	assert.equal(opABoard.list.advanced, 2);
-	assert.equal(opABoard.list.dueFollow, 1); // EXT-TECH-1 follow <= 2026-12-02
-	assert.deepEqual(opABoard.owners, [{ id: opB, name: "招聘顾问B", count: 1 }]);
+	assert.deepEqual(opABoard.table.rows.map((r) => r.stage).sort(), [
+		"已推荐",
+		"已推荐",
+		"跟进中",
+	]);
+	assert.deepEqual(opABoard.owners, [{ id: opB, name: "招聘顾问B" }]);
 	const ownedByOpB = await listBoard(
 		opA,
 		sharedList,
@@ -997,20 +1019,20 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		unassignedInList?.table.rows.map((r) => r.personId),
 		["EXT-PUB-1"],
 	);
-	const interviewOnly = await listBoard(
+	const recommended = await listBoard(
 		opA,
 		sharedList,
-		{ q: "", stage: "已推进" },
+		{ q: "", stage: "已推荐" },
 		1,
 	);
 	assert.deepEqual(
-		interviewOnly?.table.rows
+		recommended?.table.rows
 			.filter((r) => r.talentType === "外部候选人")
 			.map((r) => [r.personId, r.stage, r.ownerId, r.ownerName]),
-		[["EXT-TECH-1", "已推进", opB, "招聘顾问B"]],
+		[["EXT-TECH-1", "已推荐", opB, "招聘顾问B"]],
 	);
 
-	// 清单导出包含「推进阶段」和「跟进人」列
+	// 清单导出包含「阶段」和「跟进人」列
 	const exportRows = await listExportRows(opA, sharedList, { q: "" });
 	assert.equal(exportRows.length, 3);
 	const wb = await exportWorkbook(
@@ -1020,10 +1042,10 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 	const sheets = await readExcelFile(Buffer.from(await wb.arrayBuffer()));
 	const header = sheets[0]?.data[0] ?? [];
-	assert.ok(header.includes("推进阶段"));
+	assert.ok(header.includes("阶段"));
 	assert.ok(header.includes("跟进人"));
 	const extTechRow = sheets[0]?.data.find((row) => row[2] === "外部研发一");
-	assert.equal(extTechRow?.[header.indexOf("推进阶段")], "已推进");
+	assert.equal(extTechRow?.[header.indexOf("阶段")], "已推荐");
 	assert.equal(extTechRow?.[header.indexOf("跟进人")], "招聘顾问B");
 
 	// 创建人编辑标题时不传 visibility/orgPath，保持原共享设置不变
@@ -1050,7 +1072,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			action: "stage",
 			list: sharedList,
 			person: "EXT-TECH-1",
-			stage: "已推进",
+			stage: "已推荐",
 		}),
 		/请先恢复清单/,
 	);
@@ -1060,43 +1082,16 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		status: "active",
 	});
 
-	const { version } = await deriveStandard(pool);
-	await pool.query(
-		"update experience set derived_identity=$1 where person_id in ('EMP-TECH-1','EXT-TECH-1')",
-		[version],
+	// 人员总库只列账号看得到的人：内外都看的账号看得到外部候选人，纯内部的账号看不到
+	const opPeople = await peoplePage({ account: opA }, "", 1);
+	assert.equal(opPeople.total, 5);
+	assert.equal(
+		opPeople.rows.filter((row) => row.talentType === "外部候选人").length,
+		2,
 	);
-	// 业务覆盖人人可见；解析进度只在管理员读取时给出，范围同样按账号可见的经历
-	const coverage = {
-		totalPeople: 5,
-		employees: 3,
-		externalPeople: 2,
-		byRecruitment: { 猎头推荐: 1, 未标注: 1 },
-		withInterviews: 2,
-		withEvaluations: 1,
-		missingEvaluations: 1,
-	};
-	assert.deepEqual((await peoplePage({ account: opA }, "", 1)).overview, {
-		...coverage,
-		parsing: null,
-	});
-	assert.deepEqual((await peoplePage({ account: opA }, "", 1, true)).overview, {
-		...coverage,
-		parsing: { total: 6, parsed: 2, pending: 4 },
-	});
-	assert.deepEqual((await peoplePage({ account: coe }, "", 1)).overview, {
-		totalPeople: 3,
-		employees: 3,
-		externalPeople: 0,
-		byRecruitment: {},
-		withInterviews: 0,
-		withEvaluations: 0,
-		missingEvaluations: 0,
-		parsing: null,
-	});
-	assert.deepEqual(
-		(await peoplePage({ account: coe }, "", 1, true)).overview.parsing,
-		{ total: 3, parsed: 1, pending: 2 },
-	);
+	const coePeople = await peoplePage({ account: coe }, "", 1);
+	assert.equal(coePeople.total, 3);
+	assert.ok(coePeople.rows.every((row) => row.talentType === "在职员工"));
 	const { list: own } = await changeList(opA, {
 		action: "create",
 		name: "本人短名单",
@@ -1111,10 +1106,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		note: "更新评审",
 	});
 	assert.equal((await homeLists(opA))[0]?.id, own);
-	assert.deepEqual(
-		(await listLists(opA)).find((l) => l.id === own)?.criteriaLabels,
-		[],
-	);
+	assert.equal((await listLists(opA)).find((l) => l.id === own)?.title, "");
 	await pool.query(
 		`with people as (
   insert into person(person_id,name) select 'BOARD-'||i,'合成成员'||i from generate_series(1,201) i returning person_id
@@ -1180,7 +1172,7 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 		nextFollowUp: "2026-12-20",
 		notes: "",
 	});
-	// 释放归属后，最近一条记录的作者仍承接到期的待办，但不算「我负责的」
+	// 释放归属后，最近一条记录的作者仍承接到期的待办，但不在「全部」里
 	await addTouch(opX, "FU-AUTHOR", {
 		touched: "2026-11-30",
 		nextFollowUp: day,
@@ -1198,8 +1190,9 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 		await assert.rejects(followUps(denied, { page: 1 }), /维护权限/);
 
 	const due = await followUps(opX, { today: day, page: 1 });
-	assert.deepEqual(due.counts, { due: 2, owned: 3 });
-	assert.equal((await poolTodos(opX, day))?.follow, due.counts.due);
+	assert.equal(due.table.total, 2);
+	assert.equal(due.owns, true);
+	assert.equal((await poolTodos(opX, day))?.follow, due.table.total);
 	assert.deepEqual(
 		due.table.rows.map((r) => [r.personId, r.nextFollowUpAt]),
 		[
@@ -1208,10 +1201,8 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 		],
 	);
 	assert.equal(due.table.rows[0]?.latestNotes, "约了周三电话");
-	assert.deepEqual((await followUps(opY, { today: day, page: 1 })).counts, {
-		due: 1,
-		owned: 1,
-	});
+	const opYDue = await followUps(opY, { today: day, page: 1 });
+	assert.deepEqual([opYDue.table.total, opYDue.owns], [1, true]);
 
 	const owned = await followUps(opX, { view: "owned", today: day, page: 1 });
 	assert.deepEqual(
@@ -1230,7 +1221,7 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 		["FU-LATER", "FU-DUE", "FU-QUIET"],
 	);
 
-	// 搜索、求职意向在两个视图都可用；跟进日期只在「我负责的」生效
+	// 搜索、求职意向在两个视图都可用；下次跟进只在「全部」生效
 	const ids = async (
 		query: Omit<Parameters<typeof followUps>[1], "page" | "today">,
 	) =>

@@ -1,10 +1,11 @@
+import { EVIDENCE_FILL } from "#/components/evidence-dot";
 import { duration, period } from "#/lib/format";
 import { cn } from "#/lib/utils";
 import { placeOf } from "#/search/result";
 
 /**
  * 职业轨迹条：一个人的经历段按真实年份排成一条带子。有证据的段占满一条轨、和证据行的
- * 点同色（`bg-fg-tertiary`），没有的是轨中间一道细条；入职日画一根竖线。
+ * 点同色（`EVIDENCE_FILL`），没有的是轨中间一道细条；入职日画一根竖线。
  */
 
 interface CareerSpan {
@@ -66,7 +67,7 @@ export function CareerBar({
 	hireDate,
 }: {
 	rows: readonly CareerSpan[];
-	/** 算数的经历段（`claim-lines.ts` 的 `countedOf`）；无检索语境时传空集合。 */
+	/** 算数的经历段（`claim-lines.ts` 的 `countedOf`）；不是从搜索打开时是空集合。 */
 	counted: ReadonlySet<number>;
 	hireDate: string | null;
 }) {
@@ -109,7 +110,7 @@ export function CareerBar({
 							aria-label={`${placeOf(x)} ${x.title}，${period(x.startDate, x.endDate)}，${duration(x.months)}${hit ? "，与本次条件相关" : ""}`}
 							className={cn(
 								"absolute rounded-xs after:absolute after:-inset-x-1 after:-inset-y-4 after:content-['']",
-								hit ? "bg-fg-tertiary" : "bg-fill",
+								hit ? EVIDENCE_FILL : "bg-fill",
 							)}
 							key={x.id}
 							onClick={() =>

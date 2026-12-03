@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Block } from "#/components/ui/block";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { listQueryText, pageParam } from "#/lib/paging";
+import { cn } from "#/lib/utils";
 import { PageHeader } from "./page-header";
 
 type AdminListPath =
@@ -13,31 +14,50 @@ type AdminListPath =
 	| "/audit"
 	| "/accounts";
 
-/** 管理与工作区列表页共用的壳：页头支持左/右动作槽位，正文居中限宽单列滚动。 */
+/**
+ * 管理与工作区列表页共用的壳：页头写标题，`right` 放这一页的动作；正文单列滚动。管理页居中限宽；
+ * 人员名单给 `fill`，铺满这一栏。
+ */
 export function AdminPage({
 	title,
-	leadingAction,
 	right,
+	fill = false,
 	children,
 }: {
 	title: ReactNode;
-	leadingAction?: ReactNode;
 	right?: ReactNode;
+	fill?: boolean;
 	children: ReactNode;
 }) {
 	return (
 		<>
-			<PageHeader leadingAction={leadingAction} right={right} title={title} />
-			<ScrollArea className="min-h-0 flex-1">
-				<main
-					className="mx-auto flex w-full max-w-admin flex-col gap-6 px-6 pt-6 pb-32"
-					id="main"
-					tabIndex={-1}
-				>
-					{children}
-				</main>
-			</ScrollArea>
+			<PageHeader right={right} title={title} />
+			<AdminBody fill={fill}>{children}</AdminBody>
 		</>
+	);
+}
+
+/** `AdminPage` 的正文，页头由页面自己画时单独用它。 */
+export function AdminBody({
+	fill = false,
+	children,
+}: {
+	fill?: boolean;
+	children: ReactNode;
+}) {
+	return (
+		<ScrollArea className="min-h-0 flex-1">
+			<main
+				className={cn(
+					"mx-auto flex w-full flex-col gap-6 px-6 pt-6 pb-32",
+					!fill && "max-w-admin",
+				)}
+				id="main"
+				tabIndex={-1}
+			>
+				{children}
+			</main>
+		</ScrollArea>
 	);
 }
 
@@ -66,7 +86,7 @@ export function useListPending(path: AdminListPath) {
 	return useRouterState({ select: (state) => isListPending(path, state) });
 }
 
-/** 共用列表外框与等待提示。行和分页各自在保留内容的同时暂停操作，空态在 200ms 后轻度调暗。 */
+/** 共用列表外框与等待提示。行和分页各自在保留内容的同时暂停操作。 */
 export function ListSurface({
 	busy = false,
 	children,
@@ -77,7 +97,7 @@ export function ListSurface({
 	return (
 		<Block
 			aria-busy={busy || undefined}
-			className="min-w-0 overflow-hidden [&>.ui-empty]:transition-opacity [&>.ui-empty]:duration-150 aria-busy:[&>.ui-empty]:opacity-60 aria-busy:[&>.ui-empty]:delay-200"
+			className="min-w-0 overflow-hidden"
 			variant="outlined"
 		>
 			{children}

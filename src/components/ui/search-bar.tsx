@@ -1,14 +1,13 @@
 import { LoaderCircleIcon, SearchIcon, XIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "#/lib/utils";
 import { ActionIcon } from "./action-icon";
-import { Hotkey, matchesHotkey } from "./hotkey";
 import { Icon } from "./icon";
-import { Input, type InputSize } from "./input";
+import { Input } from "./input";
 
 /*
  * 回车就搜，没有「搜索」按钮；清空同时搜一次空词。
- * expandable 模式默认收起为搜索图标，点开或按可选快捷键展开。
+ * expandable 模式默认收起为搜索图标，点开展开，失焦且没有字时收回。
  */
 
 export function SearchBar({
@@ -20,9 +19,7 @@ export function SearchBar({
 	className,
 	disabled,
 	loading,
-	size = "middle",
 	expandable = false,
-	hotkey,
 }: {
 	value: string;
 	onChange: (value: string) => void;
@@ -32,11 +29,8 @@ export function SearchBar({
 	className?: string;
 	disabled?: boolean;
 	loading?: boolean;
-	size?: InputSize;
-	/** 紧凑工具栏中默认收起为放大镜图标，点击平滑展开。 */
+	/** 紧凑工具栏中默认收起为放大镜图标，点击展开。 */
 	expandable?: boolean;
-	/** 可选的聚焦快捷键（不传时不抢占全局 ⌘K 命令面板）。 */
-	hotkey?: string;
 }) {
 	const root = useRef<HTMLElement>(null);
 	const [expanded, setExpanded] = useState(false);
@@ -47,19 +41,6 @@ export function SearchBar({
 			root.current?.querySelector("input")?.focus();
 		});
 	}
-
-	const onKey = useEffectEvent((event: KeyboardEvent) => {
-		if (!hotkey || !matchesHotkey(event, hotkey)) return;
-		event.preventDefault();
-		if (expandable) setExpanded(true);
-		focusInput();
-	});
-
-	useEffect(() => {
-		if (disabled || !hotkey) return;
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [disabled, hotkey]);
 
 	if (expandable && !open) {
 		return (
@@ -74,7 +55,6 @@ export function SearchBar({
 				}}
 				size="small"
 				title={placeholder}
-				tooltipProps={hotkey ? { hotkey } : undefined}
 			/>
 		);
 	}
@@ -126,7 +106,7 @@ export function SearchBar({
 							)}
 						</span>
 					}
-					size={expandable ? "small" : size}
+					size={expandable ? "small" : "middle"}
 					suffix={
 						value && !disabled ? (
 							<ActionIcon
@@ -138,12 +118,6 @@ export function SearchBar({
 									if (expandable) setExpanded(false);
 								}}
 								size="small"
-							/>
-						) : !disabled && !expandable && hotkey ? (
-							<Hotkey
-								className="ui-search-bar-short-key"
-								compact
-								keys={hotkey}
 							/>
 						) : undefined
 					}

@@ -51,15 +51,13 @@ export type TermEntry = {
 	parent: string | null;
 	/** 此刻有人写的其他写法 */
 	aliases: string[];
-	/** 属于它、此刻有人写的标准词有几项；没有就是 0 */
-	children: number;
 	/** 写了这个词、它的其他写法或它任一项细分的人数，和筛选栏计数方法一致 */
 	people: number;
 	/** 这一项有词在队列里等着判 */
 	pending: boolean;
 };
 
-export type TermDetail = Omit<TermEntry, "parent" | "children"> & {
+export type TermDetail = Omit<TermEntry, "parent"> & {
 	/** 判定方认定它不是一项能力：它不在筛选栏和候选词里，没有归属、细分和其他写法 */
 	excluded: boolean;
 	/** 更宽的词，连它那一层的人数；没有就是 null */
@@ -92,9 +90,8 @@ export function listTerms(
 		);
 		const total = found.rows[0]?.n ?? 0;
 		const at = pageAt(total, page);
-		const { rows } =
-			await store.execute<TermEntry>(sql`${MATCHED}, ${NARROWER}, ${QUEUED},
-			/* 先定这一页是哪几项，其他写法、细分和判定只给这几项算 */
+		const { rows } = await store.execute<TermEntry>(sql`${MATCHED}, ${QUEUED},
+			/* 先定这一页是哪几项，其他写法和判定只给这几项算 */
 			shown as (
 				select * from matched order by people desc, word
 				limit ${at.limit} offset ${at.offset})
@@ -102,14 +99,10 @@ export function listTerms(
 				s.word as canonical,
 				s.parent,
 				coalesce(a.aliases, '{}') as aliases,
-				coalesce(c.children, 0) as children,
 				s.people,
 				s.word in (select head from queued) as pending
 			from shown s
 			left join (${aliasesOf(sql`select word from shown`)}) a on a.head = s.word
-			left join (
-				select head, count(*)::int as children from narrower
-				where head in (select word from shown) group by head) c on c.head = s.word
 			order by s.people desc, s.word`);
 		return tablePage(rows, total, at);
 	});

@@ -181,6 +181,15 @@
 	}
 }
 
+.ui-button-variant-text.ui-button-variant-text-secondary {
+	color: var(--color-fg-secondary);
+
+	&:hover:not(:disabled, [aria-disabled="true"]),
+	&:active:not(:disabled, [aria-disabled="true"]) {
+		color: var(--color-fg);
+	}
+}
+
 .ui-button-block {
 	width: 100%;
 }

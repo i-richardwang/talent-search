@@ -1,78 +1,47 @@
-import {
-	CheckIcon,
-	MailIcon,
-	MessageCircleIcon,
-	PhoneIcon,
-} from "lucide-react";
-import { useEffect, useState } from "react";
+import { MailIcon, MessageCircleIcon, PhoneIcon } from "lucide-react";
 import type { ResumeSource } from "#/server/resume-files";
-import { Button } from "./ui/button";
-import { copyText } from "./ui/copy-text";
+import { CopyButton } from "./ui/copy-button";
 import { Icon } from "./ui/icon";
-import { toast } from "./ui/toast";
 
-const COPIED_MS = 1600;
+type Contacts = ResumeSource["contacts"];
 
-export async function copyProfileValue(value: string, label: string) {
-	try {
-		await copyText(value);
-		toast.success(`已复制${label}`);
-		return true;
-	} catch {
-		toast.error(`未能复制${label}`);
-		return false;
-	}
+/** 联系方式的顺序：手机号、邮箱、微信。同一个值只写一次。 */
+const FIELDS = [
+	{ icon: PhoneIcon, key: "phone", label: "手机号" },
+	{ icon: MailIcon, key: "email", label: "邮箱" },
+	{ icon: MessageCircleIcon, key: "wechat", label: "微信" },
+] as const;
+
+function contactLines(contacts: Contacts) {
+	const seen = new Set<string>();
+	return FIELDS.flatMap((field) => {
+		const value = contacts[field.key]?.trim();
+		if (!value || seen.has(value)) return [];
+		seen.add(value);
+		return [{ ...field, value }];
+	});
 }
 
-export function PersonContacts({
-	contacts,
-}: {
-	contacts: ResumeSource["contacts"];
-}) {
-	const [copied, setCopied] = useState<string | null>(null);
-	useEffect(() => {
-		if (!copied) return;
-		const timer = window.setTimeout(() => setCopied(null), COPIED_MS);
-		return () => window.clearTimeout(timer);
-	}, [copied]);
+export function hasContacts(contacts: Contacts | undefined) {
+	return Boolean(contacts && contactLines(contacts).length);
+}
 
-	const fields = [
-		{ icon: PhoneIcon, label: "手机号", value: contacts.phone },
-		{ icon: MailIcon, label: "邮箱", value: contacts.email },
-		{ icon: MessageCircleIcon, label: "微信", value: contacts.wechat },
-	];
-	const shown = new Set<string>();
+/** 一行一种联系方式，后面一枚复制钮：复制成功只换图标，不弹提示，宽度不变。 */
+export function PersonContacts({ contacts }: { contacts: Contacts }) {
 	return (
-		<div className="-ms-2 flex min-w-0 flex-wrap gap-x-1 gap-y-0.5">
-			{fields.map(({ icon, label, value }) => {
-				const text = value?.trim();
-				if (!text || shown.has(text)) return null;
-				shown.add(text);
-				const isCopied = copied === label;
-				return (
-					<Button
-						aria-label={`复制${label} ${text}`}
-						className="min-w-0 max-w-full text-fg-secondary"
-						icon={
-							<Icon
-								className={isCopied ? "text-success" : undefined}
-								icon={isCopied ? CheckIcon : icon}
-								size={14}
-							/>
-						}
-						key={label}
-						onClick={() => {
-							void copyProfileValue(text, label).then((ok) => {
-								if (ok) setCopied(label);
-							});
-						}}
+		<ul className="flex min-w-0 flex-col">
+			{contactLines(contacts).map(({ icon, key, label, value }) => (
+				<li className="flex min-w-0 items-center gap-1.5" key={key}>
+					<Icon
+						aria-label={label}
+						className="shrink-0 text-fg-tertiary"
+						icon={icon}
 						size="small"
-						type="text"
-					>
-						<span className="truncate text-xs tabular-nums">{text}</span>
-					</Button>
-				);
-			})}
-		</div>
+					/>
+					<span className="min-w-0 truncate tabular-nums">{value}</span>
+					<CopyButton content={value} size="small" title={`复制${label}`} />
+				</li>
+			))}
+		</ul>
 	);
 }

@@ -9,12 +9,11 @@ import {
 	setAccountScope,
 } from "#/server/auth-functions";
 import {
-	AdminPage,
 	listSearchParams,
 	useListPending,
 	useTargetQuery,
 } from "../-components/admin-page";
-import { type AccountActions, AccountTable } from "./-components/account-table";
+import { type AccountActions, AccountsPage } from "./-components/accounts-page";
 
 /**
  * 账号页：全部账号，管理员在这里建账号（连同数据范围）、重置密码、修改权限与范围、设为或取消
@@ -64,15 +63,13 @@ function Accounts() {
 		},
 	};
 	return (
-		<AdminPage title="账号">
-			<AccountTable
-				actions={actions}
-				list={list}
-				pending={pending}
-				q={q}
-				self={self}
-				targetQuery={targetQuery ?? q}
-			/>
-		</AdminPage>
+		<AccountsPage
+			actions={actions}
+			list={list}
+			pending={pending}
+			q={q}
+			self={self}
+			targetQuery={targetQuery ?? q}
+		/>
 	);
 }

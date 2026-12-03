@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { OWNER } from "./fixture";
 
 export const PUBLIC_POOL = "pool-iv-public";
-const TECH_POOL = "pool-iv-tech";
+export const TECH_POOL = "pool-iv-tech";
 export const USER_TECH = "user-iv-tech";
 export const USER_OTHER = "user-iv-other";
 export const USER_COE = "user-iv-coe";

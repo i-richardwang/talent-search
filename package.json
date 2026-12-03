@@ -74,6 +74,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
     "drizzle-kit": "0.31.11",
+    "happy-dom": "20.14.0",
     "react-colorful": "5.8.1",
     "read-excel-file": "9.3.14",
     "typescript": "6.0.3",

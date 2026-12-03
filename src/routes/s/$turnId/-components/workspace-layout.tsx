@@ -3,8 +3,8 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import { useIsWide } from "../-lib/media";
 
 /**
- * 搜索结果页的排法：左边是名单那一栏，宽屏时右边一栏（`panel`），窄屏时人的详情是
- * 浮层（`detailModal`）。每一块由路由接好数据再放进来；在哪个断点出现、滚动归谁，
+ * 搜索结果页的排法：左边是名单那一栏，名单铺满这一栏；宽屏时右边一栏（`panel`），窄屏时
+ * 人的详情是浮层（`detailModal`）。每一块由路由接好数据再放进来；在哪个断点出现、滚动归谁，
  * 只在这里定。
  *
  * 宽窄两套右侧容器由 `useIsWide` 二选一地挂（理由见 media.ts）；右栏的槽另带
@@ -36,7 +36,7 @@ export function WorkspaceLayout({
 				>
 					<main
 						aria-label="搜索结果"
-						className={`mx-auto w-full max-w-page px-6 py-5`}
+						className="w-full px-6 py-5"
 						id="main"
 						tabIndex={-1}
 					>

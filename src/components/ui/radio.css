@@ -73,15 +73,11 @@
 }
 
 .ui-radio-row {
-	@apply flex flex-row-reverse rounded-md px-2 py-1.5 hover:bg-fill-tertiary;
+	@apply flex items-start rounded-md px-2 py-1.5 hover:bg-fill-tertiary;
 	&:has([data-checked]) {
 		@apply bg-fill-secondary;
 	}
-	&:has(:focus-visible) {
-		@apply focus-ring;
-	}
-	.ui-radio,
-	.ui-radio[data-checked] {
-		@apply border-0 bg-transparent text-fg-secondary;
+	> .ui-radio {
+		margin-top: calc((1lh - 16px) / 2);
 	}
 }

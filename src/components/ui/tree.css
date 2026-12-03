@@ -1,31 +1,42 @@
-/* 树形层级列表：SVG 弯肘参考线、Base UI Collapsible 平滑展开、24px 旋转箭头与完整键盘漫游。 */
+/*
+ * 照 lobe-ui 的 Tree：行圆角取基础圆角，展开按钮取小圆角；整行响应，悬停铺第三档填充，
+ * 选中铺第二档。
+ */
 
 .ui-tree {
 	display: flex;
 	flex-direction: column;
+	font-size: var(--text-base);
 	user-select: none;
 	outline: none;
 }
 
-.ui-tree-row {
-	position: relative;
+.ui-tree-node {
 	cursor: pointer;
+	position: relative;
 	display: flex;
 	align-items: center;
 	border-radius: var(--radius-md);
 	color: var(--color-fg);
 	outline: none;
-	transition: background-color 120ms var(--ease-out);
-
 	@apply focus-ring;
+
+	&:hover {
+		background: var(--color-fill-tertiary);
+	}
+
+	&[aria-selected="true"] {
+		background: var(--color-fill-secondary);
+	}
 }
 
-.ui-tree-row:hover {
-	background: var(--color-fill-tertiary);
-}
+.ui-tree-node-disabled {
+	cursor: not-allowed;
+	color: var(--color-fg-quaternary);
 
-.ui-tree-row[aria-selected="true"] {
-	background: var(--color-fill-secondary);
+	&:hover {
+		background: transparent;
+	}
 }
 
 .ui-tree-guide {
@@ -35,16 +46,17 @@
 	inset-inline-start: 0;
 	height: 100%;
 	overflow: visible;
-}
 
-.ui-tree-guide path {
-	fill: none;
-	stroke: var(--color-border-secondary);
-	stroke-width: 1;
-	stroke-linecap: round;
+	& path {
+		fill: none;
+		stroke: var(--color-border-secondary);
+		stroke-width: 1;
+		stroke-linecap: round;
+	}
 }
 
 .ui-tree-switcher {
+	cursor: pointer;
 	display: grid;
 	flex: none;
 	place-items: center;
@@ -53,60 +65,47 @@
 	padding: 0;
 	border: 0;
 	border-radius: var(--radius-sm);
-	background: none;
 	color: var(--color-fg-secondary);
-	cursor: pointer;
-	transition:
-		background-color 120ms var(--ease-out),
-		color 120ms var(--ease-out);
-}
+	background: none;
 
-.ui-tree-switcher:hover {
-	background: var(--color-fill-secondary);
-	color: var(--color-fg);
-}
+	&:hover {
+		color: var(--color-fg);
+		background: var(--color-fill-secondary);
+	}
 
-.ui-tree-switcher svg {
-	transition: transform 200ms var(--ease-out);
-}
+	& svg {
+		transition: transform 200ms var(--ease-out);
+	}
 
-.ui-tree-row[aria-expanded="true"] > .ui-tree-switcher svg {
-	transform: rotate(90deg);
+	[aria-expanded="true"] > & svg {
+		transform: rotate(90deg);
+	}
 }
 
 .ui-tree-switcher-leaf {
-	visibility: hidden;
 	pointer-events: none;
+	visibility: hidden;
 }
 
-.ui-tree-label {
+.ui-tree-checkbox {
+	margin-inline-end: 8px;
+}
+
+.ui-tree-title {
+	overflow: hidden;
 	display: inline-flex;
 	flex: 1;
+	gap: 6px;
 	align-items: center;
-	gap: 8px;
 	min-width: 0;
 	padding-block: 2px;
-	padding-inline: 8px;
-	overflow: hidden;
-	font-size: var(--text-sm);
-	white-space: nowrap;
+	padding-inline: 6px;
 	text-overflow: ellipsis;
-}
-
-.ui-tree-extra {
-	flex: none;
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	padding-inline-end: 8px;
-	font-size: var(--text-xs);
-	color: var(--color-fg-tertiary);
+	white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.ui-tree-row,
-	.ui-tree-switcher,
 	.ui-tree-switcher svg {
-		transition: none;
+		transition-duration: 0s;
 	}
 }

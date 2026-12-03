@@ -27,7 +27,7 @@ export function Controls({
 
 /**
  * 一格控件。给了 `htmlFor` 标签就是指向那个输入框的 `<label>`；没给时整格是一个
- * `<fieldset>`，标签是它的 `<legend>`，里面的控件（分段选择、单选组）不再另起同样的
+ * `<fieldset>`，标签是它的 `<legend>`，里面的控件（分段选择、单选组）不另起同样的
  * 名字。不给标签的格只管对齐。`className` 只放这一格的宽度。
  */
 export function Control({

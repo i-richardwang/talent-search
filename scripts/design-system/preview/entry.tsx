@@ -41,7 +41,7 @@ export function Preview() {
 	return (
 		<PreviewStateContext value={state}>
 			<style>{previewCss(state.draft)}</style>
-			<div className="min-h-dvh bg-layout text-fg">
+			<div className="min-h-dvh bg-canvas text-fg">
 				<Page />
 			</div>
 			<Toaster />

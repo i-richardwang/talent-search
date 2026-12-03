@@ -8,9 +8,9 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
-import { Drawer } from "#/components/ui/drawer";
-import { Segmented } from "#/components/ui/segmented";
+import { AppNavDrawer } from "#/components/ui/app-layout";
 import { cn } from "#/lib/utils";
+import { Segmented } from "../preview/kit/segmented";
 import { isChangesPage, isPreviewPage } from "../shared/catalog";
 import { INITIAL_PREVIEW } from "../shared/protocol";
 import { href, type Route, resolveRoute, routeTitle } from "../shared/routes";
@@ -131,7 +131,7 @@ export function App() {
 	return (
 		<div
 			className={cn(
-				"flex h-dvh flex-col bg-layout text-base text-fg max-sm:h-auto max-sm:min-h-dvh",
+				"flex h-dvh flex-col bg-canvas text-base text-fg max-sm:h-auto max-sm:min-h-dvh",
 				SHELL_MIN_HEIGHT,
 			)}
 		>
@@ -159,17 +159,15 @@ export function App() {
 						<Navigation route={route} />
 					</aside>
 				)}
-				<Drawer
-					noHeader
+				<AppNavDrawer
 					onClose={() => setNavDrawer(false)}
 					open={navDrawer}
-					placement="left"
-					width={NAV_WIDTH}
+					title="设计系统"
 				>
 					<div id={NAV_DRAWER_ID}>
 						<Navigation onNavigate={() => setNavDrawer(false)} route={route} />
 					</div>
-				</Drawer>
+				</AppNavDrawer>
 				<main
 					className={cn(
 						"flex min-w-0 flex-1 flex-col max-sm:flex-none",

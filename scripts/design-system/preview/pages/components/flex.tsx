@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Block } from "#/components/ui/block";
 import { Center, Flexbox, type FlexboxProps } from "#/components/ui/flex";
 import { Icon } from "#/components/ui/icon";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -15,6 +14,7 @@ import {
 import { Tag } from "#/components/ui/tag";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 /** 不给 justify 时从主轴起点排。 */

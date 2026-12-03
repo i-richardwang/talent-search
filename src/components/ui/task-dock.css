@@ -1,0 +1,114 @@
+/* 照 lobehub 的 TaskDock：右下角 24px，340px 宽，12px 圆角，描边加次级投影。 */
+
+.ui-task-dock {
+	position: fixed;
+	z-index: var(--z-index-stick);
+	inset-block-end: 24px;
+	inset-inline-end: 24px;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	width: min(340px, calc(100dvw - 48px));
+	border: 1px solid var(--color-border-secondary);
+	border-radius: var(--radius-lg);
+	background: var(--color-container);
+	box-shadow: var(--elevation-md);
+}
+
+.ui-task-dock-head {
+	cursor: pointer;
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	padding-block: 9px;
+	padding-inline: 12px;
+
+	&[data-expanded] {
+		border-block-end: 1px solid var(--color-border-secondary);
+	}
+}
+
+.ui-task-dock-summary {
+	display: flex;
+	flex: 1;
+	gap: 7px;
+	align-items: baseline;
+	min-width: 0;
+}
+
+.ui-task-dock-title {
+	flex: none;
+	font-size: var(--text-base);
+	color: var(--color-fg);
+}
+
+.ui-task-dock-description {
+	overflow: hidden;
+	font-size: var(--text-xs);
+	color: var(--color-fg-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-task-dock-actions {
+	cursor: default;
+	display: flex;
+	flex: none;
+	gap: 4px;
+	align-items: center;
+}
+
+/* 收起时箭头朝上：点它把列表展开。 */
+.ui-task-dock-chevron svg {
+	transition: rotate 200ms var(--ease-out);
+
+	&:where([aria-expanded="false"] *) {
+		rotate: 180deg;
+	}
+}
+
+.ui-task-dock-list {
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	max-height: 340px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ui-task-dock-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding-block: 8px;
+	padding-inline: 12px;
+
+	&:not(:first-child) {
+		border-block-start: 1px solid var(--color-fill-quaternary);
+	}
+}
+
+.ui-task-dock-item-title {
+	overflow: hidden;
+	font-size: var(--text-base);
+	line-height: 1.4;
+	color: var(--color-fg);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-task-dock-item-detail {
+	font-size: var(--text-xs);
+	color: var(--color-fg-secondary);
+
+	&[data-error] {
+		color: var(--color-error);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ui-task-dock-chevron svg {
+		transition: none;
+	}
+}

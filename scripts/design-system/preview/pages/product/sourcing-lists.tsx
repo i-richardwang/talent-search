@@ -1,9 +1,10 @@
 import { PersonLists } from "#/components/person-lists";
 import { CollectToList, ListEditor } from "#/components/sourcing-list-actions";
 import { SourcingListCard } from "#/components/sourcing-list-card";
-import { ListWorkspace } from "#/routes/lists/$listId/-list-workspace";
+import { ListWorkspace } from "#/routes/lists/$listId/-components/list-workspace";
 import { DocPage } from "../../kit/page";
 import { Routed } from "../../routed";
+import { SAMPLE_TODAY } from "../../samples/person";
 import { sampleMember, useSampleLists } from "../../samples/sourcing";
 
 export function SourcingListsPage() {
@@ -26,7 +27,7 @@ export function SourcingListsPage() {
 				sections={[
 					{
 						id: "overview",
-						title: "共享清单卡片",
+						title: "清单卡片",
 						children: (
 							<div className="flex flex-col gap-4">
 								<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -34,12 +35,6 @@ export function SourcingListsPage() {
 										list={{
 											id: "sample-list",
 											name: "平台技术负责人",
-											description: "承担平台研发与团队建设",
-											members: 5,
-											pending: 2,
-											inProgress: 2,
-											advanced: 1,
-											dueFollow: 1,
 											visibility: "private",
 										}}
 									/>
@@ -47,15 +42,7 @@ export function SourcingListsPage() {
 										list={{
 											id: "other",
 											name: "IBG 算法核心岗位联合寻访",
-											description: "技术中心大模型与推荐算法核心岗位联合寻访",
-											members: 7,
-											pending: 3,
-											inProgress: 2,
-											advanced: 1,
-											dueFollow: 2,
 											visibility: "org",
-											orgPath: "示例科技>技术中心",
-											ownerName: "陈思琪（招聘HRBP）",
 										}}
 									/>
 								</div>
@@ -81,6 +68,7 @@ export function SourcingListsPage() {
 								}}
 								external
 								search={{}}
+								today={SAMPLE_TODAY}
 							/>
 						),
 					},
@@ -100,8 +88,9 @@ export function SourcingListsPage() {
 												id: l.id,
 												name: l.name,
 												stage: member.stage,
+												note: l.notes[member.personId] ?? "",
+												updatedByName: "",
 												visibility: l.visibility,
-
 												canRemove: l.canRemoveMembers,
 											})),
 										matches: [

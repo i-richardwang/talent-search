@@ -103,3 +103,23 @@
 	color: var(--color-fg-tertiary);
 	font-variant-numeric: tabular-nums;
 }
+
+.ui-upload-drop-zone {
+	position: relative;
+}
+
+/* 和上传区的拖入态同一种面，盖住整块区域；不接指针，松开落在区域本身 */
+.ui-upload-drop-overlay {
+	position: absolute;
+	inset: 12px;
+	z-index: var(--z-index-stick);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	align-items: center;
+	justify-content: center;
+	border: 1px dashed var(--color-primary);
+	border-radius: var(--radius-lg);
+	background: var(--color-primary-bg);
+	pointer-events: none;
+}

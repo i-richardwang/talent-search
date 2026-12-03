@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { pool } from "#/db";
+import { PERSON_ROLE, roleMatches } from "#/db/person-role";
 import {
 	asReader,
 	type DbExecutor,
@@ -12,6 +13,7 @@ import {
 import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
 import { ORG_SEPARATOR, orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
+import type { PersonRole } from "#/lib/person-status";
 import {
 	type ListMutation,
 	type ListStatus,
@@ -25,7 +27,11 @@ import { matchPerson } from "#/search/execute";
 import { labelsInSentence } from "#/search/query";
 import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
 import { recordExport } from "./export";
-import { followDateFilter } from "./follow-ups";
+import {
+	FOLLOW_FIELDS,
+	type FollowFields,
+	followDateFilter,
+} from "./follow-ups";
 
 const BOARD_LIMIT = 200;
 const HOME_LIST_COUNT = 4;
@@ -275,15 +281,7 @@ type RawListRow = Linked & {
 	status: ListStatus;
 	visibility: ListVisibility;
 	orgPath: string | null;
-	ownerName: string;
 	isOwner: boolean;
-};
-type MemberCounts = {
-	members: number;
-	dueFollow: number;
-	pending: number;
-	inProgress: number;
-	advanced: number;
 };
 
 async function readLists(
@@ -293,12 +291,10 @@ async function readLists(
 		id,
 		status,
 		limit,
-		today,
-	}: { id?: string; status?: ListStatus; limit?: number; today?: string } = {},
+	}: { id?: string; status?: ListStatus; limit?: number } = {},
 ) {
 	const result = await c.query<RawListRow>(
 		`select l.id, l.name, l.brief, l.status, l.visibility, l.org_path as "orgPath",
- owner.name as "ownerName",
  (l.owner_id = $1) as "isOwner",
  (l.status='active' and (l.owner_id=$1 or viewer.role='admin' or viewer.external_pool_access<>'read')) is true as "canEditMembers",
  (l.status='active' and (l.owner_id=$1 or viewer.role='admin')) is true as "canRemoveMembers",
@@ -307,87 +303,35 @@ async function readLists(
  case when l.owner_id = $1 then tail.id else null end as turn,
  tail.spec
  from sourcing_list l
- join auth_user owner on owner.id = l.owner_id
  join auth_user viewer on viewer.id=$1 and viewer.banned is not true
  left join (${searchTails}) tail on tail.root_turn_id = l.search_root_id and tail.owner_id = l.owner_id
  where ($2::text is null or l.id = $2) and ($3::text is null or l.status = $3)
  order by ${limit !== undefined ? "(l.owner_id = $1) desc," : ""} l.updated_at desc, l.created_at desc, l.id limit $4`,
 		[user, id ?? null, status ?? null, limit ?? null],
 	);
-	if (!result.rows.length) return [];
-	const { rows: counts } = await c.query<MemberCounts & { id: string }>(
-		`select m.list_id as id, count(*)::int as members,
-			count(*) filter(where p.next_follow_up_at <= coalesce($2::date,current_date))::int as "dueFollow",
-			count(*) filter(where m.stage = '待评估')::int as pending,
-			count(*) filter(where m.stage = '跟进中')::int as "inProgress",
-			count(*) filter(where m.stage = '已推进')::int as advanced
-		 from sourcing_list_member m join person_card p using(person_id)
-		 where m.list_id=any($1) group by m.list_id`,
-		[result.rows.map((r) => r.id), today ?? null],
-	);
-	const byList = new Map(counts.map(({ id, ...totals }) => [id, totals]));
-	return result.rows.map(({ spec, title, ...row }) => {
-		const conditions = activeConditions(spec);
-		return {
-			...row,
-			...(byList.get(row.id) ?? {
-				members: 0,
-				dueFollow: 0,
-				pending: 0,
-				inProgress: 0,
-				advanced: 0,
-			}),
-			criteriaLabels: conditions.map((c) => c.label),
-			title: row.isOwner
-				? title || labelsInSentence(conditions) || "搜索条件"
-				: "",
-		};
-	});
+	return result.rows.map(({ spec, title, ...row }) => ({
+		...row,
+		// 创建人看到需求原话并能打开那条搜索；协作者只看到启用条件的标签
+		title:
+			(row.isOwner && title) ||
+			labelsInSentence(activeConditions(spec)) ||
+			(row.turn ? "搜索条件" : ""),
+	}));
 }
-export function listLists(user: string, today?: string) {
-	return withReadSnapshot({ account: user }, (c) =>
-		readLists(c, user, { today }),
-	);
+export function listLists(user: string) {
+	return withReadSnapshot({ account: user }, (c) => readLists(c, user));
 }
 
-export function homeLists(user: string, today?: string) {
-	return withReadSnapshot({ account: user }, async (c) => {
-		const lists = await readLists(c, user, {
-			status: "active",
-			limit: HOME_LIST_COUNT,
-			today,
-		});
-		return lists.map(
-			({
-				id,
-				name,
-				brief,
-				title,
-				root,
-				criteriaLabels,
-				members,
-				pending,
-				inProgress,
-				advanced,
-				dueFollow,
-				visibility,
-				orgPath,
-				ownerName,
-			}) => ({
-				id,
-				name,
-				description: brief || (root ? title : criteriaLabels.join(" · ")),
-				members,
-				pending,
-				inProgress,
-				advanced,
-				dueFollow,
-				visibility,
-				orgPath,
-				ownerName,
-			}),
-		);
-	});
+export function homeLists(user: string) {
+	return withReadSnapshot({ account: user }, async (c) =>
+		(
+			await readLists(c, user, { limit: HOME_LIST_COUNT, status: "active" })
+		).map(({ id, name, visibility }) => ({
+			id,
+			name,
+			visibility,
+		})),
+	);
 }
 export function linkedLists(user: string, root: string) {
 	return withReadSnapshot(
@@ -421,27 +365,16 @@ export async function searchChoices(user: string) {
 	);
 }
 
-type Member = {
-	personId: string;
-	empId: string | null;
-	accessKey: string;
-	name: string;
-	dept: string;
-	title: string;
-	level: string;
-	talentType: string;
-	recentCompany: string;
-	ownerId: string | null;
-	ownerName: string;
-	ownerProtected: boolean;
-	intent: string;
-	touched: string | null;
-	follow: string | null;
-	stage: MemberStage;
-	note: string;
-	updatedByName: string;
-	added: string;
-};
+type Member = PersonRole &
+	FollowFields & {
+		personId: string;
+		empId: string | null;
+		accessKey: string;
+		name: string;
+		stage: MemberStage;
+		note: string;
+		updatedByName: string;
+	};
 function readMembers(
 	c: PoolClient,
 	user: string,
@@ -460,7 +393,7 @@ function readMembers(
   or ($9 = 'unassigned' and p.talent_type = '外部候选人' and p.owner_id is null)
   or ($9 not in ('mine', 'unassigned') and p.owner_id = $9))
  and ${followDateFilter("$5", "calendar.today")}
- and concat_ws(' ', p.name, p.cur_dept_path, p.recent_company, p.owner_name, m.note) ilike $3`;
+ and (p.name ilike $3 or ${roleMatches("$3")} or p.owner_name ilike $3 or m.note ilike $3)`;
 	const args = [
 		list,
 		filter.type ?? null,
@@ -485,7 +418,7 @@ function readMembers(
 		rows: async (at: { limit: number; offset: number }): Promise<Member[]> =>
 			(
 				await c.query<Member>(
-					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,p.cur_dept as dept,coalesce(nullif(p.cur_title,''),p.recent_title) as title,p.cur_level as level,p.talent_type as "talentType",p.recent_company as "recentCompany",p.owner_id as "ownerId",p.owner_name as "ownerName",p.owner_protected as "ownerProtected",p.touch_intent as intent,p.last_touched_at::text as touched,p.next_follow_up_at::text as follow,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",to_char(m.added_at,'YYYY-MM-DD') as added ${from} order by ${order} limit $10 offset $11`,
+					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,${PERSON_ROLE},${FOLLOW_FIELDS},m.stage,m.note,coalesce(editor.name,'') as "updatedByName" ${from} order by ${order} limit $10 offset $11`,
 					[...args, at.limit, at.offset],
 				)
 			).rows,
@@ -499,11 +432,16 @@ export function listBoard(
 	boardView = false,
 ) {
 	return withReadSnapshot({ account: user }, async (c) => {
-		const [header] = await readLists(c, user, {
-			id: list,
-			today: filter.today,
-		});
+		const [header] = await readLists(c, user, { id: list });
 		if (!header) return null;
+		const {
+			rows: [{ members } = { members: 0 }],
+		} = await c.query<{ members: number }>(
+			`select count(*)::int as members
+			 from sourcing_list_member m join person_card p using(person_id)
+			 where m.list_id=$1`,
+			[list],
+		);
 		const { rows: groups } = await c.query<{
 			id: string | null;
 			name: string;
@@ -516,8 +454,8 @@ export function listBoard(
 			[list],
 		);
 		const externalMembers = groups.reduce((sum, g) => sum + g.count, 0);
-		const owners = groups.flatMap(({ id, name, count }) =>
-			id === null ? [] : [{ id, name, count }],
+		const owners = groups.flatMap(({ id, name }) =>
+			id === null ? [] : [{ id, name }],
 		);
 		const query = readMembers(c, user, list, filter);
 		const n = await query.count();
@@ -525,7 +463,7 @@ export function listBoard(
 		return {
 			boardLimit: BOARD_LIMIT,
 			boardTruncated: boardView && n > BOARD_LIMIT,
-			list: header,
+			list: { ...header, members },
 			externalMembers,
 			owners,
 			table: tablePage(await query.rows(at), n, at),
@@ -576,14 +514,17 @@ export async function personLists(user: string, person: string) {
 					id: string;
 					name: string;
 					stage: MemberStage;
+					note: string;
+					updatedByName: string;
 					visibility: ListVisibility;
 					canRemove: boolean;
 				}>(
-					`select l.id,l.name,m.stage,l.visibility,
+					`select l.id,l.name,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",l.visibility,
  (l.status='active' and (l.owner_id=$2 or viewer.role='admin')) is true as "canRemove"
  from sourcing_list l
  join sourcing_list_member m on m.list_id=l.id
  join auth_user viewer on viewer.id=$2 and viewer.banned is not true
+ left join auth_user editor on editor.id=m.updated_by
  where m.person_id=$1 order by l.name,l.id`,
 					[person, user],
 				)

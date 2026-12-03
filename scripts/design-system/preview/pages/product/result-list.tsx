@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -20,6 +19,7 @@ import type { SearchSpec } from "#/search/spec";
 import type { AttemptFault, SearchMode } from "#/server/turn";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid } from "../../kit/stage";
 import { Routed } from "../../routed";
 import { EMPTIES, KEYWORD_SPEC, SPEC } from "../../samples/conditions";

@@ -62,9 +62,11 @@ function Columns() {
 				或收起；右栏默认 {PANEL_WIDTH.thread.fallback}px，
 				也可以拖宽；名单那一栏占剩下的宽，名单封在版心里居中。窄于 xl
 				右栏不常驻，窄于 lg 导航栏收进宽 {px("--container-nav")}px 的抽屉。
-				从右边拉出的抽屉 {px("--container-detail")}px，数据页的员工详情{" "}
+				从右边拉出的抽屉 {px("--container-detail")}px，人员详情的抽屉{" "}
 				{px("--container-detail-wide")}px。管理页的内容列是{" "}
-				{px("--container-admin")}px。
+				{px("--container-admin")}px；完整档案的正文限宽{" "}
+				{px("--container-profile")}px，宽屏时右边一栏{" "}
+				{px("--container-profile-aside")}px。
 			</p>
 		</Block>
 	);

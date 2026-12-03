@@ -302,6 +302,27 @@ function RadioRow() {
 	);
 }
 
+/** 名单一格里改意向：别人近期在跟进这个人时，选项上方先说一句。 */
+function LabeledRadioRow() {
+	const [intent, setIntent] = useState("开放可聊");
+	return (
+		<ItemRow code={`{ type: "radio", label, options }`} name="radio · label">
+			{renderDropdownMenuItems([
+				{
+					label: "陈思琪 近期在跟进",
+					onValueChange: setIntent,
+					options: [
+						{ label: "开放可聊", value: "开放可聊" },
+						{ label: "积极看机会", value: "积极看机会" },
+					],
+					type: "radio",
+					value: intent,
+				},
+			])}
+		</ItemRow>
+	);
+}
+
 function ItemTypes() {
 	return (
 		<Block className="overflow-hidden" variant="outlined">
@@ -332,6 +353,12 @@ function ItemTypes() {
 							{ danger: true, icon: TrashIcon, key: "delete", label: "删除" },
 						])}
 					</ItemRow>
+					<ItemRow code="{ disabled: true }" name="item · disabled">
+						{renderDropdownMenuItems([
+							{ key: "claim", label: "认领" },
+							{ disabled: true, key: "export", label: "导出 Excel" },
+						])}
+					</ItemRow>
 					<ItemRow code={`{ type: "divider" }`} name="divider">
 						{renderDropdownMenuItems([
 							{ key: "copy", label: "复制搜索条件" },
@@ -353,6 +380,7 @@ function ItemTypes() {
 					</ItemRow>
 					<SwitchRow />
 					<RadioRow />
+					<LabeledRadioRow />
 					<SubmenuRow />
 				</TableBody>
 			</Table>
@@ -402,7 +430,7 @@ export function DropdownMenuPage() {
 					'菜单开关用开关项（type: "switch"），不能用两句交替的文案代替状态。',
 					"几选一的项用 DropdownMenuRadioGroup，和其余项同在一个菜单时给 renderDropdownMenuItems 传 reserveIconSpace，让文字对齐。",
 					"危险项用 danger，放在最后并用 divider 隔开。",
-					'一次勾好几项用勾选项（type: "checkbox"），几选一的一组也可以写成 type: "radio"；两种都在图标位上画勾，点了菜单不收起。行尾的 extra 写选了之后还剩多少，点不了的项给 disabled。',
+					'一次勾好几项用勾选项（type: "checkbox"），几选一的一组也可以写成 type: "radio"；两种都在图标位上画勾，点了菜单不收起。点不了的项给 disabled。几选一的一组上方要先说一句时给 label。',
 					"项可以带 icon；有一项带图标，其余项自动留出图标位。",
 					"一项下面还有一层选择时用子菜单：那一项行尾写当前值（DropdownMenuItemExtra）和小三角，子菜单贴着它的右边打开。",
 					"用原子件拼：Root › Trigger + Portal › Positioner › Popup；显示标签、键盘和触控行为要人工检查。",

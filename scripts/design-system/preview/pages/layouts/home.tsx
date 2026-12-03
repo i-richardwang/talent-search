@@ -1,9 +1,9 @@
 import { useLoaderData, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { Segmented } from "#/components/ui/segmented";
 import { AppShell } from "#/routes/-components/app-shell";
 import { HomeScreen } from "#/routes/-components/home-screen";
+import { Segmented } from "../../kit/segmented";
 import { type RootData, Routed } from "../../routed";
 
 /*
@@ -90,15 +90,7 @@ function Home({ working }: { working: boolean }) {
 							{
 								id: "sample-list",
 								name: "平台技术负责人",
-								description: "承担平台研发与团队建设",
-								members: 1,
-								pending: 0,
-								inProgress: 1,
-								advanced: 0,
-								dueFollow: 1,
 								visibility: "private",
-								orgPath: null,
-								ownerName: "演示管理员",
 							},
 						]
 					: []

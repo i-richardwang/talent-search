@@ -5,7 +5,6 @@ import { Button } from "#/components/ui/button";
 import { Drawer } from "#/components/ui/drawer";
 import { Input } from "#/components/ui/input";
 import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
-import { Segmented } from "#/components/ui/segmented";
 import { tokenValue } from "../../../shared/source";
 import {
 	EASING_TOKENS,
@@ -15,6 +14,7 @@ import {
 } from "../../../shared/tokens/registry";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Stage } from "../../kit/stage";
 import { useMotionCommands } from "../../motion";
 import { usePreviewState, useTokenNumber } from "../../state";

@@ -110,15 +110,6 @@
 	margin-inline-end: -4px;
 }
 
-.ui-drawer-extra-floating {
-	position: absolute;
-	z-index: var(--z-index-raise);
-	inset-block-start: 12px;
-	inset-inline-end: 12px;
-
-	margin-inline-end: 0;
-}
-
 .ui-drawer-close {
 	cursor: pointer;
 

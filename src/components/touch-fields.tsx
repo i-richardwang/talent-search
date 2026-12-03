@@ -1,7 +1,9 @@
+import { DatePicker } from "#/components/ui/date-picker";
 import { Form } from "#/components/ui/form";
-import { Input, TextArea } from "#/components/ui/input";
+import { TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
+import { INTENT_UNKNOWN, STATUS_FIELD } from "#/lib/person-status";
 
 export const emptyTouch: Touch = {
 	touched: null,
@@ -10,7 +12,7 @@ export const emptyTouch: Touch = {
 	notes: "",
 };
 
-/** 联系记录字段组：自带纵向字段排布与跟进日期就地校验提示。 */
+/** 联系记录的几项：登记联系和上传简历时附带的联系记录共用，下次跟进早于联系日期时就地提示。 */
 export function TouchFields({
 	disabled,
 	error,
@@ -26,7 +28,7 @@ export function TouchFields({
 		value.touched && value.nextFollowUp && value.nextFollowUp < value.touched,
 	);
 	const followUpError = dateOrderInvalid
-		? "下次跟进日期不能早于联系日期"
+		? `${STATUS_FIELD.nextFollowUp}不能早于联系日期`
 		: undefined;
 	const generalError = !dateOrderInvalid ? error : undefined;
 
@@ -34,37 +36,31 @@ export function TouchFields({
 		<div className="flex flex-col gap-4">
 			<div className="grid items-start gap-4 sm:grid-cols-2">
 				<Form.Field label="联系日期" layout="vertical" name="touched">
-					<Input
+					<DatePicker
 						disabled={disabled}
-						onChange={(e) =>
-							onChange({ ...value, touched: e.target.value || null })
-						}
-						type="date"
-						value={value.touched ?? ""}
+						onChange={(touched) => onChange({ ...value, touched })}
+						value={value.touched ?? null}
 					/>
 				</Form.Field>
 				<Form.Field
 					error={followUpError}
-					label="下次跟进日期"
+					label={STATUS_FIELD.nextFollowUp}
 					layout="vertical"
 					name="nextFollowUp"
 				>
-					<Input
+					<DatePicker
 						disabled={disabled}
 						invalid={dateOrderInvalid}
 						min={value.touched ?? undefined}
-						onChange={(e) =>
-							onChange({ ...value, nextFollowUp: e.target.value || null })
-						}
-						type="date"
-						value={value.nextFollowUp ?? ""}
+						onChange={(nextFollowUp) => onChange({ ...value, nextFollowUp })}
+						value={value.nextFollowUp ?? null}
 					/>
 				</Form.Field>
 			</div>
-			<Form.Field label="求职状态" layout="vertical" name="intent">
+			<Form.Field label={STATUS_FIELD.intent} layout="vertical" name="intent">
 				<RadioGroup
 					disabled={disabled}
-					aria-label="求职状态"
+					aria-label={STATUS_FIELD.intent}
 					className="flex flex-wrap gap-x-4 gap-y-2"
 					onChange={(v) =>
 						onChange({
@@ -74,15 +70,16 @@ export function TouchFields({
 					}
 					value={value.intent ?? ""}
 				>
-					<Radio value="">未填写</Radio>
 					{TOUCH_INTENTS.map((i) => (
 						<Radio key={i} value={i}>
 							{i}
 						</Radio>
 					))}
+					{/* 这次没问出意向：人员状态表里就是「已联系未明确」 */}
+					<Radio value="">{INTENT_UNKNOWN[1]}</Radio>
 				</RadioGroup>
 			</Form.Field>
-			<Form.Field label="联系备注" layout="vertical" name="notes">
+			<Form.Field label={STATUS_FIELD.touchNote} layout="vertical" name="notes">
 				<TextArea
 					disabled={disabled}
 					maxLength={2000}

@@ -69,7 +69,7 @@ function Playground() {
 					</span>
 				}
 			>
-				<div className="w-nav bg-layout px-1 py-2">
+				<div className="w-nav bg-canvas px-1 py-2">
 					<NavItem
 						actions={actions && <More label={label} />}
 						active={active}
@@ -114,7 +114,7 @@ function Looks() {
 						<TableRow key={name}>
 							<TableCell className="font-mono text-xs">{name}</TableCell>
 							<TableCell>
-								<div className="w-nav bg-layout p-1">
+								<div className="w-nav bg-canvas p-1">
 									<NavItem
 										actions={actions && <More label="支付风控 / 学校 B" />}
 										active={active}
@@ -163,7 +163,7 @@ function Usage() {
 				description="最近搜索一行一条记录：小图标说是 AI 搜索还是关键词搜索，行尾的「…」画在链接外。列不完时最后一行是「更多」。组名整行可点，收起或展开。"
 				title="最近搜索"
 			>
-				<div className="w-nav bg-layout p-1">
+				<div className="w-nav bg-canvas p-1">
 					<NavGroups onValueChange={setOpen} value={open}>
 						<NavGroup title="最近搜索" value="recent">
 							<NavItem
@@ -205,7 +205,7 @@ function Usage() {
 				description="侧栏底部按用途分组，系统管理仅管理员可见。选一个入口可查看当前页状态。"
 				title="底部导航"
 			>
-				<div className="w-nav bg-layout p-1">
+				<div className="w-nav bg-canvas p-1">
 					{sections.map(({ title, items }) => (
 						<Fragment key={title}>
 							<Divider className="my-2" />

@@ -146,24 +146,24 @@ function rowOf(
 		person: e,
 		lines,
 		pick: {
-			dept: e.curDept,
 			empId: e.empId,
 			accessKey: e.accessKey,
 			talentType: e.talentType,
+			curDept: e.curDept,
+			curTitle: e.curTitle,
+			curLevel: e.curLevel,
 			recentCompany: e.recentCompany,
+			recentTitle: e.recentTitle,
 			ownerName: e.talentType === "外部候选人" ? e.ownerName : undefined,
-			intent: e.touchIntent,
-			touched: e.lastTouchedAt,
-			follow: e.nextFollowUpAt,
+			touchIntent: e.touchIntent,
+			lastTouchedAt: e.lastTouchedAt,
+			nextFollowUpAt: e.nextFollowUpAt,
 			personId: e.personId,
 			evidence: lines.map(({ found }) =>
 				found ? evidenceText(found.evidence, found.basis) : null,
 			),
-			level: e.curLevel,
 			name: e.name,
 			rank,
-			title:
-				(e.talentType === "外部候选人" ? e.recentTitle : e.curTitle) || null,
 		},
 	};
 }

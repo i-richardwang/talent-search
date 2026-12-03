@@ -13,10 +13,13 @@ import {
 } from "#/server/talent-functions";
 import { useListPending } from "../-components/admin-page";
 import { useLocalDay } from "../-lib/local-day";
-import { type FollowUpActions, FollowUpsBoard } from "./-follow-ups-board";
+import {
+	type FollowUpActions,
+	FollowUpsBoard,
+} from "./-components/follow-ups-board";
 import { followUpSearch } from "./-search";
 
-/** 我的跟进：只给可维护外部人才池的账号，服务端同样按维护权限拒绝。 */
+/** 我的跟进：只给能维护人才池的账号，服务端同样按维护权限拒绝。 */
 export const Route = createFileRoute("/follow-ups")({
 	beforeLoad: ({ context }) => {
 		if (context.user?.poolAccess !== "operate") throw redirect({ to: "/" });
@@ -48,7 +51,8 @@ function Page() {
 	const actions: FollowUpActions = {
 		draftTouch: (person, text, day) =>
 			draftTouch({ data: { person, text, today: day } }),
-		recordTouch: (person, touch) => recordTouch({ data: { person, touch } }),
+		recordTouch: (person, touch, takeover) =>
+			recordTouch({ data: { person, takeover, touch } }),
 		refresh,
 	};
 	return (

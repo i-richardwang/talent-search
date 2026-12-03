@@ -5,7 +5,6 @@ import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import type { Placement } from "#/components/ui/floating";
 import { Popover } from "#/components/ui/popover";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -16,6 +15,7 @@ import {
 } from "#/components/ui/table";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Trigger = "hover" | "click";
@@ -154,7 +154,7 @@ function ChosenPopover() {
 	const [chosen, setChosen] = useState(["候选人 A", "候选人 B", "候选人 C"]);
 	return (
 		<Popover
-			className="max-h-(--available-height) w-64 overflow-y-auto"
+			width={256}
 			content={
 				<>
 					<div className="mb-2 font-medium text-base">已选的人</div>
@@ -217,7 +217,8 @@ export function PopoverPage() {
 				notes: [
 					"只有一句名字或全文用 Tooltip；要放几行内容、输入或按钮才用 Popover。",
 					'里面有输入的气泡用 trigger="click"，悬停打开的气泡只放只读内容。',
-					"内容可能很长时给 className 限高到 --available-height，在浮层里滚动。",
+					"照 lobe-ui：浮层内边距 12px，调用处不另加内边距；宽度跟着内容，要定宽时给 width（像素）。",
+					"浮层最高到视口里放得下的高度，内容再长就在浮层里滚动。",
 					"气泡里的控件同样用 components/ui 的组件，不手写边框、阴影和圆角。",
 					"要标题就在 content 里第一行写，气泡没有标题位。",
 				],

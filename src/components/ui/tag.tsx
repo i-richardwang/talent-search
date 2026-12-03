@@ -1,12 +1,7 @@
 "use client";
 
 import { type LucideIcon, X } from "lucide-react";
-import {
-	type ComponentProps,
-	isValidElement,
-	type MouseEvent,
-	type ReactNode,
-} from "react";
+import type { ComponentProps, MouseEvent } from "react";
 import { Icon } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
@@ -20,7 +15,7 @@ export type TagColor = "success" | "warning" | "error" | "info";
 interface TagProps extends ComponentProps<"span"> {
 	closable?: boolean;
 	color?: TagColor;
-	icon?: LucideIcon | ReactNode;
+	icon?: LucideIcon;
 	onClose?: (event: MouseEvent<HTMLButtonElement>) => void;
 	size?: "small" | "middle";
 	variant?: "filled" | "outlined";
@@ -48,7 +43,7 @@ export function Tag({
 			)}
 			{...props}
 		>
-			{isValidElement(icon) ? icon : icon ? <Icon icon={icon} /> : null}
+			{icon && <Icon icon={icon} />}
 			{children}
 			{closable && (
 				<button
@@ -62,7 +57,7 @@ export function Tag({
 					}}
 					type="button"
 				>
-					<X size={10} />
+					<X size={12} />
 				</button>
 			)}
 		</span>

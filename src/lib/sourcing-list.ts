@@ -13,7 +13,7 @@ export type ListVisibility = (typeof LIST_VISIBILITIES)[number];
 export const MEMBER_STAGES = [
 	"待评估",
 	"跟进中",
-	"已推进",
+	"已推荐",
 	"暂不考虑",
 ] as const;
 export type MemberStage = (typeof MEMBER_STAGES)[number];

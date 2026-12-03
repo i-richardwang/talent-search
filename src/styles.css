@@ -29,8 +29,9 @@
 @import "./components/ui/button.css" layer(components);
 @import "./components/ui/action-icon.css" layer(components);
 @import "./components/ui/input.css" layer(components);
+@import "./components/ui/date-picker.css" layer(components);
+@import "./components/ui/value-trigger.css" layer(components);
 @import "./components/ui/upload.css" layer(components);
-@import "./components/ui/segmented.css" layer(components);
 @import "./components/ui/tag.css" layer(components);
 @import "./components/ui/avatar.css" layer(components);
 @import "./components/ui/alert.css" layer(components);
@@ -64,9 +65,10 @@
 @import "./components/ui/nav-item.css" layer(components);
 @import "./components/ui/chat-input.css" layer(components);
 @import "./components/ui/toggle-group.css" layer(components);
-@import "./components/ui/floating-panel.css" layer(components);
-@import "./components/ui/inline-edit.css" layer(components);
+@import "./components/ui/task-dock.css" layer(components);
+@import "./components/ui/editable-text.css" layer(components);
 @import "./components/ui/tree.css" layer(components);
+@import "./components/ui/breadcrumb.css" layer(components);
 @import "./components/ui/command-menu.css" layer(components);
 @import "./components/ui/kanban.css" layer(components);
 
@@ -335,6 +337,10 @@
 	/* 管理页的内容列。 */
 	--container-admin: 64rem;
 
+	/* 完整档案：正文居中限宽，宽屏时右边一栏放联系记录和寻访清单。 */
+	--container-profile: 72rem;
+	--container-profile-aside: 22rem;
+
 	/* Icon 的 `spin` 与等待圈（`.ui-spinner`）共用。 */
 	--animate-spin: spin 0.6s linear infinite;
 	@keyframes spin {
@@ -518,7 +524,7 @@
 	}
 }
 
-/* 按下时控件缩到的比例：按钮、分段控件、标签页、菜单项共用。 */
+/* 按下时控件缩到的比例：按钮、标签页和输入托盘上切换搜索方式的那一格共用。 */
 :root {
 	--press-scale: 0.98;
 }

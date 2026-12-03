@@ -10,7 +10,7 @@ const DEMO_ITEMS = [
 	{ id: "lists", title: "寻访清单", icon: ListIcon, onSelect: () => {} },
 	{
 		id: "pools",
-		title: "外部人才池",
+		title: "人才池",
 		icon: FolderOpenIcon,
 		onSelect: () => {},
 	},
@@ -49,9 +49,12 @@ function Playground() {
 export function CommandMenuPage() {
 	return (
 		<DocPage
-			facts={["居中弹层", "分组键盘导航", "跨实体快速检索"]}
+			facts={["640px 宽、距顶 15vh", "一项 36px 高、14px 字", "图标 18px"]}
 			rules={{
 				notes: [
+					"照 lobehub 的 CommandMenu：输入框在上、分组列表在中间、底栏写回车打开和方向键选择。",
+					"一项 36px 高，左右 16px，图标 18px、和文字隔 10px；有说明时在标题下面一行 12px 小字。",
+					"分组之间不画线，组名 12px；打开时从上方落下，关上时原路收回，系统设了减少动效时直接出现和消失。",
 					"全站统一占用 ⌘K 快捷键，用于跨页面跳转、直达人员档案、清单、人才池与历史搜索。",
 				],
 				usage: `<CommandMenu

@@ -4,13 +4,14 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import type { LucideIcon } from "lucide-react";
 import {
+	isValidElement,
 	type MouseEvent,
-	type ReactNode,
+	type ReactElement,
 	useEffect,
 	useRef,
 	useState,
 } from "react";
-import { resolveIcon } from "#/components/ui/icon";
+import { Icon } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
 /*
@@ -24,7 +25,7 @@ import { cn } from "#/lib/utils";
 
 const WAITING_SHOW_MS = 150;
 
-type ButtonType = "default" | "primary" | "fill" | "text";
+type ButtonType = "default" | "primary" | "fill" | "text" | "text-secondary";
 type ButtonSize = "small" | "middle" | "large";
 type ButtonOutdent = boolean | "start" | "end";
 
@@ -34,7 +35,8 @@ export interface ButtonProps
 	/** 只对 primary：换成危险色。 */
 	danger?: boolean;
 	htmlType?: "button" | "submit" | "reset";
-	icon?: LucideIcon | ReactNode;
+	/** 图标组件按 small 画；画好的图标（`ActionIcon` 交来的）原样放。 */
+	icon?: LucideIcon | ReactElement;
 	loading?: boolean;
 	onClick?: (event: MouseEvent<HTMLButtonElement>) => unknown;
 	/** 只对 text：用负外边距抵消水平内边距，使文字与相邻文案边线对齐。 */
@@ -60,6 +62,8 @@ const VARIANT = {
 	fill: "ui-button-variant-fill",
 	primary: "ui-button-variant-primary",
 	text: "ui-button-variant-text",
+	/** 和 text 一样没有底，字是次要色，悬停变成正文色：表格行尾、并排的几个复制钮。 */
+	"text-secondary": "ui-button-variant-text ui-button-variant-text-secondary",
 } as const;
 
 export function Button({
@@ -128,7 +132,7 @@ export function Button({
 								loading && "ui-button-icon-hidden",
 							)}
 						>
-							{resolveIcon(icon)}
+							{isValidElement(icon) ? icon : <Icon icon={icon} size="small" />}
 						</span>
 						{loading && (
 							<span

@@ -1,24 +1,27 @@
 /**
  * 设计系统的每一页在预览页里都渲染得出来；带页头的页，页头就是目录里写的标题
- * （组件页后面跟导出名），导出名是源文件里真实的导出。图标页的产品图标词表和页面
+ * （组件页后面跟导出名），目录写的源文件都在，导出名是源文件里真实的导出。图标页的产品图标词表和页面
  * 代码对得上。只跑服务端渲染，不跑浏览器里的副作用。
  */
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ResumeSources } from "#/components/resume-sources";
-import { PersonProfile } from "#/routes/p/$personId";
+import type { PersonData } from "#/components/person-detail";
+import { ResumePreview } from "#/components/resume-sources";
+import { PersonProfilePage } from "#/routes/p/$personId";
 import { Person } from "#/routes/s/$turnId/-components/person";
 import { PAGES } from "../scripts/design-system/preview/pages";
 import { PRODUCT_ICONS } from "../scripts/design-system/preview/pages/foundations/icons";
+import { Routed } from "../scripts/design-system/preview/routed";
 import {
 	SAMPLE_EXTERNAL_PERSON,
+	SAMPLE_OWNER,
 	SAMPLE_PERSON_LISTS,
 	SAMPLE_SOURCES,
-} from "../scripts/design-system/preview/pages/product/talent-pool";
-import { Routed } from "../scripts/design-system/preview/routed";
+	SAMPLE_TODAY,
+} from "../scripts/design-system/preview/samples/person";
 import { PreviewStateContext } from "../scripts/design-system/preview/state";
 import {
 	catalog,
@@ -58,16 +61,7 @@ const tabLabels = (html: string) =>
 		(match) => match[1],
 	);
 
-const buttons = (html: string, variant: string) =>
-	[...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)]
-		.filter(([button]) =>
-			button
-				.match(/class="[^"]*"/)?.[0]
-				.includes(`ui-button-variant-${variant}`),
-		)
-		.map(([, content]) => text(content ?? ""));
-
-test("详情预览先显示履历，原件、联系记录和清单各有页签", () => {
+test("详情预览先显示履历，联系记录、面试记录、原件和清单各有页签，不写条数", () => {
 	const page = "layouts/detail";
 	const Page = PAGES[page];
 	const html = renderToStaticMarkup(
@@ -77,193 +71,195 @@ test("详情预览先显示履历，原件、联系记录和清单各有页签",
 	);
 	assert.deepEqual(tabLabels(html), [
 		"履历",
-		"联系记录 · 2",
-		"简历原件 · 1",
-		"寻访清单 · 1",
+		"联系记录",
+		"面试记录",
+		"简历原件",
+		"寻访清单",
 	]);
 	assert.match(text(html), /任职经历/);
 	assert.doesNotMatch(text(html), /首次加微信建立联系/);
 });
 
+/** 林示例的详情，换掉其中几样。 */
+const sample = (over: Partial<PersonData> = {}): PersonData => ({
+	person: SAMPLE_EXTERNAL_PERSON,
+	owner: SAMPLE_OWNER,
+	educations: [],
+	interviews: [],
+	timeline: [],
+	sources: SAMPLE_SOURCES,
+	touches: [],
+	lists: SAMPLE_PERSON_LISTS,
+	...over,
+});
+
+const pane = (data: PersonData, root?: { user: null }) =>
+	renderToStaticMarkup(
+		<Routed root={root} url="/s/sample/p/sample">
+			<Person
+				data={data}
+				evidence={[]}
+				today={SAMPLE_TODAY}
+				turnIds={["sample"]}
+			/>
+		</Routed>,
+	);
+
 test("档案按人员类型和可见资料显示独立页签", () => {
 	for (const [talentType, sources, expected] of [
 		["在职员工", [], ["履历", "寻访清单"]],
-		["在职员工", SAMPLE_SOURCES, ["履历", "简历原件 · 1", "寻访清单"]],
-		["外部候选人", [], ["履历", "联系记录 · 0", "简历原件", "寻访清单"]],
+		["在职员工", SAMPLE_SOURCES, ["履历", "简历原件", "寻访清单"]],
+		["外部候选人", [], ["履历", "联系记录", "简历原件", "寻访清单"]],
 	] as const) {
-		const html = renderToStaticMarkup(
-			<Routed url="/s/sample/p/sample">
-				<Person
-					person={{ ...SAMPLE_EXTERNAL_PERSON, talentType }}
-					evidence={[]}
-					timeline={[]}
-					sources={[...sources]}
-				/>
-			</Routed>,
+		const html = pane(
+			sample({
+				person: { ...SAMPLE_EXTERNAL_PERSON, talentType },
+				sources: [...sources],
+			}),
 		);
 		assert.deepEqual(tabLabels(html), [...expected]);
 	}
 });
 
-test("档案名片用填充标签，登记和加入清单由顶栏提供", () => {
-	const html = renderToStaticMarkup(
-		<Routed url="/s/sample/p/sample">
-			<Person
-				currentTurnIds={["sample", "sample-platform-turn"]}
-				evidence={[]}
-				lists={SAMPLE_PERSON_LISTS}
-				person={SAMPLE_EXTERNAL_PERSON}
-				sources={SAMPLE_SOURCES}
-				timeline={[]}
-			/>
-		</Routed>,
-	);
+test("页头是名字和一排图标按钮，概要用属性列表写跟进和联系方式", () => {
+	const html = pane(sample());
 	const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
 	const summary =
-		html.split('aria-label="人员摘要"')[1]?.split("</section>")[0] ?? "";
-	assert.equal((header.match(/ui-button-variant-primary/g) ?? []).length, 1);
-	assert.deepEqual(buttons(header, "primary"), ["登记联系"]);
-	assert.deepEqual(buttons(header, "fill"), ["加入清单"]);
+		html.split('aria-label="概要"')[1]?.split("</section>")[0] ?? "";
+	// 页头没有主色按钮，动作都是带提示的图标按钮
+	assert.equal((header.match(/ui-button-variant-primary/g) ?? []).length, 0);
+	for (const label of ["登记联系", "加入清单", "展开到完整档案", "关闭"])
+		assert.match(header, new RegExp(`aria-label="${label}"`), label);
 	assert.match(header, /href="\/p\/ext-sample-01"/);
 	assert.doesNotMatch(header, /href="\/p\/ext-sample-01"[^>]*target="_blank"/);
+	assert.match(text(header), new RegExp(SAMPLE_EXTERNAL_PERSON.name));
+	// 概要：第一行公司 · 岗位，下面是属性
+	assert.match(text(summary), /示例云科技 · 资深推荐算法工程师/);
+	for (const label of [
+		"求职意向",
+		"下次跟进",
+		"最近联系",
+		"跟进人",
+		"联系方式",
+		"所在人才池",
+	])
+		assert.match(text(summary), new RegExp(label), label);
+	assert.match(summary, />开放可聊</);
+	assert.doesNotMatch(summary, /ui-tag-color-success/);
+	assert.match(summary, /13800000001/);
 	assert.match(
 		summary,
-		/ui-tag-variant-filled ui-tag-color-success[^>]*>开放可聊<\/span>/,
+		/<a[^>]*href="\/pools\?poolId=external[^"]*"[^>]*>外部人才池<\/a>/,
 	);
-	assert.match(
+	assert.match(summary, /技术中心储备池/);
+	assert.match(summary, /aria-label="加入人才池"/);
+	// 最高学历、原件预览、推荐的清单和登记联系都不在概要里
+	assert.doesNotMatch(
 		summary,
-		/ui-tag-variant-filled[^>]*><a[^>]*href="\/pools\?poolId=external[^"]*"[^>]*>外部人才池<\/a><\/span>/,
+		/示例大学|\/api\/resumes\/|可以加入的清单|登记联系|海外学历/,
 	);
-	assert.match(summary, /ui-tag-variant-filled[^>]*>技术中心储备池<\/span>/);
-	assert.doesNotMatch(summary, /ui-tag-variant-outlined|登记联系/);
-	assert.match(summary, /href="\/api\/resumes\/src-sample-2"/);
-	assert.match(summary, /ui-button-outdent-end/);
-	assert.match(summary, /适配的寻访清单 · 1/);
-	assert.match(summary, /符合条件/);
-	assert.doesNotMatch(summary, /平台技术负责人|去搜索确认/);
 });
 
-test("只读候选人与在职员工的顶栏主动作是加入清单", () => {
+test("只读的账号和在职员工的页头没有登记联系，只有加入清单", () => {
 	for (const talentType of ["在职员工", "外部候选人"] as const) {
-		const html = renderToStaticMarkup(
-			<Routed url="/s/sample/p/sample" root={{ user: null }}>
-				<Person
-					person={{ ...SAMPLE_EXTERNAL_PERSON, talentType }}
-					evidence={[]}
-					timeline={[]}
-					sources={SAMPLE_SOURCES}
-				/>
-			</Routed>,
+		const html = pane(
+			sample({ person: { ...SAMPLE_EXTERNAL_PERSON, talentType } }),
+			{ user: null },
 		);
 		const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
-		assert.deepEqual(buttons(header, "primary"), ["加入清单"]);
+		assert.match(header, /aria-label="加入清单"/);
 		assert.doesNotMatch(html, /登记联系|加入其他人才池/);
 	}
 });
 
-test("独立档案左侧展示头像与主履历区，右侧常驻清单和联系记录且不重复主按钮", () => {
+test("完整档案：名字只在页头出现一次，右栏是联系记录和寻访清单，登记联系只有页头一处", () => {
 	const html = renderToStaticMarkup(
 		<Routed url="/p/ext-sample-01">
-			<PersonProfile
-				interviews={[]}
-				educations={[]}
-				lists={SAMPLE_PERSON_LISTS}
-				owner={{
-					id: null,
-					name: "",
-					activeProtection: false,
-					claim: "direct",
-					canTransfer: false,
-					canRelease: false,
-				}}
-				person={SAMPLE_EXTERNAL_PERSON}
-				segments={[
-					{
-						id: 901,
-						kind: "external",
-						experienceType: "work",
-						startDate: "2023-04-01",
-						endDate: null,
-						months: 44,
-						company: "示例云科技",
-						department: "",
-						departmentPath: "",
-						title: "资深推荐算法工程师",
-						level: "",
-						description: "负责精排模型优化。",
-						seqL1: "",
-						seqL2: "",
-						seqL3: "",
-						seqInferredL1: "技术",
-						seqInferredL2: "算法",
-						derived: true,
-						unanswered: false,
-						skills: [{ text: "推荐系统", engagement: "主导" }],
-					},
-				]}
-				sources={SAMPLE_SOURCES}
-				touches={[
-					{
-						id: 1,
-						author: "招聘专员",
-						created: "2026-04-01",
-						canEdit: false,
-						touch: {
-							touched: "2026-04-01",
-							intent: "推进中",
-							nextFollowUp: "2026-04-10",
-							notes: "约好技术初面。",
+			<PersonProfilePage
+				data={sample({
+					timeline: [
+						{
+							id: 901,
+							kind: "external",
+							experienceType: "work",
+							startDate: "2023-04-01",
+							endDate: null,
+							months: 44,
+							company: "示例云科技",
+							department: "",
+							departmentPath: "",
+							companyMeta: null,
+							mainIndustries: [],
+							title: "资深推荐算法工程师",
+							level: "",
+							description: "负责精排模型优化。",
+							seqL1: "",
+							seqL2: "",
+							seqL3: "",
+							seqInferredL1: "技术",
+							seqInferredL2: "算法",
+							skills: [{ text: "推荐系统", engagement: "主导" }],
 						},
-					},
-				]}
+					],
+					touches: [
+						{
+							id: 1,
+							author: "招聘专员",
+							created: "2026-04-01",
+							canEdit: false,
+							touch: {
+								touched: "2026-04-01",
+								intent: "流程中",
+								nextFollowUp: "2026-04-10",
+								notes: "约好技术初面。",
+							},
+						},
+					],
+				})}
+				today={SAMPLE_TODAY}
 			/>
 		</Routed>,
 	);
 	const [reading, sidebar] = html.split("<aside ");
-	assert.deepEqual(tabLabels(reading ?? ""), ["履历", "简历原件 · 1"]);
-	assert.match(reading ?? "", /履历与原件对照/);
-	assert.match(
-		reading ?? "",
-		new RegExp(`<h1[^>]*>${SAMPLE_EXTERNAL_PERSON.name}</h1>`),
+	assert.equal(
+		text(html).split(SAMPLE_EXTERNAL_PERSON.name).length - 1,
+		1,
+		"名字只出现一次",
 	);
-	assert.match(reading ?? "", /ui-avatar/);
+	assert.deepEqual(tabLabels(reading ?? ""), ["履历", "简历原件"]);
+	assert.match(reading ?? "", /履历与原件对照/);
 	assert.match(reading ?? "", /id="exp-901"/);
 	assert.match(reading ?? "", /推荐系统/);
-	assert.doesNotMatch(reading ?? "", /适配的寻访清单|打开完整档案/);
-	assert.match(
-		reading ?? "",
-		/<button[^>]*ui-button-outdent-end[^>]*>[\s\S]*?预览简历/,
-	);
-	assert.doesNotMatch(reading ?? "", /href="\/api\/resumes\/src-sample-2"/);
+	assert.doesNotMatch(reading ?? "", /可以加入的清单|预览简历/);
 	assert.match(sidebar ?? "", /寻访清单/);
-	assert.match(sidebar ?? "", /适配的寻访清单 · 2/);
-	assert.match(sidebar ?? "", /已在清单/);
-	assert.match(text(sidebar ?? ""), /联系记录 · 1/);
-	assert.match(sidebar ?? "", /ui-tag-color-info[^>]*>推进中<\/span>/);
-	assert.match(sidebar ?? "", /divide-y divide-border-secondary/);
-	assert.equal(buttons(sidebar ?? "", "fill").includes("登记联系"), false);
-	assert.match(sidebar ?? "", /aria-label="登记联系"/);
+	assert.match(sidebar ?? "", /可以加入的清单/);
+	assert.match(text(sidebar ?? ""), /联系记录/);
+	assert.match(text(sidebar ?? ""), /约好技术初面/);
+	assert.doesNotMatch(text(sidebar ?? ""), /联系记录 · /);
+	assert.equal(html.split('aria-label="登记联系"').length - 1, 1);
+});
+
+test("履历与原件对照的右栏：一行换版本、打开和下载，下面是原件", () => {
 	const [firstSource] = SAMPLE_SOURCES;
 	assert.ok(firstSource);
-	const embedded = renderToStaticMarkup(
+	const html = renderToStaticMarkup(
 		<Routed url="/p/ext-sample-01">
-			<ResumeSources
-				embedPreview
+			<ResumePreview
 				items={[
-					...SAMPLE_SOURCES,
+					firstSource,
 					{
 						...firstSource,
-						id: "src-sample-1",
+						id: "src-sample-0",
 						filename: "林示例-历史版.pdf",
 						latest: false,
 					},
 				]}
-				personId={SAMPLE_EXTERNAL_PERSON.personId}
 			/>
 		</Routed>,
 	);
-	assert.match(embedded, /ui-tabs-list-rounded/);
-	assert.match(embedded, /<iframe[^>]*src="\/api\/resumes\/src-sample-2"/);
+	assert.equal(tabLabels(html).length, 2);
+	assert.match(html, /<iframe[^>]*src="\/api\/resumes\/src-sample-2"/);
+	assert.equal(html.split('aria-label="下载"').length - 1, 1);
 });
 
 test("单选框预览同时展示列表行的已选与未选状态", () => {
@@ -286,6 +282,13 @@ test("单选框预览同时展示列表行的已选与未选状态", () => {
 });
 
 describe("导出名", () => {
+	test("目录里写的源文件都在仓库里", () => {
+		const root = resolve(import.meta.dirname, "..");
+		for (const page of catalog.flatMap((module) => module.pages))
+			for (const file of page.source ?? [])
+				assert.ok(existsSync(resolve(root, file)), `${page.id} 的 ${file}`);
+	});
+
 	test("每页的导出名都是它源文件里的导出；没写源文件的页在组件库里找", async () => {
 		const root = resolve(import.meta.dirname, "..");
 		const library = readdirSync(resolve(root, "src/components/ui"))
@@ -305,6 +308,18 @@ describe("导出名", () => {
 				);
 		}
 	});
+});
+
+test("产品代码和产品样式不引用设计系统", () => {
+	const root = resolve(import.meta.dirname, "../src");
+	for (const file of readdirSync(root, { recursive: true })) {
+		if (typeof file !== "string" || !/\.(tsx?|css)$/.test(file)) continue;
+		assert.doesNotMatch(
+			readFileSync(resolve(root, file), "utf8"),
+			/(?:from|import)\s*["'][^"']*design-system/,
+			`src/${file}`,
+		);
+	}
 });
 
 describe("产品图标", () => {

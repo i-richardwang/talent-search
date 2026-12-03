@@ -1,7 +1,7 @@
 import { useState } from "react";
+import { Dot } from "#/components/evidence-dot";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -13,7 +13,6 @@ import {
 import type { Route } from "#/db/schema";
 import { ClaimEvidence } from "#/routes/s/$turnId/-components/claim-evidence";
 import {
-	Dot,
 	EvidenceLine,
 	MissedClaims,
 } from "#/routes/s/$turnId/-components/evidence";
@@ -23,6 +22,7 @@ import { routeLabel } from "#/search/evidence";
 import type { ClaimBasis, Evidence } from "#/search/result";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { CLAIMS } from "../../samples/conditions";
 import { evidenceOn, experience, RESULTS } from "../../samples/people";

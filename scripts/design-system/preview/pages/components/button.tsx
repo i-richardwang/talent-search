@@ -4,7 +4,6 @@ import { Block } from "#/components/ui/block";
 import { Button, type ButtonProps } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -17,6 +16,7 @@ import { COMPONENT_TIERS } from "../../../shared/tokens/registry";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { SizeCell, SizeReading } from "../../kit/readings";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { useTier } from "../../state";
 
@@ -28,6 +28,7 @@ const APPEARANCES: [type: ButtonType, label: string][] = [
 	["default", "次要操作"],
 	["fill", "柔和填充"],
 	["text", "轻量操作"],
+	["text-secondary", "行尾的轻量操作"],
 ];
 
 type Content = "text" | "icon";
@@ -58,6 +59,7 @@ function Playground() {
 							{ label: "次要", value: "default" },
 							{ label: "填充", value: "fill" },
 							{ label: "文字", value: "text" },
+							{ label: "次要文字", value: "text-secondary" },
 						]}
 						value={type}
 					/>
@@ -232,6 +234,7 @@ export function ButtonPage() {
 				notes: [
 					"一次动作用 Button；只有图标的按钮用 ActionIcon。",
 					"一组按钮里最多一个 primary；不自己改按钮的颜色，确认删除用 primary 加 danger。",
+					"表格行尾、并排几个复制钮这类不抢眼的文字按钮用 text-secondary：字是次要色，悬停变成正文色；调用处不写颜色类。",
 					"站内跳转用 render 传路由的 <Link>，不写 href。",
 					"尺寸用 size，不覆盖高度、圆角和内边距；宽度属于外层布局。",
 					"按下去要等结果的动作，onClick 交回它的 Promise，按钮自己停在加载态；加载态由别处的状态决定时才传 loading。",

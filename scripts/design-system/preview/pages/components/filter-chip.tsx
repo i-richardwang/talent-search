@@ -27,7 +27,7 @@ function Chip({
 				{notes.map((note) => (
 					<FilterChipNote key={note}>{note}</FilterChipNote>
 				))}
-				<Icon icon={ChevronDownIcon} size={10} />
+				<Icon icon={ChevronDownIcon} size={12} />
 			</FilterChipTrigger>
 			<FilterChipClear label={`删除条件「${value}」`} onClear={() => {}} />
 		</FilterChip>

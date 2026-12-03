@@ -1,6 +1,6 @@
 /** 界面规则测试的内存行工厂。与数据库夹具分开；姓名、工号和经历均为合成。 */
 import type { Experience } from "#/db/schema";
-import type { Evidence } from "#/search/result";
+import type { Evidence, PersonDetail } from "#/search/result";
 
 export const evidence = (over: Partial<Evidence> = {}): Evidence => ({
 	experienceId: 1,
@@ -18,8 +18,9 @@ export const evidence = (over: Partial<Evidence> = {}): Evidence => ({
 	...over,
 });
 
-/** 详情里的一段：库里的一行，加上那家公司的主营行业。 */
-export type Segment = Experience & { mainIndustries: string[] };
+/** 详情里的一段：库里的一行，加上那家公司的主营行业和读出的技能。 */
+export type Segment = Experience &
+	Pick<PersonDetail["timeline"][number], "mainIndustries" | "skills">;
 
 export const experience = (over: Partial<Segment> = {}): Segment => ({
 	id: 1,
@@ -46,5 +47,6 @@ export const experience = (over: Partial<Segment> = {}): Segment => ({
 	derivedIdentity: null,
 	unanswered: false,
 	mainIndustries: [],
+	skills: [],
 	...over,
 });

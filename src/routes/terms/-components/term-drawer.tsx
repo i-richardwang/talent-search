@@ -74,7 +74,7 @@ export function TermRecord({
 				)}
 			</Descriptions>
 			{term.children.length > 0 && (
-				<DetailSection count={`${term.children.length} 项`} title="细分">
+				<DetailSection title="细分">
 					<List>
 						{term.children.map((child) => (
 							<ListItem

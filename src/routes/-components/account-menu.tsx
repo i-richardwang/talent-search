@@ -19,8 +19,9 @@ import { authClient } from "../-lib/auth-client";
 import { PasswordDialog } from "./password-dialog";
 
 /**
- * 导航栏顶上的当前账号。点开是账号菜单：上面是头像、名字、用户名和角色，再下一行是数据范围
- * （看得到哪些组织的人）；下面是修改密码和退出登录。退出成功后整页换到登录页，没退成给一句提示。
+ * 导航栏顶上的当前账号。点开是账号菜单：上面是头像、名字、用户名（和名字一样时不写）和角色，
+ * 再下一行是数据范围（看得到哪些组织的人）；下面是修改密码和退出登录。退出成功后整页换到登录页，
+ * 没退成给一句提示。
  */
 export function AccountMenu({
 	user,
@@ -54,7 +55,10 @@ export function AccountMenu({
 								<div className="min-w-0">
 									<p className="truncate font-semibold">{user.name}</p>
 									<p className="truncate text-fg-secondary text-xs">
-										{dots(user.username, user.admin ? "管理员" : null)}
+										{dots(
+											user.username === user.name ? null : user.username,
+											user.admin ? "管理员" : null,
+										)}
 									</p>
 									<p
 										className="truncate text-fg-secondary text-xs"

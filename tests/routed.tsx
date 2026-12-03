@@ -2,6 +2,7 @@
  * 在一个 router 里渲染一次。用了 `Link` 的组件离开 router 画不出来；
  * 这里只搭一条路由，够组件读地址、判定当前、拼出 href。
  */
+
 import {
 	createMemoryHistory,
 	createRootRoute,
@@ -9,10 +10,11 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 export async function routed(
-	component: () => React.ReactNode,
+	component: () => ReactNode,
 	{
 		path = "/",
 		url = path,

@@ -3,7 +3,6 @@ import { SearchXIcon, ShieldCheckIcon } from "lucide-react";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -12,9 +11,9 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { Tabs } from "#/components/ui/tabs";
 import { TextLink } from "#/components/ui/text-link";
 import { AUDIT_LABEL, type AuditView } from "#/lib/audit";
-import { dots } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
 import type { AuditRow } from "#/server/audit";
 import {
@@ -23,11 +22,12 @@ import {
 	useSearchDraft,
 } from "../../-components/admin-page";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
+import { accountLabel } from "../../-lib/account-label";
 import type { AuditSearch } from "../-search";
 
-const VIEWS: { value: AuditView; label: string }[] = [
-	{ value: "operations", label: "用户操作" },
-	{ value: "access", label: "资料访问" },
+const VIEWS: { key: AuditView; label: string }[] = [
+	{ key: "operations", label: "用户操作" },
+	{ key: "access", label: "资料访问" },
 ];
 
 function auditSubject(row: AuditRow, search: AuditSearch) {
@@ -53,7 +53,11 @@ function auditSubject(row: AuditRow, search: AuditSearch) {
 	if (row.action === "request-derive" || row.action === "request-review")
 		return { label: "请求已受理" };
 	if (row.text !== null) return { label: row.text || "无搜索条件" };
-	return { label: dots(row.accountName, row.accountUsername) || "—" };
+	return {
+		label:
+			accountLabel({ name: row.accountName, username: row.accountUsername }) ||
+			"—",
+	};
 }
 
 export function AuditTable({
@@ -87,12 +91,15 @@ export function AuditTable({
 	return (
 		<div className="flex flex-col gap-4">
 			<div className="flex flex-wrap items-center gap-3">
-				<Segmented
-					aria-label="审计视图"
-					options={VIEWS}
-					size="small"
-					value={activeView}
-					onChange={(v) => void navigate({ search: at(1, needle, v) })}
+				<Tabs
+					activeKey={activeView}
+					className="w-auto"
+					items={VIEWS}
+					onChange={(v) =>
+						void navigate({
+							search: at(1, needle, v === "access" ? "access" : "operations"),
+						})
+					}
 				/>
 				<SearchBar
 					aria-label={hint}
@@ -114,6 +121,13 @@ export function AuditTable({
 								</Button>
 							) : undefined
 						}
+						description={
+							q
+								? undefined
+								: view === "access"
+									? "有人查看资料、导出名单、打开简历，或外部服务领取经历时，会记在这里。"
+									: "有人搜索、查看资料、管理账号或请求运行任务时，会记在这里。"
+						}
 						icon={q ? SearchXIcon : ShieldCheckIcon}
 						size="large"
 						title={
@@ -127,7 +141,7 @@ export function AuditTable({
 				) : (
 					<Table
 						inert={pending}
-						narrow="cards"
+						narrow="stack"
 						footer={
 							list.pages > 1 && (
 								<TablePager
@@ -168,12 +182,12 @@ export function AuditTable({
 											{row.at}
 										</TableCell>
 										<TableCell cellLabel="操作方" className="whitespace-nowrap">
-											{dots(row.name, row.username)}
+											{accountLabel(row)}
 										</TableCell>
 										<TableCell cellLabel="动作" className="whitespace-nowrap">
 											{AUDIT_LABEL[row.action]}
 										</TableCell>
-										<TableCell cellSlot="title" cellLabel="内容">
+										<TableCell cellSlot="title">
 											{link ? (
 												<TextLink
 													render={<Link {...link} preload={false} />}

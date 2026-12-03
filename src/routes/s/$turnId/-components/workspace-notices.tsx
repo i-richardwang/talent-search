@@ -82,15 +82,10 @@ export function WorkspaceNotices({
 				<div className="flex flex-col gap-2.5">
 					{conditions.mode === "conversation" ? (
 						conditions.list.length > 0 && (
-							<div className="flex items-start gap-2.5">
-								<span className="flex h-6 shrink-0 items-center text-fg-tertiary text-xs">
-									搜索条件
-								</span>
-								<QueryChips
-									conditions={conditions.list}
-									onChange={conditions.onRevise}
-								/>
-							</div>
+							<QueryChips
+								conditions={conditions.list}
+								onChange={conditions.onRevise}
+							/>
 						)
 					) : (
 						<KeywordBar
@@ -101,22 +96,11 @@ export function WorkspaceNotices({
 						/>
 					)}
 					{filtering && (
-						<div
-							className={
-								hasConditions
-									? "flex items-start gap-2.5 border-border-secondary border-t pt-2.5"
-									: "flex items-start gap-2.5"
-							}
-						>
-							<span className="flex h-6 shrink-0 items-center text-fg-tertiary text-xs">
-								结果筛选
-							</span>
-							<FilterBar
-								fields={fields}
-								onChange={onViewChange}
-								textFilters={texts}
-							/>
-						</div>
+						<FilterBar
+							fields={fields}
+							onChange={onViewChange}
+							textFilters={texts}
+						/>
 					)}
 				</div>
 			)}

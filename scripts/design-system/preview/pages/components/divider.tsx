@@ -4,11 +4,11 @@ import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Divider } from "#/components/ui/divider";
-import { Segmented } from "#/components/ui/segmented";
 import { Tag } from "#/components/ui/tag";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { px, useMeasured } from "../../kit/readings";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Orientation = "horizontal" | "vertical";

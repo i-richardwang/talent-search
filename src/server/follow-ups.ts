@@ -1,11 +1,28 @@
 import "@tanstack/react-start/server-only";
+import { PERSON_ROLE, roleMatches } from "#/db/person-role";
 import { CAN_OPERATE_POOL } from "#/db/pool-access";
+import type { PersonCard } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import type { FollowUpFilters } from "#/lib/follow-ups";
 import { listQueryText, pageAt, tablePage } from "#/lib/paging";
+import type { PersonRole } from "#/lib/person-status";
 import type { MemberStage } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
+
+/** 名单一行上外部候选人的跟进字段，列名即 `PersonCard` 的字段名。我的跟进、人才池与寻访清单的名单都选这一份。 */
+export const FOLLOW_FIELDS = `p.owner_id as "ownerId",p.owner_name as "ownerName",p.owner_protected as "ownerProtected",
+ p.touch_intent as "touchIntent",p.last_touched_at::text as "lastTouchedAt",p.next_follow_up_at::text as "nextFollowUpAt"`;
+
+export type FollowFields = Pick<
+	PersonCard,
+	| "ownerId"
+	| "ownerName"
+	| "ownerProtected"
+	| "touchIntent"
+	| "lastTouchedAt"
+	| "nextFollowUpAt"
+>;
 
 /** 无显式负责人时的历史回退作者：只对未分配且有约定跟进日的外部候选人查最近一条联系的作者。 */
 export const FALLBACK_TOUCH_AUTHOR = `left join lateral(select t.author_id from person_touch t
@@ -24,22 +41,19 @@ export function followDateFilter(param: string, today: string) {
  or ${param}='unset' and p.talent_type='外部候选人' and p.next_follow_up_at is null)`;
 }
 
-export type FollowUpRow = {
-	personId: string;
-	name: string;
-	company: string;
-	title: string;
-	touchIntent: string;
-	lastTouchedAt: string | null;
-	nextFollowUpAt: string | null;
-	latestNotes: string;
-	/** 此人所在的进行中寻访清单，只列当前账号看得到的。 */
-	lists: { id: string; name: string; stage: MemberStage }[];
-};
+/** 跟进人是本人，或者空着：到期的人里有本人最近联系过、没人认领的。 */
+export type FollowUpRow = PersonRole &
+	FollowFields & {
+		personId: string;
+		name: string;
+		latestNotes: string;
+		/** 此人所在的进行中寻访清单，只列当前账号看得到的。 */
+		lists: { id: string; name: string; stage: MemberStage }[];
+	};
 
 /**
- * 本人的跟进队列：「待我跟进」与首页待跟进同一口径，「我负责的」是本人负责的全部可见外部候选人。
- * 两个视图的人数、当前页的人和他们所在的进行中清单在同一快照里读出。
+ * 本人的跟进队列：「待跟进」与首页待跟进同一口径，「全部」是本人跟进的全部可见外部候选人。
+ * 当前页的人、他们所在的进行中清单，和本人是否跟进着任何人，在同一快照里读出。
  */
 export function followUps(
 	user: string,
@@ -56,11 +70,10 @@ export function followUps(
 		const base = `from person_card p ${FALLBACK_TOUCH_AUTHOR}
  cross join (select coalesce($2::date,current_date) as today) calendar`;
 		const {
-			rows: [counts],
-		} = await c.query<{ due: number; owned: number }>(
-			`select count(*) filter(where ${dueFor("$1", "calendar.today")})::int as due,
- count(*) filter(where p.owner_id=$1)::int as owned ${base}`,
-			[user, query.today ?? null],
+			rows: [owner],
+		} = await c.query<{ owns: boolean }>(
+			"select exists(select from person_card p where p.owner_id=$1) as owns",
+			[user],
 		);
 		const from = `${base}
  left join lateral(select t.notes from person_touch t where t.person_id=p.person_id and t.notes<>''
@@ -68,7 +81,7 @@ export function followUps(
  where (case when $3='owned' then p.owner_id=$1 else ${dueFor("$1", "calendar.today")} end)
  and ($4::text is null or p.touch_intent=$4)
  and ${followDateFilter("$5", "calendar.today")}
- and ($6::text is null or p.name ilike $6 or p.recent_company ilike $6 or p.recent_title ilike $6 or last.notes ilike $6)`;
+ and ($6::text is null or p.name ilike $6 or ${roleMatches("$6")} or last.notes ilike $6)`;
 		const args = [
 			user,
 			query.today ?? null,
@@ -88,9 +101,7 @@ export function followUps(
 					? ""
 					: "p.next_follow_up_at asc nulls last,";
 		const { rows } = await c.query<Omit<FollowUpRow, "lists">>(
-			`select p.person_id as "personId",p.name,p.recent_company as company,p.recent_title as title,
- p.touch_intent as "touchIntent",p.last_touched_at::text as "lastTouchedAt",
- p.next_follow_up_at::text as "nextFollowUpAt",coalesce(last.notes,'') as "latestNotes"
+			`select p.person_id as "personId",p.name,${PERSON_ROLE},${FOLLOW_FIELDS},coalesce(last.notes,'') as "latestNotes"
  ${from} order by ${order} p.name,p.person_id limit $7 offset $8`,
 			[...args, at.limit, at.offset],
 		);
@@ -106,7 +117,7 @@ export function followUps(
 			: [];
 		const byPerson = Map.groupBy(memberships, (m) => m.personId);
 		return {
-			counts: counts ?? { due: 0, owned: 0 },
+			owns: owner?.owns ?? false,
 			table: tablePage(
 				rows.map((row) => ({
 					...row,

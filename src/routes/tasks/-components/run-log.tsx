@@ -2,7 +2,7 @@ import { DetailDrawer } from "#/components/detail-drawer";
 import { CodeBlock } from "#/components/ui/code-block";
 import { Empty } from "#/components/ui/empty";
 import type { TaskLog } from "#/server/tasks";
-import { runSummary, TASK_NAME } from "../-lib/labels";
+import { runOrigin, TASK_NAME } from "../-lib/labels";
 export function RunLogDrawer({
 	run,
 	close,
@@ -15,7 +15,7 @@ export function RunLogDrawer({
 			close={close}
 			width="var(--container-log)"
 			title={`${TASK_NAME[run.kind]} · ${run.startedAt} 开始`}
-			description={runSummary(run)}
+			description={runOrigin(run)}
 		>
 			{run.log.length ? (
 				<CodeBlock language="日志">{run.log.join("\n")}</CodeBlock>

@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Dot } from "#/components/evidence-dot";
+import { Timeline } from "#/components/person-career";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -10,11 +11,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { Dot } from "#/routes/s/$turnId/-components/evidence";
-import { Timeline } from "#/routes/s/$turnId/-components/timeline";
 import { countedOf } from "#/routes/s/$turnId/-lib/claim-lines";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import {
 	evidenceOf,

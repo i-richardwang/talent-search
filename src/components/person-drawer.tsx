@@ -1,20 +1,15 @@
-import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ChevronDownIcon, ChevronUpIcon, Maximize2Icon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent } from "react";
 import { DetailDrawer } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
-import { PersonCareer } from "#/components/person-career";
-import { PersonSections } from "#/components/person-sections";
-import { PersonIdentity, PersonSummary } from "#/components/person-summary";
+import {
+	type PersonData,
+	PersonDetail,
+	type PersonScene,
+} from "#/components/person-detail";
+import { PersonTitle } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
-import type {
-	EducationEntry,
-	InterviewEntry,
-	PersonOwnerSummary,
-} from "#/search/result";
-import type { PersonProfile, SegmentView } from "#/server/data";
-import type { TouchEntry } from "#/server/person-touches";
-import type { ResumeSource } from "#/server/resume-files";
-import type { PersonListData } from "#/server/sourcing-lists";
 
 type DrawerNavigation = {
 	prev?: () => void;
@@ -51,26 +46,23 @@ function isEditable(target: EventTarget | null): boolean {
 	);
 }
 
-/** 人员档案抽屉供数据页、人才池与寻访清单共用，由列表路由决定关闭后的地址。 */
+/** 人员详情的抽屉外壳：人才池、清单、我的跟进和人员总库共用，关掉之后回到哪由列表路由决定。 */
 export function PersonDrawer({
 	close,
 	title,
 	extra,
-	description,
 	children,
 }: {
 	close: () => void;
 	title: ReactNode;
 	extra?: ReactNode;
-	description?: ReactNode;
 	children: ReactNode;
 }) {
 	return (
 		<DetailDrawer
-			/* 表里的段落带着组织路径，详情档一行放不下几个字，给到宽的那一档 */
+			/* 任职经历带着组织路径，详情档一行放不下几个字，给到宽的那一档 */
 			width="var(--container-detail-wide)"
 			close={close}
-			description={description}
 			extra={extra}
 			title={title}
 		>
@@ -79,32 +71,24 @@ export function PersonDrawer({
 	);
 }
 
-/** 一个人的档案和他名下的每一段：登记的字段和解析出的结果并排。 */
+/**
+ * 抽屉里的一个人：页头是名字和编号，右边登记联系、加入清单、上一位下一位（键盘 ↑↓）、
+ * 展开到完整档案和关闭；正文是 `PersonDetail`。
+ */
 export function PersonRecord({
-	lists,
-	currentListId,
-	person,
-	owner,
-	educations = [],
-	interviews = [],
-	sources = [],
-	touches = [],
-	segments,
+	data,
+	today,
+	scene,
 	navigation,
 	close,
 }: {
-	person: PersonProfile;
-	owner?: PersonOwnerSummary;
-	educations?: readonly EducationEntry[];
-	interviews?: readonly InterviewEntry[];
-	currentListId?: string;
-	lists?: PersonListData;
-	touches?: TouchEntry[];
-	sources?: ResumeSource[];
-	segments: SegmentView[];
+	data: PersonData;
+	today: string;
+	scene?: PersonScene;
 	navigation?: DrawerNavigation;
 	close: () => void;
 }) {
+	const { person } = data;
 	const prev = navigation?.prev;
 	const next = navigation?.next;
 	const hasNavigation = Boolean(prev || next);
@@ -136,63 +120,50 @@ export function PersonRecord({
 	return (
 		<PersonDrawer
 			close={close}
-			description={
-				<PersonSummary
-					lists={lists}
-					owner={owner}
-					person={person}
-					sources={sources}
-				/>
-			}
 			extra={
-				<div className="flex items-center gap-1.5">
+				<>
+					<PersonActions owner={data.owner} person={person} />
+					{/* 抽屉在窄屏上铺满，切换和展开都用不上 */}
 					{hasNavigation && (
-						<div className="me-1 flex items-center gap-0.5 border-border-secondary border-e pe-2">
+						<>
 							<ActionIcon
+								className="max-sm:hidden"
 								disabled={!prev}
 								icon={ChevronUpIcon}
 								onClick={prev}
-								size="small"
+								size="header"
 								title="上一位"
 								tooltipProps={{ hotkey: "up", placement: "bottom" }}
 							/>
 							<ActionIcon
+								className="max-sm:hidden"
 								disabled={!next}
 								icon={ChevronDownIcon}
 								onClick={next}
-								size="small"
+								size="header"
 								title="下一位"
 								tooltipProps={{ hotkey: "down", placement: "bottom" }}
 							/>
-						</div>
+						</>
 					)}
-					<PersonActions
-						linkToProfile
-						owner={owner}
-						person={person}
-						sources={sources}
+					<ActionIcon
+						className="max-sm:hidden"
+						icon={Maximize2Icon}
+						render={
+							<Link params={{ personId: person.personId }} to="/p/$personId" />
+						}
+						size="header"
+						title="展开到完整档案"
 					/>
-				</div>
+				</>
 			}
-			title={<PersonIdentity person={person} />}
+			title={<PersonTitle person={person} />}
 		>
-			<PersonSections
+			<PersonDetail
+				data={data}
 				key={person.personId}
-				owner={owner}
-				person={person}
-				interviews={interviews}
-				touches={touches}
-				sources={sources}
-				lists={lists}
-				currentListId={currentListId}
-				onRemoveCurrent={close}
-				career={
-					<PersonCareer
-						educations={educations}
-						hireDate={person.hireDate}
-						segments={segments}
-					/>
-				}
+				scene={scene}
+				today={today}
 			/>
 		</PersonDrawer>
 	);

@@ -7,12 +7,11 @@ import {
 	RotateCwIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useState } from "react";
 import { QueryBar, type QueryBarHandle } from "#/components/query-bar";
 import { Accordion } from "#/components/ui/accordion";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
-import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { CopyButton } from "#/components/ui/copy-button";
 import { Divider } from "#/components/ui/divider";
@@ -251,15 +250,9 @@ function Clock({ at }: { at: number }) {
 
 function Actions({ children }: { children: ReactNode }) {
 	return (
-		<Block
-			align="center"
-			className="reveal w-fit rounded-md"
-			horizontal
-			padding={2}
-			role="menubar"
-		>
+		<div className="reveal flex w-fit items-center" role="menubar">
 			{children}
-		</Block>
+		</div>
 	);
 }
 
@@ -611,12 +604,12 @@ function Process({
 	since: number | null;
 }) {
 	const [open, setOpen] = useState(live);
-	const openedByHand = useRef(false);
-	const wasLive = useRef(live);
-	useEffect(() => {
-		if (wasLive.current && !live && !openedByHand.current) setOpen(false);
-		wasLive.current = live;
-	}, [live]);
+	const [openedByHand, setOpenedByHand] = useState(false);
+	const [wasLive, setWasLive] = useState(live);
+	if (wasLive !== live) {
+		setWasLive(live);
+		if (wasLive && !openedByHand) setOpen(false);
+	}
 
 	const latest = steps[steps.length - 1];
 	const current = latest ? stepTitle(latest) : null;
@@ -685,7 +678,7 @@ function Process({
 			]}
 			onValueChange={(keys) => {
 				const next = keys.includes("process");
-				if (next) openedByHand.current = true;
+				if (next) setOpenedByHand(true);
 				setOpen(next);
 			}}
 			value={open ? ["process"] : []}

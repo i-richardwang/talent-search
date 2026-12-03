@@ -28,7 +28,6 @@ export type ResumeSource = {
 	source_kind: "pdf_resume" | "recruiting_batch";
 	has_file: boolean;
 	filename: string;
-	uploader: string;
 	pool_id: string;
 	pool: string;
 	day: string;
@@ -50,13 +49,13 @@ export async function sourcesFor(store: DbExecutor, personId: string) {
 ), viewer as (select u.id, u.role = 'admin' as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
 select s.id,s.source_kind,s.resume_file_id is not null as has_file,
   coalesce(nullif(s.filename, ''), case when s.source_kind = 'recruiting_batch' then '批量导入档案' else '' end) as filename,
-  coalesce(u.name,'') as uploader,s.pool_id,p.name as pool,
+  s.pool_id,p.name as pool,
   to_char(s.captured_at,'YYYY-MM-DD') as day,m.contacts,s.version_rank=1 as latest,
   (select coalesce(jsonb_agg(jsonb_build_object('company',e->>'company','title',e->>'title',
     'start',e->>'start','end',e->>'end')),'[]') from jsonb_array_elements(coalesce(s.parsed->'experiences', '[]'::jsonb)) e) as periods,
   viewer.operate and (m.added_by=viewer.id or coalesce(viewer.admin,false)) as can_remove
 from versions s join talent_pool p on p.id=s.pool_id join pool_member m using(pool_id,person_id)
-left join auth_user u on u.id=s.created_by cross join viewer
+cross join viewer
 order by s.captured_at desc,s.seq desc`);
 	return rows;
 }

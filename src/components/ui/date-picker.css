@@ -1,0 +1,353 @@
+/*
+ * 尺寸照 antd 的 DatePicker 面板，按 lobe-ui 的令牌（控件高 36）算出：日格 27 高、
+ * 1.5 倍宽，格子上下各留 6；按日的面板左右留 18，页头一行 45；选年选月的格子宽 67.5，
+ * 四行共 297 高。这些是面板自己的常量，写在弹层上，不是设计系统里可调的令牌。
+ * 外壳是 Input 的那一套（`inputVariants`），弹层是 Popover 的那一套。
+ */
+
+.ui-date-picker-popup {
+	--date-picker-cell-height: 27px;
+	--date-picker-cell-width: calc(var(--date-picker-cell-height) * 1.5);
+	--date-picker-cell-padding-block: 6px;
+	--date-picker-panel-padding-inline: 18px;
+	--date-picker-header-height: 45px;
+	--date-picker-wide-cell-width: 67.5px;
+	--date-picker-wide-content-height: 297px;
+
+	min-width: 0;
+}
+
+.ui-date-picker {
+	cursor: pointer;
+}
+
+.ui-date-picker-trigger {
+	cursor: inherit;
+	display: flex;
+	flex: 1;
+	align-items: center;
+	align-self: stretch;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	font: inherit;
+	color: inherit;
+	text-align: start;
+	background: none;
+	outline: none;
+}
+
+.ui-date-picker-value,
+.ui-date-picker-placeholder {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-date-picker-placeholder {
+	color: var(--color-fg-quaternary);
+}
+
+/* 后缀是日历图标；有值时悬停换成清空。 */
+.ui-date-picker-suffix {
+	position: relative;
+	color: var(--color-fg-quaternary);
+}
+
+.ui-date-picker-clear {
+	cursor: pointer;
+	position: absolute;
+	inset: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	color: var(--color-fg-quaternary);
+	background: var(--color-container);
+	opacity: 0;
+	transition:
+		opacity 200ms var(--ease-out),
+		color 200ms var(--ease-out);
+	@apply focus-ring;
+
+	&:hover {
+		color: var(--color-fg-tertiary);
+	}
+
+	&:focus-visible {
+		opacity: 1;
+	}
+}
+
+:where(.dark) .ui-date-picker-clear,
+.ui-input-filled .ui-date-picker-clear {
+	background: none;
+}
+
+.ui-date-picker:hover .ui-date-picker-clear {
+	opacity: 1;
+}
+
+.ui-date-picker:has(.ui-date-picker-clear):hover .ui-date-picker-icon {
+	opacity: 0;
+}
+
+@media (hover: none) {
+	.ui-date-picker-clear {
+		opacity: 1;
+	}
+
+	.ui-date-picker:has(.ui-date-picker-clear) .ui-date-picker-icon {
+		opacity: 0;
+	}
+}
+
+/* 面板 */
+
+.ui-date-picker-panel {
+	display: inline-flex;
+	flex-direction: column;
+	width: calc(
+		var(--date-picker-cell-width) *
+		7 +
+		var(--date-picker-panel-padding-inline) *
+		2
+	);
+	font-size: var(--text-base);
+	text-align: center;
+}
+
+.ui-date-picker-header {
+	display: flex;
+	padding: 0 8px;
+	border-block-end: 1px solid var(--color-divider);
+	color: var(--color-fg);
+}
+
+.ui-date-picker-header-view {
+	flex: auto;
+	font-weight: 600;
+	line-height: var(--date-picker-header-height);
+}
+
+.ui-date-picker-arrow,
+.ui-date-picker-view-button {
+	cursor: pointer;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	font-size: inherit;
+	line-height: var(--date-picker-header-height);
+	background: transparent;
+	transition: color 200ms var(--ease-out);
+	@apply focus-ring;
+}
+
+/* 翻页的箭头照原版用两条边画：7px 见方、1.5px 粗，双箭头再错开 4px 叠一个。 */
+.ui-date-picker-arrow {
+	min-width: 1.6em;
+	color: var(--color-fg-tertiary);
+
+	&:hover {
+		color: var(--color-fg);
+	}
+}
+
+.ui-date-picker-view-button {
+	font-weight: inherit;
+	color: inherit;
+
+	& + & {
+		margin-inline-start: 8px;
+	}
+
+	&:hover {
+		color: var(--color-primary);
+	}
+}
+
+.ui-date-picker-arrow-icon {
+	position: relative;
+	width: 7px;
+	height: 7px;
+
+	&::before,
+	&::after {
+		position: absolute;
+		inset-block-start: 0;
+		inset-inline-start: 0;
+		width: 7px;
+		height: 7px;
+		border: 0 solid currentcolor;
+		border-block-start-width: 1.5px;
+		border-inline-start-width: 1.5px;
+	}
+
+	&::before {
+		content: "";
+	}
+
+	[data-dir^="super"] > &::after {
+		content: "";
+		inset-block-start: 4px;
+		inset-inline-start: 4px;
+	}
+
+	[data-dir$="prev"] > & {
+		transform: rotate(-45deg);
+	}
+
+	[data-dir$="next"] > & {
+		transform: rotate(135deg);
+	}
+}
+
+.ui-date-picker-body {
+	padding: 0 8px;
+}
+
+.ui-date-picker-date .ui-date-picker-body {
+	padding: 8px var(--date-picker-panel-padding-inline);
+}
+
+.ui-date-picker-content {
+	width: 100%;
+	table-layout: fixed;
+	border-collapse: collapse;
+
+	& th,
+	& td {
+		position: relative;
+		min-width: var(--date-picker-cell-height);
+		font-weight: normal;
+	}
+
+	& th {
+		box-sizing: border-box;
+		height: calc(
+			var(--date-picker-cell-height) +
+			var(--date-picker-cell-padding-block) *
+			2
+		);
+		padding: 0;
+		color: var(--color-fg);
+		vertical-align: middle;
+	}
+}
+
+.ui-date-picker-month .ui-date-picker-content,
+.ui-date-picker-year .ui-date-picker-content {
+	height: var(--date-picker-wide-content-height);
+}
+
+.ui-date-picker-cell {
+	padding: var(--date-picker-cell-padding-block) 0;
+	color: var(--color-fg-quaternary);
+
+	&[data-in-view] {
+		color: var(--color-fg);
+	}
+
+	&::before {
+		content: "";
+		pointer-events: none;
+		position: absolute;
+		z-index: 1;
+		inset-block-start: 50%;
+		inset-inline: 0;
+		height: var(--date-picker-cell-height);
+		transform: translateY(-50%);
+	}
+
+	&[data-disabled] {
+		color: var(--color-fg-quaternary);
+
+		&::before {
+			background: var(--color-fill-tertiary);
+		}
+	}
+}
+
+/* 状态写在格子里的按钮上：今天描一圈主色，选中铺主色，点不了的不响应悬停。 */
+.ui-date-picker-cell-inner {
+	cursor: pointer;
+	position: relative;
+	z-index: 2;
+	display: inline-block;
+	min-width: var(--date-picker-cell-height);
+	height: var(--date-picker-cell-height);
+	padding: 0;
+	border: 0;
+	border-radius: var(--radius-sm);
+	font: inherit;
+	line-height: var(--date-picker-cell-height);
+	color: inherit;
+	background: transparent;
+	transition: background-color 200ms var(--ease-out);
+	@apply focus-ring;
+
+	&[aria-disabled] {
+		cursor: not-allowed;
+	}
+
+	&:hover:not([aria-pressed="true"], [aria-disabled]) {
+		background: var(--color-fill-tertiary);
+	}
+
+	&[data-today][data-in-view]::before {
+		content: "";
+		position: absolute;
+		z-index: 1;
+		inset: 0;
+		border: 1px solid var(--color-primary);
+		border-radius: var(--radius-sm);
+	}
+
+	&[data-today][aria-disabled]::before {
+		border-color: var(--color-fg-quaternary);
+	}
+
+	&[aria-pressed="true"][data-in-view]:not([aria-disabled]) {
+		color: var(--color-canvas);
+		background: var(--color-primary);
+	}
+}
+
+.ui-date-picker-month .ui-date-picker-cell-inner,
+.ui-date-picker-year .ui-date-picker-cell-inner {
+	width: var(--date-picker-wide-cell-width);
+	padding: 0 8px;
+}
+
+.ui-date-picker-footer {
+	border-block-start: 1px solid var(--color-divider);
+	line-height: calc(var(--date-picker-header-height) - 2px);
+}
+
+.ui-date-picker-today {
+	cursor: pointer;
+	padding: 0;
+	border: 0;
+	font: inherit;
+	color: var(--color-primary);
+	background: none;
+	@apply focus-ring;
+
+	&:hover {
+		color: var(--color-primary-hover);
+	}
+
+	&:disabled {
+		cursor: not-allowed;
+		color: var(--color-fg-quaternary);
+	}
+}
+
+/* 名单一格里的日期：外形归 `ValueTrigger`，这里只管字不换行。 */
+.ui-date-picker-text {
+	white-space: nowrap;
+}

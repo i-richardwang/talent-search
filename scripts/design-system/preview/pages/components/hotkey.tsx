@@ -3,7 +3,6 @@ import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Hotkey } from "#/components/ui/hotkey";
 import { Input } from "#/components/ui/input";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -15,6 +14,7 @@ import {
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { useMeasured } from "../../kit/readings";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Variant = "filled" | "borderless";

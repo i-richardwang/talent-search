@@ -6,9 +6,9 @@ import {
 	DescriptionsItem,
 	type DescriptionsSize,
 } from "#/components/ui/descriptions";
-import { Segmented } from "#/components/ui/segmented";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 const SIZES: DescriptionsSize[] = ["middle", "small"];

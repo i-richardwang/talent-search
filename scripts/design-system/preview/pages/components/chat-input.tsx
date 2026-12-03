@@ -10,7 +10,6 @@ import {
 } from "#/components/ui/chat-input";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Hotkey } from "#/components/ui/hotkey";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -21,6 +20,7 @@ import {
 } from "#/components/ui/table";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Size = NonNullable<ComponentProps<typeof ChatInput>["size"]>;

@@ -17,24 +17,23 @@ import { CollapsiblePage } from "./components/collapsible";
 import { CommandMenuPage } from "./components/command-menu";
 import { ContextMenuPage } from "./components/context-menu";
 import { CopyButtonPage } from "./components/copy-button";
+import { DatePickerPage } from "./components/date-picker";
 import { DescriptionsPage } from "./components/descriptions";
 import { DividerPage } from "./components/divider";
 import { DraggablePanelPage } from "./components/draggable-panel";
 import { DrawerPage } from "./components/drawer";
 import { DropdownMenuPage } from "./components/dropdown-menu";
+import { EditableTextPage } from "./components/editable-text";
 import { EmptyPage } from "./components/empty";
 import { FilterButtonPage } from "./components/filter-button";
 import { FilterChipPage } from "./components/filter-chip";
-import { FilterPillsPage } from "./components/filter-pills";
 import { FlexPage } from "./components/flex";
-import { FloatingPanelPage } from "./components/floating-panel";
 import { FormPage } from "./components/form";
 import { GalleryPage } from "./components/gallery";
 import { GroupBlockPage } from "./components/group-block";
 import { GroupCardPage } from "./components/group-card";
 import { HotkeyPage } from "./components/hotkey";
 import { IconPage } from "./components/icon";
-import { InlineEditPage } from "./components/inline-edit";
 import { InputPage } from "./components/input";
 import { KanbanPage } from "./components/kanban";
 import { ListPage } from "./components/list";
@@ -47,11 +46,11 @@ import { QuestionPage } from "./components/question";
 import { RadioPage } from "./components/radio";
 import { ScrollAreaPage } from "./components/scroll-area";
 import { SearchBarPage } from "./components/search-bar";
-import { SegmentedPage } from "./components/segmented";
 import { SkeletonPage } from "./components/skeleton";
 import { TablePage } from "./components/table";
 import { TabsPage } from "./components/tabs";
 import { TagPage } from "./components/tag";
+import { TaskDockPage } from "./components/task-dock";
 import { TextPage } from "./components/text";
 import { TextLinkPage } from "./components/text-link";
 import { ToastPage } from "./components/toast";
@@ -60,6 +59,7 @@ import { ToolbarPage } from "./components/toolbar";
 import { TooltipPage } from "./components/tooltip";
 import { TreePage } from "./components/tree";
 import { UploadPage } from "./components/upload";
+import { ValueTriggerPage } from "./components/value-trigger";
 import { ColorsPage } from "./foundations/colors";
 import { IconsPage } from "./foundations/icons";
 import { MotionPage } from "./foundations/motion";
@@ -80,7 +80,9 @@ import { StatesPage } from "./patterns/states";
 import { CareerBarPage } from "./product/career-bar";
 import { EvidencePage } from "./product/evidence";
 import { OrgPickerPage } from "./product/org-picker";
+import { PersonDetailPage } from "./product/person-detail";
 import { ResultListPage } from "./product/result-list";
+import { RosterPage } from "./product/roster";
 import { SourcingListsPage } from "./product/sourcing-lists";
 import { StatusBadgePage } from "./product/status-badge";
 import { TalentPoolPage } from "./product/talent-pool";
@@ -106,13 +108,15 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/hotkey": HotkeyPage,
 	"components/input": InputPage,
 	"components/upload": UploadPage,
+	"components/date-picker": DatePickerPage,
+	"components/value-trigger": ValueTriggerPage,
+	"components/editable-text": EditableTextPage,
 	"components/search-bar": SearchBarPage,
 	"components/choice-menu": ChoiceMenuPage,
 	"components/auto-complete": AutoCompletePage,
 	"components/chat-input": ChatInputPage,
 	"components/checkbox": CheckboxPage,
 	"components/radio": RadioPage,
-	"components/segmented": SegmentedPage,
 	"components/toggle-group": ToggleGroupPage,
 	"components/tabs": TabsPage,
 	"components/form": FormPage,
@@ -140,7 +144,6 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/copy-button": CopyButtonPage,
 	"components/filter-chip": FilterChipPage,
 	"components/filter-button": FilterButtonPage,
-	"components/filter-pills": FilterPillsPage,
 	"components/progress": ProgressPage,
 	"components/progress-tag": ProgressTagPage,
 	"components/question": QuestionPage,
@@ -151,8 +154,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/context-menu": ContextMenuPage,
 	"components/modal": ModalPage,
 	"components/drawer": DrawerPage,
-	"components/floating-panel": FloatingPanelPage,
-	"components/inline-edit": InlineEditPage,
+	"components/task-dock": TaskDockPage,
 	"components/tree": TreePage,
 	"components/command-menu": CommandMenuPage,
 	"components/kanban": KanbanPage,
@@ -168,7 +170,9 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"product/thread": ThreadPage,
 	"product/status-badge": StatusBadgePage,
 	"product/org-picker": OrgPickerPage,
+	"product/person-detail": PersonDetailPage,
 	"product/talent-pool": TalentPoolPage,
+	"product/roster": RosterPage,
 	"product/sourcing-lists": SourcingListsPage,
 	"layouts/login": LoginPage,
 	"layouts/home": HomePage,

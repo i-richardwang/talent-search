@@ -1,5 +1,5 @@
 import type { StatusTone } from "#/components/status-badge";
-import { dots } from "#/lib/format";
+import { dots, elapsed } from "#/lib/format";
 import type { TaskKind, TaskTrigger } from "#/lib/task";
 import type { TaskRunView } from "#/server/tasks";
 
@@ -29,31 +29,22 @@ export const RUN_STATUS: Record<
 	done: { label: "成功", tone: "success" },
 };
 
-/** 用时写成 `42s`、`3m 7s`、`1h 23m`、`1d 2h 5m`：一小时以内到秒，以上到分。 */
-export function formatDuration(seconds: number): string {
-	const units: [suffix: string, size: number][] = [
-		["d", 86_400],
-		["h", 3_600],
-		["m", 60],
-		["s", 1],
-	];
-	const last = seconds < 3_600 ? "s" : "m";
-	const lastIndex = units.findIndex(([suffix]) => suffix === last);
-	const first = units.findIndex(([, size]) => seconds >= size);
-	const from = first === -1 ? lastIndex : Math.min(first, lastIndex);
-	let rest = Math.max(0, seconds);
-	return units
-		.slice(from, lastIndex + 1)
-		.map(([suffix, size]) => {
-			const value = Math.floor(rest / size);
-			rest -= value * size;
-			return `${value}${suffix}`;
-		})
-		.join(" ");
+/** 一次运行用了多久；还在跑、中断的和不到一秒就结束的不写。 */
+export function runTook(run: Pick<TaskRunView, "seconds">) {
+	return run.seconds ? `用时 ${elapsed(run.seconds)}` : null;
 }
 
-export function runSummary(
-	run: Pick<TaskRunView, "source" | "trigger" | "requestedBy" | "processed">,
+/** 一次运行在运行记录里的那一行：处理了多少、用了多久。 */
+export function runSummary(run: Pick<TaskRunView, "processed" | "seconds">) {
+	return dots(
+		run.processed === null ? null : `已处理 ${run.processed} 段`,
+		runTook(run),
+	);
+}
+
+/** 这次运行是谁、从哪发起的：只在日志里写，运行记录那一行不写。 */
+export function runOrigin(
+	run: Pick<TaskRunView, "source" | "trigger" | "requestedBy">,
 ) {
 	return dots(
 		run.requestedBy
@@ -62,6 +53,5 @@ export function runSummary(
 				? TRIGGER_LABEL[run.trigger]
 				: "来源未记录",
 		run.source ? `数据源 ${run.source}` : null,
-		run.processed === null ? null : `已处理 ${run.processed} 段`,
 	);
 }

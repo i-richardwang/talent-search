@@ -28,7 +28,7 @@ export function recentLabel(record: Pick<RecentSearch, "spec" | "title">) {
 }
 
 /** AI 还在处理、没处理成的任务，一行上各说什么。 */
-export const RECENT_STATUS_TEXT = {
+const RECENT_STATUS_TEXT = {
 	working: "正在搜索…",
 	failed: "没有完成，打开可以重试",
 } as const;

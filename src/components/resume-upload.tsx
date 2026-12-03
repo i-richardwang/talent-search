@@ -32,7 +32,13 @@ export async function submitResume(
 }
 type UploadPool = { id: string; name: string; org_path?: string | null };
 
-const MAX_PDF_BYTES = 20 * 1024 * 1024;
+/** 一份 PDF 简历的大小上限，和服务端收文件时的校验一致。 */
+export const MAX_PDF_BYTES = 20 * 1024 * 1024;
+
+/** 传上几份简历之后的那一句：上传对话框和整页拖入共用。 */
+export function uploadedNotice(count: number) {
+	return `已上传 ${count} 份简历，读好后入池，拿不准是谁的会请你确认`;
+}
 
 type UploadProgress = {
 	done: number;
@@ -42,13 +48,11 @@ type UploadProgress = {
 
 export function ResumeUpload({
 	selected: initial,
-	successHint,
 	options,
 	afterClose,
 	onUpload,
 	refreshImports,
 }: {
-	successHint?: string;
 	selected: UploadPool;
 	options?: UploadPool[];
 	afterClose: (uploadedPool: string | null) => void;
@@ -95,10 +99,7 @@ export function ResumeUpload({
 				}
 			}
 			const submitted = total - failed.length;
-			if (submitted > 0)
-				toast.success(
-					[`${submitted} 份简历已提交`, successHint].filter(Boolean).join("，"),
-				);
+			if (submitted > 0) toast.success(uploadedNotice(submitted));
 			if (failed.length === 0) {
 				setOutcome("complete");
 				return;
@@ -109,7 +110,7 @@ export function ResumeUpload({
 				try {
 					await refreshImports();
 				} catch {
-					toast.error("导入记录未能刷新");
+					toast.error("「导入与确认」没能刷新，请刷新页面后查看");
 				}
 			}
 		} finally {
@@ -120,7 +121,6 @@ export function ResumeUpload({
 	return (
 		<Modal
 			afterClose={() => afterClose(outcome === "complete" ? selected.id : null)}
-			className="max-w-lg"
 			closable={!uploading}
 			onCancel={close}
 			open={outcome === "open"}
@@ -218,9 +218,6 @@ export function ResumeUpload({
 									onChange={setTouch}
 									value={touch}
 								/>
-								<Text size="xs" type="tertiary">
-									批量上传时，每份简历分别记入这条联系记录。
-								</Text>
 							</Block>
 						</Collapsible>
 					</div>

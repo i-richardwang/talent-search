@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { CareerBar, packLanes, ym } from "#/components/career-bar";
+import { Timeline } from "#/components/person-career";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import { ScrollArea } from "#/components/ui/scroll-area";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -12,23 +12,29 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import type { Experience as StoredExperience } from "#/db/schema";
-import { Timeline } from "#/routes/s/$turnId/-components/timeline";
 import { countedOf } from "#/routes/s/$turnId/-lib/claim-lines";
+import type { PersonDetail } from "#/search/result";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
-import { evidenceOf, experiencesOf, PEOPLE } from "../../samples/people";
+import {
+	evidenceOf,
+	experience,
+	experiencesOf,
+	PEOPLE,
+} from "../../samples/people";
 
-type Experience = StoredExperience & { mainIndustries: string[] };
+type Experience = PersonDetail["timeline"][number];
 
 /** 一个人的带子要的三样：经历段、算数的段、入职日。 */
 function barOf(personId: string, withEvidence = true) {
 	const person = PEOPLE.find((e) => e.personId === personId);
+	const rows: Experience[] = experiencesOf(personId);
 	return {
 		hireDate: person?.hireDate ?? null,
 		counted: countedOf(withEvidence ? evidenceOf(personId) : []),
-		rows: experiencesOf(personId),
+		rows,
 	};
 }
 
@@ -44,17 +50,15 @@ function reshape(
 		...base,
 		endDate,
 		id,
-		contentKey: `reshape-${id}`,
 		months: Math.max(end - ym(startDate), 1),
 		startDate,
 	};
 }
 
-const [FIRST, SECOND, THIRD] = experiencesOf("T0101") as [
-	Experience,
-	Experience,
-	Experience,
-];
+/** Talent 0101 的三段：入职前一段，公司内两段。 */
+const FIRST: Experience = experience(101);
+const SECOND: Experience = experience(102);
+const THIRD: Experience = experience(103);
 
 /** 编码表的一行：三段经历，中间那段命中，或都不命中。 */
 function encodingRow(hit: boolean) {
@@ -223,7 +227,7 @@ export function CareerBarPage() {
 			facts={["命中一种颜色", "未命中细线", "重叠分轨"]}
 			rules={{
 				notes: [
-					"高度和颜色都只说这一段命中了没有：命中的颜色取自 evidence.tsx 的 EVIDENCE_FILL，和证据行的点同色。",
+					"高度和颜色都只说这一段命中了没有：命中的颜色取自 evidence-dot.tsx 的 EVIDENCE_FILL，和证据行的点同色。",
 					"未命中的段是一道 fill 色的细条。",
 					"段与段之间留一道缝，四角是最小的圆角；深浅两色下都看得出每一段。",
 					"在职与外部连续排，转折点只由「入职」那根竖线说明。",

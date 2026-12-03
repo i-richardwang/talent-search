@@ -1,0 +1,6 @@
+/*
+ * 设计系统的样式入口：产品的全站样式，加上只有设计系统自己用的组件（`preview/kit`），
+ * 同样放在 components 层。
+ */
+@import "../../src/styles.css";
+@import "./preview/kit/segmented.css" layer(components);

@@ -39,6 +39,12 @@ export const resumeSchema = z.object({
 	reviewReason: z.string().trim().max(200).optional(),
 });
 export type Resume = z.infer<typeof resumeSchema>;
+
+/** 没写明原因时为什么要人确认：人才库里有相似的人，或者经历和日期不全。 */
+export const REVIEW_REASON = {
+	identity: "请核对是否为同一人",
+	dates: "请核对简历中的经历和日期",
+} as const;
 type Contacts = Resume["contacts"];
 
 type EducationSummary = Pick<
@@ -138,7 +144,7 @@ function checkedDate(
 		const error =
 			field === "start"
 				? "请填写开始日期"
-				: "请填写结束日期，仍在职请填「至今」";
+				: "请填写结束日期，仍在职的标为「至今」";
 		return { date: null, error: required ? error : undefined, missing: true };
 	}
 	if (field === "end" && value === "至今") return { date: null };

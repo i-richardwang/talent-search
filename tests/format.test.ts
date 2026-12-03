@@ -1,7 +1,8 @@
 /** 时间的中文写法。扫读列全靠它对齐，错一个字就得停下来算。 */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { dots, duration, period, years } from "#/lib/format";
+import { dots, duration, elapsed, period, years } from "#/lib/format";
+import { lasting } from "#/routes/s/$turnId/-lib/elapsed";
 
 describe("时长", () => {
 	test("不满一年只说月", () => {
@@ -21,6 +22,26 @@ describe("时长", () => {
 
 	test("零个月不写成「0 年」", () => {
 		assert.equal(duration(0), "0 个月");
+	});
+});
+
+describe("用时", () => {
+	test("一小时以内到秒，以上到分，满一天进位成天，为零的单位不写", () => {
+		assert.equal(elapsed(0), "0 秒");
+		assert.equal(elapsed(42), "42 秒");
+		assert.equal(elapsed(60), "1 分钟");
+		assert.equal(elapsed(72), "1 分 12 秒");
+		assert.equal(elapsed(3_600), "1 小时");
+		assert.equal(elapsed(3_600 + 23 * 60 + 5), "1 小时 23 分");
+		assert.equal(elapsed(86_400 + 2 * 3_600 + 5 * 60), "1 天 2 小时 5 分");
+		assert.equal(elapsed(86_400 + 5 * 60), "1 天 5 分");
+		assert.equal(elapsed(3_600 + 30), "1 小时");
+	});
+
+	test("搜索的等待和任务页同一种写法：整一分钟是「1 分钟」，不写「1 分 0 秒」", () => {
+		assert.equal(lasting(59_600), "1 分钟");
+		assert.equal(lasting(72_000), "1 分 12 秒");
+		assert.equal(lasting(3_000), "3 秒");
 	});
 });
 

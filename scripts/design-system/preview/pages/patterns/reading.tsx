@@ -2,7 +2,6 @@ import { useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { PersonRecord } from "#/components/person-drawer";
 import { Button } from "#/components/ui/button";
-import { Segmented } from "#/components/ui/segmented";
 import { DetailModal } from "#/routes/s/$turnId/-components/detail-modal";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { SidePanel } from "#/routes/s/$turnId/-components/side-panel";
@@ -12,21 +11,23 @@ import { TaskCard } from "#/routes/tasks/-components/task-card";
 import { TermRecord } from "#/routes/terms/-components/term-drawer";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Stage } from "../../kit/stage";
 import { Routed, useOpenPersonId } from "../../routed";
-import { SEGMENTS, SKILL_DETAIL, TASK_LANES } from "../../samples/admin";
+import { SKILL_DETAIL, TASK_LANES } from "../../samples/admin";
 import { SPEC } from "../../samples/conditions";
-import { OUTCOME, PEOPLE } from "../../samples/people";
+import { OUTCOME } from "../../samples/people";
+import { SAMPLE_TODAY, samplePerson } from "../../samples/person";
 import { LATEST_TURN, LATEST_TURN_ID, THREAD } from "../../samples/thread";
 import { PersonPane } from "../layouts/detail";
 
 /* ---------- 抽屉：数据页的人、「标签」页的词 ---------- */
 
-/** 数据页点开 Talent 0101：登记的内容和解析出的技能、职责并排。 */
+/** 数据页点开 Talent 0101：和名单、清单、搜索里打开的是同一份详情。 */
 function PersonDrawer({ close }: { close: () => void }) {
-	const person = PEOPLE[0];
-	if (!person) return null;
-	return <PersonRecord close={close} person={person} segments={SEGMENTS} />;
+	const data = samplePerson("T0101");
+	if (!data) return null;
+	return <PersonRecord close={close} data={data} today={SAMPLE_TODAY} />;
 }
 
 function Drawers() {
@@ -202,10 +203,10 @@ export function ReadingPage() {
 					"管理页的抽屉由地址决定开合：滑回右边之后才导航回列表，搜索词和页码原样保留。",
 					"任务的原始输出不做页面内容，按次收在「日志」抽屉里，打开才取。",
 					"名单页的右栏由对话线程和人的详情共用：点开人时换成详情，关掉回到线程；窄屏上是弹窗。两样顶上都是一条页头，详情的页头写着姓名和工号，滚到哪都在。",
-					"一个对象的几条属性用 Descriptions：抽屉里的词、数据页的一段经历、右栏的人，写法同一种。",
+					"一个对象的几条属性用 Descriptions：抽屉里的词、人的概要、右栏的人，写法同一种。",
 					"整块可点的名单行是真链接，支持中键、右键和键盘；详情里不画名单上已有的分数和名次。",
 				],
-				usage: `<DetailDrawer\n  close={() => navigate({ search, to: "/data" })}\n  description={…}\n  title={person.name}\n  width="var(--container-detail-wide)"\n>\n  …\n</DetailDrawer>`,
+				usage: `<PersonRecord\n  close={() => navigate({ search, to: "/data" })}\n  data={data}\n  today={today}\n/>\n<DetailDrawer close={close} title={term.canonical}>\n  …\n</DetailDrawer>`,
 			}}
 			sections={[
 				{

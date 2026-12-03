@@ -1,0 +1,68 @@
+/*
+ * 一行的高度和字号取同档 Input 的令牌，字和铅笔之间隔 8px（lobe-ui 的 gap）。
+ * 宽度铺满外层，外层要它随字收窄时自己给宽度。
+ */
+
+.ui-editable-text {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	width: 100%;
+	min-width: 0;
+	height: var(--editable-text-height);
+	font-size: var(--editable-text-font-size);
+}
+
+.ui-editable-text-size-small {
+	--editable-text-height: var(--input-height-small);
+	--editable-text-font-size: var(--input-font-size-small);
+}
+
+.ui-editable-text-size-middle {
+	--editable-text-height: var(--input-height-middle);
+	--editable-text-font-size: var(--input-font-size-middle);
+}
+
+.ui-editable-text-size-large {
+	--editable-text-height: var(--input-height-large);
+	--editable-text-font-size: var(--input-font-size-large);
+}
+
+.ui-editable-text-value {
+	overflow: hidden;
+	min-width: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-editable-text-placeholder {
+	color: var(--color-fg-quaternary);
+}
+
+.ui-editable-text-edit {
+	flex: none;
+}
+
+.ui-editable-text-input {
+	flex: 1;
+	min-width: 0;
+}
+
+.ui-editable-text-actions {
+	display: flex;
+	flex: none;
+	gap: 2px;
+}
+
+/* 多行：字照原样换行，铅笔和按钮对齐第一行。 */
+.ui-editable-text-multiline {
+	align-items: flex-start;
+	height: auto;
+	min-height: var(--editable-text-height);
+
+	& .ui-editable-text-value {
+		padding-block: calc((var(--editable-text-height) - 1lh) / 2);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+}

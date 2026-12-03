@@ -1,7 +1,7 @@
 import { useBlocker } from "@tanstack/react-router";
 import { CircleCheckIcon } from "lucide-react";
 import { useState } from "react";
-import { OrgPicker } from "#/components/org-picker";
+import { OrgPicker, useOrganizationDirectory } from "#/components/org-picker";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { CopyButton } from "#/components/ui/copy-button";
@@ -20,7 +20,6 @@ import {
 	usernameOf,
 } from "#/lib/auth";
 import type { OrgNode } from "#/lib/org";
-import { useOrganizationDirectory } from "#/routes/-lib/organization-directory";
 
 /** 交出去的一个密码：建账号的初始密码，或重置后的新密码。 */
 type IssuedPassword = {
@@ -107,7 +106,7 @@ export function AccountModal({
 	return (
 		<Modal
 			afterClose={() => setView((current) => ({ ...current, dialog: null }))}
-			className="max-w-md"
+			width={480}
 			closable={!busy}
 			onCancel={onClose}
 			open={dialog !== null}
@@ -155,7 +154,7 @@ function AccessFields({
 }) {
 	return (
 		<Form.Field
-			label="外部人才池与跟进"
+			label="人才池与跟进"
 			desc="管理员始终可维护权限范围内的人才池。"
 		>
 			<div className="flex flex-col gap-2">
@@ -383,7 +382,7 @@ function Issued({
 		<>
 			<ModalBody className="flex flex-col gap-4">
 				<p className="flex items-center gap-2 font-medium">
-					<Icon className="text-success" icon={CircleCheckIcon} size={18} />
+					<Icon className="text-success" icon={CircleCheckIcon} size="small" />
 					{issued.kind === "reset"
 						? `已重置 ${issued.username} 的密码`
 						: `已建好 ${issued.username} 的账号`}

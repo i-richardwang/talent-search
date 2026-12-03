@@ -4,20 +4,22 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { useState } from "react";
-import { DataCoverage } from "#/components/data-coverage";
 import { PersonRecord } from "#/components/person-drawer";
 import { ACCESS_ACTIONS, type AuditAction } from "#/lib/audit";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
-import { selectTalentPool } from "#/lib/talent-pool";
+import { type PersonRole, roleLine } from "#/lib/person-status";
 import { AdminPage } from "#/routes/-components/admin-page";
-import { AccountTable } from "#/routes/accounts/-components/account-table";
+import { poolSearch } from "#/routes/-lib/pool-search";
+import { AccountsPage } from "#/routes/accounts/-components/accounts-page";
 import { AuditTable } from "#/routes/audit/-components/audit-table";
 import { AuditPeopleDrawer } from "#/routes/audit/-components/people-drawer";
 import { PeopleTable } from "#/routes/data/-components/people-table";
-import { FollowUpsBoard } from "#/routes/follow-ups/-follow-ups-board";
+import { FollowUpsBoard } from "#/routes/follow-ups/-components/follow-ups-board";
 import { followUpSearch } from "#/routes/follow-ups/-search";
-import { PoolBoard } from "#/routes/pools/-pool-board";
-import { poolSearch } from "#/routes/pools/-search";
+import {
+	type PoolActions,
+	PoolBoard,
+} from "#/routes/pools/-components/pool-board";
 import { RunLogDrawer } from "#/routes/tasks/-components/run-log";
 import { TaskBoard } from "#/routes/tasks/-components/task-board";
 import { TermRecord } from "#/routes/terms/-components/term-drawer";
@@ -29,18 +31,17 @@ import {
 	EXCLUDED_ROWS,
 	ORG_TREE,
 	PEOPLE_ROWS,
-	SEGMENTS,
 	SKILL_ROWS,
 	TASK_LANES,
 	TERM_DETAILS,
 } from "../../samples/admin";
-import { PEOPLE } from "../../samples/people";
+import { SAMPLE_TODAY, samplePerson } from "../../samples/person";
 import { LayoutSwitch, Shell } from "./home";
 
 /*
- * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放我的跟进、外部人才池、任务、数据、
- * 词表、审计、账号七页的产品内容（`-follow-ups-board.tsx`、`-pool-board.tsx`、`task-board.tsx`、
- * `people-table.tsx`、`term-table.tsx`、`audit-table.tsx`、`account-table.tsx`）。
+ * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放我的跟进、人才池、任务、数据、
+ * 词表、审计、账号七页的产品内容（`follow-ups-board.tsx`、`pool-board.tsx`、`task-board.tsx`、
+ * `people-table.tsx`、`term-table.tsx`、`audit-table.tsx`、`accounts-page.tsx`）。
  * 内存路由决定当前页面，导航入口与页底切换共用同一地址。
  * 查找和翻页按地址上的 `q`、`page` 在样例上算，
  * 一页的行数由产品的 `pageAt` 给出；任务日志和审计人员明细从当前样例读取。
@@ -60,7 +61,7 @@ type Page =
 	| "accounts";
 
 /**
- * 地址在 `/follow-ups` 下是我的跟进，`/pools` 下是外部人才池，`/data` 下是数据页，`/terms` 下是「标签」页，
+ * 地址在 `/follow-ups` 下是我的跟进，`/pools` 下是人才池，`/data` 下是数据页，`/terms` 下是「标签」页，
  * `/audit` 下是审计页，`/accounts` 下是账号页，其余是任务页。
  */
 function usePage(): Page {
@@ -132,18 +133,6 @@ function Tasks() {
 	);
 }
 
-const SAMPLE_OVERVIEW = {
-	totalPeople: 49,
-	employees: 29,
-	externalPeople: 20,
-	byRecruitment: { 社招: 13, 主动寻访: 4, 校招: 2, 实习: 1 },
-	withInterviews: 4,
-	withEvaluations: 3,
-
-	missingEvaluations: 1,
-	parsing: { total: 80, parsed: 60, pending: 20 },
-};
-
 /** 人员总库页：按姓名或工号找人。 */
 function Data() {
 	const { opened, page, q } = useListView();
@@ -151,17 +140,21 @@ function Data() {
 		(row) => row.name.includes(q) || row.personId.includes(q),
 	);
 	const navigate = useNavigate();
-	const person = PEOPLE.find((e) => e.personId === opened);
+	const data = opened ? samplePerson(opened) : null;
 	return (
 		<AdminPage title="人员总库">
-			<DataCoverage overview={SAMPLE_OVERVIEW} />
-			<PeopleTable list={pageOfRows(found, page)} q={q} selected={opened} />
-			{person && (
+			<PeopleTable
+				list={pageOfRows(found, page)}
+				q={q}
+				selected={opened}
+				today={SAMPLE_TODAY}
+			/>
+			{data && (
 				<PersonRecord
 					close={() => void navigate({ search: { page, q }, to: "/data" })}
-					person={person}
-					segments={SEGMENTS}
-					key={person.personId}
+					data={data}
+					key={data.person.personId}
+					today={SAMPLE_TODAY}
 				/>
 			)}
 		</AdminPage>
@@ -264,24 +257,22 @@ function Accounts() {
 		(row) => row.username.includes(q) || row.name.includes(q),
 	);
 	return (
-		<AdminPage title="账号">
-			<AccountTable
-				actions={{
-					create: async (username) =>
-						ACCOUNT_ROWS.some((row) => row.username === username)
-							? null
-							: SAMPLE_PASSWORD,
-					reset: async () => SAMPLE_PASSWORD,
-					setPermissions: async () => {},
-					orgs: async () => ORG_TREE,
-					setAdmin: async () => {},
-					setDisabled: async () => {},
-				}}
-				list={pageOfRows(found, page)}
-				q={q}
-				self="admin"
-			/>
-		</AdminPage>
+		<AccountsPage
+			actions={{
+				create: async (username) =>
+					ACCOUNT_ROWS.some((row) => row.username === username)
+						? null
+						: SAMPLE_PASSWORD,
+				reset: async () => SAMPLE_PASSWORD,
+				setPermissions: async () => {},
+				orgs: async () => ORG_TREE,
+				setAdmin: async () => {},
+				setDisabled: async () => {},
+			}}
+			list={pageOfRows(found, page)}
+			q={q}
+			self="admin"
+		/>
 	);
 }
 
@@ -290,32 +281,46 @@ const SAMPLE_POOLS = [
 		id: "external",
 		name: "外部人才池",
 		org_path: null,
-		created: "2026-10-01",
-		creator: "系统",
-		members: 2,
 	},
 	{
 		id: "tech-reserve",
 		name: "技术中心储备池",
 		org_path: "示例科技>技术中心>搜索与推荐基础设施研发部",
-		created: "2026-11-12",
-		creator: "演示管理员",
-		members: 1,
 	},
 ];
 
-const SAMPLE_POOL_MEMBERS = [
+/** 外部候选人没有现任的部门、岗位、职级。 */
+const EXTERNAL_ROLE = {
+	talentType: "外部候选人",
+	curDept: "",
+	curTitle: "",
+	curLevel: "",
+};
+
+/** 池里的人：三位外部候选人，一位入池后已经入职的员工。 */
+const SAMPLE_POOL_MEMBERS: (PersonRole & {
+	personId: string;
+	poolId: string;
+	name: string;
+	ownerId: string | null;
+	ownerName: string;
+	ownerProtected: boolean;
+	lastTouchedAt: string | null;
+	touchIntent: string;
+	nextFollowUpAt: string | null;
+	latestNotes: string;
+})[] = [
 	{
 		personId: "T0101",
 		poolId: "external",
 		name: "林示例",
-		company: "示例云科技",
-		title: "资深推荐算法工程师",
+		...EXTERNAL_ROLE,
+		recentCompany: "示例云科技",
+		recentTitle: "资深推荐算法工程师",
 		ownerId: null,
 		ownerName: "",
 		ownerProtected: false,
 		lastTouchedAt: "2026-11-18",
-		talentType: "外部候选人",
 		touchIntent: "开放可聊",
 		nextFollowUpAt: "2026-12-20",
 		latestNotes: "目前稳定，年底拿完年终奖后可进一步聊。",
@@ -324,13 +329,13 @@ const SAMPLE_POOL_MEMBERS = [
 		personId: "T0102",
 		poolId: "external",
 		name: "周示例",
-		company: "示例出行",
-		title: "架构师",
+		...EXTERNAL_ROLE,
+		recentCompany: "示例出行",
+		recentTitle: "架构师",
 		ownerId: "sample-admin",
 		ownerName: "演示管理员",
 		ownerProtected: true,
 		lastTouchedAt: "2026-11-26",
-		talentType: "外部候选人",
 		touchIntent: "积极看机会",
 		nextFollowUpAt: "2026-12-03",
 		latestNotes: "对平台工程方向兴趣高，已约下周初聊。",
@@ -339,16 +344,34 @@ const SAMPLE_POOL_MEMBERS = [
 		personId: "T0103",
 		poolId: "tech-reserve",
 		name: "陆示例",
-		company: "示例智能",
-		title: "大模型算法专家",
+		...EXTERNAL_ROLE,
+		recentCompany: "示例智能",
+		recentTitle: "大模型算法专家",
 		ownerId: "colleague-1",
 		ownerName: "陈思琪",
 		ownerProtected: true,
 		lastTouchedAt: "2026-11-24",
-		talentType: "外部候选人",
-		touchIntent: "推进中",
+		touchIntent: "流程中",
 		nextFollowUpAt: "2026-12-05",
 		latestNotes: "已约二面，重点考察推理加速落地。",
+	},
+	{
+		personId: "T0104",
+		poolId: "tech-reserve",
+		name: "Talent 0104",
+		talentType: "在职员工",
+		curDept: "内容理解部",
+		curTitle: "算法工程师",
+		curLevel: "L6",
+		recentCompany: "示例视频",
+		recentTitle: "推荐算法工程师",
+		ownerId: null,
+		ownerName: "",
+		ownerProtected: false,
+		lastTouchedAt: null,
+		touchIntent: "",
+		nextFollowUpAt: null,
+		latestNotes: "",
 	},
 ];
 
@@ -359,6 +382,7 @@ const SAMPLE_POOL_IMPORTS = [
 		status: "added",
 		message: "",
 		person_id: "T0101",
+		pool_id: "external",
 	},
 	{
 		id: "imp-2",
@@ -366,6 +390,7 @@ const SAMPLE_POOL_IMPORTS = [
 		status: "review",
 		message: "请确认是否为同一人",
 		person_id: null,
+		pool_id: "tech-reserve",
 	},
 	{
 		id: "imp-3",
@@ -373,10 +398,10 @@ const SAMPLE_POOL_IMPORTS = [
 		status: "failed",
 		message: "部分工作经历缺少起止日期，请手工核对后入池",
 		person_id: null,
+		pool_id: "external",
 	},
 ];
 
-const SAMPLE_DAY = "2026-12-03";
 const colleagues = [
 	{ id: "sample-admin", name: "演示管理员" },
 	{ id: "colleague-1", name: "陈思琪" },
@@ -387,22 +412,20 @@ function Pools() {
 		select: (location) => poolSearch(location.search),
 		structuralSharing: true,
 	});
-	const selected = search.all
-		? null
-		: (selectTalentPool(SAMPLE_POOLS, search.poolId)?.id ?? null);
 	const tab = search.tab ?? "members";
+	const selected =
+		tab === "imports"
+			? null
+			: (SAMPLE_POOLS.find((p) => p.id === search.poolId)?.id ?? null);
 	const { q } = search;
 	const needle = q.toLowerCase();
 	const mine = (m: (typeof roster)[number]) => m.ownerId === "sample-admin";
 	const inPool = roster.filter(
 		(m) => selected === null || m.poolId === selected,
 	);
-	const owners = colleagues
-		.map((c) => ({
-			...c,
-			count: inPool.filter((m) => m.ownerId === c.id).length,
-		}))
-		.filter((c) => c.count > 0);
+	const owners = colleagues.filter((c) =>
+		inPool.some((m) => m.ownerId === c.id),
+	);
 	const members = inPool.filter((m) => {
 		if (search.owner === "mine" && !mine(m)) return false;
 		if (search.owner === "unassigned" && m.ownerId !== null) return false;
@@ -413,18 +436,23 @@ function Pools() {
 		)
 			return false;
 		if (search.intent && m.touchIntent !== search.intent) return false;
-		if (search.follow === "due" && m.nextFollowUpAt > SAMPLE_DAY) return false;
+		const follow = m.nextFollowUpAt;
+		if (search.follow === "due" && !(follow && follow <= SAMPLE_TODAY))
+			return false;
 		if (
 			search.follow === "week" &&
-			(m.nextFollowUpAt < SAMPLE_DAY || m.nextFollowUpAt > "2026-12-10")
+			!(follow && follow >= SAMPLE_TODAY && follow <= "2026-12-10")
 		)
 			return false;
-		if (search.follow === "unset") return false;
+		if (
+			search.follow === "unset" &&
+			!(m.talentType === "外部候选人" && follow === null)
+		)
+			return false;
 		if (!needle) return true;
 		return [
 			m.name,
-			m.company,
-			m.title,
+			roleLine(m),
 			m.ownerName,
 			m.touchIntent,
 			m.latestNotes,
@@ -440,12 +468,9 @@ function Pools() {
 		: visibleImports;
 	const summary = {
 		owners,
-		counts: {
-			totalMembers: roster.length,
-			pendingImports: SAMPLE_POOL_IMPORTS.filter((t) =>
-				["review", "failed"].includes(t.status),
-			).length,
-		},
+		pendingImports: SAMPLE_POOL_IMPORTS.filter((t) =>
+			["review", "failed"].includes(t.status),
+		).length,
 		pools: SAMPLE_POOLS,
 		q,
 		selected,
@@ -468,77 +493,85 @@ function Pools() {
 					},
 				};
 
+	const actions: PoolActions = {
+		loadAssignees: async () => colleagues,
+		assignOwners: async (people, toUserId) => {
+			const changes = new Set(
+				inPool
+					.filter((m) => people.includes(m.personId) && m.ownerId !== toUserId)
+					.map((m) => m.personId),
+			);
+			const name = colleagues.find((c) => c.id === toUserId)?.name ?? "";
+			setRoster((rows) =>
+				rows.map((m) =>
+					changes.has(m.personId)
+						? {
+								...m,
+								ownerId: toUserId,
+								ownerName: name,
+								ownerProtected: toUserId !== null,
+							}
+						: m,
+				),
+			);
+			return {
+				updated: changes.size,
+				skipped: people.length - changes.size,
+			};
+		},
+		decide: async () => {},
+		upload: async () => {},
+		draftTouch: async (_person, text, today) => ({
+			touched: today,
+			notes: text,
+		}),
+		recordTouch: async () => {},
+		savePool: async () => {},
+		orgs: async () => ORG_TREE,
+		refresh: () => {},
+	};
+
 	return (
 		<PoolBoard
-			actions={{
-				loadAssignees: async () => colleagues,
-				assignOwners: async (people, toUserId) => {
-					const changes = new Set(
-						inPool
-							.filter(
-								(m) => people.includes(m.personId) && m.ownerId !== toUserId,
-							)
-							.map((m) => m.personId),
-					);
-					const name = colleagues.find((c) => c.id === toUserId)?.name ?? "";
-					setRoster((rows) =>
-						rows.map((m) =>
-							changes.has(m.personId)
-								? {
-										...m,
-										ownerId: toUserId,
-										ownerName: name,
-										ownerProtected: toUserId !== null,
-									}
-								: m,
-						),
-					);
-					return {
-						updated: changes.size,
-						skipped: people.length - changes.size,
-					};
-				},
-				decide: async () => {},
-				upload: async () => {},
-				draftTouch: async (_person, text, today) => ({
-					touched: today,
-					notes: text,
-				}),
-				recordTouch: async () => {},
-				savePool: async () => {},
-				orgs: async () => ORG_TREE,
-				refresh: () => {},
-			}}
+			actions={actions}
 			board={board}
-			today={SAMPLE_DAY}
+			today={SAMPLE_TODAY}
 			target={search}
 		/>
 	);
 }
 
-/** 我的跟进：样例里演示管理员负责的候选人，约定今天回访的那一位在「待我跟进」。 */
+/** 我的跟进：样例里演示管理员负责的候选人，约定今天回访的那一位在「待跟进」。 */
 function FollowUps() {
 	const search = useLocation({
 		select: (location) => followUpSearch(location.search),
 		structuralSharing: true,
 	});
 	const owned = SAMPLE_POOL_MEMBERS.filter((m) => m.ownerId === "sample-admin");
-	const isDue = (m: (typeof owned)[number]) => m.nextFollowUpAt <= SAMPLE_DAY;
+	const isDue = (m: (typeof owned)[number]) =>
+		m.nextFollowUpAt !== null && m.nextFollowUpAt <= SAMPLE_TODAY;
 	const needle = (search.q ?? "").toLowerCase();
 	const rows = (search.view === "owned" ? owned : owned.filter(isDue))
 		.filter((m) => !search.intent || m.touchIntent === search.intent)
 		.filter(
 			(m) =>
 				!needle ||
-				[m.name, m.company, m.title, m.latestNotes].some((v) =>
+				[m.name, roleLine(m), m.latestNotes].some((v) =>
 					v.toLowerCase().includes(needle),
 				),
 		)
 		.map((m) => ({
 			personId: m.personId,
 			name: m.name,
-			company: m.company,
-			title: m.title,
+			ownerId: m.ownerId,
+			ownerName: m.ownerName,
+			ownerProtected: m.ownerProtected,
+			talentType: m.talentType,
+			curDept: m.curDept,
+			curTitle: m.curTitle,
+			curLevel: m.curLevel,
+			recentCompany: m.recentCompany,
+			recentTitle: m.recentTitle,
 			touchIntent: m.touchIntent,
 			lastTouchedAt: m.lastTouchedAt,
 			nextFollowUpAt: m.nextFollowUpAt,
@@ -565,11 +598,11 @@ function FollowUps() {
 				refresh: () => {},
 			}}
 			board={{
-				counts: { due: owned.filter(isDue).length, owned: owned.length },
+				owns: owned.length > 0,
 				table: pageOfRows(rows, search.page),
 			}}
 			search={search}
-			today={SAMPLE_DAY}
+			today={SAMPLE_TODAY}
 		/>
 	);
 }
@@ -611,7 +644,7 @@ function PageSwitch() {
 			}
 			options={[
 				{ label: "我的跟进", value: "follow-ups" },
-				{ label: "外部人才池", value: "pools" },
+				{ label: "人才池", value: "pools" },
 				{ label: "任务", value: "tasks" },
 				{ label: "人员总库", value: "data" },
 				{ label: "技能词典", value: "terms" },

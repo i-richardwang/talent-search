@@ -492,14 +492,14 @@ export async function accountOrgs(userId: string): Promise<string[]> {
 	return rows.map((row) => row.org);
 }
 
-/** 此刻的组织树：账号页选数据范围时用，每个节点带它下面有多少人。 */
+/** 此刻的组织树：选数据范围、人才池和清单的所属组织时用。 */
 export async function organizations(account?: string): Promise<OrgNode[]> {
 	return withReadSnapshot(account ? { account } : "all", async (client) => {
-		const { rows } = await client.query<{ path: string; people: number }>(
-			`select cur_dept_path as path, count(*)::int as people from employment
-			where cur_dept_path <> '' group by cur_dept_path`,
+		const { rows } = await client.query<{ path: string }>(
+			`select distinct cur_dept_path as path from employment
+			where cur_dept_path <> ''`,
 		);
-		const tree = orgTree(rows);
+		const tree = orgTree(rows.map((row) => row.path));
 		if (!account) return tree;
 		const scopes = (
 			await client.query<{ org_path: string }>(

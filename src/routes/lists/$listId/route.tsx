@@ -9,7 +9,8 @@ import {
 import { followFilter, intentFilter } from "#/lib/talent-pool";
 import { loadListBoard } from "#/server/list-functions";
 import { useLocalDay } from "../../-lib/local-day";
-import { type ListSearch, ListWorkspace } from "./-list-workspace";
+import { ListWorkspace } from "./-components/list-workspace";
+import type { ListSearch } from "./-lib/list-search";
 
 export const Route = createFileRoute("/lists/$listId")({
 	validateSearch: (s: Record<string, unknown>): ListSearch => {

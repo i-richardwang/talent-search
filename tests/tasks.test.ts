@@ -26,7 +26,6 @@ async function underived() {
 	return total - done;
 }
 const { guideIdentity } = await import("#/corpus/review-guide");
-const { formatDuration } = await import("#/routes/tasks/-lib/labels");
 const { acquireCorpusSession, corpusSessionOwners } = await import(
 	"#/corpus/session"
 );
@@ -258,36 +257,40 @@ describe("同步与解析", () => {
 	});
 
 	test("数据页看得到每一段的解析结果", async () => {
-		const { peoplePage, personData } = await import("#/server/data");
-		const list = (await peoplePage("all", "", 1)).list;
+		const { peoplePage, personDetail } = await import("#/server/data");
+		const { deriveStandard } = await import("#/corpus/derive-standard");
+		const { withReadSnapshot } = await import("#/db/snapshot");
+		const list = await peoplePage("all", "", 1);
 		assert.equal(list.total, 29);
 		assert.equal(list.rows.length, 29);
 		// 20 个人装得下一页，所以只有一页，第一个人排第一
 		assert.equal(list.pages, 1);
 		assert.equal(list.from, 1);
-		assert.ok(list.rows.every((row) => row.pending === 0));
-		const one = list.rows.find((row) => row.segments > 0);
+		const { version } = await withReadSnapshot("all", deriveStandard);
+		const { rows: underived } = await db.execute<{ n: number }>(
+			sql`select count(*)::int as n from experience
+			where derived_identity is distinct from ${version}`,
+		);
+		assert.equal(underived[0]?.n, 0);
+		const one = list.rows[0];
 		assert.ok(one);
 		assert.deepEqual(
-			(await peoplePage("all", one.name, 1)).list.rows.map(
-				(row) => row.personId,
-			),
+			(await peoplePage("all", one.name, 1)).rows.map((row) => row.personId),
 			[one.personId],
 		);
 		await db.execute(
 			sql`update person set name = ${`含%号`} where person_id = ${one.personId}`,
 		);
 		assert.deepEqual(
-			(await peoplePage("all", "%", 1)).list.rows.map((row) => row.personId),
+			(await peoplePage("all", "%", 1)).rows.map((row) => row.personId),
 			[one.personId],
 		);
 
-		const person = await personData("all", one.personId);
+		const person = await personDetail("all", one.personId);
 		assert.ok(person);
-		assert.equal(person.segments.length, one.segments);
-		assert.ok(person.segments.every((segment) => segment.derived));
+		assert.ok(person.timeline.length > 0);
 		// 假端点给每一段入职前描述都抽出「做过 · 数据分析」和「主导 · 推荐系统」
-		const described = person.segments.find(
+		const described = person.timeline.find(
 			(segment) => segment.kind === "external" && segment.description,
 		);
 		if (described) {
@@ -296,7 +299,7 @@ describe("同步与解析", () => {
 				{ text: "数据分析", engagement: "做过" },
 			]);
 		}
-		assert.equal(await personData("all", "没有这个人"), null);
+		assert.equal(await personDetail("all", "没有这个人"), null);
 	});
 
 	test("再同步一次是幂等的：段按内容认，解析结果原样留下", async () => {
@@ -705,16 +708,6 @@ describe("说法规划", () => {
 		// 自述每一段只取一种来源：读过的段，整段原文不再是说法
 		assert.ok(!texts.includes("负责推荐系统召回"));
 		assert.ok(!links.some((l) => l.route === "description"));
-	});
-});
-
-describe("页面文案", () => {
-	test("用时一小时以内到秒，以上到分，满一天进位成天", () => {
-		assert.equal(formatDuration(0), "0s");
-		assert.equal(formatDuration(42), "42s");
-		assert.equal(formatDuration(72), "1m 12s");
-		assert.equal(formatDuration(3_600 + 23 * 60 + 5), "1h 23m");
-		assert.equal(formatDuration(86_400 + 2 * 3_600 + 5 * 60), "1d 2h 5m");
 	});
 });
 

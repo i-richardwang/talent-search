@@ -8,13 +8,13 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "#/components/ui/button";
-import { Icon } from "#/components/ui/icon";
+import { Empty } from "#/components/ui/empty";
 import { PageHeader } from "./page-header";
 
 /**
  * 这一屏打不开：页面不存在、记录不存在，或者取数据时出了错。都是一屏没有内容、给一两个
- * 下一步，共用这一屏，只有措辞、水印和按钮不同。它们都渲染在 `<Outlet />` 的位置上，
- * 所以页头和 `<main>` 由它自己给。
+ * 下一步，共用这一屏，只有措辞、图标和按钮不同，画法是整栏的空态（`Empty` 的 large）。
+ * 它们都渲染在 `<Outlet />` 的位置上，所以页头和 `<main>` 由它自己给。
  */
 function DeadEnd({
 	icon,
@@ -39,20 +39,28 @@ function DeadEnd({
 				id="main"
 				tabIndex={-1}
 			>
-				<Icon className="text-fg-tertiary" icon={icon} size={64} />
-				<h1 className="mt-5 mb-4 text-center font-bold text-fg text-xl">
-					{title}
-				</h1>
-				<div className="mb-7 text-center text-fg">
-					<p className="m-0">{description}</p>
-					<p className="m-0 mt-2">{hint}</p>
-				</div>
-				<div className="flex gap-2">
-					{retry}
-					<Button render={<Link to="/" />} type={retry ? "default" : "primary"}>
-						返回首页
-					</Button>
-				</div>
+				<Empty
+					action={
+						<div className="flex gap-2">
+							{retry}
+							<Button
+								render={<Link to="/" />}
+								type={retry ? "default" : "primary"}
+							>
+								返回首页
+							</Button>
+						</div>
+					}
+					description={
+						<>
+							<p>{description}</p>
+							<p>{hint}</p>
+						</>
+					}
+					icon={icon}
+					size="large"
+					title={<h1>{title}</h1>}
+				/>
 			</main>
 		</>
 	);

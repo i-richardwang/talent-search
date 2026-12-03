@@ -1,6 +1,6 @@
 import { RotateCcw } from "lucide-react";
 import { ActionIcon } from "#/components/ui/action-icon";
-import { Segmented } from "#/components/ui/segmented";
+import { Segmented } from "../../preview/kit/segmented";
 import { ModifiedMark } from "../../shared/marks";
 import { tokenValue, updateToken } from "../../shared/source";
 import { resetTokens } from "../../shared/tokens/draft";

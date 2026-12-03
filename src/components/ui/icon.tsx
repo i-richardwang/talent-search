@@ -1,19 +1,21 @@
 import type { LucideIcon } from "lucide-react";
-import { type FC, isValidElement, type ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "#/lib/utils";
 
-/** 档名取预设边长，数字是像素，`{ size }` 原样用（如 `"0.95em"`），不给是 1em。 */
-type IconSize = "small" | number | { size: string };
+/**
+ * 档名取预设边长，不给是 1em。数字是像素、`{ size }` 原样用（如 `"0.95em"`），这两种只在
+ * 组件库里照 LobeHub 原版用，产品代码只写档名或不写（`tests/icon-size.test.ts`）。
+ */
+type IconSize = "small" | "middle" | "large" | number | { size: string };
 
 export interface IconProps
-	extends Omit<React.ComponentProps<"span">, "children" | "ref"> {
-	// biome-ignore lint/suspicious/noExplicitAny: 接受任何按 lucide 方式传参的图标组件
-	icon: LucideIcon | FC<any> | ReactNode;
+	extends Omit<ComponentProps<"span">, "children" | "ref"> {
+	icon: LucideIcon;
 	size?: IconSize;
 	spin?: boolean;
 }
 
-export const ICON_PRESET = { middle: 20, small: 14 } as const;
+export const ICON_PRESET = { large: 24, middle: 20, small: 14 } as const;
 
 function calcSize(size: IconSize | undefined): number | string {
 	if (size === undefined) return "1em";
@@ -23,39 +25,20 @@ function calcSize(size: IconSize | undefined): number | string {
 }
 
 export function Icon({
-	icon,
+	icon: Svg,
 	size: iconSize,
 	className,
 	spin,
 	...props
 }: IconProps) {
 	const size = calcSize(iconSize);
-	const Svg = icon as LucideIcon;
 	return (
 		<span
 			className={cn("ui-icon", spin && "ui-icon-spin", className)}
 			role="img"
 			{...props}
 		>
-			{icon &&
-				(isValidElement(icon) ? (
-					icon
-				) : (
-					<Svg height={size} size={size} width={size} />
-				))}
+			<Svg height={size} size={size} width={size} />
 		</span>
 	);
-}
-
-/** 按钮一类的 `icon` 属性：传元素原样放，传图标组件按 small 画。 */
-export function resolveIcon(icon: LucideIcon | ReactNode): ReactNode {
-	if (icon === undefined || icon === null) return null;
-	if (
-		isValidElement(icon) ||
-		typeof icon === "string" ||
-		typeof icon === "number"
-	) {
-		return icon;
-	}
-	return <Icon icon={icon} size="small" />;
 }

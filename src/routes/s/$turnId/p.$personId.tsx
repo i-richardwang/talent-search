@@ -3,7 +3,9 @@ import {
 	notFound,
 	useLoaderData,
 } from "@tanstack/react-router";
+import { localDate } from "#/lib/format";
 import { fetchPerson } from "#/server/functions";
+import { useLocalDay } from "../../-lib/local-day";
 import {
 	Person,
 	PersonFailed,
@@ -15,7 +17,7 @@ export const Route = createFileRoute("/s/$turnId/p/$personId")({
 	loader: async ({ params }) => {
 		const data = await fetchPerson({ data: { personId: params.personId } });
 		if (!data) throw notFound();
-		return data;
+		return { data, today: localDate(new Date()) };
 	},
 	component: Detail,
 	/* 找不到工号时只换这一栏：`notFound()` 由抛它的 loader 所属的路由处理，名单留着。 */
@@ -30,35 +32,20 @@ export const Route = createFileRoute("/s/$turnId/p/$personId")({
 
 /** 这个人的档案用父路由那次检索里他的证据，证据不另查库。 */
 function Detail() {
-	const {
-		person,
-		owner,
-		educations,
-		interviews,
-		timeline,
-		sources,
-		touches,
-		lists,
-	} = Route.useLoaderData();
+	const { data, today } = Route.useLoaderData();
+	useLocalDay(today, Route.id);
 	const { result: search, thread } = useLoaderData({ from: "/s/$turnId" });
-	// 按人排的名单没有证据：档案只有时间线
+	// 按人排的名单没有证据：履历里不标段
 	const result =
 		search?.order === "evidence"
-			? search.results.find((r) => r.person.personId === person.personId)
+			? search.results.find((r) => r.person.personId === data.person.personId)
 			: undefined;
 	return (
 		<Person
-			owner={owner}
-			person={person}
-			educations={educations}
-			interviews={interviews}
-			sources={sources}
-			touches={touches}
-			lists={lists}
-			currentTurnIds={thread.map((turn) => turn.id)}
-			inConversation={thread[0]?.mode === "conversation"}
+			data={data}
 			evidence={result?.evidence ?? []}
-			timeline={timeline}
+			today={today}
+			turnIds={thread.map((turn) => turn.id)}
 		/>
 	);
 }

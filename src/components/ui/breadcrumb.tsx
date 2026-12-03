@@ -2,54 +2,35 @@ import { useRender } from "@base-ui/react/use-render";
 import { ChevronRightIcon } from "lucide-react";
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import { Icon } from "#/components/ui/icon";
-import { cn } from "#/lib/utils";
 
 type BreadcrumbItem = {
 	key: string;
 	label: ReactNode;
-	/** 传入路由 `<Link>` 时用它作为触发节点。 */
+	/** 上级的去处，传路由的 `<Link>`；不给时这一级只写名字。 */
 	render?: ReactElement;
-	onClick?: () => void;
 };
 
 function BreadcrumbLink({
 	render,
-	onClick,
 	children,
 }: {
-	render?: ReactElement;
-	onClick?: () => void;
+	render: ReactElement;
 	children: ReactNode;
 }) {
 	return useRender({
-		defaultTagName: "button",
-		props: {
-			children,
-			className:
-				"focus-ring shrink-0 cursor-pointer rounded-xs border-0 bg-transparent p-0 text-fg-secondary text-sm transition-colors hover:text-fg",
-			onClick,
-			...(render ? {} : { type: "button" as const }),
-		},
+		defaultTagName: "a",
+		props: { children, className: "ui-breadcrumb-link" },
 		render,
 	});
 }
 
-/** 二级页与详情顶栏的轻量面包屑：上级可点击返回，末级显示当前对象名。 */
-export function Breadcrumb({
-	items,
-	className,
-}: {
-	items: readonly BreadcrumbItem[];
-	className?: string;
-}) {
+/**
+ * 页头里的面包屑，照 lobe-ui：14px，项与分隔之间 8px；上级可点着回去，末级是这一页的名字。
+ * 两边和 NavHeaderTitle 一样留 8px，放进页头时字与别的页头标题对齐。
+ */
+export function Breadcrumb({ items }: { items: readonly BreadcrumbItem[] }) {
 	return (
-		<nav
-			aria-label="页面路径"
-			className={cn(
-				"flex min-w-0 items-center gap-1.5 text-sm leading-none",
-				className,
-			)}
-		>
+		<nav aria-label="页面路径" className="ui-breadcrumb">
 			{items.map((item, index) => {
 				const last = index === items.length - 1;
 				return (
@@ -57,21 +38,19 @@ export function Breadcrumb({
 						{index > 0 && (
 							<Icon
 								aria-hidden
-								className="shrink-0 text-fg-quaternary"
+								className="ui-breadcrumb-separator"
 								icon={ChevronRightIcon}
-								size={14}
+								size="small"
 							/>
 						)}
 						{last ? (
-							<span className="min-w-0 truncate font-medium text-fg">
+							<span aria-current="page" className="ui-breadcrumb-page">
 								{item.label}
 							</span>
-						) : item.render || item.onClick ? (
-							<BreadcrumbLink onClick={item.onClick} render={item.render}>
-								{item.label}
-							</BreadcrumbLink>
+						) : item.render ? (
+							<BreadcrumbLink render={item.render}>{item.label}</BreadcrumbLink>
 						) : (
-							<span className="shrink-0 text-fg-secondary">{item.label}</span>
+							<span className="ui-breadcrumb-ancestor">{item.label}</span>
 						)}
 					</Fragment>
 				);

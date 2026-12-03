@@ -1,37 +1,98 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { PencilLineIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import type { ListMutation, ListVisibility } from "#/lib/sourcing-list";
-import { useOrganizationDirectory } from "#/routes/-lib/organization-directory";
+import type {
+	ListMutation,
+	ListVisibility,
+	MemberStage,
+} from "#/lib/sourcing-list";
 import {
 	loadChoices,
 	loadListOrganizations,
 	loadLists,
 	saveList,
 } from "#/server/list-functions";
-import { OrgPicker } from "./org-picker";
+import { OrgPicker, useOrganizationDirectory } from "./org-picker";
 import { ActionIcon } from "./ui/action-icon";
 import { Button, type ButtonProps } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Form } from "./ui/form";
 import { Icon } from "./ui/icon";
 import { Input, TextArea } from "./ui/input";
-import { Modal, ModalBody, ModalFooter } from "./ui/modal";
+import { confirmModal, Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { Popover } from "./ui/popover";
 import { Radio, RadioGroup } from "./ui/radio";
 import { ScrollArea } from "./ui/scroll-area";
-import { Segmented } from "./ui/segmented";
 import { TextLink } from "./ui/text-link";
 import { toast } from "./ui/toast";
 
 type List = Awaited<ReturnType<typeof loadLists>>[number];
-export async function applyList(data: ListMutation) {
+
+/** 改一份清单。没存上时提示一句再抛出：就地编辑靠它留在输入框里。 */
+export async function applyListOrThrow(data: ListMutation) {
 	try {
 		return await saveList({ data });
-	} catch {
+	} catch (error) {
 		toast.error("清单更新失败，请刷新后重试");
-		return null;
+		throw error;
 	}
+}
+
+/** 改一份清单。没存上时提示一句，返回 null。 */
+export function applyList(data: ListMutation) {
+	return applyListOrThrow(data).catch(() => null);
+}
+
+type Member = { personId: string; name: string };
+
+/** 清单里一个人的阶段、清单备注和去留：清单的表格、看板和人的详情共用。 */
+export function useListMember(listId: string) {
+	const router = useRouter();
+
+	async function changeStage(member: Member, stage: MemberStage) {
+		const ok = await applyList({
+			action: "stage",
+			list: listId,
+			person: member.personId,
+			stage,
+		});
+		if (!ok) return;
+		toast.success(`${member.name} 已移到「${stage}」`);
+		await router.invalidate();
+	}
+
+	/** 没存上时抛错，写好的备注留在输入框里。 */
+	async function changeNote(member: Member, note: string) {
+		await applyListOrThrow({
+			action: "note",
+			list: listId,
+			note,
+			person: member.personId,
+		});
+		await router.invalidate();
+	}
+
+	function remove(member: Member) {
+		confirmModal({
+			content: `${member.name} 在这份清单里的阶段和备注会一起删掉，删了不能恢复，人可以再加回来。`,
+			okText: "移出",
+			onOk: async () => {
+				if (
+					await applyList({
+						action: "remove",
+						list: listId,
+						person: member.personId,
+					})
+				) {
+					toast.success("已移出清单");
+					await router.invalidate();
+				}
+			},
+			title: `把 ${member.name} 移出清单？`,
+		});
+	}
+
+	return { changeNote, changeStage, remove };
 }
 
 function ChoiceList({
@@ -56,7 +117,7 @@ function ChoiceList({
 				aria-label={label}
 				placeholder={label}
 				prefix={
-					<Icon className="text-fg-tertiary" icon={SearchIcon} size={14} />
+					<Icon className="text-fg-tertiary" icon={SearchIcon} size="small" />
 				}
 				value={query}
 				onChange={(e) => setQuery(e.target.value)}
@@ -92,6 +153,10 @@ function ChoiceList({
 	);
 }
 
+/**
+ * 新建或修改一份清单的弹窗。新建时自带「新建清单」按钮，按下后载入最近搜索再打开；修改由
+ * 调用处的菜单控制开关。
+ */
 export function ListEditor({
 	list,
 	done,
@@ -99,12 +164,21 @@ export function ListEditor({
 	open,
 	onOpenChange,
 }: {
-	list?: List;
 	done: (id: string) => Promise<void>;
-	buttonType?: ButtonProps["type"];
-	open?: boolean;
-	onOpenChange?: (open: boolean) => void;
-}) {
+} & (
+	| {
+			list?: undefined;
+			buttonType?: ButtonProps["type"];
+			open?: undefined;
+			onOpenChange?: undefined;
+	  }
+	| {
+			list: List;
+			buttonType?: undefined;
+			open: boolean;
+			onOpenChange: (open: boolean) => void;
+	  }
+)) {
 	const [choices, setChoices] = useState<Awaited<
 		ReturnType<typeof loadChoices>
 	> | null>(null);
@@ -154,13 +228,9 @@ export function ListEditor({
 
 	return (
 		<>
-			{open === undefined && (
-				<Button
-					icon={list ? undefined : PlusIcon}
-					onClick={() => openEditor()}
-					type={buttonType}
-				>
-					{list ? "编辑清单" : "新建清单"}
+			{!list && (
+				<Button icon={PlusIcon} onClick={() => openEditor()} type={buttonType}>
+					新建清单
 				</Button>
 			)}
 			<Modal
@@ -189,20 +259,19 @@ export function ListEditor({
 						desc="默认仅自己可见；组织共享后，该部门及持有上级范围的同事可查看并协同推进阶段与备注"
 						label="可见范围"
 					>
-						<Segmented
+						<RadioGroup
 							aria-label="可见范围"
-							block
+							className="flex flex-wrap gap-x-4 gap-y-2"
 							disabled={saving}
 							onChange={(next) => {
 								if (next === "org") organizations.request();
-								setVisibility(next);
+								setVisibility(next === "org" ? "org" : "private");
 							}}
-							options={[
-								{ value: "private", label: "仅自己可见" },
-								{ value: "org", label: "组织共享" },
-							]}
 							value={visibility}
-						/>
+						>
+							<Radio value="private">仅自己可见</Radio>
+							<Radio value="org">组织共享</Radio>
+						</RadioGroup>
 					</Form.Field>
 					{visibility === "org" && (
 						<Form.Field label="共享组织">

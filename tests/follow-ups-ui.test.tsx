@@ -6,7 +6,7 @@ import { NavContent } from "#/routes/-components/nav-content";
 import {
 	type FollowUpActions,
 	FollowUpsBoard,
-} from "#/routes/follow-ups/-follow-ups-board";
+} from "#/routes/follow-ups/-components/follow-ups-board";
 import { followUpSearch } from "#/routes/follow-ups/-search";
 import type { FollowUpRow } from "#/server/follow-ups";
 import { Routed } from "../scripts/design-system/preview/routed";
@@ -18,12 +18,23 @@ const ACTIONS: FollowUpActions = {
 	refresh: () => {},
 };
 
+const EXTERNAL = {
+	talentType: "外部候选人",
+	curDept: "",
+	curTitle: "",
+	curLevel: "",
+};
+
 const ROWS: FollowUpRow[] = [
 	{
 		personId: "F1",
 		name: "周合成",
-		company: "合成云",
-		title: "平台架构师",
+		ownerId: "sample-admin",
+		ownerName: "演示管理员",
+		ownerProtected: true,
+		...EXTERNAL,
+		recentCompany: "合成云",
+		recentTitle: "平台架构师",
 		touchIntent: "积极看机会",
 		lastTouchedAt: "2026-11-25",
 		nextFollowUpAt: "2026-12-01",
@@ -33,8 +44,12 @@ const ROWS: FollowUpRow[] = [
 	{
 		personId: "F2",
 		name: "吴合成",
-		company: "合成数科",
-		title: "算法工程师",
+		ownerId: null,
+		ownerName: "",
+		ownerProtected: false,
+		...EXTERNAL,
+		recentCompany: "合成数科",
+		recentTitle: "算法工程师",
 		touchIntent: "已联系未明确",
 		lastTouchedAt: "2026-11-30",
 		nextFollowUpAt: "2026-12-02",
@@ -43,9 +58,9 @@ const ROWS: FollowUpRow[] = [
 	},
 ];
 
-function board(rows: FollowUpRow[], counts = { due: 2, owned: 5 }) {
+function board(rows: FollowUpRow[], owns = true) {
 	return {
-		counts,
+		owns,
 		table: tablePage(rows, rows.length, pageAt(rows.length, 1)),
 	};
 }
@@ -53,13 +68,13 @@ function board(rows: FollowUpRow[], counts = { due: 2, owned: 5 }) {
 function render(
 	search: Parameters<typeof FollowUpsBoard>[0]["search"],
 	rows = ROWS,
-	counts?: { due: number; owned: number },
+	owns?: boolean,
 ) {
 	return renderToStaticMarkup(
 		<Routed url="/follow-ups">
 			<FollowUpsBoard
 				actions={ACTIONS}
-				board={board(rows, counts)}
+				board={board(rows, owns)}
 				search={search}
 				today="2026-12-02"
 			/>
@@ -68,52 +83,57 @@ function render(
 }
 
 describe("我的跟进", () => {
-	test("两个视图的标签带人数，行内有求职意向、跟进进度、进行中清单与登记联系", () => {
+	test("两个页签不带人数，一行是意向、下次跟进、最近联系、所在清单、联系备注和登记联系", () => {
 		const html = render({});
 		const text = visibleText(html);
-		assert.match(text, /待我跟进 2/);
-		assert.match(text, /我负责的 5/);
-		for (const label of [
+		assert.match(text, /待跟进 全部/);
+		assert.doesNotMatch(text, /待跟进 \d|全部 \d/);
+		for (const head of [
 			"求职意向",
-			"跟进进度",
-			"进行中的寻访清单",
-			"最新备注",
+			"下次跟进",
+			"最近联系",
+			"寻访清单",
+			"联系备注",
+		])
+			assert.match(html, new RegExp(`<th[^>]*>${head}</th>`));
+		// 跟进人都是自己，不另列一格
+		assert.doesNotMatch(html, /<th[^>]*>跟进人<\/th>/);
+		for (const label of [
 			"约了周三电话",
-			"2026-12-01 · 逾期",
-			"2026-12-02 · 今日",
-			"平台负责人",
-			"· 跟进中",
+			"逾期 1 天",
+			"今天",
+			"平台负责人 · 跟进中",
 			"登记联系",
 		])
 			assert.ok(text.includes(label), label);
-		assert.match(html, /href="\/lists\/list-a"/);
 		assert.match(html, /href="\/follow-ups\/F1"/);
-		// 没有进行中清单的人写一道横线
-		assert.match(text, /吴合成 合成数科 · 算法工程师 已联系未明确 .*— /);
-		// 「待我跟进」本身就是到期这一档，不再给跟进日期筛选
-		assert.doesNotMatch(html, /aria-label="跟进日期"/);
-		assert.match(html, /aria-label="求职意向"/);
-		assert.match(html, /aria-label="排序"/);
+		// 所在清单写成一行字，不是一排链接
+		assert.doesNotMatch(html, /href="\/lists\/list-a"/);
+		// 「待跟进」本身就是到期这一档，没有下次跟进的筛选
+		assert.doesNotMatch(html, /class="ui-filter-button"[^>]*>下次跟进</);
+		assert.match(html, /class="ui-filter-button"[^>]*>求职意向</);
+		assert.match(html, /class="ui-filter-button"[^>]*>排序</);
 	});
 
-	test("「我负责的」额外提供跟进日期筛选", () => {
+	test("「全部」额外提供下次跟进的筛选", () => {
 		const html = render({ view: "owned" });
-		assert.match(html, /aria-label="跟进日期"/);
+		assert.match(html, /class="ui-filter-button"[^>]*>下次跟进</);
 	});
 
 	test("空态按视图说明下一步，有筛选时给清除筛选", () => {
-		const dueEmpty = visibleText(render({}, [], { due: 0, owned: 3 }));
-		assert.match(dueEmpty, /今天没有到期的跟进/);
-		assert.match(dueEmpty, /查看我负责的/);
-		const ownedEmpty = render({ view: "owned" }, [], { due: 0, owned: 0 });
-		assert.match(visibleText(ownedEmpty), /你还没有负责的候选人/);
+		const dueEmpty = visibleText(render({}, [], true));
+		assert.match(dueEmpty, /今天没有要跟进的人/);
+		assert.match(dueEmpty, /看全部/);
+		assert.doesNotMatch(visibleText(render({}, [], false)), /看全部/);
+		const ownedEmpty = render({ view: "owned" }, [], false);
+		assert.match(visibleText(ownedEmpty), /你还没有在跟进的候选人/);
 		assert.match(ownedEmpty, /href="\/pools[?"]/);
-		const filtered = visibleText(render({ q: "不存在" }, [], undefined));
-		assert.match(filtered, /没有匹配的候选人/);
+		const filtered = visibleText(render({ q: "不存在" }, []));
+		assert.match(filtered, /没有符合筛选的人/);
 		assert.match(filtered, /清除筛选/);
 	});
 
-	test("地址只留合法取值，跟进日期只跟着「我负责的」", () => {
+	test("地址只留合法取值，跟进日期只跟着「全部」", () => {
 		assert.deepEqual(
 			followUpSearch({
 				view: "due",
@@ -131,7 +151,7 @@ describe("我的跟进", () => {
 		);
 	});
 
-	test("导航栏只给可维护外部人才池的账号「我的跟进」，排在新搜索和寻访清单之间", () => {
+	test("导航栏只给能维护人才池的账号「我的跟进」，排在新搜索和寻访清单之间", () => {
 		const user = {
 			id: "u",
 			name: "合成账号",
@@ -147,7 +167,7 @@ describe("我的跟进", () => {
 				</Routed>,
 			),
 		);
-		assert.match(operate, /新搜索 我的跟进 寻访清单 外部人才池/);
+		assert.match(operate, /新搜索 我的跟进 寻访清单 人才池/);
 		for (const poolAccess of ["read", "none"] as const) {
 			const text = visibleText(
 				renderToStaticMarkup(

@@ -191,7 +191,7 @@ async function processClaimed(worker: PoolClient) {
 		});
 		await pool.query(
 			"update resume_import set status='failed',message=$2 where id=$1 and status='processing'",
-			[task.id, "解析未完成，可重试或手动核对"],
+			[task.id, "没读出来，请对照原件填写"],
 		);
 	}
 	return "processed" as const;
@@ -230,8 +230,8 @@ export async function reviewImport(user: string, id: string) {
 				pool_name: string;
 			}
 		>(
-			`select t.*,${capturedDay},coalesce(p.name,'外部人才池') as pool_name from resume_import t
- left join talent_pool p on p.id=t.pool_id
+			`select t.*,tp.name as pool_name,${capturedDay} from resume_import t
+ join talent_pool tp on tp.id=t.pool_id
  where t.id=$1 and t.status in ('review','failed')`,
 			[id],
 		);
@@ -246,8 +246,8 @@ export async function reviewImport(user: string, id: string) {
 		return {
 			id: t.id,
 			filename: t.filename,
-			poolName: t.pool_name,
 			message: t.message,
+			pool: t.pool_name,
 			capturedOn: t.day,
 			draft: t.draft,
 			touch: t.touch,

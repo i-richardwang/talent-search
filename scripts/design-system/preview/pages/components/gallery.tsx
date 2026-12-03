@@ -18,12 +18,12 @@ import { Hotkey } from "#/components/ui/hotkey";
 import { Input, TextArea } from "#/components/ui/input";
 import { Popover } from "#/components/ui/popover";
 import { Radio, RadioGroup } from "#/components/ui/radio";
-import { Segmented } from "#/components/ui/segmented";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { Tooltip } from "#/components/ui/tooltip";
 import { Upload } from "#/components/ui/upload";
 import { cn } from "#/lib/utils";
+import { Segmented } from "../../kit/segmented";
 import { useCurrentPage } from "../../state";
 
 function Card({
@@ -54,7 +54,7 @@ function Card({
 }
 
 const SURFACES = [
-	["bg-layout", "画布"],
+	["bg-canvas", "画布"],
 	["bg-container", "卡片"],
 	["bg-elevated", "浮层"],
 	["bg-fill-tertiary", "填充"],

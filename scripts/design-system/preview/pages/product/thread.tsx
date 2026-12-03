@@ -1,7 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -25,6 +24,7 @@ import type { ThreadTurn } from "#/server/explain";
 import type { AttemptFault, Progress } from "#/server/turn";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
 import { EXPLAIN_SAMPLES } from "../../samples/explain";

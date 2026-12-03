@@ -12,12 +12,16 @@ const pick = (over: Partial<Pick> = {}): Pick => ({
 	personId: "synthetic-1",
 	empId: "T0001",
 	accessKey: "0".repeat(32),
-	recentCompany: "",
 	talentType: "在职员工",
+	curDept: "算法平台",
+	curTitle: "算法工程师",
+	curLevel: "P6",
+	recentCompany: "",
+	recentTitle: "",
+	touchIntent: "",
+	lastTouchedAt: null,
+	nextFollowUpAt: null,
 	name: "林岚",
-	dept: "算法平台",
-	title: "算法工程师",
-	level: "P6",
 	rank: 1,
 	evidence: ["序列 技术 · 算法 · 公司内 2.3 年", null],
 	...over,
@@ -45,11 +49,12 @@ describe("导出的工作簿", () => {
 					personId: "outside",
 					empId: null,
 					talentType: "外部候选人",
-					dept: "",
-					level: "",
+					curDept: "",
+					curTitle: "",
+					curLevel: "",
 					rank: 2,
 					recentCompany: "合成公司",
-					title: "合成岗位",
+					recentTitle: "合成岗位",
 				}),
 			],
 			[],
@@ -70,14 +75,55 @@ describe("导出的工作簿", () => {
 		]);
 	});
 
-	test("清单导出保留外部跟进日期与个人备注的文本类型", async () => {
+	test("曾入池、已入职的员工写现任的部门岗位职级，最近公司为空", async () => {
+		const rows = await read(
+			[
+				pick({
+					recentCompany: "合成旧公司",
+					recentTitle: "合成旧岗位",
+				}),
+			],
+			[],
+			false,
+		);
+		assert.deepEqual(rows[1]?.slice(3, 8), [
+			"算法平台",
+			"算法工程师",
+			"P6",
+			"在职员工",
+			null,
+		]);
+	});
+
+	test("员工缺现任岗位时岗位为空，不写入职前的外部岗位", async () => {
+		const rows = await read(
+			[
+				pick({
+					curTitle: "",
+					recentCompany: "合成旧公司",
+					recentTitle: "合成旧岗位",
+				}),
+			],
+			[],
+			false,
+		);
+		assert.deepEqual(rows[1]?.slice(3, 8), [
+			"算法平台",
+			null,
+			"P6",
+			"在职员工",
+			null,
+		]);
+	});
+
+	test("清单导出保留外部跟进日期与清单备注的文本类型", async () => {
 		const rows = await read(
 			[
 				pick({
 					talentType: "外部候选人",
-					intent: "开放可聊",
-					touched: "2026-11-12",
-					follow: "2026-12-01",
+					touchIntent: "开放可聊",
+					lastTouchedAt: "2026-11-12",
+					nextFollowUpAt: "2026-12-01",
 					note: "=合成备注",
 				}),
 			],
@@ -85,10 +131,10 @@ describe("导出的工作簿", () => {
 			false,
 		);
 		assert.deepEqual(rows[0]?.slice(8), [
-			"求职状态",
+			"求职意向",
 			"最近联系",
 			"下次跟进",
-			"个人备注",
+			"清单备注",
 		]);
 		assert.deepEqual(rows[1]?.slice(8), [
 			"开放可聊",
@@ -97,14 +143,14 @@ describe("导出的工作簿", () => {
 			"=合成备注",
 		]);
 	});
-	test("清单导出包含推进阶段与跟进人列并保留文本类型", async () => {
+	test("清单导出包含阶段与跟进人列并保留文本类型", async () => {
 		const rows = await read(
 			[
 				pick({
 					talentType: "外部候选人",
-					intent: "推进中",
-					touched: "2026-11-12",
-					follow: "2026-12-01",
+					touchIntent: "流程中",
+					lastTouchedAt: "2026-11-12",
+					nextFollowUpAt: "2026-12-01",
 					stage: "跟进中",
 					ownerName: "=负责人甲",
 					note: "跟进中",
@@ -112,7 +158,7 @@ describe("导出的工作簿", () => {
 				pick({
 					personId: "emp-1",
 					talentType: "在职员工",
-					stage: "已推进",
+					stage: "已推荐",
 					ownerName: "",
 					note: "",
 				}),
@@ -121,15 +167,15 @@ describe("导出的工作簿", () => {
 			false,
 		);
 		assert.deepEqual(rows[0]?.slice(8), [
-			"求职状态",
+			"求职意向",
 			"最近联系",
 			"下次跟进",
-			"推进阶段",
+			"阶段",
 			"跟进人",
-			"个人备注",
+			"清单备注",
 		]);
 		assert.deepEqual(rows[1]?.slice(8), [
-			"推进中",
+			"流程中",
 			"2026-11-12",
 			"2026-12-01",
 			"跟进中",
@@ -140,7 +186,7 @@ describe("导出的工作簿", () => {
 			null,
 			null,
 			null,
-			"已推进",
+			"已推荐",
 			null,
 			null,
 		]);
@@ -181,9 +227,9 @@ describe("导出的工作簿", () => {
 					rank: 7,
 					empId: "0000123",
 					name,
-					dept: "+123",
-					title: "-123",
-					level: "@text",
+					curDept: "+123",
+					curTitle: "-123",
+					curLevel: "@text",
 					evidence: [text],
 				}),
 			],

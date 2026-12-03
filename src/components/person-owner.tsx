@@ -1,300 +1,357 @@
 import { useRouter } from "@tanstack/react-router";
-import { TriangleAlertIcon, UserRoundIcon } from "lucide-react";
-import { useState } from "react";
-import type { OwnerMutation } from "#/lib/talent-pool";
-import { cn } from "#/lib/utils";
-import type { PersonOwnerSummary, ResultPerson } from "#/search/result";
+import { UserRoundIcon } from "lucide-react";
+import { type ReactElement, useState } from "react";
+import { othersProtected, protectedNotice } from "#/lib/person-status";
+import type { PersonOwnerSummary } from "#/search/result";
 import { loadOwnerCandidates, setPersonOwner } from "#/server/talent-functions";
-import { AssigneeChoices } from "./assignee-choices";
+import { OwnerName } from "./person-status";
 import { usePoolPermissions } from "./pool-permissions";
 import { Button } from "./ui/button";
-import { Icon } from "./ui/icon";
+import {
+	type DropdownItem,
+	DropdownMenuPopup,
+	DropdownMenuPortal,
+	DropdownMenuPositioner,
+	DropdownMenuRoot,
+	DropdownMenuTrigger,
+	renderDropdownMenuItems,
+} from "./ui/dropdown-menu";
 import { confirmModal } from "./ui/modal";
-import { Popover } from "./ui/popover";
-import { Tag } from "./ui/tag";
-import { Text } from "./ui/text";
 import { toast } from "./ui/toast";
+import { ToolbarButton } from "./ui/toolbar";
+import { ValueTrigger } from "./ui/value-trigger";
 
-export function OwnerBadge({
-	member,
-	viewerId,
-	compact = false,
-}: {
-	member: Pick<
-		ResultPerson,
-		"talentType" | "ownerName" | "ownerId" | "ownerProtected"
-	>;
-	viewerId: string | null;
-	compact?: boolean;
-}) {
-	if (member.talentType !== "外部候选人") {
-		return compact ? null : <span className="text-fg-tertiary">—</span>;
-	}
-	if (!member.ownerId) {
-		return compact ? null : (
-			<Text size="xs" type="tertiary">
-				未分配
-			</Text>
-		);
-	}
-	const isMine = member.ownerId === viewerId;
-	if (compact) {
-		return (
-			<span
-				className={cn(
-					"inline-flex items-center gap-1 text-xs",
-					isMine
-						? "text-info"
-						: member.ownerProtected
-							? "text-warning"
-							: "text-fg-secondary",
-				)}
-			>
-				<Icon icon={UserRoundIcon} size={11} />
-				<span className="truncate">
-					{isMine ? "由我跟进" : `由 ${member.ownerName} 跟进`}
-				</span>
-			</span>
-		);
-	}
-	return isMine ? (
-		<Tag color="info" size="small" variant="filled">
-			我负责
-		</Tag>
-	) : (
-		<Tag
-			color={member.ownerProtected ? "warning" : undefined}
-			size="small"
-			title={member.ownerProtected ? "近期活跃保护期内" : "已过保护期"}
-			variant="filled"
-		>
-			{member.ownerName}
-		</Tag>
-	);
-}
+/*
+ * 跟进人怎么换，名单的一格、详情里的跟进人一行和批量都用这里的同一个下拉菜单：
+ * 没人跟进时「认领」，别人在跟进时「接手」，自己的人「转交给」同事或「放弃」，
+ * 一次给好几个人或管理员替别人换人是「分配」。别人在保护期内跟进时，菜单的分组标题
+ * 说一句，接手前再确认一次。
+ */
 
-export type OwnerNoticeTarget = Pick<
+type Colleague = { id: string; name: string };
+type Colleagues = Colleague[] | "loading" | "error";
+
+/** 这个人现在的跟进人。 */
+export type CurrentOwner = Pick<
 	PersonOwnerSummary,
 	"id" | "name" | "activeProtection"
 >;
 
-/**
- * 登记联系与快捷改状态共用的防撞单提示条：活跃保护期亮警示，已过保护期中性提醒。
- * 给了 `action` 时写明这次操作不改跟进人；登记联系自己在提示条下给接管的选择，不传。
- */
-export function OwnerNotice({
-	owner,
-	viewerId,
-	action,
+/** 打开菜单时取一次可选的同事；菜单开着时迟到的应答照样填进去。 */
+function useColleagues(load: () => Promise<Colleague[]>) {
+	const [colleagues, setColleagues] = useState<Colleagues>("loading");
+	const fetch = () => {
+		setColleagues("loading");
+		load().then(setColleagues, () => setColleagues("error"));
+	};
+	return [colleagues, fetch] as const;
+}
+
+function colleagueGroup(
+	label: string,
+	colleagues: Colleagues,
+	exclude: readonly (string | null)[],
+	pick: (colleague: Colleague) => void,
+): DropdownItem {
+	const status = (text: string): DropdownItem => ({
+		children: [{ disabled: true, key: "status", label: text }],
+		label,
+		type: "group",
+	});
+	if (colleagues === "loading") return status("正在载入同事…");
+	if (colleagues === "error") return status("同事名单没有载入");
+	const choices = colleagues.filter((c) => !exclude.includes(c.id));
+	if (!choices.length) return status("没有可选的同事");
+	return {
+		children: choices.map((c) => ({
+			key: c.id,
+			label: c.name,
+			onClick: () => pick(c),
+		})),
+		label,
+		type: "group",
+	};
+}
+
+function AssignMenu({
+	trigger,
+	items,
+	load,
 }: {
-	owner?: OwnerNoticeTarget | null;
-	viewerId?: string | null;
-	action?: string;
+	trigger: ReactElement;
+	items: (colleagues: Colleagues) => DropdownItem[];
+	load: () => Promise<Colleague[]>;
 }) {
-	if (!owner?.id || owner.id === viewerId) return null;
-	const active = owner.activeProtection;
-	const state = active
-		? `当前由 ${owner.name} 近期跟进中`
-		: `当前归属 ${owner.name}（已过保护期）`;
+	const [colleagues, fetch] = useColleagues(load);
 	return (
-		<div
-			className={
-				active
-					? "flex w-full items-start gap-1.5 rounded-sm bg-warning-fill-tertiary px-2.5 py-1.5 text-warning text-xs"
-					: "flex w-full items-start gap-1.5 rounded-sm bg-fill-tertiary px-2.5 py-1.5 text-fg-secondary text-xs"
-			}
-			role="note"
+		<DropdownMenuRoot
+			onOpenChange={(open) => {
+				if (open) fetch();
+			}}
 		>
-			<Icon
-				className="mt-0.5 shrink-0"
-				icon={active ? TriangleAlertIcon : UserRoundIcon}
-				size={13}
-			/>
-			<span>
-				{action
-					? `${state}，${action}不会自动变更跟进人`
-					: active
-						? `${state}，请先与对方沟通，避免重复触达`
-						: state}
-			</span>
-		</div>
+			<DropdownMenuTrigger>{trigger}</DropdownMenuTrigger>
+			<DropdownMenuPortal>
+				<DropdownMenuPositioner>
+					<DropdownMenuPopup>
+						{renderDropdownMenuItems(items(colleagues))}
+					</DropdownMenuPopup>
+				</DropdownMenuPositioner>
+			</DropdownMenuPortal>
+		</DropdownMenuRoot>
 	);
 }
 
-/** 外部候选人的跟进归属条：区分无人负责、本人负责与同事跟进防撞单，支持认领、转交与释放。 */
-export function PersonOwner({
+/**
+ * 一个人的跟进人：写「我」、人名或「未分配」，能换时点开是换人的菜单。`owner` 带着当前账号
+ * 能做的（`ownerActions`），全都不能做时只是一个名字。
+ */
+export function OwnerMenu({
 	personId,
 	owner,
-	viewerId,
+	onChanged,
 }: {
 	personId: string;
 	owner: PersonOwnerSummary;
-	viewerId?: string | null;
+	/** 换完之后刷新名单或详情；缺省刷新整个页面的数据。 */
+	onChanged?: () => Promise<void> | void;
 }) {
 	const router = useRouter();
-	const permissions = usePoolPermissions();
-	const currentViewerId =
-		viewerId !== undefined ? viewerId : (permissions.viewerId ?? null);
+	const { viewerId } = usePoolPermissions();
 	const [busy, setBusy] = useState(false);
-	const [transferOpen, setTransferOpen] = useState(false);
-	const hasOwner = Boolean(owner.id);
-	const isMine = Boolean(
-		owner.id && currentViewerId && owner.id === currentViewerId,
-	);
-	const isOther = Boolean(owner.id && !isMine);
+	const mine = Boolean(owner.id && owner.id === viewerId);
+	const name = <OwnerName owner={owner} viewerId={viewerId} />;
+	// 没人跟进时能认领的人，也能直接分给同事（服务端按「分配」做，只分给看得到这个人的同事）
+	const assignFree = !owner.id && owner.claim !== null;
+	if (!owner.claim && !owner.canTransfer && !owner.canRelease && !assignFree)
+		return name;
 
-	async function runMutation(
-		input: OwnerMutation,
-		successMessage: string,
-	): Promise<boolean> {
+	async function run(
+		input: Parameters<typeof setPersonOwner>[0]["data"],
+		done: string,
+	) {
 		setBusy(true);
 		try {
-			await setPersonOwner({ data: input });
-			toast.success(successMessage);
-			await router.invalidate();
-			return true;
+			const { updated } = await setPersonOwner({ data: input });
+			if (!updated) throw new Error("对方看不到这位候选人，或已有同事在跟进");
+			toast.success(done);
+			await (onChanged ? onChanged() : router.invalidate());
 		} catch (error) {
-			toast.error(error instanceof Error ? error.message : "跟进归属更新失败");
-			return false;
+			toast.error(error instanceof Error ? error.message : "跟进人没有改成");
 		} finally {
 			setBusy(false);
 		}
 	}
 
-	function handleClaim() {
+	function claim() {
 		if (owner.claim === "confirm") {
 			confirmModal({
-				title: `接管「${owner.name}」的跟进归属？`,
-				content:
-					"该候选人正处于近期跟进保护期内，接管后将由你负责跟进，请确认已与原跟进同事沟通，避免重复触达。",
-				okText: "确认接管",
-				onOk: async () => {
-					await runMutation(
-						{ action: "claim", personId, confirmTakeover: true },
-						"已接管跟进归属",
-					);
-				},
+				content: `${protectedNotice(owner.name)}。接手前先和对方沟通，免得重复打扰候选人。`,
+				okText: "接手",
+				onOk: () =>
+					run(
+						{ action: "claim", confirmTakeover: true, personId },
+						"已接手跟进",
+					),
+				title: "接手跟进？",
 			});
 			return;
 		}
-		void runMutation(
-			{ action: "claim", personId },
-			isOther ? "已接管跟进归属" : "已认领跟进",
-		);
+		void run({ action: "claim", personId }, owner.id ? "已接手跟进" : "已认领");
 	}
 
-	function handleRelease() {
+	function release() {
 		confirmModal({
-			title: "释放跟进归属？",
-			content: "释放后其他同事可认领跟进该候选人，历史联系记录不受影响。",
-			okText: "释放",
-			onOk: async () => {
-				await runMutation({ action: "release", personId }, "已释放跟进归属");
-			},
+			content: "放弃后这位候选人没有跟进人，同事可以认领。联系记录都还在。",
+			okText: "放弃",
+			onOk: () => run({ action: "release", personId }, "已放弃跟进"),
+			title: "放弃跟进？",
 		});
 	}
 
-	const transferTrigger = owner.canTransfer && (
-		<Popover
-			className="w-60 p-3"
-			content={
-				<fieldset
-					className="m-0 flex flex-col gap-2 border-0 p-0"
-					onClick={(e) => e.stopPropagation()}
-					onKeyDown={(e) => e.stopPropagation()}
-				>
-					<Text size="xs" type="secondary" weight="medium">
-						{hasOwner ? "转交跟进给" : "分配跟进给"}
-					</Text>
-					{transferOpen && (
-						<AssigneeChoices
-							key={personId}
-							load={() => loadOwnerCandidates({ data: { personId } })}
-							exclude={owner.id}
-							disabled={busy}
-							onSelect={async (candidate) => {
-								if (
-									await runMutation(
-										{ action: "transfer", personId, toUserId: candidate.id },
-										`已转交给 ${candidate.name} 跟进`,
-									)
-								)
-									setTransferOpen(false);
-							}}
-						/>
-					)}
-				</fieldset>
-			}
-			trigger="click"
-			onOpenChange={setTransferOpen}
-			open={transferOpen}
-			placement="bottomLeft"
-		>
-			<Button disabled={busy} size="small" type="text">
-				{hasOwner ? "转交" : "分配"}
-			</Button>
-		</Popover>
-	);
+	const items = (colleagues: Colleagues): DropdownItem[] => {
+		const list: DropdownItem[] = [];
+		if (owner.claim) {
+			const item = {
+				key: "claim",
+				label: owner.id ? "接手" : "认领",
+				onClick: claim,
+			};
+			list.push(
+				othersProtected(owner, viewerId)
+					? {
+							children: [item],
+							label: protectedNotice(owner.name),
+							type: "group",
+						}
+					: item,
+			);
+		}
+		if (owner.canTransfer && owner.id)
+			list.push(
+				colleagueGroup(
+					mine ? "转交给" : "分配给",
+					colleagues,
+					[viewerId, owner.id],
+					(c) =>
+						void run(
+							{ action: "transfer", personId, toUserId: c.id },
+							mine ? `已转交给 ${c.name}` : `已分配给 ${c.name}`,
+						),
+				),
+			);
+		else if (assignFree)
+			list.push(
+				colleagueGroup(
+					"分配给",
+					colleagues,
+					[viewerId],
+					(c) =>
+						void run(
+							{ action: "assign", people: [personId], toUserId: c.id },
+							`已分配给 ${c.name}`,
+						),
+				),
+			);
+		if (owner.canRelease && mine)
+			list.push(
+				{ type: "divider" },
+				{ key: "release", label: "放弃", onClick: release },
+			);
+		return list;
+	};
 
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-border-secondary border-t pt-2 text-xs">
-			<div className="flex min-w-0 flex-wrap items-center gap-1.5">
-				{!hasOwner ? (
-					<>
-						<Icon
-							className="shrink-0 text-fg-tertiary"
+		<AssignMenu
+			items={items}
+			load={() => loadOwnerCandidates({ data: { personId } })}
+			trigger={
+				<ValueTrigger aria-label="跟进人，点开可换人" disabled={busy}>
+					{name}
+				</ValueTrigger>
+			}
+		/>
+	);
+}
+
+/**
+ * 勾选的人一起分配跟进人：分给自己或同事，或放弃自己跟进的人（管理员可以放掉任何人的）。
+ * 在职员工没有跟进人，同事保护期内的人服务端不动，结果在提示里说一句。
+ */
+export function BulkAssign({
+	people,
+	loadAssignees,
+	assign,
+	onAssigned,
+}: {
+	people: readonly {
+		personId: string;
+		talentType: string;
+		ownerId: string | null;
+	}[];
+	loadAssignees: () => Promise<Colleague[]>;
+	assign: (
+		people: string[],
+		toUserId: string | null,
+	) => Promise<{ updated: number; skipped: number }>;
+	onAssigned: () => void;
+}) {
+	const { admin, viewerId } = usePoolPermissions();
+	const [busy, setBusy] = useState(false);
+	const external = people.filter((p) => p.talentType === "外部候选人");
+	const employees = people.length - external.length;
+	const releasable = external.filter((p) => admin || p.ownerId === viewerId);
+
+	async function run(
+		targets: readonly { personId: string }[],
+		toUserId: string | null,
+		done: string,
+	) {
+		setBusy(true);
+		try {
+			const { updated, skipped } = await assign(
+				targets.map((p) => p.personId),
+				toUserId,
+			);
+			onAssigned();
+			toast.success(
+				[
+					`${done} ${updated} 人`,
+					employees > 0 && `在职员工没有跟进人，跳过 ${employees} 人`,
+					skipped > 0 && `${skipped} 人有同事近期在跟进或对方看不到，没有改`,
+				]
+					.filter(Boolean)
+					.join("；"),
+			);
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "跟进人没有改成");
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	const items = (colleagues: Colleagues): DropdownItem[] => {
+		if (!external.length)
+			return [
+				{
+					disabled: true,
+					key: "none",
+					label: "选中的都是在职员工，没有跟进人",
+				},
+			];
+		const group = colleagueGroup("分配给", colleagues, [viewerId], (c) =>
+			run(external, c.id, `已分配给 ${c.name}`),
+		);
+		const list: DropdownItem[] = [
+			{
+				children: [
+					{
+						key: "me",
+						label: "我",
+						onClick: () => void run(external, viewerId, "已分配给我"),
+					},
+					...(group.type === "group" ? group.children : []),
+				],
+				label: "分配给",
+				type: "group",
+			},
+		];
+		if (releasable.length)
+			list.push(
+				{ type: "divider" },
+				{
+					key: "release",
+					label: "放弃",
+					onClick: () =>
+						confirmModal({
+							content:
+								"放弃后这些候选人没有跟进人，同事可以认领。联系记录都还在。",
+							okText: "放弃",
+							onOk: () => run(releasable, null, "已放弃跟进"),
+							title: `放弃跟进 ${releasable.length} 人？`,
+						}),
+				},
+			);
+		return list;
+	};
+
+	return (
+		<AssignMenu
+			items={items}
+			load={loadAssignees}
+			trigger={
+				<ToolbarButton
+					render={
+						<Button
 							icon={UserRoundIcon}
-							size={13}
+							loading={busy}
+							size="small"
+							type="text"
 						/>
-						<span className="text-fg-secondary">未分配跟进人</span>
-					</>
-				) : isMine ? (
-					<Tag color="info" size="small" variant="filled">
-						由我跟进
-					</Tag>
-				) : owner.activeProtection ? (
-					<>
-						<Tag color="warning" size="small" variant="filled">
-							<Icon icon={TriangleAlertIcon} size={12} />
-							<span>由 {owner.name} 跟进</span>
-						</Tag>
-						<span className="text-fg-secondary">近期活跃，避免重复触达</span>
-					</>
-				) : (
-					<>
-						<Tag size="small" variant="filled">
-							<Icon icon={UserRoundIcon} size={12} />
-							<span>由 {owner.name} 跟进</span>
-						</Tag>
-						<span className="text-fg-tertiary">已过保护期</span>
-					</>
-				)}
-			</div>
-			{(owner.claim || owner.canTransfer || owner.canRelease) && (
-				<div className="flex shrink-0 items-center gap-1">
-					{owner.claim && (
-						<Button
-							disabled={busy}
-							onClick={handleClaim}
-							size="small"
-							type="text"
-						>
-							{isOther ? "接管" : "认领跟进"}
-						</Button>
-					)}
-					{transferTrigger}
-					{owner.canRelease && (
-						<Button
-							disabled={busy}
-							onClick={handleRelease}
-							size="small"
-							type="text"
-						>
-							释放
-						</Button>
-					)}
-				</div>
-			)}
-		</div>
+					}
+				>
+					分配跟进人
+				</ToolbarButton>
+			}
+		/>
 	);
 }

@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Segmented } from "#/components/ui/segmented";
 import { Tabs, type TabsProps } from "#/components/ui/tabs";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type TabsVariant = NonNullable<TabsProps["variant"]>;
@@ -21,7 +21,7 @@ const PANEL_TEXT: Record<string, string> = {
 
 function Playground() {
 	const [active, setActive] = useState("experience");
-	const [variant, setVariant] = useState<TabsVariant>("square");
+	const [variant, setVariant] = useState<TabsVariant>("rounded");
 	return (
 		<div className="flex flex-col gap-4">
 			<Controls>
@@ -29,8 +29,8 @@ function Playground() {
 					<Segmented<TabsVariant>
 						onChange={setVariant}
 						options={[
-							{ label: "底线（square）", value: "square" },
 							{ label: "胶囊（rounded）", value: "rounded" },
+							{ label: "底线（square）", value: "square" },
 						]}
 						value={variant}
 					/>
@@ -80,7 +80,7 @@ function Usage() {
 				/>
 			</Example>
 			<Example
-				description="工具条里切换多个版本或子视图用 rounded 胶囊滑块，浅底槽配浮起滑块。"
+				description="切换同一处内容的几个版本或几个视图用缺省的 rounded 胶囊滑块，浅底槽配浮起滑块。"
 				title="版本切换（rounded）"
 			>
 				<Tabs
@@ -90,7 +90,6 @@ function Usage() {
 						{ key: "v1", label: "历史版本" },
 					]}
 					onChange={setVersion}
-					variant="rounded"
 				/>
 			</Example>
 		</ExampleGrid>
@@ -100,10 +99,14 @@ function Usage() {
 export function TabsPage() {
 	return (
 		<DocPage
-			facts={["square 底线与 rounded 胶囊两种外观", "只切换，不带面板"]}
+			facts={[
+				"rounded 胶囊（缺省）与 square 底线两种外观",
+				"标签高 32、左右内边距 12、字号 13",
+				"只切换，不带面板",
+			]}
 			rules={{
 				notes: [
-					"同一栏的几块内容用 Tabs 切换；单选取值用 Radio，表单模式切换用 Segmented。",
+					"一排页签用 Tabs；名单筛选一维一个 FilterButton，视图切换用 ToggleGroup，表单里的单选用 Radio。",
 					"Tabs 只画一排标签，内容由调用处按 activeKey 渲染。",
 					"选中态只切换主色与滑块位置，不加粗字重，避免中文宽度抖动。",
 					"不覆盖高度、圆角和内边距；宽度属于外层布局。",

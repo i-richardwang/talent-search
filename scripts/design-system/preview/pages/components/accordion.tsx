@@ -84,7 +84,7 @@ function SidebarGroups() {
 		</AccordionItem>
 	);
 	return (
-		<div className="w-nav bg-layout px-1 py-2">
+		<div className="w-nav bg-canvas px-1 py-2">
 			<AccordionRoot className="gap-2" onValueChange={setOpen} value={open}>
 				{group(
 					"recent",

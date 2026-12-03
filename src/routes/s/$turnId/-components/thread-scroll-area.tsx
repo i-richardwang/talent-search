@@ -74,7 +74,7 @@ export function ThreadScrollArea({
 				{children}
 			</ScrollArea>
 			<ActionIcon
-				className="absolute end-4 bottom-4 z-raise transition-[opacity,translate,visibility] duration-200 ease-out peer-not-data-overflow-y-end:invisible peer-not-data-overflow-y-end:translate-y-4 peer-not-data-overflow-y-end:opacity-0"
+				className="absolute end-4 bottom-4 z-raise peer-not-data-overflow-y-end:invisible"
 				glass
 				icon={ArrowDownIcon}
 				onClick={jumpToLatest}

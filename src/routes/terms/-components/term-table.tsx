@@ -4,7 +4,6 @@ import { StatusBadge } from "#/components/status-badge";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -13,6 +12,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { Tabs } from "#/components/ui/tabs";
 import { TextLink } from "#/components/ui/text-link";
 import { integer } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
@@ -26,17 +26,19 @@ import {
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 
 type View = "terms" | "excluded";
-const VIEWS: { label: string; value: View }[] = [
-	{ label: "标签", value: "terms" },
-	{ label: "不是能力", value: "excluded" },
+const VIEWS: { label: string; key: View }[] = [
+	{ label: "标签", key: "terms" },
+	{ label: "不是能力", key: "excluded" },
 ];
 
 /**
  * 标签页的内容：找词，和标签那张表。`selected` 是右侧开着详情的词；`pending` 是换词
  * 或翻页后新的一页还没取回，已加载的表保持原样。
  *
+ * 细分不在表里数项数，点开一个词看它下面有哪几项。
+ *
  * `rejudge` 只有管理员有，有它才画复查用的部分：切到判成不是能力的那张表（`excluded`，
- * 这些词没有归属、细分和其他写法，那三列不画）、词旁的等待判定，以及没在找词时把眼前
+ * 这些词没有归属和其他写法，那两列不画）、词旁的等待判定，以及没在找词时把眼前
  * 这一整张表退回重新判定。
  */
 export function TermTable({
@@ -76,14 +78,13 @@ export function TermTable({
 		<div className="flex flex-col gap-4">
 			<div className="flex flex-wrap items-center gap-3">
 				{rejudge && (
-					<Segmented
-						aria-label="看哪一类词"
+					<Tabs
+						activeKey={activeExcluded ? "excluded" : "terms"}
+						className="w-auto"
+						items={VIEWS}
 						onChange={(view) =>
 							void navigate({ search: at(1, "", view === "excluded") })
 						}
-						options={VIEWS}
-						size="small"
-						value={activeExcluded ? "excluded" : "terms"}
 					/>
 				)}
 				<SearchBar
@@ -159,7 +160,7 @@ export function TermTable({
 								/>
 							)
 						}
-						narrow="cards"
+						narrow="stack"
 					>
 						<TableHeader>
 							<TableRow>
@@ -168,7 +169,6 @@ export function TermTable({
 								{!excluded && (
 									<>
 										<TableHead>属于</TableHead>
-										<TableHead className="text-end">细分</TableHead>
 										<TableHead className="w-full">其他写法</TableHead>
 									</>
 								)}
@@ -213,13 +213,6 @@ export function TermTable({
 													className="whitespace-nowrap text-fg-secondary"
 												>
 													{e.parent ?? "—"}
-												</TableCell>
-												{/* 细分只给项数：多的有二十几项，列全了这一格比整行还高；具体几项在详情里 */}
-												<TableCell
-													cellLabel="细分"
-													className="whitespace-nowrap text-end text-fg-secondary tabular-nums"
-												>
-													{e.children ? integer(e.children) : "—"}
 												</TableCell>
 												<TableCell
 													cellLabel="其他写法"

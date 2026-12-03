@@ -4,7 +4,6 @@ import { Input } from "#/components/ui/input";
 import { Modal, ModalBody } from "#/components/ui/modal";
 import type { Draft } from "../shared/tokens/draft";
 import { ExportCode } from "./changes/export";
-import { EXPORT_DIALOG_WIDTH } from "./layout";
 import { MAX_NAME, MAX_SCHEMES } from "./storage";
 
 /** 把当前的修改存成一个方案：起个名字，存在这台浏览器里。 */
@@ -64,7 +63,7 @@ export function SaveSchemeDialog({
 	);
 }
 
-/** 导出修改：和「CSS 导出」页同一份内容，放在对话框里。 */
+/** 导出修改：和「CSS 导出」页同一份内容，放在对话框里；640 宽放得下一行完整的 CSS 声明。 */
 export function ExportDialog({
 	draft,
 	onClose,
@@ -77,12 +76,7 @@ export function ExportDialog({
 	open: boolean;
 }) {
 	return (
-		<Modal
-			className={EXPORT_DIALOG_WIDTH}
-			onCancel={onClose}
-			open={open}
-			title="导出修改"
-		>
+		<Modal onCancel={onClose} open={open} title="导出修改" width={640}>
 			<ModalBody>
 				<ExportCode draft={draft} onNotice={onNotice} />
 			</ModalBody>

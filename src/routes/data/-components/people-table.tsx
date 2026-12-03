@@ -1,9 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SearchXIcon, TableIcon } from "lucide-react";
-import {
-	CandidateIntentTag,
-	FollowUpProgress,
-} from "#/components/candidate-status";
+import { FollowUpDate, IntentTag } from "#/components/person-status";
+import { PersonCell } from "#/components/roster-cells";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -15,10 +13,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { Tag } from "#/components/ui/tag";
-import { TextLink } from "#/components/ui/text-link";
-import { dots, integer, localDate } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
+import { intentOf, roleLine, STATUS_FIELD } from "#/lib/person-status";
 import type { PersonRow } from "#/server/data";
 import {
 	ListSurface,
@@ -28,8 +24,10 @@ import {
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 
 /**
- * 人员总库表：按姓名、工号或最近公司查找可见人员。普通账号展示业务状态与跟进进度；
- * 管理员额外查看经历段数与待解析段数以便核查语料健康度。
+ * 人员总库表：可见人员的台账，按姓名、工号或这一行写出的公司、部门、岗位查找。名字下面一行是 `roleLine`，和别的人员名单一样；
+ * 求职意向和下次跟进只属于外部候选人，员工那两格空着。
+ *
+ * 库里一个人都没有时，管理员去任务页同步；别的账号打不开任务页，只能请管理员同步或给数据范围。
  */
 export function PeopleTable({
 	list,
@@ -38,6 +36,7 @@ export function PeopleTable({
 	selected,
 	pending = false,
 	admin = false,
+	today,
 }: {
 	list: TablePage<PersonRow>;
 	q: string;
@@ -45,40 +44,53 @@ export function PeopleTable({
 	selected: string | undefined;
 	pending?: boolean;
 	admin?: boolean;
+	today: string;
 }) {
 	const navigate = useNavigate({ from: "/data" });
 	const [needle, setNeedle] = useSearchDraft(targetQuery);
 	const empty = list.rows.length === 0;
-	const today = localDate(new Date());
 	const search = (needle: string) =>
 		void navigate({ search: listSearch(1, needle) });
 
 	return (
 		<div className="flex flex-col gap-4">
 			<SearchBar
-				aria-label="搜索姓名、工号或最近公司"
+				aria-label="搜索姓名、工号、公司、部门或岗位"
 				className="max-w-72"
 				loading={pending}
 				onChange={setNeedle}
 				onSearch={search}
-				placeholder="搜索姓名、工号或最近公司"
+				placeholder="搜索姓名、工号、公司、部门或岗位"
 				value={needle}
 			/>
 			<ListSurface busy={pending}>
 				{empty ? (
-					<Empty
-						action={
-							q ? (
+					q ? (
+						<Empty
+							action={
 								<Button disabled={pending} onClick={() => search("")}>
 									清除搜索
 								</Button>
-							) : undefined
-						}
-						description={q ? undefined : "去任务页运行一次同步。"}
-						icon={q ? SearchXIcon : TableIcon}
-						size="large"
-						title={q ? "没有匹配的人" : "还没有人员数据"}
-					/>
+							}
+							icon={SearchXIcon}
+							size="large"
+							title="没有匹配的人"
+						/>
+					) : (
+						<Empty
+							action={
+								admin && <Button render={<Link to="/tasks" />}>去同步</Button>
+							}
+							description={
+								admin
+									? "在任务页运行一次同步，员工和简历就会出现在这里。"
+									: "请联系管理员同步数据，或给你的账号分配数据范围。"
+							}
+							icon={TableIcon}
+							size="large"
+							title="人才库里还没有你能看到的人"
+						/>
+					)
 				) : (
 					<Table
 						inert={pending}
@@ -98,34 +110,25 @@ export function PeopleTable({
 								/>
 							)
 						}
-						narrow="cards"
+						narrow="stack"
 					>
 						<TableHeader>
 							<TableRow>
-								<TableHead className="w-[24%]">人员</TableHead>
-								<TableHead className="w-[38%]">当前岗位</TableHead>
-								<TableHead>状态</TableHead>
-								{admin ? (
-									<>
-										<TableHead className="text-end">经历</TableHead>
-										<TableHead className="text-end">待处理</TableHead>
-									</>
-								) : (
-									<TableHead>跟进进度</TableHead>
-								)}
+								<TableHead>人员</TableHead>
+								<TableHead>{STATUS_FIELD.talentType}</TableHead>
+								<TableHead>{STATUS_FIELD.intent}</TableHead>
+								<TableHead>{STATUS_FIELD.nextFollowUp}</TableHead>
 							</TableRow>
 						</TableHeader>
 						<TableBody>
 							{list.rows.map((row) => {
-								const isExternal = row.talentType === "外部候选人";
 								const detail = {
 									params: { personId: row.personId },
 									search: listSearch(list.page, q),
 									to: "/data/$personId",
 								} as const;
-								const role = isExternal
-									? dots(row.recentCompany, row.recentTitle)
-									: dots(row.curDept, row.curTitle);
+								const intent = intentOf(row);
+								const external = row.talentType === "外部候选人";
 								return (
 									<TableRow
 										data-state={
@@ -134,75 +137,31 @@ export function PeopleTable({
 										key={row.personId}
 										onActivate={() => void navigate(detail)}
 									>
+										<PersonCell
+											link={<Link {...detail} preload={false} />}
+											name={row.name}
+											role={roleLine(row)}
+										/>
 										<TableCell
-											cellLabel="人员"
-											cellSlot="title"
-											className="min-w-36"
+											cellLabel={STATUS_FIELD.talentType}
+											className="whitespace-nowrap text-fg-secondary"
 										>
-											<div className="flex flex-col gap-0.5">
-												<TextLink
-													render={<Link {...detail} preload={false} />}
-													tabIndex={-1}
-												>
-													{row.name}
-												</TextLink>
-												<span className="text-fg-tertiary text-xs">
-													{row.empId ? (
-														<span className="font-mono">{row.empId}</span>
-													) : (
-														row.talentType
-													)}
-												</span>
-											</div>
+											{row.talentType}
 										</TableCell>
 										<TableCell
-											cellLabel="当前岗位"
-											className="text-fg-secondary"
+											cellLabel={STATUS_FIELD.intent}
+											className="whitespace-nowrap"
 										>
-											{role || <span className="text-fg-tertiary">—</span>}
+											<IntentTag intent={intent} />
 										</TableCell>
-										<TableCell cellLabel="状态" className="whitespace-nowrap">
-											{isExternal ? (
-												<CandidateIntentTag
-													intent={row.touchIntent || "未触达"}
-												/>
-											) : (
-												<Tag size="small" variant="filled">
-													{dots("在职", row.curLevel)}
-												</Tag>
+										<TableCell
+											cellLabel={STATUS_FIELD.nextFollowUp}
+											className="whitespace-nowrap"
+										>
+											{external && (
+												<FollowUpDate date={row.nextFollowUpAt} today={today} />
 											)}
 										</TableCell>
-										{admin ? (
-											<>
-												<TableCell
-													cellLabel="经历"
-													className="whitespace-nowrap text-end tabular-nums"
-												>
-													{integer(row.segments)}
-												</TableCell>
-												<TableCell
-													cellLabel="待处理"
-													className="whitespace-nowrap text-end tabular-nums"
-												>
-													{row.pending === 0 ? "—" : integer(row.pending)}
-												</TableCell>
-											</>
-										) : (
-											<TableCell
-												cellLabel="跟进进度"
-												className="whitespace-nowrap"
-											>
-												{isExternal ? (
-													<FollowUpProgress
-														lastTouchedAt={row.lastTouchedAt}
-														nextFollowUpAt={row.nextFollowUpAt}
-														today={today}
-													/>
-												) : (
-													<span className="text-fg-tertiary">—</span>
-												)}
-											</TableCell>
-										)}
 									</TableRow>
 								);
 							})}

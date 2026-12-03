@@ -34,7 +34,7 @@ export function PasswordDialog({
 	});
 	return (
 		<Modal
-			className="max-w-md"
+			width={480}
 			closable={!busy}
 			onCancel={onClose}
 			open={open}

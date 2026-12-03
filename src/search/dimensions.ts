@@ -11,6 +11,7 @@ import {
 	isExperienceType,
 } from "#/lib/experience";
 import { duration } from "#/lib/format";
+import { STATUS_FIELD } from "#/lib/person-status";
 import { boundedText } from "./text";
 import { MIN_MONTHS_BUCKETS } from "./weights";
 
@@ -204,8 +205,7 @@ const byCountThenValue = (
 ) => b.n - a.n || a.value.localeCompare(b.value, "zh-Hans-CN");
 
 /**
- * 取值即标签的那几个集合维（职级、公司档、招聘渠道、学历、学校档、海外学历）共用
- * 这一份声明：从事实的哪一列读、哪些串不算取值，都只说一次。
+ * 取值即标签的集合维共用这一份声明：从事实的哪一列读、哪些串不算取值，都只说一次。
  */
 function plain(label: string, column: (fact: DimSource) => string | null) {
 	const isValue = (v: string | null): v is string =>
@@ -241,9 +241,9 @@ export const KIND_NAMES = {
  * 顺序就是筛选栏里从上到下的顺序。
  */
 export const DIMENSIONS: { [K in DimKey]: Dimension<K> } = {
-	talentType: plain("人才类型", (f) => f.talentType ?? null),
-	touchIntent: plain("求职状态", (f) => f.touchIntent ?? null),
-	touchRecency: plain("联系时间", (f) => f.touchRecency ?? null),
+	talentType: plain(STATUS_FIELD.talentType, (f) => f.talentType ?? null),
+	touchIntent: plain(STATUS_FIELD.intent, (f) => f.touchIntent ?? null),
+	touchRecency: plain(STATUS_FIELD.lastTouched, (f) => f.touchRecency ?? null),
 	pool: { ...plain("人才池", () => null), values: (f) => f.pools ?? [] },
 	seq: {
 		label: "序列",

@@ -3,7 +3,7 @@ import { listQueryText, pageParam } from "#/lib/paging";
 
 export type FollowUpSearch = FollowUpFilters & { q?: string; page?: number };
 
-/** 地址上只留合法取值；跟进日期只属于「我负责的」，默认视图上丢掉。 */
+/** 地址上只留合法取值；下次跟进只属于「全部」，默认视图上丢掉。 */
 export function followUpSearch(
 	search: Record<string, unknown>,
 ): FollowUpSearch {

@@ -9,12 +9,11 @@ import { experienceDates, periods, type Resume } from "#/ingestion/resume";
 const ROOT = resolve(import.meta.dirname, "..");
 
 const LARGE_TREE = [
-	{ path: "CEO", name: "CEO", depth: 0, people: 20000 },
+	{ path: "CEO", name: "CEO", depth: 0 },
 	...Array.from({ length: 24 }, (_, i) => ({
 		path: `CEO>部门${i + 1}`,
 		name: `部门${i + 1}`,
 		depth: 1,
-		people: 100 + i,
 	})),
 ];
 
@@ -121,7 +120,7 @@ test("简历核对与发布用同一个采集日和起止日期规则", () => {
 	};
 	for (const [start, end, field, expected] of [
 		["", "至今", "start", "请填写开始日期"],
-		["2024-01", "", "end", "请填写结束日期，仍在职请填「至今」"],
+		["2024-01", "", "end", "请填写结束日期，仍在职的标为「至今」"],
 		["2024-01", "2024-04", "end", "日期不能在未来"],
 		["2024-02", "2024-01", "end", "结束日期早于开始日期"],
 	] as const) {

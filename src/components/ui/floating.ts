@@ -20,9 +20,8 @@ import { isNativeButtonElement } from "#/components/ui/native-button";
  *   `<body>` 末尾，后开的在文档里靠后，自然压住先开的。
  */
 
-const FloatingLayerContext = createContext<HTMLElement | null>(null);
-
-export const FloatingLayerProvider = FloatingLayerContext.Provider;
+/** 弹出层把自己的定位器放进来：`<FloatingLayerContext value={positioner}>`。 */
+export const FloatingLayerContext = createContext<HTMLElement | null>(null);
 
 /** 没有指定容器时 portal 到的地方。浮层只在浏览器里打开，服务端没有 document。 */
 export const defaultPortalContainer = (): HTMLElement | undefined =>

@@ -105,9 +105,14 @@
 	gap: 2px;
 }
 
+/* 宽度不够时左边让：标题截断，左边的东西在自己的格里裁掉，不会画到右边的动作底下。
+ * 四周留 4px 给焦点框。 */
 .ui-nav-header-left {
+	overflow: hidden;
 	flex: 0 1 auto;
 	min-width: 0;
+	margin: -4px;
+	padding: 4px;
 }
 
 .ui-nav-header-center {

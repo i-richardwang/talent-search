@@ -50,8 +50,15 @@
 		vertical-align: middle;
 	}
 
-	/* 仅放独立复选框的单元格去掉行盒基线空隙，让方框在表头与行里严格几何居中。 */
-	.ui-table-cell:has(> .ui-checkbox) {
+	/* 占满剩下宽度的一列：最小宽度记作零，不把表撑宽，写不下的由里面的文字截断。 */
+	.ui-table-cell[data-fill] {
+		width: 100%;
+		max-width: 0;
+	}
+
+	/* 勾选列收到方框那么宽；去掉行盒的基线空隙，方框在表头与行里上下居中。 */
+	.ui-table-cell[data-slot="select"] {
+		width: 1px;
 		line-height: 0;
 	}
 
@@ -75,7 +82,7 @@
 		transition: background-color 0.12s var(--ease-out);
 	}
 
-	/* 名字那一格的字重归表管，卡片形态里另有一档，调用处不写。 */
+	/* 名字那一格的字重归表管，分段形态里另有一档，调用处不写。 */
 	.ui-table-tbody > tr > td[data-slot="title"] {
 		font-weight: 500;
 	}
@@ -109,20 +116,19 @@
 			outline: 2px solid var(--color-primary);
 			outline-offset: -2px;
 		}
-
-		&:hover > [data-slot="title"] {
-			color: var(--color-info);
-		}
 	}
 }
 
-/* 卡片形态：外层是尺寸容器。卡片悬停不换底，选中仍用主色一侧的底。 */
-.ui-table-wrapper.ui-table-narrow-cards {
+/*
+ * 分段形态：外层是尺寸容器。装着表的那块面就是外框，一行排成一段，段与段之间一道线。
+ * 段不随悬停换底，选中仍用主色一侧的底。
+ */
+.ui-table-wrapper.ui-table-narrow-stack {
 	container-type: inline-size;
 }
 
 @container (max-width: 600px) {
-	.ui-table-wrapper.ui-table-narrow-cards .ui-table {
+	.ui-table-wrapper.ui-table-narrow-stack .ui-table {
 		table {
 			display: block;
 		}
@@ -131,44 +137,48 @@
 			display: none;
 		}
 
+		/* 各段共用一套列，没有勾选框的那段名字也和别的段对齐。 */
 		.ui-table-tbody {
-			display: flex;
-			flex-direction: column;
-			gap: 12px;
-			padding: var(--table-padding-edge);
-		}
-
-		.ui-table-tbody > tr {
 			display: grid;
 			grid-template-columns: 1fr auto;
+			column-gap: 12px;
+
+			&:has(> .ui-table-row > [data-slot="select"]) {
+				grid-template-columns: auto 1fr auto;
+			}
+		}
+
+		.ui-table-tbody > .ui-table-row {
+			display: grid;
+			grid-column: 1 / -1;
+			grid-template-columns: subgrid;
 			align-items: center;
-			padding-block: 4px 8px;
-			padding-inline: var(--table-padding-edge);
-			border: 1px solid var(--color-border-secondary);
-			border-radius: var(--radius-lg);
+			padding-block: 12px;
+			padding-inline: 16px;
 			transition: background-color 0.12s var(--ease-out);
+
+			&:not(:first-child) {
+				border-block-start: 1px solid var(--color-border-secondary);
+			}
 
 			&[data-state="selected"] {
 				background: var(--color-primary-bg);
 			}
-
-			&:focus-visible {
-				outline-offset: -1px;
-			}
 		}
 
-		.ui-table-tbody > tr > td {
+		.ui-table-tbody > .ui-table-row > .ui-table-cell {
 			display: flex;
 			grid-column: 1 / -1;
 			gap: 16px;
 			align-items: center;
 			justify-content: space-between;
-			padding-block: 6px;
+			min-width: 0;
+			max-width: none;
+			padding-block: 4px;
 			padding-inline: 0;
 			line-height: var(--text-sm--line-height);
 			text-align: start;
 			white-space: normal;
-			border-bottom: none;
 
 			&,
 			&:where(.ui-table-row:hover > *) {
@@ -176,37 +186,43 @@
 			}
 		}
 
-		.ui-table-tbody > tr > td[data-label]::before {
+		.ui-table-tbody > .ui-table-row > .ui-table-cell[data-label]::before {
 			content: attr(data-label);
 			flex-shrink: 0;
 			color: var(--color-fg-secondary);
 		}
 
-		.ui-table-tbody > tr > td:not([data-label], [data-slot]) {
+		/* 没有取值的格不占一行：只有格名、后面空着，读的人还得确认是不是没加载出来。 */
+		.ui-table-tbody > .ui-table-row > .ui-table-cell[data-label]:empty {
+			display: none;
+		}
+
+		.ui-table-tbody
+			> .ui-table-row
+			> .ui-table-cell:not([data-label], [data-slot]) {
 			justify-content: flex-end;
 		}
 
-		.ui-table-tbody > tr > td[data-slot="title"] {
-			grid-column: 1;
+		/* 每段第一行：勾选框、名字、行尾动作。 */
+		.ui-table-tbody > .ui-table-row > .ui-table-cell[data-slot] {
 			grid-row: 1;
-			align-self: stretch;
+			padding-block: 0 4px;
+		}
+
+		.ui-table-tbody > .ui-table-row > .ui-table-cell[data-slot="select"] {
+			grid-column: 1;
+			width: auto;
+		}
+
+		.ui-table-tbody > .ui-table-row > .ui-table-cell[data-slot="title"] {
+			grid-column: -3 / -2;
 			justify-content: flex-start;
-			padding-block: 8px;
-			border-bottom: 1px solid var(--color-border-secondary);
 			font-size: var(--text-base);
 			font-weight: 600;
 		}
 
-		.ui-table-tbody > tr > td[data-slot="extra"] {
-			grid-column: 2;
-			grid-row: 1;
-			align-self: stretch;
-			padding-block: 8px;
-			border-bottom: 1px solid var(--color-border-secondary);
-
-			&::before {
-				display: none;
-			}
+		.ui-table-tbody > .ui-table-row > .ui-table-cell[data-slot="extra"] {
+			grid-column: -2 / -1;
 		}
 	}
 }
