@@ -1,33 +1,33 @@
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { ListIcon, SearchXIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ListEditor } from "#/components/sourcing-list-actions";
 import { SourcingListCard } from "#/components/sourcing-list-card";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
-import { FilterPills } from "#/components/ui/filter-pills";
+import { FilterSelect } from "#/components/ui/filter-button";
 import { SearchBar } from "#/components/ui/search-bar";
 import { Tabs } from "#/components/ui/tabs";
-import { localDate } from "#/lib/format";
 import { LIST_STATUS_LABEL, LIST_STATUSES } from "#/lib/sourcing-list";
 import { loadLists } from "#/server/list-functions";
 import { AdminPage } from "../-components/admin-page";
-import { useLocalDay } from "../-lib/local-day";
 
 export const Route = createFileRoute("/lists/")({
 	validateSearch: (s: Record<string, unknown>): { status?: "archived" } =>
 		s.status === "archived" ? { status: "archived" } : {},
 	head: () => ({ meta: [{ title: "寻访清单 · 人才搜索" }] }),
-	loader: async () => {
-		const today = localDate(new Date());
-		return { today, rows: await loadLists({ data: today }) };
-	},
+	loader: async () => ({ rows: await loadLists() }),
 	component: Lists,
 });
 
+const SCOPE_OPTIONS = [
+	{ value: "all", label: "不限" },
+	{ value: "mine", label: "我创建的" },
+	{ value: "shared", label: "组织共享" },
+] as const;
+
 function Lists() {
-	const { rows, today } = Route.useLoaderData();
-	useLocalDay(today, Route.id);
+	const { rows } = Route.useLoaderData();
 	const { status = "active" } = Route.useSearch();
 	const router = useRouter();
 	const navigate = Route.useNavigate();
@@ -52,31 +52,9 @@ function Lists() {
 		const needle = query.trim().toLowerCase();
 		if (!needle) return scoped;
 		return scoped.filter((r) =>
-			`${r.name} ${r.brief ?? ""} ${r.title ?? ""} ${r.ownerName ?? ""} ${r.orgPath ?? ""}`
-				.toLowerCase()
-				.includes(needle),
+			`${r.name} ${r.brief}`.toLowerCase().includes(needle),
 		);
 	}, [scoped, query]);
-	const counts = {
-		active: rows.filter((r) => r.status === "active").length,
-		archived: rows.filter((r) => r.status === "archived").length,
-	};
-	const scopeOptions = useMemo(
-		() => [
-			{ value: "all" as const, label: "全部", count: byStatus.length },
-			{
-				value: "mine" as const,
-				label: "我创建的",
-				count: byStatus.filter((r) => r.isOwner).length,
-			},
-			{
-				value: "shared" as const,
-				label: "团队共享",
-				count: byStatus.filter((r) => r.visibility === "org").length,
-			},
-		],
-		[byStatus],
-	);
 	return (
 		<AdminPage
 			right={
@@ -96,10 +74,10 @@ function Lists() {
 					byStatus.length > 0 && (
 						<div className="flex flex-wrap items-center gap-2">
 							{hasShared && (
-								<FilterPills
-									aria-label="清单来源"
+								<FilterSelect
+									label="来源"
 									onChange={setScope}
-									options={scopeOptions}
+									options={SCOPE_OPTIONS}
 									value={effectiveScope}
 								/>
 							)}
@@ -116,7 +94,7 @@ function Lists() {
 				}
 				items={LIST_STATUSES.map((value) => ({
 					key: value,
-					label: `${LIST_STATUS_LABEL[value]} · ${counts[value]}`,
+					label: LIST_STATUS_LABEL[value],
 				}))}
 				onChange={(v) => {
 					setQuery("");
@@ -128,28 +106,7 @@ function Lists() {
 			{visible.length ? (
 				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 					{visible.map((l) => (
-						<SourcingListCard
-							key={l.id}
-							list={{
-								id: l.id,
-								name: l.name,
-								description:
-									l.brief ||
-									(l.root
-										? l.title
-										: l.criteriaLabels.join(" · ") || undefined),
-								members: l.members,
-								pending: l.pending,
-								inProgress: l.inProgress,
-								advanced: l.advanced,
-								dueFollow: l.dueFollow,
-								visibility: l.visibility,
-								orgPath: l.orgPath,
-								ownerName: l.ownerName,
-
-								active: status === "active",
-							}}
-						/>
+						<SourcingListCard key={l.id} list={l} />
 					))}
 				</div>
 			) : query.trim() ? (
@@ -161,14 +118,19 @@ function Lists() {
 				/>
 			) : (
 				<Empty
-					icon={ListIcon}
-					size="large"
-					title={status === "active" ? "还没有进行中的清单" : "没有已归档清单"}
+					action={
+						status === "active" && (
+							<Button render={<Link to="/" />}>去搜人</Button>
+						)
+					}
 					description={
 						status === "active"
-							? "寻访清单用于围绕单个招聘需求整理候选人短名单，可同时收录在职员工与外部候选人。"
-							: "已归档的清单会保留在这里，随时可以恢复。"
+							? "一个招聘需求建一份清单。新建一份，或者在搜索结果里勾选几个人「加入清单」。"
+							: "归档的清单会留在这里，打开后可以恢复。"
 					}
+					icon={ListIcon}
+					size="large"
+					title={status === "active" ? "还没有进行中的清单" : "没有归档的清单"}
 				/>
 			)}
 		</AdminPage>

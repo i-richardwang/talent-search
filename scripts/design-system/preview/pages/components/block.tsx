@@ -1,7 +1,6 @@
 import { type ComponentProps, useState } from "react";
 import { Block, BlockLink } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -12,6 +11,7 @@ import {
 } from "#/components/ui/table";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Variant = NonNullable<ComponentProps<typeof Block>["variant"]>;

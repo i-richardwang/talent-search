@@ -1,7 +1,16 @@
-import { PanelLeftOpenIcon } from "lucide-react";
+import { MoreHorizontalIcon, PanelLeftOpenIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { NavHeader, NavHeaderTitle } from "#/components/ui/app-layout";
+import {
+	type DropdownItem,
+	DropdownMenuPopup,
+	DropdownMenuPortal,
+	DropdownMenuPositioner,
+	DropdownMenuRoot,
+	DropdownMenuTrigger,
+	renderDropdownMenuItems,
+} from "#/components/ui/dropdown-menu";
 import { ToggleNavButton, useNavControl } from "./nav-control";
 
 /**
@@ -46,5 +55,37 @@ export function PageHeader({
 			}
 			right={right}
 		/>
+	);
+}
+
+/**
+ * 页头最右边的「…」：放不下或不常用的动作。`narrowOnly` 时只在窄屏出现，宽屏上这些动作
+ * 已经一个个摆在页头上。
+ */
+export function PageHeaderMenu({
+	items,
+	narrowOnly = false,
+}: {
+	items: DropdownItem[];
+	narrowOnly?: boolean;
+}) {
+	return (
+		<DropdownMenuRoot>
+			<DropdownMenuTrigger>
+				<ActionIcon
+					className={narrowOnly ? "md:hidden" : undefined}
+					icon={MoreHorizontalIcon}
+					size="header"
+					title="更多操作"
+				/>
+			</DropdownMenuTrigger>
+			<DropdownMenuPortal>
+				<DropdownMenuPositioner align="end">
+					<DropdownMenuPopup>
+						{renderDropdownMenuItems(items)}
+					</DropdownMenuPopup>
+				</DropdownMenuPositioner>
+			</DropdownMenuPortal>
+		</DropdownMenuRoot>
 	);
 }

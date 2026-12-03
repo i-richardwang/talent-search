@@ -3,9 +3,9 @@ import { NavHeader, NavHeaderTitle } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { DraggablePanel } from "#/components/ui/draggable-panel";
-import { Segmented } from "#/components/ui/segmented";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Placement = "left" | "right";
@@ -137,7 +137,7 @@ function Usage() {
 				description="导航栏贴在左边，不画边线，只有拖动的光标；收起时宽度动画到 0。"
 				title="导航栏"
 			>
-				<div className="flex h-56 w-full overflow-hidden rounded-md bg-layout">
+				<div className="flex h-56 w-full overflow-hidden rounded-md bg-canvas">
 					<DraggablePanel
 						className="h-full"
 						defaultSize={140}

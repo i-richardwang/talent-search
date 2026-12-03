@@ -3,7 +3,6 @@ import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -15,6 +14,7 @@ import {
 import { toast } from "#/components/ui/toast";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type ToastType = keyof typeof toast;

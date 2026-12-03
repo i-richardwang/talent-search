@@ -52,20 +52,3 @@
 		opacity: 1;
 	}
 }
-
-.ui-search-bar-short-key {
-	pointer-events: none;
-	flex: none;
-	color: var(--color-fg-tertiary);
-
-	.ui-input-size-small & {
-		min-width: 18px;
-		height: 18px;
-		padding-inline: 5px;
-		font-size: 11px;
-	}
-
-	.ui-search-bar:focus-within & {
-		display: none;
-	}
-}

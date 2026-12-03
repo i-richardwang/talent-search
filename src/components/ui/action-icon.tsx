@@ -32,7 +32,7 @@ export interface ActionIconProps
 	size?: ActionIconSize;
 	title?: TooltipProps["title"];
 	tooltipProps?: Omit<TooltipProps, "children" | "title">;
-	variant?: "borderless" | "outlined";
+	variant?: "borderless" | "filled" | "outlined";
 }
 
 /** `floating` 是浮在滚动内容上的圆钮。 */
@@ -65,6 +65,7 @@ const PRESET = {
 
 const BUTTON_TYPE = {
 	borderless: "text",
+	filled: "fill",
 	outlined: "default",
 } as const;
 

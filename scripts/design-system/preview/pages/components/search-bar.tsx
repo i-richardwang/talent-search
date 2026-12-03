@@ -82,7 +82,7 @@ function States() {
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead>空 · 快捷键</TableHead>
+						<TableHead>空</TableHead>
 						<TableHead>有字 · 可清空 · 搜索中</TableHead>
 						<TableHead>紧凑可展开</TableHead>
 					</TableRow>
@@ -140,14 +140,15 @@ function Usage() {
 export function SearchBarPage() {
 	return (
 		<DocPage
-			facts={["回车搜索", "可清空", "快捷键聚焦"]}
+			facts={["回车搜索", "可清空", "可收起成图标"]}
 			rules={{
 				notes: [
 					"表上方找词用 SearchBar：回车就搜，有字时末尾出现清空，没有「搜索」按钮。",
 					"框里的字受控；地址上的词变了（后退、前进）时，调用处把它同步回框里。",
 					"宽度属于外层布局，常用 max-w-96。",
 					"结果还在取时给 loading，前面的搜索图标换成转圈，框还能输入。",
-					"按 mod+k 把焦点移进框里，所以一页只放一个 SearchBar；框空着、没焦点时右端提示这组键。",
+					"页头这类窄处用 expandable：平时是一个放大镜，点开展开，失焦且没有字时收回。",
+					"⌘K 归全局的快捷命令面板，搜索框不占快捷键。",
 				],
 				usage: `<SearchBar\n  aria-label="搜索标签"\n  onChange={setNeedle}\n  onSearch={(q) => navigate({ search: { q } })}\n  placeholder="搜索标签、写法或所属的标签"\n  value={needle}\n/>`,
 			}}

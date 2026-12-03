@@ -17,7 +17,7 @@ import { RECENT_PAGE_SIZE } from "./recent";
  * 有任务 AI 还在处理、上一次没取到——三处一起变。
  */
 
-export type Recents = {
+type Recents = {
 	/** 已经取到的记录，最近的在前；一次都没取到为 null。 */
 	page: RecentPage | null;
 	/** 接着取下一页没取到：已经取到的照常显示，给重试。 */

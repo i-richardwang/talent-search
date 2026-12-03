@@ -1,16 +1,11 @@
-/* 双态/单选切换组：outlined 外框分隔或 borderless 紧凑组。 */
+/*
+ * 视图切换：描边的一组，项与项之间一道竖线，高度和页头的图标按钮一样。外框不裁内容，
+ * 焦点框画在项外面也看得全；首尾两项自己圆外侧的角，底色不越过外框。
+ */
 
 .ui-toggle-group {
 	display: inline-flex;
 	align-items: center;
-}
-
-.ui-toggle-group-borderless {
-	gap: 2px;
-}
-
-.ui-toggle-group-outlined {
-	overflow: hidden;
 	border: 1px solid var(--color-border-secondary);
 	border-radius: var(--radius-md);
 }
@@ -23,8 +18,9 @@
 	gap: 4px;
 	align-items: center;
 	justify-content: center;
+	height: var(--nav-header-action-size);
+	padding-inline: 8px;
 	border: 0;
-	border-radius: var(--radius-md);
 	font: inherit;
 	font-size: var(--text-xs);
 	line-height: var(--text-xs--line-height);
@@ -37,43 +33,34 @@
 		color 120ms var(--ease-out);
 
 	@apply focus-ring;
-}
 
-.ui-toggle-group-item:hover:not([data-disabled]) {
-	color: var(--color-fg-secondary);
-	background: var(--color-fill-secondary);
-}
+	& + & {
+		border-inline-start: 1px solid var(--color-border-secondary);
+	}
 
-.ui-toggle-group-item[data-pressed] {
-	color: var(--color-fg);
-	background: var(--color-fill-secondary);
-}
+	&:first-child {
+		border-start-start-radius: calc(var(--radius-md) - 1px);
+		border-end-start-radius: calc(var(--radius-md) - 1px);
+	}
 
-.ui-toggle-group-item[data-pressed]:hover:not([data-disabled]) {
-	background: var(--color-fill);
-}
+	&:last-child {
+		border-start-end-radius: calc(var(--radius-md) - 1px);
+		border-end-end-radius: calc(var(--radius-md) - 1px);
+	}
 
-.ui-toggle-group-item[data-disabled] {
-	cursor: not-allowed;
-	color: var(--color-fg-quaternary);
-}
+	&:hover {
+		color: var(--color-fg-secondary);
+		background: var(--color-fill-secondary);
+	}
 
-.ui-toggle-group-item-middle {
-	height: 28px;
-	padding-inline: 8px;
-}
+	&[data-pressed] {
+		color: var(--color-fg);
+		background: var(--color-fill-secondary);
 
-.ui-toggle-group-item-small {
-	height: 24px;
-	padding-inline: 6px;
-}
-
-.ui-toggle-group-item-outlined {
-	border-radius: 0;
-}
-
-.ui-toggle-group-item-outlined + .ui-toggle-group-item-outlined {
-	border-inline-start: 1px solid var(--color-border-secondary);
+		&:hover {
+			background: var(--color-fill);
+		}
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

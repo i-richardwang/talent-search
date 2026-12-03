@@ -199,6 +199,38 @@ drop view if exists catalog.person, public.person_card;
 commit;
 ```
 
-将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_by`（已有成员默认 `待评估`、`updated_by` 留空且外键在账号删除时置空）及约束 `sourcing_member_stage_valid_1`，并重建 `public.person_card`（新增外部候选人的 `owner_id`、`owner_name` 和按当前数据库日期计算的 `owner_protected`）与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
+将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_by`（已有成员默认 `待评估`、`updated_by` 留空且外键在账号删除时置空）及约束 `sourcing_member_stage_valid_2`，并重建 `public.person_card`（新增外部候选人的 `owner_id`、`owner_name` 和按当前数据库日期计算的 `owner_protected`）与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
 
 重启新应用以通过 `db/snapshot.ts` 安装全部行级安全策略条件。切换连接前，使用全组织维护账号、受限组织账号、只读账号与纯内部账号分别核对：跟进人展示、14 天活跃保护期与转交边界、转交前后两位负责人的到期待办，以及组织共享清单的成员权限过滤、条件标签透出与私有搜索链隔离。
+
+## 求职意向「推进中」改为「流程中」，清单阶段「已推进」改为「已推荐」
+
+建有约束 `person_touch_intent_valid` 的库，联系记录里还是旧的意向取值，要在 `db:push` 建新约束之前改掉；按上文某一节升级时，下面的事务放在那一节的 `bun run db:push` 之前执行。停用应用与后台作业，备份数据库并验证可恢复性。在停写副本执行下列事务：先删旧约束，再把联系记录的意向改成新值。还没发布的导入在 `resume_import.touch` 里带着上传时填写的联系记录，发布时才写进联系记录，同样改掉。
+
+```sql
+begin;
+alter table public.person_touch drop constraint if exists person_touch_intent_valid;
+update public.person_touch set intent = '流程中' where intent = '推进中';
+update public.resume_import set touch = jsonb_set(touch, '{intent}', '"流程中"')
+  where touch->>'intent' = '推进中';
+commit;
+```
+
+已完成团队协作升级、建有约束 `sourcing_member_stage_valid_1` 的库，清单成员的阶段同样先删约束再改值：
+
+```sql
+begin;
+alter table public.sourcing_list_member drop constraint if exists sourcing_member_stage_valid_1;
+update public.sourcing_list_member set stage = '已推荐' where stage = '已推进';
+commit;
+```
+
+将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立约束 `person_touch_intent_valid_1` 与 `sourcing_member_stage_valid_2`；遇到 `profile_original_per_pool_person` 的唯一约束提示，选择保留表数据（`No, add the constraint without truncating the table`）。名片和目录视图读取时按联系记录现算求职意向，不需要重建。切换连接前在副本核对旧值已经没有了，下面的查询应返回三个 0：
+
+```sql
+select (select count(*) from public.person_touch where intent = '推进中') as touch,
+       (select count(*) from public.sourcing_list_member where stage = '已推进') as stage,
+       (select count(*) from public.resume_import where touch->>'intent' = '推进中') as pending;
+```
+
+查询记录不可变，升级不改写 `search_turn`。AI 以前写下的条件里如果按「推进中」找求职意向，回看那一轮时这一条找不到人；新的搜索按「流程中」写，不受影响。

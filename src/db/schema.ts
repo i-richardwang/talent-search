@@ -217,6 +217,14 @@ function visibleOrigin(
 function readPolicy(name: string, using: SQL) {
 	return pgPolicy(name, { for: "select", to: "public", using });
 }
+/** schema 中固定的枚举值直接写入 CHECK 表达式。 */
+const enumValues = (values: readonly string[]) =>
+	sql
+		.join(
+			values.map((value) => sql`${value}`),
+			sql`,`,
+		)
+		.inlineParams();
 export const scopeMember = pgView("scope_member", {
 	user_id: text("user_id").notNull(),
 	person_id: text("person_id").notNull(),
@@ -427,13 +435,8 @@ export const personTouch = pgTable(
 		),
 		check("person_touch_notes_length", sql`char_length(${t.notes})<=2000`),
 		check(
-			"person_touch_intent_valid",
-			sql`${t.intent} in (${sql
-				.join(
-					TOUCH_INTENTS.map((v) => sql`${v}`),
-					sql`,`,
-				)
-				.inlineParams()})`,
+			"person_touch_intent_valid_1",
+			sql`${t.intent} in (${enumValues(TOUCH_INTENTS)})`,
 		),
 		check(
 			"person_touch_follow_up_order",
@@ -1102,14 +1105,10 @@ export const catalogScale = catalog
 	})
 	.as(sql`select stream, value, rank from scale`);
 
-/** 不同可见来源里的同一教育段共用身份，学校档与海外标记由这些来源补齐。 */
-export function groupedEducation(facts: SQL) {
-	return sql`select min(id) as id, person_id, school, major, education_level, max(education_rank) as education_rank,
-		max(nullif(school_tier,'')) as school_tier, bool_or(overseas_educated) as overseas_educated,
-		graduation_year, start_date, end_date from (${facts}) ed
-		group by person_id, school, major, education_level, graduation_year, start_date, end_date`;
-}
-
+/**
+ * 一个人在可见来源里的逐段教育：只有学历摘要的来源用摘要补一段；不同来源里的同一段合成一行，
+ * 学校档与海外标记由这些来源补齐。
+ */
 export const catalogEducation = catalog
 	.view("education", {
 		person_id: text("person_id"),
@@ -1124,7 +1123,7 @@ export const catalogEducation = catalog
 		end_date: date("end_date"),
 	})
 	.as(sql`with stages as (
-		select id, person_id, origin, education_level, education_rank, school, major, school_tier,
+		select person_id, origin, education_level, education_rank, school, major, school_tier,
 			overseas_educated, graduation_year, start_date, end_date
 		from person_education where ${visibleOrigin(sql`origin`, sql`person_id`, CATALOG_SCOPE)}
 	), latest as (
@@ -1143,14 +1142,15 @@ export const catalogEducation = catalog
 	), facts as (
 		select * from stages
 		union all
-		select null::int,s.*, null::date, null::date from summaries s
+		select s.*, null::date, null::date from summaries s
 		where coalesce(nullif(s.school,''), nullif(s.major,''), nullif(s.education_level,'')) is not null
 			and not exists (select from stages d where d.person_id=s.person_id and d.origin=s.origin)
 	)
-	select person_id, nullif(education_level,'') as education, education_rank,
-		nullif(school,'') as school, nullif(major,'') as major, school_tier,
-		case overseas_educated when true then '是' when false then '否' end as overseas,
-		graduation_year, start_date, end_date from (${groupedEducation(sql`select * from facts`)}) ed`);
+	select person_id, nullif(education_level,'') as education, max(education_rank) as education_rank,
+		nullif(school,'') as school, nullif(major,'') as major, max(nullif(school_tier,'')) as school_tier,
+		case bool_or(overseas_educated) when true then '是' when false then '否' end as overseas,
+		graduation_year, start_date, end_date from facts
+	group by person_id, school, major, education_level, graduation_year, start_date, end_date`);
 
 export const ROUND_HAS_EVALUATION = `concat_ws('', ir.comment, ir.strengths, ir.weaknesses, ir.risks, ir.round_score) ~ '[^[:space:]]'
 	or exists (select from jsonb_each_text(ir.dimension_scores) d where d.value ~ '[^[:space:]]')`;
@@ -1343,15 +1343,6 @@ export const deriveSchedule = pgTable(
 	},
 	(t) => [check("derive_schedule_kind_derive", sql`${t.kind} = 'derive'`)],
 );
-
-/** schema 中固定的枚举值直接写入 CHECK 表达式。 */
-const enumValues = (values: readonly string[]) =>
-	sql
-		.join(
-			values.map((value) => sql`${value}`),
-			sql`,`,
-		)
-		.inlineParams();
 
 /** 一次业务动作及其当时涉及的人员编号。人员档案移除后仍能按编号追查。 */
 export const auditEvent = pgTable(
@@ -1839,7 +1830,7 @@ export const sourcingListMember = pgTable(
 		index("sourcing_list_member_person").on(t.personId),
 		check("sourcing_note_length", sql`char_length(note) <= 500`),
 		check(
-			"sourcing_member_stage_valid_1",
+			"sourcing_member_stage_valid_2",
 			sql`${t.stage} in (${enumValues(MEMBER_STAGES)})`,
 		),
 		readPolicy(

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Checkbox } from "#/components/ui/checkbox";
-import { Upload } from "#/components/ui/upload";
+import { Text } from "#/components/ui/text";
+import { Upload, UploadDropZone } from "#/components/ui/upload";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
@@ -80,6 +81,31 @@ function Usage() {
 	);
 }
 
+/** 人才池整页都能拖进简历：拖着文件进来时铺一层主色虚线框，说松手会传到哪里。 */
+function DropZone() {
+	const [names, setNames] = useState<string[]>([]);
+	return (
+		<Stage
+			footer={
+				<span>
+					{names.length
+						? `收到：${names.join("、")}`
+						: "拖一个文件到这块里试试"}
+				</span>
+			}
+		>
+			<UploadDropZone
+				aria-label="人才池"
+				className="flex h-48 w-full items-center justify-center rounded-lg"
+				hint="松开即可上传到「技术中心储备池」"
+				onFiles={(files) => setNames(files.map((file) => file.name))}
+			>
+				<Text type="secondary">这里是一页名单</Text>
+			</UploadDropZone>
+		</Stage>
+	);
+}
+
 export function UploadPage() {
 	return (
 		<DocPage
@@ -89,11 +115,13 @@ export function UploadPage() {
 					"上传文件使用 Upload 拖拽区，不把原生 type='file' 塞进单行 Input。",
 					"边框、底色和悬停态只读语义令牌，拖入文件时切到主色淡底与主色虚线边。",
 					"已选文件按列表行展示文件名、体积与逐个移除操作，并在选入时自动去重与校验格式和大小。",
+					"整页都能拖进文件时用 UploadDropZone 包住这一页：只在拖着文件进来时出现覆盖层，hint 写松手后传到哪里；不能传时给 disabled。",
 				],
 				usage: `<Upload\n  accept="application/pdf,.pdf"\n  files={files}\n  multiple\n  onFiles={(added) => setFiles((prev) => [...prev, ...added])}\n  onRemove={(index) => setFiles((prev) => prev.filter((_, i) => i !== index))}\n/>`,
 			}}
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用文件上传" },
+				{ children: <DropZone />, id: "drop-zone", title: "整页拖入" },
 				{ children: <Usage />, id: "usage", title: "使用场景" },
 			]}
 		/>

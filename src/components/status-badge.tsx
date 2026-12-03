@@ -10,8 +10,8 @@ import { Icon } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
 /*
- * 管理页上的运行状态，任务台和数据页读同一张表（`STATUS`）。两种画法：`StatusBadge`
- * 是点加一个词，`StatusIcon` 是圈形图标。点不单独出现，总跟着一个说结论的字；
+ * 管理页上的运行状态，任务台、导入与确认和技能词典读同一张表（`STATUS`）。两种画法：
+ * `StatusBadge` 是点加一个词，`StatusIcon` 是圈形图标。点不单独出现，总跟着一个说结论的字；
  * 图标旁边总有那一行的标题。
  */
 export type StatusTone =
@@ -39,17 +39,17 @@ const STATUS: Record<
 	success: { color: "text-success", dot: "bg-success", icon: CircleCheckIcon },
 };
 
-/** 正在运行的转圈，点和图标两种画法共用。 */
-function RunningRing({ size }: { size: number }) {
+/** 正在运行的转圈，点和图标两种画法共用；边长跟着字号走。 */
+function RunningRing() {
 	const ring = "color-mix(in srgb, currentColor 35%, transparent)";
 	return (
 		<svg
 			aria-hidden="true"
 			className="shrink-0 text-warning"
 			fill="none"
-			height={size}
+			height="1em"
 			viewBox="0 0 16 16"
-			width={size}
+			width="1em"
 		>
 			<circle cx="8" cy="8" r="6.5" stroke={ring} strokeWidth="1.5" />
 			<path
@@ -64,7 +64,7 @@ function RunningRing({ size }: { size: number }) {
 	);
 }
 
-/** 表格里、一段经历角上的状态：点（或转圈）加一个词。 */
+/** 表格里和词条旁的状态：点（或转圈）加一个词。 */
 export function StatusBadge({
 	tone,
 	children,
@@ -75,7 +75,7 @@ export function StatusBadge({
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-fg-secondary text-xs">
 			{tone === "running" ? (
-				<RunningRing size={10} />
+				<RunningRing />
 			) : (
 				<span
 					aria-hidden="true"
@@ -87,21 +87,14 @@ export function StatusBadge({
 	);
 }
 
-/** 一次运行那一行开头的图标；组头说明那一行里用小一号。 */
-export function StatusIcon({
-	tone,
-	size = 16,
-}: {
-	tone: StatusTone;
-	size?: 14 | 16;
-}) {
-	if (tone === "running") return <RunningRing size={size} />;
+/** 一次运行那一行开头的图标，跟着那一行的字号：组头说明那一行的字小一号，图标也小一号。 */
+export function StatusIcon({ tone }: { tone: StatusTone }) {
+	if (tone === "running") return <RunningRing />;
 	return (
 		<Icon
 			aria-hidden
 			className={cn("shrink-0", STATUS[tone].color)}
 			icon={STATUS[tone].icon}
-			size={size}
 		/>
 	);
 }

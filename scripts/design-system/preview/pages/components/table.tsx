@@ -1,5 +1,6 @@
-import { SearchX } from "lucide-react";
+import { MoreHorizontalIcon, SearchX } from "lucide-react";
 import { useState } from "react";
+import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
@@ -209,8 +210,7 @@ function Appearances() {
 							onActivate=&#123;…&#125;
 						</TableCell>
 						<TableCell>
-							整行可点：指针变手形，悬停时标题格换成链接色；Tab
-							到这一行出内侧焦点框，回车、空格打开。
+							整行可点：指针变手形；Tab 到这一行出内侧焦点框，回车、空格打开。
 						</TableCell>
 					</TableRow>
 					<TableRow>
@@ -239,11 +239,72 @@ function WaitingForResults() {
 
 function NarrowCards() {
 	const [current, setCurrent] = useState("0456");
+	const [picked, setPicked] = useState(["0123"]);
+	const shown = PEOPLE.slice(0, SHOWN);
 	return (
 		<Block className="w-full max-w-96 overflow-hidden" variant="outlined">
-			<Table narrow="cards">
-				<PeopleHeader />
-				<PeopleBody current={current} onOpen={setCurrent} />
+			<Table narrow="stack">
+				<TableHeader>
+					<TableRow>
+						<TableHead cellSlot="select">
+							<Checkbox
+								aria-label="选择本页候选人"
+								checked={picked.length === shown.length}
+								indeterminate={
+									picked.length > 0 && picked.length < shown.length
+								}
+								onChange={(checked) =>
+									setPicked(checked ? shown.map((one) => one.id) : [])
+								}
+							/>
+						</TableHead>
+						<TableHead>候选人</TableHead>
+						<TableHead>部门</TableHead>
+						<TableHead>技能</TableHead>
+						<TableHead />
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{shown.map((person) => (
+						<TableRow
+							data-state={
+								picked.includes(person.id) || person.id === current
+									? "selected"
+									: undefined
+							}
+							key={person.id}
+							onActivate={() => setCurrent(person.id)}
+						>
+							<TableCell cellSlot="select">
+								<Checkbox
+									aria-label={`选择 Talent ${person.id}`}
+									checked={picked.includes(person.id)}
+									onChange={(checked) =>
+										setPicked((now) =>
+											checked
+												? [...now, person.id]
+												: now.filter((id) => id !== person.id),
+										)
+									}
+								/>
+							</TableCell>
+							<TableCell cellSlot="title">Talent {person.id}</TableCell>
+							<TableCell cellLabel="部门" className="text-fg-secondary">
+								{person.department}
+							</TableCell>
+							<TableCell cellLabel="技能">
+								<Tag size="small">{person.skill}</Tag>
+							</TableCell>
+							<TableCell cellSlot="extra">
+								<ActionIcon
+									icon={MoreHorizontalIcon}
+									size="small"
+									title="更多操作"
+								/>
+							</TableCell>
+						</TableRow>
+					))}
+				</TableBody>
 			</Table>
 		</Block>
 	);
@@ -359,13 +420,14 @@ export function TablePage() {
 					'通往详情的是整行：TableRow 的 onActivate。名字那格标 cellSlot="title"，里面仍是一个真链接（tabIndex -1），中键、右键、新标签页也能用。',
 					"格里的按钮、链接、勾选框点下去归它们自己，不会触发整行。",
 					"已加载的管理列表等待更新时，用 ListSurface 标记等待，保留表格或空态与页码。暂停旧表和分页动作，翻页控件保留焦点。",
-					'narrow="cards" 的表在不到 600px 宽时每行排成卡片；除标题格和动作格外每格写 cellLabel。',
-					'行尾的「…」菜单放在 cellSlot="extra" 的一格里，卡片形态里它排在标题右边（管理页 › 账号）。',
-					"短列（名字、数、日期）不折行，留一列长文字吃掉剩下的宽度（w-full）。",
-					"选中行用 TableRow 的 data-state，不加勾选列或额外的选中装饰。",
+					'勾选列的表头和每行那一格标 cellSlot="select"：列宽收到方框那么宽，方框在格里居中，调用处不写宽度。',
+					'narrow="stack" 的表在不到 600px 宽时一行排成一段：外框就是装着表的那块面，段与段之间一道线，段本身不画框。',
+					'每段第一行是勾选框、名字（cellSlot="title"）和行尾动作（cellSlot="extra"），这三种格不写格名；其余每格写 cellLabel，左边格名、右边值。',
+					"短列（名字、数、日期）不折行，留一列长文字吃掉剩下的宽度：能折行的给 w-full；一行定高、写不下就截断的给 TableCell 的 fill（一张表只给一列），它不把表撑宽，行尾的动作总在眼前。",
+					"选中行用 TableRow 的 data-state，不加额外的选中装饰；要多选时才有勾选列。",
 					"列表不静默截断：多于一页时表脚写这一页是第几到第几行、总数和翻页；只有一页时行都在眼前，不另写总数。",
 				],
-				usage: `<Block className="overflow-hidden" variant="outlined">\n  <Table footer="共 3 人，按匹配程度排序" narrow="cards">\n    <TableHeader>\n      <TableRow>\n        <TableHead>候选人</TableHead>\n        <TableHead>部门</TableHead>\n      </TableRow>\n    </TableHeader>\n    <TableBody>\n      <TableRow data-state="selected" onActivate={open}>\n        <TableCell cellSlot="title">\n          <TextLink render={<Link {...detail} />} tabIndex={-1}>Talent 0123</TextLink>\n        </TableCell>\n        <TableCell cellLabel="部门">数据平台部</TableCell>\n      </TableRow>\n    </TableBody>\n  </Table>\n</Block>`,
+				usage: `<Block className="overflow-hidden" variant="outlined">\n  <Table footer="共 3 人，按匹配程度排序" narrow="stack">\n    <TableHeader>\n      <TableRow>\n        <TableHead>候选人</TableHead>\n        <TableHead>部门</TableHead>\n      </TableRow>\n    </TableHeader>\n    <TableBody>\n      <TableRow data-state="selected" onActivate={open}>\n        <TableCell cellSlot="title">\n          <TextLink render={<Link {...detail} />} tabIndex={-1}>Talent 0123</TextLink>\n        </TableCell>\n        <TableCell cellLabel="部门">数据平台部</TableCell>\n      </TableRow>\n    </TableBody>\n  </Table>\n</Block>`,
 			}}
 			sections={[
 				{

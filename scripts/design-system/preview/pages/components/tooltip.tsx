@@ -4,7 +4,6 @@ import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -17,6 +16,7 @@ import { Tag } from "#/components/ui/tag";
 import { Tooltip, type TooltipProps } from "#/components/ui/tooltip";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 const FORMS: [

@@ -2,10 +2,10 @@ import { ArrowDownToLine, PanelRightClose, RotateCcw } from "lucide-react";
 import { type Ref, useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
-import { Segmented } from "#/components/ui/segmented";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Tabs } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
+import { Segmented } from "../../preview/kit/segmented";
 import type { CatalogPage } from "../../shared/catalog";
 import { tokenValue } from "../../shared/source";
 import {
@@ -91,6 +91,7 @@ export function Inspector({
 				<Tabs
 					activeKey={tab}
 					className="w-auto"
+					variant="square"
 					items={[
 						{ key: "design", label: "设计" },
 						{

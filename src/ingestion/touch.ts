@@ -4,7 +4,7 @@ export const TOUCH_INTENTS = [
 	"积极看机会",
 	"开放可聊",
 	"暂不看机会",
-	"推进中",
+	"流程中",
 	"暂不联系",
 ] as const;
 

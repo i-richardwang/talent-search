@@ -35,7 +35,7 @@ const MODE_HINT: Record<Mode, string> = {
 	exclude: "不保留有这类经历的人",
 };
 
-/** 换强度。换成排除时累计时长不再有意义（有一段就排除），去掉。 */
+/** 换强度。排除只看有没有一段，用不上累计时长，换成排除时去掉它。 */
 function withMode(c: QueryCondition, mode: Mode): QueryCondition {
 	const { minMonths, ...rest } = c;
 	return mode === "exclude" ? { ...rest, mode } : { ...c, mode };
@@ -85,12 +85,12 @@ export function QueryChips({
 										.filter(Boolean)
 										.join("，")}
 								>
-									{chip.off && <Icon icon={EyeOffIcon} size={12} />}
+									{chip.off && <Icon icon={EyeOffIcon} />}
 									<FilterChipValue>{label}</FilterChipValue>
 									{chip.mode !== "must" && (
 										<FilterChipNote>{MODE_NAME[chip.mode]}</FilterChipNote>
 									)}
-									<Icon icon={ChevronDownIcon} size={10} />
+									<Icon icon={ChevronDownIcon} />
 								</FilterChipTrigger>
 							</DropdownMenuTrigger>
 							<DropdownMenuPortal>

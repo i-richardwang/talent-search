@@ -1,11 +1,4 @@
-import {
-	ActivityIcon,
-	ExternalLinkIcon,
-	type LucideIcon,
-	PanelLeftOpenIcon,
-	TableIcon,
-	TagsIcon,
-} from "lucide-react";
+import { ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
@@ -13,8 +6,6 @@ import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { CopyButton } from "#/components/ui/copy-button";
 import { Drawer } from "#/components/ui/drawer";
-import { NavItem } from "#/components/ui/nav-item";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -79,37 +70,16 @@ function HeaderActions() {
 	);
 }
 
-type Placement = "left" | "right";
-
-const PLACEMENTS: { label: string; value: Placement }[] = [
-	{ label: "右", value: "right" },
-	{ label: "左", value: "left" },
-];
-
 /** 试用：外壳工具条的打开、关闭、重播作用在这里的抽屉上。 */
 function Playground() {
 	const [open, setOpen] = useState(false);
 	const afterClose = useMotionCommands(open, setOpen);
 	const read = useTokenNumber();
-	const [placement, setPlacement] = useState<Placement>("right");
-	const [header, setHeader] = useState(true);
 	const [extra, setExtra] = useState(false);
 	const close = () => setOpen(false);
 	return (
 		<div className="flex flex-col gap-4">
 			<Controls>
-				<Control label="方位">
-					<Segmented<Placement>
-						onChange={setPlacement}
-						options={PLACEMENTS}
-						value={placement}
-					/>
-				</Control>
-				<Control>
-					<Checkbox checked={header} onChange={setHeader}>
-						头部
-					</Checkbox>
-				</Control>
 				<Control>
 					<Checkbox checked={extra} onChange={setExtra}>
 						头部动作
@@ -119,7 +89,6 @@ function Playground() {
 			<Stage
 				footer={
 					<>
-						<span>placement {placement}</span>
 						<span>进场 {read("--duration-drawer-enter")} ms</span>
 						<span>退场 {read("--duration-drawer-exit")} ms</span>
 					</>
@@ -131,10 +100,8 @@ function Playground() {
 				<Drawer
 					afterClose={afterClose}
 					extra={extra ? <HeaderActions /> : undefined}
-					noHeader={!header}
 					onClose={close}
 					open={open}
-					placement={placement}
 					title="候选人 A"
 				>
 					<CandidateBody />
@@ -161,15 +128,6 @@ function Forms() {
 						label="标题与关闭按钮"
 						render={(open, close) => (
 							<Drawer onClose={close} open={open} title="候选人 A">
-								<CandidateBody />
-							</Drawer>
-						)}
-					/>
-					<OverlayRow
-						code="noHeader"
-						label="没有头部，关闭按钮浮在角上"
-						render={(open, close) => (
-							<Drawer noHeader onClose={close} open={open}>
 								<CandidateBody />
 							</Drawer>
 						)}
@@ -250,48 +208,6 @@ function DetailDrawer() {
 	);
 }
 
-const NAV: [label: string, icon: LucideIcon][] = [
-	["数据", TableIcon],
-	["技能", TagsIcon],
-	["任务", ActivityIcon],
-];
-
-function NavigationDrawer() {
-	const [open, setOpen] = useState(false);
-	return (
-		<>
-			<ActionIcon
-				aria-label="打开导航"
-				icon={PanelLeftOpenIcon}
-				onClick={() => setOpen(true)}
-			/>
-			<Drawer
-				noHeader
-				onClose={() => setOpen(false)}
-				open={open}
-				placement="left"
-				width="var(--container-nav)"
-			>
-				<nav aria-label="导航" className="flex flex-col px-1 pt-8">
-					{NAV.map(([label, icon]) => (
-						<NavItem
-							href={`#${label}`}
-							icon={icon}
-							key={label}
-							onClick={(event) => {
-								event.preventDefault();
-								setOpen(false);
-							}}
-						>
-							{label}
-						</NavItem>
-					))}
-				</nav>
-			</Drawer>
-		</>
-	);
-}
-
 function Usage() {
 	return (
 		<ExampleGrid>
@@ -301,12 +217,6 @@ function Usage() {
 			>
 				<DetailDrawer />
 			</Example>
-			<Example
-				description="窄屏放不下侧栏时，导航收进左边的抽屉，没有标题就不要头部。"
-				title="窄屏导航"
-			>
-				<NavigationDrawer />
-			</Example>
 		</ExampleGrid>
 	);
 }
@@ -314,13 +224,14 @@ function Usage() {
 export function DrawerPage() {
 	return (
 		<DocPage
-			facts={[`${PLACEMENTS.length} 个方位`, "可不带头部", "头部动作"]}
+			facts={["从右边滑出", "标题、动作与关闭", "宽度可调"]}
 			rules={{
 				notes: [
 					"一次阅读用 Drawer，两侧反复对照才用并列栏。",
 					"抽屉挂在打开它的组件里，用受控的 open，关闭走 onClose；滑出之后要做的事放 afterClose。",
 					"尺寸用 width，不覆盖面板的圆角、内边距和投影；要跟着视口收窄就写 min(…)。",
 					"标题旁的动作放 extra，排在关闭按钮左边。",
+					"从左边滑出的一栏（窄屏导航、人才池列表）用 AppNavDrawer，和导航栏同一块画布，见「应用外壳」。",
 				],
 				usage: `<Drawer\n  onClose={() => setOpen(false)}\n  open={open}\n  title="候选人 A"\n>\n  …\n</Drawer>`,
 			}}

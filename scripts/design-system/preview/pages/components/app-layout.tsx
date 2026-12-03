@@ -1,4 +1,5 @@
 import {
+	DownloadIcon,
 	EllipsisIcon,
 	MessageSquareTextIcon,
 	PanelLeftOpenIcon,
@@ -23,7 +24,6 @@ import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { DraggablePanel } from "#/components/ui/draggable-panel";
 import { NavGroup, NavGroups, NavItem } from "#/components/ui/nav-item";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -34,6 +34,7 @@ import {
 } from "#/components/ui/table";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { stay } from "../../kit/stay";
 
@@ -216,6 +217,40 @@ function Headers() {
 						</TableCell>
 					</TableRow>
 					<TableRow>
+						<TableCell className="font-mono text-xs">窄栏</TableCell>
+						<TableCell>
+							<div className="max-w-80">
+								<Block padding={0} variant="outlined">
+									<NavHeader
+										left={
+											<>
+												<ActionIcon
+													aria-label="打开导航"
+													icon={PanelLeftOpenIcon}
+													size="header"
+													title="打开导航"
+												/>
+												<NavHeaderTitle as="h2">
+													大模型与推荐算法 Tech Lead
+												</NavHeaderTitle>
+											</>
+										}
+										right={
+											<>
+												<ActionIcon
+													icon={DownloadIcon}
+													size="header"
+													title="导出 Excel"
+												/>
+												<Button type="primary">前往关联搜索</Button>
+											</>
+										}
+									/>
+								</Block>
+							</div>
+						</TableCell>
+					</TableRow>
+					<TableRow>
 						<TableCell className="font-mono text-xs">
 							left · children · right
 						</TableCell>
@@ -247,7 +282,7 @@ function Usage() {
 				description="导航栏顶上是当前账号：方形头像、名字和向下的箭头，整行是打开账号菜单的按钮，悬停出底；名字太长省略。"
 				title="导航栏的当前账号"
 			>
-				<div className="flex w-nav flex-col gap-2 bg-layout">
+				<div className="flex w-nav flex-col gap-2 bg-canvas">
 					<AppNavHeader>
 						<AppNavIdentity
 							avatar={<Avatar seed="hr_user" size={28} />}
@@ -330,6 +365,7 @@ export function AppLayoutPage() {
 					"导航栏左上角是当前账号（AppNavIdentity，头像用 Avatar，按用户名生成），点开账号菜单：修改密码、退出登录。导航栏底部不另放账号。",
 					"卡片自己不滚动：卡片里的每一栏各自决定滚动归谁。",
 					"每一栏顶上一条 NavHeader，高度读 --nav-header-height；标题用 NavHeaderTitle，主栏是 h1，侧栏是 h2。",
+					"宽度不够时 left 让：标题截断，left 里放不下的在自己的格里裁掉，不会画到 right 的动作底下；right 的动作以图标按钮为主，宽度不变。",
 					"并排的侧栏用 DraggablePanel，它的边就是两栏之间的竖线，不另画面。",
 					"从左边滑出的一栏用 AppNavDrawer：和导航栏同一块画布，给 title 时顶上一行是标题和关闭钮；不给时由内容自己出头部（窄屏的导航：导航栏顶上那一行里收起开关那一格换成关闭钮）。",
 					"导航栏里打开的 AppNavDrawer 传 anchored：它从导航栏右缘滑出、盖在卡片上，没有背板，点别处不收起，Esc 或关闭钮收起。",

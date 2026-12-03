@@ -4,7 +4,6 @@ import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -18,6 +17,7 @@ import { COMPONENT_TIERS } from "../../../shared/tokens/registry";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { SizeCell, SizeReading } from "../../kit/readings";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { useTier } from "../../state";
 
@@ -28,7 +28,7 @@ type TagSize = NonNullable<TagProps["size"]>;
 const VARIANTS: TagVariant[] = ["filled", "outlined"];
 const SEMANTIC_COLORS: [color: TagColor, label: string][] = [
 	["success", "开放可聊"],
-	["info", "推进中"],
+	["info", "流程中"],
 	["warning", "暂不看机会"],
 	["error", "暂不联系"],
 ];

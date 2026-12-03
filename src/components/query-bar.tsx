@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
 	ChatInput,
@@ -33,7 +33,7 @@ export function QueryBar({
 	focusKey,
 }: {
 	onQuery: (input: QueryInput) => boolean | Promise<boolean>;
-	ref?: React.Ref<QueryBarHandle>;
+	ref?: Ref<QueryBarHandle>;
 	placeholder: string;
 	size?: "middle" | "large";
 	left?: ReactNode;

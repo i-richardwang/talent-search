@@ -23,6 +23,7 @@ import type {
 	catalogTouch,
 } from "#/db/schema";
 import { EXPERIENCE_TYPE_NAMES } from "#/lib/experience";
+import { STATUS_FIELD } from "#/lib/person-status";
 import { type DimKey, KIND_NAMES } from "./dimensions";
 
 type ColumnsOf<V> =
@@ -62,7 +63,7 @@ const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 	columns: {
 		touch_intent: {
 			type: "text",
-			label: "求职状态",
+			label: STATUS_FIELD.intent,
 			dimension: "touchIntent",
 			values: "enum",
 			meaning:
@@ -70,18 +71,18 @@ const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 		},
 		last_touched_at: {
 			type: "date",
-			label: "最近联系日期",
+			label: STATUS_FIELD.lastTouched,
 			meaning:
 				"最近联系日期，未填日期按 UTC 登记日计算。空值表示从未联系或为在职员工。查从未联系的候选人用 touch_intent = '未触达'。",
 		},
 		next_follow_up_at: {
 			type: "date",
-			label: "下次跟进日期",
+			label: STATUS_FIELD.nextFollowUp,
 			meaning: "最近一次联系约定的回访日。未约定或在职员工为空。",
 		},
 		talent_type: {
 			type: "text",
-			label: "人才类型",
+			label: STATUS_FIELD.talentType,
 			dimension: "talentType",
 			values: "enum",
 			meaning:
@@ -406,7 +407,7 @@ const touch: CatalogRelation<ColumnsOf<typeof catalogTouch>> = {
 		},
 	},
 	notes: [
-		"历史沟通内容查 touch.notes，当前求职状态和从未联系查 p.touch_intent。",
+		"历史沟通内容查 touch.notes，当前求职意向和从未联系查 p.touch_intent。",
 	],
 };
 

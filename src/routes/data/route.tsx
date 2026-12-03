@@ -4,7 +4,7 @@ import {
 	useLoaderData,
 	useParams,
 } from "@tanstack/react-router";
-import { DataCoverage } from "#/components/data-coverage";
+import { localDate } from "#/lib/format";
 import { dataList } from "#/server/functions";
 import {
 	AdminPage,
@@ -12,22 +12,27 @@ import {
 	useListPending,
 	useTargetQuery,
 } from "../-components/admin-page";
+import { useLocalDay } from "../-lib/local-day";
 import { PeopleTable } from "./-components/people-table";
 
 /**
- * 数据页：库里此刻有谁。点一个人看他的每一段和解析结果（`/data/$personId`）。
- * 按名字或工号找人，找词和翻页在服务端做，词和页码写进地址。
+ * 人员总库：当前账号看得到的每一个人。点一个人从右侧打开和别处同一份详情（`/data/$personId`）。
+ * 按姓名、工号或名字下面那一行写出的公司、部门、岗位找人，找词和翻页在服务端做，词和页码写进地址。
  */
 export const Route = createFileRoute("/data")({
 	validateSearch: listSearchParams,
 	loaderDeps: ({ search }) => ({ page: search.page, q: search.q }),
-	loader: ({ deps }) => dataList({ data: deps }),
+	loader: async ({ deps }) => ({
+		list: await dataList({ data: deps }),
+		today: localDate(new Date()),
+	}),
 	head: () => ({ meta: [{ title: "人员总库 · 人才搜索" }] }),
 	component: Data,
 });
 
 function Data() {
-	const { list, overview } = Route.useLoaderData();
+	const { list, today } = Route.useLoaderData();
+	useLocalDay(today, Route.id);
 	const { user } = useLoaderData({ from: "__root__" });
 	const { q } = Route.useSearch();
 	// 开着的是哪一个人。它是子路由的参数，所以宽松地取——没开详情时就是 undefined。
@@ -36,8 +41,7 @@ function Data() {
 	const targetQuery = useTargetQuery("/data");
 
 	return (
-		<AdminPage title="人员总库">
-			<DataCoverage overview={overview} />
+		<AdminPage fill title="人员总库">
 			<PeopleTable
 				admin={Boolean(user?.admin)}
 				list={list}
@@ -45,6 +49,7 @@ function Data() {
 				q={q}
 				selected={personId}
 				targetQuery={targetQuery ?? q}
+				today={today}
 			/>
 			{/* 点开的那个人从右侧覆盖（`data/$personId.tsx`），表在底下保持原样 */}
 			<Outlet />

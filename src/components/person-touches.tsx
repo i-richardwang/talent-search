@@ -1,125 +1,82 @@
 import { useRouter } from "@tanstack/react-router";
-import { CalendarClockIcon, PencilLineIcon, TrashIcon } from "lucide-react";
+import { PencilLineIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
+import { Empty } from "#/components/ui/empty";
 import { Form } from "#/components/ui/form";
-import { Icon } from "#/components/ui/icon";
 import { confirmModal } from "#/components/ui/modal";
-import { Tag, type TagColor } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
-import { type Touch, type TouchIntent, touchSchema } from "#/ingestion/touch";
+import { type Touch, touchSchema } from "#/ingestion/touch";
 import { localDate } from "#/lib/format";
+import { protectedNotice, STATUS_FIELD } from "#/lib/person-status";
 import type { TouchTakeover } from "#/lib/talent-pool";
-import type { PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import {
 	draftTouch,
 	recordTouch,
 	reviseTouch,
 } from "#/server/talent-functions";
-import { OwnerNotice, type OwnerNoticeTarget } from "./person-owner";
+import type { CurrentOwner } from "./person-owner";
+import { DayText, IntentTag } from "./person-status";
 import { usePoolPermissions } from "./pool-permissions";
 import { emptyTouch, TouchFields } from "./touch-fields";
+import { Alert } from "./ui/alert";
 import { Checkbox } from "./ui/checkbox";
 import { TextArea } from "./ui/input";
-import { Segmented } from "./ui/segmented";
+import { Radio, RadioGroup } from "./ui/radio";
 
-export type TouchEditor = "new" | number | null;
-
-const TOUCH_INTENT_COLOR: Record<TouchIntent, TagColor> = {
-	积极看机会: "success",
-	开放可聊: "success",
-	推进中: "info",
-	暂不看机会: "warning",
-	暂不联系: "error",
-};
-
-/** 按触达意向映射到系统语义色，未命中时回退到中性灰填充。 */
-export function touchIntentColor(intent?: string | null): TagColor | undefined {
-	return intent && Object.hasOwn(TOUCH_INTENT_COLOR, intent)
-		? TOUCH_INTENT_COLOR[intent as TouchIntent]
-		: undefined;
-}
-
+/**
+ * 联系记录，最近的在最上面。登记新的一条只有页头的「登记联系」一个入口；能改的记录就地改。
+ */
 export function PersonTouches({
-	person,
-	owner,
 	items,
-	editor,
-	edit,
-	onAdd,
-	flat = false,
+	today,
+	canRecord,
 }: {
-	person: PersonDetail["person"];
-	owner?: OwnerNoticeTarget;
 	items: TouchEntry[];
-	editor: TouchEditor;
-	edit: (next: TouchEditor) => void;
-	/** 空态时提供轻量快捷登记入口，避免往返顶部栏。 */
-	onAdd?: () => void;
-	/** 外层已有卡片描边（如独立档案右栏）时去掉条目外框，改用细分隔线。 */
-	flat?: boolean;
+	today: string;
+	/** 这个账号能给这个人登记联系：空态写下一步。 */
+	canRecord: boolean;
 }) {
-	const adding = editor === "new";
+	const [editing, setEditing] = useState<number | null>(null);
+	if (!items.length)
+		return (
+			<Empty
+				description={
+					canRecord
+						? "联系过之后，用页头的「登记联系」记下这次沟通。"
+						: "同事联系过之后，记录会出现在这里。"
+				}
+				title="还没有联系记录"
+			/>
+		);
 	return (
-		<section className="flex flex-col gap-2">
-			{adding && (
-				<Block className="mb-1" padding={16} variant="filled">
-					<NewPersonTouch
-						owner={owner}
-						personId={person.personId}
-						onClose={() => edit(null)}
-					/>
-				</Block>
-			)}
-
-			{items.length > 0 ? (
-				<div
-					className={
-						flat
-							? "flex flex-col divide-y divide-border-secondary"
-							: "flex flex-col gap-2"
-					}
-				>
-					{items.map((entry) => (
-						<ContactRecord
-							entry={entry}
-							flat={flat}
-							key={entry.id}
-							editing={editor === entry.id}
-							setEditing={(open) => edit(open ? entry.id : null)}
-							disabled={editor !== null && editor !== entry.id}
-						/>
-					))}
-				</div>
-			) : (
-				!adding && (
-					<div className="flex items-center justify-between gap-2">
-						<Text size="sm" type="tertiary">
-							暂无联系记录。
-						</Text>
-						{onAdd && (
-							<Button onClick={onAdd} size="small" type="text">
-								登记联系
-							</Button>
-						)}
-					</div>
-				)
-			)}
+		<section aria-label="联系记录" className="flex flex-col gap-2">
+			{items.map((entry) => (
+				<ContactRecord
+					disabled={editing !== null && editing !== entry.id}
+					editing={editing === entry.id}
+					entry={entry}
+					key={entry.id}
+					setEditing={(open) => setEditing(open ? entry.id : null)}
+					today={today}
+				/>
+			))}
 		</section>
 	);
 }
 
+/** 详情页头「登记联系」打开的表单：别人在跟进这个人时带上接手的选择。 */
 export function NewPersonTouch({
 	personId,
 	owner,
 	onClose,
 }: {
 	personId: string;
-	owner?: OwnerNoticeTarget;
+	owner: CurrentOwner;
 	onClose: () => void;
 }) {
 	const router = useRouter();
@@ -148,9 +105,9 @@ export function TouchForm({
 }: {
 	draft?: (text: string, today: string) => Promise<Touch>;
 	initial?: Touch;
-	owner?: OwnerNoticeTarget;
+	owner?: CurrentOwner;
 	onCancel?: () => void;
-	/** 新建时归属他人的候选人带上接管的选择；编辑已有记录不涉及跟进人。 */
+	/** 新建时别人在跟进的候选人带上接手的选择；编辑已有记录不涉及跟进人。 */
 	save: (value: Touch, takeover?: TouchTakeover) => Promise<void>;
 }) {
 	const [value, setValue] = useState<Touch>(
@@ -167,13 +124,18 @@ export function TouchForm({
 	const draftFromMemo = assist && !initial ? draft : undefined;
 	const otherOwner =
 		!initial && owner?.id && owner.id !== viewerId ? owner : null;
-	// 保护期外默认接管，保护期内默认不接管：勾选即表示已与原跟进人沟通。
+	// 保护期外默认接手，保护期内默认不接手：勾上就是说已经和对方沟通过。
 	const [takeover, setTakeover] = useState(() =>
 		otherOwner ? !otherOwner.activeProtection : false,
 	);
 	const ownerNotice = otherOwner && (
 		<div className="flex w-full flex-col gap-2">
-			<OwnerNotice owner={otherOwner} viewerId={viewerId} />
+			{otherOwner.activeProtection && (
+				<Alert
+					title={`${protectedNotice(otherOwner.name)}，联系前先和对方沟通，免得重复打扰候选人`}
+					type="warning"
+				/>
+			)}
 			<Checkbox
 				checked={takeover}
 				disabled={busy}
@@ -182,25 +144,24 @@ export function TouchForm({
 			>
 				<Text size="xs" type="secondary">
 					{otherOwner.activeProtection
-						? `我已与 ${otherOwner.name} 沟通，同时接管为我负责`
-						: "同时接管为我负责（后续待跟进提醒将归属你）"}
+						? `已和 ${otherOwner.name} 沟通过，同时接手跟进`
+						: `同时接手 ${otherOwner.name} 的跟进`}
 				</Text>
 			</Checkbox>
 		</div>
 	);
 
 	const modes = draftFromMemo && mode !== "confirm" && (
-		<Segmented
+		<RadioGroup
 			aria-label="登记方式"
-			size="small"
+			className="flex flex-wrap gap-x-4 gap-y-2"
 			disabled={busy}
 			value={mode}
-			options={[
-				{ value: "memo", label: "AI 整理纪要" },
-				{ value: "manual", label: "手动填写" },
-			]}
-			onChange={setMode}
-		/>
+			onChange={(next) => setMode(next === "manual" ? "manual" : "memo")}
+		>
+			<Radio value="memo">AI 整理纪要</Radio>
+			<Radio value="manual">手动填写</Radio>
+		</RadioGroup>
 	);
 	if (draftFromMemo && mode === "memo")
 		return (
@@ -321,13 +282,13 @@ function ContactRecord({
 	editing,
 	setEditing,
 	disabled,
-	flat,
+	today,
 }: {
 	entry: TouchEntry;
 	editing: boolean;
 	setEditing: (open: boolean) => void;
 	disabled: boolean;
-	flat: boolean;
+	today: string;
 }) {
 	const { touch } = entry;
 	const router = useRouter();
@@ -338,21 +299,17 @@ function ContactRecord({
 		await router.invalidate();
 	}
 
-	const body = (
-		<>
+	return (
+		<Block gap={8} padding={12} variant="outlined">
 			<div className="flex items-start justify-between gap-2">
 				<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 					<Text size="sm" weight="medium">
 						{entry.author}
 					</Text>
 					<Text className="tabular-nums" size="xs" type="tertiary">
-						{touch.touched ?? `登记于 ${entry.created}`}
+						<DayText date={touch.touched ?? entry.created} today={today} />
 					</Text>
-					{touch.intent && (
-						<Tag color={touchIntentColor(touch.intent)} size="small">
-							{touch.intent}
-						</Tag>
-					)}
+					{touch.intent && <IntentTag intent={touch.intent} />}
 				</div>
 				{entry.canEdit && (
 					<div className="flex shrink-0 items-center gap-0.5">
@@ -392,7 +349,7 @@ function ContactRecord({
 			</div>
 
 			{editing ? (
-				<Block className="mt-1" padding={12} variant="filled">
+				<Block padding={12} variant="filled">
 					<TouchForm
 						initial={touch}
 						onCancel={() => setEditing(false)}
@@ -402,37 +359,18 @@ function ContactRecord({
 			) : (
 				<>
 					{touch.nextFollowUp && (
-						<p className="flex items-center gap-1.5 text-fg-secondary text-xs tabular-nums">
-							<Icon
-								className="text-fg-tertiary"
-								icon={CalendarClockIcon}
-								size={14}
-							/>
-							下次跟进 · {touch.nextFollowUp}
-						</p>
+						<Text className="tabular-nums" size="xs" type="secondary">
+							{STATUS_FIELD.nextFollowUp}{" "}
+							<DayText date={touch.nextFollowUp} today={today} />
+						</Text>
 					)}
-
 					{touch.notes && (
-						<p className="read-cjk whitespace-pre-wrap text-fg text-sm">
+						<p className="read-cjk whitespace-pre-wrap text-sm">
 							{touch.notes}
 						</p>
 					)}
 				</>
 			)}
-		</>
-	);
-
-	if (flat) {
-		return (
-			<div className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-				{body}
-			</div>
-		);
-	}
-
-	return (
-		<Block gap={8} padding={12} variant="outlined">
-			{body}
 		</Block>
 	);
 }

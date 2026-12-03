@@ -49,8 +49,10 @@
 	transform-origin: var(--transform-origin);
 
 	box-sizing: border-box;
+	overflow-y: auto;
 	min-width: 120px;
 	max-width: var(--available-width);
+	max-height: var(--available-height);
 	border-radius: var(--radius-md);
 
 	color: var(--color-fg);

@@ -1,11 +1,15 @@
-/* 居中命令面板：搜索框、分组导航、键盘高亮与底栏快捷键提示。 */
+/* 居中命令面板，照 lobehub 的 CommandMenu：输入框、分组列表、底栏快捷键提示。 */
 
 .ui-command-backdrop {
 	position: fixed;
 	inset: 0;
 	z-index: var(--z-index-popup);
 	background: var(--color-mask-modal);
-	animation: ui-command-fade-in 120ms var(--ease-out);
+	animation: ui-command-fade-in 100ms ease-in-out;
+
+	&[data-ending-style] {
+		animation: ui-command-fade-out 150ms var(--ease-out) forwards;
+	}
 }
 
 .ui-command-positioner {
@@ -16,7 +20,7 @@
 	align-items: flex-start;
 	justify-content: center;
 	padding-inline: 16px;
-	padding-block-start: min(14vh, 112px);
+	padding-block-start: 15vh;
 	pointer-events: none;
 }
 
@@ -30,10 +34,14 @@
 	border-radius: var(--radius-lg);
 	background: var(--color-elevated);
 	box-shadow:
-		var(--elevation-lg),
+		var(--elevation-md),
 		0 0 0 1px var(--color-ring);
 	outline: none;
-	animation: ui-command-pop-in 120ms var(--ease-out);
+	animation: ui-command-slide-down 120ms var(--ease-out);
+
+	&[data-ending-style] {
+		animation: ui-command-slide-up 150ms var(--ease-out) forwards;
+	}
 }
 
 :where(.dark) .ui-command-popup {
@@ -43,10 +51,10 @@
 
 .ui-command-input-wrap {
 	display: flex;
+	flex: none;
 	align-items: center;
 	gap: 8px;
 	padding: 12px 16px;
-	border-block-end: 1px solid var(--color-border-secondary);
 }
 
 .ui-command-input {
@@ -63,25 +71,20 @@
 }
 
 .ui-command-input::placeholder {
-	color: var(--color-fg-tertiary);
+	color: var(--color-fg-quaternary);
 }
 
 .ui-command-body {
 	flex: 1;
 	min-height: 0;
+	max-height: 400px;
 	overflow: hidden auto;
-	padding: 8px;
-}
-
-.ui-command-group + .ui-command-group {
-	margin-block-start: 8px;
-	padding-block-start: 4px;
-	border-block-start: 1px solid var(--color-border-secondary);
+	padding: 6px;
 }
 
 .ui-command-group-label {
 	user-select: none;
-	padding: 4px 12px;
+	padding: 6px 16px;
 	font-size: var(--text-xs);
 	font-weight: 500;
 	color: var(--color-fg-secondary);
@@ -92,18 +95,17 @@
 	user-select: none;
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 10px;
 	width: 100%;
 	min-height: 36px;
-	padding: 8px 12px;
+	padding: 8px 16px;
 	border: 0;
 	border-radius: var(--radius-md);
 	background: transparent;
 	color: var(--color-fg);
 	font: inherit;
-	font-size: var(--text-sm);
 	text-align: start;
-	transition: background-color 150ms var(--ease-out);
+	transition: background-color 150ms ease;
 
 	@apply focus-ring;
 }
@@ -111,6 +113,11 @@
 .ui-command-item[data-active="true"],
 .ui-command-item:hover {
 	background: var(--color-fill-tertiary);
+}
+
+.ui-command-item-icon {
+	flex: none;
+	color: var(--color-fg-secondary);
 }
 
 .ui-command-item-text {
@@ -124,6 +131,9 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	font-size: var(--text-base);
+	font-weight: 500;
+	line-height: 1.4;
 }
 
 .ui-command-item-desc {
@@ -136,16 +146,10 @@
 	color: var(--color-fg-tertiary);
 }
 
-.ui-command-item-extra {
-	flex: none;
-	font-size: var(--text-xs);
-	color: var(--color-fg-tertiary);
-}
-
 .ui-command-empty {
 	padding: 32px 16px;
 	text-align: center;
-	font-size: var(--text-sm);
+	font-size: var(--text-base);
 	color: var(--color-fg-tertiary);
 }
 
@@ -155,10 +159,16 @@
 	align-items: center;
 	justify-content: center;
 	gap: 16px;
-	padding: 8px 16px;
+	padding: 12px 16px;
 	border-block-start: 1px solid var(--color-border-secondary);
 	font-size: var(--text-xs);
 	color: var(--color-fg-tertiary);
+}
+
+.ui-command-footer-key {
+	display: flex;
+	gap: 4px;
+	align-items: center;
 }
 
 @keyframes ui-command-fade-in {
@@ -170,10 +180,19 @@
 	}
 }
 
-@keyframes ui-command-pop-in {
+@keyframes ui-command-fade-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+@keyframes ui-command-slide-down {
 	from {
 		opacity: 0;
-		transform: translateY(-12px) scale(0.96);
+		transform: translateY(-20px) scale(0.96);
 	}
 	to {
 		opacity: 1;
@@ -181,9 +200,22 @@
 	}
 }
 
+@keyframes ui-command-slide-up {
+	from {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(-20px) scale(0.96);
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.ui-command-backdrop,
+	.ui-command-backdrop[data-ending-style],
 	.ui-command-popup,
+	.ui-command-popup[data-ending-style],
 	.ui-command-item {
 		animation: none;
 		transition: none;

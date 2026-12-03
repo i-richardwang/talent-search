@@ -34,33 +34,58 @@ export function ClaimEvidence({ lines }: { lines: ClaimLine[] }) {
 
 /**
  * 名单一行的第二行：这个人凭哪段经历进的名单。写第一条命中的主张里最对得上的那一段：
- * 是现在这份任职时写「现任岗位」，不重抄第一行的部门和岗位；不止一段时写出段数，时长写
- * 累计（排名用的就是累计）。哪几段在人的详情里铺底标出，条件名只在条件那一排出现。
- * 只占一行，没有命中的主张时空着，行高不变。
+ * 是第一行已经写着的那一段时不重抄（公司内现在这份任职、外部候选人最近那份工作），写「现任岗位」
+ * 或「最近岗位」；不止一段时写出段数，时长写累计（排名用的就是累计）。哪几段在人的详情里铺底
+ * 标出，条件名只在条件那一排出现。只占一行，没有命中的主张时空着，行高不变。
+ *
+ * `shown` 是外部候选人第一行写着的公司和岗位；员工第一行写的是现在这份任职，不用传。
  */
-export function ClaimRow({ lines }: { lines: ClaimLine[] }) {
+export function ClaimRow({
+	lines,
+	shown,
+}: {
+	lines: ClaimLine[];
+	shown?: { place: string; title: string };
+}) {
 	const found = lines.find((l) => l.found)?.found;
 	return (
 		<p className="mt-1 flex h-(--text-xs--line-height) min-w-0 items-baseline whitespace-pre text-fg-secondary text-xs">
-			{found && <RowEvidence found={found} />}
+			{found && <RowEvidence found={found} shown={shown} />}
 		</p>
 	);
 }
 
-function RowEvidence({ found }: { found: NonNullable<ClaimLine["found"]> }) {
+function RowEvidence({
+	found,
+	shown,
+}: {
+	found: NonNullable<ClaimLine["found"]>;
+	shown?: { place: string; title: string };
+}) {
 	const { evidence: segment, basis } = found;
 	const { segments } = basis;
 	// 公司内、还没结束的一段就是现在这份任职
 	const current = segment.kind === "internal" && segment.endDate === null;
+	const repeated =
+		!current &&
+		shown !== undefined &&
+		placeOf(segment) === shown.place &&
+		segment.title === shown.title;
 	const tenure = tenureOf(segment, basis);
 	const span =
 		current && segments === 1
 			? tenure.duration
 			: `${tenure.label} ${tenure.duration}`;
+	const place =
+		current || (repeated && segment.endDate === null)
+			? "现任岗位"
+			: repeated
+				? "最近岗位"
+				: dots(placeOf(segment), segment.title);
 	return (
 		<>
 			<span className="truncate">
-				{current ? "现任岗位" : dots(placeOf(segment), segment.title)}
+				{place}
 				{segments > 1 && (
 					<span className="text-fg-tertiary"> 等 {segments} 段</span>
 				)}

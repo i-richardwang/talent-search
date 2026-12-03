@@ -5,7 +5,6 @@ import {
 	EllipsisIcon,
 	FolderOpenIcon,
 	ListIcon,
-	SearchIcon,
 	ShieldCheckIcon,
 	SquarePenIcon,
 	TableIcon,
@@ -14,7 +13,6 @@ import {
 } from "lucide-react";
 import { AppNavHeader } from "#/components/ui/app-layout";
 import { Divider } from "#/components/ui/divider";
-import { Hotkey } from "#/components/ui/hotkey";
 import {
 	NavGroup,
 	NavGroups,
@@ -22,6 +20,7 @@ import {
 	NavSection,
 } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { poolSearch } from "../-lib/pool-search";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
 import { AccountMenu } from "./account-menu";
@@ -59,16 +58,6 @@ export function NavContent() {
 				{user && <AccountMenu user={user} />}
 			</AppNavHeader>
 			<div className="mt-px flex flex-col gap-0.5 px-1">
-				{user && control && (
-					<NavItem
-						extra={<Hotkey compact keys="mod+k" variant="borderless" />}
-						icon={SearchIcon}
-						onClick={control.openCommand}
-						render={<button type="button" />}
-					>
-						快速跳转
-					</NavItem>
-				)}
 				<NavItem active={on("/")} icon={SquarePenIcon} render={<Link to="/" />}>
 					新搜索
 				</NavItem>
@@ -94,19 +83,9 @@ export function NavContent() {
 					<NavItem
 						active={on("/pools")}
 						icon={FolderOpenIcon}
-						render={
-							<Link
-								search={{
-									page: undefined,
-									poolId: undefined,
-									q: "",
-									tab: undefined,
-								}}
-								to="/pools"
-							/>
-						}
+						render={<Link search={poolSearch({})} to="/pools" />}
 					>
-						外部人才池
+						人才池
 					</NavItem>
 				)}
 			</div>

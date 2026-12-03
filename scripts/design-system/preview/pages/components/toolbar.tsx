@@ -1,14 +1,9 @@
-import { Download, List, X } from "lucide-react";
+import { Download, List } from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
-import { Text } from "#/components/ui/text";
-import {
-	Toolbar,
-	ToolbarButton,
-	ToolbarSeparator,
-} from "#/components/ui/toolbar";
+import { Toolbar, ToolbarButton } from "#/components/ui/toolbar";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
@@ -30,10 +25,7 @@ function Appearance() {
 
 function Bar({ count, onClear }: { count: number; onClear: () => void }) {
 	return (
-		<Toolbar aria-label="已选择的人">
-			<Text className="me-2" weight="medium">
-				已选 <span className="tabular-nums">{count}</span> 人
-			</Text>
+		<Toolbar aria-label="已选择的人" count={count} onClear={onClear}>
 			<ToolbarButton
 				render={<ActionIcon icon={List} size="small" title="已选的人" />}
 			/>
@@ -41,11 +33,6 @@ function Bar({ count, onClear }: { count: number; onClear: () => void }) {
 				render={
 					<ActionIcon icon={Download} size="small" title={`导出 ${count} 人`} />
 				}
-			/>
-			<ToolbarSeparator />
-			<ToolbarButton
-				onClick={onClear}
-				render={<ActionIcon icon={X} size="small" title="清空已选" />}
 			/>
 		</Toolbar>
 	);
@@ -74,11 +61,9 @@ function PickDockExample() {
 					</div>
 				))}
 			</Block>
-			<div className="flex h-10 justify-center">
+			<div className="h-16">
 				{picked.length > 0 && (
-					<div className="transition-[opacity,translate] duration-200 ease-out starting:translate-y-2 starting:opacity-0">
-						<Bar count={picked.length} onClear={() => setPicked([])} />
-					</div>
+					<Bar count={picked.length} onClear={() => setPicked([])} />
 				)}
 			</div>
 		</div>
@@ -101,16 +86,17 @@ function Usage() {
 export function ToolbarPage() {
 	return (
 		<DocPage
-			facts={["横排", "分隔线"]}
+			facts={["吸在名单底边、居中", "已选 N 人与清空自带", "出现时淡入"]}
 			rules={{
 				notes: [
 					"批量操作用选择非空时出现的 Toolbar，选择清空时整栏收起，不留一栏禁用的按钮。",
 					"按钮经 ToolbarButton 的 render 交进来，左右方向键在它们之间移动焦点。",
 					"整栏写 aria-label 说明它操作的是什么。",
-					"分组用 ToolbarSeparator，不另放 Divider。",
-					"胶囊的描边、底色与投影是工具条自带的，位置由外层布局给。",
+					"「已选 N 人」、清空和它前面的竖线是工具条自带的，调用处只交批量动作。",
+					"工具条自己吸在所在滚动区的底边、居中，放在名单后面即可，不另包定位。",
+					"出现时只淡入；系统设了减少动效时直接出现。",
 				],
-				usage: `<Toolbar aria-label="已选择的人">\n  <Text className="me-2" weight="medium">已选 3 人</Text>\n  <ToolbarButton render={<ActionIcon icon={Download} size="small" title="导出 3 人" />} />\n  <ToolbarSeparator />\n  <ToolbarButton render={<ActionIcon icon={X} size="small" title="清空已选" />} />\n</Toolbar>`,
+				usage: `<Toolbar aria-label="已选择的人" count={picked.length} onClear={clear}>\n  <ToolbarButton render={<ActionIcon icon={Download} size="small" title="导出" />} />\n</Toolbar>`,
 			}}
 			sections={[
 				{ children: <Appearance />, id: "appearance", title: "外观" },

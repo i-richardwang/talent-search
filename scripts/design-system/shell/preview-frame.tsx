@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
-import { Segmented } from "#/components/ui/segmented";
 import { cn } from "#/lib/utils";
+import { Segmented } from "../preview/kit/segmented";
 import {
 	INITIAL_PREVIEW,
 	listenToPreview,
@@ -115,7 +115,7 @@ export function PreviewFrame({
 				</div>
 			)}
 			<iframe
-				className="block min-h-0 w-full flex-1 bg-layout"
+				className="block min-h-0 w-full flex-1 bg-canvas"
 				ref={frame}
 				src={PREVIEW_PATH}
 				title={label}

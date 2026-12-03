@@ -45,13 +45,18 @@ export function ModalBackdrop() {
 	return <DialogPresenceBackdrop className="ui-modal-backdrop" />;
 }
 
-/** `panelClassName` 落在面板上，宽度由它给（`max-w-*`）。 */
+/**
+ * 面板宽，缺省 520px，照 lobe-ui 的 Modal 用 `width` 换。照 lobehub 的用法：只有一两句话和
+ * 几个选项的 420（和确认框同宽），表单 480，要并排看内容的 640。窄屏时两侧各留 16px。
+ */
+export type ModalWidth = 420 | 480 | 640;
+
 export function ModalPopup({
 	children,
-	panelClassName,
+	width,
 }: {
 	children: ReactNode;
-	panelClassName?: string;
+	width?: ModalWidth;
 }) {
 	const { onExitComplete, open } = useDialogPresence();
 	return (
@@ -60,8 +65,9 @@ export function ModalPopup({
 				{open ? (
 					<motion.div
 						{...modalMotionConfig()}
-						className={cn("ui-modal-popup-inner", panelClassName)}
+						className="ui-modal-popup-inner"
 						key="modal-popup-panel"
+						style={{ maxWidth: width }}
 					>
 						{children}
 					</motion.div>
@@ -147,13 +153,13 @@ interface ModalProps {
 	/** 退场动画放完之后调用。 */
 	afterClose?: () => void;
 	children: ReactNode;
-	/** 落在面板上，宽度由它给（`max-w-*`）。 */
-	className?: string;
 	/** 为 false 时锁定关闭（忽略背板点击、Esc 与关闭按钮），用于提交/上传中的防误关保护。 */
 	closable?: boolean;
 	onCancel: () => void;
 	open: boolean;
 	title: ReactNode;
+	/** 面板宽，见 `ModalWidth`。 */
+	width?: ModalWidth;
 }
 
 export function Modal({
@@ -162,7 +168,7 @@ export function Modal({
 	children,
 	onCancel,
 	closable = true,
-	className,
+	width,
 	afterClose,
 }: ModalProps) {
 	return (
@@ -175,7 +181,7 @@ export function Modal({
 		>
 			<ModalPortal>
 				<ModalBackdrop />
-				<ModalPopup panelClassName={className}>
+				<ModalPopup width={width}>
 					<div className="ui-modal-header">
 						<ModalTitle>{title}</ModalTitle>
 						<ModalClose disabled={!closable} />
@@ -261,11 +267,11 @@ function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
 			afterClose={() =>
 				setConfirmStack(confirmStack.filter((item) => item.id !== id))
 			}
-			className="ui-modal-confirm"
 			closable={!loading}
 			onCancel={cancel}
 			open={open}
 			title={config.title}
+			width={420}
 		>
 			{config.content && (
 				<ModalBody className="ui-modal-confirm-body">

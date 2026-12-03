@@ -12,25 +12,23 @@ import {
 } from "react";
 import {
 	defaultPortalContainer,
-	FloatingLayerProvider,
+	FloatingLayerContext,
 	type Placement,
 	placementMap,
 	triggerRender,
 } from "#/components/ui/floating";
 import { resolveNativeButton } from "#/components/ui/native-button";
-import { cn } from "#/lib/utils";
 
 /*
  * 子元素是单个元素，触发器的属性与 ref 合进这个子元素（见 floating.ts）。定位器同时是里面提示的
  * portal 容器；z 值是 `--z-index-popup` 这一档，不按打开先后另分配。
+ * 浮层照 lobe-ui：内边距 12px，宽度跟着内容，要定宽时给 `width`；比视口高时浮层里面滚动。
  */
 
 type PopoverTrigger = "hover" | "click";
 
 interface PopoverProps {
 	children: ReactElement;
-	/** 落在浮层上。 */
-	className?: string;
 	content: ReactNode;
 	/** 触发器是不是原生 `<button>`；不给时按子元素判断。 */
 	nativeButton?: boolean;
@@ -39,6 +37,8 @@ interface PopoverProps {
 	placement?: Placement;
 	popupProps?: Pick<BasePopoverPopupProps, "aria-label">;
 	trigger?: PopoverTrigger;
+	/** 浮层定宽，像素；不给时跟着内容。 */
+	width?: number;
 }
 
 /** 悬停打开、离开收起前各等的毫秒数。 */
@@ -49,11 +49,11 @@ export function Popover({
 	content,
 	trigger = "hover",
 	placement = "top",
-	className,
 	open,
 	onOpenChange,
 	nativeButton,
 	popupProps,
+	width,
 }: PopoverProps) {
 	const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
 	const [positionerNode, setPositionerNode] = useState<HTMLDivElement | null>(
@@ -103,16 +103,17 @@ export function Popover({
 					side={side}
 					sideOffset={6}
 				>
-					<FloatingLayerProvider value={positionerNode}>
+					<FloatingLayerContext value={positionerNode}>
 						<BasePopover.Popup
 							{...popupProps}
-							className={cn("ui-popover-popup", className)}
+							className="ui-popover-popup"
+							style={{ width }}
 						>
 							<BasePopover.Viewport className="ui-popover-viewport">
 								{content}
 							</BasePopover.Viewport>
 						</BasePopover.Popup>
-					</FloatingLayerProvider>
+					</FloatingLayerContext>
 				</BasePopover.Positioner>
 			</BasePopover.Portal>
 		</BasePopover.Root>

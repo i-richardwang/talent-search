@@ -19,11 +19,11 @@ const { catalogSchema } = await import("#/db/catalog-schema");
 const { withReadSnapshot } = await import("#/db/snapshot");
 const { importRecruitingBatch } = await import("#/corpus/recruiting-import");
 const { execute, compileCondition } = await import("#/search/execute");
-const { personData, personDetail } = await import("#/server/data");
+const { personDetail } = await import("#/server/data");
 const { explainCondition } = await import("#/server/explain");
 const { PersonInterviews } = await import("#/components/person-interviews");
-const { PersonSections } = await import("#/components/person-sections");
-const { PersonProfile } = await import("#/routes/p/$personId");
+const { PersonDetail } = await import("#/components/person-detail");
+const { PersonProfilePage } = await import("#/routes/p/$personId");
 const { Routed } = await import("../scripts/design-system/preview/routed");
 
 before(async () => {
@@ -302,7 +302,10 @@ describe("历史面试评价全链路", () => {
 		assert.equal(tech.viewRound.length, 4);
 		assert.ok(tech.processes.some((r) => r.person_id === "EMP-1"));
 
-		const empProfileForTech = await personData({ account: USER_TECH }, "EMP-1");
+		const empProfileForTech = await personDetail(
+			{ account: USER_TECH },
+			"EMP-1",
+		);
 		assert.equal(empProfileForTech?.interviews.length, 1);
 		assert.equal(empProfileForTech?.interviews[0]?.outcome, "面试通过");
 
@@ -325,7 +328,7 @@ describe("历史面试评价全链路", () => {
 		assert.equal(coe.rounds.length, 0);
 		assert.equal(coe.viewProcess.length, 0);
 		assert.equal(coe.viewRound.length, 0);
-		const empProfileForCoe = await personData({ account: USER_COE }, "EMP-1");
+		const empProfileForCoe = await personDetail({ account: USER_COE }, "EMP-1");
 		assert.ok(empProfileForCoe);
 		assert.equal(empProfileForCoe.interviews.length, 0);
 	});
@@ -431,9 +434,9 @@ describe("历史面试评价全链路", () => {
 		assert.deepEqual(jiWith.evidence, jiWithout.evidence);
 	});
 
-	test("PersonInterviews / PersonSections / PersonProfile SSR 渲染多轮面评、多次投递与缺失态", async () => {
-		const jiProfile = await personData({ account: USER_TECH }, jiId);
-		const chengProfile = await personData({ account: USER_TECH }, chengId);
+	test("PersonInterviews / PersonDetail / 完整档案 SSR 渲染多轮面评、多次投递与缺失态", async () => {
+		const jiProfile = await personDetail({ account: USER_TECH }, jiId);
+		const chengProfile = await personDetail({ account: USER_TECH }, chengId);
 		assert.ok(jiProfile && chengProfile);
 
 		const interviewsHtml = renderToStaticMarkup(
@@ -441,7 +444,7 @@ describe("历史面试评价全链路", () => {
 				items={[...jiProfile.interviews, ...chengProfile.interviews]}
 			/>,
 		);
-		assert.match(interviewsHtml, /不同流程评分不直接横向比较/);
+		assert.doesNotMatch(interviewsHtml, /不同流程评分不直接横向比较/);
 		assert.match(interviewsHtml, /资深推荐与推理算法工程师/);
 		assert.match(interviewsHtml, /推荐算法专家/);
 		assert.match(interviewsHtml, /通过未入职/);
@@ -452,27 +455,24 @@ describe("历史面试评价全链路", () => {
 		assert.match(interviewsHtml, /薪酬预期较高/);
 		assert.match(interviewsHtml, /暂无历史面试评价（未采集或当时未面试）/);
 
-		const sectionsHtml = renderToStaticMarkup(
+		const data = { ...jiProfile, lists: { members: [], matches: [] } };
+		// 页签不写条数，面试记录只在自己的页签里，概要里没有「最近面试」
+		const detailHtml = renderToStaticMarkup(
 			<Routed url={`/pools/${jiId}`}>
-				<PersonSections
-					career={<div>履历内容</div>}
-					interviews={jiProfile.interviews}
-					person={jiProfile.person}
-					sources={jiProfile.sources}
-					touches={jiProfile.touches}
-				/>
+				<PersonDetail data={data} today="2026-12-03" />
 			</Routed>,
 		);
-		assert.match(sectionsHtml, /面试记录 · 2/);
-		assert.match(sectionsHtml, /最近面试/);
-		assert.match(sectionsHtml, /通过未入职（Offer拒接）/);
+		assert.match(detailHtml, /面试记录/);
+		assert.doesNotMatch(detailHtml, /面试记录 · \d/);
+		assert.doesNotMatch(detailHtml, /最近面试/);
 
 		const profileHtml = renderToStaticMarkup(
 			<Routed url={`/p/${jiId}`}>
-				<PersonProfile {...jiProfile} lists={{ members: [], matches: [] }} />
+				<PersonProfilePage data={data} today="2026-12-03" />
 			</Routed>,
 		);
-		assert.match(profileHtml, /面试记录 · 2/);
+		assert.match(profileHtml, /面试记录/);
+		assert.doesNotMatch(profileHtml, /面试记录 · \d/);
 	});
 	test("仅补面评与流程更新保留教育、经历和轮次，旧结论不覆盖，显式空表清空", async () => {
 		const candidate = {

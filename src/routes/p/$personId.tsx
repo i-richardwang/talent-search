@@ -4,275 +4,65 @@ import {
 	notFound,
 	useRouter,
 } from "@tanstack/react-router";
-import { Columns2Icon, PlusIcon, RotateCwIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { RotateCwIcon } from "lucide-react";
 import { PersonActions } from "#/components/person-actions";
-import { PersonCareer } from "#/components/person-career";
-import { PersonInterviews } from "#/components/person-interviews";
-import { PersonLists } from "#/components/person-lists";
-import { PersonSummary } from "#/components/person-summary";
-import { PersonTouches, type TouchEditor } from "#/components/person-touches";
-import { usePoolPermissions } from "#/components/pool-permissions";
-import { ResumeSources, sourceTab } from "#/components/resume-sources";
-import { ActionIcon } from "#/components/ui/action-icon";
-import { Block } from "#/components/ui/block";
-import { Breadcrumb } from "#/components/ui/breadcrumb";
+import { type PersonData, PersonProfile } from "#/components/person-detail";
+import { PersonTitle } from "#/components/person-summary";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
-import { ScrollArea } from "#/components/ui/scroll-area";
-import { Tabs } from "#/components/ui/tabs";
-import { cn } from "#/lib/utils";
-import { dataPerson } from "#/server/functions";
+import { localDate } from "#/lib/format";
+import { fetchPerson } from "#/server/functions";
 import { PageHeader } from "../-components/page-header";
+import { useLocalDay } from "../-lib/local-day";
 
 export const Route = createFileRoute("/p/$personId")({
 	loader: async ({ params }) => {
-		const profile = await dataPerson({ data: { personId: params.personId } });
-		if (!profile) throw notFound();
-		return profile;
+		const data = await fetchPerson({ data: { personId: params.personId } });
+		if (!data) throw notFound();
+		return { data, today: localDate(new Date()) };
 	},
-	component: PersonProfileRoute,
+	head: ({ loaderData }) => ({
+		meta: [
+			{
+				title: loaderData
+					? `${loaderData.data.person.name} · 人才搜索`
+					: "人员档案 · 人才搜索",
+			},
+		],
+	}),
+	component: ProfileRoute,
 	notFoundComponent: MissingProfile,
 	errorComponent: FailedProfile,
 });
 
-function PersonProfileRoute() {
-	const profile = Route.useLoaderData();
-	return <PersonProfile key={profile.person.personId} {...profile} />;
+function ProfileRoute() {
+	const { data, today } = Route.useLoaderData();
+	useLocalDay(today, Route.id);
+	return (
+		<PersonProfilePage data={data} key={data.person.personId} today={today} />
+	);
 }
 
-type PersonProfileProps = NonNullable<Awaited<ReturnType<typeof dataPerson>>>;
-export function PersonProfile({
-	person,
-	owner,
-	educations,
-	interviews,
-	segments,
-	sources,
-	touches,
-	lists,
-}: PersonProfileProps) {
-	const router = useRouter();
-	const { operate } = usePoolPermissions();
-	const [pane, setPane] = useState<
-		"career" | "interviews" | "sources" | "split"
-	>("career");
-	const [editor, setEditor] = useState<TouchEditor>(null);
-	const touchHeading = useRef<HTMLHeadingElement>(null);
-	const external = person.talentType === "外部候选人";
-	const canRecord = external && operate;
-	const showSources = external || sources.length > 0;
-	const showInterviews = interviews.length > 0;
-	const showTabs = showSources || showInterviews;
-	const { label: sourcesTabLabel, hasFiles: hasResumeFiles } =
-		sourceTab(sources);
-	const showTouches = external || touches.length > 0;
-	const isSplit = hasResumeFiles && pane === "split";
-	const tab =
-		(pane === "interviews" && showInterviews) ||
-		(pane === "sources" && showSources)
-			? pane
-			: "career";
-	const career = (
-		<PersonCareer
-			educations={educations}
-			hireDate={person.hireDate}
-			segments={segments}
-		/>
-	);
-	const originals = (
-		<ResumeSources embedPreview items={sources} personId={person.personId} />
-	);
-
-	function record() {
-		setEditor((current) => current ?? "new");
-		touchHeading.current?.focus({ preventScroll: true });
-		touchHeading.current?.scrollIntoView({ block: "nearest" });
-	}
-
+/**
+ * 完整档案这一屏：页头是名字和编号，右边登记联系、加入清单；正文是宽版的同一份详情。
+ * 从哪来的回哪去交给浏览器的后退，页头不另放一级「返回」。
+ */
+export function PersonProfilePage({
+	data,
+	today,
+}: {
+	data: PersonData;
+	today: string;
+}) {
 	return (
 		<>
 			<PageHeader
-				leadingAction={
-					<Breadcrumb
-						className="ms-1.5"
-						items={[
-							{
-								key: "back",
-								label: "返回",
-								onClick: () => {
-									if (window.history.length > 1) window.history.back();
-									else void router.navigate({ to: "/" });
-								},
-							},
-							{
-								key: "person",
-								label: person.name,
-							},
-						]}
-					/>
-				}
-				title={null}
-				right={
-					<PersonActions
-						owner={owner}
-						person={person}
-						sources={sources}
-						onRecordTouch={record}
-					/>
-				}
+				right={<PersonActions owner={data.owner} person={data.person} />}
+				title={<PersonTitle person={data.person} />}
 			/>
-			<ScrollArea className="min-h-0 flex-1">
-				<main
-					className={cn(
-						"mx-auto grid w-full grid-cols-1 gap-6 px-6 pt-6 pb-24 lg:items-start",
-						isSplit
-							? "max-w-[92rem] lg:grid-cols-[minmax(0,1fr)_21rem]"
-							: "max-w-admin lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_24rem]",
-					)}
-					id="main"
-					tabIndex={-1}
-				>
-					<div className="flex min-w-0 flex-col gap-5">
-						<div className="border-border-secondary border-b pb-5">
-							<PersonSummary
-								owner={owner}
-								person={person}
-								resumePreview={
-									hasResumeFiles && !isSplit && tab === "career"
-										? () => {
-												if (window.matchMedia("(min-width: 80rem)").matches) {
-													setPane("split");
-												} else {
-													setPane("sources");
-												}
-											}
-										: "hidden"
-								}
-								sources={sources}
-								variant="hero"
-							/>
-						</div>
-
-						<div className="flex min-w-0 flex-col gap-4">
-							{showTabs && (
-								<Tabs
-									activeKey={tab}
-									extra={
-										hasResumeFiles ? (
-											<Button
-												className="hidden xl:inline-flex"
-												icon={Columns2Icon}
-												onClick={() => setPane(isSplit ? "career" : "split")}
-												size="small"
-												type={isSplit ? "fill" : "text"}
-											>
-												{isSplit ? "退出对照" : "履历与原件对照"}
-											</Button>
-										) : undefined
-									}
-									items={[
-										{ key: "career", label: "履历" },
-										...(showInterviews
-											? [
-													{
-														key: "interviews",
-														label: `面试记录 · ${interviews.length}`,
-													},
-												]
-											: []),
-										...(showSources
-											? [
-													{
-														key: "sources",
-														label: sourcesTabLabel,
-													},
-												]
-											: []),
-									]}
-									onChange={(next) => {
-										setPane(
-											next === "sources" || next === "interviews"
-												? next
-												: "career",
-										);
-									}}
-								/>
-							)}
-							{isSplit ? (
-								<div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
-									{career}
-									<div className="xl:sticky xl:top-6">{originals}</div>
-								</div>
-							) : tab === "interviews" ? (
-								<PersonInterviews items={interviews} />
-							) : tab === "sources" ? (
-								originals
-							) : (
-								career
-							)}
-						</div>
-					</div>
-					<aside
-						className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-6"
-						aria-label="寻访与联系"
-					>
-						<Block
-							as="section"
-							aria-labelledby="profile-lists"
-							gap={12}
-							padding={16}
-							variant="outlined"
-						>
-							<h2 id="profile-lists" className="font-medium text-base text-fg">
-								寻访清单
-							</h2>
-							<PersonLists data={lists} person={person.personId} />
-						</Block>
-						{showTouches && (
-							<Block
-								as="section"
-								aria-labelledby="profile-touches"
-								gap={12}
-								padding={16}
-								variant="outlined"
-							>
-								<div className="flex flex-wrap items-center justify-between gap-2">
-									<h2
-										id="profile-touches"
-										className="font-medium text-base text-fg"
-										ref={touchHeading}
-										tabIndex={-1}
-									>
-										联系记录{" "}
-										<span className="font-normal text-fg-secondary text-xs tabular-nums">
-											· {touches.length}
-										</span>
-									</h2>
-									{canRecord && (
-										<ActionIcon
-											disabled={editor !== null}
-											icon={PlusIcon}
-											onClick={record}
-											size="small"
-											title="登记联系"
-										/>
-									)}
-								</div>
-								<PersonTouches
-									flat
-									owner={owner}
-									person={person}
-									items={touches}
-									editor={canRecord ? editor : null}
-									edit={setEditor}
-									onAdd={canRecord ? record : undefined}
-								/>
-							</Block>
-						)}
-					</aside>
-				</main>
-			</ScrollArea>
+			<main className="flex min-h-0 flex-1 flex-col" id="main" tabIndex={-1}>
+				<PersonProfile data={data} today={today} />
+			</main>
 		</>
 	);
 }
@@ -289,12 +79,12 @@ function MissingProfile() {
 				<Empty
 					action={
 						<Button render={<Link to="/" />} type="primary">
-							回到搜索
+							回到首页
 						</Button>
 					}
-					description="这条人员档案不存在，或当前账号无权查看。"
+					description="这个人不在人才库里，或者不在你能看到的范围里。"
 					size="large"
-					title="没有找到这位成员"
+					title="找不到这个人"
 				/>
 			</main>
 		</>
@@ -320,12 +110,12 @@ function FailedProfile({ reset }: { reset: () => void }) {
 								void router.invalidate();
 							}}
 						>
-							重试
+							重新加载
 						</Button>
 					}
-					description="请稍后重试，或返回上一页。"
+					description="可能是网络或服务器的临时问题，重新加载一次试试。"
 					size="large"
-					title="档案加载失败"
+					title="没能打开这份档案"
 				/>
 			</main>
 		</>

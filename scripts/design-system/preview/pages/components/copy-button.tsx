@@ -59,7 +59,8 @@ export function CopyButtonPage() {
 			rules={{
 				notes: [
 					"复制一段值用 CopyButton，不自己拼剪贴板和对勾图标。",
-					"按下之后图标换成对勾，2 秒后回来；不另弹提示。",
+					"按下之后图标换成对勾、底色和字色进按下态，2 秒后回来；方块大小和图标位置不变。",
+					"复制成功不另弹提示，对勾就是结果；只有写不进剪贴板时弹一条错误，请人手动选中复制。",
 					"只有图标，title 写清复制的是什么，它同时是按钮的名字。",
 				],
 				usage: `<CopyButton content={personId} size="small" title="复制工号" />`,

@@ -36,6 +36,7 @@ import { cn } from "#/lib/utils";
 
 interface MenuItemType {
 	danger?: boolean;
+	disabled?: boolean;
 	icon?: LucideIcon;
 	key: Key;
 	label: string;
@@ -56,6 +57,8 @@ interface MenuCheckboxItemType {
 interface MenuRadioGroupType {
 	/** 选中一项后是否收起菜单；切换目标视图/容器时设为 true，筛选多看时留默认 false。 */
 	closeOnClick?: boolean;
+	/** 这一组上方的分组标题。 */
+	label?: string;
 	onValueChange: (value: string) => void;
 	options: {
 		desc?: string;
@@ -413,6 +416,7 @@ const itemContent = (
 const renderItem = (item: MenuItemType, reserveIconSpace: boolean) => (
 	<DropdownMenuItem
 		danger={item.danger}
+		disabled={item.disabled}
 		key={item.key}
 		label={item.label}
 		onClick={item.onClick}
@@ -453,6 +457,11 @@ const renderRadioGroup = (item: MenuRadioGroupType, index: number) => (
 		onValueChange={(value) => item.onValueChange(value as string)}
 		value={item.value}
 	>
+		{item.label && (
+			<Menu.GroupLabel className="ui-dropdown-menu-group-label">
+				{item.label}
+			</Menu.GroupLabel>
+		)}
 		{item.options.map((option) => (
 			<Menu.RadioItem
 				className="ui-dropdown-menu-item"

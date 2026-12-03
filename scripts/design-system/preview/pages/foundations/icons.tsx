@@ -1,8 +1,6 @@
 import {
 	Activity,
 	ArrowDown,
-	ArrowLeft,
-	BriefcaseBusiness,
 	BuildingComplex,
 	CalendarClock,
 	Check,
@@ -32,6 +30,7 @@ import {
 	GitBranch,
 	GitMerge,
 	GraduationCap,
+	Info,
 	Kanban,
 	Keyboard,
 	KeyRound,
@@ -48,6 +47,7 @@ import {
 	Mail,
 	Maximize2,
 	MessageCircle,
+	MessageSquarePlus,
 	MessageSquareText,
 	MessageSquareWarning,
 	MessagesSquare,
@@ -64,7 +64,6 @@ import {
 	ScrollText,
 	Search,
 	SearchX,
-	SendHorizontal,
 	Settings2,
 	ShieldCheck,
 	ShieldMinus,
@@ -128,9 +127,14 @@ export const PRODUCT_ICONS: [
 	["ThumbsUp", ThumbsUp, "示例：「最好」是加分项"],
 	["Split", Split, "示例：「或者」做过其中一样就行"],
 	["RotateCcwClock", RotateCcwClock, "正在看较早的一次结果"],
-	["BriefcaseBusiness", BriefcaseBusiness, "人的详情里的任职经历"],
 	["Keyboard", Keyboard, "快捷键列表"],
 	["MessageSquareText", MessageSquareText, "最近搜索里的一次 AI 搜索"],
+	[
+		"MessageSquarePlus",
+		MessageSquarePlus,
+		"登记联系：记下和外部候选人的一次沟通",
+	],
+	["Info", Info, "悬停看补充说明，例如清单里这个人最近由谁修改"],
 	["TextSearch", TextSearch, "最近搜索里的一次关键词搜索"],
 	[
 		"PanelLeftOpen",
@@ -143,7 +147,7 @@ export const PRODUCT_ICONS: [
 	["Users", Users, "候选人较多，名单还不完整"],
 	["UserRound", UserRound, "登录账号"],
 	["LockKeyhole", LockKeyhole, "登录密码"],
-	["FolderOpen", FolderOpen, "外部人才池"],
+	["FolderOpen", FolderOpen, "人才池"],
 	["FolderInput", FolderInput, "批量加入人才池"],
 	["ListPlus", ListPlus, "批量加入寻访清单"],
 	["Table", Table, "数据"],
@@ -171,9 +175,8 @@ export const PRODUCT_ICONS: [
 	["PencilLine", PencilLine, "直接在搜索条件上改的一次"],
 	["ListFilter", ListFilter, "AI 回应里的一条搜索条件，点开看它实际要什么"],
 	["ArrowDown", ArrowDown, "跳转到对话里最新的一句"],
-	["ArrowLeft", ArrowLeft, "返回上一页"],
 	["ExternalLink", ExternalLink, "在新页面打开人员档案"],
-	["MoreHorizontal", MoreHorizontal, "寻访清单与人员档案的更多操作"],
+	["MoreHorizontal", MoreHorizontal, "寻访清单的更多操作"],
 	["Ellipsis", Ellipsis, "更多：一行或一组的操作菜单、列不完的其余几条"],
 	[
 		"TriangleAlert",
@@ -196,7 +199,6 @@ export const PRODUCT_ICONS: [
 	["GitBranch", GitBranch, "技能词典层级树视图"],
 	["Kanban", Kanban, "寻访清单看板视图"],
 	["Maximize2", Maximize2, "打开完整双栏个人档案"],
-	["SendHorizontal", SendHorizontal, "看人时直接发送补充搜索要求"],
 ];
 
 const TIERS = Object.entries(ICON_PRESET) as [
@@ -206,7 +208,7 @@ const TIERS = Object.entries(ICON_PRESET) as [
 
 function Sizes() {
 	return (
-		<div className="grid grid-cols-3 gap-3.5 max-md:grid-cols-1">
+		<div className="grid grid-cols-4 gap-3.5 max-md:grid-cols-2">
 			{TIERS.map(([tier, px]) => (
 				<Block gap={14} key={tier} padding={20} variant="outlined">
 					<div className="flex h-12 items-center">
@@ -273,7 +275,7 @@ function InButtons() {
 	);
 }
 
-/** 图标：两档预设尺寸与跟随字号，以及产品页面里每个图标的意思。 */
+/** 图标：三档预设尺寸与跟随字号，以及产品页面里每个图标的意思。 */
 export function IconsPage() {
 	return (
 		<DocPage
@@ -288,6 +290,7 @@ export function IconsPage() {
 					"一个意思只用一个图标：要表达上面列过的意思，就用上面那个图标。",
 					"新的意思先加到这张表里，测试会核对页面代码里的导入。",
 					"只有图标的按钮用 ActionIcon，并给 title。",
+					"三档照 lobe-ui：small 14、middle 20、large 24。档以外的边长只用 lobehub 用到的几种：12（标签的关闭、下拉的箭头）、16（页头里的小图标、状态图标）、18（列表和命令面板一项前面的图标），不写 10、11、13、15 这类零散的数。",
 				],
 				usage: `<Icon icon={SquarePen} size="small" />`,
 			}}

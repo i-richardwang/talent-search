@@ -16,6 +16,7 @@ import {
 import {
 	educationRowsOf,
 	periods,
+	REVIEW_REASON,
 	type Resume,
 	resumeSchema,
 	sanitized,
@@ -79,8 +80,8 @@ export async function classifyImport(c: PoolClient, t: ImportRow, raw: Resume) {
 				r,
 				r.reviewReason ||
 					(missing || !r.experiences.length
-						? "请核对简历中的经历和日期"
-						: "请核对是否为同一人"),
+						? REVIEW_REASON.dates
+						: REVIEW_REASON.identity),
 			],
 		);
 		return false;

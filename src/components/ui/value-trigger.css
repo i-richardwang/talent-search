@@ -1,0 +1,34 @@
+/*
+ * 底色比名单行的悬停底深一档，在悬停的行上也看得出来。高度和小号按钮一样，名单一行的高度
+ * 不因为这一格能点而变。
+ */
+.ui-value-trigger {
+	--value-trigger-height: var(--button-height-small);
+	--value-trigger-padding: 6px;
+
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+	max-width: calc(100% + 2 * var(--value-trigger-padding));
+	min-height: var(--value-trigger-height);
+	margin-inline: calc(-1 * var(--value-trigger-padding));
+	padding: 0 var(--value-trigger-padding);
+	border: 0;
+	border-radius: var(--radius-sm);
+	font: inherit;
+	color: inherit;
+	text-align: start;
+	background: transparent;
+	cursor: pointer;
+	transition: background-color 120ms var(--ease-out);
+	@apply focus-ring;
+
+	&:hover,
+	&[data-popup-open] {
+		background: var(--color-fill-secondary);
+	}
+
+	&:disabled {
+		cursor: progress;
+	}
+}

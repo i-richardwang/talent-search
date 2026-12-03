@@ -54,6 +54,7 @@ export function ColorsPage() {
 					{ key: "usage", label: "用途与对比度" },
 				]}
 				onChange={setSection}
+				variant="square"
 			/>
 			{section === "palette" ? (
 				<div className="pt-7">

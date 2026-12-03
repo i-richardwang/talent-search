@@ -53,7 +53,7 @@ const LOOKS: [name: string, condition: Condition, note: string][] = [
 	[
 		"exclude",
 		EXCLUDE_INTERN,
-		"排除：描边，标签后跟一个灰色的「排除」，符合该条件的经历不再作为匹配依据",
+		"排除：描边，标签后跟一个灰色的「排除」，有这样经历的人不进名单",
 	],
 	[
 		"off · user",

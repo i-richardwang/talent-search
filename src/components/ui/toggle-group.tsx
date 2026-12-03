@@ -4,7 +4,6 @@ import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup as BaseToggleGroup } from "@base-ui/react/toggle-group";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "#/lib/utils";
 import { Icon } from "./icon";
 
 type ToggleGroupOption<Value extends string = string> = {
@@ -12,39 +11,24 @@ type ToggleGroupOption<Value extends string = string> = {
 	label?: ReactNode;
 	icon?: LucideIcon;
 	title?: string;
-	disabled?: boolean;
 };
 
+/** 同一份数据换一种看法（表格与看板、列表与层级树）：描边的一组，一次选一个。 */
 export function ToggleGroup<Value extends string = string>({
 	"aria-label": ariaLabel,
-	className,
-	disabled,
 	onChange,
 	options,
-	size = "middle",
 	value,
-	variant = "outlined",
 }: {
-	"aria-label"?: string;
-	className?: string;
-	disabled?: boolean;
+	"aria-label": string;
 	onChange: (value: Value) => void;
 	options: readonly ToggleGroupOption<Value>[];
-	size?: "middle" | "small";
 	value: Value;
-	variant?: "outlined" | "borderless";
 }) {
 	return (
 		<BaseToggleGroup<Value>
 			aria-label={ariaLabel}
-			className={cn(
-				"ui-toggle-group",
-				variant === "outlined"
-					? "ui-toggle-group-outlined"
-					: "ui-toggle-group-borderless",
-				className,
-			)}
-			disabled={disabled}
+			className="ui-toggle-group"
 			onValueChange={(next) => {
 				const picked = next[0];
 				if (picked != null) onChange(picked);
@@ -57,19 +41,12 @@ export function ToggleGroup<Value extends string = string>({
 						option.title ??
 						(typeof option.label === "string" ? option.label : undefined)
 					}
-					className={cn(
-						"ui-toggle-group-item",
-						size === "small"
-							? "ui-toggle-group-item-small"
-							: "ui-toggle-group-item-middle",
-						variant === "outlined" && "ui-toggle-group-item-outlined",
-					)}
-					disabled={option.disabled}
+					className="ui-toggle-group-item"
 					key={option.value}
 					title={option.title}
 					value={option.value}
 				>
-					{option.icon && <Icon icon={option.icon} size={14} />}
+					{option.icon && <Icon icon={option.icon} size="small" />}
 					{option.label != null && <span>{option.label}</span>}
 				</Toggle>
 			))}

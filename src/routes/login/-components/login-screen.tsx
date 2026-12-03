@@ -41,12 +41,7 @@ export function LoginScreen({
 					contentClassName="flex min-h-full items-center justify-center p-4"
 				>
 					<main className="flex w-full max-w-auth flex-col gap-8" id="main">
-						<div className="flex flex-col gap-4">
-							<h1 className="text-auth-title font-bold">登录人才搜索</h1>
-							<p className="text-auth-description font-medium text-fg-secondary">
-								使用管理员分配的账号继续。
-							</p>
-						</div>
+						<h1 className="text-auth-title font-bold">登录人才搜索</h1>
 						<Form
 							layout="vertical"
 							onFormSubmit={async (fields) => {

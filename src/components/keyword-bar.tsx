@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import {
 	type ReactNode,
+	type Ref,
 	useEffect,
 	useImperativeHandle,
 	useRef,
@@ -108,7 +109,7 @@ export function KeywordBar({
 	size?: "middle" | "large";
 	left?: ReactNode;
 	autoFocus?: boolean;
-	ref?: React.Ref<KeywordBarHandle>;
+	ref?: Ref<KeywordBarHandle>;
 }) {
 	const [picked, setPicked] = useState<Keywords>(initial);
 	const [drafts, setDrafts] = useState(EMPTY_DRAFTS);

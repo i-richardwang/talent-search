@@ -29,13 +29,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const [allRecents, setAllRecents] = useState(false);
 	const [commandOpen, setCommandOpen] = useState(false);
 	const docked = useNavDocked();
+	// 换屏就收起抽屉和命令面板
 	const { pathname } = useLocation();
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 换屏就收起抽屉
-	useEffect(() => {
+	const [shownPath, setShownPath] = useState(pathname);
+	if (shownPath !== pathname) {
+		setShownPath(pathname);
 		setOpen(false);
 		setAllRecents(false);
 		setCommandOpen(false);
-	}, [pathname]);
+	}
 
 	const { nav } = useLoaderData({ from: "__root__" });
 	const [prefs, setPrefsState] = useState(nav);
@@ -50,15 +52,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 		() => setPrefs({ collapsed: !prefs.collapsed }),
 		[prefs.collapsed, setPrefs],
 	);
-	const closeDrawer = useCallback(() => setOpen(false), []);
-	const openAllRecents = useCallback(() => {
+	const closeDrawer = () => setOpen(false);
+	const openAllRecents = () => {
 		setOpen(false);
 		setAllRecents(true);
-	}, []);
-	const openCommand = useCallback(() => {
-		setOpen(false);
-		setCommandOpen(true);
-	}, []);
+	};
 
 	useNavHotkey(toggle);
 
@@ -67,7 +65,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 			value={{
 				expanded: !prefs.collapsed,
 				openAllRecents,
-				openCommand,
 				openDrawer: () => setOpen(true),
 				prefs,
 				setPrefs,

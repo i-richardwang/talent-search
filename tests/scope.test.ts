@@ -15,9 +15,9 @@ const { execute, probe } = await import("#/search/execute");
 const { findPhrases, suggest } = await import("#/search/search");
 const { discover } = await import("#/server/discover");
 const { listTerms } = await import("#/server/terms");
-const { canExport, personData, personDetail, peoplePage } = await import(
-	"#/server/data"
-);
+const { canExport, personDetail, peoplePage } = await import("#/server/data");
+const { withReadSnapshot } = await import("#/db/snapshot");
+const { deriveStandard } = await import("#/corpus/derive-standard");
 const { segmentTexts } = await import("#/server/judged");
 const { createTurn } = await import("#/server/turn");
 const { emptySpec } = await import("#/search/spec");
@@ -121,27 +121,23 @@ describe("详情、数据页和导出", () => {
 		const scope = { account: ride };
 		assert.equal((await personDetail(scope, "R1"))?.person.personId, "R1");
 		assert.equal(await personDetail(scope, "F1"), null);
-		assert.equal((await personData(scope, "R1"))?.person.personId, "R1");
-		assert.equal(await personData(scope, "F1"), null);
 	});
 
 	test("数据页只列范围里的人；没有数据范围的账号一个人都看不到", async () => {
 		const rows = async (id: string) =>
-			(await peoplePage({ account: id }, "", 1)).list.rows.map(
-				(r) => r.personId,
-			);
+			(await peoplePage({ account: id }, "", 1)).rows.map((r) => r.personId);
 		assert.deepEqual(await rows(ride), ["R1"]);
 		assert.deepEqual(await rows(none), []);
 	});
 
-	test("其他部门有不同的序列时，账号看到的解析进度仍按全库标准计算", async () => {
+	test("其他部门有不同的序列时，账号看到的解析结果仍按全库标准判定", async () => {
 		const scope = { account: ride };
-		const list = (await peoplePage(scope, "", 1)).list;
-		assert.deepEqual(
-			list.rows.map((r) => [r.personId, r.pending]),
-			[["R1", 0]],
+		const { version } = await withReadSnapshot(scope, deriveStandard);
+		const { rows } = await db.execute<{ derived_identity: string | null }>(
+			sql`select derived_identity from experience where person_id = 'R1'`,
 		);
-		assert.equal((await personData(scope, "R1"))?.segments[0]?.derived, true);
+		assert.ok(rows.length > 0);
+		for (const row of rows) assert.equal(row.derived_identity, version);
 	});
 
 	test("导出逐人核对范围、资料标记和重复选择", async () => {

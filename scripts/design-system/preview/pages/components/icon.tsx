@@ -14,7 +14,6 @@ import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Icon, type IconProps } from "#/components/ui/icon";
 import { Input } from "#/components/ui/input";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -26,9 +25,10 @@ import {
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { px, useMeasured } from "../../kit/readings";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-type SizeChoice = "inherit" | "small";
+type SizeChoice = "inherit" | "small" | "middle" | "large";
 type IconSize = IconProps["size"];
 type Tone = "inherit" | "secondary" | "success" | "warning";
 
@@ -50,8 +50,8 @@ const TONE_CLASS: Record<Tone, string> = {
 const SIZE_ROWS: [code: string, label: string, size: IconSize][] = [
 	["undefined", "跟随字号（1em）", undefined],
 	['"small"', "小", "small"],
-	["18", "直接给像素", 18],
-	['{ size: "0.95em" }', "按字号的倍数", { size: "0.95em" }],
+	['"middle"', "中", "middle"],
+	['"large"', "大", "large"],
 ];
 
 function measureGlyph(root: HTMLElement) {
@@ -90,6 +90,8 @@ function Playground() {
 						options={[
 							{ label: "跟随字号", value: "inherit" },
 							{ label: "小", value: "small" },
+							{ label: "中", value: "middle" },
+							{ label: "大", value: "large" },
 						]}
 						value={size}
 					/>
@@ -265,7 +267,8 @@ export function IconPage() {
 				notes: [
 					"组件的 icon 属性直接传图标组件，由组件按自己的尺寸画；单独放图标才用 Icon。",
 					"颜色用外层的字色令牌类，不在 color 里写色值；绿表示成功，amber 表示需要留意。",
-					"与文字并排时不传 size，图标跟着字号走。",
+					"与文字并排时不传 size，图标跟着字号走；要小一号就给外层小一档的字号类，例如 text-xs 里的图标是 12px。",
+					"产品代码只写档名或不写 size，不传像素；像素数字和 { size } 只在 components/ui 的组件里照 LobeHub 原版用（tests/icon-size.test.ts）。",
 					"加载中用 spin，不另写动画。",
 				],
 				usage: `<Icon icon={Search} size="small" />`,

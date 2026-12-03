@@ -14,40 +14,34 @@ const initialList = {
 	status: "active" as const,
 	visibility: "private" as ListVisibility,
 	orgPath: null as string | null,
-	ownerName: "演示管理员",
 	isOwner: true,
 	members: 1,
-	pending: 1,
-	inProgress: 0,
-	advanced: 0,
-	dueFollow: 1,
 	root: "sample-root",
 	turn: "sample-turn",
 	title: "有平台研发经历",
 	canEditMembers: true,
 	canRemoveMembers: true,
-	criteriaLabels: ["平台研发"],
 };
 export const sampleMember = {
 	personId: "sample-person",
 	empId: null,
 	accessKey: "",
 	name: "林示例",
-	dept: "",
-	title: "平台工程师",
-	level: "",
 	talentType: "外部候选人",
+	curDept: "",
+	curTitle: "",
+	curLevel: "",
 	recentCompany: "示例科技",
+	recentTitle: "平台工程师",
 	ownerId: null as string | null,
 	ownerName: "",
 	ownerProtected: false,
-	intent: "开放可聊",
-	touched: "2026-11-18",
-	follow: "2026-12-01",
+	touchIntent: "开放可聊",
+	lastTouchedAt: "2026-11-18",
+	nextFollowUpAt: "2026-12-01",
 	stage: "待评估" as MemberStage,
 	note: "下次讨论岗位方向",
 	updatedByName: "",
-	added: "2026-11-19",
 };
 
 type SampleList = Omit<typeof initialList, "status" | "root" | "turn"> & {
@@ -73,11 +67,8 @@ let lists: SampleList[] = [
 		name: "技术团队储备",
 		visibility: "org",
 		orgPath: "示例科技>技术中心",
-		ownerName: "陈思琪（招聘HRBP）",
 		isOwner: false,
 		members: 0,
-		pending: 0,
-		dueFollow: 0,
 		notes: {},
 		stages: {},
 	},
@@ -135,10 +126,6 @@ export async function saveList({ data }: { data: ListMutation }) {
 		delete list.stages[data.person];
 	}
 	if (data.action === "status") list.status = data.status;
-	const stages = Object.values(list.stages);
-	list.pending = stages.filter((s) => s === "待评估").length;
-	list.inProgress = stages.filter((s) => s === "跟进中").length;
-	list.advanced = stages.filter((s) => s === "已推进").length;
 	list.members = Object.keys(list.notes).length;
 	lists = lists.filter((l) => l.id !== id);
 	if (data.action !== "delete") lists = [list, ...lists];

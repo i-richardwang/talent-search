@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { touchIntentColor } from "#/components/person-touches";
+import { UserRoundIcon } from "lucide-react";
+import { IntentTag } from "#/components/person-status";
 import { usePoolPermissions } from "#/components/pool-permissions";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
+import { Icon } from "#/components/ui/icon";
 import {
 	ListView,
 	ListViewHeader,
@@ -10,10 +12,14 @@ import {
 	ListViewRow,
 } from "#/components/ui/list";
 import { Skeleton } from "#/components/ui/skeleton";
-import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { Tooltip } from "#/components/ui/tooltip";
-import { dots, positionLabel } from "#/lib/format";
+import {
+	intentOf,
+	ownerLabel,
+	roleLine,
+	STATUS_FIELD,
+} from "#/lib/person-status";
 import { cn } from "#/lib/utils";
 import type { QueryCondition } from "#/search/query";
 import type { SearchOutcome } from "#/search/result";
@@ -123,19 +129,18 @@ export function ResultList({
 	const { viewerId } = usePoolPermissions();
 	const rows = picks.rows.map(({ person: e, lines }) => {
 		const current = e.personId === personId;
-		const isExternal = e.talentType === "外部候选人";
-		const hasIntentTag =
-			isExternal && Boolean(e.touchIntent) && e.touchIntent !== "未触达";
-		const hasOwnerTag = isExternal && Boolean(e.ownerId && e.ownerName);
-		const ownedByMe = Boolean(viewerId && e.ownerId === viewerId);
-		const meta = hasIntentTag
-			? dots(
-					e.talentType,
-					e.recentCompany,
-					e.recentTitle,
-					e.lastTouchedAt && `最近联系 ${e.lastTouchedAt}`,
-				)
-			: positionLabel(e);
+		const intent = intentOf(e);
+		// 第一行写这个人现在在哪：员工是部门、岗位和职级，外部候选人是最近一份工作
+		const external = e.talentType === "外部候选人";
+		const shown = external
+			? { place: e.recentCompany, title: e.recentTitle }
+			: undefined;
+		const position = roleLine(e);
+		// 跟进人是别人时才写：撞上了要先问一声；是自己或没有人时不用提。窄屏让给岗位，详情里有
+		const owner =
+			intent && e.ownerId && e.ownerId !== viewerId
+				? ownerLabel({ id: e.ownerId, name: e.ownerName }, viewerId)
+				: null;
 		return (
 			<ListViewRow
 				className={cn("scroll-my-12", wait?.list === "dim" && "opacity-60")}
@@ -178,32 +183,28 @@ export function ResultList({
 							{e.name}
 						</Text>
 					</ListViewLink>
-					{hasIntentTag && (
-						<Tag
-							className="shrink-0"
-							color={touchIntentColor(e.touchIntent)}
-							size="small"
-						>
-							{e.touchIntent}
-						</Tag>
-					)}
-					{hasOwnerTag && (
-						<Tag
-							className="shrink-0"
-							color={
-								ownedByMe ? "info" : e.ownerProtected ? "warning" : undefined
-							}
-							size="small"
-							variant="filled"
-						>
-							{ownedByMe ? "我负责" : `由 ${e.ownerName} 跟进`}
-						</Tag>
+					{intent && (
+						<span className="flex shrink-0">
+							<IntentTag intent={intent} />
+						</span>
 					)}
 					<Text className="min-w-0" ellipsis size="xs" type="secondary">
-						{meta}
+						{position}
 					</Text>
+					{owner && (
+						<Text
+							className="ms-auto inline-flex shrink-0 items-center gap-1 max-sm:hidden"
+							size="xs"
+							title={`${STATUS_FIELD.owner}：${owner}`}
+							type="tertiary"
+						>
+							<Icon aria-hidden icon={UserRoundIcon} />
+							<span className="sr-only">{STATUS_FIELD.owner}：</span>
+							{owner}
+						</Text>
+					)}
 				</div>
-				{evidenced && <ClaimRow lines={lines} />}
+				{evidenced && <ClaimRow lines={lines} shown={shown} />}
 			</ListViewRow>
 		);
 	});
@@ -245,19 +246,18 @@ export function ResultList({
 			{total > RESULT_PAGE && (
 				<div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 py-3">
 					<span className="text-fg-secondary text-xs">
-						已显示 <b className="tabular-nums">{results.length}</b> 人{"，共 "}
-						<b className="tabular-nums">{total}</b> 人
+						已显示 <b className="tabular-nums">{results.length}</b> 人
 					</span>
 					{canMore ? (
 						<Button loading={growing} onClick={onMore} size="small">
 							再加载 {RESULT_PAGE} 人
 						</Button>
 					) : (
-						<span className="text-fg-secondary text-xs">
-							{total > reach
-								? `仅显示匹配度最高的 ${reach} 人。添加条件可以缩小范围。`
-								: "已显示全部结果。"}
-						</span>
+						total > reach && (
+							<span className="text-fg-secondary text-xs">
+								{`仅显示匹配度最高的 ${reach} 人。添加条件可以缩小范围。`}
+							</span>
+						)
 					)}
 				</div>
 			)}

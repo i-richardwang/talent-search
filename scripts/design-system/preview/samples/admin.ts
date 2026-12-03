@@ -3,10 +3,10 @@ import { type OrgNode, orgTree } from "#/lib/org";
 import { PAGE_SIZE, pageAt, RUNS_PAGE, tablePage } from "#/lib/paging";
 import type { AccountRow } from "#/server/accounts";
 import type { AuditRow } from "#/server/audit";
-import type { PersonRow, SegmentView } from "#/server/data";
+import type { PersonRow } from "#/server/data";
 import type { TaskLane, TaskRunView } from "#/server/tasks";
 import type { TermDetail, TermEntry } from "#/server/terms";
-import { EXPERIENCES, experiencesOf, PEOPLE } from "./people";
+import { EXPERIENCES, PEOPLE } from "./people";
 
 /*
  * 管理页：任务台的运行记录、数据页与「标签」页的表、审计页的操作记录、账号页的账号。
@@ -97,39 +97,6 @@ export const TASK_LANES: TaskLane[] = [
 	]),
 ];
 
-/** 数据页上 Talent 0101 的几段，连同解析出的技能和投入档。 */
-export const SEGMENTS: SegmentView[] = experiencesOf("T0101").map((x) => ({
-	id: x.id,
-	kind: x.kind,
-	experienceType: x.experienceType,
-	startDate: x.startDate,
-	endDate: x.endDate,
-	months: x.months,
-	company: x.company,
-	department: x.department,
-	departmentPath: x.departmentPath,
-	title: x.title,
-	level: x.level,
-	description: x.description,
-	seqL1: x.seqL1,
-	seqL2: x.seqL2,
-	seqL3: x.seqL3,
-	seqInferredL1: x.seqInferredL1,
-	seqInferredL2: x.seqInferredL2,
-	derived: x.id !== 103,
-	unanswered: x.id === 102,
-	skills:
-		x.kind === "external"
-			? [
-					{ text: "实时特征管线", engagement: "主导" },
-					{ text: "算法团队管理", engagement: "主导" },
-					{ text: "推荐系统", engagement: "做过" },
-					{ text: "实时特征", engagement: "做过" },
-					{ text: "Flink", engagement: "提到" },
-				]
-			: [],
-}));
-
 /** 只在数据页那张表里出现的人轮着用的部门和职位。 */
 const ROSTER_JOBS: [dept: string, title: string][] = [
 	["推荐算法部", "算法工程师"],
@@ -140,8 +107,8 @@ const ROSTER_JOBS: [dept: string, title: string][] = [
 ];
 
 /**
- * 数据页那张表的全部行，按工号排：六位候选人（段数和待处理数按他们的经历算），
- * 后面补上只在表里出现的人，一共比一页多十个，表脚的翻页才出现。
+ * 数据页那张表的全部行，按工号排：六位候选人，后面补上只在表里出现的人，
+ * 一共比一页多十个，表脚的翻页才出现。
  */
 export const PEOPLE_ROWS: PersonRow[] = [
 	...PEOPLE.map((e) => ({
@@ -151,16 +118,11 @@ export const PEOPLE_ROWS: PersonRow[] = [
 		talentType: e.talentType,
 		recentCompany: e.recentCompany,
 		touchIntent: e.touchIntent,
-		lastTouchedAt: e.lastTouchedAt,
 		nextFollowUpAt: e.nextFollowUpAt,
 		recentTitle: e.recentTitle,
 		curTitle: e.curTitle,
 		personId: e.personId,
 		name: e.name,
-		pending: SEGMENTS.filter(
-			(s) => !s.derived && experiencesOf(e.personId).some((x) => x.id === s.id),
-		).length,
-		segments: experiencesOf(e.personId).length,
 	})),
 	...Array.from({ length: PAGE_SIZE + 10 - PEOPLE.length }, (_, i) => {
 		const no = String(107 + i).padStart(4, "0");
@@ -171,15 +133,12 @@ export const PEOPLE_ROWS: PersonRow[] = [
 			curTitle,
 			recentCompany: "",
 			touchIntent: "",
-			lastTouchedAt: null,
 			nextFollowUpAt: null,
 			recentTitle: "",
 			personId: `T${no}`,
 			empId: `T${no}`,
 			talentType: "在职员工",
 			name: `Talent ${no}`,
-			pending: i % 7 === 0 ? 1 : 0,
-			segments: 1 + (i % 4),
 		};
 	}),
 ];
@@ -193,7 +152,6 @@ export const SKILL_ROWS: TermEntry[] = [
 		canonical: "机器学习",
 		parent: null,
 		aliases: ["ML"],
-		children: 2,
 		people: 9,
 		pending: false,
 	},
@@ -201,7 +159,6 @@ export const SKILL_ROWS: TermEntry[] = [
 		canonical: "推荐系统",
 		parent: "机器学习",
 		aliases: ["推荐算法", "个性化推荐"],
-		children: 2,
 		people: 5,
 		pending: false,
 	},
@@ -209,7 +166,6 @@ export const SKILL_ROWS: TermEntry[] = [
 		canonical: "推荐排序",
 		parent: "推荐系统",
 		aliases: ["精排"],
-		children: 0,
 		people: 3,
 		pending: false,
 	},
@@ -217,7 +173,6 @@ export const SKILL_ROWS: TermEntry[] = [
 		canonical: "数据分析",
 		parent: null,
 		aliases: ["数据挖掘"],
-		children: 0,
 		people: 3,
 		pending: false,
 	},
@@ -225,7 +180,6 @@ export const SKILL_ROWS: TermEntry[] = [
 		canonical: "召回",
 		parent: "推荐系统",
 		aliases: [],
-		children: 0,
 		people: 2,
 		pending: false,
 	},
@@ -233,7 +187,6 @@ export const SKILL_ROWS: TermEntry[] = [
 		canonical: "实时特征",
 		parent: null,
 		aliases: ["实时特征工程"],
-		children: 0,
 		people: 2,
 		pending: false,
 	},
@@ -241,7 +194,6 @@ export const SKILL_ROWS: TermEntry[] = [
 		canonical: "广告算法",
 		parent: "机器学习",
 		aliases: ["计算广告"],
-		children: 0,
 		people: 1,
 		pending: true,
 	},
@@ -327,23 +279,23 @@ const LEFT = { name: "离职同事", username: "former_user" };
 
 /** 账号页与人才池选部门时的组织树：含足够多的一级部门与深层路径，足以触发封顶滚动与截断。 */
 export const ORG_TREE: OrgNode[] = orgTree([
-	{ path: "示例科技>技术中心>平台技术部", people: 412 },
-	{ path: "示例科技>技术中心>推荐算法部", people: 268 },
-	{ path: "示例科技>技术中心>搜索与推荐基础设施研发部", people: 197 },
-	{ path: "示例科技>技术中心>推荐平台部", people: 387 },
-	{ path: "示例科技>增长中心>用户增长部", people: 203 },
-	{ path: "示例科技>增长中心>渠道运营部", people: 115 },
-	{ path: "示例科技>出行事业部>运营部", people: 1630 },
-	{ path: "示例科技>出行事业部>产品部", people: 540 },
-	{ path: "示例科技>数据智能部>商业分析组", people: 146 },
-	{ path: "示例科技>安全与风控部>合规审核组", people: 92 },
-	{ path: "示例科技>供应链事业部>调度研发部", people: 310 },
-	{ path: "示例科技>创新业务部>前沿实验室", people: 64 },
-	{ path: "示例科技>战略合作部>生态合作组", people: 48 },
-	{ path: "示例科技>法务与合规部>知识产权组", people: 73 },
-	{ path: "示例科技>财务管理部>预算分析组", people: 89 },
-	{ path: "示例科技>公共事务部>区域发展组", people: 57 },
-	{ path: "示例科技>职能中心>人力资源部", people: 458 },
+	"示例科技>技术中心>平台技术部",
+	"示例科技>技术中心>推荐算法部",
+	"示例科技>技术中心>搜索与推荐基础设施研发部",
+	"示例科技>技术中心>推荐平台部",
+	"示例科技>增长中心>用户增长部",
+	"示例科技>增长中心>渠道运营部",
+	"示例科技>出行事业部>运营部",
+	"示例科技>出行事业部>产品部",
+	"示例科技>数据智能部>商业分析组",
+	"示例科技>安全与风控部>合规审核组",
+	"示例科技>供应链事业部>调度研发部",
+	"示例科技>创新业务部>前沿实验室",
+	"示例科技>战略合作部>生态合作组",
+	"示例科技>法务与合规部>知识产权组",
+	"示例科技>财务管理部>预算分析组",
+	"示例科技>公共事务部>区域发展组",
+	"示例科技>职能中心>人力资源部",
 ]);
 
 /**

@@ -13,8 +13,8 @@ import {
 	ModalPortal,
 	ModalRoot,
 	ModalTitle,
+	type ModalWidth,
 } from "#/components/ui/modal";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -26,6 +26,7 @@ import { Tag } from "#/components/ui/tag";
 import { Control, Controls } from "../../kit/controls";
 import { OverlayRow } from "../../kit/overlay-row";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { useMotionCommands } from "../../motion";
 import { useTokenNumber } from "../../state";
@@ -36,13 +37,14 @@ const FOOTERS: { label: string; value: Footer }[] = [
 	{ label: "取消 / 确定", value: "default" },
 	{ label: "不要", value: "none" },
 ];
-/** 宽度由面板的类名给，取容器宽度的档；默认不给。 */
-type Width = "default" | "max-w-md" | "max-w-2xl";
+/** 面板宽照 lobe-ui 的 `width`，缺省 520。 */
+type Width = "default" | "420" | "480" | "640";
 
 const WIDTHS: { label: string; value: Width }[] = [
-	{ label: "默认", value: "default" },
-	{ label: "md", value: "max-w-md" },
-	{ label: "2xl", value: "max-w-2xl" },
+	{ label: "520", value: "default" },
+	{ label: "420", value: "420" },
+	{ label: "480", value: "480" },
+	{ label: "640", value: "640" },
 ];
 
 const EXPORT_NOTE =
@@ -102,7 +104,9 @@ function Playground() {
 					onCancel={close}
 					open={open}
 					title={title}
-					className={width === "default" ? undefined : width}
+					width={
+						width === "default" ? undefined : (Number(width) as ModalWidth)
+					}
 				>
 					<ModalBody>
 						<p className="text-fg-secondary text-sm leading-6">{EXPORT_NOTE}</p>
@@ -179,7 +183,7 @@ function States() {
 							>
 								<ModalPortal>
 									<ModalBackdrop />
-									<ModalPopup panelClassName="max-w-2xl">
+									<ModalPopup width={640}>
 										<ModalTitle className="sr-only">候选人详情</ModalTitle>
 										<ModalBody padded={false}>
 											<div className="flex flex-col gap-2 p-6 text-sm">
@@ -208,10 +212,10 @@ function ExportList() {
 			<Button onClick={() => setOpen(true)}>导出 24 人</Button>
 			{done && <span className="text-fg-tertiary text-xs">已下载</span>}
 			<Modal
-				className="max-w-md"
 				onCancel={() => setOpen(false)}
 				open={open}
 				title="导出这 24 人"
+				width={420}
 			>
 				<ModalBody className="flex flex-col gap-4">
 					<p className="text-fg-secondary">
@@ -306,6 +310,7 @@ export function ModalPage() {
 					"对话框挂在打开它的组件里，用受控的 open；关掉走 onCancel，确定后由调用处关。",
 					"只用来打断需要确认或补一项输入的动作；一次阅读用 Drawer。",
 					"操作按钮写清动作，放在 ModalFooter 中。",
+					"面板宽照 lobe-ui 的 width 给，缺省 520；照 lobehub 的用法只用三档：一两句话加几个选项的 420（和 confirmModal 同宽），表单 480，要并排看内容的 640。调用处不写 max-w-*。",
 					"删除这类收不回的动作用 confirmModal({ title, content, okText, onOk }) 问一句：onOk 返回 Promise 时确定钮转圈，兑现后关上；<ModalHost /> 在应用根上挂一次。",
 					"ModalBody 负责正文滚动，ModalFooter 是它的同级节点。需要表单时，用 Form 包住两者，提交按钮仍属于同一个表单。提交时以 closable={false} 锁定背板、Esc 与关闭按钮。",
 				],

@@ -178,13 +178,13 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		assert.deepEqual(match.labels, [condition.label]);
 		await changeList(OWNER, { action: "delete", list: saved.list });
 	}
-	const { personData } = await import("#/server/data");
+	const { personDetail } = await import("#/server/data");
 	assert.equal(
-		(await personData({ account: OWNER }, ids[0], list))?.person.personId,
+		(await personDetail({ account: OWNER }, ids[0], list))?.person.personId,
 		ids[0],
 	);
-	assert.equal(await personData({ account: OWNER }, ids[2], list), null);
-	assert.equal(await personData({ account: admin }, ids[0], list), null);
+	assert.equal(await personDetail({ account: OWNER }, ids[2], list), null);
+	assert.equal(await personDetail({ account: admin }, ids[0], list), null);
 	assert.deepEqual(await listLists(admin), []);
 	assert.equal(await listBoard(admin, list, { q: "" }, 1), null);
 	await assert.rejects(changeList(admin, { action: "delete", list }));
@@ -245,7 +245,6 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		"update search_turn set spec=$2,attempt_done=true where id=$1",
 		[child, { conditions: [] }],
 	);
-	assert.deepEqual((await listLists(OWNER))[0]?.criteriaLabels, []);
 	assert.deepEqual((await personLists(OWNER, ids[0])).matches, []);
 	await assert.rejects(
 		changeList(OWNER, { action: "link", list, root: child }),
@@ -256,9 +255,9 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	await pool.query("delete from search_turn where id=$1", [root]);
 	assert.equal((await listLists(OWNER))[0]?.root, null);
 	await pool.query("delete from account_scope where user_id=$1", [OWNER]);
-	assert.equal((await listLists(OWNER))[0]?.members, 0);
-	assert.equal((await homeLists(OWNER))[0]?.members, 0);
-	assert.equal((await listBoard(OWNER, list, { q: "" }, 1))?.table.total, 0);
+	const emptied = await listBoard(OWNER, list, { q: "" }, 1);
+	assert.equal(emptied?.list.members, 0);
+	assert.equal(emptied?.table.total, 0);
 	const raw = await withReadSnapshot({ account: admin }, (c) =>
 		c.query("select * from sourcing_list_member"),
 	);

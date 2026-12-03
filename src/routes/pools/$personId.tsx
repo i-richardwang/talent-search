@@ -10,14 +10,16 @@ import {
 	siblingNavigation,
 } from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
-import { dataPerson } from "#/server/functions";
+import { localDate } from "#/lib/format";
+import { fetchPerson } from "#/server/functions";
+import { useLocalDay } from "../-lib/local-day";
 
 /** 在人才池列表上展开可见档案，关闭后保留池、筛选、排序和分页；支持在当前页连续切换上下位候选人。 */
 export const Route = createFileRoute("/pools/$personId")({
 	loader: async ({ params }) => {
-		const data = await dataPerson({ data: { personId: params.personId } });
+		const data = await fetchPerson({ data: { personId: params.personId } });
 		if (!data) throw notFound();
-		return data;
+		return { data, today: localDate(new Date()) };
 	},
 	component: PersonPage,
 	notFoundComponent: PersonNotFound,
@@ -30,7 +32,8 @@ function useClose() {
 }
 
 function PersonPage() {
-	const profile = Route.useLoaderData();
+	const { data, today } = Route.useLoaderData();
+	useLocalDay(today, Route.id);
 	const { board } = useLoaderData({ from: "/pools" });
 	const navigate = useNavigate();
 	const search = Route.useSearch();
@@ -38,21 +41,18 @@ function PersonPage() {
 
 	return (
 		<PersonRecord
-			{...profile}
 			close={useClose()}
-			navigation={siblingNavigation(
-				rows,
-				profile.person.personId,
-				(personId) => {
-					void navigate({
-						params: { personId },
-						replace: true,
-						resetScroll: false,
-						search,
-						to: "/pools/$personId",
-					});
-				},
-			)}
+			data={data}
+			navigation={siblingNavigation(rows, data.person.personId, (personId) => {
+				void navigate({
+					params: { personId },
+					replace: true,
+					resetScroll: false,
+					search,
+					to: "/pools/$personId",
+				});
+			})}
+			today={today}
 		/>
 	);
 }
@@ -61,7 +61,7 @@ function PersonNotFound() {
 	return (
 		<PersonDrawer close={useClose()} title="没有这份档案">
 			<Empty
-				description="可以回到人才库重新查找。"
+				description="可以回到人才池重新查找。"
 				title="找不到这份人才档案"
 			/>
 		</PersonDrawer>

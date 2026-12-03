@@ -1,8 +1,14 @@
 "use client";
 
 import { Dialog } from "@base-ui/react/dialog";
-import { LoaderCircleIcon, type LucideIcon, SearchIcon } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+	ArrowUpDownIcon,
+	CornerDownLeftIcon,
+	LoaderCircleIcon,
+	type LucideIcon,
+	SearchIcon,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "./alert";
 import { Button } from "./button";
 import { Hotkey } from "./hotkey";
@@ -13,7 +19,6 @@ export type CommandItem = {
 	title: string;
 	description?: string;
 	icon?: LucideIcon;
-	extra?: ReactNode;
 	onSelect: () => void;
 };
 
@@ -155,7 +160,7 @@ export function CommandMenu({
 							)}
 							{visibleGroups.length > 0 ? (
 								visibleGroups.map((group) => (
-									<div className="ui-command-group" key={group.id}>
+									<div key={group.id}>
 										<div className="ui-command-group-label">{group.title}</div>
 										{group.items.map((item) => {
 											const index = indexById.get(item.id) ?? -1;
@@ -177,9 +182,9 @@ export function CommandMenu({
 												>
 													{item.icon && (
 														<Icon
-															className="shrink-0 text-fg-secondary"
+															className="ui-command-item-icon"
 															icon={item.icon}
-															size={15}
+															size={18}
 														/>
 													)}
 													<span className="ui-command-item-text">
@@ -192,11 +197,6 @@ export function CommandMenu({
 															</span>
 														)}
 													</span>
-													{item.extra != null && (
-														<span className="ui-command-item-extra">
-															{item.extra}
-														</span>
-													)}
 												</button>
 											);
 										})}
@@ -209,17 +209,14 @@ export function CommandMenu({
 							)}
 						</div>
 						<div className="ui-command-footer">
-							<div className="flex items-center gap-3">
-								<span className="inline-flex items-center gap-1">
-									<Hotkey keys="up" variant="borderless" />
-									<Hotkey keys="down" variant="borderless" />
-									<span>选择</span>
-								</span>
-								<span className="inline-flex items-center gap-1">
-									<Hotkey keys="enter" variant="borderless" />
-									<span>打开</span>
-								</span>
-							</div>
+							<span className="ui-command-footer-key">
+								<Icon icon={CornerDownLeftIcon} size="small" />
+								打开
+							</span>
+							<span className="ui-command-footer-key">
+								<Icon icon={ArrowUpDownIcon} size="small" />
+								选择
+							</span>
 						</div>
 					</Dialog.Popup>
 				</div>

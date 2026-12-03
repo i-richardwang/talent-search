@@ -48,7 +48,6 @@ export type ResultPerson = Pick<
 
 /** 单段教育经历的显示契约。 */
 export type EducationEntry = {
-	id: number;
 	school: string;
 	major: string;
 	educationLevel: string;
@@ -114,12 +113,6 @@ export type PersonDetail = {
 		| "curSeqL3"
 		| "curLevel"
 		| "hireDate"
-		| "educationLevel"
-		| "school"
-		| "major"
-		| "graduationYear"
-		| "schoolTier"
-		| "overseasEducated"
 		| "recruitment"
 		| "empId"
 		| "talentType"
@@ -156,6 +149,8 @@ export type PersonDetail = {
 	> & {
 		/** 外部那家公司的主营行业，只写最细的一级；没认出公司或没有行业时为空 */
 		mainIndustries: string[];
+		/** 从这一段读出的技能和投入档；还没读过的段是空的 */
+		skills: { text: string; engagement: Engagement | null }[];
 	})[];
 };
 

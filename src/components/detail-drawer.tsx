@@ -47,24 +47,19 @@ export function DetailDrawer({
 	);
 }
 
-/** 详情正文里带计数的一节，例如「外部 3 段」「细分 12 项」。 */
+/** 详情正文里带小标题的一节，例如「细分」。 */
 export function DetailSection({
 	title,
-	count,
 	children,
 }: {
 	title: string;
-	count: string;
 	children: ReactNode;
 }) {
 	return (
 		<section className="flex flex-col gap-2">
-			<h3 className="flex items-baseline gap-1.5">
+			<h3>
 				<Text size="sm" type="secondary" weight="medium">
 					{title}
-				</Text>
-				<Text size="xs" type="quaternary">
-					{count}
 				</Text>
 			</h3>
 			{children}

@@ -134,10 +134,6 @@
 	border-top: 1px solid var(--color-border-secondary);
 }
 
-.ui-modal-confirm {
-	max-width: 420px;
-}
-
 .ui-modal-confirm-body {
 	padding-block-start: 12px;
 

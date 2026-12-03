@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Block } from "#/components/ui/block";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -14,6 +13,7 @@ import {
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { px, useMeasured } from "../../kit/readings";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Mark = "unchecked" | "checked" | "indeterminate";

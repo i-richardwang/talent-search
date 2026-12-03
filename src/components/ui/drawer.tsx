@@ -158,22 +158,18 @@ interface DrawerProps {
 	children: ReactNode;
 	/** 头部右侧、关闭按钮左边的动作。 */
 	extra?: ReactNode;
-	/** 没有头部，关闭按钮浮在右上角。 */
-	noHeader?: boolean;
 	onClose: () => void;
 	open: boolean;
-	placement?: DrawerPlacement;
-	title?: ReactNode;
+	title: ReactNode;
 	width?: string;
 }
 
+/** 从右边滑出的一次阅读：头部是标题、动作和关闭。从左边滑出的一栏用 `AppNavDrawer`。 */
 export function Drawer({
 	open,
-	placement = "right",
 	width = "var(--container-detail)",
 	title,
 	extra,
-	noHeader,
 	afterClose,
 	onClose,
 	children,
@@ -188,24 +184,14 @@ export function Drawer({
 		>
 			<DrawerPortal>
 				<DrawerBackdrop />
-				<DrawerPopup placement={placement} width={width}>
-					{noHeader ? (
-						<div className="ui-drawer-extra ui-drawer-extra-floating">
+				<DrawerPopup width={width}>
+					<div className="ui-drawer-header">
+						<DrawerTitle>{title}</DrawerTitle>
+						<div className="ui-drawer-extra">
+							{extra}
 							<DrawerClose />
 						</div>
-					) : (
-						<div className="ui-drawer-header">
-							{title === undefined ? (
-								<span />
-							) : (
-								<DrawerTitle>{title}</DrawerTitle>
-							)}
-							<div className="ui-drawer-extra">
-								{extra}
-								<DrawerClose />
-							</div>
-						</div>
-					)}
+					</div>
 					<div className="ui-drawer-content">
 						<div className="ui-drawer-body-content">{children}</div>
 					</div>

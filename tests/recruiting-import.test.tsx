@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { recruitingBatch } from "#/corpus/recruiting-contract";
+import type { Scope } from "#/db/snapshot";
 import { OWNER, setup } from "./fixture";
 
 import {
 	PUBLIC_POOL,
 	seedRecruitingScope,
+	TECH_POOL,
+	USER_COE,
 	USER_OTHER,
 	USER_TECH,
 } from "./recruiting-fixture";
@@ -19,13 +22,31 @@ const { catalogSchema } = await import("#/db/catalog-schema");
 const { withReadSnapshot } = await import("#/db/snapshot");
 const { importRecruitingBatch } = await import("#/corpus/recruiting-import");
 const { execute, compileCondition } = await import("#/search/execute");
-const { personData, personDetail } = await import("#/server/data");
+const { personDetail } = await import("#/server/data");
 const { explainCondition } = await import("#/server/explain");
 const { resumeResponse } = await import("#/server/resume-files");
 const { PersonSummary } = await import("#/components/person-summary");
 const { ResumeSources } = await import("#/components/resume-sources");
-const { PersonProfile } = await import("#/routes/p/$personId");
+const { PersonProfilePage } = await import("#/routes/p/$personId");
 const { Routed } = await import("../scripts/design-system/preview/routed");
+
+/** 名片上的最高学历（`person_card`）：学校、专业、毕业年份取自同一份。 */
+function cardEducation(scope: Scope, id: string) {
+	return withReadSnapshot(
+		scope,
+		async (c) =>
+			(
+				await c.query<{
+					school: string;
+					major: string;
+					graduation_year: number | null;
+				}>(
+					"select school, major, graduation_year from person_card where person_id=$1",
+					[id],
+				)
+			).rows[0],
+	);
+}
 
 before(() => seedRecruitingScope(pool));
 
@@ -282,10 +303,11 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			 returning content_key`,
 		);
 		assert.equal(new Set(inserted.rows.map((row) => row.content_key)).size, 3);
-		const legacy =
-			await pool.query(`select content_key, md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description) as old_key from experience
+		// 全职段的内容键不含经历类型，只有实习和项目追加类型
+		const work =
+			await pool.query(`select content_key, md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description) as untyped_key from experience
 			where person_id='content-key-test' and experience_type='work'`);
-		assert.equal(legacy.rows[0].content_key, legacy.rows[0].old_key);
+		assert.equal(work.rows[0].content_key, work.rows[0].untyped_key);
 		await pool.query("delete from person where person_id = 'content-key-test'");
 
 		// 许青崖既有更近的 project（2025-11）又有全职 work（2025-08），recent_company/title 应优先全职 work
@@ -440,12 +462,16 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 	});
 
 	test("无 PDF 原件的批量导入档案在详情与 UI 中优雅展示", async () => {
-		const profile = await personData({ account: USER_TECH }, luId);
+		const profile = await personDetail({ account: USER_TECH }, luId);
 		assert.ok(profile);
-		assert.equal(profile.person.major, "人工智能");
-		assert.equal(profile.person.graduationYear, 2026);
 		assert.equal(profile.person.recruitment, "校招");
-		assert.equal(profile.educations.length, 2);
+		assert.deepEqual(
+			profile.educations.map((ed) => [ed.major, ed.graduationYear]),
+			[
+				["人工智能", 2026],
+				["计算机科学与技术", 2024],
+			],
+		);
 		assert.equal(profile.sources.length, 1);
 		assert.equal(profile.sources[0]?.has_file, false);
 		assert.equal(profile.sources[0]?.source_kind, "recruiting_batch");
@@ -456,28 +482,35 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		const resp = await resumeResponse(USER_TECH, firstSource.id, false);
 		assert.equal(resp.status, 404);
 
-		// SSR 渲染：不出现失效的预览按钮/原件对照/iframe，展示专业、届别、渠道、教育经历、实习/项目徽章
+		// SSR 渲染：不出现失效的预览按钮/原件对照/iframe；概要写联系方式，
+		// 专业、届别、教育经历和实习/项目徽章在履历里
+		const today = "2026-12-03";
 		const summaryHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
-				<PersonSummary person={profile.person} sources={profile.sources} />
+				<PersonSummary
+					owner={profile.owner}
+					person={profile.person}
+					sources={profile.sources}
+					today={today}
+				/>
 			</Routed>,
 		);
 		assert.doesNotMatch(summaryHtml, /预览简历/);
-		assert.match(summaryHtml, /校招/);
-		assert.match(summaryHtml, /人工智能/);
-		assert.match(summaryHtml, /2026届/);
 		assert.match(summaryHtml, /13900000001/);
 
+		const data = { ...profile, lists: { members: [], matches: [] } };
 		const profileHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
-				<PersonProfile {...profile} lists={{ members: [], matches: [] }} />
+				<PersonProfilePage data={data} today={today} />
 			</Routed>,
 		);
 		assert.doesNotMatch(profileHtml, /履历与原件对照/);
 		assert.doesNotMatch(profileHtml, /预览简历/);
-		assert.doesNotMatch(profileHtml, /简历原件 · 1/);
-		assert.match(profileHtml, /档案来源 · 1/);
+		assert.match(profileHtml, /简历原件/);
+		assert.doesNotMatch(profileHtml, /简历原件 · /);
 		assert.match(profileHtml, /教育经历/);
+		assert.match(profileHtml, /人工智能/);
+		assert.match(profileHtml, /2024-09 至 2026-06/);
 		assert.match(profileHtml, /星海理工学院/);
 		assert.match(profileHtml, /启衡大学/);
 		assert.match(profileHtml, /实习/);
@@ -485,24 +518,25 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 		const openEdHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
-				<PersonProfile
-					{...profile}
-					educations={[
-						{
-							id: 999,
-							school: "未明学院",
-							major: "计算机",
-							educationLevel: "硕士",
-							schoolTier: "",
-							overseasEducated: null,
-							startDate: "2024-09-01",
-							endDate: null,
-							graduationYear: null,
-						},
-					]}
-					lists={{ members: [], matches: [] }}
-					segments={[]}
-					touches={[]}
+				<PersonProfilePage
+					data={{
+						...data,
+						educations: [
+							{
+								school: "未明学院",
+								major: "计算机",
+								educationLevel: "硕士",
+								schoolTier: "",
+								overseasEducated: null,
+								startDate: "2024-09-01",
+								endDate: null,
+								graduationYear: null,
+							},
+						],
+						timeline: [],
+						touches: [],
+					}}
+					today={today}
 				/>
 			</Routed>,
 		);
@@ -511,11 +545,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 		const sourcesHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
-				<ResumeSources
-					embedPreview
-					items={profile.sources}
-					personId={profile.person.personId}
-				/>
+				<ResumeSources items={profile.sources} />
 			</Routed>,
 		);
 		assert.doesNotMatch(sourcesHtml, /<iframe/);
@@ -714,10 +744,13 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			{ actorId: OWNER },
 		);
 		assert.equal(inherited.updated, 1);
-		const currentProfile = await personData({ account: USER_TECH }, id);
+		const currentProfile = await personDetail({ account: USER_TECH }, id);
 		assert.ok(currentProfile);
-		assert.equal(currentProfile.person.school, "PDF 学校");
-		assert.equal(currentProfile.segments[0]?.title, "新版");
+		assert.equal(
+			(await cardEducation({ account: USER_TECH }, id))?.school,
+			"PDF 学校",
+		);
+		assert.equal(currentProfile.timeline[0]?.title, "新版");
 		assert.ok(currentProfile.sources.some((s) => s.latest && !s.has_file));
 		assert.ok(
 			currentProfile.sources.some(
@@ -770,9 +803,9 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		);
 		const id = created.people.get("stages");
 		assert.ok(id);
-		const profile = await personDetail("all", id);
-		assert.equal(profile?.person.school, master.school);
-		assert.equal(profile?.person.major, "");
+		const card = await cardEducation("all", id);
+		assert.equal(card?.school, master.school);
+		assert.equal(card?.major, "");
 		const { discover } = await import("#/server/discover");
 		const names = await discover(
 			{ account: USER_TECH },
@@ -808,11 +841,100 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		);
 		assert.deepEqual(merged, [{ school_tier: "985", overseas: "是" }]);
 		const details = (
-			await personData({ account: USER_TECH }, id)
+			await personDetail({ account: USER_TECH }, id)
 		)?.educations.filter((e) => e.educationLevel === "硕士");
 		assert.equal(details?.length, 1);
 		assert.equal(details?.[0]?.schoolTier, "985");
 		assert.equal(details?.[0]?.overseasEducated, true);
 		await pool.query("delete from person where person_id=$1", [id]);
+	});
+
+	test("详情的教育经历和目录同一份：人事只有学历摘要、人才池有逐段时两段都在", async () => {
+		// EMP-1 的人事档案只有最高学历「明德大学 硕士」，入池的简历另有一段「启衡大学 本科」
+		await pool.query(
+			"insert into pool_member(pool_id,person_id,added_by,contacts) values($1,'EMP-1',$2,'{}')",
+			[TECH_POOL, OWNER],
+		);
+		await pool.query(
+			`insert into profile_source(person_id,source_kind,pool_id,created_by,parsed)
+			 values('EMP-1','recruiting_batch',$1,$2,$3)`,
+			[
+				TECH_POOL,
+				OWNER,
+				JSON.stringify({
+					name: "已入职算法员工",
+					education: "本科",
+					school: "启衡大学",
+					major: "软件工程",
+					graduationYear: "2018",
+					contacts: { phone: "", email: "", wechat: "" },
+					experiences: [],
+				}),
+			],
+		);
+		await pool.query(
+			`insert into person_education(person_id,origin,school,major,education_level,education_rank,graduation_year,start_date,end_date,school_tier)
+			 values('EMP-1',$1,'启衡大学','软件工程','本科',3,2018,'2014-09-01','2018-06-30','211')`,
+			[TECH_POOL],
+		);
+		const cat = catalogSchema();
+		const segments = async (scope: Scope) => {
+			const detail = await personDetail(scope, "EMP-1");
+			assert.ok(detail);
+			const catalog = await withReadSnapshot(
+				scope,
+				async (c) =>
+					(
+						await c.query<{
+							school: string | null;
+							major: string | null;
+							education: string | null;
+							school_tier: string | null;
+							overseas: string | null;
+							start_date: string | null;
+							end_date: string | null;
+							graduation_year: number | null;
+						}>(
+							`select school,major,education,school_tier,overseas,start_date::text,end_date::text,graduation_year
+							 from "${cat}".education where person_id='EMP-1'`,
+						)
+					).rows,
+			);
+			const sorted = (rows: object[]) =>
+				rows.map((r) => JSON.stringify(r)).sort();
+			assert.deepEqual(
+				sorted(detail.educations),
+				sorted(
+					catalog.map((r) => ({
+						school: r.school ?? "",
+						major: r.major ?? "",
+						educationLevel: r.education ?? "",
+						schoolTier: r.school_tier ?? "",
+						overseasEducated: r.overseas === null ? null : r.overseas === "是",
+						startDate: r.start_date,
+						endDate: r.end_date,
+						graduationYear: r.graduation_year,
+					})),
+				),
+			);
+			return detail.educations.map((e) => [
+				e.school,
+				e.educationLevel,
+				e.startDate,
+			]);
+		};
+		assert.deepEqual(await segments({ account: USER_TECH }), [
+			["明德大学", "硕士", null],
+			["启衡大学", "本科", "2014-09-01"],
+		]);
+		// 看不到人才池的账号只有人事的那一段
+		assert.deepEqual(await segments({ account: USER_COE }), [
+			["明德大学", "硕士", null],
+		]);
+		await pool.query("delete from person_education where person_id='EMP-1'");
+		await pool.query(
+			"delete from profile_source where person_id='EMP-1' and pool_id is not null",
+		);
+		await pool.query("delete from pool_member where person_id='EMP-1'");
 	});
 });

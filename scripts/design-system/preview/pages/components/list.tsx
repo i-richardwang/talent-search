@@ -11,7 +11,6 @@ import {
 	ListViewLink,
 	ListViewRow,
 } from "#/components/ui/list";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -22,6 +21,7 @@ import {
 } from "#/components/ui/table";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { stay } from "../../kit/stay";
 

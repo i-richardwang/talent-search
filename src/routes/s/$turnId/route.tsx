@@ -192,24 +192,26 @@ function Workbench() {
 		if (canMore) updateView(allPages(total));
 	};
 
-	// 对话的链才有线程；没配查询理解时线程只能看，不能补充需求
-	const conversation = mode === "conversation" && (
-		<Thread
-			autoFocus={threadOpen}
-			composer={composer}
-			example={example}
-			earlier={thread.slice(0, -1)}
-			fault={attemptFault}
-			latest={latest}
-			progress={progress}
-			onAnswer={answer}
-			onQuery={(input) => commit(input, { from: turnId })}
-			onRetry={retryAttempt}
-			understanding={understanding}
-			viewing={turnId}
-			waiting={working && latest.spec === null}
-		/>
-	);
+	// 对话的链才有线程；没配查询理解时线程只能看，不能补充需求。关键词的链没有线程，
+	// 右栏只在打开一个人的详情时出现，平时名单铺满
+	const conversation =
+		mode === "conversation" ? (
+			<Thread
+				autoFocus={threadOpen}
+				composer={composer}
+				example={example}
+				earlier={thread.slice(0, -1)}
+				fault={attemptFault}
+				latest={latest}
+				progress={progress}
+				onAnswer={answer}
+				onQuery={(input) => commit(input, { from: turnId })}
+				onRetry={retryAttempt}
+				understanding={understanding}
+				viewing={turnId}
+				waiting={working && latest.spec === null}
+			/>
+		) : null;
 
 	const [help, setHelp] = useState(false);
 
@@ -311,12 +313,6 @@ function Workbench() {
 					<SidePanel
 						conversation={conversation}
 						detail={open ? <Outlet /> : null}
-						onQuickFollowUp={
-							mode === "conversation" && understanding
-								? (text) => commit({ kind: "sentence", text }, { from: turnId })
-								: undefined
-						}
-						quickFollowUpDisabled={working && latest.spec === null}
 					/>
 				}
 				detailModal={

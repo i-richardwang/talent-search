@@ -22,7 +22,8 @@
 	}
 }
 
-.ui-action-icon-active {
+/* 和上面的字色同一特异性、写在后面：按下态（复制后的对勾、开着的面板）字色是正文色，悬停不退回。 */
+.ui-action-icon.ui-action-icon-active {
 	color: var(--color-fg);
 	background: var(--color-fill-secondary);
 

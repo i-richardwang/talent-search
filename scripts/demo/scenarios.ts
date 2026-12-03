@@ -1115,7 +1115,7 @@ export const touches: {
 		author: "admin",
 		daysAgo: 5,
 		due: 0,
-		intent: "推进中",
+		intent: "流程中",
 		notes: "一面反馈积极。希望年终奖后3月再确定入职时间，今天确认复试档期。",
 	},
 	{
@@ -1156,7 +1156,7 @@ export const touches: {
 		author: "admin",
 		daysAgo: 4,
 		due: 3,
-		intent: "推进中",
+		intent: "流程中",
 		notes: "已约业务负责人下周聊，偏好有商家增长团队的岗位。",
 	},
 	{
@@ -1238,7 +1238,7 @@ export const employeeHistory = {
 		{
 			author: "admin",
 			touched: "2020-08-03",
-			intent: "推进中",
+			intent: "流程中",
 			nextFollowUp: null,
 			notes: "已接受录用，预计 9 月加入数据平台部。",
 		},

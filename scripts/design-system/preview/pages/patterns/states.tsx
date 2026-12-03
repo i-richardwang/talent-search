@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -37,6 +36,7 @@ import { KEYWORD_LABEL } from "#/search/keywords";
 import type { AttemptFault, SearchMode } from "#/server/turn";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
 import { COVERED, EMPTIES, KEYWORD_SPEC, SPEC } from "../../samples/conditions";

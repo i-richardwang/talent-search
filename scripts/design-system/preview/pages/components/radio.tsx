@@ -155,7 +155,7 @@ function Usage() {
 				</RadioGroup>
 			</Example>
 			<Example
-				description="整行可选，选中的一行在末尾显示勾选标记。"
+				description="一个选项不止一行时整行可选，圆点对齐第一行，选中的一行铺一层底。"
 				title="列表行"
 			>
 				<RadioGroup

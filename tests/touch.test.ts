@@ -14,7 +14,7 @@ test("联系记录需要内容、有效意向和有序的跟进日期", () => {
 	])
 		assert.equal(touchSchema.safeParse({ ...base, ...fields }).success, false);
 	for (const fields of [
-		{ intent: "推进中" },
+		{ intent: "流程中" },
 		{ nextFollowUp: "2025-04-05" },
 		{ touched: "2025-04-05", nextFollowUp: "2025-04-05" },
 	])

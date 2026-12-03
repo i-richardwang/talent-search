@@ -232,6 +232,26 @@ export const PEOPLE: PersonCard[] = [
 	},
 ];
 
+/**
+ * 各段经历读出的技能和投入档，已是标准写法：详情里每段经历底下列的是它，
+ * 筛选「技能」一维也从这里数。
+ */
+const SKILLS: Record<number, SampleExperience["skills"]> = {
+	101: [
+		{ text: "团队管理", engagement: "主导" },
+		{ text: "推荐系统", engagement: "做过" },
+	],
+	102: [{ text: "推荐系统", engagement: "做过" }],
+	202: [{ text: "推荐系统", engagement: "做过" }],
+	302: [{ text: "推荐系统", engagement: "主导" }],
+	303: [{ text: "团队管理", engagement: "做过" }],
+	401: [{ text: "推荐系统", engagement: "提到" }],
+	602: [
+		{ text: "推荐系统", engagement: "主导" },
+		{ text: "团队管理", engagement: "做过" },
+	],
+};
+
 /** 一段公司内的任职：部门路径由本公司名和部门拼出来，入职前那几列留空。 */
 function internal(
 	row: Pick<
@@ -261,6 +281,7 @@ function internal(
 		seqInferredL1: "",
 		seqInferredL2: "",
 		description: "",
+		skills: SKILLS[row.id] ?? [],
 	};
 }
 
@@ -293,6 +314,7 @@ function external(
 		seqL2: "",
 		seqL3: "",
 		level: "",
+		skills: SKILLS[row.id] ?? [],
 	};
 }
 
@@ -692,17 +714,6 @@ export function evidenceOf(personId: string): Evidence[] {
 	return resultOf(personId)?.evidence ?? [];
 }
 
-/** 各段经历抽出的能力词，已是标准写法；筛选「技能」一维从这里数。 */
-const SKILLS: Record<number, string[]> = {
-	101: ["团队管理"],
-	102: ["推荐系统"],
-	202: ["推荐系统"],
-	302: ["推荐系统"],
-	303: ["团队管理"],
-	401: ["推荐系统"],
-	602: ["推荐系统", "团队管理"],
-};
-
 /** 六个人的每段经历写成分面要读的那几列，和检索层取回的事实同形。 */
 const FACTS: PopulationFact[] = EXPERIENCES.map((x) => {
 	const person = PEOPLE.find((row) => row.personId === x.personId);
@@ -716,7 +727,7 @@ const FACTS: PopulationFact[] = EXPERIENCES.map((x) => {
 		experienceType: x.experienceType,
 		companyTag: x.companyMeta?.company_tag ?? null,
 		mainIndustries: x.mainIndustries,
-		skills: SKILLS[x.id] ?? [],
+		skills: x.skills.map((skill) => skill.text),
 		level: person.curLevelBand,
 		levelRank: person.curLevelRank,
 		recruitment: person.recruitment,

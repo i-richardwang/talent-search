@@ -20,11 +20,7 @@ import { Popover } from "#/components/ui/popover";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
-import {
-	Toolbar,
-	ToolbarButton,
-	ToolbarSeparator,
-} from "#/components/ui/toolbar";
+import { Toolbar, ToolbarButton } from "#/components/ui/toolbar";
 import { downloadRoster, exportColumns } from "#/lib/export";
 import { logExport } from "#/server/functions";
 import type { Pick, Picks } from "../-lib/picks";
@@ -61,78 +57,62 @@ export function PickDock({
 	if (chosen.length === 0) return null;
 
 	return (
-		/* 通栏这一层不接鼠标，只有工具栏自己接，不挡住它下面的名单行。 */
-		<div className="pointer-events-none sticky bottom-6 z-stick flex justify-center pt-6">
-			<Toolbar
-				aria-label="已选择的人"
-				className="pointer-events-auto transition-[opacity,translate] duration-200 ease-out starting:translate-y-2 starting:opacity-0"
-			>
-				<Text aria-live="polite" className="me-2" weight="medium">
-					已选 <span className="tabular-nums">{chosen.length}</span> 人
-				</Text>
-				<Chosen chosen={chosen} onList={new Set(shownIds)} onRemove={remove} />
-				<CollectToList
-					people={chosen.map((p) => p.personId)}
-					root={root}
+		<Toolbar
+			aria-label="已选择的人"
+			clearHotkey="esc"
+			count={chosen.length}
+			onClear={clear}
+		>
+			<Chosen chosen={chosen} onList={new Set(shownIds)} onRemove={remove} />
+			<CollectToList
+				people={chosen.map((p) => p.personId)}
+				root={root}
+				trigger={(open, opening) => (
+					<ToolbarButton
+						onClick={open}
+						render={
+							<Button
+								icon={ListPlusIcon}
+								loading={opening}
+								size="small"
+								type="text"
+							/>
+						}
+					>
+						加入清单
+					</ToolbarButton>
+				)}
+			/>
+			{operate && external.length > 0 && (
+				<AddToPool
+					people={external.map((p) => p.personId)}
+					internal={chosen.length - external.length}
 					trigger={(open, opening) => (
 						<ToolbarButton
 							onClick={open}
 							render={
 								<Button
-									icon={ListPlusIcon}
+									icon={FolderInputIcon}
 									loading={opening}
 									size="small"
 									type="text"
 								/>
 							}
 						>
-							加入清单
+							加入人才池
 						</ToolbarButton>
 					)}
 				/>
-				{operate && external.length > 0 && (
-					<AddToPool
-						people={external.map((p) => p.personId)}
-						internal={chosen.length - external.length}
-						trigger={(open, opening) => (
-							<ToolbarButton
-								onClick={open}
-								render={
-									<Button
-										icon={FolderInputIcon}
-										loading={opening}
-										size="small"
-										type="text"
-									/>
-								}
-							>
-								加入人才池
-							</ToolbarButton>
-						)}
-					/>
-				)}
-				<ExportDialog
-					loading={loading}
-					names={names}
-					onAll={onAll}
-					picked={chosen}
-					reach={reachOf(total)}
-					total={total}
-				/>
-				<ToolbarSeparator />
-				<ToolbarButton
-					onClick={clear}
-					render={
-						<ActionIcon
-							icon={XIcon}
-							size="small"
-							title="清空已选"
-							tooltipProps={{ hotkey: "esc" }}
-						/>
-					}
-				/>
-			</Toolbar>
-		</div>
+			)}
+			<ExportDialog
+				loading={loading}
+				names={names}
+				onAll={onAll}
+				picked={chosen}
+				reach={reachOf(total)}
+				total={total}
+			/>
+		</Toolbar>
 	);
 }
 
@@ -152,7 +132,7 @@ function Chosen({
 }) {
 	return (
 		<Popover
-			className="max-h-(--available-height) w-64 overflow-y-auto"
+			width={256}
 			content={
 				<>
 					<Text as="div" className="px-1" weight="medium">
@@ -247,7 +227,7 @@ function ExportDialog({
 				}
 			/>
 			<Modal
-				className="max-w-md"
+				width={420}
 				closable={!exporting}
 				onCancel={close}
 				open={open}

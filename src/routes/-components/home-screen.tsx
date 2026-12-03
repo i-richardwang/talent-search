@@ -4,7 +4,9 @@ import {
 	ChevronRightIcon,
 	FileTextIcon,
 	FolderOpenIcon,
+	type LucideIcon,
 } from "lucide-react";
+import type { ReactElement, ReactNode } from "react";
 import { SourcingListCard } from "#/components/sourcing-list-card";
 import { AppHome } from "#/components/ui/app-layout";
 import { Block, BlockLink } from "#/components/ui/block";
@@ -19,6 +21,7 @@ import { TextLink } from "#/components/ui/text-link";
 import type { QueryInput } from "#/search/spec";
 import type { homeLists } from "#/server/sourcing-lists";
 import type { SearchMode } from "#/server/turn";
+import { poolSearch } from "../-lib/pool-search";
 import {
 	ago,
 	HOME_RECENT_COUNT,
@@ -26,7 +29,6 @@ import {
 	recentSummary,
 } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
-import { poolSearch } from "../pools/-search";
 import { ModeSelect } from "./mode-select";
 import { useNavControl } from "./nav-control";
 import { PageHeader } from "./page-header";
@@ -34,7 +36,8 @@ import { LoadFailed, recentIcon } from "./recent-item";
 import { ZeroState } from "./zero-state";
 
 /** 搜索首页按模型配置和用户选择展示输入框。池范围只用于首轮搜索。
- * 搜索框下方按需展示待办提醒、进行中的寻访项目卡片和最近搜索记录；首次使用 AI 搜索时提供可填入的示例。
+ * 搜索框下方按需展示今天要处理的事（只给入口，名单在「我的跟进」和人才池里）、进行中的寻访清单
+ * 和最近搜索记录；首次使用 AI 搜索时提供可填入的示例。
  */
 export function HomeScreen({
 	understanding,
@@ -90,71 +93,28 @@ export function HomeScreen({
 							className="flex flex-wrap items-center gap-2"
 						>
 							{todos.follow > 0 && (
-								<Block
-									align="center"
-									clickable
-									gap={8}
-									horizontal
-									paddingBlock={8}
-									paddingInline={12}
-									variant="outlined"
+								<TodoLink
+									icon={CalendarClockIcon}
+									render={<Link to="/follow-ups" />}
 								>
-									<Icon
-										className="text-warning"
-										icon={CalendarClockIcon}
-										size={14}
-									/>
-									<BlockLink
-										className="inline-flex items-center gap-2 text-fg text-sm"
-										render={<Link to="/follow-ups" />}
-									>
-										<span>待跟进</span>
-										<span className="font-medium tabular-nums">
-											{todos.follow} 人
-										</span>
-									</BlockLink>
-									<Icon
-										className="text-fg-tertiary"
-										icon={ChevronRightIcon}
-										size={14}
-									/>
-								</Block>
+									今天要跟进 {todos.follow} 人
+								</TodoLink>
 							)}
 							{todos.imports > 0 && (
-								<Block
-									align="center"
-									clickable
-									gap={8}
-									horizontal
-									paddingBlock={8}
-									paddingInline={12}
-									variant="outlined"
+								<TodoLink
+									icon={FileTextIcon}
+									render={
+										<Link
+											search={poolSearch({
+												pendingOnly: true,
+												tab: "imports",
+											})}
+											to="/pools"
+										/>
+									}
 								>
-									<Icon className="text-info" icon={FileTextIcon} size={14} />
-									<BlockLink
-										className="inline-flex items-center gap-2 text-fg text-sm"
-										render={
-											<Link
-												search={poolSearch({
-													all: true,
-													pendingOnly: true,
-													tab: "imports",
-												})}
-												to="/pools"
-											/>
-										}
-									>
-										<span>待确认简历</span>
-										<span className="font-medium tabular-nums">
-											{todos.imports} 份
-										</span>
-									</BlockLink>
-									<Icon
-										className="text-fg-tertiary"
-										icon={ChevronRightIcon}
-										size={14}
-									/>
-								</Block>
+									还有 {todos.imports} 份简历待确认
+								</TodoLink>
 							)}
 						</section>
 					)}
@@ -185,6 +145,35 @@ export function HomeScreen({
 			modeSelect={understanding && <ModeSelect mode={mode} pool={pool} />}
 			onQuery={onQuery}
 		/>
+	);
+}
+
+/** 首页上一件要去处理的事：整块是一条链接，数字就是要处理的量。 */
+function TodoLink({
+	icon,
+	render,
+	children,
+}: {
+	icon: LucideIcon;
+	render: ReactElement;
+	children: ReactNode;
+}) {
+	return (
+		<Block
+			align="center"
+			clickable
+			gap={8}
+			horizontal
+			paddingBlock={8}
+			paddingInline={12}
+			variant="outlined"
+		>
+			<Icon className="text-fg-secondary" icon={icon} />
+			<BlockLink className="text-fg text-sm tabular-nums" render={render}>
+				{children}
+			</BlockLink>
+			<Icon className="text-fg-tertiary" icon={ChevronRightIcon} />
+		</Block>
 	);
 }
 

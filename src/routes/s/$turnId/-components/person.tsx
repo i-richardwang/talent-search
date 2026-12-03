@@ -1,30 +1,19 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { BriefcaseBusinessIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { Maximize2Icon, RotateCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { CareerBar } from "#/components/career-bar";
+import { DetailSection } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
-import { PersonEducations } from "#/components/person-career";
-import { PersonSections } from "#/components/person-sections";
-import { PersonIdentity, PersonSummary } from "#/components/person-summary";
+import { TIMELINE_RAIL } from "#/components/person-career";
+import { type PersonData, PersonDetail } from "#/components/person-detail";
+import { PersonTitle } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { NavHeaderTitle } from "#/components/ui/app-layout";
-import { Breadcrumb } from "#/components/ui/breadcrumb";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
-import { Icon } from "#/components/ui/icon";
 import { Skeleton } from "#/components/ui/skeleton";
-import { Text } from "#/components/ui/text";
-import type {
-	Evidence,
-	PersonDetail,
-	PersonOwnerSummary,
-} from "#/search/result";
-import type { TouchEntry } from "#/server/person-touches";
-import type { ResumeSource } from "#/server/resume-files";
-import type { PersonListData } from "#/server/sourcing-lists";
+import type { Evidence } from "#/search/result";
 import { countedOf } from "../-lib/claim-lines";
 import { PaneHeader } from "./pane-header";
-import { Timeline } from "./timeline";
 
 /* 一个人的详情（`p.$personId.tsx` 的三种内容）：详情、换人途中的骨架、找不到这个工号。 */
 
@@ -50,25 +39,6 @@ function Pane({
 	);
 }
 
-/** 「任职经历」一节：标题和时间线。 */
-function Career({ children }: { children: ReactNode }) {
-	return (
-		<section className="flex flex-col gap-2">
-			<h3 className="flex items-center gap-2 px-2 py-1">
-				<Icon
-					className="text-fg-tertiary"
-					icon={BriefcaseBusinessIcon}
-					size={16}
-				/>
-				<Text size="sm" type="secondary" weight="medium">
-					任职经历
-				</Text>
-			</h3>
-			<div className="px-3 py-1">{children}</div>
-		</section>
-	);
-}
-
 /** 骨架里的时间轴画几段：一屏里看得见的段数，够看出是一条时间轴。 */
 const PENDING_STAGES = [0, 1, 2] as const;
 
@@ -83,12 +53,12 @@ export function PersonPending() {
 				<Skeleton.Text width="48%" />
 				<Skeleton.Text size="xs" width="66%" />
 			</div>
-			<div className="flex items-center gap-4 border-border-secondary border-b px-2 py-2">
+			<div className="flex items-center gap-4 px-2 py-2">
 				<Skeleton.Text size="sm" width={26} />
 				<Skeleton.Text size="sm" width={58} />
 				<Skeleton.Text size="sm" width={58} />
 			</div>
-			<Career>
+			<DetailSection title="任职经历">
 				<div className="mb-4">
 					<Skeleton height={10} />
 					<div className="mt-1.5 flex h-4 items-center justify-between">
@@ -98,10 +68,7 @@ export function PersonPending() {
 				</div>
 				<ol className="flex flex-col">
 					{PENDING_STAGES.map((stage) => (
-						<li
-							className="grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2"
-							key={stage}
-						>
+						<li className={TIMELINE_RAIL} key={stage}>
 							<span className="flex flex-col items-center pt-2">
 								<span className="flex h-(--text-base--line-height) items-center">
 									<Skeleton.Avatar size={10} />
@@ -119,7 +86,7 @@ export function PersonPending() {
 						</li>
 					))}
 				</ol>
-			</Career>
+			</DetailSection>
 		</Pane>
 	);
 }
@@ -166,120 +133,69 @@ export function PersonFailed() {
 }
 
 /**
- * 一个人的详情，用来逐段核对：当前的几条属性和任职经历。
+ * 搜索右栏里的一个人（窄屏是弹窗）：页头是名字和编号，右边登记联系、加入清单、展开到
+ * 完整档案和关闭；正文是 `PersonDetail`，履历里标出这次搜索算数的段。
  *
- * `evidence` 是这个人在当前检索里的全部证据，轨迹条和时间线据此标出算数的段；
- * 不在名单上、或名单按人排时是空的。
+ * `evidence` 是这个人在当前检索里的全部证据；不在名单上、或名单按人排时是空的。
+ * 要接着和 AI 说话，关掉详情回到线程。
  */
 export function Person({
-	lists,
-	currentTurnIds,
-	inConversation = false,
-	person: e,
-	owner,
-	educations = [],
-	interviews = [],
-	sources = [],
-	touches = [],
-	timeline,
+	data,
+	today,
 	evidence,
+	turnIds,
 }: {
-	person: PersonDetail["person"];
-	owner?: PersonOwnerSummary;
-	educations?: PersonDetail["educations"];
-	interviews?: PersonDetail["interviews"];
-	currentTurnIds?: readonly string[];
-	inConversation?: boolean;
-	lists?: PersonListData;
-	touches?: TouchEntry[];
-	sources?: ResumeSource[];
-	timeline: PersonDetail["timeline"];
+	data: PersonData;
+	today: string;
 	evidence: Evidence[];
+	turnIds: readonly string[];
 }) {
-	const counted = countedOf(evidence);
-	const backLink = (
-		<Link
-			from="/s/$turnId/p/$personId"
-			params={(prev) => prev}
-			replace
-			search={(prev) => prev}
-			to="/s/$turnId"
-		/>
-	);
-
+	const { person } = data;
 	return (
-		/* 换人时整栏淡入一次；按 personId 换 key 让动画重播。 */
-		<div className="settle" key={e.personId}>
+		/* 换人时整栏淡入一次；按 personId 换 key 让动画重播，页签也回到「履历」。 */
+		<div className="settle" key={person.personId}>
 			<Pane
 				right={
 					<>
-						<PersonActions
-							linkToProfile
-							owner={owner}
-							person={e}
-							sources={sources}
+						<PersonActions owner={data.owner} person={person} />
+						<ActionIcon
+							icon={Maximize2Icon}
+							render={
+								<Link
+									params={{ personId: person.personId }}
+									to="/p/$personId"
+								/>
+							}
+							size="header"
+							title="展开到完整档案"
 						/>
-						{!inConversation && (
-							<ActionIcon
-								icon={XIcon}
-								render={backLink}
-								size="header"
-								title="关闭详情"
-								tooltipProps={{ hotkey: "esc" }}
-							/>
-						)}
+						<ActionIcon
+							icon={XIcon}
+							render={
+								<Link
+									from="/s/$turnId/p/$personId"
+									params={(prev) => prev}
+									replace
+									search={(prev) => prev}
+									to="/s/$turnId"
+								/>
+							}
+							size="header"
+							title="关闭"
+							tooltipProps={{ hotkey: "esc" }}
+						/>
 					</>
 				}
 				title={
-					inConversation ? (
-						<Breadcrumb
-							items={[
-								{
-									key: "chat",
-									label: "对话",
-									render: backLink,
-								},
-								{
-									key: "person",
-									label: <PersonIdentity person={e} />,
-								},
-							]}
-						/>
-					) : (
-						<NavHeaderTitle as="h2">
-							<PersonIdentity person={e} />
-						</NavHeaderTitle>
-					)
+					<NavHeaderTitle as="h2">
+						<PersonTitle person={person} />
+					</NavHeaderTitle>
 				}
 			>
-				<PersonSummary
-					currentTurnIds={currentTurnIds}
-					lists={lists}
-					owner={owner}
-					person={e}
-					sources={sources}
-				/>
-				<PersonSections
-					owner={owner}
-					person={e}
-					interviews={interviews}
-					touches={touches}
-					sources={sources}
-					lists={lists}
-					currentTurnIds={currentTurnIds}
-					career={
-						<div className="flex flex-col gap-4">
-							<Career>
-								<CareerBar
-									counted={counted}
-									hireDate={e.hireDate}
-									rows={timeline}
-								/>
-								<Timeline counted={counted} rows={timeline} />
-							</Career>
-							<PersonEducations educations={educations} />
-						</div>
-					}
+				<PersonDetail
+					data={data}
+					scene={{ kind: "search", counted: countedOf(evidence), turnIds }}
+					today={today}
 				/>
 			</Pane>
 		</div>

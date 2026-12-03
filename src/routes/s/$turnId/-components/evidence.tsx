@@ -1,3 +1,4 @@
+import { Dot } from "#/components/evidence-dot";
 import { Text } from "#/components/ui/text";
 import { cn } from "#/lib/utils";
 import type { ClaimBasis, Evidence } from "#/search/result";
@@ -9,29 +10,6 @@ import { evidenceField, tenureOf } from "../-lib/evidence";
  */
 const LINE_GRID =
 	"grid grid-cols-[auto_--spacing(24)_minmax(0,1fr)_auto] items-baseline gap-x-2.5 gap-y-0.5 text-xs";
-
-/** 时间带上有证据的段；和证据行的点同一个颜色。 */
-export const EVIDENCE_FILL = "bg-fg-tertiary";
-
-/** 证据行前的点：有证据是深一档的实心点，没有是浅色的点。 */
-export function Dot({
-	found,
-	className,
-}: {
-	found: boolean;
-	className?: string;
-}) {
-	return (
-		<span
-			aria-hidden="true"
-			className={cn(
-				"size-2 shrink-0 rounded-full",
-				found ? EVIDENCE_FILL : "bg-border",
-				className,
-			)}
-		/>
-	);
-}
 
 export function EvidenceLine({
 	name,

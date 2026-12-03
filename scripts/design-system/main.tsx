@@ -1,4 +1,4 @@
-import "#/styles.css";
+import "./styles.css";
 import { MotionConfig } from "motion/react";
 import { createRoot } from "react-dom/client";
 import { PREVIEW_PATH } from "./shared/protocol";

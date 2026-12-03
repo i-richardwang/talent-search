@@ -38,36 +38,26 @@ export function orgsOf(raws: readonly string[]): string[] | null {
 		.sort();
 }
 
-/** 组织树上的一个节点：路径、名字、第几级（从 0 起）、此刻在它下面的人数。 */
+/** 组织树上的一个节点：路径和名字。 */
 export type OrgNode = {
 	path: string;
 	name: string;
-	depth: number;
-	people: number;
 };
 
 /**
- * 由每个部门路径此刻有多少人拼出组织树，按树的先序排：上级在前，下级按名字跟在后面。
- * 每个节点的人数连同它下面的各级。
+ * 由此刻有人的部门路径拼出组织树，连同它们的各级上级，按树的先序排：上级在前，
+ * 下级按名字跟在后面。
  */
-export function orgTree(
-	paths: readonly { path: string; people: number }[],
-): OrgNode[] {
-	const people = new Map<string, number>();
-	for (const { path, people: n } of paths) {
+export function orgTree(paths: readonly string[]): OrgNode[] {
+	const all = new Set<string>();
+	for (const path of paths) {
 		const levels = path.split(ORG_SEPARATOR);
 		for (let i = 1; i <= levels.length; i++) {
-			const prefix = levels.slice(0, i).join(ORG_SEPARATOR);
-			people.set(prefix, (people.get(prefix) ?? 0) + n);
+			all.add(levels.slice(0, i).join(ORG_SEPARATOR));
 		}
 	}
-	return [...people]
-		.map(([path, n]) => ({
-			path,
-			name: orgName(path),
-			depth: path.split(ORG_SEPARATOR).length - 1,
-			people: n,
-		}))
+	return [...all]
+		.map((path) => ({ path, name: orgName(path) }))
 		.sort((a, b) => {
 			const x = a.path.split(ORG_SEPARATOR);
 			const y = b.path.split(ORG_SEPARATOR);

@@ -6,7 +6,6 @@ import {
 } from "#/components/status-badge";
 import { Block } from "#/components/ui/block";
 import { Input } from "#/components/ui/input";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -20,6 +19,7 @@ import { RUN_STATUS } from "#/routes/tasks/-lib/labels";
 import type { TaskLane } from "#/server/tasks";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
 import { TASK_LANES } from "../../samples/admin";

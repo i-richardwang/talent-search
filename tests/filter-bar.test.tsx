@@ -3,7 +3,7 @@
  *
  * 钮上的字断言 visibleText，属性一律不算数：`aria-label` 会让文案存在于 DOM 里，
  * 按字符串搜 HTML 就能命中一个肉眼什么都看不到的空壳。菜单关着时不在 DOM 里，
- * 它的项由 `fieldItems` 给出，直接测这份项：每一项后面「选了还剩几个人」、数到 0 的
+ * 它的项由 `fieldSelect` 交给 `FilterSelect` 的那份取值画出，直接测画出来的项：项后面不写人数、数到 0 的
  * 点不了、选中的归零了照样点得动。裸值翻译、选中项不消失这些不变量由
  * `filterFields` 保证，在 `tests/filters.test.ts` 里测。
  */
@@ -11,9 +11,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DropdownItem } from "#/components/ui/dropdown-menu";
+import { filterSelectItems } from "#/components/ui/filter-button";
 import {
 	FilterBar,
-	fieldItems,
+	fieldSelect,
 } from "#/routes/s/$turnId/-components/filter-bar";
 import {
 	type FilterField,
@@ -63,7 +64,12 @@ const seen = (view: View) =>
 const field = (key: FilterField["key"], view: View = {}) =>
 	filterFields(FACETS, view).find((f) => f.key === key) as FilterField;
 
-/** 菜单里一项的名字、行尾人数和点不点得动；「不限」和「清除」没有人数。 */
+const fieldItems = (
+	f: FilterField,
+	onChange: (next: Partial<View>) => void,
+): DropdownItem[] => filterSelectItems(fieldSelect(f, onChange));
+
+/** 菜单里一项的名字、行尾写的东西和点不点得动。 */
 const rows = (items: DropdownItem[]) =>
 	items.flatMap((item) =>
 		item.type === "radio"
@@ -132,7 +138,7 @@ describe("钮上的字", () => {
 				/>,
 			),
 		);
-		for (const title of ["人才类型", "求职状态", "职级", "学历", "更多筛选"])
+		for (const title of ["人才类型", "求职意向", "职级", "学历", "更多筛选"])
 			assert.ok(collapsed.includes(title), `看不到「${title}」：${collapsed}`);
 		assert.ok(!collapsed.includes("海外学历"), collapsed);
 
@@ -151,12 +157,13 @@ describe("钮上的字", () => {
 });
 
 describe("菜单里的项", () => {
-	test("每一项后面是选了之后还剩几个人", () => {
-		const kind = rows(fieldItems(field("kind"), () => {}));
-		assert.deepEqual(
-			kind.filter((r) => r.extra !== undefined).map((r) => r.extra),
-			[31, 0],
-		);
+	test("项后面不写人数：筛完有多少人看名单表头", () => {
+		for (const key of ["kind", "seq"] as const)
+			assert.ok(
+				rows(fieldItems(field(key), () => {})).every(
+					(r) => r.extra === undefined,
+				),
+			);
 	});
 
 	test("单选的维最前面是「不限」", () => {
@@ -165,7 +172,7 @@ describe("菜单里的项", () => {
 
 	test("数到 0 的一项留在原地、点不了", () => {
 		const zero = rows(fieldItems(field("kind"), () => {})).find(
-			(r) => r.extra === 0,
+			(r) => r.label === "外部经历",
 		);
 		assert.equal(zero?.disabled, true);
 	});
@@ -173,7 +180,7 @@ describe("菜单里的项", () => {
 	test("选中的那一项归零了照样点得动，否则取消不掉", () => {
 		const zero = rows(
 			fieldItems(field("kind", { kind: "external" }), () => {}),
-		).find((r) => r.extra === 0);
+		).find((r) => r.label === "外部经历");
 		assert.equal(zero?.disabled, false);
 	});
 

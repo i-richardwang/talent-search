@@ -1,29 +1,24 @@
 /**
- * 数据页看的东西：库里此刻有谁、每个人的每一段、以及解析给这一段算出了什么。
- *
- * 检索给招聘的人看命中；这两页给管数据的人看**库里到底是什么**——同步进来的
- * 原始一半和解析写上的那一半并排放着，一段有没有解析到当前版本、抽出了哪些能力词
- * 和各自的投入档、对到了哪个序列，都在这里核对。只读。
+ * 人员总库的那张表，和一个人的详情：名片、每一段经历连同读出的技能、教育、面试、简历版本与
+ * 联系流水。只读。
  */
 
 import "@tanstack/react-start/server-only";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { PoolClient } from "pg";
-import { deriveStandard } from "#/corpus/derive-standard";
 import { catalogSchema } from "#/db/catalog-schema";
+import { PERSON_ROLE, roleMatches } from "#/db/person-role";
 import {
 	company,
 	companyAlias,
-	type Experience,
 	experience,
-	groupedEducation,
 	type PersonCard,
 	personCard,
 } from "#/db/schema";
 import { type DbExecutor, type Scope, withReadSnapshot } from "#/db/snapshot";
-import type { Engagement } from "#/lib/engagement";
-import { pageAt, type TablePage, tablePage } from "#/lib/paging";
+import { pageAt, tablePage } from "#/lib/paging";
+import type { PersonRole } from "#/lib/person-status";
 import { escapeLike } from "#/lib/sql";
 import type {
 	EducationEntry,
@@ -36,134 +31,39 @@ import { ownerFor } from "#/server/person-owners";
 import { touchesFor } from "#/server/person-touches";
 import { sourcesFor } from "./resume-files";
 
-/** 业务覆盖面向所有登录账号；经历段的解析进度只在 `parsing` 为真（管理员）时读。 */
-async function dataCoverage(c: PoolClient, version: string, parsing: boolean) {
-	const {
-		rows: [people],
-	} = await c.query<{
-		totalPeople: number;
-		employees: number;
-		externalPeople: number;
-		withInterviews: number;
-		withEvaluations: number;
-	}>(`select
-		count(*)::int as "totalPeople",
-		count(*) filter (where p.talent_type = '在职员工')::int as employees,
-		count(*) filter (where p.talent_type = '外部候选人')::int as "externalPeople",
-		count(i.person_id)::int as "withInterviews",
-		count(*) filter(where i.evaluated)::int as "withEvaluations"
-		from person_card p left join (
-			select person_id,bool_or(has_evaluation='是') as evaluated
-			from "${catalogSchema()}".interview group by person_id
-		) i using(person_id)`);
-	const { rows: channels } = await c.query<{
-		channel: string;
-		n: number;
-	}>(`select coalesce(nullif(btrim(p.recruitment), ''), '未标注') as channel, count(*)::int as n
-		from person_card p
-		where p.talent_type = '外部候选人'
-		group by 1
-		order by n desc, channel asc`);
-	if (!people) throw new Error("未能读取数据覆盖统计");
-	return {
-		...people,
-		byRecruitment: Object.fromEntries(channels.map((r) => [r.channel, r.n])),
-		missingEvaluations: people.withInterviews - people.withEvaluations,
-		parsing: parsing ? await parsingProgress(c, version) : null,
-	};
-}
-
-/** 非待业经历段按当前解析标准的进度。 */
-async function parsingProgress(c: PoolClient, version: string) {
-	const {
-		rows: [segments],
-	} = await c.query<{ total: number; parsed: number }>(
-		`select count(*)::int as total,
-   count(*) filter(where derived_identity=$1)::int as parsed from experience where not unemployed`,
-		[version],
-	);
-	if (!segments) throw new Error("未能读取解析进度");
-	return { ...segments, pending: segments.total - segments.parsed };
-}
-
 /** 数据页那张表的一行。 */
-export type PersonRow = Pick<
-	PersonCard,
-	| "personId"
-	| "name"
-	| "curDept"
-	| "curTitle"
-	| "curLevel"
-	| "touchIntent"
-	| "lastTouchedAt"
-	| "nextFollowUpAt"
-	| "recentCompany"
-	| "recentTitle"
-	| "empId"
-	| "talentType"
-> & {
-	/** 这个人有几段 */
-	segments: number;
-	/** 其中几段还没解析到当前版本 */
-	pending: number;
-};
+export type PersonRow = PersonRole &
+	Pick<
+		PersonCard,
+		"personId" | "name" | "empId" | "touchIntent" | "nextFollowUpAt"
+	>;
 
 /**
- * 在当前账号可见的人里按名字、工号或最近公司找，一页 `PAGE_SIZE` 个（`lib/paging.ts`）；不给词就按
- * 人员编号从头列。
+ * 在当前账号可见的人里按姓名、工号或名字下面那一行写出的任职（`roleMatches`）找，一页
+ * `PAGE_SIZE` 个（`lib/paging.ts`）；不给词就按人员编号从头列。
  */
-async function readPeople(
-	client: PoolClient,
-	version: string,
-	visibleTotal: number,
-	needle: string,
-	page: unknown,
-): Promise<TablePage<PersonRow>> {
-	const pattern = `%${escapeLike(needle.trim())}%`;
-	const match =
-		"(e.name ilike $1 or e.emp_id ilike $1 or e.recent_company ilike $1)";
-	const total = needle.trim()
-		? ((
+export function peoplePage(scope: Scope, needle: string, page: unknown) {
+	return withReadSnapshot(scope, async (client) => {
+		const pattern = `%${escapeLike(needle.trim())}%`;
+		const match = `(p.name ilike $1 or p.emp_id ilike $1 or ${roleMatches("$1")})`;
+		const total =
+			(
 				await client.query<{ n: number }>(
-					`select count(*)::int as n from person_card e where ${match}`,
+					`select count(*)::int as n from person_card p where ${match}`,
 					[pattern],
 				)
-			).rows[0]?.n ?? 0)
-		: visibleTotal;
-	const at = pageAt(total, page);
-	const { rows } = await client.query<PersonRow>(
-		`select e.person_id as "personId", e.name,e.emp_id as "empId",e.talent_type as "talentType",e.cur_dept as "curDept",e.cur_level as "curLevel",
-			e.touch_intent as "touchIntent",e.last_touched_at::text as "lastTouchedAt",e.next_follow_up_at::text as "nextFollowUpAt",e.cur_title as "curTitle",e.recent_company as "recentCompany",e.recent_title as "recentTitle",
-			count(x.id)::int as segments,
-			count(x.id) filter (where not x.unemployed and x.derived_identity is distinct from $2)::int as pending
-		 from person_card e
-		 left join experience x on x.person_id = e.person_id
-		 where ${match}
-		 group by e.touch_intent,e.last_touched_at,e.next_follow_up_at,e.person_id,e.emp_id,e.name,e.cur_dept,e.cur_level,e.cur_title,e.talent_type,e.recent_company,e.recent_title
-		 order by e.person_id
-		 limit ${at.limit} offset ${at.offset}`,
-		[pattern, version],
-	);
-	return tablePage(rows, total, at);
-}
-
-export function peoplePage(
-	scope: Scope,
-	needle: string,
-	page: unknown,
-	parsing = false,
-) {
-	return withReadSnapshot(scope, async (client) => {
-		const { version } = await deriveStandard(client);
-		const overview = await dataCoverage(client, version, parsing);
-		const list = await readPeople(
-			client,
-			version,
-			overview.totalPeople,
-			needle,
-			page,
+			).rows[0]?.n ?? 0;
+		const at = pageAt(total, page);
+		const { rows } = await client.query<PersonRow>(
+			`select p.person_id as "personId", p.name, p.emp_id as "empId", ${PERSON_ROLE},
+				p.touch_intent as "touchIntent", p.next_follow_up_at::text as "nextFollowUpAt"
+			 from person_card p
+			 where ${match}
+			 order by p.person_id
+			 limit ${at.limit} offset ${at.offset}`,
+			[pattern],
 		);
-		return { list, overview };
+		return tablePage(rows, total, at);
 	});
 }
 
@@ -184,35 +84,6 @@ export function canExport(
 		return selected.length > 0 && result?.n === selected.length;
 	});
 }
-
-/** 一段连它的解析结果。 */
-export type SegmentView = Pick<
-	Experience,
-	| "id"
-	| "kind"
-	| "experienceType"
-	| "startDate"
-	| "endDate"
-	| "months"
-	| "company"
-	| "department"
-	| "departmentPath"
-	| "title"
-	| "level"
-	| "description"
-	| "seqL1"
-	| "seqL2"
-	| "seqL3"
-	| "seqInferredL1"
-	| "seqInferredL2"
-	| "unanswered"
-> & {
-	/** 解析到当前版本了没有 */
-	derived: boolean;
-	skills: { text: string; engagement: Engagement | null }[];
-};
-
-export type PersonProfile = PersonDetail["person"];
 
 /** 详情在同一快照内读取名片、简历版本和联系流水。优先按人员编号定位，其次按可见的工号定位。 */
 async function profileFor(
@@ -248,12 +119,6 @@ async function profileFor(
 			curSeqL3: personCard.curSeqL3,
 			curLevel: personCard.curLevel,
 			hireDate: personCard.hireDate,
-			educationLevel: personCard.educationLevel,
-			school: personCard.school,
-			major: personCard.major,
-			graduationYear: personCard.graduationYear,
-			schoolTier: personCard.schoolTier,
-			overseasEducated: personCard.overseasEducated,
 			recruitment: personCard.recruitment,
 		})
 		.from(personCard)
@@ -309,64 +174,35 @@ async function interviewsFor(
 	}));
 }
 
+/**
+ * 教育经历读数据目录的教育视图，和按学历、学校找人读的是同一份：可见来源的逐段记录，只有学历
+ * 摘要的来源用摘要补一段，不同来源里的同一段合成一行。
+ */
 async function educationsFor(
 	store: DbExecutor,
 	personId: string,
 ): Promise<EducationEntry[]> {
 	const { rows } = await store.execute<EducationEntry>(sql`
-		select id, school, major, education_level as "educationLevel",
-		coalesce(school_tier,'') as "schoolTier", overseas_educated as "overseasEducated",
+		select coalesce(school,'') as school, coalesce(major,'') as major,
+		coalesce(education,'') as "educationLevel", coalesce(school_tier,'') as "schoolTier",
+		case overseas when '是' then true when '否' then false end as "overseasEducated",
 		start_date::text as "startDate", end_date::text as "endDate", graduation_year as "graduationYear"
-		from (${groupedEducation(sql`select * from person_education where person_id=${personId}`)}) ed
-		order by graduation_year desc nulls last, end_date desc nulls last, education_rank desc nulls last, id`);
+		from ${sql.identifier(catalogSchema())}.education
+		where person_id=${personId}
+		order by graduation_year desc nulls last, end_date desc nulls last, education_rank desc nulls last,
+		start_date desc nulls last, school, major, education`);
 	return rows;
 }
 
-/** `scope` 看得到的一个人的档案和每一段；看不到和没有这个人一样是 null。 */
-export async function personData(
-	scope: Scope,
-	reference: string,
-	listId?: string,
-) {
-	return withReadSnapshot(scope, async (client) => {
-		const profile = await profileFor(client, reference, listId);
-		if (!profile) return null;
-		const { version } = await deriveStandard(client);
-
-		const { rows } = await client.query<
-			Omit<SegmentView, "skills"> & { skills: SegmentView["skills"] | null }
-		>(
-			`select x.id, x.kind, x.experience_type as "experienceType", x.start_date::text as "startDate", x.end_date::text as "endDate",
-			x.months, x.company, x.department, x.department_path as "departmentPath", x.title, x.level, x.description,
-			x.seq_l1 as "seqL1", x.seq_l2 as "seqL2", x.seq_l3 as "seqL3",
-			x.seq_inferred_l1 as "seqInferredL1", x.seq_inferred_l2 as "seqInferredL2",
-			x.derived_identity is not distinct from $2 as derived, x.unanswered,
-			(select json_agg(json_build_object('text', p.text, 'engagement', ep.engagement) order by p.text)
-			 from experience_phrase ep join phrase p on p.id = ep.phrase_id
-			 where ep.experience_id = x.id and ep.route = 'skill') as skills
-		 from experience x
-		 where x.person_id = $1
-		 order by x.start_date, x.id`,
-			[profile.person.personId, version],
-		);
-		return {
-			...profile,
-			segments: rows.map((row) => ({
-				...row,
-				skills: row.skills ?? [],
-			})),
-		};
-	});
-}
-
 /**
- * 单人详情只读取展示所需的字段，存储身份与解析状态留在服务端。`scope` 看不到的人和没有
- * 这个人一样是 null。
+ * 一个人的详情：抽屉、搜索右栏和完整档案读的是同一份。只读取展示所需的字段，存储身份与
+ * 解析状态留在服务端。给了 `listId` 时只认这份清单里的人。`scope` 看不到的人和没有这个人
+ * 一样是 null。
  */
-export function personDetail(scope: Scope, reference: string) {
+export function personDetail(scope: Scope, reference: string, listId?: string) {
 	return withReadSnapshot(scope, async (client) => {
 		const store = drizzle(client);
-		const profile = await profileFor(client, reference);
+		const profile = await profileFor(client, reference, listId);
 		if (!profile) return null;
 		const timeline = await store
 			.select({
@@ -395,6 +231,10 @@ export function personDetail(scope: Scope, reference: string) {
 						select 1 from industry i
 						where i.parent = m and i.name = any(${company.mainIndustries}))
 					order by m)`,
+				skills: sql<PersonDetail["timeline"][number]["skills"]>`coalesce((
+					select json_agg(json_build_object('text', p.text, 'engagement', ep.engagement) order by p.text)
+					from experience_phrase ep join phrase p on p.id = ep.phrase_id
+					where ep.experience_id = ${experience.id} and ep.route = 'skill'), '[]'::json)`,
 			})
 			.from(experience)
 			.leftJoin(companyAlias, eq(companyAlias.rawName, experience.company))

@@ -8,19 +8,23 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { opened, type Pick, select } from "#/routes/s/$turnId/-lib/picks";
 
-const row = (rank: number, title: string | null = null) => ({
+const row = (rank: number, curTitle = "") => ({
 	pick: {
-		dept: null,
 		personId: `T000${rank}`,
 		empId: `E${rank}`,
 		talentType: "在职员工",
-		accessKey: "0".repeat(32),
+		curDept: "",
+		curTitle,
+		curLevel: "",
 		recentCompany: "",
+		recentTitle: "",
+		touchIntent: "",
+		lastTouchedAt: null,
+		nextFollowUpAt: null,
+		accessKey: "0".repeat(32),
 		evidence: [],
-		level: null,
 		name: `样例${rank}`,
 		rank,
-		title,
 	} satisfies Pick,
 });
 

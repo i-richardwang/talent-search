@@ -20,8 +20,8 @@ import {
 } from "#/server/talent-functions";
 import { useListPending } from "../-components/admin-page";
 import { useLocalDay } from "../-lib/local-day";
-import { type PoolActions, PoolBoard } from "./-pool-board";
-import { poolSearch, readOnlyPoolRedirect } from "./-search";
+import { poolSearch, readOnlyPoolRedirect } from "../-lib/pool-search";
+import { type PoolActions, PoolBoard } from "./-components/pool-board";
 
 export const Route = createFileRoute("/pools")({
 	beforeLoad: ({ context, search }) => {
@@ -44,7 +44,7 @@ export const Route = createFileRoute("/pools")({
 		const today = localDate(new Date());
 		return { today, board: await loadPoolBoard({ data: { ...deps, today } }) };
 	},
-	head: () => ({ meta: [{ title: "外部人才池 · 人才搜索" }] }),
+	head: () => ({ meta: [{ title: "人才池 · 人才搜索" }] }),
 	component: Page,
 });
 

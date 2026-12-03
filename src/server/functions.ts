@@ -6,10 +6,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { pool } from "#/db";
+import { PERSON_ROLE, roleMatches } from "#/db/person-role";
 import { type Scope, withReadSnapshot } from "#/db/snapshot";
 import { AUDIT_VIEWS, type AuditView } from "#/lib/audit";
 import { EXPORT_MAX } from "#/lib/export";
 import { tableQuery } from "#/lib/paging";
+import type { PersonRole } from "#/lib/person-status";
 import { escapeLike } from "#/lib/sql";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
 import { validateCommit } from "#/search/commit-input";
@@ -19,7 +21,7 @@ import type { SearchOutcome } from "#/search/result";
 import { search, suggest } from "#/search/search";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { administrator, authenticated } from "./auth-functions";
-import { peoplePage, personData, personDetail } from "./data";
+import { peoplePage, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
 import { recordExport } from "./export";
 import { type JobKind, requestManualJob } from "./jobs";
@@ -41,6 +43,7 @@ import {
 	loadThread,
 	processTurn,
 	restartTurn,
+	type SearchMode,
 } from "./turn";
 
 /**
@@ -106,14 +109,22 @@ async function viewed<T extends { person: { personId: string } }>(
 	};
 }
 
-/** 单人详情的显示属性与经历时间线。 */
+/**
+ * 一个人的详情：抽屉、搜索右栏和完整档案都从这里取。给了 `listId`（从清单打开）时只认
+ * 这份清单里的人。
+ */
 export const fetchPerson = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.validator((d: { personId: unknown }) => ({
-		personId: String(d.personId ?? ""),
-	}))
+	.validator(
+		z.object({
+			personId: z.string().min(1).max(64),
+			listId: z.uuid().optional(),
+		}),
+	)
 	.handler(({ data, context }) =>
-		viewed(context.viewer, data.personId, personDetail),
+		viewed(context.viewer, data.personId, (scope, personId) =>
+			personDetail(scope, personId, data.listId),
+		),
 	);
 
 /**
@@ -346,38 +357,12 @@ export const requestTask = createServerFn({ method: "POST" })
 		}),
 	);
 
-/** 数据页的人员列表：按名字或工号找，一页一页地给。 */
+/** 人员总库的列表：按姓名、工号或这一行写出的任职找，一页一页地给。 */
 export const dataList = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(tableQuery)
 	.handler(({ data, context }) =>
-		peoplePage(
-			{ account: context.viewer.id },
-			data.q,
-			data.page,
-			context.viewer.admin,
-		),
-	);
-
-/** 数据页的一个人：档案、每一段、每一段的解析结果。 */
-export const dataPerson = createServerFn({ method: "GET" })
-	.middleware([authenticated])
-	.validator((d: { personId: unknown }) => ({
-		personId: String(d.personId ?? ""),
-	}))
-	.handler(({ data, context }) =>
-		viewed(context.viewer, data.personId, personData),
-	);
-
-export const loadListPerson = createServerFn({ method: "GET" })
-	.middleware([authenticated])
-	.validator(
-		z.object({ listId: z.uuid(), personId: z.string().min(1).max(64) }),
-	)
-	.handler(({ context, data }) =>
-		viewed(context.viewer, data.personId, (scope, personId) =>
-			personData(scope, personId, data.listId),
-		),
+		peoplePage({ account: context.viewer.id }, data.q, data.page),
 	);
 
 /** 技能词典的层级树全量在用词，按当前账号范围计数。 */
@@ -396,38 +381,29 @@ export const quickLookup = createServerFn({ method: "GET" })
 		return withReadSnapshot({ account: userId }, async (c) => {
 			const [people, lists, pools, searches] = await Promise.all([
 				pattern
-					? c.query<{
-							personId: string;
-							name: string;
-							company: string;
-							title: string;
-							talentType: string;
-						}>(
-							`select person_id as "personId", name, coalesce(nullif(recent_company, ''), cur_dept) as company,
- coalesce(nullif(cur_title, ''), recent_title) as title, talent_type as "talentType"
- from person_card
- where name ilike $1 or emp_id ilike $1 or recent_company ilike $1 or recent_title ilike $1
- order by name, person_id limit 6`,
+					? c.query<PersonRole & { personId: string; name: string }>(
+							`select p.person_id as "personId", p.name, ${PERSON_ROLE}
+ from person_card p
+ where p.name ilike $1 or p.emp_id ilike $1 or ${roleMatches("$1")}
+ order by p.name, p.person_id limit 6`,
 							[pattern],
 						)
 					: Promise.resolve({ rows: [] }),
-				c.query<{ id: string; name: string; members: number }>(
-					`select l.id, l.name,
- (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members
+				c.query<{ id: string; name: string }>(
+					`select l.id, l.name
  from sourcing_list l
  where ($1::text is null or l.name ilike $1 or l.brief ilike $1)
  order by l.status asc, l.updated_at desc, l.id limit 5`,
 					[pattern],
 				),
-				c.query<{ id: string; name: string; members: number }>(
-					`select p.id, p.name,
- (select count(*)::int from pool_member m join person_card pc using (person_id) where m.pool_id = p.id) as members
+				c.query<{ id: string; name: string }>(
+					`select p.id, p.name
  from talent_pool p
  where ($1::text is null or p.name ilike $1)
  order by p.name limit 5`,
 					[pattern],
 				),
-				c.query<{ turnId: string; title: string; mode: string }>(
+				c.query<{ turnId: string; title: string; mode: SearchMode }>(
 					`select t.id as "turnId", coalesce(nullif(root.raw_text, ''), '搜索记录') as title,
  case when root.raw_text <> '' then 'conversation' else 'keyword' end as mode
  from search_turn t

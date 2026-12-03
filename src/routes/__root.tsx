@@ -9,6 +9,7 @@ import {
 import { createIsomorphicFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { MotionConfig } from "motion/react";
+import type { ReactNode } from "react";
 import { PoolPermissions } from "#/components/pool-permissions";
 import { ModalHost } from "#/components/ui/modal";
 import { Toaster } from "#/components/ui/toast";
@@ -86,6 +87,7 @@ function RootComponent() {
 			value={{
 				operate: user?.poolAccess === "operate",
 				assist: user?.touchAssist === true,
+				admin: user?.admin === true,
 				viewerId: user?.id ?? null,
 			}}
 		>
@@ -98,7 +100,7 @@ function RootComponent() {
 	);
 }
 
-function RootDocument({ children }: { children: React.ReactNode }) {
+function RootDocument({ children }: { children: ReactNode }) {
 	return (
 		// 头部脚本在水合前就改了 <html> 的类和 colorScheme，服务端输出与之不同是预期内的。
 		<html lang="zh-CN" suppressHydrationWarning>
@@ -107,7 +109,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 				{/* biome-ignore lint/security/noDangerouslySetInnerHtml: 常量脚本，无外部输入 */}
 				<script dangerouslySetInnerHTML={{ __html: SYNC_COLOR_MODE }} />
 			</head>
-			<body className="bg-layout text-fg">
+			<body className="bg-canvas text-fg">
 				{/* 系统开了「减少动态效果」时，motion 组件不放位移、缩放和布局动画，只留淡入淡出。 */}
 				<MotionConfig reducedMotion="user">
 					{children}

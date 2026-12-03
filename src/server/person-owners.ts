@@ -8,7 +8,11 @@ import {
 	poolVisibleTo,
 } from "#/db/pool-access";
 import { asReader, lockPoolOperator, withReadSnapshot } from "#/db/snapshot";
-import { type OwnerMutation, ownerMutation } from "#/lib/talent-pool";
+import {
+	type OwnerMutation,
+	ownerActions,
+	ownerMutation,
+} from "#/lib/talent-pool";
 import type { PersonOwnerSummary } from "#/search/result";
 import { CONTACTABLE_PEOPLE } from "./person-touches";
 
@@ -139,7 +143,6 @@ export async function ownerFor(
 	c: PoolClient,
 	p: OwnerState & { talentType: string },
 ): Promise<PersonOwnerSummary> {
-	const external = p.talentType === "外部候选人";
 	const {
 		rows: [viewer],
 	} = await c.query<{
@@ -148,20 +151,21 @@ export async function ownerFor(
 		operate: boolean;
 	}>(`select u.id,u.role='admin' as admin,
   (${CAN_OPERATE_POOL}) as operate from auth_user u where u.id=current_setting('talent.scope',true) and u.banned is not true`);
-	const canOperate = external && Boolean(viewer?.operate);
-	const isOwner = viewer?.id === p.ownerId;
 	return {
 		id: p.ownerId,
 		name: p.ownerName,
 		activeProtection: p.ownerProtected,
-		claim:
-			!canOperate || isOwner
-				? null
-				: p.ownerProtected && !viewer?.admin
-					? "confirm"
-					: "direct",
-		canTransfer: canOperate && (isOwner || Boolean(viewer?.admin)),
-		canRelease:
-			canOperate && p.ownerId !== null && (isOwner || Boolean(viewer?.admin)),
+		...ownerActions(
+			{
+				external: p.talentType === "外部候选人",
+				ownerId: p.ownerId,
+				ownerProtected: p.ownerProtected,
+			},
+			{
+				id: viewer?.id ?? null,
+				admin: Boolean(viewer?.admin),
+				operate: Boolean(viewer?.operate),
+			},
+		),
 	};
 }

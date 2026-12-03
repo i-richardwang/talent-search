@@ -1,6 +1,7 @@
 /*
- * 提供 square（底线）与 rounded（胶囊滑块）两种外观。滑块位置读 Base UI 写在指示块上的
- * `--active-tab-*`。尺寸写成 `:root` 上的组件令牌，设计系统在预览里改它们。
+ * 照 lobe-ui base-ui 的 Tabs（middle 一档）：rounded（胶囊滑块，缺省）与 square（底线）两种外观，
+ * 标签的左右内边距两种外观相同。滑块位置读 Base UI 写在指示块上的 `--active-tab-*`。
+ * 尺寸写成 `:root` 上的组件令牌，设计系统在预览里改它们。
  */
 
 :root {
@@ -104,10 +105,17 @@
 	white-space: nowrap;
 	background: transparent;
 	outline: none;
-	transition: color 120ms var(--ease-out);
+	padding-inline: var(--tabs-padding);
+	transition:
+		color 120ms var(--ease-out),
+		transform 120ms var(--ease-out);
 
 	&:hover {
 		color: var(--color-fg);
+	}
+
+	&:active {
+		transform: scale(var(--press-scale));
 	}
 
 	@apply focus-ring;
@@ -128,19 +136,10 @@
 .ui-tabs-tab-square {
 	height: auto;
 	padding-block: 8px;
-	padding-inline: calc(var(--tabs-padding) / 3);
 	border-radius: 0;
 }
 
 .ui-tabs-tab-rounded {
 	height: 32px;
-	padding-inline: var(--tabs-padding);
 	border-radius: var(--radius-md);
-	transition:
-		color 120ms var(--ease-out),
-		transform 120ms var(--ease-out);
-
-	&:active {
-		transform: scale(var(--press-scale));
-	}
 }

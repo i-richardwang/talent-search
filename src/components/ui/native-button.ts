@@ -15,6 +15,8 @@ const NATIVE_BUTTON_COMPONENTS = new Set([
 	"FilterButton",
 	"FilterChipTrigger",
 	"ProgressTag",
+	"ToolbarButton",
+	"ValueTrigger",
 ]);
 
 export function isNativeButtonElement(children: ReactNode): boolean {

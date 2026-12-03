@@ -82,6 +82,7 @@ function memoryRouter(url: string, rootData: RootData) {
 				value={{
 					operate: rootData.user?.poolAccess === "operate",
 					assist: rootData.user?.touchAssist === true,
+					admin: rootData.user?.admin === true,
 					viewerId: rootData.user?.id ?? null,
 				}}
 			>

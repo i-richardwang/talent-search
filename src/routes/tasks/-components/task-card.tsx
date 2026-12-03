@@ -20,19 +20,14 @@ import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import type { DeriveProgress } from "#/corpus/derive";
 import type { Judge } from "#/corpus/judgment";
-import { integer } from "#/lib/format";
+import { dots, integer } from "#/lib/format";
 import type { TaskKind } from "#/lib/task";
 import { cn } from "#/lib/utils";
 import { requestTask, setAutomaticDeriveEnabled } from "#/server/functions";
 import type { TaskLane, TaskPages, TaskRunView } from "#/server/tasks";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 import { ago } from "../../-lib/recent";
-import {
-	formatDuration,
-	RUN_STATUS,
-	runSummary,
-	TASK_NAME,
-} from "../-lib/labels";
+import { RUN_STATUS, runSummary, runTook, TASK_NAME } from "../-lib/labels";
 
 const agoOf = (run: TaskRunView) =>
 	ago({ ageSeconds: run.ageSeconds, at: run.startedAt });
@@ -45,30 +40,21 @@ function at(kind: TaskKind, page: number) {
 	});
 }
 
-/** 一次运行的用时；还在跑、中断的那一次和不到一秒就结束的那一次不写用时。 */
-function durationOf(run: TaskRunView) {
-	return run.seconds ? formatDuration(run.seconds) : null;
-}
-
-function Latest({ latest }: { latest: TaskRunView | null }) {
-	if (!latest) return <span>还没有运行过</span>;
+/** 最近一次怎么样，写在标题下。 */
+function Latest({ latest }: { latest: TaskRunView }) {
 	const status = RUN_STATUS[latest.outcome];
-	const took = durationOf(latest);
 	return (
 		<span className="inline-flex items-center gap-1.5 tabular-nums">
-			<StatusIcon size={14} tone={status.tone} />
-			<span>
-				{status.label} · <span title={latest.startedAt}>{agoOf(latest)}</span>
-				开始
-				{took && ` · 用时 ${took}`}
-			</span>
+			<StatusIcon tone={status.tone} />
+			<span>{dots(status.label, `${agoOf(latest)}开始`, runTook(latest))}</span>
 		</span>
 	);
 }
 
 /**
- * 一类任务：最近一次怎么样、立即运行、按次的运行记录。解析那张在还有段没解析完时
- * 画进度。`onDone` 在请求运行之后调用，让页面重新取一次状态。
+ * 一类任务：立即运行和按次的运行记录。最近一次就是运行记录第一页的第一行；翻到后面几页时
+ * 它不在眼前，才在标题下写一遍。解析那张在还有段没解析完时画进度。`onDone` 在请求运行之后调用，
+ * 让页面重新取一次状态。
  */
 export function TaskCard({
 	lane,
@@ -124,15 +110,16 @@ export function TaskCard({
 	return (
 		<li>
 			<GroupCard
-				desc={<Latest latest={latest} />}
+				desc={
+					!latest ? (
+						"还没有运行过"
+					) : lane.runs.page > 1 ? (
+						<Latest latest={latest} />
+					) : undefined
+				}
 				extra={
 					job && (
-						<Button
-							disabled={busy}
-							icon={PlayIcon}
-							onClick={request}
-							type="primary"
-						>
+						<Button disabled={busy} icon={PlayIcon} onClick={request}>
 							立即运行
 						</Button>
 					)
@@ -207,7 +194,11 @@ function RunHistory({ lane }: { lane: TaskLane }) {
 				open={expanded}
 				panelId={panelId}
 			>
-				<Icon className="text-fg-tertiary" icon={CalendarClockIcon} size={16} />
+				<Icon
+					className="text-fg-tertiary"
+					icon={CalendarClockIcon}
+					size="small"
+				/>
 				<Text size="sm" type="secondary" weight="medium">
 					运行记录
 				</Text>
@@ -251,7 +242,7 @@ function RunRow({
 	defaultExpanded: boolean;
 }) {
 	const status = RUN_STATUS[run.outcome];
-	const took = durationOf(run);
+	const summary = runSummary(run);
 	const [showError, setShowError] = useState(defaultExpanded);
 	const title = `${agoOf(run)}开始的${TASK_NAME[run.kind]}`;
 	return (
@@ -270,6 +261,7 @@ function RunRow({
 					<Text className="shrink-0" weight="medium">
 						<BlockLink
 							aria-label={`${title}的运行记录`}
+							className="text-fg"
 							render={
 								<Link
 									to="/tasks/$runId"
@@ -282,12 +274,9 @@ function RunRow({
 							{status.label}
 						</BlockLink>
 					</Text>
-					<Text size="xs" type="secondary">
-						{runSummary(run)}
-					</Text>
-					{took && (
-						<Text className="shrink-0 tabular-nums" size="xs" type="secondary">
-							· {took}
+					{summary && (
+						<Text className="tabular-nums" size="xs" type="secondary">
+							{summary}
 						</Text>
 					)}
 				</div>
@@ -321,7 +310,7 @@ function RunRow({
 						aria-hidden
 						className="reveal text-fg-tertiary"
 						icon={ScrollTextIcon}
-						size={16}
+						size="small"
 					/>
 				</div>
 			</div>

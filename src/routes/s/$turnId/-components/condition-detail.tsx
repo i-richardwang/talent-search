@@ -143,9 +143,8 @@ function Criterion({ text }: { text: string }) {
 						{mark && (
 							<Icon
 								aria-hidden="true"
-								className="mt-1 shrink-0 text-fg-tertiary"
+								className="mt-1 shrink-0 text-fg-tertiary text-xs"
 								icon={mark}
-								size={12}
 							/>
 						)}
 						<span>{s}</span>

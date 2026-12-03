@@ -30,7 +30,7 @@ export function DetailModal({
 		>
 			<ModalPortal>
 				<ModalBackdrop />
-				<ModalPopup panelClassName="max-w-2xl">
+				<ModalPopup width={640}>
 					<ModalTitle className="sr-only">人员详情</ModalTitle>
 					<ModalBody padded={false}>{children}</ModalBody>
 				</ModalPopup>

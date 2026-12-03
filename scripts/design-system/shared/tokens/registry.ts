@@ -2,7 +2,6 @@ import type { ComponentProps } from "react";
 import type { ActionIcon } from "#/components/ui/action-icon";
 import type { ButtonProps } from "#/components/ui/button";
 import type { InputSize } from "#/components/ui/input";
-import type { Segmented } from "#/components/ui/segmented";
 import type { Tag } from "#/components/ui/tag";
 import { requirePage } from "../catalog";
 
@@ -199,10 +198,6 @@ export const COMPONENT_TIERS = {
 	]),
 	button: tiersOf<ButtonProps["size"]>()(["small", "middle", "large"]),
 	input: tiersOf<InputSize>()(["small", "middle", "large"]),
-	segmented: tiersOf<ComponentProps<typeof Segmented>["size"]>()([
-		"small",
-		"middle",
-	]),
 	table: tiersOf<never>()([]),
 	/** 标签页只有一种尺寸，就是它的中档。 */
 	tabs: tiersOf<never>()([]),
@@ -374,6 +369,8 @@ export const NUMERIC_TOKENS: NumericToken[] = [
 	rem("--container-detail-wide", "宽抽屉", "layout", 320, 704),
 	rem("--container-log", "日志抽屉", "layout", 480, 960),
 	rem("--container-admin", "管理页内容列", "layout", 768, 1280),
+	rem("--container-profile", "完整档案", "layout", 960, 1440),
+	rem("--container-profile-aside", "完整档案右栏", "layout", 280, 448),
 	rem("--nav-header-height", "页头高度", "layout", 36, 56),
 	rem("--nav-header-action-size", "页头按钮", "layout", 24, 36),
 	duration("--duration-modal-enter", "对话框进场", "↦", ["modal"]),
@@ -395,7 +392,6 @@ export const NUMERIC_TOKENS: NumericToken[] = [
 	},
 	...tiered("action-icon", [["size", "方块边长", "□", 16, 64]]),
 	...tiered("input", [HEIGHT, PADDING, FONT_SIZE]),
-	...tiered("segmented", [HEIGHT, PADDING, FONT_SIZE]),
 	{
 		group: "tabs",
 		key: "--tabs-padding",

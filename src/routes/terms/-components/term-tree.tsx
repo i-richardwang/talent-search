@@ -10,9 +10,7 @@ import { StatusBadge } from "#/components/status-badge";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
-import { Tag } from "#/components/ui/tag";
-import { Text } from "#/components/ui/text";
-import { Tree, type TreeNodeData } from "#/components/ui/tree";
+import { Tree, type TreeDataNode } from "#/components/ui/tree";
 import { integer } from "#/lib/format";
 import { ListSurface } from "#/routes/-components/admin-page";
 import type { TermTreeItem } from "#/server/terms";
@@ -34,7 +32,9 @@ function buildForest(items: readonly TermTreeItem[]): BuiltNode[] {
 	}
 	const sortNodes = (list: BuiltNode[]) => {
 		list.sort(
-			(a, b) => b.people - a.people || a.canonical.localeCompare(b.canonical),
+			(a, b) =>
+				b.people - a.people ||
+				a.canonical.localeCompare(b.canonical, "zh-Hans-CN"),
 		);
 		for (const item of list) sortNodes(item.children);
 	};
@@ -131,21 +131,20 @@ export function TermTreeView({
 	}, [forest]);
 
 	const treeNodes = useMemo(() => {
-		const mapNodes = (nodes: readonly BuiltNode[]): TreeNodeData[] =>
+		const mapNodes = (nodes: readonly BuiltNode[]): TreeDataNode[] =>
 			nodes.map((node) => ({
 				key: node.canonical,
-				label: (
-					<span className="flex min-w-0 items-center gap-2">
+				title: (
+					<>
 						<span className="truncate">{node.canonical}</span>
-						{node.aliases.length > 0 && (
-							<Tag size="small">+{node.aliases.length} 写法</Tag>
-						)}
 						{showPending && node.pending && (
 							<StatusBadge tone="pending">等待判定</StatusBadge>
 						)}
-					</span>
+						<span className="ms-auto shrink-0 text-fg-tertiary text-xs tabular-nums">
+							{integer(node.people)} 人
+						</span>
+					</>
 				),
-				extra: <span className="tabular-nums">{integer(node.people)} 人</span>,
 				children:
 					node.children.length > 0 ? mapNodes(node.children) : undefined,
 			}));
@@ -163,9 +162,6 @@ export function TermTreeView({
 					placeholder="过滤技能名或别名…"
 					value={query}
 				/>
-				<Text className="text-fg-tertiary tabular-nums" size="xs">
-					共 {integer(items.length)} 项技能，{integer(forest.length)} 个顶层分类
-				</Text>
 				{allBranchKeys.size > 0 && !query.trim() && (
 					<div className="ms-auto flex items-center gap-1">
 						<Button
@@ -204,17 +200,8 @@ export function TermTreeView({
 					<div className="p-3">
 						<Tree
 							aria-label="技能层级树"
-							expandedKeys={effectiveExpanded}
-							nodes={treeNodes}
-							onSelect={(word) =>
-								void navigate({
-									params: { word },
-									resetScroll: false,
-									search: (prev) => prev,
-									to: "/terms/$word",
-								})
-							}
-							onToggle={(key) => {
+							expandedKeys={[...effectiveExpanded]}
+							onExpand={(_, { node: { key } }) => {
 								const setTarget = query.trim() ? setSearchToggled : setExpanded;
 								setTarget((prev) => {
 									const next = new Set(prev);
@@ -223,7 +210,17 @@ export function TermTreeView({
 									return next;
 								});
 							}}
-							selectedKey={selected}
+							onSelect={(_, { node }) =>
+								void navigate({
+									params: { word: node.key },
+									resetScroll: false,
+									search: (prev) => prev,
+									to: "/terms/$word",
+								})
+							}
+							selectedKeys={selected ? [selected] : undefined}
+							showLine
+							treeData={treeNodes}
 						/>
 					</div>
 				)}

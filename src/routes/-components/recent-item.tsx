@@ -145,7 +145,11 @@ export function RecentItem({ record }: { record: RecentSearch }) {
 export function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
 	return (
 		<div className="flex items-center justify-center gap-2 py-2">
-			<Icon className="text-fg-tertiary" icon={TriangleAlertIcon} size={14} />
+			<Icon
+				className="text-fg-tertiary"
+				icon={TriangleAlertIcon}
+				size="small"
+			/>
 			<span className="text-fg-secondary text-sm">没能加载最近搜索</span>
 			<Button onClick={onRetry} size="small" type="text">
 				重试

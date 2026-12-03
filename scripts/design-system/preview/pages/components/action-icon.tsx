@@ -19,7 +19,6 @@ import {
 	DropdownMenuTrigger,
 	renderDropdownMenuItems,
 } from "#/components/ui/dropdown-menu";
-import { Segmented } from "#/components/ui/segmented";
 import {
 	Table,
 	TableBody,
@@ -28,15 +27,11 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import {
-	Toolbar,
-	ToolbarButton,
-	ToolbarSeparator,
-} from "#/components/ui/toolbar";
 import { COMPONENT_TIERS, type TierOf } from "../../../shared/tokens/registry";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { px, SizeCell, useMeasured } from "../../kit/readings";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { useTier } from "../../state";
 
@@ -44,7 +39,7 @@ type State = "default" | "active" | "disabled";
 type ActionIconVariant = NonNullable<ActionIconProps["variant"]>;
 type Tier = TierOf<"action-icon">;
 
-const VARIANTS: ActionIconVariant[] = ["borderless", "outlined"];
+const VARIANTS: ActionIconVariant[] = ["borderless", "filled", "outlined"];
 
 const ICONS: Record<string, [icon: LucideIcon, title: string]> = {
 	copy: [Copy, "复制搜索条件"],
@@ -92,6 +87,7 @@ function Playground() {
 						onChange={setVariant}
 						options={[
 							{ label: "无边框", value: "borderless" },
+							{ label: "填充", value: "filled" },
 							{ label: "描边", value: "outlined" },
 						]}
 						value={variant}
@@ -248,41 +244,28 @@ function Usage() {
 				description="只有图标的按钮必须有名字：title 给悬停提示，aria-label 给读屏；active 表示开关已打开。"
 				title="候选人卡片上的动作"
 			>
-				<Toolbar aria-label="候选人 A 的动作">
-					<ToolbarButton
-						render={
-							<ActionIcon
-								active={starred}
-								aria-label={starred ? "取消收藏" : "收藏候选人"}
-								icon={Star}
-								onClick={() => setStarred(!starred)}
-								size="small"
-								title={starred ? "取消收藏" : "收藏候选人"}
-							/>
-						}
+				<div className="flex items-center gap-1">
+					<ActionIcon
+						active={starred}
+						aria-label={starred ? "取消收藏" : "收藏候选人"}
+						icon={Star}
+						onClick={() => setStarred(!starred)}
+						size="small"
+						title={starred ? "取消收藏" : "收藏候选人"}
 					/>
-					<ToolbarButton
-						render={
-							<ActionIcon
-								aria-label="复制简历链接"
-								icon={Copy}
-								size="small"
-								title="复制简历链接"
-							/>
-						}
+					<ActionIcon
+						aria-label="复制简历链接"
+						icon={Copy}
+						size="small"
+						title="复制简历链接"
 					/>
-					<ToolbarSeparator />
-					<ToolbarButton
-						render={
-							<ActionIcon
-								aria-label="移出名单"
-								icon={Trash}
-								size="small"
-								title="移出名单"
-							/>
-						}
+					<ActionIcon
+						aria-label="移出名单"
+						icon={Trash}
+						size="small"
+						title="移出名单"
 					/>
-				</Toolbar>
+				</div>
 			</Example>
 			<Example
 				description="压在滚动内容上的圆钮用 floating 尺寸、outlined 加 glass：半透明的浮层底糊掉底下的字，对话线程右下角回到最新就是它。"
@@ -341,7 +324,7 @@ export function ActionIconPage() {
 				notes: [
 					"只有图标的按钮用 ActionIcon，不用 Button 只放图标。",
 					"必须有名字：给 title 出悬停提示，或给 aria-label；菜单触发器没有 aria-label 时拿字符串 title 当名字。",
-					"放在 Toolbar 里时经 ToolbarButton 的 render 交进去，方向键在按钮之间移动焦点。",
+					"放在批量操作条（Toolbar）里时经 ToolbarButton 的 render 交进去，方向键在按钮之间移动焦点。",
 					"开关状态用 active，不另画选中装饰。",
 					"尺寸用 size，不覆盖宽高与圆角。",
 					'栏顶页头（NavHeader）上的用 size="header"，正好填满页头去掉内边距的高度。',

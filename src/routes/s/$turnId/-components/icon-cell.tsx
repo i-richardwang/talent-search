@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Block } from "#/components/ui/block";
 import { Icon } from "#/components/ui/icon";
+import { cn } from "#/lib/utils";
 
 /** 对话里一行开头的描边图标格：检索人才库的一步，AI 回应里的一条搜索条件。 */
 export function IconCell({
@@ -25,9 +26,8 @@ export function IconCell({
 		>
 			<Icon
 				aria-hidden="true"
-				className={className}
+				className={cn("text-xs", className)}
 				icon={icon}
-				size={12}
 				spin={spin}
 			/>
 		</Block>

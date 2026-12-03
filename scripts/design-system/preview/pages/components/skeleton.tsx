@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { Block } from "#/components/ui/block";
-import { Segmented } from "#/components/ui/segmented";
 import { Skeleton } from "#/components/ui/skeleton";
 import {
 	Table,
@@ -13,6 +12,7 @@ import {
 } from "#/components/ui/table";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
+import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 const SHAPES: [code: string, shape: ReactNode][] = [
