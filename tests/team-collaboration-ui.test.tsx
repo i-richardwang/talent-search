@@ -34,9 +34,7 @@ const SAMPLE_OVERVIEW = {
 	withInterviews: 4,
 	withEvaluations: 3,
 	missingEvaluations: 1,
-	totalSegments: 80,
-	parsedSegments: 60,
-	pendingSegments: 20,
+	parsing: { total: 80, parsed: 60, pending: 20 },
 };
 
 describe("PersonOwner 防撞单与归属状态", () => {
@@ -155,7 +153,7 @@ describe("PersonOwner 防撞单与归属状态", () => {
 		assert.match(adminText, /释放/);
 	});
 
-	test("登记联系表单在他人负责时展示温和防撞单提示，本人负责或编辑已有记录不提示", () => {
+	test("登记联系表单在他人负责时给出接管选择：保护期外默认接管，保护期内须确认沟通", () => {
 		const otherHtml = renderToStaticMarkup(
 			<PoolPermissions
 				value={{ assist: false, operate: true, viewerId: "u-1" }}
@@ -168,8 +166,14 @@ describe("PersonOwner 防撞单与归属状态", () => {
 		);
 		assert.match(
 			visibleText(otherHtml),
-			/当前由 陈思琪 近期跟进中，登记新联系不会自动变更跟进人/,
+			/当前由 陈思琪 近期跟进中，请先与对方沟通，避免重复触达/,
 		);
+		assert.match(
+			visibleText(otherHtml),
+			/我已与 陈思琪 沟通，同时接管为我负责/,
+		);
+		assert.match(otherHtml, /role="checkbox"[^>]*aria-checked="false"/);
+		assert.doesNotMatch(visibleText(otherHtml), /不会自动变更跟进人/);
 
 		const expiredOtherHtml = renderToStaticMarkup(
 			<PoolPermissions
@@ -183,8 +187,14 @@ describe("PersonOwner 防撞单与归属状态", () => {
 		);
 		assert.match(
 			visibleText(expiredOtherHtml),
-			/当前归属 陈思琪（已过保护期），登记新联系不会自动变更跟进人/,
+			/当前归属 陈思琪（已过保护期）/,
 		);
+		assert.match(
+			visibleText(expiredOtherHtml),
+			/同时接管为我负责（后续待跟进提醒将归属你）/,
+		);
+		assert.match(expiredOtherHtml, /role="checkbox"[^>]*aria-checked="true"/);
+		assert.doesNotMatch(visibleText(expiredOtherHtml), /不会自动变更跟进人/);
 
 		const selfHtml = renderToStaticMarkup(
 			<PoolPermissions
@@ -196,7 +206,8 @@ describe("PersonOwner 防撞单与归属状态", () => {
 				/>
 			</PoolPermissions>,
 		);
-		assert.doesNotMatch(visibleText(selfHtml), /不会自动变更跟进人/);
+		assert.doesNotMatch(visibleText(selfHtml), /接管|跟进中|已过保护期/);
+		assert.doesNotMatch(selfHtml, /role="checkbox"/);
 
 		const editHtml = renderToStaticMarkup(
 			<PoolPermissions
@@ -209,12 +220,13 @@ describe("PersonOwner 防撞单与归属状态", () => {
 				/>
 			</PoolPermissions>,
 		);
-		assert.doesNotMatch(visibleText(editHtml), /不会自动变更跟进人/);
+		assert.doesNotMatch(visibleText(editHtml), /接管|跟进中/);
+		assert.doesNotMatch(editHtml, /role="checkbox"/);
 	});
 });
 
 describe("SourcingListCard 共享与转化统计", () => {
-	test("共享清单卡片展示组织末级名、创建人、推进进度与已推进计数", () => {
+	test("共享清单卡片展示组织末级名、创建人与各阶段人数，不画进度比例", () => {
 		const html = renderToStaticMarkup(
 			<Routed url="/lists">
 				<SourcingListCard
@@ -223,6 +235,7 @@ describe("SourcingListCard 共享与转化统计", () => {
 						name: "IBG 算法核心岗位联合寻访",
 						description: "跨团队联合推进算法岗位",
 						members: 7,
+						pending: 3,
 						inProgress: 2,
 						advanced: 1,
 						dueFollow: 2,
@@ -237,31 +250,67 @@ describe("SourcingListCard 共享与转化统计", () => {
 		assert.match(text, /组织共享 · 技术中心/);
 		assert.match(text, /由 陈思琪 创建/);
 		assert.match(text, /2 待跟进/);
+		assert.match(text, /3 待评估/);
 		assert.match(text, /2 跟进中/);
 		assert.match(text, /1 已推进/);
-		// 进度条按 inProgress + advanced = 3 / 7 计算
-		assert.match(html, /aria-valuenow="3"/);
-		assert.match(html, /aria-valuemax="7"/);
+		assert.doesNotMatch(html, /role="progressbar"|aria-valuenow/);
+	});
+
+	test("成员全部暂不考虑时如实说明，空清单提示加人，归档不列计数", () => {
+		const card = (
+			overrides: Partial<Parameters<typeof SourcingListCard>[0]["list"]>,
+		) =>
+			visibleText(
+				renderToStaticMarkup(
+					<Routed url="/lists">
+						<SourcingListCard
+							list={{
+								id: "l",
+								name: "合成清单",
+								members: 2,
+								pending: 0,
+								inProgress: 0,
+								advanced: 0,
+								dueFollow: 0,
+								visibility: "private",
+								...overrides,
+							}}
+						/>
+					</Routed>,
+				),
+			);
+		assert.match(card({}), /全部暂不考虑/);
+		assert.match(card({ members: 0 }), /待加入候选人/);
+		const archived = card({ active: false, pending: 2 });
+		assert.match(archived, /已归档/);
+		assert.doesNotMatch(archived, /待评估/);
 	});
 });
 
-test("数据覆盖展示经历解析与面评缺口，内部账号只见授权数据", () => {
+test("数据覆盖主区展示业务覆盖，解析进度只在管理员拿到时另起一行", () => {
 	const render = (overview: Parameters<typeof DataCoverage>[0]["overview"]) =>
 		visibleText(renderToStaticMarkup(<DataCoverage overview={overview} />));
 	const text = render(SAMPLE_OVERVIEW);
 	for (const label of [
 		"人才覆盖",
-		"待解析",
 		"外部候选人",
 		"缺少面评",
 		"社招 13",
+		"解析进度",
+		"经历段 80",
+		"已解析 60",
+		"待解析 20",
 	])
-		assert.ok(text.includes(label));
+		assert.ok(text.includes(label), label);
+	const hr = render({ ...SAMPLE_OVERVIEW, parsing: null });
+	assert.match(hr, /外部候选人/);
+	assert.doesNotMatch(hr, /解析进度|经历段|已解析|待解析/);
 	const coe = render({
 		...SAMPLE_OVERVIEW,
 		totalPeople: 29,
 		externalPeople: 0,
 		byRecruitment: {},
+		parsing: null,
 	});
 	assert.doesNotMatch(coe, /外部候选人|外部来源/);
 });
@@ -318,10 +367,11 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 			orgPath: "示例科技>技术中心",
 			ownerName: "陈思琪",
 			isOwner: false,
-			members: 2,
+			members: 3,
+			pending: 1,
 			inProgress: 1,
 			advanced: 1,
-			dueFollow: 0,
+			dueFollow: 2,
 			root: null,
 			turn: null,
 			title: "",
@@ -375,11 +425,32 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 					updatedByName: "",
 					added: "2026-11-20",
 				},
+				{
+					personId: "P-FREE",
+					empId: null,
+					accessKey: "",
+					name: "沈未名",
+					dept: "",
+					title: "推荐算法工程师",
+					level: "",
+					talentType: "外部候选人",
+					recentCompany: "合成数科",
+					ownerId: null,
+					ownerName: "",
+					ownerProtected: false,
+					intent: "开放可聊",
+					touched: "2026-11-25",
+					follow: "2026-12-01",
+					stage: "待评估" as const,
+					note: "",
+					updatedByName: "",
+					added: "2026-11-21",
+				},
 			],
 			page: 1,
 			pages: 1,
 			from: 1,
-			total: 2,
+			total: 3,
 		},
 	};
 
@@ -396,13 +467,50 @@ describe("ListWorkspace 协作者只读头部与阶段看板", () => {
 		);
 		const text = visibleText(html);
 		assert.match(text, /组织共享 · 技术中心 · 由 陈思琪 创建/);
-		assert.match(text, /推进阶段/);
+		assert.match(text, /共 3 人 · 1 待评估 · 1 跟进中 · 1 已推进 · 2 待跟进/);
+		assert.match(text, /本清单阶段/);
+		assert.match(text, /求职意向/);
+		assert.doesNotMatch(text, /推进阶段/);
 		assert.match(text, /全部跟进人/);
-		assert.match(text, /跟进人/);
 		assert.match(text, /已推进/);
 		assert.match(text, /跟进中/);
 		assert.match(text, /由 林琳 更新/);
 		assert.doesNotMatch(html, /前往关联搜索|更多清单操作|编辑清单名称/);
+		// 跟进日期下拉已含「今日及逾期」，不再另放一个待跟进按钮
+		assert.equal(text.match(/待跟进/g)?.length, 1);
+		// 维护者可勾选外部候选人，在职员工没有勾选框；未分配的外部候选人行内可认领或分配
+		assert.match(html, /aria-label="选择本页外部候选人"/);
+		assert.match(html, /aria-label="选择周明远"/);
+		assert.match(html, /aria-label="选择沈未名"/);
+		assert.doesNotMatch(html, /aria-label="选择高砚秋"/);
+		assert.match(html, /aria-label="为沈未名分配跟进人"/);
+		assert.doesNotMatch(html, /aria-label="为周明远分配跟进人"/);
+
+		const readOnly = renderToStaticMarkup(
+			<Routed
+				root={{
+					user: {
+						id: "reader",
+						name: "只读顾问",
+						username: "reader",
+						admin: false,
+						poolAccess: "read",
+						touchAssist: false,
+						orgs: ["示例科技"],
+					},
+				}}
+				url="/lists/list-shared"
+			>
+				<ListWorkspace
+					{...sharedBoardProps}
+					external
+					search={{}}
+					today="2026-12-02"
+				/>
+			</Routed>,
+		);
+		assert.doesNotMatch(readOnly, /aria-label="选择|分配跟进人"/);
+		assert.match(visibleText(readOnly), /未分配/);
 	});
 
 	test("看板视图按岗位推进阶段展示在职与外部成员泳道", () => {
@@ -477,14 +585,7 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 					actions={NOOP_POOL_ACTIONS}
 					board={{
 						owners: [{ id: "colleague-1", name: "陈思琪", count: 1 }],
-						summary: {
-							total: 3,
-							mine: 1,
-							unassigned: 1,
-							dueFollow: 1,
-							activeIntent: 2,
-						},
-						counts: { totalMembers: 3, dueFollow: 0, pendingImports: 0 },
+						counts: { totalMembers: 3, pendingImports: 0 },
 						pools: [
 							{
 								id: "external",
@@ -508,29 +609,23 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 		);
 		const text = visibleText(html);
 		assert.match(text, /全部跟进人/);
-		assert.match(text, /我负责的 1/);
-		assert.match(text, /未分配 1/);
-		assert.match(text, /待我跟进 1/);
-		assert.match(text, /活跃意向 2/);
 		assert.match(text, /我负责/);
 		assert.match(text, /陈思琪/);
 		assert.match(text, /未分配/);
+		// 人才池只做资产库：没有个人待办视图，也没有和筛选条重复的概览胶囊
+		assert.doesNotMatch(text, /待我跟进|活跃意向/);
+		assert.doesNotMatch(html, /池内跟进概览/);
+		for (const filter of ["跟进人", "求职意向", "跟进日期", "排序"])
+			assert.match(html, new RegExp(`aria-label="${filter}"`));
 
-		// 单池内筛选「待我跟进」不应劫持左栏全池视图或隐藏池内概览条
+		// 单池内组合「我负责的、今日及逾期」只是筛选，仍停在这个池
 		const singlePoolDueHtml = renderToStaticMarkup(
 			<Routed url="/pools?poolId=external&owner=mine&follow=due">
 				<PoolBoard
 					actions={NOOP_POOL_ACTIONS}
 					board={{
 						owners: [{ id: "colleague-1", name: "陈思琪", count: 1 }],
-						summary: {
-							total: 3,
-							mine: 1,
-							unassigned: 1,
-							dueFollow: 1,
-							activeIntent: 2,
-						},
-						counts: { totalMembers: 3, dueFollow: 1, pendingImports: 0 },
+						counts: { totalMembers: 3, pendingImports: 0 },
 						pools: [
 							{
 								id: "external",
@@ -556,6 +651,7 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 				/>
 			</Routed>,
 		);
-		assert.match(singlePoolDueHtml, /aria-label="池内跟进概览"/);
+		assert.match(visibleText(singlePoolDueHtml), /今日及逾期/);
+		assert.doesNotMatch(visibleText(singlePoolDueHtml), /待我跟进/);
 	});
 });

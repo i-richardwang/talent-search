@@ -41,6 +41,10 @@ export const ownerMutation = z.discriminatedUnion("action", [
 ]);
 export type OwnerMutation = z.infer<typeof ownerMutation>;
 
+/** 登记联系时接管他人负责的候选人：保护期外直接接管，保护期内须确认已与原跟进人沟通。 */
+export const touchTakeover = z.enum(["direct", "confirm"]);
+export type TouchTakeover = z.infer<typeof touchTakeover>;
+
 export const DEFAULT_POOL_ID = "external";
 
 export function selectTalentPool<T extends { id: string }>(

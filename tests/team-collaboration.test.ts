@@ -16,6 +16,7 @@ const { search } = await import("#/search/search");
 const { changePersonOwner, ownerCandidatesFor, poolAssigneesFor } =
 	await import("#/server/person-owners");
 const { addTouch } = await import("#/server/person-touches");
+const { followUps } = await import("#/server/follow-ups");
 const {
 	changeList,
 	homeLists,
@@ -399,13 +400,19 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		page: 1,
 		today: "2026-12-02",
 	});
-	assert.deepEqual(techScope.summary, {
-		total: 1,
-		mine: 0,
-		unassigned: 0,
-		dueFollow: 0,
-		activeIntent: 1,
-	});
+	// 人才池只回答池里有谁：没有个人待办计数，也没有概览胶囊的汇总
+	assert.deepEqual(Object.keys(techScope).sort(), [
+		"counts",
+		"list",
+		"owners",
+		"pools",
+		"q",
+		"selected",
+	]);
+	assert.deepEqual(Object.keys(techScope.counts).sort(), [
+		"pendingImports",
+		"totalMembers",
+	]);
 	assert.deepEqual(techScope.owners, [
 		{ id: opB, name: "招聘顾问B", count: 1 },
 	]);
@@ -592,31 +599,17 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		bySpecificOwner.list.table.rows.map((r) => r.personId),
 		["EXT-TECH-1"],
 	);
-	assert.deepEqual(minePool.summary, {
-		total: 2,
-		mine: 1,
-		unassigned: 1,
-		dueFollow: 1,
-		activeIntent: 1,
-	});
 	assert.deepEqual(minePool.owners, [{ id: opA, name: "招聘顾问A", count: 1 }]);
+	// 首页待跟进与「我的跟进」的待我跟进同一口径，人数和列出的人一致
 	async function expectDue(id: string, n: number) {
-		const b = await poolBoard(id, {
-			all: true,
-			owner: "mine",
-			follow: "due",
-			today: "2026-12-02",
-			tab: "members",
-			page: 1,
-		});
+		const b = await followUps(id, { today: "2026-12-02", page: 1 });
 		assert.deepEqual(
 			[
-				b.list.table.total,
-				b.summary.dueFollow,
-				b.counts.dueFollow,
+				b.table.total,
+				b.counts.due,
 				(await poolTodos(id, "2026-12-02"))?.follow,
 			],
-			[n, n, n, n],
+			[n, n, n],
 		);
 	}
 	await expectDue(opA, 1);
@@ -979,6 +972,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		opABoard.table.rows.find((r) => r.personId === "EMP-TECH-1")?.updatedByName,
 		"内部COE",
 	);
+	assert.equal(opABoard.list.pending, 0);
 	assert.equal(opABoard.list.inProgress, 1);
 	assert.equal(opABoard.list.advanced, 2);
 	assert.equal(opABoard.list.dueFollow, 1); // EXT-TECH-1 follow <= 2026-12-02
@@ -1071,7 +1065,8 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		"update experience set derived_identity=$1 where person_id in ('EMP-TECH-1','EXT-TECH-1')",
 		[version],
 	);
-	assert.deepEqual((await peoplePage({ account: opA }, "", 1)).overview, {
+	// 业务覆盖人人可见；解析进度只在管理员读取时给出，范围同样按账号可见的经历
+	const coverage = {
 		totalPeople: 5,
 		employees: 3,
 		externalPeople: 2,
@@ -1079,9 +1074,14 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		withInterviews: 2,
 		withEvaluations: 1,
 		missingEvaluations: 1,
-		totalSegments: 6,
-		parsedSegments: 2,
-		pendingSegments: 4,
+	};
+	assert.deepEqual((await peoplePage({ account: opA }, "", 1)).overview, {
+		...coverage,
+		parsing: null,
+	});
+	assert.deepEqual((await peoplePage({ account: opA }, "", 1, true)).overview, {
+		...coverage,
+		parsing: { total: 6, parsed: 2, pending: 4 },
 	});
 	assert.deepEqual((await peoplePage({ account: coe }, "", 1)).overview, {
 		totalPeople: 3,
@@ -1091,10 +1091,12 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		withInterviews: 0,
 		withEvaluations: 0,
 		missingEvaluations: 0,
-		totalSegments: 3,
-		parsedSegments: 1,
-		pendingSegments: 2,
+		parsing: null,
 	});
+	assert.deepEqual(
+		(await peoplePage({ account: coe }, "", 1, true)).overview.parsing,
+		{ total: 3, parsed: 1, pending: 2 },
+	);
 	const { list: own } = await changeList(opA, {
 		action: "create",
 		name: "本人短名单",
@@ -1135,4 +1137,246 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		(await listBoard(opA, sharedList, { q: "" }, 1, true))?.boardTruncated,
 		false,
 	);
+});
+
+test("我的跟进：维护权限、两个视图的口径、筛选与进行中清单联查", async () => {
+	const opX = await account("follow-op-x", [ORG]);
+	const opY = await account("follow-op-y", [ORG]);
+	const reader = await account("follow-reader", [ORG]);
+	const internal = await account("follow-internal", [ORG]);
+	const banned = await account("follow-banned", [ORG]);
+	await pool.query(
+		"update auth_user set external_pool_access='read' where id=$1",
+		[reader],
+	);
+	await pool.query(
+		"update auth_user set external_pool_access='none' where id=$1",
+		[internal],
+	);
+	await pool.query("update auth_user set banned=true where id=$1", [banned]);
+	for (const [personId, name] of [
+		["FU-DUE", "跟进甲"],
+		["FU-LATER", "跟进乙"],
+		["FU-AUTHOR", "跟进丙"],
+		["FU-OTHER", "跟进丁"],
+		["FU-QUIET", "跟进戊"],
+	] as const)
+		await addExternalCandidate({
+			personId,
+			name,
+			poolId: DEFAULT_POOL_ID,
+			addedBy: opX,
+		});
+	const day = "2026-12-02";
+	await addTouch(opX, "FU-DUE", {
+		touched: "2026-11-25",
+		intent: "积极看机会",
+		nextFollowUp: "2026-12-01",
+		notes: "约了周三电话",
+	});
+	await addTouch(opX, "FU-LATER", {
+		touched: "2026-11-28",
+		intent: "开放可聊",
+		nextFollowUp: "2026-12-20",
+		notes: "",
+	});
+	// 释放归属后，最近一条记录的作者仍承接到期的待办，但不算「我负责的」
+	await addTouch(opX, "FU-AUTHOR", {
+		touched: "2026-11-30",
+		nextFollowUp: day,
+		notes: "",
+	});
+	await changePersonOwner(opX, { action: "release", personId: "FU-AUTHOR" });
+	await addTouch(opY, "FU-OTHER", {
+		touched: "2026-11-20",
+		nextFollowUp: "2026-11-30",
+		notes: "",
+	});
+	await changePersonOwner(opX, { action: "claim", personId: "FU-QUIET" });
+
+	for (const denied of [reader, internal, banned])
+		await assert.rejects(followUps(denied, { page: 1 }), /维护权限/);
+
+	const due = await followUps(opX, { today: day, page: 1 });
+	assert.deepEqual(due.counts, { due: 2, owned: 3 });
+	assert.equal((await poolTodos(opX, day))?.follow, due.counts.due);
+	assert.deepEqual(
+		due.table.rows.map((r) => [r.personId, r.nextFollowUpAt]),
+		[
+			["FU-DUE", "2026-12-01"],
+			["FU-AUTHOR", day],
+		],
+	);
+	assert.equal(due.table.rows[0]?.latestNotes, "约了周三电话");
+	assert.deepEqual((await followUps(opY, { today: day, page: 1 })).counts, {
+		due: 1,
+		owned: 1,
+	});
+
+	const owned = await followUps(opX, { view: "owned", today: day, page: 1 });
+	assert.deepEqual(
+		owned.table.rows.map((r) => r.personId),
+		["FU-DUE", "FU-LATER", "FU-QUIET"],
+	);
+	assert.deepEqual(
+		(
+			await followUps(opX, {
+				view: "owned",
+				sort: "recent",
+				today: day,
+				page: 1,
+			})
+		).table.rows.map((r) => r.personId),
+		["FU-LATER", "FU-DUE", "FU-QUIET"],
+	);
+
+	// 搜索、求职意向在两个视图都可用；跟进日期只在「我负责的」生效
+	const ids = async (
+		query: Omit<Parameters<typeof followUps>[1], "page" | "today">,
+	) =>
+		(await followUps(opX, { today: day, page: 1, ...query })).table.rows.map(
+			(r) => r.personId,
+		);
+	assert.deepEqual(await ids({ q: "周三" }), ["FU-DUE"]);
+	assert.deepEqual(await ids({ q: "跟进丙" }), ["FU-AUTHOR"]);
+	assert.deepEqual(await ids({ view: "owned", intent: "开放可聊" }), [
+		"FU-LATER",
+	]);
+	assert.deepEqual(await ids({ view: "owned", follow: "unset" }), ["FU-QUIET"]);
+	assert.deepEqual(await ids({ view: "owned", follow: "week" }), []);
+	assert.deepEqual(await ids({ follow: "unset" }), ["FU-DUE", "FU-AUTHOR"]);
+
+	// 进行中且看得到的清单才列出：归档的、同事私有的都不列
+	const { list: mine } = await changeList(opX, {
+		action: "create",
+		name: "跟进合成清单",
+		brief: "",
+		root: null,
+		people: ["FU-DUE", "FU-LATER"],
+	});
+	await changeList(opX, {
+		action: "stage",
+		list: mine,
+		person: "FU-DUE",
+		stage: "跟进中",
+	});
+	const { list: archived } = await changeList(opX, {
+		action: "create",
+		name: "已归档合成清单",
+		brief: "",
+		root: null,
+		people: ["FU-DUE"],
+	});
+	await changeList(opX, {
+		action: "status",
+		list: archived,
+		status: "archived",
+	});
+	await changeList(opY, {
+		action: "create",
+		name: "同事私有清单",
+		brief: "",
+		root: null,
+		people: ["FU-DUE"],
+	});
+	const { list: shared } = await changeList(opY, {
+		action: "create",
+		name: "同事共享清单",
+		brief: "",
+		root: null,
+		visibility: "org",
+		orgPath: ORG,
+		people: ["FU-LATER"],
+	});
+	const withLists = await followUps(opX, {
+		view: "owned",
+		today: day,
+		page: 1,
+	});
+	const listsOf = (personId: string) =>
+		withLists.table.rows
+			.find((r) => r.personId === personId)
+			?.lists.toSorted((a, b) => a.id.localeCompare(b.id));
+	assert.deepEqual(listsOf("FU-DUE"), [
+		{ id: mine, name: "跟进合成清单", stage: "跟进中" },
+	]);
+	assert.deepEqual(
+		listsOf("FU-LATER"),
+		[
+			{ id: mine, name: "跟进合成清单", stage: "待评估" },
+			{ id: shared, name: "同事共享清单", stage: "待评估" },
+		].toSorted((a, b) => a.id.localeCompare(b.id)),
+	);
+	assert.deepEqual(listsOf("FU-QUIET"), []);
+});
+
+test("登记联系时接管：保护期外直接接管，保护期内须确认，管理员不受限", async () => {
+	const admin = await account("takeover-admin", [ORG]);
+	const opX = await account("takeover-op-x", [ORG]);
+	const opY = await account("takeover-op-y", [ORG]);
+	const reader = await account("takeover-reader", [ORG]);
+	await pool.query("update auth_user set role='admin' where id=$1", [admin]);
+	await pool.query("update auth_user set name='顾问乙' where id=$1", [opY]);
+	await pool.query(
+		"update auth_user set external_pool_access='read' where id=$1",
+		[reader],
+	);
+	await addExternalCandidate({
+		personId: "TK-1",
+		name: "接管候选人",
+		poolId: DEFAULT_POOL_ID,
+		addedBy: opX,
+	});
+	const touch = { touched: null, notes: "合成沟通" };
+	const ownerOf = async () =>
+		(await personDetail({ account: admin }, "TK-1"))?.owner.id;
+	const touches = async () =>
+		(
+			await pool.query<{ n: number }>(
+				"select count(*)::int as n from person_touch where person_id='TK-1'",
+			)
+		).rows[0]?.n;
+
+	await addTouch(opY, "TK-1", touch);
+	assert.equal(await ownerOf(), opY);
+	// 不选接管：照常记一条，跟进人不变
+	await addTouch(opX, "TK-1", touch);
+	assert.equal(await ownerOf(), opY);
+	assert.equal(await touches(), 2);
+	// 保护期内未确认：整条登记被拒绝，联系记录也不写
+	await assert.rejects(
+		addTouch(opX, "TK-1", touch, "direct"),
+		/顾问乙 正处于近期跟进保护期，请确认沟通后再接管/,
+	);
+	assert.equal(await touches(), 2);
+	await addTouch(opX, "TK-1", touch, "confirm");
+	assert.equal(await ownerOf(), opX);
+	assert.equal(await touches(), 3);
+
+	// 已过保护期：直接接管并刷新分配时间
+	await pool.query(
+		"update person_touch set touched_at=current_date-30, next_follow_up_at=null where person_id='TK-1'",
+	);
+	await pool.query(
+		"update person_owner set assigned_at=current_date-30 where person_id='TK-1'",
+	);
+	assert.equal(
+		(await personDetail({ account: opY }, "TK-1"))?.owner.activeProtection,
+		false,
+	);
+	await addTouch(opY, "TK-1", touch, "direct");
+	assert.equal(await ownerOf(), opY);
+	const {
+		rows: [assigned],
+	} = await pool.query<{ today: boolean }>(
+		"select assigned_at::date = current_date as today from person_owner where person_id='TK-1'",
+	);
+	assert.equal(assigned?.today, true);
+
+	// 管理员在保护期内也可直接接管；本人已负责时选接管不改变什么
+	await addTouch(admin, "TK-1", touch, "direct");
+	assert.equal(await ownerOf(), admin);
+	await addTouch(admin, "TK-1", touch, "confirm");
+	assert.equal(await ownerOf(), admin);
+	await assert.rejects(addTouch(reader, "TK-1", touch, "direct"), /维护权限/);
 });

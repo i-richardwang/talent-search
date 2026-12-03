@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon, ListIcon, UsersIcon } from "lucide-react";
 import { Block, BlockLink } from "#/components/ui/block";
 import { Icon } from "#/components/ui/icon";
-import { Progress } from "#/components/ui/progress";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { orgName } from "#/lib/org";
@@ -13,6 +12,7 @@ type SourcingListCardData = {
 	name: string;
 	description?: string | null;
 	members: number;
+	pending: number;
 	inProgress: number;
 	advanced: number;
 	dueFollow: number;
@@ -22,15 +22,22 @@ type SourcingListCardData = {
 	active?: boolean;
 };
 
-/** 首页与寻访清单页共用的项目卡片：统一展示名称、共享范围、规模、推进进度条与阶段统计。 */
+/**
+ * 首页与寻访清单页共用的项目卡片：名称、共享范围、规模，以及按阶段直接写出的人数。
+ * 「暂不考虑」不进任何一项，所以不画进度比例，免得评估完的清单看起来只做了一半。
+ */
 export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 	const active = list.active ?? true;
-	const { advanced } = list;
-	const progressed = list.inProgress + advanced;
 	const shared = list.visibility === "org";
 	const sharedOrg = list.orgPath ? orgName(list.orgPath) : "";
-	const hasCounts =
-		active && (list.dueFollow > 0 || list.inProgress > 0 || advanced > 0);
+	const counts = active
+		? [
+				{ n: list.dueFollow, label: "待跟进", color: "warning" as const },
+				{ n: list.pending, label: "待评估", color: undefined },
+				{ n: list.inProgress, label: "跟进中", color: "info" as const },
+				{ n: list.advanced, label: "已推进", color: "success" as const },
+			].filter((c) => c.n > 0)
+		: [];
 
 	return (
 		<Block
@@ -79,47 +86,28 @@ export function SourcingListCard({ list }: { list: SourcingListCardData }) {
 				)}
 			</div>
 
-			<div className="flex flex-col gap-2">
-				{active && (
-					<Progress
-						aria-label={`${list.name}推进进度`}
-						max={Math.max(1, list.members)}
-						value={Math.min(progressed, Math.max(1, list.members))}
-					/>
-				)}
-				<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-					<div className="flex flex-wrap items-center gap-1.5 tabular-nums">
-						{active && list.dueFollow > 0 && (
-							<Tag color="warning" size="small">
-								{list.dueFollow} 待跟进
-							</Tag>
-						)}
-						{active && list.inProgress > 0 && (
-							<Tag color="info" size="small">
-								{list.inProgress} 跟进中
-							</Tag>
-						)}
-						{active && advanced > 0 && (
-							<Tag color="success" size="small">
-								{advanced} 已推进
-							</Tag>
-						)}
-						{!hasCounts && (
-							<Text size="xs" type="tertiary">
-								{!active
-									? "已归档"
-									: list.members > 0
-										? "暂无待跟进"
-										: "待加入候选人"}
-							</Text>
-						)}
-					</div>
-					<Icon
-						className="text-fg-tertiary opacity-0 transition-opacity group-hover:opacity-100"
-						icon={ChevronRightIcon}
-						size={14}
-					/>
+			<div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+				<div className="flex flex-wrap items-center gap-1.5 tabular-nums">
+					{counts.map((c) => (
+						<Tag color={c.color} key={c.label} size="small">
+							{c.n} {c.label}
+						</Tag>
+					))}
+					{!counts.length && (
+						<Text size="xs" type="tertiary">
+							{!active
+								? "已归档"
+								: list.members > 0
+									? "全部暂不考虑"
+									: "待加入候选人"}
+						</Text>
+					)}
 				</div>
+				<Icon
+					className="text-fg-tertiary opacity-0 transition-opacity group-hover:opacity-100"
+					icon={ChevronRightIcon}
+					size={14}
+				/>
 			</div>
 		</Block>
 	);

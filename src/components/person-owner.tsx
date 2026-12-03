@@ -78,7 +78,10 @@ export type OwnerNoticeTarget = Pick<
 	"id" | "name" | "activeProtection"
 >;
 
-/** 登记联系与快捷改状态共用的防撞单提示条：活跃保护期亮警示，已过保护期中性提醒。 */
+/**
+ * 登记联系与快捷改状态共用的防撞单提示条：活跃保护期亮警示，已过保护期中性提醒。
+ * 给了 `action` 时写明这次操作不改跟进人；登记联系自己在提示条下给接管的选择，不传。
+ */
 export function OwnerNotice({
 	owner,
 	viewerId,
@@ -86,10 +89,13 @@ export function OwnerNotice({
 }: {
 	owner?: OwnerNoticeTarget | null;
 	viewerId?: string | null;
-	action: string;
+	action?: string;
 }) {
 	if (!owner?.id || owner.id === viewerId) return null;
 	const active = owner.activeProtection;
+	const state = active
+		? `当前由 ${owner.name} 近期跟进中`
+		: `当前归属 ${owner.name}（已过保护期）`;
 	return (
 		<div
 			className={
@@ -105,9 +111,11 @@ export function OwnerNotice({
 				size={13}
 			/>
 			<span>
-				{active
-					? `当前由 ${owner.name} 近期跟进中，${action}不会自动变更跟进人`
-					: `当前归属 ${owner.name}（已过保护期），${action}不会自动变更跟进人`}
+				{action
+					? `${state}，${action}不会自动变更跟进人`
+					: active
+						? `${state}，请先与对方沟通，避免重复触达`
+						: state}
 			</span>
 		</div>
 	);

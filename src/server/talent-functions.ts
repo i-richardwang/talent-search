@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { decisionSchema } from "#/ingestion/decision";
 import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
-import { ownerMutation, poolFilters } from "#/lib/talent-pool";
+import { followUpFilters } from "#/lib/follow-ups";
+import { ownerMutation, poolFilters, touchTakeover } from "#/lib/talent-pool";
 import {
 	changePersonOwner,
 	ownerCandidatesFor,
@@ -11,6 +12,7 @@ import {
 import { addTouch, changeTouch } from "#/server/person-touches";
 import { organizations } from "./accounts";
 import { administrator, authenticated } from "./auth-functions";
+import { followUps } from "./follow-ups";
 import { wakeIngestionJob } from "./jobs";
 import { decideImport, reviewImport, uploadResume } from "./talent-import";
 import {
@@ -27,6 +29,16 @@ export const loadPoolTodos = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(z.object({ today: z.iso.date().optional() }).optional())
 	.handler(({ context, data }) => poolTodos(context.viewer.id, data?.today));
+export const loadFollowUps = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(
+		followUpFilters.extend({
+			today: z.iso.date().optional(),
+			page: z.int().positive(),
+			q: z.string().optional(),
+		}),
+	)
+	.handler(({ context, data }) => followUps(context.viewer.id, data));
 export const poolOptions = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.handler(({ context }) => listPoolOptions(context.viewer.id));
@@ -73,9 +85,15 @@ export const draftTouch = createServerFn({ method: "POST" })
 	.handler(({ data, context }) => assistTouch(context.viewer.id, data));
 export const recordTouch = createServerFn({ method: "POST" })
 	.middleware([authenticated])
-	.validator(z.object({ person: z.string(), touch: touchSchema }))
+	.validator(
+		z.object({
+			person: z.string(),
+			touch: touchSchema,
+			takeover: touchTakeover.optional(),
+		}),
+	)
 	.handler(({ context, data }) =>
-		addTouch(context.viewer.id, data.person, data.touch),
+		addTouch(context.viewer.id, data.person, data.touch, data.takeover),
 	);
 export const reviseTouch = createServerFn({ method: "POST" })
 	.middleware([authenticated])

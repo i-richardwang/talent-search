@@ -351,7 +351,12 @@ export const dataList = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(tableQuery)
 	.handler(({ data, context }) =>
-		peoplePage({ account: context.viewer.id }, data.q, data.page),
+		peoplePage(
+			{ account: context.viewer.id },
+			data.q,
+			data.page,
+			context.viewer.admin,
+		),
 	);
 
 /** 数据页的一个人：档案、每一段、每一段的解析结果。 */

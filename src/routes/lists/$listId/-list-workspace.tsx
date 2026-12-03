@@ -1,12 +1,12 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
-	CalendarClockIcon,
 	KanbanIcon,
 	MoreHorizontalIcon,
 	PencilLineIcon,
 	SearchXIcon,
 	TableIcon,
 	UsersIcon,
+	XIcon,
 } from "lucide-react";
 import {
 	type ReactNode,
@@ -15,6 +15,8 @@ import {
 	useMemo,
 	useState,
 } from "react";
+import { AssigneeChoices } from "#/components/assignee-choices";
+import { BulkAssign } from "#/components/bulk-assign";
 import {
 	FOLLOW_FILTER_OPTIONS,
 	FollowUpProgress,
@@ -34,6 +36,8 @@ import { ActionIcon } from "#/components/ui/action-icon";
 import { Block, BlockLink } from "#/components/ui/block";
 import { Breadcrumb } from "#/components/ui/breadcrumb";
 import { Button } from "#/components/ui/button";
+import { Checkbox } from "#/components/ui/checkbox";
+import { Divider } from "#/components/ui/divider";
 import {
 	DropdownMenuPopup,
 	DropdownMenuPortal,
@@ -49,6 +53,7 @@ import { InlineEdit } from "#/components/ui/inline-edit";
 import { Input } from "#/components/ui/input";
 import { KanbanBoard, type KanbanColumnSpec } from "#/components/ui/kanban";
 import { confirmModal, Modal, ModalBody } from "#/components/ui/modal";
+import { Popover } from "#/components/ui/popover";
 import { SearchBar } from "#/components/ui/search-bar";
 import {
 	Table,
@@ -63,6 +68,11 @@ import { Text } from "#/components/ui/text";
 import { TextLink } from "#/components/ui/text-link";
 import { toast } from "#/components/ui/toast";
 import { ToggleGroup } from "#/components/ui/toggle-group";
+import {
+	Toolbar,
+	ToolbarButton,
+	ToolbarSeparator,
+} from "#/components/ui/toolbar";
 import { Tooltip } from "#/components/ui/tooltip";
 import { downloadRoster, EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
 import { dots, localDate } from "#/lib/format";
@@ -80,6 +90,11 @@ import {
 	type loadListBoard,
 	saveList,
 } from "#/server/list-functions";
+import {
+	loadOwnerCandidates,
+	loadPoolAssignees,
+	setPersonOwner,
+} from "#/server/talent-functions";
 import {
 	AdminPage,
 	ListSurface,
@@ -293,6 +308,25 @@ export function ListWorkspace({
 	const { operate, viewerId } = usePoolPermissions();
 	const [q, setQ] = useSearchDraft(filter.q, list.id);
 	const refresh = () => router.invalidate();
+	// 勾选只在表格里、只选外部候选人，换筛选或翻页后清空
+	const selectable =
+		operate && Boolean(viewerId) && hasExternalMembers && viewMode === "table";
+	const candidates = selectable
+		? table.rows
+				.filter((r) => r.talentType === "外部候选人")
+				.map((r) => r.personId)
+		: [];
+	const selectionScope = `${list.id}:${JSON.stringify(search)}`;
+	const [selection, setSelection] = useState({
+		scope: selectionScope,
+		ids: [] as string[],
+	});
+	const picked =
+		selection.scope === selectionScope
+			? candidates.filter((id) => selection.ids.includes(id))
+			: [];
+	const select = (ids: string[]) =>
+		setSelection({ scope: selectionScope, ids });
 	const [changing, setChanging] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const [contact, setContact] = useState<{
@@ -504,12 +538,15 @@ export function ListWorkspace({
 		[list.members, internalMembers, externalMembers],
 	);
 
-	const progressSummary = useMemo(() => {
-		const parts: string[] = [`共 ${list.members} 人`];
-		if (list.inProgress > 0) parts.push(`${list.inProgress} 跟进中`);
-		if (list.advanced > 0) parts.push(`${list.advanced} 已推进`);
-		return parts.join(" · ");
-	}, [list.members, list.inProgress, list.advanced]);
+	const progressSummary = [
+		`共 ${list.members} 人`,
+		...[
+			[list.pending, "待评估"],
+			[list.inProgress, "跟进中"],
+			[list.advanced, "已推进"],
+			[list.dueFollow, "待跟进"],
+		].flatMap(([n, label]) => (n ? [`${n} ${label}`] : [])),
+	].join(" · ");
 
 	// 看板列模型：按岗位推进阶段（MEMBER_STAGES）构建横向泳道，所有成员均可跨列拖拽流转阶段
 	const { kanbanColumns, hiddenColumnKeys } = useMemo<{
@@ -723,7 +760,7 @@ export function ListWorkspace({
 				<span aria-hidden className="h-3.5 w-px bg-border-secondary" />
 			)}
 			<SelectFilter
-				label="推进阶段"
+				label="本清单阶段"
 				value={search.stage ?? ""}
 				options={MEMBER_STAGE_FILTER_OPTIONS}
 				change={(v) => updateSearch({ stage: v || undefined })}
@@ -736,7 +773,7 @@ export function ListWorkspace({
 						change={(owner) => updateSearch({ owner })}
 					/>
 					<SelectFilter
-						label="求职状态"
+						label="求职意向"
 						value={search.intent ?? ""}
 						options={INTENT_FILTER_OPTIONS}
 						change={(v) => updateSearch({ intent: v || undefined })}
@@ -747,31 +784,6 @@ export function ListWorkspace({
 						options={FOLLOW_FILTER_OPTIONS}
 						change={(v) => updateSearch({ follow: v || undefined })}
 					/>
-					{list.dueFollow > 0 && (
-						<button
-							aria-pressed={search.follow === "due"}
-							className={cn(
-								"focus-ring inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-xs leading-none transition-colors",
-								search.follow === "due"
-									? "bg-warning-fill-tertiary font-medium text-warning"
-									: "bg-transparent text-fg-secondary hover:bg-fill-tertiary hover:text-fg",
-							)}
-							onClick={() =>
-								updateSearch({
-									follow: search.follow === "due" ? undefined : "due",
-								})
-							}
-							type="button"
-						>
-							<Icon
-								className="text-warning"
-								icon={CalendarClockIcon}
-								size={12}
-							/>
-							<span>待跟进</span>
-							<span className="tabular-nums">{list.dueFollow}</span>
-						</button>
-					)}
 				</>
 			)}
 			<div className="ms-auto flex items-center gap-2">
@@ -1013,9 +1025,23 @@ export function ListWorkspace({
 					<Table narrow="cards">
 						<TableHeader>
 							<TableRow>
+								{selectable && (
+									<TableHead className="w-10">
+										<Checkbox
+											aria-label="选择本页外部候选人"
+											checked={
+												picked.length > 0 && picked.length === candidates.length
+											}
+											indeterminate={
+												picked.length > 0 && picked.length < candidates.length
+											}
+											onChange={(checked) => select(checked ? candidates : [])}
+										/>
+									</TableHead>
+								)}
 								<TableHead className="w-[22%]">候选人</TableHead>
-								<TableHead>推进阶段</TableHead>
-								<TableHead>状态</TableHead>
+								<TableHead>本清单阶段</TableHead>
+								<TableHead>求职意向</TableHead>
 								{hasExternalMembers && <TableHead>跟进人</TableHead>}
 								{hasExternalMembers && <TableHead>跟进进度</TableHead>}
 								<TableHead className="w-[24%]">个人备注</TableHead>
@@ -1038,9 +1064,29 @@ export function ListWorkspace({
 									});
 								return (
 									<TableRow
+										data-state={
+											picked.includes(p.personId) ? "selected" : undefined
+										}
 										key={p.personId}
 										onActivate={() => void router.navigate(link(p.personId))}
 									>
+										{selectable && (
+											<TableCell cellLabel="选择">
+												{isExternal && (
+													<Checkbox
+														aria-label={`选择${p.name}`}
+														checked={picked.includes(p.personId)}
+														onChange={(checked) =>
+															select(
+																checked
+																	? [...picked, p.personId]
+																	: picked.filter((id) => id !== p.personId),
+															)
+														}
+													/>
+												)}
+											</TableCell>
+										)}
 										<TableCell
 											cellLabel="候选人"
 											cellSlot="title"
@@ -1066,7 +1112,7 @@ export function ListWorkspace({
 											</div>
 										</TableCell>
 										<TableCell
-											cellLabel="推进阶段"
+											cellLabel="本清单阶段"
 											className="whitespace-nowrap"
 										>
 											<QuickStagePopover
@@ -1075,7 +1121,10 @@ export function ListWorkspace({
 												stage={effectiveStage}
 											/>
 										</TableCell>
-										<TableCell cellLabel="状态" className="whitespace-nowrap">
+										<TableCell
+											cellLabel="求职意向"
+											className="whitespace-nowrap"
+										>
 											<MemberStatus
 												member={p}
 												onOpenFullTouch={openTouch}
@@ -1089,7 +1138,16 @@ export function ListWorkspace({
 												cellLabel="跟进人"
 												className="whitespace-nowrap"
 											>
-												<OwnerBadge member={p} viewerId={viewerId} />
+												{operate && viewerId && isExternal && !p.ownerId ? (
+													<AssignOwner
+														name={p.name}
+														onAssigned={refresh}
+														personId={p.personId}
+														viewerId={viewerId}
+													/>
+												) : (
+													<OwnerBadge member={p} viewerId={viewerId} />
+												)}
 											</TableCell>
 										)}
 										{hasExternalMembers && (
@@ -1187,6 +1245,38 @@ export function ListWorkspace({
 					)}
 				/>
 			)}
+			{picked.length > 0 && viewerId && (
+				<div className="pointer-events-none sticky bottom-6 z-stick flex justify-center">
+					<Toolbar
+						aria-label="已选择的外部候选人"
+						className="pointer-events-auto transition-[opacity,translate] duration-200 ease-out starting:translate-y-2 starting:opacity-0"
+					>
+						<Text aria-live="polite" className="me-2" weight="medium">
+							已选 <span className="tabular-nums">{picked.length}</span> 人
+						</Text>
+						<BulkAssign
+							assign={async (people, toUserId) => {
+								const result = await setPersonOwner({
+									data: { action: "assign", people, toUserId },
+								});
+								await refresh();
+								return result;
+							}}
+							loadAssignees={() =>
+								loadPoolAssignees({ data: { poolId: null } })
+							}
+							onAssigned={() => select([])}
+							people={picked}
+							viewerId={viewerId}
+						/>
+						<ToolbarSeparator />
+						<ToolbarButton
+							onClick={() => select([])}
+							render={<ActionIcon icon={XIcon} size="small" title="清空已选" />}
+						/>
+					</Toolbar>
+				</div>
+			)}
 			{sharedOverlays}
 		</AdminPage>
 	);
@@ -1281,5 +1371,84 @@ function MemberNote({
 				}
 			}}
 		/>
+	);
+}
+
+/** 没有跟进人的外部候选人：维护者在行内直接认领或分配给同组织同事。 */
+function AssignOwner({
+	personId,
+	name,
+	viewerId,
+	onAssigned,
+}: {
+	personId: string;
+	name: string;
+	viewerId: string;
+	onAssigned: () => Promise<void>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [busy, setBusy] = useState(false);
+	async function assign(toUserId: string, done: string) {
+		setBusy(true);
+		try {
+			const { updated } = await setPersonOwner({
+				data: { action: "assign", people: [personId], toUserId },
+			});
+			if (!updated) throw new Error("对方看不到这位候选人，或已有同事在跟进");
+			setOpen(false);
+			toast.success(done);
+			await onAssigned();
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "跟进人未更新");
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Popover
+			className="w-56 p-2.5"
+			content={
+				open && (
+					<fieldset
+						className="m-0 flex flex-col gap-1.5 border-0 p-0"
+						onClick={(e) => e.stopPropagation()}
+						onKeyDown={(e) => e.stopPropagation()}
+					>
+						<Button
+							disabled={busy}
+							onClick={() => assign(viewerId, `已由你负责跟进${name}`)}
+							size="small"
+							type="text"
+						>
+							由我负责
+						</Button>
+						<Divider />
+						<Text size="xs" type="tertiary">
+							分配给同事
+						</Text>
+						<AssigneeChoices
+							disabled={busy}
+							exclude={viewerId}
+							load={() => loadOwnerCandidates({ data: { personId } })}
+							onSelect={(c) => assign(c.id, `已分配给 ${c.name}`)}
+						/>
+					</fieldset>
+				)
+			}
+			onOpenChange={setOpen}
+			open={open}
+			placement="bottomLeft"
+			trigger="click"
+		>
+			<button
+				aria-label={`为${name}分配跟进人`}
+				className="focus-ring inline-flex cursor-pointer items-center rounded-xs border-0 bg-transparent p-0 text-fg-tertiary text-xs transition-colors hover:text-fg"
+				onClick={(e) => e.stopPropagation()}
+				title="点击认领或分配跟进人"
+				type="button"
+			>
+				未分配 · 分配
+			</button>
+		</Popover>
 	);
 }

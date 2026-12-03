@@ -379,6 +379,7 @@ const CATALOG = [
 				slug: "admin",
 				source: [
 					"src/routes/-components/admin-page.tsx",
+					"src/routes/follow-ups/-follow-ups-board.tsx",
 					"src/routes/pools/-pool-board.tsx",
 					"src/components/resume-upload.tsx",
 					"src/routes/pools/-pool-settings.tsx",

@@ -5,7 +5,6 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import {
-	CalendarClockIcon,
 	ChevronDownIcon,
 	CircleAlertIcon,
 	CircleCheckIcon,
@@ -19,7 +18,6 @@ import {
 	SearchXIcon,
 	Settings2Icon,
 	UploadIcon,
-	UserRoundIcon,
 	UsersIcon,
 	XIcon,
 } from "lucide-react";
@@ -33,9 +31,10 @@ import {
 	useState,
 } from "react";
 import { AddToPool } from "#/components/add-to-pool";
-import { AssigneeChoices } from "#/components/assignee-choices";
+import { BulkAssign } from "#/components/bulk-assign";
 import {
 	FOLLOW_FILTER_OPTIONS,
+	FOLLOW_SORT_OPTIONS,
 	FollowUpProgress,
 	INTENT_FILTER_OPTIONS,
 	OwnerFilter,
@@ -67,7 +66,6 @@ import { FloatingPanel } from "#/components/ui/floating-panel";
 import { Icon } from "#/components/ui/icon";
 import { Modal, ModalBody } from "#/components/ui/modal";
 import { NavItem } from "#/components/ui/nav-item";
-import { Popover } from "#/components/ui/popover";
 import { Progress } from "#/components/ui/progress";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -93,7 +91,7 @@ import type { Decision } from "#/ingestion/decision";
 import type { Touch } from "#/ingestion/touch";
 import { dots, localDate } from "#/lib/format";
 import { type OrgNode, orgLabel } from "#/lib/org";
-import { selectTalentPool } from "#/lib/talent-pool";
+import { selectTalentPool, type TouchTakeover } from "#/lib/talent-pool";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import { PageHeader } from "#/routes/-components/page-header";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
@@ -109,7 +107,11 @@ type Board = Awaited<ReturnType<typeof loadPoolBoard>>;
 /** 人才池页面的全部读写动作，由路由接线，设计系统可传样例桩实现完整交互。 */
 export type PoolActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
-	recordTouch: (person: string, touch: Touch) => Promise<void>;
+	recordTouch: (
+		person: string,
+		touch: Touch,
+		takeover?: TouchTakeover,
+	) => Promise<void>;
 	decide: (id: string, choice: Decision | "retry") => Promise<void>;
 	upload: (poolId: string, file: File, touch: Touch | null) => Promise<void>;
 	savePool: (input: {
@@ -205,11 +207,7 @@ export function PoolBoard({
 	const page = target ? (target.page ?? 1) : list.table.page;
 	const query = target?.q ?? q;
 	const { owner, intent, follow, sort, pendingOnly } = target ?? {};
-	const isDueView =
-		activeTab === "members" &&
-		!activePool &&
-		Boolean(owner === "mine" && follow === "due");
-	const isAllMembersView = activeTab === "members" && !activePool && !isDueView;
+	const isAllMembersView = activeTab === "members" && !activePool;
 	const isImportsView = activeTab === "imports";
 
 	const [needle, setNeedle] = useSearchDraft(
@@ -412,9 +410,7 @@ export function PoolBoard({
 		? activePool
 			? `${activePool.name} · 导入与确认`
 			: "导入与确认"
-		: isDueView
-			? "待我跟进"
-			: (activePool?.name ?? "全部外部候选人");
+		: (activePool?.name ?? "全部外部候选人");
 
 	const uploadingCount = uploadQueue.filter(
 		(item) => item.status === "uploading",
@@ -453,18 +449,6 @@ export function PoolBoard({
 								},
 								...(operate
 									? [
-											{
-												key: "due-follow",
-												label: `待我跟进 (${counts.dueFollow})`,
-												onClick: () =>
-													void navigate({
-														search: poolSearch({
-															all: true,
-															owner: "mine",
-															follow: "due",
-														}),
-													}),
-											},
 											{
 												key: "imports",
 												label: `导入与确认 (${counts.pendingImports})`,
@@ -596,54 +580,25 @@ export function PoolBoard({
 							全部候选人
 						</NavItem>
 						{operate && (
-							<>
-								<NavItem
-									active={isDueView}
-									extra={
-										counts.dueFollow > 0 ? (
-											<Tag color="warning" size="small">
-												{counts.dueFollow}
-											</Tag>
-										) : (
-											<span className="text-fg-tertiary text-xs tabular-nums">
-												0
-											</span>
-										)
-									}
-									icon={CalendarClockIcon}
-									onClick={() =>
-										void navigate({
-											search: poolSearch({
-												all: true,
-												owner: "mine",
-												follow: "due",
-											}),
-										})
-									}
-									render={<button type="button" />}
-								>
-									待我跟进
-								</NavItem>
-								<NavItem
-									active={isImportsView}
-									extra={
-										counts.pendingImports > 0 ? (
-											<Tag color="info" size="small">
-												{counts.pendingImports}
-											</Tag>
-										) : undefined
-									}
-									icon={FileUpIcon}
-									onClick={() =>
-										void navigate({
-											search: poolSearch({ all: true, tab: "imports" }),
-										})
-									}
-									render={<button type="button" />}
-								>
-									导入与确认
-								</NavItem>
-							</>
+							<NavItem
+								active={isImportsView}
+								extra={
+									counts.pendingImports > 0 ? (
+										<Tag color="info" size="small">
+											{counts.pendingImports}
+										</Tag>
+									) : undefined
+								}
+								icon={FileUpIcon}
+								onClick={() =>
+									void navigate({
+										search: poolSearch({ all: true, tab: "imports" }),
+									})
+								}
+								render={<button type="button" />}
+							>
+								导入与确认
+							</NavItem>
 						)}
 
 						<Divider className="my-2" />
@@ -653,8 +608,7 @@ export function PoolBoard({
 							</Text>
 						</div>
 						{board.pools.map((p) => {
-							const active =
-								!isImportsView && !isDueView && activePool?.id === p.id;
+							const active = !isImportsView && activePool?.id === p.id;
 							return (
 								<NavItem
 									active={active}
@@ -701,89 +655,6 @@ export function PoolBoard({
 						id="main"
 						tabIndex={-1}
 					>
-						{activeTab === "members" &&
-							!isDueView &&
-							board.summary.total > 0 && (
-								<section
-									aria-label="池内跟进概览"
-									className="flex flex-wrap items-center gap-2 text-xs"
-								>
-									{operate && (
-										<button
-											aria-pressed={owner === "mine" && !follow}
-											className={`focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${
-												owner === "mine" && !follow
-													? "border-info/40 bg-info-fill-tertiary font-medium text-info"
-													: "border-border-secondary bg-container text-fg-secondary hover:bg-fill-tertiary hover:text-fg"
-											}`}
-											onClick={() =>
-												filter({
-													owner:
-														owner === "mine" && !follow ? undefined : "mine",
-													follow: undefined,
-												})
-											}
-											type="button"
-										>
-											<span>我负责的</span>
-											<span className="font-semibold tabular-nums">
-												{board.summary.mine}
-											</span>
-										</button>
-									)}
-									<button
-										aria-pressed={owner === "unassigned"}
-										className={`focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${
-											owner === "unassigned"
-												? "border-primary/40 bg-primary-fill-tertiary font-medium text-primary"
-												: "border-border-secondary bg-container text-fg-secondary hover:bg-fill-tertiary hover:text-fg"
-										}`}
-										onClick={() =>
-											filter({
-												owner:
-													owner === "unassigned" ? undefined : "unassigned",
-											})
-										}
-										type="button"
-									>
-										<span>未分配</span>
-										<span className="font-semibold tabular-nums">
-											{board.summary.unassigned}
-										</span>
-									</button>
-									{operate && (
-										<button
-											aria-pressed={owner === "mine" && follow === "due"}
-											className={`focus-ring inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${
-												owner === "mine" && follow === "due"
-													? "border-warning/40 bg-warning-fill-tertiary font-medium text-warning"
-													: "border-border-secondary bg-container text-fg-secondary hover:bg-fill-tertiary hover:text-fg"
-											}`}
-											onClick={() =>
-												filter(
-													owner === "mine" && follow === "due"
-														? { owner: undefined, follow: undefined }
-														: { owner: "mine", follow: "due" },
-												)
-											}
-											type="button"
-										>
-											<span>待我跟进</span>
-											<span
-												className={`font-semibold tabular-nums ${board.summary.dueFollow > 0 ? "text-warning" : ""}`}
-											>
-												{board.summary.dueFollow}
-											</span>
-										</button>
-									)}
-									<span className="inline-flex items-center gap-1.5 rounded-full bg-fill-tertiary/60 px-2.5 py-1 text-fg-tertiary">
-										<span>活跃意向</span>
-										<span className="font-medium text-fg-secondary tabular-nums">
-											{board.summary.activeIntent}
-										</span>
-									</span>
-								</section>
-							)}
 						<div className="flex flex-wrap items-center gap-2">
 							{activeTab === "members" ? (
 								<>
@@ -793,19 +664,17 @@ export function PoolBoard({
 										change={(owner) => filter({ owner })}
 									/>
 									<SelectFilter
-										label="求职状态"
+										label="求职意向"
 										value={intent ?? ""}
 										options={INTENT_FILTER_OPTIONS}
 										change={(v) => filter({ intent: v })}
 									/>
-									{!isDueView && (
-										<SelectFilter
-											label="跟进日期"
-											value={follow ?? ""}
-											options={FOLLOW_FILTER_OPTIONS}
-											change={(v) => filter({ follow: v })}
-										/>
-									)}
+									<SelectFilter
+										label="跟进日期"
+										value={follow ?? ""}
+										options={FOLLOW_FILTER_OPTIONS}
+										change={(v) => filter({ follow: v })}
+									/>
 									<div className="ms-auto flex items-center gap-1.5">
 										<SearchBar
 											aria-label="搜索姓名、公司、岗位或备注"
@@ -826,11 +695,7 @@ export function PoolBoard({
 										<SelectFilter
 											label="排序"
 											value={sort ?? "follow"}
-											options={[
-												["follow", "跟进日从早到晚"],
-												["recent", "联系日从新到旧"],
-												["name", "姓名"],
-											]}
+											options={FOLLOW_SORT_OPTIONS}
 											change={(v) => filter({ sort: v })}
 										/>
 									</div>
@@ -897,11 +762,9 @@ export function PoolBoard({
 										icon={SearchXIcon}
 										size="large"
 										title={
-											isDueView
-												? "今日没有到期或逾期的跟进任务"
-												: list.tab === "members"
-													? "没有匹配的候选人"
-													: "没有匹配的导入记录"
+											list.tab === "members"
+												? "没有匹配的候选人"
+												: "没有匹配的导入记录"
 										}
 									/>
 								) : (
@@ -985,7 +848,7 @@ export function PoolBoard({
 													</TableHead>
 													<TableHead>候选人</TableHead>
 													<TableHead>跟进人</TableHead>
-													<TableHead>求职状态</TableHead>
+													<TableHead>求职意向</TableHead>
 													<TableHead>跟进进度</TableHead>
 													<TableHead>联系备注</TableHead>
 													{operate && <TableHead />}
@@ -1061,7 +924,7 @@ export function PoolBoard({
 																/>
 															</TableCell>
 															<TableCell
-																cellLabel="求职状态"
+																cellLabel="求职意向"
 																className="whitespace-nowrap"
 															>
 																<QuickStatusPopover
@@ -1283,10 +1146,12 @@ export function PoolBoard({
 									{operate && currentUserId && (
 										<BulkAssign
 											key={poolId}
-											poolId={poolId ?? null}
+											loadAssignees={() =>
+												actions.loadAssignees(poolId ?? null)
+											}
 											viewerId={currentUserId}
 											people={picked}
-											actions={actions}
+											assign={actions.assignOwners}
 											onAssigned={() =>
 												setSelection((current) =>
 													current.scope === scope
@@ -1441,8 +1306,8 @@ export function PoolBoard({
 								name: dialog.ownerName,
 								activeProtection: dialog.ownerProtected,
 							}}
-							save={async (touch) => {
-								await actions.recordTouch(dialog.person, touch);
+							save={async (touch, takeover) => {
+								await actions.recordTouch(dialog.person, touch, takeover);
 								setDialog(null);
 								await actions.refresh();
 							}}
@@ -1472,92 +1337,5 @@ export function PoolBoard({
 			)}
 			{children}
 		</section>
-	);
-}
-
-function BulkAssign({
-	poolId,
-	viewerId,
-	people,
-	actions,
-	onAssigned,
-}: {
-	poolId: string | null;
-	viewerId: string;
-	people: string[];
-	actions: Pick<PoolActions, "assignOwners" | "loadAssignees">;
-	onAssigned: () => void;
-}) {
-	const [open, setOpen] = useState(false);
-	const [busy, setBusy] = useState(false);
-	async function assign(toUserId: string | null, label: string) {
-		setBusy(true);
-		try {
-			const { updated, skipped } = await actions.assignOwners(people, toUserId);
-			setOpen(false);
-			onAssigned();
-			toast.success(
-				`${label}：已更新 ${updated} 人${skipped ? `，跳过 ${skipped} 人` : ""}`,
-			);
-		} catch (error) {
-			showError(error);
-		} finally {
-			setBusy(false);
-		}
-	}
-	return (
-		<Popover
-			className="w-56 p-2.5"
-			placement="top"
-			trigger="click"
-			open={open}
-			onOpenChange={setOpen}
-			content={
-				open && (
-					<div className="flex flex-col gap-1.5">
-						<Button
-							disabled={busy}
-							type="text"
-							size="small"
-							onClick={() => assign(viewerId, "批量认领跟进")}
-						>
-							认领由我跟进
-						</Button>
-						<Divider />
-						<Text size="xs" type="tertiary">
-							分配给同事
-						</Text>
-						<AssigneeChoices
-							load={() => actions.loadAssignees(poolId)}
-							exclude={viewerId}
-							disabled={busy}
-							onSelect={(c) => assign(c.id, `分配给 ${c.name}`)}
-						/>
-						<Divider />
-						<Button
-							disabled={busy}
-							type="text"
-							size="small"
-							onClick={() => assign(null, "批量释放归属")}
-						>
-							释放跟进归属
-						</Button>
-					</div>
-				)
-			}
-		>
-			<ToolbarButton
-				render={
-					<Button
-						icon={UserRoundIcon}
-						loading={busy}
-						size="small"
-						type="text"
-					/>
-				}
-			>
-				分配跟进
-			</ToolbarButton>
-		</Popover>
 	);
 }

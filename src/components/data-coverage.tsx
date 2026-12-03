@@ -14,6 +14,7 @@ function Metric({ label, value }: { label: string; value: number }) {
 	);
 }
 
+/** 人员总库的覆盖：主区是人数与面评覆盖，经历段的解析进度只有管理员拿得到，放在次级一行。 */
 export function DataCoverage({
 	overview: coverage,
 }: {
@@ -21,6 +22,7 @@ export function DataCoverage({
 }) {
 	const hasExternal = coverage.externalPeople > 0;
 	const channels = Object.entries(coverage.byRecruitment);
+	const { parsing } = coverage;
 
 	return (
 		<section aria-label="人才覆盖">
@@ -34,9 +36,6 @@ export function DataCoverage({
 					</Text>
 				</div>
 				<div className="flex flex-wrap items-start gap-x-6 gap-y-2">
-					<Metric label="经历段" value={coverage.totalSegments} />
-					<Metric label="已解析" value={coverage.parsedSegments} />
-					<Metric label="待解析" value={coverage.pendingSegments} />
 					<Metric label="在职员工" value={coverage.employees} />
 					{hasExternal && (
 						<Metric label="外部候选人" value={coverage.externalPeople} />
@@ -64,6 +63,22 @@ export function DataCoverage({
 								{channel} {count}
 							</Tag>
 						))}
+					</div>
+				)}
+				{parsing && (
+					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-border-secondary border-t pt-2.5 text-xs tabular-nums">
+						<Text size="xs" type="tertiary">
+							解析进度
+						</Text>
+						<Text size="xs" type="secondary">
+							经历段 {parsing.total}
+						</Text>
+						<Text size="xs" type="secondary">
+							已解析 {parsing.parsed}
+						</Text>
+						<Text size="xs" type="secondary">
+							待解析 {parsing.pending}
+						</Text>
 					</div>
 				)}
 			</Block>

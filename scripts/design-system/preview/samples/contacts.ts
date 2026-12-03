@@ -96,6 +96,7 @@ const ownerCandidates = [
 	{ id: "colleague-1", name: "陈思琪（招聘HRBP）" },
 ];
 export const loadOwnerCandidates = async () => ownerCandidates;
+export const loadPoolAssignees = async () => ownerCandidates;
 export async function setPersonOwner({ data }: { data: OwnerMutation }) {
 	return {
 		updated: data.action === "assign" ? data.people.length : 1,

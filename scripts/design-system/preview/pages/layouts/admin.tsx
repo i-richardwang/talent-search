@@ -14,6 +14,8 @@ import { AccountTable } from "#/routes/accounts/-components/account-table";
 import { AuditTable } from "#/routes/audit/-components/audit-table";
 import { AuditPeopleDrawer } from "#/routes/audit/-components/people-drawer";
 import { PeopleTable } from "#/routes/data/-components/people-table";
+import { FollowUpsBoard } from "#/routes/follow-ups/-follow-ups-board";
+import { followUpSearch } from "#/routes/follow-ups/-search";
 import { PoolBoard } from "#/routes/pools/-pool-board";
 import { poolSearch } from "#/routes/pools/-search";
 import { RunLogDrawer } from "#/routes/tasks/-components/run-log";
@@ -36,9 +38,9 @@ import { PEOPLE } from "../../samples/people";
 import { LayoutSwitch, Shell } from "./home";
 
 /*
- * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放外部人才池、任务、数据、词表、
- * 审计、账号六页的产品内容（`-pool-board.tsx`、`task-board.tsx`、`people-table.tsx`、
- * `term-table.tsx`、`audit-table.tsx`、`account-table.tsx`）。
+ * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放我的跟进、外部人才池、任务、数据、
+ * 词表、审计、账号七页的产品内容（`-follow-ups-board.tsx`、`-pool-board.tsx`、`task-board.tsx`、
+ * `people-table.tsx`、`term-table.tsx`、`audit-table.tsx`、`account-table.tsx`）。
  * 内存路由决定当前页面，导航入口与页底切换共用同一地址。
  * 查找和翻页按地址上的 `q`、`page` 在样例上算，
  * 一页的行数由产品的 `pageAt` 给出；任务日志和审计人员明细从当前样例读取。
@@ -48,16 +50,24 @@ import { LayoutSwitch, Shell } from "./home";
  * 被占用的那一支。
  */
 
-type Page = "pools" | "tasks" | "data" | "terms" | "audit" | "accounts";
+type Page =
+	| "follow-ups"
+	| "pools"
+	| "tasks"
+	| "data"
+	| "terms"
+	| "audit"
+	| "accounts";
 
 /**
- * 地址在 `/pools` 下是外部人才池，`/data` 下是数据页，`/terms` 下是「标签」页，
+ * 地址在 `/follow-ups` 下是我的跟进，`/pools` 下是外部人才池，`/data` 下是数据页，`/terms` 下是「标签」页，
  * `/audit` 下是审计页，`/accounts` 下是账号页，其余是任务页。
  */
 function usePage(): Page {
 	return useRouterState({
 		select: (state) => {
 			const path = state.location.pathname;
+			if (path.startsWith("/follow-ups")) return "follow-ups";
 			if (path.startsWith("/pools")) return "pools";
 			if (path.startsWith("/data")) return "data";
 			if (path.startsWith("/terms")) return "terms";
@@ -131,9 +141,7 @@ const SAMPLE_OVERVIEW = {
 	withEvaluations: 3,
 
 	missingEvaluations: 1,
-	totalSegments: 80,
-	parsedSegments: 60,
-	pendingSegments: 20,
+	parsing: { total: 80, parsed: 60, pending: 20 },
 };
 
 /** 人员总库页：按姓名或工号找人。 */
@@ -386,8 +394,6 @@ function Pools() {
 	const { q } = search;
 	const needle = q.toLowerCase();
 	const mine = (m: (typeof roster)[number]) => m.ownerId === "sample-admin";
-	const due = (m: (typeof roster)[number]) =>
-		mine(m) && m.nextFollowUpAt <= SAMPLE_DAY;
 	const inPool = roster.filter(
 		(m) => selected === null || m.poolId === selected,
 	);
@@ -434,16 +440,8 @@ function Pools() {
 		: visibleImports;
 	const summary = {
 		owners,
-		summary: {
-			total: inPool.length,
-			mine: inPool.filter(mine).length,
-			unassigned: inPool.filter((m) => m.ownerId === null).length,
-			dueFollow: inPool.filter(due).length,
-			activeIntent: inPool.length,
-		},
 		counts: {
 			totalMembers: roster.length,
-			dueFollow: roster.filter(due).length,
 			pendingImports: SAMPLE_POOL_IMPORTS.filter((t) =>
 				["review", "failed"].includes(t.status),
 			).length,
@@ -518,8 +516,67 @@ function Pools() {
 	);
 }
 
+/** 我的跟进：样例里演示管理员负责的候选人，约定今天回访的那一位在「待我跟进」。 */
+function FollowUps() {
+	const search = useLocation({
+		select: (location) => followUpSearch(location.search),
+		structuralSharing: true,
+	});
+	const owned = SAMPLE_POOL_MEMBERS.filter((m) => m.ownerId === "sample-admin");
+	const isDue = (m: (typeof owned)[number]) => m.nextFollowUpAt <= SAMPLE_DAY;
+	const needle = (search.q ?? "").toLowerCase();
+	const rows = (search.view === "owned" ? owned : owned.filter(isDue))
+		.filter((m) => !search.intent || m.touchIntent === search.intent)
+		.filter(
+			(m) =>
+				!needle ||
+				[m.name, m.company, m.title, m.latestNotes].some((v) =>
+					v.toLowerCase().includes(needle),
+				),
+		)
+		.map((m) => ({
+			personId: m.personId,
+			name: m.name,
+			company: m.company,
+			title: m.title,
+			touchIntent: m.touchIntent,
+			lastTouchedAt: m.lastTouchedAt,
+			nextFollowUpAt: m.nextFollowUpAt,
+			latestNotes: m.latestNotes,
+			lists:
+				m.personId === "T0102"
+					? [
+							{
+								id: "sample-list",
+								name: "平台技术负责人",
+								stage: "跟进中" as const,
+							},
+						]
+					: [],
+		}));
+	return (
+		<FollowUpsBoard
+			actions={{
+				draftTouch: async (_person, text, today) => ({
+					touched: today,
+					notes: text,
+				}),
+				recordTouch: async () => {},
+				refresh: () => {},
+			}}
+			board={{
+				counts: { due: owned.filter(isDue).length, owned: owned.length },
+				table: pageOfRows(rows, search.page),
+			}}
+			search={search}
+			today={SAMPLE_DAY}
+		/>
+	);
+}
+
 function Admin() {
 	const page = usePage();
+	if (page === "follow-ups") return <FollowUps />;
 	if (page === "pools") return <Pools />;
 	if (page === "data") return <Data />;
 	if (page === "terms") return <Terms />;
@@ -537,20 +594,23 @@ function PageSwitch() {
 				void navigate(
 					next === "tasks"
 						? { to: "/tasks" }
-						: next === "pools"
-							? {
-									search: {
-										page: undefined,
-										poolId: undefined,
-										q: "",
-										tab: undefined,
-									},
-									to: "/pools",
-								}
-							: { search: { page: undefined, q: "" }, to: `/${next}` },
+						: next === "follow-ups"
+							? { to: "/follow-ups" }
+							: next === "pools"
+								? {
+										search: {
+											page: undefined,
+											poolId: undefined,
+											q: "",
+											tab: undefined,
+										},
+										to: "/pools",
+									}
+								: { search: { page: undefined, q: "" }, to: `/${next}` },
 				)
 			}
 			options={[
+				{ label: "我的跟进", value: "follow-ups" },
 				{ label: "外部人才池", value: "pools" },
 				{ label: "任务", value: "tasks" },
 				{ label: "人员总库", value: "data" },

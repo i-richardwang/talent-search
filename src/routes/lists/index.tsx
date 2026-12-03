@@ -139,6 +139,7 @@ function Lists() {
 										? l.title
 										: l.criteriaLabels.join(" · ") || undefined),
 								members: l.members,
+								pending: l.pending,
 								inProgress: l.inProgress,
 								advanced: l.advanced,
 								dueFollow: l.dueFollow,

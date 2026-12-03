@@ -1,6 +1,7 @@
 import { Link, useLoaderData, useMatchRoute } from "@tanstack/react-router";
 import {
 	ActivityIcon,
+	CalendarClockIcon,
 	EllipsisIcon,
 	FolderOpenIcon,
 	ListIcon,
@@ -42,6 +43,7 @@ export function NavContent() {
 	const on = (
 		to:
 			| "/"
+			| "/follow-ups"
 			| "/lists"
 			| "/pools"
 			| "/data"
@@ -70,6 +72,15 @@ export function NavContent() {
 				<NavItem active={on("/")} icon={SquarePenIcon} render={<Link to="/" />}>
 					新搜索
 				</NavItem>
+				{user?.poolAccess === "operate" && (
+					<NavItem
+						active={on("/follow-ups")}
+						icon={CalendarClockIcon}
+						render={<Link to="/follow-ups" />}
+					>
+						我的跟进
+					</NavItem>
+				)}
 				{user && (
 					<NavItem
 						active={on("/lists")}

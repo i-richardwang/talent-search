@@ -25,6 +25,7 @@ import { matchPerson } from "#/search/execute";
 import { labelsInSentence } from "#/search/query";
 import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
 import { recordExport } from "./export";
+import { followDateFilter } from "./follow-ups";
 
 const BOARD_LIMIT = 200;
 const HOME_LIST_COUNT = 4;
@@ -280,6 +281,7 @@ type RawListRow = Linked & {
 type MemberCounts = {
 	members: number;
 	dueFollow: number;
+	pending: number;
 	inProgress: number;
 	advanced: number;
 };
@@ -316,6 +318,7 @@ async function readLists(
 	const { rows: counts } = await c.query<MemberCounts & { id: string }>(
 		`select m.list_id as id, count(*)::int as members,
 			count(*) filter(where p.next_follow_up_at <= coalesce($2::date,current_date))::int as "dueFollow",
+			count(*) filter(where m.stage = '待评估')::int as pending,
 			count(*) filter(where m.stage = '跟进中')::int as "inProgress",
 			count(*) filter(where m.stage = '已推进')::int as advanced
 		 from sourcing_list_member m join person_card p using(person_id)
@@ -330,6 +333,7 @@ async function readLists(
 			...(byList.get(row.id) ?? {
 				members: 0,
 				dueFollow: 0,
+				pending: 0,
 				inProgress: 0,
 				advanced: 0,
 			}),
@@ -362,6 +366,7 @@ export function homeLists(user: string, today?: string) {
 				root,
 				criteriaLabels,
 				members,
+				pending,
 				inProgress,
 				advanced,
 				dueFollow,
@@ -373,6 +378,7 @@ export function homeLists(user: string, today?: string) {
 				name,
 				description: brief || (root ? title : criteriaLabels.join(" · ")),
 				members,
+				pending,
 				inProgress,
 				advanced,
 				dueFollow,
@@ -453,10 +459,7 @@ function readMembers(
   or ($9 = 'mine' and p.owner_id = $8)
   or ($9 = 'unassigned' and p.talent_type = '外部候选人' and p.owner_id is null)
   or ($9 not in ('mine', 'unassigned') and p.owner_id = $9))
- and ($5::text is null
-  or $5 = 'due' and p.touch_intent <> '' and p.next_follow_up_at is not null and p.next_follow_up_at <= calendar.today
-  or $5 = 'week' and p.touch_intent <> '' and p.next_follow_up_at between calendar.today and calendar.today + 7
-  or $5 = 'unset' and p.touch_intent <> '' and p.next_follow_up_at is null)
+ and ${followDateFilter("$5", "calendar.today")}
  and concat_ws(' ', p.name, p.cur_dept_path, p.recent_company, p.owner_name, m.note) ilike $3`;
 	const args = [
 		list,

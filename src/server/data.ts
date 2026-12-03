@@ -36,7 +36,8 @@ import { ownerFor } from "#/server/person-owners";
 import { touchesFor } from "#/server/person-touches";
 import { sourcesFor } from "./resume-files";
 
-async function dataCoverage(c: PoolClient, version: string) {
+/** 业务覆盖面向所有登录账号；经历段的解析进度只在 `parsing` 为真（管理员）时读。 */
+async function dataCoverage(c: PoolClient, version: string, parsing: boolean) {
 	const {
 		rows: [people],
 	} = await c.query<{
@@ -63,21 +64,26 @@ async function dataCoverage(c: PoolClient, version: string) {
 		where p.talent_type = '外部候选人'
 		group by 1
 		order by n desc, channel asc`);
-	const {
-		rows: [segments],
-	} = await c.query<{ totalSegments: number; parsedSegments: number }>(
-		`select count(*)::int as "totalSegments",
-   count(*) filter(where derived_identity=$1)::int as "parsedSegments" from experience where not unemployed`,
-		[version],
-	);
-	if (!people || !segments) throw new Error("未能读取数据覆盖统计");
+	if (!people) throw new Error("未能读取数据覆盖统计");
 	return {
 		...people,
-		...segments,
 		byRecruitment: Object.fromEntries(channels.map((r) => [r.channel, r.n])),
 		missingEvaluations: people.withInterviews - people.withEvaluations,
-		pendingSegments: segments.totalSegments - segments.parsedSegments,
+		parsing: parsing ? await parsingProgress(c, version) : null,
 	};
+}
+
+/** 非待业经历段按当前解析标准的进度。 */
+async function parsingProgress(c: PoolClient, version: string) {
+	const {
+		rows: [segments],
+	} = await c.query<{ total: number; parsed: number }>(
+		`select count(*)::int as total,
+   count(*) filter(where derived_identity=$1)::int as parsed from experience where not unemployed`,
+		[version],
+	);
+	if (!segments) throw new Error("未能读取解析进度");
+	return { ...segments, pending: segments.total - segments.parsed };
 }
 
 /** 数据页那张表的一行。 */
@@ -141,10 +147,15 @@ async function readPeople(
 	return tablePage(rows, total, at);
 }
 
-export function peoplePage(scope: Scope, needle: string, page: unknown) {
+export function peoplePage(
+	scope: Scope,
+	needle: string,
+	page: unknown,
+	parsing = false,
+) {
 	return withReadSnapshot(scope, async (client) => {
 		const { version } = await deriveStandard(client);
-		const overview = await dataCoverage(client, version);
+		const overview = await dataCoverage(client, version, parsing);
 		const list = await readPeople(
 			client,
 			version,

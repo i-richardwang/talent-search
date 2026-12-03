@@ -121,6 +121,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 								name: "合成研发岗位",
 								description: "研发团队",
 								members: 3,
+								pending: 2,
 								inProgress: 1,
 								advanced: 0,
 								dueFollow: 1,
@@ -135,6 +136,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 			));
 			assert.match(html, /aria-label="移除 限定范围：示例池"/);
 			assert.match(visibleText(html), /待跟进 1 人/);
+			assert.match(html, /href="[^"]*\/follow-ups"/);
 			assert.match(visibleText(html), /进行中的寻访清单.*合成研发岗位.*3 人/);
 			assert.match(html, /href="[^"]*lists\/sample-list"/);
 			assert.doesNotMatch(html, /待确认简历/);

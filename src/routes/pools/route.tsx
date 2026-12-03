@@ -69,7 +69,8 @@ function Page() {
 	const actions: PoolActions = {
 		draftTouch: (person, text, today) =>
 			draftTouch({ data: { person, text, today } }),
-		recordTouch: (person, touch) => recordTouch({ data: { person, touch } }),
+		recordTouch: (person, touch, takeover) =>
+			recordTouch({ data: { person, touch, takeover } }),
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });
 			refreshAfterWrite();

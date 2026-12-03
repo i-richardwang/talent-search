@@ -17,6 +17,7 @@ const initialList = {
 	ownerName: "演示管理员",
 	isOwner: true,
 	members: 1,
+	pending: 1,
 	inProgress: 0,
 	advanced: 0,
 	dueFollow: 1,
@@ -75,6 +76,7 @@ let lists: SampleList[] = [
 		ownerName: "陈思琪（招聘HRBP）",
 		isOwner: false,
 		members: 0,
+		pending: 0,
 		dueFollow: 0,
 		notes: {},
 		stages: {},
@@ -134,6 +136,7 @@ export async function saveList({ data }: { data: ListMutation }) {
 	}
 	if (data.action === "status") list.status = data.status;
 	const stages = Object.values(list.stages);
+	list.pending = stages.filter((s) => s === "待评估").length;
 	list.inProgress = stages.filter((s) => s === "跟进中").length;
 	list.advanced = stages.filter((s) => s === "已推进").length;
 	list.members = Object.keys(list.notes).length;

@@ -1,0 +1,65 @@
+import {
+	createFileRoute,
+	Outlet,
+	redirect,
+	useRouter,
+} from "@tanstack/react-router";
+import { toast } from "#/components/ui/toast";
+import { localDate } from "#/lib/format";
+import {
+	draftTouch,
+	loadFollowUps,
+	recordTouch,
+} from "#/server/talent-functions";
+import { useListPending } from "../-components/admin-page";
+import { useLocalDay } from "../-lib/local-day";
+import { type FollowUpActions, FollowUpsBoard } from "./-follow-ups-board";
+import { followUpSearch } from "./-search";
+
+/** 我的跟进：只给可维护外部人才池的账号，服务端同样按维护权限拒绝。 */
+export const Route = createFileRoute("/follow-ups")({
+	beforeLoad: ({ context }) => {
+		if (context.user?.poolAccess !== "operate") throw redirect({ to: "/" });
+	},
+	validateSearch: followUpSearch,
+	loaderDeps: ({ search }) => search,
+	loader: async ({ deps }) => {
+		const today = localDate(new Date());
+		return {
+			today,
+			board: await loadFollowUps({
+				data: { ...deps, page: deps.page ?? 1, today },
+			}),
+		};
+	},
+	head: () => ({ meta: [{ title: "我的跟进 · 人才搜索" }] }),
+	component: Page,
+});
+
+function Page() {
+	const { board, today } = Route.useLoaderData();
+	useLocalDay(today, Route.id);
+	const pending = useListPending("/follow-ups");
+	const router = useRouter();
+	const refresh = () =>
+		router
+			.invalidate({ filter: (match) => match.routeId === Route.id })
+			.catch(() => toast.error("跟进已保存，列表未能刷新"));
+	const actions: FollowUpActions = {
+		draftTouch: (person, text, day) =>
+			draftTouch({ data: { person, text, today: day } }),
+		recordTouch: (person, touch) => recordTouch({ data: { person, touch } }),
+		refresh,
+	};
+	return (
+		<FollowUpsBoard
+			actions={actions}
+			board={board}
+			pending={pending}
+			search={Route.useSearch()}
+			today={today}
+		>
+			<Outlet />
+		</FollowUpsBoard>
+	);
+}

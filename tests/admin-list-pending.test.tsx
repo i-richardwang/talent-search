@@ -53,7 +53,7 @@ const POOLS = [
 	},
 ];
 
-const COUNTS = { totalMembers: 1, dueFollow: 1, pendingImports: 2 };
+const COUNTS = { totalMembers: 1, pendingImports: 2 };
 
 async function renderAt(
 	path: string,
@@ -137,14 +137,7 @@ describe("isListPending", () => {
 describe("PoolBoard 等待态渲染", () => {
 	const emptyBoard = {
 		owners: [],
-		summary: {
-			total: 0,
-			mine: 0,
-			unassigned: 0,
-			dueFollow: 0,
-			activeIntent: 0,
-		},
-		counts: { totalMembers: 0, dueFollow: 0, pendingImports: 0 },
+		counts: { totalMembers: 0, pendingImports: 0 },
 		pools: POOLS,
 		q: "",
 		selected: "external",
@@ -156,13 +149,6 @@ describe("PoolBoard 等待态渲染", () => {
 
 	const populatedBoard = {
 		owners: [],
-		summary: {
-			total: 0,
-			mine: 0,
-			unassigned: 0,
-			dueFollow: 0,
-			activeIntent: 0,
-		},
 		counts: COUNTS,
 		pools: POOLS,
 		q: "",
@@ -213,7 +199,7 @@ describe("PoolBoard 等待态渲染", () => {
 			/登记联系|上传简历|导入与确认|待我跟进|管理人才池|我跟进的/,
 		);
 	});
-	test("全池待跟进视图显示范围、勾选与上传", async () => {
+	test("全池按「我负责的、今日及逾期」筛选仍是全部候选人视图，显示勾选与上传", async () => {
 		const html = await renderAt("/pools", () => (
 			<PoolBoard
 				actions={NOOP_POOL_ACTIONS}
@@ -221,8 +207,10 @@ describe("PoolBoard 等待态渲染", () => {
 				target={poolSearch({ all: true, owner: "mine", follow: "due" })}
 			/>
 		));
+		assert.doesNotMatch(html, /待我跟进|池内跟进概览|活跃意向/);
 		for (const label of [
-			"待我跟进",
+			"全部外部候选人",
+			"今日及逾期",
 			"选择林示例",
 			"上传简历",
 			"跟进进度",
@@ -394,13 +382,6 @@ describe("PoolBoard 等待态渲染", () => {
 
 		const importsBoard = {
 			owners: [],
-			summary: {
-				total: 0,
-				mine: 0,
-				unassigned: 0,
-				dueFollow: 0,
-				activeIntent: 0,
-			},
 			counts: COUNTS,
 			pools: POOLS,
 			q: "",

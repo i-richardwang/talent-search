@@ -35,6 +35,8 @@ const PATHS = [
 	"/lists",
 	"/lists/$listId",
 	"/lists/$listId/$personId",
+	"/follow-ups",
+	"/follow-ups/$personId",
 	"/p/$personId",
 	"/pools",
 	"/pools/$personId",

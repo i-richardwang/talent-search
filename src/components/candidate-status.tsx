@@ -52,7 +52,7 @@ export function memberStageDotClass(stage: MemberStage): string {
 	return MEMBER_STAGE_DOT[stage];
 }
 
-/** 寻访清单成员推进阶段的行内快捷切换气泡。 */
+/** 寻访清单成员在本清单里的阶段，行内快捷切换；不改候选人的求职意向。 */
 export function QuickStagePopover({
 	stage,
 	disabled = false,
@@ -98,7 +98,7 @@ export function QuickStagePopover({
 					onKeyDown={(e) => e.stopPropagation()}
 				>
 					<Text size="xs" type="secondary" weight="medium">
-						切换推进阶段
+						切换本清单阶段
 					</Text>
 					<div className="flex flex-wrap gap-1.5">
 						{MEMBER_STAGES.map((item) => {
@@ -129,10 +129,10 @@ export function QuickStagePopover({
 			placement="bottomLeft"
 		>
 			<button
-				aria-label={`推进阶段：${stage}，点击切换`}
+				aria-label={`本清单阶段：${stage}，点击切换`}
 				className="focus-ring inline-flex cursor-pointer items-center rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80"
 				onClick={(e) => e.stopPropagation()}
-				title="点击切换推进阶段"
+				title="点击切换本清单阶段"
 				type="button"
 			>
 				<Tag color={memberStageColor(stage)} size="small" variant="filled">
@@ -147,11 +147,17 @@ export const INTENT_FILTER_OPTIONS: readonly (readonly [
 	IntentFilter | "",
 	string,
 ])[] = [
-	["", "全部状态"],
+	["", "全部意向"],
 	["未触达", "未触达"],
 	["已联系未明确", "已联系未明确"],
 	...TOUCH_INTENTS.map((v) => [v, v] as const),
 ];
+
+export const FOLLOW_SORT_OPTIONS = [
+	["follow", "跟进日从早到晚"],
+	["recent", "联系日从新到旧"],
+	["name", "姓名"],
+] as const;
 
 export const FOLLOW_FILTER_OPTIONS: readonly (readonly [
 	FollowFilter | "",
@@ -163,7 +169,7 @@ export const FOLLOW_FILTER_OPTIONS: readonly (readonly [
 	["unset", "未设跟进"],
 ];
 
-/** 全站统一的候选人求职状态标签，用于外部人才池、寻访清单与人员总库。 */
+/** 全站统一的候选人求职意向标签，用于外部人才池、寻访清单、我的跟进与人员总库。 */
 export function CandidateIntentTag({ intent }: { intent?: string | null }) {
 	if (!intent) return <span className="text-fg-tertiary">—</span>;
 	return (
@@ -173,7 +179,7 @@ export function CandidateIntentTag({ intent }: { intent?: string | null }) {
 	);
 }
 
-/** 行内快速更新求职状态与下次跟进日，避免每次微调状态都打开完整弹窗。 */
+/** 行内快速更新候选人的求职意向与下次跟进日，避免每次微调都打开完整弹窗。 */
 export function QuickStatusPopover({
 	personId,
 	owner,
@@ -214,7 +220,7 @@ export function QuickStatusPopover({
 			if (saveTouch) await saveTouch(personId, payload);
 			else await recordTouch({ data: { person: personId, touch: payload } });
 			setOpen(false);
-			toast.success("已更新求职状态");
+			toast.success("已更新求职意向");
 			await onSaved();
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "状态更新失败");
@@ -234,9 +240,14 @@ export function QuickStatusPopover({
 					onKeyDown={(e) => e.stopPropagation()}
 				>
 					<OwnerNotice action="更新状态" owner={owner} viewerId={viewerId} />
-					<Text size="xs" type="secondary" weight="medium">
-						快速更新求职状态
-					</Text>
+					<div className="flex flex-col gap-0.5">
+						<Text size="xs" type="secondary" weight="medium">
+							更新求职意向
+						</Text>
+						<Text size="xs" type="tertiary">
+							候选人本人的求职意向，所有人才池与寻访清单共用
+						</Text>
+					</div>
 					<div className="flex flex-wrap gap-1.5">
 						{TOUCH_INTENTS.map((item) => {
 							const active = intent === item;
@@ -315,10 +326,10 @@ export function QuickStatusPopover({
 			placement="bottomLeft"
 		>
 			<button
-				aria-label="点击更新求职状态"
+				aria-label="点击更新求职意向"
 				className="focus-ring inline-flex cursor-pointer items-center rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80"
 				onClick={(e) => e.stopPropagation()}
-				title="点击快速更新状态"
+				title="点击更新求职意向"
 				type="button"
 			>
 				{intent ? (

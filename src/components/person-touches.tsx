@@ -12,6 +12,7 @@ import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { type Touch, type TouchIntent, touchSchema } from "#/ingestion/touch";
 import { localDate } from "#/lib/format";
+import type { TouchTakeover } from "#/lib/talent-pool";
 import type { PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import {
@@ -22,6 +23,7 @@ import {
 import { OwnerNotice, type OwnerNoticeTarget } from "./person-owner";
 import { usePoolPermissions } from "./pool-permissions";
 import { emptyTouch, TouchFields } from "./touch-fields";
+import { Checkbox } from "./ui/checkbox";
 import { TextArea } from "./ui/input";
 import { Segmented } from "./ui/segmented";
 
@@ -128,8 +130,8 @@ export function NewPersonTouch({
 			}
 			onCancel={onClose}
 			owner={owner}
-			save={async (touch) => {
-				await recordTouch({ data: { person: personId, touch } });
+			save={async (touch, takeover) => {
+				await recordTouch({ data: { person: personId, touch, takeover } });
 				onClose();
 				await router.invalidate();
 			}}
@@ -148,7 +150,8 @@ export function TouchForm({
 	initial?: Touch;
 	owner?: OwnerNoticeTarget;
 	onCancel?: () => void;
-	save: (value: Touch) => Promise<void>;
+	/** 新建时归属他人的候选人带上接管的选择；编辑已有记录不涉及跟进人。 */
+	save: (value: Touch, takeover?: TouchTakeover) => Promise<void>;
 }) {
 	const [value, setValue] = useState<Touch>(
 		() =>
@@ -162,8 +165,28 @@ export function TouchForm({
 	const [memo, setMemo] = useState("");
 	const [mode, setMode] = useState<"memo" | "manual" | "confirm">("memo");
 	const draftFromMemo = assist && !initial ? draft : undefined;
-	const ownerNotice = !initial && (
-		<OwnerNotice action="登记新联系" owner={owner} viewerId={viewerId} />
+	const otherOwner =
+		!initial && owner?.id && owner.id !== viewerId ? owner : null;
+	// 保护期外默认接管，保护期内默认不接管：勾选即表示已与原跟进人沟通。
+	const [takeover, setTakeover] = useState(() =>
+		otherOwner ? !otherOwner.activeProtection : false,
+	);
+	const ownerNotice = otherOwner && (
+		<div className="flex w-full flex-col gap-2">
+			<OwnerNotice owner={otherOwner} viewerId={viewerId} />
+			<Checkbox
+				checked={takeover}
+				disabled={busy}
+				onChange={setTakeover}
+				size={14}
+			>
+				<Text size="xs" type="secondary">
+					{otherOwner.activeProtection
+						? `我已与 ${otherOwner.name} 沟通，同时接管为我负责`
+						: "同时接管为我负责（后续待跟进提醒将归属你）"}
+				</Text>
+			</Checkbox>
+		</div>
 	);
 
 	const modes = draftFromMemo && mode !== "confirm" && (
@@ -229,10 +252,21 @@ export function TouchForm({
 				if (busy || !contact.success) return;
 				setBusy(true);
 				try {
-					await save(contact.data);
+					await save(
+						contact.data,
+						otherOwner && takeover
+							? otherOwner.activeProtection
+								? "confirm"
+								: "direct"
+							: undefined,
+					);
 					toast.success("联系记录已保存");
-				} catch {
-					toast.error("联系记录未保存，请稍后重试");
+				} catch (error) {
+					toast.error(
+						error instanceof Error
+							? error.message
+							: "联系记录未保存，请稍后重试",
+					);
 				} finally {
 					setBusy(false);
 				}

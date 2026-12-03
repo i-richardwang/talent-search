@@ -46,6 +46,7 @@ export function stubsPlugin(): Plugin {
 								"poolOptions",
 								"setPersonOwner",
 								"loadOwnerCandidates",
+								"loadPoolAssignees",
 							],
 						}
 					: null;
