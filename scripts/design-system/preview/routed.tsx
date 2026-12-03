@@ -35,6 +35,8 @@ const PATHS = [
 	"/lists",
 	"/lists/$listId",
 	"/lists/$listId/$personId",
+	"/follow-ups",
+	"/follow-ups/$personId",
 	"/p/$personId",
 	"/pools",
 	"/pools/$personId",
@@ -80,6 +82,7 @@ function memoryRouter(url: string, rootData: RootData) {
 				value={{
 					operate: rootData.user?.poolAccess === "operate",
 					assist: rootData.user?.touchAssist === true,
+					viewerId: rootData.user?.id ?? null,
 				}}
 			>
 				<StaticRecents page={rootData.recent}>{use(Content)}</StaticRecents>

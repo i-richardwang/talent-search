@@ -44,7 +44,9 @@ describe("产品文案使用常规 SaaS 语言", () => {
 	test("AI 整理先收纪要，编辑已有联系直接显示字段", () => {
 		const form = (edit: boolean) =>
 			seen(
-				<PoolPermissions value={{ assist: true, operate: true }}>
+				<PoolPermissions
+					value={{ assist: true, operate: true, viewerId: "test-viewer" }}
+				>
 					<TouchForm
 						draft={async (text, touched) => ({ notes: text, touched })}
 						initial={edit ? { notes: "电话初聊", touched: null } : undefined}
@@ -119,8 +121,13 @@ describe("产品文案使用常规 SaaS 语言", () => {
 								name: "合成研发岗位",
 								description: "研发团队",
 								members: 3,
+								pending: 2,
 								inProgress: 1,
+								advanced: 0,
 								dueFollow: 1,
+								visibility: "private",
+								orgPath: null,
+								ownerName: "演示账号",
 							},
 						]}
 						todos={{ follow: 1, imports: 0 }}
@@ -129,6 +136,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 			));
 			assert.match(html, /aria-label="移除 限定范围：示例池"/);
 			assert.match(visibleText(html), /待跟进 1 人/);
+			assert.match(html, /href="[^"]*\/follow-ups"/);
 			assert.match(visibleText(html), /进行中的寻访清单.*合成研发岗位.*3 人/);
 			assert.match(html, /href="[^"]*lists\/sample-list"/);
 			assert.doesNotMatch(html, /待确认简历/);

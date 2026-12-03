@@ -4,6 +4,12 @@
  * 筛选在 rank.ts 的内存事实上按 match 家族求值（`dimValues`）；自由文本公司名、学校名属于
  * SearchFilters。
  */
+import {
+	EXPERIENCE_TYPE_NAMES,
+	EXPERIENCE_TYPES,
+	type ExperienceType,
+	isExperienceType,
+} from "#/lib/experience";
 import { duration } from "#/lib/format";
 import { boundedText } from "./text";
 import { MIN_MONTHS_BUCKETS } from "./weights";
@@ -22,6 +28,7 @@ export type DimUnit = {
 	seq: SeqPick;
 	level: string;
 	kind: "internal" | "external";
+	experienceType: ExperienceType;
 	minMonths: number;
 	companyTag: string;
 	industry: string;
@@ -47,6 +54,7 @@ const MULTI_KEYS = [
 	"touchRecency",
 	"seq",
 	"level",
+	"experienceType",
 	"companyTag",
 	"industry",
 	"skill",
@@ -90,6 +98,7 @@ export type DimSource = {
 	 */
 	skills: string[];
 	kind: "internal" | "external" | null;
+	experienceType: ExperienceType | null;
 	/** 当前职级归入的档（`employment.cur_level_band`），不是职级原文 */
 	level: string;
 	levelRank: number | null;
@@ -279,6 +288,20 @@ export const DIMENSIONS: { [K in DimKey]: Dimension<K> } = {
 		parse: (raw) =>
 			raw === "internal" || raw === "external" ? raw : undefined,
 		compare: (a, b) => b.n - a.n || a.value.localeCompare(b.value),
+	},
+
+	experienceType: {
+		label: "经历类型",
+		match: "set",
+		values: (f) => (f.experienceType === null ? [] : [f.experienceType]),
+		id: (v) => v,
+		option: (v) => EXPERIENCE_TYPE_NAMES[v],
+		parse: (raw) => {
+			const values = textList(raw)?.filter(isExperienceType);
+			return values && values.length > 0 ? values : undefined;
+		},
+		compare: (a, b) =>
+			EXPERIENCE_TYPES.indexOf(a.value) - EXPERIENCE_TYPES.indexOf(b.value),
 	},
 
 	minMonths: {

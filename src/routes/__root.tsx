@@ -86,6 +86,7 @@ function RootComponent() {
 			value={{
 				operate: user?.poolAccess === "operate",
 				assist: user?.touchAssist === true,
+				viewerId: user?.id ?? null,
 			}}
 		>
 			<RecentsProvider initial={recent}>

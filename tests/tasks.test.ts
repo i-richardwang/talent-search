@@ -258,8 +258,8 @@ describe("同步与解析", () => {
 	});
 
 	test("数据页看得到每一段的解析结果", async () => {
-		const { listPeople, personData } = await import("#/server/data");
-		const list = await listPeople("all", "", 1);
+		const { peoplePage, personData } = await import("#/server/data");
+		const list = (await peoplePage("all", "", 1)).list;
 		assert.equal(list.total, 29);
 		assert.equal(list.rows.length, 29);
 		// 20 个人装得下一页，所以只有一页，第一个人排第一
@@ -269,14 +269,16 @@ describe("同步与解析", () => {
 		const one = list.rows.find((row) => row.segments > 0);
 		assert.ok(one);
 		assert.deepEqual(
-			(await listPeople("all", one.name, 1)).rows.map((row) => row.personId),
+			(await peoplePage("all", one.name, 1)).list.rows.map(
+				(row) => row.personId,
+			),
 			[one.personId],
 		);
 		await db.execute(
 			sql`update person set name = ${`含%号`} where person_id = ${one.personId}`,
 		);
 		assert.deepEqual(
-			(await listPeople("all", "%", 1)).rows.map((row) => row.personId),
+			(await peoplePage("all", "%", 1)).list.rows.map((row) => row.personId),
 			[one.personId],
 		);
 

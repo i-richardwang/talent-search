@@ -18,6 +18,7 @@ import type { CompanyFacts, Discovery, StreamFact } from "#/search/trace";
 const NAME_COLUMNS: Record<string, Record<string, NameField>> = {
 	experience: { company: "company", department: "department" },
 	person: { school: "school" },
+	education: { school: "school" },
 };
 
 /**
@@ -147,7 +148,12 @@ export async function discover(
 		return {
 			kind: "names",
 			subject,
-			found: await lookupNames(scope, field, names),
+			found: await lookupNames(
+				scope,
+				field,
+				names,
+				relation.name === "education",
+			),
 		};
 	}
 	if (!declared.values)

@@ -1,6 +1,8 @@
+import type { RecruitingBatch } from "#/corpus/recruiting-contract";
 import type { Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
 import type { Engagement } from "#/lib/engagement";
+import type { ExperienceType } from "#/lib/experience";
 
 export const DEMO_PASSWORD = "DemoPass2026!";
 export const accounts = {
@@ -106,11 +108,30 @@ type Candidate = {
 	name: string;
 	number: number;
 	profile: [Resume["education"], string];
+	recruitment?: string;
 	pool: PoolKey;
 	sharedWith?: PoolKey;
 	uploader?: "admin" | "hrbp_recruiter";
 	current: Version;
 	previous?: Version;
+};
+
+type BatchInterview = Omit<
+	RecruitingBatch["interviews"][number],
+	"candidate_id" | "explicitMissing" | "evaluation_missing"
+> & {
+	evaluation_missing?: boolean;
+	rounds: Omit<RecruitingBatch["interviewRounds"][number], "process_id">[];
+};
+type BatchCandidate = {
+	candidateId: string;
+	name: string;
+	number: number;
+	pool: PoolKey;
+	recruitment: string;
+	educations: NonNullable<Resume["educations"]>;
+	jobs: (Job & { type: ExperienceType })[];
+	interviews?: BatchInterview[];
 };
 
 const recommender = job(
@@ -141,6 +162,7 @@ export const candidates: Candidate[] = [
 		name: "周明远",
 		number: 1,
 		profile: ["硕士", "启衡大学"],
+		recruitment: "主动寻访",
 		pool: "tech",
 		sharedWith: "default",
 		previous: {
@@ -187,6 +209,7 @@ export const candidates: Candidate[] = [
 		name: "沈清禾",
 		number: 2,
 		profile: ["博士", "明德大学"],
+		recruitment: "主动寻访",
 		pool: "tech",
 		current: {
 			daysAgo: 12,
@@ -586,6 +609,491 @@ export const candidates: Candidate[] = [
 	},
 ];
 
+export const batchCandidates: BatchCandidate[] = [
+	{
+		candidateId: "CAND-IBG-2026-01",
+		name: "方叙白",
+		number: 21,
+		pool: "tech",
+		recruitment: "校招",
+		educations: [
+			{
+				school: "明德大学",
+				major: "计算机科学与技术",
+				education: "博士",
+				schoolTier: "985",
+				overseas: false,
+				start: "2021-09",
+				end: "2026-06",
+				graduationYear: 2026,
+			},
+			{
+				school: "启衡大学",
+				major: "软件工程",
+				education: "本科",
+				schoolTier: "985",
+				overseas: false,
+				start: "2017-09",
+				end: "2021-06",
+				graduationYear: 2021,
+			},
+		],
+		jobs: [
+			{
+				type: "internship",
+				company: "云枢智能",
+				title: "大模型算法实习生",
+				start: "2025-05",
+				end: "2025-11",
+				description:
+					"参与多模态大语言模型后训练与强化学习对齐，基于 PyTorch 搭建离线评测基准。",
+				...reading(seq.algorithm, [
+					["大模型", "主导"],
+					["PyTorch", "做过"],
+				]),
+			},
+			{
+				type: "project",
+				company: "明德大学人工智能实验室",
+				title: "稀疏注意力推理加速项目负责人",
+				start: "2024-03",
+				end: "2025-04",
+				description:
+					"独立设计长上下文稀疏 KV Cache 压缩方案并编写 CUDA 算子，推理显存占用降低 42%。",
+				...reading(seq.algorithm, [
+					["推理加速", "主导"],
+					["CUDA", "做过"],
+				]),
+			},
+		],
+		interviews: [
+			{
+				process_id: "PROC-IBG-2025-101",
+				recruitment: "校招",
+				job_title: "大模型后训练与推理算法工程师",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "P6",
+				applied_at: "2025-09-12",
+				ended_at: "2025-10-18",
+				outcome: "通过未入职",
+				outcome_reason: "HC冻结",
+				overall_score: "4.6 / 5",
+				rounds: [
+					{
+						round_no: 1,
+						round_name: "一面",
+						interviewed_at: "2025-09-18",
+						result: "通过",
+						round_score: "4.7 / 5",
+						dimension_scores: {
+							算法基础: 4.8,
+							模型训练与对齐: 4.7,
+							代码与工程: 4.4,
+						},
+						comment:
+							"对长上下文稀疏注意力与 KV Cache 压缩理解透彻，能从显存带宽和算子访存角度给出可落地的优化方案，现场手写核函数推导清晰。",
+						strengths: "研究深度与推理加速动手能力兼具，实习产出量化效果明确。",
+						weaknesses: "缺少超大规模在线推理服务高可用治理经验。",
+						risks: "",
+					},
+					{
+						round_no: 2,
+						round_name: "二面",
+						interviewed_at: "2025-09-26",
+						result: "通过",
+						round_score: "4.6 / 5",
+						dimension_scores: {
+							系统设计: 4.5,
+							后训练方法论: 4.8,
+							问题拆解: 4.6,
+						},
+						comment:
+							"深入讨论了强化学习对齐中的奖励模型过拟合问题及评测集防泄露实践，思路严谨，实验归因非常扎实。",
+						strengths: "独立科研与实验设计能力突出，学习迁移速度快。",
+						weaknesses: "",
+						risks: "",
+					},
+					{
+						round_no: 3,
+						round_name: "三面",
+						interviewed_at: "2025-10-10",
+						result: "通过",
+						round_score: "4.5 / 5",
+						dimension_scores: {
+							综合潜力: 4.7,
+							沟通协作: 4.5,
+							团队匹配: 4.5,
+						},
+						comment:
+							"整体技术素质达标且具备长期培养潜力，原计划发放 P6 校招录用，因部门四季度 HC 临时冻结未能推进发薪。",
+						strengths: "目标感明确，对大模型基础设施方向有长期投入意愿。",
+						weaknesses: "",
+						risks: "待确认 2026 年博士毕业答辩节点及提前实习到岗时间。",
+					},
+				],
+			},
+		],
+	},
+	{
+		candidateId: "CAND-IBG-2025-02",
+		name: "叶知微",
+		number: 22,
+		pool: "tech",
+		recruitment: "校招",
+		educations: [
+			{
+				school: "星海理工学院",
+				major: "人工智能",
+				education: "硕士",
+				schoolTier: "QS100",
+				overseas: true,
+				start: "2023-09",
+				end: "2025-06",
+				graduationYear: 2025,
+			},
+			{
+				school: "启衡大学",
+				major: "计算机科学与技术",
+				education: "本科",
+				schoolTier: "985",
+				overseas: false,
+				start: "2019-09",
+				end: "2023-06",
+				graduationYear: 2023,
+			},
+		],
+		jobs: [
+			{
+				type: "internship",
+				company: "甲辰科技",
+				title: "推荐算法实习生",
+				start: "2024-06",
+				end: "2025-01",
+				description:
+					"参与短视频信息流推荐的多目标精排和冷启动召回建模，使用 PyTorch 完成线上实验迭代。",
+				...reading(seq.algorithm, [
+					["推荐系统", "做过"],
+					["召回排序", "做过"],
+					["PyTorch", "做过"],
+				]),
+			},
+			{
+				type: "project",
+				company: "启衡大学数据挖掘课题组",
+				title: "序列推荐特征框架研发",
+				start: "2023-09",
+				end: "2024-05",
+				description:
+					"主导跨域用户行为序列建模项目，使用 Python 开源实验复现框架并在公开榜单取得前三。",
+				...reading(seq.algorithm, [
+					["推荐系统", "主导"],
+					["Python", "做过"],
+				]),
+			},
+		],
+		interviews: [
+			{
+				process_id: "PROC-IBG-2025-401",
+				recruitment: "校招",
+				job_title: "推荐算法工程师",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "P6",
+				applied_at: "2025-03-08",
+				ended_at: "2025-03-20",
+				outcome: "未面试",
+				outcome_reason: "候选人暂缓面试",
+				overall_score: "",
+				evaluation_missing: true,
+				rounds: [],
+			},
+		],
+	},
+	{
+		candidateId: "CAND-IBG-2026-03",
+		name: "宋明轩",
+		number: 23,
+		pool: "default",
+		recruitment: "实习",
+		educations: [
+			{
+				school: "启衡大学",
+				major: "数据科学",
+				education: "硕士",
+				schoolTier: "985",
+				overseas: false,
+				start: "2023-09",
+				end: "2026-06",
+				graduationYear: 2026,
+			},
+			{
+				school: "海岬理工学院",
+				major: "数学与应用数学",
+				education: "本科",
+				schoolTier: "211",
+				overseas: false,
+				start: "2019-09",
+				end: "2023-06",
+				graduationYear: 2023,
+			},
+		],
+		jobs: [
+			{
+				type: "internship",
+				company: "星澜科技",
+				title: "大模型应用算法实习生",
+				start: "2025-07",
+				end: "2025-11",
+				description:
+					"负责大模型工具调用链路与知识库检索增强优化，使用 Python 搭建自动化回归评测。",
+				...reading(seq.algorithm, [
+					["大模型", "做过"],
+					["Python", "做过"],
+				]),
+			},
+			{
+				type: "project",
+				company: "",
+				title: "开源多智能体评测框架核心作者",
+				start: "2024-10",
+				end: "2025-06",
+				description:
+					"从 0 到 1 搭建开源大模型多智能体评测基准与沙箱执行器，累计获得 1.2k GitHub Star。",
+				...reading(seq.algorithm, [
+					["大模型", "主导"],
+					["Python", "做过"],
+				]),
+			},
+		],
+		interviews: [
+			{
+				process_id: "PROC-IBG-2025-301",
+				recruitment: "实习",
+				job_title: "大模型应用算法实习生",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "实习生",
+				applied_at: "2025-11-05",
+				ended_at: "2025-11-22",
+				outcome: "未通过",
+				outcome_reason: "业务匹配度",
+				overall_score: "3.7 / 5",
+				rounds: [
+					{
+						round_no: 1,
+						round_name: "一面",
+						interviewed_at: "2025-11-11",
+						result: "待定",
+						round_score: "3.8 / 5",
+						dimension_scores: {
+							建模与论文理解: 4.6,
+							评测体系设计: 4.5,
+							工程实现能力: 2.9,
+						},
+						comment:
+							"建模功底和前沿论文复现非常强，对多智能体评测基准设计有独到见解；但现场排查并发异步代码和 C++/分布式工程基础明显偏弱。",
+						strengths:
+							"数学建模扎实、论文阅读与实验复现速度极快，开源社区活跃。",
+						weaknesses: "生产级高并发工程实现与性能剖析经验偏弱。",
+						risks:
+							"若进入偏工程交付的业务组，上手周期可能较长，需明确是否有资深导师带教及岗位研究占比。",
+					},
+					{
+						round_no: 2,
+						round_name: "二面",
+						interviewed_at: "2025-11-18",
+						result: "未通过",
+						round_score: "3.5 / 5",
+						dimension_scores: {
+							工程落地: 3.0,
+							算法创新: 4.3,
+						},
+						comment:
+							"当前团队急需能直接承担线上服务重构的工程型实习生，与候选人偏研究评测的长板不完全匹配，建议后续偏算法研究或评测方向复捞。",
+						strengths: "研究嗅觉好，对 Agent 评测有完整实战案例。",
+						weaknesses: "线上服务稳定性与低延迟改造实战不足。",
+						risks: "需在后续复捞时先核实目标岗位的工程与研究分工。",
+					},
+				],
+			},
+		],
+	},
+	{
+		candidateId: "CAND-IBG-2024-04",
+		name: "梁景行",
+		number: 24,
+		pool: "tech",
+		recruitment: "社招",
+		educations: [
+			{
+				school: "启衡大学",
+				major: "软件工程",
+				education: "硕士",
+				schoolTier: "985",
+				overseas: false,
+				start: "2019-09",
+				end: "2022-06",
+				graduationYear: 2022,
+			},
+			{
+				school: "启衡大学",
+				major: "计算机科学与技术",
+				education: "本科",
+				schoolTier: "985",
+				overseas: false,
+				start: "2015-09",
+				end: "2019-06",
+				graduationYear: 2019,
+			},
+		],
+		jobs: [
+			{
+				type: "work",
+				company: "星澜科技",
+				title: "高级推荐算法工程师",
+				start: "2022-07",
+				end: "至今",
+				description:
+					"负责电商搜索推荐系统的多目标精排与实时特征工程，基于 Spark 建设样本管线。",
+				...reading(seq.algorithm, [
+					["推荐系统", "主导"],
+					["召回排序", "做过"],
+					["Spark", "做过"],
+				]),
+			},
+			{
+				type: "project",
+				company: "",
+				title: "开源轻量推理引擎项目发起人",
+				start: "2024-01",
+				end: "2025-09",
+				description:
+					"业余从 0 到 1 发起开源轻量大模型推理引擎，手写 CUDA 量化算子支持单卡高吞吐推理。",
+				...reading(seq.algorithm, [
+					["推理加速", "主导"],
+					["CUDA", "主导"],
+				]),
+			},
+		],
+		interviews: [
+			{
+				process_id: "PROC-IBG-2024-201",
+				recruitment: "社招",
+				job_title: "推荐算法专家",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "P7",
+				applied_at: "2024-04-10",
+				ended_at: "2024-05-06",
+				outcome: "未通过",
+				outcome_reason: "定级不符",
+				overall_score: "3.4 / 5",
+				rounds: [
+					{
+						round_no: 1,
+						round_name: "一面",
+						interviewed_at: "2024-04-16",
+						result: "通过",
+						round_score: "4.1 / 5",
+						dimension_scores: {
+							推荐精排: 4.3,
+							特征工程: 4.2,
+							架构视野: 3.5,
+						},
+						comment:
+							"电商推荐多目标精排与 Spark 实时特征流水线经验扎实，业务收益拆解清楚。",
+						strengths: "核心精排与特征工程动手能力强。",
+						weaknesses: "当时缺少跨团队大型架构主导经验。",
+						risks: "",
+					},
+					{
+						round_no: 2,
+						round_name: "二面",
+						interviewed_at: "2024-04-26",
+						result: "未通过",
+						round_score: "3.2 / 5",
+						dimension_scores: {
+							技术深度: 3.5,
+							定级匹配: 3.0,
+						},
+						comment:
+							"工作年限较短，在 P7 专家定级要求的大规模系统主导与技术路线规划上尚有差距，更符合高潜 P6+，当时岗位无低一档编制故终止。",
+						strengths: "成长速度快，技术自驱力强。",
+						weaknesses: "当时对大规模在线推理架构与跨部门项目推进深度不足。",
+						risks: "",
+					},
+				],
+			},
+			{
+				process_id: "PROC-IBG-2025-202",
+				recruitment: "社招",
+				job_title: "资深推荐与推理算法工程师",
+				job_seq_l1: "技术",
+				job_seq_l2: "算法",
+				target_level: "P7",
+				applied_at: "2025-09-20",
+				ended_at: "2025-10-28",
+				outcome: "通过未入职",
+				outcome_reason: "Offer拒接",
+				overall_score: "4.4 / 5",
+				rounds: [
+					{
+						round_no: 1,
+						round_name: "一面",
+						interviewed_at: "2025-09-25",
+						result: "通过",
+						round_score: "4.5 / 5",
+						dimension_scores: {
+							推荐精排: 4.5,
+							推理优化: 4.6,
+							工程质量: 4.4,
+						},
+						comment:
+							"相比 2024 年成长非常明显，开源推理引擎项目中手写 CUDA 量化算子展现出很强的底层性能调优能力，兼具推荐与推理双栈背景。",
+						strengths: "推荐算法与底层推理加速双栈复合，工程品味高。",
+						weaknesses: "",
+						risks: "",
+					},
+					{
+						round_no: 2,
+						round_name: "二面",
+						interviewed_at: "2025-10-09",
+						result: "通过",
+						round_score: "4.4 / 5",
+						dimension_scores: {
+							架构设计: 4.4,
+							业务落地: 4.4,
+							协作影响力: 4.3,
+						},
+						comment:
+							"能清晰规划推荐大模型化后的在线推理成本控制方案，完全达到 P7 技术要求，强烈推荐录用。",
+						strengths: "兼具业务指标敏感度与底层算力成本意识。",
+						weaknesses: "暂未带过 10 人以上团队。",
+						risks: "",
+					},
+					{
+						round_no: 3,
+						round_name: "HR面",
+						interviewed_at: "2025-10-20",
+						result: "通过",
+						round_score: "4.2 / 5",
+						dimension_scores: {
+							求职动机: 4.3,
+							稳定性: 4.1,
+						},
+						comment:
+							"候选人对团队业务与技术方向高度认可，但最终因当时现司年终奖与薪酬涨幅预期未谈拢拒接 Offer，后续窗口期值得重点复捞。",
+						strengths: "技术路线清晰，沟通坦诚。",
+						weaknesses: "",
+						risks: "待确认薪酬总包预期及年终奖节点窗口。",
+					},
+				],
+			},
+		],
+	},
+];
+
 export const touches: {
 	name: string;
 	author: "admin" | "hrbp_recruiter";
@@ -737,7 +1245,7 @@ export const employeeHistory = {
 	] satisfies (Touch & { author: AccountKey })[],
 };
 
-function contacts(number: number) {
+export function contacts(number: number) {
 	const suffix = String(number).padStart(2, "0");
 	return {
 		phone: `+1 202-555-01${suffix}`,
@@ -752,6 +1260,7 @@ export function resumeFor(candidate: Candidate, version: Version): Resume {
 		name: candidate.name,
 		education,
 		school,
+		recruitment: candidate.recruitment ?? "社招",
 		contacts: contacts(candidate.number),
 		experiences: version.jobs.map(
 			({ company, title, description, start, end }) => ({
@@ -845,8 +1354,22 @@ export const vocabulary = {
 			"算法工程师",
 			"机器学习平台资深工程师",
 		],
-		推理加速: ["资深大模型推理架构师"],
-		推荐系统: ["推荐系统工程师", "推荐系统实习生"],
+		大模型: [
+			"大模型算法实习生",
+			"大模型应用算法实习生",
+			"开源多智能体评测框架核心作者",
+		],
+		推理加速: [
+			"资深大模型推理架构师",
+			"稀疏注意力推理加速项目负责人",
+			"开源轻量推理引擎项目发起人",
+		],
+		推荐系统: [
+			"推荐系统工程师",
+			"推荐系统实习生",
+			"推荐算法实习生",
+			"序列推荐特征框架研发",
+		],
 		推荐系统工程师: [
 			"推荐系统高级工程师",
 			"高级推荐算法工程师",

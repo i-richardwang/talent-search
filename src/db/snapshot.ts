@@ -95,7 +95,7 @@ async function ensureReader(): Promise<void> {
 }
 
 /** 每个进程第一次读之前建好、授权；失败了下次再试。 */
-function provision(): Promise<void> {
+export function provisionReader(): Promise<void> {
 	provisioned ??= ensureReader().catch((error) => {
 		provisioned = null;
 		throw error;
@@ -123,7 +123,7 @@ export async function asReader<T>(
 	account: string,
 	read: () => Promise<T>,
 ) {
-	await provision();
+	await provisionReader();
 	await client.query("savepoint corpus_reader");
 	try {
 		for (const statement of declare({ account })) {
@@ -144,7 +144,7 @@ export async function withReadSnapshot<T>(
 	scope: Scope,
 	read: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-	await provision();
+	await provisionReader();
 	const client = await pool.connect();
 	let discard = true;
 	try {
@@ -180,7 +180,7 @@ export async function withCorpusSnapshot<T>(
 	scope: Scope,
 	read: (store: DbExecutor) => Promise<T>,
 ): Promise<T> {
-	await provision();
+	await provisionReader();
 	return db.transaction(
 		async (store) => {
 			// 标准是整个语料的事，在切到读者角色之前看全部
@@ -197,11 +197,15 @@ export async function withCorpusSnapshot<T>(
 }
 
 export async function lockPoolOperator(c: PoolClient, user: string) {
-	const allowed = await c.query(
-		`select id from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL} for share`,
+	const allowed = await c.query<{
+		role: string | null;
+	}>(
+		`select role from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL} for share`,
 		[user],
 	);
-	if (!allowed.rowCount) throw new Error("需要人才池维护权限");
+	const actor = allowed.rows[0];
+	if (!actor) throw new Error("需要人才池维护权限");
+	return actor;
 }
 export async function authorizedPool(c: PoolClient, user: string, id: string) {
 	await lockPoolOperator(c, user);

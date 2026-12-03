@@ -11,9 +11,11 @@ import { localDate } from "#/lib/format";
 import {
 	changePool,
 	draftTouch,
+	loadPoolAssignees,
 	loadPoolBoard,
 	poolOrganizations,
 	recordTouch,
+	setPersonOwner,
 	submitDecision,
 } from "#/server/talent-functions";
 import { useListPending } from "../-components/admin-page";
@@ -67,7 +69,8 @@ function Page() {
 	const actions: PoolActions = {
 		draftTouch: (person, text, today) =>
 			draftTouch({ data: { person, text, today } }),
-		recordTouch: (person, touch) => recordTouch({ data: { person, touch } }),
+		recordTouch: (person, touch, takeover) =>
+			recordTouch({ data: { person, touch, takeover } }),
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });
 			refreshAfterWrite();
@@ -78,6 +81,14 @@ function Page() {
 			refreshAfterWrite();
 		},
 		orgs: () => poolOrganizations(),
+		loadAssignees: (poolId) => loadPoolAssignees({ data: { poolId } }),
+		assignOwners: async (people, toUserId) => {
+			const res = await setPersonOwner({
+				data: { action: "assign", people, toUserId },
+			});
+			refreshAfterWrite();
+			return res;
+		},
 		refresh,
 	};
 	return (

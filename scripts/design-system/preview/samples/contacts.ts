@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Touch } from "#/ingestion/touch";
+import type { OwnerMutation } from "#/lib/talent-pool";
 import type { TouchEntry } from "#/server/person-touches";
 
 let touches: TouchEntry[] = [
@@ -88,4 +89,17 @@ export async function addMember({
 	members.set(data.pool, inPool);
 	const added = inPool.size - before;
 	return { added, existing: data.people.length - added, skipped: 0 };
+}
+
+const ownerCandidates = [
+	{ id: "sample-admin", name: "演示管理员" },
+	{ id: "colleague-1", name: "陈思琪（招聘HRBP）" },
+];
+export const loadOwnerCandidates = async () => ownerCandidates;
+export const loadPoolAssignees = async () => ownerCandidates;
+export async function setPersonOwner({ data }: { data: OwnerMutation }) {
+	return {
+		updated: data.action === "assign" ? data.people.length : 1,
+		skipped: 0,
+	};
 }

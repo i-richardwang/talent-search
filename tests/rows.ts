@@ -26,6 +26,7 @@ export const experience = (over: Partial<Segment> = {}): Segment => ({
 	contentKey: "",
 	personId: "T0001",
 	kind: "internal",
+	experienceType: "work",
 	unemployed: false,
 	startDate: "2020-01-01",
 	endDate: null,

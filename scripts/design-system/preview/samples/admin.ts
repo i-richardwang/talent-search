@@ -101,6 +101,7 @@ export const TASK_LANES: TaskLane[] = [
 export const SEGMENTS: SegmentView[] = experiencesOf("T0101").map((x) => ({
 	id: x.id,
 	kind: x.kind,
+	experienceType: x.experienceType,
 	startDate: x.startDate,
 	endDate: x.endDate,
 	months: x.months,

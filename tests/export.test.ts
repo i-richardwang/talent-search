@@ -97,6 +97,54 @@ describe("导出的工作簿", () => {
 			"=合成备注",
 		]);
 	});
+	test("清单导出包含推进阶段与跟进人列并保留文本类型", async () => {
+		const rows = await read(
+			[
+				pick({
+					talentType: "外部候选人",
+					intent: "推进中",
+					touched: "2026-11-12",
+					follow: "2026-12-01",
+					stage: "跟进中",
+					ownerName: "=负责人甲",
+					note: "跟进中",
+				}),
+				pick({
+					personId: "emp-1",
+					talentType: "在职员工",
+					stage: "已推进",
+					ownerName: "",
+					note: "",
+				}),
+			],
+			[],
+			false,
+		);
+		assert.deepEqual(rows[0]?.slice(8), [
+			"求职状态",
+			"最近联系",
+			"下次跟进",
+			"推进阶段",
+			"跟进人",
+			"个人备注",
+		]);
+		assert.deepEqual(rows[1]?.slice(8), [
+			"推进中",
+			"2026-11-12",
+			"2026-12-01",
+			"跟进中",
+			"=负责人甲",
+			"跟进中",
+		]);
+		assert.deepEqual(rows[2]?.slice(8), [
+			null,
+			null,
+			null,
+			"已推进",
+			null,
+			null,
+		]);
+	});
 	test("固定八列，条件一条一列，空证据为空格", async () => {
 		const rows = await read([pick()], ["算法", "推荐"], true);
 		assert.deepEqual(rows[0], [

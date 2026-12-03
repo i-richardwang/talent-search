@@ -1,5 +1,6 @@
 import { PersonLists } from "#/components/person-lists";
 import { CollectToList, ListEditor } from "#/components/sourcing-list-actions";
+import { SourcingListCard } from "#/components/sourcing-list-card";
 import { ListWorkspace } from "#/routes/lists/$listId/-list-workspace";
 import { DocPage } from "../../kit/page";
 import { Routed } from "../../routed";
@@ -16,6 +17,7 @@ export function SourcingListsPage() {
 		);
 	const member = {
 		...sampleMember,
+		stage: list.stages[sampleMember.personId] ?? sampleMember.stage,
 		note: list.notes[sampleMember.personId] ?? "",
 	};
 	return (
@@ -23,20 +25,52 @@ export function SourcingListsPage() {
 			<DocPage
 				sections={[
 					{
+						id: "overview",
+						title: "共享清单卡片",
+						children: (
+							<div className="flex flex-col gap-4">
+								<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+									<SourcingListCard
+										list={{
+											id: "sample-list",
+											name: "平台技术负责人",
+											description: "承担平台研发与团队建设",
+											members: 5,
+											pending: 2,
+											inProgress: 2,
+											advanced: 1,
+											dueFollow: 1,
+											visibility: "private",
+										}}
+									/>
+									<SourcingListCard
+										list={{
+											id: "other",
+											name: "IBG 算法核心岗位联合寻访",
+											description: "技术中心大模型与推荐算法核心岗位联合寻访",
+											members: 7,
+											pending: 3,
+											inProgress: 2,
+											advanced: 1,
+											dueFollow: 2,
+											visibility: "org",
+											orgPath: "示例科技>技术中心",
+											ownerName: "陈思琪（招聘HRBP）",
+										}}
+									/>
+								</div>
+							</div>
+						),
+					},
+					{
 						id: "workspace",
 						title: "清单与成员",
 						children: (
 							<ListWorkspace
-								funnel={{
-									total: Number(sampleMember.personId in list.notes),
-									internal: 0,
-									external: Number(sampleMember.personId in list.notes),
-									dueFollow: 0,
-									byIntent:
-										sampleMember.personId in list.notes
-											? { [sampleMember.intent]: 1 }
-											: {},
-								}}
+								boardTruncated={false}
+								boardLimit={200}
+								externalMembers={list.members}
+								owners={[]}
 								list={list}
 								table={{
 									rows: sampleMember.personId in list.notes ? [member] : [],
@@ -60,7 +94,16 @@ export function SourcingListsPage() {
 									currentTurnIds={["sample-turn"]}
 									person={member.personId}
 									data={{
-										members: lists.filter((l) => member.personId in l.notes),
+										members: lists
+											.filter((l) => member.personId in l.notes)
+											.map((l) => ({
+												id: l.id,
+												name: l.name,
+												stage: member.stage,
+												visibility: l.visibility,
+
+												canRemove: l.canRemoveMembers,
+											})),
 										matches: [
 											{
 												listId: list.id,

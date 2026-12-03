@@ -25,6 +25,16 @@ import { usePoolPermissions } from "./pool-permissions";
 import { ResumeUpload, submitResume } from "./resume-upload";
 import { Button } from "./ui/button";
 
+export function sourceTab(sources: readonly ResumeSource[]) {
+	const count = sources.filter((source) => source.has_file).length;
+	const label = count
+		? `简历原件 · ${count}`
+		: sources.length
+			? `档案来源 · ${sources.length}`
+			: "简历原件";
+	return { label, hasFiles: count > 0 };
+}
+
 /** 简历原件的预览与下载地址，沿用统一资料授权与审计端点。 */
 export function resumeUrl(id: string, download = false) {
 	return `/api/resumes/${encodeURIComponent(id)}${download ? "?download" : ""}`;
@@ -77,10 +87,11 @@ export function ResumeSources({
 				暂无可查看的简历原件。
 			</Text>
 		);
+	const fileItems = items.filter((s) => s.has_file);
 	const active =
-		(pickedId ? items.find((s) => s.id === pickedId) : undefined) ??
-		items.find((s) => s.latest) ??
-		items[0];
+		(pickedId ? fileItems.find((s) => s.id === pickedId) : undefined) ??
+		fileItems.find((s) => s.latest) ??
+		fileItems[0];
 	const canUpload = operate && items.some((s) => s.latest);
 	return (
 		<section className="flex flex-col gap-3" aria-label="简历原件">
@@ -88,10 +99,10 @@ export function ResumeSources({
 				<div className="flex flex-col gap-2">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<div className="min-w-0 flex-1">
-							{items.length > 1 ? (
+							{fileItems.length > 1 ? (
 								<Tabs
 									activeKey={active.id}
-									items={items.map((item) => ({
+									items={fileItems.map((item) => ({
 										key: item.id,
 										label: (
 											<span className="inline-flex max-w-44 items-center gap-1.5">
@@ -209,6 +220,11 @@ function Source({ s, personId }: { s: ResumeSource; personId: string }) {
 						<Tag size="small" variant="filled">
 							{s.pool}
 						</Tag>
+						{s.source_kind === "recruiting_batch" && (
+							<Tag size="small" variant="filled">
+								批量导入
+							</Tag>
+						)}
 						{s.latest && (
 							<Tag
 								className="bg-fill-secondary text-fg"
@@ -220,25 +236,35 @@ function Source({ s, personId }: { s: ResumeSource; personId: string }) {
 						)}
 					</div>
 					<Text className="tabular-nums" size="xs" type="tertiary">
-						{dots(s.day, s.uploader && `${s.uploader} 上传`)}
+						{dots(
+							s.day,
+							s.uploader &&
+								(s.source_kind === "recruiting_batch"
+									? `${s.uploader} 导入`
+									: `${s.uploader} 上传`),
+						)}
 					</Text>
 				</div>
 
 				<div className="flex shrink-0 items-center gap-0.5">
-					<ActionIcon
-						icon={EyeIcon}
-						render={
-							<a href={resumeUrl(s.id)} rel="noreferrer" target="_blank" />
-						}
-						size="small"
-						title="预览原件"
-					/>
-					<ActionIcon
-						icon={DownloadIcon}
-						render={<a href={resumeUrl(s.id, true)} />}
-						size="small"
-						title="下载原件"
-					/>
+					{s.has_file && (
+						<>
+							<ActionIcon
+								icon={EyeIcon}
+								render={
+									<a href={resumeUrl(s.id)} rel="noreferrer" target="_blank" />
+								}
+								size="small"
+								title="预览原件"
+							/>
+							<ActionIcon
+								icon={DownloadIcon}
+								render={<a href={resumeUrl(s.id, true)} />}
+								size="small"
+								title="下载原件"
+							/>
+						</>
+					)}
 					{s.latest && s.can_remove && (
 						<DropdownMenuRoot>
 							<DropdownMenuTrigger>

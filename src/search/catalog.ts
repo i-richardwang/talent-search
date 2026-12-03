@@ -12,13 +12,17 @@
  */
 import type { PgViewWithSelection } from "drizzle-orm/pg-core";
 import type {
+	catalogEducation,
 	catalogExperience,
+	catalogInterview,
+	catalogInterviewRound,
 	catalogPerson,
 	catalogRating,
 	catalogScale,
 	catalogStatus,
 	catalogTouch,
 } from "#/db/schema";
+import { EXPERIENCE_TYPE_NAMES } from "#/lib/experience";
 import { type DimKey, KIND_NAMES } from "./dimensions";
 
 type ColumnsOf<V> =
@@ -126,6 +130,17 @@ const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 			label: "学校",
 			meaning: "最高学历那所学校的名字",
 		},
+		major: {
+			type: "text",
+			label: "专业",
+			meaning: "最高学历对应的专业名称；多段教育中的各段专业查 education 视图",
+		},
+		graduation_year: {
+			type: "int",
+			label: "毕业年份",
+			meaning:
+				"最高学历的毕业年份（四位整数，如 2025、2026）；多段教育查 education 视图",
+		},
 		school_tier: {
 			type: "text",
 			label: "学校档",
@@ -183,6 +198,15 @@ const experience: CatalogRelation<ColumnsOf<typeof catalogExperience>> = {
 			meaning: "internal 是公司内的任职，external 是外部的经历",
 			values: "enum",
 			says: KIND_NAMES,
+		},
+		experience_type: {
+			type: "text",
+			label: "经历类型",
+			dimension: "experienceType",
+			meaning:
+				"work 是全职工作，internship 是实习，project 是独立科研/校园/开源项目；公司内任职固定为 work",
+			values: "enum",
+			says: EXPERIENCE_TYPE_NAMES,
 		},
 		start_date: { type: "date", label: "开始", meaning: "这一段的开始日" },
 		end_date: {
@@ -275,11 +299,81 @@ const experience: CatalogRelation<ColumnsOf<typeof catalogExperience>> = {
 	},
 	notes: [
 		"待业不是一段工作经历，不在这里。",
+		"experience_type 区分全职工作（work）、实习（internship）与独立科研/校园/开源项目（project）；公司内任职与历史未标注外部段为 work，HR 明确限定经历类型时按此列筛。",
 		"公司和公司的各项属性只在外部的经历上，部门只在公司内的任职上，一段只有其一。",
 		"行业、集团、名企组合说的是那家公司，不是这个人做的事：在外卖公司待过不等于做过外卖业务，做过什么仍写进 seek。",
 		"行业是一棵树，取值连同上级都在数组里：:v = any(e.main_industries) 写上级行业就包含它下面的每一个细分。",
 		"公司没认出来、或认出来了但没有行业时，行业两列为空，不满足任何行业条件；「不是某行业」同样不成立。",
 		"做过什么不按岗位名或部门名的字面筛：写进 seek，命中在 hit 上。",
+	],
+};
+
+const education: CatalogRelation<ColumnsOf<typeof catalogEducation>> = {
+	name: "education",
+	label: "教育经历",
+	rows: "一个可见的人的一段教育经历（本科、硕士、博士等各自一行）",
+	columns: {
+		person_id: {
+			type: "text",
+			label: "人员编号",
+			meaning: "只作关联键：education.person_id = p.person_id",
+		},
+		education: {
+			type: "text",
+			label: "学历",
+			dimension: "education",
+			meaning: "这一段的学历档：高中及以下、大专、本科、硕士、博士",
+			values: "ordinal",
+			rank: "education_rank",
+		},
+		education_rank: {
+			type: "int",
+			label: "学历档高",
+			meaning: "越大越高",
+		},
+		school: {
+			type: "text",
+			label: "学校",
+			meaning: "这一段就读学校的名字，按包含匹配",
+		},
+		major: {
+			type: "text",
+			label: "专业",
+			meaning: "这一段就读专业的名字，按包含匹配",
+		},
+		school_tier: {
+			type: "text",
+			label: "学校档",
+			dimension: "schoolTier",
+			meaning: "这一段学校的档（985、211、QS100 这类），档与档之间不比高低",
+			values: "enum",
+		},
+		overseas: {
+			type: "text",
+			label: "海外学历",
+			dimension: "overseas",
+			meaning: "这一段是不是在海外取得：是、否；为空表示没有记录",
+			values: "enum",
+		},
+		graduation_year: {
+			type: "int",
+			label: "毕业年份",
+			meaning: "这一段的毕业年份（四位整数，如 2025、2026）",
+		},
+		start_date: {
+			type: "date",
+			label: "入学日期",
+			meaning: "这一段教育的开始日期，可能为空",
+		},
+		end_date: {
+			type: "date",
+			label: "毕业日期",
+			meaning: "这一段教育的结束日期，可能为空",
+		},
+	},
+	notes: [
+		"查多段教育组合条件（如本科 985 且硕士计算机/AI 专业、25/26 届）用 exists (select 1 from education ed where ed.person_id = p.person_id and ...) 分别约束每一段。",
+		"部分历史数据只有 person 上的最高学历汇总、没有拆分教育段，只查最高学历时仍优先读 person。",
 	],
 };
 
@@ -315,6 +409,181 @@ const touch: CatalogRelation<ColumnsOf<typeof catalogTouch>> = {
 		"历史沟通内容查 touch.notes，当前求职状态和从未联系查 p.touch_intent。",
 	],
 };
+
+const interview: CatalogRelation<ColumnsOf<typeof catalogInterview>> = {
+	name: "interview",
+	label: "历史面试",
+	rows: "一个可见的人的一次历史招聘/面试流程（多次投递各自一行）",
+	columns: {
+		id: {
+			type: "int",
+			label: "流程编号",
+			meaning: "与 interview_round.process_id 关联",
+		},
+		person_id: {
+			type: "text",
+			label: "人员编号",
+			meaning: "只作关联键：interview.person_id = p.person_id",
+		},
+		recruitment: {
+			type: "text",
+			label: "投递渠道",
+			meaning: "当次投递来源，例如社招、校招、实习",
+			values: "enum",
+		},
+		job_title: {
+			type: "text",
+			label: "面试岗位",
+			meaning: "当时面试的岗位名称，可按包含匹配",
+		},
+		job_seq_l1: {
+			type: "text",
+			label: "岗位一级序列",
+			meaning: "当时面试岗位的一级序列",
+		},
+		job_seq_l2: {
+			type: "text",
+			label: "岗位二级序列",
+			meaning: "当时面试岗位的二级序列",
+		},
+		target_level: {
+			type: "text",
+			label: "面试职级",
+			meaning: "当时面试的岗位职级或定级",
+		},
+		applied_at: {
+			type: "date",
+			label: "投递日期",
+			meaning: "当次流程的申请或开始日期",
+		},
+		ended_at: {
+			type: "date",
+			label: "结束日期",
+			meaning: "当次流程的结束日期",
+		},
+		outcome: {
+			type: "text",
+			label: "流程结论",
+			meaning: "例如通过未入职、面试通过、未通过、流程中止、未面试",
+			values: "enum",
+		},
+		outcome_reason: {
+			type: "text",
+			label: "结论原因",
+			meaning: "例如 HC冻结、定级不符、Offer拒接、业务匹配度，可按包含匹配",
+		},
+		overall_score: {
+			type: "text",
+			label: "综合评分原文",
+			meaning: "源系统记录的原始综合评分文字，不同流程口径可能不同",
+		},
+		round_count: {
+			type: "int",
+			label: "面试轮数",
+			meaning: "该流程已记录的面试轮次数量",
+		},
+		has_evaluation: {
+			type: "text",
+			label: "有面试评价",
+			meaning: "是否存在有效历史评价：是、否",
+			values: "enum",
+		},
+		evaluation_missing: {
+			type: "text",
+			label: "评价缺失",
+			meaning: "历史评价是否缺失或未面试：是、否",
+			values: "enum",
+		},
+		summary_text: {
+			type: "text",
+			label: "面评汇总文本",
+			meaning: "各轮评语、优势、不足与风险点的聚合文字，供 ilike 关键词筛选",
+		},
+	},
+	notes: [
+		"历史面试评价反映的是当时岗位与职级下的表现，不同流程评分不横向归一化，也不参与经历相关性排名。",
+		"查历史面试在人的条件里写 exists (select 1 from interview iv where iv.person_id = p.person_id and ...)；写否定条件时同时要求存在历史面试记录。",
+		"历史面试未通过不代表不适合新岗位，仅在 HR 明确要求时才按历史面评筛选或排除。",
+	],
+};
+
+const interviewRound: CatalogRelation<ColumnsOf<typeof catalogInterviewRound>> =
+	{
+		name: "interview_round",
+		label: "面试轮次",
+		rows: "一次历史面试流程中的单轮面试评价（不含面试官身份）",
+		columns: {
+			process_id: {
+				type: "int",
+				label: "流程编号",
+				meaning: "关联 interview.id",
+			},
+			person_id: {
+				type: "text",
+				label: "人员编号",
+				meaning: "只作关联键：interview_round.person_id = p.person_id",
+			},
+			job_title: {
+				type: "text",
+				label: "面试岗位",
+				meaning: "所属流程的面试岗位",
+			},
+			target_level: {
+				type: "text",
+				label: "面试职级",
+				meaning: "所属流程的面试职级",
+			},
+			round_no: {
+				type: "int",
+				label: "轮次序号",
+				meaning: "从 1 开始的轮次序号",
+			},
+			round_name: {
+				type: "text",
+				label: "轮次名称",
+				meaning: "例如一面、二面、三面、HR面",
+			},
+			interviewed_at: {
+				type: "date",
+				label: "面试日期",
+				meaning: "本轮面试日期",
+			},
+			result: {
+				type: "text",
+				label: "单轮结论",
+				meaning: "例如通过、待定、未通过",
+				values: "enum",
+			},
+			round_score: {
+				type: "text",
+				label: "单轮评分原文",
+				meaning: "本轮原始评分文字，不同流程不直接比较",
+			},
+			comment: {
+				type: "text",
+				label: "面试评语",
+				meaning: "本轮主观评语原文，可按包含匹配",
+			},
+			strengths: {
+				type: "text",
+				label: "候选人优势",
+				meaning: "本轮记录的优势要点，可按包含匹配",
+			},
+			weaknesses: {
+				type: "text",
+				label: "候选人不足",
+				meaning: "本轮记录的不足要点，可按包含匹配",
+			},
+			risks: {
+				type: "text",
+				label: "风险与待确认",
+				meaning: "本轮记录的风险点或待确认事项，可按包含匹配",
+			},
+		},
+		notes: [
+			"需要按单轮结论、评语、优势、不足或风险点筛选时查 interview_round，可单独关联 person_id；同时限定流程时在 interview 的子查询内嵌套 exists (select 1 from interview_round ir where ir.process_id = iv.id and ...)。",
+		],
+	};
 const rating: CatalogRelation<ColumnsOf<typeof catalogRating>> = {
 	name: "rating",
 	label: "评级",
@@ -446,10 +715,13 @@ export const HIT: CatalogRelation<
 export const CATALOG: readonly CatalogRelation[] = [
 	person,
 	experience,
+	education,
 	rating,
 	status,
 	scale,
 	touch,
+	interview,
+	interviewRound,
 ];
 
 /** 一列的声明；目录里没有这个关系或这一列时为 undefined。 */
@@ -481,9 +753,12 @@ export function catalogText(): string {
 		relation(person, "；人的条件里别名是 p"),
 		relation(experience, "；经历条件里别名是 e"),
 		relation(HIT, "；只在写了 seek 的经历条件里，别名是 h"),
+		relation(education, ""),
 		relation(rating, ""),
 		relation(status, ""),
 		relation(scale, ""),
 		relation(touch, ""),
+		relation(interview, ""),
+		relation(interviewRound, ""),
 	].join("\n\n");
 }

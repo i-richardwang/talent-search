@@ -11,9 +11,10 @@ import type { TraceStep } from "#/search/trace";
 import { recordSearch } from "#/server/audit";
 import { explainCondition, type Option } from "#/server/explain";
 import { readSegmentTexts, saveScores, saveVerdicts } from "#/server/judged";
+import { changePersonOwner } from "#/server/person-owners";
 import { changeList } from "#/server/sourcing-lists";
 import type { AccountKey } from "./scenarios";
-import { lists, searches } from "./search-scenarios";
+import { lists, personOwners, searches } from "./search-scenarios";
 
 const rootId = (key: string) => `demo-search-${key}`;
 const unclear = (options: Option[]): boolean =>
@@ -225,6 +226,23 @@ export async function seedWorkbench(
 		}
 	}
 
+	for (const assignment of personOwners) {
+		const targetPerson = personId(assignment.person);
+		await changePersonOwner(userId(assignment.owner), {
+			action: "claim",
+			personId: targetPerson,
+		});
+		if (assignment.assignedDaysAgo) {
+			const assignedAt = new Date(
+				now.getTime() - assignment.assignedDaysAgo * 86_400_000,
+			);
+			await pool.query(
+				"update person_owner set assigned_at=$2 where person_id=$1",
+				[targetPerson, assignedAt],
+			);
+		}
+	}
+
 	for (const entry of lists) {
 		const user = userId(entry.owner);
 		const { list } = await changeList(user, {
@@ -232,6 +250,8 @@ export async function seedWorkbench(
 			name: entry.name,
 			brief: entry.brief,
 			root: entry.search ? rootId(entry.search) : null,
+			visibility: entry.visibility,
+			orgPath: entry.orgPath ?? null,
 			people: Object.keys(entry.members).map(personId),
 		});
 		for (const [person, note] of Object.entries(entry.members))
@@ -242,6 +262,13 @@ export async function seedWorkbench(
 					person: personId(person),
 					note,
 				});
+		for (const [person, stage] of Object.entries(entry.stages ?? {}))
+			await changeList(user, {
+				action: "stage",
+				list,
+				person: personId(person),
+				stage,
+			});
 		if (entry.archived)
 			await changeList(user, { action: "status", list, status: "archived" });
 	}

@@ -1,9 +1,15 @@
-import { MessageSquareTextIcon } from "lucide-react";
+import { ListChecksIcon, MessageSquareTextIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import type { PersonDetail } from "#/search/result";
+import { dots } from "#/lib/format";
+import type {
+	InterviewEntry,
+	PersonDetail,
+	PersonOwnerSummary,
+} from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import type { ResumeSource } from "#/server/resume-files";
 import type { PersonListData } from "#/server/sourcing-lists";
+import { interviewOutcomeColor, PersonInterviews } from "./person-interviews";
 import { PersonLists } from "./person-lists";
 import {
 	PersonTouches,
@@ -11,7 +17,7 @@ import {
 	touchIntentColor,
 } from "./person-touches";
 import { usePoolPermissions } from "./pool-permissions";
-import { ResumeSources } from "./resume-sources";
+import { ResumeSources, sourceTab } from "./resume-sources";
 import { Block, BlockLink } from "./ui/block";
 import { Icon } from "./ui/icon";
 import { Tabs } from "./ui/tabs";
@@ -20,6 +26,8 @@ import { Text } from "./ui/text";
 
 export function PersonSections({
 	person,
+	owner,
+	interviews = [],
 	touches,
 	sources,
 	lists,
@@ -29,6 +37,8 @@ export function PersonSections({
 	onRemoveCurrent,
 }: {
 	person: PersonDetail["person"];
+	owner?: PersonOwnerSummary;
+	interviews?: readonly InterviewEntry[];
 	touches: TouchEntry[];
 	sources: ResumeSource[];
 	lists?: PersonListData;
@@ -41,18 +51,20 @@ export function PersonSections({
 	const external = person.talentType === "外部候选人";
 	const [tab, setTab] = useState("career");
 	const [editor, setEditor] = useState<TouchEditor>(null);
-	const sourceCount = sources.length;
 	const listCount = lists?.members.length;
 	const items = [
 		{ key: "career", label: "履历" },
+		...(interviews.length
+			? [{ key: "interviews", label: `面试记录 · ${interviews.length}` }]
+			: []),
 		...(external || touches.length
 			? [{ key: "touches", label: `联系记录 · ${touches.length}` }]
 			: []),
-		...(external || sourceCount
+		...(external || sources.length
 			? [
 					{
 						key: "sources",
-						label: sourceCount ? `简历原件 · ${sourceCount}` : "简历原件",
+						label: sourceTab(sources).label,
 					},
 				]
 			: []),
@@ -60,6 +72,7 @@ export function PersonSections({
 	];
 	const active = items.some((item) => item.key === tab) ? tab : "career";
 	const latestTouch = touches[0];
+	const latestInterview = interviews[0];
 
 	return (
 		<div className="flex min-w-0 flex-col gap-4">
@@ -103,9 +116,56 @@ export function PersonSections({
 							)}
 						</Block>
 					)}
+					{latestInterview && (
+						<Block clickable gap={4} padding={12} variant="filled">
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<BlockLink
+									className="inline-flex min-w-0 items-center gap-1.5 border-0 bg-transparent p-0 text-fg-secondary text-xs"
+									render={
+										<button
+											onClick={() => setTab("interviews")}
+											type="button"
+										/>
+									}
+								>
+									<Icon icon={ListChecksIcon} size={13} />
+									<span className="truncate">
+										最近面试 ·{" "}
+										{dots(
+											latestInterview.jobTitle || "历史流程",
+											latestInterview.targetLevel,
+										)}
+									</span>
+								</BlockLink>
+								<div className="flex shrink-0 items-center gap-1.5">
+									{latestInterview.outcome ? (
+										<Tag
+											color={interviewOutcomeColor(latestInterview.outcome)}
+											size="small"
+										>
+											{latestInterview.outcome}
+											{latestInterview.outcomeReason
+												? `（${latestInterview.outcomeReason}）`
+												: ""}
+										</Tag>
+									) : (
+										latestInterview.outcomeReason && (
+											<Text size="xs" type="secondary">
+												{latestInterview.outcomeReason}
+											</Text>
+										)
+									)}
+									<Text size="xs" type="tertiary">
+										查看全部 ({interviews.length})
+									</Text>
+								</div>
+							</div>
+						</Block>
+					)}
 					{career}
 				</div>
 			)}
+			{active === "interviews" && <PersonInterviews items={interviews} />}
 			{active === "sources" && (
 				<ResumeSources items={sources} personId={person.personId} />
 			)}
@@ -121,6 +181,7 @@ export function PersonSections({
 			{(active === "touches" || editor !== null) && (
 				<div hidden={active !== "touches"}>
 					<PersonTouches
+						owner={owner}
 						person={person}
 						items={touches}
 						editor={operate && external ? editor : null}

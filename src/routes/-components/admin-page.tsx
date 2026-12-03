@@ -5,7 +5,13 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import { listQueryText, pageParam } from "#/lib/paging";
 import { PageHeader } from "./page-header";
 
-type AdminListPath = "/pools" | "/data" | "/terms" | "/audit" | "/accounts";
+type AdminListPath =
+	| "/follow-ups"
+	| "/pools"
+	| "/data"
+	| "/terms"
+	| "/audit"
+	| "/accounts";
 
 /** 管理与工作区列表页共用的壳：页头支持左/右动作槽位，正文居中限宽单列滚动。 */
 export function AdminPage({

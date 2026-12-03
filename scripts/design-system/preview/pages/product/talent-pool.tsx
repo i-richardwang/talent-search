@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { PersonActions } from "#/components/person-actions";
+import { PersonInterviews } from "#/components/person-interviews";
+import { PersonOwner } from "#/components/person-owner";
 import { PersonSections } from "#/components/person-sections";
 import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { TouchFields } from "#/components/touch-fields";
 import { Block } from "#/components/ui/block";
 import { type Touch, touchSchema } from "#/ingestion/touch";
 import { PageHeader } from "#/routes/-components/page-header";
-import type { PersonDetail } from "#/search/result";
+import type { InterviewEntry, PersonDetail } from "#/search/result";
 import type { PersonListData } from "#/server/sourcing-lists";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
@@ -33,14 +35,18 @@ export const SAMPLE_EXTERNAL_PERSON: PersonDetail["person"] = {
 	hireDate: null,
 	educationLevel: "硕士",
 	school: "示例大学",
+	major: "计算机科学与技术",
+	graduationYear: 2020,
 	schoolTier: "",
 	overseasEducated: null,
-	recruitment: "",
+	recruitment: "社招",
 };
 
 export const SAMPLE_SOURCES = [
 	{
 		id: "src-sample-2",
+		source_kind: "pdf_resume" as const,
+		has_file: true,
 		filename: "林示例-2026最新版.pdf",
 		uploader: "演示管理员",
 		pool_id: "external",
@@ -70,8 +76,64 @@ export const SAMPLE_SOURCES = [
 	},
 ];
 
+const SAMPLE_INTERVIEWS: InterviewEntry[] = [
+	{
+		id: 501,
+		recruitment: "社招",
+		jobTitle: "资深推荐算法工程师",
+		jobSeqL1: "技术",
+		jobSeqL2: "算法",
+		targetLevel: "P7",
+		appliedAt: "2025-09-10",
+		endedAt: "2025-10-12",
+		outcome: "通过未入职",
+		outcomeReason: "HC冻结",
+		overallScore: "4.5 / 5",
+		evaluationMissing: false,
+		rounds: [
+			{
+				id: 601,
+				roundNo: 1,
+				roundName: "一面",
+				interviewedAt: "2025-09-18",
+				result: "通过",
+				roundScore: "4.6 / 5",
+				dimensionScores: { 推荐架构: 4.7, 代码实现: 4.4, 业务理解: 4.5 },
+				comment: "精排多目标建模与在线推理优化经验扎实，能清晰拆解延迟瓶颈。",
+				strengths: "线上调优方法论完整，工程落地与指标归因清晰。",
+				weaknesses: "",
+				risks: "需确认新团队算力资源与晋升通道预期。",
+			},
+		],
+	},
+	{
+		id: 502,
+		recruitment: "校招",
+		jobTitle: "算法工程师",
+		jobSeqL1: "技术",
+		jobSeqL2: "算法",
+		targetLevel: "P6",
+		appliedAt: "2024-03-01",
+		endedAt: "2024-03-10",
+		outcome: "未面试",
+		outcomeReason: "候选人暂缓",
+		overallScore: "",
+		evaluationMissing: true,
+		rounds: [],
+	},
+];
+
 export const SAMPLE_PERSON_LISTS: PersonListData = {
-	members: [{ id: "sample-list", name: "平台技术负责人" }],
+	members: [
+		{
+			id: "sample-list",
+			name: "平台技术负责人",
+			stage: "待评估",
+			visibility: "private",
+
+			canRemove: true,
+		},
+	],
 	matches: [
 		{
 			listId: "sample-platform",
@@ -95,12 +157,21 @@ export const SAMPLE_PERSON_LISTS: PersonListData = {
 function DetailPlayground() {
 	const touches = useSampleTouches();
 	const person = SAMPLE_EXTERNAL_PERSON;
+	const owner = {
+		id: "sample-admin",
+		name: "演示管理员",
+		activeProtection: true,
+		claim: null,
+		canTransfer: true,
+		canRelease: true,
+	};
 	return (
 		<Stage className="items-stretch">
 			<div className="mx-auto w-full max-w-lg">
 				<PageHeader
 					right={
 						<PersonActions
+							owner={owner}
 							person={person}
 							sources={SAMPLE_SOURCES}
 							linkToProfile
@@ -110,12 +181,15 @@ function DetailPlayground() {
 				/>
 				<div className="flex flex-col gap-4 px-4 pt-4">
 					<PersonSummary
+						owner={owner}
 						person={person}
 						sources={SAMPLE_SOURCES}
 						lists={SAMPLE_PERSON_LISTS}
 					/>
 					<PersonSections
+						owner={owner}
 						person={person}
+						interviews={SAMPLE_INTERVIEWS}
 						touches={touches}
 						sources={SAMPLE_SOURCES}
 						lists={SAMPLE_PERSON_LISTS}
@@ -158,13 +232,72 @@ export function TalentPoolPage() {
 						"求职状态和人才池使用填充 Tag。原件、联系记录和寻访清单各有独立分区。",
 						"联系记录字段自带纵向布局与跟进日期就地校验红框，不套空壳 Form。",
 					],
-					usage: `<PersonActions person={person} sources={sources} linkToProfile />\n<PersonSummary person={person} sources={sources} lists={lists} />\n<PersonSections person={person} sources={sources} touches={touches} lists={lists} career={career} />`,
+					usage: `<PersonActions owner={owner} person={person} sources={sources} linkToProfile />\n<PersonSummary owner={owner} person={person} sources={sources} lists={lists} />\n<PersonSections owner={owner} person={person} sources={sources} touches={touches} lists={lists} career={career} />`,
 				}}
 				sections={[
 					{
 						children: <DetailPlayground />,
 						id: "detail-blocks",
 						title: "人员档案",
+					},
+					{
+						children: (
+							<div className="mx-auto flex w-full max-w-xl flex-col gap-3">
+								<Block padding={12} variant="outlined">
+									<PersonOwner
+										owner={{
+											id: null,
+											name: "",
+											activeProtection: false,
+											claim: "direct",
+											canTransfer: true,
+											canRelease: false,
+										}}
+										personId="ext-sample-01"
+										viewerId="sample-admin"
+									/>
+								</Block>
+								<Block padding={12} variant="outlined">
+									<PersonOwner
+										owner={{
+											id: "sample-admin",
+											name: "演示管理员",
+											activeProtection: true,
+											claim: null,
+											canTransfer: true,
+											canRelease: true,
+										}}
+										personId="ext-sample-01"
+										viewerId="sample-admin"
+									/>
+								</Block>
+								<Block padding={12} variant="outlined">
+									<PersonOwner
+										owner={{
+											id: "colleague-1",
+											name: "陈思琪（招聘HRBP）",
+											activeProtection: true,
+											claim: "direct",
+											canTransfer: true,
+											canRelease: true,
+										}}
+										personId="ext-sample-01"
+										viewerId="sample-admin"
+									/>
+								</Block>
+							</div>
+						),
+						id: "person-owner",
+						title: "跟进归属与防撞单",
+					},
+					{
+						children: (
+							<div className="mx-auto w-full max-w-2xl">
+								<PersonInterviews items={SAMPLE_INTERVIEWS} />
+							</div>
+						),
+						id: "interview-evaluations",
+						title: "历史面试评价",
 					},
 					{
 						children: (

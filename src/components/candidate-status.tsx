@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { OwnerNotice, type OwnerNoticeTarget } from "#/components/person-owner";
 import { touchIntentColor } from "#/components/person-touches";
+import { usePoolPermissions } from "#/components/pool-permissions";
 import { Button } from "#/components/ui/button";
 import {
 	DropdownMenuPopup,
@@ -12,23 +14,150 @@ import {
 import { FilterButton } from "#/components/ui/filter-button";
 import { Input } from "#/components/ui/input";
 import { Popover } from "#/components/ui/popover";
-import { Tag } from "#/components/ui/tag";
+import { Tag, type TagColor } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { TOUCH_INTENTS, type Touch, type TouchIntent } from "#/ingestion/touch";
+import { MEMBER_STAGES, type MemberStage } from "#/lib/sourcing-list";
 import type { FollowFilter, IntentFilter } from "#/lib/talent-pool";
 import { cn } from "#/lib/utils";
 import { recordTouch } from "#/server/talent-functions";
+
+export const MEMBER_STAGE_FILTER_OPTIONS: readonly (readonly [
+	MemberStage | "",
+	string,
+])[] = [["", "全部阶段"], ...MEMBER_STAGES.map((v) => [v, v] as const)];
+
+const MEMBER_STAGE_COLOR: Record<MemberStage, TagColor | undefined> = {
+	待评估: undefined,
+	跟进中: "info",
+	已推进: "success",
+	暂不考虑: undefined,
+};
+
+const MEMBER_STAGE_DOT: Record<MemberStage, string> = {
+	待评估: "bg-fg-quaternary",
+	跟进中: "bg-info",
+	已推进: "bg-success",
+	暂不考虑: "bg-fg-quaternary",
+};
+
+/** 岗位推进阶段映射到系统语义色。 */
+export function memberStageColor(stage: MemberStage): TagColor | undefined {
+	return MEMBER_STAGE_COLOR[stage];
+}
+
+/** 岗位推进阶段在看板列头的圆点色。 */
+export function memberStageDotClass(stage: MemberStage): string {
+	return MEMBER_STAGE_DOT[stage];
+}
+
+/** 寻访清单成员在本清单里的阶段，行内快捷切换；不改候选人的求职意向。 */
+export function QuickStagePopover({
+	stage,
+	disabled = false,
+	onSelect,
+}: {
+	stage: MemberStage;
+	disabled?: boolean;
+	onSelect: (next: MemberStage) => Promise<void> | void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [saving, setSaving] = useState(false);
+
+	if (disabled) {
+		return (
+			<Tag color={memberStageColor(stage)} size="small" variant="filled">
+				{stage}
+			</Tag>
+		);
+	}
+
+	async function pick(next: MemberStage) {
+		if (next === stage) {
+			setOpen(false);
+			return;
+		}
+		setSaving(true);
+		try {
+			await onSelect(next);
+			setOpen(false);
+		} finally {
+			setSaving(false);
+		}
+	}
+
+	return (
+		<Popover
+			trigger="click"
+			className="w-56 p-3"
+			content={
+				<fieldset
+					className="m-0 flex flex-col gap-2.5 border-0 p-0"
+					onClick={(e) => e.stopPropagation()}
+					onKeyDown={(e) => e.stopPropagation()}
+				>
+					<Text size="xs" type="secondary" weight="medium">
+						切换本清单阶段
+					</Text>
+					<div className="flex flex-wrap gap-1.5">
+						{MEMBER_STAGES.map((item) => {
+							const active = stage === item;
+							return (
+								<button
+									className="focus-ring cursor-pointer rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
+									disabled={saving}
+									key={item}
+									onClick={() => void pick(item)}
+									type="button"
+								>
+									<Tag
+										color={memberStageColor(item)}
+										size="small"
+										variant={active ? "outlined" : "filled"}
+									>
+										{item}
+									</Tag>
+								</button>
+							);
+						})}
+					</div>
+				</fieldset>
+			}
+			onOpenChange={setOpen}
+			open={open}
+			placement="bottomLeft"
+		>
+			<button
+				aria-label={`本清单阶段：${stage}，点击切换`}
+				className="focus-ring inline-flex cursor-pointer items-center rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80"
+				onClick={(e) => e.stopPropagation()}
+				title="点击切换本清单阶段"
+				type="button"
+			>
+				<Tag color={memberStageColor(stage)} size="small" variant="filled">
+					{stage}
+				</Tag>
+			</button>
+		</Popover>
+	);
+}
 
 export const INTENT_FILTER_OPTIONS: readonly (readonly [
 	IntentFilter | "",
 	string,
 ])[] = [
-	["", "全部状态"],
+	["", "全部意向"],
 	["未触达", "未触达"],
 	["已联系未明确", "已联系未明确"],
 	...TOUCH_INTENTS.map((v) => [v, v] as const),
 ];
+
+export const FOLLOW_SORT_OPTIONS = [
+	["follow", "跟进日从早到晚"],
+	["recent", "联系日从新到旧"],
+	["name", "姓名"],
+] as const;
 
 export const FOLLOW_FILTER_OPTIONS: readonly (readonly [
 	FollowFilter | "",
@@ -40,7 +169,7 @@ export const FOLLOW_FILTER_OPTIONS: readonly (readonly [
 	["unset", "未设跟进"],
 ];
 
-/** 全站统一的候选人求职状态标签，用于外部人才池、寻访清单与人员总库。 */
+/** 全站统一的候选人求职意向标签，用于外部人才池、寻访清单、我的跟进与人员总库。 */
 export function CandidateIntentTag({ intent }: { intent?: string | null }) {
 	if (!intent) return <span className="text-fg-tertiary">—</span>;
 	return (
@@ -50,9 +179,10 @@ export function CandidateIntentTag({ intent }: { intent?: string | null }) {
 	);
 }
 
-/** 行内快速更新求职状态与下次跟进日，避免每次微调状态都打开完整弹窗。 */
+/** 行内快速更新候选人的求职意向与下次跟进日，避免每次微调都打开完整弹窗。 */
 export function QuickStatusPopover({
 	personId,
+	owner,
 	intent,
 	nextFollowUpAt,
 	today,
@@ -62,6 +192,7 @@ export function QuickStatusPopover({
 	saveTouch,
 }: {
 	personId: string;
+	owner?: OwnerNoticeTarget;
 	intent?: string | null;
 	nextFollowUpAt?: string | null;
 	today: string;
@@ -70,6 +201,7 @@ export function QuickStatusPopover({
 	onOpenFullTouch?: () => void;
 	saveTouch?: (person: string, touch: Touch) => Promise<void>;
 }) {
+	const { viewerId } = usePoolPermissions();
 	const [open, setOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [followDate, setFollowDate] = useState(nextFollowUpAt ?? "");
@@ -88,7 +220,7 @@ export function QuickStatusPopover({
 			if (saveTouch) await saveTouch(personId, payload);
 			else await recordTouch({ data: { person: personId, touch: payload } });
 			setOpen(false);
-			toast.success("已更新求职状态");
+			toast.success("已更新求职意向");
 			await onSaved();
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "状态更新失败");
@@ -99,6 +231,7 @@ export function QuickStatusPopover({
 
 	return (
 		<Popover
+			trigger="click"
 			className="w-60 p-3"
 			content={
 				<fieldset
@@ -106,9 +239,15 @@ export function QuickStatusPopover({
 					onClick={(e) => e.stopPropagation()}
 					onKeyDown={(e) => e.stopPropagation()}
 				>
-					<Text size="xs" type="secondary" weight="medium">
-						快速更新求职状态
-					</Text>
+					<OwnerNotice action="更新状态" owner={owner} viewerId={viewerId} />
+					<div className="flex flex-col gap-0.5">
+						<Text size="xs" type="secondary" weight="medium">
+							更新求职意向
+						</Text>
+						<Text size="xs" type="tertiary">
+							候选人本人的求职意向，所有人才池与寻访清单共用
+						</Text>
+					</div>
 					<div className="flex flex-wrap gap-1.5">
 						{TOUCH_INTENTS.map((item) => {
 							const active = intent === item;
@@ -187,10 +326,10 @@ export function QuickStatusPopover({
 			placement="bottomLeft"
 		>
 			<button
-				aria-label="点击更新求职状态"
+				aria-label="点击更新求职意向"
 				className="focus-ring inline-flex cursor-pointer items-center rounded-xs border-0 bg-transparent p-0 transition-opacity hover:opacity-80"
 				onClick={(e) => e.stopPropagation()}
-				title="点击快速更新状态"
+				title="点击更新求职意向"
 				type="button"
 			>
 				{intent ? (
@@ -286,5 +425,32 @@ export function SelectFilter<T extends string>({
 				</DropdownMenuPositioner>
 			</DropdownMenuPortal>
 		</DropdownMenuRoot>
+	);
+}
+
+export function OwnerFilter({
+	owners,
+	value,
+	change,
+}: {
+	owners: { id: string; name: string; count: number }[];
+	value?: string;
+	change: (owner: string | undefined) => void;
+}) {
+	const { operate, viewerId } = usePoolPermissions();
+	return (
+		<SelectFilter
+			label="跟进人"
+			value={value ?? ""}
+			options={[
+				["", "全部跟进人"],
+				...(operate ? [["mine", "我负责的"] as const] : []),
+				["unassigned", "未分配"],
+				...owners
+					.filter((o) => !operate || o.id !== viewerId)
+					.map((o) => [o.id, `${o.name} · ${o.count}`] as const),
+			]}
+			change={(v) => change(v || undefined)}
+		/>
 	);
 }

@@ -1,4 +1,5 @@
 import { localDate } from "#/lib/format";
+import type { MemberStage } from "#/lib/sourcing-list";
 import { RESULT_MAX } from "#/search/weights";
 /** 跨多组筛选勾选时，一次操作允许的人员数。 */
 export const EXPORT_MAX = RESULT_MAX * 10;
@@ -18,6 +19,8 @@ export type ExportRow = {
 	intent?: string;
 	touched?: string | null;
 	follow?: string | null;
+	stage?: MemberStage;
+	ownerName?: string;
 	note?: string;
 	evidence: (string | null)[];
 };
@@ -27,6 +30,8 @@ export function exportColumns(rows: ExportRow[]) {
 		...(rows.some((r) => r.talentType === "外部候选人")
 			? ["求职状态", "最近联系", "下次跟进"]
 			: []),
+		...(rows.some((r) => r.stage !== undefined) ? ["推进阶段"] : []),
+		...(rows.some((r) => r.ownerName !== undefined) ? ["跟进人"] : []),
 		...(rows.some((r) => r.note !== undefined) ? ["个人备注"] : []),
 	];
 }
@@ -62,6 +67,8 @@ export async function exportWorkbook(
 	);
 	const head = [...exportColumns(picks), ...(evidence ? names : [])];
 	const external = picks.some((r) => r.talentType === "外部候选人");
+	const stages = picks.some((r) => r.stage !== undefined);
+	const owners = picks.some((r) => r.ownerName !== undefined);
 	const notes = picks.some((r) => r.note !== undefined);
 	const rows = picks.map((p) => [
 		p.rank,
@@ -75,6 +82,8 @@ export async function exportWorkbook(
 		...(external
 			? [p.intent || null, p.touched ?? null, p.follow ?? null]
 			: []),
+		...(stages ? [p.stage || null] : []),
+		...(owners ? [p.ownerName || null] : []),
 		...(notes ? [p.note || null] : []),
 		...(evidence ? names.map((_, i) => p.evidence[i] ?? null) : []),
 	]);

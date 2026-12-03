@@ -3,6 +3,7 @@ import { BriefcaseBusinessIcon, RotateCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { CareerBar } from "#/components/career-bar";
 import { PersonActions } from "#/components/person-actions";
+import { PersonEducations } from "#/components/person-career";
 import { PersonSections } from "#/components/person-sections";
 import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
@@ -13,7 +14,11 @@ import { Empty } from "#/components/ui/empty";
 import { Icon } from "#/components/ui/icon";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Text } from "#/components/ui/text";
-import type { Evidence, PersonDetail } from "#/search/result";
+import type {
+	Evidence,
+	PersonDetail,
+	PersonOwnerSummary,
+} from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import type { ResumeSource } from "#/server/resume-files";
 import type { PersonListData } from "#/server/sourcing-lists";
@@ -171,12 +176,18 @@ export function Person({
 	currentTurnIds,
 	inConversation = false,
 	person: e,
+	owner,
+	educations = [],
+	interviews = [],
 	sources = [],
 	touches = [],
 	timeline,
 	evidence,
 }: {
 	person: PersonDetail["person"];
+	owner?: PersonOwnerSummary;
+	educations?: PersonDetail["educations"];
+	interviews?: PersonDetail["interviews"];
 	currentTurnIds?: readonly string[];
 	inConversation?: boolean;
 	lists?: PersonListData;
@@ -202,7 +213,12 @@ export function Person({
 			<Pane
 				right={
 					<>
-						<PersonActions person={e} sources={sources} linkToProfile />
+						<PersonActions
+							linkToProfile
+							owner={owner}
+							person={e}
+							sources={sources}
+						/>
 						{!inConversation && (
 							<ActionIcon
 								icon={XIcon}
@@ -237,26 +253,32 @@ export function Person({
 				}
 			>
 				<PersonSummary
+					currentTurnIds={currentTurnIds}
+					lists={lists}
+					owner={owner}
 					person={e}
 					sources={sources}
-					lists={lists}
-					currentTurnIds={currentTurnIds}
 				/>
 				<PersonSections
+					owner={owner}
 					person={e}
+					interviews={interviews}
 					touches={touches}
 					sources={sources}
 					lists={lists}
 					currentTurnIds={currentTurnIds}
 					career={
-						<Career>
-							<CareerBar
-								counted={counted}
-								hireDate={e.hireDate}
-								rows={timeline}
-							/>
-							<Timeline counted={counted} rows={timeline} />
-						</Career>
+						<div className="flex flex-col gap-4">
+							<Career>
+								<CareerBar
+									counted={counted}
+									hireDate={e.hireDate}
+									rows={timeline}
+								/>
+								<Timeline counted={counted} rows={timeline} />
+							</Career>
+							<PersonEducations educations={educations} />
+						</div>
 					}
 				/>
 			</Pane>

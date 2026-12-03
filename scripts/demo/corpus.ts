@@ -3,6 +3,8 @@ import type { PoolClient } from "pg";
 import { phrasePlan } from "#/corpus/derive";
 import { currentTree, deriveStandard } from "#/corpus/derive-standard";
 import { prunePhrases } from "#/corpus/phrases";
+import { recruitingBatch } from "#/corpus/recruiting-contract";
+import { importRecruitingBatch } from "#/corpus/recruiting-import";
 import { corpusTransaction } from "#/corpus/session";
 import { type Table, validate } from "#/corpus/vocabulary-rules";
 import { type Route, SHORT_ROUTES } from "#/db/schema";
@@ -12,13 +14,16 @@ import {
 	type ImportRow,
 } from "#/ingestion/publish";
 import type { Resume } from "#/ingestion/resume";
+import { highestEducation } from "#/lib/education";
 import { appendTouch } from "#/server/person-touches";
 import { joinPool } from "#/server/talent-pools";
 import { digest, files } from "#/storage/files";
 import type { resumePdfs } from "./pdf";
 import {
 	type AccountKey,
+	batchCandidates,
 	candidates,
+	contacts,
 	employeeHistory,
 	employeeReadings,
 	type PoolKey,
@@ -27,6 +32,88 @@ import {
 	touches,
 	vocabulary,
 } from "./scenarios";
+
+async function publishRecruitingCandidates(
+	people: Map<string, string>,
+	poolId: (key: PoolKey) => string,
+	actorId: string,
+	asOf: string,
+) {
+	const batch = recruitingBatch(
+		{
+			source: "demo-ats",
+			candidates: batchCandidates.map((c) => {
+				const top = highestEducation(c.educations);
+
+				return {
+					candidate_id: c.candidateId,
+					pool: poolId(c.pool),
+					name: c.name,
+					recruitment: c.recruitment,
+					education_level: top?.education ?? "",
+					school: top?.school ?? "",
+					major: top?.major ?? "",
+					graduation_year: top?.graduationYear ?? null,
+					school_tier: top?.schoolTier ?? "",
+					overseas_educated: top?.overseas ?? null,
+					...contacts(c.number),
+				};
+			}),
+			educations: batchCandidates.flatMap((c) =>
+				c.educations.map((ed) => ({
+					candidate_id: c.candidateId,
+					school: ed.school,
+					major: ed.major,
+					education_level: ed.education,
+					school_tier: ed.schoolTier,
+					overseas_educated: ed.overseas,
+					start_date: ed.start,
+					end_date: ed.end,
+					graduation_year: ed.graduationYear,
+				})),
+			),
+			experiences: batchCandidates.flatMap((c) =>
+				c.jobs.map((j) => ({
+					candidate_id: c.candidateId,
+					type: j.type,
+					company: j.company,
+					title: j.title,
+					start_date: j.start,
+					end_date: j.end,
+					description: j.description,
+				})),
+			),
+			interviews: batchCandidates.flatMap((c) =>
+				(c.interviews ?? []).map(
+					({ rounds: _, evaluation_missing = false, ...process }) => ({
+						...process,
+						candidate_id: c.candidateId,
+						evaluation_missing,
+					}),
+				),
+			),
+			interview_rounds: batchCandidates.flatMap((c) =>
+				(c.interviews ?? []).flatMap((process) =>
+					process.rounds.map((round) => ({
+						...round,
+						process_id: process.process_id,
+					})),
+				),
+			),
+		},
+		asOf,
+	);
+	const imported = await importRecruitingBatch(batch, {
+		actorId,
+		batchLabel: "IBG 算法外部招聘批次",
+	});
+	for (const c of batchCandidates) {
+		const id = imported.people.get(c.candidateId);
+		if (!id) throw new Error(`批量导入未返回候选人：${c.name}`);
+		if (people.has(c.name)) throw new Error(`剧本人员标识重复：${c.name}`);
+		people.set(c.name, id);
+	}
+}
 
 export async function publishDemoCorpus(
 	userId: (key: AccountKey) => string,
@@ -132,6 +219,8 @@ export async function publishDemoCorpus(
 			await joinPool(userId("admin"), poolId(candidate.sharedWith), [person]);
 	}
 
+	await publishRecruitingCandidates(people, poolId, userId("admin"), day(0));
+
 	for (const touch of touches)
 		await corpusTransaction(async (c) => {
 			const person = people.get(touch.name);
@@ -213,6 +302,9 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	};
 	for (const candidate of candidates)
 		for (const job of candidate.current.jobs)
+			add(candidate.name, job.company, job.title, job);
+	for (const candidate of batchCandidates)
+		for (const job of candidate.jobs)
 			add(candidate.name, job.company, job.title, job);
 	for (const [employee, company, title, result] of employeeReadings)
 		add(employee, company, title, result);

@@ -19,7 +19,7 @@ import type { SearchOutcome } from "#/search/result";
 import { search, suggest } from "#/search/search";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { administrator, authenticated } from "./auth-functions";
-import { listPeople, personData, personDetail } from "./data";
+import { peoplePage, personData, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
 import { recordExport } from "./export";
 import { type JobKind, requestManualJob } from "./jobs";
@@ -351,7 +351,12 @@ export const dataList = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(tableQuery)
 	.handler(({ data, context }) =>
-		listPeople({ account: context.viewer.id }, data.q, data.page),
+		peoplePage(
+			{ account: context.viewer.id },
+			data.q,
+			data.page,
+			context.viewer.admin,
+		),
 	);
 
 /** 数据页的一个人：档案、每一段、每一段的解析结果。 */
@@ -410,9 +415,9 @@ export const quickLookup = createServerFn({ method: "GET" })
 					`select l.id, l.name,
  (select count(*)::int from sourcing_list_member m join person_card p using (person_id) where m.list_id = l.id) as members
  from sourcing_list l
- where l.owner_id = $1 and ($2::text is null or l.name ilike $2 or l.brief ilike $2)
+ where ($1::text is null or l.name ilike $1 or l.brief ilike $1)
  order by l.status asc, l.updated_at desc, l.id limit 5`,
-					[userId, pattern],
+					[pattern],
 				),
 				c.query<{ id: string; name: string; members: number }>(
 					`select p.id, p.name,

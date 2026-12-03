@@ -39,8 +39,67 @@ export type ResultPerson = Pick<
 	| "nextFollowUpAt"
 	| "recentCompany"
 	| "recentTitle"
+	| "ownerId"
+	| "ownerName"
 	| "accessKey"
->;
+> & {
+	ownerProtected: boolean;
+};
+
+/** 单段教育经历的显示契约。 */
+export type EducationEntry = {
+	id: number;
+	school: string;
+	major: string;
+	educationLevel: string;
+	schoolTier: string;
+	overseasEducated: boolean | null;
+	startDate: string | null;
+	endDate: string | null;
+	graduationYear: number | null;
+};
+
+/** 历史面试单轮评价的显示契约（不含面试官身份）。 */
+export type InterviewRoundEntry = {
+	id: number;
+	roundNo: number;
+	roundName: string;
+	interviewedAt: string | null;
+	result: string;
+	roundScore: string;
+	dimensionScores: Record<string, string | number> | null;
+	comment: string;
+	strengths: string;
+	weaknesses: string;
+	risks: string;
+};
+
+/** 一次历史招聘/面试流程的显示契约。 */
+export type InterviewEntry = {
+	id: number;
+	recruitment: string;
+	jobTitle: string;
+	jobSeqL1: string;
+	jobSeqL2: string;
+	targetLevel: string;
+	appliedAt: string | null;
+	endedAt: string | null;
+	outcome: string;
+	outcomeReason: string;
+	overallScore: string;
+	evaluationMissing: boolean;
+	rounds: InterviewRoundEntry[];
+};
+
+/** 外部候选人的跟进负责人与当前账号的可执行动作。 */
+export type PersonOwnerSummary = {
+	id: string | null;
+	name: string;
+	activeProtection: boolean;
+	claim: "direct" | "confirm" | null;
+	canTransfer: boolean;
+	canRelease: boolean;
+};
 
 /** 单人详情的显示契约；不包含内容键、解析版本或筛选档高。 */
 export type PersonDetail = {
@@ -57,6 +116,8 @@ export type PersonDetail = {
 		| "hireDate"
 		| "educationLevel"
 		| "school"
+		| "major"
+		| "graduationYear"
 		| "schoolTier"
 		| "overseasEducated"
 		| "recruitment"
@@ -69,10 +130,14 @@ export type PersonDetail = {
 		| "nextFollowUpAt"
 		| "pools"
 	>;
+	owner: PersonOwnerSummary;
+	educations: EducationEntry[];
+	interviews: InterviewEntry[];
 	timeline: (Pick<
 		Experience,
 		| "id"
 		| "kind"
+		| "experienceType"
 		| "startDate"
 		| "endDate"
 		| "company"

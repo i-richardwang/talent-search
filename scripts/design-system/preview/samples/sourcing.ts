@@ -1,18 +1,32 @@
 import { useSyncExternalStore } from "react";
-import type { ListMutation, ListStatus } from "#/lib/sourcing-list";
+import type {
+	ListMutation,
+	ListStatus,
+	ListVisibility,
+	MemberStage,
+} from "#/lib/sourcing-list";
+import { ORG_TREE } from "./admin";
 
 const initialList = {
 	id: "sample-list",
 	name: "平台技术负责人",
 	brief: "承担平台研发与团队建设",
 	status: "active" as const,
+	visibility: "private" as ListVisibility,
+	orgPath: null as string | null,
+	ownerName: "演示管理员",
+	isOwner: true,
 	members: 1,
+	pending: 1,
 	inProgress: 0,
+	advanced: 0,
 	dueFollow: 1,
 	root: "sample-root",
 	turn: "sample-turn",
 	title: "有平台研发经历",
-	hasConditions: true,
+	canEditMembers: true,
+	canRemoveMembers: true,
+	criteriaLabels: ["平台研发"],
 };
 export const sampleMember = {
 	personId: "sample-person",
@@ -24,10 +38,15 @@ export const sampleMember = {
 	level: "",
 	talentType: "外部候选人",
 	recentCompany: "示例科技",
+	ownerId: null as string | null,
+	ownerName: "",
+	ownerProtected: false,
 	intent: "开放可聊",
 	touched: "2026-11-18",
 	follow: "2026-12-01",
+	stage: "待评估" as MemberStage,
 	note: "下次讨论岗位方向",
+	updatedByName: "",
 	added: "2026-11-19",
 };
 
@@ -36,14 +55,32 @@ type SampleList = Omit<typeof initialList, "status" | "root" | "turn"> & {
 	root: string | null;
 	turn: string | null;
 	notes: Record<string, string>;
+	stages: Record<string, MemberStage>;
 };
 const choices = Array.from({ length: 20 }, (_, i) => ({
 	id: i === 0 ? "sample-root" : `sample-root-${i}`,
 	title: i === 0 ? initialList.title : `研发岗位需求 ${i}`,
 }));
 let lists: SampleList[] = [
-	{ ...initialList, notes: { [sampleMember.personId]: sampleMember.note } },
-	{ ...initialList, id: "other", name: "技术团队储备", members: 0, notes: {} },
+	{
+		...initialList,
+		notes: { [sampleMember.personId]: sampleMember.note },
+		stages: { [sampleMember.personId]: sampleMember.stage },
+	},
+	{
+		...initialList,
+		id: "other",
+		name: "技术团队储备",
+		visibility: "org",
+		orgPath: "示例科技>技术中心",
+		ownerName: "陈思琪（招聘HRBP）",
+		isOwner: false,
+		members: 0,
+		pending: 0,
+		dueFollow: 0,
+		notes: {},
+		stages: {},
+	},
 ];
 const listeners = new Set<() => void>();
 function subscribe(fn: () => void) {
@@ -58,6 +95,7 @@ export function useSampleLists() {
 }
 export const loadChoices = async () => [...choices];
 export const loadLists = async () => lists;
+export const loadListOrganizations = async () => ORG_TREE;
 export async function saveList({ data }: { data: ListMutation }) {
 	const id = data.action === "create" ? crypto.randomUUID() : data.list;
 	const previous = lists.find((l) => l.id === id);
@@ -66,30 +104,41 @@ export async function saveList({ data }: { data: ListMutation }) {
 		...previous,
 		id,
 		notes: { ...previous?.notes },
+		stages: { ...previous?.stages },
 	};
 	let added = 0,
 		existing = 0;
 	if (data.action === "create" || data.action === "edit") {
 		list.name = data.name;
 		list.brief = data.brief;
+		if (data.visibility !== undefined) list.visibility = data.visibility;
+		if (data.orgPath !== undefined) list.orgPath = data.orgPath;
 	}
 	if ("root" in data) {
 		list.root = data.root;
 		list.turn = data.root;
 		list.title = choices.find((c) => c.id === data.root)?.title ?? "";
-		list.hasConditions = Boolean(data.root);
 	}
 	if ("people" in data)
 		for (const person of data.people) {
 			if (person in list.notes) existing++;
 			else {
 				list.notes[person] = "";
+				list.stages[person] = "待评估";
 				added++;
 			}
 		}
 	if (data.action === "note") list.notes[data.person] = data.note;
-	if (data.action === "remove") delete list.notes[data.person];
+	if (data.action === "stage") list.stages[data.person] = data.stage;
+	if (data.action === "remove") {
+		delete list.notes[data.person];
+		delete list.stages[data.person];
+	}
 	if (data.action === "status") list.status = data.status;
+	const stages = Object.values(list.stages);
+	list.pending = stages.filter((s) => s === "待评估").length;
+	list.inProgress = stages.filter((s) => s === "跟进中").length;
+	list.advanced = stages.filter((s) => s === "已推进").length;
 	list.members = Object.keys(list.notes).length;
 	lists = lists.filter((l) => l.id !== id);
 	if (data.action !== "delete") lists = [list, ...lists];

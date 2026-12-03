@@ -2,6 +2,31 @@
 
 所有命令都在停写的备份副本上运行。按库中已有的数据结构选择以下步骤，在副本验收后切换连接。
 
+## 从 b092baa 升级招聘批次与经历类型
+
+在 PostgreSQL 17 副本执行下列事务。已有段取默认类型 `work`。事务重建生成列并逐段核对内容键，键值变化会使事务回滚。
+
+```sql
+begin;
+create temporary table before_keys on commit drop as
+  select id, content_key from public.experience;
+drop policy if exists sourcing_list_private on public.sourcing_list;
+drop policy if exists sourcing_member_private on public.sourcing_list_member;
+drop view if exists catalog.person, catalog.experience, public.person_card;
+alter table public.experience add column experience_type text not null default 'work';
+alter table public.experience alter column content_key set expression as (
+  md5(person_id || E'\x1f' || kind || E'\x1f' || unemployed::text || E'\x1f' || (start_date - date '1970-01-01')::text || E'\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\x1f' || company || E'\x1f' || department || E'\x1f' || department_path || E'\x1f' || coalesce(company_meta::text, '') || E'\x1f' || title || E'\x1f' || seq_l1 || E'\x1f' || seq_l2 || E'\x1f' || seq_l3 || E'\x1f' || level || E'\x1f' || description || case when experience_type = 'work' then '' else E'\x1f' || experience_type end)
+);
+do $$ begin
+  if exists (select id, content_key from before_keys
+             except select id, content_key from public.experience)
+  then raise exception '存量经历内容键发生变化'; end if;
+end $$;
+commit;
+```
+
+将 `DATABASE_URL` 指向同一停写副本，执行 `bun run db:push`，建立新表、约束并重建名片与目录视图。Drizzle Kit 可能跳过已有生成列的表达式变更，上面的 SQL 需要先执行。启动新应用以重新安装清单成员读取策略。在副本核对名片、教育与面试目录、受限账号的清单可见范围和历史名单后，再切换连接并恢复写入。
+
 ## 交接解析和整理队列
 
 从任务载荷没有 `trigger` 的版本升级、且已启用 pg-boss 时，先暂停旧应用接收新请求，让原工作进程处理完已入队的解析和整理，再停应用备份。以下查询在副本应返回零行。有结果时，由旧应用处理完后重新备份。
@@ -161,3 +186,19 @@ drop view if exists public.scope_member, public.visible_pool, public.visible_pro
 从已开通外部人才池模块的版本升级时，停用应用及任务，备份数据库并验证可恢复性。在备份副本执行 `bun run db:push`，核对新增的 `sourcing_list`、`sourcing_list_member` 表及其约束、读取策略，以及 `catalog.touch` 视图。本次新增目录关系无需删除已有视图。确认差异后在目标库应用同一变更，重启应用以安装读者策略和目录授权。
 
 用两个合成账号核对清单私有性，再分别以只读人才池账号和关闭外部池的账号检索联系备注，核对可见范围。
+
+## 从已有个人寻访清单升级团队协作
+
+已完成上文招聘批次与经历类型升级的副本可直接核对下列结构与权限。从具备招聘批次和面评、仍使用个人寻访清单的版本升级时，先停用应用与后台作业并备份数据库。在停写副本上先移除旧的清单读取策略及即将新增列的名片视图：
+
+```sql
+begin;
+drop policy if exists sourcing_list_private on public.sourcing_list;
+drop policy if exists sourcing_member_private on public.sourcing_list_member;
+drop view if exists catalog.person, public.person_card;
+commit;
+```
+
+将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_by`（已有成员默认 `待评估`、`updated_by` 留空且外键在账号删除时置空）及约束 `sourcing_member_stage_valid_1`，并重建 `public.person_card`（新增外部候选人的 `owner_id`、`owner_name` 和按当前数据库日期计算的 `owner_protected`）与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
+
+重启新应用以通过 `db/snapshot.ts` 安装全部行级安全策略条件。切换连接前，使用全组织维护账号、受限组织账号、只读账号与纯内部账号分别核对：跟进人展示、14 天活跃保护期与转交边界、转交前后两位负责人的到期待办，以及组织共享清单的成员权限过滤、条件标签透出与私有搜索链隔离。

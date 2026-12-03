@@ -6,6 +6,11 @@ import { PersonCareer } from "#/components/person-career";
 import { PersonSections } from "#/components/person-sections";
 import { PersonIdentity, PersonSummary } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
+import type {
+	EducationEntry,
+	InterviewEntry,
+	PersonOwnerSummary,
+} from "#/search/result";
 import type { PersonProfile, SegmentView } from "#/server/data";
 import type { TouchEntry } from "#/server/person-touches";
 import type { ResumeSource } from "#/server/resume-files";
@@ -79,6 +84,9 @@ export function PersonRecord({
 	lists,
 	currentListId,
 	person,
+	owner,
+	educations = [],
+	interviews = [],
 	sources = [],
 	touches = [],
 	segments,
@@ -86,6 +94,9 @@ export function PersonRecord({
 	close,
 }: {
 	person: PersonProfile;
+	owner?: PersonOwnerSummary;
+	educations?: readonly EducationEntry[];
+	interviews?: readonly InterviewEntry[];
 	currentListId?: string;
 	lists?: PersonListData;
 	touches?: TouchEntry[];
@@ -126,7 +137,12 @@ export function PersonRecord({
 		<PersonDrawer
 			close={close}
 			description={
-				<PersonSummary person={person} sources={sources} lists={lists} />
+				<PersonSummary
+					lists={lists}
+					owner={owner}
+					person={person}
+					sources={sources}
+				/>
 			}
 			extra={
 				<div className="flex items-center gap-1.5">
@@ -150,20 +166,33 @@ export function PersonRecord({
 							/>
 						</div>
 					)}
-					<PersonActions person={person} sources={sources} linkToProfile />
+					<PersonActions
+						linkToProfile
+						owner={owner}
+						person={person}
+						sources={sources}
+					/>
 				</div>
 			}
 			title={<PersonIdentity person={person} />}
 		>
 			<PersonSections
 				key={person.personId}
+				owner={owner}
 				person={person}
+				interviews={interviews}
 				touches={touches}
 				sources={sources}
 				lists={lists}
 				currentListId={currentListId}
 				onRemoveCurrent={close}
-				career={<PersonCareer hireDate={person.hireDate} segments={segments} />}
+				career={
+					<PersonCareer
+						educations={educations}
+						hireDate={person.hireDate}
+						segments={segments}
+					/>
+				}
 			/>
 		</PersonDrawer>
 	);

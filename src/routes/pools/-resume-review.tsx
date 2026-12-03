@@ -26,8 +26,23 @@ import { toast } from "#/components/ui/toast";
 import { EDUCATION_LADDER } from "#/corpus/contract";
 import type { IdentityCandidate } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
-import { experienceDates, type Resume } from "#/ingestion/resume";
+import {
+	educationSummary,
+	experienceDates,
+	experienceTypeOf,
+	type Resume,
+} from "#/ingestion/resume";
 import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
+import {
+	educationSpan,
+	highestEducation,
+	parseGraduationYear,
+} from "#/lib/education";
+import {
+	EXPERIENCE_TYPE_NAMES,
+	EXPERIENCE_TYPES,
+	isExperienceType,
+} from "#/lib/experience";
 import { dots } from "#/lib/format";
 import { PageHeader } from "#/routes/-components/page-header";
 import { poolSearch } from "./-search";
@@ -35,6 +50,9 @@ import { poolSearch } from "./-search";
 const blank: Resume = {
 	name: "",
 	school: "",
+	major: "",
+	graduationYear: null,
+	recruitment: "",
 	education: "",
 	contacts: { phone: "", email: "", wechat: "" },
 	experiences: [],
@@ -69,8 +87,11 @@ export function ResumeReview({
 	const [touch, setTouch] = useState(initialTouch ?? emptyTouch);
 	const [profile, setProfile] = useState(() => {
 		const { experiences: _, ...fields } = initial ?? blank;
-		return fields;
+		return { ...fields, ...educationSummary(fields, fields.educations) };
 	});
+	const [gradYearText, setGradYearText] = useState(() =>
+		String(profile.graduationYear ?? ""),
+	);
 	const [jobs, setJobs] = useState(() =>
 		(initial ?? blank).experiences.map((value) => ({
 			id: crypto.randomUUID(),
@@ -87,8 +108,25 @@ export function ResumeReview({
 	const parsedTouch = optionalTouchSchema.safeParse(touch);
 	const pendingTouch = parsedTouch.success ? parsedTouch.data : null;
 	const invalidTouch = !parsedTouch.success;
+	const year = parseGraduationYear(gradYearText.trim());
+	const yearError =
+		year === "invalid" ? "请输入 4 位毕业年份（如 2026）" : undefined;
+	const graduationYear = year === "invalid" ? null : year;
+	const top = highestEducation(profile.educations ?? []);
 	const draft: Resume = {
 		...profile,
+		graduationYear,
+		educations: profile.educations?.map((ed) =>
+			ed === top
+				? {
+						...ed,
+						school: profile.school,
+						major: profile.major ?? "",
+						education: profile.education,
+						graduationYear,
+					}
+				: ed,
+		),
 		experiences: jobs.map((job) => job.value),
 	};
 	const jobErrors = jobs.map(({ value }) => experienceDates(value, capturedOn));
@@ -132,10 +170,31 @@ export function ResumeReview({
 		if (!dirty) setDirty(true);
 	}
 
-	function updateJob(
+	function removeEducation(index: number) {
+		markDirty();
+		const educations = profile.educations?.filter((_, i) => i !== index);
+		if (top !== profile.educations?.[index]) {
+			setProfile({ ...profile, educations });
+			return;
+		}
+		const summary = educationSummary(
+			{
+				school: "",
+				education: "",
+				major: "",
+				graduationYear: null,
+				schoolTier: "",
+				overseas: null,
+			},
+			educations,
+		);
+		setProfile({ ...profile, ...summary, educations });
+		setGradYearText(String(summary.graduationYear ?? ""));
+	}
+	function updateJob<K extends keyof Resume["experiences"][number]>(
 		id: string,
-		key: keyof Resume["experiences"][number],
-		value: string,
+		key: K,
+		value: Resume["experiences"][number][K],
 	) {
 		markDirty();
 		setJobs((current) =>
@@ -163,6 +222,7 @@ export function ResumeReview({
 		!submitting &&
 		!invalidTouch &&
 		!hasJobDateError &&
+		!yearError &&
 		Boolean(draft.name.trim()) &&
 		(target === "new" || chosenCandidate !== undefined);
 
@@ -442,6 +502,58 @@ export function ResumeReview({
 											value={draft.school}
 										/>
 									</Form.Field>
+									<Form.Field
+										label="专业"
+										layout="vertical"
+										name="resume-major"
+									>
+										<Input
+											disabled={submitting}
+											onChange={(e) => {
+												markDirty();
+												setProfile({ ...profile, major: e.target.value });
+											}}
+											placeholder="所学专业"
+											value={draft.major ?? ""}
+										/>
+									</Form.Field>
+									<Form.Field
+										error={yearError}
+										label="毕业年份"
+										layout="vertical"
+										name="resume-graduation-year"
+									>
+										<Input
+											disabled={submitting}
+											invalid={Boolean(yearError)}
+											onChange={(e) => {
+												markDirty();
+												setGradYearText(e.target.value);
+											}}
+											placeholder="如 2026"
+											value={gradYearText}
+										/>
+									</Form.Field>
+									<div className="sm:col-span-2">
+										<Form.Field
+											label="来源渠道"
+											layout="vertical"
+											name="resume-recruitment"
+										>
+											<Input
+												disabled={submitting}
+												onChange={(e) => {
+													markDirty();
+													setProfile({
+														...profile,
+														recruitment: e.target.value,
+													});
+												}}
+												placeholder="如 社招、校招、实习、主动寻访"
+												value={draft.recruitment ?? ""}
+											/>
+										</Form.Field>
+									</div>
 								</div>
 
 								<Form.Field label="学历" layout="vertical">
@@ -468,6 +580,13 @@ export function ResumeReview({
 										))}
 									</RadioGroup>
 								</Form.Field>
+
+								<ReviewEducations
+									educations={draft.educations ?? []}
+									topIndex={top ? (profile.educations?.indexOf(top) ?? -1) : -1}
+									disabled={submitting}
+									onRemove={removeEducation}
+								/>
 
 								<div className="grid gap-3.5 sm:grid-cols-2">
 									{(
@@ -511,7 +630,7 @@ export function ResumeReview({
 											工作经历（{jobs.length}）
 										</Text>
 										<Text size="xs" type="tertiary">
-											无明确时间的项目可并入对应工作职责
+											可区分全职工作、实习与独立项目经历
 										</Text>
 									</div>
 									<Button
@@ -524,6 +643,7 @@ export function ResumeReview({
 												{
 													id: crypto.randomUUID(),
 													value: {
+														type: "work",
 														company: "",
 														title: "",
 														start: "",
@@ -551,7 +671,7 @@ export function ResumeReview({
 												>
 													<div className="flex items-center justify-between gap-2">
 														<Text size="xs" type="secondary" weight="medium">
-															工作经历 {i + 1}
+															经历 {i + 1}
 														</Text>
 														<ActionIcon
 															disabled={submitting}
@@ -566,6 +686,25 @@ export function ResumeReview({
 															title={`删除第 ${i + 1} 段经历`}
 														/>
 													</div>
+
+													<Form.Field label="经历类型" layout="vertical">
+														<RadioGroup
+															aria-label={`第 ${i + 1} 段经历类型`}
+															className="flex flex-wrap gap-x-4 gap-y-1.5"
+															disabled={submitting}
+															onChange={(nextType) => {
+																if (isExperienceType(nextType))
+																	updateJob(id, "type", nextType);
+															}}
+															value={experienceTypeOf(job)}
+														>
+															{EXPERIENCE_TYPES.map((t) => (
+																<Radio key={t} value={t}>
+																	{EXPERIENCE_TYPE_NAMES[t]}
+																</Radio>
+															))}
+														</RadioGroup>
+													</Form.Field>
 
 													<div className="grid items-start gap-3 sm:grid-cols-2">
 														<Form.Field
@@ -680,7 +819,7 @@ export function ResumeReview({
 							disabled={!canSubmit}
 							icon={chosenCandidate ? LinkIcon : undefined}
 							loading={submitting}
-							onClick={() => void submit()}
+							onClick={submit}
 							type="primary"
 						>
 							{chosenCandidate
@@ -692,6 +831,71 @@ export function ResumeReview({
 					</footer>
 				</section>
 			</main>
+		</div>
+	);
+}
+
+function ReviewEducations({
+	educations,
+	topIndex,
+	disabled,
+	onRemove,
+}: {
+	educations: NonNullable<Resume["educations"]>;
+	topIndex: number;
+	disabled: boolean;
+	onRemove: (index: number) => void;
+}) {
+	if (!educations.length) return null;
+	return (
+		<div className="flex flex-col gap-2 rounded-md border border-border-secondary bg-container-secondary px-3 py-2.5">
+			<Text size="xs" type="secondary" weight="medium">
+				解析出的教育经历（{educations.length}）
+			</Text>
+			<ul className="flex flex-col gap-2 text-fg-secondary text-xs">
+				{educations.map((ed, index) => {
+					const span = educationSpan(ed.start, ed.end, ed.graduationYear);
+					const isTop = index === topIndex;
+					return (
+						<li
+							className="flex flex-wrap items-center justify-between gap-2"
+							key={[
+								ed.school,
+								ed.education,
+								ed.major,
+								ed.start,
+								ed.end,
+								ed.graduationYear ?? "",
+							].join("|")}
+						>
+							<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+								<span>
+									{dots(ed.school, ed.education, ed.major, ed.schoolTier)}
+								</span>
+								{isTop && (
+									<Tag size="small" variant="filled">
+										最高学历（随上方同步）
+									</Tag>
+								)}
+							</div>
+							<div className="flex shrink-0 items-center gap-1.5">
+								{span && (
+									<span className="text-fg-tertiary tabular-nums">{span}</span>
+								)}
+								{educations.length > 1 && (
+									<ActionIcon
+										disabled={disabled}
+										icon={TrashIcon}
+										onClick={() => onRemove(index)}
+										size="small"
+										title="移除这段教育经历"
+									/>
+								)}
+							</div>
+						</li>
+					);
+				})}
+			</ul>
 		</div>
 	);
 }

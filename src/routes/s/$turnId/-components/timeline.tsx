@@ -1,6 +1,7 @@
 import { Block } from "#/components/ui/block";
 import { Tag } from "#/components/ui/tag";
 import type { CompanyMeta } from "#/db/schema";
+import { EXPERIENCE_TYPE_NAMES } from "#/lib/experience";
 import { dots, duration, period } from "#/lib/format";
 import { type PersonDetail, placeOf } from "#/search/result";
 import { Dot } from "./evidence";
@@ -42,6 +43,7 @@ function Segment({
 	isLast: boolean;
 }) {
 	const external = x.kind === "external";
+	const place = placeOf(x);
 	// 外部的段没有登记的序列，只有推断出的一对
 	const seq = external
 		? dots(x.seqInferredL1, x.seqInferredL2)
@@ -65,10 +67,13 @@ function Segment({
 				{/* 不算数的段同样留边距，各段的字对齐 */}
 				<Block className="px-3 py-2" variant={hit ? "filled" : "borderless"}>
 					<div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-base">
-						<span className="font-medium">{placeOf(x)}</span>
-						<span>{x.title}</span>
+						{place && <span className="font-medium">{place}</span>}
+						<span className={place ? undefined : "font-medium"}>{x.title}</span>
 						{x.level && (
 							<span className="text-fg-secondary text-xs">{x.level}</span>
+						)}
+						{x.experienceType !== "work" && (
+							<Tag size="small">{EXPERIENCE_TYPE_NAMES[x.experienceType]}</Tag>
 						)}
 						{external && <Tag size="small">外部</Tag>}
 					</div>

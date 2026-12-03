@@ -30,6 +30,7 @@ const EXTERNAL_TIMELINE: PersonDetail["timeline"] = [
 	{
 		id: 901,
 		kind: "external",
+		experienceType: "work",
 		startDate: "2023-04-01",
 		endDate: null,
 		company: "示例云科技",
@@ -51,6 +52,7 @@ const EXTERNAL_TIMELINE: PersonDetail["timeline"] = [
 	{
 		id: 902,
 		kind: "external",
+		experienceType: "work",
 		startDate: "2020-07-01",
 		endDate: "2023-03-31",
 		company: "示例数据公司",
@@ -146,7 +148,17 @@ export function DetailPage() {
 				/>
 				{state === "profile" ? (
 					<PersonProfile
+						interviews={[]}
 						key={personId}
+						educations={[]}
+						owner={{
+							id: null,
+							name: "",
+							activeProtection: false,
+							claim: external ? "direct" : null,
+							canTransfer: false,
+							canRelease: false,
+						}}
 						person={person}
 						segments={(external
 							? EXTERNAL_TIMELINE

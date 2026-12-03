@@ -210,6 +210,17 @@ export function GlobalCommandMenu({
 				icon: SquarePenIcon,
 				onSelect: () => void navigate({ to: "/" }),
 			},
+			...(user?.poolAccess === "operate"
+				? [
+						{
+							id: "nav:follow-ups",
+							title: "我的跟进",
+							keywords: "follow due todo 跟进 待跟进 待办 我负责",
+							icon: CalendarClockIcon,
+							onSelect: () => void navigate({ to: "/follow-ups" }),
+						},
+					]
+				: []),
 			{
 				id: "nav:lists",
 				title: "寻访清单",
@@ -227,21 +238,6 @@ export function GlobalCommandMenu({
 							onSelect: () =>
 								void navigate({
 									search: poolSearch({ all: true }),
-									to: "/pools",
-								}),
-						},
-					]
-				: []),
-			...(user?.poolAccess === "operate"
-				? [
-						{
-							id: "nav:due",
-							title: "今日待跟进候选人",
-							keywords: "follow due todo 跟进 待办",
-							icon: CalendarClockIcon,
-							onSelect: () =>
-								void navigate({
-									search: poolSearch({ all: true, mine: true, follow: "due" }),
 									to: "/pools",
 								}),
 						},

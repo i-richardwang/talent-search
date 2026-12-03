@@ -106,16 +106,7 @@ export function HomeScreen({
 									/>
 									<BlockLink
 										className="inline-flex items-center gap-2 text-fg text-sm"
-										render={
-											<Link
-												search={poolSearch({
-													all: true,
-													mine: true,
-													follow: "due",
-												})}
-												to="/pools"
-											/>
-										}
+										render={<Link to="/follow-ups" />}
 									>
 										<span>待跟进</span>
 										<span className="font-medium tabular-nums">

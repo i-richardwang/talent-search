@@ -30,7 +30,7 @@ function useClose() {
 }
 
 function PersonPage() {
-	const { person, segments, sources, touches, lists } = Route.useLoaderData();
+	const profile = Route.useLoaderData();
 	const { board } = useLoaderData({ from: "/pools" });
 	const navigate = useNavigate();
 	const search = Route.useSearch();
@@ -38,21 +38,21 @@ function PersonPage() {
 
 	return (
 		<PersonRecord
+			{...profile}
 			close={useClose()}
-			navigation={siblingNavigation(rows, person.personId, (personId) => {
-				void navigate({
-					params: { personId },
-					replace: true,
-					resetScroll: false,
-					search,
-					to: "/pools/$personId",
-				});
-			})}
-			person={person}
-			sources={sources}
-			touches={touches}
-			lists={lists}
-			segments={segments}
+			navigation={siblingNavigation(
+				rows,
+				profile.person.personId,
+				(personId) => {
+					void navigate({
+						params: { personId },
+						replace: true,
+						resetScroll: false,
+						search,
+						to: "/pools/$personId",
+					});
+				},
+			)}
 		/>
 	);
 }

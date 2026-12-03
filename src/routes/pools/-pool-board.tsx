@@ -5,7 +5,6 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import {
-	CalendarClockIcon,
 	ChevronDownIcon,
 	CircleAlertIcon,
 	CircleCheckIcon,
@@ -32,13 +31,17 @@ import {
 	useState,
 } from "react";
 import { AddToPool } from "#/components/add-to-pool";
+import { BulkAssign } from "#/components/bulk-assign";
 import {
 	FOLLOW_FILTER_OPTIONS,
+	FOLLOW_SORT_OPTIONS,
 	FollowUpProgress,
 	INTENT_FILTER_OPTIONS,
+	OwnerFilter,
 	QuickStatusPopover,
 	SelectFilter,
 } from "#/components/candidate-status";
+import { OwnerBadge } from "#/components/person-owner";
 import { TouchForm } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
 import { ResumeUpload } from "#/components/resume-upload";
@@ -88,7 +91,7 @@ import type { Decision } from "#/ingestion/decision";
 import type { Touch } from "#/ingestion/touch";
 import { dots, localDate } from "#/lib/format";
 import { type OrgNode, orgLabel } from "#/lib/org";
-import { selectTalentPool } from "#/lib/talent-pool";
+import { selectTalentPool, type TouchTakeover } from "#/lib/talent-pool";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import { PageHeader } from "#/routes/-components/page-header";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
@@ -104,7 +107,11 @@ type Board = Awaited<ReturnType<typeof loadPoolBoard>>;
 /** 人才池页面的全部读写动作，由路由接线，设计系统可传样例桩实现完整交互。 */
 export type PoolActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
-	recordTouch: (person: string, touch: Touch) => Promise<void>;
+	recordTouch: (
+		person: string,
+		touch: Touch,
+		takeover?: TouchTakeover,
+	) => Promise<void>;
 	decide: (id: string, choice: Decision | "retry") => Promise<void>;
 	upload: (poolId: string, file: File, touch: Touch | null) => Promise<void>;
 	savePool: (input: {
@@ -113,6 +120,13 @@ export type PoolActions = {
 		org: string | null;
 	}) => Promise<void>;
 	orgs: () => Promise<OrgNode[]>;
+	loadAssignees: (
+		poolId: string | null,
+	) => Promise<{ id: string; name: string }[]>;
+	assignOwners: (
+		people: string[],
+		toUserId: string | null,
+	) => Promise<{ updated: number; skipped: number }>;
 	refresh: () => Promise<void> | void;
 };
 
@@ -125,11 +139,6 @@ const IMPORT_STATUS: Record<string, [string, TagColor | undefined]> = {
 	cancelled: ["已放弃", undefined],
 	failed: ["解析未完成", "error"],
 };
-
-const OWNER_FILTER_OPTIONS = [
-	{ value: "all", label: "全部" },
-	{ value: "mine", label: "我跟进的" },
-] as const;
 
 const IMPORT_FILTER_OPTIONS = [
 	{ value: "all", label: "全部导入" },
@@ -148,15 +157,20 @@ function showError(error: unknown) {
 }
 
 type PoolDialog =
-	| { kind: "contact"; person: string; name: string }
+	| {
+			kind: "contact";
+			person: string;
+			name: string;
+			ownerId: string | null;
+			ownerName: string;
+			ownerProtected: boolean;
+	  }
 	| { kind: "upload"; pool: PoolSummary }
 	| { kind: "settings"; pool: PoolSummary | undefined };
 
 type UploadQueueItem = {
 	id: string;
 	name: string;
-	poolId: string;
-	poolName: string;
 	status: "uploading" | "done" | "error";
 	error?: string;
 };
@@ -177,7 +191,7 @@ export function PoolBoard({
 	children?: ReactNode;
 }) {
 	const { user } = useLoaderData({ from: "__root__" });
-	const { operate } = usePoolPermissions();
+	const { operate, viewerId: currentUserId } = usePoolPermissions();
 	const router = useRouter();
 	const navigate = useNavigate({ from: "/pools" });
 	const { counts, list, q } = board;
@@ -192,10 +206,8 @@ export function PoolBoard({
 	const poolId = activePool?.id;
 	const page = target ? (target.page ?? 1) : list.table.page;
 	const query = target?.q ?? q;
-	const { mine, intent, follow, sort, pendingOnly } = target ?? {};
-	const isDueView =
-		activeTab === "members" && Boolean(mine && follow === "due");
-	const isAllMembersView = activeTab === "members" && !activePool && !isDueView;
+	const { owner, intent, follow, sort, pendingOnly } = target ?? {};
+	const isAllMembersView = activeTab === "members" && !activePool;
 	const isImportsView = activeTab === "imports";
 
 	const [needle, setNeedle] = useSearchDraft(
@@ -203,7 +215,7 @@ export function PoolBoard({
 		`${poolId ?? ""}:${activeTab}`,
 	);
 	const empty = list.table.rows.length === 0;
-	const filtered = Boolean(q || mine || intent || follow || pendingOnly);
+	const filtered = Boolean(q || owner || intent || follow || pendingOnly);
 	const uploadInHeader = board.pools.length > 0 && (!empty || filtered);
 
 	const scope = useMemo(
@@ -212,13 +224,13 @@ export function PoolBoard({
 			activeTab,
 			page,
 			query,
-			mine,
+			owner,
 			intent,
 			follow,
 			sort,
 			pendingOnly,
 		}),
-		[poolId, activeTab, page, query, mine, intent, follow, sort, pendingOnly],
+		[poolId, activeTab, page, query, owner, intent, follow, sort, pendingOnly],
 	);
 	const [selection, setSelection] = useState<{
 		scope: typeof scope;
@@ -258,7 +270,7 @@ export function PoolBoard({
 			...(tab === "imports"
 				? { pendingOnly }
 				: {
-						mine,
+						owner,
 						intent,
 						follow,
 						sort,
@@ -297,8 +309,6 @@ export function PoolBoard({
 		const batch: UploadQueueItem[] = pdfs.map((file) => ({
 			id: crypto.randomUUID(),
 			name: file.name,
-			poolId: targetPool.id,
-			poolName: targetPool.name,
 			status: file.size > MAX_PDF_BYTES ? "error" : "uploading",
 			error: file.size > MAX_PDF_BYTES ? "超过 20 MB 限制" : undefined,
 		}));
@@ -400,9 +410,7 @@ export function PoolBoard({
 		? activePool
 			? `${activePool.name} · 导入与确认`
 			: "导入与确认"
-		: isDueView
-			? "待我跟进"
-			: (activePool?.name ?? "全部外部候选人");
+		: (activePool?.name ?? "全部外部候选人");
 
 	const uploadingCount = uploadQueue.filter(
 		(item) => item.status === "uploading",
@@ -441,18 +449,6 @@ export function PoolBoard({
 								},
 								...(operate
 									? [
-											{
-												key: "due-follow",
-												label: `待我跟进 (${counts.dueFollow})`,
-												onClick: () =>
-													void navigate({
-														search: poolSearch({
-															all: true,
-															mine: true,
-															follow: "due",
-														}),
-													}),
-											},
 											{
 												key: "imports",
 												label: `导入与确认 (${counts.pendingImports})`,
@@ -584,54 +580,25 @@ export function PoolBoard({
 							全部候选人
 						</NavItem>
 						{operate && (
-							<>
-								<NavItem
-									active={isDueView}
-									extra={
-										counts.dueFollow > 0 ? (
-											<Tag color="warning" size="small">
-												{counts.dueFollow}
-											</Tag>
-										) : (
-											<span className="text-fg-tertiary text-xs tabular-nums">
-												0
-											</span>
-										)
-									}
-									icon={CalendarClockIcon}
-									onClick={() =>
-										void navigate({
-											search: poolSearch({
-												all: true,
-												mine: true,
-												follow: "due",
-											}),
-										})
-									}
-									render={<button type="button" />}
-								>
-									待我跟进
-								</NavItem>
-								<NavItem
-									active={isImportsView}
-									extra={
-										counts.pendingImports > 0 ? (
-											<Tag color="info" size="small">
-												{counts.pendingImports}
-											</Tag>
-										) : undefined
-									}
-									icon={FileUpIcon}
-									onClick={() =>
-										void navigate({
-											search: poolSearch({ all: true, tab: "imports" }),
-										})
-									}
-									render={<button type="button" />}
-								>
-									导入与确认
-								</NavItem>
-							</>
+							<NavItem
+								active={isImportsView}
+								extra={
+									counts.pendingImports > 0 ? (
+										<Tag color="info" size="small">
+											{counts.pendingImports}
+										</Tag>
+									) : undefined
+								}
+								icon={FileUpIcon}
+								onClick={() =>
+									void navigate({
+										search: poolSearch({ all: true, tab: "imports" }),
+									})
+								}
+								render={<button type="button" />}
+							>
+								导入与确认
+							</NavItem>
 						)}
 
 						<Divider className="my-2" />
@@ -641,8 +608,7 @@ export function PoolBoard({
 							</Text>
 						</div>
 						{board.pools.map((p) => {
-							const active =
-								!isImportsView && !isDueView && activePool?.id === p.id;
+							const active = !isImportsView && activePool?.id === p.id;
 							return (
 								<NavItem
 									active={active}
@@ -692,36 +658,23 @@ export function PoolBoard({
 						<div className="flex flex-wrap items-center gap-2">
 							{activeTab === "members" ? (
 								<>
-									{operate && !isDueView && (
-										<>
-											<FilterPills
-												aria-label="跟进归属"
-												onChange={(v) =>
-													filter({ mine: v === "mine" ? true : undefined })
-												}
-												options={OWNER_FILTER_OPTIONS}
-												value={mine ? "mine" : "all"}
-											/>
-											<span
-												aria-hidden
-												className="h-3.5 w-px bg-border-secondary"
-											/>
-										</>
-									)}
+									<OwnerFilter
+										owners={board.owners}
+										value={owner}
+										change={(owner) => filter({ owner })}
+									/>
 									<SelectFilter
-										label="求职状态"
+										label="求职意向"
 										value={intent ?? ""}
 										options={INTENT_FILTER_OPTIONS}
 										change={(v) => filter({ intent: v })}
 									/>
-									{!isDueView && (
-										<SelectFilter
-											label="跟进日期"
-											value={follow ?? ""}
-											options={FOLLOW_FILTER_OPTIONS}
-											change={(v) => filter({ follow: v })}
-										/>
-									)}
+									<SelectFilter
+										label="跟进日期"
+										value={follow ?? ""}
+										options={FOLLOW_FILTER_OPTIONS}
+										change={(v) => filter({ follow: v })}
+									/>
 									<div className="ms-auto flex items-center gap-1.5">
 										<SearchBar
 											aria-label="搜索姓名、公司、岗位或备注"
@@ -742,11 +695,7 @@ export function PoolBoard({
 										<SelectFilter
 											label="排序"
 											value={sort ?? "follow"}
-											options={[
-												["follow", "跟进日从早到晚"],
-												["recent", "联系日从新到旧"],
-												["name", "姓名"],
-											]}
+											options={FOLLOW_SORT_OPTIONS}
 											change={(v) => filter({ sort: v })}
 										/>
 									</div>
@@ -813,11 +762,9 @@ export function PoolBoard({
 										icon={SearchXIcon}
 										size="large"
 										title={
-											isDueView
-												? "今日没有到期或逾期的跟进任务"
-												: list.tab === "members"
-													? "没有匹配的候选人"
-													: "没有匹配的导入记录"
+											list.tab === "members"
+												? "没有匹配的候选人"
+												: "没有匹配的导入记录"
 										}
 									/>
 								) : (
@@ -900,7 +847,8 @@ export function PoolBoard({
 														/>
 													</TableHead>
 													<TableHead>候选人</TableHead>
-													<TableHead>求职状态</TableHead>
+													<TableHead>跟进人</TableHead>
+													<TableHead>求职意向</TableHead>
 													<TableHead>跟进进度</TableHead>
 													<TableHead>联系备注</TableHead>
 													{operate && <TableHead />}
@@ -967,7 +915,16 @@ export function PoolBoard({
 																</div>
 															</TableCell>
 															<TableCell
-																cellLabel="求职状态"
+																cellLabel="跟进人"
+																className="whitespace-nowrap"
+															>
+																<OwnerBadge
+																	member={m}
+																	viewerId={currentUserId}
+																/>
+															</TableCell>
+															<TableCell
+																cellLabel="求职意向"
 																className="whitespace-nowrap"
 															>
 																<QuickStatusPopover
@@ -981,9 +938,17 @@ export function PoolBoard({
 																			kind: "contact",
 																			person: m.personId,
 																			name: m.name,
+																			ownerId: m.ownerId,
+																			ownerName: m.ownerName,
+																			ownerProtected: m.ownerProtected,
 																		})
 																	}
 																	onSaved={actions.refresh}
+																	owner={{
+																		id: m.ownerId,
+																		name: m.ownerName,
+																		activeProtection: m.ownerProtected,
+																	}}
 																	personId={m.personId}
 																	saveTouch={actions.recordTouch}
 																	today={currentDay}
@@ -1023,6 +988,9 @@ export function PoolBoard({
 																					kind: "contact",
 																					person: m.personId,
 																					name: m.name,
+																					ownerId: m.ownerId,
+																					ownerName: m.ownerName,
+																					ownerProtected: m.ownerProtected,
 																				});
 																			}}
 																			size="small"
@@ -1175,6 +1143,24 @@ export function PoolBoard({
 											</ToolbarButton>
 										)}
 									/>
+									{operate && currentUserId && (
+										<BulkAssign
+											key={poolId}
+											loadAssignees={() =>
+												actions.loadAssignees(poolId ?? null)
+											}
+											viewerId={currentUserId}
+											people={picked}
+											assign={actions.assignOwners}
+											onAssigned={() =>
+												setSelection((current) =>
+													current.scope === scope
+														? { scope, ids: [] }
+														: current,
+												)
+											}
+										/>
+									)}
 									{operate && (
 										<AddToPool
 											people={picked}
@@ -1315,8 +1301,13 @@ export function PoolBoard({
 								actions.draftTouch(dialog.person, text, today)
 							}
 							onCancel={() => setDialog(null)}
-							save={async (touch) => {
-								await actions.recordTouch(dialog.person, touch);
+							owner={{
+								id: dialog.ownerId,
+								name: dialog.ownerName,
+								activeProtection: dialog.ownerProtected,
+							}}
+							save={async (touch, takeover) => {
+								await actions.recordTouch(dialog.person, touch, takeover);
 								setDialog(null);
 								await actions.refresh();
 							}}

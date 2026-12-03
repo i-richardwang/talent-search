@@ -57,9 +57,12 @@ const OPTIONS_MAX = 6;
 /** 子查询里的一行叫一「什么」：至少 2 期绩效、有一段工作经历。 */
 const UNIT: Record<string, string> = {
 	experience: "段",
+	education: "段",
 	touch: "条",
 	rating: "期",
 	status: "段",
+	interview: "次",
+	interview_round: "轮",
 };
 
 /** 经历的来源那一列：它是一种经历的抬头，不是一行。 */
@@ -372,6 +375,27 @@ function countHead(
 	return w ? `${w} ${n} ${unit}${what}这样` : null;
 }
 
+function likeComparison(
+	left: unknown,
+	right: unknown,
+	op: string,
+	ctx: Ctx,
+): Expr {
+	const [kind, expr] = unwrap(left);
+	const args = expr.args;
+	const blankFallback =
+		kind === "CoalesceExpr" &&
+		Array.isArray(args) &&
+		args.length === 2 &&
+		constOf(args[1], ctx) === "";
+	const col = columnOf(blankFallback ? args[0] : left, ctx);
+	const pattern = constOf(right, ctx);
+	if (!col || typeof pattern !== "string") return UNCLEAR;
+	const pieces = likeOf(pattern, op.startsWith("!"));
+	if (blankFallback) pieces.push(word("（空值按空文本匹配）"));
+	return fact(col, pieces);
+}
+
 function comparison(body: AnyNode, ctx: Ctx): Expr {
 	let op = names(body.name)[0] ?? "";
 	let left = body.lexpr;
@@ -403,6 +427,8 @@ function comparison(body: AnyNode, ctx: Ctx): Expr {
 		return head ? { t: "nested", head, inner: sub.inner } : UNCLEAR;
 	}
 
+	if (["~~*", "~~", "!~~*", "!~~"].includes(op))
+		return likeComparison(left, right, op, ctx);
 	if (!lc && rc) {
 		[left, right] = [right, left];
 		op = FLIP[op] ?? op;
@@ -425,12 +451,6 @@ function comparison(body: AnyNode, ctx: Ctx): Expr {
 		return pieces ? fact(ordinal, pieces) : UNCLEAR;
 	}
 
-	if (op === "~~*" || op === "~~" || op === "!~~*" || op === "!~~") {
-		const v = constOf(right, ctx);
-		return typeof v === "string"
-			? fact(col, likeOf(v, op.startsWith("!")))
-			: UNCLEAR;
-	}
 	if (op === "~" || op === "~*" || op === "!~" || op === "!~*") {
 		const v = constOf(right, ctx);
 		return typeof v === "string"

@@ -1302,6 +1302,9 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 			company: job.company,
 			title: job.title,
 			talentType: "外部候选人",
+			ownerId: author,
+			ownerName: author,
+			ownerProtected: true,
 			lastTouchedAt: details[0]?.created,
 			touchIntent: "已联系未明确",
 			nextFollowUpAt: null,
@@ -1318,11 +1321,11 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	assert.equal(inbox.list.table.total, 2);
 	await assert.rejects(pools.removeMember(peer, poolId, person));
 	await touchStore.changeTouch(admin, second.id, null);
-	const { listPeople, personDetail, personData } = await import(
+	const { peoplePage, personDetail, personData } = await import(
 		"#/server/data"
 	);
 	const scope = { account: peer };
-	const table = await listPeople(scope, "海桥", 1);
+	const table = (await peoplePage(scope, "海桥", 1)).list;
 	assert.equal(table.total, 1);
 	assert.equal(table.rows[0]?.personId, person);
 	const workbench = await personDetail(scope, person),
@@ -1368,7 +1371,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	assert.deepEqual(await visibleTouches(admin, person), []);
 	await pool.query("delete from account_scope where user_id=$1", [peer]);
 	assert.deepEqual(await visibleSources(peer, person), []);
-	assert.equal((await listPeople(scope, "海桥", 1)).total, 0);
+	assert.equal((await peoplePage(scope, "海桥", 1)).list.total, 0);
 	assert.ok(
 		!(
 			await pools.poolBoard(peer, { pool: poolId, tab: "members", page: 1 })
@@ -1698,7 +1701,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			await pools.poolBoard(actor, {
 				...basic,
 				all: true,
-				mine: true,
+				owner: "mine",
 				follow: "due",
 				intent: "推进中",
 			})
@@ -1734,7 +1737,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			await pools.poolBoard(actor, {
 				...basic,
 				today: "2026-11-30",
-				mine: true,
+				owner: "mine",
 				follow: "due",
 			})
 		).list.table.total,
@@ -1745,7 +1748,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			await pools.poolBoard(actor, {
 				...basic,
 				today: "2026-11-30",
-				mine: true,
+				owner: "mine",
 				follow: "week",
 			})
 		).list.table.total,
@@ -1764,7 +1767,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			await pools.poolBoard(actor, {
 				...basic,
 				today: day,
-				mine: true,
+				owner: "mine",
 				follow: "due",
 			})
 		).list.table.total,
@@ -1772,7 +1775,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 	);
 	const unset = await pools.poolBoard(actor, {
 		...basic,
-		mine: true,
+		owner: "mine",
 		follow: "unset",
 	});
 	assert.equal(unset.list.tab, "members");
@@ -1874,7 +1877,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	const { account } = await import("./fixture");
 	const actor = await account("catalog-touch-owner", [ORG]);
 	const { discover } = await import("#/server/discover");
-	const { changeList, ownLists, listBoard } = await import(
+	const { changeList, listLists, listBoard } = await import(
 		"#/server/sourcing-lists"
 	);
 	const { execute } = await import("#/search/execute");
@@ -1969,7 +1972,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 		root: null,
 		people: [external, employee],
 	});
-	assert.equal((await ownLists(actor))[0]?.members, 2);
+	assert.equal((await listLists(actor))[0]?.members, 2);
 	await changeList(actor, { action: "remove", list, person: external });
 	assert.equal((await visibleSources(actor, external)).length, 1);
 	assert.equal((await visibleTouches(actor, external)).length, 2);
@@ -1980,7 +1983,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	);
 	assert.equal((await read()).rowCount, 0);
 	assert.deepEqual((await execute(query, "touch-root")).results, []);
-	assert.equal((await ownLists(actor))[0]?.members, 1);
+	assert.equal((await listLists(actor))[0]?.members, 1);
 	assert.deepEqual(
 		(await listBoard(actor, list, { q: "" }, 1))?.table.rows.map(
 			(r) => r.personId,

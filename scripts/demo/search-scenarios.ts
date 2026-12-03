@@ -1,3 +1,4 @@
+import type { ListVisibility, MemberStage } from "#/lib/sourcing-list";
 import type { TurnNotes } from "#/search/intent";
 import type { QueryCondition } from "#/search/query";
 import type { SearchSpec } from "#/search/spec";
@@ -60,6 +61,7 @@ export const searches: Search[] = [
 			周明远: 96,
 			沈清禾: 93,
 			顾延林: 90,
+			梁景行: 89,
 			E1008: 88,
 			E1003: 85,
 			E1026: 78,
@@ -67,6 +69,72 @@ export const searches: Search[] = [
 			E1028: 76,
 		},
 		pending: ["杜启明", "戚博涵"],
+	},
+	{
+		key: "campus-ai",
+		owner: "admin",
+		minutesAgo: 120,
+		rounds: [
+			{
+				say: "找 25 或 26 届校招硕博、本科 985、做过大模型或推荐算法实习或科研项目的候选人",
+				conditions: [
+					{
+						id: "campus-edu",
+						label: "25/26 届校招硕博，本科 985",
+						mode: "must",
+						from: "person",
+						where:
+							"p.recruitment = :rec and p.education in (:master, :doctor) and p.graduation_year in (2025, 2026) and exists (select 1 from education ed where ed.person_id = p.person_id and ed.education = :bachelor and ed.school_tier = :tier)",
+						params: {
+							rec: "校招",
+							master: "硕士",
+							doctor: "博士",
+							bachelor: "本科",
+							tier: "985",
+						},
+					},
+					{
+						id: "campus-exp",
+						label: "做过大模型或推荐算法实习或项目",
+						mode: "must",
+						from: "experience",
+						where: "e.experience_type in ('internship', 'project')",
+						seek: {
+							patterns: ["大模型", "推理", "推荐", "召回", "排序"],
+							criterion:
+								"在实习或独立科研/开源项目中参与大模型训练推理或推荐算法研发。",
+						},
+					},
+				],
+			},
+		],
+		scores: { 方叙白: 95, 叶知微: 92 },
+	},
+	{
+		key: "interview-recall",
+		owner: "admin",
+		minutesAgo: 95,
+		rounds: [
+			{
+				say: "复捞历史面试通过但因 HC 冻结或 Offer 拒接未入职的算法序列候选人",
+				conditions: [
+					{
+						id: "interview-passed-unjoined",
+						label: "算法序列面试通过，因 HC 冻结或拒接 Offer 未入职",
+						mode: "must",
+						from: "person",
+						where:
+							"exists (select 1 from interview iv where iv.person_id = p.person_id and iv.job_seq_l2 = :seq and iv.outcome = :outcome and iv.outcome_reason in (:freeze, :decline))",
+						params: {
+							seq: "算法",
+							outcome: "通过未入职",
+							freeze: "HC冻结",
+							decline: "Offer拒接",
+						},
+					},
+				],
+			},
+		],
 	},
 	{
 		key: "delivery",
@@ -209,12 +277,28 @@ export const searches: Search[] = [
 	},
 ];
 
+export const personOwners: {
+	person: string;
+	owner: "admin" | "hrbp_recruiter";
+	assignedDaysAgo?: number;
+}[] = [
+	// 周明远最近由 admin 跟进复试，处于 14 天活跃保护期内，演示同事防撞单提醒
+	{ person: "周明远", owner: "admin" },
+	// 梁景行为批量导入复捞人选，尚未登记联系，由 hrbp_recruiter 近期主动认领跟进
+	{ person: "梁景行", owner: "hrbp_recruiter" },
+	// 杜启明为 30 天前分配且无近期联系的历史跟进归属，演示超保护期中性展示与直接接管
+	{ person: "杜启明", owner: "admin", assignedDaysAgo: 30 },
+];
+
 export const lists: {
 	owner: AccountKey;
 	name: string;
 	brief: string;
 	search?: string;
+	visibility?: ListVisibility;
+	orgPath?: string;
 	members: Record<string, string>;
+	stages?: Record<string, MemberStage>;
 	archived?: boolean;
 }[] = [
 	{
@@ -229,6 +313,37 @@ export const lists: {
 			E1008: "内部搜索算法专家，作为内部调配备选。",
 			E1003: "",
 		},
+		stages: {
+			周明远: "已推进",
+			沈清禾: "跟进中",
+			顾延林: "跟进中",
+		},
+	},
+	{
+		owner: "hrbp_recruiter",
+		visibility: "org",
+		orgPath: "示例科技>技术中心",
+		name: "IBG 算法核心岗位联合寻访",
+		brief:
+			"技术中心大模型与推荐算法核心岗位联合寻访，跨 HRBP 与业务负责人协同评估并推进核心候选人短名单。",
+		members: {
+			杜启明: "待评估多模态图文召回与排序深度。",
+			方叙白: "校招历史面评高分，HC 恢复后优先联系复捞。",
+			梁景行: "已确认年终奖后换工作窗口，同步推荐与推理融合岗位职责。",
+			周明远: "技术一面反馈优秀，待约技术中心负责人终面。",
+			E1008: "已确认内部活水转岗至大模型基础设施组。",
+			沈清禾: "预计年终奖发放后 3 月再启动下一轮沟通。",
+			E1003: "内部推荐算法骨干，作为平行评估备选。",
+		},
+		stages: {
+			杜启明: "待评估",
+			方叙白: "跟进中",
+			梁景行: "跟进中",
+			周明远: "已推进",
+			E1008: "已推进",
+			沈清禾: "暂不考虑",
+			E1003: "待评估",
+		},
 	},
 	{
 		owner: "admin",
@@ -239,6 +354,10 @@ export const lists: {
 			许知遥: "带过商家运营团队，已约业务负责人交流。",
 			宋闻溪: "",
 			E1014: "",
+		},
+		stages: {
+			许知遥: "跟进中",
+			宋闻溪: "跟进中",
 		},
 	},
 	{

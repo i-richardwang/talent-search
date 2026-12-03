@@ -30,6 +30,10 @@ const FACETS: Facets = {
 		{ value: "internal", n: 31 },
 		{ value: "external", n: 12 },
 	],
+	experienceType: [
+		{ value: "work", n: 40 },
+		{ value: "internship", n: 3 },
+	],
 	minMonths: [
 		{ value: 6, n: 40 },
 		{ value: 12, n: 33 },
@@ -211,6 +215,7 @@ describe("控件侧", () => {
 				"序列",
 				"职级",
 				"经历来源",
+				"经历类型",
 				"经历时长",
 				"外部公司",
 				"外部行业",

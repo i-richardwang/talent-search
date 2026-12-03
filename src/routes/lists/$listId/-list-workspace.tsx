@@ -1,12 +1,12 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
-	CalendarClockIcon,
 	KanbanIcon,
 	MoreHorizontalIcon,
 	PencilLineIcon,
 	SearchXIcon,
 	TableIcon,
 	UsersIcon,
+	XIcon,
 } from "lucide-react";
 import {
 	type ReactNode,
@@ -15,13 +15,20 @@ import {
 	useMemo,
 	useState,
 } from "react";
+import { AssigneeChoices } from "#/components/assignee-choices";
+import { BulkAssign } from "#/components/bulk-assign";
 import {
 	FOLLOW_FILTER_OPTIONS,
 	FollowUpProgress,
 	INTENT_FILTER_OPTIONS,
+	MEMBER_STAGE_FILTER_OPTIONS,
+	memberStageDotClass,
+	OwnerFilter,
+	QuickStagePopover,
 	QuickStatusPopover,
 	SelectFilter,
 } from "#/components/candidate-status";
+import { OwnerBadge } from "#/components/person-owner";
 import { NewPersonTouch } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
 import { applyList, ListEditor } from "#/components/sourcing-list-actions";
@@ -29,6 +36,8 @@ import { ActionIcon } from "#/components/ui/action-icon";
 import { Block, BlockLink } from "#/components/ui/block";
 import { Breadcrumb } from "#/components/ui/breadcrumb";
 import { Button } from "#/components/ui/button";
+import { Checkbox } from "#/components/ui/checkbox";
+import { Divider } from "#/components/ui/divider";
 import {
 	DropdownMenuPopup,
 	DropdownMenuPortal,
@@ -44,6 +53,7 @@ import { InlineEdit } from "#/components/ui/inline-edit";
 import { Input } from "#/components/ui/input";
 import { KanbanBoard, type KanbanColumnSpec } from "#/components/ui/kanban";
 import { confirmModal, Modal, ModalBody } from "#/components/ui/modal";
+import { Popover } from "#/components/ui/popover";
 import { SearchBar } from "#/components/ui/search-bar";
 import {
 	Table,
@@ -58,15 +68,33 @@ import { Text } from "#/components/ui/text";
 import { TextLink } from "#/components/ui/text-link";
 import { toast } from "#/components/ui/toast";
 import { ToggleGroup } from "#/components/ui/toggle-group";
+import {
+	Toolbar,
+	ToolbarButton,
+	ToolbarSeparator,
+} from "#/components/ui/toolbar";
 import { Tooltip } from "#/components/ui/tooltip";
-import type { TouchIntent } from "#/ingestion/touch";
 import { downloadRoster, EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
 import { dots, localDate } from "#/lib/format";
-import { LIST_STATUS_LABEL, type ListSort } from "#/lib/sourcing-list";
+import { orgName } from "#/lib/org";
+import {
+	LIST_STATUS_LABEL,
+	type ListSort,
+	MEMBER_STAGES,
+	type MemberStage,
+} from "#/lib/sourcing-list";
 import type { FollowFilter, IntentFilter } from "#/lib/talent-pool";
 import { cn } from "#/lib/utils";
-import { exportMembers, type loadListBoard } from "#/server/list-functions";
-import { recordTouch } from "#/server/talent-functions";
+import {
+	exportMembers,
+	type loadListBoard,
+	saveList,
+} from "#/server/list-functions";
+import {
+	loadOwnerCandidates,
+	loadPoolAssignees,
+	setPersonOwner,
+} from "#/server/talent-functions";
 import {
 	AdminPage,
 	ListSurface,
@@ -82,6 +110,8 @@ export type ListSearch = {
 	q?: string;
 	page?: number;
 	type?: "在职员工" | "外部候选人";
+	owner?: string;
+	stage?: MemberStage;
 	intent?: IntentFilter;
 	follow?: FollowFilter;
 	sort?: ListSort;
@@ -99,60 +129,12 @@ const VIEW_MODE_OPTIONS = [
 	{ value: "board" as const, icon: KanbanIcon, title: "看板视图" },
 ];
 
-type PipelineStage = {
-	key: string;
-	label: string;
-	dotClass: string;
-	targetIntent?: TouchIntent;
-	defaultHiddenWhenEmpty?: boolean;
-};
-
-const PIPELINE_STAGES: readonly PipelineStage[] = [
-	{ key: "未触达", label: "未触达", dotClass: "bg-fg-quaternary" },
-	{
-		key: "已联系未明确",
-		label: "已联系未明确",
-		dotClass: "bg-warning",
-		defaultHiddenWhenEmpty: true,
-	},
-	{
-		key: "开放可聊",
-		label: "开放可聊",
-		dotClass: "bg-success",
-		targetIntent: "开放可聊",
-	},
-	{
-		key: "积极看机会",
-		label: "积极看机会",
-		dotClass: "bg-success",
-		targetIntent: "积极看机会",
-	},
-	{
-		key: "推进中",
-		label: "推进中",
-		dotClass: "bg-info",
-		targetIntent: "推进中",
-	},
-	{
-		key: "暂不看机会",
-		label: "暂不看机会",
-		dotClass: "bg-fg-quaternary",
-		targetIntent: "暂不看机会",
-		defaultHiddenWhenEmpty: true,
-	},
-	{
-		key: "暂不联系",
-		label: "暂不联系",
-		dotClass: "bg-fg-quaternary",
-		targetIntent: "暂不联系",
-		defaultHiddenWhenEmpty: true,
-	},
-];
-
-const STAGE_BY_KEY = new Map(
-	PIPELINE_STAGES.map((stage) => [stage.key, stage]),
-);
 const KANBAN_COLLAPSED_KEY = "list-kanban-hidden-collapsed";
+const MEMBER_STAGE_SET = new Set<string>(MEMBER_STAGES);
+
+function isMemberStage(value: string): value is MemberStage {
+	return MEMBER_STAGE_SET.has(value);
+}
 
 function readHiddenColumns(storageKey: string): Record<string, boolean> {
 	try {
@@ -183,14 +165,12 @@ function StageDot({ className }: { className: string }) {
 
 function MemberStatus({
 	member,
-	intent,
 	operate,
 	today,
 	onOpenFullTouch,
 	onSaved,
 }: {
 	member: MemberRow;
-	intent?: string | null;
 	operate: boolean;
 	today: string;
 	onOpenFullTouch: () => void;
@@ -206,10 +186,15 @@ function MemberStatus({
 	return (
 		<QuickStatusPopover
 			canOperate={operate}
-			intent={intent}
+			intent={member.intent}
 			nextFollowUpAt={member.follow}
 			onOpenFullTouch={onOpenFullTouch}
 			onSaved={onSaved}
+			owner={{
+				id: member.ownerId,
+				name: member.ownerName,
+				activeProtection: member.ownerProtected,
+			}}
 			personId={member.personId}
 			today={today}
 		/>
@@ -219,17 +204,21 @@ function MemberStatus({
 function MemberActions({
 	member,
 	operate,
+	canRemove,
 	onRecordTouch,
 	onRemove,
 }: {
 	member: MemberRow;
 	operate: boolean;
+	canRemove: boolean;
 	onRecordTouch: () => void;
 	onRemove: () => void;
 }) {
+	const showTouch = member.talentType === "外部候选人" && operate;
+	if (!showTouch && !canRemove) return null;
 	return (
 		<>
-			{member.talentType === "外部候选人" && operate && (
+			{showTouch && (
 				<Button
 					className="text-fg-secondary hover:text-fg"
 					onClick={(e) => {
@@ -242,38 +231,43 @@ function MemberActions({
 					登记联系
 				</Button>
 			)}
-			<DropdownMenuRoot>
-				<DropdownMenuTrigger>
-					<ActionIcon
-						aria-label={`更多操作 · ${member.name}`}
-						icon={MoreHorizontalIcon}
-						onClick={(e) => e.stopPropagation()}
-						size="small"
-						title="更多操作"
-					/>
-				</DropdownMenuTrigger>
-				<DropdownMenuPortal>
-					<DropdownMenuPositioner align="end">
-						<DropdownMenuPopup>
-							{renderDropdownMenuItems([
-								{
-									key: "remove",
-									label: "移出清单",
-									danger: true,
-									onClick: onRemove,
-								},
-							])}
-						</DropdownMenuPopup>
-					</DropdownMenuPositioner>
-				</DropdownMenuPortal>
-			</DropdownMenuRoot>
+			{canRemove && (
+				<DropdownMenuRoot>
+					<DropdownMenuTrigger>
+						<ActionIcon
+							aria-label={`更多操作 · ${member.name}`}
+							icon={MoreHorizontalIcon}
+							onClick={(e) => e.stopPropagation()}
+							size="small"
+							title="更多操作"
+						/>
+					</DropdownMenuTrigger>
+					<DropdownMenuPortal>
+						<DropdownMenuPositioner align="end">
+							<DropdownMenuPopup>
+								{renderDropdownMenuItems([
+									{
+										key: "remove",
+										label: "移出清单",
+										danger: true,
+										onClick: onRemove,
+									},
+								])}
+							</DropdownMenuPopup>
+						</DropdownMenuPositioner>
+					</DropdownMenuPortal>
+				</DropdownMenuRoot>
+			)}
 		</>
 	);
 }
 
 export function ListWorkspace({
+	boardLimit,
+	boardTruncated,
 	list,
-	funnel,
+	externalMembers,
+	owners,
 	table,
 	external,
 	search,
@@ -287,38 +281,67 @@ export function ListWorkspace({
 }) {
 	const navigate = useNavigate({ from: "/lists/$listId" });
 	const currentDay = today ?? localDate(new Date());
-	const hasExternalMembers = external && funnel.external > 0;
-	const hasBothTypes = external && funnel.external > 0 && funnel.internal > 0;
+	const canEditMembers = list.canEditMembers;
+	const isShared = list.visibility === "org";
+	const sharedOrgName = list.orgPath ? orgName(list.orgPath) : "";
+	const internalMembers = list.members - externalMembers;
+	const hasExternalMembers = external && externalMembers > 0;
+	const hasBothTypes = hasExternalMembers && internalMembers > 0;
 	const showTypePills = hasBothTypes || Boolean(search.type);
 	const showExternalFilters =
-		(hasExternalMembers || Boolean(search.intent || search.follow)) &&
+		(hasExternalMembers ||
+			Boolean(search.owner || search.intent || search.follow)) &&
 		search.type !== "在职员工";
 	const viewMode = search.view === "board" ? "board" : "table";
 	const filter = {
 		list: list.id,
 		q: search.q ?? "",
 		type: external ? search.type : undefined,
+		owner: showExternalFilters ? search.owner : undefined,
+		stage: search.stage,
 		intent: showExternalFilters ? search.intent : undefined,
 		follow: showExternalFilters ? search.follow : undefined,
 		sort: external ? search.sort : undefined,
 		today: currentDay,
 	};
 	const router = useRouter();
-	const { operate } = usePoolPermissions();
+	const { operate, viewerId } = usePoolPermissions();
 	const [q, setQ] = useSearchDraft(filter.q, list.id);
 	const refresh = () => router.invalidate();
+	// 勾选只在表格里、只选外部候选人，换筛选或翻页后清空
+	const selectable =
+		operate && Boolean(viewerId) && hasExternalMembers && viewMode === "table";
+	const candidates = selectable
+		? table.rows
+				.filter((r) => r.talentType === "外部候选人")
+				.map((r) => r.personId)
+		: [];
+	const selectionScope = `${list.id}:${JSON.stringify(search)}`;
+	const [selection, setSelection] = useState({
+		scope: selectionScope,
+		ids: [] as string[],
+	});
+	const picked =
+		selection.scope === selectionScope
+			? candidates.filter((id) => selection.ids.includes(id))
+			: [];
+	const select = (ids: string[]) =>
+		setSelection({ scope: selectionScope, ids });
 	const [changing, setChanging] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const [contact, setContact] = useState<{
 		personId: string;
 		name: string;
+		ownerId: string | null;
+		ownerName: string;
+		ownerProtected: boolean;
 	} | null>(null);
 
-	// 看板列隐藏与拖拽乐观移动状态（按清单维度隔离并记忆列显隐偏好）
-	const [optimisticIntents, setOptimisticIntents] = useState<
-		Record<string, TouchIntent>
+	// 看板列隐藏与岗位推进阶段乐观移动状态（按清单维度隔离并记忆列显隐偏好）
+	const [optimisticStages, setOptimisticStages] = useState<
+		Record<string, MemberStage>
 	>({});
-	const hiddenStorageKey = `list-kanban-hidden:${list.id}`;
+	const hiddenStorageKey = `list-stage-kanban-hidden:${list.id}`;
 	const [manualHidden, setManualHidden] = useState<Record<string, boolean>>({});
 	const [hiddenPanelCollapsed, setHiddenPanelCollapsed] = useState(true);
 
@@ -365,6 +388,7 @@ export function ListWorkspace({
 	);
 
 	async function saveMeta(patch: { name?: string; brief?: string }) {
+		if (!list.isOwner) return;
 		const nextName = (patch.name ?? list.name).trim();
 		if (!nextName) return;
 		const ok = await applyList({
@@ -381,6 +405,7 @@ export function ListWorkspace({
 	}
 
 	async function toggleStatus() {
+		if (!list.isOwner) return;
 		setChanging(true);
 		try {
 			const status = list.status === "active" ? "archived" : "active";
@@ -417,6 +442,7 @@ export function ListWorkspace({
 	}
 
 	function confirmDelete() {
+		if (!list.isOwner) return;
 		confirmModal({
 			title: "删除这份清单？",
 			content: "清单及其中的个人备注将被删除，人才档案仍可通过原资料来源查看。",
@@ -456,6 +482,34 @@ export function ListWorkspace({
 		});
 	}
 
+	async function changeStage(member: MemberRow, targetStage: MemberStage) {
+		if (!canEditMembers) return;
+		setOptimisticStages((prev) => ({
+			...prev,
+			[member.personId]: targetStage,
+		}));
+		try {
+			await saveList({
+				data: {
+					action: "stage",
+					list: list.id,
+					person: member.personId,
+					stage: targetStage,
+				},
+			});
+			toast.success(`已将「${member.name}」移至「${targetStage}」`);
+			await refresh();
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "推进阶段更新失败");
+		} finally {
+			setOptimisticStages((prev) => {
+				const next = { ...prev };
+				delete next[member.personId];
+				return next;
+			});
+		}
+	}
+
 	const link = (personId: string) => ({
 		to: "/lists/$listId/$personId" as const,
 		params: { listId: list.id, personId },
@@ -463,37 +517,38 @@ export function ListWorkspace({
 		resetScroll: false,
 	});
 	const filtered = Boolean(
-		filter.q || filter.type || filter.intent || filter.follow,
+		filter.q ||
+			filter.type ||
+			filter.owner ||
+			filter.stage ||
+			filter.intent ||
+			filter.follow,
 	);
 
 	const memberTypeOptions = useMemo(
 		() => [
-			{ value: "全部" as const, label: "全部", count: funnel.total },
-			{ value: "在职员工" as const, label: "在职员工", count: funnel.internal },
+			{ value: "全部" as const, label: "全部", count: list.members },
+			{ value: "在职员工" as const, label: "在职员工", count: internalMembers },
 			{
 				value: "外部候选人" as const,
 				label: "外部候选人",
-				count: funnel.external,
+				count: externalMembers,
 			},
 		],
-		[funnel.total, funnel.internal, funnel.external],
+		[list.members, internalMembers, externalMembers],
 	);
 
-	const progressSummary = useMemo(() => {
-		const parts: string[] = [`共 ${funnel.total} 人`];
-		const inProgress = funnel.byIntent.推进中 ?? 0;
-		const activeLooking =
-			(funnel.byIntent.积极看机会 ?? 0) + (funnel.byIntent.开放可聊 ?? 0);
-		if (hasExternalMembers && inProgress > 0) {
-			parts.push(`${inProgress} 推进中`);
-		}
-		if (hasExternalMembers && activeLooking > 0) {
-			parts.push(`${activeLooking} 意向开放`);
-		}
-		return parts.join(" · ");
-	}, [funnel.total, funnel.byIntent, hasExternalMembers]);
+	const progressSummary = [
+		`共 ${list.members} 人`,
+		...[
+			[list.pending, "待评估"],
+			[list.inProgress, "跟进中"],
+			[list.advanced, "已推进"],
+			[list.dueFollow, "待跟进"],
+		].flatMap(([n, label]) => (n ? [`${n} ${label}`] : [])),
+	].join(" · ");
 
-	// 看板列模型：按求职阶段构建横向泳道，支持拖拽流转状态与列显隐
+	// 看板列模型：按岗位推进阶段（MEMBER_STAGES）构建横向泳道，所有成员均可跨列拖拽流转阶段
 	const { kanbanColumns, hiddenColumnKeys } = useMemo<{
 		kanbanColumns: KanbanColumnSpec<MemberRow>[];
 		hiddenColumnKeys: string[];
@@ -502,130 +557,42 @@ export function ListWorkspace({
 			return { kanbanColumns: [], hiddenColumnKeys: [] };
 		}
 
-		// 纯内部员工权限：按部门构建多列看板
-		if (!external) {
-			const byDept = new Map<string, MemberRow[]>();
-			for (const row of table.rows) {
-				const dept = row.dept || "其他部门";
-				const current = byDept.get(dept) ?? [];
-				current.push(row);
-				byDept.set(dept, current);
-			}
-			const cols: KanbanColumnSpec<MemberRow>[] = Array.from(
-				byDept.entries(),
-			).map(([dept, items]) => ({
-				key: dept,
-				label: dept,
-				indicator: <StageDot className="bg-fg-tertiary" />,
-				items,
-				droppable: false,
-				hideable: true,
-			}));
-			const hidden = cols
-				.filter((col) => manualHidden[col.key] === true)
-				.map((col) => col.key);
-			return { kanbanColumns: cols, hiddenColumnKeys: hidden };
-		}
-
-		const buckets = new Map<string, MemberRow[]>();
+		const buckets = new Map<MemberStage, MemberRow[]>();
+		for (const stage of MEMBER_STAGES) buckets.set(stage, []);
 		for (const row of table.rows) {
-			const effectiveIntent =
-				row.talentType === "在职员工"
-					? "__internal__"
-					: (optimisticIntents[row.personId] ?? row.intent ?? "未触达");
-			const current = buckets.get(effectiveIntent) ?? [];
-			current.push(row);
-			buckets.set(effectiveIntent, current);
+			const effectiveStage = optimisticStages[row.personId] ?? row.stage;
+			buckets.get(effectiveStage)?.push(row);
 		}
 
-		const internalMembers = buckets.get("__internal__") ?? [];
-		const internalColumn: KanbanColumnSpec<MemberRow> | null =
-			internalMembers.length > 0
-				? {
-						key: "__internal__",
-						label: "在职员工",
-						indicator: <StageDot className="bg-fg-secondary" />,
-						items: internalMembers,
-						droppable: false,
-						hideable: true,
-					}
-				: null;
-
-		const pipelineColumns: KanbanColumnSpec<MemberRow>[] = PIPELINE_STAGES.map(
+		const stageColumns: KanbanColumnSpec<MemberRow>[] = MEMBER_STAGES.map(
 			(stage) => ({
-				key: stage.key,
-				label: stage.label,
-				indicator: <StageDot className={stage.dotClass} />,
-				items: buckets.get(stage.key) ?? [],
-				droppable: operate && Boolean(stage.targetIntent),
+				key: stage,
+				label: stage,
+				indicator: <StageDot className={memberStageDotClass(stage)} />,
+				items: buckets.get(stage) ?? [],
+				droppable: canEditMembers,
 				hideable: true,
-				emptyText:
-					operate && stage.targetIntent ? "拖入候选人至此阶段" : "暂无成员",
+				emptyText: canEditMembers ? "拖入成员至此阶段" : "暂无成员",
 			}),
 		);
 
-		// 清单仅含在职员工时把「在职员工」列排在最前，便于首屏直接看卡
-		const orderedColumns = internalColumn
-			? funnel.external === 0
-				? [internalColumn, ...pipelineColumns]
-				: [...pipelineColumns, internalColumn]
-			: pipelineColumns;
-
-		const hidden = orderedColumns
+		const hidden = stageColumns
 			.filter((col) => {
 				if (manualHidden[col.key] !== undefined) return manualHidden[col.key];
-				const spec = STAGE_BY_KEY.get(col.key);
-				return Boolean(spec?.defaultHiddenWhenEmpty && col.items.length === 0);
+				return col.key === "暂不考虑" && col.items.length === 0;
 			})
 			.map((col) => col.key);
 
-		return { kanbanColumns: orderedColumns, hiddenColumnKeys: hidden };
-	}, [
-		viewMode,
-		external,
-		table.rows,
-		optimisticIntents,
-		operate,
-		funnel.external,
-		manualHidden,
-	]);
+		return { kanbanColumns: stageColumns, hiddenColumnKeys: hidden };
+	}, [viewMode, table.rows, optimisticStages, canEditMembers, manualHidden]);
 
 	async function handleKanbanMove(
 		member: MemberRow,
 		_fromColumnKey: string,
 		toColumnKey: string,
 	) {
-		if (!operate || member.talentType !== "外部候选人") return;
-		const targetIntent = STAGE_BY_KEY.get(toColumnKey)?.targetIntent;
-		if (!targetIntent) return;
-
-		setOptimisticIntents((prev) => ({
-			...prev,
-			[member.personId]: targetIntent,
-		}));
-		try {
-			await recordTouch({
-				data: {
-					person: member.personId,
-					touch: {
-						touched: currentDay,
-						intent: targetIntent,
-						nextFollowUp: member.follow || null,
-						notes: "",
-					},
-				},
-			});
-			toast.success(`已将「${member.name}」更新为「${targetIntent}」`);
-			await refresh();
-		} catch (error) {
-			toast.error(error instanceof Error ? error.message : "状态更新失败");
-		} finally {
-			setOptimisticIntents((prev) => {
-				const next = { ...prev };
-				delete next[member.personId];
-				return next;
-			});
-		}
+		if (!canEditMembers || !isMemberStage(toColumnKey)) return;
+		await changeStage(member, toColumnKey);
 	}
 
 	const headerLeading = (
@@ -662,7 +629,7 @@ export function ListWorkspace({
 			<Button disabled={!table.total} onClick={exportRoster} type="fill">
 				导出 Excel
 			</Button>
-			{list.turn && (
+			{list.isOwner && list.turn && (
 				<Tooltip title={list.title}>
 					<Button
 						render={<Link params={{ turnId: list.turn }} to="/s/$turnId" />}
@@ -672,69 +639,101 @@ export function ListWorkspace({
 					</Button>
 				</Tooltip>
 			)}
-			<DropdownMenuRoot>
-				<DropdownMenuTrigger>
-					<ActionIcon
-						disabled={changing}
-						icon={MoreHorizontalIcon}
-						size="header"
-						title="更多清单操作"
-					/>
-				</DropdownMenuTrigger>
-				<DropdownMenuPortal>
-					<DropdownMenuPositioner align="end">
-						<DropdownMenuPopup>
-							{renderDropdownMenuItems([
-								{
-									key: "edit",
-									label: "清单设置与关联搜索",
-									onClick: () => setEditing(true),
-								},
-								{
-									key: "status",
-									label: list.status === "active" ? "归档清单" : "恢复清单",
-									onClick: toggleStatus,
-								},
-								{ type: "divider" },
-								{
-									key: "delete",
-									label: "删除清单",
-									danger: true,
-									onClick: confirmDelete,
-								},
-							])}
-						</DropdownMenuPopup>
-					</DropdownMenuPositioner>
-				</DropdownMenuPortal>
-			</DropdownMenuRoot>
+			{list.isOwner && (
+				<DropdownMenuRoot>
+					<DropdownMenuTrigger>
+						<ActionIcon
+							disabled={changing}
+							icon={MoreHorizontalIcon}
+							size="header"
+							title="更多清单操作"
+						/>
+					</DropdownMenuTrigger>
+					<DropdownMenuPortal>
+						<DropdownMenuPositioner align="end">
+							<DropdownMenuPopup>
+								{renderDropdownMenuItems([
+									{
+										key: "edit",
+										label: "清单设置与关联搜索",
+										onClick: () => setEditing(true),
+									},
+									{
+										key: "status",
+										label: list.status === "active" ? "归档清单" : "恢复清单",
+										onClick: toggleStatus,
+									},
+									{ type: "divider" },
+									{
+										key: "delete",
+										label: "删除清单",
+										danger: true,
+										onClick: confirmDelete,
+									},
+								])}
+							</DropdownMenuPopup>
+						</DropdownMenuPositioner>
+					</DropdownMenuPortal>
+				</DropdownMenuRoot>
+			)}
 		</div>
 	);
 
+	const sharedTagLabel = list.isOwner
+		? sharedOrgName
+			? `组织共享 · ${sharedOrgName}`
+			: "组织共享"
+		: [
+				"组织共享",
+				sharedOrgName,
+				list.ownerName ? `由 ${list.ownerName} 创建` : "",
+			]
+				.filter(Boolean)
+				.join(" · ");
+
 	const headingBlock = (
-		<header className="flex max-w-3xl flex-col gap-1">
+		<header className="flex max-w-3xl flex-col gap-1.5">
 			<div className="flex flex-wrap items-center gap-2">
-				<InlineEdit
-					ariaLabel="编辑清单名称"
-					maxLength={80}
-					onSave={(name) => saveMeta({ name })}
-					size="large"
-					textClassName="font-semibold text-xl text-fg"
-					value={list.name}
-				/>
+				{list.isOwner ? (
+					<InlineEdit
+						ariaLabel="编辑清单名称"
+						maxLength={80}
+						onSave={(name) => saveMeta({ name })}
+						size="large"
+						textClassName="font-semibold text-xl text-fg"
+						value={list.name}
+					/>
+				) : (
+					<h1 className="font-semibold text-fg text-xl">{list.name}</h1>
+				)}
+				{isShared && (
+					<Tag size="small" variant="filled">
+						{sharedTagLabel}
+					</Tag>
+				)}
 				<Text className="tabular-nums" size="xs" type="tertiary">
 					{progressSummary}
 				</Text>
 			</div>
-			<InlineEdit
-				allowEmpty
-				ariaLabel="编辑岗位说明"
-				maxLength={500}
-				multiline
-				onSave={(brief) => saveMeta({ brief })}
-				placeholder="点击补充岗位说明、核心画像或寻访目标…"
-				textClassName="text-sm text-fg-secondary"
-				value={list.brief}
-			/>
+			{list.criteriaLabels.length > 0 && (
+				<Text size="xs" type="secondary">
+					搜索条件 · {list.criteriaLabels.join("、")}
+				</Text>
+			)}
+			{list.isOwner ? (
+				<InlineEdit
+					allowEmpty
+					ariaLabel="编辑岗位说明"
+					maxLength={500}
+					multiline
+					onSave={(brief) => saveMeta({ brief })}
+					placeholder="点击补充岗位说明、核心画像或寻访目标…"
+					textClassName="text-sm text-fg-secondary"
+					value={list.brief}
+				/>
+			) : (
+				list.brief && <p className="text-fg-secondary text-sm">{list.brief}</p>
+			)}
 		</header>
 	);
 
@@ -748,6 +747,7 @@ export function ListWorkspace({
 							v === "外部候选人" || v === "在职员工" ? v : undefined;
 						updateSearch({
 							type: nextType,
+							owner: nextType === "在职员工" ? undefined : search.owner,
 							intent: nextType === "在职员工" ? undefined : search.intent,
 							follow: nextType === "在职员工" ? undefined : search.follow,
 						});
@@ -756,13 +756,24 @@ export function ListWorkspace({
 					value={filter.type ?? "全部"}
 				/>
 			)}
+			{showTypePills && (
+				<span aria-hidden className="h-3.5 w-px bg-border-secondary" />
+			)}
+			<SelectFilter
+				label="本清单阶段"
+				value={search.stage ?? ""}
+				options={MEMBER_STAGE_FILTER_OPTIONS}
+				change={(v) => updateSearch({ stage: v || undefined })}
+			/>
 			{showExternalFilters && (
 				<>
-					{showTypePills && (
-						<span aria-hidden className="h-3.5 w-px bg-border-secondary" />
-					)}
+					<OwnerFilter
+						value={search.owner}
+						owners={owners}
+						change={(owner) => updateSearch({ owner })}
+					/>
 					<SelectFilter
-						label="求职状态"
+						label="求职意向"
 						value={search.intent ?? ""}
 						options={INTENT_FILTER_OPTIONS}
 						change={(v) => updateSearch({ intent: v || undefined })}
@@ -773,43 +784,13 @@ export function ListWorkspace({
 						options={FOLLOW_FILTER_OPTIONS}
 						change={(v) => updateSearch({ follow: v || undefined })}
 					/>
-					{funnel.dueFollow > 0 && (
-						<button
-							aria-pressed={search.follow === "due"}
-							className={cn(
-								"focus-ring inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border-0 px-2.5 text-xs leading-none transition-colors",
-								search.follow === "due"
-									? "bg-warning-fill-tertiary font-medium text-warning"
-									: "bg-transparent text-fg-secondary hover:bg-fill-tertiary hover:text-fg",
-							)}
-							onClick={() =>
-								updateSearch({
-									follow: search.follow === "due" ? undefined : "due",
-								})
-							}
-							type="button"
-						>
-							<Icon
-								className="text-warning"
-								icon={CalendarClockIcon}
-								size={12}
-							/>
-							<span>待跟进</span>
-							<span className="tabular-nums">{funnel.dueFollow}</span>
-						</button>
-					)}
 				</>
-			)}
-			{!showTypePills && !showExternalFilters && (
-				<Text className="tabular-nums" size="xs" type="tertiary">
-					{filtered ? `筛选出 ${table.total} 人` : `全部 ${funnel.total} 人`}
-				</Text>
 			)}
 			<div className="ms-auto flex items-center gap-2">
 				<SearchBar
 					aria-label="搜索清单成员"
 					expandable
-					placeholder="姓名、公司或备注"
+					placeholder="姓名、公司、跟进人或备注"
 					value={q}
 					onChange={setQ}
 					onSearch={(v) => updateSearch({ q: v || undefined })}
@@ -868,14 +849,16 @@ export function ListWorkspace({
 
 	const sharedOverlays = (
 		<>
-			<ListEditor
-				done={async () => {
-					await refresh();
-				}}
-				list={list}
-				onOpenChange={setEditing}
-				open={editing}
-			/>
+			{list.isOwner && (
+				<ListEditor
+					done={async () => {
+						await refresh();
+					}}
+					list={list}
+					onOpenChange={setEditing}
+					open={editing}
+				/>
+			)}
 			{contact && (
 				<Modal
 					open
@@ -885,6 +868,11 @@ export function ListWorkspace({
 					<ModalBody>
 						<NewPersonTouch
 							onClose={() => setContact(null)}
+							owner={{
+								id: contact.ownerId,
+								name: contact.ownerName,
+								activeProtection: contact.ownerProtected,
+							}}
 							personId={contact.personId}
 						/>
 					</ModalBody>
@@ -894,7 +882,7 @@ export function ListWorkspace({
 		</>
 	);
 
-	// 看板视图：全宽、满高横向滚动布局
+	// 看板视图：全宽、满高横向滚动布局，按岗位推进阶段（MEMBER_STAGES）排布
 	if (viewMode === "board") {
 		return (
 			<>
@@ -911,16 +899,18 @@ export function ListWorkspace({
 					<div className="flex shrink-0 flex-col gap-4 px-6 pt-6 pb-4">
 						{headingBlock}
 						{filterToolbar}
+						{boardTruncated && (
+							<Text size="xs" type="secondary">
+								共 {table.total} 人，看板显示前 {boardLimit}{" "}
+								人，可切换表格查看全部成员。
+							</Text>
+						)}
 					</div>
 					{table.total > 0 ? (
 						<KanbanBoard
-							canDragItem={(item) =>
-								operate && item.talentType === "外部候选人"
-							}
-							canDropInColumn={(item, targetKey) =>
-								operate &&
-								item.talentType === "外部候选人" &&
-								Boolean(STAGE_BY_KEY.get(targetKey)?.targetIntent)
+							canDragItem={() => canEditMembers}
+							canDropInColumn={(_item, targetKey) =>
+								canEditMembers && isMemberStage(targetKey)
 							}
 							columns={kanbanColumns}
 							getItemId={(item) => item.personId}
@@ -933,10 +923,14 @@ export function ListWorkspace({
 							renderCard={(p) => {
 								const isExternal = p.talentType === "外部候选人";
 								const role = dots(p.dept || p.recentCompany, p.title);
-								const effectiveIntent =
-									optimisticIntents[p.personId] ?? p.intent;
 								const openTouch = () =>
-									setContact({ personId: p.personId, name: p.name });
+									setContact({
+										personId: p.personId,
+										name: p.name,
+										ownerId: p.ownerId,
+										ownerName: p.ownerName,
+										ownerProtected: p.ownerProtected,
+									});
 								return (
 									<Block clickable gap={8} padding={12} variant="borderless">
 										<div className="flex items-start justify-between gap-2">
@@ -954,7 +948,6 @@ export function ListWorkspace({
 											</BlockLink>
 											<div className="relative z-raise flex shrink-0 items-center gap-1">
 												<MemberStatus
-													intent={effectiveIntent}
 													member={p}
 													onOpenFullTouch={openTouch}
 													onSaved={refresh}
@@ -968,9 +961,17 @@ export function ListWorkspace({
 												{role}
 											</Text>
 										)}
+										{isExternal && p.ownerId && (
+											<OwnerBadge compact member={p} viewerId={viewerId} />
+										)}
 										{p.note && (
 											<p className="line-clamp-2 text-fg-tertiary text-xs leading-relaxed">
 												{p.note}
+												{p.updatedByName && (
+													<span className="ms-1 text-fg-quaternary">
+														· {p.updatedByName}
+													</span>
+												)}
 											</p>
 										)}
 										<div className="flex items-center justify-between gap-2 pt-0.5">
@@ -992,6 +993,7 @@ export function ListWorkspace({
 											)}
 											<div className="relative z-raise flex items-center gap-0.5">
 												<MemberActions
+													canRemove={list.canRemoveMembers}
 													member={p}
 													onRecordTouch={openTouch}
 													onRemove={() => confirmRemove(p.personId, p.name)}
@@ -1023,10 +1025,26 @@ export function ListWorkspace({
 					<Table narrow="cards">
 						<TableHeader>
 							<TableRow>
-								<TableHead className="w-[26%]">候选人</TableHead>
-								<TableHead>状态</TableHead>
+								{selectable && (
+									<TableHead className="w-10">
+										<Checkbox
+											aria-label="选择本页外部候选人"
+											checked={
+												picked.length > 0 && picked.length === candidates.length
+											}
+											indeterminate={
+												picked.length > 0 && picked.length < candidates.length
+											}
+											onChange={(checked) => select(checked ? candidates : [])}
+										/>
+									</TableHead>
+								)}
+								<TableHead className="w-[22%]">候选人</TableHead>
+								<TableHead>本清单阶段</TableHead>
+								<TableHead>求职意向</TableHead>
+								{hasExternalMembers && <TableHead>跟进人</TableHead>}
 								{hasExternalMembers && <TableHead>跟进进度</TableHead>}
-								<TableHead className="w-[30%]">个人备注</TableHead>
+								<TableHead className="w-[24%]">个人备注</TableHead>
 								<TableHead>加入日期</TableHead>
 								<TableHead />
 							</TableRow>
@@ -1035,15 +1053,44 @@ export function ListWorkspace({
 							{table.rows.map((p) => {
 								const isExternal = p.talentType === "外部候选人";
 								const role = dots(p.dept || p.recentCompany, p.title);
+								const effectiveStage = optimisticStages[p.personId] ?? p.stage;
+								const openTouch = () =>
+									setContact({
+										personId: p.personId,
+										name: p.name,
+										ownerId: p.ownerId,
+										ownerName: p.ownerName,
+										ownerProtected: p.ownerProtected,
+									});
 								return (
 									<TableRow
+										data-state={
+											picked.includes(p.personId) ? "selected" : undefined
+										}
 										key={p.personId}
 										onActivate={() => void router.navigate(link(p.personId))}
 									>
+										{selectable && (
+											<TableCell cellLabel="选择">
+												{isExternal && (
+													<Checkbox
+														aria-label={`选择${p.name}`}
+														checked={picked.includes(p.personId)}
+														onChange={(checked) =>
+															select(
+																checked
+																	? [...picked, p.personId]
+																	: picked.filter((id) => id !== p.personId),
+															)
+														}
+													/>
+												)}
+											</TableCell>
+										)}
 										<TableCell
 											cellLabel="候选人"
 											cellSlot="title"
-											className="min-w-44"
+											className="min-w-40"
 										>
 											<div className="flex flex-col gap-0.5">
 												<TextLink
@@ -1064,21 +1111,45 @@ export function ListWorkspace({
 												)}
 											</div>
 										</TableCell>
-										<TableCell cellLabel="状态" className="whitespace-nowrap">
+										<TableCell
+											cellLabel="本清单阶段"
+											className="whitespace-nowrap"
+										>
+											<QuickStagePopover
+												disabled={!canEditMembers}
+												onSelect={(next) => changeStage(p, next)}
+												stage={effectiveStage}
+											/>
+										</TableCell>
+										<TableCell
+											cellLabel="求职意向"
+											className="whitespace-nowrap"
+										>
 											<MemberStatus
-												intent={p.intent}
 												member={p}
-												onOpenFullTouch={() =>
-													setContact({
-														personId: p.personId,
-														name: p.name,
-													})
-												}
+												onOpenFullTouch={openTouch}
 												onSaved={refresh}
 												operate={operate}
 												today={currentDay}
 											/>
 										</TableCell>
+										{hasExternalMembers && (
+											<TableCell
+												cellLabel="跟进人"
+												className="whitespace-nowrap"
+											>
+												{operate && viewerId && isExternal && !p.ownerId ? (
+													<AssignOwner
+														name={p.name}
+														onAssigned={refresh}
+														personId={p.personId}
+														viewerId={viewerId}
+													/>
+												) : (
+													<OwnerBadge member={p} viewerId={viewerId} />
+												)}
+											</TableCell>
+										)}
 										{hasExternalMembers && (
 											<TableCell
 												cellLabel="跟进进度"
@@ -1095,25 +1166,40 @@ export function ListWorkspace({
 												)}
 											</TableCell>
 										)}
-										<TableCell cellLabel="个人备注">
-											<MemberNote
-												note={p.note}
-												save={async (note) => {
-													if (
-														await applyList({
-															action: "note",
-															list: list.id,
-															person: p.personId,
-															note,
-														})
-													) {
-														await refresh();
-														toast.success("已保存个人备注");
-														return true;
-													}
-													return false;
-												}}
-											/>
+										<TableCell
+											cellLabel="个人备注"
+											title={
+												p.updatedByName
+													? `最近修改阶段或备注 · ${p.updatedByName}`
+													: undefined
+											}
+										>
+											<div className="flex flex-col gap-0.5">
+												<MemberNote
+													disabled={!canEditMembers}
+													note={p.note}
+													save={async (note) => {
+														if (
+															await applyList({
+																action: "note",
+																list: list.id,
+																person: p.personId,
+																note,
+															})
+														) {
+															await refresh();
+															toast.success("已保存个人备注");
+															return true;
+														}
+														return false;
+													}}
+												/>
+												{p.updatedByName && (
+													<Text size="xs" type="tertiary">
+														由 {p.updatedByName} 更新
+													</Text>
+												)}
+											</div>
 										</TableCell>
 										<TableCell
 											cellLabel="加入日期"
@@ -1128,13 +1214,9 @@ export function ListWorkspace({
 										>
 											<div className="inline-flex flex-nowrap items-center justify-end gap-1">
 												<MemberActions
+													canRemove={list.canRemoveMembers}
 													member={p}
-													onRecordTouch={() =>
-														setContact({
-															personId: p.personId,
-															name: p.name,
-														})
-													}
+													onRecordTouch={openTouch}
 													onRemove={() => confirmRemove(p.personId, p.name)}
 													operate={operate}
 												/>
@@ -1163,6 +1245,38 @@ export function ListWorkspace({
 					)}
 				/>
 			)}
+			{picked.length > 0 && viewerId && (
+				<div className="pointer-events-none sticky bottom-6 z-stick flex justify-center">
+					<Toolbar
+						aria-label="已选择的外部候选人"
+						className="pointer-events-auto transition-[opacity,translate] duration-200 ease-out starting:translate-y-2 starting:opacity-0"
+					>
+						<Text aria-live="polite" className="me-2" weight="medium">
+							已选 <span className="tabular-nums">{picked.length}</span> 人
+						</Text>
+						<BulkAssign
+							assign={async (people, toUserId) => {
+								const result = await setPersonOwner({
+									data: { action: "assign", people, toUserId },
+								});
+								await refresh();
+								return result;
+							}}
+							loadAssignees={() =>
+								loadPoolAssignees({ data: { poolId: null } })
+							}
+							onAssigned={() => select([])}
+							people={picked}
+							viewerId={viewerId}
+						/>
+						<ToolbarSeparator />
+						<ToolbarButton
+							onClick={() => select([])}
+							render={<ActionIcon icon={XIcon} size="small" title="清空已选" />}
+						/>
+					</Toolbar>
+				</div>
+			)}
 			{sharedOverlays}
 		</AdminPage>
 	);
@@ -1170,9 +1284,11 @@ export function ListWorkspace({
 
 function MemberNote({
 	note,
+	disabled = false,
 	save,
 }: {
 	note: string;
+	disabled?: boolean;
 	save: (note: string) => Promise<boolean>;
 }) {
 	const [draft, setDraft] = useState<string | null>(null);
@@ -1189,6 +1305,20 @@ function MemberNote({
 		} finally {
 			setSaving(false);
 		}
+	}
+	if (disabled) {
+		return (
+			<span
+				className={
+					note
+						? "block min-w-0 truncate text-fg text-xs"
+						: "block min-w-0 truncate text-fg-tertiary text-xs"
+				}
+				title={note || undefined}
+			>
+				{note || "—"}
+			</span>
+		);
 	}
 	if (draft === null)
 		return (
@@ -1241,5 +1371,84 @@ function MemberNote({
 				}
 			}}
 		/>
+	);
+}
+
+/** 没有跟进人的外部候选人：维护者在行内直接认领或分配给同组织同事。 */
+function AssignOwner({
+	personId,
+	name,
+	viewerId,
+	onAssigned,
+}: {
+	personId: string;
+	name: string;
+	viewerId: string;
+	onAssigned: () => Promise<void>;
+}) {
+	const [open, setOpen] = useState(false);
+	const [busy, setBusy] = useState(false);
+	async function assign(toUserId: string, done: string) {
+		setBusy(true);
+		try {
+			const { updated } = await setPersonOwner({
+				data: { action: "assign", people: [personId], toUserId },
+			});
+			if (!updated) throw new Error("对方看不到这位候选人，或已有同事在跟进");
+			setOpen(false);
+			toast.success(done);
+			await onAssigned();
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "跟进人未更新");
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<Popover
+			className="w-56 p-2.5"
+			content={
+				open && (
+					<fieldset
+						className="m-0 flex flex-col gap-1.5 border-0 p-0"
+						onClick={(e) => e.stopPropagation()}
+						onKeyDown={(e) => e.stopPropagation()}
+					>
+						<Button
+							disabled={busy}
+							onClick={() => assign(viewerId, `已由你负责跟进${name}`)}
+							size="small"
+							type="text"
+						>
+							由我负责
+						</Button>
+						<Divider />
+						<Text size="xs" type="tertiary">
+							分配给同事
+						</Text>
+						<AssigneeChoices
+							disabled={busy}
+							exclude={viewerId}
+							load={() => loadOwnerCandidates({ data: { personId } })}
+							onSelect={(c) => assign(c.id, `已分配给 ${c.name}`)}
+						/>
+					</fieldset>
+				)
+			}
+			onOpenChange={setOpen}
+			open={open}
+			placement="bottomLeft"
+			trigger="click"
+		>
+			<button
+				aria-label={`为${name}分配跟进人`}
+				className="focus-ring inline-flex cursor-pointer items-center rounded-xs border-0 bg-transparent p-0 text-fg-tertiary text-xs transition-colors hover:text-fg"
+				onClick={(e) => e.stopPropagation()}
+				title="点击认领或分配跟进人"
+				type="button"
+			>
+				未分配 · 分配
+			</button>
+		</Popover>
 	);
 }

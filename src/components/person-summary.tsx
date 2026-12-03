@@ -2,12 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { EyeIcon, PlusIcon } from "lucide-react";
 import { dots, localDate } from "#/lib/format";
 import { overseasValue } from "#/search/dimensions";
-import type { PersonDetail } from "#/search/result";
+import type { PersonDetail, PersonOwnerSummary } from "#/search/result";
 import type { ResumeSource } from "#/server/resume-files";
 import type { PersonListData } from "#/server/sourcing-lists";
 import { AddToPool } from "./add-to-pool";
 import { PersonContacts } from "./person-contacts";
 import { PersonListMatches } from "./person-lists";
+import { PersonOwner } from "./person-owner";
 import { touchIntentColor } from "./person-touches";
 import { usePoolPermissions } from "./pool-permissions";
 import { resumeUrl } from "./resume-sources";
@@ -37,6 +38,7 @@ export function PersonIdentity({ person }: { person: PersonDetail["person"] }) {
 /** 人员名片：compact 供抽屉和搜索右栏使用，hero 供独立档案页顶部使用。 */
 export function PersonSummary({
 	person,
+	owner,
 	sources,
 	lists,
 	currentTurnIds,
@@ -44,6 +46,7 @@ export function PersonSummary({
 	resumePreview = "link",
 }: {
 	person: PersonDetail["person"];
+	owner?: PersonOwnerSummary;
 	sources: ResumeSource[];
 	lists?: PersonListData;
 	currentTurnIds?: readonly string[];
@@ -54,12 +57,15 @@ export function PersonSummary({
 	const { operate } = usePoolPermissions();
 	const external = person.talentType === "外部候选人";
 	const latest = sources.find((s) => s.latest) ?? sources[0];
+	const latestFile =
+		sources.find((s) => s.has_file && s.latest) ??
+		sources.find((s) => s.has_file);
 	const hasContacts = Boolean(
 		latest && Object.values(latest.contacts).some(Boolean),
 	);
 	const poolIdByName = new Map(sources.map((s) => [s.pool, s.pool_id]));
 	const previewResume =
-		latest &&
+		latestFile &&
 		resumePreview !== "hidden" &&
 		(typeof resumePreview === "function" ? (
 			<Button
@@ -78,7 +84,7 @@ export function PersonSummary({
 				icon={<Icon icon={EyeIcon} size={14} />}
 				outdent="end"
 				render={
-					<a href={resumeUrl(latest.id)} rel="noreferrer" target="_blank" />
+					<a href={resumeUrl(latestFile.id)} rel="noreferrer" target="_blank" />
 				}
 				size="small"
 				type="text"
@@ -90,7 +96,13 @@ export function PersonSummary({
 	const education = dots(
 		person.educationLevel,
 		person.school,
+		person.major,
+		person.graduationYear ? `${person.graduationYear}届` : "",
 		person.schoolTier,
+	);
+	const educationLine = dots(
+		education,
+		person.overseasEducated ? "海外学历" : "",
 	);
 	const role = external
 		? dots(person.recentTitle, person.recentCompany)
@@ -129,11 +141,16 @@ export function PersonSummary({
 							<Tag size="small" variant="filled">
 								{person.empId ?? person.talentType}
 							</Tag>
+							{external && person.recruitment && (
+								<Tag size="small" variant="filled">
+									{person.recruitment}
+								</Tag>
+							)}
 						</div>
 						<p className="text-fg-secondary text-sm">
 							{role || "暂无岗位信息"}
-							{external && education && (
-								<span className="text-fg-tertiary"> · {education}</span>
+							{external && educationLine && (
+								<span className="text-fg-tertiary"> · {educationLine}</span>
 							)}
 						</p>
 					</div>
@@ -147,17 +164,24 @@ export function PersonSummary({
 							<span className="text-fg-tertiary">暂无岗位信息</span>
 						)}
 						{external ? (
-							<Tag size="small" variant="filled">
-								{person.talentType}
-							</Tag>
+							<>
+								<Tag size="small" variant="filled">
+									{person.talentType}
+								</Tag>
+								{person.recruitment && (
+									<Tag size="small" variant="filled">
+										{person.recruitment}
+									</Tag>
+								)}
+							</>
 						) : (
 							person.curDept && (
 								<span className="text-fg-secondary">{person.curDept}</span>
 							)
 						)}
 					</div>
-					{external && education && (
-						<p className="text-fg-secondary text-xs">{education}</p>
+					{external && educationLine && (
+						<p className="text-fg-secondary text-xs">{educationLine}</p>
 					)}
 				</div>
 			)}
@@ -219,6 +243,13 @@ export function PersonSummary({
 								<PersonContacts contacts={latest.contacts} />
 								{previewResume}
 							</div>
+						)}
+						{owner && (
+							<PersonOwner
+								key={person.personId}
+								owner={owner}
+								personId={person.personId}
+							/>
 						)}
 					</Block>
 					{(person.pools.length > 0 || operate) && (

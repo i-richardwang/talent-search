@@ -8,11 +8,12 @@ import { Columns2Icon, PlusIcon, RotateCwIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { PersonActions } from "#/components/person-actions";
 import { PersonCareer } from "#/components/person-career";
+import { PersonInterviews } from "#/components/person-interviews";
 import { PersonLists } from "#/components/person-lists";
 import { PersonSummary } from "#/components/person-summary";
 import { PersonTouches, type TouchEditor } from "#/components/person-touches";
 import { usePoolPermissions } from "#/components/pool-permissions";
-import { ResumeSources } from "#/components/resume-sources";
+import { ResumeSources, sourceTab } from "#/components/resume-sources";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Breadcrumb } from "#/components/ui/breadcrumb";
@@ -40,24 +41,48 @@ function PersonProfileRoute() {
 	return <PersonProfile key={profile.person.personId} {...profile} />;
 }
 
+type PersonProfileProps = NonNullable<Awaited<ReturnType<typeof dataPerson>>>;
 export function PersonProfile({
 	person,
+	owner,
+	educations,
+	interviews,
 	segments,
 	sources,
 	touches,
 	lists,
-}: NonNullable<Awaited<ReturnType<typeof dataPerson>>>) {
+}: PersonProfileProps) {
 	const router = useRouter();
 	const { operate } = usePoolPermissions();
-	const [tab, setTab] = useState<"career" | "sources">("career");
-	const [split, setSplit] = useState(false);
+	const [pane, setPane] = useState<
+		"career" | "interviews" | "sources" | "split"
+	>("career");
 	const [editor, setEditor] = useState<TouchEditor>(null);
 	const touchHeading = useRef<HTMLHeadingElement>(null);
 	const external = person.talentType === "外部候选人";
 	const canRecord = external && operate;
 	const showSources = external || sources.length > 0;
+	const showInterviews = interviews.length > 0;
+	const showTabs = showSources || showInterviews;
+	const { label: sourcesTabLabel, hasFiles: hasResumeFiles } =
+		sourceTab(sources);
 	const showTouches = external || touches.length > 0;
-	const isSplit = showSources && split;
+	const isSplit = hasResumeFiles && pane === "split";
+	const tab =
+		(pane === "interviews" && showInterviews) ||
+		(pane === "sources" && showSources)
+			? pane
+			: "career";
+	const career = (
+		<PersonCareer
+			educations={educations}
+			hireDate={person.hireDate}
+			segments={segments}
+		/>
+	);
+	const originals = (
+		<ResumeSources embedPreview items={sources} personId={person.personId} />
+	);
 
 	function record() {
 		setEditor((current) => current ?? "new");
@@ -90,6 +115,7 @@ export function PersonProfile({
 				title={null}
 				right={
 					<PersonActions
+						owner={owner}
 						person={person}
 						sources={sources}
 						onRecordTouch={record}
@@ -110,14 +136,15 @@ export function PersonProfile({
 					<div className="flex min-w-0 flex-col gap-5">
 						<div className="border-border-secondary border-b pb-5">
 							<PersonSummary
+								owner={owner}
 								person={person}
 								resumePreview={
-									showSources && !isSplit && tab === "career"
+									hasResumeFiles && !isSplit && tab === "career"
 										? () => {
 												if (window.matchMedia("(min-width: 80rem)").matches) {
-													setSplit(true);
+													setPane("split");
 												} else {
-													setTab("sources");
+													setPane("sources");
 												}
 											}
 										: "hidden"
@@ -128,57 +155,61 @@ export function PersonProfile({
 						</div>
 
 						<div className="flex min-w-0 flex-col gap-4">
-							{showSources && (
+							{showTabs && (
 								<Tabs
 									activeKey={tab}
 									extra={
-										<Button
-											className="hidden xl:inline-flex"
-											icon={Columns2Icon}
-											onClick={() => setSplit((current) => !current)}
-											size="small"
-											type={isSplit ? "fill" : "text"}
-										>
-											{isSplit ? "退出对照" : "履历与原件对照"}
-										</Button>
+										hasResumeFiles ? (
+											<Button
+												className="hidden xl:inline-flex"
+												icon={Columns2Icon}
+												onClick={() => setPane(isSplit ? "career" : "split")}
+												size="small"
+												type={isSplit ? "fill" : "text"}
+											>
+												{isSplit ? "退出对照" : "履历与原件对照"}
+											</Button>
+										) : undefined
 									}
 									items={[
 										{ key: "career", label: "履历" },
-										{
-											key: "sources",
-											label: sources.length
-												? `简历原件 · ${sources.length}`
-												: "简历原件",
-										},
+										...(showInterviews
+											? [
+													{
+														key: "interviews",
+														label: `面试记录 · ${interviews.length}`,
+													},
+												]
+											: []),
+										...(showSources
+											? [
+													{
+														key: "sources",
+														label: sourcesTabLabel,
+													},
+												]
+											: []),
 									]}
 									onChange={(next) => {
-										setSplit(false);
-										setTab(next === "sources" ? "sources" : "career");
+										setPane(
+											next === "sources" || next === "interviews"
+												? next
+												: "career",
+										);
 									}}
 								/>
 							)}
 							{isSplit ? (
 								<div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
-									<PersonCareer
-										hireDate={person.hireDate}
-										segments={segments}
-									/>
-									<div className="xl:sticky xl:top-6">
-										<ResumeSources
-											embedPreview
-											items={sources}
-											personId={person.personId}
-										/>
-									</div>
+									{career}
+									<div className="xl:sticky xl:top-6">{originals}</div>
 								</div>
-							) : showSources && tab === "sources" ? (
-								<ResumeSources
-									embedPreview
-									items={sources}
-									personId={person.personId}
-								/>
+							) : tab === "interviews" ? (
+								<PersonInterviews items={interviews} />
+							) : tab === "sources" ? (
+								originals
 							) : (
-								<PersonCareer hireDate={person.hireDate} segments={segments} />
+								career
 							)}
 						</div>
 					</div>
@@ -230,6 +261,7 @@ export function PersonProfile({
 								</div>
 								<PersonTouches
 									flat
+									owner={owner}
 									person={person}
 									items={touches}
 									editor={canRecord ? editor : null}

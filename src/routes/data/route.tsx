@@ -4,6 +4,7 @@ import {
 	useLoaderData,
 	useParams,
 } from "@tanstack/react-router";
+import { DataCoverage } from "#/components/data-coverage";
 import { dataList } from "#/server/functions";
 import {
 	AdminPage,
@@ -20,13 +21,13 @@ import { PeopleTable } from "./-components/people-table";
 export const Route = createFileRoute("/data")({
 	validateSearch: listSearchParams,
 	loaderDeps: ({ search }) => ({ page: search.page, q: search.q }),
-	loader: ({ deps }) => dataList({ data: { page: deps.page, q: deps.q } }),
+	loader: ({ deps }) => dataList({ data: deps }),
 	head: () => ({ meta: [{ title: "人员总库 · 人才搜索" }] }),
 	component: Data,
 });
 
 function Data() {
-	const list = Route.useLoaderData();
+	const { list, overview } = Route.useLoaderData();
 	const { user } = useLoaderData({ from: "__root__" });
 	const { q } = Route.useSearch();
 	// 开着的是哪一个人。它是子路由的参数，所以宽松地取——没开详情时就是 undefined。
@@ -36,6 +37,7 @@ function Data() {
 
 	return (
 		<AdminPage title="人员总库">
+			<DataCoverage overview={overview} />
 			<PeopleTable
 				admin={Boolean(user?.admin)}
 				list={list}

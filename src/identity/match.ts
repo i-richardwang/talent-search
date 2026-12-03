@@ -129,9 +129,9 @@ export async function exactPersonId(
 	await c.query("alter table proposed_work drop column id");
 	const work = periods(r, day);
 	await c.query(
-		`insert into proposed_work(person_id,kind,company,title,description,start_date,end_date,months)
-			select id,'external',w.company,w.title,w.description,w."startDate",w."endDate",w.months
-			from unnest($1::text[]) id cross join jsonb_to_recordset($2) w(company text,title text,description text,"startDate" date,"endDate" date,months int)`,
+		`insert into proposed_work(person_id,kind,experience_type,company,title,description,start_date,end_date,months)
+			select id,'external',w."experienceType",w.company,w.title,w.description,w."startDate",w."endDate",w.months
+			from unnest($1::text[]) id cross join jsonb_to_recordset($2) w("experienceType" text,company text,title text,description text,"startDate" date,"endDate" date,months int)`,
 		[compare.map((m) => m.personId), JSON.stringify(work)],
 	);
 	const proposed = await c.query<{ person_id: string; keys: string[] }>(

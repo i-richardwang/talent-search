@@ -1,8 +1,15 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { PencilLineIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import type { ListMutation } from "#/lib/sourcing-list";
-import { loadChoices, loadLists, saveList } from "#/server/list-functions";
+import type { ListMutation, ListVisibility } from "#/lib/sourcing-list";
+import { useOrganizationDirectory } from "#/routes/-lib/organization-directory";
+import {
+	loadChoices,
+	loadListOrganizations,
+	loadLists,
+	saveList,
+} from "#/server/list-functions";
+import { OrgPicker } from "./org-picker";
 import { ActionIcon } from "./ui/action-icon";
 import { Button, type ButtonProps } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -13,6 +20,7 @@ import { Modal, ModalBody, ModalFooter } from "./ui/modal";
 import { Popover } from "./ui/popover";
 import { Radio, RadioGroup } from "./ui/radio";
 import { ScrollArea } from "./ui/scroll-area";
+import { Segmented } from "./ui/segmented";
 import { TextLink } from "./ui/text-link";
 import { toast } from "./ui/toast";
 
@@ -103,17 +111,27 @@ export function ListEditor({
 	const [name, setName] = useState("");
 	const [brief, setBrief] = useState("");
 	const [root, setRoot] = useState("");
+	const [visibility, setVisibility] = useState<ListVisibility>("private");
+	const [orgPath, setOrgPath] = useState("");
 	const [saving, setSaving] = useState(false);
+	const organizations = useOrganizationDirectory(
+		() => loadListOrganizations(),
+		false,
+	);
 
 	async function openEditor() {
 		try {
 			const recent = await loadChoices();
 			if (list?.root && !recent.some((x) => x.id === list.root))
 				recent.unshift({ id: list.root, title: list.title });
+			const nextVisibility: ListVisibility = list?.visibility ?? "private";
 			setChoices(recent);
 			setName(list?.name ?? "");
 			setBrief(list?.brief ?? "");
 			setRoot(list?.root ?? "");
+			setVisibility(nextVisibility);
+			setOrgPath(list?.orgPath ?? "");
+			if (nextVisibility === "org") organizations.request();
 		} catch {
 			toast.error("未能载入最近搜索");
 			onOpenChange?.(false);
@@ -167,6 +185,36 @@ export function ListEditor({
 							onChange={(e) => setBrief(e.target.value)}
 						/>
 					</Form.Field>
+					<Form.Field
+						desc="默认仅自己可见；组织共享后，该部门及持有上级范围的同事可查看并协同推进阶段与备注"
+						label="可见范围"
+					>
+						<Segmented
+							aria-label="可见范围"
+							block
+							disabled={saving}
+							onChange={(next) => {
+								if (next === "org") organizations.request();
+								setVisibility(next);
+							}}
+							options={[
+								{ value: "private", label: "仅自己可见" },
+								{ value: "org", label: "组织共享" },
+							]}
+							value={visibility}
+						/>
+					</Form.Field>
+					{visibility === "org" && (
+						<Form.Field label="共享组织">
+							<OrgPicker
+								disabled={saving}
+								{...organizations.picker}
+								onChange={(paths) => setOrgPath(paths[0] ?? "")}
+								single
+								value={orgPath ? [orgPath] : []}
+							/>
+						</Form.Field>
+					)}
 					<fieldset className="min-w-0">
 						<legend className="mb-2 text-sm font-medium">
 							关联搜索（最近 20 次）
@@ -185,11 +233,15 @@ export function ListEditor({
 					</Button>
 					<Button
 						type="primary"
-						disabled={!name.trim()}
+						disabled={!name.trim() || (visibility === "org" && !orgPath)}
 						loading={saving}
 						onClick={async () => {
 							setSaving(true);
 							try {
+								const share = {
+									visibility,
+									orgPath: visibility === "org" ? orgPath : null,
+								};
 								const result = await applyList(
 									list
 										? {
@@ -198,6 +250,7 @@ export function ListEditor({
 												name,
 												brief,
 												root: root || null,
+												...share,
 											}
 										: {
 												action: "create",
@@ -205,6 +258,7 @@ export function ListEditor({
 												brief,
 												root: root || null,
 												people: [],
+												...share,
 											},
 								);
 								if (result) {
@@ -250,7 +304,9 @@ export function CollectToList({
 		if (opening) return;
 		setOpening(true);
 		try {
-			const lists = (await loadLists()).filter((l) => l.status === "active");
+			const lists = (await loadLists()).filter(
+				(l) => l.canEditMembers && (people.length > 0 || l.isOwner),
+			);
 			setOptions(lists);
 			const linked =
 				people.length === 0 ? lists.find((l) => l.root === root) : undefined;
@@ -296,6 +352,7 @@ export function CollectToList({
 								id: l.id,
 								title:
 									l.name +
+									(l.visibility === "org" ? " · 组织共享" : "") +
 									(!people.length && l.root === root
 										? " · 已关联当前搜索"
 										: ""),

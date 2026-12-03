@@ -23,6 +23,8 @@ import { TermTable } from "#/routes/terms/-components/term-table";
 const ROOT = resolve(import.meta.dirname, "..");
 
 const NOOP_POOL_ACTIONS: PoolActions = {
+	loadAssignees: async () => [],
+	assignOwners: async (people) => ({ updated: people.length, skipped: 0 }),
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
@@ -51,7 +53,7 @@ const POOLS = [
 	},
 ];
 
-const COUNTS = { totalMembers: 1, dueFollow: 1, pendingImports: 2 };
+const COUNTS = { totalMembers: 1, pendingImports: 2 };
 
 async function renderAt(
 	path: string,
@@ -73,7 +75,11 @@ async function renderAt(
 	await router.load();
 	return renderToStaticMarkup(
 		<PoolPermissions
-			value={{ operate: user.poolAccess === "operate", assist: false }}
+			value={{
+				operate: user.poolAccess === "operate",
+				assist: false,
+				viewerId: "test-viewer",
+			}}
 		>
 			<RouterProvider router={router} />
 		</PoolPermissions>,
@@ -130,7 +136,8 @@ describe("isListPending", () => {
 
 describe("PoolBoard 等待态渲染", () => {
 	const emptyBoard = {
-		counts: { totalMembers: 0, dueFollow: 0, pendingImports: 0 },
+		owners: [],
+		counts: { totalMembers: 0, pendingImports: 0 },
 		pools: POOLS,
 		q: "",
 		selected: "external",
@@ -141,6 +148,7 @@ describe("PoolBoard 等待态渲染", () => {
 	};
 
 	const populatedBoard = {
+		owners: [],
 		counts: COUNTS,
 		pools: POOLS,
 		q: "",
@@ -154,6 +162,9 @@ describe("PoolBoard 等待态渲染", () => {
 						name: "林示例",
 						company: "示例科技",
 						title: "工程师",
+						ownerId: null,
+						ownerName: "",
+						ownerProtected: false,
 						lastTouchedAt: "2026-11-18",
 						talentType: "外部候选人",
 						touchIntent: "开放可聊",
@@ -188,16 +199,18 @@ describe("PoolBoard 等待态渲染", () => {
 			/登记联系|上传简历|导入与确认|待我跟进|管理人才池|我跟进的/,
 		);
 	});
-	test("全池待跟进视图显示范围、勾选与上传", async () => {
+	test("全池按「我负责的、今日及逾期」筛选仍是全部候选人视图，显示勾选与上传", async () => {
 		const html = await renderAt("/pools", () => (
 			<PoolBoard
 				actions={NOOP_POOL_ACTIONS}
 				board={{ ...populatedBoard, selected: null }}
-				target={poolSearch({ all: true, mine: true, follow: "due" })}
+				target={poolSearch({ all: true, owner: "mine", follow: "due" })}
 			/>
 		));
+		assert.doesNotMatch(html, /待我跟进|池内跟进概览|活跃意向/);
 		for (const label of [
-			"待我跟进",
+			"全部外部候选人",
+			"今日及逾期",
 			"选择林示例",
 			"上传简历",
 			"跟进进度",
@@ -233,7 +246,7 @@ describe("PoolBoard 等待态渲染", () => {
 	test("只读账号打开作业旧链接时回到原池候选人视图", () => {
 		for (const restricted of [
 			{ tab: "imports" },
-			{ mine: true },
+			{ owner: "mine" },
 			{ pendingOnly: true },
 		]) {
 			const clean = readOnlyPoolRedirect(
@@ -249,14 +262,14 @@ describe("PoolBoard 等待态渲染", () => {
 	test("池筛选的地址只接受支持的值，保留合法的待办条件", () => {
 		const search = poolSearch({
 			all: true,
-			mine: true,
+			owner: "mine",
 			pendingOnly: true,
 			follow: "due",
 			intent: "任意",
 			sort: "bogus",
 		});
 		assert.equal(search.all, true);
-		assert.equal(search.mine, true);
+		assert.equal(search.owner, "mine");
 		assert.equal(search.pendingOnly, true);
 		assert.equal(search.follow, "due");
 		assert.equal(search.intent, undefined);
@@ -368,6 +381,7 @@ describe("PoolBoard 等待态渲染", () => {
 		);
 
 		const importsBoard = {
+			owners: [],
 			counts: COUNTS,
 			pools: POOLS,
 			q: "",

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountsRouteRouteImport } from './routes/accounts/route'
 import { Route as AuditRouteRouteImport } from './routes/audit/route'
 import { Route as DataRouteRouteImport } from './routes/data/route'
+import { Route as FollowUpsRouteRouteImport } from './routes/follow-ups/route'
 import { Route as LoginRouteRouteImport } from './routes/login/route'
 import { Route as PoolsRouteRouteImport } from './routes/pools/route'
 import { Route as TasksRouteRouteImport } from './routes/tasks/route'
@@ -21,6 +22,7 @@ import { Route as ApiDeriveRouteImport } from './routes/api/derive'
 import { Route as ApiReviewRouteImport } from './routes/api/review'
 import { Route as AuditEventIdRouteImport } from './routes/audit/$eventId'
 import { Route as DataPersonIdRouteImport } from './routes/data/$personId'
+import { Route as FollowUpsPersonIdRouteImport } from './routes/follow-ups/$personId'
 import { Route as ListsIndexRouteImport } from './routes/lists/index'
 import { Route as ListsListIdRouteRouteImport } from './routes/lists/$listId/route'
 import { Route as PPersonIdRouteImport } from './routes/p/$personId'
@@ -54,6 +56,11 @@ const AuditRouteRoute = AuditRouteRouteImport.update({
 const DataRouteRoute = DataRouteRouteImport.update({
   id: '/data',
   path: '/data',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FollowUpsRouteRoute = FollowUpsRouteRouteImport.update({
+  id: '/follow-ups',
+  path: '/follow-ups',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRouteRoute = LoginRouteRouteImport.update({
@@ -95,6 +102,11 @@ const DataPersonIdRoute = DataPersonIdRouteImport.update({
   id: '/$personId',
   path: '/$personId',
   getParentRoute: () => DataRouteRoute,
+} as any)
+const FollowUpsPersonIdRoute = FollowUpsPersonIdRouteImport.update({
+  id: '/$personId',
+  path: '/$personId',
+  getParentRoute: () => FollowUpsRouteRoute,
 } as any)
 const ListsIndexRoute = ListsIndexRouteImport.update({
   id: '/lists/',
@@ -172,6 +184,7 @@ export interface FileRoutesByFullPath {
   '/accounts': typeof AccountsRouteRoute
   '/audit': typeof AuditRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
+  '/follow-ups': typeof FollowUpsRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
   '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
@@ -182,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/follow-ups/$personId': typeof FollowUpsPersonIdRoute
   '/p/$personId': typeof PPersonIdRoute
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
@@ -200,6 +214,7 @@ export interface FileRoutesByTo {
   '/accounts': typeof AccountsRouteRoute
   '/audit': typeof AuditRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
+  '/follow-ups': typeof FollowUpsRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
   '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
@@ -210,6 +225,7 @@ export interface FileRoutesByTo {
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/follow-ups/$personId': typeof FollowUpsPersonIdRoute
   '/p/$personId': typeof PPersonIdRoute
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
@@ -229,6 +245,7 @@ export interface FileRoutesById {
   '/accounts': typeof AccountsRouteRoute
   '/audit': typeof AuditRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
+  '/follow-ups': typeof FollowUpsRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
   '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
@@ -239,6 +256,7 @@ export interface FileRoutesById {
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
   '/data/$personId': typeof DataPersonIdRoute
+  '/follow-ups/$personId': typeof FollowUpsPersonIdRoute
   '/p/$personId': typeof PPersonIdRoute
   '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
@@ -259,6 +277,7 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/audit'
     | '/data'
+    | '/follow-ups'
     | '/login'
     | '/pools'
     | '/tasks'
@@ -269,6 +288,7 @@ export interface FileRouteTypes {
     | '/api/review'
     | '/audit/$eventId'
     | '/data/$personId'
+    | '/follow-ups/$personId'
     | '/p/$personId'
     | '/pools/$personId'
     | '/tasks/$runId'
@@ -287,6 +307,7 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/audit'
     | '/data'
+    | '/follow-ups'
     | '/login'
     | '/pools'
     | '/tasks'
@@ -297,6 +318,7 @@ export interface FileRouteTypes {
     | '/api/review'
     | '/audit/$eventId'
     | '/data/$personId'
+    | '/follow-ups/$personId'
     | '/p/$personId'
     | '/pools/$personId'
     | '/tasks/$runId'
@@ -315,6 +337,7 @@ export interface FileRouteTypes {
     | '/accounts'
     | '/audit'
     | '/data'
+    | '/follow-ups'
     | '/login'
     | '/pools'
     | '/tasks'
@@ -325,6 +348,7 @@ export interface FileRouteTypes {
     | '/api/review'
     | '/audit/$eventId'
     | '/data/$personId'
+    | '/follow-ups/$personId'
     | '/p/$personId'
     | '/pools/$personId'
     | '/tasks/$runId'
@@ -344,6 +368,7 @@ export interface RootRouteChildren {
   AccountsRouteRoute: typeof AccountsRouteRoute
   AuditRouteRoute: typeof AuditRouteRouteWithChildren
   DataRouteRoute: typeof DataRouteRouteWithChildren
+  FollowUpsRouteRoute: typeof FollowUpsRouteRouteWithChildren
   LoginRouteRoute: typeof LoginRouteRoute
   PoolsRouteRoute: typeof PoolsRouteRouteWithChildren
   TasksRouteRoute: typeof TasksRouteRouteWithChildren
@@ -389,6 +414,13 @@ declare module '@tanstack/react-router' {
       path: '/data'
       fullPath: '/data'
       preLoaderRoute: typeof DataRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/follow-ups': {
+      id: '/follow-ups'
+      path: '/follow-ups'
+      fullPath: '/follow-ups'
+      preLoaderRoute: typeof FollowUpsRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -446,6 +478,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/data/$personId'
       preLoaderRoute: typeof DataPersonIdRouteImport
       parentRoute: typeof DataRouteRoute
+    }
+    '/follow-ups/$personId': {
+      id: '/follow-ups/$personId'
+      path: '/$personId'
+      fullPath: '/follow-ups/$personId'
+      preLoaderRoute: typeof FollowUpsPersonIdRouteImport
+      parentRoute: typeof FollowUpsRouteRoute
     }
     '/lists/': {
       id: '/lists/'
@@ -572,6 +611,18 @@ const DataRouteRouteWithChildren = DataRouteRoute._addFileChildren(
   DataRouteRouteChildren,
 )
 
+interface FollowUpsRouteRouteChildren {
+  FollowUpsPersonIdRoute: typeof FollowUpsPersonIdRoute
+}
+
+const FollowUpsRouteRouteChildren: FollowUpsRouteRouteChildren = {
+  FollowUpsPersonIdRoute: FollowUpsPersonIdRoute,
+}
+
+const FollowUpsRouteRouteWithChildren = FollowUpsRouteRoute._addFileChildren(
+  FollowUpsRouteRouteChildren,
+)
+
 interface PoolsRouteRouteChildren {
   PoolsPersonIdRoute: typeof PoolsPersonIdRoute
 }
@@ -636,6 +687,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountsRouteRoute: AccountsRouteRoute,
   AuditRouteRoute: AuditRouteRouteWithChildren,
   DataRouteRoute: DataRouteRouteWithChildren,
+  FollowUpsRouteRoute: FollowUpsRouteRouteWithChildren,
   LoginRouteRoute: LoginRouteRoute,
   PoolsRouteRoute: PoolsRouteRouteWithChildren,
   TasksRouteRoute: TasksRouteRouteWithChildren,

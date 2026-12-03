@@ -95,14 +95,18 @@ export async function lookupNames(
 	scope: Scope,
 	field: NameField,
 	names: string[],
+	byEducationStage = false,
 ): Promise<NameFinding[]> {
+	const schoolRelation = byEducationStage
+		? sql`${sql.identifier(catalogSchema())}.education`
+		: sql`person_card`;
 	const asked = [...new Set(names)];
 	return withCorpusSnapshot(scope, async (store) => {
 		const out: NameFinding[] = [];
 		for (const name of asked) {
 			const matched =
 				field === "school"
-					? sql`select p.school as name, p.person_id from person_card p
+					? sql`select p.school as name, p.person_id from ${schoolRelation} p
 						where ${anyLike([name], [sql`p.school`])}`
 					: sql`select ${PLACE_NAME[field]} as name, e.person_id from experience e
 						where not e.unemployed and ${placeLike(field, [name])}`;

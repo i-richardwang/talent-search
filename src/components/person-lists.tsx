@@ -1,6 +1,9 @@
 import { Link, useRouter } from "@tanstack/react-router";
+import { XIcon } from "lucide-react";
 import type { PersonListData } from "#/server/sourcing-lists";
+import { memberStageColor } from "./candidate-status";
 import { applyList } from "./sourcing-list-actions";
+import { ActionIcon } from "./ui/action-icon";
 import { Block } from "./ui/block";
 import { Button } from "./ui/button";
 import { confirmModal } from "./ui/modal";
@@ -25,36 +28,61 @@ export function PersonLists({
 	return (
 		<div className="flex min-w-0 flex-col gap-3">
 			{data?.members.length ? (
-				<div className="flex flex-wrap gap-2">
+				<div className="flex flex-col gap-1.5">
 					{data.members.map((m) => (
-						<Tag
+						<div
+							className="flex items-center justify-between gap-2 rounded-sm bg-fill-tertiary/60 px-2.5 py-1.5"
 							key={m.id}
-							size="small"
-							variant="filled"
-							closable
-							onClose={() =>
-								confirmModal({
-									title: `移出「${m.name}」？`,
-									content: "此人在该清单中的个人备注也会删除。",
-									okText: "移出",
-									onOk: async () => {
-										if (
-											await applyList({ action: "remove", list: m.id, person })
-										) {
-											if (m.id === currentListId) await onRemoveCurrent?.();
-											await router.invalidate();
-										}
-									},
-								})
-							}
 						>
-							<TextLink
-								className="break-all"
-								render={<Link to="/lists/$listId" params={{ listId: m.id }} />}
-							>
-								{m.name}
-							</TextLink>
-						</Tag>
+							<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+								<TextLink
+									className="break-all text-sm"
+									render={
+										<Link to="/lists/$listId" params={{ listId: m.id }} />
+									}
+								>
+									{m.name}
+								</TextLink>
+								<Tag
+									color={memberStageColor(m.stage)}
+									size="small"
+									variant="filled"
+								>
+									{m.stage}
+								</Tag>
+								{m.visibility === "org" && (
+									<Tag size="small" variant="filled">
+										共享
+									</Tag>
+								)}
+							</div>
+							{m.canRemove && (
+								<ActionIcon
+									icon={XIcon}
+									onClick={() =>
+										confirmModal({
+											title: `移出「${m.name}」？`,
+											content: "此人在该清单中的个人备注也会删除。",
+											okText: "移出",
+											onOk: async () => {
+												if (
+													await applyList({
+														action: "remove",
+														list: m.id,
+														person,
+													})
+												) {
+													if (m.id === currentListId) await onRemoveCurrent?.();
+													await router.invalidate();
+												}
+											},
+										})
+									}
+									size="small"
+									title={`移出「${m.name}」`}
+								/>
+							)}
+						</div>
 					))}
 				</div>
 			) : (

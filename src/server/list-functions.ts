@@ -1,13 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { listMutation, memberFilter } from "#/lib/sourcing-list";
+import { organizations } from "./accounts";
 import { authenticated } from "./auth-functions";
 import {
 	changeList,
 	homeLists,
 	listBoard,
 	listExportRows,
-	ownLists,
+	listLists,
 	searchChoices,
 } from "./sourcing-lists";
 
@@ -16,7 +17,7 @@ const board = memberFilter.extend({ list: z.uuid() });
 export const loadLists = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(day)
-	.handler(({ context, data }) => ownLists(context.viewer.id, data));
+	.handler(({ context, data }) => listLists(context.viewer.id, data));
 export const loadHomeLists = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(day)
@@ -45,3 +46,6 @@ export const exportMembers = createServerFn({ method: "POST" })
 	.handler(({ context, data }) =>
 		listExportRows(context.viewer.id, data.list, data),
 	);
+export const loadListOrganizations = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.handler(({ context }) => organizations(context.viewer.id));

@@ -320,12 +320,13 @@ const CATALOG = [
 				],
 			},
 			{
-				name: "PersonActions · PersonSummary · PersonSections · PersonTouches · ResumeSources",
+				name: "PersonActions · PersonSummary · PersonSections · PersonInterviews · PersonTouches · ResumeSources",
 				slug: "talent-pool",
 				source: [
 					"src/components/person-actions.tsx",
 					"src/components/person-summary.tsx",
 					"src/components/person-sections.tsx",
+					"src/components/person-interviews.tsx",
 					"src/components/person-touches.tsx",
 					"src/components/resume-sources.tsx",
 					"src/components/touch-fields.tsx",
@@ -378,6 +379,7 @@ const CATALOG = [
 				slug: "admin",
 				source: [
 					"src/routes/-components/admin-page.tsx",
+					"src/routes/follow-ups/-follow-ups-board.tsx",
 					"src/routes/pools/-pool-board.tsx",
 					"src/components/resume-upload.tsx",
 					"src/routes/pools/-pool-settings.tsx",

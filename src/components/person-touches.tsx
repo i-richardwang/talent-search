@@ -12,6 +12,7 @@ import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { type Touch, type TouchIntent, touchSchema } from "#/ingestion/touch";
 import { localDate } from "#/lib/format";
+import type { TouchTakeover } from "#/lib/talent-pool";
 import type { PersonDetail } from "#/search/result";
 import type { TouchEntry } from "#/server/person-touches";
 import {
@@ -19,8 +20,10 @@ import {
 	recordTouch,
 	reviseTouch,
 } from "#/server/talent-functions";
+import { OwnerNotice, type OwnerNoticeTarget } from "./person-owner";
 import { usePoolPermissions } from "./pool-permissions";
 import { emptyTouch, TouchFields } from "./touch-fields";
+import { Checkbox } from "./ui/checkbox";
 import { TextArea } from "./ui/input";
 import { Segmented } from "./ui/segmented";
 
@@ -43,6 +46,7 @@ export function touchIntentColor(intent?: string | null): TagColor | undefined {
 
 export function PersonTouches({
 	person,
+	owner,
 	items,
 	editor,
 	edit,
@@ -50,6 +54,7 @@ export function PersonTouches({
 	flat = false,
 }: {
 	person: PersonDetail["person"];
+	owner?: OwnerNoticeTarget;
 	items: TouchEntry[];
 	editor: TouchEditor;
 	edit: (next: TouchEditor) => void;
@@ -64,6 +69,7 @@ export function PersonTouches({
 			{adding && (
 				<Block className="mb-1" padding={16} variant="filled">
 					<NewPersonTouch
+						owner={owner}
 						personId={person.personId}
 						onClose={() => edit(null)}
 					/>
@@ -109,9 +115,11 @@ export function PersonTouches({
 
 export function NewPersonTouch({
 	personId,
+	owner,
 	onClose,
 }: {
 	personId: string;
+	owner?: OwnerNoticeTarget;
 	onClose: () => void;
 }) {
 	const router = useRouter();
@@ -121,8 +129,9 @@ export function NewPersonTouch({
 				draftTouch({ data: { person: personId, text, today } })
 			}
 			onCancel={onClose}
-			save={async (touch) => {
-				await recordTouch({ data: { person: personId, touch } });
+			owner={owner}
+			save={async (touch, takeover) => {
+				await recordTouch({ data: { person: personId, touch, takeover } });
 				onClose();
 				await router.invalidate();
 			}}
@@ -133,13 +142,16 @@ export function NewPersonTouch({
 export function TouchForm({
 	draft,
 	initial,
+	owner,
 	onCancel,
 	save,
 }: {
 	draft?: (text: string, today: string) => Promise<Touch>;
 	initial?: Touch;
+	owner?: OwnerNoticeTarget;
 	onCancel?: () => void;
-	save: (value: Touch) => Promise<void>;
+	/** 新建时归属他人的候选人带上接管的选择；编辑已有记录不涉及跟进人。 */
+	save: (value: Touch, takeover?: TouchTakeover) => Promise<void>;
 }) {
 	const [value, setValue] = useState<Touch>(
 		() =>
@@ -149,10 +161,33 @@ export function TouchForm({
 			},
 	);
 	const [busy, setBusy] = useState(false);
-	const { assist } = usePoolPermissions();
+	const { assist, viewerId } = usePoolPermissions();
 	const [memo, setMemo] = useState("");
 	const [mode, setMode] = useState<"memo" | "manual" | "confirm">("memo");
 	const draftFromMemo = assist && !initial ? draft : undefined;
+	const otherOwner =
+		!initial && owner?.id && owner.id !== viewerId ? owner : null;
+	// 保护期外默认接管，保护期内默认不接管：勾选即表示已与原跟进人沟通。
+	const [takeover, setTakeover] = useState(() =>
+		otherOwner ? !otherOwner.activeProtection : false,
+	);
+	const ownerNotice = otherOwner && (
+		<div className="flex w-full flex-col gap-2">
+			<OwnerNotice owner={otherOwner} viewerId={viewerId} />
+			<Checkbox
+				checked={takeover}
+				disabled={busy}
+				onChange={setTakeover}
+				size={14}
+			>
+				<Text size="xs" type="secondary">
+					{otherOwner.activeProtection
+						? `我已与 ${otherOwner.name} 沟通，同时接管为我负责`
+						: "同时接管为我负责（后续待跟进提醒将归属你）"}
+				</Text>
+			</Checkbox>
+		</div>
+	);
 
 	const modes = draftFromMemo && mode !== "confirm" && (
 		<Segmented
@@ -170,6 +205,7 @@ export function TouchForm({
 	if (draftFromMemo && mode === "memo")
 		return (
 			<div className="flex flex-col items-start gap-3">
+				{ownerNotice}
 				{modes}
 				<TextArea
 					className="w-full"
@@ -216,15 +252,27 @@ export function TouchForm({
 				if (busy || !contact.success) return;
 				setBusy(true);
 				try {
-					await save(contact.data);
+					await save(
+						contact.data,
+						otherOwner && takeover
+							? otherOwner.activeProtection
+								? "confirm"
+								: "direct"
+							: undefined,
+					);
 					toast.success("联系记录已保存");
-				} catch {
-					toast.error("联系记录未保存，请稍后重试");
+				} catch (error) {
+					toast.error(
+						error instanceof Error
+							? error.message
+							: "联系记录未保存，请稍后重试",
+					);
 				} finally {
 					setBusy(false);
 				}
 			}}
 		>
+			{ownerNotice}
 			{modes}
 			{draftFromMemo && mode === "confirm" && (
 				<div className="flex items-center justify-between gap-2">
