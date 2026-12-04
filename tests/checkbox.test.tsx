@@ -1,4 +1,3 @@
-/** 全选框的半选：选了一部分时画减号，全选时画对勾，都没选时不画图标。半选由复选框组算出，调用处不传。 */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,7 +15,6 @@ const render = (value: string[]) =>
 		</CheckboxGroup>,
 	);
 
-/** 全选框（第一个方框）那一段：从它的标签到下一个复选框的标签之前。 */
 const parentBox = (html: string) => {
 	const start = html.indexOf('aria-label="全选"');
 	const end = html.indexOf(`aria-label="${ALL[0]}"`);

@@ -1,7 +1,4 @@
-/* 叠在下拉菜单的弹层上。弹层圆角比项大一档，同心地包住项。 */
-
 .ui-choice-menu {
-	/* 项那一列 280–320px，再加两侧 4px 内边距和 1px 边 */
 	min-width: calc(280px + 2 * (var(--ui-menu-popup-padding) + 1px));
 	max-width: calc(320px + 2 * (var(--ui-menu-popup-padding) + 1px));
 	border: 1px solid var(--color-border-secondary);

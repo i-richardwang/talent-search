@@ -13,12 +13,6 @@ import {
 import { Icon } from "./icon";
 import { Text } from "./text";
 
-/*
- * 一行就是一条链接：`render` 传路由的 `<Link>`；只打开什么的一行传 `render={<button type="button" />}`。
- * `actions` 画在链接外、盖在行尾，于是链接里不嵌别的动作。这一行说的那件事还在进行时给
- * `loading`：图标的位置换成转着的圈，做完换回图标。
- */
-
 export function NavItem({
 	icon,
 	iconSize,
@@ -32,11 +26,9 @@ export function NavItem({
 	...props
 }: Omit<useRender.ComponentProps<"a">, "children"> & {
 	icon: LucideIcon;
-	/** `small` 给一长串同类的记录（最近搜索）；缺省给几个固定的入口。 */
 	iconSize?: "small";
 	loading?: boolean;
 	active?: boolean;
-	/** 始终可见的行尾辅助信息（如计数、状态徽章或快捷键），区别于悬停才出现的 `actions`。 */
 	extra?: ReactNode;
 	actions?: ReactNode;
 	children: ReactNode;
@@ -91,7 +83,6 @@ export function NavSection({
 	);
 }
 
-/** `value` 是展开着的那几组，由使用方记住。 */
 export function NavGroups({
 	value,
 	onValueChange,

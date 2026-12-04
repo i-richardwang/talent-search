@@ -17,9 +17,7 @@ import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 不给 justify 时从主轴起点排。 */
 type Justify = NonNullable<FlexboxProps["justify"]> | "flex-start";
-/** 不给 align 时交叉轴拉伸。 */
 type Align = NonNullable<FlexboxProps["align"]> | "stretch";
 
 const SKILLS = ["推荐系统", "Go", "Kubernetes", "数据治理", "用户增长"];

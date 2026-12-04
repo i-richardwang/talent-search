@@ -29,10 +29,6 @@ import { loadPoolAssignees, setPersonOwner } from "#/server/talent-functions";
 import type { ListBoard, ListMember } from "../-lib/list-board";
 import type { ListSearch } from "../-lib/list-search";
 
-/**
- * 清单名单的表格：人、阶段、下次跟进、跟进人、清单备注，行尾登记联系和「…」。清单里有
- * 外部候选人时才有跟进这几列和勾选，勾选后可以一起分配跟进人。
- */
 export function ListTable({
 	board,
 	search,
@@ -41,9 +37,7 @@ export function ListTable({
 }: {
 	board: ListBoard;
 	search: ListSearch;
-	/** 清单里有外部候选人。 */
 	external: boolean;
-	/** 打开登记联系；不给就是没有维护权限。 */
 	onContact?: (person: RosterPerson) => void;
 }) {
 	const router = useRouter();

@@ -20,7 +20,6 @@ import {
 import { ColorEditor } from "../color-editor";
 import type { Editing } from "./editing";
 
-/** 一个颜色的编辑器，改的是 `theme` 那一侧。 */
 function ThemeColorEditor({
 	editing: { draft, onEdit, onPreview, previewDraft },
 	theme,
@@ -46,7 +45,6 @@ function ThemeColorEditor({
 	);
 }
 
-/** 一行颜色：点开是这个颜色的编辑器，同时选中这个颜色。 */
 function ColorRow({
 	editing,
 	onSelectColor,
@@ -119,7 +117,6 @@ function ColorRow({
 	);
 }
 
-/** 右栏「颜色」一节：本页的颜色排在前面，其余收在「更多颜色」里。 */
 export function PageColors({
 	colors,
 	editing,
@@ -163,7 +160,6 @@ export function PageColors({
 	);
 }
 
-/** 颜色页的右栏：选中的那个颜色的编辑器；上面的选择框可以换成别的颜色。 */
 export function SelectedColor({
 	editing,
 	onSelectColor,

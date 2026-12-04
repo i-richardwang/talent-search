@@ -1,5 +1,3 @@
-/* 底色随指针即时变，不放过渡。 */
-
 .ui-nav-item-root {
 	position: relative;
 }
@@ -64,10 +62,7 @@
 	padding-inline-end: 6px;
 }
 
-/*
- * 行尾的动作平时透明也不接指针，免得点在看不见的按钮上。焦点只按 `:focus-visible` 判断：
- * 菜单关上时焦点回到开关上，按 `:focus-within` 算的话指针离开后动作还一直亮着。
- */
+/* 使用 :focus-visible 而非 :focus-within：菜单关闭后焦点回到触发按钮，若用 :focus-within 会导致移开指针后操作区残留显示。 */
 .ui-nav-item-actions {
 	pointer-events: none;
 	position: absolute;
@@ -104,7 +99,6 @@
 	}
 }
 
-/* 组名一行的悬停底由手风琴的行自己给。 */
 .ui-nav-groups {
 	gap: 8px;
 }
@@ -125,7 +119,7 @@
 .ui-nav-footer {
 	@apply max-h-1/2 shrink-0;
 
-	/* 限高相对于整栏，滚动视口占满分配给底区的高度。 */
+	/* 解除 viewport 的 max-height: inherit，使其填满外层 max-h-1/2 分配的高度。 */
 	> .ui-scroll-area-viewport {
 		max-height: none;
 	}

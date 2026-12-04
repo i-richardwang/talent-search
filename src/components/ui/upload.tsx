@@ -12,12 +12,6 @@ import { cn } from "#/lib/utils";
 import { ActionIcon } from "./action-icon";
 import { Icon } from "./icon";
 
-/*
- * 拖拽与点击上传区：虚线描边、淡底、拖入与悬停态反馈，以及带体积和移除动作的已选文件清单。
- * 选入时按 (name, size, lastModified) 去重，并按 accept 与 maxBytes 就地过滤并报告原因。
- * `UploadDropZone` 让一整块区域都能拖进文件，拖入时盖一层同样的拖入态。
- */
-
 function fileKey(file: File) {
 	return `${file.name}:${file.size}:${file.lastModified}`;
 }
@@ -50,7 +44,6 @@ interface UploadProps {
 	description?: ReactNode;
 	disabled?: boolean;
 	files?: readonly File[];
-	/** 单文件字节上限；超出时通过 `onReject` 报告，不加入列表。 */
 	maxBytes?: number;
 	multiple?: boolean;
 	onFiles: (files: File[]) => void;
@@ -185,10 +178,6 @@ export function Upload({
 	);
 }
 
-/**
- * 整块区域都能拖进文件：拖着文件进来时盖一层和上传区拖入态一样的面，写明松开会怎样。
- * 选哪些文件、传到哪里归调用处；`disabled` 时拖进来什么都不发生。
- */
 export function UploadDropZone({
 	children,
 	className,
@@ -198,14 +187,12 @@ export function UploadDropZone({
 	"aria-label": label,
 	...props
 }: Omit<ComponentProps<"section">, "onDrop" | "aria-label"> & {
-	/** 这一块是什么，读屏把它读成一个区域。 */
 	"aria-label": string;
 	disabled?: boolean;
 	onFiles: (files: File[]) => void;
-	/** 拖进来时盖住的那一面上写的话。 */
 	hint: ReactNode;
 }) {
-	// 拖过子元素时进出事件成对触发，数层数才知道是不是真的离开了
+	// 拖拽经过子元素会成对触发 dragenter/dragleave，需用计数判断是否真正离开区域。
 	const depth = useRef(0);
 	const [dragging, setDragging] = useState(false);
 	const carriesFiles = (event: DragEvent) =>

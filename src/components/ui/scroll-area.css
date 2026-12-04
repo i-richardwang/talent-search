@@ -1,7 +1,4 @@
-/*
- * 淡出用的两个自定义属性要注册，才能在滚动驱动的动画里连续插值。
- * 原生 CSS 的嵌套里不能写 `@keyframes`，关键帧都放在顶层。
- */
+/* 注册为 <length> 自定义属性，使其支持滚动驱动动画的连续插值。 */
 
 @property --ui-scroll-area-fade-top {
 	inherits: true;
@@ -54,7 +51,7 @@
 
 	@apply focus-ring;
 
-	/* 焦点环画在内侧：滚动视口总是铺满一块常常 `overflow: hidden` 的面，画在外侧就被裁掉。 */
+	/* 焦点环内缩，避免被外层容器的 overflow: hidden 裁切。 */
 	&:focus-visible {
 		outline-offset: -2px;
 	}
@@ -73,7 +70,6 @@
 		var(--scroll-area-overflow-y-end, 0px)
 	);
 
-	/* 用遮罩淡出内容本身，底下是背景图时也成立。 */
 	mask-image: linear-gradient(
 		to bottom,
 		transparent 0,
@@ -84,7 +80,6 @@
 	mask-repeat: no-repeat;
 	mask-size: 100% 100%;
 
-	/* 支持滚动驱动的动画时，淡出的深浅按离两端的距离走，滚到头不会跳变。 */
 	@supports (animation-timeline: scroll()) {
 		animation-name: ui-scroll-area-fade-top-in, ui-scroll-area-fade-bottom-out;
 		animation-duration: 1ms, 1ms;
@@ -112,7 +107,6 @@
 		opacity 150ms var(--ease-out),
 		width 150ms var(--ease-out);
 
-	/* 放宽指针感应区。 */
 	&::before {
 		content: "";
 		position: absolute;

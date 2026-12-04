@@ -1,11 +1,10 @@
-/** 嵌入端点没配：解析照常，整理不收集要判的词，已经判过的照常生效。 */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { answerChat, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
-// 端点配置在模块求值时读，得在加载服务端模块之前去掉
+// 服务端模块在加载期读取环境变量，须在动态 import 前清除
 delete process.env.EMBED_BASE_URL;
 
 const { derive } = await import("#/corpus/derive");

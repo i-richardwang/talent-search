@@ -6,10 +6,6 @@ import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import type { ListVisibility } from "#/lib/sourcing-list";
 
-/**
- * 首页和寻访清单页共用的清单卡片，一行定高：名字，组织共享的清单多一个「组织共享」。
- * 整张卡是通往清单的链接。
- */
 export function SourcingListCard({
 	list,
 }: {

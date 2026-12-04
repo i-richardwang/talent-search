@@ -282,11 +282,8 @@ export const personOwners: {
 	owner: "admin" | "hrbp_recruiter";
 	assignedDaysAgo?: number;
 }[] = [
-	// 周明远最近由 admin 跟进复试，处于 14 天活跃保护期内，演示同事防撞单提醒
 	{ person: "周明远", owner: "admin" },
-	// 梁景行为批量导入复捞人选，尚未登记联系，由 hrbp_recruiter 近期主动认领跟进
 	{ person: "梁景行", owner: "hrbp_recruiter" },
-	// 杜启明为 30 天前分配且无近期联系的历史跟进归属，演示超保护期中性展示与直接接管
 	{ person: "杜启明", owner: "admin", assignedDaysAgo: 30 },
 ];
 

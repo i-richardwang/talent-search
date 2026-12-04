@@ -9,11 +9,6 @@ import type { ReactNode } from "react";
 import { Icon } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
-/*
- * 管理页上的运行状态，任务台、导入与确认和技能词典读同一张表（`STATUS`）。两种画法：
- * `StatusBadge` 是点加一个词，`StatusIcon` 是圈形图标。点不单独出现，总跟着一个说结论的字；
- * 图标旁边总有那一行的标题。
- */
 export type StatusTone =
 	| "success"
 	| "running"
@@ -39,7 +34,6 @@ const STATUS: Record<
 	success: { color: "text-success", dot: "bg-success", icon: CircleCheckIcon },
 };
 
-/** 正在运行的转圈，点和图标两种画法共用；边长跟着字号走。 */
 function RunningRing() {
 	const ring = "color-mix(in srgb, currentColor 35%, transparent)";
 	return (
@@ -64,7 +58,6 @@ function RunningRing() {
 	);
 }
 
-/** 表格里和词条旁的状态：点（或转圈）加一个词。 */
 export function StatusBadge({
 	tone,
 	children,
@@ -87,7 +80,6 @@ export function StatusBadge({
 	);
 }
 
-/** 一次运行那一行开头的图标，跟着那一行的字号：组头说明那一行的字小一号，图标也小一号。 */
 export function StatusIcon({ tone }: { tone: StatusTone }) {
 	if (tone === "running") return <RunningRing />;
 	return (

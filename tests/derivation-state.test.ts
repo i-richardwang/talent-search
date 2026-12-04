@@ -1,4 +1,3 @@
-/** 解析完成状态与整份语料的判定标准，用真实事务和合成端点验证。 */
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";

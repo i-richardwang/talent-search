@@ -1,14 +1,3 @@
-/**
- * 职业轨迹条的几何。
- *
- * 这一份非测不可：带子上的每一个数都是算出来的百分比，算错了页面上只是
- * 「看起来有点怪」——不会有任何断言失败，tsc / biome / build 全绿，而少画一段
- * 经历和画错一段经历在视觉上几乎一样。真正容易出错的是重叠：外部经历与在职
- * 经历来自两张表，同一段时间各登记一条是常态，单轨绝对定位下后画的会把前
- * 一条整个盖住。所以分轨那一条单独测。
- *
- * 姓名、工号、公司名全是编的，和人才库无关。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -29,7 +18,6 @@ function styleOf(declarations: string): Record<string, string> {
 	);
 }
 
-/** 渲染出来的每个色块，按 DOM 顺序 */
 function blocks(html: string) {
 	return [...html.matchAll(/<button[^>]*style="([^"]*)"[^>]*>/g)].map((m) =>
 		styleOf(m[1] ?? ""),
@@ -42,7 +30,6 @@ function bandClasses(html: string) {
 	);
 }
 
-/** 入职竖线的样式：它是唯一一个 aria-hidden 且带 `bg-fg` 的元素 */
 function hireLine(html: string) {
 	const tag = [...html.matchAll(/<span aria-hidden="true"[^>]*>/g)]
 		.map((m) => m[0])
@@ -85,7 +72,6 @@ describe("重叠分轨", () => {
 			{ start: 5, end: 15 },
 			{ start: 20, end: 30 },
 		]);
-		// 第三段和前两段都不重叠，回到第一条轨
 		assert.deepEqual(lanes, [0, 1, 0]);
 	});
 
@@ -125,7 +111,6 @@ describe("带子的几何", () => {
 		);
 		const [a, b] = blocks(html);
 		assert.equal(a?.left, "0%");
-		// 两段各占一半：2016-01 到 2024-01 共 96 个月，每段 48 个月，减去段间的缝
 		assert.equal(a?.width, "calc(50% - 2px)");
 		assert.equal(b?.left, "50%");
 	});
@@ -137,7 +122,6 @@ describe("带子的几何", () => {
 		const [matched, missed] = blocks(html);
 		assert.equal(matched?.height, "10px");
 		assert.equal(missed?.height, "4px");
-		// 细条在轨内居中，不是贴着轨顶
 		assert.equal(missed?.top, "3px");
 	});
 
@@ -155,7 +139,6 @@ describe("带子的几何", () => {
 		const html = renderToStaticMarkup(
 			<CareerBar hireDate="2020-01-01" counted={new Set()} rows={rows} />,
 		);
-		// 2016-01 到 2024-01 共 96 个月，2020-01 在正中
 		assert.equal(hireLine(html)?.left, "50%");
 		assert.match(html, /入职 2020/);
 	});

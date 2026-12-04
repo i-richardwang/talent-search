@@ -7,7 +7,6 @@ import { DocPage } from "../../kit/page";
 import { px, useMeasured } from "../../kit/readings";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 合成的候选人名单，只用来撑出滚动。 */
 const PEOPLE = Array.from({ length: 16 }, (_, index) => ({
 	id: `Talent ${String(index + 1).padStart(4, "0")}`,
 	years: 3 + (index % 7),

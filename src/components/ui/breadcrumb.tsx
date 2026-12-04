@@ -6,7 +6,6 @@ import { Icon } from "#/components/ui/icon";
 type BreadcrumbItem = {
 	key: string;
 	label: ReactNode;
-	/** 上级的去处，传路由的 `<Link>`；不给时这一级只写名字。 */
 	render?: ReactElement;
 };
 
@@ -24,10 +23,6 @@ function BreadcrumbLink({
 	});
 }
 
-/**
- * 页头里的面包屑，照 lobe-ui：14px，项与分隔之间 8px；上级可点着回去，末级是这一页的名字。
- * 两边和 NavHeaderTitle 一样留 8px，放进页头时字与别的页头标题对齐。
- */
 export function Breadcrumb({ items }: { items: readonly BreadcrumbItem[] }) {
 	return (
 		<nav aria-label="页面路径" className="ui-breadcrumb">

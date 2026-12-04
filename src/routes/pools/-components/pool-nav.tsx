@@ -20,10 +20,6 @@ import type { PoolView } from "../-lib/pool-view";
 
 const NAV_BOUNDS = { fallback: 204, max: 280, min: 184 } as const;
 
-/**
- * 人才池这一页的左栏：全部候选人、导入与确认，再按池看。宽屏是一栏能拖宽窄，窄屏同一份
- * 内容从左边滑出（`drawer`）。
- */
 export function PoolNav({
 	pools,
 	pendingImports,
@@ -32,11 +28,9 @@ export function PoolNav({
 	onNewPool,
 }: {
 	pools: readonly PoolSummary[];
-	/** 等着确认的简历有几份，导入与确认那一行写出来。 */
 	pendingImports: number;
 	view: PoolView;
 	drawer: { open: boolean; onClose: () => void };
-	/** 新建一个池；不给就是没有这个权限。 */
 	onNewPool?: () => void;
 }) {
 	const [width, setWidth] = useStoredWidth("pool-nav-width", NAV_BOUNDS);

@@ -4,7 +4,6 @@
 	gap: 10px;
 }
 
-/* 一组选项用 fieldset 圈起来，问话就是它的名字；去掉 fieldset 自带的边框和内外边距。 */
 .ui-question-options {
 	min-width: 0;
 	margin: 0;
@@ -49,7 +48,6 @@
 	}
 }
 
-/* 编号格不随状态变色：现在用的是哪一项，由铺底和「当前」说。 */
 .ui-question-index {
 	flex: none;
 	width: 22px;

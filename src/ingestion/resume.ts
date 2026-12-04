@@ -40,7 +40,6 @@ export const resumeSchema = z.object({
 });
 export type Resume = z.infer<typeof resumeSchema>;
 
-/** 没写明原因时为什么要人确认：人才库里有相似的人，或者经历和日期不全。 */
 export const REVIEW_REASON = {
 	identity: "请核对是否为同一人",
 	dates: "请核对简历中的经历和日期",
@@ -57,7 +56,6 @@ type EducationSummary = Pick<
 	| "overseas"
 >;
 
-// 只有描述同一段教育的摘要才可补齐该段缺少的字段。
 export function educationSummary(
 	summary: EducationSummary,
 	stages: Resume["educations"],
@@ -155,7 +153,6 @@ function checkedDate(
 	}
 }
 
-/** 草稿允许留空，发布需要完整起止日期；界面与发布使用简历采集日。 */
 export function experienceDates(
 	job: Pick<Resume["experiences"][number], "start" | "end">,
 	asOf: string,
@@ -205,7 +202,6 @@ type NormalizedEducation = {
 	graduationYear: number | null;
 };
 
-/** 校验并归一化简历中的教育经历；无多段教育时，如有顶层学历信息则生成一条对应记录。 */
 export function educationRowsOf(r: Resume): NormalizedEducation[] {
 	const raw = r.educations ?? [];
 	const rows: NormalizedEducation[] = [];

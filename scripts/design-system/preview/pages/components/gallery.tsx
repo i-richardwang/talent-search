@@ -62,7 +62,6 @@ const SURFACES = [
 	["bg-primary-bg", "选中"],
 ] as const;
 
-/** 常用组件放在同一份令牌下，改令牌时一眼看出整体的变化。 */
 export function GalleryPage() {
 	const { title } = useCurrentPage();
 	const [mode, setMode] = useState("ai");

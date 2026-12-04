@@ -6,7 +6,6 @@ import { phrasesOf } from "#/corpus/route-texts";
 import { contactKeys } from "#/identity/contacts";
 import type { educationRowsOf, periods, Resume } from "./resume";
 
-// 只有同池最新资料能替换当前联系方式、教育和经历。
 export async function isCurrentProfile(
 	c: PoolClient,
 	personId: string,
@@ -123,7 +122,7 @@ export async function replaceExperiences(
 	profileId: string,
 	work: ProfileExperience[],
 ) {
-	// 同一池用最新一份简历找人。旧版的原件和归属继续供核对。
+	// 同池仅保留最新资料的检索经历关联，旧版 profile_source 原件继续留存供核对。
 	await c.query(
 		"delete from profile_experience pe using profile_source s where pe.profile_id=s.id and s.person_id=$1 and s.pool_id=$2",
 		[personId, poolId],

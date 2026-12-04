@@ -27,7 +27,6 @@ import { FollowUpsTable } from "./follow-ups-table";
 
 export type FollowUpsData = Awaited<ReturnType<typeof followUps>>;
 
-/** 「我的跟进」的写动作，由路由接线；设计系统传样例桩。 */
 export type FollowUpActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
 	recordTouch: (
@@ -38,10 +37,6 @@ export type FollowUpActions = {
 	refresh: () => Promise<void> | void;
 };
 
-/**
- * 本人的跟进队列：「待跟进」是今天到期和逾期的人，「全部」是本人跟进的所有外部候选人。
- * 点开一行在右边看档案。
- */
 export function FollowUpsBoard({
 	board,
 	search,
@@ -86,7 +81,6 @@ export function FollowUpsBoard({
 				}
 				variant="square"
 			/>
-			{/* 名单是空的、也没有筛选时没什么可筛的，不画筛选条 */}
 			{(board.table.total > 0 || filtered) && (
 				<div className="flex flex-wrap items-center gap-2">
 					<FilterSelect

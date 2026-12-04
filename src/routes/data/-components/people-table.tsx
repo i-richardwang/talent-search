@@ -23,12 +23,6 @@ import {
 } from "../../-components/admin-page";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 
-/**
- * 人员总库表：可见人员的台账，按姓名、工号或这一行写出的公司、部门、岗位查找。名字下面一行是 `roleLine`，和别的人员名单一样；
- * 求职意向和下次跟进只属于外部候选人，员工那两格空着。
- *
- * 库里一个人都没有时，管理员去任务页同步；别的账号打不开任务页，只能请管理员同步或给数据范围。
- */
 export function PeopleTable({
 	list,
 	q,

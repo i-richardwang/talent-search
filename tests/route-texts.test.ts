@@ -1,11 +1,3 @@
-/**
- * 一段经历有哪些说法。
- *
- * 它决定了库里那些向量是从什么字符串来的：公司内一段任职是序列和岗位连成的一句，
- * 外部只有岗位名，部门名和公司名都不进，空的那一样不写、全空就没有，自述每一段只取一种来源。
- * 写库和测试夹具用的是同一个函数，所以这里测的不是「两处一不一致」，而是**组合方式**
- * ——改了它，库里的向量和查询词就不再可比，而症状只是结果悄悄变差。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Extraction } from "#/corpus/extract";
@@ -117,7 +109,7 @@ test("待业属性阻止登记和抽取说法进入语料，不依赖岗位文�
 });
 
 test("组合方式的身份由样例走一遍得出，每一类说法都在里面", () => {
-	// 新加一类说法而样例没覆盖到它，改这一类就不会触发重新解析
+	// PHRASING 用于计算解析版本哈希，所有说法类型都必须被样例覆盖，否则变更某类格式不会触发重解析。
 	const routes = new Set(
 		(JSON.parse(PHRASING) as { route: string }[][]).flat().map((p) => p.route),
 	);

@@ -1,13 +1,3 @@
-/**
- * 短说法的词表：每个还没判过、此刻有人写的短说法（`term_in_use`）连同词表里最接近的几个词送进队列，
- * 判定方判它在词表里的位置（和谁是同一件事、属于哪个更宽的词、自成一项，或者不是一项
- * 能力），生效时写进 `term`。
- * 整理只写词表，不碰人身上的词：边上永远是简历里的原话。检索按词表把同一件事的几种
- * 写法当成一条说法（`src/search/phrases.ts`），标签页按宽细把一支词摆出来
- * （`src/server/terms.ts`）。
- * 校验和生效规则见 vocabulary-rules.ts；判定队列在 judgment.ts；模型和外部判定方共用 GUIDE。
- */
-
 import "@tanstack/react-start/server-only";
 import { setImmediate } from "node:timers/promises";
 import type { Rejudge } from "#/lib/task";
@@ -35,11 +25,6 @@ import {
 	validate,
 } from "./vocabulary-rules";
 
-/**
- * 表被手改坏的几种样子在这里抛错：别名的标准词自己又是别名、归属指向一个别名、
- * 归属成环、有词指向不是能力的词。`place` 不会写出这几种行；静默取其一只会让筛选栏
- * 少一批人而没人知道。
- */
 export async function read(client: CorpusClient): Promise<Table> {
 	const { rows } = await client.query<{
 		word: string;
@@ -67,9 +52,7 @@ export async function read(client: CorpusClient): Promise<Table> {
 	return table;
 }
 
-/**
- * 按决定写入词表，包含判定方命名的父词；同一语句写入父子，外键在语句末尾检查。
- */
+// 同语句批量写入父子词条，利用 Postgres 语句末外键检查避免插入顺序依赖。
 async function write(client: CorpusClient, decisions: [string, Decision][]) {
 	if (decisions.length === 0) return;
 	await client.query(
@@ -93,11 +76,6 @@ async function write(client: CorpusClient, decisions: [string, Decision][]) {
 	);
 }
 
-/**
- * 此刻有人写的短说法（`term_in_use`），分两种：标准词（词表里的标准词和判定方起名的
- * 更宽的词，加上还没进词表的语料词）各带它下面的人数，连别名与后代一起数；别名带写了
- * 这个写法的人数。
- */
 async function vocabulary(client: CorpusClient) {
 	const { rows } = await client.query<{
 		word: string;
@@ -115,12 +93,6 @@ async function vocabulary(client: CorpusClient) {
 	};
 }
 
-/**
- * 让判过的词生效，一个词一个词按收集顺序来：后一个词看到的是前一个生效之后的表。
- * 生效和删行在同一笔事务里：行没删掉，下一轮会把同一份判定再算一遍。人身上的词不动，
- * 所以这一步判错了，退回重判改回来就是改回来了，没有要恢复的东西。
- * 不成一条判断的行也删：那个词仍是没判过的，下一轮重新收集。
- */
 export async function applyJudgments(
 	client: CorpusClient,
 	report: Report,
@@ -173,10 +145,6 @@ export async function applyJudgments(
 	for (const line of lines) report(line);
 }
 
-/**
- * 按此刻的人数给每一项定名字（`rename`）：判定生效之后跑，合进来的写法也参与。
- * 名字换了，属于它的词跟着改挂；人身上的词不动。
- */
 export async function renameItems(
 	client: CorpusClient,
 	report: Report,
@@ -202,10 +170,6 @@ export async function renameItems(
 		report(`    ${word} 改叫 ${decision.canonical}`);
 }
 
-/**
- * 把人指定的范围退回成没判过：词表里的决定原样留着，照常用于检索和筛选，直到新的判定
- * 生效。一项连同它的其他写法一起退回；带细分时沿归属一层层往下。
- */
 export async function sendBack(
 	client: CorpusClient,
 	report: Report,
@@ -245,16 +209,6 @@ export async function sendBack(
 	report(`  ${range}退回重新判定，共 ${rowCount ?? 0} 个词`);
 }
 
-/**
- * 收集：每个没判过的词（词表里还没有它，或它被退回重判）配上词表里最接近的几个标准词，
- * 写一行进队列。判过的词不自动重判：同一个词、同样的参考词、同一份标准再问一遍
- * 得不到新的东西；要重判由人指定范围（`sendBack`）。别名也是要判的词：判开了就拆出来。
- *
- * 参考词只从标准词里取，判成不是能力的不作参考。队列里还没处理完的词不参与这一轮收集——
- * 一个词在队列里有两行，两份判定就会各说各的。
- *
- * 找参考词要词的向量：嵌入端点没配就不收集，队列里已有的词照常判、照常生效。
- */
 export async function collectWords(
 	{ client, outsideWriter }: CorpusWriter,
 	report: Report,
@@ -265,7 +219,7 @@ export async function collectWords(
 	}
 	const identity = guideIdentity();
 	const vectors = new Map<string, number[]>();
-	// 等嵌入期间语料可能变化。拿回写者锁后按当前词和人数组题，只补新增词的向量。
+	// 嵌入期间释放了写者锁，语料可能变化；重新拿锁后按最新词表重算待判集并仅补算缺失向量。
 	while (true) {
 		const table = await read(client);
 		const all = await vocabulary(client);
@@ -300,7 +254,7 @@ export async function collectWords(
 		);
 		const questions: Question[] = [];
 		for (const one of due) {
-			// 几万个词各扫一遍候选要几分钟：隔一会儿让出事件循环，别的请求才进得来
+			// 大词表全量近邻计算耗时较长，定期让出事件循环避免阻塞在线请求。
 			if (questions.length % 16 === 0) await setImmediate();
 			questions.push({
 				...one,

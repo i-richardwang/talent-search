@@ -1,7 +1,3 @@
-/**
- * 关键词模式下拉的候选：三个框各查各的一维，以这几个字开头的排前面，再按人数。
- * 跑在临时 schema 上的真 SQL，数据全是合成的。
- */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { seed, setup } from "./fixture";
@@ -56,9 +52,7 @@ describe("关键词候选", () => {
 		await db.insert(term).values([
 			{ word: "推荐系统", canonical: "推荐系统", reviewedAt },
 			{ word: "个性化推荐", canonical: "推荐系统", reviewedAt },
-			// 词表里有、语料里没人写过的词不给
 			{ word: "推荐广告", canonical: "推荐广告", reviewedAt },
-			// 判成不是能力的词有人写也不给
 			{ word: "推荐周会", canonical: "推荐周会", excluded: true, reviewedAt },
 		]);
 	});

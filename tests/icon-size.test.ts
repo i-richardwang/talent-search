@@ -1,8 +1,3 @@
-/**
- * 图标的尺寸在组件库以外只写档位或者不写：`components/ui/` 里的组件照 LobeHub 原版给像素，
- * 产品代码给 `Icon`（以及名字以 Icon 结尾、把尺寸交给图标的组件）传的 `size` 只能是档名
- * 字面量，不写就跟着那一行的字号走。按语法树找，不按字符串猜。
- */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -11,7 +6,6 @@ import ts from "typescript";
 
 const SRC = resolve(import.meta.dirname, "../src");
 
-/** 一个文件里图标元素上不是档名字面量的 `size`，写成「行号 原文」。 */
 function pixelSizes(file: string, text: string): string[] {
 	const source = ts.createSourceFile(
 		file,

@@ -1,9 +1,4 @@
-/**
- * 外部判定方的接口：`GET /api/review` 取走待判的词，`POST /api/review` 提交判定。
- *
- * 不走给页面使用的 `createServerFn`：外部判定方要的是普通的 JSON 和状态码。
- * 鉴权与请求格式校验都在 `src/server/review.ts`，这里只把结果译成状态码。
- */
+// 供外部复核服务调用的标准 HTTP JSON 接口（不走前端 createServerFn）；鉴权与校验见 src/server/review.ts。
 
 import { createFileRoute } from "@tanstack/react-router";
 import { scheduleAfterResults } from "#/server/jobs";

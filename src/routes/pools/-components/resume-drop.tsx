@@ -18,10 +18,6 @@ function isPdf(file: File) {
 	);
 }
 
-/**
- * 人才池这一页整页都能拖进 PDF 简历：一份一份传到 `pool`，右下角一块列出每份传得怎样，
- * 传完可以去「导入与确认」看读的结果。`pool` 为空时拖进来什么都不发生。
- */
 export function ResumeDrop({
 	pool,
 	upload,

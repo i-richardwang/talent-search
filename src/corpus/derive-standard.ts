@@ -25,7 +25,7 @@ export async function currentTree(client: CorpusClient): Promise<SeqPair[]> {
 		text: "select seq_l1, seq_l2 from sequence_catalog",
 		rowMode: "array",
 	});
-	// 序列按固定字序进入提示词和解析版本。
+	// 固定字典序排序，确保提示词与解析版本哈希确定。
 	return rows.sort((a, b) => {
 		const left = a.join("\u001f");
 		const right = b.join("\u001f");
@@ -33,7 +33,7 @@ export async function currentTree(client: CorpusClient): Promise<SeqPair[]> {
 	});
 }
 
-/** 只用原文时版本由说法组合决定。启用解析时还包含两项标准，执行方和模型都不影响版本。 */
+/** 计算语料解析版本：不包含模型名与执行方，换模型不作废同标准结果。 */
 export async function deriveStandard(client: CorpusClient) {
 	const mode = deriveMode();
 	const parts = [PHRASING];
@@ -49,7 +49,6 @@ export async function deriveStandard(client: CorpusClient) {
 
 export type DeriveStandard = Awaited<ReturnType<typeof deriveStandard>>;
 
-/** 待解析的段：正式表里不是这一版，暂存的新结果里也没有。 */
 export const UNDERIVED = `e.derived_identity is distinct from $1
 	and not exists (select 1 from experience_next n
 		where n.experience_id = e.id and n.derived_identity = $1)`;

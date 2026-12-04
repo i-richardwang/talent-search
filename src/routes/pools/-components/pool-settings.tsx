@@ -16,9 +16,6 @@ type PoolDraft = {
 	org: string;
 };
 
-/**
- * 一个池的设置：池名和谁看得到。不给 `selected` 就是新建一个池。
- */
 export function PoolSettings({
 	selected,
 	loadOrgs,

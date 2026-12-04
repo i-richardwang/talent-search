@@ -12,15 +12,11 @@ import type { AriaRole, ReactNode } from "react";
 import { Icon, type IconProps } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
-/* 提示条。给 `onClose` 时有关闭钮，由调用处移除。 */
-
 type AlertType = "success" | "info" | "warning" | "error" | "secondary";
 type AlertVariant = "filled" | "outlined";
 
 interface AlertProps {
-	/** 放在文字之后。 */
 	action?: ReactNode;
-	/** 换掉语气对应的图标。 */
 	icon?: IconProps["icon"];
 	onClose?: () => void;
 	role?: AriaRole;

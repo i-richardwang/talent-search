@@ -46,7 +46,6 @@ describe("OwnerMenu 跟进人的取值", () => {
 				</PoolPermissions>
 			</Routed>,
 		);
-	// 跟进人只写「我」、人名或「未分配」，不写「由 X 跟进」「我负责」这类句式，保护期只在动手时提醒
 	const FORBIDDEN =
 		/由我|我负责|由 \S+ 跟进|避免重复触达|已过保护期|近期在跟进/;
 
@@ -130,7 +129,6 @@ describe("TouchForm 接管选择", () => {
 				/>
 			</PoolPermissions>,
 		);
-		// 过了保护期不提醒，接手的那一项写明接的是谁的跟进
 		assert.doesNotMatch(visibleText(expiredOtherHtml), /近期在跟进|保护期/);
 		assert.match(visibleText(expiredOtherHtml), /同时接手 陈思琪 的跟进/);
 		assert.match(expiredOtherHtml, /role="checkbox"[^>]*aria-checked="true"/);
@@ -337,9 +335,7 @@ describe("ListWorkspace 协作者看到的清单", () => {
 		);
 		const text = visibleText(html);
 		assert.match(text, /寻访清单 IBG 算法核心岗位联合寻访 组织共享/);
-		// 人数只在名单的表脚写一次（只有一页时不写），没有阶段分布和署名
 		assert.doesNotMatch(text, /共 3 人|待评估 ·|由 陈思琪 创建|由 林琳 更新/);
-		// 关联搜索只给协作者条件标签，不是通往那次搜索的链接
 		assert.match(text, /关联搜索：大模型推理、推荐算法（加分）/);
 		assert.doesNotMatch(html, /href="\/s\//);
 		assert.deepEqual(
@@ -354,7 +350,6 @@ describe("ListWorkspace 协作者看到的清单", () => {
 				new RegExp(`class="ui-filter-button"[^>]*>${filter}<`),
 			);
 		assert.doesNotMatch(html, /编辑清单名称|清单设置/);
-		// 员工和外部候选人都能勾选；员工那一行的跟进格空着，登记联系停用
 		assert.match(html, /aria-label="选择本页全部"/);
 		for (const name of ["周明远", "沈未名", "高砚秋"])
 			assert.match(html, new RegExp(`aria-label="选择${name}"`));
@@ -520,7 +515,6 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 		assert.match(text, /陈思琪/);
 		assert.match(text, /未分配/);
 		assert.doesNotMatch(text, /我负责|由我/);
-		// 人才池只做资产库：没有个人待办视图，也没有和筛选条重复的概览胶囊
 		assert.doesNotMatch(text, /待我跟进|活跃意向/);
 		assert.doesNotMatch(html, /池内跟进概览/);
 		for (const filter of ["跟进人", "求职意向", "下次跟进", "排序"])
@@ -529,7 +523,6 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 				new RegExp(`class="ui-filter-button"[^>]*>${filter}<`),
 			);
 
-		// 单池内组合「我、今天及逾期」只是筛选，仍停在这个池
 		const singlePoolDueHtml = renderToStaticMarkup(
 			<Routed url="/pools?poolId=external&owner=mine&follow=due">
 				<PoolBoard

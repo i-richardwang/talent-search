@@ -12,7 +12,6 @@ import { poolSearch } from "#/routes/-lib/pool-search";
 
 type QueueItem = { id: string; filename: string };
 
-/** 面包屑回到导入记录，末级是这份简历；右边是前后几份待确认的和原件。 */
 export function ReviewHeader({
 	filename,
 	pdfUrl,
@@ -21,7 +20,6 @@ export function ReviewHeader({
 	busy,
 	onNavigateQueue,
 }: {
-	/** 末级：这份简历的文件名；还没取到这份简历时不给。 */
 	filename?: string;
 	pdfUrl?: string;
 	queue?: readonly QueueItem[];

@@ -27,13 +27,8 @@ import { AccountMenu } from "./account-menu";
 import { ToggleNavButton, useNavControl } from "./nav-control";
 import { LoadFailed, RecentItem } from "./recent-item";
 
-/** 导航栏里能收起的组。 */
 const GROUPS = ["recent"] as const;
 
-/**
- * 顶区固定账号和核心工作区入口，中区独立滚动最近搜索，底部按人才目录和系统管理分组。
- * 还没有搜索记录时最近搜索这一组整个不画：首页那一栏有起步的例子。
- */
 export function NavContent() {
 	const { user } = useLoaderData({ from: "__root__" });
 	const { page: recent } = useRecents();
@@ -171,7 +166,6 @@ export function NavContent() {
 	);
 }
 
-/** 最近搜索这一组：列不完时最后一行「更多」打开全部记录的抽屉。 */
 function RecentGroup() {
 	const control = useNavControl();
 	const { page: recent, reload } = useRecents();

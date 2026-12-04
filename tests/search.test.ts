@@ -1,8 +1,3 @@
-/**
- * 检索语义的集成测试：真实 SQL，合成端点和经历。条件用关键词链的写法，经历词按字面包含匹配。
- * 验证捞说法、事实、约束、排除与排序输入的传递；纯打分规则由 rank.test.ts 验证，
- * 写了判据的条件怎样听确认过的结论在 execute.test.ts。
- */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
@@ -17,9 +12,8 @@ import { conclude, judged, openSearch, seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-// import 必须在 setup() 之后：#/db 在模块求值时就绑死了环境变量
+// 必须在 setup() 设置临时库环境变量后再动态导入数据库模块。
 const { search: find, vocabulary } = await import("#/search/search");
-/** 本文件的查询都在同一次找人任务里：结论记在它名下，也只认它名下的。 */
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec, filters?: SearchFilters, limit?: number) =>
 	find(spec, SEARCH, filters, limit);
@@ -35,7 +29,6 @@ const run = async (query: string, filters = {}, limit?: number) => {
 	return outcome;
 };
 const { RESULT_PAGE } = await import("#/search/weights");
-/** 一行查询语法编译出的条件 id，和检索读到的是同一份编译 */
 const idsOf = (query: string) =>
 	compileConditions(parseQuery(query)).conditions.map((c) => c.id);
 
@@ -133,7 +126,6 @@ describe("抽取的能力", () => {
 	});
 
 	test("同一段可以有多条能力词，各自独立算作证据", async () => {
-		// 主键是（段、路、说法）三列：两条能力词在同一段上，AND 要两个都命中
 		const { results } = await run("Python,Spark");
 		assert.ok(results.some((r) => r.person.personId === "T009"));
 	});
@@ -248,10 +240,6 @@ describe("AND 语义", () => {
 	});
 });
 
-/**
- * 背景（「只看外部的经历」「待过字节」）：没说做过什么，只定去留。它和人的
- * 条件一样按人过滤——不产出事实、不进名次、不上证据行。
- */
 describe("背景只定去留", () => {
 	const ids = (outcome: { results: { person: { personId: string } }[] }) =>
 		outcome.results.map((r) => r.person.personId).sort();
@@ -263,7 +251,6 @@ describe("背景只定去留", () => {
 	});
 
 	test("视图筛选改的是看哪些经历，不改谁过了门槛", async () => {
-		// 五人都有外部经历；只看公司内的经历时，留下有公司内经历的那个
 		const outcome = await search(
 			{ conditions: parseQuery("kind:external") },
 			{ kind: "internal" },
@@ -272,7 +259,6 @@ describe("背景只定去留", () => {
 	});
 
 	test("背景加排除：在排除的那家公司待过的人不在名单上", async () => {
-		// T003、T009 的外部经历都在某公司
 		const outcome = await search({
 			conditions: parseQuery("kind:external,-company:某公司"),
 		});
@@ -306,11 +292,6 @@ describe("背景只定去留", () => {
 	});
 });
 
-/**
- * 只有门槛（人的条件、背景）的查询与带经历主张的查询的分面是**同一份实现**：值域只随
- * 查询变，计数随筛选变。两条路各写一份求值器的话，同一栏筛选在只有门槛的查询下
- * 会变成「点一项，别的维度里凑不出人的行当场消失」——而那正是筛选栏不能被信任的样子。
- */
 describe("只有门槛时的分面计数", () => {
 	before(async () => {
 		await seed([
@@ -404,7 +385,6 @@ describe("命中路径判定", () => {
 	};
 
 	test("一段同时有几类命中时只留一行：短说法在没读过的原文前面", async () => {
-		// 任职记录「安全员」和没读过的原文「安全巡检」字面都对得上；没写判据，都算数
 		assert.deepEqual(routes(await search({ conditions: parseQuery("安全") })), [
 			"role",
 		]);
@@ -421,11 +401,6 @@ describe("命中路径判定", () => {
 	});
 });
 
-/**
- * 打分公式在 rank.test.ts 里测，这里只验一件事：**月数和结束日期确实
- * 原样穿过了 SQL 到达打分层**。这两个字段任何一个在取数那一层丢掉或者写错列名，
- * 纯函数测试都照样全绿，而界面上的表现是「排序看起来有点怪」——不会有任何断言失败。
- */
 describe("月数与结束日期能传到打分层", () => {
 	before(async () => {
 		await seed([
@@ -482,7 +457,6 @@ describe("筛选条件", () => {
 	});
 
 	test("主张上的时长判的是累计：两段加起来够就算", async () => {
-		// T005 算法 3 + 36 个月，T001 只有 36 个月
 		const ids = (await run("算法 minMonths:38")).results.map(
 			(r) => r.person.personId,
 		);
@@ -508,10 +482,6 @@ describe("筛选条件", () => {
 	});
 });
 
-/**
- * 跟人走的筛选：职级、招聘渠道、学历是分面，公司名、学校名是按名字包含的文本条件。
- * 后两者是专有名词，不进说法。
- */
 describe("跟人走的筛选", () => {
 	before(async () => {
 		await seed([
@@ -580,7 +550,6 @@ describe("跟人走的筛选", () => {
 			"P003",
 		]);
 		assert.deepEqual(await ids("潜水,education:>=硕士"), ["P001", "P003"]);
-		// 加分的「及以上」不过滤人，满足的排前面
 		const boosted = await run("潜水,+education:>=硕士");
 		assert.equal(boosted.total, 3);
 		assert.equal(boosted.results[2]?.person.personId, "P002");
@@ -609,7 +578,6 @@ describe("跟人走的筛选", () => {
 		});
 		assert.equal(total, 2);
 		assert.equal(facets.level.find((l) => l.value === "P6")?.n, 1);
-		// 别的维度按筛过的人群数
 		assert.deepEqual(facets.education, [
 			{ value: "本科", n: 1, rank: 3 },
 			{ value: "硕士", n: 1, rank: 4 },
@@ -634,7 +602,6 @@ describe("跟人走的筛选", () => {
 		assert.equal(preferred.results[0]?.person.personId, "P002");
 		assert.equal(preferred.order, "evidence");
 		assert.equal(plain.order, "evidence");
-		// 只有满足偏好的那个人的深度变了，其余原样
 		const by = (o: typeof plain) =>
 			new Map(o.results.map((r) => [r.person.personId, r.depth]));
 		const a = by(preferred);
@@ -647,7 +614,6 @@ describe("跟人走的筛选", () => {
 	test("只有人的偏好的查询是「所有人，满足的在前」", async () => {
 		const outcome = await search({ conditions: parseQuery("+level:P7") });
 		assert.equal(outcome.order, "person");
-		// 没有主张就是全库的人，不止这一组的三个
 		assert.ok(outcome.total > 3);
 		assert.equal(outcome.results[0]?.person.personId, "P002");
 	});
@@ -663,7 +629,6 @@ describe("跟人走的筛选", () => {
 
 	test("人的偏好每条独立：满足两条的排在只满足一条的前面", async () => {
 		const outcome = await run("潜水,+education:硕士,+recruitment:校招");
-		// P001 硕士且校招，P003 硕士且校招，P002 都不是
 		const ids = outcome.results.map((r) => r.person.personId);
 		assert.equal(ids[2], "P002");
 		const depth = (id: string) =>
@@ -676,7 +641,6 @@ describe("跟人走的筛选", () => {
 	});
 
 	test("「在字节做过潜水」和「做过潜水，也待过字节」是两份查询", async () => {
-		// P002 的潜水在公司内，字节那段是产品经理：同一段满足不了
 		assert.equal((await run("潜水 company:字节")).total, 0);
 		assert.deepEqual(
 			(await run("潜水,company:字节")).results.map((r) => r.person.personId),
@@ -693,15 +657,10 @@ describe("跟人走的筛选", () => {
 	});
 
 	test("文本条件里的通配符只能是字面量", async () => {
-		// 不转义的话「%%」就让每一行恒真，这个条件等于没筛
 		assert.equal((await run("潜水", { company: ["%%"] })).total, 0);
 		assert.equal((await run("潜水", { school: ["明_大学"] })).total, 0);
 	});
 
-	/**
-	 * 词表是模型挑筛选值时唯一能看的东西。逐维手写断言的话，加一维就会有一维
-	 * 没人验，而症状是模型对那一维永远挑不出值——不报错，只是少认一维。
-	 */
 	test("每一维都有词表，取值都是语料里真有的", async () => {
 		const v = await vocabulary("all");
 		assert.deepEqual(Object.keys(v).sort(), [...VOCAB_KEYS].sort());
@@ -812,11 +771,6 @@ describe("命中总数", () => {
 		assert.equal(seq?.n, total);
 	});
 
-	/**
-	 * 这里要测的不是「第二页能不能拉到」，而是**第二页是第一页的延长，不是
-	 * 另一次排序**：分页靠把 limit 调大重查，所以前 50 名必须逐位不变。
-	 * 一旦哪天改成 offset 续拉，这条会失败——那正是它存在的理由。
-	 */
 	test("翻页只是把同一次排序拉得更长，不是重排", async () => {
 		const first = await run("深海潜航", {}, RESULT_PAGE);
 		const more = await run("深海潜航", {}, RESULT_PAGE * 2);
@@ -844,11 +798,6 @@ describe("证据来源不决定去留", () => {
 	});
 });
 
-/**
- * 空名单的成因由检索层给出，不由界面反推（论证在 `search/empty.ts`）。
- * 这里测的是「用的正是这次检索的事实」——判定的分支在
- * `tests/empty.test.ts`，那一层不连库。
- */
 describe("为什么没有人", () => {
 	test("有结果时不给空态成因", async () => {
 		const { empty } = await run("算法");
@@ -897,7 +846,6 @@ describe("为什么没有人", () => {
 
 describe("加分的主张", () => {
 	test("不命中也留在结果里——这正是它和必须的主张的区别", async () => {
-		// 「算法」必须，「运营」加分：T002 只有算法，必须留下
 		const { results } = await run("算法,+运营");
 		const ids = results.map((r) => r.person.personId);
 		assert.ok(ids.includes("T002"), "只满足必须的主张的人不该被加分的主张淘汰");
@@ -907,7 +855,6 @@ describe("加分的主张", () => {
 	test("命中了就往上抬，抬到只满足必须的主张的人前面", async () => {
 		const { results } = await run("算法,+运营");
 		const rank = results.map((r) => r.person.personId);
-		// 两人的「算法」都是 36 个月且仍在做，T001 多满足一条加分
 		assert.ok(rank.indexOf("T001") < rank.indexOf("T002"));
 	});
 
@@ -928,7 +875,6 @@ describe("加分的主张", () => {
 		const { results } = await run("+算法,+运营");
 		const ids = results.map((r) => r.person.personId);
 		assert.ok(ids.includes("T002"), "只有算法");
-		// 「渠道运营」只含「运营」：只命中第二条加分的主张
 		assert.ok(ids.includes("T006"), "只有运营");
 	});
 
@@ -946,7 +892,6 @@ describe("排除：这个人没有任何一段这样的经历", () => {
 			{
 				personId: "X001",
 				name: "唯一证据就是被排除的那种",
-				// 「算法」只在简历描述里；这一段的岗位正是「运营」
 				segments: [
 					{
 						kind: "external",
@@ -988,7 +933,6 @@ describe("排除：这个人没有任何一段这样的经历", () => {
 	});
 
 	test("别的段再合格也一样：排除说的是人，不是那一段", async () => {
-		// T001 的「算法」证据在序列段上，他另有一段「运营」经历
 		const loose = await run("算法");
 		const tight = await run("算法,-运营");
 		assert.ok(loose.results.some((r) => r.person.personId === "T001"));
@@ -1010,7 +954,6 @@ describe("排除：这个人没有任何一段这样的经历", () => {
 		);
 	});
 
-	/** 没有经历主张时候选来自人员，排除照样按人生效。 */
 	test("只有背景加一条排除时，有那种经历的人同样不在名单上", async () => {
 		const scoped = await search({
 			conditions: parseQuery("-机甲实习,kind:external"),
@@ -1036,8 +979,6 @@ describe("排除：这个人没有任何一段这样的经历", () => {
 	});
 
 	test("排除也是「同一段满足每一项」：只认同时满足的段", async () => {
-		// 「不要外部的机甲实习」：X002 那段是外部的，他被排除；
-		// 写成「不要公司内的机甲实习」就排除不到他
 		const external = await search({
 			conditions: parseQuery("-机甲实习 kind:external,kind:external"),
 		});
@@ -1064,11 +1005,6 @@ describe("排除：这个人没有任何一段这样的经历", () => {
 	});
 });
 
-/**
- * 语义上它必须**彻底不存在**：不缩小人群、不排人、不产出列、不进分面。任何一处
- * 漏掉都不会报错，只会让「我把这个条件关掉了」和实际结果对不上——而这正是
- * 停用这个功能存在的意义（关掉它看看还剩谁），对不上就等于没有这个功能。
- */
 describe("停用的词", () => {
 	test("停用一条必须的主张，结果和根本没写它一样", async () => {
 		const only = await run("算法");
@@ -1110,9 +1046,6 @@ describe("停用的词", () => {
 	});
 });
 
-/**
- * 一条条件的几个词：任一个捞到即可（OR），条件之间仍是 AND。
- */
 describe("一条条件的几个词", () => {
 	before(async () => {
 		await seed([
@@ -1150,8 +1083,6 @@ describe("一条条件的几个词", () => {
 	});
 
 	test("同一段命中同一条件的两个词，只贡献一次", async () => {
-		// 词之间是 OR，不是两条证据：不去重的话 claimValue 会把这 12 个月
-		// 累加成 24，分数、展示的累计月数、证据行全跟着出错。
 		const { results } = await run("机甲算法/深度学习");
 		const m4 = results.find((r) => r.person.personId === "M004");
 		assert.equal(m4?.basis[0]?.months, 12, "月份只能计一次");
@@ -1162,7 +1093,6 @@ describe("一条条件的几个词", () => {
 		const loose = await run("机甲算法");
 		const { results } = await run("机甲算法,-机甲拳击/下棋");
 		const ids = results.map((r) => r.person.personId);
-		// M003 另有一段「下棋」，被第二个词排除
 		assert.ok(loose.results.some((r) => r.person.personId === "M003"));
 		assert.ok(!ids.includes("M003"));
 		assert.ok(ids.length > 0, "没有这两种经历的人照常在");
@@ -1187,8 +1117,6 @@ describe("主张和排除用了同一个词", () => {
 
 	test("排除和正向用了同一个词：各自生效，写了什么就搜什么", async () => {
 		const { results } = await run("星舰算法/星舰推演,-星舰推演");
-		// 有「星舰推演」经历的人被排除；只靠「星舰算法」命中的人留下。
-		// 不替用户猜他想要哪一头：两枚 chip 都在屏幕上，改哪个由他定。
 		const ids = results.map((r) => r.person.personId);
 		assert.ok(!ids.includes("V002"));
 		assert.ok(ids.includes("V001"));
@@ -1285,12 +1213,11 @@ test("同段按投入选择证据：主导的技能压过提到的，岗位不�
 		},
 	]);
 	const { results } = await run(what);
-	// 深度相同的按工号；没判出档的技能按「做过」打折，排在最后
 	assert.deepEqual(
 		results.map((r) => r.person.personId),
 		["DEPTH_A", "DEPTH_B", "DEPTH_D", "DEPTH_C"],
 	);
-	// 全部仍在做且只有 24 个月，时长因子为 24/(24+48) = 1/3。
+	// 未判定投入档按「做过」(0.85) 折算；在职 24 个月的时长因子为 24/(24+48) = 1/3。
 	for (const [i, strength] of [1, 1, 1, 0.85].entries()) {
 		const result = results[i];
 		assert.ok(result);

@@ -1,11 +1,3 @@
-/**
- * 按期记录的门槛、限定公司的经历和写了判据的条件，按手写的查询跑执行外壳：条件是固定 FROM +
- * 写好的 WHERE + 绑定参数，名单、证据、累计时长和名次都只从合格证据来。写了判据的条件，一段
- * 经历算不算听存下的结论（`server/judged.ts`），这里直接存结论，不经过模型。跑在临时 schema
- * 上的真 SQL，数据全是合成的；记录的日期按数据库的今天往回推，用例不随日子过去而失效。
- *
- * 同一期的修订只留最终一条是同步的事（`tests/pipeline.test.ts`），这里的记录已经是最终的。
- */
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import type { Query, QueryCondition } from "#/search/query";
@@ -26,7 +18,6 @@ const { execute, probe, selection } = await import("#/search/execute");
 const { db, pool } = await import("#/db");
 const { employeeRecord } = await import("#/db/schema");
 
-/** 每个用例是自己的一次找人任务：结论记在它名下，也只认它名下的。 */
 let task: string;
 beforeEach(async () => {
 	task = await openSearch();
@@ -35,13 +26,11 @@ beforeEach(async () => {
 const query = (...conditions: QueryCondition[]): Query => ({ conditions });
 const ids = (list: { person: { personId: string } }[]) =>
 	list.map((r) => r.person.personId);
-/** 有经历主张的名单：每个人带着证据。 */
 const evidence = (outcome: SearchOutcome) => {
 	if (outcome.order !== "evidence") throw new Error("该是按证据排的名单");
 	return outcome;
 };
 
-/** 近三年至少几次某档及以上：数记录行，档高查档位表。 */
 const highTwice: QueryCondition = {
 	id: "high",
 	label: "近三年绩效至少两次 A 及以上",
@@ -72,10 +61,6 @@ const neverC: QueryCondition = {
 	params: { low: "C" },
 };
 
-/**
- * 只算在甲辰科技的那段推荐系统：做过什么和公司写在同一条里，说的是同一段。没写判据，
- * 字面对得上的都算符合。
- */
 const atJiachen: QueryCondition = {
 	id: "rec",
 	label: "在甲辰科技做推荐系统的那段经历",
@@ -86,7 +71,6 @@ const atJiachen: QueryCondition = {
 	params: { c: "%甲辰科技%" },
 };
 
-/** 这个人不能有实习的段。 */
 const noIntern: QueryCondition = {
 	id: "intern",
 	label: "做过实习",
@@ -102,7 +86,6 @@ before(async () => {
 	);
 	const today = new Date(`${rows[0]?.today}T00:00:00Z`);
 	const iso = (d: Date) => d.toISOString().slice(0, 10);
-	/** 往前第 k 个已经结束的半年（k = 1 是最近的一个）。 */
 	const half = (k: number) => {
 		const at =
 			today.getUTCFullYear() * 2 + (today.getUTCMonth() < 6 ? 0 : 1) - k;
@@ -111,7 +94,6 @@ before(async () => {
 			? { periodStart: `${year}-01-01`, periodEnd: `${year}-06-30` }
 			: { periodStart: `${year}-07-01`, periodEnd: `${year}-12-31` };
 	};
-	/** 近三年六期，按 k = 1..6 给档。 */
 	const sixHalves = (personId: string, values: string[]) =>
 		values.map((value, i) => ({ personId, value, ...half(i + 1) }));
 	const threeYearsAndADayAgo = new Date(today);
@@ -359,13 +341,8 @@ describe("限定公司的经历", () => {
 });
 
 describe("写了判据的条件：一段经历算不算听确认过的结论", () => {
-	/**
-	 * 字面都捞「风控」：T1 到 T5 每个人都有对得上的段。职级从 T1 的 P8 一档一档降到 T4 的 P5，
-	 * T5 没有职级。
-	 */
 	const risk = (criterion: string) => judged("风控", ["风控"], criterion);
 	const listed = (outcome: SearchOutcome) => ids(outcome.results).sort();
-	/** 试跑列出的没确认过的段：哪条条件、谁的、哪个岗位。 */
 	const named = async (
 		unconfirmed: { condition: QueryCondition; experienceId: number }[],
 	) => {
@@ -400,7 +377,6 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 			one("T1", "P8", "风控策略专家"),
 			one("T2", "P7", "风控运营"),
 			one("T3", "P6", "风控系统销售"),
-			// 没读过的段：整段原文是一条说法
 			one("T4", "P5", "产品经理", { description: "负责过风控策略的项目" }),
 			{
 				personId: "T5",
@@ -594,7 +570,6 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 	});
 
 	test("排除上没确认的段也能改变人的否定条件：这个人是候选，段会被读到，不会无声消失", async () => {
-		// 「没有做风控策略的经历」写成排除，读了才知道；T4 那段原文只是提到
 		const criterion = "本人做风控策略，只是参与项目的不算";
 		const noRisk = judged("做过风控策略", ["风控"], criterion, {
 			mode: "exclude",
@@ -699,8 +674,6 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 	});
 
 	test("去掉一条必须的条件：只因为它被判成不算的人立刻上名单；从没确认过的人不上，名单标成不完整", async () => {
-		// 字面上「风控」五个人都对得上，「策略」只有 T1、T4、T5：两条都必须时只有这三个人是候选，
-		// 确认过的也只有他们
 		const risky = risk("本人做风控");
 		const strategy = judged("策略", ["策略"], "本人定策略");
 		await conclude(task, risky.seek.criterion, true, ["T1", "T4"]);
@@ -788,7 +761,6 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 });
 
 describe("选中了什么：验收给条件认身份", () => {
-	/** E1 在甲辰 12 个月、在乙未 96 个月：两条排除各自只碰到 E1，碰到的是不同的段。 */
 	const excludeAt = (id: string, company: string, months: number) =>
 		({
 			id,

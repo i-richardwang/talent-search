@@ -5,11 +5,6 @@ import { ActionIcon } from "./action-icon";
 import { Icon } from "./icon";
 import { Input } from "./input";
 
-/*
- * 回车就搜，没有「搜索」按钮；清空同时搜一次空词。
- * expandable 模式默认收起为搜索图标，点开展开，失焦且没有字时收回。
- */
-
 export function SearchBar({
 	value,
 	onChange,
@@ -29,7 +24,6 @@ export function SearchBar({
 	className?: string;
 	disabled?: boolean;
 	loading?: boolean;
-	/** 紧凑工具栏中默认收起为放大镜图标，点击展开。 */
 	expandable?: boolean;
 }) {
 	const root = useRef<HTMLElement>(null);

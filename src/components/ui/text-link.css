@@ -1,5 +1,3 @@
-/* 颜色、字重跟着所在的那段字走，不另染一种颜色；悬停出下划线说明点得开。 */
-
 .ui-text-link {
 	color: inherit;
 	text-decoration: none;

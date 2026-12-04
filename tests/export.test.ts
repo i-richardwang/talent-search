@@ -1,4 +1,3 @@
-/** 导出文件读回验证：文本类型、列顺序、证据与名次。全部使用合成数据。 */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import readExcelFile from "read-excel-file/node";

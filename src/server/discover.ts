@@ -1,10 +1,3 @@
-/**
- * 数据目录的活统计：查询理解的 `discover` 工具和提示词里预先给的那一份。
- *
- * 只给人数和写法，不给人：有限取值的列给每个取值有多少人（和词表同一条语句，`search.ts`
- * 的 `valuesOf`）；公司、部门、学校按名字包含匹配，和条件一样（`search.ts` 的 `lookupNames`）；
- * 记录流给覆盖的人数、期数和起止，不给任何一个人的记录。
- */
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import { catalogSchema } from "#/db/catalog-schema";
@@ -14,19 +7,12 @@ import type { NameField } from "#/search/condition-label";
 import { lookupNames, valuesOf } from "#/search/search";
 import type { CompanyFacts, Discovery, StreamFact } from "#/search/trace";
 
-/** 按名字匹配的列，对应 `lookupNames` 的哪一种。 */
 const NAME_COLUMNS: Record<string, Record<string, NameField>> = {
 	experience: { company: "company", department: "department" },
 	person: { school: "school" },
 	education: { school: "school" },
 };
 
-/**
- * 每条记录流的覆盖与取值，提示词和 `discover` 的总览共用，按流名排；没有记录流的数据源是空表。
- * 覆盖是多少人有记录、从哪一期到哪一期、最近一期：评级按期数（不同的开始日）计，状态按段的
- * 开始日。评级流的取值是档位表里的档，从低到高；状态流的取值和看这条流的 `value` 列得到的是
- * 同一份（`valuesOf`），人多的在前。
- */
 export async function streamFacts(scope: Scope): Promise<StreamFact[]> {
 	return withCorpusSnapshot(scope, async (store) => {
 		const { rows } = await store.execute<StreamFact>(sql`
@@ -55,10 +41,6 @@ export async function streamFacts(scope: Scope): Promise<StreamFact[]> {
 	});
 }
 
-/**
- * 外部那些公司的概况。行业两列的人数和看这两列取值得到的是同一份（`valuesOf`），
- * 这里按行业树排好：上级在前，下级跟在它后面。
- */
 export async function companyFacts(scope: Scope): Promise<CompanyFacts> {
 	return withCorpusSnapshot(scope, async (store) => {
 		const view = sql`${sql.identifier(catalogSchema())}.experience`;
@@ -123,7 +105,6 @@ type DiscoverInput = {
 	match?: string[];
 };
 
-/** 替 `scope` 一问 → 一份回答。问不了的（没有这一列、这一列不能列取值）回一句原因。 */
 export async function discover(
 	scope: Scope,
 	input: DiscoverInput,
@@ -138,7 +119,6 @@ export async function discover(
 	if (!column) return problem(`要说看 ${relation.name} 的哪一列`);
 	const declared = columnOf(relation.name, column);
 	if (!declared) return problem(`${relation.name} 没有 ${column} 这一列`);
-	// 线程里这一步的标题写给 HR：列的中文名，记录流写它的名字，不写目录里的英文名
 	const subject = declared.label;
 	const field = NAME_COLUMNS[relation.name]?.[column];
 	if (field) {
@@ -158,7 +138,7 @@ export async function discover(
 	}
 	if (!declared.values)
 		return problem(
-			`${column} 不是有限取值的列，不列取值；做过什么写进 seek，按字面捞说法`,
+			`${column} 不是有限取值列，无法枚举；经历内容请通过 seek 的正则与判据检索`,
 		);
 	const byStream = relation.name === "rating" || relation.name === "status";
 	const stream = byStream ? input.stream : undefined;
@@ -192,7 +172,6 @@ async function overview(scope: Scope): Promise<Discovery> {
 	const schema = sql.identifier(catalogSchema());
 	const [counts, streams] = await Promise.all([
 		withCorpusSnapshot(scope, async (store) => {
-			// 各视图的行数在一条语句里数完，每个视图一列
 			const { rows } = await store.execute<Record<string, number>>(
 				sql`select ${sql.join(
 					CATALOG.map(

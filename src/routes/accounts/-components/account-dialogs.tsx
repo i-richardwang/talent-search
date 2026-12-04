@@ -21,14 +21,13 @@ import {
 } from "#/lib/auth";
 import type { OrgNode } from "#/lib/org";
 
-/** 交出去的一个密码：建账号的初始密码，或重置后的新密码。 */
 type IssuedPassword = {
 	kind: "created" | "reset";
 	username: string;
 	password: string;
 };
 
-/** 交给服务端建账号；用户名已被占用时返回 false，对话框留在填写这一步。 */
+/** 返回 false 表示用户名已被占用，弹窗保持在填写步骤。 */
 type SubmitAccount = (
 	username: string,
 	name: string,
@@ -37,14 +36,12 @@ type SubmitAccount = (
 	poolAccess: PoolAccess,
 ) => Promise<boolean>;
 
-/** 同时保存账号的模块权限与组织范围。 */
 type SubmitPermissions = (
 	username: string,
 	orgs: string[],
 	poolAccess: PoolAccess,
 ) => Promise<void>;
 
-/** 账号页的对话框在哪一步：填新账号、修改账号权限与范围，或把一个密码交给管理员。 */
 export type AccountDialog =
 	| { step: "create" }
 	| {
@@ -63,10 +60,6 @@ const TITLES = {
 	reset: "重置密码",
 } as const;
 
-/**
- * 账号页的对话框。新建账号填完，同一个对话框翻到交出初始密码的一步；重置密码确认之后直接打开
- * 在这一步。选数据范围的两步共用打开时请求的组织树。关上的动画里仍画刚才那一步。
- */
 export function AccountModal({
 	dialog,
 	loadOrgs,
@@ -80,6 +73,7 @@ export function AccountModal({
 	onCreate: SubmitAccount;
 	onPermissions: SubmitPermissions;
 }) {
+	// 缓存最后一次非空 dialog，保证关闭过渡动画期间内容不提前卸载。
 	const [view, setView] = useState({ dialog, session: 0 });
 	if (dialog && dialog !== view.dialog)
 		setView({ dialog, session: view.session + 1 });
@@ -192,9 +186,6 @@ function AccessFields({
 }
 const SCOPE_DESC = "这个账号能搜到、能看到的人：此刻在这些组织里的员工";
 
-/**
- * 填用户名、显示名称，选角色（默认普通用户）和数据范围。提交归表单自己：回车和按钮是同一件事。
- */
 function NewAccountForm({
 	onCreate,
 	onCancel,
@@ -300,7 +291,6 @@ function NewAccountForm({
 	);
 }
 
-/** 按账号当前的权限和组织范围初始化编辑表单。 */
 function PermissionsForm({
 	username,
 	initial,
@@ -368,9 +358,6 @@ function PermissionsForm({
 	);
 }
 
-/**
- * 把服务端生成的密码给管理员看一次。关上就再也取不回：服务端只存哈希，要再给就重置。
- */
 function Issued({
 	issued,
 	onDone,

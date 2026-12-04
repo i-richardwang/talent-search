@@ -30,7 +30,6 @@ const { ResumeSources } = await import("#/components/resume-sources");
 const { PersonProfilePage } = await import("#/routes/p/$personId");
 const { Routed } = await import("../scripts/design-system/preview/routed");
 
-/** 名片上的最高学历（`person_card`）：学校、专业、毕业年份取自同一份。 */
 function cardEducation(scope: Scope, id: string) {
 	return withReadSnapshot(
 		scope,
@@ -189,7 +188,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		const lu = first.people.get("CAND-001");
 		const xu = first.people.get("CAND-002");
 		assert.ok(lu && xu);
-		// 记录初始经历 id 与模拟解析版本
 		const beforeRows = (
 			await pool.query<{ id: number; experience_type: string; title: string }>(
 				"select id, experience_type, title from experience where person_id = $1 order by id",
@@ -204,7 +202,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			[firstExpId],
 		);
 
-		// 相同批次重跑：幂等、不重复建人/资料/教育/经历，且保留原经历 id 与 derived_identity
 		const second = await importRecruitingBatch(
 			recruitingBatch(sample, "2026-01-15"),
 			{ actorId: OWNER, batchLabel: "2026校招算法批次" },
@@ -232,13 +229,12 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		).rows[0]?.n;
 		assert.equal(sourceCount, 1);
 
-		// 清除模拟解析版本以保持语料版本一致（供后续快照读取）
+		// 还原 derived_identity，避免后续快照读取因解析版本不一致而报错。
 		await pool.query(
 			"update experience set derived_identity = null where id=$1",
 			[firstExpId],
 		);
 
-		// 更新许青崖的经历：移除项目经历后应清理孤儿经历与孤儿说法
 		const xuCandidate = sample.candidates[1];
 		const xuEducation = sample.educations[2];
 		const xuWork = sample.experiences[2];
@@ -277,7 +273,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		await pool.query(
 			"insert into person(person_id,name) values('content-key-test','内容键用例')",
 		);
-		// 内部任职或待业段不允许非 work 类型
 		await assert.rejects(
 			pool.query(
 				`insert into experience(person_id, kind, experience_type, start_date, department, title, months)
@@ -293,7 +288,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			/experience_type_scope_1/,
 		);
 
-		// 同人同公司同岗位仅 experience_type 不同时，content_key 不同可共存
 		const inserted = await pool.query<{ content_key: string }>(
 			`insert into experience(person_id, kind, experience_type, start_date, end_date, company, title, description, months)
 			 values
@@ -303,20 +297,18 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			 returning content_key`,
 		);
 		assert.equal(new Set(inserted.rows.map((row) => row.content_key)).size, 3);
-		// 全职段的内容键不含经历类型，只有实习和项目追加类型
+		// work 类型不拼接 experience_type，保持与历史 content_key 兼容。
 		const work =
 			await pool.query(`select content_key, md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description) as untyped_key from experience
 			where person_id='content-key-test' and experience_type='work'`);
 		assert.equal(work.rows[0].content_key, work.rows[0].untyped_key);
 		await pool.query("delete from person where person_id = 'content-key-test'");
 
-		// 许青崖既有更近的 project（2025-11）又有全职 work（2025-08），recent_company/title 应优先全职 work
 		const xu = await personDetail("all", xuId);
 		assert.ok(xu);
 		assert.equal(xu.person.recentCompany, "星澜科技");
 		assert.equal(xu.person.recentTitle, "推荐系统高级工程师");
 
-		// 陆知远只有 internship（2025-11）与 project（2025-05），无全职时退回最近段
 		const lu = await personDetail("all", luId);
 		assert.ok(lu);
 		assert.equal(lu.person.recentCompany, "云枢智能");
@@ -361,7 +353,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			["陆知远"],
 		);
 
-		// catalog.experience 按 experience_type = 'project' 查询
 		const projectQuery = {
 			conditions: [
 				{
@@ -387,7 +378,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 	test("person_education RLS 隔离与 catalog.education 多段组合查询", async () => {
 		const cat = catalogSchema();
-		// 技术中心账号可见技术定向池（陆知远 2 段）+ 公共池（许青崖 1 段）= 3 段
 		const techRows = await withReadSnapshot(
 			{ account: USER_TECH },
 			async (c) => ({
@@ -411,7 +401,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			),
 		);
 
-		// 产品中心账号看不到技术定向池，只能看到公共池（许青崖 1 段），看不到陆知远的任何教育记录
 		const otherRows = await withReadSnapshot(
 			{ account: USER_OTHER },
 			async (c) => ({
@@ -436,7 +425,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			[xuId],
 		);
 
-		// 组合条件：本科 985 + 硕士人工智能专业 + 25/26 届
 		const eduCondition = {
 			id: "edu-combo",
 			label: "本科 985 且 25/26 届人工智能硕士",
@@ -476,14 +464,11 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		assert.equal(profile.sources[0]?.has_file, false);
 		assert.equal(profile.sources[0]?.source_kind, "recruiting_batch");
 
-		// 预览端点对无原件的批量导入资料返回 404 而非报错
 		const firstSource = profile.sources[0];
 		assert.ok(firstSource);
 		const resp = await resumeResponse(USER_TECH, firstSource.id, false);
 		assert.equal(resp.status, 404);
 
-		// SSR 渲染：不出现失效的预览按钮/原件对照/iframe；概要写联系方式，
-		// 专业、届别、教育经历和实习/项目徽章在履历里
 		const today = "2026-12-03";
 		const summaryHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
@@ -850,7 +835,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 	});
 
 	test("详情的教育经历和目录同一份：人事只有学历摘要、人才池有逐段时两段都在", async () => {
-		// EMP-1 的人事档案只有最高学历「明德大学 硕士」，入池的简历另有一段「启衡大学 本科」
 		await pool.query(
 			"insert into pool_member(pool_id,person_id,added_by,contacts) values($1,'EMP-1',$2,'{}')",
 			[TECH_POOL, OWNER],
@@ -927,7 +911,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			["明德大学", "硕士", null],
 			["启衡大学", "本科", "2014-09-01"],
 		]);
-		// 看不到人才池的账号只有人事的那一段
 		assert.deepEqual(await segments({ account: USER_COE }), [
 			["明德大学", "硕士", null],
 		]);

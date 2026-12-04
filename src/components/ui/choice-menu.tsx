@@ -11,11 +11,6 @@ import {
 } from "./dropdown-menu";
 import { Icon } from "./icon";
 
-/*
- * 几选一的菜单，每一项有图标、名字和一句说明，选中的那一项铺底，不另画勾。用在每一项都要
- * 解释一句的地方；只有名字的单选用下拉菜单的单选项。
- */
-
 export interface ChoiceMenuOption<T extends string> {
 	value: T;
 	label: string;
@@ -32,7 +27,6 @@ export function ChoiceMenu<T extends string>({
 	value: T;
 	onValueChange: (value: T) => void;
 	options: readonly ChoiceMenuOption<T>[];
-	/** 触发器，单个按钮。 */
 	children: ReactElement;
 }) {
 	return (

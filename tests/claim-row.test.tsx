@@ -1,7 +1,3 @@
-/**
- * 名单一行的第二行：这个人凭哪段经历进的名单。条件名不在这一行重复；凭的是第一行已经写着的
- * 那一段时不重抄；不止一段时写段数，时长写参与排名的累计值。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";

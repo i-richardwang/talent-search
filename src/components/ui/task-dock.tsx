@@ -12,12 +12,6 @@ import { type ReactNode, useId, useState } from "react";
 import { ActionIcon } from "./action-icon";
 import { Icon } from "./icon";
 
-/*
- * 后台任务停靠在视口右下角，照 lobehub 的 TaskDock：340px 宽，头部一行写这批任务现在怎样，
- * 下面一行一件。它是页面上的一块状态区，不是对话框：不抢焦点、不挡页面，Esc 不关它。
- * 点头部收起或展开；还在进行时右边是收起的箭头，做完了多一个关闭。
- */
-
 export type TaskDockStatus = "running" | "success" | "error";
 
 const STATUS_ICON = {
@@ -38,16 +32,11 @@ export function TaskDock({
 	title,
 }: {
 	"aria-label": string;
-	/** 头部右侧的一个文字动作，排在箭头前面。 */
 	action?: ReactNode;
-	/** 一行一件，用 `TaskDockItem`。 */
 	children: ReactNode;
-	/** 跟在状态后面的小字。 */
 	description?: ReactNode;
-	/** 做完以后关掉整块。 */
 	onDismiss: () => void;
 	status: TaskDockStatus;
-	/** 这批任务现在怎样，一句话。 */
 	title: ReactNode;
 }) {
 	const [expanded, setExpanded] = useState(true);
@@ -103,7 +92,6 @@ export function TaskDock({
 	);
 }
 
-/** 一件任务：名字一行，下面一行小字说它到哪一步了，出错时是红字。 */
 export function TaskDockItem({
 	detail,
 	error = false,

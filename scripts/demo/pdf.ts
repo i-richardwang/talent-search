@@ -67,7 +67,7 @@ ${experiences}
 </html>`;
 }
 
-/** 全 ASCII，流长度与交叉引用表偏移等于字节数。摘要区分原件及版本。 */
+/** 仅含 ASCII，确保字符长度与 PDF 字节偏移一致。 */
 function stubPdf(key: string) {
 	const stream = `BT /F1 18 Tf 36 785 Td (Synthetic demo resume) Tj 0 -24 Td /F1 10 Tf (${key}) Tj ET\n`;
 	const objects = [

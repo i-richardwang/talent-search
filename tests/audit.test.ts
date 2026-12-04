@@ -1,8 +1,3 @@
-/**
- * 操作记录：搜索、查看、导出各记一行，写下之后管理员在审计页按账号、人或搜索内容找得到。
- * 账号页上的几件事见 `auth.test.ts`。
- * 跑在临时 schema 上的真 SQL；人和账号都是合成的。
- */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { parseQuery } from "#/search/query-syntax";
@@ -16,7 +11,6 @@ const { createTurn, deleteSearch } = await import("#/server/turn");
 const { db, pool } = await import("#/db");
 const { auditEvent } = await import("#/db/schema");
 
-/** 一行里断言用得上的那几样。 */
 const told = async (needle = "") =>
 	(await listAudit(needle, 1)).rows.map((row) => [
 		row.username,

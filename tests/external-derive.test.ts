@@ -195,7 +195,6 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 	await pool.query("update experience set derived_identity='previous'");
 	process.env.EXTRACT_MODEL = model;
 	process.env.DERIVE_MODE = "model";
-	// 内置模式先沿用外部提交，再用同一组合成经历独立验证 agent 的处理结果。
 	await run("derive");
 	assert.deepEqual(await facts(), external);
 	await pool.query("delete from derive_request");
@@ -214,7 +213,6 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 	}
 	assert.deepEqual(await facts(), external);
 	assert.deepEqual([...toolsSeen].sort(), ["derive_list", "derive_submit"]);
-	// 内置 agent 已提交的答案在外部模式继续有效。
 	await pool.query("update experience set derived_identity='previous'");
 	process.env.DERIVE_MODE = "external";
 	await run("derive");
@@ -306,7 +304,6 @@ test("同步删除了提供原文的经历时拒收旧请求，同样的输入�
 	assert.deepEqual(await submit("extract", group.standard, [item]), [
 		"accepted",
 	]);
-	// 只剩已经解析过的同内容经历时，也能保留之前提交的结果。
 	const {
 		rows: [source],
 	} = await pool.query("select experience_id from derive_request where id=$1", [

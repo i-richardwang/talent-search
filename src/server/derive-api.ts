@@ -61,7 +61,7 @@ export function deriveSubmission<T extends z.ZodType>(answer: T) {
 		results: z.array(answer).min(1).max(MAX_BATCH),
 	});
 }
-// HTTP 逐项给回执，交错的项目由 saveResults 标记 invalid。
+// HTTP 接口按项返回回执，单条格式错误留由 saveResults 标记为 invalid
 const envelope = deriveSubmission(z.unknown());
 export async function receiveDeriveResults(
 	request: Request,

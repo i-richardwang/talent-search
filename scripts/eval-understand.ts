@@ -1,53 +1,22 @@
 /**
- * 查询理解验收：拿「当前条件 + 一句话」跑真模型，看新的条件表、说明和**搜出来的名单**对不对。
+ * 查询理解与真实检索执行验收（设 EVAL_SHOW_SQL=1 可打印每条条件的 SQL 与参数）。
+ * 用法：bun run eval:understand [用例文件.json ...]（默认读取 evals/understand/*.json）
  *
- * 用法：bun run eval:understand            # 读 evals/understand/*.json
- *      bun run eval:understand 文件.json
- *
- * 用例文件是一个 JSON 数组，每项：
+ * 用例格式（JSON 数组，除 name/say 外均为可选）：
  *   { "name": "补充需求，去掉一条",
- *     "base": "推荐算法, +company:字节",   // 可选：当前条件，一行查询语法（search/query-syntax.ts），编译成查询
- *     "history": ["HR：找做推荐算法的", "你：按这些条件找：推荐算法。"],
- *                                      // 可选：这次找人之前的对话，写成发给模型的样子（search/history.ts）
- *     "say": "不用非得是字节",          // 这一句话
- *     "drop": "+company:字节",             // 可选：新表里必须没有的条件，一行查询语法
- *     "has": "education:>=本科",       // 可选：新表里必须有一条同强度、选中同样的段或人的条件
- *     "add": ["+团队"],                // 可选：新加的条件里必须提到的词，前缀 + / - 是加分 / 排除
- *     "tells": true,                   // 可选：必须对 HR 说一句话（有搜不了的要求）
- *     "asks": true,                    // 可选：必须问一个问题，并给出 HR 可以选的回答
- *     "choices": [["Web", "网页"], ["芯片前端", "数字前端"]], // 可选：current 与选项的标签须覆盖每组解释，每组命中一种写法即可；仍需人工核对含义
- *     "quiet": true,                   // 可选：不该对 HR 说任何话
- *     "together": [["字节", "算法"]],  // 可选：每组词写在同一条新条件里（同一段经历）
- *     "apart": [["字节", "算法"]],     // 可选：每组词分写在不同的新条件里（只要求同一个人）
- *     "empty": true,                   // 可选：新表必须是空的
- *     "rewrite": true,                 // 可选：这句话换了一件事，不要求保留 base
- *     "includes": ["E1026"],           // 可选：名单上必须有的工号
- *     "excludes": ["E1029"],           // 可选：名单上不能有的工号
- *     "before": [["E1027", "E1026"]],  // 可选：前一个人排在后一个人前面
+ *     "base": "推荐算法, +company:字节",   // 初始条件（单行查询语法，见 search/query-syntax.ts）
+ *     "history": ["HR：...", "你：..."],  // 历史对话（见 search/history.ts）
+ *     "say": "不用非得是字节",            // 本轮用户输入
+ *     "drop": "+company:字节",            // 新查询中须移除的条件
+ *     "has": "education:>=本科",          // 新查询中须包含等价条件（同强度且命中相同段/人）
+ *     "add": ["+团队"],                   // 新增条件须提及的词（+ 为 boost，- 为 exclude）
+ *     "tells": true, "asks": true, "quiet": true, // 是否须提示、追问或保持静默
+ *     "choices": [["Web", "网页"]],       // 当前解释与追问选项须覆盖各词组之一
+ *     "together": [["字节", "算法"]],     // 须写在同一新增条件中
+ *     "apart": [["字节", "算法"]],        // 不得写在同一新增条件中
+ *     "empty": true, "rewrite": true,     // empty 要求空条件；rewrite 允许不保留 base
+ *     "includes": ["E1026"], "excludes": ["E1029"], "before": [["E1027", "E1026"]],
  *     "evidence": { "E1026": { "months": 12, "place": "甲辰科技" } } }
- *                                      // 可选：这个人第一条主张的累计月数；每一行证据都在这个地方
- *
- * 没有 rewrite 的用例，base 里除了 drop 的每一条都必须原样留在新表里（同一个 id、同样的内容）——
- * 模型不能顺手丢掉或改掉用户没提到的条件。词比对折叠全半角、大小写和空白，按包含算，
- * 比的是条件拿来搜的字（seek 的正则和判据、文字参数、where 里的文字取值）：模型写「团队管理」也算提到了「团队」。
- *
- * 名单这一半（has、includes、excludes、before、evidence）按搜索的真实执行打分：模型写的 SQL
- * 搜出谁、证据是哪几段、累计多久，和工作台同一条路（`search/execute.ts`）。哪一段经历算数是
- * 模型这一轮读完下的结论（`server/judged.ts`）：每个用例是一次找人任务，名单只读它名下的结论，
- * 用例跑完连同任务一起删。标签只是
- * 写给 HR 的话，不当作已验证的解释；名单对了才算对。这一半要在有对应数据的库上跑：按期记录和
- * 限定公司的经历那几个用例用合成样例同步并完成一轮解析的库（`TALENT_SOURCE=csv-dir`，样例目录
- * `src/corpus/sources/sample`）；不配置抽取端点也要运行 derive，生成岗位与原文的说法边。
- *
- * 设了 `EVAL_SHOW_SQL=1` 时每个用例下面列出每条的 FROM、seek、where 和参数，给人对照标签读。
- *
- * 一个用例只要有一处不对就打叉，退出码看的是有没有打叉的用例。模型写的说明原样显示在界面上，
- * 里面出现内部用词（`lib/internal-words.ts`）也算一处不对；那句话要书面简洁：一句话、
- * 不带括号，可选的回答和它的说明带括号也算。
- *
- * 调用与工作台相同的入口（`server/llm.ts` 的 `understand`，评的是提交检查录取、会写进记录
- * 的那份），用当前配置的端点和模型；词表和记录流从当前库里取，和线上发给模型的是同一份。
- * 合成用例进仓库（sample.json）；真实的找人问题不进版本库。
  */
 
 import "@tanstack/react-start/server-only";
@@ -75,7 +44,6 @@ import { type RecordStep, reader } from "#/server/reading";
 import { scoreEvidence } from "#/server/scoring";
 import { createTurn, deleteSearch } from "#/server/turn";
 
-/** 说明里的人数：「12 人」「两百多位」「几十个人」 */
 const PEOPLE_COUNT =
 	/\d+\s*(人|位|名)|[一二两三四五六七八九十百千万几多]+(个人|位|名)/;
 
@@ -126,10 +94,7 @@ function loadCases(file: string): Case[] {
 				throw new Error(`${where}：${key} 解析不出任何条件`);
 			return compileConditions(parsed).conditions;
 		};
-		/**
-		 * 当前条件写成对话记录里的样子：对话里写了「做过什么」的条件都带判据（提交检查不收没写的），
-		 * 一行语法编不出判据，这里补上。不补的话模型沿用时会替它写一条，就不是原样保留了。
-		 */
+		// 单行查询语法不含判据，须补全默认判据以匹配对话条件格式，避免模型沿用时因补写判据被判定为修改
 		const conversational = (conditions: QueryCondition[]) =>
 			conditions.map((c) =>
 				c.seek && !c.seek.criterion
@@ -177,7 +142,6 @@ function loadCases(file: string): Case[] {
 			base: conversational(syntax("base")),
 			history: list("history"),
 			say: c.say.trim(),
-			// 去掉的是 base 里的条件，和 base 一样补上判据才认得出
 			drop: conversational(syntax("drop")),
 			has: syntax("has"),
 			add,
@@ -230,10 +194,7 @@ const cases = files.flatMap(loadCases);
 const norm = (word: string) =>
 	word.normalize("NFKC").toLowerCase().replace(/\s/g, "");
 
-/**
- * 一条条件拿来搜的字：捞说法的正则和判据、文字参数和 where 里直接写的文字取值。标签不算：它只是写给 HR
- * 的话，「不要求做算法」里有「算法」，搜的却不是算法。
- */
+/** 排除仅作展示的 label，避免否定表述误命中。 */
 function wordsOf(c: QueryCondition): string[] {
 	return [
 		...(c.seek ? [...c.seek.patterns, c.seek.criterion ?? ""] : []),
@@ -246,20 +207,12 @@ function wordsOf(c: QueryCondition): string[] {
 const mentions = (c: QueryCondition, word: string) =>
 	wordsOf(c).some((w) => norm(w).includes(norm(word)));
 
-/**
- * 一条条件的身份，用来比两条条件是不是同一个要求：经历条件比选中的段，人的条件比满足的人；
- * 强度不改写，排除比的也是它选中的段。跑不了的条件抛出原因。
- */
 async function selectedBy(c: QueryCondition): Promise<string> {
 	const [one] = await selection({ conditions: [c] });
 	if (!one?.selected) throw new Error(one?.problem ?? "这条条件没有跑");
 	return one.selected.join(",");
 }
 
-/**
- * 用例的找人任务记在这个账号名下。它没有密码凭据，登录不了；库里没有就建一个。数据范围是
- * 库里每一个最上一级的组织，验收的名单数的是全部有部门的人。
- */
 const EVAL_ACCOUNT = "eval";
 
 let failed = 0;
@@ -296,8 +249,7 @@ try {
 	for (const c of cases) {
 		const problems: string[] = [];
 		let summary = "";
-		// 每个用例是一次找人任务：模型读过的经历算不算记在它名下，名单也只认它名下的；用例跑完连同
-		// 任务一起删掉，不留给下一个用例。步骤不用记，结论照存
+		// 每个用例隔离在独立搜索链中以隔离经历判定结论，结束后清理
 		const { turnId: rootTurnId } = await createTurn(EVAL_ACCOUNT, {
 			kind: "spec",
 			spec: emptySpec(),
@@ -375,7 +327,6 @@ try {
 					problems.push(`当前解释和选项没有说明「${words.join(" / ")}」`);
 			if (c.quiet && notes) problems.push(`不该说话：${notes.says}`);
 			if (c.empty && next.length > 0) problems.push("条件表应当是空的");
-			// 那句话、可选的回答和每条标签原样显示给 HR：不能带代码和模型那一侧的词，要书面简洁
 			const shown = notes
 				? [
 						notes.says,
@@ -395,7 +346,7 @@ try {
 			}
 			for (const line of shown)
 				if (/[（）()[\]【】]/.test(line)) problems.push(`说明带括号：${line}`);
-			// 名单上的人数只在名单上说：AI 查到的是字面写到的人，写进说明 HR 会对不上
+			// 禁止说明文案包含人数：模型仅见字面召回数，与最终确认名单人数不一致
 			for (const line of shown)
 				if (PEOPLE_COUNT.test(line)) problems.push(`说明里写了人数：${line}`);
 			if (notes && /[。！？!?].+/.test(notes.says))

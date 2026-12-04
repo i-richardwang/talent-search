@@ -5,11 +5,6 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 import { Icon } from "./icon";
 
-/*
- * 首页输入框下面的一组条目。一条是整行可点的一块（`render` 传路由的 `<Link>` 或按钮）；
- * `record` 是做过的事，`prose` 是一句可以拿去用的话。
- */
-
 export function GroupBlock({
 	title,
 	description,
@@ -56,9 +51,7 @@ export function GroupBlockItem({
 	icon: LucideIcon;
 	title: ReactNode;
 	description?: ReactNode;
-	/** 行尾的时间；占住固定的最小宽度，一列时间竖着对齐。 */
 	extra?: ReactNode;
-	/** 这一条说的那件事还在进行：图标的位置换成转着的圈。 */
 	loading?: boolean;
 	variant?: "record" | "prose";
 }) {
@@ -96,7 +89,6 @@ export function GroupBlockItem({
 	});
 }
 
-/** 组名行尾的一个文字动作，如「查看全部」。 */
 export function GroupBlockAction({
 	className,
 	type = "button",

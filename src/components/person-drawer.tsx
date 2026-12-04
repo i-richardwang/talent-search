@@ -16,7 +16,6 @@ type DrawerNavigation = {
 	next?: () => void;
 };
 
-/** 按当前列表页顺序构造抽屉的上一位 / 下一位跳转回调。 */
 export function siblingNavigation(
 	rows: readonly { personId: string }[],
 	currentId: string,
@@ -46,7 +45,6 @@ function isEditable(target: EventTarget | null): boolean {
 	);
 }
 
-/** 人员详情的抽屉外壳：人才池、清单、我的跟进和人员总库共用，关掉之后回到哪由列表路由决定。 */
 export function PersonDrawer({
 	close,
 	title,
@@ -60,7 +58,6 @@ export function PersonDrawer({
 }) {
 	return (
 		<DetailDrawer
-			/* 任职经历带着组织路径，详情档一行放不下几个字，给到宽的那一档 */
 			width="var(--container-detail-wide)"
 			close={close}
 			extra={extra}
@@ -71,10 +68,6 @@ export function PersonDrawer({
 	);
 }
 
-/**
- * 抽屉里的一个人：页头是名字和编号，右边登记联系、加入清单、上一位下一位（键盘 ↑↓）、
- * 展开到完整档案和关闭；正文是 `PersonDetail`。
- */
 export function PersonRecord({
 	data,
 	today,
@@ -123,7 +116,6 @@ export function PersonRecord({
 			extra={
 				<>
 					<PersonActions owner={data.owner} person={person} />
-					{/* 抽屉在窄屏上铺满，切换和展开都用不上 */}
 					{hasNavigation && (
 						<>
 							<ActionIcon

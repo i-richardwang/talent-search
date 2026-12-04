@@ -1,22 +1,12 @@
 /**
- * 检索质量验收：拿业务方给的「已知答案的找人问题」跑真检索，报召回与名次。
+ * 检索与排序质量验收（不含查询理解，经历词按字面召回计入）。
+ * 用法：bun run eval [用例文件.json ...]（默认读取 evals/search/*.json）
  *
- * 用法：bun run eval            # 读 evals/search/*.json
- *      bun run eval 文件.json
- *
- * 用例文件是一个 JSON 数组，每项：
+ * 用例格式（JSON 数组）：
  *   { "name": "找有支付风控经验的人",
- *     "query": "支付/风控 kind:external,+带团队",  // 一行查询语法，见 search/query-syntax.ts
- *     "expect": ["E1001", "E2042"],        // 已确认应当出现的工号
- *     "reject": ["E3007"] }                // 可选：已确认不该出现的工号
- *
- * `reject` 衡量精度。多写几个取值这类改动同时可能找回漏掉的人和放进不相干的人，
- * 只报召回的话，往查询里多塞几个词永远是「变好」。
- * 真实评估用例不进版本库（问题和期望结果指向真人）；仓库只带 `evals/search/sample.json`——
- * 全部指向合成样例语料（src/corpus/sources/sample/）的可执行基线，干净克隆也能跑通。
- *
- * query 用一行查询语法而不是原话：这里衡量的是**检索与排序**，不含模型理解这一步；
- * 理解的对错由 `bun run eval:understand` 验收。用例没有所属的找人任务，经历词按字面捞到的都算。
+ *     "query": "支付/风控 kind:external,+带团队", // 单行查询语法，见 search/query-syntax.ts
+ *     "expect": ["E1001", "E2042"],            // 须召回的工号
+ *     "reject": ["E3007"] }                    // 可选：不得召回的工号
  */
 import "@tanstack/react-start/server-only";
 import { readdirSync, readFileSync } from "node:fs";
@@ -28,9 +18,6 @@ import { RESULT_MAX } from "#/search/weights";
 
 type Case = { name: string; query: string; expect: string[]; reject: string[] };
 
-/**
- * 形状校验从严：没有 expect 的用例会得出 0/0，却显示成绿色的 ✓，所以直接报错。
- */
 function loadCases(file: string): Case[] {
 	const data: unknown = JSON.parse(readFileSync(file, "utf8"));
 	if (!Array.isArray(data) || data.length === 0)

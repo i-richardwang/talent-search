@@ -1,29 +1,13 @@
 /**
- * 抽取质量验收：拿已知答案的简历段跑真抽取，报召回、精确和投入档。
+ * 经历能力抽取质量验收。
+ * 用法：bun run eval:extract [用例文件.json ...]（默认读取 evals/extract/*.json）
  *
- * 用法：bun run eval:extract            # 读 evals/extract/*.json
- *      bun run eval:extract 文件.json
- *
- * 用例文件是一个 JSON 数组，每项：
- *   { "name": "A1：Java开发工程师",
- *     "title": "Java开发工程师", "company": "某科技", "description": "负责……",
- *     "gold": [{ "words": ["接口开发", "API 开发"], "depth": "做过" }],
- *     "ok": ["后端开发"],        // 可选：写了不算错、没写也不算漏的写法
- *     "keep": ["售后"],          // 可选：这段必须保住的限定语，出现在任一个词里即算保住
- *     "reject": ["华为"] }       // 可选：不该出现的字样（项目名、公司名）
- *
- * 好的标准：每一项都是 HR 会拿来找人的能力（「找做过___的人」「找会___的人」），写到能区分
- * 业务的那一档，不带场景、公司、产品、活动名，不是目标、指标、日常材料或泛泛的动作；档看原文
- * 里直接说这一项的那句话。金标按这个标准写：`words` 是一组可接受的写法，抽出任一种算命中；
- * `depth` 是这一项的档，两档都说得通时写「主导|做过」，判成任一个都算对，隔一档
- * （主导与提到互换）是严重错。抽出的词对不上任何一项、也不在 `ok` 里，算多写。
- *
- * gold 为空数组表示原文没有可提取的能力。没有 gold 的段仍检查动作尾、长度和用例指定的限定语。
- * 明确列为可接受的写法按全名验收。任一段未通过，进程以非零退出码退出。
- * 合成用例进仓库（sample.json，干净克隆也能跑通）；真实段是真人的简历原文，
- * 不进版本库。各文件分别汇总：合成段偏短偏整齐，和真实段的数字不能相加着看。
- *
- * 在独立语料库中通过解析 agent 取题和提交，按正式解析规则评估回答。
+ * 用例格式（JSON 数组）：
+ *   { "name": "A1：Java开发工程师", "title": "...", "company": "...", "description": "...",
+ *     "gold": [{ "words": ["接口开发", "API 开发"], "depth": "做过" }], // 可选；depth 支持 "主导|做过"
+ *     "ok": ["后端开发"],   // 可选：可接受但不强制召回的写法
+ *     "keep": ["售后"],     // 可选：任一产出词须包含的限定语
+ *     "reject": ["华为"] }  // 可选：禁止出现的子串
  */
 
 import "@tanstack/react-start/server-only";
@@ -108,7 +92,6 @@ const files =
 if (files.length === 0) throw new Error(`${dir} 下没有用例文件`);
 const cases = files.flatMap(loadCases);
 
-/** 写法比对：折叠全半角、大小写和空白，「Spring Boot」与「springboot」算同一个。 */
 const norm = (word: string) =>
 	word.normalize("NFKC").toLowerCase().replace(/\s/g, "");
 const same = (words: string[], word: string) =>

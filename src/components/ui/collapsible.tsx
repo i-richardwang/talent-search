@@ -4,11 +4,6 @@ import { Collapsible as BaseCollapsible } from "@base-ui/react/collapsible";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 受控的展开与收起：`Collapsible` 是面板，收起时内容卸载；`CollapsibleTrigger` 是它的开关，
- * 写 `aria-expanded` 与 `aria-controls`。两者不必相邻，靠同一个 `panelId` 配对。
- */
-
 interface CollapsibleProps {
 	children?: ReactNode;
 	id: string;
@@ -32,7 +27,6 @@ interface CollapsibleTriggerProps
 	> {
 	onOpenChange: (open: boolean) => void;
 	open: boolean;
-	/** 它开合的那个 `Collapsible` 的 `id`。 */
 	panelId: string;
 }
 

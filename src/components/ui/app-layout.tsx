@@ -18,18 +18,11 @@ import {
 } from "./drawer";
 import { Icon } from "./icon";
 
-/*
- * 应用外壳：左边 `AppNav` 落在画布上，右边 `AppContent` 是内缩的内容卡片，卡片里每一栏
- * 顶上是一条 `NavHeader`。`AppNavDrawer` 是从左边滑出、和导航栏同一块画布的一栏。
- */
-
-/** 导航栏右缘那个 0 宽的容器：导航栏里打开的抽屉挂在这里，从导航栏的边上滑出。 */
 const NavDrawerAnchor = createContext<HTMLElement | null>(null);
 
-/** 导航栏的宽（px），默认值和 `--container-nav` 同宽。 */
+/** 导航栏宽度（px），默认值与 --container-nav 保持一致。 */
 export const NAV_WIDTH = { default: 280, max: 400, min: 240 } as const;
 
-/** `navCollapsed`：导航栏收起时卡片左边也内缩，不贴着窗口边。 */
 export function AppLayout({
 	navCollapsed = false,
 	className,
@@ -44,10 +37,6 @@ export function AppLayout({
 	);
 }
 
-/**
- * 左侧导航栏：lg 以上常驻，lg 以下不显示，内容由使用方另放进抽屉。宽和收起由使用方记住：
- * `onWidthChange` 在拖完一次后给出新宽。
- */
 export function AppNav({
 	width,
 	onWidthChange,
@@ -88,10 +77,6 @@ export function AppNav({
 	);
 }
 
-/**
- * 导航栏顶上那一行：左边是当前账号（`AppNavIdentity`，点开账号菜单），右边是收起导航栏的
- * 开关 `toggle`，平时藏着，指针进入导航栏或焦点落到它身上时出现。
- */
 export function AppNavHeader({
 	children,
 	toggle,
@@ -111,10 +96,6 @@ export function AppNavHeader({
 	);
 }
 
-/**
- * 导航栏顶上的当前账号：头像、名字和一个向下的箭头，整行是一个按钮，放进
- * `DropdownMenuTrigger` 打开账号菜单。悬停和菜单开着时出底，名字太长省略。
- */
 export function AppNavIdentity({
 	avatar,
 	name,
@@ -141,16 +122,9 @@ export function AppNavIdentity({
 	);
 }
 
-/** 浮层触发器按它认出这是原生 `<button>`（见 `native-button.ts`）。 */
+// 供 native-button.ts 识别为原生 <button> 触发器。
 AppNavIdentity.displayName = "AppNavIdentity";
 
-/**
- * 贴着左边滑出的一栏。`title` 不给时不画顶上那一行，由内容自己出头部和关闭钮
- * （窄屏的导航抽屉：导航栏顶上那一行里有它）。
- *
- * 平时贴着窗口左边、盖一层背板。`anchored` 且打开它的地方在宽屏导航栏里时，它从导航栏
- * 的右缘滑出、盖在内容卡片上，没有背板：点别处不关，导航栏和卡片还能用。
- */
 export function AppNavDrawer({
 	open,
 	onClose,
@@ -162,7 +136,6 @@ export function AppNavDrawer({
 	open: boolean;
 	onClose: () => void;
 	title?: string;
-	/** 没有 `title` 时给读屏读的名字。 */
 	label?: string;
 	anchored?: boolean;
 	children: ReactNode;
@@ -219,7 +192,6 @@ export function AppNavDrawerClose({ onClose }: { onClose: () => void }) {
 	);
 }
 
-/** 内容卡片。它自己不滚动：卡片里的每一栏各自决定滚动归谁。 */
 export function AppContent({ children }: { children: ReactNode }) {
 	return (
 		<div className="ui-app-content">
@@ -228,10 +200,6 @@ export function AppContent({ children }: { children: ReactNode }) {
 	);
 }
 
-/**
- * 首页那一屏：页头浮在顶上、不占高，问句、输入面和 `children` 排成居中的一列。
- * 放得下时输入面落在中线附近，放不下就从顶上排起。
- */
 export function AppHome({
 	header,
 	title,
@@ -257,7 +225,6 @@ export function AppHome({
 	);
 }
 
-/** 一栏顶上的页头：`left` 靠左、`right` 靠右，`children` 占中间剩下的宽。 */
 export function NavHeader({
 	left,
 	right,
@@ -278,7 +245,6 @@ export function NavHeader({
 	);
 }
 
-/** 页头里的标题，一行放不下就截断。主栏的是这一屏的 h1，侧栏的用 h2。 */
 export function NavHeaderTitle({
 	as: Heading = "h1",
 	className,

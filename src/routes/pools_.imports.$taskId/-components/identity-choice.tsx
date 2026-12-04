@@ -3,7 +3,6 @@ import { Text } from "#/components/ui/text";
 import type { IdentityCandidate } from "#/identity/match";
 import { dots } from "#/lib/format";
 
-/** 人才库里已经有相似的人：HR 选这份简历是其中哪一位，或者都不是。 */
 export function IdentityChoice({
 	candidates,
 	value,
@@ -11,7 +10,7 @@ export function IdentityChoice({
 	onChange,
 }: {
 	candidates: IdentityCandidate[];
-	/** 选中的人员编号；「都不是」是 `new`，还没选是空串。 */
+	/** 选中的 personId；新建人员为 "new"，未选择为空字符串。 */
 	value: string;
 	disabled: boolean;
 	onChange: (value: string) => void;

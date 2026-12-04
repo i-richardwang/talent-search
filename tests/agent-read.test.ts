@@ -1,8 +1,3 @@
-/**
- * 读经历（`server/reading.ts`，经查询理解的 `read` 工具），和提交前「候选人的经历读完没有」的
- * 检查。跑在临时 schema 上的真 SQL，不经过模型：直接按工具的入参调，每一批算不算由用例自己给。
- * 数据全是合成的。每个用例是一次自己的找人任务：结论记在它名下，也只认它名下的。
- */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import type { TraceStep } from "#/search/trace";
@@ -22,7 +17,7 @@ import {
 	table,
 } from "./fixture";
 
-/** 按字节装批只在设了上限时生效；这里设上，长原文的用例才分得出批。 */
+// 显式设置字节上限，使长原文用例触发按字节分批
 const BATCH_BYTES = 65536;
 process.env.LLM_READ_BATCH_BYTES = String(BATCH_BYTES);
 
@@ -38,9 +33,7 @@ const record: RecordStep = async (_step, persist) => {
 	await persist?.(db);
 };
 
-/** 一批读不完、一轮读得完的那一组有多少人。 */
 const MANY = READ_BATCH + 40;
-/** 一轮读不完的那一组有多少人；其中职级高的 `LEADS` 个。 */
 const TOO_MANY = READ_MAX + 10;
 const LEADS = 20;
 
@@ -111,7 +104,6 @@ before(async () => {
 	]);
 });
 
-/** 模型会写的一条带判据的经历条件：新写的，不带 id。 */
 const seeking = (
 	label: string,
 	patterns: string[],
@@ -126,13 +118,11 @@ const seeking = (
 	...over,
 });
 
-/** 开一次找人任务，连同在它里面调的一套工具；`judge` 是读一批经历时哪些段算，默认都算。 */
 async function agent(judge?: Judge) {
 	const search = await openSearch();
 	return { ...(await agentOn(search, [], judge)), search };
 }
 
-/** 这次找人任务里一条判据下存了哪些结论。 */
 async function saved(search: string, criterion: string) {
 	const { rows } = await pool.query<{ fits: boolean }>(
 		"select fits from experience_verdict where root_turn_id = $1 and criterion_key = $2 order by fits desc",
@@ -501,7 +491,7 @@ describe("读经历", () => {
 		let together = 0;
 		const { call, steps, seen, search } = await agent(async (batch) => {
 			together = Math.max(together, ++reading);
-			// 让出一拍：别的批这时已经发出去了
+			// 让出事件循环以验证多批次并发执行
 			await new Promise((resolve) => setTimeout(resolve, 5));
 			reading--;
 			return batch.segments.map((s) => s.n);
@@ -538,7 +528,6 @@ describe("读经历", () => {
 	});
 
 	test("读完一波重新取当前候选：已经确定不满足必须条件的人，其余经历不再占读取额度", async () => {
-		// 模具设计两批才读得完的一个人：一段铸件检测，其余是模具设计
 		const MOULDS = READ_BATCH * 2;
 		await seed([
 			{
@@ -626,7 +615,6 @@ describe("读经历", () => {
 			[READ_MAX, TOO_MANY, TOO_MANY - READ_MAX],
 		);
 		assert.match(tried.todo, /到上限了/);
-		// 到了上限照常提交，加上一条还没读过的加分条件也收
 		const boost = seeking("带过班组", ["装配班长"], "带过装配班组", {
 			mode: "boost",
 		});
@@ -645,7 +633,6 @@ describe("读经历", () => {
 			"没确认的都是 P5 的人，P8 这一档确认完了",
 		);
 
-		// 条件不变再来一轮：读过的不重读，从没读到的接着读，读完名单就完整了
 		const resumed = await agentOn(search);
 		const rest = await resumed.call<Read>("read", { conditions });
 		assert.deepEqual(rest.conditions, [

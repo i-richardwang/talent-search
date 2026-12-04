@@ -1,23 +1,16 @@
 import { animate, type MotionValue, motionValue } from "motion";
 import { foldTransition } from "./motion-token";
 
-/*
- * `DraggablePanel` 的宽度状态，与 React 无关：拖动、键盘调宽、双击复原、展开收起的
- * 宽度动画都在这里。宽度放在两个 motion 值里，拖动时逐帧改值不经过 React 渲染：
- * `size` 是面板外框的宽，收起时动画到 0；`content` 是里面内容的宽，收起过程中保持
- * 原宽，内容整块滑出而不是被挤窄重排。
- */
+// 维护两个独立 MotionValue 以在拖动与折叠时绕过 React 重渲染：
+// size 控制外框宽度（收起时归零），content 保持内容原宽，避免收起过程中内部重排。
 
 export type PanelPlacement = "left" | "right";
 
-/** 键盘每按一下调多少像素；按住 Shift 或用 PageUp/PageDown 时是快档。 */
 const KEY_STEP = 10;
 const KEY_STEP_FAST = 50;
 
-/** 屏幕上往右为正；面板往哪边长由 `grow` 换算。 */
 const SCREEN_DELTA: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1 };
 
-/** 左边的面板往右拖变宽，右边的面板往左拖变宽。 */
 const GROW: Record<PanelPlacement, 1 | -1> = { left: 1, right: -1 };
 
 export interface PanelOptions {
@@ -33,7 +26,6 @@ export interface PanelOptions {
 
 interface PanelState {
 	dragging: boolean;
-	/** 展开或收起的宽度动画进行中。 */
 	folding: boolean;
 }
 
@@ -46,7 +38,7 @@ interface KeyInput {
 const clamp = (value: number, min: number, max: number) =>
 	Math.min(Math.max(value, min), max);
 
-/** 直接推 motion 值的动画不读 `MotionConfig`，减少动态效果在这里自己判断。 */
+// 命令式 animate() 不受 MotionConfig 约束，需单独读取系统减少动态效果偏好。
 const reducedMotion = () =>
 	typeof matchMedia === "function" &&
 	matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -54,10 +46,7 @@ const reducedMotion = () =>
 let locks = 0;
 let saved = { cursor: "", userSelect: "" };
 
-/**
- * 拖动期间整页换成调宽的光标、禁止选中文字，Esc 取消这次拖动。
- * 同时有几处在拖时按计数恢复，最后一处放手才还原 `<body>` 的样式。
- */
+// 引用计数管理 body 拖拽锁，避免多实例并发拖拽时提前还原样式。
 function lockBody(onEscape: () => void) {
 	const { style } = document.body;
 	const onKeyDown = (event: KeyboardEvent) => {
@@ -91,7 +80,7 @@ export function createPanelController(initial: PanelOptions) {
 	let state: PanelState = { dragging: false, folding: false };
 	let unlock: (() => void) | undefined;
 	let foldTo = target;
-	// 挂上之后的第一帧里宽度的变化（水合后读到记住的宽度）直接到位，不做动画
+	// 首帧前直接跳到目标宽度（如水合后恢复持久化宽度），不播放过渡动画。
 	let settled = false;
 
 	const size: MotionValue<number> = motionValue(target);
@@ -116,7 +105,6 @@ export function createPanelController(initial: PanelOptions) {
 		return { max, min };
 	};
 
-	/** 从右往左排版时屏幕方向反过来。 */
 	const growSign = () =>
 		GROW[options.placement] *
 		(element && getComputedStyle(element).direction === "rtl" ? -1 : 1);
@@ -212,7 +200,7 @@ export function createPanelController(initial: PanelOptions) {
 		}
 		if (state.dragging) return;
 		if (size.get() === target) {
-			// 反向切换可能在上一段动画还没走动时就落回目标，不停下它会冲过新的目标
+			// 快速反向切换时 size 可能仍等于新 target，需显式停止残留动画避免过冲。
 			size.stop();
 			content.stop();
 			if (state.folding) {
@@ -244,7 +232,6 @@ export function createPanelController(initial: PanelOptions) {
 		bounds,
 		drag,
 		motion: { content, size },
-		/** 双击分隔条：回到默认宽度，收着的先展开。 */
 		reset: () => {
 			if (!options.expand) options.onExpandChange?.(true);
 			options.onSizeChange?.(options.defaultSize);

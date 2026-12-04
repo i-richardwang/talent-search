@@ -4,13 +4,8 @@ import { ActionIcon } from "#/components/ui/action-icon";
 import { Input } from "#/components/ui/input";
 import { ModifiedMark } from "../shared/marks";
 
-/** 显示最多三位小数；存的值不取整。 */
 const shown = (value: number) => String(Number(value.toFixed(3)));
 
-/**
- * 右栏里调一个数的框：左端的符号按住左右拖改值（Shift 十倍、Alt 十分之一），拖的过程中
- * 只预览（`onPreview` 给数，放弃时给 null），松手才记一步。中间可以直接输入，回车或离开时提交。
- */
 export function NumberField({
 	label,
 	max,
@@ -31,7 +26,6 @@ export function NumberField({
 	modified: boolean;
 	onCommit: (value: number) => void;
 	onPreview: (value: number | null) => void;
-	/** 给了才在改过的项右端放还原按钮。 */
 	onReset?: () => void;
 	step: number;
 	symbol: string;
@@ -61,7 +55,6 @@ export function NumberField({
 		setInvalid(false);
 	}, [value]);
 
-	/** 输入的数不改写：写不对或超出范围时不提交，框下说要什么样的数。 */
 	const commitText = () => {
 		if (!dirty.current) return;
 		const next = Number(text.trim());
@@ -74,7 +67,6 @@ export function NumberField({
 		setText(String(next));
 		onCommit(next);
 	};
-	/** 按键对应的新值：方向键按步长，Home / End 到两端；别的键返回 undefined。 */
 	const keyed = (
 		event: { key: string; shiftKey: boolean; altKey: boolean },
 		keys: { up: string[]; down: string[] },

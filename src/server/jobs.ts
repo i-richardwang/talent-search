@@ -1,9 +1,3 @@
-/**
- * pg-boss 在应用进程中调度解析与整理，队列和时刻存于 pgboss schema。
- * exclusive 队列各只保留一个待处理或运行任务。处理函数检查任务是否需要运行，
- * 记录、锁、日志与执行交给 tasks.ts。
- */
-
 import "@tanstack/react-start/server-only";
 import { sql, TransactionRollbackError } from "drizzle-orm";
 import { fromDrizzle, PgBoss, type UpdateQueueOptions } from "pg-boss";
@@ -22,27 +16,15 @@ import { processNextResume } from "./talent-import";
 import { ensureDefaultPool } from "./talent-pools";
 import { runTask } from "./tasks";
 
-/** 后台跑的两种任务。同步不在其中：它读的是别处的数据，由命令行按外面的节奏跑。 */
 export type JobKind = Exclude<TaskKind, "sync">;
 
-/**
- * 自动解析开启时，每五分钟检查待解析的段和待发布的暂存结果。整理一天一次，
- * 只判还没判过的词（`corpus/vocabulary.ts`）。判定归外部时这一轮
- * 仍然会跑——它要让外部提交的判定生效，并且收集新的词。
- */
+/** 外部判定模式下 review 仍需按排班运行以生效外部提交并收集新词。 */
 const SCHEDULE: Record<JobKind, string> = {
 	derive: "*/5 * * * *",
 	review: "0 3 * * *",
 };
 
-/**
- * 两个队列共用的设置，每次启动写一遍，库里的队列总是这里的样子。失败不重试：下一次
- * 排班自然再来。
- *
- * pg-boss 把跑过 `expireInSeconds` 的任务判失败，而一轮解析可能跑好几个小时，所以时限
- * 放到它允许的最长一天；进程死掉由心跳在一两分钟内发现，exclusive 队列不会因为一个
- * 没人在跑的任务停一整天。
- */
+/** 失败等待下次排班不重试；解析耗时可达数小时故设 pg-boss 上限 24h，进程崩溃靠 60s 心跳释放 exclusive 队列。 */
 const QUEUE = {
 	retryLimit: 0,
 	expireInSeconds: 24 * 60 * 60,
@@ -52,10 +34,7 @@ const QUEUE = {
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL 未配置");
 
-/*
- * 进程里只有一个 boss。开发服务器改一个文件就重新求值一遍这个模块，而上一个
- * boss 还在轮询——存在 globalThis 上，重新求值拿到的是同一个。
- */
+// 挂载到 globalThis，避免开发服务器模块热重载重复启动 PgBoss 轮询实例
 const HANDLE = Symbol.for("talent-search.jobs");
 type Handle = { boss: PgBoss; ready: Promise<void> };
 const registry = globalThis as { [HANDLE]?: Handle };
@@ -66,11 +45,11 @@ async function setup(boss: PgBoss): Promise<void> {
 	boss.on("warning", ({ message, data }) =>
 		console.warn("pg-boss：", message, data),
 	);
-	// 进程可能比库先起来：先等一会儿库，约两分半钟后仍不通才放弃
+	// 容忍应用早于数据库就绪，重试约两分半钟后放弃
 	await boss.start({ attempts: 10 });
 	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	for (const kind of Object.keys(SCHEDULE) as JobKind[]) {
-		// 策略只能在建队列时定；已有的队列 `createQueue` 不动它，其余设置由 `updateQueue` 写
+		// pg-boss 仅在 createQueue 时确定队列策略（已存在则忽略），其余参数需通过 updateQueue 更新
 		await boss.createQueue(kind, { policy: "exclusive" });
 		await boss.updateQueue(kind, QUEUE);
 		await boss.schedule(kind, SCHEDULE[kind], { trigger: "schedule" }, { tz });
@@ -94,7 +73,6 @@ async function setup(boss: PgBoss): Promise<void> {
 	});
 }
 
-/** 启动排班；服务端入口（`src/server.ts`）调一次。 */
 export function startJobs(): Promise<void> {
 	if (!registry[HANDLE]) {
 		const boss = new PgBoss({ connectionString: url });
@@ -158,7 +136,6 @@ export async function requestManualJob(userId: string, request: JobRequest) {
 	return enqueueManualTask(await readyBoss(), userId, request);
 }
 
-/** 外部结果已提交，请后台检查是否可以让结果生效。 */
 export async function scheduleAfterResults(kind: JobKind) {
 	const boss = await readyBoss();
 	return boss.send(kind, { trigger: "result" });

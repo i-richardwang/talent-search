@@ -17,16 +17,11 @@ import { LIST_STATUS_LABEL } from "#/lib/sourcing-list";
 import { PageHeader, PageHeaderMenu } from "#/routes/-components/page-header";
 import type { ListBoard } from "../-lib/list-board";
 
-/**
- * 清单页的页头：面包屑「寻访清单 / 清单名」，创建人在这里改名。右边导出名单，创建人还有
- * 清单设置、归档和删除。
- */
 export function ListHeader({
 	list,
 	onExport,
 }: {
 	list: ListBoard["list"];
-	/** 名单是空的时不给，导出停用。 */
 	onExport?: () => Promise<void>;
 }) {
 	const router = useRouter();

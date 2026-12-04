@@ -21,7 +21,6 @@ import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { useMotionCommands } from "../../motion";
 import { useTokenNumber } from "../../state";
 
-/** 一位合成候选人的几段经历，抽屉正文用。 */
 const EXPERIENCES: [period: string, role: string, detail: string][] = [
 	[
 		"2022-03 至今",
@@ -70,7 +69,6 @@ function HeaderActions() {
 	);
 }
 
-/** 试用：外壳工具条的打开、关闭、重播作用在这里的抽屉上。 */
 function Playground() {
 	const [open, setOpen] = useState(false);
 	const afterClose = useMotionCommands(open, setOpen);
@@ -180,7 +178,6 @@ function Forms() {
 	);
 }
 
-/** 候选人详情：滑出之后才回到名单，回到哪里由 afterClose 决定。 */
 function DetailDrawer() {
 	const [open, setOpen] = useState(false);
 	const [back, setBack] = useState(false);

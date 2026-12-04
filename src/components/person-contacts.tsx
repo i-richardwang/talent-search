@@ -5,7 +5,6 @@ import { Icon } from "./ui/icon";
 
 type Contacts = ResumeSource["contacts"];
 
-/** 联系方式的顺序：手机号、邮箱、微信。同一个值只写一次。 */
 const FIELDS = [
 	{ icon: PhoneIcon, key: "phone", label: "手机号" },
 	{ icon: MailIcon, key: "email", label: "邮箱" },
@@ -26,7 +25,6 @@ export function hasContacts(contacts: Contacts | undefined) {
 	return Boolean(contacts && contactLines(contacts).length);
 }
 
-/** 一行一种联系方式，后面一枚复制钮：复制成功只换图标，不弹提示，宽度不变。 */
 export function PersonContacts({ contacts }: { contacts: Contacts }) {
 	return (
 		<ul className="flex min-w-0 flex-col">

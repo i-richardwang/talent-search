@@ -1,5 +1,3 @@
-/** 命令行跑一条查询，用于验收用例与调参：bun run query "算法 kind:external,+产品,-后端"（语法见 `search/query-syntax.ts`） */
-
 import "@tanstack/react-start/server-only";
 import { pool } from "#/db";
 import { dots, period } from "#/lib/format";
@@ -9,7 +7,6 @@ import { parseQuery } from "#/search/query-syntax";
 import { placeOf } from "#/search/result";
 import { search } from "#/search/search";
 
-/** 一条主张在命令行上怎么写：捞说法的正则，加上编译出的 `where` 和累计时长，可以和输入对照。 */
 function claimText(c: Claim) {
 	return [
 		c.seek.patterns.join("/"),
@@ -21,7 +18,6 @@ function claimText(c: Claim) {
 		.join(" ");
 }
 
-/** 打印排在最前的几个人。 */
 const SHOWN = 8;
 
 const q = process.argv.slice(2).join(" ");
@@ -38,11 +34,9 @@ const shown = claims.map(claimText).join(", ");
 const top = results.slice(0, SHOWN);
 
 console.log(`查询「${q}」→ 条件 [${shown}]`);
-// 报 total 不报 results.length：后者被 RESULT_PAGE 截过，调权重要看命中的总人数。
 console.log(`命中 ${total} 人，${ms}ms；以下是排在最前的 ${top.length} 个\n`);
 for (const r of top) {
 	const e = r.person;
-	// 打印名次依据：深度就是排序键
 	console.log(
 		`${r.depth.toFixed(3)}  ${e.name} ${e.personId}  ${e.curDept} / ${e.curTitle}`,
 	);
@@ -51,7 +45,6 @@ for (const r of top) {
 		if (seen.has(h.claim)) continue;
 		seen.add(h.claim);
 		const name = (claims[h.claim] as Claim).label;
-		// 起止用界面上那一份写法（`lib/format.ts`），和界面对照时不用换算。
 		console.log(
 			`     ${name} ←[${routeLabel(h.route)}${h.phrase ? `「${dots(h.engagement, h.phrase)}」` : ""}] ${period(h.startDate, h.endDate)} ${placeOf(h)} ${h.title}${h.seq ? ` (${h.seq})` : ""}`,
 		);

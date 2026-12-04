@@ -1,13 +1,3 @@
-/**
- * 查询记录怎么长出来。跑在临时 schema 上的真 SQL，理解走夹具里的假模型端点
- * （按一行查询语法读那句话、经历词带上判据、放在当前条件后面，提交前把候选人的经历读完，
- * 见 `fixture.ts` 的 `fakeIntent`）。提交时服务端不等理解就返回；这里等它跑完（`settle`）再看
- * 记录。除了「理解时把候选人的经历看完」那一组，人才库是空的。
- *
- * 一条链是一次找人任务，新轮次有两种：**补充需求**（一句话作用在正看着的条件上）
- * 和**改条件**（直接交一整张表）。两者都记在同一条链的最后——「最近搜索」一次
- * 找人任务只占一行、线程从头读到尾、后退键能回到上一步，靠的都是链是一条线。
- */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { type QueryCondition, withOff } from "#/search/query";
@@ -43,12 +33,10 @@ const { db, pool } = await import("#/db");
 const { searchTurn } = await import("#/db/schema");
 const { eq, sql } = await import("drizzle-orm");
 
-/** 从生产接口返回的完整线程中取得断言所需的一轮。 */
 async function loadTurn(id: string) {
 	return (await loadThread(OWNER, id))?.find((turn) => turn.id === id) ?? null;
 }
 
-/** 这一轮现在这一次理解的编号。 */
 async function attemptOf(turnId: string) {
 	const [row] = await db
 		.select({ attempt: searchTurn.attempt })
@@ -58,7 +46,6 @@ async function attemptOf(turnId: string) {
 	return row.attempt;
 }
 
-/** 跑完这一轮现在这一次理解，和提交后服务端做的一样；没写下条件就抛出失败原因。 */
 async function settle(turnId: string) {
 	await processTurn(turnId, await attemptOf(turnId));
 	const spec = (await loadTurn(turnId))?.spec;
@@ -66,24 +53,19 @@ async function settle(turnId: string) {
 	return spec;
 }
 
-/** 人点了重试：换一次理解，跑完。 */
 async function retried(turnId: string) {
 	assert.ok(await restartTurn(OWNER, turnId), "上一次失败了，可以重试");
 	return settle(turnId);
 }
 
-/** 最近搜索的第一页，取得够多，这个文件建的链都在里面。 */
 const recent = async () => (await listRecent(OWNER, 50)).rows;
 
-/** 每条条件的标签：一个经历词编出来的条件，标签就是那个词。 */
 const wordsOf = (spec: SearchSpec) =>
 	queryOfSpec(spec).conditions.map((c) => c.label);
 
-/** 一份条件按内容比：服务端给新写的条件发的 id 每次不同。 */
 const contentOf = (list: readonly QueryCondition[]) =>
 	list.map(({ id: _id, ...rest }) => rest);
 const shapeOf = (spec: SearchSpec) => contentOf(queryOfSpec(spec).conditions);
-/** 对话记录里的条件：假模型按这行语法写下的内容（`drafted`），`~` 是用户后来停用的。 */
 const expected = (syntax: string) => {
 	const asked = parseQuery(syntax);
 	return drafted(syntax).map((c, i) =>
@@ -97,10 +79,7 @@ async function sentence(text: string, from?: string) {
 	return { turnId, spec, words: wordsOf(spec) };
 }
 
-/**
- * 一次对话任务，停在这份条件上：先说一句，再在 chip 上改成它（比如停用一条）。
- * 停用只能是用户在 chip 上做的事，模型写不出来。
- */
+// 先生成对话条件再通过 spec 写入用户停用标记（模型无法产出 off: "user"）。
 async function talkedTo(query: string) {
 	const root = await sentence(query.replaceAll("~", ""));
 	const asked = parseQuery(query);
@@ -184,7 +163,6 @@ describe("补充需求", () => {
 			(await recent()).find((row) => row.title === "合成同刻任务");
 		assert.equal((await inChain())?.turnId, "recent-A");
 		assert.deepEqual((await inChain())?.spec, first);
-		// 开始的时刻是很久以前、之后再没有下文：这一次处理的进程没了
 		assert.equal((await inChain())?.status, "failed");
 		await db.execute(sql`update search_turn
 			set spec = ${JSON.stringify(last)}::jsonb, attempt_done = true
@@ -242,7 +220,6 @@ describe("补充需求", () => {
 			},
 		);
 		await settle(turnId);
-		// 人才库是空的，假模型去取经历没有可读的：记下一步空的读和没通过的提交；别的步在 agent-tools.test.ts 里
 		const done = await loadAttempt(OWNER, turnId);
 		assert.deepEqual(
 			done?.trace.map((step) => step.tool),
@@ -335,7 +312,6 @@ describe("补充需求", () => {
 				await settle(turnId);
 			},
 		);
-		// 发给模型的表不带停用：停用只是用户在 chip 上的开关，模型照抄 id 就会原样带回
 		assert.deepEqual(contentOf(seen), expected("算法, 渠道运营"));
 	});
 
@@ -624,7 +600,6 @@ describe("两种搜索各走各的链", () => {
 	});
 
 	test("关键词搜索只收框里写得出的条件表", async () => {
-		// 加分、停用都不是框能写出来的：落了库，结果页就填不回框里
 		await assert.rejects(
 			createTurn(OWNER, {
 				kind: "spec",
@@ -648,11 +623,6 @@ describe("两种搜索各走各的链", () => {
 });
 
 describe("理解失败", () => {
-	/**
-	 * 模型调用失败时记录必须停在「待理解」：spec 仍是 null，记下是哪个环节出了问题，
-	 * 人点重试再跑一遍。写入一份空 spec 的话，这条 `/s/:id` 就永久变成「没有条件」，
-	 * 而故障在屏幕上和「没有这样的人」长得一模一样。
-	 */
 	test("模型报错时不写入，记下原因；重试换一次理解，能成立", async () => {
 		const { turnId } = await createTurn(OWNER, {
 			kind: "sentence",
@@ -677,11 +647,6 @@ describe("理解失败", () => {
 		);
 	});
 
-	/**
-	 * 模型答得合法却没按约定作答——给了条件，形状却全不合规——校验之后
-	 * 一个不剩。这一份空条件走下去，界面画的是「一个条件都没解析出来」，
-	 * 也就是把一次故障画成了「你没说条件」。它和端点报错走同一条路。
-	 */
 	test("模型交的提交在对象后面多了右括号：取那个对象照常检查、写入", async () => {
 		const restore = bracesAfterSubmit();
 		try {
@@ -795,7 +760,7 @@ describe("写进记录的是提交检查录取的那份", () => {
 		for (const step of submits)
 			assert.deepEqual(
 				step.issues,
-				// 人才库是空的：除了跑不了的那条，「算法」也一个人都找不到，只在头一次提
+				// 空库中首次提交同时报「算法」无命中，后续重试不再重复提示。
 				submits.indexOf(step) === 0
 					? [
 							{ kind: "unrunnable", subject: "最近有过绩效" },
@@ -848,7 +813,6 @@ describe("写进记录的是提交检查录取的那份", () => {
 });
 
 describe("理解时把候选人的经历看完", () => {
-	/** 假模型读经历的规矩见 `fixture.ts` 的 `fakeFits`：按判据里列的词在经历的文字里找。 */
 	const appraising = {
 		label: "做过鉴宝",
 		mode: "must",
@@ -1025,7 +989,6 @@ describe("理解时把候选人的经历看完", () => {
 	});
 
 	test("交上来的判据和读的时候不一样：照收，这一轮按交上来的那份把候选人读完，名单是定稿", async () => {
-		// 对话里按一条判据读了，交的时候改了判据的字：新判据下的经历一段都还没读
 		const reworded = {
 			...appraising,
 			seek: { ...appraising.seek, criterion: "符合：鉴定师；不算：直播、销售" },
@@ -1114,7 +1077,6 @@ describe("理解时把候选人的经历看完", () => {
 	});
 
 	test("在对话的条件上直接去掉一条：名单先按确认过的出，AI 接着把新进范围的候选人确认完，条件不变；确认完这一轮才算处理完", async () => {
-		// 两条都必须时候选人只有做鉴宝直播的那一位，确认过的也只有他
 		const root = await answering(
 			() => ({ conditions: [appraising, live], note: null }),
 			() => sentence("鉴宝直播的"),
@@ -1397,10 +1359,6 @@ describe("理解时把候选人的经历看完", () => {
 });
 
 describe("一轮只有一次理解", () => {
-	/**
-	 * 理解随这一轮写下开始，重新开始只有人点重试这一个入口。还在跑的那一次不能被
-	 * 重试顶掉：否则两次理解同时往一条记录上写步骤，线程里就是两遍的步骤混在一起。
-	 */
 	test("理解还在跑时点重试：什么都不做", async () => {
 		const { turnId } = await createTurn(OWNER, {
 			kind: "sentence",
@@ -1411,10 +1369,6 @@ describe("一轮只有一次理解", () => {
 		assert.equal(await restartTurn(OWNER, turnId), null, "理解好了也不再开始");
 	});
 
-	/**
-	 * 进程在理解到一半时没了：隔了一步的上限没有新的一步，也没有结果和失败，读记录时就是失败，
-	 * 可以重试。万一那一次其实还活着、后来才写回来，编号已经换掉，它写不进来。
-	 */
 	test("没了的那一次算作失败；重试之后，它写不进来", async () => {
 		const { turnId } = await createTurn(OWNER, {
 			kind: "sentence",
@@ -1437,7 +1391,6 @@ describe("一轮只有一次理解", () => {
 });
 
 describe("这一次理解还在不在", () => {
-	/** 模拟持久化时钟，进度不参与存活判断。 */
 	async function quietFor(turnId: string, started: number, heartbeat?: number) {
 		await db
 			.update(searchTurn)

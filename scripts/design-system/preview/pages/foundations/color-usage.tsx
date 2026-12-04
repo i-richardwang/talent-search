@@ -11,7 +11,6 @@ import { contrastRatio, parseColor, type Rgba } from "../../../shared/color";
 import { tokenLabel } from "../../../shared/tokens/registry";
 import { usePreviewState } from "../../state";
 
-/** 每种用途用到哪几个颜色；点令牌名在右栏编辑它。 */
 const MAPPINGS: [role: string, tokens: string[]][] = [
 	["主要操作", ["--color-primary", "--color-primary-hover", "--color-canvas"]],
 	["次要操作", ["--color-container", "--color-fg", "--color-border"]],
@@ -29,7 +28,6 @@ const MAPPINGS: [role: string, tokens: string[]][] = [
 	["输入错误", ["--color-error"]],
 ];
 
-/** 「规则与测量说明」的两段：量什么、不量什么；颜色怎么分工。 */
 const NOTES = [
 	"文字对它身后的底要到 4.5:1；键盘聚焦时，画在控件外面的焦点框对控件外面的底要到 3:1。量的是浏览器算出来的颜色：从控件往外一层层叠底色，叠到第一层不透明的底为止，半透明的文字也先叠上去再量；过渡没走完不量，遇到渐变、背景图或整体透明度不报数。禁用的控件不计。占位文字、标签页的指示条、边框对底的对比、焦点框的粗细与位置不在这里量，这里也不是完整的无障碍检查。",
 	"主色是单色，主要操作用主色的底；菜单里的危险项和输入错误用错误色；键盘焦点用信息色；选中与激活的筛选用填充底，不另加色相。色相只留给状态：琥珀色表示需要留意，管理页的运行状态读状态表；证据点不分色，只分命中与未命中。改一个颜色会影响所有用到它的组件，导出前深浅两侧都看一遍。",
@@ -57,16 +55,11 @@ const STATE_LABEL: Record<State, string> = {
 interface Reading {
 	label: string;
 	state: State;
-	/** 文字对它身后的底。 */
 	ratio?: number;
-	/** 键盘焦点框对它外面的底。 */
 	focusRatio?: number;
 }
 
-/**
- * 从一个元素往外逐层取底色，叠到第一层不透明的底为止，外层在前。遇到透明度以外的
- * 画法（渐变、图片、整体半透明）返回 undefined：不报一个可能错的数。
- */
+/** 向上收集背景色层直到首个不透明背景；遇到渐变、背景图或半透明元素时返回 undefined，避免报出失真对比度。 */
 function backgroundOf(start: HTMLElement | null): Rgba[] | undefined {
 	const layers: Rgba[] = [];
 	for (let node = start; node; node = node.parentElement) {
@@ -81,10 +74,6 @@ function backgroundOf(start: HTMLElement | null): Rgba[] | undefined {
 	return undefined;
 }
 
-/**
- * 量一个控件现在的对比度：文字色对它身后的底；键盘聚焦时，画在控件外面的焦点框
- * 对父元素身后的底。
- */
 function readControl(element: HTMLElement): Reading {
 	const disabled = element.matches(
 		":disabled, [aria-disabled='true'], [data-disabled]",
@@ -127,7 +116,6 @@ const verdict = (ratio: number | undefined, minimum: number) =>
 		? "未测量"
 		: `${ratio.toFixed(2)}:1 · ${ratio >= minimum ? "通过" : "未通过"}`;
 
-/** 一块示例：里面带 `data-color-probe` 的控件随交互重新量，量出来的数列在下面。 */
 function MeasuredSample({
 	children,
 	revision,
@@ -245,10 +233,6 @@ function MeasuredSample({
 	);
 }
 
-/**
- * 用途与对比度：每种用途用到的颜色，以及几种真实控件在各个状态下量出来的对比度。
- * 文字按 WCAG 1.4.3 要 4.5:1，焦点框按 1.4.11 要 3:1；禁用的控件不计。
- */
 export function ColorUsage({
 	onSelect,
 }: {

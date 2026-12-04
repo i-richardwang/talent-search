@@ -14,7 +14,6 @@ describe("检索端点参数", () => {
 			department: ["推荐平台部", " "],
 		});
 		assert.deepEqual(filters.seq, [{ l1: "技术", l2: "后端" }]);
-		// 去重、丢掉空的：同一个值来两遍会让「或」多比一次，空值会让它恒真
 		assert.deepEqual(filters.level, ["P6", "P7"]);
 		assert.equal(filters.minMonths, 24);
 		assert.equal(filters.kind, "external");
@@ -37,10 +36,7 @@ describe("检索端点参数", () => {
 			kind: "contractor",
 			school: "  ",
 		});
-		// 序列必须两级都在：只给一级等于「这个一级下的全部二级」，那不是任何一个
-		// 选项点得出来的东西
 		assert.equal(filters.seq, undefined);
-		// 一项都不剩就是不筛，不是筛一个空集合
 		assert.equal(filters.level, undefined);
 		assert.equal(filters.minMonths, undefined);
 		assert.equal(filters.kind, undefined);

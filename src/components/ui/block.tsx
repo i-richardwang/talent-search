@@ -3,8 +3,6 @@ import { useRender } from "@base-ui/react/use-render";
 import { cn } from "#/lib/utils";
 import { Flexbox, type FlexboxProps } from "./flex";
 
-/* 一块面：带面样式的 Flexbox。整块可点时，块里那条链接用 `BlockLink`。 */
-
 interface BlockProps extends FlexboxProps {
 	clickable?: boolean;
 	selected?: boolean;
@@ -35,10 +33,7 @@ export function Block({
 	);
 }
 
-/**
- * 整块可点的那条链接，放在 `clickable` 的 Block 里，`render` 传路由的 `<Link>` 或 `<a>`。
- * 覆盖层之内不放别的动作，选择框放在块外。
- */
+/** 铺满 clickable Block 的整块链接；勿在覆盖层内放置其他交互控件。 */
 export function BlockLink({
 	className,
 	render,

@@ -1,4 +1,3 @@
-/** 经历匹配度盲评。两份名单使用同一批已确认的人和经历，比较匹配分对排序的影响。 */
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -73,7 +72,7 @@ type Comparison = {
 	sampled: number;
 	poolSize: number;
 	decisions: Decision[];
-	people: Record<string, number[]>; // 盲评编号对应的证据段，用来复核匹配分。
+	people: Record<string, number[]>;
 };
 
 function fact(s: Segment, id: number): Fact {
@@ -142,7 +141,7 @@ async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
 		null,
 		async (store, { candidates, candidateFacts }) => {
 			const people = candidates.map((r) => r.personId);
-			// 保留字面名次前 20；从剩余名次等距抽至多 20 人，给有短经历的人进前十的机会。
+			// 保留字面排名前 20，并从其余候选中等距抽样至多 20 人，避免仅评估长经历候选人
 			const rest = people.slice(20);
 			const chosen = new Set(people.slice(0, 20));
 			const count = Math.min(20, rest.length);

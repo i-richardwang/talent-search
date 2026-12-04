@@ -33,7 +33,6 @@ import {
 } from "../../samples/people";
 import { LATEST_TURN_ID } from "../../samples/thread";
 
-/** 名单这一格要的几样；没给的按一份六个人的名单补上。 */
 type ListProps = {
 	outcome?: SearchOutcome;
 	spec?: SearchSpec;
@@ -44,7 +43,6 @@ type ListProps = {
 	fault?: AttemptFault | null;
 };
 
-/** 选择状态放在这一层：换一份名单（`key` 变）就是换了一次搜索，选中的人清空。 */
 function List({
 	outcome = OUTCOME,
 	spec = SPEC,
@@ -94,7 +92,6 @@ type State =
 	| "empty"
 	| "failed";
 
-/** HR 直接改了条件，AI 正在补上新进范围的人：名单照常可用。 */
 const COMPLETING: ListWait = { list: "keep", phase: "completing", since: null };
 
 const STATE_PROPS: Record<State, ListProps> = {
@@ -238,7 +235,6 @@ function Usage() {
 	);
 }
 
-/** 名单：一次搜索找到的人，每人固定两行、第二行写凭哪段经历进的名单，以及选择、翻页和空态。 */
 export function ResultListPage() {
 	return (
 		<DocPage

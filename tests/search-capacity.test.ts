@@ -1,4 +1,3 @@
-/** 载荷上限针对实际参与检索的事实，被排除的人的经历不占用载荷。 */
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
@@ -10,10 +9,7 @@ after(teardown);
 const { db } = await import("#/db");
 const { search } = await import("#/search/search");
 
-/**
- * 成批写进来之后更新统计信息，和生产的表由 autovacuum 维护一样：读取策略让执行计划依赖它，
- * 统计信息停在写入之前的表会选出慢得多的计划。
- */
+// 批量写入后刷新统计信息，避免 RLS 策略下执行计划退化。
 async function analyze() {
 	await db.execute(
 		sql`insert into employment(person_id,emp_id) select person_id,person_id from person on conflict do nothing`,
@@ -25,7 +21,6 @@ beforeEach(async () => {
 	await db.execute(sql`truncate person, phrase restart identity cascade`);
 });
 
-// 计时包含批量写入合成数据和更新数据库统计信息。
 const capacity = { timeout: 20_000 };
 
 test("被排除的经历不占候选事实额度", capacity, async () => {

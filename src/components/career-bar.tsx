@@ -3,11 +3,6 @@ import { duration, period } from "#/lib/format";
 import { cn } from "#/lib/utils";
 import { placeOf } from "#/search/result";
 
-/**
- * 职业轨迹条：一个人的经历段按真实年份排成一条带子。有证据的段占满一条轨、和证据行的
- * 点同色（`EVIDENCE_FILL`），没有的是轨中间一道细条；入职日画一根竖线。
- */
-
 interface CareerSpan {
 	id: number;
 	kind: string;
@@ -22,30 +17,18 @@ interface CareerSpan {
 const LANE_H = 10;
 const LANE_GAP = 4;
 const MISS_H = 4;
-/** 相邻两段之间留的缝。 */
 const SEAM = 2;
-
-/** 有证据的段的最小宽度（px）：再窄就和没有证据的细条分不开了。 */
 const MIN_EVIDENCE_W = 8;
-
-/** 没有证据的段的最小宽度（px）：只有一个月也看得见。 */
 const MIN_W = 4;
 
-/** 「入职」标签离两端太近就只画竖线，不压住两头的年份。 */
+/** 入职标记距两端过近时隐藏文字标签，避免与首尾年份重叠。 */
 const LABEL_SAFE = 0.16;
 
-/** 年月 → 可做差的整数。日不参与：这条带子的分辨率是月。 */
 export function ym(date: string) {
 	const [y = "0", m = "1"] = date.split("-");
 	return Number(y) * 12 + Number(m) - 1;
 }
 
-/**
- * 把重叠的经历段分到不同的轨上。外部与在职的记录来自两张表，同一段时间各登记一次
- * 是常态；放在一条轨上，后画的会把前一段整个盖住。
- *
- * 贪心装箱：按开始时间排，每一段放进第一条已经空出来的轨；不重叠的人只有一条轨。
- */
 export function packLanes(spans: { start: number; end: number }[]): number[] {
 	const laneEnds: number[] = [];
 	const order = spans
@@ -67,7 +50,6 @@ export function CareerBar({
 	hireDate,
 }: {
 	rows: readonly CareerSpan[];
-	/** 算数的经历段（`claim-lines.ts` 的 `countedOf`）；不是从搜索打开时是空集合。 */
 	counted: ReadonlySet<number>;
 	hireDate: string | null;
 }) {
@@ -83,7 +65,7 @@ export function CareerBar({
 	const endLabel = rows.some((row) => row.endDate === null)
 		? "至今"
 		: Math.floor(to / 12);
-	// 月是轨迹条的最小分辨率，同月开始结束也保留一个月的宽度。
+	// 同月起止的经历也保留 1 个月宽度，避免除零。
 	const span = Math.max(to - from, 1);
 	const pct = (months: number) => (months / span) * 100;
 
@@ -139,7 +121,6 @@ export function CareerBar({
 				)}
 			</div>
 
-			{/* 标签与轨迹条共用时间范围；精确起止在时间线里。 */}
 			<figcaption className="relative mt-1.5 h-4 text-fg-secondary text-xs tabular-nums">
 				<span className="absolute left-0">{Math.floor(from / 12)}</span>
 				{showHireLabel && hireAt !== null && (

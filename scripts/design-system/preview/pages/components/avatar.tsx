@@ -5,7 +5,6 @@ import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 产品里用到的两种边长：导航栏的当前账号，账号菜单的上栏。 */
 const SIZES = [28, 36];
 
 function Playground() {

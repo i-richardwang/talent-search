@@ -1,12 +1,3 @@
-/**
- * 空态说什么、给哪条下一步——**文案与出口**这一半。成因怎么判定是另一半，
- * 归 `tests/empty.test.ts`（那一半在检索层，只有那里有事实）。
- *
- * 空态是这个界面里唯一「没有数据可看」的时刻，它说什么就是产品在这一刻的
- * 全部价值。下一步分两种：按下去名单就变的（改筛选走 `onChange`，改条件走
- * `onReviseQuery`，要 AI 改写条件的走 `onSay`），和请 HR 自己再说一句的（`say`，
- * 只放光标、换示范说法）。按钮上和提示里都不出现条件强度这类 HR 不懂的说法。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
@@ -22,14 +13,11 @@ import type { EmptyReason } from "#/search/empty";
 import { type QueryCondition, rolesOf } from "#/search/query";
 import { parseQuery } from "#/search/query-syntax";
 
-/** 一行查询语法写成的条件，和关键词链的记录读取时编译的是同一份。 */
 const compiled = (query: string) =>
 	compileConditions(parseQuery(query)).conditions;
 
-/** HR 不懂的机制词：空态的任何一句都不该有 */
 const MECHANISM = /加分|必须|强度|停用这一项|范围过大/;
 
-/** 跑一次空态，按下按钮（有的话），回收它想改的东西 */
 function run(
 	reason: EmptyReason | ((conditions: QueryCondition[]) => EmptyReason),
 	query = "",
@@ -76,7 +64,6 @@ function run(
 const label = (next: EmptyNext | null) =>
 	next?.kind === "act" ? next.label : "";
 
-/** 条件里哪几条的经历最宽：成因带的是同一份条件里的那几条 */
 const widest =
 	(...labels: string[]) =>
 	(conditions: QueryCondition[]): EmptyReason => ({
@@ -86,7 +73,6 @@ const widest =
 		),
 	});
 
-/** 太宽的是排除条件：成因带的是那几条排除 */
 const widestExcluded =
 	(...labels: string[]) =>
 	(conditions: QueryCondition[]): EmptyReason => ({
@@ -96,10 +82,8 @@ const widestExcluded =
 		),
 	});
 
-/** 每一项单独都有人，只是凑不到一起 */
 const together: EmptyReason = { kind: "unmet", nobody: [] };
 
-/** 单独就没有人的是这几项（按标签点名） */
 const nobody =
 	(...labels: string[]) =>
 	(conditions: QueryCondition[]): EmptyReason => ({
@@ -266,8 +250,6 @@ describe("其余情形", () => {
 	});
 
 	test("筛选太窄：一键清掉全部筛选", () => {
-		// 按下去必须真的改视图，而且清的是**全部**维度：漏掉一维，人点完
-		// 名单仍然是空的，而屏幕上那条下一步刚承诺过它能走通。
 		assert.deepEqual(run({ kind: "filtered" }).changed, CLEARED_FILTERS);
 	});
 });

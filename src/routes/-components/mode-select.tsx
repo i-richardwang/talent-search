@@ -8,7 +8,6 @@ import { ChatInputAction } from "#/components/ui/chat-input";
 import { ChoiceMenu, type ChoiceMenuOption } from "#/components/ui/choice-menu";
 import type { SearchMode } from "#/server/turn";
 
-/** 两种搜索各自的图标，最近搜索里两种记录也用这一对。 */
 export const SEARCH_MODE_ICON: Record<SearchMode, LucideIcon> = {
 	conversation: MessageSquareTextIcon,
 	keyword: TextSearchIcon,
@@ -29,10 +28,6 @@ const MODES: Record<SearchMode, ChoiceMenuOption<SearchMode>> = {
 	},
 };
 
-/**
- * 首页输入托盘动作栏左端的搜索方式。选中哪一种由地址上的 `mode` 决定，切换就是带着
- * 新的 `mode` 回首页，从头开一次新的搜索。
- */
 export function ModeSelect({
 	mode,
 	pool,

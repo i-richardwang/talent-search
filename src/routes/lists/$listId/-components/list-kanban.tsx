@@ -11,11 +11,6 @@ import type { ListBoard, ListMember } from "../-lib/list-board";
 import type { ListSearch } from "../-lib/list-search";
 import { MemberCard } from "./member-card";
 
-/**
- * 清单的看板：一个阶段一列，四列都画出来。能改阶段的人把卡拖到别的列，或者在卡片的「…」里
- * 选一个阶段（键盘和触屏走这里）。换过去先画在新列里，存好后再按服务端的结果重画，结果由
- * `useListMember` 的 toast 说一句。
- */
 export function ListKanban({
 	board,
 	search,

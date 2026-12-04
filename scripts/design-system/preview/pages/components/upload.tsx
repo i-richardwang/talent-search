@@ -81,7 +81,6 @@ function Usage() {
 	);
 }
 
-/** 人才池整页都能拖进简历：拖着文件进来时铺一层主色虚线框，说松手会传到哪里。 */
 function DropZone() {
 	const [names, setNames] = useState<string[]>([]);
 	return (

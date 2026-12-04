@@ -23,10 +23,7 @@ import {
 	PEOPLE,
 } from "../../samples/people";
 
-/**
- * 节点状态表的一行：一段经历，算数或不算数。编号加一个偏移，
- * 同一页上的几条时间线不共用锚点 id。
- */
+/** 偏移经历 ID，避免同一预览页内多条时间线的锚点 ID 冲突。 */
 function nodeRow(hit: boolean, offset: number) {
 	const base = experience(103);
 	const row = { ...base, id: base.id + offset };
@@ -116,7 +113,6 @@ function Nodes() {
 	);
 }
 
-/** 使用场景里单独画一段：编号加偏移，不和试用里的锚点重名。 */
 function single(id: number, personId: string, offset: number) {
 	const row = { ...experience(id), id: id + offset };
 	const hit = countedOf(evidenceOf(personId)).has(id);
@@ -154,7 +150,6 @@ function Usage() {
 	);
 }
 
-/** 经历时间线：人的详情里在职与外部连续排的经历段，最近的在最上面。 */
 export function TimelinePage() {
 	return (
 		<DocPage

@@ -1,9 +1,3 @@
-/**
- * 外部判定方 HTTP 接口的形状：鉴权、入参校验、提交的几种结果。
- *
- * 判定在 `vocabulary.test.ts` 里走完整一轮；这里只管接口自己那一层——凭据对不对、
- * `limit` 怎么校验、什么样的判定根本进不了库。
- */
 import assert from "node:assert/strict";
 import { after, before, describe, mock, test } from "node:test";
 import { seed, setup } from "./fixture";
@@ -99,7 +93,6 @@ describe("鉴权", () => {
 	test("没配 token 时这条路根本不通", () => {
 		delete process.env.REVIEW_TOKEN;
 		assert.equal(configured(), false);
-		// 凭据对不对已经不重要了：接口没开
 		assert.equal(authorized(bearer(`Bearer ${TOKEN}`)), false);
 	});
 
@@ -288,7 +281,6 @@ describe("提交判定", () => {
 	});
 
 	test("原话原样存在词上，这里不校验内容", async () => {
-		// `kind` 不是四种之一、`target` 指向参考词以外的词——都留到生效时才被 `conform` 丢掉
 		const raw = { why: "…", kind: "差不多", target: "外人", extra: 1 };
 		const got = await submit(
 			request({
@@ -308,7 +300,6 @@ describe("提交判定", () => {
 			}>("select judge, judgment from review_word where id = $1", [id]);
 			assert.equal(rows[0]?.judge, "agent:hr-bot");
 			assert.deepEqual(rows[0]?.judgment, raw);
-			// 判过的词不再出现在待判的那一份里
 			assert.equal(
 				(await openWords(connection, guideIdentity())).some(
 					(one) => one.id === id,

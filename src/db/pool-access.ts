@@ -21,7 +21,6 @@ export function poolVisibleTo(account: string) {
 	return `(p.visibility='public' or (p.visibility='org' and ${inScope(account, "p.org_path")}))`;
 }
 
-// 按指定账号的全部授权判断外部身份，供名片视图和全范围的跟进人选择器使用。
 export function externalTo(account: string, person: string) {
 	return `exists(select from pool_member m join talent_pool p on p.id=m.pool_id
 		where m.person_id=${person} and ${poolVisibleTo(account)})

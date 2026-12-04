@@ -9,8 +9,6 @@ import type { FollowFilter, IntentFilter } from "#/lib/talent-pool";
 import { usePoolPermissions } from "./pool-permissions";
 import { type FilterOption, FilterSelect } from "./ui/filter-button";
 
-/* 人员名单上方的筛选和排序：人才池、寻访清单、我的跟进共用同一套维度名和取值。 */
-
 export const INTENT_FILTER_OPTIONS: readonly FilterOption<IntentFilter | "">[] =
 	[
 		{ value: "", label: "不限" },
@@ -39,7 +37,6 @@ export const FOLLOW_SORT_OPTIONS: readonly FilterOption<
 	{ value: "name", label: "姓名" },
 ];
 
-/** 跟进人：全部、我、未分配，再是名单里出现的同事。只读账号没有「我」这一项。 */
 export function OwnerFilter({
 	owners,
 	value,

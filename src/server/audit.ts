@@ -24,7 +24,6 @@ export async function recordSearch(store: Store, userId: string, text: string) {
 	await store.insert(auditEvent).values({ userId, action: "search", text });
 }
 
-/** 一次提供资料或变更成员关系记一个事件。调用方可传业务事务的连接。 */
 export async function recordPeople(
 	client: Pick<PoolClient, "query">,
 	{ action, userId, personIds }: PeopleEvent,
@@ -52,7 +51,6 @@ export type AuditRow = {
 	name: string;
 	action: AuditAction;
 	people: number;
-	/** 单人事件直接显示对象；多人事件按需读取人员明细。 */
 	personId: string | null;
 	personName: string | null;
 	text: string | null;
@@ -116,7 +114,7 @@ export type AuditPeople = {
 	people: TablePage<AuditPerson>;
 };
 
-/** 管理员复查已记录的访问时按事件内的顺序翻页。档案移出后仍可查编号；翻看审计本身不产生新的资料访问。 */
+/** 复查审计本身不追加新的访问审计，避免递归记录。 */
 export async function auditPeople(
 	id: number,
 	page: unknown,

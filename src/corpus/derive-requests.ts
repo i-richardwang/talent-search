@@ -19,7 +19,7 @@ type InputText = Pick<DeriveInput, "title" | "company" | "description">;
 
 function textSha(row: InputText) {
 	const fields = [row.title, row.company, row.description];
-	// 字段中也可能出现「换行 + 字段名」。此时保留字段边界，避免不同经历共用回答。
+	// 字段内若含「换行 + 字段名」，改用 JSON 数组保留边界，避免不同经历碰撞缓存键。
 	const input = fields.some((value) => /\n(?:公司|描述)：/u.test(value))
 		? JSON.stringify(fields)
 		: promptInput(row);
@@ -44,11 +44,10 @@ async function modelAnswers(
 	}
 	return answers;
 }
-// 将岗位、公司、描述编码为数组再计算摘要，字段里的换行也属于输入。队列表只引用经历。
+// 以 JSONB 数组序列化三字段再哈希，保留字段边界和换行。
 export const inputKeySql =
 	"encode(sha256(convert_to(jsonb_build_array(e.title,e.company,e.description)::text,'UTF8')),'hex')";
 
-/** 在写者锁内收集本轮需要处理的输入，复用已保存的结果。原文来自仍在库里的同一输入。 */
 export async function prepareDeriveRequests(
 	client: CorpusClient,
 	{ tree, version, extract, align }: DeriveStandard,
@@ -61,7 +60,7 @@ export async function prepareDeriveRequests(
 		if (kind === "align" && !tree.length) continue;
 		const spec = kind === "extract" ? extract : align;
 		const model = kind === "extract" ? extractModel() : alignModel();
-		// 新经历需要请求。同一输入的原经历已删除时，仍可用库里另一段经历保留已有结果。
+		// 既为未解析的新经历建队，也为原引用经历已删但结果仍在的请求重新绑定仍在库中的同输入经历。
 		const { rows: missing } = await client.query<{ id: number; key: string }>(
 			`
 			select min(e.id) as id, ${inputKeySql} as key from experience e
@@ -159,7 +158,7 @@ type Receipt =
 	| { id: number; status: "accepted" | "conflict" | "expired" | "invalid" };
 type Result = { id: number; result: unknown; failedVersion: string | null };
 
-/** JSONB 的字符串需要有效的 Unicode，且不能含零字符。结果的键由解析标准给定。 */
+// Postgres JSONB 不允许孤立代理项或 \u0000。
 function storable(value: unknown): boolean {
 	if (typeof value === "string")
 		return value.isWellFormed() && !value.includes("\u0000");
@@ -177,7 +176,7 @@ export async function saveResults(
 	const client = await pool.connect();
 	try {
 		await client.query("begin");
-		// 同步替换序列目录与本次判定标准检查、回执写入串行。
+		// 持有 sequence_catalog 共享锁，防止同步替换序列目录与标准校验并发交错。
 		await client.query("lock table sequence_catalog in share mode");
 		const current = await deriveStandard(client);
 		const spec = current[kind];

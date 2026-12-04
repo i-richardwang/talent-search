@@ -1,10 +1,7 @@
 import { isValidElement, type ReactNode } from "react";
 
-/*
- * Base UI 的触发器 `render` 成子元素时，要知道那个元素是不是原生 `<button>`。
- * 组件按 `displayName` 识别、不 import 组件，浮层与按钮之间因此没有循环依赖。
- * 新写一个渲染原生 `<button>` 的组件要加进名单，并设 `displayName`。
- */
+// 通过 displayName 识别原生 <button> 封装组件，避免浮层与按钮间的循环依赖。
+// 新增封装原生 <button> 的触发器组件时，须在此登记并设置 displayName。
 
 const NATIVE_BUTTON_COMPONENTS = new Set([
 	"ActionIcon",
@@ -23,7 +20,6 @@ export function isNativeButtonElement(children: ReactNode): boolean {
 	return isValidElement(children) && children.type === "button";
 }
 
-/** 交给 Base UI 的 `nativeButton`：显式给的优先；不是元素时交给 Base UI 自己定。 */
 export function resolveNativeButton(
 	children: ReactNode,
 	nativeButton?: boolean,

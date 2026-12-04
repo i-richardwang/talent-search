@@ -1,13 +1,3 @@
-/**
- * 库对写入的完整性要求：**这些错必须在写入那一刻就写不进去。**
- *
- * 日期倒置、零月经历、属于不存在的人的经历段、四类之外的路——每一种落进
- * 库里之后都只会表现为「名单有点怪」，不会有任何断言失败。所以它们归约束，不归
- * 应用代码：导入换一个适配器、检索换一种取数，这道关卡都还在。
- *
- * 按约束**名**判断（`fixture.ts` 的 `violates`）：按报错文案判断的话，被另一条约束拒绝
- * 也可能凑巧含着这几个字，测试照样通过。
- */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { sql } from "drizzle-orm";
@@ -19,7 +9,6 @@ after(teardown);
 const { db } = await import("#/db");
 
 before(async () => {
-	// 一个人加一段经历：外键要有人可指，说法表要有一行原文可引用
 	await seed([
 		{
 			personId: "C001",

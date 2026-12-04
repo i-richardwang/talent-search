@@ -63,11 +63,9 @@ import type { Suggestion } from "#/search/result";
 import { suggestTerms } from "#/server/functions";
 
 export type KeywordBarHandle = {
-	/** 把光标放进「经历或技能」。 */
 	focus: () => void;
 };
 
-/** 候选第一项（输入的字）旁的说明：经历按输入的字搜，名称按包含找。 */
 const AS_TYPED: Record<KeywordField, string> = {
 	what: "直接搜索",
 	company: "名称包含",
@@ -81,7 +79,6 @@ const NAME_ICON: Record<NameField, LucideIcon> = {
 	school: GraduationCapIcon,
 };
 
-/** 累计年限的几档。填回来的值不在其中时，它自己也列进去。 */
 const YEAR_STEPS = [1, 2, 3, 5, 10];
 const EMPTY_DRAFTS = { what: "", company: "", department: "", school: "" };
 
@@ -91,10 +88,6 @@ const identity = (conditions: readonly Condition[]) =>
 const monthsOf = (years: number | null) =>
 	years != null && years > 0 ? Math.round(years * 12) : null;
 
-/**
- * 关键词搜索的查询面：托盘里写经历或技能，公司、部门、学校、累计年限是动作栏上的按钮。
- * 词在各维之间怎么组合写在 `search/keywords.ts`。发送时还没回车的那个词也算数。
- */
 export function KeywordBar({
 	initial = NO_KEYWORDS,
 	onSearch,
@@ -103,7 +96,6 @@ export function KeywordBar({
 	autoFocus = false,
 	ref,
 }: {
-	/** 框里一开始的词；没改动时发送钮按不下去。 */
 	initial?: Keywords;
 	onSearch: (conditions: Condition[]) => boolean | Promise<boolean>;
 	size?: "middle" | "large";
@@ -229,7 +221,6 @@ export function KeywordBar({
 	);
 }
 
-/** 公司、部门、学校：弹层收起时，框里还没回车的字按回车处理。 */
 function NameButton({
 	keywords,
 	field,
@@ -311,7 +302,6 @@ function NameButton({
 	);
 }
 
-/** 累计年限挂在每个经历或技能上、各自累计，所以没有经历或技能时按不下去。 */
 function YearsMenu({
 	value,
 	onChange,
@@ -378,13 +368,6 @@ function YearsMenu({
 	);
 }
 
-/**
- * 一维的框：已加的词、输入框和提醒，怎么摆由调用处经 `children` 定。
- *
- * 候选由服务端按输入给（所以 `filter={null}`），换了字就作废上一问；第一项是输入的字，
- * 不在候选里的写法也能加。AutoComplete 选中一项时会把它填进输入框，这里拦下 `item-press`
- * 那次改字，改成加词并清空。没有高亮项时回车加输入的字；输入框空着时回车交给表单提交。
- */
 function TermEntry({
 	limit,
 	field,
@@ -457,7 +440,6 @@ function TermEntry({
 		});
 	}
 
-	/** 加不上时说为什么，字留在框里。 */
 	function add(text: string) {
 		const t = text.trim();
 		const term = parseKeyword(field, t);
@@ -519,7 +501,7 @@ function TermEntry({
 	));
 
 	const input = (
-		// 没有高亮项时的回车由这里加词；有高亮项时交给 Autocomplete 选中它
+		// 无高亮候选项时回车直接添加当前输入；有高亮项时交由 AutoComplete 选中，输入为空时放行表单提交
 		<div
 			className="min-w-32 flex-1"
 			onKeyDownCapture={(event) => {

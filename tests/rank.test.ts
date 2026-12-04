@@ -1,9 +1,3 @@
-/**
- * 打分与排序。**不连数据库**，全部语义以纯函数方式验证。
- *
- * 这里测的是「一份事实应该排出什么名次」；「事实对不对」是 search.test.ts
- * 的事，检索和打分各测各的，不重叠。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { SearchFilters } from "#/search/params";
@@ -12,7 +6,7 @@ import { type Fact, gapMonths, pageEvidence, rank } from "#/search/rank";
 import { BOOST_WEIGHT, ENGAGEMENT_FACTOR } from "#/search/weights";
 import { compiledClaim } from "./conditions";
 
-/** 固定的「今天」：近因因子让分数依赖当前时间，测试不能跟着日历漂 */
+// 固定基准日期，避免近因衰减随系统时间变化。
 const NOW = new Date(2026, 0, 1);
 
 let nextId = 1;
@@ -50,24 +44,17 @@ const claims = (...modes: Claim["mode"][]): Claim[] =>
 const run = (facts: Fact[], t = claims("must"), f: SearchFilters = {}) =>
 	rank(facts, facts, t, f, NOW);
 
-/** 排在最前的那个人的深度。 */
 const depthOf = (facts: Fact[], t?: Claim[], f?: SearchFilters) => {
 	const { ranked } = run(facts, t, f);
 	return ranked[0]?.depth ?? 0;
 };
 
-/** 名次：工号按先后。 */
 const orderOf = (facts: Fact[], t?: Claim[], f?: SearchFilters) =>
 	run(facts, t, f).ranked.map((r) => r.personId);
 
-/** 若干年前结束的一段：近因因子据此衰减 */
 const yearsAgo = (n: number) => `${NOW.getFullYear() - n}-01-01`;
 
 describe("来源不参与名次", () => {
-	/*
-	 * 任职记录和简历里写的都在说这个人做过什么。按来源分先后的话，一段早已离开的短任职
-	 * 会压过一段做了八年的经历；来源写在证据行上，由 HR 判断。
-	 */
 	test("深度一样时，来源不同深度也一样", () => {
 		const role = depthOf([fact({ personId: "A", route: "role" })]);
 		const skill = depthOf([
@@ -279,7 +266,6 @@ describe("人的偏好", () => {
 		]);
 		assert.equal(ranked[0]?.personId, "B");
 		assert.equal(ranked[1]?.personId, "A");
-		// 「最好字节来的」和「最好是硕士」各是一条：满足一条得一条的分
 		assert.equal(ranked[1]?.depth, (plain[0]?.depth ?? 0) * (1 + BOOST_WEIGHT));
 		assert.equal(
 			ranked[0]?.depth,
@@ -320,8 +306,6 @@ describe("累计时长的门槛", () => {
 			ranked[1]?.depth,
 			"十二个月够不上三年，A 不该被抬",
 		);
-		// 名次里没有它，证据行上就不能有它：留一条「+ 词0 · 1 年」画成命中，
-		// 读者会问为什么它没把 A 排到前面
 		assert.equal(ranked.find((r) => r.personId === "A")?.basis[1], null);
 		const shown = pageEvidence(facts, list, {}, new Set(["A"])).get("A") ?? [];
 		assert.deepEqual(
@@ -523,14 +507,11 @@ describe("分面与名次是同一个计数方法", () => {
 	});
 
 	test("和这次查询无关的值不进列表", () => {
-		// 全站几百个二级序列，列出来只是几千行噪音
 		const { facets } = run(facts);
 		assert.ok(facets.seq.every((s) => s.n > 0));
 	});
 
 	test("被别的维度挤到 0 的选项留在原地，不消失", () => {
-		// 列表在用户点选时变样，比列表长一点难用得多：消失的那一行是用户自己
-		// 刚做的事的后果，藏起来就没法回头
 		const { facets } = run(facts, claims("must"), { level: ["P6"] });
 		assert.equal(facets.seq.find((s) => s.value.l2 === "渠道")?.n, 0);
 	});
@@ -607,10 +588,6 @@ describe("只有人的条件的人群排序", () => {
 });
 
 describe("同分的顺序是确定的", () => {
-	/*
-	 * 翻页靠把 limit 调大重查，所以前一页必须逐位不变。分数相同时若不定序，
-	 * 第二页会漏人或让人重复出现，而界面上看不出来。
-	 */
 	test("同深按工号，两次求值结果一致", () => {
 		const facts = ["C", "A", "B"].map((personId) => fact({ personId }));
 		const once = run(facts).ranked.map((r) => r.personId);

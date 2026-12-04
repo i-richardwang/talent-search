@@ -1,20 +1,3 @@
-/**
- * 账号的全部管理动作，两个入口。
- *
- * - 本机命令行（`manageAccount`，`scripts/auth-user.ts`）什么账号都能管，包括建管理员、改角色。
- *   操作的是登录了服务器的人，不是一个账号，不进操作记录。
- * - 浏览器里的账号页（`createUser`、`resetUserPassword`、`setUserRole`、`setUserScope`、
- *   `setUserDisabled`）由管理员用，管除自己以外的全部账号：建账号时选角色、模块权限和组织范围，重置密码、
- *   修改权限与范围、设为或取消管理员、停用、恢复。自己的账号在这里不能动，动手的管理员在改动的事务里
- *   锁住并核对仍是在用的管理员，所以库里至少剩一个管理员。新密码由这里生成、只交出一次；每一件
- *   都和改动同一个事务记进操作记录。
- *
- * 每个账号都有数据范围（`account_scope`）：建账号时必须给，最大是集团（最上一级的组织）。
- * 管理员的身份管能做什么，数据范围管看得到谁，两者互不替代。
- *
- * 账号不删除：搜索记录和操作记录引用它，离开的人停用即可。浏览器里另有改自己的密码
- * （`changeOwnPassword`），要当前密码。
- */
 import "@tanstack/react-start/server-only";
 import { randomInt, randomUUID } from "node:crypto";
 import { APIError } from "better-auth/api";
@@ -40,7 +23,6 @@ import { escapeLike } from "#/lib/sql";
 import { recordAccount } from "./audit";
 import { getAuth } from "./auth";
 
-/** 命令行上来的一件事。字面都没校验过，在这里校验。 */
 type AccountChange =
 	| {
 			action: "create";
@@ -79,17 +61,16 @@ const roleFor = (admin: boolean): Role => (admin ? "admin" : "user");
 const validLength = (password: string) =>
 	password.length >= PASSWORD_MIN && password.length <= PASSWORD_MAX;
 
-/** 校验长度后取哈希。哈希慢，在拿锁之前算。 */
+/** 密码哈希耗时较长，应在获取行锁前计算。 */
 async function hashed(password: string) {
 	if (!validLength(password))
 		throw new Error(`密码须为 ${PASSWORD_MIN}–${PASSWORD_MAX} 个字符`);
 	return hashPassword(password);
 }
 
-/** 不含 0/O、1/l/I 这类容易看错的字符：密码是照着念给人或抄下来的。 */
+/** 剔除易混淆字符（0/O、1/l/I），便于人工抄录或口头传达初始密码。 */
 const ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
-/** 账号页交出的新密码：16 位，约 92 比特。 */
 function generatedPassword() {
 	return Array.from(
 		{ length: 16 },
@@ -102,23 +83,17 @@ type NewAccount = {
 	name: string;
 	role: Role;
 	poolAccess: PoolAccess;
-	/** 已经取过哈希 */
 	password: string;
-	/** 已经规范化（`checkedOrgs`） */
 	orgs: string[];
 };
 
-/** 规范化一个账号的几个组织；一个都没有或有一个是空的时报错。 */
 function checkedOrgs(raws: readonly string[]): string[] {
 	const orgs = orgsOf(raws);
 	if (!orgs) throw new Error("数据范围至少要有一个组织");
 	return orgs;
 }
 
-/**
- * 账号页给的组织都得在此刻的组织树上：页面上的树可能已经过时。命令行不经过这里，第一次同步
- * 之前就要建第一个管理员。
- */
+/** CLI 入口不走此校验，以便首次同步前创建初始管理员。 */
 async function onTree(orgs: readonly string[]) {
 	const tree = new Set((await organizations()).map((node) => node.path));
 	const unknown = orgs.filter((org) => !tree.has(org));
@@ -126,7 +101,6 @@ async function onTree(orgs: readonly string[]) {
 		throw new Error(`组织树上没有：${unknown.join("、")}`);
 }
 
-/** 换掉这个账号的数据范围。 */
 async function setScope(tx: Tx, userId: string, orgs: readonly string[]) {
 	await tx.delete(accountScope).where(eq(accountScope.userId, userId));
 	await tx
@@ -146,7 +120,6 @@ async function setPoolAccess(
 		.where(eq(authUser.id, id));
 }
 
-/** 建一个账号、它的密码凭据和数据范围，返回账号 id；用户名已被占用时为 null。 */
 async function insertAccount(tx: Tx, account: NewAccount) {
 	const name = account.name.trim() || account.username;
 	if (name.length > NAME_MAX)
@@ -156,7 +129,7 @@ async function insertAccount(tx: Tx, account: NewAccount) {
 		.insert(authUser)
 		.values({
 			id,
-			// Better Auth 的用户契约要求 email；放一个不可投递的内部地址，不向用户索取邮箱。
+			// Better Auth 要求 email 字段非空，使用 RFC 2606 保留的不可投递占位地址
 			email: `${id}@users.invalid`,
 			name,
 			role: account.role,
@@ -177,7 +150,6 @@ async function insertAccount(tx: Tx, account: NewAccount) {
 	return id;
 }
 
-/** 锁住这个账号再改它：同一个账号上的两件事不交错，按锁定后的角色保存权限。 */
 function withAccount(
 	username: string,
 	change: (tx: Tx, userId: string, role: string | null) => Promise<void>,
@@ -196,7 +168,6 @@ function withAccount(
 const signOutEverywhere = (tx: Tx, userId: string) =>
 	tx.delete(authSession).where(eq(authSession.userId, userId));
 
-/** 换掉密码，撤销这个账号的全部登录。 */
 async function setPassword(tx: Tx, userId: string, password: string) {
 	const changed = await tx
 		.update(authAccount)
@@ -212,7 +183,6 @@ async function setPassword(tx: Tx, userId: string, password: string) {
 	await signOutEverywhere(tx, userId);
 }
 
-/** 改角色；角色每次请求都从库里读，下一次请求就按新的。 */
 async function setRole(tx: Tx, userId: string, role: Role) {
 	await tx
 		.update(authUser)
@@ -220,7 +190,6 @@ async function setRole(tx: Tx, userId: string, role: Role) {
 		.where(eq(authUser.id, userId));
 }
 
-/** 停用时同时撤销全部登录。 */
 async function setDisabled(tx: Tx, userId: string, disabled: boolean) {
 	await tx
 		.update(authUser)
@@ -229,10 +198,6 @@ async function setDisabled(tx: Tx, userId: string, disabled: boolean) {
 	if (disabled) await signOutEverywhere(tx, userId);
 }
 
-/**
- * 命令行做一件账号管理的事，返回规范化后的用户名。角色和停用状态每次请求都从库里读
- * （`access.ts`），改完下一次请求就生效。
- */
 export async function manageAccount(change: AccountChange): Promise<string> {
 	const username = checkedUsername(change.username);
 	switch (change.action) {
@@ -290,10 +255,7 @@ const LOCKED = {
 	banned: authUser.banned,
 };
 
-/**
- * 动手的管理员此刻还在用、还是管理员。中间件的检查在事务之外：两个管理员同时互相取消或停用，
- * 后一个锁在这里等前一个提交，再看到自己已经不是管理员；所以库里总剩一个管理员。
- */
+/** 在事务内复核操作人状态：并发互相降权或停用时，后获取锁的事务会看到最新状态，从而保证库内至少保留一名在用管理员。 */
 function checkActor(
 	actor: { role: string | null; banned: boolean | null } | undefined,
 ) {
@@ -301,10 +263,7 @@ function checkActor(
 		throw new Error("只有在用的管理员能管理账号");
 }
 
-/**
- * 账号页对别人的一个账号做一件事，和改动同一个事务记下是哪个管理员做的。动手的管理员和这个
- * 账号按 id 的顺序一起锁住，两件事互相等也不会死锁。
- */
+/** 按 id 升序同时锁定操作人与目标账号以防死锁。 */
 function changeUser(
 	adminId: string,
 	username: string,
@@ -328,10 +287,6 @@ function changeUser(
 	});
 }
 
-/**
- * 账号页建一个账号，返回生成的初始密码；用户名已被占用时为 null。`name` 为空时显示名称用
- * 用户名。建成管理员时另记一行「设为管理员」。
- */
 export async function createUser(
 	adminId: string,
 	username: string,
@@ -365,7 +320,6 @@ export async function createUser(
 	});
 }
 
-/** 账号页给别人的账号换一个生成的密码并撤销它的全部登录，返回新密码。 */
 export async function resetUserPassword(
 	adminId: string,
 	username: string,
@@ -378,7 +332,6 @@ export async function resetUserPassword(
 	return password;
 }
 
-/** 账号页把别人的账号设为管理员或普通用户。 */
 export async function setUserRole(
 	adminId: string,
 	username: string,
@@ -392,7 +345,6 @@ export async function setUserRole(
 	);
 }
 
-/** 在同一事务内保存目标账号的模块权限和组织范围。 */
 export async function setUserScope(
 	adminId: string,
 	username: string,
@@ -407,7 +359,6 @@ export async function setUserScope(
 	});
 }
 
-/** 账号页停用或恢复别人的账号。 */
 export async function setUserDisabled(
 	adminId: string,
 	username: string,
@@ -427,13 +378,10 @@ export type AccountRow = {
 	name: string;
 	admin: boolean;
 	disabled: boolean;
-	/** 数据范围里的组织（部门路径）；没有数据范围的账号是空的，什么人都看不到 */
 	orgs: string[];
-	/** 此刻数据范围里有多少人 */
 	people: number;
 };
 
-/** 账号页的表：用户名或显示名称含这个词的账号，按用户名排，一页 `PAGE_SIZE` 行。 */
 export async function listAccounts(
 	needle: string,
 	page: unknown,
@@ -482,7 +430,6 @@ export async function listAccounts(
 	});
 }
 
-/** 这个账号的数据范围里的组织，按路径排。 */
 export async function accountOrgs(userId: string): Promise<string[]> {
 	const rows = await db
 		.select({ org: accountScope.orgPath })
@@ -492,7 +439,6 @@ export async function accountOrgs(userId: string): Promise<string[]> {
 	return rows.map((row) => row.org);
 }
 
-/** 此刻的组织树：选数据范围、人才池和清单的所属组织时用。 */
 export async function organizations(account?: string): Promise<OrgNode[]> {
 	return withReadSnapshot(account ? { account } : "all", async (client) => {
 		const { rows } = await client.query<{ path: string }>(
@@ -513,20 +459,15 @@ export async function organizations(account?: string): Promise<OrgNode[]> {
 	});
 }
 
-/** 改自己的密码没成的原因：当前密码不对，或新密码长度不合规。 */
 export type PasswordRefusal = "wrong" | "length";
 
-/**
- * 登录的人改自己的密码。要当前密码；改完这个账号别处的登录都失效，这一处换一个新的会话。
- * `headers` 是这次请求的头，里面的会话决定改的是谁。
- */
 export async function changeOwnPassword(
 	headers: Headers,
 	current: string,
 	next: string,
 ): Promise<PasswordRefusal | null> {
 	if (!validLength(next)) return "length";
-	// 比上限还长的不可能是当前密码，不拿去比对
+	// 超过长度上限的密码不可能合法，提前拒绝以避免多余哈希计算
 	if (current.length > PASSWORD_MAX) return "wrong";
 	try {
 		await getAuth().api.changePassword({

@@ -6,11 +6,6 @@ import type {
 } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 布局参数写成元素上的 `--ui-flex-*` 变量，flex.css 把它们落到对应的属性上。
- * 默认纵向排列；数字按像素。
- */
-
 export interface FlexboxProps extends HTMLAttributes<HTMLElement> {
 	align?: "center";
 	as?: ElementType;

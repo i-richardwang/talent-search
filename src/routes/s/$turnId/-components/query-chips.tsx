@@ -35,17 +35,12 @@ const MODE_HINT: Record<Mode, string> = {
 	exclude: "不保留有这类经历的人",
 };
 
-/** 换强度。排除只看有没有一段，用不上累计时长，换成排除时去掉它。 */
+/** 切换为排除模式时移除 minMonths：排除仅判断是否存在匹配经历，不使用累计时长。 */
 function withMode(c: QueryCondition, mode: Mode): QueryCondition {
 	const { minMonths, ...rest } = c;
 	return mode === "exclude" ? { ...rest, mode } : { ...c, mode };
 }
 
-/**
- * 一排条件，一条一枚 `FilterChip`，点开是这一条的菜单。chip 上是 AI 写给 HR 的那句标签；
- * 强度写成字：必须是默认，不标；加分、排除和写进句子里（`labelsInSentence`）的是同一个说法。
- * 在这里改的条件立刻生效，名单先按已经确认过的人出。
- */
 export function QueryChips({
 	conditions,
 	onChange,

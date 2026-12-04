@@ -1,16 +1,10 @@
 import { type ReactNode, useId, useState } from "react";
 import { Tag } from "./tag";
 
-/*
- * 挂在一条回复里的一问几选：一句问话，下面一列带编号的选项。现在用着的那一种铺底、标「当前」，
- * 不能点；其余每一项是一个按钮，点了就办，没有另外的提交。问过之后收成 `AnsweredQuestion`。
- */
-
 interface QuestionOption {
 	key: string;
 	label: string;
 	description?: string;
-	/** 现在用着的就是这一项。 */
 	current?: boolean;
 }
 
@@ -21,7 +15,6 @@ export function Question({
 }: {
 	question: string;
 	options: readonly QuestionOption[];
-	/** 返回的 Promise 结束前，选项都不能再点：同一个选择不会办两次。 */
 	onChoose: (key: string) => unknown;
 }): ReactNode {
 	const id = useId();
@@ -85,7 +78,6 @@ export function Question({
 	);
 }
 
-/** 问过的一问：问话不变，答了哪一项淡一档；没答就只留问话。 */
 export function AnsweredQuestion({
 	question,
 	answer,

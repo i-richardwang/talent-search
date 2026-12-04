@@ -9,24 +9,17 @@ import {
 } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 设计系统自己的分段开关：试用区的控件、外壳的主题和速度切换用它，产品界面不用。
- * 选中那一段的底色块在换选项时滑过去：它的位置和尺寸由选中项的 offset 写成列表上的变量。
- */
-
 type SegmentedSize = "middle" | "small";
 
 interface SegmentedOption<Value extends string = string> {
 	icon?: ReactNode;
 	label?: ReactNode;
-	/** 只有图标时，它也是这一段的名字。 */
 	title?: string;
 	value: Value;
 }
 
 interface SegmentedProps<Value extends string = string> {
 	"aria-label"?: string;
-	/** 撑满父级宽度，各段等分。 */
 	block?: boolean;
 	className?: string;
 	onChange: (value: Value) => void;

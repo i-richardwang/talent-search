@@ -1,4 +1,3 @@
-/** 在用户操作中复制文本。普通 HTTP 通过浏览器的选区复制命令写入。 */
 export async function copyText(text: string): Promise<void> {
 	const { clipboard } = navigator;
 	if (clipboard) return clipboard.writeText(text);

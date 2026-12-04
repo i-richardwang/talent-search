@@ -14,7 +14,6 @@ export type SegmentBatch = {
 	segments: { n: number; text: string }[];
 };
 
-/** 按完整请求 JSON 的 UTF-8 字节数和段数分批。单段超限时完整单发。 */
 export function* segmentBatches<
 	H extends { criterion: string },
 	T extends { text: string },

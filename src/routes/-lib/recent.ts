@@ -3,19 +3,11 @@ import { labelsInSentence } from "#/search/query";
 import { activeConditions } from "#/search/spec";
 import type { RecentSearch } from "#/server/turn";
 
-/* 最近搜索的一条记录在导航栏、首页和全部记录的抽屉里怎么读。 */
-
-/** 导航栏和首页的「最近搜索」各列几条。 */
 export const NAV_RECENT_COUNT = 10;
 export const HOME_RECENT_COUNT = 8;
 
-/** 最近搜索一页取多少条：导航栏和首页都从第一页里切。 */
 export const RECENT_PAGE_SIZE = Math.max(NAV_RECENT_COUNT, HOME_RECENT_COUNT);
 
-/**
- * 一行记录读的是**任务标题**：对话的任务是链头那句话，回头找一次搜过的东西，
- * 靠的是记得自己当时怎么说的。关键词搜索没有那句话，框里的词就是它问的。
- */
 export function recentLabel(record: Pick<RecentSearch, "spec" | "title">) {
 	if (record.title) return record.title;
 	const keywords =
@@ -23,20 +15,14 @@ export function recentLabel(record: Pick<RecentSearch, "spec" | "title">) {
 			? keywordsOf(record.spec.conditions)
 			: null;
 	if (keywords) return keywordTitle(keywords);
-	// 读不回框里的条件照条件写，停用的没参与检索、不写
 	return active(record) || "无搜索条件";
 }
 
-/** AI 还在处理、没处理成的任务，一行上各说什么。 */
 const RECENT_STATUS_TEXT = {
 	working: "正在搜索…",
 	failed: "没有完成，打开可以重试",
 } as const;
 
-/**
- * 标题下面那一行：AI 还在处理或没处理成时说这件事；否则是对话的任务最后停在了哪些搜索
- * 条件上。关键词搜索的标题就是条件，没有这一行。
- */
 export function recentSummary(
 	record: Pick<RecentSearch, "spec" | "status" | "title">,
 ): string | undefined {
@@ -54,10 +40,7 @@ const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/**
- * 秒数由服务端按它的时钟算好（`at` 是 `YYYY-MM-DD HH:MM`），页面和服务端首帧读同一个数。
- * 最近搜索和任务的运行记录都这样写时间。
- */
+/** 使用服务端计算的 ageSeconds 以避免 SSR 水合时钟偏差；at 格式为 YYYY-MM-DD HH:MM。 */
 export function ago(record: { ageSeconds: number; at: string }): string {
 	const s = record.ageSeconds;
 	if (s < MINUTE) return "刚刚";

@@ -78,7 +78,6 @@ function Playground() {
 	);
 }
 
-/** 标签页的一个词：名字和人数，人数靠右。 */
 const term = (
 	key: string,
 	people: number,

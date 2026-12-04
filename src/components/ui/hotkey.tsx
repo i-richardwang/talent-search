@@ -18,28 +18,19 @@ import { cn } from "#/lib/utils";
 import { Center, Flexbox } from "./flex";
 import { Icon } from "./icon";
 
-/*
- * `keys` 用 `+` 连起几个键名（`mod+k`）。修饰键、回车、退格、Tab 在苹果设备上画成符号，
- * 其余设备写名字；方向键和空格在苹果和其余设备上都画成图标。
- */
-
 interface HotkeyProps {
 	className?: string;
-	/** 几个键收进同一个键帽：提示里跟在文字后面的用它。`borderless` 总是这样排。 */
 	compact?: boolean;
 	keys: string;
-	/** `large` 是快捷键列表里那一档。 */
 	size?: "middle" | "large";
-	/** `borderless` 夹在一句话里，颜色跟着那句话。 */
 	variant?: "filled" | "borderless";
 }
 
 const APPLE = /mac|iphone|ipod|ipad|ios/i;
 
-/** 设备在一次会话里不变，没有要订阅的变化。 */
 const subscribeNothing = () => () => {};
 
-/** 服务端没有 `navigator`，快照取非苹果，水合时首帧与服务端相同。 */
+// SSR 阶段回退为 false，保证水合首帧一致。
 function useIsAppleDevice() {
 	return useSyncExternalStore(
 		subscribeNothing,
@@ -48,7 +39,6 @@ function useIsAppleDevice() {
 	);
 }
 
-/** 修饰键的先后，照系统菜单里快捷键的写法。 */
 const MODIFIER_ORDER = ["ctrl", "control", "meta", "mod", "alt", "shift"];
 
 const modifierRank = (key: string) => {
@@ -56,7 +46,6 @@ const modifierRank = (key: string) => {
 	return rank === -1 ? MODIFIER_ORDER.length : rank;
 };
 
-/** 拆成键名并把修饰键排到前面；sort 是稳定的，其余键保持写的先后。 */
 const splitKeys = (keys: string) =>
 	keys.split("+").sort((a, b) => modifierRank(a) - modifierRank(b));
 
@@ -92,10 +81,6 @@ const mappingKey = (isAppleDevice: boolean): Record<string, ReactNode> => ({
 const startCase = (str: string): string =>
 	str.replace(/^./, (s) => s.toUpperCase());
 
-/**
- * 键盘事件是不是按下了 `keys` 这组键：mod 在苹果设备上是 ⌘、其余设备是 Ctrl，
- * 其余修饰键（shift、alt）写了才要求按下，末一个键名不分大小写。
- */
 export function matchesHotkey(event: KeyboardEvent, keys: string): boolean {
 	const parts = keys.toLowerCase().split("+");
 	const key = parts.at(-1);

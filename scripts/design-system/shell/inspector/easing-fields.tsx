@@ -7,7 +7,6 @@ import { resetTokens } from "../../shared/tokens/draft";
 import { EASINGS, type EasingToken } from "../../shared/tokens/registry";
 import type { Editing } from "./editing";
 
-/** 缓动：每个令牌一排，从几条常用曲线里选；改过的可以单独还原。 */
 export function EasingFields({
 	editing: { draft, onEdit },
 	tokens,

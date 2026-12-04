@@ -24,7 +24,6 @@ function Playground() {
 		narrowed ? 3 : OUTCOME.results.length,
 		over ? OVER_LIMIT : OUTCOME.total,
 	);
-	// 选中状态跟着这次搜索（turnId 不变）：改筛选后被筛掉的人仍在已选里
 	const picks = usePicks(LATEST_TURN_ID, outcome);
 	const noop = () => {};
 	return (
@@ -119,10 +118,7 @@ const STEPS: FlowStep[] = [
 	],
 ];
 
-/**
- * 单独一条操作栏：挂上时先选好前 `count` 个人。`outcome` 是名单此刻的样子，
- * 选的是完整名单上的人，所以名单变短之后多出来的那几位就不在名单上了。
- */
+// 先以完整名单初始化并选中前 count 人，再切换为传入的 outcome，以模拟筛选后部分已选人员不在当前列表的场景
 function Dock({
 	count,
 	outcome = OUTCOME,
@@ -152,7 +148,7 @@ function Dock({
 	);
 }
 
-/** 挂上时就要用的名单放在模块里：引用不变，挂上后只选一次。 */
+// 提升到模块级保持引用稳定，避免触发 Dock 的 useEffect 重复重置选中状态
 const NARROWED = firstOf(OUTCOME, 3);
 
 function Usage() {
@@ -186,7 +182,6 @@ function Usage() {
 	);
 }
 
-/** 挑选与导出：在名单上勾人，操作栏汇总，导出成一份 Excel 表格。 */
 export function PickingPage() {
 	return (
 		<DocPage

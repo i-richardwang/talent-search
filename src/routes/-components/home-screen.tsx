@@ -35,10 +35,6 @@ import { PageHeader } from "./page-header";
 import { LoadFailed, recentIcon } from "./recent-item";
 import { ZeroState } from "./zero-state";
 
-/** 搜索首页按模型配置和用户选择展示输入框。池范围只用于首轮搜索。
- * 搜索框下方按需展示今天要处理的事（只给入口，名单在「我的跟进」和人才池里）、进行中的寻访清单
- * 和最近搜索记录；首次使用 AI 搜索时提供可填入的示例。
- */
 export function HomeScreen({
 	understanding,
 	asked,
@@ -148,7 +144,6 @@ export function HomeScreen({
 	);
 }
 
-/** 首页上一件要去处理的事：整块是一条链接，数字就是要处理的量。 */
 function TodoLink({
 	icon,
 	render,
@@ -177,7 +172,6 @@ function TodoLink({
 	);
 }
 
-/** 首页的最近搜索；列不完时「查看全部」打开全部记录的抽屉。 */
 function RecentBlock({ className }: { className?: string }) {
 	const control = useNavControl();
 	const { page: recent, reload } = useRecents();

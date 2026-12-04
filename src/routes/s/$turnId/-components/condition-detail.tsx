@@ -12,10 +12,6 @@ import { labelsInSentence, type QueryCondition } from "#/search/query";
 import type { ConditionExplained, Option, Piece, Row } from "#/server/explain";
 import { IconCell } from "./icon-cell";
 
-/**
- * 一轮整理出的几条搜索条件，每条一行，和检索过程的步骤同一种行：图标格、名称，点开是详情，
- * 末尾一条虚线。详情见 `ConditionDetail`。
- */
 export function ConditionList({
 	conditions,
 	explained,
@@ -51,12 +47,6 @@ function hasContent(e: ConditionExplained) {
 	return e.work !== null || e.options.length > 0 || e.months !== null;
 }
 
-/**
- * 一条条件要的那段经历（或那个人），一块填充的面，里面分几节，都要满足：工作内容（判断
- * 标准）、经历范围（一种一张描边的卡，卡头是经历的来源，卡里一行一个属性，卡与卡之间是
- * 「或」）、累计时长。内容是服务端照真正执行的条件解析出来的（`server/explain.ts`），名称
- * 和它对不上时 HR 在这里看得出来。属性名和名单上方的筛选同一套。
- */
 export function ConditionDetail({
 	condition,
 	explained: { work, options, months },
@@ -99,7 +89,6 @@ export function ConditionDetail({
 	);
 }
 
-/** 一节：小字的节名在上，`hint` 跟在节名后面说怎么读这一节。 */
 function Section({
 	title,
 	hint,
@@ -120,10 +109,6 @@ function Section({
 	);
 }
 
-/**
- * 判断标准一句一行：说到「不算」的句子前面一个叉，以「算」结尾的一个勾，别的照写。只是排版，
- * 不改一个字。
- */
 function Criterion({ text }: { text: string }) {
 	const sentences = text
 		.split(/(?<=[。；;])/)
@@ -155,7 +140,6 @@ function Criterion({ text }: { text: string }) {
 	);
 }
 
-/** 几种之一：一种一张卡，卡与卡之间一条带「或」的分隔线。 */
 function Options({ options }: { options: readonly Option[] }) {
 	return (
 		<div className="flex flex-col">
@@ -176,7 +160,6 @@ function Options({ options }: { options: readonly Option[] }) {
 	);
 }
 
-/** 一种经历一张卡：卡头是来源，卡里一行一个属性，都要满足。 */
 function Card({ option: { lead, rows } }: { option: Option }) {
 	const flat = rows.filter((r) => r.kind !== "nested");
 	const nested = rows.filter(
@@ -212,7 +195,6 @@ function Card({ option: { lead, rows } }: { option: Option }) {
 	);
 }
 
-/** 一项的取值：人才库里的取值画成标签，连接的字照写，取值之间的「/」淡一档。 */
 function Pieces({ pieces }: { pieces: readonly Piece[] }) {
 	return (
 		<span className="inline-flex flex-wrap items-center gap-1">

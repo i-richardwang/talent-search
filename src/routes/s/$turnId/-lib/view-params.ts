@@ -6,7 +6,6 @@ import {
 import { RESULT_MAX, RESULT_PAGE } from "#/search/weights";
 
 export type View = SearchFilters & {
-	/** 已加载人数；一页时省略。 */
 	n?: number;
 };
 
@@ -41,7 +40,6 @@ export function allPages(total: number): Partial<View> {
 	return { n: Math.ceil(reachOf(total) / RESULT_PAGE) * RESULT_PAGE };
 }
 
-/** 仅扩展页大小时保留现有列表。 */
 export function onlyMore(next: View, prev: View | undefined) {
 	if (!prev) return false;
 	if (pageLimit(next) <= pageLimit(prev)) return false;

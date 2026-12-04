@@ -1,4 +1,3 @@
-/** 有界并发：首个失败停止领取工作，已领取的工作收尾后才交回错误。 */
 export async function concurrently<T>(
 	items: readonly T[],
 	limit: number,
@@ -21,10 +20,6 @@ export async function concurrently<T>(
 	if (stop.signal.aborted) throw stop.signal.reason;
 }
 
-/**
- * 同一时刻最多放行 `limit` 件事的闸：多出来的按先后排队。调用方各不相干（不同的请求、不同的
- * 人）而共用同一个下游上限时用它。
- */
 export function gate(limit: number) {
 	let running = 0;
 	const waiting: (() => void)[] = [];
@@ -35,7 +30,7 @@ export function gate(limit: number) {
 		try {
 			return await work();
 		} finally {
-			// 有人在等就把这个名额直接交给他，没有才归还
+			// 直接将并发槽位转交给队首等待者，不减少 running 计数
 			const next = waiting.shift();
 			if (next) next();
 			else running--;

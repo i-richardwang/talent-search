@@ -24,10 +24,6 @@ import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import { type FollowUpSearch, followUpSearch } from "../-search";
 import type { FollowUpActions, FollowUpsData } from "./follow-ups-board";
 
-/**
- * 我跟进的人：意向、下次跟进、最近联系、在哪些进行中的清单里、最近一条联系备注，
- * 行尾登记联系。跟进人都是自己，不另列一格。
- */
 export function FollowUpsTable({
 	table,
 	search,

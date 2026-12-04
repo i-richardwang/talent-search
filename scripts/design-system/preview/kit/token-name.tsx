@@ -1,4 +1,3 @@
-/** 一行令牌：名字、变量与现在的值。 */
 export function TokenName({
 	name,
 	token,

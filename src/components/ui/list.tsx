@@ -3,11 +3,6 @@ import { useRender } from "@base-ui/react/use-render";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 给了 `render`（路由的 `<Link>`）的一项整行可点：标题就是那条链接，它的 `::after`
- * 铺满整行当点击面。行尾放 `extra` 或 `actions` 之一；`actions` 画在链接外、盖在行尾。
- */
-
 export function List({ className, ...props }: ComponentProps<"ul">) {
 	return <ul className={cn("ui-list", className)} {...props} />;
 }
@@ -18,7 +13,6 @@ interface ListItemProps
 	description?: ReactNode;
 	extra?: ReactNode;
 	actions?: ReactNode;
-	/** 加在整行上，不给链接。 */
 	className?: string;
 }
 
@@ -59,11 +53,6 @@ export function ListItem({
 	);
 }
 
-/*
- * 可多选的列表视图。一行整行可点时，内容里放一条 `ListViewLink`，它的覆盖层铺满整行，
- * 选择格 `pick` 和行尾 `extra` 压在它上面。勾上的底由行里 Checkbox 的勾选状态决定，调用处不另传。
- */
-
 export function ListView({ className, ...props }: ComponentProps<"ul">) {
 	return <ul className={cn("ui-list-view", className)} {...props} />;
 }
@@ -95,7 +84,6 @@ export function ListViewRow({
 }: Omit<ComponentProps<"li">, "children"> & {
 	pick?: ReactNode;
 	extra?: ReactNode;
-	/** 详情正开着的这一行。 */
 	current?: boolean;
 	children: ReactNode;
 }) {
@@ -112,7 +100,6 @@ export function ListViewRow({
 	);
 }
 
-/** `render` 传路由的 `<Link>`。 */
 export function ListViewLink({
 	className,
 	render,

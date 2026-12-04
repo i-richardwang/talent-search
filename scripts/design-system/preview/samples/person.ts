@@ -11,12 +11,6 @@ import type { ResumeSource } from "#/server/resume-files";
 import type { PersonListData } from "#/server/sourcing-lists";
 import { experiencesOf, PEOPLE } from "./people";
 
-/*
- * 一个人的详情（`fetchPerson` 的返回）：六位员工来自 `people.ts`，另加一位外部候选人，
- * 带简历原件、面试记录、寻访清单和跟进人。人名、公司、学校全是编的，和人才库无关。
- */
-
-/** 样例里的「今天」：林示例的下次跟进在这之后，最近联系在这之前。 */
 export const SAMPLE_TODAY = "2026-12-03";
 
 export const SAMPLE_EXTERNAL_PERSON: PersonDetail["person"] = {
@@ -40,7 +34,6 @@ export const SAMPLE_EXTERNAL_PERSON: PersonDetail["person"] = {
 	recruitment: "社招",
 };
 
-/** 林示例简历上的那一段教育。 */
 const EXTERNAL_EDUCATIONS: EducationEntry[] = [
 	{
 		school: "示例大学",
@@ -54,7 +47,6 @@ const EXTERNAL_EDUCATIONS: EducationEntry[] = [
 	},
 ];
 
-/** 林示例的两版简历：新版在外部人才池，旧版在技术中心储备池。 */
 export const SAMPLE_SOURCES: ResumeSource[] = [
 	{
 		id: "src-sample-2",
@@ -155,7 +147,6 @@ export const SAMPLE_INTERVIEWS: InterviewEntry[] = [
 	},
 ];
 
-/** 林示例在两份清单里，另有一份清单的搜索条件对得上。 */
 export const SAMPLE_PERSON_LISTS: PersonListData = {
 	members: [
 		{
@@ -215,7 +206,6 @@ const NO_OWNER: PersonOwnerSummary = {
 	canRelease: false,
 };
 
-/** 林示例的两段，和 `personDetail` 一样按开始时间从早到晚。 */
 const EXTERNAL_TIMELINE: PersonDetail["timeline"] = [
 	{
 		id: 902,
@@ -269,7 +259,6 @@ const EXTERNAL_TIMELINE: PersonDetail["timeline"] = [
 	},
 ];
 
-/** 员工的人事档案只有最高学历的摘要，教育经历就是用它补的那一段。 */
 function summaryEducation(person: PersonCard): EducationEntry[] {
 	if (!person.school) return [];
 	return [
@@ -286,7 +275,6 @@ function summaryEducation(person: PersonCard): EducationEntry[] {
 	];
 }
 
-/** 样例里一个人的详情；`touches` 是联系记录那份可以改的样例。没有这个人时是 null。 */
 export function samplePerson(
 	personId: string,
 	touches: TouchEntry[] = [],

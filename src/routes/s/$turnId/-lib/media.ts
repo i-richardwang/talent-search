@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
 
-/** 右栏（线程或详情）常驻在名单旁边的分界，和 Tailwind 的 `xl` 同值。 */
+/** 对应 Tailwind xl 断点：宽屏常驻右栏，窄屏改为弹层。 */
 const WIDE = "(min-width: 80rem)";
 
-// 取的时候才建、只建一次：服务端没有 window，getSnapshot 会被反复调用。
+// 惰性初始化并复用单份 MediaQueryList：SSR 无 window，且 getSnapshot 会频繁调用
 let query: MediaQueryList | undefined;
 function mql() {
 	query ??= window.matchMedia(WIDE);
@@ -15,15 +15,7 @@ function subscribe(onChange: () => void) {
 	return () => mql().removeEventListener("change", onChange);
 }
 
-/**
- * 够不够宽，让右栏常驻在名单旁边。
- *
- * 宽窄两套容器二选一地挂：窄屏的详情是模态浮层，CSS 藏得住它的样子，藏不住它的
- * 焦点陷阱和滚动锁定。
- *
- * 服务端与首帧都答「宽」，水合前后是同一份 HTML。首帧在窄屏上正打开某个人的详情时，
- * 右栏的槽靠 `max-xl:hidden`（workspace-layout.tsx）先藏住。
- */
+/** 服务端默认 true 以保证水合一致，窄屏首帧由 max-xl:hidden 遮挡；宽窄容器须互斥挂载以免模态焦点陷阱生效。 */
 export function useIsWide() {
 	return useSyncExternalStore(
 		subscribe,

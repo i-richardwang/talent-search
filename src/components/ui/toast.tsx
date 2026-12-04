@@ -13,11 +13,6 @@ import { defaultPortalContainer } from "#/components/ui/floating";
 import { Icon } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
-/*
- * `<Toaster />` 在根上挂一次，别处调 `toast.success(...)` 这一组函数，不需要 React 上下文。
- * Base UI 的 toast 管理器只负责分发：`<Toaster />` 挂载之后调用，通知才会显示出来。
- */
-
 type ToastType = "success" | "warning" | "error";
 
 interface ToastAction {
@@ -27,9 +22,8 @@ interface ToastAction {
 
 interface ToastOptions {
 	actions?: ToastAction[];
-	/** 只给一句字符串时那句就是正文，用正文色。 */
 	description?: ReactNode;
-	/** 同一个 id 的通知只有一条，再调是原地更新并重新计时。 */
+	/** 相同 id 的通知会原地更新并重置计时。 */
 	id?: string;
 	title?: ReactNode;
 }

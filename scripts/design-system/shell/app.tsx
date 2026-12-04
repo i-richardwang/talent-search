@@ -33,14 +33,6 @@ import { useSetting } from "./storage";
 import { TopBar } from "./top-bar";
 import { useDraftSession } from "./use-draft-session";
 
-/*
- * 设计系统的外壳：顶栏、左栏目录、中间的当前页，画在预览里的页右边有设计参数。
- * 左右两栏都能收起，收起后展开的按钮挪到页头上；窄于 lg 时左栏收进抽屉，从顶栏打开。
- *
- * 修改只在预览里生效：预览页收到修改后把它压在源样式上面。「查看修改前」看源文件
- * 里的样子，「并排对比」把修改前和修改后并排。
- */
-
 const PANEL = ["open", "closed"] as const;
 const NAVIGATION_ID = "design-system-navigation";
 
@@ -74,8 +66,6 @@ export function App() {
 	const [saveOpen, setSaveOpen] = useState(false);
 	const [exportOpen, setExportOpen] = useState(false);
 
-	// 换页时，只属于上一页的状态回到初始：看修改后、尺寸档回到初值、没有拖动中的值；
-	// 从导出对话框里的链接换页时对话框关上。
 	const [shownHash, setShownHash] = useState(hash);
 	if (hash !== shownHash) {
 		setShownHash(hash);
@@ -105,7 +95,7 @@ export function App() {
 		setView((current) => (current === "original" ? "edited" : current));
 	};
 
-	// 收起或展开一栏后，切换按钮换了位置；焦点交给新出现的那个按钮，键盘用户不会丢位置。
+	// 折叠/展开会切换按钮挂载位置，下一帧把焦点移交到新按钮以保持键盘焦点连续
 	const leftToggleRef = useRef<HTMLButtonElement>(null);
 	const rightExpandRef = useRef<HTMLButtonElement>(null);
 	const rightCollapseRef = useRef<HTMLButtonElement>(null);

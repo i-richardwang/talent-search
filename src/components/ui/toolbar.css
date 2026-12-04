@@ -28,12 +28,11 @@
 		opacity: 0;
 	}
 
-	/* 胶囊内的动作按钮同步收成全圆角，悬停底块与外框同心。 */
 	& .ui-button {
 		border-radius: 9999px;
 	}
 
-	/* 深色一侧 border-secondary 和 elevated 同色。 */
+	/* 深色模式下 --color-border-secondary 与 --color-elevated 同色，改用 --color-border。 */
 	:where(.dark) & {
 		border-color: var(--color-border);
 	}

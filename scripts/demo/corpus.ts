@@ -259,7 +259,7 @@ export async function publishDemoCorpus(
 	return corpusTransaction(async (c) => {
 		const employee = people.get(employeeHistory.empId);
 		if (!employee) throw new Error("合成样例缺少历史联系对应的员工");
-		// 这是入职前存量流水。当前雇佣关系使登记入口只允许查看。
+		// 模拟入职前历史联系流水：该员工当前在职，无法通过 appendTouch 登记，需直接写表
 		for (const entry of employeeHistory.entries) {
 			await c.query(
 				`insert into person_touch (person_id,author_id,touched_at,intent,next_follow_up_at,notes,created_at)

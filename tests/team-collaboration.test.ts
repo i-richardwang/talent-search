@@ -139,14 +139,12 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		[bannedOp],
 	);
 
-	// 研发组织池与默认公共池。
 	const techPool = "pool-tech-only";
 	await pool.query(
 		"insert into talent_pool(id,name,visibility,org_path,created_by) values($1,'研发专属池','org',$2,$3)",
 		[techPool, TECH_ORG, admin],
 	);
 
-	// 内部员工、外部候选人与两种身份重合的人员。
 	await seed([
 		{
 			personId: "EMP-TECH-1",
@@ -166,7 +164,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			],
 		},
 		{
-			// 兼具销售部在职身份与公共外部池身份，用来验证跨视角 CONTACTABLE_PEOPLE 与名片清空
 			personId: "HYBRID-SALES",
 			name: "双重身份丙",
 			org: SALES_ORG,
@@ -197,7 +194,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		recruitment: "内推",
 	});
 
-	// 历史面试记录：EXT-TECH-1 有有效评价，EXT-PUB-1 只有无评价流程
 	const {
 		rows: [procWithEval],
 	} = await pool.query<{ id: number }>(
@@ -215,7 +211,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		 values('EXT-PUB-1','proc-2','社招','后端研发','未面试',true)`,
 	);
 
-	// 初始状态：未认领
 	const beforeOpA = await personDetail({ account: opA }, "EXT-TECH-1");
 	assert.deepEqual(beforeOpA?.owner, {
 		id: null,
@@ -247,7 +242,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		canRelease: false,
 	});
 
-	// 首次联系自动认领
 	await addTouch(opA, "EXT-TECH-1", {
 		touched: "2026-11-20",
 		intent: "流程中",
@@ -264,7 +258,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		canRelease: true,
 	});
 
-	// 二次他人联系不抢占原负责人
 	await addTouch(opB, "EXT-TECH-1", {
 		touched: "2026-11-25",
 		intent: "开放可聊",
@@ -281,7 +274,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		canRelease: false,
 	});
 
-	// 普通维护者认领冲突拒绝，并提示当前负责人姓名
 	await assert.rejects(
 		changePersonOwner(opB, { action: "claim", personId: "EXT-TECH-1" }),
 		/招聘顾问A.*保护期.*确认沟通后再接管/,
@@ -379,7 +371,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		techOp,
 		TECH_ORG,
 	]);
-	// 约定的回访日当天仍保护原跟进人。
 	await pool.query(
 		"update person_owner set assigned_at=current_date-30 where person_id=$1",
 		[techPerson],
@@ -404,7 +395,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		today: "2026-12-02",
 	});
 	assert.deepEqual(techScope.owners, [{ id: opB, name: "招聘顾问B" }]);
-	// 管理员也只能把目标人可联系的候选人分配给他。
 	assert.deepEqual(
 		await changePersonOwner(admin, {
 			action: "assign",
@@ -437,7 +427,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		}),
 		{ updated: 1, skipped: 0 },
 	);
-	// 管理员可强制接管
 	const takenByAdmin = await changePersonOwner(admin, {
 		action: "claim",
 		personId: "EXT-TECH-1",
@@ -448,7 +437,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		admin,
 	);
 
-	// 可选转交人列表只返回未封禁、有维护权限且可见该外部候选人的账号
 	const candidates = await ownerCandidatesFor(admin, "EXT-TECH-1");
 	const candidateIds = new Set(candidates.map((c) => c.id));
 	assert.ok(candidateIds.has(admin));
@@ -460,12 +448,10 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.ok(!candidateIds.has(coe), "关闭外部池账号不得出现");
 	assert.ok(!candidateIds.has(bannedOp), "封禁账号不得出现");
 
-	// 无权查看或只读账号查询候选转交人返回空
 	assert.deepEqual(await ownerCandidatesFor(salesOp, "EXT-TECH-1"), []);
 	assert.deepEqual(await ownerCandidatesFor(readerOnly, "EXT-TECH-1"), []);
 	assert.deepEqual(await ownerCandidatesFor(coe, "EXT-TECH-1"), []);
 
-	// 非当前负责人/非管理员不可转交
 	await assert.rejects(
 		changePersonOwner(opB, {
 			action: "transfer",
@@ -475,14 +461,12 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		/仅当前跟进人或管理员/,
 	);
 
-	// 管理员转交给 opA 成功
 	await changePersonOwner(admin, {
 		action: "transfer",
 		personId: "EXT-TECH-1",
 		toUserId: opA,
 	});
 
-	// 拒绝转交给无权查看、只读、COE 或封禁账号
 	for (const badTarget of [salesOp, readerOnly, coe, bannedOp]) {
 		await assert.rejects(
 			changePersonOwner(opA, {
@@ -493,8 +477,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		);
 	}
 
-	// HYBRID-SALES：techOp 看不到销售部雇佣关系（视为外部候选人），可认领；
-	// 但拒绝转交给把 HYBRID-SALES 视为在职员工的 salesOp 或 opA
 	await changePersonOwner(techOp, {
 		action: "claim",
 		personId: "HYBRID-SALES",
@@ -515,7 +497,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		}),
 		/无权查看/,
 	);
-	// salesOp 看到 HYBRID-SALES 是员工，名片与详情均清空跟进人
 	const hybridForSales = await personDetail(
 		{ account: salesOp },
 		"HYBRID-SALES",
@@ -530,8 +511,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		canRelease: false,
 	});
 
-	// 入池后入职的人：看得到他雇佣关系的账号在池名单上读到现任的部门、岗位、职级，名字下面那一行
-	// 和详情一样；按现任的部门、岗位找得到，按入职前的外部公司找不到
 	await pool.query(
 		"update employment set cur_dept='销售一部', cur_title='销售主管' where person_id='HYBRID-SALES'",
 	);
@@ -560,7 +539,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		["EXT-PUB-1"],
 	);
 
-	// RLS 隔离：COE 与跨组织账号无法通过 person_owner 直接读取
 	const coeOwners = await withReadSnapshot({ account: coe }, (c) =>
 		c.query("select * from person_owner"),
 	);
@@ -570,7 +548,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 	assert.equal(salesTechOwner.rowCount, 0);
 
-	// 池成员列表返回 ownerId / ownerName 且支持按负责人筛选
 	const minePool = await poolBoard(opA, {
 		owner: "mine",
 		tab: "members",
@@ -593,7 +570,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		]),
 		[["EXT-TECH-1", opA, "招聘顾问A", true]],
 	);
-	// 池批量分配候选人包含当前 0 归属的同组织维护同事（opB），排除跨组织与只读账号
 	const techPoolAssignees = await poolAssigneesFor(opA, techPool);
 	const assigneeIds = new Set(techPoolAssignees.map((u) => u.id));
 	assert.equal(assigneeIds.has(opA), true);
@@ -624,7 +600,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		["EXT-TECH-1"],
 	);
 	assert.deepEqual(minePool.owners, [{ id: opA, name: "招聘顾问A" }]);
-	// 首页待跟进与「我的跟进」的待跟进同一口径，人数和列出的人一致
 	async function expectDue(id: string, n: number) {
 		const b = await followUps(id, { today: "2026-12-02", page: 1 });
 		assert.deepEqual(
@@ -634,7 +609,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	}
 	await expectDue(opA, 1);
 	await expectDue(opB, 0);
-	// 转交后，首页、侧栏和列表同步转给新负责人。
 	await changePersonOwner(opA, {
 		action: "transfer",
 		personId: "EXT-TECH-1",
@@ -660,7 +634,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	await expectDue(opA, 0);
 	await expectDue(opB, 0);
 	await expectDue(techOp, 1);
-	// 非当前跟进人不可释放，当前跟进人释放后他人可重新认领
 	await assert.rejects(
 		changePersonOwner(opB, { action: "release", personId: "EXT-TECH-1" }),
 		/仅当前跟进人或管理员/,
@@ -680,7 +653,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		opB,
 	);
 
-	// techOp 拥有一条私有搜索链
 	const privateRoot = "tech-private-root";
 	await pool.query(
 		"insert into search_turn(id,owner_id,root_turn_id,raw_text,spec,attempt,attempt_started_at,trace,attempt_done) values($1,$2,$1,$3,$4,'test-attempt',now(),'[]',true)",
@@ -729,7 +701,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		[searched?.ownerId, searched?.ownerName, searched?.ownerProtected],
 		[opB, "招聘顾问B", true],
 	);
-	// 越权组织路径与不合法私有组织组合均被拒绝
 	await assert.rejects(
 		changeList(techOp, {
 			action: "create",
@@ -767,7 +738,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		/私有清单/,
 	);
 
-	// techOp 创建研发部共享清单并关联自己的私有搜索链（测试 orgPath 规范化）
 	const { list: sharedList, added: sharedAdded } = await changeList(techOp, {
 		action: "create",
 		name: "研发架构师重点寻访",
@@ -779,7 +749,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	});
 	assert.equal(sharedAdded, 3);
 
-	// 创建人视角：可见自身私有搜索链与完整成员
 	const creatorLists = await listLists(techOp);
 	const creatorShared = creatorLists.find((l) => l.id === sharedList);
 	assert.ok(creatorShared);
@@ -794,7 +763,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		3,
 	);
 
-	// 上级账号 opA：可见共享清单，但绝不泄露创建人的私有搜索链
 	const opALists = await listLists(opA);
 	const opAShared = opALists.find((l) => l.id === sharedList);
 	assert.ok(opAShared);
@@ -812,14 +780,12 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal((await homeLists(opA))[0]?.id, sharedList);
 	assert.deepEqual(await linkedLists(opA, privateRoot), []);
 
-	// 跨组织账号 salesOp 不可见该共享清单
 	assert.equal(
 		(await listLists(salesOp)).some((l) => l.id === sharedList),
 		false,
 	);
 	assert.equal(await listBoard(salesOp, sharedList, { q: "" }, 1), null);
 
-	// 封禁账号不可见该共享清单且不可操作
 	const bannedVisible = await withReadSnapshot({ account: bannedOp }, (c) =>
 		c.query("select id from sourcing_list where id=$1", [sharedList]),
 	);
@@ -834,7 +800,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		/账号不可用/,
 	);
 
-	// 关闭外池的账号只能读取共享清单内可见的员工。
 	const coeBoard = await listBoard(coe, sharedList, { q: "" }, 1);
 	assert.ok(coeBoard);
 	assert.equal(coeBoard.list.members, 1);
@@ -852,7 +817,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		coeRawMembers.rows.map((r) => r.person_id),
 		["EMP-TECH-1"],
 	);
-	// COE 无法对不可见的外部成员改阶段/备注/移出
 	await assert.rejects(
 		changeList(coe, {
 			action: "stage",
@@ -912,14 +876,12 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		list: sharedList,
 		people: ["EXT-PUB-1"],
 	});
-	// 在职员工也可以正常推进岗位阶段，协作者 COE 可以推进自己可见的在职员工
 	await changeList(coe, {
 		action: "stage",
 		list: sharedList,
 		person: "EMP-TECH-1",
 		stage: "已推荐",
 	});
-	// 协作者 opA 可以推进外部候选人阶段、写备注、加入可见成员
 	await changeList(opA, {
 		action: "stage",
 		list: sharedList,
@@ -939,7 +901,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		note: "本周四终面",
 	});
 
-	// 协作者绝不可编辑清单元数据、改状态、改关联或删除清单
 	await assert.rejects(
 		changeList(opA, {
 			action: "edit",
@@ -963,7 +924,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		/找不到这份清单/,
 	);
 
-	// 协作者 personLists 展示共享清单成员归属，但绝不泄露创建人私有搜索链匹配
 	const creatorPersonLists = await personLists(techOp, "EMP-TECH-1");
 	assert.equal(creatorPersonLists.members.length, 1);
 	assert.equal(creatorPersonLists.members[0]?.stage, "已推荐");
@@ -977,7 +937,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal(collabPersonLists.members[0]?.stage, "已推荐");
 	assert.deepEqual(collabPersonLists.matches, []);
 
-	// 最近修改人、按跟进人和按阶段筛选
 	const opABoard = await listBoard(
 		opA,
 		sharedList,
@@ -1032,7 +991,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		[["EXT-TECH-1", "已推荐", opB, "招聘顾问B"]],
 	);
 
-	// 清单导出包含「阶段」和「跟进人」列
 	const exportRows = await listExportRows(opA, sharedList, { q: "" });
 	assert.equal(exportRows.length, 3);
 	const wb = await exportWorkbook(
@@ -1048,7 +1006,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal(extTechRow?.[header.indexOf("阶段")], "已推荐");
 	assert.equal(extTechRow?.[header.indexOf("跟进人")], "招聘顾问B");
 
-	// 创建人编辑标题时不传 visibility/orgPath，保持原共享设置不变
 	await changeList(techOp, {
 		action: "edit",
 		list: sharedList,
@@ -1061,7 +1018,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		"org",
 	);
 
-	// 归档后协作者不可改阶段/加人/备注/移出，恢复后恢复协作
 	await changeList(techOp, {
 		action: "status",
 		list: sharedList,
@@ -1082,7 +1038,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		status: "active",
 	});
 
-	// 人员总库只列账号看得到的人：内外都看的账号看得到外部候选人，纯内部的账号看不到
 	const opPeople = await peoplePage({ account: opA }, "", 1);
 	assert.equal(opPeople.total, 5);
 	assert.equal(
@@ -1172,7 +1127,6 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 		nextFollowUp: "2026-12-20",
 		notes: "",
 	});
-	// 释放归属后，最近一条记录的作者仍承接到期的待办，但不在「全部」里
 	await addTouch(opX, "FU-AUTHOR", {
 		touched: "2026-11-30",
 		nextFollowUp: day,
@@ -1221,7 +1175,6 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 		["FU-LATER", "FU-DUE", "FU-QUIET"],
 	);
 
-	// 搜索、求职意向在两个视图都可用；下次跟进只在「全部」生效
 	const ids = async (
 		query: Omit<Parameters<typeof followUps>[1], "page" | "today">,
 	) =>
@@ -1237,7 +1190,6 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 	assert.deepEqual(await ids({ view: "owned", follow: "week" }), []);
 	assert.deepEqual(await ids({ follow: "unset" }), ["FU-DUE", "FU-AUTHOR"]);
 
-	// 进行中且看得到的清单才列出：归档的、同事私有的都不列
 	const { list: mine } = await changeList(opX, {
 		action: "create",
 		name: "跟进合成清单",
@@ -1330,11 +1282,9 @@ test("登记联系时接管：保护期外直接接管，保护期内须确认�
 
 	await addTouch(opY, "TK-1", touch);
 	assert.equal(await ownerOf(), opY);
-	// 不选接管：照常记一条，跟进人不变
 	await addTouch(opX, "TK-1", touch);
 	assert.equal(await ownerOf(), opY);
 	assert.equal(await touches(), 2);
-	// 保护期内未确认：整条登记被拒绝，联系记录也不写
 	await assert.rejects(
 		addTouch(opX, "TK-1", touch, "direct"),
 		/顾问乙 正处于近期跟进保护期，请确认沟通后再接管/,
@@ -1344,7 +1294,6 @@ test("登记联系时接管：保护期外直接接管，保护期内须确认�
 	assert.equal(await ownerOf(), opX);
 	assert.equal(await touches(), 3);
 
-	// 已过保护期：直接接管并刷新分配时间
 	await pool.query(
 		"update person_touch set touched_at=current_date-30, next_follow_up_at=null where person_id='TK-1'",
 	);
@@ -1364,7 +1313,6 @@ test("登记联系时接管：保护期外直接接管，保护期内须确认�
 	);
 	assert.equal(assigned?.today, true);
 
-	// 管理员在保护期内也可直接接管；本人已负责时选接管不改变什么
 	await addTouch(admin, "TK-1", touch, "direct");
 	assert.equal(await ownerOf(), admin);
 	await addTouch(admin, "TK-1", touch, "confirm");

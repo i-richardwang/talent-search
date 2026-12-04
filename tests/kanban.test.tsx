@@ -1,7 +1,3 @@
-/**
- * 看板上一张卡换了列：卡是新列里的新元素，原来拿着焦点的按钮没了。焦点跟着卡过去，落在
- * 原来那一格（`extra` 里的按钮或卡片链接），不掉回页顶；焦点不在这张卡上时不抢焦点。
- */
 import "./dom";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";

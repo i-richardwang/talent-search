@@ -1,6 +1,3 @@
-/**
- * 证据的来源怎么写、每条主张取哪条命中。来源只用字写在证据行上，不分档、不进名次。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { bestEvidencePerClaim, routeLabel } from "#/search/evidence";
@@ -16,7 +13,6 @@ const claims = (...what: string[]): Claim[] =>
 
 describe("来源的写法", () => {
 	test("每一类来源各有确切的写法", () => {
-		// 断言整张表：少一类多一类都会失败，加一类时必须决定它在屏幕上叫什么
 		const routes: Route[] = ["role", "title", "skill", "description"];
 		assert.deepEqual(
 			Object.fromEntries(routes.map((r) => [r, routeLabel(r)])),

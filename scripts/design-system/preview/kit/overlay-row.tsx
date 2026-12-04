@@ -2,10 +2,6 @@ import { type ReactNode, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { TableCell, TableRow } from "#/components/ui/table";
 
-/**
- * 弹层形态表的一行：写法、形态，第三格的「打开」打开按这一行配置的弹层
- * （对话框或抽屉）。开合状态在这一行里。
- */
 export function OverlayRow({
 	code,
 	label,

@@ -1,11 +1,6 @@
 import type { QueryCondition } from "#/search/query";
 import type { ConditionExplained } from "#/server/explain";
 
-/*
- * 搜索条件点开后的详情：几种典型的条件，和服务端照条件解析出来的样子一样（`server/explain.ts`）。
- * 公司、部门、取值全是编的，和人才库无关；类型都从产品代码导入。
- */
-
 type Sample = {
 	title: string;
 	description: string;

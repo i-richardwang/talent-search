@@ -14,12 +14,6 @@ import { defaultPortalContainer } from "#/components/ui/floating";
 import { panelTransition } from "#/components/ui/motion-token";
 import { cn } from "#/lib/utils";
 
-/*
- * `Modal` 是组合好的一件，`Modal*` 原子件可以自己拼；出场放完才卸载（见 dialog-presence.tsx）。
- * 动手之前问一句用 `confirmModal(...)`：不需要 React 上下文，由根上挂一次的 `<ModalHost />` 画出来。
- * z 值是 `--z-index-popup` 这一档，不按打开先后另分配（见 floating.ts）。
- */
-
 const modalMotionConfig = () => ({
 	animate: { opacity: 1, scale: 1 },
 	exit: {
@@ -45,10 +39,6 @@ export function ModalBackdrop() {
 	return <DialogPresenceBackdrop className="ui-modal-backdrop" />;
 }
 
-/**
- * 面板宽，缺省 520px，照 lobe-ui 的 Modal 用 `width` 换。照 lobehub 的用法：只有一两句话和
- * 几个选项的 420（和确认框同宽），表单 480，要并排看内容的 640。窄屏时两侧各留 16px。
- */
 export type ModalWidth = 420 | 480 | 640;
 
 export function ModalPopup({
@@ -91,7 +81,6 @@ export function ModalTitle({
 	);
 }
 
-/** 弹窗的滚动正文；需要贴边的内容可自行安排内边距。 */
 export function ModalBody({
 	children,
 	className,
@@ -114,7 +103,6 @@ export function ModalBody({
 	);
 }
 
-/** 弹窗表脚；与 `ModalBody` 分区时传 `bordered` 画顶部分隔线。 */
 export function ModalFooter({
 	children,
 	className,
@@ -150,15 +138,12 @@ function ModalClose({ disabled }: { disabled?: boolean }) {
 }
 
 interface ModalProps {
-	/** 退场动画放完之后调用。 */
 	afterClose?: () => void;
 	children: ReactNode;
-	/** 为 false 时锁定关闭（忽略背板点击、Esc 与关闭按钮），用于提交/上传中的防误关保护。 */
 	closable?: boolean;
 	onCancel: () => void;
 	open: boolean;
 	title: ReactNode;
-	/** 面板宽，见 `ModalWidth`。 */
 	width?: ModalWidth;
 }
 
@@ -198,10 +183,7 @@ interface ConfirmConfig {
 	content?: ReactNode;
 	okText?: ReactNode;
 	onCancel?: () => void;
-	/**
-	 * 返回 Promise 时确定钮转圈，兑现后关上；抛错时留着对话框、确定钮恢复可点，
-	 * 出错的说明由调用处自己给。
-	 */
+	/** 返回 Promise 时显示加载态；resolve 后关闭，reject 时保持弹窗打开并由调用方提示错误。 */
 	onOk?: () => void | Promise<void>;
 }
 
@@ -211,7 +193,7 @@ interface ConfirmEntry {
 	open: boolean;
 }
 
-/* 关上先把那一项的 open 置假，出场动画放完再从列表里拿掉。 */
+// 关闭时先将 open 置为 false，待退场动画结束后再从栈中移除。
 let confirmStack: ConfirmEntry[] = [];
 let confirmSeed = 0;
 const confirmListeners = new Set<() => void>();
@@ -237,7 +219,6 @@ const closeConfirm = (id: number) =>
 		),
 	);
 
-/** 删除这类收不回的动作前问一句，确定钮是危险色。点背板、按 Esc、关闭钮和取消都算取消。 */
 export function confirmModal(config: ConfirmConfig) {
 	const id = confirmSeed++;
 	setConfirmStack([...confirmStack, { config, id, open: true }]);
@@ -295,7 +276,6 @@ function ConfirmDialog({ entry }: { entry: ConfirmEntry }) {
 	);
 }
 
-/** 在应用根上挂一次。 */
 export function ModalHost() {
 	const stack = useSyncExternalStore(
 		subscribeConfirms,

@@ -1,9 +1,3 @@
-/**
- * 找人界面上的每一段字面文字都不含内部用词（`lib/internal-words.ts`）。
- *
- * 读的是源码里的字符串和 JSX 文字，不是渲染结果：渲染只覆盖测试搭得出的那几种
- * 状态，一句只在报错时出现的话就漏了。注释不算——它是写给改代码的人看的。
- */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +5,6 @@ import { test } from "node:test";
 import ts from "typescript";
 import { internalWordsIn } from "#/lib/internal-words";
 
-/** 管理页和标签页上复查判定的部分，读者是管理员；`api/` 是给外部判定方的接口，不上屏。 */
 const ADMIN = /^src\/routes\/(api\/|tasks|data|terms\/-lib\/rejudge)/;
 
 function sources(dir: string): string[] {
@@ -27,7 +20,6 @@ const FILES = [
 	"src/search/condition-label.ts",
 ];
 
-/** 一个文件里所有会成为界面文字的字面量：字符串、模板里的字、JSX 文字。 */
 function literals(path: string): string[] {
 	const file = ts.createSourceFile(
 		path,

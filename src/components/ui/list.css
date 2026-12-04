@@ -71,7 +71,6 @@
 	gap: 4px;
 }
 
-/* 标题链接的 `::after` 铺满整行当点击面，焦点外框画在它上面，框住的是整行。 */
 .ui-list-item-link {
 	color: inherit;
 	text-decoration: none;
@@ -91,7 +90,7 @@
 	}
 }
 
-/* 面用 `overflow: clip` 裁圆角：不成为滚动容器，表头才吸得住外面那层滚动。 */
+/* 使用 overflow: clip 裁剪圆角而不创建滚动容器，确保 sticky 表头能吸附到外层滚动。 */
 .ui-list-view {
 	position: relative;
 	overflow: clip;
@@ -100,7 +99,6 @@
 	background: var(--color-container);
 }
 
-/* 底色不透明，名单滚过表头底下时不透出来。 */
 .ui-list-view-header {
 	position: sticky;
 	z-index: var(--z-index-stick);
@@ -163,7 +161,7 @@
 	}
 }
 
-/* 选择格高一行正文，压在整行链接的覆盖层之上，点方框不会打开这一行。 */
+/* 置于整行链接覆盖层之上，避免点击复选框触发整行跳转。 */
 .ui-list-view-pick {
 	position: relative;
 	z-index: var(--z-index-raise);
@@ -172,12 +170,10 @@
 	height: var(--text-sm--line-height);
 }
 
-/* 行上的方框边深一档，在行的悬停底和勾上的底上都看得清；表头的全选框不加深。 */
 .ui-list-view-row > .ui-list-view-pick .ui-checkbox:not([data-checked]) {
 	border-color: var(--color-border);
 }
 
-/* 和选择格一样压在整行链接的覆盖层之上。 */
 .ui-list-view-extra {
 	position: relative;
 	z-index: var(--z-index-raise);
@@ -186,7 +182,7 @@
 	align-items: center;
 }
 
-/* 焦点外框向里收，画在行的轮廓以内：面裁掉了伸出去的部分。 */
+/* 焦点环内缩，避免被外层容器的 overflow: clip 裁切。 */
 .ui-list-view-link {
 	color: inherit;
 	text-decoration: none;

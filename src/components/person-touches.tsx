@@ -28,9 +28,6 @@ import { Checkbox } from "./ui/checkbox";
 import { TextArea } from "./ui/input";
 import { Radio, RadioGroup } from "./ui/radio";
 
-/**
- * 联系记录，最近的在最上面。登记新的一条只有页头的「登记联系」一个入口；能改的记录就地改。
- */
 export function PersonTouches({
 	items,
 	today,
@@ -38,7 +35,6 @@ export function PersonTouches({
 }: {
 	items: TouchEntry[];
 	today: string;
-	/** 这个账号能给这个人登记联系：空态写下一步。 */
 	canRecord: boolean;
 }) {
 	const [editing, setEditing] = useState<number | null>(null);
@@ -69,7 +65,6 @@ export function PersonTouches({
 	);
 }
 
-/** 详情页头「登记联系」打开的表单：别人在跟进这个人时带上接手的选择。 */
 export function NewPersonTouch({
 	personId,
 	owner,
@@ -107,7 +102,6 @@ export function TouchForm({
 	initial?: Touch;
 	owner?: CurrentOwner;
 	onCancel?: () => void;
-	/** 新建时别人在跟进的候选人带上接手的选择；编辑已有记录不涉及跟进人。 */
 	save: (value: Touch, takeover?: TouchTakeover) => Promise<void>;
 }) {
 	const [value, setValue] = useState<Touch>(
@@ -124,7 +118,6 @@ export function TouchForm({
 	const draftFromMemo = assist && !initial ? draft : undefined;
 	const otherOwner =
 		!initial && owner?.id && owner.id !== viewerId ? owner : null;
-	// 保护期外默认接手，保护期内默认不接手：勾上就是说已经和对方沟通过。
 	const [takeover, setTakeover] = useState(() =>
 		otherOwner ? !otherOwner.activeProtection : false,
 	);

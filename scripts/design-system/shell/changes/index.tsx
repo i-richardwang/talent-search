@@ -7,7 +7,6 @@ import { ImpactScope } from "./impact";
 import { ReviewChanges } from "./review";
 import { SavedSchemes } from "./saved";
 
-/** 修改管理的一页，按页的身份分派。 */
 export function ChangesPage({
 	id,
 	onEdit,
@@ -17,7 +16,6 @@ export function ChangesPage({
 	session,
 }: {
 	id: ChangesPageId;
-	/** 外壳的提交：先清掉拖动中的值。 */
 	onEdit: DraftSession["edit"];
 	onExport: () => void;
 	onNotice: (message: string) => void;

@@ -1,7 +1,3 @@
-/**
- * 导航栏记住的样子怎么从 cookie 里读回来，和最近搜索那一行右边的「多久以前」。
- * 纯规则，不启动数据库。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { NAV_WIDTH } from "#/components/ui/app-layout";

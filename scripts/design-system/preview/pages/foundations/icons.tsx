@@ -90,10 +90,7 @@ import { Button } from "#/components/ui/button";
 import { ICON_PRESET, Icon } from "#/components/ui/icon";
 import { DocPage } from "../../kit/page";
 
-/**
- * 产品页面（组件库以外）用到的每个图标和它在产品里的意思。一个意思只用一个图标，
- * 一个图标只表一个意思；测试核对这张表和页面代码里的 lucide 导入一一对应。
- */
+/** 产品页面使用的全部 lucide 图标及其语义映射；测试会校验该表与页面代码导入一一对应。 */
 export const PRODUCT_ICONS: [
 	name: string,
 	icon: LucideIcon,
@@ -275,7 +272,6 @@ function InButtons() {
 	);
 }
 
-/** 图标：三档预设尺寸与跟随字号，以及产品页面里每个图标的意思。 */
 export function IconsPage() {
 	return (
 		<DocPage

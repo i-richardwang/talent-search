@@ -1,7 +1,4 @@
-/*
- * `&&` 把特异性抬到两个类名，压过按钮变体类里的字色和底。
- * 方块边长是 `:root` 上的组件令牌，`action-icon.tsx` 按档读，设计系统在预览里改。
- */
+/* 用 && 提升特异性以覆盖按钮变体类的字色与背景。 */
 
 :root {
 	--action-icon-size-small: 24px;
@@ -22,7 +19,7 @@
 	}
 }
 
-/* 和上面的字色同一特异性、写在后面：按下态（复制后的对勾、开着的面板）字色是正文色，悬停不退回。 */
+/* 与上方 && 同特异性且后置，确保激活态字色不被悬停样式覆盖。 */
 .ui-action-icon.ui-action-icon-active {
 	color: var(--color-fg);
 	background: var(--color-fill-secondary);

@@ -1,9 +1,5 @@
-/* 进出场从远离触发器的一侧缩放淡入：在上方时从下方来。 */
-
 .ui-tooltip-positioner {
-	/* 进场的弹簧曲线预先算成 linear()：刚度 700、阻尼 38，阻尼比约 0.72、过冲约 4%。
-	   时长是弹簧的稳定时间，和曲线一起改。全站只有提示用这条弹簧，所以它不进 styles.css
-	   的动效令牌；淡入淡出与退场读令牌。 */
+	/* 预计算弹簧曲线（刚度 700、阻尼 38，阻尼比约 0.72、过冲约 4%）；duration 为稳定时间，须同步调整。 */
 	--ui-tooltip-animation-duration: 280ms;
 	--ui-tooltip-fade-duration: 160ms;
 	--ui-tooltip-fade-ease: var(--ease-out);
@@ -74,8 +70,7 @@
 }
 
 .ui-tooltip-popup {
-	/* 浮层始终留在自己的合成层上：否则透明度过渡结束时浏览器撤掉这一层、按整像素重新
-	   栅格化，宽度量出小数（单行提示）时会看到一帧的位移。 */
+	/* 固定保留合成层，避免透明度过渡结束退出合成层重栅格化时亚像素宽度引发 1 帧抖动。 */
 	will-change: transform, opacity;
 	user-select: none;
 
@@ -84,9 +79,8 @@
 
 	box-sizing: border-box;
 
-	/* 320px 的上限写在 viewport 上：Base UI 量内容时把 --available-width 设成 max-content，
-	   min(320px, max-content) 无效，量到的是没夹住的尺寸。绝对定位的 popup 显式取 max-content，
-	   避免短中文在收窄的定位框里按单字 min-content 竖排换行。 */
+	/* 320px 上限设在 viewport：Base UI 测量时将 --available-width 设为 max-content，min(320px, max-content) 无效；
+	   此处显式指定 max-content，防止短中文在窄定位框中按单字折行。 */
 	width: max-content;
 	max-width: var(--available-width);
 	border-radius: var(--radius-sm);
@@ -100,8 +94,7 @@
 		var(--elevation-sm),
 		0 0 0 1px var(--color-ring);
 
-	/* 透明度用单调的曲线：放在会过冲的弹簧上，淡入到 0.96 左右像是停了，到夹住的那一点
-	   再跳到 1，看着像掉帧。弹簧只用在 transform 上。 */
+	/* opacity 使用单调曲线，避免弹簧过冲被钳制到 1 时出现视觉卡顿；弹簧仅用于 transform。 */
 	transition-timing-function:
 		var(--ui-tooltip-fade-ease), var(--ui-tooltip-animation-ease-out);
 	transition-duration:

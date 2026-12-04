@@ -19,7 +19,6 @@ import {
 } from "./-components/follow-ups-board";
 import { followUpSearch } from "./-search";
 
-/** 我的跟进：只给能维护人才池的账号，服务端同样按维护权限拒绝。 */
 export const Route = createFileRoute("/follow-ups")({
 	beforeLoad: ({ context }) => {
 		if (context.user?.poolAccess !== "operate") throw redirect({ to: "/" });

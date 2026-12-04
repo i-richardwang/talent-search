@@ -1,5 +1,4 @@
-/* 面板与内容的过渡，Accordion 的面板也用这两个类名。初始即展开的面板（Base UI 写上
- * animation-name: none）不放过渡。 */
+/* 与 Accordion 共用；Base UI 为初始展开面板写入内联 animation-name: none，据此跳过首次过渡。 */
 .ui-collapsible-panel {
 	overflow: hidden;
 	height: auto;
@@ -40,7 +39,6 @@
 		opacity: 0;
 	}
 
-	/* Base UI 给初始即展开的面板写上 animation-name: none */
 	[style*="animation-name: none"] > &,
 	[style*="animation-name:none"] > & {
 		translate: none;

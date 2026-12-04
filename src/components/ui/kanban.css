@@ -1,5 +1,3 @@
-/* 照 lobehub 任务看板：浅底无描边的列、轻投影卡片。列等分铺满，窄于 240px 时看板横向滚动。 */
-
 .ui-kanban-board {
 	overflow-x: auto;
 	overflow-y: hidden;
@@ -74,7 +72,6 @@
 		user-select: none;
 	}
 
-	/* 拖起来的卡片原位留空，浮起的那张在 `.ui-kanban-overlay`。 */
 	&[data-dragging] {
 		visibility: hidden;
 	}
@@ -97,7 +94,7 @@
 	min-width: 0;
 }
 
-/* 和名单行尾一样压在卡片链接的覆盖层上；向外让出图标按钮自己的留白，图标和标题的字顶齐。 */
+/* 置于整卡链接覆盖层之上；负外边距抵消图标按钮内边距，使图标与标题顶部对齐。 */
 .ui-kanban-card-extra {
 	position: relative;
 	z-index: var(--z-index-raise);

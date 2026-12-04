@@ -1,11 +1,3 @@
-/**
- * 为待处理经历段抽取说法、对齐序列并连边。
- * 模型调用在事务外，结果按批提交说法、边和解析版本。模型答不出的段同样有结果：
- * 记录为解析失败，判定标准变了才重新问；端点故障让这一轮中止，下一轮接着。
- * 每轮按 id 向后处理，时间预算耗尽后退出。判定标准变了以后，新结果先写进
- * `experience_next`，每一段都有了新结果再一次替换正式表：检索一直读一份完整的标准。
- */
-
 import "@tanstack/react-start/server-only";
 import { runCorpusAgent } from "#/server/corpus-agent";
 import { alignmentOf, type SeqPair } from "./align";
@@ -38,14 +30,8 @@ type ParsedRow = {
 	sequence: SeqPair | null;
 };
 
-/** 一段经历指向一条说法的边。 */
 type Link = Phrasing & { experienceId: number };
 
-/**
- * 这一批段的说法与边（组合方式见 `route-texts.ts`）。四类进同一张说法表：一个能力词
- * 恰好和某个岗位名是同一串字时只存一行，两条边各指向它。能力的投入档存在边的
- * 第四列，其余类那一列是空。
- */
 export function phrasePlan(batch: Pick<ParsedRow, "row" | "extraction">[]): {
 	texts: string[];
 	links: Link[];
@@ -69,10 +55,6 @@ export function phrasePlan(batch: Pick<ParsedRow, "row" | "extraction">[]): {
 	return { texts: [...new Set(links.map((link) => link.text))], links };
 }
 
-/**
- * 解析进度。`done` 是已有这一版结果的段，正式表里的和暂存的新结果都算；`staging` 是
- * 检索此刻还在读上一版。后台任务看它决定有没有活，任务台画它。
- */
 export type DeriveProgress = {
 	total: number;
 	done: number;
@@ -119,10 +101,7 @@ async function underived(client: CorpusClient, version: string) {
 	return Number(rows[0]?.n ?? 0);
 }
 
-/**
- * 这一版要不要先写进 `experience_next`：正式表里已经有另一版的结果时要，检索在读它们；
- * 正式表是空的或已经是这一版时直接写。顺带清掉不是这一版的暂存结果。
- */
+/** 正式表已存在旧版结果时先写入 experience_next，保证检索视图版本一致；同时清理过期暂存。 */
 async function staging(
 	client: CorpusClient,
 	version: string,
@@ -142,7 +121,6 @@ async function staging(
 	return staged;
 }
 
-/** 按 id 读取下一批。抽取与对齐所需回答齐备后，才能写这一段。 */
 async function parseBatch(
 	client: CorpusClient,
 	standard: DeriveStandard,
@@ -190,13 +168,8 @@ async function parseBatch(
 	}));
 }
 
-/** 批次提交前，用同一事务登记本批已经处理的段数。 */
 type RecordBatch = (client: CorpusClient, segments: number) => Promise<void>;
 
-/**
- * 边先删后写，段上记版本，没有边指向的说法行跟着清掉。`staged` 时写进暂存的
- * 两张表，正式表里这些段的旧结果不动。
- */
 async function commitBatch(
 	client: CorpusClient,
 	version: string,
@@ -278,10 +251,6 @@ async function commitBatch(
 	}
 }
 
-/**
- * 把暂存的新结果一次替换正式表。调用方已确认每一段都有这一版的结果，替换后正式表
- * 只有这一版。
- */
 async function promote(client: CorpusClient, version: string) {
 	await client.query("begin");
 	try {
@@ -309,7 +278,7 @@ async function promote(client: CorpusClient, version: string) {
 	}
 }
 
-/** 写者拿到锁后按此刻的目录登记请求。同步可能在模型作答期间更新目录。 */
+// 拿回写者锁后按最新目录重新登记请求，覆盖模型作答期间可能发生的同步变更。
 async function prepare(client: CorpusClient) {
 	const standard = await deriveStandard(client);
 	if (standard.mode === "text") {
@@ -328,7 +297,6 @@ async function prepare(client: CorpusClient) {
 
 type DeriveOutcome = { done: number; left: number };
 
-/** 一批一批地做，直到做完或时间预算用完。连接与锁由调用方给（`session.ts`）。 */
 export async function derive(
 	session: CorpusSession,
 	report: Report,

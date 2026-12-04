@@ -888,7 +888,7 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 		await api.processNextResume();
 		return state(task);
 	}
-	// 第一版的 UUID 排在所有 v4 UUID 之前，按 UUID 选版一定会选错。
+	// 强制首版 ID 字典序最小，以验证选版依据发布次序而非 UUID 排序。
 	await pool.query(
 		"alter table profile_source alter column id set default '00000000-0000-0000-0000-000000000000'",
 	);
@@ -1276,7 +1276,6 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 		touched: "2024-05-02",
 		notes: "",
 	});
-	// 同一原件可随任务登记一次新的联系，同池资料及其导入审计不重复。
 	const repeat = await api.uploadResume(
 		peer,
 		poolId,
@@ -1638,7 +1637,6 @@ test("人才池搜索按全池过滤和分页，按字面匹配通配符并保�
 		select $1,$2,'合成%_简历-'||n||'.pdf','failed','可手工核对' from generate_series(1,52) n`,
 		[target, OWNER],
 	);
-	// 导入与确认跨池：另一个池里的上传同样列出，按文件名的字面找
 	await pool.query(
 		"insert into resume_import(pool_id,owner_id,filename,status) values('external',$1,'合成%_另一池.pdf','failed'),($2,$1,'不匹配.pdf','failed')",
 		[OWNER, target],
@@ -2037,12 +2035,10 @@ test("还有在读的简历按账号判断，跨池，独立于当前搜索", as
 		"update resume_import set status='failed',message='可手动核对' where id=$1",
 		[queuedId],
 	);
-	// 另一个池里自己的那份还在读
 	assert.equal((await read()).hasActiveImports, true);
 	await pool.query(
 		"update resume_import set status='failed' where id='synthetic-other-pool'",
 	);
-	// 只剩别人的那份在读，看不到，不算
 	const completed = await read();
 	assert.equal(completed.hasActiveImports, false);
 	assert.deepEqual(

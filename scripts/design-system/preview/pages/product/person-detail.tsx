@@ -23,11 +23,6 @@ import {
 } from "../../samples/person";
 import { LATEST_TURN_ID } from "../../samples/thread";
 
-/*
- * 一个人的详情（`src/components/person-detail.tsx`）：抽屉、搜索右栏和完整档案共用的内容。
- * 这一页只画内容和页头，外壳（宽度、关闭、上一位下一位）见「查看详情」和「人的详情」两页。
- */
-
 type Case = "external" | "employee" | "list" | "search";
 
 const CASES: { label: string; value: Case }[] = [
@@ -37,7 +32,6 @@ const CASES: { label: string; value: Case }[] = [
 	{ label: "从搜索打开", value: "search" },
 ];
 
-/** 每种入口看哪个人、带什么场景。 */
 function caseOf(
 	value: Case,
 	touches: ReturnType<typeof useSampleTouches>,

@@ -1,5 +1,3 @@
-/* 各块先后就是层叠顺序：根元素上是 tone、root、variant，其后是各部件。 */
-
 .ui-alert-tone-error {
 	--ui-alert-accent: var(--color-error);
 	--ui-alert-background: color-mix(

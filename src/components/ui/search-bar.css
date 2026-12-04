@@ -3,13 +3,12 @@
 	display: block;
 	max-width: 100%;
 
-	/* 清空由组件自己的图标按钮做。 */
 	input::-webkit-search-cancel-button {
 		appearance: none;
 	}
 }
 
-/* 等待较久才淡入转圈，搜索框的尺寸保持不变。 */
+/* 使用 1x1 网格叠放图标与加载圈避免布局抖动，200ms 延迟淡入防止快请求闪烁。 */
 .ui-search-bar-feedback {
 	display: inline-grid;
 	color: var(--color-fg-quaternary);

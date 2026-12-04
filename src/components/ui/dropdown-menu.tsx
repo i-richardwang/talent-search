@@ -23,17 +23,6 @@ import { Icon } from "#/components/ui/icon";
 import { resolveNativeButton } from "#/components/ui/native-button";
 import { cn } from "#/lib/utils";
 
-/*
- * 下拉菜单，用原子件拼：`DropdownMenuRoot` 里放 `DropdownMenuTrigger` 与
- * `DropdownMenuPortal` › `DropdownMenuPositioner` › `DropdownMenuPopup`，弹层里放单选项或
- * `renderDropdownMenuItems` 画出的项。菜单里有一项带图标，其余项都留出同样的图标位，
- * 文字对齐。勾选项和单选项点了菜单不收起，可以接着勾。开关只在菜单里用到，没有单独的
- * Switch 组件。
- *
- * 触发器不挂类：打开时的底色在 styles.css 的 base 层按 `[aria-haspopup="menu"][data-popup-open]`
- * 选。styles.css 的通用焦点框跳过带 `ui-` 类的元素，挂上类会让触发器没有焦点框。
- */
-
 interface MenuItemType {
 	danger?: boolean;
 	disabled?: boolean;
@@ -55,9 +44,7 @@ interface MenuCheckboxItemType {
 }
 
 interface MenuRadioGroupType {
-	/** 选中一项后是否收起菜单；切换目标视图/容器时设为 true，筛选多看时留默认 false。 */
 	closeOnClick?: boolean;
-	/** 这一组上方的分组标题。 */
 	label?: string;
 	onValueChange: (value: string) => void;
 	options: {
@@ -105,7 +92,7 @@ export const DropdownMenuRadioGroup = Menu.RadioGroup;
 export const DropdownMenuSubmenuRoot = Menu.SubmenuRoot;
 export const DropdownMenuRadioItemIndicator = Menu.RadioItemIndicator;
 
-/** 触发器：子元素是一个按钮，触发器的属性与 ref 合进这个子元素（见 floating.ts）。 */
+// 触发器不附加 ui-* 类名：styles.css 的通用焦点环会跳过 ui-* 元素，打开态背景由 [aria-haspopup="menu"][data-popup-open] 控制。
 export function DropdownMenuTrigger({ children }: { children: ReactElement }) {
 	return (
 		<Menu.Trigger
@@ -121,13 +108,11 @@ export function DropdownMenuPortal({ children }: { children: ReactNode }) {
 	);
 }
 
-/** 定位器。`submenu` 时贴着那一项的右边，上沿抵掉弹层的内边距，和那一项齐平。 */
 export function DropdownMenuPositioner({
 	align = "start",
 	children,
 	submenu = false,
 }: {
-	/** 弹层和触发器哪一边对齐：行尾、栏尾的触发器用 `end`，菜单往里展开。子菜单不用。 */
 	align?: "start" | "end";
 	children: ReactNode;
 	submenu?: boolean;
@@ -159,7 +144,6 @@ export function DropdownMenuPopup({
 	);
 }
 
-/** 固定在菜单项上方的一栏，带分隔线；不是菜单项，键盘走不到，点它也不收起菜单。 */
 export function DropdownMenuHeader({
 	children,
 	className,
@@ -192,14 +176,12 @@ function DropdownMenuItem({
 	);
 }
 
-/** 打开子菜单的那一项，放在 `DropdownMenuSubmenuRoot` 里。 */
 export function DropdownMenuSubmenuTrigger(
 	props: Omit<ComponentProps<typeof Menu.SubmenuTrigger>, "className">,
 ) {
 	return <Menu.SubmenuTrigger {...props} className="ui-dropdown-menu-item" />;
 }
 
-/** 单选项，放在 `DropdownMenuRadioGroup` 里。 */
 export function DropdownMenuRadioItemPrimitive(
 	props: ComponentProps<typeof Menu.RadioItem>,
 ) {
@@ -210,7 +192,6 @@ export function DropdownMenuItemContent({ children }: { children: ReactNode }) {
 	return <div className="ui-dropdown-menu-item-content">{children}</div>;
 }
 
-/** 项左端的图标位；没有子元素时是一格空位，让文字和别的项对齐。 */
 export function DropdownMenuItemIcon({ children }: { children?: ReactNode }) {
 	return <span className="ui-dropdown-menu-icon">{children}</span>;
 }
@@ -231,7 +212,6 @@ export function DropdownMenuItemDesc({ children }: { children: ReactNode }) {
 	return <span className="ui-dropdown-menu-desc">{children}</span>;
 }
 
-/** 项行尾的一个值，例如子菜单里选中的是哪个。 */
 export function DropdownMenuItemExtra({ children }: { children: ReactNode }) {
 	return <span className="ui-dropdown-menu-extra">{children}</span>;
 }
@@ -255,10 +235,6 @@ export function DropdownMenuSubmenuArrow() {
 
 const THUMB_SPRING = { damping: 24, stiffness: 360, type: "spring" as const };
 
-/**
- * 滑块：motion 用弹簧推两个 0 到 1 的量，写成滑块上的 `--switch-on`（开没开）与
- * `--switch-press`（按没按住）；滑块的宽度和位移由 dropdown-menu.css 按开关的几何算出来。
- */
 function SwitchThumb({
 	checked,
 	pressed,
@@ -275,7 +251,7 @@ function SwitchThumb({
 		press: motionValue(press),
 	}));
 
-	// 两个量只在首次渲染写进 style，之后由 motion 直接写 DOM，React 不会中途改回去。
+	// 仅首次渲染通过 style 写入初始变量，后续由 motion 直接更新 DOM，避免重渲染回写覆盖动画帧。
 	const [initialStyle] = useState<CSSProperties>(
 		() => ({ "--switch-on": on, "--switch-press": press }) as CSSProperties,
 	);
@@ -293,7 +269,7 @@ function SwitchThumb({
 		};
 	}, [values]);
 
-	// 直接推 motion 值的动画不读 `MotionConfig`，减少动态效果要自己判断。
+	// 命令式 animate() 不受 MotionConfig 约束，需单独读取系统减少动态效果偏好。
 	const reduceMotion = useReducedMotion();
 	useEffect(() => {
 		const transition = reduceMotion ? { duration: 0 } : THUMB_SPRING;
@@ -315,7 +291,6 @@ function SwitchThumb({
 	);
 }
 
-/** 开关项右端的开关：不进 Tab 顺序，点它不冒泡到菜单项。 */
 function MenuSwitch({
 	checked,
 	onCheckedChange,
@@ -354,7 +329,6 @@ function MenuSwitch({
 	);
 }
 
-/** 开关项：点整项切换，菜单不收起。 */
 function DropdownMenuSwitchItem({
 	checked,
 	children,
@@ -494,10 +468,6 @@ const hasAnyIcon = (items: DropdownItem[]): boolean =>
 				(item.type === undefined && Boolean(item.icon)),
 	);
 
-/**
- * 把 `items` 画成菜单项，放进 `DropdownMenuPopup`。`reserveIconSpace` 在没有图标时也留出
- * 图标位，和同一菜单里带勾的单选项对齐。
- */
 export const renderDropdownMenuItems = (
 	items: DropdownItem[],
 	{ reserveIconSpace = hasAnyIcon(items) }: { reserveIconSpace?: boolean } = {},

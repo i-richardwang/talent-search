@@ -1,7 +1,3 @@
-/**
- * 右栏的线程：每一轮的需求、搜索条件怎么变了、AI 对 HR 说了什么、问了什么。
- * 模型每一轮提交整张表，它丢掉的条件只在这里看得见。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { internalWordsIn } from "#/lib/internal-words";
@@ -24,7 +20,6 @@ type Round = {
 	spec: string | null;
 	notes?: TurnNotes | null;
 	trace?: TraceStep[] | null;
-	/** AI 处理完了没有；不写时看有没有条件：说了话的一轮，条件写下就是处理完了。 */
 	settled?: boolean;
 };
 
@@ -47,7 +42,6 @@ function turns(rounds: Round[]): ThreadTurn[] {
 	}));
 }
 
-/** 别的轮次底下有查看那一轮结果的 `Link`，得放在一个 router 里才画得出来。 */
 async function seen(
 	rounds: Round[],
 	{
@@ -63,7 +57,6 @@ async function seen(
 		progress?: Progress | null;
 		fault?: AttemptFault | null;
 		onRetry?: () => void;
-		/** 名单正显示第几轮，默认最后一轮。 */
 		viewing?: number;
 	} = {},
 ) {

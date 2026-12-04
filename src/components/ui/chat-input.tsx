@@ -7,11 +7,6 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 import { Icon } from "./icon";
 
-/*
- * 输入托盘：`ChatInput` 是那一块面，里面依次放内容区（`ChatInputArea` 或 `ChatInputBody`）
- * 和 `ChatInputBar`。内容区多高、发送钮什么形状跟着面的 `size` 走，零件自己不带尺寸。
- */
-
 export function ChatInput({
 	size = "middle",
 	className,
@@ -29,10 +24,7 @@ export function ChatInput({
 	);
 }
 
-/**
- * 会随内容长高的文本区。`hint` 跟在占位那句话后面（例如换行的快捷键），所以占位不用原生的
- * placeholder，而是画在文本区上面的一层，读屏读的是 `aria-placeholder`。
- */
+/** 使用空格原生 placeholder 配合 CSS :placeholder-shown 控制自定义占位层（支持附加 hint），无障碍文本走 aria-placeholder。 */
 export function ChatInputArea({
 	placeholder,
 	hint,
@@ -55,10 +47,6 @@ export function ChatInputArea({
 	);
 }
 
-/**
- * 内容区空着时的那句话，只给眼睛看：读屏读的是输入框自己的 `aria-placeholder` 或
- * `aria-label`。`ChatInputArea` 自带一个；`ChatInputBody` 里由调用处在空着时放上。
- */
 export function ChatInputPlaceholder({
 	hint,
 	children,
@@ -74,12 +62,10 @@ export function ChatInputPlaceholder({
 	);
 }
 
-/** 不是一段文字的内容区，和文本区同样的最小高度。 */
 export function ChatInputBody({ className, ...props }: ComponentProps<"div">) {
 	return <div className={cn("ui-chat-input-body", className)} {...props} />;
 }
 
-/** 面底下的动作栏：`left` 放附加的动作，`right` 放发送钮。 */
 export function ChatInputBar({
 	left,
 	right,
@@ -95,11 +81,6 @@ export function ChatInputBar({
 	);
 }
 
-/**
- * 动作栏上的文字按钮，`chevron` 表示点开是菜单或弹层。`value`（缺省）写着这一项当前取的
- * 值，字太长时截断，完整的话放进 `aria-label` 或 `title`；`mode` 是动作栏左端切换搜索方式
- * 的那一个。
- */
 export function ChatInputAction({
 	icon,
 	chevron,
@@ -131,7 +112,6 @@ export function ChatInputAction({
 }
 ChatInputAction.displayName = "ChatInputAction";
 
-/** 发送钮，默认是表单的提交钮。 */
 export function ChatInputSend({
 	loading,
 	disabled,

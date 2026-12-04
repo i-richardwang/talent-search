@@ -7,10 +7,6 @@ import { CollectToList } from "./sourcing-list-actions";
 import { ActionIcon } from "./ui/action-icon";
 import { Modal, ModalBody } from "./ui/modal";
 
-/**
- * 页头右边属于这个人的两个动作：登记联系（外部候选人、这个账号能维护人才池时才有）和
- * 加入清单。上一位、下一位、展开和关闭由外壳加在后面。
- */
 export function PersonActions({
 	person,
 	owner,

@@ -1,21 +1,14 @@
 import { NAV_WIDTH } from "#/components/ui/app-layout";
 
-/*
- * 导航栏记住的样子：宽、收没收起、哪几组收着。记在一个 cookie 里，服务端直出时就读得到，
- * 首帧画出来就是记住的样子，水合前后一致。只属于这台浏览器。
- */
-
-/** 记在哪个 cookie 里。根路由的 loader 按这个名字读（`__root.tsx`）。 */
+/** 根路由 loader（__root.tsx）按此 cookie 名读取首屏导航状态。 */
 export const NAV_COOKIE = "nav";
 
 export type NavPrefs = {
 	width: number;
 	collapsed: boolean;
-	/** 收着的组。组默认展开，只记收起的。 */
 	folded: string[];
 };
 
-/** 没记过、读不懂的那几项取默认值；宽夹在拖动的范围里。 */
 export function navPrefsOf(raw: string | undefined): NavPrefs {
 	const params = new URLSearchParams(raw ?? "");
 	const width = Number(params.get("w"));

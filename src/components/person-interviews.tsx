@@ -21,10 +21,6 @@ function dateRange(start: string | null, end: string | null): string {
 	return start ?? end ?? "";
 }
 
-/**
- * 历史面试：每次投递一张卡，最近的在上面，各轮的原始评语与维度分照登记的写。
- * 页签只在有记录时出现，这里不画空态。
- */
 export function PersonInterviews({
 	items,
 }: {

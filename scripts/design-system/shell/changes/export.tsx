@@ -14,7 +14,6 @@ const DOWNLOAD_NAME = "design-system-tokens.css";
 
 const APPLY_PAGE = requirePage("changes/apply");
 
-/** 「CSS 导出」页。 */
 export function ExportChanges(props: {
 	draft: Draft;
 	onNotice: (message: string) => void;
@@ -26,7 +25,6 @@ export function ExportChanges(props: {
 	);
 }
 
-/** 导出的 CSS 与复制、下载；导出对话框和「CSS 导出」页共用。 */
 export function ExportCode({
 	draft,
 	onNotice,

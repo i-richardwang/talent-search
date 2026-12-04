@@ -1,10 +1,3 @@
-/**
- * 读取数据源，经 pipeline.ts 校验、切段后，在一笔短事务中同步人员、经历、记录与公司知识。
- * 正式表与暂存表共用数据库生成的 content_key：删除消失的段，插入新增段，
- * 同内容的段刷新累计月数并保留 id、边和解析版本。记录和公司知识没有解析产物，整表重写。
- * 同步不调用模型。
- */
-
 import "@tanstack/react-start/server-only";
 import { contactKeys } from "#/identity/contacts";
 import type { SourceEmployee, SyncPart } from "./contract";
@@ -31,7 +24,6 @@ function* chunked<T>(rows: T[], size: number): Generator<T[]> {
 		yield rows.slice(start, start + size);
 }
 
-/** 一次解析整批工号与已确认的跨源关联，人员和雇佣关系各按自己的表结构暂存。 */
 async function stageEmployees({ client }: CorpusSession, rows: EmployeeRow[]) {
 	await client.query(
 		"create temp table staged_person (like person including generated, emp_id text primary key, linked_person_id text) on commit drop",
@@ -74,11 +66,8 @@ async function stageExperience(
 	{ client }: CorpusSession,
 	rows: ExperienceRow[],
 ): Promise<void> {
-	/*
-	 * `including generated`：暂存表的内容键和正式表用同一个表达式，由库算。
-	 * `including defaults`：解析那一半的列这里不写，靠默认值满足 not null。
-	 * id 是正式表发的号，暂存表里没有它。
-	 */
+	// including generated 复用正式表 content_key 表达式；including defaults 满足未写入解析列的 NOT NULL 约束；
+	// 剔除 id 列，由正式表插入时统一分配。
 	await client.query(
 		"create temp table staged_experience (like experience including generated including defaults) on commit drop",
 	);
@@ -124,10 +113,6 @@ const JOB_COLUMNS =
 const EXPERIENCE_COLUMNS =
 	"person_id, kind, unemployed, start_date, end_date, company, department, department_path, company_meta, title, seq_l1, seq_l2, seq_l3, level, description, months";
 
-/**
- * 把暂存的两张表和正式表做差：删这次没有的，插这次新来的，改了档案的人更新。
- * 段删掉时边跟着级联删除，于是收尾清一次没有边指向的说法（`prunePhrases`）。
- */
 async function reconcile({ client }: CorpusSession): Promise<{
 	employeesGone: number;
 	experienceGone: number;
@@ -187,7 +172,6 @@ async function reconcile({ client }: CorpusSession): Promise<{
 	};
 }
 
-/** 记录流、档位表与记录照这一次的写；在人员之后写，记录的外键指向本次的人。 */
 async function replaceRecords(
 	{ client }: CorpusSession,
 	streams: StreamRow[],
@@ -231,10 +215,7 @@ async function replaceRecords(
 		);
 }
 
-/**
- * 行业树、公司和公司写法照这一次的写。经历上不存公司是什么，所以公司知识变了不动任何一段
- * 经历的身份和解析结果。数组逐行以 JSON 送入：`unnest` 会把二维数组摊平。
- */
+// 数组列逐行以 JSONB 传入，避免 unnest 摊平二维数组。
 async function replaceCompanies(
 	{ client }: CorpusSession,
 	industries: IndustryRow[],
@@ -293,9 +274,6 @@ async function replaceHrisContacts(
 	}
 }
 
-/**
- * 同内容的段保留身份，累计月数按本次日期刷新。连接与锁由调用方给（`session.ts`）。
- */
 export async function sync(
 	session: CorpusSession,
 	sourceConfig: SourceConfig,

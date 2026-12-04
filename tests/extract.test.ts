@@ -1,9 +1,3 @@
-/**
- * 抽取：校验规则，以及哪些段会去问端点。
- *
- * 校验是这一步的全部判断力所在——模型多说一个字、把公司名当能力返回、同一个
- * 词说两遍、给出三档以外的档，都只处理那一条，不丢整段。
- */
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import type { ExperienceRow } from "#/corpus/pipeline";
@@ -17,7 +11,6 @@ const { evaluateExtraction: extract } = await import(
 );
 const { conform, SYSTEM } = await import("#/corpus/extract");
 
-/** 读了但什么都没读出来。 */
 const EMPTY = { items: [] };
 
 const quiet = () => {};
@@ -51,7 +44,6 @@ describe("投入档", () => {
 	});
 });
 
-/** 只写词时档是「做过」，省得每条都写。 */
 const answer = (...items: (string | { text: string; depth: string })[]) => ({
 	items: items.map((one) =>
 		typeof one === "string" ? { text: one, depth: "做过" } : one,
@@ -234,7 +226,6 @@ describe("抽取哪些段", () => {
 		assert.deepEqual(asked, [
 			"岗位：算法工程师\n公司：云枢智能\n描述：负责推荐系统召回",
 		]);
-		// 无需抽取的段与失败段有不同状态。
 		assert.deepEqual(got.slice(0, 2), [
 			{ status: "skipped" },
 			{ status: "skipped" },
@@ -255,7 +246,6 @@ describe("抽取哪些段", () => {
 		let asked = 0;
 		const restore = answerChat(() => {
 			asked++;
-			// 公司名混在里面：校验每次都重新做，所以缓存里存的是模型的原话
 			return answer("风控", "云枢智能");
 		});
 		await extract(rows, quiet);

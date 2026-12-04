@@ -1,10 +1,5 @@
 import type { Transition } from "motion/react";
 
-/*
- * motion 的时长与曲线读 `styles.css` 的动效令牌，每次开合时现读，改了令牌下一次开合就生效。
- * 服务端渲染时没有样式可读，这一次用 motion 自己的默认值。
- */
-
 type Easing = [number, number, number, number] | "linear";
 
 const read = (token: string) =>
@@ -12,7 +7,7 @@ const read = (token: string) =>
 		? ""
 		: getComputedStyle(document.documentElement).getPropertyValue(token).trim();
 
-/** 令牌是毫秒，motion 要秒。 */
+// CSS 令牌单位为 ms，motion 要求为 s。
 function durationOf(token: string): number | undefined {
 	const ms = Number.parseFloat(read(token));
 	return Number.isFinite(ms) ? ms / 1000 : undefined;
@@ -40,7 +35,6 @@ export const panelTransition = (
 	ease: easeOf(PHASE_EASE[phase]),
 });
 
-/** `DraggablePanel` 展开收起时的宽度动画。 */
 export const foldTransition = (): Transition => ({
 	duration: durationOf("--duration-panel-fold"),
 	ease: easeOf("--ease-soft"),

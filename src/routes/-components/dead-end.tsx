@@ -11,11 +11,6 @@ import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { PageHeader } from "./page-header";
 
-/**
- * 这一屏打不开：页面不存在、记录不存在，或者取数据时出了错。都是一屏没有内容、给一两个
- * 下一步，共用这一屏，只有措辞、图标和按钮不同，画法是整栏的空态（`Empty` 的 large）。
- * 它们都渲染在 `<Outlet />` 的位置上，所以页头和 `<main>` 由它自己给。
- */
 function DeadEnd({
 	icon,
 	title,
@@ -26,9 +21,7 @@ function DeadEnd({
 	icon: LucideIcon;
 	title: string;
 	description: string;
-	/** 说明的第二行：接下来可以怎么办。 */
 	hint: string;
-	/** 重来一次的按钮，排在「返回首页」前面；地址本身就不对时没有。 */
 	retry?: ReactNode;
 }) {
 	return (
@@ -66,7 +59,6 @@ function DeadEnd({
 	);
 }
 
-/** 没有任何路由匹配的地址（`__root.tsx` 的 `notFoundComponent`）。 */
 export function PageNotFound() {
 	return (
 		<DeadEnd
@@ -78,7 +70,6 @@ export function PageNotFound() {
 	);
 }
 
-/** 地址里的搜索记录不存在（`s/$turnId/route.tsx` 的 `notFoundComponent`）。 */
 export function TurnNotFound() {
 	return (
 		<DeadEnd
@@ -90,10 +81,6 @@ export function TurnNotFound() {
 	);
 }
 
-/**
- * 取这一屏的数据时出了错（router 的 `defaultErrorComponent`）：服务器或网络的事，地址没错，
- * 重新取一次多半就好。原错误只进服务端日志，不上屏。
- */
 export function PageError() {
 	const router = useRouter();
 	return (

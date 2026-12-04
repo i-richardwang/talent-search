@@ -32,10 +32,9 @@ export async function submitResume(
 }
 type UploadPool = { id: string; name: string; org_path?: string | null };
 
-/** 一份 PDF 简历的大小上限，和服务端收文件时的校验一致。 */
+/** 单份 PDF 大小上限，须与服务端校验保持一致。 */
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
-/** 传上几份简历之后的那一句：上传对话框和整页拖入共用。 */
 export function uploadedNotice(count: number) {
 	return `已上传 ${count} 份简历，读好后入池，拿不准是谁的会请你确认`;
 }

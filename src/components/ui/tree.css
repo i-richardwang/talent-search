@@ -1,8 +1,3 @@
-/*
- * 照 lobe-ui 的 Tree：行圆角取基础圆角，展开按钮取小圆角；整行响应，悬停铺第三档填充，
- * 选中铺第二档。
- */
-
 .ui-tree {
 	display: flex;
 	flex-direction: column;

@@ -5,26 +5,14 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import { useStoredWidth } from "../../../-lib/stored";
 import { PaneHeader } from "./pane-header";
 
-/**
- * 右栏两样内容各记各的宽（px）：拖宽了人的详情，下次回到线程还是线程自己的宽。
- * 线程是一列对话，最宽 560，再宽就不像对话了；详情最宽 1280。
- */
 export const PANEL_WIDTH = {
 	detail: { fallback: 480, max: 1280, min: 420 },
 	thread: { fallback: 400, max: 560, min: 400 },
 } as const;
 
-/**
- * 右栏再宽也要给名单留下的宽（px）：420 放得下名单一行的姓名、部门岗位和一条命中，
- * 再窄名单就只剩姓名，和详情对照不起来。
- */
 const LIST_KEEP = 420;
 
-/**
- * 右栏能拖到多宽：那一行（名单一栏加右栏）的宽减去给名单留的，不超过这一样内容自己的
- * 上限，也不低于下限。右栏外面包一层量宽用的 div，挂在 `WorkspaceLayout` 给它的
- * 一格里，那一格的父元素就是名单和右栏并排的那一行；量它，导航栏拖宽、收起和窗口变化都跟得上。
- */
+/** 监听名单与右栏所在父容器宽度（经由 WorkspaceLayout 外层槽位向上两级），动态限制右栏最大宽度。 */
 function useRoomyMax(bounds: { min: number; max: number }) {
 	const ref = useRef<HTMLDivElement>(null);
 	const [row, setRow] = useState<number | null>(null);
@@ -44,16 +32,11 @@ function useRoomyMax(bounds: { min: number; max: number }) {
 	return { max, ref };
 }
 
-/**
- * 宽屏的右栏：对话的链上常驻线程，点开一个人时换成这个人的详情。要接着说话，关掉详情回到线程。
- */
 export function SidePanel({
 	detail,
 	conversation,
 }: {
-	/** 开着的那个人的详情；没开时是 `null` */
 	detail: ReactNode;
-	/** 对话线程；关键词的链没有 */
 	conversation: ReactNode;
 }) {
 	const open = detail != null;

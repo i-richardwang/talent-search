@@ -38,7 +38,6 @@ function Playground() {
 	const [variant, setVariant] = useState<TagVariant>("filled");
 	const [withIcon, setWithIcon] = useState(false);
 	const [closable, setClosable] = useState(false);
-	// 关闭钮只调 onClose，由这里把标签移走。
 	const [closed, setClosed] = useState(false);
 	const size = useTier("tag");
 	return (

@@ -1,15 +1,3 @@
-/**
- * 一个人一个条件的那一行证据。
- *
- * 它画的是**排序依据本身**：右端的数是参与打分的累计时长，数的深浅是近因。所以这里测的
- * 第一件事是「看得见的数就是参与打分的那个数」——显示单段月数而排序用累计月数，会让两个
- * 名次不同的人显示同一个数。
- *
- * 第二件事是**行内必须写出到底是哪个字段命中的**。写错字段比不写更坏——屏幕上会出现一个
- * 和条件毫不相干的岗位名，读起来像是系统匹配错了——所以每一种来源都单独测一遍。
- *
- * 点是 aria-hidden 的，断言的一律是可见文本，只有「近因」那一档因为编码在字色上，才去看类名。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -44,7 +32,6 @@ describe("一行证据看得见的部分", () => {
 	});
 
 	test("显示的是参与打分的累计月数", () => {
-		// 时长只放在 basis 上：样例段自己不带月数，界面没有第二个数可挑。
 		assert.match(seen(evidence(), basis({ months: 60 })), /5\.0 年/);
 	});
 
@@ -59,7 +46,6 @@ describe("一行证据看得见的部分", () => {
 	});
 
 	test("还在做的把数字提到次要色，做完了的留在三级灰", () => {
-		// 定字色的是右端那个数所在的元素，只它一个
 		const number = (b: ClaimBasis) =>
 			classesWith(markup(evidence(), b), "tabular-nums") ?? [];
 		const ongoing = number(basis({ endDate: null }));
@@ -75,7 +61,6 @@ describe("一行证据看得见的部分", () => {
 	});
 
 	test("写出来的必须是真正命中的那个字段，不是固定取岗位", () => {
-		// 屏幕上出现一个和条件毫不相干的字段值，读起来就是系统匹配错了。
 		const byRole = seen(
 			evidence({ route: "role", department: "算法平台部" }),
 			basis(),
@@ -90,11 +75,8 @@ describe("一行证据看得见的部分", () => {
 	});
 
 	test("简历原文命中时不显示引用的原文", () => {
-		// 命中事实里根本不带原文片段（见 search/result.ts 的 Evidence）。
-		// 摆一段岗位名出来当引文，等于把没有原文片段的一路写成可核对的证据。
 		const said = seen(evidence({ route: "description" }), basis());
 		assert.match(said, /简历原文/);
-		// 这一段经历的身份还是要给：不然「在哪儿提过」无从查起。
 		assert.match(said, /算法工程师/);
 		assert.match(said, /某部门/);
 	});

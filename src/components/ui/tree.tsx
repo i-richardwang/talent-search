@@ -13,14 +13,6 @@ import { cn } from "#/lib/utils";
 import { Checkbox } from "./checkbox";
 import { Icon } from "./icon";
 
-/*
- * 树，照 lobe-ui 的 base-ui Tree：一行 32 高，每级缩进 20，标题 14px、和行内图标隔 6px。
- * 整行响应悬停和点击。展开可以交给调用处（`expandedKeys`），也可以只给初值（`defaultExpandedKeys`）。
- * `checkable` 时每行一个复选框，点这一行就是勾选；勾一个不牵连上下级，上下级怎么联动由调用处定。
- * 键盘：上下键、Home、End 走行，右键展开或进到第一个下级，左键收起或回到上级，
- * Enter 和空格同点这一行（能勾时勾选，否则选中），`*` 展开同级的全部。
- */
-
 export type TreeDataNode = {
 	key: string;
 	title: ReactNode;

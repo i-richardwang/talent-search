@@ -5,11 +5,6 @@ import { ICON_PRESET, Icon, type IconProps } from "#/components/ui/icon";
 import { Tooltip, type TooltipProps } from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
 
-/*
- * 只有图标的正方形按钮。给了 `title` 或 `tooltipProps.hotkey` 就套一层提示。
- * 传进来的 `tabIndex` 优先：放在 Toolbar 里时漫游焦点靠 Toolbar 写的 `tabIndex`。
- */
-
 type ActionIconSize = "small" | "header" | "middle" | "floating";
 
 export interface ActionIconProps
@@ -26,7 +21,6 @@ export interface ActionIconProps
 		| "type"
 	> {
 	active?: boolean;
-	/** 压在内容上的按钮用。 */
 	glass?: boolean;
 	icon?: IconProps["icon"];
 	size?: ActionIconSize;
@@ -35,7 +29,6 @@ export interface ActionIconProps
 	variant?: "borderless" | "filled" | "outlined";
 }
 
-/** `floating` 是浮在滚动内容上的圆钮。 */
 const PRESET = {
 	floating: {
 		blockSize: "var(--action-icon-size-middle)",
@@ -88,7 +81,7 @@ export function ActionIcon({
 		button: buttonSize,
 		icon: iconSize,
 	} = PRESET[size];
-	// 提示不给触发器起名字：没给 aria-label 时拿字符串的 title 当按钮的名字。
+	// Tooltip 不会为触发器设置可访问名称，未传 aria-label 时回退到字符串 title。
 	const ariaLabel =
 		props["aria-label"] ?? (typeof title === "string" ? title : undefined);
 	const button = (
@@ -115,6 +108,7 @@ export function ActionIcon({
 				width: blockSize,
 				...style,
 			}}
+			// 优先保留外部传入的 tabIndex，配合 Toolbar 漫游焦点。
 			tabIndex={props.tabIndex ?? (disabled ? -1 : 0)}
 			type={BUTTON_TYPE[variant]}
 		/>
@@ -131,5 +125,5 @@ export function ActionIcon({
 	);
 }
 
-/** 浮层触发器按它认出这是原生 `<button>`（见 `native-button.ts`）。 */
+// 供 native-button.ts 识别为原生 <button> 触发器。
 ActionIcon.displayName = "ActionIcon";

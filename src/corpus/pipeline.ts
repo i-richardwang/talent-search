@@ -1,12 +1,6 @@
+import { type CompanyMeta, ORDINAL_STREAM } from "#/db/schema";
 import { durationMonths } from "#/lib/dates";
 import { parseGraduationYear } from "#/lib/education";
-/**
- * 源契约转换为 employee、experience、记录与公司知识各表写入行的纯管线。
- * 拒绝并报告非法、倒置、缺开始日或未来生效的区间；补齐开放区间，合并相邻同键段，
- * 计算时长、当前信息、职级档与学历档；记录按期去重修订。asOf 由调用方指定或使用当地日历日。
- */
-
-import { type CompanyMeta, ORDINAL_STREAM } from "#/db/schema";
 import { orgPathOf } from "#/lib/org";
 import {
 	EDUCATION_LADDER,
@@ -32,29 +26,21 @@ export type EmployeeRow = {
 	linked_person_id: string | null;
 	name: string;
 	cur_dept: string;
-	/** 当前所在部门的完整路径，账号的数据范围按它判断；没有当前公司内任职时为空 */
 	cur_dept_path: string;
 	cur_title: string;
 	cur_seq_l1: string;
 	cur_seq_l2: string;
 	cur_seq_l3: string;
 	cur_level: string;
-	/** 当前职级归入的档；职级表里没有这个职级时为空 */
 	cur_level_band: string;
-	/** 档的高低，越大越高；没有档时为空 */
 	cur_level_rank: number | null;
-	/** ISO 日期；读不懂的留空 */
 	hire_date: string | null;
-	/** `EDUCATION_LADDER` 之一或空 */
 	education_level: string;
-	/** 学历在五档里的位置，从 1 起；没有学历时为空 */
 	education_rank: number | null;
 	school: string;
 	major: string;
 	graduation_year: number | null;
-	/** 最高学历那所学校的档，数据源的写法 */
 	school_tier: string;
-	/** 最高学历是不是在海外取得；没有记录时为空 */
 	overseas_educated: boolean | null;
 	recruitment: string;
 };
@@ -64,13 +50,9 @@ export type ExperienceRow = {
 	kind: "internal" | "external";
 	unemployed: boolean;
 	start_date: string;
-	/** 为空表示至今 */
 	end_date: string | null;
-	/** 入职前经历的公司名；公司内任职为空 */
 	company: string;
-	/** 公司内任职的末级部门；入职前经历为空 */
 	department: string;
-	/** 公司内任职在段起始日有效的完整部门路径（`lib/org.ts` 的写法）；入职前经历为空 */
 	department_path: string;
 	company_meta: CompanyMeta | null;
 	title: string;
@@ -90,14 +72,12 @@ export type StreamRow = {
 	notes: string;
 };
 
-/** 一个档：职级档（`level`）、学历档（`education`）和各评级流的档都在这里。 */
 export type ScaleRow = { stream: string; value: string; rank: number };
 
 export type RecordRow = {
 	emp_id: string;
 	stream: string;
 	period_start: string;
-	/** 评级必有；状态为空表示仍有效 */
 	period_end: string | null;
 	value: string;
 };
@@ -107,35 +87,20 @@ export type IndustryRow = { name: string; parent: string | null };
 export type CompanyRow = {
 	name: string;
 	group_name: string;
-	/** 做的全部行业，连同每一个的上级 */
 	industries: string[];
-	/** 其中的主营，连同上级 */
 	main_industries: string[];
 	circles: string[];
 };
 
-/** `raw_name` 是经历上登记的公司写法原样。 */
 export type CompanyAliasRow = { raw_name: string; company: string };
 
-/** 待业段的岗位显示。它不是一个岗位名，是「这段时间没有工作」的表达。 */
 export const UNEMPLOYED = "待业";
 
 const DAY_MS = 86_400_000;
-/** 一个月按多少天算：公历年平均 365.25 天 ÷ 12。 */
 
-/** 源里的一个日期还没读出来时的三种状态。 */
 type Maybe = Date | null | "invalid";
 
-/**
- * 源里的一个日期 → UTC 零点的时刻。
- *
- * 三种结果分得开，缺一不可：`null` 是**没有值**（契约允许的未知或开放区间），
- * `"invalid"` 是**有值但读不懂**，其余是那一天。两者都解析为空的话，一个错误的
- * 结束日会被当成开放区间，一段错误的历史会被当成当前经历。
- *
- * 只认 `YYYY-MM-DD` 和 `YYYY/MM/DD`，后面可以跟时刻（数仓导出常带 00:00:00），
- * 月和日必须是真实存在的那一天（`2024-13-01` 读不懂）。源里的别的写法归适配器翻译。
- */
+/** 区分空值（null，允许开放区间）与非法格式（"invalid"，须拒绝），避免错误结束日被误判为开放区间。 */
 function parseDate(value: string): Maybe {
 	const text = value.trim();
 	if (!text) return null;
@@ -145,7 +110,7 @@ function parseDate(value: string): Maybe {
 	const month = Number(matched[2]);
 	const day = Number(matched[3]);
 	const at = new Date(Date.UTC(year, month - 1, day));
-	// 2 月 30 日这种日子在 Date.UTC 里会滚到下个月，滚过就说明它压根不存在
+	// Date.UTC 对不存在的日期（如 2 月 30 日）会自动进位，需反查年月日校验。
 	if (
 		at.getUTCFullYear() !== year ||
 		at.getUTCMonth() !== month - 1 ||
@@ -155,13 +120,7 @@ function parseDate(value: string): Maybe {
 	return at;
 }
 
-/**
- * 这台机器墙上的今天，表示成管线里日期通用的样子：UTC 午夜、只有年月日。
- *
- * 取**本地**日历日，不取 UTC 日历日：源里的日期是人事系统按当地日历登记的，
- * 跑同步的人看的也是墙上那本日历。取 UTC 的话，东八区每天早上八点前「今天」
- * 还是昨天，当天生效的任职段会被判成「生效日在未来」拒掉。
- */
+/** 按本地日历日构造 UTC 午夜日期：人事生效日以本地日历登记，若取 UTC 日期会导致东八区早 8 点前误拒当日生效记录。 */
 function today(): Date {
 	const now = new Date();
 	return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
@@ -171,11 +130,6 @@ function isoDate(at: Date): string {
 	return at.toISOString().slice(0, 10);
 }
 
-/**
- * 剔除并报告数量。**拒绝必须报告**——静默丢数据的管线没人能验收。
- *
- * 经历按段数，员工档案按行数：报告里的量词得和被拒的东西对得上。
- */
 function reject<T>(
 	rows: T[],
 	bad: (row: T) => boolean,
@@ -189,12 +143,6 @@ function reject<T>(
 	return kept;
 }
 
-/**
- * 校验跑完之后，把「可能读不懂」的两个日期收成确定的值。
- *
- * 抛出来的那条路走不到：上面每一条拒绝都已经跑过。它让类型系统承认这件事，校验漏了
- * 一种情况时当场报错。
- */
 function settled<T extends { start: Maybe; end: Maybe }>(rows: T[]) {
 	return rows.map((row) => {
 		if (!(row.start instanceof Date) || row.end === "invalid")
@@ -203,9 +151,6 @@ function settled<T extends { start: Maybe; end: Maybe }>(rows: T[]) {
 	});
 }
 
-// ------------------------------------------------------------------ 公司内经历
-
-/** 切段过程中的一段：日期已经读成时刻，文本已经修剪。 */
 type Segment = {
 	emp_id: string;
 	start: Date;
@@ -280,18 +225,11 @@ function buildInternal(
 	return mergeAdjacent(dated, asOf, report);
 }
 
-/**
- * 合并任职标识与全部登记事实相同的相邻段，并按区间重算时长。
- *
- * 部门、路径、岗位、职级和序列均相同，且时间连续或重叠才合并。合并区间取
- * 最早开始和最晚结束，只要其中一段开放，合并结果就开放；重算时长截止到 `asOf`。
- */
 function mergeAdjacent(
 	rows: Omit<Segment, "months">[],
 	asOf: Date,
 	report: Report,
 ): Segment[] {
-	/* 没有 key 的行各自成组：内容相同只是巧合，合并它们等于凭空拼出一段经历。 */
 	const groups = new Map<string, Omit<Segment, "months">[]>();
 	for (const [index, row] of rows.entries()) {
 		const key = JSON.stringify([
@@ -312,7 +250,6 @@ function mergeAdjacent(
 
 	const merged: Omit<Segment, "months">[] = [];
 	for (const group of groups.values()) {
-		// 开放段排在最后：它的结束「至今」比任何一个具体日子都晚
 		const sorted = [...group].sort(
 			(a, b) =>
 				a.start.getTime() - b.start.getTime() ||
@@ -354,8 +291,6 @@ function mergeAdjacent(
 		);
 }
 
-// ------------------------------------------------------------------ 入职前经历
-
 function buildExternal(
 	rows: SourceExternal[],
 	hireDates: Map<string, Date>,
@@ -387,11 +322,6 @@ function buildExternal(
 		report,
 	);
 
-	/*
-	 * 用入职日作为开放区间的结束日；没有入职日的不导入。「一直干到入职这家公司为止」是这段
-	 * 经历唯一说得通的读法；连入职日都没有时区间就没有边界，猜一个出来等于凭空
-	 * 造经历。
-	 */
 	const closed = settled(parsed).map((row) => ({
 		...row,
 		end: row.end ?? hireDates.get(row.emp_id) ?? null,
@@ -411,7 +341,6 @@ function buildExternal(
 		report,
 	);
 	valid = reject(valid, (r) => r.end > asOf, "入职前经历结束日在未来", report);
-	// 入职前经历不能越过已知入职日；开放区间截止到入职日是合法的边界。
 	valid = reject(
 		valid,
 		(r) => {
@@ -442,13 +371,11 @@ function buildExternal(
 	}));
 }
 
-/** 补结束日那一条拒绝跑过之后，结束日一定在。理由同 `settled`。 */
 function required(end: Date | null): Date {
 	if (end === null) throw new Error("结束日校验漏掉了一段没有结束日的经历");
 	return end;
 }
 
-/** 公司属性只存非空项。整体为空时写 NULL，不写 `{}`。 */
 function companyMeta(row: {
 	company_tag: string;
 	nature: string;
@@ -459,9 +386,6 @@ function companyMeta(row: {
 	return Object.keys(meta).length ? meta : null;
 }
 
-// -------------------------------------------------------------------- 员工表
-
-/** 已归一化的档案行：日期读过，文本修剪过。 */
 type Profile = {
 	emp_id: string;
 	linked_person_id: string | null;
@@ -512,7 +436,6 @@ function normalizeProfiles(rows: SourceEmployee[], report: Report): Profile[] {
 
 type Band = { band: string; rank: number };
 
-/** 适配器的职级分档规则：档名非空、档高为整数，职级归档与档名高度各自唯一。无效规则拒绝整轮同步。 */
 function levelBands(rows: SourceLevel[]): Map<string, Band> {
 	const bands = new Map<string, Band>();
 	const heights = new Map<string, number>();
@@ -535,13 +458,6 @@ function levelBands(rows: SourceLevel[]): Map<string, Band> {
 	return bands;
 }
 
-/**
- * 档案字段来自归一化后的源行，`cur_*` 从唯一的开放公司内经历算出来。
- *
- * 当前部门、岗位、序列、职级不从源的快照里另取一份：那样库里就有两个「他现在
- * 在哪」，而时间线和结果行会各读一个。没有开放段就没有当前岗位；同时存在多段
- * 开放经历时，单值当前字段无法表达事实，因此留空并报出数据冲突，不猜一段。
- */
 function buildEmployee(
 	profiles: Profile[],
 	internal: Segment[],
@@ -603,7 +519,6 @@ function buildEmployee(
 	return rows;
 }
 
-/** 报告里点几个名字就够了：读的人要的是「是哪一类人」，不是一份名单。 */
 function few(ids: string[]): string {
 	return ids.slice(0, 5).join("、") + (ids.length > 5 ? "…" : "");
 }
@@ -614,12 +529,8 @@ function tallied(counts: Map<string, number>, unit: string): string {
 	return `${total} ${unit}（${few(sorted.map(([value, n]) => `${value} ${n}`))}）`;
 }
 
-// ---------------------------------------------------------------------- 记录
-
-/** 职级档与学历档在 `scale` 里的流名，数据源的记录流不能用。 */
 const RESERVED_STREAMS = new Set<string>(Object.values(ORDINAL_STREAM));
 
-/** 记录流的声明：流名非空、唯一、不占用保留名，种类是两种之一。无效声明拒绝整轮同步。 */
 function recordStreams(rows: SourceStream[]): StreamRow[] {
 	const out = new Map<string, StreamRow>();
 	for (const [index, row] of rows.entries()) {
@@ -644,10 +555,6 @@ function recordStreams(rows: SourceStream[]): StreamRow[] {
 	return [...out.values()];
 }
 
-/**
- * 档位表：职级档来自 `levels`，学历五档来自契约，评级流的档来自 `scales`。
- * 评级流的档名在流里唯一、档高为整数；档位表只属于评级流。无效档位表拒绝整轮同步。
- */
 function scaleRows(
 	bands: Map<string, Band>,
 	streams: StreamRow[],
@@ -684,12 +591,6 @@ function scaleRows(
 	return out;
 }
 
-/**
- * 记录：拒绝并报告不属于声明过的流、日期读不懂、缺开始日、倒置、开始日在未来的行；
- * 评级还必须有结束日、档在档位表里。同一人同一流同一期的几条修订按 `recorded_at`
- * 留最晚的一条；最晚的不止一条且档不同、或修订缺登记时刻时，分不出哪条是最终的，
- * 整组拒绝。
- */
 function buildRecords(
 	rows: SourceRecord[],
 	streams: StreamRow[],
@@ -828,14 +729,10 @@ function buildRecords(
 	);
 }
 
-// ------------------------------------------------------------------ 公司知识
-
-/** 公司写法怎么比：不分大小写，不计首尾空白。 */
 function nameKey(name: string): string {
 	return name.trim().toLowerCase();
 }
 
-/** 行业树：名字非空、唯一，上级声明过，没有环。无效的树拒绝整轮同步。 */
 function industryTree(rows: SourceIndustry[]): Map<string, string | null> {
 	const parentOf = new Map<string, string | null>();
 	for (const [index, row] of rows.entries()) {
@@ -857,7 +754,6 @@ function industryTree(rows: SourceIndustry[]): Map<string, string | null> {
 	return parentOf;
 }
 
-/** 几个行业连同各自的每一级上级，按名字排。 */
 function withAncestors(
 	names: Iterable<string>,
 	parentOf: Map<string, string | null>,
@@ -873,14 +769,6 @@ function withAncestors(
 	return [...out].sort();
 }
 
-/**
- * 公司知识 → 行业树、人才库里出现过的公司、经历上的写法对到哪家公司。
- *
- * 管线不判断公司是什么，只核对数据源给的结论自洽（引用的公司和行业都声明过），把行业
- * 展开到上级，再把入职前经历上的公司写法对上去：先按别名，再按规范名。一种写法按别名
- * 对到两家公司时哪家都不算。没人待过的公司不留。对不上的写法按人数报出来，
- * 由维护公司知识的一方去补。
- */
 function buildCompanies(
 	data: {
 		industries: SourceIndustry[];
@@ -1019,15 +907,8 @@ function buildCompanies(
 	};
 }
 
-/** 同步报告里列出多少种没对上的公司写法：够维护的人排出先补哪些。 */
 const UNRESOLVED_LISTED = 30;
 
-// ---------------------------------------------------------------------- 入口
-
-/**
- * `asOf` 是这一次同步眼里的「今天」：公司内的开放段算时长截止到它，生效日晚于它
- * 的记录是脏数据。默认取当天，调用方给一个固定值就能让整条管线可复现。
- */
 export function build(
 	data: SourceData,
 	report: Report,
@@ -1167,11 +1048,6 @@ export function build(
 	};
 }
 
-/**
- * 人群以 `employees` 为准：经历表里指向库外的人丢弃。
- *
- * 留着它们只会违反 `experience.emp_id` 的外键，报一条读不懂的数据库错误。
- */
 function inPopulation<T extends { emp_id: string }>(
 	rows: T[],
 	population: Set<string>,

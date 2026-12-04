@@ -1438,7 +1438,6 @@ const recommendation = reading(seq.algorithm, [
 	["召回排序", "做过"],
 ]);
 
-// 仓库合成 HRIS 样例中，入职前任职的抽取与序列对齐结果。
 export const employeeReadings: [
 	employee: string,
 	company: string,

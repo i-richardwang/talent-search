@@ -18,7 +18,6 @@ async function requireIsolatedCorpus() {
 		throw new Error("验收用例只能写入本进程的临时语料库");
 }
 
-/** 每次验收有自己的经历和请求，同一次验收库内可按模型与标准复用已保存的回答。 */
 export async function experienceAnswers(
 	kind: "extract" | "align",
 	rows: DeriveInput[],
@@ -76,7 +75,7 @@ export async function evaluateExtraction(rows: DeriveInput[], report: Report) {
 	return rows.map((row, index) => extractionOf(row, answers[index]));
 }
 
-/** 同一写法在不同用例里可能有不同的参考词，各用例有独立的队列问题。 */
+/** 同一词在不同用例中的参考词不同，须按用例清空 review_word 独立入队评测。 */
 export async function evaluateReview(cases: Question[][], report: Report) {
 	await requireIsolatedCorpus();
 	const results: unknown[][] = [];

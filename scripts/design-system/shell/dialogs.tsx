@@ -6,14 +6,12 @@ import type { Draft } from "../shared/tokens/draft";
 import { ExportCode } from "./changes/export";
 import { MAX_NAME, MAX_SCHEMES } from "./storage";
 
-/** 把当前的修改存成一个方案：起个名字，存在这台浏览器里。 */
 export function SaveSchemeDialog({
 	count,
 	onClose,
 	onSave,
 	open,
 }: {
-	/** 当前有几项修改。 */
 	count: number;
 	onClose: () => void;
 	onSave: (name: string) => void;
@@ -63,7 +61,6 @@ export function SaveSchemeDialog({
 	);
 }
 
-/** 导出修改：和「CSS 导出」页同一份内容，放在对话框里；640 宽放得下一行完整的 CSS 声明。 */
 export function ExportDialog({
 	draft,
 	onClose,

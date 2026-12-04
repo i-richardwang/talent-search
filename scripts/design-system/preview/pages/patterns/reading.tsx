@@ -21,9 +21,6 @@ import { SAMPLE_TODAY, samplePerson } from "../../samples/person";
 import { LATEST_TURN, LATEST_TURN_ID, THREAD } from "../../samples/thread";
 import { PersonPane } from "../layouts/detail";
 
-/* ---------- 抽屉：数据页的人、「标签」页的词 ---------- */
-
-/** 数据页点开 Talent 0101：和名单、清单、搜索里打开的是同一份详情。 */
 function PersonDrawer({ close }: { close: () => void }) {
 	const data = samplePerson("T0101");
 	if (!data) return null;
@@ -59,8 +56,6 @@ function Drawers() {
 	);
 }
 
-/* ---------- 任务日志：按次打开才取 ---------- */
-
 const SYNC_LANE = TASK_LANES.find((lane) => lane.kind === "sync");
 
 function Logs() {
@@ -85,9 +80,6 @@ function Logs() {
 	);
 }
 
-/* ---------- 人的详情：名单旁的右栏，窄屏是弹窗 ---------- */
-
-/** 名单：每一行是通往详情的真链接。 */
 function Names({ selected }: { selected: string | undefined }) {
 	const picks = usePicks(LATEST_TURN_ID, OUTCOME);
 	const noop = () => {};
@@ -112,7 +104,6 @@ function Names({ selected }: { selected: string | undefined }) {
 	);
 }
 
-/** 宽屏：名单和产品的右栏并排，右栏平时是对话线程，点开人换成详情。 */
 function Wide() {
 	const personId = useOpenPersonId();
 	return (
@@ -141,7 +132,6 @@ function Wide() {
 	);
 }
 
-/** 窄屏：没有右栏，点开人是产品的详情浮层，关掉回到名单。 */
 function Narrow() {
 	const personId = useOpenPersonId();
 	const router = useRouter();
@@ -192,7 +182,6 @@ function Side() {
 	);
 }
 
-/** 查看详情：管理页的抽屉、任务日志的抽屉，以及名单旁的人的详情。 */
 export function ReadingPage() {
 	return (
 		<DocPage

@@ -8,7 +8,6 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 
-/** 流程的一步：步骤名、用户做什么、界面怎么回应。 */
 export type FlowStep = [step: string, does: string, answers: string];
 
 export function FlowTable({ steps }: { steps: readonly FlowStep[] }) {

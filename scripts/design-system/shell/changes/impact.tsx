@@ -8,10 +8,6 @@ import { useSourceFiles } from "../source-files";
 import { ChangesPanel } from "./panel";
 import { Unchanged } from "./token-changes";
 
-/**
- * 影响范围：每一项修改在代码里被哪些文件读到。目录里有页演示的文件给出那一页的链接，
- * 其余按文件列出。
- */
 export function ImpactScope({ draft }: { draft: Draft }) {
 	const files = useSourceFiles();
 	const keys = [...new Set(draftEntries(draft).map(({ key }) => key))];

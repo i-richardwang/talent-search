@@ -1,15 +1,9 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-/*
- * 这台浏览器记住的界面偏好（右栏的宽），存在 localStorage。读写都可能抛错（隐私窗口、
- * 禁用了站点数据）：这一页里改过的值另记在内存里，存不进去也照样生效，只是下次打开
- * 回到默认值。服务端和水合那一帧按默认值画。
- */
-
 const PREFIX = "talent-search:";
 
 const listeners = new Set<() => void>();
-/** 这一页里写过的值，先于 localStorage 读；别的标签页改了同一项时丢掉，改读 localStorage。 */
+/** 内存镜像：localStorage 不可用时仍可在当前页生效；跨标签页变更时失效以回退读取 localStorage。 */
 const memory = new Map<string, string>();
 
 function onStorage(event: StorageEvent) {
@@ -46,7 +40,6 @@ function write(key: string, value: string) {
 	for (const listener of listeners) listener();
 }
 
-/** 记住的宽度（px），夹在 `min`–`max` 之间；没记过或记的不是数就用 `fallback`。 */
 export function useStoredWidth(
 	key: string,
 	{ fallback, min, max }: { fallback: number; min: number; max: number },

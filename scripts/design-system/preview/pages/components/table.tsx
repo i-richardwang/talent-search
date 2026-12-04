@@ -20,7 +20,6 @@ import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 合成的候选人名单。 */
 const PEOPLE = [
 	{ id: "0123", department: "数据平台部", skill: "推荐系统", years: 6 },
 	{ id: "0456", department: "基础架构部", skill: "Kubernetes", years: 4.5 },

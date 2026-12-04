@@ -32,10 +32,6 @@ const VIEW_OPTIONS = [
 	{ value: "board" as const, icon: KanbanIcon, title: "看板" },
 ];
 
-/**
- * 清单名单上方的筛选、找人、排序和视图切换。清单里既有员工又有外部候选人时才有人才类型；
- * 有外部候选人时才有跟进人、意向、下次跟进和排序。
- */
 export function ListFilters({
 	listId,
 	search,
@@ -47,9 +43,7 @@ export function ListFilters({
 	listId: string;
 	search: ListSearch;
 	owners: readonly { id: string; name: string }[];
-	/** 员工和外部候选人都有。 */
 	mixed: boolean;
-	/** 有外部候选人，且没筛成只看员工。 */
 	external: boolean;
 	onChange: (patch: Partial<ListSearch>) => void;
 }) {

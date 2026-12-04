@@ -8,7 +8,6 @@ import { dots } from "#/lib/format";
 
 type Education = NonNullable<Resume["educations"]>[number];
 
-/** 简历上最高学历以外的几段教育，读错了的可以去掉。 */
 export function OtherEducations({
 	educations,
 	disabled,

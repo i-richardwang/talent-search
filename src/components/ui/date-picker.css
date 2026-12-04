@@ -1,10 +1,3 @@
-/*
- * 尺寸照 antd 的 DatePicker 面板，按 lobe-ui 的令牌（控件高 36）算出：日格 27 高、
- * 1.5 倍宽，格子上下各留 6；按日的面板左右留 18，页头一行 45；选年选月的格子宽 67.5，
- * 四行共 297 高。这些是面板自己的常量，写在弹层上，不是设计系统里可调的令牌。
- * 外壳是 Input 的那一套（`inputVariants`），弹层是 Popover 的那一套。
- */
-
 .ui-date-picker-popup {
 	--date-picker-cell-height: 27px;
 	--date-picker-cell-width: calc(var(--date-picker-cell-height) * 1.5);
@@ -48,7 +41,6 @@
 	color: var(--color-fg-quaternary);
 }
 
-/* 后缀是日历图标；有值时悬停换成清空。 */
 .ui-date-picker-suffix {
 	position: relative;
 	color: var(--color-fg-quaternary);
@@ -103,8 +95,6 @@
 	}
 }
 
-/* 面板 */
-
 .ui-date-picker-panel {
 	display: inline-flex;
 	flex-direction: column;
@@ -147,7 +137,6 @@
 	@apply focus-ring;
 }
 
-/* 翻页的箭头照原版用两条边画：7px 见方、1.5px 粗，双箭头再错开 4px 叠一个。 */
 .ui-date-picker-arrow {
 	min-width: 1.6em;
 	color: var(--color-fg-tertiary);
@@ -272,7 +261,6 @@
 	}
 }
 
-/* 状态写在格子里的按钮上：今天描一圈主色，选中铺主色，点不了的不响应悬停。 */
 .ui-date-picker-cell-inner {
 	cursor: pointer;
 	position: relative;
@@ -347,7 +335,6 @@
 	}
 }
 
-/* 名单一格里的日期：外形归 `ValueTrigger`，这里只管字不换行。 */
 .ui-date-picker-text {
 	white-space: nowrap;
 }

@@ -1,8 +1,3 @@
-/**
- * 人员总库的那张表，和一个人的详情：名片、每一段经历连同读出的技能、教育、面试、简历版本与
- * 联系流水。只读。
- */
-
 import "@tanstack/react-start/server-only";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -31,17 +26,12 @@ import { ownerFor } from "#/server/person-owners";
 import { touchesFor } from "#/server/person-touches";
 import { sourcesFor } from "./resume-files";
 
-/** 数据页那张表的一行。 */
 export type PersonRow = PersonRole &
 	Pick<
 		PersonCard,
 		"personId" | "name" | "empId" | "touchIntent" | "nextFollowUpAt"
 	>;
 
-/**
- * 在当前账号可见的人里按姓名、工号或名字下面那一行写出的任职（`roleMatches`）找，一页
- * `PAGE_SIZE` 个（`lib/paging.ts`）；不给词就按人员编号从头列。
- */
 export function peoplePage(scope: Scope, needle: string, page: unknown) {
 	return withReadSnapshot(scope, async (client) => {
 		const pattern = `%${escapeLike(needle.trim())}%`;
@@ -67,7 +57,6 @@ export function peoplePage(scope: Scope, needle: string, page: unknown) {
 	});
 }
 
-/** 导出快照中的每个人及其资料范围须与当前账号可见的名片一致。 */
 export function canExport(
 	scope: Scope,
 	selected: readonly Pick<ResultPerson, "personId" | "accessKey">[],
@@ -85,7 +74,6 @@ export function canExport(
 	});
 }
 
-/** 详情在同一快照内读取名片、简历版本和联系流水。优先按人员编号定位，其次按可见的工号定位。 */
 async function profileFor(
 	client: PoolClient,
 	reference: string,
@@ -174,10 +162,7 @@ async function interviewsFor(
 	}));
 }
 
-/**
- * 教育经历读数据目录的教育视图，和按学历、学校找人读的是同一份：可见来源的逐段记录，只有学历
- * 摘要的来源用摘要补一段，不同来源里的同一段合成一行。
- */
+/** 复用 catalog.education 视图，保持与检索口径一致。 */
 async function educationsFor(
 	store: DbExecutor,
 	personId: string,
@@ -194,11 +179,6 @@ async function educationsFor(
 	return rows;
 }
 
-/**
- * 一个人的详情：抽屉、搜索右栏和完整档案读的是同一份。只读取展示所需的字段，存储身份与
- * 解析状态留在服务端。给了 `listId` 时只认这份清单里的人。`scope` 看不到的人和没有这个人
- * 一样是 null。
- */
 export function personDetail(scope: Scope, reference: string, listId?: string) {
 	return withReadSnapshot(scope, async (client) => {
 		const store = drizzle(client);
@@ -224,7 +204,7 @@ export function personDetail(scope: Scope, reference: string, listId?: string) {
 				seqInferredL1: experience.seqInferredL1,
 				seqInferredL2: experience.seqInferredL2,
 				months: experience.months,
-				// 库里的主营连同上级；详情只写最细的一级，上级从它看得出来
+				// main_industries 含展开后的上级行业，详情页仅展示最细层级（叶子行业）
 				mainIndustries: sql<string[]>`array(
 					select m from unnest(${company.mainIndustries}) as m
 					where not exists (

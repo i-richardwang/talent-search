@@ -3,7 +3,6 @@ import { SHADOW_TOKENS } from "../../../shared/tokens/registry";
 import { DocPage } from "../../kit/page";
 import { TokenName } from "../../kit/token-name";
 
-/** 阴影页：令牌表里的每一档投影画在一块描边的面上，面上写它的读者。 */
 export function ShadowsPage() {
 	return (
 		<DocPage

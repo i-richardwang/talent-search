@@ -49,10 +49,6 @@ function diff(previous: Turn | null, spec: QueryCondition[]) {
 	);
 }
 
-/**
- * AI 这一轮怎么回的：第一轮列出全部条件，之后列出加了哪几条、说出去掉了哪几条。
- * 模型丢掉一条用户要的条件，在这里就是一行看得见的字；列出的每一条点开是它实际要什么。
- */
 function Reply({
 	previous,
 	spec,
@@ -86,7 +82,7 @@ function Reply({
 	);
 }
 
-/** 直接改条件的一轮做了什么。条件和上一轮是同一张表的，是名单还没列全时接着往下找。 */
+/** 条件未变时表示用户从不完整提示触发了「继续找」。 */
 function editText(previous: Turn | null, spec: QueryCondition[]) {
 	if (
 		previous?.spec &&
@@ -105,7 +101,7 @@ function editText(previous: Turn | null, spec: QueryCondition[]) {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** 按浏览器的时区算，所以只在水合之后画。 */
+/** 依赖浏览器本地时区，仅在水合后调用。 */
 function clockOf(at: number) {
 	const d = new Date(at);
 	const now = new Date();
@@ -137,13 +133,6 @@ function Elapsed({
 	);
 }
 
-/**
- * 对话栏：这次找人任务的整条记录链。
- *
- * 动作作用在正看着的条件上，新的一轮记在链尾（`server/turn.ts` 的 `createTurn`）；回答 AI 的
- * 那一问接在最后一轮后面。AI 没处理成时最后一轮底下给重试；名单那一侧另有同样的下一步
- * （`result-state.tsx`、`completeness.tsx`），窄屏上这一栏收着时那边也看得见。
- */
 export function Thread({
 	earlier,
 	latest,
@@ -159,27 +148,17 @@ export function Thread({
 	fault,
 	autoFocus = false,
 }: {
-	/** 链上最后一轮之前的几轮，链头在前。 */
 	earlier: readonly ThreadTurn[];
-	/** 链上最后一轮：理解属于它。 */
 	latest: ThreadTurn;
-	/** 名单正显示的那一轮。 */
 	viewing: string;
-	/** AI 对最后一轮这一次处理的进度；处理完后为 null，读记录上的。 */
 	progress: Progress | null;
-	/** AI 没处理成最后一轮时哪个环节出了问题；没有出错为 null。 */
 	fault: AttemptFault | null;
 	onQuery: (input: QueryInput) => boolean | Promise<boolean>;
-	/** 选了最后一轮那一问的一句回答。 */
 	onAnswer: (text: string) => unknown;
-	/** 让 AI 重新处理最后一轮。 */
 	onRetry: () => unknown;
-	/** 最后一轮还没理解完：可以接着写，先不能提交。 */
 	waiting: boolean;
-	/** 配了查询理解才有输入框；没配时线程只能看，条件在 chip 上改。 */
 	understanding: boolean;
 	composer?: Ref<QueryBarHandle>;
-	/** 输入框里换上的示范说法（空态请 HR 再说一句时）；没有就用默认的那句。 */
 	example?: string | null;
 	autoFocus?: boolean;
 }) {
@@ -229,7 +208,6 @@ export function Thread({
 	);
 }
 
-/** 一轮写入的时刻。按浏览器时区写，水合之前留着同样的高度。 */
 function Clock({ at }: { at: number }) {
 	const hydrated = useHydrated();
 	const clock = hydrated ? clockOf(at) : null;
@@ -256,7 +234,6 @@ function Actions({ children }: { children: ReactNode }) {
 	);
 }
 
-/** 查看那一轮的结果：真链接，中键、右键、键盘都能用。 */
 function ViewResult({ turnId }: { turnId: string }) {
 	return (
 		<ActionIcon
@@ -281,14 +258,11 @@ function Round({
 }: {
 	round: ThreadTurn;
 	previous: Turn | null;
-	/** 下一轮；这一轮的问题答没答、答了哪一项，看它。 */
 	next: Turn | null;
 	current: boolean;
 	running: boolean;
-	/** 没理解出来时哪个环节出了问题，不是「这句话没读懂」。 */
 	failure: AttemptFault | null;
 	progress: Progress;
-	/** 选了 AI 那一问的一句回答：把它当成下一句话说给 AI。 */
 	onAnswer: (answer: string) => unknown;
 	onRetry: () => unknown;
 }) {
@@ -301,7 +275,6 @@ function Round({
 		</Actions>
 	);
 
-	// 直接改条件的一轮没有人说话，AI 也不回话；改完有新进范围的人要补时，底下是补的过程
 	if (said === null)
 		return (
 			<li aria-current={current ? "page" : undefined} className="group/reveal">
@@ -377,7 +350,6 @@ function progressOf(turn: Turn): Progress {
 	return { trace: turn.trace ?? [], startedAt: turn.startedAt };
 }
 
-/** AI 回应的时刻：最后一步完成的时候；没走过步骤就是那一轮写入的时候。 */
 function lastStepAt(at: number, trace: readonly TraceStep[]) {
 	return trace[trace.length - 1]?.at ?? at;
 }
@@ -411,10 +383,6 @@ function Fault({
 	);
 }
 
-/**
- * AI 对 HR 说的那句话。带回答时是一问：最后一轮的问题可以点，点了就是把那句回答说给 AI，
- * 记成新的一轮；有了下一轮就收起来，下一轮说的恰好是其中一句回答时写出答的是哪一句。
- */
 function Note({
 	notes: { says, choices },
 	next,
@@ -448,10 +416,7 @@ function Note({
 	);
 }
 
-/**
- * 问题里第 n 项（从 1 数，和选项前的编号一样）是哪句回答。第 1 项是现在用着的那一种，
- * 和没有这一项一样，不用再说。
- */
+/** 按 1-based 选项编号返回对应回答；1 号为当前已生效选项，返回 null。 */
 export function answerAt(
 	choices: NonNullable<TurnNotes["choices"]>,
 	n: number,
@@ -459,7 +424,6 @@ export function answerAt(
 	return choices.others[n - 2]?.label ?? null;
 }
 
-/** 说的是找了什么，不是调了什么——调的是哪样东西对人没有意义。 */
 function stepTitle(step: TraceStep) {
 	switch (step.tool) {
 		case "find":
@@ -500,7 +464,6 @@ function discoveryTitle(d: DiscoveryTrace) {
 	return { action: "查看人才库", keyword: "" };
 }
 
-/** 概况只说有哪些记录、从什么时候起；人数是全库的，不放在名单旁边。 */
 function discoveryFindings(d: DiscoveryTrace): string[] {
 	if (d.kind === "overview")
 		return d.streams.length > 0
@@ -515,11 +478,6 @@ function discoveryFindings(d: DiscoveryTrace): string[] {
 	return ["这一项人才库中查不到"];
 }
 
-/**
- * 试搜只说确定的事：哪一条在人才库中没有人、哪一条这样写搜不了，每一条都找得到却合起来没有人。
- * 不写人数：一条单独搜到的是简历里写到的人，其中谁符合要确认过才知道，和名单上的人数说的不是
- * 一回事；名单上有多少人只在名单上说。
- */
 function probeFindings(p: Probe): string[] {
 	const problems = p.conditions.flatMap((c) =>
 		c.people === null
@@ -536,7 +494,6 @@ function probeFindings(p: Probe): string[] {
 	];
 }
 
-/** 整理出的搜索条件哪里还要改：和试搜、查找的说法一致，AI 改完再交。 */
 function issueLine({ kind, subject }: SubmitIssue): string {
 	if (kind === "wording") return "有一条的说法要换成更直白的话";
 	if (kind === "form" || subject === null) return "有的搜索条件没写完整";
@@ -545,16 +502,11 @@ function issueLine({ kind, subject }: SubmitIssue): string {
 	return `「${subject}」找出的太多，名单出不来`;
 }
 
-/** 一步查到的结论：人才库里有没有、有哪些写法。人数是全库写过的人，步骤里不记。 */
 function findingLine(query: string, values: readonly string[]) {
 	if (values.length === 0) return `人才库中没有「${query}」`;
 	return `人才库中有「${query}」，包括${values.join("、")}`;
 }
 
-/**
- * 按字面在人才库里找到了哪些说法。找的时候用的写法是给搜索用的，不上屏；一种写法什么都
- * 没找到不单独说，整步都没找到才说一句。
- */
 function foundLine(f: FoundTrace): string[] {
 	if (f.phrases === 0) return [];
 	const names = f.top.join("、");
@@ -573,7 +525,6 @@ function StatusCell({ live }: { live: boolean }) {
 	);
 }
 
-/** 标题换字时的等待：步骤连着到时只换最后一次，标题不来回跳。 */
 const HEADLINE_DEBOUNCE_MS = 320;
 
 function useDebounced(value: string, live: boolean) {
@@ -589,10 +540,6 @@ function useDebounced(value: string, live: boolean) {
 	return live ? shown : value;
 }
 
-/**
- * 检索人才库的过程。进行中默认展开；人把它收起来时，标题换成正在做的那一步。
- * 完成后自动收起（人在进行中亲手点开过的除外），标题是步数与用时。
- */
 function Process({
 	steps,
 	live,
@@ -600,7 +547,6 @@ function Process({
 }: {
 	steps: readonly TraceStep[];
 	live: boolean;
-	/** 这一次处理开始的时刻：进行中的计时和完成后的用时都从它算。 */
 	since: number | null;
 }) {
 	const [open, setOpen] = useState(live);

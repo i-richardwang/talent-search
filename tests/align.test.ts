@@ -1,6 +1,3 @@
-/**
- * 序列对齐：树从哪来、校验只接受树上的一对、哪些段会去问、缓存身份随树变。
- */
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import type { SeqPair } from "#/corpus/align";
@@ -53,7 +50,6 @@ function segment(row: Partial<ExperienceRow>): ExperienceRow {
 	};
 }
 
-/** 两段登记了序列的公司内经历，加上给定的（岗位，描述）入职前段。 */
 function corpus(...external: [string, string][]): ExperienceRow[] {
 	return [
 		segment({
@@ -254,7 +250,6 @@ describe("对齐", () => {
 				["", ""],
 			],
 		);
-		// 登记的三列不被碰
 		assert.deepEqual(
 			rows.slice(3).map((row) => row.seq_l1),
 			["", "", ""],

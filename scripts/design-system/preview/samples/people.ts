@@ -12,19 +12,12 @@ import {
 import { RESULT_MAX, RESULT_PAGE } from "#/search/weights";
 import { CLAIMS, COVERED } from "./conditions";
 
-/*
- * 候选人：六位候选人的档案、经历与证据，名单、分面与几种检索结果。
- * 人名、工号、公司、部门、学校全是编的，和人才库无关；类型都从产品代码导入。
- */
-
 type SampleExperience = PersonDetail["timeline"][number] & {
 	personId: string;
 };
 
-/** 本公司在部门路径里的写法。 */
 const HOME = "某某科技";
 
-/** 六位候选人的档案，名单顺序就是这个顺序。 */
 export const PEOPLE: PersonCard[] = [
 	{
 		personId: "T0101",
@@ -232,10 +225,6 @@ export const PEOPLE: PersonCard[] = [
 	},
 ];
 
-/**
- * 各段经历读出的技能和投入档，已是标准写法：详情里每段经历底下列的是它，
- * 筛选「技能」一维也从这里数。
- */
 const SKILLS: Record<number, SampleExperience["skills"]> = {
 	101: [
 		{ text: "团队管理", engagement: "主导" },
@@ -252,7 +241,6 @@ const SKILLS: Record<number, SampleExperience["skills"]> = {
 	],
 };
 
-/** 一段公司内的任职：部门路径由本公司名和部门拼出来，入职前那几列留空。 */
 function internal(
 	row: Pick<
 		SampleExperience,
@@ -285,7 +273,6 @@ function internal(
 	};
 }
 
-/** 一段入职前的经历：公司档、性质写在 `companyMeta`，主营行业另列，序列是推断的一对。 */
 function external(
 	row: Pick<
 		SampleExperience,
@@ -318,7 +305,6 @@ function external(
 	};
 }
 
-/** 全部经历段，按人、按开始时间从早到晚。 */
 export const EXPERIENCES: SampleExperience[] = [
 	external({
 		id: 101,
@@ -524,15 +510,10 @@ export const EXPERIENCES: SampleExperience[] = [
 	}),
 ];
 
-/** 一个人的全部经历段，按开始时间从早到晚。 */
 export function experiencesOf(personId: string): SampleExperience[] {
 	return EXPERIENCES.filter((x) => x.personId === personId);
 }
 
-/**
- * 一段证据：起止、组织、岗位和序列从经历段 `x` 抄，默认第一条主张、没有说法与投入档；
- * `over` 里写这段证据自己的几项，也可以盖掉抄来的。
- */
 export function evidenceOn(
 	x: SampleExperience,
 	over: Pick<Evidence, "route"> & Partial<Evidence>,
@@ -563,10 +544,6 @@ export function experience(id: number): SampleExperience {
 	return x;
 }
 
-/**
- * 名单上的六个人，按名次排好：做得久、离现在近的在前。
- * 第一条主张是「推荐系统」，第二条是「团队管理」（加分，有的人没命中）。
- */
 export const RESULTS: RankedResult[] = [
 	{
 		person: PEOPLE[0] as PersonCard,
@@ -705,7 +682,6 @@ export const RESULTS: RankedResult[] = [
 	},
 ];
 
-/** 一个人在这次搜索里的那一条结果；不在名单上是 null。 */
 export function resultOf(personId: string): RankedResult | null {
 	return RESULTS.find((r) => r.person.personId === personId) ?? null;
 }
@@ -714,7 +690,6 @@ export function evidenceOf(personId: string): Evidence[] {
 	return resultOf(personId)?.evidence ?? [];
 }
 
-/** 六个人的每段经历写成分面要读的那几列，和检索层取回的事实同形。 */
 const FACTS: PopulationFact[] = EXPERIENCES.map((x) => {
 	const person = PEOPLE.find((row) => row.personId === x.personId);
 	if (!person) throw new Error(`样例里没有 ${x.personId}`);
@@ -738,7 +713,6 @@ const FACTS: PopulationFact[] = EXPERIENCES.map((x) => {
 	};
 });
 
-/** 名单上方筛选的分面：用检索层同一份分面算法，从六个人的事实数出来，没有筛选。 */
 export const FACETS: Facets = rank(
 	[],
 	FACTS,
@@ -747,16 +721,11 @@ export const FACETS: Facets = rank(
 	new Date(2026, 0, 1),
 ).facets;
 
-/** 超过一页的总数（两页）：名单下面还有「再加载」。 */
 export const TWO_PAGES = 2 * RESULT_PAGE;
 
-/** 超过加载上限的总数（上限的两倍）：只显示匹配度最高的那一段。 */
 export const OVER_LIMIT = 2 * RESULT_MAX;
 
-/**
- * 名单只取前 `count` 个人，总数另给：模拟符合条件的人比名单长，或示例格子放不下全部行。
- * 两支写法相同，各自收窄 `SearchOutcome` 的联合类型。
- */
+/** 两支实现相同，用于分别收窄 SearchOutcome 联合类型。 */
 export function firstOf(
 	outcome: SearchOutcome,
 	count: number,
@@ -767,7 +736,6 @@ export function firstOf(
 		: { ...outcome, results: outcome.results.slice(0, count), total };
 }
 
-/** 名单展示的检索结果：六个人、按匹配度排。 */
 export const OUTCOME: SearchOutcome = {
 	order: "evidence",
 	claims: CLAIMS,
@@ -777,16 +745,11 @@ export const OUTCOME: SearchOutcome = {
 	empty: null,
 };
 
-/**
- * 候选人较多，名单还不完整：名单上只有 AI 确认过的人，从职级高的人确认起，名单上方说明
- * 现在列到哪一档。
- */
 export const INCOMPLETE_OUTCOME: SearchOutcome = {
 	...OUTCOME,
 	incomplete: COVERED,
 };
 
-/** 只有人的条件时的结果：没有证据行，按人排。 */
 export const PEOPLE_OUTCOME: SearchOutcome = {
 	order: "person",
 	claims: [],
@@ -796,7 +759,6 @@ export const PEOPLE_OUTCOME: SearchOutcome = {
 	empty: null,
 };
 
-/** 一个人都没有：必须的主张没人满足。 */
 export const EMPTY_OUTCOME: SearchOutcome = {
 	order: "evidence",
 	claims: CLAIMS,
@@ -806,7 +768,6 @@ export const EMPTY_OUTCOME: SearchOutcome = {
 	empty: { kind: "unmet", nobody: [] },
 };
 
-/** 名单上一个人都没有，但候选人还没确认完：空态说找到了哪一档职级，下一步是接着找。 */
 export const INCOMPLETE_EMPTY_OUTCOME: SearchOutcome = {
 	...EMPTY_OUTCOME,
 	incomplete: COVERED,

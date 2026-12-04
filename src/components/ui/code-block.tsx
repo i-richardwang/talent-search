@@ -3,16 +3,11 @@
 import { CopyButton } from "#/components/ui/copy-button";
 import { Tag } from "#/components/ui/tag";
 
-/*
- * 代码块：等宽的原文放在一块面里，不做语法着色，长行折行。复制钮和语言标签浮在块的角上，
- * 悬停或焦点落进块里才出现。首尾的空白行不显示也不复制。
- */
 export function CodeBlock({
 	children,
 	language,
 }: {
 	children: string;
-	/** 语言标签，写给人看的名字，如 `JSON`、`日志`。 */
 	language: string;
 }) {
 	const text = children.trim();

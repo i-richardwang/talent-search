@@ -4,11 +4,6 @@ import { defineConfig } from "vite";
 import { applyPlugin } from "./server/apply-plugin";
 import { stubsPlugin } from "./server/stubs-plugin";
 
-/**
- * 设计系统（`bun run ui`）：`/` 是外壳，`/preview` 是外壳里 iframe 加载的预览页；
- * 开发服务器另有一个把修改写回源文件的接口（`server/apply-plugin.ts`）。产品组件用到的
- * 服务端函数由本地样例或拒绝请求的桩接管（`server/stubs-plugin.ts`）。
- */
 export default defineConfig({
 	plugins: [stubsPlugin(), tailwindcss(), viteReact(), applyPlugin()],
 	root: import.meta.dirname,

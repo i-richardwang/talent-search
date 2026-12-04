@@ -1,5 +1,3 @@
-/* 面板与内容的类名和过渡在 collapsible.css。 */
-
 .ui-accordion {
 	display: flex;
 	flex-direction: column;

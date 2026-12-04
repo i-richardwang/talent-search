@@ -1,13 +1,3 @@
-/**
- * 一条条件实际要什么，排成 HR 读得懂的样子：工作内容（判据），经历范围（满足其中一种即可，
- * 每一种是几行「属性 取值」，都要满足），累计时长。范围从真正执行的那份 `where` 的语法树翻出来，不让模型
- * 另写一遍：名称是模型写的，可能和它写的 `where` 对不上，HR 要能看出来。
- *
- * 「且」「或」统一展开成「几种之一、每种都要」（析取范式），HR 只读一种结构；展开后种数太多时，
- * 多出来的那层「或」留在一行里，写成「符合下面任一种」。列的名字和代码的说法来自数据目录
- * （`search/catalog.ts`），记录流的名字来自 `record_stream`。翻不出来的部分写一行
- * 「这里说不清楚」，不猜、不露出 SQL。
- */
 import "@tanstack/react-start/server-only";
 import { db } from "#/db";
 import { ORDINAL_STREAM, recordStream } from "#/db/schema";
@@ -18,43 +8,32 @@ import { queryOfSpec } from "#/search/spec";
 import { whereTree } from "./sandbox";
 import type { Turn } from "./turn";
 
-/** 取值里的一段：人才库里的取值（`tag`）或连接它们的字（`word`）。 */
 export type Piece = { tag: string } | { word: string };
 
-/** 一种里的一行。 */
 export type Row =
 	| { kind: "fact"; field: string; value: Piece[] }
 	| { kind: "unclear" }
-	/** 一组自己的要求：一条子记录（「至少 2 期绩效」）、「并非」或展开不下的那层「或」 */
 	| { kind: "nested"; head: string; options: Option[] };
 
-/** 一种：`lead` 是这一种经历的来源（外部经历、公司内经历），各行都要满足。 */
 export type Option = { lead: string | null; rows: Row[] };
 
-/** 工作内容：判据原文，或没写判据时简历里要写到的字（写到其中一个就算：甲 / 乙）。 */
 type Work = { criterion: string } | { written: Piece[] };
 
 export type ConditionExplained = {
-	/** 没写做过什么的条件（背景、人的条件）没有 */
 	work: Work | null;
-	/** 满足其中一种即可；什么都不限时是空的 */
 	options: Option[];
-	/** 这样的经历加起来至少多少个月 */
 	months: number | null;
 };
 
-/** 线程上的一轮，带着每条条件的说明（按条件 id）；条件还没理解出来时是空的。 */
 export type ThreadTurn = Turn & {
 	explained: Record<string, ConditionExplained>;
 };
 
-/** 记录流和档位表的 `stream` 代码 → 名字。 */
 type StreamNames = ReadonlyMap<string, string>;
 
-/** 展开成几种之一时最多几种；再多就把那层「或」留在一行里。 */
+/** 析取范式展开上限，超出后保留为嵌套「或」行以避免组合爆炸。 */
 const OPTIONS_MAX = 6;
 
-/** 子查询里的一行叫一「什么」：至少 2 期绩效、有一段工作经历。 */
 const UNIT: Record<string, string> = {
 	experience: "段",
 	education: "段",
@@ -65,7 +44,6 @@ const UNIT: Record<string, string> = {
 	interview_round: "轮",
 };
 
-/** 经历的来源那一列：它是一种经历的抬头，不是一行。 */
 const LEAD_COLUMN = { relation: "experience", column: "kind" };
 
 const RELATIONS = new Map<string, CatalogRelation>(
@@ -76,7 +54,6 @@ type AnyNode = Record<string, unknown>;
 type Value = string | number | boolean;
 
 type Ctx = {
-	/** 别名 → 关系，外层在前 */
 	scopes: Map<string, CatalogRelation>[];
 	params: Readonly<Record<string, Value>>;
 	order: readonly string[];
@@ -85,16 +62,14 @@ type Ctx = {
 
 type Col = { rel: CatalogRelation; name: string };
 
-/** 一行「属性 取值」；来源那一列的取值是 `lead`，展开后成为那一种的抬头。 */
 type Fact = { t: "fact"; field: string; value: Piece[]; lead?: string };
 
-/** 翻译的中间形状：还没展开的「且」「或」。 */
 type Expr =
 	| Fact
 	| { t: "unclear" }
 	| { t: "and" | "or"; items: Expr[] }
 	| { t: "nested"; head: string; inner: Expr | null }
-	/** 关联两个关系的等式：只说明哪几行连在一起，对 HR 没有内容 */
+	/** 关系间的等值关联条件，仅用于连接，不向用户展示 */
 	| { t: "skip" };
 
 const UNCLEAR: Expr = { t: "unclear" };
@@ -133,7 +108,7 @@ function columnOf(node: unknown, ctx: Ctx): Col | null {
 }
 
 const declOf = (c: Col) => c.rel.columns[c.name];
-/** 一列给 HR 看的名字：是筛选里的一维就用那一维的名字，各处叫法一致。 */
+/** 优先采用筛选维度名称，保持条件说明与顶部筛选栏术语一致。 */
 function labelOf(c: Col): string {
 	const decl = declOf(c);
 	if (!decl) return c.name;
@@ -142,7 +117,6 @@ function labelOf(c: Col): string {
 const isLead = (c: Col) =>
 	c.rel.name === LEAD_COLUMN.relation && c.name === LEAD_COLUMN.column;
 
-/** 档高列（`level_rank`）说的是哪一列（职级档）。 */
 function ordinalOf(c: Col): Col | null {
 	for (const [name, decl] of Object.entries(c.rel.columns))
 		if (decl.values === "ordinal" && decl.rank === c.name)
@@ -168,7 +142,6 @@ function constOf(node: unknown, ctx: Ctx): Value | null {
 	return null;
 }
 
-/** 一个取值对 HR 怎么说：代码换成它的说法，记录流换成名字。 */
 function valueName(v: Value, col: Col | null, ctx: Ctx): string {
 	if (typeof v === "string" && col) {
 		const says = declOf(col)?.says?.[v];
@@ -194,7 +167,6 @@ function intervalText(text: string): string | null {
 	return unit ? `${m[1]} ${unit[1]}` : null;
 }
 
-/** 比较里不是列的那一边：人才库里的取值是 tag，今天、几年前这类算出来的是字。 */
 function termOf(node: unknown, ctx: Ctx, col: Col | null): Piece[] | null {
 	const [type, body] = unwrap(node);
 	if (type === "SQLValueFunction") return [word("今天")];
@@ -235,12 +207,10 @@ function termOf(node: unknown, ctx: Ctx, col: Col | null): Piece[] | null {
 	return v === null ? null : [tag(valueName(v, col, ctx))];
 }
 
-/** 几个取值，任一即可：甲 / 乙。 */
 function either(pieces: Piece[]): Piece[] {
 	return pieces.flatMap((p, i) => (i === 0 ? [p] : [word("/"), p]));
 }
 
-/** `ilike` 的模式：两头的 % 说成「含」「开头」「结尾」，别的照写。 */
 function likeOf(pattern: string, negated: boolean): Piece[] {
 	const inner = pattern.replace(/^%+/, "").replace(/%+$/, "");
 	const no = negated ? "不" : "";
@@ -260,7 +230,6 @@ const FLIP: Record<string, string> = {
 	">=": "<=",
 };
 
-/** 数量和日期的比较怎么说。 */
 const AMOUNT: Record<string, string> = {
 	">=": "至少",
 	">": "多于",
@@ -287,7 +256,6 @@ function compare(col: Col, op: string, value: Piece[]): Expr {
 	return w ? fact(col, [word(w), ...value]) : UNCLEAR;
 }
 
-/** 档位表里查一档：`(select s.rank from scale s where … s.value = 'A')` → A。 */
 function scaleValue(node: unknown, ctx: Ctx): string | null {
 	const [type, body] = unwrap(node);
 	if (type !== "SubLink" || body.subLinkType !== "EXPR_SUBLINK") return null;
@@ -318,7 +286,6 @@ function scaleValue(node: unknown, ctx: Ctx): string | null {
 	return found;
 }
 
-/** 子查询的关系、记录流（写进这组的抬头）和它自己的要求。只认 FROM 一个目录里的关系。 */
 function subquery(
 	select: AnyNode,
 	ctx: Ctx,
@@ -404,7 +371,6 @@ function comparison(body: AnyNode, ctx: Ctx): Expr {
 	const rc = columnOf(right, ctx);
 	if (op === "=" && lc && rc) return SKIP;
 
-	// 数一数有几条：(select count(*) from rating r where …) >= 2
 	for (const [subSide, numSide, o] of [
 		[left, right, op],
 		[right, left, FLIP[op] ?? op],
@@ -436,7 +402,6 @@ function comparison(body: AnyNode, ctx: Ctx): Expr {
 	const col = columnOf(left, ctx);
 	if (!col) return UNCLEAR;
 
-	// 比档高：职级档 P7 及以上
 	const ordinal = ordinalOf(col);
 	const band = scaleValue(right, ctx);
 	if (ordinal && band) {
@@ -467,7 +432,6 @@ function comparison(body: AnyNode, ctx: Ctx): Expr {
 	return value ? compare(col, op, value) : UNCLEAR;
 }
 
-/** `'外卖' = any(e.main_industries)`、`e.title ilike any(array[…])`。 */
 function anyAll(body: AnyNode, ctx: Ctx, all: boolean): Expr {
 	const op = names(body.name)[0] ?? "";
 	const arrayCol = columnOf(body.rexpr, ctx);
@@ -585,10 +549,7 @@ function and(items: Expr[]): Expr {
 	return flat.length === 1 ? (flat[0] as Expr) : { t: "and", items: flat };
 }
 
-/**
- * 一行取值能和别的行合并时的样子：一个可选的连接字加一个取值（「含 甲」「甲」）；
- * 合并过的行是连接字加用「/」隔开的几个取值。别的样子（「甲 及以上」「不是 甲」）不合并。
- */
+/** 仅可合并无否定前缀的等值/包含取值，避免否定谓词在 OR 下合并出错。 */
 function mergeable(value: Piece[]): { lead: string | null } | null {
 	const [first, ...rest] = value;
 	const lead = first && "word" in first ? first.word : null;
@@ -602,7 +563,6 @@ function mergeable(value: Piece[]): { lead: string | null } | null {
 	return ok ? { lead } : null;
 }
 
-/** 「或」起来的几项；同一属性、同一种比较的合成一行：外部行业 甲 / 乙，部门路径 含 甲 / 乙。 */
 function or(items: Expr[]): Expr {
 	const flat = items.flatMap((i) => (i.t === "or" ? i.items : [i]));
 	if (flat.some((i) => i.t === "skip")) return SKIP;
@@ -633,7 +593,6 @@ function or(items: Expr[]): Expr {
 	return merged.length === 1 ? (merged[0] as Expr) : { t: "or", items: merged };
 }
 
-/** 展开成几种之一，每一种是要同时满足的几行。 */
 function options(e: Expr): Option[] {
 	switch (e.t) {
 		case "skip":
@@ -687,13 +646,11 @@ function optionOf(rows: Row[]): Option {
 	return { lead: null, rows };
 }
 
-/** 展开不下的那层「或」：留在一行里。 */
 function nestedOr(e: Expr): Row {
 	const inner = e.t === "or" ? e.items.flatMap(options) : options(e);
 	return { kind: "nested", head: "符合下面任一种", options: inner };
 }
 
-/** 一条条件实际要什么。`where` 进不了记录的条件不会走到这里；万一翻不出整条，说不清楚。 */
 export async function explainCondition(
 	c: QueryCondition,
 	streams: StreamNames,
@@ -726,7 +683,6 @@ export async function explainCondition(
 	};
 }
 
-/** 记录流的名字，加上档位表里职级、学历两套档：名字和名单上方的筛选同一套。 */
 async function streamNames(): Promise<StreamNames> {
 	const rows = await db
 		.select({ stream: recordStream.stream, label: recordStream.label })
@@ -738,7 +694,6 @@ async function streamNames(): Promise<StreamNames> {
 	]);
 }
 
-/** 给线程上的每一轮配上每条条件的说明。 */
 export async function explainThread(thread: Turn[]): Promise<ThreadTurn[]> {
 	const streams = await streamNames();
 	return Promise.all(

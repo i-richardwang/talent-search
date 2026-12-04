@@ -1,8 +1,3 @@
-/**
- * 三个端点适配层（`embed` / `llm` / `chat`）共用的两样东西：把配置里的
- * 数读出来，以及每一次 HTTP 请求的超时与重试。
- */
-
 import "@tanstack/react-start/server-only";
 import { APICallError } from "ai";
 
@@ -11,20 +6,10 @@ export function positiveInt(value: string | undefined, fallback: number) {
 	return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-/** 退避从 2 秒起、每次翻倍；`Retry-After` 在 60 秒内时照它等。和 AI SDK 的默认一致。 */
 const FIRST_DELAY_MS = 2_000;
 const RETRY_AFTER_MAX_MS = 60_000;
 
-/**
- * 一次 HTTP 请求的执行策略：交回的 `fetch` 自己管超时和重试，整次（全部尝试和退避）另有一个
- * 总时限。SDK 的 provider 使用这份 `fetch`、调用时 `maxRetries: 0`。重试的单位是这一个请求，所以
- * 多步对话里第几步超时就只重发第几步，分批嵌入里哪一批超时就只重发哪一批。
- *
- * - 每次尝试各有 `timeoutMs` 的预算，最多重发 `retries` 次。超时的那次已经等满了预算，
- *   立即重发；连不上和 408/409/429/5xx（和 SDK 判定可重试的状态码相同）退避后重发。
- * - 调用方的 signal 触发（整次调用的时限、取消）立即停下，不再重发。
- * - 用尽后交回最后一次的结果：HTTP 错误原样作为应答交给调用方，超时与连不上原样抛出。
- */
+/** 按单次 HTTP 请求粒度重试（调用方须将 SDK 的 maxRetries 设为 0），确保多步对话或分批嵌入仅重发失败的那一步。 */
 export function endpointPolicy({
 	timeoutMs,
 	retries,
@@ -52,7 +37,7 @@ export function endpointPolicy({
 			} catch (error) {
 				if (lifetime.aborted || attempt >= retries) throw error;
 				if (isTimeout(error)) continue;
-				// 按 Fetch 标准，请求没发出去（拒绝连接、断网、DNS）一律是 TypeError
+				// Fetch 规范下网络连接/DNS 失败均抛出 TypeError
 				if (!(error instanceof TypeError)) throw error;
 				wait = backoff(attempt);
 			}
@@ -104,18 +89,6 @@ async function sleep(ms: number, signal: AbortSignal | undefined) {
 	}
 }
 
-/**
- * 一通调用失败时，端点那一侧出了什么事：
- *
- * - `unreachable`：没答上来——连不上（DNS、拒绝连接、断网）或每一次尝试都超时。
- *   请求根本没被读过。
- * - `rejected`：答了，答的是一个 HTTP 错误——鉴权、模型名、额度、网关自己坏了。
- *
- * 都不是就是 null：端点好好地答了，问题出在答的内容或我们自己这一侧。
- *
- * 超时是 `TimeoutError`（单次尝试的，或整次调用的时限）；SDK 把连不上包成没有状态码的
- * `APICallError`，把 HTTP 错误包成带状态码的。这里沿 `cause` 往下找第一个能识别的。
- */
 export type EndpointFault = "unreachable" | "rejected";
 
 export function endpointFault(error: unknown): EndpointFault | null {
@@ -127,10 +100,7 @@ export function endpointFault(error: unknown): EndpointFault | null {
 	return null;
 }
 
-/**
- * 思考开关写进 provider 的配置。它是网关自己的字段，兼容层的选项里没有，只能在请求体成形之后
- * 补上；没设置时不动请求体。
- */
+/** 未配置时不改请求体以避免标准端点拒收未知字段；同时发送 enable_thinking 与 thinking.type 以兼容 SiliconFlow/DeepSeek 等网关。 */
 export function thinkingSwitch(setting: string | undefined) {
 	if (!setting) return {};
 	const on = setting === "true";

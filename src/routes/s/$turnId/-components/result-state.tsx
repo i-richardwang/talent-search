@@ -23,10 +23,6 @@ const ORDER_LABEL: Record<SearchOutcome["order"], string> = {
 	person: "默认顺序",
 };
 
-/**
- * 名单的表头：这份名单有多少人、按什么排。等待时这一格写在做什么；名单上已有的人照常成立、
- * 只是还在补人时（`keep`），人数照写，后面跟着在做什么。
- */
 export function ResultHeader({
 	wait,
 	order,
@@ -53,7 +49,6 @@ export function ResultHeader({
 	);
 }
 
-/** 请 HR 自己再说一句时按钮上的字：对话里是补充一句，关键词是去改框里的词。 */
 const SAY_LABEL: Record<SearchMode, string> = {
 	conversation: "去补充一句",
 	keyword: "去改关键词",
@@ -74,7 +69,6 @@ export function NoResults({
 	mode: SearchMode;
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
-	/** 光标进输入框；对话的输入框换上示范说法。没有地方可写时不给。 */
 	onEditQuery?: (example?: string) => void;
 	onSay?: (text: string) => unknown;
 	onContinue?: () => unknown;
@@ -93,7 +87,6 @@ export function NoResults({
 			action={
 				next &&
 				(next.kind === "act" ? (
-					/* 筛掉了所有人时下一步是清掉筛选，一次撤回，不是主操作 */
 					<Button
 						onClick={next.onClick}
 						type={reason.kind === "filtered" ? "default" : "primary"}
@@ -101,7 +94,6 @@ export function NoResults({
 						{next.label}
 					</Button>
 				) : (
-					/* 按下去名单不会变，只是去输入框：不做主操作 */
 					<Button onClick={() => onEditQuery?.(next.example)}>
 						{SAY_LABEL[mode]}
 					</Button>
@@ -115,12 +107,6 @@ export function NoResults({
 	);
 }
 
-/**
- * AI 没处理成，名单上又没有人可看：一句话没理解出来，或者改完条件、要补的人没补上而名单是
- * 空的。名单那一列就停在这里——不是一份空名单：空名单在这个界面里的意思是「没有这样的人」。
- * 说的是哪个环节出了问题（`FAULT_COPY`），连不上时不能说成这句话没读懂。重试放在这里而不是
- * 右栏：窄屏上右栏是收着的，名单这一列总在眼前。
- */
 export function ListFailed({
 	fault,
 	onRetry,
@@ -169,7 +155,6 @@ const PHASE_TEXT: Record<SearchPhase, string> = {
 	completing: "正在补充符合条件的人…",
 };
 
-/** 在做什么，后面跟已等的秒数。每一步重新计：调用处按 `phase` 换 key。 */
 function Waiting({
 	phase,
 	since,

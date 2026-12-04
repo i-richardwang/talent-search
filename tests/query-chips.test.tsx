@@ -1,7 +1,3 @@
-/**
- * chip 上写什么。一条条件一枚 chip，写的是 AI 给 HR 的那句标签；强度写成字。
- * 菜单是弹层，静态渲染画不出来，这里只看 chip 本身。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";

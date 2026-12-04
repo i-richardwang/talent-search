@@ -1,4 +1,3 @@
-/** 名称视图筛选与背景、人员门槛共用匹配规则；排除照常按人生效。 */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Condition, ExperienceCondition } from "#/search/condition";
@@ -57,7 +56,6 @@ await seed([
 	},
 ]);
 
-/** 在「合成排除」开头的公司待过的人不要：N1。 */
 const exclude: Condition = {
 	about: "experience",
 	mode: "exclude",

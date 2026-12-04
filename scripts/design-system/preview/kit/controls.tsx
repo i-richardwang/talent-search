@@ -1,11 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 试用区上方的一排控件。每个控件一格，格底对齐：带标签的格标签在上、控件在下；
- * 不带标签的格（复选框自己带字）高度与中档控件相同，文字和旁边控件的中线对齐。
- */
-
 export function Controls({
 	children,
 	className,
@@ -25,11 +20,6 @@ export function Controls({
 	);
 }
 
-/**
- * 一格控件。给了 `htmlFor` 标签就是指向那个输入框的 `<label>`；没给时整格是一个
- * `<fieldset>`，标签是它的 `<legend>`，里面的控件（分段选择、单选组）不另起同样的
- * 名字。不给标签的格只管对齐。`className` 只放这一格的宽度。
- */
 export function Control({
 	children,
 	className,

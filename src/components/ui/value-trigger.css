@@ -1,7 +1,3 @@
-/*
- * 底色比名单行的悬停底深一档，在悬停的行上也看得出来。高度和小号按钮一样，名单一行的高度
- * 不因为这一格能点而变。
- */
 .ui-value-trigger {
 	--value-trigger-height: var(--button-height-small);
 	--value-trigger-padding: 6px;

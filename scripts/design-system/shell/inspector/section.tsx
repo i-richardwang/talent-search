@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** 右栏里的一节；`scope` 写这一节的修改作用在哪儿。 */
 export function Section({
 	actions,
 	children,

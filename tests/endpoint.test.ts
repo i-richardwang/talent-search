@@ -1,10 +1,3 @@
-/**
- * 三个端点适配层共用的那一层：每一次 HTTP 请求各自超时、各自重试。
- *
- * 这里穿过真正的 AI SDK 打一台进程内的端点，不 mock 它：要钉住的是重试的单位——
- * 多步对话里超时的那一步只重发它自己，前面的步不重来；以及用尽之后 SDK 交出来的错误
- * 仍然分得清连不上和端点报错。
- */
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { createServer, type IncomingMessage } from "node:http";
@@ -18,7 +11,6 @@ type Reply =
 	| { status: number; headers?: Record<string, string>; body?: unknown }
 	| "hang";
 
-/** 每个请求交给 `reply` 决定怎么答；记下每次请求的请求体。 */
 async function endpoint(reply: (body: unknown, hit: number) => Reply) {
 	const bodies: unknown[] = [];
 	const server = createServer(async (req: IncomingMessage, res) => {
@@ -50,7 +42,6 @@ async function endpoint(reply: (body: unknown, hit: number) => Reply) {
 }
 
 const TIMEOUT_MS = 100;
-/** 立刻重发，测试不等退避。 */
 const NOW = { "retry-after-ms": "0" };
 
 const EMBEDDING = {
@@ -140,7 +131,6 @@ describe("每一次请求各自超时、各自重试", () => {
 		let secondStepTries = 0;
 		const server = await endpoint((body) => {
 			const { messages } = body as { messages: unknown[] };
-			// 第一步只有用户那句话；第二步带上了工具调用与结果
 			if (messages.length === 1)
 				return {
 					status: 200,
@@ -202,7 +192,6 @@ describe("每一次请求各自超时、各自重试", () => {
 			});
 			assert.deepEqual(embeddings, [[1, 0]]);
 			assert.equal(server.bodies.length, 2);
-			// 照 Retry-After 的零等待重发，没有退回两秒的默认退避
 			assert.ok(Date.now() - started < 1_000);
 		} finally {
 			await server.stop();
@@ -272,7 +261,6 @@ describe("每一次请求各自超时、各自重试", () => {
 					maxRetries: 0,
 				}),
 			);
-			// 503 之后进入两秒的退避，时限在退避中到了：当场停下，不等退避走完
 			assert.ok(Date.now() - started < 1_000);
 			assert.equal(server.bodies.length, 1);
 			assert.equal((error as Error).name, "TimeoutError");
@@ -293,7 +281,7 @@ describe("每一次请求各自超时、各自重试", () => {
 				maxRetries: 0,
 			}),
 		);
-		// 中间等过一次两秒的退避，说明确实重发了
+		// 服务端已关闭无法计数，通过默认 2s 退避耗时验证确已触发重试
 		assert.ok(Date.now() - started >= 2_000);
 		assert.equal(endpointFault(error), "unreachable");
 	});

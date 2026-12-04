@@ -15,14 +15,12 @@ import {
 } from "#/lib/experience";
 import type { ResumeDraft } from "../-lib/resume-draft";
 
-/** 简历上的每一段工作经历，日期按原件的收到日校验。 */
 export function ExperienceFields({
 	form,
 	capturedOn,
 	disabled,
 }: {
 	form: ResumeDraft;
-	/** 原件的收到日：任职起止不能晚于它所在的月份 */
 	capturedOn: string;
 	disabled: boolean;
 }) {

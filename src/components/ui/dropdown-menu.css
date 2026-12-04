@@ -1,11 +1,3 @@
-/*
- * 同一元素上的修饰类写在基础类后面，特异性相同时靠先后压过它。AutoComplete 的定位器、
- * 弹层和选项也用这里的块。
- *
- * 文件末尾是开关项里的开关。开关的几何只在 `.ui-switch` 的变量里写一份，滑块的宽度与
- * 位移从它们和 dropdown-menu.tsx 写的 `--switch-on`、`--switch-press` 算出来。
- */
-
 .ui-dropdown-menu-positioner {
 	--ui-dropdown-animation-duration: 140ms;
 	--ui-dropdown-animation-scale-y: 0.92;
@@ -45,7 +37,6 @@
 			var(--ui-dropdown-animation-ease-in);
 	}
 
-	/* 子菜单直接出现，不放展开动画 */
 	&[data-submenu] {
 		--ui-dropdown-animation-duration: 0ms;
 		--ui-dropdown-animation-scale-y: 1;
@@ -72,8 +63,7 @@
 		padding-block-start: 0;
 	}
 
-	/* 方向键移动的是 data-highlighted，指针停着的那一项仍有 :hover 底色；有高亮项时
-	   去掉其余项的悬停底色，不让两项同时亮。 */
+	/* 键盘导航触发 data-highlighted 时屏蔽其他项的 :hover，避免同时出现两个高亮项。 */
 	&:has([data-highlighted]) {
 		[role^="menuitem"]:hover:not([data-highlighted]),
 		[role="option"]:hover:not([data-highlighted]) {
@@ -125,7 +115,6 @@
 		background: var(--color-fill-tertiary);
 	}
 
-	/* 子菜单开着时，打开它的那一项留着悬停的底 */
 	&[data-popup-open] {
 		background: var(--color-fill-tertiary);
 	}

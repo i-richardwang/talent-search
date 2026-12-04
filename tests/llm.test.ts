@@ -1,17 +1,8 @@
-/**
- * 查询理解端点的失败方式：**没配就抛，失败就抛。**
- *
- * 一句话只有模型能读成条件，没有第二种办法能给出同一份结果。它在结果的
- * 关键路径上（工作台已经打开，名单还等着它回来），所以失败必须作为错误
- * 交给调用方，由界面画成错误与重试——装作能用给出的是一份空名单或反义
- * 名单，而它们在屏幕上和正确的名单长得一模一样。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 
-// llm.ts 在模块求值时就读环境变量，所以配置必须写在 import 之前。
-// 端口 1 上没有人接：这次调用必然失败，而失败正是这里要看的东西。
+// llm.ts 在模块加载期读取环境变量；指向不可达端口 1 以触发连接失败
 process.env.LLM_BASE_URL = "http://127.0.0.1:1";
 process.env.LLM_MODEL = "fake";
 const { judgeSegments, scoreSegments, understand, UnansweredError } =
@@ -40,10 +31,6 @@ const FACTS = {
 	},
 };
 
-/**
- * 一套不碰数据库的工具：只有提交这一个，从来没提交过。这里看的是端点怎么失败，模型调不到别的
- * 工具。
- */
 const STUB_AGENT = {
 	base: [],
 	tools: {
@@ -104,7 +91,6 @@ test("端点没理会必须调用工具、只回了正文，算没作答，不�
 	}
 });
 
-/** 读一批经历的请求每次都这样答的假端点；返回发了几次请求。 */
 async function answeringTool(
 	name: "judge" | "score",
 	replies: unknown[],

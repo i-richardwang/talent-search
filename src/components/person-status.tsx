@@ -25,13 +25,6 @@ import { Tag } from "./ui/tag";
 import { Text } from "./ui/text";
 import { ValueTrigger } from "./ui/value-trigger";
 
-/**
- * 人的状态的画法，名字和写法在 `lib/person-status.ts`。只有下次跟进逾期、今天到期上色，
- * 其余都是中性的：意向、阶段是灰底 Tag，跟进人和日期是正文。能改的取值画成 `ValueTrigger`，
- * 点开是下拉菜单的单选项或日期面板。
- */
-
-/** 求职意向。传入的值先经过 `intentOf`：员工和空值都不画。 */
 export function IntentTag({ intent }: { intent: string | null }) {
 	if (!intent) return null;
 	if ((INTENT_UNKNOWN as readonly string[]).includes(intent))
@@ -43,12 +36,10 @@ export function IntentTag({ intent }: { intent: string | null }) {
 	return <Tag size="small">{intent}</Tag>;
 }
 
-/** 这个人在一份清单里的阶段。 */
 export function StageTag({ stage }: { stage: MemberStage }) {
 	return <Tag size="small">{stage}</Tag>;
 }
 
-/** 下次跟进：逾期红色，今天到期琥珀色，之后的日子是正文。 */
 export function FollowUpDate({
 	date,
 	today,
@@ -72,7 +63,6 @@ export function FollowUpDate({
 	);
 }
 
-/** 不带提醒色的日期，例如最近联系。 */
 export function DayText({
 	date,
 	today,
@@ -88,7 +78,6 @@ export function DayText({
 	);
 }
 
-/** 跟进人：「我」、人名或「未分配」，没有人时用次要色。 */
 export function OwnerName({
 	owner,
 	viewerId,
@@ -100,10 +89,6 @@ export function OwnerName({
 	return owner.id ? <span>{label}</span> : <Text type="tertiary">{label}</Text>;
 }
 
-/**
- * 一组取值画成下拉菜单的单选项，`label` 是这组选项的分组标题；选了就收起，选回当前值不算改。
- * 行内的取值和看板卡片的「…」菜单都用它，同一个取值在哪里改都是一样的画法。
- */
 export function choiceItem<T extends string>({
 	label,
 	value,
@@ -128,10 +113,6 @@ export function choiceItem<T extends string>({
 	};
 }
 
-/**
- * 行内改一个取值：触发器就是当前值的画法，点开是 `choiceItem` 的单选项，`notice` 写成这组选项的
- * 分组标题。`onChange` 返回 Promise 时等它结束前触发器不可再点；失败的提示归调用处。
- */
 function ValueSelect<T extends string>({
 	label,
 	value,
@@ -183,13 +164,11 @@ function ValueSelect<T extends string>({
 	);
 }
 
-/** 清单里的阶段，能改时点开换一个。 */
 export function StageSelect({
 	stage,
 	onChange,
 }: {
 	stage: MemberStage;
-	/** 不给就是只读。 */
 	onChange?: (next: MemberStage) => Promise<void> | void;
 }) {
 	if (!onChange) return <StageTag stage={stage} />;
@@ -205,10 +184,6 @@ export function StageSelect({
 	);
 }
 
-/**
- * 求职意向，能改时点开换一个：改意向就是登记一次今天的联系，由调用处保存。
- * 别人在保护期内跟进这个人时，`notice` 在选项上方说一句。
- */
 export function IntentSelect({
 	intent,
 	notice,
@@ -216,7 +191,6 @@ export function IntentSelect({
 }: {
 	intent: string | null;
 	notice?: string;
-	/** 不给就是只读。 */
 	onChange?: (next: TouchIntent) => Promise<void> | void;
 }) {
 	if (!onChange) return <IntentTag intent={intent} />;
@@ -234,10 +208,6 @@ export function IntentSelect({
 	);
 }
 
-/**
- * 下次跟进，能改时点开是日期面板，只能选今天及以后。改日期也是登记一次今天的联系，
- * 由调用处保存；没有约的写 `NO_FOLLOW_UP`。
- */
 export function FollowUpSelect({
 	date,
 	today,
@@ -245,7 +215,6 @@ export function FollowUpSelect({
 }: {
 	date: string | null | undefined;
 	today: string;
-	/** 不给就是只读。 */
 	onChange?: (next: string) => Promise<void> | void;
 }) {
 	const [saving, setSaving] = useState(false);

@@ -1,9 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-/*
- * `src/` 下全部 TS、TSX 与 CSS 的原文，键写成仓库路径（`src/…`）。影响范围页和右栏的
- * 本页颜色读它；外壳一打开就在后台加载，读到之前是 null。
- */
 const loaders = import.meta.glob<string>("../../../src/**/*.{ts,tsx,css}", {
 	import: "default",
 	query: "?raw",

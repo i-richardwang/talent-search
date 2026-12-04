@@ -1,20 +1,3 @@
-/**
- * 读经历：把一份条件的候选人还没确认过的段读完，一条判据下一段算不算，存成结论。
- *
- * 读是独立的一件事，不在查询理解的对话里：每一批是一次单独的模型请求（`Judge`，生产中是
- * `llm.ts` 的 `judgeSegments`），拿到的只有一条条件的标签、判据和这条条件的一批经历；HR 的话、
- * 别的条件、别的批次都不给。一批只有一条判据：模型只交符合的段，没交的按不算存下，一次请求里
- * 有几条判据时漏交一条看不出来。判据是全部的标准，所以同一条判据下同样内容的段在哪一轮读都是
- * 同一个结论，结论才能按「判据 × 段的内容」保存和沿用（`judged.ts`）。
- *
- * 一轮处理里只有一个读经历（`Reader`）：查询理解在对话里读（`agent-tools.ts` 的 `read`，它只看得到
- * 每条读了多少段、多少段算数），这一轮最后把候选人读完（`turn.ts` 的 `performAttempt`），不论
- * 条件是说一句话写出来的、HR 直接改的，还是条件不变接着往下找。
- *
- * 一次读一波，一波是同时读的几批；一波的结论都写入后重新取当前候选，再读下一波：已经出局的人
- * 的其余经历不占额度，必须和排除的条件确认完才轮到加分的。职级高的人在前，一轮最多读
- * `READ_MAX` 段：人在等，读到这里为止，没读到的人不上名单（`search/empty.ts` 的 `Incomplete`）。
- */
 import "@tanstack/react-start/server-only";
 import type { DbExecutor } from "#/db/snapshot";
 import { concurrently, gate } from "#/lib/concurrent";
@@ -30,10 +13,6 @@ import {
 	segmentBatches,
 } from "./segment-batches";
 
-/**
- * 一轮最多读几段：人在等，读到这里为止。`LLM_READ_MAX` 可以改，读得越多一轮等得越久、花得
- * 越多。
- */
 export const READ_MAX = positiveInt(process.env.LLM_READ_MAX, 2560);
 
 /** 记录进度时核验运行归属，本步产生的写入共用该事务。 */
@@ -44,16 +23,12 @@ export type RecordStep = (
 
 export type Batch = SegmentBatch & { label: string };
 
-/** 读一批经历：交回符合的段的编号，只能是这一批里的编号。 */
+/** 返回符合条件的 1-based 段编号列表（须均属于本批）。 */
 export type Judge = (
 	batch: Batch,
 	abortSignal?: AbortSignal,
 ) => Promise<number[]>;
 
-/**
- * 试跑一份查询：每条启用的条件单独选中多少人、写不对的原因，名单和候选人的人数，太宽的那几条，
- * 连同候选人还没确认过的段。
- */
 export async function trial(query: Query, rootTurnId: string) {
 	const result = await probeQuery(query, rootTurnId);
 	const byId = new Map(query.conditions.map((c) => [c.id, c]));
@@ -75,10 +50,6 @@ export async function trial(query: Query, rootTurnId: string) {
 
 export type Trial = Awaited<ReturnType<typeof trial>>;
 
-/**
- * 读的结果：每条条件这一次读了多少段、多少段算数，候选人还剩多少段没确认；或者这份条件
- * 出不了名单（有一条跑不了，或者找出的太多），没有经历可读。
- */
 export type Reading =
 	| {
 			kind: "read";
@@ -89,24 +60,17 @@ export type Reading =
 
 type Unconfirmed = Trial["unconfirmed"];
 
-/** 一批要读的段：同一条条件的，读的时候照它的判据。 */
 type Part = {
 	condition: QueryCondition;
 	criterion: string;
 	experienceIds: number[];
 };
 
-/**
- * 这一波读哪几批：没确认过的段按条件分开，一条条件每 `READ_BATCH` 段一批，批按第一段出现的先后
- * 排（段的顺序是职级高的人在前），取最前的 `READ_PARALLEL` 批，总共不超过 `room` 段。
- */
 function waveOf(unconfirmed: Unconfirmed, room: number): Part[] {
-	// 每条条件正在攒的那一批；攒满了，下一段另起一批
 	const open = new Map<string, Part>();
 	const parts: Part[] = [];
 	for (const { condition, experienceId } of unconfirmed) {
 		const criterion = condition.seek?.criterion;
-		// 没写判据的条件没有要确认的段
 		if (!criterion) continue;
 		let part = open.get(condition.id);
 		if (!part || part.experienceIds.length === READ_BATCH) {
@@ -127,13 +91,8 @@ function waveOf(unconfirmed: Unconfirmed, room: number): Part[] {
 	return wave;
 }
 
-/** 一次请求：给模型的那一批，和每段的内容（按编号顺序），结论按它存。 */
 type Planned = { condition: QueryCondition; batch: Batch; contents: string[] };
 
-/**
- * 把这一波的段装成请求，一批的编号从 1 起。设了 `LLM_READ_BATCH_BYTES` 时一批再按字节装，
- * 装出来超过 `READ_PARALLEL` 批的，多出的段下一波再取。
- */
 function batchesOf(
 	parts: Part[],
 	texts: Awaited<ReturnType<typeof segmentTexts>>,
@@ -160,10 +119,6 @@ function batchesOf(
 	return batches;
 }
 
-/**
- * 一轮处理里的读经历。`rootTurnId` 是这一轮所在的找人任务：结论记在它名下，也只认它名下的；
- * `record` 把每一步和这一步的结论一起写入；`judge` 读一批。
- */
 export function reader({
 	rootTurnId,
 	record,
@@ -173,13 +128,11 @@ export function reader({
 	record: RecordStep;
 	judge: Judge;
 }) {
-	/** 这一轮已经存下结论的段数。 */
 	let concluded = 0;
 	const room = () => READ_MAX - concluded;
-	// AI 可能在一步里同时调两次 read：一次读完再开始下一次，同一段不会读两遍、占两份额度
+	// 串行化并发 read 调用，防止同一段被重复判定并重复消耗配额
 	const serial = gate(1);
 
-	/** 把这份条件的候选人还没确认过的经历读完，或者读到这一轮的上限。 */
 	async function read(
 		query: Query,
 		abortSignal?: AbortSignal,
@@ -248,12 +201,10 @@ export function reader({
 				abortSignal?.throwIfAborted();
 				return read(query, abortSignal);
 			}),
-		/** 这一轮还能读几段。 */
 		room,
-		/** 这一轮已经存下结论的段数：试跑的结果随它变。 */
+		/** 本轮已写入结论的段数，用作 probe 缓存失效因子。 */
 		concluded: () => concluded,
 	};
 }
 
-/** 一轮处理里唯一的读经历：AI 在对话里读和这一轮最后把候选人读完，共用它的额度。 */
 export type Reader = ReturnType<typeof reader>;

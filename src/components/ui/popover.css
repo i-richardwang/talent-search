@@ -21,13 +21,11 @@
 		transition: none;
 	}
 
-	/* 触发器被藏起来时不显示弹出层。 */
 	&[data-anchor-hidden] {
 		pointer-events: none;
 		visibility: hidden;
 	}
 
-	/* 进场从远离触发器的一侧来：在上方时从下方来，在左侧时从右侧来。 */
 	&[data-placement^="top"] {
 		--ui-popover-translate-x: 0;
 		--ui-popover-translate-y: var(--ui-popover-animation-translate);

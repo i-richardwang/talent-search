@@ -1,7 +1,3 @@
-/**
- * RPC 查询写入边界的纯校验：不可信入参转换为完整的 QueryInput。
- */
-
 import { type QueryInput, sanitizeSpec } from "./spec";
 import { boundedText } from "./text";
 

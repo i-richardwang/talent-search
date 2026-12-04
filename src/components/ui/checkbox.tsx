@@ -6,12 +6,6 @@ import { CheckIcon, MinusIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 复选框与复选框组。没有 children 时只渲染方框，`className` 落在方框上；有 children 时
- * 外面包一层 `<label>`，`className` 落在这层上。`CheckboxGroup` 只持有取值，不带布局：
- * 选项由调用处自己排（一行里还有计数、折起的选项、全选框）。
- */
-
 type BaseCheckboxProps = Omit<
 	ComponentProps<typeof BaseCheckbox.Root>,
 	"className" | "style" | "render" | "children" | "onCheckedChange"
@@ -21,7 +15,6 @@ interface CheckboxProps extends BaseCheckboxProps {
 	children?: ReactNode;
 	className?: string;
 	onChange?: (checked: boolean) => void;
-	/** 方框边长，px。 */
 	size?: number;
 }
 
@@ -46,7 +39,6 @@ export function Checkbox({
 			}}
 			{...rest}
 		>
-			{/* 半选按 Base UI 的状态画：全选框（`parent`）的半选由复选框组算出。 */}
 			<BaseCheckbox.Indicator
 				className="ui-checkbox-indicator"
 				render={(props, state) => (

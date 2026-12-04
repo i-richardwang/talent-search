@@ -26,10 +26,6 @@ import { logExport } from "#/server/functions";
 import type { Pick, Picks } from "../-lib/picks";
 import { reachOf } from "../-lib/view-params";
 
-/**
- * 选中人之后浮现的工具条：选了几个，以及对这一批做什么。吸在名单那一栏下沿，
- * 边往下看边选时就在视线里；一个人都没选时不渲染。
- */
 export function PickDock({
 	picks,
 	root,
@@ -40,17 +36,13 @@ export function PickDock({
 }: {
 	root?: string;
 	picks: Picks;
-	/** 这次查询各主张的名字，按屏幕上的顺序。导出时一条一列。 */
 	names: string[];
-	/** 符合条件的总人数。名单上这几个人只是其中一段。 */
 	total: number;
-	/** 把显示上限内的人全部选中：名单没加载完的部分一并加载出来。 */
 	onAll: () => void;
-	/** 那一步正在跑，按钮据此转圈。 */
 	loading: boolean;
 }) {
 	const { clear, picked, remove, shownIds } = picks;
-	// 按名次排，不按点选先后：清单和导出的表同序，核对时一行对一行。
+	// 按检索名次排序而非点选顺序，确保已选清单与导出表格顺序一致
 	const chosen = [...picked.values()].sort((a, b) => a.rank - b.rank);
 	const { operate } = usePoolPermissions();
 	const external = chosen.filter((p) => p.talentType === "外部候选人");
@@ -116,17 +108,12 @@ export function PickDock({
 	);
 }
 
-/**
- * 看已选的人，按名次列出、可以移除。改过筛选后不在名单上的已选人会标出来，
- * 也只能在这里移除（快照见 `-lib/picks.ts` 的 `Pick`）。
- */
 function Chosen({
 	chosen,
 	onList,
 	onRemove,
 }: {
 	chosen: Pick[];
-	/** 此刻名单上有哪些人；不在里面的已选人标「不在名单上」。 */
 	onList: ReadonlySet<string>;
 	onRemove: (personId: string) => void;
 }) {
@@ -182,7 +169,6 @@ function ExportDialog({
 	picked: Pick[];
 	names: string[];
 	total: number;
-	/** 这次查询能显示的人有几个（`reachOf`）。 */
 	reach: number;
 	onAll: () => void;
 	loading: boolean;
@@ -197,7 +183,7 @@ function ExportDialog({
 	async function exportList() {
 		setExporting(true);
 		try {
-			// 先记进操作记录，记下了才生成文件。
+			// 先写审计日志再生成文件，审计失败则中止导出
 			await logExport({
 				data: picked.map(({ personId, accessKey }) => ({
 					personId,
@@ -243,7 +229,7 @@ function ExportDialog({
 								{col}
 							</Tag>
 						))}
-						{/* 两条主张可以同名，key 用位置 */}
+						{/* 主张允许同名，key 使用位置索引 */}
 						{on && names.map((name, i) => <Tag key={String(i)}>{name}</Tag>)}
 					</div>
 					<Form>

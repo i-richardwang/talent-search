@@ -1,8 +1,6 @@
 import type { ComponentProps } from "react";
 import { cn } from "#/lib/utils";
 
-/* 一个按钮，放进气泡卡片或下拉菜单的触发器，点开看每一项。 */
-
 const RING = { size: 16, stroke: 3 } as const;
 const RADIUS = (RING.size - RING.stroke) / 2;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;

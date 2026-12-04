@@ -1,14 +1,3 @@
-/**
- * 查询条件里 SQL 的执行隔离，两层：
- *
- * - **解析层**（`compileWhere`）：用 Postgres 自己的解析器（libpg-query）把 `where` 读成语法树，
- *   必须是单个布尔表达式；只能引用数据目录（`search/catalog.ts`）里的关系和这一种条件允许的别名；
- *   节点、函数、类型都按白名单；`:name` 换成绑定参数。执行的是按词法单元重新拼出的文本
- *   （去掉注释、括号配平），不是模型的原文。同一棵语法树也交给搜索条件的详情（`whereTree`）。
- * - **数据库层**（`restricted`）：在保存点里切到只读角色 `talent_query`，它只有目录视图的
- *   SELECT；同时只读、限时、限内存，`search_path` 先临时关系后目录。回滚到保存点后一切
- *   设置还原，调用方接着用应用角色读名单要显示的东西。
- */
 import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { loadModule, parseSync, type ScanToken, scanSync } from "libpg-query";
@@ -18,17 +7,11 @@ import type { DbExecutor } from "#/db/snapshot";
 import { CATALOG, type CatalogRelation, HIT } from "#/search/catalog";
 import { WHERE_MAX } from "#/search/query";
 
-/** 只读角色的名字。它只有目录视图的 SELECT，由 `ensureQueryRole` 建好并授权。 */
 const QUERY_ROLE = "talent_query";
-
-/** 一个参数值最长几个字。 */
 const PARAM_TEXT_MAX = 200;
-
-/** 一条语句最多跑多久、用多少内存。 */
 const STATEMENT_TIMEOUT = "20s";
 const WORK_MEM = "64MB";
 
-/** 条件的两种 FROM：经历的段 `e`（写了 `seek` 时还有命中 `h`），或人 `p`。 */
 type WhereScope = { from: "experience"; seeks: boolean } | { from: "person" };
 
 type ParamValue = string | number;
@@ -104,7 +87,7 @@ const OPERATORS = new Set([
 	"<@",
 ]);
 
-/** 函数白名单：日期、聚合、字符串、数值和数组的常用函数。`pg_catalog.` 前缀是语法糖展开出来的。 */
+/** 部分 SQL 语法糖会被 libpg-query 展开为 pg_catalog.* 函数调用。 */
 const FUNCTIONS = new Set([
 	"date_trunc",
 	"date_part",
@@ -185,10 +168,6 @@ const SQL_VALUE_FUNCTIONS = new Set([
 
 type AnyNode = Record<string, unknown>;
 
-/**
- * 一个别名指向的关系：目录里的关系（核对列），或者这里不能用、要告诉模型为什么的别名。
- * FROM 里只有目录里的关系，所以每个别名的列都核对得了。
- */
 type Bound = CatalogRelation | { unavailable: string };
 type Scope = Map<string, Bound>;
 
@@ -206,7 +185,6 @@ function names(list: unknown): string[] {
 	});
 }
 
-/** 单个节点：`{ 类型: 内容 }`。 */
 function unwrap(node: unknown): [string, AnyNode] {
 	if (!node || typeof node !== "object") reject("语法树里有读不懂的部分");
 	const entries = Object.entries(node as AnyNode);
@@ -219,25 +197,19 @@ function walkAll(list: unknown, scopes: Scope[]) {
 	for (const item of Array.isArray(list) ? list : []) walk(item, scopes);
 }
 
-/** 人员编号列：只作关联键。 */
 const KEY_COLUMN = "person_id";
 
 function isColumn(node: unknown) {
 	return Boolean(node && typeof node === "object" && "ColumnRef" in node);
 }
 
-/** 一个人员编号列的引用，比如 `p.person_id`。 */
 function isKey(node: unknown) {
 	if (!isColumn(node)) return false;
 	const fields = (node as { ColumnRef: AnyNode }).ColumnRef.fields;
 	return names(fields).at(-1) === KEY_COLUMN;
 }
 
-/**
- * `key` 为真时这里可以出现人员编号列：和另一列人员编号比相等、在聚合 count 里、在 group by 里。别处
- * 不行——人员编号和常量比、和别的列比、转成别的类型、写进子查询的输出，都能把一次计数缩到一个人
- * 身上。
- */
+/** `key=true` 时允许引用 `person_id`（仅限等值关联、count 或 group by），防止通过常量比较或投影探测特定人员。 */
 function walk(node: unknown, scopes: Scope[], key = false): void {
 	if (node === undefined || node === null) return;
 	const [type, body] = unwrap(node);
@@ -313,7 +285,6 @@ function walk(node: unknown, scopes: Scope[], key = false): void {
 			walkAll(body.elements, scopes);
 			return;
 		default:
-			// BoolExpr、NullTest、BooleanTest、CoalesceExpr、MinMaxExpr
 			walk(body.arg, scopes);
 			walkAll(body.args, scopes);
 			return;
@@ -345,7 +316,7 @@ function func(body: AnyNode, scopes: Scope[]) {
 		reject(`不允许的函数：${parts.join(".")}`);
 	if (body.over) reject("不允许窗口函数");
 	if (body.func_variadic) reject("不允许 VARIADIC");
-	// 数一数有几个人不会把谁认出来
+	// count(person_id) 仅输出人数，不暴露个体身份
 	const counting = last === "count";
 	for (const arg of Array.isArray(body.args) ? body.args : [])
 		walk(arg, scopes, counting && isColumn(arg));
@@ -354,11 +325,7 @@ function func(body: AnyNode, scopes: Scope[]) {
 		walk((unwrap(sort)[1] as AnyNode).node, scopes);
 }
 
-/**
- * 列引用必须能确定指向哪一个关系：带别名的按别名找；不带别名的只在最内层子查询里找，
- * 而且只能有一个关系有这一列。条件最外层不认不带别名的列：外壳在不同的地方把这条
- * 条件接到不同的关系上，不带别名的列在一处读的是段、在另一处可能读到人。
- */
+/** 校验列引用归属：顶层强制带别名，因外层查询模板会拼接多张表，未限定列名可能导致歧义或越界读取。 */
 function column(body: AnyNode, scopes: Scope[]) {
 	const fields = Array.isArray(body.fields) ? body.fields : [];
 	const star = fields.some((f) => unwrap(f)[0] === "A_Star");
@@ -399,7 +366,6 @@ function isStar(node: unknown) {
 	);
 }
 
-/** 条件的最外层只有一个作用域：外壳给的那几个别名。 */
 const BASE_SCOPES = 1;
 
 const SELECT_FIELDS = new Set([
@@ -427,7 +393,7 @@ function select(body: AnyNode, outer: Scope[]) {
 	for (const target of Array.isArray(body.targetList) ? body.targetList : []) {
 		const [kind, t] = unwrap(target);
 		if (kind !== "ResTarget") reject("子查询的输出写法不对");
-		// select r.* / select * 只是在问有没有，不读哪一列
+		// 允许子查询中的 SELECT * / r.*（仅用于 EXISTS 存在性检查）
 		if (!isStar(t.val)) walk(t.val, scopes);
 	}
 	walk(body.whereClause, scopes);
@@ -446,11 +412,7 @@ function select(body: AnyNode, outer: Scope[]) {
 	);
 }
 
-/**
- * FROM 里只有目录里的关系和它们之间的连接。别名只换关系名：列名始终是目录里的那一套，
- * 白名单按列名认列（人员编号是关联键、学校是取值列）。别名带列名表会按位置给列改名，把人员编号
- * 叫成学校就能拿它和参数比；连接带别名也能这样改名。
- */
+/** 仅允许目录关系及其连接，并禁止带列别名表与连接别名，防止通过重命名列绕过 person_id 列名检查。 */
 function fromItem(node: unknown, scope: Scope, scopes: Scope[]) {
 	const [type, body] = unwrap(node);
 	if (type === "RangeVar") {
@@ -488,12 +450,8 @@ function fromItem(node: unknown, scope: Scope, scopes: Scope[]) {
 
 let loaded: Promise<void> | null = null;
 
-/** 一个 `:name` 参数，或一段原样的 SQL 词法单元。 */
 type Piece = { text: string } | { param: string };
 
-/**
- * 不可信的 `where` 和参数 → 可以拼进外壳语句的 SQL 片段，或一句告诉模型哪里不对的话。
- */
 export async function compileWhere(
 	where: string,
 	params: Readonly<Record<string, ParamValue>>,
@@ -510,7 +468,6 @@ export async function compileWhere(
 	}
 }
 
-/** 写法不对时告诉模型的那句话；不是写法问题的异常为 null，由调用方照常抛出。 */
 function problemOf(error: unknown): string | null {
 	if (error instanceof Rejected) return error.message;
 	if (error instanceof Error && error.name === "SqlError")
@@ -518,13 +475,8 @@ function problemOf(error: unknown): string | null {
 	return null;
 }
 
-/** 一份 `where` 拆成的语法树：顶层的布尔表达式，和 `$n` 依次对应的参数名。 */
 type WhereTree = { clause: unknown; order: string[] };
 
-/**
- * 按词法单元重拼 `where`、换掉参数、解析成语法树。只核对写法（分号、括号、参数、单个表达式），
- * 关系、列和函数的白名单在 `walk` 里。
- */
 function parseWhere(
 	where: string,
 	params: Readonly<Record<string, ParamValue>>,
@@ -596,10 +548,6 @@ function parseWhere(
 	return { clause: body.whereClause, order, pieces };
 }
 
-/**
- * 读出一份 `where` 的语法树，给条件的说明用（`server/explain.ts`）。进了记录的条件都核对
- * 过；写法不对时为 null。
- */
 export async function whereTree(
 	where: string,
 	params: Readonly<Record<string, ParamValue>>,
@@ -652,11 +600,7 @@ function build(
 
 let provisioned: Promise<void> | null = null;
 
-/**
- * 只读角色和它的授权：没有就建，目录里的视图都给 SELECT，目录 schema 给 USAGE，应用角色
- * 要能切过去。每个进程第一次执行前做一次，部署不另设一步；之后重建的视图靠默认授权。
- * 几个进程同时做时用 advisory lock 排队。
- */
+/** 事务级 advisory lock 避免多进程并发创建只读角色 talent_query 时冲突。 */
 async function ensureQueryRole(): Promise<void> {
 	const schema = catalogSchema();
 	const client = await pool.connect();
@@ -674,7 +618,7 @@ async function ensureQueryRole(): Promise<void> {
 		await client.query(
 			`grant select on all tables in schema ${schema} to ${QUERY_ROLE}`,
 		);
-		// 之后重建的视图（`db:push`）也带上授权，不必等进程重启
+		// 通过默认权限覆盖后续 db:push 重建的视图，无需重启进程
 		await client.query(
 			`alter default privileges in schema ${schema} grant select on tables to ${QUERY_ROLE}`,
 		);
@@ -692,7 +636,6 @@ async function ensureQueryRole(): Promise<void> {
 	}
 }
 
-/** 每个进程第一次用到只读角色时建好、授权；失败了下次再试。 */
 function provision(): Promise<void> {
 	provisioned ??= ensureQueryRole().catch((error) => {
 		provisioned = null;
@@ -701,10 +644,7 @@ function provision(): Promise<void> {
 	return provisioned;
 }
 
-/**
- * 在当前事务的一个保存点里以只读角色跑 `run`，跑完（成功或失败）回滚到保存点：角色、
- * 只读、超时和 `search_path` 都还原，事务可以接着用。临时表 `hit` 要在进来之前建好、授权。
- */
+/** 结束后回滚 savepoint 以还原只读角色、超时与 search_path，不影响外层事务。 */
 export async function restricted<T>(
 	store: DbExecutor,
 	run: () => Promise<T>,
@@ -727,17 +667,12 @@ export async function restricted<T>(
 	}
 }
 
-/** 允许只读角色读这张临时表。表由应用角色在同一个事务里建。 */
 export async function shareTemp(store: DbExecutor, table: string) {
 	await provision();
 	await store.execute(sql.raw(`grant select on ${table} to ${QUERY_ROLE}`));
 }
 
-/**
- * 执行出错时回给模型的那句话：SQLSTATE 加 Postgres 的一句错误，不带计划、不带行。
- * 数据异常（22 类，比如类型转换失败）的原话会带出某一行的取值，只给类别。
- * 不是数据库错误的返回 null，由调用方当故障处理。
- */
+/** 屏蔽 Postgres 22 类数据异常原文以防泄漏行数据；非数据库错误返回 null。 */
 export function sandboxProblem(error: unknown): string | null {
 	const cause = (error as { cause?: unknown }).cause ?? error;
 	const pg = cause as { code?: unknown; message?: unknown };

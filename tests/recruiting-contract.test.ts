@@ -429,7 +429,6 @@ describe("外部招聘批量导入契约校验", () => {
 			工程能力: "优秀",
 		});
 
-		// 仅有空评语空分数的轮次时也自动标记 evaluation_missing = true
 		const blankRoundBatch = recruitingBatch(
 			{
 				source: "ats",
@@ -452,7 +451,6 @@ describe("外部招聘批量导入契约校验", () => {
 		assert.equal(blankRoundBatch.interviews[0]?.evaluation_missing, true);
 		assert.equal(blankRoundBatch.interviewRounds[0]?.dimension_scores, null);
 
-		// 孤立 candidate_id / process_id、重复 process_id / (process_id, round_no)
 		assert.throws(
 			() =>
 				recruitingBatch(

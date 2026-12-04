@@ -1,12 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 一个对象的几条属性，标签一栏、内容一栏。`middle` 是详情里的主属性，`small` 是一块里的
- * 附属属性（一段经历下的技能、职责）。标签栏缺省按最长的标签定宽；几块属性上下排时给同一个
- * `labelWidth`（px），内容栏才对得齐。
- */
-
 export type DescriptionsSize = "small" | "middle";
 
 export function Descriptions({

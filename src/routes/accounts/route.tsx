@@ -15,11 +15,6 @@ import {
 } from "../-components/admin-page";
 import { type AccountActions, AccountsPage } from "./-components/accounts-page";
 
-/**
- * 账号页：全部账号，管理员在这里建账号（连同数据范围）、重置密码、修改权限与范围、设为或取消
- * 管理员、停用和恢复，自己的账号除外。只有管理员能进，服务端同样只对管理员开放
- * （`server/accounts.ts`）。找词和翻页在服务端做，词和页码写进地址。
- */
 export const Route = createFileRoute("/accounts")({
 	beforeLoad: ({ context }) => {
 		if (!context.user?.admin) throw redirect({ to: "/" });

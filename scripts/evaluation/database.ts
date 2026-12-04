@@ -1,4 +1,3 @@
-/** 测试和模型验收各自使用独立的空语料库，表与视图取自应用 schema。 */
 import type { SQL } from "drizzle-orm";
 import {
 	getTableConfig,
@@ -63,7 +62,7 @@ import {
 } from "#/db/schema";
 import { catalogOf, tempSchema } from "./schema-name";
 
-/** Postgres 把更长的名字静默截短；截短后和 schema 里的名字对不上，db:push 每次都会删了重建。 */
+/** PostgreSQL 标识符上限为 63 字节，超长会被静默截断，导致 db:push 每次误判变更并重建对象。 */
 const NAME_MAX_BYTES = 63;
 
 function ddl(schema: string, table: PgTable) {
@@ -90,7 +89,7 @@ function ddl(schema: string, table: PgTable) {
 	const cols = columns.map((c) => {
 		const parts = [`"${c.name}"`, c.getSQLType()];
 		if (c.primary) parts.push("primary key");
-		// 约束名照 drizzle 的默认（`<表>_<列>_unique`），测试才能按名字识别它
+		// 沿用 Drizzle 默认唯一约束命名（<表>_<列>_unique），便于测试按名校验
 		if (c.isUnique)
 			parts.push(
 				`constraint "${c.uniqueName ?? `${name}_${c.name}_unique`}" unique`,
@@ -101,7 +100,6 @@ function ddl(schema: string, table: PgTable) {
 				`generated ${c.generatedIdentity.type === "always" ? "always" : "by default"} as identity`,
 			);
 		if (c.generated) {
-			// 库自己算的列（experience.content_key）。表达式是 SQL 或字符串，照 drizzle 的形态取
 			const as =
 				typeof c.generated.as === "function"
 					? c.generated.as()
@@ -111,7 +109,6 @@ function ddl(schema: string, table: PgTable) {
 			parts.push(`generated always as (${expression}) stored`);
 		}
 		if (c.default !== undefined) {
-			// 三种形态：字符串字面量、SQL 表达式（defaultNow）、jsonb 的对象默认值
 			const d =
 				typeof c.default === "string"
 					? `'${c.default}'`
@@ -134,7 +131,6 @@ function ddl(schema: string, table: PgTable) {
 		const cols = pk.columns.map((c) => `"${c.name}"`).join(", ");
 		constraints.push(`primary key (${cols})`);
 	}
-	// 表级 unique（列上那些由 `c.isUnique` 建）
 	for (const u of uniqueConstraints) {
 		const cols = u.columns.map((c) => `"${c.name}"`).join(", ");
 		constraints.push(`constraint "${u.name}" unique (${cols})`);
@@ -230,7 +226,7 @@ export async function isolatedDatabase(base: string) {
 		])
 			await connection.query(ddl(schema, t));
 		const dialect = new PgDialect();
-		// 先建公共视图，读取策略和目录随后使用它们。
+		// 先建公共视图，供后续 RLS 策略与目录视图引用
 		for (const view of [
 			scopeMember,
 			visibleEmployment,
@@ -245,8 +241,7 @@ export async function isolatedDatabase(base: string) {
 				`create view ${schema}."${name}" as ${dialect.sqlToQuery(query).sql}`,
 			);
 		}
-		// 读取策略照 db:push 的样子建，不带条件：条件由 `db/snapshot.ts` 在第一次读之前写上，
-		// 和生产走同一条路
+		// 与 db:push 保持一致，先建空条件 RLS 策略，实际策略表达式由 db/snapshot.ts 首次读取时补齐
 		for (const t of SCOPED_TABLES) {
 			const { name, policies } = getTableConfig(t);
 			await connection.query(
@@ -264,7 +259,6 @@ export async function isolatedDatabase(base: string) {
 				`create view ${catalog}."${name}" as ${dialect.sqlToQuery(query).sql}`,
 			);
 		}
-		// 现在用着的词不在数据目录里，和表建在同一个 schema
 		const inUse = getViewConfig(termInUse);
 		if (!inUse.query) throw new Error(`视图 ${inUse.name} 没有定义`);
 		const invoker = inUse.with?.securityInvoker
@@ -294,7 +288,7 @@ export async function isolatedDatabase(base: string) {
 	};
 }
 
-/** CLI 在设置独立连接之后才加载应用的数据库单例。 */
+/** 须在覆写连接环境变量后再动态加载应用数据库单例，确保连接指向临时 schema。 */
 export async function withEvaluation<T>(
 	work: (corpus: typeof import("./corpus")) => Promise<T>,
 ) {

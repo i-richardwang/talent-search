@@ -1,25 +1,13 @@
-/**
- * 一条「做过什么」（`query.ts` 的 `Seek`）的正则落到说法上：在全部说法的文字上按字面捞，不分
- * 大小写。词表里同一项的几种写法是同一件事，捞到其中一种，整项的写法都算捞到。更宽、更细的词
- * 不跟着带：细的算不算，由它自己被没被捞到决定。
- *
- * 捞到只说明字面对得上。写了判据的条件，哪一段经历真的算，照判据读过那一段之后定
- * （`server/judged.ts`），在物化命中时接上（`execute.ts`）。
- */
-
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 
 import type { DbExecutor } from "#/db/snapshot";
 import type { Seek } from "./query";
 
-/** 一条「做过什么」捞到的说法，或者它为什么找不了。 */
 export type MatchedPhrases = { phraseIds: number[] } | { problem: string };
 
-/** 一条带正则的语句最多跑多久。正则是模型或请求写的，写得再怪也不能拖住连接。 */
 const MATCH_TIMEOUT = "10s";
 
-/** 数据库对一条正则的意见：写不对，或者跑得太久；别的错误为 null。 */
 function regexProblem(error: unknown): string | null {
 	const cause = (error as { cause?: unknown }).cause ?? error;
 	const pg = cause as { code?: unknown; message?: unknown };
@@ -29,10 +17,7 @@ function regexProblem(error: unknown): string | null {
 	return null;
 }
 
-/**
- * 在快照里跑一条带正则的语句，限时。语句在自己的保存点里：正则写不对或跑得太久时给出原因，
- * 不中止取数的事务。
- */
+/** 用 savepoint 隔离 statement_timeout 与正则错误，finally 回滚以还原超时设置且不中断外层事务。 */
 export async function matching<T>(
 	store: DbExecutor,
 	run: () => Promise<T>,
@@ -79,7 +64,7 @@ async function matchPhrases(
 		: { phraseIds: result.value.rows.map((row) => row.id) };
 }
 
-/** 同一快照内检验正则并取每条经历条件的候选说法。空语料也能报告无效正则。 */
+/** 先对空串执行正则校验，确保空语料下也能发现无效正则。 */
 export async function matchedPhrasesIn(
 	store: DbExecutor,
 	seeks: readonly Seek[],

@@ -40,11 +40,6 @@ export const ownerMutation = z.discriminatedUnion("action", [
 ]);
 export type OwnerMutation = z.infer<typeof ownerMutation>;
 
-/**
- * 当前账号对一个人的跟进人能做什么，详情和名单的一格共用，服务端 `changePersonOwner` 是最后一道。
- * `claim` 是把跟进人换成自己：没人跟进时认领，别人在跟进时接手，别人在保护期内（管理员除外）要确认。
- * 当前跟进人和管理员可以转交、放弃。只有外部候选人有跟进人，只有能维护人才池的账号能动它。
- */
 export function ownerActions(
 	person: {
 		external: boolean;
@@ -68,7 +63,6 @@ export function ownerActions(
 	};
 }
 
-/** 登记联系时接管他人负责的候选人：保护期外直接接管，保护期内须确认已与原跟进人沟通。 */
 export const touchTakeover = z.enum(["direct", "confirm"]);
 export type TouchTakeover = z.infer<typeof touchTakeover>;
 

@@ -1,9 +1,3 @@
-/**
- * 公开 CSV 适配器只解析格式，不替数据源编造契约字段。
- *
- * 测的是 `extract()` 这一整条路：CSV 表达不了的东西（BOM、可省的列、布尔字面量）
- * 由适配器转换，重复表头由适配器拒绝，必需列由契约核验。
- */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

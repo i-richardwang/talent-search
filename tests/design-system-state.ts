@@ -1,4 +1,3 @@
-/** 设计系统测试用的预览状态：给一页，其余取外壳打开这一页时的初值。 */
 import type { PreviewPageId } from "../scripts/design-system/shared/catalog";
 import {
 	INITIAL_PREVIEW,

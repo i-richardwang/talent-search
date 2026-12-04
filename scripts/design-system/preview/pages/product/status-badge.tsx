@@ -24,7 +24,6 @@ import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
 import { TASK_LANES } from "../../samples/admin";
 
-/** 五种状态各是什么意思；字取任务台的说法（`RUN_STATUS`），待处理是数据页的。 */
 const TONES: [tone: StatusTone, meaning: string][] = [
 	["success", "运行完成"],
 	["running", "此刻有任务拿着锁在跑"],
@@ -108,7 +107,6 @@ function Tones() {
 	);
 }
 
-/** 任务页上的一栏：产品的任务卡片，数据用样例的运行记录。 */
 function Lane({ kind }: { kind: TaskLane["kind"] }) {
 	const lane = TASK_LANES.find((item) => item.kind === kind);
 	if (!lane) return null;
@@ -140,7 +138,6 @@ function Usage() {
 	);
 }
 
-/** 运行状态：表格里的点加字，运行记录里的圈形图标。 */
 export function StatusBadgePage() {
 	return (
 		<DocPage

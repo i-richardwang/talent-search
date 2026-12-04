@@ -4,7 +4,6 @@ import type { ResultPerson } from "#/search/result";
 import { recordPeople } from "./audit";
 import { canExport } from "./data";
 
-/** 每份工作簿在交付前按当前资料权限复核全部人选，并记成一次导出。 */
 export async function recordExport(
 	user: string,
 	rows: readonly Pick<ResultPerson, "personId" | "accessKey">[],

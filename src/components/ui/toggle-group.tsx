@@ -13,7 +13,6 @@ type ToggleGroupOption<Value extends string = string> = {
 	title?: string;
 };
 
-/** 同一份数据换一种看法（表格与看板、列表与层级树）：描边的一组，一次选一个。 */
 export function ToggleGroup<Value extends string = string>({
 	"aria-label": ariaLabel,
 	onChange,

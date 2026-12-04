@@ -1,8 +1,3 @@
-/**
- * 数据范围：一个账号看得到的人，是此刻所在部门落在它某个组织下的人。名单、试跑、人数、候选词、
- * 标签、详情、数据页、导出、查询理解的工具和读经历，每一处都只有范围里的人；范围外的人和不存在
- * 的人一样。没有声明替谁读的读取一个人都读不到。人和账号都是合成的。
- */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import type { Query, QueryCondition } from "#/search/query";
@@ -28,7 +23,6 @@ const { sql } = await import("drizzle-orm");
 const RIDE = `${ORG}>出行事业部`;
 let ride: string;
 let none: string;
-/** 出行那个账号的一次找人任务 */
 let chain: string;
 
 before(async () => {

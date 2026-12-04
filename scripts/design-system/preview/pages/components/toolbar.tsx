@@ -7,7 +7,6 @@ import { Toolbar, ToolbarButton } from "#/components/ui/toolbar";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 合成的候选人，勾选示例用。 */
 const CANDIDATES = [
 	{ id: "Talent 0101", summary: "推荐系统 · 累计 6 年" },
 	{ id: "Talent 0214", summary: "搜索排序 · 累计 4 年" },

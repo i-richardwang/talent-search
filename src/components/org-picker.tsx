@@ -9,10 +9,8 @@ import { Skeleton } from "#/components/ui/skeleton";
 import { Tree, type TreeDataNode } from "#/components/ui/tree";
 import { ORG_SEPARATOR, type OrgNode, orgLabel, within } from "#/lib/org";
 
-/** 找组织时最多列几个；再多就该多写几个字。 */
 const FOUND_MAX = 50;
 
-/** 选了哪些组织；改了交回整份。 */
 type Choice = {
 	value: readonly string[];
 	onChange: (orgs: string[]) => void;
@@ -24,11 +22,6 @@ type DirectoryResult =
 	| { tree: OrgNode[]; error?: never }
 	| { tree: null; error: string };
 
-/**
- * 给 `OrgPicker` 取组织树：`picker` 是交给它的 `tree`、`error` 和 `onRetry`。`eager` 为假时等
- * `request()` 才取，用在要先选「组织共享」才用得上组织的表单。重取或卸载之后，在途的那一次
- * 回来也不用。
- */
 export function useOrganizationDirectory(
 	load: () => Promise<OrgNode[]>,
 	eager = true,
@@ -71,12 +64,6 @@ export function useOrganizationDirectory(
 	};
 }
 
-/**
- * 组织树选择器。多选用于账号的数据范围，勾上一个组织就连同它下面的各级（下面的各级跟着
- * 勾上、不能单独取消）；`single` 时点一行选中一个部门。上面的框按名字找，找到的平铺、
- * 写完整路径；`tree` 为 null 且无 `error` 时画骨架占位，`error` 存在时给出失败原因与重试入口。
- * 底下一行写选了哪些组织：收起的分支里勾上的也看得到。
- */
 export function OrgPicker({
 	tree,
 	value,
@@ -159,10 +146,6 @@ const parentOf = (path: string) =>
 		? path.slice(0, path.lastIndexOf(ORG_SEPARATOR))
 		: null;
 
-/**
- * 没在找的时候按树排、默认展开最上一级；在找的时候平铺找到的组织，写完整路径。
- * 多选时被勾上的上级盖住的各级画成勾上、不能单独取消。
- */
 function OrgTree({
 	tree,
 	needle,
@@ -202,7 +185,7 @@ function OrgTree({
 			...nodeOf(n, n.name),
 			children: children.get(n.path),
 		});
-		// 先序排的树倒着走，下级总在上级之前建好。
+		// 输入节点按先序排列，逆序遍历可保证子节点先于父节点构建。
 		const built = new Map<string, TreeDataNode>();
 		for (const n of [...tree].reverse()) {
 			const node = build(n);

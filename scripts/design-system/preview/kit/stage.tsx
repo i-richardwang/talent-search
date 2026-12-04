@@ -2,14 +2,6 @@ import type { ReactNode } from "react";
 import { Block } from "#/components/ui/block";
 import { cn } from "#/lib/utils";
 
-/*
- * 分节里放组件的几块：展示台与两列的示例格。
- */
-
-/**
- * 展示台：一块描边的面，里面的东西居中排开。给了 `footer` 就在底下接一条读数，
- * 两块是同一个对象，读数条和台面连在一起。
- */
 export function Stage({
 	children,
 	className,
@@ -38,7 +30,6 @@ export function Stage({
 	);
 }
 
-/** 一格示例：两列排开的使用场景用它。 */
 export function Example({
 	children,
 	description,

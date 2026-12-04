@@ -8,15 +8,8 @@ import type { TaskLane, TaskRunView } from "#/server/tasks";
 import type { TermDetail, TermEntry } from "#/server/terms";
 import { EXPERIENCES, PEOPLE } from "./people";
 
-/*
- * 管理页：任务台的运行记录、数据页与「标签」页的表、审计页的操作记录、账号页的账号。
- * 人名、工号、公司、部门、学校全是编的，和人才库无关；类型都从产品代码导入。
- */
-
-/** 样例里的「现在」：9 月 26 日上午九点，最新那次同步是一小时前。 */
 const NOW = Date.parse("2026-09-26T09:00:00");
 
-/** 一次运行：开始时刻写成 `MM-DD HH:MM`，用时是秒。 */
 function run(
 	id: number,
 	kind: TaskRunView["kind"],
@@ -42,7 +35,6 @@ function run(
 	};
 }
 
-/** 一栏：看的是第一页，最新的一次在最前面，也就是组头说的那一次。 */
 function lane(
 	kind: TaskLane["kind"],
 	rows: TaskRunView[],
@@ -57,7 +49,6 @@ function lane(
 	};
 }
 
-/** 同步每天早上八点跑一次：从 9 月 26 日往前数 `days` 天那一次。 */
 const dailySync = (days: number) =>
 	run(
 		31 - days * 3,
@@ -67,7 +58,6 @@ const dailySync = (days: number) =>
 		"done",
 	);
 
-/** 任务台的三栏：同步刚跑完（记录比一页多，有翻页）、解析正在跑、整理上一次失败。 */
 export const TASK_LANES: TaskLane[] = [
 	lane("sync", [
 		run(31, "sync", "09-26 08:00", 42, "done"),
@@ -81,7 +71,6 @@ export const TASK_LANES: TaskLane[] = [
 			run(32, "derive", "09-26 08:01", null, "running"),
 			run(29, "derive", "09-25 08:01", 611, "done"),
 		],
-		// 正在跑，还差两段
 		{ done: EXPERIENCES.length - 2, staging: false, total: EXPERIENCES.length },
 	),
 	lane("review", [
@@ -97,7 +86,6 @@ export const TASK_LANES: TaskLane[] = [
 	]),
 ];
 
-/** 只在数据页那张表里出现的人轮着用的部门和职位。 */
 const ROSTER_JOBS: [dept: string, title: string][] = [
 	["推荐算法部", "算法工程师"],
 	["数据平台部", "数据开发工程师"],
@@ -106,10 +94,6 @@ const ROSTER_JOBS: [dept: string, title: string][] = [
 	["商业化部", "销售经理"],
 ];
 
-/**
- * 数据页那张表的全部行，按工号排：六位候选人，后面补上只在表里出现的人，
- * 一共比一页多十个，表脚的翻页才出现。
- */
 export const PEOPLE_ROWS: PersonRow[] = [
 	...PEOPLE.map((e) => ({
 		curDept: e.curDept,
@@ -143,10 +127,6 @@ export const PEOPLE_ROWS: PersonRow[] = [
 	}),
 ];
 
-/**
- * 「标签」页那张表，按人数从多到少排：「推荐系统」一支和它上下的词。
- * 点开的那个词（`SKILL_DETAIL`）从这里取。
- */
 export const SKILL_ROWS: TermEntry[] = [
 	{
 		canonical: "机器学习",
@@ -199,7 +179,6 @@ export const SKILL_ROWS: TermEntry[] = [
 	},
 ];
 
-/** 「标签」页上「不是能力」那张表：判定方认定说的不是一项能力的词。 */
 export const EXCLUDED_ROWS: TermEntry[] = ["周报", "策略会", "沟通协调"].map(
 	(canonical, index) => ({
 		aliases: [],
@@ -211,16 +190,13 @@ export const EXCLUDED_ROWS: TermEntry[] = ["周报", "策略会", "沟通协调"
 	}),
 );
 
-/** 「标签」页上点开的一个词：「推荐系统」。关系与人数从词表的行里取。 */
 export const SKILL_DETAIL: TermDetail = detailOf(SKILL_ROWS, "推荐系统");
 
-/** 「标签」页上备了详情的词：「推荐系统」，和判成不是能力的「周报」。 */
 export const TERM_DETAILS: TermDetail[] = [
 	SKILL_DETAIL,
 	{ ...detailOf(EXCLUDED_ROWS, "周报"), excluded: true },
 ];
 
-/** 词表里一个词点开后的样子：它那一行，加上往上一层与往下一层的词。 */
 function detailOf(rows: TermEntry[], canonical: string): TermDetail {
 	const row = rows.find((entry) => entry.canonical === canonical);
 	if (!row) throw new Error(`词表里没有 ${canonical}`);
@@ -240,7 +216,6 @@ function detailOf(rows: TermEntry[], canonical: string): TermDetail {
 	};
 }
 
-/** 审计页的一行：`minute` 是 9 月 26 日上午八点几分。 */
 function audited(
 	id: number,
 	minute: number,
@@ -277,7 +252,6 @@ const HR = { name: "招聘同事", username: "hr_user" };
 const ADMIN = { name: "管理员", username: "admin" };
 const LEFT = { name: "离职同事", username: "former_user" };
 
-/** 账号页与人才池选部门时的组织树：含足够多的一级部门与深层路径，足以触发封顶滚动与截断。 */
 export const ORG_TREE: OrgNode[] = orgTree([
 	"示例科技>技术中心>平台技术部",
 	"示例科技>技术中心>推荐算法部",
@@ -298,9 +272,6 @@ export const ORG_TREE: OrgNode[] = orgTree([
 	"示例科技>职能中心>人力资源部",
 ]);
 
-/**
- * 账号页的账号：一个管理员，一个在用的普通账号，一个停用了的。
- */
 export const ACCOUNT_ROWS: AccountRow[] = [
 	{
 		...ADMIN,
@@ -328,10 +299,6 @@ export const ACCOUNT_ROWS: AccountRow[] = [
 	},
 ];
 
-/**
- * 审计页的操作记录，新的在前：管理员建了招聘同事的账号、停用了离职同事；招聘同事搜了一次，
- * 看了名单上的两个人，导出了三个人。
- */
 export const AUDIT_ROWS = [
 	audited(
 		7,

@@ -32,7 +32,6 @@ import { RUN_STATUS, runSummary, runTook, TASK_NAME } from "../-lib/labels";
 const agoOf = (run: TaskRunView) =>
 	ago({ ageSeconds: run.ageSeconds, at: run.startedAt });
 
-/** 翻到第 `page` 页的地址：只改这一类任务的页码，其余几类的页码不动。 */
 function at(kind: TaskKind, page: number) {
 	return (previous: TaskPages): TaskPages => ({
 		...previous,
@@ -40,7 +39,6 @@ function at(kind: TaskKind, page: number) {
 	});
 }
 
-/** 最近一次怎么样，写在标题下。 */
 function Latest({ latest }: { latest: TaskRunView }) {
 	const status = RUN_STATUS[latest.outcome];
 	return (
@@ -51,11 +49,6 @@ function Latest({ latest }: { latest: TaskRunView }) {
 	);
 }
 
-/**
- * 一类任务：立即运行和按次的运行记录。最近一次就是运行记录第一页的第一行；翻到后面几页时
- * 它不在眼前，才在标题下写一遍。解析那张在还有段没解析完时画进度。`onDone` 在请求运行之后调用，
- * 让页面重新取一次状态。
- */
 export function TaskCard({
 	lane,
 	busy,
@@ -155,11 +148,10 @@ export function TaskCard({
 	);
 }
 
-/** 几分之几写成百分数，向下取整：还差一条时不写成 100%。 */
+// 向下取整，避免未全部完成时提前显示 100%。
 const percentOf = (done: number, total: number) =>
 	Math.floor((done / total) * 100);
 
-/** 解析到哪了。标准更新期间说检索还在用上一版。 */
 function DeriveBar({ progress }: { progress: DeriveProgress }) {
 	const label = progress.staging
 		? "段已按新标准解析，解析完之前检索沿用上一版"
@@ -182,7 +174,6 @@ function DeriveBar({ progress }: { progress: DeriveProgress }) {
 	);
 }
 
-/** 按次列出的运行记录，最新的在最前。 */
 function RunHistory({ lane }: { lane: TaskLane }) {
 	const { kind, runs } = lane;
 	const panelId = useId();

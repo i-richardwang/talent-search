@@ -12,7 +12,6 @@ const CONTACTS = [
 	["email", "邮箱", "sm:col-span-2", "电子邮箱"],
 ] as const;
 
-/** 这个人是谁：姓名、最高学历、来源渠道和联系方式。 */
 export function ProfileFields({
 	form,
 	disabled,

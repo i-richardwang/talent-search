@@ -1,4 +1,3 @@
-/** 在已停写的数据库副本中升级保存的查询，保留条件编号、字面值、参数与原始排版。 */
 import { loadModule, scanSync } from "libpg-query";
 import type { PoolClient } from "pg";
 import { corpusTransaction } from "#/corpus/session";

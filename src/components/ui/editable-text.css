@@ -1,8 +1,3 @@
-/*
- * 一行的高度和字号取同档 Input 的令牌，字和铅笔之间隔 8px（lobe-ui 的 gap）。
- * 宽度铺满外层，外层要它随字收窄时自己给宽度。
- */
-
 .ui-editable-text {
 	display: flex;
 	gap: 8px;
@@ -54,7 +49,6 @@
 	gap: 2px;
 }
 
-/* 多行：字照原样换行，铅笔和按钮对齐第一行。 */
 .ui-editable-text-multiline {
 	align-items: flex-start;
 	height: auto;

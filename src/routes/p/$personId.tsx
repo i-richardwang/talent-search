@@ -43,10 +43,6 @@ function ProfileRoute() {
 	);
 }
 
-/**
- * 完整档案这一屏：页头是名字和编号，右边登记联系、加入清单；正文是宽版的同一份详情。
- * 从哪来的回哪去交给浏览器的后退，页头不另放一级「返回」。
- */
 export function PersonProfilePage({
 	data,
 	today,
