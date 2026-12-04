@@ -2,11 +2,11 @@
 
 所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。根据目标库当前结构按需执行对应章节。
 
-## 经历解析升级
+## 从 95937933 升级：独立抽取与对齐
 
-暂停应用、解析调度以及外部领题和提交，在停写备份副本执行下列事务。保留正式表中已生效的短语和推断序列。旧影子表里的未发布结果需要重新领题。旧 `derived_identity` 无法还原两个提示词哈希，所以存量哈希留空，后续可用 `--refresh-extract`、`--refresh-align` 分批补齐。有正式结果的段登记为当前语义版本 1，目录指纹以升级时的序列目录为准。
+暂停应用、解析调度以及外部领题和提交，在停写备份副本执行下列事务。保留正式表中已生效的短语和推断序列。旧影子表里的未发布结果需要重新领题。旧 `derived_identity` 无法还原两个提示词哈希，所以存量哈希留空，后续可用 `--refresh-extract`、`--refresh-align` 分批补齐。旧模型解析结果登记为语义版本 1，目录指纹以升级时的序列目录为准。旧无模型模式生成的原文索引仅登记短语内容哈希，两项版本保留为空。
 
-旧库只记录汇总失败标记。升级时，带原文回退说法且标记失败的外部段登记为抽取失败，其余标记失败的段登记为对齐失败。两项同时失败的旧记录会保留抽取失败标记，可在核对后按需刷新对齐。已有在途请求作废，精确匹配的 `completion_cache` 仍可复用。
+旧库只记录汇总失败标记。升级时，带原文回退短语且标记失败的外部段登记为抽取失败，其余标记失败的段登记为对齐失败。两项同时失败的旧记录会保留抽取失败标记，可在核对后按需刷新对齐。原有解析请求作废，新请求使用单独的布尔失败标记。精确匹配的 `completion_cache` 仍可复用。
 
 ```sql
 begin;
@@ -37,15 +37,21 @@ with catalog as (
   group by ep.experience_id
 )
 update public.experience e
-set extract_version = case when e.derived_identity is not null then 1 end,
-    align_version = case when e.derived_identity is not null then 1 end,
-    align_catalog_hash = case when e.derived_identity is not null then c.hash end,
-    extract_content_hash = p.content_hash,
+set extract_version = case when source.model_processed then 1 end,
+    align_version = case when source.model_processed then 1 end,
+    align_catalog_hash = case when source.model_processed then c.hash end,
+    extract_content_hash = case when e.derived_identity is not null
+      then coalesce(p.content_hash, md5('[]')) else p.content_hash end,
     extract_failed = e.unanswered and coalesce(p.uses_description, false),
     align_failed = e.unanswered and not coalesce(p.uses_description, false)
-from public.experience original cross join catalog c
-left join phrases p on p.experience_id = original.id
-where e.id = original.id;
+from (
+  -- 基线版本无模型模式的 derived_identity，由原短语组装指纹计算。
+  select id, derived_identity <> 'd2de53aae6808004a827648d37124e4e19b638b9d0173368695900827a1ab851'
+    as model_processed
+  from public.experience
+) source cross join catalog c
+left join phrases p on p.experience_id = source.id
+where e.id = source.id;
 
 update public.experience_verdict v
 set content = md5(jsonb_build_array(e.content_key,
@@ -54,6 +60,15 @@ from public.experience e
 where v.content = e.content_key || coalesce(e.derived_identity, '');
 
 delete from public.derive_request;
+drop index public.derive_request_pending;
+alter table public.derive_request
+  drop constraint derive_request_one_result,
+  drop column failed_version,
+  add column failed boolean not null default false,
+  add constraint derive_request_result_or_failure check (result is null or not failed);
+create index derive_request_pending on public.derive_request (standard, id)
+  where result is null and not failed;
+
 drop table if exists public.experience_phrase_next;
 drop table if exists public.experience_next;
 delete from public.phrase p where not exists (
@@ -64,11 +79,14 @@ alter table public.experience
   drop constraint if exists experience_unanswered_derived,
   drop column unanswered,
   drop column derived_identity,
-  add column unanswered boolean generated always as (extract_failed or align_failed) stored not null;
+  add constraint experience_derive_versions_positive check (
+    (extract_version is null or extract_version > 0)
+    and (align_version is null or align_version > 0)
+  );
 commit;
 ```
 
-将 `DATABASE_URL` 指向副本，执行 `bun run db:push` 并核对差异。本次沿用既有视图定义。切换前抽查短语证据、推断序列、已有判定和受限账号的可见范围，并确认解析进度中的待办仅包含原先无正式结果的经历。
+将 `DATABASE_URL` 指向副本，执行 `bun run db:push` 并核对差异。本次沿用既有视图定义。切换前抽查短语证据、推断序列、已有判定和受限账号的可见范围。启用模型时，确认待办包含原先没有模型结果的经历。无模型模式只统计缺少短语索引的经历，不会重新写入已登记的短语或推断序列。
 
 ## 从 b092baa 升级：招聘批次与经历类型
 

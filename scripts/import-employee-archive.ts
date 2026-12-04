@@ -23,6 +23,9 @@ async function columns(client: PoolClient, schema: string, table: string) {
 	return rows;
 }
 
+const ARCHIVE_TEXT_IDENTITY =
+	"d2de53aae6808004a827648d37124e4e19b638b9d0173368695900827a1ab851";
+
 const commonBefore = [
 	"auth_user",
 	"account_scope",
@@ -122,18 +125,24 @@ async function importEmployeeArchive(archive: string) {
 		const { catalogHash } = await deriveStandard(c);
 		await c.query(
 			`update experience e set
-				extract_version=case when source.derived_identity is not null then 1 end,
-				align_version=case when source.derived_identity is not null then 1 end,
-				align_catalog_hash=case when source.derived_identity is not null then $1 end,
+				extract_version=case when source.model_processed then 1 end,
+				align_version=case when source.model_processed then 1 end,
+				align_catalog_hash=case when source.model_processed then $1 end,
 				extract_failed=source.unanswered and source.uses_description,
 				align_failed=source.unanswered and not source.uses_description,
-				extract_content_hash=${phraseContentSql}
+				extract_content_hash=case when source.indexed then ${phraseContentSql} end
 			from (
-				select old.id, old.derived_identity, old.unanswered, exists (
-					select 1 from experience_phrase ep where ep.experience_id=old.id and ep.route='description'
-				) as uses_description from ${src}.experience old
+				select old.id, old.unanswered,
+					old.derived_identity <> $2 as model_processed,
+					old.derived_identity is not null or coalesce(p.has_phrases, false) as indexed,
+					coalesce(p.uses_description, false) as uses_description
+				from ${src}.experience old
+				left join (
+					select experience_id, true as has_phrases, bool_or(route='description') as uses_description
+					from experience_phrase group by experience_id
+				) p on p.experience_id=old.id
 			) source where e.id=source.id`,
-			[catalogHash],
+			[catalogHash, ARCHIVE_TEXT_IDENTITY],
 		);
 		const content = new PgDialect().sqlToQuery(SEGMENT_CONTENT).sql;
 		await copy(

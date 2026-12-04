@@ -15,7 +15,7 @@
  *     "together": [["字节", "算法"]],     // 须写在同一新增条件中
  *     "apart": [["字节", "算法"]],        // 不得写在同一新增条件中
  *     "empty": true, "rewrite": true,     // empty 要求空条件；rewrite 允许不保留 base
- *     "includes": ["E1026"], "excludes": ["E1029"], "before": [["E1027", "E1026"]],
+ *     "includes": ["E1026"], "excludes": ["E1029"], "before": [["E1027", "E1026"]], // 工号或人员编号
  *     "evidence": { "E1026": { "months": 12, "place": "甲辰科技" } } }
  */
 
@@ -222,7 +222,7 @@ try {
 	const { done, total } = await deriveProgress();
 	if (done !== total)
 		throw new Error(
-			"人才库还有未解析的经历；先在验收库运行 derive，再验收名单，不能把尚未生成的说法当作无人匹配",
+			"人才库还有未解析的经历；先在验收库运行 derive，再验收名单，不能把尚未生成的短语当作无人匹配",
 		);
 	await db
 		.insert(authUser)
@@ -371,20 +371,28 @@ try {
 					{},
 					RESULT_MAX,
 				);
-				const order = outcome.results.map((r) => r.person.personId);
+				const positions = new Map<string, number>();
+				const order = outcome.results.map(({ person }, index) => {
+					positions.set(person.personId, index);
+					if (person.empId) positions.set(person.empId, index);
+					return person.empId || person.personId;
+				});
 				roster = `名单 ${outcome.total} 人${outcome.incomplete ? `（候选人没读完，列到 ${outcome.incomplete.above ?? "无"}）` : ""}：${order.slice(0, 12).join(" ")}${order.length > 12 ? " …" : ""}`;
 				for (const id of c.includes)
-					if (!order.includes(id)) problems.push(`名单上没有 ${id}`);
+					if (!positions.has(id)) problems.push(`名单上没有 ${id}`);
 				for (const id of c.excludes)
-					if (order.includes(id)) problems.push(`名单上不该有 ${id}`);
+					if (positions.has(id)) problems.push(`名单上不该有 ${id}`);
 				for (const [a, b] of c.before) {
-					const [i, j] = [order.indexOf(a), order.indexOf(b)];
-					if (i < 0 || j < 0 || i > j) problems.push(`${a} 没排在 ${b} 前面`);
+					const i = positions.get(a);
+					const j = positions.get(b);
+					if (i === undefined || j === undefined || i > j)
+						problems.push(`${a} 没排在 ${b} 前面`);
 				}
 				for (const [id, want] of Object.entries(c.evidence)) {
+					const index = positions.get(id);
 					const row =
-						outcome.order === "evidence"
-							? outcome.results.find((r) => r.person.personId === id)
+						outcome.order === "evidence" && index !== undefined
+							? outcome.results[index]
 							: undefined;
 					if (!row) {
 						problems.push(`${id} 没有证据行`);

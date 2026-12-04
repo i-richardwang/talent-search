@@ -154,12 +154,16 @@ const percentOf = (done: number, total: number) =>
 
 function DeriveBar({ progress }: { progress: DeriveProgress }) {
 	const { total, extractDone, alignDone } = progress;
+	const steps =
+		alignDone === null
+			? [{ label: "经历索引", done: extractDone }]
+			: [
+					{ label: "能力抽取", done: extractDone },
+					{ label: "岗位序列对齐", done: alignDone },
+				];
 	return (
 		<Block gap={10} padding={16}>
-			{[
-				{ label: "能力抽取", done: extractDone },
-				{ label: "岗位序列对齐", done: alignDone },
-			].map(({ label, done }) => (
+			{steps.map(({ label, done }) => (
 				<div className="space-y-2" key={label}>
 					<div className="flex items-baseline justify-between gap-2 text-fg-tertiary text-xs tabular-nums">
 						<span>

@@ -5,9 +5,8 @@ import { alignment, type SeqPair } from "./align";
 import { extraction } from "./extract";
 import type { CorpusClient } from "./session";
 
-export const EXTRACT_SCHEMA_VERSION = 1;
-export const ALIGN_SCHEMA_VERSION = 1;
-const TEXT_VERSION = 0;
+const EXTRACT_SCHEMA_VERSION = 1;
+const ALIGN_SCHEMA_VERSION = 1;
 
 export type DeriveKind = "extract" | "align";
 export const DERIVE_KINDS = ["extract", "align"] as const;
@@ -40,10 +39,6 @@ async function sequenceCatalog(client: CorpusClient) {
 	return catalog;
 }
 
-export async function currentTree(client: CorpusClient) {
-	return (await sequenceCatalog(client)).tree;
-}
-
 function versioned<T extends { standard: string }>(spec: T, version: number) {
 	const promptHash = spec.standard;
 	const standard = createHash("sha256")
@@ -66,32 +61,25 @@ export async function deriveStandard(client: CorpusClient) {
 
 export type DeriveStandard = Awaited<ReturnType<typeof deriveStandard>>;
 
-export const EXTERNAL_WORK = "e.kind='external' and not e.unemployed";
+const EXTERNAL_WORK = "(e.kind='external' and not e.unemployed)";
 
 export function modelInput(kind: DeriveKind, { tree }: DeriveStandard) {
 	if (kind === "extract") return `(${EXTERNAL_WORK} and e.description <> '')`;
-	return tree.length ? `(${EXTERNAL_WORK})` : "false";
+	return tree.length ? EXTERNAL_WORK : "false";
 }
 
 export function pendingDerive(
 	kind: DeriveKind,
 	standard: DeriveStandard,
-	catalog: string,
+	bind: (value: unknown) => string,
 ) {
-	const column = `e.${kind}_version`;
-	const current = standard[kind].version;
-	const changed = `${column} is distinct from ${current}`;
-	if (standard.mode === "text") {
-		// 暂无模型时保留已有模型结果，仅为新经历建立可检索说法。
-		return `(${column} is null or (not (${EXTERNAL_WORK}) and ${changed}))`;
-	}
-	const catalogChanged =
-		kind === "align"
-			? ` or ((${EXTERNAL_WORK}) and e.align_catalog_hash is distinct from ${catalog})`
-			: "";
-	return `(${changed}${catalogChanged})`;
-}
+	if (standard.mode === "text")
+		return kind === "extract"
+			? "(e.extract_version is null and e.extract_content_hash is null)"
+			: "false";
 
-export function appliedVersion(kind: DeriveKind, standard: DeriveStandard) {
-	return standard.mode === "text" ? TEXT_VERSION : standard[kind].version;
+	const versionChanged = `e.${kind}_version is distinct from ${bind(standard[kind].version)}::int`;
+	if (kind === "extract") return `(${versionChanged})`;
+	const catalogChanged = `e.align_catalog_hash is distinct from ${bind(standard.catalogHash)}::text`;
+	return `(${versionChanged} or (${EXTERNAL_WORK} and ${catalogChanged}))`;
 }

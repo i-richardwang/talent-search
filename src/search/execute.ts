@@ -350,7 +350,7 @@ class Shell {
 		return out;
 	}
 
-	/** 每段取投入度最高且优先短说法（非 description）的命中，并在 FACT_MAX 计数前完成去重。 */
+	/** 每段取投入度最高并优先采用短语命中，并在 FACT_MAX 计数前完成去重。 */
 	facts(i: number, person: readonly SQL[]): SQL {
 		const c = this.compiled(i);
 		const engagement = sql`case when h.route = 'skill' then
@@ -893,55 +893,58 @@ export async function probe(
 			};
 		const byId = new Map(found.candidates.map((c) => [c.personId, c]));
 		const order = new Map(found.candidates.map((c, at) => [c.personId, at]));
-		const primary = found.unconfirmed.filter((u) => !u.fallback);
-		const fallback = found.unconfirmed.filter((u) => u.fallback);
-		const prioritized = (rows: Unconfirmed[]) => {
-			const first = deciding(query, rows);
-			return first.length ? first : rows;
-		};
-		const pending = [...prioritized(primary), ...prioritized(fallback)].sort(
-			(a, b) =>
-				higherFirst(byId.get(a.personId), byId.get(b.personId)) ||
-				(order.get(a.personId) ?? 0) - (order.get(b.personId) ?? 0) ||
-				a.cond - b.cond ||
-				a.id - b.id,
-		);
-		const outside = pending.filter((u) => byId.get(u.personId)?.external);
-		const inside = pending.filter((u) => !byId.get(u.personId)?.external);
-		let firstQueue = inside,
-			secondQueue = outside;
-		if (inside.length && outside.length) {
-			// 根据链内已确认数量（含不匹配结论）决定本轮优先队列，避免单名额轮次长期偏向一侧
-			const keys = [
-				...new Set(
-					pending
-						.map((u) => query.conditions[u.cond]?.seek?.criterion)
-						.filter((s): s is string => !!s)
-						.map(criterionKey),
-				),
-			];
+		const required = deciding(query, found.unconfirmed);
+		const pending = required.length ? required : found.unconfirmed;
+		const channels = Map.groupBy(pending, (u) => u.fallback);
+		const primary = channels.get(false) ?? [];
+		const fallbackHits = channels.get(true) ?? [];
+		const isExternal = (u: Unconfirmed) =>
+			byId.get(u.personId)?.external ?? false;
+		let outsideFirst = false;
+		if (
+			[primary, fallbackHits].some(
+				(rows) => rows.some(isExternal) && rows.some((u) => !isExternal(u)),
+			)
+		) {
+			// 按已判定数量选择先发队列，避免剩余一个名额时持续偏向同一侧。
+			const keys = new Set(
+				pending.flatMap(({ cond }) => {
+					const criterion = query.conditions[cond]?.seek?.criterion;
+					return criterion ? [criterionKey(criterion)] : [];
+				}),
+			);
 			const balance = await store.execute<{ outside_first: boolean }>(sql`select
 				count(*) filter(where p.talent_type='在职员工')>count(*) filter(where p.talent_type='外部候选人') as outside_first
 				from experience_verdict v join experience e on v.content=${SEGMENT_CONTENT} join person_card p using(person_id)
-				where v.root_turn_id=${rootTurnId} and v.criterion_key=any(${sql.param(keys)}::text[])`);
-			if (balance.rows[0]?.outside_first) {
-				firstQueue = outside;
-				secondQueue = inside;
+				where v.root_turn_id=${rootTurnId} and v.criterion_key=any(${sql.param([...keys])}::text[])`);
+			outsideFirst = balance.rows[0]?.outside_first ?? false;
+		}
+		const ordered = (rows: Unconfirmed[]) => {
+			rows.sort(
+				(a, b) =>
+					higherFirst(byId.get(a.personId), byId.get(b.personId)) ||
+					(order.get(a.personId) ?? 0) - (order.get(b.personId) ?? 0) ||
+					a.cond - b.cond ||
+					a.id - b.id,
+			);
+			const queues = Map.groupBy(rows, isExternal);
+			const first = queues.get(outsideFirst) ?? [];
+			const second = queues.get(!outsideFirst) ?? [];
+			const interleaved: Unconfirmed[] = [];
+			for (let i = 0; i < Math.max(first.length, second.length); i++) {
+				const a = first[i];
+				const b = second[i];
+				if (a) interleaved.push(a);
+				if (b) interleaved.push(b);
 			}
-		}
-		const ordered: typeof pending = [];
-		for (let i = 0; i < Math.max(firstQueue.length, secondQueue.length); i++) {
-			const a = firstQueue[i],
-				b = secondQueue[i];
-			if (a) ordered.push(a);
-			if (b) ordered.push(b);
-		}
-		// 同一快照内相同判据对同一经历段仅需确认一次，跨条件去重共享结论
+			return interleaved;
+		};
 		const seen = new Map<string, Set<number>>();
 		const unconfirmed: ProbeResult["unconfirmed"] = [];
-		for (const { cond, id, fallback } of ordered.toSorted(
-			(a, b) => Number(a.fallback) - Number(b.fallback),
-		)) {
+		for (const { cond, id, fallback } of [
+			...ordered(primary),
+			...ordered(fallbackHits),
+		]) {
 			const condition = query.conditions[cond];
 			const criterion = condition?.seek?.criterion;
 			if (!criterion) continue;

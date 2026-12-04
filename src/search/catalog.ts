@@ -664,7 +664,7 @@ export const HIT: CatalogRelation<
 		person_id: { type: "text", label: "人员编号", meaning: "命中人员编号" },
 		route: {
 			type: "text",
-			label: "说法",
+			label: "命中来源",
 			meaning:
 				"命中来源类型：role（公司内任职）、title（外部岗位）、skill（抽取能力词）、description（简历原文）",
 			values: "enum",

@@ -131,10 +131,10 @@ export async function replaceExperiences(
 	for (const e of work) {
 		const segment = await c.query<{
 			id: number;
-			extract_version: number | null;
+			extract_content_hash: string | null;
 		}>(
 			`insert into experience(person_id,kind,experience_type,company,title,description,start_date,end_date,months)
-			values($1,'external',$2,$3,$4,$5,$6,$7,$8) on conflict(content_key) do update set months=greatest(experience.months,excluded.months) returning id,extract_version`,
+			values($1,'external',$2,$3,$4,$5,$6,$7,$8) on conflict(content_key) do update set months=greatest(experience.months,excluded.months) returning id,extract_content_hash`,
 			[
 				personId,
 				e.experienceType,
@@ -152,7 +152,7 @@ export async function replaceExperiences(
 			"insert into profile_experience(profile_id,person_id,experience_id) values($1,$2,$3) on conflict do nothing",
 			[profileId, personId, row.id],
 		);
-		if (row.extract_version !== null) continue;
+		if (row.extract_content_hash !== null) continue;
 		for (const p of phrasesOf(
 			{
 				...e,
@@ -175,7 +175,7 @@ export async function replaceExperiences(
 		}
 		await c.query(
 			`update experience e set extract_content_hash=${phraseContentSql}
-			 where e.id=$1 and e.extract_content_hash is null`,
+			 where e.id=$1`,
 			[row.id],
 		);
 	}

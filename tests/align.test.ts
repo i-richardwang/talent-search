@@ -91,12 +91,12 @@ describe("序列树", () => {
 				segments: [{ months: 1, seqL1: "历史", seqL2: "旧岗位" }],
 			},
 		]);
-		const { currentTree } = await import("#/corpus/derive-standard");
+		const { deriveStandard } = await import("#/corpus/derive-standard");
 		const { pool } = await import("#/db");
 		await pool.query(
 			"insert into sequence_catalog values ('运营','渠道运营'), ('技术','算法')",
 		);
-		assert.deepEqual(await currentTree(pool), tree);
+		assert.deepEqual((await deriveStandard(pool)).tree, tree);
 	});
 
 	test("提示词把每一对都列出来", () => {

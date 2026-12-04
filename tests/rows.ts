@@ -50,7 +50,6 @@ export const experience = (over: Partial<Segment> = {}): Segment => ({
 	alignPromptHash: null,
 	alignCatalogHash: null,
 	alignFailed: false,
-	unanswered: false,
 	mainIndustries: [],
 	skills: [],
 	...over,

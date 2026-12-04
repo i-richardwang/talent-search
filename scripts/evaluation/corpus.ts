@@ -59,7 +59,7 @@ export async function experienceAnswers(
 		client.release();
 	}
 	const pending = await pool.query(
-		"select 1 from derive_request where standard=$1 and result is null and failed_version is null limit 1",
+		"select 1 from derive_request where standard=$1 and result is null and not failed limit 1",
 		[standard],
 	);
 	if (pending.rowCount) await runCorpusAgent(kind, report);

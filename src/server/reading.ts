@@ -103,7 +103,7 @@ function batchesOf(
 	for (const { condition, criterion, experienceIds } of parts) {
 		const input = experienceIds.map((id) => {
 			const segment = texts.get(id);
-			if (!segment) throw new Error("候选人的经历刚有变动，这一次没有读完");
+			if (!segment) throw new Error("候选人经历已变更，请重试审核");
 			return segment;
 		});
 		for (const { batch, entries } of segmentBatches(
@@ -132,9 +132,9 @@ export function reader({
 }) {
 	let concluded = 0;
 	let descriptionConcluded = 0;
-	const room = (unconfirmed?: Unconfirmed) => {
+	const room = (unconfirmed: Unconfirmed) => {
 		const left = READ_MAX - concluded;
-		if (unconfirmed?.length && unconfirmed.every((u) => u.fallback))
+		if (unconfirmed[0]?.fallback)
 			return Math.min(left, DESCRIPTION_READ_MAX - descriptionConcluded);
 		return left;
 	};
@@ -153,10 +153,12 @@ export function reader({
 			const tried = await trial(query, rootTurnId);
 			if (tried.total === null) return { kind: "unlisted", tried };
 			const left = tried.unconfirmed.length;
-			const primary = tried.unconfirmed.filter((u) => !u.fallback);
-			const fallback = primary.length === 0;
+			const fallback = tried.unconfirmed[0]?.fallback;
 			const available = room(tried.unconfirmed);
-			const parts = waveOf(fallback ? tried.unconfirmed : primary, available);
+			const parts = waveOf(
+				tried.unconfirmed.filter((u) => u.fallback === fallback),
+				available,
+			);
 			if (parts.length === 0)
 				return {
 					kind: "read",

@@ -77,7 +77,7 @@ before(async () => {
 	);
 });
 
-test("分正则熔断宽匹配，低频原文排在说法之后并经审核进入名单", async () => {
+test("同为必须条件时，短语命中先于原文补召回送审", async () => {
 	const root = await openSearch();
 	const condition = judged("项目上线", ["运营", "管理", rare], "参与 SAP 上线");
 	const query = { conditions: [condition] };
@@ -116,6 +116,40 @@ test("分正则熔断宽匹配，低频原文排在说法之后并经审核进�
 		listed.results.find((r) => r.person.personId === "raw")?.evidence[0]?.route,
 		"description",
 	);
+});
+
+test("必须条件的原文补召回先于加分条件的短语命中送审", async () => {
+	const root = await openSearch();
+	const must = judged("项目上线", [rare], "参与 SAP 上线");
+	const boost = judged("运营经验", ["运营管理"], "从事运营管理", {
+		mode: "boost",
+	});
+	const query = { conditions: [boost, must] };
+	const pending = await probe(query, root);
+	assert.deepEqual(
+		pending.unconfirmed.map(({ condition, fallback }) => [
+			condition.id,
+			fallback,
+		]),
+		[
+			[must.id, true],
+			[must.id, true],
+		],
+	);
+
+	const labels: string[] = [];
+	const reading = reader({
+		rootTurnId: root,
+		record: async (_step, persist) => {
+			await persist?.(db);
+		},
+		judge: async (batch) => {
+			labels.push(batch.label);
+			return batch.segments.map(({ n }) => n);
+		},
+	});
+	await reading.read(query);
+	assert.deepEqual(labels, [must.label, boost.label]);
 });
 
 test("关键词沿用原有说法和未解析原文，find 只返回可见原文的去重人数", async () => {

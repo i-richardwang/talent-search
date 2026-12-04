@@ -1,9 +1,9 @@
 import "@tanstack/react-start/server-only";
+import { sqlParameters } from "#/lib/sql";
 import { runCorpusAgent } from "#/server/corpus-agent";
 import { alignmentOf, type SeqPair } from "./align";
 import { inputKeySql, prepareDeriveRequests } from "./derive-requests";
 import {
-	appliedVersion,
 	DERIVE_KINDS,
 	type DeriveKind,
 	type DeriveStandard,
@@ -21,7 +21,11 @@ import { phraseContentSql, prunePhrases } from "./phrases";
 import type { ExperienceRow } from "./pipeline";
 import type { Report } from "./report";
 import { type Phrasing, phrasesOf } from "./route-texts";
-import type { CorpusClient, CorpusSession } from "./session";
+import {
+	type CorpusClient,
+	type CorpusSession,
+	inTransaction,
+} from "./session";
 
 const BATCH = 200;
 
@@ -65,35 +69,35 @@ export type DeriveProgress = {
 	total: number;
 	done: number;
 	extractDone: number;
-	alignDone: number;
+	alignDone: number | null;
 	externalPending?: number;
 };
 
-function pending(standard: DeriveStandard) {
-	return {
-		x: pendingDerive("extract", standard, "$1"),
-		a: pendingDerive("align", standard, "$1"),
-	};
-}
-
-export async function progress(client: CorpusClient): Promise<DeriveProgress> {
-	const standard = await deriveStandard(client);
-	const { x, a } = pending(standard);
+async function progressOf(client: CorpusClient, standard: DeriveStandard) {
+	const { bind, values } = sqlParameters();
+	const extract = pendingDerive("extract", standard, bind);
+	const align = pendingDerive("align", standard, bind);
 	const {
 		rows: [state],
 	} = await client.query<DeriveProgress>(
 		`select count(*)::int as total,
-			count(*) filter (where not ${x} and not ${a})::int as done,
-			count(*) filter (where not ${x})::int as "extractDone",
-			count(*) filter (where not ${a})::int as "alignDone"
-		 from experience e where $1::text is not null`,
-		[standard.catalogHash],
+			count(*) filter (where not ${extract} and not ${align})::int as done,
+			count(*) filter (where not ${extract})::int as "extractDone",
+			${standard.mode === "text" ? "null" : `count(*) filter (where not ${align})::int`} as "alignDone"
+		 from experience e`,
+		values,
 	);
 	if (!state) throw new Error("未能统计经历解析进度");
+	return state;
+}
+
+export async function progress(client: CorpusClient): Promise<DeriveProgress> {
+	const standard = await deriveStandard(client);
+	const state = await progressOf(client, standard);
 	if (standard.mode === "external") {
 		const { rows } = await client.query<{ n: number }>(
 			`select count(*)::int as n from derive_request where standard=any($1::text[])
-			 and experience_id is not null and result is null and failed_version is null`,
+			 and experience_id is not null and result is null and not failed`,
 			[[standard.extract.standard, standard.align.standard]],
 		);
 		state.externalPending = rows[0]?.n ?? 0;
@@ -102,12 +106,8 @@ export async function progress(client: CorpusClient): Promise<DeriveProgress> {
 }
 
 async function underived(client: CorpusClient, standard: DeriveStandard) {
-	const { x, a } = pending(standard);
-	const { rows } = await client.query<{ n: number }>(
-		`select count(*)::int as n from experience e where $1::text is not null and (${x} or ${a})`,
-		[standard.catalogHash],
-	);
-	return rows[0]?.n ?? 0;
+	const { total, done } = await progressOf(client, standard);
+	return total - done;
 }
 
 async function parseBatch(
@@ -115,12 +115,23 @@ async function parseBatch(
 	standard: DeriveStandard,
 	afterId: number,
 ): Promise<ParsedRow[]> {
-	const { x, a } = pending(standard);
+	const { bind, values } = sqlParameters();
+	const cursor = bind(afterId);
+	const extract = pendingDerive("extract", standard, bind);
+	const align = pendingDerive("align", standard, bind);
+	const textOnly = standard.mode === "text";
 	const ready = (kind: DeriveKind, needed: string, request: string) =>
-		standard.mode === "text"
-			? needed
-			: `(${needed} and (not ${modelInput(kind, standard)}
-				or ${request}.result is not null or ${request}.failed_version is not null))`;
+		`(${needed} and (not ${modelInput(kind, standard)}
+			or ${request}.result is not null or ${request}.failed))`;
+	const fields = textOnly
+		? `null as extraction, null as alignment, ${extract} as extract_ready, false as align_ready`
+		: `x.result as extraction, a.result as alignment,
+		   ${ready("extract", extract, "x")} as extract_ready,
+		   ${ready("align", align, "a")} as align_ready`;
+	const joins = textOnly
+		? ""
+		: `left join derive_request x on x.standard=${bind(standard.extract.standard)} and x.input_key=${inputKeySql}
+		   left join derive_request a on a.standard=${bind(standard.align.standard)} and a.input_key=${inputKeySql}`;
 	const { rows } = await client.query<
 		StoredRow & {
 			extraction: unknown;
@@ -131,32 +142,21 @@ async function parseBatch(
 	>(
 		`select * from (
 			select e.id,e.kind,e.unemployed,e.company,e.title,e.description,e.seq_l1,e.seq_l2,e.seq_l3,
-				x.result as extraction, a.result as alignment,
-				${ready("extract", x, "x")} as extract_ready,
-				${ready("align", a, "a")} as align_ready
-			from experience e
-			left join derive_request x on x.standard=$3 and x.input_key=${inputKeySql}
-			left join derive_request a on a.standard=$4 and a.input_key=${inputKeySql}
-			where $1::text is not null and e.id > $2 and (${x} or ${a})
+				${fields}
+			from experience e ${joins}
+			where e.id > ${cursor} and (${extract} or ${align})
 		) s where extract_ready or align_ready order by id limit ${BATCH}`,
-		[
-			standard.catalogHash,
-			afterId,
-			standard.extract.standard,
-			standard.align.standard,
-		],
+		values,
 	);
 	return rows.map((row) => ({
 		row,
 		extraction: row.extract_ready
-			? standard.mode === "text"
+			? textOnly
 				? { status: "skipped" }
 				: extractionOf(row, row.extraction)
 			: undefined,
 		sequence: row.align_ready
-			? standard.mode === "text"
-				? ["", ""]
-				: alignmentOf(row, standard.tree, row.alignment)
+			? alignmentOf(row, standard.tree, row.alignment)
 			: undefined,
 	}));
 }
@@ -196,21 +196,28 @@ async function writeExtraction(
 			links.map((link) => link.engagement),
 		],
 	);
-	await client.query(
-		`update experience e set
-		 extract_version=case when ${modelInput("extract", standard)} then $3::int else $4::int end,
-		 extract_prompt_hash=case when ${modelInput("extract", standard)} then $5 else null end,
-		 extract_failed=r.failed, extract_content_hash=${phraseContentSql}
-		 from unnest($1::int[], $2::bool[]) as r(id, failed)
-		 where e.id=r.id`,
-		[
-			ids,
-			extracts.map(({ extraction }) => extraction.status === "failed"),
-			appliedVersion("extract", standard),
-			standard.extract.version,
-			standard.mode === "text" ? null : standard.extract.promptHash,
-		],
-	);
+	if (standard.mode === "text") {
+		await client.query(
+			`update experience e set extract_content_hash=${phraseContentSql} where e.id=any($1::int[])`,
+			[ids],
+		);
+	} else {
+		await client.query(
+			`update experience e set extract_version=$4,
+			 extract_prompt_hash=r.prompt_hash, extract_failed=r.failed,
+			 extract_content_hash=${phraseContentSql}
+			 from unnest($1::int[], $2::text[], $3::bool[]) as r(id, prompt_hash, failed)
+			 where e.id=r.id`,
+			[
+				ids,
+				extracts.map(({ extraction }) =>
+					extraction.status === "skipped" ? null : standard.extract.promptHash,
+				),
+				extracts.map(({ extraction }) => extraction.status === "failed"),
+				standard.extract.version,
+			],
+		);
+	}
 	await prunePhrases(client);
 }
 
@@ -223,9 +230,9 @@ async function writeAlignment(
 	if (!aligns.length) return;
 	await client.query(
 		`update experience e set seq_inferred_l1=r.l1, seq_inferred_l2=r.l2,
-		 align_version=case when ${modelInput("align", standard)} then $5::int else $6::int end,
-		 align_prompt_hash=case when ${modelInput("align", standard)} then $7 else null end,
-		 align_failed=r.failed, align_catalog_hash=$8
+		 align_version=$5,
+		 align_prompt_hash=case when ${modelInput("align", standard)} then $6 else null end,
+		 align_failed=r.failed, align_catalog_hash=$7
 		 from unnest($1::int[], $2::text[], $3::text[], $4::bool[]) as r(id, l1, l2, failed)
 		 where e.id=r.id`,
 		[
@@ -233,30 +240,24 @@ async function writeAlignment(
 			aligns.map(({ sequence }) => sequence?.[0] ?? ""),
 			aligns.map(({ sequence }) => sequence?.[1] ?? ""),
 			aligns.map(({ sequence }) => sequence === null),
-			appliedVersion("align", standard),
 			standard.align.version,
-			standard.mode === "text" ? null : standard.align.promptHash,
+			standard.align.promptHash,
 			standard.catalogHash,
 		],
 	);
 }
 
 async function commitBatch(
-	client: CorpusClient,
+	client: CorpusSession["client"],
 	standard: DeriveStandard,
 	batch: ParsedRow[],
 	recordBatch?: RecordBatch,
 ) {
-	await client.query("begin");
-	try {
+	await inTransaction(client, async () => {
 		await writeExtraction(client, standard, batch);
 		await writeAlignment(client, standard, batch);
 		await recordBatch?.(client, batch.length);
-		await client.query("commit");
-	} catch (error) {
-		await client.query("rollback");
-		throw error;
-	}
+	});
 }
 
 export type DeriveRefresh = {
@@ -267,27 +268,25 @@ export type DeriveRefresh = {
 };
 
 async function markForRefresh(
-	client: CorpusClient,
+	client: CorpusSession["client"],
 	standard: DeriveStandard,
 	refresh: DeriveRefresh,
 ) {
 	if (standard.mode === "text")
 		throw new Error("刷新经历需要配置解析模型或外部解析");
-	const selected = (
-		kind: DeriveKind,
-		enabled: boolean | undefined,
-		hash: string,
-	) => {
+	const { bind, values } = sqlParameters();
+	const selected = (kind: DeriveKind, enabled: boolean | undefined) => {
 		const predicates = [];
 		if (refresh.retryFailed) predicates.push(`e.${kind}_failed`);
 		if (enabled)
-			predicates.push(`e.${kind}_prompt_hash is distinct from ${hash}`);
+			predicates.push(
+				`e.${kind}_prompt_hash is distinct from ${bind(standard[kind].promptHash)}::text`,
+			);
 		return predicates.length
-			? `(e.${kind}_version > 0 and ${modelInput(kind, standard)} and (${predicates.join(" or ")}))`
+			? `(e.${kind}_version is not null and ${modelInput(kind, standard)} and (${predicates.join(" or ")}))`
 			: "false";
 	};
-	await client.query("begin");
-	try {
+	return inTransaction(client, async () => {
 		const { rows } = await client.query<{
 			id: number;
 			key: string;
@@ -296,15 +295,11 @@ async function markForRefresh(
 		}>(
 			`select * from (
 				select e.id, ${inputKeySql} as key,
-					${selected("extract", refresh.refreshExtract, "$1")} as x,
-					${selected("align", refresh.refreshAlign, "$2")} as a
-				from experience e where $1::text is not null and $2::text is not null
-			) s where x or a order by id limit $3`,
-			[
-				standard.extract.promptHash,
-				standard.align.promptHash,
-				refresh.limit ?? null,
-			],
+					${selected("extract", refresh.refreshExtract)} as x,
+					${selected("align", refresh.refreshAlign)} as a
+				from experience e
+			) s where x or a order by id limit ${bind(refresh.limit ?? null)}`,
+			values,
 		);
 		for (const [kind, flag] of [
 			["extract", "x"],
@@ -314,20 +309,16 @@ async function markForRefresh(
 			if (!targets.length) continue;
 			await client.query(
 				`delete from derive_request where standard=$1 and input_key=any($2::text[])
-				 and failed_version is not null`,
+				 and failed`,
 				[standard[kind].standard, targets.map(({ key }) => key)],
 			);
 			await client.query(
-				`update experience set ${kind}_version=0 where id=any($1::int[])`,
+				`update experience set ${kind}_version=null where id=any($1::int[])`,
 				[targets.map(({ id }) => id)],
 			);
 		}
-		await client.query("commit");
 		return rows.length;
-	} catch (error) {
-		await client.query("rollback");
-		throw error;
-	}
+	});
 }
 
 // 拿回写者锁后按最新目录重新登记请求，覆盖模型作答期间可能发生的同步变更。
@@ -335,7 +326,7 @@ async function prepare(client: CorpusClient, loaded?: DeriveStandard) {
 	const standard = loaded ?? (await deriveStandard(client));
 	if (standard.mode === "text") {
 		await client.query(
-			"delete from derive_request where result is null and failed_version is null",
+			"delete from derive_request where result is null and not failed",
 		);
 	} else {
 		await prepareDeriveRequests(client, standard);
@@ -370,7 +361,7 @@ export async function derive(
 		const { rows } = await client.query<{ kind: "extract" | "align" }>(
 			`select kind from unnest($1::text[],$2::text[]) as s(kind,standard)
 			 where exists(select 1 from derive_request q where q.standard=s.standard
-			 and q.experience_id is not null and q.result is null and q.failed_version is null)
+			 and q.experience_id is not null and q.result is null and not q.failed)
 			 order by array_position($1,kind)`,
 			[DERIVE_KINDS, [standard.extract.standard, standard.align.standard]],
 		);
@@ -397,7 +388,7 @@ export async function derive(
 	}
 	const total = await underived(client, standard);
 	if (standard.mode === "text")
-		report("  未配置抽取模型，新经历按整段原文处理");
+		report("  未配置解析模型，为新经历建立原文索引");
 	report(`  待解析 ${total} 段`);
 
 	let done = 0;
@@ -414,13 +405,11 @@ export async function derive(
 		).length;
 		if (failed > 0) report(`  ${failed} 段存在无法解析的结果，已记录`);
 		done += batch.length;
-		report(`  已解析 ${done}/${total} 段`);
+		report(`  已处理 ${done}/${total} 段`);
 	}
 	report("");
 	const left = await underived(client, standard);
-	report(
-		left > 0 ? `这一轮到此为止，还剩 ${left} 段下一轮接着` : "全部解析完毕",
-	);
+	report(left > 0 ? `本轮结束，剩余待解析 ${left} 段` : "全部解析完成");
 	if (agentFailure) throw agentFailure.error;
 	return { done, left };
 }

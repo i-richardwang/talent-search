@@ -82,7 +82,7 @@ test("对话时限覆盖整批工具调用，超时的题仍可领取", async ()
 		assert.equal(
 			(
 				await pool.query(
-					"select count(*)::int as n from derive_request where result is null and failed_version is null",
+					"select count(*)::int as n from derive_request where result is null and not failed",
 				)
 			).rows[0].n,
 			1,

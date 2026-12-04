@@ -1,6 +1,5 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
-
 import type { DbExecutor } from "#/db/snapshot";
 import type { Seek } from "./query";
 
@@ -94,6 +93,7 @@ const DESCRIPTION_FALLBACK_MIN = 20;
 
 export const DESCRIPTION_ELIGIBLE = sql`e.kind = 'external' and not e.unemployed and e.description <> ''`;
 
+// 原文匹配在 restricted() 之外执行，避免向 catalog.experience 沙箱暴露 description。
 export async function descriptionMatches(
 	store: DbExecutor,
 	patterns: readonly string[],

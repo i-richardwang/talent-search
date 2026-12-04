@@ -730,9 +730,6 @@ export const experience = pgTable(
 		alignPromptHash: text("align_prompt_hash"),
 		alignCatalogHash: text("align_catalog_hash"),
 		alignFailed: boolean("align_failed").notNull().default(false),
-		unanswered: boolean("unanswered")
-			.notNull()
-			.generatedAlwaysAs(sql`extract_failed or align_failed`),
 	},
 	(t) => [
 		check("experience_kind_valid", sql`${t.kind} in ('internal', 'external')`),
@@ -751,6 +748,11 @@ export const experience = pgTable(
 		check(
 			"experience_unemployed_external",
 			sql`not ${t.unemployed} or ${t.kind} = 'external'`,
+		),
+		check(
+			"experience_derive_versions_positive",
+			sql`(${t.extractVersion} is null or ${t.extractVersion} > 0)
+				and (${t.alignVersion} is null or ${t.alignVersion} > 0)`,
 		),
 		check("experience_months_positive", sql`${t.months} > 0`),
 		check(
@@ -1234,17 +1236,17 @@ export const deriveRequest = pgTable(
 			onDelete: "set null",
 		}),
 		result: jsonb("result"),
-		failedVersion: text("failed_version"),
+		failed: boolean("failed").notNull().default(false),
 	},
 	(t) => [
 		unique().on(t.standard, t.inputKey),
 		index("derive_request_experience").on(t.experienceId),
 		index("derive_request_pending")
 			.on(t.standard, t.id)
-			.where(sql`${t.result} is null and ${t.failedVersion} is null`),
+			.where(sql`${t.result} is null and not ${t.failed}`),
 		check(
-			"derive_request_one_result",
-			sql`num_nonnulls(${t.result},${t.failedVersion}) <= 1`,
+			"derive_request_result_or_failure",
+			sql`${t.result} is null or not ${t.failed}`,
 		),
 	],
 );

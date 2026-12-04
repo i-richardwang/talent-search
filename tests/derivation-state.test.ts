@@ -7,7 +7,7 @@ import { answerChat, answerCorpusStep, seed, setup } from "./fixture";
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
 const { db, pool } = await import("#/db");
-const { derive } = await import("#/corpus/derive");
+const { derive, progress } = await import("#/corpus/derive");
 const { SYSTEM: EXTRACT_SYSTEM } = await import("#/corpus/extract");
 const { search } = await import("#/search/search");
 const { personDetail } = await import("#/server/data");
@@ -64,13 +64,6 @@ function find() {
 	);
 }
 
-async function unanswered() {
-	return (
-		await db.execute<{ unanswered: boolean }>(sql`
-		select unanswered from experience order by id`)
-	).rows.map((r) => r.unanswered);
-}
-
 async function routes(personId: string) {
 	return (
 		await db.execute<{ route: string }>(sql`
@@ -96,7 +89,6 @@ test("抽取答不出记为未能作答、按原文检索，成功的空抽取�
 	assert.ok(
 		(await states()).every((r) => r.extract_version && r.align_version),
 	);
-	assert.deepEqual(await unanswered(), [true, false]);
 	assert.deepEqual(
 		(await states()).map((r) => [r.extract_failed, r.align_failed]),
 		[
@@ -144,7 +136,6 @@ for (const [label, invalid] of [
 		assert.ok(
 			(await states()).every((r) => r.extract_version && r.align_version),
 		);
-		assert.deepEqual(await unanswered(), [false, true]);
 		assert.deepEqual(
 			(await states()).map((r) => [r.extract_failed, r.align_failed]),
 			[
@@ -199,16 +190,93 @@ test("失败段保持已完成，显式重试只重置失败的一项", async ()
 			done: 1,
 			left: 0,
 		});
-		assert.deepEqual(await unanswered(), [false, true]);
+		assert.deepEqual(
+			(await states()).map((r) => r.align_failed),
+			[false, true],
+		);
 		assert.deepEqual(await runDerive(10_000, { retryFailed: true, limit: 1 }), {
 			done: 1,
 			left: 0,
 		});
-		assert.deepEqual(await unanswered(), [false, false]);
+		assert.ok(
+			(await states()).every((r) => !r.extract_failed && !r.align_failed),
+		);
 	} finally {
 		restore();
 	}
 	assert.deepEqual(next, ["抽取:甲", "对齐:乙"]);
+});
+
+test("无模型模式仅登记短语索引，保留待刷新结果和原有推断，恢复模型后补齐两项", async () => {
+	await pool.query("insert into sequence_catalog values ('技术', '分析')");
+	await seed([
+		{ personId: "E1", name: "合成存量", segments: [segment("存量岗位说明")] },
+	]);
+	const restore = answerChat((system) =>
+		system === EXTRACT_SYSTEM
+			? { items: [{ text: "数据分析", depth: "做过" }] }
+			: { seq: "分析（技术）" },
+	);
+	const model = process.env.EXTRACT_MODEL;
+	try {
+		assert.deepEqual(await runDerive(), { done: 1, left: 0 });
+		const [prior] = await states();
+		assert.ok(prior);
+		await pool.query("update experience set extract_prompt_hash='旧提示词'");
+		await pool.query("delete from derive_request");
+		process.env.DERIVE_MODE = "external";
+		process.env.DERIVE_TOKEN = "synthetic-derive-token";
+		delete process.env.EXTRACT_MODEL;
+		const refresh = { refreshExtract: true, limit: 1 };
+		assert.deepEqual(await runDerive(10_000, refresh), { done: 0, left: 1 });
+		assert.deepEqual(await runDerive(10_000, refresh), { done: 0, left: 1 });
+		const [marked] = await states();
+		assert.deepEqual(marked, {
+			...prior,
+			extract_version: null,
+			extract_prompt_hash: "旧提示词",
+		});
+		assert.ok((await routes("E1")).includes("skill"));
+
+		process.env.DERIVE_MODE = "model";
+		await seed([
+			{ personId: "E2", name: "合成增量", segments: [segment("新增岗位说明")] },
+		]);
+		assert.deepEqual(await progress(pool), {
+			total: 2,
+			done: 1,
+			extractDone: 1,
+			alignDone: null,
+		});
+		assert.deepEqual(await runDerive(), { done: 1, left: 0 });
+		assert.deepEqual(await runDerive(), { done: 0, left: 0 });
+		const [preserved, indexed] = await states();
+		assert.deepEqual(preserved, marked);
+		assert.ok(indexed?.extract_content_hash);
+		assert.equal(indexed.extract_version, null);
+		assert.equal(indexed.align_version, null);
+		assert.ok((await routes("E2")).includes("description"));
+
+		process.env.EXTRACT_MODEL = model;
+		assert.deepEqual(await progress(pool), {
+			total: 2,
+			done: 0,
+			extractDone: 0,
+			alignDone: 1,
+		});
+		assert.deepEqual(await runDerive(), { done: 2, left: 0 });
+		assert.ok(
+			(await states()).every(
+				(r) => r.extract_version === 1 && r.align_version === 1,
+			),
+		);
+		assert.ok(!(await routes("E2")).includes("description"));
+	} finally {
+		delete process.env.DERIVE_MODE;
+		delete process.env.DERIVE_TOKEN;
+		process.env.EXTRACT_MODEL = model;
+		restore();
+	}
 });
 
 test("抽取任务中断时，已完成的对齐仍可单独生效", async () => {

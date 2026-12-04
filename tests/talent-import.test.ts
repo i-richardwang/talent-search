@@ -3,6 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/ingestion/resume";
 import {
@@ -359,11 +360,12 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		),
 	);
 	assert.equal(types.rowCount, 2);
-	const { criterionKey } = await import("#/search/verdict");
-	await pool.query(
-		"insert into experience_verdict(root_turn_id,criterion_key,content,fits) select $1,$2,md5(jsonb_build_array(e.content_key, coalesce(e.extract_content_hash, md5('[]')), e.seq_inferred_l1, e.seq_inferred_l2)::text),true from experience e where id=$3",
-		[root, criterionKey("岗位经历"), firstTwo[0]],
-	);
+	const { criterionKey, SEGMENT_CONTENT } = await import("#/search/verdict");
+	await drizzle(pool).execute(sql`
+		insert into experience_verdict(root_turn_id,criterion_key,content,fits)
+		select ${root},${criterionKey("岗位经历")},${SEGMENT_CONTENT},true
+		from experience e where id=${firstTwo[0]}`);
+
 	const remaining = await probe(query, root);
 	assert.equal(remaining.unconfirmed[0]?.experienceId, firstTwo[1]);
 	await touchStore.addTouch(OWNER, first.person_id, {
@@ -898,6 +900,31 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 		),
 	);
 	assert.equal(first.status, "added");
+	const preservedPhrases = () =>
+		pool.query<{ id: number; route: string; extract_content_hash: string }>(
+			`select e.id,ep.route,e.extract_content_hash
+			 from experience e join experience_phrase ep on ep.experience_id=e.id
+			 where e.person_id=$1 and e.title=$2 order by ep.route`,
+			[first.person_id, finished.title],
+		);
+	const { rows: initialPhrases } = await preservedPhrases();
+	const segmentId = initialPhrases[0]?.id;
+	assert.ok(segmentId);
+	const { phraseContentSql } = await import("#/corpus/phrases");
+	await pool.query(
+		"delete from experience_phrase where experience_id=$1 and route='description'",
+		[segmentId],
+	);
+	await pool.query(
+		`update experience e set extract_version=null,extract_content_hash=${phraseContentSql}
+		 where e.id=$1`,
+		[segmentId],
+	);
+	const { rows: publishedPhrases } = await preservedPhrases();
+	assert.deepEqual(
+		publishedPhrases.map((row) => row.route),
+		["title"],
+	);
 	const updated = {
 		...original,
 		contacts: { phone: "15500000056", email: "", wechat: "" },
@@ -952,6 +979,7 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 			},
 		]);
 	}
+	assert.deepEqual((await preservedPhrases()).rows, publishedPhrases);
 	const { contactKeys } = await import("#/identity/contacts");
 	const refreshed = await pool.query(
 		"select kind,value from person_identity where person_id=$1 order by kind",
