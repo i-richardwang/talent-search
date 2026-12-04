@@ -722,15 +722,19 @@ export const experience = pgTable(
 			.generatedAlwaysAs(
 				sql`md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description || case when experience_type = 'work' then '' else E'\\x1f' || experience_type end)`,
 			),
-		derivedIdentity: text("derived_identity"),
-		unanswered: boolean("unanswered").notNull().default(false),
+		extractVersion: integer("extract_version"),
+		extractPromptHash: text("extract_prompt_hash"),
+		extractContentHash: text("extract_content_hash"),
+		extractFailed: boolean("extract_failed").notNull().default(false),
+		alignVersion: integer("align_version"),
+		alignPromptHash: text("align_prompt_hash"),
+		alignCatalogHash: text("align_catalog_hash"),
+		alignFailed: boolean("align_failed").notNull().default(false),
+		unanswered: boolean("unanswered")
+			.notNull()
+			.generatedAlwaysAs(sql`extract_failed or align_failed`),
 	},
 	(t) => [
-		index("experience_derived").on(t.derivedIdentity),
-		check(
-			"experience_unanswered_derived",
-			sql`not ${t.unanswered} or ${t.derivedIdentity} is not null`,
-		),
 		check("experience_kind_valid", sql`${t.kind} in ('internal', 'external')`),
 		check(
 			"experience_type_valid_1",
@@ -1418,46 +1422,6 @@ export const experiencePhrase = pgTable(
 			to: "public",
 			using: sql`${t.experienceId} in (select id from experience)`,
 		}),
-	],
-);
-
-export const experienceNext = pgTable("experience_next", {
-	experienceId: integer("experience_id")
-		.primaryKey()
-		.references(() => experience.id, { onDelete: "cascade" }),
-	derivedIdentity: text("derived_identity").notNull(),
-	seqInferredL1: text("seq_inferred_l1").notNull(),
-	seqInferredL2: text("seq_inferred_l2").notNull(),
-	unanswered: boolean("unanswered").notNull(),
-});
-
-export const experiencePhraseNext = pgTable(
-	"experience_phrase_next",
-	{
-		experienceId: integer("experience_id").notNull(),
-		route: text("route", { enum: ROUTES }).notNull(),
-		phraseId: integer("phrase_id")
-			.notNull()
-			.references(() => phrase.id, { onDelete: "cascade" }),
-		engagement: text("engagement", { enum: ENGAGEMENTS }),
-	},
-	(t) => [
-		primaryKey({ columns: [t.experienceId, t.route, t.phraseId] }),
-		// 显式指定短外键名，避免默认名超 63 字节被 Postgres 截断导致 db:push 反复误判变更。
-		foreignKey({
-			name: "experience_phrase_next_segment_fk",
-			columns: [t.experienceId],
-			foreignColumns: [experienceNext.experienceId],
-		}).onDelete("cascade"),
-		index("experience_phrase_next_phrase").on(t.phraseId),
-		check(
-			"experience_phrase_next_route_valid_2",
-			sql`${t.route} in ('role', 'title', 'description', 'skill')`,
-		),
-		check(
-			"experience_phrase_next_engagement_valid_1",
-			sql`${t.engagement} in ('主导', '做过', '提到')`,
-		),
 	],
 );
 

@@ -654,7 +654,7 @@ export const HIT: CatalogRelation<
 > = {
 	name: "hit",
 	label: "命中",
-	rows: "当前 seek 条件在某段经历上的单条短语命中",
+	rows: "当前 seek 条件在某段经历上的单条命中",
 	columns: {
 		experience_id: {
 			type: "int",
@@ -666,7 +666,7 @@ export const HIT: CatalogRelation<
 			type: "text",
 			label: "说法",
 			meaning:
-				"命中来源类型：role（公司内任职）、title（外部岗位）、skill（抽取能力词）、description（未解析经历原文）",
+				"命中来源类型：role（公司内任职）、title（外部岗位）、skill（抽取能力词）、description（简历原文）",
 			values: "enum",
 			says: {
 				role: "任职记录",

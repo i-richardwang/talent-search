@@ -20,7 +20,11 @@ import {
 	type Overflow,
 } from "./empty";
 import type { SearchFilters } from "./params";
-import { type MatchedPhrases, matchedPhrasesIn } from "./phrases";
+import {
+	descriptionMatches,
+	type MatchedPhrases,
+	matchedPhrasesIn,
+} from "./phrases";
 import {
 	type Claim,
 	type Exclusion,
@@ -195,6 +199,14 @@ async function materializeHits(
 ): Promise<void> {
 	const edges: { cond: number; phraseId: number }[] = [];
 	const whole: number[] = [];
+	const description = await descriptionMatches(
+		store,
+		[...matched].flatMap(([cond, phrases]) => {
+			const seek = conditions[cond]?.seek;
+			return seek?.criterion && "phraseIds" in phrases ? seek.patterns : [];
+		}),
+	);
+	const rawHits: { cond: number; id: number }[] = [];
 	const criteria: { cond: number; key: string | null }[] = [];
 	for (const [cond, phrases] of matched) {
 		const seek = conditions[cond]?.seek;
@@ -205,10 +217,16 @@ async function materializeHits(
 		});
 		if (seek.patterns.length === 0) whole.push(cond);
 		for (const phraseId of phrases.phraseIds) edges.push({ cond, phraseId });
+		if (seek.criterion) {
+			const ids = new Set(
+				seek.patterns.flatMap((pattern) => description.get(pattern) ?? []),
+			);
+			for (const id of ids) rawHits.push({ cond, id });
+		}
 	}
 	await store.execute(sql`
 		create temp table hit on commit drop as
-		with caught as (
+		with primary_hits as (
 			select q.cond, ep.experience_id, ep.route::text as route,
 				case when ep.route = 'skill' then ph.text end as phrase,
 				ep.phrase_id, ep.engagement::text as engagement
@@ -224,10 +242,26 @@ async function materializeHits(
 				null::text, null::int, null::text
 			from unnest(${sql.param(whole)}::int[]) as w(cond)
 			cross join experience e
+		), caught as (
+			select *, false as fallback from primary_hits
+			${
+				rawHits.length
+					? sql`
+				union all
+				select f.cond, f.id, 'description', null::text, null::int, null::text, true
+				from unnest(
+					${sql.param(rawHits.map((r) => r.cond))}::int[],
+					${sql.param(rawHits.map((r) => r.id))}::int[]
+				) as f(cond, id)
+				where not exists (
+					select 1 from primary_hits p where p.cond=f.cond and p.experience_id=f.id)
+			`
+					: sql``
+			}
 		)
 		select k.cond, e.id as experience_id, e.person_id, k.route,
 			case when c.criterion_key is null then true else v.fits end as fits,
-			v.match_score, k.phrase, k.phrase_id, k.engagement
+			v.match_score, k.phrase, k.phrase_id, k.engagement, k.fallback
 		from caught k
 		join unnest(
 			${sql.param(criteria.map((c) => c.cond))}::int[],
@@ -291,10 +325,11 @@ class Shell {
 	unconfirmed(i: number, person: readonly SQL[]): SQL {
 		const c = this.compiled(i);
 		return sql`
-			select distinct ${i}::int as cond, e.id, e.person_id
+			select ${i}::int as cond, e.id, e.person_id, bool_and(h.fallback) as fallback
 			from ${segmentsOf(c, i)}
 			join person p on p.person_id = e.person_id
-			${whereAll([c.where, UNCONFIRMED, ...person])}`;
+			${whereAll([c.where, UNCONFIRMED, ...person])}
+			group by e.id, e.person_id`;
 	}
 
 	view(filters: Pick<SearchFilters, "company" | "department" | "school">) {
@@ -329,7 +364,7 @@ class Shell {
 			else 1 end`;
 		return sql`
 			select distinct on (e.id) ${i}::int as cond, h.route,
-				h.fits, h.match_score as "matchScore", h.phrase, h.engagement, e.id, e.person_id,
+				h.fits, h.fallback, h.match_score as "matchScore", h.phrase, h.engagement, e.id, e.person_id,
 				to_char(e.end_date, 'YYYY-MM-DD') as end_date, ${factSelect}
 			from ${segmentsOf(c, i)}
 			join person p on p.person_id = e.person_id
@@ -341,6 +376,7 @@ class Shell {
 
 type FactRow = {
 	cond: number;
+	fallback: boolean;
 	id: number;
 	route: Route;
 	fits: true | null;
@@ -351,8 +387,10 @@ type FactRow = {
 	end_date: string | null;
 } & Pick<Fact, keyof DimSource>;
 
+type PendingFact = Fact & { fallback: boolean };
+
 type FactLoad =
-	| { kind: "loaded"; facts: Fact[]; unconfirmed: Fact[] }
+	| { kind: "loaded"; facts: Fact[]; unconfirmed: PendingFact[] }
 	| { kind: "overflow"; claims: number[] };
 
 /** 此处不应用分面维度筛选，以便在内存中为各维独立计算分面计数。 */
@@ -387,12 +425,20 @@ async function fetchFacts(
 		};
 	}
 	const counted: Fact[] = [];
-	const unconfirmed: Fact[] = [];
-	for (const { person_id, cond, end_date, fits, ...dims } of rows.rows) {
+	const unconfirmed: PendingFact[] = [];
+	for (const {
+		person_id,
+		cond,
+		end_date,
+		fits,
+		fallback,
+		...dims
+	} of rows.rows) {
 		const at = position.get(cond);
 		if (at === undefined) throw new Error(`取数返回了不存在的主张 ${cond}`);
 		const fact = { ...dims, personId: person_id, claim: at, endDate: end_date };
-		(fits ? counted : unconfirmed).push(fact);
+		if (fits) counted.push(fact);
+		else unconfirmed.push({ ...fact, fallback });
 	}
 	return { kind: "loaded", facts: counted, unconfirmed };
 }
@@ -443,7 +489,12 @@ type Candidate = {
 	levelRank: number | null;
 };
 
-type Unconfirmed = { cond: number; id: number; personId: string };
+type Unconfirmed = {
+	cond: number;
+	id: number;
+	personId: string;
+	fallback: boolean;
+};
 
 async function fetchUnconfirmedExclusions(
 	store: DbExecutor,
@@ -461,12 +512,14 @@ async function fetchUnconfirmedExclusions(
 		cond: number;
 		id: number;
 		person_id: string;
+		fallback: boolean;
 	}>(sql`select * from (${pending}) pending limit ${FACT_MAX + 1}`);
 	if (rows.length > FACT_MAX) return null;
 	return rows.map((row) => ({
 		cond: row.cond,
 		id: row.id,
 		personId: row.person_id,
+		fallback: row.fallback,
 	}));
 }
 
@@ -687,6 +740,7 @@ async function evaluate(
 				cond: conds[fact.claim] as number,
 				id: fact.id,
 				personId: fact.personId,
+				fallback: fact.fallback,
 			})),
 			...onExclusions,
 		].filter((u) => among.has(u.personId)),
@@ -789,7 +843,11 @@ type ProbeResult = {
 	conditions: ConditionProbe[];
 	total: number | null;
 	candidates: number | null;
-	unconfirmed: { condition: QueryCondition; experienceId: number }[];
+	unconfirmed: {
+		condition: QueryCondition;
+		experienceId: number;
+		fallback: boolean;
+	}[];
 	overflow: string[];
 };
 
@@ -835,8 +893,13 @@ export async function probe(
 			};
 		const byId = new Map(found.candidates.map((c) => [c.personId, c]));
 		const order = new Map(found.candidates.map((c, at) => [c.personId, at]));
-		const first = deciding(query, found.unconfirmed);
-		const pending = (first.length > 0 ? first : found.unconfirmed).sort(
+		const primary = found.unconfirmed.filter((u) => !u.fallback);
+		const fallback = found.unconfirmed.filter((u) => u.fallback);
+		const prioritized = (rows: Unconfirmed[]) => {
+			const first = deciding(query, rows);
+			return first.length ? first : rows;
+		};
+		const pending = [...prioritized(primary), ...prioritized(fallback)].sort(
 			(a, b) =>
 				higherFirst(byId.get(a.personId), byId.get(b.personId)) ||
 				(order.get(a.personId) ?? 0) - (order.get(b.personId) ?? 0) ||
@@ -876,7 +939,9 @@ export async function probe(
 		// 同一快照内相同判据对同一经历段仅需确认一次，跨条件去重共享结论
 		const seen = new Map<string, Set<number>>();
 		const unconfirmed: ProbeResult["unconfirmed"] = [];
-		for (const { cond, id } of ordered) {
+		for (const { cond, id, fallback } of ordered.toSorted(
+			(a, b) => Number(a.fallback) - Number(b.fallback),
+		)) {
 			const condition = query.conditions[cond];
 			const criterion = condition?.seek?.criterion;
 			if (!criterion) continue;
@@ -884,7 +949,7 @@ export async function probe(
 			if (ids.has(id)) continue;
 			ids.add(id);
 			seen.set(criterion, ids);
-			unconfirmed.push({ condition, experienceId: id });
+			unconfirmed.push({ condition, experienceId: id, fallback });
 		}
 		return {
 			conditions: results,

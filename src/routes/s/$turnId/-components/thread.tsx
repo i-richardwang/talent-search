@@ -508,13 +508,17 @@ function findingLine(query: string, values: readonly string[]) {
 }
 
 function foundLine(f: FoundTrace): string[] {
-	if (f.phrases === 0) return [];
 	const names = f.top.join("、");
-	return [
-		f.phrases > f.top.length
-			? `人才库中有${names}等 ${f.phrases} 种说法`
-			: `人才库中有${names}`,
-	];
+	const lines =
+		f.phrases === 0
+			? []
+			: [
+					f.phrases > f.top.length
+						? `人才库中有${names}等 ${f.phrases} 种说法`
+						: `人才库中有${names}`,
+				];
+	if (f.descriptionMatched) lines.push("简历原文中也有相关表述");
+	return lines;
 }
 
 function StatusCell({ live }: { live: boolean }) {

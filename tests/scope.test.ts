@@ -11,12 +11,11 @@ const { findPhrases, suggest } = await import("#/search/search");
 const { discover } = await import("#/server/discover");
 const { listTerms } = await import("#/server/terms");
 const { canExport, personDetail, peoplePage } = await import("#/server/data");
-const { withReadSnapshot } = await import("#/db/snapshot");
-const { deriveStandard } = await import("#/corpus/derive-standard");
 const { segmentTexts } = await import("#/server/judged");
 const { createTurn } = await import("#/server/turn");
 const { emptySpec } = await import("#/search/spec");
 const { catalogSchema } = await import("#/db/catalog-schema");
+
 const { db } = await import("#/db");
 const { sql } = await import("drizzle-orm");
 
@@ -57,10 +56,8 @@ before(async () => {
 		},
 		{ personId: "N1", name: "合成无部门丙", org: "", segments: [] },
 	]);
-	const { deriveStandard } = await import("#/corpus/derive-standard");
 	const { pool } = await import("#/db");
-	const { version } = await deriveStandard(pool);
-	await pool.query("update experience set derived_identity=$1", [version]);
+	await pool.query("update experience set extract_prompt_hash=person_id");
 	ride = await account("hr.ride", [RIDE]);
 	none = await account("hr.none", []);
 	chain = (await createTurn(ride, { kind: "spec", spec: emptySpec() })).turnId;
@@ -122,16 +119,6 @@ describe("详情、数据页和导出", () => {
 			(await peoplePage({ account: id }, "", 1)).rows.map((r) => r.personId);
 		assert.deepEqual(await rows(ride), ["R1"]);
 		assert.deepEqual(await rows(none), []);
-	});
-
-	test("其他部门有不同的序列时，账号看到的解析结果仍按全库标准判定", async () => {
-		const scope = { account: ride };
-		const { version } = await withReadSnapshot(scope, deriveStandard);
-		const { rows } = await db.execute<{ derived_identity: string | null }>(
-			sql`select derived_identity from experience where person_id = 'R1'`,
-		);
-		assert.ok(rows.length > 0);
-		for (const row of rows) assert.equal(row.derived_identity, version);
 	});
 
 	test("导出逐人核对范围、资料标记和重复选择", async () => {

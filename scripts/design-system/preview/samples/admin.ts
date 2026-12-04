@@ -71,7 +71,12 @@ export const TASK_LANES: TaskLane[] = [
 			run(32, "derive", "09-26 08:01", null, "running"),
 			run(29, "derive", "09-25 08:01", 611, "done"),
 		],
-		{ done: EXPERIENCES.length - 2, staging: false, total: EXPERIENCES.length },
+		{
+			done: EXPERIENCES.length - 2,
+			extractDone: EXPERIENCES.length - 2,
+			alignDone: EXPERIENCES.length - 1,
+			total: EXPERIENCES.length,
+		},
 	),
 	lane("review", [
 		run(

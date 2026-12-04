@@ -60,14 +60,6 @@ export const extraction = {
 	system: SYSTEM,
 	schema: extractionSchema,
 	standard: standardOf(SYSTEM, extractionSchema),
-	// 仅计入语料解析版本，不计入模型回答缓存键，规则调整时可复用原模型回答。
-	wordRules: JSON.stringify([
-		MAX_ITEMS,
-		MAX_TAG_LEN,
-		MAX_TERM_LEN,
-		LATIN_NAME.source,
-		"deepest-per-term",
-	]),
 };
 
 export function promptInput(row: {

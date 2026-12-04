@@ -153,23 +153,23 @@ const percentOf = (done: number, total: number) =>
 	Math.floor((done / total) * 100);
 
 function DeriveBar({ progress }: { progress: DeriveProgress }) {
-	const label = progress.staging
-		? "段已按新标准解析，解析完之前检索沿用上一版"
-		: "段经历已解析";
+	const { total, extractDone, alignDone } = progress;
 	return (
 		<Block gap={10} padding={16}>
-			<div className="flex items-baseline justify-between gap-2 text-fg-tertiary text-xs tabular-nums">
-				<span>
-					<span className="font-medium text-fg text-sm">
-						{integer(progress.done)}
-					</span>
-					{` / ${integer(progress.total)} ${label}`}
-				</span>
-				<span className="text-fg-secondary">
-					{percentOf(progress.done, progress.total)}%
-				</span>
-			</div>
-			<Progress aria-label={label} max={progress.total} value={progress.done} />
+			{[
+				{ label: "能力抽取", done: extractDone },
+				{ label: "岗位序列对齐", done: alignDone },
+			].map(({ label, done }) => (
+				<div className="space-y-2" key={label}>
+					<div className="flex items-baseline justify-between gap-2 text-fg-tertiary text-xs tabular-nums">
+						<span>
+							{label} {integer(done)} / {integer(total)}
+						</span>
+						<span className="text-fg-secondary">{percentOf(done, total)}%</span>
+					</div>
+					<Progress aria-label={label} max={total} value={done} />
+				</div>
+			))}
 		</Block>
 	);
 }

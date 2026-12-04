@@ -4,15 +4,16 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { pool } from "#/db";
 import { alignModel, extractModel } from "#/server/chat";
-import { alignment } from "./align";
 import { standardOf } from "./answer-standard";
 import {
-	currentTree,
+	DERIVE_KINDS,
+	type DeriveKind,
 	type DeriveStandard,
 	deriveStandard,
-	UNDERIVED,
+	modelInput,
+	pendingDerive,
 } from "./derive-standard";
-import { type DeriveInput, extraction, promptInput } from "./extract";
+import { type DeriveInput, promptInput } from "./extract";
 import type { CorpusClient } from "./session";
 
 type InputText = Pick<DeriveInput, "title" | "company" | "description">;
@@ -50,26 +51,37 @@ export const inputKeySql =
 
 export async function prepareDeriveRequests(
 	client: CorpusClient,
-	{ tree, version, extract, align }: DeriveStandard,
+	standard: DeriveStandard,
 ) {
+	const { extract, align, catalogHash } = standard;
 	await client.query(
-		"delete from derive_request where standard <> all($1::text[]) or failed_version <> $2",
-		[[extract.standard, align.standard], version],
+		`delete from derive_request where standard <> all($1::text[])
+		 or (standard=$2 and failed_version <> $3)
+		 or (standard=$4 and failed_version <> $5)`,
+		[
+			[extract.standard, align.standard],
+			extract.standard,
+			String(extract.version),
+			align.standard,
+			String(align.version),
+		],
 	);
-	for (const kind of ["extract", "align"] as const) {
-		if (kind === "align" && !tree.length) continue;
-		const spec = kind === "extract" ? extract : align;
+	await client.query(
+		`update derive_request q set experience_id=null from experience e
+		 where q.experience_id=e.id and q.input_key<>${inputKeySql}`,
+	);
+	for (const kind of DERIVE_KINDS) {
+		if (kind === "align" && !standard.tree.length) continue;
+		const spec = standard[kind];
 		const model = kind === "extract" ? extractModel() : alignModel();
-		// 既为未解析的新经历建队，也为原引用经历已删但结果仍在的请求重新绑定仍在库中的同输入经历。
+		// 原引用经历已删时，同输入仍在库中的经历可以接续既有请求。
 		const { rows: missing } = await client.query<{ id: number; key: string }>(
-			`
-			select min(e.id) as id, ${inputKeySql} as key from experience e
+			`select min(e.id) as id, ${inputKeySql} as key from experience e
 			left join derive_request q on q.standard=$2 and q.input_key=${inputKeySql}
-			where e.kind='external' and not e.unemployed and ($3='align' or e.description <> '')
-				and q.experience_id is null
-				and ((${UNDERIVED}) or q.result is not null or q.failed_version=$1)
+			where ${modelInput(kind, standard)} and $1::text is not null and q.experience_id is null
+				and (${pendingDerive(kind, standard, "$1")} or q.result is not null or q.failed_version is not null)
 			group by 2`,
-			[version, spec.standard, kind],
+			[catalogHash, spec.standard],
 		);
 		for (let start = 0; start < missing.length; start += 500) {
 			const batch = missing.slice(start, start + 500);
@@ -104,8 +116,6 @@ export async function prepareDeriveRequests(
 	await client.query("delete from derive_request where experience_id is null");
 }
 
-type Kind = "extract" | "align";
-
 export async function pendingInputs(
 	client: CorpusClient,
 	{
@@ -113,10 +123,10 @@ export async function pendingInputs(
 		limit,
 		part,
 		parts,
-	}: { kind: Kind; limit: number; part: number; parts: number },
+	}: { kind: DeriveKind; limit: number; part: number; parts: number },
 ) {
-	const spec =
-		kind === "extract" ? extraction : alignment(await currentTree(client));
+	const standard = await deriveStandard(client);
+	const spec = standard[kind];
 	const { rows } = await client.query<{
 		id: number;
 		person_id: string;
@@ -126,7 +136,7 @@ export async function pendingInputs(
 	}>(
 		`select q.id,e.person_id,e.title,e.company,e.description
 		from derive_request q join experience e on e.id=q.experience_id
-		where q.standard=$1 and q.result is null and q.failed_version is null and q.id % $2=$3
+		where q.standard=$1 and q.input_key=${inputKeySql} and q.result is null and q.failed_version is null and q.id % $2=$3
 		order by q.id limit $4`,
 		[spec.standard, parts, part, limit],
 	);
@@ -168,7 +178,7 @@ function storable(value: unknown): boolean {
 }
 
 export async function saveResults(
-	kind: Kind,
+	kind: DeriveKind,
 	standard: string,
 	results: unknown[],
 	model?: string,
@@ -186,7 +196,7 @@ export async function saveResults(
 			const { id } = parsed.data;
 			if (standard !== spec.standard) return { id, status: "expired" };
 			if ("unable" in parsed.data)
-				return { id, result: null, failedVersion: current.version };
+				return { id, result: null, failedVersion: String(spec.version) };
 			const checked = spec.schema.safeParse(parsed.data.result);
 			if (!checked.success || !storable(checked.data))
 				return { id, status: "invalid" };
@@ -195,9 +205,9 @@ export async function saveResults(
 		const ids = items.flatMap((item) => ("result" in item ? [item.id] : []));
 		const { rows } = await client.query<Result & InputText>(
 			`select q.id,q.result,q.failed_version as "failedVersion",e.title,e.company,e.description
-		 from derive_request q left join experience e on $3 and e.id=q.experience_id
-		 where q.experience_id is not null and q.standard=$1 and q.id=any($2::int[]) order by q.id for update of q`,
-			[standard, ids, Boolean(model)],
+		 from derive_request q join experience e on e.id=q.experience_id and q.input_key=${inputKeySql}
+		 where q.standard=$1 and q.id=any($2::int[]) order by q.id for update of q`,
+			[standard, ids],
 		);
 		const byId = new Map<number, Result>(rows.map((row) => [row.id, row]));
 		const added: Result[] = [];

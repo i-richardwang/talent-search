@@ -513,12 +513,20 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 			);
 			assert.deepEqual(await seen(), read);
 			await pool.query(
-				"update experience set derived_identity = '新一版' where person_id = 'T1'",
+				"update experience set extract_content_hash = '新说法' where person_id = 'T1'",
 			);
-			assert.deepEqual(await seen(), unread, "解析结果换了一版");
+			assert.deepEqual(await seen(), unread, "抽取产出改变");
+			await pool.query(
+				"update experience set extract_content_hash = null, align_prompt_hash = '旧提示' where person_id = 'T1'",
+			);
+			assert.deepEqual(await seen(), read, "提示词元数据不影响结论");
+			await pool.query(
+				"update experience set seq_inferred_l1 = '新序列' where person_id = 'T1'",
+			);
+			assert.deepEqual(await seen(), unread, "对齐产出改变");
 		} finally {
 			await pool.query(
-				"update experience set description = '', derived_identity = null where person_id = 'T1'",
+				"update experience set description = '', extract_content_hash = null, seq_inferred_l1 = '', align_prompt_hash = null where person_id = 'T1'",
 			);
 		}
 	});

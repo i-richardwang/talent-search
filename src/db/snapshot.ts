@@ -159,12 +159,6 @@ export async function withCorpusSnapshot<T>(
 	await provisionReader();
 	return db.transaction(
 		async (store) => {
-			// 须在切换为受限读者角色前检查全库 derived_identity 一致性。
-			const standards = await store.execute<{ mixed: boolean }>(
-				sql`select count(distinct derived_identity) > 1 as mixed from experience`,
-			);
-			if (standards.rows[0]?.mixed)
-				throw new Error("人才库正在更新判定标准，请等待解析完成后重试");
 			for (const statement of declare(scope)) await store.execute(statement);
 			return read(store);
 		},

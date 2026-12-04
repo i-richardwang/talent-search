@@ -1,7 +1,12 @@
 import "@tanstack/react-start/server-only";
 import { eq, ne, sql } from "drizzle-orm";
 import type { SyncPart } from "#/corpus/contract";
-import { type DeriveProgress, derive, progress } from "#/corpus/derive";
+import {
+	type DeriveProgress,
+	type DeriveRefresh,
+	derive,
+	progress,
+} from "#/corpus/derive";
 import type { Judge } from "#/corpus/judgment";
 import type { Report } from "#/corpus/report";
 import { review } from "#/corpus/review";
@@ -40,6 +45,7 @@ type TaskWork = (
 	input: {
 		source: SourceConfig | null;
 		rejudge: Rejudge | null;
+		refresh?: DeriveRefresh;
 		part: SyncPart;
 		runId: number;
 	},
@@ -50,7 +56,7 @@ const WORK: Record<TaskKind, TaskWork> = {
 		if (!source) throw new Error("同步任务缺少数据源配置");
 		return sync(session, source, report, part);
 	},
-	derive: async (session, report, { runId }) => {
+	derive: async (session, report, { runId, refresh }) => {
 		await derive(
 			session,
 			report,
@@ -61,6 +67,7 @@ const WORK: Record<TaskKind, TaskWork> = {
 					[runId, segments],
 				);
 			},
+			refresh,
 		);
 	},
 	review: async (session, report, { rejudge }) => {
@@ -319,8 +326,8 @@ async function queuedDeriveNeeded(
 		await client.query("lock table derive_schedule in share mode");
 		if (!(await automaticDeriveEnabled(client))) return false;
 	}
-	const { done, total, staging } = await progress(client);
-	return done !== total || staging;
+	const { done, total } = await progress(client);
+	return done !== total;
 }
 
 type TaskResult = { runId: number; failure: string | null };
@@ -368,6 +375,7 @@ export async function runTask<K extends TaskKind>(
 		part?: K extends "sync" ? SyncPart : never;
 		echo?: Report;
 		rejudge?: K extends "review" ? Rejudge | null : never;
+		refresh?: K extends "derive" ? DeriveRefresh : never;
 	},
 ): Promise<TaskResult | null> {
 	const session = await acquireCorpusSession(options.wait ?? false, kind);
@@ -393,6 +401,7 @@ export async function runTask<K extends TaskKind>(
 			try {
 				await WORK[kind](session, say, {
 					rejudge: options.rejudge ?? null,
+					refresh: options.refresh,
 					part: options.part ?? "all",
 					runId,
 					source,

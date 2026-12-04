@@ -235,10 +235,13 @@ test("内置 agent 按本批编号交卷，只回复文字不能完成任务，�
 	assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
 	await pool.query("delete from derive_request");
 	await pool.query("delete from completion_cache");
-	await pool.query("update experience set derived_identity = null");
+	await pool.query(
+		"update experience set extract_version = null, align_version = null",
+	);
 	let accepted: number | undefined;
 	const feedback: unknown[] = [];
 	const remove = answerCorpusStep((replies, kind) => {
+		if (kind !== "extract") return "另项中断";
 		if (!replies.length) return [["derive_list", { kind, limit: 2 }]];
 		const batch = replies[0] as { standard: string; inputs: { id: number }[] };
 		const first = batch.inputs[0]?.id;
@@ -305,7 +308,9 @@ test("内置 agent 等待模型时可同步，解析任务保持运行且同类�
 	assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
 	await pool.query("delete from derive_request");
 	await pool.query("delete from completion_cache");
-	await pool.query("update experience set derived_identity = null");
+	await pool.query(
+		"update experience set extract_version = null, align_version = null",
+	);
 	const asked = Promise.withResolvers<void>();
 	const resume = Promise.withResolvers<void>();
 	const restore = answerChat(async (system) => {

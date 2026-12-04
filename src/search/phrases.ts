@@ -87,3 +87,47 @@ export async function matchedPhrasesIn(
 	}
 	return result;
 }
+
+const DESCRIPTION_FALLBACK_MAX = 250;
+const DESCRIPTION_FALLBACK_SHARE = 0.15;
+const DESCRIPTION_FALLBACK_MIN = 20;
+
+export const DESCRIPTION_ELIGIBLE = sql`e.kind = 'external' and not e.unemployed and e.description <> ''`;
+
+export async function descriptionMatches(
+	store: DbExecutor,
+	patterns: readonly string[],
+): Promise<Map<string, number[]>> {
+	const matches = new Map<string, number[]>();
+	if (!patterns.length) return matches;
+	const size = await matching(store, () =>
+		store.execute<{ n: number }>(sql`
+			select count(*)::int as n from (
+				select 1 from experience e where ${DESCRIPTION_ELIGIBLE}
+				limit ${Math.ceil(DESCRIPTION_FALLBACK_MAX / DESCRIPTION_FALLBACK_SHARE)}
+			) eligible`),
+	);
+	if ("problem" in size) return matches;
+	const total = size.value.rows[0]?.n ?? 0;
+	const limit = Math.min(
+		DESCRIPTION_FALLBACK_MAX,
+		Math.max(
+			DESCRIPTION_FALLBACK_MIN,
+			Math.floor(total * DESCRIPTION_FALLBACK_SHARE),
+		),
+	);
+	for (const pattern of new Set(patterns)) {
+		const found = await matching(store, () =>
+			store.execute<{ id: number }>(sql`
+				select e.id from experience e
+				where ${DESCRIPTION_ELIGIBLE} and e.description ~* ${pattern}
+				limit ${limit + 1}`),
+		);
+		if ("value" in found && found.value.rows.length <= limit)
+			matches.set(
+				pattern,
+				found.value.rows.map(({ id }) => id),
+			);
+	}
+	return matches;
+}

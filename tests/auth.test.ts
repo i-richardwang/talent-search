@@ -102,7 +102,7 @@ test("账号生命周期与权限检查不改变已有语料、抽取结果或�
 		"insert into term (word, canonical, parent, reviewed_at) values ('合成技能', '合成技能', null, now())",
 	);
 	await pool.query(
-		"update experience set derived_identity = 'synthetic-derived'",
+		"update experience set extract_version = 1, extract_prompt_hash = 'synthetic-derived'",
 	);
 	const corpus = async () => {
 		const tables = [
@@ -112,9 +112,7 @@ test("账号生命周期与权限检查不改变已有语料、抽取结果或�
 			"profile_source",
 			"profile_experience",
 			"experience",
-			"experience_next",
 			"experience_phrase",
-			"experience_phrase_next",
 			"phrase",
 			"term",
 		];

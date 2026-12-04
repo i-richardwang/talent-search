@@ -45,25 +45,3 @@ function roleText(s: RouteSource): string {
 		.filter(Boolean)
 		.join(ROLE_SEPARATOR);
 }
-
-const SAMPLE: RouteSource = {
-	kind: "internal",
-	unemployed: false,
-	title: "岗位",
-	seqL1: "一级",
-	seqL2: "二级",
-	seqL3: "三级",
-	description: "原文",
-};
-
-/** 序列化样例输出作为短语组装指纹，计入 deriveStandard；组装规则变动将触发全量重解析。 */
-export const PHRASING = JSON.stringify(
-	[
-		SAMPLE,
-		{ ...SAMPLE, seqL3: "" },
-		{ ...SAMPLE, kind: "external" as const },
-	].flatMap((s) => [
-		phrasesOf(s, null),
-		phrasesOf(s, { items: [{ text: "能力", engagement: "主导" }] }),
-	]),
-);

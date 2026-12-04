@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Extraction } from "#/corpus/extract";
-import { PHRASING, phrasesOf, type RouteSource } from "#/corpus/route-texts";
+import { phrasesOf, type RouteSource } from "#/corpus/route-texts";
 
 const of = (row: Partial<RouteSource>, extraction: Extraction | null = null) =>
 	Object.fromEntries(
@@ -106,17 +106,4 @@ test("待业属性阻止登记和抽取说法进入语料，不依赖岗位文�
 		),
 		{},
 	);
-});
-
-test("组合方式的身份由样例走一遍得出，每一类说法都在里面", () => {
-	// PHRASING 用于计算解析版本哈希，所有说法类型都必须被样例覆盖，否则变更某类格式不会触发重解析。
-	const routes = new Set(
-		(JSON.parse(PHRASING) as { route: string }[][]).flat().map((p) => p.route),
-	);
-	assert.deepEqual([...routes].sort(), [
-		"description",
-		"role",
-		"skill",
-		"title",
-	]);
 });

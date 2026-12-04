@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { educationRank } from "#/corpus/contract";
+import { phraseContentSql } from "#/corpus/phrases";
 import { phrasesOf } from "#/corpus/route-texts";
 import { contactKeys } from "#/identity/contacts";
 import type { educationRowsOf, periods, Resume } from "./resume";
@@ -130,10 +131,10 @@ export async function replaceExperiences(
 	for (const e of work) {
 		const segment = await c.query<{
 			id: number;
-			derived_identity: string | null;
+			extract_version: number | null;
 		}>(
 			`insert into experience(person_id,kind,experience_type,company,title,description,start_date,end_date,months)
-			values($1,'external',$2,$3,$4,$5,$6,$7,$8) on conflict(content_key) do update set months=greatest(experience.months,excluded.months) returning id,derived_identity`,
+			values($1,'external',$2,$3,$4,$5,$6,$7,$8) on conflict(content_key) do update set months=greatest(experience.months,excluded.months) returning id,extract_version`,
 			[
 				personId,
 				e.experienceType,
@@ -151,7 +152,7 @@ export async function replaceExperiences(
 			"insert into profile_experience(profile_id,person_id,experience_id) values($1,$2,$3) on conflict do nothing",
 			[profileId, personId, row.id],
 		);
-		if (row.derived_identity !== null) continue;
+		if (row.extract_version !== null) continue;
 		for (const p of phrasesOf(
 			{
 				...e,
@@ -172,6 +173,11 @@ export async function replaceExperiences(
 				[row.id, p.route, p.text],
 			);
 		}
+		await c.query(
+			`update experience e set extract_content_hash=${phraseContentSql}
+			 where e.id=$1 and e.extract_content_hash is null`,
+			[row.id],
+		);
 	}
 	await c.query(
 		"delete from experience e where e.person_id=$1 and not exists(select from profile_experience p where p.experience_id=e.id)",

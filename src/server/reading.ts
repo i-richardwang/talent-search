@@ -14,6 +14,7 @@ import {
 } from "./segment-batches";
 
 export const READ_MAX = positiveInt(process.env.LLM_READ_MAX, 2560);
+const DESCRIPTION_READ_MAX = Math.max(1, Math.floor(READ_MAX / 4));
 
 /** 记录进度时核验运行归属，本步产生的写入共用该事务。 */
 export type RecordStep = (
@@ -55,6 +56,7 @@ export type Reading =
 			kind: "read";
 			conditions: { label: string; read: number; fits: number }[];
 			left: number;
+			room: number;
 	  }
 	| { kind: "unlisted"; tried: Trial };
 
@@ -129,7 +131,13 @@ export function reader({
 	judge: Judge;
 }) {
 	let concluded = 0;
-	const room = () => READ_MAX - concluded;
+	let descriptionConcluded = 0;
+	const room = (unconfirmed?: Unconfirmed) => {
+		const left = READ_MAX - concluded;
+		if (unconfirmed?.length && unconfirmed.every((u) => u.fallback))
+			return Math.min(left, DESCRIPTION_READ_MAX - descriptionConcluded);
+		return left;
+	};
 	// 串行化并发 read 调用，防止同一段被重复判定并重复消耗配额
 	const serial = gate(1);
 
@@ -145,9 +153,17 @@ export function reader({
 			const tried = await trial(query, rootTurnId);
 			if (tried.total === null) return { kind: "unlisted", tried };
 			const left = tried.unconfirmed.length;
-			const parts = waveOf(tried.unconfirmed, room());
+			const primary = tried.unconfirmed.filter((u) => !u.fallback);
+			const fallback = primary.length === 0;
+			const available = room(tried.unconfirmed);
+			const parts = waveOf(fallback ? tried.unconfirmed : primary, available);
 			if (parts.length === 0)
-				return { kind: "read", conditions: [...tally.values()], left };
+				return {
+					kind: "read",
+					conditions: [...tally.values()],
+					left,
+					room: available,
+				};
 			const texts = await segmentTexts(rootTurnId, [
 				...new Set(parts.flatMap((part) => part.experienceIds)),
 			]);
@@ -182,6 +198,7 @@ export function reader({
 							),
 					);
 					concluded += contents.length;
+					if (fallback) descriptionConcluded += contents.length;
 					const counted = tally.get(condition.id) ?? {
 						label: condition.label,
 						read: 0,

@@ -198,7 +198,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		const firstExpId = beforeRows[0]?.id;
 		assert.ok(firstExpId);
 		await pool.query(
-			"update experience set derived_identity = 'v-test' where id = $1",
+			"update experience set extract_version = 1, extract_prompt_hash = 'v-test' where id = $1",
 			[firstExpId],
 		);
 
@@ -211,8 +211,8 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		assert.equal(second.people.get("CAND-001"), lu);
 
 		const afterRows = (
-			await pool.query<{ id: number; derived_identity: string | null }>(
-				"select id, derived_identity from experience where person_id = $1 order by id",
+			await pool.query<{ id: number; extract_prompt_hash: string | null }>(
+				"select id, extract_prompt_hash from experience where person_id = $1 order by id",
 				[lu],
 			)
 		).rows;
@@ -220,7 +220,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			afterRows.map((r) => r.id),
 			beforeRows.map((r) => r.id),
 		);
-		assert.equal(afterRows[0]?.derived_identity, "v-test");
+		assert.equal(afterRows[0]?.extract_prompt_hash, "v-test");
 		const sourceCount = (
 			await pool.query<{ n: number }>(
 				"select count(*)::int as n from profile_source where person_id = $1",
@@ -228,12 +228,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			)
 		).rows[0]?.n;
 		assert.equal(sourceCount, 1);
-
-		// 还原 derived_identity，避免后续快照读取因解析版本不一致而报错。
-		await pool.query(
-			"update experience set derived_identity = null where id=$1",
-			[firstExpId],
-		);
 
 		const xuCandidate = sample.candidates[1];
 		const xuEducation = sample.educations[2];

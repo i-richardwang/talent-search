@@ -65,6 +65,7 @@ function probeTrace(tried: Trial): Probe {
 function foundTrace(finding: PatternFinding): FoundTrace {
 	return {
 		phrases: finding.phrases,
+		...(finding.descriptionPeople ? { descriptionMatched: true } : {}),
 		top: finding.top.slice(0, FOUND_SHOWN).map((m) => m.name),
 	};
 }
@@ -250,7 +251,7 @@ export function agentTools({
 		}),
 		find: tool({
 			description:
-				"测试不区分大小写的正则在人才库短语（内部任职、外部岗位、能力词）中的召回情况，返回各正则命中的短语种数、去重人数及高频短语。用于核实库内写法与召回宽窄（正式检索还会展开词表同义词并覆盖未解析经历原文，因此 probe 人数可能更高）。",
+				"测试不区分大小写的正则，返回短语种数、短语命中人数、高频短语和简历原文命中人数。原文人数仅供参考，正式检索只补入命中段数较少的正则，并展开短语同义词。",
 			inputSchema: z.object({
 				patterns: z.array(z.string()).meta({ description: "待测试的正则列表" }),
 			}),
@@ -287,7 +288,10 @@ export function agentTools({
 				});
 				return {
 					...probeReply(tried),
-					todo: nextOf(tried.unconfirmed.length, reading.room()),
+					todo: nextOf(
+						tried.unconfirmed.length,
+						reading.room(tried.unconfirmed),
+					),
 				};
 			},
 		}),
@@ -315,7 +319,7 @@ export function agentTools({
 				return {
 					conditions: done.conditions,
 					left: done.left,
-					todo: nextOf(done.left, reading.room()),
+					todo: nextOf(done.left, done.room),
 				};
 			},
 		}),

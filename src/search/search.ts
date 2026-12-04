@@ -11,7 +11,7 @@ import { anyLike, execute, placeLike } from "./execute";
 import type { Vocabulary } from "./intent";
 import type { KeywordField } from "./keywords";
 import type { SearchFilters } from "./params";
-import { matching } from "./phrases";
+import { DESCRIPTION_ELIGIBLE, matching } from "./phrases";
 import type { SearchOutcome, Suggestion } from "./result";
 import { queryOfSpec, type SearchSpec } from "./spec";
 import type { Matched, NameFinding, PatternFinding } from "./trace";
@@ -35,26 +35,33 @@ export async function findPhrases(
 	return withCorpusSnapshot(scope, async (store) => {
 		const out: PatternFinding[] = [];
 		for (const pattern of new Set(patterns)) {
-			const found = await matching(store, () =>
-				store.execute<{ name: string | null; people: number }>(sql`
+			const found = await matching(store, async () => {
+				await store.execute(sql`select '' ~* ${pattern}`);
+				return store.execute<{ name: string | null; people: number }>(sql`
 					select p.text as name, count(distinct e.person_id)::int as people
 					from phrase p
 					join experience_phrase ep on ep.phrase_id = p.id and ep.route <> 'description'
 					join experience e on e.id = ep.experience_id and not e.unemployed
 					where p.text ~* ${pattern}
 					group by grouping sets ((p.text), ())
-					order by people desc, p.text`),
-			);
+					order by people desc, p.text`);
+			});
 			if ("problem" in found) {
 				out.push({
 					pattern,
 					phrases: 0,
 					people: 0,
+					descriptionPeople: null,
 					top: [],
 					problem: found.problem,
 				});
 				continue;
 			}
+			const description = await matching(store, () =>
+				store.execute<{ people: number }>(sql`
+					select count(distinct e.person_id)::int as people from experience e
+					where ${DESCRIPTION_ELIGIBLE} and e.description ~* ${pattern}`),
+			);
 			const top = found.value.rows.flatMap(({ name, people }) =>
 				name === null ? [] : [{ name, people }],
 			);
@@ -62,6 +69,10 @@ export async function findPhrases(
 				pattern,
 				phrases: top.length,
 				people: found.value.rows.find((row) => row.name === null)?.people ?? 0,
+				descriptionPeople:
+					"value" in description
+						? (description.value.rows[0]?.people ?? 0)
+						: null,
 				top: top.slice(0, MAX_FOUND),
 				problem: null,
 			});

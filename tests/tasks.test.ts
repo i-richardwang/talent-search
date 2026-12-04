@@ -138,7 +138,7 @@ describe("同步与解析", () => {
 			process.env.DERIVE_SCHEDULE_ENABLED = "false";
 			assert.equal(await enabled(), true);
 			await db.execute(
-				sql`update experience set derived_identity=null where id=(select min(id) from experience)`,
+				sql`update experience set extract_version=null where id=(select min(id) from experience)`,
 			);
 			assert.equal(
 				(await runTask("derive", { trigger: "schedule" }))?.failure,
@@ -175,10 +175,10 @@ describe("同步与解析", () => {
 			id: number;
 			content_key: string;
 			months: number;
-			version: string;
+			version: number;
 			edges: number;
 		}>(sql`
-			select id, content_key, months, derived_identity as version,
+			select id, content_key, months, extract_version as version,
 			(select count(*)::int from experience_phrase ep where ep.experience_id = e.id) as edges
 			from experience e where end_date is null and months > 12 order by id limit 1`);
 		const original = before.rows[0];
@@ -200,10 +200,10 @@ describe("同步与解析", () => {
 			id: number;
 			content_key: string;
 			months: number;
-			version: string;
+			version: number;
 			edges: number;
 		}>(sql`
-			select id, content_key, months, derived_identity as version,
+			select id, content_key, months, extract_version as version,
 			(select count(*)::int from experience_phrase ep where ep.experience_id = e.id) as edges
 			from experience e where id = ${original.id}`);
 		assert.deepEqual(after.rows[0], original);
@@ -239,19 +239,12 @@ describe("同步与解析", () => {
 
 	test("数据页看得到每一段的解析结果", async () => {
 		const { peoplePage, personDetail } = await import("#/server/data");
-		const { deriveStandard } = await import("#/corpus/derive-standard");
-		const { withReadSnapshot } = await import("#/db/snapshot");
 		const list = await peoplePage("all", "", 1);
 		assert.equal(list.total, 29);
 		assert.equal(list.rows.length, 29);
 		assert.equal(list.pages, 1);
 		assert.equal(list.from, 1);
-		const { version } = await withReadSnapshot("all", deriveStandard);
-		const { rows: underived } = await db.execute<{ n: number }>(
-			sql`select count(*)::int as n from experience
-			where derived_identity is distinct from ${version}`,
-		);
-		assert.equal(underived[0]?.n, 0);
+		assert.equal(await underived(), 0);
 		const one = list.rows[0];
 		assert.ok(one);
 		assert.deepEqual(
@@ -333,7 +326,7 @@ describe("同步与解析", () => {
 			createHash("sha256").update(String(i)).digest("hex"),
 		).join("");
 		await db.execute(sql`
-			update experience set description = ${long}, derived_identity = null
+			update experience set description = ${long}, extract_version = null, align_version = null
 			where id = (select min(id) from experience where kind = 'external' and not unemployed)`);
 
 		const restoreLong = answerChat((system, prompt) =>

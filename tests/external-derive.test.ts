@@ -56,7 +56,7 @@ async function run(kind: "sync" | "derive") {
 }
 async function facts() {
 	return (
-		await pool.query(`select e.id,e.seq_inferred_l1,e.seq_inferred_l2,e.unanswered,e.derived_identity, ep.route,p.text,ep.engagement
+		await pool.query(`select e.id,e.seq_inferred_l1,e.seq_inferred_l2,e.unanswered,e.extract_version,e.align_version,e.extract_prompt_hash,e.align_prompt_hash, ep.route,p.text,ep.engagement
 	from experience e left join experience_phrase ep on ep.experience_id=e.id left join phrase p on p.id=ep.phrase_id
 	order by e.id,ep.route,p.text`)
 	).rows;
@@ -90,12 +90,10 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 			select min(id) from experience where kind='external' and not unemployed and description<>'')`,
 		[`使用 ${tool} 发布测试服务。`],
 	);
-	await pool.query("update experience set derived_identity='previous'");
+	await pool.query("update experience set extract_version=0, align_version=0");
 	await run("derive");
 	const progress = await deriveProgress();
-	assert.ok(
-		progress.staging && progress.done > 0 && progress.done < progress.total,
-	);
+	assert.ok(progress.done > 0 && progress.done < progress.total);
 	assert.ok((progress.externalPending ?? 0) > 0);
 	const extract = await read("extract");
 	const align = await read("align");
@@ -179,11 +177,12 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 		align.standard,
 		align.inputs.map((r) => ({ id: r.id, result: { seq: "" } })),
 	);
-	assert.ok((await deriveProgress()).staging);
+	assert.ok((await deriveProgress()).done < (await deriveProgress()).total);
 	await run("derive");
 	const complete = await deriveProgress();
 	assert.equal(complete.done, complete.total);
-	assert.equal(complete.staging, false);
+	assert.equal(complete.extractDone, complete.total);
+	assert.equal(complete.alignDone, complete.total);
 	const external = await facts();
 	assert.equal(
 		external.filter(
@@ -192,13 +191,13 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 		).length,
 		1,
 	);
-	await pool.query("update experience set derived_identity='previous'");
+	await pool.query("update experience set extract_version=0, align_version=0");
 	process.env.EXTRACT_MODEL = model;
 	process.env.DERIVE_MODE = "model";
 	await run("derive");
 	assert.deepEqual(await facts(), external);
 	await pool.query("delete from derive_request");
-	await pool.query("update experience set derived_identity='previous'");
+	await pool.query("update experience set extract_version=0, align_version=0");
 	const toolsSeen = new Set<string>();
 	const restore = answerChat((system, _prompt, request) => {
 		assert.equal(request.tool_choice, "required");
@@ -213,7 +212,7 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 	}
 	assert.deepEqual(await facts(), external);
 	assert.deepEqual([...toolsSeen].sort(), ["derive_list", "derive_submit"]);
-	await pool.query("update experience set derived_identity='previous'");
+	await pool.query("update experience set extract_version=0, align_version=0");
 	process.env.DERIVE_MODE = "external";
 	await run("derive");
 	assert.equal((await read("extract")).inputs.length, 0);
@@ -226,7 +225,7 @@ test("序列树变化会拒收旧的对齐结果，抽取标准仍然有效，�
 	await run("sync");
 	await pool.query("delete from completion_cache");
 	await pool.query("delete from derive_request");
-	await pool.query("update experience set derived_identity='previous'");
+	await pool.query("update experience set extract_version=0, align_version=0");
 	await run("derive");
 	const old = await read("align");
 	const extract = await read("extract");
@@ -279,7 +278,7 @@ test("同步删除了提供原文的经历时拒收旧请求，同样的输入�
 	await pool.query("delete from completion_cache");
 	await pool.query("delete from derive_request");
 	await pool.query(
-		"update experience set unanswered=false, derived_identity=null",
+		"update experience set extract_failed=false, align_failed=false, extract_version=null, align_version=null",
 	);
 	await run("derive");
 	const group = await read("extract");
@@ -310,11 +309,11 @@ test("同步删除了提供原文的经历时拒收旧请求，同样的输入�
 		entry.id,
 	]);
 	const { deriveStandard } = await import("#/corpus/derive-standard");
-	const { version } = await deriveStandard(pool);
+	const { extract } = await deriveStandard(pool);
 	await pool.query(
-		`insert into experience (person_id,kind,unemployed,start_date,end_date,title,description,company,months,derived_identity)
+		`insert into experience (person_id,kind,unemployed,start_date,end_date,title,description,company,months,extract_version)
 		select person_id,kind,false,start_date-1,end_date,title,description,company,months,$2 from experience where id=$1`,
-		[source.experience_id, version],
+		[source.experience_id, extract.version],
 	);
 	await pool.query("delete from experience where id=$1", [
 		source.experience_id,
@@ -331,7 +330,9 @@ test("并发批次以相反顺序提交不同结果，每项只保存第一份",
 	await run("sync");
 	await pool.query("delete from completion_cache");
 	await pool.query("delete from derive_request");
-	await pool.query("update experience set derived_identity=null");
+	await pool.query(
+		"update experience set extract_version=null, align_version=null",
+	);
 	await run("derive");
 	const align = await read("align");
 	const remaining = align.inputs.slice(0, 2);
@@ -370,7 +371,7 @@ test("按标准与模型复用已保存的回答，外部取题跳过已有答�
 	assert.ok(row);
 	const description = "合成用例积累的指标分析经历。";
 	await pool.query(
-		"update experience set description=$1, derived_identity=null where id=$2",
+		"update experience set description=$1, extract_version=null, align_version=null where id=$2",
 		[description, row.id],
 	);
 	const restore = answerChat((system) =>
@@ -387,7 +388,9 @@ test("按标准与模型复用已保存的回答，外部取题跳过已有答�
 		restore();
 	}
 	await pool.query("delete from derive_request");
-	await pool.query("update experience set derived_identity=null");
+	await pool.query(
+		"update experience set extract_version=null, align_version=null",
+	);
 	process.env.DERIVE_MODE = "external";
 	await run("derive");
 	assert.ok(

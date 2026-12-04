@@ -1,8 +1,8 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import { phrasePlan } from "#/corpus/derive";
-import { currentTree, deriveStandard } from "#/corpus/derive-standard";
-import { prunePhrases } from "#/corpus/phrases";
+import { deriveStandard } from "#/corpus/derive-standard";
+import { phraseContentSql, prunePhrases } from "#/corpus/phrases";
 import { recruitingBatch } from "#/corpus/recruiting-contract";
 import { importRecruitingBatch } from "#/corpus/recruiting-import";
 import { corpusTransaction } from "#/corpus/session";
@@ -280,9 +280,7 @@ export async function publishDemoCorpus(
 
 async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	const standard = await deriveStandard(c);
-	const sequences =
-		standard.mode === "text" ? await currentTree(c) : standard.tree;
-	const tree = new Set(sequences.map((pair) => pair.join(">")));
+	const tree = new Set(standard.tree.map((pair) => pair.join(">")));
 	const key = (person: string, company: string, title: string) =>
 		JSON.stringify([person, company, title]);
 	type Reading = (typeof employeeReadings)[number][3];
@@ -371,14 +369,19 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	);
 	await c.query(
 		`update experience e
-		set seq_inferred_l1=r.l1,seq_inferred_l2=r.l2,derived_identity=$4
+		set seq_inferred_l1=r.l1,seq_inferred_l2=r.l2,extract_version=$4,align_version=$5,
+			extract_prompt_hash=$6,align_prompt_hash=$7,align_catalog_hash=$8,extract_content_hash=${phraseContentSql}
 		from unnest($1::int[],$2::text[],$3::text[]) as r(id,l1,l2)
 		where e.id=r.id`,
 		[
 			inferred.map(([id]) => id),
 			inferred.map(([, l1]) => l1),
 			inferred.map(([, , l2]) => l2),
-			standard.version,
+			standard.extract.version,
+			standard.align.version,
+			standard.extract.promptHash,
+			standard.align.promptHash,
+			standard.catalogHash,
 		],
 	);
 	await prunePhrases(c);

@@ -7,6 +7,7 @@ export type PatternFinding = {
 	pattern: string;
 	phrases: number;
 	people: number;
+	descriptionPeople: number | null;
 	top: Matched[];
 	problem: string | null;
 };
@@ -66,7 +67,11 @@ export type DiscoveryTrace =
 	  }
 	| { kind: "problem" };
 
-export type FoundTrace = { phrases: number; top: string[] };
+export type FoundTrace = {
+	phrases: number;
+	top: string[];
+	descriptionMatched?: boolean;
+};
 
 export type Probe = {
 	conditions: {

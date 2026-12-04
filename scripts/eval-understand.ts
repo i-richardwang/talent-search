@@ -24,6 +24,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { db, pool } from "#/db";
 import { authUser } from "#/db/schema";
+import { withReadSnapshot } from "#/db/snapshot";
 import { internalWordsIn } from "#/lib/internal-words";
 import { ORG_SEPARATOR } from "#/lib/org";
 import { compileConditions } from "#/search/compile";
@@ -42,6 +43,7 @@ import { companyFacts, streamFacts } from "#/server/discover";
 import { judgeSegments, understand } from "#/server/llm";
 import { type RecordStep, reader } from "#/server/reading";
 import { scoreEvidence } from "#/server/scoring";
+import { deriveProgress } from "#/server/tasks";
 import { createTurn, deleteSearch } from "#/server/turn";
 
 const PEOPLE_COUNT =
@@ -217,10 +219,8 @@ const EVAL_ACCOUNT = "eval";
 
 let failed = 0;
 try {
-	const { rows: pending } = await pool.query<{ total: number }>(
-		"select count(*)::int as total from experience where not unemployed and derived_identity is null",
-	);
-	if (pending[0]?.total)
+	const { done, total } = await deriveProgress();
+	if (done !== total)
 		throw new Error(
 			"人才库还有未解析的经历；先在验收库运行 derive，再验收名单，不能把尚未生成的说法当作无人匹配",
 		);
@@ -233,12 +233,17 @@ try {
 			username: EVAL_ACCOUNT,
 		})
 		.onConflictDoNothing();
+	const { rows: orgs } = await withReadSnapshot("all", (client) =>
+		client.query<{ org_path: string }>(
+			`select distinct split_part(cur_dept_path, $1, 1) as org_path
+			 from person_card where cur_dept_path <> ''`,
+			[ORG_SEPARATOR],
+		),
+	);
 	await pool.query(
 		`insert into account_scope (user_id, org_path)
-		 select distinct $1, split_part(cur_dept_path, $2, 1) from person_card
-		 where cur_dept_path <> ''
-		 on conflict do nothing`,
-		[EVAL_ACCOUNT, ORG_SEPARATOR],
+		 select $1, unnest($2::text[]) on conflict do nothing`,
+		[EVAL_ACCOUNT, orgs.map(({ org_path }) => org_path)],
 	);
 	const scope = { account: EVAL_ACCOUNT };
 	const facts = {

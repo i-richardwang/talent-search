@@ -361,7 +361,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	assert.equal(types.rowCount, 2);
 	const { criterionKey } = await import("#/search/verdict");
 	await pool.query(
-		"insert into experience_verdict(root_turn_id,criterion_key,content,fits) select $1,$2,content_key||coalesce(derived_identity,''),true from experience where id=$3",
+		"insert into experience_verdict(root_turn_id,criterion_key,content,fits) select $1,$2,md5(jsonb_build_array(e.content_key, coalesce(e.extract_content_hash, md5('[]')), e.seq_inferred_l1, e.seq_inferred_l2)::text),true from experience e where id=$3",
 		[root, criterionKey("岗位经历"), firstTwo[0]],
 	);
 	const remaining = await probe(query, root);

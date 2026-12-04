@@ -2,6 +2,74 @@
 
 所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。根据目标库当前结构按需执行对应章节。
 
+## 经历解析升级
+
+暂停应用、解析调度以及外部领题和提交，在停写备份副本执行下列事务。保留正式表中已生效的短语和推断序列。旧影子表里的未发布结果需要重新领题。旧 `derived_identity` 无法还原两个提示词哈希，所以存量哈希留空，后续可用 `--refresh-extract`、`--refresh-align` 分批补齐。有正式结果的段登记为当前语义版本 1，目录指纹以升级时的序列目录为准。
+
+旧库只记录汇总失败标记。升级时，带原文回退说法且标记失败的外部段登记为抽取失败，其余标记失败的段登记为对齐失败。两项同时失败的旧记录会保留抽取失败标记，可在核对后按需刷新对齐。已有在途请求作废，精确匹配的 `completion_cache` 仍可复用。
+
+```sql
+begin;
+
+alter table public.experience
+  add column extract_version integer,
+  add column extract_prompt_hash text,
+  add column extract_content_hash text,
+  add column extract_failed boolean not null default false,
+  add column align_version integer,
+  add column align_prompt_hash text,
+  add column align_catalog_hash text,
+  add column align_failed boolean not null default false;
+
+with catalog as (
+  select encode(sha256(convert_to(coalesce(
+    jsonb_agg(jsonb_build_array(seq_l1, seq_l2)
+      order by seq_l1 collate "C", seq_l2 collate "C"), '[]'::jsonb
+  )::text, 'UTF8')), 'hex') as hash
+  from public.sequence_catalog
+), phrases as (
+  select ep.experience_id,
+    md5(jsonb_agg(jsonb_build_array(ep.route, p.text, ep.engagement)
+      order by ep.route collate "C", p.text collate "C")::text) as content_hash,
+    bool_or(ep.route = 'description') as uses_description
+  from public.experience_phrase ep
+  join public.phrase p on p.id = ep.phrase_id
+  group by ep.experience_id
+)
+update public.experience e
+set extract_version = case when e.derived_identity is not null then 1 end,
+    align_version = case when e.derived_identity is not null then 1 end,
+    align_catalog_hash = case when e.derived_identity is not null then c.hash end,
+    extract_content_hash = p.content_hash,
+    extract_failed = e.unanswered and coalesce(p.uses_description, false),
+    align_failed = e.unanswered and not coalesce(p.uses_description, false)
+from public.experience original cross join catalog c
+left join phrases p on p.experience_id = original.id
+where e.id = original.id;
+
+update public.experience_verdict v
+set content = md5(jsonb_build_array(e.content_key,
+    coalesce(e.extract_content_hash, md5('[]')), e.seq_inferred_l1, e.seq_inferred_l2)::text)
+from public.experience e
+where v.content = e.content_key || coalesce(e.derived_identity, '');
+
+delete from public.derive_request;
+drop table if exists public.experience_phrase_next;
+drop table if exists public.experience_next;
+delete from public.phrase p where not exists (
+  select 1 from public.experience_phrase ep where ep.phrase_id = p.id
+);
+
+alter table public.experience
+  drop constraint if exists experience_unanswered_derived,
+  drop column unanswered,
+  drop column derived_identity,
+  add column unanswered boolean generated always as (extract_failed or align_failed) stored not null;
+commit;
+```
+
+将 `DATABASE_URL` 指向副本，执行 `bun run db:push` 并核对差异。本次沿用既有视图定义。切换前抽查短语证据、推断序列、已有判定和受限账号的可见范围，并确认解析进度中的待办仅包含原先无正式结果的经历。
+
 ## 从 b092baa 升级：招聘批次与经历类型
 
 在 PostgreSQL 17 副本中执行以下事务。存量经历默认赋予 `experience_type = 'work'`，重建 `content_key` 生成列并逐行校验键值未变化（若变化则自动回滚）：
