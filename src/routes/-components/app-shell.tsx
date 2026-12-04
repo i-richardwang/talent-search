@@ -18,18 +18,11 @@ import {
 	useNavHotkey,
 } from "./nav-control";
 
-/**
- * 每一屏共用的外壳：左侧导航落在画布上，右边一张内容卡片装这一屏。外壳只挂一次，
- * 换屏时导航栏不重挂。导航栏记住的样子由根路由的 loader 从 cookie 读出（`nav-prefs.ts`）。
- * lg 以下同一份导航内容收进左边的抽屉。全部搜索记录的抽屉只在这里画一个；
- * 换屏时两个抽屉都关上。
- */
 export function AppShell({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [allRecents, setAllRecents] = useState(false);
 	const [commandOpen, setCommandOpen] = useState(false);
 	const docked = useNavDocked();
-	// 换屏就收起抽屉和命令面板
 	const { pathname } = useLocation();
 	const [shownPath, setShownPath] = useState(pathname);
 	if (shownPath !== pathname) {
@@ -46,7 +39,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 			setPrefsState((current) => ({ ...current, ...patch })),
 		[],
 	);
-	// 改过就写回 cookie；首帧写回的是刚读出来的同一份
 	useEffect(() => writeNavPrefs(prefs), [prefs]);
 	const toggle = useCallback(
 		() => setPrefs({ collapsed: !prefs.collapsed }),

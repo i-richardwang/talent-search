@@ -75,7 +75,6 @@ function collectBranchKeys(nodes: readonly BuiltNode[], out: Set<string>) {
 	}
 }
 
-/** 技能词典层级树视图：按宽词 → 细词归属呈现，支持实时搜索展开与一键跳转词条详情。 */
 export function TermTreeView({
 	items,
 	selected,
@@ -89,7 +88,6 @@ export function TermTreeView({
 	const [query, setQuery] = useState("");
 	const forest = useMemo(() => buildForest(items), [items]);
 	const [expanded, setExpanded] = useState<Set<string>>(() => {
-		// 默认展开人数最多的前 6 个带细分的宽词分支，首屏即能直观感知层级结构
 		const initial = new Set<string>();
 		let count = 0;
 		for (const root of forest) {

@@ -26,7 +26,6 @@ import type { PoolActions, PoolBoardData } from "./pool-board";
 
 type Imports = Extract<PoolBoardData["list"], { tab: "imports" }>;
 
-/** 一份简历读到哪一步，画法读 `status-badge.tsx` 的那张表。 */
 const IMPORT_STATUS: Record<string, [string, StatusTone]> = {
 	queued: ["还在读", "running"],
 	processing: ["还在读", "running"],
@@ -42,10 +41,6 @@ const IMPORT_FILTER_OPTIONS = [
 	{ value: "pending", label: "待确认" },
 ] as const;
 
-/**
- * 上传过的简历：还在读的、要你确认是谁的、没读出来的，和已经入池的。还有在读的时候
- * 隔两秒取一次，读完就停。
- */
 export function PoolImports({
 	board,
 	imports,
@@ -62,7 +57,6 @@ export function PoolImports({
 	const navigate = useNavigate({ from: "/pools" });
 	const [needle, setNeedle] = useSearchDraft(view.q, "imports");
 	const { rows } = imports.table;
-	// 看得到不止一个池时，每份简历写上传到了哪个池
 	const poolNames =
 		board.pools.length > 1
 			? new Map(board.pools.map((p) => [p.id, p.name]))

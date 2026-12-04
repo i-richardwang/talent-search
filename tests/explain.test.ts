@@ -1,8 +1,3 @@
-/**
- * 搜索条件的详情照真正执行的条件解析：设计系统里展示的每个样例，都是这里解析出来的样子；
- * 「且」「或」展开成几种之一，同一属性的「或」并成一行，翻不出来的部分明说说不清楚。
- * 只解析语法树，不连数据库。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { QueryCondition } from "#/search/query";

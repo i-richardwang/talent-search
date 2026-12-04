@@ -5,7 +5,6 @@ import { localDate } from "#/lib/format";
 import { fetchPerson } from "#/server/functions";
 import { useLocalDay } from "../-lib/local-day";
 
-/** 人员总库上点开一个人：和别处同一份详情，关掉回到刚才那张表。 */
 export const Route = createFileRoute("/data/$personId")({
 	loader: async ({ params }) => {
 		const data = await fetchPerson({ data: { personId: params.personId } });
@@ -16,7 +15,6 @@ export const Route = createFileRoute("/data/$personId")({
 	notFoundComponent: PersonNotFound,
 });
 
-/** 关掉抽屉是回到刚才那张表，所以词和页码原样带回去。 */
 function useClose() {
 	const navigate = useNavigate();
 	const search = Route.useSearch();

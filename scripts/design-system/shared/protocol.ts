@@ -7,17 +7,8 @@ import {
 	type Theme,
 } from "./tokens/registry";
 
-/*
- * 外壳、预览页与开发服务器之间的约定。预览页是同源的 iframe（`PREVIEW_PATH`），
- * 外壳把要画的状态和放动画的命令发过去；预览页报告自己准备好了，以及在颜色页上
- * 点选了哪个颜色。外壳和预览页的 postMessage 与消息监听都只经过这里：只收同源、来自对方窗口、
- * 形状校验通过的消息。
- */
-
-/** 预览页的地址；同一个入口按它分出预览页和外壳。 */
 export const PREVIEW_PATH = "/preview";
 
-/** 开发服务器上把修改写回源文件的接口：POST 一份修改，回写入了的文件路径。 */
 export const APPLY_PATH = "/__design-system/apply";
 
 export const PLAYBACK_SPEEDS = [1, 0.5, 0.25] as const;
@@ -27,13 +18,11 @@ export interface PreviewState {
 	page: PreviewPageId;
 	draft: Draft;
 	theme: Theme;
-	/** 右栏正在调的那一档尺寸，组件页高亮它。 */
 	sizeTier: SizeTier;
 	speed: PlaybackSpeed;
 	selectedColor: string;
 }
 
-/** 外壳打开一页时预览状态的初值（页与修改之外的几项）；换页时尺寸档回到这里。 */
 export const INITIAL_PREVIEW = {
 	selectedColor: "--color-primary",
 	sizeTier: "middle",
@@ -87,7 +76,6 @@ export function isToShell(value: unknown): value is ToShell {
 	);
 }
 
-/** 收 `source` 窗口发来、通过校验的消息；返回取消监听的函数。 */
 function listen<Message>(
 	source: () => Window | null | undefined,
 	accepts: (value: unknown) => value is Message,
@@ -103,22 +91,18 @@ function listen<Message>(
 	return () => window.removeEventListener("message", receive);
 }
 
-/** 外壳：发给一块预览框里的预览页。 */
 export const sendToPreview = (
 	frame: Window | null | undefined,
 	message: ToPreview,
 ) => frame?.postMessage(message, location.origin);
 
-/** 外壳：听一块预览框里的预览页。 */
 export const listenToPreview = (
 	frame: () => Window | null | undefined,
 	handle: (message: ToShell) => void,
 ) => listen(frame, isToShell, handle);
 
-/** 预览页：发给外壳。 */
 export const sendToShell = (message: ToShell) =>
 	window.parent.postMessage(message, location.origin);
 
-/** 预览页：听外壳。 */
 export const listenToShell = (handle: (message: ToPreview) => void) =>
 	listen(() => window.parent, isToPreview, handle);

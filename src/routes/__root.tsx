@@ -23,13 +23,9 @@ import { NAV_COOKIE, navPrefsOf } from "./-lib/nav-prefs";
 import { RECENT_PAGE_SIZE } from "./-lib/recent";
 import { RecentsProvider } from "./-lib/recents";
 
-// 首帧绘制前按系统深浅色切换 `dark` 类，深色令牌不会先以浅色闪一下。
+// 首帧绘制前同步系统深浅色主题，避免暗色模式闪白。
 const SYNC_COLOR_MODE = `(()=>{try{const m=matchMedia("(prefers-color-scheme: dark)"),a=e=>{const d=document.documentElement;d.classList.toggle("dark",e.matches);d.style.colorScheme=e.matches?"dark":"light"};a(m);m.addEventListener("change",a)}catch(e){}})()`;
 
-/**
- * 导航栏记住的样子：服务端直出时读请求带来的 cookie，浏览器里（换屏、重取时）读
- * `document.cookie`，服务端和浏览器读的是同一个 cookie。
- */
 const readNavPrefs = createIsomorphicFn()
 	.server(() => navPrefsOf(getCookie(NAV_COOKIE)))
 	.client(() => {
@@ -60,8 +56,7 @@ export const Route = createRootRoute({
 		}
 		return { user };
 	},
-	// 最近搜索的第一页，之后由 `RecentsProvider` 接手。取不到时是 null：导航栏和首页各自说
-	// 取不到并给重试，不当成还没有记录。
+	// recent 为 null 表示加载失败（与空记录区分），由导航栏和首页各自提供重试。
 	loader: async ({ context }) => {
 		const base = { nav: readNavPrefs(), user: context.user };
 		if (!context.user) return { ...base, recent: null, understanding: false };
@@ -102,7 +97,7 @@ function RootComponent() {
 
 function RootDocument({ children }: { children: ReactNode }) {
 	return (
-		// 头部脚本在水合前就改了 <html> 的类和 colorScheme，服务端输出与之不同是预期内的。
+		// 内联脚本会在水合前修改 <html> 的 class 与 colorScheme，抑制预期的水合差异警告。
 		<html lang="zh-CN" suppressHydrationWarning>
 			<head>
 				<HeadContent />
@@ -110,7 +105,6 @@ function RootDocument({ children }: { children: ReactNode }) {
 				<script dangerouslySetInnerHTML={{ __html: SYNC_COLOR_MODE }} />
 			</head>
 			<body className="bg-canvas text-fg">
-				{/* 系统开了「减少动态效果」时，motion 组件不放位移、缩放和布局动画，只留淡入淡出。 */}
 				<MotionConfig reducedMotion="user">
 					{children}
 					<Toaster />

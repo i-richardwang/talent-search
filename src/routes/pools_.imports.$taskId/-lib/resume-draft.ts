@@ -22,10 +22,6 @@ const blank: Resume = {
 	experiences: [],
 };
 
-/**
- * 待确认简历的草稿：HR 改过的字段、按原件日期就地校验的结果，以及要提交的那一份简历。
- * 最高学历的学校、专业、学历和毕业年份由页面上那几格编辑，提交时写回最高的那一段教育。
- */
 export function useResumeDraft({
 	initial,
 	initialTouch,
@@ -43,7 +39,7 @@ export function useResumeDraft({
 	const [gradYearText, setGradYearValue] = useState(() =>
 		String(profile.graduationYear ?? ""),
 	);
-	// 编号按位置起，服务端和浏览器渲染出同一份；新加的一段接着往后编
+	// 初始 ID 按索引顺序生成，避免 SSR 与客户端水合不一致；新增项继续递增。
 	const nextJobId = useRef((initial ?? blank).experiences.length);
 	const [jobs, setJobs] = useState(() =>
 		(initial ?? blank).experiences.map((value, i) => ({
@@ -88,7 +84,6 @@ export function useResumeDraft({
 
 	return {
 		draft,
-		/** 有没有没提交的修改：离开前要问一声。 */
 		dirty,
 		setDirty,
 		invalid,
@@ -103,7 +98,6 @@ export function useResumeDraft({
 			edited();
 			setGradYearValue(text);
 		},
-		/** 最高学历以外的几段教育：最高的那段就是上面那几格。 */
 		otherEducations: (profile.educations ?? []).flatMap((ed, index) =>
 			ed === top ? [] : [{ ed, index }],
 		),

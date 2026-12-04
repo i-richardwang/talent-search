@@ -22,10 +22,6 @@ const MOTION_LABEL: Record<MotionAction, string> = {
 	replay: "重播",
 };
 
-/**
- * 一块预览：iframe 里加载预览页，上面一条写是修改前还是修改后、哪种外观。有进出场可放的页
- * 多一条放动画的工具条；预览速度每块各记一份，并排对比时两块各放各的。
- */
 export function PreviewFrame({
 	compare,
 	motion,
@@ -34,10 +30,8 @@ export function PreviewFrame({
 	state: shared,
 }: {
 	compare: boolean;
-	/** 这一页有进出场可放。 */
 	motion: boolean;
 	onSelectColor: (token: string) => void;
-	/** 画修改前的样子（不带修改）。 */
 	original: boolean;
 	state: Omit<PreviewState, "speed">;
 }) {

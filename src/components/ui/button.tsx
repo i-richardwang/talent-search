@@ -14,15 +14,7 @@ import {
 import { Icon } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
-/*
- * 按钮。链接用 `render`（传路由的 `<Link>` 或 `<a>`），不用 `href` / `target`：站内跳转要
- * 走路由。
- *
- * 按下去要等结果的动作，`onClick` 把它的 Promise 交回来：按下后立即挡住连按，超过短延迟
- * 仍未返回才切到加载态，避免剪贴板复制等瞬时异步操作引起闪烁。加载态由别处的状态决定时
- * （一次表单提交、一次导航）才传 `loading`。
- */
-
+// 延迟显示加载态，避免剪贴板复制等瞬时异步操作闪烁。
 const WAITING_SHOW_MS = 150;
 
 type ButtonType = "default" | "primary" | "fill" | "text" | "text-secondary";
@@ -32,14 +24,13 @@ type ButtonOutdent = boolean | "start" | "end";
 export interface ButtonProps
 	extends Omit<useRender.ComponentProps<"button">, "type" | "onClick"> {
 	block?: boolean;
-	/** 只对 primary：换成危险色。 */
+	/** 仅在 type="primary" 时生效。 */
 	danger?: boolean;
 	htmlType?: "button" | "submit" | "reset";
-	/** 图标组件按 small 画；画好的图标（`ActionIcon` 交来的）原样放。 */
 	icon?: LucideIcon | ReactElement;
 	loading?: boolean;
 	onClick?: (event: MouseEvent<HTMLButtonElement>) => unknown;
-	/** 只对 text：用负外边距抵消水平内边距，使文字与相邻文案边线对齐。 */
+	/** 仅在 type="text" 时生效，用负外边距抵消水平内边距以对齐相邻文本。 */
 	outdent?: ButtonOutdent;
 	size?: ButtonSize;
 	type?: ButtonType;
@@ -62,7 +53,6 @@ const VARIANT = {
 	fill: "ui-button-variant-fill",
 	primary: "ui-button-variant-primary",
 	text: "ui-button-variant-text",
-	/** 和 text 一样没有底，字是次要色，悬停变成正文色：表格行尾、并排的几个复制钮。 */
 	"text-secondary": "ui-button-variant-text ui-button-variant-text-secondary",
 } as const;
 
@@ -183,7 +173,7 @@ export function Button({
 
 	return useRender({
 		defaultTagName: "button",
-		// 忙与禁用的状态由组件说了算，放在调用处的属性之后。
+		// aria-busy / aria-disabled 由组件内部状态决定，置于外部 props 之后避免被覆盖。
 		props: mergeProps<"button">(defaultProps, props, {
 			"aria-busy": loading || undefined,
 			"aria-disabled": interactionDisabled || undefined,
@@ -193,5 +183,5 @@ export function Button({
 	});
 }
 
-/** 浮层触发器按它认出这是原生 `<button>`（见 `native-button.ts`）。 */
+// 供 native-button.ts 识别为原生 <button> 触发器。
 Button.displayName = "Button";

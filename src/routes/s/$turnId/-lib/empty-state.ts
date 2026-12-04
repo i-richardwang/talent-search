@@ -3,18 +3,9 @@ import { labelsInSentence, type QueryCondition, withOff } from "#/search/query";
 import type { SearchMode } from "#/server/turn";
 import { CLEARED_FILTERS, type View } from "./view-params";
 
-/**
- * 名单还没列全时的下一步：句子里说补充条件，按钮是条件不变接着往下找。
- * 名单上方的提示（`completeness.tsx`）和空态说同一句、用同一个按钮。
- */
 export const NARROW = "补充职级、部门等条件可以找得更准。";
 export const CONTINUE_LABEL = "继续找";
 
-/**
- * 空态给的下一步。HR 不需要懂条件怎么分强度：要么是一个按下去名单就变的按钮，按钮上写
- * 会得到什么；要么请他自己再说一句（`say`），光标进输入框，对话的输入框里换上一句
- * 示范说法（`example`）。
- */
 export type EmptyNext =
 	| { kind: "act"; label: string; onClick: () => unknown }
 	| { kind: "say"; example?: string };
@@ -22,47 +13,31 @@ export type EmptyNext =
 type EmptyCopy = {
 	title: string;
 	hint: string;
-	/** 没有能做的事时为 null（没配 AI 服务的对话，名单又停在要 AI 才能往下走的地方）。 */
 	next: EmptyNext | null;
 };
 
 type Handlers = {
-	/** 对话还是关键词。关键词没有停用，也没有 AI 可以说话，只有框里的词可改。 */
 	mode: SearchMode;
-	/** 这条查询的条件。「全部启用」「去掉这一项」改的是它。 */
 	conditions: readonly QueryCondition[];
-	/** 改视图：筛选、翻页。不产生新的查询记录。 */
 	onChange: (next: Partial<View>) => void;
-	/** 改查询：记一条新记录。 */
 	onReviseQuery: (next: QueryCondition[]) => unknown;
-	/** 替 HR 对 AI 说一句话，和他自己在输入框里说的一样。没配 AI 服务时不给。 */
 	onSay?: (text: string) => unknown;
-	/** 条件不变，接着往下找：记一条新记录。没有谁能接着找时（没配 AI 服务）不给。 */
 	onContinue?: () => unknown;
-	/** 有地方让 HR 自己写：对话配了 AI 服务，或者关键词的框。没有时 `say` 不出现。 */
 	canSay: boolean;
 };
 
-/** 请 HR 再说一句；没有地方可说时没有下一步。 */
 const say = (h: Handlers, example?: string): EmptyNext | null =>
 	h.canSay ? { kind: "say", example } : null;
 
 const quoted = (conditions: readonly QueryCondition[]) =>
 	conditions.map((c) => `「${c.label}」`).join("");
 
-/**
- * 名单空了该说什么，以及给一条什么样的下一步。成因由检索层判定（`search/empty.ts`
- * 的 `emptyReason`），这里只翻译成文案，不用计数反推。
- * 改视图走 `onChange`，改条件走 `onReviseQuery`，要 AI 改写条件的走 `onSay`。成因在这里穷尽。
- */
 const COPY: {
 	[K in EmptyReason["kind"]]: (
 		reason: Extract<EmptyReason, { kind: K }>,
 		h: Handlers,
 	) => EmptyCopy;
 } = {
-	// 太宽的那几项去掉之后还有别的条件，去掉就能出名单；没有别的了，只能换个具体的说法。
-	// 太宽的是排除条件时，太常见的是要排除的那种经历
 	overflowEvidence: (reason, h) => {
 		const wide = new Set(reason.conditions.map((c) => c.id));
 		const rest = h.conditions.filter((c) => !c.off && !wide.has(c.id));
@@ -155,13 +130,6 @@ const COPY: {
 	}),
 };
 
-/**
- * 决定谁上名单的条件合起来没有人。先说确定的事：有哪几项单独就没有人（`nobody`），标题点名，
- * 去掉它们还剩别的要求时一键去掉再找，不然请 HR 换个说法。每一项单独都有人时，是几项凑不到
- * 同一个人身上：请 AI 改成符合其中一项就行——「或者」要写成一条条件、按新的判据读，只改强度
- * 做不到（加分不缩小候选，名单会变成全公司）。只剩一项要求时是排除条件把人都拦下了。
- * 一项决定去留的都没有还是空的，是人才库里还没有人。
- */
 function unmet({ nobody }: Unmet, h: Handlers): EmptyCopy {
 	const enabled = h.conditions.filter((c) => !c.off);
 	const deciding = enabled.filter((c) => c.mode !== "boost");
@@ -183,6 +151,7 @@ function unmet({ nobody }: Unmet, h: Handlers): EmptyCopy {
 				next: say(h),
 			};
 		const { onSay } = h;
+		// 「符合其中一项」须由 AI 重写为单条或条件；仅改为加分不会缩小候选集
 		return {
 			title: `没有人同时符合：${named}`,
 			hint: "可以先看只符合其中一项的人，或者在对话里换个说法再找。",
@@ -205,7 +174,6 @@ function unmet({ nobody }: Unmet, h: Handlers): EmptyCopy {
 	};
 }
 
-/** 有几项单独就没有人：这是确定的，标题直接说人才库里没有。 */
 function absent(
 	missing: readonly QueryCondition[],
 	musts: readonly QueryCondition[],
@@ -249,7 +217,7 @@ function absent(
 }
 
 export function emptyState(reason: EmptyReason, handlers: Handlers): EmptyCopy {
-	// 每种成因带着自己的数据，TS 推断不出这份对应关系，在这一处断言。
+	// TS 无法关联索引查表后的联合分支参数类型，此处做收窄断言
 	const copy = COPY[reason.kind] as (r: EmptyReason, h: Handlers) => EmptyCopy;
 	return copy(reason, handlers);
 }

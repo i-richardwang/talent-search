@@ -1,5 +1,3 @@
-/* 居中命令面板，照 lobehub 的 CommandMenu：输入框、分组列表、底栏快捷键提示。 */
-
 .ui-command-backdrop {
 	position: fixed;
 	inset: 0;

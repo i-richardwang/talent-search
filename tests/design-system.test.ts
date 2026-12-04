@@ -1,8 +1,3 @@
-/**
- * 设计系统的纯逻辑：令牌表与源文件对得上、修改的读写与校验、写出的 CSS 与写回源文件、
- * 影响范围与本页颜色、撤销重做、颜色换算、外壳与预览页之间的消息、存储的解码、
- * 目录与地址。不启动浏览器。
- */
 import assert from "node:assert/strict";
 import { globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,7 +75,6 @@ import {
 } from "../scripts/design-system/shell/storage";
 import { previewState } from "./design-system-state";
 
-/** `src/` 下全部 TS、TSX 与 CSS，和外壳的影响范围扫的是同一批。 */
 const srcFiles = Object.fromEntries(
 	globSync("src/**/*.{ts,tsx,css}", { cwd: REPO_ROOT }).map((file) => [
 		file,

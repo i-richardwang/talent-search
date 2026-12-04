@@ -5,11 +5,6 @@ import {
 	pageById,
 } from "./catalog";
 
-/*
- * 外壳的地址写在 hash 里：`#/` 是总览，`#/<模块>` 是模块页，`#/<模块>/<页>` 是一页，
- * 最后这种正是页的身份。可以直接链接、前进后退。
- */
-
 export type Route =
 	| { kind: "overview" }
 	| { kind: "module"; module: CatalogModule }
@@ -31,7 +26,6 @@ export function resolveRoute(hash: string): Route {
 	return page ? { kind: "page", page } : { kind: "notFound" };
 }
 
-/** 路由的标题：页头与浏览器标签页用。 */
 export const routeTitle = (route: Route) =>
 	route.kind === "overview"
 		? "设计系统"

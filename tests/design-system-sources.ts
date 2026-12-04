@@ -1,17 +1,11 @@
 /**
- * 测试的预加载：设计系统在浏览器里用 Vite 的 `import.meta.glob` 取令牌源文件的原文
- * （`shared/source-files.ts`），Bun 没有这个写法。这里把那个模块换成按同一组模式
- * （`TOKEN_SOURCE_PATTERNS`）从磁盘读出的原文。并行跑测试时插件的 onLoad 不会被调用，
- * 所以按文件的绝对路径用 `build.module` 注册。读的是十几个 CSS 文件，所有测试都预加载
- * 也只多几毫秒，不按测试分开。
+ * 测试预加载：替代 Vite 的 import.meta.glob，从磁盘读取令牌 CSS 源文件。
+ * 并行测试时 Bun 插件的 onLoad 不会触发，因此改用绝对路径的 build.module 注册。
  */
 import { resolve } from "node:path";
 import { readTokenSources } from "../scripts/design-system/server/token-sources";
 
-/**
- * 这里用到的那一段 Bun 插件接口。装 Bun 的全局类型会把 `fetch` 换成 Bun 的版本，
- * 产品代码里 `typeof fetch` 的声明跟着变，所以只写这一段。
- */
+// 仅声明最小 Bun 插件接口，避免引入全局 Bun 类型导致业务代码的 typeof fetch 声明变化
 interface RuntimePlugins {
 	plugin(options: {
 		name: string;

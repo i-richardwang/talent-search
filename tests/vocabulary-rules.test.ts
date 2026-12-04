@@ -15,7 +15,6 @@ import {
 const NOW = new Date("2026-01-08T00:00:00Z");
 const BEFORE = new Date("2026-01-01T00:00:00Z");
 
-/** 一张表：`[词, 标准写法, 归属]`，第四项写 true 是不是能力。 */
 function tableOf(rows: [string, string, (string | null)?, boolean?][]): Table {
 	return new Map(
 		rows.map(([word, canonical, parent, excluded]) => [
@@ -33,7 +32,6 @@ function tableOf(rows: [string, string, (string | null)?, boolean?][]): Table {
 
 const member = (word: string, people = 1): Member => ({ people, word });
 
-/** 表里每个词现在的样子：`=标准写法`、归属，或「不是能力」。 */
 function shapeOf(table: Table) {
 	return Object.fromEntries(
 		[...table].map(([one, decision]: [string, Decision]) => [
@@ -47,10 +45,6 @@ function shapeOf(table: Table) {
 	);
 }
 
-/**
- * 判一个词并让它生效，再像整理一样按人数定名字（`member` 的人数当作写了这个写法的人），
- * 返回表里每个词现在的样子。
- */
 function judge(
 	table: Table,
 	word: Member,

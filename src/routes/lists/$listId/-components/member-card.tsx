@@ -11,10 +11,6 @@ import { roleLine } from "#/lib/person-status";
 import type { ListMember } from "../-lib/list-board";
 import type { ListSearch } from "../-lib/list-search";
 
-/**
- * 看板上的一个人，三行定高：名字（整张卡的链接）、现在在哪做什么（`roleLine`）、下次跟进和
- * 别人在跟进时的跟进人。阶段就是所在的那一列，卡上不写。动作在右上角的「…」里。
- */
 export function MemberCard({
 	listId,
 	member: m,

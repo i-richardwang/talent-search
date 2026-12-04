@@ -7,23 +7,13 @@ import { Tag } from "#/components/ui/tag";
 import { useCurrentPage } from "../state";
 import { type PageRules, RULES_HEADINGS, rulesMarkdown } from "./rules";
 
-/*
- * 预览页里一页说明的骨架：页头、页内目录、分节与页底的使用规则。标题、导出名和源文件
- * 读目录里这一页的那一项；它们只管排版，里面放的都是生产组件，不覆盖组件自己的样式。
- */
-
 interface PageSection {
 	id: string;
 	title: string;
-	/** 分节标题右边的小标签，写这一节正在看的档位之类。 */
 	tag?: string;
 	children: ReactNode;
 }
 
-/**
- * 一个组件或一页设计基础：标题（组件页后面跟导出名）、几个说明它有多少种形态的标签、
- * 页内目录，然后逐节往下排，最后是使用规则。
- */
 export function DocPage({
 	facts,
 	rules,
@@ -96,10 +86,6 @@ export function DocPage({
 	);
 }
 
-/**
- * 页底收起的「使用规则与代码」。展开后是源文件与下载按钮，下面按 Markdown 的两节排：
- * 写法、要点；下载的就是 `rulesMarkdown` 写出的这一份。
- */
 function Rules({ rules }: { rules: PageRules }) {
 	const { name, slug, source = [], title } = useCurrentPage();
 	const [open, setOpen] = useState(false);

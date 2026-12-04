@@ -1,4 +1,3 @@
-/** 时间的中文写法。扫读列全靠它对齐，错一个字就得停下来算。 */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { dots, duration, elapsed, period, years } from "#/lib/format";
@@ -55,10 +54,6 @@ describe("起止", () => {
 	});
 });
 
-/**
- * 表格证据列宽是量着 `years` 的输出定死的（6rem），所以它的形状不能变：
- * **恒定三个数位槽**。多出一个槽（「12.3 年」）就会溢出到隔壁格。
- */
 describe("表格里的年", () => {
 	test("恒定一位小数，整年也保留 .0", () => {
 		assert.equal(years(36), "3.0 年");
@@ -77,7 +72,6 @@ describe("表格里的年", () => {
 	test("十年以上丢掉小数位：槽数恒定，不是小数位数恒定", () => {
 		assert.equal(years(145), "12 年");
 		assert.equal(years(400), "33 年");
-		// 9.96 年：toFixed 会印成「10.0」，那是第四个槽
 		assert.equal(years(120), "10 年");
 		assert.equal(years(119), "9.9 年");
 	});

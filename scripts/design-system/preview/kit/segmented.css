@@ -1,5 +1,3 @@
-/* 设计系统自己的分段开关，由 `scripts/design-system/styles.css` 引入，不进产品的样式。 */
-
 .ui-segmented-list {
 	position: relative;
 	display: inline-flex;

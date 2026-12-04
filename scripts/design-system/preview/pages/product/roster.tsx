@@ -105,7 +105,6 @@ const ROWS: Row[] = [
 	},
 ];
 
-/** 一张人才池式的名单：勾选、人、意向、下次跟进、最近联系、跟进人、备注、行尾动作。 */
 function PoolRoster() {
 	const [rows, setRows] = useState(ROWS);
 	const [contact, setContact] = useState<RosterPerson | null>(null);
@@ -188,7 +187,6 @@ function PoolRoster() {
 	);
 }
 
-/** 寻访清单的名单：阶段一格可改，清单备注悬停看最近改的人。 */
 function ListRoster() {
 	const [rows, setRows] = useState(ROWS.slice(0, 2));
 	return (

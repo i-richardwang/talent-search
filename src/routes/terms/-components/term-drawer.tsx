@@ -23,11 +23,6 @@ import { integer } from "#/lib/format";
 import type { Rejudge } from "#/lib/task";
 import type { TermDetail } from "#/server/terms";
 
-/**
- * 一个词的人数、往上属于谁、往下带着谁；判成不是能力的词只有人数和这一句结论。
- * `rejudge` 只有管理员有，有它才画判定的情况（等待判定、不是能力），以及把这一项
- * （连同它的其他写法）或再带上它的细分退回重新判定。
- */
 export function TermRecord({
 	term,
 	close,
@@ -95,7 +90,6 @@ export function TermRecord({
 	);
 }
 
-/** 把这一项退回重新判定；它下面有细分时可以连细分一起。 */
 function RejudgeMenu({
 	term,
 	rejudge,
@@ -127,7 +121,6 @@ function RejudgeMenu({
 	);
 }
 
-/** 去另一个词的链接，地址参数原样带着：底下那张表还停在点开时那一页。 */
 function termRoute(word: string) {
 	return (
 		<Link
@@ -139,7 +132,6 @@ function termRoute(word: string) {
 	);
 }
 
-/** 往上属于的那个词，连它那一支的人数。 */
 function TermLink({ word, people }: { word: string; people: number }) {
 	return (
 		<TextLink render={termRoute(word)}>

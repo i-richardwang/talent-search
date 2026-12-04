@@ -10,7 +10,6 @@ interface ThreadView {
 	stepCount: number;
 }
 
-/** 离底超过这段距离时显示「跳转到最新」，进度更新时保留阅读位置。 */
 const OVERFLOW_THRESHOLD = { yEnd: 300 };
 
 function revealCurrentRound(viewport: HTMLElement) {

@@ -13,7 +13,6 @@ type EditAction =
 	| { type: "undo" }
 	| { type: "redo" };
 
-/** 撤销与重做：最多记 `HISTORY_LIMIT` 步；和现在一样的修改不进记录。 */
 export function editHistory(state: History, action: EditAction): History {
 	if (action.type === "edit") {
 		if (JSON.stringify(state.present) === JSON.stringify(action.draft))

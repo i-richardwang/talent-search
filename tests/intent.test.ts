@@ -1,9 +1,3 @@
-/**
- * 查询理解的纯校验，不连数据库，也不调模型。`where` 合不合白名单、能不能跑由
- * 提交工具试跑（`tests/agent-tools.test.ts`），这里只看形状、身份、停用与说明。
- *
- * 每个用例读成一句「模型这么写的时候，这一轮的条件应该是什么」。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { submissionSchema, unanswered, understood } from "#/search/intent";
@@ -12,17 +6,14 @@ import type { QueryCondition } from "#/search/query";
 const read = (raw: unknown, base: QueryCondition[] = []) =>
 	understood(raw, base);
 const of = (...conditions: unknown[]) => read({ conditions }).query.conditions;
-/** 去掉服务端发的 id，比较内容。 */
 const bare = (list: readonly QueryCondition[]) =>
 	list.map(({ id: _id, ...rest }) => rest);
 
-/** 模型写一条经历条件的最简写法。 */
 const exp = (
 	label: string,
 	parts: Record<string, unknown> = {},
 	mode: unknown = "must",
 ) => ({ label, mode, from: "experience", where: "true", ...parts });
-/** 模型写一条人的条件的最简写法。 */
 const person = (label: string, where: string, mode: unknown = "must") => ({
 	label,
 	mode,
@@ -476,7 +467,6 @@ describe("模型是不可信输入", () => {
 });
 
 describe("发给模型的形状", () => {
-	/** 交给模型的形状里 seek 的判据和正则都要写。 */
 	const judged = exp("做过算法", {
 		seek: { criterion: "做过算法研发", patterns: ["算法"] },
 	});
@@ -525,7 +515,6 @@ describe("发给模型的形状", () => {
 	});
 
 	test("数量与长度上限不写进 schema：多给一条不该让整句理解作废", () => {
-		// 上限的事实源是 draftsOf；写成 schema 约束就是第二份契约：模型多给一条，整条响应作废。
 		assert.ok(
 			submissionSchema.safeParse({
 				conditions: Array.from({ length: 20 }, (_, i) =>

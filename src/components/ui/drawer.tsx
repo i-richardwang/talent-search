@@ -13,12 +13,6 @@ import { defaultPortalContainer } from "#/components/ui/floating";
 import { panelTransition } from "#/components/ui/motion-token";
 import { cn } from "#/lib/utils";
 
-/*
- * 抽屉：`Drawer` 是组合好的一件，下面的 `Drawer*` 原子件可以自己拼。出场动画放完才卸载
- * （见 dialog-presence.tsx）。背板和浮层都在 `--z-index-popup` 这一档，portal 到 `<body>`，
- * 按打开先后接在末尾，后开的压住先开的（与 floating.ts 同一套规则）。
- */
-
 type DrawerPlacement = "left" | "right";
 
 const offscreen: Record<DrawerPlacement, { x: string }> = {
@@ -38,7 +32,6 @@ const drawerMotionConfig = (placement: DrawerPlacement): MotionProps => ({
 
 export const DrawerRoot = DialogPresenceRoot;
 
-/** `container` 不给时 portal 到 `<body>`；给了就挂进它（`DrawerPopup` 同时传 `contained`）。 */
 export function DrawerPortal({
 	children,
 	container,
@@ -57,10 +50,6 @@ export function DrawerBackdrop() {
 	return <DialogPresenceBackdrop className="ui-drawer-backdrop" />;
 }
 
-/**
- * 贴边的面板。`width` 收任何 CSS 长度，比视口宽时由浮层夹到视口宽。
- * `contained`：浮层不贴视口，绝对定位在 portal 进去的那个容器里，贴着容器的边滑出。
- */
 export function DrawerPopup({
 	children,
 	contained = false,
@@ -77,10 +66,7 @@ export function DrawerPopup({
 	const { onExitComplete, open } = useDialogPresence();
 	const popupRef = useRef<HTMLDivElement>(null);
 
-	/*
-	 * 退场中的面板在 AnimatePresence 里留着打开时的属性，浮层却按调用处这一次给的重画。
-	 * 退场期间冻住几何，关的同时换了方位也不会让浮层先跳到另一条边。
-	 */
+	// 退场期间冻结 placement 与 width，避免关闭同时变更方向导致面板先跳边再退场。
 	const [geometry, setGeometry] = useState({
 		placement: placementProp,
 		width: widthProp,
@@ -123,10 +109,6 @@ export function DrawerPopup({
 	);
 }
 
-/**
- * 抽屉的标题，读屏拿它当抽屉的名字。抽屉里放的是一栏自带页头的内容（`NavHeader`）时，
- * `render` 传页头里那个 `NavHeaderTitle`，不另画一行。
- */
 export function DrawerTitle({
 	children,
 	render,
@@ -153,10 +135,8 @@ function DrawerClose() {
 }
 
 interface DrawerProps {
-	/** 退场动画放完之后调用。 */
 	afterClose?: () => void;
 	children: ReactNode;
-	/** 头部右侧、关闭按钮左边的动作。 */
 	extra?: ReactNode;
 	onClose: () => void;
 	open: boolean;
@@ -164,7 +144,6 @@ interface DrawerProps {
 	width?: string;
 }
 
-/** 从右边滑出的一次阅读：头部是标题、动作和关闭。从左边滑出的一栏用 `AppNavDrawer`。 */
 export function Drawer({
 	open,
 	width = "var(--container-detail)",

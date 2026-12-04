@@ -12,10 +12,7 @@ import {
 } from "#/components/ui/drawer";
 import { PaneHeader } from "./pane-header";
 
-/**
- * 窄屏上的对话：页头一个「对话」按钮，点开从右侧拉出线程，页头和宽屏右栏同一条。
- * 只在窄屏时挂：抽屉是模态，藏起来也抓焦点。
- */
+/** 仅在窄屏下挂载：抽屉为模态层，隐藏挂载仍会捕获焦点。 */
 export function ConversationDrawer({
 	open,
 	onOpenChange,
@@ -23,7 +20,6 @@ export function ConversationDrawer({
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	/** 对话线程（`Thread`） */
 	children: ReactNode;
 }) {
 	return (

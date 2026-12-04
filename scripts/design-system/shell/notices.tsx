@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert } from "#/components/ui/alert";
 
-/** 操作结果的提示：四秒后自己消失。 */
 export function useNotice() {
 	const [notice, setNotice] = useState<string | null>(null);
 	useEffect(() => {
@@ -12,7 +11,6 @@ export function useNotice() {
 	return [notice, setNotice] as const;
 }
 
-/** 操作结果的提示；存储写不进时常驻一条。 */
 export function Notices({
 	notice,
 	onDismiss,

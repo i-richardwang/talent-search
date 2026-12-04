@@ -1,4 +1,3 @@
-/** 已校验闭区间按含首尾日的天数换算月数；倒置区间拒绝写库。 */
 export function durationMonths(start: Date, end: Date): number {
 	if (end < start)
 		throw new Error(
@@ -9,7 +8,6 @@ export function durationMonths(start: Date, end: Date): number {
 	return months > 0 ? months : 1;
 }
 
-// 保留简历原始粒度。月和年用所在区间边界算时长，展示仍使用原始粒度。
 export function dateBoundary(
 	value: string,
 	edge: "start" | "end",

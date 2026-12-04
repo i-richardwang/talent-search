@@ -1,8 +1,3 @@
-/**
- * 整理用的批量嵌入与持久缓存；端点及配置在 server/embed.ts。
- * 按空间、模型和文本摘要保存第一个成功写入的向量，按输入顺序返回。
- */
-
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
@@ -11,17 +6,10 @@ import { embeddingCache } from "#/db/schema";
 import { embedFresh, embedSpace } from "#/server/embed";
 import type { Report } from "./report";
 
-/**
- * 一次请求送多少个词。bge-m3 在 CPU 上一批几十条是延迟与吞吐的平衡点，再大只是
- * 让单次请求更容易超时。整条链路只有这一个批量：调用方把全部的词一次交给
- * `embed`，请求批量、缓存和进度都由它决定。
- */
+// 单次嵌入请求上限，兼顾 CPU 端 bge-m3 吞吐与超时风险。
 const BATCH = 32;
 
-/**
- * 一次查缓存问多少个文本。绑定参数和结果集都随它涨：几万个词一次问完，
- * 光是把向量读进内存就是一次几百兆的尖峰。
- */
+// 分批查缓存，避免单次读入数万条向量造成内存尖峰。
 const LOOKUP = 500;
 
 const PROGRESS_EVERY = 10;
@@ -57,7 +45,7 @@ async function cached(texts: string[]): Promise<Map<string, number[]>> {
 	return out;
 }
 
-/** 同一个输入只保留第一次写入的向量，返回数据库保存的精度。 */
+// 并发写入只保留首份向量，并回读数据库存储精度。
 async function store(fresh: [string, number[]][]) {
 	const space = embedSpace();
 	await db
@@ -74,7 +62,6 @@ async function store(fresh: [string, number[]][]) {
 	return cached(fresh.map(([text]) => text));
 }
 
-/** 按入参顺序返回向量。进度只报没命中缓存的那几种——要等端点的就是它们。 */
 export async function embed(
 	texts: string[],
 	report: Report,
@@ -88,13 +75,11 @@ export async function embed(
 		const fresh: [string, number[]][] = [];
 		for (const [index, text] of chunk.entries()) {
 			const vector = embeddings[index];
-			// `embedFresh` 保证一一对应，对不上说明它坏了，别把空向量写进缓存
 			if (!vector) throw new Error(`嵌入端点漏掉了 ${text.slice(0, 40)}`);
 			fresh.push([text, vector]);
 		}
 		for (const [text, vector] of await store(fresh)) vectors.set(text, vector);
 		const done = start + chunk.length;
-		// 几万个词就是几百批：每批报一行的话，日志里除了进度什么都看不见了
 		if (done === missing.length || (start / BATCH) % PROGRESS_EVERY === 0)
 			report(`  已嵌入 ${done}/${missing.length} 个新词`);
 	}

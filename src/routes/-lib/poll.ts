@@ -1,4 +1,3 @@
-/** 进度轮询串行执行；临时读取失败后继续，返回 false 或取消时停止。 */
 export function poll(
 	interval: number,
 	read: (signal: AbortSignal) => Promise<boolean>,
@@ -10,7 +9,7 @@ export function poll(
 		try {
 			again = await read(controller.signal);
 		} catch {
-			// 进度读取失败不代表服务端任务失败，下一轮继续读取。
+			// 单次读取失败不代表服务端任务失败，下一轮继续
 		}
 		if (again && !controller.signal.aborted) timer = setTimeout(tick, interval);
 	}

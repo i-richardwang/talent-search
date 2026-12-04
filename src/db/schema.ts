@@ -50,10 +50,6 @@ import type { TurnNotes } from "#/search/intent";
 import type { SearchSpec } from "#/search/spec";
 import type { TraceStep } from "#/search/trace";
 
-/**
- * 登录身份独立于人才库：和员工档案之间没有外键。搜索记录和操作记录引用账号（谁发起的、谁做的），
- * 所以账号只停用、不删除。
- */
 export const authUser = pgTable(
 	"auth_user",
 	{
@@ -86,11 +82,6 @@ export const authUser = pgTable(
 	],
 );
 
-/**
- * 账号的数据范围：一行一个组织（部门路径，`lib/org.ts` 的写法），
- * 连同下面的各级。一个账号看得到的人，是此刻所在部门落在其中某个组织下的人
- * （`visible_employment`）；最上一级（集团）就是全部有部门的人。建账号时必须给，账号页上改。
- */
 export const accountScope = pgTable(
 	"account_scope",
 	{
@@ -175,13 +166,11 @@ export const authVerification = pgTable(
 	(t) => [index("auth_verification_identifier").on(t.identifier)],
 );
 
-/** 人事系统给一段入职前经历登记的公司属性：公司档、企业性质。 */
 export type CompanyMeta = {
 	company_tag?: string;
 	nature?: string;
 };
 
-/** 部门路径的分隔，写进视图定义的字面量。 */
 const SEPARATOR = sql.raw(`'${ORG_SEPARATOR}'`);
 
 const SCOPE = sql`current_setting('talent.scope', true)`;
@@ -217,7 +206,7 @@ function visibleOrigin(
 function readPolicy(name: string, using: SQL) {
 	return pgPolicy(name, { for: "select", to: "public", using });
 }
-/** schema 中固定的枚举值直接写入 CHECK 表达式。 */
+// CHECK 约束不能带绑定参数，需将枚举字面量内联到 SQL。
 const enumValues = (values: readonly string[]) =>
 	sql
 		.join(
@@ -293,7 +282,7 @@ export const personIdentity = pgTable(
 	},
 	(t) => [
 		primaryKey({ columns: [t.kind, t.value, t.personId, t.origin] }),
-		// 人工分开的人可以共用联系方式。只有人事系统的工号唯一。
+		// 人工拆分的两人允许共用联系方式，仅 HRIS 工号全局唯一。
 		uniqueIndex("external_emp_identity")
 			.on(t.value)
 			.where(sql`${t.kind}='emp_id'`),
@@ -449,7 +438,6 @@ export const personTouch = pgTable(
 		),
 	],
 );
-/** 外部候选人的当前跟进负责人，用于团队协作防撞单；与联系流水同读取范围。 */
 export const personOwner = pgTable(
 	"person_owner",
 	{
@@ -469,10 +457,6 @@ export const personOwner = pgTable(
 		),
 	],
 );
-/**
- * 每次投递独立记录岗位、职级和当时的评价。
- * external_id 在同一人、同一招聘来源内标识一次投递。
- */
 export const interviewProcess = pgTable(
 	"interview_process",
 	{
@@ -515,7 +499,6 @@ export const interviewProcess = pgTable(
 		),
 	],
 );
-/** 一次历史面试流程内的单轮面试评价：保留原始评分与评语，不存储面试官身份。 */
 export const interviewRound = pgTable(
 	"interview_round",
 	{
@@ -579,7 +562,7 @@ export const profileSource = pgTable(
 			.notNull()
 			.defaultNow(),
 		recruitment: text("recruitment").notNull().default(""),
-		// PDF 或批量导入的个人档案属于该资料的权限范围。HRIS 的通用档案在 person 上。
+		// 外部资料（PDF/招聘批次）的个人档案按资料权限隔离存在此处；HRIS 档案在 person 表。
 		parsed: jsonb("parsed").$type<Resume>(),
 	},
 	(t) => [
@@ -651,7 +634,6 @@ function profileGraduationYear(parsed: SQL) {
 function profileOverseas(parsed: SQL) {
 	return sql`case ${parsed}->>'overseas' when 'true' then true when 'false' then false end`;
 }
-// 每个账号只从可见资料合成一张名片。有内部授权时用人事档案，否则用最近一份可见简历。
 const CARDS = sql`with hr as (select * from employment where person_id in (${HR})),
 	accessible as (select m.person_id, array_agg(distinct p.name order by p.name) as pools, array_agg(p.id order by p.id) as ids from pool_member m
 	join talent_pool p on p.id=m.pool_id where p.id in (${POOLS}) group by m.person_id),
@@ -707,7 +689,6 @@ export const personCard = pgView("person_card", {
 	...job(),
 }).as(CARDS);
 
-/** 原始字段由同步写，推断序列与解析版本由解析任务写。`content_key` 是原始内容的数据库生成摘要。 */
 export const experience = pgTable(
 	"experience",
 	{
@@ -719,29 +700,17 @@ export const experience = pgTable(
 		experienceType: text("experience_type", { enum: EXPERIENCE_TYPES })
 			.notNull()
 			.default("work"),
-		/** 待业只保留在时间线上，不进入检索、累计工作年限或模型解析。 */
 		unemployed: boolean("unemployed").notNull().default(false),
 		startDate: date("start_date").notNull(),
 		endDate: date("end_date"),
-		/** 外部：公司名 */
 		company: text("company").notNull().default(""),
-		/** 内部：末级部门 */
 		department: text("department").notNull().default(""),
-		/** 内部：段起始日有效的完整部门路径 */
 		departmentPath: text("department_path").notNull().default(""),
-		/** 外部：人事系统登记的公司档、企业性质 */
 		companyMeta: jsonb("company_meta").$type<CompanyMeta>(),
 		title: text("title").notNull().default(""),
-		/** 内部：HR 登记的序列三级。外部段这三列永远是空——登记值不和推断值混在一列 */
 		seqL1: text("seq_l1").notNull().default(""),
 		seqL2: text("seq_l2").notNull().default(""),
 		seqL3: text("seq_l3").notNull().default(""),
-		/**
-		 * 外部：模型按岗位名、公司名与描述对到公司序列树上的一对一级二级
-		 * （`src/corpus/align.ts`），两列要么都有要么都空。只有序列筛选读它（目录视图的
-		 * `seq_l1`、`seq_l2`：登记的优先，没有才读这两列），人页上标「按岗位名对齐」；
-		 * 不进说法：推断的序列不是这个人登记过的任职，拿来当做过什么的证据就是在猜。
-		 */
 		seqInferredL1: text("seq_inferred_l1").notNull().default(""),
 		seqInferredL2: text("seq_inferred_l2").notNull().default(""),
 		level: text("level").notNull().default(""),
@@ -753,20 +722,16 @@ export const experience = pgTable(
 			.generatedAlwaysAs(
 				sql`md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description || case when experience_type = 'work' then '' else E'\\x1f' || experience_type end)`,
 			),
-		derivedIdentity: text("derived_identity"),
-		/**
-		 * 这一版标准下模型没给出合法回答：抽取答不出时自述按整段原文检索，对齐答不出时
-		 * 不推断序列。同一段文字、同一套标准再问也是同样的回答，标准变了才重新问。
-		 * 任务台数它，人页上标出来。
-		 */
-		unanswered: boolean("unanswered").notNull().default(false),
+		extractVersion: integer("extract_version"),
+		extractPromptHash: text("extract_prompt_hash"),
+		extractContentHash: text("extract_content_hash"),
+		extractFailed: boolean("extract_failed").notNull().default(false),
+		alignVersion: integer("align_version"),
+		alignPromptHash: text("align_prompt_hash"),
+		alignCatalogHash: text("align_catalog_hash"),
+		alignFailed: boolean("align_failed").notNull().default(false),
 	},
 	(t) => [
-		index("experience_derived").on(t.derivedIdentity),
-		check(
-			"experience_unanswered_derived",
-			sql`not ${t.unanswered} or ${t.derivedIdentity} is not null`,
-		),
 		check("experience_kind_valid", sql`${t.kind} in ('internal', 'external')`),
 		check(
 			"experience_type_valid_1",
@@ -784,6 +749,11 @@ export const experience = pgTable(
 			"experience_unemployed_external",
 			sql`not ${t.unemployed} or ${t.kind} = 'external'`,
 		),
+		check(
+			"experience_derive_versions_positive",
+			sql`(${t.extractVersion} is null or ${t.extractVersion} > 0)
+				and (${t.alignVersion} is null or ${t.alignVersion} > 0)`,
+		),
 		check("experience_months_positive", sql`${t.months} > 0`),
 		check(
 			"experience_dates_ordered",
@@ -798,7 +768,6 @@ export const experience = pgTable(
 	],
 );
 
-/** 一段内容可由多份资料共同证明。相同内容只存、解析、计分一次。 */
 export const profileExperience = pgTable(
 	"profile_experience",
 	{
@@ -825,7 +794,6 @@ export const profileExperience = pgTable(
 		),
 	],
 );
-/** 入职前经历可对齐的公司现行序列，随数据源整表同步。 */
 export const sequenceCatalog = pgTable(
 	"sequence_catalog",
 	{
@@ -846,19 +814,13 @@ export type Experience = typeof experience.$inferSelect;
 
 const RECORD_KINDS = ["rating", "status"] as const;
 
-/**
- * 记录流的声明，同步时由适配器给（`corpus/contract.ts` 的 `streams`）。`label`、`period`、
- * `notes` 进数据目录给查询理解读，管理页「数据」按它列出每条流的覆盖。
- */
 export const recordStream = pgTable(
 	"record_stream",
 	{
 		stream: text("stream").primaryKey(),
 		kind: text("kind", { enum: RECORD_KINDS }).notNull(),
 		label: text("label").notNull(),
-		/** 一期多长（「半年」）；状态流为空 */
 		period: text("period").notNull().default(""),
-		/** 这条流的口径：怎么评、缺一期意味着什么 */
 		notes: text("notes").notNull().default(""),
 	},
 	(t) => [
@@ -866,19 +828,11 @@ export const recordStream = pgTable(
 	],
 );
 
-/**
- * 职级档和学历档在档位表里的流名。同步按它写（`corpus/pipeline.ts`），关键词链条件的「某档及以上」
- * 按它查（`search/compile.ts`）；数据源的记录流不能用这两个名字。
- */
 export const ORDINAL_STREAM = {
 	level: "level",
 	education: "education",
 } as const;
 
-/**
- * 档位表：职级档、学历五档（流名见 `ORDINAL_STREAM`）和各评级流的档。比高低只比
- * `rank`，不比档名字面。同步时整表重写（`corpus/pipeline.ts` 的 `scaleRows`）。
- */
 export const scale = pgTable(
 	"scale",
 	{
@@ -889,10 +843,6 @@ export const scale = pgTable(
 	(t) => [primaryKey({ columns: [t.stream, t.value] })],
 );
 
-/**
- * 行业树，一个行业一行；`parent` 是上一级，顶层为空。细分的赛道是行业的下级。
- * 公司知识的三张表都由同步整表重写，数据源没有这部分知识时为空。
- */
 export const industry = pgTable("industry", {
 	name: text("name").primaryKey(),
 	parent: text("parent").references((): AnyPgColumn => industry.name, {
@@ -900,10 +850,6 @@ export const industry = pgTable("industry", {
 	}),
 });
 
-/**
- * 入职前待过的公司是什么。只有人才库里出现过的公司。两列行业都已连同上级展开：
- * `industries` 是做的全部行业，`main_industries` 是其中的主营。`circles` 是它属于的名企组合。
- */
 export const company = pgTable("company", {
 	name: text("name").primaryKey(),
 	groupName: text("group_name").notNull(),
@@ -912,7 +858,6 @@ export const company = pgTable("company", {
 	circles: text("circles").array().notNull(),
 });
 
-/** 经历上登记的公司写法（`experience.company` 原样）对到哪家公司。 */
 export const companyAlias = pgTable("company_alias", {
 	rawName: text("raw_name").primaryKey(),
 	company: text("company")
@@ -920,10 +865,6 @@ export const companyAlias = pgTable("company_alias", {
 		.references(() => company.name, { onDelete: "cascade" }),
 });
 
-/**
- * 按期登记的记录：评级一期一行，状态一段一行。同一人同一流同一期只有一行，修订在
- * 同步时去重（只留最终一条）。没有某一期的行表示没有记录，不表示任何档。
- */
 export const employeeRecord = pgTable(
 	"employee_record",
 	{
@@ -934,7 +875,6 @@ export const employeeRecord = pgTable(
 			.notNull()
 			.references(() => recordStream.stream, { onDelete: "cascade" }),
 		periodStart: date("period_start").notNull(),
-		/** 评级是这一期的结束日；状态为空表示仍有效 */
 		periodEnd: date("period_end"),
 		value: text("value").notNull(),
 	},
@@ -951,13 +891,7 @@ export const employeeRecord = pgTable(
 	],
 );
 
-/**
- * 数据目录：查询条件里模型写的 SQL 只能读这个 schema 里的视图（`server/sandbox.ts`
- * 以只读角色执行）。视图不含姓名，也不含简历原文：做过什么由命中表 `hit`
- * 回答（按字面捞到、AI 确认过的段），模型不按原文筛。每一列的中文名、含义和口径在 `search/catalog.ts`。
- * 空串一律读成 null：模型写 `is null` 就是「没有记录」。
- * 视图以属主身份执行，带人的四个视图各自只留这一次读取看得到的人（`VISIBLE`）。
- */
+/** 检索沙箱只读视图：以属主身份执行并在视图内按 talent.scope 过滤，避免向 talent_query 暴露底层表。 */
 export const catalog = pgSchema("catalog");
 
 export const catalogPerson = catalog
@@ -995,10 +929,6 @@ export const catalogPerson = catalog
 		nullif(cur_seq_l2, '') as cur_seq_l2, nullif(cur_seq_l3, '') as cur_seq_l3
 	from (${CARDS}) card`);
 
-/**
- * 一段工作经历；待业段不在这里。序列登记的优先，没有才取模型对齐的（两级成对）；
- * `skills` 是这段抽出的能力词的标准写法连同全部更宽的词。
- */
 export const catalogExperience = catalog
 	.view("experience", {
 		id: integer("id"),
@@ -1054,7 +984,6 @@ export const catalogExperience = catalog
 	left join company c on c.name = ca.company
 	where not e.unemployed and (${ALL} or e.id in (${SEGMENTS}))`);
 
-/** 一期评级。`value_rank` 是这一档在档位表里的高低。 */
 export const catalogRating = catalog
 	.view("rating", {
 		person_id: text("person_id"),
@@ -1071,7 +1000,6 @@ export const catalogRating = catalog
 	left join scale s on s.stream = r.stream and s.value = r.value
 	where r.person_id in (${HR})`);
 
-/** 一段状态；`valid_to` 为空表示仍有效。 */
 export const catalogStatus = catalog
 	.view("status", {
 		person_id: text("person_id"),
@@ -1105,10 +1033,6 @@ export const catalogScale = catalog
 	})
 	.as(sql`select stream, value, rank from scale`);
 
-/**
- * 一个人在可见来源里的逐段教育：只有学历摘要的来源用摘要补一段；不同来源里的同一段合成一行，
- * 学校档与海外标记由这些来源补齐。
- */
 export const catalogEducation = catalog
 	.view("education", {
 		person_id: text("person_id"),
@@ -1258,7 +1182,6 @@ export const catalogInterviewRound = catalog
 	join interview_process ip on ip.id = ir.process_id and ip.person_id = ir.person_id
 	where ${visibleHistory(sql`ip.person_id`, CATALOG_SCOPE)}`);
 
-/** 目录里的全部视图，按目录的顺序。 */
 export const CATALOG_VIEWS = [
 	catalogPerson,
 	catalogExperience,
@@ -1271,13 +1194,10 @@ export const CATALOG_VIEWS = [
 	catalogInterviewRound,
 ] as const;
 
-/** 嵌入维数的唯一来源；更换维数必须同时更换 `EMBED_SPACE_ID`。 */
+/** 向量维度唯一定义；修改维度须同步更换 EMBED_SPACE_ID。 */
 export const EMBED_DIM = 1024;
 
-/**
- * 词的向量缓存，整理把相近的写法凑成组时用（`corpus/embed.ts`）。跨语料保留；
- * 文本用 sha256 键入，避免超长 btree 索引项。
- */
+/** 以 text_sha 建主键，避免长文本超出 Postgres btree 索引上限。 */
 export const embeddingCache = pgTable(
 	"embedding_cache",
 	{
@@ -1288,7 +1208,6 @@ export const embeddingCache = pgTable(
 	},
 	(t) => [
 		primaryKey({ columns: [t.spaceId, t.model, t.textSha] }),
-		// 一维、正好 `EMBED_DIM` 个分量：维数不对的向量进不了缓存
 		check(
 			"embedding_cache_dim",
 			sql`array_ndims(${t.embedding}) = 1
@@ -1297,7 +1216,6 @@ export const embeddingCache = pgTable(
 	],
 );
 
-/** 解析模型回答缓存。identity 包含模型、提示词和回答形状，payload 是工具接收的回答。 */
 export const completionCache = pgTable(
 	"completion_cache",
 	{
@@ -1308,7 +1226,6 @@ export const completionCache = pgTable(
 	(t) => [primaryKey({ columns: [t.identity, t.textSha] })],
 );
 
-/** 内置和外部解析共用同一输入的一份结果；原文从仍在库里的经历读取。 */
 export const deriveRequest = pgTable(
 	"derive_request",
 	{
@@ -1319,22 +1236,21 @@ export const deriveRequest = pgTable(
 			onDelete: "set null",
 		}),
 		result: jsonb("result"),
-		failedVersion: text("failed_version"),
+		failed: boolean("failed").notNull().default(false),
 	},
 	(t) => [
 		unique().on(t.standard, t.inputKey),
 		index("derive_request_experience").on(t.experienceId),
 		index("derive_request_pending")
 			.on(t.standard, t.id)
-			.where(sql`${t.result} is null and ${t.failedVersion} is null`),
+			.where(sql`${t.result} is null and not ${t.failed}`),
 		check(
-			"derive_request_one_result",
-			sql`num_nonnulls(${t.result},${t.failedVersion}) <= 1`,
+			"derive_request_result_or_failure",
+			sql`${t.result} is null or not ${t.failed}`,
 		),
 	],
 );
 
-/** 此部署的解析排班偏好，管理员第一次设置后覆盖环境默认值。 */
 export const deriveSchedule = pgTable(
 	"derive_schedule",
 	{
@@ -1344,7 +1260,7 @@ export const deriveSchedule = pgTable(
 	(t) => [check("derive_schedule_kind_derive", sql`${t.kind} = 'derive'`)],
 );
 
-/** 一次业务动作及其当时涉及的人员编号。人员档案移除后仍能按编号追查。 */
+/** person_ids 不建外键，确保人员删除后审计仍可按编号追溯。 */
 export const auditEvent = pgTable(
 	"audit_event",
 	{
@@ -1379,7 +1295,6 @@ export const auditEvent = pgTable(
 	],
 );
 
-/** 一次语料任务的持久记录；实时运行状态由会话锁判断。 */
 export const taskRun = pgTable(
 	"task_run",
 	{
@@ -1390,14 +1305,13 @@ export const taskRun = pgTable(
 		requestEventId: integer("request_event_id")
 			.unique()
 			.references(() => auditEvent.id),
-		/** 同步所用适配器的显示名；其余两种任务为空串 */
 		source: text("source").notNull().default(""),
 		startedAt: timestamp("started_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
 		finishedAt: timestamp("finished_at", { withTimezone: true }),
 		log: text("log").array().notNull(),
-		/** 成功与中断均为 null；中断由未完成记录和会话锁共同判断。 */
+		/** 成功与异常中断均为 null；中断态结合 finished_at 为空及会话锁状态判定。 */
 		error: text("error"),
 	},
 	(t) => [
@@ -1415,24 +1329,14 @@ export const taskRun = pgTable(
 	],
 );
 
-/**
- * 词表：对一个短说法的判断——标准写法、宽细归属、是不是能力。判断说的是这个词本身，
- * 跨语料保留，没人写了也不删；此刻用着哪些词由 `termInUse` 推出来。不改经历上的原始说法。
- */
 export const term = pgTable(
 	"term",
 	{
 		word: text("word").primaryKey(),
 		canonical: text("canonical").notNull(),
-		/** 别名被退回、还没重新判：检索照旧按原来那一项算，新的同义判定不顺着它合并整项。 */
 		aliasSentBack: boolean("alias_sent_back").notNull().default(false),
 		parent: text("parent").references((): AnyPgColumn => term.word),
-		/** 判定方认定它不是一项能力：不进筛选栏、候选词和参考词，人身上的说法不动。 */
 		excluded: boolean("excluded").notNull().default(false),
-		/**
-		 * 上次判它的时间；null 是还没判过或被退回重判。收集只看此刻有人写的词：
-		 * 没人写的词留着空值，等有人写它时再判。
-		 */
 		reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
 	},
 	(t) => [
@@ -1447,23 +1351,18 @@ export const term = pgTable(
 	],
 );
 
-/** 待判队列：一个词连同它的参考词等着判它在词表里的位置，判定生效时写进 `term` 并删除这一行。 */
 export const reviewWord = pgTable(
 	"review_word",
 	{
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-		/** 收集与判定这个词所依据的 GUIDE 与回答形状摘要。 */
 		guideIdentity: text("guide_identity").notNull(),
 		word: text("word").notNull().unique(),
-		/** 收集那一刻的人数：标准词连同它的其他写法和它下面的词一起数，别名只数写了这个写法的人。 */
 		people: integer("people").notNull(),
-		/** 词表里和它写法最接近的几个词，各带人数。 */
 		near: jsonb("near").$type<{ word: string; people: number }[]>().notNull(),
 		collectedAt: timestamp("collected_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
 		judge: text("judge"),
-		/** 判定原话；生效时做领域校验。 */
 		judgment: jsonb("judgment"),
 	},
 	(t) => [
@@ -1474,23 +1373,14 @@ export const reviewWord = pgTable(
 	],
 );
 
-/**
- * 一段经历说自己做过什么的四类说法（组合方式见 `corpus/route-texts.ts`）：公司内一段任职
- * 整句一条，入职前的岗位名，读出来的能力，没读过的简历原文。
- * 公司名和单独的部门名只回答「在哪」，不在这里。
- */
 const ROUTES = ["role", "title", "description", "skill"] as const;
 export type Route = (typeof ROUTES)[number];
-/** 短说法：几个字的能力词、入职前岗位名。现在用着的词（`termInUse`）和关键词搜索的候选词共用此范围。 */
 export const SHORT_ROUTES = [
 	"skill",
 	"title",
 ] as const satisfies readonly Route[];
 
-/**
- * 去重后的说法。未读段的整段原文也是说法，可以长过 btree 一行的上限，
- * 所以唯一性落在库生成的摘要 `text_key` 上，按文字等值查找走 hash 索引。
- */
+/** 长原文可能超出 Postgres btree 索引上限，用 md5(text) 保证唯一并用 hash 索引查等值。 */
 export const phrase = pgTable(
 	"phrase",
 	{
@@ -1504,7 +1394,6 @@ export const phrase = pgTable(
 	(t) => [index("phrase_text").using("hash", t.text)],
 );
 
-/** 经历到说法的边；同一段同一路可指向多条去重说法。 */
 export const experiencePhrase = pgTable(
 	"experience_phrase",
 	{
@@ -1515,7 +1404,6 @@ export const experiencePhrase = pgTable(
 		phraseId: integer("phrase_id")
 			.notNull()
 			.references(() => phrase.id, { onDelete: "cascade" }),
-		/** 能力那一类的投入档（`lib/engagement.ts`），排名时给深度打折；其余类为空。 */
 		engagement: text("engagement", { enum: ENGAGEMENTS }),
 	},
 	(t) => [
@@ -1530,7 +1418,7 @@ export const experiencePhrase = pgTable(
 			"experience_phrase_engagement_valid_1",
 			sql`${t.engagement} in ('主导', '做过', '提到')`,
 		),
-		// 段看得见，它的边才看得见：子查询读 experience 时那张表自己的策略同样生效
+		// 复用 experience 表的 RLS 策略：子查询受 experience 行级安全约束。
 		pgPolicy("experience_phrase_in_scope", {
 			for: "select",
 			to: "public",
@@ -1539,75 +1427,14 @@ export const experiencePhrase = pgTable(
 	],
 );
 
-/**
- * 判定标准变了以后，新标准的解析结果先写在这里，检索继续读正式的两列和
- * `experience_phrase`；每一段都有了新标准的结果，在一个事务里一次替换进去
- * （`corpus/derive.ts` 的 `promote`）。标准没变时不经过这里。
- */
-export const experienceNext = pgTable("experience_next", {
-	experienceId: integer("experience_id")
-		.primaryKey()
-		.references(() => experience.id, { onDelete: "cascade" }),
-	derivedIdentity: text("derived_identity").notNull(),
-	seqInferredL1: text("seq_inferred_l1").notNull(),
-	seqInferredL2: text("seq_inferred_l2").notNull(),
-	unanswered: boolean("unanswered").notNull(),
-});
-
-/** `experience_next` 那些段在新标准下的边。 */
-export const experiencePhraseNext = pgTable(
-	"experience_phrase_next",
-	{
-		experienceId: integer("experience_id").notNull(),
-		route: text("route", { enum: ROUTES }).notNull(),
-		phraseId: integer("phrase_id")
-			.notNull()
-			.references(() => phrase.id, { onDelete: "cascade" }),
-		engagement: text("engagement", { enum: ENGAGEMENTS }),
-	},
-	(t) => [
-		primaryKey({ columns: [t.experienceId, t.route, t.phraseId] }),
-		// 默认名按两张表名和列名拼出来超过 63 字节，Postgres 会截短，db:push 就每次都当它变了
-		foreignKey({
-			name: "experience_phrase_next_segment_fk",
-			columns: [t.experienceId],
-			foreignColumns: [experienceNext.experienceId],
-		}).onDelete("cascade"),
-		index("experience_phrase_next_phrase").on(t.phraseId),
-		check(
-			"experience_phrase_next_route_valid_2",
-			sql`${t.route} in ('role', 'title', 'description', 'skill')`,
-		),
-		check(
-			"experience_phrase_next_engagement_valid_1",
-			sql`${t.engagement} in ('主导', '做过', '提到')`,
-		),
-	],
-);
-
-/**
- * 现在用着的词：词表的判断套在此刻的简历上推出来，每次读都是当下的语料，不另存一份。
- *
- * 一行一个词：有人写的每种短说法（标准词、并进去的写法、还没进词表的词），以及下面有人写的
- * 更宽的词。判成不是能力的词也在，读的一方自己挑。
- *
- * 词表本身（`term`）是对一个词的判断，跟有没有人写它无关，所以没人写了也留着，词再出现时
- * 不用重判；没人写的词不在这里，标签页和整理只读这里。
- */
 export const termInUse = pgView("term_in_use", {
 	word: text("word").notNull(),
-	/**
-	 * 标准词（还没进词表的词按它自己算）和更宽的词：连同其他写法和全部细分一起数的人；
-	 * 并进去的写法只数写了这一种的人。
-	 */
 	people: integer("people").notNull(),
-	/** 写了这一种写法本身的人；判定方起名、没人照这个写法写的更宽的词是 0 */
 	writers: integer("writers").notNull(),
 })
-	// 以读的一方的身份执行：请求读到的人数只数它数据范围里的人，整理（表的属主）数全部
+	// securityInvoker 使视图受调用方 RLS 约束：业务请求仅统计可见范围人数，属主（整理任务）统计全库。
 	.with({ securityInvoker: true })
 	.as(
-		/* 「谁写了哪个词」是不重复的集合（`written` 去重，`up` 的 union 不留重复），人数就是行数 */
 		sql`with recursive written as (
 			select distinct p.text as word, coalesce(t.canonical, p.text) as head, e.person_id
 			from experience_phrase ep
@@ -1630,61 +1457,28 @@ export const termInUse = pgView("term_in_use", {
 		select word, writers, writers from own where word <> head`,
 	);
 
-/**
- * 不可变查询记录；仅待理解记录允许把 spec 从 null 补全一次。
- *
- * 对话的一轮写下之后 AI 接着处理它（`attempt` 开头的这几列）：说了一句话的一轮是理解这句话、写出
- * 条件、把候选人的经历确认完；直接改条件的一轮条件已经有了，只把新进范围的候选人确认完。
- */
 export const searchTurn = pgTable(
 	"search_turn",
 	{
 		id: text("id").primaryKey(),
-		/**
-		 * 发起这次找人任务的账号。一次任务只属于一个人，整条链同一个值（`search_turn_chain`）；
-		 * 读、追加、重试、删除都只对它开放（`server/turn.ts`）。
-		 */
 		ownerId: text("owner_id")
 			.notNull()
 			.references(() => authUser.id),
-		/** 同一次找人任务的链头：最近搜索按它去重，它的原话是这次任务的标题。 */
 		rootTurnId: text("root_turn_id").notNull(),
-		/**
-		 * 链上的前一轮：它的条件是这一轮说话时的基线，也是界面比出变化的那一边。
-		 * 一条链是一条线，一轮后面至多接一轮（`search_turn_line`）。
-		 */
 		parentTurnId: text("parent_turn_id").unique("search_turn_line"),
-		/** 用户这一轮说的话；直接提交完整条件时为空。 */
 		rawText: text("raw_text"),
-		/** 查询条件快照；null 表示仍待理解。 */
 		spec: jsonb("spec").$type<SearchSpec>(),
-		/** 理解这一轮时模型的说明：替用户选定的理解、搜不了的要求。没有就是 null。 */
 		notes: jsonb("notes").$type<TurnNotes>(),
-		/** AI 处理这一轮时用工具走过的步骤，边跑边追加；不用 AI 处理的一轮没有。 */
 		trace: jsonb("trace").$type<TraceStep[]>(),
-		/**
-		 * AI 这一次处理的编号。一轮写入时就开始，重试换一个新编号；写步骤、结果和失败原因都只写
-		 * 编号还是自己的那一行，被换掉的那一次写不进来。说了一句话的一轮一定有；直接改条件的一轮
-		 * 条件里有要 AI 确认的经历时才有。没有编号的一轮，`trace` 和开始的时刻也没有（`search_turn_attempt`）。
-		 */
+		/** 当前后台处理的租约 ID；重试时更换，写入步骤与结果须校验一致以防旧任务覆盖。 */
 		attempt: text("attempt"),
-		/**
-		 * 这一次处理开始的时刻，和编号、清空 `trace` 同时写：等待时的计时和完成后的用时
-		 * 都从它算，重试过也只算这一次。
-		 */
 		attemptStartedAt: timestamp("attempt_started_at", {
 			withTimezone: true,
 		}),
-		/** 处理进程的最近心跳，排队和模型调用期间也更新；不用于界面的用时计算。 */
 		attemptHeartbeatAt: timestamp("attempt_heartbeat_at", {
 			withTimezone: true,
 		}),
-		/** 这一次处理为什么没成（`server/turn.ts` 的 `AttemptFault`）；还在处理或已完成为 null。 */
 		attemptFault: text("attempt_fault"),
-		/**
-		 * 这一次处理做完了。说了一句话的一轮，它和条件同时写下；直接改条件的一轮，候选人确认完
-		 * 时写下。
-		 */
 		attemptDone: boolean("attempt_done").notNull().default(false),
 		createdAt: timestamp("created_at", { withTimezone: true })
 			.notNull()
@@ -1696,7 +1490,7 @@ export const searchTurn = pgTable(
 			sql`${t.spec} is not null or ${t.rawText} is not null`,
 		),
 		unique("search_turn_owner").on(t.id, t.ownerId),
-		// 链上每一轮的归属都是链头的归属：换不了人，也接不到别人的链上
+		// 复合外键约束整条链与链头共享同一 owner_id，禁止跨账号挂载。
 		foreignKey({
 			name: "search_turn_chain",
 			columns: [t.rootTurnId, t.ownerId],
@@ -1735,12 +1529,6 @@ export const searchTurn = pgTable(
 
 export type SearchTurn = typeof searchTurn.$inferSelect;
 
-/**
- * 读过一段经历之后的结论：一次找人任务里，一条判据下这一段算不算。结论只在产生它的
- * 那次任务里算数（`root_turn_id` 是那条链的链头），链删掉时一起删。`criterion_key` 是判据文字的
- * 摘要，`content` 是确认的时候这一段的内容键和解析版本（`search/verdict.ts`），段的内容或解析结果
- * 变了就对不上，按没确认过算。不算的也存。
- */
 export const experienceVerdict = pgTable(
 	"experience_verdict",
 	{
@@ -1840,7 +1628,6 @@ export const sourcingListMember = pgTable(
 	],
 );
 
-/** 每张含个人或来源资料的表都随读者角色安装这里定义的策略。 */
 export const SCOPED_TABLES = [
 	sourcingList,
 	sourcingListMember,

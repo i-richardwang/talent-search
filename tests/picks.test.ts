@@ -1,9 +1,3 @@
-/**
- * 选人导出的选择状态（`select`）：选中的是名单上那一行的快照，被筛掉的人仍算选中；名单换
- * 一份时快照跟着换；换一条记录清空。
- *
- * 姓名为虚构数据。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { opened, type Pick, select } from "#/routes/s/$turnId/-lib/picks";

@@ -3,7 +3,6 @@ import { toast } from "#/components/ui/toast";
 import type { Rejudge } from "#/lib/task";
 import { rejudgeTerms } from "#/server/functions";
 
-/** 整批退回之前问的那一句：范围一大，重新判定要花的时间和模型调用就多。 */
 const WHOLE = {
 	all: {
 		content:
@@ -46,7 +45,6 @@ async function send(rejudge: Rejudge) {
 	}
 }
 
-/** 把一个范围退回重新判定。一项直接发；整批的先问一句。 */
 export function rejudge(scope: Rejudge) {
 	if (scope.scope === "term") return void send(scope);
 	confirmModal({

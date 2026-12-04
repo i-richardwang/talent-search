@@ -28,7 +28,6 @@ const { Routed } = await import("../scripts/design-system/preview/routed");
 
 before(async () => {
 	await seedRecruitingScope(pool);
-	// 为已入职员工写入入职前历史面试记录，验证具读池权限账号可见而纯内部 COE 不可见
 	const insertedProc = await pool.query<{ id: number }>(
 		`insert into interview_process(
 			person_id, external_id, recruitment, job_title, job_seq_l1, job_seq_l2,
@@ -294,7 +293,6 @@ describe("历史面试评价全链路", () => {
 				).rows,
 			}));
 
-		// 技术读者（可看公共池 + 技术池 + 技术中心已入职员工）：可见 3 人的全部 4 条流程、4 条轮次
 		const tech = await queryScope(USER_TECH);
 		assert.equal(tech.processes.length, 4);
 		assert.equal(tech.rounds.length, 4);
@@ -309,7 +307,6 @@ describe("历史面试评价全链路", () => {
 		assert.equal(empProfileForTech?.interviews.length, 1);
 		assert.equal(empProfileForTech?.interviews[0]?.outcome, "面试通过");
 
-		// 产品读者（仅公共池 + 产品中心）：仅可见程若安，不可见技术池季明川，也不可见技术中心员工
 		const other = await queryScope(USER_OTHER);
 		assert.deepEqual(
 			other.processes.map((r) => r.person_id),
@@ -322,7 +319,6 @@ describe("历史面试评价全链路", () => {
 		);
 		assert.equal(other.viewRound.length, 0);
 
-		// 纯内部 COE（external_pool_access = 'none'）：即使是集团范围，也看不到任何候选人或已入职员工的历史面试
 		const coe = await queryScope(USER_COE);
 		assert.equal(coe.processes.length, 0);
 		assert.equal(coe.rounds.length, 0);
@@ -359,7 +355,6 @@ describe("历史面试评价全链路", () => {
 			["季明川"],
 		);
 
-		// 按 interview_round 的风险点筛选
 		const riskCond = {
 			id: "iv-risk",
 			label: "历史面评提到薪酬风险",
@@ -376,7 +371,6 @@ describe("历史面试评价全链路", () => {
 			["季明川"],
 		);
 
-		// 否定条件同时要求存在历史面试记录：有面试且从未「未通过」 -> 程若安 + 已入职算法员工（排除季明川）
 		const neverFailed = {
 			id: "iv-never-failed",
 			label: "有历史面试且从未未通过",
@@ -393,7 +387,6 @@ describe("历史面试评价全链路", () => {
 			new Set(["程若安", "已入职算法员工"]),
 		);
 
-		// 经历 seek 搭配历史面评筛选时，经历深度与证据只由经历决定，不被面评改动
 		const expOnly = await execute(
 			{
 				conditions: [
@@ -456,7 +449,6 @@ describe("历史面试评价全链路", () => {
 		assert.match(interviewsHtml, /暂无历史面试评价（未采集或当时未面试）/);
 
 		const data = { ...jiProfile, lists: { members: [], matches: [] } };
-		// 页签不写条数，面试记录只在自己的页签里，概要里没有「最近面试」
 		const detailHtml = renderToStaticMarkup(
 			<Routed url={`/pools/${jiId}`}>
 				<PersonDetail data={data} today="2026-12-03" />

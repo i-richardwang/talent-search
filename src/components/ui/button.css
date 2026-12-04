@@ -1,9 +1,3 @@
-/*
- * 块的先后是层叠顺序：base、size、variant、danger、block、icon-only，其后是图标与等待圈的
- * 部件。等待圈本身是 icon.css 的 `.ui-spinner`。
- * 尺寸写成 `:root` 上的组件令牌，设计系统在预览里改它们。
- */
-
 :root {
 	--button-gap: 6px;
 	--button-height-small: 24px;

@@ -96,7 +96,6 @@ function Sizes() {
 	);
 }
 
-/** 等一会儿再给结果，像一次请求。 */
 const later = (settle: () => void) =>
 	new Promise<void>((resolve, reject) =>
 		setTimeout(() => {

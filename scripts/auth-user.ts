@@ -28,7 +28,6 @@ const { values, positionals } = parseArgs({
 	},
 });
 
-/** 交互终端里问两遍密码，不回显，也不接受命令行参数。 */
 async function askPassword(): Promise<string> {
 	if (!process.stdin.isTTY)
 		throw new Error("请在交互终端运行，密码不会回显，也不接受命令行参数");
@@ -64,7 +63,6 @@ async function askPassword(): Promise<string> {
 	}
 }
 
-/** 做命令行说的那件事，返回要打印的内容。每个动作只收它用得上的参数，多了少了都给用法。 */
 async function run(): Promise<string> {
 	const [action, ...rest] = positionals;
 	const { username, name, role, org } = values;

@@ -3,6 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/ingestion/resume";
 import {
@@ -359,11 +360,12 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		),
 	);
 	assert.equal(types.rowCount, 2);
-	const { criterionKey } = await import("#/search/verdict");
-	await pool.query(
-		"insert into experience_verdict(root_turn_id,criterion_key,content,fits) select $1,$2,content_key||coalesce(derived_identity,''),true from experience where id=$3",
-		[root, criterionKey("岗位经历"), firstTwo[0]],
-	);
+	const { criterionKey, SEGMENT_CONTENT } = await import("#/search/verdict");
+	await drizzle(pool).execute(sql`
+		insert into experience_verdict(root_turn_id,criterion_key,content,fits)
+		select ${root},${criterionKey("岗位经历")},${SEGMENT_CONTENT},true
+		from experience e where id=${firstTwo[0]}`);
+
 	const remaining = await probe(query, root);
 	assert.equal(remaining.unconfirmed[0]?.experienceId, firstTwo[1]);
 	await touchStore.addTouch(OWNER, first.person_id, {
@@ -888,7 +890,7 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 		await api.processNextResume();
 		return state(task);
 	}
-	// 第一版的 UUID 排在所有 v4 UUID 之前，按 UUID 选版一定会选错。
+	// 强制首版 ID 字典序最小，以验证选版依据发布次序而非 UUID 排序。
 	await pool.query(
 		"alter table profile_source alter column id set default '00000000-0000-0000-0000-000000000000'",
 	);
@@ -898,6 +900,31 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 		),
 	);
 	assert.equal(first.status, "added");
+	const preservedPhrases = () =>
+		pool.query<{ id: number; route: string; extract_content_hash: string }>(
+			`select e.id,ep.route,e.extract_content_hash
+			 from experience e join experience_phrase ep on ep.experience_id=e.id
+			 where e.person_id=$1 and e.title=$2 order by ep.route`,
+			[first.person_id, finished.title],
+		);
+	const { rows: initialPhrases } = await preservedPhrases();
+	const segmentId = initialPhrases[0]?.id;
+	assert.ok(segmentId);
+	const { phraseContentSql } = await import("#/corpus/phrases");
+	await pool.query(
+		"delete from experience_phrase where experience_id=$1 and route='description'",
+		[segmentId],
+	);
+	await pool.query(
+		`update experience e set extract_version=null,extract_content_hash=${phraseContentSql}
+		 where e.id=$1`,
+		[segmentId],
+	);
+	const { rows: publishedPhrases } = await preservedPhrases();
+	assert.deepEqual(
+		publishedPhrases.map((row) => row.route),
+		["title"],
+	);
 	const updated = {
 		...original,
 		contacts: { phone: "15500000056", email: "", wechat: "" },
@@ -952,6 +979,7 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 			},
 		]);
 	}
+	assert.deepEqual((await preservedPhrases()).rows, publishedPhrases);
 	const { contactKeys } = await import("#/identity/contacts");
 	const refreshed = await pool.query(
 		"select kind,value from person_identity where person_id=$1 order by kind",
@@ -1276,7 +1304,6 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 		touched: "2024-05-02",
 		notes: "",
 	});
-	// 同一原件可随任务登记一次新的联系，同池资料及其导入审计不重复。
 	const repeat = await api.uploadResume(
 		peer,
 		poolId,
@@ -1638,7 +1665,6 @@ test("人才池搜索按全池过滤和分页，按字面匹配通配符并保�
 		select $1,$2,'合成%_简历-'||n||'.pdf','failed','可手工核对' from generate_series(1,52) n`,
 		[target, OWNER],
 	);
-	// 导入与确认跨池：另一个池里的上传同样列出，按文件名的字面找
 	await pool.query(
 		"insert into resume_import(pool_id,owner_id,filename,status) values('external',$1,'合成%_另一池.pdf','failed'),($2,$1,'不匹配.pdf','failed')",
 		[OWNER, target],
@@ -2037,12 +2063,10 @@ test("还有在读的简历按账号判断，跨池，独立于当前搜索", as
 		"update resume_import set status='failed',message='可手动核对' where id=$1",
 		[queuedId],
 	);
-	// 另一个池里自己的那份还在读
 	assert.equal((await read()).hasActiveImports, true);
 	await pool.query(
 		"update resume_import set status='failed' where id='synthetic-other-pool'",
 	);
-	// 只剩别人的那份在读，看不到，不算
 	const completed = await read();
 	assert.equal(completed.hasActiveImports, false);
 	assert.deepEqual(

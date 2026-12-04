@@ -21,23 +21,14 @@ import { toast } from "./ui/toast";
 import { ToolbarButton } from "./ui/toolbar";
 import { ValueTrigger } from "./ui/value-trigger";
 
-/*
- * 跟进人怎么换，名单的一格、详情里的跟进人一行和批量都用这里的同一个下拉菜单：
- * 没人跟进时「认领」，别人在跟进时「接手」，自己的人「转交给」同事或「放弃」，
- * 一次给好几个人或管理员替别人换人是「分配」。别人在保护期内跟进时，菜单的分组标题
- * 说一句，接手前再确认一次。
- */
-
 type Colleague = { id: string; name: string };
 type Colleagues = Colleague[] | "loading" | "error";
 
-/** 这个人现在的跟进人。 */
 export type CurrentOwner = Pick<
 	PersonOwnerSummary,
 	"id" | "name" | "activeProtection"
 >;
 
-/** 打开菜单时取一次可选的同事；菜单开着时迟到的应答照样填进去。 */
 function useColleagues(load: () => Promise<Colleague[]>) {
 	const [colleagues, setColleagues] = useState<Colleagues>("loading");
 	const fetch = () => {
@@ -101,10 +92,6 @@ function AssignMenu({
 	);
 }
 
-/**
- * 一个人的跟进人：写「我」、人名或「未分配」，能换时点开是换人的菜单。`owner` 带着当前账号
- * 能做的（`ownerActions`），全都不能做时只是一个名字。
- */
 export function OwnerMenu({
 	personId,
 	owner,
@@ -112,7 +99,6 @@ export function OwnerMenu({
 }: {
 	personId: string;
 	owner: PersonOwnerSummary;
-	/** 换完之后刷新名单或详情；缺省刷新整个页面的数据。 */
 	onChanged?: () => Promise<void> | void;
 }) {
 	const router = useRouter();
@@ -120,7 +106,6 @@ export function OwnerMenu({
 	const [busy, setBusy] = useState(false);
 	const mine = Boolean(owner.id && owner.id === viewerId);
 	const name = <OwnerName owner={owner} viewerId={viewerId} />;
-	// 没人跟进时能认领的人，也能直接分给同事（服务端按「分配」做，只分给看得到这个人的同事）
 	const assignFree = !owner.id && owner.claim !== null;
 	if (!owner.claim && !owner.canTransfer && !owner.canRelease && !assignFree)
 		return name;
@@ -233,10 +218,6 @@ export function OwnerMenu({
 	);
 }
 
-/**
- * 勾选的人一起分配跟进人：分给自己或同事，或放弃自己跟进的人（管理员可以放掉任何人的）。
- * 在职员工没有跟进人，同事保护期内的人服务端不动，结果在提示里说一句。
- */
 export function BulkAssign({
 	people,
 	loadAssignees,

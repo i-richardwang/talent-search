@@ -1,8 +1,3 @@
-/*
- * 外框（frame）的宽由 motion 逐帧写，里面的内容（content）保持原宽，靠面板贴着的那一边
- * 排，收起时从另一边被裁掉。分隔条压在面板朝内容那一侧的边上，一半在面板里、一半在外面。
- */
-
 .ui-draggable-panel {
 	position: relative;
 	display: flex;
@@ -37,7 +32,6 @@
 	transform-origin: right center;
 }
 
-/* 分隔条中间两段 1px 的竖线就是面板的边。 */
 .ui-draggable-panel-handle {
 	position: absolute;
 	z-index: var(--z-index-raise);

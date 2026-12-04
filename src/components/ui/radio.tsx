@@ -5,8 +5,6 @@ import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
-/* `Radio` 只能放在 `RadioGroup` 里；组只持有取值与禁用态，不带布局，选项由调用处自己排。 */
-
 type BaseRadioProps = Omit<
 	ComponentProps<typeof BaseRadio.Root>,
 	"className" | "style" | "render" | "children"
@@ -14,7 +12,6 @@ type BaseRadioProps = Omit<
 
 interface RadioProps extends BaseRadioProps {
 	children: ReactNode;
-	/** 一个选项占一整行、内容不止一行时：整行可点，圆点对齐第一行，选中的一行铺一层底。 */
 	row?: boolean;
 	className?: string;
 }

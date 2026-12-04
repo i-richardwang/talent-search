@@ -225,7 +225,6 @@ export async function poolBoard(
 			"select count(*)::int as pending from resume_import where status in ('review','failed')",
 		);
 		const pendingImports = imports?.pending ?? 0;
-		// 给了一个看得到的池才只看这个池，否则是全部候选人；导入与确认是一张跨池的表，不分池
 		const poolId =
 			query.tab === "members"
 				? (pools.find((p) => p.id === query.pool)?.id ?? null)

@@ -23,10 +23,6 @@ import { ListHeader } from "./list-header";
 import { ListKanban } from "./list-kanban";
 import { ListTable } from "./list-table";
 
-/**
- * 一份寻访清单：页头是面包屑和清单的动作，正文是岗位说明、筛选和名单。名单可以看表格，
- * 也可以按阶段看看板。
- */
 export function ListWorkspace({
 	external: poolAccess,
 	search,
@@ -34,7 +30,6 @@ export function ListWorkspace({
 	children,
 	...board
 }: ListBoard & {
-	/** 当前账号能看外部人才。 */
 	external: boolean;
 	search: ListSearch;
 	today: string;
@@ -112,7 +107,6 @@ export function ListWorkspace({
 		/>
 	);
 
-	// 清单里没人、也没有筛选时没什么可筛的，不画筛选条
 	const filters = (table.total > 0 || filtered) && (
 		<ListFilters
 			external={showExternal}

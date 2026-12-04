@@ -1,13 +1,3 @@
-/**
- * 通用管线的不变量。
- *
- * 这里测的是「无论数据从哪来都必须成立」的那几条：非法区间必须被拒绝并报告数量、
- * 开放区间的结束日怎么补、相邻段怎么合并、当前信息从哪算出来。适配器自己的解析逻辑
- * 归各自的测试，不在这里。
- *
- * 全部对着 `build` 一个入口测：它是纯函数，进去四张表、出来两张表加一串话，
- * 所以每个用例读起来就是一句「源里长这样时，库里应该是什么」。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { type RawRow, type SourceData, sourceData } from "#/corpus/contract";
@@ -50,7 +40,6 @@ const EXTERNAL = {
 	unemployed: false,
 };
 
-/** 夹具的职级表：P6 在「中级」档，P7 在「高级」档。 */
 const LEVELS = [
 	{ level: "P6", band: "中级", rank: "6" },
 	{ level: "P7", band: "高级", rank: "7" },
@@ -213,7 +202,6 @@ describe("公司内经历", () => {
 		const [segment] = internal(out);
 		assert.equal(internal(out).length, 1);
 		assert.equal(segment?.end_date, null);
-		// 合并后按「第一段起始 → 今天」重算，不是两段月数相加
 		assert.equal(segment?.months, 6);
 	});
 
@@ -395,7 +383,6 @@ describe("入职前经历", () => {
 		});
 
 		assert.deepEqual(external(out)[0]?.company_meta, { company_tag: "大厂" });
-		// 三项全空写 null，不写 `{}`——空对象读起来像「有属性但都是空的」
 		assert.equal(external(out)[1]?.company_meta, null);
 	});
 
@@ -741,7 +728,6 @@ describe("公司知识", () => {
 				.sort(),
 			["acme", "乙未"],
 		);
-		// 没有集团的公司，集团是它自己
 		assert.equal(
 			out.companies.find((c) => c.name === "Acme")?.group_name,
 			"Acme",

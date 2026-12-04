@@ -1,4 +1,3 @@
-/** 为入围者在已满足主张上的证据评分。模型调用在读取语料的事务结束后进行。 */
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { concurrently } from "#/lib/concurrent";
@@ -14,7 +13,6 @@ export class ScoreUnavailable extends Error {}
 
 type Rating<T> = { item: T; score: number };
 
-/** 同一判据下每种文字只占一个编号，每个有效批次交给调用方保存。 */
 export async function scoreTexts<T>(
 	criterion: string,
 	byText: ReadonlyMap<string, T>,

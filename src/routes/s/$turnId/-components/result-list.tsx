@@ -34,10 +34,8 @@ import { ClaimProgress, ClaimRow } from "./claim-evidence";
 import { PickDock } from "./pick-dock";
 import { ListFailed, NoResults, ResultHeader } from "./result-state";
 
-/** 占位几行：一屏名单的高度，回来的名单从同一处接着排。 */
 const SKELETON_ROWS = 6;
 
-/** 名单一行的占位，留白与真的一行相同。 */
 function RowSkeleton() {
 	return (
 		<ListViewRow aria-hidden="true">
@@ -72,37 +70,30 @@ export function ResultList({
 }: {
 	outcome: SearchOutcome;
 	personId: string | undefined;
-	/** 在等什么；null 是名单已经就位。 */
 	wait: ListWait | null;
 	canMore: boolean;
 	growing: boolean;
 	onAll: () => void;
 	onMore: () => void;
 	spec: SearchSpec;
-	/** 这次搜索是对话还是关键词：空态的下一步说法不一样。 */
 	mode: SearchMode;
 	turnId: string;
 	root?: string;
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
-	/** 光标进输入框，对话的输入框换上示范说法；没有地方可写时不给。 */
 	onEditQuery?: (example?: string) => void;
-	/** 替 HR 对 AI 说一句话；没配 AI 服务时不给。 */
 	onSay?: (text: string) => unknown;
-	/** 名单还没列全时条件不变接着找；不给就没有这一步。 */
 	onContinue?: () => unknown;
 	picks: Picks;
-	/** AI 没处理成、名单上又没有人：名单停在这里，说出哪个环节出了问题；没有出错为 null。 */
 	failure: { fault: AttemptFault; onRetry: () => unknown } | null;
 }) {
 	const { results, claims, order, total } = outcome;
 	const reach = reachOf(total);
-	// 还在补人的名单上一个人都没有时也画占位：说「没有这样的人」还太早
 	const unsettled =
 		wait?.list === "skeleton" ||
 		(wait?.list === "keep" && results.length === 0);
 	const skeleton = useDelayed(unsettled);
-	// 等占位的那 200 毫秒里旧名单原样留着；没有旧名单时只有表头，空态不抢先闪出来
+	// 200ms 延迟内保留旧名单；无旧名单时先仅渲染表头，避免空态闪现
 	const blank = skeleton || (unsettled && results.length === 0);
 
 	const head = (
@@ -122,21 +113,17 @@ export function ResultList({
 		</ListViewHeader>
 	);
 
-	// 按人排的名单没有主张，一行只有姓名和岗位
 	const evidenced = claims.length > 0;
-	// 必须的条件名单上人人都命中，几条里命中几条只在有加分条件时因人而异
 	const graded = claims.some((claim) => claim.mode === "boost");
 	const { viewerId } = usePoolPermissions();
 	const rows = picks.rows.map(({ person: e, lines }) => {
 		const current = e.personId === personId;
 		const intent = intentOf(e);
-		// 第一行写这个人现在在哪：员工是部门、岗位和职级，外部候选人是最近一份工作
 		const external = e.talentType === "外部候选人";
 		const shown = external
 			? { place: e.recentCompany, title: e.recentTitle }
 			: undefined;
 		const position = roleLine(e);
-		// 跟进人是别人时才写：撞上了要先问一声；是自己或没有人时不用提。窄屏让给岗位，详情里有
 		const owner =
 			intent && e.ownerId && e.ownerId !== viewerId
 				? ownerLabel({ id: e.ownerId, name: e.ownerName }, viewerId)
@@ -156,7 +143,7 @@ export function ResultList({
 								event.preventBaseUIHandler();
 						}}
 						onPointerDown={(event) => {
-							// 按着 Shift 按下时浏览器会把两次点击之间的字选中
+							// 阻止 Shift+点击 触发浏览器跨行文本选中
 							if (event.shiftKey) event.preventDefault();
 						}}
 						size={18}
@@ -169,7 +156,7 @@ export function ResultList({
 						aria-current={current ? "page" : undefined}
 						className="min-w-0 shrink-0"
 						render={
-							// 不预取：取一个人的详情会记一行「查看」，指针划过不算看过
+							// 禁用预取：加载详情会写入查看审计日志，悬停不算查看
 							<Link
 								params={{ turnId, personId: e.personId }}
 								preload={false}
@@ -237,7 +224,7 @@ export function ResultList({
 			/>
 		</div>
 	) : results.length > 0 ? (
-		// 还在补人的名单照常可用，不算没就绪
+		// 后台补人期间已有结果仍可交互，不标记 aria-busy
 		<div aria-busy={wait && wait.list !== "keep" ? "true" : undefined}>
 			<ListView>
 				{head}

@@ -25,20 +25,16 @@ import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
 import { KEYWORD_SPEC } from "../../samples/conditions";
 
-/** 关键词搜索结果页框里填回的词。 */
 const KEYWORDS = keywordsOf(KEYWORD_SPEC.conditions) ?? NO_KEYWORDS;
 
-/** 还没有搜索记录：首页输入框下面是起步的例子。 */
 const NO_RECENT = { next: null, rows: [], total: 0 };
 
-/** 一次提交说成一句话，写在展示台的读数条上。 */
 function describe(input: QueryInput) {
 	return input.kind === "sentence"
 		? `提交了需求「${input.text}」`
 		: `提交了搜索条件：${labelsInSentence(queryOfSpec(input.spec).conditions)}`;
 }
 
-/** 产品的首页正文；搜索方式读内存 router 地址上的 `mode`。 */
 function Home({
 	failing,
 	onQuery,
@@ -105,7 +101,6 @@ function Playground() {
 	);
 }
 
-/** 流程的每一步：用户做什么、界面怎么回应。 */
 const STEPS: FlowStep[] = [
 	[
 		"选方式",
@@ -139,7 +134,6 @@ const STEPS: FlowStep[] = [
 	],
 ];
 
-/** 输入框的几种尺寸与状态，每格一个真的 `QueryBar` 或 `KeywordBar`。 */
 function States() {
 	const accept = () => true;
 	return (
@@ -221,7 +215,6 @@ function States() {
 	);
 }
 
-/** 过一会儿才返回结果的提交：发送按钮转圈，成功才清空。 */
 function slow(ok: boolean, report: (text: string) => void) {
 	return (input: QueryInput) =>
 		new Promise<boolean>((done) =>
@@ -301,7 +294,6 @@ function Usage() {
 	);
 }
 
-/** 写需求：首页选一种搜索方式，用一句话或几个关键词说出要找什么样的人。 */
 export function QueryInputPage() {
 	return (
 		<DocPage

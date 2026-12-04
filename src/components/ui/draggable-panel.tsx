@@ -20,21 +20,12 @@ import {
 } from "./draggable-panel-controller";
 import { foldTransition } from "./motion-token";
 
-/*
- * 可拖动宽度的侧面板，宽度状态在 draggable-panel-controller.ts。贴着面板朝内容那一侧的边
- * 有一条分隔条：拖动调宽，双击回到 `defaultSize`，聚焦后可用键盘调宽、展开收起。
- * `size` 给了就是受控的宽，拖完一次（放手时）回调 `onSizeChange`，记不记住由调用方定。
- * 收着时分隔条不渲染，内容不可交互。
- */
-
-/** 按下后挪过这么多像素才算开始拖，双击和点一下不会带出一次拖动。 */
 const PAN_THRESHOLD = 3;
 
 const HANDLE_SIZE_FINE = 8;
 const HANDLE_SIZE_WIDE = 16;
 const HANDLE_SIZE_COARSE = 20;
 
-/** 收着时内容缩到这么大，从面板贴着的那一边缩。 */
 const COLLAPSED_SCALE = 0.97;
 
 const subscribeCoarse = (onChange: () => void) => {
@@ -68,22 +59,16 @@ function usePanel(controller: PanelController) {
 }
 
 interface DraggablePanelProps extends Omit<ComponentProps<"aside">, "onDrag"> {
-	/** 根元素。默认 `aside`；里面另有地标（如导航栏的 `nav`）时用 `div`。 */
 	as?: "aside" | "div";
-	/** 按行内方向解释，从右往左排版时对调。 */
 	placement?: PanelPlacement;
 	size?: number;
-	/** 不受控时的初始宽，也是双击复原到的宽。 */
 	defaultSize?: number;
 	minWidth?: number;
 	maxWidth?: number;
-	/** 拖完一次、键盘调宽或双击复原后的宽。 */
 	onSizeChange?: (width: number) => void;
 	expand?: boolean;
 	onExpandChange?: (expand: boolean) => void;
-	/** 为假时分隔条只留光标和手感，不画线。 */
 	showBorder?: boolean;
-	/** 放宽分隔条的可点宽度；粗指针（触屏）取最宽。 */
 	showHandleWideArea?: boolean;
 	classNames?: { content?: string };
 }
@@ -232,8 +217,7 @@ function Handle({
 				if (!dragged.current) controller.reset();
 			}}
 			onKeyDown={(event) => controller.resizeByKey(event)}
-			// 捕获可能在拖动中途被抢走，之后收不到 pointerup；指针停在用户最后拖到的地方，
-			// 按那里提交而不是弹回去
+			// 指针捕获意外丢失时不会触发 pointerup，按当前位置提交而非回弹。
 			onLostPointerCapture={() => {
 				if (dragging.current) controller.drag.end();
 				reset();
@@ -245,7 +229,7 @@ function Handle({
 			onPointerDown={(event) => {
 				dragged.current = false;
 				pressed.current = event.clientX;
-				// 合成的 pointerdown 没有活动的指针，捕获会抛错
+				// 合成事件缺少活动指针 ID，setPointerCapture 会抛错。
 				try {
 					event.currentTarget.setPointerCapture(event.pointerId);
 				} catch {}

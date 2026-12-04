@@ -4,10 +4,6 @@ import { cn } from "#/lib/utils";
 import type { ClaimBasis, Evidence } from "#/search/result";
 import { evidenceField, tenureOf } from "../-lib/evidence";
 
-/**
- * 证据行与未命中行共用的四列：点、条件词、匹配到的字段、右端时长。
- * 容器够宽（`@xl`）时一行排完，不够时字段挪到第二行、和条件词对齐。
- */
 const LINE_GRID =
 	"grid grid-cols-[auto_--spacing(24)_minmax(0,1fr)_auto] items-baseline gap-x-2.5 gap-y-0.5 text-xs";
 

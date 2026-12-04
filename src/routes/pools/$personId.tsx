@@ -14,7 +14,6 @@ import { localDate } from "#/lib/format";
 import { fetchPerson } from "#/server/functions";
 import { useLocalDay } from "../-lib/local-day";
 
-/** 在人才池列表上展开可见档案，关闭后保留池、筛选、排序和分页；支持在当前页连续切换上下位候选人。 */
 export const Route = createFileRoute("/pools/$personId")({
 	loader: async ({ params }) => {
 		const data = await fetchPerson({ data: { personId: params.personId } });

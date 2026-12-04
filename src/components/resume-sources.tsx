@@ -14,12 +14,10 @@ import { usePoolPermissions } from "./pool-permissions";
 import { ResumeUpload, submitResume } from "./resume-upload";
 import { Button } from "./ui/button";
 
-/** 简历原件的预览与下载地址，走统一的资料授权与审计端点。 */
 function resumeUrl(id: string, download = false) {
 	return `/api/resumes/${encodeURIComponent(id)}${download ? "?download" : ""}`;
 }
 
-/** 上传新版只能传到这个人已经在的池：每个池的最新一版就是可选的目标池。 */
 function ProfileResumeUpload({
 	items,
 	afterClose,
@@ -46,10 +44,6 @@ function ProfileResumeUpload({
 	);
 }
 
-/**
- * 简历原件：每份简历一张卡，最新的在上面；「上传新版简历」只在这里。联系方式和所在人才池
- * 在概要里，不在这里重复。
- */
 export function ResumeSources({ items }: { items: ResumeSource[] }) {
 	const { operate } = usePoolPermissions();
 	const [upload, setUpload] = useState(false);
@@ -139,7 +133,6 @@ function Source({ s, versioned }: { s: ResumeSource; versioned: boolean }) {
 	);
 }
 
-/** 一份原件的两个动作：在新标签页打开、下载。 */
 function FileActions({ id }: { id: string }) {
 	return (
 		<div className="flex shrink-0 items-center gap-0.5">
@@ -159,15 +152,10 @@ function FileActions({ id }: { id: string }) {
 	);
 }
 
-/** 有原件的几份简历；完整档案的「履历与原件对照」要用。 */
 export function resumeFiles(items: readonly ResumeSource[]) {
 	return items.filter((s) => s.has_file);
 }
 
-/**
- * 「履历与原件对照」右边那一栏：原件铺满这一栏的高，顶上一行换版本、在新标签页打开、下载。
- * 只在完整档案里，和履历左右并排。
- */
 export function ResumePreview({ items }: { items: ResumeSource[] }) {
 	const files = resumeFiles(items);
 	const [pickedId, setPickedId] = useState<string | null>(null);

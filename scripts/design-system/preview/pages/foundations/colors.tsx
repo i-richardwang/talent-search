@@ -11,11 +11,9 @@ import { COLOR_GROUPS } from "../../../shared/tokens/registry";
 import { useCurrentPage, usePreviewState } from "../../state";
 import { ColorUsage } from "./color-usage";
 
-/** 在外壳里选中一个颜色，右栏换成它的编辑器。 */
 const selectColor = (token: string) =>
 	sendToShell({ token, type: "design-system:select-color" });
 
-/** 颜色页：色板，以及用途与对比度。 */
 export function ColorsPage() {
 	const { draft, selectedColor, theme } = usePreviewState();
 	const { title } = useCurrentPage();

@@ -38,19 +38,6 @@ import {
 import { SAMPLE_TODAY, samplePerson } from "../../samples/person";
 import { LayoutSwitch, Shell } from "./home";
 
-/*
- * 管理页：`src/routes/-components/admin-page.tsx` 的外壳里放我的跟进、人才池、任务、数据、
- * 词表、审计、账号七页的产品内容（`follow-ups-board.tsx`、`pool-board.tsx`、`task-board.tsx`、
- * `people-table.tsx`、`term-table.tsx`、`audit-table.tsx`、`accounts-page.tsx`）。
- * 内存路由决定当前页面，导航入口与页底切换共用同一地址。
- * 查找和翻页按地址上的 `q`、`page` 在样例上算，
- * 一页的行数由产品的 `pageAt` 给出；任务日志和审计人员明细从当前样例读取。
- * 点开 Talent 0101、「推荐系统」或「不是能力」那张表里的「周报」，右侧打开详情抽屉。
- * 账号页上新建账号、重置密码交出的是同一个样例密码，改角色、停用、
- * 恢复不改样例，表不变；当前账号是样例里的管理员 `admin`；新建时用户名填 `admin` 看用户名
- * 被占用的那一支。
- */
-
 type Page =
 	| "follow-ups"
 	| "pools"
@@ -60,10 +47,6 @@ type Page =
 	| "audit"
 	| "accounts";
 
-/**
- * 地址在 `/follow-ups` 下是我的跟进，`/pools` 下是人才池，`/data` 下是数据页，`/terms` 下是「标签」页，
- * `/audit` 下是审计页，`/accounts` 下是账号页，其余是任务页。
- */
 function usePage(): Page {
 	return useRouterState({
 		select: (state) => {
@@ -79,7 +62,6 @@ function usePage(): Page {
 	});
 }
 
-/** 地址上的词、页码和看的是不是「不是能力」那张表，以及路径最后一段（开着详情的那个工号或词）。 */
 function useListView() {
 	const { search, pathname } = useRouterState({
 		select: (state) => state.location,
@@ -97,7 +79,6 @@ function useListView() {
 	};
 }
 
-/** 服务端那一套算术用在样例上：按地址上的页码取一页。 */
 function pageOfRows<T>(rows: T[], want: unknown): TablePage<T> {
 	const at = pageAt(rows.length, want);
 	return tablePage(
@@ -107,7 +88,6 @@ function pageOfRows<T>(rows: T[], want: unknown): TablePage<T> {
 	);
 }
 
-/** 任务页：每类任务一张卡，解析正在跑，所以「立即运行」都是禁用的。 */
 function Tasks() {
 	const { opened } = useListView();
 	const run = TASK_LANES.flatMap((l) => l.runs.rows).find(
@@ -133,7 +113,6 @@ function Tasks() {
 	);
 }
 
-/** 人员总库页：按姓名或工号找人。 */
 function Data() {
 	const { opened, page, q } = useListView();
 	const found = PEOPLE_ROWS.filter(
@@ -161,7 +140,6 @@ function Data() {
 	);
 }
 
-/** 技能词典页：词、其他写法或所属的词里有这个词就算匹配。 */
 function Terms() {
 	const { excluded, opened, page, q } = useListView();
 	const found = (excluded ? EXCLUDED_ROWS : SKILL_ROWS).filter((row) =>
@@ -198,7 +176,6 @@ function Terms() {
 	);
 }
 
-/** 审计页：账号、人或搜索内容里有这个词就算匹配。 */
 function Audit() {
 	const navigate = useNavigate();
 	const { opened, page, q } = useListView();
@@ -247,10 +224,8 @@ function Audit() {
 	);
 }
 
-/** 账号页样例里交出的密码。 */
 const SAMPLE_PASSWORD = "kT7wq2NfHx9mRc4P";
 
-/** 账号页：用户名或显示名称里有这个词就算匹配。 */
 function Accounts() {
 	const { page, q } = useListView();
 	const found = ACCOUNT_ROWS.filter(
@@ -289,7 +264,6 @@ const SAMPLE_POOLS = [
 	},
 ];
 
-/** 外部候选人没有现任的部门、岗位、职级。 */
 const EXTERNAL_ROLE = {
 	talentType: "外部候选人",
 	curDept: "",
@@ -297,7 +271,6 @@ const EXTERNAL_ROLE = {
 	curLevel: "",
 };
 
-/** 池里的人：三位外部候选人，一位入池后已经入职的员工。 */
 const SAMPLE_POOL_MEMBERS: (PersonRole & {
 	personId: string;
 	poolId: string;
@@ -541,7 +514,6 @@ function Pools() {
 	);
 }
 
-/** 我的跟进：样例里演示管理员负责的候选人，约定今天回访的那一位在「待跟进」。 */
 function FollowUps() {
 	const search = useLocation({
 		select: (location) => followUpSearch(location.search),

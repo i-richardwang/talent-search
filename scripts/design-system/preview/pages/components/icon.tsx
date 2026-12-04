@@ -39,7 +39,6 @@ const ICONS: Record<string, LucideIcon> = {
 	search: Search,
 };
 
-/** Icon 的字色跟着外层走，色调加在外层。 */
 const TONE_CLASS: Record<Tone, string> = {
 	inherit: "text-fg",
 	secondary: "text-fg-tertiary",

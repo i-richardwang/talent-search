@@ -1,5 +1,3 @@
-/* 几个键收进一个键帽时（compact、borderless），键之间的间距由 hotkey.tsx 的 Center 给。 */
-
 .ui-hotkey {
 	overflow: hidden;
 
@@ -33,7 +31,6 @@
 	border: 1px solid var(--color-border);
 }
 
-/* zoom 让字和键帽一起放大。 */
 .ui-hotkey-group-large {
 	zoom: 1.1;
 }

@@ -16,21 +16,6 @@ import { defaultPortalContainer } from "./floating";
 import { Icon } from "./icon";
 import { type InputSize, type InputVariant, inputVariants } from "./input";
 
-/*
- * 选一天或一个月。照 lobe-ui 的 DatePicker（antd 的 DatePicker 换成 lobe-ui 的令牌）与它的
- * 中文语言包：触发器和 Input 同高、同一套 size 与 variant，弹层和 Popover 同一个样子，面板里
- * 的格子大小、间距照原版。取值是字符串：按日 `YYYY-MM-DD`，按月 `YYYY-MM`，没选是 null；
- * `min`、`max` 用同一种写法。传进来的值不是这种写法（只有年份的简历日期）时原样显示，面板
- * 停在那一年。
- *
- * `variant="text"` 放在名单的一格里：触发器就是那个日期（`format` 定怎么写），画成
- * `ValueTrigger`，没有外框、日历图标和清空。
- *
- * 面板是一张格子：方向键挪一格（按月是一行三格），PageUp / PageDown 翻一个月（按月翻一年），
- * 加 Shift 翻一年，Home / End 到这一行的头尾，Enter 或空格选中，Esc 收起并回到触发器。
- * 页头点年份或月份换到选年、选月，选完回来。
- */
-
 type Picker = "date" | "month";
 type Panel = "date" | "month" | "year";
 
@@ -59,7 +44,6 @@ function parse(value: string | null | undefined, picker: Picker) {
 	return { y, m, d };
 }
 
-/** 往后挪几天，跨月跨年。 */
 function addDays({ y, m, d }: YMD, days: number): YMD {
 	const at = new Date(Date.UTC(y, m - 1, d + days));
 	return {
@@ -69,7 +53,6 @@ function addDays({ y, m, d }: YMD, days: number): YMD {
 	};
 }
 
-/** 往后挪几个月，日子落不下时取那个月最后一天。 */
 function addMonths({ y, m, d }: YMD, months: number): YMD {
 	const index = y * 12 + (m - 1) + months;
 	const ny = Math.floor(index / 12);
@@ -84,20 +67,19 @@ function today(): YMD {
 
 const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 
-/** 一周从周一开始，周一是 0。 */
+/** 周一为 0，周日为 6。 */
 const weekday = ({ y, m, d }: YMD) =>
 	(new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
 
-/** 一个月的六行七列，前后补上邻月的日子。 */
 function monthGrid(y: number, m: number): YMD[] {
 	const first = addDays({ y, m, d: 1 }, -weekday({ y, m, d: 1 }));
 	return Array.from({ length: 42 }, (_, i) => addDays(first, i));
 }
 
 interface DatePickerProps {
+	/** 按日为 YYYY-MM-DD，按月为 YYYY-MM，未选为 null。 */
 	value: string | null;
 	onChange: (value: string | null) => void;
-	/** 按日还是按月选。 */
 	picker?: Picker;
 	min?: string;
 	max?: string;
@@ -106,7 +88,6 @@ interface DatePickerProps {
 	placeholder?: string;
 	size?: InputSize;
 	variant?: InputVariant | "text";
-	/** 触发器上怎么写这个值，缺省原样写。 */
 	format?: (value: string) => ReactNode;
 	className?: string;
 	"aria-label"?: string;
@@ -140,7 +121,7 @@ export function DatePicker({
 		<span className="ui-date-picker-placeholder">{placeholder}</span>
 	);
 	const popup = (
-		/* 面板比外层弹出层宽，不进它的定位器，portal 到 body。 */
+		/* 避免被外层弹层宽度裁切，挂载到默认 portal 容器。 */
 		<BasePopover.Portal container={defaultPortalContainer()}>
 			<BasePopover.Positioner
 				align="start"
@@ -248,7 +229,6 @@ function PickerPanel({
 	picker: Picker;
 	min?: string;
 	max?: string;
-	/** 光标所在的那一格，打开时焦点落在这里。 */
 	cursorCell: RefObject<HTMLButtonElement | null>;
 	onPick: (value: string) => void;
 }) {
@@ -269,7 +249,6 @@ function PickerPanel({
 	const [cursor, setCursor] = useState<YMD>(start);
 	const moved = useRef(false);
 
-	// 光标挪了或换了面板，焦点跟到光标那一格。
 	useLayoutEffect(() => {
 		if (!moved.current) return;
 		moved.current = false;

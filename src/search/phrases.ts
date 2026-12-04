@@ -1,25 +1,12 @@
-/**
- * 一条「做过什么」（`query.ts` 的 `Seek`）的正则落到说法上：在全部说法的文字上按字面捞，不分
- * 大小写。词表里同一项的几种写法是同一件事，捞到其中一种，整项的写法都算捞到。更宽、更细的词
- * 不跟着带：细的算不算，由它自己被没被捞到决定。
- *
- * 捞到只说明字面对得上。写了判据的条件，哪一段经历真的算，照判据读过那一段之后定
- * （`server/judged.ts`），在物化命中时接上（`execute.ts`）。
- */
-
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
-
 import type { DbExecutor } from "#/db/snapshot";
 import type { Seek } from "./query";
 
-/** 一条「做过什么」捞到的说法，或者它为什么找不了。 */
 export type MatchedPhrases = { phraseIds: number[] } | { problem: string };
 
-/** 一条带正则的语句最多跑多久。正则是模型或请求写的，写得再怪也不能拖住连接。 */
 const MATCH_TIMEOUT = "10s";
 
-/** 数据库对一条正则的意见：写不对，或者跑得太久；别的错误为 null。 */
 function regexProblem(error: unknown): string | null {
 	const cause = (error as { cause?: unknown }).cause ?? error;
 	const pg = cause as { code?: unknown; message?: unknown };
@@ -29,10 +16,7 @@ function regexProblem(error: unknown): string | null {
 	return null;
 }
 
-/**
- * 在快照里跑一条带正则的语句，限时。语句在自己的保存点里：正则写不对或跑得太久时给出原因，
- * 不中止取数的事务。
- */
+/** 用 savepoint 隔离 statement_timeout 与正则错误，finally 回滚以还原超时设置且不中断外层事务。 */
 export async function matching<T>(
 	store: DbExecutor,
 	run: () => Promise<T>,
@@ -79,7 +63,7 @@ async function matchPhrases(
 		: { phraseIds: result.value.rows.map((row) => row.id) };
 }
 
-/** 同一快照内检验正则并取每条经历条件的候选说法。空语料也能报告无效正则。 */
+/** 先对空串执行正则校验，确保空语料下也能发现无效正则。 */
 export async function matchedPhrasesIn(
 	store: DbExecutor,
 	seeks: readonly Seek[],
@@ -101,4 +85,49 @@ export async function matchedPhrasesIn(
 		result.push(problem ? { problem } : await matchPhrases(store, seek));
 	}
 	return result;
+}
+
+const DESCRIPTION_FALLBACK_MAX = 250;
+const DESCRIPTION_FALLBACK_SHARE = 0.15;
+const DESCRIPTION_FALLBACK_MIN = 20;
+
+export const DESCRIPTION_ELIGIBLE = sql`e.kind = 'external' and not e.unemployed and e.description <> ''`;
+
+// 原文匹配在 restricted() 之外执行，避免向 catalog.experience 沙箱暴露 description。
+export async function descriptionMatches(
+	store: DbExecutor,
+	patterns: readonly string[],
+): Promise<Map<string, number[]>> {
+	const matches = new Map<string, number[]>();
+	if (!patterns.length) return matches;
+	const size = await matching(store, () =>
+		store.execute<{ n: number }>(sql`
+			select count(*)::int as n from (
+				select 1 from experience e where ${DESCRIPTION_ELIGIBLE}
+				limit ${Math.ceil(DESCRIPTION_FALLBACK_MAX / DESCRIPTION_FALLBACK_SHARE)}
+			) eligible`),
+	);
+	if ("problem" in size) return matches;
+	const total = size.value.rows[0]?.n ?? 0;
+	const limit = Math.min(
+		DESCRIPTION_FALLBACK_MAX,
+		Math.max(
+			DESCRIPTION_FALLBACK_MIN,
+			Math.floor(total * DESCRIPTION_FALLBACK_SHARE),
+		),
+	);
+	for (const pattern of new Set(patterns)) {
+		const found = await matching(store, () =>
+			store.execute<{ id: number }>(sql`
+				select e.id from experience e
+				where ${DESCRIPTION_ELIGIBLE} and e.description ~* ${pattern}
+				limit ${limit + 1}`),
+		);
+		if ("value" in found && found.value.rows.length <= limit)
+			matches.set(
+				pattern,
+				found.value.rows.map(({ id }) => id),
+			);
+	}
+	return matches;
 }

@@ -1,24 +1,15 @@
-/**
- * HRIS 同步、简历入池、解析和整理共用一个会话级 advisory lock；写者独占一个连接，跨批次的短事务
- * 都拿着锁。
- * 后台任务拿不到锁就返回，命令行同步排队等待。检索使用自己的数据库快照。
- * 拿到锁的那个连接用 application_name 标记自己在跑哪一次，连接断开后锁跟着释放。
- */
-
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { db, pool } from "#/db";
 import type { DbExecutor } from "#/db/snapshot";
 
-/** 语料侧要用的那点数据库能力：手写 SQL，参数化，拿回行。 */
 export type CorpusClient = Pick<PoolClient, "query">;
 
-/** 锁的键，拼出来是 "talent" 六个字节。同一个库上的写者靠它排队。 */
+// 语料写者会话级 advisory lock 键（ASCII "talent"）。
 const CORPUS_LOCK = 0x74616c656e74n;
 const RUN_LOCK = { derive: CORPUS_LOCK + 1n, review: CORPUS_LOCK + 2n };
 
-/** 语料操作拿着写者锁，等待模型期间释放它，恢复后才能继续写入。 */
 export type CorpusWriter = {
 	client: CorpusClient;
 	outsideWriter: <T>(work: () => Promise<T>) => Promise<T>;
@@ -29,7 +20,6 @@ export type CorpusSession = CorpusWriter & {
 	release: () => Promise<void>;
 };
 
-/** 本库持有写者锁或同类任务运行锁的连接名，用来识别仍在执行的任务。 */
 export async function corpusSessionOwners(
 	store: DbExecutor = db,
 ): Promise<string[]> {
@@ -46,10 +36,6 @@ export async function corpusSessionOwners(
 	return rows.map((row) => row.name);
 }
 
-/**
- * 放锁并清掉这个写者留在会话上的东西（整理任务的临时表、运行身份），连接才能还回池里。
- * 停在事务里或清理失败的连接残留会话状态，下一个使用者会出错，返回 false。
- */
 async function reset(client: PoolClient): Promise<boolean> {
 	if (client.getTransactionStatus() !== "I") return false;
 	try {
@@ -62,10 +48,6 @@ async function reset(client: PoolClient): Promise<boolean> {
 	}
 }
 
-/**
- * 取得写者连接与锁。`wait` 为 false 时已经有写者就返回 `null`，调用方负责报告；
- * 为 true 时排队等到拿到为止。
- */
 export async function acquireCorpusSession(
 	wait = false,
 	kind?: "sync" | "derive" | "review",
@@ -96,7 +78,7 @@ export async function acquireCorpusSession(
 		}
 		if (maxWaitMs) await client.query("reset lock_timeout");
 	} catch (error) {
-		// 请求失败时可能已取得锁；销毁连接才能释放未知的会话状态。
+		// 加锁中途失败时可能已持有部分锁，直接销毁连接以释放未知会话状态。
 		client.release(true);
 		throw error;
 	}
@@ -120,12 +102,11 @@ export async function acquireCorpusSession(
 				await writerLock("lock");
 			}
 		},
-		// 收不了尾的连接销毁而不还回池里，销毁连接同时释放锁
+		// 异常或清理失败的连接直接销毁（不回池），确保 advisory lock 随之释放。
 		release: async () => client.release(broken || !(await reset(client))),
 	};
 }
 
-/** 网页提交语料时与同步、解析共用写者锁，磁盘写入与数据库提交可分阶段完成。 */
 export async function withCorpusWrite<T>(
 	work: (client: PoolClient) => Promise<T>,
 ) {

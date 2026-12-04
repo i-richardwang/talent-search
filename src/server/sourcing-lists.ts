@@ -263,7 +263,6 @@ type Linked = {
 	title: string | null;
 	spec: SearchSpec | null;
 };
-// 链头给出需求名称，链尾用于导航，最近一次提交给出匹配条件。
 const searchTails = `select t.id, t.root_turn_id, t.owner_id, t.created_at, root.raw_text, latest.spec
  from search_turn t join search_turn root on root.id = t.root_turn_id
  left join lateral (select s.spec from search_turn s where s.root_turn_id = root.id and s.spec is not null
@@ -311,7 +310,7 @@ async function readLists(
 	);
 	return result.rows.map(({ spec, title, ...row }) => ({
 		...row,
-		// 创建人看到需求原话并能打开那条搜索；协作者只看到启用条件的标签
+		// 仅创建人可见需求原话与搜索链入口，协作者仅见启用条件标签
 		title:
 			(row.isOwner && title) ||
 			labelsInSentence(activeConditions(spec)) ||

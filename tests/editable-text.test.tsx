@@ -1,7 +1,3 @@
-/**
- * 就地编辑的三种结局：存上了收起、没存上留字、Esc 放弃。没存上时调用处 reject，组件不往外
- * 抛，字和焦点留在输入框里，可以再按回车；不能存空的只剩空白时保存不可用，回车不提交。
- */
 import "./dom";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
@@ -30,7 +26,6 @@ afterEach(() => {
 	process.off("unhandledRejection", collect);
 });
 
-/** 一次保存：调用处拿到的字和由测试决定的结局。 */
 function pending() {
 	const calls: string[] = [];
 	let settle: { resolve: () => void; reject: (error: Error) => void } | null =

@@ -1,8 +1,3 @@
-/**
- * 检索只用词表的同义这一层：捞到一项的任一种写法，整项的写法都算捞到。宽细关系不带出也不
- * 挡掉命中：细的词、宽的词算不算，看它自己被没被捞到。写了判据的条件也一样先按字面和同义
- * 捞，哪一段算数再看存下的结论。词和关系都是合成的。
- */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { SearchSpec } from "#/search/spec";
@@ -12,7 +7,6 @@ import { conclude, judged, openSearch, seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 const { search: find } = await import("#/search/search");
-/** 本文件的查询都在同一次找人任务里：结论记在它名下，也只认它名下的。 */
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec) => find(spec, SEARCH);
 
@@ -70,7 +64,6 @@ test("写了判据的条件同样带出整项的写法：同义写法上的经�
 		if (outcome.order !== "evidence") throw new Error("该是按证据排的名单");
 		return { people: ids(outcome), incomplete: outcome.incomplete };
 	};
-	// 正则只对得上「服务端研发」，同一项的「后端开发」跟着捞到；都还没确认，谁也不上名单
 	assert.deepEqual(await standing(), {
 		people: [],
 		incomplete: { above: null },

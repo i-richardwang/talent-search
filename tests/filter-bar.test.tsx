@@ -1,12 +1,3 @@
-/**
- * 名单上方的筛选：钮上看得见的字，和点开之后每一项的样子。
- *
- * 钮上的字断言 visibleText，属性一律不算数：`aria-label` 会让文案存在于 DOM 里，
- * 按字符串搜 HTML 就能命中一个肉眼什么都看不到的空壳。菜单关着时不在 DOM 里，
- * 它的项由 `fieldSelect` 交给 `FilterSelect` 的那份取值画出，直接测画出来的项：项后面不写人数、数到 0 的
- * 点不了、选中的归零了照样点得动。裸值翻译、选中项不消失这些不变量由
- * `filterFields` 保证，在 `tests/filters.test.ts` 里测。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -69,7 +60,6 @@ const fieldItems = (
 	onChange: (next: Partial<View>) => void,
 ): DropdownItem[] => filterSelectItems(fieldSelect(f, onChange));
 
-/** 菜单里一项的名字、行尾写的东西和点不点得动。 */
 const rows = (items: DropdownItem[]) =>
 	items.flatMap((item) =>
 		item.type === "radio"

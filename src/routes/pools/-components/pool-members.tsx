@@ -53,10 +53,6 @@ import type { PoolActions, PoolBoardData } from "./pool-board";
 
 type Members = Extract<PoolBoardData["list"], { tab: "members" }>;
 
-/**
- * 池里的人：筛选在名单正上方，表里一行是一个人的意向、下次跟进、最近联系、跟进人和最近一条
- * 联系备注，行尾登记联系。勾选后可以一起加入清单、分配跟进人或加入别的池。
- */
 export function PoolMembers({
 	board,
 	members,
@@ -72,7 +68,6 @@ export function PoolMembers({
 	actions: PoolActions;
 	pending: boolean;
 	today: string;
-	/** 池里还没有人时空态上的上传；不给就是没有维护权限。 */
 	onUpload?: () => void;
 }) {
 	const { operate } = usePoolPermissions();
@@ -91,7 +86,6 @@ export function PoolMembers({
 		.map((m) => m.personId);
 	const filtered = Boolean(view.q || view.owner || view.intent || view.follow);
 
-	// 名单上的链接回到的是当前载入的这一页：池、筛选和排序都照旧
 	const searchAt = (at: number, q = board.q) =>
 		poolSearch({
 			follow: view.follow,
@@ -147,7 +141,6 @@ export function PoolMembers({
 	if (!rows.length)
 		return (
 			<>
-				{/* 池里没人、也没有筛选时没什么可筛的，不画筛选条 */}
 				{filtered && filters}
 				<ListSurface busy={pending}>
 					{filtered ? (

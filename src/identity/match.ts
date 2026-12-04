@@ -110,7 +110,6 @@ export async function matches(
 	return out;
 }
 
-/** 完整性按数据库生成的内容键集合验证。候选人的经历始终在提交人的资料范围内读取。 */
 export async function exactPersonId(
 	c: PoolClient,
 	alternatives: Match[],

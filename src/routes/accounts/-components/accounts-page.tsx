@@ -48,10 +48,7 @@ import { TablePageLink, TablePager } from "../../-components/table-pager";
 import { accountLabel } from "../../-lib/account-label";
 import { type AccountDialog, AccountModal } from "./account-dialogs";
 
-/**
- * 账号页能做的事，各自交给服务端，改成了之后由调用处重取这张表。`create` 在用户名已被占用时
- * 返回 null，建成了返回初始密码；`reset` 返回新密码；`orgs` 取此刻的组织树，选数据范围用。
- */
+/** `create` 返回初始密码，用户名已被占用时返回 null；`reset` 返回重置后的新密码。 */
 export type AccountActions = {
 	create: (
 		username: string,
@@ -71,13 +68,6 @@ export type AccountActions = {
 	setDisabled: (username: string, disabled: boolean) => Promise<void>;
 };
 
-/**
- * 账号页：页头右边是新建账号，正文是按用户名或显示名称找和全部账号那张表。停用了的账号名字
- * 后面跟一个「已停用」。每个账号写着它的数据范围（组织的名字）；范围里此刻一个人都没有时明说，
- * 那是要去改的范围。别人的账号行尾有菜单：重置密码、修改权限与范围、设为或取消管理员、停用
- * （或恢复）；自己那一行（`self` 是当前账号的用户名）标着「当前账号」，没有菜单，自己的密码在
- * 导航栏的账号菜单里改。`pending` 是换词或翻页后新的一页还没取回，已加载的表保持原样。
- */
 export function AccountsPage({
 	list,
 	q,
@@ -137,7 +127,6 @@ export function AccountsPage({
 			title: `停用「${account.username}」？`,
 		});
 
-	// 恢复收得回，不先问；行上的「已停用」去掉就是结果，不另出提示
 	const enable = async (account: AccountRow) => {
 		try {
 			await actions.setDisabled(account.username, false);
@@ -162,7 +151,6 @@ export function AccountsPage({
 			title: `把「${account.username}」设为管理员？`,
 		});
 
-	// 取消管理员收得回，不先问；角色那一格变了就是结果
 	const revoke = async (account: AccountRow) => {
 		try {
 			await actions.setAdmin(account.username, false);
@@ -194,7 +182,7 @@ export function AccountsPage({
 			/>
 			<ListSurface busy={pending}>
 				{empty ? (
-					// 至少有正在看这一页的管理员自己，表空只会是搜不到
+					// 当前查看页面的管理员账号必然存在，因此列表为空仅可能由搜索无匹配导致。
 					<Empty
 						action={
 							<Button disabled={pending} onClick={() => search("")}>
@@ -310,10 +298,6 @@ export function AccountsPage({
 	);
 }
 
-/**
- * 一个账号的数据范围：几个组织的名字（完整路径在提示里）。没有数据范围、或者范围里此刻一个人
- * 都没有（组织改了名或撤了）的账号什么人都看不到，明说出来；范围里有人时不写人数。
- */
 function ScopeCell({ account }: { account: AccountRow }) {
 	if (account.orgs.length === 0)
 		return (
@@ -332,10 +316,6 @@ function ScopeCell({ account }: { account: AccountRow }) {
 	);
 }
 
-/**
- * 别人的账号行尾的菜单：重置密码，修改权限与范围，设为或取消管理员，停用或恢复。停用了的账号只有
- * 恢复，别的事恢复之后再做。
- */
 function AccountRowMenu({
 	account,
 	onReset,

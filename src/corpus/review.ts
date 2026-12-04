@@ -1,10 +1,3 @@
-/**
- * 整理一轮：清掉按旧标准收的行、让判过的生效、把人指定的范围退回重判、收集没判过的词，
- * 自带模型还要当场判一轮再生效一次，最后按此刻的人数给每一项定名字。过程报出来。
- *
- * 判定和收集共用 review-guide.ts 的指南，只有整理任务能将队列中的答案写入词表。
- */
-
 import "@tanstack/react-start/server-only";
 import type { Rejudge } from "#/lib/task";
 import { runCorpusAgent } from "#/server/corpus-agent";
@@ -29,7 +22,7 @@ export async function review(
 	const identity = guideIdentity();
 	await discardStale(client, report, identity);
 	await applyJudgments(client, report);
-	// 退回排在生效之后：队列里已经判完的那一份是退回之前问的，不该把这次退回盖掉
+	// 退回须在 applyJudgments 之后执行，避免队列中旧判定覆盖本次退回。
 	if (rejudge) await sendBack(client, report, rejudge);
 	await collectWords(session, report);
 	let failure: { error: unknown } | undefined;

@@ -1,4 +1,3 @@
-/** 人的状态的写法：名单、详情和导出读同一份，日期和跟进人错一个字各处一起错。 */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {

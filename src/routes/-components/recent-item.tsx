@@ -28,19 +28,11 @@ import { recentLabel } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
 import { SEARCH_MODE_ICON } from "./mode-select";
 
-/**
- * 一行记录的图标：AI 没处理成的任务画警示；否则画搜索方式，链头有原话的是对话，没有的是
- * 关键词搜索。AI 还在处理的任务，图标的位置是转着的圈（行的 `loading`）。
- */
 export const recentIcon = (record: Pick<RecentSearch, "status" | "title">) =>
 	record.status === "failed"
 		? TriangleAlertIcon
 		: SEARCH_MODE_ICON[record.title === null ? "keyword" : "conversation"];
 
-/**
- * 删掉一条记录，也就是那一次找人任务的整条链，先确认。人正看着的那一屏就在这条链上
- * 时回首页，留在原地的话下一次载入就是死链。最近搜索重取一遍。
- */
 function useRemoveRecent() {
 	const { reload } = useRecents();
 	const navigate = useNavigate();
@@ -78,12 +70,8 @@ async function copyLink(turnId: string) {
 	}
 }
 
-/**
- * 导航栏和全部记录的抽屉里的一行搜索记录；行尾「…」和右键打开同一份菜单。
- * 正开着的那次搜索是当前项，看的是它的哪一轮都算：记录上的 `turnId` 是链上
- * 最后一轮，拿正开着的那条链的最后一轮来比。
- */
 export function RecentItem({ record }: { record: RecentSearch }) {
+	// 列表记录以链尾 turnId 标识，与当前搜索链末尾比较以高亮正在查看的链
 	const latest = useMatch({
 		from: "/s/$turnId",
 		select: (match) => match.loaderData?.thread.at(-1)?.id,
@@ -139,9 +127,6 @@ export function RecentItem({ record }: { record: RecentSearch }) {
 	);
 }
 
-/**
- * 最近搜索取不到时的一行。取不到不能借用「还没有记录」那一句：失败该重试，空了该去搜一次。
- */
 export function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
 	return (
 		<div className="flex items-center justify-center gap-2 py-2">

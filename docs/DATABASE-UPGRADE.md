@@ -1,10 +1,96 @@
-# 已有人才库升级
+# 存量数据库升级手册
 
-所有命令都在停写的备份副本上运行。按库中已有的数据结构选择以下步骤，在副本验收后切换连接。
+所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。根据目标库当前结构按需执行对应章节。
 
-## 从 b092baa 升级招聘批次与经历类型
+## 从 95937933 升级：独立抽取与对齐
 
-在 PostgreSQL 17 副本执行下列事务。已有段取默认类型 `work`。事务重建生成列并逐段核对内容键，键值变化会使事务回滚。
+暂停应用、解析调度以及外部领题和提交，在停写备份副本执行下列事务。保留正式表中已生效的短语和推断序列。旧影子表里的未发布结果需要重新领题。旧 `derived_identity` 无法还原两个提示词哈希，所以存量哈希留空，后续可用 `--refresh-extract`、`--refresh-align` 分批补齐。旧模型解析结果登记为语义版本 1，目录指纹以升级时的序列目录为准。旧无模型模式生成的原文索引仅登记短语内容哈希，两项版本保留为空。
+
+旧库只记录汇总失败标记。升级时，带原文回退短语且标记失败的外部段登记为抽取失败，其余标记失败的段登记为对齐失败。两项同时失败的旧记录会保留抽取失败标记，可在核对后按需刷新对齐。原有解析请求作废，新请求使用单独的布尔失败标记。精确匹配的 `completion_cache` 仍可复用。
+
+```sql
+begin;
+
+alter table public.experience
+  add column extract_version integer,
+  add column extract_prompt_hash text,
+  add column extract_content_hash text,
+  add column extract_failed boolean not null default false,
+  add column align_version integer,
+  add column align_prompt_hash text,
+  add column align_catalog_hash text,
+  add column align_failed boolean not null default false;
+
+with catalog as (
+  select encode(sha256(convert_to(coalesce(
+    jsonb_agg(jsonb_build_array(seq_l1, seq_l2)
+      order by seq_l1 collate "C", seq_l2 collate "C"), '[]'::jsonb
+  )::text, 'UTF8')), 'hex') as hash
+  from public.sequence_catalog
+), phrases as (
+  select ep.experience_id,
+    md5(jsonb_agg(jsonb_build_array(ep.route, p.text, ep.engagement)
+      order by ep.route collate "C", p.text collate "C")::text) as content_hash,
+    bool_or(ep.route = 'description') as uses_description
+  from public.experience_phrase ep
+  join public.phrase p on p.id = ep.phrase_id
+  group by ep.experience_id
+)
+update public.experience e
+set extract_version = case when source.model_processed then 1 end,
+    align_version = case when source.model_processed then 1 end,
+    align_catalog_hash = case when source.model_processed then c.hash end,
+    extract_content_hash = case when e.derived_identity is not null
+      then coalesce(p.content_hash, md5('[]')) else p.content_hash end,
+    extract_failed = e.unanswered and coalesce(p.uses_description, false),
+    align_failed = e.unanswered and not coalesce(p.uses_description, false)
+from (
+  -- 基线版本无模型模式的 derived_identity，由原短语组装指纹计算。
+  select id, derived_identity <> 'd2de53aae6808004a827648d37124e4e19b638b9d0173368695900827a1ab851'
+    as model_processed
+  from public.experience
+) source cross join catalog c
+left join phrases p on p.experience_id = source.id
+where e.id = source.id;
+
+update public.experience_verdict v
+set content = md5(jsonb_build_array(e.content_key,
+    coalesce(e.extract_content_hash, md5('[]')), e.seq_inferred_l1, e.seq_inferred_l2)::text)
+from public.experience e
+where v.content = e.content_key || coalesce(e.derived_identity, '');
+
+delete from public.derive_request;
+drop index public.derive_request_pending;
+alter table public.derive_request
+  drop constraint derive_request_one_result,
+  drop column failed_version,
+  add column failed boolean not null default false,
+  add constraint derive_request_result_or_failure check (result is null or not failed);
+create index derive_request_pending on public.derive_request (standard, id)
+  where result is null and not failed;
+
+drop table if exists public.experience_phrase_next;
+drop table if exists public.experience_next;
+delete from public.phrase p where not exists (
+  select 1 from public.experience_phrase ep where ep.phrase_id = p.id
+);
+
+alter table public.experience
+  drop constraint if exists experience_unanswered_derived,
+  drop column unanswered,
+  drop column derived_identity,
+  add constraint experience_derive_versions_positive check (
+    (extract_version is null or extract_version > 0)
+    and (align_version is null or align_version > 0)
+  );
+commit;
+```
+
+将 `DATABASE_URL` 指向副本，执行 `bun run db:push` 并核对差异。本次沿用既有视图定义。切换前抽查短语证据、推断序列、已有判定和受限账号的可见范围。启用模型时，确认待办包含原先没有模型结果的经历。无模型模式只统计缺少短语索引的经历，不会重新写入已登记的短语或推断序列。
+
+## 从 b092baa 升级：招聘批次与经历类型
+
+在 PostgreSQL 17 副本中执行以下事务。存量经历默认赋予 `experience_type = 'work'`，重建 `content_key` 生成列并逐行校验键值未变化（若变化则自动回滚）：
 
 ```sql
 begin;
@@ -25,11 +111,11 @@ end $$;
 commit;
 ```
 
-将 `DATABASE_URL` 指向同一停写副本，执行 `bun run db:push`，建立新表、约束并重建名片与目录视图。Drizzle Kit 可能跳过已有生成列的表达式变更，上面的 SQL 需要先执行。启动新应用以重新安装清单成员读取策略。在副本核对名片、教育与面试目录、受限账号的清单可见范围和历史名单后，再切换连接并恢复写入。
+将 `DATABASE_URL` 指向该停写副本并运行 `bun run db:push`（Drizzle Kit 可能跳过已有生成列表达式变更，因此上述 SQL 须先执行），随后启动新应用以重新安装 RLS 策略。在副本核对名片、教育与面试目录、受限账号清单可见范围及历史名单后再切换连接。
 
-## 交接解析和整理队列
+## 交接 pg-boss 解析与整理队列
 
-从任务载荷没有 `trigger` 的版本升级、且已启用 pg-boss 时，先暂停旧应用接收新请求，让原工作进程处理完已入队的解析和整理，再停应用备份。以下查询在副本应返回零行。有结果时，由旧应用处理完后重新备份。
+从任务载荷尚无 `trigger` 字段的版本升级且启用了 pg-boss 时，先暂停旧应用接收新请求，待原工作进程消费完在途 `derive` / `review` 任务后再停应用备份。副本中以下查询应返回 0 行（若有残留，需回到旧应用消费完再重新备份）：
 
 ```sql
 select name, state from pgboss.job
@@ -38,7 +124,7 @@ where state in ('created','retry','active')
     or (name='__pgboss__send-it' and data->>'name' in ('derive','review')));
 ```
 
-将当前终端的 `DATABASE_URL` 指向停写副本，撤下两个旧排班。新应用启动时会按当前来源重新登记。
+将 `DATABASE_URL` 指向停写副本，取消旧定时排班（新应用启动时会按当前配置重新注册）：
 
 ```bash
 bun --no-env-file -e '
@@ -54,9 +140,9 @@ bun --no-env-file -e '
 '
 ```
 
-## 将按人写入的审计升级为按次记录
+## 审计日志升级：按人单行 → 按次批量
 
-已有统一人才编号、审计表仍含 `person_id` 时，在停写副本运行以下事务，再执行 `bun run db:push`。每条旧审计保留原事件编号、时刻、操作方和人员。来源未知的旧任务显示“来源未记录”。员工单表归档走后面的专用导入步骤。
+已启用统一 `person_id` 且 `audit_event` 仍为单列 `person_id` 时，在停写副本执行以下事务后再运行 `bun run db:push`（旧事件保留原编号、时间与人员；未记录来源的旧任务展示为“来源未记录”；员工单表旧库请改走下方专用导入步骤）：
 
 ```sql
 begin;
@@ -67,11 +153,11 @@ alter table public.audit_event rename column person_id to person_ids;
 commit;
 ```
 
-在副本上核对升级前后的事件总数，按同一人才编号核对导出和服务访问明细后切换。历史数据缺少请求编号，仍一条一条显示。若推送提示为任务运行的请求编号添加唯一约束，选择保留表中数据。
+若 `db:push` 提示为任务运行的请求编号添加唯一约束，选择保留现有数据。切换前在副本核对事件总数及按人检索的导出/服务访问明细。
 
-## 已使用 PDF 人才池的数据库补入版本序号
+## PDF 人才池补入资料版本序号（`profile_source.seq`）
 
-此步骤适用于已有 `profile_source` 且尚无 `seq` 列的数据库。先停应用及作业，在备份副本执行下列事务。已有资料沿用原先的同刻排序，随后发布的资料由数据库分配序号。
+适用于已有 `profile_source` 但缺少 `seq` 列的数据库。在停写副本执行以下事务，使存量资料沿用原有同刻排序，后续资料由数据库自增分配：
 
 ```sql
 begin;
@@ -92,11 +178,11 @@ drop view catalog.person, catalog.experience, catalog.rating, catalog.status,
 commit;
 ```
 
-按库中已有结构执行下一节适用的归档事务，空表同样保留已分配过的编号。随后运行一次 `bun run db:push` 重建视图与依赖的读取策略。遇到 `profile_original_per_pool_person` 的唯一约束提示，选择保留表数据（`No, add the constraint without truncating the table`）。重启应用后首次读取会装载 RLS 条件。切换连接前用授权账号与受限账号分别核对资料。
+若需同时升级联系流水，先执行下一节的归档事务，再统一运行一次 `bun run db:push` 重建视图与策略。遇到 `profile_original_per_pool_person` 唯一约束提示时选择保留表数据（`No, add the constraint without truncating the table`）。重启应用后使用授权与受限账号分别核对可见性。
 
-## 将按池登记的联系流水升级为按人共享
+## 联系流水升级：按池隔离 → 按人共享
 
-在停写副本上，先归档旧表的每一行和联系编号序列的位置。归档保留池号以便核对，新记录的编号接在旧序列之后，包括已经删除的记录占用过的编号。应用读取角色不能访问归档 schema。两个视图各自包含名片查询，均需重建。
+在停写副本先将旧表与序列位置归档至 `touch_archive`（保留 `pool_id` 便于核对，禁止应用读者角色访问；新记录编号承接旧序列最大值，包含已删除行占用过的编号）：
 
 ```sql
 begin;
@@ -116,7 +202,7 @@ drop view if exists catalog.person, public.person_card;
 commit;
 ```
 
-如果旧库的接触信息仍在 `pool_member.touched_at` 和 `pool_member.notes`，用下面这段事务替代上面的归档步骤。此版本只记录最后一次联系，作者按未知保存。
+若旧库联系信息仍存在 `pool_member.touched_at` 与 `pool_member.notes` 列，改用以下事务替代上述归档（仅保留最后一次联系，作者记为 `null`）：
 
 ```sql
 begin;
@@ -132,7 +218,7 @@ drop view if exists catalog.person, public.person_card;
 commit;
 ```
 
-执行 `bun run db:push`。如提示为已有表添加唯一约束，选择保留数据。随后运行以下事务。相同编号只写一次；任一旧字段或总数不一致，整笔回填回滚。停写期间可重复执行回填。
+执行 `bun run db:push`（遇到新增唯一约束提示选择保留数据），再运行幂等回填事务（行数或任意字段不一致时整批回滚）：
 
 ```sql
 begin;
@@ -151,45 +237,47 @@ select setval(pg_get_serial_sequence('public.person_touch','id'),coalesce(last_i
 commit;
 ```
 
-重启后用授权与受限账号分别检查同一人的历史及名单筛选，再开放写入。
+重启应用后用授权与受限账号分别验证历史联系展示与名单筛选。
 
-## 从员工单表版本升级
+## 从员工单表旧版本升级
 
-在独立数据库恢复原库备份，保留原库作为回退点。停用副本上的应用和作业，先将旧 `public` 和 `catalog` 分别重命名为 `employee_archive`、`catalog_archive`，创建新的 `public`。归档 schema 仅部署角色可访问，撤回读者角色及 PUBLIC 的使用权限。让 `DATABASE_URL` 指向副本，依次执行：
+在独立数据库恢复原库备份（保留原库作回退点），停用应用与后台任务，将旧 `public` 与 `catalog` 分别重命名为 `employee_archive` 与 `catalog_archive`，新建空 `public` 并收回读者角色及 `PUBLIC` 对归档 schema 的访问权限。将 `DATABASE_URL` 指向该副本后依次执行：
 
-```sh
+```bash
 bun run db:push
 bun run db:import-employees employee_archive
 ```
 
-导入只接受空目标，在一个事务内复制账号、搜索链、审计、词表、模型缓存和经历，保留段编号并转换人员键与既有判断的内容键。核对输出的人员、经历、审计条数与旧表一致，使用受限账号核对旧搜索与组织范围后再切换应用连接。迁移和新一轮 HRIS 同步是两个独立步骤。
+导入脚本仅接受空目标，在单事务内迁移账号、搜索链、审计、词表、模型缓存与经历，保留段编号并转换人员键与既有判定的内容键。尚无匹配评分列的旧库保留是否符合的结论，评分留空。核对人员、经历、审计条数及受限账号可见范围后再切换连接；迁移与新一轮 HRIS 同步相互独立。
 
-## 已经使用统一人员编号的库
+## 统一人员编号库升级
 
-停写副本上先执行 `drop view if exists public.person_card cascade;`，再运行 `bun run db:push` 重建名片及依赖它的目录视图，同时建立每人唯一的 HRIS 资料索引。名片从最新一份可见简历的经历中按数据库日期选择最近岗位。已有资料沿用原编号。若前面的版本序号升级已删除视图，这些步骤共用一次 push。
+在停写副本执行 `drop view if exists public.person_card cascade;` 后运行 `bun run db:push`，重建名片及依赖视图并建立每人唯一的 HRIS 资料索引（若上文版本序号升级已删视图，可合并为同一次 `db:push`）。
 
-运行 `bun run db:upgrade-queries` 转换已保存查询中的人员关联列。命令保留条件编号、命名参数和字面值，可以重复运行。员工单表归档导入已包含这一步。
+随后执行幂等查询转换命令，将历史保存的搜索条件中的旧关联列转为 `person_id`（员工单表归档导入已内置此步）：
 
-详情链接使用 `person_id`。按工号收藏的链接，仅在当前账号有权查看该雇佣关系时可打开。
+```bash
+bun run db:upgrade-queries
+```
 
-## 外部人才池模块权限
+详情链接统一使用 `person_id`；按工号收藏的旧链接仅在当前账号有权查看该雇佣关系时可访问。
 
-既有库升级时，停止应用与后台作业，在升级副本上移除包含旧权限查询的视图及依赖策略，再运行 `bun run db:push` 并重启。首次读取会安装 schema 中的 RLS 条件。保留原账号的维护能力，随后在账号页按需设为只读或关闭。
+## 外部人才池模块权限升级
+
+在停写副本删除包含旧权限逻辑的视图及依赖策略，再运行 `bun run db:push` 并重启应用（首次读取自动安装新 RLS 策略）。存量账号默认保留维护权限，上线后在账号页按需调整为只读或关闭：
 
 ```sql
 drop view if exists public.scope_member, public.visible_pool, public.visible_profile,
   public.visible_segment, public.person_card, catalog.person, catalog.experience cascade;
 ```
 
-## 个人寻访清单与联系记录目录
+## 个人寻访清单与联系目录升级
 
-从已开通外部人才池模块的版本升级时，停用应用及任务，备份数据库并验证可恢复性。在备份副本执行 `bun run db:push`，核对新增的 `sourcing_list`、`sourcing_list_member` 表及其约束、读取策略，以及 `catalog.touch` 视图。本次新增目录关系无需删除已有视图。确认差异后在目标库应用同一变更，重启应用以安装读者策略和目录授权。
+从已开通外部人才池模块的版本升级时，在停写备份副本执行 `bun run db:push`，确认新增 `sourcing_list`、`sourcing_list_member` 表、对应策略与 `catalog.touch` 视图（无需删除已有视图），核对差异后重启应用并验证清单私有性与联系备注检索权限。
 
-用两个合成账号核对清单私有性，再分别以只读人才池账号和关闭外部池的账号检索联系备注，核对可见范围。
+## 团队协作升级（跟进人归属与共享寻访清单）
 
-## 从已有个人寻访清单升级团队协作
-
-已完成上文招聘批次与经历类型升级的副本可直接核对下列结构与权限。从具备招聘批次和面评、仍使用个人寻访清单的版本升级时，先停用应用与后台作业并备份数据库。在停写副本上先移除旧的清单读取策略及即将新增列的名片视图：
+从具备招聘批次和面评、仍使用纯个人寻访清单的版本升级时，在停写副本先删除旧清单策略与待加列的名片视图：
 
 ```sql
 begin;
@@ -199,13 +287,13 @@ drop view if exists catalog.person, public.person_card;
 commit;
 ```
 
-将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立 `person_owner` 表与索引，为 `sourcing_list` 新增 `visibility` / `org_path`（已有清单默认 `private`、`null`）及约束 `sourcing_list_visibility_org_1`，为 `sourcing_list_member` 新增 `stage` / `updated_by`（已有成员默认 `待评估`、`updated_by` 留空且外键在账号删除时置空）及约束 `sourcing_member_stage_valid_2`，并重建 `public.person_card`（新增外部候选人的 `owner_id`、`owner_name` 和按当前数据库日期计算的 `owner_protected`）与 `catalog.person` 视图及新读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
+将 `DATABASE_URL` 指向该副本并运行 `bun run db:push`，新增 `person_owner` 表、`sourcing_list.visibility` / `org_path`（含约束 `sourcing_list_visibility_org_1`，存量默认私有）、`sourcing_list_member.stage` / `updated_by`（含约束 `sourcing_member_stage_valid_2`，存量默认 `待评估`），并重建 `public.person_card`、`catalog.person` 及对应读取策略（`person_owner_visible`、`sourcing_list_visible`、`sourcing_member_visible`）。
 
-重启新应用以通过 `db/snapshot.ts` 安装全部行级安全策略条件。切换连接前，使用全组织维护账号、受限组织账号、只读账号与纯内部账号分别核对：跟进人展示、14 天活跃保护期与转交边界、转交前后两位负责人的到期待办，以及组织共享清单的成员权限过滤、条件标签透出与私有搜索链隔离。
+重启新应用安装全部 RLS 条件，切换前用全组织、受限组织、只读及纯内部账号分别验证跟进人保护期、转交、到期待办与共享清单隔离。
 
-## 求职意向「推进中」改为「流程中」，清单阶段「已推进」改为「已推荐」
+## 枚举值更名：求职意向「推进中 → 流程中」、清单阶段「已推进 → 已推荐」
 
-建有约束 `person_touch_intent_valid` 的库，联系记录里还是旧的意向取值，要在 `db:push` 建新约束之前改掉；按上文某一节升级时，下面的事务放在那一节的 `bun run db:push` 之前执行。停用应用与后台作业，备份数据库并验证可恢复性。在停写副本执行下列事务：先删旧约束，再把联系记录的意向改成新值。还没发布的导入在 `resume_import.touch` 里带着上传时填写的联系记录，发布时才写进联系记录，同样改掉。
+若目标库存在旧约束 `person_touch_intent_valid`，须在 `bun run db:push` 建立新约束前，在停写副本先删旧约束并更新 `person_touch` 与待发布草稿 `resume_import.touch`：
 
 ```sql
 begin;
@@ -216,7 +304,7 @@ update public.resume_import set touch = jsonb_set(touch, '{intent}', '"流程中
 commit;
 ```
 
-已完成团队协作升级、建有约束 `sourcing_member_stage_valid_1` 的库，清单成员的阶段同样先删约束再改值：
+若目标库存在旧约束 `sourcing_member_stage_valid_1`，同样先删约束再更新 `sourcing_list_member.stage`：
 
 ```sql
 begin;
@@ -225,7 +313,7 @@ update public.sourcing_list_member set stage = '已推荐' where stage = '已推
 commit;
 ```
 
-将 `DATABASE_URL` 指向该停写副本，执行 `bun run db:push`，建立约束 `person_touch_intent_valid_1` 与 `sourcing_member_stage_valid_2`；遇到 `profile_original_per_pool_person` 的唯一约束提示，选择保留表数据（`No, add the constraint without truncating the table`）。名片和目录视图读取时按联系记录现算求职意向，不需要重建。切换连接前在副本核对旧值已经没有了，下面的查询应返回三个 0：
+随后运行 `bun run db:push` 建立新约束 `person_touch_intent_valid_1` 与 `sourcing_member_stage_valid_2`（遇到 `profile_original_per_pool_person` 提示选择保留表数据；名片与目录视图实时计算意向，无需重建）。切换前确认以下校验查询全部返回 0：
 
 ```sql
 select (select count(*) from public.person_touch where intent = '推进中') as touch,
@@ -233,4 +321,4 @@ select (select count(*) from public.person_touch where intent = '推进中') as 
        (select count(*) from public.resume_import where touch->>'intent' = '推进中') as pending;
 ```
 
-查询记录不可变，升级不改写 `search_turn`。AI 以前写下的条件里如果按「推进中」找求职意向，回看那一轮时这一条找不到人；新的搜索按「流程中」写，不受影响。
+因 `search_turn` 不可变，升级不改写历史搜索记录；旧轮次中按「推进中」筛选的条件回看时不会命中，新搜索均使用「流程中」。

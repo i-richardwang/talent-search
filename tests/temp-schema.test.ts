@@ -1,6 +1,3 @@
-/**
- * 启动脚本只删认得出是测试临时 schema 的那些：名字认错了，删掉的就是别的 schema。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {

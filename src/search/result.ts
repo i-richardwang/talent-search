@@ -4,7 +4,6 @@ import { DIM_KEYS, type DimKey, type Facet } from "./dimensions";
 import type { EmptyReason, Incomplete } from "./empty";
 import type { Claim } from "./query";
 
-/** 名单上一个人在一条主张上的一段证据：确认过算数的那一段，和它算数的那一类说法。 */
 export type Evidence = {
 	experienceId: number;
 	kind: Experience["kind"];
@@ -20,7 +19,6 @@ export type Evidence = {
 	seq: string;
 };
 
-/** 一段经历在哪：外部是公司，公司内是部门，两者只有其一。 */
 export function placeOf(segment: { company: string; department: string }) {
 	return segment.company || segment.department;
 }
@@ -46,7 +44,6 @@ export type ResultPerson = Pick<
 	ownerProtected: boolean;
 };
 
-/** 单段教育经历的显示契约。 */
 export type EducationEntry = {
 	school: string;
 	major: string;
@@ -58,7 +55,6 @@ export type EducationEntry = {
 	graduationYear: number | null;
 };
 
-/** 历史面试单轮评价的显示契约（不含面试官身份）。 */
 export type InterviewRoundEntry = {
 	id: number;
 	roundNo: number;
@@ -73,7 +69,6 @@ export type InterviewRoundEntry = {
 	risks: string;
 };
 
-/** 一次历史招聘/面试流程的显示契约。 */
 export type InterviewEntry = {
 	id: number;
 	recruitment: string;
@@ -90,7 +85,6 @@ export type InterviewEntry = {
 	rounds: InterviewRoundEntry[];
 };
 
-/** 外部候选人的跟进负责人与当前账号的可执行动作。 */
 export type PersonOwnerSummary = {
 	id: string | null;
 	name: string;
@@ -100,7 +94,6 @@ export type PersonOwnerSummary = {
 	canRelease: boolean;
 };
 
-/** 单人详情的显示契约；不包含内容键、解析版本或筛选档高。 */
 export type PersonDetail = {
 	person: Pick<
 		PersonCard,
@@ -147,9 +140,8 @@ export type PersonDetail = {
 		| "description"
 		| "months"
 	> & {
-		/** 外部那家公司的主营行业，只写最细的一级；没认出公司或没有行业时为空 */
+		/** 仅最细粒度一级主营行业（区别于 DimSource 中展开上级后的列表）。 */
 		mainIndustries: string[];
-		/** 从这一段读出的技能和投入档；还没读过的段是空的 */
 		skills: { text: string; engagement: Engagement | null }[];
 	})[];
 };
@@ -167,24 +159,20 @@ export type RankedResult = PopulationResult & {
 export type SearchResult = PopulationResult | RankedResult;
 
 export type ClaimBasis = {
-	/** 算数的经历段数，同一段只计一次。 */
 	segments: number;
 	months: number;
 	endDate: string | null;
 };
 
-/** 当前查询下的筛选候选，以及选中该项后的剩余人数。 */
 export type Facets = { [K in DimKey]: Facet<K>[] };
 
 type Outcome = {
 	facets: Facets;
 	total: number;
-	/** 名单还不完整时带这一项（见 `Incomplete`）；候选人都确认过时没有。 */
 	incomplete?: Incomplete;
 	empty: EmptyReason | null;
 };
 
-/** evidence 按深度排序；person 用于没有经历证据的人员查询。 */
 export type SearchOutcome =
 	| (Outcome & {
 			order: "evidence";
@@ -203,5 +191,4 @@ export function emptyFacets(): Facets {
 	return facets;
 }
 
-/** 关键词输入框的候选，经历词不显示人数。 */
 export type Suggestion = { value: string; people: number | null };

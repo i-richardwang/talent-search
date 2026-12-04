@@ -6,10 +6,6 @@ import { HomeScreen } from "./-components/home-screen";
 import { useCommit } from "./-lib/commit";
 import { useLocalDay } from "./-lib/local-day";
 
-/**
- * 首页：开一次新的搜索。地址上的 `mode` 说开哪一种，对话是默认、不写；查询理解
- * 没配置时只有关键词。最近搜索和导航栏读的是同一份（`-lib/recents.tsx`）。
- */
 export const Route = createFileRoute("/")({
 	validateSearch: (
 		search: Record<string, unknown>,
@@ -35,7 +31,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
-	// 提交放在路由这一层，界面组件不碰 router，tests/product-copy.test.tsx 才能直出它
+	// 路由层承接提交回调，保持 HomeScreen 不依赖 router，以便 tests/product-copy.test.tsx 直接渲染。
 	const { commit, error } = useCommit();
 	const { understanding, user } = useLoaderData({ from: "__root__" });
 	const { mode, pool } = Route.useSearch();

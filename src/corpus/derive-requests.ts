@@ -3,23 +3,25 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { pool } from "#/db";
+import { sqlParameters } from "#/lib/sql";
 import { alignModel, extractModel } from "#/server/chat";
-import { alignment } from "./align";
 import { standardOf } from "./answer-standard";
 import {
-	currentTree,
+	DERIVE_KINDS,
+	type DeriveKind,
 	type DeriveStandard,
 	deriveStandard,
-	UNDERIVED,
+	modelInput,
+	pendingDerive,
 } from "./derive-standard";
-import { type DeriveInput, extraction, promptInput } from "./extract";
-import type { CorpusClient } from "./session";
+import { type DeriveInput, promptInput } from "./extract";
+import { type CorpusClient, inTransaction } from "./session";
 
 type InputText = Pick<DeriveInput, "title" | "company" | "description">;
 
 function textSha(row: InputText) {
 	const fields = [row.title, row.company, row.description];
-	// 字段中也可能出现「换行 + 字段名」。此时保留字段边界，避免不同经历共用回答。
+	// 字段内若含「换行 + 字段名」，改用 JSON 数组保留边界，避免不同经历碰撞缓存键。
 	const input = fields.some((value) => /\n(?:公司|描述)：/u.test(value))
 		? JSON.stringify(fields)
 		: promptInput(row);
@@ -44,33 +46,37 @@ async function modelAnswers(
 	}
 	return answers;
 }
-// 将岗位、公司、描述编码为数组再计算摘要，字段里的换行也属于输入。队列表只引用经历。
+// 以 JSONB 数组序列化三字段再哈希，保留字段边界和换行。
 export const inputKeySql =
 	"encode(sha256(convert_to(jsonb_build_array(e.title,e.company,e.description)::text,'UTF8')),'hex')";
 
-/** 在写者锁内收集本轮需要处理的输入，复用已保存的结果。原文来自仍在库里的同一输入。 */
 export async function prepareDeriveRequests(
 	client: CorpusClient,
-	{ tree, version, extract, align }: DeriveStandard,
+	standard: DeriveStandard,
 ) {
 	await client.query(
-		"delete from derive_request where standard <> all($1::text[]) or failed_version <> $2",
-		[[extract.standard, align.standard], version],
+		"delete from derive_request where standard <> all($1::text[])",
+		[[standard.extract.standard, standard.align.standard]],
 	);
-	for (const kind of ["extract", "align"] as const) {
-		if (kind === "align" && !tree.length) continue;
-		const spec = kind === "extract" ? extract : align;
+	await client.query(
+		`update derive_request q set experience_id=null from experience e
+		 where q.experience_id=e.id and q.input_key<>${inputKeySql}`,
+	);
+	for (const kind of DERIVE_KINDS) {
+		if (kind === "align" && !standard.tree.length) continue;
+		const spec = standard[kind];
 		const model = kind === "extract" ? extractModel() : alignModel();
-		// 新经历需要请求。同一输入的原经历已删除时，仍可用库里另一段经历保留已有结果。
+		const { bind, values } = sqlParameters();
+		const requestStandard = bind(spec.standard);
+		const pending = pendingDerive(kind, standard, bind);
+		// 原引用经历已删时，同输入仍在库中的经历可以接续既有请求。
 		const { rows: missing } = await client.query<{ id: number; key: string }>(
-			`
-			select min(e.id) as id, ${inputKeySql} as key from experience e
-			left join derive_request q on q.standard=$2 and q.input_key=${inputKeySql}
-			where e.kind='external' and not e.unemployed and ($3='align' or e.description <> '')
-				and q.experience_id is null
-				and ((${UNDERIVED}) or q.result is not null or q.failed_version=$1)
+			`select min(e.id) as id, ${inputKeySql} as key from experience e
+			left join derive_request q on q.standard=${requestStandard} and q.input_key=${inputKeySql}
+			where ${modelInput(kind, standard)} and q.experience_id is null
+				and (${pending} or q.result is not null or q.failed)
 			group by 2`,
-			[version, spec.standard, kind],
+			values,
 		);
 		for (let start = 0; start < missing.length; start += 500) {
 			const batch = missing.slice(start, start + 500);
@@ -105,8 +111,6 @@ export async function prepareDeriveRequests(
 	await client.query("delete from derive_request where experience_id is null");
 }
 
-type Kind = "extract" | "align";
-
 export async function pendingInputs(
 	client: CorpusClient,
 	{
@@ -114,10 +118,10 @@ export async function pendingInputs(
 		limit,
 		part,
 		parts,
-	}: { kind: Kind; limit: number; part: number; parts: number },
+	}: { kind: DeriveKind; limit: number; part: number; parts: number },
 ) {
-	const spec =
-		kind === "extract" ? extraction : alignment(await currentTree(client));
+	const standard = await deriveStandard(client);
+	const spec = standard[kind];
 	const { rows } = await client.query<{
 		id: number;
 		person_id: string;
@@ -127,7 +131,7 @@ export async function pendingInputs(
 	}>(
 		`select q.id,e.person_id,e.title,e.company,e.description
 		from derive_request q join experience e on e.id=q.experience_id
-		where q.standard=$1 and q.result is null and q.failed_version is null and q.id % $2=$3
+		where q.standard=$1 and q.input_key=${inputKeySql} and q.result is null and not q.failed and q.id % $2=$3
 		order by q.id limit $4`,
 		[spec.standard, parts, part, limit],
 	);
@@ -157,9 +161,9 @@ const answerEnvelope = deriveAnswer(z.unknown());
 type Receipt =
 	| { index: number; status: "invalid" }
 	| { id: number; status: "accepted" | "conflict" | "expired" | "invalid" };
-type Result = { id: number; result: unknown; failedVersion: string | null };
+type Result = { id: number; result: unknown; failed: boolean };
 
-/** JSONB 的字符串需要有效的 Unicode，且不能含零字符。结果的键由解析标准给定。 */
+// Postgres JSONB 不允许孤立代理项或 \u0000。
 function storable(value: unknown): boolean {
 	if (typeof value === "string")
 		return value.isWellFormed() && !value.includes("\u0000");
@@ -169,100 +173,105 @@ function storable(value: unknown): boolean {
 }
 
 export async function saveResults(
-	kind: Kind,
+	kind: DeriveKind,
 	standard: string,
 	results: unknown[],
 	model?: string,
 ) {
 	const client = await pool.connect();
 	try {
-		await client.query("begin");
-		// 同步替换序列目录与本次判定标准检查、回执写入串行。
-		await client.query("lock table sequence_catalog in share mode");
-		const current = await deriveStandard(client);
-		const spec = current[kind];
-		const items = results.map((value, index): Receipt | Result => {
-			const parsed = answerEnvelope.safeParse(value);
-			if (!parsed.success) return { index, status: "invalid" };
-			const { id } = parsed.data;
-			if (standard !== spec.standard) return { id, status: "expired" };
-			if ("unable" in parsed.data)
-				return { id, result: null, failedVersion: current.version };
-			const checked = spec.schema.safeParse(parsed.data.result);
-			if (!checked.success || !storable(checked.data))
-				return { id, status: "invalid" };
-			return { id, result: checked.data, failedVersion: null };
-		});
-		const ids = items.flatMap((item) => ("result" in item ? [item.id] : []));
-		const { rows } = await client.query<Result & InputText>(
-			`select q.id,q.result,q.failed_version as "failedVersion",e.title,e.company,e.description
-		 from derive_request q left join experience e on $3 and e.id=q.experience_id
-		 where q.experience_id is not null and q.standard=$1 and q.id=any($2::int[]) order by q.id for update of q`,
-			[standard, ids, Boolean(model)],
-		);
-		const byId = new Map<number, Result>(rows.map((row) => [row.id, row]));
-		const added: Result[] = [];
-		const identity = model
-			? standardOf(spec.system, spec.schema, model)
-			: undefined;
-		const hashes = new Map(
-			identity ? rows.map((row) => [row.id, textSha(row)] as const) : [],
-		);
-		const cached = identity
-			? await modelAnswers(client, identity, spec.schema, [...hashes.values()])
-			: new Map<string, unknown>();
-
-		const receipts = items.map((item): Receipt => {
-			if ("status" in item) return item;
-			const { id } = item;
-			const prior = byId.get(id);
-			if (!prior) return { id, status: "expired" };
-			if (prior.result === null && prior.failedVersion === null) {
-				const saved = cached.get(hashes.get(id) as string);
-				const answer =
-					saved === undefined
-						? item
-						: { id, result: saved, failedVersion: null };
-				byId.set(id, answer);
-				added.push(answer);
-				return {
-					id,
-					status:
-						saved === undefined || isDeepStrictEqual(saved, item.result)
-							? "accepted"
-							: "conflict",
-				};
-			}
-			const same =
-				prior.failedVersion === item.failedVersion &&
-				isDeepStrictEqual(prior.result, item.result);
-			return { id, status: same ? "accepted" : "conflict" };
-		});
-		if (added.length) {
-			await client.query(
-				`update derive_request q set result=r.result, failed_version=r."failedVersion"
-				from jsonb_to_recordset($1::jsonb) as r(id int,result jsonb,"failedVersion" text)
-				where q.id=r.id`,
-				[JSON.stringify(added)],
+		const saved = await inTransaction(client, async () => {
+			// 持有 sequence_catalog 共享锁，防止同步替换序列目录与标准校验并发交错。
+			await client.query("lock table sequence_catalog in share mode");
+			const current = await deriveStandard(client);
+			const spec = current[kind];
+			const items = results.map((value, index): Receipt | Result => {
+				const parsed = answerEnvelope.safeParse(value);
+				if (!parsed.success) return { index, status: "invalid" };
+				const { id } = parsed.data;
+				if (standard !== spec.standard) return { id, status: "expired" };
+				if ("unable" in parsed.data) return { id, result: null, failed: true };
+				const checked = spec.schema.safeParse(parsed.data.result);
+				if (!checked.success || !storable(checked.data))
+					return { id, status: "invalid" };
+				return { id, result: checked.data, failed: false };
+			});
+			const ids = items.flatMap((item) => ("result" in item ? [item.id] : []));
+			const { rows } = await client.query<Result & InputText>(
+				`select q.id,q.result,q.failed,e.title,e.company,e.description
+		 from derive_request q join experience e on e.id=q.experience_id and q.input_key=${inputKeySql}
+		 where q.standard=$1 and q.id=any($2::int[]) order by q.id for update of q`,
+				[standard, ids],
 			);
-			if (identity) {
-				const answers = added
-					.filter((item) => item.result !== null)
-					.map((item) => ({ hash: hashes.get(item.id), payload: item.result }));
+			const byId = new Map<number, Result>(rows.map((row) => [row.id, row]));
+			const added: Result[] = [];
+			const identity = model
+				? standardOf(spec.system, spec.schema, model)
+				: undefined;
+			const hashes = new Map(
+				identity ? rows.map((row) => [row.id, textSha(row)] as const) : [],
+			);
+			const cached = identity
+				? await modelAnswers(client, identity, spec.schema, [
+						...hashes.values(),
+					])
+				: new Map<string, unknown>();
+
+			const receipts = items.map((item): Receipt => {
+				if ("status" in item) return item;
+				const { id } = item;
+				const prior = byId.get(id);
+				if (!prior) return { id, status: "expired" };
+				if (prior.result === null && !prior.failed) {
+					const hash = hashes.get(id);
+					const saved = hash === undefined ? undefined : cached.get(hash);
+					const answer =
+						saved === undefined ? item : { id, result: saved, failed: false };
+					byId.set(id, answer);
+					added.push(answer);
+					return {
+						id,
+						status:
+							saved === undefined || isDeepStrictEqual(saved, item.result)
+								? "accepted"
+								: "conflict",
+					};
+				}
+				const same =
+					prior.failed === item.failed &&
+					isDeepStrictEqual(prior.result, item.result);
+				return { id, status: same ? "accepted" : "conflict" };
+			});
+			if (added.length) {
 				await client.query(
-					`insert into completion_cache (identity,text_sha,payload)
-					select $1,hash,payload from jsonb_to_recordset($2::jsonb) as a(hash text,payload jsonb)
-					order by hash on conflict (identity,text_sha) do update set payload=excluded.payload
-					where completion_cache.payload is distinct from excluded.payload`,
-					[identity, JSON.stringify(answers)],
+					`update derive_request q set result=r.result, failed=r.failed
+				from jsonb_to_recordset($1::jsonb) as r(id int,result jsonb,failed bool)
+				where q.id=r.id`,
+					[JSON.stringify(added)],
 				);
 			}
+			return {
+				receipts,
+				added: added.length,
+				identity,
+				answers: added.flatMap(({ id, result }) => {
+					const hash = hashes.get(id);
+					return hash && result !== null ? [{ hash, payload: result }] : [];
+				}),
+			};
+		});
+		if (saved.identity && saved.answers.length > 0) {
+			await client
+				.query(
+					`insert into completion_cache (identity,text_sha,payload)
+				select $1,hash,payload from jsonb_to_recordset($2::jsonb) as a(hash text,payload jsonb)
+				order by hash on conflict (identity,text_sha) do update set payload=excluded.payload
+				where completion_cache.payload is distinct from excluded.payload`,
+					[saved.identity, JSON.stringify(saved.answers)],
+				)
+				.catch(() => console.warn("解析回答已保存，写入缓存失败"));
 		}
-		await client.query("commit");
-		return { receipts, added: added.length };
-	} catch (error) {
-		await client.query("rollback");
-		throw error;
+		return { receipts: saved.receipts, added: saved.added };
 	} finally {
 		client.release(client.getTransactionStatus() !== "I");
 	}

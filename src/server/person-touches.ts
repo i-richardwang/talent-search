@@ -15,10 +15,7 @@ const ACTIVE_VIEWER_JOIN =
 	"join auth_user u on u.id = current_setting('talent.scope', true) and u.banned is not true";
 const CAN_EDIT = `${CAN_OPERATE_POOL} and (t.author_id = u.id or u.role = 'admin') and t.person_id in (${CONTACTABLE_PEOPLE})`;
 
-/**
- * 登记一条联系。候选人没有跟进人时由登记人负责；已归属他人时只在登记人选择接管时转给登记人，
- * 保护期内须确认已沟通（`confirm`），管理员不受此限。保护期按登记前的状态判断。
- */
+/** 保护期按登记前状态判断，须先读 person_card 再写入新联系。 */
 export async function appendTouch(
 	c: PoolClient,
 	user: string,

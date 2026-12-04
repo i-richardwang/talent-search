@@ -1,4 +1,3 @@
-/** 嵌入协议的索引与向量校验；乱序回答仍对应同一份输入。 */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { fakeEmbedding, setup } from "./fixture";

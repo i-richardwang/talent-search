@@ -27,13 +27,10 @@ import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { asQuery, CONDITIONS, EXCLUDE_INTERN } from "../../samples/conditions";
 import { FACETS } from "../../samples/people";
 
-/** 试用区一开始的搜索条件：名单那一次的三条，加一条排除。 */
 const START: QueryCondition[] = asQuery([...CONDITIONS, EXCLUDE_INTERN]);
 
-/** 用户自己停用的一条：带过团队（加分）。 */
 const TEAM_OFF: Condition = { ...(CONDITIONS[2] as Condition), off: "user" };
 
-/** 一条条件的每种样子。 */
 const LOOKS: [name: string, condition: Condition, note: string][] = [
 	[
 		"must",
@@ -67,7 +64,6 @@ const LOOKS: [name: string, condition: Condition, note: string][] = [
 	],
 ];
 
-/** 已启用的条件写成一句话；一条都没启用时照实说。 */
 function sentenceOf(conditions: readonly QueryCondition[]) {
 	const on = conditions.filter((c) => !c.off);
 	return on.length > 0 ? labelsInSentence(on) : "没有启用的条件";
@@ -158,16 +154,11 @@ function Looks() {
 	);
 }
 
-/**
- * 除了筛选栏，也能写进搜索条件的几维：人的条件能落的维，加上经历主张里取值是
- * 词表档的两项（`search/condition.ts` 的条件形状）。
- */
 const IN_CONDITIONS: readonly string[] = [
 	...PERSON_FIELDS,
 	...(["companyTag", "kind"] satisfies (keyof ExperienceCondition)[]),
 ];
 
-/** 每一维在两种搜索里各放在哪：填词的维在关键词框，有限取值的维只在筛选栏。 */
 const SPLIT: [dimension: string, keyword: string, conversation: string][] = [
 	...Object.values(KEYWORD_LABEL).map((label): [string, string, string] => [
 		label,
@@ -266,7 +257,6 @@ function Usage() {
 	);
 }
 
-/** 搜索条件与筛选：条件决定找谁，筛选只换这次名单的看法。 */
 export function ConditionsPage() {
 	return (
 		<DocPage

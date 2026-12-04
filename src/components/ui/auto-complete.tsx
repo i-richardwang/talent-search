@@ -6,12 +6,6 @@ import { defaultPortalContainer } from "#/components/ui/floating";
 import { type InputVariant, inputVariants } from "#/components/ui/input";
 import { cn } from "#/lib/utils";
 
-/*
- * 输入框，敲字时弹出建议，选中一项就把它的 `value` 填进框里。`onChange` 的第二个参数是
- * Base UI 的 eventDetails：选中一项时 `reason` 是 `item-press`，敲字时是 `input-change`，
- * 要把选中当成动作而不是填字时靠它分辨。
- */
-
 interface AutoCompleteOption {
 	label: ReactNode;
 	value: string;

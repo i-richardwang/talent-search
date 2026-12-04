@@ -11,17 +11,14 @@ import {
 } from "../../shared/tokens/draft";
 import { SCOPE_LABEL, tokenLabel } from "../../shared/tokens/registry";
 
-/** 没有修改时各处都说的这一句。 */
 export const UNCHANGED = "没有修改";
 
-/** 没有修改时的空态；`description` 说这一页在有修改时列什么。 */
 export function Unchanged({ description }: { description?: string }) {
 	return (
 		<Empty description={description} icon={CircleCheck} title={UNCHANGED} />
 	);
 }
 
-/** 一个值：颜色前面带色块。 */
 function Value({ value }: { value: string }) {
 	return (
 		<span className="flex min-w-0 items-center gap-1.5">
@@ -31,9 +28,6 @@ function Value({ value }: { value: string }) {
 	);
 }
 
-/**
- * 当前的全部修改：每项写修改前（划掉）与修改后的值、作用在哪一侧，可以单独还原。
- */
 export function TokenChanges({
 	draft,
 	onEdit,

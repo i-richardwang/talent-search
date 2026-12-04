@@ -1,8 +1,3 @@
-/**
- * 条件 SQL 的两层隔离：解析白名单（`compileWhere`）挡住目录以外的关系、函数和语句；
- * 解析层漏过的，只读角色（`restricted`）在数据库里再挡一次。关键词链的条件表编译出的
- * 每一种写法都要过得了白名单。
- */
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { conditionsOfKeywords } from "#/search/keywords";
@@ -125,7 +120,6 @@ describe("解析白名单接受的写法", () => {
 });
 
 describe("解析白名单拒绝的写法", () => {
-	/** 名字、写法、拒绝理由里该有的字（回给模型的那句话要说中原因）、条件的 FROM。 */
 	const cases: [string, string, RegExp, Scope?][] = [
 		["带 schema 的关系", "exists (select 1 from public.employee x)", /schema/],
 		["目录以外的关系", "exists (select 1 from employee x)", /目录里没有/],
@@ -220,7 +214,6 @@ describe("解析白名单拒绝的写法", () => {
 });
 
 describe("只读角色", () => {
-	/** 在一个事务里以只读角色跑一句，返回 SQLSTATE；跑通了返回 null。 */
 	async function refused(statement: ReturnType<typeof sql>) {
 		return db.transaction(async (tx) => {
 			try {

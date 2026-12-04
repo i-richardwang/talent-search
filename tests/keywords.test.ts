@@ -1,9 +1,3 @@
-/**
- * 关键词模式的框和条件表之间的往返。纯规则，不起数据库。
- *
- * 结果页把当前的条件表填回框里接着改，所以框写出的表必须原样读得回来；
- * 框写不出的表必须读不回来，不能拿删掉几条的框冒充它（`server/turn.ts` 据此拒收）。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
@@ -130,7 +124,6 @@ describe("条件表 → 框", () => {
 	test("框写不出的表读不回来", () => {
 		for (const query of ["+算法", "-实习", "~算法", "算法/推荐"])
 			assert.equal(keywordsOf(parseQuery(query)), null, query);
-		// 一条主张里既有公司又有做过什么：同一段经历，框说不出来
 		assert.equal(
 			keywordsOf([
 				{
@@ -142,7 +135,6 @@ describe("条件表 → 框", () => {
 			]),
 			null,
 		);
-		// 公司和部门写在一条里不是框写得出的表（也不是一段经历能满足的）
 		assert.equal(
 			keywordsOf([
 				{

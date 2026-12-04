@@ -1,28 +1,16 @@
-/** 词表判定的校验、找参考词、生效与定名字。生产的整理和验收共用这些纯函数。 */
 import { z } from "zod";
 import { MAX_TAG_LEN, tag } from "#/lib/term";
 
-/** 模型回答与外部判定共用的形状；`kind` 取值和 `target` 的规则由 `conform` 校验。 */
 export const PLACEMENT_SCHEMA = z.object({
 	why: z.string(),
 	kind: z.string(),
 	target: z.string(),
 });
 
-/**
- * 一个要判的词带几个参考词。参考词只按向量取最接近的几个，不设相似度门槛：
- * 词表里没有相近写法的词也要判，判定方看过参考词之后可以说一个都对不上。
- */
+// 每个待判词取向量最相近的 8 个参考词，不设相似度阈值，由判定方决定是否匹配。
 const NEAR = 8;
 
-/**
- * 一个词的决定：它的标准写法（等于自己就是标准词）、标准词属于哪个更宽的词
- * （别名上恒为 null）、判定方是不是认定它不是一项能力，和上次判它的时间；
- * 时间是 null 的词还没判过或被退回重判，下一轮整理会收集它。
- * `aliasSentBack`：别名被退回、还没重新判，检索照旧按它原来那一项算，但那层同义关系不再作数，
- * 新的同义判定不顺着它合并整项。
- * 不是能力的词自成一行：没有别名，没有归属，也没有词指向它。
- */
+/** reviewedAt 为 null 表示待判或已退回；aliasSentBack 表示别名已退回待重判，保留旧检索映射但不再作为同义合并锚点。 */
 export type Decision = {
 	canonical: string;
 	aliasSentBack: boolean;
@@ -32,14 +20,12 @@ export type Decision = {
 };
 export type Table = Map<string, Decision>;
 
-/** 判定方对一个词说了什么，校验之后的样子。 */
 export type Verdict =
 	| { kind: "same"; as: string }
 	| { kind: "under"; parent: string }
 	| { kind: "alone" }
 	| { kind: "excluded" };
 
-/** 一个词的上一级：别名走它标准词的归属。没有就是 null。 */
 function ancestor(table: Table, word: string): string | null {
 	const decision = table.get(word);
 	if (!decision) return null;
@@ -48,7 +34,6 @@ function ancestor(table: Table, word: string): string | null {
 		: (table.get(decision.canonical)?.parent ?? null);
 }
 
-/** 拒绝别名链、归属于别名、归属环，以及带着关系的「不是能力」。 */
 export function validate(table: Table): void {
 	const broken = (
 		what: string,
@@ -89,10 +74,6 @@ export function validate(table: Table): void {
 	}
 }
 
-/**
- * 在一批候选词里找参考词：给一个词和它的向量，返回候选里最接近的几个，近的在前，
- * 和它同一个写法的那个不算。候选只归一化一次，之后每问一个词是一趟点积。
- */
 export function nearest(
 	pool: string[],
 	vectors: number[][],
@@ -118,10 +99,7 @@ export function nearest(
 	};
 }
 
-/**
- * 两个已经归一化的向量的余弦。四路分开累加：一路累加每一步都等上一步的结果，
- * 几万个词各扫一遍候选时要多花一倍多的时间。
- */
+// 4 路展开累加消除数据依赖，提升大词表全量点积吞吐。
 function similarity(a: Float32Array, b: Float32Array): number {
 	const even = a.length - (a.length % 4);
 	let s0 = 0;
@@ -139,16 +117,7 @@ function similarity(a: Float32Array, b: Float32Array): number {
 	return s0 + s1 + s2 + s3;
 }
 
-/**
- * 校验判定方对一个词的原话；不成一条判断的返回 null，这个词仍是没判过的，下一轮再判。
- *
- * 「同一件事」必须指向它的一个参考词；「属于」可以指向参考词或由判定方起名，
- * 新起的名字不超过 `MAX_TAG_LEN`。两种关系都不能指向自己。原样命中的参考词保留它的写法，否则清理全半角
- * 会让简历里的原词失去身份。宽细关系由判定方按 GUIDE 判断，不按字面包含推断。
- *
- * **自带模型和外部 agent 走的是这同一处。** 外部交上来的东西比模型的更不可信，
- * 不给它第二个入口；接口那一侧只把原话原样存下，不在写入时校验。
- */
+/** 原样命中参考词时不做全半角规范化，避免丢失简历原词身份。 */
 export function conform(
 	raw: unknown,
 	word: string,
@@ -172,21 +141,6 @@ export function conform(
 	return null;
 }
 
-/**
- * 让一个词的判定生效，返回决定变了的词。只有被判的这个词记下这一次的时间。
- * 跟着它换了标准写法或归属的词保持原来的时间；判定方新起名的更宽的词、从一个
- * 不是能力的词上放开的词没有时间，下一轮各自判一次。
- *
- * - 同一件事：两端各自所在的整项合成一项；退回还没重判的别名只带它自己，不带原来那一项。
- *   合成的一项先用 `as` 那一项的标准写法，归属也沿用它的；用哪个写法当名字由 `rename` 定。
- * - 属于：它自己是一个标准词（原来是别名的就此拆出来），归属取那个词的标准写法；
- *   表里没有的词给它写一行，它从此是一个标准词。
- * - 自成一项：它自己是一个标准词，没有归属。
- * - 不是能力：它名下的写法和属于它的词各自放开，各自重判。
- *
- * 指向「不是能力」的词的判定不成立：同一件事的整条不记，归属丢掉。归属沿表往上会走回
- * 自己的也丢掉，表里于是不会成环，也不会出现别名的别名和归属于别名。
- */
 export function place(
 	table: Table,
 	word: string,
@@ -203,7 +157,7 @@ export function place(
 	) => {
 		const decision: Decision = {
 			canonical,
-			// 还没重判的别名跟着搬到别处时留着标记；被判的词和它同义的那个词这一次有了结论
+			// 跟随迁移的待重判别名保留 aliasSentBack；本次直接判定的词及其同义目标清除该标记。
 			aliasSentBack:
 				canonical !== one &&
 				one !== word &&
@@ -221,9 +175,7 @@ export function place(
 		table.set(one, decision);
 		changed.set(one, decision);
 	};
-	/** 把对到、归属于 `from` 的词改到 `to` 上；`to` 为 null 就各自放开。 */
 	const move = (from: string, to: string | null) => {
-		// 遍历的是快照：`decide` 往同一张表里写
 		for (const [other, decision] of [...table]) {
 			if (other === from || other === to) continue;
 			if (decision.canonical !== from && decision.parent !== from) continue;
@@ -232,13 +184,11 @@ export function place(
 			else if (decision.parent === from) decide(other, other, to);
 		}
 	};
-	/** 一项的归属：是这一项自己、沿表往上会走回这一项的都不要。 */
 	const above = (head: string, parent: string | null) => {
 		for (let at = parent; at !== null; at = ancestor(table, at))
 			if (at === head) return null;
 		return parent;
 	};
-	/** 判定方写的那个更宽的词落到表里的哪个标准词上。 */
 	const standard = (named: string): string | null => {
 		const decision = table.get(named);
 		if (decision?.excluded) return null;
@@ -252,7 +202,7 @@ export function place(
 	}
 
 	if (verdict.kind === "same") {
-		// 退回还没重判的别名只代表它自己，不代表它挂着的那一项
+		// 待重判别名仅代表自身，不连带合并原所属词项。
 		const target = table.get(verdict.as);
 		const joined = target?.aliasSentBack ? verdict.as : standard(verdict.as);
 		if (joined === null) return [];
@@ -283,13 +233,6 @@ export function place(
 	return [...changed];
 }
 
-/**
- * 每一项用哪个写法当名字：这一项里此刻写的人最多的那个写法，一样多时不换。判定只说哪些写法
- * 是同一件事、属于哪个更宽的词；名字跟着简历走，写法的人数变了，名字跟着换。返回变了的词。
- *
- * `writers` 是每个写法本身有多少人写。退回还没重判的别名不当名字：它在不在这一项里还没定。
- * 换名字不是一次判定，谁的判定时间都不动；属于这一项的词改挂到新名字上。
- */
 export function rename(
 	table: Table,
 	writers: ReadonlyMap<string, number>,
@@ -315,7 +258,6 @@ export function rename(
 		);
 		if (name === head) continue;
 		const parent = table.get(head)?.parent ?? null;
-		// 遍历的是快照：`update` 往同一张表里写
 		for (const [word, decision] of [...table]) {
 			if (decision.canonical === head) update(word, { canonical: name });
 			else if (decision.parent === head) update(word, { parent: name });

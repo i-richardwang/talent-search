@@ -15,9 +15,6 @@ import type { Evidence } from "#/search/result";
 import { countedOf } from "../-lib/claim-lines";
 import { PaneHeader } from "./pane-header";
 
-/* 一个人的详情（`p.$personId.tsx` 的三种内容）：详情、换人途中的骨架、找不到这个工号。 */
-
-/** 详情的外壳：页头吸在顶上，滚到哪都看得见在看谁。骨架和详情共用它，换人时页头不跳。 */
 function Pane({
 	title,
 	right,
@@ -39,13 +36,8 @@ function Pane({
 	);
 }
 
-/** 骨架里的时间轴画几段：一屏里看得见的段数，够看出是一条时间轴。 */
 const PENDING_STAGES = [0, 1, 2] as const;
 
-/**
- * 换人途中的骨架，和详情同一个形状，等过 `p.$personId.tsx` 的
- * `pendingMs` 才画，快的时候上一个人留着，直到下一个人画出来。
- */
 export function PersonPending() {
 	return (
 		<Pane title={<Skeleton.Text className="w-32" />}>
@@ -91,7 +83,6 @@ export function PersonPending() {
 	);
 }
 
-/** 和页面不存在、记录不存在同一个组件族，不给插图。名单还在，下一步是关掉这一栏回去。 */
 export function PersonNotFound() {
 	return (
 		<Empty
@@ -116,7 +107,6 @@ export function PersonNotFound() {
 	);
 }
 
-/** 取这个人的详情时出了错：只换这一栏，名单留着，重新取一次。 */
 export function PersonFailed() {
 	const router = useRouter();
 	return (
@@ -132,13 +122,6 @@ export function PersonFailed() {
 	);
 }
 
-/**
- * 搜索右栏里的一个人（窄屏是弹窗）：页头是名字和编号，右边登记联系、加入清单、展开到
- * 完整档案和关闭；正文是 `PersonDetail`，履历里标出这次搜索算数的段。
- *
- * `evidence` 是这个人在当前检索里的全部证据；不在名单上、或名单按人排时是空的。
- * 要接着和 AI 说话，关掉详情回到线程。
- */
 export function Person({
 	data,
 	today,
@@ -152,7 +135,7 @@ export function Person({
 }) {
 	const { person } = data;
 	return (
-		/* 换人时整栏淡入一次；按 personId 换 key 让动画重播，页签也回到「履历」。 */
+		/* 按 personId 重置 key 以重播切人淡入动画，并重置内部页签状态 */
 		<div className="settle" key={person.personId}>
 			<Pane
 				right={

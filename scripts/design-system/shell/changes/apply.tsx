@@ -10,10 +10,6 @@ import { tokenLabel } from "../../shared/tokens/registry";
 import { ChangesPanel } from "./panel";
 import { Unchanged } from "./token-changes";
 
-/**
- * 「应用到源码」：列出每一项修改会写进哪个文件的哪个块，确认后交给开发服务器写回。
- * 写完清空修改；Vite 热更新后，设计系统读到的源文件值就是刚写进去的值。
- */
 export function ApplyToSource({
 	draft,
 	onApplied,

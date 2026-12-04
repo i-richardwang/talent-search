@@ -18,15 +18,9 @@ type Segment = PersonDetail["timeline"][number];
 
 const NONE: ReadonlySet<number> = new Set();
 
-/**
- * 时间线左边一列是节点，右边是内容；教育经历和等待时的占位行同一套列，字和任职经历的字对齐。
- */
+/** 与教育经历及加载占位共用列宽，保证文字左对齐。 */
 export const TIMELINE_RAIL = "grid grid-cols-[1rem_minmax(0,1fr)] gap-x-2";
 
-/**
- * 履历：任职经历（职业轨迹条和时间线）在上，教育经历在下。`counted` 是从搜索打开时算数的段，
- * 轨迹条和时间线上整段铺底；别的入口不传。
- */
 export function PersonCareer({
 	timeline,
 	educations,
@@ -64,10 +58,6 @@ export function PersonCareer({
 	);
 }
 
-/**
- * 任职经历时间线，最近的在最上面。算数的段整段铺一块底，节点是实心的证据点：
- * HR 直接在那一段上读岗位和原文核对，不另写它为哪条条件算数。
- */
 export function Timeline({
 	rows,
 	counted,
@@ -76,7 +66,7 @@ export function Timeline({
 	counted: ReadonlySet<number>;
 }) {
 	const ordered = [...rows].reverse();
-	// 只有员工的入职前经历才需要标出「外部」：外部候选人的每一段都是
+	// 仅在同时存在内部与外部经历时标注「外部」，外部候选人全为外部经历无需重复标注
 	const mixed =
 		rows.some((row) => row.kind === "external") &&
 		rows.some((row) => row.kind !== "external");
@@ -108,15 +98,13 @@ function TimelineSegment({
 }) {
 	const external = x.kind === "external";
 	const place = placeOf(x);
-	// 外部的段没有登记的序列，只有推断出的一对
 	const seq = external
 		? dots(x.seqInferredL1, x.seqInferredL2)
 		: dots(x.seqL1, x.seqL2, x.seqL3);
 
 	return (
-		/* id 是职业轨迹条点击时的滚动目标（career-bar.tsx） */
+		/* 供 CareerBar 点击时滚动定位（career-bar.tsx） */
 		<li className={TIMELINE_RAIL} id={`exp-${x.id}`}>
-			{/* 顶上让出段内的上边距，节点和第一行字对齐 */}
 			<span className="flex flex-col items-center pt-2">
 				<span className="flex h-(--text-base--line-height) items-center">
 					<Dot className="size-2.5" found={hit} />
@@ -125,7 +113,7 @@ function TimelineSegment({
 			</span>
 
 			<div className={isLast ? "" : "pb-3"}>
-				{/* 不算数的段同样留边距，各段的字对齐 */}
+				{/* 未命中段保留相同内边距，以与命中段文字对齐 */}
 				<Block
 					gap={2}
 					paddingBlock={8}
@@ -165,7 +153,7 @@ function TimelineSegment({
 
 					<Skills skills={x.skills} />
 
-					{/* 算不算是读过整段之后的结论，原话里未必有哪几个字，因此原文不做字面高亮。 */}
+					{/* 经历判定基于整段语义而非字面匹配，因此不对原文做关键词高亮 */}
 					{x.description && (
 						<p className="read-cjk mt-1 text-fg-secondary text-base" lang="zh">
 							{x.description}
@@ -177,7 +165,6 @@ function TimelineSegment({
 	);
 }
 
-/** 读出的技能按投入档由深到浅一档一行；没有投入档的写在「技能」一行。 */
 function Skills({ skills }: { skills: Segment["skills"] }) {
 	const groups = [...ENGAGEMENTS, null]
 		.map((level) => ({
@@ -203,7 +190,6 @@ function Skills({ skills }: { skills: Segment["skills"] }) {
 	);
 }
 
-/** 外部那家公司是什么：人事登记的公司档和企业性质，中间是它的主营行业。 */
 function CompanyLine({
 	meta,
 	industries,
@@ -211,7 +197,6 @@ function CompanyLine({
 	meta: CompanyMeta | null;
 	industries: string[];
 }) {
-	// 「未知」是源里的占位串，和空值一样不占一格
 	const line = dots(
 		...[meta?.company_tag, industries.join("、"), meta?.nature].map((v) =>
 			v === "未知" ? "" : v,
@@ -221,7 +206,7 @@ function CompanyLine({
 	return <span>{line}</span>;
 }
 
-/** 一段教育的键：目录的教育视图按这几项把同一段合成一行，一个人身上这几项不会重复。 */
+/** 与目录教育视图的去重维度一致，保证同一人下唯一。 */
 function educationKey(ed: PersonDetail["educations"][number]) {
 	return [
 		ed.school,

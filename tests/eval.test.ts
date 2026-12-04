@@ -1,4 +1,3 @@
-/** eval 是提交门禁：打印红字不够，调用方必须拿到非零退出码。 */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -29,10 +28,7 @@ before(async () => {
 	]);
 });
 
-/**
- * 跑一个验收脚本，返回退出码。抽取和整理的验收要向本进程里的假模型端点提问，所以**不能用
- * spawnSync**：它会卡住本进程的事件循环，端点答不了，子进程也退不了，互相等死。
- */
+// 必须异步 spawn：子进程会回调当前进程内的假模型服务，spawnSync 会阻塞事件循环导致死锁
 function exitCodeOf(script: string, file: string, stdio: "inherit" | "ignore") {
 	const child = spawn(process.execPath, [script, file], {
 		cwd: process.cwd(),
@@ -45,7 +41,6 @@ function exitCodeOf(script: string, file: string, stdio: "inherit" | "ignore") {
 	});
 }
 
-/** 检索验收的退出码；子进程的输出直通终端，失败时能直接看到它报了什么。 */
 function run(expect: string, reject: string[] = []) {
 	const file = join(dir, `${expect}-${reject.join("-")}.json`);
 	writeFileSync(
@@ -116,7 +111,6 @@ describe("语料验收门禁", () => {
 			await runCorpus("extract", [c], said("数据分析", "需求分析")),
 			1,
 		);
-		// 写了不算错的写法另列，不算多写
 		assert.equal(
 			await runCorpus(
 				"extract",
@@ -154,7 +148,7 @@ describe("语料验收门禁", () => {
 		);
 	});
 	test("投入档判错也使验收失败，两档都对的写法判成哪一档都通过", async () => {
-		// 每次换一段描述：同一段的回答进了缓存，第二次不会再问
+		// 每次使用不同描述，避免命中同一缓存键跳过后续断言
 		const judged = (depth: string) =>
 			runCorpus(
 				"extract",
@@ -184,7 +178,6 @@ describe("语料验收门禁", () => {
 			found: [["数据分析", "数据统计"]],
 			notFound: [["数据统计", "团队管理"]],
 		};
-		// 答案要求的两条都成立，只有「团队管理」没答
 		assert.equal(
 			await runCorpus(
 				"review",
@@ -217,7 +210,7 @@ describe("语料验收门禁", () => {
 		assert.equal(await runCorpus("review", [c], answer), 0);
 	});
 	test("该判成不是能力的没判成也使验收失败", async () => {
-		// 两次的人数不同：同一个问题的回答进了缓存，第二次不会再问
+		// 改变人数以构造不同缓存键，避免第二次调用复用第一次缓存
 		const c = (people: number) => ({
 			name: "不是能力",
 			words: [
@@ -249,7 +242,6 @@ describe("语料验收门禁", () => {
 	});
 });
 
-/** 整理验收的模型回答按要判的词给；没写到的词答一句不成判断的话。 */
 function byWord(answers: Record<string, unknown>) {
 	return (prompt: string) => {
 		return answers[askedWord(prompt)] ?? { why: "", kind: "", target: "" };

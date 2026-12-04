@@ -8,7 +8,6 @@ import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 合成的技能词表，每个词带人数。 */
 const SKILLS: [term: string, people: number][] = [
 	["支付风控", 128],
 	["风控策略", 64],

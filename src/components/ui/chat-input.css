@@ -1,7 +1,3 @@
-/*
- * 聚焦时面不变，光标就是焦点。large 的动作栏向里让 8px，圆的发送钮不贴着圆角。
- */
-
 .ui-chat-input {
 	display: flex;
 	flex-direction: column;
@@ -33,7 +29,7 @@
 	}
 }
 
-/* 自定义内容多是 32px 高的一行（标签、无框输入框），上沿 6px 让它的字和占位落在同一行上。 */
+/* 顶部 6px 内边距使 32px 高的自定义控件行与占位文案基线对齐。 */
 .ui-chat-input-body {
 	padding: 6px 12px 0;
 }
@@ -55,7 +51,7 @@
 	outline: none;
 }
 
-/* 文本区的原生 placeholder 是一个空格，`:placeholder-shown` 因此能判断空着。 */
+/* 配合 textarea 的空格原生 placeholder，用 :placeholder-shown 控制自定义占位层的显隐。 */
 .ui-chat-input-placeholder {
 	position: absolute;
 	inset-block-start: 12px;

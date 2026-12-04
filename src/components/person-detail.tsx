@@ -16,39 +16,27 @@ import { Button } from "./ui/button";
 import { ScrollArea } from "./ui/scroll-area";
 import { Tabs } from "./ui/tabs";
 
-/*
- * 一个人的详情。抽屉（人才池、清单、我的跟进、人员总库）、搜索右栏和完整档案只是外壳：
- * 外壳定宽度、怎么关、能不能切换上一位下一位，页头左边放 `PersonTitle`、右边放
- * `PersonActions`；内容都在这里，不因入口而变。从清单打开时概要下面多一块这份清单里的
- * 阶段和备注，从搜索打开时履历里标出算数的段。
- */
-
-/** 详情读到的全部：`fetchPerson` 的返回。 */
 export type PersonData = PersonDetailData & {
 	sources: ResumeSource[];
 	touches: TouchEntry[];
 	lists: PersonListData;
 };
 
-/** 从哪打开的：清单和搜索各多一样东西，其余入口不传。 */
 export type PersonScene =
 	| {
 			kind: "list";
 			listId: string;
-			/** 能改这份清单的成员（`canEditMembers`）。 */
 			canEdit: boolean;
 	  }
 	| {
 			kind: "search";
-			/** 算数的经历段（`claim-lines.ts` 的 `countedOf`）。 */
 			counted: ReadonlySet<number>;
-			/** 这条搜索的每一轮：推荐的清单来自这条搜索时，不给「去搜索里确认」。 */
+			/** 当前搜索链的全部轮次 ID，用于隐藏指向本搜索的「去搜索里确认」链接。 */
 			turnIds: readonly string[];
 	  };
 
 type TabKey = "career" | "touches" | "interviews" | "sources" | "lists";
 
-/** 页签：履历总在；联系记录和简历原件外部候选人才有（员工有记录时也有）；面试记录有记录才有。 */
 function tabsOf(data: PersonData) {
 	const external = data.person.talentType === "外部候选人";
 	return {
@@ -58,10 +46,6 @@ function tabsOf(data: PersonData) {
 	};
 }
 
-/**
- * 单栏的详情：概要、场景那一块、一排页签。抽屉和搜索右栏用；滚动归外壳。
- * 外壳按人换 `key`，换人时回到「履历」。
- */
 export function PersonDetail({
 	data,
 	today,
@@ -97,11 +81,6 @@ export function PersonDetail({
 	);
 }
 
-/**
- * 完整档案：同样的几块用宽度排成两栏，左边概要和履历、面试记录、简历原件，右边联系记录和
- * 寻访清单。有原件时履历可以和原件左右对照：左边一栏是全部内容，右边一栏是原件。
- * 滚动在这里，外壳只给页头。
- */
 export function PersonProfile({
 	data,
 	today,
@@ -128,14 +107,12 @@ export function PersonProfile({
 	const main = (
 		<div className="flex min-w-0 flex-col gap-4">
 			<Overview data={data} today={today} />
-			{/* 只有履历时一排页签只有一项，不画：履历自己有小标题 */}
 			{items.length > 1 && (
 				<Tabs
 					activeKey={active}
 					extra={
 						active === "career" &&
 						files.length > 0 && (
-							/* 对照要两栏都放得下：宽屏才给 */
 							<Button
 								className="max-xl:hidden"
 								icon={Columns2Icon}
@@ -197,7 +174,6 @@ export function PersonProfile({
 	);
 }
 
-/** 概要，以及从清单打开时它下面那一块。 */
 function Overview({
 	data,
 	today,
@@ -231,7 +207,6 @@ function Overview({
 	);
 }
 
-/** 一个页签的内容；完整档案的右栏也用它画联系记录和寻访清单。 */
 function Section({
 	data,
 	tab,

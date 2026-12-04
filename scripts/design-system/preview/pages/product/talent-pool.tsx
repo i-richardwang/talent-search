@@ -11,7 +11,6 @@ import { Routed } from "../../routed";
 import { useSampleTouches } from "../../samples/contacts";
 import { SAMPLE_INTERVIEWS, SAMPLE_TODAY } from "../../samples/person";
 
-/** 林示例的联系记录：自己写的那条可以改。 */
 function Touches() {
 	const touches = useSampleTouches();
 	return (

@@ -7,7 +7,6 @@ import { DocPage } from "../../kit/page";
 import { Stage } from "../../kit/stage";
 import { stay } from "../../kit/stay";
 
-/** 交给 `render` 的上级链接：类名和名字由 Breadcrumb 填进来，点下去留在这一页。 */
 function ListsLink({
 	className,
 	children,
@@ -58,7 +57,6 @@ function Playground() {
 	);
 }
 
-/** 上一行是一级页的标题，下一行是下一级的面包屑：两行的字左缘对齐。 */
 function InHeader() {
 	return (
 		<Block className="w-full max-w-xl overflow-hidden" variant="outlined">

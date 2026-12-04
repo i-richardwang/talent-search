@@ -2,8 +2,6 @@ import { Separator } from "@base-ui/react/separator";
 import type { ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
-/* 分隔线。横向可以带 `children`：内容居中，两侧各一段线。 */
-
 interface DividerProps
 	extends Omit<Separator.Props, "className" | "orientation"> {
 	className?: string;
@@ -19,7 +17,7 @@ export function Divider({
 	orientation = "horizontal",
 	...props
 }: DividerProps) {
-	// 分隔符角色的子节点对读屏是装饰，带内容时根是普通的 div，两侧的线才是装饰
+	// ARIA separator 的子节点会被读屏视为装饰性内容，带文本时改用普通容器避免文本不可访问。
 	if (orientation === "horizontal" && children != null)
 		return (
 			<div

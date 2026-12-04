@@ -47,7 +47,6 @@ async function call<T>(client: Client, name: string, args: Args) {
 	return { ok: true as const, body: result.structuredContent as T };
 }
 
-/** 工具形状和说明来自 MCP。每段对话只允许交回它实际读到的那一批。 */
 async function processBatch(
 	client: Client,
 	catalog: Tools,
@@ -184,7 +183,7 @@ export async function runCorpusAgent(
 	const skipped = new Set<number>();
 	const server = createCorpusMcp(scope, { builtin: { model, skipped } });
 	const client = new Client({ name: "talent-search-agent", version: "1.0.0" });
-	// Web 应用和离线 CLI 使用同一个 Streamable HTTP handler。这个 fetch 只在本进程内交付请求。
+	// 复用 Streamable HTTP handler，通过自定义 fetch 在进程内直接交付请求，不走网络栈
 	const url = new URL(`http://localhost/api/mcp/${scope}`);
 	try {
 		await client.connect(

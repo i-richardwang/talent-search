@@ -27,7 +27,6 @@ import {
 
 type Experience = PersonDetail["timeline"][number];
 
-/** 一个人的带子要的三样：经历段、算数的段、入职日。 */
 function barOf(personId: string, withEvidence = true) {
 	const person = PEOPLE.find((e) => e.personId === personId);
 	const rows: Experience[] = experiencesOf(personId);
@@ -38,7 +37,6 @@ function barOf(personId: string, withEvidence = true) {
 	};
 }
 
-/** 从一段样例经历改出一段新的：换编号和起止，月数按起止算。 */
 function reshape(
 	base: Experience,
 	id: number,
@@ -55,12 +53,10 @@ function reshape(
 	};
 }
 
-/** Talent 0101 的三段：入职前一段，公司内两段。 */
 const FIRST: Experience = experience(101);
 const SECOND: Experience = experience(102);
 const THIRD: Experience = experience(103);
 
-/** 编码表的一行：三段经历，中间那段命中，或都不命中。 */
 function encodingRow(hit: boolean) {
 	return {
 		hireDate: SECOND.startDate,
@@ -69,7 +65,6 @@ function encodingRow(hit: boolean) {
 	};
 }
 
-/** 两张表里同一段时间各登记一次：带子分成两条轨，谁也不盖住谁。 */
 const OVERLAP = [
 	reshape(FIRST, 901, "2016-01-01", "2020-06-30"),
 	reshape(SECOND, 902, "2019-03-01", "2022-12-31"),
@@ -220,7 +215,6 @@ function Usage() {
 	);
 }
 
-/** 职业轨迹条：一个人的经历段按真实年份画成的一条带子。 */
 export function CareerBarPage() {
 	return (
 		<DocPage

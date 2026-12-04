@@ -14,7 +14,6 @@ import { tokenLabel } from "../../../shared/tokens/registry";
 import { DocPage } from "../../kit/page";
 import { useTokenNumber } from "../../state";
 
-/** 常用的间距档：Tailwind 的间距单位是 4px，类名里的数乘 4 就是像素。 */
 const STEPS = [
 	[1, "图标与文字之间"],
 	[2, "同一组控件之间"],
@@ -32,10 +31,8 @@ const LAYERS = [
 	["--z-index-toast", "通知"],
 ] as const;
 
-/** 搜索结果页宽屏下并排的两段有令牌的宽：导航栏（默认宽）、名单版心。右栏的宽可拖，不读令牌。 */
 const COLUMNS = ["--container-nav", "--container-page"] as const;
 
-/** 定高的栏：每一栏顶上的页头。 */
 const HEIGHTS = ["--nav-header-height"] as const;
 
 function Columns() {
@@ -150,7 +147,6 @@ function Layers() {
 	);
 }
 
-/** 间距与版心：搜索结果页怎么分栏、页头多高、常用间距档，以及层级尺度。 */
 export function SpacingPage() {
 	return (
 		<DocPage

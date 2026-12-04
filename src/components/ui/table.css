@@ -1,8 +1,4 @@
-/*
- * 表自己不画圆角：装着表的 `Block` 用圆角加 `overflow: hidden` 裁出四角，表头底色跟着裁，
- * 不会在角上多出一道不同半径的缝。单元格的内边距写成 `:root` 上的组件令牌，
- * 设计系统在预览里改它们。
- */
+/* 表格本身不设圆角，由外层容器裁剪，避免表头背景与外框圆角出现缝隙。 */
 
 :root {
 	--table-padding-block: 8px;
@@ -37,7 +33,6 @@
 		transition: opacity 150ms var(--ease-out);
 	}
 
-	/* 等待更新超过 200ms 再调暗，快请求不闪动，返回后立即恢复。 */
 	table[inert] {
 		opacity: 0.6;
 		transition-delay: 200ms;
@@ -50,13 +45,13 @@
 		vertical-align: middle;
 	}
 
-	/* 占满剩下宽度的一列：最小宽度记作零，不把表撑宽，写不下的由里面的文字截断。 */
+	/* width: 100% 配合 max-width: 0 占据剩余宽度，同时允许内部文本截断而不撑宽表格。 */
 	.ui-table-cell[data-fill] {
 		width: 100%;
 		max-width: 0;
 	}
 
-	/* 勾选列收到方框那么宽；去掉行盒的基线空隙，方框在表头与行里上下居中。 */
+	/* 收缩至复选框宽度；line-height: 0 消除行盒基线空隙以垂直居中。 */
 	.ui-table-cell[data-slot="select"] {
 		width: 1px;
 		line-height: 0;
@@ -82,7 +77,6 @@
 		transition: background-color 0.12s var(--ease-out);
 	}
 
-	/* 名字那一格的字重归表管，分段形态里另有一档，调用处不写。 */
 	.ui-table-tbody > tr > td[data-slot="title"] {
 		font-weight: 500;
 	}
@@ -94,7 +88,7 @@
 	}
 }
 
-/* 悬停包在 `:where()` 里不增加特异性，选中行的底色因此压得住悬停。 */
+/* :where() 保持零特异性，确保选中行背景优先于悬停样式。 */
 .ui-table-wrapper .ui-table-tbody .ui-table-row {
 	&:where(:hover) > .ui-table-cell {
 		background: var(--color-fill-tertiary);
@@ -108,7 +102,7 @@
 		}
 	}
 
-	/* 焦点框画在行的内侧，不被装着表的那块面裁掉。 */
+	/* 焦点环内缩，避免被外层容器裁切。 */
 	&[data-clickable] {
 		cursor: pointer;
 
@@ -119,10 +113,6 @@
 	}
 }
 
-/*
- * 分段形态：外层是尺寸容器。装着表的那块面就是外框，一行排成一段，段与段之间一道线。
- * 段不随悬停换底，选中仍用主色一侧的底。
- */
 .ui-table-wrapper.ui-table-narrow-stack {
 	container-type: inline-size;
 }
@@ -137,7 +127,7 @@
 			display: none;
 		}
 
-		/* 各段共用一套列，没有勾选框的那段名字也和别的段对齐。 */
+		/* 通过 subgrid 共享列轨道，保证无复选框的行也能对齐标题列。 */
 		.ui-table-tbody {
 			display: grid;
 			grid-template-columns: 1fr auto;
@@ -192,7 +182,6 @@
 			color: var(--color-fg-secondary);
 		}
 
-		/* 没有取值的格不占一行：只有格名、后面空着，读的人还得确认是不是没加载出来。 */
 		.ui-table-tbody > .ui-table-row > .ui-table-cell[data-label]:empty {
 			display: none;
 		}
@@ -203,7 +192,6 @@
 			justify-content: flex-end;
 		}
 
-		/* 每段第一行：勾选框、名字、行尾动作。 */
 		.ui-table-tbody > .ui-table-row > .ui-table-cell[data-slot] {
 			grid-row: 1;
 			padding-block: 0 4px;

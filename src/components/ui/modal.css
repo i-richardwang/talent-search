@@ -1,7 +1,4 @@
-/*
- * 进出场由 motion 放，这里不写过渡。背板与面板同在 `--z-index-popup` 档，
- * 面板在背板之后，文档顺序让它压住背板。
- */
+/* 遮罩与面板同属 --z-index-popup 层级，依赖 DOM 顺序使面板覆盖遮罩；动效由 motion 控制。 */
 
 .ui-modal-backdrop {
 	position: fixed;
@@ -44,7 +41,6 @@
 		0 0 0 1px var(--color-ring);
 }
 
-/* 深色弹窗内的描边与卡片底色按浮层取值。 */
 :where(.dark) .ui-modal-popup-inner {
 	--color-container: var(--color-elevated);
 	--color-border-secondary: var(--color-fill-secondary);

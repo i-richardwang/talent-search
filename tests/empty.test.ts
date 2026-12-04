@@ -1,10 +1,3 @@
-/**
- * 名单为什么是空的——**成因判定**这一半（`search/empty.ts`）。
- *
- * 这几种成因在屏幕上长得一模一样（都是零行），说错了不会有任何断言失败，
- * 用户只会拿到一句不对症的建议。所以每一支都在这里测；说什么、给哪条下一步
- * 是另一半，归 `tests/empty-state.test.ts`。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { compileConditions } from "#/search/compile";
@@ -12,14 +5,11 @@ import { emptyReason, type Incomplete, inactiveReason } from "#/search/empty";
 import type { SearchFilters } from "#/search/params";
 import { parseQuery } from "#/search/query-syntax";
 
-/** 每一项单独都有人，只是凑不到一起 */
 const UNMET = { kind: "unmet", nobody: [] };
 
-/** 有启用的条件时的成因。`nobody` 是单独就没有人的那几项；没写时每一项都有人。 */
 function why(args: {
 	filters?: SearchFilters;
 	total?: number;
-	/** 候选人还没确认完时确认到了哪一档 */
 	incomplete?: Incomplete;
 	nobody?: string[];
 }) {
@@ -31,7 +21,6 @@ function why(args: {
 	});
 }
 
-/** 一行查询语法（见 `search/query-syntax.ts`）里没有启用的条件时的成因。 */
 const inactive = (query: string) =>
 	inactiveReason(compileConditions(parseQuery(query)));
 

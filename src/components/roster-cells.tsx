@@ -45,23 +45,13 @@ import { TextLink } from "./ui/text-link";
 import { toast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
 
-/*
- * 人员名单（人才池、寻访清单、我的跟进）里一行的格子。同一种格子在三张表里是同一个组件，
- * 格名和表头取自 `STATUS_FIELD`。一行定高：名字下面那一行总占着，日期、备注都只写一行，
- * 行尾的动作每一行一样多。求职意向、下次跟进、跟进人只属于外部候选人，员工这几格空着。
- *
- * 写动作经 `Roster` 交进来：改意向、改下次跟进都是登记一次今天的联系。
- */
-
 type RosterValue = {
 	today: string;
-	/** 登记一条联系；不给就是只读。 */
 	saveTouch?: (
 		personId: string,
 		touch: Touch,
 		takeover?: TouchTakeover,
 	) => Promise<void>;
-	/** 写完之后重取这一页名单。 */
 	refresh: () => Promise<void> | void;
 };
 
@@ -82,7 +72,6 @@ function useRoster() {
 
 const EXTERNAL = "外部候选人";
 
-/** 一行里的人。三张名单的行都按 `person_card` 的列名带着这几项，整行直接交给格子。 */
 export type RosterPerson = Pick<
 	PersonCard,
 	| "personId"
@@ -103,14 +92,13 @@ function ownerOf(person: RosterPerson): CurrentOwner {
 	};
 }
 
-/** 改意向、改日期时登记的那条联系：今天联系过，没改的那一项照旧。 */
 function touchOf(
 	person: RosterPerson,
 	today: string,
 	change: Partial<Touch>,
 ): Touch {
 	const intent = TOUCH_INTENTS.find((v) => v === person.touchIntent) ?? null;
-	// 约的日子已经过了，这次联系就是那次跟进，下次跟进空着
+	// 已过期的下次跟进视为本次已完成，不再沿用
 	const nextFollowUp =
 		person.nextFollowUpAt && daysFrom(person.nextFollowUpAt, today) >= 0
 			? person.nextFollowUpAt
@@ -142,9 +130,6 @@ function useSaveTouch(person: RosterPerson) {
 	};
 }
 
-/* 勾选 */
-
-/** 表头的全选框：勾上本页能勾的人，部分勾上时是横杠。 */
 export function SelectHead({
 	ids,
 	picked,
@@ -187,10 +172,6 @@ export function SelectCell({
 	);
 }
 
-/**
- * 勾选属于这一页名单：换筛选、翻页（`scope` 变了）就清空。`ids` 是本页能勾的人，
- * 返回的 `picked` 只含其中勾上的。
- */
 export function useRowSelection(scope: string, ids: readonly string[]) {
 	const [selection, setSelection] = useState({
 		ids: [] as string[],
@@ -206,9 +187,6 @@ export function useRowSelection(scope: string, ids: readonly string[]) {
 	return { picked, select, toggle };
 }
 
-/* 人 */
-
-/** 名字是通往详情的链接（`link` 传路由的 `<Link>`），下面一行公司或部门 · 岗位，空着也占一行。 */
 export function PersonCell({
 	name,
 	role,
@@ -231,8 +209,6 @@ export function PersonCell({
 		</TableCell>
 	);
 }
-
-/* 状态 */
 
 export function IntentCell({ person }: { person: RosterPerson }) {
 	const save = useSaveTouch(person);
@@ -337,10 +313,6 @@ export function OwnerCell({ person }: { person: RosterPerson }) {
 	);
 }
 
-/**
- * 联系备注或清单备注：占满一行剩下的宽度，写不下就截断，悬停看全文。给了 `editor` 时悬停总能看到全文和
- * 最近改过阶段或备注的人。
- */
 export function NoteCell({
 	label,
 	note,
@@ -380,21 +352,13 @@ export function NoteCell({
 	);
 }
 
-/* 行尾 */
-
-/**
- * 行尾的动作：登记联系的按钮，和放别的动作的「…」菜单。整张表有这一列时每一行都画同样的
- * 控件；对这一行不适用（员工不登记联系）就停用，不空着。
- */
 export function ActionsCell({
 	person,
 	contact,
 	more,
 }: {
 	person: RosterPerson;
-	/** 打开登记联系；不给就没有这个按钮。 */
 	contact?: () => void;
-	/** 「…」菜单里的项；不给就没有这个菜单。 */
 	more?: DropdownItem[];
 }) {
 	return (
@@ -450,16 +414,12 @@ export function MoreMenu({
 	);
 }
 
-/* 登记联系 */
-
-/** 行尾「登记联系」打开的对话框；别人在保护期内跟进时表单顶上提醒一次。 */
 export function TouchDialog({
 	person,
 	draft,
 	onClose,
 }: {
 	person: RosterPerson;
-	/** 把一段纪要整理成联系记录；不给就只能手填。 */
 	draft?: (personId: string, text: string, today: string) => Promise<Touch>;
 	onClose: () => void;
 }) {

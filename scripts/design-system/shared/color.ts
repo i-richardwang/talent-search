@@ -1,11 +1,3 @@
-/**
- * 颜色的解析、写法与换算。`styles.css` 里的颜色有三种写法：`#rrggbb`、
- * `rgba(r, g, b, a)` 与 `rgb(r g b / a)`；浏览器算出来的 `color-mix()` 是
- * `color(srgb r g b / a)`。编辑后的颜色写成 `#rrggbb`（不透明）或
- * `rgba(r, g, b, a)`（半透明），和文件里的写法一致。
- */
-
-/** 0–255 的三个通道与 0–1 的透明度。 */
 export interface Rgba {
 	r: number;
 	g: number;
@@ -19,7 +11,6 @@ const SRGB =
 const RGB =
 	/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)\s*(?:[,/]\s*([\d.]+)(%?))?\s*\)$/i;
 
-/** 解析一种上面列出的写法；别的写法（未计算的 `color-mix()` 等）返回 undefined。 */
 export function parseColor(value: string): Rgba | undefined {
 	const text = value.trim();
 	const hex = HEX.exec(text)?.[1];
@@ -61,18 +52,15 @@ const byte = (value: number) =>
 		.toString(16)
 		.padStart(2, "0");
 
-/** `#RRGGBB`，不含透明度。 */
 export const toHex = ({ r, g, b }: Rgba) =>
 	`#${byte(r)}${byte(g)}${byte(b)}`.toUpperCase();
 
-/** 写回 CSS：不透明写 `#rrggbb`，半透明写 `rgba(r, g, b, a)`。 */
 export function formatColor(color: Rgba): string {
 	if (color.a >= 1) return toHex(color).toLowerCase();
 	const channel = (value: number) => Math.round(value);
 	return `rgba(${channel(color.r)}, ${channel(color.g)}, ${channel(color.b)}, ${round(color.a, 3)})`;
 }
 
-/** 两个写法是不是同一个颜色：通道取整后相等、透明度差不到千分之一。 */
 export function sameColor(a: string, b: string): boolean {
 	const x = parseColor(a);
 	const y = parseColor(b);
@@ -85,7 +73,6 @@ export function sameColor(a: string, b: string): boolean {
 	);
 }
 
-/** 把半透明的颜色叠到不透明的底上，得到看到的颜色。 */
 function composite(top: Rgba, under: Rgba): Rgba {
 	return {
 		r: top.r * top.a + under.r * (1 - top.a),
@@ -103,10 +90,6 @@ const linear = (channel: number) => {
 const luminance = ({ r, g, b }: Rgba) =>
 	0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 
-/**
- * WCAG 2.1 对比度。`layers` 从最外层不透明的底到最里层，依次叠起来当作底色；
- * 文字色也叠在这个底上再量。最外层不是不透明的颜色时返回 undefined。
- */
 export function contrastRatio(
 	foreground: Rgba,
 	layers: Rgba[],
@@ -124,7 +107,6 @@ export function contrastRatio(
 	return (light + 0.05) / (dark + 0.05);
 }
 
-/** OKLCH：明度 0–1、彩度 0–0.4、色相 0–360。换算不取整，显示时再取。 */
 export interface Oklch {
 	l: number;
 	c: number;
@@ -155,7 +137,6 @@ export function toOklch({ r, g, b }: Rgba): Oklch {
 	return { c: chroma, h: hue, l: lightness };
 }
 
-/** OKLCH 换成线性 sRGB 的三个通道，不截断；超出 sRGB 时有通道落在 0–1 之外。 */
 function oklchToLinear({ l, c, h }: Oklch): [number, number, number] {
 	const a = c * Math.cos((h * Math.PI) / 180);
 	const b = c * Math.sin((h * Math.PI) / 180);
@@ -169,13 +150,12 @@ function oklchToLinear({ l, c, h }: Oklch): [number, number, number] {
 	];
 }
 
-/** 这个 OKLCH 颜色在不在 sRGB 里；差不到半个色阶（1/510）的算在里面。 */
+/** 允许半个 8-bit 色阶（0.5/255）的浮点舍入容差。 */
 export const inSrgb = (color: Oklch) =>
 	oklchToLinear(color).every(
 		(value) => fromLinear(value) >= -0.5 && fromLinear(value) <= 255.5,
 	);
 
-/** OKLCH 换回 sRGB；超出 sRGB 的通道截到边界。 */
 export function fromOklch(color: Oklch, alpha: number): Rgba {
 	const channel = (value: number) =>
 		Math.max(0, Math.min(255, fromLinear(value)));

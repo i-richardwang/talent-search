@@ -19,7 +19,6 @@ import { Stage } from "../../kit/stage";
 import { useMotionCommands } from "../../motion";
 import { usePreviewState, useTokenNumber } from "../../state";
 
-/** `cubic-bezier(a, b, c, d)` 画成一条曲线；`linear` 是一条直线。 */
 function Curve({ value }: { value: string }) {
 	const [x1 = 0, y1 = 0, x2 = 1, y2 = 1] =
 		/cubic-bezier\(([^)]+)\)/
@@ -46,10 +45,6 @@ function Curve({ value }: { value: string }) {
 	);
 }
 
-/**
- * 动效页：缓动曲线，以及对话框、抽屉真实的进出场。外壳的工具条发来打开、关闭、
- * 重播；速度也在外壳里选。台脚写这个示例现在的进场、退场时长令牌。
- */
 export function MotionPage() {
 	const { draft } = usePreviewState();
 	const read = useTokenNumber();

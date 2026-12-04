@@ -3,8 +3,13 @@ import { createHash } from "node:crypto";
 import { chatConfigured } from "#/server/chat";
 import { alignment, type SeqPair } from "./align";
 import { extraction } from "./extract";
-import { PHRASING } from "./route-texts";
 import type { CorpusClient } from "./session";
+
+const EXTRACT_SCHEMA_VERSION = 1;
+const ALIGN_SCHEMA_VERSION = 1;
+
+export type DeriveKind = "extract" | "align";
+export const DERIVE_KINDS = ["extract", "align"] as const;
 
 export function deriveMode() {
 	const mode = process.env.DERIVE_MODE?.trim() || "model";
@@ -20,36 +25,61 @@ export function deriveToken() {
 		: undefined;
 }
 
-export async function currentTree(client: CorpusClient): Promise<SeqPair[]> {
-	const { rows } = await client.query<SeqPair>({
-		text: "select seq_l1, seq_l2 from sequence_catalog",
-		rowMode: "array",
-	});
-	// 序列按固定字序进入提示词和解析版本。
-	return rows.sort((a, b) => {
-		const left = a.join("\u001f");
-		const right = b.join("\u001f");
-		return left < right ? -1 : left > right ? 1 : 0;
-	});
+async function sequenceCatalog(client: CorpusClient) {
+	const {
+		rows: [catalog],
+	} = await client.query<{ tree: SeqPair[]; hash: string }>(`
+		select tree, encode(sha256(convert_to(tree::text,'UTF8')),'hex') as hash
+		from (
+			select coalesce(jsonb_agg(jsonb_build_array(seq_l1,seq_l2)
+				order by seq_l1 collate "C",seq_l2 collate "C"), '[]'::jsonb) as tree
+			from sequence_catalog
+		) s`);
+	if (!catalog) throw new Error("未能读取序列目录");
+	return catalog;
 }
 
-/** 只用原文时版本由说法组合决定。启用解析时还包含两项标准，执行方和模型都不影响版本。 */
+function versioned<T extends { standard: string }>(spec: T, version: number) {
+	const promptHash = spec.standard;
+	const standard = createHash("sha256")
+		.update(`${version}:${promptHash}`)
+		.digest("hex");
+	return { ...spec, version, promptHash, standard };
+}
+
 export async function deriveStandard(client: CorpusClient) {
 	const mode = deriveMode();
-	const parts = [PHRASING];
-	const tree = mode === "text" ? [] : await currentTree(client);
-	const align = alignment(tree);
-	if (mode !== "text")
-		parts.push(extraction.standard, extraction.wordRules, align.standard);
-	const version = createHash("sha256")
-		.update(parts.join("\u001f"))
-		.digest("hex");
-	return { mode, version, tree, extract: extraction, align };
+	const { tree, hash: catalogHash } = await sequenceCatalog(client);
+	return {
+		mode,
+		tree,
+		catalogHash,
+		extract: versioned(extraction, EXTRACT_SCHEMA_VERSION),
+		align: versioned(alignment(tree), ALIGN_SCHEMA_VERSION),
+	};
 }
 
 export type DeriveStandard = Awaited<ReturnType<typeof deriveStandard>>;
 
-/** 待解析的段：正式表里不是这一版，暂存的新结果里也没有。 */
-export const UNDERIVED = `e.derived_identity is distinct from $1
-	and not exists (select 1 from experience_next n
-		where n.experience_id = e.id and n.derived_identity = $1)`;
+const EXTERNAL_WORK = "(e.kind='external' and not e.unemployed)";
+
+export function modelInput(kind: DeriveKind, { tree }: DeriveStandard) {
+	if (kind === "extract") return `(${EXTERNAL_WORK} and e.description <> '')`;
+	return tree.length ? EXTERNAL_WORK : "false";
+}
+
+export function pendingDerive(
+	kind: DeriveKind,
+	standard: DeriveStandard,
+	bind: (value: unknown) => string,
+) {
+	if (standard.mode === "text")
+		return kind === "extract"
+			? "(e.extract_version is null and e.extract_content_hash is null)"
+			: "false";
+
+	const versionChanged = `e.${kind}_version is distinct from ${bind(standard[kind].version)}::int`;
+	if (kind === "extract") return `(${versionChanged})`;
+	const catalogChanged = `e.align_catalog_hash is distinct from ${bind(standard.catalogHash)}::text`;
+	return `(${versionChanged} or (${EXTERNAL_WORK} and ${catalogChanged}))`;
+}

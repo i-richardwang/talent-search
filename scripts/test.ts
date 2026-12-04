@@ -5,7 +5,7 @@ import { ownerOf } from "./evaluation/schema-name";
 const databaseUrl = process.env.DATABASE_URL?.trim();
 if (!databaseUrl) throw new Error("测试需要在 .env.local 中配置 DATABASE_URL");
 
-/** 这个进程还在不在。没有权限给它发信号，也说明它在。 */
+/** 通过 signal 0 检测进程是否存活；EPERM 说明进程存在但无权发信号。 */
 function alive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
@@ -15,8 +15,6 @@ function alive(pid: number): boolean {
 	}
 }
 
-// 每个测试文件跑完自己删临时 schema，被中断的来不及删。开跑前把建它的进程已经不在的删掉；
-// 进程还在的属于正在跑的另一次测试，不碰。测试库在本机，进程号说的是这台机器上的进程。
 const pool = new Pool({ connectionString: databaseUrl });
 try {
 	const { rows } = await pool.query<{ nspname: string }>(

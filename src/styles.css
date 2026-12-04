@@ -1,18 +1,6 @@
-/*
- * 全站样式：设计令牌（颜色、字阶、圆角、阴影、动效）与深浅色；页面的全局样式与重置；
- * 界面的尺度（版心、栏宽、层级）；以及几条必须写成规则而不是类名的行为。
- * 组件自己的样式在 `src/components/ui/*.css`。
- *
- * 颜色按用途命名：fg 是文字，canvas / container / elevated 是三层底，fill 是叠在底上
- * 的填充，border 是描边，primary 与四种状态色按用到的档位各有几档。深色一侧在 `.dark` 里覆盖
- * 同名变量。设计系统（`bun run ui`）画出全部令牌，可以调整并导出改动。
- */
 @import "tailwindcss";
 
-/*
- * 组件的样式，一个组件一个文件。放在 components 层：
- * 调用处传进来的工具类在 utilities 层，照常覆盖它们。
- */
+/* 组件样式放入 components 层，确保调用方的 Tailwind utilities 可正常覆盖 */
 @import "./components/ui/text.css" layer(components);
 @import "./components/ui/icon.css" layer(components);
 @import "./components/ui/flex.css" layer(components);
@@ -72,21 +60,14 @@
 @import "./components/ui/command-menu.css" layer(components);
 @import "./components/ui/kanban.css" layer(components);
 
-/* 工具类按 Vite 的 root 自动扫描；设计系统的 root 在 `scripts/design-system`，
-   组件文件里的类要显式扫进来。 */
+/* 设计系统（root 在 scripts/design-system）需要显式扫描 src/ 下的工具类 */
 @source "./";
 
-/*
- * 深色走 class。`<html>` 上那个 `dark` 类是唯一的开关，由 `__root.tsx` 的
- * 首屏内联脚本按系统偏好写入；脚本必须在首帧前把类名写好。
- */
+/* 深色模式由 __root.tsx 首屏内联脚本在 <html> 上切换 .dark 类 */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme static {
-	/*
-	 * 清空 Tailwind 自带的色板、字阶、圆角、阴影和缓动：界面上只存在下面定义的
-	 * 这几套。自带色板留着的话，`text-neutral-500` 这种绕开语义的写法会静默生效。
-	 */
+	/* 清空 Tailwind 默认令牌，强制界面仅使用下方语义化设计令牌 */
 	--color-*: initial;
 	--text-*: initial;
 	--radius-*: initial;
@@ -105,7 +86,6 @@
 		"Microsoft YaHei", "Source Han Sans SC", "Noto Sans CJK SC", monospace,
 		"Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 
-	/* 字阶。sm（13）是控件与密表的一档。 */
 	--text-xs: 0.75rem;
 	--text-xs--line-height: 1.25rem;
 	--text-sm: 0.8125rem;
@@ -123,37 +103,25 @@
 	--text-auth-description: 1.125rem;
 	--text-auth-description--line-height: 1.575rem;
 
-	/* 圆角五档；全圆用 `rounded-full`。 */
 	--radius-xs: 0.25rem;
 	--radius-sm: 0.375rem;
 	--radius-md: 0.5rem;
 	--radius-lg: 0.75rem;
 	--radius-xl: 1.25rem;
 
-	/*
-	 * 动效。组件 CSS 的过渡只读这几条曲线，不写字面曲线；例外是 tooltip.css 预先算成 linear()
-	 * 的弹簧和 skeleton.css 的往返。由 motion 执行的面板动画也读这里的曲线，时长在下面的 `:root`。
-	 * - `--ease-out`：状态过渡。
-	 * - `--ease-soft`：面板进场、遮罩淡入淡出、按钮的颜色与缩放。
-	 * - `--ease-accelerate`：面板与弹层退场。
-	 * - `--ease-snap`：小件出现，如焦点框收拢。
-	 */
 	--ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
 	--ease-soft: cubic-bezier(0.32, 0.72, 0, 1);
 	--ease-accelerate: cubic-bezier(0.4, 0, 1, 1);
 	--ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
 
-	/* 颜色，浅色一侧。 */
 	--color-canvas: #f8f8f8;
 	--color-container: #ffffff;
 	--color-elevated: #ffffff;
-	/* 画布与卡片各半的底，随深浅两侧的两个底色走。 */
 	--color-container-secondary: color-mix(
 		in srgb,
 		var(--color-canvas) 50%,
 		var(--color-container)
 	);
-	/* 两种遮罩：对话框用半透明的容器底色盖住页面，随深浅两侧换色；抽屉用半透明黑压暗页面。 */
 	--color-mask-modal: color-mix(
 		in srgb,
 		var(--color-container) 60%,
@@ -173,7 +141,6 @@
 	--color-fg-quaternary: #bbbbbb;
 	--color-divider: rgba(12, 12, 12, 0.07);
 
-	/* 主色是单色：浅色里近黑、深色里近白。色相只留给状态。 */
 	--color-primary: #222222;
 	--color-primary-hover: #333333;
 	--color-primary-active: #111111;
@@ -181,7 +148,6 @@
 	--color-primary-bg-hover: #eeeeee;
 	--color-primary-border: #aaaaaa;
 
-	/* 状态色。四种状态各有一份三级填充，是带状态色的标签的底。 */
 	--color-success: #379d4a;
 	--color-success-fill-tertiary: rgba(84, 205, 12, 0.1);
 	--color-warning: #ee9e0b;
@@ -197,14 +163,9 @@
 	--color-info-active: #005ae0;
 	--color-info-fill-tertiary: rgba(22, 88, 255, 0.06);
 
-	/*
-	 * 两条不属于色阶的线。`ring` 是浮层外沿那一圈 1px 的描边，和阴影叠在一起画
-	 * 浮起的面；`focus` 是键盘焦点的外框，信息色的 90%。
-	 */
 	--color-ring: rgb(0 0 0 / 0.05);
 	--color-focus: color-mix(in srgb, var(--color-info) 90%, transparent);
 
-	/* 选中文字的底，深浅两侧同一个值。 */
 	--color-selection: #ffef5c;
 }
 
@@ -232,7 +193,6 @@
 	--color-primary-bg-hover: #333333;
 	--color-primary-border: #666666;
 
-	/* 深色一侧的成功、错误、信息换了色相（黄绿、玫红、天蓝），在黑底上更醒目。 */
 	--color-success: #c4f042;
 	--color-success-fill-tertiary: rgba(154, 254, 0, 0.13);
 	--color-warning: #ffb224;
@@ -251,11 +211,6 @@
 	--color-ring: rgb(255 255 255 / 0.18);
 }
 
-/*
- * 投影。sm、md、lg、chat-input 在 `.dark` 里加深，其余纯黑的深浅两侧共用；
- * 引用颜色令牌的几个（edge、drawer-*）要在 `.dark` 上再算一次，才跟着换色。
- * drawer-left、drawer-right 的名字是面板贴哪条边。
- */
 :root {
 	--elevation-sm: 0 1px 2px rgb(0 0 0 / 0.04), 0 2px 4px rgb(0 0 0 / 0.02);
 	--elevation-md:
@@ -292,6 +247,7 @@
 	--elevation-chat-input: 0 4px 4px rgb(0 0 0 / 0.4);
 }
 
+/* 引用颜色令牌的投影须在 .dark 下重新声明，否则会沿用 :root 解析的浅色值 */
 :root,
 .dark {
 	--elevation-edge:
@@ -309,39 +265,18 @@
 }
 
 @theme {
-	/*
-	 * 宽度写成 `--container-*` 而不是 `--spacing-*`：`max-w-<名字>` 只认前一个命名空间。
-	 * 版心：名单那一列（关键词搜索时连同上面的关键词框）。
-	 */
+	/* 容器宽度须定义在 --container-* 命名空间，以生成对应的 max-w-* 工具类 */
 	--container-page: 46rem;
-
-	/* 首页那一列（`AppHome`）。 */
 	--container-home: 47.5rem;
-
-	/* 登录表单，与抽屉的阅读宽度分开。 */
 	--container-auth: 27.5rem;
-
-	/*
-	 * 从右边拉出的抽屉：`Drawer` 的默认宽，和数据页的员工详情。宽屏工作台的右栏可拖宽、
-	 * 宽度记在浏览器里，不读这里。
-	 */
 	--container-detail: 25rem;
 	--container-detail-wide: 36rem;
-
-	/* 任务运行日志的抽屉。 */
 	--container-log: 46rem;
-
-	/* 导航抽屉的宽度，也是宽屏导航栏的默认宽；拖动范围在 `app-layout.tsx` 的 `NAV_WIDTH`。 */
 	--container-nav: 17.5rem;
-
-	/* 管理页的内容列。 */
 	--container-admin: 64rem;
-
-	/* 完整档案：正文居中限宽，宽屏时右边一栏放联系记录和寻访清单。 */
 	--container-profile: 72rem;
 	--container-profile-aside: 22rem;
 
-	/* Icon 的 `spin` 与等待圈（`.ui-spinner`）共用。 */
 	--animate-spin: spin 0.6s linear infinite;
 	@keyframes spin {
 		to {
@@ -349,30 +284,19 @@
 		}
 	}
 
-	/*
-	 * 层级尺度。全站只有这五档，代码里不能出现别的 z 值。
-	 *
-	 * 外壳根节点带 `isolate`，前三档只在它的层叠上下文里生效，只决定外壳内部
-	 * 元素的上下叠放，取多大都盖不到 portal 到 body 下的弹层。`popup` 是那些弹层
-	 * 自己的一档：它们和外壳是 body 下的兄弟，只要比外壳高就在最上面。`toast` 是
-	 * 通知：它在根上挂一次、比之后打开的弹层都早进文档，要压住开着的对话框就得再高一档。
-	 */
-	--z-index-raise: 1; /* 同一平面内的前后 */
-	--z-index-stick: 20; /* 吸顶或悬浮的栏 */
-	--z-index-escape: 40; /* 跳过导航链接，压过外壳里的一切 */
-	--z-index-popup: 50; /* portal 出去的弹层 */
-	--z-index-toast: 60; /* 通知，压在所有弹层上 */
+	/* raise/stick/escape 仅在 isolate 层叠上下文内生效；popup 供 body portal 弹层；
+	 * toast 预挂载在根节点、DOM 早于后续弹层，须高于 popup。 */
+	--z-index-raise: 1;
+	--z-index-stick: 20;
+	--z-index-escape: 40;
+	--z-index-popup: 50;
+	--z-index-toast: 60;
 }
 
-/* 没有对应工具类的令牌，组件和 motion 用 `var()` 读。 */
 :root {
-	/* 每一栏顶上的页头（`NavHeader`）。 */
 	--nav-header-height: 2.75rem;
-
-	/* 页头上的图标按钮（`ActionIcon` 的 `size="header"`）。 */
 	--nav-header-action-size: 1.75rem;
 
-	/* 由 motion 执行的面板动画的时长。 */
 	--duration-modal-enter: 220ms;
 	--duration-modal-exit: 120ms;
 	--duration-drawer-enter: 300ms;
@@ -382,10 +306,6 @@
 }
 
 @layer base {
-	/*
-	 * 裸的 `border` 只给宽度，颜色落在这里：日常分隔线是 border-secondary。
-	 * 要更重的边再显式写 `border-border`。
-	 */
 	* {
 		@apply border-border-secondary;
 	}
@@ -454,12 +374,7 @@
 		vertical-align: baseline;
 	}
 
-	/*
-	 * 组件的长相依赖这几处与 Tailwind preflight 不同的重置：表单控件只继承字族、字号、
-	 * 行高，其余字体属性（字重、字距、cv01、等宽数字等）用浏览器默认，preflight 则让
-	 * 整个 font 继承；按钮保留浏览器默认的内边距（preflight 清成 0）；svg 保留行内、
-	 * 基线对齐（preflight 改成块、居中）；链接色是信息色。
-	 */
+	/* 覆盖 Tailwind preflight 重置：表单控件仅继承字族/字号/行高以保留原生字重与字距，按钮保留默认内边距，svg 保持行内基线对齐 */
 	button,
 	input,
 	select,
@@ -504,10 +419,7 @@
 		}
 	}
 
-	/*
-	 * 页面里没有组件接手的 `<a>`、`<button>` 等也有同一个焦点框。组件的元素
-	 * （`ui-` 开头的类名）不在此列，焦点长什么样由组件自己的 CSS 决定。
-	 */
+	/* 为非 ui-* 的原生可交互元素提供统一焦点环；ui-* 组件由各自样式控制焦点态 */
 	:where(a, button, [tabindex], [role="checkbox"], [role="radio"]):not(
 		[class^="ui-"],
 		[class*=" ui-"]
@@ -515,24 +427,17 @@
 		@apply focus-ring;
 	}
 
-	/*
-	 * 下拉菜单的触发器打开时铺一层底。它在 base 层，低于一切组件样式，自己画了底色的
-	 * 触发器（Button）不受影响。
-	 */
+	/* 放在 base 层：为无背景的菜单触发器提供展开高亮，不覆盖自带背景的 Button */
 	[aria-haspopup="menu"][data-popup-open] {
 		background: var(--color-fill-tertiary);
 	}
 }
 
-/* 按下时控件缩到的比例：按钮、标签页和输入托盘上切换搜索方式的那一格共用。 */
 :root {
 	--press-scale: 0.98;
 }
 
-/*
- * 键盘焦点。组件的 CSS 里写 `@apply focus-ring`；外框画在别的元素上的（Block 覆盖链接的
- * `::after`）读同一组变量。颜色引用颜色令牌，所以在 `.dark` 上再算一次。
- */
+/* 焦点环变量须在 .dark 下重新求值以跟随 --color-focus 切换 */
 :root,
 .dark {
 	--focus-ring-width: 2px;
@@ -565,19 +470,13 @@
 	}
 }
 
-/*
- * 成段阅读的中文（简历原文）。正文行高是扫读界面的值，成段读汉字要更松；
- * 34rem 在 14px 下约 38 个汉字，落在中文舒适行长 30–40 字里。
- */
 @utility read-cjk {
 	line-height: 1.8;
 	text-wrap: pretty;
 	max-width: 34rem;
 }
 
-/*
- * 换人时详情区的淡入。要短：↑↓ 连按时动画须在下一次按键之前结束，否则会排队。
- */
+/* 详情区切人淡入，需短于方向键连按间隔以避免动画堆积 */
 @keyframes settle {
 	from {
 		opacity: 0;
@@ -593,10 +492,6 @@
 	animation: settle 160ms var(--ease-out) backwards;
 }
 
-/*
- * 平时藏着、点不到，指针移进外层 `group/reveal` 或焦点落进来时出现；没有悬停的
- * 设备上常显，否则摸不到。
- */
 @utility reveal {
 	opacity: 0;
 	pointer-events: none;

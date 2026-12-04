@@ -25,7 +25,6 @@ import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { stay } from "../../kit/stay";
 
-/** 交给 `render` 的链接：类名和标题由 ListItem 填进来，点下去留在这一页。 */
 function Anchor({
 	href,
 	className,

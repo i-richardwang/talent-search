@@ -14,10 +14,6 @@ import { localDate } from "#/lib/format";
 import { fetchPerson } from "#/server/functions";
 import { useLocalDay } from "../../-lib/local-day";
 
-/**
- * 在清单上展开成员档案，关闭后回到同一页；支持在当前页连续切换上下位成员。概要下面多一块
- * 这个人在这份清单里的阶段和备注。
- */
 export const Route = createFileRoute("/lists/$listId/$personId")({
 	loader: async ({ params }) => {
 		const data = await fetchPerson({ data: params });

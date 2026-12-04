@@ -4,7 +4,6 @@ import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { ORG_TREE } from "../../samples/admin";
 
-/** 一块和对话框里一样宽的选择器，自己记着选了什么。 */
 function Picker({
 	initial = [],
 	loading = false,
@@ -60,7 +59,6 @@ function Usage() {
 	);
 }
 
-/** 组织树：账号页上选一个账号的数据范围。 */
 export function OrgPickerPage() {
 	return (
 		<DocPage

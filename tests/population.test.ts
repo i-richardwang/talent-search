@@ -1,4 +1,3 @@
-/** 人员条件与经历筛选各自的候选范围，使用合成档案和真实 SQL 验证。 */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { Condition } from "#/search/condition";

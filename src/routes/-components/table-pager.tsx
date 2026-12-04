@@ -7,7 +7,7 @@ import type { TablePage } from "#/lib/paging";
 
 type PageLinkState = { disabled: boolean; current?: true };
 
-/** 保持分页控件和焦点；禁用时由路由链接去掉地址。 */
+/** 禁用时保留锚点与键盘焦点，由路由链接移除 href。 */
 export const TablePageLink = createLink(function TablePageAnchor({
 	current,
 	disabled,
@@ -26,11 +26,6 @@ export const TablePageLink = createLink(function TablePageAnchor({
 
 type PageLink = (page: number, state: PageLinkState) => ReactElement;
 
-/**
- * 管理页一张表多于一页时的表脚：这一页是第几到第几行、一共多少，和翻页。只有一页时不用它：
- * 行都在眼前，不另写一遍总数。
- * `units.row` 数行、`units.total` 数总数：人的表写「第 1–50 个，共 320 人」。
- */
 export function TablePager({
 	table,
 	units,
@@ -54,15 +49,10 @@ export function TablePager({
 	);
 }
 
-/** 当前页左右各留几页，再往外用省略号收起。 */
 const SIBLINGS = 1;
 
 type PageItem = number | "gap-start" | "gap-end";
 
-/**
- * 列出哪些页码：首页和末页总在，当前页左右各 `SIBLINGS` 页，中间断开处放省略号，
- * 例如 `1 … 4 5 6 … 70`。页数少到放得下时全列。
- */
 function pageItems(page: number, pages: number): PageItem[] {
 	if (pages <= SIBLINGS * 2 + 5)
 		return Array.from({ length: pages }, (_, index) => index + 1);
@@ -76,7 +66,6 @@ function pageItems(page: number, pages: number): PageItem[] {
 	return items;
 }
 
-/** 上一页、下一页和已选页都保留同一个链接元素，等待取数时阻止重复导航。 */
 function PageNav({
 	page,
 	pages,

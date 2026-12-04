@@ -1,12 +1,3 @@
-/**
- * URL 视图状态的统一出口。
- *
- * 查询已经不在 URL 里了（它是一条有 id 的记录，见 `server/turn.ts`），
- * 这里剩下的是「怎么看这批人」：范围筛选与翻页数。它们仍然是这个
- * 应用最不可信的入口——手改地址、旧书签、同事粘来的链接都会原样送进来。
- * 这一层的职责是让非法值都退化成「没填」，而不是带着一个说不通的值往下走
- * ——`minMonths` 尤其，它是唯一参与数值比较的筛选。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
@@ -64,10 +55,6 @@ describe("文本字段", () => {
 	});
 });
 
-/**
- * 序列。它在地址栏里是一对值而不是一个拼起来的名字——序列名里出现斜杠并不稀奇，
- * 拼接式的编码会在某个名字上切错，而切错的表现是一份说不通的名单，不是一个报错。
- */
 describe("序列是一对值", () => {
 	test("两级都在才算数，两头的空白不算内容", () => {
 		assert.deepEqual(
@@ -90,11 +77,6 @@ describe("序列是一对值", () => {
 	});
 });
 
-/**
- * 集合维度。它们在 URL 上是列表，而「一项都没选」和「这一维不筛」必须是同一个
- * 写法——留一个空数组下去，筛选栏就会数出一项已生效的筛选，而屏幕上没有任何
- * 一行是选中的，也就没有任何东西点得掉它。
- */
 describe("可多选的维度", () => {
 	test("多个值原样通过", () => {
 		assert.deepEqual(validateView({ level: ["P6", "P7"] }).level, ["P6", "P7"]);
@@ -132,17 +114,11 @@ describe("URL 状态翻成检索条件", () => {
 		const f = toFilters({ seq: [{ l1: "技术", l2: "数据科学" }], n: 100 });
 		assert.deepEqual(f.seq, [{ l1: "技术", l2: "数据科学" }]);
 		assert.ok(!("n" in f));
-		// 其余维度没写就是没写：不能变成空串或空列表去和列比较
 		for (const [k, v] of Object.entries(f))
 			if (k !== "seq") assert.equal(v, undefined, k);
 	});
 });
 
-/**
- * 它和范围筛选不同的地方在于：非法值不只是「说不通」，还会变成一次
- * 拉几万行的查询。而 `n=51` 这种数更隐蔽——它不报错，只是让同一次查询
- * 产生一份界面上任何按钮都到不了的结果。
- */
 describe("翻页只认整页", () => {
 	test("默认不写进 URL：第一屏的链接不该带 n", () => {
 		assert.equal(validateView({}).n, undefined);
@@ -190,7 +166,6 @@ describe("还能不能再翻", () => {
 	});
 
 	test("一次加载齐：能显示的人一次取到，多出来的那一页不算", () => {
-		// 只取整页的倍数，否则 `pageSize` 会把它当非法值丢掉，名单反而缩回第一页
 		assert.equal(allPages(RESULT_PAGE + 1).n, RESULT_PAGE * 2);
 		assert.equal(allPages(RESULT_PAGE).n, RESULT_PAGE);
 		assert.equal(allPages(RESULT_MAX * 10).n, RESULT_MAX);

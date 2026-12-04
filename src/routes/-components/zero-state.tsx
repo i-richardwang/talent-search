@@ -13,17 +13,7 @@ import { GroupBlock, GroupBlockItem } from "#/components/ui/group-block";
 import type { QueryInput } from "#/search/spec";
 import type { SearchMode } from "#/server/turn";
 
-/**
- * 整句的例子，最多四条。每条只教一件 placeholder 给不了的事，第二行说的就是它教的那件事：
- *
- * 1. 一句话里放多个条件，口语句式会被自动去掉（「做过…的人」不必自己删）
- * 2. 并列的两样都要——条件之间是 AND
- * 3. 「最好」是**加分**不是必须
- * 4. 「或者」是**一条**条件的两个取值——取值之间是 OR
- *
- * 句子必须在人才库里搜得到人，否则第一次点它得到的是一份空名单。每加一条都要走完
- * 句子 → 理解 → 检索整条路。人才库里表达不了的条件（地点、年龄）不能进这里。
- */
+/** 首页起步示例：须确保可命中人才库且不包含不支持的条件（如地点、年龄）。 */
 const EXAMPLES: { text: string; teaches: string; icon: LucideIcon }[] = [
 	{
 		icon: ListChecksIcon,
@@ -47,13 +37,8 @@ const EXAMPLES: { text: string; teaches: string; icon: LucideIcon }[] = [
 	},
 ];
 
-/** 首页正文的两块：输入面，和一条记录都还没有时放在它下面的起步例子。 */
 type ZeroStateParts = { input: ReactNode; starters: ReactNode };
 
-/**
- * 首页的输入面，和对话时几条起步的例子。点例子是**填进输入框**，不是直接搜：要找的人
- * 几乎不会正好是其中哪一句。两块怎么排由 `layout` 定，不给时上下排开。
- */
 export function ZeroState({
 	mode,
 	modeSelect,
@@ -67,14 +52,12 @@ export function ZeroState({
 	),
 }: {
 	mode: SearchMode;
-	/** 两种搜索的切换，放进托盘的动作栏；只有一种搜索时不给。 */
 	modeSelect?: ReactNode;
 	onQuery: (input: QueryInput) => boolean | Promise<boolean>;
 	error: string | null;
 	layout?: (parts: ZeroStateParts) => ReactNode;
 }) {
 	const bar = useRef<QueryBarHandle>(null);
-	// 提交失败时界面其余部分一切正常，不说的话人只会以为自己没点上
 	const errorAlert = error && <Alert title={error} type="error" />;
 
 	if (mode === "keyword")
@@ -110,7 +93,6 @@ export function ZeroState({
 			</div>
 		),
 		starters: (
-			// 比输入托盘和列表行各往里收一点：输入托盘和列表行都是有内边距的面，贴着列边排会显得悬在外面
 			<GroupBlock
 				className="px-3 py-2"
 				description="点一条填进输入框，改成你要找的人再发送"

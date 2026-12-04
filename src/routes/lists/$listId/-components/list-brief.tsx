@@ -5,10 +5,6 @@ import { Text } from "#/components/ui/text";
 import { TextLink } from "#/components/ui/text-link";
 import type { ListBoard } from "../-lib/list-board";
 
-/**
- * 名单上方说这份清单在找什么：岗位说明，创建人点了就改，别人只读、没写时不画；下面一行是
- * 关联的那次搜索，创建人看到需求原话、点了回到那次搜索，协作者只看到启用条件的标签。
- */
 export function ListBrief({ list }: { list: ListBoard["list"] }) {
 	const router = useRouter();
 	const brief = list.isOwner ? (

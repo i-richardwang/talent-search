@@ -1,8 +1,3 @@
-/**
- * 设计系统的每一页在预览页里都渲染得出来；带页头的页，页头就是目录里写的标题
- * （组件页后面跟导出名），目录写的源文件都在，导出名是源文件里真实的导出。图标页的产品图标词表和页面
- * 代码对得上。只跑服务端渲染，不跑浏览器里的副作用。
- */
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -80,7 +75,6 @@ test("详情预览先显示履历，联系记录、面试记录、原件和清�
 	assert.doesNotMatch(text(html), /首次加微信建立联系/);
 });
 
-/** 林示例的详情，换掉其中几样。 */
 const sample = (over: Partial<PersonData> = {}): PersonData => ({
 	person: SAMPLE_EXTERNAL_PERSON,
 	owner: SAMPLE_OWNER,
@@ -126,14 +120,12 @@ test("页头是名字和一排图标按钮，概要用属性列表写跟进和�
 	const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
 	const summary =
 		html.split('aria-label="概要"')[1]?.split("</section>")[0] ?? "";
-	// 页头没有主色按钮，动作都是带提示的图标按钮
 	assert.equal((header.match(/ui-button-variant-primary/g) ?? []).length, 0);
 	for (const label of ["登记联系", "加入清单", "展开到完整档案", "关闭"])
 		assert.match(header, new RegExp(`aria-label="${label}"`), label);
 	assert.match(header, /href="\/p\/ext-sample-01"/);
 	assert.doesNotMatch(header, /href="\/p\/ext-sample-01"[^>]*target="_blank"/);
 	assert.match(text(header), new RegExp(SAMPLE_EXTERNAL_PERSON.name));
-	// 概要：第一行公司 · 岗位，下面是属性
 	assert.match(text(summary), /示例云科技 · 资深推荐算法工程师/);
 	for (const label of [
 		"求职意向",
@@ -153,7 +145,6 @@ test("页头是名字和一排图标按钮，概要用属性列表写跟进和�
 	);
 	assert.match(summary, /技术中心储备池/);
 	assert.match(summary, /aria-label="加入人才池"/);
-	// 最高学历、原件预览、推荐的清单和登记联系都不在概要里
 	assert.doesNotMatch(
 		summary,
 		/示例大学|\/api\/resumes\/|可以加入的清单|登记联系|海外学历/,

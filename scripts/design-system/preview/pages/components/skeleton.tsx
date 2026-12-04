@@ -34,7 +34,6 @@ type TextSize = (typeof TEXT_SIZES)[number];
 const ROWS = ["1", "2", "3", "5"] as const;
 type Rows = (typeof ROWS)[number];
 
-/** 对照用的真文字，与占位同一档字阶。 */
 const TEXT_CLASS = {
 	base: "text-base",
 	sm: "text-sm",

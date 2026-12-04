@@ -21,12 +21,9 @@ import { Tooltip } from "./ui/tooltip";
 
 type Membership = PersonListData["members"][number];
 
-/** 清单备注的长度上限，和库里的约束一致。 */
+/** 与数据库清单备注长度约束保持一致。 */
 const NOTE_MAX = 500;
 
-/**
- * 从清单打开时概要下面多的一块：这个人在这份清单里的阶段和清单备注。谁最近改的只在气泡里。
- */
 export function ListScene({
 	listId,
 	member,
@@ -35,7 +32,6 @@ export function ListScene({
 }: {
 	listId: string;
 	member: Membership;
-	/** 能改这份清单的成员：进行中的清单的创建人、管理员和非只读的协作者。 */
 	canEdit: boolean;
 	person: { personId: string; name: string };
 }) {
@@ -91,10 +87,6 @@ export function ListScene({
 	);
 }
 
-/**
- * 寻访清单页签：这个人在哪些清单里，以及关联的搜索找到了他、他还不在里面的清单。从清单打开时
- * 那一份已经在概要下面，这里只列别的。加入别的清单用页头的「加入清单」。
- */
 export function PersonLists({
 	person,
 	data,
@@ -103,7 +95,6 @@ export function PersonLists({
 }: {
 	person: string;
 	data: PersonListData;
-	/** 从搜索打开时那条搜索的每一轮：推荐来自这条搜索时不给「去搜索里确认」。 */
 	currentTurnIds?: readonly string[];
 	currentListId?: string;
 }) {

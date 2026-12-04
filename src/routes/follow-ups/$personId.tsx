@@ -14,7 +14,6 @@ import { localDate } from "#/lib/format";
 import { fetchPerson } from "#/server/functions";
 import { useLocalDay } from "../-lib/local-day";
 
-/** 在跟进队列上展开候选人档案，关闭后保留视图、筛选和分页；支持在当前页连续切换上下位。 */
 export const Route = createFileRoute("/follow-ups/$personId")({
 	loader: async ({ params }) => {
 		const data = await fetchPerson({ data: { personId: params.personId } });

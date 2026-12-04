@@ -31,16 +31,6 @@ const VIEWS: { label: string; key: View }[] = [
 	{ label: "不是能力", key: "excluded" },
 ];
 
-/**
- * 标签页的内容：找词，和标签那张表。`selected` 是右侧开着详情的词；`pending` 是换词
- * 或翻页后新的一页还没取回，已加载的表保持原样。
- *
- * 细分不在表里数项数，点开一个词看它下面有哪几项。
- *
- * `rejudge` 只有管理员有，有它才画复查用的部分：切到判成不是能力的那张表（`excluded`，
- * 这些词没有归属和其他写法，那两列不画）、词旁的等待判定，以及没在找词时把眼前
- * 这一整张表退回重新判定。
- */
 export function TermTable({
 	table,
 	q,
@@ -109,7 +99,6 @@ export function TermTable({
 			</div>
 			<ListSurface busy={pending}>
 				{empty ? (
-					// 没匹配上时标题已经说完了，下一步是清掉这个词；词表是空的才说它从哪来
 					<Empty
 						action={
 							q ? (
@@ -141,7 +130,6 @@ export function TermTable({
 						}
 					/>
 				) : (
-					/* 一行是一个词，表脚数「项」；人数在每一行里 */
 					<Table
 						inert={pending}
 						footer={
@@ -189,7 +177,7 @@ export function TermTable({
 										key={e.canonical}
 										onActivate={() => void navigate(detail)}
 									>
-										{/* 整行已在 Tab 序里；词是给中键、右键用的真链接，不另占 Tab 位 */}
+										{/* 整行已可键盘聚焦；此处链接仅支持中键/右键打开，不重复占 Tab 焦点 */}
 										<TableCell cellSlot="title" className="whitespace-nowrap">
 											<TextLink render={<Link {...detail} />} tabIndex={-1}>
 												{e.canonical}

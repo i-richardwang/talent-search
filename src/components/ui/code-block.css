@@ -21,7 +21,7 @@
 	opacity: 0;
 }
 
-/* 两个类名压过 Tag 自己的底色与字族 */
+/* 双类名提升特异性，覆盖 Tag 默认背景与字体。 */
 .ui-code-block-language.ui-code-block-language {
 	position: absolute;
 	z-index: var(--z-index-raise);
@@ -71,7 +71,6 @@
 	opacity: 1;
 }
 
-/* 没有悬停的设备上等不到指针进来，常显 */
 @media (hover: none) {
 	.ui-code-block .ui-code-block-actions,
 	.ui-code-block .ui-code-block-language.ui-code-block-language {
@@ -79,7 +78,6 @@
 	}
 }
 
-/* 压在代码上：把底下的字糊掉，不和图标抢。 */
 .ui-code-block-copy {
 	backdrop-filter: saturate(150%) blur(10px);
 }

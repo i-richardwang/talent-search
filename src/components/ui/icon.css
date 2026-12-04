@@ -25,7 +25,6 @@
 	animation: var(--animate-spin);
 }
 
-/* 按钮里的等待圈。 */
 .ui-spinner {
 	display: inline-block;
 	width: 12px;

@@ -12,14 +12,12 @@ import {
 import { Icon } from "#/components/ui/icon";
 import { cn } from "#/lib/utils";
 
-/* 筛选钮：名单上方那一排里的一维，点开是这一维的下拉菜单。 */
 export function FilterButton({
 	active = false,
 	children,
 	className,
 	...props
 }: ComponentProps<"button"> & {
-	/** 这一维选了东西。 */
 	active?: boolean;
 }) {
 	return (
@@ -35,10 +33,9 @@ export function FilterButton({
 	);
 }
 
-/** 浮层触发器按它认出这是原生 `<button>`（见 `native-button.ts`）。 */
+// 供 native-button.ts 识别为原生 <button> 触发器。
 FilterButton.displayName = "FilterButton";
 
-/** 一维里的一项。人数不写在项后面，筛完有多少人看名单表头。 */
 export interface FilterOption<T extends string = string> {
 	value: T;
 	label: string;
@@ -46,25 +43,22 @@ export interface FilterOption<T extends string = string> {
 }
 
 export type FilterSelectProps<T extends string = string> = {
-	/** 这一维的名字。没选时钮上只写它，选了写「名字：取值」。 */
 	label: string;
 	options: readonly FilterOption<T>[];
 } & (
 	| {
-			/** 单选：第一项是「不限」那一项，选它就是没选。 */
+			/** 单选模式下约定 options[0] 为默认“不限”项，选中时按钮不高亮。 */
 			multiple?: false;
 			value: T;
 			onChange: (value: T) => void;
 	  }
 	| {
-			/** 多选：勾了东西时菜单末尾多一项「清除」。 */
 			multiple: true;
 			value: readonly T[];
 			onChange: (value: T[]) => void;
 	  }
 );
 
-/** 菜单里的项：单选选完就收起，多选可以接着勾。 */
 export function filterSelectItems<T extends string>(
 	props: FilterSelectProps<T>,
 ): DropdownItem[] {
@@ -113,7 +107,6 @@ function pickedText<T extends string>(props: FilterSelectProps<T>) {
 	return `${props.value.length} 项`;
 }
 
-/** 一维筛选：筛选钮加它的下拉菜单，单选或多选。 */
 export function FilterSelect<T extends string>(props: FilterSelectProps<T>) {
 	const picked = pickedText(props);
 	return (

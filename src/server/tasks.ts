@@ -1,15 +1,12 @@
-/**
- * 语料任务的运行记录、日志与状态。
- *
- * 写者由 corpus/session.ts 串行化；运行记录发布前，在拿到锁的那个连接上登记运行身份。
- * 状态读取保护当前记录并确认锁在谁手里，完成记录先于释放锁。
- * 输出批量写入 task_run，任务失败写入 error；日志写入失败只报告到服务端。
- */
-
 import "@tanstack/react-start/server-only";
 import { eq, ne, sql } from "drizzle-orm";
 import type { SyncPart } from "#/corpus/contract";
-import { type DeriveProgress, derive, progress } from "#/corpus/derive";
+import {
+	type DeriveProgress,
+	type DeriveRefresh,
+	derive,
+	progress,
+} from "#/corpus/derive";
 import type { Judge } from "#/corpus/judgment";
 import type { Report } from "#/corpus/report";
 import { review } from "#/corpus/review";
@@ -34,37 +31,32 @@ import {
 } from "#/lib/task";
 import { configured, reviewJudge } from "./review";
 
-/** 攒多久写一次日志。够短，页面上看着是在动的；够长，上千行不变成上千次往返。 */
 const FLUSH_MS = 400;
 
-/** 一行记录里最多展开几层来由。有环的错误链也就到此为止。 */
+/** 展开 error.cause 链的最大深度，防止循环引用。 */
 const CAUSE_DEPTH = 5;
 
-/**
- * 一轮解析最多跑多久。到点就放锁退出，下一轮接着：同步在排队的话能插进来，
- * 一轮的记录也不至于长到没法看。
- */
+/** 单轮解析最长运行时长；超时主动释放写者锁，避免阻塞排队的同步任务。 */
 const DERIVE_BUDGET_MS = 10 * 60_000;
 
-/** 任务：拿着写者连接干活，过程交给 `report`。 */
 type TaskWork = (
 	session: CorpusSession,
 	report: Report,
 	input: {
 		source: SourceConfig | null;
 		rejudge: Rejudge | null;
+		refresh?: DeriveRefresh;
 		part: SyncPart;
 		runId: number;
 	},
 ) => Promise<void>;
 
-/** 各自的道理在 `src/corpus/` 下的同名模块里。 */
 const WORK: Record<TaskKind, TaskWork> = {
 	sync: (session, report, { source, part }) => {
 		if (!source) throw new Error("同步任务缺少数据源配置");
 		return sync(session, source, report, part);
 	},
-	derive: async (session, report, { runId }) => {
+	derive: async (session, report, { runId, refresh }) => {
 		await derive(
 			session,
 			report,
@@ -75,6 +67,7 @@ const WORK: Record<TaskKind, TaskWork> = {
 					[runId, segments],
 				);
 			},
+			refresh,
 		);
 	},
 	review: async (session, report, { rejudge }) => {
@@ -86,81 +79,40 @@ const WORK: Record<TaskKind, TaskWork> = {
 	},
 };
 
-/**
- * 「中断」由未完成记录和写者身份判定：当前写者不属于这次运行。
- */
 export type TaskOutcome = "running" | "interrupted" | "failed" | "done";
 
-/**
- * 一次运行在页面上的样子。
- *
- * 时刻和用时**在库里算好**：服务端直出和浏览器水合各算一次的话，服务端的时区和浏览器
- * 不同就会渲染出两个不一样的字符串，而 React 只会在控制台打一条警告。
- */
+/** 时刻与耗时在数据库侧统一计算，避免服务端与客户端时区或时钟差异引发 React 水合不一致。 */
 export type TaskRunView = {
 	id: number;
 	trigger: TaskTrigger | null;
 	requestedBy: string | null;
 	processed: number | null;
 	kind: TaskKind;
-	/** 同步读的是哪个适配器；其余两种是空串 */
 	source: string;
-	/** 开始时刻，`YYYY-MM-DD HH:MM` */
 	startedAt: string;
-	/** 开始到现在过了多少秒，按库的时钟算 */
 	ageSeconds: number;
-	/** 用时秒数；还在跑和中断的那一行没有用时 */
 	seconds: number | null;
 	error: string | null;
 	outcome: TaskOutcome;
 };
 
-/**
- * 一种任务在任务台上的一栏：它跑过的记录里的一页，最新的一次在最前面。
- *
- * 给的是一页，连同这一栏一共几页、一共跑过几次：跑过几百次的一栏也要能一直往前
- * 翻到头（`/data` 同一条规矩）。
- *
- * 不带日志。一轮整理能输出上千行，而任务台正在跑的时候每两秒重新载入一次——
- * 日志按需单取（`taskLog`），页面上也只在打开某一次的日志时才用得到。
- */
 export type TaskLane = {
 	kind: TaskKind;
-	/**
-	 * 这一栏最近的那一次，不随翻到第几页变。
-	 *
-	 * 卡片正面说的是「这一栏此刻怎么样」，那永远是最近这一次；翻到第三页的时候
-	 * 拿那一页的第一行来说，卡片就会报一个几天前的结果当现状。
-	 */
 	latest: TaskRunView | null;
-	/** 页码由 `pageAt` 定夺，越界收回最后一页 */
 	runs: TablePage<TaskRunView>;
-	/** 解析卡片显示当前进度和生效的排班设置。 */
 	derivation?: { progress: DeriveProgress; automatic: boolean };
 };
 
-/** 每一栏要看第几页。没说的那一栏是第一页。 */
 export type TaskPages = Partial<Record<TaskKind, number>>;
 
-/** 任务台一次载入要的全部。 */
 type TasksState = {
 	lanes: TaskLane[];
-	/**
-	 * 此刻有没有人在跑（按运行记录的身份核对锁的持有者）。页面照它决定轮询快慢，以及
-	 * 「立即运行」能不能按——跑着的时候按下去只会被回绝。
-	 */
 	running: boolean;
-	/**
-	 * 整理此刻谁在判（`src/corpus/vocabulary.ts`）。任务台要它是因为 `off` 的时候
-	 * 后台那一轮直接返回（`jobs.ts`），「现在跑一次」按下去什么都不会发生——
-	 * 按钮得先知道这件事，才不至于画成一个按了没反应的按钮。
-	 */
 	judge: Judge;
 };
 
 type StoredRun = Omit<TaskRunView, "outcome">;
 
-/** 未完成的运行，只有拿到锁的那个连接明确登记了它的身份，才算正在运行。 */
 function outcome(run: StoredRun, live: boolean): TaskOutcome {
 	if (run.seconds !== null) return run.error ? "failed" : "done";
 	return live ? "running" : "interrupted";
@@ -231,11 +183,11 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 		automaticDeriveEnabled(),
 	]);
 	return db.transaction(async (store) => {
-		// 锁住当前运行行，再读拿到锁的那个连接；收尾在这次观察完成后才能更新行、释放锁。
+		// 先对最新运行行加 FOR SHARE 锁再查持锁连接，防止收尾事务在观测期间更新状态并释放写者锁
 		const heads = await readTaskHeads(store);
 		const owners = await corpusSessionOwners(store);
 		const active = owners.length > 0;
-		/** 逐个字段写出来，行上别的列不跟着发到页面。 */
+		// 显式投影字段，避免将 log 等额外列透传给前端
 		const seen = (row: StoredRun): TaskRunView => ({
 			error: row.error,
 			id: row.id,
@@ -307,16 +259,11 @@ export async function taskLog(runId: number) {
 	return rows[0] ?? null;
 }
 
-/** 当前标准下的解析进度。后台任务用它决定这一轮有没有活，任务台用它画进度。 */
 export async function deriveProgress(): Promise<DeriveProgress> {
 	return withReadSnapshot("all", progress);
 }
 
-/**
- * 任务进程保留完整输出，定时写入快照；完成时和运行结果一起保存。
- *
- * 同一时刻只写一份快照，后来的不能被先前的覆盖。进度写入失败不会丢掉内存里的输出。
- */
+/** 串行化日志落库，防止旧快照覆盖新进度；单次失败不影响内存缓冲。 */
 function logger(runId: number) {
 	const log: string[] = [];
 	let writing: Promise<void> = Promise.resolve();
@@ -356,12 +303,6 @@ function logger(runId: number) {
 	};
 }
 
-/**
- * 一条错误连同它的来由，外层在前。
- *
- * 只取最外层那一句会把发生的事丢掉：加载数据源失败时，外层说的是「读取数据源
- * company-adapter 失败」，而 `cause` 里的才是具体的模块加载错误。
- */
 function causeChain(error: unknown): string[] {
 	const lines: string[] = [];
 	let current = error;
@@ -385,14 +326,12 @@ async function queuedDeriveNeeded(
 		await client.query("lock table derive_schedule in share mode");
 		if (!(await automaticDeriveEnabled(client))) return false;
 	}
-	const { done, total, staging } = await progress(client);
-	return done !== total || staging;
+	const { done, total } = await progress(client);
+	return done !== total;
 }
 
-/** 一次跑完的任务。`failure` 是那一行上的失败原因，成功是 null。 */
 type TaskResult = { runId: number; failure: string | null };
 
-/** 在同一事务中检查是否应启动、登记持锁者并发布运行记录。 */
 async function registerRun(
 	client: CorpusClient,
 	kind: TaskKind,
@@ -417,7 +356,7 @@ async function registerRun(
 		const row = rows[0];
 		if (!row) throw new Error("没能写入这次任务的记录");
 		const runId = row.id;
-		// 运行行发布前，拿到锁的那个连接先登记自己的运行身份。
+		// 提交前先登记 application_name，避免观测方看到已提交运行行却查不到持锁会话而误判为 interrupted
 		await client.query("select set_config('application_name', $1, false)", [
 			taskSessionName(runId),
 		]);
@@ -429,15 +368,6 @@ async function registerRun(
 	}
 }
 
-/**
- * 跑一次任务，跑完才返回。已经有写者在跑时：`wait` 为 false 返回 `null`，
- * 为 true 排队等。
- *
- * 任务执行失败写入运行记录并返回 failure；取得会话或创建运行记录失败时抛出错误。
- * 任务执行后记录失败的错误写入服务端日志。
- * 过程同时回显到 `echo`（命令行给标准输出，后台任务不给）。`rejudge` 只有整理用：
- * 这一轮把这个范围里的词退回重新判定。
- */
 export async function runTask<K extends TaskKind>(
 	kind: K,
 	options: TaskOrigin & {
@@ -445,6 +375,7 @@ export async function runTask<K extends TaskKind>(
 		part?: K extends "sync" ? SyncPart : never;
 		echo?: Report;
 		rejudge?: K extends "review" ? Rejudge | null : never;
+		refresh?: K extends "derive" ? DeriveRefresh : never;
 	},
 ): Promise<TaskResult | null> {
 	const session = await acquireCorpusSession(options.wait ?? false, kind);
@@ -470,6 +401,7 @@ export async function runTask<K extends TaskKind>(
 			try {
 				await WORK[kind](session, say, {
 					rejudge: options.rejudge ?? null,
+					refresh: options.refresh,
 					part: options.part ?? "all",
 					runId,
 					source,
@@ -477,7 +409,6 @@ export async function runTask<K extends TaskKind>(
 			} catch (error) {
 				const chain = causeChain(error);
 				failure = chain[0] ?? String(error);
-				// 来由逐层进日志：一句话装不下的诊断，本来就该是多行
 				for (const [depth, line] of chain.entries())
 					say(depth === 0 ? `✖ ${line}` : `  ${"  ".repeat(depth)}↳ ${line}`);
 			}

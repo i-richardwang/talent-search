@@ -6,7 +6,6 @@ import { Input } from "#/components/ui/input";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 等一会儿再结束，让提交按钮的加载态看得见。 */
 const wait = () => new Promise<void>((done) => setTimeout(done, 900));
 
 function ExportFields() {

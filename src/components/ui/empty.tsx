@@ -4,11 +4,6 @@ import { Block } from "./block";
 import { Flexbox } from "./flex";
 import { Icon, type IconProps } from "./icon";
 
-/*
- * 空态：居中的一列。`middle`（缺省）放在一块面里（表格、抽屉、弹层），`large` 占满一整栏
- * （名单那一栏为空、页面找不到）。没给 `icon` 时放默认图。
- */
-
 interface EmptyProps {
 	action?: ReactNode;
 	description?: ReactNode;
@@ -17,7 +12,6 @@ interface EmptyProps {
 	title?: ReactNode;
 }
 
-/** 默认图：地上一块空卡片，卡片里三道占位条。 */
 function EmptyImage() {
 	return (
 		<svg

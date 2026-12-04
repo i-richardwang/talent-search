@@ -31,22 +31,10 @@ import {
 import { PersonPane } from "./detail";
 import { LayoutSwitch, Shell } from "./home";
 
-/*
- * 搜索结果页：产品的 `WorkspaceLayout` 配上样例数据。数据是样例里这次找人任务的
- * 最后一轮。名单上方是条件那一排和筛选；筛选和名单一样读写内存 router 地址上的视图，
- * 但名单不重新检索。
- */
-
-/**
- * 页底切换的几种样子：前两种换右栏，后三种是名单还不完整的时候——候选人较多、
- * HR 直接改了条件 AI 正在补人、补人没成。
- */
 type Scene = "thread" | "detail" | "incomplete" | "completing" | "notCompleted";
 
-/** 名单那一侧的状态；右栏放什么由地址决定。 */
 type ListScene = Exclude<Scene, "detail">;
 
-/** 没有导航在进行。 */
 const STILL = { growing: false, refreshing: false, replacing: false };
 
 function Workspace({ scene }: { scene: ListScene }) {
@@ -61,7 +49,6 @@ function Workspace({ scene }: { scene: ListScene }) {
 	const outcome = scene === "incomplete" ? INCOMPLETE_OUTCOME : OUTCOME;
 	const completing = scene === "completing";
 	const notCompleted = scene === "notCompleted";
-	// 补人是最后一轮自己的处理：线程那一轮底下画过程，没补成时给重试
 	const latest = completing || notCompleted ? COMPLETING_TURN : LATEST_TURN;
 	const progress = completing
 		? { trace: COMPLETING_TRACE, startedAt: latest.startedAt }
@@ -194,10 +181,6 @@ function Workspace({ scene }: { scene: ListScene }) {
 	);
 }
 
-/**
- * 页底切换：右栏显示对话线程还是第一位候选人的详情（点名单上的人也会换过去），
- * 以及名单还不完整的三种时候。后三种的右栏是线程。
- */
 function SceneSwitch({
 	onChange,
 	scene,

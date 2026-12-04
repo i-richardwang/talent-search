@@ -1,7 +1,3 @@
-/**
- * 手敲查询的一行语法。它只是命令行、验收用例和测试夹具的输入便利，产品里
- * 没有任何一处读写这行字，所以这里只测记号怎么读——校验归 `condition.test.ts`。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { Condition, Mode } from "#/search/condition";
@@ -41,7 +37,6 @@ describe("一行查询语法", () => {
 				},
 			],
 		);
-		// 只有键没有词的主张：「待过字节」「在推荐平台部」
 		assert.deepEqual(parseQuery("+company:字节/腾讯,department:推荐平台部"), [
 			{ about: "experience", mode: "boost", company: ["字节", "腾讯"] },
 			{ about: "experience", mode: "must", department: ["推荐平台部"] },
@@ -70,7 +65,6 @@ describe("一行查询语法", () => {
 			exp("must", "大模型或推荐系统"),
 		]);
 		assert.deepEqual(parseQuery("C++/Java"), [exp("must", "C++", "Java")]);
-		// 没有键的几段字连成一个词，英文词组不会被空格切成两个
 		assert.deepEqual(parseQuery("machine learning kind:external"), [
 			{ ...exp("must", "machine learning"), kind: "external" },
 		]);

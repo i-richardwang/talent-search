@@ -2,7 +2,7 @@ import { localDate } from "#/lib/format";
 import { type PersonRole, roleOf, STATUS_FIELD } from "#/lib/person-status";
 import type { MemberStage } from "#/lib/sourcing-list";
 import { RESULT_MAX } from "#/search/weights";
-/** 跨多组筛选勾选时，一次操作允许的人员数。 */
+
 export const EXPORT_MAX = RESULT_MAX * 10;
 export const EXPORT_LIMIT_HINT = `单次最多导出 ${EXPORT_MAX} 人，请缩小筛选范围`;
 
@@ -26,11 +26,6 @@ type Column = {
 	cell: (row: ExportRow) => string | number | null;
 };
 
-/**
- * 名单导出的列：列名和每一格的取法只在这里写一次，导出对话框列出的就是这些名字。
- * 「部门 / 岗位 / 职级 / 最近公司」按人才类型取（`roleOf`）；外部候选人的意向与日期、
- * 阶段、跟进人和清单备注，要导出的人里有这一项时才有这一列。
- */
 function columnsOf(rows: readonly ExportRow[]): Column[] {
 	const when = (on: boolean, ...columns: Column[]) => (on ? columns : []);
 	return [
@@ -79,7 +74,7 @@ export async function downloadRoster(
 	download(exportName(prefix), await exportWorkbook(rows, names, evidence));
 }
 
-/** XLSX 显式保留文本类型；工号、原文和条件都不参与公式或数字推断。 */
+/** 导出为 XLSX 并显式保留文本类型，避免工号前导零丢失或公式注入。 */
 export async function exportWorkbook(
 	picks: ExportRow[],
 	names: string[],

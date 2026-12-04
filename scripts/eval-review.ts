@@ -1,33 +1,16 @@
 /**
- * 整理质量验收：拿一个个用例里的短说法让判定方判，按判定生效后点一个词会带出谁来计分。
- * 词表让一个词带出两种人：同一项的其他写法（搜索和筛选都带），以及它下面的细词（只在筛选栏
- * 点宽的那一项时带）。这里按筛选栏的口径判，它包含搜索带出的那部分。
+ * 词表整理质量验收（按筛选栏展开口径评估：同义写法与下级细分均计入召回）。
+ * 用法：
+ *   bun run eval:review [用例文件.json ...]    # 默认读取 evals/review/*.json，调用内置模型
+ *   bun run eval:review --export 文件.json     # 导出判定指南与题目给外部判定方
+ *   bun run eval:review --answers 答案.json    # 对外部判定方的 [{ name, judgments }] 打分
  *
- * 用法：bun run eval:review                        # 读 evals/review/*.json，自带模型作答
- *      bun run eval:review 文件.json
- *      bun run eval:review --export 用例.json      # 写出判定标准和各用例要判的词，给外部判定方
- *      bun run eval:review --answers 答案.json     # 给外部判定方的回答打分
- *
- * 一个用例里的每个词各判一次，参考词是这个用例里的其他词，和整理时一个词配几个参考词是
- * 同一种问法。外部判定方拿到的和判定接口给的一样：`guide` 是判定标准全文，每个用例
- * `{ name, words }`，`words` 的每项是 `{ word, people, near }`；回答是 `[{ name, judgments }]`，
- * `judgments` 的每项是 `{ word, why, kind, target }`，后三项和提交判定时的写法一样。
- *
- * 用例文件是一个 JSON 数组，每项是一批词和必须成立的结果：
+ * 用例格式（JSON 数组）：
  *   { "name": "数据分析",
- *     "words": [{ "word": "数据分析", "people": 40 }, { "word": "销售数据分析", "people": 6 }, …],
- *     "found": [["数据分析", "销售数据分析"]],      // 点前一个词，写了后一个词的人要出来
- *     "notFound": [["销售数据分析", "数据分析"]],   // 点前一个词，写了后一个词的人不能出来
- *     "excluded": ["策略会"] }                      // 必须判成不是能力的词
- *
- * 答案只写会改变带出结果的要求：说得通的几种判法都满足的不写，判定方选哪一种都算对。
- * 前一个词可以不在用例里（判定方会起的更宽的词）。违反 notFound 是混人：找的人看到不符合要求的人；
- * 违反 found 是漏人：词表本该带出的人没出来。`excluded` 里的词没判成不是能力是没删掉；
- * 别的词判成不是能力是误删。另查起出来的归属名是不是能力词的写法（超 8 字、
- * 带「能力」「相关」「工作」的都不是招聘的人会点的）。验收共用生产的 `conform`、`place` 与 `rename`，
- * 从这个用例建立词表再判断带不带出。用例里的每个词都必须作答；任何一项失败均返回非零退出码。
- *
- * 合成用例进仓库（sample.json）；真实的词是从库里取的，不进版本库。内置模型在独立语料库里使用整理 MCP 工具，各用例按相同的校验和生效规则计分。
+ *     "words": [{ "word": "数据分析", "people": 40 }, { "word": "销售数据分析", "people": 6 }],
+ *     "found": [["数据分析", "销售数据分析"]],    // 筛选前词须召回后词
+ *     "notFound": [["销售数据分析", "数据分析"]], // 筛选前词不得召回后词
+ *     "excluded": ["策略会"] }                   // 须排除的非能力词
  */
 
 import "@tanstack/react-start/server-only";
@@ -127,7 +110,6 @@ const cases = files.flatMap(loadCases);
 if (new Set(cases.map((c) => c.name)).size !== cases.length)
 	throw new Error("用例名重复：外部判定方的回答按用例名对应");
 
-/** 一个用例里要判的词：每个词的参考词是这个用例里的其他词。 */
 const questionsOf = (c: Case): Question[] =>
 	c.words.map((one) => ({
 		...one,
@@ -150,7 +132,6 @@ if (flags.export) {
 	process.exit(0);
 }
 
-/** 外部判定方的回答，按用例和词排回提问的顺序；没回答的词是 undefined，计为漏答。 */
 function answersFrom(file: string): (unknown | undefined)[][] {
 	const data: unknown = JSON.parse(readFileSync(file, "utf8"));
 	if (!Array.isArray(data))
@@ -176,13 +157,8 @@ function answersFromModel() {
 	);
 }
 
-/** 招聘的人不会点的归属名：太长，或者是「……能力」「……相关」这种概括。 */
 const UNCLICKABLE = /(能力|相关|工作|事务|方面|类$|等$)/;
 
-/**
- * 在筛选栏点 `query` 会不会带出写了 `word` 的人：同一个标准词的写法和它下面一层层的
- * 细词都带出来，往上不带。
- */
 function carries(table: Table, query: string, word: string): boolean {
 	const canonical = (w: string) => table.get(w)?.canonical ?? w;
 	const target = canonical(query);
@@ -212,7 +188,6 @@ const answers = flags.answers
 for (const [index, c] of cases.entries()) {
 	const problems: string[] = [];
 	const table: Table = new Map();
-	// 用例里一个词的人数当作写了这个写法的人，名字和整理时一样按它定
 	const writers = new Map(c.words.map((one) => [one.word, one.people]));
 	const unanswered: string[] = [];
 	for (const [at, question] of questionsOf(c).entries()) {

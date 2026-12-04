@@ -1,14 +1,3 @@
-/**
- * 读经历下的结论：一条判据下，一段经历算不算。判断在 `reading.ts`：照查询理解写的判据逐段读，
- * 把符合的挑出来。这里只负责把段写成给模型读的文字、把结论存下来。
- *
- * 结论属于产生它的那一次找人任务（一条链，`rootTurnId`），在任务里按「判据 × 段的内容」保存，
- * 第一个写入的算数：同一条判据换一个 `where`、下一轮原样沿用，确认过的段都不用再看；段的内容或
- * 解析结果变了就对不上，按没确认过算。别的任务里写了一样的判据也从头看：读错的结论不带到别的
- * 任务里。执行时怎么用这些结论见
- * `search/execute.ts` 的 `materializeHits`。
- */
-
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import { type DbExecutor, withCorpusSnapshot } from "#/db/snapshot";
@@ -32,13 +21,7 @@ type SegmentRow = {
 	skills: { text: string; engagement: string | null }[];
 };
 
-/**
- * 一段经历写成给模型读的文字：在哪家公司或哪个部门、序列、岗位、读出的技能（前面是投入）和
- * 简历原文。起止时间不给：离现在多久、做了多长由排序去管。
- *
- * 搜索捞得到的文字这里都给全（`corpus/route-texts.ts` 的四类说法：序列和岗位、岗位名、技能、
- * 整段原文），原文不截断：没交的段按不算存下，模型没看到的内容不能变成一条结论。
- */
+/** 故意不含起止时间（时效与时长由排序层处理）且不截断原文，避免模型因信息缺失持久化误判结论。 */
 function segmentText(row: SegmentRow): string {
 	const lines: string[] = [];
 	if (row.kind === "internal")
@@ -68,7 +51,6 @@ function segmentText(row: SegmentRow): string {
 	return lines.join("\n");
 }
 
-/** 这次找人任务看得到的这些段各自的文字和内容，按段的 id。 */
 export async function segmentTexts(
 	rootTurnId: string,
 	ids: readonly number[],
@@ -79,7 +61,6 @@ export async function segmentTexts(
 	);
 }
 
-/** 在检索的同一快照里读取指定经历，供读经历和离线验收复用。 */
 export async function readSegmentTexts(
 	store: DbExecutor,
 	ids: readonly number[],
@@ -101,13 +82,8 @@ export async function readSegmentTexts(
 	return out;
 }
 
-/** 一条判据下，一段内容的结论。 */
 type Verdict = { criterion: string; content: string; fits: boolean };
 
-/**
- * 存下这次找人任务的一批结论。同一条判据下同样内容的段已经有结论时不改。`store` 是写入用的
- * 连接或事务：生产中和这一步的进度在同一个事务里（`server/turn.ts`）。
- */
 export async function saveVerdicts(
 	rootTurnId: string,
 	verdicts: readonly Verdict[],
@@ -123,7 +99,6 @@ export async function saveVerdicts(
 		on conflict do nothing`);
 }
 
-/** 分数只补到已经存在的肯定结论上。textKey 标识模型实际读到的完整文字。 */
 type ScoreUpdate = {
 	criterion: string;
 	content: string;
@@ -131,7 +106,6 @@ type ScoreUpdate = {
 	score: number;
 };
 
-/** 同一任务内按判据和评分文字一起查找，返回已经有分数的输入。 */
 export async function savedScores<
 	T extends Pick<ScoreUpdate, "criterion" | "textKey">,
 >(store: DbExecutor, rootTurnId: string, input: readonly T[]) {

@@ -52,7 +52,6 @@ type State =
 	| "completing"
 	| "notCompleted";
 
-/** 线程在每种状态下的几样输入。 */
 const STATES: Record<
 	State,
 	{
@@ -119,7 +118,6 @@ const STATES: Record<
 
 const FAULTS = Object.keys(FAULT_COPY) as AttemptFault[];
 
-/** 一条线程放在一块描边的面里，内存 router 停在记录链的地址上，链接才渲染得出来。 */
 function Column({ children }: { children: ReactNode }) {
 	return (
 		<Routed url={`/s/${LATEST_TURN_ID}`}>
@@ -238,7 +236,6 @@ function Faults() {
 	);
 }
 
-/** 只是摆出来看的线程：能说话，不在等理解，动作都不做事。 */
 const IDLE = {
 	onAnswer: () => true,
 	onQuery: () => true,
@@ -366,7 +363,6 @@ function Usage() {
 	);
 }
 
-/** 搜索条件点开后的详情：一行收着的样子，和几种典型条件展开后的样子。 */
 function Conditions() {
 	return (
 		<ExampleGrid>
@@ -398,7 +394,6 @@ function Conditions() {
 	);
 }
 
-/** 对话线程：一次找人任务从第一句到最后一句，底下是补充需求的输入框。 */
 export function ThreadPage() {
 	return (
 		<DocPage

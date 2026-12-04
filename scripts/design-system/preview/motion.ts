@@ -1,18 +1,13 @@
 import { useEffect, useRef } from "react";
 import { listenToShell } from "../shared/protocol";
 
-/**
- * 接外壳工具条发来的打开、关闭、重播，开合页里的一个弹层（对话框或抽屉）。
- * 重播时关着就直接打开；开着就先关上，等出场放完再打开。出场放完以弹层的
- * `afterClose` 为准：把返回的回调交给它。
- */
+/** 监听外壳的动效控制指令；返回的回调须传给弹层的 `afterClose`，以便重播时等退场动画结束再重新打开。 */
 export function useMotionCommands(
 	open: boolean,
 	setOpen: (open: boolean) => void,
 ): () => void {
 	const current = useRef({ open, setOpen });
 	current.current = { open, setOpen };
-	/** 关上之后要不要重新打开：重播时置上，出场放完时消费。 */
 	const reopen = useRef(false);
 
 	useEffect(

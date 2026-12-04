@@ -10,28 +10,16 @@ import {
 } from "react";
 import { isNativeButtonElement } from "#/components/ui/native-button";
 
-/*
- * 浮层组件共用的部分。
- * - 弹出层把自己的定位器交给里面的浮层当 portal 容器，里面的提示渲染进弹出层自己的
- *   子树，和它一起叠放、一起卸载。
- * - 没有给容器时 portal 到 `<body>`。容器要显式给：不给的话 Base UI 会把浮层嵌进
- *   外层浮层的 portal。
- * - 弹层都在 `--z-index-popup` 这一档，不按打开先后另分配 z 值：portal 按打开先后接在
- *   `<body>` 末尾，后开的在文档里靠后，自然压住先开的。
- */
-
-/** 弹出层把自己的定位器放进来：`<FloatingLayerContext value={positioner}>`。 */
+/** 弹出层向下提供自身定位器作为子浮层的 portal 容器，使其随弹出层同层叠放与卸载。 */
 export const FloatingLayerContext = createContext<HTMLElement | null>(null);
 
-/** 没有指定容器时 portal 到的地方。浮层只在浏览器里打开，服务端没有 document。 */
+/** 显式指定默认 portal 容器为 document.body，避免 Base UI 自动嵌套进外层 portal；同属 --z-index-popup 的弹层按追加顺序自然层叠。 */
 export const defaultPortalContainer = (): HTMLElement | undefined =>
 	typeof document === "undefined" ? undefined : document.body;
 
-/** 最近一层弹出层的定位器；不在弹出层里是 null。 */
 export const useFloatingLayer = (): HTMLElement | null =>
 	use(FloatingLayerContext);
 
-/** 把几个 ref 合成一个，触发器同时交给调用处、子元素自己和 Base UI。 */
 function mergeRefs<T>(refs: (Ref<T> | undefined)[]) {
 	return (node: T | null) => {
 		const cleanups = refs.map((ref) => {
@@ -52,11 +40,7 @@ function mergeRefs<T>(refs: (Ref<T> | undefined)[]) {
 
 type TriggerChildProps = Record<string, unknown> & { ref?: Ref<never> };
 
-/**
- * 浮层触发器的 `render`：Base UI 给的属性与 ref 合进子元素。Base UI 给的
- * `type="button"` 只交给字面写的 `<button>`；子元素是组件（Button、ActionIcon）时不传，
- * 它们的 `type` 是外观，原生的 type 由组件自己定。Tooltip、Popover、DropdownMenu 共用。
- */
+/** 合并 Base UI 触发器属性与 ref；仅对原生 <button> 透传 Base UI 的 type="button"，避免覆盖自定义组件的 type 属性。 */
 export function triggerRender(children: ReactElement) {
 	const child = children as ReactElement<TriggerChildProps>;
 	return (props: object) => {
@@ -71,10 +55,6 @@ export function triggerRender(children: ReactElement) {
 	};
 }
 
-/**
- * 浮层相对触发器的方位：前半是在哪一侧，后半是沿那条边对齐到哪一头
- * （`bottomLeft` 在下方、左缘对齐）。只写一侧时居中。Tooltip、Popover 共用。
- */
 export type Placement =
 	| "top"
 	| "bottom"

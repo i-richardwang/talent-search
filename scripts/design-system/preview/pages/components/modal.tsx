@@ -37,7 +37,7 @@ const FOOTERS: { label: string; value: Footer }[] = [
 	{ label: "取消 / 确定", value: "default" },
 	{ label: "不要", value: "none" },
 ];
-/** 面板宽照 lobe-ui 的 `width`，缺省 520。 */
+
 type Width = "default" | "420" | "480" | "640";
 
 const WIDTHS: { label: string; value: Width }[] = [
@@ -52,7 +52,6 @@ const EXPORT_NOTE =
 
 const EXPORT_COLUMNS = Array.from({ length: 24 }, (_, i) => `导出列 ${i + 1}`);
 
-/** 试用：外壳工具条的打开、关闭、重播作用在这里的对话框上。 */
 function Playground() {
 	const read = useTokenNumber();
 	const [open, setOpen] = useState(false);

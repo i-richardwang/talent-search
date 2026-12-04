@@ -5,12 +5,6 @@ import { Play } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 手风琴：一组可各自开合的项，行为是 Base UI Accordion。展开哪几项用 `value` 受控或
- * `defaultValue` 自管，默认几项可以同时开着。开合的箭头跟在标题后面；面板与过渡和
- * Collapsible 共用一份（collapsible.css）。
- */
-
 type AccordionRootProps = Omit<
 	ComponentProps<typeof BaseAccordion.Root<string>>,
 	"className" | "render" | "onValueChange"
@@ -82,7 +76,6 @@ type AccordionPanelProps = Omit<
 	ComponentProps<typeof BaseAccordion.Panel>,
 	"className" | "render"
 > & {
-	/** 面板里那层内容的类名：内容的留白与字号在这一层上。 */
 	contentClassName?: string;
 };
 
@@ -104,7 +97,6 @@ interface AccordionProps extends Omit<AccordionRootProps, "children"> {
 	items: readonly { key: string; title: ReactNode; children?: ReactNode }[];
 }
 
-/** 按 `items` 一次画完一组项；要在行上套别的东西（比如右键菜单）时直接用各部分拼。 */
 export function Accordion({ items, ...rest }: AccordionProps) {
 	return (
 		<AccordionRoot {...rest}>

@@ -14,19 +14,6 @@ import { createPortal } from "react-dom";
 import { cn } from "#/lib/utils";
 import { defaultPortalContainer } from "./floating";
 
-/*
- * 看板，照 lobehub 任务看板：浅底无描边的列，卡片轻投影；列名 14px。列都直接画出来，
- * 宽处等分铺满，每列不窄于 240px，放不下时横向滚动。
- * 拖一张卡时它浮起来跟着指针走，原位留空；能放的列悬停描主色，不能放的列变淡。
- * 拖到看板左右边缘时看板跟着滚，Esc 取消。拖动只认鼠标和笔，手指在看板上照常滚动；
- * 键盘和触屏换列走卡片 `extra` 里的菜单。拿着焦点的卡换了一列，焦点跟着它过去，
- * 落在原来的位置（`extra` 里的按钮或卡片链接），不掉回页顶。
- * 列里不写人数：阶段分布不是要动手的数字。
- *
- * 卡片的内容放进 `KanbanCard`：里面一条 `KanbanCardLink` 的覆盖层铺满整张卡当点击面，
- * 卡上的动作放 `extra`，压在覆盖层上、靠右上角，不进链接。
- */
-
 export type KanbanColumnSpec<T, K extends string = string> = {
 	key: K;
 	label: string;
@@ -35,9 +22,7 @@ export type KanbanColumnSpec<T, K extends string = string> = {
 	emptyText: string;
 };
 
-/** 指针按下后移动多远才算开始拖，短于它是一次点击。 */
 const DRAG_THRESHOLD = 4;
-/** 离看板左右边缘多近开始自动滚，以及每帧最多滚多远。 */
 const EDGE = 48;
 const EDGE_SPEED = 16;
 
@@ -46,7 +31,6 @@ type Drag<T, K extends string> = {
 	item: T;
 	from: K;
 	width: number;
-	/** 指针相对卡片左上角的位置，浮起的卡片按它跟手。 */
 	dx: number;
 	dy: number;
 	x: number;
@@ -79,14 +63,12 @@ export function KanbanBoard<T, K extends string = string>({
 	const board = useRef<HTMLDivElement>(null);
 	const pointer = useRef({ x: 0, y: 0 });
 	const dragging = drag !== null;
-	/** 焦点在哪张卡里、在 `extra` 那一格（含从它打开的菜单）还是卡片链接上。 */
 	const held = useRef<{ id: string; extra: boolean } | null>(null);
-	/** 上一次画的时候每张卡在哪一列。 */
 	const placed = useRef(new Map<string, K>());
-	/** 最近一次是按键还是指针：焦点跟过去时只有按键才画焦点框，和菜单收起时还焦点一样。 */
+	// 记录最近一次交互来源，卡片跨列后仅键盘操作才显示焦点环。
 	const keyboard = useRef(false);
 
-	// 卡换了列就是换了一个元素，原来拿着焦点的那个没了，焦点落到 body 上：把它放回新的那张卡。
+	// 卡片跨列会重新挂载导致焦点掉回 body，此处将焦点恢复到目标列对应元素。
 	useLayoutEffect(() => {
 		const before = placed.current;
 		placed.current = new Map(
@@ -109,7 +91,6 @@ export function KanbanBoard<T, K extends string = string>({
 			?.focus({ focusVisible: keyboard.current });
 	});
 
-	// 拖到边缘时按帧滚看板，滚动之后指针下面换了列也跟着认。
 	useEffect(() => {
 		if (!dragging) return;
 		let frame = 0;
@@ -179,7 +160,7 @@ export function KanbanBoard<T, K extends string = string>({
 			setDrag(null);
 			setOverKey(null);
 			if (!active) return;
-			// 拖完松手时指针下的那一下点击不算：卡片里的链接不跟着打开。
+			// 拦截拖拽释放后的紧随 click 事件，避免误触卡片链接。
 			const swallow = (ev: MouseEvent) => {
 				ev.preventDefault();
 				ev.stopPropagation();
@@ -244,7 +225,7 @@ export function KanbanBoard<T, K extends string = string>({
 										data-dragging={drag?.id === id || undefined}
 										data-kanban-item={id}
 										key={id}
-										// 菜单弹在 portal 里，焦点、按键和指针事件照 React 的树冒到卡上：不在卡里的焦点算 extra 那一格
+										// Portal 内的菜单事件沿 React 树冒泡到卡片；DOM 不在卡片内的焦点归入 extra 区域。
 										onBlur={(event) => {
 											if (event.relatedTarget) held.current = null;
 										}}
@@ -310,7 +291,6 @@ export function KanbanCard({
 	);
 }
 
-/** 卡片的标题，也是整张卡的链接；`render` 传路由的 `<Link>`。 */
 export function KanbanCardLink({
 	className,
 	render,

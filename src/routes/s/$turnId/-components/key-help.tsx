@@ -5,7 +5,6 @@ import type { SearchMode } from "#/server/turn";
 
 type Key = { keys: string; title: string; desc: string };
 
-/** 「/」把光标放进改查询的地方：AI 搜索是右栏的输入框，关键词是「经历或技能」。 */
 const EDIT_KEY: Record<SearchMode, Key> = {
 	conversation: {
 		desc: "光标移到右栏的输入框",
@@ -19,7 +18,6 @@ const EDIT_KEY: Record<SearchMode, Key> = {
 	},
 };
 
-/** AI 问你要哪种理解时按数字选：只有 AI 搜索会问。 */
 const CHOOSE_KEY: Key = {
 	desc: "AI 问你要哪种理解时，按选项前的数字",
 	keys: "1",
@@ -38,10 +36,6 @@ const KEYS: Key[] = [
 	{ desc: "打开这张列表", keys: "?", title: "快捷键" },
 ];
 
-/**
- * 快捷键列表，按「?」打开；按键由 `-lib/keyboard-flow.ts` 处理。
- * `editable` 为假时这条链改不了查询（对话的链没配 AI 服务），不列「/」。
- */
 export function KeyHelp({
 	mode,
 	editable,

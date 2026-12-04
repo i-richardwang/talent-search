@@ -21,7 +21,6 @@ import { ResumeDrop } from "./resume-drop";
 
 export type PoolBoardData = Awaited<ReturnType<typeof loadPoolBoard>>;
 
-/** 人才池页面的全部读写动作，由路由接线，设计系统可传样例桩实现完整交互。 */
 export type PoolActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
 	recordTouch: (
@@ -49,10 +48,6 @@ export type PoolActions = {
 
 type Dialog = "upload" | "settings" | "new-pool";
 
-/**
- * 人才池这一页：左栏选池或「导入与确认」，右边是池里的人或上传过的简历。整页都能拖进
- * PDF 简历，传到正在看的池；看全部候选人时传到默认池，上传框里可以换。
- */
 export function PoolBoard({
 	board,
 	actions,
@@ -76,12 +71,11 @@ export function PoolBoard({
 	const uploadPool = view.pool ?? defaultUploadPool(board.pools);
 	const imports = view.tab === "imports";
 	function showImports() {
-		// 已经停在全部导入的第一页时地址不变，重取一次
+		// 已在全部导入第一页时 URL 不变、不会触发导航刷新，改为手动刷新。
 		if (imports && view.page === 1 && !view.q && !view.pendingOnly)
 			return void actions.refresh();
 		void navigate({ search: poolSearch({ tab: "imports" }) });
 	}
-	// 池里还没有人时上传在空态上，页头不放上传
 	const emptyPool =
 		board.list.tab === "members" &&
 		board.list.table.total === 0 &&

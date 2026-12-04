@@ -1,4 +1,4 @@
-/* 块的先后是层叠顺序：type 排在 shiny 后面，给了 type 的扫光文字静止色就是那一档。 */
+/* 依赖源码层叠顺序：type 规则位于 shiny 之后，使同时启用时保留对应语义静止色。 */
 
 @keyframes ui-text-shine {
 	0% {
@@ -27,7 +27,7 @@
 .ui-text-shiny {
 	--shiny-duration: 1.5s;
 
-	/* 亮光的峰值色。不能用 currentColor：下面把字色调暗了，亮光也会跟着变暗。 */
+	/* 扫光高光色；不能使用 currentColor，否则会被下方调暗后的 color 影响。 */
 	--shiny-color: var(--color-fg);
 
 	user-select: none;
@@ -43,10 +43,9 @@
 	animation: ui-text-shine var(--shiny-duration) linear infinite;
 
 	/*
-	 * 动 background-position 每一帧都重绘每个字。支持 mask-clip: text 时，把一层位移
-	 * 动画的亮光裁到字形上，动画留在合成层。遮罩也裁掉子元素，所以里面还有图标、
-	 * 小块的文字仍走 background-clip。`text` 只有带前缀的写法，且要写在 mask-image
-	 * 之后：Chrome 里写在前面不生效，亮光会盖住整块。
+	 * 支持 -webkit-mask-clip: text 时将扫光改为合成层位移动画，避免逐帧重绘；
+	 * 含子元素时回退至 background-clip 以防遮罩裁掉子元素。
+	 * -webkit-mask-clip: text 必须位于 mask-image 之后，否则 Chrome 下不生效。
 	 */
 	@supports (-webkit-mask-clip: text) {
 		&:not(:has(*)) {
@@ -126,7 +125,6 @@
 	font-family: var(--font-mono);
 }
 
-/* 截断要有块级的宽度可比，行内的 span 也按块排。 */
 .ui-text-ellipsis {
 	display: block;
 	overflow: hidden;

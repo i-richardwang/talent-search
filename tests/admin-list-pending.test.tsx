@@ -442,7 +442,6 @@ describe("PoolBoard 等待态渲染", () => {
 			2,
 		);
 		assert.match(importsHtml, /href="[^"]*\/pools\/imports\/i1"/);
-		// 看得到不止一个池时，每份简历写上传到了哪个池；只有一个池时不写
 		assert.deepEqual(
 			[
 				...importsHtml.matchAll(

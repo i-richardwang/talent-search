@@ -1,4 +1,3 @@
-/** 目录的完整取值与人数；临时 schema 中只写合成公司、行业和经历。 */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { seed, seedCompanies, setup } from "./fixture";

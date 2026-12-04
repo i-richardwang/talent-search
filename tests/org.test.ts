@@ -1,4 +1,3 @@
-/** 组织路径的规则：规范写法、包含关系、一个账号的几个组织和组织树。纯规则，不启动数据库。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { orgPathOf, orgsOf, orgTree, within } from "#/lib/org";

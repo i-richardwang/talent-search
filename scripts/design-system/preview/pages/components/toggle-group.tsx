@@ -28,7 +28,6 @@ function Playground() {
 	);
 }
 
-/** 名单页的页头只放得下图标：每项给 title，读屏和气泡都读它。 */
 function IconOnly() {
 	const [view, setView] = useState<"table" | "board">("table");
 	return (
@@ -46,7 +45,6 @@ function IconOnly() {
 	);
 }
 
-/** 标签页的列表与层级树。 */
 function TermsView() {
 	const [view, setView] = useState<"table" | "tree">("table");
 	return (

@@ -1,9 +1,3 @@
-/**
- * 外部判定接口负责鉴权和 HTTP 格式转换，队列规则归 corpus/judgment.ts。
- * 接口只保存队列那一行上的判定原话，词表由整理任务在拿到锁之后校验并写入。
- * 对外提供短说法、人数和判定标准；部署限流由网关承担。
- */
-
 import "@tanstack/react-start/server-only";
 import {
 	agentJudge,
@@ -21,21 +15,15 @@ import { pool } from "#/db";
 import { reviewConfigured as chatReviewConfigured } from "./chat";
 import { readBody } from "./request-body";
 
-/** 一次最多取几个词。要得更多就多取一次——一份响应大到要翻页就没人读得完。 */
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 20;
 
-/** 一份判定最大多少字节。判定方只回答一个词，超出这个数的不是判定。 */
 export const REVIEW_BODY_BYTES = 64 * 1024;
 
 function token(): string {
 	return process.env.REVIEW_TOKEN?.trim() ?? "";
 }
 
-/**
- * 整理的唯一模式开关。未显式选择时，有完整模型配置就用模型，否则关闭；拼错配置和
- * 显式选择一个不可用的模型都直接报错，避免任务看似运行却永远没有判定结果。
- */
 export function reviewJudge(): Judge {
 	const value = process.env.REVIEW_JUDGE?.trim();
 	if (!value) return chatReviewConfigured() ? "model" : "off";
@@ -50,10 +38,7 @@ export function reviewJudge(): Judge {
 	return value;
 }
 
-/**
- * 仅外部判定模式且已配置凭据时开放接口。
- * 路由据此区分接口不可用（404）与凭据错误（401）。
- */
+/** 要求 REVIEW_TOKEN 独立于 DERIVE_TOKEN，未开放时返回 404 以区别于 401。 */
 export function configured(): boolean {
 	const secret = token();
 	return (
@@ -76,17 +61,12 @@ export function rejectReview(request: Request) {
 		return Response.json({ error: "unauthorized" }, { status: 401 });
 }
 
-/** 一个待判的词在响应里的样子：它和人数，加上词表里最接近的几个参考词。 */
 type PendingView = Question & {
 	id: number;
 	guideIdentity: string;
 	collectedAt: string;
 };
 
-/**
- * 未判定的词按收集顺序返回，可被多个读者取走，接受首份提交。
- * `guide` 是判定标准，和自带模型读的是同一份。
- */
 export async function pending(
 	limit = DEFAULT_LIMIT,
 	skipped?: number[],
@@ -109,22 +89,17 @@ export async function pending(
 	};
 }
 
-/** 从 URL 上读 `limit`。缺失、非法时用默认值，超上限时取上限，不为一个数否掉整次请求。 */
 export function limitOf(url: string): number {
 	const raw = Number(new URL(url).searchParams.get("limit"));
 	if (!Number.isInteger(raw) || raw <= 0) return DEFAULT_LIMIT;
 	return Math.min(raw, MAX_LIMIT);
 }
 
-/** 提交的结果：`Submission` 加上两种形状不对。 */
 type Submitted =
 	| { ok: true; submission: Submission | "invalid" }
 	| { ok: false; why: string };
 
-/**
- * 校验请求大小、标准身份、判定方和判定是不是一个对象，原话原样保存。
- * 内容按当前标准在整理任务生效时校验。
- */
+/** HTTP 提交仅校验结构后入队，领域规则校验留待整理任务应用时执行。 */
 export async function submit(
 	request: Request,
 	schedule?: () => Promise<unknown>,

@@ -2,10 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "#/lib/utils";
 
-/**
- * 档名取预设边长，不给是 1em。数字是像素、`{ size }` 原样用（如 `"0.95em"`），这两种只在
- * 组件库里照 LobeHub 原版用，产品代码只写档名或不写（`tests/icon-size.test.ts`）。
- */
+/** 数字像素与 `{ size }` 仅限组件库内部使用，产品代码仅传预设档名或不传（见 `tests/icon-size.test.ts`）。 */
 type IconSize = "small" | "middle" | "large" | number | { size: string };
 
 export interface IconProps

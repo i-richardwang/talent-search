@@ -39,7 +39,6 @@ function Composer({
 }: {
 	size: Size;
 	loading?: boolean;
-	/** 动作栏左端放一个按钮，首页的搜索方式就是它。 */
 	action?: boolean;
 }) {
 	const [draft, setDraft] = useState("");

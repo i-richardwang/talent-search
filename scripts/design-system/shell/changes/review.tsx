@@ -4,7 +4,6 @@ import { changeCount, type Draft, emptyDraft } from "../../shared/tokens/draft";
 import { ChangesPanel } from "./panel";
 import { TokenChanges } from "./token-changes";
 
-/** 「修改记录」：当前的全部修改，可以全部还原或导出。 */
 export function ReviewChanges({
 	draft,
 	onEdit,

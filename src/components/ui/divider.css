@@ -28,7 +28,6 @@
 	margin: 16px 0;
 }
 
-/* 带内容的横线：根自己不画线，内容两侧的伪元素各画一段，内容放不下一行时先换行，不把线挤没。 */
 .ui-divider-with-text {
 	align-items: center;
 	border-block-start: 0;

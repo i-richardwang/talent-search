@@ -3,7 +3,6 @@ import { CopyButton } from "#/components/ui/copy-button";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 合成的工号，不是任何真人的。 */
 const EMP_ID = "E0012345";
 
 function Playground() {

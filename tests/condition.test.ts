@@ -1,8 +1,3 @@
-/**
- * 关键词链条件表的边界与不变量。这一层是纯函数：关键词框、RPC 入参、命令行敲的字都从
- * `conditionsOf` 这一个入口进来，所以「取值不改字」「几条、几个词」「人的条件
- * 没有排除」「一项都不剩的整条消失」在这里测一次，几条路一起算数。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { MAX_TERM_LEN } from "#/lib/term";
@@ -22,10 +17,6 @@ import { claim } from "./conditions";
 
 const exp = (...what: [string, ...string[]]): Condition => claim(what);
 
-/**
- * 取值只做边界工作，不改写字面：屏幕上写的那几个字和拿去匹配的那几个字
- * 必须是同一串。任何「剥掉句式」「切开连接词」都是一次看不见的查询变更。
- */
 describe("经历词的边界", () => {
 	test("字面原样保留，只去掉两头的空白", () => {
 		assert.equal(termOf("  安全运营 "), "安全运营");
@@ -56,8 +47,6 @@ describe("经历词的边界", () => {
 
 describe("不可信输入 → 条件", () => {
 	test("没给强度就是「必须」；给了认不出的也按必须算，不丢词", () => {
-		// 丢掉会静默放宽 AND 语义，而屏幕上看不出哪个条件被丢了。
-		// 当成必须最多是条件太严，那是看得见、点得掉的。
 		assert.deepEqual(
 			conditionsOf([
 				{ about: "experience", what: ["线下渠道运营"] },
@@ -215,7 +204,6 @@ describe("不可信输入 → 条件", () => {
 			conditionsOf([{ about: "person", field: "level", values: levels }]),
 			[{ about: "person", mode: "must", field: "level", values: levels }],
 		);
-		// 词表取值的上限是一维能同时选中几项，和 URL 上的筛选同一条
 		const tags = Array.from(
 			{ length: FILTER_LIST_MAX + 6 },
 			(_, i) => `档${i}`,
@@ -264,11 +252,6 @@ describe("不可信输入 → 条件", () => {
 	});
 });
 
-/**
- * 它和三档强度**正交**，这是它值得多一个字段而不是多一档强度的全部理由：
- * 停一条加分的主张再开回来，它必须还是加分的。做成第四档强度的话，那次退化
- * 会安静地发生，界面上没有任何提示。
- */
 describe("身份", () => {
 	test("身份不看停用：同一条条件停与不停是同一个 chip；强度变了是另一条", () => {
 		const boost: Condition = {

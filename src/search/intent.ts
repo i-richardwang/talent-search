@@ -1,7 +1,3 @@
-/**
- * 查询理解的领域校验：模型提交的一份查询 → 这一轮的条件和说明。形状由 `query.ts` 的
- * `draftsOf` 校验，`where` 合不合白名单、能不能跑在提交工具里试跑时查（`server/agent-tools.ts`）。
- */
 import { z } from "zod";
 import { MODES } from "./condition";
 import type { VocabKey } from "./dimensions";
@@ -17,111 +13,97 @@ import {
 import { boundedText } from "./text";
 import type { Matched } from "./trace";
 
-/**
- * 有限取值的几维在人才库里的取值和人数，预先写进提示词。哪几维见 `VOCAB_KEYS`。
- */
 export type Vocabulary = { [K in VocabKey]: readonly Matched[] };
 
 const conditionItem = z.object({
 	id: z.string().optional().meta({
-		description: "沿用当前表里的一条时照抄它的 id，改了内容也照抄；新写的不写",
+		description: "沿用或修改现有条件时原样保留其 id；新增条件省略此字段",
 	}),
 	label: z.string().meta({
-		description: "写给 HR 看的一句话：这条在找什么样的人或经历",
+		description: "面向 HR 展示的简洁条件摘要（不含内部术语或括号）",
 	}),
 	mode: z.enum(MODES).meta({
 		description:
-			"must=必须；boost=最好有；exclude=这个人不能有这样的经历，只用于 experience",
+			"must=必须满足；boost=加分偏好；exclude=排除（不能拥有任何此类经历，仅用于 experience）",
 	}),
 	from: z.enum(["experience", "person"]).meta({
 		description:
-			"experience=一段工作经历 e（写了 seek 时还有命中 h）；person=人 p",
+			"experience=单段工作经历 e（带 seek 时可引用命中 h）；person=人员档案 p",
 	}),
 	seek: z
 		.object({
 			criterion: z.string().meta({
 				description:
-					"两三句话：什么样的经历算要找的，什么不算。之后你照它从候选人的经历里挑出符合的",
+					"2–3 句自包含的判定标准，明确符合与不符合边界，供后续逐段审查经历使用",
 			}),
 			patterns: z.array(z.string()).meta({
 				description:
-					"正则，不分大小写，在人才库全部说法上按字面把候选捞出来，任一条匹配就捞到；这件事按字面找不出来时给空数组，where 圈出的每一段都是候选",
+					"不区分大小写的召回正则列表（任一命中即召回候选段）；无法按字面召回时传空数组，此时 where 命中的全部经历均进入审查",
 			}),
 		})
 		.optional()
-		.meta({ description: "只用于 experience：这段经历做过什么" }),
+		.meta({ description: "仅用于 experience：界定目标工作内容与经历职责" }),
 	where: z.string().meta({
-		description: "SQL 布尔表达式；不限就写 true",
+		description: "合法 SQL 布尔表达式；无额外限定时填 true",
 	}),
 	params: z
 		.record(z.string(), z.union([z.string(), z.number()]))
 		.optional()
-		.meta({ description: "where 里 :name 的取值" }),
+		.meta({ description: "where 中 :name 占位符对应的绑定参数" }),
 	minMonths: z.int().optional().meta({
-		description: "只用于 experience 的必须与加分：满足这条的段累计至少多少个月",
+		description: "仅用于 experience 的 must/boost：合格经历累计至少满多少个月",
 	}),
 });
 
-/** 提交工具的回答形状。数量与长度上限在 `query.ts` 校验。 */
+/** 条数与长度上限在 query.ts 校验，不在此处截断。 */
 export const submissionSchema = z.object({
 	conditions: z.array(conditionItem).meta({
 		description:
-			"整份新的条件。一条之内说的是同一段经历（同一个 e），条件之间说的是同一个人",
+			"完整的目标条件列表。单条条件内约束同一段经历（同一个 e），不同条件之间约束同一人",
 	}),
 	note: z
 		.object({
-			says: z
-				.string()
-				.meta({ description: "对 HR 说的一句话，或者问的一个问题" }),
+			says: z.string().meta({
+				description: "面向 HR 的单句说明或澄清问题（不含人数与括号）",
+			}),
 			current: z.string().nullable().meta({
 				description:
-					"问了问题时，现在这份条件是按哪种理解找的，写成 HR 会回的话；没有问题写 null",
+					"存在 options 时必填：用 HR 口径说明当前条件采用的默认解释；无 options 时填 null",
 			}),
 			options: z
 				.array(
 					z.object({
 						label: z.string().meta({
-							description: "HR 可以选的另一种回答，写成 HR 会说的一句完整的话",
+							description:
+								"供 HR 点击切换的完整指令句（点击后将作为下一轮输入）",
 						}),
 						detail: z
 							.string()
-							.meta({ description: "一句说明选了名单会怎样变，不写人数" }),
+							.meta({ description: "简述选择该项后的筛选变化，不含人数" }),
 					}),
 				)
-				.meta({ description: "HR 可以选的别的回答；没有就空着" }),
+				.meta({ description: "可供 HR 切换的备选口径；无选项时传空数组" }),
 		})
 		.nullable()
 		.meta({
 			description:
-				"只说明搜不了的要求或需要 HR 选择的歧义；不复述条件、不解释人数或无人匹配，没有就写 null",
+				"仅用于提示无法表达的需求或需要 HR 裁决的语义歧义；不复述条件、不报告人数或零结果；无需说明时填 null",
 		}),
 });
 
-/** 模型提交的一份查询：符合 schema，还没经过 `understood` 校验。 */
 export type Submission = z.infer<typeof submissionSchema>;
 
-/** HR 可以选的另一种回答：选它就是把这句话说给 AI，接着这一轮往下找。 */
 type Choice = { label: string; detail?: string };
 
-/**
- * 一次理解给 HR 的一句话，只属于写出它的那条记录。名单已经按条件出来了，这句话只说名单上
- * 看不出的：哪些要求人才库里没有，一个词有几种理解、现在按的是哪种。问的是一个问题时带上
- * 可选的回答，`current` 是现在这份条件按的那一种。没有要说的时候不写入（`null`）。
- */
 export type TurnNotes = {
 	says: string;
 	choices: { current: string; others: Choice[] } | null;
 };
 
-/** 除了现在这一种，最多再给几种回答。再多 HR 就得读完一屏才能选。 */
 const OTHERS_MAX = 3;
 
 export type Understood = { query: Query; notes: TurnNotes | null };
 
-/**
- * 定下每条的 id：沿用的照抄的 id 只认 `known` 里有的；没写 id、但内容和已知的某一条
- * 一样的，用那一条的 id；别的发新 id。同一个 id 一份查询里只用一次。
- */
 function resolveIds(
 	drafts: readonly DraftCondition[],
 	known: readonly QueryCondition[],
@@ -143,12 +125,6 @@ function resolveIds(
 	});
 }
 
-/**
- * 模型输出 → 形状合规的条件与说明。提交工具核对条件是否完整、能否执行，决定整份是否可发布。
- *
- * 停用状态跟着条件走：模型写不出停用，提交的条件和上一轮同一个 id、内容也没变时，那一条的
- * 停用原样带过来；用户停掉的不会因为又说了一句话就复活。
- */
 export function understood(
 	raw: unknown,
 	base: readonly QueryCondition[],
@@ -167,10 +143,7 @@ export function understood(
 	return { query: { conditions }, notes: notesOf(value.note) };
 }
 
-/**
- * 模型写的说明 → 写入的说明。没写话的回答、重复的回答不用；没写现在按的是哪种理解时整组
- * 回答不用：HR 分不清不选会怎样。
- */
+/** 缺少 current 时丢弃整组选项，避免用户无法判断当前生效口径。 */
 function notesOf(raw: unknown): TurnNotes | null {
 	const note = (raw ?? {}) as Record<string, unknown>;
 	const says = boundedText(note.says);
@@ -193,13 +166,6 @@ function notesOf(raw: unknown): TurnNotes | null {
 	};
 }
 
-/**
- * 这次理解算不算作答了。不算的返回原因，调用方据此显式失败、可重试。
- *
- * - 模型给了条件，校验后**一条不剩**：它整体没按约定作答。让查询带着一份空条件走下去，
- *   界面会画成「这句话里没有能找人的条件」，也就是把一次故障画成了用户的问题。
- * - 条件空着，说明也空着：一句话要么能写成条件，要么说得出为什么写不了。
- */
 export function unanswered(raw: unknown, result: Understood): string | null {
 	const value = (raw ?? {}) as Record<string, unknown>;
 	const asked = Array.isArray(value.conditions) ? value.conditions.length : 0;

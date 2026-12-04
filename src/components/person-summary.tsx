@@ -21,7 +21,6 @@ import { toast } from "./ui/toast";
 
 type Person = PersonDetail["person"];
 
-/** 页头左边：名字和编号。员工的工号后面一枚复制钮，复制成功只换图标。 */
 export function PersonTitle({ person }: { person: Person }) {
 	return (
 		<span className="flex min-w-0 items-center gap-2">
@@ -40,10 +39,6 @@ export function PersonTitle({ person }: { person: Person }) {
 	);
 }
 
-/**
- * 概要：第一行是这个人现在在哪做什么（`roleLine`），
- * 下面是几条属性。员工写序列、入职和渠道；外部候选人写求职意向、跟进、联系方式和所在人才池。
- */
 export function PersonSummary({
 	person,
 	owner,
@@ -142,10 +137,6 @@ function CandidateFacts({
 	);
 }
 
-/**
- * 所在人才池：一个池一枚标签，点名字去那个池；能移出时标签带关闭钮，后面一个「+」加入人才池。
- * 池里的这个人是谁加进来的（或管理员）才能移出。
- */
 function PoolTags({
 	person,
 	sources,

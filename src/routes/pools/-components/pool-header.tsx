@@ -10,11 +10,6 @@ import { Button } from "#/components/ui/button";
 import type { DropdownItem } from "#/components/ui/dropdown-menu";
 import { PageHeader, PageHeaderMenu } from "#/routes/-components/page-header";
 
-/**
- * 人才池这一页的页头：标题是正在看的池或页签。动作是在这个池里搜人、池设置和上传简历，
- * 窄屏收进一个菜单，左边多一个打开人才池那一栏的按钮。在此池中搜人是发起一次新搜索，
- * 图标和导航的「新搜索」同一个，不和名单上方按名字找人的放大镜混。
- */
 export function PoolHeader({
 	title,
 	searchPool,
@@ -23,7 +18,6 @@ export function PoolHeader({
 	onOpenNav,
 }: {
 	title: string;
-	/** 正在看的池名，给了才有「在此池中搜人」。 */
 	searchPool?: string;
 	onSettings?: () => void;
 	onUpload?: () => void;

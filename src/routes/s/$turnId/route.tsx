@@ -42,7 +42,7 @@ import {
 	validateView,
 } from "./-lib/view-params";
 
-// 引用不变，键盘监听不会在结果回来之前反复重绑。
+// 保持稳定引用，避免结果返回前反复重绑键盘监听
 const NO_OUTCOME: SearchOutcome = {
 	order: "evidence",
 	claims: [],
@@ -75,7 +75,7 @@ function Workbench() {
 	const { thread, lists, result } = Route.useLoaderData();
 	const { turnId } = Route.useParams();
 	const { understanding } = useLoaderData({ from: "__root__" });
-	// loader 保证线程非空、正看着的这一轮在链上
+	// loader 保证 thread 非空且包含当前 turnId
 	const turn = thread.find((t) => t.id === turnId) as (typeof thread)[number];
 	const latest = thread[thread.length - 1] as (typeof thread)[number];
 	const earlier = latest.id !== turnId;
@@ -84,27 +84,22 @@ function Workbench() {
 	const navigate = useNavigate();
 	const { personId } = useParams({ strict: false });
 	const { commit, error: commitError } = useCommit();
-	// 动作没提交上去：名单没变，说一句、让人再点一次
 	useEffect(() => {
 		if (commitError) toast.error(commitError);
 	}, [commitError]);
 
 	const nav = useNavPhase();
-	// AI 的处理属于链上最后一轮，不属于正看着的这一轮：回头看早先的结果时，
-	// 最后一轮照样在处理，线程照样在追加步骤
+	// 后台处理始终针对链尾轮次，查看历史轮次时仍持续轮询最新进度
 	const {
 		working,
 		fault: attemptFault,
 		retry: retryAttempt,
 		progress,
 	} = useAttempt(latest);
-	// 没理解出来的只可能是最后一轮；名单停在等待或失败，只当看着的就是它
 	const pending = settledSpec === null;
-	// 看着的是最后一轮、条件已经有了：AI 要做的只剩补上新进范围的人
 	const completable = !pending && !earlier;
 
 	const { mode } = turn;
-	// 对话的链在没配查询理解时没有输入框，条件只能在 chip 上改
 	const editable = mode === "keyword" || understanding;
 	const wide = useIsWide();
 	const open = Boolean(personId);
@@ -121,13 +116,11 @@ function Workbench() {
 	const spec = settledSpec ?? EMPTY_SPEC;
 	const outcome = result ?? NO_OUTCOME;
 	const { results, total } = outcome;
-	// 名单上有人时，读到第一批经历才算在补人：改完没有新进范围的人时这一次转眼就结束，不提示。
-	// 名单是空的就一直算：没补完之前不能说没有这样的人
+	// 已有名单时仅在出现新步骤后才提示补人，避免无增量时闪现；空名单时始终提示，防止提前出现空态
 	const completing =
 		completable &&
 		working &&
 		((progress?.trace.length ?? 0) > 0 || results.length === 0);
-	// AI 没处理成：名单上没有人可看时说在名单那一列，有人时名单照常、说在名单上方
 	const failed =
 		!earlier && attemptFault
 			? { fault: attemptFault, onRetry: retryAttempt }
@@ -150,30 +143,24 @@ function Workbench() {
 	const reviseSpec = (next: SearchSpec) =>
 		commit({ kind: "spec", spec: next }, { from: turnId });
 
-	// 名单还没列全时接着往下找：条件不变再记一轮，AI 接着确认还没轮到的人。
-	// 没配查询理解时没有谁来确认，不给这一步
 	const continueSearch =
 		mode === "conversation" && understanding
 			? () => reviseSpec(spec)
 			: undefined;
 
-	/** 对话的条件在 chip 上改，改完是一份查询；关键词的条件在框里改。 */
 	const reviseTo = (conditions: QueryCondition[]) =>
 		reviseSpec({ query: { conditions } });
 	const reviseKeywords = (conditions: Condition[]) =>
 		reviseSpec({ conditions });
 
-	// 空态替 HR 说的一句话：和他在输入框里补充的一样，作用在正看着的这一轮上。
-	// 没配查询理解时没有谁听
 	const say =
 		mode === "conversation" && understanding
 			? (text: string) => commit({ kind: "sentence", text }, { from: turnId })
 			: undefined;
 
-	// AI 问的是最后一轮的条件，回答接在最后一轮后面，看着哪一轮都一样
+	// 回答始终挂载到链尾轮次（AI 提问所在轮），与当前浏览轮次无关
 	const answer = (text: string) =>
 		commit({ kind: "sentence", text }, { from: latest.id });
-	// 最后一轮 AI 问的那一问：按选项前的数字选。线程看不见时不接
 	const choices =
 		latest.spec && (wide || threadOpen) ? latest.notes?.choices : null;
 	const choose =
@@ -192,8 +179,6 @@ function Workbench() {
 		if (canMore) updateView(allPages(total));
 	};
 
-	// 对话的链才有线程；没配查询理解时线程只能看，不能补充需求。关键词的链没有线程，
-	// 右栏只在打开一个人的详情时出现，平时名单铺满
 	const conversation =
 		mode === "conversation" ? (
 			<Thread
@@ -296,7 +281,6 @@ function Workbench() {
 						earlier={earlier}
 						facets={outcome.facets}
 						incomplete={
-							// 空名单的原因在空态里说；还在补人时这句话还没定
 							results.length > 0 && !(completable && working)
 								? (outcome.incomplete ?? null)
 								: null

@@ -10,7 +10,6 @@ import type { PersonRole } from "#/lib/person-status";
 import type { MemberStage } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
 
-/** 名单一行上外部候选人的跟进字段，列名即 `PersonCard` 的字段名。我的跟进、人才池与寻访清单的名单都选这一份。 */
 export const FOLLOW_FIELDS = `p.owner_id as "ownerId",p.owner_name as "ownerName",p.owner_protected as "ownerProtected",
  p.touch_intent as "touchIntent",p.last_touched_at::text as "lastTouchedAt",p.next_follow_up_at::text as "nextFollowUpAt"`;
 
@@ -24,16 +23,13 @@ export type FollowFields = Pick<
 	| "nextFollowUpAt"
 >;
 
-/** 无显式负责人时的历史回退作者：只对未分配且有约定跟进日的外部候选人查最近一条联系的作者。 */
 export const FALLBACK_TOUCH_AUTHOR = `left join lateral(select t.author_id from person_touch t
  where t.person_id=p.person_id order by ${TOUCH_ORDER} limit 1) f on p.owner_id is null and p.next_follow_up_at is not null`;
 
-/** 首页待跟进与「我的跟进」共用的到期口径；`viewer` 与 `today` 是调用处的 SQL 表达式。 */
 export function dueFor(viewer: string, today: string) {
 	return `p.next_follow_up_at <= ${today} and coalesce(p.owner_id,f.author_id)=${viewer}`;
 }
 
-/** 外部候选人的跟进日期筛选（`due` / `week` / `unset`），供我的跟进、人才池与寻访清单共用。 */
 export function followDateFilter(param: string, today: string) {
 	return `(${param}::text is null
  or ${param}='due' and p.next_follow_up_at <= ${today}
@@ -41,20 +37,14 @@ export function followDateFilter(param: string, today: string) {
  or ${param}='unset' and p.talent_type='外部候选人' and p.next_follow_up_at is null)`;
 }
 
-/** 跟进人是本人，或者空着：到期的人里有本人最近联系过、没人认领的。 */
 export type FollowUpRow = PersonRole &
 	FollowFields & {
 		personId: string;
 		name: string;
 		latestNotes: string;
-		/** 此人所在的进行中寻访清单，只列当前账号看得到的。 */
 		lists: { id: string; name: string; stage: MemberStage }[];
 	};
 
-/**
- * 本人的跟进队列：「待跟进」与首页待跟进同一口径，「全部」是本人跟进的全部可见外部候选人。
- * 当前页的人、他们所在的进行中清单，和本人是否跟进着任何人，在同一快照里读出。
- */
 export function followUps(
 	user: string,
 	query: FollowUpFilters & { today?: string; page: number; q?: string },

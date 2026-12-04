@@ -19,13 +19,6 @@ import {
 import { LATEST_TURN_ID } from "../../samples/thread";
 import { Shell } from "./home";
 
-/*
- * 人的详情：搜索右栏（`src/routes/s/$turnId/-components/person.tsx` 的详情、换人途中、
- * 找不到）和完整档案（`src/routes/p/$personId.tsx`），数据用样例里的在职员工与外部候选人。
- * 搜索结果页那一页的右栏也用这里的 `PersonPane`。
- */
-
-/** 样例里一个人在搜索右栏里的详情；工号不在样例里就是找不到。 */
 export function PersonPane({ personId }: { personId: string }) {
 	const touches = useSampleTouches();
 	const data = samplePerson(personId, touches);
@@ -44,9 +37,6 @@ type State = "loaded" | "profile" | "pending" | "missing";
 
 const CANDIDATES = [...PEOPLE, SAMPLE_EXTERNAL_PERSON];
 
-/**
- * 在产品外壳里预览搜索右栏及完整档案，页头可切换预览状态。
- */
 export function DetailPage() {
 	const [personId, setPersonId] = useState(SAMPLE_EXTERNAL_PERSON.personId);
 	const [state, setState] = useState<State>("loaded");

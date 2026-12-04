@@ -89,7 +89,6 @@ import { TalentPoolPage } from "./product/talent-pool";
 import { ThreadPage } from "./product/thread";
 import { TimelinePage } from "./product/timeline";
 
-/** 预览页里每一页画什么。键是目录里的页，少一页或多一页都过不了类型检查。 */
 export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"foundations/colors": ColorsPage,
 	"foundations/typography": TypographyPage,

@@ -733,11 +733,11 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		);
 	});
 	assert.ok(zhou.timeline.every((s) => s.seqInferredL1 === "技术"));
-	const { version } = await withReadSnapshot("all", deriveStandard);
+	const { extract, align } = await withReadSnapshot("all", deriveStandard);
 	const { rows: underived } = await pool.query<{ n: number }>(
 		`select count(*)::int as n from experience
-		where person_id = $1 and derived_identity is distinct from $2`,
-		[zhouId, version],
+		where person_id = $1 and (extract_version is distinct from $2 or align_version is distinct from $3)`,
+		[zhouId, extract.version, align.version],
 	);
 	assert.equal(underived[0]?.n, 0);
 	assert.ok(

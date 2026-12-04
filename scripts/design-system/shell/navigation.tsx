@@ -5,16 +5,11 @@ import { cn } from "#/lib/utils";
 import { catalog } from "../shared/catalog";
 import { href, type Route } from "../shared/routes";
 
-/** 窄屏时收进抽屉的那一份目录。 */
 export const NAV_DRAWER_ID = "design-system-navigation-drawer";
 
 const LINK =
 	"flex min-w-0 items-center gap-2 rounded-md text-fg-secondary hover:bg-fill-tertiary focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 aria-[current=page]:bg-fill-secondary aria-[current=page]:font-semibold aria-[current=page]:text-fg [&>span:first-of-type]:min-w-0 [&>span:first-of-type]:flex-1 [&>span:first-of-type]:truncate [&>svg]:size-4 [&>svg]:shrink-0";
 
-/**
- * 左栏的目录：总览，然后每个模块一组。模块名链到模块页，右边的页数和箭头展开收起；
- * 进到哪个模块，哪个模块就展开。
- */
 export function Navigation({
 	onNavigate,
 	route,

@@ -19,7 +19,6 @@ import { IdentityChoice } from "./identity-choice";
 import { ProfileFields } from "./profile-fields";
 import { ReviewHeader } from "./review-header";
 
-/** 一份待确认的简历：左边原件，右边读出来的内容和它归谁，HR 核对后入池或放弃。 */
 export function ResumeReview({
 	candidates,
 	capturedOn,
@@ -38,10 +37,8 @@ export function ResumeReview({
 	filename: string;
 	initial: Resume | null;
 	initialTouch: Touch | null;
-	/** 为什么要人确认。 */
 	notice: string;
 	onDecision: (c: Decision) => Promise<void>;
-	/** 这份简历传到的人才池。 */
 	pool: string;
 	queue: readonly { id: string; filename: string }[];
 	taskId: string;
@@ -55,7 +52,7 @@ export function ResumeReview({
 	const [submitting, setSubmitting] = useState(false);
 	const { dirty, setDirty } = form;
 	const chosen = candidates.find((c) => c.personId === target);
-	// 相似的人那一块已经在问是不是同一个人，提示条只说别的原因
+	// 身份冲突原因已由 IdentityChoice 区块展示，顶部提示条仅展示其他复核原因。
 	const alert = notice === REVIEW_REASON.identity ? "" : notice;
 
 	const discard = useRef<Promise<boolean> | null>(null);

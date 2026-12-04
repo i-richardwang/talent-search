@@ -9,39 +9,20 @@ import {
 } from "lucide-react";
 import type { ComponentSizing, MotionScope } from "./tokens/registry";
 
-/*
- * 设计系统的目录：每一页的事实都写在这里，导航、总览、路由、页头、右栏、使用规则的
- * 源文件与「影响范围」都从这里读。页的身份是 `模块/页`（如 `components/button`），
- * 和地址 `#/components/button` 一致；预览页按它找这一页画什么（`preview/pages/index.ts`），
- * 那张表按目录定类型，目录里多一项或少一项都过不了类型检查。
- */
-
-/** 右栏完整列出的令牌组：`layout` 多一节版心与栏高，`type` 的文字一节列全部字阶。 */
 type TokenGroup = "layout" | "type";
 
 interface PageShape {
-	/** 模块里的页名，地址的最后一段。 */
 	slug: string;
 	title: string;
-	/** 页上演示的那个导出，在页头和右栏里跟在标题后面。 */
 	name?: string;
-	/** 这一页演示的源文件；使用规则、右栏的本页颜色与影响范围读它。 */
 	source?: readonly string[];
-	/** 没有源文件的页，右栏先列的颜色。 */
 	colors?: readonly string[];
-	/** 右栏调哪个组件的尺寸令牌。 */
 	sizing?: ComponentSizing;
-	/** 有进出场可放：预览框多一条放动画的工具条，右栏多一节动效。 */
 	motion?: MotionScope;
 	tokenGroups?: readonly TokenGroup[];
-	/** 右栏换成编辑选中的那一个颜色，预览里点色块选颜色。 */
 	colorPicker?: true;
 }
 
-/**
- * 模块的内容：`document` 是预览页里带页头的说明页，`screen` 是预览页里的一整屏产品界面，
- * `changes` 是外壳自己画的修改管理页。
- */
 type ModuleContent = "document" | "screen" | "changes";
 
 interface ModuleShape {
@@ -438,7 +419,6 @@ const CATALOG = [
 
 type Module = (typeof CATALOG)[number];
 
-/** 一个模块里各页的身份：`模块/页`。 */
 type PageIdsOf<M extends Module> = M extends {
 	id: infer ModuleId extends string;
 	pages: readonly (infer Page)[];
@@ -449,9 +429,7 @@ type PageIdsOf<M extends Module> = M extends {
 	: never;
 
 type PageId = PageIdsOf<Module>;
-/** 画在预览页里的页。 */
 export type PreviewPageId = PageIdsOf<Exclude<Module, { content: "changes" }>>;
-/** 外壳自己画的修改管理页。 */
 export type ChangesPageId = PageIdsOf<Extract<Module, { content: "changes" }>>;
 
 export interface CatalogModule extends Omit<ModuleShape, "pages"> {
@@ -482,14 +460,12 @@ const PAGES = new Map(
 export const pageById = (id: string): CatalogPage | undefined =>
 	PAGES.get(id as PageId);
 
-/** 目录里一定有的一页；没有说明目录与调用处不一致。 */
 export function requirePage(id: string): CatalogPage {
 	const page = pageById(id);
 	if (!page) throw new Error(`目录里没有 ${id}`);
 	return page;
 }
 
-/** 预览页画的全部页；外壳发来的页只接受这些。 */
 const PREVIEW_PAGE_IDS = catalog.flatMap((module) =>
 	module.content === "changes" ? [] : module.pages.map((page) => page.id),
 ) as PreviewPageId[];

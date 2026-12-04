@@ -1,7 +1,12 @@
 /** 在已恢复的旧库副本上运行。来源 schema 只读，目标为空且已由 db:push 建好。 */
+import "@tanstack/react-start/server-only";
+import { PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
+import { deriveStandard } from "#/corpus/derive-standard";
+import { phraseContentSql } from "#/corpus/phrases";
 import { corpusTransaction } from "#/corpus/session";
 import { pool } from "#/db";
+import { SEGMENT_CONTENT } from "#/search/verdict";
 import { upgradePersonQueries } from "./upgrade-person-queries";
 
 function ident(name: string) {
@@ -17,6 +22,9 @@ async function columns(client: PoolClient, schema: string, table: string) {
 	if (!rows.length) throw new Error(`缺少表 ${schema}.${table}`);
 	return rows;
 }
+
+const ARCHIVE_TEXT_IDENTITY =
+	"d2de53aae6808004a827648d37124e4e19b638b9d0173368695900827a1ab851";
 
 const commonBefore = [
 	"auth_user",
@@ -37,14 +45,6 @@ const commonBefore = [
 	"derive_schedule",
 	"search_turn",
 ];
-const commonAfter = [
-	"phrase",
-	"experience_phrase",
-	"experience_next",
-	"experience_phrase_next",
-	"derive_request",
-];
-
 async function importEmployeeArchive(archive: string) {
 	if (!/^[a-z_][a-z_0-9]{0,62}$/.test(archive))
 		throw new Error("无效的源 schema 名");
@@ -105,6 +105,14 @@ async function importEmployeeArchive(archive: string) {
 		);
 		const work = await copy("experience", "experience", linked, {
 			person_id: "m.person_id",
+			extract_version: "null",
+			extract_prompt_hash: "null",
+			extract_content_hash: "null",
+			extract_failed: "false",
+			align_version: "null",
+			align_prompt_hash: "null",
+			align_catalog_hash: "null",
+			align_failed: "false",
 		});
 		await c.query(
 			"insert into profile_experience(profile_id,person_id,experience_id) select f.id,e.person_id,e.id from experience e join profile_source f using(person_id) where f.source_kind='hris'",
@@ -112,12 +120,36 @@ async function importEmployeeArchive(archive: string) {
 		await copy("employee_record", "employee_record", linked, {
 			person_id: "m.person_id",
 		});
-		for (const table of commonAfter) await copy(table);
+		await copy("phrase");
+		await copy("experience_phrase");
+		const { catalogHash } = await deriveStandard(c);
+		await c.query(
+			`update experience e set
+				extract_version=case when source.model_processed then 1 end,
+				align_version=case when source.model_processed then 1 end,
+				align_catalog_hash=case when source.model_processed then $1 end,
+				extract_failed=source.unanswered and source.uses_description,
+				align_failed=source.unanswered and not source.uses_description,
+				extract_content_hash=case when source.indexed then ${phraseContentSql} end
+			from (
+				select old.id, old.unanswered,
+					old.derived_identity <> $2 as model_processed,
+					old.derived_identity is not null or coalesce(p.has_phrases, false) as indexed,
+					coalesce(p.uses_description, false) as uses_description
+				from ${src}.experience old
+				left join (
+					select experience_id, true as has_phrases, bool_or(route='description') as uses_description
+					from experience_phrase group by experience_id
+				) p on p.experience_id=old.id
+			) source where e.id=source.id`,
+			[catalogHash, ARCHIVE_TEXT_IDENTITY],
+		);
+		const content = new PgDialect().sqlToQuery(SEGMENT_CONTENT).sql;
 		await copy(
 			"experience_verdict",
 			"experience_verdict",
-			`left join ${src}.experience old on old.content_key=left(s.content,32) left join experience e on e.id=old.id`,
-			{ content: "coalesce(e.content_key||substr(s.content,33),s.content)" },
+			`left join ${src}.experience old on s.content=old.content_key||coalesce(old.derived_identity,'') left join experience e on e.id=old.id`,
+			{ content: `case when e.id is null then s.content else ${content} end` },
 		);
 		const audits = await copy(
 			"audit_event",

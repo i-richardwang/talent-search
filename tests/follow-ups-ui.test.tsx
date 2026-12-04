@@ -96,7 +96,6 @@ describe("我的跟进", () => {
 			"联系备注",
 		])
 			assert.match(html, new RegExp(`<th[^>]*>${head}</th>`));
-		// 跟进人都是自己，不另列一格
 		assert.doesNotMatch(html, /<th[^>]*>跟进人<\/th>/);
 		for (const label of [
 			"约了周三电话",
@@ -107,9 +106,7 @@ describe("我的跟进", () => {
 		])
 			assert.ok(text.includes(label), label);
 		assert.match(html, /href="\/follow-ups\/F1"/);
-		// 所在清单写成一行字，不是一排链接
 		assert.doesNotMatch(html, /href="\/lists\/list-a"/);
-		// 「待跟进」本身就是到期这一档，没有下次跟进的筛选
 		assert.doesNotMatch(html, /class="ui-filter-button"[^>]*>下次跟进</);
 		assert.match(html, /class="ui-filter-button"[^>]*>求职意向</);
 		assert.match(html, /class="ui-filter-button"[^>]*>排序</);

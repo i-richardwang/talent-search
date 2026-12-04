@@ -92,7 +92,6 @@ function States() {
 	);
 }
 
-/** 一问几选：AI 在回复里问 HR 的那一件事。 */
 export function QuestionPage() {
 	return (
 		<DocPage

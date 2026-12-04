@@ -35,7 +35,6 @@ import type { Editing } from "./editing";
 import { NumericFields } from "./numeric-fields";
 import { Section } from "./section";
 
-/** 右栏「文字」一节在字体页以外列出的字号；全部字阶在字体页。 */
 const TYPE_KEYS = [
 	"--text-xs",
 	"--text-sm",
@@ -46,9 +45,6 @@ const TYPE_KEYS = [
 
 export const INSPECTOR_ID = "design-system-inspector";
 
-/**
- * 右栏：「设计」一栏按这一页在目录里写的事实列出能调的令牌，「修改」一栏是全部修改。
- */
 export function Inspector({
 	collapseRef,
 	editing,
@@ -61,7 +57,6 @@ export function Inspector({
 	sizeTier,
 	theme,
 }: {
-	/** 收起按钮，外壳展开右栏后把焦点交给它。 */
 	collapseRef: Ref<HTMLButtonElement>;
 	editing: Editing;
 	onCollapse: () => void;
@@ -74,7 +69,6 @@ export function Inspector({
 	theme: Theme;
 }) {
 	const [tab, setTab] = useState("design");
-	// 颜色页上从预览里点选了颜色，右栏回到「设计」，把这个颜色的编辑器露出来。
 	const [shownColor, setShownColor] = useState(selectedColor);
 	if (selectedColor !== shownColor) {
 		setShownColor(selectedColor);
@@ -165,7 +159,6 @@ export function Inspector({
 	);
 }
 
-/** 「设计」一栏：页名，然后按目录里这一页的事实排出各节。 */
 function Design({
 	editing,
 	onSelectColor,
@@ -237,7 +230,6 @@ function Design({
 	);
 }
 
-/** 组件尺寸：有档时先选调哪一档，下面是这一档的令牌和不分档的令牌。 */
 function SizingSection({
 	editing,
 	group,
@@ -291,7 +283,6 @@ function SizingSection({
 	);
 }
 
-/** 进出场：这一页演示的弹层读的时长与缓动。 */
 function MotionSection({
 	editing,
 	scope,
@@ -308,7 +299,6 @@ function MotionSection({
 	);
 }
 
-/** 每个圆角令牌一个方框，圆角跟着预览中的值变。 */
 function RadiusPreview({
 	editing,
 	tokens,

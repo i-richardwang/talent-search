@@ -11,12 +11,6 @@ import {
 import { Tooltip } from "#/components/ui/tooltip";
 import { cn } from "#/lib/utils";
 
-/*
- * 不给 `type` 时颜色随外层继承；字号与字重只取字阶令牌的档名，不收像素数。
- * `ellipsis` 的 `tooltip` 只在文字真的被截断时悬停显示完整内容。
- * `shiny` 表示「正在进行」，给了 `type` 时静止色就是那一档颜色。
- */
-
 type TextType = "secondary" | "tertiary" | "quaternary";
 
 type TextSize = "xs" | "sm" | "lg" | "2xl";
@@ -52,7 +46,7 @@ const WEIGHT = {
 	medium: "ui-text-weight-medium",
 } as const;
 
-/** 元素以状态保存：提示套上或摘掉使元素重挂时，观察跟着换到新元素上。 */
+// 使用 state 而非 ref 保存 DOM 节点，确保 Tooltip 挂载/卸载导致元素重建时重新绑定 ResizeObserver。
 function useTruncated(node: HTMLElement | null, content: unknown) {
 	const [truncated, setTruncated] = useState(false);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 内容换了盒子尺寸可能不变，ResizeObserver 不触发，要靠 content 触发重新测量
@@ -80,7 +74,6 @@ export function Text({
 	weight,
 	...rest
 }: TextProps) {
-	// 标签只在几种文字元素里选，ref 统一按 HTMLElement 交给调用处。
 	const Element = as as ElementType;
 	const tooltip = typeof ellipsis === "object";
 

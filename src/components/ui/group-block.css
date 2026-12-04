@@ -1,7 +1,3 @@
-/*
- * 这一组画在首页的正文里，字号比导航与表格大一档：条目标题 15px 不在字阶上，只用在这里。
- */
-
 .ui-group-block {
 	display: flex;
 	flex-direction: column;
@@ -59,7 +55,7 @@
 	align-items: flex-start;
 	gap: 12px;
 	min-width: 0;
-	/* 块向两边伸出：字和组名、上面的输入框对齐，悬停的底比它们宽一截。 */
+	/* 负水平外边距抵消内边距，使文本与上方对齐而悬停背景向外延伸。 */
 	margin-inline: -10px;
 	padding: 9px 10px;
 	border: 0;
@@ -94,7 +90,6 @@
 	}
 }
 
-/* 图标和标题第一行居中。 */
 .ui-group-block-item-icon {
 	display: flex;
 	flex: none;
@@ -121,7 +116,7 @@
 
 .ui-group-block-item-title {
 	overflow: hidden;
-	font-size: 15px;
+	font-size: 15px; /* 首页条目专用字号，不纳入全局字阶 */
 	font-weight: 500;
 	line-height: 22px;
 	color: var(--color-fg);

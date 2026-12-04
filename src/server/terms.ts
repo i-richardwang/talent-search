@@ -4,72 +4,48 @@ import { type Scope, withCorpusSnapshot } from "#/db/snapshot";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
 
-/**
- * 标签页读的词，一律是此刻有人写的（`term_in_use`）：没人写的词留在词表里等它再出现，
- * 不在这一页上。一个语句里视图只算一遍，后面各段都读这一份 `u`。
- */
+/** 物化当前在用词视图，避免在同一查询的多个 CTE 中重复计算。 */
 const IN_USE = sql`u as materialized (select word, people from term_in_use)`;
 
-/**
- * 一项：标准词，或还没进词表的词。并进去的写法不成一项，它们在「其他写法」里；
- * 判成不是能力的词单独一张表（`excluded`），判错了的在那里才看得见。
- */
 const headsOf = (excluded: boolean) => sql`heads as (
 	select u.word, u.people, t.parent from u
 	left join term t on t.word = u.word
 	where (t.word is null or t.word = t.canonical)
 		and coalesce(t.excluded, false) = ${excluded})`;
 
-/** 每一项此刻有人写的其他写法。 */
 const SPELLINGS = sql`spellings as (
 	select a.canonical as head, a.word from term a
 	join u on u.word = a.word
 	where a.word <> a.canonical)`;
 
-/** 每一项此刻有人写的细分（更窄的词），各带人数。 */
 const NARROWER = sql`narrower as (
 	select t.parent as head, t.word, u.people from term t
 	join u on u.word = t.word
 	where t.parent is not null)`;
 
-/** 这几项此刻有人写的其他写法，一项一行，按字排。 */
 const aliasesOf = (heads: SQL) => sql`
 	select head, array_agg(word order by word) as aliases
 	from spellings where head in (${heads}) group by head`;
 
-/**
- * 有词在等判定的项：按队列说，不按 `reviewed_at` 的空值说——没人写的词退回之后
- * 不会被收集，它不在等任何人。队列里的词落到它所在的那一项；还没进词表的词就是它自己。
- */
+/** 按 review_word 队列判定待整理项（而非 reviewed_at 为空），因已退回但当前无人使用的词不会被重新收集。 */
 const QUEUED = sql`queued as (
 	select coalesce(t.canonical, r.word) as head from review_word r
 	left join term t on t.word = r.word)`;
 
 export type TermEntry = {
 	canonical: string;
-	/** 更宽的词；没有就是 null */
 	parent: string | null;
-	/** 此刻有人写的其他写法 */
 	aliases: string[];
-	/** 写了这个词、它的其他写法或它任一项细分的人数，和筛选栏计数方法一致 */
 	people: number;
-	/** 这一项有词在队列里等着判 */
 	pending: boolean;
 };
 
 export type TermDetail = Omit<TermEntry, "parent"> & {
-	/** 判定方认定它不是一项能力：它不在筛选栏和候选词里，没有归属、细分和其他写法 */
 	excluded: boolean;
-	/** 更宽的词，连它那一层的人数；没有就是 null */
 	parent: { canonical: string; people: number } | null;
-	/** 属于它的标准词，人多的在前；每个各带自己那一支的人数 */
 	children: { canonical: string; people: number }[];
 };
 
-/**
- * 标签页的表，服务端搜索并分页。匹配标准词、此刻有人写的其他写法与它属于的那个词。
- * 有没有人写、人数多少，都只数 `scope` 看得到的人。
- */
 export function listTerms(
 	scope: Scope,
 	needle: string,
@@ -77,7 +53,6 @@ export function listTerms(
 	excluded: boolean,
 ): Promise<TablePage<TermEntry>> {
 	const pattern = `%${escapeLike(needle.trim())}%`;
-	/* 哪些词算搜到了，只说一遍：数总数和取这一页共用。 */
 	const MATCHED = sql`with ${IN_USE}, ${headsOf(excluded)}, ${SPELLINGS},
 		matched as (
 			select h.* from heads h
@@ -116,7 +91,6 @@ export type TermTreeItem = {
 	pending: boolean;
 };
 
-/** 技能词典层级树用的全量在用标准词，按人数降序，由前端按父子关系组树。 */
 export function listTermTree(scope: Scope): Promise<TermTreeItem[]> {
 	return withCorpusSnapshot(scope, async (store) => {
 		const { rows } = await store.execute<TermTreeItem>(sql`
@@ -134,16 +108,6 @@ export function listTermTree(scope: Scope): Promise<TermTreeItem[]> {
 	});
 }
 
-/**
- * 一个词的详情，给标签页点开的那一层看。
- *
- * 传进来的可以是并进去的写法——地址栏是能手改的，而「数据分析能力」和「数据分析」
- * 在词表里是同一件事，那就把标准词那一份给出来，不是一句找不到。此刻没有人写的词
- * 才是 null。
- *
- * 更宽的那个词和每一项细分各带自己那一支的人数：这一层要答的是「这个词底下的人是从
- * 哪几支来的」，而光有名字答不了——顺着往下点之前，得先看得出哪一支下面有人。
- */
 export function describeTerm(
 	scope: Scope,
 	word: string,

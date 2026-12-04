@@ -12,7 +12,6 @@ export const emptyTouch: Touch = {
 	notes: "",
 };
 
-/** 联系记录的几项：登记联系和上传简历时附带的联系记录共用，下次跟进早于联系日期时就地提示。 */
 export function TouchFields({
 	disabled,
 	error,
@@ -75,7 +74,6 @@ export function TouchFields({
 							{i}
 						</Radio>
 					))}
-					{/* 这次没问出意向：人员状态表里就是「已联系未明确」 */}
 					<Radio value="">{INTENT_UNKNOWN[1]}</Radio>
 				</RadioGroup>
 			</Form.Field>

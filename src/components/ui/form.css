@@ -5,7 +5,7 @@
 	gap: 48px;
 	width: 100%;
 
-	/* 窄屏断点和 form.tsx 的 `MOBILE` 同一个 */
+	/* 需与 form.tsx 中的 MOBILE 断点保持一致 */
 	@media (width < 36rem) {
 		gap: 0;
 	}

@@ -66,7 +66,6 @@ function Playground() {
 	);
 }
 
-/** Radio 只能放在 RadioGroup 里，单个示例也包一层组。 */
 function Single({ checked, label }: { checked?: boolean; label: string }) {
 	return (
 		<RadioGroup aria-label={label} defaultValue={checked ? "on" : undefined}>

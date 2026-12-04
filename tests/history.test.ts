@@ -1,6 +1,3 @@
-/**
- * 这次找人之前的对话写成给查询理解读的几行字（`search/history.ts`）。
- */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { compileConditions } from "#/search/compile";

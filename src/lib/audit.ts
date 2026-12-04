@@ -1,7 +1,6 @@
 export const AUDIT_VIEWS = ["operations", "access"] as const;
 export type AuditView = (typeof AUDIT_VIEWS)[number];
 
-/** 同一项资料访问可以出现在用户操作和资料访问两个视图中。 */
 export const ACCESS_ACTIONS = [
 	"view",
 	"export",

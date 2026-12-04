@@ -1,11 +1,3 @@
-/**
- * 查询理解的工具里看目录、捞说法、试跑、提交这四个；读经历和提交前要读完的检查在
- * `tests/agent-read.test.ts`。跑在临时 schema 上的真 SQL，数据全是合成的。工具给的是人数和
- * 人才库里的写法，和搜索用同一套匹配；提交的条件有问题就不通过，只是找不到人的原样再提交就通过。
- *
- * `drafted` 写的经历条件带判据「符合：词」。「推荐」和「考古」这两条判据下的经历开头就存好了
- * 结论，用它们的用例看的是候选人的经历都看过之后的样子。
- */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { compileConditions } from "#/search/compile";
@@ -29,7 +21,7 @@ import {
 const teardown = await setup();
 after(teardown);
 
-/** 本文件的查询都在同一次找人任务里：结论记在它名下，也只认它名下的。 */
+// 跨用例共享同一搜索任务以复用 before 中预置的判定结论
 const SEARCH = await openSearch();
 const { findPhrases, lookupNames, vocabulary } = await import(
 	"#/search/search"
@@ -85,7 +77,6 @@ before(async () => {
 			segments: [external("测年实验室", ["碳十四测年"])],
 		})),
 	]);
-	// 星河科技主营外卖、也做物流；星河小厂主营即时配送；别的公司没有收录
 	await seedCompanies(
 		{ "消费/零售": null, 外卖: "消费/零售", 物流: null, 即时配送: "物流" },
 		[
@@ -111,7 +102,6 @@ before(async () => {
 	]);
 	const numbered = (prefix: string, n: number) =>
 		Array.from({ length: n }, (_, i) => `${prefix}${i}`);
-	// 丙那段只有没读过的原文「推荐召回」，看下来不算
 	await conclude(SEARCH, "符合：推荐", true, [
 		...numbered("A", 6),
 		...numbered("B", 2),
@@ -121,13 +111,13 @@ before(async () => {
 });
 
 describe("捞说法", () => {
-	test("每条正则捞到多少种说法、多少人，写的人多的在前；不带词表里的其他写法，没读过的原文不列也不数", async () => {
-		// 「推荐」按字面捞到两种写法；丙那段没读过的原文「推荐召回」不算
+	test("每条正则捞到多少种说法、多少人，写的人多的在前；不带词表里的其他写法，另计可见的外部原文人数", async () => {
 		assert.deepEqual(await findPhrases("all", ["推荐", "个性化", "量子炼金"]), [
 			{
 				pattern: "推荐",
 				phrases: 2,
 				people: 8,
+				descriptionPeople: 0,
 				top: [
 					{ name: "推荐系统", people: 6 },
 					{ name: "个性化推荐", people: 2 },
@@ -138,10 +128,18 @@ describe("捞说法", () => {
 				pattern: "个性化",
 				phrases: 1,
 				people: 2,
+				descriptionPeople: 0,
 				top: [{ name: "个性化推荐", people: 2 }],
 				problem: null,
 			},
-			{ pattern: "量子炼金", phrases: 0, people: 0, top: [], problem: null },
+			{
+				pattern: "量子炼金",
+				phrases: 0,
+				people: 0,
+				descriptionPeople: 0,
+				top: [],
+				problem: null,
+			},
 		]);
 	});
 
@@ -221,7 +219,6 @@ describe("看目录", () => {
 			物流: 2,
 			即时配送: 2,
 		});
-		// 涉足的也算：星河科技的六个人数进物流
 		assert.deepEqual(await byName("industries"), {
 			"消费/零售": 6,
 			外卖: 6,
@@ -265,7 +262,6 @@ describe("看目录", () => {
 			],
 		);
 		assert.doesNotMatch(JSON.stringify(overview), /甲|乙|A0|星河科技/);
-		// 一条语句里数出的每一列，和逐个视图单独数的一样，没有错位
 		const { withCorpusSnapshot } = await import("#/db/snapshot");
 		const { catalogSchema } = await import("#/db/catalog-schema");
 		const { sql } = await import("drizzle-orm");
@@ -399,7 +395,6 @@ describe("试跑", () => {
 			conditions: compileConditions(parseQuery("推荐, +company:星河"))
 				.conditions,
 		});
-		// 丙那段没读过的原文「推荐召回」也是字面对得上的；公司只认外部的公司名
 		assert.deepEqual(
 			result.conditions.map((c) => c.people),
 			[9, 8],
@@ -476,7 +471,6 @@ describe("试跑", () => {
 				},
 			],
 		});
-		// 排除数的是它最多会拦下的人：星河科技的六个人；名单从员工表出，拦下他们剩五十人
 		assert.deepEqual(
 			result.conditions.map((c) => c.problem ?? c.people),
 			[2, 8, 6, 8, 6],
@@ -626,7 +620,6 @@ describe("提交搜索条件", () => {
 
 	test("写了做过什么却没写判据：原样再提交也不通过", async () => {
 		const agent = await agentOn(SEARCH);
-		// 关键词链编出来的条件只有正则，没有判据
 		const bare = compileConditions(parseQuery("推荐")).conditions.map(
 			({ id: _id, ...rest }) => rest,
 		);

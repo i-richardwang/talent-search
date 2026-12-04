@@ -6,7 +6,7 @@ export async function viewer(headers: Headers) {
 	const session = await getAuth().api.getSession({ headers });
 	if (!session) return null;
 	const { user } = session;
-	// 库里用户名非空（只能用用户名登录）；Better Auth 的类型按插件把它声明成可选，这里收窄
+	// Better Auth 插件将 username 声明为可选，数据库约束非空，此处收窄类型
 	if (!user.username) return null;
 	if (user.banned && (!user.banExpires || user.banExpires > new Date()))
 		return null;

@@ -1,10 +1,3 @@
-/**
- * 能力词词表：读表的拒绝规则、收集没判过的词和它的参考词、外部判定、生效、退回重判，以及整轮整理。
- *
- * 参考词用的是真向量（夹具那套字符袋假嵌入），所以一个词配哪些参考词在这里是可以
- * 手算的；判它在词表里的位置仍然是判定方的事，由测试装回答。
- */
-
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
@@ -21,14 +14,12 @@ const { review } = await import("#/corpus/review");
 const { pool } = await import("#/db");
 const { reviewJudge } = await import("#/server/review");
 
-/** 表里已经判过的词上记的时间。 */
 const JUDGED = new Date("2026-08-09T00:00:00Z");
 
 async function client() {
 	return pool.connect();
 }
 
-/** 第五项写 true 是判成不是能力的词。 */
 type SeedRow = [
 	word: string,
 	canonical: string,
@@ -71,7 +62,6 @@ async function runReview(rejudge: Rejudge | null = null): Promise<string[]> {
 	return said;
 }
 
-/** 队列里还等着判的词，按词取。 */
 async function openWord(word: string) {
 	const connection = await client();
 	try {
@@ -83,7 +73,6 @@ async function openWord(word: string) {
 	}
 }
 
-/** 队列里还等着判的词，按字排。 */
 async function openList(): Promise<string[]> {
 	const connection = await client();
 	try {
@@ -105,7 +94,6 @@ function submitWord(id: number, judge: string, judgment: unknown) {
 		);
 }
 
-/** 只把这一个词退回成没判过，同一项的其他写法不动。 */
 async function unjudge(word: string) {
 	await pool.query(
 		"update term set reviewed_at = null, alias_sent_back = word <> canonical where word = $1",
@@ -113,7 +101,6 @@ async function unjudge(word: string) {
 	);
 }
 
-/** 词表里还没判过或被退回的词，按字排。 */
 async function unjudged(): Promise<string[]> {
 	const { rows } = await pool.query<{ word: string }>(
 		"select word from term where reviewed_at is null order by word",
@@ -121,7 +108,6 @@ async function unjudged(): Promise<string[]> {
 	return rows.map((row) => row.word);
 }
 
-/** 库里能力词那一类上每个词的人数。 */
 async function peopleByWord(): Promise<[string, number][]> {
 	const connection = await client();
 	try {
@@ -211,7 +197,7 @@ describe("读表", () => {
 	});
 
 	test("归属成环时抛错", async () => {
-		// 外键要求先有行再指它，所以先落两行再把环合上
+		// 外键要求目标行先存在，先插入两行再通过 UPDATE 构造环。
 		await seedTable([
 			["甲", "甲", JUDGED],
 			["乙", "乙", JUDGED, "甲"],
@@ -226,7 +212,6 @@ describe("读表", () => {
 	});
 });
 
-/** 模型的回答按要判的词给；没写到的词答一句不成判断的话。 */
 function answerByWord(answers: Record<string, unknown>, asked: string[]) {
 	return answerChat((system, prompt, request) => {
 		assert.deepEqual(
@@ -247,7 +232,6 @@ describe("整轮整理", () => {
 			["Py", "Python", JUDGED],
 			["Python", "Python", JUDGED],
 		]);
-		// 库里能力词那一类上此刻有的词。「Py」在表里是别名，但没有人写它
 		await seed(
 			[
 				["团队管理"],
@@ -276,7 +260,6 @@ describe("整轮整理", () => {
 		const said = await runReview();
 		restore();
 
-		// Python 判过了；Py 没有人写；Java 只有一个人写，也要判
 		assert.deepEqual(
 			asked.map((prompt) => prompt.split("\n")[0]).sort(),
 			[
@@ -285,7 +268,6 @@ describe("整轮整理", () => {
 				"要判的词：团队管理工作（4 人）",
 			].sort(),
 		);
-		// 参考词按写法从近到远，写法毫不相干的也列上，带各自的人数；它自己不在里面
 		assert.ok(
 			asked.includes(
 				"要判的词：团队管理工作（4 人）\n参考词：\n团队管理（4 人）\nJava（1 人）\nPython（2 人）",
@@ -304,21 +286,17 @@ describe("整轮整理", () => {
 			const table = await read(later);
 			assert.equal(table.get("团队管理工作")?.canonical, "团队管理");
 			assert.equal(table.get("团队管理")?.canonical, "团队管理");
-			// 人一样多时名字不换，用被对到的那个词；它的归属沿用，判定方起的名字自己也是一行
 			assert.equal(table.get("团队管理")?.parent, "管理");
 			assert.equal(table.get("管理")?.canonical, "管理");
-			// 起的名字自己还没判过，下一轮判它；被判的词记下了时间
 			assert.equal(table.get("管理")?.reviewedAt, null);
 			assert.ok(table.get("团队管理")?.reviewedAt);
 			assert.equal(table.get("Java")?.canonical, "Java");
 			assert.equal(table.get("Java")?.parent, null);
 			assert.equal(table.get("Py")?.canonical, "Python");
-			// 队列跑空了才算完：收集、判定、生效在同一轮里连着做
 			assert.deepEqual(await openWords(later, guideIdentity()), []);
 		} finally {
 			later.release();
 		}
-		// 词表只决定筛选栏怎么摆：写了「团队管理工作」的四个人身上仍是这四个字
 		assert.deepEqual(await peopleByWord(), [
 			["Java", 1],
 			["Python", 2],
@@ -334,7 +312,6 @@ describe("整轮整理", () => {
 		const said = await runReview();
 		restore();
 
-		// 上一轮判定方起的「管理」这一轮也要判
 		assert.deepEqual(asked.map((prompt) => prompt.split("\n")[0]).sort(), [
 			"要判的词：Java（1 人）",
 			"要判的词：Java（1 人）",
@@ -342,18 +319,11 @@ describe("整轮整理", () => {
 			"要判的词：管理（5 人）",
 		]);
 		assert.match(said.join("\n"), /整理回答不符合领域规则，未保存/);
-		// 无效回答不进队列那一行：这两个词还等着判，表里仍是没判过
 		assert.deepEqual(await openList(), ["Java", "管理"]);
 		assert.deepEqual(await unjudged(), ["Java", "管理"]);
 	});
 });
 
-/**
- * 判定交给外部：整理只收集和让它生效，判定由外部提交。
- *
- * 自带模型这一类在上面那一段已经走完，所以这里装的假聊天端点一次也不该被叫到——
- * 「没问模型」就是这一档要证明的事。
- */
 describe("判定交给外部", () => {
 	const AGENT = "agent:hr-bot";
 	let restoreEnv: () => void;
@@ -365,7 +335,6 @@ describe("判定交给外部", () => {
 			if (before === undefined) delete process.env.REVIEW_JUDGE;
 			else process.env.REVIEW_JUDGE = before;
 		};
-		// 词表清空，语料里再添一批新词：这一轮语料里的每个词都没判过
 		await seedTable([]);
 		await seed(
 			[
@@ -393,7 +362,6 @@ describe("判定交给外部", () => {
 
 		assert.deepEqual(asked, []);
 		assert.match(said.join("\n"), /判定由外部完成，队列里还有 6 个词等着判/);
-		// 一个词一行，没进词表的语料词都在
 		assert.deepEqual(
 			await openList(),
 			[
@@ -408,7 +376,6 @@ describe("判定交给外部", () => {
 		const word = await openWord("线上销售数据分析");
 		assert.ok(word, "「线上销售数据分析」该在队列里");
 		assert.equal(word.people, 3);
-		// 写法最近的排第一；词表里的词不到八个，其余的全列上
 		assert.deepEqual(word.near[0], { word: "线下销售数据分析", people: 2 });
 		assert.deepEqual(
 			word.near.map((one) => one.word).sort(),
@@ -423,7 +390,6 @@ describe("判定交给外部", () => {
 		assert.equal(await submitWord(word.id, AGENT, judgment), "accepted");
 		assert.equal(await submitWord(word.id, "agent:another", judgment), "taken");
 		assert.equal(await submitWord(10_000_000, AGENT, judgment), "missing");
-		// 判过的词不再出现在待判的那一份里
 		assert.equal(await openWord("线上销售数据分析"), undefined);
 	});
 
@@ -455,7 +421,6 @@ describe("判定交给外部", () => {
 		} finally {
 			connection.release();
 		}
-		// 边一条没动：细的词还在人身上，宽的词由检索沿归属聚出来
 		assert.deepEqual(await peopleByWord(), [
 			["Java", 1],
 			["Python", 2],
@@ -469,7 +434,6 @@ describe("判定交给外部", () => {
 	test("不成判断的判定也删掉，那个词不记时间，下一轮重新收", async () => {
 		const word = await openWord("Java");
 		assert.ok(word);
-		// 「同一件事」指向参考词以外的词，不成一条判断
 		assert.equal(
 			await submitWord(word.id, AGENT, {
 				why: "…",
@@ -508,11 +472,8 @@ describe("判定交给外部", () => {
 	});
 
 	test("判定方起的名字也要判一次，人数按它下面的人算", async () => {
-		// 「销售数据分析」是上一轮判定方起的，没人在简历里写过，它自己还没判过
-
 		const word = await openWord("销售数据分析");
 		assert.ok(word, "「销售数据分析」该进队列");
-		// 三个人写了它下面的词，它就是 3 人；参考词带着下面的细词
 		assert.equal(word.people, 3);
 		assert.deepEqual(
 			word.near
@@ -524,7 +485,6 @@ describe("判定交给外部", () => {
 				["线下销售数据分析", 2],
 			].sort(),
 		);
-		// 细的词判过了，不再问
 		assert.equal(await openWord("线上销售数据分析"), undefined);
 		assert.equal(await openWord("线下销售数据分析"), undefined);
 	});
@@ -532,7 +492,6 @@ describe("判定交给外部", () => {
 	test("判定方起的名字没人写，并进来的写法有人写：用有人写的当名字，人身上的词不动", async () => {
 		const connection = await client();
 		try {
-			// 判定方说「线上销售数据分析」和它起的「销售数据分析」是同一件事
 			await connection.query("delete from review_word");
 			const { rows } = await connection.query<{ id: number }>(
 				`insert into review_word (guide_identity, word, people, near)
@@ -562,7 +521,6 @@ describe("判定交给外部", () => {
 				table.get("线上销售数据分析")?.canonical,
 				"线上销售数据分析",
 			);
-			// 属于这一项的词改挂到新名字上
 			assert.equal(table.get("线下销售数据分析")?.parent, "线上销售数据分析");
 		} finally {
 			later.release();
@@ -599,7 +557,6 @@ describe("判定交给外部", () => {
 
 		const word = await openWord("线下销售数据分析");
 		assert.ok(word, "别名「线下销售数据分析」该进队列");
-		// 别名的人数是写了这个写法的人；它的标准词连同它和下面的词一起数
 		assert.equal(word.people, 2);
 		assert.deepEqual(
 			word.near.find((one) => one.word === "线上销售数据分析"),
@@ -662,7 +619,6 @@ describe("判定交给外部", () => {
 			["Java", 1],
 		);
 
-		// 重新收一遍（「Python」还没判过，每轮都收）：这一轮收进来的词，参考词里都没有它
 		await pool.query("delete from review_word");
 		await runReview();
 		const python = await openWord("Python");
@@ -815,7 +771,6 @@ describe("退回重新判定", () => {
 				assert.equal(table.get("甲")?.canonical, "甲");
 				assert.notEqual(table.get("乙")?.canonical, "甲");
 				assert.equal(table.get("乙")?.canonical, table.get("丙")?.canonical);
-				// 纠正后的关系可以继续传递，不会每次合并都把刚确认的同义拆开。
 				await collect(connection, guideIdentity(), [
 					{ word: source, people: 1, near: [{ word: "丁", people: 1 }] },
 				]);

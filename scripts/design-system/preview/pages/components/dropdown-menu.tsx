@@ -121,7 +121,7 @@ function Playground() {
 		label,
 		onClick: () => setPicked(label),
 	});
-	// 第一项总是分隔线；不带单选项时去掉它，菜单不以分隔线开头。
+	// items 首项恒为分隔线，无单选项时通过 slice(1) 去掉以避免菜单以分隔线开头
 	const items: DropdownItem[] = [
 		...(group
 			? [
@@ -302,7 +302,6 @@ function RadioRow() {
 	);
 }
 
-/** 名单一格里改意向：别人近期在跟进这个人时，选项上方先说一句。 */
 function LabeledRadioRow() {
 	const [intent, setIntent] = useState("开放可聊");
 	return (

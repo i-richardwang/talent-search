@@ -1,18 +1,11 @@
 import { useState } from "react";
 import { type Draft, emptyDraft, isDraft } from "../shared/tokens/draft";
 
-/*
- * 存在这台浏览器 localStorage 里的东西：当前的修改与保存的方案（最多 `MAX_SCHEMES` 个），
- * 以及外壳的几项偏好。读不到、写不进或内容不合形状时退回空的一份，页面还能用；
- * 写不进时外壳提示一次，修改只在这个标签页里。
- */
-
 const KEY_PREFIX = "design-system:";
 const SESSION_KEY = `${KEY_PREFIX}session`;
 export const MAX_SCHEMES = 20;
 export const MAX_NAME = 60;
 
-/** 保存的一组修改。 */
 export interface Scheme {
 	id: string;
 	name: string;
@@ -62,7 +55,6 @@ export function loadSession(): Session {
 	}
 }
 
-/** 写入当前会话；写不进时返回 false。 */
 export function saveSession(session: Session): boolean {
 	try {
 		localStorage.setItem(SESSION_KEY, JSON.stringify(session));
@@ -72,7 +64,6 @@ export function saveSession(session: Session): boolean {
 	}
 }
 
-/** 外壳的一项偏好；读不到或不在取值里时取 `initial`。 */
 export function useSetting<T extends string>(
 	key: string,
 	values: readonly T[],

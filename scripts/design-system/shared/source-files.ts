@@ -1,9 +1,6 @@
 import type { Sources } from "./tokens/css";
 
-/*
- * 声明令牌的源文件原文，键写成仓库路径（`src/…`）。模式与 `TOKEN_SOURCE_PATTERNS`
- * 一致（Vite 要求这里写字面量）；文件一改，开着的设计系统跟着更新。
- */
+/** 须与 TOKEN_SOURCE_PATTERNS 保持一致；Vite 要求 import.meta.glob 参数为静态字面量。 */
 const files = import.meta.glob<string>(
 	["../../../src/styles.css", "../../../src/components/ui/*.css"],
 	{ eager: true, import: "default", query: "?raw" },

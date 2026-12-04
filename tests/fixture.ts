@@ -1,8 +1,3 @@
-/**
- * 集成测试使用临时 schema、真实 PostgreSQL 和进程内合成模型端点。
- * 表结构、约束与唯一索引由 schema.ts 推导。字符袋嵌入、按查询语法读句子和按字面读经历的假理解用于
- * 验证机制，真实模型的语义质量由 eval 验收。测试运行不读取真实人才数据或模型密钥。
- */
 import { createServer } from "node:http";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -17,15 +12,11 @@ import type { TraceStep } from "#/search/trace";
 import type { Batch, Judge, RecordStep } from "#/server/reading";
 import { isolatedDatabase } from "../scripts/evaluation/database";
 
-/**
- * 假嵌入：字符袋。每个字占一个维度（按出现顺序分配），向量归一化，
- * 所以两串字的余弦 = 共有字数 / √(字数 × 字数)：整理给一个词配哪些参考词在测试里算得出来。
- */
 const charDims = new Map<string, number>();
 export function fakeEmbedding(text: string): number[] {
 	const v = new Array<number>(EMBED_DIM).fill(0);
 	for (const ch of text) {
-		// 只数字和字母：分隔符（「 · 」「/」）不是内容，数进去会稀释相似度
+		// 忽略非字母数字的分隔符，避免稀释相似度
 		if (!/[\p{L}\p{N}]/u.test(ch)) continue;
 		let dim = charDims.get(ch);
 		if (dim === undefined) {
@@ -39,11 +30,6 @@ export function fakeEmbedding(text: string): number[] {
 	return v.map((x) => x / norm);
 }
 
-/**
- * 假模型读一段经历算不算：测试里的判据写成「符合：甲、乙；不算：丁」，经历的文字里含「不算」
- * 后面的任一个词就是不算，否则含「符合」的词才算。真模型怎么判由验收衡量，这里只让机制有
- * 确定的输入。
- */
 function fakeFits(criterion: string, text: string): boolean {
 	const has = (list: "符合" | "不算") =>
 		(new RegExp(`${list}：([^；]*)`).exec(criterion)?.[1] ?? "")
@@ -57,7 +43,6 @@ function fakeFits(criterion: string, text: string): boolean {
 let embeddingAnswer: (text: string) => number[] | Promise<number[]> =
 	fakeEmbedding;
 
-/** 设置嵌入端点的输出，用来验证端点漂移的拒绝行为。 */
 export function answerEmbedding(answer: typeof embeddingAnswer) {
 	embeddingAnswer = answer;
 	return () => {
@@ -65,12 +50,6 @@ export function answerEmbedding(answer: typeof embeddingAnswer) {
 	};
 }
 
-/**
- * 一行查询语法（`search/query-syntax.ts`）写成模型会提交的条件：经编译器写成查询，去掉 id
- * （新写的条件不带 id，由服务端发）和停用（真模型从不写停用）。经历词除了编成按字面包含的
- * 正则，还写成判据「符合：词、词」：模型写的「做过什么」都带判据，假模型读经历时把文字里含
- * 这些词的段判成符合（`fakeFits`）。
- */
 export function drafted(syntax: string) {
 	const conditions = parseQuery(syntax);
 	return compileConditions(conditions).conditions.map(
@@ -87,10 +66,6 @@ export function drafted(syntax: string) {
 	);
 }
 
-/**
- * 一条写了判据的经历条件，对话里模型写的那种：几条正则按字面捞，哪一段算数看存下的结论。
- * id 也当标签用，`where` 默认不限，别的项从 `over` 上盖。
- */
 export function judged(
 	id: string,
 	patterns: readonly string[],
@@ -108,27 +83,19 @@ export function judged(
 	};
 }
 
-/**
- * 假理解写的条件：把那句话按一行查询语法读，接在当前条件后面提交整份——真模型遇到「再加上……」
- * 就是这么做的。提交之前它先用 `read` 让候选人没读过的经历读完，读完再交（见 `startModelServer`）；
- * 读经历的请求按 `fakeFits` 交上符合的段的编号。
- */
 function fakeIntent(text: string, base: unknown[]) {
 	return { conditions: [...base, ...drafted(text)], note: null };
 }
 
-/** `read` 带回的样子（`server/agent-tools.ts`）：每条读了多少段、多少段算数，还剩几段。 */
 export type Read = {
 	conditions?: { label: string; read: number; fits: number }[];
 	left: number;
 	todo?: string;
 };
 
-/** 读一批经历时每一段都算。 */
 export const fitsAll: Judge = async (batch) =>
 	batch.segments.map((segment) => segment.n);
 
-/** 读一批经历时，文字过得了 `keep` 的段才算。 */
 export const fitsWhere =
 	(keep: (text: string, batch: Batch) => boolean): Judge =>
 	async (batch) =>
@@ -136,7 +103,6 @@ export const fitsWhere =
 			.filter((segment) => keep(segment.text, batch))
 			.map((segment) => segment.n);
 
-/** `probe` 带回的样子。 */
 export type Tried = {
 	conditions: { people: number | null; problem: string | null }[];
 	total: number | null;
@@ -145,19 +111,12 @@ export type Tried = {
 	todo: string;
 };
 
-/** `submit` 带回的样子。 */
 export type Checked = { passed: boolean; problems?: string[] };
 
-/** 模型提交的一整份：条件和说明。 */
 export function table(conditions: unknown[], note: unknown = null) {
 	return { conditions, note };
 }
 
-/**
- * 一套查询理解的工具，连同它记下的步骤和读经历时每一批给出去的内容（`seen`）；结论和生产一样
- * 存在这次找人任务名下。`call` 按工具的入参直接调：SDK 的工具外壳只在模型调用时才有上下文。
- * 读经历不经过模型：每一批算不算由 `judge` 给，默认每一段都算。
- */
 export async function agentOn(
 	rootTurnId: string,
 	base: readonly QueryCondition[] = [],
@@ -198,7 +157,6 @@ export async function agentOn(
 	return { ...agent, call, steps, seen };
 }
 
-/** 假模型交的结论：这一批里符合的段的编号。 */
 function fitsIn(batch: Batch) {
 	return {
 		fits: batch.segments
@@ -207,10 +165,6 @@ function fitsIn(batch: Batch) {
 	};
 }
 
-/**
- * 打开后，假理解先用一遍三个查询工具（看目录、捞说法、试跑）再读经历、提交，并记下发给
- * 查询理解端点的每一个请求体：工具的回答会跟着下一次请求发出去，隐私测试看的就是它们。
- */
 let exploring: string[] | null = null;
 export function exploreAndCapture(): { bodies: string[]; stop: () => void } {
 	const bodies: string[] = [];
@@ -223,7 +177,7 @@ export function exploreAndCapture(): { bodies: string[]; stop: () => void } {
 	};
 }
 
-/** 那句话和当前条件在提示词里的位置，和 `src/server/llm.ts` 的 `understand` 写的一致。 */
+// 与 src/server/llm.ts 中 understand 提示词前缀保持一致
 const SENTENCE_PREFIX = "这句话：";
 const BASE_PREFIX = "当前的条件表：";
 
@@ -235,7 +189,6 @@ function baseIn(prompt: string): unknown[] {
 	return line ? (JSON.parse(line) as unknown[]) : [];
 }
 
-/** 整理发给判定方的一段提问里要判的是哪个词。 */
 function promptOf(question: Question): string {
 	const line = (one: Member) => `${one.word}（${one.people} 人）`;
 	return `要判的词：${line(question)}\n参考词：\n${question.near.map(line).join("\n")}`;
@@ -245,13 +198,6 @@ export function askedWord(prompt: string): string {
 	return /^要判的词：(.+)（\d+ 人）$/m.exec(prompt)?.[1] ?? "";
 }
 
-/**
- * 语料侧那三处聊天调用（抽取、对齐、整理）的假回答。
- *
- * 查询理解的提示词可以识别出来（那句话前面有 `SENTENCE_PREFIX`），剩下的都是语料侧
- * 的。它们的回答不像查询理解那样能从输入算出来——「这段描述里有哪些能力词」本来
- * 就是判断——所以由测试自己给，也把请求交给需要模拟端点限制的测试。
- */
 let chatAnswer:
 	| ((
 			system: string,
@@ -279,7 +225,6 @@ type CorpusStep = (
 ) => string | [string, unknown][] | undefined;
 let corpusStep: CorpusStep | undefined;
 
-/** 让合成处理员在指定步骤自行选择工具，或只回答一段文字。 */
 export function answerCorpusStep(step: CorpusStep) {
 	corpusStep = step;
 	return () => {
@@ -306,11 +251,6 @@ let strayBraces = false;
 type IntentAnswer = (text: string, base: unknown[]) => unknown;
 let intentAnswer: IntentAnswer | null = null;
 
-/**
- * 换一份查询理解的回答跑完 `fn`，跑完就换回来。默认那份按一行查询语法作答，
- * 永远合规；要测「模型说的话不合规」那条路，就得让它说别的。`base` 是提示词里的
- * 当前条件。
- */
 export async function answering<T>(
 	answer: IntentAnswer,
 	fn: () => Promise<T>,
@@ -323,9 +263,7 @@ export async function answering<T>(
 	}
 }
 
-/**
- * 让假模型交提交时在参数后面多写两个右括号，直到调用返回的恢复函数为止：真实端点偶尔这样写。
- */
+// 模拟真实端点偶尔在 submit 工具参数末尾附加多余 }} 的异常输出
 export function bracesAfterSubmit(): () => void {
 	strayBraces = true;
 	return () => {
@@ -333,10 +271,7 @@ export function bracesAfterSubmit(): () => void {
 	};
 }
 
-/**
- * 让查询理解端点以 500 失败，直到调用返回的恢复函数为止。按「次」失败不够：
- * 客户端会重试一次，第二次成功就看不到失败的那条路了。
- */
+// 持续返回 500 直到调用返回的恢复函数（单次失败会被客户端自动重试吞掉）
 export function breakUnderstanding(): () => void {
 	intentBroken = true;
 	return () => {
@@ -353,9 +288,6 @@ export function answerResume(value: unknown, imageFirst = false) {
 	resumeTrace = { tools: [], images: [] };
 	return resumeTrace;
 }
-/**
- * OpenAI 兼容的 `/embeddings` 与 `/chat/completions`，只认这两个路径。
- */
 function startModelServer() {
 	const server = createServer((req, res) => {
 		if (
@@ -481,7 +413,6 @@ function startModelServer() {
 					if (imageParts.length) resumeTrace.images = imageParts;
 					return calls([[next, input]]);
 				}
-				// 语料 agent 从工具结果读题，并以真正的 tool_calls 作答。
 				const deriveAgent = request.tools?.some(
 					(t) => t.function.name === "derive_list",
 				);
@@ -562,8 +493,6 @@ function startModelServer() {
 					}
 					return;
 				}
-				// 只给了交结论这一个工具：读一批经历的请求（`llm.ts` 的 `judgeSegments`），
-				// 这一批写在用户消息里
 				if (
 					request.tools?.length === 1 &&
 					request.tools[0]?.function.name === "judge"
@@ -588,7 +517,6 @@ function startModelServer() {
 					]);
 					return;
 				}
-				// 识别出查询理解的提示词：先让候选人的经历读完，再用提交工具提交那张表
 				const understanding = users.find((u) => u.includes(SENTENCE_PREFIX));
 				if (understanding !== undefined) {
 					const at = understanding.lastIndexOf(SENTENCE_PREFIX);
@@ -604,7 +532,6 @@ function startModelServer() {
 						),
 					);
 					const conditions = table?.conditions ?? [];
-					// 最后一次只剩提交这一个工具
 					const submitOnly =
 						typeof request.tool_choice === "object" &&
 						request.tool_choice.function?.name === "submit";
@@ -654,9 +581,7 @@ function startModelServer() {
 				url: `http://127.0.0.1:${port}`,
 				close: () =>
 					new Promise((done) => {
-						// close() 只停止接受新连接并关闭空闲连接；查询侧 fetch 池里的 keep-alive
-						// 连接要靠 closeAllConnections() 一并关闭。Node 文档要求它在
-						// close() 之后调用，否则有竞争。
+						// close() 仅停止接受新连接，须在其后调用 closeAllConnections() 关闭 fetch 池的 keep-alive 连接以避免竞态
 						server.close(() => done());
 						server.closeAllConnections();
 					}),
@@ -665,13 +590,10 @@ function startModelServer() {
 	});
 }
 
-/** 每个临时 schema 里都有的一个账号：测试里的找人任务记在它名下。 */
 export const OWNER = "synthetic-owner";
 
-/** 夹具里的人默认在的组织，也是 `OWNER` 的数据范围：没写组织的人 `OWNER` 都看得到。 */
 export const ORG = "合成集团";
 
-/** 建一个账号，数据范围是这几个组织；返回它的 id。 */
 export async function account(id: string, orgs: readonly string[]) {
 	const { db } = await import("#/db");
 	await db.insert(authUser).values({
@@ -687,10 +609,7 @@ export async function account(id: string, orgs: readonly string[]) {
 	return id;
 }
 
-/**
- * 建立临时 schema 和合成端点，配置环境后才加载服务端单例。
- * 调用方必须 await setup() 后动态导入被测服务端模块；各文件使用 --parallel 隔离模块与环境。
- */
+/** 初始化临时 schema 与假模型服务；调用方须在 await setup() 之后动态 import 被测服务端模块。 */
 export async function setup({ corpusWriter = false } = {}) {
 	const base = process.env.DATABASE_URL;
 	if (!base)
@@ -720,13 +639,12 @@ export async function setup({ corpusWriter = false } = {}) {
 	process.env.EMBED_SPACE_ID = "fake-v1";
 	process.env.LLM_BASE_URL = modelServer.url;
 	process.env.LLM_MODEL = "fake";
-	// 联系草稿默认走同一合成端点，隔离部署方配置的独立地址和交互预算。
+	// 清除部署方可能配置的独立端点与覆盖参数，使全部调用隔离至本地假模型
 	delete process.env.TOUCH_BASE_URL;
 	delete process.env.TOUCH_MODEL;
 	delete process.env.TOUCH_API_KEY;
 	delete process.env.TOUCH_ENABLE_THINKING;
 	delete process.env.TOUCH_TIMEOUT_MS;
-	// 语料侧那三处聊天调用也指向同一台假端点，回答由 `answerChat` 设置
 	process.env.RESUME_BASE_URL = modelServer.url;
 	process.env.RESUME_MODEL = "fake-resume";
 	delete process.env.RESUME_API_KEY;
@@ -736,13 +654,12 @@ export async function setup({ corpusWriter = false } = {}) {
 	delete process.env.ALIGN_BASE_URL;
 	delete process.env.ALIGN_API_KEY;
 	process.env.REVIEW_MODEL = "review-fake";
-	// 判定默认交给自带模型：测试外部判定的用例自己开启外部模式
 	process.env.REVIEW_JUDGE = "model";
 	delete process.env.REVIEW_TOKEN;
 	process.env.TALENT_SOURCE = "csv-dir";
 	process.env.TALENT_CSV_DIR = "";
 
-	// 写者锁属于整个数据库。要验证拿锁、放锁的测试文件即使各用一个 schema 也要排队。
+	// 数据库级 advisory lock 跨 schema 共享，测试写者锁的文件须串行排队
 	const writer = corpusWriter ? new Client({ connectionString: base }) : null;
 	if (writer) {
 		await writer.connect();
@@ -762,24 +679,14 @@ export async function setup({ corpusWriter = false } = {}) {
 	};
 }
 
-/**
- * 「这次写入被哪条约束拒绝了」。
- *
- * 识别的是 Postgres 返回的**约束名**，不是错误文案里恰好出现了那几个字：
- * 文案里能出现约束名的错有好几种（比如提到同一张表的另一条约束），按文案匹配就会
- * 出现「写入确实被拒绝了，但不是被这一条约束拒绝的」而测试照样通过。
- */
 export const violates = (constraint: string) => (error: unknown) =>
 	(error as { cause?: { constraint?: string } }).cause?.constraint ===
 	constraint;
 
-/** 一个人 + 他的若干段经历。字段用默认值兜底，测试里只写与断言相关的那几个。 */
 type Seed = {
 	personId: string;
 	name: string;
-	/** 夹具里职级自成一档，档高取名字里的数字（P6 → 6） */
 	curLevel?: string;
-	/** 此刻所在的部门路径，数据范围按它判断；默认在 `ORG` */
 	org?: string;
 	recruitment?: string;
 	education?: string;
@@ -790,34 +697,24 @@ type Seed = {
 		kind?: "internal" | "external";
 		unemployed?: boolean;
 		months: number;
-		/** 省略表示至今。近因因子看的就是它。 */
 		endDate?: string;
-		/** 外部的公司名 */
 		company?: string;
-		/** 公司内的部门名与部门路径 */
 		department?: string;
 		departmentPath?: string;
 		title?: string;
 		seqL1?: string;
 		seqL2?: string;
-		/** 外部的段由模型对齐的序列（真语料里由 src/corpus/align.ts 写；夹具直接给）。 */
 		seqInferredL1?: string;
 		seqInferredL2?: string;
 		description?: string;
 		companyTag?: string;
-		/**
-		 * 这一段的抽取结果，真语料里由 src/corpus/extract.ts 从 description 读出来；
-		 * 夹具直接给。给了（哪怕是空的）就是「读过」，自述证据只有它；不给就是
-		 * 「没读过」，整段 description 当说法（`corpus/route-texts.ts`）。
-		 */
+		/** 传入（含空对象）表示已抽取，仅写入所列技能；省略表示未抽取，按 description 原文生成说法。 */
 		extracted?: {
-			/** 只写词就是没判断出档；档存在边上（真语料里由 conform 校验取值）。 */
 			skills?: (string | { text: string; engagement: Engagement })[];
 		};
 	}>;
 };
 
-/** 一条合成的记录流：评级流带档（从低到高），记录按期给。 */
 type StreamSeed = {
 	stream: string;
 	kind: "rating" | "status";
@@ -832,10 +729,7 @@ type StreamSeed = {
 	}[];
 };
 
-/**
- * 一家合成的公司。行业两列照库里存的样子给：已经连同上级展开（真语料里由管线展开）。
- * 经历上的公司写法默认就是公司名，另有写法时写在 `aliases`。
- */
+/** industries 须预先包含上级行业。 */
 type CompanySeed = {
 	name: string;
 	group?: string;
@@ -845,14 +739,13 @@ type CompanySeed = {
 	aliases?: string[];
 };
 
-/** 写公司知识：行业树（行业 → 上级）、公司和经历上的写法，和同步写的三张表一样。 */
 export async function seedCompanies(
 	tree: Record<string, string | null>,
 	companies: CompanySeed[],
 ) {
 	const { db } = await import("#/db");
 	const { industry, company, companyAlias } = await import("#/db/schema");
-	// 上级先写：自引用的外键逐行检查
+	// 按拓扑深度先插父行业以满足自引用外键约束
 	const names = Object.keys(tree);
 	const depth = (name: string): number =>
 		tree[name] ? depth(tree[name]) + 1 : 0;
@@ -877,7 +770,6 @@ export async function seedCompanies(
 	);
 }
 
-/** 写一条记录流：流本身、评级流的档位表和每个人的记录，和同步写的三张表一样。 */
 export async function seedStream(s: StreamSeed) {
 	const { db } = await import("#/db");
 	const { recordStream, scale, employeeRecord } = await import("#/db/schema");
@@ -899,10 +791,7 @@ export async function seedStream(s: StreamSeed) {
 			.values(s.records.map((r) => ({ ...r, stream: s.stream })));
 }
 
-/**
- * 写进合成的人和经历，再更新这几张表的统计信息。生产的表由 autovacuum 维护统计信息；读取策略的
- * 子查询让执行计划依赖它，从没分析过的表会选出慢得多的计划。
- */
+/** 写入测试数据并执行 ANALYZE，避免新建临时表缺少统计信息导致 RLS 子查询选出劣化计划。 */
 export async function seed(rows: Seed[]) {
 	await insertSeed(rows);
 	const { db } = await import("#/db");
@@ -955,8 +844,6 @@ async function insertSeed(rows: Seed[]) {
 			sourceKind: "hris",
 		})),
 	);
-	// 档位表和同步写的一样（`corpus/pipeline.ts` 的 `scaleRows`）：职级档取人身上出现过的档和
-	// 档高，学历按契约的五档；「某档及以上」查的就是它。多次 seed 时已有的档不重写
 	const levels = new Map(
 		rows.flatMap((r) => (r.curLevel ? [[r.curLevel, rankOf(r.curLevel)]] : [])),
 	);
@@ -982,7 +869,7 @@ async function insertSeed(rows: Seed[]) {
 		.values(
 			rows.flatMap((r) =>
 				r.segments.map((s) => {
-					// 起始日只要自洽即可：打分看的是 months 与 endDate，不看它
+					// 构造互不冲突的起始日（检索打分仅依赖 months 与 endDate）
 					const start = `20${String(10 + (day++ % 80)).padStart(2, "0")}-01-01`;
 					return {
 						personId: r.personId,
@@ -1015,8 +902,6 @@ async function insertSeed(rows: Seed[]) {
 			select f.id,e.person_id,e.id from experience e join profile_source f using(person_id)
 			where f.source_kind='hris' and e.id=any(${sql.param(inserted.map((e) => e.id))}::int[])`);
 
-	// 说法去重后各存一行，经历段按路指向它们——组合方式和 src/corpus/derive.ts 是
-	// 同一个函数。抽取结果夹具直接给：seed 的入参和 inserted 顺序一致，按下标对回去。
 	const specs = rows.flatMap((r) => r.segments);
 	const links = inserted.flatMap((s, i) => {
 		const extracted = specs[i]?.extracted;
@@ -1050,7 +935,6 @@ async function insertSeed(rows: Seed[]) {
 	);
 }
 
-/** 开一次找人任务（一条空条件的链），返回它的 id：结论记在一次任务名下，也只在它里面算数。 */
 export async function openSearch(): Promise<string> {
 	const { createTurn } = await import("#/server/turn");
 	const { emptySpec } = await import("#/search/spec");
@@ -1061,11 +945,6 @@ export async function openSearch(): Promise<string> {
 	return turnId;
 }
 
-/**
- * 给几个人的经历在一次找人任务里、一条判据下存上结论（算或不算），和查询理解看完交上来的
- * 走同一条路（`server/judged.ts`）。
- * 这几个人的每一段都存；写了 `title` 只存岗位是它的那些段。
- */
 export async function conclude(
 	rootTurnId: string,
 	criterion: string,

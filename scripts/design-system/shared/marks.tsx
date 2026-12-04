@@ -1,10 +1,5 @@
 import { cn } from "#/lib/utils";
 
-/*
- * 外壳和预览页都画的两个小记号：颜色的色块，改过的项旁边的圆点。
- */
-
-/** 一格色块，底下垫棋盘格，半透明的颜色看得出来。 */
 export function Swatch({
 	className,
 	color,

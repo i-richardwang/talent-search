@@ -12,14 +12,6 @@ import { cn } from "#/lib/utils";
 import { ActionIcon } from "./action-icon";
 import { Input, type InputSize, TextArea } from "./input";
 
-/*
- * 就地改一段字，照 lobe-ui 的 EditableText：平时是字和一枚铅笔，点铅笔换成输入框。
- * 改过之后框尾出现重置和保存，回车保存，Esc 放弃；离开输入框既不保存也不收起。
- * 没存上时字和焦点都留在输入框里，可以接着改、再按回车，或者 Esc 放弃。
- * 字号和高度跟着 `size` 走，与同一档的 Input 一致，所以换成输入框时字不跳。
- * 多行时 Shift+Enter 换行。
- */
-
 const SIZE = {
 	large: "ui-editable-text-size-large",
 	middle: "ui-editable-text-size-middle",
@@ -36,17 +28,12 @@ export function EditableText({
 	size = "small",
 	value,
 }: {
-	/** 这段字是什么，例如「清单名称」；铅笔的提示写成「编辑清单名称」。 */
 	"aria-label": string;
 	maxLength?: number;
 	multiline?: boolean;
-	/**
-	 * 改过才调用；返回 Promise 时等它完成再收起。没存上就 reject，组件留在输入框里，
-	 * 提示由调用处给。
-	 */
+	/** 仅在值变化时触发；若返回 rejected Promise 则保持编辑态。 */
 	onChangeEnd: (value: string) => Promise<void> | void;
 	placeholder?: string;
-	/** 不能存空：只剩空白时保存不可用，回车不提交。 */
 	required?: boolean;
 	size?: InputSize;
 	value: string;
@@ -83,7 +70,7 @@ export function EditableText({
 			await onChangeEnd(input);
 			close();
 		} catch {
-			// 点保存时焦点在按钮上，保存期间按钮停用会把焦点丢掉
+			// 保存期间按钮被禁用会导致焦点丢失，失败后将焦点归还输入框。
 			field.current?.focus();
 		} finally {
 			setSaving(false);

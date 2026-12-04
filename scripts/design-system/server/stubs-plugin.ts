@@ -2,10 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 
-/*
- * 设计系统没有服务端。RPC 模块在解析时换成虚拟模块，依赖扫描也不会进入数据库与端点。
- * 清单与联系流程读写预览页的内存样例，其余 RPC 走组件自己的出错分支。
- */
+// 在 resolve 阶段以虚拟模块替换 RPC 入口，阻断 Vite 依赖扫描进入数据库与服务端代码。
 
 const FUNCTIONS = /\/src\/server\/(?:(?:auth|talent|list)-)?functions\.ts$/;
 const PREFIX = "\0design-system-stub:";

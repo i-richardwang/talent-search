@@ -30,11 +30,6 @@ const PRESETS = [
 	"#379D4A",
 ];
 
-/**
- * 调一个颜色：色板、HEX、不透明度、修改前后的对比、快捷色，以及按 OKLCH 精确调整。
- * 拖色板和拖数值时只预览，松手才提交。颜色存成 sRGB；OKLCH 调到 sRGB 以外时，
- * 超出的通道截到边界，并提示这一点。
- */
 export function ColorEditor({
 	onCommit,
 	onPreview,
@@ -43,9 +38,7 @@ export function ColorEditor({
 	value,
 }: {
 	onCommit: (value: string) => void;
-	/** 拖动中的颜色；放弃时是 null。 */
 	onPreview: (value: string | null) => void;
-	/** 源文件里的值（修改前）。 */
 	original: string;
 	token: string;
 	value: string;
@@ -58,7 +51,6 @@ export function ColorEditor({
 	const [hexInput, setHexInput] = useState(hex);
 	const [invalid, setInvalid] = useState(false);
 	const [copyState, setCopyState] = useState<"copied" | "failed" | null>(null);
-	/** 最近一次按 OKLCH 调出的颜色超出 sRGB，存下来的是截过的颜色。 */
 	const [clipped, setClipped] = useState(false);
 	const [precise, setPrecise] = useState(false);
 	const hexDirty = useRef(false);
@@ -75,7 +67,6 @@ export function ColorEditor({
 		return () => window.clearTimeout(timer);
 	}, [copyState]);
 
-	/** 不经 OKLCH 的改动：提交后不再有截过的颜色。 */
 	const commit = (next: string) => {
 		setClipped(false);
 		onCommit(next);

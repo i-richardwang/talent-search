@@ -1,8 +1,3 @@
-/*
- * 同一元素上的修饰类与基础类特异性相同，写在后面才压得过基础类。进出场由 motion 放，
- * 这里不写过渡。
- */
-
 .ui-drawer-backdrop {
 	position: fixed;
 	z-index: var(--z-index-popup);
@@ -19,7 +14,7 @@
 
 	display: flex;
 
-	/* 尺寸在这里夹住而不在面板上：尺寸给大了是盒子变窄，面板不会离开贴着的那条边 */
+	/* 在外层限制最大视口尺寸，确保超宽时面板仍贴紧锚定侧边。 */
 	max-width: 100dvw;
 	max-height: 100dvh;
 	outline: none;
@@ -35,7 +30,6 @@
 	inset-inline-end: 0;
 }
 
-/* 挂在页面里某个容器中的抽屉：跟着容器定位、按容器的层级叠放，出了容器的部分裁掉 */
 .ui-drawer-popup-contained {
 	position: absolute;
 	z-index: auto;
@@ -60,7 +54,6 @@
 	background: var(--color-container);
 }
 
-/* 只圆朝着内容的两角，贴着视口的那条边保持直角 */
 .ui-drawer-panel-left {
 	border-inline-end: 1px solid var(--color-border);
 	border-start-end-radius: var(--radius-lg);
@@ -94,7 +87,7 @@
 	min-width: 0;
 	margin: 0;
 
-	font-size: 17px; /* 不在字阶上：抽屉标题比 16 的大号字再大一点 */
+	font-size: 17px; /* 抽屉标题专用字号，不纳入全局字阶 */
 	font-weight: 600;
 	line-height: 1.4;
 	color: var(--color-fg);
@@ -134,7 +127,6 @@
 		background 160ms var(--ease-soft),
 		transform 160ms var(--ease-soft);
 
-	/* 32px 的面补回 40px 的触控范围，不挤动头部的排布 */
 	&::after {
 		content: "";
 		position: absolute;
@@ -161,10 +153,7 @@
 	min-height: 0;
 }
 
-/*
- * 正文随内容长高、至少一屏：不按弹性项拉伸成恰好一屏高，否则内容一长就溢出这个框，
- * 底下的 12px 内边距留在框里、滚到底时内容贴着面板底边。
- */
+/* 用 align-self: flex-start 配合 min-height: 100% 避免被父级 flex 锁死高度，确保滚动到底部时保留下内边距。 */
 .ui-drawer-body-content {
 	display: flex;
 	flex-direction: column;

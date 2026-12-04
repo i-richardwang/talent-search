@@ -27,7 +27,6 @@ import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { CLAIMS } from "../../samples/conditions";
 import { evidenceOn, experience, RESULTS } from "../../samples/people";
 
-/** 每类来源在试用里配的证据：抽取出的说法和投入档。 */
 const ROUTE_EVIDENCE: Record<
 	Route,
 	Pick<
@@ -71,7 +70,6 @@ const ROUTE_EVIDENCE: Record<
 
 const ROUTES = Object.keys(ROUTE_EVIDENCE) as Route[];
 
-/** 按来源拼一段证据和它的累计依据。 */
 function sample(
 	route: Route,
 	{
@@ -267,7 +265,6 @@ function Usage() {
 	);
 }
 
-/** 证据行：一条主张的一行证据，以及它的点阵、图例和未命中行。 */
 export function EvidencePage() {
 	return (
 		<DocPage

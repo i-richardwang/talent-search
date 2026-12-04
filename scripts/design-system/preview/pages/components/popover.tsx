@@ -20,7 +20,6 @@ import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Trigger = "hover" | "click";
 
-/** 试用区列出的方位。 */
 const PLACEMENTS: { label: string; value: Placement }[] = [
 	{ label: "上", value: "top" },
 	{ label: "下", value: "bottom" },

@@ -28,7 +28,7 @@ import { toast } from "./ui/toast";
 
 type List = Awaited<ReturnType<typeof loadLists>>[number];
 
-/** 改一份清单。没存上时提示一句再抛出：就地编辑靠它留在输入框里。 */
+/** 更新清单并在失败时弹出提示后继续抛错，供就地编辑保留输入态。 */
 export async function applyListOrThrow(data: ListMutation) {
 	try {
 		return await saveList({ data });
@@ -38,14 +38,12 @@ export async function applyListOrThrow(data: ListMutation) {
 	}
 }
 
-/** 改一份清单。没存上时提示一句，返回 null。 */
 export function applyList(data: ListMutation) {
 	return applyListOrThrow(data).catch(() => null);
 }
 
 type Member = { personId: string; name: string };
 
-/** 清单里一个人的阶段、清单备注和去留：清单的表格、看板和人的详情共用。 */
 export function useListMember(listId: string) {
 	const router = useRouter();
 
@@ -61,7 +59,6 @@ export function useListMember(listId: string) {
 		await router.invalidate();
 	}
 
-	/** 没存上时抛错，写好的备注留在输入框里。 */
 	async function changeNote(member: Member, note: string) {
 		await applyListOrThrow({
 			action: "note",
@@ -153,10 +150,6 @@ function ChoiceList({
 	);
 }
 
-/**
- * 新建或修改一份清单的弹窗。新建时自带「新建清单」按钮，按下后载入最近搜索再打开；修改由
- * 调用处的菜单控制开关。
- */
 export function ListEditor({
 	list,
 	done,

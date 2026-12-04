@@ -48,14 +48,10 @@ import {
 } from "../../samples/people";
 import { LATEST_TURN_ID, ROOT_TURN_ID } from "../../samples/thread";
 
-/** 理解失败的每种原因，按产品的文案表列。 */
 const FAULTS = Object.keys(FAULT_COPY) as AttemptFault[];
-
-/* ---------- 试用：一次提交从等待走到结果 ---------- */
 
 type Ending = "results" | "incomplete" | "incompleteEmpty" | "empty" | "failed";
 
-/** `completing` 不在提交一句话的路上：它是直接改条件之后 AI 补人的那一段。 */
 type Step = "understanding" | "searching" | "completing" | "done";
 
 const OUTCOMES: Record<Ending, typeof OUTCOME> = {
@@ -66,7 +62,6 @@ const OUTCOMES: Record<Ending, typeof OUTCOME> = {
 	failed: OUTCOME,
 };
 
-/** 名单就位之后，这种结局要说明的一句；没有要说明的为 null。 */
 const ENDING_NOTE: Record<Ending, string | null> = {
 	results: null,
 	incomplete:
@@ -77,10 +72,8 @@ const ENDING_NOTE: Record<Ending, string | null> = {
 	failed: null,
 };
 
-/** 没有导航在进行。 */
 const STILL = { growing: false, refreshing: false, replacing: false };
 
-/** 名单在这一步等什么、等的时候长什么样：和工作台用同一个 `listWait`。 */
 function waitOf(step: Step): ListWait | null {
 	if (step === "done") return null;
 	if (step === "searching")
@@ -88,16 +81,11 @@ function waitOf(step: Step): ListWait | null {
 	return listWait(step, null, STILL);
 }
 
-/**
- * 一次提交的名单那一列：先理解（AI 在这一步里把搜到的经历看完）、再搜索，最后得到选定的结果。
- * 直接改条件的那一次不经过理解：名单留着，表头写正在补人。
- */
 function Run({ ending, step }: { ending: Ending; step: Step }) {
 	const outcome = OUTCOMES[ending];
 	const picks = usePicks(LATEST_TURN_ID, outcome);
 	const failed = ending === "failed" && step === "done";
 	const wait = waitOf(step);
-	// 名单不完整的说明在名单上方；空名单的原因在空态里说，还在等的时候这句话还没定
 	const incomplete =
 		step === "done" && outcome.results.length > 0 ? outcome.incomplete : null;
 	const noop = () => {};
@@ -200,8 +188,6 @@ function Playground() {
 	);
 }
 
-/* ---------- 理解失败 ---------- */
-
 function Faults() {
 	const [last, setLast] = useState<string | null>(null);
 	return (
@@ -247,9 +233,6 @@ function Faults() {
 	);
 }
 
-/* ---------- 名单还不完整 ---------- */
-
-/** 名单不空、但还不能算完整的几种时候，各在哪里说、说什么。 */
 function Completeness() {
 	const [last, setLast] = useState<string | null>(null);
 	return (
@@ -333,8 +316,6 @@ function Completeness() {
 	);
 }
 
-/* ---------- 空态 ---------- */
-
 function Empties() {
 	const [mode, setMode] = useState<SearchMode>("conversation");
 	const [last, setLast] = useState<string | null>(null);
@@ -405,9 +386,6 @@ function Empties() {
 	);
 }
 
-/* ---------- 找不到 ---------- */
-
-/** 两种找不到：地址指向的页面或搜索记录不存在。 */
 const NOT_FOUND = {
 	page: PageNotFound,
 	turn: TurnNotFound,
@@ -438,8 +416,6 @@ function NotFound() {
 		</div>
 	);
 }
-
-/* ---------- 页面事件 ---------- */
 
 function Events() {
 	return (
@@ -474,7 +450,6 @@ function Events() {
 	);
 }
 
-/** 加载、空态与报错：名单那一列在等待、没结果、没理解出来时各说什么，给哪条下一步。 */
 export function StatesPage() {
 	return (
 		<DocPage

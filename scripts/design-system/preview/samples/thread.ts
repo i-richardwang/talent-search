@@ -17,12 +17,6 @@ import {
 	T0,
 } from "./trace";
 
-/*
- * 对话链：一次找人任务的三轮、正在理解的一轮、改完条件正在补人的一轮、最近搜索。
- * 人名、工号、公司、部门、学校全是编的，和人才库无关；类型都从产品代码导入。
- */
-
-/** 每条条件点开后的说明，按条件的名称写，和服务端照条件解析出来的一样（`server/explain.ts`）。 */
 const EXPLAINED_BY_LABEL: Record<string, ConditionExplained> = {
 	推荐系统: {
 		options: [],
@@ -69,7 +63,6 @@ const EXPLAINED_BY_LABEL: Record<string, ConditionExplained> = {
 	},
 };
 
-/** 各轮出现过的条件按 id 配上说明；每一轮都带这一份，线程按条件 id 取。 */
 const EXPLAINED: ThreadTurn["explained"] = Object.fromEntries(
 	asQuery(SHARING_CONDITIONS).map((c) => {
 		const explained = EXPLAINED_BY_LABEL[c.label];
@@ -78,13 +71,10 @@ const EXPLAINED: ThreadTurn["explained"] = Object.fromEntries(
 	}),
 );
 
-/** 链头那一轮的 id，也是这次找人任务的 id。 */
 export const ROOT_TURN_ID = "turn-a1";
 
-/** 链头那句话：这次找人任务的标题。 */
 export const TASK_TITLE = "找做过推荐系统的算法工程师，最好在大厂待过三年以上";
 
-/** 链头：一句需求，整理出两条条件，意思都明确，AI 不多说。 */
 const ROUND1: ThreadTurn = {
 	id: ROOT_TURN_ID,
 	mode: "conversation",
@@ -100,7 +90,6 @@ const ROUND1: ThreadTurn = {
 	explained: EXPLAINED,
 };
 
-/** 第二轮：补充一句，加了两条；两处要求人才库里搜不了，AI 问要不要换成相近的找法，给一句可以选的回答。 */
 const ROUND2: ThreadTurn = {
 	id: "turn-a2",
 	mode: "conversation",
@@ -127,10 +116,6 @@ const ROUND2: ThreadTurn = {
 	explained: EXPLAINED,
 };
 
-/**
- * 第三轮：HR 在条件上直接移除了学历，没有说话。不是硕士的候选人进了范围，AI 接着把他们的
- * 经历看完，这一轮底下是补人的过程。
- */
 const ROUND3: ThreadTurn = {
 	id: "turn-a3",
 	mode: "conversation",
@@ -146,7 +131,6 @@ const ROUND3: ThreadTurn = {
 	explained: EXPLAINED,
 };
 
-/** 第二轮之后 HR 选了 AI 给的那句回答：它就是下一句话，AI 照着再理解一轮，多了一条加分的条件。 */
 export const ANSWERED_TURN: ThreadTurn = {
 	id: "turn-a3-chosen",
 	mode: "conversation",
@@ -162,28 +146,18 @@ export const ANSWERED_TURN: ThreadTurn = {
 	explained: EXPLAINED,
 };
 
-/** 整条对话链，链头在前；名单看的是最后一轮。 */
 export const THREAD: ThreadTurn[] = [ROUND1, ROUND2, ROUND3];
 
-/** 链头那一轮；只看它时它也是最后一轮。 */
 export const ROOT_TURN = ROUND1;
 
-/** 第二轮 AI 在问；只看前两轮时它是最后一轮。 */
 export const ASKING_TURN = ROUND2;
 
 export const LATEST_TURN = ROUND3;
 export const LATEST_TURN_ID = LATEST_TURN.id;
 
-/**
- * 还在等 AI 的几轮发生在打开页面前几秒：计时从这一次处理开始的时刻算起，放在过去的
- * 固定时刻上会算出一整天。
- */
+/** 进行中轮次须使用相对当前时间的起始时刻，避免已耗时显示为过长时长。 */
 const JUST_NOW = Date.now() - 3000;
 
-/**
- * 第三轮刚改完、AI 还在补人时的样子：条件已经有了，名单先按确认过的出；补人没成时也是它，
- * 配上出错的环节。
- */
 export const COMPLETING_TURN: ThreadTurn = {
 	...ROUND3,
 	trace: [],
@@ -193,12 +167,10 @@ export const COMPLETING_TURN: ThreadTurn = {
 	explained: EXPLAINED,
 };
 
-/** 补人补到一半时已经走过的步骤：刚取来新进范围的那些经历。 */
 export const COMPLETING_TRACE: TraceStep[] = [
 	{ at: JUST_NOW + 900, tool: "read", segments: 41, left: 41 },
 ];
 
-/** 刚说完、AI 还在理解的一轮：还没有条件，步骤走到一半。 */
 export const PENDING_TURN: ThreadTurn = {
 	id: "turn-a4",
 	mode: "conversation",
@@ -214,7 +186,6 @@ export const PENDING_TURN: ThreadTurn = {
 	explained: EXPLAINED,
 };
 
-/** 理解到一半时已经走过的步骤，线程在运行中逐步显示它：正看到第一批经历。 */
 export const PENDING_TRACE: TraceStep[] = [
 	{
 		at: JUST_NOW + 1200,
@@ -233,7 +204,6 @@ export const PENDING_TRACE: TraceStep[] = [
 	{ at: JUST_NOW + 2100, tool: "read", segments: 160, left: 214 },
 ];
 
-/** 一条新任务的链头，还在理解：没有上一轮，也还没有步骤。 */
 export const FRESH_TURN: ThreadTurn = {
 	id: "turn-b1",
 	mode: "conversation",
@@ -249,7 +219,6 @@ export const FRESH_TURN: ThreadTurn = {
 	explained: EXPLAINED,
 };
 
-/** 一条对话记录的样例：只有一条必须的经历主张。 */
 const said = (
 	turnId: string,
 	title: string,
@@ -265,7 +234,6 @@ const said = (
 	turnId,
 });
 
-/** 最近搜索：导航栏和首页「最近搜索」里的几条，新的在前，比首页列的八条多一条。 */
 export const RECENT: RecentSearch[] = [
 	{
 		ageSeconds: 40,

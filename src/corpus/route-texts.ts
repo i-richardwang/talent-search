@@ -1,21 +1,3 @@
-/**
- * 一段经历有哪些说法：每一条都在说这个人自己做过什么。
- *
- * 解析与测试夹具共用这份组合方式；检索按字面在每条说法上找。
- *
- * - `role`：公司内的一段任职一条，序列和岗位连成一句（「技术 · 研发 · 后端｜高级工程师」）：
- *   岗位名常常太空，有了序列才说得清做的是哪一行。部门只回答「在哪」，由按名字找的
- *   条件使用，不进这里：部门做什么不等于这个人做什么，说法里带着部门名，
- *   坐在推荐算法组的后端就会被当成做推荐算法的人。
- * - `title`：入职前的岗位名，原样。入职前的公司名只回答「在哪」，由按名字找的条件
- *   使用，不进这里。
- * - 自述每段只有一种来源：已读段取抽出的能力（`skill`），连同这个人在每一项上
- *   投入多深；未读段取原文（`description`）。原文始终保留在经历行上供核对。
- *   抽取答不出记为未能作答，按未读段取原文；端点故障中止当前批次，下一轮接着。
- *
- * 哪一类为空就没有那一类，不存空串。
- */
-
 import type { Route } from "#/db/schema";
 import type { Engagement } from "#/lib/engagement";
 import type { Extraction } from "./extract";
@@ -30,14 +12,13 @@ export type RouteSource = {
 	description: string;
 };
 
-/** 一条说法与它属于哪一类。投入档只有能力那一类带。 */
 export type Phrasing = {
 	route: Route;
 	text: string;
 	engagement: Engagement | null;
 };
 
-/** 这一段的全部说法。`extraction` 为 null 是「没读过」，不是「读了没读出来」。 */
+/** 不含公司/部门名，避免将所在组织误判为个人能力；extraction 为 null 时回退原文。 */
 export function phrasesOf(
 	s: RouteSource,
 	extraction: Extraction | null,
@@ -59,34 +40,8 @@ export function phrasesOf(
 
 const ROLE_SEPARATOR = "｜";
 
-/** 公司内一段任职的一句：序列三级和岗位名，缺的那样不写。 */
 function roleText(s: RouteSource): string {
 	return [[s.seqL1, s.seqL2, s.seqL3].filter(Boolean).join(" · "), s.title]
 		.filter(Boolean)
 		.join(ROLE_SEPARATOR);
 }
-
-const SAMPLE: RouteSource = {
-	kind: "internal",
-	unemployed: false,
-	title: "岗位",
-	seqL1: "一级",
-	seqL2: "二级",
-	seqL3: "三级",
-	description: "原文",
-};
-
-/**
- * 组合方式的身份，由 `deriveStandard` 计入解析版本：几段写满各项的样例经历走一遍
- * 组合方式，得到的说法就是身份。组合方式一变，这串字跟着变，所有段按新组合方式重新解析。
- */
-export const PHRASING = JSON.stringify(
-	[
-		SAMPLE,
-		{ ...SAMPLE, seqL3: "" },
-		{ ...SAMPLE, kind: "external" as const },
-	].flatMap((s) => [
-		phrasesOf(s, null),
-		phrasesOf(s, { items: [{ text: "能力", engagement: "主导" }] }),
-	]),
-);

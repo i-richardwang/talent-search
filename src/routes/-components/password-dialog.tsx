@@ -13,10 +13,6 @@ const REFUSED: Record<PasswordRefusal, string> = {
 	length: `新密码须为 ${PASSWORD_MIN}–${PASSWORD_MAX} 个字符`,
 };
 
-/**
- * 改自己的密码。`onChange` 把当前密码和新密码交给服务端，返回没改成的原因；改成了别处的登录
- * 都会退出，这一处照常用。提交归表单自己：回车和按钮是同一件事。
- */
 export function PasswordDialog({
 	open,
 	onClose,

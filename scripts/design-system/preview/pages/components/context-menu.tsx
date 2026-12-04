@@ -24,7 +24,6 @@ import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
-/** 合成的几条搜索记录。 */
 const RECORDS = [
 	{ icon: MessageSquareTextIcon, id: "a", label: "做过推荐系统的后端" },
 	{ icon: TextSearchIcon, id: "b", label: "Flink · 3 年以上" },
@@ -81,7 +80,6 @@ function Playground() {
 	);
 }
 
-/** 一条搜索记录的菜单项：行尾「…」和右键共用这一份。 */
 const recordItems = (onPick: (label: string) => void): DropdownItem[] => [
 	{
 		icon: LinkIcon,

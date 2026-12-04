@@ -3,11 +3,6 @@ import { Button } from "#/components/ui/button";
 import { useRecents } from "../-lib/recents";
 import { LoadFailed, RecentItem } from "./recent-item";
 
-/**
- * 全部搜索记录，导航栏的「更多」和首页的「查看全部」都打开它。`anchored`（导航栏常驻时）
- * 从导航栏的右缘滑出，点别处不收起；不然贴着窗口左边滑出。列的是已经取到的记录，和导航栏
- * 读同一份；「加载更多」接着取下一页。
- */
 export function AllRecentsDrawer({
 	open,
 	onClose,

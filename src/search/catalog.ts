@@ -1,15 +1,4 @@
-/**
- * 数据目录：查询理解的模型能读的数据，每个关系、每一列的中文名、含义和口径。
- *
- * 关系就是 `db/schema.ts` 里 `catalog` schema 的视图，加上每次检索由外壳物化的命中表
- * `hit`。这里的声明有四个读者：查询理解的系统提示词（静态的一份目录）、SQL 白名单
- * （`server/sandbox.ts` 按它核对引用的关系和列）、`discover` 工具（活的统计）、搜索条件的
- * 详情（`server/explain.ts` 把条件翻给 HR 看，列名换成筛选里那一维的名字、代码换成说法；
- * 这两样不进提示词）。
- * 视图的列名由类型和 schema 绑定：视图多一列、这里少写一列，类型检查不过。
- *
- * 目录文本是提示词的一部分，所以它也是一份「标准」：目录变了，查询理解的验收要重跑。
- */
+/** 查询理解提示词、SQL 白名单（server/sandbox.ts）与条件说明（server/explain.ts）的唯一定义；变更后需重跑 eval:understand。 */
 import type { PgViewWithSelection } from "drizzle-orm/pg-core";
 import type {
 	catalogEducation,
@@ -31,28 +20,20 @@ type ColumnsOf<V> =
 		? keyof F & string
 		: never;
 
-/**
- * 一列的声明。有限取值的列 `discover` 给出取值和人数：enum 只筛；ordinal 还能比高低，
- * `rank` 是同一关系里它的档高列，列取值时按它从低到高排。
- */
+/** says 与 dimension 仅用于 server/explain.ts，不进入提示词。 */
 type CatalogColumn<C extends string = string> = {
 	type: "text" | "int" | "date" | "text[]";
 	label: string;
 	meaning: string;
-	/** 取值是代码时，每个代码对 HR 怎么说（条件的说明用，`server/explain.ts`） */
 	says?: Record<string, string>;
-	/** 这一列就是名单上方筛选的哪一维：给 HR 看时用那一维的名字（`server/explain.ts`） */
 	dimension?: DimKey;
 } & ({ values?: "enum" } | { values: "ordinal"; rank: C });
 
 export type CatalogRelation<C extends string = string> = {
-	/** 关系名，也是 SQL 里写的名字 */
 	name: string;
 	label: string;
-	/** 一行是什么 */
 	rows: string;
 	columns: Record<C, CatalogColumn<C>>;
-	/** 口径：缺失算什么、怎么去重、能不能跨期比 */
 	notes: string[];
 };
 
@@ -190,13 +171,13 @@ const experience: CatalogRelation<ColumnsOf<typeof catalogExperience>> = {
 	label: "工作经历",
 	rows: "一段工作经历（公司内的一段任职，或外部的一段经历）",
 	columns: {
-		id: { type: "int", label: "段", meaning: "这一段的身份" },
+		id: { type: "int", label: "段", meaning: "经历主键" },
 		person_id: { type: "text", label: "人员编号", meaning: "只作关联键" },
 		kind: {
 			type: "text",
 			label: "来源",
 			dimension: "kind",
-			meaning: "internal 是公司内的任职，external 是外部的经历",
+			meaning: "internal 表示公司内任职，external 表示外部经历",
 			values: "enum",
 			says: KIND_NAMES,
 		},
@@ -205,107 +186,107 @@ const experience: CatalogRelation<ColumnsOf<typeof catalogExperience>> = {
 			label: "经历类型",
 			dimension: "experienceType",
 			meaning:
-				"work 是全职工作，internship 是实习，project 是独立科研/校园/开源项目；公司内任职固定为 work",
+				"work 为全职工作，internship 为实习，project 为独立科研/校园/开源项目；公司内任职固定为 work",
 			values: "enum",
 			says: EXPERIENCE_TYPE_NAMES,
 		},
-		start_date: { type: "date", label: "开始", meaning: "这一段的开始日" },
+		start_date: { type: "date", label: "开始", meaning: "开始日期" },
 		end_date: {
 			type: "date",
 			label: "结束",
-			meaning: "这一段的结束日；为空表示至今",
+			meaning: "结束日期；为空表示至今",
 		},
 		months: {
 			type: "int",
 			label: "月数",
 			dimension: "minMonths",
-			meaning: "这一段有多少个月",
+			meaning: "单段持续月数",
 		},
 		company: {
 			type: "text",
 			label: "公司",
-			meaning: "外部那家公司的名字；公司内的任职为空",
+			meaning: "外部雇主名称；公司内任职为空",
 		},
 		company_tag: {
 			type: "text",
 			label: "公司档",
 			dimension: "companyTag",
-			meaning: "人事登记的外部那家公司的档；公司内的任职为空",
+			meaning: "人事登记的外部公司档次；公司内任职为空",
 			values: "enum",
 		},
 		company_nature: {
 			type: "text",
 			label: "企业性质",
-			meaning: "人事登记的外部那家公司的性质：民企、外企、国企这类",
+			meaning: "人事登记的外部企业性质（如民企、外企、国企）",
 			values: "enum",
 		},
 		company_name: {
 			type: "text",
 			label: "公司规范名",
-			meaning: "company 的各种写法对到的那家公司；没认出是哪家公司时为空",
+			meaning: "company 映射后的标准公司名；未匹配时为空",
 		},
 		company_group: {
 			type: "text",
 			label: "集团",
-			meaning: "那家公司所属的集团，没有上级的就是它自己",
+			meaning: "所属集团名称；无上级集团时为自身",
 		},
 		main_industries: {
 			type: "text[]",
 			label: "主营行业",
 			dimension: "industry",
-			meaning: "那家公司的主营行业，连同每一级上级行业",
+			meaning: "外部公司主营行业（含所有上级行业）",
 			values: "enum",
 		},
 		industries: {
 			type: "text[]",
 			label: "涉足行业",
-			meaning: "那家公司做的全部行业（主营在内），连同每一级上级行业",
+			meaning: "外部公司全部涉足行业（含主营及所有上级行业）",
 			values: "enum",
 		},
 		company_circles: {
 			type: "text[]",
 			label: "名企组合",
-			meaning: "那家公司属于的约定俗成的组合，例如四大、MBB",
+			meaning: "外部公司所属的名企集合（如四大、MBB）",
 			values: "enum",
 		},
 		department: {
 			type: "text",
 			label: "部门",
-			meaning: "公司内任职的末级部门；外部的经历为空",
+			meaning: "公司内任职末级部门；外部经历为空",
 		},
 		department_path: {
 			type: "text",
 			label: "部门路径",
-			meaning: "公司内任职的完整部门路径；外部的经历为空",
+			meaning: "公司内任职完整部门路径；外部经历为空",
 		},
-		title: { type: "text", label: "岗位", meaning: "岗位名" },
+		title: { type: "text", label: "岗位", meaning: "岗位名称" },
 		level: {
 			type: "text",
 			label: "职级原文",
-			meaning: "这一段登记的职级原文，只在公司内的任职上有",
+			meaning: "公司内任职登记的原始职级；外部经历为空",
 		},
 		seq_l1: {
 			type: "text",
 			label: "一级序列",
 			dimension: "seq",
-			meaning: "登记的序列；外部的经历是按岗位名对齐的序列",
+			meaning: "内部登记序列或外部模型对齐序列",
 		},
-		seq_l2: { type: "text", label: "二级序列", meaning: "和一级序列成对" },
+		seq_l2: { type: "text", label: "二级序列", meaning: "与一级序列成对" },
 		skills: {
 			type: "text[]",
 			label: "能力词",
 			dimension: "skill",
-			meaning: "从外部简历读出的能力词的标准写法，连同它们更宽的词",
+			meaning: "外部简历抽取能力词的标准写法（含上位词）",
 		},
 	},
 	notes: [
-		"待业不是一段工作经历，不在这里。",
-		"experience_type 区分全职工作（work）、实习（internship）与独立科研/校园/开源项目（project）；公司内任职与历史未标注外部段为 work，HR 明确限定经历类型时按此列筛。",
-		"公司和公司的各项属性只在外部的经历上，部门只在公司内的任职上，一段只有其一。",
-		"行业、集团、名企组合说的是那家公司，不是这个人做的事：在外卖公司待过不等于做过外卖业务，做过什么仍写进 seek。",
-		"行业是一棵树，取值连同上级都在数组里：:v = any(e.main_industries) 写上级行业就包含它下面的每一个细分。",
-		"公司没认出来、或认出来了但没有行业时，行业两列为空，不满足任何行业条件；「不是某行业」同样不成立。",
-		"做过什么不按岗位名或部门名的字面筛：写进 seek，命中在 hit 上。",
+		"待业记录不进入本视图。",
+		"experience_type 区分 work / internship / project；仅在 HR 明确限定经历类型时筛选。",
+		"公司属性仅存在于外部经历，部门属性仅存在于内部任职，两者互斥。",
+		"行业、集团、名企组合描述雇主背景而非个人职责；工作内容仍通过 seek 检索。",
+		"行业数组已展开所有上级节点：:v = any(e.main_industries) 匹配上级行业即包含其全部细分。",
+		"未关联公司或无行业标注时行业列为空，不满足任何行业条件（含否定条件）。",
+		"工作内容不要直接用 title 或 department 字面筛选，应通过 seek 召回与判据过滤。",
 	],
 };
 
@@ -667,24 +648,25 @@ const scale: CatalogRelation<ColumnsOf<typeof catalogScale>> = {
 	],
 };
 
-/**
- * 命中表：一行是这条条件的「做过什么」在一段经历上命中的一条说法，每次检索由外壳按这条条件的
- * `seek` 物化，只能通过别名 `h` 读，不能在子查询里另外 from 它。
- */
+/** 检索外壳按条件 seek 物化的临时命中表；仅能通过别名 h 访问，不可在子查询 FROM 中直接引用。 */
 export const HIT: CatalogRelation<
 	"experience_id" | "person_id" | "route" | "phrase" | "engagement"
 > = {
 	name: "hit",
 	label: "命中",
-	rows: "这条条件的 seek 在一段经历上命中的一条说法",
+	rows: "当前 seek 条件在某段经历上的单条命中",
 	columns: {
-		experience_id: { type: "int", label: "段", meaning: "命中的段，等于 e.id" },
-		person_id: { type: "text", label: "人员编号", meaning: "命中的人" },
+		experience_id: {
+			type: "int",
+			label: "段",
+			meaning: "命中经历主键，等于 e.id",
+		},
+		person_id: { type: "text", label: "人员编号", meaning: "命中人员编号" },
 		route: {
 			type: "text",
-			label: "说法",
+			label: "命中来源",
 			meaning:
-				"命中的是哪一类说法：role 公司内任职整句、title 外部岗位名、skill 简历读出的能力词、description 没读过的简历原文",
+				"命中来源类型：role（公司内任职）、title（外部岗位）、skill（抽取能力词）、description（简历原文）",
 			values: "enum",
 			says: {
 				role: "任职记录",
@@ -696,23 +678,22 @@ export const HIT: CatalogRelation<
 		phrase: {
 			type: "text",
 			label: "能力词",
-			meaning: "命中的能力词原文，只有 skill 那类带",
+			meaning: "命中的能力词原文（仅 skill 类型非空）",
 		},
 		engagement: {
 			type: "text",
 			label: "投入",
-			meaning: "能力词的投入档：主导、做过、提到，只有 skill 那类带",
+			meaning: "能力词投入深度：主导、做过、提到（仅 skill 类型非空）",
 			values: "enum",
 		},
 	},
 	notes: [
-		"命中只说明这一段是候选；写了判据的条件，确认过符合的段才算数，排除也只认确认过符合的段。",
-		"seek 没写 patterns 时每一段各有一行，route 是它登记的那条说法：公司内 role、外部 title。",
-		"一段可以有几行命中；外壳按段去重，留最对得上的一行。",
+		"hit 表示正则召回的候选；带 criterion 时仅经审核确认符合的段生效，exclude 亦仅排除已确认符合的段。",
+		"seek.patterns 为空时每段经历生成一行，route 为默认登记来源（内部 role、外部 title）。",
+		"同一经历段命中多条时，由执行外壳按段去重保留最优一条。",
 	],
 };
 
-/** 目录里的关系，按提示词里的顺序；`hit` 另列，只能经别名 `h` 读。 */
 export const CATALOG: readonly CatalogRelation[] = [
 	person,
 	experience,
@@ -725,7 +706,6 @@ export const CATALOG: readonly CatalogRelation[] = [
 	interviewRound,
 ];
 
-/** 一列的声明；目录里没有这个关系或这一列时为 undefined。 */
 export function columnOf(relation: string, column: string) {
 	const found = CATALOG.find((r) => r.name === relation);
 	return found && Object.hasOwn(found.columns, column)
@@ -733,13 +713,11 @@ export function columnOf(relation: string, column: string) {
 		: undefined;
 }
 
-/** 有高低的列的档高列：同一关系里和它并列声明的 `*_rank`。不是有高低的列为 null。 */
 export function rankOf(relation: string, column: string): string | null {
 	const declared = columnOf(relation, column);
 	return declared?.values === "ordinal" ? declared.rank : null;
 }
 
-/** 目录写进提示词的样子：每个关系一段，列一行，口径跟在后面。 */
 export function catalogText(): string {
 	const relation = (r: CatalogRelation, alias: string) =>
 		[

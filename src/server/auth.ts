@@ -60,7 +60,7 @@ function createAuth() {
 			minPasswordLength: PASSWORD_MIN,
 			maxPasswordLength: PASSWORD_MAX,
 		},
-		// 每次从数据库读取身份，撤销会话、修改角色在下一次请求就生效。
+		// 禁用 Cookie 缓存，确保会话撤销与角色变更在下次请求立即生效
 		session: { cookieCache: { enabled: false } },
 		rateLimit: { enabled: true },
 		plugins: [
@@ -76,7 +76,7 @@ let instance: ReturnType<typeof createAuth> | undefined;
 /** 构建、同步与解析不需要认证密钥；只有认证请求和账号管理才初始化。 */
 export const getAuth = () => (instance ??= createAuth());
 
-/** 浏览器只开放登录、退出和会话；账号管理仅能从受信任的本机命令行调用。 */
+/** 仅向浏览器暴露登录、退出与会话查询端点，屏蔽 Better Auth 插件自带的管理路由。 */
 export function handleAuth(request: Request): Promise<Response> | Response {
 	const path = new URL(request.url).pathname.slice("/api/auth".length);
 	const allowed =

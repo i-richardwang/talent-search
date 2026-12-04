@@ -1,11 +1,6 @@
 import type { HTMLAttributes } from "react";
 import { cn } from "#/lib/utils";
 
-/*
- * 加载占位。`Skeleton` 是一块，其余形状都由这一块拼成；`Skeleton.Text` 每行占住一档字阶的
- * 行高，和真字换上来时不晃。
- */
-
 type Length = number | string;
 
 interface SkeletonProps
@@ -39,7 +34,7 @@ interface SkeletonTextProps {
 	width?: Length;
 }
 
-/** 一行块高是字号与行高的中间值，上下各留行高减字号的四分之一，三者合起来正好一行。 */
+// 块高取字号与行高的均值，上下各留 (行高 - 字号) / 4，合计恰好等于一行高度。
 function rowMetrics(size: SkeletonTextSize) {
 	const font = `var(--text-${size})`;
 	const line = `var(--text-${size}--line-height)`;
@@ -77,7 +72,6 @@ interface SkeletonAvatarProps extends Omit<SkeletonProps, "height" | "width"> {
 	size?: Length;
 }
 
-/** 圆形的一块。 */
 function SkeletonAvatar({
 	className,
 	size = 40,

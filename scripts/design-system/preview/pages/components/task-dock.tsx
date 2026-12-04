@@ -16,7 +16,7 @@ const FILES = [
 	"高嘉树_简历.pdf",
 ] as const;
 
-/** 停靠用 fixed 定位；套一层 transform 的框，示例里它就停在框的右下角。 */
+// TaskDock 使用 fixed 定位，外层加 transform 以建立包含块，使其停靠在示例容器右下角
 function Frame({ children }: { children: ReactNode }) {
 	return (
 		<div className="relative h-72 w-full transform-gpu overflow-hidden rounded-lg bg-canvas">
@@ -74,7 +74,6 @@ function Dock({
 	);
 }
 
-/** 点一下开始传三份，一秒传完一份，最后一份失败。 */
 function Playground() {
 	const [uploads, setUploads] = useState<Upload[]>([]);
 	const next = uploads.findIndex((one) => one.state === "uploading");
