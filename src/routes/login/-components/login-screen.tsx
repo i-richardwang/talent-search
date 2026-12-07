@@ -3,9 +3,9 @@ import {
 	EyeOffIcon,
 	LockKeyholeIcon,
 	UserRoundIcon,
-	UsersRoundIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { Logo } from "#/components/logo";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { AppContent, AppLayout, NavHeader } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
@@ -31,8 +31,8 @@ export function LoginScreen({
 				<NavHeader
 					left={
 						<>
-							<Icon icon={UsersRoundIcon} />
-							<span className="font-medium">人才搜索</span>
+							<Logo className="size-6" />
+							<span className="ml-1.5 font-medium">人才搜索</span>
 						</>
 					}
 				/>

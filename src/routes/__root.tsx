@@ -46,8 +46,17 @@ export const Route = createRootRoute({
 			{ charSet: "utf-8" },
 			{ name: "viewport", content: "width=device-width, initial-scale=1" },
 			{ title: "人才搜索" },
+			// iOS 添加到主屏幕时默认取页面标题，各页标题不同，这里固定为产品名。
+			{ name: "apple-mobile-web-app-title", content: "人才搜索" },
 		],
-		links: [{ rel: "stylesheet", href: appCss }],
+		// 图标由 scripts/icons/ 生成在 public/。.ico 标 sizes="32x32"，Chrome 才会选用 SVG 而不是两个都下载。
+		links: [
+			{ rel: "stylesheet", href: appCss },
+			{ rel: "icon", href: "/favicon.ico", sizes: "32x32" },
+			{ rel: "icon", href: "/icon.svg", type: "image/svg+xml" },
+			{ rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+			{ rel: "manifest", href: "/manifest.webmanifest" },
+		],
 	}),
 	beforeLoad: async ({ location }) => {
 		const user = await currentUser();
