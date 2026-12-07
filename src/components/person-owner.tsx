@@ -5,7 +5,6 @@ import { othersProtected, protectedNotice } from "#/lib/person-status";
 import type { PersonOwnerSummary } from "#/search/result";
 import { loadOwnerCandidates, setPersonOwner } from "#/server/talent-functions";
 import { OwnerName } from "./person-status";
-import { usePoolPermissions } from "./pool-permissions";
 import { Button } from "./ui/button";
 import {
 	type DropdownItem,
@@ -20,6 +19,7 @@ import { confirmModal } from "./ui/modal";
 import { toast } from "./ui/toast";
 import { ToolbarButton } from "./ui/toolbar";
 import { ValueTrigger } from "./ui/value-trigger";
+import { useViewerPermissions } from "./viewer-permissions";
 
 type Colleague = { id: string; name: string };
 type Colleagues = Colleague[] | "loading" | "error";
@@ -102,7 +102,7 @@ export function OwnerMenu({
 	onChanged?: () => Promise<void> | void;
 }) {
 	const router = useRouter();
-	const { viewerId } = usePoolPermissions();
+	const { viewerId } = useViewerPermissions();
 	const [busy, setBusy] = useState(false);
 	const mine = Boolean(owner.id && owner.id === viewerId);
 	const name = <OwnerName owner={owner} viewerId={viewerId} />;
@@ -236,7 +236,7 @@ export function BulkAssign({
 	) => Promise<{ updated: number; skipped: number }>;
 	onAssigned: () => void;
 }) {
-	const { admin, viewerId } = usePoolPermissions();
+	const { admin, viewerId } = useViewerPermissions();
 	const [busy, setBusy] = useState(false);
 	const external = people.filter((p) => p.talentType === "外部候选人");
 	const employees = people.length - external.length;

@@ -17,7 +17,7 @@ import { type AccountActions, AccountsPage } from "./-components/accounts-page";
 
 export const Route = createFileRoute("/accounts")({
 	beforeLoad: ({ context }) => {
-		if (!context.user?.admin) throw redirect({ to: "/" });
+		if (!context.user?.abilities["account:manage"]) throw redirect({ to: "/" });
 		return { self: context.user.username };
 	},
 	validateSearch: listSearchParams,

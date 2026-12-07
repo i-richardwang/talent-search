@@ -2,8 +2,13 @@ import "@tanstack/react-start/server-only";
 import { prunePhrases } from "#/corpus/phrases";
 import { corpusTransaction } from "#/corpus/session";
 import { pool } from "#/db";
+import {
+	CAN_OPERATE_POOL,
+	CAN_READ_POOL,
+	isAdminSql,
+	orgContains,
+} from "#/db/access";
 import { PERSON_ROLE, roleMatches } from "#/db/person-role";
-import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/db/pool-access";
 import { asReader, authorizedPool, withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { orgPathOf } from "#/lib/org";
@@ -36,7 +41,7 @@ export async function removeMember(
 		await authorizedPool(c, user, poolId);
 		const allowed = await c.query(
 			`select 1 from pool_member m join auth_user u on u.id=$3 and u.banned is not true
- where m.pool_id=$1 and m.person_id=$2 and (m.added_by=u.id or u.role='admin') for share of u`,
+ where m.pool_id=$1 and m.person_id=$2 and (m.added_by=u.id or ${isAdminSql("u")}) for share of u`,
 			[poolId, personId, user],
 		);
 		if (!allowed.rowCount)
@@ -83,7 +88,7 @@ export async function setTalentPool(
 		throw new Error("请输入池名和有效的部门路径");
 	await corpusTransaction(async (c) => {
 		const admin = await c.query(
-			"select id from auth_user where id=$1 and role='admin' and banned is not true for share",
+			`select id from auth_user u where id=$1 and ${isAdminSql("u")} and banned is not true for share`,
 			[user],
 		);
 		if (!admin.rowCount) throw new Error("仅管理员可以调整人才池");
@@ -91,7 +96,7 @@ export async function setTalentPool(
 		if (org) {
 			const exists = await c.query(
 				`select 1 from employment e, account_scope s where s.user_id=$2 and
-				starts_with(e.cur_dept_path||'>',$1||'>') and starts_with($1||'>',s.org_path||'>') limit 1`,
+				${orgContains("$1", "e.cur_dept_path")} and ${orgContains("s.org_path", "$1")} limit 1`,
 				[org, user],
 			);
 			if (!exists.rowCount) throw new Error("请选择权限范围内的组织");

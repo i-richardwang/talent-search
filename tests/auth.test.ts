@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { isAdmin, loginDestination } from "#/lib/auth";
+import { executeMiddleware } from "@tanstack/react-start";
+import { createServerEntry } from "@tanstack/react-start/server";
+import { runWithStartContext } from "@tanstack/start-storage-context";
+import {
+	CAN_OPERATE_POOL,
+	CAN_READ_POOL,
+	canCollaborateListSql,
+	isAdminSql,
+} from "#/db/access";
+import {
+	ABILITIES,
+	type Ability,
+	abilitiesOf,
+	isAdmin,
+	loginDestination,
+	POOL_ACCESS,
+	type PoolAccess,
+} from "#/lib/auth";
 import { ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -10,6 +27,7 @@ process.env.BETTER_AUTH_SECRET =
 process.env.BETTER_AUTH_URL = "http://localhost:3100";
 
 const { getAuth, handleAuth } = await import("#/server/auth");
+const { requireAbility } = await import("#/server/auth-functions");
 const { requireViewer, viewer } = await import("#/server/access");
 const {
 	changeOwnPassword,
@@ -58,6 +76,171 @@ async function login(username: string, password = PASSWORD) {
 	return new Headers({ cookie });
 }
 
+test("普通账号、管理员和未登录访问者的功能能力", () => {
+	const granted = (account: Parameters<typeof abilitiesOf>[0]) => {
+		const abilities = abilitiesOf(account);
+		return ABILITIES.filter((ability) => abilities[ability]);
+	};
+	assert.deepEqual(granted(null), []);
+	assert.deepEqual(granted({ role: "user", poolAccess: "none" }), [
+		"list:collaborate",
+		"export:run",
+	]);
+	assert.deepEqual(granted({ role: "user", poolAccess: "read" }), [
+		"pool:read",
+		"export:run",
+	]);
+	assert.deepEqual(granted({ role: "user", poolAccess: "operate" }), [
+		"pool:read",
+		"pool:operate",
+		"list:collaborate",
+		"export:run",
+	]);
+	for (const poolAccess of POOL_ACCESS)
+		assert.deepEqual(granted({ role: "admin", poolAccess }), ABILITIES);
+});
+
+test("SQL 与功能能力对管理员、人才池读写和共享清单协作的判定一致", async () => {
+	const { rows } = await pool.query<{
+		role: string | null;
+		admin: boolean;
+		poolAccess: PoolAccess;
+		read: boolean;
+		operate: boolean;
+		collaborate: boolean;
+	}>(
+		`select u.role, (${isAdminSql("u")}) is true as admin, u.external_pool_access as "poolAccess",
+		(${CAN_READ_POOL}) is true as read, (${CAN_OPERATE_POOL}) is true as operate,
+		(${canCollaborateListSql("u")}) is true as collaborate
+		from unnest($1::text[]) r(role) cross join unnest($2::text[]) a(access)
+		cross join lateral (select r.role, a.access as external_pool_access) u`,
+		[[null, "user", "admin", "user,admin"], POOL_ACCESS],
+	);
+	for (const row of rows) {
+		const abilities = abilitiesOf(row);
+		assert.equal(row.admin, isAdmin(row.role));
+		assert.equal(row.read, abilities["pool:read"]);
+		assert.equal(row.operate, abilities["pool:operate"]);
+		assert.equal(row.collaborate, abilities["list:collaborate"]);
+	}
+});
+
+test("能力中间件检查会话，按当前能力放行并传入查看者", async () => {
+	async function check(ability: Ability, headers = new Headers()) {
+		const entry = createServerEntry({
+			fetch: (request) =>
+				runWithStartContext(
+					{
+						request,
+						handlerType: "serverFn",
+						startOptions: {},
+						contextAfterGlobalMiddlewares: {},
+						getRouter: () => {
+							throw new Error("此测试不使用路由");
+						},
+					},
+					async () => {
+						const result = await executeMiddleware(
+							[requireAbility(ability)],
+							"server",
+							{
+								method: "GET",
+								data: undefined,
+								serverFnMeta: { id: "test" },
+							},
+						);
+						if (result.error instanceof Response) return result.error;
+						if (result.error) throw result.error;
+						return Response.json(result.context.viewer.username);
+					},
+				),
+		});
+		return entry.fetch(new Request(ORIGIN, { headers }));
+	}
+	assert.equal((await check("export:run")).status, 401);
+	const username = "sample.abilities";
+	await manageAccount({
+		action: "create",
+		username,
+		orgs: [ORG],
+		password: PASSWORD,
+		poolAccess: "read",
+	});
+	const headers = await login(username);
+	assert.equal(await (await check("export:run", headers)).json(), username);
+	assert.equal((await check("list:collaborate", headers)).status, 403);
+	const denied = await check("account:manage", headers);
+	assert.equal(denied.status, 403);
+	assert.equal(await denied.text(), "仅管理员可以操作");
+	await manageAccount({
+		action: "set-pool-access",
+		username,
+		poolAccess: "none",
+	});
+	assert.equal(
+		await (await check("list:collaborate", headers)).json(),
+		username,
+	);
+	assert.equal((await check("pool:read", headers)).status, 403);
+});
+
+test("已发布简历隐藏不可见原件，待核对简历先检查维护能力", async () => {
+	const { Route: published } = await import("#/routes/api/resumes/$source");
+	const { Route: pending } = await import("#/routes/api/resumes/pending.$task");
+	const publishedHandlers = published.options.server?.handlers;
+	const pendingHandlers = pending.options.server?.handlers;
+	assert.ok(publishedHandlers && typeof publishedHandlers !== "function");
+	assert.ok(pendingHandlers && typeof pendingHandlers !== "function");
+	const original = publishedHandlers.GET;
+	const draft = pendingHandlers.GET;
+	assert.ok(typeof original === "function" && typeof draft === "function");
+	const username = "sample.originals";
+	await manageAccount({
+		action: "create",
+		username,
+		orgs: [ORG],
+		password: PASSWORD,
+		poolAccess: "none",
+	});
+	const id = "synthetic-missing";
+	const headers = await login(username);
+	const ctx = {
+		context: undefined,
+		request: new Request(ORIGIN, { headers }),
+		next: () => assert.fail("原件路由应直接响应"),
+	};
+	const hidden = await original({
+		...ctx,
+		params: { source: id },
+		pathname: "/api/resumes/$source",
+	});
+	const task = () =>
+		draft({
+			...ctx,
+			params: { task: id },
+			pathname: "/api/resumes/pending/$task",
+		});
+	assert.ok(hidden instanceof Response);
+	assert.equal(hidden.status, 404);
+	await manageAccount({
+		action: "set-pool-access",
+		username,
+		poolAccess: "read",
+	});
+	await assert.rejects(
+		async () => task(),
+		(error) => error instanceof Response && error.status === 403,
+	);
+	await manageAccount({
+		action: "set-pool-access",
+		username,
+		poolAccess: "operate",
+	});
+	const missing = await task();
+	assert.ok(missing instanceof Response);
+	assert.equal(missing.status, 404);
+});
+
 test("只接受本站返回地址，角色必须完整匹配", () => {
 	assert.equal(
 		loginDestination("/data?q=sample%20user&page=2#detail"),
@@ -77,8 +260,15 @@ test("只接受本站返回地址，角色必须完整匹配", () => {
 		"/%",
 	])
 		assert.equal(loginDestination(input), "/");
-	assert.equal(isAdmin("user,admin"), true);
-	for (const role of [undefined, null, "user", "superadmin", "admin-copy"])
+	assert.equal(isAdmin("admin"), true);
+	for (const role of [
+		undefined,
+		null,
+		"user",
+		"user,admin",
+		"superadmin",
+		"admin-copy",
+	])
 		assert.equal(isAdmin(role), false);
 });
 
@@ -180,15 +370,18 @@ test("账号生命周期与权限检查不改变已有语料、抽取结果或�
 		"登录载荷不能提权",
 	);
 	await assert.rejects(
-		requireViewer(userHeaders, true),
+		requireViewer(userHeaders, "account:manage"),
 		(e: unknown) => e instanceof Response && e.status === 403,
 	);
-	assert.equal((await requireViewer(adminHeaders, true)).name, "sample.admin");
+	assert.equal(
+		(await requireViewer(adminHeaders, "account:manage")).name,
+		"sample.admin",
+	);
 	await pool.query(
 		"update auth_user set role = 'user' where username = 'sample.admin'",
 	);
 	await assert.rejects(
-		requireViewer(adminHeaders, true),
+		requireViewer(adminHeaders, "account:manage"),
 		(e: unknown) => e instanceof Response && e.status === 403,
 	);
 	await pool.query(
@@ -306,14 +499,14 @@ test("停用撤销登录并挡住再登录，恢复后照常；改角色下一�
 		username: "leaving.user",
 		role: "admin",
 	});
-	assert.equal((await requireViewer(back, true)).admin, true);
+	assert.equal((await requireViewer(back, "account:manage")).admin, true);
 	await manageAccount({
 		action: "set-role",
 		username: "leaving.user",
 		role: "user",
 	});
 	await assert.rejects(
-		requireViewer(back, true),
+		requireViewer(back, "account:manage"),
 		(e: unknown) => e instanceof Response && e.status === 403,
 	);
 	await assert.rejects(
@@ -454,8 +647,9 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 	);
 	assert.equal((await listAccounts("page.user", 1)).rows[0]?.people, 2);
 	const headers = await login("page.user", initial);
-	assert.equal((await requireViewer(headers)).poolAccess, "read");
-	assert.equal((await requireViewer(headers)).admin, false);
+	const reader = await requireViewer(headers, "pool:read");
+	assert.equal(reader.abilities["pool:operate"], false);
+	assert.equal(reader.admin, false);
 
 	const replacement = await resetUserPassword(adminId, "page.user");
 	assert.notEqual(replacement, initial);
@@ -476,7 +670,7 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 	const back = await login("page.user", replacement);
 	await setUserRole(adminId, "page.user", true);
 	assert.equal(
-		(await requireViewer(back, true)).admin,
+		(await requireViewer(back, "account:manage")).admin,
 		true,
 		"下一次请求就是管理员",
 	);
@@ -486,8 +680,7 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 		poolAccess: "none",
 	});
 	await setUserRole(adminId, "page.user", false);
-	assert.equal((await requireViewer(back)).poolAccess, "operate");
-	assert.equal((await requireViewer(back)).admin, false);
+	assert.equal((await requireViewer(back, "pool:operate")).admin, false);
 
 	const second = await createUser(
 		adminId,
@@ -513,7 +706,8 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 		"operate",
 	);
 	assert.equal(
-		(await requireViewer(await login("page.second", second), true)).admin,
+		(await requireViewer(await login("page.second", second), "account:manage"))
+			.admin,
 		true,
 	);
 	assert.ok(

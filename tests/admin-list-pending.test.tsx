@@ -11,7 +11,11 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PoolPermissions } from "#/components/pool-permissions";
+import {
+	permissionsFor,
+	ViewerPermissions,
+} from "#/components/viewer-permissions";
+import { abilitiesOf, isAdmin, type PoolAccess } from "#/lib/auth";
 import { pageAt, tablePage } from "#/lib/paging";
 import {
 	isListPending,
@@ -48,8 +52,17 @@ const POOLS = [
 async function renderAt(
 	path: string,
 	element: () => ReactNode,
-	user = { admin: true, poolAccess: "operate" },
+	account: { role: string; poolAccess: PoolAccess } = {
+		role: "admin",
+		poolAccess: "operate",
+	},
 ) {
+	const user = {
+		id: "test-viewer",
+		admin: isAdmin(account.role),
+		touchAssist: false,
+		abilities: abilitiesOf(account),
+	};
 	const root = createRootRoute({
 		loader: () => ({ user }),
 	});
@@ -64,16 +77,9 @@ async function renderAt(
 	});
 	await router.load();
 	return renderToStaticMarkup(
-		<PoolPermissions
-			value={{
-				admin: user.admin,
-				operate: user.poolAccess === "operate",
-				assist: false,
-				viewerId: "test-viewer",
-			}}
-		>
+		<ViewerPermissions value={permissionsFor(user)}>
 			<RouterProvider router={router} />
-		</PoolPermissions>,
+		</ViewerPermissions>,
 	);
 }
 
@@ -187,7 +193,7 @@ describe("PoolBoard 等待态渲染", () => {
 					today="2026-12-02"
 				/>
 			),
-			{ admin: false, poolAccess: "read" },
+			{ role: "user", poolAccess: "read" },
 		);
 		assert.match(html, /href="[^"]*pools\/P1/);
 		assert.match(html, /下次跟进：7 天内/);

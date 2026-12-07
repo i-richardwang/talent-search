@@ -151,7 +151,7 @@ export function GlobalCommandMenu({
 		});
 	}
 
-	if (user.poolAccess !== "none" && data?.pools.length) {
+	if (user.abilities["pool:read"] && data?.pools.length) {
 		groups.push({
 			id: "pools",
 			title: "人才池",
@@ -193,7 +193,7 @@ export function GlobalCommandMenu({
 			icon: SquarePenIcon,
 			onSelect: () => void navigate({ to: "/" }),
 		},
-		...(user.poolAccess === "operate"
+		...(user.abilities["pool:operate"]
 			? [
 					{
 						id: "nav:follow-ups",
@@ -211,7 +211,7 @@ export function GlobalCommandMenu({
 			icon: ListIcon,
 			onSelect: () => void navigate({ to: "/lists" }),
 		},
-		...(user.poolAccess !== "none"
+		...(user.abilities["pool:read"]
 			? [
 					{
 						id: "nav:pools",
@@ -242,7 +242,7 @@ export function GlobalCommandMenu({
 			onSelect: () =>
 				void navigate({ search: { page: undefined, q: "" }, to: "/terms" }),
 		},
-		...(user.admin
+		...(user.abilities["task:manage"]
 			? [
 					{
 						id: "nav:tasks",
@@ -251,6 +251,10 @@ export function GlobalCommandMenu({
 						icon: ActivityIcon,
 						onSelect: () => void navigate({ to: "/tasks" }),
 					},
+				]
+			: []),
+		...(user.abilities["audit:read"]
+			? [
 					{
 						id: "nav:audit",
 						title: "审计",
@@ -262,6 +266,10 @@ export function GlobalCommandMenu({
 								to: "/audit",
 							}),
 					},
+				]
+			: []),
+		...(user.abilities["account:manage"]
+			? [
 					{
 						id: "nav:accounts",
 						title: "账号",

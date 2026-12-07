@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { pool } from "#/db";
+import { canCollaborateListSql, isAdminSql, orgContains } from "#/db/access";
 import { PERSON_ROLE, roleMatches } from "#/db/person-role";
 import {
 	asReader,
@@ -11,7 +12,7 @@ import {
 	withReadSnapshot,
 } from "#/db/snapshot";
 import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
-import { ORG_SEPARATOR, orgPathOf } from "#/lib/org";
+import { orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 import type { PersonRole } from "#/lib/person-status";
 import {
@@ -53,8 +54,8 @@ async function resolveVisibility(
 	const org = inputOrgPath ? orgPathOf(inputOrgPath) : "";
 	if (!org) throw new Error("请选择共享组织");
 	const allowed = await c.query(
-		"select 1 from account_scope s where s.user_id=$2 and starts_with($1 || $3, s.org_path || $3) limit 1",
-		[org, user, ORG_SEPARATOR],
+		`select 1 from account_scope s where s.user_id=$2 and ${orgContains("s.org_path", "$1")} limit 1`,
+		[org, user],
 	);
 	if (!allowed.rowCount) throw new Error("请选择权限范围内的组织");
 	return { visibility: "org", orgPath: org };
@@ -91,14 +92,14 @@ export async function changeList(user: string, input: ListMutation) {
 	let discard = true;
 	try {
 		await c.query("begin");
-		const actor = await c.query<{
-			role: string | null;
-			external_pool_access: string;
-		}>(
-			"select role,external_pool_access from auth_user where id=$1 and banned is not true for share",
+		const {
+			rows: [actor],
+		} = await c.query<{ admin: boolean; collaborate: boolean }>(
+			`select (${isAdminSql("u")}) is true as admin, (${canCollaborateListSql("u")}) is true as collaborate
+			 from auth_user u where id=$1 and banned is not true for share`,
 			[user],
 		);
-		if (!actor.rowCount) throw new Error("账号不可用");
+		if (!actor) throw new Error("账号不可用");
 
 		const list = data.action === "create" ? randomUUID() : data.list;
 		let lockedMeta:
@@ -127,14 +128,10 @@ export async function changeList(user: string, input: ListMutation) {
 				c.query("select 1 from sourcing_list where id=$1", [list]),
 			);
 			if (!visibleList.rowCount) throw new Error("找不到这份清单");
-			if (
-				locked.rows[0]?.owner_id !== user &&
-				actor.rows[0]?.role !== "admin"
-			) {
-				if (data.action === "remove")
+			if (locked.rows[0]?.owner_id !== user) {
+				if (data.action === "remove" && !actor.admin)
 					throw new Error("仅清单创建人或管理员可移出成员");
-				if (actor.rows[0]?.external_pool_access === "read")
-					throw new Error("只读账号无法修改共享清单成员");
+				if (!actor.collaborate) throw new Error("只读账号无法修改共享清单成员");
 			}
 			if (locked.rows[0]?.status !== "active") throw new Error("请先恢复清单");
 		}
@@ -295,8 +292,8 @@ async function readLists(
 	const result = await c.query<RawListRow>(
 		`select l.id, l.name, l.brief, l.status, l.visibility, l.org_path as "orgPath",
  (l.owner_id = $1) as "isOwner",
- (l.status='active' and (l.owner_id=$1 or viewer.role='admin' or viewer.external_pool_access<>'read')) is true as "canEditMembers",
- (l.status='active' and (l.owner_id=$1 or viewer.role='admin')) is true as "canRemoveMembers",
+ (l.status='active' and (l.owner_id=$1 or ${canCollaborateListSql("viewer")})) is true as "canEditMembers",
+ (l.status='active' and (l.owner_id=$1 or ${isAdminSql("viewer")})) is true as "canRemoveMembers",
  case when l.owner_id = $1 then l.search_root_id else null end as root,
  case when l.owner_id = $1 then tail.raw_text else null end as title,
  case when l.owner_id = $1 then tail.id else null end as turn,
@@ -519,7 +516,7 @@ export async function personLists(user: string, person: string) {
 					canRemove: boolean;
 				}>(
 					`select l.id,l.name,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",l.visibility,
- (l.status='active' and (l.owner_id=$2 or viewer.role='admin')) is true as "canRemove"
+ (l.status='active' and (l.owner_id=$2 or ${isAdminSql("viewer")})) is true as "canRemove"
  from sourcing_list l
  join sourcing_list_member m on m.list_id=l.id
  join auth_user viewer on viewer.id=$2 and viewer.banned is not true

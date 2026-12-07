@@ -10,11 +10,11 @@ import { PersonInterviews } from "./person-interviews";
 import { ListScene, PersonLists } from "./person-lists";
 import { PersonSummary } from "./person-summary";
 import { PersonTouches } from "./person-touches";
-import { usePoolPermissions } from "./pool-permissions";
 import { ResumePreview, ResumeSources, resumeFiles } from "./resume-sources";
 import { Button } from "./ui/button";
 import { ScrollArea } from "./ui/scroll-area";
 import { Tabs } from "./ui/tabs";
+import { useViewerPermissions } from "./viewer-permissions";
 
 export type PersonData = PersonDetailData & {
 	sources: ResumeSource[];
@@ -218,7 +218,7 @@ function Section({
 	today: string;
 	scene?: PersonScene;
 }): ReactNode {
-	const { operate } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const { person } = data;
 	switch (tab) {
 		case "career":
@@ -233,7 +233,9 @@ function Section({
 		case "touches":
 			return (
 				<PersonTouches
-					canRecord={operate && person.talentType === "外部候选人"}
+					canRecord={
+						abilities["pool:operate"] && person.talentType === "外部候选人"
+					}
 					items={data.touches}
 					today={today}
 				/>

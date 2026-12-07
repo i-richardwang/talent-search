@@ -8,6 +8,7 @@ import { accountScope, authAccount, authSession, authUser } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
 import type { AccountAction } from "#/lib/audit";
 import {
+	abilitiesOf,
 	effectivePoolAccess,
 	isAdmin,
 	NAME_MAX,
@@ -186,7 +187,7 @@ async function setPassword(tx: Tx, userId: string, password: string) {
 async function setRole(tx: Tx, userId: string, role: Role) {
 	await tx
 		.update(authUser)
-		.set({ role, externalPoolAccess: role === "admin" ? "operate" : undefined })
+		.set({ role, externalPoolAccess: isAdmin(role) ? "operate" : undefined })
 		.where(eq(authUser.id, userId));
 }
 
@@ -252,14 +253,17 @@ const LOCKED = {
 	id: authUser.id,
 	username: authUser.username,
 	role: authUser.role,
+	poolAccess: authUser.externalPoolAccess,
 	banned: authUser.banned,
 };
 
 /** 在事务内复核操作人状态：并发互相降权或停用时，后获取锁的事务会看到最新状态，从而保证库内至少保留一名在用管理员。 */
 function checkActor(
-	actor: { role: string | null; banned: boolean | null } | undefined,
+	actor:
+		| { role: string | null; poolAccess: PoolAccess; banned: boolean | null }
+		| undefined,
 ) {
-	if (!actor || !isAdmin(actor.role) || actor.banned)
+	if (!actor || actor.banned || !abilitiesOf(actor)["account:manage"])
 		throw new Error("只有在用的管理员能管理账号");
 }
 

@@ -21,12 +21,12 @@ import {
 } from "#/server/talent-functions";
 import type { CurrentOwner } from "./person-owner";
 import { DayText, IntentTag } from "./person-status";
-import { usePoolPermissions } from "./pool-permissions";
 import { emptyTouch, TouchFields } from "./touch-fields";
 import { Alert } from "./ui/alert";
 import { Checkbox } from "./ui/checkbox";
 import { TextArea } from "./ui/input";
 import { Radio, RadioGroup } from "./ui/radio";
+import { useViewerPermissions } from "./viewer-permissions";
 
 export function PersonTouches({
 	items,
@@ -112,7 +112,7 @@ export function TouchForm({
 			},
 	);
 	const [busy, setBusy] = useState(false);
-	const { assist, viewerId } = usePoolPermissions();
+	const { assist, viewerId } = useViewerPermissions();
 	const [memo, setMemo] = useState("");
 	const [mode, setMode] = useState<"memo" | "manual" | "confirm">("memo");
 	const draftFromMemo = assist && !initial ? draft : undefined;

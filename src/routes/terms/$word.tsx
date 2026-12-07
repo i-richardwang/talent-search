@@ -26,7 +26,7 @@ function Term() {
 	return (
 		<TermRecord
 			close={useClose()}
-			rejudge={user?.admin ? rejudge : undefined}
+			rejudge={user?.abilities["term:review"] ? rejudge : undefined}
 			term={Route.useLoaderData()}
 		/>
 	);

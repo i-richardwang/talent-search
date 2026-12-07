@@ -25,9 +25,8 @@ import { type PoolActions, PoolBoard } from "./-components/pool-board";
 
 export const Route = createFileRoute("/pools")({
 	beforeLoad: ({ context, search }) => {
-		if (!context.user || context.user.poolAccess === "none")
-			throw redirect({ to: "/" });
-		if (context.user.poolAccess === "read") {
+		if (!context.user?.abilities["pool:read"]) throw redirect({ to: "/" });
+		if (!context.user.abilities["pool:operate"]) {
 			const clean = readOnlyPoolRedirect(search);
 			if (clean) throw redirect({ to: "/pools", replace: true, search: clean });
 		}

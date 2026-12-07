@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { FileUpIcon, FolderOpenIcon, PlusIcon, UsersIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import { ActionIcon } from "#/components/ui/action-icon";
 import {
 	AppNavDrawer,
@@ -13,6 +12,7 @@ import { DraggablePanel } from "#/components/ui/draggable-panel";
 import { NavItem, NavSection } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Text } from "#/components/ui/text";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { poolSearch } from "#/routes/-lib/pool-search";
 import { useStoredWidth } from "#/routes/-lib/stored";
 import type { PoolSummary } from "#/server/talent-pools";
@@ -100,7 +100,7 @@ function PoolNavItems({
 	view: PoolView;
 	onPick: () => void;
 }) {
-	const { operate } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const imports = view.tab === "imports";
 	return (
 		<ScrollArea
@@ -116,7 +116,7 @@ function PoolNavItems({
 			>
 				全部候选人
 			</NavItem>
-			{operate && (
+			{abilities["pool:operate"] && (
 				<NavItem
 					active={imports}
 					extra={

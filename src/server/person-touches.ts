@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { corpusTransaction } from "#/corpus/session";
-import { CAN_OPERATE_POOL } from "#/db/pool-access";
+import { CAN_OPERATE_POOL, isAdminSql } from "#/db/access";
 import { asReader, type DbExecutor, lockPoolOperator } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { type Touch, touchSchema } from "#/ingestion/touch";
@@ -13,7 +13,7 @@ export const CONTACTABLE_PEOPLE = `select m.person_id from pool_member m where
 
 const ACTIVE_VIEWER_JOIN =
 	"join auth_user u on u.id = current_setting('talent.scope', true) and u.banned is not true";
-const CAN_EDIT = `${CAN_OPERATE_POOL} and (t.author_id = u.id or u.role = 'admin') and t.person_id in (${CONTACTABLE_PEOPLE})`;
+const CAN_EDIT = `${CAN_OPERATE_POOL} and (t.author_id = u.id or ${isAdminSql("u")}) and t.person_id in (${CONTACTABLE_PEOPLE})`;
 
 /** 保护期按登记前状态判断，须先读 person_card 再写入新联系。 */
 export async function appendTouch(
@@ -37,12 +37,7 @@ export async function appendTouch(
 	if (!card) return false;
 	const takingOver =
 		takeover !== undefined && card.ownerId !== null && card.ownerId !== user;
-	if (
-		takingOver &&
-		card.protected &&
-		actor.role !== "admin" &&
-		takeover !== "confirm"
-	)
+	if (takingOver && card.protected && !actor.admin && takeover !== "confirm")
 		throw new Error(
 			`${card.ownerName} 正处于近期跟进保护期，请确认沟通后再接管`,
 		);

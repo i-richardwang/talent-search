@@ -66,7 +66,6 @@ export function SourcingListsPage() {
 									from: 1,
 									total: Number(sampleMember.personId in list.notes),
 								}}
-								external
 								search={{}}
 								today={SAMPLE_TODAY}
 							/>

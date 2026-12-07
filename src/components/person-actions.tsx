@@ -2,10 +2,10 @@ import { ListPlusIcon, MessageSquarePlusIcon } from "lucide-react";
 import { useState } from "react";
 import type { PersonDetail } from "#/search/result";
 import { NewPersonTouch } from "./person-touches";
-import { usePoolPermissions } from "./pool-permissions";
 import { CollectToList } from "./sourcing-list-actions";
 import { ActionIcon } from "./ui/action-icon";
 import { Modal, ModalBody } from "./ui/modal";
+import { useViewerPermissions } from "./viewer-permissions";
 
 export function PersonActions({
 	person,
@@ -14,8 +14,9 @@ export function PersonActions({
 	person: PersonDetail["person"];
 	owner: PersonDetail["owner"];
 }) {
-	const { operate } = usePoolPermissions();
-	const canRecord = operate && person.talentType === "外部候选人";
+	const { abilities } = useViewerPermissions();
+	const canRecord =
+		abilities["pool:operate"] && person.talentType === "外部候选人";
 	const [touchOpen, setTouchOpen] = useState(false);
 	return (
 		<>

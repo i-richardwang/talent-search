@@ -10,9 +10,9 @@ import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { dots } from "#/lib/format";
 import type { ResumeSource } from "#/server/resume-files";
-import { usePoolPermissions } from "./pool-permissions";
 import { ResumeUpload, submitResume } from "./resume-upload";
 import { Button } from "./ui/button";
+import { useViewerPermissions } from "./viewer-permissions";
 
 function resumeUrl(id: string, download = false) {
 	return `/api/resumes/${encodeURIComponent(id)}${download ? "?download" : ""}`;
@@ -45,9 +45,9 @@ function ProfileResumeUpload({
 }
 
 export function ResumeSources({ items }: { items: ResumeSource[] }) {
-	const { operate } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const [upload, setUpload] = useState(false);
-	const canUpload = operate && items.some((s) => s.latest);
+	const canUpload = abilities["pool:operate"] && items.some((s) => s.latest);
 	const uploadButton = canUpload && (
 		<Button icon={UploadIcon} onClick={() => setUpload(true)} size="small">
 			上传新版简历

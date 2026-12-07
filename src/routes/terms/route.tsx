@@ -33,7 +33,7 @@ function termSearch(search: Record<string, unknown>): TermSearch {
 
 export const Route = createFileRoute("/terms")({
 	beforeLoad: ({ context, search }) => {
-		if (search.excluded && !context.user?.admin)
+		if (search.excluded && !context.user?.abilities["term:review"])
 			throw redirect({
 				search: { ...search, excluded: undefined },
 				to: "/terms",
@@ -72,7 +72,9 @@ function Terms() {
 		structuralSharing: true,
 	});
 	const activeExcluded =
-		user?.admin && target ? Boolean(target.excluded) : excluded;
+		user?.abilities["term:review"] && target
+			? Boolean(target.excluded)
+			: excluded;
 	const activeView =
 		!activeExcluded && (target?.view ?? view) === "tree" ? "tree" : "table";
 
@@ -105,7 +107,7 @@ function Terms() {
 				<TermTreeView
 					items={loaded.items}
 					selected={word}
-					showPending={Boolean(user?.admin)}
+					showPending={Boolean(user?.abilities["term:review"])}
 				/>
 			) : (
 				<TermTable
@@ -114,7 +116,7 @@ function Terms() {
 					pending={pending}
 					q={q}
 					targetQuery={target?.q ?? q}
-					rejudge={user?.admin ? rejudge : undefined}
+					rejudge={user?.abilities["term:review"] ? rejudge : undefined}
 					selected={word}
 					table={loaded.table}
 				/>

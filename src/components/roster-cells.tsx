@@ -25,7 +25,6 @@ import {
 	StageSelect,
 } from "./person-status";
 import { TouchForm } from "./person-touches";
-import { usePoolPermissions } from "./pool-permissions";
 import { ActionIcon } from "./ui/action-icon";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
@@ -44,6 +43,7 @@ import { Text } from "./ui/text";
 import { TextLink } from "./ui/text-link";
 import { toast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
+import { useViewerPermissions } from "./viewer-permissions";
 
 type RosterValue = {
 	today: string;
@@ -114,8 +114,13 @@ function touchOf(
 
 function useSaveTouch(person: RosterPerson) {
 	const { saveTouch, refresh, today } = useRoster();
-	const { operate } = usePoolPermissions();
-	if (!saveTouch || !operate || person.talentType !== EXTERNAL) return null;
+	const { abilities } = useViewerPermissions();
+	if (
+		!saveTouch ||
+		!abilities["pool:operate"] ||
+		person.talentType !== EXTERNAL
+	)
+		return null;
 	return async (change: Partial<Touch>, done: string) => {
 		try {
 			await saveTouch(person.personId, touchOf(person, today, change));
@@ -212,7 +217,7 @@ export function PersonCell({
 
 export function IntentCell({ person }: { person: RosterPerson }) {
 	const save = useSaveTouch(person);
-	const { viewerId } = usePoolPermissions();
+	const { viewerId } = useViewerPermissions();
 	const intent = intentOf(person);
 	const owner = ownerOf(person);
 	return (
@@ -285,7 +290,7 @@ export function LastTouchedCell({ date }: { date: string | null }) {
 
 export function OwnerCell({ person }: { person: RosterPerson }) {
 	const { refresh } = useRoster();
-	const viewer = usePoolPermissions();
+	const viewer = useViewerPermissions();
 	return (
 		<TableCell cellLabel={STATUS_FIELD.owner} className="whitespace-nowrap">
 			{person.talentType === EXTERNAL && (
@@ -302,7 +307,7 @@ export function OwnerCell({ person }: { person: RosterPerson }) {
 							{
 								admin: viewer.admin,
 								id: viewer.viewerId,
-								operate: viewer.operate,
+								operate: viewer.abilities["pool:operate"],
 							},
 						),
 					}}

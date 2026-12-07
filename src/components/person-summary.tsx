@@ -9,7 +9,6 @@ import { AddToPool } from "./add-to-pool";
 import { hasContacts, PersonContacts } from "./person-contacts";
 import { OwnerMenu } from "./person-owner";
 import { DayText, FollowUpDate, IntentTag } from "./person-status";
-import { usePoolPermissions } from "./pool-permissions";
 import { ActionIcon } from "./ui/action-icon";
 import { CopyButton } from "./ui/copy-button";
 import { Descriptions, DescriptionsItem } from "./ui/descriptions";
@@ -18,6 +17,7 @@ import { Tag } from "./ui/tag";
 import { Text } from "./ui/text";
 import { TextLink } from "./ui/text-link";
 import { toast } from "./ui/toast";
+import { useViewerPermissions } from "./viewer-permissions";
 
 type Person = PersonDetail["person"];
 
@@ -145,7 +145,7 @@ function PoolTags({
 	sources: ResumeSource[];
 }) {
 	const router = useRouter();
-	const { operate } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const latest = new Map(
 		sources.filter((s) => s.latest).map((s) => [s.pool, s]),
 	);
@@ -203,7 +203,7 @@ function PoolTags({
 					</Tag>
 				);
 			})}
-			{operate && (
+			{abilities["pool:operate"] && (
 				<AddToPool
 					memberships={person.pools}
 					people={[person.personId]}

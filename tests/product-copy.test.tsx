@@ -3,7 +3,11 @@ import { describe, test } from "node:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TouchForm } from "#/components/person-touches";
-import { PoolPermissions } from "#/components/pool-permissions";
+import {
+	permissionsFor,
+	ViewerPermissions,
+} from "#/components/viewer-permissions";
+import { abilitiesOf } from "#/lib/auth";
 import { internalWordsIn } from "#/lib/internal-words";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
@@ -44,20 +48,20 @@ describe("产品文案使用常规 SaaS 语言", () => {
 	test("AI 整理先收纪要，编辑已有联系直接显示字段", () => {
 		const form = (edit: boolean) =>
 			seen(
-				<PoolPermissions
-					value={{
+				<ViewerPermissions
+					value={permissionsFor({
 						admin: false,
-						assist: true,
-						operate: true,
-						viewerId: "test-viewer",
-					}}
+						touchAssist: true,
+						abilities: abilitiesOf({ role: "user", poolAccess: "operate" }),
+						id: "test-viewer",
+					})}
 				>
 					<TouchForm
 						draft={async (text, touched) => ({ notes: text, touched })}
 						initial={edit ? { notes: "电话初聊", touched: null } : undefined}
 						save={async () => {}}
 					/>
-				</PoolPermissions>,
+				</ViewerPermissions>,
 			);
 		assert.match(form(false), /AI 整理纪要.*手动填写.*整理为联系记录/);
 		assert.doesNotMatch(form(false), /保存联系记录/);

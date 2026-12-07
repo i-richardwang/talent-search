@@ -11,7 +11,7 @@ import { auditSearch } from "./-search";
 
 export const Route = createFileRoute("/audit")({
 	beforeLoad: ({ context }) => {
-		if (!context.user?.admin) throw redirect({ to: "/" });
+		if (!context.user?.abilities["audit:read"]) throw redirect({ to: "/" });
 	},
 	validateSearch: auditSearch,
 	loaderDeps: ({ search }) => ({

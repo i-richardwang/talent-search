@@ -16,7 +16,7 @@ import { ReviewHeader } from "./-components/review-header";
 
 export const Route = createFileRoute("/pools_/imports/$taskId")({
 	beforeLoad: ({ context }) => {
-		if (context.user?.poolAccess !== "operate")
+		if (!context.user?.abilities["pool:operate"])
 			throw redirect({ search: poolSearch({}), to: "/pools" });
 	},
 	loader: ({ params }) => reviewResume({ data: params.taskId }),

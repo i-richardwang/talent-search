@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import {
+	permissionsFor,
+	ViewerPermissions,
+} from "#/components/viewer-permissions";
+import { abilitiesOf } from "#/lib/auth";
 import { PickDock } from "#/routes/s/$turnId/-components/pick-dock";
 import type { Pick, Picks } from "#/routes/s/$turnId/-lib/picks";
 import { visibleText } from "./render";
@@ -36,15 +41,27 @@ const picks = (chosen: Pick[]): Picks => ({
 	toggle: () => {},
 });
 
-const markup = (chosen: Pick[]) =>
+const markup = (chosen: Pick[], canExport = true) =>
 	renderToStaticMarkup(
-		<PickDock
-			loading={false}
-			names={["算法"]}
-			onAll={() => {}}
-			picks={picks(chosen)}
-			total={80}
-		/>,
+		<ViewerPermissions
+			value={permissionsFor({
+				id: "sample",
+				admin: false,
+				touchAssist: false,
+				abilities: {
+					...abilitiesOf({ role: "user", poolAccess: "none" }),
+					"export:run": canExport,
+				},
+			})}
+		>
+			<PickDock
+				loading={false}
+				names={["算法"]}
+				onAll={() => {}}
+				picks={picks(chosen)}
+				total={80}
+			/>
+		</ViewerPermissions>,
 	);
 
 describe("选择后浮起来的工具条", () => {
@@ -53,6 +70,12 @@ describe("选择后浮起来的工具条", () => {
 		assert.match(visibleText(html), /已选\s*2\s*人/);
 		assert.ok(html.includes('aria-label="清空已选"'), html);
 		assert.ok(html.includes('aria-label="导出 2 人"'), html);
+	});
+
+	test("关闭导出能力后仍可选择人员", () => {
+		const html = markup([pick("林岚", 1)], false);
+		assert.match(html, /aria-label="已选的人"/);
+		assert.doesNotMatch(html, /aria-label="导出/);
 	});
 
 	test("默认只显示人数，点开才列出选了谁", () => {

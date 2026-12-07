@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { UserRoundIcon } from "lucide-react";
 import { IntentTag } from "#/components/person-status";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
 import { Icon } from "#/components/ui/icon";
@@ -14,6 +13,7 @@ import {
 import { Skeleton } from "#/components/ui/skeleton";
 import { Text } from "#/components/ui/text";
 import { Tooltip } from "#/components/ui/tooltip";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import {
 	intentOf,
 	ownerLabel,
@@ -115,7 +115,7 @@ export function ResultList({
 
 	const evidenced = claims.length > 0;
 	const graded = claims.some((claim) => claim.mode === "boost");
-	const { viewerId } = usePoolPermissions();
+	const { viewerId } = useViewerPermissions();
 	const rows = picks.rows.map(({ person: e, lines }) => {
 		const current = e.personId === personId;
 		const intent = intentOf(e);

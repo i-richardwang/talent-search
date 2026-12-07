@@ -5,7 +5,7 @@ export const Route = createFileRoute("/api/resumes/pending/$task")({
 	server: {
 		handlers: {
 			GET: async ({ request, params }) => {
-				const user = await requireViewer(request.headers);
+				const user = await requireViewer(request.headers, "pool:operate");
 				return pendingResumeResponse(user.id, params.task);
 			},
 		},

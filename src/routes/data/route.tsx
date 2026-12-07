@@ -1,9 +1,4 @@
-import {
-	createFileRoute,
-	Outlet,
-	useLoaderData,
-	useParams,
-} from "@tanstack/react-router";
+import { createFileRoute, Outlet, useParams } from "@tanstack/react-router";
 import { localDate } from "#/lib/format";
 import { dataList } from "#/server/functions";
 import {
@@ -29,7 +24,6 @@ export const Route = createFileRoute("/data")({
 function Data() {
 	const { list, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
-	const { user } = useLoaderData({ from: "__root__" });
 	const { q } = Route.useSearch();
 	const { personId } = useParams({ strict: false });
 	const pending = useListPending("/data");
@@ -38,7 +32,6 @@ function Data() {
 	return (
 		<AdminPage fill title="人员总库">
 			<PeopleTable
-				admin={Boolean(user?.admin)}
 				list={list}
 				pending={pending}
 				q={q}

@@ -10,9 +10,12 @@ import { createIsomorphicFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { MotionConfig } from "motion/react";
 import type { ReactNode } from "react";
-import { PoolPermissions } from "#/components/pool-permissions";
 import { ModalHost } from "#/components/ui/modal";
 import { Toaster } from "#/components/ui/toast";
+import {
+	permissionsFor,
+	ViewerPermissions,
+} from "#/components/viewer-permissions";
 import { loginDestination } from "#/lib/auth";
 import { currentUser } from "#/server/auth-functions";
 import { recentSearches, understandingOn } from "#/server/functions";
@@ -78,20 +81,13 @@ function RootComponent() {
 	});
 	if (login) return <Outlet />;
 	return (
-		<PoolPermissions
-			value={{
-				operate: user?.poolAccess === "operate",
-				assist: user?.touchAssist === true,
-				admin: user?.admin === true,
-				viewerId: user?.id ?? null,
-			}}
-		>
+		<ViewerPermissions value={permissionsFor(user)}>
 			<RecentsProvider initial={recent}>
 				<AppShell>
 					<Outlet />
 				</AppShell>
 			</RecentsProvider>
-		</PoolPermissions>
+		</ViewerPermissions>
 	);
 }
 
