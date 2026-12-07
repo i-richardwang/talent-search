@@ -1,6 +1,5 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { BulkAssign } from "#/components/person-owner";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import {
 	ActionsCell,
 	FollowUpCell,
@@ -23,6 +22,7 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import { Toolbar } from "#/components/ui/toolbar";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { roleLine, STATUS_FIELD } from "#/lib/person-status";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import { loadPoolAssignees, setPersonOwner } from "#/server/talent-functions";
@@ -41,10 +41,10 @@ export function ListTable({
 	onContact?: (person: RosterPerson) => void;
 }) {
 	const router = useRouter();
-	const { operate } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const { list, table } = board;
 	const members = useListMember(list.id);
-	const selectable = operate && external;
+	const selectable = abilities["pool:operate"] && external;
 	const selection = useRowSelection(
 		JSON.stringify(search),
 		table.rows.map((m) => m.personId),

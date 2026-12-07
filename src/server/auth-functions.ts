@@ -1,6 +1,6 @@
 import { createMiddleware, createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
-import { poolAccessOf } from "#/lib/auth";
+import { type Ability, poolAccessOf } from "#/lib/auth";
 import { tableQuery } from "#/lib/paging";
 import { requireViewer, viewer } from "./access";
 import {
@@ -22,7 +22,7 @@ export const currentUser = createServerFn({ method: "GET" }).handler(
 		return (
 			user && {
 				...user,
-				touchAssist: user.poolAccess === "operate" && touchAssistConfigured(),
+				touchAssist: user.abilities["pool:operate"] && touchAssistConfigured(),
 				orgs: await accountOrgs(user.id),
 			}
 		);
@@ -34,12 +34,15 @@ export const authenticated = createMiddleware({ type: "function" }).server(
 		next({ context: { viewer: await requireViewer(getRequestHeaders()) } }),
 );
 
-export const administrator = createMiddleware({ type: "function" }).server(
-	async ({ next }) =>
+export function requireAbility(ability: Ability) {
+	return createMiddleware({ type: "function" }).server(async ({ next }) =>
 		next({
-			context: { viewer: await requireViewer(getRequestHeaders(), true) },
+			context: {
+				viewer: await requireViewer(getRequestHeaders(), ability),
+			},
 		}),
-);
+	);
+}
 
 export const changePassword = createServerFn({ method: "POST" })
 	.middleware([authenticated])
@@ -53,7 +56,7 @@ export const changePassword = createServerFn({ method: "POST" })
 	);
 
 export const accountTable = createServerFn({ method: "GET" })
-	.middleware([administrator])
+	.middleware([requireAbility("account:manage")])
 	.validator(tableQuery)
 	.handler(({ data }) => listAccounts(data.q, data.page));
 
@@ -72,7 +75,7 @@ function orgsIn(raw: unknown): string[] {
 }
 
 export const createAccount = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("account:manage")])
 	.validator(
 		(d: {
 			username: unknown;
@@ -100,7 +103,7 @@ export const createAccount = createServerFn({ method: "POST" })
 	);
 
 export const setAccountScope = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("account:manage")])
 	.validator(
 		(d: { username: unknown; orgs: unknown; poolAccess: unknown }) => ({
 			username: username(d),
@@ -113,18 +116,18 @@ export const setAccountScope = createServerFn({ method: "POST" })
 	);
 
 export const organizationTree = createServerFn({ method: "GET" })
-	.middleware([administrator])
+	.middleware([requireAbility("account:manage")])
 	.handler(() => organizations());
 
 export const resetPassword = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("account:manage")])
 	.validator((d: { username: unknown }) => ({ username: username(d) }))
 	.handler(({ data, context }) =>
 		resetUserPassword(context.viewer.id, data.username),
 	);
 
 export const setAccountRole = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("account:manage")])
 	.validator((d: { username: unknown; admin: unknown }) => ({
 		username: username(d),
 		admin: d.admin === true,
@@ -134,7 +137,7 @@ export const setAccountRole = createServerFn({ method: "POST" })
 	);
 
 export const setAccountDisabled = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("account:manage")])
 	.validator((d: { username: unknown; disabled: unknown }) => ({
 		username: username(d),
 		disabled: d.disabled === true,

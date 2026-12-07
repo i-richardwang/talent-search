@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { listMutation, memberFilter } from "#/lib/sourcing-list";
 import { organizations } from "./accounts";
-import { authenticated } from "./auth-functions";
+import { authenticated, requireAbility } from "./auth-functions";
 import {
 	changeList,
 	homeLists,
@@ -38,7 +38,7 @@ export const loadListBoard = createServerFn({ method: "GET" })
 		listBoard(context.viewer.id, data.list, data, data.page, data.board),
 	);
 export const exportMembers = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("export:run")])
 	.validator(board)
 	.handler(({ context, data }) =>
 		listExportRows(context.viewer.id, data.list, data),

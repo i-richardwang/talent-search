@@ -21,7 +21,7 @@ import { followUpSearch } from "./-search";
 
 export const Route = createFileRoute("/follow-ups")({
 	beforeLoad: ({ context }) => {
-		if (context.user?.poolAccess !== "operate") throw redirect({ to: "/" });
+		if (!context.user?.abilities["pool:operate"]) throw redirect({ to: "/" });
 	},
 	validateSearch: followUpSearch,
 	loaderDeps: ({ search }) => search,

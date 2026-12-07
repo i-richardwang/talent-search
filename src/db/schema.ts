@@ -26,7 +26,7 @@ import {
 	externalTo,
 	orgContains,
 	poolVisibleTo,
-} from "#/db/pool-access";
+} from "#/db/access";
 import { TOUCH_DAY, TOUCH_ORDER } from "#/db/touch-order";
 import type { Resume } from "#/ingestion/resume";
 import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";

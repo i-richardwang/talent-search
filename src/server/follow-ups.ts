@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
+import { CAN_OPERATE_POOL } from "#/db/access";
 import { PERSON_ROLE, roleMatches } from "#/db/person-role";
-import { CAN_OPERATE_POOL } from "#/db/pool-access";
 import type { PersonCard } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";

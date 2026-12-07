@@ -1,7 +1,6 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { SearchXIcon, UsersIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import {
 	Roster,
 	type RosterPerson,
@@ -11,12 +10,13 @@ import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { downloadRoster, EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
 import { exportMembers } from "#/server/list-functions";
 import { draftTouch, recordTouch } from "#/server/talent-functions";
 import { AdminBody, ListSurface } from "../../../-components/admin-page";
 import type { ListBoard } from "../-lib/list-board";
-import type { ListSearch } from "../-lib/list-search";
+import { type ListSearch, listMemberFilters } from "../-lib/list-search";
 import { ListBrief } from "./list-brief";
 import { ListFilters } from "./list-filters";
 import { ListHeader } from "./list-header";
@@ -24,34 +24,36 @@ import { ListKanban } from "./list-kanban";
 import { ListTable } from "./list-table";
 
 export function ListWorkspace({
-	external: poolAccess,
 	search,
 	today,
 	children,
 	...board
 }: ListBoard & {
-	external: boolean;
 	search: ListSearch;
 	today: string;
 	children?: ReactNode;
 }) {
 	const navigate = useNavigate({ from: "/lists/$listId" });
 	const router = useRouter();
-	const { operate } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const { list, table, externalMembers } = board;
 	const [contact, setContact] = useState<RosterPerson | null>(null);
-	const external = poolAccess && externalMembers > 0;
-	const mixed = external && list.members > externalMembers;
+	const memberFilters = listMemberFilters(search, abilities["pool:read"]);
+	const hasExternalMembers = abilities["pool:read"] && externalMembers > 0;
+	const mixed = hasExternalMembers && list.members > externalMembers;
 	const showExternal =
-		(external || Boolean(search.owner || search.intent || search.follow)) &&
-		search.type !== "在职员工";
+		(hasExternalMembers ||
+			Boolean(
+				memberFilters.owner || memberFilters.intent || memberFilters.follow,
+			)) &&
+		memberFilters.type !== "在职员工";
 	const filtered = Boolean(
-		search.q ||
-			search.type ||
-			search.owner ||
-			search.stage ||
-			search.intent ||
-			search.follow,
+		memberFilters.q ||
+			memberFilters.type ||
+			memberFilters.owner ||
+			memberFilters.stage ||
+			memberFilters.intent ||
+			memberFilters.follow,
 	);
 	const boardView = search.view === "board";
 
@@ -63,17 +65,7 @@ export function ListWorkspace({
 		if (table.total > EXPORT_MAX) return void toast.error(EXPORT_LIMIT_HINT);
 		try {
 			const rows = await exportMembers({
-				data: {
-					follow: showExternal ? search.follow : undefined,
-					intent: showExternal ? search.intent : undefined,
-					list: list.id,
-					owner: showExternal ? search.owner : undefined,
-					q: search.q ?? "",
-					sort: poolAccess ? search.sort : undefined,
-					stage: search.stage,
-					today,
-					type: poolAccess ? search.type : undefined,
-				},
+				data: { ...memberFilters, list: list.id, today },
 			});
 			await downloadRoster(
 				rows.map((r, i) => ({ ...r, evidence: [], rank: i + 1 })),
@@ -114,7 +106,7 @@ export function ListWorkspace({
 			mixed={mixed}
 			onChange={update}
 			owners={board.owners}
-			search={search}
+			search={{ ...memberFilters, view: search.view }}
 		/>
 	);
 
@@ -150,7 +142,7 @@ export function ListWorkspace({
 						{table.total > 0 ? (
 							<ListKanban
 								board={board}
-								onContact={operate ? setContact : undefined}
+								onContact={abilities["pool:operate"] ? setContact : undefined}
 								search={search}
 								today={today}
 							/>
@@ -175,7 +167,7 @@ export function ListWorkspace({
 								<ListTable
 									board={board}
 									external={showExternal}
-									onContact={operate ? setContact : undefined}
+									onContact={abilities["pool:operate"] ? setContact : undefined}
 									search={search}
 								/>
 							) : (

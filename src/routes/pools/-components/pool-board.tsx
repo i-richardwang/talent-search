@@ -1,10 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { FolderOpenIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import { ResumeUpload } from "#/components/resume-upload";
 import { Empty } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import type { Decision } from "#/ingestion/decision";
 import type { Touch } from "#/ingestion/touch";
 import type { OrgNode } from "#/lib/org";
@@ -63,7 +63,7 @@ export function PoolBoard({
 	today: string;
 	children?: ReactNode;
 }) {
-	const { operate, admin } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const navigate = useNavigate({ from: "/pools" });
 	const [dialog, setDialog] = useState<Dialog | null>(null);
 	const [navOpen, setNavOpen] = useState(false);
@@ -90,12 +90,14 @@ export function PoolBoard({
 			className="flex min-h-0 flex-1 overflow-hidden"
 			onShowImports={showImports}
 			onUploaded={actions.refresh}
-			pool={operate ? (uploadPool ?? null) : null}
+			pool={abilities["pool:operate"] ? (uploadPool ?? null) : null}
 			upload={(poolId, file) => actions.upload(poolId, file, null)}
 		>
 			<PoolNav
 				drawer={{ onClose: () => setNavOpen(false), open: navOpen }}
-				onNewPool={admin ? () => setDialog("new-pool") : undefined}
+				onNewPool={
+					abilities["pool:manage"] ? () => setDialog("new-pool") : undefined
+				}
 				pendingImports={board.pendingImports}
 				pools={board.pools}
 				view={view}
@@ -104,10 +106,12 @@ export function PoolBoard({
 				<PoolHeader
 					onOpenNav={() => setNavOpen(true)}
 					onSettings={
-						admin && view.pool ? () => setDialog("settings") : undefined
+						abilities["pool:manage"] && view.pool
+							? () => setDialog("settings")
+							: undefined
 					}
 					onUpload={
-						operate && uploadPool && !emptyPool
+						abilities["pool:operate"] && uploadPool && !emptyPool
 							? () => setDialog("upload")
 							: undefined
 					}
@@ -132,7 +136,11 @@ export function PoolBoard({
 								actions={actions}
 								board={board}
 								members={board.list}
-								onUpload={operate ? () => setDialog("upload") : undefined}
+								onUpload={
+									abilities["pool:operate"]
+										? () => setDialog("upload")
+										: undefined
+								}
 								pending={pending}
 								today={today}
 								view={view}

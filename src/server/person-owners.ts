@@ -4,9 +4,10 @@ import { corpusTransaction } from "#/corpus/session";
 import {
 	CAN_OPERATE_POOL,
 	externalTo,
+	isAdminSql,
 	orgContains,
 	poolVisibleTo,
-} from "#/db/pool-access";
+} from "#/db/access";
 import { asReader, lockPoolOperator, withReadSnapshot } from "#/db/snapshot";
 import {
 	type OwnerMutation,
@@ -26,7 +27,7 @@ type OwnerState = {
 
 // $2 是操作人，u 是待分配的账号。
 const ASSIGNABLE = `u.banned is not true and ${CAN_OPERATE_POOL}
- and (u.id=$2 or exists(select from auth_user actor where actor.id=$2 and actor.role='admin') or exists(select from account_scope a join account_scope b on
+ and (u.id=$2 or exists(select from auth_user actor where actor.id=$2 and ${isAdminSql("actor")}) or exists(select from account_scope a join account_scope b on
  (${orgContains("a.org_path", "b.org_path")} or ${orgContains("b.org_path", "a.org_path")})
  where a.user_id=$2 and b.user_id=u.id))`;
 
@@ -43,8 +44,7 @@ async function contactable(c: PoolClient, user: string, people: string[]) {
 export function changePersonOwner(user: string, input: OwnerMutation) {
 	const data = ownerMutation.parse(input);
 	return corpusTransaction(async (c) => {
-		const actor = await lockPoolOperator(c, user);
-		const admin = actor.role === "admin";
+		const { admin } = await lockPoolOperator(c, user);
 		const people =
 			data.action === "assign" ? [...new Set(data.people)] : [data.personId];
 		const targetId =
@@ -149,8 +149,8 @@ export async function ownerFor(
 		id: string;
 		admin: boolean;
 		operate: boolean;
-	}>(`select u.id,u.role='admin' as admin,
-  (${CAN_OPERATE_POOL}) as operate from auth_user u where u.id=current_setting('talent.scope',true) and u.banned is not true`);
+	}>(`select u.id,(${isAdminSql("u")}) is true as admin,
+  (${CAN_OPERATE_POOL}) is true as operate from auth_user u where u.id=current_setting('talent.scope',true) and u.banned is not true`);
 	return {
 		id: p.ownerId,
 		name: p.ownerName,
@@ -161,11 +161,7 @@ export async function ownerFor(
 				ownerId: p.ownerId,
 				ownerProtected: p.ownerProtected,
 			},
-			{
-				id: viewer?.id ?? null,
-				admin: Boolean(viewer?.admin),
-				operate: Boolean(viewer?.operate),
-			},
+			viewer ?? { id: null, admin: false, operate: false },
 		),
 	};
 }

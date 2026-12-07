@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import { corpusTransaction } from "#/corpus/session";
 import { pool } from "#/db";
-import { CAN_OPERATE_POOL } from "#/db/pool-access";
+import { CAN_OPERATE_POOL, isAdminSql } from "#/db/access";
 import { type DbExecutor, withReadSnapshot } from "#/db/snapshot";
 import type { Resume } from "#/ingestion/resume";
 import { files } from "#/storage/files";
@@ -46,7 +46,7 @@ export async function sourcesFor(store: DbExecutor, personId: string) {
 	const { rows } = await store.execute<ResumeSource>(sql`with versions as (
   select s.*,row_number() over(partition by s.pool_id order by s.captured_at desc,s.seq desc) as version_rank
   from profile_source s where s.person_id=${personId} and s.source_kind in ('pdf_resume', 'recruiting_batch')
-), viewer as (select u.id, u.role = 'admin' as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
+), viewer as (select u.id, ${sql.raw(isAdminSql("u"))} as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
 select s.id,s.source_kind,s.resume_file_id is not null as has_file,
   coalesce(nullif(s.filename, ''), case when s.source_kind = 'recruiting_batch' then '批量导入档案' else '' end) as filename,
   s.pool_id,p.name as pool,

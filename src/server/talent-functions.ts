@@ -11,7 +11,7 @@ import {
 } from "#/server/person-owners";
 import { addTouch, changeTouch } from "#/server/person-touches";
 import { organizations } from "./accounts";
-import { administrator, authenticated } from "./auth-functions";
+import { requireAbility } from "./auth-functions";
 import { followUps } from "./follow-ups";
 import { wakeIngestionJob } from "./jobs";
 import { decideImport, reviewImport, uploadResume } from "./talent-import";
@@ -26,11 +26,11 @@ import {
 import { assistInput, assistTouch } from "./touch-assist";
 
 export const loadPoolTodos = createServerFn({ method: "GET" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(z.object({ today: z.iso.date().optional() }).optional())
 	.handler(({ context, data }) => poolTodos(context.viewer.id, data?.today));
 export const loadFollowUps = createServerFn({ method: "GET" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(
 		followUpFilters.extend({
 			today: z.iso.date().optional(),
@@ -40,10 +40,10 @@ export const loadFollowUps = createServerFn({ method: "GET" })
 	)
 	.handler(({ context, data }) => followUps(context.viewer.id, data));
 export const poolOptions = createServerFn({ method: "GET" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:read")])
 	.handler(({ context }) => listPoolOptions(context.viewer.id));
 export const addMember = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(
 		z.object({
 			people: z.array(z.string().min(1)).min(1),
@@ -54,7 +54,7 @@ export const addMember = createServerFn({ method: "POST" })
 		joinPool(context.viewer.id, data.pool, data.people),
 	);
 export const loadPoolBoard = createServerFn({ method: "GET" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:read")])
 	.validator(
 		poolFilters.extend({
 			today: z.iso.date().optional(),
@@ -66,11 +66,11 @@ export const loadPoolBoard = createServerFn({ method: "GET" })
 	)
 	.handler(({ context, data }) => poolBoard(context.viewer.id, data));
 export const reviewResume = createServerFn({ method: "GET" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(z.string())
 	.handler(({ context, data }) => reviewImport(context.viewer.id, data));
 export const changePool = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("pool:manage")])
 	.validator(
 		z.object({
 			id: z.string().optional(),
@@ -80,11 +80,11 @@ export const changePool = createServerFn({ method: "POST" })
 	)
 	.handler(({ context, data }) => setTalentPool(context.viewer.id, data));
 export const draftTouch = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(assistInput)
 	.handler(({ data, context }) => assistTouch(context.viewer.id, data));
 export const recordTouch = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(
 		z.object({
 			person: z.string(),
@@ -96,7 +96,7 @@ export const recordTouch = createServerFn({ method: "POST" })
 		addTouch(context.viewer.id, data.person, data.touch, data.takeover),
 	);
 export const reviseTouch = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(
 		z.object({
 			id: z.int().positive(),
@@ -107,14 +107,14 @@ export const reviseTouch = createServerFn({ method: "POST" })
 		changeTouch(context.viewer.id, data.id, data.touch),
 	);
 export const dropMember = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(z.object({ pool: z.string(), person: z.string() }))
 	.handler(async ({ context, data }) => {
 		await removeMember(context.viewer.id, data.pool, data.person);
 		await wakeIngestionJob("resume-import");
 	});
 export const submitDecision = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(
 		z.object({
 			id: z.string(),
@@ -128,7 +128,7 @@ export const submitDecision = createServerFn({ method: "POST" })
 			await wakeIngestionJob("resume-import");
 	});
 export const addResume = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator((input: FormData) => {
 		if (!(input instanceof FormData)) throw new Error("请选择 PDF 文件");
 		const file = input.get("file"),
@@ -160,23 +160,23 @@ export const addResume = createServerFn({ method: "POST" })
 	});
 
 export const poolOrganizations = createServerFn({ method: "GET" })
-	.middleware([administrator])
+	.middleware([requireAbility("pool:manage")])
 	.handler(({ context }) => organizations(context.viewer.id));
 
 export const setPersonOwner = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(ownerMutation)
 	.handler(({ context, data }) => changePersonOwner(context.viewer.id, data));
 
 export const loadOwnerCandidates = createServerFn({ method: "GET" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(z.object({ personId: z.string().min(1).max(64) }))
 	.handler(({ context, data }) =>
 		ownerCandidatesFor(context.viewer.id, data.personId),
 	);
 
 export const loadPoolAssignees = createServerFn({ method: "GET" })
-	.middleware([authenticated])
+	.middleware([requireAbility("pool:operate")])
 	.validator(z.object({ poolId: z.string().min(1).max(64).nullable() }))
 	.handler(({ context, data }) =>
 		poolAssigneesFor(context.viewer.id, data.poolId),

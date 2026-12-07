@@ -15,7 +15,7 @@ import { sanitizeFilters, sanitizeLimit } from "#/search/params";
 import type { SearchOutcome } from "#/search/result";
 import { search, suggest } from "#/search/search";
 import { auditPeople, listAudit, recordPeople } from "./audit";
-import { administrator, authenticated } from "./auth-functions";
+import { authenticated, requireAbility } from "./auth-functions";
 import { peoplePage, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
 import { recordExport } from "./export";
@@ -170,7 +170,7 @@ export const deleteRecent = createServerFn({ method: "POST" })
 	.handler(({ data, context }) => deleteSearch(context.viewer.id, data.turnId));
 
 export const logExport = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("export:run")])
 	.validator(
 		z
 			.array(
@@ -185,7 +185,7 @@ export const logExport = createServerFn({ method: "POST" })
 	.handler(({ data, context }) => recordExport(context.viewer.id, data));
 
 export const auditList = createServerFn({ method: "GET" })
-	.middleware([administrator])
+	.middleware([requireAbility("audit:read")])
 	.validator((d: { q: unknown; page: unknown; view?: AuditView }) => ({
 		...tableQuery(d),
 		view: z.enum(AUDIT_VIEWS).default("operations").parse(d.view),
@@ -193,7 +193,7 @@ export const auditList = createServerFn({ method: "GET" })
 	.handler(({ data }) => listAudit(data.q, data.page, data.view));
 
 export const auditEventPeople = createServerFn({ method: "GET" })
-	.middleware([administrator])
+	.middleware([requireAbility("audit:read")])
 	.validator(
 		z.object({
 			id: z.int32().positive(),
@@ -210,7 +210,7 @@ export const termTable = createServerFn({ method: "GET" })
 	);
 
 export const excludedTable = createServerFn({ method: "GET" })
-	.middleware([administrator])
+	.middleware([requireAbility("term:review")])
 	.validator(tableQuery)
 	.handler(({ data, context }) =>
 		listTerms({ account: context.viewer.id }, data.q, data.page, true),
@@ -223,11 +223,13 @@ export const termDetail = createServerFn({ method: "GET" })
 	}))
 	.handler(async ({ data, context }) => {
 		const term = await describeTerm({ account: context.viewer.id }, data.word);
-		return term?.excluded && !context.viewer.admin ? null : term;
+		return term?.excluded && !context.viewer.abilities["term:review"]
+			? null
+			: term;
 	});
 
 export const rejudgeTerms = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("term:review")])
 	.validator((raw: unknown) => {
 		const rejudge = rejudgeOf(raw);
 		if (!rejudge) throw new Error("没有这种重新判定的范围");
@@ -244,7 +246,7 @@ export const rejudgeTerms = createServerFn({ method: "POST" })
 	});
 
 export const tasksStatus = createServerFn({ method: "GET" })
-	.middleware([administrator])
+	.middleware([requireAbility("task:manage")])
 	.validator(
 		(pages: TaskPages): TaskPages =>
 			Object.fromEntries(
@@ -254,7 +256,7 @@ export const tasksStatus = createServerFn({ method: "GET" })
 	.handler(({ data }) => tasksState(data));
 
 export const setAutomaticDeriveEnabled = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("task:manage")])
 	.validator((enabled: boolean) => {
 		if (typeof enabled !== "boolean")
 			throw new Error("请选择开启或关闭自动解析");
@@ -264,12 +266,12 @@ export const setAutomaticDeriveEnabled = createServerFn({ method: "POST" })
 
 /** 按需单取单次运行日志，避免状态高频轮询携带大体积日志。 */
 export const taskLog = createServerFn({ method: "GET" })
-	.middleware([administrator])
+	.middleware([requireAbility("task:manage")])
 	.validator(z.object({ runId: z.int32().positive() }))
 	.handler(({ data }) => runLog(data.runId));
 
 export const requestTask = createServerFn({ method: "POST" })
-	.middleware([administrator])
+	.middleware([requireAbility("task:manage")])
 	.validator((kind: JobKind) => {
 		if (kind !== "derive" && kind !== "review")
 			throw new Error(`没有这种后台任务：${String(kind)}`);

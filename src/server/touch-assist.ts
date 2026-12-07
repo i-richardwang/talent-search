@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { CAN_OPERATE_POOL } from "#/db/pool-access";
+import { CAN_OPERATE_POOL } from "#/db/access";
 import { withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_INTENTS, touchSchema } from "#/ingestion/touch";
 import { touchCompletion } from "./chat";

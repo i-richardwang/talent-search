@@ -9,7 +9,6 @@ import {
 import { useState } from "react";
 import { AddToPool } from "#/components/add-to-pool";
 import { BulkAssign } from "#/components/person-owner";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import {
 	ActionsCell,
 	FollowUpCell,
@@ -44,6 +43,7 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import { Toolbar, ToolbarButton } from "#/components/ui/toolbar";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { roleLine, STATUS_FIELD } from "#/lib/person-status";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
@@ -70,7 +70,7 @@ export function PoolMembers({
 	today: string;
 	onUpload?: () => void;
 }) {
-	const { operate } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const router = useRouter();
 	const navigate = useNavigate({ from: "/pools" });
 	const { rows, page } = members.table;
@@ -231,7 +231,7 @@ export function PoolMembers({
 							<TableHead>{STATUS_FIELD.lastTouched}</TableHead>
 							<TableHead>{STATUS_FIELD.owner}</TableHead>
 							<TableHead>{STATUS_FIELD.touchNote}</TableHead>
-							{operate && <TableHead />}
+							{abilities["pool:operate"] && <TableHead />}
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -267,7 +267,7 @@ export function PoolMembers({
 										label={STATUS_FIELD.touchNote}
 										note={m.latestNotes}
 									/>
-									{operate && (
+									{abilities["pool:operate"] && (
 										<ActionsCell contact={() => setContact(m)} person={m} />
 									)}
 								</TableRow>
@@ -301,7 +301,7 @@ export function PoolMembers({
 							</ToolbarButton>
 						)}
 					/>
-					{operate && (
+					{abilities["pool:operate"] && (
 						<BulkAssign
 							assign={actions.assignOwners}
 							loadAssignees={() => actions.loadAssignees(board.selected)}
@@ -309,7 +309,7 @@ export function PoolMembers({
 							people={picked}
 						/>
 					)}
-					{operate && (
+					{abilities["pool:operate"] && (
 						<AddToPool
 							internal={picked.length - external.length}
 							memberships={view.pool ? [view.pool.name] : []}

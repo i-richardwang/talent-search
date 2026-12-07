@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { abilitiesOf } from "#/lib/auth";
 import { pageAt, tablePage } from "#/lib/paging";
 import { NavContent } from "#/routes/-components/nav-content";
 import {
@@ -159,7 +160,14 @@ describe("我的跟进", () => {
 		};
 		const operate = visibleText(
 			renderToStaticMarkup(
-				<Routed root={{ user: { ...user, poolAccess: "operate" } }}>
+				<Routed
+					root={{
+						user: {
+							...user,
+							abilities: abilitiesOf({ role: "user", poolAccess: "operate" }),
+						},
+					}}
+				>
 					<NavContent />
 				</Routed>,
 			),
@@ -168,12 +176,36 @@ describe("我的跟进", () => {
 		for (const poolAccess of ["read", "none"] as const) {
 			const text = visibleText(
 				renderToStaticMarkup(
-					<Routed root={{ user: { ...user, poolAccess } }}>
+					<Routed
+						root={{
+							user: {
+								...user,
+								abilities: abilitiesOf({ role: "user", poolAccess }),
+							},
+						}}
+					>
 						<NavContent />
 					</Routed>,
 				),
 			);
 			assert.doesNotMatch(text, /我的跟进/);
 		}
+		const auditOnly = renderToStaticMarkup(
+			<Routed
+				root={{
+					user: {
+						...user,
+						abilities: {
+							...abilitiesOf({ role: "user", poolAccess: "none" }),
+							"audit:read": true,
+						},
+					},
+				}}
+			>
+				<NavContent />
+			</Routed>,
+		);
+		assert.match(auditOnly, /href="\/audit/);
+		assert.doesNotMatch(auditOnly, /href="\/(tasks|accounts)/);
 	});
 });

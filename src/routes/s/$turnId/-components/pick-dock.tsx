@@ -7,7 +7,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { AddToPool } from "#/components/add-to-pool";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import { CollectToList } from "#/components/sourcing-list-actions";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
@@ -21,6 +20,7 @@ import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { Toolbar, ToolbarButton } from "#/components/ui/toolbar";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { downloadRoster, exportColumns } from "#/lib/export";
 import { logExport } from "#/server/functions";
 import type { Pick, Picks } from "../-lib/picks";
@@ -44,7 +44,7 @@ export function PickDock({
 	const { clear, picked, remove, shownIds } = picks;
 	// 按检索名次排序而非点选顺序，确保已选清单与导出表格顺序一致
 	const chosen = [...picked.values()].sort((a, b) => a.rank - b.rank);
-	const { operate } = usePoolPermissions();
+	const { abilities } = useViewerPermissions();
 	const external = chosen.filter((p) => p.talentType === "外部候选人");
 	if (chosen.length === 0) return null;
 
@@ -75,7 +75,7 @@ export function PickDock({
 					</ToolbarButton>
 				)}
 			/>
-			{operate && external.length > 0 && (
+			{abilities["pool:operate"] && external.length > 0 && (
 				<AddToPool
 					people={external.map((p) => p.personId)}
 					internal={chosen.length - external.length}
@@ -96,14 +96,16 @@ export function PickDock({
 					)}
 				/>
 			)}
-			<ExportDialog
-				loading={loading}
-				names={names}
-				onAll={onAll}
-				picked={chosen}
-				reach={reachOf(total)}
-				total={total}
-			/>
+			{abilities["export:run"] && (
+				<ExportDialog
+					loading={loading}
+					names={names}
+					onAll={onAll}
+					picked={chosen}
+					reach={reachOf(total)}
+					total={total}
+				/>
+			)}
 		</Toolbar>
 	);
 }

@@ -24,6 +24,9 @@
 
 ## 权限、RLS、沙箱与审计
 
+- **认证与会话**：Better Auth 仅负责认证与会话，屏蔽插件自带管理端点；账号写事务与审计保留在 `src/server/accounts.ts`。
+- **功能权限**：统一由 `src/lib/auth.ts` 派生能力，RPC 通过 `src/server/auth-functions.ts` 声明所需能力；禁止散落角色判断或借用其他功能的权限字段。
+- **数据可见性**：由 PostgreSQL RLS 强制执行；SQL 权限谓词统一定义在 `src/db/access.ts`。
 - **行级数据隔离（RLS）**：请求读取人员数据必须经 `withCorpusSnapshot` / `withReadSnapshot` 显式声明 `Scope` 并切至 `talent_reader`（应用首次读取前按 `schema.ts` 安装 RLS 策略条件）；`all` 范围仅限 CLI、验收、后台任务与全局管理页。管理员身份不扩大个人检索范围；共享寻访清单不授予额外人员资料权限；`search_turn` 严格归属发起人私有（管理员亦不可跨账号查看）。
 - **模型 SQL 沙箱**：模型编写的 `where` 仅能访问 `catalog` 视图，须经 `src/server/sandbox.ts`（`libpg-query` AST 白名单）校验并在只读角色 `talent_query` 下执行；检索执行路径禁止调用模型。
 - **审计只追加**：`audit_event` 只追加不修改；详情查看、名单导出、原件访问与外部解析取数须先成功写审计再返回（审计失败则请求失败），详情链接关闭预取。任何新增对外返回个人数据的入口均须纳入审计。

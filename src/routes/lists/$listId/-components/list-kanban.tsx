@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { choiceItem } from "#/components/person-status";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import type { RosterPerson } from "#/components/roster-cells";
 import { useListMember } from "#/components/sourcing-list-actions";
 import type { DropdownItem } from "#/components/ui/dropdown-menu";
@@ -23,7 +22,6 @@ export function ListKanban({
 	onContact?: (person: RosterPerson) => void;
 }) {
 	const { list, table } = board;
-	const { operate } = usePoolPermissions();
 	const members = useListMember(list.id);
 	const [moving, setMoving] = useState<Record<string, MemberStage>>({});
 	const stageOf = (m: ListMember) => moving[m.personId] ?? m.stage;
@@ -40,7 +38,7 @@ export function ListKanban({
 
 	const menu = (m: ListMember): DropdownItem[] => {
 		const actions: DropdownItem[] = [
-			...(onContact && operate && m.talentType === "外部候选人"
+			...(onContact && m.talentType === "外部候选人"
 				? [
 						{
 							key: "contact",

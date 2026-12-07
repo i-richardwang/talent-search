@@ -21,7 +21,7 @@ export const Route = createFileRoute("/")({
 		const today = localDate(new Date());
 		const [lists, todos] = await Promise.all([
 			loadHomeLists(),
-			context.user.poolAccess === "operate"
+			context.user.abilities["pool:operate"]
 				? loadPoolTodos({ data: { today } })
 				: null,
 		]);
@@ -35,7 +35,7 @@ function Home() {
 	const { commit, error } = useCommit();
 	const { understanding, user } = useLoaderData({ from: "__root__" });
 	const { mode, pool } = Route.useSearch();
-	const scopedPool = user?.poolAccess === "none" ? undefined : pool;
+	const scopedPool = user?.abilities["pool:read"] ? pool : undefined;
 	const data = Route.useLoaderData();
 	useLocalDay(data?.today, Route.id);
 	const navigate = Route.useNavigate();

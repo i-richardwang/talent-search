@@ -13,6 +13,7 @@ import {
 } from "#/components/ui/table";
 import { Tabs } from "#/components/ui/tabs";
 import { TextLink } from "#/components/ui/text-link";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { AUDIT_LABEL, type AuditView } from "#/lib/audit";
 import type { TablePage } from "#/lib/paging";
 import type { AuditRow } from "#/server/audit";
@@ -30,7 +31,11 @@ const VIEWS: { key: AuditView; label: string }[] = [
 	{ key: "access", label: "资料访问" },
 ];
 
-function auditSubject(row: AuditRow, search: AuditSearch) {
+function auditSubject(
+	row: AuditRow,
+	search: AuditSearch,
+	canManageTasks: boolean,
+) {
 	if (row.people > 0)
 		return {
 			label: row.personId
@@ -42,7 +47,7 @@ function auditSubject(row: AuditRow, search: AuditSearch) {
 				search,
 			} as const,
 		};
-	if (row.runId !== null)
+	if (row.runId !== null && canManageTasks)
 		return {
 			label: "查看运行记录",
 			link: {
@@ -75,6 +80,7 @@ export function AuditTable({
 	targetQuery?: string;
 	pending?: boolean;
 }) {
+	const { abilities } = useViewerPermissions();
 	const navigate = useNavigate({ from: "/audit" });
 	const [needle, setNeedle] = useSearchDraft(targetQuery, activeView);
 	const at = (page: number, text: string, tab = view) => ({
@@ -169,7 +175,11 @@ export function AuditTable({
 						</TableHeader>
 						<TableBody>
 							{list.rows.map((row) => {
-								const { label, link } = auditSubject(row, at(list.page, q));
+								const { label, link } = auditSubject(
+									row,
+									at(list.page, q),
+									abilities["task:manage"],
+								);
 								return (
 									<TableRow
 										key={row.id}

@@ -6,6 +6,8 @@ export const Route = createFileRoute("/api/resumes/$source")({
 		handlers: {
 			GET: async ({ request, params }) => {
 				const user = await requireViewer(request.headers);
+				if (!user.abilities["pool:read"])
+					return new Response(null, { status: 404 });
 				return resumeResponse(
 					user.id,
 					params.source,

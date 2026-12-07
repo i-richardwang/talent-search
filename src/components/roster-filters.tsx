@@ -6,8 +6,8 @@ import {
 } from "#/lib/person-status";
 import { MEMBER_STAGES, type MemberStage } from "#/lib/sourcing-list";
 import type { FollowFilter, IntentFilter } from "#/lib/talent-pool";
-import { usePoolPermissions } from "./pool-permissions";
 import { type FilterOption, FilterSelect } from "./ui/filter-button";
+import { useViewerPermissions } from "./viewer-permissions";
 
 export const INTENT_FILTER_OPTIONS: readonly FilterOption<IntentFilter | "">[] =
 	[
@@ -46,17 +46,17 @@ export function OwnerFilter({
 	value?: string;
 	onChange: (owner: string | undefined) => void;
 }) {
-	const { operate, viewerId } = usePoolPermissions();
+	const { abilities, viewerId } = useViewerPermissions();
 	return (
 		<FilterSelect
 			label={STATUS_FIELD.owner}
 			onChange={(v) => onChange(v || undefined)}
 			options={[
 				{ value: "", label: `全部${STATUS_FIELD.owner}` },
-				...(operate ? [{ value: "mine", label: "我" }] : []),
+				...(abilities["pool:operate"] ? [{ value: "mine", label: "我" }] : []),
 				{ value: "unassigned", label: "未分配" },
 				...owners
-					.filter((o) => !operate || o.id !== viewerId)
+					.filter((o) => !abilities["pool:operate"] || o.id !== viewerId)
 					.map((o) => ({ value: o.id, label: o.name })),
 			]}
 			value={value ?? ""}

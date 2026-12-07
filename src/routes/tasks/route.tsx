@@ -14,7 +14,7 @@ import { TaskBoard } from "./-components/task-board";
 
 export const Route = createFileRoute("/tasks")({
 	beforeLoad: ({ context }) => {
-		if (!context.user?.admin) throw redirect({ to: "/" });
+		if (!context.user?.abilities["task:manage"]) throw redirect({ to: "/" });
 	},
 	validateSearch: (search: Record<string, unknown>): TaskPages => {
 		const pages: TaskPages = {};

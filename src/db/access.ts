@@ -1,10 +1,16 @@
 import { ORG_SEPARATOR } from "#/lib/org";
 
+export function isAdminSql(alias: string) {
+	return `${alias}.role = 'admin'`;
+}
+
+export function canCollaborateListSql(alias: string) {
+	return `(${isAdminSql(alias)} or ${alias}.external_pool_access <> 'read')`;
+}
+
 /** 权限谓词中的 u 指当前查看资料的 auth_user。组织范围和账号锁由调用查询限定。 */
-export const CAN_READ_POOL =
-	"(u.role = 'admin' or u.external_pool_access <> 'none')";
-export const CAN_OPERATE_POOL =
-	"(u.role = 'admin' or u.external_pool_access = 'operate')";
+export const CAN_READ_POOL = `(${isAdminSql("u")} or u.external_pool_access <> 'none')`;
+export const CAN_OPERATE_POOL = `(${isAdminSql("u")} or u.external_pool_access = 'operate')`;
 
 const sep = `'${ORG_SEPARATOR}'`;
 

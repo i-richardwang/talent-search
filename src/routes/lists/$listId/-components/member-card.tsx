@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
 import { UserRoundIcon } from "lucide-react";
 import { FollowUpDate } from "#/components/person-status";
-import { usePoolPermissions } from "#/components/pool-permissions";
 import { MoreMenu } from "#/components/roster-cells";
 import type { DropdownItem } from "#/components/ui/dropdown-menu";
 import { Icon } from "#/components/ui/icon";
 import { KanbanCard, KanbanCardLink } from "#/components/ui/kanban";
 import { Text } from "#/components/ui/text";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { roleLine } from "#/lib/person-status";
 import type { ListMember } from "../-lib/list-board";
 import type { ListSearch } from "../-lib/list-search";
@@ -24,7 +24,7 @@ export function MemberCard({
 	today: string;
 	menu: DropdownItem[];
 }) {
-	const { viewerId } = usePoolPermissions();
+	const { viewerId } = useViewerPermissions();
 	const others = Boolean(m.ownerId && m.ownerId !== viewerId);
 	return (
 		<KanbanCard

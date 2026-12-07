@@ -56,7 +56,7 @@ export function NavContent() {
 				<NavItem active={on("/")} icon={SquarePenIcon} render={<Link to="/" />}>
 					新搜索
 				</NavItem>
-				{user?.poolAccess === "operate" && (
+				{user?.abilities["pool:operate"] && (
 					<NavItem
 						active={on("/follow-ups")}
 						icon={CalendarClockIcon}
@@ -74,7 +74,7 @@ export function NavContent() {
 						寻访清单
 					</NavItem>
 				)}
-				{user && user.poolAccess !== "none" && (
+				{user?.abilities["pool:read"] && (
 					<NavItem
 						active={on("/pools")}
 						icon={FolderOpenIcon}
@@ -129,35 +129,43 @@ export function NavContent() {
 						技能词典
 					</NavItem>
 				</NavSection>
-				{user?.admin && (
+				{(user?.abilities["task:manage"] ||
+					user?.abilities["audit:read"] ||
+					user?.abilities["account:manage"]) && (
 					<>
 						<Divider className="my-2" />
 						<NavSection title="系统管理">
-							<NavItem
-								active={on("/tasks")}
-								icon={ActivityIcon}
-								render={<Link to="/tasks" />}
-							>
-								任务
-							</NavItem>
-							<NavItem
-								active={on("/audit")}
-								icon={ShieldCheckIcon}
-								render={
-									<Link search={{ page: undefined, q: "" }} to="/audit" />
-								}
-							>
-								审计
-							</NavItem>
-							<NavItem
-								active={on("/accounts")}
-								icon={UserCogIcon}
-								render={
-									<Link search={{ page: undefined, q: "" }} to="/accounts" />
-								}
-							>
-								账号
-							</NavItem>
+							{user.abilities["task:manage"] && (
+								<NavItem
+									active={on("/tasks")}
+									icon={ActivityIcon}
+									render={<Link to="/tasks" />}
+								>
+									任务
+								</NavItem>
+							)}
+							{user.abilities["audit:read"] && (
+								<NavItem
+									active={on("/audit")}
+									icon={ShieldCheckIcon}
+									render={
+										<Link search={{ page: undefined, q: "" }} to="/audit" />
+									}
+								>
+									审计
+								</NavItem>
+							)}
+							{user.abilities["account:manage"] && (
+								<NavItem
+									active={on("/accounts")}
+									icon={UserCogIcon}
+									render={
+										<Link search={{ page: undefined, q: "" }} to="/accounts" />
+									}
+								>
+									账号
+								</NavItem>
+							)}
 						</NavSection>
 					</>
 				)}

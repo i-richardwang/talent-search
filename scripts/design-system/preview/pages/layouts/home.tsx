@@ -1,6 +1,7 @@
 import { useLoaderData, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useState } from "react";
+import { abilitiesOf } from "#/lib/auth";
 import { AppShell } from "#/routes/-components/app-shell";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { Segmented } from "../../kit/segmented";
@@ -56,7 +57,7 @@ const ROOT: Record<HomeState, Partial<RootData>> = {
 			name: "演示用户",
 			username: "hr_user",
 			admin: false,
-			poolAccess: "none",
+			abilities: abilitiesOf({ role: "user", poolAccess: "none" }),
 			touchAssist: false,
 			orgs: ["示例科技>出行事业部"],
 		},

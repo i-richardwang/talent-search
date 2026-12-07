@@ -4,8 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PersonLists } from "#/components/person-lists";
 import { OwnerMenu } from "#/components/person-owner";
 import { TouchForm } from "#/components/person-touches";
-import { PoolPermissions } from "#/components/pool-permissions";
 import { SourcingListCard } from "#/components/sourcing-list-card";
+import {
+	permissionsFor,
+	ViewerPermissions,
+} from "#/components/viewer-permissions";
+import { abilitiesOf } from "#/lib/auth";
 import { pageAt, tablePage } from "#/lib/paging";
 import { MEMBER_STAGES } from "#/lib/sourcing-list";
 import { poolSearch } from "#/routes/-lib/pool-search";
@@ -17,6 +21,13 @@ import {
 import type { PersonOwnerSummary } from "#/search/result";
 import { Routed } from "../scripts/design-system/preview/routed";
 import { visibleText } from "./render";
+
+const operator = permissionsFor({
+	admin: false,
+	touchAssist: false,
+	abilities: abilitiesOf({ role: "user", poolAccess: "operate" }),
+	id: "u-1",
+});
 
 const NOOP_POOL_ACTIONS: PoolActions = {
 	loadAssignees: async () => [],
@@ -34,16 +45,9 @@ describe("OwnerMenu 跟进人的取值", () => {
 	const owner = (props: PersonOwnerSummary) =>
 		renderToStaticMarkup(
 			<Routed url="/p/P1">
-				<PoolPermissions
-					value={{
-						admin: false,
-						assist: false,
-						operate: true,
-						viewerId: "u-1",
-					}}
-				>
+				<ViewerPermissions value={operator}>
 					<OwnerMenu owner={props} personId="P1" />
-				</PoolPermissions>
+				</ViewerPermissions>
 			</Routed>,
 		);
 	const FORBIDDEN =
@@ -102,14 +106,12 @@ describe("OwnerMenu 跟进人的取值", () => {
 describe("TouchForm 接管选择", () => {
 	test("登记联系表单在他人负责时给出接管选择：保护期外默认接管，保护期内须确认沟通", () => {
 		const otherHtml = renderToStaticMarkup(
-			<PoolPermissions
-				value={{ admin: false, assist: false, operate: true, viewerId: "u-1" }}
-			>
+			<ViewerPermissions value={operator}>
 				<TouchForm
 					owner={{ id: "u-other", name: "陈思琪", activeProtection: true }}
 					save={async () => {}}
 				/>
-			</PoolPermissions>,
+			</ViewerPermissions>,
 		);
 		assert.match(
 			visibleText(otherHtml),
@@ -120,14 +122,12 @@ describe("TouchForm 接管选择", () => {
 		assert.doesNotMatch(visibleText(otherHtml), /不会自动变更跟进人/);
 
 		const expiredOtherHtml = renderToStaticMarkup(
-			<PoolPermissions
-				value={{ admin: false, assist: false, operate: true, viewerId: "u-1" }}
-			>
+			<ViewerPermissions value={operator}>
 				<TouchForm
 					owner={{ id: "u-other", name: "陈思琪", activeProtection: false }}
 					save={async () => {}}
 				/>
-			</PoolPermissions>,
+			</ViewerPermissions>,
 		);
 		assert.doesNotMatch(visibleText(expiredOtherHtml), /近期在跟进|保护期/);
 		assert.match(visibleText(expiredOtherHtml), /同时接手 陈思琪 的跟进/);
@@ -135,28 +135,24 @@ describe("TouchForm 接管选择", () => {
 		assert.doesNotMatch(visibleText(expiredOtherHtml), /不会自动变更跟进人/);
 
 		const selfHtml = renderToStaticMarkup(
-			<PoolPermissions
-				value={{ admin: false, assist: false, operate: true, viewerId: "u-1" }}
-			>
+			<ViewerPermissions value={operator}>
 				<TouchForm
 					owner={{ id: "u-1", name: "我自己", activeProtection: true }}
 					save={async () => {}}
 				/>
-			</PoolPermissions>,
+			</ViewerPermissions>,
 		);
 		assert.doesNotMatch(visibleText(selfHtml), /接手|接管|跟进中|已过保护期/);
 		assert.doesNotMatch(selfHtml, /role="checkbox"/);
 
 		const editHtml = renderToStaticMarkup(
-			<PoolPermissions
-				value={{ admin: false, assist: false, operate: true, viewerId: "u-1" }}
-			>
+			<ViewerPermissions value={operator}>
 				<TouchForm
 					initial={{ touched: "2026-11-20", notes: "已有备注" }}
 					owner={{ id: "u-other", name: "陈思琪", activeProtection: true }}
 					save={async () => {}}
 				/>
-			</PoolPermissions>,
+			</ViewerPermissions>,
 		);
 		assert.doesNotMatch(visibleText(editHtml), /接手|接管|跟进中/);
 		assert.doesNotMatch(editHtml, /role="checkbox"/);
@@ -325,12 +321,7 @@ describe("ListWorkspace 协作者看到的清单", () => {
 	test("协作者只看到关联搜索的条件标签、看不到清单设置，表格写阶段、下次跟进、跟进人和清单备注", () => {
 		const html = renderToStaticMarkup(
 			<Routed url="/lists/list-shared">
-				<ListWorkspace
-					{...sharedBoardProps}
-					external
-					search={{}}
-					today="2026-12-02"
-				/>
+				<ListWorkspace {...sharedBoardProps} search={{}} today="2026-12-02" />
 			</Routed>,
 		);
 		const text = visibleText(html);
@@ -357,6 +348,7 @@ describe("ListWorkspace 协作者看到的清单", () => {
 		assert.match(text, /未分配/);
 		assert.doesNotMatch(text, /由 陈思琪 跟进/);
 
+		assert.match(html, /导出 Excel/);
 		const readOnly = renderToStaticMarkup(
 			<Routed
 				root={{
@@ -365,22 +357,23 @@ describe("ListWorkspace 协作者看到的清单", () => {
 						name: "只读顾问",
 						username: "reader",
 						admin: false,
-						poolAccess: "read",
+						abilities: {
+							...abilitiesOf({ role: "user", poolAccess: "read" }),
+							"export:run": false,
+						},
 						touchAssist: false,
 						orgs: ["示例科技"],
 					},
 				}}
 				url="/lists/list-shared"
 			>
-				<ListWorkspace
-					{...sharedBoardProps}
-					external
-					search={{}}
-					today="2026-12-02"
-				/>
+				<ListWorkspace {...sharedBoardProps} search={{}} today="2026-12-02" />
 			</Routed>,
 		);
-		assert.doesNotMatch(readOnly, /aria-label="选择|分配跟进人|登记联系/);
+		assert.doesNotMatch(
+			readOnly,
+			/aria-label="选择|分配跟进人|登记联系|导出 Excel/,
+		);
 		assert.match(visibleText(readOnly), /未分配/);
 	});
 
@@ -389,7 +382,6 @@ describe("ListWorkspace 协作者看到的清单", () => {
 			<Routed url="/lists/list-shared">
 				<ListWorkspace
 					{...sharedBoardProps}
-					external
 					list={{
 						...sharedBoardProps.list,
 						isOwner: true,
@@ -411,11 +403,14 @@ describe("ListWorkspace 协作者看到的清单", () => {
 			<Routed url="/lists/list-shared?view=board">
 				<ListWorkspace
 					{...sharedBoardProps}
-					external
 					search={{ view: "board" }}
 					today="2026-12-02"
 				/>
 			</Routed>,
+		);
+		assert.match(
+			html,
+			/<button(?=[^>]*aria-label="看板")(?=[^>]*aria-pressed="true")[^>]*>/,
 		);
 		assert.deepEqual(
 			[...html.matchAll(/<section aria-label="([^"]+)"/g)].map(([, l]) => l),

@@ -1,4 +1,4 @@
-import type { ListSort, MemberStage } from "#/lib/sourcing-list";
+import type { ListSort, MemberFilter, MemberStage } from "#/lib/sourcing-list";
 import type { FollowFilter, IntentFilter } from "#/lib/talent-pool";
 
 export type ListSearch = {
@@ -12,3 +12,19 @@ export type ListSearch = {
 	sort?: ListSort;
 	view?: "board";
 };
+
+export function listMemberFilters(
+	search: ListSearch,
+	canReadPool: boolean,
+): MemberFilter {
+	const external = canReadPool && search.type !== "在职员工";
+	return {
+		q: search.q ?? "",
+		stage: search.stage,
+		type: canReadPool ? search.type : undefined,
+		sort: canReadPool ? search.sort : undefined,
+		owner: external ? search.owner : undefined,
+		intent: external ? search.intent : undefined,
+		follow: external ? search.follow : undefined,
+	};
+}

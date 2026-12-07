@@ -13,6 +13,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import type { TablePage } from "#/lib/paging";
 import { intentOf, roleLine, STATUS_FIELD } from "#/lib/person-status";
 import type { PersonRow } from "#/server/data";
@@ -29,7 +30,6 @@ export function PeopleTable({
 	targetQuery = q,
 	selected,
 	pending = false,
-	admin = false,
 	today,
 }: {
 	list: TablePage<PersonRow>;
@@ -37,9 +37,9 @@ export function PeopleTable({
 	targetQuery?: string;
 	selected: string | undefined;
 	pending?: boolean;
-	admin?: boolean;
 	today: string;
 }) {
+	const { abilities } = useViewerPermissions();
 	const navigate = useNavigate({ from: "/data" });
 	const [needle, setNeedle] = useSearchDraft(targetQuery);
 	const empty = list.rows.length === 0;
@@ -73,10 +73,12 @@ export function PeopleTable({
 					) : (
 						<Empty
 							action={
-								admin && <Button render={<Link to="/tasks" />}>去同步</Button>
+								abilities["task:manage"] && (
+									<Button render={<Link to="/tasks" />}>去同步</Button>
+								)
 							}
 							description={
-								admin
+								abilities["task:manage"]
 									? "在任务页运行一次同步，员工和简历就会出现在这里。"
 									: "请联系管理员同步数据，或给你的账号分配数据范围。"
 							}
