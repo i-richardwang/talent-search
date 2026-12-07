@@ -189,6 +189,7 @@ bun run sync             # 同步 HRIS 数据源
 bun run derive           # 手动执行一轮经历解析
 bun run query "算法,+后端" # 命令行检索
 bun run ui               # 启动设计系统预览与令牌调试工具
+bun run icons            # 按标志图形与主色重新生成 public/ 下的图标与应用清单
 bun run verify           # Biome 检查 + TypeScript 类型检查 + 测试 + 生产构建
 ```
 

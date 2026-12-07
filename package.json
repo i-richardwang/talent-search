@@ -15,6 +15,7 @@
     "demo": "bun --no-env-file scripts/demo/cli.ts",
     "demo:reset": "bun --no-env-file scripts/demo/cli.ts reset",
     "ui": "bun --bun vite --config scripts/design-system/vite.config.ts",
+    "icons": "bun --no-env-file scripts/icons/cli.ts",
     "build": "bun --bun vite build",
     "preview": "bun --env-file=.env.local --bun vite preview",
     "db:push": "bun --env-file=.env.local --bun drizzle-kit push",
@@ -68,6 +69,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
+    "@resvg/resvg-js": "2.6.2",
     "@types/node": "26.6.5",
     "@types/pg": "8.23.1",
     "@types/react": "19.3.0",

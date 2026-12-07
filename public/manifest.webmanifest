@@ -1,0 +1,26 @@
+{
+	"id": "/",
+	"name": "人才搜索",
+	"short_name": "人才搜索",
+	"start_url": "/",
+	"display": "standalone",
+	"background_color": "#f8f8f8",
+	"icons": [
+		{
+			"src": "/icon-192.png",
+			"type": "image/png",
+			"sizes": "192x192"
+		},
+		{
+			"src": "/icon-512.png",
+			"type": "image/png",
+			"sizes": "512x512"
+		},
+		{
+			"src": "/icon-mask.png",
+			"type": "image/png",
+			"sizes": "512x512",
+			"purpose": "maskable"
+		}
+	]
+}

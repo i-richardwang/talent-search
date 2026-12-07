@@ -81,7 +81,6 @@ import {
 	UserCog,
 	UserRound,
 	Users,
-	UsersRound,
 	UserX,
 	X,
 } from "lucide-react";
@@ -140,7 +139,6 @@ export const PRODUCT_ICONS: [
 	],
 	["PanelLeftClose", PanelLeftClose, "收起导航栏"],
 	["MessagesSquare", MessagesSquare, "对话"],
-	["UsersRound", UsersRound, "人才搜索（登录页）"],
 	["Users", Users, "候选人较多，名单还不完整"],
 	["UserRound", UserRound, "登录账号"],
 	["LockKeyhole", LockKeyhole, "登录密码"],

@@ -1,11 +1,5 @@
-import {
-	CodeXml,
-	PanelLeft,
-	Redo2,
-	Save,
-	Undo2,
-	UsersRound,
-} from "lucide-react";
+import { CodeXml, PanelLeft, Redo2, Save, Undo2 } from "lucide-react";
+import { Logo } from "#/components/logo";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
 import { Divider } from "#/components/ui/divider";
@@ -46,9 +40,7 @@ export function TopBar({
 				className="flex items-center gap-2.5 whitespace-nowrap text-fg hover:text-fg"
 				href={href.overview}
 			>
-				<span className="flex size-7 items-center justify-center rounded-md bg-primary text-container">
-					<UsersRound className="size-4" />
-				</span>
+				<Logo className="size-7" />
 				<strong className="font-semibold text-lg tracking-tight max-sm:hidden">
 					人才搜索
 				</strong>
