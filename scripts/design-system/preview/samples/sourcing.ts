@@ -86,7 +86,7 @@ export function useSampleLists() {
 }
 export const loadChoices = async () => [...choices];
 export const loadLists = async () => lists;
-export const loadListOrganizations = async () => ORG_TREE;
+export const loadMyOrganizations = async () => ORG_TREE;
 export async function saveList({ data }: { data: ListMutation }) {
 	const id = data.action === "create" ? crypto.randomUUID() : data.list;
 	const previous = lists.find((l) => l.id === id);

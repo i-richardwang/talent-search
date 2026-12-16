@@ -16,7 +16,6 @@ export type DimUnit = {
 	talentType: string;
 	touchIntent: string;
 	touchRecency: string;
-	pool: string;
 	seq: SeqPick;
 	level: string;
 	kind: "internal" | "external";
@@ -34,7 +33,6 @@ export type DimUnit = {
 export type DimKey = keyof DimUnit;
 
 const MULTI_KEYS = [
-	"pool",
 	"talentType",
 	"touchIntent",
 	"touchRecency",
@@ -63,7 +61,6 @@ export type DimSource = {
 	talentType?: string;
 	touchIntent?: string | null;
 	touchRecency?: string | null;
-	pools?: string[];
 	months: number | null;
 	seqL1: string | null;
 	seqL2: string | null;
@@ -168,7 +165,6 @@ export const DIMENSIONS: { [K in DimKey]: Dimension<K> } = {
 	talentType: plain(STATUS_FIELD.talentType, (f) => f.talentType ?? null),
 	touchIntent: plain(STATUS_FIELD.intent, (f) => f.touchIntent ?? null),
 	touchRecency: plain(STATUS_FIELD.lastTouched, (f) => f.touchRecency ?? null),
-	pool: { ...plain("人才池", () => null), values: (f) => f.pools ?? [] },
 	seq: {
 		label: "序列",
 		match: "set",

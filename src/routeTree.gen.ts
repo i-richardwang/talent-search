@@ -12,29 +12,29 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountsRouteRouteImport } from './routes/accounts/route'
 import { Route as AuditRouteRouteImport } from './routes/audit/route'
+import { Route as CandidatesRouteRouteImport } from './routes/candidates/route'
 import { Route as DataRouteRouteImport } from './routes/data/route'
 import { Route as FollowUpsRouteRouteImport } from './routes/follow-ups/route'
 import { Route as LoginRouteRouteImport } from './routes/login/route'
-import { Route as PoolsRouteRouteImport } from './routes/pools/route'
 import { Route as TasksRouteRouteImport } from './routes/tasks/route'
 import { Route as TermsRouteRouteImport } from './routes/terms/route'
 import { Route as ApiDeriveRouteImport } from './routes/api/derive'
 import { Route as ApiReviewRouteImport } from './routes/api/review'
 import { Route as AuditEventIdRouteImport } from './routes/audit/$eventId'
+import { Route as CandidatesPersonIdRouteImport } from './routes/candidates/$personId'
 import { Route as DataPersonIdRouteImport } from './routes/data/$personId'
 import { Route as FollowUpsPersonIdRouteImport } from './routes/follow-ups/$personId'
 import { Route as ListsIndexRouteImport } from './routes/lists/index'
 import { Route as ListsListIdRouteRouteImport } from './routes/lists/$listId/route'
 import { Route as PPersonIdRouteImport } from './routes/p/$personId'
-import { Route as PoolsPersonIdRouteImport } from './routes/pools/$personId'
 import { Route as STurnIdRouteRouteImport } from './routes/s/$turnId/route'
 import { Route as TasksRunIdRouteImport } from './routes/tasks/$runId'
 import { Route as TermsWordRouteImport } from './routes/terms/$word'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMcpScopeRouteImport } from './routes/api/mcp/$scope'
 import { Route as ApiResumesSourceRouteImport } from './routes/api/resumes/$source'
+import { Route as CandidatesImportsTaskIdRouteRouteImport } from './routes/candidates_.imports.$taskId/route'
 import { Route as ListsListIdPersonIdRouteImport } from './routes/lists/$listId/$personId'
-import { Route as PoolsImportsTaskIdRouteRouteImport } from './routes/pools_.imports.$taskId/route'
 import { Route as ApiResumesPendingTaskRouteImport } from './routes/api/resumes/pending.$task'
 import { Route as STurnIdPPersonIdRouteImport } from './routes/s/$turnId/p.$personId'
 
@@ -53,6 +53,11 @@ const AuditRouteRoute = AuditRouteRouteImport.update({
   path: '/audit',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CandidatesRouteRoute = CandidatesRouteRouteImport.update({
+  id: '/candidates',
+  path: '/candidates',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DataRouteRoute = DataRouteRouteImport.update({
   id: '/data',
   path: '/data',
@@ -66,11 +71,6 @@ const FollowUpsRouteRoute = FollowUpsRouteRouteImport.update({
 const LoginRouteRoute = LoginRouteRouteImport.update({
   id: '/login',
   path: '/login',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PoolsRouteRoute = PoolsRouteRouteImport.update({
-  id: '/pools',
-  path: '/pools',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TasksRouteRoute = TasksRouteRouteImport.update({
@@ -98,6 +98,11 @@ const AuditEventIdRoute = AuditEventIdRouteImport.update({
   path: '/$eventId',
   getParentRoute: () => AuditRouteRoute,
 } as any)
+const CandidatesPersonIdRoute = CandidatesPersonIdRouteImport.update({
+  id: '/$personId',
+  path: '/$personId',
+  getParentRoute: () => CandidatesRouteRoute,
+} as any)
 const DataPersonIdRoute = DataPersonIdRouteImport.update({
   id: '/$personId',
   path: '/$personId',
@@ -122,11 +127,6 @@ const PPersonIdRoute = PPersonIdRouteImport.update({
   id: '/p/$personId',
   path: '/p/$personId',
   getParentRoute: () => rootRouteImport,
-} as any)
-const PoolsPersonIdRoute = PoolsPersonIdRouteImport.update({
-  id: '/$personId',
-  path: '/$personId',
-  getParentRoute: () => PoolsRouteRoute,
 } as any)
 const STurnIdRouteRoute = STurnIdRouteRouteImport.update({
   id: '/s/$turnId',
@@ -158,15 +158,16 @@ const ApiResumesSourceRoute = ApiResumesSourceRouteImport.update({
   path: '/api/resumes/$source',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CandidatesImportsTaskIdRouteRoute =
+  CandidatesImportsTaskIdRouteRouteImport.update({
+    id: '/candidates_/imports/$taskId',
+    path: '/candidates/imports/$taskId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ListsListIdPersonIdRoute = ListsListIdPersonIdRouteImport.update({
   id: '/$personId',
   path: '/$personId',
   getParentRoute: () => ListsListIdRouteRoute,
-} as any)
-const PoolsImportsTaskIdRouteRoute = PoolsImportsTaskIdRouteRouteImport.update({
-  id: '/pools_/imports/$taskId',
-  path: '/pools/imports/$taskId',
-  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiResumesPendingTaskRoute = ApiResumesPendingTaskRouteImport.update({
   id: '/api/resumes/pending/$task',
@@ -183,10 +184,10 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRouteRoute
   '/audit': typeof AuditRouteRouteWithChildren
+  '/candidates': typeof CandidatesRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
   '/follow-ups': typeof FollowUpsRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
-  '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
   '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
@@ -194,14 +195,14 @@ export interface FileRoutesByFullPath {
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
+  '/candidates/$personId': typeof CandidatesPersonIdRoute
   '/data/$personId': typeof DataPersonIdRoute
   '/follow-ups/$personId': typeof FollowUpsPersonIdRoute
   '/p/$personId': typeof PPersonIdRoute
-  '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
   '/lists/': typeof ListsIndexRoute
-  '/pools/imports/$taskId': typeof PoolsImportsTaskIdRouteRoute
+  '/candidates/imports/$taskId': typeof CandidatesImportsTaskIdRouteRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
@@ -213,10 +214,10 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRouteRoute
   '/audit': typeof AuditRouteRouteWithChildren
+  '/candidates': typeof CandidatesRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
   '/follow-ups': typeof FollowUpsRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
-  '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
   '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
@@ -224,14 +225,14 @@ export interface FileRoutesByTo {
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
+  '/candidates/$personId': typeof CandidatesPersonIdRoute
   '/data/$personId': typeof DataPersonIdRoute
   '/follow-ups/$personId': typeof FollowUpsPersonIdRoute
   '/p/$personId': typeof PPersonIdRoute
-  '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
   '/lists': typeof ListsIndexRoute
-  '/pools/imports/$taskId': typeof PoolsImportsTaskIdRouteRoute
+  '/candidates/imports/$taskId': typeof CandidatesImportsTaskIdRouteRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
@@ -244,10 +245,10 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/accounts': typeof AccountsRouteRoute
   '/audit': typeof AuditRouteRouteWithChildren
+  '/candidates': typeof CandidatesRouteRouteWithChildren
   '/data': typeof DataRouteRouteWithChildren
   '/follow-ups': typeof FollowUpsRouteRouteWithChildren
   '/login': typeof LoginRouteRoute
-  '/pools': typeof PoolsRouteRouteWithChildren
   '/tasks': typeof TasksRouteRouteWithChildren
   '/terms': typeof TermsRouteRouteWithChildren
   '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
@@ -255,14 +256,14 @@ export interface FileRoutesById {
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
+  '/candidates/$personId': typeof CandidatesPersonIdRoute
   '/data/$personId': typeof DataPersonIdRoute
   '/follow-ups/$personId': typeof FollowUpsPersonIdRoute
   '/p/$personId': typeof PPersonIdRoute
-  '/pools/$personId': typeof PoolsPersonIdRoute
   '/tasks/$runId': typeof TasksRunIdRoute
   '/terms/$word': typeof TermsWordRoute
   '/lists/': typeof ListsIndexRoute
-  '/pools_/imports/$taskId': typeof PoolsImportsTaskIdRouteRoute
+  '/candidates_/imports/$taskId': typeof CandidatesImportsTaskIdRouteRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
@@ -276,10 +277,10 @@ export interface FileRouteTypes {
     | '/'
     | '/accounts'
     | '/audit'
+    | '/candidates'
     | '/data'
     | '/follow-ups'
     | '/login'
-    | '/pools'
     | '/tasks'
     | '/terms'
     | '/lists/$listId'
@@ -287,14 +288,14 @@ export interface FileRouteTypes {
     | '/api/derive'
     | '/api/review'
     | '/audit/$eventId'
+    | '/candidates/$personId'
     | '/data/$personId'
     | '/follow-ups/$personId'
     | '/p/$personId'
-    | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
     | '/lists/'
-    | '/pools/imports/$taskId'
+    | '/candidates/imports/$taskId'
     | '/api/auth/$'
     | '/api/mcp/$scope'
     | '/api/resumes/$source'
@@ -306,10 +307,10 @@ export interface FileRouteTypes {
     | '/'
     | '/accounts'
     | '/audit'
+    | '/candidates'
     | '/data'
     | '/follow-ups'
     | '/login'
-    | '/pools'
     | '/tasks'
     | '/terms'
     | '/lists/$listId'
@@ -317,14 +318,14 @@ export interface FileRouteTypes {
     | '/api/derive'
     | '/api/review'
     | '/audit/$eventId'
+    | '/candidates/$personId'
     | '/data/$personId'
     | '/follow-ups/$personId'
     | '/p/$personId'
-    | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
     | '/lists'
-    | '/pools/imports/$taskId'
+    | '/candidates/imports/$taskId'
     | '/api/auth/$'
     | '/api/mcp/$scope'
     | '/api/resumes/$source'
@@ -336,10 +337,10 @@ export interface FileRouteTypes {
     | '/'
     | '/accounts'
     | '/audit'
+    | '/candidates'
     | '/data'
     | '/follow-ups'
     | '/login'
-    | '/pools'
     | '/tasks'
     | '/terms'
     | '/lists/$listId'
@@ -347,14 +348,14 @@ export interface FileRouteTypes {
     | '/api/derive'
     | '/api/review'
     | '/audit/$eventId'
+    | '/candidates/$personId'
     | '/data/$personId'
     | '/follow-ups/$personId'
     | '/p/$personId'
-    | '/pools/$personId'
     | '/tasks/$runId'
     | '/terms/$word'
     | '/lists/'
-    | '/pools_/imports/$taskId'
+    | '/candidates_/imports/$taskId'
     | '/api/auth/$'
     | '/api/mcp/$scope'
     | '/api/resumes/$source'
@@ -367,10 +368,10 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountsRouteRoute: typeof AccountsRouteRoute
   AuditRouteRoute: typeof AuditRouteRouteWithChildren
+  CandidatesRouteRoute: typeof CandidatesRouteRouteWithChildren
   DataRouteRoute: typeof DataRouteRouteWithChildren
   FollowUpsRouteRoute: typeof FollowUpsRouteRouteWithChildren
   LoginRouteRoute: typeof LoginRouteRoute
-  PoolsRouteRoute: typeof PoolsRouteRouteWithChildren
   TasksRouteRoute: typeof TasksRouteRouteWithChildren
   TermsRouteRoute: typeof TermsRouteRouteWithChildren
   ListsListIdRouteRoute: typeof ListsListIdRouteRouteWithChildren
@@ -379,7 +380,7 @@ export interface RootRouteChildren {
   ApiReviewRoute: typeof ApiReviewRoute
   PPersonIdRoute: typeof PPersonIdRoute
   ListsIndexRoute: typeof ListsIndexRoute
-  PoolsImportsTaskIdRouteRoute: typeof PoolsImportsTaskIdRouteRoute
+  CandidatesImportsTaskIdRouteRoute: typeof CandidatesImportsTaskIdRouteRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiMcpScopeRoute: typeof ApiMcpScopeRoute
   ApiResumesSourceRoute: typeof ApiResumesSourceRoute
@@ -409,6 +410,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuditRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/candidates': {
+      id: '/candidates'
+      path: '/candidates'
+      fullPath: '/candidates'
+      preLoaderRoute: typeof CandidatesRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/data': {
       id: '/data'
       path: '/data'
@@ -428,13 +436,6 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/pools': {
-      id: '/pools'
-      path: '/pools'
-      fullPath: '/pools'
-      preLoaderRoute: typeof PoolsRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tasks': {
@@ -472,6 +473,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuditEventIdRouteImport
       parentRoute: typeof AuditRouteRoute
     }
+    '/candidates/$personId': {
+      id: '/candidates/$personId'
+      path: '/$personId'
+      fullPath: '/candidates/$personId'
+      preLoaderRoute: typeof CandidatesPersonIdRouteImport
+      parentRoute: typeof CandidatesRouteRoute
+    }
     '/data/$personId': {
       id: '/data/$personId'
       path: '/$personId'
@@ -506,13 +514,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/p/$personId'
       preLoaderRoute: typeof PPersonIdRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/pools/$personId': {
-      id: '/pools/$personId'
-      path: '/$personId'
-      fullPath: '/pools/$personId'
-      preLoaderRoute: typeof PoolsPersonIdRouteImport
-      parentRoute: typeof PoolsRouteRoute
     }
     '/s/$turnId': {
       id: '/s/$turnId'
@@ -556,19 +557,19 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiResumesSourceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/candidates_/imports/$taskId': {
+      id: '/candidates_/imports/$taskId'
+      path: '/candidates/imports/$taskId'
+      fullPath: '/candidates/imports/$taskId'
+      preLoaderRoute: typeof CandidatesImportsTaskIdRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lists/$listId/$personId': {
       id: '/lists/$listId/$personId'
       path: '/$personId'
       fullPath: '/lists/$listId/$personId'
       preLoaderRoute: typeof ListsListIdPersonIdRouteImport
       parentRoute: typeof ListsListIdRouteRoute
-    }
-    '/pools_/imports/$taskId': {
-      id: '/pools_/imports/$taskId'
-      path: '/pools/imports/$taskId'
-      fullPath: '/pools/imports/$taskId'
-      preLoaderRoute: typeof PoolsImportsTaskIdRouteRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/api/resumes/pending/$task': {
       id: '/api/resumes/pending/$task'
@@ -599,6 +600,18 @@ const AuditRouteRouteWithChildren = AuditRouteRoute._addFileChildren(
   AuditRouteRouteChildren,
 )
 
+interface CandidatesRouteRouteChildren {
+  CandidatesPersonIdRoute: typeof CandidatesPersonIdRoute
+}
+
+const CandidatesRouteRouteChildren: CandidatesRouteRouteChildren = {
+  CandidatesPersonIdRoute: CandidatesPersonIdRoute,
+}
+
+const CandidatesRouteRouteWithChildren = CandidatesRouteRoute._addFileChildren(
+  CandidatesRouteRouteChildren,
+)
+
 interface DataRouteRouteChildren {
   DataPersonIdRoute: typeof DataPersonIdRoute
 }
@@ -621,18 +634,6 @@ const FollowUpsRouteRouteChildren: FollowUpsRouteRouteChildren = {
 
 const FollowUpsRouteRouteWithChildren = FollowUpsRouteRoute._addFileChildren(
   FollowUpsRouteRouteChildren,
-)
-
-interface PoolsRouteRouteChildren {
-  PoolsPersonIdRoute: typeof PoolsPersonIdRoute
-}
-
-const PoolsRouteRouteChildren: PoolsRouteRouteChildren = {
-  PoolsPersonIdRoute: PoolsPersonIdRoute,
-}
-
-const PoolsRouteRouteWithChildren = PoolsRouteRoute._addFileChildren(
-  PoolsRouteRouteChildren,
 )
 
 interface TasksRouteRouteChildren {
@@ -686,10 +687,10 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountsRouteRoute: AccountsRouteRoute,
   AuditRouteRoute: AuditRouteRouteWithChildren,
+  CandidatesRouteRoute: CandidatesRouteRouteWithChildren,
   DataRouteRoute: DataRouteRouteWithChildren,
   FollowUpsRouteRoute: FollowUpsRouteRouteWithChildren,
   LoginRouteRoute: LoginRouteRoute,
-  PoolsRouteRoute: PoolsRouteRouteWithChildren,
   TasksRouteRoute: TasksRouteRouteWithChildren,
   TermsRouteRoute: TermsRouteRouteWithChildren,
   ListsListIdRouteRoute: ListsListIdRouteRouteWithChildren,
@@ -698,7 +699,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiReviewRoute: ApiReviewRoute,
   PPersonIdRoute: PPersonIdRoute,
   ListsIndexRoute: ListsIndexRoute,
-  PoolsImportsTaskIdRouteRoute: PoolsImportsTaskIdRouteRoute,
+  CandidatesImportsTaskIdRouteRoute: CandidatesImportsTaskIdRouteRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiMcpScopeRoute: ApiMcpScopeRoute,
   ApiResumesSourceRoute: ApiResumesSourceRoute,

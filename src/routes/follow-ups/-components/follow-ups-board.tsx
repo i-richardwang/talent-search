@@ -13,14 +13,14 @@ import { FilterSelect } from "#/components/ui/filter-button";
 import { SearchBar } from "#/components/ui/search-bar";
 import { Tabs } from "#/components/ui/tabs";
 import type { Touch } from "#/ingestion/touch";
+import type { TouchTakeover } from "#/lib/candidates";
 import { STATUS_FIELD } from "#/lib/person-status";
-import type { TouchTakeover } from "#/lib/talent-pool";
 import {
 	AdminPage,
 	ListSurface,
 	useSearchDraft,
 } from "#/routes/-components/admin-page";
-import { poolSearch } from "#/routes/-lib/pool-search";
+import { candidateSearch } from "#/routes/-lib/candidate-search";
 import type { followUps } from "#/server/follow-ups";
 import { type FollowUpSearch, followUpSearch } from "../-search";
 import { FollowUpsTable } from "./follow-ups-table";
@@ -164,11 +164,13 @@ export function FollowUpsBoard({
 				) : (
 					<Empty
 						action={
-							<Button render={<Link search={poolSearch({})} to="/pools" />}>
-								去人才池
+							<Button
+								render={<Link search={candidateSearch({})} to="/candidates" />}
+							>
+								去外部人才库
 							</Button>
 						}
-						description="在人才池里认领候选人，或者登记一次联系，人就会出现在这里。"
+						description="在外部人才库里认领候选人，或者登记一次联系，人就会出现在这里。"
 						icon={UsersIcon}
 						size="large"
 						title="你还没有在跟进的候选人"

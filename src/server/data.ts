@@ -96,7 +96,6 @@ async function profileFor(
 			ownerProtected: personCard.ownerProtected,
 			ownerId: personCard.ownerId,
 			ownerName: personCard.ownerName,
-			pools: personCard.pools,
 			recentCompany: personCard.recentCompany,
 			recentTitle: personCard.recentTitle,
 			name: personCard.name,

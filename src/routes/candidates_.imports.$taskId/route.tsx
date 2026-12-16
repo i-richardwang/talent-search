@@ -10,14 +10,14 @@ import { Empty } from "#/components/ui/empty";
 import { toast } from "#/components/ui/toast";
 import type { Decision } from "#/ingestion/decision";
 import { reviewResume, submitDecision } from "#/server/talent-functions";
-import { poolSearch } from "../-lib/pool-search";
+import { candidateSearch } from "../-lib/candidate-search";
 import { ResumeReview } from "./-components/resume-review";
 import { ReviewHeader } from "./-components/review-header";
 
-export const Route = createFileRoute("/pools_/imports/$taskId")({
+export const Route = createFileRoute("/candidates_/imports/$taskId")({
 	beforeLoad: ({ context }) => {
 		if (!context.user?.abilities["pool:operate"])
-			throw redirect({ search: poolSearch({}), to: "/pools" });
+			throw redirect({ search: candidateSearch({}), to: "/candidates" });
 	},
 	loader: ({ params }) => reviewResume({ data: params.taskId }),
 	head: ({ loaderData }) => ({
@@ -34,7 +34,7 @@ export const Route = createFileRoute("/pools_/imports/$taskId")({
 });
 
 const DONE: Record<Decision["action"], string> = {
-	new: "已入池",
+	new: "已入库",
 	link: "已归到原有的人",
 	cancel: "已放弃这份简历",
 };
@@ -55,7 +55,7 @@ function ResumeReviewRoute() {
 			initialTouch={data.touch}
 			key={data.id}
 			notice={data.message}
-			pool={data.pool}
+			range={data.range}
 			onDecision={async (choice) => {
 				await submitDecision({ data: { id: data.id, choice } });
 				toast.success(
@@ -67,15 +67,15 @@ function ResumeReviewRoute() {
 					? navigate({
 							params: { taskId: next.id },
 							replace: true,
-							to: "/pools/imports/$taskId",
+							to: "/candidates/imports/$taskId",
 						})
 					: navigate({
-							search: poolSearch({ tab: "imports" }),
-							to: "/pools",
+							search: candidateSearch({ tab: "imports" }),
+							to: "/candidates",
 						}));
 			}}
 			onNavigateQueue={(taskId) =>
-				void navigate({ params: { taskId }, to: "/pools/imports/$taskId" })
+				void navigate({ params: { taskId }, to: "/candidates/imports/$taskId" })
 			}
 			queue={data.queue}
 			taskId={data.id}
@@ -99,7 +99,7 @@ function ReviewFailed() {
 							重试
 						</Button>
 					}
-					description="可能已经入池或被放弃了，也可能暂时打不开。"
+					description="可能已经入库或被放弃了，也可能暂时打不开。"
 					title="找不到这份待确认的简历"
 				/>
 			</div>

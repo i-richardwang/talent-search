@@ -25,7 +25,8 @@ import {
 	CAN_READ_POOL,
 	externalTo,
 	orgContains,
-	poolVisibleTo,
+	rangeVisibleTo,
+	rangeVisibleToViewer,
 } from "#/db/access";
 import { TOUCH_DAY, TOUCH_ORDER } from "#/db/touch-order";
 import type { Resume } from "#/ingestion/resume";
@@ -46,6 +47,7 @@ import {
 	MEMBER_STAGES,
 } from "#/lib/sourcing-list";
 import { TASK_KINDS, TASK_TRIGGERS } from "#/lib/task";
+import { PROFILE_VISIBILITIES } from "#/lib/visibility";
 import type { TurnNotes } from "#/search/intent";
 import type { SearchSpec } from "#/search/spec";
 import type { TraceStep } from "#/search/trace";
@@ -173,35 +175,41 @@ export type CompanyMeta = {
 
 const SEPARATOR = sql.raw(`'${ORG_SEPARATOR}'`);
 
-const SCOPE = sql`current_setting('talent.scope', true)`;
+const SCOPE_SETTING = "current_setting('talent.scope', true)";
+const SCOPE = sql.raw(SCOPE_SETTING);
 const ALL = sql`${SCOPE} = '*'`;
+const READS_EXTERNAL = sql`exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true and ${sql.raw(CAN_READ_POOL)})`;
 const MEMBERS = sql`select distinct s.user_id, e.person_id from account_scope s join auth_user u on u.id=s.user_id and u.banned is not true join employment e
 	on ${sql.raw(orgContains("s.org_path", "e.cur_dept_path"))}`;
 const HR = sql`select e.person_id from employment e where ${ALL}
-	union all select m.person_id from (${MEMBERS}) m where m.user_id = ${SCOPE}`;
-const POOL_MEMBERS = sql`select u.id as user_id,p.id as pool_id from auth_user u join talent_pool p
-	on ${sql.raw(poolVisibleTo("u.id"))} where u.banned is not true and ${sql.raw(CAN_READ_POOL)}`;
-const POOLS = sql`select id from talent_pool where ${ALL} union all
-	select pool_id from (${POOL_MEMBERS}) members where members.user_id=${SCOPE}`;
-const PROFILES = sql`select id from profile_source where
-	(source_kind = 'hris' and person_id in (${HR})) or pool_id in (${POOLS})`;
+		union all select m.person_id from (${MEMBERS}) m where m.user_id = ${SCOPE}`;
+/** 当前查看者开通了外部人才库，且外部资料的可见范围对其开放；row 为带 visibility/org_path 的行（表名或别名）。 */
+function rangeVisible(row: string) {
+	return sql`(${ALL} or (${READS_EXTERNAL} and ${sql.raw(rangeVisibleToViewer(SCOPE_SETTING, `${row}.visibility`, `${row}.org_path`))}))`;
+}
+const EXTERNAL_PEOPLE = sql`select src.person_id from profile_source src
+	where src.visibility is not null and ${rangeVisible("src")}`;
+const PROFILES = sql`select src.id from profile_source src where
+	(src.source_kind = 'hris' and src.person_id in (${HR})) or (src.visibility is not null and ${rangeVisible("src")})`;
 const SEGMENTS = sql`select pe.experience_id from profile_experience pe where pe.profile_id in (${PROFILES})`;
+// 策略内子查询本身受 profile_source 行级安全约束，只剩当前账号可见的资料。
 const POLICY_SCOPE = {
-	pools: sql`select id from visible_pool`,
+	external: sql`select person_id from profile_source where visibility is not null`,
 	employees: sql`select person_id from visible_employment`,
 };
-const CATALOG_SCOPE = { pools: POOLS, employees: HR };
+const CATALOG_SCOPE = { external: EXTERNAL_PEOPLE, employees: HR };
 function visibleHistory(personId: SQLWrapper, scope: typeof POLICY_SCOPE) {
 	return sql`(${ALL}
-		or ${personId} in (select person_id from pool_member where pool_id in (${scope.pools}))
-		or (exists(select from auth_user u where u.id=${SCOPE} and ${sql.raw(CAN_READ_POOL)}) and ${personId} in (${scope.employees})))`;
+		or ${personId} in (${scope.external})
+		or (${READS_EXTERNAL} and ${personId} in (${scope.employees})))`;
 }
-function visibleOrigin(
-	origin: SQLWrapper,
-	personId: SQLWrapper,
-	scope: typeof POLICY_SCOPE,
-) {
-	return sql`((${origin}='hris' and ${personId} in (${scope.employees})) or ${origin} in (${scope.pools}))`;
+/**
+ * 身份与教育只随同一可见范围内仍可见的资料暴露；HRIS 范围为 visibility、org_path 皆空。
+ * 用不相关子查询只算一次可见资料集合，相关子查询会对每行重跑 profile_source 的行级策略。
+ */
+function visibleWithSource(table: string) {
+	return sql.raw(`(${table}.person_id,coalesce(${table}.visibility,''),coalesce(${table}.org_path,''))
+		in (select src.person_id,coalesce(src.visibility,''),coalesce(src.org_path,'') from profile_source src)`);
 }
 function readPolicy(name: string, using: SQL) {
 	return pgPolicy(name, { for: "select", to: "public", using });
@@ -218,14 +226,12 @@ export const scopeMember = pgView("scope_member", {
 	user_id: text("user_id").notNull(),
 	person_id: text("person_id").notNull(),
 }).as(sql`select h.* from (${MEMBERS}) h where ${ALL} or h.user_id=${SCOPE}
-	union select a.user_id,m.person_id from (${POOL_MEMBERS}) a join pool_member m using(pool_id)
-	where ${ALL} or a.user_id=${SCOPE}`);
+	union select u.id,src.person_id from auth_user u join profile_source src
+	on src.visibility is not null and ${sql.raw(rangeVisibleTo("u.id", "src.visibility", "src.org_path"))}
+	where u.banned is not true and ${sql.raw(CAN_READ_POOL)} and (${ALL} or u.id=${SCOPE})`);
 export const visibleEmployment = pgView("visible_employment", {
 	person_id: text("person_id").notNull(),
 }).as(HR);
-export const visiblePool = pgView("visible_pool", {
-	id: text("id").notNull(),
-}).as(POOLS);
 export const visibleProfile = pgView("visible_profile", {
 	id: text("id").notNull(),
 }).as(PROFILES);
@@ -247,6 +253,35 @@ const bio = () => ({
 	schoolTier: text("school_tier").notNull().default(""),
 	overseasEducated: boolean("overseas_educated"),
 });
+/** 外部资料可见范围列；HRIS 资料在可空版本中 visibility、org_path 皆为空。 */
+const range = () => ({
+	visibility: text("visibility", { enum: PROFILE_VISIBILITIES })
+		.notNull()
+		.default("public"),
+	orgPath: text("org_path"),
+});
+const rangeOrHris = () => ({
+	visibility: text("visibility", { enum: PROFILE_VISIBILITIES }),
+	orgPath: text("org_path"),
+});
+const ORG_RANGE = (t: { visibility: AnyPgColumn; orgPath: AnyPgColumn }) =>
+	sql`(${t.visibility}='public' and ${t.orgPath} is null) or
+	(${t.visibility}='org' and ${t.orgPath} is not null and btrim(${t.orgPath})<>'')`;
+function rangeCheck(
+	name: string,
+	t: { visibility: AnyPgColumn; orgPath: AnyPgColumn },
+) {
+	return check(name, ORG_RANGE(t));
+}
+function rangeOrHrisCheck(
+	name: string,
+	t: { visibility: AnyPgColumn; orgPath: AnyPgColumn },
+) {
+	return check(
+		name,
+		sql`(${t.visibility} is null and ${t.orgPath} is null) or ${ORG_RANGE(t)}`,
+	);
+}
 export const person = pgTable(
 	"person",
 	{
@@ -278,19 +313,23 @@ export const personIdentity = pgTable(
 		personId: personKey(),
 		kind: text("kind").notNull(),
 		value: text("value").notNull(),
-		origin: text("origin").notNull().default("hris"),
+		...rangeOrHris(),
 	},
 	(t) => [
-		primaryKey({ columns: [t.kind, t.value, t.personId, t.origin] }),
+		uniqueIndex("person_identity_key").on(
+			t.kind,
+			t.value,
+			t.personId,
+			sql`coalesce(${t.visibility}, '')`,
+			sql`coalesce(${t.orgPath}, '')`,
+		),
+		rangeOrHrisCheck("person_identity_range", t),
 		// 人工拆分的两人允许共用联系方式，仅 HRIS 工号全局唯一。
 		uniqueIndex("external_emp_identity")
 			.on(t.value)
 			.where(sql`${t.kind}='emp_id'`),
 		index("identity_person").on(t.personId),
-		readPolicy(
-			"identity_channel",
-			visibleOrigin(t.origin, t.personId, POLICY_SCOPE),
-		),
+		readPolicy("identity_source", visibleWithSource("person_identity")),
 	],
 );
 export const personEducation = pgTable(
@@ -298,7 +337,8 @@ export const personEducation = pgTable(
 	{
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 		personId: personKey(),
-		origin: text("origin").notNull().default("hris"),
+		visibility: text("visibility", { enum: PROFILE_VISIBILITIES }).notNull(),
+		orgPath: text("org_path"),
 		school: text("school").notNull().default(""),
 		major: text("major").notNull().default(""),
 		educationLevel: text("education_level").notNull().default(""),
@@ -310,6 +350,7 @@ export const personEducation = pgTable(
 		graduationYear: integer("graduation_year"),
 	},
 	(t) => [
+		rangeCheck("person_education_range", t),
 		check(
 			"person_education_level_ranked_1",
 			sql`(${t.educationLevel}='')=(${t.educationRank} is null)`,
@@ -328,8 +369,8 @@ export const personEducation = pgTable(
 		),
 		index("person_education_person").on(t.personId, t.graduationYear, t.id),
 		readPolicy(
-			"person_education_channel",
-			visibleOrigin(t.origin, t.personId, POLICY_SCOPE),
+			"person_education_source",
+			visibleWithSource("person_education"),
 		),
 	],
 );
@@ -361,47 +402,6 @@ export const employment = pgTable(
 		readPolicy(
 			"employment_scope",
 			sql`${t.personId} in (select person_id from visible_employment)`,
-		),
-	],
-);
-export const talentPool = pgTable(
-	"talent_pool",
-	{
-		id: id(),
-		name: text("name").notNull().unique(),
-		visibility: text("visibility", { enum: ["public", "org"] })
-			.notNull()
-			.default("public"),
-		orgPath: text("org_path"),
-		createdBy: accountId("created_by"),
-		createdAt: created(),
-	},
-	(t) => [
-		check(
-			"pool_visibility_org",
-			sql`(${t.visibility}='public' and ${t.orgPath} is null) or
-	(${t.visibility}='org' and ${t.orgPath} is not null and btrim(${t.orgPath})<>'')`,
-		),
-		readPolicy("pool_scope", sql`${t.id} in (select id from visible_pool)`),
-	],
-);
-const poolKey = () => text("pool_id").references(() => talentPool.id);
-export const poolMember = pgTable(
-	"pool_member",
-	{
-		poolId: poolKey().notNull(),
-		personId: personKey(),
-		addedBy: accountId("added_by").notNull(),
-		contacts: jsonb("contacts")
-			.$type<{ phone: string; email: string; wechat: string }>()
-			.notNull(),
-	},
-	(t) => [
-		primaryKey({ columns: [t.poolId, t.personId] }),
-		index("pool_member_person").on(t.personId),
-		readPolicy(
-			"member_scope",
-			sql`${t.poolId} in (select id from visible_pool)`,
 		),
 	],
 );
@@ -463,6 +463,7 @@ export const interviewProcess = pgTable(
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 		personId: personKey(),
 		externalId: text("external_id").notNull(),
+		...range(),
 		capturedAt: date("captured_at"),
 		recruitment: text("recruitment").notNull().default(""),
 		jobTitle: text("job_title").notNull().default(""),
@@ -477,8 +478,14 @@ export const interviewProcess = pgTable(
 		evaluationMissing: boolean("evaluation_missing").notNull().default(false),
 	},
 	(t) => [
-		unique("interview_process_person_external").on(t.personId, t.externalId),
+		uniqueIndex("interview_process_person_external_range").on(
+			t.personId,
+			t.externalId,
+			t.visibility,
+			sql`coalesce(${t.orgPath}, '')`,
+		),
 		unique("interview_process_person_identity").on(t.id, t.personId),
+		rangeCheck("interview_process_range", t),
 		check(
 			"interview_process_external_set_1",
 			sql`btrim(${t.externalId}) <> ''`,
@@ -493,9 +500,10 @@ export const interviewProcess = pgTable(
 			t.appliedAt,
 			t.id,
 		),
+		// 面评按导入时的可见范围单独授权：同一人另有全公司可见资料时，组织专属面评仍不外泄。
 		readPolicy(
 			"interview_process_visible",
-			visibleHistory(t.personId, POLICY_SCOPE),
+			sql`${visibleHistory(t.personId, POLICY_SCOPE)} and ${rangeVisible("interview_process")}`,
 		),
 	],
 );
@@ -554,7 +562,7 @@ export const profileSource = pgTable(
 		seq: integer("seq").generatedAlwaysAsIdentity(),
 		personId: personKey(),
 		sourceKind: text("source_kind").notNull(),
-		poolId: poolKey(),
+		...rangeOrHris(),
 		resumeFileId: text("resume_file_id").references(() => resumeFile.id),
 		filename: text("filename"),
 		createdBy: accountId("created_by"),
@@ -562,7 +570,7 @@ export const profileSource = pgTable(
 			.notNull()
 			.defaultNow(),
 		recruitment: text("recruitment").notNull().default(""),
-		// 外部资料（PDF/招聘批次）的个人档案按资料权限隔离存在此处；HRIS 档案在 person 表。
+		// 外部资料（PDF/招聘批次）的个人档案与联系方式按可见范围隔离存在此处；HRIS 档案在 person 表。
 		parsed: jsonb("parsed").$type<Resume>(),
 	},
 	(t) => [
@@ -570,20 +578,29 @@ export const profileSource = pgTable(
 		uniqueIndex("hris_profile_per_person")
 			.on(t.personId)
 			.where(sql`${t.sourceKind}='hris'`),
-		uniqueIndex("recruiting_batch_profile_per_pool_person")
-			.on(t.personId, t.poolId)
+		uniqueIndex("recruiting_batch_profile_per_range")
+			.on(t.personId, t.visibility, sql`coalesce(${t.orgPath}, '')`)
 			.where(sql`${t.sourceKind}='recruiting_batch'`),
-		unique("profile_original_per_pool_person").on(
-			t.resumeFileId,
-			t.poolId,
+		uniqueIndex("profile_original_per_range")
+			.on(
+				t.resumeFileId,
+				t.personId,
+				t.visibility,
+				sql`coalesce(${t.orgPath}, '')`,
+			)
+			.where(sql`${t.resumeFileId} is not null`),
+		index("profile_versions").on(
 			t.personId,
+			t.visibility,
+			t.orgPath,
+			t.capturedAt,
 		),
-		index("profile_versions").on(t.personId, t.poolId, t.capturedAt),
+		rangeOrHrisCheck("profile_range", t),
 		check(
-			"profile_origin_2",
-			sql`(${t.sourceKind}='hris' and ${t.poolId} is null and ${t.resumeFileId} is null and ${t.parsed} is null) or
-	(${t.sourceKind}='pdf_resume' and ${t.poolId} is not null and ${t.resumeFileId} is not null and ${t.parsed} is not null and ${t.filename} is not null) or
-	(${t.sourceKind}='recruiting_batch' and ${t.poolId} is not null and ${t.resumeFileId} is null and ${t.parsed} is not null)`,
+			"profile_origin_3",
+			sql`(${t.sourceKind}='hris' and ${t.visibility} is null and ${t.resumeFileId} is null and ${t.parsed} is null) or
+	(${t.sourceKind}='pdf_resume' and ${t.visibility} is not null and ${t.resumeFileId} is not null and ${t.parsed} is not null and ${t.filename} is not null) or
+	(${t.sourceKind}='recruiting_batch' and ${t.visibility} is not null and ${t.resumeFileId} is null and ${t.parsed} is not null)`,
 		),
 		readPolicy(
 			"profile_scope",
@@ -595,7 +612,7 @@ export const resumeImport = pgTable(
 	"resume_import",
 	{
 		id: id(),
-		poolId: poolKey().notNull(),
+		...range(),
 		ownerId: accountId("owner_id").notNull(),
 		fileId: text("file_id").references(() => resumeFile.id),
 		filename: text("filename").notNull(),
@@ -612,13 +629,15 @@ export const resumeImport = pgTable(
 		index("resume_import_work")
 			.on(t.createdAt, t.id)
 			.where(sql`${t.status} in ('queued','processing')`),
+		rangeCheck("resume_import_range", t),
 		check(
 			"resume_import_state_valid_2",
 			sql`${t.status} in ('queued','processing','review','failed','added','duplicate','cancelled')`,
 		),
 		readPolicy(
 			"import_owner_scope",
-			sql`${t.ownerId}=${SCOPE} and exists(select from auth_user u where u.id=${SCOPE} and ${sql.raw(CAN_OPERATE_POOL)}) and ${t.poolId} in (select id from visible_pool)`,
+			sql`${t.ownerId}=${SCOPE} and exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true and ${sql.raw(CAN_OPERATE_POOL)}
+				and ${sql.raw(rangeVisibleTo("u.id", "resume_import.visibility", "resume_import.org_path"))})`,
 		),
 	],
 );
@@ -635,10 +654,10 @@ function profileOverseas(parsed: SQL) {
 	return sql`case ${parsed}->>'overseas' when 'true' then true when 'false' then false end`;
 }
 const CARDS = sql`with hr as (select * from employment where person_id in (${HR})),
-	accessible as (select m.person_id, array_agg(distinct p.name order by p.name) as pools, array_agg(p.id order by p.id) as ids from pool_member m
-	join talent_pool p on p.id=m.pool_id where p.id in (${POOLS}) group by m.person_id),
-	pool_profile as (select distinct on (s.person_id) s.id,s.person_id,s.parsed,s.recruitment from profile_source s
-	where s.pool_id in (${POOLS}) order by s.person_id,s.captured_at desc,s.seq desc)
+	accessible as (select src.person_id, array_agg(src.id order by src.id) as ids from profile_source src
+	where src.visibility is not null and ${rangeVisible("src")} group by src.person_id),
+	latest_profile as (select distinct on (src.person_id) src.id,src.person_id,src.parsed,src.recruitment from profile_source src
+	where src.visibility is not null and ${rangeVisible("src")} order by src.person_id,src.captured_at desc,src.seq desc)
 	select p.person_id,h.emp_id,case when h.person_id is not null then '在职员工' else '外部候选人' end as talent_type,
 	case when h.person_id is null then coalesce(touch.intent,case when touch.last_touched_at is null then '未触达' else '已联系未明确' end) else '' end as touch_intent,
 	touch.last_touched_at,touch.next_follow_up_at,
@@ -648,7 +667,7 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 		and greatest(greatest(po.assigned_at::date, touch.last_touched_at) + 14, touch.next_follow_up_at) >= current_date
 		then ${sql.raw(externalTo("u.id", "po.person_id"))}
 		else false end as owner_protected,
-	md5(coalesce(h.person_id,'') || coalesce(array_to_json(a.ids)::text,'') || coalesce((select string_agg(s.id,',' order by s.id) from profile_source s where s.person_id=p.person_id and s.pool_id=any(a.ids)), '')) as access_key, coalesce(a.pools,'{}') as pools,coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
+	md5(coalesce(h.person_id,'') || coalesce(array_to_json(a.ids)::text,'')) as access_key,coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
 	case when h.person_id is not null then p.name else d.parsed->>'name' end as name,
 	case when h.person_id is not null then p.school else coalesce(d.parsed->>'school','') end as school,
 	case when h.person_id is not null then p.major else coalesce(d.parsed->>'major','') end as major,
@@ -661,7 +680,7 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	coalesce(h.cur_seq_l1,'') as cur_seq_l1,coalesce(h.cur_seq_l2,'') as cur_seq_l2,coalesce(h.cur_seq_l3,'') as cur_seq_l3,
 	coalesce(h.cur_level,'') as cur_level,coalesce(h.cur_level_band,'') as cur_level_band,h.cur_level_rank,h.hire_date,
 	case when h.person_id is not null then h.recruitment else coalesce(nullif(d.recruitment,''),d.parsed->>'recruitment','') end as recruitment
-	from person p left join hr h using(person_id) left join accessible a using(person_id) left join pool_profile d using(person_id)
+	from person p left join hr h using(person_id) left join accessible a using(person_id) left join latest_profile d using(person_id)
 	left join person_owner po on h.person_id is null and po.person_id=p.person_id
 	left join auth_user u on u.id=po.owner_id
 	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
@@ -684,7 +703,6 @@ export const personCard = pgView("person_card", {
 	talentType: text("talent_type").notNull(),
 	recentCompany: text("recent_company").notNull(),
 	recentTitle: text("recent_title").notNull(),
-	pools: text("pools").array().notNull(),
 	...bio(),
 	...job(),
 }).as(CARDS);
@@ -900,7 +918,6 @@ export const catalogPerson = catalog
 		last_touched_at: date("last_touched_at"),
 		next_follow_up_at: date("next_follow_up_at"),
 		talent_type: text("talent_type"),
-		pools: text("pools").array(),
 		person_id: text("person_id"),
 		level_band: text("level_band"),
 		level_rank: integer("level_rank"),
@@ -918,7 +935,7 @@ export const catalogPerson = catalog
 		cur_seq_l2: text("cur_seq_l2"),
 		cur_seq_l3: text("cur_seq_l3"),
 	})
-	.as(sql`select person_id,talent_type,pools,nullif(touch_intent,'') as touch_intent,last_touched_at,next_follow_up_at,
+	.as(sql`select person_id,talent_type,nullif(touch_intent,'') as touch_intent,last_touched_at,next_follow_up_at,
 		nullif(cur_level_band, '') as level_band, cur_level_rank as level_rank,
 		nullif(education_level, '') as education, education_rank,
 		nullif(school, '') as school, nullif(major, '') as major, graduation_year,
@@ -1023,7 +1040,7 @@ export const catalogTouch = catalog
 		notes: text("notes"),
 	})
 	.as(sql`select t.person_id, ${sql.raw(TOUCH_DAY)} as touched_at, t.intent, t.next_follow_up_at, nullif(btrim(t.notes), '') as notes
- from person_touch t where t.person_id in (select person_id from pool_member where pool_id in (${POOLS})) and t.person_id not in (${HR})`);
+ from person_touch t where t.person_id in (${EXTERNAL_PEOPLE}) and t.person_id not in (${HR})`);
 
 export const catalogScale = catalog
 	.view("scale", {
@@ -1047,17 +1064,18 @@ export const catalogEducation = catalog
 		end_date: date("end_date"),
 	})
 	.as(sql`with stages as (
-		select person_id, origin, education_level, education_rank, school, major, school_tier,
-			overseas_educated, graduation_year, start_date, end_date
-		from person_education where ${visibleOrigin(sql`origin`, sql`person_id`, CATALOG_SCOPE)}
+		select pe.person_id, pe.visibility, pe.org_path, pe.education_level, pe.education_rank, pe.school, pe.major,
+			pe.school_tier, pe.overseas_educated, pe.graduation_year, pe.start_date, pe.end_date
+		from person_education pe where ${rangeVisible("pe")}
 	), latest as (
-		select distinct on (person_id, pool_id) person_id, pool_id, parsed from profile_source
-		where pool_id in (${POOLS}) order by person_id, pool_id, captured_at desc, seq desc
+		select distinct on (src.person_id, src.visibility, src.org_path) src.person_id, src.visibility, src.org_path, src.parsed
+		from profile_source src where src.visibility is not null and ${rangeVisible("src")}
+		order by src.person_id, src.visibility, src.org_path, src.captured_at desc, src.seq desc
 	), summaries as (
-		select person_id, 'hris' as origin, education_level, education_rank, school, major, school_tier,
-			overseas_educated, graduation_year from person where person_id in (${HR})
+		select person_id, null::text as visibility, null::text as org_path, education_level, education_rank, school, major,
+			school_tier, overseas_educated, graduation_year from person where person_id in (${HR})
 		union all
-		select person_id, pool_id, coalesce(parsed->>'education',''),
+		select person_id, visibility, org_path, coalesce(parsed->>'education',''),
 			array_position(${EDUCATION_LEVELS}, parsed->>'education'),
 			coalesce(parsed->>'school',''), coalesce(parsed->>'major',''), parsed->>'schoolTier',
 			${profileOverseas(sql`parsed`)},
@@ -1068,7 +1086,8 @@ export const catalogEducation = catalog
 		union all
 		select s.*, null::date, null::date from summaries s
 		where coalesce(nullif(s.school,''), nullif(s.major,''), nullif(s.education_level,'')) is not null
-			and not exists (select from stages d where d.person_id=s.person_id and d.origin=s.origin)
+			and not exists (select from stages d where d.person_id=s.person_id
+				and d.visibility is not distinct from s.visibility and d.org_path is not distinct from s.org_path)
 	)
 	select person_id, nullif(education_level,'') as education, max(education_rank) as education_rank,
 		nullif(school,'') as school, nullif(major,'') as major, max(nullif(school_tier,'')) as school_tier,
@@ -1146,7 +1165,7 @@ export const catalogInterview = catalog
 		from interview_round ir
 		where ir.process_id = ip.id and ir.person_id = ip.person_id
 	) r on true
-	where ${visibleHistory(sql`ip.person_id`, CATALOG_SCOPE)}`);
+	where ${visibleHistory(sql`ip.person_id`, CATALOG_SCOPE)} and ${rangeVisible("ip")}`);
 
 export const catalogInterviewRound = catalog
 	.view("interview_round", {
@@ -1180,7 +1199,7 @@ export const catalogInterviewRound = catalog
 		nullif(btrim(ir.risks), '') as risks
 	from interview_round ir
 	join interview_process ip on ip.id = ir.process_id and ip.person_id = ir.person_id
-	where ${visibleHistory(sql`ip.person_id`, CATALOG_SCOPE)}`);
+	where ${visibleHistory(sql`ip.person_id`, CATALOG_SCOPE)} and ${rangeVisible("ip")}`);
 
 export const CATALOG_VIEWS = [
 	catalogPerson,
@@ -1623,7 +1642,7 @@ export const sourcingListMember = pgTable(
 		),
 		readPolicy(
 			"sourcing_member_visible",
-			sql`${t.listId} in (select id from sourcing_list) and ${t.personId} in (select person_id from visible_employment union all select person_id from pool_member)`,
+			sql`${t.listId} in (select id from sourcing_list) and ${t.personId} in (select person_id from visible_employment union all ${POLICY_SCOPE.external})`,
 		),
 	],
 );
@@ -1640,8 +1659,6 @@ export const SCOPED_TABLES = [
 	personIdentity,
 	personEducation,
 	employment,
-	talentPool,
-	poolMember,
 	resumeFile,
 	profileSource,
 	profileExperience,

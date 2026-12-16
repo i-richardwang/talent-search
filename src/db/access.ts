@@ -8,7 +8,7 @@ export function canCollaborateListSql(alias: string) {
 	return `(${isAdminSql(alias)} or ${alias}.external_pool_access <> 'read')`;
 }
 
-/** 权限谓词中的 u 指当前查看资料的 auth_user。组织范围和账号锁由调用查询限定。 */
+/** 外部人才库模块权限；u 指当前查看资料的 auth_user。组织范围和账号锁由调用查询限定。 */
 export const CAN_READ_POOL = `(${isAdminSql("u")} or u.external_pool_access <> 'none')`;
 export const CAN_OPERATE_POOL = `(${isAdminSql("u")} or u.external_pool_access = 'operate')`;
 
@@ -19,16 +19,33 @@ export function orgContains(scope: string, path: string) {
 }
 
 function inScope(account: string, path: string) {
-	return `exists(select from account_scope s where s.user_id=${account} and ${orgContains("s.org_path", path)})`;
+	return `exists(select from account_scope granted where granted.user_id=${account} and ${orgContains("granted.org_path", path)})`;
 }
 
-// p 为人才池。模块权限在调用方按读取或维护分别检查。
-export function poolVisibleTo(account: string) {
-	return `(p.visibility='public' or (p.visibility='org' and ${inScope(account, "p.org_path")}))`;
+/** 外部资料可见范围是否对账号开放：全公司可见，或账号组织范围覆盖该组织。模块权限在调用方检查。 */
+export function rangeVisibleTo(
+	account: string,
+	visibility: string,
+	orgPath: string,
+) {
+	return `(${visibility}='public' or (${visibility}='org' and ${inScope(account, orgPath)}))`;
+}
+
+/**
+ * 同 rangeVisibleTo，供按当前查看者过滤整表的视图与策略：account 须与被过滤的行无关，
+ * 组织前缀先汇成数组只算一次；逐行的相关子查询会被规划器按行估价，拖偏整条查询的连接方式。
+ */
+export function rangeVisibleToViewer(
+	account: string,
+	visibility: string,
+	orgPath: string,
+) {
+	return `(${visibility}='public' or (${visibility}='org' and ${orgPath} || ${sep} ^@ any(array(
+		select granted.org_path || ${sep} from account_scope granted where granted.user_id=${account}))))`;
 }
 
 export function externalTo(account: string, person: string) {
-	return `exists(select from pool_member m join talent_pool p on p.id=m.pool_id
-		where m.person_id=${person} and ${poolVisibleTo(account)})
+	return `exists(select from profile_source ext where ext.person_id=${person} and ext.visibility is not null
+		and ${rangeVisibleTo(account, "ext.visibility", "ext.org_path")})
 		and not exists(select from employment e where e.person_id=${person} and ${inScope(account, "e.cur_dept_path")})`;
 }

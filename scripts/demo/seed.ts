@@ -9,8 +9,6 @@ import {
 	accounts,
 	auditView,
 	DEMO_PASSWORD,
-	orgPools,
-	type PoolKey,
 } from "./scenarios";
 
 const REVIEW_LOG = "合成演示词表已就绪";
@@ -129,12 +127,8 @@ async function seed(
 	if (!run || run.failure)
 		throw new Error(`合成样例同步失败：${run?.failure ?? "无运行记录"}`);
 
-	log?.("创建账号与人才池");
+	log?.("创建账号");
 	const { manageAccount } = await import("#/server/accounts");
-	const { DEFAULT_POOL_ID } = await import("#/lib/talent-pool");
-	const { ensureDefaultPool, setTalentPool } = await import(
-		"#/server/talent-pools"
-	);
 	for (const [username, account] of Object.entries(accounts))
 		await manageAccount({
 			action: "create",
@@ -150,15 +144,6 @@ async function seed(
 	]);
 	const users = new Map(accountRows.map(({ username, id }) => [username, id]));
 	const userId = (key: AccountKey) => requiredId(users, key);
-	await ensureDefaultPool();
-	for (const orgPool of Object.values(orgPools))
-		await setTalentPool(userId("admin"), orgPool);
-	const { rows: poolRows } = await gate.query<{ id: string; name: string }>(
-		"select id,name from talent_pool",
-	);
-	const pools = new Map(poolRows.map(({ name, id }) => [name, id]));
-	const poolId = (key: PoolKey) =>
-		key === "default" ? DEFAULT_POOL_ID : requiredId(pools, orgPools[key].name);
 
 	log?.("发布合成简历、联系流水与词表");
 	const { rows: employees } = await gate.query<{
@@ -171,7 +156,6 @@ async function seed(
 	const { publishDemoCorpus } = await import("./corpus");
 	const { processed, terms } = await publishDemoCorpus(
 		userId,
-		poolId,
 		people,
 		resumePdfs(pdfMode, filesDir),
 		(offset) => dateAt(now, offset),

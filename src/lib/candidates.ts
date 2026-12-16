@@ -10,14 +10,14 @@ export const followFilter = z.enum(["due", "week", "unset"]);
 export type IntentFilter = z.infer<typeof intentFilter>;
 export type FollowFilter = z.infer<typeof followFilter>;
 
-export const poolFilters = z.object({
+export const candidateFilters = z.object({
 	owner: z.string().min(1).max(64).optional(),
 	pendingOnly: z.literal(true).optional(),
 	intent: intentFilter.optional(),
 	follow: followFilter.optional(),
 	sort: z.enum(["follow", "recent", "name"]).optional(),
 });
-export type PoolFilters = z.infer<typeof poolFilters>;
+export type CandidateFilters = z.infer<typeof candidateFilters>;
 
 const personId = z.string().min(1).max(64);
 export const ownerMutation = z.discriminatedUnion("action", [
@@ -65,5 +65,3 @@ export function ownerActions(
 
 export const touchTakeover = z.enum(["direct", "confirm"]);
 export type TouchTakeover = z.infer<typeof touchTakeover>;
-
-export const DEFAULT_POOL_ID = "external";

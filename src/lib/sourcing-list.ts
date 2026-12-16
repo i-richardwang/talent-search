@@ -1,6 +1,6 @@
 import { z } from "zod";
+import { followFilter, intentFilter } from "#/lib/candidates";
 import { EXPORT_MAX } from "#/lib/export";
-import { followFilter, intentFilter } from "#/lib/talent-pool";
 
 export const LIST_STATUSES = ["active", "archived"] as const;
 export type ListStatus = (typeof LIST_STATUSES)[number];

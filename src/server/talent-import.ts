@@ -7,7 +7,7 @@ import {
 	withCorpusWrite,
 } from "#/corpus/session";
 import { pool } from "#/db";
-import { asReader, authorizedPool, withReadSnapshot } from "#/db/snapshot";
+import { asReader, authorizedRange, withReadSnapshot } from "#/db/snapshot";
 import { matches } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
 import { parseResume } from "#/ingestion/parser";
@@ -16,9 +16,11 @@ import {
 	adjudicateImport,
 	classifyImport,
 	type ImportRow,
+	importRange,
 } from "#/ingestion/publish";
 import type { Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
+import type { ProfileRange } from "#/lib/visibility";
 import { digest, files } from "#/storage/files";
 import { recordPeople } from "./audit";
 
@@ -27,7 +29,7 @@ const capturedDay =
 
 export async function uploadResume(
 	user: string,
-	poolId: string,
+	range: ProfileRange,
 	name: string,
 	bytes: Uint8Array,
 	touch: Touch | null = null,
@@ -42,7 +44,7 @@ export async function uploadResume(
 		const sha = digest(bytes);
 		// 先登记内容键，再写原件。进程中断后没有引用的元数据仍能引导清理。
 		const fileId = await inTransaction(c, async () => {
-			await authorizedPool(c, user, poolId);
+			await authorizedRange(c, user, range);
 			const file = await c.query<{ id: string }>(
 				"insert into resume_file(sha256,size_bytes) values($1,$2) on conflict(sha256) do update set sha256=excluded.sha256 returning id",
 				[sha, bytes.length],
@@ -53,10 +55,17 @@ export async function uploadResume(
 		});
 		await files.put(sha, bytes);
 		const task = await inTransaction(c, async () => {
-			await authorizedPool(c, user, poolId);
+			await authorizedRange(c, user, range);
 			return c.query<{ id: string }>(
-				"insert into resume_import(pool_id,owner_id,file_id,filename,touch) values ($1,$2,$3,$4,$5) returning id",
-				[poolId, user, fileId, name.slice(0, 255), touch],
+				"insert into resume_import(visibility,org_path,owner_id,file_id,filename,touch) values ($1,$2,$3,$4,$5,$6) returning id",
+				[
+					range.visibility,
+					range.orgPath,
+					user,
+					fileId,
+					name.slice(0, 255),
+					touch,
+				],
 			);
 		});
 		const id = task.rows[0]?.id;
@@ -122,8 +131,11 @@ async function processClaimed(worker: PoolClient) {
 				const {
 					rows: [row],
 				} = await c.query<{ draft: Resume | null; source: string | null }>(
+					// 已入库资料的 parsed 含同范围上一版合并来的联系方式和核对修改，只能在同一可见范围内复用。
 					`select t.draft,(
-                select s.id from profile_source s where s.resume_file_id=t.file_id order by s.captured_at desc,s.seq desc limit 1
+                select s.id from profile_source s where s.resume_file_id=t.file_id
+                and s.visibility=t.visibility and s.org_path is not distinct from t.org_path
+                order by s.captured_at desc,s.seq desc limit 1
             ) as source from resume_import t where t.id=$1 and t.status='processing'`,
 					[task.id],
 				);
@@ -166,7 +178,7 @@ async function processClaimed(worker: PoolClient) {
 						).rows[0]?.parsed,
 				));
 			if (!current) {
-				await authorizedPool(c, task.owner_id, task.pool_id);
+				await authorizedRange(c, task.owner_id, importRange(task));
 				await c.query("update resume_import set status='queued' where id=$1", [
 					task.id,
 				]);
@@ -210,7 +222,7 @@ export async function decideImport(
 		const task = rows[0];
 		if (!task) throw new Error("找不到待处理的简历");
 		if (choice === "retry") {
-			await authorizedPool(c, user, task.pool_id);
+			await authorizedRange(c, user, importRange(task));
 			await c.query(
 				"update resume_import set status='queued',draft=null,message='' where id=$1",
 				[id],
@@ -227,11 +239,9 @@ export async function reviewImport(user: string, id: string) {
 			ImportRow & {
 				filename: string;
 				message: string;
-				pool_name: string;
 			}
 		>(
-			`select t.*,tp.name as pool_name,${capturedDay} from resume_import t
- join talent_pool tp on tp.id=t.pool_id
+			`select t.*,${capturedDay} from resume_import t
  where t.id=$1 and t.status in ('review','failed')`,
 			[id],
 		);
@@ -247,7 +257,7 @@ export async function reviewImport(user: string, id: string) {
 			id: t.id,
 			filename: t.filename,
 			message: t.message,
-			pool: t.pool_name,
+			range: importRange(t),
 			capturedOn: t.day,
 			draft: t.draft,
 			touch: t.touch,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { followFilter, intentFilter } from "#/lib/talent-pool";
+import { followFilter, intentFilter } from "#/lib/candidates";
 
 const followUpView = z.enum(["due", "owned"]);
 

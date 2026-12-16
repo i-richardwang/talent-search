@@ -92,7 +92,7 @@ export function ListWorkspace({
 		/>
 	) : (
 		<Empty
-			description="在搜索结果、人才池或人的档案里勾选「加入清单」，人就会出现在这里。"
+			description="在搜索结果、外部人才库或人的档案里勾选「加入清单」，人就会出现在这里。"
 			icon={UsersIcon}
 			size="large"
 			title="清单里还没有人"

@@ -3,7 +3,6 @@ import {
 	CalendarClockIcon,
 	ChevronRightIcon,
 	FileTextIcon,
-	FolderOpenIcon,
 	type LucideIcon,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
@@ -16,12 +15,11 @@ import {
 	GroupBlockItem,
 } from "#/components/ui/group-block";
 import { Icon } from "#/components/ui/icon";
-import { Tag } from "#/components/ui/tag";
 import { TextLink } from "#/components/ui/text-link";
 import type { QueryInput } from "#/search/spec";
 import type { homeLists } from "#/server/sourcing-lists";
 import type { SearchMode } from "#/server/turn";
-import { poolSearch } from "../-lib/pool-search";
+import { candidateSearch } from "../-lib/candidate-search";
 import {
 	ago,
 	HOME_RECENT_COUNT,
@@ -40,13 +38,9 @@ export function HomeScreen({
 	asked,
 	todos,
 	lists = [],
-	pool,
-	clearPool,
 	error,
 	onQuery,
 }: {
-	pool?: string;
-	clearPool?: () => void;
 	lists?: Awaited<ReturnType<typeof homeLists>>;
 	todos?: { follow: number; imports: number } | null;
 	understanding: boolean;
@@ -67,20 +61,7 @@ export function HomeScreen({
 			layout={(parts) => (
 				<AppHome
 					header={<PageHeader title={null} />}
-					input={
-						<>
-							{pool && (
-								<div>
-									<Tag
-										closable
-										icon={FolderOpenIcon}
-										onClose={clearPool}
-									>{`限定范围：${pool}`}</Tag>
-								</div>
-							)}
-							{parts.input}
-						</>
-					}
+					input={parts.input}
 					title="想找什么样的人？"
 				>
 					{todos && hasTodos && (
@@ -101,11 +82,11 @@ export function HomeScreen({
 									icon={FileTextIcon}
 									render={
 										<Link
-											search={poolSearch({
+											search={candidateSearch({
 												pendingOnly: true,
 												tab: "imports",
 											})}
-											to="/pools"
+											to="/candidates"
 										/>
 									}
 								>
@@ -138,7 +119,7 @@ export function HomeScreen({
 				</AppHome>
 			)}
 			mode={mode}
-			modeSelect={understanding && <ModeSelect mode={mode} pool={pool} />}
+			modeSelect={understanding && <ModeSelect mode={mode} />}
 			onQuery={onQuery}
 		/>
 	);

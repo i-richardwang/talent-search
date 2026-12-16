@@ -25,7 +25,7 @@ import { Toolbar } from "#/components/ui/toolbar";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { roleLine, STATUS_FIELD } from "#/lib/person-status";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
-import { loadPoolAssignees, setPersonOwner } from "#/server/talent-functions";
+import { loadAssignees, setPersonOwner } from "#/server/talent-functions";
 import type { ListBoard, ListMember } from "../-lib/list-board";
 import type { ListSearch } from "../-lib/list-search";
 
@@ -176,7 +176,7 @@ export function ListTable({
 							await router.invalidate();
 							return result;
 						}}
-						loadAssignees={() => loadPoolAssignees({ data: { poolId: null } })}
+						loadAssignees={() => loadAssignees()}
 						onAssigned={() => selection.select([])}
 						people={picked}
 					/>

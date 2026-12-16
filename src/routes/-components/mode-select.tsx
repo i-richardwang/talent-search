@@ -28,20 +28,14 @@ const MODES: Record<SearchMode, ChoiceMenuOption<SearchMode>> = {
 	},
 };
 
-export function ModeSelect({
-	mode,
-	pool,
-}: {
-	mode: SearchMode;
-	pool?: string;
-}) {
+export function ModeSelect({ mode }: { mode: SearchMode }) {
 	const navigate = useNavigate();
 	const current = MODES[mode];
 	return (
 		<ChoiceMenu
 			onValueChange={(next) =>
 				void navigate({
-					search: { mode: next === "keyword" ? "keyword" : undefined, pool },
+					search: { mode: next === "keyword" ? "keyword" : undefined },
 					to: "/",
 				})
 			}

@@ -22,9 +22,8 @@ export async function viewer(headers: Headers) {
 
 const ADMIN_REQUIRED = "仅管理员可以操作";
 const deniedReason: Record<Ability, string> = {
-	"pool:read": "需要人才池查看权限",
-	"pool:operate": "需要人才池维护权限",
-	"pool:manage": ADMIN_REQUIRED,
+	"pool:read": "需要外部人才库查看权限",
+	"pool:operate": "需要外部人才库维护权限",
 	"list:collaborate": "只读账号无法修改共享清单成员",
 	"export:run": "没有导出权限",
 	"term:review": ADMIN_REQUIRED,

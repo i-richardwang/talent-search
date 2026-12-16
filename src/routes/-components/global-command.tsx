@@ -1,8 +1,8 @@
 import { useLoaderData, useNavigate } from "@tanstack/react-router";
 import {
 	ActivityIcon,
+	BookUserIcon,
 	CalendarClockIcon,
-	FolderOpenIcon,
 	ListIcon,
 	ShieldCheckIcon,
 	SquarePenIcon,
@@ -20,7 +20,7 @@ import {
 import { matchesHotkey } from "#/components/ui/hotkey";
 import { toast } from "#/components/ui/toast";
 import { roleLine } from "#/lib/person-status";
-import { poolSearch } from "#/routes/-lib/pool-search";
+import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { quickLookup } from "#/server/functions";
 import { COMMIT_FAILED, useCommit } from "../-lib/commit";
 import { SEARCH_MODE_ICON } from "./mode-select";
@@ -151,23 +151,6 @@ export function GlobalCommandMenu({
 		});
 	}
 
-	if (user.abilities["pool:read"] && data?.pools.length) {
-		groups.push({
-			id: "pools",
-			title: "人才池",
-			items: data.pools.map((pool) => ({
-				id: `pool:${pool.id}`,
-				title: pool.name,
-				icon: FolderOpenIcon,
-				onSelect: () =>
-					void navigate({
-						search: poolSearch({ poolId: pool.id }),
-						to: "/pools",
-					}),
-			})),
-		});
-	}
-
 	if (data?.searches.length) {
 		groups.push({
 			id: "searches",
@@ -214,14 +197,14 @@ export function GlobalCommandMenu({
 		...(user.abilities["pool:read"]
 			? [
 					{
-						id: "nav:pools",
-						title: "人才池",
-						keywords: "pools external 外部 简历",
-						icon: FolderOpenIcon,
+						id: "nav:candidates",
+						title: "外部人才库",
+						keywords: "candidates external 外部 人才库 候选人 简历",
+						icon: BookUserIcon,
 						onSelect: () =>
 							void navigate({
-								search: poolSearch({}),
-								to: "/pools",
+								search: candidateSearch({}),
+								to: "/candidates",
 							}),
 					},
 				]
@@ -312,7 +295,7 @@ export function GlobalCommandMenu({
 			}}
 			onRetry={() => setAttempt((n) => n + 1)}
 			open={open}
-			placeholder="搜索姓名、公司、部门、寻访清单、人才池，或直接描述找人需求…"
+			placeholder="搜索姓名、公司、部门、寻访清单，或直接描述找人需求…"
 			query={query}
 		/>
 	);

@@ -8,7 +8,7 @@ import { PageHeader } from "./page-header";
 
 type AdminListPath =
 	| "/follow-ups"
-	| "/pools"
+	| "/candidates"
 	| "/data"
 	| "/terms"
 	| "/audit"

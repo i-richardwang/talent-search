@@ -1,4 +1,4 @@
-import type { SQL } from "drizzle-orm";
+import { is, SQL } from "drizzle-orm";
 import {
 	getTableConfig,
 	getViewConfig,
@@ -35,7 +35,6 @@ import {
 	personOwner,
 	personTouch,
 	phrase,
-	poolMember,
 	profileExperience,
 	profileSource,
 	recordStream,
@@ -49,12 +48,10 @@ import {
 	sequenceCatalog,
 	sourcingList,
 	sourcingListMember,
-	talentPool,
 	taskRun,
 	term,
 	termInUse,
 	visibleEmployment,
-	visiblePool,
 	visibleProfile,
 	visibleSegment,
 } from "#/db/schema";
@@ -153,6 +150,7 @@ function ddl(schema: string, table: PgTable) {
 	for (const { config } of indexes) {
 		if (!config.unique) continue;
 		const keys = config.columns.map((c) => {
+			if (is(c, SQL)) return `(${dialect.sqlToQuery(c, "indexes").sql})`;
 			if (!("name" in c) || !c.name)
 				throw new Error(`测试库无法创建索引 ${config.name}`);
 			return `"${c.name}"`;
@@ -187,8 +185,6 @@ export async function isolatedDatabase(base: string) {
 			personIdentity,
 			personEducation,
 			employment,
-			talentPool,
-			poolMember,
 			personTouch,
 			personOwner,
 			interviewProcess,
@@ -226,7 +222,6 @@ export async function isolatedDatabase(base: string) {
 		for (const view of [
 			scopeMember,
 			visibleEmployment,
-			visiblePool,
 			visibleProfile,
 			visibleSegment,
 			personCard,

@@ -12,12 +12,12 @@ import {
 import { abilitiesOf } from "#/lib/auth";
 import { pageAt, tablePage } from "#/lib/paging";
 import { MEMBER_STAGES } from "#/lib/sourcing-list";
-import { poolSearch } from "#/routes/-lib/pool-search";
-import { ListWorkspace } from "#/routes/lists/$listId/-components/list-workspace";
+import { candidateSearch } from "#/routes/-lib/candidate-search";
 import {
-	type PoolActions,
-	PoolBoard,
-} from "#/routes/pools/-components/pool-board";
+	type CandidateActions,
+	CandidateBoard,
+} from "#/routes/candidates/-components/candidate-board";
+import { ListWorkspace } from "#/routes/lists/$listId/-components/list-workspace";
 import type { PersonOwnerSummary } from "#/search/result";
 import { Routed } from "../scripts/design-system/preview/routed";
 import { visibleText } from "./render";
@@ -29,15 +29,13 @@ const operator = permissionsFor({
 	id: "u-1",
 });
 
-const NOOP_POOL_ACTIONS: PoolActions = {
+const NOOP_ACTIONS: CandidateActions = {
 	loadAssignees: async () => [],
 	assignOwners: async (people) => ({ updated: people.length, skipped: 0 }),
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
 	recordTouch: async () => {},
-	savePool: async () => {},
-	orgs: async () => [],
 	refresh: () => {},
 };
 
@@ -430,7 +428,7 @@ describe("ListWorkspace 协作者看到的清单", () => {
 	});
 });
 
-describe("PoolBoard 跟进人筛选与展示", () => {
+describe("外部人才库跟进人筛选与展示", () => {
 	test("成员表的跟进人写「我」、人名或「未分配」，并有跟进人筛选", () => {
 		const rows = [
 			{
@@ -486,21 +484,19 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 			},
 		];
 		const html = renderToStaticMarkup(
-			<Routed url="/pools">
-				<PoolBoard
-					actions={NOOP_POOL_ACTIONS}
+			<Routed url="/candidates">
+				<CandidateBoard
+					actions={NOOP_ACTIONS}
 					board={{
 						owners: [{ id: "colleague-1", name: "陈思琪" }],
 						pendingImports: 0,
-						pools: [{ id: "external", name: "外部人才池", org_path: null }],
 						q: "",
-						selected: "external",
 						list: {
 							tab: "members",
 							table: tablePage(rows, 3, pageAt(3, 1)),
 						},
 					}}
-					target={poolSearch({})}
+					search={candidateSearch({})}
 					today="2026-12-02"
 				/>
 			</Routed>,
@@ -518,31 +514,25 @@ describe("PoolBoard 跟进人筛选与展示", () => {
 				new RegExp(`class="ui-filter-button"[^>]*>${filter}<`),
 			);
 
-		const singlePoolDueHtml = renderToStaticMarkup(
-			<Routed url="/pools?poolId=external&owner=mine&follow=due">
-				<PoolBoard
-					actions={NOOP_POOL_ACTIONS}
+		const dueHtml = renderToStaticMarkup(
+			<Routed url="/candidates?owner=mine&follow=due">
+				<CandidateBoard
+					actions={NOOP_ACTIONS}
 					board={{
 						owners: [{ id: "colleague-1", name: "陈思琪" }],
 						pendingImports: 0,
-						pools: [{ id: "external", name: "外部人才池", org_path: null }],
 						q: "",
-						selected: "external",
 						list: {
 							tab: "members",
 							table: tablePage(rows.slice(0, 1), 1, pageAt(1, 1)),
 						},
 					}}
-					target={poolSearch({
-						poolId: "external",
-						owner: "mine",
-						follow: "due",
-					})}
+					search={candidateSearch({ owner: "mine", follow: "due" })}
 					today="2026-12-02"
 				/>
 			</Routed>,
 		);
-		assert.match(visibleText(singlePoolDueHtml), /下次跟进：今天及逾期/);
-		assert.doesNotMatch(visibleText(singlePoolDueHtml), /待我跟进/);
+		assert.match(visibleText(dueHtml), /下次跟进：今天及逾期/);
+		assert.doesNotMatch(visibleText(dueHtml), /待我跟进/);
 	});
 });

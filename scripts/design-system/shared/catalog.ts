@@ -329,7 +329,7 @@ const CATALOG = [
 			},
 			{
 				name: "PersonTouches · OwnerMenu · PersonInterviews",
-				slug: "talent-pool",
+				slug: "follow-up-records",
 				source: [
 					"src/components/person-touches.tsx",
 					"src/components/person-owner.tsx",
@@ -385,10 +385,10 @@ const CATALOG = [
 				source: [
 					"src/routes/-components/admin-page.tsx",
 					"src/routes/follow-ups/-components/follow-ups-board.tsx",
-					"src/routes/pools/-components/pool-board.tsx",
+					"src/routes/candidates/-components/candidate-board.tsx",
 					"src/components/resume-upload.tsx",
-					"src/routes/pools/-components/pool-settings.tsx",
-					"src/routes/pools_.imports.$taskId/-components/resume-review.tsx",
+					"src/components/visibility-field.tsx",
+					"src/routes/candidates_.imports.$taskId/-components/resume-review.tsx",
 					"src/routes/tasks/-components/task-board.tsx",
 					"src/routes/audit/-components/audit-table.tsx",
 					"src/routes/accounts/-components/accounts-page.tsx",

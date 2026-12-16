@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Touch } from "#/ingestion/touch";
-import type { OwnerMutation } from "#/lib/talent-pool";
+import type { OwnerMutation } from "#/lib/candidates";
 import type { TouchEntry } from "#/server/person-touches";
 
 let touches: TouchEntry[] = [
@@ -72,31 +72,12 @@ export async function reviseTouch({
 	);
 	for (const notify of listeners) notify();
 }
-const pools = [
-	{ id: "external", name: "外部人才池" },
-	{ id: "tech-reserve", name: "技术中心储备池" },
-];
-export const poolOptions = async () => pools;
-const members = new Map<string, Set<string>>();
-export async function addMember({
-	data,
-}: {
-	data: { pool: string; people: string[] };
-}) {
-	const inPool = members.get(data.pool) ?? new Set<string>();
-	const before = inPool.size;
-	for (const person of data.people) inPool.add(person);
-	members.set(data.pool, inPool);
-	const added = inPool.size - before;
-	return { added, existing: data.people.length - added, skipped: 0 };
-}
-
 const ownerCandidates = [
 	{ id: "sample-admin", name: "演示管理员" },
 	{ id: "colleague-1", name: "陈思琪（招聘HRBP）" },
 ];
 export const loadOwnerCandidates = async () => ownerCandidates;
-export const loadPoolAssignees = async () => ownerCandidates;
+export const loadAssignees = async () => ownerCandidates;
 export async function setPersonOwner({ data }: { data: OwnerMutation }) {
 	return {
 		updated: data.action === "assign" ? data.people.length : 1,

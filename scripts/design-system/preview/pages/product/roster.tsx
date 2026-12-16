@@ -33,7 +33,7 @@ import {
 } from "#/components/ui/table";
 import { STATUS_FIELD } from "#/lib/person-status";
 import type { MemberStage } from "#/lib/sourcing-list";
-import { poolSearch } from "#/routes/-lib/pool-search";
+import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { DocPage } from "../../kit/page";
 import { Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
@@ -105,7 +105,7 @@ const ROWS: Row[] = [
 	},
 ];
 
-function PoolRoster() {
+function CandidateRoster() {
 	const [rows, setRows] = useState(ROWS);
 	const [contact, setContact] = useState<RosterPerson | null>(null);
 	const selection = useRowSelection(
@@ -164,7 +164,9 @@ function PoolRoster() {
 										onChange={(next) => selection.toggle(r.personId, next)}
 									/>
 									<PersonCell
-										link={<Link search={poolSearch({})} to="/pools" />}
+										link={
+											<Link search={candidateSearch({})} to="/candidates" />
+										}
 										name={r.name}
 										role={r.role}
 									/>
@@ -270,10 +272,10 @@ function Filters() {
 
 export function RosterPage() {
 	return (
-		<Routed url="/pools">
+		<Routed url="/candidates">
 			<DocPage
 				facts={[
-					"人才池、寻访清单、我的跟进共用一套格子",
+					"外部人才库、寻访清单、我的跟进共用一套格子",
 					"一行定高",
 					"格名取自 STATUS_FIELD",
 				]}
@@ -289,7 +291,11 @@ export function RosterPage() {
 					usage: `<Roster today={today} saveTouch={save} refresh={refresh}>\n  <Table>…\n    <PersonCell name={name} role={role} link={<Link … />} />\n    <IntentCell person={person} />\n    <FollowUpCell person={person} />\n    <OwnerCell person={person} />\n    <ActionsCell person={person} contact={open} />\n  </Table>\n</Roster>`,
 				}}
 				sections={[
-					{ children: <PoolRoster />, id: "pool", title: "人才池的名单" },
+					{
+						children: <CandidateRoster />,
+						id: "candidates",
+						title: "外部人才库的名单",
+					},
 					{ children: <ListRoster />, id: "list", title: "清单的名单" },
 					{ children: <Filters />, id: "filters", title: "名单上方的筛选" },
 				]}

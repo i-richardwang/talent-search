@@ -14,7 +14,7 @@ import { localDate } from "#/lib/format";
 import { fetchPerson } from "#/server/functions";
 import { useLocalDay } from "../-lib/local-day";
 
-export const Route = createFileRoute("/pools/$personId")({
+export const Route = createFileRoute("/candidates/$personId")({
 	loader: async ({ params }) => {
 		const data = await fetchPerson({ data: { personId: params.personId } });
 		if (!data) throw notFound();
@@ -27,13 +27,13 @@ export const Route = createFileRoute("/pools/$personId")({
 function useClose() {
 	const navigate = useNavigate();
 	const search = Route.useSearch();
-	return () => void navigate({ resetScroll: false, search, to: "/pools" });
+	return () => void navigate({ resetScroll: false, search, to: "/candidates" });
 }
 
 function PersonPage() {
 	const { data, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
-	const { board } = useLoaderData({ from: "/pools" });
+	const { board } = useLoaderData({ from: "/candidates" });
 	const navigate = useNavigate();
 	const search = Route.useSearch();
 	const rows = board.list.tab === "members" ? board.list.table.rows : [];
@@ -48,7 +48,7 @@ function PersonPage() {
 					replace: true,
 					resetScroll: false,
 					search,
-					to: "/pools/$personId",
+					to: "/candidates/$personId",
 				});
 			})}
 			today={today}
@@ -60,7 +60,7 @@ function PersonNotFound() {
 	return (
 		<PersonDrawer close={useClose()} title="没有这份档案">
 			<Empty
-				description="可以回到人才池重新查找。"
+				description="可以回到外部人才库重新查找。"
 				title="找不到这份人才档案"
 			/>
 		</PersonDrawer>

@@ -21,33 +21,28 @@ import {
 	isListPending,
 	listSearchParams,
 } from "#/routes/-components/admin-page";
-import { poolSearch, readOnlyPoolRedirect } from "#/routes/-lib/pool-search";
 import {
-	type PoolActions,
-	PoolBoard,
-} from "#/routes/pools/-components/pool-board";
-import { defaultUploadPool } from "#/routes/pools/-lib/pool-view";
+	candidateSearch,
+	readOnlyCandidateRedirect,
+} from "#/routes/-lib/candidate-search";
+import {
+	type CandidateActions,
+	CandidateBoard,
+} from "#/routes/candidates/-components/candidate-board";
 import { TermTable } from "#/routes/terms/-components/term-table";
 import { visibleText } from "./render";
 
 const ROOT = resolve(import.meta.dirname, "..");
 
-const NOOP_POOL_ACTIONS: PoolActions = {
+const NOOP_ACTIONS: CandidateActions = {
 	loadAssignees: async () => [],
 	assignOwners: async (people) => ({ updated: people.length, skipped: 0 }),
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
 	recordTouch: async () => {},
-	savePool: async () => {},
-	orgs: async () => [],
 	refresh: () => {},
 };
-
-const POOLS = [
-	{ id: "external", name: "外部人才池", org_path: null },
-	{ id: "second", name: "合成目标人才池", org_path: null },
-];
 
 async function renderAt(
 	path: string,
@@ -86,10 +81,10 @@ async function renderAt(
 describe("isListPending", () => {
 	test("同一列表页换查询参数且处于 pending 时返回 true", () => {
 		assert.equal(
-			isListPending("/pools", {
+			isListPending("/candidates", {
 				status: "pending",
-				location: { pathname: "/pools", searchStr: "?tab=imports" },
-				resolvedLocation: { pathname: "/pools", searchStr: "" },
+				location: { pathname: "/candidates", searchStr: "?tab=imports" },
+				resolvedLocation: { pathname: "/candidates", searchStr: "" },
 			}),
 			true,
 		);
@@ -97,18 +92,21 @@ describe("isListPending", () => {
 
 	test("已完成、原地刷新（轮询 invalidate）、打开详情或切去别页都返回 false", () => {
 		assert.equal(
-			isListPending("/pools", {
+			isListPending("/candidates", {
 				status: "idle",
-				location: { pathname: "/pools", searchStr: "?tab=imports" },
-				resolvedLocation: { pathname: "/pools", searchStr: "" },
+				location: { pathname: "/candidates", searchStr: "?tab=imports" },
+				resolvedLocation: { pathname: "/candidates", searchStr: "" },
 			}),
 			false,
 		);
 		assert.equal(
-			isListPending("/pools", {
+			isListPending("/candidates", {
 				status: "pending",
-				location: { pathname: "/pools", searchStr: "?tab=imports" },
-				resolvedLocation: { pathname: "/pools", searchStr: "?tab=imports" },
+				location: { pathname: "/candidates", searchStr: "?tab=imports" },
+				resolvedLocation: {
+					pathname: "/candidates",
+					searchStr: "?tab=imports",
+				},
 			}),
 			false,
 		);
@@ -121,23 +119,21 @@ describe("isListPending", () => {
 			false,
 		);
 		assert.equal(
-			isListPending("/pools", {
+			isListPending("/candidates", {
 				status: "pending",
 				location: { pathname: "/data", searchStr: "?page=2" },
-				resolvedLocation: { pathname: "/pools", searchStr: "" },
+				resolvedLocation: { pathname: "/candidates", searchStr: "" },
 			}),
 			false,
 		);
 	});
 });
 
-describe("PoolBoard 等待态渲染", () => {
+describe("外部人才库等待态渲染", () => {
 	const emptyBoard = {
 		owners: [],
 		pendingImports: 0,
-		pools: POOLS,
 		q: "",
-		selected: "external",
 		list: {
 			tab: "members" as const,
 			table: tablePage([], 0, pageAt(0, 1)),
@@ -147,9 +143,7 @@ describe("PoolBoard 等待态渲染", () => {
 	const populatedBoard = {
 		owners: [],
 		pendingImports: 2,
-		pools: POOLS,
 		q: "",
-		selected: "external",
 		list: {
 			tab: "members" as const,
 			table: tablePage(
@@ -178,40 +172,36 @@ describe("PoolBoard 等待态渲染", () => {
 		},
 	};
 
-	test("只读账号可打开候选人抽屉，页面隐藏维护操作和作业待办", async () => {
+	test("只读账号可打开候选人抽屉，页面隐藏维护操作和导入页签", async () => {
 		const html = await renderAt(
-			"/pools",
+			"/candidates",
 			() => (
-				<PoolBoard
+				<CandidateBoard
+					actions={NOOP_ACTIONS}
 					board={populatedBoard}
-					actions={NOOP_POOL_ACTIONS}
-					target={poolSearch({
-						poolId: "external",
-						follow: "week",
-						sort: "name",
-					})}
+					search={candidateSearch({ follow: "week", sort: "name" })}
 					today="2026-12-02"
 				/>
 			),
 			{ role: "user", poolAccess: "read" },
 		);
-		assert.match(html, /href="[^"]*pools\/P1/);
+		assert.match(html, /<h1[^>]*>外部人才库<\/h1>/);
+		assert.match(html, /href="[^"]*candidates\/P1/);
 		assert.match(html, /下次跟进：7 天内/);
-		assert.match(html, /data-active="true"/);
-		assert.match(html, /href="[^"]*\/?\?pool=/);
-		assert.doesNotMatch(html, /登记联系|上传简历|导入与确认|池设置/);
+		assert.doesNotMatch(html, /登记联系|上传简历|导入与确认|role="tab"/);
 	});
-	test("全池按「我、今天及逾期」筛选仍是全部候选人视图，显示勾选与上传", async () => {
-		const html = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
-				board={{ ...populatedBoard, selected: null }}
-				target={poolSearch({ owner: "mine", follow: "due" })}
+	test("按「我、今天及逾期」筛选仍是全部候选人页签，显示勾选与上传", async () => {
+		const html = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
+				board={populatedBoard}
+				search={candidateSearch({ owner: "mine", follow: "due" })}
 				today="2026-12-02"
 			/>
 		));
 		for (const label of [
 			"全部候选人",
+			"导入与确认",
 			"今天及逾期",
 			"选择林示例",
 			"上传简历",
@@ -221,8 +211,10 @@ describe("PoolBoard 等待态渲染", () => {
 			"联系备注",
 		])
 			assert.ok(html.includes(label), label);
+		assert.match(visibleText(html), /导入与确认\s*2/, "待确认数跟在页签后");
+		assert.doesNotMatch(html, /人才池|池设置|在此池中搜人/);
 	});
-	test("单池待确认导入为空时显示筛选空态", async () => {
+	test("待确认导入为空时显示筛选空态", async () => {
 		const board = {
 			...emptyBoard,
 			list: {
@@ -231,15 +223,11 @@ describe("PoolBoard 等待态渲染", () => {
 				table: tablePage([], 0, pageAt(0, 1)),
 			},
 		};
-		const html = await renderAt("/pools", () => (
-			<PoolBoard
+		const html = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
 				board={board}
-				actions={NOOP_POOL_ACTIONS}
-				target={poolSearch({
-					poolId: "external",
-					tab: "imports",
-					pendingOnly: true,
-				})}
+				search={candidateSearch({ tab: "imports", pendingOnly: true })}
 				today="2026-12-02"
 			/>
 		));
@@ -247,44 +235,49 @@ describe("PoolBoard 等待态渲染", () => {
 		assert.doesNotMatch(html, /还没有上传过简历/);
 		assert.equal((html.match(/ui-button-variant-primary/g) ?? []).length, 1);
 	});
-	test("只读账号打开作业旧链接时回到原池候选人视图", () => {
+	test("只读账号打开导入或「我的」旧链接时回到全部候选人", () => {
 		for (const restricted of [
 			{ tab: "imports" },
 			{ owner: "mine" },
 			{ pendingOnly: true },
 		]) {
-			const clean = readOnlyPoolRedirect(
-				poolSearch({ poolId: "external", page: 3, ...restricted }),
+			const clean = readOnlyCandidateRedirect(
+				candidateSearch({ page: 3, ...restricted }),
 			);
-			assert.deepEqual(clean, poolSearch({ poolId: "external" }));
+			assert.deepEqual(clean, candidateSearch({}));
 		}
-		assert.equal(readOnlyPoolRedirect(poolSearch({ follow: "due" })), null);
+		assert.equal(
+			readOnlyCandidateRedirect(candidateSearch({ follow: "due" })),
+			null,
+		);
 	});
-	test("池筛选的地址只接受支持的值，保留合法的待办条件", () => {
-		const search = poolSearch({
+	test("地址只接受支持的值，保留合法的待办条件，丢弃不认识的参数", () => {
+		const search = candidateSearch({
 			owner: "mine",
 			pendingOnly: true,
 			follow: "due",
 			intent: "任意",
 			sort: "bogus",
+			view: "kanban",
 		});
 		assert.equal(search.owner, "mine");
 		assert.equal(search.pendingOnly, true);
 		assert.equal(search.follow, "due");
 		assert.equal(search.intent, undefined);
 		assert.equal(search.sort, undefined);
+		assert.ok(!("view" in search));
 	});
-	test("空态切换导入视图等待时不卸载空态，也不闪出旧表头和骨架行", async () => {
-		const html = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
-				target={poolSearch({ tab: "imports" })}
+	test("空态切换导入页签等待时不卸载空态，也不闪出旧表头和骨架行", async () => {
+		const html = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
 				board={emptyBoard}
 				pending
+				search={candidateSearch({ tab: "imports" })}
 				today="2026-12-02"
 			/>
 		));
-		assert.match(html, /池里还没有候选人/);
+		assert.match(html, /外部人才库里还没有候选人/);
 		assert.doesNotMatch(html, /<table\b/);
 		assert.doesNotMatch(html, /下次跟进/);
 		assert.match(html, /aria-busy="true"/);
@@ -296,7 +289,7 @@ describe("PoolBoard 等待态渲染", () => {
 		assert.match(html, /导入与确认/);
 	});
 
-	test("等待更新时保留表和分页，暂停动作，已加载的分页使用原池和原搜索词", async () => {
+	test("等待更新时保留表和分页，暂停动作，已加载的分页沿用原搜索词", async () => {
 		const board = {
 			...populatedBoard,
 			q: "已加载的搜索词",
@@ -305,16 +298,15 @@ describe("PoolBoard 等待态渲染", () => {
 				table: tablePage(populatedBoard.list.table.rows, 51, pageAt(51, 1)),
 			},
 		};
-		const html = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
+		const html = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
 				board={board}
 				pending
-				target={poolSearch({ poolId: "second" })}
+				search={candidateSearch({ q: "已加载的搜索词" })}
 				today="2026-12-02"
 			/>
 		));
-		assert.match(html, /合成目标人才池/);
 		assert.match(html, /林示例/);
 		assert.doesNotMatch(html, /ui-skeleton/);
 		assert.match(html, /<table[^>]*\binert=""/);
@@ -325,8 +317,13 @@ describe("PoolBoard 等待态渲染", () => {
 		assert.match(next, /tabindex="0"/);
 		assert.doesNotMatch(next, /\bhref=/);
 
-		const ready = await renderAt("/pools", () => (
-			<PoolBoard actions={NOOP_POOL_ACTIONS} board={board} today="2026-12-02" />
+		const ready = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
+				board={board}
+				search={candidateSearch({ q: "已加载的搜索词" })}
+				today="2026-12-02"
+			/>
 		));
 		const links = [...ready.matchAll(/href="([^"]+)"/g)].map(
 			([, href]) =>
@@ -335,48 +332,19 @@ describe("PoolBoard 等待态渲染", () => {
 		const pages = links.filter((link) => link.searchParams.get("page") === "2");
 		assert.ok(pages.length > 0);
 		for (const link of pages) {
-			assert.equal(link.searchParams.get("poolId"), "external");
+			assert.equal(link.pathname, "/candidates");
 			assert.equal(link.searchParams.get("q"), "已加载的搜索词");
 			assert.equal(link.searchParams.get("tab"), null);
 		}
 	});
 
-	test("目标地址省略池时立即切到全部候选人，左栏第一项高亮", async () => {
-		const html = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
-				board={{
-					...populatedBoard,
-					selected: "second",
-					pools: [...POOLS].reverse(),
-				}}
-				pending
-				target={poolSearch({})}
-				today="2026-12-02"
-			/>
-		));
-		assert.match(html, /<h1[^>]*>全部候选人<\/h1>/);
-		const current = [
-			...html.matchAll(/<a[^>]*aria-current="page"[^>]*>.*?<\/a>/g),
-		].map(([a]) => visibleText(a));
-		assert.deepEqual(current, ["全部候选人"]);
-	});
-
-	test("看全部候选人时上传简历落到默认池，不按名字取第一个池", () => {
-		assert.equal(defaultUploadPool([...POOLS].reverse())?.id, "external");
-		assert.equal(
-			defaultUploadPool(POOLS.filter((p) => p.id !== "external"))?.id,
-			"second",
-		);
-	});
-
 	test("同表翻页期间保留原表与已加载的行", async () => {
-		const html = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
-				target={poolSearch({ page: 2 })}
+		const html = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
 				board={populatedBoard}
 				pending
+				search={candidateSearch({ page: 2 })}
 				today="2026-12-02"
 			/>
 		));
@@ -386,11 +354,12 @@ describe("PoolBoard 等待态渲染", () => {
 		assert.match(html, /\binert=""/);
 	});
 
-	test("空态与多条待确认导入记录均遵守每屏唯一主按钮，搜索无结果给出清除搜索", async () => {
-		const emptyHtml = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
+	test("空态与多条待确认导入记录均遵守每屏唯一主按钮，指定组织可见的简历标出组织", async () => {
+		const emptyHtml = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
 				board={emptyBoard}
+				search={candidateSearch({})}
 				today="2026-12-02"
 			/>
 		));
@@ -402,9 +371,7 @@ describe("PoolBoard 等待态渲染", () => {
 		const importsBoard = {
 			owners: [],
 			pendingImports: 2,
-			pools: POOLS,
 			q: "",
-			selected: null,
 			list: {
 				tab: "imports" as const,
 				hasActiveImports: false,
@@ -416,7 +383,8 @@ describe("PoolBoard 等待态渲染", () => {
 							status: "review",
 							message: "请核对",
 							person_id: null,
-							pool_id: "external",
+							visibility: "public" as const,
+							org_path: null,
 						},
 						{
 							id: "i2",
@@ -424,7 +392,8 @@ describe("PoolBoard 等待态渲染", () => {
 							status: "review",
 							message: "请核对",
 							person_id: null,
-							pool_id: "second",
+							visibility: "org" as const,
+							org_path: "合成科技>技术中心",
 						},
 					],
 					2,
@@ -432,10 +401,11 @@ describe("PoolBoard 等待态渲染", () => {
 				),
 			},
 		};
-		const importsHtml = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
+		const importsHtml = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
 				board={importsBoard}
+				search={candidateSearch({ tab: "imports" })}
 				today="2026-12-02"
 			/>
 		));
@@ -447,28 +417,17 @@ describe("PoolBoard 等待态渲染", () => {
 			(importsHtml.match(/ui-button-variant-fill/g) ?? []).length,
 			2,
 		);
-		assert.match(importsHtml, /href="[^"]*\/pools\/imports\/i1"/);
-		assert.deepEqual(
-			[
-				...importsHtml.matchAll(
-					/<td[^>]*data-label="人才池"[^>]*>(.*?)<\/td>/g,
-				),
-			].map(([, cell = ""]) => visibleText(cell)),
-			["外部人才池", "合成目标人才池"],
-		);
-		const onePoolHtml = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
-				board={{ ...importsBoard, pools: POOLS.slice(0, 1) }}
-				today="2026-12-02"
-			/>
-		));
-		assert.doesNotMatch(onePoolHtml, /人才池<\/th>|data-label="人才池"/);
+		assert.match(importsHtml, /href="[^"]*\/candidates\/imports\/i1"/);
+		const rows = importsHtml.split("<tr").slice(2).map(visibleText);
+		assert.doesNotMatch(rows[0] ?? "", /可见/);
+		assert.match(rows[1] ?? "", /仅技术中心可见/);
+		assert.doesNotMatch(importsHtml, /人才池/);
 
-		const searchEmptyHtml = await renderAt("/pools", () => (
-			<PoolBoard
-				actions={NOOP_POOL_ACTIONS}
+		const searchEmptyHtml = await renderAt("/candidates", () => (
+			<CandidateBoard
+				actions={NOOP_ACTIONS}
 				board={{ ...emptyBoard, q: "不存在" }}
+				search={candidateSearch({ q: "不存在" })}
 				today="2026-12-02"
 			/>
 		));

@@ -3,6 +3,7 @@ import type { Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
 import type { Engagement } from "#/lib/engagement";
 import type { ExperienceType } from "#/lib/experience";
+import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
 
 export const DEMO_PASSWORD = "DemoPass2026!";
 export const accounts = {
@@ -46,11 +47,12 @@ export const auditView = {
 	person: "周明远",
 } satisfies { viewer: AccountKey; person: string };
 
-export const orgPools = {
-	tech: { name: "AI与核心技术储备池", org: "示例科技>技术中心" },
-	product: { name: "产品与增长专家池", org: "示例科技>产品中心" },
-};
-export type PoolKey = "default" | keyof typeof orgPools;
+export const demoRanges = {
+	public: PUBLIC_RANGE,
+	tech: { visibility: "org", orgPath: "示例科技>技术中心" },
+	product: { visibility: "org", orgPath: "示例科技>产品中心" },
+} satisfies Record<string, ProfileRange>;
+export type RangeKey = keyof typeof demoRanges;
 
 const seq = {
 	algorithm: ["技术", "算法"],
@@ -109,8 +111,9 @@ type Candidate = {
 	number: number;
 	profile: [Resume["education"], string];
 	recruitment?: string;
-	pool: PoolKey;
-	sharedWith?: PoolKey;
+	range: RangeKey;
+	/** 同一份最新简历再以另一可见范围上传一次，演示同一人在不同范围各有资料。 */
+	alsoIn?: RangeKey;
 	uploader?: "admin" | "hrbp_recruiter";
 	current: Version;
 	previous?: Version;
@@ -127,7 +130,7 @@ type BatchCandidate = {
 	candidateId: string;
 	name: string;
 	number: number;
-	pool: PoolKey;
+	range: RangeKey;
 	recruitment: string;
 	educations: NonNullable<Resume["educations"]>;
 	jobs: (Job & { type: ExperienceType })[];
@@ -163,8 +166,8 @@ export const candidates: Candidate[] = [
 		number: 1,
 		profile: ["硕士", "启衡大学"],
 		recruitment: "主动寻访",
-		pool: "tech",
-		sharedWith: "default",
+		range: "tech",
+		alsoIn: "public",
 		previous: {
 			daysAgo: 95,
 			jobs: [
@@ -210,7 +213,7 @@ export const candidates: Candidate[] = [
 		number: 2,
 		profile: ["博士", "明德大学"],
 		recruitment: "主动寻访",
-		pool: "tech",
+		range: "tech",
 		current: {
 			daysAgo: 12,
 			jobs: [
@@ -235,7 +238,7 @@ export const candidates: Candidate[] = [
 		name: "顾延林",
 		number: 3,
 		profile: ["硕士", "启衡大学"],
-		pool: "tech",
+		range: "tech",
 		uploader: "hrbp_recruiter",
 		current: {
 			daysAgo: 10,
@@ -260,8 +263,8 @@ export const candidates: Candidate[] = [
 		name: "林沐辰",
 		number: 4,
 		profile: ["本科", "海岬理工学院"],
-		pool: "default",
-		sharedWith: "tech",
+		range: "public",
+		alsoIn: "tech",
 		uploader: "hrbp_recruiter",
 		current: {
 			daysAgo: 16,
@@ -299,7 +302,7 @@ export const candidates: Candidate[] = [
 		name: "陆星舟",
 		number: 5,
 		profile: ["硕士", "海岬理工学院"],
-		pool: "tech",
+		range: "tech",
 		current: {
 			daysAgo: 9,
 			jobs: [
@@ -325,8 +328,8 @@ export const candidates: Candidate[] = [
 		name: "许知遥",
 		number: 6,
 		profile: ["硕士", "南漪商学院"],
-		pool: "default",
-		sharedWith: "product",
+		range: "public",
+		alsoIn: "product",
 		previous: {
 			daysAgo: 120,
 			jobs: [
@@ -362,7 +365,7 @@ export const candidates: Candidate[] = [
 		name: "宋闻溪",
 		number: 7,
 		profile: ["本科", "南漪商学院"],
-		pool: "product",
+		range: "product",
 		current: {
 			daysAgo: 13,
 			jobs: [
@@ -385,7 +388,7 @@ export const candidates: Candidate[] = [
 		name: "唐亦辰",
 		number: 8,
 		profile: ["本科", "海岬理工学院"],
-		pool: "default",
+		range: "public",
 		uploader: "hrbp_recruiter",
 		current: {
 			daysAgo: 10,
@@ -409,7 +412,7 @@ export const candidates: Candidate[] = [
 		name: "韩予哲",
 		number: 9,
 		profile: ["本科", "明德大学"],
-		pool: "default",
+		range: "public",
 		current: {
 			daysAgo: 5,
 			jobs: [
@@ -433,7 +436,7 @@ export const candidates: Candidate[] = [
 		name: "程书言",
 		number: 10,
 		profile: ["硕士", "南漪商学院"],
-		pool: "product",
+		range: "product",
 		current: {
 			daysAgo: 21,
 			jobs: [
@@ -458,7 +461,7 @@ export const candidates: Candidate[] = [
 		name: "温瑾言",
 		number: 11,
 		profile: ["硕士", "启衡大学"],
-		pool: "default",
+		range: "public",
 		uploader: "hrbp_recruiter",
 		current: {
 			daysAgo: 14,
@@ -483,7 +486,7 @@ export const candidates: Candidate[] = [
 		name: "杜启明",
 		number: 12,
 		profile: ["硕士", "明德大学"],
-		pool: "tech",
+		range: "tech",
 		current: {
 			daysAgo: 7,
 			jobs: [
@@ -506,7 +509,7 @@ export const candidates: Candidate[] = [
 		name: "裴若兰",
 		number: 13,
 		profile: ["硕士", "南漪商学院"],
-		pool: "product",
+		range: "product",
 		current: {
 			daysAgo: 10,
 			jobs: [
@@ -529,7 +532,7 @@ export const candidates: Candidate[] = [
 		name: "戚博涵",
 		number: 14,
 		profile: ["本科", "海岬理工学院"],
-		pool: "default",
+		range: "public",
 		current: {
 			daysAgo: 8,
 			jobs: [
@@ -553,7 +556,7 @@ export const candidates: Candidate[] = [
 		name: "孟清宇",
 		number: 15,
 		profile: ["本科", "明德大学"],
-		pool: "default",
+		range: "public",
 		uploader: "hrbp_recruiter",
 		current: {
 			daysAgo: 17,
@@ -586,8 +589,8 @@ export const candidates: Candidate[] = [
 		name: "余晨曦",
 		number: 16,
 		profile: ["硕士", "启衡大学"],
-		pool: "default",
-		sharedWith: "tech",
+		range: "public",
+		alsoIn: "tech",
 		current: {
 			daysAgo: 8,
 			jobs: [
@@ -614,7 +617,7 @@ export const batchCandidates: BatchCandidate[] = [
 		candidateId: "CAND-IBG-2026-01",
 		name: "方叙白",
 		number: 21,
-		pool: "tech",
+		range: "tech",
 		recruitment: "校招",
 		educations: [
 			{
@@ -739,7 +742,7 @@ export const batchCandidates: BatchCandidate[] = [
 		candidateId: "CAND-IBG-2025-02",
 		name: "叶知微",
 		number: 22,
-		pool: "tech",
+		range: "tech",
 		recruitment: "校招",
 		educations: [
 			{
@@ -814,7 +817,7 @@ export const batchCandidates: BatchCandidate[] = [
 		candidateId: "CAND-IBG-2026-03",
 		name: "宋明轩",
 		number: 23,
-		pool: "default",
+		range: "public",
 		recruitment: "实习",
 		educations: [
 			{
@@ -923,7 +926,7 @@ export const batchCandidates: BatchCandidate[] = [
 		candidateId: "CAND-IBG-2024-04",
 		name: "梁景行",
 		number: 24,
-		pool: "tech",
+		range: "tech",
 		recruitment: "社招",
 		educations: [
 			{
@@ -1276,14 +1279,14 @@ export function resumeFor(candidate: Candidate, version: Version): Resume {
 
 export const pendingImports: {
 	owner: "admin" | "hrbp_recruiter";
-	pool: PoolKey;
+	range: RangeKey;
 	filename: string;
 	resume: Resume;
 	failure?: string;
 }[] = [
 	{
 		owner: "admin",
-		pool: "tech",
+		range: "tech",
 		filename: "猎头推荐_周明远.pdf",
 		resume: {
 			name: "周明远",
@@ -1303,7 +1306,7 @@ export const pendingImports: {
 	},
 	{
 		owner: "admin",
-		pool: "default",
+		range: "public",
 		filename: "扫描件_林夏.pdf",
 		resume: {
 			name: "林夏（扫描件样例）",
@@ -1316,7 +1319,7 @@ export const pendingImports: {
 	},
 	{
 		owner: "hrbp_recruiter",
-		pool: "tech",
+		range: "tech",
 		filename: "苏晚晴_数据科学家.pdf",
 		resume: {
 			name: "苏晚晴",

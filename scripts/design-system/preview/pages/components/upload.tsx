@@ -94,9 +94,9 @@ function DropZone() {
 			}
 		>
 			<UploadDropZone
-				aria-label="人才池"
+				aria-label="外部人才库"
 				className="flex h-48 w-full items-center justify-center rounded-lg"
-				hint="松开即可上传到「技术中心储备池」"
+				hint="松开即可上传，默认全公司可见"
 				onFiles={(files) => setNames(files.map((file) => file.name))}
 			>
 				<Text type="secondary">这里是一页名单</Text>

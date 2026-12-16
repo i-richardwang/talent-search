@@ -6,9 +6,8 @@ import type { Scope } from "#/db/snapshot";
 import { OWNER, setup } from "./fixture";
 
 import {
-	PUBLIC_POOL,
 	seedRecruitingScope,
-	TECH_POOL,
+	TECH_ORG,
 	USER_COE,
 	USER_OTHER,
 	USER_TECH,
@@ -25,6 +24,8 @@ const { execute, compileCondition } = await import("#/search/execute");
 const { personDetail } = await import("#/server/data");
 const { explainCondition } = await import("#/server/explain");
 const { resumeResponse } = await import("#/server/resume-files");
+const { corpusTransaction } = await import("#/corpus/session");
+const { activateRange } = await import("#/ingestion/profile");
 const { PersonSummary } = await import("#/components/person-summary");
 const { ResumeSources } = await import("#/components/resume-sources");
 const { PersonProfilePage } = await import("#/routes/p/$personId");
@@ -55,7 +56,8 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		candidates: [
 			{
 				candidate_id: "CAND-001",
-				pool: "技术定向池",
+				visibility: "org",
+				org_path: TECH_ORG,
 				name: "陆知远",
 				recruitment: "校招",
 				education_level: "硕士",
@@ -70,7 +72,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			},
 			{
 				candidate_id: "CAND-002",
-				pool: "公共招聘池",
+				visibility: "public",
 				name: "许青崖",
 				recruitment: "社招",
 				education_level: "本科",
@@ -524,7 +526,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 		const sourcesHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
-				<ResumeSources items={profile.sources} />
+				<ResumeSources external items={profile.sources} />
 			</Routed>,
 		);
 		assert.doesNotMatch(sourcesHtml, /<iframe/);
@@ -545,7 +547,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			"person",
 			"profile_source",
 			"person_identity",
-			"pool_member",
 			"person_education",
 			"experience",
 			"profile_experience",
@@ -572,7 +573,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		for (const actorId of [USER_TECH, "disabled", "banned", "outside"]) {
 			await assert.rejects(
 				importRecruitingBatch(batch, { actorId }),
-				/维护权限|找不到这个人才池/,
+				/维护权限|权限范围内的组织/,
 			);
 			assert.deepEqual(await snapshot(), before);
 		}
@@ -612,7 +613,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		);
 		const hidden = await save(
 			"ats",
-			{ ...first, pool: PUBLIC_POOL },
+			{ ...first, visibility: "public", org_path: "" },
 			"public-writer",
 		);
 		assert.equal(hidden.created, 1);
@@ -675,33 +676,33 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			"insert into resume_file(id,sha256,size_bytes) values ('test-pdf','versions',1)",
 		);
 		await pool.query(
-			`insert into profile_source(id,person_id,pool_id,source_kind,resume_file_id,filename,captured_at,parsed)
-			select 'latest-pdf',person_id,pool_id,'pdf_resume','test-pdf','fixture.pdf','2026-03-01',parsed || '{"name":"PDF 名片","school":"PDF 学校"}'::jsonb from profile_source where person_id=$1`,
+			`insert into profile_source(id,person_id,visibility,org_path,source_kind,resume_file_id,filename,captured_at,parsed)
+			select 'latest-pdf',person_id,visibility,org_path,'pdf_resume','test-pdf','fixture.pdf','2026-03-01',
+				parsed || jsonb_build_object('name','PDF 名片','school','PDF 学校',
+					'educations',(select jsonb_agg(ed || '{"school":"PDF 学校"}') from jsonb_array_elements(parsed->'educations') ed))
+			from profile_source where person_id=$1`,
 			[id],
 		);
-		await pool.query(
-			"update profile_experience set profile_id='latest-pdf' where person_id=$1",
-			[id],
-		);
-		await pool.query(
-			"update person_education set school='PDF 学校' where person_id=$1",
-			[id],
+		assert.ok(id);
+		await corpusTransaction((c) =>
+			activateRange(c, id, { visibility: "org", orgPath: TECH_ORG }),
 		);
 		const current = async () =>
 			(
 				await pool.query(
-					`select m.contacts, (select jsonb_agg(i.value order by i.value) from person_identity i where i.person_id=m.person_id and kind in ('phone','email')) as hashes,
-			(select jsonb_agg(to_jsonb(e)) from person_education e where e.person_id=m.person_id) as schools,
-			(select jsonb_agg(to_jsonb(pe)) from profile_experience pe where pe.person_id=m.person_id) as segments
-			from pool_member m where person_id=$1`,
-					[id],
+					`select s.parsed->'contacts' as contacts,
+			(select jsonb_agg(i.value order by i.value) from person_identity i where i.person_id=s.person_id and kind in ('phone','email')) as hashes,
+			(select jsonb_agg(to_jsonb(e)) from person_education e where e.person_id=s.person_id) as schools,
+			(select jsonb_agg(to_jsonb(pe)) from profile_experience pe where pe.person_id=s.person_id) as segments
+			from profile_source s where s.id='latest-pdf'`,
 				)
 			).rows[0];
+		assert.equal((await current()).schools[0]?.school, "PDF 学校");
+		assert.equal((await current()).segments[0]?.profile_id, "latest-pdf");
 		const before = await current();
 		await save("2026-02-15", "历史补录", "history@test.invalid");
 		assert.equal((await profile()).parsed.name, "历史补录");
 		assert.deepEqual(await current(), before);
-		assert.ok(id);
 		assert.equal((await personDetail("all", id))?.person.name, "PDF 名片");
 		await pool.query("delete from person_education where person_id=$1", [id]);
 		const cat = catalogSchema();
@@ -744,7 +745,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		await pool.query("delete from person where person_id=$1", [id]);
 	});
 
-	test("分阶段教育查学校与学校档，跨池补全属性且不混拼最高学历", async () => {
+	test("分阶段教育查学校与学校档，跨可见范围补全属性且不混拼最高学历", async () => {
 		const base = batchInput.candidates[0],
 			undergrad = batchInput.educations[1],
 			master = batchInput.educations[0];
@@ -802,11 +803,17 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			tiers.kind === "values" &&
 				tiers.values.some((v) => v.name === "本科特有档"),
 		);
-		await pool.query(
-			`insert into person_education(person_id,origin,school,major,education_level,education_rank,graduation_year,start_date,end_date,school_tier,overseas_educated)
-			select person_id,$2,school,major,education_level,education_rank,graduation_year,start_date,end_date,'985',true from person_education where person_id=$1 and education_level='硕士'`,
-			[id, PUBLIC_POOL],
+		const linked = await importRecruitingBatch(
+			recruitingBatch({
+				source: "ats",
+				candidates: [{ ...candidate, visibility: "public", org_path: "" }],
+				educations: [
+					{ ...stages[0], school_tier: "985", overseas_educated: true },
+				],
+			}),
+			{ actorId: OWNER },
 		);
+		assert.equal(linked.people.get("stages"), id);
 		const cat = catalogSchema();
 		const merged = await withReadSnapshot(
 			{ account: USER_TECH },
@@ -828,16 +835,12 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		await pool.query("delete from person where person_id=$1", [id]);
 	});
 
-	test("详情的教育经历和目录同一份：人事只有学历摘要、人才池有逐段时两段都在", async () => {
+	test("详情的教育经历和目录同一份：人事只有学历摘要、外部资料有逐段时两段都在", async () => {
 		await pool.query(
-			"insert into pool_member(pool_id,person_id,added_by,contacts) values($1,'EMP-1',$2,'{}')",
-			[TECH_POOL, OWNER],
-		);
-		await pool.query(
-			`insert into profile_source(person_id,source_kind,pool_id,created_by,parsed)
-			 values('EMP-1','recruiting_batch',$1,$2,$3)`,
+			`insert into profile_source(person_id,source_kind,visibility,org_path,created_by,parsed)
+			 values('EMP-1','recruiting_batch','org',$1,$2,$3)`,
 			[
-				TECH_POOL,
+				TECH_ORG,
 				OWNER,
 				JSON.stringify({
 					name: "已入职算法员工",
@@ -851,9 +854,9 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			],
 		);
 		await pool.query(
-			`insert into person_education(person_id,origin,school,major,education_level,education_rank,graduation_year,start_date,end_date,school_tier)
-			 values('EMP-1',$1,'启衡大学','软件工程','本科',3,2018,'2014-09-01','2018-06-30','211')`,
-			[TECH_POOL],
+			`insert into person_education(person_id,visibility,org_path,school,major,education_level,education_rank,graduation_year,start_date,end_date,school_tier)
+			 values('EMP-1','org',$1,'启衡大学','软件工程','本科',3,2018,'2014-09-01','2018-06-30','211')`,
+			[TECH_ORG],
 		);
 		const cat = catalogSchema();
 		const segments = async (scope: Scope) => {
@@ -910,8 +913,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		]);
 		await pool.query("delete from person_education where person_id='EMP-1'");
 		await pool.query(
-			"delete from profile_source where person_id='EMP-1' and pool_id is not null",
+			"delete from profile_source where person_id='EMP-1' and visibility is not null",
 		);
-		await pool.query("delete from pool_member where person_id='EMP-1'");
 	});
 });

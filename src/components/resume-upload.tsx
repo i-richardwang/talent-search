@@ -9,20 +9,21 @@ import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
 import { Form } from "#/components/ui/form";
 import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
 import { Progress } from "#/components/ui/progress";
-import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { Upload } from "#/components/ui/upload";
 import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
-import { orgLabel } from "#/lib/org";
+import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
 import { addResume } from "#/server/talent-functions";
-import { Radio, RadioGroup } from "./ui/radio";
+import { useRangeDraft, VisibilityField } from "./visibility-field";
+
 export async function submitResume(
-	poolId: string,
+	range: ProfileRange,
 	file: File,
 	touch: Touch | null,
 ) {
 	const form = new FormData();
-	form.set("pool", poolId);
+	form.set("visibility", range.visibility);
+	form.set("orgPath", range.orgPath ?? "");
 	form.set("file", file);
 	form.set("notes", touch?.notes ?? "");
 	if (touch?.intent) form.set("intent", touch.intent);
@@ -30,13 +31,12 @@ export async function submitResume(
 	if (touch?.touched) form.set("touched", touch.touched);
 	await addResume({ data: form });
 }
-type UploadPool = { id: string; name: string; org_path?: string | null };
 
 /** 单份 PDF 大小上限，须与服务端校验保持一致。 */
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 export function uploadedNotice(count: number) {
-	return `已上传 ${count} 份简历，读好后入池，拿不准是谁的会请你确认`;
+	return `已上传 ${count} 份简历，读好后自动入库，拿不准是谁的会请你确认`;
 }
 
 type UploadProgress = {
@@ -46,20 +46,21 @@ type UploadProgress = {
 };
 
 export function ResumeUpload({
-	selected: initial,
-	options,
+	range: initial = PUBLIC_RANGE,
 	afterClose,
 	onUpload,
 	refreshImports,
 }: {
-	selected: UploadPool;
-	options?: UploadPool[];
-	afterClose: (uploadedPool: string | null) => void;
-	onUpload: (poolId: string, file: File, touch: Touch | null) => Promise<void>;
+	range?: ProfileRange;
+	afterClose: (uploaded: boolean) => void;
+	onUpload: (
+		range: ProfileRange,
+		file: File,
+		touch: Touch | null,
+	) => Promise<void>;
 	refreshImports: () => Promise<void> | void;
 }) {
-	const [poolId, setPoolId] = useState(initial.id);
-	const selected = options?.find((p) => p.id === poolId) ?? initial;
+	const { draft, setDraft, range } = useRangeDraft(initial);
 	const touchPanel = useId();
 	const [outcome, setOutcome] = useState<"open" | "complete" | "cancelled">(
 		"open",
@@ -84,7 +85,7 @@ export function ResumeUpload({
 	}
 
 	async function upload() {
-		if (!files.length || uploading || !parsedTouch.success) return;
+		if (!files.length || uploading || !range || !parsedTouch.success) return;
 		setUploadError("");
 		const failed: File[] = [];
 		const total = files.length;
@@ -92,7 +93,7 @@ export function ResumeUpload({
 			for (const [index, file] of files.entries()) {
 				setProgress({ current: file.name, done: index, total });
 				try {
-					await onUpload(selected.id, file, parsedTouch.data);
+					await onUpload(range, file, parsedTouch.data);
 				} catch {
 					failed.push(file);
 				}
@@ -119,11 +120,11 @@ export function ResumeUpload({
 
 	return (
 		<Modal
-			afterClose={() => afterClose(outcome === "complete" ? selected.id : null)}
+			afterClose={() => afterClose(outcome === "complete")}
 			closable={!uploading}
 			onCancel={close}
 			open={outcome === "open"}
-			title={`上传简历 · ${selected.name}`}
+			title="上传简历"
 		>
 			<Form
 				className="min-h-0 flex-auto gap-0"
@@ -133,32 +134,6 @@ export function ResumeUpload({
 				}}
 			>
 				<ModalBody className="flex flex-col gap-5">
-					{options ? (
-						<fieldset className="min-w-0">
-							<legend className="mb-2 text-sm font-medium">所属人才池</legend>
-							<RadioGroup
-								aria-label="目标人才池"
-								disabled={uploading}
-								value={selected.id}
-								onChange={setPoolId}
-								className="flex flex-wrap gap-3"
-							>
-								{options.map((p) => (
-									<Radio aria-label={p.name} key={p.id} value={p.id}>
-										{p.name}
-									</Radio>
-								))}
-							</RadioGroup>
-						</fieldset>
-					) : (
-						<Text size="sm" type="secondary">
-							可见范围：
-							{selected.org_path
-								? orgLabel(selected.org_path)
-								: "所有已开通人才池的账号"}
-						</Text>
-					)}
-
 					<Form.Field
 						desc="支持多选或拖拽 PDF，每份不超过 20 MB、120 页"
 						label="PDF 简历"
@@ -181,6 +156,12 @@ export function ResumeUpload({
 							title="上传候选人简历"
 						/>
 					</Form.Field>
+
+					<VisibilityField
+						disabled={uploading}
+						draft={draft}
+						onChange={setDraft}
+					/>
 
 					{progress && (
 						<Block gap={8} padding={12} variant="filled">
@@ -235,7 +216,7 @@ export function ResumeUpload({
 						取消
 					</Button>
 					<Button
-						disabled={files.length === 0 || invalidTouch}
+						disabled={files.length === 0 || !range || invalidTouch}
 						htmlType="submit"
 						icon={UploadIcon}
 						loading={uploading}

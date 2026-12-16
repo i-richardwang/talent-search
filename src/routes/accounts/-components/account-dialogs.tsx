@@ -148,8 +148,8 @@ function AccessFields({
 }) {
 	return (
 		<Form.Field
-			label="人才池与跟进"
-			desc="管理员始终可维护权限范围内的人才池。"
+			label="外部人才库权限"
+			desc="可维护才能上传简历、登记联系和跟进候选人；管理员始终可维护。"
 		>
 			<div className="flex flex-col gap-2">
 				<div className="flex gap-2">

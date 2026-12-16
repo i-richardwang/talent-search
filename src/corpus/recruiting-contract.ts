@@ -8,11 +8,11 @@ import {
 	isExperienceType,
 } from "#/lib/experience";
 import { localDate } from "#/lib/format";
+import { type ProfileVisibility, profileRangeOf } from "#/lib/visibility";
 import { EDUCATION_LADDER, educationRank, type RawRow } from "./contract";
 
 const CANDIDATE_COLUMNS = [
 	"candidate_id",
-	"pool",
 	"name",
 	"recruitment",
 	"education_level",
@@ -88,7 +88,9 @@ type EducationSummary = {
 };
 export type RecruitingCandidate = EducationSummary & {
 	candidate_id: string;
-	pool: string;
+	/** 可选列，缺省为全公司可见；指定组织可见时 org_path 必填。 */
+	visibility: ProfileVisibility;
+	org_path: string | null;
 	name: string;
 	recruitment: string;
 	phone: string;
@@ -238,6 +240,20 @@ class BatchRow {
 			);
 		}
 	}
+	range() {
+		try {
+			const range = profileRangeOf(
+				this.text("visibility"),
+				this.text("org_path"),
+			);
+			return { visibility: range.visibility, org_path: range.orgPath };
+		} catch (error) {
+			return this.fail(
+				"visibility",
+				error instanceof Error ? error.message : "无效",
+			);
+		}
+	}
 	education(): EducationSummary {
 		const raw = this.text("education_level");
 		const education_level =
@@ -339,7 +355,7 @@ function candidateOf(
 	}
 	return {
 		candidate_id,
-		pool: row.required("pool"),
+		...row.range(),
 		name: row.required("name"),
 		recruitment: row.text("recruitment"),
 		...row.education(),

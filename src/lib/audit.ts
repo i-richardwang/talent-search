@@ -52,7 +52,7 @@ export const AUDIT_LABEL: Record<AuditAction, string> = {
 	"resume-download": "下载简历",
 	"talent-add": "导入候选人",
 	"talent-link": "关联候选人",
-	"talent-remove": "移出人才池",
+	"talent-remove": "删除外部资料",
 	"create-account": "新建账号",
 	"reset-password": "重置密码",
 	"grant-admin": "设为管理员",

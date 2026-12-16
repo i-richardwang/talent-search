@@ -23,30 +23,22 @@ export function stubsPlugin(): Plugin {
 				),
 			].map(([, name]) => name);
 			const fixture = id.endsWith("/list-functions.ts")
-				? {
-						file: "sourcing",
-						names: [
-							"loadChoices",
-							"loadLists",
-							"loadListOrganizations",
-							"saveList",
-						],
-					}
-				: id.endsWith("/talent-functions.ts")
-					? {
-							file: "contacts",
-							names: [
-								"draftTouch",
-								"recordTouch",
-								"reviseTouch",
-								"addMember",
-								"poolOptions",
-								"setPersonOwner",
-								"loadOwnerCandidates",
-								"loadPoolAssignees",
-							],
-						}
-					: null;
+				? { file: "sourcing", names: ["loadChoices", "loadLists", "saveList"] }
+				: id.endsWith("/src/server/functions.ts")
+					? { file: "sourcing", names: ["loadMyOrganizations"] }
+					: id.endsWith("/talent-functions.ts")
+						? {
+								file: "contacts",
+								names: [
+									"draftTouch",
+									"recordTouch",
+									"reviseTouch",
+									"setPersonOwner",
+									"loadOwnerCandidates",
+									"loadAssignees",
+								],
+							}
+						: null;
 			return names
 				.map((name) =>
 					name && fixture?.names.includes(name)

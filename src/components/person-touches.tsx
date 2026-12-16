@@ -10,9 +10,9 @@ import { confirmModal } from "#/components/ui/modal";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { type Touch, touchSchema } from "#/ingestion/touch";
+import type { TouchTakeover } from "#/lib/candidates";
 import { localDate } from "#/lib/format";
 import { protectedNotice, STATUS_FIELD } from "#/lib/person-status";
-import type { TouchTakeover } from "#/lib/talent-pool";
 import type { TouchEntry } from "#/server/person-touches";
 import {
 	draftTouch,

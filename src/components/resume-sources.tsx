@@ -1,15 +1,24 @@
 import { useRouter } from "@tanstack/react-router";
-import { DownloadIcon, ExternalLinkIcon, UploadIcon } from "lucide-react";
+import {
+	DownloadIcon,
+	ExternalLinkIcon,
+	TrashIcon,
+	UploadIcon,
+} from "lucide-react";
 import { useId, useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
 import { Empty } from "#/components/ui/empty";
+import { confirmModal } from "#/components/ui/modal";
 import { Tabs } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import { toast } from "#/components/ui/toast";
 import { dots } from "#/lib/format";
+import { type ProfileRange, profileRangeOf, rangeNote } from "#/lib/visibility";
 import type { ResumeSource } from "#/server/resume-files";
+import { deleteSource } from "#/server/talent-functions";
 import { ResumeUpload, submitResume } from "./resume-upload";
 import { Button } from "./ui/button";
 import { useViewerPermissions } from "./viewer-permissions";
@@ -18,36 +27,85 @@ function resumeUrl(id: string, download = false) {
 	return `/api/resumes/${encodeURIComponent(id)}${download ? "?download" : ""}`;
 }
 
+function sourceRange(s: ResumeSource): ProfileRange {
+	return profileRangeOf(s.visibility, s.org_path);
+}
+
 function ProfileResumeUpload({
-	items,
+	range,
 	afterClose,
 }: {
-	items: ResumeSource[];
+	range: ProfileRange;
 	afterClose: () => void;
 }) {
 	const router = useRouter();
-	const pools = items
-		.filter((s) => s.latest)
-		.map((s) => ({ id: s.pool_id, name: s.pool }));
-	if (!pools[0]) return null;
 	return (
 		<ResumeUpload
-			selected={pools[0]}
-			options={pools}
-			onUpload={submitResume}
-			refreshImports={() => router.invalidate()}
-			afterClose={(uploadedPool) => {
+			afterClose={(uploaded) => {
 				afterClose();
-				if (uploadedPool) void router.invalidate();
+				if (uploaded) void router.invalidate();
 			}}
+			onUpload={submitResume}
+			range={range}
+			refreshImports={() => router.invalidate()}
 		/>
 	);
 }
 
-export function ResumeSources({ items }: { items: ResumeSource[] }) {
+function removalNote(
+	s: ResumeSource,
+	items: readonly ResumeSource[],
+	external: boolean,
+) {
+	const sameRange = items.filter(
+		(i) => i.visibility === s.visibility && i.org_path === s.org_path,
+	);
+	const notes =
+		external && items.length === 1
+			? ["删除后，外部人才库里就看不到这个人了。"]
+			: s.latest && sameRange.length > 1
+				? ["删除后改用上一版的信息。"]
+				: s.latest
+					? ["这份资料带来的经历、学历和联系方式会一起去掉。"]
+					: [];
+	if (s.source_kind === "recruiting_batch")
+		notes.push("这次导入的面试记录也会一起删除。");
+	return [...notes, "删除后不能恢复。"].join("");
+}
+
+export function ResumeSources({
+	items,
+	external,
+}: {
+	items: ResumeSource[];
+	external: boolean;
+}) {
 	const { abilities } = useViewerPermissions();
+	const router = useRouter();
 	const [upload, setUpload] = useState(false);
-	const canUpload = abilities["pool:operate"] && items.some((s) => s.latest);
+	const newest = items[0];
+	const canUpload = abilities["pool:operate"] && newest !== undefined;
+
+	function remove(s: ResumeSource) {
+		const label = s.source_kind === "pdf_resume" ? "简历" : "导入档案";
+		confirmModal({
+			title: `删除这份${label}？`,
+			content: removalNote(s, items, external),
+			okText: "删除",
+			onOk: async () => {
+				try {
+					await deleteSource({ data: { source: s.id } });
+				} catch (error) {
+					toast.error(
+						error instanceof Error ? error.message : `没能删除这份${label}`,
+					);
+					throw error;
+				}
+				toast.success(`已删除这份${label}`);
+				void router.invalidate();
+			},
+		});
+	}
 	const uploadButton = canUpload && (
 		<Button icon={UploadIcon} onClick={() => setUpload(true)} size="small">
 			上传新版简历
@@ -61,28 +119,42 @@ export function ResumeSources({ items }: { items: ResumeSource[] }) {
 						<div className="flex justify-end">{uploadButton}</div>
 					)}
 					{items.map((s) => (
-						<Source key={s.id} s={s} versioned={items.length > 1} />
+						<Source
+							key={s.id}
+							onRemove={s.can_remove ? () => remove(s) : undefined}
+							s={s}
+							versioned={items.length > 1}
+						/>
 					))}
 				</>
 			) : (
 				<Empty
-					description="在人才池里导入这个人的简历后，原件会出现在这里。"
+					description="在外部人才库上传这个人的简历后，原件会出现在这里。"
 					title="还没有简历原件"
 				/>
 			)}
-			{upload && (
+			{upload && newest && (
 				<ProfileResumeUpload
-					items={items}
 					afterClose={() => setUpload(false)}
+					range={sourceRange(newest)}
 				/>
 			)}
 		</section>
 	);
 }
 
-function Source({ s, versioned }: { s: ResumeSource; versioned: boolean }) {
+function Source({
+	s,
+	versioned,
+	onRemove,
+}: {
+	s: ResumeSource;
+	versioned: boolean;
+	onRemove?: () => void;
+}) {
 	const id = useId();
 	const [periods, setPeriods] = useState(false);
+	const note = rangeNote(sourceRange(s));
 	return (
 		<Block gap={8} padding={12} variant="outlined">
 			<div className="flex items-start justify-between gap-2">
@@ -95,12 +167,27 @@ function Source({ s, versioned }: { s: ResumeSource; versioned: boolean }) {
 						{s.source_kind === "recruiting_batch" && (
 							<Tag size="small">批量导入</Tag>
 						)}
+						{note && <Tag size="small">{note}</Tag>}
 					</div>
 					<Text className="tabular-nums" size="xs" type="tertiary">
 						{s.day}
 					</Text>
 				</div>
-				{s.has_file && <FileActions id={s.id} />}
+				<div className="flex shrink-0 items-center gap-0.5">
+					{s.has_file && <FileActions id={s.id} />}
+					{onRemove && (
+						<ActionIcon
+							icon={TrashIcon}
+							onClick={onRemove}
+							size="small"
+							title={
+								s.source_kind === "pdf_resume"
+									? "删除该份简历"
+									: "删除该份导入档案"
+							}
+						/>
+					)}
+				</div>
 			</div>
 
 			{s.periods.length > 0 && (

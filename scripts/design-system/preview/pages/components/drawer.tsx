@@ -228,7 +228,7 @@ export function DrawerPage() {
 					"抽屉挂在打开它的组件里，用受控的 open，关闭走 onClose；滑出之后要做的事放 afterClose。",
 					"尺寸用 width，不覆盖面板的圆角、内边距和投影；要跟着视口收窄就写 min(…)。",
 					"标题旁的动作放 extra，排在关闭按钮左边。",
-					"从左边滑出的一栏（窄屏导航、人才池列表）用 AppNavDrawer，和导航栏同一块画布，见「应用外壳」。",
+					"从左边滑出的一栏（窄屏导航）用 AppNavDrawer，和导航栏同一块画布，见「应用外壳」。",
 				],
 				usage: `<Drawer\n  onClose={() => setOpen(false)}\n  open={open}\n  title="候选人 A"\n>\n  …\n</Drawer>`,
 			}}

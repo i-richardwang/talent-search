@@ -13,10 +13,7 @@ export function useCommit() {
 	const inFlight = useRef(false);
 	const [error, setError] = useState<string | null>(null);
 
-	const commit = async (
-		input: QueryInput,
-		opts: { from?: string; pool?: string } = {},
-	) => {
+	const commit = async (input: QueryInput, opts: { from?: string } = {}) => {
 		if (inFlight.current) return false;
 		inFlight.current = true;
 		setError(null);
@@ -27,7 +24,6 @@ export function useCommit() {
 			await navigate({
 				to: "/s/$turnId",
 				params: { turnId },
-				search: opts.pool ? { pool: [opts.pool] } : {},
 			});
 			void reload();
 			return true;

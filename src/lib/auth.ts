@@ -13,12 +13,11 @@ export function effectivePoolAccess(
 }
 export function poolAccessOf(value: unknown): PoolAccess {
 	if (value === "none" || value === "read" || value === "operate") return value;
-	throw new Error("无效的人才池权限");
+	throw new Error("无效的外部人才库权限");
 }
 export const ABILITIES = [
 	"pool:read",
 	"pool:operate",
-	"pool:manage",
 	"list:collaborate",
 	"export:run",
 	"term:review",
@@ -37,7 +36,6 @@ export function abilitiesOf(
 	return {
 		"pool:read": admin || access !== "none",
 		"pool:operate": admin || access === "operate",
-		"pool:manage": admin,
 		"list:collaborate": account !== null && (admin || access !== "read"),
 		"export:run": account !== null,
 		"term:review": admin,

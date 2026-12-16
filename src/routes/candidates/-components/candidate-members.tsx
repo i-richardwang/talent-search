@@ -1,13 +1,6 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import {
-	FolderInputIcon,
-	ListPlusIcon,
-	SearchXIcon,
-	UploadIcon,
-	UsersIcon,
-} from "lucide-react";
+import { ListPlusIcon, SearchXIcon, UploadIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
-import { AddToPool } from "#/components/add-to-pool";
 import { BulkAssign } from "#/components/person-owner";
 import {
 	ActionsCell,
@@ -47,54 +40,54 @@ import { useViewerPermissions } from "#/components/viewer-permissions";
 import { roleLine, STATUS_FIELD } from "#/lib/person-status";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
-import { poolSearch } from "#/routes/-lib/pool-search";
-import type { PoolView } from "../-lib/pool-view";
-import type { PoolActions, PoolBoardData } from "./pool-board";
+import {
+	type CandidateSearch,
+	candidateSearch,
+} from "#/routes/-lib/candidate-search";
+import type { CandidateActions, CandidateBoardData } from "./candidate-board";
 
-type Members = Extract<PoolBoardData["list"], { tab: "members" }>;
+type Members = Extract<CandidateBoardData["list"], { tab: "members" }>;
 
-export function PoolMembers({
+export function CandidateMembers({
 	board,
 	members,
-	view,
+	search,
 	actions,
 	pending,
 	today,
 	onUpload,
 }: {
-	board: PoolBoardData;
+	board: CandidateBoardData;
 	members: Members;
-	view: PoolView;
-	actions: PoolActions;
+	search: CandidateSearch;
+	actions: CandidateActions;
 	pending: boolean;
 	today: string;
 	onUpload?: () => void;
 }) {
 	const { abilities } = useViewerPermissions();
 	const router = useRouter();
-	const navigate = useNavigate({ from: "/pools" });
+	const navigate = useNavigate({ from: "/candidates" });
 	const { rows, page } = members.table;
-	const [needle, setNeedle] = useSearchDraft(view.q, view.pool?.id ?? "");
+	const [needle, setNeedle] = useSearchDraft(board.q, "members");
 	const [contact, setContact] = useState<RosterPerson | null>(null);
 	const selection = useRowSelection(
-		JSON.stringify(view),
+		JSON.stringify(search),
 		rows.map((m) => m.personId),
 	);
 	const picked = rows.filter((m) => selection.picked.includes(m.personId));
-	const external = picked
-		.filter((m) => m.talentType === "外部候选人")
-		.map((m) => m.personId);
-	const filtered = Boolean(view.q || view.owner || view.intent || view.follow);
+	const filtered = Boolean(
+		board.q || search.owner || search.intent || search.follow,
+	);
 
 	const searchAt = (at: number, q = board.q) =>
-		poolSearch({
-			follow: view.follow,
-			intent: view.intent,
-			owner: view.owner,
+		candidateSearch({
+			follow: search.follow,
+			intent: search.intent,
+			owner: search.owner,
 			page: at,
-			poolId: board.selected ?? undefined,
 			q,
-			sort: view.sort,
+			sort: search.sort,
 		});
 	const filter = (next: Record<string, unknown>) =>
 		void navigate({ search: { ...searchAt(1), ...next } });
@@ -104,19 +97,19 @@ export function PoolMembers({
 			<OwnerFilter
 				onChange={(owner) => filter({ owner })}
 				owners={board.owners}
-				value={view.owner}
+				value={search.owner}
 			/>
 			<FilterSelect
 				label={STATUS_FIELD.intent}
 				onChange={(intent) => filter({ intent: intent || undefined })}
 				options={INTENT_FILTER_OPTIONS}
-				value={view.intent ?? ""}
+				value={search.intent ?? ""}
 			/>
 			<FilterSelect
 				label={STATUS_FIELD.nextFollowUp}
 				onChange={(follow) => filter({ follow: follow || undefined })}
 				options={FOLLOW_FILTER_OPTIONS}
-				value={view.follow ?? ""}
+				value={search.follow ?? ""}
 			/>
 			<div className="ms-auto flex items-center gap-1.5">
 				<SearchBar
@@ -132,7 +125,7 @@ export function PoolMembers({
 					label="排序"
 					onChange={(sort) => filter({ sort })}
 					options={FOLLOW_SORT_OPTIONS}
-					value={view.sort ?? "follow"}
+					value={search.sort ?? "follow"}
 				/>
 			</div>
 		</div>
@@ -149,15 +142,10 @@ export function PoolMembers({
 								<Button
 									disabled={pending}
 									render={
-										<Link
-											search={poolSearch({
-												poolId: board.selected ?? undefined,
-											})}
-											to="/pools"
-										/>
+										<Link search={candidateSearch({})} to="/candidates" />
 									}
 								>
-									{view.q ? "清除搜索" : "清除筛选"}
+									{board.q ? "清除搜索" : "清除筛选"}
 								</Button>
 							}
 							description="换个词，或者放宽筛选再看看。"
@@ -181,12 +169,12 @@ export function PoolMembers({
 							}
 							description={
 								onUpload
-									? "把 PDF 简历拖进这一页，或点「上传简历」。读好后入池，拿不准是谁的会请你确认。"
+									? "把 PDF 简历拖进这一页，或点「上传简历」。读好后自动入库，拿不准是谁的会请你确认。"
 									: "有维护权限的同事上传简历后，候选人会出现在这里。"
 							}
 							icon={UsersIcon}
 							size="large"
-							title="池里还没有候选人"
+							title="外部人才库里还没有候选人"
 						/>
 					)}
 				</ListSurface>
@@ -202,12 +190,16 @@ export function PoolMembers({
 			{filters}
 			<ListSurface busy={pending}>
 				<Table
-					aria-label="池里的候选人"
+					aria-label="外部候选人"
 					footer={
 						members.table.pages > 1 && (
 							<TablePager
 								linkTo={(at, state) => (
-									<TablePageLink {...state} search={searchAt(at)} to="/pools" />
+									<TablePageLink
+										{...state}
+										search={searchAt(at)}
+										to="/candidates"
+									/>
 								)}
 								pending={pending}
 								table={members.table}
@@ -240,7 +232,7 @@ export function PoolMembers({
 								params: { personId: m.personId },
 								resetScroll: false,
 								search: searchAt(page),
-								to: "/pools/$personId",
+								to: "/candidates/$personId",
 							} as const;
 							const checked = selection.picked.includes(m.personId);
 							return (
@@ -304,32 +296,9 @@ export function PoolMembers({
 					{abilities["pool:operate"] && (
 						<BulkAssign
 							assign={actions.assignOwners}
-							loadAssignees={() => actions.loadAssignees(board.selected)}
+							loadAssignees={actions.loadAssignees}
 							onAssigned={() => selection.select([])}
 							people={picked}
-						/>
-					)}
-					{abilities["pool:operate"] && (
-						<AddToPool
-							internal={picked.length - external.length}
-							memberships={view.pool ? [view.pool.name] : []}
-							people={external}
-							trigger={(open, opening) => (
-								<ToolbarButton
-									onClick={open}
-									render={
-										<Button
-											disabled={!external.length}
-											icon={FolderInputIcon}
-											loading={opening}
-											size="small"
-											type="text"
-										/>
-									}
-								>
-									加入人才池
-								</ToolbarButton>
-							)}
 						/>
 					)}
 				</Toolbar>
