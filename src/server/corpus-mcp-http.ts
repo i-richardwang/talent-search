@@ -1,8 +1,8 @@
 import "@tanstack/react-start/server-only";
-import { hostHeaderValidationResponse } from "@modelcontextprotocol/server";
 import { createCorpusMcp } from "./corpus-mcp";
 import { rejectDerive } from "./derive-api";
 import { scheduleAfterResults } from "./jobs";
+import { challenge, rejectForeignOrigin } from "./mcp-guard";
 import { rejectReview } from "./review";
 
 const derive = createCorpusMcp("derive", {
@@ -21,20 +21,8 @@ export async function handleCorpusMcp(
 	const denied =
 		scope === "derive" ? rejectDerive(request) : rejectReview(request);
 	if (denied?.status === 404) return denied;
-	const base = process.env.BETTER_AUTH_URL;
-	if (!base) throw new Error("BETTER_AUTH_URL 未配置");
-	const origin = new URL(base);
-	const badHost = hostHeaderValidationResponse(request, [origin.hostname]);
-	if (badHost) return badHost;
-	const from = request.headers.get("origin");
-	if (from !== null && from !== origin.origin)
-		return new Response(null, { status: 403 });
-	if (denied) {
-		denied.headers.set(
-			"WWW-Authenticate",
-			`Bearer realm="talent-search-${scope}"`,
-		);
-		return denied;
-	}
+	const foreign = rejectForeignOrigin(request);
+	if (foreign) return foreign;
+	if (denied) return challenge(denied, `talent-search-${scope}`);
 	return (scope === "derive" ? derive : review).fetch(request);
 }

@@ -59,6 +59,7 @@ const ROOT: Record<HomeState, Partial<RootData>> = {
 			admin: false,
 			abilities: abilitiesOf({ role: "user", poolAccess: "none" }),
 			touchAssist: false,
+			copilot: false,
 			orgs: ["示例科技>出行事业部"],
 		},
 	},

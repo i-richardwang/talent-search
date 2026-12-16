@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import readExcelFile from "read-excel-file/node";
 import { roleLine } from "#/lib/person-status";
 import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
-import { account, ORG, seed, setup } from "./fixture";
+import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
 after(stop);
@@ -32,67 +32,6 @@ const { candidateBoard, candidateTodos } = await import("#/server/candidates");
 const TECH_ORG = `${ORG}>研发部`;
 const SALES_ORG = `${ORG}>销售部`;
 const TECH_RANGE: ProfileRange = { visibility: "org", orgPath: TECH_ORG };
-
-async function addExternalCandidate({
-	personId,
-	name,
-	range,
-	addedBy,
-	recruitment = "",
-	company = "合成外企",
-	title = "资深研发工程师",
-}: {
-	personId: string;
-	name: string;
-	range: ProfileRange;
-	addedBy: string;
-	recruitment?: string;
-	company?: string;
-	title?: string;
-}) {
-	await pool.query(
-		"insert into person(person_id,name) values($1,$2) on conflict(person_id) do nothing",
-		[personId, name],
-	);
-	const {
-		rows: [profile],
-	} = await pool.query<{ id: string }>(
-		`insert into profile_source(person_id,source_kind,visibility,org_path,created_by,recruitment,parsed)
-		 values($1,'recruiting_batch',$2,$3,$4,$5,$6) returning id`,
-		[
-			personId,
-			range.visibility,
-			range.orgPath,
-			addedBy,
-			recruitment,
-			JSON.stringify({
-				name,
-				education: "本科",
-				school: "合成大学",
-				major: "计算机",
-				graduationYear: "2020",
-				schoolTier: "",
-				overseas: false,
-				recruitment,
-				contacts: { phone: "", email: "", wechat: "" },
-				experiences: [],
-			}),
-		],
-	);
-	const {
-		rows: [exp],
-	} = await pool.query<{ id: number }>(
-		`insert into experience(person_id,kind,start_date,end_date,company,title,description,months)
-		 values($1,'external','2022-01-01','2024-12-31',$2,$3,'核心系统研发',36) returning id`,
-		[personId, company, title],
-	);
-	if (profile && exp) {
-		await pool.query(
-			"insert into profile_experience(profile_id,person_id,experience_id) values($1,$2,$3)",
-			[profile.id, personId, exp.id],
-		);
-	}
-}
 
 test("团队协作工作台：负责人防撞单、组织共享清单与数据覆盖", async () => {
 	const admin = await account("collab-admin", [ORG]);
@@ -272,7 +211,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			people: ids,
 			toUserId: opB,
 		}),
-		{ updated: 1, skipped: 1 },
+		{ updated: 1, skipped: 1, changedIds: ["EXT-PUB-1"] },
 	);
 	assert.deepEqual(
 		await changePersonOwner(opB, {
@@ -280,7 +219,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			people: ids,
 			toUserId: null,
 		}),
-		{ updated: 1, skipped: 1 },
+		{ updated: 1, skipped: 1, changedIds: ["EXT-PUB-1"] },
 	);
 	await changePersonOwner(opB, {
 		action: "claim",
@@ -384,7 +323,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			people: ids,
 			toUserId: salesOp,
 		}),
-		{ updated: 1, skipped: 1 },
+		{ updated: 1, skipped: 1, changedIds: ["EXT-PUB-1"] },
 	);
 	await assert.rejects(
 		changePersonOwner(opA, {
@@ -408,13 +347,17 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			people: ["EXT-PUB-1"],
 			toUserId: null,
 		}),
-		{ updated: 1, skipped: 0 },
+		{ updated: 1, skipped: 0, changedIds: ["EXT-PUB-1"] },
 	);
 	const takenByAdmin = await changePersonOwner(admin, {
 		action: "claim",
 		personId: "EXT-TECH-1",
 	});
-	assert.deepEqual(takenByAdmin, { updated: 1, skipped: 0 });
+	assert.deepEqual(takenByAdmin, {
+		updated: 1,
+		skipped: 0,
+		changedIds: ["EXT-TECH-1"],
+	});
 	assert.equal(
 		(await personDetail({ account: admin }, techPerson))?.owner.id,
 		admin,

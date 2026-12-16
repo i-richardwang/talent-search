@@ -16,12 +16,15 @@ import { orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 import type { PersonRole } from "#/lib/person-status";
 import {
+	DEFAULT_STAGE,
 	type ListMutation,
 	type ListStatus,
 	type ListVisibility,
 	listMutation,
+	type MemberEntry,
 	type MemberFilter,
 	type MemberStage,
+	validateListRange,
 } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
 import { matchPerson } from "#/search/execute";
@@ -42,48 +45,105 @@ async function resolveVisibility(
 	user: string,
 	inputVisibility: ListVisibility | undefined,
 	inputOrgPath: string | null | undefined,
-	current?: { visibility: ListVisibility; org_path: string | null },
+	current?: { visibility: ListVisibility; orgPath: string | null },
 ): Promise<{ visibility: ListVisibility; orgPath: string | null }> {
-	if (current && inputVisibility === undefined && inputOrgPath === undefined)
-		return { visibility: current.visibility, orgPath: current.org_path };
-	const visibility = inputVisibility ?? "private";
-	if (visibility === "private") {
-		if (inputOrgPath?.trim()) throw new Error("私有清单不能指定共享组织");
-		return { visibility: "private", orgPath: null };
-	}
-	const org = inputOrgPath ? orgPathOf(inputOrgPath) : "";
-	if (!org) throw new Error("请选择共享组织");
-	const allowed = await c.query(
-		`select 1 from account_scope s where s.user_id=$2 and ${orgContains("s.org_path", "$1")} limit 1`,
-		[org, user],
+	const org =
+		inputVisibility === "org" && inputOrgPath ? orgPathOf(inputOrgPath) : "";
+	const allowed = org
+		? Boolean(
+				(
+					await c.query(
+						`select 1 from account_scope s where s.user_id=$2 and ${orgContains("s.org_path", "$1")} limit 1`,
+						[org, user],
+					)
+				).rowCount,
+			)
+		: false;
+	const checked = validateListRange(
+		inputVisibility,
+		inputOrgPath,
+		() => allowed,
+		current,
 	);
-	if (!allowed.rowCount) throw new Error("请选择权限范围内的组织");
-	return { visibility: "org", orgPath: org };
+	if (!checked.ok) throw new Error(checked.error);
+	return { visibility: checked.visibility, orgPath: checked.orgPath };
 }
+
+/** 阶段或备注不是默认值时才记录修改人，与逐项修改阶段、备注的口径一致。 */
+const editedBy = (stage: string, note: string) =>
+	`case when coalesce(${stage},$5)<>$5 or coalesce(${note},'')<>'' then $6 end`;
 
 async function addVisible(
 	c: PoolClient,
 	user: string,
 	list: string,
-	people: string[],
+	entries: readonly MemberEntry[],
 ) {
-	const ids = [...new Set(people)];
+	const byPerson = new Map(entries.map((entry) => [entry.personId, entry]));
+	const ids = [...byPerson.keys()];
 	const visible = await asReader(c, user, () =>
 		c.query<{ person_id: string }>(
 			"select person_id from person_card where person_id=any($1)",
 			[ids],
 		),
 	);
-	const { rowCount } = await c.query(
-		"insert into sourcing_list_member(list_id,person_id) select $1,unnest($2::text[]) on conflict do nothing",
-		[list, visible.rows.map((p) => p.person_id)],
+	const rows = visible.rows.flatMap((p) => byPerson.get(p.person_id) ?? []);
+	const inserted = await c.query<{ person_id: string }>(
+		`insert into sourcing_list_member(list_id,person_id,stage,note,updated_by)
+		 select $1,m.person_id,coalesce(m.stage,$5),coalesce(m.note,''),${editedBy("m.stage", "m.note")}
+		 from unnest($2::text[],$3::text[],$4::text[]) m(person_id,stage,note)
+		 on conflict do nothing
+		 returning person_id`,
+		[
+			list,
+			rows.map((m) => m.personId),
+			rows.map((m) => m.stage ?? null),
+			rows.map((m) => m.note ?? null),
+			DEFAULT_STAGE,
+			user,
+		],
 	);
-	const added = rowCount ?? 0;
+	const addedIds = inserted.rows.map((r) => r.person_id);
+	const added = addedIds.length;
 	return {
 		added,
 		existing: visible.rows.length - added,
 		skipped: ids.length - visible.rows.length,
+		addedIds,
 	};
+}
+
+/** 不在清单则按给定阶段、备注加入；已在清单则只改给出的项。 */
+async function upsertMember(
+	c: PoolClient,
+	user: string,
+	list: string,
+	member: MemberEntry,
+) {
+	const visible = await asReader(c, user, () =>
+		c.query("select 1 from person_card where person_id=$1", [member.personId]),
+	);
+	if (!visible.rowCount) throw new Error("找不到这位人员");
+	const {
+		rows: [row],
+	} = await c.query<{ inserted: boolean }>(
+		`insert into sourcing_list_member as m(list_id,person_id,stage,note,updated_by)
+		 values($1,$2,coalesce($3,$5),coalesce($4,''),${editedBy("$3", "$4")})
+		 on conflict(list_id,person_id) do update set stage=coalesce($3,m.stage),note=coalesce($4,m.note),
+		 updated_by=case when $3::text is not null or $4::text is not null then $6 else m.updated_by end
+		 returning (xmax = 0) as inserted`,
+		[
+			list,
+			member.personId,
+			member.stage ?? null,
+			member.note ?? null,
+			DEFAULT_STAGE,
+			user,
+		],
+	);
+	return row?.inserted
+		? { added: 1, existing: 0, skipped: 0, addedIds: [member.personId] }
+		: { added: 0, existing: 1, skipped: 0, addedIds: [] as string[] };
 }
 
 export async function changeList(user: string, input: ListMutation) {
@@ -103,7 +163,13 @@ export async function changeList(user: string, input: ListMutation) {
 
 		const list = data.action === "create" ? randomUUID() : data.list;
 		let lockedMeta:
-			| { visibility: ListVisibility; org_path: string | null }
+			| {
+					name: string;
+					brief: string;
+					root: string | null;
+					visibility: ListVisibility;
+					orgPath: string | null;
+			  }
 			| undefined;
 
 		if (
@@ -113,7 +179,8 @@ export async function changeList(user: string, input: ListMutation) {
 			data.action === "delete"
 		) {
 			const locked = await c.query<NonNullable<typeof lockedMeta>>(
-				"select visibility, org_path from sourcing_list where id=$1 and owner_id=$2 for update",
+				`select name, brief, search_root_id as root, visibility, org_path as "orgPath"
+				 from sourcing_list where id=$1 and owner_id=$2 for update`,
 				[list, user],
 			);
 			if (!locked.rows.length) throw new Error("找不到这份清单");
@@ -144,7 +211,12 @@ export async function changeList(user: string, input: ListMutation) {
 			if (!root.rowCount) throw new Error("找不到这次搜索");
 		}
 
-		let counts = { added: 0, existing: 0, skipped: 0 };
+		let counts = {
+			added: 0,
+			existing: 0,
+			skipped: 0,
+			addedIds: [] as string[],
+		};
 		switch (data.action) {
 			case "create": {
 				const scope = await resolveVisibility(
@@ -165,8 +237,11 @@ export async function changeList(user: string, input: ListMutation) {
 						data.root,
 					],
 				);
-				if (data.people.length)
-					counts = await addVisible(c, user, list, data.people);
+				const entries = [
+					...data.people.map((personId) => ({ personId })),
+					...(data.members ?? []),
+				];
+				if (entries.length) counts = await addVisible(c, user, list, entries);
 				break;
 			}
 			case "edit": {
@@ -181,9 +256,9 @@ export async function changeList(user: string, input: ListMutation) {
 					"update sourcing_list set name=$2,brief=$3,search_root_id=$4,visibility=$5,org_path=$6 where id=$1",
 					[
 						list,
-						data.name,
-						data.brief,
-						data.root,
+						data.name ?? lockedMeta?.name,
+						data.brief ?? lockedMeta?.brief,
+						data.root !== undefined ? data.root : (lockedMeta?.root ?? null),
 						scope.visibility,
 						scope.orgPath,
 					],
@@ -206,7 +281,19 @@ export async function changeList(user: string, input: ListMutation) {
 				await c.query("delete from sourcing_list where id=$1", [list]);
 				break;
 			case "add":
-				counts = await addVisible(c, user, list, data.people);
+				counts = await addVisible(
+					c,
+					user,
+					list,
+					data.people.map((personId) => ({ personId })),
+				);
+				break;
+			case "upsert-member":
+				counts = await upsertMember(c, user, list, {
+					personId: data.person,
+					stage: data.stage,
+					note: data.note,
+				});
 				break;
 			case "stage":
 			case "note":

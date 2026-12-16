@@ -5,6 +5,7 @@ import type { Member, Question } from "#/corpus/judgment";
 import { phrasesOf } from "#/corpus/route-texts";
 import { accountScope, authUser, EMBED_DIM } from "#/db/schema";
 import type { Engagement } from "#/lib/engagement";
+import type { ProfileRange } from "#/lib/visibility";
 import { compileConditions } from "#/search/compile";
 import type { QueryCondition } from "#/search/query";
 import { parseQuery } from "#/search/query-syntax";
@@ -232,6 +233,24 @@ export function answerCorpusStep(step: CorpusStep) {
 	};
 }
 
+export type CopilotTurn = {
+	tools: string[];
+	system: string;
+	users: string[];
+	assistants: string[];
+	replies: unknown[];
+};
+type CopilotStep = (turn: CopilotTurn) => string | [string, unknown][];
+let copilotStep: CopilotStep | undefined;
+
+/** 站内整理助手的假对话：按已收到的回执逐步给出调用或最终回复。 */
+export function answerCopilotStep(step: CopilotStep) {
+	copilotStep = step;
+	return () => {
+		copilotStep = undefined;
+	};
+}
+
 type ScoreAnswer = (segments: Batch["segments"]) => unknown;
 let scoreAnswer: ScoreAnswer | null = null;
 export async function answeringScores<T>(
@@ -412,6 +431,29 @@ function startModelServer() {
 					resumeTrace.tools.push(next);
 					if (imageParts.length) resumeTrace.images = imageParts;
 					return calls([[next, input]]);
+				}
+				if (
+					request.tools?.some((t) => t.function.name === "propose_operations")
+				) {
+					if (!copilotStep) {
+						res.writeHead(400).end("假整理助手没有设置回答");
+						return;
+					}
+					const step = copilotStep({
+						tools: request.tools.map((t) => t.function.name),
+						system: messages.find((m) => m.role === "system")?.content ?? "",
+						users,
+						assistants: messages
+							.filter((m) => m.role === "assistant" && m.content)
+							.map((m) => m.content ?? ""),
+						replies: messages
+							.filter((m) => m.role === "tool")
+							.map((m) => JSON.parse(m.content ?? "null")),
+					});
+					if (typeof step === "string")
+						reply({ role: "assistant", content: step }, "stop");
+					else calls(step);
+					return;
 				}
 				const deriveAgent = request.tools?.some(
 					(t) => t.function.name === "derive_list",
@@ -645,6 +687,14 @@ export async function setup({ corpusWriter = false } = {}) {
 	delete process.env.TOUCH_API_KEY;
 	delete process.env.TOUCH_ENABLE_THINKING;
 	delete process.env.TOUCH_TIMEOUT_MS;
+	for (const key of [
+		"BASE_URL",
+		"MODEL",
+		"API_KEY",
+		"ENABLE_THINKING",
+		"TIMEOUT_MS",
+	])
+		delete process.env[`COPILOT_${key}`];
 	process.env.RESUME_BASE_URL = modelServer.url;
 	process.env.RESUME_MODEL = "fake-resume";
 	delete process.env.RESUME_API_KEY;
@@ -933,6 +983,69 @@ async function insertSeed(rows: Seed[]) {
 			engagement: l.engagement,
 		})),
 	);
+}
+
+/** 写入一位外部候选人：一份招聘批次资料和一段外部经历。 */
+export async function addExternalCandidate({
+	personId,
+	name,
+	range,
+	addedBy,
+	recruitment = "",
+	company = "合成外企",
+	title = "资深研发工程师",
+}: {
+	personId: string;
+	name: string;
+	range: ProfileRange;
+	addedBy: string;
+	recruitment?: string;
+	company?: string;
+	title?: string;
+}) {
+	const { pool } = await import("#/db");
+	await pool.query(
+		"insert into person(person_id,name) values($1,$2) on conflict(person_id) do nothing",
+		[personId, name],
+	);
+	const {
+		rows: [profile],
+	} = await pool.query<{ id: string }>(
+		`insert into profile_source(person_id,source_kind,visibility,org_path,created_by,recruitment,parsed)
+		 values($1,'recruiting_batch',$2,$3,$4,$5,$6) returning id`,
+		[
+			personId,
+			range.visibility,
+			range.orgPath,
+			addedBy,
+			recruitment,
+			JSON.stringify({
+				name,
+				education: "本科",
+				school: "合成大学",
+				major: "计算机",
+				graduationYear: "2020",
+				schoolTier: "",
+				overseas: false,
+				recruitment,
+				contacts: { phone: "", email: "", wechat: "" },
+				experiences: [],
+			}),
+		],
+	);
+	const {
+		rows: [exp],
+	} = await pool.query<{ id: number }>(
+		`insert into experience(person_id,kind,start_date,end_date,company,title,description,months)
+		 values($1,'external','2022-01-01','2024-12-31',$2,$3,'核心系统研发',36) returning id`,
+		[personId, company, title],
+	);
+	if (profile && exp) {
+		await pool.query(
+			"insert into profile_experience(profile_id,person_id,experience_id) values($1,$2,$3)",
+			[profile.id, personId, exp.id],
+		);
+	}
 }
 
 export async function openSearch(): Promise<string> {

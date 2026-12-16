@@ -35,6 +35,20 @@ export async function recordPeople(
 	);
 }
 
+/** 一批运营写入合记一条：涉及人员去重，没有涉及人员时只记摘要。 */
+export async function recordWorkspaceOp(
+	client: Pick<PoolClient, "query">,
+	userId: string,
+	text: string,
+	personIds: readonly string[],
+) {
+	const people = [...new Set(personIds)];
+	await client.query(
+		"insert into audit_event(action,user_id,text,person_ids) values('workspace-op',$1,$2,$3)",
+		[userId, text, people.length ? people : null],
+	);
+}
+
 export async function recordAccount(
 	store: Store,
 	userId: string,

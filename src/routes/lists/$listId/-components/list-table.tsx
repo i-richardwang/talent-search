@@ -23,6 +23,7 @@ import {
 } from "#/components/ui/table";
 import { Toolbar } from "#/components/ui/toolbar";
 import { useViewerPermissions } from "#/components/viewer-permissions";
+import { usePublishSelection } from "#/components/workspace-context";
 import { roleLine, STATUS_FIELD } from "#/lib/person-status";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import { loadAssignees, setPersonOwner } from "#/server/talent-functions";
@@ -52,6 +53,7 @@ export function ListTable({
 	const picked = table.rows.filter((m) =>
 		selection.picked.includes(m.personId),
 	);
+	usePublishSelection(picked);
 	const detail = (personId: string) =>
 		({
 			params: { listId: list.id, personId },

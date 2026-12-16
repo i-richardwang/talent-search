@@ -360,6 +360,7 @@ describe("ListWorkspace 协作者看到的清单", () => {
 							"export:run": false,
 						},
 						touchAssist: false,
+						copilot: false,
 						orgs: ["示例科技"],
 					},
 				}}

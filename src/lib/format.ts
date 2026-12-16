@@ -10,6 +10,20 @@ export function localDate(now: Date) {
 	].join("-");
 }
 
+/** 算出自然周与下月中旬的基准日期（一周从周一开始），供联系纪要与整理助手共用。 */
+export function calendarAnchors(today: string) {
+	const base = new Date(`${today}T00:00:00Z`);
+	const nextMonday = new Date(base);
+	nextMonday.setUTCDate(base.getUTCDate() + 7 - ((base.getUTCDay() + 6) % 7));
+	const nextMonthMiddle = new Date(base);
+	nextMonthMiddle.setUTCDate(15);
+	nextMonthMiddle.setUTCMonth(base.getUTCMonth() + 1);
+	return {
+		nextMonday: nextMonday.toISOString().slice(0, 10),
+		nextMonthMiddle: nextMonthMiddle.toISOString().slice(0, 10),
+	};
+}
+
 export function period(start: string, end: string | null) {
 	return `${start.slice(0, 7)} – ${end ? end.slice(0, 7) : "至今"}`;
 }

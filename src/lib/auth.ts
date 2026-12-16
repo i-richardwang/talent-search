@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export const POOL_ACCESS = ["none", "read", "operate"] as const;
 export type PoolAccess = (typeof POOL_ACCESS)[number];
 export const POOL_ACCESS_LABEL: Record<PoolAccess, string> = {
@@ -73,4 +75,44 @@ export function loginDestination(value: unknown): string {
 	} catch {
 		return "/";
 	}
+}
+
+export const TOKEN_SCOPES = ["read", "operate"] as const;
+export type TokenScope = (typeof TOKEN_SCOPES)[number];
+export const TOKEN_SCOPE_LABEL: Record<TokenScope, string> = {
+	read: "仅查看",
+	operate: "查看与维护",
+};
+export const TOKEN_NAME_MAX = 60;
+export const TOKEN_ACTIVE_MAX = 10;
+export const TOKEN_LIFETIMES = [30, 90, 365] as const;
+export type TokenLifetime = (typeof TOKEN_LIFETIMES)[number];
+
+export const tokenRequest = z.object({
+	name: z.string().trim().min(1).max(TOKEN_NAME_MAX),
+	scope: z.enum(TOKEN_SCOPES),
+	expiresInDays: z.literal(TOKEN_LIFETIMES).nullable(),
+});
+export type TokenRequest = z.infer<typeof tokenRequest>;
+
+/**
+ * 外部令牌能力上限：管理页能力一律不授予，只读令牌另去掉共享清单协作。
+ * 只读令牌保留 pool:operate 仅为查看「我的跟进」队列，写入统一由 Actor.canWrite 把关。
+ */
+const TOKEN_CEILING: Record<TokenScope, readonly Ability[]> = {
+	read: ["pool:read", "pool:operate"],
+	operate: ["pool:read", "pool:operate", "list:collaborate"],
+};
+
+export function tokenAbilitiesOf(
+	account: Abilities,
+	scope: TokenScope,
+): Abilities {
+	const ceiling = new Set(TOKEN_CEILING[scope]);
+	return Object.fromEntries(
+		ABILITIES.map((ability) => [
+			ability,
+			account[ability] && ceiling.has(ability),
+		]),
+	) as Abilities;
 }

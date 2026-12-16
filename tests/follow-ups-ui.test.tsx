@@ -156,6 +156,7 @@ describe("我的跟进", () => {
 			username: "u",
 			admin: false,
 			touchAssist: false,
+			copilot: false,
 			orgs: ["示例科技"],
 		};
 		const operate = visibleText(

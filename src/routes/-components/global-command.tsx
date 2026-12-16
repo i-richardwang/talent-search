@@ -5,6 +5,7 @@ import {
 	CalendarClockIcon,
 	ListIcon,
 	ShieldCheckIcon,
+	SparklesIcon,
 	SquarePenIcon,
 	TableIcon,
 	TagsIcon,
@@ -19,6 +20,7 @@ import {
 } from "#/components/ui/command-menu";
 import { matchesHotkey } from "#/components/ui/hotkey";
 import { toast } from "#/components/ui/toast";
+import { useWorkspaceContext } from "#/components/workspace-context";
 import { roleLine } from "#/lib/person-status";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { quickLookup } from "#/server/functions";
@@ -38,6 +40,7 @@ export function GlobalCommandMenu({
 	const { user, understanding } = useLoaderData({ from: "__root__" });
 	const navigate = useNavigate();
 	const { commit } = useCommit();
+	const workspace = useWorkspaceContext();
 	const [query, setQuery] = useState("");
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -176,6 +179,20 @@ export function GlobalCommandMenu({
 			icon: SquarePenIcon,
 			onSelect: () => void navigate({ to: "/" }),
 		},
+		...(user.copilot && workspace
+			? [
+					{
+						id: "action:copilot",
+						title: "打开整理助手",
+						keywords: "copilot assistant 整理 助手 登记 清单 跟进",
+						icon: SparklesIcon,
+						onSelect: () => {
+							handleOpenChange(false);
+							workspace.setCopilotOpen(true);
+						},
+					},
+				]
+			: []),
 		...(user.abilities["pool:operate"]
 			? [
 					{

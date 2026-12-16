@@ -1,4 +1,4 @@
-import { KeyRoundIcon, LogOutIcon } from "lucide-react";
+import { KeyRoundIcon, LogOutIcon, PlugIcon } from "lucide-react";
 import { useState } from "react";
 import { AppNavIdentity } from "#/components/ui/app-layout";
 import { Avatar } from "#/components/ui/avatar";
@@ -17,6 +17,7 @@ import { orgName } from "#/lib/org";
 import { changePassword } from "#/server/auth-functions";
 import { authClient } from "../-lib/auth-client";
 import { PasswordDialog } from "./password-dialog";
+import { TokenDialog } from "./token-dialog";
 
 export function AccountMenu({
 	user,
@@ -24,6 +25,7 @@ export function AccountMenu({
 	user: { name: string; username: string; admin: boolean; orgs: string[] };
 }) {
 	const [changing, setChanging] = useState(false);
+	const [tokens, setTokens] = useState(false);
 	const signOut = async () => {
 		try {
 			const { error } = await authClient.signOut();
@@ -72,6 +74,12 @@ export function AccountMenu({
 									label: "修改密码",
 									onClick: () => setChanging(true),
 								},
+								{
+									icon: PlugIcon,
+									key: "tokens",
+									label: "访问令牌",
+									onClick: () => setTokens(true),
+								},
 								{ type: "divider" },
 								{
 									icon: LogOutIcon,
@@ -91,6 +99,7 @@ export function AccountMenu({
 				onClose={() => setChanging(false)}
 				open={changing}
 			/>
+			<TokenDialog onClose={() => setTokens(false)} open={tokens} />
 		</>
 	);
 }

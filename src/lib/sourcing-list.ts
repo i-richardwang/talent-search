@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { followFilter, intentFilter } from "#/lib/candidates";
 import { EXPORT_MAX } from "#/lib/export";
+import { orgPathOf } from "#/lib/org";
 
 export const LIST_STATUSES = ["active", "archived"] as const;
 export type ListStatus = (typeof LIST_STATUSES)[number];
@@ -17,55 +18,120 @@ export const MEMBER_STAGES = [
 	"暂不考虑",
 ] as const;
 export type MemberStage = (typeof MEMBER_STAGES)[number];
+export const DEFAULT_STAGE: MemberStage = MEMBER_STAGES[0];
+export const MEMBER_NOTE_MAX = 500;
 export const LIST_SORT = z.enum(["added", "follow", "recent"]);
 export type ListSort = z.infer<typeof LIST_SORT>;
 
-const key = z.string().min(1).max(64);
-const list = z.uuid();
-const people = z.array(key).max(EXPORT_MAX);
-const root = key.nullable();
-const visibility = z.enum(LIST_VISIBILITIES).optional();
-const orgPath = z.string().trim().max(500).nullable().optional();
-const fields = {
-	name: z.string().trim().min(1).max(80),
-	brief: z.string().trim().max(1000),
-	root,
-	visibility,
-	orgPath,
-};
+export const personIdSchema = z.string().min(1).max(64);
+export const listIdSchema = z.uuid();
+export const listNameSchema = z.string().trim().min(1).max(80);
+export const listBriefSchema = z.string().trim().max(1000);
+export const listVisibilitySchema = z.enum(LIST_VISIBILITIES);
+export const listOrgPathSchema = z.string().trim().max(500).nullable();
+export const memberStageSchema = z.enum(MEMBER_STAGES);
+export const memberNoteSchema = z.string().trim().max(MEMBER_NOTE_MAX);
+
+const people = z.array(personIdSchema).max(EXPORT_MAX);
+const root = personIdSchema.nullable();
+
+export const memberEntry = z.object({
+	personId: personIdSchema,
+	stage: memberStageSchema.optional(),
+	note: memberNoteSchema.optional(),
+});
+export type MemberEntry = z.infer<typeof memberEntry>;
+
+export type ListRangeCheck =
+	| { ok: true; visibility: ListVisibility; orgPath: string | null }
+	| { ok: false; error: string };
+
+/** 校验清单可见范围与共享组织，预检与落库共用同一口径。 */
+export function validateListRange(
+	inputVisibility: ListVisibility | undefined,
+	inputOrgPath: string | null | undefined,
+	isOrgAllowed: (org: string) => boolean,
+	current?: { visibility: ListVisibility; orgPath: string | null },
+): ListRangeCheck {
+	if (current && inputVisibility === undefined && inputOrgPath === undefined)
+		return {
+			ok: true,
+			visibility: current.visibility,
+			orgPath: current.orgPath,
+		};
+	const visibility = inputVisibility ?? "private";
+	if (visibility === "private") {
+		if (inputOrgPath?.trim())
+			return { ok: false, error: "私有清单不能指定共享组织" };
+		return { ok: true, visibility: "private", orgPath: null };
+	}
+	const org = inputOrgPath ? orgPathOf(inputOrgPath) : "";
+	if (!org) return { ok: false, error: "请选择共享组织" };
+	if (!isOrgAllowed(org)) return { ok: false, error: "请选择权限范围内的组织" };
+	return { ok: true, visibility: "org", orgPath: org };
+}
 
 export const listMutation = z.discriminatedUnion("action", [
-	z.object({ action: z.literal("create"), ...fields, people }),
-	z.object({ action: z.literal("edit"), list, ...fields }),
+	z.object({
+		action: z.literal("create"),
+		name: listNameSchema,
+		brief: listBriefSchema,
+		root,
+		visibility: listVisibilitySchema.optional(),
+		orgPath: listOrgPathSchema.optional(),
+		people: people.default([]),
+		members: z.array(memberEntry).max(EXPORT_MAX).optional(),
+	}),
+	z.object({
+		action: z.literal("edit"),
+		list: listIdSchema,
+		name: listNameSchema.optional(),
+		brief: listBriefSchema.optional(),
+		root: root.optional(),
+		visibility: listVisibilitySchema.optional(),
+		orgPath: listOrgPathSchema.optional(),
+	}),
 	z.object({
 		action: z.literal("status"),
-		list,
+		list: listIdSchema,
 		status: z.enum(LIST_STATUSES),
 	}),
-	z.object({ action: z.literal("delete"), list }),
-	z.object({ action: z.literal("link"), list, root }),
-	z.object({ action: z.literal("add"), list, people }),
+	z.object({ action: z.literal("delete"), list: listIdSchema }),
+	z.object({ action: z.literal("link"), list: listIdSchema, root }),
+	z.object({ action: z.literal("add"), list: listIdSchema, people }),
 	z.object({
 		action: z.literal("stage"),
-		list,
-		person: key,
-		stage: z.enum(MEMBER_STAGES),
+		list: listIdSchema,
+		person: personIdSchema,
+		stage: memberStageSchema,
 	}),
 	z.object({
 		action: z.literal("note"),
-		list,
-		person: key,
-		note: z.string().trim().max(500),
+		list: listIdSchema,
+		person: personIdSchema,
+		note: memberNoteSchema,
 	}),
-	z.object({ action: z.literal("remove"), list, person: key }),
+	z.object({
+		action: z.literal("upsert-member"),
+		list: listIdSchema,
+		person: personIdSchema,
+		stage: memberStageSchema.optional(),
+		note: memberNoteSchema.optional(),
+	}),
+	z.object({
+		action: z.literal("remove"),
+		list: listIdSchema,
+		person: personIdSchema,
+	}),
 ]);
-export type ListMutation = z.infer<typeof listMutation>;
+export type ListMutation = z.input<typeof listMutation>;
+
 export const memberFilter = z.object({
 	q: z.string().max(64).default(""),
 	type: z.enum(["在职员工", "外部候选人"]).optional(),
-	owner: z.string().min(1).max(64).optional(),
+	owner: personIdSchema.optional(),
 	intent: intentFilter.optional(),
-	stage: z.enum(MEMBER_STAGES).optional(),
+	stage: memberStageSchema.optional(),
 	follow: followFilter.optional(),
 	sort: LIST_SORT.optional(),
 	today: z.iso.date().optional(),

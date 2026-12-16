@@ -2,9 +2,15 @@ import "@tanstack/react-start/server-only";
 import { randomInt, randomUUID } from "node:crypto";
 import { APIError } from "better-auth/api";
 import { hashPassword } from "better-auth/crypto";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { db } from "#/db";
-import { accountScope, authAccount, authSession, authUser } from "#/db/schema";
+import {
+	accountScope,
+	apiToken,
+	authAccount,
+	authSession,
+	authUser,
+} from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
 import type { AccountAction } from "#/lib/audit";
 import {
@@ -196,7 +202,13 @@ async function setDisabled(tx: Tx, userId: string, disabled: boolean) {
 		.update(authUser)
 		.set({ banned: disabled, banExpires: null })
 		.where(eq(authUser.id, userId));
-	if (disabled) await signOutEverywhere(tx, userId);
+	if (!disabled) return;
+	await signOutEverywhere(tx, userId);
+	// 恢复账号不会让旧令牌复活，需本人重新签发。
+	await tx
+		.update(apiToken)
+		.set({ revokedAt: sql`now()` })
+		.where(and(eq(apiToken.userId, userId), isNull(apiToken.revokedAt)));
 }
 
 export async function manageAccount(change: AccountChange): Promise<string> {

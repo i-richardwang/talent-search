@@ -36,16 +36,22 @@ function auditSubject(
 	search: AuditSearch,
 	canManageTasks: boolean,
 ) {
+	const people = {
+		to: "/audit/$eventId",
+		params: { eventId: String(row.id) },
+		search,
+	} as const;
+	if (row.action === "workspace-op")
+		return {
+			label: row.text ?? "—",
+			link: row.people > 0 ? people : undefined,
+		};
 	if (row.people > 0)
 		return {
 			label: row.personId
 				? row.personName || row.personId
 				: `查看 ${row.people} 人`,
-			link: {
-				to: "/audit/$eventId",
-				params: { eventId: String(row.id) },
-				search,
-			} as const,
+			link: people,
 		};
 	if (row.runId !== null && canManageTasks)
 		return {
@@ -132,7 +138,7 @@ export function AuditTable({
 								? undefined
 								: view === "access"
 									? "有人查看资料、导出名单、打开简历，或外部服务领取经历时，会记在这里。"
-									: "有人搜索、查看资料、管理账号或请求运行任务时，会记在这里。"
+									: "有人搜索、查看资料、维护清单与跟进、管理账号或请求运行任务时，会记在这里。"
 						}
 						icon={q ? SearchXIcon : ShieldCheckIcon}
 						size="large"

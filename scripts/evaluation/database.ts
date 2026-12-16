@@ -8,6 +8,7 @@ import {
 import { Client } from "pg";
 import {
 	accountScope,
+	apiToken,
 	auditEvent,
 	authAccount,
 	authSession,
@@ -178,6 +179,7 @@ export async function isolatedDatabase(base: string) {
 		for (const t of [
 			authUser,
 			accountScope,
+			apiToken,
 			authSession,
 			authAccount,
 			authVerification,

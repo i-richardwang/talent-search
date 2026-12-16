@@ -5,6 +5,7 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import { toast } from "#/components/ui/toast";
+import { usePublishWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/lib/format";
 import {
 	draftTouch,
@@ -42,6 +43,11 @@ function Page() {
 	const { board, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
 	const pending = useListPending("/follow-ups");
+	const search = Route.useSearch();
+	usePublishWorkspaceContext({
+		page: "follow-ups",
+		view: search.view ?? "due",
+	});
 	const router = useRouter();
 	const refresh = () =>
 		router
@@ -59,7 +65,7 @@ function Page() {
 			actions={actions}
 			board={board}
 			pending={pending}
-			search={Route.useSearch()}
+			search={search}
 			today={today}
 		>
 			<Outlet />

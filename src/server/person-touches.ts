@@ -70,13 +70,15 @@ export function addTouch(
 export function changeTouch(user: string, id: number, input: Touch | null) {
 	return corpusTransaction(async (c) => {
 		await lockPoolOperator(c, user);
-		const allowed = await asReader(c, user, () =>
-			c.query(
-				`select t.id from person_touch t ${ACTIVE_VIEWER_JOIN} where t.id=$1 and ${CAN_EDIT}`,
+		const {
+			rows: [row],
+		} = await asReader(c, user, () =>
+			c.query<{ personId: string }>(
+				`select t.person_id as "personId" from person_touch t ${ACTIVE_VIEWER_JOIN} where t.id=$1 and ${CAN_EDIT}`,
 				[id],
 			),
 		);
-		if (!allowed.rowCount) throw new Error("找不到可修改的联系记录");
+		if (!row) throw new Error("找不到可修改的联系记录");
 		if (input) {
 			const t = touchSchema.parse(input);
 			await c.query(
@@ -84,8 +86,22 @@ export function changeTouch(user: string, id: number, input: Touch | null) {
 				[id, t.touched, t.intent, t.nextFollowUp, t.notes],
 			);
 		} else await c.query("delete from person_touch where id=$1", [id]);
+		return row.personId;
 	});
 }
+/** 本人可改的一条联系记录；须在已声明账号范围的读取上下文内调用。 */
+export async function editableTouch(c: Pick<PoolClient, "query">, id: number) {
+	const {
+		rows: [row],
+	} = await c.query<{ personId: string; touch: Touch }>(
+		`select t.person_id as "personId",jsonb_build_object('touched',t.touched_at,'intent',t.intent,
+			'nextFollowUp',t.next_follow_up_at,'notes',t.notes) as touch
+		 from person_touch t ${ACTIVE_VIEWER_JOIN} where t.id=$1 and ${CAN_EDIT}`,
+		[id],
+	);
+	return row ?? null;
+}
+
 export type TouchEntry = {
 	id: number;
 	author: string;

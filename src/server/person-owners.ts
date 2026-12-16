@@ -30,14 +30,21 @@ const ASSIGNABLE = `u.banned is not true and ${CAN_OPERATE_POOL}
  (${orgContains("a.org_path", "b.org_path")} or ${orgContains("b.org_path", "a.org_path")})
  where a.user_id=$2 and b.user_id=u.id))`;
 
-async function contactable(c: PoolClient, user: string, people: string[]) {
-	const { rows } = await asReader(c, user, () =>
-		c.query<{ person_id: string }>(
-			`select distinct person_id from (${CONTACTABLE_PEOPLE}) p where person_id=any($1)`,
-			[people],
-		),
+async function queryContactable(c: PoolClient, people: readonly string[]) {
+	const { rows } = await c.query<{ person_id: string }>(
+		`select distinct person_id from (${CONTACTABLE_PEOPLE}) p where person_id=any($1)`,
+		[people],
 	);
 	return new Set(rows.map((p) => p.person_id));
+}
+
+export async function contactableBy(
+	user: string,
+	people: readonly string[],
+): Promise<Set<string>> {
+	const ids = [...new Set(people)];
+	if (!ids.length) return new Set();
+	return withReadSnapshot({ account: user }, (c) => queryContactable(c, ids));
 }
 
 export function changePersonOwner(user: string, input: OwnerMutation) {
@@ -70,7 +77,7 @@ export function changePersonOwner(user: string, input: OwnerMutation) {
 			throw new Error("找不到可分配跟进人的候选人");
 		const visibleToTarget =
 			targetId !== null && targetId !== user
-				? await contactable(c, targetId, people)
+				? await asReader(c, targetId, () => queryContactable(c, people))
 				: null;
 		const changes: string[] = [];
 		for (const p of rows) {
@@ -110,7 +117,11 @@ export function changePersonOwner(user: string, input: OwnerMutation) {
 			await c.query("delete from person_owner where person_id=any($1)", [
 				changes,
 			]);
-		return { updated: changes.length, skipped: people.length - changes.length };
+		return {
+			updated: changes.length,
+			skipped: people.length - changes.length,
+			changedIds: changes,
+		};
 	});
 }
 

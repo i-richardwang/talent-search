@@ -1,7 +1,12 @@
 import "@tanstack/react-start/server-only";
 import { inArray, type SQL, sql } from "drizzle-orm";
 import { experience, personCard } from "#/db/schema";
-import { chainScope, type DbExecutor, withCorpusSnapshot } from "#/db/snapshot";
+import {
+	chainScope,
+	type DbExecutor,
+	type Scope,
+	withCorpusSnapshot,
+} from "#/db/snapshot";
 import type { Engagement } from "#/lib/engagement";
 import { dots } from "#/lib/format";
 import { escapeLike } from "#/lib/sql";
@@ -556,52 +561,62 @@ function incompleteOf(
 	return { above: above?.level || null };
 }
 
+/** scope 缺省按搜索链发起人读取；不落搜索链的即时检索须显式传账号范围。 */
 export async function execute(
 	query: Query,
 	rootTurnId: string | null,
 	filters: SearchFilters = {},
 	limit: number = RESULT_PAGE,
+	scope?: Scope,
 ): Promise<SearchOutcome> {
 	const roles = rolesOf(query);
 	const { claims } = roles;
-	return prepared(query, rootTurnId, async (store, ready, problems) => {
-		for (const [i, problem] of problems.entries())
-			if (problem !== null)
-				throw new InvalidQueryError(
-					`条件「${query.conditions[i]?.label}」不能执行：${problem}`,
-				);
-		if (active(roles) === 0)
-			return {
-				order: "evidence" as const,
-				claims,
-				...noOne(),
-				empty: inactiveReason(query),
-			};
-		const found = await restricted(store, () =>
-			evaluate(store, new Shell(query, ready), roles, filters),
-		);
-		if (found.kind === "overflowEvidence")
-			return { order: "evidence", claims, ...noOne(), empty: found };
-		if (found.kind === "overflowPopulation")
-			return {
-				...(claims.length > 0
-					? { order: "evidence" as const, claims }
-					: { order: "person" as const, claims: [] as [] }),
-				...noOne(),
-				empty: found,
-			};
-		const incomplete = incompleteOf(
-			found.candidates,
-			deciding(query, found.unconfirmed),
-		);
-		const empty = await emptyReason({
-			filters,
-			total: found.ranked.total,
-			incomplete,
-			nobody: () => nobodyOf(store, ready, query),
-		});
-		return present(store, found, claims, filters, limit, { incomplete, empty });
-	});
+	return prepared(
+		query,
+		rootTurnId,
+		async (store, ready, problems) => {
+			for (const [i, problem] of problems.entries())
+				if (problem !== null)
+					throw new InvalidQueryError(
+						`条件「${query.conditions[i]?.label}」不能执行：${problem}`,
+					);
+			if (active(roles) === 0)
+				return {
+					order: "evidence" as const,
+					claims,
+					...noOne(),
+					empty: inactiveReason(query),
+				};
+			const found = await restricted(store, () =>
+				evaluate(store, new Shell(query, ready), roles, filters),
+			);
+			if (found.kind === "overflowEvidence")
+				return { order: "evidence", claims, ...noOne(), empty: found };
+			if (found.kind === "overflowPopulation")
+				return {
+					...(claims.length > 0
+						? { order: "evidence" as const, claims }
+						: { order: "person" as const, claims: [] as [] }),
+					...noOne(),
+					empty: found,
+				};
+			const incomplete = incompleteOf(
+				found.candidates,
+				deciding(query, found.unconfirmed),
+			);
+			const empty = await emptyReason({
+				filters,
+				total: found.ranked.total,
+				incomplete,
+				nobody: () => nobodyOf(store, ready, query),
+			});
+			return present(store, found, claims, filters, limit, {
+				incomplete,
+				empty,
+			});
+		},
+		scope,
+	);
 }
 
 async function nobodyOf(
@@ -1026,8 +1041,9 @@ async function prepared<T>(
 		ready: readonly (Compiled | null)[],
 		problems: readonly (string | null)[],
 	) => Promise<T>,
+	scope: Scope = chainScope(rootTurnId),
 ): Promise<T> {
-	return withCorpusSnapshot(chainScope(rootTurnId), (store) =>
+	return withCorpusSnapshot(scope, (store) =>
 		preparedIn(store, query, rootTurnId, run),
 	);
 }

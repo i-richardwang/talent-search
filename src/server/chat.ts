@@ -38,34 +38,49 @@ export function reviewModel(): string {
 	return process.env.REVIEW_MODEL?.trim() || extractModel();
 }
 
-function touchEndpoint() {
-	const dedicated = process.env.TOUCH_BASE_URL?.trim();
+const envValue = (key: string) => process.env[key]?.trim() || undefined;
+
+/** 按档位回退解析交互端点：密钥随命中地址的那一档，模型与思考开关只向上覆盖、不跨档借用更低档配置。 */
+function tieredEndpoint(tiers: readonly string[], defaultTimeoutMs: number) {
+	const hit = tiers.findIndex((t) => envValue(`${t}_BASE_URL`));
+	const index = hit === -1 ? tiers.length - 1 : hit;
+	const tier = tiers[index] ?? "LLM";
+	const chain = tiers.slice(0, index + 1);
+	const pick = (suffix: string) =>
+		chain.map((t) => envValue(`${t}_${suffix}`)).find(Boolean);
 	return {
-		baseURL: dedicated || process.env.LLM_BASE_URL,
-		apiKey: dedicated ? process.env.TOUCH_API_KEY : process.env.LLM_API_KEY,
-		thinking:
-			process.env.TOUCH_ENABLE_THINKING?.trim() ||
-			(dedicated ? undefined : process.env.LLM_ENABLE_THINKING?.trim()),
-		model: process.env.TOUCH_MODEL?.trim() || process.env.LLM_MODEL,
+		baseURL: envValue(`${tier}_BASE_URL`),
+		apiKey: process.env[`${tier}_API_KEY`],
+		thinking: pick("ENABLE_THINKING"),
+		model: pick("MODEL"),
+		timeoutMs: positiveInt(
+			process.env[`${tiers[0]}_TIMEOUT_MS`],
+			defaultTimeoutMs,
+		),
 	};
 }
+
+function touchEndpoint() {
+	return tieredEndpoint(["TOUCH", "LLM"], 30_000);
+}
+
 export function touchAssistConfigured() {
 	const { baseURL, model } = touchEndpoint();
 	return Boolean(baseURL && model);
 }
+
 export async function touchCompletion(
 	instructions: string,
 	prompt: string,
 	inputSchema: z.ZodObject,
 ) {
-	const { baseURL, model, apiKey, thinking } = touchEndpoint();
+	const { baseURL, model, apiKey, thinking, timeoutMs } = touchEndpoint();
 	if (!baseURL || !model) throw new Error("联系草稿端点未配置");
-	const timeout = positiveInt(process.env.TOUCH_TIMEOUT_MS, 30_000);
 	const provider = createOpenAICompatible({
 		name: "talent-touch",
 		baseURL,
 		apiKey,
-		fetch: endpointPolicy({ timeoutMs: timeout, retries: 1 }),
+		fetch: endpointPolicy({ timeoutMs, retries: 1 }),
 		...thinkingSwitch(thinking),
 	});
 	const { toolCalls } = await generateText({
@@ -76,13 +91,36 @@ export async function touchCompletion(
 		toolChoice: "required",
 		temperature: 0,
 		maxRetries: 0,
-		timeout,
+		timeout: timeoutMs,
 	});
 	const [draft] = toolCalls;
 	if (toolCalls.length !== 1 || draft?.toolName !== "draft" || draft.dynamic)
 		throw new Error("需要提交一份联系草稿");
 	return draft.input;
 }
+
+export function copilotEndpoint() {
+	return tieredEndpoint(["COPILOT", "TOUCH", "LLM"], 60_000);
+}
+
+export function copilotConfigured() {
+	const { baseURL, model } = copilotEndpoint();
+	return Boolean(baseURL && model);
+}
+
+export function copilotModel() {
+	const { baseURL, apiKey, thinking, model, timeoutMs } = copilotEndpoint();
+	if (!baseURL || !model) throw new Error("整理助手未配置");
+	const provider = createOpenAICompatible({
+		name: "talent-copilot",
+		baseURL,
+		apiKey,
+		fetch: endpointPolicy({ timeoutMs, retries: 1 }),
+		...thinkingSwitch(thinking),
+	});
+	return { model: provider(model), timeoutMs };
+}
+
 type ChatEndpoint = "extract" | "align" | "resume";
 
 function settings(endpoint: ChatEndpoint) {
