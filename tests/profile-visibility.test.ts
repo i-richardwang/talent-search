@@ -332,6 +332,7 @@ test("同一可见范围删除最新一版后恢复上一版；别人上传的�
 	await assert.rejects(removeSource(USER_TECH, latest.id), /维护权限/);
 	assert.deepEqual(await removeSource(OWNER, latest.id), {
 		removedPerson: false,
+		needsDerive: true,
 	});
 	assert.deepEqual(await state(), {
 		school: "旧版大学",
@@ -344,6 +345,7 @@ test("同一可见范围删除最新一版后恢复上一版；别人上传的�
 
 	assert.deepEqual(await removeSource(OWNER, previous.id), {
 		removedPerson: true,
+		needsDerive: false,
 	});
 	assert.equal(await personDetail({ account: OWNER }, personId), null);
 	const leftovers = await pool.query<{ n: number }>(
@@ -363,6 +365,129 @@ test("同一可见范围删除最新一版后恢复上一版；别人上传的�
 		audits.rows.map((r) => r.user_id),
 		[OWNER, OWNER],
 	);
+});
+
+test("删除旧版不改变当前经历，不需要再解析", async () => {
+	const base = {
+		name: "合成旧版戊",
+		school: "旧版戊大学",
+		education: "本科" as const,
+		contacts: { phone: "13900005555", email: "", wechat: "" },
+	};
+	const v1 = await upload("old version v1", {
+		...base,
+		experiences: [
+			{
+				company: "戊甲公司",
+				title: "工程师",
+				start: "2017-07",
+				end: "2020-06",
+				description: "旧版经历",
+			},
+		],
+	});
+	assert.equal(v1?.status, "added");
+	const personId = v1.person_id;
+	const v2 = await upload("old version v2", {
+		...base,
+		experiences: [
+			{
+				company: "戊乙公司",
+				title: "高级工程师",
+				start: "2020-07",
+				end: "至今",
+				description: "新版经历",
+			},
+		],
+	});
+	assert.ok(v2);
+	if (v2.status === "review")
+		await api.decideImport(OWNER, v2.id, { action: "link", personId });
+	const previous = (await personDetail({ account: OWNER }, personId))
+		?.sources[1];
+	assert.ok(previous && !previous.latest);
+	assert.deepEqual(await removeSource(OWNER, previous.id), {
+		removedPerson: false,
+		needsDerive: false,
+	});
+	assert.deepEqual((await readAs(OWNER, personId)).companies, ["戊乙公司"]);
+});
+
+test("同一份原件换到另一可见范围上传时重新解析，不带入原范围合并来的联系方式", async () => {
+	const tech: ProfileRange = { visibility: "org", orgPath: TECH_ORG };
+	const privatePhone = "13900004444";
+	const base = {
+		name: "合成跨范围丁",
+		school: "跨范围大学",
+		education: "本科" as const,
+		experiences: [
+			{
+				company: "跨范围科技",
+				title: "工程师",
+				start: "2019-07",
+				end: "至今",
+				description: "跨范围经历",
+			},
+		],
+	};
+	const v1 = await upload(
+		"cross range v1",
+		{ ...base, contacts: { phone: privatePhone, email: "", wechat: "" } },
+		tech,
+	);
+	assert.equal(v1?.status, "added");
+	const personId = v1.person_id;
+	const withoutPhone = {
+		...base,
+		contacts: { phone: "", email: "cross@example.test", wechat: "" },
+	};
+	const v2 = await upload("cross range v2", withoutPhone, tech);
+	assert.ok(v2);
+	if (v2.status === "review")
+		await api.decideImport(OWNER, v2.id, { action: "link", personId });
+	const phones = async (visibility: string) =>
+		(
+			await pool.query<{ phone: string }>(
+				`select parsed#>>'{contacts,phone}' as phone from profile_source
+				 where person_id=$1 and visibility=$2 order by captured_at desc,seq desc`,
+				[personId, visibility],
+			)
+		).rows.map((r) => r.phone);
+	assert.deepEqual(await phones("org"), [privatePhone, privatePhone]);
+
+	const trace = answerResume(withoutPhone);
+	const task = await api.uploadResume(
+		OWNER,
+		PUBLIC_RANGE,
+		"合成.pdf",
+		pdf("cross range v2"),
+	);
+	await api.processNextResume();
+	assert.ok(
+		trace.tools.includes("submit_resume"),
+		"换了可见范围要重新解析原件",
+	);
+	const republished = await pool.query<{ status: string }>(
+		"select status from resume_import where id=$1",
+		[task],
+	);
+	if (republished.rows[0]?.status === "review")
+		await api.decideImport(OWNER, task, { action: "link", personId });
+	assert.deepEqual(await phones("public"), [""]);
+	const publicIdentities = await pool.query<{ key: string }>(
+		"select kind||':'||value as key from person_identity where person_id=$1 and visibility='public' and kind in ('phone','email')",
+		[personId],
+	);
+	assert.deepEqual(
+		publicIdentities.rows.map((r) => r.key),
+		identityKeys(withoutPhone.contacts),
+	);
+	const other = await personDetail({ account: USER_OTHER }, personId);
+	assert.deepEqual(
+		other?.sources.map((s) => s.visibility),
+		["public"],
+	);
+	assert.doesNotMatch(JSON.stringify(other), new RegExp(privatePhone));
 });
 
 test("批量导入按人和可见范围幂等，指定组织必须写明且在本人数据范围内", async () => {

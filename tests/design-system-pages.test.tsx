@@ -146,6 +146,31 @@ test("页头是名字和一排图标按钮，概要用属性列表写跟进和�
 	);
 });
 
+test("外部候选人名片只在可见资料全部限定组织时写出可见范围", () => {
+	const [publicSource, techSource] = SAMPLE_SOURCES;
+	assert.ok(publicSource?.visibility === "public");
+	assert.ok(techSource?.visibility === "org");
+	const productSource = {
+		...techSource,
+		id: "src-sample-product",
+		org_path: "示例科技>产品中心",
+	};
+	const olderTechSource = { ...techSource, id: "src-sample-0", latest: false };
+	const summaryOf = (sources: PersonData["sources"]) =>
+		text(
+			pane(sample({ sources }))
+				.split('aria-label="概要"')[1]
+				?.split("</section>")[0] ?? "",
+		);
+	for (const sources of [[publicSource], [publicSource, techSource]])
+		assert.doesNotMatch(summaryOf(sources), /可见/);
+	assert.match(summaryOf([techSource]), /可见范围仅技术中心可见/);
+	assert.match(
+		summaryOf([techSource, productSource, olderTechSource]),
+		/可见范围仅技术中心、产品中心可见/,
+	);
+});
+
 test("只读的账号和在职员工的页头没有登记联系，只有加入清单", () => {
 	for (const talentType of ["在职员工", "外部候选人"] as const) {
 		const html = pane(

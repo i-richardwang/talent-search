@@ -131,8 +131,11 @@ async function processClaimed(worker: PoolClient) {
 				const {
 					rows: [row],
 				} = await c.query<{ draft: Resume | null; source: string | null }>(
+					// 已入库资料的 parsed 含同范围上一版合并来的联系方式和核对修改，只能在同一可见范围内复用。
 					`select t.draft,(
-                select s.id from profile_source s where s.resume_file_id=t.file_id order by s.captured_at desc,s.seq desc limit 1
+                select s.id from profile_source s where s.resume_file_id=t.file_id
+                and s.visibility=t.visibility and s.org_path is not distinct from t.org_path
+                order by s.captured_at desc,s.seq desc limit 1
             ) as source from resume_import t where t.id=$1 and t.status='processing'`,
 					[task.id],
 				);

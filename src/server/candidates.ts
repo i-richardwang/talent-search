@@ -23,6 +23,7 @@ import {
 /**
  * 删除一份外部资料（PDF 原件或招聘批次资料）。批次资料连同同一可见范围内随批次导入的面试记录一起删除；
  * 同一可见范围内剩余的最新一版重新成为检索经历、教育与联系方式的来源，没有任何资料的人员整体清理。
+ * 回退写回了尚未解析的经历段时 needsDerive 为真。
  */
 export async function removeSource(user: string, sourceId: string) {
 	return corpusTransaction(async (c) => {
@@ -57,15 +58,15 @@ export async function removeSource(user: string, sourceId: string) {
 				args,
 			);
 		}
-		await activateRange(c, source.person_id, range);
-		const removed = await removeOrphanPerson(c, source.person_id);
+		const { needsDerive } = await activateRange(c, source.person_id, range);
+		const removedPerson = await removeOrphanPerson(c, source.person_id);
 		await prunePhrases(c);
 		await recordPeople(c, {
 			action: "talent-remove",
 			userId: user,
 			personIds: [source.person_id],
 		});
-		return { removedPerson: removed };
+		return { removedPerson, needsDerive };
 	});
 }
 

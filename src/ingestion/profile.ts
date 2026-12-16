@@ -85,12 +85,13 @@ export async function isLatestInRange(
 /**
  * 以可见范围内最新一版资料重建检索经历、教育与联系方式身份；旧版资料原件继续留存供核对。
  * 最新一版被删除后调用即回退到剩余的最新一版，没有剩余资料时清空该范围的派生数据。
+ * needsDerive 表示写入了尚未解析的经历段，调用方据此唤醒经历解析。
  */
 export async function activateRange(
 	c: PoolClient,
 	personId: string,
 	range: ProfileRange,
-) {
+): Promise<{ needsDerive: boolean }> {
 	const args = rangeArgs(personId, range);
 	const {
 		rows: [latest],
@@ -131,6 +132,7 @@ export async function activateRange(
 		 and s.id is distinct from $4`,
 		[...args, latest?.id ?? null],
 	);
+	let needsDerive = false;
 	if (latest) {
 		const linked = await linkExperiences(
 			c,
@@ -138,15 +140,17 @@ export async function activateRange(
 			latest.id,
 			periods(latest.parsed, latest.day),
 		);
+		needsDerive = linked.needsDerive;
 		await c.query(
 			"delete from profile_experience where profile_id=$1 and experience_id <> all($2::int[])",
-			[latest.id, linked],
+			[latest.id, linked.ids],
 		);
 	}
 	await c.query(
 		"delete from experience e where e.person_id=$1 and not exists(select from profile_experience p where p.experience_id=e.id)",
 		[personId],
 	);
+	return { needsDerive };
 }
 
 async function linkExperiences(
@@ -155,7 +159,8 @@ async function linkExperiences(
 	profileId: string,
 	work: ReturnType<typeof periods>,
 ) {
-	const linked: number[] = [];
+	const ids: number[] = [];
+	let needsDerive = false;
 	for (const e of work) {
 		const segment = await c.query<{
 			id: number;
@@ -176,12 +181,13 @@ async function linkExperiences(
 		);
 		const row = segment.rows[0];
 		if (!row) throw new Error("未保存经历");
-		linked.push(row.id);
+		ids.push(row.id);
 		await c.query(
 			"insert into profile_experience(profile_id,person_id,experience_id) values($1,$2,$3) on conflict do nothing",
 			[profileId, personId, row.id],
 		);
 		if (row.extract_content_hash !== null) continue;
+		needsDerive = true;
 		for (const p of phrasesOf(
 			{
 				...e,
@@ -208,7 +214,7 @@ async function linkExperiences(
 			[row.id],
 		);
 	}
-	return linked;
+	return { ids, needsDerive };
 }
 
 /** 既无任何资料来源也不在职的人员整体删除，联系、跟进与清单成员随之级联清理。 */

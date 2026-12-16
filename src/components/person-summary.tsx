@@ -1,5 +1,6 @@
 import { dots } from "#/lib/format";
 import { intentOf, roleLine, STATUS_FIELD } from "#/lib/person-status";
+import { restrictedRangeNote } from "#/lib/visibility";
 import type { PersonDetail } from "#/search/result";
 import type { ResumeSource } from "#/server/resume-files";
 import {
@@ -97,6 +98,7 @@ function CandidateFacts({
 	today: string;
 }) {
 	const contacts = visibleContacts(sources);
+	const restricted = restrictedRangeNote(sources);
 	return (
 		<Descriptions>
 			<DescriptionsItem label={STATUS_FIELD.intent}>
@@ -123,6 +125,9 @@ function CandidateFacts({
 				<DescriptionsItem label="联系方式">
 					<PersonContacts contacts={contacts} />
 				</DescriptionsItem>
+			)}
+			{restricted && (
+				<DescriptionsItem label="可见范围">{restricted}</DescriptionsItem>
 			)}
 		</Descriptions>
 	);

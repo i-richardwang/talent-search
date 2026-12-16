@@ -84,8 +84,12 @@ export const deleteSource = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
 	.validator(z.object({ source: z.string().min(1).max(64) }))
 	.handler(async ({ context, data }) => {
-		const result = await removeSource(context.viewer.id, data.source);
+		const { needsDerive, ...result } = await removeSource(
+			context.viewer.id,
+			data.source,
+		);
 		await wakeIngestionJob("resume-import");
+		if (needsDerive) await wakeIngestionJob("derive");
 		return result;
 	});
 export const submitDecision = createServerFn({ method: "POST" })

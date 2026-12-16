@@ -679,6 +679,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	for (const s of ranges.filter((s) => s.visibility === "public"))
 		assert.deepEqual(await removeSource(OWNER, s.id), {
 			removedPerson: false,
+			needsDerive: false,
 		});
 	assert.deepEqual(await visibleTouches(OWNER, first.person_id), sharedHistory);
 	assert.deepEqual(await visibleTouches("limited", first.person_id), []);
@@ -694,6 +695,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	assert.ok(nestedSource);
 	assert.deepEqual(await removeSource(OWNER, nestedSource.id), {
 		removedPerson: true,
+		needsDerive: false,
 	});
 	assert.equal(await personDetail({ account: OWNER }, first.person_id), null);
 	await originals.collectFiles();
@@ -987,40 +989,16 @@ test("asReader 在应用异常和 SQL 异常后恢复写入角色，并保留原
 	}
 });
 
-test("等待发布期间撤销原资料权限，下一轮从上传原件解析", async () => {
-	const actor = "synthetic-uploader";
-	const restricted: ProfileRange = {
-		visibility: "org",
-		orgPath: `${ORG}>撤权组`,
-	};
-	await seed([
-		{
-			personId: "revoke-staff",
-			name: "合成撤权员工",
-			org: restricted.orgPath,
-			segments: [{ title: "合成岗位", months: 12 }],
-		},
-	]);
-	await pool.query(
-		"insert into auth_user(id,name,email,username) values ($1,$1,'synthetic-uploader@example.invalid',$1)",
-		[actor],
-	);
-	await pool.query(
-		"insert into account_scope(user_id,org_path) values($1,$2)",
-		[actor, restricted.orgPath],
-	);
-	const token = "revocable pdf";
-	const privateVersion = {
+test("等待发布期间同范围可复用的资料被删除，下一轮从上传原件解析", async () => {
+	const token = "removable pdf";
+	const removed = {
 		...draft,
-		name: "合成私有核对结果",
+		name: "合成已删资料",
 		contacts: { phone: "", email: "", wechat: "" },
 	};
-	assert.equal(
-		(await ingest(token, privateVersion, restricted)).status,
-		"added",
-	);
+	assert.equal((await ingest(token, removed)).status, "added");
 	const id = await api.uploadResume(
-		actor,
+		OWNER,
 		PUBLIC_RANGE,
 		"合成原件.pdf",
 		pdf(token),
@@ -1040,20 +1018,21 @@ test("等待发布期间撤销原资料权限，下一轮从上传原件解析",
 			if (!blocked) await new Promise((resolve) => setTimeout(resolve, 5));
 		}
 		assert.ok(blocked, "导入任务正在等待发布");
-		await writer.client.query("delete from account_scope where user_id=$1", [
-			actor,
-		]);
+		await writer.client.query(
+			"delete from profile_source where resume_file_id=(select file_id from resume_import where id=$1)",
+			[id],
+		);
 	} finally {
 		await writer.release();
 		await attempt;
 	}
 	assert.equal((await state(id)).status, "queued");
-	const trace = answerResume({ ...privateVersion, name: "合成原件姓名" });
+	const trace = answerResume({ ...removed, name: "合成原件姓名" });
 	await api.processNextResume();
 	const stored = await state(id);
 	assert.equal(stored.status, "added");
 	assert.ok(trace.tools.includes("submit_resume"));
-	const result = await withReadSnapshot({ account: actor }, (c) =>
+	const result = await withReadSnapshot({ account: OWNER }, (c) =>
 		c.query("select name from person_card where person_id=$1", [
 			stored.person_id,
 		]),
@@ -1388,10 +1367,12 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 	);
 	assert.deepEqual(await removeSource(author, initialSource.id), {
 		removedPerson: false,
+		needsDerive: false,
 	});
 	assert.equal((await visibleTouches(author, person)).length, 3);
 	assert.deepEqual(await removeSource(peer, revisionSource.id), {
 		removedPerson: true,
+		needsDerive: false,
 	});
 	assert.equal(
 		(await pool.query("select from person_touch where person_id=$1", [person]))
@@ -1856,6 +1837,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	assert.ok((await personDetail({ account: actor }, person))?.timeline.length);
 	assert.deepEqual(await removeSource(actor, ownSource.id), {
 		removedPerson: true,
+		needsDerive: false,
 	});
 	assert.equal(await personDetail({ account: actor }, person), null);
 	assert.deepEqual(await visibleTouches(OWNER, person), []);

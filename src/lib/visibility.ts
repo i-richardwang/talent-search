@@ -60,3 +60,18 @@ export function rangeLabel(range: {
 }) {
 	return rangeNote(range) ?? "全公司可见";
 }
+
+/** 可见的外部资料全部只限指定组织时，合并各组织为一句提示；有任意全公司可见的资料或没有资料时不标注。 */
+export function restrictedRangeNote(
+	sources: readonly {
+		visibility: ProfileVisibility;
+		org_path: string | null;
+	}[],
+) {
+	const orgs = new Set<string>();
+	for (const s of sources) {
+		if (s.visibility !== "org" || !s.org_path) return null;
+		orgs.add(orgName(s.org_path));
+	}
+	return orgs.size ? `仅${[...orgs].join("、")}可见` : null;
+}

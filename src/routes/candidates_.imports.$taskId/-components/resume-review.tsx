@@ -108,6 +108,7 @@ export function ResumeReview({
 		range !== null &&
 		(target === "new" || chosen !== undefined);
 	const scope = range && rangeNote(range);
+	const scopeSuffix = scope ? `（${scope}）` : "";
 
 	async function submit() {
 		if (!canSubmit || !range) return;
@@ -252,11 +253,9 @@ export function ResumeReview({
 							type="primary"
 						>
 							{chosen
-								? `归到「${chosen.name}」`
+								? `归到「${chosen.name}」${scopeSuffix}`
 								: target === "new"
-									? scope
-										? `确认入库（${scope}）`
-										: "确认入库"
+									? `确认入库${scopeSuffix}`
 									: "先选这份简历是谁的"}
 						</Button>
 					</footer>
