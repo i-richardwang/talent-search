@@ -1,4 +1,4 @@
-import { FolderOpenIcon, ListIcon, SquarePenIcon } from "lucide-react";
+import { BookUserIcon, ListIcon, SquarePenIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import { CommandMenu } from "#/components/ui/command-menu";
@@ -9,9 +9,9 @@ const DEMO_ITEMS = [
 	{ id: "new", title: "发起新搜索", icon: SquarePenIcon, onSelect: () => {} },
 	{ id: "lists", title: "寻访清单", icon: ListIcon, onSelect: () => {} },
 	{
-		id: "pools",
-		title: "人才池",
-		icon: FolderOpenIcon,
+		id: "candidates",
+		title: "外部人才库",
+		icon: BookUserIcon,
 		onSelect: () => {},
 	},
 ];
@@ -55,7 +55,7 @@ export function CommandMenuPage() {
 					"照 lobehub 的 CommandMenu：输入框在上、分组列表在中间、底栏写回车打开和方向键选择。",
 					"一项 36px 高，左右 16px，图标 18px、和文字隔 10px；有说明时在标题下面一行 12px 小字。",
 					"分组之间不画线，组名 12px；打开时从上方落下，关上时原路收回，系统设了减少动效时直接出现和消失。",
-					"全站统一占用 ⌘K 快捷键，用于跨页面跳转、直达人员档案、清单、人才池与历史搜索。",
+					"全站统一占用 ⌘K 快捷键，用于跨页面跳转、直达人员档案、清单与历史搜索。",
 				],
 				usage: `<CommandMenu
   open={open}

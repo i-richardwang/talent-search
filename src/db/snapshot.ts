@@ -2,7 +2,8 @@ import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
-import { CAN_OPERATE_POOL, isAdminSql } from "#/db/access";
+import { CAN_OPERATE_POOL, isAdminSql, orgContains } from "#/db/access";
+import type { ProfileRange } from "#/lib/visibility";
 import { db, pool } from ".";
 import { catalogSchema } from "./catalog-schema";
 import { SCOPED_TABLES } from "./schema";
@@ -174,13 +175,24 @@ export async function lockPoolOperator(c: PoolClient, user: string) {
 		[user],
 	);
 	const actor = allowed.rows[0];
-	if (!actor) throw new Error("需要人才池维护权限");
+	if (!actor) throw new Error("需要外部人才库维护权限");
 	return actor;
 }
-export async function authorizedPool(c: PoolClient, user: string, id: string) {
-	await lockPoolOperator(c, user);
-	const ok = await asReader(c, user, () =>
-		c.query("select id from talent_pool where id=$1", [id]),
-	);
-	if (!ok.rowCount) throw new Error("找不到这个人才池");
+
+/** 指定组织可见时，组织须在账号数据范围内且确有在职员工归属其下。 */
+export async function authorizedRange(
+	c: PoolClient,
+	user: string,
+	range: ProfileRange,
+) {
+	const actor = await lockPoolOperator(c, user);
+	if (range.visibility === "org") {
+		const exists = await c.query(
+			`select 1 from employment e, account_scope s where s.user_id=$2 and
+			${orgContains("$1", "e.cur_dept_path")} and ${orgContains("s.org_path", "$1")} limit 1`,
+			[range.orgPath, user],
+		);
+		if (!exists.rowCount) throw new Error("请选择权限范围内的组织");
+	}
+	return actor;
 }

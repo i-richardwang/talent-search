@@ -20,7 +20,6 @@ const FACETS: Facets = {
 	touchIntent: [],
 	touchRecency: [],
 	talentType: [],
-	pool: [],
 	seq: [
 		{ value: { l1: "技术", l2: "算法" }, n: 100 },
 		{ value: { l1: "技术", l2: "工程" }, n: 80 },

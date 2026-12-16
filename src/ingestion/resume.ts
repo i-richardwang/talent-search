@@ -131,13 +131,16 @@ export function sanitized(r: Resume): Resume {
 
 type CheckedDate = { date: string | null; error?: string; missing?: true };
 
+/** 与招聘批次契约一致，年月分隔符接受「/」。 */
+const dateText = (raw: string) => raw.trim().replaceAll("/", "-");
+
 function checkedDate(
 	raw: string,
 	field: "start" | "end",
 	asOf: string,
 	required: boolean,
 ): CheckedDate {
-	const value = raw.trim();
+	const value = dateText(raw);
 	if (!value) {
 		const error =
 			field === "start"
@@ -202,7 +205,8 @@ type NormalizedEducation = {
 	graduationYear: number | null;
 };
 
-export function educationRowsOf(r: Resume): NormalizedEducation[] {
+/** 简历里逐段写明的教育经历；只有最高学历汇总时为空，汇总由检索目录按资料补出。 */
+export function educationSegmentsOf(r: Resume): NormalizedEducation[] {
 	const raw = r.educations ?? [];
 	const rows: NormalizedEducation[] = [];
 	for (const [i, item] of raw.entries()) {
@@ -210,8 +214,8 @@ export function educationRowsOf(r: Resume): NormalizedEducation[] {
 		const major = item.major.trim();
 		const educationLevel = item.education;
 		if (!school && !major && !educationLevel) continue;
-		const startRaw = item.start.trim();
-		const endRaw = item.end.trim();
+		const startRaw = dateText(item.start);
+		const endRaw = dateText(item.end);
 		let startDate: string | null = null;
 		let endDate: string | null = null;
 		try {
@@ -236,22 +240,11 @@ export function educationRowsOf(r: Resume): NormalizedEducation[] {
 			graduationYear,
 		});
 	}
-	if (rows.length > 0) return rows;
-	const school = r.school.trim();
-	const major = r.major?.trim() ?? "";
-	const educationLevel = r.education;
-	if (!school && !major && !educationLevel) return [];
-	return [
-		{
-			school,
-			major,
-			educationLevel,
-			educationRank: educationRank(educationLevel),
-			schoolTier: r.schoolTier?.trim() ?? "",
-			overseasEducated: r.overseas ?? null,
-			startDate: null,
-			endDate: null,
-			graduationYear: r.graduationYear ?? null,
-		},
-	];
+	return rows;
+}
+
+/** 资料入库前校验经历与教育日期，避免日后回退到这一版时无法重建。 */
+export function assertPublishable(r: Resume, asOf: string) {
+	periods(r, asOf);
+	educationSegmentsOf(r);
 }

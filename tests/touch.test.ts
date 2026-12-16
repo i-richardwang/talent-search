@@ -21,7 +21,7 @@ test("联系记录需要内容、有效意向和有序的跟进日期", () => {
 		assert.equal(touchSchema.safeParse({ ...base, ...fields }).success, true);
 });
 
-test("简历可单独入池，一旦填写联系信息就按登记联系的标准校验", () => {
+test("简历可单独入库，一旦填写联系信息就按登记联系的标准校验", () => {
 	assert.equal(optionalTouchSchema.parse({ notes: "   " }), null);
 	assert.deepEqual(
 		optionalTouchSchema.parse({ notes: "  约下周  " }),

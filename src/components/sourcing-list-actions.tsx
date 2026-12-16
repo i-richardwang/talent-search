@@ -6,12 +6,8 @@ import type {
 	ListVisibility,
 	MemberStage,
 } from "#/lib/sourcing-list";
-import {
-	loadChoices,
-	loadListOrganizations,
-	loadLists,
-	saveList,
-} from "#/server/list-functions";
+import { loadMyOrganizations } from "#/server/functions";
+import { loadChoices, loadLists, saveList } from "#/server/list-functions";
 import { OrgPicker, useOrganizationDirectory } from "./org-picker";
 import { ActionIcon } from "./ui/action-icon";
 import { Button, type ButtonProps } from "./ui/button";
@@ -182,7 +178,7 @@ export function ListEditor({
 	const [orgPath, setOrgPath] = useState("");
 	const [saving, setSaving] = useState(false);
 	const organizations = useOrganizationDirectory(
-		() => loadListOrganizations(),
+		() => loadMyOrganizations(),
 		false,
 	);
 

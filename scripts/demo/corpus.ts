@@ -16,7 +16,6 @@ import {
 import type { Resume } from "#/ingestion/resume";
 import { highestEducation } from "#/lib/education";
 import { appendTouch } from "#/server/person-touches";
-import { joinPool } from "#/server/talent-pools";
 import { digest, files } from "#/storage/files";
 import type { resumePdfs } from "./pdf";
 import {
@@ -24,10 +23,11 @@ import {
 	batchCandidates,
 	candidates,
 	contacts,
+	demoRanges,
 	employeeHistory,
 	employeeReadings,
-	type PoolKey,
 	pendingImports,
+	type RangeKey,
 	resumeFor,
 	touches,
 	vocabulary,
@@ -35,7 +35,6 @@ import {
 
 async function publishRecruitingCandidates(
 	people: Map<string, string>,
-	poolId: (key: PoolKey) => string,
 	actorId: string,
 	asOf: string,
 ) {
@@ -47,7 +46,8 @@ async function publishRecruitingCandidates(
 
 				return {
 					candidate_id: c.candidateId,
-					pool: poolId(c.pool),
+					visibility: demoRanges[c.range].visibility,
+					org_path: demoRanges[c.range].orgPath,
 					name: c.name,
 					recruitment: c.recruitment,
 					education_level: top?.education ?? "",
@@ -117,7 +117,6 @@ async function publishRecruitingCandidates(
 
 export async function publishDemoCorpus(
 	userId: (key: AccountKey) => string,
-	poolId: (key: PoolKey) => string,
 	people: Map<string, string>,
 	pdf: ReturnType<typeof resumePdfs>,
 	day: (offset: number) => string,
@@ -127,7 +126,7 @@ export async function publishDemoCorpus(
 			resume: Resume;
 			label: string;
 			owner: AccountKey;
-			pool: PoolKey;
+			range: RangeKey;
 			filename: string;
 			daysAgo: number;
 		},
@@ -137,7 +136,7 @@ export async function publishDemoCorpus(
 		const sha = digest(bytes);
 		const capture = day(-input.daysAgo);
 		const owner = userId(input.owner);
-		const pool = poolId(input.pool);
+		const range = demoRanges[input.range];
 		return corpusTransaction(async (c) => {
 			await files.put(sha, bytes);
 			const added = await c.query<{ id: string }>(
@@ -155,23 +154,70 @@ export async function publishDemoCorpus(
 				).rows[0];
 			if (!file) throw new Error("未登记简历原件");
 			const task = (
-				await c.query<{ id: string }>(
-					`insert into resume_import (pool_id,owner_id,file_id,filename,status,created_at)
-				values ($1,$2,$3,$4,'processing',$5::date) returning id`,
-					[pool, owner, file.id, input.filename, capture],
+				await c.query<{ id: string; created_at: Date }>(
+					`insert into resume_import (visibility,org_path,owner_id,file_id,filename,status,created_at)
+				values ($1,$2,$3,$4,$5,'processing',$6::date) returning id,created_at`,
+					[
+						range.visibility,
+						range.orgPath,
+						owner,
+						file.id,
+						input.filename,
+						capture,
+					],
 				)
 			).rows[0];
 			if (!task) throw new Error("未创建简历导入任务");
 			return processImport(c, {
 				id: task.id,
 				owner_id: owner,
-				pool_id: pool,
+				visibility: range.visibility,
+				org_path: range.orgPath,
 				file_id: file.id,
+				created_at: task.created_at,
 				day: capture,
 				draft: null,
 				touch: null,
 			});
 		});
+	}
+
+	async function publishVersion(
+		candidate: (typeof candidates)[number],
+		resume: Resume,
+		label: string,
+		range: RangeKey,
+		daysAgo: number,
+		person: string | undefined,
+	) {
+		return withImport(
+			{
+				resume,
+				label,
+				owner: candidate.uploader ?? "admin",
+				range,
+				filename: `${candidate.name}_${label}.pdf`,
+				daysAgo,
+			},
+			async (c, row) => {
+				const published = person
+					? await adjudicateImport(c, row, {
+							action: "link",
+							personId: person,
+							draft: resume,
+						})
+					: await classifyImport(c, row, resume);
+				const result = (
+					await c.query<{ person_id: string }>(
+						"select person_id from resume_import where id=$1",
+						[row.id],
+					)
+				).rows[0];
+				if (!published || !result?.person_id)
+					throw new Error(`未发布 ${candidate.name} 的${label}简历`);
+				return result.person_id;
+			},
+		);
 	}
 
 	for (const candidate of candidates) {
@@ -183,43 +229,29 @@ export async function publishDemoCorpus(
 		let person: string | undefined;
 		for (const version of versions) {
 			const label = version === candidate.previous ? "历史版本" : "最新版本";
-			const resume = resumeFor(candidate, version);
-			person = await withImport(
-				{
-					resume,
-					label,
-					owner: candidate.uploader ?? "admin",
-					pool: candidate.pool,
-					filename: `${candidate.name}_${label}.pdf`,
-					daysAgo: version.daysAgo,
-				},
-				async (c, row) => {
-					const published = person
-						? await adjudicateImport(c, row, {
-								action: "link",
-								personId: person,
-								draft: resume,
-							})
-						: await classifyImport(c, row, resume);
-					const result = (
-						await c.query<{ person_id: string }>(
-							"select person_id from resume_import where id=$1",
-							[row.id],
-						)
-					).rows[0];
-					if (!published || !result?.person_id)
-						throw new Error(`未发布 ${candidate.name} 的${label}简历`);
-					return result.person_id;
-				},
+			person = await publishVersion(
+				candidate,
+				resumeFor(candidate, version),
+				label,
+				candidate.range,
+				version.daysAgo,
+				person,
 			);
 		}
 		if (!person) throw new Error(`候选人 ${candidate.name} 无简历`);
+		if (candidate.alsoIn)
+			await publishVersion(
+				candidate,
+				resumeFor(candidate, candidate.current),
+				"最新版本",
+				candidate.alsoIn,
+				candidate.current.daysAgo,
+				person,
+			);
 		people.set(candidate.name, person);
-		if (candidate.sharedWith)
-			await joinPool(userId("admin"), poolId(candidate.sharedWith), [person]);
 	}
 
-	await publishRecruitingCandidates(people, poolId, userId("admin"), day(0));
+	await publishRecruitingCandidates(people, userId("admin"), day(0));
 
 	for (const touch of touches)
 		await corpusTransaction(async (c) => {
@@ -250,7 +282,7 @@ export async function publishDemoCorpus(
 						[row.id, pending.failure],
 					);
 				} else if (await classifyImport(c, row, pending.resume)) {
-					throw new Error(`待核对简历意外入池：${pending.filename}`);
+					throw new Error(`待核对简历意外入库：${pending.filename}`);
 				}
 			},
 		);

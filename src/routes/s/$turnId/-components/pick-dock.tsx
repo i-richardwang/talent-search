@@ -1,12 +1,5 @@
-import {
-	DownloadIcon,
-	FolderInputIcon,
-	ListIcon,
-	ListPlusIcon,
-	XIcon,
-} from "lucide-react";
+import { DownloadIcon, ListIcon, ListPlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
-import { AddToPool } from "#/components/add-to-pool";
 import { CollectToList } from "#/components/sourcing-list-actions";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
@@ -45,7 +38,6 @@ export function PickDock({
 	// 按检索名次排序而非点选顺序，确保已选清单与导出表格顺序一致
 	const chosen = [...picked.values()].sort((a, b) => a.rank - b.rank);
 	const { abilities } = useViewerPermissions();
-	const external = chosen.filter((p) => p.talentType === "外部候选人");
 	if (chosen.length === 0) return null;
 
 	return (
@@ -75,27 +67,6 @@ export function PickDock({
 					</ToolbarButton>
 				)}
 			/>
-			{abilities["pool:operate"] && external.length > 0 && (
-				<AddToPool
-					people={external.map((p) => p.personId)}
-					internal={chosen.length - external.length}
-					trigger={(open, opening) => (
-						<ToolbarButton
-							onClick={open}
-							render={
-								<Button
-									icon={FolderInputIcon}
-									loading={opening}
-									size="small"
-									type="text"
-								/>
-							}
-						>
-							加入人才池
-						</ToolbarButton>
-					)}
-				/>
-			)}
 			{abilities["export:run"] && (
 				<ExportDialog
 					loading={loading}

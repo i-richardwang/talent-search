@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { PersonCard } from "#/db/schema";
 import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
+import { ownerActions, type TouchTakeover } from "#/lib/candidates";
 import {
 	daysFrom,
 	intentOf,
@@ -16,7 +17,6 @@ import {
 	STATUS_FIELD,
 } from "#/lib/person-status";
 import type { MemberStage } from "#/lib/sourcing-list";
-import { ownerActions, type TouchTakeover } from "#/lib/talent-pool";
 import { type CurrentOwner, OwnerMenu } from "./person-owner";
 import {
 	DayText,

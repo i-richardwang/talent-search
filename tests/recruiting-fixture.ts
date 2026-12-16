@@ -1,8 +1,7 @@
 import type { Pool } from "pg";
 import { OWNER } from "./fixture";
 
-export const PUBLIC_POOL = "pool-iv-public";
-export const TECH_POOL = "pool-iv-tech";
+export const TECH_ORG = "示例科技>技术中心";
 export const USER_TECH = "user-iv-tech";
 export const USER_OTHER = "user-iv-other";
 export const USER_COE = "user-iv-coe";
@@ -25,12 +24,6 @@ export async function seedRecruitingScope(pool: Pool) {
 		 ($2, '示例科技>产品中心'),
 		 ($3, '示例科技')`,
 		[USER_TECH, USER_OTHER, USER_COE],
-	);
-	await pool.query(
-		`insert into talent_pool(id, name, visibility, org_path, created_by) values
-		 ($1, '公共招聘池', 'public', null, $3),
-		 ($2, '技术定向池', 'org', '示例科技>技术中心', $3)`,
-		[PUBLIC_POOL, TECH_POOL, OWNER],
 	);
 	await pool.query(
 		`insert into person(person_id, name, school, major, graduation_year, education_level, education_rank, school_tier, overseas_educated)

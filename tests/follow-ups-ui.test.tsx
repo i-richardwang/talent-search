@@ -125,7 +125,7 @@ describe("我的跟进", () => {
 		assert.doesNotMatch(visibleText(render({}, [], false)), /看全部/);
 		const ownedEmpty = render({ view: "owned" }, [], false);
 		assert.match(visibleText(ownedEmpty), /你还没有在跟进的候选人/);
-		assert.match(ownedEmpty, /href="\/pools[?"]/);
+		assert.match(ownedEmpty, /href="\/candidates[?"]/);
 		const filtered = visibleText(render({ q: "不存在" }, []));
 		assert.match(filtered, /没有符合筛选的人/);
 		assert.match(filtered, /清除筛选/);
@@ -149,7 +149,7 @@ describe("我的跟进", () => {
 		);
 	});
 
-	test("导航栏只给能维护人才池的账号「我的跟进」，排在新搜索和寻访清单之间", () => {
+	test("导航栏只给能维护外部人才库的账号「我的跟进」，排在新搜索和寻访清单之间", () => {
 		const user = {
 			id: "u",
 			name: "合成账号",
@@ -172,7 +172,7 @@ describe("我的跟进", () => {
 				</Routed>,
 			),
 		);
-		assert.match(operate, /新搜索 我的跟进 寻访清单 人才池/);
+		assert.match(operate, /新搜索 我的跟进 寻访清单 外部人才库/);
 		for (const poolAccess of ["read", "none"] as const) {
 			const text = visibleText(
 				renderToStaticMarkup(

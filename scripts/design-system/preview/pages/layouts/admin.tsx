@@ -9,17 +9,17 @@ import { ACCESS_ACTIONS, type AuditAction } from "#/lib/audit";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { type PersonRole, roleLine } from "#/lib/person-status";
 import { AdminPage } from "#/routes/-components/admin-page";
-import { poolSearch } from "#/routes/-lib/pool-search";
+import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { AccountsPage } from "#/routes/accounts/-components/accounts-page";
 import { AuditTable } from "#/routes/audit/-components/audit-table";
 import { AuditPeopleDrawer } from "#/routes/audit/-components/people-drawer";
+import {
+	type CandidateActions,
+	CandidateBoard,
+} from "#/routes/candidates/-components/candidate-board";
 import { PeopleTable } from "#/routes/data/-components/people-table";
 import { FollowUpsBoard } from "#/routes/follow-ups/-components/follow-ups-board";
 import { followUpSearch } from "#/routes/follow-ups/-search";
-import {
-	type PoolActions,
-	PoolBoard,
-} from "#/routes/pools/-components/pool-board";
 import { RunLogDrawer } from "#/routes/tasks/-components/run-log";
 import { TaskBoard } from "#/routes/tasks/-components/task-board";
 import { TermRecord } from "#/routes/terms/-components/term-drawer";
@@ -40,7 +40,7 @@ import { LayoutSwitch, Shell } from "./home";
 
 type Page =
 	| "follow-ups"
-	| "pools"
+	| "candidates"
 	| "tasks"
 	| "data"
 	| "terms"
@@ -52,7 +52,7 @@ function usePage(): Page {
 		select: (state) => {
 			const path = state.location.pathname;
 			if (path.startsWith("/follow-ups")) return "follow-ups";
-			if (path.startsWith("/pools")) return "pools";
+			if (path.startsWith("/candidates")) return "candidates";
 			if (path.startsWith("/data")) return "data";
 			if (path.startsWith("/terms")) return "terms";
 			if (path.startsWith("/audit")) return "audit";
@@ -251,19 +251,6 @@ function Accounts() {
 	);
 }
 
-const SAMPLE_POOLS = [
-	{
-		id: "external",
-		name: "外部人才池",
-		org_path: null,
-	},
-	{
-		id: "tech-reserve",
-		name: "技术中心储备池",
-		org_path: "示例科技>技术中心>搜索与推荐基础设施研发部",
-	},
-];
-
 const EXTERNAL_ROLE = {
 	talentType: "外部候选人",
 	curDept: "",
@@ -271,9 +258,8 @@ const EXTERNAL_ROLE = {
 	curLevel: "",
 };
 
-const SAMPLE_POOL_MEMBERS: (PersonRole & {
+const SAMPLE_CANDIDATES: (PersonRole & {
 	personId: string;
-	poolId: string;
 	name: string;
 	ownerId: string | null;
 	ownerName: string;
@@ -285,7 +271,6 @@ const SAMPLE_POOL_MEMBERS: (PersonRole & {
 })[] = [
 	{
 		personId: "T0101",
-		poolId: "external",
 		name: "林示例",
 		...EXTERNAL_ROLE,
 		recentCompany: "示例云科技",
@@ -300,7 +285,6 @@ const SAMPLE_POOL_MEMBERS: (PersonRole & {
 	},
 	{
 		personId: "T0102",
-		poolId: "external",
 		name: "周示例",
 		...EXTERNAL_ROLE,
 		recentCompany: "示例出行",
@@ -315,7 +299,6 @@ const SAMPLE_POOL_MEMBERS: (PersonRole & {
 	},
 	{
 		personId: "T0103",
-		poolId: "tech-reserve",
 		name: "陆示例",
 		...EXTERNAL_ROLE,
 		recentCompany: "示例智能",
@@ -330,7 +313,6 @@ const SAMPLE_POOL_MEMBERS: (PersonRole & {
 	},
 	{
 		personId: "T0104",
-		poolId: "tech-reserve",
 		name: "Talent 0104",
 		talentType: "在职员工",
 		curDept: "内容理解部",
@@ -348,14 +330,15 @@ const SAMPLE_POOL_MEMBERS: (PersonRole & {
 	},
 ];
 
-const SAMPLE_POOL_IMPORTS = [
+const SAMPLE_IMPORTS = [
 	{
 		id: "imp-1",
 		filename: "林示例-2026最新版.pdf",
 		status: "added",
 		message: "",
 		person_id: "T0101",
-		pool_id: "external",
+		visibility: "public" as const,
+		org_path: null,
 	},
 	{
 		id: "imp-2",
@@ -363,15 +346,17 @@ const SAMPLE_POOL_IMPORTS = [
 		status: "review",
 		message: "请确认是否为同一人",
 		person_id: null,
-		pool_id: "tech-reserve",
+		visibility: "org" as const,
+		org_path: "示例科技>技术中心",
 	},
 	{
 		id: "imp-3",
 		filename: "扫描件-20261128-未识别完整日期.pdf",
 		status: "failed",
-		message: "部分工作经历缺少起止日期，请手工核对后入池",
+		message: "部分工作经历缺少起止日期，请手工核对后入库",
 		person_id: null,
-		pool_id: "external",
+		visibility: "public" as const,
+		org_path: null,
 	},
 ];
 
@@ -379,27 +364,20 @@ const colleagues = [
 	{ id: "sample-admin", name: "演示管理员" },
 	{ id: "colleague-1", name: "陈思琪" },
 ];
-function Pools() {
-	const [roster, setRoster] = useState(SAMPLE_POOL_MEMBERS);
+function Candidates() {
+	const [roster, setRoster] = useState(SAMPLE_CANDIDATES);
 	const search = useLocation({
-		select: (location) => poolSearch(location.search),
+		select: (location) => candidateSearch(location.search),
 		structuralSharing: true,
 	});
 	const tab = search.tab ?? "members";
-	const selected =
-		tab === "imports"
-			? null
-			: (SAMPLE_POOLS.find((p) => p.id === search.poolId)?.id ?? null);
 	const { q } = search;
 	const needle = q.toLowerCase();
 	const mine = (m: (typeof roster)[number]) => m.ownerId === "sample-admin";
-	const inPool = roster.filter(
-		(m) => selected === null || m.poolId === selected,
-	);
 	const owners = colleagues.filter((c) =>
-		inPool.some((m) => m.ownerId === c.id),
+		roster.some((m) => m.ownerId === c.id),
 	);
-	const members = inPool.filter((m) => {
+	const members = roster.filter((m) => {
 		if (search.owner === "mine" && !mine(m)) return false;
 		if (search.owner === "unassigned" && m.ownerId !== null) return false;
 		if (
@@ -432,8 +410,8 @@ function Pools() {
 		].some((v) => v.toLowerCase().includes(needle));
 	});
 	const visibleImports = search.pendingOnly
-		? SAMPLE_POOL_IMPORTS.filter((t) => ["review", "failed"].includes(t.status))
-		: SAMPLE_POOL_IMPORTS;
+		? SAMPLE_IMPORTS.filter((t) => ["review", "failed"].includes(t.status))
+		: SAMPLE_IMPORTS;
 	const imports = needle
 		? visibleImports.filter((t) =>
 				[t.filename, t.message].some((v) => v.toLowerCase().includes(needle)),
@@ -441,12 +419,10 @@ function Pools() {
 		: visibleImports;
 	const summary = {
 		owners,
-		pendingImports: SAMPLE_POOL_IMPORTS.filter((t) =>
+		pendingImports: SAMPLE_IMPORTS.filter((t) =>
 			["review", "failed"].includes(t.status),
 		).length,
-		pools: SAMPLE_POOLS,
 		q,
-		selected,
 	};
 	const board =
 		tab === "imports"
@@ -466,11 +442,11 @@ function Pools() {
 					},
 				};
 
-	const actions: PoolActions = {
+	const actions: CandidateActions = {
 		loadAssignees: async () => colleagues,
 		assignOwners: async (people, toUserId) => {
 			const changes = new Set(
-				inPool
+				roster
 					.filter((m) => people.includes(m.personId) && m.ownerId !== toUserId)
 					.map((m) => m.personId),
 			);
@@ -499,17 +475,15 @@ function Pools() {
 			notes: text,
 		}),
 		recordTouch: async () => {},
-		savePool: async () => {},
-		orgs: async () => ORG_TREE,
 		refresh: () => {},
 	};
 
 	return (
-		<PoolBoard
+		<CandidateBoard
 			actions={actions}
 			board={board}
+			search={search}
 			today={SAMPLE_TODAY}
-			target={search}
 		/>
 	);
 }
@@ -519,7 +493,7 @@ function FollowUps() {
 		select: (location) => followUpSearch(location.search),
 		structuralSharing: true,
 	});
-	const owned = SAMPLE_POOL_MEMBERS.filter((m) => m.ownerId === "sample-admin");
+	const owned = SAMPLE_CANDIDATES.filter((m) => m.ownerId === "sample-admin");
 	const isDue = (m: (typeof owned)[number]) =>
 		m.nextFollowUpAt !== null && m.nextFollowUpAt <= SAMPLE_TODAY;
 	const needle = (search.q ?? "").toLowerCase();
@@ -582,7 +556,7 @@ function FollowUps() {
 function Admin() {
 	const page = usePage();
 	if (page === "follow-ups") return <FollowUps />;
-	if (page === "pools") return <Pools />;
+	if (page === "candidates") return <Candidates />;
 	if (page === "data") return <Data />;
 	if (page === "terms") return <Terms />;
 	if (page === "audit") return <Audit />;
@@ -601,22 +575,14 @@ function PageSwitch() {
 						? { to: "/tasks" }
 						: next === "follow-ups"
 							? { to: "/follow-ups" }
-							: next === "pools"
-								? {
-										search: {
-											page: undefined,
-											poolId: undefined,
-											q: "",
-											tab: undefined,
-										},
-										to: "/pools",
-									}
+							: next === "candidates"
+								? { search: candidateSearch({}), to: "/candidates" }
 								: { search: { page: undefined, q: "" }, to: `/${next}` },
 				)
 			}
 			options={[
 				{ label: "我的跟进", value: "follow-ups" },
-				{ label: "人才池", value: "pools" },
+				{ label: "外部人才库", value: "candidates" },
 				{ label: "任务", value: "tasks" },
 				{ label: "人员总库", value: "data" },
 				{ label: "技能词典", value: "terms" },

@@ -6,10 +6,10 @@ import { CAN_OPERATE_POOL, isAdminSql } from "#/db/access";
 import { asReader, type DbExecutor, lockPoolOperator } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { type Touch, touchSchema } from "#/ingestion/touch";
-import type { TouchTakeover } from "#/lib/talent-pool";
+import type { TouchTakeover } from "#/lib/candidates";
 
-export const CONTACTABLE_PEOPLE = `select m.person_id from pool_member m where
- not exists(select from visible_employment h where h.person_id=m.person_id)`;
+export const CONTACTABLE_PEOPLE = `select s.person_id from profile_source s where s.visibility is not null
+ and not exists(select from visible_employment h where h.person_id=s.person_id)`;
 
 const ACTIVE_VIEWER_JOIN =
 	"join auth_user u on u.id = current_setting('talent.scope', true) and u.banned is not true";

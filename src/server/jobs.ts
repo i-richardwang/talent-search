@@ -13,7 +13,6 @@ import {
 import { collectFiles } from "./resume-files";
 import { reviewJudge } from "./review";
 import { processNextResume } from "./talent-import";
-import { ensureDefaultPool } from "./talent-pools";
 import { runTask } from "./tasks";
 
 export type JobKind = Exclude<TaskKind, "sync">;
@@ -58,7 +57,6 @@ async function setup(boss: PgBoss): Promise<void> {
 			for (const job of jobs) await runTask(kind, jobPayload.parse(job.data));
 		});
 	}
-	await ensureDefaultPool();
 	await boss.createQueue("resume-import", { policy: "exclusive" });
 	await boss.schedule("resume-import", "* * * * *");
 	await boss.work("resume-import", async () => {

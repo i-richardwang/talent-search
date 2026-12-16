@@ -8,7 +8,6 @@ const FACETS: Facets = {
 	touchIntent: [{ value: "开放可聊", n: 5 }],
 	touchRecency: [{ value: "半年以上未联系", n: 5 }],
 	talentType: [{ value: "外部候选人", n: 5 }],
-	pool: [{ value: "示例池", n: 5 }],
 	seq: [
 		{ value: { l1: "技术", l2: "数据科学" }, n: 114 },
 		{ value: { l1: "商业分析", l2: "数据科学" }, n: 27 },
@@ -185,7 +184,6 @@ describe("控件侧", () => {
 				"人才类型",
 				"求职意向",
 				"最近联系",
-				"人才池",
 				"序列",
 				"职级",
 				"经历来源",

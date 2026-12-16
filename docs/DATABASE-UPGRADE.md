@@ -2,6 +2,233 @@
 
 所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。根据目标库当前结构按需执行对应章节。
 
+## 从 1bdcb109 升级：单一外部人才库与资料可见范围
+
+适用于仍有 `talent_pool`、`pool_member` 两张表的数据库。升级后外部资料不再按池归属，每份外部资料、待确认导入和面试记录各自带可见范围（`visibility` 为 `public` 或 `org`，`org` 时 `org_path` 为可见组织）；原来的池按自身的可见范围折算，可见范围相同的多个池合并为一份。
+
+先在多池版本上完成本手册其他适用章节里 `db:push` 之前的步骤，再停用应用、解析调度和外部领题提交，在停写备份副本上做下面三件事。
+
+1. 预查面试记录的归属。旧面试记录挂在人身上，升级后归最初导入它的招聘批次资料所在的范围；同一个人在多个范围都有招聘批次资料时，列出来人工确认：
+
+   ```sql
+   select s.person_id, array_agg(distinct coalesce(p.org_path, '全公司')) as ranges
+   from public.profile_source s join public.talent_pool p on p.id = s.pool_id
+   where s.source_kind = 'recruiting_batch'
+     and exists (select from public.interview_process ip where ip.person_id = s.person_id)
+   group by s.person_id
+   having count(distinct (p.visibility, coalesce(p.org_path, ''))) > 1;
+   ```
+
+2. 执行迁移事务（任一步失败整体回滚）。同一范围内加池复制出的原件副本只留最早一份，招聘批次只留最新一份；各范围只有最新一版资料挂检索经历；联系方式按项合并到该范围最新一版资料里，手机与邮箱身份随之保留；教育只留最新一版写明的逐段教育；最后删去两张池表：
+
+   ```sql
+   begin;
+
+   do $$ begin
+     if to_regclass('public.talent_pool') is null or to_regclass('public.pool_member') is null then
+       raise exception '目标库没有 talent_pool / pool_member，不适用本节';
+     end if;
+   end $$;
+
+   -- 视图与依赖它们的读取策略随后由 db:push 按新定义重建。
+   do $$ declare v record; begin
+     for v in select schemaname, viewname from pg_views where schemaname in ('public', 'catalog') loop
+       execute format('drop view if exists %I.%I cascade', v.schemaname, v.viewname);
+     end loop;
+   end $$;
+
+   create temp table pool_range on commit drop as
+     select id as pool_id, visibility, org_path from public.talent_pool;
+
+   -- 外部资料：池 → 可见范围
+   alter table public.profile_source add column visibility text, add column org_path text;
+   update public.profile_source s set visibility = r.visibility, org_path = r.org_path
+     from pool_range r where r.pool_id = s.pool_id;
+
+   -- 同一范围内的重复资料：同一原件留最早的一份（加池复制出的副本删去），招聘批次留最新的一份。
+   create temp table duplicate_profile on commit drop as
+     select id, keep, source_kind from (
+       select id, source_kind, first_value(id) over w as keep, row_number() over w as n
+       from public.profile_source where source_kind = 'pdf_resume'
+       window w as (partition by resume_file_id, person_id, visibility, coalesce(org_path, '') order by seq)
+     ) d where n > 1
+     union all
+     select id, keep, source_kind from (
+       select id, source_kind, first_value(id) over w as keep, row_number() over w as n
+       from public.profile_source where source_kind = 'recruiting_batch'
+       window w as (partition by person_id, visibility, coalesce(org_path, '') order by captured_at desc, seq desc)
+     ) d where n > 1;
+   create temp table linked_before on commit drop as
+     select distinct pe.experience_id from public.profile_experience pe
+     join public.profile_source s on s.id = pe.profile_id where s.visibility is not null;
+   insert into public.profile_experience(profile_id, person_id, experience_id)
+     select d.keep, pe.person_id, pe.experience_id
+     from duplicate_profile d join public.profile_experience pe on pe.profile_id = d.id
+     where d.source_kind = 'pdf_resume'
+     on conflict do nothing;
+   delete from public.profile_source where id in (select id from duplicate_profile);
+
+   -- 每人每个范围的最新一版；检索经历、教育与联系方式身份只随它生效。
+   create temp table range_latest on commit drop as
+     select distinct on (person_id, visibility, coalesce(org_path, ''))
+       id, person_id, pool_id, visibility, org_path, parsed
+     from public.profile_source where visibility is not null
+     order by person_id, visibility, coalesce(org_path, ''), captured_at desc, seq desc;
+
+   -- 旧版联系方式按池存在 pool_member（已与同池上一版合并）。同一范围有多个池时逐项合并：
+   -- 最新一版所在池的优先，其余池补空缺；合并结果写进该范围最新一版资料。
+   create temp table range_contact on commit drop as
+     select distinct on (l.id, c.key) l.id as profile_id, l.person_id, c.key as field, c.value, m.pool_id
+     from range_latest l
+     join pool_range r on r.visibility = l.visibility and r.org_path is not distinct from l.org_path
+     join public.pool_member m on m.pool_id = r.pool_id and m.person_id = l.person_id
+     cross join jsonb_each_text(m.contacts) c
+     where c.key in ('phone', 'email', 'wechat') and c.value <> ''
+     order by l.id, c.key, (m.pool_id = l.pool_id) desc, m.pool_id;
+   update public.profile_source s set parsed = jsonb_set(s.parsed, '{contacts}', jsonb_build_object(
+       'phone', coalesce((select value from range_contact rc where rc.profile_id = s.id and rc.field = 'phone'), ''),
+       'email', coalesce((select value from range_contact rc where rc.profile_id = s.id and rc.field = 'email'), ''),
+       'wechat', coalesce((select value from range_contact rc where rc.profile_id = s.id and rc.field = 'wechat'), '')))
+     where s.id in (select id from range_latest);
+
+   delete from public.profile_experience pe using public.profile_source s
+     where pe.profile_id = s.id and s.visibility is not null
+       and not exists (select from range_latest l where l.id = s.id);
+   delete from public.experience e
+     where e.id in (select experience_id from linked_before)
+       and not exists (select from public.profile_experience pe where pe.experience_id = e.id);
+   delete from public.phrase p
+     where not exists (select from public.experience_phrase ep where ep.phrase_id = p.id);
+
+   -- 身份：手机与邮箱只留合并后联系方式所取自的那个池的那份；招聘编号只在该范围仍有批次资料时保留。
+   alter table public.person_identity add column visibility text, add column org_path text;
+   update public.person_identity i set visibility = r.visibility, org_path = r.org_path
+     from pool_range r where r.pool_id = i.origin;
+   delete from public.person_identity i
+     where i.origin <> 'hris' and i.kind in ('phone', 'email')
+       and not exists (select from range_contact rc
+         where rc.person_id = i.person_id and rc.field = i.kind and rc.pool_id = i.origin);
+   delete from public.person_identity i
+     where i.kind = 'candidate_id' and not exists (
+       select from public.profile_source s where s.source_kind = 'recruiting_batch'
+         and s.person_id = i.person_id and s.visibility = i.visibility
+         and s.org_path is not distinct from i.org_path);
+   delete from public.person_identity a using public.person_identity b
+     where a.ctid > b.ctid and a.kind = b.kind and a.value = b.value and a.person_id = b.person_id
+       and a.visibility is not distinct from b.visibility and a.org_path is not distinct from b.org_path;
+   alter table public.person_identity drop column origin;
+
+   -- 教育：只留各范围最新一版写明的逐段教育；只有最高学历汇总的由检索目录按资料补出。
+   alter table public.person_education add column visibility text, add column org_path text;
+   update public.person_education e set visibility = r.visibility, org_path = r.org_path
+     from pool_range r where r.pool_id = e.origin;
+   delete from public.person_education e
+     where not exists (
+       select from range_latest l where l.person_id = e.person_id and l.pool_id = e.origin
+         and jsonb_typeof(l.parsed -> 'educations') = 'array'
+         and jsonb_array_length(l.parsed -> 'educations') > 0);
+   alter table public.person_education drop column origin;
+   alter table public.person_education alter column visibility set not null;
+
+   -- 面试记录归最初导入它的批次资料所在范围；没有批次资料的（如已入职员工）为全公司可见。
+   alter table public.interview_process
+     add column visibility text not null default 'public', add column org_path text;
+   update public.interview_process ip set visibility = b.visibility, org_path = b.org_path
+     from (select distinct on (person_id) person_id, visibility, org_path from public.profile_source
+           where source_kind = 'recruiting_batch' order by person_id, seq) b
+     where b.person_id = ip.person_id;
+   alter table public.interview_process drop constraint interview_process_person_external;
+
+   -- 待确认的导入任务
+   alter table public.resume_import
+     add column visibility text not null default 'public', add column org_path text;
+   update public.resume_import t set visibility = r.visibility, org_path = r.org_path
+     from pool_range r where r.pool_id = t.pool_id;
+
+   alter table public.resume_import drop column pool_id;
+   alter table public.profile_source drop column pool_id;
+   drop table public.pool_member, public.talent_pool cascade;
+
+   alter table public.profile_source
+     add constraint profile_range check ((visibility is null and org_path is null)
+       or (visibility = 'public' and org_path is null)
+       or (visibility = 'org' and org_path is not null and btrim(org_path) <> '')),
+     add constraint profile_origin_3 check (
+       (source_kind = 'hris' and visibility is null and resume_file_id is null and parsed is null)
+       or (source_kind = 'pdf_resume' and visibility is not null and resume_file_id is not null and parsed is not null and filename is not null)
+       or (source_kind = 'recruiting_batch' and visibility is not null and resume_file_id is null and parsed is not null));
+   alter table public.person_identity
+     add constraint person_identity_range check ((visibility is null and org_path is null)
+       or (visibility = 'public' and org_path is null)
+       or (visibility = 'org' and org_path is not null and btrim(org_path) <> ''));
+   alter table public.person_education
+     add constraint person_education_range check ((visibility = 'public' and org_path is null)
+       or (visibility = 'org' and org_path is not null and btrim(org_path) <> ''));
+   alter table public.interview_process
+     add constraint interview_process_range check ((visibility = 'public' and org_path is null)
+       or (visibility = 'org' and org_path is not null and btrim(org_path) <> ''));
+   alter table public.resume_import
+     add constraint resume_import_range check ((visibility = 'public' and org_path is null)
+       or (visibility = 'org' and org_path is not null and btrim(org_path) <> ''));
+   create unique index person_identity_key on public.person_identity
+     (kind, value, person_id, coalesce(visibility, ''), coalesce(org_path, ''));
+   create unique index recruiting_batch_profile_per_range on public.profile_source
+     (person_id, visibility, coalesce(org_path, '')) where source_kind = 'recruiting_batch';
+   create unique index profile_original_per_range on public.profile_source
+     (resume_file_id, person_id, visibility, coalesce(org_path, '')) where resume_file_id is not null;
+   create index profile_versions on public.profile_source (person_id, visibility, org_path, captured_at);
+   create unique index interview_process_person_external_range on public.interview_process
+     (person_id, external_id, visibility, coalesce(org_path, ''));
+
+   commit;
+   ```
+
+3. 将 `DATABASE_URL` 指向该副本运行 `bun run db:push`，重建视图和读取策略（无需应答提示）。四个按范围去重的唯一索引（`person_identity_key`、`recruiting_batch_profile_per_range`、`profile_original_per_range`、`interview_process_person_external_range`）用了表达式，之后每次 `db:push` 都会删除重建，属预期。然后重启应用安装 RLS 条件。
+
+切换前确认以下核对查询：第 1–5 条全部为空或 0，第 6 条每个范围的最新资料数与旧库对应池去重后的人数一致，第 7 条最后一列为 0：
+
+```sql
+-- 1. 旧池表与列已移除（应为 0 行）
+select table_name, column_name from information_schema.columns
+  where table_schema = 'public' and (table_name in ('talent_pool', 'pool_member', 'visible_pool') or column_name in ('pool_id', 'origin'));
+-- 2. 同一范围内没有重复资料（应为 0 行）
+select person_id, visibility, org_path, resume_file_id, count(*) from profile_source where visibility is not null
+  group by 1, 2, 3, 4 having count(*) > 1 and (bool_or(resume_file_id is not null) or count(*) filter (where source_kind = 'recruiting_batch') > 1);
+-- 3. 身份与教育都有同范围的资料（应为 0）
+select 'identity' as what, count(*) from person_identity i where not exists (select from profile_source s
+  where s.person_id = i.person_id and s.visibility is not distinct from i.visibility and s.org_path is not distinct from i.org_path)
+union all
+select 'education', count(*) from person_education e where not exists (select from profile_source s
+  where s.person_id = e.person_id and s.visibility = e.visibility and s.org_path is not distinct from e.org_path);
+-- 4. 只有各范围最新一版挂着检索经历（应为 0）
+select count(*) as stale_links from profile_experience pe join profile_source s on s.id = pe.profile_id
+  where s.visibility is not null and exists (select from profile_source n where n.person_id = s.person_id
+    and n.visibility = s.visibility and n.org_path is not distinct from s.org_path
+    and (n.captured_at, n.seq) > (s.captured_at, s.seq));
+-- 5. 没有孤立经历与说法（应为 0）
+select (select count(*) from experience e where not exists (select from profile_experience pe where pe.experience_id = e.id)) as orphan_experiences,
+       (select count(*) from phrase p where not exists (select from experience_phrase ep where ep.phrase_id = p.id)) as orphan_phrases;
+-- 6. 联系方式随最新一版：各范围最新一版的联系方式条数
+select visibility, org_path, count(*) as latest, count(*) filter (where exists (select from jsonb_each_text(coalesce(parsed -> 'contacts', '{}')) c where c.value <> '')) as with_contacts
+  from (select distinct on (person_id, visibility, coalesce(org_path, '')) * from profile_source where visibility is not null
+        order by person_id, visibility, coalesce(org_path, ''), captured_at desc, seq desc) l group by 1, 2 order by 1, 2;
+-- 7. 面试记录的范围分布；指定组织的面试记录在该范围有资料（最后一列应为 0）
+select visibility, org_path, count(*) as interviews, count(*) filter (where not exists (select from profile_source s
+  where s.person_id = ip.person_id and s.visibility = ip.visibility and s.org_path is not distinct from ip.org_path)) as without_source
+  from interview_process ip group by 1, 2 order by 1, 2;
+-- 8. 带有人才池条件的历史搜索轮次（这些轮次的结果不能原样重跑）
+select count(*) as turns_with_pool_filter from search_turn where spec::text like '%"pools"%';
+```
+
+再用管理员、两个不同组织的外部人才库账号和未开通外部人才库的账号分别打开外部人才库与候选人详情，确认仅指定组织可见的资料、面试记录、联系方式和教育只出现在对应组织的账号下。
+
+其他影响：
+
+- 历史搜索轮次不改写。第 8 条查出的轮次带人才池条件，回看时无法再执行，需要重新搜索；网址里旧的人才池参数会被忽略。
+- `/pools` 下的旧链接全部失效，外部人才库在 `/candidates`。
+- 账号的外部人才库权限沿用原值（关闭 / 只读 / 可维护）。
+- 历史审计中的 `talent-remove` 记录现在显示为「删除外部资料」。
+
 ## 从 95937933 升级：独立抽取与对齐
 
 暂停应用、解析调度以及外部领题和提交，在停写备份副本执行下列事务。保留正式表中已生效的短语和推断序列。旧影子表里的未发布结果需要重新领题。旧 `derived_identity` 无法还原两个提示词哈希，所以存量哈希留空，后续可用 `--refresh-extract`、`--refresh-align` 分批补齐。旧模型解析结果登记为语义版本 1，目录指纹以升级时的序列目录为准。旧无模型模式生成的原文索引仅登记短语内容哈希，两项版本保留为空。

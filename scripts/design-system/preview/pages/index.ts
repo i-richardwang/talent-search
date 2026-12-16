@@ -79,13 +79,13 @@ import { ReadingPage } from "./patterns/reading";
 import { StatesPage } from "./patterns/states";
 import { CareerBarPage } from "./product/career-bar";
 import { EvidencePage } from "./product/evidence";
+import { FollowUpRecordsPage } from "./product/follow-up-records";
 import { OrgPickerPage } from "./product/org-picker";
 import { PersonDetailPage } from "./product/person-detail";
 import { ResultListPage } from "./product/result-list";
 import { RosterPage } from "./product/roster";
 import { SourcingListsPage } from "./product/sourcing-lists";
 import { StatusBadgePage } from "./product/status-badge";
-import { TalentPoolPage } from "./product/talent-pool";
 import { ThreadPage } from "./product/thread";
 import { TimelinePage } from "./product/timeline";
 
@@ -170,7 +170,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"product/status-badge": StatusBadgePage,
 	"product/org-picker": OrgPickerPage,
 	"product/person-detail": PersonDetailPage,
-	"product/talent-pool": TalentPoolPage,
+	"product/follow-up-records": FollowUpRecordsPage,
 	"product/roster": RosterPage,
 	"product/sourcing-lists": SourcingListsPage,
 	"layouts/login": LoginPage,

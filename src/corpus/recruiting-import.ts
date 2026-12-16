@@ -3,23 +3,25 @@ import type { PoolClient } from "pg";
 import { ROUND_HAS_EVALUATION } from "#/db/schema";
 import {
 	asReader,
-	authorizedPool,
+	authorizedRange,
 	lockPoolOperator,
 	provisionReader,
 } from "#/db/snapshot";
 import { contactKeys } from "#/identity/contacts";
 import {
+	activateRange,
 	createProfilePerson,
-	isCurrentProfile,
-	publishContacts,
-	replaceEducations,
-	replaceExperiences,
+	isLatestInRange,
+	mergeContacts,
+	priorInRange,
 } from "#/ingestion/profile";
 import {
+	assertPublishable,
 	cleanExperience,
 	educationSummary,
 	type Resume,
 } from "#/ingestion/resume";
+import { type ProfileRange, profileRangeOf } from "#/lib/visibility";
 import { recordPeople } from "#/server/audit";
 import { prunePhrases } from "./phrases";
 import type {
@@ -67,7 +69,6 @@ function prepareProfile(
 		email: candidate.email,
 		wechat: candidate.wechat,
 	};
-	const cleaned = jobs?.map((job) => cleanExperience(job, contacts));
 	const educations = schools?.map((ed) => ({
 		...educationOf(ed),
 		start: ed.start,
@@ -79,37 +80,15 @@ function prepareProfile(
 		...educationSummary(educationOf(candidate), educations),
 		educations: educations ?? [],
 		contacts,
-		experiences: (cleaned ?? []).map(
-			({ type, company, title, description, start, end }) => ({
-				type,
-				company,
-				title,
-				description,
-				start,
-				end,
-			}),
-		),
+		experiences: (jobs ?? []).map((job) => {
+			const { type, company, title, description, start, end } = cleanExperience(
+				job,
+				contacts,
+			);
+			return { type, company, title, description, start, end };
+		}),
 	};
-	return {
-		resume,
-		schools: schools?.map((ed) => ({
-			school: ed.school,
-			major: ed.major,
-			educationLevel: ed.education_level,
-			educationRank: ed.education_rank,
-			schoolTier: ed.school_tier,
-			overseasEducated: ed.overseas_educated,
-			startDate: ed.start_date,
-			endDate: ed.end_date,
-			graduationYear: ed.graduation_year,
-		})),
-		jobs: cleaned?.map((job) => ({
-			...job,
-			experienceType: job.type,
-			startDate: job.start_date,
-			endDate: job.end_date,
-		})),
-	};
+	return { resume, schools, jobs };
 }
 
 async function authorizedCandidates(
@@ -121,25 +100,14 @@ async function authorizedCandidates(
 		await lockPoolOperator(c, actorId);
 		return [];
 	}
-	const keys = [...new Set(candidates.map((candidate) => candidate.pool))];
-	const { rows } = await asReader(c, actorId, () =>
-		c.query<{ key: string; id: string }>(
-			`select k.key,p.id from unnest($1::text[]) k(key) join talent_pool p on p.id=k.key or p.name=k.key`,
-			[keys],
-		),
+	const targets = candidates.map((candidate) => ({
+		candidate,
+		range: profileRangeOf(candidate.visibility, candidate.org_path),
+	}));
+	const ranges = new Map(
+		targets.map(({ range }) => [`${range.visibility}:${range.orgPath}`, range]),
 	);
-	const pools = new Map<string, string>();
-	for (const { key, id } of rows) {
-		if (pools.has(key)) throw new Error("目标人才池名称与编号冲突");
-		pools.set(key, id);
-	}
-	const targets = candidates.map((candidate) => {
-		const poolId = pools.get(candidate.pool);
-		if (!poolId) throw new Error("找不到这个人才池");
-		return { candidate, poolId };
-	});
-	for (const id of new Set(targets.map((t) => t.poolId)))
-		await authorizedPool(c, actorId, id);
+	for (const range of ranges.values()) await authorizedRange(c, actorId, range);
 	return targets;
 }
 
@@ -170,7 +138,7 @@ async function resolvePersonId(
 
 type CandidateProfile = {
 	personId: string;
-	poolId: string;
+	range: ProfileRange;
 	actorId: string;
 	asOf: string;
 	batchLabel: string;
@@ -181,28 +149,26 @@ async function saveBatchVersion(
 	target: CandidateProfile,
 	resume: Resume,
 ) {
-	const { personId, poolId, actorId, asOf, batchLabel } = target;
+	const { personId, range, actorId, asOf, batchLabel } = target;
 	const profile = await c.query<{ id: string }>(
-		`insert into profile_source(person_id, source_kind, pool_id, filename, created_by, captured_at, parsed, recruitment)
-		 values($1, 'recruiting_batch', $2, $3, $4, $5::date, $6, $7)
-		 on conflict (person_id, pool_id) where source_kind = 'recruiting_batch'
+		`insert into profile_source(person_id, source_kind, visibility, org_path, filename, created_by, captured_at, parsed, recruitment)
+		 values($1, 'recruiting_batch', $2, $3, $4, $5, $6::date, $7, $8)
+		 on conflict (person_id, visibility, (coalesce(org_path, ''))) where source_kind = 'recruiting_batch'
 		 do update set filename=excluded.filename, created_by=excluded.created_by,
 			captured_at=excluded.captured_at, parsed=excluded.parsed, recruitment=excluded.recruitment
 		 where profile_source.captured_at <= excluded.captured_at returning id`,
-		[personId, poolId, batchLabel, actorId, asOf, resume, resume.recruitment],
+		[
+			personId,
+			range.visibility,
+			range.orgPath,
+			batchLabel,
+			actorId,
+			asOf,
+			resume,
+			resume.recruitment,
+		],
 	);
 	return profile.rows[0]?.id;
-}
-
-async function previousProfile(c: PoolClient, target: CandidateProfile) {
-	const { personId, poolId, asOf } = target;
-	return (
-		await c.query<{ id: string; parsed: Resume }>(
-			`select id,parsed from profile_source where person_id=$1 and pool_id=$2 and captured_at <= $3::date
-			 order by captured_at desc,seq desc limit 1`,
-			[personId, poolId, asOf],
-		)
-	).rows[0];
 }
 
 function inheritSections(
@@ -231,34 +197,29 @@ async function saveCandidateProfile(
 	target: CandidateProfile,
 	incoming: ReturnType<typeof prepareProfile>,
 ) {
-	const { personId, poolId, actorId, externalId } = target;
-	const { resume, schools, jobs } = incoming;
-	const prior =
-		!schools || !jobs ? await previousProfile(c, target) : undefined;
+	const { personId, range, asOf, externalId } = target;
+	const { resume } = incoming;
+	const prior = await priorInRange(c, personId, range, asOf);
 	if (prior) inheritSections(incoming, prior.parsed);
+	resume.contacts = mergeContacts(resume.contacts, prior?.parsed.contacts);
+	assertPublishable(resume, asOf);
 	const profileId = await saveBatchVersion(c, target, resume);
 	if (!profileId) return "stale";
 	await c.query(
-		`insert into person_identity(person_id, kind, value, origin)
-		 values($1, 'candidate_id', $2, $3) on conflict do nothing`,
-		[personId, externalId, poolId],
+		`insert into person_identity(person_id, kind, value, visibility, org_path)
+		 values($1, 'candidate_id', $2, $3, $4) on conflict do nothing`,
+		[personId, externalId, range.visibility, range.orgPath],
 	);
-	if (!(await isCurrentProfile(c, personId, poolId, profileId)))
+	if (!(await isLatestInRange(c, personId, range, profileId)))
 		return "historical";
-	await publishContacts(c, personId, poolId, actorId, resume.contacts);
-	if (schools) await replaceEducations(c, personId, poolId, schools);
-	if (jobs) await replaceExperiences(c, personId, poolId, profileId, jobs);
-	else if (prior && prior.id !== profileId)
-		await c.query(
-			"update profile_experience set profile_id=$1 where profile_id=$2",
-			[profileId, prior.id],
-		);
+	await activateRange(c, personId, range);
 	return "current";
 }
 
 async function saveInterview(
 	c: PoolClient,
 	personId: string,
+	range: ProfileRange,
 	externalId: string,
 	asOf: string,
 	interview: RecruitingBatch["interviews"][number],
@@ -268,10 +229,10 @@ async function saveInterview(
 		`insert into interview_process(
 			person_id, external_id, recruitment, job_title, job_seq_l1, job_seq_l2,
 			target_level, applied_at, ended_at, outcome, outcome_reason,
-			overall_score, evaluation_missing, captured_at
+			overall_score, evaluation_missing, captured_at, visibility, org_path
 		)
-		values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::date)
-		on conflict(person_id, external_id) do update set
+		values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::date, $17, $18)
+		on conflict(person_id, external_id, visibility, (coalesce(org_path, ''))) do update set
 			recruitment = excluded.recruitment,
 			job_title = excluded.job_title,
 			job_seq_l1 = excluded.job_seq_l1,
@@ -304,6 +265,8 @@ async function saveInterview(
 			asOf,
 			rounds !== undefined,
 			interview.explicitMissing,
+			range.visibility,
+			range.orgPath,
 		],
 	);
 	const processRowId = upserted.rows[0]?.id;
@@ -369,11 +332,12 @@ async function importProfiles(
 	const created = new Set<string>();
 	const updated = new Set<string>();
 	const people = new Map<string, string>();
+	const ranges = new Map<string, ProfileRange>();
 	const counts = {
 		experiences: 0,
 		educations: 0,
 	};
-	for (const [index, { candidate, poolId }] of targets.entries()) {
+	for (const [index, { candidate, range }] of targets.entries()) {
 		const externalId = namespace + candidate.candidate_id;
 		const profile = prepareProfile(
 			candidate,
@@ -389,11 +353,12 @@ async function importProfiles(
 		);
 		const personId = existing ?? (await createProfilePerson(c, profile.resume));
 		people.set(candidate.candidate_id, personId);
+		ranges.set(candidate.candidate_id, range);
 		const version = await saveCandidateProfile(
 			c,
 			{
 				personId,
-				poolId,
+				range,
 				actorId,
 				asOf: batch.asOf,
 				batchLabel,
@@ -408,7 +373,7 @@ async function importProfiles(
 			counts.experiences += profile.jobs?.length ?? 0;
 		}
 	}
-	return { people, created, updated, ...counts };
+	return { people, ranges, created, updated, ...counts };
 }
 
 async function importInterviews(
@@ -416,6 +381,7 @@ async function importInterviews(
 	batch: RecruitingBatch,
 	namespace: string,
 	people: Map<string, string>,
+	ranges: Map<string, ProfileRange>,
 ) {
 	const rounds = childrenByParent(
 		batch.interviewRounds,
@@ -426,11 +392,13 @@ async function importInterviews(
 	const counts = { interviews: 0, interviewRounds: 0 };
 	for (const interview of batch.interviews) {
 		const personId = people.get(interview.candidate_id);
-		if (!personId) throw new Error("面试流程缺少对应候选人");
+		const range = ranges.get(interview.candidate_id);
+		if (!personId || !range) throw new Error("面试流程缺少对应候选人");
 		const processRounds = rounds(interview.process_id);
 		const saved = await saveInterview(
 			c,
 			personId,
+			range,
 			namespace + interview.process_id,
 			batch.asOf,
 			interview,
@@ -464,6 +432,7 @@ export async function importRecruitingBatch(
 			batch,
 			namespace,
 			profiles.people,
+			profiles.ranges,
 		);
 		const updated = new Set([...profiles.updated, ...interviews.updated]);
 		for (const id of profiles.created) updated.delete(id);

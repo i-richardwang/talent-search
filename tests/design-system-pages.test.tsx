@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PersonData } from "#/components/person-detail";
-import { ResumePreview } from "#/components/resume-sources";
+import { ResumePreview, ResumeSources } from "#/components/resume-sources";
 import { PersonProfilePage } from "#/routes/p/$personId";
 import { Person } from "#/routes/s/$turnId/-components/person";
 import { PAGES } from "../scripts/design-system/preview/pages";
@@ -133,18 +133,13 @@ test("页头是名字和一排图标按钮，概要用属性列表写跟进和�
 		"最近联系",
 		"跟进人",
 		"联系方式",
-		"所在人才池",
 	])
 		assert.match(text(summary), new RegExp(label), label);
+	assert.doesNotMatch(text(summary), /人才池|可见/);
 	assert.match(summary, />开放可聊</);
 	assert.doesNotMatch(summary, /ui-tag-color-success/);
 	assert.match(summary, /13800000001/);
-	assert.match(
-		summary,
-		/<a[^>]*href="\/pools\?poolId=external[^"]*"[^>]*>外部人才池<\/a>/,
-	);
-	assert.match(summary, /技术中心储备池/);
-	assert.match(summary, /aria-label="加入人才池"/);
+	assert.match(summary, /lin_sample/);
 	assert.doesNotMatch(
 		summary,
 		/示例大学|\/api\/resumes\/|可以加入的清单|登记联系|海外学历/,
@@ -159,7 +154,7 @@ test("只读的账号和在职员工的页头没有登记联系，只有加入�
 		);
 		const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
 		assert.match(header, /aria-label="加入清单"/);
-		assert.doesNotMatch(html, /登记联系|加入其他人才池/);
+		assert.doesNotMatch(html, /登记联系|删除该份简历/);
 	}
 });
 
@@ -251,6 +246,22 @@ test("履历与原件对照的右栏：一行换版本、打开和下载，下�
 	assert.equal(tabLabels(html).length, 2);
 	assert.match(html, /<iframe[^>]*src="\/api\/resumes\/src-sample-2"/);
 	assert.equal(html.split('aria-label="下载"').length - 1, 1);
+});
+
+test("简历原件逐份列出：仅指定组织可见的标出组织，能删的才有删除按钮", () => {
+	const html = renderToStaticMarkup(
+		<Routed url="/p/ext-sample-01">
+			<ResumeSources external items={SAMPLE_SOURCES} />
+		</Routed>,
+	);
+	const blocks = html.split("ui-block-outlined").slice(1);
+	assert.equal(blocks.length, 2);
+	const [publicSource, orgSource] = blocks;
+	assert.doesNotMatch(text(publicSource ?? ""), /可见/);
+	assert.match(text(orgSource ?? ""), /仅技术中心可见/);
+	assert.match(publicSource ?? "", /aria-label="删除该份简历"/);
+	assert.doesNotMatch(orgSource ?? "", /删除该份简历/);
+	assert.match(html, /aria-label="上传新版简历"|上传新版简历/);
 });
 
 test("单选框预览同时展示列表行的已选与未选状态", () => {

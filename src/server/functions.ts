@@ -14,6 +14,7 @@ import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/search/keywords";
 import { sanitizeFilters, sanitizeLimit } from "#/search/params";
 import type { SearchOutcome } from "#/search/result";
 import { search, suggest } from "#/search/search";
+import { organizations } from "./accounts";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { authenticated, requireAbility } from "./auth-functions";
 import { peoplePage, personDetail } from "./data";
@@ -294,6 +295,11 @@ export const termTree = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.handler(({ context }) => listTermTree({ account: context.viewer.id }));
 
+/** 当前账号权限范围内的组织，供清单共享与外部资料可见范围选择。 */
+export const loadMyOrganizations = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.handler(({ context }) => organizations(context.viewer.id));
+
 export const quickLookup = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(z.object({ q: z.string().max(60).optional() }).optional())
@@ -302,7 +308,7 @@ export const quickLookup = createServerFn({ method: "GET" })
 		const pattern = raw ? `%${escapeLike(raw)}%` : null;
 		const userId = context.viewer.id;
 		return withReadSnapshot({ account: userId }, async (c) => {
-			const [people, lists, pools, searches] = await Promise.all([
+			const [people, lists, searches] = await Promise.all([
 				pattern
 					? c.query<PersonRole & { personId: string; name: string }>(
 							`select p.person_id as "personId", p.name, ${PERSON_ROLE}
@@ -317,13 +323,6 @@ export const quickLookup = createServerFn({ method: "GET" })
  from sourcing_list l
  where ($1::text is null or l.name ilike $1 or l.brief ilike $1)
  order by l.status asc, l.updated_at desc, l.id limit 5`,
-					[pattern],
-				),
-				c.query<{ id: string; name: string }>(
-					`select p.id, p.name
- from talent_pool p
- where ($1::text is null or p.name ilike $1)
- order by p.name limit 5`,
 					[pattern],
 				),
 				c.query<{ turnId: string; title: string; mode: SearchMode }>(
@@ -341,7 +340,6 @@ export const quickLookup = createServerFn({ method: "GET" })
 			return {
 				people: people.rows,
 				lists: lists.rows,
-				pools: pools.rows,
 				searches: searches.rows,
 			};
 		});

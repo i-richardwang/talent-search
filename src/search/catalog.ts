@@ -67,14 +67,7 @@ const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 			dimension: "talentType",
 			values: "enum",
 			meaning:
-				"有权查看的在职员工或外部候选人；仅有池资料时没有内部职级、部门、入职日、绩效",
-		},
-		pools: {
-			type: "text[]",
-			label: "人才池",
-			dimension: "pool",
-			meaning: "这个人在当前账号可见的人才池",
-			values: "enum",
+				"有权查看的在职员工或外部候选人；只有外部资料的人没有内部职级、部门、入职日、绩效",
 		},
 		person_id: {
 			type: "text",
@@ -355,7 +348,7 @@ const education: CatalogRelation<ColumnsOf<typeof catalogEducation>> = {
 	},
 	notes: [
 		"查多段教育组合条件（如本科 985 且硕士计算机/AI 专业、25/26 届）用 exists (select 1 from education ed where ed.person_id = p.person_id and ...) 分别约束每一段。",
-		"部分历史数据只有 person 上的最高学历汇总、没有拆分教育段，只查最高学历时仍优先读 person。",
+		"只有最高学历汇总、没有拆分教育段的人在这里也有一行（入学、毕业日期为空）；只查最高学历时仍优先读 person。",
 	],
 };
 

@@ -9,10 +9,12 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import { Tabs } from "#/components/ui/tabs";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
+import { useRangeDraft, VisibilityField } from "#/components/visibility-field";
 import type { IdentityCandidate } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
 import { REVIEW_REASON, type Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
+import { type ProfileRange, rangeNote } from "#/lib/visibility";
 import { useResumeDraft } from "../-lib/resume-draft";
 import { ExperienceFields } from "./experience-fields";
 import { IdentityChoice } from "./identity-choice";
@@ -27,7 +29,7 @@ export function ResumeReview({
 	initialTouch,
 	notice,
 	onDecision,
-	pool,
+	range: initialRange,
 	queue,
 	taskId,
 	onNavigateQueue,
@@ -39,7 +41,7 @@ export function ResumeReview({
 	initialTouch: Touch | null;
 	notice: string;
 	onDecision: (c: Decision) => Promise<void>;
-	pool: string;
+	range: ProfileRange;
 	queue: readonly { id: string; filename: string }[];
 	taskId: string;
 	onNavigateQueue: (nextTaskId: string) => void;
@@ -50,6 +52,8 @@ export function ResumeReview({
 		candidates.length === 0 ? "new" : "",
 	);
 	const [submitting, setSubmitting] = useState(false);
+	const visibility = useRangeDraft(initialRange);
+	const { range } = visibility;
 	const { dirty, setDirty } = form;
 	const chosen = candidates.find((c) => c.personId === target);
 	// 身份冲突原因已由 IdentityChoice 区块展示，顶部提示条仅展示其他复核原因。
@@ -99,16 +103,20 @@ export function ResumeReview({
 	}
 
 	const canSubmit =
-		!submitting && !form.invalid && (target === "new" || chosen !== undefined);
+		!submitting &&
+		!form.invalid &&
+		range !== null &&
+		(target === "new" || chosen !== undefined);
+	const scope = range && rangeNote(range);
 
 	async function submit() {
-		if (!canSubmit) return;
+		if (!canSubmit || !range) return;
 		const { draft, pendingTouch: touch } = form;
 		try {
 			await decide(
 				chosen
-					? { action: "link", personId: chosen.personId, draft, touch }
-					: { action: "new", draft, touch },
+					? { action: "link", personId: chosen.personId, draft, touch, range }
+					: { action: "new", draft, touch, range },
 			);
 		} catch (error) {
 			showDecisionError(error);
@@ -209,6 +217,16 @@ export function ResumeReview({
 								form={form}
 							/>
 							<section className="flex flex-col gap-3 py-5">
+								<VisibilityField
+									disabled={submitting}
+									draft={visibility.draft}
+									onChange={(next) => {
+										setDirty(true);
+										visibility.setDraft(next);
+									}}
+								/>
+							</section>
+							<section className="flex flex-col gap-3 py-5">
 								<Text size="sm" weight="medium">
 									联系记录（选填）
 								</Text>
@@ -236,7 +254,9 @@ export function ResumeReview({
 							{chosen
 								? `归到「${chosen.name}」`
 								: target === "new"
-									? `作为新的人加入「${pool}」`
+									? scope
+										? `确认入库（${scope}）`
+										: "确认入库"
 									: "先选这份简历是谁的"}
 						</Button>
 					</footer>

@@ -6,14 +6,13 @@ import {
 	externalTo,
 	isAdminSql,
 	orgContains,
-	poolVisibleTo,
 } from "#/db/access";
 import { asReader, lockPoolOperator, withReadSnapshot } from "#/db/snapshot";
 import {
 	type OwnerMutation,
 	ownerActions,
 	ownerMutation,
-} from "#/lib/talent-pool";
+} from "#/lib/candidates";
 import type { PersonOwnerSummary } from "#/search/result";
 import { CONTACTABLE_PEOPLE } from "./person-touches";
 
@@ -115,28 +114,25 @@ export function changePersonOwner(user: string, input: OwnerMutation) {
 	});
 }
 
-function assignees(user: string, target: string | null, eligible: string) {
+function assignees(user: string, person: string | null) {
 	return withReadSnapshot("all", async (c) => {
 		const { rows } = await c.query<OwnerCandidate>(
 			`select u.id,u.name from auth_user u
 			 where ${ASSIGNABLE}
-			 and (${eligible}) order by u.name,u.id`,
-			[target, user],
+			 and ($1::text is null or ${externalTo("u.id", "$1")}) order by u.name,u.id`,
+			[person, user],
 		);
 		return rows.some((row) => row.id === user) ? rows : [];
 	});
 }
 
 export function ownerCandidatesFor(user: string, personId: string) {
-	return assignees(user, personId, externalTo("u.id", "$1"));
+	return assignees(user, personId);
 }
 
-export function poolAssigneesFor(user: string, poolId: string | null) {
-	return assignees(
-		user,
-		poolId,
-		`exists(select from talent_pool p where ($1::text is null or p.id=$1) and ${poolVisibleTo("u.id")} and ${poolVisibleTo("$2")})`,
-	);
+/** 批量分配时逐人复核目标账号能否查看，此处只列出可维护外部人才库的同事。 */
+export function assigneesFor(user: string) {
+	return assignees(user, null);
 }
 
 export async function ownerFor(

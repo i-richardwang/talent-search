@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { recruitingBatch } from "#/corpus/recruiting-contract";
 import {
-	educationRowsOf,
+	educationSegmentsOf,
 	educationSummary,
 	experienceTypeOf,
 	periods,
@@ -616,10 +616,9 @@ describe("简历解析 schema 向后兼容性", () => {
 		assert.equal(experienceTypeOf(firstExp), "work");
 		const work = periods(parsed, "2026-01-15");
 		assert.equal(work[0]?.experienceType, "work");
-		const eds = educationRowsOf(parsed);
-		assert.equal(eds.length, 1);
-		assert.equal(eds[0]?.school, "启衡大学");
-		assert.equal(eds[0]?.educationLevel, "硕士");
+		assert.deepEqual(educationSegmentsOf(parsed), []);
+		assert.equal(parsed.school, "启衡大学");
+		assert.equal(parsed.education, "硕士");
 	});
 
 	test("同档学历取毕业较晚的一段，删除后摘要跟随剩余教育", () => {
@@ -693,7 +692,7 @@ describe("简历解析 schema 向后兼容性", () => {
 				},
 			],
 		});
-		const eds = educationRowsOf(modern);
+		const eds = educationSegmentsOf(modern);
 		assert.equal(eds.length, 2);
 		assert.equal(eds[0]?.graduationYear, 2026);
 		assert.equal(eds[1]?.graduationYear, 2023);

@@ -141,9 +141,6 @@ async function reconcile({ client }: CorpusSession): Promise<{
 	await client.query(
 		"delete from profile_source f where f.source_kind='hris' and not exists(select from staged_person s where s.person_id=f.person_id)",
 	);
-	await client.query(
-		"delete from person_education pe where pe.origin='hris' and not exists(select from staged_person s where s.person_id=pe.person_id)",
-	);
 	await client.query(`delete from profile_experience pe using profile_source f,experience e
 		where f.id=pe.profile_id and f.source_kind='hris' and e.id=pe.experience_id
 		and not exists(select from staged_experience s where s.content_key=e.content_key)`);
@@ -162,8 +159,9 @@ async function reconcile({ client }: CorpusSession): Promise<{
 	const experienceGone = await client.query(
 		"delete from experience e where not exists(select from profile_experience pe where pe.experience_id=e.id)",
 	);
-	await client.query(`delete from person p where not exists(select from profile_source s where s.person_id=p.person_id)
-		and not exists(select from pool_member m where m.person_id=p.person_id)`);
+	await client.query(
+		"delete from person p where not exists(select from profile_source s where s.person_id=p.person_id)",
+	);
 	await prunePhrases(client);
 	return {
 		employeesGone: employeesGone.rowCount ?? 0,
@@ -253,7 +251,7 @@ async function replaceHrisContacts(
 	profiles: SourceEmployee[],
 ) {
 	await client.query(
-		"delete from person_identity where origin='hris' and kind in ('phone','email')",
+		"delete from person_identity where visibility is null and kind in ('phone','email')",
 	);
 	for (const batch of chunked(
 		profiles.filter((p) => p.phone || p.email),
@@ -266,8 +264,8 @@ async function replaceHrisContacts(
 			})),
 		);
 		await client.query(
-			`insert into person_identity(person_id,kind,value,origin)
-			select s.person_id,k.kind,k.value,'hris' from jsonb_to_recordset($1) k(emp_id text,kind text,value text)
+			`insert into person_identity(person_id,kind,value)
+			select s.person_id,k.kind,k.value from jsonb_to_recordset($1) k(emp_id text,kind text,value text)
 			join staged_person s using(emp_id) on conflict do nothing`,
 			[JSON.stringify(keys)],
 		);

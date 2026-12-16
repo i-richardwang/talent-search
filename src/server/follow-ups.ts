@@ -56,7 +56,7 @@ export function followUps(
 			`select 1 from auth_user u where u.id=$1 and u.banned is not true and ${CAN_OPERATE_POOL}`,
 			[user],
 		);
-		if (!access.rowCount) throw new Error("需要人才池维护权限");
+		if (!access.rowCount) throw new Error("需要外部人才库维护权限");
 		const base = `from person_card p ${FALLBACK_TOUCH_AUTHOR}
  cross join (select coalesce($2::date,current_date) as today) calendar`;
 		const {

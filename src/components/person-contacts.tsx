@@ -21,6 +21,13 @@ function contactLines(contacts: Contacts) {
 	});
 }
 
+/** 每种联系方式取可见资料里最新一份写了的；来源已按采集时间从新到旧排好。 */
+export function visibleContacts(sources: readonly ResumeSource[]): Contacts {
+	const pick = (key: (typeof FIELDS)[number]["key"]) =>
+		sources.map((s) => s.contacts[key]?.trim()).find(Boolean) ?? "";
+	return { phone: pick("phone"), email: pick("email"), wechat: pick("wechat") };
+}
+
 export function hasContacts(contacts: Contacts | undefined) {
 	return Boolean(contacts && contactLines(contacts).length);
 }

@@ -158,7 +158,6 @@ const FACT_COLUMNS: Record<keyof DimSource, SQL> = {
 		when p.last_touched_at >= current_date - 30 then '30天内联系'
 		when p.last_touched_at > current_date - interval '6 months' then '1–6个月'
 		else '半年以上未联系' end`,
-	pools: sql`p.pools`,
 	months: sql`e.months`,
 	seqL1: sql`e.seq_l1`,
 	seqL2: sql`e.seq_l2`,

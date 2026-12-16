@@ -4,6 +4,7 @@ import { Button } from "#/components/ui/button";
 import { TaskDock, TaskDockItem } from "#/components/ui/task-dock";
 import { toast } from "#/components/ui/toast";
 import { UploadDropZone } from "#/components/ui/upload";
+import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
 
 type Queued = {
 	id: string;
@@ -18,16 +19,17 @@ function isPdf(file: File) {
 	);
 }
 
+/** 拖进页面的简历一律全公司可见；要限定组织时走「上传简历」。 */
 export function ResumeDrop({
-	pool,
+	enabled,
 	upload,
 	onUploaded,
 	onShowImports,
 	className,
 	children,
 }: {
-	pool: { id: string; name: string } | null;
-	upload: (poolId: string, file: File) => Promise<void>;
+	enabled: boolean;
+	upload: (range: ProfileRange, file: File) => Promise<void>;
 	onUploaded: () => Promise<void> | void;
 	onShowImports: () => void;
 	className?: string;
@@ -42,7 +44,7 @@ export function ResumeDrop({
 	}
 
 	async function drop(files: File[]) {
-		if (!pool) return;
+		if (!enabled) return;
 		const pdfs = files.filter(isPdf);
 		if (!pdfs.length) return void toast.error("只能拖入 PDF 简历");
 		const batch = pdfs.map((file): Queued & { file: File } => ({
@@ -61,7 +63,7 @@ export function ResumeDrop({
 		for (const item of batch) {
 			if (item.status === "error") continue;
 			try {
-				await upload(pool.id, item.file);
+				await upload(PUBLIC_RANGE, item.file);
 				done += 1;
 				mark(item.id, { status: "done" });
 			} catch (error) {
@@ -83,11 +85,11 @@ export function ResumeDrop({
 
 	return (
 		<UploadDropZone
-			aria-label="人才池"
+			aria-label="外部人才库"
 			className={className}
-			disabled={!pool}
+			disabled={!enabled}
 			onFiles={(files) => void drop(files)}
-			hint={pool && `松开即可上传到「${pool.name}」`}
+			hint={enabled && "松开即可上传，默认全公司可见"}
 		>
 			{children}
 			{queue.length > 0 && (

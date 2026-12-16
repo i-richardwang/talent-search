@@ -1,8 +1,8 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
+import { followFilter, intentFilter } from "#/lib/candidates";
 import { localDate } from "#/lib/format";
 import { listQueryText, pageParam } from "#/lib/paging";
 import { LIST_SORT, MEMBER_STAGES } from "#/lib/sourcing-list";
-import { followFilter, intentFilter } from "#/lib/talent-pool";
 import { loadListBoard } from "#/server/list-functions";
 import { useLocalDay } from "../../-lib/local-day";
 import { ListWorkspace } from "./-components/list-workspace";

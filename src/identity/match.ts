@@ -44,12 +44,15 @@ export async function matches(
 		`select c.person_id as id,c.name,c.school,c.education_level as education,
 		exists(select from profile_source s where s.person_id=c.person_id and s.resume_file_id=$2) as same_file,
 		exists(select from person_identity i where i.person_id=c.person_id and (i.kind||':'||i.value)=any($3::text[])) as strong,
-		array(select i.kind||':'||i.value from person_identity i where i.person_id=c.person_id and i.origin='hris' and i.kind in ('phone','email') order by i.kind) as hr_contacts,
-		coalesce((select jsonb_agg(m.contacts) from pool_member m where m.person_id=c.person_id),'[]') as contacts,
+		array(select i.kind||':'||i.value from person_identity i where i.person_id=c.person_id and i.visibility is null and i.kind in ('phone','email') order by i.kind) as hr_contacts,
+		coalesce((select jsonb_agg(latest.parsed->'contacts') from (
+			select distinct on (s.visibility,s.org_path) s.parsed from profile_source s where s.person_id=c.person_id and s.visibility is not null
+			order by s.visibility,s.org_path,s.captured_at desc,s.seq desc) latest),'[]') as contacts,
 		coalesce((select jsonb_agg(jsonb_build_object('id',e.id,'company',e.company,'title',e.title,
 			'start',e.start_date,'end',e.end_date) order by e.start_date desc,e.id) from experience e where e.person_id=c.person_id and not e.unemployed),'[]') as jobs
-		from person_card c where c.name=$1 or exists(select from profile_source s where s.person_id=c.person_id and s.resume_file_id=$2)
-		or exists(select from person_identity i where i.person_id=c.person_id and (i.kind||':'||i.value)=any($3::text[]))`,
+		from person_card c where c.person_id in (select h.person_id from person_card h where h.name=$1
+			union select s.person_id from profile_source s where s.resume_file_id=$2
+			union select i.person_id from person_identity i where (i.kind||':'||i.value)=any($3::text[]))`,
 		[draft.name, fileId, identityKeys],
 	);
 	const out: Match[] = [];

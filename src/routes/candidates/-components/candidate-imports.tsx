@@ -15,23 +15,27 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
+import { rangeNote } from "#/lib/visibility";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
+import {
+	type CandidateSearch,
+	candidateSearch,
+} from "#/routes/-lib/candidate-search";
 import { poll } from "#/routes/-lib/poll";
-import { poolSearch } from "#/routes/-lib/pool-search";
-import type { PoolView } from "../-lib/pool-view";
-import type { PoolActions, PoolBoardData } from "./pool-board";
+import type { CandidateActions, CandidateBoardData } from "./candidate-board";
 
-type Imports = Extract<PoolBoardData["list"], { tab: "imports" }>;
+type Imports = Extract<CandidateBoardData["list"], { tab: "imports" }>;
 
 const IMPORT_STATUS: Record<string, [string, StatusTone]> = {
 	queued: ["还在读", "running"],
 	processing: ["还在读", "running"],
 	review: ["待确认", "interrupted"],
-	added: ["已入池", "success"],
-	duplicate: ["已在池里", "success"],
+	added: ["已入库", "success"],
+	duplicate: ["之前已入库", "success"],
 	cancelled: ["已放弃", "pending"],
 	failed: ["没读出来", "error"],
 };
@@ -41,26 +45,22 @@ const IMPORT_FILTER_OPTIONS = [
 	{ value: "pending", label: "待确认" },
 ] as const;
 
-export function PoolImports({
+export function CandidateImports({
 	board,
 	imports,
-	view,
+	search,
 	actions,
 	pending,
 }: {
-	board: PoolBoardData;
+	board: CandidateBoardData;
 	imports: Imports;
-	view: PoolView;
-	actions: PoolActions;
+	search: CandidateSearch;
+	actions: CandidateActions;
 	pending: boolean;
 }) {
-	const navigate = useNavigate({ from: "/pools" });
-	const [needle, setNeedle] = useSearchDraft(view.q, "imports");
+	const navigate = useNavigate({ from: "/candidates" });
+	const [needle, setNeedle] = useSearchDraft(board.q, "imports");
 	const { rows } = imports.table;
-	const poolNames =
-		board.pools.length > 1
-			? new Map(board.pools.map((p) => [p.id, p.name]))
-			: null;
 	const refresh = useEffectEvent(actions.refresh);
 	const reading = imports.hasActiveImports;
 
@@ -73,9 +73,9 @@ export function PoolImports({
 	}, [reading, pending]);
 
 	const searchAt = (at: number, q = board.q) =>
-		poolSearch({
+		candidateSearch({
 			page: at,
-			pendingOnly: view.pendingOnly,
+			pendingOnly: search.pendingOnly,
 			q,
 			tab: "imports",
 		});
@@ -94,7 +94,7 @@ export function PoolImports({
 						})
 					}
 					options={IMPORT_FILTER_OPTIONS}
-					value={view.pendingOnly ? "pending" : "all"}
+					value={search.pendingOnly ? "pending" : "all"}
 				/>
 				<div className="ms-auto">
 					<SearchBar
@@ -110,25 +110,28 @@ export function PoolImports({
 			</div>
 			<ListSurface busy={pending}>
 				{rows.length === 0 ? (
-					view.q || view.pendingOnly ? (
+					board.q || search.pendingOnly ? (
 						<Empty
 							action={
 								<Button
 									disabled={pending}
 									render={
-										<Link search={poolSearch({ tab: "imports" })} to="/pools" />
+										<Link
+											search={candidateSearch({ tab: "imports" })}
+											to="/candidates"
+										/>
 									}
 								>
-									{view.q ? "清除搜索" : "看全部"}
+									{board.q ? "清除搜索" : "看全部"}
 								</Button>
 							}
 							icon={SearchXIcon}
 							size="large"
-							title={view.q ? "没有找到这份简历" : "没有要确认的简历"}
+							title={board.q ? "没有找到这份简历" : "没有要确认的简历"}
 						/>
 					) : (
 						<Empty
-							description="在人才池上传简历后，还在读的和要你确认的都会列在这里。"
+							description="上传简历后，还在读的和要你确认的都会列在这里。"
 							icon={FileUpIcon}
 							size="large"
 							title="还没有上传过简历"
@@ -144,7 +147,7 @@ export function PoolImports({
 										<TablePageLink
 											{...state}
 											search={searchAt(at)}
-											to="/pools"
+											to="/candidates"
 										/>
 									)}
 									pending={pending}
@@ -159,7 +162,6 @@ export function PoolImports({
 						<TableHeader>
 							<TableRow>
 								<TableHead className="w-full">简历</TableHead>
-								{poolNames && <TableHead>人才池</TableHead>}
 								<TableHead>状态</TableHead>
 								<TableHead />
 							</TableRow>
@@ -170,11 +172,22 @@ export function PoolImports({
 									t.status,
 									"pending",
 								];
+								const note = rangeNote({
+									visibility: t.visibility,
+									orgPath: t.org_path,
+								});
 								return (
 									<TableRow key={t.id}>
 										<TableCell cellSlot="title" fill>
 											<div className="flex min-w-0 flex-col">
-												<Text ellipsis={{ tooltip: true }}>{t.filename}</Text>
+												<span className="flex min-w-0 items-center gap-1.5">
+													<Text ellipsis={{ tooltip: true }}>{t.filename}</Text>
+													{note && (
+														<Tag className="shrink-0" size="small">
+															{note}
+														</Tag>
+													)}
+												</span>
 												{t.message && (
 													<Text
 														ellipsis={{ tooltip: true }}
@@ -186,14 +199,6 @@ export function PoolImports({
 												)}
 											</div>
 										</TableCell>
-										{poolNames && (
-											<TableCell
-												cellLabel="人才池"
-												className="whitespace-nowrap"
-											>
-												{poolNames.get(t.pool_id)}
-											</TableCell>
-										)}
 										<TableCell cellLabel="状态" className="whitespace-nowrap">
 											<StatusBadge tone={tone}>{label}</StatusBadge>
 										</TableCell>
@@ -207,7 +212,7 @@ export function PoolImports({
 														render={
 															<Link
 																params={{ taskId: t.id }}
-																to="/pools/imports/$taskId"
+																to="/candidates/imports/$taskId"
 															/>
 														}
 														size="small"
@@ -242,7 +247,7 @@ export function PoolImports({
 																preload={false}
 																resetScroll={false}
 																search={searchAt(imports.table.page)}
-																to="/pools/$personId"
+																to="/candidates/$personId"
 															/>
 														}
 														size="small"

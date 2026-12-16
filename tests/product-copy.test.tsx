@@ -111,13 +111,11 @@ describe("产品文案使用常规 SaaS 语言", () => {
 		assert.doesNotMatch(text, /经历或技能/, "AI 搜索这一屏没有关键词的框");
 	});
 
-	test("限定人才池的首页在两种搜索方式中均显示可清除的范围", async () => {
+	test("首页在两种搜索方式中都列出今日跟进、待确认简历与进行中的清单", async () => {
 		for (const asked of [undefined, "keyword"] as const) {
 			const html = await routed(() => (
 				<StaticRecents page={{ rows: [], next: null, total: 0 }}>
 					<HomeScreen
-						pool="示例池"
-						clearPool={() => {}}
 						asked={asked}
 						understanding
 						error={null}
@@ -129,11 +127,13 @@ describe("产品文案使用常规 SaaS 语言", () => {
 								visibility: "private",
 							},
 						]}
-						todos={{ follow: 1, imports: 0 }}
+						todos={{ follow: 1, imports: 2 }}
 					/>
 				</StaticRecents>
 			));
-			assert.match(html, /aria-label="移除 限定范围：示例池"/);
+			assert.doesNotMatch(html, /限定范围/);
+			assert.match(visibleText(html), /还有 2 份简历待确认/);
+			assert.match(html, /href="[^"]*\/candidates\?[^"]*tab=imports/);
 			assert.match(visibleText(html), /今天要跟进 1 人/);
 			assert.match(html, /href="[^"]*\/follow-ups"/);
 			assert.match(visibleText(html), /进行中的寻访清单.*合成研发岗位/);
@@ -143,7 +143,6 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				"清单卡片不写人数",
 			);
 			assert.match(html, /href="[^"]*lists\/sample-list"/);
-			assert.doesNotMatch(html, /待确认/);
 		}
 	});
 	test("关键词首页一维一行，不给说话的框", () => {

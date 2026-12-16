@@ -243,7 +243,12 @@ function Section({
 		case "interviews":
 			return <PersonInterviews items={data.interviews} />;
 		case "sources":
-			return <ResumeSources items={data.sources} />;
+			return (
+				<ResumeSources
+					external={person.talentType === "外部候选人"}
+					items={data.sources}
+				/>
+			);
 		case "lists":
 			return (
 				<PersonLists

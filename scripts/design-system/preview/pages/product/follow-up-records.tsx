@@ -36,12 +36,12 @@ function TouchFormDemo({ initial }: { initial: Touch }) {
 	);
 }
 
-export function TalentPoolPage() {
+export function FollowUpRecordsPage() {
 	return (
 		<Routed url="/data/ext-sample-01">
 			<DocPage
 				facts={[
-					"跨池共享联系流水",
+					"联系流水按人共享",
 					"登记联系只在页头一处",
 					"面试评价按缺失展示",
 				]}

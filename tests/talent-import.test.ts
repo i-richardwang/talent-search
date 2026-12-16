@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/ingestion/resume";
+import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
 import {
 	answerChat,
 	answerResume,
@@ -15,6 +16,7 @@ import {
 	seed,
 	setup,
 } from "./fixture";
+import { pdf } from "./synthetic-pdf";
 
 const stop = await setup({ corpusWriter: true });
 const dir = await mkdtemp(join(tmpdir(), "talent-pdf-"));
@@ -28,7 +30,9 @@ const { search } = await import("#/search/search");
 const { withReadSnapshot } = await import("#/db/snapshot");
 const api = await import("#/server/talent-import");
 const touchStore = await import("#/server/person-touches");
-const pools = await import("#/server/talent-pools");
+const { candidateBoard, candidateTodos, removeSource } = await import(
+	"#/server/candidates"
+);
 const originals = await import("#/server/resume-files");
 const { runTask } = await import("#/server/tasks");
 const { files } = await import("#/storage/files");
@@ -42,38 +46,6 @@ const visibleTouches = (user: string, person: string) =>
 		touchStore.touchesFor(drizzle(c), person),
 	);
 
-function pdf(text: string | string[], imageOnly = false) {
-	const pages = typeof text === "string" ? [text] : text;
-	const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ");
-	const objects = [
-		"<< /Type /Catalog /Pages 2 0 R >>",
-		`<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`,
-		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-		...pages.flatMap((value, i) => {
-			const stream = imageOnly
-				? "q 200 0 0 200 50 50 cm BI /W 1 /H 1 /CS /RGB /BPC 8 /F /AHx ID ff0000> EI Q"
-				: `BT /F1 12 Tf 72 720 Td (${value}) Tj ET`;
-			return [
-				`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
-				`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
-			];
-		}),
-	];
-	let buffer = "%PDF-1.4\n";
-	const offsets = [0];
-	for (const [i, o] of objects.entries()) {
-		offsets.push(buffer.length);
-		buffer += `${i + 1} 0 obj\n${o}\nendobj\n`;
-	}
-	const xref = buffer.length;
-	buffer += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets
-		.slice(1)
-		.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`)
-		.join(
-			"",
-		)}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-	return new TextEncoder().encode(buffer);
-}
 const draft: Resume = {
 	name: "合成简历甲",
 	school: "合成学校",
@@ -99,11 +71,11 @@ const state = async (id: string) =>
 async function ingest(
 	token: string,
 	data: Resume,
-	target = "external",
+	range: ProfileRange = PUBLIC_RANGE,
 	actor = OWNER,
 ) {
 	answerResume(data);
-	const id = await api.uploadResume(actor, target, "合成.pdf", pdf(token));
+	const id = await api.uploadResume(actor, range, "合成.pdf", pdf(token));
 	await api.processNextResume();
 	return state(id);
 }
@@ -248,7 +220,6 @@ test("脱敏保留通信产品和客服职责，剥离未登记的联系信息",
 });
 
 test("只有岗位和日期的相同履历可去重，最近岗位按完整日期确定", async () => {
-	await pools.ensureDefaultPool();
 	const resume: Resume = {
 		name: "合成无公司名",
 		school: "",
@@ -285,17 +256,13 @@ test("只有岗位和日期的相同履历可去重，最近岗位按完整日�
 });
 
 test("离线工具回执纠错、立即检索、重复版本、资料权限、同步及原件清理", async () => {
-	await pools.ensureDefaultPool();
 	await pool.query(
 		"insert into auth_user(id,name,email,username) values ('limited','合成','limited@example.invalid','limited')",
 	);
 	await pool.query("insert into account_scope values('limited',$1)", [
 		`${ORG}>甲`,
 	]);
-	await pool.query(
-		"insert into talent_pool(id,name,visibility,org_path) values('nested','合成受限池','org',$1)",
-		[`${ORG}>乙>一组`],
-	);
+	const nested: ProfileRange = { visibility: "org", orgPath: `${ORG}>乙` };
 	await seed([
 		{
 			personId: "internal-test",
@@ -332,7 +299,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	const hit = await search(
 		{ conditions: [{ about: "experience", mode: "must", what: ["星图平台"] }] },
 		null,
-		{ talentType: ["外部候选人"], pool: ["外部人才池"] },
+		{ talentType: ["外部候选人"] },
 	);
 	assert.equal(hit.total, 1);
 	assert.equal(hit.results[0]?.person.personId, first.person_id);
@@ -526,7 +493,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 			name: "受限人",
 			contacts: { email: "", phone: "", wechat: "" },
 		},
-		"nested",
+		nested,
 	);
 	assert.equal(restricted.status, "added");
 	await touchStore.addTouch(OWNER, restricted.person_id, {
@@ -576,7 +543,8 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		false,
 	);
 	await assert.rejects(
-		api.uploadResume("limited", "nested", "合成.pdf", pdf("Unauthorized")),
+		api.uploadResume("limited", nested, "合成.pdf", pdf("Unauthorized")),
+		/请选择权限范围内的组织/,
 	);
 	const blocked = await ingest(
 		"No restricted match",
@@ -586,7 +554,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 			contacts: { phone: "", email: "", wechat: "" },
 			reviewReason: "核对岗位",
 		},
-		"external",
+		PUBLIC_RANGE,
 		"limited",
 	);
 	assert.equal(blocked.status, "review");
@@ -602,38 +570,13 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		}),
 	);
 	await api.decideImport("limited", blocked.id, { action: "cancel" });
+	const cross = await ingest("Synthetic resume", draft, nested);
+	assert.equal(cross.status, "duplicate");
+	assert.equal(cross.person_id, first.person_id);
 	const sync = await runTask("sync", { trigger: "cli", wait: true });
 	assert.equal(sync?.failure, null);
 	assert.equal((await visibleSources("limited", first.person_id)).length, 2);
 	assert.equal((await visibleSources("limited", "internal-test")).length, 1);
-	await pool.query("update auth_user set role='admin' where id=$1", [OWNER]);
-	await pools.setTalentPool(OWNER, {
-		id: "nested",
-		name: "合成受限池",
-		org: null,
-	});
-	assert.equal(
-		(await originals.resumeResponse("limited", privateFile.id, false)).status,
-		200,
-	);
-	const org = (
-		await pool.query(
-			"select cur_dept_path from employment where cur_dept_path<>'' limit 1",
-		)
-	).rows[0]?.cur_dept_path;
-	assert.ok(org);
-	await pool.query(
-		"insert into account_scope(user_id,org_path) values($1,$2) on conflict do nothing",
-		[OWNER, org],
-	);
-	await pools.setTalentPool(OWNER, { id: "nested", name: "合成受限池", org });
-	await assert.rejects(
-		pools.setTalentPool("limited", {
-			id: "nested",
-			name: "越权调整",
-			org: null,
-		}),
-	);
 	const freshCsv = join(dir, "synthetic-csv");
 	await cp("src/corpus/sources/sample", freshCsv, { recursive: true });
 	const employeesFile = join(freshCsv, "employees.csv");
@@ -716,9 +659,6 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	} finally {
 		process.env.TALENT_CSV_DIR = current ?? "";
 	}
-	const cross = await ingest("Synthetic resume", draft, "nested");
-	assert.equal(cross.status, "duplicate");
-	assert.equal(cross.person_id, first.person_id);
 	const blob = (
 		await pool.query(
 			"select sha256 from resume_file f join profile_source s on s.resume_file_id=f.id where s.id=$1",
@@ -727,10 +667,19 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	).rows[0].sha256;
 	await touchStore.addTouch("limited", first.person_id, {
 		touched: null,
-		notes: "跨池记录",
+		notes: "另一账号的记录",
 	});
 	const sharedHistory = await visibleTouches(OWNER, first.person_id);
-	await pools.removeMember(OWNER, "external", first.person_id);
+	const ranges = await visibleSources(OWNER, first.person_id);
+	assert.deepEqual(ranges.map((s) => s.visibility).sort(), [
+		"org",
+		"public",
+		"public",
+	]);
+	for (const s of ranges.filter((s) => s.visibility === "public"))
+		assert.deepEqual(await removeSource(OWNER, s.id), {
+			removedPerson: false,
+		});
 	assert.deepEqual(await visibleTouches(OWNER, first.person_id), sharedHistory);
 	assert.deepEqual(await visibleTouches("limited", first.person_id), []);
 	assert.equal(
@@ -741,11 +690,12 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		new Uint8Array(await files.get(blob)),
 		pdf("Synthetic resume"),
 	);
-	await pools.removeMember(OWNER, "nested", first.person_id);
-	assert.equal(
-		(await originals.resumeResponse(OWNER, src.id, false)).status,
-		404,
-	);
+	const [nestedSource] = await visibleSources(OWNER, first.person_id);
+	assert.ok(nestedSource);
+	assert.deepEqual(await removeSource(OWNER, nestedSource.id), {
+		removedPerson: true,
+	});
+	assert.equal(await personDetail({ account: OWNER }, first.person_id), null);
 	await originals.collectFiles();
 	await assert.rejects(files.get(blob));
 	const audit = await pool.query(
@@ -795,8 +745,7 @@ test("归档查询按 PostgreSQL 标识符升级一次，保留参数、文字�
 	);
 });
 
-test("人工选择独立入池优先于编辑后完全相同的姓名、联系信息与经历", async () => {
-	await pools.ensureDefaultPool();
+test("人工选择新建档案优先于编辑后完全相同的姓名、联系信息与经历", async () => {
 	const original: Resume = {
 		...draft,
 		name: "合成独立裁决",
@@ -842,8 +791,7 @@ test("人工选择独立入池优先于编辑后完全相同的姓名、联系�
 	}
 });
 
-test("同池其他账号可补传但不能移出成员，同一采集时刻按发布次序选版并保留缺失的联系方式", async () => {
-	await pools.ensureDefaultPool();
+test("其他账号可补传但不能删除别人上传的资料，同一采集时刻按发布次序选版并保留缺失的联系方式", async () => {
 	const author = "version-author",
 		reader = "version-reader";
 	for (const id of [author, reader])
@@ -879,7 +827,7 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 		answerResume(r);
 		const task = await api.uploadResume(
 			actor,
-			"external",
+			PUBLIC_RANGE,
 			`${file}.pdf`,
 			pdf(file),
 		);
@@ -937,12 +885,14 @@ test("同池其他账号可补传但不能移出成员，同一采集时刻按�
 		personId: first.person_id,
 	});
 	assert.equal((await state(shared.id)).status, "added");
-	await assert.rejects(
-		pools.removeMember(reader, "external", first.person_id),
-		/录入者或管理员/,
-	);
 	let sources = await visibleSources(reader, first.person_id);
 	assert.equal(sources.length, 2);
+	const authored = sources.at(-1);
+	assert.ok(authored && !authored.can_remove && sources[0]?.can_remove);
+	await assert.rejects(
+		removeSource(reader, authored.id),
+		/只有上传这份资料的人或管理员可以删除/,
+	);
 	assert.deepEqual(sources[0]?.contacts, {
 		...original.contacts,
 		phone: updated.contacts.phone,
@@ -1038,16 +988,27 @@ test("asReader 在应用异常和 SQL 异常后恢复写入角色，并保留原
 });
 
 test("等待发布期间撤销原资料权限，下一轮从上传原件解析", async () => {
-	await pools.ensureDefaultPool();
-	const sourcePool = "synthetic-revoked-source";
 	const actor = "synthetic-uploader";
+	const restricted: ProfileRange = {
+		visibility: "org",
+		orgPath: `${ORG}>撤权组`,
+	};
+	await seed([
+		{
+			personId: "revoke-staff",
+			name: "合成撤权员工",
+			org: restricted.orgPath,
+			segments: [{ title: "合成岗位", months: 12 }],
+		},
+	]);
 	await pool.query(
 		"insert into auth_user(id,name,email,username) values ($1,$1,'synthetic-uploader@example.invalid',$1)",
 		[actor],
 	);
-	await pool.query("insert into talent_pool(id,name) values($1,$1)", [
-		sourcePool,
-	]);
+	await pool.query(
+		"insert into account_scope(user_id,org_path) values($1,$2)",
+		[actor, restricted.orgPath],
+	);
 	const token = "revocable pdf";
 	const privateVersion = {
 		...draft,
@@ -1055,12 +1016,12 @@ test("等待发布期间撤销原资料权限，下一轮从上传原件解析",
 		contacts: { phone: "", email: "", wechat: "" },
 	};
 	assert.equal(
-		(await ingest(token, privateVersion, sourcePool)).status,
+		(await ingest(token, privateVersion, restricted)).status,
 		"added",
 	);
 	const id = await api.uploadResume(
 		actor,
-		"external",
+		PUBLIC_RANGE,
 		"合成原件.pdf",
 		pdf(token),
 	);
@@ -1079,10 +1040,9 @@ test("等待发布期间撤销原资料权限，下一轮从上传原件解析",
 			if (!blocked) await new Promise((resolve) => setTimeout(resolve, 5));
 		}
 		assert.ok(blocked, "导入任务正在等待发布");
-		await writer.client.query(
-			"update talent_pool set visibility='org',org_path='合成受限部门' where id=$1",
-			[sourcePool],
-		);
+		await writer.client.query("delete from account_scope where user_id=$1", [
+			actor,
+		]);
 	} finally {
 		await writer.release();
 		await attempt;
@@ -1102,7 +1062,6 @@ test("等待发布期间撤销原资料权限，下一轮从上传原件解析",
 });
 
 test("中断后继续发布已解析的草稿，显式重试才再次解析原件", async () => {
-	await pools.ensureDefaultPool();
 	const cached = {
 		...draft,
 		name: "合成恢复发布",
@@ -1113,7 +1072,7 @@ test("中断后继续发布已解析的草稿，显式重试才再次解析原�
 	const next = { ...cached, name: "合成重新解析" };
 	const task = await api.uploadResume(
 		OWNER,
-		"external",
+		PUBLIC_RANGE,
 		"合成恢复.pdf",
 		pdf("resume checkpoint"),
 	);
@@ -1137,7 +1096,7 @@ test("中断后继续发布已解析的草稿，显式重试才再次解析原�
 	);
 	const retry = await api.uploadResume(
 		OWNER,
-		"external",
+		PUBLIC_RANGE,
 		"合成重试.pdf",
 		pdf("resume reparse"),
 	);
@@ -1150,7 +1109,6 @@ test("中断后继续发布已解析的草稿，显式重试才再次解析原�
 	assert.ok(trace.tools.includes("submit_resume"));
 });
 test("解析失败按阶段记录脱敏原因，上传者可预览失败原件，队列未启动也能唤醒", async () => {
-	await pools.ensureDefaultPool();
 	const { wakeIngestionJob } = await import("#/server/jobs");
 	await wakeIngestionJob("derive");
 	const logs: unknown[][] = [];
@@ -1183,7 +1141,7 @@ test("解析失败按阶段记录脱敏原因，上传者可预览失败原件�
 		assert.ok(logs.some((log) => JSON.stringify(log).includes("HTTP 404")));
 		const damaged = await api.uploadResume(
 			OWNER,
-			"external",
+			PUBLIC_RANGE,
 			"合成.pdf",
 			new TextEncoder().encode("%PDF-broken"),
 		);
@@ -1201,12 +1159,12 @@ test("解析失败按阶段记录脱敏原因，上传者可预览失败原件�
 	}
 });
 
-test("上传和核对中的接触记录随入池发布，多人共享名单与详情并按作者修改", async () => {
+test("上传和核对中的接触记录随入库发布，多人共享名单与详情并按作者修改", async () => {
 	const author = "touch-author",
 		peer = "touch-peer",
 		admin = "touch-admin",
-		org = "合成接触业务组",
-		poolId = "touch-pool";
+		org = "合成接触业务组";
+	const range: ProfileRange = { visibility: "org", orgPath: org };
 	for (const id of [author, peer, admin]) {
 		await pool.query(
 			"insert into auth_user(id,name,email,username,role) values($1,$1,$2,$1,$3)",
@@ -1217,10 +1175,14 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 			[id, org],
 		);
 	}
-	await pool.query(
-		"insert into talent_pool(id,name,visibility,org_path) values($1,'合成协作池','org',$2)",
-		[poolId, org],
-	);
+	await seed([
+		{
+			personId: "touch-staff",
+			name: "合成接触员工",
+			org,
+			segments: [{ title: "合成岗位", months: 12 }],
+		},
+	]);
 	const job = {
 		company: "合成海桥实业",
 		title: "合成设备工程师",
@@ -1238,7 +1200,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	answerResume(resume);
 	const task = await api.uploadResume(
 		author,
-		poolId,
+		range,
 		"初版.pdf",
 		pdf("touch initial"),
 		firstTouch,
@@ -1255,7 +1217,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	});
 	const revision = await api.uploadResume(
 		peer,
-		poolId,
+		range,
 		"新版.pdf",
 		pdf("touch revision"),
 		originalTouch,
@@ -1274,11 +1236,15 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	});
 	assert.equal((await state(revision)).touch, null);
 	const sources = await visibleSources(author, person);
-	assert.equal(sources.length, 2);
 	assert.deepEqual(
-		sources.map((s) => s.latest),
-		[true, false],
+		sources.map((s) => [s.latest, s.visibility, s.org_path]),
+		[
+			[true, "org", org],
+			[false, "org", org],
+		],
 	);
+	const [revisionSource, initialSource] = sources;
+	assert.ok(revisionSource && initialSource);
 	const history = await visibleTouches(author, person);
 	assert.ok(history);
 	assert.deepEqual(
@@ -1306,7 +1272,7 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	});
 	const repeat = await api.uploadResume(
 		peer,
-		poolId,
+		range,
 		"同一版.pdf",
 		pdf("touch revision"),
 		{ touched: null, notes: "约定稍后联系" },
@@ -1318,8 +1284,8 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	);
 	const details = await visibleTouches(peer, person);
 	assert.equal(details.length, 4);
-	const board = await pools.poolBoard(peer, {
-		pool: poolId,
+	const board = await candidateBoard(peer, {
+		q: resume.name,
 		tab: "members",
 		page: 5,
 	});
@@ -1344,14 +1310,13 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 		},
 	]);
 	assert.equal(board.list.table.page, 1);
-	const inbox = await pools.poolBoard(peer, {
-		pool: poolId,
-		tab: "imports",
-		page: 1,
-	});
+	const inbox = await candidateBoard(peer, { tab: "imports", page: 1 });
 	assert.equal(inbox.list.tab, "imports");
 	assert.equal(inbox.list.table.total, 2);
-	await assert.rejects(pools.removeMember(peer, poolId, person));
+	await assert.rejects(
+		removeSource(peer, initialSource.id),
+		/只有上传这份资料的人或管理员可以删除/,
+	);
 	await touchStore.changeTouch(admin, second.id, null);
 	const { peoplePage, personDetail } = await import("#/server/data");
 	const scope = { account: peer };
@@ -1360,7 +1325,10 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	assert.equal(table.rows[0]?.personId, person);
 	const workbench = await personDetail(scope, person);
 	assert.ok(workbench);
-	assert.deepEqual(workbench.person.pools, ["合成协作池"]);
+	assert.deepEqual(
+		workbench.sources.map((s) => s.org_path),
+		[org, org],
+	);
 	const { createElement } = await import("react");
 	const { visibleText } = await import("./render");
 	const { routed } = await import("./routed");
@@ -1390,14 +1358,9 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 		{ path: "/s/$turnId/p/$personId", url: "/s/test/p/sample" },
 	);
 	const header = visibleText(page);
-	for (const label of [
-		`${job.company} · ${job.title}`,
-		"人才池",
-		"合成协作池",
-		resume.school,
-	])
+	for (const label of [`${job.company} · ${job.title}`, resume.school])
 		assert.ok(header.includes(label), label);
-	assert.doesNotMatch(header, /招聘渠道|入职时间/);
+	assert.doesNotMatch(header, /招聘渠道|入职时间|人才池/);
 	await pool.query("update auth_user set banned=true where id=$1", [admin]);
 	await assert.rejects(touchStore.addTouch(admin, person, firstTouch));
 	await assert.rejects(
@@ -1407,18 +1370,29 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 	await pool.query("delete from account_scope where user_id=$1", [peer]);
 	assert.deepEqual(await visibleSources(peer, person), []);
 	assert.equal((await peoplePage(scope, "海桥", 1)).total, 0);
-	assert.ok(
-		!(
-			await pools.poolBoard(peer, { pool: poolId, tab: "members", page: 1 })
-		).pools.some((p) => p.id === poolId),
-	);
+	const hidden = await candidateBoard(peer, {
+		q: resume.name,
+		tab: "members",
+		page: 1,
+	});
+	assert.equal(hidden.list.table.total, 0);
 	await assert.rejects(touchStore.addTouch(peer, person, firstTouch));
 	const peerEntry = details.find(
 		(t) => t.author === peer && t.touch.notes === "约定稍后联系",
 	);
 	assert.ok(peerEntry);
 	await assert.rejects(touchStore.changeTouch(peer, peerEntry.id, null));
-	await pools.removeMember(author, poolId, person);
+	await pool.query(
+		"insert into account_scope(user_id,org_path) values($1,$2)",
+		[peer, org],
+	);
+	assert.deepEqual(await removeSource(author, initialSource.id), {
+		removedPerson: false,
+	});
+	assert.equal((await visibleTouches(author, person)).length, 3);
+	assert.deepEqual(await removeSource(peer, revisionSource.id), {
+		removedPerson: true,
+	});
 	assert.equal(
 		(await pool.query("select from person_touch where person_id=$1", [person]))
 			.rowCount,
@@ -1428,7 +1402,6 @@ test("上传和核对中的接触记录随入池发布，多人共享名单与�
 
 test("最近联系分桶与求职意向按人计数，目录日期条件与名单一致", async () => {
 	const school = "合成触达测试学院";
-	await pools.ensureDefaultPool();
 	async function candidate(name: string) {
 		const row = await ingest(name, {
 			...draft,
@@ -1570,7 +1543,6 @@ test("最近联系分桶与求职意向按人计数，目录日期条件与名�
 });
 
 test("并发登记后，已有快照内的名片与流水仍对应同一时刻", async () => {
-	await pools.ensureDefaultPool();
 	const { person_id: person, status } = await ingest("touch snapshot", {
 		...draft,
 		name: "合成快照测试",
@@ -1611,32 +1583,21 @@ test("并发登记后，已有快照内的名片与流水仍对应同一时刻",
 	assert.equal(detail.sources.length, 1);
 });
 
-test("人才池搜索按全池过滤和分页，按字面匹配通配符并保留资料范围", async () => {
-	const target = "synthetic-pool-search";
-	await pool.query("insert into talent_pool(id,name) values($1,$2)", [
-		target,
-		"合成搜索验收池",
-	]);
+test("外部人才库按字面匹配通配符检索并分页，导入记录不分可见范围", async () => {
 	const contacts = { phone: "", email: "", wechat: "" };
-	const found = await ingest(
-		"pool search literal",
-		{ ...draft, name: "合成筛选%_成员", contacts },
-		target,
-	);
-	await ingest(
-		"pool search adjacent",
-		{ ...draft, name: "合成筛选 XY 成员", contacts },
-		target,
-	);
-	await ingest("pool search other scope", {
+	const found = await ingest("library search literal", {
 		...draft,
-		name: "池外筛选%_样例",
+		name: "合成筛选%_成员",
+		contacts,
+	});
+	await ingest("library search adjacent", {
+		...draft,
+		name: "合成筛选 XY 成员",
 		contacts,
 	});
 	assert.equal(found.status, "added");
 
-	const members = await pools.poolBoard(OWNER, {
-		pool: target,
+	const members = await candidateBoard(OWNER, {
 		q: "  %_  ",
 		tab: "members",
 		page: 1,
@@ -1650,9 +1611,8 @@ test("人才池搜索按全池过滤和分页，按字面匹配通配符并保�
 	assert.equal(members.list.table.total, 1);
 	assert.equal(
 		(
-			await pools.poolBoard(OWNER, {
-				pool: target,
-				q: " ",
+			await candidateBoard(OWNER, {
+				q: "合成筛选",
 				tab: "members",
 				page: 1,
 			})
@@ -1661,15 +1621,15 @@ test("人才池搜索按全池过滤和分页，按字面匹配通配符并保�
 	);
 
 	await pool.query(
-		`insert into resume_import(pool_id,owner_id,filename,status,message)
-		select $1,$2,'合成%_简历-'||n||'.pdf','failed','可手工核对' from generate_series(1,52) n`,
-		[target, OWNER],
+		`insert into resume_import(owner_id,filename,status,message)
+		select $1,'合成%_简历-'||n||'.pdf','failed','可手工核对' from generate_series(1,52) n`,
+		[OWNER],
 	);
 	await pool.query(
-		"insert into resume_import(pool_id,owner_id,filename,status) values('external',$1,'合成%_另一池.pdf','failed'),($2,$1,'不匹配.pdf','failed')",
-		[OWNER, target],
+		"insert into resume_import(owner_id,visibility,org_path,filename,status) values($1,'org',$2,'合成%_仅组织可见.pdf','failed'),($1,'public',null,'不匹配.pdf','failed')",
+		[OWNER, `${ORG}>乙`],
 	);
-	const imports = await pools.poolBoard(OWNER, {
+	const imports = await candidateBoard(OWNER, {
 		q: "%_",
 		tab: "imports",
 		page: 2,
@@ -1683,35 +1643,34 @@ test("人才池搜索按全池过滤和分页，按字面匹配通配符并保�
 	);
 });
 
-test("模块权限约束资料读取、加池、联系草稿与跨池待办", async () => {
-	const actor = "workbench-operator",
-		source = "workbench-source",
-		target = "workbench-target";
+test("模块权限约束资料读取、删除、联系草稿与待办", async () => {
+	const actor = "workbench-operator";
 	await pool.query(
 		"insert into auth_user(id,name,email,username) values($1,$1,$2,$1)",
 		[actor, `${actor}@example.invalid`],
 	);
-	await pool.query("insert into talent_pool(id,name) values($1,$1),($2,$2)", [
-		source,
-		target,
-	]);
 	const empty = { email: "", phone: "", wechat: "" };
 	const a = await ingest(
 		"workbench A",
 		{ ...draft, name: "合成工作台甲", contacts: empty },
-		source,
+		PUBLIC_RANGE,
 		actor,
 	);
 	const b = await ingest(
 		"workbench B",
 		{ ...draft, name: "合成工作台乙", contacts: empty },
-		source,
+		PUBLIC_RANGE,
 		actor,
 	);
 	assert.ok(a.person_id && b.person_id);
 	const person = a.person_id;
 	const day = "2026-12-01";
-	const basic = { pool: source, tab: "members" as const, page: 1, today: day };
+	const basic = {
+		q: "合成工作台",
+		tab: "members" as const,
+		page: 1,
+		today: day,
+	};
 	await touchStore.addTouch(actor, person, {
 		touched: "2020-01-02",
 		nextFollowUp: day,
@@ -1724,15 +1683,12 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 		nextFollowUp: "2020-01-02",
 		notes: "合成回访",
 	});
-	const added = await pools.joinPool(actor, target, [person, person]);
-	assert.deepEqual(added, { added: 1, existing: 0, skipped: 0 });
-	assert.equal((await pools.joinPool(actor, target, [person])).existing, 1);
-	assert.equal((await visibleSources(actor, person)).length, 2);
+	const [ownSource] = await visibleSources(actor, person);
+	assert.ok(ownSource?.can_remove);
 	assert.equal(
 		(
-			await pools.poolBoard(actor, {
+			await candidateBoard(actor, {
 				...basic,
-				pool: undefined,
 				owner: "mine",
 				follow: "due",
 				intent: "流程中",
@@ -1742,31 +1698,31 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 	);
 	assert.deepEqual(
 		(
-			await pools.poolBoard(actor, { ...basic, sort: "follow" })
+			await candidateBoard(actor, { ...basic, sort: "follow" })
 		).list.table.rows.map((row) => "personId" in row && row.personId),
 		[b.person_id, person],
 	);
 	assert.deepEqual(
 		(
-			await pools.poolBoard(actor, { ...basic, sort: "recent" })
+			await candidateBoard(actor, { ...basic, sort: "recent" })
 		).list.table.rows.map((row) => "personId" in row && row.personId),
 		[person, b.person_id],
 	);
 	await pool.query(
-		"insert into resume_import(pool_id,owner_id,filename,status) values($1,$2,'合成一.pdf','review'),($1,$2,'合成二.pdf','failed'),($1,$3,'合成三.pdf','failed')",
-		[source, actor, OWNER],
+		"insert into resume_import(owner_id,filename,status) values($1,'合成一.pdf','review'),($1,'合成二.pdf','failed'),($2,'合成三.pdf','failed')",
+		[actor, OWNER],
 	);
-	assert.deepEqual(await pools.poolTodos(actor, day), {
+	assert.deepEqual(await candidateTodos(actor, day), {
 		follow: 1,
 		imports: 2,
 	});
-	assert.deepEqual(await pools.poolTodos(actor, "2026-11-30"), {
+	assert.deepEqual(await candidateTodos(actor, "2026-11-30"), {
 		follow: 0,
 		imports: 2,
 	});
 	assert.equal(
 		(
-			await pools.poolBoard(actor, {
+			await candidateBoard(actor, {
 				...basic,
 				today: "2026-11-30",
 				owner: "mine",
@@ -1777,7 +1733,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 	);
 	assert.equal(
 		(
-			await pools.poolBoard(actor, {
+			await candidateBoard(actor, {
 				...basic,
 				today: "2026-11-30",
 				owner: "mine",
@@ -1790,13 +1746,13 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 		touched: day,
 		notes: "本次沟通结束",
 	});
-	assert.deepEqual(await pools.poolTodos(actor, day), {
+	assert.deepEqual(await candidateTodos(actor, day), {
 		follow: 0,
 		imports: 2,
 	});
 	assert.equal(
 		(
-			await pools.poolBoard(actor, {
+			await candidateBoard(actor, {
 				...basic,
 				today: day,
 				owner: "mine",
@@ -1805,7 +1761,7 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 		).list.table.total,
 		0,
 	);
-	const unset = await pools.poolBoard(actor, {
+	const unset = await candidateBoard(actor, {
 		...basic,
 		owner: "mine",
 		follow: "unset",
@@ -1880,29 +1836,29 @@ test("模块权限约束资料读取、加池、联系草稿与跨池待办", as
 			v,
 		]);
 	await setAccess("read");
-	assert.equal((await visibleSources(actor, person)).length, 2);
+	assert.equal((await visibleSources(actor, person)).length, 1);
 	assert.ok((await visibleTouches(actor, person)).every((t) => !t.canEdit));
-	assert.equal(await pools.poolTodos(actor), null);
-	await assert.rejects(pools.poolBoard(actor, { ...basic, tab: "imports" }));
-	await assert.rejects(pools.poolBoard(actor, { ...basic, pendingOnly: true }));
+	assert.equal(await candidateTodos(actor), null);
+	await assert.rejects(candidateBoard(actor, { ...basic, tab: "imports" }));
+	await assert.rejects(candidateBoard(actor, { ...basic, pendingOnly: true }));
 	await assert.rejects(touchStore.addTouch(actor, person, expected));
-	await assert.rejects(pools.joinPool(actor, target, [b.person_id]));
-	await assert.rejects(pools.removeMember(actor, target, person));
+	await assert.rejects(removeSource(actor, ownSource.id), /维护权限/);
 	await assert.rejects(assistTouch(actor, input));
 	await assert.rejects(
-		api.uploadResume(actor, source, "合成.pdf", pdf("blocked")),
+		api.uploadResume(actor, PUBLIC_RANGE, "合成.pdf", pdf("blocked")),
 	);
 	await setAccess("none");
-	await assert.rejects(pools.poolBoard(actor, basic));
+	await assert.rejects(candidateBoard(actor, basic));
 	assert.deepEqual(await visibleSources(actor, person), []);
 	assert.deepEqual(await visibleTouches(actor, person), []);
-	assert.deepEqual(await pools.listPoolOptions(actor), []);
 	assert.equal(await personDetail({ account: actor }, person), null);
 	await setAccess("operate");
-	await pools.removeMember(actor, source, person);
-	const profile = await personDetail({ account: actor }, person);
-	assert.ok(profile?.timeline.length);
-	assert.deepEqual(profile.person.pools, ["workbench-target"]);
+	assert.ok((await personDetail({ account: actor }, person))?.timeline.length);
+	assert.deepEqual(await removeSource(actor, ownSource.id), {
+		removedPerson: true,
+	});
+	assert.equal(await personDetail({ account: actor }, person), null);
+	assert.deepEqual(await visibleTouches(OWNER, person), []);
 });
 
 test("外部沟通备注可检索，个人清单混合收录并随资料授权过滤", async () => {
@@ -1912,9 +1868,6 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	const { changeList, listBoard } = await import("#/server/sourcing-lists");
 	const { execute } = await import("#/search/execute");
 	const { catalogSchema } = await import("#/db/catalog-schema");
-	await pool.query(
-		"insert into talent_pool(id,name) values('sourcing-pool','清单测试池')",
-	);
 	const task = await ingest(
 		"new sourcing resume",
 		{
@@ -1922,7 +1875,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 			name: "清单外部合成样例",
 			contacts: { phone: "", email: "", wechat: "" },
 		},
-		"sourcing-pool",
+		PUBLIC_RANGE,
 		actor,
 	);
 	if (task.status === "review")
@@ -1931,10 +1884,6 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	assert.ok(external);
 	const employee = "SYNTHETIC-LIST-EMPLOYEE";
 	await seed([{ personId: employee, name: "清单内部合成样例", segments: [] }]);
-	await pool.query(
-		"insert into pool_member(pool_id,person_id,added_by,contacts) values('sourcing-pool',$1,$2,'{}')",
-		[employee, actor],
-	);
 	for (const person of [external, employee])
 		await pool.query(
 			"insert into person_touch(person_id,author_id,intent,notes) values($1,$2,'开放可聊','  合成出海需求  ')",
@@ -2027,28 +1976,22 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	);
 });
 
-test("还有在读的简历按账号判断，跨池，独立于当前搜索", async () => {
-	const selected = "synthetic-pool-active-imports";
-	const elsewhere = "synthetic-pool-other-imports";
+test("还有在读的简历按账号判断，不分可见范围，独立于当前搜索", async () => {
 	const otherAccount = "synthetic-other-import-owner";
-	await pool.query("insert into talent_pool(id,name) values ($1,$1),($2,$2)", [
-		selected,
-		elsewhere,
-	]);
 	await pool.query(
 		"insert into auth_user(id,name,email,username) values($1,$1,$2,$1)",
 		[otherAccount, `${otherAccount}@example.invalid`],
 	);
 	const queuedId = "hidden-synthetic-import";
 	await pool.query(
-		`insert into resume_import(id,pool_id,owner_id,filename,status)
-			values($1,$2,$3,'合成后台任务.pdf','queued'),
-				('synthetic-other-owner',$2,$4,'别人的合成简历.pdf','processing'),
-				('synthetic-other-pool',$5,$3,'另一个池的合成简历.pdf','queued')`,
-		[queuedId, selected, OWNER, otherAccount, elsewhere],
+		`insert into resume_import(id,owner_id,visibility,org_path,filename,status)
+			values($1,$2,'public',null,'合成后台任务.pdf','queued'),
+				('synthetic-other-owner',$3,'public',null,'别人的合成简历.pdf','processing'),
+				('synthetic-org-import',$2,'org',$4,'仅组织可见的合成简历.pdf','queued')`,
+		[queuedId, OWNER, otherAccount, `${ORG}>乙`],
 	);
 	const read = async () => {
-		const board = await pools.poolBoard(OWNER, {
+		const board = await candidateBoard(OWNER, {
 			tab: "imports",
 			page: 2,
 			q: "手动核对",
@@ -2065,7 +2008,7 @@ test("还有在读的简历按账号判断，跨池，独立于当前搜索", as
 	);
 	assert.equal((await read()).hasActiveImports, true);
 	await pool.query(
-		"update resume_import set status='failed' where id='synthetic-other-pool'",
+		"update resume_import set status='failed' where id='synthetic-org-import'",
 	);
 	const completed = await read();
 	assert.equal(completed.hasActiveImports, false);

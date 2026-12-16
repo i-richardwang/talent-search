@@ -6,6 +6,7 @@ import { OWNER, setup } from "./fixture";
 
 import {
 	seedRecruitingScope,
+	TECH_ORG,
 	USER_COE,
 	USER_OTHER,
 	USER_TECH,
@@ -57,7 +58,8 @@ before(async () => {
 describe("历史面试评价全链路", () => {
 	const techCandidate = {
 		candidate_id: "IV-CAND-01",
-		pool: "技术定向池",
+		visibility: "org",
+		org_path: TECH_ORG,
 		name: "季明川",
 		recruitment: "社招",
 		education_level: "硕士",
@@ -72,7 +74,7 @@ describe("历史面试评价全链路", () => {
 	};
 	const publicCandidate = {
 		candidate_id: "IV-CAND-02",
-		pool: "公共招聘池",
+		visibility: "public",
 		name: "程若安",
 		recruitment: "校招",
 		education_level: "硕士",
@@ -267,7 +269,7 @@ describe("历史面试评价全链路", () => {
 		await pool.query("delete from person where person_id=$1", [repeatId]);
 	});
 
-	test("严格 RLS 隔离：可见池可见、无池权限/COE 不可见、已入职员工对有池权限账号只读可见", async () => {
+	test("严格 RLS 隔离：可见范围内可见、未开通外部人才库/COE 不可见、已入职员工对开通者只读可见", async () => {
 		const cat = catalogSchema();
 		const queryScope = (account: string) =>
 			withReadSnapshot({ account }, async (c) => ({
@@ -450,7 +452,7 @@ describe("历史面试评价全链路", () => {
 
 		const data = { ...jiProfile, lists: { members: [], matches: [] } };
 		const detailHtml = renderToStaticMarkup(
-			<Routed url={`/pools/${jiId}`}>
+			<Routed url={`/candidates/${jiId}`}>
 				<PersonDetail data={data} today="2026-12-03" />
 			</Routed>,
 		);

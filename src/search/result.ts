@@ -114,7 +114,6 @@ export type PersonDetail = {
 		| "recentCompany"
 		| "recentTitle"
 		| "nextFollowUpAt"
-		| "pools"
 	>;
 	owner: PersonOwnerSummary;
 	educations: EducationEntry[];

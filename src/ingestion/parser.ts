@@ -4,7 +4,7 @@ import { z } from "zod";
 import { processWithTools } from "#/server/chat";
 import type { openResumePdf } from "./pdf";
 import {
-	educationRowsOf,
+	educationSegmentsOf,
 	periods,
 	type Resume,
 	resumeSchema,
@@ -60,7 +60,7 @@ export async function parseResume(
 				const draft = sanitized(parsed.data);
 				try {
 					periods(draft, asOf, "draft");
-					educationRowsOf(draft);
+					educationSegmentsOf(draft);
 				} catch (e) {
 					return { accepted: false, error: (e as Error).message };
 				}

@@ -2,70 +2,68 @@ import {
 	createFileRoute,
 	Outlet,
 	redirect,
-	useLocation,
 	useRouter,
 } from "@tanstack/react-router";
 import { submitResume } from "#/components/resume-upload";
 import { toast } from "#/components/ui/toast";
 import { localDate } from "#/lib/format";
 import {
-	changePool,
 	draftTouch,
-	loadPoolAssignees,
-	loadPoolBoard,
-	poolOrganizations,
+	loadAssignees,
+	loadCandidateBoard,
 	recordTouch,
 	setPersonOwner,
 	submitDecision,
 } from "#/server/talent-functions";
 import { useListPending } from "../-components/admin-page";
+import {
+	candidateSearch,
+	readOnlyCandidateRedirect,
+} from "../-lib/candidate-search";
 import { useLocalDay } from "../-lib/local-day";
-import { poolSearch, readOnlyPoolRedirect } from "../-lib/pool-search";
-import { type PoolActions, PoolBoard } from "./-components/pool-board";
+import {
+	type CandidateActions,
+	CandidateBoard,
+} from "./-components/candidate-board";
 
-export const Route = createFileRoute("/pools")({
+export const Route = createFileRoute("/candidates")({
 	beforeLoad: ({ context, search }) => {
 		if (!context.user?.abilities["pool:read"]) throw redirect({ to: "/" });
 		if (!context.user.abilities["pool:operate"]) {
-			const clean = readOnlyPoolRedirect(search);
-			if (clean) throw redirect({ to: "/pools", replace: true, search: clean });
+			const clean = readOnlyCandidateRedirect(search);
+			if (clean)
+				throw redirect({ to: "/candidates", replace: true, search: clean });
 		}
 	},
-	validateSearch: poolSearch,
+	validateSearch: candidateSearch,
 	loaderDeps: ({ search }) => ({
 		...search,
-		pool: search.poolId,
-		q: search.q,
 		tab: search.tab ?? ("members" as const),
 		page: search.page ?? 1,
 	}),
 	loader: async ({ deps }) => {
 		const today = localDate(new Date());
-		return { today, board: await loadPoolBoard({ data: { ...deps, today } }) };
+		return {
+			today,
+			board: await loadCandidateBoard({ data: { ...deps, today } }),
+		};
 	},
-	head: () => ({ meta: [{ title: "人才池 · 人才搜索" }] }),
+	head: () => ({ meta: [{ title: "外部人才库 · 人才搜索" }] }),
 	component: Page,
 });
 
 function Page() {
 	const { board, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
-	const pending = useListPending("/pools");
-	const target = useLocation({
-		select: (location) =>
-			location.pathname.startsWith("/pools")
-				? poolSearch(location.search)
-				: undefined,
-		structuralSharing: true,
-	});
+	const pending = useListPending("/candidates");
 	const router = useRouter();
 	const refresh = () =>
 		router.invalidate({ filter: (match) => match.routeId === Route.id });
 	function refreshAfterWrite() {
-		void refresh().catch(() => toast.error("人才池已更新，列表未能刷新"));
+		void refresh().catch(() => toast.error("已保存，列表未能刷新"));
 	}
 
-	const actions: PoolActions = {
+	const actions: CandidateActions = {
 		draftTouch: (person, text, today) =>
 			draftTouch({ data: { person, text, today } }),
 		recordTouch: (person, touch, takeover) =>
@@ -75,12 +73,7 @@ function Page() {
 			refreshAfterWrite();
 		},
 		upload: submitResume,
-		savePool: async (data) => {
-			await changePool({ data });
-			refreshAfterWrite();
-		},
-		orgs: () => poolOrganizations(),
-		loadAssignees: (poolId) => loadPoolAssignees({ data: { poolId } }),
+		loadAssignees: () => loadAssignees(),
 		assignOwners: async (people, toUserId) => {
 			const res = await setPersonOwner({
 				data: { action: "assign", people, toUserId },
@@ -91,14 +84,14 @@ function Page() {
 		refresh,
 	};
 	return (
-		<PoolBoard
+		<CandidateBoard
 			actions={actions}
 			board={board}
 			pending={pending}
-			target={target}
+			search={Route.useSearch()}
 			today={today}
 		>
 			<Outlet />
-		</PoolBoard>
+		</CandidateBoard>
 	);
 }

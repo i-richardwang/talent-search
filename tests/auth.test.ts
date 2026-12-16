@@ -100,7 +100,7 @@ test("普通账号、管理员和未登录访问者的功能能力", () => {
 		assert.deepEqual(granted({ role: "admin", poolAccess }), ABILITIES);
 });
 
-test("SQL 与功能能力对管理员、人才池读写和共享清单协作的判定一致", async () => {
+test("SQL 与功能能力对管理员、外部人才库读写和共享清单协作的判定一致", async () => {
 	const { rows } = await pool.query<{
 		role: string | null;
 		admin: boolean;

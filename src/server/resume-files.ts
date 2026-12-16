@@ -5,6 +5,7 @@ import { pool } from "#/db";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/db/access";
 import { type DbExecutor, withReadSnapshot } from "#/db/snapshot";
 import type { Resume } from "#/ingestion/resume";
+import type { ProfileVisibility } from "#/lib/visibility";
 import { files } from "#/storage/files";
 import { recordPeople } from "./audit";
 
@@ -28,8 +29,8 @@ export type ResumeSource = {
 	source_kind: "pdf_resume" | "recruiting_batch";
 	has_file: boolean;
 	filename: string;
-	pool_id: string;
-	pool: string;
+	visibility: ProfileVisibility;
+	org_path: string | null;
 	day: string;
 	contacts: Resume["contacts"];
 	periods: {
@@ -42,20 +43,23 @@ export type ResumeSource = {
 	latest: boolean;
 };
 
+/** 当前账号可见的外部资料，按采集时间从新到旧；每个可见范围内最新一版标为 latest。 */
 export async function sourcesFor(store: DbExecutor, personId: string) {
 	const { rows } = await store.execute<ResumeSource>(sql`with versions as (
-  select s.*,row_number() over(partition by s.pool_id order by s.captured_at desc,s.seq desc) as version_rank
-  from profile_source s where s.person_id=${personId} and s.source_kind in ('pdf_resume', 'recruiting_batch')
+  select s.*,row_number() over(partition by s.visibility,s.org_path order by s.captured_at desc,s.seq desc) as version_rank
+  from profile_source s where s.person_id=${personId} and s.visibility is not null
 ), viewer as (select u.id, ${sql.raw(isAdminSql("u"))} as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
 select s.id,s.source_kind,s.resume_file_id is not null as has_file,
   coalesce(nullif(s.filename, ''), case when s.source_kind = 'recruiting_batch' then '批量导入档案' else '' end) as filename,
-  s.pool_id,p.name as pool,
-  to_char(s.captured_at,'YYYY-MM-DD') as day,m.contacts,s.version_rank=1 as latest,
+  s.visibility,s.org_path,
+  to_char(s.captured_at,'YYYY-MM-DD') as day,
+  jsonb_build_object('phone',coalesce(s.parsed#>>'{contacts,phone}',''),'email',coalesce(s.parsed#>>'{contacts,email}',''),
+    'wechat',coalesce(s.parsed#>>'{contacts,wechat}','')) as contacts,
+  s.version_rank=1 as latest,
   (select coalesce(jsonb_agg(jsonb_build_object('company',e->>'company','title',e->>'title',
     'start',e->>'start','end',e->>'end')),'[]') from jsonb_array_elements(coalesce(s.parsed->'experiences', '[]'::jsonb)) e) as periods,
-  viewer.operate and (m.added_by=viewer.id or coalesce(viewer.admin,false)) as can_remove
-from versions s join talent_pool p on p.id=s.pool_id join pool_member m using(pool_id,person_id)
-cross join viewer
+  coalesce(viewer.operate and (s.created_by=viewer.id or viewer.admin), false) as can_remove
+from versions s left join viewer on true
 order by s.captured_at desc,s.seq desc`);
 	return rows;
 }

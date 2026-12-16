@@ -354,7 +354,7 @@ const { peoplePage } = await import("#/server/data");
 const { homeLists, listBoard, listLists, personLists } = await import(
 	"#/server/sourcing-lists"
 );
-const { listPoolOptions, poolTodos } = await import("#/server/talent-pools");
+const { candidateTodos } = await import("#/server/candidates");
 const { describeTerm, listTerms } = await import("#/server/terms");
 const { openResumePdf } = await import("#/ingestion/pdf");
 
@@ -433,7 +433,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		touches: 17,
 		turns: 10,
 		files: 21,
-		imports: 21,
+		imports: 25,
 		lists: 9,
 		interviews: 5,
 		interviewRounds: 10,
@@ -467,15 +467,15 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	assert.equal(users.length, 4);
 	assert.equal(user("admin").name, "admin");
 	assert.equal(user("admin").role, "admin");
-	const pub = "外部人才池";
-	const tech = "AI与核心技术储备池";
-	const product = "产品与增长专家池";
+	const pub = "public:";
+	const tech = "org:示例科技>技术中心";
+	const product = "org:示例科技>产品中心";
 	const expectations = [
 		{
 			username: "admin",
 			people: 49,
 			external: 20,
-			pools: [pub, tech, product],
+			ranges: [pub, tech, product],
 			todos: { follow: 3, imports: 2 },
 			access: "operate",
 			lists: 4,
@@ -484,7 +484,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			username: "hrbp_recruiter",
 			people: 40,
 			external: 17,
-			pools: [pub, tech],
+			ranges: [pub, tech],
 			todos: { follow: 2, imports: 1 },
 			access: "operate",
 			lists: 2,
@@ -493,7 +493,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			username: "biz_lead",
 			people: 35,
 			external: 17,
-			pools: [pub, tech],
+			ranges: [pub, tech],
 			todos: null,
 			access: "read",
 			lists: 2,
@@ -502,7 +502,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			username: "coe_analyst",
 			people: 29,
 			external: 0,
-			pools: [],
+			ranges: [],
 			todos: null,
 			access: "none",
 			lists: 2,
@@ -535,11 +535,21 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 				),
 				new Set([...TOUCH_INTENTS, "未触达", "已联系未明确"]),
 			);
-		assert.deepEqual(
-			new Set((await listPoolOptions(id)).map(({ name }) => name)),
-			new Set(expected.pools),
+		const ranges = await withReadSnapshot(
+			scope,
+			async (c) =>
+				(
+					await c.query<{ range: string }>(
+						"select distinct visibility || ':' || coalesce(org_path,'') as range from profile_source where visibility is not null",
+					)
+				).rows,
 		);
-		assert.deepEqual(await poolTodos(id), expected.todos);
+		assert.deepEqual(
+			new Set(ranges.map((r) => r.range)),
+			new Set(expected.ranges),
+			expected.username,
+		);
+		assert.deepEqual(await candidateTodos(id), expected.todos);
 		assert.equal((await homeLists(id)).length, expected.lists);
 	}
 	const admin = user("admin").id;
@@ -620,8 +630,10 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		).length;
 	assert.ok((await externals(admin)) > 0);
 	assert.equal(await externals(coe), 0);
-	assert.equal(zhou.person.pools.length, 2);
-	const zhouTech = zhou.sources.filter((s) => s.pool === tech);
+	const rangeOf = (s: { visibility: string; org_path: string | null }) =>
+		`${s.visibility}:${s.org_path ?? ""}`;
+	assert.deepEqual(new Set(zhou.sources.map(rangeOf)), new Set([pub, tech]));
+	const zhouTech = zhou.sources.filter((s) => rangeOf(s) === tech);
 	assert.equal(zhouTech.length, 2);
 	assert.deepEqual(
 		zhouTech.map((s) => s.latest),
@@ -636,7 +648,17 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		404,
 	);
 	const xu = await personDetail({ account: admin }, person("许知遥"));
-	assert.equal(xu?.sources.filter((s) => s.pool === pub).length, 2);
+	assert.equal(xu?.sources.filter((s) => rangeOf(s) === pub).length, 2);
+	assert.equal(xu?.sources.filter((s) => rangeOf(s) === product).length, 1);
+	const xuAsRecruiter = await personDetail(
+		{ account: recruiter },
+		person("许知遥"),
+	);
+	assert.deepEqual(
+		xuAsRecruiter?.sources.map(rangeOf),
+		[pub, pub],
+		"看不到产品中心那份",
+	);
 	assert.equal(
 		await personDetail({ account: recruiter }, person("宋闻溪")),
 		null,

@@ -8,7 +8,7 @@ import { ActionIcon } from "#/components/ui/action-icon";
 import { Breadcrumb } from "#/components/ui/breadcrumb";
 import { Divider } from "#/components/ui/divider";
 import { PageHeader } from "#/routes/-components/page-header";
-import { poolSearch } from "#/routes/-lib/pool-search";
+import { candidateSearch } from "#/routes/-lib/candidate-search";
 
 type QueueItem = { id: string; filename: string };
 
@@ -36,10 +36,13 @@ export function ReviewHeader({
 				<Breadcrumb
 					items={[
 						{
-							key: "pools",
-							label: "人才池",
+							key: "candidates",
+							label: "外部人才库",
 							render: (
-								<Link search={poolSearch({ tab: "imports" })} to="/pools" />
+								<Link
+									search={candidateSearch({ tab: "imports" })}
+									to="/candidates"
+								/>
 							),
 						},
 						{ key: "file", label: filename ?? "确认简历" },

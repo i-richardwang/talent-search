@@ -1,9 +1,9 @@
 import { Link, useLoaderData, useMatchRoute } from "@tanstack/react-router";
 import {
 	ActivityIcon,
+	BookUserIcon,
 	CalendarClockIcon,
 	EllipsisIcon,
-	FolderOpenIcon,
 	ListIcon,
 	ShieldCheckIcon,
 	SquarePenIcon,
@@ -20,7 +20,7 @@ import {
 	NavSection,
 } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
-import { poolSearch } from "../-lib/pool-search";
+import { candidateSearch } from "../-lib/candidate-search";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
 import { AccountMenu } from "./account-menu";
@@ -39,7 +39,7 @@ export function NavContent() {
 			| "/"
 			| "/follow-ups"
 			| "/lists"
-			| "/pools"
+			| "/candidates"
 			| "/data"
 			| "/terms"
 			| "/tasks"
@@ -76,11 +76,11 @@ export function NavContent() {
 				)}
 				{user?.abilities["pool:read"] && (
 					<NavItem
-						active={on("/pools")}
-						icon={FolderOpenIcon}
-						render={<Link search={poolSearch({})} to="/pools" />}
+						active={on("/candidates")}
+						icon={BookUserIcon}
+						render={<Link search={candidateSearch({})} to="/candidates" />}
 					>
-						人才池
+						外部人才库
 					</NavItem>
 				)}
 			</div>

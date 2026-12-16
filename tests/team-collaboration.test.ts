@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import readExcelFile from "read-excel-file/node";
 import { roleLine } from "#/lib/person-status";
+import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
 import { account, ORG, seed, setup } from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
@@ -10,11 +11,11 @@ after(stop);
 const { pool } = await import("#/db");
 const { withReadSnapshot } = await import("#/db/snapshot");
 const { exportWorkbook } = await import("#/lib/export");
-const { DEFAULT_POOL_ID } = await import("#/lib/talent-pool");
 const { personDetail, peoplePage } = await import("#/server/data");
 const { search } = await import("#/search/search");
-const { changePersonOwner, ownerCandidatesFor, poolAssigneesFor } =
-	await import("#/server/person-owners");
+const { changePersonOwner, ownerCandidatesFor, assigneesFor } = await import(
+	"#/server/person-owners"
+);
 const { addTouch } = await import("#/server/person-touches");
 const { followUps } = await import("#/server/follow-ups");
 const {
@@ -26,17 +27,16 @@ const {
 	listLists,
 	personLists,
 } = await import("#/server/sourcing-lists");
-const { ensureDefaultPool, poolBoard, poolTodos } = await import(
-	"#/server/talent-pools"
-);
+const { candidateBoard, candidateTodos } = await import("#/server/candidates");
 
 const TECH_ORG = `${ORG}>研发部`;
 const SALES_ORG = `${ORG}>销售部`;
+const TECH_RANGE: ProfileRange = { visibility: "org", orgPath: TECH_ORG };
 
 async function addExternalCandidate({
 	personId,
 	name,
-	poolId,
+	range,
 	addedBy,
 	recruitment = "",
 	company = "合成外企",
@@ -44,7 +44,7 @@ async function addExternalCandidate({
 }: {
 	personId: string;
 	name: string;
-	poolId: string;
+	range: ProfileRange;
 	addedBy: string;
 	recruitment?: string;
 	company?: string;
@@ -54,23 +54,15 @@ async function addExternalCandidate({
 		"insert into person(person_id,name) values($1,$2) on conflict(person_id) do nothing",
 		[personId, name],
 	);
-	await pool.query(
-		"insert into pool_member(pool_id,person_id,added_by,contacts) values($1,$2,$3,$4)",
-		[
-			poolId,
-			personId,
-			addedBy,
-			JSON.stringify({ phone: "", email: "", wechat: "" }),
-		],
-	);
 	const {
 		rows: [profile],
 	} = await pool.query<{ id: string }>(
-		`insert into profile_source(person_id,source_kind,pool_id,created_by,recruitment,parsed)
-		 values($1,'recruiting_batch',$2,$3,$4,$5) returning id`,
+		`insert into profile_source(person_id,source_kind,visibility,org_path,created_by,recruitment,parsed)
+		 values($1,'recruiting_batch',$2,$3,$4,$5,$6) returning id`,
 		[
 			personId,
-			poolId,
+			range.visibility,
+			range.orgPath,
 			addedBy,
 			recruitment,
 			JSON.stringify({
@@ -103,8 +95,6 @@ async function addExternalCandidate({
 }
 
 test("团队协作工作台：负责人防撞单、组织共享清单与数据覆盖", async () => {
-	await ensureDefaultPool();
-
 	const admin = await account("collab-admin", [ORG]);
 	const opA = await account("collab-op-a", [ORG]);
 	const opB = await account("collab-op-b", [ORG]);
@@ -139,12 +129,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		[bannedOp],
 	);
 
-	const techPool = "pool-tech-only";
-	await pool.query(
-		"insert into talent_pool(id,name,visibility,org_path,created_by) values($1,'研发专属池','org',$2,$3)",
-		[techPool, TECH_ORG, admin],
-	);
-
 	await seed([
 		{
 			personId: "EMP-TECH-1",
@@ -175,21 +159,21 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	await addExternalCandidate({
 		personId: "EXT-TECH-1",
 		name: "外部研发一",
-		poolId: techPool,
+		range: TECH_RANGE,
 		addedBy: techOp,
 		recruitment: "猎头推荐",
 	});
 	await addExternalCandidate({
 		personId: "EXT-PUB-1",
 		name: "外部公共二",
-		poolId: DEFAULT_POOL_ID,
+		range: PUBLIC_RANGE,
 		addedBy: opA,
 		recruitment: "",
 	});
 	await addExternalCandidate({
 		personId: "HYBRID-SALES",
 		name: "双重身份丙",
-		poolId: DEFAULT_POOL_ID,
+		range: PUBLIC_RANGE,
 		addedBy: techOp,
 		recruitment: "内推",
 	});
@@ -197,8 +181,9 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	const {
 		rows: [procWithEval],
 	} = await pool.query<{ id: number }>(
-		`insert into interview_process(person_id,external_id,recruitment,job_title,outcome,overall_score)
-		 values('EXT-TECH-1','proc-1','社招','资深研发','通过未入职','4.5') returning id`,
+		`insert into interview_process(person_id,external_id,visibility,org_path,recruitment,job_title,outcome,overall_score)
+		 values('EXT-TECH-1','proc-1','org',$1,'社招','资深研发','通过未入职','4.5') returning id`,
+		[TECH_ORG],
 	);
 	assert.ok(procWithEval);
 	await pool.query(
@@ -343,8 +328,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			.activeProtection,
 		false,
 	);
-	const afterScopeChange = await poolBoard(opB, {
-		pool: techPool,
+	const afterScopeChange = await candidateBoard(opB, {
 		tab: "members",
 		page: 1,
 	});
@@ -388,8 +372,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		[techPerson, opB],
 	);
 
-	const techScope = await poolBoard(techOp, {
-		pool: techPool,
+	const techScope = await candidateBoard(techOp, {
 		tab: "members",
 		page: 1,
 		today: "2026-12-02",
@@ -443,9 +426,9 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.ok(candidateIds.has(opA));
 	assert.ok(candidateIds.has(opB));
 	assert.ok(candidateIds.has(techOp));
-	assert.ok(!candidateIds.has(salesOp), "跨组织池无权查看者不得出现");
+	assert.ok(!candidateIds.has(salesOp), "看不到这份资料的跨组织账号不得出现");
 	assert.ok(!candidateIds.has(readerOnly), "只读账号不得出现");
-	assert.ok(!candidateIds.has(coe), "关闭外部池账号不得出现");
+	assert.ok(!candidateIds.has(coe), "未开通外部人才库的账号不得出现");
 	assert.ok(!candidateIds.has(bannedOp), "封禁账号不得出现");
 
 	assert.deepEqual(await ownerCandidatesFor(salesOp, "EXT-TECH-1"), []);
@@ -514,8 +497,8 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	await pool.query(
 		"update employment set cur_dept='销售一部', cur_title='销售主管' where person_id='HYBRID-SALES'",
 	);
-	async function salesPool(q: string) {
-		const board = await poolBoard(salesOp, {
+	async function salesBoard(q: string) {
+		const board = await candidateBoard(salesOp, {
 			tab: "members",
 			page: 1,
 			q,
@@ -523,7 +506,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		assert.ok(board.list.tab === "members");
 		return board.list.table.rows;
 	}
-	const [hybridRow] = await salesPool("销售主管");
+	const [hybridRow] = await salesBoard("销售主管");
 	assert.ok(hybridRow);
 	assert.deepEqual(
 		[hybridRow.personId, hybridRow.talentType, roleLine(hybridRow)],
@@ -531,11 +514,11 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 	assert.equal(hybridRow.recentCompany, "合成外企");
 	assert.deepEqual(
-		(await salesPool("销售一部")).map((r) => r.personId),
+		(await salesBoard("销售一部")).map((r) => r.personId),
 		["HYBRID-SALES"],
 	);
 	assert.deepEqual(
-		(await salesPool("合成外企")).map((r) => r.personId),
+		(await salesBoard("合成外企")).map((r) => r.personId),
 		["EXT-PUB-1"],
 	);
 
@@ -548,19 +531,13 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 	assert.equal(salesTechOwner.rowCount, 0);
 
-	const minePool = await poolBoard(opA, {
+	const minePool = await candidateBoard(opA, {
 		owner: "mine",
 		tab: "members",
 		page: 1,
 		today: "2026-12-02",
 	});
-	assert.equal(minePool.selected, null);
 	assert.equal(minePool.list.tab, "members");
-	assert.equal(
-		(await poolBoard(opA, { pool: "missing-pool", tab: "members", page: 1 }))
-			.selected,
-		null,
-	);
 	assert.deepEqual(
 		minePool.list.table.rows.map((r) => [
 			r.personId,
@@ -570,26 +547,25 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		]),
 		[["EXT-TECH-1", opA, "招聘顾问A", true]],
 	);
-	const techPoolAssignees = await poolAssigneesFor(opA, techPool);
-	const assigneeIds = new Set(techPoolAssignees.map((u) => u.id));
+	const assigneeIds = new Set((await assigneesFor(opA)).map((u) => u.id));
 	assert.equal(assigneeIds.has(opA), true);
 	assert.equal(assigneeIds.has(opB), true);
 	assert.equal(assigneeIds.has(techOp), true);
 	assert.equal(assigneeIds.has(admin), true);
-	assert.equal(assigneeIds.has(salesOp), false);
+	assert.equal(assigneeIds.has(salesOp), true);
 	assert.equal(assigneeIds.has(readerOnly), false);
 	assert.equal(assigneeIds.has(coe), false);
-	const unassignedPool = await poolBoard(opA, {
+	const unassigned = await candidateBoard(opA, {
 		owner: "unassigned",
 		tab: "members",
 		page: 1,
 	});
-	assert.equal(unassignedPool.list.tab, "members");
+	assert.equal(unassigned.list.tab, "members");
 	assert.deepEqual(
-		unassignedPool.list.table.rows.map((r) => r.personId),
+		unassigned.list.table.rows.map((r) => r.personId),
 		["EXT-PUB-1"],
 	);
-	const bySpecificOwner = await poolBoard(opB, {
+	const bySpecificOwner = await candidateBoard(opB, {
 		owner: opA,
 		tab: "members",
 		page: 1,
@@ -603,7 +579,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	async function expectDue(id: string, n: number) {
 		const b = await followUps(id, { today: "2026-12-02", page: 1 });
 		assert.deepEqual(
-			[b.table.total, (await poolTodos(id, "2026-12-02"))?.follow],
+			[b.table.total, (await candidateTodos(id, "2026-12-02"))?.follow],
 			[n, n],
 		);
 	}
@@ -614,7 +590,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		personId: "EXT-TECH-1",
 		toUserId: techOp,
 	});
-	const techOwned = await poolBoard(techOp, {
+	const techOwned = await candidateBoard(techOp, {
 		owner: "mine",
 		tab: "members",
 		page: 1,
@@ -624,7 +600,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		"EXT-TECH-1",
 		"HYBRID-SALES",
 	]);
-	const opAOwned = await poolBoard(opA, {
+	const opAOwned = await candidateBoard(opA, {
 		owner: "mine",
 		tab: "members",
 		page: 1,
@@ -1065,9 +1041,10 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	await pool.query(
 		`with people as (
   insert into person(person_id,name) select 'BOARD-'||i,'合成成员'||i from generate_series(1,201) i returning person_id
- ), members as (insert into pool_member(pool_id,person_id,added_by,contacts) select $1,person_id,$2,'{}' from people)
- insert into sourcing_list_member(list_id,person_id) select $3,person_id from people`,
-		[DEFAULT_POOL_ID, opA, own],
+ ), sources as (insert into profile_source(person_id,source_kind,visibility,created_by,parsed)
+  select person_id,'recruiting_batch','public',$1,'{}' from people)
+ insert into sourcing_list_member(list_id,person_id) select $2,person_id from people`,
+		[opA, own],
 	);
 	const fullBoard = await listBoard(opA, own, { q: "" }, 1, true);
 	assert.ok(fullBoard);
@@ -1111,7 +1088,7 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 		await addExternalCandidate({
 			personId,
 			name,
-			poolId: DEFAULT_POOL_ID,
+			range: PUBLIC_RANGE,
 			addedBy: opX,
 		});
 	const day = "2026-12-02";
@@ -1146,7 +1123,7 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 	const due = await followUps(opX, { today: day, page: 1 });
 	assert.equal(due.table.total, 2);
 	assert.equal(due.owns, true);
-	assert.equal((await poolTodos(opX, day))?.follow, due.table.total);
+	assert.equal((await candidateTodos(opX, day))?.follow, due.table.total);
 	assert.deepEqual(
 		due.table.rows.map((r) => [r.personId, r.nextFollowUpAt]),
 		[
@@ -1267,7 +1244,7 @@ test("登记联系时接管：保护期外直接接管，保护期内须确认�
 	await addExternalCandidate({
 		personId: "TK-1",
 		name: "接管候选人",
-		poolId: DEFAULT_POOL_ID,
+		range: PUBLIC_RANGE,
 		addedBy: opX,
 	});
 	const touch = { touched: null, notes: "合成沟通" };

@@ -55,7 +55,7 @@ export function IdentityChoice({
 					</Radio>
 				))}
 				<Radio row value="new">
-					<Text weight="medium">都不是，作为新的人入池</Text>
+					<Text weight="medium">都不是，作为新的人入库</Text>
 				</Radio>
 			</RadioGroup>
 		</section>

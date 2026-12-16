@@ -249,7 +249,6 @@ describe("分面预告的数就是点下去会得到的数", () => {
 		// 排除非关键词查询可表达的维度，以及语义为累计时长而非单段筛选的 minMonths
 		const scopable = DIM_KEYS.filter(
 			(key) =>
-				key !== "pool" &&
 				key !== "talentType" &&
 				key !== "touchIntent" &&
 				key !== "touchRecency" &&

@@ -50,8 +50,8 @@ function Usage() {
 				<Picker loading />
 			</Example>
 			<Example
-				title="人才池所属部门"
-				description="选择一个部门后，持有该部门或上级范围的账号可访问人才池。"
+				title="资料的可见组织"
+				description="选择一个部门后，持有该部门或上级范围的账号才看得到这份资料。"
 			>
 				<Picker single initial={["示例科技>技术中心"]} />
 			</Example>
@@ -62,7 +62,7 @@ function Usage() {
 export function OrgPickerPage() {
 	return (
 		<DocPage
-			facts={["账号页的数据范围", "人才池的所属部门"]}
+			facts={["账号页的数据范围", "清单共享与资料可见范围"]}
 			rules={{
 				notes: [
 					"树按此刻有人的部门路径拼出来，默认展开最上一级；行就是 Tree 的行。",

@@ -218,7 +218,7 @@ export function AccountsPage({
 							<TableRow>
 								<TableHead className="w-1/2">账号</TableHead>
 								<TableHead className="w-1/2">数据范围</TableHead>
-								<TableHead>人才池</TableHead>
+								<TableHead>外部人才库</TableHead>
 								<TableHead>角色</TableHead>
 								<TableHead>
 									<span className="sr-only">操作</span>
@@ -240,7 +240,10 @@ export function AccountsPage({
 									<TableCell cellLabel="数据范围">
 										<ScopeCell account={account} />
 									</TableCell>
-									<TableCell cellLabel="人才池" className="whitespace-nowrap">
+									<TableCell
+										cellLabel="外部人才库"
+										className="whitespace-nowrap"
+									>
 										{POOL_ACCESS_LABEL[account.poolAccess]}
 									</TableCell>
 									<TableCell cellLabel="角色" className="whitespace-nowrap">
