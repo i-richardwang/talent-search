@@ -56,6 +56,7 @@ async function renderAt(
 		id: "test-viewer",
 		admin: isAdmin(account.role),
 		touchAssist: false,
+		copilot: false,
 		abilities: abilitiesOf(account),
 	};
 	const root = createRootRoute({

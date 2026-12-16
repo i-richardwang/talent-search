@@ -9,6 +9,10 @@ import {
 import { useEffect, useState } from "react";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { toast } from "#/components/ui/toast";
+import {
+	usePublishSelection,
+	usePublishWorkspaceContext,
+} from "#/components/workspace-context";
 import type { Condition } from "#/search/condition";
 import { keywordsOf, keywordTitle } from "#/search/keywords";
 import type { QueryCondition } from "#/search/query";
@@ -171,6 +175,8 @@ function Workbench() {
 		});
 
 	const picks = usePicks(turnId, outcome);
+	usePublishWorkspaceContext({ page: "search" });
+	usePublishSelection([...picks.picked.values()]);
 
 	const canMore = canLoadMore(view, total);
 

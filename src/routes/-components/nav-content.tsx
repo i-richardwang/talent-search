@@ -6,11 +6,13 @@ import {
 	EllipsisIcon,
 	ListIcon,
 	ShieldCheckIcon,
+	SparklesIcon,
 	SquarePenIcon,
 	TableIcon,
 	TagsIcon,
 	UserCogIcon,
 } from "lucide-react";
+import { use } from "react";
 import { AppNavHeader } from "#/components/ui/app-layout";
 import { Divider } from "#/components/ui/divider";
 import {
@@ -20,11 +22,12 @@ import {
 	NavSection,
 } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { useWorkspaceContext } from "#/components/workspace-context";
 import { candidateSearch } from "../-lib/candidate-search";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
 import { AccountMenu } from "./account-menu";
-import { ToggleNavButton, useNavControl } from "./nav-control";
+import { InDrawer, ToggleNavButton, useNavControl } from "./nav-control";
 import { LoadFailed, RecentItem } from "./recent-item";
 
 const GROUPS = ["recent"] as const;
@@ -33,7 +36,9 @@ export function NavContent() {
 	const { user } = useLoaderData({ from: "__root__" });
 	const { page: recent } = useRecents();
 	const control = useNavControl();
+	const closeDrawer = use(InDrawer);
 	const matchRoute = useMatchRoute();
+	const workspace = useWorkspaceContext();
 	const on = (
 		to:
 			| "/"
@@ -81,6 +86,18 @@ export function NavContent() {
 						render={<Link search={candidateSearch({})} to="/candidates" />}
 					>
 						外部人才库
+					</NavItem>
+				)}
+				{user?.copilot && workspace && (
+					<NavItem
+						icon={SparklesIcon}
+						onClick={() => {
+							closeDrawer?.();
+							workspace.setCopilotOpen(true);
+						}}
+						render={<button type="button" />}
+					>
+						整理助手
 					</NavItem>
 				)}
 			</div>

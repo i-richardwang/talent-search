@@ -24,6 +24,8 @@ export const ACCOUNT_ACTIONS = [
 	"disable-account",
 	"enable-account",
 	"set-scope",
+	"create-token",
+	"revoke-token",
 ] as const;
 
 export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
@@ -40,6 +42,7 @@ export const AUDIT_ACTIONS = [
 	...ACCOUNT_ACTIONS,
 	...TASK_ACTIONS,
 	"search",
+	"workspace-op",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -60,6 +63,9 @@ export const AUDIT_LABEL: Record<AuditAction, string> = {
 	"disable-account": "停用账号",
 	"enable-account": "恢复账号",
 	"set-scope": "修改权限与范围",
+	"create-token": "新建访问令牌",
+	"revoke-token": "撤销访问令牌",
+	"workspace-op": "维护人才数据",
 	"request-derive": "请求运行经历解析",
 	"request-review": "请求运行词表整理",
 	"enable-derive-schedule": "开启自动解析",

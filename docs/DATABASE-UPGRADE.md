@@ -2,6 +2,33 @@
 
 所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。根据目标库当前结构按需执行对应章节。
 
+## 从 55888841 升级：个人访问令牌与工作台维护审计
+
+适用于 `audit_event` 上仍是约束 `audit_event_actor_subject` 的数据库。本版新增 `api_token` 表（个人访问令牌，只存 SHA-256 摘要），审计新增 `create-token`、`revoke-token`（账号类事件，`account_id` 为令牌所属账号）与 `workspace-op`（必须带操作摘要 `text`，`person_ids` 为空或不含空元素的非空数组）。`drizzle-kit push` 不比较同名 CHECK 约束的表达式，所以约束改名为 `audit_event_actor_subject_v2`；新约束只放宽、不收紧，存量审计行全部满足。
+
+1. 在停写备份副本上删除旧约束：
+
+   ```sql
+   begin;
+   alter table public.audit_event drop constraint if exists audit_event_actor_subject;
+   commit;
+   ```
+
+2. 将 `DATABASE_URL` 指向该副本运行 `bun run db:push`，建立 `api_token`（含唯一索引 `api_token_token_hash_unique`、索引 `api_token_user`、约束 `api_token_fields`）与约束 `audit_event_actor_subject_v2`。本版没有改视图与读取策略，无需删视图。
+
+3. 切换前确认：
+
+   ```sql
+   select array_agg(conname order by conname) as checks
+     from pg_constraint where conrelid = 'public.audit_event'::regclass and contype = 'c';
+   -- 期望 {audit_event_actor_subject_v2}
+   select to_regclass('public.api_token') is not null as token_table,
+          (select count(*) from public.api_token) as tokens;
+   -- 期望 true, 0
+   ```
+
+升级后停用账号会同时撤销其名下全部有效令牌；恢复账号不会让旧令牌复活，需本人重新签发。
+
 ## 从 1bdcb109 升级：单一外部人才库与资料可见范围
 
 适用于仍有 `talent_pool`、`pool_member` 两张表的数据库。升级后外部资料不再按池归属，每份外部资料、待确认导入和面试记录各自带可见范围（`visibility` 为 `public` 或 `org`，`org` 时 `org_path` 为可见组织）；原来的池按自身的可见范围折算，可见范围相同的多个池合并为一份。

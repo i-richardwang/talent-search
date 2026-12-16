@@ -37,7 +37,7 @@ import {
 	PEOPLE_ACTIONS,
 	TASK_ACTIONS,
 } from "#/lib/audit";
-import { POOL_ACCESS } from "#/lib/auth";
+import { POOL_ACCESS, TOKEN_NAME_MAX, TOKEN_SCOPES } from "#/lib/auth";
 import { ENGAGEMENTS } from "#/lib/engagement";
 import { EXPERIENCE_TYPES } from "#/lib/experience";
 import { ORG_SEPARATOR } from "#/lib/org";
@@ -222,6 +222,34 @@ const enumValues = (values: readonly string[]) =>
 			sql`,`,
 		)
 		.inlineParams();
+
+/** 个人访问令牌只存 SHA-256 摘要；明文仅在签发时返回一次。 */
+export const apiToken = pgTable(
+	"api_token",
+	{
+		id: text("id").primaryKey(),
+		userId: text("user_id")
+			.notNull()
+			.references(() => authUser.id, { onDelete: "cascade" }),
+		name: text("name").notNull(),
+		prefix: text("prefix").notNull(),
+		tokenHash: text("token_hash").notNull().unique(),
+		scope: text("scope", { enum: TOKEN_SCOPES }).notNull(),
+		expiresAt: timestamp("expires_at", { withTimezone: true }),
+		lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+		revokedAt: timestamp("revoked_at", { withTimezone: true }),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		index("api_token_user").on(t.userId),
+		check(
+			"api_token_fields",
+			sql`${t.scope} in (${enumValues(TOKEN_SCOPES)}) and ${t.name} = btrim(${t.name}) and char_length(${t.name}) between 1 and ${sql.raw(String(TOKEN_NAME_MAX))}`,
+		),
+	],
+);
 export const scopeMember = pgView("scope_member", {
 	user_id: text("user_id").notNull(),
 	person_id: text("person_id").notNull(),
@@ -1297,7 +1325,7 @@ export const auditEvent = pgTable(
 			.where(sql`${t.userId} is not null`),
 		index("audit_event_people").using("gin", t.personIds),
 		check(
-			"audit_event_actor_subject",
+			"audit_event_actor_subject_v2",
 			sql`
 		(${t.userId} is null) = (${t.action} = 'derive-read') and
 		case
@@ -1309,6 +1337,9 @@ export const auditEvent = pgTable(
 				${t.accountId} is not null and ${t.text} is null and ${t.personIds} is null
 			when ${t.action} in (${enumValues(TASK_ACTIONS)})
 				then num_nonnulls(${t.text}, ${t.personIds}, ${t.accountId}) = 0
+			when ${t.action} = 'workspace-op' then
+				${t.text} is not null and ${t.accountId} is null and
+				(${t.personIds} is null or (cardinality(${t.personIds}) > 0 and array_position(${t.personIds}, null) is null))
 			else false end`,
 		),
 	],

@@ -14,15 +14,20 @@ import {
 	setUserRole,
 	setUserScope,
 } from "./accounts";
-import { touchAssistConfigured } from "./chat";
+import { copilotConfigured, touchAssistConfigured } from "./chat";
 
 export const currentUser = createServerFn({ method: "GET" }).handler(
 	async () => {
 		const user = await viewer(getRequestHeaders());
 		return (
 			user && {
-				...user,
+				id: user.id,
+				name: user.name,
+				username: user.username,
+				admin: user.admin,
+				abilities: user.abilities,
 				touchAssist: user.abilities["pool:operate"] && touchAssistConfigured(),
+				copilot: copilotConfigured(),
 				orgs: await accountOrgs(user.id),
 			}
 		);

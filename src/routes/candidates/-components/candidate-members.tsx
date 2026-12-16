@@ -37,6 +37,10 @@ import {
 } from "#/components/ui/table";
 import { Toolbar, ToolbarButton } from "#/components/ui/toolbar";
 import { useViewerPermissions } from "#/components/viewer-permissions";
+import {
+	usePublishSelection,
+	usePublishWorkspaceContext,
+} from "#/components/workspace-context";
 import { roleLine, STATUS_FIELD } from "#/lib/person-status";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
@@ -76,6 +80,8 @@ export function CandidateMembers({
 		rows.map((m) => m.personId),
 	);
 	const picked = rows.filter((m) => selection.picked.includes(m.personId));
+	usePublishWorkspaceContext({ page: "candidates" });
+	usePublishSelection(picked);
 	const filtered = Boolean(
 		board.q || search.owner || search.intent || search.follow,
 	);

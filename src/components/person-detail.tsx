@@ -15,6 +15,7 @@ import { Button } from "./ui/button";
 import { ScrollArea } from "./ui/scroll-area";
 import { Tabs } from "./ui/tabs";
 import { useViewerPermissions } from "./viewer-permissions";
+import { usePublishWorkspaceContext } from "./workspace-context";
 
 export type PersonData = PersonDetailData & {
 	sources: ResumeSource[];
@@ -34,6 +35,13 @@ export type PersonScene =
 			/** 当前搜索链的全部轮次 ID，用于隐藏指向本搜索的「去搜索里确认」链接。 */
 			turnIds: readonly string[];
 	  };
+
+function usePublishViewing({ person }: PersonData) {
+	usePublishWorkspaceContext(
+		{ personId: person.personId, personName: person.name },
+		"overlay",
+	);
+}
 
 type TabKey = "career" | "touches" | "interviews" | "sources" | "lists";
 
@@ -56,6 +64,7 @@ export function PersonDetail({
 	scene?: PersonScene;
 }) {
 	const [tab, setTab] = useState<TabKey>("career");
+	usePublishViewing(data);
 	const shown = tabsOf(data);
 	const items: { key: TabKey; label: string }[] = [
 		{ key: "career", label: "履历" },
@@ -90,6 +99,7 @@ export function PersonProfile({
 }) {
 	const [tab, setTab] = useState<"career" | "interviews" | "sources">("career");
 	const [split, setSplit] = useState(false);
+	usePublishViewing(data);
 	const shown = tabsOf(data);
 	const files = resumeFiles(data.sources);
 	const active =

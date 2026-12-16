@@ -113,10 +113,18 @@ test("一行只有一个对象：搜索带内容，查看和导出带人，管�
 		{ action: "view" as const, accountId: OWNER },
 		{ action: "disable-account" as const, personIds: ["synthetic-1"] },
 		{ action: "create-account" as const },
+		{ action: "create-token" as const },
+		{ action: "workspace-op" as const },
+		{ action: "workspace-op" as const, text: "登记联系 1 人", personIds: [] },
+		{
+			action: "workspace-op" as const,
+			text: "登记联系 1 人",
+			accountId: OWNER,
+		},
 	])
 		await assert.rejects(
 			db.insert(auditEvent).values({ userId: OWNER, ...row }),
-			violates("audit_event_actor_subject"),
+			violates("audit_event_actor_subject_v2"),
 		);
 });
 

@@ -1,0 +1,787 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { after, test } from "node:test";
+import { PUBLIC_RANGE } from "#/lib/visibility";
+import type { WorkspaceOp } from "#/lib/workspace-ops";
+import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
+
+const stop = await setup({ corpusWriter: true });
+after(stop);
+
+const { pool } = await import("#/db");
+const { actorOf } = await import("#/server/access");
+const { poolAccessOf } = await import("#/lib/auth");
+const { setUserDisabled } = await import("#/server/accounts");
+const { authenticateApiToken, createApiToken, listApiTokens, revokeApiToken } =
+	await import("#/server/api-tokens");
+const { previewOperations, commitOperations } = await import(
+	"#/server/workspace/ops"
+);
+
+const TECH_ORG = `${ORG}>研发部`;
+const SALES_ORG = `${ORG}>销售部`;
+
+async function sessionOf(id: string) {
+	const {
+		rows: [row],
+	} = await pool.query<{
+		name: string;
+		username: string;
+		role: string | null;
+		access: string;
+	}>(
+		"select name,username,role,external_pool_access as access from auth_user where id=$1",
+		[id],
+	);
+	assert.ok(row);
+	return actorOf(
+		{ id, ...row, poolAccess: poolAccessOf(row.access) },
+		{ kind: "session" },
+	);
+}
+
+async function auditRows(userId: string, action: string) {
+	const { rows } = await pool.query<{
+		text: string | null;
+		person_ids: string[] | null;
+		account_id: string | null;
+	}>(
+		"select text,person_ids,account_id from audit_event where user_id=$1 and action=$2 order by id",
+		[userId, action],
+	);
+	return rows;
+}
+
+test("个人访问令牌：只存摘要、明文只给一次、即时吊销、过期与停用账号联动失效、数量有上限", async () => {
+	const admin = await account("pat_admin", [ORG]);
+	const user = await account("pat_user", [ORG]);
+	await pool.query("update auth_user set role='admin' where id=$1", [admin]);
+
+	const read = await createApiToken(user, {
+		name: "  本机助手  ",
+		scope: "read",
+		expiresInDays: 30,
+	});
+	assert.match(read.token, /^ts_[A-Za-z0-9_-]{43}$/);
+	assert.equal(read.summary.name, "本机助手");
+	assert.equal(read.summary.prefix, read.token.slice(0, 11));
+	assert.equal(read.summary.status, "active");
+	const {
+		rows: [stored],
+	} = await pool.query<{ token_hash: string }>(
+		"select token_hash from api_token where id=$1",
+		[read.summary.id],
+	);
+	assert.equal(
+		stored?.token_hash,
+		createHash("sha256").update(read.token).digest("hex"),
+	);
+	const listed = await listApiTokens(user);
+	assert.deepEqual(
+		listed.map((t) => t.id),
+		[read.summary.id],
+	);
+	assert.ok(listed.every((t) => !("tokenHash" in t) && !("token" in t)));
+	assert.ok(!JSON.stringify(listed).includes(read.token));
+	assert.deepEqual(
+		(await auditRows(user, "create-token")).map((r) => r.account_id),
+		[user],
+	);
+
+	const reader = await authenticateApiToken(read.token);
+	assert.ok(reader);
+	assert.equal(reader.id, user);
+	assert.deepEqual(reader.auth, {
+		kind: "token",
+		tokenId: read.summary.id,
+		prefix: read.summary.prefix,
+		scope: "read",
+	});
+	assert.equal(reader.canWrite, false);
+	assert.equal(reader.abilities["list:collaborate"], false);
+	assert.equal(reader.abilities["pool:read"], true);
+	const used = async () =>
+		(
+			await pool.query<{ at: Date | null }>(
+				"select last_used_at as at from api_token where id=$1",
+				[read.summary.id],
+			)
+		).rows[0]?.at;
+	const first = await used();
+	assert.ok(first);
+	await authenticateApiToken(read.token);
+	assert.deepEqual(await used(), first);
+
+	assert.equal(await authenticateApiToken(`${read.token.slice(0, -1)}x`), null);
+	assert.equal(await authenticateApiToken("ts_short"), null);
+	assert.equal(await authenticateApiToken(read.summary.prefix), null);
+
+	const adminToken = await createApiToken(admin, {
+		name: "管理员的助手",
+		scope: "operate",
+		expiresInDays: null,
+	});
+	const adminActor = await authenticateApiToken(adminToken.token);
+	assert.ok(adminActor);
+	assert.equal(adminActor.canWrite, true);
+	assert.equal(adminActor.admin, true);
+	for (const ability of [
+		"account:manage",
+		"task:manage",
+		"audit:read",
+		"term:review",
+		"export:run",
+	] as const)
+		assert.equal(adminActor.abilities[ability], false, ability);
+	assert.equal(adminActor.abilities["pool:operate"], true);
+	assert.equal(adminActor.abilities["list:collaborate"], true);
+
+	await assert.rejects(
+		revokeApiToken(admin, read.summary.id),
+		/找不到这个令牌/,
+	);
+	await revokeApiToken(user, read.summary.id);
+	await revokeApiToken(user, read.summary.id);
+	assert.equal(await authenticateApiToken(read.token), null);
+	assert.equal((await listApiTokens(user))[0]?.status, "revoked");
+	assert.equal((await auditRows(user, "revoke-token")).length, 1);
+
+	const expiring = await createApiToken(user, {
+		name: "即将过期",
+		scope: "operate",
+		expiresInDays: 90,
+	});
+	assert.ok(await authenticateApiToken(expiring.token));
+	await pool.query(
+		"update api_token set expires_at=now()-interval '1 second' where id=$1",
+		[expiring.summary.id],
+	);
+	assert.equal(await authenticateApiToken(expiring.token), null);
+	assert.equal(
+		(await listApiTokens(user)).find((t) => t.id === expiring.summary.id)
+			?.status,
+		"expired",
+	);
+
+	const issued = [];
+	for (let i = 0; i < 10; i++)
+		issued.push(
+			await createApiToken(user, {
+				name: `令牌${i}`,
+				scope: "read",
+				expiresInDays: 30,
+			}),
+		);
+	await assert.rejects(
+		createApiToken(user, {
+			name: "第十一个",
+			scope: "read",
+			expiresInDays: 30,
+		}),
+		/最多同时保留 10 个有效令牌/,
+	);
+
+	await setUserDisabled(admin, user, true);
+	const { rows: live } = await pool.query(
+		"select id from api_token where user_id=$1 and revoked_at is null",
+		[user],
+	);
+	assert.deepEqual(live, []);
+	assert.equal(await authenticateApiToken(issued[0]?.token ?? ""), null);
+	await assert.rejects(
+		createApiToken(user, { name: "停用后", scope: "read", expiresInDays: 30 }),
+		/账号不可用/,
+	);
+	await setUserDisabled(admin, user, false);
+	assert.equal(await authenticateApiToken(issued[0]?.token ?? ""), null);
+	const fresh = await createApiToken(user, {
+		name: "恢复后重新签发",
+		scope: "read",
+		expiresInDays: 30,
+	});
+	assert.ok(await authenticateApiToken(fresh.token));
+	await pool.query("update auth_user set banned=true where id=$1", [user]);
+	assert.equal(await authenticateApiToken(fresh.token), null);
+});
+
+test("预检与执行：保护期确认、在职员工不登记联系、清单原语、跟进人四种调整与逐项回执", async () => {
+	const admin = await account("ops-admin", [ORG]);
+	const opA = await account("ops-a", [ORG]);
+	const opB = await account("ops-b", [ORG]);
+	const coe = await account("ops-coe", [ORG]);
+	const techOp = await account("ops-tech", [TECH_ORG]);
+	await pool.query(
+		"update auth_user set role='admin', name='管理员' where id=$1",
+		[admin],
+	);
+	await pool.query("update auth_user set name='顾问甲' where id=$1", [opA]);
+	await pool.query("update auth_user set name='顾问乙' where id=$1", [opB]);
+	await pool.query(
+		"update auth_user set external_pool_access='none' where id=$1",
+		[coe],
+	);
+	await seed([
+		{
+			personId: "OPS-EMP-T",
+			name: "研发员工",
+			org: TECH_ORG,
+			segments: [{ title: "合成工程师", months: 12 }],
+		},
+		{
+			personId: "OPS-EMP-S",
+			name: "销售员工",
+			org: SALES_ORG,
+			segments: [{ title: "合成销售", months: 12 }],
+		},
+	]);
+	for (const [personId, name] of [
+		["OPS-X1", "外部甲"],
+		["OPS-X2", "外部乙"],
+		["OPS-X3", "外部丙"],
+	] as const)
+		await addExternalCandidate({
+			personId,
+			name,
+			range: PUBLIC_RANGE,
+			addedBy: opA,
+		});
+	const A = await sessionOf(opA);
+	const B = await sessionOf(opB);
+	const ADMIN = await sessionOf(admin);
+	const COE = await sessionOf(coe);
+	const TECH = await sessionOf(techOp);
+	const touch = {
+		touched: "2026-12-01",
+		intent: "开放可聊" as const,
+		notes: "合成沟通",
+	};
+
+	const first = await previewOperations(A, [
+		{ kind: "record_touch", personId: "OPS-X1", touch },
+	]);
+	assert.equal(first[0]?.status, "ready");
+	assert.deepEqual(
+		first[0]?.diff.find((d) => d.field === "跟进人"),
+		{ field: "跟进人", before: null, after: "顾问甲" },
+	);
+	const done = await commitOperations(A, [
+		{ kind: "record_touch", personId: "OPS-X1", touch },
+	]);
+	assert.deepEqual(
+		[done.applied, done.failed, done.receipts[0]?.status],
+		[1, 0, "applied"],
+	);
+	assert.deepEqual(await auditRows(opA, "workspace-op"), [
+		{ text: "登记联系 1 人", person_ids: ["OPS-X1"], account_id: null },
+	]);
+
+	const direct: WorkspaceOp = {
+		kind: "record_touch",
+		personId: "OPS-X1",
+		touch,
+		takeover: "direct",
+	};
+	const held = await previewOperations(B, [direct]);
+	assert.equal(held[0]?.status, "needs_confirm");
+	assert.match(held[0]?.warning ?? "", /顾问甲 正处于近期跟进保护期/);
+	const refused = await commitOperations(B, [direct]);
+	assert.equal(refused.receipts[0]?.status, "failed");
+	assert.match(refused.receipts[0]?.message ?? "", /保护期/);
+	assert.deepEqual(await auditRows(opB, "workspace-op"), []);
+	const confirmed = { ...direct, takeover: "confirm" as const };
+	assert.equal((await previewOperations(B, [confirmed]))[0]?.status, "ready");
+	assert.equal((await commitOperations(B, [confirmed])).applied, 1);
+	const owner = async (personId: string) =>
+		(
+			await pool.query<{ owner_id: string }>(
+				"select owner_id from person_owner where person_id=$1",
+				[personId],
+			)
+		).rows[0]?.owner_id ?? null;
+	assert.equal(await owner("OPS-X1"), opB);
+
+	const employee = await previewOperations(A, [
+		{ kind: "record_touch", personId: "OPS-EMP-T", touch },
+	]);
+	assert.deepEqual(
+		[employee[0]?.status, employee[0]?.reason],
+		["blocked", "在职员工不登记联系"],
+	);
+	assert.equal(
+		(
+			await commitOperations(A, [
+				{ kind: "record_touch", personId: "OPS-EMP-T", touch },
+			])
+		).failed,
+		1,
+	);
+
+	const {
+		rows: [mine],
+	} = await pool.query<{ id: number }>(
+		"select id from person_touch where author_id=$1 order by id desc limit 1",
+		[opB],
+	);
+	assert.ok(mine);
+	const revise: WorkspaceOp = {
+		kind: "revise_touch",
+		touchId: mine.id,
+		touch: { ...touch, intent: "积极看机会" },
+	};
+	const revised = await previewOperations(B, [revise]);
+	assert.equal(revised[0]?.status, "ready");
+	assert.deepEqual(revised[0]?.diff, [
+		{ field: "求职意向", before: "开放可聊", after: "积极看机会" },
+	]);
+	assert.equal((await previewOperations(A, [revise]))[0]?.status, "blocked");
+	assert.equal((await commitOperations(B, [revise])).applied, 1);
+
+	const created = await commitOperations(A, [
+		{
+			kind: "create_list",
+			name: "合成共享寻访",
+			brief: "",
+			visibility: "org",
+			orgPath: ORG,
+			members: [
+				{ personId: "OPS-X2", stage: "跟进中", note: "合成备注" },
+				{ personId: "OPS-EMP-T" },
+				{ personId: "OPS-MISSING" },
+			],
+		},
+	]);
+	const list = created.receipts[0]?.listId;
+	assert.ok(list);
+	assert.match(
+		created.receipts[0]?.message ?? "",
+		/加入 2 人，1 人不在查看范围内/,
+	);
+	const members = async () =>
+		(
+			await pool.query<{
+				person_id: string;
+				stage: string;
+				note: string;
+				updated_by: string | null;
+			}>(
+				"select person_id,stage,note,updated_by from sourcing_list_member where list_id=$1 order by person_id",
+				[list],
+			)
+		).rows;
+	assert.deepEqual(await members(), [
+		{ person_id: "OPS-EMP-T", stage: "待评估", note: "", updated_by: null },
+		{ person_id: "OPS-X2", stage: "跟进中", note: "合成备注", updated_by: opA },
+	]);
+
+	const join: WorkspaceOp = {
+		kind: "list_upsert_member",
+		listId: list,
+		personId: "OPS-X1",
+		stage: "已推荐",
+	};
+	const joining = await previewOperations(B, [join]);
+	assert.equal(joining[0]?.status, "ready");
+	assert.deepEqual(
+		joining[0]?.diff.map((d) => d.field),
+		["清单成员", "阶段"],
+	);
+	assert.equal(
+		(await commitOperations(B, [join])).receipts[0]?.message,
+		"已加入清单",
+	);
+	const note: WorkspaceOp = {
+		kind: "list_upsert_member",
+		listId: list,
+		personId: "OPS-X1",
+		note: "二面后再约",
+	};
+	assert.deepEqual((await previewOperations(A, [note]))[0]?.diff, [
+		{ field: "清单备注", before: null, after: "二面后再约" },
+	]);
+	assert.equal(
+		(await commitOperations(A, [note])).receipts[0]?.message,
+		"已更新清单成员",
+	);
+	assert.deepEqual(
+		(await members()).find((m) => m.person_id === "OPS-X1"),
+		{
+			person_id: "OPS-X1",
+			stage: "已推荐",
+			note: "二面后再约",
+			updated_by: opA,
+		},
+	);
+
+	const remove: WorkspaceOp = {
+		kind: "list_remove_member",
+		listId: list,
+		personId: "OPS-X1",
+	};
+	assert.deepEqual(
+		(await previewOperations(B, [remove])).map((i) => [i.status, i.reason]),
+		[["blocked", "仅清单创建人或管理员可移出成员"]],
+	);
+	assert.equal((await commitOperations(B, [remove])).failed, 1);
+	assert.equal((await previewOperations(ADMIN, [remove]))[0]?.status, "ready");
+	assert.equal((await commitOperations(ADMIN, [remove])).applied, 1);
+	assert.equal(
+		(await previewOperations(ADMIN, [remove]))[0]?.reason,
+		"这位人员不在清单中",
+	);
+
+	assert.equal(
+		(
+			await previewOperations(TECH, [
+				{ kind: "list_add_people", listId: list, people: ["OPS-EMP-S"] },
+			])
+		)[0]?.reason,
+		"找不到这份清单",
+	);
+
+	const claimHeld = await previewOperations(A, [
+		{ kind: "set_owner", mutation: { action: "claim", personId: "OPS-X1" } },
+	]);
+	assert.equal(claimHeld[0]?.status, "needs_confirm");
+	assert.equal(
+		(
+			await previewOperations(A, [
+				{
+					kind: "set_owner",
+					mutation: {
+						action: "claim",
+						personId: "OPS-X1",
+						confirmTakeover: true,
+					},
+				},
+			])
+		)[0]?.status,
+		"ready",
+	);
+	assert.deepEqual(
+		(
+			await previewOperations(A, [
+				{
+					kind: "set_owner",
+					mutation: { action: "transfer", personId: "OPS-X1", toUserId: opA },
+				},
+			])
+		).map((i) => [i.status, i.reason]),
+		[["blocked", "仅当前跟进人或管理员可以转交跟进"]],
+	);
+	const transfer: WorkspaceOp = {
+		kind: "set_owner",
+		mutation: { action: "transfer", personId: "OPS-X1", toUserId: opA },
+	};
+	assert.deepEqual((await previewOperations(B, [transfer]))[0]?.diff, [
+		{ field: "跟进人", before: "顾问乙", after: "顾问甲" },
+	]);
+	assert.equal((await commitOperations(B, [transfer])).applied, 1);
+	assert.equal(await owner("OPS-X1"), opA);
+	const release: WorkspaceOp = {
+		kind: "set_owner",
+		mutation: { action: "release", personId: "OPS-X1" },
+	};
+	assert.equal((await previewOperations(B, [release]))[0]?.status, "blocked");
+	assert.equal((await commitOperations(A, [release])).applied, 1);
+	assert.equal(await owner("OPS-X1"), null);
+
+	await commitOperations(B, [
+		{ kind: "record_touch", personId: "OPS-X3", touch },
+	]);
+	const assign: WorkspaceOp = {
+		kind: "set_owner",
+		mutation: {
+			action: "assign",
+			people: ["OPS-X1", "OPS-X2", "OPS-X3", "OPS-EMP-T"],
+			toUserId: opA,
+		},
+	};
+	const assigning = await previewOperations(A, [assign]);
+	assert.equal(assigning[0]?.status, "ready");
+	assert.deepEqual(assigning[0]?.diff, [
+		{ field: "跟进人", before: "2 人", after: "顾问甲" },
+	]);
+	assert.match(
+		assigning[0]?.warning ?? "",
+		/1 人找不到或不能分配，1 人在他人跟进保护期内/,
+	);
+	const assigned = await commitOperations(A, [assign]);
+	assert.match(assigned.receipts[0]?.message ?? "", /调整 2 人，跳过 2 人/);
+	assert.equal(await owner("OPS-X3"), opB);
+	assert.equal(await owner("OPS-X2"), opA);
+
+	const batch = await commitOperations(A, [
+		{ kind: "record_touch", personId: "OPS-X2", touch },
+		{ kind: "record_touch", personId: "OPS-EMP-S", touch },
+		{ kind: "list_set_status", listId: list, status: "archived" },
+		{ kind: "list_add_people", listId: list, people: ["OPS-X2"] },
+	]);
+	assert.deepEqual(
+		batch.receipts.map((r) => r.status),
+		["applied", "failed", "applied", "failed"],
+	);
+	assert.equal(batch.receipts[3]?.message, "请先恢复清单");
+	assert.equal(
+		(
+			await previewOperations(B, [
+				{ kind: "list_set_status", listId: list, status: "active" },
+			])
+		)[0]?.reason,
+		"仅清单创建人可以归档或恢复",
+	);
+	const audits = await auditRows(opA, "workspace-op");
+	assert.equal(audits.at(-1)?.text, "登记联系 1 人；归档或恢复清单 1 项");
+	assert.deepEqual(audits.at(-1)?.person_ids, ["OPS-X2"]);
+
+	const coeTouch = await previewOperations(COE, [
+		{ kind: "record_touch", personId: "OPS-X1", touch },
+		{
+			kind: "set_owner",
+			mutation: { action: "claim", personId: "OPS-X1" },
+		},
+	]);
+	assert.deepEqual(
+		coeTouch.map((i) => i.reason),
+		["需要外部人才库维护权限", "需要外部人才库维护权限"],
+	);
+	assert.equal(
+		(
+			await commitOperations(COE, [
+				{ kind: "record_touch", personId: "OPS-X1", touch },
+			])
+		).receipts[0]?.message,
+		"需要外部人才库维护权限",
+	);
+	const coeList = await commitOperations(COE, [
+		{
+			kind: "create_list",
+			name: "内部继任",
+			brief: "",
+			members: [
+				{ personId: "OPS-EMP-T", stage: "跟进中" },
+				{ personId: "OPS-X1" },
+			],
+		},
+	]);
+	assert.match(
+		coeList.receipts[0]?.message ?? "",
+		/加入 1 人，1 人不在查看范围内/,
+	);
+	const coeAudits = await auditRows(coe, "workspace-op");
+	assert.deepEqual(coeAudits.at(-1)?.person_ids, ["OPS-EMP-T"]);
+
+	const coeListId = coeList.receipts[0]?.listId;
+	assert.ok(coeListId);
+	const noopUpsert = await commitOperations(COE, [
+		{ kind: "list_upsert_member", listId: coeListId, personId: "OPS-EMP-T" },
+	]);
+	assert.equal(noopUpsert.skipped, 1);
+	assert.equal(noopUpsert.applied, 0);
+	assert.equal(noopUpsert.receipts[0]?.message, "已在清单中，没有变化");
+
+	const updatePreview = await previewOperations(COE, [
+		{
+			kind: "list_update",
+			listId: coeListId,
+			name: "内部继任 · 研发",
+			brief: "重点盘点后端骨干",
+			visibility: "org",
+			orgPath: TECH_ORG,
+		},
+		{ kind: "list_update", listId: coeListId },
+	]);
+	assert.deepEqual(
+		updatePreview.map((i) => [i.status, i.warning]),
+		[
+			["ready", undefined],
+			["ready", "清单信息没有变化"],
+		],
+	);
+	assert.deepEqual(
+		updatePreview[0]?.diff.map((d) => [d.field, d.before, d.after]),
+		[
+			["名称", "内部继任", "内部继任 · 研发"],
+			["说明", null, "重点盘点后端骨干"],
+			["可见范围", "仅自己可见", "研发部 内共享"],
+		],
+	);
+	const nonOwnerUpdate = await previewOperations(A, [
+		{ kind: "list_update", listId: coeListId, name: "无权改名" },
+	]);
+	assert.equal(nonOwnerUpdate[0]?.status, "blocked");
+	const updatedList = await commitOperations(COE, [
+		{
+			kind: "list_update",
+			listId: coeListId,
+			name: "内部继任 · 研发",
+			brief: "重点盘点后端骨干",
+			visibility: "org",
+			orgPath: TECH_ORG,
+		},
+		{ kind: "list_update", listId: coeListId },
+	]);
+	assert.deepEqual(
+		updatedList.receipts.map((r) => r.status),
+		["applied", "skipped"],
+	);
+	const {
+		rows: [patched],
+	} = await pool.query<{
+		name: string;
+		brief: string;
+		visibility: string;
+		org_path: string | null;
+	}>("select name,brief,visibility,org_path from sourcing_list where id=$1", [
+		coeListId,
+	]);
+	assert.deepEqual(patched, {
+		name: "内部继任 · 研发",
+		brief: "重点盘点后端骨干",
+		visibility: "org",
+		org_path: TECH_ORG,
+	});
+
+	const salesOp = await account("ops_sales", [SALES_ORG]);
+	await addExternalCandidate({
+		personId: "OPS-X-TECH",
+		name: "研发密保候选人",
+		range: { visibility: "org", orgPath: TECH_ORG },
+		addedBy: opA,
+	});
+	await commitOperations(A, [
+		{
+			kind: "set_owner",
+			mutation: { action: "claim", personId: "OPS-X-TECH" },
+		},
+	]);
+	const crossOrgPreview = await previewOperations(A, [
+		{
+			kind: "set_owner",
+			mutation: {
+				action: "transfer",
+				personId: "OPS-X-TECH",
+				toUserId: salesOp,
+			},
+		},
+		{
+			kind: "set_owner",
+			mutation: {
+				action: "assign",
+				people: ["OPS-X-TECH", "OPS-X2"],
+				toUserId: salesOp,
+			},
+		},
+	]);
+	assert.deepEqual(
+		crossOrgPreview.map((i) => [i.status, i.reason ?? i.warning]),
+		[
+			["blocked", "目标账号无权查看该候选人"],
+			["ready", "1 人对方无权查看，会跳过"],
+		],
+	);
+	const crossAssign = await commitOperations(A, [
+		{
+			kind: "set_owner",
+			mutation: {
+				action: "assign",
+				people: ["OPS-X-TECH", "OPS-X2"],
+				toUserId: salesOp,
+			},
+		},
+	]);
+	assert.equal(crossAssign.applied, 1);
+	const aAudits = await auditRows(opA, "workspace-op");
+	assert.deepEqual(aAudits.at(-1)?.person_ids, ["OPS-X2"]);
+
+	const techList = await previewOperations(TECH, [
+		{
+			kind: "create_list",
+			name: "研发储备",
+			brief: "",
+			members: [{ personId: "OPS-EMP-T" }, { personId: "OPS-EMP-S" }],
+		},
+		{
+			kind: "create_list",
+			name: "越权共享",
+			brief: "",
+			visibility: "org",
+			orgPath: SALES_ORG,
+		},
+		{
+			kind: "list_update",
+			listId: coeListId,
+			orgPath: TECH_ORG,
+		},
+	]);
+	assert.deepEqual(
+		techList.map((i) => [i.status, i.warning ?? i.reason]),
+		[
+			["ready", "1 人找不到或不在你的查看范围内，不会加入"],
+			["blocked", "请选择权限范围内的组织"],
+			["blocked", "仅清单创建人可以修改清单信息"],
+		],
+	);
+	assert.equal(
+		(
+			await previewOperations(COE, [
+				{ kind: "list_update", listId: coeListId, orgPath: TECH_ORG },
+			])
+		)[0]?.reason,
+		"私有清单不能指定共享组织",
+	);
+	// 同一个人出现在同一批的多个操作里，审计 person_ids 去重且均成功回执。
+	const dupBatch = await commitOperations(A, [
+		{ kind: "record_touch", personId: "OPS-X2", touch },
+		{
+			kind: "list_upsert_member",
+			listId: coeListId,
+			personId: "OPS-X2",
+			stage: "已推荐",
+		},
+	]);
+	assert.deepEqual([dupBatch.applied, dupBatch.failed], [2, 0]);
+	assert.deepEqual((await auditRows(opA, "workspace-op")).at(-1)?.person_ids, [
+		"OPS-X2",
+	]);
+
+	const readOnly = actorOf(
+		{
+			id: opA,
+			name: "顾问甲",
+			username: opA,
+			role: null,
+			poolAccess: "operate",
+		},
+		{
+			kind: "token",
+			tokenId: "synthetic",
+			prefix: "ts_synthet",
+			scope: "read",
+		},
+	);
+	assert.deepEqual(
+		(
+			await previewOperations(readOnly, [
+				{ kind: "record_touch", personId: "OPS-X2", touch },
+			])
+		).map((i) => i.reason),
+		["当前令牌只能查看，不能修改数据"],
+	);
+	await assert.rejects(
+		commitOperations(readOnly, [
+			{ kind: "record_touch", personId: "OPS-X2", touch },
+		]),
+		/只能查看/,
+	);
+	await assert.rejects(previewOperations(A, []));
+	await assert.rejects(
+		previewOperations(
+			A,
+			Array.from({ length: 51 }, () => ({
+				kind: "record_touch",
+				personId: "OPS-X2",
+				touch,
+			})),
+		),
+	);
+});

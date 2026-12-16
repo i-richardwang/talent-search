@@ -57,6 +57,7 @@ const ROOT_DATA: RootData = {
 		admin: true,
 		abilities: abilitiesOf({ role: "admin", poolAccess: "operate" }),
 		touchAssist: true,
+		copilot: false,
 		orgs: ["示例科技"],
 	},
 	nav: navPrefsOf(undefined),

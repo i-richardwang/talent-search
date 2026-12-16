@@ -11,6 +11,7 @@ import { Empty } from "#/components/ui/empty";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
+import { usePublishWorkspaceContext } from "#/components/workspace-context";
 import { downloadRoster, EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
 import { exportMembers } from "#/server/list-functions";
 import { draftTouch, recordTouch } from "#/server/talent-functions";
@@ -38,6 +39,11 @@ export function ListWorkspace({
 	const { abilities } = useViewerPermissions();
 	const { list, table, externalMembers } = board;
 	const [contact, setContact] = useState<RosterPerson | null>(null);
+	usePublishWorkspaceContext({
+		page: "list",
+		listId: list.id,
+		listName: list.name,
+	});
 	const memberFilters = listMemberFilters(search, abilities["pool:read"]);
 	const hasExternalMembers = abilities["pool:read"] && externalMembers > 0;
 	const mixed = hasExternalMembers && list.members > externalMembers;

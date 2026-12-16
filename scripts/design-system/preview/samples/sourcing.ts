@@ -100,17 +100,17 @@ export async function saveList({ data }: { data: ListMutation }) {
 	let added = 0,
 		existing = 0;
 	if (data.action === "create" || data.action === "edit") {
-		list.name = data.name;
-		list.brief = data.brief;
+		if (data.name !== undefined) list.name = data.name;
+		if (data.brief !== undefined) list.brief = data.brief;
 		if (data.visibility !== undefined) list.visibility = data.visibility;
 		if (data.orgPath !== undefined) list.orgPath = data.orgPath;
 	}
-	if ("root" in data) {
+	if ("root" in data && data.root !== undefined) {
 		list.root = data.root;
 		list.turn = data.root;
 		list.title = choices.find((c) => c.id === data.root)?.title ?? "";
 	}
-	if ("people" in data)
+	if ("people" in data && data.people)
 		for (const person of data.people) {
 			if (person in list.notes) existing++;
 			else {

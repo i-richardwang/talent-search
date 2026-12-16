@@ -32,6 +32,7 @@ import { Route as TasksRunIdRouteImport } from './routes/tasks/$runId'
 import { Route as TermsWordRouteImport } from './routes/terms/$word'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMcpScopeRouteImport } from './routes/api/mcp/$scope'
+import { Route as ApiMcpWorkspaceRouteImport } from './routes/api/mcp/workspace'
 import { Route as ApiResumesSourceRouteImport } from './routes/api/resumes/$source'
 import { Route as CandidatesImportsTaskIdRouteRouteImport } from './routes/candidates_.imports.$taskId/route'
 import { Route as ListsListIdPersonIdRouteImport } from './routes/lists/$listId/$personId'
@@ -153,6 +154,11 @@ const ApiMcpScopeRoute = ApiMcpScopeRouteImport.update({
   path: '/api/mcp/$scope',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMcpWorkspaceRoute = ApiMcpWorkspaceRouteImport.update({
+  id: '/api/mcp/workspace',
+  path: '/api/mcp/workspace',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiResumesSourceRoute = ApiResumesSourceRouteImport.update({
   id: '/api/resumes/$source',
   path: '/api/resumes/$source',
@@ -205,6 +211,7 @@ export interface FileRoutesByFullPath {
   '/candidates/imports/$taskId': typeof CandidatesImportsTaskIdRouteRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
+  '/api/mcp/workspace': typeof ApiMcpWorkspaceRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
   '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
@@ -235,6 +242,7 @@ export interface FileRoutesByTo {
   '/candidates/imports/$taskId': typeof CandidatesImportsTaskIdRouteRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
+  '/api/mcp/workspace': typeof ApiMcpWorkspaceRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
   '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
@@ -266,6 +274,7 @@ export interface FileRoutesById {
   '/candidates_/imports/$taskId': typeof CandidatesImportsTaskIdRouteRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
+  '/api/mcp/workspace': typeof ApiMcpWorkspaceRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
   '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
@@ -298,6 +307,7 @@ export interface FileRouteTypes {
     | '/candidates/imports/$taskId'
     | '/api/auth/$'
     | '/api/mcp/$scope'
+    | '/api/mcp/workspace'
     | '/api/resumes/$source'
     | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
@@ -328,6 +338,7 @@ export interface FileRouteTypes {
     | '/candidates/imports/$taskId'
     | '/api/auth/$'
     | '/api/mcp/$scope'
+    | '/api/mcp/workspace'
     | '/api/resumes/$source'
     | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
@@ -358,6 +369,7 @@ export interface FileRouteTypes {
     | '/candidates_/imports/$taskId'
     | '/api/auth/$'
     | '/api/mcp/$scope'
+    | '/api/mcp/workspace'
     | '/api/resumes/$source'
     | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
@@ -383,6 +395,7 @@ export interface RootRouteChildren {
   CandidatesImportsTaskIdRouteRoute: typeof CandidatesImportsTaskIdRouteRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiMcpScopeRoute: typeof ApiMcpScopeRoute
+  ApiMcpWorkspaceRoute: typeof ApiMcpWorkspaceRoute
   ApiResumesSourceRoute: typeof ApiResumesSourceRoute
   ApiResumesPendingTaskRoute: typeof ApiResumesPendingTaskRoute
 }
@@ -550,6 +563,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMcpScopeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mcp/workspace': {
+      id: '/api/mcp/workspace'
+      path: '/api/mcp/workspace'
+      fullPath: '/api/mcp/workspace'
+      preLoaderRoute: typeof ApiMcpWorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/resumes/$source': {
       id: '/api/resumes/$source'
       path: '/api/resumes/$source'
@@ -702,6 +722,7 @@ const rootRouteChildren: RootRouteChildren = {
   CandidatesImportsTaskIdRouteRoute: CandidatesImportsTaskIdRouteRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiMcpScopeRoute: ApiMcpScopeRoute,
+  ApiMcpWorkspaceRoute: ApiMcpWorkspaceRoute,
   ApiResumesSourceRoute: ApiResumesSourceRoute,
   ApiResumesPendingTaskRoute: ApiResumesPendingTaskRoute,
 }

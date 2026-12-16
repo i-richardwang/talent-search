@@ -126,6 +126,7 @@ bun run sync --knowledge-only # 仅同步公司知识与岗位序列目录
 | 查询理解 / 判定 / 评分 | 用户输入、当前条件、目录聚合与词表写法、待判定/待评分经历原文（**不含姓名与工号**） | 仅开放关键词搜索 |
 | PDF 简历解析 | 按需读取的整页文字、页面 PNG 图像、姓名与联系方式（**必须指向独立离线视觉端点**） | 可手工录入核对或配置后重试 |
 | 联系纪要整理 | 用户粘贴的沟通原文（默认复用查询理解端点，可单独配置 `TOUCH_*`） | 使用手动表单 |
+| 站内整理助手 | 用户的话、当前页面的清单名与已选人员、按本人数据范围读到的人员资料与清单（可单独配置 `COPILOT_*`） | 隐藏入口 |
 | 经历抽取与序列对齐 | 外部经历的岗位、公司与剥离联系方式后的描述 | 内置模式缺配时回退原文检索；外部模式经接口交付 |
 | 词表整理 | 待判词、近邻参考词与人数 | `REVIEW_JUDGE=off` 时跳过 |
 | 嵌入（Embedding） | 进词表的短说法 | 词表整理不收集待判词 |
@@ -154,6 +155,29 @@ codex mcp add talent-derive --url http://localhost:3100/api/mcp/derive --bearer-
 codex mcp add talent-review --url http://localhost:3100/api/mcp/review --bearer-token-env-var REVIEW_TOKEN
 ```
 
+### 个人工作台 MCP（`/api/mcp/workspace`）
+
+每个账号可在账号菜单「访问令牌」里签发个人访问令牌（「仅查看」或「查看与维护」，有效期 30 / 90 / 365 天或长期有效），把自己的 AI 助手连到 `/api/mcp/workspace`，请求带 `Authorization: Bearer <令牌>`。令牌明文只在签发时显示一次，库里只存 SHA-256 摘要；每个账号最多同时保留 10 个有效令牌。
+
+- **权限**：有效能力 = 账号能力 ∩ 令牌范围，外部令牌永不获得账号管理、任务、审计与词表复查能力；读取一律按本人数据范围经行级安全执行，与网页上看到的一致。停用账号即撤销其全部令牌，恢复账号不会让旧令牌复活。
+- **读工具**：`find_people`、`get_person_profile`、`search_talent`（关键词检索，不建搜索记录、不调模型）、`list_sourcing_lists`、`get_sourcing_list`，有外部人才库查看权限时另有 `list_candidates`，有外部人才库维护权限时另有 `list_follow_ups`、`list_assignees`。
+- **写工具**（仅「查看与维护」令牌）：`preview_operations` 只读预检，逐项给出 `ready` / `needs_confirm` / `blocked`、前后对比与提醒；`commit_operations` 逐项委托既有业务服务执行并逐项回执。可表达的操作只有登记或修改本人联系、新建或修改清单信息、清单加人 / 改阶段备注 / 移出、归档或恢复清单、调整跟进人；删除外部资料、删除整份清单、删除联系记录与账号管理不在操作契约内。
+- **审计**：读人详情、搜索、返回非空人员名单与预检前先写访问审计（写不成则请求失败）；成功写入的一批合记一条「维护人才数据」审计，注明经由的令牌前缀；签发与撤销令牌记入账号类审计。
+- **防线**：与其他 MCP 一样校验 `Host` 与 `Origin`，单次请求体上限 128 KiB；令牌无效、过期或已撤销返回 `401` 与 `WWW-Authenticate: Bearer realm="talent-search-workspace"`。
+
+```bash
+claude mcp add --transport http talent-search https://<站点>/api/mcp/workspace --header "Authorization: Bearer $TALENT_TOKEN"
+codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-token-env-var TALENT_TOKEN
+```
+
+### 站内整理助手
+
+已登录用户可从导航栏「整理助手」、`⌘K` 里的「打开整理助手」或 `⌘J` / `Ctrl+J` 打开右侧抽屉，用一句话交代要做的事（登记联系、把人加进清单、改阶段、调整跟进人等）。助手与个人工作台 MCP 共用同一套只读查询能力，另只有一个预检用的 `propose_operations`：它把整理好的操作逐项预检后交给页面，**拿不到 `commit_operations`**，不会自行改任何数据。
+
+- **确认清单**：可执行项默认勾选；在他人跟进保护期内的项不勾选，勾上「确认已沟通并接管」后重新预检；不能执行的项置灰并写明原因；登记联系、修改联系与清单成员可就地修改后重新预检；同名分不清的人列出候选人，选中后补成一项操作。点「确认执行」才经 `commitWorkspaceOps` 逐项提交并显示回执，审计与外部令牌写入同一口径。
+- **上下文**：抽屉读取当前页面发布的清单、已选的人与正在查看的人，以标签显示在输入框上方；对话只存在浏览器里，「新对话」即清空，不建表、不落库。
+- **权限**：读写都按本人账号能力与数据范围执行；不负责外部候选人的账号拿不到跟进类查询，也不会被引导去登记联系。端点未配置时不显示入口。
+
 ### HTTP 接口
 
 - **经历解析**：
@@ -177,6 +201,7 @@ codex mcp add talent-review --url http://localhost:3100/api/mcp/review --bearer-
 | `EMBED_BASE_URL` / `EMBED_MODEL` / `EMBED_SPACE_ID` | 否 | 词表近邻参考词嵌入配置（更换模型或归一化须换 `EMBED_SPACE_ID`） |
 | `RESUME_BASE_URL` / `RESUME_MODEL` / `TALENT_FILES_DIR` | 否 | 离线视觉 PDF 解析端点与原件存储目录 |
 | `TOUCH_BASE_URL` / `TOUCH_MODEL` | 否 | 联系纪要草稿独立模型（默认复用 `LLM_*`） |
+| `COPILOT_BASE_URL` / `COPILOT_MODEL` | 否 | 站内整理助手端点（依次回退 `TOUCH_*`、`LLM_*`；单次请求超时 `COPILOT_TIMEOUT_MS`，默认 60 秒） |
 | `DERIVE_MODE` / `DERIVE_TOKEN` / `REVIEW_JUDGE` / `REVIEW_TOKEN` | 否 | 外部解析/整理开关与独立鉴权令牌 |
 | `TALENT_SOURCE` / `TALENT_CSV_DIR` | 否 | 数据源适配器（默认 `csv-dir` + 仓库合成样例） |
 
