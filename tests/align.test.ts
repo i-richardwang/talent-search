@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import type { SeqPair } from "#/corpus/align";
-import type { ExperienceRow } from "#/corpus/pipeline";
+import type { SeqPair } from "#/capabilities/corpus/align";
+import type { ExperienceRow } from "#/capabilities/corpus/pipeline";
 import { answerChat, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -18,9 +18,13 @@ async function align(
 	const answers = await experienceAnswers("align", rows, tree, report);
 	return rows.map((row, i) => alignmentOf(row, tree, answers[i]));
 }
-const { alignmentOf, conform, systemPrompt } = await import("#/corpus/align");
-const { SYSTEM: EXTRACT_SYSTEM } = await import("#/corpus/extract");
-const { UNEMPLOYED } = await import("#/corpus/pipeline");
+const { alignmentOf, conform, systemPrompt } = await import(
+	"#/capabilities/corpus/align"
+);
+const { SYSTEM: EXTRACT_SYSTEM } = await import(
+	"#/capabilities/corpus/extract"
+);
+const { UNEMPLOYED } = await import("#/capabilities/corpus/pipeline");
 
 const quiet = () => {};
 const tree: SeqPair[] = [
@@ -91,8 +95,10 @@ describe("序列树", () => {
 				segments: [{ months: 1, seqL1: "历史", seqL2: "旧岗位" }],
 			},
 		]);
-		const { deriveStandard } = await import("#/corpus/derive-standard");
-		const { pool } = await import("#/db");
+		const { deriveStandard } = await import(
+			"#/capabilities/corpus/derive-standard"
+		);
+		const { pool } = await import("#/platform/db");
 		await pool.query(
 			"insert into sequence_catalog values ('运营','渠道运营'), ('技术','算法')",
 		);

@@ -11,9 +11,9 @@ import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
 import { Progress } from "#/components/ui/progress";
 import { toast } from "#/components/ui/toast";
 import { Upload } from "#/components/ui/upload";
-import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
-import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
-import { addResume } from "#/server/talent-functions";
+import { optionalTouchSchema, type Touch } from "#/kernel/touch";
+import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
+import { addResume } from "#/surfaces/rpc/talent-functions";
 import { useRangeDraft, VisibilityField } from "./visibility-field";
 
 export async function submitResume(

@@ -1,11 +1,11 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { withReadSnapshot } from "#/db/snapshot";
-import { personIdSchema } from "#/lib/sourcing-list";
-import { personDetail } from "#/server/data";
-import { personLists } from "#/server/sourcing-lists";
+import { personLists } from "#/capabilities/sourcing/lists";
+import { personIdSchema } from "#/kernel/sourcing-list";
+import { withReadSnapshot } from "#/platform/db/snapshot";
 import { defineQuery } from "../registry";
 import { cardOf, searchPersonCards } from "./cards";
+import { personDetail } from "./data";
 
 const FIND_LIMIT = 15;
 const TOUCHES_SHOWN = 10;

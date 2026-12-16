@@ -5,12 +5,13 @@ import { answerChat, setup } from "./fixture";
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
 const { readDeriveInputs, receiveDeriveResults } = await import(
-	"#/server/derive-api"
+	"#/surfaces/http/derive-http"
 );
-const { runTask, deriveProgress } = await import("#/server/tasks");
-const { pool } = await import("#/db");
+const { runTask } = await import("#/agents/corpus/tasks");
+const { deriveProgress } = await import("#/capabilities/corpus/tasks");
+const { pool } = await import("#/platform/db");
 const { profileConfigured } = await import("#/platform/ai/router");
-const { listAudit } = await import("#/server/audit");
+const { listAudit } = await import("#/platform/audit/audit");
 const fixtureModel = process.env.EXTRACT_MODEL;
 afterEach(() => {
 	delete process.env.DERIVE_MODE;
@@ -318,7 +319,9 @@ test("同步删除了提供原文的经历时拒收旧请求，同样的输入�
 	} = await pool.query("select experience_id from derive_request where id=$1", [
 		entry.id,
 	]);
-	const { deriveStandard } = await import("#/corpus/derive-standard");
+	const { deriveStandard } = await import(
+		"#/capabilities/corpus/derive-standard"
+	);
 	const { extract } = await deriveStandard(pool);
 	await pool.query(
 		`insert into experience (person_id,kind,unemployed,start_date,end_date,title,description,company,months,extract_version)

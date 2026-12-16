@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
-import { pool } from "#/db";
-import { runTask } from "#/server/tasks";
+import { runTask } from "#/agents/corpus/tasks";
+import { pool } from "#/platform/db";
 
 const [flag, ...extra] = process.argv.slice(2);
 if (

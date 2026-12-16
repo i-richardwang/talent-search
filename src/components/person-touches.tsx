@@ -1,6 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { PencilLineIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
+import type { TouchEntry } from "#/capabilities/pool/person-touches";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
@@ -9,16 +10,15 @@ import { Form } from "#/components/ui/form";
 import { confirmModal } from "#/components/ui/modal";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
-import { type Touch, touchSchema } from "#/ingestion/touch";
-import type { TouchTakeover } from "#/lib/candidates";
-import { localDate } from "#/lib/format";
-import { protectedNotice, STATUS_FIELD } from "#/lib/person-status";
-import type { TouchEntry } from "#/server/person-touches";
+import type { TouchTakeover } from "#/kernel/candidates";
+import { localDate } from "#/kernel/format";
+import { protectedNotice, STATUS_FIELD } from "#/kernel/person-status";
+import { type Touch, touchSchema } from "#/kernel/touch";
 import {
 	draftTouch,
 	recordTouch,
 	reviseTouch,
-} from "#/server/talent-functions";
+} from "#/surfaces/rpc/talent-functions";
 import type { CurrentOwner } from "./person-owner";
 import { DayText, IntentTag } from "./person-status";
 import { emptyTouch, TouchFields } from "./touch-fields";

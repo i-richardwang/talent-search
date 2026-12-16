@@ -1,14 +1,14 @@
-import type { PersonData } from "#/components/person-detail";
-import type { PersonCard } from "#/db/schema";
+import type { TouchEntry } from "#/capabilities/pool/person-touches";
+import type { ResumeSource } from "#/capabilities/pool/resume-files";
 import type {
 	EducationEntry,
 	InterviewEntry,
 	PersonDetail,
 	PersonOwnerSummary,
-} from "#/search/result";
-import type { TouchEntry } from "#/server/person-touches";
-import type { ResumeSource } from "#/server/resume-files";
-import type { PersonListData } from "#/server/sourcing-lists";
+} from "#/capabilities/search/result";
+import type { PersonListData } from "#/capabilities/sourcing/lists";
+import type { PersonData } from "#/components/person-detail";
+import type { PersonCard } from "#/platform/db/schema";
 import { experiencesOf, PEOPLE } from "./people";
 
 export const SAMPLE_TODAY = "2026-12-03";

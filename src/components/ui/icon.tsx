@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 /** 数字像素与 `{ size }` 仅限组件库内部使用，产品代码仅传预设档名或不传（见 `tests/icon-size.test.ts`）。 */
 type IconSize = "small" | "middle" | "large" | number | { size: string };

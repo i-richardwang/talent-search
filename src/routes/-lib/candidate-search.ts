@@ -1,5 +1,5 @@
-import { type CandidateFilters, candidateFilters } from "#/lib/candidates";
-import { listQueryText, pageParam } from "#/lib/paging";
+import { type CandidateFilters, candidateFilters } from "#/kernel/candidates";
+import { listQueryText, pageParam } from "#/kernel/paging";
 
 export function candidateSearch(search: Record<string, unknown>) {
 	const filters: CandidateFilters = {};

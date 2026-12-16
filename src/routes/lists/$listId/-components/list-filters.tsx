@@ -8,8 +8,8 @@ import {
 import { type FilterOption, FilterSelect } from "#/components/ui/filter-button";
 import { SearchBar } from "#/components/ui/search-bar";
 import { ToggleGroup } from "#/components/ui/toggle-group";
-import { STATUS_FIELD } from "#/lib/person-status";
-import type { ListSort } from "#/lib/sourcing-list";
+import { STATUS_FIELD } from "#/kernel/person-status";
+import type { ListSort } from "#/kernel/sourcing-list";
 import { useSearchDraft } from "#/routes/-components/admin-page";
 import type { ListSearch } from "../-lib/list-search";
 

@@ -1,4 +1,4 @@
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 export const EVIDENCE_FILL = "bg-fg-tertiary";
 

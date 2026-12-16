@@ -78,7 +78,7 @@ test("对话时限覆盖整批工具调用，超时的题仍可领取", async ()
 			name: "TimeoutError",
 		});
 		assert.ok(Date.now() - start < 3000);
-		const { pool } = await import("#/db");
+		const { pool } = await import("#/platform/db");
 		assert.equal(
 			(
 				await pool.query(

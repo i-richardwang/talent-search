@@ -18,7 +18,7 @@ import {
 	type FilterSelectProps,
 	filterSelectItems,
 } from "#/components/ui/filter-button";
-import type { DimKey } from "#/search/dimensions";
+import type { DimKey } from "#/kernel/dimensions";
 import type { FilterField, TextFilter } from "../-lib/filters";
 import type { View } from "../-lib/view-params";
 

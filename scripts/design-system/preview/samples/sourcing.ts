@@ -4,7 +4,7 @@ import type {
 	ListStatus,
 	ListVisibility,
 	MemberStage,
-} from "#/lib/sourcing-list";
+} from "#/kernel/sourcing-list";
 import { ORG_TREE } from "./admin";
 
 const initialList = {

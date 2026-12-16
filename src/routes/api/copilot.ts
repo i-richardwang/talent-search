@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { handleCopilotStream } from "#/server/workspace/copilot-http";
+import { handleCopilotStream } from "#/surfaces/http/copilot-sse";
 
 export const Route = createFileRoute("/api/copilot")({
 	server: {

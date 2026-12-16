@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import type { ExperienceRow } from "#/corpus/pipeline";
+import type { ExperienceRow } from "#/capabilities/corpus/pipeline";
 import { answerChat, setup } from "./fixture";
 
 const teardown = await setup();
@@ -9,7 +9,7 @@ after(teardown);
 const { evaluateExtraction: extract } = await import(
 	"../scripts/evaluation/corpus"
 );
-const { conform, SYSTEM } = await import("#/corpus/extract");
+const { conform, SYSTEM } = await import("#/capabilities/corpus/extract");
 
 const EMPTY = { items: [] };
 

@@ -1,7 +1,7 @@
 import { BookOpen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { catalog } from "../shared/catalog";
 import { href, type Route } from "../shared/routes";
 

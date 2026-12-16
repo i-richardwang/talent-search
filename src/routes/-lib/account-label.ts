@@ -1,4 +1,4 @@
-import { dots } from "#/lib/format";
+import { dots } from "#/kernel/format";
 
 export function accountLabel(account: {
 	name: string | null;

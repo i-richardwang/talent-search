@@ -1,8 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useRef, useState } from "react";
+import type { SearchMode } from "#/capabilities/search/turn-store";
 import type { KeywordBarHandle } from "#/components/keyword-bar";
 import type { QueryBarHandle } from "#/components/query-bar";
-import type { SearchMode } from "#/server/turn";
 import type { View } from "./view-params";
 
 export function useCloseDetail(turnId: string, view: View) {

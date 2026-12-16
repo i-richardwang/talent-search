@@ -9,7 +9,7 @@ import {
 	useState,
 } from "react";
 import { Tooltip } from "#/components/ui/tooltip";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 type TextType = "secondary" | "tertiary" | "quaternary";
 

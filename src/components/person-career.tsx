@@ -1,3 +1,4 @@
+import { type PersonDetail, placeOf } from "#/capabilities/search/result";
 import { CareerBar } from "#/components/career-bar";
 import { DetailSection } from "#/components/detail-drawer";
 import { Dot } from "#/components/evidence-dot";
@@ -6,13 +7,12 @@ import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
 import { Empty } from "#/components/ui/empty";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import type { CompanyMeta } from "#/db/schema";
-import { educationSpan } from "#/lib/education";
-import { ENGAGEMENTS } from "#/lib/engagement";
-import { EXPERIENCE_TYPE_NAMES } from "#/lib/experience";
-import { dots, duration, period } from "#/lib/format";
-import { orgLabel } from "#/lib/org";
-import { type PersonDetail, placeOf } from "#/search/result";
+import { educationSpan } from "#/kernel/education";
+import { ENGAGEMENTS } from "#/kernel/engagement";
+import { EXPERIENCE_TYPE_NAMES } from "#/kernel/experience";
+import { dots, duration, period } from "#/kernel/format";
+import { orgLabel } from "#/kernel/org";
+import type { CompanyMeta } from "#/platform/db/schema";
 
 type Segment = PersonDetail["timeline"][number];
 

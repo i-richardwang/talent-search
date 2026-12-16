@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
-import type { Touch } from "#/ingestion/touch";
-import type { OwnerMutation } from "#/lib/candidates";
-import type { TouchEntry } from "#/server/person-touches";
+import type { TouchEntry } from "#/capabilities/pool/person-touches";
+import type { OwnerMutation } from "#/kernel/candidates";
+import type { Touch } from "#/kernel/touch";
 
 let touches: TouchEntry[] = [
 	{

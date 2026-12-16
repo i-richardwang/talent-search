@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
+import { defineQuery } from "../registry";
 import {
 	addKeyword,
 	conditionsOfKeywords,
@@ -9,10 +10,9 @@ import {
 	type Keywords,
 	keywordTitle,
 	NO_KEYWORDS,
-} from "#/search/keywords";
-import { searchAs } from "#/search/search";
-import { defineQuery } from "../registry";
+} from "./keywords";
 import { peopleOf } from "./people";
+import { searchAs } from "./search";
 
 const SEARCH_LIMIT = 30;
 

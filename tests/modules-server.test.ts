@@ -8,20 +8,20 @@ import {
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { sql } from "drizzle-orm";
-import { abilitiesOf } from "#/lib/auth";
+import { sanitizeFilters } from "#/capabilities/search/params";
+import type { QueryCondition } from "#/capabilities/search/query";
+import type { SearchOutcome } from "#/capabilities/search/result";
+import type { SearchSpec } from "#/capabilities/search/spec";
+import { abilitiesOf } from "#/kernel/auth";
+import { activeDimKeys, parsePicked } from "#/kernel/dimensions";
 import {
 	ALL_MODULES,
 	type DeploymentConfig,
 	EDITION_MANIFEST,
 	type Edition,
 	resolveDeployment,
-} from "#/lib/modules";
-import { PUBLIC_RANGE } from "#/lib/visibility";
-import { activeDimKeys, parsePicked } from "#/search/dimensions";
-import { sanitizeFilters } from "#/search/params";
-import type { QueryCondition } from "#/search/query";
-import type { SearchOutcome } from "#/search/result";
-import type { SearchSpec } from "#/search/spec";
+} from "#/kernel/modules";
+import { PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	account,
 	addExternalCandidate,
@@ -36,26 +36,26 @@ import {
 const stop = await setup({ corpusWriter: true });
 after(stop);
 
-const { pool } = await import("#/db");
-const { catalogSchema } = await import("#/db/catalog-schema");
+const { pool } = await import("#/platform/db");
+const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { assertModuleViewsCurrent, withCorpusSnapshot, withReadSnapshot } =
-	await import("#/db/snapshot");
-const { catalogText } = await import("#/search/catalog");
-const { search, searchAs } = await import("#/search/search");
-const { actorOf } = await import("#/server/access");
-const { createApiToken } = await import("#/server/api-tokens");
-const { listAudit } = await import("#/server/audit");
-const { peoplePage, personDetail } = await import("#/server/data");
-const { discover } = await import("#/server/discover");
-const { followUps } = await import("#/server/follow-ups");
+	await import("#/platform/db/snapshot");
+const { catalogText } = await import("#/platform/db/catalog");
+const { search, searchAs } = await import("#/capabilities/search/search");
+const { actorOf } = await import("#/platform/auth/access");
+const { createApiToken } = await import("#/platform/auth/api-tokens");
+const { listAudit } = await import("#/platform/audit/audit");
+const { peoplePage, personDetail } = await import("#/capabilities/people/data");
+const { discover } = await import("#/capabilities/search/discover");
+const { followUps } = await import("#/capabilities/pool/follow-ups");
 const { systemPrompt } = await import("#/agents/search/understand");
-const { withDeployment } = await import("#/lib/deployment.server");
-const { addTouch } = await import("#/server/person-touches");
-const { compileWhere } = await import("#/server/sandbox");
-const { changeList, listLists } = await import("#/server/sourcing-lists");
-const { createTurn } = await import("#/server/turn");
+const { withDeployment } = await import("#/platform/runtime/deployment");
+const { addTouch } = await import("#/capabilities/pool/person-touches");
+const { compileWhere } = await import("#/platform/db/sandbox");
+const { changeList, listLists } = await import("#/capabilities/sourcing/lists");
+const { createTurn } = await import("#/capabilities/search/turn-store");
 const { runCopilotTurn } = await import("#/agents/workspace/copilot");
-const { handleWorkspaceMcp } = await import("#/server/workspace/mcp-http");
+const { handleWorkspaceMcp } = await import("#/surfaces/mcp/workspace-http");
 const {
 	commitCommands,
 	describeQuery,

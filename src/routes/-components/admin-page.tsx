@@ -2,8 +2,8 @@ import { useLocation, useRouterState } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { Block } from "#/components/ui/block";
 import { ScrollArea } from "#/components/ui/scroll-area";
-import { listQueryText, pageParam } from "#/lib/paging";
-import { cn } from "#/lib/utils";
+import { listQueryText, pageParam } from "#/kernel/paging";
+import { cn } from "#/kernel/utils";
 import { PageHeader } from "./page-header";
 
 type AdminListPath =

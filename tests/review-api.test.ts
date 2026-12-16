@@ -5,11 +5,14 @@ import { seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { authorized, configured, submit } = await import("#/server/review");
-const { claimReviewBatch, reviewLimitOf } = await import("#/corpus/work-queue");
-const { openWords } = await import("#/corpus/judgment");
-const { guideIdentity } = await import("#/corpus/review-guide");
-const { pool } = await import("#/db");
+const { authorized, submit } = await import("#/surfaces/http/review-http");
+const { reviewApiOpen } = await import("#/capabilities/corpus/review-judge");
+const { claimReviewBatch, reviewLimitOf } = await import(
+	"#/capabilities/corpus/work-queue"
+);
+const { openWords } = await import("#/capabilities/corpus/judgment");
+const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
+const { pool } = await import("#/platform/db");
 
 const TOKEN = "test-token";
 
@@ -91,7 +94,7 @@ describe("鉴权", () => {
 
 	test("没配 token 时这条路根本不通", () => {
 		delete process.env.REVIEW_TOKEN;
-		assert.equal(configured(), false);
+		assert.equal(reviewApiOpen(), false);
 		assert.equal(authorized(bearer(`Bearer ${TOKEN}`)), false);
 	});
 
@@ -99,7 +102,7 @@ describe("鉴权", () => {
 		process.env.REVIEW_TOKEN = TOKEN;
 		for (const judge of ["model", "off"]) {
 			process.env.REVIEW_JUDGE = judge;
-			assert.equal(configured(), false, `REVIEW_JUDGE=${judge} 该关着`);
+			assert.equal(reviewApiOpen(), false, `REVIEW_JUDGE=${judge} 该关着`);
 			assert.equal(authorized(bearer(`Bearer ${TOKEN}`)), false);
 		}
 		process.env.REVIEW_JUDGE = "external";
@@ -107,7 +110,7 @@ describe("鉴权", () => {
 
 	test("开启后只认配置的那个 token，未带和带错都拒绝", () => {
 		process.env.REVIEW_TOKEN = TOKEN;
-		assert.equal(configured(), true);
+		assert.equal(reviewApiOpen(), true);
 		assert.equal(authorized(bearer(`Bearer ${TOKEN}`)), true);
 		assert.equal(authorized(bearer("Bearer wrong-token")), false);
 		assert.equal(authorized(bearer(TOKEN)), false);
@@ -116,7 +119,7 @@ describe("鉴权", () => {
 
 	test("未知的整理模式直接报错", () => {
 		process.env.REVIEW_JUDGE = "typo";
-		assert.throws(() => configured(), /REVIEW_JUDGE=typo 无效/);
+		assert.throws(() => reviewApiOpen(), /REVIEW_JUDGE=typo 无效/);
 		process.env.REVIEW_JUDGE = "external";
 	});
 });

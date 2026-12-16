@@ -1,4 +1,12 @@
 import { type ReactNode, useState } from "react";
+import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import {
+	FAULT_COPY,
+	FAULT_EXIT_LABEL,
+	faultExits,
+} from "#/capabilities/search/attempt-fault";
+import type { ThreadTurn } from "#/capabilities/search/explain";
+import type { Progress } from "#/capabilities/search/turn-store";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
@@ -15,14 +23,6 @@ import {
 } from "#/routes/s/$turnId/-components/condition-detail";
 import { Thread } from "#/routes/s/$turnId/-components/thread";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
-import type { AttemptFault } from "#/search/attempt-fault";
-import {
-	FAULT_COPY,
-	FAULT_EXIT_LABEL,
-	faultExits,
-} from "#/search/attempt-fault";
-import type { ThreadTurn } from "#/server/explain";
-import type { Progress } from "#/server/turn";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";

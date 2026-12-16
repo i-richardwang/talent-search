@@ -25,7 +25,7 @@ import { Text } from "#/components/ui/text";
 import { TextLink } from "#/components/ui/text-link";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
-import { localDate } from "#/lib/format";
+import { localDate } from "#/kernel/format";
 import {
 	COPILOT_MESSAGE_CHARS,
 	COPILOT_MESSAGES_MAX,
@@ -36,11 +36,11 @@ import {
 	type CopilotProposal,
 	type CopilotSearch,
 	type WorkspaceOp,
-} from "#/lib/workspace-ops";
+} from "#/kernel/workspace-ops";
 import {
 	commitWorkspaceOps,
 	previewWorkspaceOps,
-} from "#/server/workspace-functions";
+} from "#/surfaces/rpc/workspace-functions";
 import { COPILOT_FAILED, streamCopilot } from "../-lib/copilot-stream";
 import {
 	CopilotProposalCard,

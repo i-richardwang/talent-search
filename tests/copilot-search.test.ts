@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { CopilotStreamEvent, CopilotTurnInput } from "#/lib/workspace-ops";
+import type {
+	CopilotStreamEvent,
+	CopilotTurnInput,
+} from "#/kernel/workspace-ops";
 import {
 	account,
 	answerCopilotStep,
@@ -19,20 +22,22 @@ process.env.BETTER_AUTH_URL = "http://localhost:3100";
 const ORIGIN = "http://localhost:3100";
 const PASSWORD = "Synthetic-login-42!";
 
-const { pool } = await import("#/db");
-const { actorOf } = await import("#/server/access");
-const { poolAccessOf } = await import("#/lib/auth");
-const { resolveDeployment } = await import("#/lib/modules");
-const { withDeployment } = await import("#/lib/deployment.server");
+const { pool } = await import("#/platform/db");
+const { actorOf } = await import("#/platform/auth/access");
+const { poolAccessOf } = await import("#/kernel/auth");
+const { resolveDeployment } = await import("#/kernel/modules");
+const { withDeployment } = await import("#/platform/runtime/deployment");
 const { executeQuery, queriesFor } = await import("#/capabilities/executor");
 const { getSearchTurn } = await import("#/capabilities/search/turns");
 const { askSearch } = await import("#/agents/search/ask");
 const { workspaceQueries } = await import("#/agents/workspace/queries");
 const { runCopilotTurn } = await import("#/agents/workspace/copilot");
-const { handleCopilotStream } = await import("#/server/workspace/copilot-http");
-const { handleAuth } = await import("#/server/auth");
-const { manageAccount } = await import("#/server/accounts");
-const { listRecent, loadThread } = await import("#/server/turn");
+const { handleCopilotStream } = await import("#/surfaces/http/copilot-sse");
+const { handleAuth } = await import("#/platform/auth/auth");
+const { manageAccount } = await import("#/capabilities/admin/accounts");
+const { listRecent, loadThread } = await import(
+	"#/capabilities/search/turn-store"
+);
 
 const OUTSIDE = "合成外部集团";
 const WITHHELD = ["搜索甲", "搜索乙", "CS-A1", "CS-A2", "保密候选人"];

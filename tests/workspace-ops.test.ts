@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, test } from "node:test";
-import { PUBLIC_RANGE } from "#/lib/visibility";
-import type { WorkspaceOp } from "#/lib/workspace-ops";
+import { PUBLIC_RANGE } from "#/kernel/visibility";
+import type { WorkspaceOp } from "#/kernel/workspace-ops";
 import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
 after(stop);
 
-const { pool } = await import("#/db");
-const { actorOf } = await import("#/server/access");
-const { poolAccessOf } = await import("#/lib/auth");
-const { setUserDisabled } = await import("#/server/accounts");
+const { pool } = await import("#/platform/db");
+const { actorOf } = await import("#/platform/auth/access");
+const { poolAccessOf } = await import("#/kernel/auth");
+const { setUserDisabled } = await import("#/capabilities/admin/accounts");
 const { authenticateApiToken, createApiToken, listApiTokens, revokeApiToken } =
-	await import("#/server/api-tokens");
+	await import("#/platform/auth/api-tokens");
 const { planCommands, commitCommands } = await import(
 	"#/capabilities/executor"
 );

@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from "react";
 import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import type { QueryInput } from "#/capabilities/search/spec";
 import {
 	ChatInput,
 	ChatInputArea,
@@ -7,7 +8,6 @@ import {
 	ChatInputSend,
 } from "#/components/ui/chat-input";
 import { Hotkey } from "#/components/ui/hotkey";
-import type { QueryInput } from "#/search/spec";
 
 export type QueryBarHandle = {
 	fill: (text: string) => void;

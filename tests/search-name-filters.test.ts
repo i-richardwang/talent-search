@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { Condition, ExperienceCondition } from "#/search/condition";
+import type {
+	Condition,
+	ExperienceCondition,
+} from "#/capabilities/search/condition";
 import { seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
-const { search } = await import("#/search/search");
+const { search } = await import("#/capabilities/search/search");
 
 await seed([
 	{

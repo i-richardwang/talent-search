@@ -7,7 +7,7 @@ import {
 	setAccountDisabled,
 	setAccountRole,
 	setAccountScope,
-} from "#/server/auth-functions";
+} from "#/surfaces/rpc/auth-functions";
 import {
 	listSearchParams,
 	useListPending,

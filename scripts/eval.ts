@@ -4,17 +4,17 @@
  *
  * 用例格式（JSON 数组）：
  *   { "name": "找有支付风控经验的人",
- *     "query": "支付/风控 kind:external,+带团队", // 单行查询语法，见 search/query-syntax.ts
+ *     "query": "支付/风控 kind:external,+带团队", // 单行查询语法，见 src/capabilities/search/query-syntax.ts
  *     "expect": ["E1001", "E2042"],            // 须召回的工号
  *     "reject": ["E3007"] }                    // 可选：不得召回的工号
  */
 import "@tanstack/react-start/server-only";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pool } from "#/db";
-import { parseQuery } from "#/search/query-syntax";
-import { search } from "#/search/search";
-import { RESULT_MAX } from "#/search/weights";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import { search } from "#/capabilities/search/search";
+import { RESULT_MAX } from "#/capabilities/search/weights";
+import { pool } from "#/platform/db";
 
 type Case = { name: string; query: string; expect: string[]; reject: string[] };
 

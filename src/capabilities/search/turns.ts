@@ -1,13 +1,13 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { type AttemptFault, FAULT_COPY } from "#/search/attempt-fault";
-import { labelsInSentence } from "#/search/query";
-import { search } from "#/search/search";
-import { activeConditions } from "#/search/spec";
-import type { Actor } from "#/server/access";
-import { listRecent, loadThread } from "#/server/turn";
+import type { Actor } from "#/platform/auth/access";
 import { defineQuery } from "../registry";
+import { type AttemptFault, FAULT_COPY } from "./attempt-fault";
 import { peopleOf } from "./people";
+import { labelsInSentence } from "./query";
+import { search } from "./search";
+import { activeConditions } from "./spec";
+import { listRecent, loadThread } from "./turn-store";
 
 export const TURN_PEOPLE_DEFAULT = 20;
 export const TURN_PEOPLE_MAX = 30;

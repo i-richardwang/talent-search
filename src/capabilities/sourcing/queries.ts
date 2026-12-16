@@ -1,16 +1,16 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { withReadSnapshot } from "#/db/snapshot";
-import { followFilter, intentFilter } from "#/lib/candidates";
+import { followFilter, intentFilter } from "#/kernel/candidates";
 import {
 	LIST_STATUSES,
 	listIdSchema,
 	memberFilter,
 	memberStageSchema,
-} from "#/lib/sourcing-list";
-import { listBoard, listLists } from "#/server/sourcing-lists";
+} from "#/kernel/sourcing-list";
+import { withReadSnapshot } from "#/platform/db/snapshot";
 import { cardOf } from "../people/cards";
 import { defineQuery } from "../registry";
+import { listBoard, listLists } from "./lists";
 
 export const listSourcingLists = defineQuery({
 	id: "sourcing.lists",

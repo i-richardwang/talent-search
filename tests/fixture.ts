@@ -1,16 +1,16 @@
 import { createServer } from "node:http";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import type { Member, Question } from "#/corpus/judgment";
-import { phrasesOf } from "#/corpus/route-texts";
-import { accountScope, authUser, EMBED_DIM } from "#/db/schema";
-import type { Engagement } from "#/lib/engagement";
-import type { ProfileRange } from "#/lib/visibility";
-import { compileConditions } from "#/search/compile";
-import type { QueryCondition } from "#/search/query";
-import { parseQuery } from "#/search/query-syntax";
-import type { TraceStep } from "#/search/trace";
-import type { Batch, Judge, RecordStep } from "#/server/reading";
+import type { Member, Question } from "#/capabilities/corpus/judgment";
+import { phrasesOf } from "#/capabilities/corpus/route-texts";
+import { compileConditions } from "#/capabilities/search/compile";
+import type { QueryCondition } from "#/capabilities/search/query";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import type { Batch, Judge, RecordStep } from "#/capabilities/search/reading";
+import type { TraceStep } from "#/capabilities/search/trace";
+import type { Engagement } from "#/kernel/engagement";
+import type { ProfileRange } from "#/kernel/visibility";
+import { accountScope, authUser, EMBED_DIM } from "#/platform/db/schema";
 import { isolatedDatabase } from "../scripts/evaluation/database";
 
 const charDims = new Map<string, number>();
@@ -123,9 +123,9 @@ export async function agentOn(
 	base: readonly QueryCondition[] = [],
 	judge: Judge = fitsAll,
 ) {
-	const { agentTools } = await import("#/server/agent-tools");
-	const { reader } = await import("#/server/reading");
-	const { db } = await import("#/db");
+	const { agentTools } = await import("#/agents/search/tools");
+	const { reader } = await import("#/capabilities/search/reading");
+	const { db } = await import("#/platform/db");
 	const steps: TraceStep[] = [];
 	const seen: Batch[] = [];
 	const record: RecordStep = async (step, persist) => {
@@ -556,7 +556,9 @@ function startModelServer() {
 							]);
 						calls(decisions);
 					} else {
-						const { promptInput } = await import("#/corpus/extract");
+						const { promptInput } = await import(
+							"#/capabilities/corpus/extract"
+						);
 						const results = [];
 						if (replies.length > 1) {
 							for (const item of replies.at(-1).results)
@@ -681,7 +683,7 @@ export const OWNER = "synthetic-owner";
 export const ORG = "合成集团";
 
 export async function account(id: string, orgs: readonly string[]) {
-	const { db } = await import("#/db");
+	const { db } = await import("#/platform/db");
 	await db.insert(authUser).values({
 		id,
 		name: id,
@@ -762,7 +764,7 @@ export async function setup({ corpusWriter = false } = {}) {
 		);
 	}
 	return async function teardown() {
-		const { pool } = await import("#/db");
+		const { pool } = await import("#/platform/db");
 		try {
 			await pool.end();
 		} finally {
@@ -837,8 +839,10 @@ export async function seedCompanies(
 	tree: Record<string, string | null>,
 	companies: CompanySeed[],
 ) {
-	const { db } = await import("#/db");
-	const { industry, company, companyAlias } = await import("#/db/schema");
+	const { db } = await import("#/platform/db");
+	const { industry, company, companyAlias } = await import(
+		"#/platform/db/schema"
+	);
 	// 按拓扑深度先插父行业以满足自引用外键约束
 	const names = Object.keys(tree);
 	const depth = (name: string): number =>
@@ -865,8 +869,10 @@ export async function seedCompanies(
 }
 
 export async function seedStream(s: StreamSeed) {
-	const { db } = await import("#/db");
-	const { recordStream, scale, employeeRecord } = await import("#/db/schema");
+	const { db } = await import("#/platform/db");
+	const { recordStream, scale, employeeRecord } = await import(
+		"#/platform/db/schema"
+	);
 	await db.insert(recordStream).values({
 		stream: s.stream,
 		kind: s.kind,
@@ -888,14 +894,14 @@ export async function seedStream(s: StreamSeed) {
 /** 写入测试数据并执行 ANALYZE，避免新建临时表缺少统计信息导致 RLS 子查询选出劣化计划。 */
 export async function seed(rows: Seed[]) {
 	await insertSeed(rows);
-	const { db } = await import("#/db");
+	const { db } = await import("#/platform/db");
 	await db.execute(
 		sql`analyze person,employment,profile_source,profile_experience, experience, experience_phrase, phrase, scale`,
 	);
 }
 
 async function insertSeed(rows: Seed[]) {
-	const { db } = await import("#/db");
+	const { db } = await import("#/platform/db");
 	const {
 		person,
 		employment,
@@ -905,8 +911,8 @@ async function insertSeed(rows: Seed[]) {
 		experiencePhrase: ep,
 		scale: sc,
 		ORDINAL_STREAM,
-	} = await import("#/db/schema");
-	const { EDUCATION_LADDER } = await import("#/corpus/contract");
+	} = await import("#/platform/db/schema");
+	const { EDUCATION_LADDER } = await import("#/kernel/education");
 	const rankOf = (level: string) => Number(level.replace(/\D/g, ""));
 	const educationRank = (education: string) =>
 		(EDUCATION_LADDER as readonly string[]).indexOf(education) + 1;
@@ -1047,7 +1053,7 @@ export async function addExternalCandidate({
 	company?: string;
 	title?: string;
 }) {
-	const { pool } = await import("#/db");
+	const { pool } = await import("#/platform/db");
 	await pool.query(
 		"insert into person(person_id,name) values($1,$2) on conflict(person_id) do nothing",
 		[personId, name],
@@ -1093,8 +1099,8 @@ export async function addExternalCandidate({
 }
 
 export async function openSearch(): Promise<string> {
-	const { createTurn } = await import("#/server/turn");
-	const { emptySpec } = await import("#/search/spec");
+	const { createTurn } = await import("#/capabilities/search/turn-store");
+	const { emptySpec } = await import("#/capabilities/search/spec");
 	const { turnId } = await createTurn(OWNER, {
 		kind: "spec",
 		spec: emptySpec(),
@@ -1109,8 +1115,10 @@ export async function conclude(
 	personIds: readonly string[],
 	title?: string,
 ) {
-	const { db } = await import("#/db");
-	const { saveVerdicts, segmentTexts } = await import("#/server/judged");
+	const { db } = await import("#/platform/db");
+	const { saveVerdicts, segmentTexts } = await import(
+		"#/capabilities/search/judged"
+	);
 	const { rows } = await db.execute<{ id: number }>(sql`
 		select id from experience
 		where person_id = any(${sql.param([...personIds])}::text[])

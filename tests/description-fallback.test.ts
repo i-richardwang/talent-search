@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { PatternFinding } from "#/search/trace";
+import type { PatternFinding } from "#/capabilities/search/trace";
 import {
 	account,
 	agentOn,
@@ -15,12 +15,12 @@ process.env.LLM_READ_MAX = "8";
 const teardown = await setup();
 after(teardown);
 
-const { db, pool } = await import("#/db");
-const { execute, probe } = await import("#/search/execute");
-const { findPhrases } = await import("#/search/search");
-const { reader } = await import("#/server/reading");
-const { createTurn } = await import("#/server/turn");
-const { emptySpec } = await import("#/search/spec");
+const { db, pool } = await import("#/platform/db");
+const { execute, probe } = await import("#/capabilities/search/execute");
+const { findPhrases } = await import("#/capabilities/search/search");
+const { reader } = await import("#/capabilities/search/reading");
+const { createTurn } = await import("#/capabilities/search/turn-store");
+const { emptySpec } = await import("#/capabilities/search/spec");
 
 const rare = "SAP";
 const marker = "合成原文隐私标记";

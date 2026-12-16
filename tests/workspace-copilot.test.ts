@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { PUBLIC_RANGE } from "#/lib/visibility";
+import { PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	type CopilotTurnInput,
 	resolveAmbiguous,
 	type WorkspaceOp,
-} from "#/lib/workspace-ops";
+} from "#/kernel/workspace-ops";
 import {
 	account,
 	addExternalCandidate,
@@ -19,9 +19,9 @@ import {
 const stop = await setup({ corpusWriter: true });
 after(stop);
 
-const { pool } = await import("#/db");
-const { actorOf } = await import("#/server/access");
-const { poolAccessOf } = await import("#/lib/auth");
+const { pool } = await import("#/platform/db");
+const { actorOf } = await import("#/platform/auth/access");
+const { poolAccessOf } = await import("#/kernel/auth");
 const { profileConfigured, resolveEndpoint } = await import(
 	"#/platform/ai/router"
 );

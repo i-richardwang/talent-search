@@ -1,22 +1,22 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { phrasePlan } from "#/corpus/derive";
-import { deriveStandard } from "#/corpus/derive-standard";
-import { phraseContentSql, prunePhrases } from "#/corpus/phrases";
-import { recruitingBatch } from "#/corpus/recruiting-contract";
-import { importRecruitingBatch } from "#/corpus/recruiting-import";
-import { corpusTransaction } from "#/corpus/session";
-import { type Table, validate } from "#/corpus/vocabulary-rules";
-import { type Route, SHORT_ROUTES } from "#/db/schema";
+import { phrasePlan } from "#/capabilities/corpus/derive";
+import { deriveStandard } from "#/capabilities/corpus/derive-standard";
+import { phraseContentSql, prunePhrases } from "#/capabilities/corpus/phrases";
+import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
+import { importRecruitingBatch } from "#/capabilities/corpus/recruiting-import";
+import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
 import {
 	adjudicateImport,
 	classifyImport,
 	type ImportRow,
-} from "#/ingestion/publish";
-import type { Resume } from "#/ingestion/resume";
-import { highestEducation } from "#/lib/education";
-import { appendTouch } from "#/server/person-touches";
-import { digest, files } from "#/storage/files";
+} from "#/capabilities/ingestion/publish";
+import type { Resume } from "#/capabilities/ingestion/resume";
+import { appendTouch } from "#/capabilities/pool/person-touches";
+import { highestEducation } from "#/kernel/education";
+import { corpusTransaction } from "#/platform/db/corpus-session";
+import { type Route, SHORT_ROUTES } from "#/platform/db/schema";
+import { digest, files } from "#/platform/storage/files";
 import type { resumePdfs } from "./pdf";
 import {
 	type AccountKey,

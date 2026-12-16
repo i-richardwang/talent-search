@@ -1,4 +1,5 @@
 import { PlusIcon, TrashIcon } from "lucide-react";
+import { experienceTypeOf } from "#/capabilities/ingestion/resume";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
@@ -7,12 +8,11 @@ import { Form } from "#/components/ui/form";
 import { Input, TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Text } from "#/components/ui/text";
-import { experienceTypeOf } from "#/ingestion/resume";
 import {
 	EXPERIENCE_TYPE_NAMES,
 	EXPERIENCE_TYPES,
 	isExperienceType,
-} from "#/lib/experience";
+} from "#/kernel/experience";
 import type { ResumeDraft } from "../-lib/resume-draft";
 
 export function ExperienceFields({

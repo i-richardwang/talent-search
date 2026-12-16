@@ -11,7 +11,7 @@ import {
 import {
 	COPILOT_SELECTED_MAX,
 	type CopilotPageContext,
-} from "#/lib/workspace-ops";
+} from "#/kernel/workspace-ops";
 
 type Layer = "page" | "selection" | "overlay";
 type Patch = Partial<CopilotPageContext>;

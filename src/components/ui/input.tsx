@@ -2,7 +2,7 @@
 
 import { Input as BaseInput } from "@base-ui/react/input";
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 export type InputVariant = "filled" | "borderless";
 export type InputSize = "small" | "middle" | "large";

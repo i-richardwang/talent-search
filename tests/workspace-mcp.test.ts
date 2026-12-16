@@ -7,14 +7,16 @@ import {
 	Client,
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { PUBLIC_RANGE } from "#/lib/visibility";
+import { PUBLIC_RANGE } from "#/kernel/visibility";
 import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
 after(stop);
-const { pool } = await import("#/db");
+const { pool } = await import("#/platform/db");
 const { Route } = await import("#/routes/api/mcp/workspace");
-const { createApiToken, revokeApiToken } = await import("#/server/api-tokens");
+const { createApiToken, revokeApiToken } = await import(
+	"#/platform/auth/api-tokens"
+);
 
 const TECH_ORG = `${ORG}>研发部`;
 const SALES_ORG = `${ORG}>销售部`;

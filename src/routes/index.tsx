@@ -1,7 +1,7 @@
 import { createFileRoute, useLoaderData } from "@tanstack/react-router";
-import { localDate } from "#/lib/format";
-import { loadHomeLists } from "#/server/list-functions";
-import { loadCandidateTodos } from "#/server/talent-functions";
+import { localDate } from "#/kernel/format";
+import { loadHomeLists } from "#/surfaces/rpc/list-functions";
+import { loadCandidateTodos } from "#/surfaces/rpc/talent-functions";
 import { HomeScreen } from "./-components/home-screen";
 import { useCommit } from "./-lib/commit";
 import { useLocalDay } from "./-lib/local-day";

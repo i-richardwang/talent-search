@@ -8,6 +8,32 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, type Ref, useEffect, useState } from "react";
+import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import {
+	FAULT_COPY,
+	FAULT_EXIT_LABEL,
+} from "#/capabilities/search/attempt-fault";
+import type { ThreadTurn } from "#/capabilities/search/explain";
+import type { TurnNotes } from "#/capabilities/search/intent";
+import {
+	labelsInSentence,
+	type QueryCondition,
+} from "#/capabilities/search/query";
+import {
+	changesOf,
+	type QueryInput,
+	queryOfSpec,
+	sameConditions,
+} from "#/capabilities/search/spec";
+import {
+	type DiscoveryTrace,
+	type FoundTrace,
+	type Probe,
+	type SubmitIssue,
+	stepTitle,
+	type TraceStep,
+} from "#/capabilities/search/trace";
+import type { Progress, Turn } from "#/capabilities/search/turn-store";
 import { QueryBar, type QueryBarHandle } from "#/components/query-bar";
 import { Accordion } from "#/components/ui/accordion";
 import { ActionIcon } from "#/components/ui/action-icon";
@@ -18,26 +44,6 @@ import { Divider } from "#/components/ui/divider";
 import { AnsweredQuestion, Question } from "#/components/ui/question";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import type { AttemptFault } from "#/search/attempt-fault";
-import { FAULT_COPY, FAULT_EXIT_LABEL } from "#/search/attempt-fault";
-import type { TurnNotes } from "#/search/intent";
-import { labelsInSentence, type QueryCondition } from "#/search/query";
-import {
-	changesOf,
-	type QueryInput,
-	queryOfSpec,
-	sameConditions,
-} from "#/search/spec";
-import {
-	type DiscoveryTrace,
-	type FoundTrace,
-	type Probe,
-	type SubmitIssue,
-	stepTitle,
-	type TraceStep,
-} from "#/search/trace";
-import type { ThreadTurn } from "#/server/explain";
-import type { Progress, Turn } from "#/server/turn";
 import { ELAPSED_SHOW_AFTER_MS, lasting, useElapsed } from "../-lib/elapsed";
 import { ConditionList } from "./condition-detail";
 import { IconCell } from "./icon-cell";

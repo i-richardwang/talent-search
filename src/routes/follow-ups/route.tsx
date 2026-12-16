@@ -6,12 +6,12 @@ import {
 } from "@tanstack/react-router";
 import { toast } from "#/components/ui/toast";
 import { usePublishWorkspaceContext } from "#/components/workspace-context";
-import { localDate } from "#/lib/format";
+import { localDate } from "#/kernel/format";
 import {
 	draftTouch,
 	loadFollowUps,
 	recordTouch,
-} from "#/server/talent-functions";
+} from "#/surfaces/rpc/talent-functions";
 import { useListPending } from "../-components/admin-page";
 import { useLocalDay } from "../-lib/local-day";
 import { assertRouteModule } from "../-lib/module-guard";

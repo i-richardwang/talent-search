@@ -1,17 +1,23 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { orgContains } from "#/db/access";
-import { PERSON_ROLE } from "#/db/person-role";
-import { asReader, inScope, withReadSnapshot } from "#/db/snapshot";
-import type { Touch } from "#/ingestion/touch";
+import {
+	queryAssignees,
+	queryContactable,
+} from "#/capabilities/pool/person-owners";
+import {
+	CONTACTABLE_PEOPLE,
+	editableTouch,
+} from "#/capabilities/pool/person-touches";
 import type {
 	ListStatus,
 	ListVisibility,
 	MemberStage,
-} from "#/lib/sourcing-list";
-import type { Actor } from "#/server/access";
-import { queryAssignees, queryContactable } from "#/server/person-owners";
-import { CONTACTABLE_PEOPLE, editableTouch } from "#/server/person-touches";
+} from "#/kernel/sourcing-list";
+import type { Touch } from "#/kernel/touch";
+import type { Actor } from "#/platform/auth/access";
+import { orgContains } from "#/platform/db/access";
+import { PERSON_ROLE } from "#/platform/db/person-role";
+import { asReader, inScope, withReadSnapshot } from "#/platform/db/snapshot";
 
 export type PersonFact = {
 	personId: string;

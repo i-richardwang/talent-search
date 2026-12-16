@@ -3,7 +3,7 @@
 import { Radio as BaseRadio } from "@base-ui/react/radio";
 import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 type BaseRadioProps = Omit<
 	ComponentProps<typeof BaseRadio.Root>,

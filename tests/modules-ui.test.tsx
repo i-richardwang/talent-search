@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { afterEach, describe, test } from "node:test";
 import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
-import type { PoolAccess } from "#/lib/auth";
-import type { ModuleSet } from "#/lib/modules";
+import type { PoolAccess } from "#/kernel/auth";
+import type { ModuleSet } from "#/kernel/modules";
 
 const { MotionGlobalConfig } = await import("motion/react");
 // happy-dom 的动画不会结束，卸载弹窗时取消动画会抛未处理的拒绝。
@@ -19,10 +19,10 @@ const { WorkspaceContextProvider } = await import(
 );
 const { Roster } = await import("#/components/roster-cells");
 const { PersonDetail } = await import("#/components/person-detail");
-const { abilitiesOf } = await import("#/lib/auth");
-const { internalWordsIn } = await import("#/lib/internal-words");
-const { deploymentOf, EDITION_MANIFEST } = await import("#/lib/modules");
-const { pageAt, tablePage } = await import("#/lib/paging");
+const { abilitiesOf } = await import("#/kernel/auth");
+const { internalWordsIn } = await import("#/kernel/internal-words");
+const { deploymentOf, EDITION_MANIFEST } = await import("#/kernel/modules");
+const { pageAt, tablePage } = await import("#/kernel/paging");
 const { AccountMenu } = await import("#/routes/-components/account-menu");
 const { NavContent } = await import("#/routes/-components/nav-content");
 const { TokenDialog } = await import("#/routes/-components/token-dialog");
@@ -57,8 +57,8 @@ const { AssemblyCard } = await import(
 	"#/routes/tasks/-components/assembly-card"
 );
 const { TaskBoard } = await import("#/routes/tasks/-components/task-board");
-const { deploymentAssembly } = await import("#/server/assembly");
-const { withDeployment } = await import("#/lib/deployment.server");
+const { deploymentAssembly } = await import("#/capabilities/admin/assembly");
+const { withDeployment } = await import("#/platform/runtime/deployment");
 const admin = await import("../scripts/design-system/preview/samples/admin");
 const { OUTCOME } = await import(
 	"../scripts/design-system/preview/samples/people"

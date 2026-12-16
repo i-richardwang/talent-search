@@ -1,7 +1,7 @@
+import { placeOf } from "#/capabilities/search/result";
 import { Popover } from "#/components/ui/popover";
 import { ProgressTag } from "#/components/ui/progress-tag";
-import { dots } from "#/lib/format";
-import { placeOf } from "#/search/result";
+import { dots } from "#/kernel/format";
 import type { ClaimLine } from "../-lib/claim-lines";
 import { tenureOf } from "../-lib/evidence";
 import { EvidenceLine, MissedClaims } from "./evidence";

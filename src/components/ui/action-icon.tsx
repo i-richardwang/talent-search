@@ -3,7 +3,7 @@
 import { Button, type ButtonProps } from "#/components/ui/button";
 import { ICON_PRESET, Icon, type IconProps } from "#/components/ui/icon";
 import { Tooltip, type TooltipProps } from "#/components/ui/tooltip";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 type ActionIconSize = "small" | "header" | "middle" | "floating";
 

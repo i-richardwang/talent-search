@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { compileConditions } from "#/search/compile";
-import { withIds } from "#/search/query";
-import { parseQuery } from "#/search/query-syntax";
+import { compileConditions } from "#/capabilities/search/compile";
+import { withIds } from "#/capabilities/search/query";
+import { parseQuery } from "#/capabilities/search/query-syntax";
 import { lately, sleeper } from "./conditions";
 import {
 	agentOn,
@@ -24,13 +24,15 @@ after(teardown);
 // 跨用例共享同一搜索任务以复用 before 中预置的判定结论
 const SEARCH = await openSearch();
 const { findPhrases, lookupNames, vocabulary } = await import(
-	"#/search/search"
+	"#/capabilities/search/search"
 );
-const { companyFacts, discover } = await import("#/server/discover");
+const { companyFacts, discover } = await import(
+	"#/capabilities/search/discover"
+);
 
 before(async () => {
-	const { db } = await import("#/db");
-	const { term } = await import("#/db/schema");
+	const { db } = await import("#/platform/db");
+	const { term } = await import("#/platform/db/schema");
 	const external = (company: string, skills: string[]) => ({
 		kind: "external" as const,
 		months: 24,
@@ -262,8 +264,8 @@ describe("看目录", () => {
 			],
 		);
 		assert.doesNotMatch(JSON.stringify(overview), /甲|乙|A0|星河科技/);
-		const { withCorpusSnapshot } = await import("#/db/snapshot");
-		const { catalogSchema } = await import("#/db/catalog-schema");
+		const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
+		const { catalogSchema } = await import("#/platform/db/catalog-schema");
 		const { sql } = await import("drizzle-orm");
 		for (const r of overview.relations) {
 			const { rows } = await withCorpusSnapshot("all", (store) =>
@@ -298,7 +300,7 @@ describe("看目录", () => {
 	});
 
 	test("记录流的档按档高排，标题写流的名字；没有这条流给一句原因", async () => {
-		const { pool } = await import("#/db");
+		const { pool } = await import("#/platform/db");
 		await seedStream({
 			stream: "perf",
 			kind: "rating",
@@ -343,7 +345,7 @@ describe("看目录", () => {
 		}
 	});
 	test("状态流的取值和评级流走同一条路：按人数列出每个取值，总览里也带上", async () => {
-		const { pool } = await import("#/db");
+		const { pool } = await import("#/platform/db");
 		await seedStream({
 			stream: "hipo",
 			kind: "status",
@@ -596,7 +598,7 @@ describe("提交搜索条件", () => {
 
 	test("编得过、执行才报错也只交回错误，不提供部分条件和说明", async () => {
 		const agent = await agentOn(SEARCH);
-		const { compileWhere } = await import("#/server/sandbox");
+		const { compileWhere } = await import("#/platform/db/sandbox");
 		assert.ok(
 			(await compileWhere(lately.where, lately.params, { from: "person" })).ok,
 			"白名单放行：只有真跑才知道跑不了",

@@ -17,9 +17,14 @@ import "@tanstack/react-start/server-only";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import type { Member, Question } from "#/corpus/judgment";
-import { GUIDE } from "#/corpus/review-guide";
-import { conform, place, rename, type Table } from "#/corpus/vocabulary-rules";
+import type { Member, Question } from "#/capabilities/corpus/judgment";
+import { GUIDE } from "#/capabilities/corpus/review-guide";
+import {
+	conform,
+	place,
+	rename,
+	type Table,
+} from "#/capabilities/corpus/vocabulary-rules";
 import { withEvaluation } from "./evaluation/database";
 
 type Case = {

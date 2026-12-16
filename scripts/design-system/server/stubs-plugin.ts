@@ -4,7 +4,7 @@ import type { Plugin } from "vite";
 
 // 在 resolve 阶段以虚拟模块替换 RPC 入口，阻断 Vite 依赖扫描进入数据库与服务端代码。
 
-const FUNCTIONS = /\/src\/server\/(?:(?:auth|talent|list)-)?functions\.ts$/;
+const FUNCTIONS = /\/src\/surfaces\/rpc\/[\w-]+-functions\.ts$/;
 const PREFIX = "\0design-system-stub:";
 
 export function stubsPlugin(): Plugin {
@@ -24,7 +24,7 @@ export function stubsPlugin(): Plugin {
 			].map(([, name]) => name);
 			const fixture = id.endsWith("/list-functions.ts")
 				? { file: "sourcing", names: ["loadChoices", "loadLists", "saveList"] }
-				: id.endsWith("/src/server/functions.ts")
+				: id.endsWith("/search-functions.ts")
 					? { file: "sourcing", names: ["loadMyOrganizations"] }
 					: id.endsWith("/talent-functions.ts")
 						? {

@@ -1,12 +1,16 @@
 import "@tanstack/react-start/server-only";
-import { enabledModules } from "#/lib/deployment.server";
-import { cacheByModules, type ModuleSet } from "#/lib/modules";
+import type { Understood, Vocabulary } from "#/capabilities/search/intent";
+import { withOff } from "#/capabilities/search/query";
+import type {
+	CompanyFacts,
+	Matched,
+	StreamFact,
+} from "#/capabilities/search/trace";
+import { cacheByModules, type ModuleSet } from "#/kernel/modules";
 import { runAgent } from "#/platform/ai/runtime";
-import { catalogText } from "#/search/catalog";
-import type { Understood, Vocabulary } from "#/search/intent";
-import { withOff } from "#/search/query";
-import type { CompanyFacts, Matched, StreamFact } from "#/search/trace";
-import { type AgentTools, SUBMIT } from "#/server/agent-tools";
+import { catalogText } from "#/platform/db/catalog";
+import { enabledModules } from "#/platform/runtime/deployment";
+import { type AgentTools, SUBMIT } from "./tools";
 
 const AGENT_STEPS = 10;
 

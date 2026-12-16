@@ -13,7 +13,6 @@ import {
 	queryInput,
 } from "#/capabilities/executor";
 import type { AnyQuery, RunContext } from "#/capabilities/registry";
-import { assertModuleEnabled, moduleEnabled } from "#/lib/deployment.server";
 import {
 	type CopilotMessage,
 	type CopilotPageContext,
@@ -23,10 +22,14 @@ import {
 	type CopilotTurnResult,
 	copilotTurnInput,
 	WORKSPACE_OPS_MAX,
-} from "#/lib/workspace-ops";
+} from "#/kernel/workspace-ops";
 import { endpointFault } from "#/platform/ai/endpoint";
 import { type AgentEvent, runAgent } from "#/platform/ai/runtime";
-import type { Actor } from "#/server/access";
+import type { Actor } from "#/platform/auth/access";
+import {
+	assertModuleEnabled,
+	moduleEnabled,
+} from "#/platform/runtime/deployment";
 import { workspaceQueries } from "./queries";
 
 const PROPOSE_TOOL = "propose_operations";

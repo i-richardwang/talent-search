@@ -1,0 +1,42 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { commitCommands, planCommands } from "#/capabilities/executor";
+import { tokenRequest } from "#/kernel/auth";
+import { workspaceOps } from "#/kernel/workspace-ops";
+import {
+	createApiToken,
+	listApiTokens,
+	revokeApiToken,
+} from "#/platform/auth/api-tokens";
+import { requireAbility } from "./auth-functions";
+
+const batch = z.object({ operations: workspaceOps });
+const operating = requireAbility("list:write", "pool:operate");
+
+export const loadApiTokens = createServerFn({ method: "GET" })
+	.middleware([requireAbility("token:manage")])
+	.handler(({ context }) => listApiTokens(context.viewer.id));
+
+export const issueApiToken = createServerFn({ method: "POST" })
+	.middleware([requireAbility("token:manage")])
+	.validator(tokenRequest)
+	.handler(({ context, data }) => createApiToken(context.viewer.id, data));
+
+export const removeApiToken = createServerFn({ method: "POST" })
+	.middleware([requireAbility("token:manage")])
+	.validator(z.object({ id: z.uuid() }))
+	.handler(({ context, data }) => revokeApiToken(context.viewer.id, data.id));
+
+export const previewWorkspaceOps = createServerFn({ method: "POST" })
+	.middleware([operating])
+	.validator(batch)
+	.handler(({ context, data }) =>
+		planCommands(context.viewer, "ui", data.operations),
+	);
+
+export const commitWorkspaceOps = createServerFn({ method: "POST" })
+	.middleware([operating])
+	.validator(batch)
+	.handler(({ context, data }) =>
+		commitCommands(context.viewer, "ui", data.operations),
+	);

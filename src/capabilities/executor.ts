@@ -1,9 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { db, pool } from "#/db";
-import type { Ability } from "#/lib/auth";
-import { moduleEnabled } from "#/lib/deployment.server";
-import { type ModuleId, moduleClosedMessage } from "#/lib/modules";
+import type { Ability } from "#/kernel/auth";
+import { type ModuleId, moduleClosedMessage } from "#/kernel/modules";
 import {
 	ambiguousSchema,
 	COMMAND_LABEL,
@@ -17,9 +15,15 @@ import {
 	WORKSPACE_OPS_MAX,
 	type WorkspaceOp,
 	type WorkspaceOpKind,
-} from "#/lib/workspace-ops";
-import { type Actor, deniedReason } from "#/server/access";
-import { recordPeople, recordSearch, recordWorkspaceOp } from "#/server/audit";
+} from "#/kernel/workspace-ops";
+import {
+	recordPeople,
+	recordSearch,
+	recordWorkspaceOp,
+} from "#/platform/audit/audit";
+import { type Actor, deniedReason } from "#/platform/auth/access";
+import { db, pool } from "#/platform/db";
+import { moduleEnabled } from "#/platform/runtime/deployment";
 import { COMMANDS, QUERIES } from "./catalog";
 import { failureMessage } from "./errors";
 import { gather } from "./facts";

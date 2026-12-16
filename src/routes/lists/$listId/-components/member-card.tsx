@@ -7,7 +7,7 @@ import { Icon } from "#/components/ui/icon";
 import { KanbanCard, KanbanCardLink } from "#/components/ui/kanban";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import { roleLine } from "#/lib/person-status";
+import { roleLine } from "#/kernel/person-status";
 import type { ListMember } from "../-lib/list-board";
 import type { ListSearch } from "../-lib/list-search";
 

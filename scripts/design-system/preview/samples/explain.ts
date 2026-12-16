@@ -1,5 +1,5 @@
-import type { QueryCondition } from "#/search/query";
-import type { ConditionExplained } from "#/server/explain";
+import type { ConditionExplained } from "#/capabilities/search/explain";
+import type { QueryCondition } from "#/capabilities/search/query";
 
 type Sample = {
 	title: string;

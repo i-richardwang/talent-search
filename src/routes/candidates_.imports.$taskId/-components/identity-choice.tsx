@@ -1,7 +1,7 @@
+import type { IdentityCandidate } from "#/capabilities/ingestion/match";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Text } from "#/components/ui/text";
-import type { IdentityCandidate } from "#/identity/match";
-import { dots } from "#/lib/format";
+import { dots } from "#/kernel/format";
 
 export function IdentityChoice({
 	candidates,

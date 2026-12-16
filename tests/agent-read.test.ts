@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import type { TraceStep } from "#/search/trace";
-import type { Judge, RecordStep } from "#/server/reading";
+import type { Judge, RecordStep } from "#/capabilities/search/reading";
+import type { TraceStep } from "#/capabilities/search/trace";
 import {
 	agentOn,
 	answeringScores,
@@ -24,11 +24,13 @@ process.env.LLM_READ_BATCH_BYTES = String(BATCH_BYTES);
 const teardown = await setup();
 after(teardown);
 
-const { READ_BATCH, segmentBatches } = await import("#/server/segment-batches");
-const { READ_MAX } = await import("#/server/reading");
-const { criterionKey } = await import("#/search/verdict");
-const { execute, probe } = await import("#/search/execute");
-const { db, pool } = await import("#/db");
+const { READ_BATCH, segmentBatches } = await import(
+	"#/capabilities/search/segment-batches"
+);
+const { READ_MAX } = await import("#/capabilities/search/reading");
+const { criterionKey } = await import("#/capabilities/search/verdict");
+const { execute, probe } = await import("#/capabilities/search/execute");
+const { db, pool } = await import("#/platform/db");
 const record: RecordStep = async (_step, persist) => {
 	await persist?.(db);
 };
@@ -155,7 +157,7 @@ test("经历分批以请求 JSON 的实际字节为界，恰好装满的批次�
 });
 
 test("同一任务里相同的证据文字跨轮沿用匹配分，即使文字相同，否决仍是无分", async () => {
-	const { scoreEvidence } = await import("#/server/scoring");
+	const { scoreEvidence } = await import("#/agents/search/scoring");
 	const root = await openSearch();
 	const criterion = "承担叉车调度工作";
 	const q = { conditions: [judged("调度", ["叉车调度"], criterion)] };
@@ -201,7 +203,7 @@ test("已入围者按匹配分排序，待确认的加分经历仍按相同顺�
 	const before = await pending();
 	assert.equal(before.length, 2);
 	assert.deepEqual(await listed(), ["PZA", "PZB"]);
-	const { scoreEvidence } = await import("#/server/scoring");
+	const { scoreEvidence } = await import("#/agents/search/scoring");
 	await answeringScores(
 		(segments) => ({
 			scores: segments.map(({ n, text }) => ({

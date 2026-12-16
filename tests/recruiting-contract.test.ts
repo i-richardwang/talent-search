@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { recruitingBatch } from "#/corpus/recruiting-contract";
+import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
 import {
 	educationSegmentsOf,
 	educationSummary,
 	experienceTypeOf,
 	periods,
 	resumeSchema,
-} from "#/ingestion/resume";
+} from "#/capabilities/ingestion/resume";
 
 const BASE_CANDIDATE = {
 	candidate_id: "C-1001",

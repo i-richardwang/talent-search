@@ -5,7 +5,7 @@ import { answerEmbedding, fakeEmbedding, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { embed } = await import("#/corpus/embed");
+const { embed } = await import("#/capabilities/corpus/embed");
 
 test("缓存过的词不再问端点，端点后来的回答也不改写它", async () => {
 	const requested: string[] = [];

@@ -13,9 +13,9 @@ import {
 } from "#/components/ui/dropdown-menu";
 import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import { dots } from "#/lib/format";
-import { orgName } from "#/lib/org";
-import { changePassword } from "#/server/auth-functions";
+import { dots } from "#/kernel/format";
+import { orgName } from "#/kernel/org";
+import { changePassword } from "#/surfaces/rpc/auth-functions";
 import { authClient } from "../-lib/auth-client";
 import { useOpenedOnce } from "../-lib/use-opened-once";
 import { PasswordDialog } from "./password-dialog";

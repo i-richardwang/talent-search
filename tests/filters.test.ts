@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { ALL_MODULES } from "#/lib/modules";
+import type { Facets } from "#/capabilities/search/result";
+import { ALL_MODULES } from "#/kernel/modules";
 import { filterFields } from "#/routes/s/$turnId/-lib/filters";
 import type { View } from "#/routes/s/$turnId/-lib/view-params";
-import type { Facets } from "#/search/result";
 
 const FACETS: Facets = {
 	touchIntent: [{ value: "开放可聊", n: 5 }],

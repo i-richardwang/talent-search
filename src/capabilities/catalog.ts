@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import type { CommandKind } from "#/lib/workspace-ops";
+import type { CommandKind } from "#/kernel/workspace-ops";
 import { findPeople, getPersonProfile } from "./people/queries";
 import { POOL_COMMANDS } from "./pool/commands";
 import { listAssignees, listCandidates, listFollowUps } from "./pool/queries";

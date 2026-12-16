@@ -8,7 +8,7 @@ import {
 	type OperationPreviewItem,
 	resolveAmbiguous,
 	type WorkspaceOp,
-} from "#/lib/workspace-ops";
+} from "#/kernel/workspace-ops";
 import {
 	AmbiguousItem,
 	type PendingPick,

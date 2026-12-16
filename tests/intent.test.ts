@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { submissionSchema, unanswered, understood } from "#/search/intent";
-import type { QueryCondition } from "#/search/query";
+import {
+	submissionSchema,
+	unanswered,
+	understood,
+} from "#/capabilities/search/intent";
+import type { QueryCondition } from "#/capabilities/search/query";
 
 const read = (raw: unknown, base: QueryCondition[] = []) =>
 	understood(raw, base);

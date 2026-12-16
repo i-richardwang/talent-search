@@ -1,5 +1,12 @@
 import { CheckIcon, ChevronDownIcon, EyeOffIcon } from "lucide-react";
 import {
+	MODES,
+	type Mode,
+	PERSON_MODES,
+} from "#/capabilities/search/condition";
+import { MODE_NAME } from "#/capabilities/search/condition-label";
+import { type QueryCondition, withOff } from "#/capabilities/search/query";
+import {
 	type DropdownItem,
 	DropdownMenuHeader,
 	DropdownMenuItemContent,
@@ -25,9 +32,6 @@ import {
 	FilterChipValue,
 } from "#/components/ui/filter-chip";
 import { Icon } from "#/components/ui/icon";
-import { MODES, type Mode, PERSON_MODES } from "#/search/condition";
-import { MODE_NAME } from "#/search/condition-label";
-import { type QueryCondition, withOff } from "#/search/query";
 
 const MODE_HINT: Record<Mode, string> = {
 	must: "只保留满足此条件的人",

@@ -1,0 +1,728 @@
+import "@tanstack/react-start/server-only";
+import { type SQL, sql } from "drizzle-orm";
+import { loadModule, parseSync, type ScanToken, scanSync } from "libpg-query";
+import {
+	type ModuleId,
+	type ModuleSet,
+	moduleClosedMessage,
+} from "#/kernel/modules";
+import { pool } from "#/platform/db";
+import { enabledModules } from "#/platform/runtime/deployment";
+import {
+	activeCatalog,
+	CATALOG,
+	type CatalogRelation,
+	columnOf,
+	HIT,
+	WHERE_MAX,
+} from "./catalog";
+import { catalogSchema } from "./catalog-schema";
+import type { DbExecutor } from "./snapshot";
+
+const QUERY_ROLE = "talent_query";
+const PARAM_TEXT_MAX = 200;
+const STATEMENT_TIMEOUT = "20s";
+const WORK_MEM = "64MB";
+
+type WhereScope = { from: "experience"; seeks: boolean } | { from: "person" };
+
+type ParamValue = string | number;
+
+/** disabledModule：条件引用了当前部署未启用模块的数据，历史条件据此提示停用而不是报错。 */
+type CompiledWhere =
+	| { ok: true; sql: SQL }
+	| { ok: false; problem: string; disabledModule?: ModuleId };
+
+const EXPRESSION_NODES = new Set([
+	"BoolExpr",
+	"A_Expr",
+	"A_Const",
+	"ColumnRef",
+	"ParamRef",
+	"NullTest",
+	"BooleanTest",
+	"TypeCast",
+	"FuncCall",
+	"CaseExpr",
+	"CaseWhen",
+	"CoalesceExpr",
+	"MinMaxExpr",
+	"SubLink",
+	"A_ArrayExpr",
+	"A_Indirection",
+	"A_Indices",
+	"SQLValueFunction",
+	"List",
+]);
+
+const A_EXPR_KINDS = new Set([
+	"AEXPR_OP",
+	"AEXPR_OP_ANY",
+	"AEXPR_OP_ALL",
+	"AEXPR_DISTINCT",
+	"AEXPR_NOT_DISTINCT",
+	"AEXPR_NULLIF",
+	"AEXPR_IN",
+	"AEXPR_LIKE",
+	"AEXPR_ILIKE",
+	"AEXPR_BETWEEN",
+	"AEXPR_NOT_BETWEEN",
+	"AEXPR_BETWEEN_SYM",
+	"AEXPR_NOT_BETWEEN_SYM",
+]);
+
+const OPERATORS = new Set([
+	"=",
+	"<>",
+	"!=",
+	"<",
+	">",
+	"<=",
+	">=",
+	"+",
+	"-",
+	"*",
+	"/",
+	"%",
+	"||",
+	"~~",
+	"!~~",
+	"~~*",
+	"!~~*",
+	"~",
+	"~*",
+	"!~",
+	"!~*",
+	"&&",
+	"@>",
+	"<@",
+]);
+
+/** 部分 SQL 语法糖会被 libpg-query 展开为 pg_catalog.* 函数调用。 */
+const FUNCTIONS = new Set([
+	"date_trunc",
+	"date_part",
+	"extract",
+	"age",
+	"make_date",
+	"make_interval",
+	"to_char",
+	"to_date",
+	"overlaps",
+	"count",
+	"sum",
+	"min",
+	"max",
+	"avg",
+	"bool_and",
+	"bool_or",
+	"every",
+	"array_agg",
+	"string_agg",
+	"lower",
+	"upper",
+	"length",
+	"char_length",
+	"strpos",
+	"position",
+	"substr",
+	"substring",
+	"btrim",
+	"ltrim",
+	"rtrim",
+	"replace",
+	"concat",
+	"concat_ws",
+	"left",
+	"right",
+	"starts_with",
+	"split_part",
+	"abs",
+	"round",
+	"floor",
+	"ceil",
+	"ceiling",
+	"mod",
+	"array_length",
+	"cardinality",
+	"array_position",
+]);
+
+const TYPES = new Set([
+	"int2",
+	"int4",
+	"int8",
+	"int",
+	"integer",
+	"bigint",
+	"smallint",
+	"numeric",
+	"decimal",
+	"float4",
+	"float8",
+	"real",
+	"text",
+	"varchar",
+	"date",
+	"timestamp",
+	"timestamptz",
+	"interval",
+	"bool",
+	"boolean",
+]);
+
+const SQL_VALUE_FUNCTIONS = new Set([
+	"SVFOP_CURRENT_DATE",
+	"SVFOP_CURRENT_TIMESTAMP",
+	"SVFOP_LOCALTIMESTAMP",
+]);
+
+type AnyNode = Record<string, unknown>;
+
+type Bound = CatalogRelation | { unavailable: string };
+type Scope = Map<string, Bound>;
+
+class Rejected extends Error {
+	constructor(
+		message: string,
+		readonly disabledModule?: ModuleId,
+	) {
+		super(message);
+	}
+}
+
+function reject(message: string, disabledModule?: ModuleId): never {
+	throw new Rejected(message, disabledModule);
+}
+
+function rejectDisabled(module: ModuleId, what: string): never {
+	reject(`${moduleClosedMessage(module)}，${what}`, module);
+}
+
+function names(list: unknown): string[] {
+	return (Array.isArray(list) ? list : []).map((n) => {
+		const s = (n as { String?: { sval?: string } }).String?.sval;
+		if (s === undefined) reject("名字里只能是普通标识符");
+		return s;
+	});
+}
+
+function unwrap(node: unknown): [string, AnyNode] {
+	if (!node || typeof node !== "object") reject("语法树里有读不懂的部分");
+	const entries = Object.entries(node as AnyNode);
+	const [entry] = entries;
+	if (entries.length !== 1 || !entry) reject("语法树里有读不懂的部分");
+	return [entry[0], (entry[1] ?? {}) as AnyNode];
+}
+
+const KEY_COLUMN = "person_id";
+
+function isColumn(node: unknown) {
+	return Boolean(node && typeof node === "object" && "ColumnRef" in node);
+}
+
+function isKey(node: unknown) {
+	if (!isColumn(node)) return false;
+	const fields = (node as { ColumnRef: AnyNode }).ColumnRef.fields;
+	return names(fields).at(-1) === KEY_COLUMN;
+}
+
+function typeName(node: unknown) {
+	const body = (node ?? {}) as AnyNode;
+	const parts = names(body.names);
+	const last = parts.at(-1);
+	if (
+		!last ||
+		parts.length > 2 ||
+		(parts.length === 2 && parts[0] !== "pg_catalog") ||
+		!TYPES.has(last)
+	)
+		reject(`不允许的类型：${parts.join(".")}`);
+}
+
+function isStar(node: unknown) {
+	if (!node) return false;
+	const [type, body] = unwrap(node);
+	return (
+		type === "ColumnRef" &&
+		(Array.isArray(body.fields) ? body.fields : []).some(
+			(f) => unwrap(f)[0] === "A_Star",
+		)
+	);
+}
+
+const BASE_SCOPES = 1;
+
+const SELECT_FIELDS = new Set([
+	"targetList",
+	"fromClause",
+	"whereClause",
+	"groupClause",
+	"havingClause",
+	"sortClause",
+	"limitCount",
+	"limitOffset",
+	"limitOption",
+	"distinctClause",
+	"op",
+]);
+
+/** 校验列引用归属：顶层强制带别名，因外层查询模板会拼接多张表，未限定列名可能导致歧义或越界读取。 */
+function column(body: AnyNode, scopes: Scope[]) {
+	const fields = Array.isArray(body.fields) ? body.fields : [];
+	const star = fields.some((f) => unwrap(f)[0] === "A_Star");
+	if (star) reject("不允许 * 列；计数写 count(*)");
+	const parts = names(fields);
+	if (parts.length === 2) {
+		const [alias, name] = parts as [string, string];
+		for (let i = scopes.length - 1; i >= 0; i--) {
+			const bound = scopes[i]?.get(alias);
+			if (bound === undefined) continue;
+			if (typeof bound === "object" && "unavailable" in bound)
+				reject(bound.unavailable);
+			if (!Object.hasOwn(bound.columns, name)) {
+				const hidden = columnOf(bound.name, name)?.module;
+				if (hidden) rejectDisabled(hidden, `${bound.name} 没有 ${name} 这一列`);
+				reject(`${bound.name} 没有 ${name} 这一列`);
+			}
+			return;
+		}
+		reject(`别名 ${alias} 在这里不能用`);
+	}
+	if (parts.length !== 1) reject(`列引用写法不对：${parts.join(".")}`);
+	const [name] = parts as [string];
+	const inner = scopes.at(-1);
+	if (!inner || scopes.length === BASE_SCOPES)
+		reject(`列 ${name} 要带别名，例如 e.${name}`);
+	const owners = [...inner.values()].filter(
+		(bound) => "columns" in bound && Object.hasOwn(bound.columns, name),
+	);
+	if (owners.length !== 1) reject(`列 ${name} 要带别名`);
+}
+
+/** 按当前部署启用的目录关系校验语法树；walk 等互相递归，共用同一份关系表。 */
+function checker(relations: ReadonlyMap<string, CatalogRelation>) {
+	function walkAll(list: unknown, scopes: Scope[]) {
+		for (const item of Array.isArray(list) ? list : []) walk(item, scopes);
+	}
+
+	/** `key=true` 时允许引用 `person_id`（仅限等值关联、count 或 group by），防止通过常量比较或投影探测特定人员。 */
+	function walk(node: unknown, scopes: Scope[], key = false): void {
+		if (node === undefined || node === null) return;
+		const [type, body] = unwrap(node);
+		if (type === "SelectStmt") {
+			select(body, scopes);
+			return;
+		}
+		if (!EXPRESSION_NODES.has(type))
+			reject(`不允许的写法：${type}。条件只能是一个布尔表达式`);
+		switch (type) {
+			case "A_Const":
+			case "ParamRef":
+				return;
+			case "SQLValueFunction":
+				if (!SQL_VALUE_FUNCTIONS.has(String(body.op)))
+					reject("只能用 current_date、current_timestamp 这类日期值");
+				return;
+			case "ColumnRef":
+				if (!key && names(body.fields).at(-1) === KEY_COLUMN)
+					reject("person_id 只作关联键：只能和另一列 person_id 比相等");
+				column(body, scopes);
+				return;
+			case "A_Expr": {
+				if (!A_EXPR_KINDS.has(String(body.kind)))
+					reject(`不允许的运算：${String(body.kind)}`);
+				const ops = names(body.name);
+				for (const op of ops)
+					if (!OPERATORS.has(op)) reject(`不允许的运算符：${op}`);
+				const join =
+					body.kind === "AEXPR_OP" &&
+					ops.length === 1 &&
+					ops[0] === "=" &&
+					isKey(body.lexpr) &&
+					isKey(body.rexpr);
+				walk(body.lexpr, scopes, join);
+				walk(body.rexpr, scopes, join);
+				return;
+			}
+			case "List":
+				walkAll(body.items, scopes);
+				return;
+			case "TypeCast":
+				typeName(body.typeName);
+				walk(body.arg, scopes);
+				return;
+			case "FuncCall":
+				func(body, scopes);
+				return;
+			case "SubLink":
+				walk(body.testexpr, scopes);
+				for (const op of names(body.operName))
+					if (!OPERATORS.has(op)) reject(`不允许的运算符：${op}`);
+				walk(body.subselect, scopes);
+				return;
+			case "CaseExpr":
+				walk(body.arg, scopes);
+				walkAll(body.args, scopes);
+				walk(body.defresult, scopes);
+				return;
+			case "CaseWhen":
+				walk(body.expr, scopes);
+				walk(body.result, scopes);
+				return;
+			case "A_Indirection":
+				walk(body.arg, scopes);
+				walkAll(body.indirection, scopes);
+				return;
+			case "A_Indices":
+				walk(body.lidx, scopes);
+				walk(body.uidx, scopes);
+				return;
+			case "A_ArrayExpr":
+				walkAll(body.elements, scopes);
+				return;
+			default:
+				walk(body.arg, scopes);
+				walkAll(body.args, scopes);
+				return;
+		}
+	}
+
+	function func(body: AnyNode, scopes: Scope[]) {
+		const parts = names(body.funcname);
+		const last = parts.at(-1)?.toLowerCase();
+		if (
+			!last ||
+			parts.length > 2 ||
+			(parts.length === 2 && parts[0] !== "pg_catalog") ||
+			!FUNCTIONS.has(last)
+		)
+			reject(`不允许的函数：${parts.join(".")}`);
+		if (body.over) reject("不允许窗口函数");
+		if (body.func_variadic) reject("不允许 VARIADIC");
+		// count(person_id) 仅输出人数，不暴露个体身份
+		const counting = last === "count";
+		for (const arg of Array.isArray(body.args) ? body.args : [])
+			walk(arg, scopes, counting && isColumn(arg));
+		walk(body.agg_filter, scopes);
+		for (const sort of Array.isArray(body.agg_order) ? body.agg_order : [])
+			walk((unwrap(sort)[1] as AnyNode).node, scopes);
+	}
+
+	function select(body: AnyNode, outer: Scope[]) {
+		for (const key of Object.keys(body))
+			if (!SELECT_FIELDS.has(key)) reject(`子查询里不允许 ${key}`);
+		if (body.op !== "SETOP_NONE") reject("子查询里不允许 UNION 这类集合运算");
+		const scope: Scope = new Map();
+		const scopes = [...outer, scope];
+		for (const item of Array.isArray(body.fromClause) ? body.fromClause : [])
+			fromItem(item, scope, scopes);
+		for (const target of Array.isArray(body.targetList)
+			? body.targetList
+			: []) {
+			const [kind, t] = unwrap(target);
+			if (kind !== "ResTarget") reject("子查询的输出写法不对");
+			// 允许子查询中的 SELECT * / r.*（仅用于 EXISTS 存在性检查）
+			if (!isStar(t.val)) walk(t.val, scopes);
+		}
+		walk(body.whereClause, scopes);
+		for (const group of Array.isArray(body.groupClause) ? body.groupClause : [])
+			walk(group, scopes, isColumn(group));
+		walk(body.havingClause, scopes);
+		for (const sort of Array.isArray(body.sortClause) ? body.sortClause : [])
+			walk((unwrap(sort)[1] as AnyNode).node, scopes);
+		walk(body.limitCount, scopes);
+		walk(body.limitOffset, scopes);
+		walkAll(
+			(Array.isArray(body.distinctClause) ? body.distinctClause : []).filter(
+				(d) => d && Object.keys(d as AnyNode).length > 0,
+			),
+			scopes,
+		);
+	}
+
+	/** 仅允许目录关系及其连接，并禁止带列别名表与连接别名，防止通过重命名列绕过 person_id 列名检查。 */
+	function fromItem(node: unknown, scope: Scope, scopes: Scope[]) {
+		const [type, body] = unwrap(node);
+		if (type === "RangeVar") {
+			const relname = String(body.relname);
+			if (body.schemaname !== undefined)
+				reject(
+					`关系名不带 schema：写 ${relname}，不写 ${String(body.schemaname)}.${relname}`,
+				);
+			if (relname === HIT.name)
+				reject("hit 只能经别名 h 读，不能在子查询里另外 from 它");
+			const relation = relations.get(relname);
+			if (!relation) {
+				const hidden = CATALOG.find((r) => r.name === relname)?.module;
+				if (hidden) rejectDisabled(hidden, `目录里没有 ${relname}`);
+				reject(`目录里没有 ${relname}`);
+			}
+			const declared = body.alias as AnyNode | undefined;
+			if (Array.isArray(declared?.colnames) && declared.colnames.length > 0)
+				reject(
+					`别名只换关系名，不改列名：写 from ${relname} x，不写 from ${relname} x(…)`,
+				);
+			const alias = (declared?.aliasname as string | undefined) ?? relname;
+			scope.set(alias, relation);
+			return;
+		}
+		if (type === "JoinExpr") {
+			if (body.isNatural || body.usingClause)
+				reject("连接条件写成 on …，不用 natural 或 using");
+			if (body.alias)
+				reject("连接不带别名：列用各自关系的别名读，例如 r.value");
+			fromItem(body.larg, scope, scopes);
+			fromItem(body.rarg, scope, scopes);
+			walk(body.quals, scopes);
+			return;
+		}
+		reject(
+			"FROM 里只能写目录里的关系；要先算再比，把算的那一步写成标量子查询、EXISTS 或 IN",
+		);
+	}
+
+	return walk;
+}
+
+let loaded: Promise<void> | null = null;
+
+type Piece = { text: string } | { param: string };
+
+export async function compileWhere(
+	where: string,
+	params: Readonly<Record<string, ParamValue>>,
+	scope: WhereScope,
+	modules: ModuleSet = enabledModules(),
+): Promise<CompiledWhere> {
+	loaded ??= loadModule();
+	await loaded;
+	try {
+		return { ok: true, sql: build(where, params, scope, modules) };
+	} catch (error) {
+		const problem = problemOf(error);
+		if (problem === null) throw error;
+		const disabledModule =
+			error instanceof Rejected ? error.disabledModule : undefined;
+		return { ok: false, problem, ...(disabledModule && { disabledModule }) };
+	}
+}
+
+function problemOf(error: unknown): string | null {
+	if (error instanceof Rejected) return error.message;
+	if (error instanceof Error && error.name === "SqlError")
+		return `SQL 写错了：${error.message}`;
+	return null;
+}
+
+type WhereTree = { clause: unknown; order: string[] };
+
+function parseWhere(
+	where: string,
+	params: Readonly<Record<string, ParamValue>>,
+): WhereTree & { pieces: Piece[] } {
+	if (!where.trim()) reject("where 是空的；不限就写 true");
+	if (where.length > WHERE_MAX) reject(`where 超过 ${WHERE_MAX} 字`);
+	for (const [name, value] of Object.entries(params)) {
+		if (!/^[a-z_][a-z0-9_]*$/i.test(name)) reject(`参数名 ${name} 不合法`);
+		if (
+			typeof value === "number"
+				? !Number.isFinite(value)
+				: typeof value !== "string"
+		)
+			reject(`参数 ${name} 只能是字符串或数字`);
+		if (typeof value === "string" && value.length > PARAM_TEXT_MAX)
+			reject(`参数 ${name} 超过 ${PARAM_TEXT_MAX} 字`);
+	}
+
+	const tokens = scanSync(where).tokens.filter(
+		(t) => t.tokenName !== "SQL_COMMENT" && t.tokenName !== "C_COMMENT",
+	);
+	const pieces: Piece[] = [];
+	let depth = 0;
+	for (let i = 0; i < tokens.length; i++) {
+		const t = tokens[i] as ScanToken;
+		if (t.tokenName === "PARAM") reject("参数写成 :name，不写 $1");
+		if (t.text === ";") reject("只能写一个表达式，不能有分号");
+		if (t.text === "(") depth++;
+		if (t.text === ")" && --depth < 0) reject("括号没有配对");
+		const next = tokens[i + 1];
+		if (
+			t.text === ":" &&
+			next &&
+			next.start === t.end &&
+			/^[a-z_][a-z0-9_]*$/i.test(next.text)
+		) {
+			if (!Object.hasOwn(params, next.text))
+				reject(`:${next.text} 不在 params 里`);
+			pieces.push({ param: next.text });
+			i++;
+			continue;
+		}
+		pieces.push({ text: t.text });
+	}
+	if (depth !== 0) reject("括号没有配对");
+	const used = new Set(pieces.flatMap((p) => ("param" in p ? [p.param] : [])));
+	for (const name of Object.keys(params))
+		if (!used.has(name)) reject(`params 里的 ${name} 没有用到`);
+
+	const order = [...used];
+	const text = pieces
+		.map((p) => ("param" in p ? `$${order.indexOf(p.param) + 1}` : p.text))
+		.join(" ");
+	const parsed = parseSync(`select 1 where ${text}`);
+	const [stmt, ...rest] = parsed.stmts ?? [];
+	if (!stmt || rest.length > 0) reject("只能写一个表达式");
+	const [type, body] = unwrap(stmt.stmt);
+	if (type !== "SelectStmt") reject("只能写一个表达式");
+	const keys = Object.keys(body).filter(
+		(k) => k !== "targetList" && k !== "limitOption" && k !== "op",
+	);
+	if (
+		keys.length !== 1 ||
+		keys[0] !== "whereClause" ||
+		body.op !== "SETOP_NONE"
+	)
+		reject("只能写一个表达式");
+
+	return { clause: body.whereClause, order, pieces };
+}
+
+export async function whereTree(
+	where: string,
+	params: Readonly<Record<string, ParamValue>>,
+): Promise<WhereTree | null> {
+	loaded ??= loadModule();
+	await loaded;
+	try {
+		const { clause, order } = parseWhere(where, params);
+		return { clause, order };
+	} catch (error) {
+		if (problemOf(error) === null) throw error;
+		return null;
+	}
+}
+
+function build(
+	where: string,
+	params: Readonly<Record<string, ParamValue>>,
+	scope: WhereScope,
+	modules: ModuleSet,
+): SQL {
+	const { clause, pieces } = parseWhere(where, params);
+	const relations = new Map(activeCatalog(modules).map((r) => [r.name, r]));
+	const base: Scope = new Map();
+	const unavailable = (why: string) => ({ unavailable: why });
+	if (scope.from === "person") {
+		base.set("p", relations.get("person") as Bound);
+		base.set(
+			"e",
+			unavailable("人的条件里没有 e；要看经历写子查询 from experience"),
+		);
+		base.set(
+			"h",
+			unavailable("人的条件里没有 h：做过什么写成一条带 seek 的经历条件"),
+		);
+	} else {
+		base.set("e", relations.get("experience") as Bound);
+		base.set("h", scope.seeks ? HIT : unavailable("这条没有 seek，不能引用 h"));
+		base.set("p", unavailable("经历条件里没有 p；人的要求另写一条人的条件"));
+	}
+	checker(relations)(clause, [base]);
+
+	const chunks = pieces.map((p) => {
+		if ("text" in p) return sql.raw(p.text);
+		const value = params[p.param] as ParamValue;
+		return typeof value === "number"
+			? sql`${sql.param(value)}::numeric`
+			: sql`${sql.param(value)}`;
+	});
+	return sql`(${sql.join(chunks, sql.raw(" "))})`;
+}
+
+let provisioned: Promise<void> | null = null;
+
+/** 事务级 advisory lock 避免多进程并发创建只读角色 talent_query 时冲突。 */
+async function ensureQueryRole(): Promise<void> {
+	const schema = catalogSchema();
+	const client = await pool.connect();
+	try {
+		await client.query("begin");
+		await client.query("select pg_advisory_xact_lock(hashtext($1))", [
+			QUERY_ROLE,
+		]);
+		await client.query(`do $$ begin
+			if not exists (select from pg_roles where rolname = '${QUERY_ROLE}') then
+				create role ${QUERY_ROLE} nologin noinherit nosuperuser nocreatedb nocreaterole;
+			end if;
+		end $$`);
+		await client.query(`grant usage on schema ${schema} to ${QUERY_ROLE}`);
+		await client.query(
+			`grant select on all tables in schema ${schema} to ${QUERY_ROLE}`,
+		);
+		// 通过默认权限覆盖后续 db:push 重建的视图，无需重启进程
+		await client.query(
+			`alter default privileges in schema ${schema} grant select on tables to ${QUERY_ROLE}`,
+		);
+		const member = await client.query<{ ok: boolean }>(
+			`select pg_has_role(current_user, '${QUERY_ROLE}', 'SET') as ok`,
+		);
+		if (!member.rows[0]?.ok)
+			await client.query(`grant ${QUERY_ROLE} to current_user`);
+		await client.query("commit");
+	} catch (error) {
+		await client.query("rollback").catch(() => {});
+		throw error;
+	} finally {
+		client.release();
+	}
+}
+
+function provision(): Promise<void> {
+	provisioned ??= ensureQueryRole().catch((error) => {
+		provisioned = null;
+		throw error;
+	});
+	return provisioned;
+}
+
+/** 结束后回滚 savepoint 以还原只读角色、超时与 search_path，不影响外层事务。 */
+export async function restricted<T>(
+	store: DbExecutor,
+	run: () => Promise<T>,
+): Promise<T> {
+	await provision();
+	const schema = catalogSchema();
+	await store.execute(sql.raw("savepoint sandbox"));
+	try {
+		await store.execute(sql.raw(`set local role ${QUERY_ROLE}`));
+		await store.execute(sql.raw("set local transaction_read_only = on"));
+		await store.execute(
+			sql.raw(`set local statement_timeout = '${STATEMENT_TIMEOUT}'`),
+		);
+		await store.execute(sql.raw(`set local work_mem = '${WORK_MEM}'`));
+		await store.execute(sql.raw(`set local search_path = pg_temp, ${schema}`));
+		return await run();
+	} finally {
+		await store.execute(sql.raw("rollback to savepoint sandbox"));
+		await store.execute(sql.raw("release savepoint sandbox"));
+	}
+}
+
+export async function shareTemp(store: DbExecutor, table: string) {
+	await provision();
+	await store.execute(sql.raw(`grant select on ${table} to ${QUERY_ROLE}`));
+}
+
+/** 屏蔽 Postgres 22 类数据异常原文以防泄漏行数据；非数据库错误返回 null。 */
+export function sandboxProblem(error: unknown): string | null {
+	const cause = (error as { cause?: unknown }).cause ?? error;
+	const pg = cause as { code?: unknown; message?: unknown };
+	if (typeof pg.code !== "string" || !/^[0-9A-Z]{5}$/.test(pg.code))
+		return null;
+	if (pg.code.startsWith("22"))
+		return `执行出错（${pg.code}）：取值和类型对不上，或者算出来越界了；检查比较两边的类型和参数`;
+	if (pg.code === "57014")
+		return `执行出错（${pg.code}）：超时了，写得简单一些`;
+	return `执行出错（${pg.code}）：${String(pg.message).split("\n")[0]}`;
+}

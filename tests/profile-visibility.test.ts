@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { recruitingBatch } from "#/corpus/recruiting-contract";
-import { contactKeys } from "#/identity/contacts";
-import type { Resume } from "#/ingestion/resume";
-import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
+import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
+import { contactKeys } from "#/capabilities/ingestion/contacts";
+import type { Resume } from "#/capabilities/ingestion/resume";
+import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import { answerResume, OWNER, setup } from "./fixture";
 import {
 	seedRecruitingScope,
@@ -24,13 +24,16 @@ after(async () => {
 	await rm(dir, { recursive: true, force: true });
 });
 
-const { pool } = await import("#/db");
-const { catalogSchema } = await import("#/db/catalog-schema");
-const { withReadSnapshot } = await import("#/db/snapshot");
-const { importRecruitingBatch } = await import("#/corpus/recruiting-import");
-const { personDetail } = await import("#/server/data");
-const { removeSource } = await import("#/server/candidates");
-const api = await import("#/server/talent-import");
+const { pool } = await import("#/platform/db");
+const { catalogSchema } = await import("#/platform/db/catalog-schema");
+const { withReadSnapshot } = await import("#/platform/db/snapshot");
+const { importRecruitingBatch } = await import(
+	"#/capabilities/corpus/recruiting-import"
+);
+const { personDetail } = await import("#/capabilities/people/data");
+const { removeSource } = await import("#/capabilities/pool/candidates");
+const api = await import("#/capabilities/pool/talent-import");
+const { parseResume } = await import("#/agents/ingestion/resume-parser");
 
 const PEER = "range-peer";
 
@@ -53,7 +56,7 @@ async function upload(
 ) {
 	answerResume(resume);
 	const id = await api.uploadResume(OWNER, range, "合成.pdf", pdf(token));
-	await api.processNextResume();
+	await api.processNextResume(parseResume);
 	return (
 		await pool.query<{ id: string; status: string; person_id: string }>(
 			"select id,status,person_id from resume_import where id=$1",
@@ -462,7 +465,7 @@ test("同一份原件换到另一可见范围上传时重新解析，不带入�
 		"合成.pdf",
 		pdf("cross range v2"),
 	);
-	await api.processNextResume();
+	await api.processNextResume(parseResume);
 	assert.ok(
 		trace.tools.includes("submit_resume"),
 		"换了可见范围要重新解析原件",

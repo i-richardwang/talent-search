@@ -1,9 +1,9 @@
 import { Columns2Icon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import type { PersonDetail as PersonDetailData } from "#/search/result";
-import type { TouchEntry } from "#/server/person-touches";
-import type { ResumeSource } from "#/server/resume-files";
-import type { PersonListData } from "#/server/sourcing-lists";
+import type { TouchEntry } from "#/capabilities/pool/person-touches";
+import type { ResumeSource } from "#/capabilities/pool/resume-files";
+import type { PersonDetail as PersonDetailData } from "#/capabilities/search/result";
+import type { PersonListData } from "#/capabilities/sourcing/lists";
 import { DetailSection } from "./detail-drawer";
 import { PersonCareer } from "./person-career";
 import { PersonInterviews } from "./person-interviews";

@@ -1,7 +1,7 @@
+import type { TaskRunView } from "#/capabilities/corpus/tasks";
 import type { StatusTone } from "#/components/status-badge";
-import { dots, elapsed } from "#/lib/format";
-import type { TaskKind, TaskTrigger } from "#/lib/task";
-import type { TaskRunView } from "#/server/tasks";
+import { dots, elapsed } from "#/kernel/format";
+import type { TaskKind, TaskTrigger } from "#/kernel/task";
 
 const TRIGGER_LABEL: Record<TaskTrigger, string> = {
 	schedule: "定时计划",

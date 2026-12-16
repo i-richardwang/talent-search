@@ -1,7 +1,7 @@
+import type { ClaimBasis, Evidence } from "#/capabilities/search/result";
 import { Dot } from "#/components/evidence-dot";
 import { Text } from "#/components/ui/text";
-import { cn } from "#/lib/utils";
-import type { ClaimBasis, Evidence } from "#/search/result";
+import { cn } from "#/kernel/utils";
 import { evidenceField, tenureOf } from "../-lib/evidence";
 
 const LINE_GRID =

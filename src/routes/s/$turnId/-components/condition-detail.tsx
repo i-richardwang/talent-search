@@ -1,5 +1,15 @@
 import { CheckIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
+import type {
+	ConditionExplained,
+	Option,
+	Piece,
+	Row,
+} from "#/capabilities/search/explain";
+import {
+	labelsInSentence,
+	type QueryCondition,
+} from "#/capabilities/search/query";
 import { Accordion } from "#/components/ui/accordion";
 import { Block } from "#/components/ui/block";
 import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
@@ -7,9 +17,7 @@ import { Divider } from "#/components/ui/divider";
 import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import { duration } from "#/lib/format";
-import { labelsInSentence, type QueryCondition } from "#/search/query";
-import type { ConditionExplained, Option, Piece, Row } from "#/server/explain";
+import { duration } from "#/kernel/format";
 import { IconCell } from "./icon-cell";
 
 export function ConditionList({

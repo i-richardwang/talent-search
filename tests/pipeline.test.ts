@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { type RawRow, type SourceData, sourceData } from "#/corpus/contract";
-import { build, UNEMPLOYED } from "#/corpus/pipeline";
+import {
+	type RawRow,
+	type SourceData,
+	sourceData,
+} from "#/capabilities/corpus/contract";
+import { build, UNEMPLOYED } from "#/capabilities/corpus/pipeline";
 
 const AS_OF = new Date("2024-06-30T00:00:00Z");
 

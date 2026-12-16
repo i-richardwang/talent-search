@@ -1,4 +1,4 @@
-import { calendarAnchors } from "#/lib/format";
+import { calendarAnchors } from "#/kernel/format";
 
 /** 联系纪要草稿与整理助手共用的中文日期口径，配合 calendarReference 给出的参考日期。 */
 export const CALENDAR_RULES =

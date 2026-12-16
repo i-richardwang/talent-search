@@ -1,4 +1,7 @@
-import type { CopilotStreamEvent, CopilotTurnInput } from "#/lib/workspace-ops";
+import type {
+	CopilotStreamEvent,
+	CopilotTurnInput,
+} from "#/kernel/workspace-ops";
 
 export const COPILOT_FAILED = "整理助手暂时没有回应，请稍后再试";
 

@@ -7,7 +7,7 @@ import { Empty } from "#/components/ui/empty";
 import { Input } from "#/components/ui/input";
 import { Popover } from "#/components/ui/popover";
 import { Radio, RadioGroup } from "#/components/ui/radio";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { parseColor, toHex } from "../../shared/color";
 import { ModifiedMark, Swatch } from "../../shared/marks";
 import { originalValue, tokenValue, updateToken } from "../../shared/source";

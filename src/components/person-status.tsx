@@ -1,5 +1,4 @@
 import { type ReactNode, useState } from "react";
-import { TOUCH_INTENTS, type TouchIntent } from "#/ingestion/touch";
 import {
 	dayLabel,
 	followUpLabel,
@@ -8,9 +7,10 @@ import {
 	NO_FOLLOW_UP,
 	ownerLabel,
 	STATUS_FIELD,
-} from "#/lib/person-status";
-import { MEMBER_STAGES, type MemberStage } from "#/lib/sourcing-list";
-import { cn } from "#/lib/utils";
+} from "#/kernel/person-status";
+import { MEMBER_STAGES, type MemberStage } from "#/kernel/sourcing-list";
+import { TOUCH_INTENTS, type TouchIntent } from "#/kernel/touch";
+import { cn } from "#/kernel/utils";
 import { DatePicker } from "./ui/date-picker";
 import {
 	type DropdownItem,

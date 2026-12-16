@@ -22,7 +22,7 @@ import { Skeleton } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { Tooltip } from "#/components/ui/tooltip";
 import { Upload } from "#/components/ui/upload";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { Segmented } from "../../kit/segmented";
 import { useCurrentPage } from "../../state";
 

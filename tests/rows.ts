@@ -1,5 +1,5 @@
-import type { Experience } from "#/db/schema";
-import type { Evidence, PersonDetail } from "#/search/result";
+import type { Evidence, PersonDetail } from "#/capabilities/search/result";
+import type { Experience } from "#/platform/db/schema";
 
 export const evidence = (over: Partial<Evidence> = {}): Evidence => ({
 	experienceId: 1,

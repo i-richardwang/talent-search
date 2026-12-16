@@ -1,5 +1,5 @@
 import { MailIcon, MessageCircleIcon, PhoneIcon } from "lucide-react";
-import type { ResumeSource } from "#/server/resume-files";
+import type { ResumeSource } from "#/capabilities/pool/resume-files";
 import { CopyButton } from "./ui/copy-button";
 import { Icon } from "./ui/icon";
 

@@ -1,18 +1,30 @@
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { db, pool } from "#/db";
-import { searchTurn } from "#/db/schema";
-import { withCorpusSnapshot } from "#/db/snapshot";
-import { compileCondition, execute, probe } from "#/search/execute";
-import { labelsInSentence } from "#/search/query";
-import { activeConditions, queryOfSpec, sanitizeSpec } from "#/search/spec";
-import type { TraceStep } from "#/search/trace";
-import { recordSearch } from "#/server/audit";
-import { explainCondition, type Option } from "#/server/explain";
-import { readSegmentTexts, saveScores, saveVerdicts } from "#/server/judged";
-import { changePersonOwner } from "#/server/person-owners";
-import { changeList } from "#/server/sourcing-lists";
+import { changePersonOwner } from "#/capabilities/pool/person-owners";
+import {
+	compileCondition,
+	execute,
+	probe,
+} from "#/capabilities/search/execute";
+import { explainCondition, type Option } from "#/capabilities/search/explain";
+import {
+	readSegmentTexts,
+	saveScores,
+	saveVerdicts,
+} from "#/capabilities/search/judged";
+import { labelsInSentence } from "#/capabilities/search/query";
+import {
+	activeConditions,
+	queryOfSpec,
+	sanitizeSpec,
+} from "#/capabilities/search/spec";
+import type { TraceStep } from "#/capabilities/search/trace";
+import { changeList } from "#/capabilities/sourcing/lists";
+import { recordSearch } from "#/platform/audit/audit";
+import { db, pool } from "#/platform/db";
+import { searchTurn } from "#/platform/db/schema";
+import { withCorpusSnapshot } from "#/platform/db/snapshot";
 import type { AccountKey } from "./scenarios";
 import { lists, personOwners, searches } from "./search-scenarios";
 

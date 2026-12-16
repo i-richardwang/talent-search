@@ -21,7 +21,7 @@ import {
 } from "#/components/ui/floating";
 import { Icon } from "#/components/ui/icon";
 import { resolveNativeButton } from "#/components/ui/native-button";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 interface MenuItemType {
 	danger?: boolean;

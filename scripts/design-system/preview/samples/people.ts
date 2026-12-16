@@ -1,7 +1,4 @@
-import type { PersonCard } from "#/db/schema";
-import { ALL_MODULES } from "#/lib/modules";
-import { overseasValue } from "#/search/dimensions";
-import { type PopulationFact, rank } from "#/search/rank";
+import { type PopulationFact, rank } from "#/capabilities/search/rank";
 import {
 	type Evidence,
 	emptyFacets,
@@ -9,8 +6,11 @@ import {
 	type PersonDetail,
 	type RankedResult,
 	type SearchOutcome,
-} from "#/search/result";
-import { RESULT_MAX, RESULT_PAGE } from "#/search/weights";
+} from "#/capabilities/search/result";
+import { RESULT_MAX, RESULT_PAGE } from "#/capabilities/search/weights";
+import { overseasValue } from "#/kernel/dimensions";
+import { ALL_MODULES } from "#/kernel/modules";
+import type { PersonCard } from "#/platform/db/schema";
 import { CLAIMS, COVERED } from "./conditions";
 
 type SampleExperience = PersonDetail["timeline"][number] & {

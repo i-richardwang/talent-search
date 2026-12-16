@@ -14,7 +14,7 @@ import {
 	SpaceIcon,
 } from "lucide-react";
 import { type ReactNode, useMemo, useSyncExternalStore } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { Center, Flexbox } from "./flex";
 import { Icon } from "./icon";
 

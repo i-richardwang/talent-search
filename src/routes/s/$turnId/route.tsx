@@ -7,6 +7,15 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import type { Condition } from "#/capabilities/search/condition";
+import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
+import type { QueryCondition } from "#/capabilities/search/query";
+import { emptyFacets, type SearchOutcome } from "#/capabilities/search/result";
+import {
+	emptySpec,
+	queryOfSpec,
+	type SearchSpec,
+} from "#/capabilities/search/spec";
 import { useDeployment } from "#/components/deployment-context";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { toast } from "#/components/ui/toast";
@@ -15,13 +24,8 @@ import {
 	usePublishSelection,
 	usePublishWorkspaceContext,
 } from "#/components/workspace-context";
-import { SEARCH_TITLE_MAX } from "#/lib/workspace-ops";
-import type { Condition } from "#/search/condition";
-import { keywordsOf, keywordTitle } from "#/search/keywords";
-import type { QueryCondition } from "#/search/query";
-import { emptyFacets, type SearchOutcome } from "#/search/result";
-import { emptySpec, queryOfSpec, type SearchSpec } from "#/search/spec";
-import { loadWorkbench } from "#/server/functions";
+import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
+import { loadWorkbench } from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";
 import { useCommit } from "../../-lib/commit";
 import { ConversationDrawer } from "./-components/conversation-drawer";

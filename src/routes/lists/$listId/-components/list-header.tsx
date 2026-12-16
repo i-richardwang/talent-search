@@ -11,7 +11,7 @@ import { EditableText } from "#/components/ui/editable-text";
 import { confirmModal } from "#/components/ui/modal";
 import { Tag } from "#/components/ui/tag";
 import { toast } from "#/components/ui/toast";
-import { LIST_STATUS_LABEL } from "#/lib/sourcing-list";
+import { LIST_STATUS_LABEL } from "#/kernel/sourcing-list";
 import { PageHeader, PageHeaderMenu } from "#/routes/-components/page-header";
 import type { ListBoard } from "../-lib/list-board";
 

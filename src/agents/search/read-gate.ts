@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { gate } from "#/lib/concurrent";
+import { gate } from "#/kernel/concurrent";
 import { positiveInt } from "#/platform/ai/endpoint";
 
 /** 首次重问一次：读经历与评分交回的编号对不上时不收这份结论。 */

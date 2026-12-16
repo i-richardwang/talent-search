@@ -5,11 +5,11 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import { RotateCwIcon } from "lucide-react";
+import type { Decision } from "#/capabilities/ingestion/decision";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { toast } from "#/components/ui/toast";
-import type { Decision } from "#/ingestion/decision";
-import { reviewResume, submitDecision } from "#/server/talent-functions";
+import { reviewResume, submitDecision } from "#/surfaces/rpc/talent-functions";
 import { candidateSearch } from "../-lib/candidate-search";
 import { assertRouteModule } from "../-lib/module-guard";
 import { pageTitle } from "../-lib/page-title";

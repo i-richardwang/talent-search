@@ -1,5 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { UserRoundIcon } from "lucide-react";
+import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import type { QueryCondition } from "#/capabilities/search/query";
+import type { SearchOutcome } from "#/capabilities/search/result";
+import type { SearchSpec } from "#/capabilities/search/spec";
+import type { SearchMode } from "#/capabilities/search/turn-store";
+import { RESULT_PAGE } from "#/capabilities/search/weights";
 import { IntentTag } from "#/components/person-status";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
@@ -19,14 +25,8 @@ import {
 	ownerLabel,
 	roleLine,
 	STATUS_FIELD,
-} from "#/lib/person-status";
-import { cn } from "#/lib/utils";
-import type { AttemptFault } from "#/search/attempt-fault";
-import type { QueryCondition } from "#/search/query";
-import type { SearchOutcome } from "#/search/result";
-import type { SearchSpec } from "#/search/spec";
-import { RESULT_PAGE } from "#/search/weights";
-import type { SearchMode } from "#/server/turn";
+} from "#/kernel/person-status";
+import { cn } from "#/kernel/utils";
 import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";
 import { type Picks, usePicking } from "../-lib/picks";

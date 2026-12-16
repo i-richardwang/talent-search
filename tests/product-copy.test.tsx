@@ -2,14 +2,18 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import type { Condition } from "#/capabilities/search/condition";
+import { conditionLabel } from "#/capabilities/search/condition-label";
+import { emptyFacets } from "#/capabilities/search/result";
 import { TouchForm } from "#/components/person-touches";
 import {
 	permissionsFor,
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
-import { abilitiesOf } from "#/lib/auth";
-import { internalWordsIn } from "#/lib/internal-words";
-import { ALL_MODULES } from "#/lib/modules";
+import { abilitiesOf } from "#/kernel/auth";
+import { internalWordsIn } from "#/kernel/internal-words";
+import { ALL_MODULES } from "#/kernel/modules";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
 import { StaticRecents } from "#/routes/-lib/recents";
@@ -22,10 +26,6 @@ import { QueryHeader } from "#/routes/s/$turnId/-components/query-header";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { ResultHeader } from "#/routes/s/$turnId/-components/result-state";
 import type { Picks } from "#/routes/s/$turnId/-lib/picks";
-import type { AttemptFault } from "#/search/attempt-fault";
-import type { Condition } from "#/search/condition";
-import { conditionLabel } from "#/search/condition-label";
-import { emptyFacets } from "#/search/result";
 import { compiledClaim, person } from "./conditions";
 import { visibleText } from "./render";
 import { routed } from "./routed";

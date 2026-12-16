@@ -1,11 +1,11 @@
-import { TOUCH_INTENTS } from "#/ingestion/touch";
-import type { FollowFilter, IntentFilter } from "#/lib/candidates";
+import type { FollowFilter, IntentFilter } from "#/kernel/candidates";
 import {
 	INTENT_UNKNOWN,
 	NO_FOLLOW_UP,
 	STATUS_FIELD,
-} from "#/lib/person-status";
-import { MEMBER_STAGES, type MemberStage } from "#/lib/sourcing-list";
+} from "#/kernel/person-status";
+import { MEMBER_STAGES, type MemberStage } from "#/kernel/sourcing-list";
+import { TOUCH_INTENTS } from "#/kernel/touch";
 import { type FilterOption, FilterSelect } from "./ui/filter-button";
 import { useViewerPermissions } from "./viewer-permissions";
 

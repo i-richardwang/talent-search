@@ -1,5 +1,5 @@
 import { notFound } from "@tanstack/react-router";
-import type { DeploymentConfig, ModuleId } from "#/lib/modules";
+import type { DeploymentConfig, ModuleId } from "#/kernel/modules";
 
 declare module "@tanstack/react-router" {
 	interface StaticDataRouteOption {

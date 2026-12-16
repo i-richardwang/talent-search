@@ -1,21 +1,21 @@
 import { useNavigate } from "@tanstack/react-router";
 import { UploadIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import type { Decision } from "#/capabilities/ingestion/decision";
 import { ResumeUpload } from "#/components/resume-upload";
 import { Button } from "#/components/ui/button";
 import { Tabs } from "#/components/ui/tabs";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import type { Decision } from "#/ingestion/decision";
-import type { Touch } from "#/ingestion/touch";
-import type { TouchTakeover } from "#/lib/candidates";
-import type { ProfileRange } from "#/lib/visibility";
+import type { TouchTakeover } from "#/kernel/candidates";
+import type { Touch } from "#/kernel/touch";
+import type { ProfileRange } from "#/kernel/visibility";
 import { AdminPage } from "#/routes/-components/admin-page";
 import {
 	type CandidateSearch,
 	candidateSearch,
 } from "#/routes/-lib/candidate-search";
-import type { loadCandidateBoard } from "#/server/talent-functions";
+import type { loadCandidateBoard } from "#/surfaces/rpc/talent-functions";
 import { CandidateImports } from "./candidate-imports";
 import { CandidateMembers } from "./candidate-members";
 import { ResumeDrop } from "./resume-drop";

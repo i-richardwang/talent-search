@@ -1,6 +1,10 @@
-import type { EmptyReason, Unmet } from "#/search/empty";
-import { labelsInSentence, type QueryCondition, withOff } from "#/search/query";
-import type { SearchMode } from "#/server/turn";
+import type { EmptyReason, Unmet } from "#/capabilities/search/empty";
+import {
+	labelsInSentence,
+	type QueryCondition,
+	withOff,
+} from "#/capabilities/search/query";
+import type { SearchMode } from "#/capabilities/search/turn-store";
 import { CLEARED_FILTERS, type View } from "./view-params";
 
 export const NARROW = "补充职级、部门等条件可以找得更准。";

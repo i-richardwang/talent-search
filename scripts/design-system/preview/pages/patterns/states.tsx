@@ -1,4 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import {
+	FAULT_COPY,
+	FAULT_EXIT_LABEL,
+	faultExits,
+} from "#/capabilities/search/attempt-fault";
+import { KEYWORD_LABEL } from "#/capabilities/search/keywords";
+import type { SearchMode } from "#/capabilities/search/turn-store";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import {
@@ -27,14 +35,6 @@ import {
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
 import { type ListWait, listWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
-import type { AttemptFault } from "#/search/attempt-fault";
-import {
-	FAULT_COPY,
-	FAULT_EXIT_LABEL,
-	faultExits,
-} from "#/search/attempt-fault";
-import { KEYWORD_LABEL } from "#/search/keywords";
-import type { SearchMode } from "#/server/turn";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";

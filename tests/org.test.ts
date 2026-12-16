@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { orgPathOf, orgsOf, orgTree, within } from "#/lib/org";
+import { orgPathOf, orgsOf, orgTree, within } from "#/kernel/org";
 
 test("规范写法：每一级去掉空白，空的级不算", () => {
 	assert.equal(orgPathOf(" 甲 > 乙 >> 丙 "), "甲>乙>丙");

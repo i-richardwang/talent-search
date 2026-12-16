@@ -6,12 +6,12 @@ import {
 	ThumbsUpIcon,
 } from "lucide-react";
 import { type ReactNode, useRef } from "react";
+import type { QueryInput } from "#/capabilities/search/spec";
+import type { SearchMode } from "#/capabilities/search/turn-store";
 import { KeywordBar } from "#/components/keyword-bar";
 import { QueryBar, type QueryBarHandle } from "#/components/query-bar";
 import { Alert } from "#/components/ui/alert";
 import { GroupBlock, GroupBlockItem } from "#/components/ui/group-block";
-import type { QueryInput } from "#/search/spec";
-import type { SearchMode } from "#/server/turn";
 
 /** 首页起步示例：须确保可命中人才库且不包含不支持的条件（如地点、年龄）。 */
 const EXAMPLES: { text: string; teaches: string; icon: LucideIcon }[] = [

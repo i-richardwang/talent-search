@@ -1,14 +1,15 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { defineQuery } from "#/capabilities/registry";
+import { stepTitle } from "#/capabilities/search/trace";
+import { createTurn } from "#/capabilities/search/turn-store";
 import {
 	readSearchTurn,
 	TURN_PEOPLE_MAX,
 	turnIdSchema,
 } from "#/capabilities/search/turns";
 import { profileConfigured } from "#/platform/ai/router";
-import { stepTitle } from "#/search/trace";
-import { createTurn, processTurn } from "#/server/turn";
+import { processTurn } from "./runner";
 
 const ASK_PEOPLE_DEFAULT = 15;
 const NAME_MIN = 2;

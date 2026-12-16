@@ -4,7 +4,7 @@ import { Autocomplete } from "@base-ui/react/autocomplete";
 import { type ComponentProps, type ReactNode, useRef } from "react";
 import { defaultPortalContainer } from "#/components/ui/floating";
 import { type InputVariant, inputVariants } from "#/components/ui/input";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 interface AutoCompleteOption {
 	label: ReactNode;

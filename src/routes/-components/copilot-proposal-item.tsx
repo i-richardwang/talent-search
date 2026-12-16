@@ -7,20 +7,20 @@ import { TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Tag, type TagColor } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import { type Touch, touchSchema } from "#/ingestion/touch";
-import { STATUS_FIELD } from "#/lib/person-status";
+import { STATUS_FIELD } from "#/kernel/person-status";
 import {
 	MEMBER_NOTE_MAX,
 	MEMBER_STAGES,
 	type MemberStage,
-} from "#/lib/sourcing-list";
+} from "#/kernel/sourcing-list";
+import { type Touch, touchSchema } from "#/kernel/touch";
 import {
 	COMMAND_LABEL,
 	type CommitReceipt,
 	type CopilotAmbiguous,
 	type OperationPreviewItem,
 	type WorkspaceOp,
-} from "#/lib/workspace-ops";
+} from "#/kernel/workspace-ops";
 
 export type ProposalEntry = {
 	key: string;

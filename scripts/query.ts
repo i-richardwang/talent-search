@@ -1,11 +1,11 @@
 import "@tanstack/react-start/server-only";
-import { pool } from "#/db";
-import { dots, period } from "#/lib/format";
-import { routeLabel } from "#/search/evidence";
-import type { Claim } from "#/search/query";
-import { parseQuery } from "#/search/query-syntax";
-import { placeOf } from "#/search/result";
-import { search } from "#/search/search";
+import { routeLabel } from "#/capabilities/search/evidence";
+import type { Claim } from "#/capabilities/search/query";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import { placeOf } from "#/capabilities/search/result";
+import { search } from "#/capabilities/search/search";
+import { dots, period } from "#/kernel/format";
+import { pool } from "#/platform/db";
 
 function claimText(c: Claim) {
 	return [

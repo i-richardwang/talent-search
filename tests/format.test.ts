@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { dots, duration, elapsed, period, years } from "#/lib/format";
+import { dots, duration, elapsed, period, years } from "#/kernel/format";
 import { lasting } from "#/routes/s/$turnId/-lib/elapsed";
 
 describe("时长", () => {

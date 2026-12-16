@@ -1,7 +1,7 @@
+import { placeOf } from "#/capabilities/search/result";
 import { EVIDENCE_FILL } from "#/components/evidence-dot";
-import { duration, period } from "#/lib/format";
-import { cn } from "#/lib/utils";
-import { placeOf } from "#/search/result";
+import { duration, period } from "#/kernel/format";
+import { cn } from "#/kernel/utils";
 
 interface CareerSpan {
 	id: number;

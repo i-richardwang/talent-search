@@ -1,5 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { queryOfSpec, type SearchSpec } from "#/capabilities/search/spec";
 import type { QueryBarHandle } from "#/components/query-bar";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { ConversationDrawer } from "#/routes/s/$turnId/-components/conversation-drawer";
@@ -15,7 +16,6 @@ import { useIsWide } from "#/routes/s/$turnId/-lib/media";
 import { listWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
 import { type View, validateView } from "#/routes/s/$turnId/-lib/view-params";
-import { queryOfSpec, type SearchSpec } from "#/search/spec";
 import { Routed, useOpenPersonId } from "../../routed";
 import { SPEC } from "../../samples/conditions";
 import { INCOMPLETE_OUTCOME, OUTCOME } from "../../samples/people";

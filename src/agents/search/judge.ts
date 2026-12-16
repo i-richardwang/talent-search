@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
+import type { Judge } from "#/capabilities/search/reading";
 import { Rejected, runStructured } from "#/platform/ai/runtime";
-import type { Judge } from "#/server/reading";
 import { readGate, SEGMENT_ATTEMPTS } from "./read-gate";
 
 const READING = `你是人才搜索系统的经历审核员。输入包含单条筛选条件的 label 与 criterion，以及一批待审核的经历片段（segments，每段含编号 n、公司或部门、序列、岗位、已抽取技能及投入深度“主导/做过/提到”、简历原文）。

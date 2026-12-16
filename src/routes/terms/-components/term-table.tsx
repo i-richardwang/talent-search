@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ListRestartIcon, SearchXIcon, TagsIcon } from "lucide-react";
+import type { TermEntry } from "#/capabilities/corpus/terms";
 import { StatusBadge } from "#/components/status-badge";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
@@ -14,10 +15,9 @@ import {
 } from "#/components/ui/table";
 import { Tabs } from "#/components/ui/tabs";
 import { TextLink } from "#/components/ui/text-link";
-import { integer } from "#/lib/format";
-import type { TablePage } from "#/lib/paging";
-import type { Rejudge } from "#/lib/task";
-import type { TermEntry } from "#/server/terms";
+import { integer } from "#/kernel/format";
+import type { TablePage } from "#/kernel/paging";
+import type { Rejudge } from "#/kernel/task";
 import {
 	ListSurface,
 	listSearch,

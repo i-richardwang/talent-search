@@ -4,7 +4,7 @@ import { OwnerMenu } from "#/components/person-owner";
 import { PersonTouches } from "#/components/person-touches";
 import { TouchFields } from "#/components/touch-fields";
 import { Block } from "#/components/ui/block";
-import { type Touch, touchSchema } from "#/ingestion/touch";
+import { type Touch, touchSchema } from "#/kernel/touch";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid } from "../../kit/stage";
 import { Routed } from "../../routed";

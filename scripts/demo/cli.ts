@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { Client } from "pg";
-import { editionLabel, resolveDeployment } from "#/lib/modules";
+import { editionLabel, resolveDeployment } from "#/kernel/modules";
 import { demoProcessEnv, demoTarget, loadDemoProfile } from "./env";
 import { accounts, DEMO_PASSWORD } from "./scenarios";
 
@@ -214,7 +214,7 @@ export async function serveDemo(origin: URL) {
 
 export async function runDemo(command: Command) {
 	await prepareDatabase();
-	const { pool } = await import("#/db");
+	const { pool } = await import("#/platform/db");
 	try {
 		const { seedDemo } = await import("./seed");
 		const summary = await seedDemo({

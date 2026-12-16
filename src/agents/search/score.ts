@@ -1,8 +1,8 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
+import type { SegmentBatch } from "#/capabilities/search/segment-batches";
+import { MAX_MATCH_SCORE } from "#/capabilities/search/weights";
 import { Rejected, runStructured } from "#/platform/ai/runtime";
-import { MAX_MATCH_SCORE } from "#/search/weights";
-import type { SegmentBatch } from "#/server/segment-batches";
 import { readGate, SEGMENT_ATTEMPTS } from "./read-gate";
 
 const SCORING = `每段经历均已按 criterion 确认为符合。请为每段给出 1–100 的整数匹配分，衡量本人实际承担的工作与该要求的贴合程度。

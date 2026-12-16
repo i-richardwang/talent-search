@@ -10,7 +10,7 @@ import {
 	renderDropdownMenuItems,
 } from "#/components/ui/dropdown-menu";
 import { Icon } from "#/components/ui/icon";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 export function FilterButton({
 	active = false,

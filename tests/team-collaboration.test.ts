@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { roleLine } from "#/lib/person-status";
-import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
+import { roleLine } from "#/kernel/person-status";
+import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
 after(stop);
 
-const { pool } = await import("#/db");
-const { withReadSnapshot } = await import("#/db/snapshot");
-const { personDetail, peoplePage } = await import("#/server/data");
-const { search } = await import("#/search/search");
+const { pool } = await import("#/platform/db");
+const { withReadSnapshot } = await import("#/platform/db/snapshot");
+const { personDetail, peoplePage } = await import("#/capabilities/people/data");
+const { search } = await import("#/capabilities/search/search");
 const { changePersonOwner, ownerCandidatesFor, assigneesFor } = await import(
-	"#/server/person-owners"
+	"#/capabilities/pool/person-owners"
 );
-const { addTouch } = await import("#/server/person-touches");
-const { followUps } = await import("#/server/follow-ups");
+const { addTouch } = await import("#/capabilities/pool/person-touches");
+const { followUps } = await import("#/capabilities/pool/follow-ups");
 const {
 	changeList,
 	homeLists,
@@ -23,8 +23,10 @@ const {
 	listBoard,
 	listLists,
 	personLists,
-} = await import("#/server/sourcing-lists");
-const { candidateBoard, candidateTodos } = await import("#/server/candidates");
+} = await import("#/capabilities/sourcing/lists");
+const { candidateBoard, candidateTodos } = await import(
+	"#/capabilities/pool/candidates"
+);
 
 const TECH_ORG = `${ORG}>研发部`;
 const SALES_ORG = `${ORG}>销售部`;

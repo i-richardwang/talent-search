@@ -3,8 +3,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import {
+	experienceDates,
+	periods,
+	type Resume,
+} from "#/capabilities/ingestion/resume";
 import { OrgPicker } from "#/components/org-picker";
-import { experienceDates, periods, type Resume } from "#/ingestion/resume";
 
 const ROOT = resolve(import.meta.dirname, "..");
 

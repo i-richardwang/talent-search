@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { PersonOwnerSummary } from "#/capabilities/search/result";
 import { PersonLists } from "#/components/person-lists";
 import { OwnerMenu } from "#/components/person-owner";
 import { TouchForm } from "#/components/person-touches";
@@ -9,17 +10,16 @@ import {
 	permissionsFor,
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
-import { abilitiesOf } from "#/lib/auth";
-import { ALL_MODULES } from "#/lib/modules";
-import { pageAt, tablePage } from "#/lib/paging";
-import { MEMBER_STAGES } from "#/lib/sourcing-list";
+import { abilitiesOf } from "#/kernel/auth";
+import { ALL_MODULES } from "#/kernel/modules";
+import { pageAt, tablePage } from "#/kernel/paging";
+import { MEMBER_STAGES } from "#/kernel/sourcing-list";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
 import {
 	type CandidateActions,
 	CandidateBoard,
 } from "#/routes/candidates/-components/candidate-board";
 import { ListWorkspace } from "#/routes/lists/$listId/-components/list-workspace";
-import type { PersonOwnerSummary } from "#/search/result";
 import { Routed } from "../scripts/design-system/preview/routed";
 import { visibleText } from "./render";
 

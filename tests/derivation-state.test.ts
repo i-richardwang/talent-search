@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
-import type { DeriveRefresh } from "#/corpus/derive";
+import type { DeriveRefresh } from "#/capabilities/corpus/derive";
 import { answerChat, answerCorpusStep, seed, setup } from "./fixture";
 
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
-const { db, pool } = await import("#/db");
-const { derive, progress } = await import("#/corpus/derive");
+const { db, pool } = await import("#/platform/db");
+const { derive, progress } = await import("#/capabilities/corpus/derive");
 const { solveCorpusQueue } = await import("#/agents/corpus/solver");
-const { SYSTEM: EXTRACT_SYSTEM } = await import("#/corpus/extract");
-const { search } = await import("#/search/search");
-const { personDetail } = await import("#/server/data");
+const { SYSTEM: EXTRACT_SYSTEM } = await import(
+	"#/capabilities/corpus/extract"
+);
+const { search } = await import("#/capabilities/search/search");
+const { personDetail } = await import("#/capabilities/people/data");
 
 beforeEach(async () => {
 	await db.execute(
@@ -20,7 +22,7 @@ beforeEach(async () => {
 });
 
 async function runDerive(budgetMs = 10_000, refresh?: DeriveRefresh) {
-	const { acquireCorpusSession } = await import("#/corpus/session");
+	const { acquireCorpusSession } = await import("#/platform/db/corpus-session");
 	const session = await acquireCorpusSession(true, "derive");
 	assert.ok(session);
 	try {

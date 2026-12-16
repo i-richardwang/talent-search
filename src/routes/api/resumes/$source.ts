@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { moduleEnabled } from "#/lib/deployment.server";
-import { requireViewer } from "#/server/access";
-import { resumeResponse } from "#/server/resume-files";
+import { resumeResponse } from "#/capabilities/pool/resume-files";
+import { requireViewer } from "#/platform/auth/access";
+import { moduleEnabled } from "#/platform/runtime/deployment";
 export const Route = createFileRoute("/api/resumes/$source")({
 	server: {
 		handlers: {

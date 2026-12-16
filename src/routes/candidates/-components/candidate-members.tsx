@@ -41,7 +41,7 @@ import {
 	usePublishSelection,
 	usePublishWorkspaceContext,
 } from "#/components/workspace-context";
-import { roleLine, STATUS_FIELD } from "#/lib/person-status";
+import { roleLine, STATUS_FIELD } from "#/kernel/person-status";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Extraction } from "#/corpus/extract";
-import { phrasesOf, type RouteSource } from "#/corpus/route-texts";
+import type { Extraction } from "#/capabilities/corpus/extract";
+import { phrasesOf, type RouteSource } from "#/capabilities/corpus/route-texts";
 
 const of = (row: Partial<RouteSource>, extraction: Extraction | null = null) =>
 	Object.fromEntries(

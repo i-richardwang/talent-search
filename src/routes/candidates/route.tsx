@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { submitResume } from "#/components/resume-upload";
 import { toast } from "#/components/ui/toast";
-import { localDate } from "#/lib/format";
+import { localDate } from "#/kernel/format";
 import {
 	draftTouch,
 	loadAssignees,
@@ -14,7 +14,7 @@ import {
 	recordTouch,
 	setPersonOwner,
 	submitDecision,
-} from "#/server/talent-functions";
+} from "#/surfaces/rpc/talent-functions";
 import { useListPending } from "../-components/admin-page";
 import {
 	candidateSearch,

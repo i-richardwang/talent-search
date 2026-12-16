@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import type { QueryInput } from "#/search/spec";
-import { commitTurn } from "#/server/functions";
+import type { QueryInput } from "#/capabilities/search/spec";
+import { commitTurn } from "#/surfaces/rpc/search-functions";
 import { useRecents } from "./recents";
 
 export const COMMIT_FAILED = "没能提交这次搜索，请重试。";

@@ -1,8 +1,8 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { PERSON_ROLE, roleMatches } from "#/db/person-role";
-import { type PersonRole, roleLine } from "#/lib/person-status";
-import { escapeLike } from "#/lib/sql";
+import { type PersonRole, roleLine } from "#/kernel/person-status";
+import { escapeLike } from "#/kernel/sql";
+import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
 
 export type CardRow = PersonRole & {
 	personId: string;

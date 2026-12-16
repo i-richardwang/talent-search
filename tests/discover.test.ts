@@ -5,9 +5,11 @@ import { seed, seedCompanies, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { db } = await import("#/db");
-const { experience } = await import("#/db/schema");
-const { companyFacts, discover } = await import("#/server/discover");
+const { db } = await import("#/platform/db");
+const { experience } = await import("#/platform/db/schema");
+const { companyFacts, discover } = await import(
+	"#/capabilities/search/discover"
+);
 
 test("行业树、目录取值和提示词人数完整一致，超过一百项也不丢失", async () => {
 	const names = Array.from(

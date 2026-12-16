@@ -55,7 +55,7 @@ import {
 	visibleEmployment,
 	visibleProfile,
 	visibleSegment,
-} from "#/db/schema";
+} from "#/platform/db/schema";
 import { catalogOf, tempSchema } from "./schema-name";
 
 /** PostgreSQL 标识符上限为 63 字节，超长会被静默截断，导致 db:push 每次误判变更并重建对象。 */
@@ -234,7 +234,7 @@ export async function isolatedDatabase(base: string) {
 				`create view ${schema}."${name}" as ${dialect.sqlToQuery(query).sql}`,
 			);
 		}
-		// 与 db:push 保持一致，先建空条件 RLS 策略，实际策略表达式由 db/snapshot.ts 首次读取时补齐
+		// 与 db:push 保持一致，先建空条件 RLS 策略，实际策略表达式由 src/platform/db/snapshot.ts 首次读取时补齐
 		for (const t of SCOPED_TABLES) {
 			const { name, policies } = getTableConfig(t);
 			await connection.query(
@@ -291,13 +291,13 @@ export async function withEvaluation<T>(
 	process.env.DATABASE_URL = isolated.url;
 	process.env.TALENT_CATALOG_SCHEMA = isolated.catalog;
 	process.env.TALENT_SOURCE = "csv-dir";
-	process.env.TALENT_CSV_DIR = "src/corpus/sources/sample";
+	process.env.TALENT_CSV_DIR = "src/capabilities/corpus/sources/sample";
 	process.env.DERIVE_MODE = "model";
 	try {
 		return await work(await import("./corpus"));
 	} finally {
 		try {
-			await (await import("#/db")).pool.end();
+			await (await import("#/platform/db")).pool.end();
 		} finally {
 			await isolated.close();
 		}

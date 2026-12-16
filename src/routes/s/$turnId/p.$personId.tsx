@@ -3,8 +3,8 @@ import {
 	notFound,
 	useLoaderData,
 } from "@tanstack/react-router";
-import { localDate } from "#/lib/format";
-import { fetchPerson } from "#/server/functions";
+import { localDate } from "#/kernel/format";
+import { fetchPerson } from "#/surfaces/rpc/search-functions";
 import { useLocalDay } from "../../-lib/local-day";
 import {
 	Person,

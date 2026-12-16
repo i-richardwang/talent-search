@@ -1,10 +1,10 @@
 import "@tanstack/react-start/server-only";
-import { TOUCH_INTENTS } from "#/ingestion/touch";
 import {
 	ownerActions,
 	protectedOwnerWarning,
 	takeoverNeedsConfirm,
-} from "#/lib/candidates";
+} from "#/kernel/candidates";
+import { TOUCH_INTENTS } from "#/kernel/touch";
 import {
 	AMBIGUOUS_DRAFT,
 	COMMAND_LABEL,
@@ -15,13 +15,13 @@ import {
 	recordTouchOp,
 	reviseTouchOp,
 	setOwnerOp,
-} from "#/lib/workspace-ops";
-import { removeSource } from "#/server/candidates";
-import { wakeIngestionJob } from "#/server/jobs";
-import { changePersonOwner } from "#/server/person-owners";
-import { addTouch, changeTouch } from "#/server/person-touches";
+} from "#/kernel/workspace-ops";
+import { wakeIngestionJob } from "#/platform/jobs/queue";
 import { defineCommand } from "../registry";
 import { blocked, change, personLabel } from "../verdict";
+import { removeSource } from "./candidates";
+import { changePersonOwner } from "./person-owners";
+import { addTouch, changeTouch } from "./person-touches";
 
 export const recordTouch = defineCommand({
 	kind: "record_touch",

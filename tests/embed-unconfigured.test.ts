@@ -6,11 +6,11 @@ const teardown = await setup();
 after(teardown);
 delete process.env.EMBED_BASE_URL;
 
-const { derive } = await import("#/corpus/derive");
+const { derive } = await import("#/capabilities/corpus/derive");
 const { solveCorpusQueue } = await import("#/agents/corpus/solver");
-const { review } = await import("#/corpus/review");
-const { guideIdentity } = await import("#/corpus/review-guide");
-const { pool } = await import("#/db");
+const { review } = await import("#/capabilities/corpus/review");
+const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
+const { pool } = await import("#/platform/db");
 
 test("解析不需要嵌入端点", async () => {
 	await seed([

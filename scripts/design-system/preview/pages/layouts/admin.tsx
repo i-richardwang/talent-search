@@ -5,9 +5,9 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { PersonRecord } from "#/components/person-drawer";
-import { ACCESS_ACTIONS, type AuditAction } from "#/lib/audit";
-import { pageAt, type TablePage, tablePage } from "#/lib/paging";
-import { type PersonRole, roleLine } from "#/lib/person-status";
+import { ACCESS_ACTIONS, type AuditAction } from "#/kernel/audit";
+import { pageAt, type TablePage, tablePage } from "#/kernel/paging";
+import { type PersonRole, roleLine } from "#/kernel/person-status";
 import { AdminPage } from "#/routes/-components/admin-page";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { AccountsPage } from "#/routes/accounts/-components/accounts-page";

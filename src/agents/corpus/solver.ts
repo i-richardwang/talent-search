@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { type JSONSchema7, jsonSchema, type ToolSet, tool } from "ai";
 import { z } from "zod";
-import type { Report } from "#/corpus/report";
+import type { Report } from "#/capabilities/corpus/report";
 import {
 	CORPUS_TOOLS,
 	type CorpusQueueKind,
@@ -14,7 +14,7 @@ import {
 	reviewReceipt,
 	submitDeriveBatch,
 	submitReviewItem,
-} from "#/corpus/work-queue";
+} from "#/capabilities/corpus/work-queue";
 import { profileModel } from "#/platform/ai/router";
 import { runAgent } from "#/platform/ai/runtime";
 

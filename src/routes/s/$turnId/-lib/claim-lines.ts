@@ -1,6 +1,10 @@
-import { bestEvidencePerClaim } from "#/search/evidence";
-import type { Claim } from "#/search/query";
-import type { ClaimBasis, Evidence, RankedResult } from "#/search/result";
+import { bestEvidencePerClaim } from "#/capabilities/search/evidence";
+import type { Claim } from "#/capabilities/search/query";
+import type {
+	ClaimBasis,
+	Evidence,
+	RankedResult,
+} from "#/capabilities/search/result";
 
 export type ClaimLine = {
 	claim: Claim;

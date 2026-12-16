@@ -5,9 +5,13 @@ import type {
 	ListMutation,
 	ListVisibility,
 	MemberStage,
-} from "#/lib/sourcing-list";
-import { loadMyOrganizations } from "#/server/functions";
-import { loadChoices, loadLists, saveList } from "#/server/list-functions";
+} from "#/kernel/sourcing-list";
+import {
+	loadChoices,
+	loadLists,
+	saveList,
+} from "#/surfaces/rpc/list-functions";
+import { loadMyOrganizations } from "#/surfaces/rpc/search-functions";
 import { OrgPicker, useOrganizationDirectory } from "./org-picker";
 import { ActionIcon } from "./ui/action-icon";
 import { Button, type ButtonProps } from "./ui/button";

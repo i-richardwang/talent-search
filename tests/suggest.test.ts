@@ -5,12 +5,12 @@ import { seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { suggest } = await import("#/search/search");
+const { suggest } = await import("#/capabilities/search/search");
 
 describe("关键词候选", () => {
 	before(async () => {
-		const { db } = await import("#/db");
-		const { term } = await import("#/db/schema");
+		const { db } = await import("#/platform/db");
+		const { term } = await import("#/platform/db/schema");
 		await seed([
 			{
 				personId: "S001",

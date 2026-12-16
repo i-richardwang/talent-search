@@ -1,4 +1,4 @@
-import type { DeploymentConfig } from "#/lib/modules";
+import type { DeploymentConfig } from "#/kernel/modules";
 
 const PRODUCT_NAME = "人才搜索";
 

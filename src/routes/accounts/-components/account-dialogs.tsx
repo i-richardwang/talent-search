@@ -19,8 +19,8 @@ import {
 	type PoolAccess,
 	poolAccessOf,
 	usernameOf,
-} from "#/lib/auth";
-import type { OrgNode } from "#/lib/org";
+} from "#/kernel/auth";
+import type { OrgNode } from "#/kernel/org";
 
 type IssuedPassword = {
 	kind: "created" | "reset";

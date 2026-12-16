@@ -1,5 +1,5 @@
-import { roleLine } from "#/lib/person-status";
-import type { PreviewDiffEntry } from "#/lib/workspace-ops";
+import { roleLine } from "#/kernel/person-status";
+import type { PreviewDiffEntry } from "#/kernel/workspace-ops";
 import type { PersonFact } from "./facts";
 import type { Verdict } from "./registry";
 

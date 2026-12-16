@@ -2,10 +2,9 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Client } from "pg";
-import { deriveMode, deriveToken } from "#/corpus/derive-standard";
-import { catalogSchema } from "#/db/catalog-schema";
-import { staleModuleViews, staleModuleViewsMessage } from "#/db/module-views";
-import { canWriteWorkspace, deploymentAbilitiesOf } from "#/lib/auth";
+import { deriveMode, deriveToken } from "#/capabilities/corpus/derive-standard";
+import { reviewJudge, reviewToken } from "#/capabilities/corpus/review-judge";
+import { canWriteWorkspace, deploymentAbilitiesOf } from "#/kernel/auth";
 import {
 	type DeploymentConfig,
 	deploymentSummary,
@@ -13,16 +12,20 @@ import {
 	type ModuleSet,
 	moduleName,
 	resolveDeployment,
-} from "#/lib/modules";
+} from "#/kernel/modules";
 import { embedConfigured } from "#/platform/ai/embed";
 import {
 	borrowedTier,
 	profileConfigured,
 	profileModel,
 } from "#/platform/ai/router";
-import { authOrigin, authSecret } from "#/server/auth-settings";
-import { reviewJudge, reviewToken } from "#/server/review-judge";
-import { filesDir } from "#/storage/files";
+import { authOrigin, authSecret } from "#/platform/auth/auth-settings";
+import { catalogSchema } from "#/platform/db/catalog-schema";
+import {
+	staleModuleViews,
+	staleModuleViewsMessage,
+} from "#/platform/db/module-views";
+import { filesDir } from "#/platform/storage/files";
 
 type Env = NodeJS.ProcessEnv;
 

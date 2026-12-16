@@ -1,5 +1,5 @@
 import { Progress as BaseProgress } from "@base-ui/react/progress";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 export function Progress({
 	value,

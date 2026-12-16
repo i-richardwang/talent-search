@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
+import { optionalTouchSchema, touchSchema } from "#/kernel/touch";
 
 test("联系记录需要内容、有效意向和有序的跟进日期", () => {
 	assert.equal(touchSchema.safeParse({ intent: "开放可聊" }).success, true);

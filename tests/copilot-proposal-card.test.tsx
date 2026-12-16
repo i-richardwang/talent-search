@@ -7,7 +7,7 @@ import type {
 	CopilotProposal,
 	OperationPreviewItem,
 	WorkspaceOp,
-} from "#/lib/workspace-ops";
+} from "#/kernel/workspace-ops";
 
 const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");

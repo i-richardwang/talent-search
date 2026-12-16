@@ -1,14 +1,14 @@
 import "@tanstack/react-start/server-only";
 import { tool, type UserContent } from "ai";
 import { z } from "zod";
-import type { openResumePdf } from "#/ingestion/pdf";
+import type { openResumePdf } from "#/capabilities/ingestion/pdf";
 import {
 	educationSegmentsOf,
 	periods,
 	type Resume,
 	resumeSchema,
 	sanitized,
-} from "#/ingestion/resume";
+} from "#/capabilities/ingestion/resume";
 import { runAgent } from "#/platform/ai/runtime";
 
 /**

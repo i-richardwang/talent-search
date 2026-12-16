@@ -1,12 +1,12 @@
 import { useBlocker } from "@tanstack/react-router";
 import { useState } from "react";
+import type { PasswordRefusal } from "#/capabilities/admin/accounts";
 import { Button } from "#/components/ui/button";
 import { Form } from "#/components/ui/form";
 import { Input } from "#/components/ui/input";
 import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
 import { toast } from "#/components/ui/toast";
-import { PASSWORD_MAX, PASSWORD_MIN } from "#/lib/auth";
-import type { PasswordRefusal } from "#/server/accounts";
+import { PASSWORD_MAX, PASSWORD_MIN } from "#/kernel/auth";
 
 const REFUSED: Record<PasswordRefusal, string> = {
 	wrong: "当前密码不正确",

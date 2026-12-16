@@ -1,12 +1,15 @@
 import { solveCorpusQueue } from "#/agents/corpus/solver";
-import type { SeqPair } from "#/corpus/align";
-import { inputKeySql, prepareDeriveRequests } from "#/corpus/derive-requests";
-import { deriveStandard } from "#/corpus/derive-standard";
-import { type DeriveInput, extractionOf } from "#/corpus/extract";
-import { collect, judged, type Question } from "#/corpus/judgment";
-import type { Report } from "#/corpus/report";
-import { guideIdentity } from "#/corpus/review-guide";
-import { pool } from "#/db";
+import type { SeqPair } from "#/capabilities/corpus/align";
+import {
+	inputKeySql,
+	prepareDeriveRequests,
+} from "#/capabilities/corpus/derive-requests";
+import { deriveStandard } from "#/capabilities/corpus/derive-standard";
+import { type DeriveInput, extractionOf } from "#/capabilities/corpus/extract";
+import { collect, judged, type Question } from "#/capabilities/corpus/judgment";
+import type { Report } from "#/capabilities/corpus/report";
+import { guideIdentity } from "#/capabilities/corpus/review-guide";
+import { pool } from "#/platform/db";
 import { ownerOf } from "./schema-name";
 
 async function requireIsolatedCorpus() {

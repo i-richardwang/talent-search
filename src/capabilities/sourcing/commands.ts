@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { orgName, orgPathOf } from "#/lib/org";
+import { orgName, orgPathOf } from "#/kernel/org";
 import {
 	DEFAULT_STAGE,
 	LIST_STATUS_LABEL,
@@ -7,7 +7,7 @@ import {
 	MEMBER_STAGES,
 	memberChangeRefusal,
 	validateListRange,
-} from "#/lib/sourcing-list";
+} from "#/kernel/sourcing-list";
 import {
 	AMBIGUOUS_DRAFT,
 	COMMAND_LABEL,
@@ -20,12 +20,12 @@ import {
 	listUpsertMemberOp,
 	uiCreateListOp,
 	uiListUpdateOp,
-} from "#/lib/workspace-ops";
-import type { Actor } from "#/server/access";
-import { changeList } from "#/server/sourcing-lists";
+} from "#/kernel/workspace-ops";
+import type { Actor } from "#/platform/auth/access";
 import { type Facts, type ListFact, memberKey } from "../facts";
 import { defineCommand } from "../registry";
 import { blocked, change, personLabel } from "../verdict";
+import { changeList } from "./lists";
 
 type ListChanged = Awaited<ReturnType<typeof changeList>>;
 

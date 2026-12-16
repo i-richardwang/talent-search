@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { RESULT_MAX, RESULT_PAGE } from "#/capabilities/search/weights";
 import {
 	canLoadMore,
 	morePage,
@@ -9,7 +10,6 @@ import {
 	validateView,
 	viewChanged,
 } from "#/routes/s/$turnId/-lib/view-params";
-import { RESULT_MAX, RESULT_PAGE } from "#/search/weights";
 
 describe("最短时长只收正整数", () => {
 	test("负数不能把筛选变成恒真", () => {

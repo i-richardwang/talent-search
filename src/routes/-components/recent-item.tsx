@@ -5,6 +5,7 @@ import {
 	TrashIcon,
 	TriangleAlertIcon,
 } from "lucide-react";
+import type { RecentSearch } from "#/capabilities/search/turn-store";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
 import { ContextMenu } from "#/components/ui/context-menu";
@@ -22,8 +23,7 @@ import { Icon } from "#/components/ui/icon";
 import { confirmModal } from "#/components/ui/modal";
 import { NavItem } from "#/components/ui/nav-item";
 import { toast } from "#/components/ui/toast";
-import { deleteRecent } from "#/server/functions";
-import type { RecentSearch } from "#/server/turn";
+import { deleteRecent } from "#/surfaces/rpc/search-functions";
 import { recentLabel } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
 import { SEARCH_MODE_ICON } from "./mode-select";

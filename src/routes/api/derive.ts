@@ -1,6 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { readDeriveInputs, receiveDeriveResults } from "#/server/derive-api";
-import { scheduleAfterResults } from "#/server/jobs";
+import { scheduleAfterResults } from "#/platform/jobs/queue";
+import {
+	readDeriveInputs,
+	receiveDeriveResults,
+} from "#/surfaces/http/derive-http";
 
 export const Route = createFileRoute("/api/derive")({
 	server: {

@@ -2,8 +2,8 @@ import { DatePicker } from "#/components/ui/date-picker";
 import { Form } from "#/components/ui/form";
 import { TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
-import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
-import { INTENT_UNKNOWN, STATUS_FIELD } from "#/lib/person-status";
+import { INTENT_UNKNOWN, STATUS_FIELD } from "#/kernel/person-status";
+import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
 
 export const emptyTouch: Touch = {
 	touched: null,

@@ -4,7 +4,7 @@ import {
 	redirect,
 	useLocation,
 } from "@tanstack/react-router";
-import { auditList } from "#/server/functions";
+import { auditList } from "#/surfaces/rpc/admin-functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
 import { titled } from "../-lib/page-title";
 import { AuditTable } from "./-components/audit-table";

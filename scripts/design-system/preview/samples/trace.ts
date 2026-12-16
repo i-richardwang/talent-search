@@ -1,5 +1,5 @@
-import type { Condition } from "#/search/condition";
-import type { Probe, TraceStep } from "#/search/trace";
+import type { Condition } from "#/capabilities/search/condition";
+import type { Probe, TraceStep } from "#/capabilities/search/trace";
 import { asQuery, ROUND1_CONDITIONS, ROUND2_CONDITIONS } from "./conditions";
 
 const SEARCHED = [186, 412, 97, 1240];

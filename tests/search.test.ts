@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { compileConditions } from "#/capabilities/search/compile";
+import type { SearchFilters } from "#/capabilities/search/params";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import type { SearchSpec } from "#/capabilities/search/spec";
+import { NOT_A_VALUE, VOCAB_KEYS } from "#/kernel/dimensions";
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
 import { evidenceField, tenureOf } from "#/routes/s/$turnId/-lib/evidence";
-import { compileConditions } from "#/search/compile";
-import { NOT_A_VALUE, VOCAB_KEYS } from "#/search/dimensions";
-import type { SearchFilters } from "#/search/params";
-import { parseQuery } from "#/search/query-syntax";
-import type { SearchSpec } from "#/search/spec";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
 
 // 必须在 setup() 设置临时库环境变量后再动态导入数据库模块。
-const { search: find, vocabulary } = await import("#/search/search");
+const { search: find, vocabulary } = await import(
+	"#/capabilities/search/search"
+);
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec, filters?: SearchFilters, limit?: number) =>
 	find(spec, SEARCH, filters, limit);
-const { overflowContributors } = await import("#/search/execute");
+const { overflowContributors } = await import("#/capabilities/search/execute");
 const run = async (query: string, filters = {}, limit?: number) => {
 	const outcome = await search(
 		{ conditions: parseQuery(query) },
@@ -28,7 +30,7 @@ const run = async (query: string, filters = {}, limit?: number) => {
 		throw new Error("要求查询得有经历主张，只有人的条件排不出名次");
 	return outcome;
 };
-const { RESULT_PAGE } = await import("#/search/weights");
+const { RESULT_PAGE } = await import("#/capabilities/search/weights");
 const idsOf = (query: string) =>
 	compileConditions(parseQuery(query)).conditions.map((c) => c.id);
 
@@ -1155,7 +1157,7 @@ describe("待业只属于时间线", () => {
 			),
 		});
 		assert.equal(gate.total, 0);
-		const { lookupNames } = await import("#/search/search");
+		const { lookupNames } = await import("#/capabilities/search/search");
 		assert.equal(
 			(await lookupNames("all", "company", ["只在待业里的合成公司"]))[0]
 				?.people,

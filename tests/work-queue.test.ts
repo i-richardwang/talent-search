@@ -5,11 +5,11 @@ import { answerChat, setup } from "./fixture";
 
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
-const { runTask } = await import("#/server/tasks");
-const { pool } = await import("#/db");
-const queue = await import("#/corpus/work-queue");
-const { collect, judged } = await import("#/corpus/judgment");
-const { guideIdentity } = await import("#/corpus/review-guide");
+const { runTask } = await import("#/agents/corpus/tasks");
+const { pool } = await import("#/platform/db");
+const queue = await import("#/capabilities/corpus/work-queue");
+const { collect, judged } = await import("#/capabilities/corpus/judgment");
+const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
 const { solveCorpusQueue } = await import("#/agents/corpus/solver");
 
 async function auditCount(action: string) {

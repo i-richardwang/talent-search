@@ -15,9 +15,9 @@ import {
 	permissionsFor,
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
-import { abilitiesOf, isAdmin, type PoolAccess } from "#/lib/auth";
-import { ALL_MODULES } from "#/lib/modules";
-import { pageAt, tablePage } from "#/lib/paging";
+import { abilitiesOf, isAdmin, type PoolAccess } from "#/kernel/auth";
+import { ALL_MODULES } from "#/kernel/modules";
+import { pageAt, tablePage } from "#/kernel/paging";
 import {
 	isListPending,
 	listSearchParams,

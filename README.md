@@ -28,7 +28,7 @@ bun run sync
 bun run dev
 ```
 
-开发服务默认监听 `http://localhost:3100`，默认读取 `src/corpus/sources/sample/` 下的合成样例；启动后后台任务会自动推进经历解析与词表整理。
+开发服务默认监听 `http://localhost:3100`，默认读取 `src/capabilities/corpus/sources/sample/` 下的合成样例；启动后后台任务会自动推进经历解析与词表整理。
 
 **数据库角色说明**：应用以表属主身份执行同步、简历入库、解析与整理写入；所有页面与 AI 读取均切至 `talent_reader` 角色（受行级安全策略 RLS 约束），模型生成的筛选表达式在只读角色 `talent_query` 下执行。应用的数据库用户需具备建角色权限，或预先创建这两个角色并授权给应用用户。
 
@@ -136,7 +136,7 @@ bun run derive --refresh-align --limit 100    # 刷新旧提示词哈希的对�
 
 ### 更新表结构
 
-修改 `src/db/schema.ts` 后上线流程：
+修改 `src/platform/db/schema.ts` 后上线流程：
 
 1. 停应用与后台任务，全量备份 Postgres 并验证可恢复性（备份含业务数据，严禁入库）；
 2. 如改动视图定义，先手动 `DROP VIEW` 旧视图；
@@ -147,14 +147,14 @@ bun run derive --refresh-align --limit 100    # 刷新旧提示词哈希的对�
 
 ## 接入 HRIS 数据源
 
-所有数据源适配器均实现 [`src/corpus/contract.ts`](src/corpus/contract.ts) 契约：
+所有数据源适配器均实现 [`src/capabilities/corpus/contract.ts`](src/capabilities/corpus/contract.ts) 契约：
 
 - **必需表**：`employees`、`assignments`（含 `>` 分级的 `department_path`）、`external`、`levels`（职级分档与档高）、`sequences`（公司现行一二级岗位序列目录）。
 - **可选表**：按期记录三张（`streams`、`scales`、`records`，用于绩效/高潜等）；公司知识五张（`industries`、`companies`、`company_industries`、`company_circles`、`company_aliases`）。员工表可附带 `phone`、`email` 与人工确认的 `linked_person_id` 用于关联已有候选人。
 
 支持两种接入方式：
 
-1. **CSV 目录**：按 [`src/corpus/sources/csv-dir.ts`](src/corpus/sources/csv-dir.ts) 文件头规范导出 CSV，设置 `TALENT_SOURCE=csv-dir` 与 `TALENT_CSV_DIR`。
+1. **CSV 目录**：按 [`src/capabilities/corpus/sources/csv-dir.ts`](src/capabilities/corpus/sources/csv-dir.ts) 文件头规范导出 CSV，设置 `TALENT_SOURCE=csv-dir` 与 `TALENT_CSV_DIR`。
 2. **自定义适配器**：实现并导出 `extract(report): Promise<SourceData>`，将 `TALENT_SOURCE` 指向该模块的绝对路径（私有适配器默认被 `.gitignore` 忽略，运行时加载，不进入构建产物；依赖包安装到根 `package.json`）。
 
 同步支持按需分段执行：
@@ -283,17 +283,16 @@ bun run eval:match run   # 合成经历匹配度盲评（真实语料用 `eval:m
 
 ## 代码结构
 
+`src/` 分五层，只向下依赖（`tests/architecture.test.ts` 守卫），分层说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#三依赖方向与代码组织)。
+
 ```text
-src/identity/          身份特征与权限内档案比对
-src/ingestion/         PDF 按页解析与简历资料发布
-src/storage/           PDF 原件内容寻址存储
-src/corpus/            HRIS 同步、经历解析、词表整理与数据源契约
-src/db/                Drizzle Schema、数据库连接与 RLS 快照封装
-src/search/            查询契约、数据目录、SQL 执行外壳、正则召回、排名与分面
-src/server/            RPC、搜索链状态机、后台任务、审计与模型端点
+src/kernel/            纯类型与纯函数：模块清单、能力格、信任区、日期、工作台操作结构
+src/platform/          数据库（Schema、RLS 快照、沙箱、语料写者锁）、模型运行时与信任区路由、鉴权、审计、队列、存储、运行态部署装配
+src/capabilities/      领域能力：搜索、语料（HRIS 同步、经历解析、词表整理与数据源契约）、简历资料发布、人员、寻访、人才库、管理；能力声明与执行器
+src/agents/            调模型的智能体：搜索理解与判定、语料解析、简历视觉解析、整理助手与联系纪要草稿
+src/surfaces/          对外入口：RPC（`rpc/`）、MCP（`mcp/`）、HTTP 流与接口（`http/`）、后台任务注册（`jobs.ts`）
 src/routes/            TanStack Start 路由与路由私有组件/逻辑（`-` 前缀）
 src/components/        跨页产品组件与通用 UI 组件（`ui/`）
-src/lib/               跨层纯函数、模块清单与运行态部署装配
 scripts/               CLI 入口、演示环境、验收工具与设计系统（`design-system/`）
 evals/                 合成验收样例
 tests/                 单元测试、组件渲染测试与 Postgres 集成测试

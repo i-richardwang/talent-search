@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { z } from "zod";
-import type { PoolAccess } from "#/lib/auth";
-import { type DeploymentConfig, resolveDeployment } from "#/lib/modules";
+import type { PoolAccess } from "#/kernel/auth";
+import { type DeploymentConfig, resolveDeployment } from "#/kernel/modules";
 import { OWNER, seed, setup } from "./fixture";
 
 const stop = await setup();
 after(stop);
 
-const { pool } = await import("#/db");
-const { withDeployment } = await import("#/lib/deployment.server");
-const { actorOf } = await import("#/server/access");
+const { pool } = await import("#/platform/db");
+const { withDeployment } = await import("#/platform/runtime/deployment");
+const { actorOf } = await import("#/platform/auth/access");
 const { COMMANDS } = await import("#/capabilities/catalog");
 const { defineCommand } = await import("#/capabilities/registry");
 const {

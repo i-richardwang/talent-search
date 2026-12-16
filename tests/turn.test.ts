@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { type QueryCondition, withOff } from "#/search/query";
-import { parseQuery } from "#/search/query-syntax";
-import { queryOfSpec, type SearchSpec } from "#/search/spec";
+import { type QueryCondition, withOff } from "#/capabilities/search/query";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import { queryOfSpec, type SearchSpec } from "#/capabilities/search/spec";
 import { lately, sleeper } from "./conditions";
 import {
 	answering,
@@ -24,13 +24,13 @@ const {
 	deleteSearch,
 	listRecent,
 	loadThread,
-	processTurn,
 	loadAttempt,
 	restartTurn,
-} = await import("#/server/turn");
-const { search } = await import("#/search/search");
-const { db, pool } = await import("#/db");
-const { searchTurn } = await import("#/db/schema");
+} = await import("#/capabilities/search/turn-store");
+const { processTurn } = await import("#/agents/search/runner");
+const { search } = await import("#/capabilities/search/search");
+const { db, pool } = await import("#/platform/db");
+const { searchTurn } = await import("#/platform/db/schema");
 const { eq, sql } = await import("drizzle-orm");
 
 async function loadTurn(id: string) {

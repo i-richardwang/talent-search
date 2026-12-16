@@ -1,8 +1,8 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { InfoIcon, XIcon } from "lucide-react";
-import { dots } from "#/lib/format";
-import { STATUS_FIELD } from "#/lib/person-status";
-import type { PersonListData } from "#/server/sourcing-lists";
+import type { PersonListData } from "#/capabilities/sourcing/lists";
+import { dots } from "#/kernel/format";
+import { STATUS_FIELD } from "#/kernel/person-status";
 import { StageSelect, StageTag } from "./person-status";
 import { applyList, useListMember } from "./sourcing-list-actions";
 import { ActionIcon } from "./ui/action-icon";

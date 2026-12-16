@@ -1,10 +1,10 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { TOUCH_INTENTS, type Touch, touchSchema } from "#/ingestion/touch";
-import { calendarAnchors } from "#/lib/format";
+import { assertTouchable } from "#/capabilities/pool/person-touches";
+import { calendarAnchors } from "#/kernel/format";
+import { TOUCH_INTENTS, type Touch, touchSchema } from "#/kernel/touch";
 import { endpointFault } from "#/platform/ai/endpoint";
 import { Rejected, runStructured } from "#/platform/ai/runtime";
-import { assertTouchable } from "#/server/person-touches";
 import { CALENDAR_RULES } from "./calendar";
 
 export const touchDraftRequest = z.object({

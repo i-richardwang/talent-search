@@ -1,0 +1,146 @@
+import "@tanstack/react-start/server-only";
+import {
+	type AuthInfo,
+	type CallToolResult,
+	createMcpHandler,
+	McpServer,
+	type ServerContext,
+} from "@modelcontextprotocol/server";
+import { workspaceQueries } from "#/agents/workspace/queries";
+import { failureMessage } from "#/capabilities/errors";
+import {
+	commandsFor,
+	commitCommands,
+	describeQuery,
+	executeQuery,
+	operationGuideFor,
+	operationsSchemaFor,
+	planCommands,
+	queriesFor,
+	queryInput,
+} from "#/capabilities/executor";
+import type { RunContext } from "#/capabilities/registry";
+import { WORKSPACE_OPS_MAX } from "#/kernel/workspace-ops";
+import type { Actor } from "#/platform/auth/access";
+
+export const WORKSPACE_BODY_BYTES = 128 * 1024;
+
+type ToolBody = Record<string, unknown>;
+
+function toolResult(body: ToolBody, isError = false): CallToolResult {
+	return {
+		isError,
+		structuredContent: body,
+		content: [{ type: "text", text: JSON.stringify(body) }],
+	};
+}
+
+function settle(work: Promise<ToolBody>): Promise<CallToolResult> {
+	return work.then(toolResult, (error: unknown) =>
+		toolResult({ error: failureMessage(error) }, true),
+	);
+}
+
+function operationGuide(actor: Actor) {
+	return `operations 是 1–${WORKSPACE_OPS_MAX} 项操作，每项按 kind 区分：\n${operationGuideFor(actor, "mcp").join("；\n")}。\n所有 personId、listId、touchId、userId 必须先用查询工具确定，不能凭姓名猜。`;
+}
+
+function previewStatuses(actor: Actor) {
+	const confirmable = commandsFor(actor, "mcp").some(
+		(c) => c.kind === "record_touch" || c.kind === "set_owner",
+	);
+	return confirmable
+		? "status（ready 可以执行 / needs_confirm 要先向用户确认，例如接管他人保护期内的跟进，确认后把 takeover 设为 confirm 或 confirmTakeover 设为 true 再预检 / blocked 不能执行，看 reason）"
+		: "status（ready 可以执行 / blocked 不能执行，看 reason）";
+}
+
+/** 客户端断开或取消时停下；客户端要了进度时，长任务的进展以进度通知推回。 */
+function runContextOf(ctx: ServerContext): RunContext {
+	const token = ctx.mcpReq._meta?.progressToken;
+	if (token === undefined) return { signal: ctx.mcpReq.signal };
+	let progress = 0;
+	return {
+		signal: ctx.mcpReq.signal,
+		progress: (message) => {
+			progress += 1;
+			ctx.mcpReq
+				.notify({
+					method: "notifications/progress",
+					params: { progressToken: token, progress, message },
+				})
+				.catch(() => {});
+		},
+	};
+}
+
+/** 按 Actor 能力与部署模块投射一份独立的工作台 MCP；没有可写命令时不注册写工具。 */
+export function createWorkspaceMcp(actor: Actor) {
+	const server = new McpServer({
+		name: "talent-search-workspace",
+		version: "1.0.0",
+	});
+	for (const query of queriesFor(actor, "mcp", workspaceQueries()))
+		server.registerTool(
+			query.toolName,
+			{
+				description: describeQuery(query, actor),
+				inputSchema: queryInput(query, actor),
+				annotations: { readOnlyHint: true, openWorldHint: false },
+			},
+			(input, ctx) =>
+				settle(executeQuery(query, actor, "mcp", input, runContextOf(ctx))),
+		);
+	const operations = actor.canWrite ? operationsSchemaFor(actor, "mcp") : null;
+	if (!operations) return server;
+	const guide = operationGuide(actor);
+	server.registerTool(
+		"preview_operations",
+		{
+			description: `预检一批写操作，不改任何数据。逐项返回 ${previewStatuses(actor)}、target、diff 前后对比与 warning。执行前必须先预检并把结果给用户确认。\n${guide}`,
+			inputSchema: operations,
+			annotations: { readOnlyHint: true, openWorldHint: false },
+		},
+		({ operations }) =>
+			settle(
+				planCommands(actor, "mcp", operations).then((items) => ({ items })),
+			),
+	);
+	server.registerTool(
+		"commit_operations",
+		{
+			description: `执行用户已确认的一批写操作（与预检时相同的 operations）。逐项执行、逐项回执：applied 已生效、skipped 没有实际变化、failed 失败（看 message）。失败项不影响其他项，不要整批重试，只重提失败且修正过的项。\n${guide}`,
+			inputSchema: operations,
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: false,
+				idempotentHint: false,
+				openWorldHint: false,
+			},
+		},
+		({ operations }) => settle(commitCommands(actor, "mcp", operations)),
+	);
+	return server;
+}
+
+type ActorInfo = AuthInfo & { extra: { actor: Actor } };
+
+export function actorInfo(actor: Actor, token: string): ActorInfo {
+	return {
+		token,
+		clientId: actor.auth.kind === "token" ? actor.auth.tokenId : actor.id,
+		scopes: actor.auth.kind === "token" ? [actor.auth.scope] : [],
+		extra: { actor },
+	};
+}
+
+function actorFrom(info: AuthInfo | undefined): Actor {
+	const actor = info?.extra?.actor;
+	if (!actor) throw new Error("工作台请求缺少已认证身份");
+	return actor as Actor;
+}
+
+/** 处理器全局一份；每个请求按调用方传入的已认证 Actor 新建一份隔离的 McpServer，用完即弃。 */
+export const workspaceMcp = createMcpHandler(
+	({ authInfo }) => createWorkspaceMcp(actorFrom(authInfo)),
+	{ maxRequestBodySize: WORKSPACE_BODY_BYTES, responseMode: "sse" },
+);

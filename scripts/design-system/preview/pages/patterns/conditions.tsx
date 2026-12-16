@@ -1,4 +1,15 @@
 import { useState } from "react";
+import {
+	type Condition,
+	type ExperienceCondition,
+	MODES,
+	PERSON_FIELDS,
+} from "#/capabilities/search/condition";
+import { KEYWORD_LABEL } from "#/capabilities/search/keywords";
+import {
+	labelsInSentence,
+	type QueryCondition,
+} from "#/capabilities/search/query";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import {
@@ -9,20 +20,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { ALL_MODULES } from "#/lib/modules";
+import { DIM_KEYS, DIMENSIONS } from "#/kernel/dimensions";
+import { ALL_MODULES } from "#/kernel/modules";
 import { FilterBar } from "#/routes/s/$turnId/-components/filter-bar";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
 import { filterFields, textFilters } from "#/routes/s/$turnId/-lib/filters";
 import type { View } from "#/routes/s/$turnId/-lib/view-params";
-import {
-	type Condition,
-	type ExperienceCondition,
-	MODES,
-	PERSON_FIELDS,
-} from "#/search/condition";
-import { DIM_KEYS, DIMENSIONS } from "#/search/dimensions";
-import { KEYWORD_LABEL } from "#/search/keywords";
-import { labelsInSentence, type QueryCondition } from "#/search/query";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { asQuery, CONDITIONS, EXCLUDE_INTERN } from "../../samples/conditions";

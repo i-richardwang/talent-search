@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { compileConditions } from "#/search/compile";
-import { historyLines, type PastTurn } from "#/search/history";
-import { withOff } from "#/search/query";
-import { parseQuery } from "#/search/query-syntax";
+import { compileConditions } from "#/capabilities/search/compile";
+import { historyLines, type PastTurn } from "#/capabilities/search/history";
+import { withOff } from "#/capabilities/search/query";
+import { parseQuery } from "#/capabilities/search/query-syntax";
 
 const table = (syntax: string) =>
 	compileConditions(parseQuery(syntax)).conditions;

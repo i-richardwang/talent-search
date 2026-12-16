@@ -1,15 +1,15 @@
 import "@tanstack/react-start/server-only";
 import type { z } from "zod";
+import type { Ability } from "#/kernel/auth";
+import type { ModuleId } from "#/kernel/modules";
 import type { TrustZone } from "#/kernel/trust-zones";
-import type { Ability } from "#/lib/auth";
-import type { ModuleId } from "#/lib/modules";
 import type {
 	CommandKind,
 	OperationPreviewItem,
 	OpOf,
 	WorkspaceOpKind,
-} from "#/lib/workspace-ops";
-import type { Actor } from "#/server/access";
+} from "#/kernel/workspace-ops";
+import type { Actor } from "#/platform/auth/access";
 import type { Facts, OpRefs } from "./facts";
 
 /** 同一项能力可以投射到的入口：网页界面、站内整理助手、外部个人工作台 MCP。 */

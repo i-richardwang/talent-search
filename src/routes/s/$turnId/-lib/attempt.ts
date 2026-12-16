@@ -1,10 +1,10 @@
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
+import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import type { Attempt, Progress, Turn } from "#/capabilities/search/turn-store";
 import { poll } from "#/routes/-lib/poll";
 import { useRecents } from "#/routes/-lib/recents";
-import type { AttemptFault } from "#/search/attempt-fault";
-import { retryTurn, turnAttempt } from "#/server/functions";
-import type { Attempt, Progress, Turn } from "#/server/turn";
+import { retryTurn, turnAttempt } from "#/surfaces/rpc/search-functions";
 
 const PROGRESS_POLL_MS = 1000;
 

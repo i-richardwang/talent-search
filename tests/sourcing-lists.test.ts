@@ -13,8 +13,8 @@ import {
 
 const stop = await setup();
 after(stop);
-const { pool } = await import("#/db");
-const { withReadSnapshot } = await import("#/db/snapshot");
+const { pool } = await import("#/platform/db");
+const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const {
 	changeList,
 	homeLists,
@@ -22,9 +22,9 @@ const {
 	listLists,
 	listBoard,
 	personLists,
-} = await import("#/server/sourcing-lists");
-const { execute } = await import("#/search/execute");
-const { explainCondition } = await import("#/server/explain");
+} = await import("#/capabilities/sourcing/lists");
+const { execute } = await import("#/capabilities/search/execute");
+const { explainCondition } = await import("#/capabilities/search/explain");
 test("个人清单在搜索链、账号与人员可见范围内运行", async () => {
 	const admin = await account("sourcing-admin", [ORG]);
 	await pool.query("update auth_user set role='admin' where id=$1", [admin]);
@@ -177,7 +177,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		assert.deepEqual(match.labels, [condition.label]);
 		await changeList(OWNER, { action: "delete", list: saved.list });
 	}
-	const { personDetail } = await import("#/server/data");
+	const { personDetail } = await import("#/capabilities/people/data");
 	assert.equal(
 		(await personDetail({ account: OWNER }, ids[0], list))?.person.personId,
 		ids[0],
@@ -387,14 +387,14 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 		members: result.members,
 		matches: result.matches,
 	});
-	const { personDetail } = await import("#/server/data");
+	const { personDetail } = await import("#/capabilities/people/data");
 	assert.equal(
 		(await personDetail({ account: owner }, person))?.person.personId,
 		person,
 	);
 });
 test("批量加入遵守单次人数上限", async () => {
-	const { PEOPLE_BATCH_MAX } = await import("#/lib/paging");
+	const { PEOPLE_BATCH_MAX } = await import("#/kernel/paging");
 	const user = await account("limit-owner", ["清单验收组织"]);
 	const { list } = await changeList(user, {
 		action: "create",

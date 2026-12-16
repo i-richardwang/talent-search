@@ -1,12 +1,12 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { candidateFilters } from "#/lib/candidates";
-import { followUpFilters } from "#/lib/follow-ups";
-import { candidateBoard } from "#/server/candidates";
-import { followUps } from "#/server/follow-ups";
-import { assigneesFor } from "#/server/person-owners";
+import { candidateFilters } from "#/kernel/candidates";
+import { followUpFilters } from "#/kernel/follow-ups";
 import { cardOf } from "../people/cards";
 import { defineQuery } from "../registry";
+import { candidateBoard } from "./candidates";
+import { followUps } from "./follow-ups";
+import { assigneesFor } from "./person-owners";
 
 export const listCandidates = defineQuery({
 	id: "pool.candidates",

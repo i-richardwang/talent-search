@@ -4,8 +4,8 @@
  *
  * 用例格式（JSON 数组，除 name/say 外均为可选）：
  *   { "name": "补充需求，去掉一条",
- *     "base": "推荐算法, +company:字节",   // 初始条件（单行查询语法，见 search/query-syntax.ts）
- *     "history": ["HR：...", "你：..."],  // 历史对话（见 search/history.ts）
+ *     "base": "推荐算法, +company:字节",   // 初始条件（单行查询语法，见 src/capabilities/search/query-syntax.ts）
+ *     "history": ["HR：...", "你：..."],  // 历史对话（见 src/capabilities/search/history.ts）
  *     "say": "不用非得是字节",            // 本轮用户输入
  *     "drop": "+company:字节",            // 新查询中须移除的条件
  *     "has": "education:>=本科",          // 新查询中须包含等价条件（同强度且命中相同段/人）
@@ -23,29 +23,29 @@ import "@tanstack/react-start/server-only";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { judgeSegments } from "#/agents/search/judge";
+import { scoreEvidence } from "#/agents/search/scoring";
+import { agentTools } from "#/agents/search/tools";
 import { understand } from "#/agents/search/understand";
-import { db, pool } from "#/db";
-import { authUser } from "#/db/schema";
-import { withReadSnapshot } from "#/db/snapshot";
-import { internalWordsIn } from "#/lib/internal-words";
-import { ORG_SEPARATOR } from "#/lib/org";
-import { compileConditions } from "#/search/compile";
-import { execute, selection } from "#/search/execute";
+import { deriveProgress } from "#/capabilities/corpus/tasks";
+import { compileConditions } from "#/capabilities/search/compile";
+import { companyFacts, streamFacts } from "#/capabilities/search/discover";
+import { execute, selection } from "#/capabilities/search/execute";
 import {
 	contentKey,
 	labelsInSentence,
 	type QueryCondition,
-} from "#/search/query";
-import { parseQuery } from "#/search/query-syntax";
-import { vocabulary } from "#/search/search";
-import { changesOf, emptySpec } from "#/search/spec";
-import { RESULT_MAX } from "#/search/weights";
-import { agentTools } from "#/server/agent-tools";
-import { companyFacts, streamFacts } from "#/server/discover";
-import { type RecordStep, reader } from "#/server/reading";
-import { scoreEvidence } from "#/server/scoring";
-import { deriveProgress } from "#/server/tasks";
-import { createTurn, deleteSearch } from "#/server/turn";
+} from "#/capabilities/search/query";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import { type RecordStep, reader } from "#/capabilities/search/reading";
+import { vocabulary } from "#/capabilities/search/search";
+import { changesOf, emptySpec } from "#/capabilities/search/spec";
+import { createTurn, deleteSearch } from "#/capabilities/search/turn-store";
+import { RESULT_MAX } from "#/capabilities/search/weights";
+import { internalWordsIn } from "#/kernel/internal-words";
+import { ORG_SEPARATOR } from "#/kernel/org";
+import { db, pool } from "#/platform/db";
+import { authUser } from "#/platform/db/schema";
+import { withReadSnapshot } from "#/platform/db/snapshot";
 
 const PEOPLE_COUNT =
 	/\d+\s*(人|位|名)|[一二两三四五六七八九十百千万几多]+(个人|位|名)/;

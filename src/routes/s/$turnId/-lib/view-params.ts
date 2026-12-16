@@ -1,10 +1,10 @@
-import { ALL_MODULES, type ModuleSet } from "#/lib/modules";
 import {
 	FILTER_KEYS,
 	type SearchFilters,
 	sanitizeFilters,
-} from "#/search/params";
-import { RESULT_MAX, RESULT_PAGE } from "#/search/weights";
+} from "#/capabilities/search/params";
+import { RESULT_MAX, RESULT_PAGE } from "#/capabilities/search/weights";
+import { ALL_MODULES, type ModuleSet } from "#/kernel/modules";
 
 export type View = SearchFilters & {
 	n?: number;

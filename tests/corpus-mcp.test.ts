@@ -19,8 +19,8 @@ import {
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
 const { Route } = await import("#/routes/api/mcp/$scope");
-const { runTask } = await import("#/server/tasks");
-const { listAudit } = await import("#/server/audit");
+const { runTask } = await import("#/agents/corpus/tasks");
+const { listAudit } = await import("#/platform/audit/audit");
 
 async function connect(t: TestContext, url: URL, token: string) {
 	const client = new Client({ name: "synthetic-agent", version: "1" });
@@ -218,7 +218,7 @@ test("外部 agent 凭各自的凭据，通过 Streamable HTTP 领取并交回�
 		status: "taken",
 	});
 	assert.equal((await runTask("review", { trigger: "cli" }))?.failure, null);
-	const { pool } = await import("#/db");
+	const { pool } = await import("#/platform/db");
 	const term = await pool.query("select reviewed_at from term where word=$1", [
 		words[0].word,
 	]);
@@ -230,8 +230,8 @@ test("外部 agent 凭各自的凭据，通过 Streamable HTTP 领取并交回�
 
 test("内置 agent 按本批编号交卷，只回复文字不能完成任务，重试复用已接收的答案", async () => {
 	process.env.DERIVE_MODE = "model";
-	const { pool } = await import("#/db");
-	const { deriveProgress } = await import("#/server/tasks");
+	const { pool } = await import("#/platform/db");
+	const { deriveProgress } = await import("#/capabilities/corpus/tasks");
 	assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
 	await pool.query("delete from derive_request");
 	await pool.query("delete from completion_cache");
@@ -302,8 +302,8 @@ test("内置 agent 按本批编号交卷，只回复文字不能完成任务，�
 });
 
 test("内置 agent 等待模型时可同步，解析任务保持运行且同类任务不会重复启动", async () => {
-	const { pool } = await import("#/db");
-	const { tasksState } = await import("#/server/tasks");
+	const { pool } = await import("#/platform/db");
+	const { tasksState } = await import("#/capabilities/corpus/tasks");
 	process.env.DERIVE_MODE = "model";
 	assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
 	await pool.query("delete from derive_request");
@@ -343,9 +343,9 @@ test("内置 agent 等待模型时可同步，解析任务保持运行且同类�
 });
 
 test("整理等待嵌入期间允许同步，取回写者锁后按当前经历收集词", async () => {
-	const { pool } = await import("#/db");
-	const { guideIdentity } = await import("#/corpus/review-guide");
-	const { openWords } = await import("#/corpus/judgment");
+	const { pool } = await import("#/platform/db");
+	const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
+	const { openWords } = await import("#/capabilities/corpus/judgment");
 	await pool.query("delete from review_word");
 	await seed([
 		{

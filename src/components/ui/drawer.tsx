@@ -11,7 +11,7 @@ import {
 } from "#/components/ui/dialog-presence";
 import { defaultPortalContainer } from "#/components/ui/floating";
 import { panelTransition } from "#/components/ui/motion-token";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 type DrawerPlacement = "left" | "right";
 

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { ProfileRange, ProfileVisibility } from "#/lib/visibility";
-import { loadMyOrganizations } from "#/server/functions";
+import type { ProfileRange, ProfileVisibility } from "#/kernel/visibility";
+import { loadMyOrganizations } from "#/surfaces/rpc/search-functions";
 import { OrgPicker, useOrganizationDirectory } from "./org-picker";
 import { Form } from "./ui/form";
 import { Radio, RadioGroup } from "./ui/radio";

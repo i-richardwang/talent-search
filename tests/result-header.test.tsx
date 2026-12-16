@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { internalWordsIn } from "#/lib/internal-words";
+import { internalWordsIn } from "#/kernel/internal-words";
 import { ResultHeader } from "#/routes/s/$turnId/-components/result-state";
 import type { ListWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { visibleText } from "./render";

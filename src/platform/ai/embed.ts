@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { embedMany, InvalidResponseDataError } from "ai";
 import { z } from "zod";
-import { EMBED_DIM } from "#/db/schema";
+import { EMBED_DIM } from "#/platform/db/schema";
 import { embeddingModel, profileConfigured, resolveEndpoint } from "./router";
 
 export function embedConfigured(env: NodeJS.ProcessEnv = process.env): boolean {

@@ -44,7 +44,7 @@ const child = spawnSync(
 			DATABASE_URL: databaseUrl,
 			NODE_ENV: "test",
 			TALENT_SOURCE: "csv-dir",
-			TALENT_CSV_DIR: "src/corpus/sources/sample",
+			TALENT_CSV_DIR: "src/capabilities/corpus/sources/sample",
 			PATH: process.env.PATH ?? "",
 		},
 		stdio: "inherit",

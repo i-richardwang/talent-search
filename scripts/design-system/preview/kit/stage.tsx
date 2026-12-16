@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Block } from "#/components/ui/block";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 export function Stage({
 	children,
