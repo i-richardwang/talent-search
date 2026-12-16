@@ -41,7 +41,13 @@ const EDITIONS = {
 	workbench: resolveDeployment({ TALENT_EDITION: "workbench" }),
 } satisfies Record<string, DeploymentConfig>;
 
-const READS = ["find_people", "get_person_profile", "search_talent"];
+const READS = [
+	"find_people",
+	"get_person_profile",
+	"search_talent",
+	"list_recent_searches",
+	"get_search_turn",
+];
 const LIST_READS = ["list_sourcing_lists", "get_sourcing_list"];
 const LIST_OPS = [
 	"create_list",

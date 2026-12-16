@@ -1,4 +1,4 @@
-/** schema、检索与前端共用类型，禁止引入服务端依赖。 */
+/** schema、检索与前端共用的类型与说法，禁止引入服务端依赖。 */
 import type { Mode } from "./condition";
 
 export type Matched = { name: string; people: number };
@@ -104,3 +104,47 @@ export type TraceStep = Stamped &
 		| { tool: "score"; unavailable: true }
 		| { tool: "submit"; issues: SubmitIssue[] }
 	);
+
+/** 搜索过程每一步对用户的说法：动作与涉及的关键词，搜索页与整理助手共用。 */
+export function stepTitle(step: TraceStep): {
+	action: string;
+	keyword: string;
+} {
+	switch (step.tool) {
+		case "find":
+			return { action: "查看人才库里的说法", keyword: "" };
+		case "discover":
+			return discoveryTitle(step.discovery);
+		case "probe":
+			return {
+				action: "试搜",
+				keyword: step.probe.conditions.map((c) => c.label).join("、"),
+			};
+		case "read":
+			return { action: "查看候选人的经历", keyword: "" };
+		case "score":
+			return { action: "评估经历与要求的匹配程度", keyword: "" };
+		case "judge":
+			return { action: "判断这些经历是否符合", keyword: "" };
+		case "submit":
+			return {
+				action: "调整搜索条件",
+				keyword: [
+					...new Set(
+						step.issues.flatMap((i) => (i.subject ? [i.subject] : [])),
+					),
+				].join("、"),
+			};
+	}
+}
+
+function discoveryTitle(d: DiscoveryTrace) {
+	if (d.kind === "overview") return { action: "查看人才库概况", keyword: "" };
+	if (d.kind === "values") return { action: `查看${d.subject}`, keyword: "" };
+	if (d.kind === "names")
+		return {
+			action: `查找${d.subject}`,
+			keyword: d.found.map((f) => f.query).join("、"),
+		};
+	return { action: "查看人才库", keyword: "" };
+}

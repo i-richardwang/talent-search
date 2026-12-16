@@ -14,14 +14,15 @@ import {
 	ConditionList,
 } from "#/routes/s/$turnId/-components/condition-detail";
 import { Thread } from "#/routes/s/$turnId/-components/thread";
+import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
+import type { AttemptFault } from "#/search/attempt-fault";
 import {
 	FAULT_COPY,
 	FAULT_EXIT_LABEL,
 	faultExits,
-} from "#/routes/s/$turnId/-lib/attempt";
-import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
+} from "#/search/attempt-fault";
 import type { ThreadTurn } from "#/server/explain";
-import type { AttemptFault, Progress } from "#/server/turn";
+import type { Progress } from "#/server/turn";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";

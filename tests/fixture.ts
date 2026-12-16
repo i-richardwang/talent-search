@@ -240,7 +240,10 @@ export type CopilotTurn = {
 	assistants: string[];
 	replies: unknown[];
 };
-type CopilotStep = (turn: CopilotTurn) => string | [string, unknown][];
+type CopilotAnswer = string | [string, unknown][];
+type CopilotStep = (
+	turn: CopilotTurn,
+) => CopilotAnswer | Promise<CopilotAnswer>;
 let copilotStep: CopilotStep | undefined;
 
 /** 站内整理助手的假对话：按已收到的回执逐步给出调用或最终回复。 */
@@ -338,20 +341,61 @@ function startModelServer() {
 					}[];
 					tool_choice?: { function?: { name?: string } } | string;
 					tools?: { function: { name: string } }[];
+					stream?: boolean;
 				};
 				const { messages } = request;
 				const users = messages
 					.filter((m) => m.role === "user")
 					.map((m) => m.content ?? "");
-				const reply = (message: Record<string, unknown>, finish: string) =>
-					json({
+				const chunk = (delta: Record<string, unknown>, finish: string | null) =>
+					`data: ${JSON.stringify({
 						id: "fake",
-						object: "chat.completion",
+						object: "chat.completion.chunk",
 						created: 0,
 						model: "fake",
-						choices: [{ index: 0, message, finish_reason: finish }],
-						usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-					});
+						choices: [{ index: 0, delta, finish_reason: finish }],
+					})}\n\n`;
+				// 流式请求按 OpenAI 兼容格式分片：正文拆成两段，工具调用逐个给出
+				const streamed = (message: Record<string, unknown>, finish: string) => {
+					const content =
+						typeof message.content === "string" ? message.content : "";
+					const half = Math.ceil(content.length / 2);
+					const calls = (message.tool_calls ?? []) as {
+						id: string;
+						type: string;
+						function: { name: string; arguments: string };
+					}[];
+					res
+						.writeHead(200, { "content-type": "text/event-stream" })
+						.end(
+							[
+								chunk({ role: "assistant", content: "" }, null),
+								...[content.slice(0, half), content.slice(half)]
+									.filter(Boolean)
+									.map((text) => chunk({ content: text }, null)),
+								...calls.map((call, index) =>
+									chunk({ tool_calls: [{ index, ...call }] }, null),
+								),
+								chunk({}, finish),
+								"data: [DONE]\n\n",
+							].join(""),
+						);
+				};
+				const reply = (message: Record<string, unknown>, finish: string) =>
+					request.stream
+						? streamed(message, finish)
+						: json({
+								id: "fake",
+								object: "chat.completion",
+								created: 0,
+								model: "fake",
+								choices: [{ index: 0, message, finish_reason: finish }],
+								usage: {
+									prompt_tokens: 0,
+									completion_tokens: 0,
+									total_tokens: 0,
+								},
+							});
 				const calls = (list: [name: string, input: unknown][]) =>
 					reply(
 						{
@@ -439,7 +483,7 @@ function startModelServer() {
 						res.writeHead(400).end("假整理助手没有设置回答");
 						return;
 					}
-					const step = copilotStep({
+					const step = await copilotStep({
 						tools: request.tools.map((t) => t.function.name),
 						system: messages.find((m) => m.role === "system")?.content ?? "",
 						users,

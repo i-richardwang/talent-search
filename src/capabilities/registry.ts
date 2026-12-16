@@ -45,9 +45,19 @@ export type QueryCapability<
 	privacy: TrustZone;
 	channels: readonly Channel[];
 	audit: AuditPolicy<z.output<S>, O>;
+	/** 助手执行这项能力时给用户看的进度说法。 */
+	activity: string;
+	/** 依赖的外部条件（例如模型端点）没备好时返回原因，此时任何入口都不投射这项能力。 */
+	prerequisite?: () => string | null;
 	description: string | ((actor: Actor) => string);
 	input: S | ((actor: Actor) => S);
-	run: (actor: Actor, input: z.output<S>) => Promise<O>;
+	run: (actor: Actor, input: z.output<S>, context: RunContext) => Promise<O>;
+};
+
+/** 入口交给能力的运行环境：调用方中止时停下，长任务可以随时报告进度说法。 */
+export type RunContext = {
+	signal?: AbortSignal;
+	progress?: (label: string) => void;
 };
 
 export type AnyQuery = QueryCapability<z.ZodObject, Record<string, unknown>>;

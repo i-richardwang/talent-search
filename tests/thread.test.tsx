@@ -6,12 +6,13 @@ import {
 	stepFindings,
 	Thread,
 } from "#/routes/s/$turnId/-components/thread";
+import type { AttemptFault } from "#/search/attempt-fault";
 import { compileConditions } from "#/search/compile";
 import type { TurnNotes } from "#/search/intent";
 import { parseQuery } from "#/search/query-syntax";
 import type { TraceStep } from "#/search/trace";
 import type { ThreadTurn } from "#/server/explain";
-import type { AttemptFault, Progress } from "#/server/turn";
+import type { Progress } from "#/server/turn";
 import { visibleText } from "./render";
 import { routed } from "./routed";
 

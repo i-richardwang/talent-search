@@ -54,7 +54,7 @@ const { addTouch } = await import("#/server/person-touches");
 const { compileWhere } = await import("#/server/sandbox");
 const { changeList, listLists } = await import("#/server/sourcing-lists");
 const { createTurn } = await import("#/server/turn");
-const { runCopilotTurn } = await import("#/server/workspace/copilot");
+const { runCopilotTurn } = await import("#/agents/workspace/copilot");
 const { handleWorkspaceMcp } = await import("#/server/workspace/mcp-http");
 const {
 	commitCommands,
@@ -452,7 +452,7 @@ async function serve(t: TestContext, config: DeploymentConfig) {
 	return new URL("/api/mcp/workspace", origin);
 }
 
-test("纯净寻才加 MCP：只有三个查询，不签发可写令牌", async (t) => {
+test("纯净寻才加 MCP：只有查人与搜索，不签发可写令牌", async (t) => {
 	const token = await inEdition(SEARCH_MCP, async () => {
 		await assert.rejects(
 			createApiToken(OWNER, {
@@ -479,8 +479,11 @@ test("纯净寻才加 MCP：只有三个查询，不签发可写令牌", async (
 	);
 	const listed = await client.listTools();
 	assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
+		"ask_search",
 		"find_people",
 		"get_person_profile",
+		"get_search_turn",
+		"list_recent_searches",
 		"search_talent",
 	]);
 	for (const tool of listed.tools)
@@ -542,6 +545,8 @@ test("内部寻访加整理助手：只查人和清单、只整理清单操作",
 			"find_people",
 			"get_person_profile",
 			"search_talent",
+			"list_recent_searches",
+			"get_search_turn",
 			"list_sourcing_lists",
 			"get_sourcing_list",
 		];
@@ -596,10 +601,10 @@ test("内部寻访加整理助手：只查人和清单、只整理清单操作",
 		assert.ok(turn);
 		assert.deepEqual(
 			turn.tools.sort(),
-			[...reads, "propose_operations"].sort(),
+			[...reads, "ask_search", "propose_operations"].sort(),
 		);
 		assert.match(turn.system, /create_list/);
-		assert.match(turn.system, /查清人和清单/);
+		assert.match(turn.system, /查清人、清单和搜索/);
 		assert.doesNotMatch(
 			turn.system,
 			/record_touch|set_owner|touchId|外部候选人|needs_confirm/,

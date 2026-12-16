@@ -4,7 +4,9 @@ import {
 	type CallToolResult,
 	createMcpHandler,
 	McpServer,
+	type ServerContext,
 } from "@modelcontextprotocol/server";
+import { workspaceQueries } from "#/agents/workspace/queries";
 import { failureMessage } from "#/capabilities/errors";
 import {
 	commandsFor,
@@ -17,6 +19,7 @@ import {
 	queriesFor,
 	queryInput,
 } from "#/capabilities/executor";
+import type { RunContext } from "#/capabilities/registry";
 import { WORKSPACE_OPS_MAX } from "#/lib/workspace-ops";
 import type { Actor } from "../access";
 
@@ -51,13 +54,32 @@ function previewStatuses(actor: Actor) {
 		: "status（ready 可以执行 / blocked 不能执行，看 reason）";
 }
 
+/** 客户端断开或取消时停下；客户端要了进度时，长任务的进展以进度通知推回。 */
+function runContextOf(ctx: ServerContext): RunContext {
+	const token = ctx.mcpReq._meta?.progressToken;
+	if (token === undefined) return { signal: ctx.mcpReq.signal };
+	let progress = 0;
+	return {
+		signal: ctx.mcpReq.signal,
+		progress: (message) => {
+			progress += 1;
+			ctx.mcpReq
+				.notify({
+					method: "notifications/progress",
+					params: { progressToken: token, progress, message },
+				})
+				.catch(() => {});
+		},
+	};
+}
+
 /** 按 Actor 能力与部署模块投射一份独立的工作台 MCP；没有可写命令时不注册写工具。 */
 export function createWorkspaceMcp(actor: Actor) {
 	const server = new McpServer({
 		name: "talent-search-workspace",
 		version: "1.0.0",
 	});
-	for (const query of queriesFor(actor, "mcp"))
+	for (const query of queriesFor(actor, "mcp", workspaceQueries()))
 		server.registerTool(
 			query.toolName,
 			{
@@ -65,7 +87,8 @@ export function createWorkspaceMcp(actor: Actor) {
 				inputSchema: queryInput(query, actor),
 				annotations: { readOnlyHint: true, openWorldHint: false },
 			},
-			(input) => settle(executeQuery(query, actor, "mcp", input)),
+			(input, ctx) =>
+				settle(executeQuery(query, actor, "mcp", input, runContextOf(ctx))),
 		);
 	const operations = actor.canWrite ? operationsSchemaFor(actor, "mcp") : null;
 	if (!operations) return server;

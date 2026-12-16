@@ -24,16 +24,17 @@ import {
 	NoResults,
 	ResultHeader,
 } from "#/routes/s/$turnId/-components/result-state";
+import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
+import { type ListWait, listWait } from "#/routes/s/$turnId/-lib/nav-phase";
+import { usePicks } from "#/routes/s/$turnId/-lib/picks";
+import type { AttemptFault } from "#/search/attempt-fault";
 import {
 	FAULT_COPY,
 	FAULT_EXIT_LABEL,
 	faultExits,
-} from "#/routes/s/$turnId/-lib/attempt";
-import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
-import { type ListWait, listWait } from "#/routes/s/$turnId/-lib/nav-phase";
-import { usePicks } from "#/routes/s/$turnId/-lib/picks";
+} from "#/search/attempt-fault";
 import { KEYWORD_LABEL } from "#/search/keywords";
-import type { AttemptFault, SearchMode } from "#/server/turn";
+import type { SearchMode } from "#/server/turn";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";

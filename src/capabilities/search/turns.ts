@@ -1,0 +1,100 @@
+import "@tanstack/react-start/server-only";
+import { z } from "zod";
+import { type AttemptFault, FAULT_COPY } from "#/search/attempt-fault";
+import { labelsInSentence } from "#/search/query";
+import { search } from "#/search/search";
+import { activeConditions } from "#/search/spec";
+import type { Actor } from "#/server/access";
+import { listRecent, loadThread } from "#/server/turn";
+import { defineQuery } from "../registry";
+import { peopleOf } from "./people";
+
+export const TURN_PEOPLE_DEFAULT = 20;
+export const TURN_PEOPLE_MAX = 30;
+const RECENT_DEFAULT = 10;
+const RECENT_MAX = 20;
+
+export const turnIdSchema = z.string().trim().min(1).max(64);
+
+export const searchUrl = (turnId: string) => `/s/${turnId}`;
+
+const faultText = (fault: AttemptFault) =>
+	`${FAULT_COPY[fault].title}。${FAULT_COPY[fault].hint}`;
+
+/**
+ * 读取本人的一次搜索：条件、理解说明、进度与排在前面的人。只认发起人本人，
+ * 管理员也读不到别人的搜索；结果按搜索链发起人的数据范围检索。
+ */
+export async function readSearchTurn(
+	actor: Actor,
+	turnId: string,
+	limit: number,
+) {
+	const chain = await loadThread(actor.id, turnId);
+	const turn = chain?.find((t) => t.id === turnId);
+	const head = chain?.[0];
+	if (!turn || !head) throw new Error("找不到这次搜索");
+	const conditions = activeConditions(turn.spec);
+	const outcome = turn.spec
+		? await search(turn.spec, head.id, {}, limit)
+		: null;
+	return {
+		turnId,
+		url: searchUrl(turnId),
+		title: head.title ?? labelsInSentence(conditions),
+		status: turn.fault ? "failed" : turn.settled ? "ready" : "working",
+		...(turn.fault ? { fault: faultText(turn.fault) } : {}),
+		conditions: conditions.map((c) => ({ label: c.label, mode: c.mode })),
+		notes: turn.notes?.says || null,
+		total: outcome?.total ?? 0,
+		people: outcome ? peopleOf(outcome, actor, limit) : [],
+	};
+}
+
+export const listRecentSearches = defineQuery({
+	id: "search.recent",
+	toolName: "list_recent_searches",
+	module: "core",
+	privacy: "workspace",
+	channels: ["copilot", "mcp"],
+	activity: "查看最近的搜索",
+	description:
+		"列出我最近的搜索（每条一次搜索的最新一轮）：turnId、标题（一句话需求或关键词）、状态（working 还在找 / ready 已找完 / failed 没有完成）与时间。要看某次搜索的结果，用 get_search_turn。",
+	input: z.object({ limit: z.int().min(1).max(RECENT_MAX).optional() }),
+	run: async (actor, { limit }) => {
+		const { rows } = await listRecent(actor.id, limit ?? RECENT_DEFAULT);
+		return {
+			searches: rows.map((row) => ({
+				turnId: row.turnId,
+				url: searchUrl(row.turnId),
+				title: row.title || labelsInSentence(activeConditions(row.spec)),
+				status: row.status ?? "ready",
+				at: row.at,
+			})),
+		};
+	},
+	audit: "none",
+});
+
+export const getSearchTurn = defineQuery({
+	id: "search.turn.read",
+	toolName: "get_search_turn",
+	module: "core",
+	privacy: "workspace",
+	channels: ["copilot", "mcp"],
+	activity: "查看搜索结果",
+	description: `读取我的一次搜索：搜索条件（mode 为 must 必须满足、boost 越符合越靠前、exclude 排除）、对需求的理解说明、状态（working 还在找，结果可能还会变 / ready 已找完 / failed 没有完成，看 fault）、命中总人数和排在前面的人（默认 ${TURN_PEOPLE_DEFAULT} 人，最多 ${TURN_PEOPLE_MAX} 人）及其命中的经历片段。只能读自己发起的搜索；url 可以交给用户打开完整结果。`,
+	input: z.object({
+		turnId: turnIdSchema,
+		limit: z.int().min(1).max(TURN_PEOPLE_MAX).optional(),
+	}),
+	run: (actor, { turnId, limit }) =>
+		readSearchTurn(actor, turnId, limit ?? TURN_PEOPLE_DEFAULT),
+	audit: [
+		{
+			kind: "view-people",
+			people: (out) => out.people.map((p) => p.personId),
+			tokenOnly: true,
+		},
+	],
+});

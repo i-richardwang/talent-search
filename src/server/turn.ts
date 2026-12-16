@@ -6,8 +6,9 @@ import { UnansweredError, understand } from "#/agents/search/understand";
 import { db } from "#/db";
 import type { SearchTurn } from "#/db/schema";
 import { searchTurn } from "#/db/schema";
-import { type EndpointFault, endpointFault } from "#/platform/ai/endpoint";
+import { endpointFault } from "#/platform/ai/endpoint";
 import { profileConfigured } from "#/platform/ai/router";
+import type { AttemptFault } from "#/search/attempt-fault";
 import { compileCondition } from "#/search/execute";
 import { historyLines } from "#/search/history";
 import type { TurnNotes } from "#/search/intent";
@@ -237,12 +238,6 @@ export async function createTurn(
 	});
 }
 
-export type AttemptFault =
-	| "unconfigured"
-	| EndpointFault
-	| "unanswered"
-	| "broken";
-
 /** 心跳续租间隔与租约超时；独立于模型请求超时，排队和等待模型响应期间持续续租。 */
 const HEARTBEAT_MS = 10_000;
 const LEASE_MS = 60_000;
@@ -267,16 +262,31 @@ function ownedBy(turnId: string, attempt: string) {
 	);
 }
 
-export async function processTurn(turnId: string, attempt: string) {
+/** 发起方可以中途停下这次处理（记为已停止、可重试），并逐步收到对用户的进度说法。 */
+export type TurnWatch = {
+	signal?: AbortSignal;
+	onStep?: (step: TraceStep) => void;
+};
+
+export async function processTurn(
+	turnId: string,
+	attempt: string,
+	watch: TurnWatch = {},
+) {
 	let fault: AttemptFault | null;
 	const replaced = new AbortController();
+	const stop = () => replaced.abort();
+	watch.signal?.addEventListener("abort", stop, { once: true });
+	if (watch.signal?.aborted) stop();
 	const stopBeating = keepAlive(turnId, attempt, replaced);
 	try {
-		fault = await performAttempt(turnId, attempt, replaced);
+		fault = await performAttempt(turnId, attempt, replaced, watch.onStep);
+		if (fault === null && watch.signal?.aborted) fault = "stopped";
 	} catch (error) {
 		console.error(`AI 处理查询失败（记录 ${turnId}）：`, error);
 		fault = faultOf(error);
 	} finally {
+		watch.signal?.removeEventListener("abort", stop);
 		await stopBeating();
 	}
 	if (!fault) return;
@@ -324,6 +334,7 @@ async function performAttempt(
 	turnId: string,
 	attempt: string,
 	replaced: AbortController,
+	onStep: TurnWatch["onStep"],
 ): Promise<AttemptFault | null> {
 	if (!profileConfigured("understanding")) return "unconfigured";
 	const row = await getRow(turnId);
@@ -352,6 +363,7 @@ async function performAttempt(
 			replaced.abort();
 			replaced.signal.throwIfAborted();
 		}
+		onStep?.(step);
 	};
 	const reading = reader({
 		rootTurnId: row.rootTurnId,

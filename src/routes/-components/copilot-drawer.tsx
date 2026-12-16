@@ -1,4 +1,4 @@
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { SparklesIcon, SquarePenIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
@@ -22,6 +22,7 @@ import { Hotkey } from "#/components/ui/hotkey";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import { TextLink } from "#/components/ui/text-link";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/lib/format";
@@ -29,16 +30,18 @@ import {
 	COPILOT_MESSAGE_CHARS,
 	COPILOT_MESSAGES_MAX,
 	type CommitResult,
+	type CopilotActivity,
 	type CopilotMessage,
 	type CopilotPageContext,
 	type CopilotProposal,
+	type CopilotSearch,
 	type WorkspaceOp,
 } from "#/lib/workspace-ops";
 import {
 	commitWorkspaceOps,
 	previewWorkspaceOps,
-	runWorkspaceCopilot,
 } from "#/server/workspace-functions";
+import { COPILOT_FAILED, streamCopilot } from "../-lib/copilot-stream";
 import {
 	CopilotProposalCard,
 	type ProposalActions,
@@ -50,17 +53,30 @@ type EntryBody =
 			role: "assistant";
 			text: string;
 			proposal: CopilotProposal | null;
+			searches: CopilotSearch[];
 			committedOps?: WorkspaceOp[];
 			committed?: Pick<CommitResult, "applied" | "skipped" | "failed">;
 	  }
-	| { role: "error"; text: string };
+	| { role: "error"; text: string }
+	| { role: "notice"; text: string };
 
 type Entry = EntryBody & { id: number };
 
-const FAILED = "整理助手暂时没有回应，请稍后再试";
+/** 正在进行的一轮：正在做的事与已经说出的话。 */
+type Pending = { activities: CopilotActivity[]; text: string };
+
+const STOPPED = "已停止";
+
+function upsert(activities: CopilotActivity[], next: CopilotActivity) {
+	return activities.some((a) => a.id === next.id)
+		? activities.map((a) => (a.id === next.id ? { ...a, ...next } : a))
+		: [...activities, next];
+}
 
 function contextTags(context: CopilotPageContext) {
 	return [
+		context.turnId &&
+			(context.searchTitle ? `当前搜索：${context.searchTitle}` : "当前搜索"),
 		context.listName && `当前清单：${context.listName}`,
 		context.selectedPeople?.length &&
 			`已选 ${context.selectedPeople.length} 人`,
@@ -71,7 +87,7 @@ function contextTags(context: CopilotPageContext) {
 function historyOf(entries: Entry[], text: string): CopilotMessage[] {
 	return [
 		...entries.flatMap((e): CopilotMessage[] => {
-			if (e.role === "error") return [];
+			if (e.role === "error" || e.role === "notice") return [];
 			if (e.role === "user" || !e.proposal)
 				return [{ role: e.role, text: e.text }];
 			return [
@@ -100,15 +116,19 @@ export function CopilotDrawer() {
 	const router = useRouter();
 	const [entries, setEntries] = useState<Entry[]>([]);
 	const [draft, setDraft] = useState("");
-	const [busy, setBusy] = useState(false);
+	const [pending, setPending] = useState<Pending | null>(null);
+	const running = useRef<AbortController | null>(null);
 	const nextId = useRef(0);
 	const formRef = useRef<HTMLFormElement>(null);
 	const endRef = useRef<HTMLDivElement>(null);
+	const busy = pending !== null;
 
 	const count = entries.length;
+	const said = pending?.text.length ?? -1;
 	useEffect(() => {
-		if (count || busy) endRef.current?.scrollIntoView({ block: "end" });
-	}, [count, busy]);
+		if (count || said >= 0) endRef.current?.scrollIntoView({ block: "end" });
+	}, [count, said]);
+	useEffect(() => () => running.current?.abort(), []);
 
 	if (!workspace) return null;
 	const { context, copilotOpen, setCopilotOpen } = workspace;
@@ -150,19 +170,71 @@ export function CopilotDrawer() {
 		const messages = historyOf(entries, said);
 		add({ role: "user", text: said });
 		setDraft("");
-		setBusy(true);
+		const controller = new AbortController();
+		running.current = controller;
+		let live: Pending = { activities: [], text: "" };
+		const update = (next: Pending) => {
+			live = next;
+			setPending(next);
+		};
+		update(live);
+		let settled = false;
 		try {
-			const result = await runWorkspaceCopilot({
-				data: { messages, context, today: localDate(new Date()) },
-			});
-			add({ role: "assistant", text: result.reply, proposal: result.proposal });
+			await streamCopilot(
+				{ messages, context, today: localDate(new Date()) },
+				controller.signal,
+				(event) => {
+					switch (event.type) {
+						case "activity":
+							update({
+								...live,
+								activities: upsert(live.activities, event.activity),
+							});
+							return;
+						case "text":
+							update({ ...live, text: live.text + event.text });
+							return;
+						case "text-reset":
+							update({ ...live, text: "" });
+							return;
+						case "result":
+							settled = true;
+							add({
+								role: "assistant",
+								...event.result,
+								text: event.result.reply,
+							});
+							return;
+						case "error":
+							settled = true;
+							add({ role: "error", text: event.message });
+							return;
+					}
+				},
+			);
+			if (!settled) add({ role: "error", text: COPILOT_FAILED });
 		} catch (error) {
-			add({
-				role: "error",
-				text: error instanceof Error && error.message ? error.message : FAILED,
-			});
+			if (controller.signal.aborted) {
+				const partial = live.text.trim();
+				if (partial)
+					add({
+						role: "assistant",
+						text: partial,
+						proposal: null,
+						searches: [],
+					});
+				add({ role: "notice", text: STOPPED });
+			} else
+				add({
+					role: "error",
+					text:
+						error instanceof Error && error.message
+							? error.message
+							: COPILOT_FAILED,
+				});
 		} finally {
-			setBusy(false);
+			running.current = null;
+			setPending(null);
 		}
 	}
 
@@ -239,11 +311,7 @@ export function CopilotDrawer() {
 								/>
 							))
 						)}
-						{busy && (
-							<Text shiny size="sm" type="secondary">
-								正在整理…
-							</Text>
-						)}
+						{pending && <PendingReply pending={pending} />}
 						<div ref={endRef} />
 					</ScrollArea>
 					<form
@@ -289,6 +357,7 @@ export function CopilotDrawer() {
 										aria-label="发送"
 										disabled={draft.trim() === ""}
 										loading={busy}
+										onStop={() => running.current?.abort()}
 									/>
 								}
 							/>
@@ -316,17 +385,63 @@ function ThreadEntry({
 			</div>
 		);
 	if (entry.role === "error") return <Alert title={entry.text} type="error" />;
+	if (entry.role === "notice")
+		return (
+			<Text size="sm" type="secondary">
+				{entry.text}
+			</Text>
+		);
 	return (
 		<div className="flex flex-col gap-2">
 			<Text as="p" className="whitespace-pre-wrap">
 				{entry.text}
 			</Text>
+			{entry.searches.length > 0 && (
+				<div className="flex flex-col items-start gap-1">
+					{entry.searches.map((search) => (
+						<TextLink
+							key={search.turnId}
+							render={
+								<Link params={{ turnId: search.turnId }} to="/s/$turnId" />
+							}
+						>
+							{search.title ? `查看搜索结果：${search.title}` : "查看搜索结果"}
+						</TextLink>
+					))}
+				</div>
+			)}
 			{entry.proposal && (
 				<CopilotProposalCard
 					actions={actions}
 					onCommitted={onCommitted}
 					proposal={entry.proposal}
 				/>
+			)}
+		</div>
+	);
+}
+
+function PendingReply({ pending }: { pending: Pending }) {
+	const doing = pending.activities.filter((a) => a.state === "running");
+	return (
+		<div className="flex flex-col gap-2">
+			{doing.map((activity) => (
+				<Text key={activity.id} shiny size="sm" type="secondary">
+					{activity.detail
+						? `${activity.label}：${activity.detail}`
+						: activity.label}
+				</Text>
+			))}
+			{pending.text ? (
+				<Text as="p" className="whitespace-pre-wrap">
+					{pending.text}
+				</Text>
+			) : (
+				doing.length === 0 && (
+					<Text shiny size="sm" type="secondary">
+						正在整理…
+					</Text>
+				)
 			)}
 		</div>
 	);

@@ -21,11 +21,12 @@ import {
 	STATUS_FIELD,
 } from "#/lib/person-status";
 import { cn } from "#/lib/utils";
+import type { AttemptFault } from "#/search/attempt-fault";
 import type { QueryCondition } from "#/search/query";
 import type { SearchOutcome } from "#/search/result";
 import type { SearchSpec } from "#/search/spec";
 import { RESULT_PAGE } from "#/search/weights";
-import type { AttemptFault, SearchMode } from "#/server/turn";
+import type { SearchMode } from "#/server/turn";
 import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";
 import { type Picks, usePicking } from "../-lib/picks";

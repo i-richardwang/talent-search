@@ -5,6 +5,7 @@ import { POOL_COMMANDS } from "./pool/commands";
 import { listAssignees, listCandidates, listFollowUps } from "./pool/queries";
 import type { AnyQuery, CommandCapability } from "./registry";
 import { searchTalent } from "./search/queries";
+import { getSearchTurn, listRecentSearches } from "./search/turns";
 import { SOURCING_COMMANDS } from "./sourcing/commands";
 import { getSourcingList, listSourcingLists } from "./sourcing/queries";
 
@@ -19,6 +20,8 @@ export const QUERIES: readonly AnyQuery[] = [
 	findPeople,
 	getPersonProfile,
 	searchTalent,
+	listRecentSearches,
+	getSearchTurn,
 	listSourcingLists,
 	getSourcingList,
 	listCandidates,

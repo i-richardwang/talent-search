@@ -30,6 +30,7 @@ import type {
 	CapabilityModule,
 	Channel,
 	MutateCommand,
+	RunContext,
 	Written,
 } from "./registry";
 import { blocked } from "./verdict";
@@ -40,6 +41,7 @@ type Gate = {
 	module: CapabilityModule;
 	ability?: Ability;
 	channels: readonly Channel[];
+	prerequisite?: () => string | null;
 };
 
 /** 助手与外部 MCP 本身是可选模块，模块关闭时这两个入口上什么都不投射。 */
@@ -59,7 +61,7 @@ function refusalOf(gate: Gate, actor: Actor, channel: Channel): string | null {
 		return moduleClosedMessage(gate.module);
 	if (gate.ability && !actor.abilities[gate.ability])
 		return deniedReason(gate.ability);
-	return null;
+	return gate.prerequisite?.() ?? null;
 }
 
 const resolved = <T>(value: T | ((arg: never) => T), arg: unknown): T =>
@@ -111,11 +113,12 @@ export async function executeQuery(
 	actor: Actor,
 	channel: Channel,
 	raw: unknown,
+	context: RunContext = {},
 ): Promise<Record<string, unknown>> {
 	const refusal = refusalOf(query, actor, channel);
 	if (refusal) throw new Error(refusal);
 	const input = queryInput(query, actor).parse(raw);
-	const output = await query.run(actor, input);
+	const output = await query.run(actor, input, context);
 	await audit(query.audit, actor, input, output);
 	return output;
 }

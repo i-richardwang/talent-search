@@ -18,6 +18,7 @@ import { Route as FollowUpsRouteRouteImport } from './routes/follow-ups/route'
 import { Route as LoginRouteRouteImport } from './routes/login/route'
 import { Route as TasksRouteRouteImport } from './routes/tasks/route'
 import { Route as TermsRouteRouteImport } from './routes/terms/route'
+import { Route as ApiCopilotRouteImport } from './routes/api/copilot'
 import { Route as ApiDeriveRouteImport } from './routes/api/derive'
 import { Route as ApiReviewRouteImport } from './routes/api/review'
 import { Route as AuditEventIdRouteImport } from './routes/audit/$eventId'
@@ -82,6 +83,11 @@ const TasksRouteRoute = TasksRouteRouteImport.update({
 const TermsRouteRoute = TermsRouteRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCopilotRoute = ApiCopilotRouteImport.update({
+  id: '/api/copilot',
+  path: '/api/copilot',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDeriveRoute = ApiDeriveRouteImport.update({
@@ -198,6 +204,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRouteRouteWithChildren
   '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
+  '/api/copilot': typeof ApiCopilotRoute
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
@@ -229,6 +236,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRouteRouteWithChildren
   '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
+  '/api/copilot': typeof ApiCopilotRoute
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
@@ -261,6 +269,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRouteRouteWithChildren
   '/lists/$listId': typeof ListsListIdRouteRouteWithChildren
   '/s/$turnId': typeof STurnIdRouteRouteWithChildren
+  '/api/copilot': typeof ApiCopilotRoute
   '/api/derive': typeof ApiDeriveRoute
   '/api/review': typeof ApiReviewRoute
   '/audit/$eventId': typeof AuditEventIdRoute
@@ -294,6 +303,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/lists/$listId'
     | '/s/$turnId'
+    | '/api/copilot'
     | '/api/derive'
     | '/api/review'
     | '/audit/$eventId'
@@ -325,6 +335,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/lists/$listId'
     | '/s/$turnId'
+    | '/api/copilot'
     | '/api/derive'
     | '/api/review'
     | '/audit/$eventId'
@@ -356,6 +367,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/lists/$listId'
     | '/s/$turnId'
+    | '/api/copilot'
     | '/api/derive'
     | '/api/review'
     | '/audit/$eventId'
@@ -388,6 +400,7 @@ export interface RootRouteChildren {
   TermsRouteRoute: typeof TermsRouteRouteWithChildren
   ListsListIdRouteRoute: typeof ListsListIdRouteRouteWithChildren
   STurnIdRouteRoute: typeof STurnIdRouteRouteWithChildren
+  ApiCopilotRoute: typeof ApiCopilotRoute
   ApiDeriveRoute: typeof ApiDeriveRoute
   ApiReviewRoute: typeof ApiReviewRoute
   PPersonIdRoute: typeof PPersonIdRoute
@@ -463,6 +476,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/copilot': {
+      id: '/api/copilot'
+      path: '/api/copilot'
+      fullPath: '/api/copilot'
+      preLoaderRoute: typeof ApiCopilotRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/derive': {
@@ -715,6 +735,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRouteRoute: TermsRouteRouteWithChildren,
   ListsListIdRouteRoute: ListsListIdRouteRouteWithChildren,
   STurnIdRouteRoute: STurnIdRouteRouteWithChildren,
+  ApiCopilotRoute: ApiCopilotRoute,
   ApiDeriveRoute: ApiDeriveRoute,
   ApiReviewRoute: ApiReviewRoute,
   PPersonIdRoute: PPersonIdRoute,

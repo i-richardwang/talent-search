@@ -18,6 +18,8 @@ import { Divider } from "#/components/ui/divider";
 import { AnsweredQuestion, Question } from "#/components/ui/question";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import type { AttemptFault } from "#/search/attempt-fault";
+import { FAULT_COPY, FAULT_EXIT_LABEL } from "#/search/attempt-fault";
 import type { TurnNotes } from "#/search/intent";
 import { labelsInSentence, type QueryCondition } from "#/search/query";
 import {
@@ -26,16 +28,16 @@ import {
 	queryOfSpec,
 	sameConditions,
 } from "#/search/spec";
-import type {
-	DiscoveryTrace,
-	FoundTrace,
-	Probe,
-	SubmitIssue,
-	TraceStep,
+import {
+	type DiscoveryTrace,
+	type FoundTrace,
+	type Probe,
+	type SubmitIssue,
+	stepTitle,
+	type TraceStep,
 } from "#/search/trace";
 import type { ThreadTurn } from "#/server/explain";
-import type { AttemptFault, Progress, Turn } from "#/server/turn";
-import { FAULT_COPY, FAULT_EXIT_LABEL } from "../-lib/attempt";
+import type { Progress, Turn } from "#/server/turn";
 import { ELAPSED_SHOW_AFTER_MS, lasting, useElapsed } from "../-lib/elapsed";
 import { ConditionList } from "./condition-detail";
 import { IconCell } from "./icon-cell";
@@ -422,46 +424,6 @@ export function answerAt(
 	n: number,
 ): string | null {
 	return choices.others[n - 2]?.label ?? null;
-}
-
-function stepTitle(step: TraceStep) {
-	switch (step.tool) {
-		case "find":
-			return { action: "查看人才库里的说法", keyword: "" };
-		case "discover":
-			return discoveryTitle(step.discovery);
-		case "probe":
-			return {
-				action: "试搜",
-				keyword: step.probe.conditions.map((c) => c.label).join("、"),
-			};
-		case "read":
-			return { action: "查看候选人的经历", keyword: "" };
-		case "score":
-			return { action: "评估经历与要求的匹配程度", keyword: "" };
-		case "judge":
-			return { action: "判断这些经历是否符合", keyword: "" };
-		case "submit":
-			return {
-				action: "调整搜索条件",
-				keyword: [
-					...new Set(
-						step.issues.flatMap((i) => (i.subject ? [i.subject] : [])),
-					),
-				].join("、"),
-			};
-	}
-}
-
-function discoveryTitle(d: DiscoveryTrace) {
-	if (d.kind === "overview") return { action: "查看人才库概况", keyword: "" };
-	if (d.kind === "values") return { action: `查看${d.subject}`, keyword: "" };
-	if (d.kind === "names")
-		return {
-			action: `查找${d.subject}`,
-			keyword: d.found.map((f) => f.query).join("、"),
-		};
-	return { action: "查看人才库", keyword: "" };
 }
 
 function discoveryFindings(d: DiscoveryTrace): string[] {

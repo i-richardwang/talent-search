@@ -1,9 +1,9 @@
 import { RotateCwIcon, UsersIcon } from "lucide-react";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
+import type { AttemptFault } from "#/search/attempt-fault";
+import { FAULT_COPY, FAULT_EXIT_LABEL } from "#/search/attempt-fault";
 import type { Incomplete } from "#/search/empty";
-import type { AttemptFault } from "#/server/turn";
-import { FAULT_COPY, FAULT_EXIT_LABEL } from "../-lib/attempt";
 import { CONTINUE_LABEL, NARROW } from "../-lib/empty-state";
 
 export function incompleteText(incomplete: Incomplete) {

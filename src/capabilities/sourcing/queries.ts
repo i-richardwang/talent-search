@@ -19,6 +19,7 @@ export const listSourcingLists = defineQuery({
 	ability: "list:read",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
+	activity: "查看寻访清单",
 	description:
 		"列出我能看到的寻访清单：listId、名称、简介、状态（active 进行中 / archived 已归档）、可见范围、人数、关联的搜索，以及我能否加人、移人。",
 	input: z.object({ status: z.enum(LIST_STATUSES).optional() }),
@@ -74,6 +75,7 @@ export const getSourcingList = defineQuery({
 	ability: "list:read",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
+	activity: "查看清单成员",
 	description: (actor) => {
 		const filters = [
 			"关键词",

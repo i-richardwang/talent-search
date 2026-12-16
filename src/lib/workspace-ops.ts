@@ -225,6 +225,7 @@ export const COPILOT_SELECTED_MAX = PEOPLE_BATCH_MAX;
 export const COPILOT_MESSAGES_MAX = 12;
 export const COPILOT_MESSAGE_CHARS = 16000;
 export const COPILOT_AMBIGUOUS_MAX = 10;
+export const SEARCH_TITLE_MAX = 200;
 
 const pickedPerson = z.object({
 	personId: personIdSchema,
@@ -239,6 +240,8 @@ export const copilotPageContext = z.object({
 	personName: z.string().max(100).optional(),
 	selectedPeople: z.array(pickedPerson).max(COPILOT_SELECTED_MAX).optional(),
 	view: z.string().max(40).optional(),
+	turnId: z.string().min(1).max(64).optional(),
+	searchTitle: z.string().max(SEARCH_TITLE_MAX).optional(),
 });
 export type CopilotPageContext = z.infer<typeof copilotPageContext>;
 
@@ -339,7 +342,27 @@ export type CopilotProposal = {
 	ambiguous: CopilotAmbiguous[];
 };
 
+/** 这一轮里替用户发起的搜索，界面给出打开结果的入口。 */
+export type CopilotSearch = { turnId: string; title: string };
+
 export type CopilotTurnResult = {
 	reply: string;
 	proposal: CopilotProposal | null;
+	searches: CopilotSearch[];
 };
+
+/** 整理助手正在做的一件事：label 是事情本身，detail 是长任务当前的进展。 */
+export type CopilotActivity = {
+	id: string;
+	label: string;
+	detail?: string;
+	state: "running" | "done" | "failed";
+};
+
+/** 整理助手边做边推给页面的事件；正文以最后一段为准，text-reset 表示前面的过渡说法作废。 */
+export type CopilotStreamEvent =
+	| { type: "activity"; activity: CopilotActivity }
+	| { type: "text"; text: string }
+	| { type: "text-reset" }
+	| { type: "result"; result: CopilotTurnResult }
+	| { type: "error"; message: string };

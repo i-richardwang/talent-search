@@ -13,7 +13,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { FAULT_COPY, FAULT_EXIT_LABEL } from "#/routes/s/$turnId/-lib/attempt";
+import { FAULT_COPY, FAULT_EXIT_LABEL } from "#/search/attempt-fault";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { px, useMeasured } from "../../kit/readings";

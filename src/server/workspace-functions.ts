@@ -1,11 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { runCopilotTurn } from "#/agents/workspace/copilot";
 import { commitCommands, planCommands } from "#/capabilities/executor";
 import { tokenRequest } from "#/lib/auth";
 import { copilotTurnInput, workspaceOps } from "#/lib/workspace-ops";
 import { createApiToken, listApiTokens, revokeApiToken } from "./api-tokens";
 import { requireAbility } from "./auth-functions";
-import { runCopilotTurn } from "./workspace/copilot";
 
 const batch = z.object({ operations: workspaceOps });
 const operating = requireAbility("list:write", "pool:operate");

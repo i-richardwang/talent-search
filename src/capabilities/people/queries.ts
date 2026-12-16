@@ -16,6 +16,7 @@ export const findPeople = defineQuery({
 	module: "core",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
+	activity: "查人",
 	description: (actor) => {
 		const fields = [
 			"personId",
@@ -55,6 +56,7 @@ export const getPersonProfile = defineQuery({
 	module: "core",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
+	activity: "查看人员资料",
 	description: (actor) => {
 		const parts = [
 			"职业经历",

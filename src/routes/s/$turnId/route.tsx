@@ -15,6 +15,7 @@ import {
 	usePublishSelection,
 	usePublishWorkspaceContext,
 } from "#/components/workspace-context";
+import { SEARCH_TITLE_MAX } from "#/lib/workspace-ops";
 import type { Condition } from "#/search/condition";
 import { keywordsOf, keywordTitle } from "#/search/keywords";
 import type { QueryCondition } from "#/search/query";
@@ -180,7 +181,13 @@ function Workbench() {
 	const { abilities } = useViewerPermissions();
 	const picking = usePicking();
 	const picks = usePicks(turnId, outcome);
-	usePublishWorkspaceContext({ page: "search" });
+	const title =
+		mode === "conversation" ? turn.title : keywords && keywordTitle(keywords);
+	usePublishWorkspaceContext({
+		page: "search",
+		turnId,
+		...(title ? { searchTitle: title.slice(0, SEARCH_TITLE_MAX) } : {}),
+	});
 	usePublishSelection([...picks.picked.values()]);
 
 	const canMore = canLoadMore(view, total);
@@ -241,11 +248,7 @@ function Workbench() {
 								)}
 							</>
 						}
-						title={
-							mode === "conversation"
-								? turn.title
-								: keywords && keywordTitle(keywords)
-						}
+						title={title}
 					/>
 				}
 				list={

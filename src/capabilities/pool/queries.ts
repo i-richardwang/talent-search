@@ -15,6 +15,7 @@ export const listCandidates = defineQuery({
 	ability: "pool:read",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
+	activity: "查看外部人才库",
 	description:
 		"按条件浏览外部人才库：可按关键词（姓名、公司岗位、跟进人或最近联系纪要）、求职意向（含「未触达」）、跟进日期（due 已到期 / week 一周内 / unset 未约）、跟进人（unassigned 未分配 / mine 我负责 / 具体 userId）筛选并排序翻页（每页 50 人）。",
 	input: candidateFilters.omit({ pendingOnly: true }).extend({
@@ -59,6 +60,7 @@ export const listFollowUps = defineQuery({
 	ability: "pool:operate",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
+	activity: "查看跟进队列",
 	description: (actor) =>
 		`读取我的跟进队列：view=due 是已到下次跟进日、该我联系的人；view=owned 是我负责跟进的全部候选人。每页 50 人，带最近一次联系的纪要${actor.abilities["list:read"] ? "与所在清单" : ""}。`,
 	input: followUpFilters.extend({
@@ -108,6 +110,7 @@ export const listAssignees = defineQuery({
 	ability: "pool:operate",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
+	activity: "查找可以接手跟进的同事",
 	description:
 		"列出可以接手外部候选人跟进的同事（userId 与显示名），用来把「转给小赵」这类说法确定到具体账号。",
 	input: z.object({}),

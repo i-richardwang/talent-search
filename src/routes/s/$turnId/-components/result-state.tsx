@@ -7,12 +7,17 @@ import {
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Text } from "#/components/ui/text";
+import type { AttemptFault } from "#/search/attempt-fault";
+import {
+	FAULT_COPY,
+	FAULT_EXIT_LABEL,
+	faultExits,
+} from "#/search/attempt-fault";
 import type { EmptyReason } from "#/search/empty";
 import type { QueryCondition } from "#/search/query";
 import type { SearchOutcome } from "#/search/result";
 import { queryOfSpec, type SearchSpec } from "#/search/spec";
-import type { AttemptFault, SearchMode } from "#/server/turn";
-import { FAULT_COPY, FAULT_EXIT_LABEL, faultExits } from "../-lib/attempt";
+import type { SearchMode } from "#/server/turn";
 import { ELAPSED_SHOW_AFTER_MS, lasting, useElapsed } from "../-lib/elapsed";
 import { emptyState } from "../-lib/empty-state";
 import type { ListWait, SearchPhase } from "../-lib/nav-phase";

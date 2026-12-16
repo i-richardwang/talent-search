@@ -11,11 +11,10 @@ import {
 	NO_KEYWORDS,
 } from "#/search/keywords";
 import { searchAs } from "#/search/search";
-import { cardOf } from "../people/cards";
 import { defineQuery } from "../registry";
+import { peopleOf } from "./people";
 
 const SEARCH_LIMIT = 30;
-const EVIDENCE_SHOWN = 3;
 
 const keywordInput = z.array(z.string().trim().min(1)).max(10).optional();
 
@@ -44,6 +43,7 @@ export const searchTalent = defineQuery({
 	module: "core",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
+	activity: "按关键词搜人",
 	description:
 		"按关键词搜人（同一类填多个词表示都要有）：what 是经历或技能，company、department、school 是公司、部门、学校名，minMonths 是相关经历最少月数。只做字面检索，不理解长句。返回命中总数与排在前面的人及其命中的经历片段。",
 	input: z.object({
@@ -65,20 +65,7 @@ export const searchTalent = defineQuery({
 		);
 		return {
 			total: outcome.total,
-			people: outcome.results.map((r) => ({
-				...cardOf(r.person, { pool: actor.abilities["pool:read"] }),
-				evidence:
-					"evidence" in r
-						? r.evidence.slice(0, EVIDENCE_SHOWN).map((e) => ({
-								company: e.company,
-								department: e.department,
-								title: e.title,
-								startDate: e.startDate,
-								endDate: e.endDate,
-								phrase: e.phrase,
-							}))
-						: [],
-			})),
+			people: peopleOf(outcome, actor, input.limit ?? SEARCH_LIMIT),
 		};
 	},
 	audit: [
