@@ -54,13 +54,6 @@ export function rangeNote(range: {
 		: null;
 }
 
-export function rangeLabel(range: {
-	visibility: ProfileVisibility;
-	orgPath: string | null;
-}) {
-	return rangeNote(range) ?? "全公司可见";
-}
-
 /** 可见的外部资料全部只限指定组织时，合并各组织为一句提示；有任意全公司可见的资料或没有资料时不标注。 */
 export function restrictedRangeNote(
 	sources: readonly {
