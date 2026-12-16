@@ -4,6 +4,7 @@ import { type Ability, poolAccessOf } from "#/lib/auth";
 import { deployment } from "#/lib/deployment.server";
 import type { DeploymentConfig } from "#/lib/modules";
 import { tableQuery } from "#/lib/paging";
+import { profileConfigured } from "#/platform/ai/router";
 import { requireViewer, viewer } from "./access";
 import {
 	accountOrgs,
@@ -16,7 +17,6 @@ import {
 	setUserRole,
 	setUserScope,
 } from "./accounts";
-import { copilotConfigured, touchAssistConfigured } from "./chat";
 
 /** 登录前也要用（登录页、404），只下发形态、模块与实例名。 */
 export const loadDeployment = createServerFn({ method: "GET" }).handler(
@@ -33,8 +33,9 @@ export const currentUser = createServerFn({ method: "GET" }).handler(
 				username: user.username,
 				admin: user.admin,
 				abilities: user.abilities,
-				touchAssist: user.abilities["pool:operate"] && touchAssistConfigured(),
-				copilot: user.abilities["copilot:use"] && copilotConfigured(),
+				touchAssist:
+					user.abilities["pool:operate"] && profileConfigured("touch"),
+				copilot: user.abilities["copilot:use"] && profileConfigured("copilot"),
 				orgs: await accountOrgs(user.id),
 			}
 		);

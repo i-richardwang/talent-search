@@ -8,6 +8,7 @@ const teardown = await setup({ corpusWriter: true });
 after(teardown);
 const { db, pool } = await import("#/db");
 const { derive, progress } = await import("#/corpus/derive");
+const { solveCorpusQueue } = await import("#/agents/corpus/solver");
 const { SYSTEM: EXTRACT_SYSTEM } = await import("#/corpus/extract");
 const { search } = await import("#/search/search");
 const { personDetail } = await import("#/server/data");
@@ -23,7 +24,11 @@ async function runDerive(budgetMs = 10_000, refresh?: DeriveRefresh) {
 	const session = await acquireCorpusSession(true, "derive");
 	assert.ok(session);
 	try {
-		return await derive(session, () => {}, budgetMs, undefined, refresh);
+		return await derive(session, () => {}, {
+			budgetMs,
+			solve: solveCorpusQueue,
+			refresh,
+		});
 	} finally {
 		await session.release();
 	}
@@ -289,7 +294,7 @@ test("抽取任务中断时，已完成的对齐仍可单独生效", async () =>
 		kind === "extract" ? "中断" : undefined,
 	);
 	try {
-		await assert.rejects(runDerive(), { name: "AI_ToolChoiceViolationError" });
+		await assert.rejects(runDerive(), /extract agent 未完成本批工具调用/);
 		assert.equal((await states())[0]?.extract_version, null);
 		assert.equal((await states())[0]?.seq_inferred_l2, "分析");
 	} finally {

@@ -178,7 +178,7 @@ async function decide(
 	index: number,
 	verdicts: Map<number, boolean>,
 ): Promise<Decision> {
-	const { judgeSegments } = await import("#/server/llm");
+	const { judgeSegments } = await import("#/agents/search/judge");
 	const { segmentBatches } = await import("#/server/segment-batches");
 	const ids = shuffled([
 		...new Set(trial.facts.filter((f) => f.claim === index).map((f) => f.id)),

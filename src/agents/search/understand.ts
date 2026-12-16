@@ -1,78 +1,17 @@
 import "@tanstack/react-start/server-only";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import {
-	generateText,
-	InvalidToolInputError,
-	isStepCount,
-	type ToolCallRepairFunction,
-	ToolChoiceViolationError,
-	type ToolSet,
-	tool,
-} from "ai";
-import { z } from "zod";
-import { gate } from "#/lib/concurrent";
 import { enabledModules } from "#/lib/deployment.server";
 import { cacheByModules, type ModuleSet } from "#/lib/modules";
+import { runAgent } from "#/platform/ai/runtime";
 import { catalogText } from "#/search/catalog";
 import type { Understood, Vocabulary } from "#/search/intent";
 import { withOff } from "#/search/query";
 import type { CompanyFacts, Matched, StreamFact } from "#/search/trace";
-import { MAX_MATCH_SCORE } from "#/search/weights";
-import { type AgentTools, SUBMIT } from "./agent-tools";
-import { endpointPolicy, positiveInt, thinkingSwitch } from "./endpoint";
-import type { Judge } from "./reading";
-import type { SegmentBatch } from "./segment-batches";
-
-const BASE_URL = process.env.LLM_BASE_URL;
-const API_KEY = process.env.LLM_API_KEY;
-const MODEL = process.env.LLM_MODEL;
-
-/** 思考开关；推理模型的思考 token 占用 MAX_OUTPUT_TOKENS 预算，易导致步内无法输出工具调用，通常设为 false。 */
-const ENABLE_THINKING = process.env.LLM_ENABLE_THINKING?.trim();
-
-const TIMEOUT_MS = positiveInt(process.env.LLM_TIMEOUT_MS, 60_000);
-const MAX_OUTPUT_TOKENS = positiveInt(
-	process.env.LLM_MAX_OUTPUT_TOKENS,
-	16_000,
-);
-const RETRIES = 1;
-const request = endpointPolicy({ timeoutMs: TIMEOUT_MS, retries: RETRIES });
+import { type AgentTools, SUBMIT } from "#/server/agent-tools";
 
 const AGENT_STEPS = 10;
 
-/** 进程级读经历/评分请求并发上限，防止多用户并发查询打满模型端点。 */
-const READ_CONCURRENCY = positiveInt(process.env.LLM_READ_CONCURRENCY, 8);
-const readGate = gate(READ_CONCURRENCY);
-
 const LAST_STEP =
 	"工具调用步数已用尽。请立即基于当前已有信息，调用 submit 提交搜索条件。";
-
-// provider 延迟到首次使用时创建，未配置模型的进程可以安全导入本模块。
-let model: ReturnType<ReturnType<typeof createOpenAICompatible>> | null = null;
-function getModel() {
-	if (!BASE_URL || !MODEL)
-		throw new Error(
-			"查询理解端点未配置：需要 LLM_BASE_URL 与 LLM_MODEL（见 .env.example）",
-		);
-	if (!model)
-		model = createOpenAICompatible({
-			name: "talent-llm",
-			baseURL: BASE_URL,
-			...(API_KEY && { apiKey: API_KEY }),
-			fetch: request,
-			...thinkingSwitch(ENABLE_THINKING),
-		})(MODEL);
-	return model;
-}
-
-const READING = `你是人才搜索系统的经历审核员。输入包含单条筛选条件的 label 与 criterion，以及一批待审核的经历片段（segments，每段含编号 n、公司或部门、序列、岗位、已抽取技能及投入深度“主导/做过/提到”、简历原文）。
-
-## 判定规则
-- 逐段依据 criterion 判断候选人**本人**在该段经历中是否实际从事过目标工作，仅通过 judge 工具一次提交所有符合段的编号列表（fits）；无符合段时提交空数组。未提交的编号默认记为不匹配。
-- 综合公司、部门、序列、岗位、技能与原文整体判断，不要仅因字面命中就判为符合；仅提及、旁观配合或从事相近但不同的工作均判为不匹配。
-- 部分经历仅登记序列与岗位（无技能或详细描述）：若序列或岗位本身即明确对应 criterion 所指职能（如要求做过招聘、岗位为“招聘专员”），应判为符合；仅当岗位名称无法看出具体职能时判为不匹配。
-- 严格遵循 criterion 声明的包含与排除边界；仅依据给定文本，不臆测未写内容；不考虑经历时间远近与持续时长。
-- 审阅全部片段避免遗漏，单次调用提交完整 fits 数组。`;
 
 const TOUCH_GUIDE = `- **联系记录**：按历史沟通内容检索用 \`from: "person"\` 配合 \`exists (select 1 from touch t where t.person_id = p.person_id and ...)\`，联系备注不作为经历判据。`;
 
@@ -282,6 +221,10 @@ export class UnansweredError extends Error {
 	override name = "UnansweredError";
 }
 
+/**
+ * 查询理解编译器（blind 区）：输入只有 HR 这句话、条件表、目录取值与历史原话，
+ * 不含候选人姓名与工号；产出经 submit 工具校验并试跑的完整条件表。
+ */
 export async function understand(
 	text: string,
 	{
@@ -298,24 +241,9 @@ export async function understand(
 	agent: AgentTools,
 	abortSignal?: AbortSignal,
 ): Promise<Understood> {
-	const result = await generateText({
-		model: getModel(),
-		maxRetries: 0,
-		tools: agent.tools,
-		toolChoice: "required",
-		repairToolCall: trailingBrackets,
-		// 串行执行同一步内的工具调用，避免 probe 与 read 并发读写本轮已确认状态
-		toolCallConcurrency: 1,
-		abortSignal,
-		stopWhen: [isStepCount(AGENT_STEPS), agent.passed],
-		prepareStep: ({ stepNumber, messages }) =>
-			stepNumber === AGENT_STEPS - 1
-				? {
-						activeTools: [SUBMIT],
-						toolChoice: { type: "tool", toolName: SUBMIT },
-						messages: [...messages, { role: "user", content: LAST_STEP }],
-					}
-				: {},
+	const outcome = await runAgent({
+		profile: "understanding",
+		zone: "blind",
 		instructions: systemPrompt(),
 		prompt: [
 			"取值",
@@ -328,180 +256,28 @@ export async function understand(
 			`\n当前的条件表：${JSON.stringify(agent.base.map((c) => withOff(c, null)))}`,
 			`\n这句话：${text}`,
 		].join("\n"),
-		temperature: 0,
-		maxOutputTokens: MAX_OUTPUT_TOKENS,
-	}).then(
-		({ finishReason, text }) => ({ finishReason, text }),
-		(error) => {
-			// 末步未触发工具调用时 SDK 会抛 ToolChoiceViolationError，但此前已通过校验的提交仍有效
-			if (!ToolChoiceViolationError.isInstance(error)) throw error;
-			const text = error.content
-				.flatMap((part) => (part.type === "text" ? [part.text] : []))
-				.join("");
-			return { finishReason: error.finishReason, text };
-		},
-	);
+		tools: agent.tools,
+		toolChoice: "required",
+		// 串行执行同一步内的工具调用，避免 probe 与 read 并发读写本轮已确认状态
+		toolCallConcurrency: 1,
+		maxSteps: AGENT_STEPS,
+		done: agent.passed,
+		prepareStep: ({ stepNumber, messages }) =>
+			stepNumber === AGENT_STEPS - 1
+				? {
+						activeTools: [SUBMIT],
+						toolChoice: { type: "tool", toolName: SUBMIT },
+						messages: [...messages, { role: "user", content: LAST_STEP }],
+					}
+				: {},
+		abortSignal,
+	});
 	const answer = agent.answer();
 	if (!answer)
 		throw new UnansweredError(
-			`查询理解模型没有提交搜索条件：finishReason=${result.finishReason}，` +
-				`text=${JSON.stringify(result.text.slice(0, 200))}`,
+			`查询理解模型没有提交搜索条件：finishReason=${outcome.finishReason}，` +
+				`text=${JSON.stringify(outcome.text.slice(0, 200))}`,
 		);
 	if ("error" in answer) throw new UnansweredError(answer.error);
 	return answer.result;
-}
-
-/** 修复部分模型在工具参数 JSON 末尾多输出闭合括号的缺陷，截取首个完整对象后再走 schema 校验。 */
-const trailingBrackets: ToolCallRepairFunction<ToolSet> = async ({
-	toolCall,
-	error,
-}) => {
-	if (!InvalidToolInputError.isInstance(error)) return null;
-	const object = leadingObject(toolCall.input);
-	return object === null ? null : { ...toolCall, input: object };
-};
-
-function leadingObject(text: string): string | null {
-	const start = text.search(/\S/);
-	if (text[start] !== "{") return null;
-	let depth = 0;
-	let quoted = false;
-	let escaped = false;
-	for (let i = start; i < text.length; i++) {
-		const ch = text[i];
-		if (quoted) {
-			if (escaped) escaped = false;
-			else if (ch === "\\") escaped = true;
-			else if (ch === '"') quoted = false;
-		} else if (ch === '"') quoted = true;
-		else if (ch === "{" || ch === "[") depth++;
-		else if ((ch === "}" || ch === "]") && --depth === 0)
-			return /^[\s}\]]*$/.test(text.slice(i + 1))
-				? text.slice(start, i + 1)
-				: null;
-	}
-	return null;
-}
-
-const SEGMENT_RETRIES = 1;
-
-const judgeInput = z.object({
-	fits: z.array(z.int()).meta({
-		description: "本批中符合判据的经历编号列表；无符合项传空数组",
-	}),
-});
-const judgeTool = tool({
-	description: "提交本批经历中符合判据的编号列表。",
-	inputSchema: judgeInput,
-});
-
-function segmentAnswer<T>(
-	name: "judge" | "score",
-	tools: ToolSet,
-	instructions: string,
-	batch: SegmentBatch,
-	abortSignal: AbortSignal | undefined,
-	parse: (input: unknown, expected: Set<number>) => T | null,
-	failure: string,
-): Promise<T> {
-	return readGate(async () => {
-		const expected = new Set(batch.segments.map(({ n }) => n));
-		const prompt = JSON.stringify(batch);
-		for (let attempt = 0; attempt <= SEGMENT_RETRIES; attempt++) {
-			abortSignal?.throwIfAborted();
-			try {
-				const { toolCalls } = await generateText({
-					model: getModel(),
-					maxRetries: 0,
-					tools,
-					toolChoice: { type: "tool", toolName: name },
-					repairToolCall: trailingBrackets,
-					abortSignal,
-					instructions,
-					prompt,
-					temperature: 0,
-					maxOutputTokens: MAX_OUTPUT_TOKENS,
-				});
-				const [call] = toolCalls;
-				if (toolCalls.length === 1 && call?.toolName === name) {
-					const result = parse(call.input, expected);
-					if (result !== null) return result;
-				}
-			} catch (error) {
-				if (!ToolChoiceViolationError.isInstance(error)) throw error;
-			}
-		}
-		throw new Error(failure);
-	});
-}
-
-export const judgeSegments: Judge = (batch, signal) =>
-	segmentAnswer(
-		"judge",
-		{ judge: judgeTool },
-		READING,
-		batch,
-		signal,
-		(input, expected) => {
-			const answer = judgeInput.safeParse(input);
-			if (!answer.success) return null;
-			const fits = new Set(answer.data.fits);
-			for (const n of fits) if (!expected.has(n)) return null;
-			return [...fits];
-		},
-		"读经历的模型没有按约定交结论：需要一份来自本批编号的回答",
-	);
-
-const SCORING = `每段经历均已按 criterion 确认为符合。请为每段给出 1–100 的整数匹配分，衡量本人实际承担的工作与该要求的贴合程度。
-
-## 评分维度与锚点
-依据工作对象、本人负责任务、所处环节与职责范围综合定分（可使用区间内任意整数）：
-- 低分区：仅涉及目标工作中非常有限或边缘的一步；
-- 中分区：直接承担目标工作中具有实质作用的部分职责；
-- 高分区：本人职责与目标工作大部分重合；
-- 接近满分：职责、对象与范围高度吻合。
-
-示例：要求“建设数据仓库”时，仅维护既有入仓任务约 24 分，负责交易主题分层建模与入仓约 73 分，直接负责新仓从建模到上线约 96 分；若要求改为“维护入仓任务”，第一段亦可给高分。
-
-## 评分约束
-- 仅依据已有文本可支持的职责判断；岗位名称本身已清晰表明承担目标工作的也可给高分。
-- 描述长短、关键词堆砌、公司名气、职级、年限及是否列举量化业绩均不单独加分。
-- 逐段按统一绝对尺度打分，职责证据等价可同分，不按批次内相对排名拉分。调用 score 覆盖全部编号 n。`;
-
-const scoreInput = z.strictObject({
-	scores: z.array(
-		z.strictObject({
-			n: z.int(),
-			score: z.int().min(1).max(MAX_MATCH_SCORE),
-		}),
-	),
-});
-const scoreTool = tool({
-	description: "提交已符合的每段经历的匹配分。",
-	inputSchema: scoreInput,
-});
-
-export function scoreSegments(batch: SegmentBatch, signal?: AbortSignal) {
-	return segmentAnswer(
-		"score",
-		{ score: scoreTool },
-		SCORING,
-		batch,
-		signal,
-		(input, expected) => {
-			const answer = scoreInput.safeParse(input);
-			if (!answer.success) return null;
-			const scores = new Map(
-				answer.data.scores.map(({ n, score }) => [n, score]),
-			);
-			if (
-				scores.size !== expected.size ||
-				scores.size !== answer.data.scores.length
-			)
-				return null;
-			for (const n of expected) if (!scores.has(n)) return null;
-			return scores;
-		},
-		"匹配评分未完整覆盖已确认的经历",
-	);
 }

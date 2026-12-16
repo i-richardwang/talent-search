@@ -4,10 +4,10 @@ import { answerChat, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
-// 服务端模块在加载期读取环境变量，须在动态 import 前清除
 delete process.env.EMBED_BASE_URL;
 
 const { derive } = await import("#/corpus/derive");
+const { solveCorpusQueue } = await import("#/agents/corpus/solver");
 const { review } = await import("#/corpus/review");
 const { guideIdentity } = await import("#/corpus/review-guide");
 const { pool } = await import("#/db");
@@ -33,7 +33,7 @@ test("解析不需要嵌入端点", async () => {
 					release: async () => client.release(),
 				},
 				() => {},
-				10_000,
+				{ budgetMs: 10_000, solve: solveCorpusQueue },
 			),
 			{ done: 1, left: 0 },
 		);
@@ -67,8 +67,7 @@ test("整理说出没法收集，队列里判过的词照常生效", async () =>
 	await review(
 		{ client: pool, outsideWriter: (work) => work() },
 		(line) => said.push(line),
-		"external",
-		null,
+		{ judge: "external", rejudge: null, solve: solveCorpusQueue },
 	);
 	assert.match(said.join("\n"), /未配置嵌入端点/);
 	const { rows } = await pool.query<{ word: string; canonical: string }>(

@@ -1,10 +1,10 @@
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
+import { scoreSegments } from "#/agents/search/score";
 import { concurrently } from "#/lib/concurrent";
 import { withSearchFacts } from "#/search/execute";
 import { type Query, rolesOf } from "#/search/query";
 import { readSegmentTexts, savedScores, saveScores } from "./judged";
-import { scoreSegments } from "./llm";
 import type { RecordStep } from "./reading";
 import { READ_PARALLEL, segmentBatches } from "./segment-batches";
 

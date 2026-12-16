@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { eq, ne, sql } from "drizzle-orm";
+import { solveCorpusQueue } from "#/agents/corpus/solver";
 import type { SyncPart } from "#/corpus/contract";
 import {
 	type DeriveProgress,
@@ -59,23 +60,22 @@ const WORK: Record<TaskKind, TaskWork> = {
 		return sync(session, source, report, part);
 	},
 	derive: async (session, report, { runId, refresh }) => {
-		await derive(
-			session,
-			report,
-			DERIVE_BUDGET_MS,
-			async (client, segments) => {
+		await derive(session, report, {
+			budgetMs: DERIVE_BUDGET_MS,
+			solve: solveCorpusQueue,
+			recordBatch: async (client, segments) => {
 				await client.query(
 					"update task_run set processed=processed+$2 where id=$1",
 					[runId, segments],
 				);
 			},
 			refresh,
-		);
+		});
 	},
 	review: async (session, report, { rejudge }) => {
 		const judge = reviewJudge();
 		if (judge === "off") return;
-		await review(session, report, judge, rejudge);
+		await review(session, report, { judge, rejudge, solve: solveCorpusQueue });
 		if (judge === "external" && !configured())
 			report("  外部整理接口未启用，请配置独立于 DERIVE_TOKEN 的 REVIEW_TOKEN");
 	},

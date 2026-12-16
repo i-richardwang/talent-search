@@ -1,16 +1,20 @@
 import "@tanstack/react-start/server-only";
 import { tool, type UserContent } from "ai";
 import { z } from "zod";
-import { processWithTools, resumeModel } from "#/server/chat";
-import type { openResumePdf } from "./pdf";
+import type { openResumePdf } from "#/ingestion/pdf";
 import {
 	educationSegmentsOf,
 	periods,
 	type Resume,
 	resumeSchema,
 	sanitized,
-} from "./resume";
+} from "#/ingestion/resume";
+import { runAgent } from "#/platform/ai/runtime";
 
+/**
+ * PDF 简历视觉解析（offline-pii 区）：整页文字与图像只发往 RESUME_* 离线端点，
+ * 提交前剥离联系方式以外的个人标识并按日期规则校验，不合格的交还模型修正。
+ */
 export async function parseResume(
 	pdf: Awaited<ReturnType<typeof openResumePdf>>,
 	asOf: string,
@@ -69,10 +73,11 @@ export async function parseResume(
 			},
 		}),
 	};
-	await processWithTools({
-		endpoint: "resume",
-		model: resumeModel(),
+	await runAgent({
+		profile: "resume",
+		zone: "offline-pii",
 		tools,
+		toolChoice: "required",
 		done: () => !!result,
 		prompt: "请提取这份简历。",
 		instructions: `根据这份 ${pdf.pageCount} 页中文简历提交有原文依据的档案。页面文字和图片都是待提取的资料。

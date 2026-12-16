@@ -5,9 +5,8 @@ import { seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { authorized, configured, limitOf, pending, submit } = await import(
-	"#/server/review"
-);
+const { authorized, configured, submit } = await import("#/server/review");
+const { claimReviewBatch, reviewLimitOf } = await import("#/corpus/work-queue");
 const { openWords } = await import("#/corpus/judgment");
 const { guideIdentity } = await import("#/corpus/review-guide");
 const { pool } = await import("#/db");
@@ -124,12 +123,12 @@ describe("鉴权", () => {
 
 describe("取词的 limit", () => {
 	test("缺失、非法用默认值，超上限取上限，不否掉整次请求", () => {
-		assert.equal(limitOf("http://x/api/review"), 20);
-		assert.equal(limitOf("http://x/api/review?limit=abc"), 20);
-		assert.equal(limitOf("http://x/api/review?limit=0"), 20);
-		assert.equal(limitOf("http://x/api/review?limit=-3"), 20);
-		assert.equal(limitOf("http://x/api/review?limit=5"), 5);
-		assert.equal(limitOf("http://x/api/review?limit=9999"), 100);
+		assert.equal(reviewLimitOf("http://x/api/review"), 20);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=abc"), 20);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=0"), 20);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=-3"), 20);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=5"), 5);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=9999"), 100);
 	});
 });
 
@@ -269,7 +268,7 @@ describe("提交判定", () => {
 	});
 
 	test("取词同时给出词、参考词与标准的同一份身份", async () => {
-		const view = await pending(20);
+		const view = await claimReviewBatch(20);
 		const word = view.words.find((one) => one.id === id);
 		assert.ok(word);
 		assert.equal(word.word, "数据分析工作");

@@ -9,7 +9,7 @@ const { readDeriveInputs, receiveDeriveResults } = await import(
 );
 const { runTask, deriveProgress } = await import("#/server/tasks");
 const { pool } = await import("#/db");
-const { chatConfigured } = await import("#/server/chat");
+const { profileConfigured } = await import("#/platform/ai/router");
 const { listAudit } = await import("#/server/audit");
 const fixtureModel = process.env.EXTRACT_MODEL;
 afterEach(() => {
@@ -66,7 +66,7 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 	const model = process.env.EXTRACT_MODEL;
 	assert.ok(model);
 	delete process.env.EXTRACT_MODEL;
-	assert.equal(chatConfigured(), false);
+	assert.equal(profileConfigured("extract"), false);
 	const url = "http://local/api/derive?kind=extract";
 	assert.equal((await readDeriveInputs(new Request(url))).status, 404);
 	process.env.DERIVE_MODE = "external";

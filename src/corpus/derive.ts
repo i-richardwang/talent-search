@@ -1,6 +1,5 @@
 import "@tanstack/react-start/server-only";
 import { sqlParameters } from "#/lib/sql";
-import { runCorpusAgent } from "#/server/corpus-agent";
 import { alignmentOf, type SeqPair } from "./align";
 import { inputKeySql, prepareDeriveRequests } from "./derive-requests";
 import {
@@ -26,6 +25,7 @@ import {
 	type CorpusSession,
 	inTransaction,
 } from "./session";
+import type { CorpusSolver } from "./work-queue";
 
 const BATCH = 200;
 
@@ -336,12 +336,18 @@ async function prepare(client: CorpusClient, loaded?: DeriveStandard) {
 
 type DeriveOutcome = { done: number; left: number };
 
+type DeriveRun = {
+	budgetMs: number;
+	/** 内置模型解析时领题作答的处理器，在写者锁之外运行。 */
+	solve: CorpusSolver;
+	recordBatch?: RecordBatch;
+	refresh?: DeriveRefresh;
+};
+
 export async function derive(
 	session: CorpusSession,
 	report: Report,
-	budgetMs: number,
-	recordBatch?: RecordBatch,
-	refresh?: DeriveRefresh,
+	{ budgetMs, solve, recordBatch, refresh }: DeriveRun,
 ): Promise<DeriveOutcome> {
 	const { client } = session;
 	const deadline = Date.now() + budgetMs;
@@ -372,7 +378,7 @@ export async function derive(
 					const now = Date.now();
 					if (now >= deadline) break;
 					try {
-						await runCorpusAgent(
+						await solve(
 							kind,
 							report,
 							now + (deadline - now) / (rows.length - index),

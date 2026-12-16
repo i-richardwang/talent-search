@@ -4,7 +4,7 @@ import { fakeEmbedding, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
-const { embedFresh } = await import("#/server/embed");
+const { embedFresh } = await import("#/platform/ai/embed");
 
 async function responding(data: unknown, run: () => Promise<void>) {
 	const original = globalThis.fetch;

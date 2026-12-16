@@ -1,59 +1,21 @@
 import "@tanstack/react-start/server-only";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { embedMany, InvalidResponseDataError } from "ai";
 import { z } from "zod";
 import { EMBED_DIM } from "#/db/schema";
-import { endpointPolicy, positiveInt } from "./endpoint";
-
-/** 词表整理需批量嵌入大量词条，较高重试次数可避免偶发抖动中断整轮任务。 */
-const RETRIES = 4;
-
-function embedSettings(env: NodeJS.ProcessEnv = process.env) {
-	const baseURL = env.EMBED_BASE_URL?.trim();
-	const model = env.EMBED_MODEL?.trim();
-	const spaceId = env.EMBED_SPACE_ID?.trim();
-	if (!baseURL || !model || !spaceId) return null;
-	return {
-		baseURL,
-		apiKey: env.EMBED_API_KEY,
-		model,
-		spaceId,
-		timeoutMs: positiveInt(env.EMBED_TIMEOUT_MS, 30_000),
-	};
-}
+import { embeddingModel, profileConfigured, resolveEndpoint } from "./router";
 
 export function embedConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-	return embedSettings(env) !== null;
-}
-
-function configured() {
-	const config = embedSettings();
-	if (!config)
-		throw new Error(
-			"嵌入端点未配置：需要 EMBED_BASE_URL、EMBED_MODEL 与 EMBED_SPACE_ID（见 .env.example）",
-		);
-	return config;
+	return profileConfigured("embed", env);
 }
 
 /** 模型、权重或归一化策略变更时需更换 EMBED_SPACE_ID 以隔离缓存。 */
 export function embedSpace(): { spaceId: string; model: string } {
-	const { spaceId, model } = configured();
-	return { spaceId, model };
-}
-
-type EmbeddingModel = ReturnType<
-	ReturnType<typeof createOpenAICompatible>["embeddingModel"]
->;
-let model: EmbeddingModel | undefined;
-function getModel() {
-	const config = configured();
-	model ??= createOpenAICompatible({
-		name: "talent-embed",
-		baseURL: config.baseURL,
-		...(config.apiKey && { apiKey: config.apiKey }),
-		fetch: endpointPolicy({ timeoutMs: config.timeoutMs, retries: RETRIES }),
-	}).embeddingModel(config.model);
-	return model;
+	if (!embedConfigured())
+		throw new Error(
+			"嵌入端点未配置：需要 EMBED_BASE_URL、EMBED_MODEL 与 EMBED_SPACE_ID（见 .env.example）",
+		);
+	const { spaceId, model } = resolveEndpoint("embed");
+	return { spaceId: spaceId as string, model: model as string };
 }
 
 const EMBEDDING_RESPONSE = z.object({
@@ -68,7 +30,7 @@ const EMBEDDING_RESPONSE = z.object({
 /** 按原始响应体的 index 重排向量并校验完整性：AI SDK 按数组顺序返回而不校验 index 对应关系。 */
 async function request(values: string[]): Promise<Map<string, number[]>> {
 	const { responses } = await embedMany({
-		model: getModel(),
+		model: embeddingModel().model,
 		values,
 		maxRetries: 0,
 	}).catch((error) => {

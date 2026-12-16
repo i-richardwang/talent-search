@@ -14,18 +14,13 @@ import {
 	moduleName,
 	resolveDeployment,
 } from "#/lib/modules";
-import { authOrigin, authSecret } from "#/server/auth-settings";
+import { embedConfigured } from "#/platform/ai/embed";
 import {
-	copilotConfigured,
-	copilotEndpoint,
-	extractModel,
-	resumeConfigured,
-	resumeModel,
-	reviewModel,
-	touchAssistConfigured,
-	understandingConfigured,
-} from "#/server/chat";
-import { embedConfigured } from "#/server/embed";
+	borrowedTier,
+	profileConfigured,
+	profileModel,
+} from "#/platform/ai/router";
+import { authOrigin, authSecret } from "#/server/auth-settings";
 import { reviewJudge, reviewToken } from "#/server/review-judge";
 import { filesDir } from "#/storage/files";
 
@@ -232,9 +227,18 @@ export function diagnoseFiles(dir: string, facts: FilesFacts): Check {
 		: check("fail", label, `${dir} 不存在，且 ${facts.base} 不可写，无法创建`);
 }
 
+/** 工作台区的端点会把当前账号可见的姓名与联系纪要发出去：借用低档端点时如实说明，生产环境须指向合规可信端点。 */
+function workspaceEndpoint(profile: "copilot" | "touch", env: Env) {
+	const model = `已配置，模型 ${profileModel(profile, env)}`;
+	const borrowed = borrowedTier(profile, env);
+	return borrowed
+		? `${model}（复用 ${borrowed}_* 端点，生产环境请指向合规可信端点）`
+		: model;
+}
+
 function engineChecks(env: Env): Check[] {
 	const checks: Check[] = [
-		understandingConfigured(env)
+		profileConfigured("understanding", env)
 			? check("ok", "AI 搜索", `已配置，模型 ${value(env, "LLM_MODEL")}`)
 			: check(
 					"warn",
@@ -249,7 +253,7 @@ function engineChecks(env: Env): Check[] {
 				? check(
 						"ok",
 						"经历解析",
-						`AI 抽取能力并对齐岗位序列，模型 ${extractModel(env)}`,
+						`AI 抽取能力并对齐岗位序列，模型 ${profileModel("extract", env)}`,
 					)
 				: mode === "text"
 					? check(
@@ -274,7 +278,11 @@ function engineChecks(env: Env): Check[] {
 		reviewing = judge !== "off";
 		checks.push(
 			judge === "model"
-				? check("ok", "技能词典整理", `AI 整理，模型 ${reviewModel(env)}`)
+				? check(
+						"ok",
+						"技能词典整理",
+						`AI 整理，模型 ${profileModel("review", env)}`,
+					)
 				: judge === "off"
 					? check(
 							"info",
@@ -316,19 +324,19 @@ async function moduleChecks(
 	const checks: Check[] = [];
 	if (modules.pool) {
 		checks.push(
-			resumeConfigured(env)
+			profileConfigured("resume", env)
 				? check(
 						"ok",
 						"简历解析",
-						`已配置离线视觉端点，模型 ${resumeModel(env)}`,
+						`已配置离线视觉端点，模型 ${profileModel("resume", env)}`,
 					)
 				: check(
 						"warn",
 						"简历解析",
 						"未配置 RESUME_BASE_URL 与 RESUME_MODEL，上传的 PDF 简历要手工录入核对，招聘批次导入不受影响",
 					),
-			touchAssistConfigured(env)
-				? check("ok", "联系纪要整理", "已配置")
+			profileConfigured("touch", env)
+				? check("ok", "联系纪要整理", workspaceEndpoint("touch", env))
 				: check(
 						"info",
 						"联系纪要整理",
@@ -359,12 +367,8 @@ async function moduleChecks(
 	}
 	if (modules.copilot)
 		checks.push(
-			copilotConfigured(env)
-				? check(
-						"ok",
-						moduleName("copilot"),
-						`已配置，模型 ${copilotEndpoint(env).model}`,
-					)
+			profileConfigured("copilot", env)
+				? check("ok", moduleName("copilot"), workspaceEndpoint("copilot", env))
 				: check(
 						"warn",
 						moduleName("copilot"),

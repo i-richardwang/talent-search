@@ -22,7 +22,11 @@ after(stop);
 const { pool } = await import("#/db");
 const { actorOf } = await import("#/server/access");
 const { poolAccessOf } = await import("#/lib/auth");
-const { copilotConfigured, copilotEndpoint } = await import("#/server/chat");
+const { profileConfigured, resolveEndpoint } = await import(
+	"#/platform/ai/router"
+);
+const copilotEndpoint = () => resolveEndpoint("copilot");
+const copilotConfigured = () => profileConfigured("copilot");
 const { runCopilotTurn } = await import("#/server/workspace/copilot");
 const { commitOperations } = await import("#/server/workspace/ops");
 
@@ -369,13 +373,20 @@ test("整理助手端点：COPILOT → TOUCH → LLM 依次回退，密钥跟随
 		);
 		assert.equal(copilotConfigured(), false);
 		process.env.COPILOT_MODEL = "copilot-model";
-		assert.deepEqual(copilotEndpoint(), {
-			baseURL: "http://copilot.invalid",
-			apiKey: "copilot-key",
-			thinking: undefined,
-			model: "copilot-model",
-			timeoutMs: 5000,
-		});
+		const { baseURL, apiKey, thinking, model, timeoutMs, tier, zone } =
+			copilotEndpoint();
+		assert.deepEqual(
+			{ baseURL, apiKey, thinking, model, timeoutMs, tier, zone },
+			{
+				baseURL: "http://copilot.invalid",
+				apiKey: "copilot-key",
+				thinking: undefined,
+				model: "copilot-model",
+				timeoutMs: 5000,
+				tier: "COPILOT",
+				zone: "workspace",
+			},
+		);
 		assert.ok(copilotConfigured());
 		for (const key of [
 			"COPILOT_BASE_URL",

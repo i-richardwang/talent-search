@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { APICallError } from "ai";
 import type { PoolClient } from "pg";
+import { parseResume } from "#/agents/ingestion/resume-parser";
 import {
 	corpusTransaction,
 	inTransaction,
@@ -10,7 +11,6 @@ import { pool } from "#/db";
 import { asReader, authorizedRange, withReadSnapshot } from "#/db/snapshot";
 import { matches } from "#/identity/match";
 import type { Decision } from "#/ingestion/decision";
-import { parseResume } from "#/ingestion/parser";
 import { openResumePdf } from "#/ingestion/pdf";
 import {
 	adjudicateImport,
@@ -22,9 +22,9 @@ import type { Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
 import { assertModuleEnabled } from "#/lib/deployment.server";
 import type { ProfileRange } from "#/lib/visibility";
+import { profileConfigured } from "#/platform/ai/router";
 import { digest, files } from "#/storage/files";
 import { recordPeople } from "./audit";
-import { resumeConfigured } from "./chat";
 
 const capturedDay =
 	"to_char(t.created_at at time zone 'UTC','YYYY-MM-DD') as day";
@@ -108,7 +108,7 @@ type ImportStage =
 	| "资料发布";
 function failureReason(stage: ImportStage, error: unknown) {
 	if (stage !== "离线模型") return "处理失败";
-	if (!resumeConfigured()) return "端点未配置";
+	if (!profileConfigured("resume")) return "端点未配置";
 	for (let e = error; e instanceof Error; e = e.cause) {
 		if (e.name === "TimeoutError" || e.name === "AbortError")
 			return "请求超时或中止";

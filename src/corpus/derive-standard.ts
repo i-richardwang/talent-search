@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
-import { chatConfigured } from "#/server/chat";
+import { profileConfigured } from "#/platform/ai/router";
 import { alignment, type SeqPair } from "./align";
 import { extraction } from "./extract";
 import type { CorpusClient } from "./session";
@@ -17,7 +17,8 @@ type Env = NodeJS.ProcessEnv;
 export function deriveMode(env: Env = process.env) {
 	const mode = env.DERIVE_MODE?.trim() || "model";
 	if (mode === "external") return mode;
-	if (mode === "model") return chatConfigured(env) ? "model" : "text";
+	if (mode === "model")
+		return profileConfigured("extract", env) ? "model" : "text";
 	throw new Error("DERIVE_MODE 只支持 model 或 external");
 }
 

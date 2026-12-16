@@ -3,7 +3,12 @@ import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import { corpusTransaction } from "#/corpus/session";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/db/access";
-import { asReader, type DbExecutor, lockPoolOperator } from "#/db/snapshot";
+import {
+	asReader,
+	type DbExecutor,
+	lockPoolOperator,
+	withReadSnapshot,
+} from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { type Touch, touchSchema } from "#/ingestion/touch";
 import type { TouchTakeover } from "#/lib/candidates";
@@ -11,6 +16,18 @@ import { assertModuleEnabled } from "#/lib/deployment.server";
 
 export const CONTACTABLE_PEOPLE = `select s.person_id from profile_source s where s.visibility is not null
  and not exists(select from visible_employment h where h.person_id=s.person_id)`;
+
+/** 当前账号能为此人登记联系：外部候选人对其可见且账号可维护外部人才库。 */
+export async function assertTouchable(user: string, personId: string) {
+	assertModuleEnabled("pool");
+	const visible = await withReadSnapshot({ account: user }, (c) =>
+		c.query(
+			`select 1 from (${CONTACTABLE_PEOPLE}) p join auth_user u on u.id = $2 and ${CAN_OPERATE_POOL} where p.person_id = $1`,
+			[personId, user],
+		),
+	);
+	if (!visible.rowCount) throw new Error("找不到可登记联系的人才");
+}
 
 const ACTIVE_VIEWER_JOIN =
 	"join auth_user u on u.id = current_setting('talent.scope', true) and u.banned is not true";

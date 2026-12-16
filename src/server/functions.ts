@@ -9,6 +9,7 @@ import { tableQuery } from "#/lib/paging";
 import type { PersonRole } from "#/lib/person-status";
 import { escapeLike } from "#/lib/sql";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
+import { profileConfigured } from "#/platform/ai/router";
 import { validateCommit } from "#/search/commit-input";
 import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/search/keywords";
 import { sanitizeFilters, sanitizeLimit } from "#/search/params";
@@ -17,7 +18,6 @@ import { search, suggest } from "#/search/search";
 import { organizations } from "./accounts";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { authenticated, requireAbility } from "./auth-functions";
-import { understandingConfigured } from "./chat";
 import { peoplePage, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
 import { type JobKind, requestManualJob } from "./jobs";
@@ -150,7 +150,7 @@ export const recentSearches = createServerFn({ method: "GET" })
 
 export const understandingOn = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.handler(() => understandingConfigured());
+	.handler(() => profileConfigured("understanding"));
 
 export const suggestTerms = createServerFn({ method: "GET" })
 	.middleware([authenticated])

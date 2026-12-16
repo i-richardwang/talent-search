@@ -1,18 +1,18 @@
 import "@tanstack/react-start/server-only";
 import type { Judge } from "#/corpus/judgment";
-import { reviewConfigured } from "./chat";
+import { profileConfigured } from "#/platform/ai/router";
 
 type Env = NodeJS.ProcessEnv;
 
 /** 不连数据库也能判定，部署体检按同一套规则核对待查配置。 */
 export function reviewJudge(env: Env = process.env): Judge {
 	const value = env.REVIEW_JUDGE?.trim();
-	if (!value) return reviewConfigured(env) ? "model" : "off";
+	if (!value) return profileConfigured("review", env) ? "model" : "off";
 	if (value !== "model" && value !== "external" && value !== "off")
 		throw new Error(
 			`REVIEW_JUDGE=${value} 无效，只能是 model、external 或 off`,
 		);
-	if (value === "model" && !reviewConfigured(env))
+	if (value === "model" && !profileConfigured("review", env))
 		throw new Error(
 			"REVIEW_JUDGE=model 需要 EXTRACT_BASE_URL 与 REVIEW_MODEL 或 EXTRACT_MODEL",
 		);

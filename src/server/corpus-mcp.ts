@@ -4,22 +4,16 @@ import {
 	createMcpHandler,
 	McpServer,
 } from "@modelcontextprotocol/server";
-import { z } from "zod";
-import { deriveAnswer } from "#/corpus/derive-requests";
-import { PLACEMENT_SCHEMA } from "#/corpus/vocabulary-rules";
 import {
+	CORPUS_TOOLS,
+	claimDeriveBatch,
+	claimReviewBatch,
 	DERIVE_BODY_BYTES,
-	deriveOptions,
-	deriveSubmission,
-	readDeriveBatch,
-	submitDeriveBatch,
-} from "./derive-api";
-import {
-	pending,
 	REVIEW_BODY_BYTES,
 	reviewReceipt,
-	submitReviewTool,
-} from "./review";
+	submitDeriveBatch,
+	submitReviewItem,
+} from "#/corpus/work-queue";
 
 function toolResult(
 	body: Record<string, unknown>,
@@ -40,79 +34,45 @@ function toolFailure(error: unknown): CallToolResult {
 	);
 }
 
-const id = z.int32().positive();
-type Caller =
-	| { builtin: { model: string; skipped: Set<number> }; schedule?: never }
-	| { builtin?: never; schedule: () => Promise<unknown> };
+type Scheduling = { onAccepted: () => Promise<unknown> };
 
-function deriveServer({ builtin, schedule }: Caller) {
+function deriveServer({ onAccepted }: Scheduling) {
 	const server = new McpServer({
 		name: "talent-search-derive",
 		version: "1.0.0",
 	});
+	const { derive_list: list, derive_submit: submit } = CORPUS_TOOLS;
 	server.registerTool(
 		"derive_list",
-		{
-			description:
-				"取一批待抽取能力（extract）或对齐序列（align）的外部经历。按返回的 instructions 与 schema 作答。inputs 为空表示当前这一类没有待办。多个处理方可约定同一 parts，各取不同的 part（从 0 开始）。",
-			inputSchema: deriveOptions,
-		},
-		(query) =>
-			readDeriveBatch(query, builtin ? "builtin" : "external").then(
-				toolResult,
-				toolFailure,
-			),
+		{ description: list.description, inputSchema: list.input },
+		(claim) =>
+			claimDeriveBatch(claim, "external").then(toolResult, toolFailure),
 	);
 	server.registerTool(
 		"derive_submit",
-		{
-			description:
-				"交回同一批的 kind、standard 和逐项结果，result 使用取任务时给出的回答格式。只有已尝试且确实无法处理的项才交 unable。逐项检查回执，invalid 可修正，expired 需重新取题，conflict 表示已有另一份结果。",
-			inputSchema: deriveSubmission(
-				deriveAnswer(z.record(z.string(), z.unknown())),
-			),
-		},
+		{ description: submit.description, inputSchema: submit.input },
 		(batch) =>
-			submitDeriveBatch(batch, schedule, builtin?.model).then(
-				toolResult,
-				toolFailure,
-			),
+			submitDeriveBatch(batch, { onAccepted }).then(toolResult, toolFailure),
 	);
 	return server;
 }
 
-function reviewServer({ builtin, schedule }: Caller) {
+function reviewServer({ onAccepted }: Scheduling) {
 	const server = new McpServer({
 		name: "talent-search-review",
 		version: "1.0.0",
 	});
+	const { review_list: list, review_submit: submit } = CORPUS_TOOLS;
 	server.registerTool(
 		"review_list",
-		{
-			description:
-				"取一批待判词及其人数、参考词和当批指南 guide。逐词按指南作答。words 为空表示当前没有待判词。",
-			inputSchema: z.object({ limit: z.int().min(1).max(100).optional() }),
-		},
-		({ limit }) =>
-			pending(limit, builtin && [...builtin.skipped]).then(
-				toolResult,
-				toolFailure,
-			),
+		{ description: list.description, inputSchema: list.input },
+		({ limit }) => claimReviewBatch(limit).then(toolResult, toolFailure),
 	);
 	server.registerTool(
 		"review_submit",
-		{
-			description:
-				"交回一个词的判定。照抄取题时的 id 和 guideIdentity，judge 填判定方的短标识，judgment 按 guide 作答。收到 accepted 后由整理任务应用。invalid 可修正，taken 表示已有判定，missing 表示题目已失效。",
-			inputSchema: z.object({
-				id,
-				guideIdentity: z.string().regex(/^[a-f0-9]{64}$/),
-				judge: z.string(),
-				judgment: PLACEMENT_SCHEMA,
-			}),
-		},
+		{ description: submit.description, inputSchema: submit.input },
 		(input) =>
-			submitReviewTool(input, builtin?.model, schedule)
+			submitReviewItem(input, "placement", { onAccepted })
 				.then(reviewReceipt)
 				.then(
 					(receipt) => toolResult(receipt, "error" in receipt),
@@ -122,10 +82,14 @@ function reviewServer({ builtin, schedule }: Caller) {
 	return server;
 }
 
-/** 内置处理器的身份由进程内调用方提供，远程请求只能使用各自的外部凭据。 */
-export function createCorpusMcp(scope: "derive" | "review", caller: Caller) {
+/** 外部处理方的语料 MCP：无状态投影，每个请求新建一份服务实例；内置处理器在进程内直接调用队列函数。 */
+export function createCorpusMcp(
+	scope: "derive" | "review",
+	scheduling: Scheduling,
+) {
 	return createMcpHandler(
-		() => (scope === "derive" ? deriveServer(caller) : reviewServer(caller)),
+		() =>
+			scope === "derive" ? deriveServer(scheduling) : reviewServer(scheduling),
 		{
 			maxRequestBodySize:
 				scope === "derive" ? DERIVE_BODY_BYTES : REVIEW_BODY_BYTES,

@@ -11,6 +11,7 @@ const { guideIdentity, GUIDE } = await import("#/corpus/review-guide");
 const { read, sendBack } = await import("#/corpus/vocabulary");
 const { openWords, submitJudgment } = await import("#/corpus/judgment");
 const { review } = await import("#/corpus/review");
+const { solveCorpusQueue } = await import("#/agents/corpus/solver");
 const { pool } = await import("#/db");
 const { reviewJudge } = await import("#/server/review-judge");
 
@@ -53,8 +54,11 @@ async function runReview(rejudge: Rejudge | null = null): Promise<string[]> {
 		await review(
 			{ client: connection, outsideWriter: (work) => work() },
 			(line: string) => said.push(line),
-			judge as "model" | "external",
-			rejudge,
+			{
+				judge: judge as "model" | "external",
+				rejudge,
+				solve: solveCorpusQueue,
+			},
 		);
 	} finally {
 		connection.release();
@@ -801,7 +805,6 @@ describe("退回重新判定", () => {
 	test("同一个队列问题复用回答，人工退回后的新问题重新问，模型看到的文字不变", async () => {
 		await seedTable([["合成纠错能力", "合成纠错能力", JUDGED]]);
 		const { collect } = await import("#/corpus/judgment");
-		const { runCorpusAgent } = await import("#/server/corpus-agent");
 		const { judged } = await import("#/corpus/judgment");
 		const prompts: string[] = [];
 		const restore = answerChat((_system, prompt) => {
@@ -817,7 +820,7 @@ describe("退回重新判定", () => {
 			const questions = [{ word: "合成纠错能力", people: 1, near: [] }];
 			await collect(connection, guideIdentity(), questions);
 			const answer = async () => {
-				await runCorpusAgent("review", report);
+				await solveCorpusQueue("review", report);
 				return (await judged(connection, guideIdentity())).map(
 					(r) => r.judgment,
 				);
@@ -920,7 +923,6 @@ describe("退回重新判定", () => {
 test("内置判定方读到 invalid 后可修正同一词，首份有效回答进入队列", async () => {
 	await seedTable([]);
 	const { collect, judged } = await import("#/corpus/judgment");
-	const { runCorpusAgent } = await import("#/server/corpus-agent");
 	const connection = await client();
 	let attempts = 0;
 	const restore = answerChat(() =>
@@ -932,7 +934,7 @@ test("内置判定方读到 invalid 后可修正同一词，首份有效回答�
 		await collect(connection, guideIdentity(), [
 			{ word: "样例词", people: 1, near: [] },
 		]);
-		await runCorpusAgent("review", () => {});
+		await solveCorpusQueue("review", () => {});
 		assert.equal(attempts, 2);
 		assert.deepEqual(
 			(await judged(connection, guideIdentity())).map((r) => r.judgment),

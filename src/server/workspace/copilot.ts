@@ -1,15 +1,8 @@
 import "@tanstack/react-start/server-only";
-import {
-	generateText,
-	isStepCount,
-	jsonSchema,
-	type ModelMessage,
-	type ToolSet,
-	tool,
-} from "ai";
+import { jsonSchema, type ModelMessage, type ToolSet, tool } from "ai";
 import { z } from "zod";
+import { CALENDAR_RULES, calendarReference } from "#/agents/workspace/calendar";
 import { assertModuleEnabled, moduleEnabled } from "#/lib/deployment.server";
-import { calendarAnchors } from "#/lib/format";
 import {
 	COPILOT_AMBIGUOUS_MAX,
 	type CopilotMessage,
@@ -21,9 +14,9 @@ import {
 	copilotTurnInput,
 	WORKSPACE_OPS_MAX,
 } from "#/lib/workspace-ops";
+import { endpointFault } from "#/platform/ai/endpoint";
+import { runAgent } from "#/platform/ai/runtime";
 import type { Actor } from "../access";
-import { copilotModel } from "../chat";
-import { endpointFault } from "../endpoint";
 import { failureMessage } from "./errors";
 import { operationGuideFor, previewOperations } from "./ops";
 import { readToolsFor, type ToolBody } from "./tools";
@@ -103,12 +96,12 @@ ${kinds.map((k) => `- ${k}`).join("\n")}
 - 查到同名的多个人且分不清是谁时，把这一项放进 ambiguous：reason 写清哪里分不清，candidates 列出候选人（personId、name、role），draft 写好除人以外的操作内容。其余能确定的照常放进 operations。
 - 用户一次交代多件事就合在一次 ${PROPOSE_TOOL} 里；用户改了主意就重新整理一次，以最后一次为准。
 - ${PROPOSE_TOOL} 会逐项返回 ${statuses}。如实转告，不要替用户确认。
-- 日期一律用 YYYY-MM-DD。一周从周一开始；「下周」指下一个自然周，「下月中旬」取下月 15 日。今天和这两个参考日期见下方。
+- ${CALENDAR_RULES}今天和参考日期见下方。
 - 只是问问题、不需要改数据时，查清后直接回答，不要整理操作。
 - 回复用户时用简短的中文，像同事交接那样说清楚整理了什么、哪里要留意；不要提到 ${ids} 这类编号，不要描述你调用了什么、查了几次，也不要用「工具」「模型」「字段」这类说法。
 ${moduleEnabled("pool") && !operate ? "- 当前账号不负责外部候选人的联系与跟进；用户要登记联系或调整跟进人时，告诉用户这需要有相应权限的同事来做。\n" : ""}
 页面信息：${JSON.stringify(context)}
-日期参考：${JSON.stringify({ today, ...calendarAnchors(today) })}`;
+日期参考：${JSON.stringify(calendarReference(today))}`;
 }
 
 function modelMessageOf(m: CopilotMessage): ModelMessage {
@@ -168,17 +161,14 @@ export async function runCopilotTurn(
 		},
 	});
 	try {
-		const { model, timeoutMs } = copilotModel();
-		const result = await generateText({
-			model,
+		const result = await runAgent({
+			profile: "copilot",
+			zone: "workspace",
 			tools,
 			instructions: instructionsFor(actor, context, today),
 			messages: messages.map(modelMessageOf),
-			temperature: 0,
-			maxRetries: 0,
-			timeout: { stepMs: timeoutMs, totalMs: timeoutMs * 3 },
 			toolCallConcurrency: 1,
-			stopWhen: [isStepCount(MAX_STEPS)],
+			maxSteps: MAX_STEPS,
 		});
 		const { proposal } = latest;
 		const reply = result.text.trim();

@@ -6,10 +6,10 @@ import { challenge, rejectForeignOrigin } from "./mcp-guard";
 import { rejectReview } from "./review";
 
 const derive = createCorpusMcp("derive", {
-	schedule: () => scheduleAfterResults("derive"),
+	onAccepted: () => scheduleAfterResults("derive"),
 });
 const review = createCorpusMcp("review", {
-	schedule: () => scheduleAfterResults("review"),
+	onAccepted: () => scheduleAfterResults("review"),
 });
 
 export async function handleCorpusMcp(

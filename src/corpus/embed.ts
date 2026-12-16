@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "#/db";
 import { embeddingCache } from "#/db/schema";
-import { embedFresh, embedSpace } from "#/server/embed";
+import { embedFresh, embedSpace } from "#/platform/ai/embed";
 import type { Report } from "./report";
 
 // 单次嵌入请求上限，兼顾 CPU 端 bge-m3 吞吐与超时风险。

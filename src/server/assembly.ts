@@ -10,11 +10,7 @@ import {
 	MODULE_MANIFEST,
 	type ModuleId,
 } from "#/lib/modules";
-import {
-	copilotConfigured,
-	resumeConfigured,
-	understandingConfigured,
-} from "./chat";
+import { borrowedTier, profileConfigured } from "#/platform/ai/router";
 import { reviewJudge } from "./review-judge";
 
 type AssemblyCapability = {
@@ -38,6 +34,25 @@ const opened = (label: string, ready: boolean, off: string) => ({
 	status: ready ? "已开通" : off,
 	ready,
 });
+
+const BORROWED: Record<string, string> = {
+	TOUCH: "联系纪要整理",
+	LLM: "AI 搜索",
+};
+
+/** 整理助手未单独配置端点时借用低档端点：能用，但生产环境应指向独立的合规端点。 */
+function copilotCapability(): AssemblyCapability {
+	if (!profileConfigured("copilot"))
+		return opened("整理助手", false, "未开通，页面上不显示入口");
+	const borrowed = borrowedTier("copilot");
+	return {
+		label: "整理助手",
+		status: borrowed
+			? `已开通，借用${BORROWED[borrowed] ?? borrowed}的模型端点`
+			: "已开通",
+		ready: true,
+	};
+}
 
 const DERIVE: Record<ReturnType<typeof deriveMode>, AssemblyCapability> = {
 	model: {
@@ -73,15 +88,17 @@ export function deploymentAssembly(): Assembly {
 			...(modules.pool ? ["简历导入"] : []),
 		],
 		capabilities: [
-			opened("AI 搜索", understandingConfigured(), "未开通，只能用关键词搜索"),
+			opened(
+				"AI 搜索",
+				profileConfigured("understanding"),
+				"未开通，只能用关键词搜索",
+			),
 			DERIVE[deriveMode()],
 			REVIEW[judge],
 			...(modules.pool
-				? [opened("简历解析", resumeConfigured(), "未开通")]
+				? [opened("简历解析", profileConfigured("resume"), "未开通")]
 				: []),
-			...(modules.copilot
-				? [opened("整理助手", copilotConfigured(), "未开通，页面上不显示入口")]
-				: []),
+			...(modules.copilot ? [copilotCapability()] : []),
 		],
 	};
 }

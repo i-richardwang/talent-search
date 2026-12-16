@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { positiveInt } from "./endpoint";
+import { positiveInt } from "#/platform/ai/endpoint";
 
 export const READ_BATCH = 160;
 export const READ_PARALLEL = 2;

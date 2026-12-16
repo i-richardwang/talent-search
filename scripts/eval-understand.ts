@@ -22,6 +22,8 @@
 import "@tanstack/react-start/server-only";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { judgeSegments } from "#/agents/search/judge";
+import { understand } from "#/agents/search/understand";
 import { db, pool } from "#/db";
 import { authUser } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
@@ -40,7 +42,6 @@ import { changesOf, emptySpec } from "#/search/spec";
 import { RESULT_MAX } from "#/search/weights";
 import { agentTools } from "#/server/agent-tools";
 import { companyFacts, streamFacts } from "#/server/discover";
-import { judgeSegments, understand } from "#/server/llm";
 import { type RecordStep, reader } from "#/server/reading";
 import { scoreEvidence } from "#/server/scoring";
 import { deriveProgress } from "#/server/tasks";

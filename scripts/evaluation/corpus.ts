@@ -1,3 +1,4 @@
+import { solveCorpusQueue } from "#/agents/corpus/solver";
 import type { SeqPair } from "#/corpus/align";
 import { inputKeySql, prepareDeriveRequests } from "#/corpus/derive-requests";
 import { deriveStandard } from "#/corpus/derive-standard";
@@ -6,7 +7,6 @@ import { collect, judged, type Question } from "#/corpus/judgment";
 import type { Report } from "#/corpus/report";
 import { guideIdentity } from "#/corpus/review-guide";
 import { pool } from "#/db";
-import { runCorpusAgent } from "#/server/corpus-agent";
 import { ownerOf } from "./schema-name";
 
 async function requireIsolatedCorpus() {
@@ -62,7 +62,7 @@ export async function experienceAnswers(
 		"select 1 from derive_request where standard=$1 and result is null and not failed limit 1",
 		[standard],
 	);
-	if (pending.rowCount) await runCorpusAgent(kind, report);
+	if (pending.rowCount) await solveCorpusQueue(kind, report);
 	const answers = await pool.query<{ result: unknown }>(
 		`select q.result from experience e left join derive_request q on q.standard=$1 and q.input_key=${inputKeySql} order by e.person_id::int`,
 		[standard],
@@ -83,7 +83,7 @@ export async function evaluateReview(cases: Question[][], report: Report) {
 	for (const questions of cases) {
 		await pool.query("delete from review_word");
 		await collect(pool, identity, questions);
-		if (questions.length) await runCorpusAgent("review", report);
+		if (questions.length) await solveCorpusQueue("review", report);
 		const answers = new Map(
 			(await judged(pool, identity)).map((row) => [row.word, row.judgment]),
 		);

@@ -81,7 +81,7 @@ async function ingest(
 }
 test("离线 Agent 自选文字或图像工具，PNG 进入标准 user 消息且各页均需观察", async () => {
 	const { openResumePdf } = await import("#/ingestion/pdf");
-	const { parseResume } = await import("#/ingestion/parser");
+	const { parseResume } = await import("#/agents/ingestion/resume-parser");
 	for (const [imageOnly, imageFirst] of [
 		[false, false],
 		[true, false],
@@ -1734,7 +1734,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		(await personDetail({ account: actor }, person))?.person.nextFollowUpAt,
 		null,
 	);
-	const { assistTouch } = await import("#/server/touch-assist");
+	const { assistTouch } = await import("#/agents/workspace/touch-draft");
 	const input = { person, today: "2026-11-30", text: "下周三再聊" };
 	const expected = {
 		touched: input.today,

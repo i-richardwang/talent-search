@@ -1,6 +1,5 @@
 import "@tanstack/react-start/server-only";
 import type { Rejudge } from "#/lib/task";
-import { runCorpusAgent } from "#/server/corpus-agent";
 import { discardStale, type Judge, openWords } from "./judgment";
 import type { Report } from "./report";
 import { guideIdentity } from "./review-guide";
@@ -11,12 +10,19 @@ import {
 	renameItems,
 	sendBack,
 } from "./vocabulary";
+import type { CorpusSolver } from "./work-queue";
+
+type ReviewRun = {
+	judge: Exclude<Judge, "off">;
+	rejudge: Rejudge | null;
+	/** 内置模型判定时领题作答的处理器，在写者锁之外运行。 */
+	solve: CorpusSolver;
+};
 
 export async function review(
 	session: CorpusWriter,
 	report: Report,
-	judge: Exclude<Judge, "off">,
-	rejudge: Rejudge | null,
+	{ judge, rejudge, solve }: ReviewRun,
 ): Promise<void> {
 	const { client, outsideWriter } = session;
 	const identity = guideIdentity();
@@ -29,7 +35,7 @@ export async function review(
 	if (judge === "model") {
 		if ((await openWords(client, identity, 1)).length)
 			failure = await outsideWriter(() =>
-				runCorpusAgent("review", report).then(
+				solve("review", report).then(
 					() => undefined,
 					(error) => ({ error }),
 				),

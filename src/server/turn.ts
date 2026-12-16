@@ -1,9 +1,13 @@
 import "@tanstack/react-start/server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, isNull, not, sql } from "drizzle-orm";
+import { judgeSegments } from "#/agents/search/judge";
+import { UnansweredError, understand } from "#/agents/search/understand";
 import { db } from "#/db";
 import type { SearchTurn } from "#/db/schema";
 import { searchTurn } from "#/db/schema";
+import { type EndpointFault, endpointFault } from "#/platform/ai/endpoint";
+import { profileConfigured } from "#/platform/ai/router";
 import { compileCondition } from "#/search/execute";
 import { historyLines } from "#/search/history";
 import type { TurnNotes } from "#/search/intent";
@@ -20,10 +24,7 @@ import {
 import type { TraceStep } from "#/search/trace";
 import { agentTools } from "./agent-tools";
 import { recordSearch } from "./audit";
-import { understandingConfigured } from "./chat";
 import { companyFacts, streamFacts } from "./discover";
-import { type EndpointFault, endpointFault } from "./endpoint";
-import { judgeSegments, UnansweredError, understand } from "./llm";
 import { type Reader, type RecordStep, reader } from "./reading";
 import { ScoreUnavailable, scoreEvidence } from "./scoring";
 
@@ -151,7 +152,7 @@ async function admitWhere(input: QueryInput) {
 function needsConfirming(mode: SearchMode, spec: SearchSpec): boolean {
 	return (
 		mode === "conversation" &&
-		understandingConfigured() &&
+		profileConfigured("understanding") &&
 		queryOfSpec(spec).conditions.some((c) => !c.off && c.seek?.criterion)
 	);
 }
@@ -324,7 +325,7 @@ async function performAttempt(
 	attempt: string,
 	replaced: AbortController,
 ): Promise<AttemptFault | null> {
-	if (!understandingConfigured()) return "unconfigured";
+	if (!profileConfigured("understanding")) return "unconfigured";
 	const row = await getRow(turnId);
 	if (row?.attempt !== attempt) return null;
 	const record: RecordStep = async (step, persist) => {

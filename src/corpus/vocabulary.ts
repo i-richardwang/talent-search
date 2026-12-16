@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { setImmediate } from "node:timers/promises";
 import type { Rejudge } from "#/lib/task";
-import { embedConfigured } from "#/server/embed";
+import { embedConfigured } from "#/platform/ai/embed";
 import { embed } from "./embed";
 import {
 	busyWords,

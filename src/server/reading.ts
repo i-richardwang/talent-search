@@ -1,10 +1,10 @@
 import "@tanstack/react-start/server-only";
 import type { DbExecutor } from "#/db/snapshot";
 import { concurrently, gate } from "#/lib/concurrent";
+import { positiveInt } from "#/platform/ai/endpoint";
 import { probe as probeQuery } from "#/search/execute";
 import type { Query, QueryCondition } from "#/search/query";
 import type { TraceStep } from "#/search/trace";
-import { positiveInt } from "./endpoint";
 import { saveVerdicts, segmentTexts } from "./judged";
 import {
 	READ_BATCH,

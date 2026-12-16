@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { assistTouch, touchDraftRequest } from "#/agents/workspace/touch-draft";
 import { decisionSchema } from "#/ingestion/decision";
 import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
 import {
@@ -20,7 +21,6 @@ import { candidateBoard, candidateTodos, removeSource } from "./candidates";
 import { followUps } from "./follow-ups";
 import { wakeIngestionJob } from "./jobs";
 import { decideImport, reviewImport, uploadResume } from "./talent-import";
-import { assistInput, assistTouch } from "./touch-assist";
 
 export const loadCandidateTodos = createServerFn({ method: "GET" })
 	.middleware([requireAbility("pool:operate")])
@@ -55,7 +55,7 @@ export const reviewResume = createServerFn({ method: "GET" })
 	.handler(({ context, data }) => reviewImport(context.viewer.id, data));
 export const draftTouch = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
-	.validator(assistInput)
+	.validator(touchDraftRequest)
 	.handler(({ data, context }) => assistTouch(context.viewer.id, data));
 export const recordTouch = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])

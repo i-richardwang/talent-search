@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { pool } from "#/db";
 import { sqlParameters } from "#/lib/sql";
-import { alignModel, extractModel } from "#/server/chat";
+import { profileModel } from "#/platform/ai/router";
 import { standardOf } from "./answer-standard";
 import {
 	DERIVE_KINDS,
@@ -65,7 +65,7 @@ export async function prepareDeriveRequests(
 	for (const kind of DERIVE_KINDS) {
 		if (kind === "align" && !standard.tree.length) continue;
 		const spec = standard[kind];
-		const model = kind === "extract" ? extractModel() : alignModel();
+		const model = profileModel(kind);
 		const { bind, values } = sqlParameters();
 		const requestStandard = bind(spec.standard);
 		const pending = pendingDerive(kind, standard, bind);

@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { embedMany, generateText, isStepCount, tool } from "ai";
 import { z } from "zod";
-import { endpointFault, endpointPolicy } from "#/server/endpoint";
+import { endpointFault, endpointPolicy } from "#/platform/ai/endpoint";
 
 type Reply =
 	| { status: number; headers?: Record<string, string>; body?: unknown }

@@ -178,7 +178,7 @@ export function exploreAndCapture(): { bodies: string[]; stop: () => void } {
 	};
 }
 
-// 与 src/server/llm.ts 中 understand 提示词前缀保持一致
+// 与 src/agents/search/understand.ts 中查询理解提示词前缀保持一致
 const SENTENCE_PREFIX = "这句话：";
 const BASE_PREFIX = "当前的条件表：";
 
