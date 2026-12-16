@@ -1,0 +1,136 @@
+import "@tanstack/react-start/server-only";
+import type { z } from "zod";
+import type { TrustZone } from "#/kernel/trust-zones";
+import type { Ability } from "#/lib/auth";
+import type { ModuleId } from "#/lib/modules";
+import type {
+	CommandKind,
+	OperationPreviewItem,
+	OpOf,
+	WorkspaceOpKind,
+} from "#/lib/workspace-ops";
+import type { Actor } from "#/server/access";
+import type { Facts, OpRefs } from "./facts";
+
+/** 同一项能力可以投射到的入口：网页界面、站内整理助手、外部个人工作台 MCP。 */
+export const CHANNELS = ["ui", "copilot", "mcp"] as const;
+export type Channel = (typeof CHANNELS)[number];
+
+export type CapabilityModule = ModuleId | "core";
+
+export type ViewPeopleAudit<O> = {
+	kind: "view-people";
+	people: (output: O) => readonly string[];
+	/** 网页会话里的列表不单独记，外部令牌拿到非空名单前须先记。 */
+	tokenOnly?: boolean;
+};
+
+export type SearchAudit<I> = { kind: "search"; title: (input: I) => string };
+
+export type AuditRule<I, O> = ViewPeopleAudit<O> | SearchAudit<I>;
+
+/** 声明式审计：执行器在返回结果前按顺序写完，写失败则整次请求失败。 */
+export type AuditPolicy<I, O> = "none" | readonly AuditRule<I, O>[];
+
+export type QueryCapability<
+	S extends z.ZodObject = z.ZodObject,
+	O = unknown,
+> = {
+	id: string;
+	/** 投射为助手与 MCP 工具时的名字。 */
+	toolName: string;
+	module: CapabilityModule;
+	ability?: Ability;
+	/** 结果携带的数据等级：只有能承接这一等级的模型区域才可以拿到这个工具。 */
+	privacy: TrustZone;
+	channels: readonly Channel[];
+	audit: AuditPolicy<z.output<S>, O>;
+	description: string | ((actor: Actor) => string);
+	input: S | ((actor: Actor) => S);
+	run: (actor: Actor, input: z.output<S>) => Promise<O>;
+};
+
+export type AnyQuery = QueryCapability<z.ZodObject, Record<string, unknown>>;
+
+/** 结果类型只从 run 推断，审计声明按它校验。 */
+export function defineQuery<S extends z.ZodObject, O extends object>(
+	spec: Omit<QueryCapability<S, O>, "audit"> & {
+		audit: AuditPolicy<z.output<S>, NoInfer<O>>;
+	},
+): AnyQuery {
+	return spec as unknown as AnyQuery;
+}
+
+export type Effect = "mutate" | "destructive" | "admin";
+
+/** 删除与管理类命令在类型上就只能落在界面通道，不能经由助手或外部令牌表达。 */
+export type ChannelsOf<E extends Effect> = E extends "mutate"
+	? readonly Channel[]
+	: readonly "ui"[];
+
+export type Verdict = Omit<OperationPreviewItem, "index" | "kind">;
+
+export type Applied<R = unknown> = {
+	status: "applied" | "skipped";
+	message: string;
+	/** 本项实际写到的人，合入批量审计。 */
+	people: readonly string[];
+	listId?: string;
+	label?: string;
+	/** 领域服务的原始返回，界面逐条调用时原样交回。 */
+	result: R;
+};
+
+export type Written = {
+	kind: WorkspaceOpKind;
+	people: readonly string[];
+	label?: string;
+};
+
+type CommandBase<K extends CommandKind, E extends Effect, R> = {
+	kind: K;
+	label: string;
+	module: ModuleId;
+	ability: Ability;
+	effect: E;
+	channels: ChannelsOf<E>;
+	input: z.ZodObject | ((channel: Channel) => z.ZodObject);
+	commit: (actor: Actor, op: OpOf<K>) => Promise<Applied<R>>;
+};
+
+export type MutateCommand<K extends WorkspaceOpKind, R = unknown> = CommandBase<
+	K,
+	"mutate",
+	R
+> & {
+	guide: string | ((channel: Channel) => string);
+	/** 整理助手遇到重名时可提议的草稿结构（缺人的同一项操作）。 */
+	ambiguousDraft?: z.ZodObject;
+	refs?: (op: OpOf<K>, actor: Actor) => OpRefs;
+	target: (facts: Facts, op: OpOf<K>) => string;
+	/** 纯函数：只看预读的事实给出预检结论，不访问数据库。 */
+	plan: (actor: Actor, facts: Facts, op: OpOf<K>, target: string) => Verdict;
+	summarize?: (written: Written[]) => string;
+};
+
+export type GuardedCommand<
+	K extends Exclude<CommandKind, WorkspaceOpKind>,
+	R = unknown,
+> = CommandBase<K, "destructive" | "admin", R>;
+
+export type CommandCapability<K extends CommandKind> = K extends WorkspaceOpKind
+	? MutateCommand<K>
+	: K extends Exclude<CommandKind, WorkspaceOpKind>
+		? GuardedCommand<K>
+		: never;
+
+export function defineCommand<K extends WorkspaceOpKind, R>(
+	spec: MutateCommand<K, R>,
+): MutateCommand<K, R>;
+export function defineCommand<
+	K extends Exclude<CommandKind, WorkspaceOpKind>,
+	R,
+>(spec: GuardedCommand<K, R>): GuardedCommand<K, R>;
+export function defineCommand(spec: unknown) {
+	return spec;
+}

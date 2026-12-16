@@ -67,9 +67,9 @@ flowchart TB
 ### 3. AI 检索与工作台 Agent 边界收敛
 
 - **目录与维度显式传参**：[`src/search/catalog.ts`](../src/search/catalog.ts) 与 [`src/search/dimensions.ts`](../src/search/dimensions.ts) 为外部视图、列与筛选维度标注 `module: "pool"`。所有纯函数要求显式传入 `modules: ModuleSet`，避免调用方漏传时静默回退到全量模块。
-- **按模块缓存提示词**：[`src/server/llm.ts`](../src/server/llm.ts) 通过 `cacheByModules` 按启用模块集合缓存系统提示词（同一部署字节级确定，保持模型前缀缓存命中）。关闭 `pool` 时移除外部视图与联系/面评规则，并声明当前库仅包含在职员工档案与履历。
+- **按模块缓存提示词**：[`src/agents/search/understand.ts`](../src/agents/search/understand.ts) 通过 `cacheByModules` 按启用模块集合缓存系统提示词（同一部署字节级确定，保持模型前缀缓存命中）。关闭 `pool` 时移除外部视图与联系/面评规则，并声明当前库仅包含在职员工档案与履历。
 - **历史搜索链降级处理**：关闭模块后回看包含停用模块条件的 `search_turn`，检索执行在 `ConditionProblem.disabledModule` 标明受限模块并返回结构化 `disabledConditions` 空态，页面提供「去掉这几项再找」生成新轮次，不触发 500。
-- **整理助手与个人 MCP 共用工具层**：[`src/server/workspace/tools.ts`](../src/server/workspace/tools.ts) 与 [`src/server/workspace/ops.ts`](../src/server/workspace/ops.ts) 按 `actor.abilities` 统一裁剪读工具列表、工具描述、返回字段与可提议操作；每类写操作处理器声明必选 `ability` 与 `target`，由 `previewOperations` 和 `commitOperations` 集中校验权限。
+- **能力只声明一次**：[`src/capabilities/`](../src/capabilities/) 里每项只读能力与写命令各声明一次所属模块、所需能力、可投射入口（界面 / 整理助手 / 个人 MCP）、数据等级与审计方式；[`executor.ts`](../src/capabilities/executor.ts) 统一执行门禁、按账号裁剪入参结构、写声明式审计，并按账号与部署裁剪出助手与 MCP 看到的工具和操作结构（关闭模块的命令连结构都不出现）。删除清单、删除联系记录、删除外部资料在类型上只能落在界面通道，逐条确认后执行。
 
 ### 4. 页面装配、按需加载与后台队列
 

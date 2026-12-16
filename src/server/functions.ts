@@ -1,12 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { searchPersonCards } from "#/capabilities/people/cards";
 import { pool } from "#/db";
-import { PERSON_ROLE, roleMatches } from "#/db/person-role";
 import { type Scope, withReadSnapshot } from "#/db/snapshot";
 import { AUDIT_VIEWS, type AuditView } from "#/lib/audit";
 import { enabledModules, moduleEnabled } from "#/lib/deployment.server";
 import { tableQuery } from "#/lib/paging";
-import type { PersonRole } from "#/lib/person-status";
 import { escapeLike } from "#/lib/sql";
 import { rejudgeOf, TASK_KINDS } from "#/lib/task";
 import { profileConfigured } from "#/platform/ai/router";
@@ -288,6 +287,8 @@ export const loadMyOrganizations = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.handler(({ context }) => organizations(context.viewer.id));
 
+const LOOKUP_PEOPLE = 6;
+
 export const quickLookup = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(z.object({ q: z.string().max(60).optional() }).optional())
@@ -297,15 +298,7 @@ export const quickLookup = createServerFn({ method: "GET" })
 		const userId = context.viewer.id;
 		return withReadSnapshot({ account: userId }, async (c) => {
 			const [people, lists, searches] = await Promise.all([
-				pattern
-					? c.query<PersonRole & { personId: string; name: string }>(
-							`select p.person_id as "personId", p.name, ${PERSON_ROLE}
- from person_card p
- where p.name ilike $1 or p.emp_id ilike $1 or ${roleMatches("$1")}
- order by p.name, p.person_id limit 6`,
-							[pattern],
-						)
-					: Promise.resolve({ rows: [] }),
+				raw ? searchPersonCards(c, raw, LOOKUP_PEOPLE) : Promise.resolve([]),
 				moduleEnabled("sourcing")
 					? c.query<{ id: string; name: string }>(
 							`select l.id, l.name
@@ -328,7 +321,10 @@ export const quickLookup = createServerFn({ method: "GET" })
 				),
 			]);
 			return {
-				people: people.rows,
+				people: people.map(
+					({ ownerName: _, touchIntent: __, nextFollowUpAt: ___, ...card }) =>
+						card,
+				),
 				lists: lists.rows,
 				searches: searches.rows,
 			};

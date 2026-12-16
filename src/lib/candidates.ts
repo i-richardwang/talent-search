@@ -65,3 +65,22 @@ export function ownerActions(
 
 export const touchTakeover = z.enum(["direct", "confirm"]);
 export type TouchTakeover = z.infer<typeof touchTakeover>;
+
+/** 接手他人近期跟进保护期内的候选人须显式确认；管理员与本人不受保护期限制。预检与落库共用。 */
+export function takeoverNeedsConfirm(
+	person: { ownerId: string | null; ownerProtected: boolean },
+	viewer: { id: string; admin: boolean },
+): boolean {
+	return (
+		person.ownerId !== null &&
+		person.ownerId !== viewer.id &&
+		person.ownerProtected &&
+		!viewer.admin
+	);
+}
+
+export const protectedOwnerWarning = (owner: string) =>
+	`${owner} 正处于近期跟进保护期，确认已和对方沟通后再接管`;
+
+export const protectedOwnerRefusal = (owner: string) =>
+	`${owner} 正处于近期跟进保护期，请确认沟通后再接管`;

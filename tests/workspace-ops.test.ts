@@ -14,8 +14,8 @@ const { poolAccessOf } = await import("#/lib/auth");
 const { setUserDisabled } = await import("#/server/accounts");
 const { authenticateApiToken, createApiToken, listApiTokens, revokeApiToken } =
 	await import("#/server/api-tokens");
-const { previewOperations, commitOperations } = await import(
-	"#/server/workspace/ops"
+const { planCommands, commitCommands } = await import(
+	"#/capabilities/executor"
 );
 
 const TECH_ORG = `${ORG}>研发部`;
@@ -261,7 +261,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		notes: "合成沟通",
 	};
 
-	const first = await previewOperations(A, [
+	const first = await planCommands(A, "ui", [
 		{ kind: "record_touch", personId: "OPS-X1", touch },
 	]);
 	assert.equal(first[0]?.status, "ready");
@@ -269,7 +269,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		first[0]?.diff.find((d) => d.field === "跟进人"),
 		{ field: "跟进人", before: null, after: "顾问甲" },
 	);
-	const done = await commitOperations(A, [
+	const done = await commitCommands(A, "ui", [
 		{ kind: "record_touch", personId: "OPS-X1", touch },
 	]);
 	assert.deepEqual(
@@ -286,16 +286,16 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		touch,
 		takeover: "direct",
 	};
-	const held = await previewOperations(B, [direct]);
+	const held = await planCommands(B, "ui", [direct]);
 	assert.equal(held[0]?.status, "needs_confirm");
 	assert.match(held[0]?.warning ?? "", /顾问甲 正处于近期跟进保护期/);
-	const refused = await commitOperations(B, [direct]);
+	const refused = await commitCommands(B, "ui", [direct]);
 	assert.equal(refused.receipts[0]?.status, "failed");
 	assert.match(refused.receipts[0]?.message ?? "", /保护期/);
 	assert.deepEqual(await auditRows(opB, "workspace-op"), []);
 	const confirmed = { ...direct, takeover: "confirm" as const };
-	assert.equal((await previewOperations(B, [confirmed]))[0]?.status, "ready");
-	assert.equal((await commitOperations(B, [confirmed])).applied, 1);
+	assert.equal((await planCommands(B, "ui", [confirmed]))[0]?.status, "ready");
+	assert.equal((await commitCommands(B, "ui", [confirmed])).applied, 1);
 	const owner = async (personId: string) =>
 		(
 			await pool.query<{ owner_id: string }>(
@@ -305,7 +305,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		).rows[0]?.owner_id ?? null;
 	assert.equal(await owner("OPS-X1"), opB);
 
-	const employee = await previewOperations(A, [
+	const employee = await planCommands(A, "ui", [
 		{ kind: "record_touch", personId: "OPS-EMP-T", touch },
 	]);
 	assert.deepEqual(
@@ -314,7 +314,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	);
 	assert.equal(
 		(
-			await commitOperations(A, [
+			await commitCommands(A, "ui", [
 				{ kind: "record_touch", personId: "OPS-EMP-T", touch },
 			])
 		).failed,
@@ -333,15 +333,15 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		touchId: mine.id,
 		touch: { ...touch, intent: "积极看机会" },
 	};
-	const revised = await previewOperations(B, [revise]);
+	const revised = await planCommands(B, "ui", [revise]);
 	assert.equal(revised[0]?.status, "ready");
 	assert.deepEqual(revised[0]?.diff, [
 		{ field: "求职意向", before: "开放可聊", after: "积极看机会" },
 	]);
-	assert.equal((await previewOperations(A, [revise]))[0]?.status, "blocked");
-	assert.equal((await commitOperations(B, [revise])).applied, 1);
+	assert.equal((await planCommands(A, "ui", [revise]))[0]?.status, "blocked");
+	assert.equal((await commitCommands(B, "ui", [revise])).applied, 1);
 
-	const created = await commitOperations(A, [
+	const created = await commitCommands(A, "ui", [
 		{
 			kind: "create_list",
 			name: "合成共享寻访",
@@ -384,14 +384,14 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		personId: "OPS-X1",
 		stage: "已推荐",
 	};
-	const joining = await previewOperations(B, [join]);
+	const joining = await planCommands(B, "ui", [join]);
 	assert.equal(joining[0]?.status, "ready");
 	assert.deepEqual(
 		joining[0]?.diff.map((d) => d.field),
 		["清单成员", "阶段"],
 	);
 	assert.equal(
-		(await commitOperations(B, [join])).receipts[0]?.message,
+		(await commitCommands(B, "ui", [join])).receipts[0]?.message,
 		"已加入清单",
 	);
 	const note: WorkspaceOp = {
@@ -400,11 +400,11 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		personId: "OPS-X1",
 		note: "二面后再约",
 	};
-	assert.deepEqual((await previewOperations(A, [note]))[0]?.diff, [
+	assert.deepEqual((await planCommands(A, "ui", [note]))[0]?.diff, [
 		{ field: "清单备注", before: null, after: "二面后再约" },
 	]);
 	assert.equal(
-		(await commitOperations(A, [note])).receipts[0]?.message,
+		(await commitCommands(A, "ui", [note])).receipts[0]?.message,
 		"已更新清单成员",
 	);
 	assert.deepEqual(
@@ -423,33 +423,33 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		personId: "OPS-X1",
 	};
 	assert.deepEqual(
-		(await previewOperations(B, [remove])).map((i) => [i.status, i.reason]),
+		(await planCommands(B, "ui", [remove])).map((i) => [i.status, i.reason]),
 		[["blocked", "仅清单创建人或管理员可移出成员"]],
 	);
-	assert.equal((await commitOperations(B, [remove])).failed, 1);
-	assert.equal((await previewOperations(ADMIN, [remove]))[0]?.status, "ready");
-	assert.equal((await commitOperations(ADMIN, [remove])).applied, 1);
+	assert.equal((await commitCommands(B, "ui", [remove])).failed, 1);
+	assert.equal((await planCommands(ADMIN, "ui", [remove]))[0]?.status, "ready");
+	assert.equal((await commitCommands(ADMIN, "ui", [remove])).applied, 1);
 	assert.equal(
-		(await previewOperations(ADMIN, [remove]))[0]?.reason,
+		(await planCommands(ADMIN, "ui", [remove]))[0]?.reason,
 		"这位人员不在清单中",
 	);
 
 	assert.equal(
 		(
-			await previewOperations(TECH, [
+			await planCommands(TECH, "ui", [
 				{ kind: "list_add_people", listId: list, people: ["OPS-EMP-S"] },
 			])
 		)[0]?.reason,
 		"找不到这份清单",
 	);
 
-	const claimHeld = await previewOperations(A, [
+	const claimHeld = await planCommands(A, "ui", [
 		{ kind: "set_owner", mutation: { action: "claim", personId: "OPS-X1" } },
 	]);
 	assert.equal(claimHeld[0]?.status, "needs_confirm");
 	assert.equal(
 		(
-			await previewOperations(A, [
+			await planCommands(A, "ui", [
 				{
 					kind: "set_owner",
 					mutation: {
@@ -464,7 +464,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	);
 	assert.deepEqual(
 		(
-			await previewOperations(A, [
+			await planCommands(A, "ui", [
 				{
 					kind: "set_owner",
 					mutation: { action: "transfer", personId: "OPS-X1", toUserId: opA },
@@ -477,20 +477,20 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		kind: "set_owner",
 		mutation: { action: "transfer", personId: "OPS-X1", toUserId: opA },
 	};
-	assert.deepEqual((await previewOperations(B, [transfer]))[0]?.diff, [
+	assert.deepEqual((await planCommands(B, "ui", [transfer]))[0]?.diff, [
 		{ field: "跟进人", before: "顾问乙", after: "顾问甲" },
 	]);
-	assert.equal((await commitOperations(B, [transfer])).applied, 1);
+	assert.equal((await commitCommands(B, "ui", [transfer])).applied, 1);
 	assert.equal(await owner("OPS-X1"), opA);
 	const release: WorkspaceOp = {
 		kind: "set_owner",
 		mutation: { action: "release", personId: "OPS-X1" },
 	};
-	assert.equal((await previewOperations(B, [release]))[0]?.status, "blocked");
-	assert.equal((await commitOperations(A, [release])).applied, 1);
+	assert.equal((await planCommands(B, "ui", [release]))[0]?.status, "blocked");
+	assert.equal((await commitCommands(A, "ui", [release])).applied, 1);
 	assert.equal(await owner("OPS-X1"), null);
 
-	await commitOperations(B, [
+	await commitCommands(B, "ui", [
 		{ kind: "record_touch", personId: "OPS-X3", touch },
 	]);
 	const assign: WorkspaceOp = {
@@ -501,7 +501,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 			toUserId: opA,
 		},
 	};
-	const assigning = await previewOperations(A, [assign]);
+	const assigning = await planCommands(A, "ui", [assign]);
 	assert.equal(assigning[0]?.status, "ready");
 	assert.deepEqual(assigning[0]?.diff, [
 		{ field: "跟进人", before: "2 人", after: "顾问甲" },
@@ -510,12 +510,12 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		assigning[0]?.warning ?? "",
 		/1 人找不到或不能分配，1 人在他人跟进保护期内/,
 	);
-	const assigned = await commitOperations(A, [assign]);
+	const assigned = await commitCommands(A, "ui", [assign]);
 	assert.match(assigned.receipts[0]?.message ?? "", /调整 2 人，跳过 2 人/);
 	assert.equal(await owner("OPS-X3"), opB);
 	assert.equal(await owner("OPS-X2"), opA);
 
-	const batch = await commitOperations(A, [
+	const batch = await commitCommands(A, "ui", [
 		{ kind: "record_touch", personId: "OPS-X2", touch },
 		{ kind: "record_touch", personId: "OPS-EMP-S", touch },
 		{ kind: "list_set_status", listId: list, status: "archived" },
@@ -528,7 +528,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	assert.equal(batch.receipts[3]?.message, "请先恢复清单");
 	assert.equal(
 		(
-			await previewOperations(B, [
+			await planCommands(B, "ui", [
 				{ kind: "list_set_status", listId: list, status: "active" },
 			])
 		)[0]?.reason,
@@ -538,7 +538,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	assert.equal(audits.at(-1)?.text, "登记联系 1 人；归档或恢复清单 1 项");
 	assert.deepEqual(audits.at(-1)?.person_ids, ["OPS-X2"]);
 
-	const coeTouch = await previewOperations(COE, [
+	const coeTouch = await planCommands(COE, "ui", [
 		{ kind: "record_touch", personId: "OPS-X1", touch },
 		{
 			kind: "set_owner",
@@ -551,13 +551,13 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	);
 	assert.equal(
 		(
-			await commitOperations(COE, [
+			await commitCommands(COE, "ui", [
 				{ kind: "record_touch", personId: "OPS-X1", touch },
 			])
 		).receipts[0]?.message,
 		"需要外部人才库维护权限",
 	);
-	const coeList = await commitOperations(COE, [
+	const coeList = await commitCommands(COE, "ui", [
 		{
 			kind: "create_list",
 			name: "内部继任",
@@ -577,14 +577,14 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 
 	const coeListId = coeList.receipts[0]?.listId;
 	assert.ok(coeListId);
-	const noopUpsert = await commitOperations(COE, [
+	const noopUpsert = await commitCommands(COE, "ui", [
 		{ kind: "list_upsert_member", listId: coeListId, personId: "OPS-EMP-T" },
 	]);
 	assert.equal(noopUpsert.skipped, 1);
 	assert.equal(noopUpsert.applied, 0);
 	assert.equal(noopUpsert.receipts[0]?.message, "已在清单中，没有变化");
 
-	const updatePreview = await previewOperations(COE, [
+	const updatePreview = await planCommands(COE, "ui", [
 		{
 			kind: "list_update",
 			listId: coeListId,
@@ -610,11 +610,11 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 			["可见范围", "仅自己可见", "研发部 内共享"],
 		],
 	);
-	const nonOwnerUpdate = await previewOperations(A, [
+	const nonOwnerUpdate = await planCommands(A, "ui", [
 		{ kind: "list_update", listId: coeListId, name: "无权改名" },
 	]);
 	assert.equal(nonOwnerUpdate[0]?.status, "blocked");
-	const updatedList = await commitOperations(COE, [
+	const updatedList = await commitCommands(COE, "ui", [
 		{
 			kind: "list_update",
 			listId: coeListId,
@@ -653,13 +653,13 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		range: { visibility: "org", orgPath: TECH_ORG },
 		addedBy: opA,
 	});
-	await commitOperations(A, [
+	await commitCommands(A, "ui", [
 		{
 			kind: "set_owner",
 			mutation: { action: "claim", personId: "OPS-X-TECH" },
 		},
 	]);
-	const crossOrgPreview = await previewOperations(A, [
+	const crossOrgPreview = await planCommands(A, "ui", [
 		{
 			kind: "set_owner",
 			mutation: {
@@ -684,7 +684,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 			["ready", "1 人对方无权查看，会跳过"],
 		],
 	);
-	const crossAssign = await commitOperations(A, [
+	const crossAssign = await commitCommands(A, "ui", [
 		{
 			kind: "set_owner",
 			mutation: {
@@ -698,7 +698,7 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	const aAudits = await auditRows(opA, "workspace-op");
 	assert.deepEqual(aAudits.at(-1)?.person_ids, ["OPS-X2"]);
 
-	const techList = await previewOperations(TECH, [
+	const techList = await planCommands(TECH, "ui", [
 		{
 			kind: "create_list",
 			name: "研发储备",
@@ -728,14 +728,14 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	);
 	assert.equal(
 		(
-			await previewOperations(COE, [
+			await planCommands(COE, "ui", [
 				{ kind: "list_update", listId: coeListId, orgPath: TECH_ORG },
 			])
 		)[0]?.reason,
 		"私有清单不能指定共享组织",
 	);
 	// 同一个人出现在同一批的多个操作里，审计 person_ids 去重且均成功回执。
-	const dupBatch = await commitOperations(A, [
+	const dupBatch = await commitCommands(A, "ui", [
 		{ kind: "record_touch", personId: "OPS-X2", touch },
 		{
 			kind: "list_upsert_member",
@@ -766,22 +766,23 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	);
 	assert.deepEqual(
 		(
-			await previewOperations(readOnly, [
+			await planCommands(readOnly, "mcp", [
 				{ kind: "record_touch", personId: "OPS-X2", touch },
 			])
 		).map((i) => i.reason),
 		["当前令牌只能查看，不能修改数据"],
 	);
 	await assert.rejects(
-		commitOperations(readOnly, [
+		commitCommands(readOnly, "mcp", [
 			{ kind: "record_touch", personId: "OPS-X2", touch },
 		]),
 		/只能查看/,
 	);
-	await assert.rejects(previewOperations(A, []));
+	await assert.rejects(planCommands(A, "ui", []));
 	await assert.rejects(
-		previewOperations(
+		planCommands(
 			A,
+			"ui",
 			Array.from({ length: 51 }, () => ({
 				kind: "record_touch",
 				personId: "OPS-X2",

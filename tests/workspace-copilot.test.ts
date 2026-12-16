@@ -28,7 +28,7 @@ const { profileConfigured, resolveEndpoint } = await import(
 const copilotEndpoint = () => resolveEndpoint("copilot");
 const copilotConfigured = () => profileConfigured("copilot");
 const { runCopilotTurn } = await import("#/server/workspace/copilot");
-const { commitOperations } = await import("#/server/workspace/ops");
+const { commitCommands } = await import("#/capabilities/executor");
 
 async function sessionOf(id: string) {
 	const {
@@ -101,13 +101,13 @@ test("整理助手：先查后提，四种预检状态与重名待选，确认�
 	const B = await sessionOf(opB);
 	assert.equal(
 		(
-			await commitOperations(B, [
+			await commitCommands(B, "ui", [
 				{ kind: "record_touch", personId: "CP-X1", touch },
 			])
 		).applied,
 		1,
 	);
-	const created = await commitOperations(A, [
+	const created = await commitCommands(A, "ui", [
 		{ kind: "create_list", name: "平台储备", brief: "" },
 	]);
 	const listId = created.receipts[0]?.listId;
@@ -227,7 +227,7 @@ test("整理助手：先查后提，四种预检状态与重名待选，确认�
 		operations[3] as WorkspaceOp,
 		resolveAmbiguous(ambiguous, "CP-X2"),
 	];
-	const done = await commitOperations(A, confirmed);
+	const done = await commitCommands(A, "ui", confirmed);
 	assert.deepEqual(
 		done.receipts.map((r) => r.status),
 		["applied", "applied", "applied", "applied"],

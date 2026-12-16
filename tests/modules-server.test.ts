@@ -56,10 +56,13 @@ const { changeList, listLists } = await import("#/server/sourcing-lists");
 const { createTurn } = await import("#/server/turn");
 const { runCopilotTurn } = await import("#/server/workspace/copilot");
 const { handleWorkspaceMcp } = await import("#/server/workspace/mcp-http");
-const { commitOperations, previewOperations } = await import(
-	"#/server/workspace/ops"
-);
-const { readToolsFor } = await import("#/server/workspace/tools");
+const {
+	commitCommands,
+	describeQuery,
+	executeQuery,
+	planCommands,
+	queriesFor,
+} = await import("#/capabilities/executor");
 const { Route: resumeRoute } = await import("#/routes/api/resumes/$source");
 const { Route: pendingRoute } = await import(
 	"#/routes/api/resumes/pending.$task"
@@ -542,22 +545,24 @@ test("内部寻访加整理助手：只查人和清单、只整理清单操作",
 			"list_sourcing_lists",
 			"get_sourcing_list",
 		];
-		const tools = readToolsFor(actor);
+		const tools = queriesFor(actor, "copilot");
 		assert.deepEqual(
-			tools.map((tool) => tool.name),
+			tools.map((tool) => tool.toolName),
 			reads,
 		);
 		for (const tool of tools)
 			assert.doesNotMatch(
-				tool.description,
+				describeQuery(tool, actor),
 				/跟进|求职意向|联系记录|面试记录|保护期|touchId/,
-				`${tool.name} 描述不应暴露未启用的外部人才库`,
+				`${tool.toolName} 描述不应暴露未启用的外部人才库`,
 			);
-		const listTool = tools.find((tool) => tool.name === "get_sourcing_list");
+		const listTool = tools.find(
+			(tool) => tool.toolName === "get_sourcing_list",
+		);
 		assert.ok(listTool);
-		const listPayload = (await listTool.run(actor, { listId: list })) as {
-			members: Record<string, unknown>[];
-		};
+		const listPayload = (await executeQuery(listTool, actor, "copilot", {
+			listId: list,
+		})) as { members: Record<string, unknown>[] };
 		assert.deepEqual(listPayload.members.map((m) => m.personId).sort(), [
 			"MOD-E1",
 			"MOD-E2",
@@ -568,7 +573,7 @@ test("内部寻访加整理助手：只查人和清单、只整理清单操作",
 				false,
 				`get_sourcing_list 不应返回 ${hidden}`,
 			);
-		const [preview] = await previewOperations(actor, [
+		const [preview] = await planCommands(actor, "ui", [
 			{ kind: "record_touch", personId: "MOD-X1", touch: TOUCH },
 		]);
 		assert.equal(preview?.status, "blocked");
@@ -644,18 +649,20 @@ test("关闭寻访清单只开外部人才库与助手：跟进不读清单、�
 			},
 			{ kind: "session" },
 		);
-		const tools = readToolsFor(actor);
-		const followTool = tools.find((tool) => tool.name === "list_follow_ups");
+		const tools = queriesFor(actor, "copilot");
+		const followTool = tools.find(
+			(tool) => tool.toolName === "list_follow_ups",
+		);
 		assert.ok(followTool);
-		assert.doesNotMatch(followTool.description, /所在清单|寻访清单/);
-		const followPayload = (await followTool.run(actor, {
+		assert.doesNotMatch(describeQuery(followTool, actor), /所在清单|寻访清单/);
+		const followPayload = (await executeQuery(followTool, actor, "copilot", {
 			view: "owned",
 			today: "2026-12-16",
 		})) as { people: Record<string, unknown>[] };
 		assert.equal(followPayload.people.length, 1);
 		assert.equal("lists" in (followPayload.people[0] ?? {}), false);
 
-		const receipt = await commitOperations(actor, [
+		const receipt = await commitCommands(actor, "ui", [
 			{ kind: "create_list", name: "不该建成的清单", visibility: "private" },
 		]);
 		assert.equal(receipt.applied, 0);

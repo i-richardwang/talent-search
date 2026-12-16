@@ -120,15 +120,24 @@ function declare(
 	];
 }
 
-export async function asReader<T>(
+export function asReader<T>(
 	client: PoolClient,
 	account: string,
+	read: () => Promise<T>,
+) {
+	return inScope(client, { account }, read);
+}
+
+/** 在已有事务内临时切换读取范围，读完回到原来的身份与范围。 */
+export async function inScope<T>(
+	client: PoolClient,
+	scope: Scope,
 	read: () => Promise<T>,
 ) {
 	await provisionReader();
 	await client.query("savepoint corpus_reader");
 	try {
-		for (const statement of declare({ account })) {
+		for (const statement of declare(scope)) {
 			const q = dialect.sqlToQuery(statement);
 			await client.query(q.sql, q.params);
 		}

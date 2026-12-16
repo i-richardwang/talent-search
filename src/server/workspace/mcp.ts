@@ -5,16 +5,24 @@ import {
 	createMcpHandler,
 	McpServer,
 } from "@modelcontextprotocol/server";
-import { z } from "zod";
-import { WORKSPACE_OPS_MAX, workspaceOps } from "#/lib/workspace-ops";
+import { failureMessage } from "#/capabilities/errors";
+import {
+	commandsFor,
+	commitCommands,
+	describeQuery,
+	executeQuery,
+	operationGuideFor,
+	operationsSchemaFor,
+	planCommands,
+	queriesFor,
+	queryInput,
+} from "#/capabilities/executor";
+import { WORKSPACE_OPS_MAX } from "#/lib/workspace-ops";
 import type { Actor } from "../access";
-import { failureMessage } from "./errors";
-import { commitOperations, operationGuideFor, previewOperations } from "./ops";
-import { readToolsFor, type ToolBody } from "./tools";
 
 export const WORKSPACE_BODY_BYTES = 128 * 1024;
 
-const operations = z.object({ operations: workspaceOps });
+type ToolBody = Record<string, unknown>;
 
 function toolResult(body: ToolBody, isError = false): CallToolResult {
 	return {
@@ -30,37 +38,49 @@ function settle(work: Promise<ToolBody>): Promise<CallToolResult> {
 	);
 }
 
-function operationGuide(kinds: readonly string[]) {
-	return `operations 是 1–${WORKSPACE_OPS_MAX} 项操作，每项按 kind 区分：\n${kinds.join("；\n")}。\n所有 personId、listId、touchId、userId 必须先用查询工具确定，不能凭姓名猜。`;
+function operationGuide(actor: Actor) {
+	return `operations 是 1–${WORKSPACE_OPS_MAX} 项操作，每项按 kind 区分：\n${operationGuideFor(actor, "mcp").join("；\n")}。\n所有 personId、listId、touchId、userId 必须先用查询工具确定，不能凭姓名猜。`;
 }
 
-/** 按 Actor 能力装配一份独立的工作台 MCP；不可写时不注册写工具。 */
+function previewStatuses(actor: Actor) {
+	const confirmable = commandsFor(actor, "mcp").some(
+		(c) => c.kind === "record_touch" || c.kind === "set_owner",
+	);
+	return confirmable
+		? "status（ready 可以执行 / needs_confirm 要先向用户确认，例如接管他人保护期内的跟进，确认后把 takeover 设为 confirm 或 confirmTakeover 设为 true 再预检 / blocked 不能执行，看 reason）"
+		: "status（ready 可以执行 / blocked 不能执行，看 reason）";
+}
+
+/** 按 Actor 能力与部署模块投射一份独立的工作台 MCP；没有可写命令时不注册写工具。 */
 export function createWorkspaceMcp(actor: Actor) {
 	const server = new McpServer({
 		name: "talent-search-workspace",
 		version: "1.0.0",
 	});
-	for (const def of readToolsFor(actor))
+	for (const query of queriesFor(actor, "mcp"))
 		server.registerTool(
-			def.name,
+			query.toolName,
 			{
-				description: def.description,
-				inputSchema: def.input,
+				description: describeQuery(query, actor),
+				inputSchema: queryInput(query, actor),
 				annotations: { readOnlyHint: true, openWorldHint: false },
 			},
-			(input) => settle(def.run(actor, input)),
+			(input) => settle(executeQuery(query, actor, "mcp", input)),
 		);
-	if (!actor.canWrite) return server;
-	const guide = operationGuide(operationGuideFor(actor, "mcp"));
+	const operations = actor.canWrite ? operationsSchemaFor(actor, "mcp") : null;
+	if (!operations) return server;
+	const guide = operationGuide(actor);
 	server.registerTool(
 		"preview_operations",
 		{
-			description: `预检一批写操作，不改任何数据。逐项返回 status（ready 可以执行 / needs_confirm 要先向用户确认，例如接管他人保护期内的跟进，确认后把 takeover 设为 confirm 或 confirmTakeover 设为 true 再预检 / blocked 不能执行，看 reason）、target、diff 前后对比与 warning。执行前必须先预检并把结果给用户确认。\n${guide}`,
+			description: `预检一批写操作，不改任何数据。逐项返回 ${previewStatuses(actor)}、target、diff 前后对比与 warning。执行前必须先预检并把结果给用户确认。\n${guide}`,
 			inputSchema: operations,
 			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
 		({ operations }) =>
-			settle(previewOperations(actor, operations).then((items) => ({ items }))),
+			settle(
+				planCommands(actor, "mcp", operations).then((items) => ({ items })),
+			),
 	);
 	server.registerTool(
 		"commit_operations",
@@ -74,7 +94,7 @@ export function createWorkspaceMcp(actor: Actor) {
 				openWorldHint: false,
 			},
 		},
-		({ operations }) => settle(commitOperations(actor, operations)),
+		({ operations }) => settle(commitCommands(actor, "mcp", operations)),
 	);
 	return server;
 }

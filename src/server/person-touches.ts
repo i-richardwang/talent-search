@@ -11,7 +11,11 @@ import {
 } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { type Touch, touchSchema } from "#/ingestion/touch";
-import type { TouchTakeover } from "#/lib/candidates";
+import {
+	protectedOwnerRefusal,
+	type TouchTakeover,
+	takeoverNeedsConfirm,
+} from "#/lib/candidates";
 import { assertModuleEnabled } from "#/lib/deployment.server";
 
 export const CONTACTABLE_PEOPLE = `select s.person_id from profile_source s where s.visibility is not null
@@ -55,10 +59,15 @@ export async function appendTouch(
 	if (!card) return false;
 	const takingOver =
 		takeover !== undefined && card.ownerId !== null && card.ownerId !== user;
-	if (takingOver && card.protected && !actor.admin && takeover !== "confirm")
-		throw new Error(
-			`${card.ownerName} 正处于近期跟进保护期，请确认沟通后再接管`,
-		);
+	if (
+		takingOver &&
+		takeover !== "confirm" &&
+		takeoverNeedsConfirm(
+			{ ownerId: card.ownerId, ownerProtected: card.protected },
+			{ id: user, admin: actor.admin },
+		)
+	)
+		throw new Error(protectedOwnerRefusal(card.ownerName));
 	await c.query(
 		`insert into person_touch(person_id,author_id,touched_at,intent,next_follow_up_at,notes)
 	values($1,$2,$3,$4,$5,$6)`,

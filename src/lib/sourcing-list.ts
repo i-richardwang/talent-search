@@ -71,6 +71,25 @@ export function validateListRange(
 	return { ok: true, visibility: "org", orgPath: org };
 }
 
+/**
+ * 能否改动一份清单的成员：预检与落库共用同一口径。
+ * 非创建人移出成员须是管理员，其他改动须有共享清单协作权限；归档清单一律先恢复。
+ */
+export function memberChangeRefusal(
+	list: { status: ListStatus; isOwner: boolean } | undefined,
+	viewer: { admin: boolean; collaborate: boolean },
+	change: "edit" | "remove",
+): string | null {
+	if (!list) return "找不到这份清单";
+	if (!list.isOwner) {
+		if (change === "remove" && !viewer.admin)
+			return "仅清单创建人或管理员可移出成员";
+		if (!viewer.collaborate) return "只读账号无法修改共享清单成员";
+	}
+	if (list.status !== "active") return "请先恢复清单";
+	return null;
+}
+
 export const listMutation = z.discriminatedUnion("action", [
 	z.object({
 		action: z.literal("create"),

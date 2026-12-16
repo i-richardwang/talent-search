@@ -16,18 +16,32 @@ import {
 } from "#/lib/sourcing-list";
 
 /**
- * 工作台写操作的唯一契约。删除外部资料、删除整份清单、删除联系记录与账号管理
- * 刻意不在联合类型里：这些动作不能经由工作台或外部令牌表达。
+ * 写操作的同构契约：界面、站内整理助手与外部 MCP 都按这里的结构表达同一组命令。
+ * 批量预检与执行只接受常规修改；删除清单、删除联系记录与删除外部资料只能在界面上逐条确认，
+ * 刻意不进批量联合类型，不能经由助手或外部令牌表达。
  */
 export const WORKSPACE_OPS_MAX = 50;
 
-const reviseTouchOp = z.object({
+const listRootSchema = personIdSchema.nullable();
+
+export const recordTouchOp = z.object({
+	kind: z.literal("record_touch"),
+	personId: personIdSchema,
+	touch: touchSchema,
+	takeover: touchTakeover.optional(),
+});
+/** 站内助手提议专用：结构上不含保护期确认值，防止模型替用户确认接管。 */
+export const copilotRecordTouchOp = recordTouchOp.extend({
+	takeover: z.literal("direct").optional(),
+});
+
+export const reviseTouchOp = z.object({
 	kind: z.literal("revise_touch"),
 	touchId: z.int().positive(),
 	touch: touchSchema,
 });
 
-const createListOp = z.object({
+export const createListOp = z.object({
 	kind: z.literal("create_list"),
 	name: listNameSchema,
 	brief: listBriefSchema.default(""),
@@ -35,8 +49,12 @@ const createListOp = z.object({
 	orgPath: listOrgPathSchema.optional(),
 	members: z.array(memberEntry).max(PEOPLE_BATCH_MAX).optional(),
 });
+/** 关联搜索只在界面上由创建人挑选，不向助手与外部令牌开放。 */
+export const uiCreateListOp = createListOp.extend({
+	root: listRootSchema.optional(),
+});
 
-const listUpdateOp = z.object({
+export const listUpdateOp = z.object({
 	kind: z.literal("list_update"),
 	listId: listIdSchema,
 	name: listNameSchema.optional(),
@@ -44,8 +62,11 @@ const listUpdateOp = z.object({
 	visibility: listVisibilitySchema.optional(),
 	orgPath: listOrgPathSchema.optional(),
 });
+export const uiListUpdateOp = listUpdateOp.extend({
+	root: listRootSchema.optional(),
+});
 
-const listUpsertMemberOp = z.object({
+export const listUpsertMemberOp = z.object({
 	kind: z.literal("list_upsert_member"),
 	listId: listIdSchema,
 	personId: personIdSchema,
@@ -53,48 +74,28 @@ const listUpsertMemberOp = z.object({
 	note: memberNoteSchema.optional(),
 });
 
-const listAddPeopleOp = z.object({
+export const listAddPeopleOp = z.object({
 	kind: z.literal("list_add_people"),
 	listId: listIdSchema,
 	people: z.array(personIdSchema).min(1).max(PEOPLE_BATCH_MAX),
 });
 
-const listRemoveMemberOp = z.object({
+export const listRemoveMemberOp = z.object({
 	kind: z.literal("list_remove_member"),
 	listId: listIdSchema,
 	personId: personIdSchema,
 });
 
-const listSetStatusOp = z.object({
+export const listSetStatusOp = z.object({
 	kind: z.literal("list_set_status"),
 	listId: listIdSchema,
 	status: z.enum(LIST_STATUSES),
 });
 
-const sharedOps = [
-	reviseTouchOp,
-	createListOp,
-	listUpdateOp,
-	listUpsertMemberOp,
-	listAddPeopleOp,
-	listRemoveMemberOp,
-	listSetStatusOp,
-] as const;
-
-export const workspaceOp = z.discriminatedUnion("kind", [
-	z.object({
-		kind: z.literal("record_touch"),
-		personId: personIdSchema,
-		touch: touchSchema,
-		takeover: touchTakeover.optional(),
-	}),
-	...sharedOps,
-	z.object({ kind: z.literal("set_owner"), mutation: ownerMutation }),
-]);
-export type WorkspaceOp = z.infer<typeof workspaceOp>;
-export type WorkspaceOpKind = WorkspaceOp["kind"];
-
-export const workspaceOps = z.array(workspaceOp).min(1).max(WORKSPACE_OPS_MAX);
+export const setOwnerOp = z.object({
+	kind: z.literal("set_owner"),
+	mutation: ownerMutation,
+});
 
 const copilotOwnerMutation = z.discriminatedUnion("action", [
 	z.object({
@@ -116,20 +117,52 @@ const copilotOwnerMutation = z.discriminatedUnion("action", [
 		toUserId: personIdSchema.nullable(),
 	}),
 ]);
+export const copilotSetOwnerOp = setOwnerOp.extend({
+	mutation: copilotOwnerMutation,
+});
 
-/** 站内助手提议专用的操作契约：结构上不含保护期确认值，防止模型替用户确认接管。 */
-export const copilotOp = z.discriminatedUnion("kind", [
-	z.object({
-		kind: z.literal("record_touch"),
-		personId: personIdSchema,
-		touch: touchSchema,
-		takeover: z.literal("direct").optional(),
-	}),
-	...sharedOps,
-	z.object({ kind: z.literal("set_owner"), mutation: copilotOwnerMutation }),
+export const deleteListOp = z.object({
+	kind: z.literal("delete_list"),
+	listId: listIdSchema,
+});
+export const deleteTouchOp = z.object({
+	kind: z.literal("delete_touch"),
+	touchId: z.int().positive(),
+});
+export const deleteSourceOp = z.object({
+	kind: z.literal("delete_source"),
+	sourceId: z.string().min(1).max(64),
+});
+
+/** 界面确认时提交的批量操作：各命令在界面通道上的完整结构。 */
+export const workspaceOp = z.discriminatedUnion("kind", [
+	recordTouchOp,
+	reviseTouchOp,
+	uiCreateListOp,
+	uiListUpdateOp,
+	listUpsertMemberOp,
+	listAddPeopleOp,
+	listRemoveMemberOp,
+	listSetStatusOp,
+	setOwnerOp,
 ]);
+export type WorkspaceOp = z.infer<typeof workspaceOp>;
+export type WorkspaceOpKind = WorkspaceOp["kind"];
 
-export const WORKSPACE_OP_LABEL: Record<WorkspaceOpKind, string> = {
+export const workspaceOps = z.array(workspaceOp).min(1).max(WORKSPACE_OPS_MAX);
+
+export const guardedOp = z.discriminatedUnion("kind", [
+	deleteListOp,
+	deleteTouchOp,
+	deleteSourceOp,
+]);
+export type GuardedOp = z.infer<typeof guardedOp>;
+
+export type CommandOp = WorkspaceOp | GuardedOp;
+export type CommandKind = CommandOp["kind"];
+export type OpOf<K extends CommandKind> = Extract<CommandOp, { kind: K }>;
+
+export const COMMAND_LABEL: Record<CommandKind, string> = {
 	record_touch: "登记联系",
 	revise_touch: "修改联系记录",
 	create_list: "新建清单",
@@ -139,6 +172,9 @@ export const WORKSPACE_OP_LABEL: Record<WorkspaceOpKind, string> = {
 	list_remove_member: "移出清单",
 	list_set_status: "归档或恢复清单",
 	set_owner: "调整跟进人",
+	delete_list: "删除清单",
+	delete_touch: "删除联系记录",
+	delete_source: "删除外部资料",
 };
 
 export type PreviewStatus = "ready" | "needs_confirm" | "blocked";
@@ -213,15 +249,11 @@ const ambiguousCandidate = z.object({
 });
 
 /** 重名待选项的操作草稿：除了人以外都已确定，用户选中候选人后补上 personId 即成一项操作。 */
-const ambiguousDraft = z.discriminatedUnion("kind", [
-	z.object({
-		kind: z.literal("record_touch"),
-		touch: touchSchema,
-		takeover: z.literal("direct").optional(),
-	}),
-	listUpsertMemberOp.omit({ personId: true }),
-	listRemoveMemberOp.omit({ personId: true }),
-	z.object({
+export const AMBIGUOUS_DRAFT = {
+	record_touch: copilotRecordTouchOp.omit({ personId: true }),
+	list_upsert_member: listUpsertMemberOp.omit({ personId: true }),
+	list_remove_member: listRemoveMemberOp.omit({ personId: true }),
+	set_owner: z.object({
 		kind: z.literal("set_owner"),
 		mutation: z.discriminatedUnion("action", [
 			z.object({ action: z.literal("claim") }),
@@ -229,13 +261,22 @@ const ambiguousDraft = z.discriminatedUnion("kind", [
 			z.object({ action: z.literal("transfer"), toUserId: personIdSchema }),
 		]),
 	}),
-]);
+} as const;
+export type AmbiguousKind = keyof typeof AMBIGUOUS_DRAFT;
+type AmbiguousDraft = z.infer<(typeof AMBIGUOUS_DRAFT)[AmbiguousKind]>;
 
-export const copilotAmbiguous = z.object({
-	reason: z.string().trim().min(1).max(200),
-	candidates: z.array(ambiguousCandidate).min(2).max(COPILOT_AMBIGUOUS_MAX),
-	draft: ambiguousDraft,
-});
+/** 按给定草稿构造重名待选项结构；整理助手按账号可用的命令裁剪草稿种类。 */
+export function ambiguousSchema<D extends z.ZodObject>(drafts: readonly D[]) {
+	const [first, ...rest] = drafts;
+	if (!first) throw new Error("重名待选项至少需要一种操作草稿");
+	return z.object({
+		reason: z.string().trim().min(1).max(200),
+		candidates: z.array(ambiguousCandidate).min(2).max(COPILOT_AMBIGUOUS_MAX),
+		draft: z.discriminatedUnion("kind", [first, ...rest]),
+	});
+}
+
+export const copilotAmbiguous = ambiguousSchema(Object.values(AMBIGUOUS_DRAFT));
 export type CopilotAmbiguous = z.infer<typeof copilotAmbiguous>;
 
 export const copilotMessage = z.object({
@@ -278,7 +319,7 @@ export function resolveAmbiguous(
 ): WorkspaceOp {
 	if (!item.candidates.some((c) => c.personId === personId))
 		throw new Error("请从候选人中选择");
-	const { draft } = item;
+	const draft: AmbiguousDraft = item.draft;
 	switch (draft.kind) {
 		case "record_touch":
 		case "list_upsert_member":

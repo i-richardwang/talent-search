@@ -2,49 +2,39 @@ import "@tanstack/react-start/server-only";
 import { jsonSchema, type ModelMessage, type ToolSet, tool } from "ai";
 import { z } from "zod";
 import { CALENDAR_RULES, calendarReference } from "#/agents/workspace/calendar";
+import { failureMessage } from "#/capabilities/errors";
+import {
+	describeQuery,
+	executeQuery,
+	operationGuideFor,
+	planCommands,
+	proposeSchemaFor,
+	queriesFor,
+	queryInput,
+} from "#/capabilities/executor";
 import { assertModuleEnabled, moduleEnabled } from "#/lib/deployment.server";
 import {
-	COPILOT_AMBIGUOUS_MAX,
 	type CopilotMessage,
 	type CopilotPageContext,
 	type CopilotProposal,
 	type CopilotTurnResult,
-	copilotAmbiguous,
-	copilotOp,
 	copilotTurnInput,
 	WORKSPACE_OPS_MAX,
 } from "#/lib/workspace-ops";
 import { endpointFault } from "#/platform/ai/endpoint";
 import { runAgent } from "#/platform/ai/runtime";
 import type { Actor } from "../access";
-import { failureMessage } from "./errors";
-import { operationGuideFor, previewOperations } from "./ops";
-import { readToolsFor, type ToolBody } from "./tools";
 
 const PROPOSE_TOOL = "propose_operations";
 const MAX_STEPS = 12;
-
-const proposeInput = z
-	.object({
-		operations: z.array(copilotOp).max(WORKSPACE_OPS_MAX).optional(),
-		ambiguous: z.array(copilotAmbiguous).max(COPILOT_AMBIGUOUS_MAX).optional(),
-	})
-	.refine(
-		(v) => Boolean(v.operations?.length || v.ambiguous?.length),
-		"operations 与 ambiguous 至少一项不能为空",
-	)
-	.refine(
-		(v) =>
-			(v.operations?.length ?? 0) + (v.ambiguous?.length ?? 0) <=
-			WORKSPACE_OPS_MAX,
-		`单次最多整理 ${WORKSPACE_OPS_MAX} 项操作`,
-	);
 
 const FAILED = "整理助手暂时没有回应，请稍后再试";
 const UNFINISHED = "这件事没能整理完，请换个说法，或拆成几件小事分别告诉我。";
 const PROPOSED = "已整理好下面的操作，请确认后执行。";
 
 type Args = Record<string, unknown>;
+
+type ToolBody = Record<string, unknown>;
 
 function asAiTool<S extends z.ZodType>(spec: {
 	description: string;
@@ -134,32 +124,34 @@ export async function runCopilotTurn(
 	const { messages, context, today } = copilotTurnInput.parse(input);
 	const latest: { proposal: CopilotProposal | null } = { proposal: null };
 	const tools: ToolSet = {};
-	for (const def of readToolsFor(actor))
-		tools[def.name] = asAiTool({
-			description: def.description,
-			input: def.input,
-			run: (args) => def.run(actor, args),
+	for (const query of queriesFor(actor, "copilot"))
+		tools[query.toolName] = asAiTool({
+			description: describeQuery(query, actor),
+			input: queryInput(query, actor),
+			run: (args) => executeQuery(query, actor, "copilot", args),
 		});
-	tools[PROPOSE_TOOL] = asAiTool({
-		description: `把整理好的操作交给用户确认，不会改任何数据。operations 是能确定的操作（最多 ${WORKSPACE_OPS_MAX} 项），ambiguous 是因重名需要用户挑人的操作。返回逐项预检结果。`,
-		input: proposeInput,
-		run: async ({ operations = [], ambiguous = [] }) => {
-			const previews = operations.length
-				? await previewOperations(actor, operations)
-				: [];
-			latest.proposal = { operations, previews, ambiguous };
-			return {
-				items: previews.map(({ index, status, target, reason, warning }) => ({
-					index,
-					status,
-					target,
-					reason,
-					warning,
-				})),
-				ambiguous: ambiguous.length,
-			};
-		},
-	});
+	const propose = proposeSchemaFor(actor);
+	if (propose)
+		tools[PROPOSE_TOOL] = asAiTool({
+			description: `把整理好的操作交给用户确认，不会改任何数据。operations 是能确定的操作（最多 ${WORKSPACE_OPS_MAX} 项），ambiguous 是因重名需要用户挑人的操作。返回逐项预检结果。`,
+			input: propose,
+			run: async ({ operations = [], ambiguous = [] }) => {
+				const previews = operations.length
+					? await planCommands(actor, "copilot", operations)
+					: [];
+				latest.proposal = { operations, previews, ambiguous };
+				return {
+					items: previews.map(({ index, status, target, reason, warning }) => ({
+						index,
+						status,
+						target,
+						reason,
+						warning,
+					})),
+					ambiguous: ambiguous.length,
+				};
+			},
+		});
 	try {
 		const result = await runAgent({
 			profile: "copilot",

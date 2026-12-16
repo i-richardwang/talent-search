@@ -24,6 +24,7 @@ import {
 	type MemberEntry,
 	type MemberFilter,
 	type MemberStage,
+	memberChangeRefusal,
 	validateListRange,
 } from "#/lib/sourcing-list";
 import { escapeLike } from "#/lib/sql";
@@ -186,21 +187,27 @@ export async function changeList(user: string, input: ListMutation) {
 			if (!locked.rows.length) throw new Error("找不到这份清单");
 			lockedMeta = locked.rows[0];
 		} else if (data.action !== "create") {
-			const locked = await c.query<{ status: ListStatus; owner_id: string }>(
+			const {
+				rows: [locked],
+			} = await c.query<{ status: ListStatus; owner_id: string }>(
 				"select status,owner_id from sourcing_list where id=$1 for update",
 				[list],
 			);
-			if (!locked.rows.length) throw new Error("找不到这份清单");
-			const visibleList = await asReader(c, user, () =>
-				c.query("select 1 from sourcing_list where id=$1", [list]),
+			const visible =
+				locked &&
+				(
+					await asReader(c, user, () =>
+						c.query("select 1 from sourcing_list where id=$1", [list]),
+					)
+				).rowCount;
+			const refusal = memberChangeRefusal(
+				visible
+					? { status: locked.status, isOwner: locked.owner_id === user }
+					: undefined,
+				actor,
+				data.action === "remove" ? "remove" : "edit",
 			);
-			if (!visibleList.rowCount) throw new Error("找不到这份清单");
-			if (locked.rows[0]?.owner_id !== user) {
-				if (data.action === "remove" && !actor.admin)
-					throw new Error("仅清单创建人或管理员可移出成员");
-				if (!actor.collaborate) throw new Error("只读账号无法修改共享清单成员");
-			}
-			if (locked.rows[0]?.status !== "active") throw new Error("请先恢复清单");
+			if (refusal) throw new Error(refusal);
 		}
 
 		if ("root" in data && data.root) {

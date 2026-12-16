@@ -15,10 +15,10 @@ import {
 	type MemberStage,
 } from "#/lib/sourcing-list";
 import {
+	COMMAND_LABEL,
 	type CommitReceipt,
 	type CopilotAmbiguous,
 	type OperationPreviewItem,
-	WORKSPACE_OP_LABEL,
 	type WorkspaceOp,
 } from "#/lib/workspace-ops";
 
@@ -105,7 +105,7 @@ export function ProposalItem({
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
 					<div className="flex flex-wrap items-center gap-2">
-						<Tag size="small">{WORKSPACE_OP_LABEL[op.kind]}</Tag>
+						<Tag size="small">{COMMAND_LABEL[op.kind]}</Tag>
 						<Text weight="medium">{preview.target}</Text>
 						{badge && (
 							<Tag color={badge.color} size="small">
@@ -327,7 +327,7 @@ export function AmbiguousItem({
 		<div className="flex flex-col gap-2 rounded-md bg-fill-tertiary p-3">
 			<div className="flex flex-wrap items-center gap-2">
 				<Tag color="warning" size="small">
-					{WORKSPACE_OP_LABEL[item.draft.kind]}
+					{COMMAND_LABEL[item.draft.kind]}
 				</Tag>
 				<Text size="sm">{item.reason}</Text>
 			</div>

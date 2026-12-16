@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { assistTouch, touchDraftRequest } from "#/agents/workspace/touch-draft";
+import { runCommand } from "#/capabilities/executor";
 import { decisionSchema } from "#/ingestion/decision";
 import { optionalTouchSchema, touchSchema } from "#/ingestion/touch";
 import {
@@ -10,14 +11,9 @@ import {
 } from "#/lib/candidates";
 import { followUpFilters } from "#/lib/follow-ups";
 import { profileRangeOf } from "#/lib/visibility";
-import {
-	assigneesFor,
-	changePersonOwner,
-	ownerCandidatesFor,
-} from "#/server/person-owners";
-import { addTouch, changeTouch } from "#/server/person-touches";
+import { assigneesFor, ownerCandidatesFor } from "#/server/person-owners";
 import { requireAbility } from "./auth-functions";
-import { candidateBoard, candidateTodos, removeSource } from "./candidates";
+import { candidateBoard, candidateTodos } from "./candidates";
 import { followUps } from "./follow-ups";
 import { wakeIngestionJob } from "./jobs";
 import { decideImport, reviewImport, uploadResume } from "./talent-import";
@@ -67,7 +63,12 @@ export const recordTouch = createServerFn({ method: "POST" })
 		}),
 	)
 	.handler(({ context, data }) =>
-		addTouch(context.viewer.id, data.person, data.touch, data.takeover),
+		runCommand(context.viewer, "ui", {
+			kind: "record_touch",
+			personId: data.person,
+			touch: data.touch,
+			takeover: data.takeover,
+		}),
 	);
 export const reviseTouch = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
@@ -78,16 +79,26 @@ export const reviseTouch = createServerFn({ method: "POST" })
 		}),
 	)
 	.handler(({ context, data }) =>
-		changeTouch(context.viewer.id, data.id, data.touch),
+		data.touch
+			? runCommand(context.viewer, "ui", {
+					kind: "revise_touch",
+					touchId: data.id,
+					touch: data.touch,
+				})
+			: runCommand(context.viewer, "ui", {
+					kind: "delete_touch",
+					touchId: data.id,
+				}),
 	);
 export const deleteSource = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
 	.validator(z.object({ source: z.string().min(1).max(64) }))
-	.handler(async ({ context, data }) => {
-		const { needsDerive } = await removeSource(context.viewer.id, data.source);
-		await wakeIngestionJob("resume-import");
-		if (needsDerive) await wakeIngestionJob("derive");
-	});
+	.handler(({ context, data }) =>
+		runCommand(context.viewer, "ui", {
+			kind: "delete_source",
+			sourceId: data.source,
+		}),
+	);
 export const submitDecision = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
 	.validator(
@@ -136,7 +147,9 @@ export const addResume = createServerFn({ method: "POST" })
 export const setPersonOwner = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
 	.validator(ownerMutation)
-	.handler(({ context, data }) => changePersonOwner(context.viewer.id, data));
+	.handler(({ context, data }) =>
+		runCommand(context.viewer, "ui", { kind: "set_owner", mutation: data }),
+	);
 
 export const loadOwnerCandidates = createServerFn({ method: "GET" })
 	.middleware([requireAbility("pool:operate")])

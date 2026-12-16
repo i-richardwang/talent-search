@@ -12,6 +12,8 @@ import {
 	type OwnerMutation,
 	ownerActions,
 	ownerMutation,
+	protectedOwnerRefusal,
+	takeoverNeedsConfirm,
 } from "#/lib/candidates";
 import { assertModuleEnabled } from "#/lib/deployment.server";
 import type { PersonOwnerSummary } from "#/search/result";
@@ -31,21 +33,16 @@ const ASSIGNABLE = `u.banned is not true and ${CAN_OPERATE_POOL}
  (${orgContains("a.org_path", "b.org_path")} or ${orgContains("b.org_path", "a.org_path")})
  where a.user_id=$2 and b.user_id=u.id))`;
 
-async function queryContactable(c: PoolClient, people: readonly string[]) {
+/** 须在目标账号的读取范围内调用。 */
+export async function queryContactable(
+	c: PoolClient,
+	people: readonly string[],
+) {
 	const { rows } = await c.query<{ person_id: string }>(
 		`select distinct person_id from (${CONTACTABLE_PEOPLE}) p where person_id=any($1)`,
 		[people],
 	);
 	return new Set(rows.map((p) => p.person_id));
-}
-
-export async function contactableBy(
-	user: string,
-	people: readonly string[],
-): Promise<Set<string>> {
-	const ids = [...new Set(people)];
-	if (!ids.length) return new Set();
-	return withReadSnapshot({ account: user }, (c) => queryContactable(c, ids));
 }
 
 export async function changePersonOwner(user: string, input: OwnerMutation) {
@@ -95,16 +92,12 @@ export async function changePersonOwner(user: string, input: OwnerMutation) {
 			}
 			if (p.ownerId === targetId) continue;
 			if (
-				!admin &&
-				p.ownerId !== user &&
-				p.ownerProtected &&
+				takeoverNeedsConfirm(p, { id: user, admin }) &&
 				(data.action === "assign" ||
 					(data.action === "claim" && !data.confirmTakeover))
 			) {
 				if (data.action === "assign") continue;
-				throw new Error(
-					`${p.ownerName} 正处于近期跟进保护期，请确认沟通后再接管`,
-				);
+				throw new Error(protectedOwnerRefusal(p.ownerName));
 			}
 			changes.push(p.personId);
 		}
@@ -127,16 +120,23 @@ export async function changePersonOwner(user: string, input: OwnerMutation) {
 	});
 }
 
+/** 须在全部范围内调用：要看到操作人范围之外的同事账号。 */
+export async function queryAssignees(
+	c: PoolClient,
+	user: string,
+	person: string | null,
+) {
+	const { rows } = await c.query<OwnerCandidate>(
+		`select u.id,u.name from auth_user u
+		 where ${ASSIGNABLE}
+		 and ($1::text is null or ${externalTo("u.id", "$1")}) order by u.name,u.id`,
+		[person, user],
+	);
+	return rows.some((row) => row.id === user) ? rows : [];
+}
+
 function assignees(user: string, person: string | null) {
-	return withReadSnapshot("all", async (c) => {
-		const { rows } = await c.query<OwnerCandidate>(
-			`select u.id,u.name from auth_user u
-			 where ${ASSIGNABLE}
-			 and ($1::text is null or ${externalTo("u.id", "$1")}) order by u.name,u.id`,
-			[person, user],
-		);
-		return rows.some((row) => row.id === user) ? rows : [];
-	});
+	return withReadSnapshot("all", (c) => queryAssignees(c, user, person));
 }
 
 export async function ownerCandidatesFor(user: string, personId: string) {
