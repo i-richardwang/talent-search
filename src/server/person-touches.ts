@@ -7,6 +7,7 @@ import { asReader, type DbExecutor, lockPoolOperator } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { type Touch, touchSchema } from "#/ingestion/touch";
 import type { TouchTakeover } from "#/lib/candidates";
+import { assertModuleEnabled } from "#/lib/deployment.server";
 
 export const CONTACTABLE_PEOPLE = `select s.person_id from profile_source s where s.visibility is not null
  and not exists(select from visible_employment h where h.person_id=s.person_id)`;
@@ -56,18 +57,24 @@ export async function appendTouch(
 	);
 	return true;
 }
-export function addTouch(
+export async function addTouch(
 	user: string,
 	personId: string,
 	touch: Touch,
 	takeover?: TouchTakeover,
 ) {
+	assertModuleEnabled("pool");
 	return corpusTransaction(async (c) => {
 		if (!(await appendTouch(c, user, personId, touch, takeover)))
 			throw new Error("找不到可登记联系的人才");
 	});
 }
-export function changeTouch(user: string, id: number, input: Touch | null) {
+export async function changeTouch(
+	user: string,
+	id: number,
+	input: Touch | null,
+) {
+	assertModuleEnabled("pool");
 	return corpusTransaction(async (c) => {
 		await lockPoolOperator(c, user);
 		const {

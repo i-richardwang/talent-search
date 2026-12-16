@@ -2,22 +2,26 @@ import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import type { db } from "#/db";
 import { auditEvent } from "#/db/schema";
-import { withReadSnapshot } from "#/db/snapshot";
+import { withAuditSnapshot } from "#/db/snapshot";
 import {
 	ACCESS_ACTIONS,
 	type AccountAction,
 	type AuditAction,
 	type AuditView,
 	type PEOPLE_ACTIONS,
+	type RetiredAccessAction,
 } from "#/lib/audit";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
 
 type Store = Pick<typeof db, "insert">;
-type PeopleAction = (typeof PEOPLE_ACTIONS)[number];
+type WritablePeopleAction = Exclude<
+	(typeof PEOPLE_ACTIONS)[number],
+	RetiredAccessAction
+>;
 type PeopleEvent = { personIds: readonly string[] } & (
 	| { action: "derive-read"; userId?: never }
-	| { action: Exclude<PeopleAction, "derive-read">; userId: string }
+	| { action: Exclude<WritablePeopleAction, "derive-read">; userId: string }
 );
 
 export async function recordSearch(store: Store, userId: string, text: string) {
@@ -95,7 +99,7 @@ export async function listAudit(
 	}
 	const from = `from audit_event a left join auth_user u on u.id=a.user_id
 		left join auth_user t on t.id=a.account_id where ${filter} ${match}`;
-	return withReadSnapshot("all", async (client) => {
+	return withAuditSnapshot(async (client) => {
 		const found = await client.query<{ n: number }>(
 			`select count(*)::int as n ${from}`,
 			params,
@@ -133,7 +137,7 @@ export async function auditPeople(
 	id: number,
 	page: unknown,
 ): Promise<AuditPeople | null> {
-	return withReadSnapshot("all", async (client) => {
+	return withAuditSnapshot(async (client) => {
 		const head = (
 			await client.query<{ action: AuditAction; total: number }>(
 				"select action, cardinality(person_ids) as total from audit_event where id=$1 and person_ids is not null",

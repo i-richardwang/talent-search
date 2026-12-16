@@ -13,7 +13,7 @@ export const Route = createFileRoute("/")({
 		if (!context.user) return null;
 		const today = localDate(new Date());
 		const [lists, todos] = await Promise.all([
-			loadHomeLists(),
+			context.user.abilities["list:read"] ? loadHomeLists() : [],
 			context.user.abilities["pool:operate"]
 				? loadCandidateTodos({ data: { today } })
 				: null,

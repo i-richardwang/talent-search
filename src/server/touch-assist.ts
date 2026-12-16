@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CAN_OPERATE_POOL } from "#/db/access";
 import { withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_INTENTS, touchSchema } from "#/ingestion/touch";
+import { assertModuleEnabled } from "#/lib/deployment.server";
 import { calendarAnchors } from "#/lib/format";
 import { touchCompletion } from "./chat";
 import { endpointFault } from "./endpoint";
@@ -23,6 +24,7 @@ export async function assistTouch(
 	user: string,
 	input: z.infer<typeof assistInput>,
 ) {
+	assertModuleEnabled("pool");
 	const { person, text, today } = assistInput.parse(input);
 	const visible = await withReadSnapshot({ account: user }, (c) =>
 		c.query(

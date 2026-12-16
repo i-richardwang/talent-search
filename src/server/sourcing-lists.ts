@@ -11,7 +11,7 @@ import {
 	withCorpusSnapshot,
 	withReadSnapshot,
 } from "#/db/snapshot";
-import { EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
+import { assertModuleEnabled, moduleEnabled } from "#/lib/deployment.server";
 import { orgPathOf } from "#/lib/org";
 import { pageAt, tablePage } from "#/lib/paging";
 import type { PersonRole } from "#/lib/person-status";
@@ -30,7 +30,6 @@ import { escapeLike } from "#/lib/sql";
 import { matchPerson } from "#/search/execute";
 import { labelsInSentence } from "#/search/query";
 import { activeConditions, queryOfSpec, type SearchSpec } from "#/search/spec";
-import { recordExport } from "./export";
 import {
 	FOLLOW_FIELDS,
 	type FollowFields,
@@ -147,6 +146,7 @@ async function upsertMember(
 }
 
 export async function changeList(user: string, input: ListMutation) {
+	assertModuleEnabled("sourcing");
 	const data = listMutation.parse(input);
 	const c = await pool.connect();
 	let discard = true;
@@ -155,7 +155,7 @@ export async function changeList(user: string, input: ListMutation) {
 		const {
 			rows: [actor],
 		} = await c.query<{ admin: boolean; collaborate: boolean }>(
-			`select (${isAdminSql("u")}) is true as admin, (${canCollaborateListSql("u")}) is true as collaborate
+			`select (${isAdminSql("u")}) is true as admin, (${canCollaborateListSql("u", moduleEnabled("pool"))}) is true as collaborate
 			 from auth_user u where id=$1 and banned is not true for share`,
 			[user],
 		);
@@ -379,7 +379,7 @@ async function readLists(
 	const result = await c.query<RawListRow>(
 		`select l.id, l.name, l.brief, l.status, l.visibility, l.org_path as "orgPath",
  (l.owner_id = $1) as "isOwner",
- (l.status='active' and (l.owner_id=$1 or ${canCollaborateListSql("viewer")})) is true as "canEditMembers",
+ (l.status='active' and (l.owner_id=$1 or ${canCollaborateListSql("viewer", moduleEnabled("pool"))})) is true as "canEditMembers",
  (l.status='active' and (l.owner_id=$1 or ${isAdminSql("viewer")})) is true as "canRemoveMembers",
  case when l.owner_id = $1 then l.search_root_id else null end as root,
  case when l.owner_id = $1 then tail.raw_text else null end as title,
@@ -401,11 +401,13 @@ async function readLists(
 			(row.turn ? "搜索条件" : ""),
 	}));
 }
-export function listLists(user: string) {
+export async function listLists(user: string) {
+	assertModuleEnabled("sourcing");
 	return withReadSnapshot({ account: user }, (c) => readLists(c, user));
 }
 
-export function homeLists(user: string) {
+export async function homeLists(user: string) {
+	assertModuleEnabled("sourcing");
 	return withReadSnapshot({ account: user }, async (c) =>
 		(
 			await readLists(c, user, { limit: HOME_LIST_COUNT, status: "active" })
@@ -429,6 +431,7 @@ export function linkedLists(user: string, root: string) {
 	);
 }
 export async function searchChoices(user: string) {
+	assertModuleEnabled("sourcing");
 	return withReadSnapshot({ account: user }, async (c) =>
 		(
 			await c.query<{
@@ -451,8 +454,6 @@ export async function searchChoices(user: string) {
 type Member = PersonRole &
 	FollowFields & {
 		personId: string;
-		empId: string | null;
-		accessKey: string;
 		name: string;
 		stage: MemberStage;
 		note: string;
@@ -501,19 +502,20 @@ function readMembers(
 		rows: async (at: { limit: number; offset: number }): Promise<Member[]> =>
 			(
 				await c.query<Member>(
-					`select p.person_id as "personId",p.emp_id as "empId",p.access_key as "accessKey",p.name,${PERSON_ROLE},${FOLLOW_FIELDS},m.stage,m.note,coalesce(editor.name,'') as "updatedByName" ${from} order by ${order} limit $10 offset $11`,
+					`select p.person_id as "personId",p.name,${PERSON_ROLE},${FOLLOW_FIELDS},m.stage,m.note,coalesce(editor.name,'') as "updatedByName" ${from} order by ${order} limit $10 offset $11`,
 					[...args, at.limit, at.offset],
 				)
 			).rows,
 	};
 }
-export function listBoard(
+export async function listBoard(
 	user: string,
 	list: string,
 	filter: MemberFilter,
 	page: number,
 	boardView = false,
 ) {
+	assertModuleEnabled("sourcing");
 	return withReadSnapshot({ account: user }, async (c) => {
 		const [header] = await readLists(c, user, { id: list });
 		if (!header) return null;
@@ -553,22 +555,6 @@ export function listBoard(
 		};
 	});
 }
-export async function listExportRows(
-	user: string,
-	list: string,
-	filter: MemberFilter,
-) {
-	const rows = await withReadSnapshot({ account: user }, (c) =>
-		readMembers(c, user, list, filter).rows({
-			limit: EXPORT_MAX + 1,
-			offset: 0,
-		}),
-	);
-	if (rows.length > EXPORT_MAX) throw new Error(EXPORT_LIMIT_HINT);
-	if (rows.length) await recordExport(user, rows);
-	return rows;
-}
-
 async function isolatedMatch(
 	store: DbExecutor,
 	spec: SearchSpec,

@@ -70,6 +70,9 @@ export function CandidateMembers({
 	onUpload?: () => void;
 }) {
 	const { abilities } = useViewerPermissions();
+	const canAddToList = abilities["list:write"];
+	const canOperatePool = abilities["pool:operate"];
+	const selectable = canAddToList || canOperatePool;
 	const router = useRouter();
 	const navigate = useNavigate({ from: "/candidates" });
 	const { rows, page } = members.table;
@@ -79,7 +82,9 @@ export function CandidateMembers({
 		JSON.stringify(search),
 		rows.map((m) => m.personId),
 	);
-	const picked = rows.filter((m) => selection.picked.includes(m.personId));
+	const picked = selectable
+		? rows.filter((m) => selection.picked.includes(m.personId))
+		: [];
 	usePublishWorkspaceContext({ page: "candidates" });
 	usePublishSelection(picked);
 	const filtered = Boolean(
@@ -218,18 +223,20 @@ export function CandidateMembers({
 				>
 					<TableHeader>
 						<TableRow>
-							<SelectHead
-								ids={rows.map((m) => m.personId)}
-								onChange={selection.select}
-								picked={selection.picked}
-							/>
+							{selectable && (
+								<SelectHead
+									ids={rows.map((m) => m.personId)}
+									onChange={selection.select}
+									picked={selection.picked}
+								/>
+							)}
 							<TableHead>候选人</TableHead>
 							<TableHead>{STATUS_FIELD.intent}</TableHead>
 							<TableHead>{STATUS_FIELD.nextFollowUp}</TableHead>
 							<TableHead>{STATUS_FIELD.lastTouched}</TableHead>
 							<TableHead>{STATUS_FIELD.owner}</TableHead>
 							<TableHead>{STATUS_FIELD.touchNote}</TableHead>
-							{abilities["pool:operate"] && <TableHead />}
+							{canOperatePool && <TableHead />}
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -240,18 +247,21 @@ export function CandidateMembers({
 								search: searchAt(page),
 								to: "/candidates/$personId",
 							} as const;
-							const checked = selection.picked.includes(m.personId);
+							const checked =
+								selectable && selection.picked.includes(m.personId);
 							return (
 								<TableRow
 									data-state={checked ? "selected" : undefined}
 									key={m.personId}
 									onActivate={() => void router.navigate(detail)}
 								>
-									<SelectCell
-										checked={checked}
-										name={m.name}
-										onChange={(next) => selection.toggle(m.personId, next)}
-									/>
+									{selectable && (
+										<SelectCell
+											checked={checked}
+											name={m.name}
+											onChange={(next) => selection.toggle(m.personId, next)}
+										/>
+									)}
 									<PersonCell
 										link={<Link {...detail} preload={false} />}
 										name={m.name}
@@ -265,7 +275,7 @@ export function CandidateMembers({
 										label={STATUS_FIELD.touchNote}
 										note={m.latestNotes}
 									/>
-									{abilities["pool:operate"] && (
+									{canOperatePool && (
 										<ActionsCell contact={() => setContact(m)} person={m} />
 									)}
 								</TableRow>
@@ -275,31 +285,33 @@ export function CandidateMembers({
 				</Table>
 			</ListSurface>
 
-			{!pending && picked.length > 0 && (
+			{selectable && !pending && picked.length > 0 && (
 				<Toolbar
 					aria-label="勾选的候选人"
 					count={picked.length}
 					onClear={() => selection.select([])}
 				>
-					<CollectToList
-						people={selection.picked}
-						trigger={(open, opening) => (
-							<ToolbarButton
-								onClick={open}
-								render={
-									<Button
-										icon={ListPlusIcon}
-										loading={opening}
-										size="small"
-										type="text"
-									/>
-								}
-							>
-								加入清单
-							</ToolbarButton>
-						)}
-					/>
-					{abilities["pool:operate"] && (
+					{canAddToList && (
+						<CollectToList
+							people={selection.picked}
+							trigger={(open, opening) => (
+								<ToolbarButton
+									onClick={open}
+									render={
+										<Button
+											icon={ListPlusIcon}
+											loading={opening}
+											size="small"
+											type="text"
+										/>
+									}
+								>
+									加入清单
+								</ToolbarButton>
+							)}
+						/>
+					)}
+					{canOperatePool && (
 						<BulkAssign
 							assign={actions.assignOwners}
 							loadAssignees={actions.loadAssignees}

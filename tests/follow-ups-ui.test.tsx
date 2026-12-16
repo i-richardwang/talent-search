@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { abilitiesOf } from "#/lib/auth";
+import { ALL_MODULES } from "#/lib/modules";
 import { pageAt, tablePage } from "#/lib/paging";
 import { NavContent } from "#/routes/-components/nav-content";
 import {
@@ -165,7 +166,10 @@ describe("我的跟进", () => {
 					root={{
 						user: {
 							...user,
-							abilities: abilitiesOf({ role: "user", poolAccess: "operate" }),
+							abilities: abilitiesOf(
+								{ role: "user", poolAccess: "operate" },
+								ALL_MODULES,
+							),
 						},
 					}}
 				>
@@ -181,7 +185,10 @@ describe("我的跟进", () => {
 						root={{
 							user: {
 								...user,
-								abilities: abilitiesOf({ role: "user", poolAccess }),
+								abilities: abilitiesOf(
+									{ role: "user", poolAccess },
+									ALL_MODULES,
+								),
 							},
 						}}
 					>
@@ -197,7 +204,7 @@ describe("我的跟进", () => {
 					user: {
 						...user,
 						abilities: {
-							...abilitiesOf({ role: "user", poolAccess: "none" }),
+							...abilitiesOf({ role: "user", poolAccess: "none" }, ALL_MODULES),
 							"audit:read": true,
 						},
 					},

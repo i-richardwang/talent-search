@@ -3,9 +3,12 @@ import { type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
 import { CAN_OPERATE_POOL, isAdminSql, orgContains } from "#/db/access";
+import { enabledModules } from "#/lib/deployment.server";
+import { modulesCsv } from "#/lib/modules";
 import type { ProfileRange } from "#/lib/visibility";
 import { db, pool } from ".";
 import { catalogSchema } from "./catalog-schema";
+import { staleModuleViews, staleModuleViewsMessage } from "./module-views";
 import { SCOPED_TABLES } from "./schema";
 
 export type DbExecutor = Pick<typeof db, "execute" | "select">;
@@ -20,6 +23,16 @@ const READER_ROLE = "talent_reader";
 const dialect = new PgDialect();
 
 let provisioned: Promise<void> | null = null;
+
+/** 视图按创建者权限运行、绕过基表 RLS，必须确认全部模块门控视图都包含 talent.modules。 */
+export async function assertModuleViewsCurrent(
+	client: Pick<PoolClient, "query">,
+	own: string,
+	catalog: string = catalogSchema(),
+): Promise<void> {
+	const stale = await staleModuleViews(client, own, catalog);
+	if (stale.length > 0) throw new Error(staleModuleViewsMessage(stale));
+}
 
 /** drizzle-kit push 不维护 policy USING 表达式，须在首次读取前按 schema.ts 同步。 */
 async function ensureReader(): Promise<void> {
@@ -49,6 +62,7 @@ async function ensureReader(): Promise<void> {
 				`alter default privileges in schema ${name} grant select on tables to ${READER_ROLE}`,
 			);
 		}
+		await assertModuleViewsCurrent(client, own, catalogSchema());
 		for (const table of SCOPED_TABLES) {
 			const { name, policies } = getTableConfig(table);
 			const secured = await client.query<{ on: boolean }>(
@@ -87,7 +101,13 @@ export function provisionReader(): Promise<void> {
 	return provisioned;
 }
 
-function declare(scope: Scope): SQL[] {
+/** 审计回看历史访问时用：已停用模块里的人名仍须能解出。 */
+const EVERY_MODULE = "*";
+
+function declare(
+	scope: Scope,
+	modules: string = modulesCsv(enabledModules()),
+): SQL[] {
 	const who =
 		scope === "all"
 			? sql`'*'`
@@ -95,7 +115,7 @@ function declare(scope: Scope): SQL[] {
 				? sql`${scope.account}`
 				: sql`coalesce((select owner_id from search_turn where id = ${scope.chain}), '')`;
 	return [
-		sql`select set_config('talent.scope', ${who}, true)`,
+		sql`select set_config('talent.scope', ${who}, true), set_config('talent.modules', ${modules}, true)`,
 		sql.raw(`set local role ${READER_ROLE}`),
 	];
 }
@@ -114,15 +134,29 @@ export async function asReader<T>(
 		}
 		return await read();
 	} finally {
-		// 回滚至 savepoint 以同时还原 role 与 talent.scope（包括读操作抛 SQL 异常的场景）。
+		// 回滚至 savepoint 以同时还原 role、talent.scope 与 talent.modules（包括读操作抛 SQL 异常的场景）。
 		await client.query(
 			"rollback to savepoint corpus_reader; release savepoint corpus_reader",
 		);
 	}
 }
 
-export async function withReadSnapshot<T>(
+export function withReadSnapshot<T>(
 	scope: Scope,
+	read: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+	return readSnapshot(declare(scope), read);
+}
+
+/** 全部范围、全部模块：仅供审计日志解出历史访问涉及的人名，其他入口一律按部署装配读取。 */
+export function withAuditSnapshot<T>(
+	read: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+	return readSnapshot(declare("all", EVERY_MODULE), read);
+}
+
+async function readSnapshot<T>(
+	declared: SQL[],
 	read: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
 	await provisionReader();
@@ -132,7 +166,7 @@ export async function withReadSnapshot<T>(
 		await client.query(
 			"begin transaction isolation level repeatable read read only",
 		);
-		for (const statement of declare(scope)) {
+		for (const statement of declared) {
 			const { sql: text, params } = dialect.sqlToQuery(statement);
 			await client.query(text, params);
 		}

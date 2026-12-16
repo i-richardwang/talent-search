@@ -2,21 +2,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { opened, type Pick, select } from "#/routes/s/$turnId/-lib/picks";
 
-const row = (rank: number, curTitle = "") => ({
+const row = (rank: number) => ({
 	pick: {
 		personId: `T000${rank}`,
-		empId: `E${rank}`,
-		talentType: "在职员工",
-		curDept: "",
-		curTitle,
-		curLevel: "",
-		recentCompany: "",
-		recentTitle: "",
-		touchIntent: "",
-		lastTouchedAt: null,
-		nextFollowUpAt: null,
-		accessKey: "0".repeat(32),
-		evidence: [],
 		name: `样例${rank}`,
 		rank,
 	} satisfies Pick,
@@ -44,7 +32,7 @@ describe("选择状态", () => {
 	test("名单换了一份：还在名单上的换成新的那一行，被筛掉的留着原来的样子", () => {
 		let state = opened(TURN, LIST);
 		state = select(state, { ids: ["T0001", "T0003"], type: "check" });
-		const moved = row(3, "新岗位");
+		const moved = row(3);
 		const next = [moved, row(4)];
 		state = select(state, { rows: next, turnId: TURN, type: "show" });
 		assert.deepEqual(ids(state), ["T0001", "T0003"]);
@@ -62,32 +50,6 @@ describe("选择状态", () => {
 		});
 		state = select(state, { ids: ["T0003"], type: "check" });
 		assert.deepEqual(ids(state).sort(), ["T0001", "T0003"]);
-	});
-
-	test("选择全部：等着的只是下一份名单，再往后的不自动选", () => {
-		let state = select(opened(TURN, LIST.slice(0, 2)), {
-			more: true,
-			type: "pickAll",
-		});
-		assert.deepEqual(ids(state), ["T0001", "T0002"]);
-		state = select(state, { rows: LIST, turnId: TURN, type: "show" });
-		assert.equal(state.picked.size, 4);
-		state = select(state, {
-			rows: [...LIST, row(5)],
-			turnId: TURN,
-			type: "show",
-		});
-		assert.equal(state.picked.has("T0005"), false);
-	});
-
-	test("清空取消等着的那一批", () => {
-		let state = select(opened(TURN, LIST.slice(0, 2)), {
-			more: true,
-			type: "pickAll",
-		});
-		state = select(state, { type: "clear" });
-		state = select(state, { rows: LIST, turnId: TURN, type: "show" });
-		assert.equal(state.picked.size, 0);
 	});
 
 	test("连选把两人之间的都选中，已选的不取消", () => {
@@ -109,14 +71,13 @@ describe("选择状态", () => {
 		assert.equal(state.picked.size, 0);
 	});
 
-	test("换一条记录就清空，选择全部等着的那一批也取消", () => {
-		let state = select(opened(TURN, LIST.slice(0, 2)), {
-			more: true,
-			type: "pickAll",
+	test("换一条记录就清空", () => {
+		let state = select(opened(TURN, LIST), {
+			ids: ["T0001", "T0002"],
+			type: "check",
 		});
 		state = select(state, { rows: LIST, turnId: "turn-b", type: "show" });
 		assert.equal(state.picked.size, 0);
-		assert.equal(state.sweeping, false);
 		assert.equal(state.turnId, "turn-b");
 	});
 });

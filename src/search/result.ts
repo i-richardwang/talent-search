@@ -39,7 +39,6 @@ export type ResultPerson = Pick<
 	| "recentTitle"
 	| "ownerId"
 	| "ownerName"
-	| "accessKey"
 > & {
 	ownerProtected: boolean;
 };

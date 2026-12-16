@@ -24,26 +24,39 @@ const CHOOSE_KEY: Key = {
 	title: "选一项",
 };
 
-const KEYS: Key[] = [
-	{ desc: "也可以按 J、K", keys: "up+down", title: "切换员工" },
+const SWITCH_KEY: Key = {
+	desc: "也可以按 J、K",
+	keys: "up+down",
+	title: "切换员工",
+};
+
+const PICK_KEYS: Key[] = [
 	{ desc: "选中或取消正在看的这个人", keys: "space", title: "选择或取消" },
 	{
 		desc: "按住 Shift 点选择框，选中上次点过的人到这个人之间的所有人",
 		keys: "shift",
 		title: "连续选择",
 	},
-	{ desc: "没有打开详情时，清空已选的人", keys: "esc", title: "关闭详情" },
-	{ desc: "打开这张列表", keys: "?", title: "快捷键" },
 ];
+
+const CLOSE_KEY = (picking: boolean): Key => ({
+	desc: picking ? "没有打开详情时，清空已选的人" : "关闭正在看的详情",
+	keys: "esc",
+	title: "关闭详情",
+});
+
+const HELP_KEY: Key = { desc: "打开这张列表", keys: "?", title: "快捷键" };
 
 export function KeyHelp({
 	mode,
 	editable,
+	picking,
 	open,
 	onClose,
 }: {
 	mode: SearchMode;
 	editable: boolean;
+	picking: boolean;
 	open: boolean;
 	onClose: () => void;
 }) {
@@ -53,7 +66,10 @@ export function KeyHelp({
 				{[
 					...(editable ? [EDIT_KEY[mode]] : []),
 					...(mode === "conversation" ? [CHOOSE_KEY] : []),
-					...KEYS,
+					SWITCH_KEY,
+					...(picking ? PICK_KEYS : []),
+					CLOSE_KEY(picking),
+					HELP_KEY,
 				].map((key) => (
 					<div className="flex items-start gap-4" key={key.title}>
 						<div className="flex min-w-0 flex-1 flex-col gap-1">

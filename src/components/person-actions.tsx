@@ -17,7 +17,9 @@ export function PersonActions({
 	const { abilities } = useViewerPermissions();
 	const canRecord =
 		abilities["pool:operate"] && person.talentType === "外部候选人";
+	const canCollect = abilities["list:write"];
 	const [touchOpen, setTouchOpen] = useState(false);
+	if (!canRecord && !canCollect) return null;
 	return (
 		<>
 			{canRecord && (
@@ -28,18 +30,20 @@ export function PersonActions({
 					title="登记联系"
 				/>
 			)}
-			<CollectToList
-				people={[person.personId]}
-				trigger={(open, loading) => (
-					<ActionIcon
-						disabled={loading}
-						icon={ListPlusIcon}
-						onClick={open}
-						size="header"
-						title="加入清单"
-					/>
-				)}
-			/>
+			{canCollect && (
+				<CollectToList
+					people={[person.personId]}
+					trigger={(open, loading) => (
+						<ActionIcon
+							disabled={loading}
+							icon={ListPlusIcon}
+							onClick={open}
+							size="header"
+							title="加入清单"
+						/>
+					)}
+				/>
+			)}
 			{canRecord && (
 				<Modal
 					onCancel={() => setTouchOpen(false)}

@@ -7,8 +7,10 @@ import {
 	type Scope,
 	withCorpusSnapshot,
 } from "#/db/snapshot";
+import { enabledModules } from "#/lib/deployment.server";
 import type { Engagement } from "#/lib/engagement";
 import { dots } from "#/lib/format";
+import type { ModuleId } from "#/lib/modules";
 import { escapeLike } from "#/lib/sql";
 import {
 	compileWhere,
@@ -82,7 +84,10 @@ export function compileCondition(c: QueryCondition) {
 
 async function compiledOf(
 	c: QueryCondition,
-): Promise<{ ok: true; compiled: Compiled } | { ok: false; problem: string }> {
+): Promise<
+	| { ok: true; compiled: Compiled }
+	| { ok: false; problem: string; disabledModule?: ModuleId }
+> {
 	const result = await compileCondition(c);
 	return result.ok
 		? { ok: true, compiled: { condition: c, where: result.sql } }
@@ -120,7 +125,6 @@ function noOne(): { results: []; facets: Facets; total: number } {
 const RESULT_COLUMNS = {
 	personId: personCard.personId,
 	empId: personCard.empId,
-	accessKey: personCard.accessKey,
 	talentType: personCard.talentType,
 	touchIntent: personCard.touchIntent,
 	ownerId: personCard.ownerId,
@@ -576,10 +580,23 @@ export async function execute(
 		rootTurnId,
 		async (store, ready, problems) => {
 			for (const [i, problem] of problems.entries())
-				if (problem !== null)
+				if (problem && !problem.disabledModule)
 					throw new InvalidQueryError(
-						`条件「${query.conditions[i]?.label}」不能执行：${problem}`,
+						`条件「${query.conditions[i]?.label}」不能执行：${problem.text}`,
 					);
+			const disabledIds = query.conditions
+				.filter((_, i) => Boolean(problems[i]?.disabledModule))
+				.map((c) => c.id);
+			if (disabledIds.length > 0)
+				return {
+					order: "evidence" as const,
+					claims,
+					...noOne(),
+					empty: {
+						kind: "disabledConditions" as const,
+						ids: disabledIds,
+					},
+				};
 			if (active(roles) === 0)
 				return {
 					order: "evidence" as const,
@@ -719,6 +736,7 @@ async function evaluate(
 		claims,
 		filters,
 		now,
+		enabledModules(),
 		preferred,
 	);
 	const hoped =
@@ -881,7 +899,7 @@ export async function probe(
 			return {
 				id: c.id,
 				people: n && "value" in n ? n.value : null,
-				problem: problems[i] ?? (n && "problem" in n ? n.problem : null),
+				problem: problems[i]?.text ?? (n && "problem" in n ? n.problem : null),
 			};
 		});
 		const none = {
@@ -1027,20 +1045,24 @@ export async function selection(query: Query): Promise<ConditionSelection[]> {
 			return {
 				id: c.id,
 				selected: n && "value" in n ? n.value.sort() : null,
-				problem: problems[i] ?? (n && "problem" in n ? n.problem : null),
+				problem: problems[i]?.text ?? (n && "problem" in n ? n.problem : null),
 			};
 		});
 	});
 }
 
+type ConditionProblem = { text: string; disabledModule?: ModuleId };
+
+type Run<T> = (
+	store: DbExecutor,
+	ready: readonly (Compiled | null)[],
+	problems: readonly (ConditionProblem | null)[],
+) => Promise<T>;
+
 async function prepared<T>(
 	query: Query,
 	rootTurnId: string | null,
-	run: (
-		store: DbExecutor,
-		ready: readonly (Compiled | null)[],
-		problems: readonly (string | null)[],
-	) => Promise<T>,
+	run: Run<T>,
 	scope: Scope = chainScope(rootTurnId),
 ): Promise<T> {
 	return withCorpusSnapshot(scope, (store) =>
@@ -1051,18 +1073,16 @@ async function preparedIn<T>(
 	store: DbExecutor,
 	query: Query,
 	rootTurnId: string | null,
-	run: (
-		store: DbExecutor,
-		ready: readonly (Compiled | null)[],
-		problems: readonly (string | null)[],
-	) => Promise<T>,
+	run: Run<T>,
 	personId?: string,
 ): Promise<T> {
 	const checked = await Promise.all(
 		query.conditions.map((c) => (c.off ? null : compiledOf(c))),
 	);
 	const compiled = checked.map((r) => (r?.ok ? r.compiled : null));
-	const problems = checked.map((r) => (r && !r.ok ? r.problem : null));
+	const problems: (ConditionProblem | null)[] = checked.map((r) =>
+		r && !r.ok ? { text: r.problem, disabledModule: r.disabledModule } : null,
+	);
 	const seeking = compiled.flatMap((c, i) =>
 		c && seeks(c.condition) ? [{ index: i, seek: c.condition.seek }] : [],
 	);
@@ -1074,7 +1094,7 @@ async function preparedIn<T>(
 		seeking.map((s, at) => [s.index, perSeek[at] as MatchedPhrases]),
 	);
 	for (const [i, one] of matched)
-		if ("problem" in one) problems[i] = one.problem;
+		if ("problem" in one) problems[i] = { text: one.problem };
 	const ready = compiled.map((c, i) => (problems[i] === null ? c : null));
 	const clearHits = () => store.execute(sql`drop table if exists pg_temp.hit`);
 	await clearHits();

@@ -5,6 +5,7 @@ import { canCollaborateListSql, isAdminSql, orgContains } from "#/db/access";
 import { PERSON_ROLE } from "#/db/person-role";
 import { withReadSnapshot } from "#/db/snapshot";
 import type { Touch } from "#/ingestion/touch";
+import { moduleEnabled } from "#/lib/deployment.server";
 import {
 	type CommitReceipt,
 	type CommitResult,
@@ -14,7 +15,7 @@ import {
 	type WorkspaceOpKind,
 	workspaceOps,
 } from "#/lib/workspace-ops";
-import type { Actor } from "../access";
+import { type Actor, deniedReason } from "../access";
 import { recordPeople, recordWorkspaceOp } from "../audit";
 import { assigneesFor, contactableBy } from "../person-owners";
 import { CONTACTABLE_PEOPLE, editableTouch } from "../person-touches";
@@ -66,7 +67,7 @@ function dispatch<R>(
 /** 按当前账号能力列出可用的操作说明，供外部 MCP 与站内整理助手共用。 */
 export function operationGuideFor(actor: Actor, mode: GuideMode): string[] {
 	return (Object.values(HANDLERS) as OpHandler<WorkspaceOpKind>[])
-		.filter((h) => !h.ability || actor.abilities[h.ability])
+		.filter((h) => actor.abilities[h.ability])
 		.map((h) => (typeof h.guide === "function" ? h.guide(mode) : h.guide));
 }
 
@@ -141,7 +142,7 @@ async function readLists(c: PoolClient, actor: string, ids: string[]) {
 	if (!ids.length) return new Map<string, ListFact>();
 	const { rows } = await c.query<ListFact>(
 		`select l.id,l.name,l.brief,l.status,l.visibility,l.org_path as "orgPath",(l.owner_id=$1) as "isOwner",
-		 (l.status='active' and (l.owner_id=$1 or ${canCollaborateListSql("viewer")})) is true as "canEditMembers",
+		 (l.status='active' and (l.owner_id=$1 or ${canCollaborateListSql("viewer", moduleEnabled("pool"))})) is true as "canEditMembers",
 		 (l.status='active' and (l.owner_id=$1 or ${isAdminSql("viewer")})) is true as "canRemoveMembers"
 		 from sourcing_list l join auth_user viewer on viewer.id=$1 and viewer.banned is not true
 		 where l.id=any($2::text[])`,
@@ -187,7 +188,12 @@ export async function previewOperations(
 	const ops = workspaceOps.parse(input);
 	const facts = await gather(actor, ops);
 	const items = ops.map((op, index) => {
-		const verdict = dispatch(op, (h, item) => h.preview(actor, facts, item));
+		const verdict = dispatch(op, (h, item) => {
+			const target = h.target(facts, item);
+			if (!actor.abilities[h.ability])
+				return blocked(target, deniedReason(h.ability));
+			return h.preview(actor, facts, item, target);
+		});
 		return {
 			index,
 			kind: op.kind,
@@ -234,9 +240,11 @@ export async function commitOperations(
 	const written: Written[] = [];
 	for (const [index, op] of ops.entries()) {
 		try {
-			const { people, label, ...outcome } = await dispatch(op, (h, item) =>
-				h.apply(actor, item),
-			);
+			const { people, label, ...outcome } = await dispatch(op, (h, item) => {
+				if (!actor.abilities[h.ability])
+					throw new Error(deniedReason(h.ability));
+				return h.apply(actor, item);
+			});
 			receipts.push({ index, kind: op.kind, ...outcome });
 			if (outcome.status === "applied")
 				written.push({ kind: op.kind, people, label });

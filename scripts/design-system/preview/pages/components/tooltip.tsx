@@ -1,4 +1,4 @@
-import { Download, PanelLeftClose, Share2, Trash } from "lucide-react";
+import { ListPlus, PanelLeftClose, Share2, Trash } from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
@@ -24,7 +24,7 @@ const FORMS: [
 	label: string,
 	props: { title?: string; hotkey?: string; placement?: Placement },
 ][] = [
-	["title", "只有文字", { title: "导出名单" }],
+	["title", "只有文字", { title: "加入清单" }],
 	[
 		"title · 长文字",
 		"多行",
@@ -43,8 +43,8 @@ const PLACEMENTS: { label: string; value: Placement }[] = [
 ];
 
 function Playground() {
-	const [title, setTitle] = useState("导出名单");
-	const [hotkey, setHotkey] = useState("mod+e");
+	const [title, setTitle] = useState("新搜索");
+	const [hotkey, setHotkey] = useState("mod+k");
 	const [placement, setPlacement] = useState<Placement>("top");
 	return (
 		<div className="flex flex-col gap-4">
@@ -93,7 +93,7 @@ function Playground() {
 					placement={placement}
 					title={title}
 				>
-					<Button icon={Download}>导出</Button>
+					<Button icon={ListPlus}>加入清单</Button>
 				</Tooltip>
 			</Stage>
 		</div>
@@ -136,7 +136,7 @@ function Usage() {
 				description="只有图标的按钮用 ActionIcon 的 title，提示补上按钮的名字。"
 				title="图标按钮"
 			>
-				<ActionIcon icon={Download} title="导出名单" />
+				<ActionIcon icon={ListPlus} title="加入清单" />
 				<ActionIcon icon={Share2} title="复制搜索链接" />
 				<ActionIcon icon={Trash} title="删除这次搜索" />
 			</Example>
@@ -179,7 +179,7 @@ export function TooltipPage() {
 					"有快捷键的动作把键写进 hotkey，不写进文字（不写「关闭（Esc）」）；图标按钮经 tooltipProps 传。",
 					'默认在上方；贴着页头顶边的按钮用 placement="bottom"，免得提示被窗口边切掉。',
 				],
-				usage: `<Tooltip hotkey="mod+e" title="导出名单">\n  <Button icon={Download}>导出</Button>\n</Tooltip>\n\n<ActionIcon\n  icon={PanelLeftClose}\n  title="收起导航"\n  tooltipProps={{ hotkey: "mod+b", placement: "bottom" }}\n/>`,
+				usage: `<Tooltip hotkey="mod+k" title="新搜索">\n  <Button icon={Plus}>新搜索</Button>\n</Tooltip>\n\n<ActionIcon\n  icon={PanelLeftClose}\n  title="收起导航"\n  tooltipProps={{ hotkey: "mod+b", placement: "bottom" }}\n/>`,
 			}}
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用文字提示" },

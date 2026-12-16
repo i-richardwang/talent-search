@@ -11,6 +11,8 @@ import {
 } from "ai";
 import { z } from "zod";
 import { gate } from "#/lib/concurrent";
+import { enabledModules } from "#/lib/deployment.server";
+import { cacheByModules, type ModuleSet } from "#/lib/modules";
 import { catalogText } from "#/search/catalog";
 import type { Understood, Vocabulary } from "#/search/intent";
 import { withOff } from "#/search/query";
@@ -45,10 +47,6 @@ const readGate = gate(READ_CONCURRENCY);
 const LAST_STEP =
 	"工具调用步数已用尽。请立即基于当前已有信息，调用 submit 提交搜索条件。";
 
-export function understandingConfigured(): boolean {
-	return Boolean(BASE_URL && MODEL);
-}
-
 // provider 延迟到首次使用时创建，未配置模型的进程可以安全导入本模块。
 let model: ReturnType<ReturnType<typeof createOpenAICompatible>> | null = null;
 function getModel() {
@@ -76,7 +74,19 @@ const READING = `你是人才搜索系统的经历审核员。输入包含单条
 - 严格遵循 criterion 声明的包含与排除边界；仅依据给定文本，不臆测未写内容；不考虑经历时间远近与持续时长。
 - 审阅全部片段避免遗漏，单次调用提交完整 fits 数组。`;
 
-const SYSTEM = `你是面向 HR 的人才搜索查询理解助手。根据当前搜索条件表（首轮为空）、历史对话上下文与 HR 本轮输入，生成完整的新搜索条件表，必要时附带单句说明（note），通过 submit 工具提交。
+const TOUCH_GUIDE = `- **联系记录**：按历史沟通内容检索用 \`from: "person"\` 配合 \`exists (select 1 from touch t where t.person_id = p.person_id and ...)\`，联系备注不作为经历判据。`;
+
+const INTERVIEW_GUIDE = `- **历史面试（interview / interview_round）**：仅作人的门槛或加分，不参与经历相关性排序，仅在 HR 明确要求时筛选（切勿自行排除历史未通过者）。流程筛选用 \`exists (select 1 from interview iv ...)\`，需同时限定单轮评语/风险时在流程子查询内嵌套 \`interview_round\`；否定条件同样须要求存在历史面试记录。`;
+
+const BOUNDARY =
+	"本库仅包含在职员工档案与履历，不含外部候选人、联系记录或历史面试评价；HR 要按这些找人时同样在 says 里如实说明。";
+
+function poolOnly(modules: ModuleSet, line: string) {
+	return modules.pool ? `${line}\n` : "";
+}
+
+function systemText(modules: ModuleSet): string {
+	return `你是面向 HR 的人才搜索查询理解助手。根据当前搜索条件表（首轮为空）、历史对话上下文与 HR 本轮输入，生成完整的新搜索条件表，必要时附带单句说明（note），通过 submit 工具提交。
 
 提交后，系统会按你的条件执行检索，并对命中的候选经历依据你编写的 criterion 逐段核验；最终名单仅包含检索命中且经核验符合的候选人。
 
@@ -92,7 +102,7 @@ const SYSTEM = `你是面向 HR 的人才搜索查询理解助手。根据当前
 {"id": "沿用/修改时保留", "label": "面向 HR 的简洁描述", "mode": "must|boost|exclude", "from": "experience|person", "seek": {"criterion": "判定标准", "patterns": ["正则..."]}, "where": "SQL 布尔表达式", "params": {"name": value}, "minMonths": 累计月数}
 
 - \`from: "experience"\`：要求存在**同一段工作经历 e** 同时满足本条的 where 与 seek（可引用命中 h）；不同条件可由同一人的不同经历满足。
-- \`from: "person"\`：针对人员档案 p 整体筛选（职级、学历、学校、渠道、联系记录、历史面评，以及通过子查询关联的 rating/status/education）。
+- \`from: "person"\`：针对人员档案 p 整体筛选（职级、学历、学校、渠道、${modules.pool ? "联系记录、历史面评，" : ""}以及通过子查询关联的 rating/status/education）。
 
 **按经历语义分条，不按字段维度拆条**：
 - “在甲公司做研发”为单条（where 限公司 + seek 找研发），防止跨段误匹配；
@@ -114,12 +124,10 @@ const SYSTEM = `你是面向 HR 的人才搜索查询理解助手。根据当前
 - **经历类型**：\`e.experience_type\` 区分 \`work\`（全职）、\`internship\`（实习）、\`project\`（独立项目）；仅在 HR 明确要求时筛选，不擅自排除实习或项目。排除实习示例：\`e.experience_type <> 'internship' and coalesce(e.title, '') not ilike :t\`。
 - **时长**：\`minMonths\` 为合格段累计月数（3 年即 36）；单段时长写 \`e.months >= 36\`。
 - **公司知识**：行业、集团（\`company_group\`）、名企组合（\`company_circles\`）、公司档（\`company_tag\`）均描述外部雇主，写入经历条件的 \`where\` 而非 \`seek\`（如“外卖行业运营”：where 限行业 + seek 找运营；亲手做过具体业务仍靠 seek）。行业默认查主营 \`main_industries\`，“涉足/有该业务”查 \`industries\`；若两者口径差异大且需求未明，默认按主营并在 note 提供备选。
-- **联系记录**：按历史沟通内容检索用 \`from: "person"\` 配合 \`exists (select 1 from touch t where t.person_id = p.person_id and ...)\`，联系备注不作为经历判据。
-- **职级与学历**：均使用下方给出的有限取值；“某档及以上”或学历最低要求（如“硕士”）统一比较 \`scale.rank\`（如 \`p.level_rank >= (select s.rank from scale s where s.stream = 'level' and s.value = :band)\`）；指定具体职级用 \`p.level_band in (...)\`。
+${poolOnly(modules, TOUCH_GUIDE)}- **职级与学历**：均使用下方给出的有限取值；“某档及以上”或学历最低要求（如“硕士”）统一比较 \`scale.rank\`（如 \`p.level_rank >= (select s.rank from scale s where s.stream = 'level' and s.value = :band)\`）；指定具体职级用 \`p.level_band in (...)\`。
 - **学校与教育**：学校档不比高低，统称须用 \`in\` 展开（985 含 C9，211 含 985 与 C9，仅使用目录中存在的档名，不混入 QS 等另一体系）。\`person\` 汇总最高学历；若需求按本科/硕士等阶段分别限定，在 \`education\` 视图用 \`exists\` 逐段约束。
 - **按期记录（rating / status）**：无某期记录不视作任何档位；无记录者不满足该流任何条件，否定条件（如“从未拿过 C”）须同时要求 \`exists (有记录) and not exists (...)\`。“近三年”按 \`r.period_end >= current_date - interval '3 years'\`；比较高低用 \`value_rank\` 关联 \`scale\`；“连续两期”指后一期 \`period_start\` 为前一期 \`period_end\` 次日。
-- **历史面试（interview / interview_round）**：仅作人的门槛或加分，不参与经历相关性排序，仅在 HR 明确要求时筛选（切勿自行排除历史未通过者）。流程筛选用 \`exists (select 1 from interview iv ...)\`，需同时限定单轮评语/风险时在流程子查询内嵌套 \`interview_round\`；否定条件同样须要求存在历史面试记录。
-
+${poolOnly(modules, INTERVIEW_GUIDE)}
 ## SQL 约束
 \`where\` 须为单条合法 SQL 布尔表达式（无分号、无注释）；关系名不带 schema；列均须带表别名；参数值统一放 \`params\` 并用 \`:name\` 绑定；\`person_id\` 仅限等值关联；无约束写 \`true\`；仅使用常规日期、聚合、字符串与数值函数。
 
@@ -131,7 +139,7 @@ const SYSTEM = `你是面向 HR 的人才搜索查询理解助手。根据当前
 
 ## note（说明与选项）
 \`note\` 仅处理两类情况，其余一律填 \`null\`：
-1. **无法表达的需求**：人才库无对应维度（如地点、年龄、性别、薪资、性格、潜力等），在 \`says\` 简明告知；若有近似替代维度（如用高潜池替代“有潜力”），放入 \`options\` 待 HR 选择，切勿擅自写入条件。用户点名的公司/学校即使库中无人也照常写入条件，无需在 note 提醒。
+1. **无法表达的需求**：人才库无对应维度（如地点、年龄、性别、薪资、性格、潜力等），在 \`says\` 简明告知；若有近似替代维度（如用高潜池替代“有潜力”），放入 \`options\` 待 HR 选择，切勿擅自写入条件。用户点名的公司/学校即使库中无人也照常写入条件，无需在 note 提醒。${modules.pool ? "" : BOUNDARY}
 2. **尚未确定的语义歧义**：需求存在两种在当前语境下均合理的业务解读时，\`current\` 说明当前默认口径，\`options\` 给出备选口径（\`label\` 为 HR 可直接点击发送的完整指令句，\`detail\` 一句话说明切换后的名单变化）。若上下文已明确方向，则不追问。
 
 写作要求：单轮仅提最核心的一件事；\`says\`、\`label\`、\`detail\` 均**不使用括号、不写人数**、不复述条件、不写客套话（如“已为你”“请注意”）、不替 HR 提议放宽、不使用内部技术术语。
@@ -145,7 +153,7 @@ const SYSTEM = `你是面向 HR 的人才搜索查询理解助手。根据当前
 
 ## 数据目录
 
-${catalogText()}
+${catalogText(modules)}
 
 ## 示例
 （以下示例假设 level_band 含 P5–P8，company_tag 含 头部大厂/知名公司，行业含 消费/零售 → 外卖，perf 为半年期绩效流、档位 C/B/B+/A/A+；均展示最终 submit 载荷。）
@@ -211,6 +219,14 @@ ${catalogText()}
   {"label": "做过用户运营", "mode": "must", "from": "experience", "seek": {"criterion": "本人做用户运营：用户分层、活跃、留存、社群、会员这类面向用户的运营都算。商家运营、内容审核、客服不算。", "patterns": ["用户运营", "社群", "会员运营", "用户(活跃|留存|分层)"]}, "where": "true"},
   {"label": "做过销售", "mode": "exclude", "from": "experience", "seek": {"criterion": "本人做销售：背销售指标、直接面向客户卖产品或签单的岗位都算。售前支持、销售运营、给销售团队做培训的不算。", "patterns": ["销售", "(?<![a-z])(bd|sales)(?![a-z])", "大客户", "客户经理"]}, "where": "true"}],
  "note": null}`;
+}
+
+const cachedSystemPrompt = cacheByModules(systemText);
+
+/** 按部署装配确定生成并缓存，同一装配下逐字相同。 */
+export function systemPrompt(modules: ModuleSet = enabledModules()): string {
+	return cachedSystemPrompt(modules);
+}
 
 const VOCAB_HEADING: readonly (readonly [keyof Vocabulary, string])[] = [
 	["level", "person.level_band（从低到高）"],
@@ -300,7 +316,7 @@ export async function understand(
 						messages: [...messages, { role: "user", content: LAST_STEP }],
 					}
 				: {},
-		instructions: SYSTEM,
+		instructions: systemPrompt(),
 		prompt: [
 			"取值",
 			...VOCAB_HEADING.map(([key, heading]) => listed(heading, vocab[key])),

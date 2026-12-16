@@ -1,3 +1,4 @@
+import type { ModuleSet } from "#/lib/modules";
 import { DIM_KEYS, type Picked, parsePicked, textList } from "./dimensions";
 import { RESULT_MAX, RESULT_PAGE } from "./weights";
 
@@ -11,9 +12,12 @@ function nameList(raw: unknown) {
 	return textList(Array.isArray(raw) ? raw : [raw]);
 }
 
-export function sanitizeFilters(value: unknown): SearchFilters {
+export function sanitizeFilters(
+	value: unknown,
+	modules: ModuleSet,
+): SearchFilters {
 	const raw = (value ?? {}) as Record<string, unknown>;
-	const filters: SearchFilters = { ...parsePicked(raw) };
+	const filters: SearchFilters = { ...parsePicked(raw, modules) };
 	const company = nameList(raw.company);
 	if (company) filters.company = company;
 	const department = nameList(raw.department);

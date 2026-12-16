@@ -21,6 +21,7 @@ import {
 	educationSummary,
 	type Resume,
 } from "#/ingestion/resume";
+import { assertModuleEnabled } from "#/lib/deployment.server";
 import { type ProfileRange, profileRangeOf } from "#/lib/visibility";
 import { recordPeople } from "#/server/audit";
 import { prunePhrases } from "./phrases";
@@ -96,6 +97,7 @@ async function authorizedCandidates(
 	actorId: string,
 	candidates: RecruitingCandidate[],
 ) {
+	assertModuleEnabled("pool");
 	if (!candidates.length) {
 		await lockPoolOperator(c, actorId);
 		return [];

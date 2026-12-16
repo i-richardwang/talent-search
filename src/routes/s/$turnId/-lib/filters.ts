@@ -1,6 +1,7 @@
+import type { ModuleSet } from "#/lib/modules";
 import { NAME_LABEL } from "#/search/condition-label";
 import {
-	DIM_KEYS,
+	activeDimKeys,
 	DIMENSIONS,
 	type DimKey,
 	dimId,
@@ -74,8 +75,12 @@ function write(key: DimKey, ids: string[], all: Facet[]): Partial<View> {
 	};
 }
 
-export function filterFields(facets: Facets, view: View): FilterField[] {
-	return DIM_KEYS.map((key) => field(key, facets, view));
+export function filterFields(
+	facets: Facets,
+	view: View,
+	modules: ModuleSet,
+): FilterField[] {
+	return activeDimKeys(modules).map((key) => field(key, facets, view));
 }
 
 export function textFilters(view: View): TextFilter[] {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TOUCH_INTENTS } from "#/ingestion/touch";
-import { EXPORT_MAX } from "#/lib/export";
+import { PEOPLE_BATCH_MAX } from "#/lib/paging";
 export const intentFilter = z.enum([
 	"未触达",
 	"已联系未明确",
@@ -34,7 +34,7 @@ export const ownerMutation = z.discriminatedUnion("action", [
 	z.object({ action: z.literal("release"), personId }),
 	z.object({
 		action: z.literal("assign"),
-		people: z.array(personId).min(1).max(EXPORT_MAX),
+		people: z.array(personId).min(1).max(PEOPLE_BATCH_MAX),
 		toUserId: personId.nullable(),
 	}),
 ]);

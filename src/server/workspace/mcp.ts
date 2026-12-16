@@ -30,11 +30,11 @@ function settle(work: Promise<ToolBody>): Promise<CallToolResult> {
 	);
 }
 
-function operationGuide(actor: Actor) {
-	return `operations 是 1–${WORKSPACE_OPS_MAX} 项操作，每项按 kind 区分：\n${operationGuideFor(actor, "mcp").join("；\n")}。\n所有 personId、listId、touchId、userId 必须先用查询工具确定，不能凭姓名猜。`;
+function operationGuide(kinds: readonly string[]) {
+	return `operations 是 1–${WORKSPACE_OPS_MAX} 项操作，每项按 kind 区分：\n${kinds.join("；\n")}。\n所有 personId、listId、touchId、userId 必须先用查询工具确定，不能凭姓名猜。`;
 }
 
-/** 按 Actor 能力装配一份独立的工作台 MCP；只读令牌不注册写工具。 */
+/** 按 Actor 能力装配一份独立的工作台 MCP；不可写时不注册写工具。 */
 export function createWorkspaceMcp(actor: Actor) {
 	const server = new McpServer({
 		name: "talent-search-workspace",
@@ -51,7 +51,7 @@ export function createWorkspaceMcp(actor: Actor) {
 			(input) => settle(def.run(actor, input)),
 		);
 	if (!actor.canWrite) return server;
-	const guide = operationGuide(actor);
+	const guide = operationGuide(operationGuideFor(actor, "mcp"));
 	server.registerTool(
 		"preview_operations",
 		{

@@ -4,7 +4,19 @@ import { loadModule, parseSync, type ScanToken, scanSync } from "libpg-query";
 import { pool } from "#/db";
 import { catalogSchema } from "#/db/catalog-schema";
 import type { DbExecutor } from "#/db/snapshot";
-import { CATALOG, type CatalogRelation, HIT } from "#/search/catalog";
+import { enabledModules } from "#/lib/deployment.server";
+import {
+	type ModuleId,
+	type ModuleSet,
+	moduleClosedMessage,
+} from "#/lib/modules";
+import {
+	activeCatalog,
+	CATALOG,
+	type CatalogRelation,
+	columnOf,
+	HIT,
+} from "#/search/catalog";
 import { WHERE_MAX } from "#/search/query";
 
 const QUERY_ROLE = "talent_query";
@@ -16,11 +28,10 @@ type WhereScope = { from: "experience"; seeks: boolean } | { from: "person" };
 
 type ParamValue = string | number;
 
-type CompiledWhere = { ok: true; sql: SQL } | { ok: false; problem: string };
-
-const RELATIONS = new Map<string, CatalogRelation>(
-	CATALOG.map((r) => [r.name, r]),
-);
+/** disabledModule：条件引用了当前部署未启用模块的数据，历史条件据此提示停用而不是报错。 */
+type CompiledWhere =
+	| { ok: true; sql: SQL }
+	| { ok: false; problem: string; disabledModule?: ModuleId };
 
 const EXPRESSION_NODES = new Set([
 	"BoolExpr",
@@ -171,10 +182,21 @@ type AnyNode = Record<string, unknown>;
 type Bound = CatalogRelation | { unavailable: string };
 type Scope = Map<string, Bound>;
 
-class Rejected extends Error {}
+class Rejected extends Error {
+	constructor(
+		message: string,
+		readonly disabledModule?: ModuleId,
+	) {
+		super(message);
+	}
+}
 
-function reject(message: string): never {
-	throw new Rejected(message);
+function reject(message: string, disabledModule?: ModuleId): never {
+	throw new Rejected(message, disabledModule);
+}
+
+function rejectDisabled(module: ModuleId, what: string): never {
+	reject(`${moduleClosedMessage(module)}，${what}`, module);
 }
 
 function names(list: unknown): string[] {
@@ -193,10 +215,6 @@ function unwrap(node: unknown): [string, AnyNode] {
 	return [entry[0], (entry[1] ?? {}) as AnyNode];
 }
 
-function walkAll(list: unknown, scopes: Scope[]) {
-	for (const item of Array.isArray(list) ? list : []) walk(item, scopes);
-}
-
 const KEY_COLUMN = "person_id";
 
 function isColumn(node: unknown) {
@@ -207,88 +225,6 @@ function isKey(node: unknown) {
 	if (!isColumn(node)) return false;
 	const fields = (node as { ColumnRef: AnyNode }).ColumnRef.fields;
 	return names(fields).at(-1) === KEY_COLUMN;
-}
-
-/** `key=true` 时允许引用 `person_id`（仅限等值关联、count 或 group by），防止通过常量比较或投影探测特定人员。 */
-function walk(node: unknown, scopes: Scope[], key = false): void {
-	if (node === undefined || node === null) return;
-	const [type, body] = unwrap(node);
-	if (type === "SelectStmt") {
-		select(body, scopes);
-		return;
-	}
-	if (!EXPRESSION_NODES.has(type))
-		reject(`不允许的写法：${type}。条件只能是一个布尔表达式`);
-	switch (type) {
-		case "A_Const":
-		case "ParamRef":
-			return;
-		case "SQLValueFunction":
-			if (!SQL_VALUE_FUNCTIONS.has(String(body.op)))
-				reject("只能用 current_date、current_timestamp 这类日期值");
-			return;
-		case "ColumnRef":
-			if (!key && names(body.fields).at(-1) === KEY_COLUMN)
-				reject("person_id 只作关联键：只能和另一列 person_id 比相等");
-			column(body, scopes);
-			return;
-		case "A_Expr": {
-			if (!A_EXPR_KINDS.has(String(body.kind)))
-				reject(`不允许的运算：${String(body.kind)}`);
-			const ops = names(body.name);
-			for (const op of ops)
-				if (!OPERATORS.has(op)) reject(`不允许的运算符：${op}`);
-			const join =
-				body.kind === "AEXPR_OP" &&
-				ops.length === 1 &&
-				ops[0] === "=" &&
-				isKey(body.lexpr) &&
-				isKey(body.rexpr);
-			walk(body.lexpr, scopes, join);
-			walk(body.rexpr, scopes, join);
-			return;
-		}
-		case "List":
-			walkAll(body.items, scopes);
-			return;
-		case "TypeCast":
-			typeName(body.typeName);
-			walk(body.arg, scopes);
-			return;
-		case "FuncCall":
-			func(body, scopes);
-			return;
-		case "SubLink":
-			walk(body.testexpr, scopes);
-			for (const op of names(body.operName))
-				if (!OPERATORS.has(op)) reject(`不允许的运算符：${op}`);
-			walk(body.subselect, scopes);
-			return;
-		case "CaseExpr":
-			walk(body.arg, scopes);
-			walkAll(body.args, scopes);
-			walk(body.defresult, scopes);
-			return;
-		case "CaseWhen":
-			walk(body.expr, scopes);
-			walk(body.result, scopes);
-			return;
-		case "A_Indirection":
-			walk(body.arg, scopes);
-			walkAll(body.indirection, scopes);
-			return;
-		case "A_Indices":
-			walk(body.lidx, scopes);
-			walk(body.uidx, scopes);
-			return;
-		case "A_ArrayExpr":
-			walkAll(body.elements, scopes);
-			return;
-		default:
-			walk(body.arg, scopes);
-			walkAll(body.args, scopes);
-			return;
-	}
 }
 
 function typeName(node: unknown) {
@@ -302,57 +238,6 @@ function typeName(node: unknown) {
 		!TYPES.has(last)
 	)
 		reject(`不允许的类型：${parts.join(".")}`);
-}
-
-function func(body: AnyNode, scopes: Scope[]) {
-	const parts = names(body.funcname);
-	const last = parts.at(-1)?.toLowerCase();
-	if (
-		!last ||
-		parts.length > 2 ||
-		(parts.length === 2 && parts[0] !== "pg_catalog") ||
-		!FUNCTIONS.has(last)
-	)
-		reject(`不允许的函数：${parts.join(".")}`);
-	if (body.over) reject("不允许窗口函数");
-	if (body.func_variadic) reject("不允许 VARIADIC");
-	// count(person_id) 仅输出人数，不暴露个体身份
-	const counting = last === "count";
-	for (const arg of Array.isArray(body.args) ? body.args : [])
-		walk(arg, scopes, counting && isColumn(arg));
-	walk(body.agg_filter, scopes);
-	for (const sort of Array.isArray(body.agg_order) ? body.agg_order : [])
-		walk((unwrap(sort)[1] as AnyNode).node, scopes);
-}
-
-/** 校验列引用归属：顶层强制带别名，因外层查询模板会拼接多张表，未限定列名可能导致歧义或越界读取。 */
-function column(body: AnyNode, scopes: Scope[]) {
-	const fields = Array.isArray(body.fields) ? body.fields : [];
-	const star = fields.some((f) => unwrap(f)[0] === "A_Star");
-	if (star) reject("不允许 * 列；计数写 count(*)");
-	const parts = names(fields);
-	if (parts.length === 2) {
-		const [alias, name] = parts as [string, string];
-		for (let i = scopes.length - 1; i >= 0; i--) {
-			const bound = scopes[i]?.get(alias);
-			if (bound === undefined) continue;
-			if (typeof bound === "object" && "unavailable" in bound)
-				reject(bound.unavailable);
-			if (!Object.hasOwn(bound.columns, name))
-				reject(`${bound.name} 没有 ${name} 这一列`);
-			return;
-		}
-		reject(`别名 ${alias} 在这里不能用`);
-	}
-	if (parts.length !== 1) reject(`列引用写法不对：${parts.join(".")}`);
-	const [name] = parts as [string];
-	const inner = scopes.at(-1);
-	if (!inner || scopes.length === BASE_SCOPES)
-		reject(`列 ${name} 要带别名，例如 e.${name}`);
-	const owners = [...inner.values()].filter(
-		(bound) => "columns" in bound && Object.hasOwn(bound.columns, name),
-	);
-	if (owners.length !== 1) reject(`列 ${name} 要带别名`);
 }
 
 function isStar(node: unknown) {
@@ -382,70 +267,222 @@ const SELECT_FIELDS = new Set([
 	"op",
 ]);
 
-function select(body: AnyNode, outer: Scope[]) {
-	for (const key of Object.keys(body))
-		if (!SELECT_FIELDS.has(key)) reject(`子查询里不允许 ${key}`);
-	if (body.op !== "SETOP_NONE") reject("子查询里不允许 UNION 这类集合运算");
-	const scope: Scope = new Map();
-	const scopes = [...outer, scope];
-	for (const item of Array.isArray(body.fromClause) ? body.fromClause : [])
-		fromItem(item, scope, scopes);
-	for (const target of Array.isArray(body.targetList) ? body.targetList : []) {
-		const [kind, t] = unwrap(target);
-		if (kind !== "ResTarget") reject("子查询的输出写法不对");
-		// 允许子查询中的 SELECT * / r.*（仅用于 EXISTS 存在性检查）
-		if (!isStar(t.val)) walk(t.val, scopes);
+/** 校验列引用归属：顶层强制带别名，因外层查询模板会拼接多张表，未限定列名可能导致歧义或越界读取。 */
+function column(body: AnyNode, scopes: Scope[]) {
+	const fields = Array.isArray(body.fields) ? body.fields : [];
+	const star = fields.some((f) => unwrap(f)[0] === "A_Star");
+	if (star) reject("不允许 * 列；计数写 count(*)");
+	const parts = names(fields);
+	if (parts.length === 2) {
+		const [alias, name] = parts as [string, string];
+		for (let i = scopes.length - 1; i >= 0; i--) {
+			const bound = scopes[i]?.get(alias);
+			if (bound === undefined) continue;
+			if (typeof bound === "object" && "unavailable" in bound)
+				reject(bound.unavailable);
+			if (!Object.hasOwn(bound.columns, name)) {
+				const hidden = columnOf(bound.name, name)?.module;
+				if (hidden) rejectDisabled(hidden, `${bound.name} 没有 ${name} 这一列`);
+				reject(`${bound.name} 没有 ${name} 这一列`);
+			}
+			return;
+		}
+		reject(`别名 ${alias} 在这里不能用`);
 	}
-	walk(body.whereClause, scopes);
-	for (const group of Array.isArray(body.groupClause) ? body.groupClause : [])
-		walk(group, scopes, isColumn(group));
-	walk(body.havingClause, scopes);
-	for (const sort of Array.isArray(body.sortClause) ? body.sortClause : [])
-		walk((unwrap(sort)[1] as AnyNode).node, scopes);
-	walk(body.limitCount, scopes);
-	walk(body.limitOffset, scopes);
-	walkAll(
-		(Array.isArray(body.distinctClause) ? body.distinctClause : []).filter(
-			(d) => d && Object.keys(d as AnyNode).length > 0,
-		),
-		scopes,
+	if (parts.length !== 1) reject(`列引用写法不对：${parts.join(".")}`);
+	const [name] = parts as [string];
+	const inner = scopes.at(-1);
+	if (!inner || scopes.length === BASE_SCOPES)
+		reject(`列 ${name} 要带别名，例如 e.${name}`);
+	const owners = [...inner.values()].filter(
+		(bound) => "columns" in bound && Object.hasOwn(bound.columns, name),
 	);
+	if (owners.length !== 1) reject(`列 ${name} 要带别名`);
 }
 
-/** 仅允许目录关系及其连接，并禁止带列别名表与连接别名，防止通过重命名列绕过 person_id 列名检查。 */
-function fromItem(node: unknown, scope: Scope, scopes: Scope[]) {
-	const [type, body] = unwrap(node);
-	if (type === "RangeVar") {
-		const relname = String(body.relname);
-		if (body.schemaname !== undefined)
-			reject(
-				`关系名不带 schema：写 ${relname}，不写 ${String(body.schemaname)}.${relname}`,
-			);
-		if (relname === HIT.name)
-			reject("hit 只能经别名 h 读，不能在子查询里另外 from 它");
-		const relation = RELATIONS.get(relname);
-		if (!relation) reject(`目录里没有 ${relname}`);
-		const declared = body.alias as AnyNode | undefined;
-		if (Array.isArray(declared?.colnames) && declared.colnames.length > 0)
-			reject(
-				`别名只换关系名，不改列名：写 from ${relname} x，不写 from ${relname} x(…)`,
-			);
-		const alias = (declared?.aliasname as string | undefined) ?? relname;
-		scope.set(alias, relation);
-		return;
+/** 按当前部署启用的目录关系校验语法树；walk 等互相递归，共用同一份关系表。 */
+function checker(relations: ReadonlyMap<string, CatalogRelation>) {
+	function walkAll(list: unknown, scopes: Scope[]) {
+		for (const item of Array.isArray(list) ? list : []) walk(item, scopes);
 	}
-	if (type === "JoinExpr") {
-		if (body.isNatural || body.usingClause)
-			reject("连接条件写成 on …，不用 natural 或 using");
-		if (body.alias) reject("连接不带别名：列用各自关系的别名读，例如 r.value");
-		fromItem(body.larg, scope, scopes);
-		fromItem(body.rarg, scope, scopes);
-		walk(body.quals, scopes);
-		return;
+
+	/** `key=true` 时允许引用 `person_id`（仅限等值关联、count 或 group by），防止通过常量比较或投影探测特定人员。 */
+	function walk(node: unknown, scopes: Scope[], key = false): void {
+		if (node === undefined || node === null) return;
+		const [type, body] = unwrap(node);
+		if (type === "SelectStmt") {
+			select(body, scopes);
+			return;
+		}
+		if (!EXPRESSION_NODES.has(type))
+			reject(`不允许的写法：${type}。条件只能是一个布尔表达式`);
+		switch (type) {
+			case "A_Const":
+			case "ParamRef":
+				return;
+			case "SQLValueFunction":
+				if (!SQL_VALUE_FUNCTIONS.has(String(body.op)))
+					reject("只能用 current_date、current_timestamp 这类日期值");
+				return;
+			case "ColumnRef":
+				if (!key && names(body.fields).at(-1) === KEY_COLUMN)
+					reject("person_id 只作关联键：只能和另一列 person_id 比相等");
+				column(body, scopes);
+				return;
+			case "A_Expr": {
+				if (!A_EXPR_KINDS.has(String(body.kind)))
+					reject(`不允许的运算：${String(body.kind)}`);
+				const ops = names(body.name);
+				for (const op of ops)
+					if (!OPERATORS.has(op)) reject(`不允许的运算符：${op}`);
+				const join =
+					body.kind === "AEXPR_OP" &&
+					ops.length === 1 &&
+					ops[0] === "=" &&
+					isKey(body.lexpr) &&
+					isKey(body.rexpr);
+				walk(body.lexpr, scopes, join);
+				walk(body.rexpr, scopes, join);
+				return;
+			}
+			case "List":
+				walkAll(body.items, scopes);
+				return;
+			case "TypeCast":
+				typeName(body.typeName);
+				walk(body.arg, scopes);
+				return;
+			case "FuncCall":
+				func(body, scopes);
+				return;
+			case "SubLink":
+				walk(body.testexpr, scopes);
+				for (const op of names(body.operName))
+					if (!OPERATORS.has(op)) reject(`不允许的运算符：${op}`);
+				walk(body.subselect, scopes);
+				return;
+			case "CaseExpr":
+				walk(body.arg, scopes);
+				walkAll(body.args, scopes);
+				walk(body.defresult, scopes);
+				return;
+			case "CaseWhen":
+				walk(body.expr, scopes);
+				walk(body.result, scopes);
+				return;
+			case "A_Indirection":
+				walk(body.arg, scopes);
+				walkAll(body.indirection, scopes);
+				return;
+			case "A_Indices":
+				walk(body.lidx, scopes);
+				walk(body.uidx, scopes);
+				return;
+			case "A_ArrayExpr":
+				walkAll(body.elements, scopes);
+				return;
+			default:
+				walk(body.arg, scopes);
+				walkAll(body.args, scopes);
+				return;
+		}
 	}
-	reject(
-		"FROM 里只能写目录里的关系；要先算再比，把算的那一步写成标量子查询、EXISTS 或 IN",
-	);
+
+	function func(body: AnyNode, scopes: Scope[]) {
+		const parts = names(body.funcname);
+		const last = parts.at(-1)?.toLowerCase();
+		if (
+			!last ||
+			parts.length > 2 ||
+			(parts.length === 2 && parts[0] !== "pg_catalog") ||
+			!FUNCTIONS.has(last)
+		)
+			reject(`不允许的函数：${parts.join(".")}`);
+		if (body.over) reject("不允许窗口函数");
+		if (body.func_variadic) reject("不允许 VARIADIC");
+		// count(person_id) 仅输出人数，不暴露个体身份
+		const counting = last === "count";
+		for (const arg of Array.isArray(body.args) ? body.args : [])
+			walk(arg, scopes, counting && isColumn(arg));
+		walk(body.agg_filter, scopes);
+		for (const sort of Array.isArray(body.agg_order) ? body.agg_order : [])
+			walk((unwrap(sort)[1] as AnyNode).node, scopes);
+	}
+
+	function select(body: AnyNode, outer: Scope[]) {
+		for (const key of Object.keys(body))
+			if (!SELECT_FIELDS.has(key)) reject(`子查询里不允许 ${key}`);
+		if (body.op !== "SETOP_NONE") reject("子查询里不允许 UNION 这类集合运算");
+		const scope: Scope = new Map();
+		const scopes = [...outer, scope];
+		for (const item of Array.isArray(body.fromClause) ? body.fromClause : [])
+			fromItem(item, scope, scopes);
+		for (const target of Array.isArray(body.targetList)
+			? body.targetList
+			: []) {
+			const [kind, t] = unwrap(target);
+			if (kind !== "ResTarget") reject("子查询的输出写法不对");
+			// 允许子查询中的 SELECT * / r.*（仅用于 EXISTS 存在性检查）
+			if (!isStar(t.val)) walk(t.val, scopes);
+		}
+		walk(body.whereClause, scopes);
+		for (const group of Array.isArray(body.groupClause) ? body.groupClause : [])
+			walk(group, scopes, isColumn(group));
+		walk(body.havingClause, scopes);
+		for (const sort of Array.isArray(body.sortClause) ? body.sortClause : [])
+			walk((unwrap(sort)[1] as AnyNode).node, scopes);
+		walk(body.limitCount, scopes);
+		walk(body.limitOffset, scopes);
+		walkAll(
+			(Array.isArray(body.distinctClause) ? body.distinctClause : []).filter(
+				(d) => d && Object.keys(d as AnyNode).length > 0,
+			),
+			scopes,
+		);
+	}
+
+	/** 仅允许目录关系及其连接，并禁止带列别名表与连接别名，防止通过重命名列绕过 person_id 列名检查。 */
+	function fromItem(node: unknown, scope: Scope, scopes: Scope[]) {
+		const [type, body] = unwrap(node);
+		if (type === "RangeVar") {
+			const relname = String(body.relname);
+			if (body.schemaname !== undefined)
+				reject(
+					`关系名不带 schema：写 ${relname}，不写 ${String(body.schemaname)}.${relname}`,
+				);
+			if (relname === HIT.name)
+				reject("hit 只能经别名 h 读，不能在子查询里另外 from 它");
+			const relation = relations.get(relname);
+			if (!relation) {
+				const hidden = CATALOG.find((r) => r.name === relname)?.module;
+				if (hidden) rejectDisabled(hidden, `目录里没有 ${relname}`);
+				reject(`目录里没有 ${relname}`);
+			}
+			const declared = body.alias as AnyNode | undefined;
+			if (Array.isArray(declared?.colnames) && declared.colnames.length > 0)
+				reject(
+					`别名只换关系名，不改列名：写 from ${relname} x，不写 from ${relname} x(…)`,
+				);
+			const alias = (declared?.aliasname as string | undefined) ?? relname;
+			scope.set(alias, relation);
+			return;
+		}
+		if (type === "JoinExpr") {
+			if (body.isNatural || body.usingClause)
+				reject("连接条件写成 on …，不用 natural 或 using");
+			if (body.alias)
+				reject("连接不带别名：列用各自关系的别名读，例如 r.value");
+			fromItem(body.larg, scope, scopes);
+			fromItem(body.rarg, scope, scopes);
+			walk(body.quals, scopes);
+			return;
+		}
+		reject(
+			"FROM 里只能写目录里的关系；要先算再比，把算的那一步写成标量子查询、EXISTS 或 IN",
+		);
+	}
+
+	return walk;
 }
 
 let loaded: Promise<void> | null = null;
@@ -456,15 +493,18 @@ export async function compileWhere(
 	where: string,
 	params: Readonly<Record<string, ParamValue>>,
 	scope: WhereScope,
+	modules: ModuleSet = enabledModules(),
 ): Promise<CompiledWhere> {
 	loaded ??= loadModule();
 	await loaded;
 	try {
-		return { ok: true, sql: build(where, params, scope) };
+		return { ok: true, sql: build(where, params, scope, modules) };
 	} catch (error) {
 		const problem = problemOf(error);
 		if (problem === null) throw error;
-		return { ok: false, problem };
+		const disabledModule =
+			error instanceof Rejected ? error.disabledModule : undefined;
+		return { ok: false, problem, ...(disabledModule && { disabledModule }) };
 	}
 }
 
@@ -567,12 +607,14 @@ function build(
 	where: string,
 	params: Readonly<Record<string, ParamValue>>,
 	scope: WhereScope,
+	modules: ModuleSet,
 ): SQL {
 	const { clause, pieces } = parseWhere(where, params);
+	const relations = new Map(activeCatalog(modules).map((r) => [r.name, r]));
 	const base: Scope = new Map();
 	const unavailable = (why: string) => ({ unavailable: why });
 	if (scope.from === "person") {
-		base.set("p", RELATIONS.get("person") as Bound);
+		base.set("p", relations.get("person") as Bound);
 		base.set(
 			"e",
 			unavailable("人的条件里没有 e；要看经历写子查询 from experience"),
@@ -582,11 +624,11 @@ function build(
 			unavailable("人的条件里没有 h：做过什么写成一条带 seek 的经历条件"),
 		);
 	} else {
-		base.set("e", RELATIONS.get("experience") as Bound);
+		base.set("e", relations.get("experience") as Bound);
 		base.set("h", scope.seeks ? HIT : unavailable("这条没有 seek，不能引用 h"));
 		base.set("p", unavailable("经历条件里没有 p；人的要求另写一条人的条件"));
 	}
-	walk(clause, [base]);
+	checker(relations)(clause, [base]);
 
 	const chunks = pieces.map((p) => {
 		if ("text" in p) return sql.raw(p.text);

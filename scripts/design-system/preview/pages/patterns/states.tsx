@@ -102,7 +102,6 @@ function Run({ ending, step }: { ending: Ending; step: Step }) {
 				failure={failed ? { fault: "unreachable", onRetry: noop } : null}
 				growing={false}
 				mode="conversation"
-				onAll={noop}
 				onChange={noop}
 				onContinue={noop}
 				onEditQuery={noop}
@@ -468,7 +467,7 @@ export function StatesPage() {
 					"空态文案说明当前问题和可执行的下一步，标题已说明的内容不重复。",
 					"没被 AI 确认过的经历不算数：名单上只有确认过的人。候选人多到一次确认不完时，从职级高的人确认起，名单上方说清列到哪一档，可以补充条件，也可以条件不变接着找；名单因此空着时是一种空态，不说成没有这样的人。",
 					"HR 直接改条件之后 AI 接着补上新进范围的人：名单照常可用，表头写在做什么；没补成时名单上方说哪个环节出了问题，给重试。",
-					"一次动作的结果（提交失败、导出完成）用通知；一直成立的状态（正在看较早的一次）用 Alert；查询条件的注解用行内文字。",
+					"一次动作的结果（提交失败、已加入清单）用通知；一直成立的状态（正在看较早的一次）用 Alert；查询条件的注解用行内文字。",
 				],
 				usage: `<ResultList\n  wait={{ list: "skeleton", phase: "understanding", since: startedAt }}\n  failure={fault ? { fault, onRetry: retry } : null}\n  …\n/>`,
 			}}

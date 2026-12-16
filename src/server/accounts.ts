@@ -24,6 +24,7 @@ import {
 	poolAccessOf,
 	usernameOf,
 } from "#/lib/auth";
+import { enabledModules, moduleEnabled } from "#/lib/deployment.server";
 import { type OrgNode, orgsOf, orgTree, within } from "#/lib/org";
 import { pageAt, type TablePage, tablePage } from "#/lib/paging";
 import { escapeLike } from "#/lib/sql";
@@ -218,7 +219,9 @@ export async function manageAccount(change: AccountChange): Promise<string> {
 			const account = {
 				username,
 				name: change.name ?? "",
-				poolAccess: poolAccessOf(change.poolAccess ?? "operate"),
+				poolAccess: poolAccessOf(
+					change.poolAccess ?? (moduleEnabled("pool") ? "operate" : "none"),
+				),
 				role: roleOf(change.role ?? "user"),
 				password: await hashed(change.password),
 				orgs: checkedOrgs(change.orgs),
@@ -275,7 +278,11 @@ function checkActor(
 		| { role: string | null; poolAccess: PoolAccess; banned: boolean | null }
 		| undefined,
 ) {
-	if (!actor || actor.banned || !abilitiesOf(actor)["account:manage"])
+	if (
+		!actor ||
+		actor.banned ||
+		!abilitiesOf(actor, enabledModules())["account:manage"]
+	)
 		throw new Error("只有在用的管理员能管理账号");
 }
 

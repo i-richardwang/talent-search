@@ -11,21 +11,27 @@ import { toast } from "#/components/ui/toast";
 import type { Decision } from "#/ingestion/decision";
 import { reviewResume, submitDecision } from "#/server/talent-functions";
 import { candidateSearch } from "../-lib/candidate-search";
+import { assertRouteModule } from "../-lib/module-guard";
+import { pageTitle } from "../-lib/page-title";
 import { ResumeReview } from "./-components/resume-review";
 import { ReviewHeader } from "./-components/review-header";
 
 export const Route = createFileRoute("/candidates_/imports/$taskId")({
+	staticData: { module: "pool" },
 	beforeLoad: ({ context }) => {
+		assertRouteModule(context, "pool");
 		if (!context.user?.abilities["pool:operate"])
 			throw redirect({ search: candidateSearch({}), to: "/candidates" });
 	},
 	loader: ({ params }) => reviewResume({ data: params.taskId }),
-	head: ({ loaderData }) => ({
+	head: ({ loaderData, match }) => ({
 		meta: [
 			{
-				title: loaderData
-					? `确认简历 · ${loaderData.filename} · 人才搜索`
-					: "确认简历 · 人才搜索",
+				title: pageTitle(
+					match.context.deployment.instanceName,
+					"确认简历",
+					...(loaderData ? [loaderData.filename] : []),
+				),
 			},
 		],
 	}),

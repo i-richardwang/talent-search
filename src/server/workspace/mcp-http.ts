@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import { moduleEnabled } from "#/lib/deployment.server";
 import { authenticateApiToken } from "../api-tokens";
 import { challenge, rejectForeignOrigin } from "../mcp-guard";
 import { actorInfo, workspaceMcp } from "./mcp";
@@ -12,6 +13,7 @@ function bearerOf(request: Request): string | null {
 }
 
 export async function handleWorkspaceMcp(request: Request): Promise<Response> {
+	if (!moduleEnabled("mcp")) return new Response(null, { status: 404 });
 	const foreign = rejectForeignOrigin(request);
 	if (foreign) return foreign;
 	const token = bearerOf(request);

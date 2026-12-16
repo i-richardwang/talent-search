@@ -15,7 +15,11 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { TOUCH_INTENTS } from "#/ingestion/touch";
-import { needsDemoSchema } from "../scripts/demo/cli";
+import {
+	needsDemoSchema,
+	parseDemoArgs,
+	withDeploymentFlags,
+} from "../scripts/demo/cli";
 import {
 	demoProcessEnv,
 	demoTarget,
@@ -75,7 +79,7 @@ test("首次创建独立配置，只复制允许的设置和凭据，重跑保�
 		);
 		const modelConfig = [
 			...example.matchAll(
-				/^# ((?:LLM|TOUCH|EXTRACT|ALIGN|REVIEW_MODEL|EMBED|RESUME)[A-Z_]*?)=/gm,
+				/^# ((?:LLM|TOUCH|COPILOT|EXTRACT|ALIGN|REVIEW_MODEL|EMBED|RESUME)[A-Z_]*?)=/gm,
 			),
 		]
 			.map(([, key]) => `${key}=synthetic`)
@@ -89,6 +93,8 @@ test("首次创建独立配置，只复制允许的设置和凭据，重跑保�
 			"RESUME_API_KEY='fake#model\\key'",
 			"REVIEW_JUDGE=external",
 			"REVIEW_TOKEN=fake-private-token",
+			"TALENT_EDITION=search",
+			"TALENT_INSTANCE_NAME=合成业务实例",
 			"LLM_TYPO=never-copy",
 			...modelConfig,
 		].join("\n");
@@ -120,7 +126,7 @@ test("首次创建独立配置，只复制允许的设置和凭据，重跑保�
 		const created = await readFile(path, "utf8");
 		assert.doesNotMatch(
 			created,
-			/talent_prod|old-test-secret|\/private\/|REVIEW_JUDGE|REVIEW_TOKEN|LLM_TYPO/,
+			/talent_prod|old-test-secret|\/private\/|REVIEW_JUDGE|REVIEW_TOKEN|TALENT_EDITION|TALENT_INSTANCE_NAME|LLM_TYPO/,
 		);
 		assert.equal(await readFile(local, "utf8"), original);
 		await rm(local);
@@ -182,7 +188,7 @@ test("演示配置拒绝未知项、重复项、无效地址与共享密钥或�
 		await rm(join(dir, ".env.local"));
 
 		await write(
-			"DERIVE_SCHEDULE_ENABLED=true\nTALENT_FILES_DIR=demo-originals\nhttps_proxy=http://proxy.test:80\nNODE_EXTRA_CA_CERTS=ca.pem\nREVIEW_JUDGE=off",
+			"DERIVE_SCHEDULE_ENABLED=true\nTALENT_FILES_DIR=demo-originals\nhttps_proxy=http://proxy.test:80\nNODE_EXTRA_CA_CERTS=ca.pem\nREVIEW_JUDGE=off\nTALENT_EDITION=sourcing\nTALENT_MODULES=+mcp\nTALENT_INSTANCE_NAME=合成演示",
 		);
 		const profile = await loadDemoProfile(dir);
 		assert.equal(profile.DERIVE_SCHEDULE_ENABLED, "true");
@@ -209,6 +215,7 @@ test("演示配置拒绝未知项、重复项、无效地址与共享密钥或�
 			LLM_API_KEY: "private",
 			BETTER_AUTH_SECRET: "private",
 			PGOPTIONS: "-c search_path=private",
+			TALENT_EDITION: "search",
 		};
 		assert.deepEqual(demoProcessEnv(profile, parent), {
 			...system,
@@ -217,6 +224,14 @@ test("演示配置拒绝未知项、重复项、无效地址与共享密钥或�
 		assert.equal(profile.HTTPS_PROXY, "http://proxy.test:80");
 		assert.equal(profile.NODE_EXTRA_CA_CERTS, "ca.pem");
 		assert.equal(profile.REVIEW_JUDGE, "off");
+		assert.deepEqual(
+			[
+				profile.TALENT_EDITION,
+				profile.TALENT_MODULES,
+				profile.TALENT_INSTANCE_NAME,
+			],
+			["sourcing", "+mcp", "合成演示"],
+		);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
@@ -242,15 +257,108 @@ test("公开 CLI 只接受空参数、dev 或 reset", async () => {
 			["dev", "extra"],
 			["reset", "extra"],
 			["dev", "--profile-loaded"],
+			["--edition"],
+			["dev", "--modules", "-mcp"],
+			["reset", "--edition", "search"],
 		]) {
 			const run = invoke(...args);
 			assert.equal(run.status, 1);
 			assert.match(run.stderr, /用法/);
 		}
-		for (const args of [[], ["dev"], ["reset"]]) {
+		for (const args of [
+			[],
+			["dev"],
+			["reset"],
+			["--edition", "search"],
+			["dev", "--edition=workbench", "--modules=-mcp", "--instance", "合成"],
+		]) {
 			const run = invoke(...args);
 			assert.equal(run.status, 1);
 			assert.match(run.stderr, /首次运行需要/);
+		}
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test("演示形态参数只用于 dev，指定形态或模块时整体替换配置里的这两项", () => {
+	assert.deepEqual(parseDemoArgs([]), { command: "dev", flags: {} });
+	assert.deepEqual(
+		parseDemoArgs([
+			"--edition",
+			"search",
+			"--modules=+mcp",
+			"--instance=合成网约车",
+		]),
+		{
+			command: "dev",
+			flags: {
+				TALENT_EDITION: "search",
+				TALENT_MODULES: "+mcp",
+				TALENT_INSTANCE_NAME: "合成网约车",
+			},
+		},
+	);
+	assert.deepEqual(parseDemoArgs(["reset"]), { command: "reset", flags: {} });
+	for (const args of [
+		["--edition"],
+		["--color", "red"],
+		["reset", "--instance", "合成"],
+		["serve"],
+	])
+		assert.throws(() => parseDemoArgs(args), /用法/);
+
+	const profile = {
+		DATABASE_URL: "postgres://fake@127.0.0.1/talent_demo",
+		TALENT_EDITION: "sourcing",
+		TALENT_MODULES: "+mcp",
+		TALENT_INSTANCE_NAME: "配置里的实例",
+	};
+	assert.deepEqual(withDeploymentFlags(profile, {}), profile);
+	assert.deepEqual(
+		withDeploymentFlags(profile, { TALENT_EDITION: "workbench" }),
+		{
+			DATABASE_URL: profile.DATABASE_URL,
+			TALENT_INSTANCE_NAME: "配置里的实例",
+			TALENT_EDITION: "workbench",
+		},
+	);
+	assert.deepEqual(
+		withDeploymentFlags(profile, {
+			TALENT_MODULES: "none",
+			TALENT_INSTANCE_NAME: "合成",
+		}),
+		{
+			DATABASE_URL: profile.DATABASE_URL,
+			TALENT_MODULES: "none",
+			TALENT_INSTANCE_NAME: "合成",
+		},
+	);
+});
+
+test("演示装配不合法时在连库与启动服务之前退出", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "talent-test-demo-edition-"));
+	try {
+		await writeFile(
+			join(dir, ".env.demo"),
+			`DATABASE_URL=postgres://fake@127.0.0.1:1/talent_demo\nBETTER_AUTH_SECRET=${"d".repeat(32)}\n`,
+		);
+		for (const [args, error] of [
+			[["--edition", "kiosk"], /TALENT_EDITION=kiosk 不是预置形态/],
+			[
+				["--edition", "search", "--modules=+copilot"],
+				/至少需要启用寻访协作（sourcing）或外部人才库与跟进（pool）之一/,
+			],
+			[["--instance", "合".repeat(31)], /最多 30 个字/],
+		] satisfies [string[], RegExp][]) {
+			const run = spawnSync(
+				process.execPath,
+				["--no-env-file", fileURLToPath(cli), ...args],
+				{ cwd: dir, encoding: "utf8", timeout: 5000 },
+			);
+			assert.equal(run.status, 1, run.stderr);
+			assert.match(run.stderr, error);
+			assert.doesNotMatch(run.stdout, /初始化数据库/);
 		}
 	} finally {
 		await rm(dir, { recursive: true, force: true });
@@ -355,6 +463,7 @@ const { homeLists, listBoard, listLists, personLists } = await import(
 	"#/server/sourcing-lists"
 );
 const { candidateTodos } = await import("#/server/candidates");
+const { withDeployment } = await import("#/lib/deployment.server");
 const { describeTerm, listTerms } = await import("#/server/terms");
 const { openResumePdf } = await import("#/ingestion/pdf");
 
@@ -405,7 +514,10 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	);
 	await pool.query("delete from account_scope where user_id=$1", [OWNER]);
 	await pool.query("delete from auth_user where id=$1", [OWNER]);
-	const summary = await seedDemo({ ...options, reset: false });
+	// 按哪种形态启动演示，灌入的都是完整工作台的数据。
+	const summary = await withDeployment("search", () =>
+		seedDemo({ ...options, reset: false }),
+	);
 	assert.equal(summary?.employees, 29);
 	assert.equal(summary?.candidates, 20);
 	assert.equal(summary?.results.size, 9);
@@ -443,7 +555,14 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		"insert into auth_user(id,name,email,username) values($1,'合成账号','owner@users.invalid','synthetic.owner')",
 		[OWNER],
 	);
-	assert.equal((await seedDemo({ ...options, reset: true }))?.candidates, 20);
+	assert.equal(
+		(
+			await withDeployment("sourcing", () =>
+				seedDemo({ ...options, reset: true }),
+			)
+		)?.candidates,
+		20,
+	);
 	assert.deepEqual(await count(), wanted);
 	assert.equal(
 		(await pool.query("select from auth_user where id=$1", [OWNER])).rowCount,

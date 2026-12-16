@@ -4,6 +4,7 @@ import { PERSON_ROLE, roleMatches } from "#/db/person-role";
 import type { PersonCard } from "#/db/schema";
 import { withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
+import { assertModuleEnabled, moduleEnabled } from "#/lib/deployment.server";
 import type { FollowUpFilters } from "#/lib/follow-ups";
 import { listQueryText, pageAt, tablePage } from "#/lib/paging";
 import type { PersonRole } from "#/lib/person-status";
@@ -45,10 +46,11 @@ export type FollowUpRow = PersonRole &
 		lists: { id: string; name: string; stage: MemberStage }[];
 	};
 
-export function followUps(
+export async function followUps(
 	user: string,
 	query: FollowUpFilters & { today?: string; page: number; q?: string },
 ) {
+	assertModuleEnabled("pool");
 	const q = listQueryText(query.q);
 	const view = query.view ?? "due";
 	return withReadSnapshot({ account: user }, async (c) => {
@@ -95,16 +97,17 @@ export function followUps(
  ${from} order by ${order} p.name,p.person_id limit $7 offset $8`,
 			[...args, at.limit, at.offset],
 		);
-		const memberships = rows.length
-			? (
-					await c.query<FollowUpRow["lists"][number] & { personId: string }>(
-						`select m.person_id as "personId",l.id,l.name,m.stage from sourcing_list_member m
+		const memberships =
+			rows.length && moduleEnabled("sourcing")
+				? (
+						await c.query<FollowUpRow["lists"][number] & { personId: string }>(
+							`select m.person_id as "personId",l.id,l.name,m.stage from sourcing_list_member m
  join sourcing_list l on l.id=m.list_id
  where m.person_id=any($1) and l.status='active' order by l.updated_at desc,l.id`,
-						[rows.map((row) => row.personId)],
-					)
-				).rows
-			: [];
+							[rows.map((row) => row.personId)],
+						)
+					).rows
+				: [];
 		const byPerson = Map.groupBy(memberships, (m) => m.personId);
 		return {
 			owns: owner?.owns ?? false,

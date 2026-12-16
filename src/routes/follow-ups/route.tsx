@@ -14,6 +14,8 @@ import {
 } from "#/server/talent-functions";
 import { useListPending } from "../-components/admin-page";
 import { useLocalDay } from "../-lib/local-day";
+import { assertRouteModule } from "../-lib/module-guard";
+import { titled } from "../-lib/page-title";
 import {
 	type FollowUpActions,
 	FollowUpsBoard,
@@ -21,7 +23,9 @@ import {
 import { followUpSearch } from "./-search";
 
 export const Route = createFileRoute("/follow-ups")({
+	staticData: { module: "pool" },
 	beforeLoad: ({ context }) => {
+		assertRouteModule(context, "pool");
 		if (!context.user?.abilities["pool:operate"]) throw redirect({ to: "/" });
 	},
 	validateSearch: followUpSearch,
@@ -35,7 +39,7 @@ export const Route = createFileRoute("/follow-ups")({
 			}),
 		};
 	},
-	head: () => ({ meta: [{ title: "我的跟进 · 人才搜索" }] }),
+	head: titled("我的跟进"),
 	component: Page,
 });
 

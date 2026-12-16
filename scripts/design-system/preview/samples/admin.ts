@@ -2,6 +2,7 @@ import type { DeriveProgress } from "#/corpus/derive";
 import { type OrgNode, orgTree } from "#/lib/org";
 import { PAGE_SIZE, pageAt, RUNS_PAGE, tablePage } from "#/lib/paging";
 import type { AccountRow } from "#/server/accounts";
+import type { Assembly } from "#/server/assembly";
 import type { AuditRow } from "#/server/audit";
 import type { PersonRow } from "#/server/data";
 import type { TaskLane, TaskRunView } from "#/server/tasks";
@@ -58,6 +59,26 @@ const dailySync = (days: number) =>
 		"done",
 	);
 
+export const ASSEMBLY: Assembly = {
+	edition: "workbench",
+	editionLabel: "寻访工作台",
+	instanceName: null,
+	modules: [
+		{ id: "sourcing", label: "寻访协作", enabled: true },
+		{ id: "pool", label: "外部人才库与跟进", enabled: true },
+		{ id: "copilot", label: "站内整理助手", enabled: true },
+		{ id: "mcp", label: "个人工作台 MCP", enabled: false },
+	],
+	queues: ["经历解析", "技能词典整理", "简历导入"],
+	capabilities: [
+		{ label: "AI 搜索", status: "已开通", ready: true },
+		{ label: "经历解析", status: "AI 抽取能力并对齐岗位序列", ready: true },
+		{ label: "技能词典整理", status: "AI 整理", ready: true },
+		{ label: "简历解析", status: "未开通", ready: false },
+		{ label: "整理助手", status: "已开通", ready: true },
+	],
+};
+
 export const TASK_LANES: TaskLane[] = [
 	lane("sync", [
 		run(31, "sync", "09-26 08:00", 42, "done"),
@@ -91,18 +112,20 @@ export const TASK_LANES: TaskLane[] = [
 	]),
 ];
 
-const ROSTER_JOBS: [dept: string, title: string][] = [
-	["推荐算法部", "算法工程师"],
-	["数据平台部", "数据开发工程师"],
-	["用户增长部", "产品经理"],
-	["基础架构部", "后端开发工程师"],
-	["商业化部", "销售经理"],
+const ROSTER_JOBS: [dept: string, title: string, seq: [string, string]][] = [
+	["推荐算法部", "算法工程师", ["技术", "算法"]],
+	["数据平台部", "数据开发工程师", ["技术", "数据"]],
+	["用户增长部", "产品经理", ["产品", "产品经理"]],
+	["基础架构部", "后端开发工程师", ["技术", "研发"]],
+	["商业化部", "销售经理", ["销售", "直销"]],
 ];
 
 export const PEOPLE_ROWS: PersonRow[] = [
 	...PEOPLE.map((e) => ({
 		curDept: e.curDept,
 		curLevel: e.curLevel,
+		curSeqL1: e.curSeqL1,
+		curSeqL2: e.curSeqL2,
 		empId: e.empId,
 		talentType: e.talentType,
 		recentCompany: e.recentCompany,
@@ -115,10 +138,14 @@ export const PEOPLE_ROWS: PersonRow[] = [
 	})),
 	...Array.from({ length: PAGE_SIZE + 10 - PEOPLE.length }, (_, i) => {
 		const no = String(107 + i).padStart(4, "0");
-		const [curDept, curTitle] = ROSTER_JOBS[i % ROSTER_JOBS.length] ?? ["", ""];
+		const [curDept, curTitle, [curSeqL1, curSeqL2]] = ROSTER_JOBS[
+			i % ROSTER_JOBS.length
+		] ?? ["", "", ["", ""]];
 		return {
 			curDept,
 			curLevel: `T${6 + (i % 3)}`,
+			curSeqL1,
+			curSeqL2,
 			curTitle,
 			recentCompany: "",
 			touchIntent: "",

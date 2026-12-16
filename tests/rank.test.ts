@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { ALL_MODULES } from "#/lib/modules";
 import type { SearchFilters } from "#/search/params";
 import type { Claim } from "#/search/query";
 import { type Fact, gapMonths, pageEvidence, rank } from "#/search/rank";
@@ -42,7 +43,7 @@ const claims = (...modes: Claim["mode"][]): Claim[] =>
 	modes.map((mode, i) => compiledClaim(`词${i}`, { mode }));
 
 const run = (facts: Fact[], t = claims("must"), f: SearchFilters = {}) =>
-	rank(facts, facts, t, f, NOW);
+	rank(facts, facts, t, f, NOW, ALL_MODULES);
 
 const depthOf = (facts: Fact[], t?: Claim[], f?: SearchFilters) => {
 	const { ranked } = run(facts, t, f);
@@ -260,10 +261,15 @@ describe("人的偏好", () => {
 	test("满足的人每条各乘一次加分的份量，不满足的什么都不乘", () => {
 		const facts = [fact({ personId: "A" }), fact({ personId: "B" })];
 		const plain = run(facts).ranked;
-		const { ranked } = rank(facts, facts, claims("must"), {}, NOW, [
-			new Set(["B"]),
-			new Set(["A", "B"]),
-		]);
+		const { ranked } = rank(
+			facts,
+			facts,
+			claims("must"),
+			{},
+			NOW,
+			ALL_MODULES,
+			[new Set(["B"]), new Set(["A", "B"])],
+		);
 		assert.equal(ranked[0]?.personId, "B");
 		assert.equal(ranked[1]?.personId, "A");
 		assert.equal(ranked[1]?.depth, (plain[0]?.depth ?? 0) * (1 + BOOST_WEIGHT));
@@ -553,7 +559,7 @@ describe("只有人的条件的人群排序", () => {
 	];
 
 	test("没有经历主张时按工号稳定排序，不制造分数", () => {
-		const result = rank([], facts, [], {}, NOW);
+		const result = rank([], facts, [], {}, NOW, ALL_MODULES);
 		assert.deepEqual(
 			result.ranked.map((row) => row.personId),
 			["A", "B"],
@@ -571,6 +577,7 @@ describe("只有人的条件的人群排序", () => {
 				kind: "external",
 			},
 			NOW,
+			ALL_MODULES,
 		);
 		assert.deepEqual(
 			result.ranked.map((row) => row.personId),

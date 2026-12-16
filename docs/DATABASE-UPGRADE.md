@@ -2,6 +2,44 @@
 
 所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。根据目标库当前结构按需执行对应章节。
 
+## 从 549f7202 升级：移除名单导出与按模块装配
+
+本版有两处视图与读取策略变化，一次删视图、一次推送即可同时完成：
+
+- 移除名单导出：`public.person_card` 去掉只为导出核对服务的 `access_key` 列，内嵌同一段名片查询的 `catalog.person` 随之变化。历史审计里的「导出名单」事件照常显示。
+- 按模块装配：外部人才库（外部资料、联系记录、跟进人、待确认导入、面试记录）与寻访清单的视图和读取策略改为读事务级设置 `talent.modules`，应用每次读取时按 `TALENT_EDITION` / `TALENT_MODULES` 写入；未写入时一律视为未启用。升级后切换形态只需改环境变量并重启应用，不再改库。
+
+表与审计约束都不变。`drizzle-kit push` 不能就地改视图，也不维护读取策略的条件，步骤如下：
+
+1. 在停写备份副本上删除 `public` 与 `catalog` 下的全部视图（若自定义了 `TALENT_CATALOG_SCHEMA`，将下面 SQL 中的 `'catalog'` 替换为实际 schema 名），依赖它们的读取策略随之删除，下一步重建：
+
+   ```sql
+   do $$ declare v record; begin
+     for v in select schemaname, viewname from pg_views where schemaname in ('public', 'catalog') loop
+       execute format('drop view if exists %I.%I cascade', v.schemaname, v.viewname);
+     end loop;
+   end $$;
+   ```
+
+2. 将 `DATABASE_URL` 指向该副本运行 `bun run db:push` 重建视图与读取策略，再用新版本启动应用：首次读取时按 `src/db/schema.ts` 装上读取策略的条件。
+
+3. 切换前确认：
+
+   ```sql
+   select count(*) from information_schema.columns
+    where table_schema = 'public' and table_name = 'person_card' and column_name = 'access_key';
+   -- 期望 0
+   select count(*) from pg_policies
+    where schemaname = 'public' and policyname in ('person_touch_visible', 'sourcing_list_visible')
+      and qual like '%talent.modules%';
+   -- 期望 2（应用启动并完成一次读取之后）
+   select count(*) from pg_views
+    where ((schemaname = 'public' and viewname in ('scope_member', 'visible_profile', 'visible_segment', 'person_card'))
+        or (schemaname = 'catalog' and viewname in ('person', 'experience', 'education', 'touch', 'interview', 'interview_round')))
+      and definition like '%talent.modules%';
+   -- 期望 10（完整视图清单以 src/db/schema.ts 的 MODULE_GATED_*_VIEWS 为准；若缺失门控，应用首次读取与 bun run doctor 会直接报错）
+   ```
+
 ## 从 55888841 升级：个人访问令牌与工作台维护审计
 
 适用于 `audit_event` 上仍是约束 `audit_event_actor_subject` 的数据库。本版新增 `api_token` 表（个人访问令牌，只存 SHA-256 摘要），审计新增 `create-token`、`revoke-token`（账号类事件，`account_id` 为令牌所属账号）与 `workspace-op`（必须带操作摘要 `text`，`person_ids` 为空或不含空元素的非空数组）。`drizzle-kit push` 不比较同名 CHECK 约束的表达式，所以约束改名为 `audit_event_actor_subject_v2`；新约束只放宽、不收紧，存量审计行全部满足。

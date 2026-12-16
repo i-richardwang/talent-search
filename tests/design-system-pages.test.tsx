@@ -5,11 +5,13 @@ import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PersonData } from "#/components/person-detail";
 import { ResumePreview, ResumeSources } from "#/components/resume-sources";
+import { abilitiesOf } from "#/lib/auth";
+import { ALL_MODULES } from "#/lib/modules";
 import { PersonProfilePage } from "#/routes/p/$personId";
 import { Person } from "#/routes/s/$turnId/-components/person";
 import { PAGES } from "../scripts/design-system/preview/pages";
 import { PRODUCT_ICONS } from "../scripts/design-system/preview/pages/foundations/icons";
-import { Routed } from "../scripts/design-system/preview/routed";
+import { type RootData, Routed } from "../scripts/design-system/preview/routed";
 import {
 	SAMPLE_EXTERNAL_PERSON,
 	SAMPLE_OWNER,
@@ -87,7 +89,7 @@ const sample = (over: Partial<PersonData> = {}): PersonData => ({
 	...over,
 });
 
-const pane = (data: PersonData, root?: { user: null }) =>
+const pane = (data: PersonData, root?: Partial<RootData>) =>
 	renderToStaticMarkup(
 		<Routed root={root} url="/s/sample/p/sample">
 			<Person
@@ -175,7 +177,21 @@ test("只读的账号和在职员工的页头没有登记联系，只有加入�
 	for (const talentType of ["在职员工", "外部候选人"] as const) {
 		const html = pane(
 			sample({ person: { ...SAMPLE_EXTERNAL_PERSON, talentType } }),
-			{ user: null },
+			{
+				user: {
+					id: "reader",
+					name: "只读账号",
+					username: "reader",
+					admin: false,
+					abilities: abilitiesOf(
+						{ role: "user", poolAccess: "read" },
+						ALL_MODULES,
+					),
+					touchAssist: false,
+					copilot: false,
+					orgs: ["示例科技"],
+				},
+			},
 		);
 		const header = html.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
 		assert.match(header, /aria-label="加入清单"/);

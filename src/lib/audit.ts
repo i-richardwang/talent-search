@@ -1,12 +1,16 @@
 export const AUDIT_VIEWS = ["operations", "access"] as const;
 export type AuditView = (typeof AUDIT_VIEWS)[number];
 
+/** 历史事件类型：保留在约束与查询中以便追溯旧记录，不接受新写入。 */
+export const RETIRED_ACCESS_ACTIONS = ["export"] as const;
+export type RetiredAccessAction = (typeof RETIRED_ACCESS_ACTIONS)[number];
+
 export const ACCESS_ACTIONS = [
 	"view",
-	"export",
 	"resume-preview",
 	"resume-download",
 	"derive-read",
+	...RETIRED_ACCESS_ACTIONS,
 ] as const;
 
 export const PEOPLE_ACTIONS = [

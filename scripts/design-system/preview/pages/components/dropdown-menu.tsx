@@ -337,7 +337,7 @@ function ItemTypes() {
 					<ItemRow code="{ key, label, onClick }" name="item">
 						{renderDropdownMenuItems([
 							{ key: "copy", label: "复制搜索条件" },
-							{ key: "export", label: "导出名单" },
+							{ key: "share", label: "复制搜索链接" },
 						])}
 					</ItemRow>
 					<ItemRow code="{ danger: true }" name="item · danger">
@@ -355,7 +355,7 @@ function ItemTypes() {
 					<ItemRow code="{ disabled: true }" name="item · disabled">
 						{renderDropdownMenuItems([
 							{ key: "claim", label: "认领" },
-							{ disabled: true, key: "export", label: "导出 Excel" },
+							{ disabled: true, key: "collect", label: "加入清单" },
 						])}
 					</ItemRow>
 					<ItemRow code={`{ type: "divider" }`} name="divider">
@@ -410,7 +410,7 @@ function Usage() {
 				<Menu trigger={<ActionIcon aria-label="更多操作" icon={Ellipsis} />}>
 					{renderDropdownMenuItems([
 						{ key: "copy", label: "复制搜索条件" },
-						{ key: "export", label: "导出名单" },
+						{ key: "share", label: "复制搜索链接" },
 						{ type: "divider" },
 						{ danger: true, key: "delete", label: "删除这次搜索" },
 					])}
@@ -436,7 +436,7 @@ export function DropdownMenuPage() {
 					'弹层默认和触发器左边对齐；行尾、栏尾的触发器给 Positioner 传 align="end"，菜单往里展开。',
 					"触发器是单个按钮组件，属性合进这个按钮，不另包一层。",
 				],
-				usage: `<DropdownMenuRoot>\n  <DropdownMenuTrigger>\n    <Button>名单操作</Button>\n  </DropdownMenuTrigger>\n  <DropdownMenuPortal>\n    <DropdownMenuPositioner>\n      <DropdownMenuPopup>\n        {renderDropdownMenuItems([\n          { key: "export", label: "导出名单", onClick },\n          { checked, key: "on", label: "启用", onCheckedChange, type: "switch" },\n        ])}\n      </DropdownMenuPopup>\n    </DropdownMenuPositioner>\n  </DropdownMenuPortal>\n</DropdownMenuRoot>`,
+				usage: `<DropdownMenuRoot>\n  <DropdownMenuTrigger>\n    <Button>名单操作</Button>\n  </DropdownMenuTrigger>\n  <DropdownMenuPortal>\n    <DropdownMenuPositioner>\n      <DropdownMenuPopup>\n        {renderDropdownMenuItems([\n          { key: "share", label: "复制搜索链接", onClick },\n          { checked, key: "on", label: "启用", onCheckedChange, type: "switch" },\n        ])}\n      </DropdownMenuPopup>\n    </DropdownMenuPositioner>\n  </DropdownMenuPortal>\n</DropdownMenuRoot>`,
 			}}
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用下拉菜单" },

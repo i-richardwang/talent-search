@@ -8,7 +8,7 @@ import {
 	validateListRange,
 } from "#/lib/sourcing-list";
 import { WORKSPACE_OP_LABEL } from "#/lib/workspace-ops";
-import { type Actor, DENIED_REASON } from "../access";
+import { type Actor, deniedReason } from "../access";
 import { changeList } from "../sourcing-lists";
 import {
 	blocked,
@@ -54,18 +54,29 @@ function listRefusal(
 	return list.canEditMembers &&
 		(list.isOwner || actor.abilities["list:collaborate"])
 		? null
-		: DENIED_REASON["list:collaborate"];
+		: deniedReason("list:collaborate");
 }
 
+const listTarget = (facts: Facts, listId: string) => {
+	const list = facts.lists.get(listId);
+	return list ? `「${list.name}」` : "清单";
+};
+
+const memberTarget = (facts: Facts, listId: string, personId: string) => {
+	const p = facts.people.get(personId);
+	return `${listTarget(facts, listId)} · ${p ? personLabel(p) : personId}`;
+};
+
 export const createListHandler: OpHandler<"create_list"> = {
+	ability: "list:write",
 	guide:
 		"create_list 新建清单（name、brief、visibility private|org、orgPath，可带 members[{personId,stage,note}]；默认仅自己可见）",
 	refs: (op) => ({
 		people: (op.members ?? []).map((m) => m.personId),
 		orgs: op.visibility === "org" && op.orgPath ? [orgPathOf(op.orgPath)] : [],
 	}),
-	preview: (_actor, facts, op) => {
-		const target = `新清单「${op.name}」`;
+	target: (_facts, op) => `新清单「${op.name}」`,
+	preview: (_actor, facts, op, target) => {
 		const scope = previewRange(facts, op.visibility, op.orgPath);
 		if ("error" in scope) return blocked(target, scope.error);
 		const members = [...new Set((op.members ?? []).map((m) => m.personId))];
@@ -107,15 +118,16 @@ export const createListHandler: OpHandler<"create_list"> = {
 };
 
 export const listUpdateHandler: OpHandler<"list_update"> = {
+	ability: "list:write",
 	guide:
 		"list_update 修改自己创建的清单信息（listId，可选 name、brief、visibility、orgPath，不动关联搜索）",
 	refs: (op) => ({
 		lists: [op.listId],
 		orgs: op.visibility === "org" && op.orgPath ? [orgPathOf(op.orgPath)] : [],
 	}),
-	preview: (_actor, facts, op) => {
+	target: (facts, op) => listTarget(facts, op.listId),
+	preview: (_actor, facts, op, target) => {
 		const list = facts.lists.get(op.listId);
-		const target = list ? `「${list.name}」` : "清单";
 		if (!list) return blocked(target, "找不到这份清单");
 		if (!list.isOwner) return blocked(target, "仅清单创建人可以修改清单信息");
 		const scope = previewRange(facts, op.visibility, op.orgPath, {
@@ -172,12 +184,13 @@ export const listUpdateHandler: OpHandler<"list_update"> = {
 };
 
 export const listUpsertMemberHandler: OpHandler<"list_upsert_member"> = {
+	ability: "list:write",
 	guide: `list_upsert_member 把一人加入清单或改阶段、清单备注（listId、personId、stage 只能是 ${MEMBER_STAGES.join("、")}、note）`,
 	refs: (op) => ({ lists: [op.listId], people: [op.personId] }),
-	preview: (actor, facts, op) => {
+	target: (facts, op) => memberTarget(facts, op.listId, op.personId),
+	preview: (actor, facts, op, target) => {
 		const list = facts.lists.get(op.listId);
 		const p = facts.people.get(op.personId);
-		const target = `${list ? `「${list.name}」` : "清单"} · ${p ? personLabel(p) : op.personId}`;
 		const refused = listRefusal(actor, list, "edit");
 		if (refused) return blocked(target, refused);
 		if (!p) return blocked(target, "找不到这位人员");
@@ -230,11 +243,12 @@ export const listUpsertMemberHandler: OpHandler<"list_upsert_member"> = {
 };
 
 export const listAddPeopleHandler: OpHandler<"list_add_people"> = {
+	ability: "list:write",
 	guide: "list_add_people 把多人加入清单（listId、people）",
 	refs: (op) => ({ lists: [op.listId], people: op.people }),
-	preview: (actor, facts, op) => {
+	target: (facts, op) => listTarget(facts, op.listId),
+	preview: (actor, facts, op, target) => {
 		const list = facts.lists.get(op.listId);
-		const target = list ? `「${list.name}」` : "清单";
 		const refused = listRefusal(actor, list, "edit");
 		if (refused) return blocked(target, refused);
 		const people = [...new Set(op.people)];
@@ -271,12 +285,13 @@ export const listAddPeopleHandler: OpHandler<"list_add_people"> = {
 };
 
 export const listRemoveMemberHandler: OpHandler<"list_remove_member"> = {
+	ability: "list:write",
 	guide: "list_remove_member 把一人移出清单（listId、personId）",
 	refs: (op) => ({ lists: [op.listId], people: [op.personId] }),
-	preview: (actor, facts, op) => {
+	target: (facts, op) => memberTarget(facts, op.listId, op.personId),
+	preview: (actor, facts, op, target) => {
 		const list = facts.lists.get(op.listId);
 		const p = facts.people.get(op.personId);
-		const target = `${list ? `「${list.name}」` : "清单"} · ${p ? personLabel(p) : op.personId}`;
 		const refused = listRefusal(actor, list, "remove");
 		if (refused) return blocked(target, refused);
 		if (!p || !facts.members.has(memberKey(op.listId, op.personId)))
@@ -303,12 +318,13 @@ export const listRemoveMemberHandler: OpHandler<"list_remove_member"> = {
 };
 
 export const listSetStatusHandler: OpHandler<"list_set_status"> = {
+	ability: "list:write",
 	guide:
 		"list_set_status 归档或恢复自己创建的清单（listId、status active|archived）",
 	refs: (op) => ({ lists: [op.listId] }),
-	preview: (_actor, facts, op) => {
+	target: (facts, op) => listTarget(facts, op.listId),
+	preview: (_actor, facts, op, target) => {
 		const list = facts.lists.get(op.listId);
-		const target = list ? `「${list.name}」` : "清单";
 		if (!list) return blocked(target, "找不到这份清单");
 		if (!list.isOwner) return blocked(target, "仅清单创建人可以归档或恢复");
 		const diff = change(

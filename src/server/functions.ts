@@ -4,7 +4,7 @@ import { pool } from "#/db";
 import { PERSON_ROLE, roleMatches } from "#/db/person-role";
 import { type Scope, withReadSnapshot } from "#/db/snapshot";
 import { AUDIT_VIEWS, type AuditView } from "#/lib/audit";
-import { EXPORT_MAX } from "#/lib/export";
+import { enabledModules, moduleEnabled } from "#/lib/deployment.server";
 import { tableQuery } from "#/lib/paging";
 import type { PersonRole } from "#/lib/person-status";
 import { escapeLike } from "#/lib/sql";
@@ -17,12 +17,11 @@ import { search, suggest } from "#/search/search";
 import { organizations } from "./accounts";
 import { auditPeople, listAudit, recordPeople } from "./audit";
 import { authenticated, requireAbility } from "./auth-functions";
+import { understandingConfigured } from "./chat";
 import { peoplePage, personDetail } from "./data";
 import { explainThread, type ThreadTurn } from "./explain";
-import { recordExport } from "./export";
 import { type JobKind, requestManualJob } from "./jobs";
-import { understandingConfigured } from "./llm";
-import { reviewJudge } from "./review";
+import { reviewJudge } from "./review-judge";
 import { linkedLists, personLists } from "./sourcing-lists";
 import {
 	taskLog as runLog,
@@ -46,7 +45,7 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator((d: { turnId: unknown; filters?: unknown; limit?: unknown }) => ({
 		turnId: String(d.turnId ?? ""),
-		filters: sanitizeFilters(d.filters),
+		filters: sanitizeFilters(d.filters, enabledModules()),
 		limit: sanitizeLimit(d.limit),
 	}))
 	.handler(
@@ -64,7 +63,9 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 			if (!chain || !turn || !head) return null;
 			const [thread, lists] = await Promise.all([
 				explainThread(chain),
-				linkedLists(context.viewer.id, head.id),
+				moduleEnabled("sourcing")
+					? linkedLists(context.viewer.id, head.id)
+					: [],
 			]);
 			if (!turn.spec) return { thread, lists, result: null };
 			return {
@@ -90,7 +91,9 @@ async function viewed<T extends { person: { personId: string } }>(
 	});
 	return {
 		...detail,
-		lists: await personLists(viewer.id, detail.person.personId),
+		lists: moduleEnabled("sourcing")
+			? await personLists(viewer.id, detail.person.personId)
+			: { members: [], matches: [] },
 	};
 }
 
@@ -169,21 +172,6 @@ export const deleteRecent = createServerFn({ method: "POST" })
 	.middleware([authenticated])
 	.validator((d: { turnId: unknown }) => ({ turnId: String(d.turnId ?? "") }))
 	.handler(({ data, context }) => deleteSearch(context.viewer.id, data.turnId));
-
-export const logExport = createServerFn({ method: "POST" })
-	.middleware([requireAbility("export:run")])
-	.validator(
-		z
-			.array(
-				z.object({
-					personId: z.string().min(1).max(64),
-					accessKey: z.string().regex(/^[a-f0-9]{32}$/),
-				}),
-			)
-			.min(1)
-			.max(EXPORT_MAX),
-	)
-	.handler(({ data, context }) => recordExport(context.viewer.id, data));
 
 export const auditList = createServerFn({ method: "GET" })
 	.middleware([requireAbility("audit:read")])
@@ -318,13 +306,15 @@ export const quickLookup = createServerFn({ method: "GET" })
 							[pattern],
 						)
 					: Promise.resolve({ rows: [] }),
-				c.query<{ id: string; name: string }>(
-					`select l.id, l.name
+				moduleEnabled("sourcing")
+					? c.query<{ id: string; name: string }>(
+							`select l.id, l.name
  from sourcing_list l
  where ($1::text is null or l.name ilike $1 or l.brief ilike $1)
  order by l.status asc, l.updated_at desc, l.id limit 5`,
-					[pattern],
-				),
+							[pattern],
+						)
+					: Promise.resolve({ rows: [] }),
 				c.query<{ turnId: string; title: string; mode: SearchMode }>(
 					`select t.id as "turnId", coalesce(nullif(root.raw_text, ''), '搜索记录') as title,
  case when root.raw_text <> '' then 'conversation' else 'keyword' end as mode

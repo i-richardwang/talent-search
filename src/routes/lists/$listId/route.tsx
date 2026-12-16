@@ -5,10 +5,14 @@ import { listQueryText, pageParam } from "#/lib/paging";
 import { LIST_SORT, MEMBER_STAGES } from "#/lib/sourcing-list";
 import { loadListBoard } from "#/server/list-functions";
 import { useLocalDay } from "../../-lib/local-day";
+import { moduleGuard } from "../../-lib/module-guard";
+import { pageTitle } from "../../-lib/page-title";
 import { ListWorkspace } from "./-components/list-workspace";
 import { type ListSearch, listMemberFilters } from "./-lib/list-search";
 
 export const Route = createFileRoute("/lists/$listId")({
+	staticData: { module: "sourcing" },
+	beforeLoad: moduleGuard("sourcing"),
 	validateSearch: (s: Record<string, unknown>): ListSearch => {
 		const intent = intentFilter.safeParse(s.intent);
 		const follow = followFilter.safeParse(s.follow);
@@ -45,12 +49,14 @@ export const Route = createFileRoute("/lists/$listId")({
 		if (!board) throw notFound();
 		return { ...board, today };
 	},
-	head: ({ loaderData }) => ({
+	head: ({ loaderData, match }) => ({
 		meta: [
 			{
-				title: loaderData
-					? `${loaderData.list.name} · 寻访清单 · 人才搜索`
-					: "寻访清单 · 人才搜索",
+				title: pageTitle(
+					match.context.deployment.instanceName,
+					...(loaderData ? [loaderData.list.name] : []),
+					"寻访清单",
+				),
 			},
 		],
 	}),

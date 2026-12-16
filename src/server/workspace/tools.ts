@@ -49,13 +49,17 @@ export type WorkspaceTool = {
 	run: (actor: Actor, input: Record<string, unknown>) => Promise<ToolBody>;
 };
 
+type ToolDefinition = Omit<WorkspaceTool, "description"> & {
+	description: string | ((actor: Actor) => string);
+};
+
 function defineTool<S extends z.ZodObject>(spec: {
 	name: string;
-	description: string;
+	description: string | ((actor: Actor) => string);
 	ability?: Ability;
 	input: S;
 	run: (actor: Actor, input: z.output<S>) => Promise<ToolBody>;
-}): WorkspaceTool {
+}): ToolDefinition {
 	return {
 		name: spec.name,
 		description: spec.description,
@@ -83,20 +87,32 @@ type CardRow = PersonRole & {
 	nextFollowUpAt: string | null;
 };
 
-const card = (row: CardRow) => ({
+const card = (row: CardRow, { pool }: { pool: boolean }) => ({
 	personId: row.personId,
 	name: row.name,
-	talentType: row.talentType,
 	role: roleLine(row),
-	ownerName: row.ownerName || null,
-	touchIntent: row.touchIntent,
-	nextFollowUpAt: row.nextFollowUpAt,
+	...(pool
+		? {
+				talentType: row.talentType,
+				ownerName: row.ownerName || null,
+				touchIntent: row.touchIntent,
+				nextFollowUpAt: row.nextFollowUpAt,
+			}
+		: {}),
 });
 
 const findPeople = defineTool({
 	name: "find_people",
-	description:
-		"按姓名、工号、公司、部门或岗位查人，用来把对话里提到的人确定到唯一的 personId。最多返回 15 条：personId、姓名、人才类型、现任或最近职位、跟进人、求职意向、下次跟进日。同名时按职位区分，仍分不清就问用户，不要猜。",
+	description: (actor) => {
+		const fields = [
+			"personId",
+			"姓名",
+			...(actor.abilities["pool:read"]
+				? ["人才类型", "现任或最近职位", "跟进人", "求职意向", "下次跟进日"]
+				: ["现任职位"]),
+		];
+		return `按姓名、工号、公司、部门或岗位查人，用来把对话里提到的人确定到唯一的 personId。最多返回 15 条：${fields.join("、")}。同名时按职位区分，仍分不清就问用户，不要猜。`;
+	},
 	input: z.object({
 		q: z.string().trim().min(1).max(64),
 		limit: z.int().min(1).max(FIND_LIMIT).optional(),
@@ -117,14 +133,31 @@ const findPeople = defineTool({
 			actor,
 			rows.map((row) => row.personId),
 		);
-		return { people: rows.map(card) };
+		return {
+			people: rows.map((row) =>
+				card(row, { pool: actor.abilities["pool:read"] }),
+			),
+		};
 	},
 });
 
 const getPersonProfile = defineTool({
 	name: "get_person_profile",
-	description:
-		"读取一个人的完整资料：职业经历、教育、面试记录摘要、最近的联系记录（含 touchId 与能否修改）、所在寻访清单及阶段备注、跟进人与保护期状态。每次读取都会记入访问日志。",
+	description: (actor) => {
+		const parts = [
+			"职业经历",
+			"教育",
+			...(actor.abilities["pool:read"]
+				? [
+						"面试记录摘要",
+						"最近的联系记录（含 touchId 与能否修改）",
+						"跟进人与保护期状态",
+					]
+				: []),
+			...(actor.abilities["list:read"] ? ["所在寻访清单及阶段备注"] : []),
+		];
+		return `读取一个人的完整资料：${parts.join("、")}。每次读取都会记入访问日志。`;
+	},
 	input: z.object({ personId: personIdSchema }),
 	run: async (actor, { personId }) => {
 		const detail = await personDetail({ account: actor.id }, personId);
@@ -134,11 +167,34 @@ const getPersonProfile = defineTool({
 			userId: actor.id,
 			personIds: [detail.person.personId],
 		});
-		const { members } = await personLists(actor.id, detail.person.personId);
-		const { empId: _, ...person } = detail.person;
+		const poolVisible = actor.abilities["pool:read"];
+		const listVisible = actor.abilities["list:read"];
+		const members = listVisible
+			? (await personLists(actor.id, detail.person.personId)).members
+			: [];
+		const {
+			empId: _,
+			talentType,
+			touchIntent,
+			lastTouchedAt,
+			nextFollowUpAt,
+			recentCompany,
+			recentTitle,
+			...basePerson
+		} = detail.person;
+		const person = poolVisible
+			? {
+					...basePerson,
+					talentType,
+					touchIntent,
+					lastTouchedAt,
+					nextFollowUpAt,
+					recentCompany,
+					recentTitle,
+				}
+			: basePerson;
 		return {
 			person,
-			owner: detail.owner,
 			timeline: detail.timeline.map((e) => ({
 				kind: e.kind,
 				startDate: e.startDate,
@@ -151,29 +207,38 @@ const getPersonProfile = defineTool({
 				skills: e.skills.map((s) => s.text),
 			})),
 			educations: detail.educations,
-			interviews: detail.interviews.map(({ rounds, ...process }) => ({
-				...process,
-				rounds: rounds.map((r) => ({
-					roundName: r.roundName,
-					interviewedAt: r.interviewedAt,
-					result: r.result,
-					roundScore: r.roundScore,
-					comment: r.comment,
-				})),
-			})),
-			touches: detail.touches.slice(0, TOUCHES_SHOWN).map((t) => ({
-				touchId: t.id,
-				author: t.author,
-				canEdit: t.canEdit,
-				...t.touch,
-			})),
-			lists: members.map((m) => ({
-				listId: m.id,
-				name: m.name,
-				stage: m.stage,
-				note: m.note,
-				canRemove: m.canRemove,
-			})),
+			...(poolVisible
+				? {
+						owner: detail.owner,
+						interviews: detail.interviews.map(({ rounds, ...process }) => ({
+							...process,
+							rounds: rounds.map((r) => ({
+								roundName: r.roundName,
+								interviewedAt: r.interviewedAt,
+								result: r.result,
+								roundScore: r.roundScore,
+								comment: r.comment,
+							})),
+						})),
+						touches: detail.touches.slice(0, TOUCHES_SHOWN).map((t) => ({
+							touchId: t.id,
+							author: t.author,
+							canEdit: t.canEdit,
+							...t.touch,
+						})),
+					}
+				: {}),
+			...(listVisible
+				? {
+						lists: members.map((m) => ({
+							listId: m.id,
+							name: m.name,
+							stage: m.stage,
+							note: m.note,
+							canRemove: m.canRemove,
+						})),
+					}
+				: {}),
 		};
 	},
 });
@@ -223,7 +288,7 @@ const searchTalent = defineTool({
 			input.limit ?? SEARCH_LIMIT,
 		);
 		const people = outcome.results.map((r) => ({
-			...card(r.person),
+			...card(r.person, { pool: actor.abilities["pool:read"] }),
 			evidence:
 				"evidence" in r
 					? r.evidence.slice(0, EVIDENCE_SHOWN).map((e) => ({
@@ -248,6 +313,7 @@ const listSourcingLists = defineTool({
 	name: "list_sourcing_lists",
 	description:
 		"列出我能看到的寻访清单：listId、名称、简介、状态（active 进行中 / archived 已归档）、可见范围、人数、关联的搜索，以及我能否加人、移人。",
+	ability: "list:read",
 	input: z.object({ status: z.enum(LIST_STATUSES).optional() }),
 	run: async (actor, { status }) => {
 		const lists = (await listLists(actor.id)).filter(
@@ -283,8 +349,17 @@ const listSourcingLists = defineTool({
 
 const getSourcingList = defineTool({
 	name: "get_sourcing_list",
-	description:
-		"读取一份寻访清单的成员，可按关键词、阶段、求职意向、跟进日期（due 已到期 / week 一周内 / unset 未约）筛选并翻页（每页 50 人）。",
+	description: (actor) => {
+		const filters = [
+			"关键词",
+			"阶段",
+			...(actor.abilities["pool:read"]
+				? ["求职意向", "跟进日期（due 已到期 / week 一周内 / unset 未约）"]
+				: []),
+		];
+		return `读取一份寻访清单的成员，可按${filters.join("、")}筛选并翻页（每页 50 人）。`;
+	},
+	ability: "list:read",
 	input: z.object({
 		listId: listIdSchema,
 		q: z.string().max(64).optional(),
@@ -294,10 +369,17 @@ const getSourcingList = defineTool({
 		page: z.int().positive().optional(),
 	}),
 	run: async (actor, { listId, page, ...filter }) => {
+		const poolVisible = actor.abilities["pool:read"];
 		const board = await listBoard(
 			actor.id,
 			listId,
-			memberFilter.parse({ ...filter, q: filter.q ?? "" }),
+			memberFilter.parse({
+				q: filter.q ?? "",
+				stage: filter.stage,
+				...(poolVisible
+					? { intent: filter.intent, follow: filter.follow }
+					: {}),
+			}),
 			page ?? 1,
 		);
 		if (!board) throw new Error("找不到这份清单");
@@ -321,10 +403,10 @@ const getSourcingList = defineTool({
 			pages: table.pages,
 			total: table.total,
 			members: table.rows.map((m) => ({
-				...card(m),
+				...card(m, { pool: poolVisible }),
 				stage: m.stage,
 				note: m.note,
-				lastTouchedAt: m.lastTouchedAt,
+				...(poolVisible ? { lastTouchedAt: m.lastTouchedAt } : {}),
 			})),
 		};
 	},
@@ -359,7 +441,7 @@ const listCandidates = defineTool({
 				? { pendingImports: board.pendingImports }
 				: {}),
 			candidates: table.rows.map((r) => ({
-				...card(r),
+				...card(r, { pool: true }),
 				lastTouchedAt: r.lastTouchedAt,
 				latestNotes: r.latestNotes,
 			})),
@@ -369,8 +451,8 @@ const listCandidates = defineTool({
 
 const listFollowUps = defineTool({
 	name: "list_follow_ups",
-	description:
-		"读取我的跟进队列：view=due 是已到下次跟进日、该我联系的人；view=owned 是我负责跟进的全部候选人。每页 50 人，带最近一次联系的纪要与所在清单。",
+	description: (actor) =>
+		`读取我的跟进队列：view=due 是已到下次跟进日、该我联系的人；view=owned 是我负责跟进的全部候选人。每页 50 人，带最近一次联系的纪要${actor.abilities["list:read"] ? "与所在清单" : ""}。`,
 	ability: "pool:operate",
 	input: followUpFilters.extend({
 		q: z.string().max(64).optional(),
@@ -385,20 +467,25 @@ const listFollowUps = defineTool({
 			actor,
 			table.rows.map((r) => r.personId),
 		);
+		const listVisible = actor.abilities["list:read"];
 		return {
 			owns,
 			page: table.page,
 			pages: table.pages,
 			total: table.total,
 			people: table.rows.map((r) => ({
-				...card(r),
+				...card(r, { pool: true }),
 				lastTouchedAt: r.lastTouchedAt,
 				latestNotes: r.latestNotes,
-				lists: r.lists.map((l) => ({
-					listId: l.id,
-					name: l.name,
-					stage: l.stage,
-				})),
+				...(listVisible
+					? {
+							lists: r.lists.map((l) => ({
+								listId: l.id,
+								name: l.name,
+								stage: l.stage,
+							})),
+						}
+					: {}),
 			})),
 		};
 	},
@@ -413,7 +500,7 @@ const listAssignees = defineTool({
 	run: async (actor) => ({ people: await assigneesFor(actor.id) }),
 });
 
-const READ_TOOLS: readonly WorkspaceTool[] = [
+const READ_TOOLS: readonly ToolDefinition[] = [
 	findPeople,
 	getPersonProfile,
 	searchTalent,
@@ -424,8 +511,14 @@ const READ_TOOLS: readonly WorkspaceTool[] = [
 	listAssignees,
 ];
 
-export function readToolsFor(actor: Actor) {
+export function readToolsFor(actor: Actor): WorkspaceTool[] {
 	return READ_TOOLS.filter(
 		(tool) => !tool.ability || actor.abilities[tool.ability],
-	);
+	).map((tool) => ({
+		...tool,
+		description:
+			typeof tool.description === "function"
+				? tool.description(actor)
+				: tool.description,
+	}));
 }

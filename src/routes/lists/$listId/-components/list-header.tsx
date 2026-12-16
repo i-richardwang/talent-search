@@ -1,31 +1,21 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
 import {
 	applyList,
 	applyListOrThrow,
 	ListEditor,
 } from "#/components/sourcing-list-actions";
-import { ActionIcon } from "#/components/ui/action-icon";
 import { Breadcrumb } from "#/components/ui/breadcrumb";
 import type { DropdownItem } from "#/components/ui/dropdown-menu";
 import { EditableText } from "#/components/ui/editable-text";
 import { confirmModal } from "#/components/ui/modal";
 import { Tag } from "#/components/ui/tag";
 import { toast } from "#/components/ui/toast";
-import { useViewerPermissions } from "#/components/viewer-permissions";
 import { LIST_STATUS_LABEL } from "#/lib/sourcing-list";
 import { PageHeader, PageHeaderMenu } from "#/routes/-components/page-header";
 import type { ListBoard } from "../-lib/list-board";
 
-export function ListHeader({
-	list,
-	onExport,
-}: {
-	list: ListBoard["list"];
-	onExport?: () => Promise<void>;
-}) {
-	const { abilities } = useViewerPermissions();
+export function ListHeader({ list }: { list: ListBoard["list"] }) {
 	const router = useRouter();
 	const navigate = useNavigate();
 	const [editing, setEditing] = useState(false);
@@ -121,20 +111,7 @@ export function ListHeader({
 						]}
 					/>
 				}
-				right={
-					<>
-						{abilities["export:run"] && (
-							<ActionIcon
-								disabled={!onExport}
-								icon={DownloadIcon}
-								onClick={onExport}
-								size="header"
-								title="导出 Excel"
-							/>
-						)}
-						{ownerItems.length > 0 && <PageHeaderMenu items={ownerItems} />}
-					</>
-				}
+				right={ownerItems.length > 0 && <PageHeaderMenu items={ownerItems} />}
 				title={null}
 			/>
 			{list.isOwner && (

@@ -1,10 +1,23 @@
+import type { ModuleId } from "#/lib/modules";
 import { ORG_SEPARATOR } from "#/lib/org";
+
+const MODULES = "coalesce(current_setting('talent.modules', true), '')";
+
+/**
+ * 部署启用的模块由 snapshot.declare 写入事务级设置 talent.modules（逗号分隔）；
+ * 未声明时一律视为关闭，'*' 仅供审计回看历史记录。
+ */
+export function moduleEnabledSql(id: ModuleId) {
+	return `(${MODULES} = '*' or strpos(',' || ${MODULES} || ',', ',${id},') > 0)`;
+}
 
 export function isAdminSql(alias: string) {
 	return `${alias}.role = 'admin'`;
 }
 
-export function canCollaborateListSql(alias: string) {
+/** 与 abilitiesOf 一致：外部人才库关闭时，账号上的只读档不限制共享清单协作。 */
+export function canCollaborateListSql(alias: string, poolEnabled: boolean) {
+	if (!poolEnabled) return "true";
 	return `(${isAdminSql(alias)} or ${alias}.external_pool_access <> 'read')`;
 }
 

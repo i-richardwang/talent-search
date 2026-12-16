@@ -17,7 +17,6 @@ import {
 	MissedClaims,
 } from "#/routes/s/$turnId/-components/evidence";
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
-import { evidenceText } from "#/routes/s/$turnId/-lib/evidence";
 import { routeLabel } from "#/search/evidence";
 import type { ClaimBasis, Evidence } from "#/search/result";
 import { Control, Controls } from "../../kit/controls";
@@ -134,7 +133,7 @@ function Playground() {
 					</Checkbox>
 				</Control>
 			</Controls>
-			<Stage footer={<span>导出为：{evidenceText(evidence, basis)}</span>}>
+			<Stage>
 				<div className="w-full max-w-xl">
 					<EvidenceLine
 						basis={basis}

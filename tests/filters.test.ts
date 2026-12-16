@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { ALL_MODULES } from "#/lib/modules";
 import { filterFields } from "#/routes/s/$turnId/-lib/filters";
 import type { View } from "#/routes/s/$turnId/-lib/view-params";
 import type { Facets } from "#/search/result";
@@ -38,7 +39,7 @@ const FACETS: Facets = {
 	overseas: [{ value: "是", n: 2 }],
 };
 
-const fields = (view: View) => filterFields(FACETS, view);
+const fields = (view: View) => filterFields(FACETS, view, ALL_MODULES);
 const field = (view: View, key: string) =>
 	fields(view).find((f) => f.key === key);
 

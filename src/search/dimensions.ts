@@ -5,6 +5,7 @@ import {
 	isExperienceType,
 } from "#/lib/experience";
 import { duration } from "#/lib/format";
+import { type ModuleId, type ModuleSet, moduleActive } from "#/lib/modules";
 import { STATUS_FIELD } from "#/lib/person-status";
 import { boundedText } from "./text";
 import { MIN_MONTHS_BUCKETS } from "./weights";
@@ -94,6 +95,8 @@ type Match<K extends DimKey> =
 
 type Dimension<K extends DimKey> = Match<K> & {
 	label: string;
+	/** 仅在该模块启用时参与筛选与分面。 */
+	module?: ModuleId;
 	id: (value: DimUnit[K]) => string;
 	option: (value: DimUnit[K]) => string;
 	text?: (value: DimUnit[K]) => string;
@@ -162,9 +165,18 @@ export const KIND_NAMES = {
 
 /** 键序即筛选栏展示顺序。 */
 export const DIMENSIONS: { [K in DimKey]: Dimension<K> } = {
-	talentType: plain(STATUS_FIELD.talentType, (f) => f.talentType ?? null),
-	touchIntent: plain(STATUS_FIELD.intent, (f) => f.touchIntent ?? null),
-	touchRecency: plain(STATUS_FIELD.lastTouched, (f) => f.touchRecency ?? null),
+	talentType: {
+		...plain(STATUS_FIELD.talentType, (f) => f.talentType ?? null),
+		module: "pool",
+	},
+	touchIntent: {
+		...plain(STATUS_FIELD.intent, (f) => f.touchIntent ?? null),
+		module: "pool",
+	},
+	touchRecency: {
+		...plain(STATUS_FIELD.lastTouched, (f) => f.touchRecency ?? null),
+		module: "pool",
+	},
 	seq: {
 		label: "序列",
 		match: "set",
@@ -287,6 +299,12 @@ export function orAbove(key: OrdinalKey, value: string): string {
 
 export const DIM_KEYS = Object.keys(DIMENSIONS) as DimKey[];
 
+export function activeDimKeys(modules: ModuleSet): DimKey[] {
+	return DIM_KEYS.filter((key) =>
+		moduleActive(DIMENSIONS[key].module, modules),
+	);
+}
+
 export const VOCAB_KEYS = [
 	"companyTag",
 	"level",
@@ -359,9 +377,12 @@ export function dimText<K extends DimKey>(key: K, value: DimUnit[K]): string {
 	return dim.text?.(value) ?? `${dim.label} · ${dim.option(value)}`;
 }
 
-export function parsePicked(raw: Record<string, unknown>): Picked {
+export function parsePicked(
+	raw: Record<string, unknown>,
+	modules: ModuleSet,
+): Picked {
 	const out: Record<string, unknown> = {};
-	for (const key of DIM_KEYS) {
+	for (const key of activeDimKeys(modules)) {
 		const value = DIMENSIONS[key].parse(raw[key]);
 		if (value !== undefined) out[key] = value;
 	}

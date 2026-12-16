@@ -1,6 +1,6 @@
-import { useLoaderData, useRouter } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
 import { SparklesIcon, SquarePenIcon, XIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -18,10 +18,11 @@ import {
 	DrawerTitle,
 } from "#/components/ui/drawer";
 import { Empty } from "#/components/ui/empty";
-import { Hotkey, matchesHotkey } from "#/components/ui/hotkey";
+import { Hotkey } from "#/components/ui/hotkey";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/lib/format";
 import {
@@ -42,8 +43,6 @@ import {
 	CopilotProposalCard,
 	type ProposalActions,
 } from "./copilot-proposal-card";
-
-const COPILOT_HOTKEY = "mod+j";
 
 type EntryBody =
 	| { role: "user"; text: string }
@@ -97,7 +96,7 @@ function historyOf(entries: Entry[], text: string): CopilotMessage[] {
 
 export function CopilotDrawer() {
 	const workspace = useWorkspaceContext();
-	const { user } = useLoaderData({ from: "__root__" });
+	const { abilities } = useViewerPermissions();
 	const router = useRouter();
 	const [entries, setEntries] = useState<Entry[]>([]);
 	const [draft, setDraft] = useState("");
@@ -106,25 +105,13 @@ export function CopilotDrawer() {
 	const formRef = useRef<HTMLFormElement>(null);
 	const endRef = useRef<HTMLDivElement>(null);
 
-	const onToggleShortcut = useEffectEvent((event: KeyboardEvent) => {
-		if (!workspace || !user?.copilot) return;
-		if (!matchesHotkey(event, COPILOT_HOTKEY)) return;
-		event.preventDefault();
-		workspace.setCopilotOpen(!workspace.copilotOpen);
-	});
-	useEffect(() => {
-		window.addEventListener("keydown", onToggleShortcut);
-		return () => window.removeEventListener("keydown", onToggleShortcut);
-	}, []);
-
 	const count = entries.length;
 	useEffect(() => {
 		if (count || busy) endRef.current?.scrollIntoView({ block: "end" });
 	}, [count, busy]);
 
-	if (!workspace || !user?.copilot) return null;
+	if (!workspace) return null;
 	const { context, copilotOpen, setCopilotOpen } = workspace;
-	const operate = user.abilities["pool:operate"];
 	const tags = contextTags(context);
 
 	const actions: ProposalActions = {
@@ -179,17 +166,21 @@ export function CopilotDrawer() {
 		}
 	}
 
-	const prompts = operate
-		? [
-				"刚和他通完电话，对机会持开放态度，约了下周三再聊，帮我记一下",
-				"外部人才库里有哪些还没触达的候选人",
-				"把已选的人加入一份新清单，叫「平台负责人储备」",
-			]
-		: [
-				"把已选的人加入一份新清单，叫「平台负责人储备」",
-				"把他加入当前清单，阶段设为跟进中",
-				"我有哪些进行中的寻访清单",
-			];
+	const prompts = [
+		...(abilities["pool:operate"]
+			? [
+					"刚和他通完电话，对机会持开放态度，约了下周三再聊，帮我记一下",
+					"外部人才库里有哪些还没触达的候选人",
+				]
+			: []),
+		...(abilities["list:write"]
+			? [
+					"把已选的人加入一份新清单，叫「平台负责人储备」",
+					"把他加入当前清单，阶段设为跟进中",
+					"我有哪些进行中的寻访清单",
+				]
+			: []),
+	].slice(0, 3);
 
 	return (
 		<DrawerRoot onOpenChange={setCopilotOpen} open={copilotOpen}>

@@ -4,6 +4,7 @@ import { fromDrizzle, PgBoss, type UpdateQueueOptions } from "pg-boss";
 import { z } from "zod";
 import { db } from "#/db";
 import { auditEvent } from "#/db/schema";
+import { moduleEnabled } from "#/lib/deployment.server";
 import {
 	AUTOMATIC_TRIGGERS,
 	type Rejudge,
@@ -11,7 +12,7 @@ import {
 	type TaskKind,
 } from "#/lib/task";
 import { collectFiles } from "./resume-files";
-import { reviewJudge } from "./review";
+import { reviewJudge } from "./review-judge";
 import { processNextResume } from "./talent-import";
 import { runTask } from "./tasks";
 
@@ -56,6 +57,11 @@ async function setup(boss: PgBoss): Promise<void> {
 			if (kind === "review" && reviewJudge() === "off") return;
 			for (const job of jobs) await runTask(kind, jobPayload.parse(job.data));
 		});
+	}
+	if (!moduleEnabled("pool")) {
+		// 排班存在库里：从工作台改成不含外部人才库的形态后，要删掉旧排班才不会每分钟空投任务。
+		await boss.unschedule("resume-import");
+		return;
 	}
 	await boss.createQueue("resume-import", { policy: "exclusive" });
 	await boss.schedule("resume-import", "* * * * *");
@@ -140,6 +146,7 @@ export async function scheduleAfterResults(kind: JobKind) {
 }
 
 export async function wakeIngestionJob(kind: "resume-import" | "derive") {
+	if (kind === "resume-import" && !moduleEnabled("pool")) return;
 	const handle = registry[HANDLE];
 	if (handle) {
 		try {

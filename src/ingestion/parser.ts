@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { tool, type UserContent } from "ai";
 import { z } from "zod";
-import { processWithTools } from "#/server/chat";
+import { processWithTools, resumeModel } from "#/server/chat";
 import type { openResumePdf } from "./pdf";
 import {
 	educationSegmentsOf,
@@ -71,7 +71,7 @@ export async function parseResume(
 	};
 	await processWithTools({
 		endpoint: "resume",
-		model: process.env.RESUME_MODEL?.trim() ?? "",
+		model: resumeModel(),
 		tools,
 		done: () => !!result,
 		prompt: "请提取这份简历。",

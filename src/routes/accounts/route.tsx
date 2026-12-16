@@ -13,6 +13,7 @@ import {
 	useListPending,
 	useTargetQuery,
 } from "../-components/admin-page";
+import { titled } from "../-lib/page-title";
 import { type AccountActions, AccountsPage } from "./-components/accounts-page";
 
 export const Route = createFileRoute("/accounts")({
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/accounts")({
 	validateSearch: listSearchParams,
 	loaderDeps: ({ search }) => ({ page: search.page, q: search.q }),
 	loader: ({ deps }) => accountTable({ data: { page: deps.page, q: deps.q } }),
-	head: () => ({ meta: [{ title: "账号 · 人才搜索" }] }),
+	head: titled("账号"),
 	component: Accounts,
 });
 

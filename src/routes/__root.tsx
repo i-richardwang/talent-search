@@ -10,6 +10,7 @@ import { createIsomorphicFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { MotionConfig } from "motion/react";
 import type { ReactNode } from "react";
+import { DeploymentProvider } from "#/components/deployment-context";
 import { ModalHost } from "#/components/ui/modal";
 import { Toaster } from "#/components/ui/toast";
 import {
@@ -17,12 +18,13 @@ import {
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
 import { loginDestination } from "#/lib/auth";
-import { currentUser } from "#/server/auth-functions";
+import { currentUser, loadDeployment } from "#/server/auth-functions";
 import { recentSearches, understandingOn } from "#/server/functions";
 import appCss from "../styles.css?url";
 import { AppShell } from "./-components/app-shell";
 import { PageNotFound } from "./-components/dead-end";
 import { NAV_COOKIE, navPrefsOf } from "./-lib/nav-prefs";
+import { pageTitle } from "./-lib/page-title";
 import { RECENT_PAGE_SIZE } from "./-lib/recent";
 import { RecentsProvider } from "./-lib/recents";
 
@@ -40,12 +42,49 @@ const readNavPrefs = createIsomorphicFn()
 		);
 	});
 
+// 装配随部署固定不变，客户端导航复用首次取到的结果；取失败时下次导航再取。
+let clientDeployment: ReturnType<typeof loadDeployment> | undefined;
+const fetchDeployment = createIsomorphicFn()
+	.server(() => loadDeployment())
+	.client(() => {
+		clientDeployment ??= loadDeployment().catch((error: unknown) => {
+			clientDeployment = undefined;
+			throw error;
+		});
+		return clientDeployment;
+	});
+
 export const Route = createRootRoute({
-	head: () => ({
+	beforeLoad: async ({ location }) => {
+		const [deployment, user] = await Promise.all([
+			fetchDeployment(),
+			currentUser(),
+		]);
+		if (!user && location.pathname !== "/login") {
+			throw redirect({
+				to: "/login",
+				search: { redirect: loginDestination(location.href) },
+			});
+		}
+		return { deployment, user };
+	},
+	// recent 为 null 表示加载失败（与空记录区分），由导航栏和首页各自提供重试。
+	loader: async ({ context }) => {
+		const base = { nav: readNavPrefs(), user: context.user };
+		if (!context.user) return { ...base, recent: null, understanding: false };
+		const [recent, understanding] = await Promise.all([
+			recentSearches({ data: { size: RECENT_PAGE_SIZE } }).catch(() => null),
+			understandingOn(),
+		]);
+		return { ...base, recent, understanding };
+	},
+	// head 读取 beforeLoad 返回的装配，须写在 beforeLoad 与 loader 之后：TS 按属性顺序推断路由类型。
+	head: ({ match }) => ({
 		meta: [
 			{ charSet: "utf-8" },
 			{ name: "viewport", content: "width=device-width, initial-scale=1" },
-			{ title: "人才搜索" },
+			// 根路由 beforeLoad 异常时 head 仍可能执行，此处做空值兜底。
+			{ title: pageTitle(match.context.deployment?.instanceName ?? null) },
 			// iOS 添加到主屏幕时默认取页面标题，各页标题不同，这里固定为产品名。
 			{ name: "apple-mobile-web-app-title", content: "人才搜索" },
 		],
@@ -58,45 +97,31 @@ export const Route = createRootRoute({
 			{ rel: "manifest", href: "/manifest.webmanifest" },
 		],
 	}),
-	beforeLoad: async ({ location }) => {
-		const user = await currentUser();
-		if (!user && location.pathname !== "/login") {
-			throw redirect({
-				to: "/login",
-				search: { redirect: loginDestination(location.href) },
-			});
-		}
-		return { user };
-	},
-	// recent 为 null 表示加载失败（与空记录区分），由导航栏和首页各自提供重试。
-	loader: async ({ context }) => {
-		const base = { nav: readNavPrefs(), user: context.user };
-		if (!context.user) return { ...base, recent: null, understanding: false };
-		const [recent, understanding] = await Promise.all([
-			recentSearches({ data: { size: RECENT_PAGE_SIZE } }).catch(() => null),
-			understandingOn(),
-		]);
-		return { ...base, recent, understanding };
-	},
 	shellComponent: RootDocument,
 	component: RootComponent,
 	notFoundComponent: PageNotFound,
 });
 
 function RootComponent() {
+	const { deployment } = Route.useRouteContext();
 	const { recent, user } = Route.useLoaderData();
 	const login = useLocation({
 		select: (location) => location.pathname === "/login",
 	});
-	if (login) return <Outlet />;
 	return (
-		<ViewerPermissions value={permissionsFor(user)}>
-			<RecentsProvider initial={recent}>
-				<AppShell>
-					<Outlet />
-				</AppShell>
-			</RecentsProvider>
-		</ViewerPermissions>
+		<DeploymentProvider value={deployment}>
+			{login ? (
+				<Outlet />
+			) : (
+				<ViewerPermissions value={permissionsFor(user)}>
+					<RecentsProvider initial={recent}>
+						<AppShell>
+							<Outlet />
+						</AppShell>
+					</RecentsProvider>
+				</ViewerPermissions>
+			)}
+		</DeploymentProvider>
 	);
 }
 

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-	allPages,
 	canLoadMore,
 	morePage,
 	onlyMore,
@@ -163,12 +162,6 @@ describe("还能不能再翻", () => {
 	test("再翻一页也翻不过上限", () => {
 		assert.equal(morePage({}).n, RESULT_PAGE * 2);
 		assert.equal(morePage({ n: RESULT_MAX }).n, RESULT_MAX);
-	});
-
-	test("一次加载齐：能显示的人一次取到，多出来的那一页不算", () => {
-		assert.equal(allPages(RESULT_PAGE + 1).n, RESULT_PAGE * 2);
-		assert.equal(allPages(RESULT_PAGE).n, RESULT_PAGE);
-		assert.equal(allPages(RESULT_MAX * 10).n, RESULT_MAX);
 	});
 });
 

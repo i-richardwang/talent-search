@@ -38,7 +38,7 @@ test("搜索和记录同一个事务写下：说的话或改完的条件；没�
 	]);
 });
 
-test("用户操作和资料访问共享同一次导出，一次外部取数只在资料访问出现", async () => {
+test("用户操作和资料访问共享同一次批量访问，一次外部取数只在资料访问出现", async () => {
 	await seed([
 		{ personId: "synthetic-1", name: "合成甲", segments: [] },
 		{ personId: "synthetic-2", name: "合成乙", segments: [] },
@@ -49,20 +49,24 @@ test("用户操作和资料访问共享同一次导出，一次外部取数只�
 		userId: OWNER,
 		personIds: ids.slice(0, 1),
 	});
-	await recordPeople(pool, { action: "export", userId: OWNER, personIds: ids });
+	await recordPeople(pool, {
+		action: "resume-download",
+		userId: OWNER,
+		personIds: ids,
+	});
 	await recordPeople(pool, { action: "derive-read", personIds: ids });
 	await recordPeople(pool, { action: "derive-read", personIds: [] });
 	const ops = await listAudit("合成乙", 1);
 	assert.deepEqual(
 		ops.rows.map((r) => [r.action, r.people]),
-		[["export", 2]],
+		[["resume-download", 2]],
 	);
 	const access = await listAudit("synthetic-2", 1, "access");
 	assert.deepEqual(
 		access.rows.map((r) => [r.action, r.people]),
 		[
 			["derive-read", 2],
-			["export", 2],
+			["resume-download", 2],
 		],
 	);
 	assert.equal(access.rows[1]?.id, ops.rows[0]?.id);

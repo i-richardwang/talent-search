@@ -67,7 +67,6 @@ function List({
 				failure={fault ? { fault, onRetry: noop } : null}
 				growing={growing}
 				mode={mode}
-				onAll={() => picks.pickAll(false)}
 				onChange={noop}
 				onEditQuery={noop}
 				onMore={grow}
@@ -197,8 +196,8 @@ function Usage() {
 	return (
 		<ExampleGrid>
 			<Example
-				description="每一行左边是选择框，表头那一个全选；选了人，名单下沿浮出一条操作栏，能看已选的人、清空、导出。"
-				title="挑人导出"
+				description="每一行左边是选择框，表头那一个全选；选了人，名单下沿浮出一条操作栏，能看已选的人、加入清单、清空。"
+				title="挑人"
 			>
 				<div className="w-full">
 					<List outcome={firstOf(OUTCOME, 3)} />
@@ -241,7 +240,7 @@ export function ResultListPage() {
 			facts={[
 				`${Object.keys(STATE_PROPS).length} 种状态`,
 				`${EMPTIES.length} 种空态`,
-				"选择与导出",
+				"选择与加入清单",
 			]}
 			rules={{
 				notes: [

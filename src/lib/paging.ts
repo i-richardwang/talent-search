@@ -1,4 +1,5 @@
 export const PAGE_SIZE = 50;
+export const PEOPLE_BATCH_MAX = 5000;
 const LIST_QUERY_MAX = 64;
 
 export const RUNS_PAGE = 6;

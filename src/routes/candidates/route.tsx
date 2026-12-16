@@ -21,13 +21,17 @@ import {
 	readOnlyCandidateRedirect,
 } from "../-lib/candidate-search";
 import { useLocalDay } from "../-lib/local-day";
+import { assertRouteModule } from "../-lib/module-guard";
+import { titled } from "../-lib/page-title";
 import {
 	type CandidateActions,
 	CandidateBoard,
 } from "./-components/candidate-board";
 
 export const Route = createFileRoute("/candidates")({
+	staticData: { module: "pool" },
 	beforeLoad: ({ context, search }) => {
+		assertRouteModule(context, "pool");
 		if (!context.user?.abilities["pool:read"]) throw redirect({ to: "/" });
 		if (!context.user.abilities["pool:operate"]) {
 			const clean = readOnlyCandidateRedirect(search);
@@ -48,7 +52,7 @@ export const Route = createFileRoute("/candidates")({
 			board: await loadCandidateBoard({ data: { ...deps, today } }),
 		};
 	},
-	head: () => ({ meta: [{ title: "外部人才库 · 人才搜索" }] }),
+	head: titled("外部人才库"),
 	component: Page,
 });
 

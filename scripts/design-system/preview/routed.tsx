@@ -7,11 +7,13 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { createContext, type ReactNode, use, useState } from "react";
+import { DeploymentProvider } from "#/components/deployment-context";
 import {
 	permissionsFor,
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
 import { abilitiesOf } from "#/lib/auth";
+import { ALL_MODULES, type DeploymentConfig } from "#/lib/modules";
 import { type NavPrefs, navPrefsOf } from "#/routes/-lib/nav-prefs";
 import { StaticRecents } from "#/routes/-lib/recents";
 import type { currentUser } from "#/server/auth-functions";
@@ -55,7 +57,10 @@ const ROOT_DATA: RootData = {
 		name: "演示管理员",
 		username: "admin",
 		admin: true,
-		abilities: abilitiesOf({ role: "admin", poolAccess: "operate" }),
+		abilities: abilitiesOf(
+			{ role: "admin", poolAccess: "operate" },
+			ALL_MODULES,
+		),
 		touchAssist: true,
 		copilot: false,
 		orgs: ["示例科技"],
@@ -104,18 +109,29 @@ function memoryRouter(url: string, rootData: RootData) {
 	return router;
 }
 
+/** deployment 缺省按完整工作台渲染，与 DeploymentProvider 的默认值一致。 */
 export function Routed({
 	children,
 	url = "/",
 	root,
+	deployment,
 }: {
 	children: ReactNode;
 	url?: string;
 	root?: Partial<RootData>;
+	deployment?: DeploymentConfig;
 }) {
 	const [router] = useState(() => memoryRouter(url, { ...ROOT_DATA, ...root }));
 	return (
-		<Content value={children}>
+		<Content
+			value={
+				deployment ? (
+					<DeploymentProvider value={deployment}>{children}</DeploymentProvider>
+				) : (
+					children
+				)
+			}
+		>
 			<RouterProvider router={router} />
 		</Content>
 	);

@@ -11,11 +11,15 @@ import { Tabs } from "#/components/ui/tabs";
 import { LIST_STATUS_LABEL, LIST_STATUSES } from "#/lib/sourcing-list";
 import { loadLists } from "#/server/list-functions";
 import { AdminPage } from "../-components/admin-page";
+import { moduleGuard } from "../-lib/module-guard";
+import { titled } from "../-lib/page-title";
 
 export const Route = createFileRoute("/lists/")({
+	staticData: { module: "sourcing" },
+	beforeLoad: moduleGuard("sourcing"),
 	validateSearch: (s: Record<string, unknown>): { status?: "archived" } =>
 		s.status === "archived" ? { status: "archived" } : {},
-	head: () => ({ meta: [{ title: "寻访清单 · 人才搜索" }] }),
+	head: titled("寻访清单"),
 	loader: async () => ({ rows: await loadLists() }),
 	component: Lists,
 });

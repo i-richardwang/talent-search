@@ -13,7 +13,7 @@ import type {
 	WorkspaceOp,
 	WorkspaceOpKind,
 } from "#/lib/workspace-ops";
-import { type Actor, DENIED_REASON } from "../access";
+import type { Actor } from "../access";
 
 export type GuideMode = "mcp" | "copilot";
 
@@ -79,10 +79,11 @@ export type OpRefs = {
 export type OpOf<K extends WorkspaceOpKind> = Extract<WorkspaceOp, { kind: K }>;
 
 export type OpHandler<K extends WorkspaceOpKind> = {
-	ability?: Ability;
+	ability: Ability;
 	guide: string | ((mode: GuideMode) => string);
 	refs?: (op: OpOf<K>, actor: Actor) => OpRefs;
-	preview: (actor: Actor, facts: Facts, op: OpOf<K>) => Verdict;
+	target: (facts: Facts, op: OpOf<K>) => string;
+	preview: (actor: Actor, facts: Facts, op: OpOf<K>, target: string) => Verdict;
 	apply: (actor: Actor, op: OpOf<K>) => Promise<Applied>;
 	summarize?: (written: Written[]) => string;
 };
@@ -113,7 +114,3 @@ export const personLabel = (p: PersonFact) => {
 
 export const protectedOwnerWarning = (owner: string) =>
 	`${owner} 正处于近期跟进保护期，确认已和对方沟通后再接管`;
-
-export function demand(actor: Actor, ability: Ability) {
-	if (!actor.abilities[ability]) throw new Error(DENIED_REASON[ability]);
-}

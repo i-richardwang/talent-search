@@ -23,9 +23,10 @@ export function useKeyboardFlow({
 	personId: string | undefined;
 	turnId: string;
 	view: View;
-	onPick: (personId: string) => void;
+	/** 不能选人时不传，空格与 Esc 不再处理选择。 */
+	onPick?: (personId: string) => void;
 	picked: number;
-	onClearPicks: () => void;
+	onClearPicks?: () => void;
 	onHelp: () => void;
 }) {
 	const navigate = useNavigate();
@@ -76,7 +77,7 @@ export function useKeyboardFlow({
 					onCloseDetail();
 					return;
 				}
-				if (picked > 0) {
+				if (onClearPicks && picked > 0) {
 					e.preventDefault();
 					onClearPicks();
 					return;
@@ -89,7 +90,7 @@ export function useKeyboardFlow({
 
 			const at = results.findIndex((r) => r.person.personId === personId);
 
-			if (e.key === " " && at >= 0) {
+			if (onPick && e.key === " " && at >= 0) {
 				e.preventDefault();
 				const one = results[at]?.person.personId;
 				if (one) onPick(one);

@@ -20,14 +20,10 @@ import {
 import type { TraceStep } from "#/search/trace";
 import { agentTools } from "./agent-tools";
 import { recordSearch } from "./audit";
+import { understandingConfigured } from "./chat";
 import { companyFacts, streamFacts } from "./discover";
 import { type EndpointFault, endpointFault } from "./endpoint";
-import {
-	judgeSegments,
-	UnansweredError,
-	understand,
-	understandingConfigured,
-} from "./llm";
+import { judgeSegments, UnansweredError, understand } from "./llm";
 import { type Reader, type RecordStep, reader } from "./reading";
 import { ScoreUnavailable, scoreEvidence } from "./scoring";
 
@@ -139,12 +135,15 @@ function admit(mode: SearchMode, input: QueryInput) {
 		throw new Error("请至少保留一条搜索条件");
 }
 
-/** 持久化前校验每条条件的 where 白名单：RPC 入参与模型输出均不可信，且记录不可变。 */
+/**
+ * 持久化前校验每条条件的 where 白名单：RPC 入参与模型输出均不可信，且记录不可变。
+ * 已停用且只因部署未开放对应模块而不能执行的历史条件照常保留，模块恢复后可再启用。
+ */
 async function admitWhere(input: QueryInput) {
 	if (input.kind !== "spec" || !("query" in input.spec)) return;
 	for (const c of input.spec.query.conditions) {
 		const result = await compileCondition(c);
-		if (!result.ok)
+		if (!result.ok && !(c.off && result.disabledModule))
 			throw new Error(`搜索条件「${c.label}」不能执行：${result.problem}`);
 	}
 }

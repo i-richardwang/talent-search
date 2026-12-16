@@ -5,6 +5,7 @@ import {
 	UserRoundIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useDeployment } from "#/components/deployment-context";
 import { Logo } from "#/components/logo";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { AppContent, AppLayout, NavHeader } from "#/components/ui/app-layout";
@@ -14,6 +15,7 @@ import { Icon } from "#/components/ui/icon";
 import { Input } from "#/components/ui/input";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { toast } from "#/components/ui/toast";
+import { pageTitle } from "../../-lib/page-title";
 
 export function LoginScreen({
 	onSignIn,
@@ -23,6 +25,7 @@ export function LoginScreen({
 		password: string;
 	}) => Promise<void>;
 }) {
+	const { instanceName } = useDeployment();
 	const [busy, setBusy] = useState(false);
 	const [showPassword, setShowPassword] = useState(false);
 	return (
@@ -32,7 +35,9 @@ export function LoginScreen({
 					left={
 						<>
 							<Logo className="size-6" />
-							<span className="ml-1.5 font-medium">人才搜索</span>
+							<span className="ml-1.5 font-medium">
+								{pageTitle(instanceName)}
+							</span>
 						</>
 					}
 				/>
@@ -41,7 +46,12 @@ export function LoginScreen({
 					contentClassName="flex min-h-full items-center justify-center p-4"
 				>
 					<main className="flex w-full max-w-auth flex-col gap-8" id="main">
-						<h1 className="text-auth-title font-bold">登录人才搜索</h1>
+						<div className="flex flex-col gap-1.5">
+							<h1 className="text-auth-title font-bold">登录人才搜索</h1>
+							{instanceName && (
+								<p className="text-sm text-fg-secondary">{instanceName}</p>
+							)}
+						</div>
 						<Form
 							layout="vertical"
 							onFormSubmit={async (fields) => {

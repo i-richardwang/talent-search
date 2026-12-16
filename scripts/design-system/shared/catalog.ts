@@ -192,7 +192,7 @@ const CATALOG = [
 	{
 		content: "document",
 		description:
-			"用组件搭出来的产品流程：写需求、搜索条件与筛选、挑选与导出、查看详情，以及加载、空态与报错。",
+			"用组件搭出来的产品流程：写需求、搜索条件与筛选、挑选与加入清单、查看详情，以及加载、空态与报错。",
 		icon: Workflow,
 		id: "patterns",
 		pages: [
@@ -217,7 +217,7 @@ const CATALOG = [
 			{
 				slug: "picking",
 				source: ["src/routes/s/$turnId/-components/pick-dock.tsx"],
-				title: "挑选与导出",
+				title: "挑选与加入清单",
 			},
 			{
 				slug: "reading",

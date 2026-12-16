@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ModuleId, ModuleSet } from "#/lib/modules";
 
 export const POOL_ACCESS = ["none", "read", "operate"] as const;
 export type PoolAccess = (typeof POOL_ACCESS)[number];
@@ -20,8 +21,11 @@ export function poolAccessOf(value: unknown): PoolAccess {
 export const ABILITIES = [
 	"pool:read",
 	"pool:operate",
+	"list:read",
+	"list:write",
 	"list:collaborate",
-	"export:run",
+	"copilot:use",
+	"token:manage",
 	"term:review",
 	"task:manage",
 	"audit:read",
@@ -30,20 +34,70 @@ export const ABILITIES = [
 export type Ability = (typeof ABILITIES)[number];
 export type Abilities = Record<Ability, boolean>;
 
+export const ABILITY_OWNER: Record<Ability, ModuleId | "core"> = {
+	"pool:read": "pool",
+	"pool:operate": "pool",
+	"list:read": "sourcing",
+	"list:write": "sourcing",
+	"list:collaborate": "sourcing",
+	"copilot:use": "copilot",
+	"token:manage": "mcp",
+	"term:review": "core",
+	"task:manage": "core",
+	"audit:read": "core",
+	"account:manage": "core",
+};
+
+export const WRITE_ABILITIES = ["list:write", "pool:operate"] as const;
+
+export function canWriteWorkspace(abilities: Abilities): boolean {
+	return WRITE_ABILITIES.some((ability) => abilities[ability]);
+}
+
+function abilitiesWhere(granted: (ability: Ability) => boolean): Abilities {
+	return Object.fromEntries(
+		ABILITIES.map((ability) => [ability, granted(ability)]),
+	) as Abilities;
+}
+
+/** 部署上限：能力归属的模块未启用时，任何账号与通道都拿不到。 */
+export function deploymentAbilitiesOf(modules: ModuleSet): Abilities {
+	return abilitiesWhere((ability) => {
+		const owner = ABILITY_OWNER[ability];
+		return owner === "core" || modules[owner];
+	});
+}
+
+/** 账号能力与部署上限取交集，管理员也不越过部署上限。 */
 export function abilitiesOf(
 	account: { role: string | null | undefined; poolAccess: PoolAccess } | null,
+	modules: ModuleSet,
 ): Abilities {
+	const signedIn = account !== null;
 	const admin = isAdmin(account?.role);
-	const access = account?.poolAccess ?? "none";
-	return {
-		"pool:read": admin || access !== "none",
-		"pool:operate": admin || access === "operate",
-		"list:collaborate": account !== null && (admin || access !== "read"),
-		"export:run": account !== null,
+	// 外部人才库关闭时，账号的只读档不限制共享清单协作。
+	const poolAccess = modules.pool ? (account?.poolAccess ?? "none") : "none";
+	const canOperatePool = admin || poolAccess === "operate";
+	const ceiling = deploymentAbilitiesOf(modules);
+	const granted: Abilities = {
+		"pool:read": admin || poolAccess !== "none",
+		"pool:operate": canOperatePool,
+		"list:read": signedIn,
+		"list:write": signedIn,
+		"list:collaborate": signedIn && (admin || poolAccess !== "read"),
+		"copilot:use": false,
+		"token:manage": signedIn,
 		"term:review": admin,
 		"task:manage": admin,
 		"audit:read": admin,
 		"account:manage": admin,
+	};
+	const effective = abilitiesWhere(
+		(ability) => granted[ability] && ceiling[ability],
+	);
+	return {
+		...effective,
+		"copilot:use": ceiling["copilot:use"] && canWriteWorkspace(effective),
 	};
 }
 
@@ -96,23 +150,25 @@ export const tokenRequest = z.object({
 export type TokenRequest = z.infer<typeof tokenRequest>;
 
 /**
- * 外部令牌能力上限：管理页能力一律不授予，只读令牌另去掉共享清单协作。
+ * 外部令牌能力上限：管理页、整理助手与令牌管理一律不授予，只读令牌另去掉清单写入与协作。
  * 只读令牌保留 pool:operate 仅为查看「我的跟进」队列，写入统一由 Actor.canWrite 把关。
  */
 const TOKEN_CEILING: Record<TokenScope, readonly Ability[]> = {
-	read: ["pool:read", "pool:operate"],
-	operate: ["pool:read", "pool:operate", "list:collaborate"],
+	read: ["pool:read", "pool:operate", "list:read"],
+	operate: [
+		"pool:read",
+		"pool:operate",
+		"list:read",
+		"list:write",
+		"list:collaborate",
+	],
 };
 
+/** 账号有效能力 ∩ 令牌档位上限（account 已包含部署上限）。 */
 export function tokenAbilitiesOf(
 	account: Abilities,
 	scope: TokenScope,
 ): Abilities {
-	const ceiling = new Set(TOKEN_CEILING[scope]);
-	return Object.fromEntries(
-		ABILITIES.map((ability) => [
-			ability,
-			account[ability] && ceiling.has(ability),
-		]),
-	) as Abilities;
+	const channel = new Set(TOKEN_CEILING[scope]);
+	return abilitiesWhere((ability) => account[ability] && channel.has(ability));
 }

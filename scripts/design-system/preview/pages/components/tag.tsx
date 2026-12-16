@@ -243,15 +243,6 @@ function Usage() {
 					</Tag>
 				</div>
 			</Example>
-			<Example
-				description="导出名单时列出表里有哪些列：固定的列描边，随这次搜索条件变的列填充。"
-				title="导出的列"
-			>
-				<Tag variant="outlined">姓名</Tag>
-				<Tag variant="outlined">当前岗位</Tag>
-				<Tag>支付风控</Tag>
-				<Tag>规则引擎</Tag>
-			</Example>
 		</ExampleGrid>
 	);
 }

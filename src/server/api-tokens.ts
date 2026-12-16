@@ -4,12 +4,16 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "#/db";
 import { apiToken, authUser } from "#/db/schema";
 import {
+	abilitiesOf,
+	canWriteWorkspace,
+	deploymentAbilitiesOf,
 	poolAccessOf,
 	TOKEN_ACTIVE_MAX,
 	type TokenRequest,
 	type TokenScope,
 	tokenRequest,
 } from "#/lib/auth";
+import { assertModuleEnabled, enabledModules } from "#/lib/deployment.server";
 import { type Actor, actorOf } from "./access";
 import { recordAccount } from "./audit";
 
@@ -58,15 +62,35 @@ const SUMMARY = {
 
 /** 锁住账号行串行化同一账号的签发，活跃令牌数上限才不会被并发绕过。 */
 export async function createApiToken(userId: string, input: TokenRequest) {
+	assertModuleEnabled("mcp");
 	const { name, scope, expiresInDays } = tokenRequest.parse(input);
+	const modules = enabledModules();
+	if (scope === "operate" && !canWriteWorkspace(deploymentAbilitiesOf(modules)))
+		throw new Error(
+			"当前版本没有可维护的寻访清单或外部人才库，只能签发查看令牌",
+		);
 	const token = `${TOKEN_MARK}${randomBytes(32).toString("base64url")}`;
 	return db.transaction(async (tx) => {
 		const [owner] = await tx
-			.select({ id: authUser.id })
+			.select({
+				id: authUser.id,
+				role: authUser.role,
+				poolAccess: authUser.externalPoolAccess,
+			})
 			.from(authUser)
 			.where(and(eq(authUser.id, userId), sql`${authUser.banned} is not true`))
 			.for("update");
 		if (!owner) throw new Error("账号不可用");
+		if (
+			scope === "operate" &&
+			!canWriteWorkspace(
+				abilitiesOf(
+					{ role: owner.role, poolAccess: poolAccessOf(owner.poolAccess) },
+					modules,
+				),
+			)
+		)
+			throw new Error("当前账号没有可维护的权限，只能签发查看令牌");
 		const [{ active } = { active: 0 }] = await tx
 			.select({ active: sql<number>`count(*)::int` })
 			.from(apiToken)
@@ -98,7 +122,8 @@ export async function createApiToken(userId: string, input: TokenRequest) {
 	});
 }
 
-export function listApiTokens(userId: string): Promise<TokenSummary[]> {
+export async function listApiTokens(userId: string): Promise<TokenSummary[]> {
+	assertModuleEnabled("mcp");
 	return db
 		.select(SUMMARY)
 		.from(apiToken)
@@ -108,6 +133,7 @@ export function listApiTokens(userId: string): Promise<TokenSummary[]> {
 
 /** 只能撤销本人的令牌；已撤销的再撤销视为成功且不重复记审计。 */
 export async function revokeApiToken(userId: string, tokenId: string) {
+	assertModuleEnabled("mcp");
 	await db.transaction(async (tx) => {
 		const [token] = await tx
 			.select({ revokedAt: apiToken.revokedAt })
@@ -126,6 +152,7 @@ export async function revokeApiToken(userId: string, tokenId: string) {
 
 /** 每次请求实时核对吊销、过期与账号停用，不做缓存。 */
 export async function authenticateApiToken(raw: string): Promise<Actor | null> {
+	assertModuleEnabled("mcp");
 	if (!TOKEN_SHAPE.test(raw)) return null;
 	const [found] = await db
 		.select({

@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SearchXIcon, TableIcon } from "lucide-react";
+import { useDeployment } from "#/components/deployment-context";
 import { FollowUpDate, IntentTag } from "#/components/person-status";
 import { PersonCell } from "#/components/roster-cells";
 import { Button } from "#/components/ui/button";
@@ -14,6 +15,7 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import { useViewerPermissions } from "#/components/viewer-permissions";
+import { dots } from "#/lib/format";
 import type { TablePage } from "#/lib/paging";
 import { intentOf, roleLine, STATUS_FIELD } from "#/lib/person-status";
 import type { PersonRow } from "#/server/data";
@@ -23,6 +25,12 @@ import {
 	useSearchDraft,
 } from "../../-components/admin-page";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
+
+const EMPLOYEE_FIELD = {
+	dept: "部门",
+	job: "岗位与职级",
+	seq: "序列",
+} as const;
 
 export function PeopleTable({
 	list,
@@ -40,6 +48,11 @@ export function PeopleTable({
 	today: string;
 }) {
 	const { abilities } = useViewerPermissions();
+	// 不开外部人才库时总库只有在职员工，按任职信息分列。
+	const { pool } = useDeployment().modules;
+	const searchHint = pool
+		? "搜索姓名、工号、公司、部门或岗位"
+		: "搜索姓名、工号、部门或岗位";
 	const navigate = useNavigate({ from: "/data" });
 	const [needle, setNeedle] = useSearchDraft(targetQuery);
 	const empty = list.rows.length === 0;
@@ -49,12 +62,12 @@ export function PeopleTable({
 	return (
 		<div className="flex flex-col gap-4">
 			<SearchBar
-				aria-label="搜索姓名、工号、公司、部门或岗位"
+				aria-label={searchHint}
 				className="max-w-72"
 				loading={pending}
 				onChange={setNeedle}
 				onSearch={search}
-				placeholder="搜索姓名、工号、公司、部门或岗位"
+				placeholder={searchHint}
 				value={needle}
 			/>
 			<ListSurface busy={pending}>
@@ -79,7 +92,7 @@ export function PeopleTable({
 							}
 							description={
 								abilities["task:manage"]
-									? "在任务页运行一次同步，员工和简历就会出现在这里。"
+									? `在任务页运行一次同步，${pool ? "员工和简历" : "员工"}就会出现在这里。`
 									: "请联系管理员同步数据，或给你的账号分配数据范围。"
 							}
 							icon={TableIcon}
@@ -109,12 +122,21 @@ export function PeopleTable({
 						narrow="stack"
 					>
 						<TableHeader>
-							<TableRow>
-								<TableHead>人员</TableHead>
-								<TableHead>{STATUS_FIELD.talentType}</TableHead>
-								<TableHead>{STATUS_FIELD.intent}</TableHead>
-								<TableHead>{STATUS_FIELD.nextFollowUp}</TableHead>
-							</TableRow>
+							{pool ? (
+								<TableRow>
+									<TableHead>人员</TableHead>
+									<TableHead>{STATUS_FIELD.talentType}</TableHead>
+									<TableHead>{STATUS_FIELD.intent}</TableHead>
+									<TableHead>{STATUS_FIELD.nextFollowUp}</TableHead>
+								</TableRow>
+							) : (
+								<TableRow>
+									<TableHead>员工</TableHead>
+									<TableHead>{EMPLOYEE_FIELD.dept}</TableHead>
+									<TableHead>{EMPLOYEE_FIELD.job}</TableHead>
+									<TableHead>{EMPLOYEE_FIELD.seq}</TableHead>
+								</TableRow>
+							)}
 						</TableHeader>
 						<TableBody>
 							{list.rows.map((row) => {
@@ -123,8 +145,6 @@ export function PeopleTable({
 									search: listSearch(list.page, q),
 									to: "/data/$personId",
 								} as const;
-								const intent = intentOf(row);
-								const external = row.talentType === "外部候选人";
 								return (
 									<TableRow
 										data-state={
@@ -136,28 +156,13 @@ export function PeopleTable({
 										<PersonCell
 											link={<Link {...detail} preload={false} />}
 											name={row.name}
-											role={roleLine(row)}
+											role={pool ? roleLine(row) : (row.empId ?? "")}
 										/>
-										<TableCell
-											cellLabel={STATUS_FIELD.talentType}
-											className="whitespace-nowrap text-fg-secondary"
-										>
-											{row.talentType}
-										</TableCell>
-										<TableCell
-											cellLabel={STATUS_FIELD.intent}
-											className="whitespace-nowrap"
-										>
-											<IntentTag intent={intent} />
-										</TableCell>
-										<TableCell
-											cellLabel={STATUS_FIELD.nextFollowUp}
-											className="whitespace-nowrap"
-										>
-											{external && (
-												<FollowUpDate date={row.nextFollowUpAt} today={today} />
-											)}
-										</TableCell>
+										{pool ? (
+											<StatusCells row={row} today={today} />
+										) : (
+											<EmploymentCells row={row} />
+										)}
 									</TableRow>
 								);
 							})}
@@ -166,5 +171,43 @@ export function PeopleTable({
 				)}
 			</ListSurface>
 		</div>
+	);
+}
+
+function StatusCells({ row, today }: { row: PersonRow; today: string }) {
+	return (
+		<>
+			<TableCell
+				cellLabel={STATUS_FIELD.talentType}
+				className="whitespace-nowrap text-fg-secondary"
+			>
+				{row.talentType}
+			</TableCell>
+			<TableCell cellLabel={STATUS_FIELD.intent} className="whitespace-nowrap">
+				<IntentTag intent={intentOf(row)} />
+			</TableCell>
+			<TableCell
+				cellLabel={STATUS_FIELD.nextFollowUp}
+				className="whitespace-nowrap"
+			>
+				{row.talentType === "外部候选人" && (
+					<FollowUpDate date={row.nextFollowUpAt} today={today} />
+				)}
+			</TableCell>
+		</>
+	);
+}
+
+function EmploymentCells({ row }: { row: PersonRow }) {
+	return (
+		<>
+			<TableCell cellLabel={EMPLOYEE_FIELD.dept}>{row.curDept}</TableCell>
+			<TableCell cellLabel={EMPLOYEE_FIELD.job}>
+				{dots(row.curTitle, row.curLevel)}
+			</TableCell>
+			<TableCell cellLabel={EMPLOYEE_FIELD.seq} className="whitespace-nowrap">
+				{dots(row.curSeqL1, row.curSeqL2)}
+			</TableCell>
+		</>
 	);
 }

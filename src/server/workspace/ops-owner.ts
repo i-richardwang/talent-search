@@ -1,11 +1,9 @@
 import "@tanstack/react-start/server-only";
 import { ownerActions } from "#/lib/candidates";
-import { DENIED_REASON } from "../access";
 import { changePersonOwner } from "../person-owners";
 import {
 	blocked,
 	change,
-	demand,
 	type OpHandler,
 	personLabel,
 	protectedOwnerWarning,
@@ -26,9 +24,14 @@ export const setOwnerHandler: OpHandler<"set_owner"> = {
 				: null;
 		return { people, assignee: target };
 	},
-	preview: (actor, facts, { mutation }) => {
-		const operate = actor.abilities["pool:operate"];
-		const viewer = { id: actor.id, admin: actor.admin, operate };
+	target: (facts, { mutation }) => {
+		if (mutation.action === "assign")
+			return `${mutation.people.length} 位候选人`;
+		const p = facts.people.get(mutation.personId);
+		return p ? personLabel(p) : mutation.personId;
+	},
+	preview: (actor, facts, { mutation }, target) => {
+		const viewer = { id: actor.id, admin: actor.admin, operate: true };
 		const nameOf = (id: string | null) =>
 			id === null
 				? null
@@ -36,8 +39,6 @@ export const setOwnerHandler: OpHandler<"set_owner"> = {
 					? actor.name
 					: facts.assignees.get(id);
 		if (mutation.action === "assign") {
-			const target = `${mutation.people.length} 位候选人`;
-			if (!operate) return blocked(target, DENIED_REASON["pool:operate"]);
 			const to = nameOf(mutation.toUserId);
 			if (to === undefined)
 				return blocked(target, "对方账号不能接手外部候选人的跟进");
@@ -71,8 +72,6 @@ export const setOwnerHandler: OpHandler<"set_owner"> = {
 			};
 		}
 		const p = facts.people.get(mutation.personId);
-		const target = p ? personLabel(p) : mutation.personId;
-		if (!operate) return blocked(target, DENIED_REASON["pool:operate"]);
 		if (!p?.contactable) return blocked(target, "找不到可分配跟进人的候选人");
 		const can = ownerActions(
 			{ external: true, ownerId: p.ownerId, ownerProtected: p.ownerProtected },
@@ -123,7 +122,6 @@ export const setOwnerHandler: OpHandler<"set_owner"> = {
 		}
 	},
 	apply: async (actor, op) => {
-		demand(actor, "pool:operate");
 		const { updated, skipped, changedIds } = await changePersonOwner(
 			actor.id,
 			op.mutation,

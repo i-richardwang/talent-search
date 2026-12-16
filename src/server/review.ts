@@ -1,7 +1,6 @@
 import "@tanstack/react-start/server-only";
 import {
 	agentJudge,
-	type Judge,
 	modelJudge,
 	openWords,
 	type Question,
@@ -12,46 +11,25 @@ import {
 import { GUIDE, guideIdentity } from "#/corpus/review-guide";
 
 import { pool } from "#/db";
-import { reviewConfigured as chatReviewConfigured } from "./chat";
 import { readBody } from "./request-body";
+import { reviewToken } from "./review-judge";
 
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 20;
 
 export const REVIEW_BODY_BYTES = 64 * 1024;
 
-function token(): string {
-	return process.env.REVIEW_TOKEN?.trim() ?? "";
-}
-
-export function reviewJudge(): Judge {
-	const value = process.env.REVIEW_JUDGE?.trim();
-	if (!value) return chatReviewConfigured() ? "model" : "off";
-	if (value !== "model" && value !== "external" && value !== "off")
-		throw new Error(
-			`REVIEW_JUDGE=${value} 无效，只能是 model、external 或 off`,
-		);
-	if (value === "model" && !chatReviewConfigured())
-		throw new Error(
-			"REVIEW_JUDGE=model 需要 EXTRACT_BASE_URL 与 REVIEW_MODEL 或 EXTRACT_MODEL",
-		);
-	return value;
-}
-
-/** 要求 REVIEW_TOKEN 独立于 DERIVE_TOKEN，未开放时返回 404 以区别于 401。 */
+/** 未开放外部整理时返回 404 以区别于 401。 */
 export function configured(): boolean {
-	const secret = token();
-	return (
-		reviewJudge() === "external" &&
-		secret.length > 0 &&
-		secret !== process.env.DERIVE_TOKEN?.trim()
-	);
+	return reviewToken() !== undefined;
 }
 
 export function authorized(request: Request): boolean {
-	const header = request.headers.get("authorization") ?? "";
-	const expected = `Bearer ${token()}`;
-	return configured() && header === expected;
+	const token = reviewToken();
+	return (
+		token !== undefined &&
+		request.headers.get("authorization") === `Bearer ${token}`
+	);
 }
 
 export function rejectReview(request: Request) {

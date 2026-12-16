@@ -11,6 +11,7 @@ import {
 	UserXIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useDeployment } from "#/components/deployment-context";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
 import {
@@ -89,6 +90,7 @@ export function AccountsPage({
 	const search = (needle: string) =>
 		void navigate({ search: listSearch(1, needle) });
 	const [dialog, setDialog] = useState<AccountDialog | null>(null);
+	const { pool } = useDeployment().modules;
 
 	const reset = (account: AccountRow) =>
 		confirmModal({
@@ -218,7 +220,7 @@ export function AccountsPage({
 							<TableRow>
 								<TableHead className="w-1/2">账号</TableHead>
 								<TableHead className="w-1/2">数据范围</TableHead>
-								<TableHead>外部人才库</TableHead>
+								{pool && <TableHead>外部人才库</TableHead>}
 								<TableHead>角色</TableHead>
 								<TableHead>
 									<span className="sr-only">操作</span>
@@ -240,12 +242,14 @@ export function AccountsPage({
 									<TableCell cellLabel="数据范围">
 										<ScopeCell account={account} />
 									</TableCell>
-									<TableCell
-										cellLabel="外部人才库"
-										className="whitespace-nowrap"
-									>
-										{POOL_ACCESS_LABEL[account.poolAccess]}
-									</TableCell>
+									{pool && (
+										<TableCell
+											cellLabel="外部人才库"
+											className="whitespace-nowrap"
+										>
+											{POOL_ACCESS_LABEL[account.poolAccess]}
+										</TableCell>
+									)}
 									<TableCell cellLabel="角色" className="whitespace-nowrap">
 										{account.admin ? "管理员" : "普通用户"}
 									</TableCell>
@@ -253,6 +257,7 @@ export function AccountsPage({
 										{account.username !== self && (
 											<AccountRowMenu
 												account={account}
+												pool={pool}
 												onDisable={() => disable(account)}
 												onEnable={() => void enable(account)}
 												onGrant={() => grant(account)}
@@ -321,6 +326,7 @@ function ScopeCell({ account }: { account: AccountRow }) {
 
 function AccountRowMenu({
 	account,
+	pool,
 	onReset,
 	onPermissions,
 	onGrant,
@@ -329,6 +335,7 @@ function AccountRowMenu({
 	onEnable,
 }: {
 	account: AccountRow;
+	pool: boolean;
 	onReset: () => void;
 	onPermissions: () => void;
 	onGrant: () => void;
@@ -348,7 +355,7 @@ function AccountRowMenu({
 				{
 					icon: NetworkIcon,
 					key: "permissions",
-					label: "修改权限与范围",
+					label: pool ? "修改权限与范围" : "修改数据范围",
 					onClick: onPermissions,
 				},
 				account.admin

@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { ALL_MODULES } from "#/lib/modules";
 import { sanitizeFilters, sanitizeLimit } from "#/search/params";
 import { RESULT_MAX, RESULT_PAGE } from "#/search/weights";
 
 describe("检索端点参数", () => {
 	test("筛选只接受约定形状，并在边界清理文本", () => {
-		const filters = sanitizeFilters({
-			seq: [{ l1: " 技术 ", l2: " 后端 " }],
-			level: [" P6 ", "P7", "P6", "  "],
-			minMonths: "24",
-			kind: "external",
-			company: "  字节  ",
-			department: ["推荐平台部", " "],
-		});
+		const filters = sanitizeFilters(
+			{
+				seq: [{ l1: " 技术 ", l2: " 后端 " }],
+				level: [" P6 ", "P7", "P6", "  "],
+				minMonths: "24",
+				kind: "external",
+				company: "  字节  ",
+				department: ["推荐平台部", " "],
+			},
+			ALL_MODULES,
+		);
 		assert.deepEqual(filters.seq, [{ l1: "技术", l2: "后端" }]);
 		assert.deepEqual(filters.level, ["P6", "P7"]);
 		assert.equal(filters.minMonths, 24);
@@ -23,19 +27,23 @@ describe("检索端点参数", () => {
 
 	test("筛选文本在 URL 与 RPC 边界都有硬上限", () => {
 		assert.equal(
-			sanitizeFilters({ company: "甲".repeat(300) }).company?.[0]?.length,
+			sanitizeFilters({ company: "甲".repeat(300) }, ALL_MODULES).company?.[0]
+				?.length,
 			200,
 		);
 	});
 
 	test("无效筛选不会变成静默滤空的条件", () => {
-		const filters = sanitizeFilters({
-			seq: [{ l1: "技术" }, "技术/后端"],
-			level: ["  ", ""],
-			minMonths: "半个月",
-			kind: "contractor",
-			school: "  ",
-		});
+		const filters = sanitizeFilters(
+			{
+				seq: [{ l1: "技术" }, "技术/后端"],
+				level: ["  ", ""],
+				minMonths: "半个月",
+				kind: "contractor",
+				school: "  ",
+			},
+			ALL_MODULES,
+		);
 		assert.equal(filters.seq, undefined);
 		assert.equal(filters.level, undefined);
 		assert.equal(filters.minMonths, undefined);

@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import { useDeployment } from "#/components/deployment-context";
 import { KeywordBar, type KeywordBarHandle } from "#/components/keyword-bar";
 import type { Condition } from "#/search/condition";
 import type { Incomplete } from "#/search/empty";
@@ -49,7 +50,8 @@ export function WorkspaceNotices({
 	view: View;
 	onViewChange: (next: Partial<View>) => void;
 }) {
-	const fields = filterFields(facets, view);
+	const { modules } = useDeployment();
+	const fields = filterFields(facets, view, modules);
 	const texts = textFilters(view);
 	const filtering =
 		fields.some((f) => f.options.length > 0) || texts.length > 0;

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import readExcelFile from "read-excel-file/node";
 import { roleLine } from "#/lib/person-status";
 import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
 import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
@@ -10,7 +9,6 @@ after(stop);
 
 const { pool } = await import("#/db");
 const { withReadSnapshot } = await import("#/db/snapshot");
-const { exportWorkbook } = await import("#/lib/export");
 const { personDetail, peoplePage } = await import("#/server/data");
 const { search } = await import("#/search/search");
 const { changePersonOwner, ownerCandidatesFor, assigneesFor } = await import(
@@ -23,7 +21,6 @@ const {
 	homeLists,
 	linkedLists,
 	listBoard,
-	listExportRows,
 	listLists,
 	personLists,
 } = await import("#/server/sourcing-lists");
@@ -909,21 +906,6 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			.map((r) => [r.personId, r.stage, r.ownerId, r.ownerName]),
 		[["EXT-TECH-1", "已推荐", opB, "招聘顾问B"]],
 	);
-
-	const exportRows = await listExportRows(opA, sharedList, { q: "" });
-	assert.equal(exportRows.length, 3);
-	const wb = await exportWorkbook(
-		exportRows.map((r, i) => ({ ...r, rank: i + 1, evidence: [] })),
-		[],
-		false,
-	);
-	const sheets = await readExcelFile(Buffer.from(await wb.arrayBuffer()));
-	const header = sheets[0]?.data[0] ?? [];
-	assert.ok(header.includes("阶段"));
-	assert.ok(header.includes("跟进人"));
-	const extTechRow = sheets[0]?.data.find((row) => row[2] === "外部研发一");
-	assert.equal(extTechRow?.[header.indexOf("阶段")], "已推荐");
-	assert.equal(extTechRow?.[header.indexOf("跟进人")], "招聘顾问B");
 
 	await changeList(techOp, {
 		action: "edit",

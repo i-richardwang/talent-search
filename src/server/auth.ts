@@ -11,27 +11,14 @@ import {
 	authVerification,
 } from "#/db/schema";
 import { PASSWORD_MAX, PASSWORD_MIN } from "#/lib/auth";
+import { authOrigin, authSecret } from "./auth-settings";
 
 function createAuth() {
-	const secret = process.env.BETTER_AUTH_SECRET;
-	const baseURL = process.env.BETTER_AUTH_URL;
-	if (!secret || secret.length < 32)
-		throw new Error("BETTER_AUTH_SECRET 必须配置且至少 32 个字符");
-	if (!baseURL) throw new Error("BETTER_AUTH_URL 未配置");
-	const url = new URL(baseURL);
-	if (
-		url.pathname !== "/" ||
-		url.search ||
-		url.hash ||
-		url.username ||
-		url.password
-	)
-		throw new Error("BETTER_AUTH_URL 必须是应用的完整来源地址，不含路径");
-	if (url.protocol !== "https:" && url.protocol !== "http:")
-		throw new Error("BETTER_AUTH_URL 必须是 http 或 https 地址");
+	const secret = authSecret();
+	const baseURL = authOrigin().origin;
 	return betterAuth({
 		appName: "人才搜索",
-		baseURL: url.origin,
+		baseURL,
 		secret,
 		advanced: { disableOriginCheck: false, disableCSRFCheck: false },
 		database: drizzleAdapter(db, {

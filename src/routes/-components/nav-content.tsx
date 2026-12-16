@@ -22,6 +22,7 @@ import {
 	NavSection,
 } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { candidateSearch } from "../-lib/candidate-search";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
@@ -34,6 +35,7 @@ const GROUPS = ["recent"] as const;
 
 export function NavContent() {
 	const { user } = useLoaderData({ from: "__root__" });
+	const { copilot } = useViewerPermissions();
 	const { page: recent } = useRecents();
 	const control = useNavControl();
 	const closeDrawer = use(InDrawer);
@@ -70,7 +72,7 @@ export function NavContent() {
 						我的跟进
 					</NavItem>
 				)}
-				{user && (
+				{user?.abilities["list:read"] && (
 					<NavItem
 						active={on("/lists")}
 						icon={ListIcon}
@@ -88,7 +90,7 @@ export function NavContent() {
 						外部人才库
 					</NavItem>
 				)}
-				{user?.copilot && workspace && (
+				{copilot && workspace && (
 					<NavItem
 						icon={SparklesIcon}
 						onClick={() => {

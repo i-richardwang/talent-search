@@ -102,7 +102,7 @@ export const PRODUCT_ICONS: [
 	["CloudAlert", CloudAlert, "这一页没能打开"],
 	["ListRestart", ListRestart, "把标签退回重新判定"],
 	["EyeOff", EyeOff, "不可见：停用的搜索条件、隐藏的密码"],
-	["Download", Download, "导出名单"],
+	["Download", Download, "下载简历原件"],
 	["List", List, "看已选的人"],
 	["Check", Check, "已选中的一项；搜索条件的工作内容里算数的一句"],
 	["X", X, "关闭、移除、退出；搜索条件的工作内容里不算的一句"],
@@ -258,8 +258,8 @@ function InButtons() {
 	return (
 		<Block gap={16} padding={20} variant="outlined">
 			<div className="flex flex-wrap items-center gap-2">
-				<Button icon={Download} type="primary">
-					导出名单
+				<Button icon={ListPlus} type="primary">
+					加入清单
 				</Button>
 				<Button icon={RotateCw}>重试</Button>
 			</div>

@@ -91,7 +91,6 @@ function Names({ selected }: { selected: string | undefined }) {
 			growing={false}
 			wait={null}
 			mode="conversation"
-			onAll={noop}
 			onChange={noop}
 			onEditQuery={noop}
 			onMore={noop}

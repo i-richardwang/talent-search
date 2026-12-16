@@ -9,6 +9,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { ALL_MODULES } from "#/lib/modules";
 import { FilterBar } from "#/routes/s/$turnId/-components/filter-bar";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
 import { filterFields, textFilters } from "#/routes/s/$turnId/-lib/filters";
@@ -72,7 +73,7 @@ function sentenceOf(conditions: readonly QueryCondition[]) {
 function Playground() {
 	const [conditions, setConditions] = useState<QueryCondition[]>(START);
 	const [view, setView] = useState<View>({});
-	const fields = filterFields(FACETS, view);
+	const fields = filterFields(FACETS, view, ALL_MODULES);
 	const texts = textFilters(view);
 	const change = (next: Partial<View>) =>
 		setView((old) => ({ ...old, ...next }));
@@ -212,7 +213,7 @@ function Usage() {
 		level: ["L7"],
 		company: ["某甲科技"],
 	});
-	const fields = filterFields(FACETS, view);
+	const fields = filterFields(FACETS, view, ALL_MODULES);
 	return (
 		<ExampleGrid>
 			<Example
