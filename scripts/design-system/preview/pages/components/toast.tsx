@@ -26,7 +26,11 @@ const TYPES: { label: string; value: ToastType }[] = [
 ];
 
 const FORMS: [call: string, when: string, show: () => void][] = [
-	["toast.success(文字)", "一次动作办成了", () => toast.success("名单已导出")],
+	[
+		"toast.success(文字)",
+		"一次动作办成了",
+		() => toast.success("联系记录已保存"),
+	],
 	[
 		"toast.error({ title, description })",
 		"动作没办成，说清哪里坏了",
@@ -57,12 +61,12 @@ function Playground() {
 	const [type, setType] = useState<ToastType>("success");
 	const [withTitle, setWithTitle] = useState(true);
 	const [withAction, setWithAction] = useState(false);
-	const [description, setDescription] = useState("已导出 12 人的名单");
+	const [description, setDescription] = useState("已加入 12 人，已在清单 3 人");
 	const show = () => {
 		const options = {
 			actions: withAction ? [{ label: "打开" }] : undefined,
 			description: description || undefined,
-			title: withTitle ? "导出完成" : undefined,
+			title: withTitle ? "已加入清单" : undefined,
 		};
 		toast[type](options);
 	};
@@ -178,7 +182,7 @@ export function ToastPage() {
 					"会重复触发的提醒给 id，同一件事只留一条。",
 					"文字从 HR 的角度说结论，不描述程序在做什么。",
 				],
-				usage: `toast.success("名单已导出");\n\ntoast.error({\n  title: "没能删除这次搜索",\n  description: "网络断开了。",\n  actions: [{ label: "重试", onClick: retry }],\n});`,
+				usage: `toast.success("联系记录已保存");\n\ntoast.error({\n  title: "没能删除这次搜索",\n  description: "网络断开了。",\n  actions: [{ label: "重试", onClick: retry }],\n});`,
 			}}
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用通知" },

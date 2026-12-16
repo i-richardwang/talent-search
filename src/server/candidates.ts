@@ -7,6 +7,7 @@ import { asReader, lockPoolOperator, withReadSnapshot } from "#/db/snapshot";
 import { TOUCH_ORDER } from "#/db/touch-order";
 import { activateRange, removeOrphanPerson } from "#/ingestion/profile";
 import type { CandidateFilters } from "#/lib/candidates";
+import { assertModuleEnabled } from "#/lib/deployment.server";
 import { listQueryText, pageAt, tablePage } from "#/lib/paging";
 import type { PersonRole } from "#/lib/person-status";
 import { escapeLike } from "#/lib/sql";
@@ -26,6 +27,7 @@ import {
  * 回退写回了尚未解析的经历段时 needsDerive 为真。
  */
 export async function removeSource(user: string, sourceId: string) {
+	assertModuleEnabled("pool");
 	return corpusTransaction(async (c) => {
 		const { admin } = await lockPoolOperator(c, user);
 		const {
@@ -71,6 +73,7 @@ export async function removeSource(user: string, sourceId: string) {
 }
 
 export async function candidateTodos(user: string, today?: string) {
+	assertModuleEnabled("pool");
 	return withReadSnapshot({ account: user }, async (c) => {
 		const { rows } = await c.query<{ follow: number; imports: number }>(
 			`select
@@ -92,6 +95,7 @@ export async function candidateBoard(
 		q?: string;
 	},
 ) {
+	assertModuleEnabled("pool");
 	const q = listQueryText(query.q);
 	const pattern = q ? `%${escapeLike(q)}%` : null;
 	return withReadSnapshot({ account: user }, async (c) => {

@@ -1,6 +1,7 @@
 import { useBlocker } from "@tanstack/react-router";
 import { CircleCheckIcon } from "lucide-react";
 import { useState } from "react";
+import { useDeployment } from "#/components/deployment-context";
 import { OrgPicker, useOrganizationDirectory } from "#/components/org-picker";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
@@ -55,10 +56,12 @@ export type AccountDialog =
 
 const TITLES = {
 	create: "新建账号",
-	permissions: "权限与范围",
 	created: "新建账号",
 	reset: "重置密码",
 } as const;
+
+/** 不开外部人才库时账号只设数据范围。 */
+const permissionsTitle = (pool: boolean) => (pool ? "权限与范围" : "数据范围");
 
 export function AccountModal({
 	dialog,
@@ -78,6 +81,7 @@ export function AccountModal({
 	if (dialog && dialog !== view.dialog)
 		setView({ dialog, session: view.session + 1 });
 	const shown = view.dialog;
+	const { pool } = useDeployment().modules;
 	const [busy, setBusy] = useState(false);
 	useBlocker({
 		disabled: !busy,
@@ -87,7 +91,9 @@ export function AccountModal({
 	const title =
 		shown?.step === "issued"
 			? TITLES[shown.issued.kind]
-			: TITLES[shown?.step ?? "create"];
+			: shown?.step === "permissions"
+				? permissionsTitle(pool)
+				: TITLES.create;
 	async function submit<T>(write: () => Promise<T>): Promise<T> {
 		setBusy(true);
 		try {
@@ -113,6 +119,7 @@ export function AccountModal({
 					onCreate={(...input) => submit(() => onCreate(...input))}
 					key={view.session}
 					loadOrgs={loadOrgs}
+					pool={pool}
 				/>
 			)}
 			{shown?.step === "permissions" && (
@@ -127,6 +134,7 @@ export function AccountModal({
 					onPermissions={(orgs, access) =>
 						submit(() => onPermissions(shown.username, orgs, access))
 					}
+					pool={pool}
 					username={shown.username}
 				/>
 			)}
@@ -191,13 +199,15 @@ function NewAccountForm({
 	onCancel,
 	busy,
 	loadOrgs,
+	pool,
 }: {
 	onCreate: SubmitAccount;
 	onCancel: () => void;
 	busy: boolean;
 	loadOrgs: () => Promise<OrgNode[]>;
+	pool: boolean;
 }) {
-	const [access, setAccess] = useState<PoolAccess>("operate");
+	const [access, setAccess] = useState<PoolAccess>(pool ? "operate" : "none");
 	const [admin, setAdmin] = useState(false);
 	const [orgs, setOrgs] = useState<string[]>([]);
 	const { picker } = useOrganizationDirectory(loadOrgs);
@@ -256,7 +266,7 @@ function NewAccountForm({
 						value={admin ? "admin" : "user"}
 						onChange={(v) => {
 							setAdmin(v === "admin");
-							if (v === "admin") setAccess("operate");
+							if (pool && v === "admin") setAccess("operate");
 						}}
 						disabled={busy}
 						name="role"
@@ -265,11 +275,13 @@ function NewAccountForm({
 						<Radio value="admin">管理员</Radio>
 					</RadioGroup>
 				</Form.Field>
-				<AccessFields
-					value={access}
-					onChange={setAccess}
-					disabled={busy || admin}
-				/>
+				{pool && (
+					<AccessFields
+						value={access}
+						onChange={setAccess}
+						disabled={busy || admin}
+					/>
+				)}
 				<Form.Field desc={SCOPE_DESC} label="数据范围">
 					<OrgPicker
 						disabled={busy}
@@ -300,6 +312,7 @@ function PermissionsForm({
 	onPermissions,
 	onClose,
 	busy,
+	pool,
 }: {
 	username: string;
 	initial: string[];
@@ -309,6 +322,7 @@ function PermissionsForm({
 	onPermissions: (orgs: string[], poolAccess: PoolAccess) => Promise<void>;
 	onClose: () => void;
 	busy: boolean;
+	pool: boolean;
 }) {
 	const [access, setAccess] = useState<PoolAccess>(
 		admin ? "operate" : initialAccess,
@@ -318,11 +332,13 @@ function PermissionsForm({
 	return (
 		<>
 			<ModalBody className="flex flex-col gap-4">
-				<AccessFields
-					value={access}
-					onChange={setAccess}
-					disabled={busy || admin}
-				/>
+				{pool && (
+					<AccessFields
+						value={access}
+						onChange={setAccess}
+						disabled={busy || admin}
+					/>
+				)}
 				<p className="text-fg-secondary text-sm">
 					{username} {SCOPE_DESC}。改完对方下一次搜索、打开详情就按新的范围。
 				</p>
@@ -343,10 +359,11 @@ function PermissionsForm({
 					onClick={async () => {
 						if (busy || orgs.length === 0) return;
 						try {
-							await onPermissions(orgs, access);
+							// 不开外部人才库时原样写回账号已有的档位，日后启用时授权还在。
+							await onPermissions(orgs, pool ? access : initialAccess);
 							onClose();
 						} catch {
-							toast.error("权限与范围没有改成，请稍后重试");
+							toast.error(`${permissionsTitle(pool)}没有改成，请稍后重试`);
 						}
 					}}
 					type="primary"

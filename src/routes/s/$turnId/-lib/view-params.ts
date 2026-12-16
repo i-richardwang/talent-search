@@ -1,3 +1,4 @@
+import { ALL_MODULES, type ModuleSet } from "#/lib/modules";
 import {
 	FILTER_KEYS,
 	type SearchFilters,
@@ -9,8 +10,13 @@ export type View = SearchFilters & {
 	n?: number;
 };
 
+/** 路由 validateSearch 阶段尚无装配上下文，按全量维度解析；进入页面后再按激活模块收敛。 */
 export function validateView(s: Record<string, unknown>): View {
-	return { ...sanitizeFilters(s), n: pageSize(s.n) };
+	return { ...sanitizeFilters(s, ALL_MODULES), n: pageSize(s.n) };
+}
+
+export function activeView(view: View, modules: ModuleSet): View {
+	return { ...sanitizeFilters(view, modules), n: view.n };
 }
 
 function pageSize(v: unknown) {
@@ -34,10 +40,6 @@ export function canLoadMore(v: View, total: number) {
 
 export function morePage(v: View): Partial<View> {
 	return { n: Math.min(pageLimit(v) + RESULT_PAGE, RESULT_MAX) };
-}
-
-export function allPages(total: number): Partial<View> {
-	return { n: Math.ceil(reachOf(total) / RESULT_PAGE) * RESULT_PAGE };
 }
 
 export function onlyMore(next: View, prev: View | undefined) {

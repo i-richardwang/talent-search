@@ -9,6 +9,7 @@ import {
 } from "#/components/viewer-permissions";
 import { abilitiesOf } from "#/lib/auth";
 import { internalWordsIn } from "#/lib/internal-words";
+import { ALL_MODULES } from "#/lib/modules";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
 import { StaticRecents } from "#/routes/-lib/recents";
@@ -34,7 +35,6 @@ const seen = (node: ReactNode) => visibleText(renderToStaticMarkup(node));
 const NO_PICKS: Picks = {
 	clear: () => {},
 	picked: new Map(),
-	pickAll: () => {},
 	pointAt: () => false,
 	remove: () => {},
 	rows: [],
@@ -52,7 +52,11 @@ describe("产品文案使用常规 SaaS 语言", () => {
 					value={permissionsFor({
 						admin: false,
 						touchAssist: true,
-						abilities: abilitiesOf({ role: "user", poolAccess: "operate" }),
+						copilot: false,
+						abilities: abilitiesOf(
+							{ role: "user", poolAccess: "operate" },
+							ALL_MODULES,
+						),
 						id: "test-viewer",
 					})}
 				>
@@ -171,7 +175,6 @@ describe("产品文案使用常规 SaaS 语言", () => {
 					growing={false}
 					wait={null}
 					mode="conversation"
-					onAll={() => {}}
 					onChange={() => {}}
 					onEditQuery={() => {}}
 					onMore={() => {}}
@@ -240,7 +243,6 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				growing={false}
 				wait={null}
 				mode="conversation"
-				onAll={() => {}}
 				onChange={() => {}}
 				onEditQuery={() => {}}
 				onMore={() => {}}
@@ -276,7 +278,6 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				growing={false}
 				wait={{ list: "keep", phase: "completing", since: null }}
 				mode="conversation"
-				onAll={() => {}}
 				onChange={() => {}}
 				onEditQuery={() => {}}
 				onMore={() => {}}

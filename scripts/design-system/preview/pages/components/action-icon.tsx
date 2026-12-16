@@ -298,7 +298,7 @@ function Usage() {
 							<DropdownMenuPopup>
 								{renderDropdownMenuItems([
 									{ key: "copy", label: "复制搜索条件" },
-									{ key: "export", label: "导出名单" },
+									{ key: "share", label: "复制搜索链接" },
 									{ type: "divider" },
 									{ danger: true, key: "delete", label: "删除这次搜索" },
 								])}

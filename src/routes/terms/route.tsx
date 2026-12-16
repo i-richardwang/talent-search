@@ -10,6 +10,7 @@ import { ToggleGroup } from "#/components/ui/toggle-group";
 import { listQueryText, pageParam } from "#/lib/paging";
 import { excludedTable, termTable, termTree } from "#/server/functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
+import { titled } from "../-lib/page-title";
 import { TermTable } from "./-components/term-table";
 import { TermTreeView } from "./-components/term-tree";
 import { rejudge } from "./-lib/rejudge";
@@ -55,7 +56,7 @@ export const Route = createFileRoute("/terms")({
 			table: await (excluded ? excludedTable : termTable)({ data: query }),
 		};
 	},
-	head: () => ({ meta: [{ title: "技能词典 · 人才搜索" }] }),
+	head: titled("技能词典"),
 	component: Terms,
 });
 

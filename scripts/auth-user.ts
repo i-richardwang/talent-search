@@ -1,7 +1,9 @@
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
+import { moduleEnabled } from "#/lib/deployment.server";
 import { pool } from "../src/db";
+import { MODULE_MANIFEST } from "../src/lib/modules";
 import { listAccounts, manageAccount } from "../src/server/accounts";
 
 const USAGE = `用法：
@@ -27,6 +29,12 @@ const { values, positionals } = parseArgs({
 		org: { type: "string", multiple: true },
 	},
 });
+
+/** 未启用外部人才库时档位照常保存，提醒管理员要启用后才生效。 */
+function withPoolNotice(done: string): string {
+	if (moduleEnabled("pool")) return done;
+	return `${done}\n当前部署没有启用「${MODULE_MANIFEST.pool.label}」，外部人才库权限已保存，启用后生效`;
+}
 
 async function askPassword(): Promise<string> {
 	if (!process.stdin.isTTY)
@@ -109,7 +117,10 @@ async function run(): Promise<string> {
 				poolAccess: values["pool-access"],
 			};
 			const password = await askPassword();
-			return `已创建账号：${await manageAccount({ ...account, password })}`;
+			const done = `已创建账号：${await manageAccount({ ...account, password })}`;
+			return account.poolAccess && account.poolAccess !== "none"
+				? withPoolNotice(done)
+				: done;
 		}
 		case "reset-password": {
 			takes("username");
@@ -119,11 +130,13 @@ async function run(): Promise<string> {
 		}
 		case "set-pool-access":
 			takes("username", "pool-access");
-			return manageAccount({
-				action,
-				username: need(username),
-				poolAccess: need(values["pool-access"]),
-			});
+			return withPoolNotice(
+				await manageAccount({
+					action,
+					username: need(username),
+					poolAccess: need(values["pool-access"]),
+				}),
+			);
 		case "set-role":
 			takes("role", "username");
 			return `已修改角色：${await manageAccount({

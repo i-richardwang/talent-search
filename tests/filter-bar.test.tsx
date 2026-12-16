@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DropdownItem } from "#/components/ui/dropdown-menu";
 import { filterSelectItems } from "#/components/ui/filter-button";
+import { ALL_MODULES } from "#/lib/modules";
 import {
 	FilterBar,
 	fieldSelect,
@@ -44,7 +45,7 @@ const seen = (view: View) =>
 	visibleText(
 		renderToStaticMarkup(
 			<FilterBar
-				fields={filterFields(FACETS, view)}
+				fields={filterFields(FACETS, view, ALL_MODULES)}
 				onChange={() => {}}
 				textFilters={textFilters(view)}
 			/>,
@@ -52,7 +53,9 @@ const seen = (view: View) =>
 	);
 
 const field = (key: FilterField["key"], view: View = {}) =>
-	filterFields(FACETS, view).find((f) => f.key === key) as FilterField;
+	filterFields(FACETS, view, ALL_MODULES).find(
+		(f) => f.key === key,
+	) as FilterField;
 
 const fieldItems = (
 	f: FilterField,
@@ -121,7 +124,7 @@ describe("钮上的字", () => {
 		const collapsed = visibleText(
 			renderToStaticMarkup(
 				<FilterBar
-					fields={filterFields(dense, {})}
+					fields={filterFields(dense, {}, ALL_MODULES)}
 					onChange={() => {}}
 					textFilters={[]}
 				/>,
@@ -134,7 +137,7 @@ describe("钮上的字", () => {
 		const promoted = visibleText(
 			renderToStaticMarkup(
 				<FilterBar
-					fields={filterFields(dense, { overseas: ["是"] })}
+					fields={filterFields(dense, { overseas: ["是"] }, ALL_MODULES)}
 					onChange={() => {}}
 					textFilters={[]}
 				/>,

@@ -1,6 +1,8 @@
 import type { Engagement } from "#/lib/engagement";
 import type { ExperienceType } from "#/lib/experience";
+import type { ModuleSet } from "#/lib/modules";
 import {
+	activeDimKeys,
 	DIM_KEYS,
 	type DimKey,
 	type DimSource,
@@ -230,9 +232,10 @@ function computeFacets(
 	facts: Fact[],
 	claims: Claim[],
 	filters: SearchFilters,
+	modules: ModuleSet,
 ): Facets {
 	const out = emptyFacets();
-	for (const key of DIM_KEYS)
+	for (const key of activeDimKeys(modules))
 		fill(
 			out,
 			key,
@@ -253,9 +256,10 @@ function fill(out: Facets, key: DimKey, rows: Facet[]) {
 function populationFacets(
 	facts: PopulationFact[],
 	filters: SearchFilters,
+	modules: ModuleSet,
 ): Facets {
 	const out = emptyFacets();
-	for (const key of DIM_KEYS)
+	for (const key of activeDimKeys(modules))
 		fill(
 			out,
 			key,
@@ -306,6 +310,7 @@ export function rank(
 	claims: Claim[],
 	filters: SearchFilters,
 	now: Date,
+	modules: ModuleSet,
 	preferred: readonly ReadonlySet<string>[] = [],
 ): {
 	ranked: Ranked[];
@@ -316,8 +321,8 @@ export function rank(
 	return {
 		ranked,
 		facets: claims.some((claim) => claim.mode === "must")
-			? computeFacets(facts, claims, filters)
-			: populationFacets(population, filters),
+			? computeFacets(facts, claims, filters, modules)
+			: populationFacets(population, filters, modules),
 		total: ranked.length,
 	};
 }

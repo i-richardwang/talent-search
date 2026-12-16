@@ -8,19 +8,19 @@ import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 const wait = () => new Promise<void>((done) => setTimeout(done, 900));
 
-function ExportFields() {
+function ListFields() {
 	return (
 		<>
-			<Form.Field desc="下载的文件用这个名字。" label="文件名" name="fileName">
+			<Form.Field label="名称" name="name">
 				<Input
-					defaultValue="数据平台候选人"
-					placeholder="例如：数据平台候选人"
+					defaultValue="平台负责人储备"
+					placeholder="例如：平台负责人储备"
 				/>
 			</Form.Field>
 			<Form.Field
-				desc="每条搜索条件一列，写上匹配证据。"
-				label="附上匹配证据"
-				name="evidence"
+				desc="勾上之后，所在部门的同事也能看到并一起推进。"
+				label="组织共享"
+				name="shared"
 			>
 				<Checkbox />
 			</Form.Field>
@@ -47,13 +47,13 @@ function Playground() {
 						setBusy(true);
 						await wait();
 						setBusy(false);
-						setSubmitted(`已导出：${String(values.fileName ?? "")}`);
+						setSubmitted(`已建好：${String(values.name ?? "")}`);
 					}}
 				>
-					<ExportFields />
+					<ListFields />
 					<div className="flex justify-end">
 						<Button htmlType="submit" loading={busy} type="primary">
-							导出
+							新建清单
 						</Button>
 					</div>
 				</Form>
@@ -63,7 +63,7 @@ function Playground() {
 }
 
 function Usage() {
-	const [evidence, setEvidence] = useState(false);
+	const [shared, setShared] = useState(false);
 	return (
 		<ExampleGrid>
 			<Example
@@ -89,10 +89,10 @@ function Usage() {
 			>
 				<Form className="w-full">
 					<Form.Field
-						desc="勾上之后，导出的表里会多出每一条搜索条件。"
-						label="每条条件一列，写上匹配证据"
+						desc="勾上之后，所在部门的同事也能看到并一起推进。"
+						label="组织共享"
 					>
-						<Checkbox checked={evidence} onChange={setEvidence} />
+						<Checkbox checked={shared} onChange={setShared} />
 					</Form.Field>
 				</Form>
 			</Example>
@@ -111,7 +111,7 @@ export function FormPage() {
 					'提交用 onFormSubmit 拿到按 name 收集的字段值，提交按钮是 htmlType="submit" 的 Button。',
 					'默认窄屏标签在上、宽屏标签在左；连续填写的表单用 layout="vertical"。',
 				],
-				usage: `<Form>\n  <Form.Field desc="勾上之后，导出的表里会多出每一条搜索条件。" label="每条条件一列，写上匹配证据">\n    <Checkbox checked={evidence} onChange={setEvidence} />\n  </Form.Field>\n</Form>`,
+				usage: `<Form>\n  <Form.Field desc="勾上之后，所在部门的同事也能看到并一起推进。" label="组织共享">\n    <Checkbox checked={shared} onChange={setShared} />\n  </Form.Field>\n</Form>`,
 			}}
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用表单" },

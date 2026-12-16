@@ -3,6 +3,7 @@
 面向 HR 与业务负责人的人才搜索工具，支持从 HRIS 任职记录和外部候选人简历中检索人才，并将匹配结果追溯到具体经历证据。
 
 - 产品范围与核心概念：[docs/PROJECT.md](docs/PROJECT.md)
+- 系统架构与模块装配：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 开发约定与架构边界：[AGENTS.md](AGENTS.md)
 - 存量库升级手册：[docs/DATABASE-UPGRADE.md](docs/DATABASE-UPGRADE.md)
 
@@ -21,6 +22,7 @@ cp .env.example .env.local
 # 编辑 .env.local：配置数据库、模型端点，并用 `openssl rand -base64 32` 生成 BETTER_AUTH_SECRET
 bun install
 bun run db:push
+bun run doctor           # 按部署形态核对配置、数据库与模型端点
 bun run auth:user create --username admin --name 管理员 --role admin --org 示例科技
 bun run sync
 bun run dev
@@ -33,6 +35,16 @@ bun run dev
 ### 演示环境
 
 `bun run demo` 会按需创建 `talent_demo` 数据库、灌入 29 名合成员工与 20 名合成候选人，并在 `http://127.0.0.1:3101` 启动演示服务；`bun run demo:reset` 重置库内数据（保留磁盘上的 PDF 原件与缓存）。
+
+演示数据总按完整工作台灌入，启动时可选部署形态，同一份演示库随时切换对比：
+
+```bash
+bun run demo --edition search                 # 纯净寻才
+bun run demo --edition sourcing --modules=+mcp # 内部寻访加个人工作台 MCP
+bun run demo --edition workbench --instance 演示部门
+```
+
+`--modules` 的值以 `-` 开头时写成 `--modules=-mcp`。也可在 `.env.demo` 写 `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` 作为默认形态；命令行指定形态或模块时整体替换这两项。装配不合法时在连库和启动服务前直接报错退出。
 
 四个演示账号统一密码 `DemoPass2026!`：
 
@@ -47,6 +59,39 @@ bun run dev
 
 首次运行会生成 `.env.demo`（类 Unix 权限 `0600`），自动复用 `.env.local` 的数据库主机与模型配置并生成独立 `BETTER_AUTH_SECRET`。手动配置 `.env.demo` 时需满足：库名含 `_` 或 `-` 分隔的 `demo`/`sample`/`test`，连接串不含查询参数，文件为单行 `KEY=VALUE` 且无重复或未知键。简历原件默认存放在 `.talent-files-demo/`（可通过 `TALENT_FILES_DIR` 指定库外目录）。PDF 渲染优先调用本机 Chrome/Edge/Chromium（可用 `CHROME_PATH` 指定），未找到时降级为简易 PDF。
 
+## 部署形态
+
+同一份代码与数据库结构按部门需要装配可选模块，启动时校验、运行中不变：
+
+| `TALENT_EDITION` | 名称 | 启用的可选模块 | 适用场景 |
+| --- | --- | --- | --- |
+| `search` | 纯净寻才 | 无 | 只做内部人才搜索与档案查看 |
+| `sourcing` | 内部寻访 | `sourcing` | 内部调配、梯队盘点等寻访清单协作 |
+| `workbench`（默认） | 寻访工作台 | `sourcing`、`pool`、`copilot`、`mcp` | 内外一体的寻访与人才经营 |
+
+- **可选模块**：`sourcing` 寻访清单；`pool` 外部人才库与跟进（简历上传解析、招聘批次导入、联系纪要、跟进人与历史面评）；`copilot` 站内整理助手（须与 `sourcing` 或 `pool` 同开）；`mcp` 个人访问令牌与工作台 MCP。
+- **增减模块**：`TALENT_MODULES` 在形态上增减，如 `TALENT_EDITION=workbench` 加 `TALENT_MODULES=-mcp`，或 `TALENT_EDITION=search` 加 `TALENT_MODULES=+mcp`（令牌只能签「仅查看」）；不设 `TALENT_EDITION` 时也可直接列出模块（如 `sourcing,copilot`），`none` 表示只保留搜索。
+- **实例名**：`TALENT_INSTANCE_NAME`（最多 30 个字）显示在页面标题与登录页，用于区分多个部门的部署。
+- **关闭即不出现**：关闭的模块在页面、导航、AI 提示词、MCP 工具与后台任务中都不出现，管理员也用不了；在职员工入职前的工作经历属于搜索内核，纯净寻才照样能按它检索。数据库始终是同一套结构，开启或关闭模块不需要迁移数据。
+
+`bun run doctor` 按当前形态核对：装配是否合法、数据库版本与表结构、模块视图门控、`talent_reader` / `talent_query` 角色是否就绪，以及当前形态用得到的模型端点与原件目录。未启用模块的配置只说明无需配置、配了也不生效，不当作问题；有错误时以非零码退出。
+
+### 按形态最小配置速查
+
+以只做内部人才搜索的部门独立部署为例（**纯净寻才 `search`**），只需配置基础项与搜索/解析模型，无需 `RESUME_*`、`TOUCH_*`、`COPILOT_*` 与 `TALENT_FILES_DIR`：
+
+```dotenv
+TALENT_EDITION=search
+TALENT_INSTANCE_NAME=示例部门
+DATABASE_URL=postgresql://talent:talent@127.0.0.1:5432/talent
+BETTER_AUTH_SECRET=<至少 32 字符随机密钥>
+BETTER_AUTH_URL=http://localhost:3100
+LLM_BASE_URL=https://llm.example/v1
+LLM_MODEL=<查询理解模型>
+```
+
+需要内部短名单协作时将 `TALENT_EDITION` 改为 `sourcing` 即可；需要完整外部人才库、跟进、站内整理助手与 MCP 时改为 `workbench`（或省略，默认即 `workbench`），再按需补配 `RESUME_*`、`TALENT_FILES_DIR`、`COPILOT_*`。上述 `bun` 命令在 macOS、Linux 与 Windows PowerShell 下用法一致；生产部署在同步后执行 `bun run build && bun run preview`。
+
 ## 账号与权限管理
 
 所有页面均需登录，不开放注册且无默认账号。账号按**组织范围**（多条以 `>` 分级的部门路径，上级包含下级）与**外部人才库权限**（`none` / `read` / `operate`，界面显示为关闭 / 只读 / 可维护）授权：
@@ -55,6 +100,7 @@ bun run dev
 - 每份外部资料（PDF 简历或批量导入档案）在上传、确认入库或批量导入时选择可见范围：「全公司可见」对所有开通外部人才库的账号开放；「仅指定组织可见」只对数据范围覆盖该组织的账号开放，组织只能从上传者本人的数据范围里选。
 - 管理员在自身数据范围内具备维护权限，可删除任何人上传的外部资料，并可访问「任务」「审计」「账号」管理页及「标签」页的词表复查与退回；搜索记录严格归属发起人私有，管理员也不可查看他人搜索链。
 - 管理员可在账号页管理除自己外的账号（新密码由服务端生成且仅展示一次），用户可在左上角菜单修改本人密码；账号仅停用不删除。
+- 未启用的模块对所有账号都不开放，管理员也不例外。未启用外部人才库时账号页不显示该权限，新建普通账号默认 `external_pool_access = 'none'`（后续启用 `pool` 后由管理员按需授权），账号上原先已有的档位原样保留并在重新启用后生效；此时用 `auth:user` 设置该权限会提示保存后待启用才生效。
 
 首位管理员及服务端命令行管理通过 `auth:user` 完成（密码不回显，不写入 Web 审计；含 `>` 的组织路径需加引号）：
 
@@ -124,9 +170,9 @@ bun run sync --knowledge-only # 仅同步公司知识与岗位序列目录
 | 能力 | 发送给模型的数据 | 未配置时的行为 |
 | --- | --- | --- |
 | 查询理解 / 判定 / 评分 | 用户输入、当前条件、目录聚合与词表写法、待判定/待评分经历原文（**不含姓名与工号**） | 仅开放关键词搜索 |
-| PDF 简历解析 | 按需读取的整页文字、页面 PNG 图像、姓名与联系方式（**必须指向独立离线视觉端点**） | 可手工录入核对或配置后重试 |
-| 联系纪要整理 | 用户粘贴的沟通原文（默认复用查询理解端点，可单独配置 `TOUCH_*`） | 使用手动表单 |
-| 站内整理助手 | 用户的话、当前页面的清单名与已选人员、按本人数据范围读到的人员资料与清单（可单独配置 `COPILOT_*`） | 隐藏入口 |
+| PDF 简历解析（`pool`） | 按需读取的整页文字、页面 PNG 图像、姓名与联系方式（**必须指向独立离线视觉端点**） | 可手工录入核对或配置后重试 |
+| 联系纪要整理（`pool`） | 用户粘贴的沟通原文（默认复用查询理解端点，可单独配置 `TOUCH_*`） | 使用手动表单 |
+| 站内整理助手（`copilot`） | 用户的话、当前页面的清单名与已选人员、按本人数据范围读到的人员资料与清单（可单独配置 `COPILOT_*`） | 隐藏入口 |
 | 经历抽取与序列对齐 | 外部经历的岗位、公司与剥离联系方式后的描述 | 内置模式缺配时回退原文检索；外部模式经接口交付 |
 | 词表整理 | 待判词、近邻参考词与人数 | `REVIEW_JUDGE=off` 时跳过 |
 | 嵌入（Embedding） | 进词表的短说法 | 词表整理不收集待判词 |
@@ -157,10 +203,10 @@ codex mcp add talent-review --url http://localhost:3100/api/mcp/review --bearer-
 
 ### 个人工作台 MCP（`/api/mcp/workspace`）
 
-每个账号可在账号菜单「访问令牌」里签发个人访问令牌（「仅查看」或「查看与维护」，有效期 30 / 90 / 365 天或长期有效），把自己的 AI 助手连到 `/api/mcp/workspace`，请求带 `Authorization: Bearer <令牌>`。令牌明文只在签发时显示一次，库里只存 SHA-256 摘要；每个账号最多同时保留 10 个有效令牌。
+启用 `mcp` 模块后，每个账号可在账号菜单「访问令牌」里签发个人访问令牌（「仅查看」或「查看与维护」，有效期 30 / 90 / 365 天或长期有效），把自己的 AI 助手连到 `/api/mcp/workspace`，请求带 `Authorization: Bearer <令牌>`。令牌明文只在签发时显示一次，库里只存 SHA-256 摘要；每个账号最多同时保留 10 个有效令牌。
 
 - **权限**：有效能力 = 账号能力 ∩ 令牌范围，外部令牌永不获得账号管理、任务、审计与词表复查能力；读取一律按本人数据范围经行级安全执行，与网页上看到的一致。停用账号即撤销其全部令牌，恢复账号不会让旧令牌复活。
-- **读工具**：`find_people`、`get_person_profile`、`search_talent`（关键词检索，不建搜索记录、不调模型）、`list_sourcing_lists`、`get_sourcing_list`，有外部人才库查看权限时另有 `list_candidates`，有外部人才库维护权限时另有 `list_follow_ups`、`list_assignees`。
+- **读工具**：`find_people`、`get_person_profile`、`search_talent`（关键词检索，不建搜索记录、不调模型），启用寻访清单时另有 `list_sourcing_lists`、`get_sourcing_list`，有外部人才库查看权限时另有 `list_candidates`，有外部人才库维护权限时另有 `list_follow_ups`、`list_assignees`。当前账号没有清单写入或外部人才库维护权限时，只能签「仅查看」令牌。
 - **写工具**（仅「查看与维护」令牌）：`preview_operations` 只读预检，逐项给出 `ready` / `needs_confirm` / `blocked`、前后对比与提醒；`commit_operations` 逐项委托既有业务服务执行并逐项回执。可表达的操作只有登记或修改本人联系、新建或修改清单信息、清单加人 / 改阶段备注 / 移出、归档或恢复清单、调整跟进人；删除外部资料、删除整份清单、删除联系记录与账号管理不在操作契约内。
 - **审计**：读人详情、搜索、返回非空人员名单与预检前先写访问审计（写不成则请求失败）；成功写入的一批合记一条「维护人才数据」审计，注明经由的令牌前缀；签发与撤销令牌记入账号类审计。
 - **防线**：与其他 MCP 一样校验 `Host` 与 `Origin`，单次请求体上限 128 KiB；令牌无效、过期或已撤销返回 `401` 与 `WWW-Authenticate: Bearer realm="talent-search-workspace"`。
@@ -172,7 +218,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 
 ### 站内整理助手
 
-已登录用户可从导航栏「整理助手」、`⌘K` 里的「打开整理助手」或 `⌘J` / `Ctrl+J` 打开右侧抽屉，用一句话交代要做的事（登记联系、把人加进清单、改阶段、调整跟进人等）。助手与个人工作台 MCP 共用同一套只读查询能力，另只有一个预检用的 `propose_operations`：它把整理好的操作逐项预检后交给页面，**拿不到 `commit_operations`**，不会自行改任何数据。
+启用 `copilot` 模块后，已登录用户可从导航栏「整理助手」、`⌘K` 里的「打开整理助手」或 `⌘J` / `Ctrl+J` 打开右侧抽屉，用一句话交代要做的事（登记联系、把人加进清单、改阶段、调整跟进人等）。助手与个人工作台 MCP 共用同一套只读查询能力，另只有一个预检用的 `propose_operations`：它把整理好的操作逐项预检后交给页面，**拿不到 `commit_operations`**，不会自行改任何数据。
 
 - **确认清单**：可执行项默认勾选；在他人跟进保护期内的项不勾选，勾上「确认已沟通并接管」后重新预检；不能执行的项置灰并写明原因；登记联系、修改联系与清单成员可就地修改后重新预检；同名分不清的人列出候选人，选中后补成一项操作。点「确认执行」才经 `commitWorkspaceOps` 逐项提交并显示回执，审计与外部令牌写入同一口径。
 - **上下文**：抽屉读取当前页面发布的清单、已选的人与正在查看的人，以标签显示在输入框上方；对话只存在浏览器里，「新对话」即清空，不建表、不落库。
@@ -195,13 +241,14 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | --- | --- | --- |
 | `DATABASE_URL` | 是 | PostgreSQL 17 连接串 |
 | `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` | 是 | 会话密钥（≥32 字符）与固定访问 Origin |
+| `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` | 否 | 部署形态（默认 `workbench`）、模块增减与实例名，见「部署形态」 |
 | `LLM_BASE_URL` / `LLM_MODEL` | 否 | 查询理解、经历判定与评分端点（需支持工具调用，建议关闭 thinking） |
 | `EXTRACT_BASE_URL` / `EXTRACT_MODEL` | 否 | 经历抽取端点（需支持 `tool_choice=required`）；对齐与整理默认复用 |
 | `ALIGN_BASE_URL` / `ALIGN_MODEL` / `REVIEW_MODEL` | 否 | 序列对齐与词表整理独立端点/模型覆盖 |
 | `EMBED_BASE_URL` / `EMBED_MODEL` / `EMBED_SPACE_ID` | 否 | 词表近邻参考词嵌入配置（更换模型或归一化须换 `EMBED_SPACE_ID`） |
-| `RESUME_BASE_URL` / `RESUME_MODEL` / `TALENT_FILES_DIR` | 否 | 离线视觉 PDF 解析端点与原件存储目录 |
-| `TOUCH_BASE_URL` / `TOUCH_MODEL` | 否 | 联系纪要草稿独立模型（默认复用 `LLM_*`） |
-| `COPILOT_BASE_URL` / `COPILOT_MODEL` | 否 | 站内整理助手端点（依次回退 `TOUCH_*`、`LLM_*`；单次请求超时 `COPILOT_TIMEOUT_MS`，默认 60 秒） |
+| `RESUME_BASE_URL` / `RESUME_MODEL` / `TALENT_FILES_DIR` | 否 | 离线视觉 PDF 解析端点与原件存储目录（仅 `pool`） |
+| `TOUCH_BASE_URL` / `TOUCH_MODEL` | 否 | 联系纪要草稿独立模型（仅 `pool`，默认复用 `LLM_*`） |
+| `COPILOT_BASE_URL` / `COPILOT_MODEL` | 否 | 站内整理助手端点（仅 `copilot`；依次回退 `TOUCH_*`、`LLM_*`；单次请求超时 `COPILOT_TIMEOUT_MS`，默认 60 秒） |
 | `DERIVE_MODE` / `DERIVE_TOKEN` / `REVIEW_JUDGE` / `REVIEW_TOKEN` | 否 | 外部解析/整理开关与独立鉴权令牌 |
 | `TALENT_SOURCE` / `TALENT_CSV_DIR` | 否 | 数据源适配器（默认 `csv-dir` + 仓库合成样例） |
 
@@ -211,7 +258,8 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 
 ```bash
 bun run dev              # 启动开发服务器（localhost:3100）
-bun run demo             # 启动演示环境（127.0.0.1:3101）
+bun run doctor           # 按部署形态核对配置、数据库与模型端点
+bun run demo             # 启动演示环境（127.0.0.1:3101，可加 --edition search|sourcing|workbench）
 bun run db:push          # 同步 Schema 至数据库
 bun run sync             # 同步 HRIS 数据源
 bun run derive           # 手动执行一轮经历解析
@@ -243,7 +291,7 @@ src/search/            查询契约、数据目录、SQL 执行外壳、正则�
 src/server/            RPC、搜索链状态机、后台任务、审计与模型端点
 src/routes/            TanStack Start 路由与路由私有组件/逻辑（`-` 前缀）
 src/components/        跨页产品组件与通用 UI 组件（`ui/`）
-src/lib/               跨层纯函数
+src/lib/               跨层纯函数、模块清单与运行态部署装配
 scripts/               CLI 入口、演示环境、验收工具与设计系统（`design-system/`）
 evals/                 合成验收样例
 tests/                 单元测试、组件渲染测试与 Postgres 集成测试

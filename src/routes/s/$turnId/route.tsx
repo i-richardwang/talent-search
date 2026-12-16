@@ -7,8 +7,10 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { useDeployment } from "#/components/deployment-context";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { toast } from "#/components/ui/toast";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import {
 	usePublishSelection,
 	usePublishWorkspaceContext,
@@ -35,9 +37,9 @@ import { useCloseDetail, useEditQuery } from "./-lib/edit-query";
 import { useKeyboardFlow } from "./-lib/keyboard-flow";
 import { useIsWide } from "./-lib/media";
 import { listWait, useNavPhase } from "./-lib/nav-phase";
-import { usePicks } from "./-lib/picks";
+import { usePicking, usePicks } from "./-lib/picks";
 import {
-	allPages,
+	activeView,
 	canLoadMore,
 	morePage,
 	pageLimit,
@@ -84,7 +86,8 @@ function Workbench() {
 	const latest = thread[thread.length - 1] as (typeof thread)[number];
 	const earlier = latest.id !== turnId;
 	const { spec: settledSpec } = turn;
-	const view = Route.useSearch();
+	const { modules } = useDeployment();
+	const view = activeView(Route.useSearch(), modules);
 	const navigate = useNavigate();
 	const { personId } = useParams({ strict: false });
 	const { commit, error: commitError } = useCommit();
@@ -174,16 +177,13 @@ function Workbench() {
 			if (picked) answer(picked);
 		});
 
+	const { abilities } = useViewerPermissions();
+	const picking = usePicking();
 	const picks = usePicks(turnId, outcome);
 	usePublishWorkspaceContext({ page: "search" });
 	usePublishSelection([...picks.picked.values()]);
 
 	const canMore = canLoadMore(view, total);
-
-	const pickAll = () => {
-		picks.pickAll(canMore);
-		if (canMore) updateView(allPages(total));
-	};
 
 	const conversation =
 		mode === "conversation" ? (
@@ -208,11 +208,11 @@ function Workbench() {
 
 	useKeyboardFlow({
 		onChoose: choose ?? undefined,
-		onClearPicks: picks.clear,
+		onClearPicks: picking.enabled ? picks.clear : undefined,
 		onCloseDetail: closeDetail,
 		onEditQuery: editQuery,
 		onHelp: () => setHelp(true),
-		onPick: picks.toggle,
+		onPick: picking.enabled ? picks.toggle : undefined,
 		picked: picks.picked.size,
 		results,
 		personId,
@@ -228,7 +228,9 @@ function Workbench() {
 						onHelp={() => setHelp(true)}
 						right={
 							<>
-								<SearchLists lists={lists} root={thread[0]?.id} />
+								{abilities["list:read"] && (
+									<SearchLists lists={lists} root={thread[0]?.id} />
+								)}
 								{!wide && conversation && (
 									<ConversationDrawer
 										onOpenChange={setThreadOpen}
@@ -254,7 +256,6 @@ function Workbench() {
 						failure={results.length === 0 ? failed : null}
 						growing={nav.growing}
 						mode={mode}
-						onAll={pickAll}
 						onChange={updateView}
 						onContinue={continueSearch}
 						onEditQuery={editable ? editQuery : undefined}
@@ -316,6 +317,7 @@ function Workbench() {
 				mode={mode}
 				onClose={() => setHelp(false)}
 				open={help}
+				picking={picking.enabled}
 			/>
 		</>
 	);

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { followFilter, intentFilter } from "#/lib/candidates";
-import { EXPORT_MAX } from "#/lib/export";
 import { orgPathOf } from "#/lib/org";
+import { PEOPLE_BATCH_MAX } from "#/lib/paging";
 
 export const LIST_STATUSES = ["active", "archived"] as const;
 export type ListStatus = (typeof LIST_STATUSES)[number];
@@ -32,7 +32,7 @@ export const listOrgPathSchema = z.string().trim().max(500).nullable();
 export const memberStageSchema = z.enum(MEMBER_STAGES);
 export const memberNoteSchema = z.string().trim().max(MEMBER_NOTE_MAX);
 
-const people = z.array(personIdSchema).max(EXPORT_MAX);
+const people = z.array(personIdSchema).max(PEOPLE_BATCH_MAX);
 const root = personIdSchema.nullable();
 
 export const memberEntry = z.object({
@@ -80,7 +80,7 @@ export const listMutation = z.discriminatedUnion("action", [
 		visibility: listVisibilitySchema.optional(),
 		orgPath: listOrgPathSchema.optional(),
 		people: people.default([]),
-		members: z.array(memberEntry).max(EXPORT_MAX).optional(),
+		members: z.array(memberEntry).max(PEOPLE_BATCH_MAX).optional(),
 	}),
 	z.object({
 		action: z.literal("edit"),

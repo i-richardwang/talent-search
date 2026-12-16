@@ -89,7 +89,7 @@ export function GalleryPage() {
 				<Card name="Button · ActionIcon" title="按钮">
 					<div className="flex flex-wrap items-center gap-2">
 						<Button type="primary">新建搜索</Button>
-						<Button>导出名单</Button>
+						<Button>加入清单</Button>
 						<Button type="fill">保存为模板</Button>
 						<Button type="text">清空</Button>
 						<Button disabled>不可用</Button>
@@ -164,14 +164,14 @@ export function GalleryPage() {
 						</Popover>
 						<DropdownMenuRoot>
 							<DropdownMenuTrigger>
-								<Button type="fill">导出</Button>
+								<Button type="fill">更多</Button>
 							</DropdownMenuTrigger>
 							<DropdownMenuPortal>
 								<DropdownMenuPositioner>
 									<DropdownMenuPopup>
 										{renderDropdownMenuItems([
-											{ key: "xlsx", label: "导出为 Excel" },
-											{ key: "xlsx", label: "导出为 Excel" },
+											{ key: "copy", label: "复制搜索条件" },
+											{ danger: true, key: "delete", label: "删除这次搜索" },
 										])}
 									</DropdownMenuPopup>
 								</DropdownMenuPositioner>

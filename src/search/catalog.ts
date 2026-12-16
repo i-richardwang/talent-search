@@ -12,6 +12,12 @@ import type {
 	catalogTouch,
 } from "#/db/schema";
 import { EXPERIENCE_TYPE_NAMES } from "#/lib/experience";
+import {
+	cacheByModules,
+	type ModuleId,
+	type ModuleSet,
+	moduleActive,
+} from "#/lib/modules";
 import { STATUS_FIELD } from "#/lib/person-status";
 import { type DimKey, KIND_NAMES } from "./dimensions";
 
@@ -20,13 +26,17 @@ type ColumnsOf<V> =
 		? keyof F & string
 		: never;
 
-/** says 与 dimension 仅用于 server/explain.ts，不进入提示词。 */
+/**
+ * says 与 dimension 仅用于 server/explain.ts，不进入提示词。
+ * module 标注只在对应模块启用时才进入提示词与 SQL 白名单的部分。
+ */
 type CatalogColumn<C extends string = string> = {
 	type: "text" | "int" | "date" | "text[]";
 	label: string;
 	meaning: string;
 	says?: Record<string, string>;
 	dimension?: DimKey;
+	module?: ModuleId;
 } & ({ values?: "enum" } | { values: "ordinal"; rank: C });
 
 export type CatalogRelation<C extends string = string> = {
@@ -35,6 +45,7 @@ export type CatalogRelation<C extends string = string> = {
 	rows: string;
 	columns: Record<C, CatalogColumn<C>>;
 	notes: string[];
+	module?: ModuleId;
 };
 
 const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
@@ -46,6 +57,7 @@ const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 			type: "text",
 			label: STATUS_FIELD.intent,
 			dimension: "touchIntent",
+			module: "pool",
 			values: "enum",
 			meaning:
 				"非在职人才最近明确的意向；未触达表示没有记录，已联系未明确表示有记录但没有意向。在职员工为空。",
@@ -53,18 +65,21 @@ const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 		last_touched_at: {
 			type: "date",
 			label: STATUS_FIELD.lastTouched,
+			module: "pool",
 			meaning:
 				"最近联系日期，未填日期按 UTC 登记日计算。空值表示从未联系或为在职员工。查从未联系的候选人用 touch_intent = '未触达'。",
 		},
 		next_follow_up_at: {
 			type: "date",
 			label: STATUS_FIELD.nextFollowUp,
+			module: "pool",
 			meaning: "最近一次联系约定的回访日。未约定或在职员工为空。",
 		},
 		talent_type: {
 			type: "text",
 			label: STATUS_FIELD.talentType,
 			dimension: "talentType",
+			module: "pool",
 			values: "enum",
 			meaning:
 				"有权查看的在职员工或外部候选人；只有外部资料的人没有内部职级、部门、入职日、绩效",
@@ -355,6 +370,7 @@ const education: CatalogRelation<ColumnsOf<typeof catalogEducation>> = {
 const touch: CatalogRelation<ColumnsOf<typeof catalogTouch>> = {
 	name: "touch",
 	label: "联系记录",
+	module: "pool",
 	rows: "可见外部候选人的一次联系",
 	columns: {
 		person_id: { type: "text", label: "人员编号", meaning: "与候选人关联" },
@@ -388,6 +404,7 @@ const touch: CatalogRelation<ColumnsOf<typeof catalogTouch>> = {
 const interview: CatalogRelation<ColumnsOf<typeof catalogInterview>> = {
 	name: "interview",
 	label: "历史面试",
+	module: "pool",
 	rows: "一个可见的人的一次历史招聘/面试流程（多次投递各自一行）",
 	columns: {
 		id: {
@@ -486,6 +503,7 @@ const interviewRound: CatalogRelation<ColumnsOf<typeof catalogInterviewRound>> =
 	{
 		name: "interview_round",
 		label: "面试轮次",
+		module: "pool",
 		rows: "一次历史面试流程中的单轮面试评价（不含面试官身份）",
 		columns: {
 			process_id: {
@@ -711,7 +729,29 @@ export function rankOf(relation: string, column: string): string | null {
 	return declared?.values === "ordinal" ? declared.rank : null;
 }
 
-export function catalogText(): string {
+function narrowed(r: CatalogRelation, modules: ModuleSet): CatalogRelation {
+	const columns = Object.entries(r.columns).filter(([, c]) =>
+		moduleActive(c.module, modules),
+	);
+	return columns.length === Object.keys(r.columns).length
+		? r
+		: { ...r, columns: Object.fromEntries(columns) };
+}
+
+/** 当前部署能查的关系与列；CATALOG 仍是全集，供条件说明解读历史条件。 */
+export const activeCatalog: (modules: ModuleSet) => readonly CatalogRelation[] =
+	cacheByModules((modules) =>
+		CATALOG.filter((r) => moduleActive(r.module, modules)).map((r) =>
+			narrowed(r, modules),
+		),
+	);
+
+const ALIAS: Readonly<Record<string, string>> = {
+	person: "；人的条件里别名是 p",
+	experience: "；经历条件里别名是 e",
+};
+
+export function catalogText(modules: ModuleSet): string {
 	const relation = (r: CatalogRelation, alias: string) =>
 		[
 			`${r.name}（${r.label}，一行是${r.rows}${alias}）`,
@@ -721,16 +761,12 @@ export function catalogText(): string {
 			),
 			...r.notes.map((n) => `  · ${n}`),
 		].join("\n");
-	return [
-		relation(person, "；人的条件里别名是 p"),
-		relation(experience, "；经历条件里别名是 e"),
-		relation(HIT, "；只在写了 seek 的经历条件里，别名是 h"),
-		relation(education, ""),
-		relation(rating, ""),
-		relation(status, ""),
-		relation(scale, ""),
-		relation(touch, ""),
-		relation(interview, ""),
-		relation(interviewRound, ""),
-	].join("\n\n");
+	return activeCatalog(modules)
+		.flatMap((r) => [
+			relation(r, ALIAS[r.name] ?? ""),
+			...(r.name === experience.name
+				? [relation(HIT, "；只在写了 seek 的经历条件里，别名是 h")]
+				: []),
+		])
+		.join("\n\n");
 }

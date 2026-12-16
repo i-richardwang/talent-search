@@ -13,6 +13,7 @@ import {
 	UserRoundIcon,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
+import { useDeployment } from "#/components/deployment-context";
 import {
 	type CommandGroup,
 	type CommandItem,
@@ -20,6 +21,7 @@ import {
 } from "#/components/ui/command-menu";
 import { matchesHotkey } from "#/components/ui/hotkey";
 import { toast } from "#/components/ui/toast";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { roleLine } from "#/lib/person-status";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
@@ -38,6 +40,8 @@ export function GlobalCommandMenu({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const { user, understanding } = useLoaderData({ from: "__root__" });
+	const { copilot } = useViewerPermissions();
+	const { modules } = useDeployment();
 	const navigate = useNavigate();
 	const { commit } = useCommit();
 	const workspace = useWorkspaceContext();
@@ -122,7 +126,7 @@ export function GlobalCommandMenu({
 	if (data?.people.length) {
 		groups.push({
 			id: "people",
-			title: "候选人与员工",
+			title: modules.pool ? "候选人与员工" : "员工",
 			items: data.people.map((person) => ({
 				id: `person:${person.personId}`,
 				title: person.name,
@@ -179,7 +183,7 @@ export function GlobalCommandMenu({
 			icon: SquarePenIcon,
 			onSelect: () => void navigate({ to: "/" }),
 		},
-		...(user.copilot && workspace
+		...(copilot && workspace
 			? [
 					{
 						id: "action:copilot",
@@ -204,13 +208,17 @@ export function GlobalCommandMenu({
 					},
 				]
 			: []),
-		{
-			id: "nav:lists",
-			title: "寻访清单",
-			keywords: "lists sourcing 清单",
-			icon: ListIcon,
-			onSelect: () => void navigate({ to: "/lists" }),
-		},
+		...(user.abilities["list:read"]
+			? [
+					{
+						id: "nav:lists",
+						title: "寻访清单",
+						keywords: "lists sourcing 清单",
+						icon: ListIcon,
+						onSelect: () => void navigate({ to: "/lists" }),
+					},
+				]
+			: []),
 		...(user.abilities["pool:read"]
 			? [
 					{
@@ -312,7 +320,7 @@ export function GlobalCommandMenu({
 			}}
 			onRetry={() => setAttempt((n) => n + 1)}
 			open={open}
-			placeholder="搜索姓名、公司、部门、寻访清单，或直接描述找人需求…"
+			placeholder={`搜索姓名、公司、部门${modules.sourcing ? "、寻访清单" : ""}，或直接描述找人需求…`}
 			query={query}
 		/>
 	);

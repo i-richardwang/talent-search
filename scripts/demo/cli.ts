@@ -1,10 +1,76 @@
 import { spawn } from "node:child_process";
+import { parseArgs } from "node:util";
 import { Client } from "pg";
+import { editionLabel, resolveDeployment } from "#/lib/modules";
 import { demoProcessEnv, demoTarget, loadDemoProfile } from "./env";
 import { accounts, DEMO_PASSWORD } from "./scenarios";
 
 type Command = "dev" | "reset";
 const SIGNALS = ["SIGINT", "SIGTERM"] as const;
+
+const USAGE = `用法：bun run demo [dev] [--edition search|sourcing|workbench] [--modules +mcp,-copilot] [--instance 实例名]
+      bun run demo reset
+--modules 以 - 开头时写成 --modules=-mcp。演示数据总按完整工作台灌入，再按所选形态启动服务。`;
+
+const DEPLOYMENT_FLAGS = {
+	edition: "TALENT_EDITION",
+	modules: "TALENT_MODULES",
+	instance: "TALENT_INSTANCE_NAME",
+} as const;
+type DeploymentKey = (typeof DEPLOYMENT_FLAGS)[keyof typeof DEPLOYMENT_FLAGS];
+export type DeploymentFlags = Partial<Record<DeploymentKey, string>>;
+
+export function parseDemoArgs(args: string[]): {
+	command: Command;
+	flags: DeploymentFlags;
+} {
+	const { positionals, values } = parseDeploymentArgs(args);
+	const command = positionals[0] ?? "dev";
+	if (positionals.length > 1 || (command !== "dev" && command !== "reset"))
+		throw new Error(USAGE);
+	const flags: DeploymentFlags = {};
+	for (const [flag, key] of Object.entries(DEPLOYMENT_FLAGS)) {
+		const value = values[flag as keyof typeof DEPLOYMENT_FLAGS];
+		if (value !== undefined) flags[key] = value;
+	}
+	if (command === "reset" && Object.keys(flags).length > 0)
+		throw new Error(USAGE);
+	return { command, flags };
+}
+
+function parseDeploymentArgs(args: string[]) {
+	try {
+		return parseArgs({
+			args,
+			allowPositionals: true,
+			strict: true,
+			options: {
+				edition: { type: "string" },
+				modules: { type: "string" },
+				instance: { type: "string" },
+			},
+		});
+	} catch {
+		throw new Error(USAGE);
+	}
+}
+
+/** 指定形态或模块时整体替换 .env.demo 里的这两项，免得配置里的增减写法悄悄改掉所选形态。 */
+export function withDeploymentFlags(
+	profile: Record<string, string>,
+	flags: DeploymentFlags,
+): Record<string, string> {
+	const replaced =
+		flags.TALENT_EDITION !== undefined || flags.TALENT_MODULES !== undefined
+			? new Set(["TALENT_EDITION", "TALENT_MODULES"])
+			: new Set<string>();
+	return {
+		...Object.fromEntries(
+			Object.entries(profile).filter(([key]) => !replaced.has(key)),
+		),
+		...flags,
+	};
+}
 
 export async function runBun(args: string[], env: NodeJS.ProcessEnv) {
 	const child = spawn(process.execPath, ["--no-env-file", ...args], {
@@ -130,7 +196,10 @@ export async function serveDemo(origin: URL) {
 		});
 		try {
 			await server.listen();
-			console.log(`演示地址 ${origin.origin}`);
+			const config = resolveDeployment(process.env);
+			console.log(
+				`演示地址 ${origin.origin}（${editionLabel(config.edition)}${config.instanceName ? ` · ${config.instanceName}` : ""}）`,
+			);
 			console.log(`四个演示账号的密码均为 ${DEMO_PASSWORD}`);
 			for (const [username, { name }] of Object.entries(accounts))
 				console.log(`  ${username}  ${name}`);
@@ -168,13 +237,10 @@ export async function runDemo(command: Command) {
 
 if (import.meta.main) {
 	try {
-		const args = process.argv.slice(2);
-		const command = args[0] ?? "dev";
-		if (args.length > 1 || (command !== "dev" && command !== "reset"))
-			throw new Error(
-				"用法：bun --no-env-file scripts/demo/cli.ts [dev|reset]",
-			);
-		const profile = await loadDemoProfile();
+		const { command, flags } = parseDemoArgs(process.argv.slice(2));
+		const profile = withDeploymentFlags(await loadDemoProfile(), flags);
+		// 准备数据库和启动 Vite 之前先校验装配，配错时立刻退出。
+		resolveDeployment(profile);
 		// Vite 关闭后，应用的后台轮询和数据库连接随演示进程一起退出。
 		const worker = `await (await import(${JSON.stringify(import.meta.url)})).runDemo(${JSON.stringify(command)}); process.exit();`;
 		await runBun(["--eval", worker], demoProcessEnv(profile, process.env));

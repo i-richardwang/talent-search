@@ -27,6 +27,7 @@ import { TermTable } from "#/routes/terms/-components/term-table";
 import { Routed } from "../../routed";
 import {
 	ACCOUNT_ROWS,
+	ASSEMBLY,
 	AUDIT_ROWS,
 	EXCLUDED_ROWS,
 	ORG_TREE,
@@ -98,6 +99,7 @@ function Tasks() {
 	return (
 		<AdminPage title="任务">
 			<TaskBoard
+				assembly={ASSEMBLY}
 				busy={running}
 				judge="model"
 				lanes={TASK_LANES}

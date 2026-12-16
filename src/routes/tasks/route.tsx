@@ -10,6 +10,7 @@ import { TASK_KINDS } from "#/lib/task";
 import { tasksStatus } from "#/server/functions";
 import type { TaskPages } from "#/server/tasks";
 import { AdminPage } from "../-components/admin-page";
+import { titled } from "../-lib/page-title";
 import { TaskBoard } from "./-components/task-board";
 
 export const Route = createFileRoute("/tasks")({
@@ -26,7 +27,7 @@ export const Route = createFileRoute("/tasks")({
 	},
 	loaderDeps: ({ search }) => search,
 	loader: ({ deps }) => tasksStatus({ data: deps }),
-	head: () => ({ meta: [{ title: "任务 · 人才搜索" }] }),
+	head: titled("任务"),
 	component: Tasks,
 });
 
@@ -34,7 +35,7 @@ const POLL_BUSY_MS = 2000;
 const POLL_IDLE_MS = 10_000;
 
 function Tasks() {
-	const { judge, lanes, running } = Route.useLoaderData();
+	const { assembly, judge, lanes, running } = Route.useLoaderData();
 	const router = useRouter();
 	const refresh = useCallback(
 		() => router.invalidate({ filter: (match) => match.routeId === Route.id }),
@@ -51,7 +52,13 @@ function Tasks() {
 
 	return (
 		<AdminPage title="任务">
-			<TaskBoard busy={running} judge={judge} lanes={lanes} onDone={refresh} />
+			<TaskBoard
+				assembly={assembly}
+				busy={running}
+				judge={judge}
+				lanes={lanes}
+				onDone={refresh}
+			/>
 			<Outlet />
 		</AdminPage>
 	);

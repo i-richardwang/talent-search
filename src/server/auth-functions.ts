@@ -1,6 +1,8 @@
 import { createMiddleware, createServerFn } from "@tanstack/react-start";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { type Ability, poolAccessOf } from "#/lib/auth";
+import { deployment } from "#/lib/deployment.server";
+import type { DeploymentConfig } from "#/lib/modules";
 import { tableQuery } from "#/lib/paging";
 import { requireViewer, viewer } from "./access";
 import {
@@ -16,6 +18,11 @@ import {
 } from "./accounts";
 import { copilotConfigured, touchAssistConfigured } from "./chat";
 
+/** 登录前也要用（登录页、404），只下发形态、模块与实例名。 */
+export const loadDeployment = createServerFn({ method: "GET" }).handler(
+	(): DeploymentConfig => deployment(),
+);
+
 export const currentUser = createServerFn({ method: "GET" }).handler(
 	async () => {
 		const user = await viewer(getRequestHeaders());
@@ -27,7 +34,7 @@ export const currentUser = createServerFn({ method: "GET" }).handler(
 				admin: user.admin,
 				abilities: user.abilities,
 				touchAssist: user.abilities["pool:operate"] && touchAssistConfigured(),
-				copilot: copilotConfigured(),
+				copilot: user.abilities["copilot:use"] && copilotConfigured(),
 				orgs: await accountOrgs(user.id),
 			}
 		);
@@ -39,11 +46,12 @@ export const authenticated = createMiddleware({ type: "function" }).server(
 		next({ context: { viewer: await requireViewer(getRequestHeaders()) } }),
 );
 
-export function requireAbility(ability: Ability) {
+/** 传入多项能力时具备其一即可。 */
+export function requireAbility(...anyOf: [Ability, ...Ability[]]) {
 	return createMiddleware({ type: "function" }).server(async ({ next }) =>
 		next({
 			context: {
-				viewer: await requireViewer(getRequestHeaders(), ability),
+				viewer: await requireViewer(getRequestHeaders(), ...anyOf),
 			},
 		}),
 	);

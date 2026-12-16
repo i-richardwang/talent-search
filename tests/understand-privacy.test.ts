@@ -6,6 +6,7 @@ const teardown = await setup();
 after(teardown);
 
 const { createTurn, loadThread, processTurn } = await import("#/server/turn");
+const { withDeployment } = await import("#/lib/deployment.server");
 const { db } = await import("#/db");
 const { searchTurn } = await import("#/db/schema");
 const { eq } = await import("drizzle-orm");
@@ -167,4 +168,45 @@ test("接着说的一句话带着之前的对话：前面说过什么、条件�
 		asked ?? "",
 		/之前的对话：\nHR：推荐系统\n你：按这些条件找：推荐系统。\n/,
 	);
+});
+
+test("纯净寻才形态下理解流程同样不泄露姓名工号，且提示词只含内部在职目录", async () => {
+	await withDeployment("search", async () => {
+		const capture = exploreAndCapture();
+		try {
+			const { turnId } = await createTurn(OWNER, {
+				kind: "sentence",
+				text: "推荐系统, company:星河科技",
+			});
+			const [row] = await db
+				.select({ attempt: searchTurn.attempt })
+				.from(searchTurn)
+				.where(eq(searchTurn.id, turnId));
+			assert.ok(row?.attempt);
+			await processTurn(turnId, row.attempt);
+			const turn = (await loadThread(OWNER, turnId))?.find(
+				(t) => t.id === turnId,
+			);
+			assert.ok(turn?.spec);
+		} finally {
+			capture.stop();
+		}
+		assert.ok(capture.bodies.length >= 2);
+		const firstPrompt = (
+			JSON.parse(capture.bodies[0] ?? "{}") as {
+				messages: { role: string; content: string }[];
+			}
+		).messages.find((m) => m.role === "system")?.content;
+		assert.ok(firstPrompt);
+		const boundary =
+			"本库仅包含在职员工档案与履历，不含外部候选人、联系记录或历史面试评价";
+		assert.ok(firstPrompt.includes(boundary));
+		assert.doesNotMatch(
+			firstPrompt.replace(boundary, ""),
+			/touch|interview|联系记录|历史面评/,
+		);
+		for (const body of capture.bodies)
+			for (const secret of [...SECRETS.names, ...SECRETS.personIds])
+				assert.ok(!body.includes(secret), `请求体里出现了「${secret}」`);
+	});
 });

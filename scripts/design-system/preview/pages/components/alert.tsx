@@ -31,7 +31,7 @@ const TYPE_TITLE: Record<AlertType, string> = {
 	error: "同步没有完成，人才库还是上一次的数据",
 	info: "AI 搜索会把需求整理成搜索条件",
 	secondary: "人才库里没有证书信息，这项要求没有加进搜索条件",
-	success: "名单已导出，共 24 位候选人",
+	success: "已加入清单，共 24 人",
 	warning: "有 3 份简历的日期不完整，没有进入人才库",
 };
 
@@ -171,7 +171,7 @@ function ClosableExample() {
 		<Alert
 			onClose={() => setOpen(false)}
 			role="status"
-			title="名单已导出，共 24 位候选人"
+			title="已加入清单，共 24 人"
 			type="success"
 		/>
 	) : (

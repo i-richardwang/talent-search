@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useReducer, useRef } from "react";
-import type { ExportRow } from "#/lib/export";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import type { Claim } from "#/search/query";
 import type {
 	RankedResult,
@@ -7,9 +7,15 @@ import type {
 	SearchOutcome,
 } from "#/search/result";
 import { type ClaimLine, claimLines } from "./claim-lines";
-import { evidenceText } from "./evidence";
 
-export type Pick = ExportRow;
+export type Pick = { personId: string; name: string; rank: number };
+
+/** 选人只为加入清单或交给整理助手，两样都用不了时不给选择框。 */
+export function usePicking() {
+	const { abilities, copilot } = useViewerPermissions();
+	const collect = abilities["list:write"];
+	return { enabled: collect || copilot, collect };
+}
 
 type Row = {
 	person: ResultPerson;
@@ -25,8 +31,6 @@ type Selection = {
 	turnId: string;
 	rows: readonly Listed[];
 	picked: ReadonlyMap<string, Pick>;
-	/** 「选择全部」触发分页加载时为 true，下一批名单到达后自动全选。 */
-	sweeping: boolean;
 };
 
 type Action =
@@ -34,7 +38,6 @@ type Action =
 	| { type: "check"; ids: readonly string[] }
 	| { type: "toggle"; personId: string }
 	| { type: "remove"; personId: string }
-	| { type: "pickAll"; more: boolean }
 	| { type: "pickRange"; from: number; to: number }
 	| { type: "clear" };
 
@@ -48,7 +51,7 @@ function withAll(
 }
 
 export function opened(turnId: string, rows: readonly Listed[]): Selection {
-	return { picked: NONE, rows, sweeping: false, turnId };
+	return { picked: NONE, rows, turnId };
 }
 
 export function select(state: Selection, action: Action): Selection {
@@ -57,12 +60,11 @@ export function select(state: Selection, action: Action): Selection {
 			if (action.turnId !== state.turnId)
 				return opened(action.turnId, action.rows);
 			const { rows } = action;
-			if (!state.sweeping && state.picked.size === 0) return { ...state, rows };
+			if (state.picked.size === 0) return { ...state, rows };
 			const picked = new Map(state.picked);
 			for (const { pick } of rows)
-				if (state.sweeping || picked.has(pick.personId))
-					picked.set(pick.personId, pick);
-			return { ...state, picked, rows, sweeping: false };
+				if (picked.has(pick.personId)) picked.set(pick.personId, pick);
+			return { ...state, picked, rows };
 		}
 		case "check": {
 			const on = new Set(action.ids);
@@ -92,12 +94,6 @@ export function select(state: Selection, action: Action): Selection {
 			picked.delete(action.personId);
 			return { ...state, picked };
 		}
-		case "pickAll":
-			return {
-				...state,
-				picked: withAll(state.picked, state.rows),
-				sweeping: action.more,
-			};
 		case "pickRange":
 			return {
 				...state,
@@ -107,7 +103,7 @@ export function select(state: Selection, action: Action): Selection {
 				),
 			};
 		case "clear":
-			return { ...state, picked: NONE, sweeping: false };
+			return { ...state, picked: NONE };
 	}
 }
 
@@ -117,30 +113,10 @@ function rowOf(
 	rank: number,
 	claims: Claim[],
 ): Row {
-	const lines = claimLines(ranked, claims);
 	return {
 		person: e,
-		lines,
-		pick: {
-			empId: e.empId,
-			accessKey: e.accessKey,
-			talentType: e.talentType,
-			curDept: e.curDept,
-			curTitle: e.curTitle,
-			curLevel: e.curLevel,
-			recentCompany: e.recentCompany,
-			recentTitle: e.recentTitle,
-			ownerName: e.talentType === "外部候选人" ? e.ownerName : undefined,
-			touchIntent: e.touchIntent,
-			lastTouchedAt: e.lastTouchedAt,
-			nextFollowUpAt: e.nextFollowUpAt,
-			personId: e.personId,
-			evidence: lines.map(({ found }) =>
-				found ? evidenceText(found.evidence, found.basis) : null,
-			),
-			name: e.name,
-			rank,
-		},
+		lines: claimLines(ranked, claims),
+		pick: { personId: e.personId, name: e.name, rank },
 	};
 }
 
@@ -192,11 +168,6 @@ export function usePicks(turnId: string, outcome: SearchOutcome) {
 		[],
 	);
 
-	const pickAll = useCallback(
-		(more: boolean) => dispatch({ more, type: "pickAll" }),
-		[],
-	);
-
 	/** 处理选择框点击；触发 Shift 范围连选时返回 true，由调用方阻止默认单选切换。 */
 	const pointAt = useCallback(
 		(personId: string, shift: boolean) => {
@@ -223,7 +194,6 @@ export function usePicks(turnId: string, outcome: SearchOutcome) {
 	return {
 		clear,
 		picked,
-		pickAll,
 		pointAt,
 		remove,
 		rows,

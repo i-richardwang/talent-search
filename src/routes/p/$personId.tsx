@@ -5,6 +5,7 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import { RotateCwIcon } from "lucide-react";
+import { useDeployment } from "#/components/deployment-context";
 import { PersonActions } from "#/components/person-actions";
 import { type PersonData, PersonProfile } from "#/components/person-detail";
 import { PersonTitle } from "#/components/person-summary";
@@ -14,6 +15,7 @@ import { localDate } from "#/lib/format";
 import { fetchPerson } from "#/server/functions";
 import { PageHeader } from "../-components/page-header";
 import { useLocalDay } from "../-lib/local-day";
+import { pageTitle } from "../-lib/page-title";
 
 export const Route = createFileRoute("/p/$personId")({
 	loader: async ({ params }) => {
@@ -21,12 +23,13 @@ export const Route = createFileRoute("/p/$personId")({
 		if (!data) throw notFound();
 		return { data, today: localDate(new Date()) };
 	},
-	head: ({ loaderData }) => ({
+	head: ({ loaderData, match }) => ({
 		meta: [
 			{
-				title: loaderData
-					? `${loaderData.data.person.name} · 人才搜索`
-					: "人员档案 · 人才搜索",
+				title: pageTitle(
+					match.context.deployment.instanceName,
+					loaderData ? loaderData.data.person.name : "人员档案",
+				),
 			},
 		],
 	}),
@@ -64,6 +67,7 @@ export function PersonProfilePage({
 }
 
 function MissingProfile() {
+	const { modules } = useDeployment();
 	return (
 		<>
 			<PageHeader title="人员档案" />
@@ -78,7 +82,11 @@ function MissingProfile() {
 							回到首页
 						</Button>
 					}
-					description="这个人不在人才库里，或者不在你能看到的范围里。"
+					description={
+						modules.pool
+							? "这个人不在人才库里，或者不在你能看到的范围里。"
+							: "找不到这位员工，或者不在你能看到的范围里。"
+					}
 					size="large"
 					title="找不到这个人"
 				/>

@@ -1,4 +1,4 @@
-import { Download, List } from "lucide-react";
+import { List, ListPlus } from "lucide-react";
 import { useState } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
@@ -29,9 +29,7 @@ function Bar({ count, onClear }: { count: number; onClear: () => void }) {
 				render={<ActionIcon icon={List} size="small" title="已选的人" />}
 			/>
 			<ToolbarButton
-				render={
-					<ActionIcon icon={Download} size="small" title={`导出 ${count} 人`} />
-				}
+				render={<ActionIcon icon={ListPlus} size="small" title="加入清单" />}
 			/>
 		</Toolbar>
 	);
@@ -73,7 +71,7 @@ function Usage() {
 	return (
 		<ExampleGrid>
 			<Example
-				description="批量操作只在选择非空时出现：先勾候选人，工具条带着人数、清空和导出浮上来；清空后收起。"
+				description="批量操作只在选择非空时出现：先勾候选人，工具条带着人数、清空和加入清单浮上来；清空后收起。"
 				title="勾选后批量操作"
 			>
 				<PickDockExample />
@@ -95,7 +93,7 @@ export function ToolbarPage() {
 					"工具条自己吸在所在滚动区的底边、居中，放在名单后面即可，不另包定位。",
 					"出现时只淡入；系统设了减少动效时直接出现。",
 				],
-				usage: `<Toolbar aria-label="已选择的人" count={picked.length} onClear={clear}>\n  <ToolbarButton render={<ActionIcon icon={Download} size="small" title="导出" />} />\n</Toolbar>`,
+				usage: `<Toolbar aria-label="已选择的人" count={picked.length} onClear={clear}>\n  <ToolbarButton render={<ActionIcon icon={ListPlus} size="small" title="加入清单" />} />\n</Toolbar>`,
 			}}
 			sections={[
 				{ children: <Appearance />, id: "appearance", title: "外观" },

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
-import { evidenceText } from "#/routes/s/$turnId/-lib/evidence";
+import { evidenceField, tenureOf } from "#/routes/s/$turnId/-lib/evidence";
 import { compileConditions } from "#/search/compile";
 import { NOT_A_VALUE, VOCAB_KEYS } from "#/search/dimensions";
 import type { SearchFilters } from "#/search/params";
@@ -1230,7 +1230,7 @@ test("同段按投入选择证据：主导的技能压过提到的，岗位不�
 	assert.equal(results[2]?.evidence[0]?.route, "title");
 });
 
-test("跨公司内与外部的依据保留每段来源，累计月份与段数传到导出", async () => {
+test("跨公司内与外部的依据保留每段来源，累计月份与段数传到证据行", async () => {
 	const title = "合成累计核对工程师";
 	await seed([
 		{
@@ -1259,8 +1259,13 @@ test("跨公司内与外部的依据保留每段来源，累计月份与段数�
 	]);
 	const found = claimLines(result, outcome.claims)[0]?.found;
 	assert.ok(found);
-	assert.equal(
-		evidenceText(found.evidence, found.basis),
-		`岗位 ${title} · 合成外部公司 · 累计 3.0 年`,
-	);
+	assert.deepEqual(evidenceField(found.evidence), {
+		label: "岗位",
+		value: title,
+		context: "合成外部公司",
+	});
+	assert.deepEqual(tenureOf(found.evidence, found.basis), {
+		label: "累计",
+		duration: "3.0 年",
+	});
 });

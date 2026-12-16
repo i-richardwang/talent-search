@@ -62,13 +62,14 @@ export function ListViewHeader({
 	children,
 	className,
 }: {
+	/** 不传则不留选择列；传 null 只占位，与带选择框的行对齐。 */
 	pick?: ReactNode;
 	children: ReactNode;
 	className?: string;
 }) {
 	return (
 		<li className={cn("ui-list-view-header", className)}>
-			<div className="ui-list-view-pick">{pick}</div>
+			{pick !== undefined && <div className="ui-list-view-pick">{pick}</div>}
 			<div className="min-w-0">{children}</div>
 		</li>
 	);
@@ -82,6 +83,7 @@ export function ListViewRow({
 	className,
 	...props
 }: Omit<ComponentProps<"li">, "children"> & {
+	/** 不传则不留选择列；传 null 只占位，与带选择框的行对齐。 */
 	pick?: ReactNode;
 	extra?: ReactNode;
 	current?: boolean;
@@ -93,7 +95,7 @@ export function ListViewRow({
 			data-current={current ? "" : undefined}
 			{...props}
 		>
-			<div className="ui-list-view-pick">{pick}</div>
+			{pick !== undefined && <div className="ui-list-view-pick">{pick}</div>}
 			<div className="min-w-0">{children}</div>
 			{extra && <div className="ui-list-view-extra">{extra}</div>}
 		</li>

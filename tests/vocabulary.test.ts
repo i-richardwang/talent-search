@@ -12,7 +12,7 @@ const { read, sendBack } = await import("#/corpus/vocabulary");
 const { openWords, submitJudgment } = await import("#/corpus/judgment");
 const { review } = await import("#/corpus/review");
 const { pool } = await import("#/db");
-const { reviewJudge } = await import("#/server/review");
+const { reviewJudge } = await import("#/server/review-judge");
 
 const JUDGED = new Date("2026-08-09T00:00:00Z");
 

@@ -24,8 +24,6 @@ const initialList = {
 };
 export const sampleMember = {
 	personId: "sample-person",
-	empId: null,
-	accessKey: "",
 	name: "林示例",
 	talentType: "外部候选人",
 	curDept: "",

@@ -16,6 +16,7 @@ import {
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
 import { abilitiesOf, isAdmin, type PoolAccess } from "#/lib/auth";
+import { ALL_MODULES } from "#/lib/modules";
 import { pageAt, tablePage } from "#/lib/paging";
 import {
 	isListPending,
@@ -57,7 +58,7 @@ async function renderAt(
 		admin: isAdmin(account.role),
 		touchAssist: false,
 		copilot: false,
-		abilities: abilitiesOf(account),
+		abilities: abilitiesOf(account, ALL_MODULES),
 	};
 	const root = createRootRoute({
 		loader: () => ({ user }),

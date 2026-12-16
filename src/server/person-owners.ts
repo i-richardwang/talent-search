@@ -13,6 +13,7 @@ import {
 	ownerActions,
 	ownerMutation,
 } from "#/lib/candidates";
+import { assertModuleEnabled } from "#/lib/deployment.server";
 import type { PersonOwnerSummary } from "#/search/result";
 import { CONTACTABLE_PEOPLE } from "./person-touches";
 
@@ -47,7 +48,8 @@ export async function contactableBy(
 	return withReadSnapshot({ account: user }, (c) => queryContactable(c, ids));
 }
 
-export function changePersonOwner(user: string, input: OwnerMutation) {
+export async function changePersonOwner(user: string, input: OwnerMutation) {
+	assertModuleEnabled("pool");
 	const data = ownerMutation.parse(input);
 	return corpusTransaction(async (c) => {
 		const { admin } = await lockPoolOperator(c, user);
@@ -137,12 +139,14 @@ function assignees(user: string, person: string | null) {
 	});
 }
 
-export function ownerCandidatesFor(user: string, personId: string) {
+export async function ownerCandidatesFor(user: string, personId: string) {
+	assertModuleEnabled("pool");
 	return assignees(user, personId);
 }
 
 /** 批量分配时逐人复核目标账号能否查看，此处只列出可维护外部人才库的同事。 */
-export function assigneesFor(user: string) {
+export async function assigneesFor(user: string) {
+	assertModuleEnabled("pool");
 	return assignees(user, null);
 }
 

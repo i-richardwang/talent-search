@@ -11,18 +11,19 @@ const ALIGN_SCHEMA_VERSION = 1;
 export type DeriveKind = "extract" | "align";
 export const DERIVE_KINDS = ["extract", "align"] as const;
 
-export function deriveMode() {
-	const mode = process.env.DERIVE_MODE?.trim() || "model";
+type Env = NodeJS.ProcessEnv;
+
+/** 不连数据库也能判定，部署体检按同一套规则核对待查配置。 */
+export function deriveMode(env: Env = process.env) {
+	const mode = env.DERIVE_MODE?.trim() || "model";
 	if (mode === "external") return mode;
-	if (mode === "model") return chatConfigured() ? "model" : "text";
+	if (mode === "model") return chatConfigured(env) ? "model" : "text";
 	throw new Error("DERIVE_MODE 只支持 model 或 external");
 }
 
-export function deriveToken() {
-	const token = process.env.DERIVE_TOKEN?.trim();
-	return token && token !== process.env.REVIEW_TOKEN?.trim()
-		? token
-		: undefined;
+export function deriveToken(env: Env = process.env) {
+	const token = env.DERIVE_TOKEN?.trim();
+	return token && token !== env.REVIEW_TOKEN?.trim() ? token : undefined;
 }
 
 async function sequenceCatalog(client: CorpusClient) {

@@ -3,41 +3,42 @@ import { z } from "zod";
 import { tokenRequest } from "#/lib/auth";
 import { copilotTurnInput, workspaceOps } from "#/lib/workspace-ops";
 import { createApiToken, listApiTokens, revokeApiToken } from "./api-tokens";
-import { authenticated } from "./auth-functions";
+import { requireAbility } from "./auth-functions";
 import { runCopilotTurn } from "./workspace/copilot";
 import { commitOperations, previewOperations } from "./workspace/ops";
 
 const batch = z.object({ operations: workspaceOps });
+const operating = requireAbility("list:write", "pool:operate");
 
 export const loadApiTokens = createServerFn({ method: "GET" })
-	.middleware([authenticated])
+	.middleware([requireAbility("token:manage")])
 	.handler(({ context }) => listApiTokens(context.viewer.id));
 
 export const issueApiToken = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("token:manage")])
 	.validator(tokenRequest)
 	.handler(({ context, data }) => createApiToken(context.viewer.id, data));
 
 export const removeApiToken = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("token:manage")])
 	.validator(z.object({ id: z.uuid() }))
 	.handler(({ context, data }) => revokeApiToken(context.viewer.id, data.id));
 
 export const previewWorkspaceOps = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([operating])
 	.validator(batch)
 	.handler(({ context, data }) =>
 		previewOperations(context.viewer, data.operations),
 	);
 
 export const commitWorkspaceOps = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([operating])
 	.validator(batch)
 	.handler(({ context, data }) =>
 		commitOperations(context.viewer, data.operations),
 	);
 
 export const runWorkspaceCopilot = createServerFn({ method: "POST" })
-	.middleware([authenticated])
+	.middleware([requireAbility("copilot:use")])
 	.validator(copilotTurnInput)
 	.handler(({ context, data }) => runCopilotTurn(context.viewer, data));

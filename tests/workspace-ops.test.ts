@@ -130,11 +130,16 @@ test("个人访问令牌：只存摘要、明文只给一次、即时吊销、�
 		"task:manage",
 		"audit:read",
 		"term:review",
-		"export:run",
+		"copilot:use",
+		"token:manage",
 	] as const)
 		assert.equal(adminActor.abilities[ability], false, ability);
-	assert.equal(adminActor.abilities["pool:operate"], true);
-	assert.equal(adminActor.abilities["list:collaborate"], true);
+	for (const ability of [
+		"pool:operate",
+		"list:write",
+		"list:collaborate",
+	] as const)
+		assert.equal(adminActor.abilities[ability], true, ability);
 
 	await assert.rejects(
 		revokeApiToken(admin, read.summary.id),

@@ -24,6 +24,7 @@ import {
 	CAN_OPERATE_POOL,
 	CAN_READ_POOL,
 	externalTo,
+	moduleEnabledSql,
 	orgContains,
 	rangeVisibleTo,
 	rangeVisibleToViewer,
@@ -178,6 +179,9 @@ const SEPARATOR = sql.raw(`'${ORG_SEPARATOR}'`);
 const SCOPE_SETTING = "current_setting('talent.scope', true)";
 const SCOPE = sql.raw(SCOPE_SETTING);
 const ALL = sql`${SCOPE} = '*'`;
+/** 外部人才库与寻访清单未启用时，即使全部范围也读不到对应数据；切换形态无需改库。 */
+const POOL_ON = sql.raw(moduleEnabledSql("pool"));
+const SOURCING_ON = sql.raw(moduleEnabledSql("sourcing"));
 const READS_EXTERNAL = sql`exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true and ${sql.raw(CAN_READ_POOL)})`;
 const MEMBERS = sql`select distinct s.user_id, e.person_id from account_scope s join auth_user u on u.id=s.user_id and u.banned is not true join employment e
 	on ${sql.raw(orgContains("s.org_path", "e.cur_dept_path"))}`;
@@ -185,7 +189,7 @@ const HR = sql`select e.person_id from employment e where ${ALL}
 		union all select m.person_id from (${MEMBERS}) m where m.user_id = ${SCOPE}`;
 /** 当前查看者开通了外部人才库，且外部资料的可见范围对其开放；row 为带 visibility/org_path 的行（表名或别名）。 */
 function rangeVisible(row: string) {
-	return sql`(${ALL} or (${READS_EXTERNAL} and ${sql.raw(rangeVisibleToViewer(SCOPE_SETTING, `${row}.visibility`, `${row}.org_path`))}))`;
+	return sql`(${POOL_ON} and (${ALL} or (${READS_EXTERNAL} and ${sql.raw(rangeVisibleToViewer(SCOPE_SETTING, `${row}.visibility`, `${row}.org_path`))})))`;
 }
 const EXTERNAL_PEOPLE = sql`select src.person_id from profile_source src
 	where src.visibility is not null and ${rangeVisible("src")}`;
@@ -199,9 +203,9 @@ const POLICY_SCOPE = {
 };
 const CATALOG_SCOPE = { external: EXTERNAL_PEOPLE, employees: HR };
 function visibleHistory(personId: SQLWrapper, scope: typeof POLICY_SCOPE) {
-	return sql`(${ALL}
+	return sql`(${POOL_ON} and (${ALL}
 		or ${personId} in (${scope.external})
-		or (${READS_EXTERNAL} and ${personId} in (${scope.employees})))`;
+		or (${READS_EXTERNAL} and ${personId} in (${scope.employees}))))`;
 }
 /**
  * 身份与教育只随同一可见范围内仍可见的资料暴露；HRIS 范围为 visibility、org_path 皆空。
@@ -256,7 +260,7 @@ export const scopeMember = pgView("scope_member", {
 }).as(sql`select h.* from (${MEMBERS}) h where ${ALL} or h.user_id=${SCOPE}
 	union select u.id,src.person_id from auth_user u join profile_source src
 	on src.visibility is not null and ${sql.raw(rangeVisibleTo("u.id", "src.visibility", "src.org_path"))}
-	where u.banned is not true and ${sql.raw(CAN_READ_POOL)} and (${ALL} or u.id=${SCOPE})`);
+	where ${POOL_ON} and u.banned is not true and ${sql.raw(CAN_READ_POOL)} and (${ALL} or u.id=${SCOPE})`);
 export const visibleEmployment = pgView("visible_employment", {
 	person_id: text("person_id").notNull(),
 }).as(HR);
@@ -327,7 +331,7 @@ export const person = pgTable(
 		),
 		readPolicy(
 			"person_canonical_hr",
-			sql`${ALL} or ${t.personId} in (select person_id from visible_employment)`,
+			sql`(${ALL} and ${POOL_ON}) or ${t.personId} in (select person_id from visible_employment)`,
 		),
 	],
 );
@@ -664,7 +668,7 @@ export const resumeImport = pgTable(
 		),
 		readPolicy(
 			"import_owner_scope",
-			sql`${t.ownerId}=${SCOPE} and exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true and ${sql.raw(CAN_OPERATE_POOL)}
+			sql`${POOL_ON} and ${t.ownerId}=${SCOPE} and exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true and ${sql.raw(CAN_OPERATE_POOL)}
 				and ${sql.raw(rangeVisibleTo("u.id", "resume_import.visibility", "resume_import.org_path"))})`,
 		),
 	],
@@ -682,8 +686,6 @@ function profileOverseas(parsed: SQL) {
 	return sql`case ${parsed}->>'overseas' when 'true' then true when 'false' then false end`;
 }
 const CARDS = sql`with hr as (select * from employment where person_id in (${HR})),
-	accessible as (select src.person_id, array_agg(src.id order by src.id) as ids from profile_source src
-	where src.visibility is not null and ${rangeVisible("src")} group by src.person_id),
 	latest_profile as (select distinct on (src.person_id) src.id,src.person_id,src.parsed,src.recruitment from profile_source src
 	where src.visibility is not null and ${rangeVisible("src")} order by src.person_id,src.captured_at desc,src.seq desc)
 	select p.person_id,h.emp_id,case when h.person_id is not null then '在职员工' else '外部候选人' end as talent_type,
@@ -695,7 +697,7 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 		and greatest(greatest(po.assigned_at::date, touch.last_touched_at) + 14, touch.next_follow_up_at) >= current_date
 		then ${sql.raw(externalTo("u.id", "po.person_id"))}
 		else false end as owner_protected,
-	md5(coalesce(h.person_id,'') || coalesce(array_to_json(a.ids)::text,'')) as access_key,coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
+	coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
 	case when h.person_id is not null then p.name else d.parsed->>'name' end as name,
 	case when h.person_id is not null then p.school else coalesce(d.parsed->>'school','') end as school,
 	case when h.person_id is not null then p.major else coalesce(d.parsed->>'major','') end as major,
@@ -708,20 +710,19 @@ const CARDS = sql`with hr as (select * from employment where person_id in (${HR}
 	coalesce(h.cur_seq_l1,'') as cur_seq_l1,coalesce(h.cur_seq_l2,'') as cur_seq_l2,coalesce(h.cur_seq_l3,'') as cur_seq_l3,
 	coalesce(h.cur_level,'') as cur_level,coalesce(h.cur_level_band,'') as cur_level_band,h.cur_level_rank,h.hire_date,
 	case when h.person_id is not null then h.recruitment else coalesce(nullif(d.recruitment,''),d.parsed->>'recruitment','') end as recruitment
-	from person p left join hr h using(person_id) left join accessible a using(person_id) left join latest_profile d using(person_id)
-	left join person_owner po on h.person_id is null and po.person_id=p.person_id
+	from person p left join hr h using(person_id) left join latest_profile d using(person_id)
+	left join person_owner po on ${POOL_ON} and h.person_id is null and po.person_id=p.person_id
 	left join auth_user u on u.id=po.owner_id
 	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
 	max(${sql.raw(TOUCH_DAY)}) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
-	from person_touch t group by t.person_id) touch on h.person_id is null and touch.person_id=p.person_id
+	from person_touch t where ${POOL_ON} group by t.person_id) touch on h.person_id is null and touch.person_id=p.person_id
 	left join lateral(select e.company,e.title from profile_experience pe join experience e on e.id=pe.experience_id
 		where pe.profile_id=d.id and not e.unemployed
 		order by (e.experience_type = 'work') desc,e.end_date desc nulls first,e.start_date desc,e.id limit 1) j on true
-	where h.person_id is not null or a.person_id is not null`;
+	where h.person_id is not null or d.person_id is not null`;
 export const personCard = pgView("person_card", {
 	personId: text("person_id").notNull(),
 	empId: text("emp_id"),
-	accessKey: text("access_key").notNull(),
 	touchIntent: text("touch_intent").notNull(),
 	lastTouchedAt: date("last_touched_at"),
 	nextFollowUpAt: date("next_follow_up_at"),
@@ -809,7 +810,7 @@ export const experience = pgTable(
 		unique("segment_person_identity").on(t.id, t.personId),
 		readPolicy(
 			"experience_in_scope",
-			sql`${ALL} or ${t.id} in (select experience_id from visible_segment)`,
+			sql`(${ALL} and ${POOL_ON}) or ${t.id} in (select experience_id from visible_segment)`,
 		),
 	],
 );
@@ -1027,7 +1028,7 @@ export const catalogExperience = catalog
 	from experience e
 	left join company_alias ca on ca.raw_name = e.company and e.kind = 'external'
 	left join company c on c.name = ca.company
-	where not e.unemployed and (${ALL} or e.id in (${SEGMENTS}))`);
+	where not e.unemployed and ((${ALL} and ${POOL_ON}) or e.id in (${SEGMENTS}))`);
 
 export const catalogRating = catalog
 	.view("rating", {
@@ -1236,6 +1237,22 @@ export const CATALOG_VIEWS = [
 	catalogRating,
 	catalogStatus,
 	catalogScale,
+	catalogTouch,
+	catalogInterview,
+	catalogInterviewRound,
+] as const;
+
+/** 定义中内嵌 talent.modules 门控的视图，供启动读取与部署体检统一核验视图完整性。 */
+export const MODULE_GATED_PUBLIC_VIEWS = [
+	scopeMember,
+	visibleProfile,
+	visibleSegment,
+	personCard,
+] as const;
+export const MODULE_GATED_CATALOG_VIEWS = [
+	catalogPerson,
+	catalogExperience,
+	catalogEducation,
 	catalogTouch,
 	catalogInterview,
 	catalogInterviewRound,
@@ -1643,7 +1660,7 @@ export const sourcingList = pgTable(
 		),
 		readPolicy(
 			"sourcing_list_visible",
-			sql`${ALL} or exists(select from auth_user u where u.id = ${SCOPE} and u.banned is not true and (u.id = ${t.ownerId} or (${t.visibility} = 'org' and exists(select from account_scope s where s.user_id=u.id and starts_with(${t.orgPath} || ${SEPARATOR}, s.org_path || ${SEPARATOR})))))`,
+			sql`${SOURCING_ON} and (${ALL} or exists(select from auth_user u where u.id = ${SCOPE} and u.banned is not true and (u.id = ${t.ownerId} or (${t.visibility} = 'org' and exists(select from account_scope s where s.user_id=u.id and starts_with(${t.orgPath} || ${SEPARATOR}, s.org_path || ${SEPARATOR}))))))`,
 		),
 	],
 );

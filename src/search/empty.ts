@@ -13,6 +13,8 @@ export type Unmet = { nobody: string[] };
 export type EmptyReason =
 	| Overflow
 	| { kind: "allDisabled" }
+	/** ids：引用了当前部署未开放数据的条件，只出现在历史搜索里。 */
+	| { kind: "disabledConditions"; ids: string[] }
 	| { kind: "noConditions" }
 	| { kind: "filtered" }
 	| ({ kind: "unmet" } & Unmet)

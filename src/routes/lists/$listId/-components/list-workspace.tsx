@@ -9,11 +9,8 @@ import {
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Text } from "#/components/ui/text";
-import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { usePublishWorkspaceContext } from "#/components/workspace-context";
-import { downloadRoster, EXPORT_LIMIT_HINT, EXPORT_MAX } from "#/lib/export";
-import { exportMembers } from "#/server/list-functions";
 import { draftTouch, recordTouch } from "#/server/talent-functions";
 import { AdminBody, ListSurface } from "../../../-components/admin-page";
 import type { ListBoard } from "../-lib/list-board";
@@ -67,28 +64,6 @@ export function ListWorkspace({
 		void navigate({ search: { ...search, ...patch, page: undefined } });
 	}
 
-	async function exportRoster() {
-		if (table.total > EXPORT_MAX) return void toast.error(EXPORT_LIMIT_HINT);
-		try {
-			const rows = await exportMembers({
-				data: { ...memberFilters, list: list.id, today },
-			});
-			await downloadRoster(
-				rows.map((r, i) => ({ ...r, evidence: [], rank: i + 1 })),
-				[],
-				false,
-				list.name,
-			);
-			toast.success(`已导出 ${rows.length} 人`);
-		} catch (error) {
-			toast.error(
-				error instanceof Error && error.message === EXPORT_LIMIT_HINT
-					? EXPORT_LIMIT_HINT
-					: "没有导出，请刷新后再试",
-			);
-		}
-	}
-
 	const empty = filtered ? (
 		<Empty
 			action={<Button onClick={() => update({ ...CLEARED })}>清除筛选</Button>}
@@ -126,10 +101,7 @@ export function ListWorkspace({
 		>
 			{boardView ? (
 				<>
-					<ListHeader
-						list={list}
-						onExport={table.total ? exportRoster : undefined}
-					/>
+					<ListHeader list={list} />
 					<main
 						className="flex min-h-0 flex-1 flex-col overflow-hidden"
 						id="main"
@@ -161,10 +133,7 @@ export function ListWorkspace({
 				</>
 			) : (
 				<>
-					<ListHeader
-						list={list}
-						onExport={table.total ? exportRoster : undefined}
-					/>
+					<ListHeader list={list} />
 					<AdminBody fill>
 						<ListBrief list={list} />
 						{filters}

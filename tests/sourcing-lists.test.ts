@@ -21,7 +21,6 @@ const {
 	linkedLists,
 	listLists,
 	listBoard,
-	listExportRows,
 	personLists,
 } = await import("#/server/sourcing-lists");
 const { execute } = await import("#/search/execute");
@@ -203,20 +202,14 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		person: ids[0],
 		note: "合成简评",
 	});
-	assert.equal(
-		(await listBoard(OWNER, list, { q: "简评", type: "在职员工" }, 1))?.table
-			.total,
+	const noted = await listBoard(
+		OWNER,
+		list,
+		{ q: "简评", type: "在职员工" },
 		1,
 	);
-	assert.equal(
-		(await listExportRows(OWNER, list, { q: "简评" }))[0]?.note,
-		"合成简评",
-	);
-	const exports = await pool.query(
-		"select person_ids from audit_event where user_id=$1 and action='export'",
-		[OWNER],
-	);
-	assert.deepEqual(exports.rows, [{ person_ids: [ids[0]] }]);
+	assert.equal(noted?.table.total, 1);
+	assert.equal(noted?.table.rows[0]?.note, "合成简评");
 	await changeList(OWNER, { action: "status", list, status: "archived" });
 	assert.deepEqual(await linkedLists(OWNER, root), []);
 	assert.ok(!(await homeLists(OWNER)).some((l) => l.id === list));
@@ -400,8 +393,8 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 		person,
 	);
 });
-test("批量加入与筛选后导出遵守单次人数上限", async () => {
-	const { EXPORT_MAX } = await import("#/lib/export");
+test("批量加入遵守单次人数上限", async () => {
+	const { PEOPLE_BATCH_MAX } = await import("#/lib/paging");
 	const user = await account("limit-owner", ["清单验收组织"]);
 	const { list } = await changeList(user, {
 		action: "create",
@@ -414,23 +407,7 @@ test("批量加入与筛选后导出遵守单次人数上限", async () => {
 		changeList(user, {
 			action: "add",
 			list,
-			people: Array(EXPORT_MAX + 1).fill("合成人选"),
+			people: Array(PEOPLE_BATCH_MAX + 1).fill("合成人选"),
 		}),
-	);
-	await pool.query(
-		"insert into person(person_id,name) select 'cap-'||i,'测试-'||i from generate_series(1,$1::int) i",
-		[EXPORT_MAX + 1],
-	);
-	await pool.query(
-		"insert into employment(person_id,emp_id,cur_dept_path) select person_id,person_id,'清单验收组织' from person where person_id like 'cap-%'",
-	);
-	await pool.query(
-		"insert into sourcing_list_member(list_id,person_id) select $1,person_id from person where person_id like 'cap-%'",
-		[list],
-	);
-	await assert.rejects(listExportRows(user, list, { q: "" }), /单次最多导出/);
-	assert.equal(
-		(await listExportRows(user, list, { q: "测试-5000" })).length,
-		1,
 	);
 });

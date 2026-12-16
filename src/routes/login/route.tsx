@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { loginDestination } from "#/lib/auth";
 import { authClient } from "../-lib/auth-client";
+import { titled } from "../-lib/page-title";
 import { LoginScreen } from "./-components/login-screen";
 
 export const Route = createFileRoute("/login")({
@@ -10,7 +11,7 @@ export const Route = createFileRoute("/login")({
 	beforeLoad: ({ context, search }) => {
 		if (context.user) throw redirect({ href: search.redirect });
 	},
-	head: () => ({ meta: [{ title: "登录 · 人才搜索" }] }),
+	head: titled("登录"),
 	component: Login,
 });
 

@@ -65,6 +65,7 @@ export function PersonDetail({
 }) {
 	const [tab, setTab] = useState<TabKey>("career");
 	usePublishViewing(data);
+	const { abilities } = useViewerPermissions();
 	const shown = tabsOf(data);
 	const items: { key: TabKey; label: string }[] = [
 		{ key: "career", label: "履历" },
@@ -73,18 +74,22 @@ export function PersonDetail({
 			? [{ key: "interviews" as const, label: "面试记录" }]
 			: []),
 		...(shown.sources ? [{ key: "sources" as const, label: "简历原件" }] : []),
-		{ key: "lists", label: "寻访清单" },
+		...(abilities["list:read"]
+			? [{ key: "lists" as const, label: "寻访清单" }]
+			: []),
 	];
 	const active = items.some((item) => item.key === tab) ? tab : "career";
 	return (
 		<div className="flex min-w-0 flex-col gap-4">
 			<Overview data={data} scene={scene} today={today} />
-			<Tabs
-				activeKey={active}
-				items={items}
-				onChange={(key) => setTab(key as TabKey)}
-				variant="square"
-			/>
+			{items.length > 1 && (
+				<Tabs
+					activeKey={active}
+					items={items}
+					onChange={(key) => setTab(key as TabKey)}
+					variant="square"
+				/>
+			)}
 			<Section data={data} scene={scene} tab={active} today={today} />
 		</div>
 	);
@@ -100,7 +105,9 @@ export function PersonProfile({
 	const [tab, setTab] = useState<"career" | "interviews" | "sources">("career");
 	const [split, setSplit] = useState(false);
 	usePublishViewing(data);
+	const { abilities } = useViewerPermissions();
 	const shown = tabsOf(data);
+	const lists = abilities["list:read"];
 	const files = resumeFiles(data.sources);
 	const active =
 		(tab === "interviews" && shown.interviews) ||
@@ -145,16 +152,18 @@ export function PersonProfile({
 			<Section data={data} tab={active} today={today} />
 		</div>
 	);
-	const aside = (
+	const aside = (shown.touches || lists) && (
 		<>
 			{shown.touches && (
 				<DetailSection title="联系记录">
 					<Section data={data} tab="touches" today={today} />
 				</DetailSection>
 			)}
-			<DetailSection title="寻访清单">
-				<Section data={data} tab="lists" today={today} />
-			</DetailSection>
+			{lists && (
+				<DetailSection title="寻访清单">
+					<Section data={data} tab="lists" today={today} />
+				</DetailSection>
+			)}
 		</>
 	);
 
@@ -172,11 +181,22 @@ export function PersonProfile({
 				</div>
 			</div>
 		);
+	if (!aside)
+		return (
+			<ScrollArea className="min-h-0 flex-1">
+				<div className="mx-auto w-full max-w-page px-6 pt-6 pb-24">{main}</div>
+			</ScrollArea>
+		);
 	return (
 		<ScrollArea className="min-h-0 flex-1">
 			<div className="mx-auto grid w-full max-w-(--container-profile) grid-cols-1 gap-8 px-6 pt-6 pb-24 lg:grid-cols-[minmax(0,1fr)_var(--container-profile-aside)] lg:items-start">
 				{main}
-				<aside aria-label="联系与清单" className="flex min-w-0 flex-col gap-8">
+				<aside
+					aria-label={
+						shown.touches ? (lists ? "联系与清单" : "联系记录") : "寻访清单"
+					}
+					className="flex min-w-0 flex-col gap-8"
+				>
 					{aside}
 				</aside>
 			</div>

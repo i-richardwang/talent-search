@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
+import { withDeployment } from "#/lib/deployment.server";
 import { demoTarget } from "./env";
 import { resumePdfs } from "./pdf";
 import {
@@ -41,12 +42,17 @@ function dateAt(now: Date, offset: number): string {
 	return day.map((part) => String(part).padStart(2, "0")).join("-");
 }
 
-export async function seedDemo(options: {
+/** 演示数据总按完整工作台灌入，按任一形态启动时同一份库里各模块的数据都在。 */
+export function seedDemo(options: {
 	pdfMode: "chrome" | "stub";
 	reset: boolean;
 	allowCurrentSchema?: boolean;
 	log?: (message: string) => void;
 }) {
+	return withDeployment("workbench", () => seedAsWorkbench(options));
+}
+
+async function seedAsWorkbench(options: Parameters<typeof seedDemo>[0]) {
 	const target = demoTarget(process.env, options.allowCurrentSchema);
 	const filesDir = process.env.TALENT_FILES_DIR?.trim();
 	if (!filesDir) throw new Error("演示需要设置独立的 TALENT_FILES_DIR");

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { touchSchema } from "#/ingestion/touch";
 import { ownerMutation, touchTakeover } from "#/lib/candidates";
-import { EXPORT_MAX } from "#/lib/export";
+import { PEOPLE_BATCH_MAX } from "#/lib/paging";
 import {
 	LIST_STATUSES,
 	listBriefSchema,
@@ -33,7 +33,7 @@ const createListOp = z.object({
 	brief: listBriefSchema.default(""),
 	visibility: listVisibilitySchema.optional(),
 	orgPath: listOrgPathSchema.optional(),
-	members: z.array(memberEntry).max(EXPORT_MAX).optional(),
+	members: z.array(memberEntry).max(PEOPLE_BATCH_MAX).optional(),
 });
 
 const listUpdateOp = z.object({
@@ -56,7 +56,7 @@ const listUpsertMemberOp = z.object({
 const listAddPeopleOp = z.object({
 	kind: z.literal("list_add_people"),
 	listId: listIdSchema,
-	people: z.array(personIdSchema).min(1).max(EXPORT_MAX),
+	people: z.array(personIdSchema).min(1).max(PEOPLE_BATCH_MAX),
 });
 
 const listRemoveMemberOp = z.object({
@@ -112,7 +112,7 @@ const copilotOwnerMutation = z.discriminatedUnion("action", [
 	}),
 	z.object({
 		action: z.literal("assign"),
-		people: z.array(personIdSchema).min(1).max(EXPORT_MAX),
+		people: z.array(personIdSchema).min(1).max(PEOPLE_BATCH_MAX),
 		toUserId: personIdSchema.nullable(),
 	}),
 ]);
@@ -185,7 +185,7 @@ export const COPILOT_PAGES = [
 	"person",
 	"other",
 ] as const;
-export const COPILOT_SELECTED_MAX = EXPORT_MAX;
+export const COPILOT_SELECTED_MAX = PEOPLE_BATCH_MAX;
 export const COPILOT_MESSAGES_MAX = 12;
 export const COPILOT_MESSAGE_CHARS = 16000;
 export const COPILOT_AMBIGUOUS_MAX = 10;

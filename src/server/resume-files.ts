@@ -5,6 +5,7 @@ import { pool } from "#/db";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/db/access";
 import { type DbExecutor, withReadSnapshot } from "#/db/snapshot";
 import type { Resume } from "#/ingestion/resume";
+import { assertModuleEnabled } from "#/lib/deployment.server";
 import type { ProfileVisibility } from "#/lib/visibility";
 import { files } from "#/storage/files";
 import { recordPeople } from "./audit";
@@ -66,6 +67,7 @@ order by s.captured_at desc,s.seq desc`);
 
 type Original = { sha256: string; size_bytes: number; filename: string };
 export async function pendingResumeResponse(user: string, task: string) {
+	assertModuleEnabled("pool");
 	const record = await withReadSnapshot(
 		{ account: user },
 		async (c) =>
@@ -86,6 +88,7 @@ export async function resumeResponse(
 	source: string,
 	download: boolean,
 ) {
+	assertModuleEnabled("pool");
 	const record = await withReadSnapshot(
 		{ account: user },
 		async (c) =>

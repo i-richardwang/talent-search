@@ -29,7 +29,9 @@ import {
 	type TaskOrigin,
 	type TaskTrigger,
 } from "#/lib/task";
-import { configured, reviewJudge } from "./review";
+import { type Assembly, deploymentAssembly } from "./assembly";
+import { configured } from "./review";
+import { reviewJudge } from "./review-judge";
 
 const FLUSH_MS = 400;
 
@@ -106,6 +108,7 @@ export type TaskLane = {
 export type TaskPages = Partial<Record<TaskKind, number>>;
 
 type TasksState = {
+	assembly: Assembly;
 	lanes: TaskLane[];
 	running: boolean;
 	judge: Judge;
@@ -231,6 +234,7 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 		order by r.started_at desc, r.id desc`);
 
 		return {
+			assembly: deploymentAssembly(),
 			judge: reviewJudge(),
 			lanes: lanes.map(({ at, kind, latest, total }) => ({
 				kind,

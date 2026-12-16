@@ -1,5 +1,5 @@
 import { KeyRoundIcon, LogOutIcon, PlugIcon } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { AppNavIdentity } from "#/components/ui/app-layout";
 import { Avatar } from "#/components/ui/avatar";
 import {
@@ -12,20 +12,28 @@ import {
 	renderDropdownMenuItems,
 } from "#/components/ui/dropdown-menu";
 import { toast } from "#/components/ui/toast";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { dots } from "#/lib/format";
 import { orgName } from "#/lib/org";
 import { changePassword } from "#/server/auth-functions";
 import { authClient } from "../-lib/auth-client";
+import { useOpenedOnce } from "../-lib/use-opened-once";
 import { PasswordDialog } from "./password-dialog";
-import { TokenDialog } from "./token-dialog";
+
+const LazyTokenDialog = lazy(() =>
+	import("./token-dialog").then((m) => ({ default: m.TokenDialog })),
+);
 
 export function AccountMenu({
 	user,
 }: {
 	user: { name: string; username: string; admin: boolean; orgs: string[] };
 }) {
+	const { abilities } = useViewerPermissions();
+	const canIssue = abilities["token:manage"];
 	const [changing, setChanging] = useState(false);
 	const [tokens, setTokens] = useState(false);
+	const tokensLoaded = useOpenedOnce(tokens);
 	const signOut = async () => {
 		try {
 			const { error } = await authClient.signOut();
@@ -74,12 +82,16 @@ export function AccountMenu({
 									label: "修改密码",
 									onClick: () => setChanging(true),
 								},
-								{
-									icon: PlugIcon,
-									key: "tokens",
-									label: "访问令牌",
-									onClick: () => setTokens(true),
-								},
+								...(canIssue
+									? [
+											{
+												icon: PlugIcon,
+												key: "tokens",
+												label: "访问令牌",
+												onClick: () => setTokens(true),
+											},
+										]
+									: []),
 								{ type: "divider" },
 								{
 									icon: LogOutIcon,
@@ -99,7 +111,11 @@ export function AccountMenu({
 				onClose={() => setChanging(false)}
 				open={changing}
 			/>
-			<TokenDialog onClose={() => setTokens(false)} open={tokens} />
+			{canIssue && tokensLoaded && (
+				<Suspense fallback={null}>
+					<LazyTokenDialog onClose={() => setTokens(false)} open={tokens} />
+				</Suspense>
+			)}
 		</>
 	);
 }

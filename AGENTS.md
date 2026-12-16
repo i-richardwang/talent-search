@@ -31,13 +31,22 @@
 - **行级数据隔离（RLS）**：请求读取人员数据必须经 `withCorpusSnapshot` / `withReadSnapshot` 显式声明 `Scope` 并切至 `talent_reader`（应用首次读取前按 `schema.ts` 安装 RLS 策略条件）；`all` 范围仅限 CLI、验收、后台任务与全局管理页。管理员身份不扩大个人检索范围；共享寻访清单不授予额外人员资料权限；`search_turn` 严格归属发起人私有（管理员亦不可跨账号查看）。
 - **外部资料可见范围**：外部资料、待确认导入与面试记录各自携带 `visibility`/`org_path`（HRIS 资料两者皆空）；身份与教育行只随同一范围内仍可见的资料暴露，面试记录还须本人档案可见；同一范围只以最新一版生效，删除或补传后按剩余最新版重算。写入「仅指定组织可见」须校验该组织在操作者数据范围内。
 - **模型 SQL 沙箱**：模型编写的 `where` 仅能访问 `catalog` 视图，须经 `src/server/sandbox.ts`（`libpg-query` AST 白名单）校验并在只读角色 `talent_query` 下执行；检索执行路径禁止调用模型。
-- **审计只追加**：`audit_event` 只追加不修改；详情查看、名单导出、原件访问与外部解析取数须先成功写审计再返回（审计失败则请求失败），详情链接关闭预取。任何新增对外返回个人数据的入口均须纳入审计。
+- **审计只追加**：`audit_event` 只追加不修改；详情查看、原件访问与外部解析取数须先成功写审计再返回（审计失败则请求失败），详情链接关闭预取。任何新增对外返回个人数据的入口均须纳入审计。
 - **服务端鉴权**：所有 RPC 经 `src/server/auth-functions.ts` 中间件校验，当前账号只从 `context.viewer` 读取；账号只停用不删除。
+
+## 可选模块与部署形态
+
+- **唯一事实源**：可选产品能力只有 `src/lib/modules.ts` 中的 `sourcing` / `pool` / `copilot` / `mcp`，由 `TALENT_EDITION` / `TALENT_MODULES` 在启动时解析、运行中不变；新增可选能力先登记模块与依赖，禁止另设环境开关。
+- **三层能力格**：有效能力 = 部署上限 ∩ 账号能力 ∩ 通道档位（`src/lib/auth.ts` 的 `ABILITY_OWNER`、`abilitiesOf`、`tokenAbilitiesOf`），管理员也不越过部署上限；新增能力须在 `ABILITY_OWNER` 标明归属模块。
+- **数据库门控**：`src/db/schema.ts` 中新增属于 `pool` 或 `sourcing` 的表、视图或 RLS 策略，读取条件必须带 `moduleEnabledSql(...)`（`POOL_ON` / `SOURCING_ON`）；RLS 只守读取，对应写服务与无 RLS 接口必须先 `assertModuleEnabled(...)`。
+- **全模块读取**：`talent.modules = '*'` 只允许由 `withAuditSnapshot` 传入（审计回看已停用模块里的人名），其他入口一律按当前部署读取。
+- **界面与路由收敛**：模块关闭后页面、导航、提示词、MCP 工具与后台队列不留对应入口；受控路由声明 `staticData: { module }` 并用 `moduleGuard` / `assertRouteModule` 抛出 `notFound()`，界面按 `useDeployment()` 的模块与账号能力判断，不按形态名分支。
 
 ## 模块边界与前端红线
 
 - **依赖方向**：
   - `src/corpus/` 与 `src/search/` 互不 import，通过 `src/db/schema.ts` 共享结构；HRIS 适配器与管线仅通过 `src/corpus/contract.ts` 交互，私有适配器运行时加载、不进 Vite 构建。
+  - `src/db/` 不得 import `src/server/`；服务端运行态部署装配位于 `src/lib/deployment.server.ts`。
   - 触及数据库连接或密钥的模块必须声明 `import "@tanstack/react-start/server-only"`（`src/db/schema.ts` 供 drizzle-kit CJS 加载，除外）。
   - 路由内 `-` 前缀文件/目录为路由私有，禁止跨路由导入；产品代码禁止导入 `scripts/design-system/`。
 - **业务用语与 UI 边界**：面向 HR 的界面与模型说明禁止出现 `src/lib/internal-words.ts` 中的内部术语，不暴露模型内部工作状态；复用 `src/components/ui/` 与 `src/styles.css` 语义令牌，不引入第二套组件库、裸色值或魔法 z-index。
@@ -47,6 +56,7 @@
 
 ```bash
 bun run verify  # Biome 检查 + TypeScript 类型检查 + 测试 + 生产构建
+bun run doctor  # 按当前部署形态核对配置、数据库与模型端点
 ```
 
 改动提示词或判定策略时，另行运行对应的 `eval` / `eval:extract` / `eval:review` / `eval:understand` / `eval:match` 验收脚本。

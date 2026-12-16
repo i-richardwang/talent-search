@@ -12,6 +12,7 @@ import {
 	personCard,
 } from "#/db/schema";
 import { type DbExecutor, type Scope, withReadSnapshot } from "#/db/snapshot";
+import { moduleEnabled } from "#/lib/deployment.server";
 import { pageAt, tablePage } from "#/lib/paging";
 import type { PersonRole } from "#/lib/person-status";
 import { escapeLike } from "#/lib/sql";
@@ -20,16 +21,31 @@ import type {
 	InterviewEntry,
 	InterviewRoundEntry,
 	PersonDetail,
-	ResultPerson,
+	PersonOwnerSummary,
 } from "#/search/result";
 import { ownerFor } from "#/server/person-owners";
 import { touchesFor } from "#/server/person-touches";
 import { sourcesFor } from "./resume-files";
 
+const NO_OWNER: PersonOwnerSummary = {
+	id: null,
+	name: "",
+	activeProtection: false,
+	claim: null,
+	canTransfer: false,
+	canRelease: false,
+};
+
 export type PersonRow = PersonRole &
 	Pick<
 		PersonCard,
-		"personId" | "name" | "empId" | "touchIntent" | "nextFollowUpAt"
+		| "personId"
+		| "name"
+		| "empId"
+		| "curSeqL1"
+		| "curSeqL2"
+		| "touchIntent"
+		| "nextFollowUpAt"
 	>;
 
 export function peoplePage(scope: Scope, needle: string, page: unknown) {
@@ -46,6 +62,7 @@ export function peoplePage(scope: Scope, needle: string, page: unknown) {
 		const at = pageAt(total, page);
 		const { rows } = await client.query<PersonRow>(
 			`select p.person_id as "personId", p.name, p.emp_id as "empId", ${PERSON_ROLE},
+				p.cur_seq_l1 as "curSeqL1", p.cur_seq_l2 as "curSeqL2",
 				p.touch_intent as "touchIntent", p.next_follow_up_at::text as "nextFollowUpAt"
 			 from person_card p
 			 where ${match}
@@ -54,23 +71,6 @@ export function peoplePage(scope: Scope, needle: string, page: unknown) {
 			[pattern],
 		);
 		return tablePage(rows, total, at);
-	});
-}
-
-export function canExport(
-	scope: Scope,
-	selected: readonly Pick<ResultPerson, "personId" | "accessKey">[],
-) {
-	return withReadSnapshot(scope, async (client) => {
-		const {
-			rows: [result],
-		} = await client.query<{ n: number }>(
-			`select count(distinct p.person_id)::int as n
-			from jsonb_to_recordset($1) selection("personId" text, "accessKey" text)
-			join person_card p on p.person_id=selection."personId" and p.access_key=selection."accessKey"`,
-			[JSON.stringify(selected)],
-		);
-		return selected.length > 0 && result?.n === selected.length;
 	});
 }
 
@@ -113,11 +113,20 @@ async function profileFor(
 		.orderBy(desc(eq(personCard.personId, reference)))
 		.limit(1);
 	if (!row) return null;
-	const owner = await ownerFor(client, row);
 	const { ownerId, ownerName, ownerProtected, ...person } = row;
+	const educations = await educationsFor(store, person.personId);
+	if (!moduleEnabled("pool"))
+		return {
+			person,
+			owner: NO_OWNER,
+			educations,
+			interviews: [],
+			sources: [],
+			touches: [],
+		};
+	const owner = await ownerFor(client, row);
 	const sources = await sourcesFor(store, person.personId);
 	const touches = await touchesFor(store, person.personId);
-	const educations = await educationsFor(store, person.personId);
 	const interviews = await interviewsFor(store, person.personId);
 	return { person, owner, educations, interviews, sources, touches };
 }

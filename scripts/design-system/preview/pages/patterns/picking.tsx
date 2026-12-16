@@ -9,16 +9,13 @@ import { type FlowStep, FlowTable } from "../../kit/flow";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
-import { CLAIMS, SPEC } from "../../samples/conditions";
+import { SPEC } from "../../samples/conditions";
 import { firstOf, OUTCOME, OVER_LIMIT } from "../../samples/people";
 import { LATEST_TURN_ID } from "../../samples/thread";
-
-const NAMES = CLAIMS.map((claim) => claim.label);
 
 function Playground() {
 	const [narrowed, setNarrowed] = useState(false);
 	const [over, setOver] = useState(false);
-	const [growing, setGrowing] = useState(false);
 	const outcome = firstOf(
 		OUTCOME,
 		narrowed ? 3 : OUTCOME.results.length,
@@ -56,14 +53,9 @@ function Playground() {
 							canMore={false}
 							personId={undefined}
 							failure={null}
-							growing={growing}
+							growing={false}
 							wait={null}
 							mode="conversation"
-							onAll={() => {
-								picks.pickAll(false);
-								setGrowing(true);
-								window.setTimeout(() => setGrowing(false), 1200);
-							}}
 							onChange={noop}
 							onEditQuery={noop}
 							onMore={noop}
@@ -97,24 +89,14 @@ const STEPS: FlowStep[] = [
 		"弹层按名次列出已选的人，每行可以移除；改过筛选后不在名单上的人标出来",
 	],
 	[
+		"加入清单",
+		"点操作栏上的「加入清单」",
+		"弹层里选一份能加人的寻访清单或新建一份，已选的人一起加进去",
+	],
+	[
 		"清空",
 		"点「清空」，或没打开详情时按 Esc",
 		"已选的人全部清掉；换一次搜索时也清空，不带到别的名单上",
-	],
-	[
-		"导出",
-		"点「导出 N 人」",
-		"对话框列出表格的列，决定要不要带上每条条件的匹配证据",
-	],
-	[
-		"补齐",
-		"已选的比符合条件的少",
-		"对话框里一块提示说清这份表是谁，给一个「选择全部」把人补齐",
-	],
-	[
-		"下载",
-		"点「下载」",
-		"浏览器存下一份 Excel 表格，行按名次排，第一列是序号；右下角通知「已导出 N 人的名单」",
 	],
 ];
 
@@ -122,11 +104,9 @@ const STEPS: FlowStep[] = [
 function Dock({
 	count,
 	outcome = OUTCOME,
-	total = OUTCOME.total,
 }: {
 	count: number;
 	outcome?: SearchOutcome;
-	total?: number;
 }) {
 	const [shown, setShown] = useState(OUTCOME);
 	const picks = usePicks(LATEST_TURN_ID, shown);
@@ -137,13 +117,7 @@ function Dock({
 	}, [count, outcome, pick]);
 	return (
 		<div className="flex w-full justify-center">
-			<PickDock
-				loading={false}
-				names={NAMES}
-				onAll={() => picks.pickAll(false)}
-				picks={picks}
-				total={total}
-			/>
+			<PickDock collect picks={picks} />
 		</div>
 	);
 }
@@ -155,7 +129,7 @@ function Usage() {
 	return (
 		<ExampleGrid>
 			<Example
-				description="选了几个人时的操作栏：数字是入口，点开能看是谁、逐个移除。点导出，对话框说清这份表只是选中的这些人，并给出「选择全部」。"
+				description="选了几个人时的操作栏：数字是入口，点开能看是谁、逐个移除；「加入清单」把这些人一起放进一份寻访清单。"
 				title="选了两个人"
 			>
 				<Dock count={2} />
@@ -166,18 +140,6 @@ function Usage() {
 			>
 				<Dock count={5} outcome={NARROWED} />
 			</Example>
-			<Example
-				description="选中的就是全部符合条件的人：点导出，对话框里没有补齐的提示，只剩列和证据的选择。"
-				title="全部选中"
-			>
-				<Dock count={OUTCOME.results.length} />
-			</Example>
-			<Example
-				description="符合条件的人超过显示上限时，提示里说明只能显示匹配度最高的那一段，「选择全部」选的是能显示的人。"
-				title="超过显示上限"
-			>
-				<Dock count={2} total={OVER_LIMIT} />
-			</Example>
 		</ExampleGrid>
 	);
 }
@@ -185,16 +147,15 @@ function Usage() {
 export function PickingPage() {
 	return (
 		<DocPage
-			facts={[`${STEPS.length} 个步骤`, "选择非空才出现", "导出对话框"]}
+			facts={[`${STEPS.length} 个步骤`, "选择非空才出现", "加入清单"]}
 			rules={{
 				notes: [
 					"批量操作用选择非空时才出现的 Toolbar；一个都没选时不渲染。",
 					"已选的人是选中那一刻的快照：改筛选不会让人从已选里消失，换一次搜索或点「清空」才清空。",
-					"已选的人按名次排，导出的表同序；名次写成一列，名单上不另画分数。",
+					"已选的人按名次排，名单上不另画分数。",
 					"选择状态只在内存里，不写进地址。",
-					"导出中间隔一层对话框：先看清有哪些列、带不带匹配证据，以及这份表是不是全部符合条件的人。",
 				],
-				usage: `const picks = usePicks(turnId, outcome);\n\n<PickDock\n  loading={growing}\n  names={outcome.claims.map((claim) => claim.label)}\n  onAll={pickAll}\n  picks={picks}\n  total={outcome.total}\n/>`,
+				usage: `const picks = usePicks(turnId, outcome);\n\n<PickDock picks={picks} root={rootTurnId} />`,
 			}}
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用挑选" },

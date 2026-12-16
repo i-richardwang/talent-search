@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SearchXIcon, ShieldCheckIcon } from "lucide-react";
+import { useDeployment } from "#/components/deployment-context";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
@@ -87,6 +88,7 @@ export function AuditTable({
 	pending?: boolean;
 }) {
 	const { abilities } = useViewerPermissions();
+	const { modules } = useDeployment();
 	const navigate = useNavigate({ from: "/audit" });
 	const [needle, setNeedle] = useSearchDraft(targetQuery, activeView);
 	const at = (page: number, text: string, tab = view) => ({
@@ -97,8 +99,27 @@ export function AuditTable({
 		void navigate({ search: at(1, text, activeView) });
 	const hint =
 		activeView === "access"
-			? "搜索操作方、姓名、工号或人才编号"
+			? modules.pool
+				? "搜索操作方、姓名、工号或人才编号"
+				: "搜索操作方、姓名或工号"
 			: "搜索账号、人员或搜索内容";
+	const emptyDescription =
+		view === "access"
+			? modules.pool
+				? "有人查看资料、打开简历，或外部服务领取经历时，会记在这里。"
+				: "有人查看资料，或外部服务领取经历时，会记在这里。"
+			: `有人${[
+					"搜索",
+					"查看资料",
+					...(modules.sourcing && modules.pool
+						? ["维护清单与跟进"]
+						: modules.sourcing
+							? ["维护寻访清单"]
+							: modules.pool
+								? ["维护外部人才库与跟进"]
+								: []),
+					"管理账号或请求运行任务",
+				].join("、")}时，会记在这里。`;
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -133,13 +154,7 @@ export function AuditTable({
 								</Button>
 							) : undefined
 						}
-						description={
-							q
-								? undefined
-								: view === "access"
-									? "有人查看资料、导出名单、打开简历，或外部服务领取经历时，会记在这里。"
-									: "有人搜索、查看资料、维护清单与跟进、管理账号或请求运行任务时，会记在这里。"
-						}
+						description={q ? undefined : emptyDescription}
 						icon={q ? SearchXIcon : ShieldCheckIcon}
 						size="large"
 						title={

@@ -1,4 +1,4 @@
-import { DownloadIcon, TrashIcon } from "lucide-react";
+import { ListPlusIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
@@ -47,10 +47,10 @@ const WIDTHS: { label: string; value: Width }[] = [
 	{ label: "640", value: "640" },
 ];
 
-const EXPORT_NOTE =
-	"导出的名单包含当前搜索条件下的全部候选人，每位一行，附上命中的证据。";
+const COLLECT_NOTE =
+	"把已选的人加入这份清单，已在清单里的人不会重复加入，加入后可以在清单里推进阶段。";
 
-const EXPORT_COLUMNS = Array.from({ length: 24 }, (_, i) => `导出列 ${i + 1}`);
+const LIST_NAMES = Array.from({ length: 24 }, (_, i) => `寻访清单 ${i + 1}`);
 
 function Playground() {
 	const read = useTokenNumber();
@@ -58,7 +58,7 @@ function Playground() {
 	const afterClose = useMotionCommands(open, setOpen);
 	const duration = (phase: "enter" | "exit") =>
 		read(`--duration-modal-${phase}`);
-	const [title, setTitle] = useState("导出名单");
+	const [title, setTitle] = useState("加入清单");
 	const [footer, setFooter] = useState<Footer>("default");
 	const [width, setWidth] = useState<Width>("default");
 	const close = () => setOpen(false);
@@ -108,13 +108,15 @@ function Playground() {
 					}
 				>
 					<ModalBody>
-						<p className="text-fg-secondary text-sm leading-6">{EXPORT_NOTE}</p>
+						<p className="text-fg-secondary text-sm leading-6">
+							{COLLECT_NOTE}
+						</p>
 					</ModalBody>
 					{footer === "default" && (
 						<ModalFooter>
 							<Button onClick={close}>取消</Button>
 							<Button onClick={close} type="primary">
-								导出
+								加入
 							</Button>
 						</ModalFooter>
 					)}
@@ -140,18 +142,18 @@ function States() {
 						code="ModalBody · ModalFooter"
 						label="长内容在正文滚动，操作栏固定"
 						render={(open, close) => (
-							<Modal onCancel={close} open={open} title="检查导出列">
+							<Modal onCancel={close} open={open} title="选择清单">
 								<ModalBody>
 									<ul className="flex flex-col gap-3 text-sm">
-										{EXPORT_COLUMNS.map((column) => (
-											<li key={column}>{column}</li>
+										{LIST_NAMES.map((name) => (
+											<li key={name}>{name}</li>
 										))}
 									</ul>
 								</ModalBody>
 								<ModalFooter bordered>
 									<Button onClick={close}>取消</Button>
-									<Button icon={DownloadIcon} onClick={close} type="primary">
-										下载
+									<Button icon={ListPlusIcon} onClick={close} type="primary">
+										加入
 									</Button>
 								</ModalFooter>
 							</Modal>
@@ -203,27 +205,27 @@ function States() {
 	);
 }
 
-function ExportList() {
+function AddToList() {
 	const [open, setOpen] = useState(false);
 	const [done, setDone] = useState(false);
 	return (
 		<>
-			<Button onClick={() => setOpen(true)}>导出 24 人</Button>
-			{done && <span className="text-fg-tertiary text-xs">已下载</span>}
+			<Button onClick={() => setOpen(true)}>加入清单</Button>
+			{done && <span className="text-fg-tertiary text-xs">已加入 24 人</span>}
 			<Modal
 				onCancel={() => setOpen(false)}
 				open={open}
-				title="导出这 24 人"
+				title="加入清单"
 				width={420}
 			>
 				<ModalBody className="flex flex-col gap-4">
 					<p className="text-fg-secondary">
-						一份 Excel 表格，保留完整工号和匹配证据。
+						把已选的 24 人加入下面的清单，已在清单里的人不会重复加入。
 					</p>
 					<div className="flex flex-wrap gap-1.5">
-						{["当前岗位", "部门", "职级档", "学历"].map((col) => (
-							<Tag key={col} variant="outlined">
-								{col}
+						{["平台负责人储备", "增长中心急招"].map((name) => (
+							<Tag key={name} variant="outlined">
+								{name}
 							</Tag>
 						))}
 					</div>
@@ -231,14 +233,14 @@ function ExportList() {
 				<ModalFooter>
 					<Button onClick={() => setOpen(false)}>取消</Button>
 					<Button
-						icon={DownloadIcon}
+						icon={ListPlusIcon}
 						onClick={() => {
 							setDone(true);
 							setOpen(false);
 						}}
 						type="primary"
 					>
-						下载
+						加入
 					</Button>
 				</ModalFooter>
 			</Modal>
@@ -291,10 +293,10 @@ function Usage() {
 				<DeleteRecord />
 			</Example>
 			<Example
-				description="导出前说清表里有什么；确定钮的文字写动作。"
-				title="导出名单"
+				description="加入前说清会加到哪里；确定钮的文字写动作。"
+				title="加入清单"
 			>
-				<ExportList />
+				<AddToList />
 			</Example>
 		</ExampleGrid>
 	);
@@ -313,11 +315,11 @@ export function ModalPage() {
 					"删除这类收不回的动作用 confirmModal({ title, content, okText, onOk }) 问一句：onOk 返回 Promise 时确定钮转圈，兑现后关上；<ModalHost /> 在应用根上挂一次。",
 					"ModalBody 负责正文滚动，ModalFooter 是它的同级节点。需要表单时，用 Form 包住两者，提交按钮仍属于同一个表单。提交时以 closable={false} 锁定背板、Esc 与关闭按钮。",
 				],
-				usage: `<Modal onCancel={close} open={open} title="导出名单">
-  <ModalBody>名单包含当前条件下的候选人。</ModalBody>
+				usage: `<Modal onCancel={close} open={open} title="加入清单">
+  <ModalBody>把已选的人加入这份清单。</ModalBody>
   <ModalFooter>
     <Button onClick={close}>取消</Button>
-    <Button onClick={exportList} type="primary">导出</Button>
+    <Button onClick={collect} type="primary">加入</Button>
   </ModalFooter>
 </Modal>`,
 			}}

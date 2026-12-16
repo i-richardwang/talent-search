@@ -8,6 +8,7 @@ import {
 	useTargetQuery,
 } from "../-components/admin-page";
 import { useLocalDay } from "../-lib/local-day";
+import { titled } from "../-lib/page-title";
 import { PeopleTable } from "./-components/people-table";
 
 export const Route = createFileRoute("/data")({
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/data")({
 		list: await dataList({ data: deps }),
 		today: localDate(new Date()),
 	}),
-	head: () => ({ meta: [{ title: "人员总库 · 人才搜索" }] }),
+	head: titled("人员总库"),
 	component: Data,
 });
 

@@ -5,26 +5,34 @@ import { z } from "zod";
 import { EMBED_DIM } from "#/db/schema";
 import { endpointPolicy, positiveInt } from "./endpoint";
 
-const BASE_URL = process.env.EMBED_BASE_URL?.trim();
-const API_KEY = process.env.EMBED_API_KEY;
-const MODEL = process.env.EMBED_MODEL?.trim();
-const SPACE_ID = process.env.EMBED_SPACE_ID?.trim();
-
-const TIMEOUT_MS = positiveInt(process.env.EMBED_TIMEOUT_MS, 30_000);
-
 /** 词表整理需批量嵌入大量词条，较高重试次数可避免偶发抖动中断整轮任务。 */
 const RETRIES = 4;
 
-export function embedConfigured(): boolean {
-	return Boolean(BASE_URL && MODEL && SPACE_ID);
+function embedSettings(env: NodeJS.ProcessEnv = process.env) {
+	const baseURL = env.EMBED_BASE_URL?.trim();
+	const model = env.EMBED_MODEL?.trim();
+	const spaceId = env.EMBED_SPACE_ID?.trim();
+	if (!baseURL || !model || !spaceId) return null;
+	return {
+		baseURL,
+		apiKey: env.EMBED_API_KEY,
+		model,
+		spaceId,
+		timeoutMs: positiveInt(env.EMBED_TIMEOUT_MS, 30_000),
+	};
+}
+
+export function embedConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+	return embedSettings(env) !== null;
 }
 
 function configured() {
-	if (!BASE_URL || !MODEL || !SPACE_ID)
+	const config = embedSettings();
+	if (!config)
 		throw new Error(
 			"嵌入端点未配置：需要 EMBED_BASE_URL、EMBED_MODEL 与 EMBED_SPACE_ID（见 .env.example）",
 		);
-	return { baseURL: BASE_URL, model: MODEL, spaceId: SPACE_ID };
+	return config;
 }
 
 /** 模型、权重或归一化策略变更时需更换 EMBED_SPACE_ID 以隔离缓存。 */
@@ -42,8 +50,8 @@ function getModel() {
 	model ??= createOpenAICompatible({
 		name: "talent-embed",
 		baseURL: config.baseURL,
-		...(API_KEY && { apiKey: API_KEY }),
-		fetch: endpointPolicy({ timeoutMs: TIMEOUT_MS, retries: RETRIES }),
+		...(config.apiKey && { apiKey: config.apiKey }),
+		fetch: endpointPolicy({ timeoutMs: config.timeoutMs, retries: RETRIES }),
 	}).embeddingModel(config.model);
 	return model;
 }

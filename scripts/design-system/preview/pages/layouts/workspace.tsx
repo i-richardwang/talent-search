@@ -153,7 +153,6 @@ function Workspace({ scene }: { scene: ListScene }) {
 								: null
 						}
 						mode="conversation"
-						onAll={() => picks.pickAll(false)}
 						onChange={updateView}
 						onEditQuery={noop}
 						onMore={noop}
@@ -176,6 +175,7 @@ function Workspace({ scene }: { scene: ListScene }) {
 				mode="conversation"
 				onClose={() => setHelp(false)}
 				open={help}
+				picking
 			/>
 		</>
 	);

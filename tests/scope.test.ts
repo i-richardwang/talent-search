@@ -10,7 +10,7 @@ const { execute, probe } = await import("#/search/execute");
 const { findPhrases, suggest } = await import("#/search/search");
 const { discover } = await import("#/server/discover");
 const { listTerms } = await import("#/server/terms");
-const { canExport, personDetail, peoplePage } = await import("#/server/data");
+const { personDetail, peoplePage } = await import("#/server/data");
 const { segmentTexts } = await import("#/server/judged");
 const { createTurn } = await import("#/server/turn");
 const { emptySpec } = await import("#/search/spec");
@@ -107,7 +107,7 @@ describe("名单和试跑只有范围里的人", () => {
 	});
 });
 
-describe("详情、数据页和导出", () => {
+describe("详情和数据页", () => {
 	test("范围外的人的详情和不存在的人一样是 null", async () => {
 		const scope = { account: ride };
 		assert.equal((await personDetail(scope, "R1"))?.person.personId, "R1");
@@ -119,26 +119,6 @@ describe("详情、数据页和导出", () => {
 			(await peoplePage({ account: id }, "", 1)).rows.map((r) => r.personId);
 		assert.deepEqual(await rows(ride), ["R1"]);
 		assert.deepEqual(await rows(none), []);
-	});
-
-	test("导出逐人核对范围、资料标记和重复选择", async () => {
-		const scope = { account: ride };
-		const result = await execute(query(everyone), chain);
-		const person = result.results.find(
-			(r) => r.person.personId === "R1",
-		)?.person;
-		assert.ok(person);
-		const entry = { personId: person.personId, accessKey: person.accessKey };
-		assert.equal(await canExport(scope, [entry]), true);
-		assert.equal(
-			await canExport(scope, [entry, { ...entry, personId: "F1" }]),
-			false,
-		);
-		assert.equal(await canExport(scope, [entry, entry]), false);
-		assert.equal(
-			await canExport(scope, [{ ...entry, accessKey: "0".repeat(32) }]),
-			false,
-		);
 	});
 });
 

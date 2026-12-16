@@ -87,6 +87,17 @@ const EXCLUDING = asQuery([RECOMMEND, EXCLUDE_INTERN]);
 
 const NOBODY_CONDITIONS = asQuery([RECOMMEND, SCHOOL_E]);
 
+const CONTACTED: QueryCondition = {
+	id: "sample-contacted",
+	label: "半年内联系过",
+	mode: "must",
+	from: "person",
+	where:
+		"exists (select 1 from touch t where t.person_id = p.person_id and t.touched_at >= current_date - interval '6 months')",
+};
+
+const WITH_CONTACTED = [...asQuery([RECOMMEND]), CONTACTED];
+
 type EmptyCase<K extends EmptyReason["kind"]> = [
 	name: string,
 	reason: Extract<EmptyReason, { kind: K }>,
@@ -125,6 +136,18 @@ const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
 	],
 	overflowPopulation: [
 		["overflowPopulation", { kind: "overflowPopulation" }, SPEC],
+	],
+	disabledConditions: [
+		[
+			"disabledConditions",
+			{ kind: "disabledConditions", ids: [CONTACTED.id] },
+			{ query: { conditions: WITH_CONTACTED } },
+		],
+		[
+			"disabledConditions · 只有这一项",
+			{ kind: "disabledConditions", ids: [CONTACTED.id] },
+			{ query: { conditions: [CONTACTED] } },
+		],
 	],
 	allDisabled: [
 		[

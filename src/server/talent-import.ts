@@ -20,9 +20,11 @@ import {
 } from "#/ingestion/publish";
 import type { Resume } from "#/ingestion/resume";
 import type { Touch } from "#/ingestion/touch";
+import { assertModuleEnabled } from "#/lib/deployment.server";
 import type { ProfileRange } from "#/lib/visibility";
 import { digest, files } from "#/storage/files";
 import { recordPeople } from "./audit";
+import { resumeConfigured } from "./chat";
 
 const capturedDay =
 	"to_char(t.created_at at time zone 'UTC','YYYY-MM-DD') as day";
@@ -34,6 +36,7 @@ export async function uploadResume(
 	bytes: Uint8Array,
 	touch: Touch | null = null,
 ) {
+	assertModuleEnabled("pool");
 	if (
 		!bytes.length ||
 		bytes.length > 20 * 1024 * 1024 ||
@@ -105,8 +108,7 @@ type ImportStage =
 	| "资料发布";
 function failureReason(stage: ImportStage, error: unknown) {
 	if (stage !== "离线模型") return "处理失败";
-	if (!process.env.RESUME_BASE_URL?.trim() || !process.env.RESUME_MODEL?.trim())
-		return "端点未配置";
+	if (!resumeConfigured()) return "端点未配置";
 	for (let e = error; e instanceof Error; e = e.cause) {
 		if (e.name === "TimeoutError" || e.name === "AbortError")
 			return "请求超时或中止";
@@ -214,6 +216,7 @@ export async function decideImport(
 	id: string,
 	choice: Decision | "retry",
 ) {
+	assertModuleEnabled("pool");
 	return corpusTransaction(async (c) => {
 		const { rows } = await c.query<ImportRow>(
 			`select t.*,${capturedDay} from resume_import t where t.id=$1 and t.owner_id=$2 and t.status in ('failed','review') for update`,
@@ -234,6 +237,7 @@ export async function decideImport(
 }
 
 export async function reviewImport(user: string, id: string) {
+	assertModuleEnabled("pool");
 	const review = await withReadSnapshot({ account: user }, async (c) => {
 		const { rows } = await c.query<
 			ImportRow & {

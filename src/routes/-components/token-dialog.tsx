@@ -17,7 +17,10 @@ import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import {
+	type Abilities,
+	canWriteWorkspace,
 	TOKEN_LIFETIMES,
 	TOKEN_NAME_MAX,
 	TOKEN_SCOPE_LABEL,
@@ -33,10 +36,48 @@ import {
 	removeApiToken,
 } from "#/server/workspace-functions";
 
-const SCOPE_HINT: Record<TokenScope, string> = {
-	read: "只能查人、看寻访清单和跟进",
-	operate: "还能登记联系、整理寻访清单、调整跟进人",
-};
+function tokenCopy(abilities: Abilities) {
+	const listRead = abilities["list:read"];
+	const listWrite = abilities["list:write"];
+	const poolRead = abilities["pool:read"];
+	const poolOperate = abilities["pool:operate"];
+	const writable = canWriteWorkspace(abilities);
+	const readItems = [
+		"查人",
+		...(listRead ? ["看寻访清单"] : []),
+		...(poolOperate
+			? ["看外部人才库和跟进"]
+			: poolRead
+				? ["看外部人才库"]
+				: []),
+	];
+	const writeItems = [
+		...(poolOperate ? ["登记联系"] : []),
+		...(listWrite ? ["整理寻访清单"] : []),
+		...(poolOperate ? ["调整跟进人"] : []),
+	];
+	const summary = writable
+		? [
+				"查人",
+				...(listWrite ? ["整理寻访清单"] : []),
+				...(poolOperate
+					? ["登记联系和跟进"]
+					: poolRead
+						? ["看外部人才库"]
+						: []),
+			].join("、")
+		: readItems.length > 1
+			? readItems.join("、")
+			: "查人、看档案";
+	return {
+		writable,
+		summary,
+		hint: {
+			read: `只能${readItems.join("、")}`,
+			operate: `还能${writeItems.join("、")}`,
+		} satisfies Record<TokenScope, string>,
+	};
+}
 
 const FOREVER = "forever";
 
@@ -105,6 +146,9 @@ function TokenDialogContent({
 	onBusyChange: (busy: boolean) => void;
 	onClose: () => void;
 }) {
+	const { abilities } = useViewerPermissions();
+	const copy = tokenCopy(abilities);
+	const { writable } = copy;
 	const [tokens, setTokens] = useState<TokenSummary[] | null>(null);
 	const [issued, setIssued] = useState<string | null>(null);
 	const [scope, setScope] = useState<TokenScope>("read");
@@ -153,7 +197,10 @@ function TokenDialogContent({
 			<ModalBody className="flex flex-col gap-5">
 				<Text type="secondary">
 					用个人访问令牌把你自己的 AI 助手（如 Claude Code、Codex）通过 MCP
-					连到人才搜索，代你查人、整理寻访清单和跟进。令牌的权限不会超过你的账号，经它做的每次查看和修改都会记入审计日志。
+					连到人才搜索，代你{copy.summary}。
+					{writable
+						? "令牌的权限不会超过你的账号，经它做的每次查看和修改都会记入审计日志。"
+						: "令牌只能查看，权限不会超过你的账号，经它做的每次查看都会记入审计日志。"}
 				</Text>
 				{issued ? (
 					<div className="flex flex-col gap-3">
@@ -178,7 +225,7 @@ function TokenDialogContent({
 								const { token } = await issueApiToken({
 									data: {
 										name: String(fields.name ?? ""),
-										scope,
+										scope: writable ? scope : "read",
 										expiresInDays,
 									},
 								});
@@ -204,23 +251,25 @@ function TokenDialogContent({
 								required
 							/>
 						</Form.Field>
-						<Form.Field desc={SCOPE_HINT[scope]} label="权限">
-							<RadioGroup
-								aria-label="权限"
-								className="flex flex-wrap gap-x-4 gap-y-2"
-								disabled={busy}
-								onChange={(next) =>
-									setScope(next === "operate" ? "operate" : "read")
-								}
-								value={scope}
-							>
-								{TOKEN_SCOPES.map((s) => (
-									<Radio key={s} value={s}>
-										{TOKEN_SCOPE_LABEL[s]}
-									</Radio>
-								))}
-							</RadioGroup>
-						</Form.Field>
+						{writable && (
+							<Form.Field desc={copy.hint[scope]} label="权限">
+								<RadioGroup
+									aria-label="权限"
+									className="flex flex-wrap gap-x-4 gap-y-2"
+									disabled={busy}
+									onChange={(next) =>
+										setScope(next === "operate" ? "operate" : "read")
+									}
+									value={scope}
+								>
+									{TOKEN_SCOPES.map((s) => (
+										<Radio key={s} value={s}>
+											{TOKEN_SCOPE_LABEL[s]}
+										</Radio>
+									))}
+								</RadioGroup>
+							</Form.Field>
+						)}
 						<Form.Field label="有效期">
 							<RadioGroup
 								aria-label="有效期"
@@ -276,7 +325,9 @@ function TokenDialogContent({
 									title={
 										<span className="flex flex-wrap items-center gap-2">
 											{token.name}
-											<Tag size="small">{TOKEN_SCOPE_LABEL[token.scope]}</Tag>
+											{writable && (
+												<Tag size="small">{TOKEN_SCOPE_LABEL[token.scope]}</Tag>
+											)}
 										</span>
 									}
 								/>

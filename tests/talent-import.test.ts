@@ -507,7 +507,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		(await originals.resumeResponse("limited", privateFile.id, false)).status,
 		404,
 	);
-	const { canExport, personDetail } = await import("#/server/data");
+	const { personDetail } = await import("#/server/data");
 	assert.equal(
 		(await personDetail({ account: OWNER }, "synthetic-staff"))?.person
 			.personId,
@@ -520,27 +520,6 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	assert.equal(
 		(await personDetail({ account: "limited" }, "internal-test"))?.person.empId,
 		null,
-	);
-	const visibleStamp = await withReadSnapshot(
-		{ account: OWNER },
-		async (c) =>
-			(
-				await c.query(
-					"select access_key from person_card where person_id='internal-test'",
-				)
-			).rows[0].access_key,
-	);
-	assert.equal(
-		await canExport({ account: OWNER }, [
-			{ personId: "internal-test", accessKey: visibleStamp },
-		]),
-		true,
-	);
-	assert.equal(
-		await canExport({ account: "limited" }, [
-			{ personId: "internal-test", accessKey: visibleStamp },
-		]),
-		false,
 	);
 	await assert.rejects(
 		api.uploadResume("limited", nested, "合成.pdf", pdf("Unauthorized")),

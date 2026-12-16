@@ -1,0 +1,705 @@
+import "./dom";
+import assert from "node:assert/strict";
+import { afterEach, describe, test } from "node:test";
+import type { ReactNode } from "react";
+import type { Root } from "react-dom/client";
+import type { PoolAccess } from "#/lib/auth";
+import type { ModuleSet } from "#/lib/modules";
+
+const { MotionGlobalConfig } = await import("motion/react");
+// happy-dom 的动画不会结束，卸载弹窗时取消动画会抛未处理的拒绝。
+MotionGlobalConfig.skipAnimations = true;
+
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { renderToStaticMarkup } = await import("react-dom/server");
+const { isNotFound } = await import("@tanstack/react-router");
+const { WorkspaceContextProvider } = await import(
+	"#/components/workspace-context"
+);
+const { Roster } = await import("#/components/roster-cells");
+const { PersonDetail } = await import("#/components/person-detail");
+const { abilitiesOf } = await import("#/lib/auth");
+const { internalWordsIn } = await import("#/lib/internal-words");
+const { deploymentOf, EDITION_MANIFEST } = await import("#/lib/modules");
+const { pageAt, tablePage } = await import("#/lib/paging");
+const { AccountMenu } = await import("#/routes/-components/account-menu");
+const { NavContent } = await import("#/routes/-components/nav-content");
+const { TokenDialog } = await import("#/routes/-components/token-dialog");
+const { AccountsPage } = await import(
+	"#/routes/accounts/-components/accounts-page"
+);
+const { AuditTable } = await import("#/routes/audit/-components/audit-table");
+const { LoginScreen } = await import("#/routes/login/-components/login-screen");
+const { Route: candidatesRoute } = await import("#/routes/candidates/route");
+const { CandidateMembers } = await import(
+	"#/routes/candidates/-components/candidate-members"
+);
+const { Route: importRoute } = await import(
+	"#/routes/candidates_.imports.$taskId/route"
+);
+const { PeopleTable } = await import("#/routes/data/-components/people-table");
+const { Route: followUpsRoute } = await import("#/routes/follow-ups/route");
+const { FollowUpsTable } = await import(
+	"#/routes/follow-ups/-components/follow-ups-table"
+);
+const { Route: listRoute } = await import("#/routes/lists/$listId/route");
+const { Route: listsRoute } = await import("#/routes/lists/index");
+const { PersonProfilePage } = await import("#/routes/p/$personId");
+const { KeyHelp } = await import("#/routes/s/$turnId/-components/key-help");
+const { ResultList } = await import(
+	"#/routes/s/$turnId/-components/result-list"
+);
+const { filterFields } = await import("#/routes/s/$turnId/-lib/filters");
+const { activeView } = await import("#/routes/s/$turnId/-lib/view-params");
+const { usePicking, usePicks } = await import("#/routes/s/$turnId/-lib/picks");
+const { AssemblyCard } = await import(
+	"#/routes/tasks/-components/assembly-card"
+);
+const { TaskBoard } = await import("#/routes/tasks/-components/task-board");
+const { deploymentAssembly } = await import("#/server/assembly");
+const { withDeployment } = await import("#/lib/deployment.server");
+const admin = await import("../scripts/design-system/preview/samples/admin");
+const { OUTCOME } = await import(
+	"../scripts/design-system/preview/samples/people"
+);
+const { SAMPLE_TODAY, samplePerson } = await import(
+	"../scripts/design-system/preview/samples/person"
+);
+const { Routed } = await import("../scripts/design-system/preview/routed");
+const { visibleText } = await import("./render");
+
+const SEARCH = EDITION_MANIFEST.search.modules;
+const SOURCING = EDITION_MANIFEST.sourcing.modules;
+const WORKBENCH = EDITION_MANIFEST.workbench.modules;
+const SEARCH_MCP: ModuleSet = { ...SEARCH, mcp: true };
+const POOL_MCP: ModuleSet = { ...SEARCH, pool: true, mcp: true };
+const POOL_COPILOT: ModuleSet = { ...SEARCH, pool: true, copilot: true };
+
+const deployed = (modules: ModuleSet) => deploymentOf(modules);
+
+/** 默认用管理员，验证管理员也越不过部署上限。 */
+function userIn(
+	modules: ModuleSet,
+	account: { role: string; poolAccess: PoolAccess } = {
+		role: "admin",
+		poolAccess: "operate",
+	},
+) {
+	const abilities = abilitiesOf(account, modules);
+	return {
+		id: "viewer",
+		name: "演示管理员",
+		username: "admin",
+		admin: account.role === "admin",
+		abilities,
+		touchAssist: false,
+		copilot: abilities["copilot:use"],
+		orgs: ["示例科技"],
+	};
+}
+
+function html(
+	modules: ModuleSet,
+	node: ReactNode,
+	url = "/",
+	account?: { role: string; poolAccess: PoolAccess },
+) {
+	return renderToStaticMarkup(
+		<Routed
+			deployment={deployed(modules)}
+			root={{ user: userIn(modules, account) }}
+			url={url}
+		>
+			{node}
+		</Routed>,
+	);
+}
+
+const seen = (
+	modules: ModuleSet,
+	node: ReactNode,
+	url?: string,
+	account?: { role: string; poolAccess: PoolAccess },
+) => visibleText(html(modules, node, url, account));
+
+let mounted: Root[] = [];
+afterEach(async () => {
+	await act(async () => {
+		for (const root of mounted) root.unmount();
+	});
+	mounted = [];
+	document.body.innerHTML = "";
+});
+
+async function mount(
+	modules: ModuleSet,
+	node: ReactNode,
+	account?: { role: string; poolAccess: PoolAccess },
+	url = "/",
+) {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	mounted.push(root);
+	await act(async () => {
+		root.render(
+			<Routed
+				deployment={deployed(modules)}
+				root={{ user: userIn(modules, account) }}
+				url={url}
+			>
+				{node}
+			</Routed>,
+		);
+	});
+	return host;
+}
+
+const FIRST = OUTCOME.results[0]?.person ?? assert.fail("示例名单为空");
+
+/** 先选中第一个人：能选人的形态应浮起已选工具条。 */
+function Results() {
+	const picks = usePicks("t1", OUTCOME);
+	const picked = new Map([
+		[FIRST.personId, { personId: FIRST.personId, name: FIRST.name, rank: 1 }],
+	]);
+	return (
+		<ResultList
+			canMore={false}
+			failure={null}
+			growing={false}
+			mode="conversation"
+			onChange={() => {}}
+			onMore={() => {}}
+			onReviseQuery={() => {}}
+			outcome={OUTCOME}
+			personId={undefined}
+			picks={{ ...picks, picked }}
+			spec={{ conditions: [] }}
+			turnId="t1"
+			wait={null}
+		/>
+	);
+}
+
+function SearchKeys() {
+	return (
+		<KeyHelp
+			editable
+			mode="conversation"
+			onClose={() => {}}
+			open
+			picking={usePicking().enabled}
+		/>
+	);
+}
+
+const EMPLOYEES = admin.PEOPLE_ROWS.filter(
+	(row) => row.talentType === "在职员工",
+);
+
+const people = (modules: ModuleSet) =>
+	seen(
+		modules,
+		<PeopleTable
+			list={tablePage(EMPLOYEES, EMPLOYEES.length, pageAt(EMPLOYEES.length, 1))}
+			q=""
+			selected={undefined}
+			today={SAMPLE_TODAY}
+		/>,
+		"/data",
+	);
+
+const accounts = (modules: ModuleSet) =>
+	seen(
+		modules,
+		<AccountsPage
+			actions={{
+				create: async () => null,
+				orgs: async () => [],
+				reset: async () => "",
+				setAdmin: async () => {},
+				setDisabled: async () => {},
+				setPermissions: async () => {},
+			}}
+			list={tablePage(
+				admin.ACCOUNT_ROWS,
+				admin.ACCOUNT_ROWS.length,
+				pageAt(admin.ACCOUNT_ROWS.length, 1),
+			)}
+			q=""
+			self="admin"
+		/>,
+		"/accounts",
+	);
+
+const EMPLOYEE = samplePerson("T0101") ?? assert.fail("缺少示例员工");
+
+async function accountMenu(modules: ModuleSet) {
+	const user = userIn(modules);
+	const host = await mount(modules, <AccountMenu user={user} />);
+	const trigger = host.querySelector("button") ?? assert.fail("没有账号菜单");
+	await act(async () => trigger.click());
+	return document.body.textContent ?? "";
+}
+
+describe("纯净寻才（search）不留清单、外部人才库与整理助手的痕迹", () => {
+	test("导航只剩搜索、人才目录与系统管理", () => {
+		const text = seen(SEARCH, <NavContent />);
+		assert.match(text, /新搜索/);
+		assert.match(text, /人员总库/);
+		for (const gone of ["寻访清单", "外部人才库", "我的跟进", "整理助手"])
+			assert.doesNotMatch(text, new RegExp(gone));
+	});
+
+	test("名单没有选择框，选了人也不浮出工具条", () => {
+		const markup = html(SEARCH, <Results />, "/s/t1");
+		assert.match(visibleText(markup), new RegExp(FIRST.name));
+		assert.doesNotMatch(markup, /role="checkbox"/);
+		assert.doesNotMatch(markup, /ui-list-view-pick/);
+		assert.doesNotMatch(visibleText(markup), /已选|加入清单/);
+	});
+
+	test("快捷键说明不提选人", async () => {
+		await mount(SEARCH, <SearchKeys />);
+		const text = document.body.textContent ?? "";
+		assert.match(text, /切换员工/);
+		assert.match(text, /关闭正在看的详情/);
+		assert.doesNotMatch(text, /选择或取消|连续选择|已选/);
+	});
+
+	test("人员总库按任职信息分列，不提简历和跟进", () => {
+		const text = people(SEARCH);
+		assert.match(text, /员工 部门 岗位与职级 序列/);
+		for (const gone of ["人才类型", "求职意向", "下次跟进", "公司"])
+			assert.doesNotMatch(text, new RegExp(gone));
+		assert.match(
+			html(
+				SEARCH,
+				<PeopleTable
+					list={tablePage([], 0, pageAt(0, 1))}
+					q=""
+					selected={undefined}
+					today={SAMPLE_TODAY}
+				/>,
+				"/data",
+			),
+			/placeholder="搜索姓名、工号、部门或岗位"/,
+		);
+	});
+
+	test("完整档案单栏居中，没有空侧栏，页头没有操作", () => {
+		const markup = html(
+			SEARCH,
+			<PersonProfilePage data={EMPLOYEE} today={SAMPLE_TODAY} />,
+			"/p/T0101",
+		);
+		assert.doesNotMatch(markup, /<aside/);
+		assert.match(markup, /max-w-page/);
+		const text = visibleText(markup);
+		assert.doesNotMatch(text, /寻访清单|联系记录/);
+		const header = markup.match(/<header[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
+		assert.doesNotMatch(header, /加入清单|登记联系/);
+	});
+
+	test("档案抽屉只有履历时不画页签栏", () => {
+		const markup = html(
+			SEARCH,
+			<PersonDetail data={EMPLOYEE} today={SAMPLE_TODAY} />,
+			"/data/T0101",
+		);
+		assert.doesNotMatch(markup, /role="tablist"/);
+		assert.doesNotMatch(visibleText(markup), /寻访清单/);
+	});
+
+	test("账号页不出现外部人才库", () => {
+		const text = accounts(SEARCH);
+		assert.match(text, /数据范围/);
+		assert.doesNotMatch(text, /外部人才库/);
+	});
+
+	test("审计页空态与搜索提示按启用模块收口，纯净寻才不提简历、清单与跟进", () => {
+		const emptyList = tablePage([], 0, pageAt(0, 1));
+		const opsSearch = seen(
+			SEARCH,
+			<AuditTable list={emptyList} q="" view="operations" />,
+			"/audit",
+		);
+		assert.doesNotMatch(opsSearch, /清单|跟进|简历/);
+		const accessSearch = html(
+			SEARCH,
+			<AuditTable list={emptyList} q="" view="access" />,
+			"/audit",
+		);
+		assert.doesNotMatch(visibleText(accessSearch), /打开简历/);
+		assert.match(accessSearch, /placeholder="搜索操作方、姓名或工号"/);
+
+		const opsSourcing = seen(
+			SOURCING,
+			<AuditTable list={emptyList} q="" view="operations" />,
+			"/audit",
+		);
+		assert.match(opsSourcing, /维护寻访清单/);
+		assert.doesNotMatch(opsSourcing, /跟进|简历/);
+
+		const opsWorkbench = seen(
+			WORKBENCH,
+			<AuditTable list={emptyList} q="" view="operations" />,
+			"/audit",
+		);
+		assert.match(opsWorkbench, /维护清单与跟进/);
+	});
+
+	test("登录页按实例名展示专属副标题，不设实例名时不留空行", () => {
+		const named = renderToStaticMarkup(
+			<Routed
+				deployment={{
+					edition: "search",
+					modules: SEARCH,
+					instanceName: "网约车",
+				}}
+				root={{ user: null }}
+				url="/login"
+			>
+				<LoginScreen onSignIn={async () => {}} />
+			</Routed>,
+		);
+		assert.match(visibleText(named), /人才搜索 · 网约车/);
+		assert.match(named, /<h1[^>]*>登录人才搜索<\/h1><p[^>]*>网约车<\/p>/);
+
+		const plain = renderToStaticMarkup(
+			<Routed
+				deployment={{ edition: "search", modules: SEARCH, instanceName: null }}
+				root={{ user: null }}
+				url="/login"
+			>
+				<LoginScreen onSignIn={async () => {}} />
+			</Routed>,
+		);
+		assert.doesNotMatch(plain, /<h1[^>]*>登录人才搜索<\/h1><p/);
+	});
+
+	test("账号菜单没有访问令牌", async () => {
+		const text = await accountMenu(SEARCH);
+		assert.match(text, /修改密码/);
+		assert.doesNotMatch(text, /访问令牌/);
+	});
+
+	test("筛选栏不出现外部人才库的维度，地址里的外部筛选项也会按当前模块收敛", () => {
+		const keys = filterFields(OUTCOME.facets, {}, SEARCH).map((f) => f.key);
+		for (const gone of ["talentType", "touchIntent", "touchRecency"] as const)
+			assert.ok(!keys.includes(gone), gone);
+		assert.ok(
+			filterFields(OUTCOME.facets, {}, WORKBENCH).some(
+				(f) => f.key === "talentType",
+			),
+		);
+		const raw = {
+			talentType: ["外部候选人"],
+			touchIntent: ["开放可聊"],
+			touchRecency: ["一周内"],
+			level: ["P6"],
+			n: 50,
+		};
+		assert.deepEqual(activeView(raw, SEARCH), { level: ["P6"], n: 50 });
+		assert.deepEqual(activeView(raw, WORKBENCH), raw);
+	});
+});
+
+describe("只开个人工作台 MCP（search + mcp）", () => {
+	test("账号菜单有访问令牌", async () => {
+		assert.match(await accountMenu(SEARCH_MCP), /访问令牌/);
+	});
+
+	test("令牌只能签只读，不给查看与维护的选项", async () => {
+		await mount(SEARCH_MCP, <TokenDialog onClose={() => {}} open />);
+		const text = document.body.textContent ?? "";
+		assert.match(text, /查人、看档案/);
+		assert.match(text, /令牌只能查看/);
+		assert.doesNotMatch(text, /查看与维护|寻访清单|跟进/);
+		assert.equal(
+			document.body.querySelector('[role="radiogroup"][aria-label="权限"]'),
+			null,
+		);
+	});
+
+	test("工作台形态仍可选查看与维护", async () => {
+		await mount(WORKBENCH, <TokenDialog onClose={() => {}} open />);
+		assert.match(document.body.textContent ?? "", /查看与维护/);
+	});
+
+	test("无清单且外部人才库仅只读的账号：令牌收窄为仅查看，不提登记联系或整理清单", async () => {
+		await mount(POOL_MCP, <TokenDialog onClose={() => {}} open />, {
+			role: "user",
+			poolAccess: "read",
+		});
+		const text = document.body.textContent ?? "";
+		assert.match(text, /查人、看外部人才库/);
+		assert.match(text, /令牌只能查看/);
+		assert.doesNotMatch(text, /查看与维护|登记联系|整理寻访清单/);
+		assert.equal(
+			document.body.querySelector('[role="radiogroup"][aria-label="权限"]'),
+			null,
+		);
+	});
+});
+
+describe("内部寻访（sourcing）", () => {
+	test("导航有寻访清单，没有外部人才库与跟进", () => {
+		const text = seen(SOURCING, <NavContent />);
+		assert.match(text, /寻访清单/);
+		assert.doesNotMatch(text, /外部人才库|我的跟进/);
+	});
+
+	test("名单可以选人并加入清单", () => {
+		const markup = html(SOURCING, <Results />, "/s/t1");
+		assert.match(markup, /role="checkbox"/);
+		assert.match(visibleText(markup), /已选\s*1\s*人/);
+		assert.match(visibleText(markup), /加入清单/);
+	});
+
+	test("人员总库与账号页仍是纯内部", () => {
+		assert.match(people(SOURCING), /员工 部门 岗位与职级 序列/);
+		assert.doesNotMatch(accounts(SOURCING), /外部人才库/);
+	});
+
+	test("档案抽屉有寻访清单页签", () => {
+		const markup = html(
+			SOURCING,
+			<PersonDetail data={EMPLOYEE} today={SAMPLE_TODAY} />,
+			"/data/T0101",
+		);
+		assert.match(markup, /role="tablist"/);
+		assert.match(visibleText(markup), /寻访清单/);
+	});
+});
+
+describe("外部人才库加整理助手（pool + copilot，无清单）", () => {
+	test("可以选人交给整理助手，但没有加入清单", () => {
+		const markup = html(POOL_COPILOT, <Results />, "/s/t1");
+		assert.match(markup, /role="checkbox"/);
+		const text = visibleText(markup);
+		assert.match(text, /已选\s*1\s*人/);
+		assert.doesNotMatch(text, /加入清单/);
+	});
+
+	test("导航有外部人才库、跟进与整理助手，没有寻访清单", () => {
+		const text = seen(
+			POOL_COPILOT,
+			<WorkspaceContextProvider>
+				<NavContent />
+			</WorkspaceContextProvider>,
+		);
+		assert.match(text, /我的跟进 外部人才库 整理助手/);
+		assert.doesNotMatch(text, /寻访清单/);
+	});
+
+	test("人员总库保留外部人才库的四列", () => {
+		assert.match(people(POOL_COPILOT), /人员 人才类型 求职意向 下次跟进/);
+	});
+
+	test("外部人才库看板在寻访清单关闭时隐藏加入清单，只读账号不显示复选框", async () => {
+		const row = {
+			personId: "C01",
+			name: "林候选",
+			talentType: "外部候选人",
+			curDept: "",
+			curTitle: "",
+			curLevel: "",
+			recentCompany: "示例科技",
+			recentTitle: "架构师",
+			ownerId: "viewer",
+			ownerName: "演示管理员",
+			ownerProtected: false,
+			touchIntent: "开放可聊",
+			lastTouchedAt: "2026-12-01",
+			nextFollowUpAt: "2026-12-20",
+			latestNotes: "约下周沟通",
+		};
+		const members = {
+			tab: "members" as const,
+			table: tablePage([row], 1, pageAt(1, 1)),
+		};
+		const board = { pendingImports: 0, owners: [], q: "", list: members };
+		const actions = {
+			draftTouch: async () => ({
+				touched: SAMPLE_TODAY,
+				intent: null,
+				nextFollowUp: null,
+				notes: "",
+			}),
+			recordTouch: async () => {},
+			decide: async () => {},
+			upload: async () => {},
+			loadAssignees: async () => [],
+			assignOwners: async () => ({ updated: 0, skipped: 0 }),
+			refresh: () => {},
+		};
+		const element = (
+			<WorkspaceContextProvider>
+				<CandidateMembers
+					actions={actions}
+					board={board}
+					members={members}
+					pending={false}
+					search={{ page: undefined, q: "", tab: undefined }}
+					today={SAMPLE_TODAY}
+				/>
+			</WorkspaceContextProvider>
+		);
+		const host = await mount(POOL_COPILOT, element, undefined, "/candidates");
+		const checkboxes = host.querySelectorAll<HTMLElement>('[role="checkbox"]');
+		assert.ok(checkboxes.length >= 2, "有维护权限时仍可勾选批量分配跟进人");
+		await act(async () => {
+			checkboxes[1]?.click();
+		});
+		const toolbarText = document.body.textContent ?? "";
+		assert.match(toolbarText, /分配跟进人/);
+		assert.doesNotMatch(toolbarText, /加入清单/);
+
+		const readerMarkup = html(POOL_COPILOT, element, "/candidates", {
+			role: "user",
+			poolAccess: "read",
+		});
+		assert.doesNotMatch(readerMarkup, /role="checkbox"/);
+		assert.doesNotMatch(visibleText(readerMarkup), /加入清单/);
+	});
+
+	test("我的跟进在寻访清单关闭时隐藏寻访清单列，完整工作台保留", () => {
+		const row = {
+			personId: "C01",
+			name: "林候选",
+			talentType: "外部候选人",
+			curDept: "",
+			curTitle: "",
+			curLevel: "",
+			recentCompany: "示例科技",
+			recentTitle: "架构师",
+			ownerId: "viewer",
+			ownerName: "演示管理员",
+			ownerProtected: false,
+			touchIntent: "开放可聊",
+			lastTouchedAt: "2026-12-01",
+			nextFollowUpAt: "2026-12-20",
+			latestNotes: "约下周沟通",
+			lists: [{ id: "L1", name: "核心储备", stage: "待评估" as const }],
+		};
+		const table = tablePage([row], 1, pageAt(1, 1));
+		const actions = {
+			draftTouch: async () => ({
+				touched: SAMPLE_TODAY,
+				intent: null,
+				nextFollowUp: null,
+				notes: "",
+			}),
+			recordTouch: async () => {},
+			refresh: () => {},
+		};
+		const element = (
+			<Roster
+				refresh={() => {}}
+				saveTouch={async () => {}}
+				today={SAMPLE_TODAY}
+			>
+				<FollowUpsTable
+					actions={actions}
+					pending={false}
+					search={{ view: "owned" }}
+					table={table}
+				/>
+			</Roster>
+		);
+		const withoutSourcing = seen(POOL_COPILOT, element, "/follow-ups");
+		assert.match(withoutSourcing, /林候选/);
+		assert.doesNotMatch(withoutSourcing, /寻访清单|核心储备/);
+		assert.match(seen(WORKBENCH, element, "/follow-ups"), /寻访清单.*核心储备/);
+	});
+});
+
+describe("关闭的模块直接不存在", () => {
+	const guards = [
+		["外部人才库", candidatesRoute, "pool"],
+		["确认简历", importRoute, "pool"],
+		["我的跟进", followUpsRoute, "pool"],
+		["寻访清单", listsRoute, "sourcing"],
+		["清单详情", listRoute, "sourcing"],
+	] as const;
+
+	const enter = (
+		route: { options: { beforeLoad?: unknown } },
+		modules: ModuleSet,
+	) => {
+		const beforeLoad = route.options.beforeLoad as (ctx: unknown) => unknown;
+		try {
+			beforeLoad({
+				context: { deployment: deployed(modules), user: userIn(modules) },
+				search: {},
+			});
+			return "entered";
+		} catch (error) {
+			return isNotFound(error) ? "not-found" : "redirected";
+		}
+	};
+
+	for (const [name, route, module] of guards)
+		test(`${name}：声明模块归属并在关闭时 404、开启时照常进入`, () => {
+			assert.equal(route.options.staticData?.module, module);
+			assert.equal(
+				enter(route, { ...WORKBENCH, [module]: false, copilot: false }),
+				"not-found",
+			);
+			assert.equal(enter(route, WORKBENCH), "entered");
+		});
+});
+
+describe("任务页的系统装配", () => {
+	test("纯净寻才只列内核任务与能力，说的都是业务用语", () => {
+		const assembly = withDeployment("search", deploymentAssembly);
+		assert.equal(assembly.editionLabel, "纯净寻才");
+		assert.deepEqual(
+			assembly.modules.filter((m) => m.enabled),
+			[],
+		);
+		assert.ok(!assembly.queues.includes("简历导入"));
+		assert.deepEqual(
+			assembly.capabilities.map((c) => c.label),
+			["AI 搜索", "经历解析", "技能词典整理"],
+		);
+		const text = visibleText(
+			renderToStaticMarkup(<AssemblyCard assembly={assembly} />),
+		);
+		assert.match(text, /系统装配 纯净寻才/);
+		assert.match(text, /只保留人才搜索/);
+		assert.match(
+			text,
+			/未启用 寻访协作 外部人才库与跟进 站内整理助手 个人工作台 MCP/,
+		);
+		assert.deepEqual(internalWordsIn(text), []);
+	});
+
+	test("工作台列出简历导入与整理助手的接通状态", () => {
+		const assembly = withDeployment("workbench", deploymentAssembly);
+		assert.ok(assembly.queues.includes("简历导入"));
+		assert.deepEqual(assembly.capabilities.map((c) => c.label).slice(-2), [
+			"简历解析",
+			"整理助手",
+		]);
+		const markup = html(
+			WORKBENCH,
+			<TaskBoard
+				assembly={assembly}
+				busy={false}
+				judge="off"
+				lanes={admin.TASK_LANES}
+				onDone={() => {}}
+			/>,
+			"/tasks",
+		);
+		const card = visibleText(
+			renderToStaticMarkup(<AssemblyCard assembly={assembly} />),
+		);
+		assert.ok(visibleText(markup).startsWith(card));
+		assert.deepEqual(internalWordsIn(card), []);
+	});
+});

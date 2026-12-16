@@ -248,7 +248,7 @@ function FilterGroup() {
 }
 
 function Usage() {
-	const [evidence, setEvidence] = useState(true);
+	const [takeover, setTakeover] = useState(true);
 	return (
 		<ExampleGrid>
 			<Example
@@ -267,8 +267,8 @@ function Usage() {
 				description="一个是或否的设置用一个复选框，文字写勾上之后的结果。"
 				title="单项设置"
 			>
-				<Checkbox checked={evidence} onChange={setEvidence}>
-					导出时附上每条搜索条件的匹配证据
+				<Checkbox checked={takeover} onChange={setTakeover}>
+					确认已沟通并接管
 				</Checkbox>
 			</Example>
 			<Example

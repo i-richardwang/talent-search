@@ -1,4 +1,5 @@
 import type { PersonCard } from "#/db/schema";
+import { ALL_MODULES } from "#/lib/modules";
 import { overseasValue } from "#/search/dimensions";
 import { type PopulationFact, rank } from "#/search/rank";
 import {
@@ -23,7 +24,6 @@ export const PEOPLE: PersonCard[] = [
 		personId: "T0101",
 		empId: "T0101",
 		talentType: "在职员工",
-		accessKey: "synthetic",
 		recentCompany: "",
 		touchIntent: "",
 		lastTouchedAt: null,
@@ -56,7 +56,6 @@ export const PEOPLE: PersonCard[] = [
 		personId: "T0102",
 		empId: "T0102",
 		talentType: "在职员工",
-		accessKey: "synthetic",
 		recentCompany: "",
 		touchIntent: "",
 		lastTouchedAt: null,
@@ -89,7 +88,6 @@ export const PEOPLE: PersonCard[] = [
 		personId: "T0103",
 		empId: "T0103",
 		talentType: "在职员工",
-		accessKey: "synthetic",
 		recentCompany: "",
 		touchIntent: "",
 		lastTouchedAt: null,
@@ -122,7 +120,6 @@ export const PEOPLE: PersonCard[] = [
 		personId: "T0104",
 		empId: "T0104",
 		talentType: "在职员工",
-		accessKey: "synthetic",
 		recentCompany: "",
 		touchIntent: "",
 		lastTouchedAt: null,
@@ -155,7 +152,6 @@ export const PEOPLE: PersonCard[] = [
 		personId: "T0105",
 		empId: "T0105",
 		talentType: "在职员工",
-		accessKey: "synthetic",
 		recentCompany: "",
 		touchIntent: "",
 		lastTouchedAt: null,
@@ -188,7 +184,6 @@ export const PEOPLE: PersonCard[] = [
 		personId: "T0106",
 		empId: "T0106",
 		talentType: "在职员工",
-		accessKey: "synthetic",
 		recentCompany: "",
 		touchIntent: "",
 		lastTouchedAt: null,
@@ -713,6 +708,7 @@ export const FACETS: Facets = rank(
 	[],
 	{},
 	new Date(2026, 0, 1),
+	ALL_MODULES,
 ).facets;
 
 export const TWO_PAGES = 2 * RESULT_PAGE;

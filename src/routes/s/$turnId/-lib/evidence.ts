@@ -46,13 +46,3 @@ export function tenureOf(evidence: Evidence, basis: ClaimBasis) {
 		duration: years(basis.months),
 	};
 }
-
-export function evidenceText(evidence: Evidence, basis: ClaimBasis) {
-	const field = evidenceField(evidence);
-	const tenure = tenureOf(evidence, basis);
-	return dots(
-		[field.label, field.value ?? field.context].filter(Boolean).join(" "),
-		field.value === null ? null : field.context,
-		`${tenure.label} ${tenure.duration}`,
-	);
-}

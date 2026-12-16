@@ -10,6 +10,7 @@ import {
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
 import { abilitiesOf } from "#/lib/auth";
+import { ALL_MODULES } from "#/lib/modules";
 import { pageAt, tablePage } from "#/lib/paging";
 import { MEMBER_STAGES } from "#/lib/sourcing-list";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
@@ -25,7 +26,8 @@ import { visibleText } from "./render";
 const operator = permissionsFor({
 	admin: false,
 	touchAssist: false,
-	abilities: abilitiesOf({ role: "user", poolAccess: "operate" }),
+	copilot: false,
+	abilities: abilitiesOf({ role: "user", poolAccess: "operate" }, ALL_MODULES),
 	id: "u-1",
 });
 
@@ -247,8 +249,6 @@ describe("ListWorkspace 协作者看到的清单", () => {
 			rows: [
 				{
 					personId: "P-EXT",
-					empId: null,
-					accessKey: "",
 					name: "周明远",
 					talentType: "外部候选人",
 					curDept: "",
@@ -268,8 +268,6 @@ describe("ListWorkspace 协作者看到的清单", () => {
 				},
 				{
 					personId: "P-INT",
-					empId: "E1008",
-					accessKey: "",
 					name: "高砚秋",
 					talentType: "在职员工",
 					curDept: "数据平台部",
@@ -289,8 +287,6 @@ describe("ListWorkspace 协作者看到的清单", () => {
 				},
 				{
 					personId: "P-FREE",
-					empId: null,
-					accessKey: "",
 					name: "沈未名",
 					talentType: "外部候选人",
 					curDept: "",
@@ -346,7 +342,6 @@ describe("ListWorkspace 协作者看到的清单", () => {
 		assert.match(text, /未分配/);
 		assert.doesNotMatch(text, /由 陈思琪 跟进/);
 
-		assert.match(html, /导出 Excel/);
 		const readOnly = renderToStaticMarkup(
 			<Routed
 				root={{
@@ -355,10 +350,10 @@ describe("ListWorkspace 协作者看到的清单", () => {
 						name: "只读顾问",
 						username: "reader",
 						admin: false,
-						abilities: {
-							...abilitiesOf({ role: "user", poolAccess: "read" }),
-							"export:run": false,
-						},
+						abilities: abilitiesOf(
+							{ role: "user", poolAccess: "read" },
+							ALL_MODULES,
+						),
 						touchAssist: false,
 						copilot: false,
 						orgs: ["示例科技"],
@@ -369,10 +364,7 @@ describe("ListWorkspace 协作者看到的清单", () => {
 				<ListWorkspace {...sharedBoardProps} search={{}} today="2026-12-02" />
 			</Routed>,
 		);
-		assert.doesNotMatch(
-			readOnly,
-			/aria-label="选择|分配跟进人|登记联系|导出 Excel/,
-		);
+		assert.doesNotMatch(readOnly, /aria-label="选择|分配跟进人|登记联系/);
 		assert.match(visibleText(readOnly), /未分配/);
 	});
 

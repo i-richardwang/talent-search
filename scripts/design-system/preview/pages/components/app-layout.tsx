@@ -1,8 +1,8 @@
 import {
-	DownloadIcon,
 	EllipsisIcon,
 	MessageSquareTextIcon,
 	PanelLeftOpenIcon,
+	PencilIcon,
 	PlusIcon,
 	XIcon,
 } from "lucide-react";
@@ -238,9 +238,9 @@ function Headers() {
 										right={
 											<>
 												<ActionIcon
-													icon={DownloadIcon}
+													icon={PencilIcon}
 													size="header"
-													title="导出 Excel"
+													title="编辑清单"
 												/>
 												<Button type="primary">前往关联搜索</Button>
 											</>

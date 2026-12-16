@@ -13,9 +13,13 @@ type FileStore = {
 	delete(sha: string): Promise<void>;
 };
 
+export function filesDir(env: NodeJS.ProcessEnv = process.env): string {
+	return resolve(env.TALENT_FILES_DIR?.trim() || ".talent-files");
+}
+
 function location(sha: string) {
 	if (!/^[0-9a-f]{64}$/.test(sha)) throw new Error("无效文件标识");
-	const dir = resolve(process.env.TALENT_FILES_DIR?.trim() || ".talent-files");
+	const dir = filesDir();
 	return { dir, path: join(dir, sha) };
 }
 

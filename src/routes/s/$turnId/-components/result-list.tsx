@@ -28,7 +28,7 @@ import { RESULT_PAGE } from "#/search/weights";
 import type { AttemptFault, SearchMode } from "#/server/turn";
 import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";
-import type { Picks } from "../-lib/picks";
+import { type Picks, usePicking } from "../-lib/picks";
 import { reachOf, type View } from "../-lib/view-params";
 import { ClaimProgress, ClaimRow } from "./claim-evidence";
 import { PickDock } from "./pick-dock";
@@ -36,9 +36,9 @@ import { ListFailed, NoResults, ResultHeader } from "./result-state";
 
 const SKELETON_ROWS = 6;
 
-function RowSkeleton() {
+function RowSkeleton({ picking }: { picking: boolean }) {
 	return (
-		<ListViewRow aria-hidden="true">
+		<ListViewRow aria-hidden="true" pick={picking ? null : undefined}>
 			<div className="flex items-center gap-2">
 				<Skeleton.Text className="w-auto shrink-0" size="sm" width="4em" />
 				<Skeleton.Text className="min-w-0 flex-1" size="xs" width="40%" />
@@ -54,7 +54,6 @@ export function ResultList({
 	wait,
 	canMore,
 	growing,
-	onAll,
 	onMore,
 	spec,
 	mode,
@@ -73,7 +72,6 @@ export function ResultList({
 	wait: ListWait | null;
 	canMore: boolean;
 	growing: boolean;
-	onAll: () => void;
 	onMore: () => void;
 	spec: SearchSpec;
 	mode: SearchMode;
@@ -95,18 +93,21 @@ export function ResultList({
 	const skeleton = useDelayed(unsettled);
 	// 200ms 延迟内保留旧名单；无旧名单时先仅渲染表头，避免空态闪现
 	const blank = skeleton || (unsettled && results.length === 0);
+	const picking = usePicking();
 
 	const head = (
 		<ListViewHeader
 			pick={
-				<Tooltip title={`全选这 ${results.length} 人`}>
-					<Checkbox
-						aria-label={`全选这 ${results.length} 人`}
-						disabled={blank}
-						parent
-						size={18}
-					/>
-				</Tooltip>
+				picking.enabled ? (
+					<Tooltip title={`全选这 ${results.length} 人`}>
+						<Checkbox
+							aria-label={`全选这 ${results.length} 人`}
+							disabled={blank}
+							parent
+							size={18}
+						/>
+					</Tooltip>
+				) : undefined
 			}
 		>
 			<ResultHeader order={order} total={total} wait={wait} />
@@ -136,19 +137,21 @@ export function ResultList({
 				extra={graded && <ClaimProgress lines={lines} name={e.name} />}
 				key={e.personId}
 				pick={
-					<Checkbox
-						aria-label={`选择 ${e.name}`}
-						onClick={(event) => {
-							if (picks.pointAt(e.personId, event.shiftKey))
-								event.preventBaseUIHandler();
-						}}
-						onPointerDown={(event) => {
-							// 阻止 Shift+点击 触发浏览器跨行文本选中
-							if (event.shiftKey) event.preventDefault();
-						}}
-						size={18}
-						value={e.personId}
-					/>
+					picking.enabled ? (
+						<Checkbox
+							aria-label={`选择 ${e.name}`}
+							onClick={(event) => {
+								if (picks.pointAt(e.personId, event.shiftKey))
+									event.preventBaseUIHandler();
+							}}
+							onPointerDown={(event) => {
+								// 阻止 Shift+点击 触发浏览器跨行文本选中
+								if (event.shiftKey) event.preventDefault();
+							}}
+							size={18}
+							value={e.personId}
+						/>
+					) : undefined
 				}
 			>
 				<div className="flex items-center gap-2">
@@ -204,7 +207,7 @@ export function ResultList({
 			{skeleton &&
 				Array.from({ length: SKELETON_ROWS }, (_, i) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: 占位行只按位置区分
-					<RowSkeleton key={i} />
+					<RowSkeleton key={i} picking={picking.enabled} />
 				))}
 		</ListView>
 	) : outcome.empty ? (
@@ -251,6 +254,7 @@ export function ResultList({
 		</div>
 	) : null;
 
+	if (!picking.enabled) return content;
 	return (
 		<CheckboxGroup
 			allValues={picks.shownIds}
@@ -259,14 +263,7 @@ export function ResultList({
 			value={picks.shownPicked}
 		>
 			{content}
-			<PickDock
-				root={root}
-				loading={growing}
-				names={claims.map((claim) => claim.label)}
-				onAll={onAll}
-				picks={picks}
-				total={total}
-			/>
+			<PickDock collect={picking.collect} picks={picks} root={root} />
 		</CheckboxGroup>
 	);
 }

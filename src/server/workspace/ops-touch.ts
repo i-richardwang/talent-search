@@ -1,12 +1,10 @@
 import "@tanstack/react-start/server-only";
 import { TOUCH_INTENTS } from "#/ingestion/touch";
 import { ownerActions } from "#/lib/candidates";
-import { DENIED_REASON } from "../access";
 import { addTouch, changeTouch } from "../person-touches";
 import {
 	blocked,
 	change,
-	demand,
 	type OpHandler,
 	personLabel,
 	protectedOwnerWarning,
@@ -19,11 +17,12 @@ export const recordTouchHandler: OpHandler<"record_touch"> = {
 			? `record_touch 登记一次联系（personId、touch{touched,intent,nextFollowUp,notes}；intent 只能是 ${TOUCH_INTENTS.join("、")} 或 null；接管跟进时加 takeover: direct|confirm）`
 			: `record_touch 登记一次联系（personId、touch{touched,intent,nextFollowUp,notes}；intent 只能是 ${TOUCH_INTENTS.join("、")} 或 null；对方已有别的跟进人且用户明确要接手时加 takeover: "direct"）`,
 	refs: (op) => ({ people: [op.personId] }),
-	preview: (actor, facts, op) => {
-		const operate = actor.abilities["pool:operate"];
+	target: (facts, op) => {
 		const p = facts.people.get(op.personId);
-		const target = p ? personLabel(p) : op.personId;
-		if (!operate) return blocked(target, DENIED_REASON["pool:operate"]);
+		return p ? personLabel(p) : op.personId;
+	},
+	preview: (actor, facts, op, target) => {
+		const p = facts.people.get(op.personId);
 		if (!p) return blocked(target, "找不到这位人员");
 		if (!p.contactable)
 			return blocked(
@@ -62,7 +61,7 @@ export const recordTouchHandler: OpHandler<"record_touch"> = {
 				ownerId: p.ownerId,
 				ownerProtected: p.ownerProtected,
 			},
-			{ id: actor.id, admin: actor.admin, operate },
+			{ id: actor.id, admin: actor.admin, operate: true },
 		);
 		if (claim === "confirm" && op.takeover !== "confirm")
 			return {
@@ -79,7 +78,6 @@ export const recordTouchHandler: OpHandler<"record_touch"> = {
 		};
 	},
 	apply: async (actor, op) => {
-		demand(actor, "pool:operate");
 		await addTouch(actor.id, op.personId, op.touch, op.takeover);
 		return {
 			status: "applied",
@@ -94,12 +92,13 @@ export const reviseTouchHandler: OpHandler<"revise_touch"> = {
 	guide:
 		"revise_touch 修改自己登记过的联系（touchId 取自人员资料里 canEdit 为真的记录、touch）",
 	refs: (op) => ({ touches: [op.touchId] }),
-	preview: (actor, facts, op) => {
+	target: (facts, op) => {
 		const found = facts.touches.get(op.touchId);
 		const p = found ? facts.people.get(found.personId) : undefined;
-		const target = p ? `${personLabel(p)}的联系记录` : `联系记录 ${op.touchId}`;
-		if (!actor.abilities["pool:operate"])
-			return blocked(target, DENIED_REASON["pool:operate"]);
+		return p ? `${personLabel(p)}的联系记录` : `联系记录 ${op.touchId}`;
+	},
+	preview: (_actor, facts, op, target) => {
+		const found = facts.touches.get(op.touchId);
 		if (!found) return blocked(target, "找不到可修改的联系记录");
 		const before = found.touch;
 		const after = op.touch;
@@ -115,7 +114,6 @@ export const reviseTouchHandler: OpHandler<"revise_touch"> = {
 		};
 	},
 	apply: async (actor, op) => {
-		demand(actor, "pool:operate");
 		const personId = await changeTouch(actor.id, op.touchId, op.touch);
 		return {
 			status: "applied",

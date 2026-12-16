@@ -18,6 +18,7 @@ import {
 	POOL_ACCESS,
 	type PoolAccess,
 } from "#/lib/auth";
+import { ALL_MODULES, EDITION_MANIFEST } from "#/lib/modules";
 import { ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -78,23 +79,28 @@ async function login(username: string, password = PASSWORD) {
 
 test("普通账号、管理员和未登录访问者的功能能力", () => {
 	const granted = (account: Parameters<typeof abilitiesOf>[0]) => {
-		const abilities = abilitiesOf(account);
+		const abilities = abilitiesOf(account, ALL_MODULES);
 		return ABILITIES.filter((ability) => abilities[ability]);
 	};
+	const member = ["list:read", "list:write"] as const;
+	const channels = ["copilot:use", "token:manage"] as const;
 	assert.deepEqual(granted(null), []);
 	assert.deepEqual(granted({ role: "user", poolAccess: "none" }), [
+		...member,
 		"list:collaborate",
-		"export:run",
+		...channels,
 	]);
 	assert.deepEqual(granted({ role: "user", poolAccess: "read" }), [
 		"pool:read",
-		"export:run",
+		...member,
+		...channels,
 	]);
 	assert.deepEqual(granted({ role: "user", poolAccess: "operate" }), [
 		"pool:read",
 		"pool:operate",
+		...member,
 		"list:collaborate",
-		"export:run",
+		...channels,
 	]);
 	for (const poolAccess of POOL_ACCESS)
 		assert.deepEqual(granted({ role: "admin", poolAccess }), ABILITIES);
@@ -108,20 +114,24 @@ test("SQL 与功能能力对管理员、外部人才库读写和共享清单协�
 		read: boolean;
 		operate: boolean;
 		collaborate: boolean;
+		collaborateNoPool: boolean;
 	}>(
 		`select u.role, (${isAdminSql("u")}) is true as admin, u.external_pool_access as "poolAccess",
 		(${CAN_READ_POOL}) is true as read, (${CAN_OPERATE_POOL}) is true as operate,
-		(${canCollaborateListSql("u")}) is true as collaborate
+		(${canCollaborateListSql("u", true)}) is true as collaborate,
+		(${canCollaborateListSql("u", false)}) is true as "collaborateNoPool"
 		from unnest($1::text[]) r(role) cross join unnest($2::text[]) a(access)
 		cross join lateral (select r.role, a.access as external_pool_access) u`,
 		[[null, "user", "admin", "user,admin"], POOL_ACCESS],
 	);
 	for (const row of rows) {
-		const abilities = abilitiesOf(row);
+		const abilities = abilitiesOf(row, ALL_MODULES);
+		const sourcingOnly = abilitiesOf(row, EDITION_MANIFEST.sourcing.modules);
 		assert.equal(row.admin, isAdmin(row.role));
 		assert.equal(row.read, abilities["pool:read"]);
 		assert.equal(row.operate, abilities["pool:operate"]);
 		assert.equal(row.collaborate, abilities["list:collaborate"]);
+		assert.equal(row.collaborateNoPool, sourcingOnly["list:collaborate"]);
 	}
 });
 
@@ -157,7 +167,7 @@ test("能力中间件检查会话，按当前能力放行并传入查看者", as
 		});
 		return entry.fetch(new Request(ORIGIN, { headers }));
 	}
-	assert.equal((await check("export:run")).status, 401);
+	assert.equal((await check("list:read")).status, 401);
 	const username = "sample.abilities";
 	await manageAccount({
 		action: "create",
@@ -167,7 +177,7 @@ test("能力中间件检查会话，按当前能力放行并传入查看者", as
 		poolAccess: "read",
 	});
 	const headers = await login(username);
-	assert.equal(await (await check("export:run", headers)).json(), username);
+	assert.equal(await (await check("list:read", headers)).json(), username);
 	assert.equal((await check("list:collaborate", headers)).status, 403);
 	const denied = await check("account:manage", headers);
 	assert.equal(denied.status, 403);

@@ -94,6 +94,32 @@ const COPY: {
 			onClick: () => h.onReviseQuery(h.conditions.map((c) => withOff(c, null))),
 		},
 	}),
+	disabledConditions: (reason, h) => {
+		const gone = new Set(reason.ids);
+		const unavailable = h.conditions.filter((c) => gone.has(c.id));
+		const title = `${quoted(unavailable)}现在不能用来找人`;
+		if (!h.conditions.some((c) => !c.off && !gone.has(c.id)))
+			return {
+				title,
+				hint: "这类信息没有开放，换个说法说说要找什么样的人。",
+				next: say(h, "比如：做过线下渠道运营、带过团队的人"),
+			};
+		return {
+			title,
+			hint: "这类信息没有开放，去掉后按其余的条件找。",
+			next: {
+				kind: "act",
+				label:
+					unavailable.length > 1
+						? "去掉这几项再找"
+						: `去掉${quoted(unavailable)}再找`,
+				onClick: () =>
+					h.onReviseQuery(
+						h.conditions.map((c) => (gone.has(c.id) ? withOff(c, "user") : c)),
+					),
+			},
+		};
+	},
 	noConditions: (_reason, h) => {
 		if (h.mode === "keyword")
 			return {

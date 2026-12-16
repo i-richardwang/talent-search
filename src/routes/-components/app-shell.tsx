@@ -1,5 +1,13 @@
 import { useLoaderData, useLocation } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useState,
+} from "react";
 import {
 	AppContent,
 	AppLayout,
@@ -7,10 +15,15 @@ import {
 	AppNavDrawer,
 } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
-import { WorkspaceContextProvider } from "#/components/workspace-context";
+import { matchesHotkey } from "#/components/ui/hotkey";
+import { useViewerPermissions } from "#/components/viewer-permissions";
+import {
+	useWorkspaceContext,
+	WorkspaceContextProvider,
+} from "#/components/workspace-context";
 import { type NavPrefs, writeNavPrefs } from "../-lib/nav-prefs";
+import { useOpenedOnce } from "../-lib/use-opened-once";
 import { AllRecentsDrawer } from "./all-recents";
-import { CopilotDrawer } from "./copilot-drawer";
 import { GlobalCommandMenu } from "./global-command";
 import { NavContent } from "./nav-content";
 import {
@@ -19,6 +32,32 @@ import {
 	useNavDocked,
 	useNavHotkey,
 } from "./nav-control";
+
+const LazyCopilotDrawer = lazy(() =>
+	import("./copilot-drawer").then((m) => ({ default: m.CopilotDrawer })),
+);
+
+function CopilotSlot() {
+	const workspace = useWorkspaceContext();
+	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen));
+
+	const onToggleShortcut = useEffectEvent((event: KeyboardEvent) => {
+		if (!workspace || !matchesHotkey(event, "mod+j")) return;
+		event.preventDefault();
+		workspace.setCopilotOpen(!workspace.copilotOpen);
+	});
+	useEffect(() => {
+		window.addEventListener("keydown", onToggleShortcut);
+		return () => window.removeEventListener("keydown", onToggleShortcut);
+	}, []);
+
+	if (!loaded) return null;
+	return (
+		<Suspense fallback={null}>
+			<LazyCopilotDrawer />
+		</Suspense>
+	);
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
@@ -35,6 +74,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	}
 
 	const { nav } = useLoaderData({ from: "__root__" });
+	const { copilot } = useViewerPermissions();
 	const [prefs, setPrefsState] = useState(nav);
 	const setPrefs = useCallback(
 		(patch: Partial<NavPrefs>) =>
@@ -96,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</nav>
 				</AppNavDrawer>
 				<GlobalCommandMenu onOpenChange={setCommandOpen} open={commandOpen} />
-				<CopilotDrawer />
+				{copilot && <CopilotSlot />}
 			</NavControlContext>
 		</WorkspaceContextProvider>
 	);

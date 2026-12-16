@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { ALL_MODULES } from "#/lib/modules";
 import {
 	DIM_KEYS,
 	type DimKey,
@@ -301,9 +302,12 @@ describe("分面预告的数就是点下去会得到的数", () => {
 			facets.companyTag.every((row) => row.value !== "未知"),
 			"没标过的段不该变出一个可点的公司档",
 		);
-		assert.deepEqual(sanitizeFilters({ companyTag: ["未知"] }), {});
 		assert.deepEqual(
-			sanitizeFilters({ companyTag: ["未知", "头部互联网T1"] }),
+			sanitizeFilters({ companyTag: ["未知"] }, ALL_MODULES),
+			{},
+		);
+		assert.deepEqual(
+			sanitizeFilters({ companyTag: ["未知", "头部互联网T1"] }, ALL_MODULES),
 			{
 				companyTag: ["头部互联网T1"],
 			},

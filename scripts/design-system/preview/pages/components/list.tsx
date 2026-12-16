@@ -215,7 +215,7 @@ function Usage() {
 	return (
 		<ExampleGrid>
 			<Example
-				description="导出前已选的人：静态的一行，不在名单上的写在说明里，行尾是移除钮。"
+				description="已选的人：静态的一行，不在名单上的写在说明里，行尾是移除钮。"
 				title="已选的人"
 			>
 				<List className="-mx-1 w-64">

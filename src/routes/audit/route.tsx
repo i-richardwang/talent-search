@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-router";
 import { auditList } from "#/server/functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
+import { titled } from "../-lib/page-title";
 import { AuditTable } from "./-components/audit-table";
 import { auditSearch } from "./-search";
 
@@ -20,7 +21,7 @@ export const Route = createFileRoute("/audit")({
 		view: search.view,
 	}),
 	loader: ({ deps }) => auditList({ data: deps }),
-	head: () => ({ meta: [{ title: "审计 · 人才搜索" }] }),
+	head: titled("审计"),
 	component: Audit,
 });
 

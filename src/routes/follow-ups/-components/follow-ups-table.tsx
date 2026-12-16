@@ -19,6 +19,7 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import { Text } from "#/components/ui/text";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { roleLine, STATUS_FIELD } from "#/lib/person-status";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import { type FollowUpSearch, followUpSearch } from "../-search";
@@ -35,6 +36,8 @@ export function FollowUpsTable({
 	actions: FollowUpActions;
 	pending: boolean;
 }) {
+	const { abilities } = useViewerPermissions();
+	const showLists = abilities["list:read"];
 	const router = useRouter();
 	const [contact, setContact] = useState<RosterPerson | null>(null);
 	return (
@@ -66,7 +69,7 @@ export function FollowUpsTable({
 						<TableHead>{STATUS_FIELD.intent}</TableHead>
 						<TableHead>{STATUS_FIELD.nextFollowUp}</TableHead>
 						<TableHead>{STATUS_FIELD.lastTouched}</TableHead>
-						<TableHead>{STATUS_FIELD.lists}</TableHead>
+						{showLists && <TableHead>{STATUS_FIELD.lists}</TableHead>}
 						<TableHead>{STATUS_FIELD.touchNote}</TableHead>
 						<TableHead />
 					</TableRow>
@@ -92,18 +95,20 @@ export function FollowUpsTable({
 								<IntentCell person={row} />
 								<FollowUpCell person={row} />
 								<LastTouchedCell date={row.lastTouchedAt} />
-								<TableCell cellLabel={STATUS_FIELD.lists}>
-									<Text
-										as="div"
-										className="max-w-64"
-										ellipsis={{ tooltip: true }}
-										type="secondary"
-									>
-										{row.lists
-											.map((list) => `${list.name} · ${list.stage}`)
-											.join("、")}
-									</Text>
-								</TableCell>
+								{showLists && (
+									<TableCell cellLabel={STATUS_FIELD.lists}>
+										<Text
+											as="div"
+											className="max-w-64"
+											ellipsis={{ tooltip: true }}
+											type="secondary"
+										>
+											{row.lists
+												.map((list) => `${list.name} · ${list.stage}`)
+												.join("、")}
+										</Text>
+									</TableCell>
+								)}
 								<NoteCell
 									label={STATUS_FIELD.touchNote}
 									note={row.latestNotes}

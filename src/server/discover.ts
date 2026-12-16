@@ -2,7 +2,8 @@ import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import { catalogSchema } from "#/db/catalog-schema";
 import { type Scope, withCorpusSnapshot } from "#/db/snapshot";
-import { CATALOG, columnOf } from "#/search/catalog";
+import { enabledModules } from "#/lib/deployment.server";
+import { activeCatalog } from "#/search/catalog";
 import type { NameField } from "#/search/condition-label";
 import { lookupNames, valuesOf } from "#/search/search";
 import type { CompanyFacts, Discovery, StreamFact } from "#/search/trace";
@@ -110,14 +111,17 @@ export async function discover(
 	input: DiscoverInput,
 ): Promise<Discovery> {
 	if (!input.relation) return overview(scope);
-	const relation = CATALOG.find((r) => r.name === input.relation);
+	const catalog = activeCatalog(enabledModules());
+	const relation = catalog.find((r) => r.name === input.relation);
 	if (!relation)
 		return problem(
-			`目录里没有 ${input.relation}；有 ${CATALOG.map((r) => r.name).join("、")}`,
+			`目录里没有 ${input.relation}；有 ${catalog.map((r) => r.name).join("、")}`,
 		);
 	const column = input.column;
 	if (!column) return problem(`要说看 ${relation.name} 的哪一列`);
-	const declared = columnOf(relation.name, column);
+	const declared = Object.hasOwn(relation.columns, column)
+		? relation.columns[column]
+		: undefined;
 	if (!declared) return problem(`${relation.name} 没有 ${column} 这一列`);
 	const subject = declared.label;
 	const field = NAME_COLUMNS[relation.name]?.[column];
@@ -170,18 +174,19 @@ function problem(text: string): Discovery {
 
 async function overview(scope: Scope): Promise<Discovery> {
 	const schema = sql.identifier(catalogSchema());
+	const catalog = activeCatalog(enabledModules());
 	const [counts, streams] = await Promise.all([
 		withCorpusSnapshot(scope, async (store) => {
 			const { rows } = await store.execute<Record<string, number>>(
 				sql`select ${sql.join(
-					CATALOG.map(
+					catalog.map(
 						(r, i) =>
 							sql`(select count(*)::int from ${schema}.${sql.identifier(r.name)}) as ${sql.identifier(`n${i}`)}`,
 					),
 					sql`, `,
 				)}`,
 			);
-			return CATALOG.map((r, i) => ({
+			return catalog.map((r, i) => ({
 				name: r.name,
 				label: r.label,
 				rows: rows[0]?.[`n${i}`] ?? 0,
