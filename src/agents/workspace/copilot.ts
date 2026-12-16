@@ -145,19 +145,25 @@ ${moduleEnabled("pool") && !operate ? "- 当前账号不负责外部候选人的
 }
 
 function modelMessageOf(m: CopilotMessage): ModelMessage {
-	if (m.role !== "assistant" || !m.proposal)
+	if (m.role !== "assistant" || (!m.proposal && !m.searches?.length))
 		return { role: m.role, content: m.text };
-	const { committed, operations, ambiguous } = m.proposal;
-	const state = committed
-		? `已执行（生效 ${committed.applied}、跳过 ${committed.skipped}、失败 ${committed.failed}）`
-		: "待确认（尚未执行）";
-	const payload = JSON.stringify({
-		operations,
-		...(ambiguous?.length ? { ambiguous } : {}),
-	});
+	const notes: string[] = [];
+	if (m.searches?.length)
+		notes.push(`[本轮发起的搜索：${JSON.stringify(m.searches)}]`);
+	if (m.proposal) {
+		const { committed, operations, ambiguous } = m.proposal;
+		const state = committed
+			? `已执行（生效 ${committed.applied}、跳过 ${committed.skipped}、失败 ${committed.failed}）`
+			: "待确认（尚未执行）";
+		const payload = JSON.stringify({
+			operations,
+			...(ambiguous?.length ? { ambiguous } : {}),
+		});
+		notes.push(`[本轮整理状态：${state}；内容：${payload}]`);
+	}
 	return {
 		role: "assistant",
-		content: `${m.text}\n[本轮整理状态：${state}；内容：${payload}]`,
+		content: `${m.text}\n${notes.join("\n")}`,
 	};
 }
 

@@ -49,6 +49,8 @@ export type QueryCapability<
 	activity: string;
 	/** 依赖的外部条件（例如模型端点）没备好时返回原因，此时任何入口都不投射这项能力。 */
 	prerequisite?: () => string | null;
+	/** 默认纯只读；设为 false 表示会留下可见记录（如新建搜索链），外部 MCP 不标为纯只读。 */
+	readOnly?: boolean;
 	description: string | ((actor: Actor) => string);
 	input: S | ((actor: Actor) => S);
 	run: (actor: Actor, input: z.output<S>, context: RunContext) => Promise<O>;

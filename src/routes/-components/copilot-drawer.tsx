@@ -88,12 +88,15 @@ function historyOf(entries: Entry[], text: string): CopilotMessage[] {
 	return [
 		...entries.flatMap((e): CopilotMessage[] => {
 			if (e.role === "error" || e.role === "notice") return [];
-			if (e.role === "user" || !e.proposal)
-				return [{ role: e.role, text: e.text }];
+			if (e.role === "user") return [{ role: "user", text: e.text }];
+			const searches = e.searches.length ? { searches: e.searches } : {};
+			if (!e.proposal)
+				return [{ role: "assistant", text: e.text, ...searches }];
 			return [
 				{
 					role: "assistant",
 					text: e.text,
+					...searches,
 					proposal: {
 						operations: e.committedOps ?? e.proposal.operations,
 						...(e.committed || !e.proposal.ambiguous.length

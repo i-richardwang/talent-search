@@ -282,6 +282,13 @@ export function ambiguousSchema<D extends z.ZodObject>(drafts: readonly D[]) {
 export const copilotAmbiguous = ambiguousSchema(Object.values(AMBIGUOUS_DRAFT));
 export type CopilotAmbiguous = z.infer<typeof copilotAmbiguous>;
 
+export const copilotSearch = z.object({
+	turnId: z.string().trim().min(1).max(64),
+	title: z.string().max(SEARCH_TITLE_MAX),
+});
+/** 这一轮里替用户发起的搜索，界面给出打开结果的入口。 */
+export type CopilotSearch = z.infer<typeof copilotSearch>;
+
 export const copilotMessage = z.object({
 	role: z.enum(["user", "assistant"]),
 	text: z.string().trim().min(1).max(COPILOT_MESSAGE_CHARS),
@@ -302,6 +309,8 @@ export const copilotMessage = z.object({
 				.optional(),
 		})
 		.optional(),
+	/** 携带本轮发起的搜索，供多轮追问沿原链补充条件或直接读取结果。 */
+	searches: z.array(copilotSearch).max(COPILOT_AMBIGUOUS_MAX).optional(),
 });
 export type CopilotMessage = z.infer<typeof copilotMessage>;
 
@@ -341,9 +350,6 @@ export type CopilotProposal = {
 	previews: OperationPreviewItem[];
 	ambiguous: CopilotAmbiguous[];
 };
-
-/** 这一轮里替用户发起的搜索，界面给出打开结果的入口。 */
-export type CopilotSearch = { turnId: string; title: string };
 
 export type CopilotTurnResult = {
 	reply: string;

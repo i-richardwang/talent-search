@@ -32,6 +32,7 @@ export function askSearch(withheld: readonly string[] = []) {
 		privacy: "workspace",
 		channels: ["copilot", "mcp"],
 		activity: "按需求搜人",
+		readOnly: false,
 		prerequisite: () =>
 			profileConfigured("understanding") ? null : "AI 搜索还没开通",
 		description: `用一句话需求替用户发起搜索，和在搜索页输入一句话一样：会理解需求、定条件、必要时查看经历，可能要几十秒。query 只写对人的要求（经历、技能、公司、行业、年限等），不要写具体人名，也不要复述对话。要在某次搜索基础上补充或修改需求，传 fromTurnId，query 只写这次补充的话。返回这次搜索的 turnId、url、条件、理解说明、命中总人数和排在前面的人（默认 ${ASK_PEOPLE_DEFAULT} 人）。status 为 failed 时看 fault。`,

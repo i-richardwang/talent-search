@@ -171,6 +171,12 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 	const coeClient = await connect(t, url, await token(coe, "operate"));
 	const techClient = await connect(t, url, await token(tech, "read"));
 
+	const listedTools = (await reader.listTools()).tools;
+	const askTool = listedTools.find((tool) => tool.name === "ask_search");
+	const findTool = listedTools.find((tool) => tool.name === "find_people");
+	assert.equal(askTool?.annotations?.readOnlyHint, false);
+	assert.equal(askTool?.annotations?.destructiveHint, false);
+	assert.equal(findTool?.annotations?.readOnlyHint, true);
 	const names = async (client: Client) =>
 		(await client.listTools()).tools.map((tool) => tool.name).sort();
 	assert.deepEqual(

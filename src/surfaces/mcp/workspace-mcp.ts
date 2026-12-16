@@ -85,7 +85,15 @@ export function createWorkspaceMcp(actor: Actor) {
 			{
 				description: describeQuery(query, actor),
 				inputSchema: queryInput(query, actor),
-				annotations: { readOnlyHint: true, openWorldHint: false },
+				annotations:
+					query.readOnly === false
+						? {
+								readOnlyHint: false,
+								destructiveHint: false,
+								idempotentHint: false,
+								openWorldHint: false,
+							}
+						: { readOnlyHint: true, openWorldHint: false },
 			},
 			(input, ctx) =>
 				settle(executeQuery(query, actor, "mcp", input, runContextOf(ctx))),

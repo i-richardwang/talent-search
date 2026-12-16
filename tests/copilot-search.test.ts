@@ -189,6 +189,26 @@ test("整理助手替用户搜人：搜索理解只拿到需求本身，结果�
 	});
 	await executeQuery(getSearchTurn, token, "mcp", { turnId: search.turnId });
 	assert.deepEqual(await views(owner), [["CS-A1", "CS-A2"]]);
+
+	// 多轮追问带回上一轮发起的搜索编号，助手可直接续查或沿原链补充条件。
+	let followUpInput = "";
+	const stopFollowUp = answerCopilotStep((t) => {
+		followUpInput = t.assistants.join("\n");
+		return "已收到。";
+	});
+	await runCopilotTurn(
+		A,
+		turnInput([
+			{ role: "user", text: "帮我找做推荐系统的人" },
+			{
+				role: "assistant",
+				text: "找到两位做推荐系统的人。",
+				searches: [search],
+			},
+			{ role: "user", text: "再筛选在合成星河待过的" },
+		]),
+	).finally(stopFollowUp);
+	assert.ok(followUpInput.includes(search.turnId));
 });
 
 test("按需求搜人：没配搜索理解时哪里都不出现；中途停下记为已停止", async () => {
