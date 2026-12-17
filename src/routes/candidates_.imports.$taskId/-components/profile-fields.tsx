@@ -2,7 +2,7 @@ import { Form } from "#/components/ui/form";
 import { Input } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Text } from "#/components/ui/text";
-import { EDUCATION_LADDER } from "#/corpus/contract";
+import { EDUCATION_LADDER } from "#/kernel/education";
 import type { ResumeDraft } from "../-lib/resume-draft";
 import { OtherEducations } from "./other-educations";
 

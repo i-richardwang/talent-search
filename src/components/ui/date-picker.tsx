@@ -11,7 +11,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { defaultPortalContainer } from "./floating";
 import { Icon } from "./icon";
 import { type InputSize, type InputVariant, inputVariants } from "./input";

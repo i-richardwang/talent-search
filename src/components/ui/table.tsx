@@ -5,7 +5,7 @@ import type {
 	ReactNode,
 	SyntheticEvent,
 } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 interface TableProps
 	extends Omit<ComponentProps<"table">, "className" | "style"> {

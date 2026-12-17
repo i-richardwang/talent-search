@@ -2,28 +2,31 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, describe, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ExperienceRow } from "#/corpus/pipeline";
-import type { TaskOutcome } from "#/server/tasks";
+import type { ExperienceRow } from "#/capabilities/corpus/pipeline";
+import type { TaskOutcome } from "#/capabilities/corpus/tasks";
 import { answerChat, OWNER, seed, setup } from "./fixture";
 
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
 
-const { runTask, tasksState, taskLog, deriveProgress, setAutomaticDerive } =
-	await import("#/server/tasks");
-const { phrasePlan } = await import("#/corpus/derive");
-const { SYSTEM: EXTRACT_SYSTEM } = await import("#/corpus/extract");
+const { runTask } = await import("#/agents/corpus/tasks");
+const { tasksState, taskLog, deriveProgress, setAutomaticDerive } =
+	await import("#/capabilities/corpus/tasks");
+const { phrasePlan } = await import("#/capabilities/corpus/derive");
+const { SYSTEM: EXTRACT_SYSTEM } = await import(
+	"#/capabilities/corpus/extract"
+);
 
 async function underived() {
 	const { done, total } = await deriveProgress();
 	return total - done;
 }
-const { guideIdentity } = await import("#/corpus/review-guide");
+const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
 const { acquireCorpusSession, corpusSessionOwners } = await import(
-	"#/corpus/session"
+	"#/platform/db/corpus-session"
 );
-const { db, pool } = await import("#/db");
-const { auditEvent, taskRun } = await import("#/db/schema");
+const { db, pool } = await import("#/platform/db");
+const { auditEvent, taskRun } = await import("#/platform/db/schema");
 const { sql } = await import("drizzle-orm");
 
 // 对齐测试直接从系统提示词提取首个序列，避免硬编码样例序列列表。
@@ -210,7 +213,7 @@ describe("同步与解析", () => {
 	});
 
 	test("数据目录给出每条记录流的覆盖和取值", async () => {
-		const { streamFacts } = await import("#/server/discover");
+		const { streamFacts } = await import("#/capabilities/search/discover");
 		assert.deepEqual(await streamFacts("all"), [
 			{
 				first: "2023-01-01",
@@ -238,7 +241,9 @@ describe("同步与解析", () => {
 	});
 
 	test("数据页看得到每一段的解析结果", async () => {
-		const { peoplePage, personDetail } = await import("#/server/data");
+		const { peoplePage, personDetail } = await import(
+			"#/capabilities/people/data"
+		);
 		const list = await peoplePage("all", "", 1);
 		assert.equal(list.total, 29);
 		assert.equal(list.rows.length, 29);

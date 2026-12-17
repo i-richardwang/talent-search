@@ -5,10 +5,13 @@ import { exploreAndCapture, OWNER, seed, seedStream, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { createTurn, loadThread, processTurn } = await import("#/server/turn");
-const { withDeployment } = await import("#/lib/deployment.server");
-const { db } = await import("#/db");
-const { searchTurn } = await import("#/db/schema");
+const { createTurn, loadThread } = await import(
+	"#/capabilities/search/turn-store"
+);
+const { processTurn } = await import("#/agents/search/runner");
+const { withDeployment } = await import("#/platform/runtime/deployment");
+const { db } = await import("#/platform/db");
+const { searchTurn } = await import("#/platform/db/schema");
 const { eq } = await import("drizzle-orm");
 
 const SECRETS = {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { restrictedRangeNote } from "#/lib/visibility";
+import { restrictedRangeNote } from "#/kernel/visibility";
 
 const PUBLIC = { visibility: "public", org_path: null } as const;
 const tech = { visibility: "org", org_path: "示例科技>技术中心" } as const;

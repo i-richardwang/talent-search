@@ -2,8 +2,8 @@ import { createLink } from "@tanstack/react-router";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import type { ComponentProps, ReactElement } from "react";
 import { Button } from "#/components/ui/button";
-import { integer } from "#/lib/format";
-import type { TablePage } from "#/lib/paging";
+import { integer } from "#/kernel/format";
+import type { TablePage } from "#/kernel/paging";
 
 type PageLinkState = { disabled: boolean; current?: true };
 

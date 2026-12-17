@@ -2,7 +2,7 @@
 
 import { Collapsible as BaseCollapsible } from "@base-ui/react/collapsible";
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 interface CollapsibleProps {
 	children?: ReactNode;

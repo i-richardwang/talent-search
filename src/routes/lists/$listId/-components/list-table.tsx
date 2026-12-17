@@ -24,9 +24,9 @@ import {
 import { Toolbar } from "#/components/ui/toolbar";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { usePublishSelection } from "#/components/workspace-context";
-import { roleLine, STATUS_FIELD } from "#/lib/person-status";
+import { roleLine, STATUS_FIELD } from "#/kernel/person-status";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
-import { loadAssignees, setPersonOwner } from "#/server/talent-functions";
+import { loadAssignees, setPersonOwner } from "#/surfaces/rpc/talent-functions";
 import type { ListBoard, ListMember } from "../-lib/list-board";
 import type { ListSearch } from "../-lib/list-search";
 

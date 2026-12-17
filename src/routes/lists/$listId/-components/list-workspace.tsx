@@ -11,7 +11,7 @@ import { Empty } from "#/components/ui/empty";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { usePublishWorkspaceContext } from "#/components/workspace-context";
-import { draftTouch, recordTouch } from "#/server/talent-functions";
+import { draftTouch, recordTouch } from "#/surfaces/rpc/talent-functions";
 import { AdminBody, ListSurface } from "../../../-components/admin-page";
 import type { ListBoard } from "../-lib/list-board";
 import { type ListSearch, listMemberFilters } from "../-lib/list-search";

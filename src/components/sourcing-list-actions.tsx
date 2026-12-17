@@ -1,13 +1,14 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { PencilLineIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import type {
-	ListMutation,
-	ListVisibility,
-	MemberStage,
-} from "#/lib/sourcing-list";
-import { loadMyOrganizations } from "#/server/functions";
-import { loadChoices, loadLists, saveList } from "#/server/list-functions";
+import type { ListVisibility, MemberStage } from "#/kernel/sourcing-list";
+import type { SourcingCommand } from "#/kernel/workspace-ops";
+import {
+	loadChoices,
+	loadLists,
+	saveList,
+} from "#/surfaces/rpc/list-functions";
+import { loadMyOrganizations } from "#/surfaces/rpc/search-functions";
 import { OrgPicker, useOrganizationDirectory } from "./org-picker";
 import { ActionIcon } from "./ui/action-icon";
 import { Button, type ButtonProps } from "./ui/button";
@@ -25,7 +26,7 @@ import { toast } from "./ui/toast";
 type List = Awaited<ReturnType<typeof loadLists>>[number];
 
 /** 更新清单并在失败时弹出提示后继续抛错，供就地编辑保留输入态。 */
-export async function applyListOrThrow(data: ListMutation) {
+export async function applyListOrThrow(data: SourcingCommand) {
 	try {
 		return await saveList({ data });
 	} catch (error) {
@@ -34,7 +35,7 @@ export async function applyListOrThrow(data: ListMutation) {
 	}
 }
 
-export function applyList(data: ListMutation) {
+export function applyList(data: SourcingCommand) {
 	return applyListOrThrow(data).catch(() => null);
 }
 
@@ -45,9 +46,9 @@ export function useListMember(listId: string) {
 
 	async function changeStage(member: Member, stage: MemberStage) {
 		const ok = await applyList({
-			action: "stage",
-			list: listId,
-			person: member.personId,
+			kind: "list_upsert_member",
+			listId,
+			personId: member.personId,
 			stage,
 		});
 		if (!ok) return;
@@ -57,10 +58,10 @@ export function useListMember(listId: string) {
 
 	async function changeNote(member: Member, note: string) {
 		await applyListOrThrow({
-			action: "note",
-			list: listId,
+			kind: "list_upsert_member",
+			listId,
+			personId: member.personId,
 			note,
-			person: member.personId,
 		});
 		await router.invalidate();
 	}
@@ -72,9 +73,9 @@ export function useListMember(listId: string) {
 			onOk: async () => {
 				if (
 					await applyList({
-						action: "remove",
-						list: listId,
-						person: member.personId,
+						kind: "list_remove_member",
+						listId,
+						personId: member.personId,
 					})
 				) {
 					toast.success("已移出清单");
@@ -303,19 +304,18 @@ export function ListEditor({
 								const result = await applyList(
 									list
 										? {
-												action: "edit",
-												list: list.id,
+												kind: "list_update",
+												listId: list.id,
 												name,
 												brief,
 												root: root || null,
 												...share,
 											}
 										: {
-												action: "create",
+												kind: "create_list",
 												name,
 												brief,
 												root: root || null,
-												people: [],
 												...share,
 											},
 								);
@@ -454,15 +454,18 @@ export function CollectToList({
 								const result = await applyList(
 									!target
 										? {
-												action: "create",
+												kind: "create_list",
 												name,
-												brief: "",
 												root: bind && root ? root : null,
-												people,
+												members: people.map((personId) => ({ personId })),
 											}
 										: people.length
-											? { action: "add", list: target, people }
-											: { action: "link", list: target, root: root ?? null },
+											? { kind: "list_add_people", listId: target, people }
+											: {
+													kind: "list_update",
+													listId: target,
+													root: root ?? null,
+												},
 								);
 								if (result) {
 									setOptions(null);

@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { internalWordsIn } from "#/lib/internal-words";
+import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import { compileConditions } from "#/capabilities/search/compile";
+import type { ThreadTurn } from "#/capabilities/search/explain";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import type { Progress } from "#/capabilities/search/turn-store";
+import { internalWordsIn } from "#/kernel/internal-words";
+import type { TurnNotes } from "#/kernel/search/intent";
+import type { TraceStep } from "#/kernel/search/trace";
 import {
 	answerAt,
 	stepFindings,
 	Thread,
 } from "#/routes/s/$turnId/-components/thread";
-import { compileConditions } from "#/search/compile";
-import type { TurnNotes } from "#/search/intent";
-import { parseQuery } from "#/search/query-syntax";
-import type { TraceStep } from "#/search/trace";
-import type { ThreadTurn } from "#/server/explain";
-import type { AttemptFault, Progress } from "#/server/turn";
 import { visibleText } from "./render";
 import { routed } from "./routed";
 

@@ -4,7 +4,7 @@ import { Block, BlockLink } from "#/components/ui/block";
 import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import type { ListVisibility } from "#/lib/sourcing-list";
+import type { ListVisibility } from "#/kernel/sourcing-list";
 
 export function SourcingListCard({
 	list,

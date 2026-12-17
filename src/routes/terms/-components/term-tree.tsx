@@ -6,14 +6,14 @@ import {
 	TagsIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
+import type { TermTreeItem } from "#/capabilities/corpus/terms";
 import { StatusBadge } from "#/components/status-badge";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
 import { Tree, type TreeDataNode } from "#/components/ui/tree";
-import { integer } from "#/lib/format";
+import { integer } from "#/kernel/format";
 import { ListSurface } from "#/routes/-components/admin-page";
-import type { TermTreeItem } from "#/server/terms";
 
 type BuiltNode = TermTreeItem & {
 	children: BuiltNode[];

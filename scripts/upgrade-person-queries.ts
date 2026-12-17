@@ -1,8 +1,8 @@
 import { loadModule, scanSync } from "libpg-query";
 import type { PoolClient } from "pg";
-import { corpusTransaction } from "#/corpus/session";
-import { pool } from "#/db";
-import type { SearchSpec } from "#/search/spec";
+import type { SearchSpec } from "#/kernel/search/spec";
+import { pool } from "#/platform/db";
+import { corpusTransaction } from "#/platform/db/corpus-session";
 
 function personKeys(where: string) {
 	const bytes = Buffer.from(where);

@@ -7,7 +7,7 @@ import {
 	ChatInputSend,
 } from "#/components/ui/chat-input";
 import { Hotkey } from "#/components/ui/hotkey";
-import type { QueryInput } from "#/search/spec";
+import type { QueryInput } from "#/kernel/search/spec";
 
 export type QueryBarHandle = {
 	fill: (text: string) => void;

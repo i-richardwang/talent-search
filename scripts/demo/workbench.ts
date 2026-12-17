@@ -1,18 +1,27 @@
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { db, pool } from "#/db";
-import { searchTurn } from "#/db/schema";
-import { withCorpusSnapshot } from "#/db/snapshot";
-import { compileCondition, execute, probe } from "#/search/execute";
-import { labelsInSentence } from "#/search/query";
-import { activeConditions, queryOfSpec, sanitizeSpec } from "#/search/spec";
-import type { TraceStep } from "#/search/trace";
-import { recordSearch } from "#/server/audit";
-import { explainCondition, type Option } from "#/server/explain";
-import { readSegmentTexts, saveScores, saveVerdicts } from "#/server/judged";
-import { changePersonOwner } from "#/server/person-owners";
-import { changeList } from "#/server/sourcing-lists";
+import { changePersonOwner } from "#/capabilities/pool/person-owners";
+import { activeConditions, queryOfSpec } from "#/capabilities/search/compile";
+import {
+	compileCondition,
+	execute,
+	probe,
+} from "#/capabilities/search/execute";
+import { explainCondition, type Option } from "#/capabilities/search/explain";
+import {
+	readSegmentTexts,
+	saveScores,
+	saveVerdicts,
+} from "#/capabilities/search/judged";
+import { changeList } from "#/capabilities/sourcing/lists";
+import { labelsInSentence } from "#/kernel/search/query";
+import { sanitizeSpec } from "#/kernel/search/spec";
+import type { TraceStep } from "#/kernel/search/trace";
+import { recordSearch } from "#/platform/audit/audit";
+import { db, pool } from "#/platform/db";
+import { searchTurn } from "#/platform/db/schema";
+import { withCorpusSnapshot } from "#/platform/db/snapshot";
 import type { AccountKey } from "./scenarios";
 import { lists, personOwners, searches } from "./search-scenarios";
 
@@ -246,31 +255,37 @@ export async function seedWorkbench(
 	for (const entry of lists) {
 		const user = userId(entry.owner);
 		const { list } = await changeList(user, {
-			action: "create",
+			kind: "create_list",
 			name: entry.name,
 			brief: entry.brief,
 			root: entry.search ? rootId(entry.search) : null,
 			visibility: entry.visibility,
 			orgPath: entry.orgPath ?? null,
-			people: Object.keys(entry.members).map(personId),
+			members: Object.keys(entry.members).map((person) => ({
+				personId: personId(person),
+			})),
 		});
 		for (const [person, note] of Object.entries(entry.members))
 			if (note)
 				await changeList(user, {
-					action: "note",
-					list,
-					person: personId(person),
+					kind: "list_upsert_member",
+					listId: list,
+					personId: personId(person),
 					note,
 				});
 		for (const [person, stage] of Object.entries(entry.stages ?? {}))
 			await changeList(user, {
-				action: "stage",
-				list,
-				person: personId(person),
+				kind: "list_upsert_member",
+				listId: list,
+				personId: personId(person),
 				stage,
 			});
 		if (entry.archived)
-			await changeList(user, { action: "status", list, status: "archived" });
+			await changeList(user, {
+				kind: "list_set_status",
+				listId: list,
+				status: "archived",
+			});
 	}
 	return results;
 }

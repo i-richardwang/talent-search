@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import ts from "typescript";
-import { internalWordsIn } from "#/lib/internal-words";
+import { internalWordsIn } from "#/kernel/internal-words";
 
 const ADMIN = /^src\/routes\/(api\/|tasks|data|terms\/-lib\/rejudge)/;
 
@@ -17,7 +17,7 @@ function sources(dir: string): string[] {
 const FILES = [
 	...sources("src/routes"),
 	...sources("src/components"),
-	"src/search/condition-label.ts",
+	"src/kernel/search/condition-label.ts",
 ];
 
 function literals(path: string): string[] {

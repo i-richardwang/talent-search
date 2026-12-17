@@ -1,7 +1,7 @@
-import { keywordsOf, keywordTitle } from "#/search/keywords";
-import { labelsInSentence } from "#/search/query";
-import { activeConditions } from "#/search/spec";
-import type { RecentSearch } from "#/server/turn";
+import { activeConditions } from "#/capabilities/search/compile";
+import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
+import type { RecentSearch } from "#/capabilities/search/turn-store";
+import { labelsInSentence } from "#/kernel/search/query";
 
 export const NAV_RECENT_COUNT = 10;
 export const HOME_RECENT_COUNT = 8;

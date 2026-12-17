@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { Block } from "#/components/ui/block";
 import { Icon } from "#/components/ui/icon";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 export function IconCell({
 	icon,

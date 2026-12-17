@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { Block } from "./block";
 import { Flexbox } from "./flex";
 import { Icon, type IconProps } from "./icon";

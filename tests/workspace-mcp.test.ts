@@ -7,21 +7,27 @@ import {
 	Client,
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { PUBLIC_RANGE } from "#/lib/visibility";
+import { PUBLIC_RANGE } from "#/kernel/visibility";
 import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
 after(stop);
-const { pool } = await import("#/db");
+const { pool } = await import("#/platform/db");
 const { Route } = await import("#/routes/api/mcp/workspace");
-const { createApiToken, revokeApiToken } = await import("#/server/api-tokens");
+const { createApiToken, revokeApiToken } = await import(
+	"#/platform/auth/api-tokens"
+);
 
 const TECH_ORG = `${ORG}>研发部`;
 const SALES_ORG = `${ORG}>销售部`;
 const READ_TOOLS = [
+	"ask_search",
+	"discover_catalog",
 	"find_people",
 	"get_person_profile",
+	"get_search_turn",
 	"get_sourcing_list",
+	"list_recent_searches",
 	"list_sourcing_lists",
 	"search_talent",
 ];
@@ -166,6 +172,12 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 	const coeClient = await connect(t, url, await token(coe, "operate"));
 	const techClient = await connect(t, url, await token(tech, "read"));
 
+	const listedTools = (await reader.listTools()).tools;
+	const askTool = listedTools.find((tool) => tool.name === "ask_search");
+	const findTool = listedTools.find((tool) => tool.name === "find_people");
+	assert.equal(askTool?.annotations?.readOnlyHint, false);
+	assert.equal(askTool?.annotations?.destructiveHint, false);
+	assert.equal(findTool?.annotations?.readOnlyHint, true);
 	const names = async (client: Client) =>
 		(await client.listTools()).tools.map((tool) => tool.name).sort();
 	assert.deepEqual(

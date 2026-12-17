@@ -13,8 +13,8 @@ import {
 
 const stop = await setup();
 after(stop);
-const { pool } = await import("#/db");
-const { withReadSnapshot } = await import("#/db/snapshot");
+const { pool } = await import("#/platform/db");
+const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const {
 	changeList,
 	homeLists,
@@ -22,9 +22,9 @@ const {
 	listLists,
 	listBoard,
 	personLists,
-} = await import("#/server/sourcing-lists");
-const { execute } = await import("#/search/execute");
-const { explainCondition } = await import("#/server/explain");
+} = await import("#/capabilities/sourcing/lists");
+const { execute } = await import("#/capabilities/search/execute");
+const { explainCondition } = await import("#/capabilities/search/explain");
 test("个人清单在搜索链、账号与人员可见范围内运行", async () => {
 	const admin = await account("sourcing-admin", [ORG]);
 	await pool.query("update auth_user set role='admin' where id=$1", [admin]);
@@ -62,22 +62,35 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	await conclude(root, exclude.seek.criterion, false, [ids[0]]);
 	await conclude(root, exclude.seek.criterion, true, [ids[3]]);
 	const { list, added, skipped } = await changeList(OWNER, {
-		action: "create",
+		kind: "create_list",
 		name: "  合成岗位  ",
 		brief: "合成岗位说明",
 		root,
-		people: [ids[0], "unknown", ids[0]],
+		members: [
+			{ personId: ids[0] },
+			{ personId: "unknown" },
+			{ personId: ids[0] },
+		],
 	});
 	assert.equal(added, 1);
 	assert.equal(skipped, 1);
 	assert.equal(
-		(await changeList(OWNER, { action: "add", list, people: [ids[0]] }))
-			.existing,
+		(
+			await changeList(OWNER, {
+				kind: "list_add_people",
+				listId: list,
+				people: [ids[0]],
+			})
+		).existing,
 		1,
 	);
 	const joined = await Promise.all(
 		[1, 2].map(() =>
-			changeList(OWNER, { action: "add", list, people: [ids[1]] }),
+			changeList(OWNER, {
+				kind: "list_add_people",
+				listId: list,
+				people: [ids[1]],
+			}),
 		),
 	);
 	assert.deepEqual(joined.map((r) => r.added).sort(), [0, 1]);
@@ -101,17 +114,13 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		{ query },
 	]);
 	const other = await changeList(OWNER, {
-		action: "create",
+		kind: "create_list",
 		name: "独立寻访",
-		brief: "",
-		people: [],
 		root: otherRoot,
 	});
 	const same = await changeList(OWNER, {
-		action: "create",
+		kind: "create_list",
 		name: "同一需求的另一份清单",
-		brief: "",
-		people: [],
 		root,
 	});
 	assert.deepEqual(
@@ -132,11 +141,11 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 			[other.list, "candidate"],
 		]),
 	);
-	await changeList(OWNER, { action: "delete", list: same.list });
-	await changeList(OWNER, { action: "delete", list: other.list });
+	await changeList(OWNER, { kind: "delete_list", listId: same.list });
+	await changeList(OWNER, { kind: "delete_list", listId: other.list });
 	await changeList(OWNER, {
-		action: "edit",
-		list,
+		kind: "list_update",
+		listId: list,
 		name: "合成岗位复核",
 		brief: "更新后的说明",
 		root,
@@ -160,10 +169,8 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 			{ query: simple },
 		]);
 		const saved = await changeList(OWNER, {
-			action: "create",
+			kind: "create_list",
 			name: "确定的需求",
-			brief: "",
-			people: [],
 			root: simpleRoot,
 		});
 		assert.deepEqual(
@@ -175,9 +182,9 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		);
 		assert.equal(match?.status, "matched");
 		assert.deepEqual(match.labels, [condition.label]);
-		await changeList(OWNER, { action: "delete", list: saved.list });
+		await changeList(OWNER, { kind: "delete_list", listId: saved.list });
 	}
-	const { personDetail } = await import("#/server/data");
+	const { personDetail } = await import("#/capabilities/people/data");
 	assert.equal(
 		(await personDetail({ account: OWNER }, ids[0], list))?.person.personId,
 		ids[0],
@@ -186,20 +193,16 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	assert.equal(await personDetail({ account: admin }, ids[0], list), null);
 	assert.deepEqual(await listLists(admin), []);
 	assert.equal(await listBoard(admin, list, { q: "" }, 1), null);
-	await assert.rejects(changeList(admin, { action: "delete", list }));
 	await assert.rejects(
-		changeList(admin, {
-			action: "create",
-			name: "外部需求",
-			brief: "",
-			people: [],
-			root,
-		}),
+		changeList(admin, { kind: "delete_list", listId: list }),
+	);
+	await assert.rejects(
+		changeList(admin, { kind: "create_list", name: "外部需求", root }),
 	);
 	await changeList(OWNER, {
-		action: "note",
-		list,
-		person: ids[0],
+		kind: "list_upsert_member",
+		listId: list,
+		personId: ids[0],
 		note: "合成简评",
 	});
 	const noted = await listBoard(
@@ -210,11 +213,19 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	);
 	assert.equal(noted?.table.total, 1);
 	assert.equal(noted?.table.rows[0]?.note, "合成简评");
-	await changeList(OWNER, { action: "status", list, status: "archived" });
+	await changeList(OWNER, {
+		kind: "list_set_status",
+		listId: list,
+		status: "archived",
+	});
 	assert.deepEqual(await linkedLists(OWNER, root), []);
 	assert.ok(!(await homeLists(OWNER)).some((l) => l.id === list));
 	assert.deepEqual((await personLists(OWNER, ids[0])).matches, []);
-	await changeList(OWNER, { action: "status", list, status: "active" });
+	await changeList(OWNER, {
+		kind: "list_set_status",
+		listId: list,
+		status: "active",
+	});
 	const child = "list-child";
 	await pool.query(
 		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text,attempt,attempt_started_at,trace) values($1,$2,$2,$3,$4,'test-attempt',now(),'[]')",
@@ -240,11 +251,11 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	);
 	assert.deepEqual((await personLists(OWNER, ids[0])).matches, []);
 	await assert.rejects(
-		changeList(OWNER, { action: "link", list, root: child }),
+		changeList(OWNER, { kind: "list_update", listId: list, root: child }),
 	);
-	await changeList(OWNER, { action: "link", list, root: null });
+	await changeList(OWNER, { kind: "list_update", listId: list, root: null });
 	assert.deepEqual((await personLists(OWNER, ids[0])).matches, []);
-	await changeList(OWNER, { action: "link", list, root });
+	await changeList(OWNER, { kind: "list_update", listId: list, root });
 	await pool.query("delete from search_turn where id=$1", [root]);
 	assert.equal((await listLists(OWNER))[0]?.root, null);
 	await pool.query("delete from account_scope where user_id=$1", [OWNER]);
@@ -255,32 +266,30 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		c.query("select * from sourcing_list_member"),
 	);
 	assert.equal(raw.rowCount, 0);
-	await changeList(OWNER, { action: "delete", list });
+	await changeList(OWNER, { kind: "delete_list", listId: list });
 });
 test("首页只列最近更新的四份进行中清单", async () => {
 	const owner = await account("home-list-owner", [ORG]);
 	const ids = [];
 	for (let i = 0; i < 6; i++) {
 		const { list } = await changeList(owner, {
-			action: "create",
+			kind: "create_list",
 			name: `合成岗位 ${i}`,
-			brief: "",
 			root: null,
-			people: [],
 		});
 		ids.push(list);
 	}
 	const first = ids[0] as string;
 	await changeList(owner, {
-		action: "edit",
-		list: first,
+		kind: "list_update",
+		listId: first,
 		name: "更新后的合成岗位",
 		brief: "",
 		root: null,
 	});
 	await changeList(owner, {
-		action: "status",
-		list: ids[5] as string,
+		kind: "list_set_status",
+		listId: ids[5] as string,
 		status: "archived",
 	});
 	assert.deepEqual(
@@ -349,10 +358,9 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 			[id, owner, { query }],
 		);
 		await changeList(owner, {
-			action: "create",
+			kind: "create_list",
 			name: id,
-			brief: "",
-			people: [person],
+			members: [{ personId: person }],
 			root: id,
 		});
 	}
@@ -387,26 +395,24 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 		members: result.members,
 		matches: result.matches,
 	});
-	const { personDetail } = await import("#/server/data");
+	const { personDetail } = await import("#/capabilities/people/data");
 	assert.equal(
 		(await personDetail({ account: owner }, person))?.person.personId,
 		person,
 	);
 });
 test("批量加入遵守单次人数上限", async () => {
-	const { PEOPLE_BATCH_MAX } = await import("#/lib/paging");
+	const { PEOPLE_BATCH_MAX } = await import("#/kernel/paging");
 	const user = await account("limit-owner", ["清单验收组织"]);
 	const { list } = await changeList(user, {
-		action: "create",
+		kind: "create_list",
 		name: "合成大清单",
-		brief: "",
-		people: [],
 		root: null,
 	});
 	await assert.rejects(
 		changeList(user, {
-			action: "add",
-			list,
+			kind: "list_add_people",
+			listId: list,
 			people: Array(PEOPLE_BATCH_MAX + 1).fill("合成人选"),
 		}),
 	);

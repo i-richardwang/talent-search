@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import type { AriaRole, ReactNode } from "react";
 import { Icon, type IconProps } from "#/components/ui/icon";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 type AlertType = "success" | "info" | "warning" | "error" | "secondary";
 type AlertVariant = "filled" | "outlined";

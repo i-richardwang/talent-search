@@ -1,6 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarClockIcon, SearchXIcon, UsersIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import type { followUps } from "#/capabilities/pool/follow-ups";
 import { Roster } from "#/components/roster-cells";
 import {
 	FOLLOW_FILTER_OPTIONS,
@@ -12,16 +13,15 @@ import { Empty } from "#/components/ui/empty";
 import { FilterSelect } from "#/components/ui/filter-button";
 import { SearchBar } from "#/components/ui/search-bar";
 import { Tabs } from "#/components/ui/tabs";
-import type { Touch } from "#/ingestion/touch";
-import type { TouchTakeover } from "#/lib/candidates";
-import { STATUS_FIELD } from "#/lib/person-status";
+import type { TouchTakeover } from "#/kernel/candidates";
+import { STATUS_FIELD } from "#/kernel/person-status";
+import type { Touch } from "#/kernel/touch";
 import {
 	AdminPage,
 	ListSurface,
 	useSearchDraft,
 } from "#/routes/-components/admin-page";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
-import type { followUps } from "#/server/follow-ups";
 import { type FollowUpSearch, followUpSearch } from "../-search";
 import { FollowUpsTable } from "./follow-ups-table";
 

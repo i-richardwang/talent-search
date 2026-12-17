@@ -1,5 +1,9 @@
-import type { FollowFilter, IntentFilter } from "#/lib/candidates";
-import type { ListSort, MemberFilter, MemberStage } from "#/lib/sourcing-list";
+import type { FollowFilter, IntentFilter } from "#/kernel/candidates";
+import type {
+	ListSort,
+	MemberFilter,
+	MemberStage,
+} from "#/kernel/sourcing-list";
 
 export type ListSearch = {
 	q?: string;

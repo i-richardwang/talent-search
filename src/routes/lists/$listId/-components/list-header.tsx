@@ -11,7 +11,7 @@ import { EditableText } from "#/components/ui/editable-text";
 import { confirmModal } from "#/components/ui/modal";
 import { Tag } from "#/components/ui/tag";
 import { toast } from "#/components/ui/toast";
-import { LIST_STATUS_LABEL } from "#/lib/sourcing-list";
+import { LIST_STATUS_LABEL } from "#/kernel/sourcing-list";
 import { PageHeader, PageHeaderMenu } from "#/routes/-components/page-header";
 import type { ListBoard } from "../-lib/list-board";
 
@@ -22,19 +22,19 @@ export function ListHeader({ list }: { list: ListBoard["list"] }) {
 	const archived = list.status === "archived";
 
 	async function rename(name: string) {
-		await applyListOrThrow({
-			action: "edit",
-			brief: list.brief,
-			list: list.id,
-			name,
-			root: list.root,
-		});
+		await applyListOrThrow({ kind: "list_update", listId: list.id, name });
 		await router.invalidate();
 	}
 
 	async function toggleStatus() {
 		const status = archived ? "active" : "archived";
-		if (await applyList({ action: "status", list: list.id, status })) {
+		if (
+			await applyList({
+				kind: "list_set_status",
+				listId: list.id,
+				status,
+			})
+		) {
 			toast.success(status === "archived" ? "已归档清单" : "已恢复清单");
 			await router.invalidate();
 		}
@@ -45,7 +45,7 @@ export function ListHeader({ list }: { list: ListBoard["list"] }) {
 			content: `「${list.name}」和每个人在里面的阶段、备注都会删掉，删了不能恢复。人才档案不受影响。`,
 			okText: "删除",
 			onOk: async () => {
-				if (await applyList({ action: "delete", list: list.id })) {
+				if (await applyList({ kind: "delete_list", listId: list.id })) {
 					toast.success("已删除清单");
 					await navigate({ to: "/lists" });
 					await router.invalidate();

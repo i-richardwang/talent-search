@@ -27,14 +27,14 @@ import {
 	TOKEN_SCOPES,
 	type TokenLifetime,
 	type TokenScope,
-} from "#/lib/auth";
-import { dots, localDate } from "#/lib/format";
-import type { TokenSummary } from "#/server/api-tokens";
+} from "#/kernel/auth";
+import { dots, localDate } from "#/kernel/format";
+import type { TokenSummary } from "#/platform/auth/api-tokens";
 import {
 	issueApiToken,
 	loadApiTokens,
 	removeApiToken,
-} from "#/server/workspace-functions";
+} from "#/surfaces/rpc/workspace-functions";
 
 function tokenCopy(abilities: Abilities) {
 	const listRead = abilities["list:read"];

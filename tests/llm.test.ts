@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 
-// llm.ts 在模块加载期读取环境变量；指向不可达端口 1 以触发连接失败
+// 模型路由按调用时的环境变量解析端点；指向不可达端口 1 以触发连接失败
 process.env.LLM_BASE_URL = "http://127.0.0.1:1";
 process.env.LLM_MODEL = "fake";
-const { judgeSegments, scoreSegments, understand, UnansweredError } =
-	await import("#/server/llm");
-const { endpointFault } = await import("#/server/endpoint");
+const { understand, UnansweredError } = await import(
+	"#/agents/search/understand"
+);
+const { judgeSegments } = await import("#/agents/search/judge");
+const { scoreSegments } = await import("#/agents/search/score");
+const { endpointFault } = await import("#/platform/ai/endpoint");
 const { APICallError, tool } = await import("ai");
 
 const FACTS = {

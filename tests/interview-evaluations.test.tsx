@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { recruitingBatch } from "#/corpus/recruiting-contract";
+import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
 import { OWNER, setup } from "./fixture";
 
 import {
@@ -15,13 +15,17 @@ import {
 const stop = await setup({ corpusWriter: true });
 after(stop);
 
-const { pool } = await import("#/db");
-const { catalogSchema } = await import("#/db/catalog-schema");
-const { withReadSnapshot } = await import("#/db/snapshot");
-const { importRecruitingBatch } = await import("#/corpus/recruiting-import");
-const { execute, compileCondition } = await import("#/search/execute");
-const { personDetail } = await import("#/server/data");
-const { explainCondition } = await import("#/server/explain");
+const { pool } = await import("#/platform/db");
+const { catalogSchema } = await import("#/platform/db/catalog-schema");
+const { withReadSnapshot } = await import("#/platform/db/snapshot");
+const { importRecruitingBatch } = await import(
+	"#/capabilities/corpus/recruiting-import"
+);
+const { execute, compileCondition } = await import(
+	"#/capabilities/search/execute"
+);
+const { personDetail } = await import("#/capabilities/people/data");
+const { explainCondition } = await import("#/capabilities/search/explain");
 const { PersonInterviews } = await import("#/components/person-interviews");
 const { PersonDetail } = await import("#/components/person-detail");
 const { PersonProfilePage } = await import("#/routes/p/$personId");

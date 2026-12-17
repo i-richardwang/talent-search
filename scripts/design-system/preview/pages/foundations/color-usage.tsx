@@ -6,7 +6,7 @@ import { Checkbox } from "#/components/ui/checkbox";
 import { Collapsible } from "#/components/ui/collapsible";
 import { Input } from "#/components/ui/input";
 import { Tabs } from "#/components/ui/tabs";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { contrastRatio, parseColor, type Rgba } from "../../../shared/color";
 import { tokenLabel } from "../../../shared/tokens/registry";
 import { usePreviewState } from "../../state";

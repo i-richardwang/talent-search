@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { validateCommit } from "#/search/commit-input";
+import { validateCommit } from "#/capabilities/search/commit-input";
 
 describe("提交查询的服务端边界", () => {
 	test("两种输入各自只接受自己的形状", () => {

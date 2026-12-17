@@ -6,6 +6,7 @@ import {
 	UploadIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
+import type { ResumeSource } from "#/capabilities/pool/resume-files";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
@@ -15,10 +16,13 @@ import { Tabs } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
-import { dots } from "#/lib/format";
-import { type ProfileRange, profileRangeOf, rangeNote } from "#/lib/visibility";
-import type { ResumeSource } from "#/server/resume-files";
-import { deleteSource } from "#/server/talent-functions";
+import { dots } from "#/kernel/format";
+import {
+	type ProfileRange,
+	profileRangeOf,
+	rangeNote,
+} from "#/kernel/visibility";
+import { deleteSource } from "#/surfaces/rpc/talent-functions";
 import { ResumeUpload, submitResume } from "./resume-upload";
 import { Button } from "./ui/button";
 import { useViewerPermissions } from "./viewer-permissions";

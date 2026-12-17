@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, useParams } from "@tanstack/react-router";
-import { localDate } from "#/lib/format";
-import { dataList } from "#/server/functions";
+import { localDate } from "#/kernel/format";
+import { dataList } from "#/surfaces/rpc/search-functions";
 import {
 	AdminPage,
 	listSearchParams,

@@ -1,8 +1,8 @@
 import { useLoaderData, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { abilitiesOf } from "#/lib/auth";
-import { ALL_MODULES } from "#/lib/modules";
+import { abilitiesOf } from "#/kernel/auth";
+import { ALL_MODULES } from "#/kernel/modules";
 import { AppShell } from "#/routes/-components/app-shell";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { Segmented } from "../../kit/segmented";

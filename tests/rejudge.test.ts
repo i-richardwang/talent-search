@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rejudgeOf } from "#/lib/task";
+import { rejudgeOf } from "#/kernel/task";
 
 test("重新判定的范围只认三种，形状不对的是 null", () => {
 	assert.deepEqual(rejudgeOf({ scope: "all", word: "多余的" }), {

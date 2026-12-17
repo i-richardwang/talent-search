@@ -9,8 +9,8 @@ import {
 } from "#/components/ui/kanban";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
-import { STATUS_FIELD } from "#/lib/person-status";
-import { MEMBER_STAGES, type MemberStage } from "#/lib/sourcing-list";
+import { STATUS_FIELD } from "#/kernel/person-status";
+import { MEMBER_STAGES, type MemberStage } from "#/kernel/sourcing-list";
 import { DocPage } from "../../kit/page";
 import { Stage } from "../../kit/stage";
 

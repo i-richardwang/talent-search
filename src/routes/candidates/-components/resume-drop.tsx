@@ -4,7 +4,7 @@ import { Button } from "#/components/ui/button";
 import { TaskDock, TaskDockItem } from "#/components/ui/task-dock";
 import { toast } from "#/components/ui/toast";
 import { UploadDropZone } from "#/components/ui/upload";
-import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
+import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 
 type Queued = {
 	id: string;

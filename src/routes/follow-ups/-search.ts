@@ -1,5 +1,5 @@
-import { type FollowUpFilters, followUpFilters } from "#/lib/follow-ups";
-import { listQueryText, pageParam } from "#/lib/paging";
+import { type FollowUpFilters, followUpFilters } from "#/kernel/follow-ups";
+import { listQueryText, pageParam } from "#/kernel/paging";
 
 export type FollowUpSearch = FollowUpFilters & { q?: string; page?: number };
 

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ClaimBasis, Evidence } from "#/capabilities/search/result";
 import { ClaimRow } from "#/routes/s/$turnId/-components/claim-evidence";
 import type { ClaimLine } from "#/routes/s/$turnId/-lib/claim-lines";
-import type { ClaimBasis, Evidence } from "#/search/result";
 import { compiledClaim } from "./conditions";
 import { visibleText } from "./render";
 import { evidence } from "./rows";

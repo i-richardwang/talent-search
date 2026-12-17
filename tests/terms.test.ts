@@ -5,12 +5,12 @@ import { seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { describeTerm, listTerms } = await import("#/server/terms");
+const { describeTerm, listTerms } = await import("#/capabilities/corpus/terms");
 
 describe("标签页", () => {
 	before(async () => {
-		const { db } = await import("#/db");
-		const { term } = await import("#/db/schema");
+		const { db } = await import("#/platform/db");
+		const { term } = await import("#/platform/db/schema");
 		await seed([
 			{
 				personId: "U001",
@@ -194,7 +194,7 @@ describe("标签页", () => {
 	});
 
 	test("一项里有词在队列里等着判时是等待判定", async () => {
-		const { pool } = await import("#/db");
+		const { pool } = await import("#/platform/db");
 		const pendingRows = async () =>
 			Object.fromEntries(
 				(await listTerms("all", "", 1, false)).rows.map((row) => [

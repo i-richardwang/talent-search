@@ -1,4 +1,7 @@
 import { useState } from "react";
+import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import type { SearchOutcome } from "#/capabilities/search/result";
+import type { SearchMode } from "#/capabilities/search/turn-store";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
@@ -9,14 +12,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import type { SearchSpec } from "#/kernel/search/spec";
 import { SKELETON_DELAY } from "#/routes/-lib/delayed";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
 import type { ListWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
-import type { SearchOutcome } from "#/search/result";
-import type { SearchSpec } from "#/search/spec";
-import type { AttemptFault, SearchMode } from "#/server/turn";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";

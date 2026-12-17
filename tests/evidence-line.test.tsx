@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { ClaimBasis, Evidence } from "#/capabilities/search/result";
 import {
 	EvidenceLine,
 	MissedClaims,
 } from "#/routes/s/$turnId/-components/evidence";
-import type { ClaimBasis, Evidence } from "#/search/result";
 import { classesWith, visibleText } from "./render";
 import { evidence as row } from "./rows";
 

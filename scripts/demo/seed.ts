@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { is } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
-import { withDeployment } from "#/lib/deployment.server";
+import { withDeployment } from "#/platform/runtime/deployment";
 import { demoTarget } from "./env";
 import { resumePdfs } from "./pdf";
 import {
@@ -56,7 +56,7 @@ async function seedAsWorkbench(options: Parameters<typeof seedDemo>[0]) {
 	const target = demoTarget(process.env, options.allowCurrentSchema);
 	const filesDir = process.env.TALENT_FILES_DIR?.trim();
 	if (!filesDir) throw new Error("演示需要设置独立的 TALENT_FILES_DIR");
-	const { pool } = await import("#/db");
+	const { pool } = await import("#/platform/db");
 	const gate = await pool.connect();
 	try {
 		await checkConnection(gate, target);
@@ -103,13 +103,13 @@ async function seed(
 			);
 	}
 
-	const { corpusTransaction } = await import("#/corpus/session");
-	const { withReadSnapshot } = await import("#/db/snapshot");
+	const { corpusTransaction } = await import("#/platform/db/corpus-session");
+	const { withReadSnapshot } = await import("#/platform/db/snapshot");
 	// 第一次读会初始化 RLS 策略，须在任何语料写事务之前完成。
 	await withReadSnapshot("all", async () => {});
 
 	if (reset) {
-		const schema = await import("#/db/schema");
+		const schema = await import("#/platform/db/schema");
 		const tables = Object.values(schema)
 			.filter((value) => is(value, PgTable))
 			.map((table) => getTableConfig(table).name);
@@ -123,7 +123,7 @@ async function seed(
 	}
 
 	const now = new Date();
-	const { runTask } = await import("#/server/tasks");
+	const { runTask } = await import("#/agents/corpus/tasks");
 	log?.("同步合成员工与公司知识");
 	const run = await runTask("sync", {
 		wait: true,
@@ -134,7 +134,7 @@ async function seed(
 		throw new Error(`合成样例同步失败：${run?.failure ?? "无运行记录"}`);
 
 	log?.("创建账号");
-	const { manageAccount } = await import("#/server/accounts");
+	const { manageAccount } = await import("#/capabilities/admin/accounts");
 	for (const [username, account] of Object.entries(accounts))
 		await manageAccount({
 			action: "create",
@@ -170,7 +170,7 @@ async function seed(
 	log?.("验证预置搜索并创建个人寻访清单");
 	const { seedWorkbench } = await import("./workbench");
 	const results = await seedWorkbench(userId, people, now);
-	const { recordPeople } = await import("#/server/audit");
+	const { recordPeople } = await import("#/platform/audit/audit");
 	await recordPeople(gate, {
 		action: "view",
 		userId: userId(auditView.viewer),

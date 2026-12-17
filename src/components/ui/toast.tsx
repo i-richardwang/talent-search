@@ -11,7 +11,7 @@ import {
 import type { ReactNode } from "react";
 import { defaultPortalContainer } from "#/components/ui/floating";
 import { Icon } from "#/components/ui/icon";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 type ToastType = "success" | "warning" | "error";
 

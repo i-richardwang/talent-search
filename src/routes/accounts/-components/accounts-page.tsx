@@ -11,6 +11,7 @@ import {
 	UserXIcon,
 } from "lucide-react";
 import { useState } from "react";
+import type { AccountRow } from "#/capabilities/admin/accounts";
 import { useDeployment } from "#/components/deployment-context";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
@@ -35,10 +36,9 @@ import {
 } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
 import { toast } from "#/components/ui/toast";
-import { POOL_ACCESS_LABEL, type PoolAccess } from "#/lib/auth";
-import { type OrgNode, orgName } from "#/lib/org";
-import type { TablePage } from "#/lib/paging";
-import type { AccountRow } from "#/server/accounts";
+import { POOL_ACCESS_LABEL, type PoolAccess } from "#/kernel/auth";
+import { type OrgNode, orgName } from "#/kernel/org";
+import type { TablePage } from "#/kernel/paging";
 import {
 	AdminPage,
 	ListSurface,

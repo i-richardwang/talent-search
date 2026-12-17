@@ -1,12 +1,12 @@
 import { useRef, useState } from "react";
 import { emptyTouch } from "#/components/touch-fields";
+import { highestEducation, parseGraduationYear } from "#/kernel/education";
 import {
 	educationSummary,
 	experienceDates,
 	type Resume,
-} from "#/ingestion/resume";
-import { optionalTouchSchema, type Touch } from "#/ingestion/touch";
-import { highestEducation, parseGraduationYear } from "#/lib/education";
+} from "#/kernel/resume";
+import { optionalTouchSchema, type Touch } from "#/kernel/touch";
 
 export type Profile = Omit<Resume, "experiences">;
 export type Job = Resume["experiences"][number];

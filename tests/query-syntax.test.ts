@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Condition, Mode } from "#/search/condition";
-import { parseQuery } from "#/search/query-syntax";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import type { Condition, Mode } from "#/kernel/search/condition";
 import { claim } from "./conditions";
 
 const exp = (mode: Mode, ...what: [string, ...string[]]): Condition =>

@@ -4,7 +4,7 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { Icon } from "./icon";
 
 export function ChatInput({
@@ -112,13 +112,30 @@ export function ChatInputAction({
 }
 ChatInputAction.displayName = "ChatInputAction";
 
+/** 给出 onStop 时，生成中的发送键变成停止键。 */
 export function ChatInputSend({
 	loading,
+	onStop,
 	disabled,
 	className,
 	type = "submit",
 	...props
-}: Omit<ComponentProps<"button">, "children"> & { loading?: boolean }) {
+}: Omit<ComponentProps<"button">, "children"> & {
+	loading?: boolean;
+	onStop?: () => void;
+}) {
+	if (loading && onStop)
+		return (
+			<button
+				aria-label="停止"
+				className={cn("ui-chat-input-send", className)}
+				onClick={onStop}
+				title="停止"
+				type="button"
+			>
+				<StopGlyph />
+			</button>
+		);
 	return (
 		<button
 			aria-busy={loading || undefined}
@@ -133,6 +150,20 @@ export function ChatInputSend({
 				<SendGlyph />
 			)}
 		</button>
+	);
+}
+
+function StopGlyph() {
+	return (
+		<svg
+			aria-hidden="true"
+			fill="currentColor"
+			height="1em"
+			viewBox="0 0 14 14"
+			width="1em"
+		>
+			<rect height="8" rx="1.5" width="8" x="3" y="3" />
+		</svg>
 	);
 }
 

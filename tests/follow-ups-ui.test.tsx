@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { abilitiesOf } from "#/lib/auth";
-import { ALL_MODULES } from "#/lib/modules";
-import { pageAt, tablePage } from "#/lib/paging";
+import type { FollowUpRow } from "#/capabilities/pool/follow-ups";
+import { abilitiesOf } from "#/kernel/auth";
+import { ALL_MODULES } from "#/kernel/modules";
+import { pageAt, tablePage } from "#/kernel/paging";
 import { NavContent } from "#/routes/-components/nav-content";
 import {
 	type FollowUpActions,
 	FollowUpsBoard,
 } from "#/routes/follow-ups/-components/follow-ups-board";
 import { followUpSearch } from "#/routes/follow-ups/-search";
-import type { FollowUpRow } from "#/server/follow-ups";
 import { Routed } from "../scripts/design-system/preview/routed";
 import { visibleText } from "./render";
 

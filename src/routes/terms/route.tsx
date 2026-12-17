@@ -7,8 +7,9 @@ import {
 } from "@tanstack/react-router";
 import { GitBranchIcon, TableIcon } from "lucide-react";
 import { ToggleGroup } from "#/components/ui/toggle-group";
-import { listQueryText, pageParam } from "#/lib/paging";
-import { excludedTable, termTable, termTree } from "#/server/functions";
+import { listQueryText, pageParam } from "#/kernel/paging";
+import { excludedTable } from "#/surfaces/rpc/admin-functions";
+import { termTable, termTree } from "#/surfaces/rpc/search-functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
 import { titled } from "../-lib/page-title";
 import { TermTable } from "./-components/term-table";

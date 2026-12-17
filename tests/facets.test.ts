@@ -1,22 +1,25 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { ALL_MODULES } from "#/lib/modules";
+import {
+	type SearchFilters,
+	sanitizeFilters,
+} from "#/capabilities/search/params";
+import { parseQuery } from "#/capabilities/search/query-syntax";
 import {
 	DIM_KEYS,
 	type DimKey,
 	type DimUnit,
 	dimId,
 	isMulti,
-} from "#/search/dimensions";
-import { type SearchFilters, sanitizeFilters } from "#/search/params";
-import { parseQuery } from "#/search/query-syntax";
+} from "#/kernel/dimensions";
+import { ALL_MODULES } from "#/kernel/modules";
 import { asConditions } from "./conditions";
 import { seed, seedCompanies, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
 
-const { search } = await import("#/search/search");
+const { search } = await import("#/capabilities/search/search");
 
 const run = async (query: string, filters: SearchFilters = {}) => {
 	const outcome = await search(
@@ -118,8 +121,8 @@ before(async () => {
 			},
 		],
 	);
-	const { db } = await import("#/db");
-	const { term } = await import("#/db/schema");
+	const { db } = await import("#/platform/db");
+	const { term } = await import("#/platform/db/schema");
 	const reviewedAt = new Date();
 	await db.insert(term).values([
 		{ word: "推荐系统", canonical: "推荐系统", reviewedAt },

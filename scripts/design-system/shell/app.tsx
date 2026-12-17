@@ -9,7 +9,7 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { AppNavDrawer } from "#/components/ui/app-layout";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { Segmented } from "../preview/kit/segmented";
 import { isChangesPage, isPreviewPage } from "../shared/catalog";
 import { INITIAL_PREVIEW } from "../shared/protocol";

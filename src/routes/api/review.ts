@@ -1,21 +1,20 @@
-// 供外部复核服务调用的标准 HTTP JSON 接口（不走前端 createServerFn）；鉴权与校验见 src/server/review.ts。
+// 供外部复核服务调用的标准 HTTP JSON 接口（不走前端 createServerFn）；鉴权与校验见 src/surfaces/http/review-http.ts。
 
 import { createFileRoute } from "@tanstack/react-router";
-import { scheduleAfterResults } from "#/server/jobs";
 import {
-	limitOf,
-	pending,
-	rejectReview,
+	claimReviewBatch,
+	reviewLimitOf,
 	reviewReceipt,
-	submit,
-} from "#/server/review";
+} from "#/capabilities/corpus/work-queue";
+import { scheduleAfterResults } from "#/platform/jobs/queue";
+import { rejectReview, submit } from "#/surfaces/http/review-http";
 
 export const Route = createFileRoute("/api/review")({
 	server: {
 		handlers: {
 			GET: async ({ request }) =>
 				rejectReview(request) ??
-				Response.json(await pending(limitOf(request.url))),
+				Response.json(await claimReviewBatch(reviewLimitOf(request.url))),
 			POST: async ({ request }) => {
 				const denied = rejectReview(request);
 				if (denied) return denied;

@@ -2,11 +2,11 @@
 import "@tanstack/react-start/server-only";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
-import { deriveStandard } from "#/corpus/derive-standard";
-import { phraseContentSql } from "#/corpus/phrases";
-import { corpusTransaction } from "#/corpus/session";
-import { pool } from "#/db";
-import { SEGMENT_CONTENT } from "#/search/verdict";
+import { deriveStandard } from "#/capabilities/corpus/derive-standard";
+import { phraseContentSql } from "#/capabilities/corpus/phrases";
+import { SEGMENT_CONTENT } from "#/capabilities/search/verdict";
+import { pool } from "#/platform/db";
+import { corpusTransaction } from "#/platform/db/corpus-session";
 import { upgradePersonQueries } from "./upgrade-person-queries";
 
 function ident(name: string) {

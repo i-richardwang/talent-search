@@ -6,7 +6,7 @@ import { seed, setup, violates } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { db } = await import("#/db");
+const { db } = await import("#/platform/db");
 
 before(async () => {
 	await seed([

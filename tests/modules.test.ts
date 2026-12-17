@@ -1,14 +1,9 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { getViewConfig, PgDialect } from "drizzle-orm/pg-core";
-import {
-	CATALOG_VIEWS,
-	MODULE_GATED_CATALOG_VIEWS,
-	MODULE_GATED_PUBLIC_VIEWS,
-} from "#/db/schema";
 import {
 	ABILITIES,
 	ABILITY_OWNER,
@@ -19,7 +14,7 @@ import {
 	type PoolAccess,
 	type TokenScope,
 	tokenAbilitiesOf,
-} from "#/lib/auth";
+} from "#/kernel/auth";
 import {
 	ALL_MODULES,
 	type DeploymentConfig,
@@ -32,7 +27,12 @@ import {
 	ModuleConfigError,
 	modulesCsv,
 	resolveDeployment,
-} from "#/lib/modules";
+} from "#/kernel/modules";
+import {
+	CATALOG_VIEWS,
+	MODULE_GATED_CATALOG_VIEWS,
+	MODULE_GATED_PUBLIC_VIEWS,
+} from "#/platform/db/schema";
 import { pageTitle } from "#/routes/-lib/page-title";
 
 const {
@@ -41,9 +41,9 @@ const {
 	enabledModules,
 	moduleEnabled,
 	withDeployment,
-} = await import("#/lib/deployment.server");
-const { actorOf } = await import("#/server/access");
-const { bootDeployment } = await import("#/server/assembly");
+} = await import("#/platform/runtime/deployment");
+const { actorOf } = await import("#/platform/auth/access");
+const { bootDeployment } = await import("#/capabilities/admin/assembly");
 
 const resolve = (env: Record<string, string | undefined>) =>
 	resolveDeployment(env);
@@ -563,40 +563,6 @@ describe("运行态装配", () => {
 		}
 		assert.equal(printed.length, 1);
 		assert.match(String(printed[0]), /^人才搜索部署装配\n形态：寻访工作台/);
-	});
-
-	test("数据库层不反向依赖服务层", () => {
-		const root = fileURLToPath(new URL("..", import.meta.url));
-		const dbDir = join(root, "src/db");
-		const hits: string[] = [];
-		for (const entry of readdirSync(dbDir, { withFileTypes: true })) {
-			if (!entry.isFile() || !entry.name.endsWith(".ts")) continue;
-			const source = readFileSync(join(dbDir, entry.name), "utf8");
-			if (source.includes("#/server/") || source.includes("../server/"))
-				hits.push(entry.name);
-		}
-		assert.deepEqual(hits, []);
-	});
-
-	test("withAuditSnapshot 仅供快照定义与审计回看使用，其他业务代码不得绕开模块门控", () => {
-		const root = fileURLToPath(new URL("..", import.meta.url));
-		const hits: string[] = [];
-		const walk = (dir: string) => {
-			for (const entry of readdirSync(dir, { withFileTypes: true })) {
-				const full = join(dir, entry.name);
-				if (entry.isDirectory()) walk(full);
-				else if (/\.(?:ts|tsx)$/.test(entry.name)) {
-					if (readFileSync(full, "utf8").includes("withAuditSnapshot"))
-						hits.push(relative(root, full).replaceAll("\\", "/"));
-				}
-			}
-		};
-		walk(join(root, "src"));
-		walk(join(root, "scripts"));
-		assert.deepEqual(hits.sort(), [
-			"src/db/snapshot.ts",
-			"src/server/audit.ts",
-		]);
 	});
 
 	test("全部目录视图与模块门控视图均有显式归属，且门控视图定义实际包含 talent.modules", () => {

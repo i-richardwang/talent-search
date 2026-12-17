@@ -16,6 +16,19 @@ import {
 	useState,
 	useTransition,
 } from "react";
+import {
+	addKeyword,
+	applyKeywordDrafts,
+	conditionsOfKeywords,
+	KEYWORD_LABEL,
+	KEYWORD_RULES,
+	type KeywordField,
+	type Keywords,
+	keywordLimit,
+	NO_KEYWORDS,
+	parseKeyword,
+} from "#/capabilities/search/keywords";
+import type { Suggestion } from "#/capabilities/search/result";
 import { AutoComplete } from "#/components/ui/auto-complete";
 import {
 	ChatInput,
@@ -44,23 +57,10 @@ import { Icon } from "#/components/ui/icon";
 import { Popover } from "#/components/ui/popover";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import { cn } from "#/lib/utils";
-import { type Condition, conditionKey } from "#/search/condition";
-import type { NameField } from "#/search/condition-label";
-import {
-	addKeyword,
-	applyKeywordDrafts,
-	conditionsOfKeywords,
-	KEYWORD_LABEL,
-	KEYWORD_RULES,
-	type KeywordField,
-	type Keywords,
-	keywordLimit,
-	NO_KEYWORDS,
-	parseKeyword,
-} from "#/search/keywords";
-import type { Suggestion } from "#/search/result";
-import { suggestTerms } from "#/server/functions";
+import { type Condition, conditionKey } from "#/kernel/search/condition";
+import type { NameField } from "#/kernel/search/condition-label";
+import { cn } from "#/kernel/utils";
+import { suggestTerms } from "#/surfaces/rpc/search-functions";
 
 export type KeywordBarHandle = {
 	focus: () => void;

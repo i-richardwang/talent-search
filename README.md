@@ -28,7 +28,7 @@ bun run sync
 bun run dev
 ```
 
-开发服务默认监听 `http://localhost:3100`，默认读取 `src/corpus/sources/sample/` 下的合成样例；启动后后台任务会自动推进经历解析与词表整理。
+开发服务默认监听 `http://localhost:3100`，默认读取 `src/capabilities/corpus/sources/sample/` 下的合成样例；启动后后台任务会自动推进经历解析与词表整理。
 
 **数据库角色说明**：应用以表属主身份执行同步、简历入库、解析与整理写入；所有页面与 AI 读取均切至 `talent_reader` 角色（受行级安全策略 RLS 约束），模型生成的筛选表达式在只读角色 `talent_query` 下执行。应用的数据库用户需具备建角色权限，或预先创建这两个角色并授权给应用用户。
 
@@ -136,7 +136,7 @@ bun run derive --refresh-align --limit 100    # 刷新旧提示词哈希的对�
 
 ### 更新表结构
 
-修改 `src/db/schema.ts` 后上线流程：
+修改 `src/platform/db/schema.ts` 后上线流程：
 
 1. 停应用与后台任务，全量备份 Postgres 并验证可恢复性（备份含业务数据，严禁入库）；
 2. 如改动视图定义，先手动 `DROP VIEW` 旧视图；
@@ -147,14 +147,14 @@ bun run derive --refresh-align --limit 100    # 刷新旧提示词哈希的对�
 
 ## 接入 HRIS 数据源
 
-所有数据源适配器均实现 [`src/corpus/contract.ts`](src/corpus/contract.ts) 契约：
+所有数据源适配器均实现 [`src/capabilities/corpus/contract.ts`](src/capabilities/corpus/contract.ts) 契约：
 
 - **必需表**：`employees`、`assignments`（含 `>` 分级的 `department_path`）、`external`、`levels`（职级分档与档高）、`sequences`（公司现行一二级岗位序列目录）。
 - **可选表**：按期记录三张（`streams`、`scales`、`records`，用于绩效/高潜等）；公司知识五张（`industries`、`companies`、`company_industries`、`company_circles`、`company_aliases`）。员工表可附带 `phone`、`email` 与人工确认的 `linked_person_id` 用于关联已有候选人。
 
 支持两种接入方式：
 
-1. **CSV 目录**：按 [`src/corpus/sources/csv-dir.ts`](src/corpus/sources/csv-dir.ts) 文件头规范导出 CSV，设置 `TALENT_SOURCE=csv-dir` 与 `TALENT_CSV_DIR`。
+1. **CSV 目录**：按 [`src/capabilities/corpus/sources/csv-dir.ts`](src/capabilities/corpus/sources/csv-dir.ts) 文件头规范导出 CSV，设置 `TALENT_SOURCE=csv-dir` 与 `TALENT_CSV_DIR`。
 2. **自定义适配器**：实现并导出 `extract(report): Promise<SourceData>`，将 `TALENT_SOURCE` 指向该模块的绝对路径（私有适配器默认被 `.gitignore` 忽略，运行时加载，不进入构建产物；依赖包安装到根 `package.json`）。
 
 同步支持按需分段执行：
@@ -172,14 +172,14 @@ bun run sync --knowledge-only # 仅同步公司知识与岗位序列目录
 | 查询理解 / 判定 / 评分 | 用户输入、当前条件、目录聚合与词表写法、待判定/待评分经历原文（**不含姓名与工号**） | 仅开放关键词搜索 |
 | PDF 简历解析（`pool`） | 按需读取的整页文字、页面 PNG 图像、姓名与联系方式（**必须指向独立离线视觉端点**） | 可手工录入核对或配置后重试 |
 | 联系纪要整理（`pool`） | 用户粘贴的沟通原文（默认复用查询理解端点，可单独配置 `TOUCH_*`） | 使用手动表单 |
-| 站内整理助手（`copilot`） | 用户的话、当前页面的清单名与已选人员、按本人数据范围读到的人员资料与清单（可单独配置 `COPILOT_*`） | 隐藏入口 |
+| 站内整理助手（`copilot`） | 用户的话、当前页面的搜索与清单名、已选人员、按本人数据范围读到的人员资料、清单与搜索结果（可单独配置 `COPILOT_*`；替用户发起的搜索只把需求交给查询理解端点） | 隐藏入口 |
 | 经历抽取与序列对齐 | 外部经历的岗位、公司与剥离联系方式后的描述 | 内置模式缺配时回退原文检索；外部模式经接口交付 |
 | 词表整理 | 待判词、近邻参考词与人数 | `REVIEW_JUDGE=off` 时跳过 |
 | 嵌入（Embedding） | 进词表的短说法 | 词表整理不收集待判词 |
 
 ## 外部服务与 MCP 集成
 
-经历解析与词表整理均支持**内置模型模式**（进程内经 Streamable HTTP 调用同一套 MCP 工具）和**外部服务模式**（由外部脚本或 Agent 通过 HTTP / MCP 领题作答）。作答期间释放写者锁，结果由后台任务在写者锁内校验生效；切换内置/外部模式时同标准已接收答案继续复用。
+经历解析与词表整理均支持**内置模型模式**（进程内直接领题，模型每批一次结构化作答后交卷，与外部共用同一队列、回答格式与回执校验）和**外部服务模式**（由外部脚本或 Agent 通过 HTTP / MCP 领题作答）。作答期间释放写者锁，结果由后台任务在写者锁内校验生效；切换内置/外部模式时同标准已接收答案继续复用。
 
 ### 启用外部模式
 
@@ -206,7 +206,7 @@ codex mcp add talent-review --url http://localhost:3100/api/mcp/review --bearer-
 启用 `mcp` 模块后，每个账号可在账号菜单「访问令牌」里签发个人访问令牌（「仅查看」或「查看与维护」，有效期 30 / 90 / 365 天或长期有效），把自己的 AI 助手连到 `/api/mcp/workspace`，请求带 `Authorization: Bearer <令牌>`。令牌明文只在签发时显示一次，库里只存 SHA-256 摘要；每个账号最多同时保留 10 个有效令牌。
 
 - **权限**：有效能力 = 账号能力 ∩ 令牌范围，外部令牌永不获得账号管理、任务、审计与词表复查能力；读取一律按本人数据范围经行级安全执行，与网页上看到的一致。停用账号即撤销其全部令牌，恢复账号不会让旧令牌复活。
-- **读工具**：`find_people`、`get_person_profile`、`search_talent`（关键词检索，不建搜索记录、不调模型），启用寻访清单时另有 `list_sourcing_lists`、`get_sourcing_list`，有外部人才库查看权限时另有 `list_candidates`，有外部人才库维护权限时另有 `list_follow_ups`、`list_assignees`。当前账号没有清单写入或外部人才库维护权限时，只能签「仅查看」令牌。
+- **读工具**：`find_people`、`get_person_profile`、`search_talent`（关键词检索，不建搜索记录、不调模型）、`discover_catalog`（人才库的取值分布与公司、部门、学校写法，只回人数、不含具体的人）、`list_recent_searches` 与 `get_search_turn`（本人发起的搜索及其结果，只认发起人本人），配置了查询理解端点时另有 `ask_search`（用一句话需求发起一次 AI 搜索，记入本人的搜索记录；需求只交给查询理解，客户端带 `progressToken` 时推送进度，取消请求即停止并记为已停止），启用寻访清单时另有 `list_sourcing_lists`、`get_sourcing_list`，有外部人才库查看权限时另有 `list_candidates`，有外部人才库维护权限时另有 `list_follow_ups`、`list_assignees`。当前账号没有清单写入或外部人才库维护权限时，只能签「仅查看」令牌。
 - **写工具**（仅「查看与维护」令牌）：`preview_operations` 只读预检，逐项给出 `ready` / `needs_confirm` / `blocked`、前后对比与提醒；`commit_operations` 逐项委托既有业务服务执行并逐项回执。可表达的操作只有登记或修改本人联系、新建或修改清单信息、清单加人 / 改阶段备注 / 移出、归档或恢复清单、调整跟进人；删除外部资料、删除整份清单、删除联系记录与账号管理不在操作契约内。
 - **审计**：读人详情、搜索、返回非空人员名单与预检前先写访问审计（写不成则请求失败）；成功写入的一批合记一条「维护人才数据」审计，注明经由的令牌前缀；签发与撤销令牌记入账号类审计。
 - **防线**：与其他 MCP 一样校验 `Host` 与 `Origin`，单次请求体上限 128 KiB；令牌无效、过期或已撤销返回 `401` 与 `WWW-Authenticate: Bearer realm="talent-search-workspace"`。
@@ -218,10 +218,12 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 
 ### 站内整理助手
 
-启用 `copilot` 模块后，已登录用户可从导航栏「整理助手」、`⌘K` 里的「打开整理助手」或 `⌘J` / `Ctrl+J` 打开右侧抽屉，用一句话交代要做的事（登记联系、把人加进清单、改阶段、调整跟进人等）。助手与个人工作台 MCP 共用同一套只读查询能力，另只有一个预检用的 `propose_operations`：它把整理好的操作逐项预检后交给页面，**拿不到 `commit_operations`**，不会自行改任何数据。
+启用 `copilot` 模块后，已登录用户可从导航栏「整理助手」、`⌘K` 里的「打开整理助手」或 `⌘J` / `Ctrl+J` 打开右侧抽屉，用一句话交代要做的事（找人、看某次搜索的结果、登记联系、把人加进清单、改阶段、调整跟进人等）。助手与个人工作台 MCP 共用同一套只读查询能力（含按需求发起搜索），另只有一个预检用的 `propose_operations`：它把整理好的操作逐项预检后交给页面，**拿不到 `commit_operations`**，不会自行改任何数据。
 
 - **确认清单**：可执行项默认勾选；在他人跟进保护期内的项不勾选，勾上「确认已沟通并接管」后重新预检；不能执行的项置灰并写明原因；登记联系、修改联系与清单成员可就地修改后重新预检；同名分不清的人列出候选人，选中后补成一项操作。点「确认执行」才经 `commitWorkspaceOps` 逐项提交并显示回执，审计与外部令牌写入同一口径。
-- **上下文**：抽屉读取当前页面发布的清单、已选的人与正在查看的人，以标签显示在输入框上方；对话只存在浏览器里，「新对话」即清空，不建表、不落库。
+- **上下文**：抽屉读取当前页面发布的搜索、清单、已选的人与正在查看的人，以标签显示在输入框上方；对话只存在浏览器里，「新对话」即清空，不建表、不落库。
+- **找人**：助手替用户发起的搜索与在搜索页输入一句话完全一样，记入本人的搜索记录，回复下方给出打开结果的入口。交给查询理解的只有那一句需求：对话、页面信息与人名都不带过去，需求里出现页面上的人名会被拒绝。
+- **边做边说**：抽屉经 `POST /api/copilot`（仅同源、凭登录会话，正文上限 512 KiB）以 SSE 接收正在做的事与逐字回复；点停止即中止模型调用和其中发起的搜索（该次搜索记为已停止，可在搜索页重试）。
 - **权限**：读写都按本人账号能力与数据范围执行；不负责外部候选人的账号拿不到跟进类查询，也不会被引导去登记联系。端点未配置时不显示入口。
 
 ### HTTP 接口
@@ -281,17 +283,16 @@ bun run eval:match run   # 合成经历匹配度盲评（真实语料用 `eval:m
 
 ## 代码结构
 
+`src/` 分五层，只向下依赖（`tests/architecture.test.ts` 守卫），分层说明见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#三依赖方向与代码组织)。
+
 ```text
-src/identity/          身份特征与权限内档案比对
-src/ingestion/         PDF 按页解析与简历资料发布
-src/storage/           PDF 原件内容寻址存储
-src/corpus/            HRIS 同步、经历解析、词表整理与数据源契约
-src/db/                Drizzle Schema、数据库连接与 RLS 快照封装
-src/search/            查询契约、数据目录、SQL 执行外壳、正则召回、排名与分面
-src/server/            RPC、搜索链状态机、后台任务、审计与模型端点
+src/kernel/            纯类型与纯函数：模块清单、能力格、信任区、日期、工作台操作结构
+src/platform/          数据库（Schema、RLS 快照、沙箱、语料写者锁）、模型运行时与信任区路由、鉴权、审计、队列、存储、运行态部署装配
+src/capabilities/      领域能力：搜索、语料（HRIS 同步、经历解析、词表整理与数据源契约）、简历资料发布、人员、寻访、人才库、管理；能力声明与执行器
+src/agents/            调模型的智能体：搜索理解与判定、语料解析、简历视觉解析、整理助手与联系纪要草稿
+src/surfaces/          对外入口：RPC（`rpc/`）、MCP（`mcp/`）、HTTP 流与接口（`http/`）、后台任务注册（`jobs.ts`）
 src/routes/            TanStack Start 路由与路由私有组件/逻辑（`-` 前缀）
 src/components/        跨页产品组件与通用 UI 组件（`ui/`）
-src/lib/               跨层纯函数、模块清单与运行态部署装配
 scripts/               CLI 入口、演示环境、验收工具与设计系统（`design-system/`）
 evals/                 合成验收样例
 tests/                 单元测试、组件渲染测试与 Postgres 集成测试

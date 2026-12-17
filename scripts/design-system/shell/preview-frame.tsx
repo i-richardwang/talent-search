@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { Segmented } from "../preview/kit/segmented";
 import {
 	INITIAL_PREVIEW,

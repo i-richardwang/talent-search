@@ -17,9 +17,12 @@ import {
 	permissionsFor,
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
-import { loginDestination } from "#/lib/auth";
-import { currentUser, loadDeployment } from "#/server/auth-functions";
-import { recentSearches, understandingOn } from "#/server/functions";
+import { loginDestination } from "#/kernel/auth";
+import { currentUser, loadDeployment } from "#/surfaces/rpc/auth-functions";
+import {
+	recentSearches,
+	understandingOn,
+} from "#/surfaces/rpc/search-functions";
 import appCss from "../styles.css?url";
 import { AppShell } from "./-components/app-shell";
 import { PageNotFound } from "./-components/dead-end";

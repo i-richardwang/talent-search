@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
-import type { DeriveRefresh } from "#/corpus/derive";
+import type { DeriveRefresh } from "#/capabilities/corpus/derive";
 import { answerChat, answerCorpusStep, seed, setup } from "./fixture";
 
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
-const { db, pool } = await import("#/db");
-const { derive, progress } = await import("#/corpus/derive");
-const { SYSTEM: EXTRACT_SYSTEM } = await import("#/corpus/extract");
-const { search } = await import("#/search/search");
-const { personDetail } = await import("#/server/data");
+const { db, pool } = await import("#/platform/db");
+const { derive, progress } = await import("#/capabilities/corpus/derive");
+const { solveCorpusQueue } = await import("#/agents/corpus/solver");
+const { SYSTEM: EXTRACT_SYSTEM } = await import(
+	"#/capabilities/corpus/extract"
+);
+const { search } = await import("#/capabilities/search/search");
+const { personDetail } = await import("#/capabilities/people/data");
 
 beforeEach(async () => {
 	await db.execute(
@@ -19,11 +22,15 @@ beforeEach(async () => {
 });
 
 async function runDerive(budgetMs = 10_000, refresh?: DeriveRefresh) {
-	const { acquireCorpusSession } = await import("#/corpus/session");
+	const { acquireCorpusSession } = await import("#/platform/db/corpus-session");
 	const session = await acquireCorpusSession(true, "derive");
 	assert.ok(session);
 	try {
-		return await derive(session, () => {}, budgetMs, undefined, refresh);
+		return await derive(session, () => {}, {
+			budgetMs,
+			solve: solveCorpusQueue,
+			refresh,
+		});
 	} finally {
 		await session.release();
 	}
@@ -285,11 +292,11 @@ test("抽取任务中断时，已完成的对齐仍可单独生效", async () =>
 		{ personId: "E1", name: "合成中断", segments: [segment("分析岗位说明")] },
 	]);
 	const restore = answerChat(() => ({ seq: "分析（技术）" }));
-	const stopExtract = answerCorpusStep((_replies, kind) =>
+	const stopExtract = answerCorpusStep(({ kind }) =>
 		kind === "extract" ? "中断" : undefined,
 	);
 	try {
-		await assert.rejects(runDerive(), { name: "AI_ToolChoiceViolationError" });
+		await assert.rejects(runDerive(), /能力抽取没有按约定交回本批结果/);
 		assert.equal((await states())[0]?.extract_version, null);
 		assert.equal((await states())[0]?.seq_inferred_l2, "分析");
 	} finally {

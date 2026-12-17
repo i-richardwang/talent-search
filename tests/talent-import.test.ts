@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import type { Resume } from "#/ingestion/resume";
-import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
+import type { Resume } from "#/kernel/resume";
+import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	answerChat,
 	answerResume,
@@ -25,17 +25,18 @@ after(async () => {
 	await stop();
 	await rm(dir, { recursive: true, force: true });
 });
-const { pool } = await import("#/db");
-const { search } = await import("#/search/search");
-const { withReadSnapshot } = await import("#/db/snapshot");
-const api = await import("#/server/talent-import");
-const touchStore = await import("#/server/person-touches");
+const { pool } = await import("#/platform/db");
+const { search } = await import("#/capabilities/search/search");
+const { withReadSnapshot } = await import("#/platform/db/snapshot");
+const api = await import("#/capabilities/pool/talent-import");
+const { parseResume } = await import("#/agents/ingestion/resume-parser");
+const touchStore = await import("#/capabilities/pool/person-touches");
 const { candidateBoard, candidateTodos, removeSource } = await import(
-	"#/server/candidates"
+	"#/capabilities/pool/candidates"
 );
-const originals = await import("#/server/resume-files");
-const { runTask } = await import("#/server/tasks");
-const { files } = await import("#/storage/files");
+const originals = await import("#/capabilities/pool/resume-files");
+const { runTask } = await import("#/agents/corpus/tasks");
+const { files } = await import("#/platform/storage/files");
 
 const visibleSources = (user: string, person: string) =>
 	withReadSnapshot({ account: user }, (c) =>
@@ -76,12 +77,12 @@ async function ingest(
 ) {
 	answerResume(data);
 	const id = await api.uploadResume(actor, range, "合成.pdf", pdf(token));
-	await api.processNextResume();
+	await api.processNextResume(parseResume);
 	return state(id);
 }
 test("离线 Agent 自选文字或图像工具，PNG 进入标准 user 消息且各页均需观察", async () => {
-	const { openResumePdf } = await import("#/ingestion/pdf");
-	const { parseResume } = await import("#/ingestion/parser");
+	const { openResumePdf } = await import("#/capabilities/ingestion/pdf");
+	const { parseResume } = await import("#/agents/ingestion/resume-parser");
 	for (const [imageOnly, imageFirst] of [
 		[false, false],
 		[true, false],
@@ -129,7 +130,7 @@ test("离线 Agent 自选文字或图像工具，PNG 进入标准 user 消息且
 	}
 });
 test("日期保留原始粒度、未知日期和未来起始日需核对", async () => {
-	const { periods, sanitized } = await import("#/ingestion/resume");
+	const { periods, sanitized } = await import("#/kernel/resume");
 	const [job] = draft.experiences;
 	assert.ok(job);
 	const result = periods(
@@ -192,7 +193,7 @@ test("日期保留原始粒度、未知日期和未来起始日需核对", async
 	);
 });
 test("脱敏保留通信产品和客服职责，剥离未登记的联系信息", async () => {
-	const { sanitized } = await import("#/ingestion/resume");
+	const { sanitized } = await import("#/kernel/resume");
 	const description =
 		"微信支付对账，维护电子邮箱系统；电话客服培训。微信 wx_hidden42，训练排班模型。微信号wxid_private123；电子邮箱：hidden@example.invalid";
 	const [job] = sanitized({
@@ -304,7 +305,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	assert.equal(hit.total, 1);
 	assert.equal(hit.results[0]?.person.personId, first.person_id);
 	assert.equal(hit.results[0]?.person.touchIntent, "未触达");
-	const { probe } = await import("#/search/execute");
+	const { probe } = await import("#/capabilities/search/execute");
 	const root = await openSearch();
 	const query = {
 		conditions: [
@@ -317,7 +318,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 				seek: { criterion: "岗位经历", patterns: [] },
 			},
 		],
-	} satisfies import("#/search/query").Query;
+	} satisfies import("#/kernel/search/query").Query;
 	const mixed = await probe(query, root);
 	const firstTwo = mixed.unconfirmed.slice(0, 2).map((c) => c.experienceId);
 	const types = await withReadSnapshot({ account: OWNER }, (c) =>
@@ -327,7 +328,9 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		),
 	);
 	assert.equal(types.rowCount, 2);
-	const { criterionKey, SEGMENT_CONTENT } = await import("#/search/verdict");
+	const { criterionKey, SEGMENT_CONTENT } = await import(
+		"#/capabilities/search/verdict"
+	);
 	await drizzle(pool).execute(sql`
 		insert into experience_verdict(root_turn_id,criterion_key,content,fits)
 		select ${root},${criterionKey("岗位经历")},${SEGMENT_CONTENT},true
@@ -507,7 +510,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		(await originals.resumeResponse("limited", privateFile.id, false)).status,
 		404,
 	);
-	const { personDetail } = await import("#/server/data");
+	const { personDetail } = await import("#/capabilities/people/data");
 	assert.equal(
 		(await personDetail({ account: OWNER }, "synthetic-staff"))?.person
 			.personId,
@@ -557,7 +560,9 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	assert.equal((await visibleSources("limited", first.person_id)).length, 2);
 	assert.equal((await visibleSources("limited", "internal-test")).length, 1);
 	const freshCsv = join(dir, "synthetic-csv");
-	await cp("src/corpus/sources/sample", freshCsv, { recursive: true });
+	await cp("src/capabilities/corpus/sources/sample", freshCsv, {
+		recursive: true,
+	});
 	const employeesFile = join(freshCsv, "employees.csv");
 	const [headers, ...records] = (await readFile(employeesFile, "utf8"))
 		.trimEnd()
@@ -710,7 +715,7 @@ test("归档查询按 PostgreSQL 标识符升级一次，保留参数、文字�
 	const { upgradePersonQueries } = await import(
 		"../scripts/upgrade-person-queries"
 	);
-	const { corpusTransaction } = await import("#/corpus/session");
+	const { corpusTransaction } = await import("#/platform/db/corpus-session");
 	assert.equal(await corpusTransaction(upgradePersonQueries), 1);
 	assert.equal(await corpusTransaction(upgradePersonQueries), 0);
 	assert.deepEqual(
@@ -816,7 +821,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 			"update resume_import set created_at='2025-04-07T00:00:00Z' where id=$1",
 			[task],
 		);
-		await api.processNextResume();
+		await api.processNextResume(parseResume);
 		return state(task);
 	}
 	// 强制首版 ID 字典序最小，以验证选版依据发布次序而非 UUID 排序。
@@ -839,7 +844,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 	const { rows: initialPhrases } = await preservedPhrases();
 	const segmentId = initialPhrases[0]?.id;
 	assert.ok(segmentId);
-	const { phraseContentSql } = await import("#/corpus/phrases");
+	const { phraseContentSql } = await import("#/capabilities/corpus/phrases");
 	await pool.query(
 		"delete from experience_phrase where experience_id=$1 and route='description'",
 		[segmentId],
@@ -911,7 +916,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 		]);
 	}
 	assert.deepEqual((await preservedPhrases()).rows, publishedPhrases);
-	const { contactKeys } = await import("#/identity/contacts");
+	const { contactKeys } = await import("#/capabilities/ingestion/contacts");
 	const refreshed = await pool.query(
 		"select kind,value from person_identity where person_id=$1 order by kind",
 		[first.person_id],
@@ -925,7 +930,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 });
 
 test("asReader 在应用异常和 SQL 异常后恢复写入角色，并保留原始异常", async () => {
-	const { asReader } = await import("#/db/snapshot");
+	const { asReader } = await import("#/platform/db/snapshot");
 	const client = await pool.connect();
 	try {
 		await client.query("begin");
@@ -982,10 +987,10 @@ test("等待发布期间同范围可复用的资料被删除，下一轮从上�
 		"合成原件.pdf",
 		pdf(token),
 	);
-	const { acquireCorpusSession } = await import("#/corpus/session");
+	const { acquireCorpusSession } = await import("#/platform/db/corpus-session");
 	const writer = await acquireCorpusSession(true);
 	assert.ok(writer);
-	const attempt = api.processNextResume();
+	const attempt = api.processNextResume(parseResume);
 	try {
 		const deadline = Date.now() + 4000;
 		let blocked = false;
@@ -1007,7 +1012,7 @@ test("等待发布期间同范围可复用的资料被删除，下一轮从上�
 	}
 	assert.equal((await state(id)).status, "queued");
 	const trace = answerResume({ ...removed, name: "合成原件姓名" });
-	await api.processNextResume();
+	await api.processNextResume(parseResume);
 	const stored = await state(id);
 	assert.equal(stored.status, "added");
 	assert.ok(trace.tools.includes("submit_resume"));
@@ -1039,7 +1044,7 @@ test("中断后继续发布已解析的草稿，显式重试才再次解析原�
 		[task, cached],
 	);
 	const trace = answerResume(next);
-	assert.equal(await api.processNextResume(), "published");
+	assert.equal(await api.processNextResume(parseResume), "published");
 	assert.equal(trace.tools.length, 0);
 	const saved = await state(task);
 	assert.equal(
@@ -1063,11 +1068,11 @@ test("中断后继续发布已解析的草稿，显式重试才再次解析原�
 		[retry, cached],
 	);
 	await api.decideImport(OWNER, retry, "retry");
-	await api.processNextResume();
+	await api.processNextResume(parseResume);
 	assert.ok(trace.tools.includes("submit_resume"));
 });
 test("解析失败按阶段记录脱敏原因，上传者可预览失败原件，队列未启动也能唤醒", async () => {
-	const { wakeIngestionJob } = await import("#/server/jobs");
+	const { wakeIngestionJob } = await import("#/platform/jobs/queue");
 	await wakeIngestionJob("derive");
 	const logs: unknown[][] = [];
 	const originalError = console.error,
@@ -1103,7 +1108,7 @@ test("解析失败按阶段记录脱敏原因，上传者可预览失败原件�
 			"合成.pdf",
 			new TextEncoder().encode("%PDF-broken"),
 		);
-		await api.processNextResume();
+		await api.processNextResume(parseResume);
 		assert.equal((await state(damaged)).status, "failed");
 		assert.ok(logs.some((log) => JSON.stringify(log).includes("PDF 解析")));
 		assert.doesNotMatch(
@@ -1163,7 +1168,7 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 		pdf("touch initial"),
 		firstTouch,
 	);
-	assert.equal(await api.processNextResume(), "published");
+	assert.equal(await api.processNextResume(parseResume), "published");
 	const published = await state(task);
 	assert.equal(published.status, "added");
 	assert.equal(published.touch, null);
@@ -1180,7 +1185,7 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 		pdf("touch revision"),
 		originalTouch,
 	);
-	await api.processNextResume();
+	await api.processNextResume(parseResume);
 	assert.deepEqual(
 		(await api.reviewImport(peer, revision)).touch,
 		originalTouch,
@@ -1235,7 +1240,7 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 		pdf("touch revision"),
 		{ touched: null, notes: "约定稍后联系" },
 	);
-	assert.equal(await api.processNextResume(), "processed");
+	assert.equal(await api.processNextResume(parseResume), "processed");
 	assert.equal((await state(repeat)).status, "duplicate");
 	await assert.rejects(
 		api.decideImport(peer, repeat, { action: "link", personId: person }),
@@ -1276,7 +1281,9 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 		/只有上传这份资料的人或管理员可以删除/,
 	);
 	await touchStore.changeTouch(admin, second.id, null);
-	const { peoplePage, personDetail } = await import("#/server/data");
+	const { peoplePage, personDetail } = await import(
+		"#/capabilities/people/data"
+	);
 	const scope = { account: peer };
 	const table = await peoplePage(scope, "海桥", 1);
 	assert.equal(table.total, 1);
@@ -1533,7 +1540,7 @@ test("并发登记后，已有快照内的名片与流水仍对应同一时刻",
 		});
 		assert.deepEqual(await touchStore.touchesFor(drizzle(c), person), []);
 	});
-	const { personDetail } = await import("#/server/data");
+	const { personDetail } = await import("#/capabilities/people/data");
 	const detail = await personDetail(scope, person);
 	assert.ok(detail);
 	assert.equal(detail.person.touchIntent, "流程中");
@@ -1729,12 +1736,12 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	assert.equal(unset.list.tab, "members");
 	assert.equal(unset.list.table.rows[0]?.personId, person);
 	assert.equal(unset.list.table.rows[0]?.nextFollowUpAt, null);
-	const { personDetail } = await import("#/server/data");
+	const { personDetail } = await import("#/capabilities/people/data");
 	assert.equal(
 		(await personDetail({ account: actor }, person))?.person.nextFollowUpAt,
 		null,
 	);
-	const { assistTouch } = await import("#/server/touch-assist");
+	const { assistTouch } = await import("#/agents/workspace/touch-draft");
 	const input = { person, today: "2026-11-30", text: "下周三再聊" };
 	const expected = {
 		touched: input.today,
@@ -1825,10 +1832,12 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 test("外部沟通备注可检索，个人清单混合收录并随资料授权过滤", async () => {
 	const { account } = await import("./fixture");
 	const actor = await account("catalog-touch-owner", [ORG]);
-	const { discover } = await import("#/server/discover");
-	const { changeList, listBoard } = await import("#/server/sourcing-lists");
-	const { execute } = await import("#/search/execute");
-	const { catalogSchema } = await import("#/db/catalog-schema");
+	const { discover } = await import("#/capabilities/search/discover");
+	const { changeList, listBoard } = await import(
+		"#/capabilities/sourcing/lists"
+	);
+	const { execute } = await import("#/capabilities/search/execute");
+	const { catalogSchema } = await import("#/platform/db/catalog-schema");
 	const task = await ingest(
 		"new sourcing resume",
 		{
@@ -1906,17 +1915,24 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 			values.values.some((v) => v.name === "开放可聊"),
 	);
 	const { list } = await changeList(actor, {
-		action: "create",
+		kind: "create_list",
 		name: "混合清单",
-		brief: "",
 		root: null,
-		people: [external, employee],
+		members: [{ personId: external }, { personId: employee }],
 	});
 	assert.equal((await listBoard(actor, list, { q: "" }, 1))?.list.members, 2);
-	await changeList(actor, { action: "remove", list, person: external });
+	await changeList(actor, {
+		kind: "list_remove_member",
+		listId: list,
+		personId: external,
+	});
 	assert.equal((await visibleSources(actor, external)).length, 1);
 	assert.equal((await visibleTouches(actor, external)).length, 2);
-	await changeList(actor, { action: "add", list, people: [external] });
+	await changeList(actor, {
+		kind: "list_add_people",
+		listId: list,
+		people: [external],
+	});
 	await pool.query(
 		"update auth_user set external_pool_access='none' where id=$1",
 		[actor],
@@ -1931,8 +1947,13 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 		[employee],
 	);
 	assert.equal(
-		(await changeList(actor, { action: "add", list, people: [external] }))
-			.skipped,
+		(
+			await changeList(actor, {
+				kind: "list_add_people",
+				listId: list,
+				people: [external],
+			})
+		).skipped,
 		1,
 	);
 });

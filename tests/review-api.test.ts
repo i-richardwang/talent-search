@@ -5,12 +5,14 @@ import { seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { authorized, configured, limitOf, pending, submit } = await import(
-	"#/server/review"
+const { authorized, submit } = await import("#/surfaces/http/review-http");
+const { reviewApiOpen } = await import("#/capabilities/corpus/review-judge");
+const { claimReviewBatch, reviewLimitOf } = await import(
+	"#/capabilities/corpus/work-queue"
 );
-const { openWords } = await import("#/corpus/judgment");
-const { guideIdentity } = await import("#/corpus/review-guide");
-const { pool } = await import("#/db");
+const { openWords } = await import("#/capabilities/corpus/judgment");
+const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
+const { pool } = await import("#/platform/db");
 
 const TOKEN = "test-token";
 
@@ -92,7 +94,7 @@ describe("鉴权", () => {
 
 	test("没配 token 时这条路根本不通", () => {
 		delete process.env.REVIEW_TOKEN;
-		assert.equal(configured(), false);
+		assert.equal(reviewApiOpen(), false);
 		assert.equal(authorized(bearer(`Bearer ${TOKEN}`)), false);
 	});
 
@@ -100,7 +102,7 @@ describe("鉴权", () => {
 		process.env.REVIEW_TOKEN = TOKEN;
 		for (const judge of ["model", "off"]) {
 			process.env.REVIEW_JUDGE = judge;
-			assert.equal(configured(), false, `REVIEW_JUDGE=${judge} 该关着`);
+			assert.equal(reviewApiOpen(), false, `REVIEW_JUDGE=${judge} 该关着`);
 			assert.equal(authorized(bearer(`Bearer ${TOKEN}`)), false);
 		}
 		process.env.REVIEW_JUDGE = "external";
@@ -108,7 +110,7 @@ describe("鉴权", () => {
 
 	test("开启后只认配置的那个 token，未带和带错都拒绝", () => {
 		process.env.REVIEW_TOKEN = TOKEN;
-		assert.equal(configured(), true);
+		assert.equal(reviewApiOpen(), true);
 		assert.equal(authorized(bearer(`Bearer ${TOKEN}`)), true);
 		assert.equal(authorized(bearer("Bearer wrong-token")), false);
 		assert.equal(authorized(bearer(TOKEN)), false);
@@ -117,19 +119,19 @@ describe("鉴权", () => {
 
 	test("未知的整理模式直接报错", () => {
 		process.env.REVIEW_JUDGE = "typo";
-		assert.throws(() => configured(), /REVIEW_JUDGE=typo 无效/);
+		assert.throws(() => reviewApiOpen(), /REVIEW_JUDGE=typo 无效/);
 		process.env.REVIEW_JUDGE = "external";
 	});
 });
 
 describe("取词的 limit", () => {
 	test("缺失、非法用默认值，超上限取上限，不否掉整次请求", () => {
-		assert.equal(limitOf("http://x/api/review"), 20);
-		assert.equal(limitOf("http://x/api/review?limit=abc"), 20);
-		assert.equal(limitOf("http://x/api/review?limit=0"), 20);
-		assert.equal(limitOf("http://x/api/review?limit=-3"), 20);
-		assert.equal(limitOf("http://x/api/review?limit=5"), 5);
-		assert.equal(limitOf("http://x/api/review?limit=9999"), 100);
+		assert.equal(reviewLimitOf("http://x/api/review"), 20);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=abc"), 20);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=0"), 20);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=-3"), 20);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=5"), 5);
+		assert.equal(reviewLimitOf("http://x/api/review?limit=9999"), 100);
 	});
 });
 
@@ -269,7 +271,7 @@ describe("提交判定", () => {
 	});
 
 	test("取词同时给出词、参考词与标准的同一份身份", async () => {
-		const view = await pending(20);
+		const view = await claimReviewBatch(20);
 		const word = view.words.find((one) => one.id === id);
 		assert.ok(word);
 		assert.equal(word.word, "数据分析工作");

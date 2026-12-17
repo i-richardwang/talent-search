@@ -18,7 +18,7 @@ import {
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
-import { rangeNote } from "#/lib/visibility";
+import { rangeNote } from "#/kernel/visibility";
 import { ListSurface, useSearchDraft } from "#/routes/-components/admin-page";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import {

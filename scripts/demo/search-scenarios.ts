@@ -1,7 +1,7 @@
-import type { ListVisibility, MemberStage } from "#/lib/sourcing-list";
-import type { TurnNotes } from "#/search/intent";
-import type { QueryCondition } from "#/search/query";
-import type { SearchSpec } from "#/search/spec";
+import type { TurnNotes } from "#/kernel/search/intent";
+import type { QueryCondition } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
+import type { ListVisibility, MemberStage } from "#/kernel/sourcing-list";
 import type { AccountKey } from "./scenarios";
 
 const llm: QueryCondition = {

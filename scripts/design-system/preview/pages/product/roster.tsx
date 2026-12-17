@@ -31,8 +31,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { STATUS_FIELD } from "#/lib/person-status";
-import type { MemberStage } from "#/lib/sourcing-list";
+import { STATUS_FIELD } from "#/kernel/person-status";
+import type { MemberStage } from "#/kernel/sourcing-list";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { DocPage } from "../../kit/page";
 import { Stage } from "../../kit/stage";

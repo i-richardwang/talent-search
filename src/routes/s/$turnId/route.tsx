@@ -7,6 +7,9 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { queryOfSpec } from "#/capabilities/search/compile";
+import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
+import { emptyFacets, type SearchOutcome } from "#/capabilities/search/result";
 import { useDeployment } from "#/components/deployment-context";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { toast } from "#/components/ui/toast";
@@ -15,12 +18,11 @@ import {
 	usePublishSelection,
 	usePublishWorkspaceContext,
 } from "#/components/workspace-context";
-import type { Condition } from "#/search/condition";
-import { keywordsOf, keywordTitle } from "#/search/keywords";
-import type { QueryCondition } from "#/search/query";
-import { emptyFacets, type SearchOutcome } from "#/search/result";
-import { emptySpec, queryOfSpec, type SearchSpec } from "#/search/spec";
-import { loadWorkbench } from "#/server/functions";
+import type { Condition } from "#/kernel/search/condition";
+import type { QueryCondition } from "#/kernel/search/query";
+import { emptySpec, type SearchSpec } from "#/kernel/search/spec";
+import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
+import { loadWorkbench } from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";
 import { useCommit } from "../../-lib/commit";
 import { ConversationDrawer } from "./-components/conversation-drawer";
@@ -180,7 +182,13 @@ function Workbench() {
 	const { abilities } = useViewerPermissions();
 	const picking = usePicking();
 	const picks = usePicks(turnId, outcome);
-	usePublishWorkspaceContext({ page: "search" });
+	const title =
+		mode === "conversation" ? turn.title : keywords && keywordTitle(keywords);
+	usePublishWorkspaceContext({
+		page: "search",
+		turnId,
+		...(title ? { searchTitle: title.slice(0, SEARCH_TITLE_MAX) } : {}),
+	});
 	usePublishSelection([...picks.picked.values()]);
 
 	const canMore = canLoadMore(view, total);
@@ -241,11 +249,7 @@ function Workbench() {
 								)}
 							</>
 						}
-						title={
-							mode === "conversation"
-								? turn.title
-								: keywords && keywordTitle(keywords)
-						}
+						title={title}
 					/>
 				}
 				list={

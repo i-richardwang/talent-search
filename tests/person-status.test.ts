@@ -6,7 +6,7 @@ import {
 	followUpState,
 	intentOf,
 	ownerLabel,
-} from "#/lib/person-status";
+} from "#/kernel/person-status";
 
 const today = "2026-12-03";
 

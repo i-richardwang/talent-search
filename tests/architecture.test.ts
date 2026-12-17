@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import { existsSync, globSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/** 自下而上的五层；路由、组件与应用入口是最外层的界面壳。 */
+const LAYERS = [
+	"kernel",
+	"platform",
+	"capabilities",
+	"agents",
+	"surfaces",
+	"app",
+] as const;
+type Layer = (typeof LAYERS)[number];
+
+function layerOf(file: string): Layer {
+	const [top] = relative("src", file).split("/");
+	return (LAYERS as readonly string[]).includes(top ?? "")
+		? (top as Layer)
+		: "app";
+}
+
+type Edge = { from: string; to: string; spec: string; typeOnly: boolean };
+
+function resolveSpec(from: string, spec: string): string | null {
+	const base = spec.startsWith("#/")
+		? join("src", spec.slice(2))
+		: spec.startsWith(".")
+			? join(dirname(from), spec)
+			: null;
+	if (base === null) return null;
+	for (const candidate of [
+		base,
+		`${base}.ts`,
+		`${base}.tsx`,
+		join(base, "index.ts"),
+		join(base, "index.tsx"),
+	])
+		if (
+			existsSync(join(ROOT, candidate)) &&
+			statSync(join(ROOT, candidate)).isFile()
+		)
+			return candidate;
+	return null;
+}
+
+function edgesOf(file: string): Edge[] {
+	const text = readFileSync(join(ROOT, file), "utf8");
+	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+	const edges: Edge[] = [];
+	const add = (spec: string, typeOnly: boolean) => {
+		const to = resolveSpec(file, spec);
+		if (to) edges.push({ from: file, to, spec, typeOnly });
+	};
+	const visit = (node: ts.Node) => {
+		if (
+			ts.isImportDeclaration(node) &&
+			ts.isStringLiteral(node.moduleSpecifier)
+		) {
+			const clause = node.importClause;
+			const named = clause?.namedBindings;
+			const typeOnly = Boolean(
+				clause &&
+					(clause.isTypeOnly ||
+						(!clause.name &&
+							named &&
+							ts.isNamedImports(named) &&
+							named.elements.length > 0 &&
+							named.elements.every((e) => e.isTypeOnly))),
+			);
+			add(node.moduleSpecifier.text, typeOnly);
+		} else if (
+			ts.isExportDeclaration(node) &&
+			node.moduleSpecifier &&
+			ts.isStringLiteral(node.moduleSpecifier)
+		)
+			add(node.moduleSpecifier.text, node.isTypeOnly);
+		else if (
+			ts.isCallExpression(node) &&
+			node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+			node.arguments[0] &&
+			ts.isStringLiteral(node.arguments[0])
+		)
+			add(node.arguments[0].text, false);
+		else if (
+			ts.isImportTypeNode(node) &&
+			ts.isLiteralTypeNode(node.argument) &&
+			ts.isStringLiteral(node.argument.literal)
+		)
+			add(node.argument.literal.text, true);
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
+	return edges;
+}
+
+const SOURCES = globSync("src/**/*.{ts,tsx}", { cwd: ROOT }).filter(
+	(file) => !file.endsWith("routeTree.gen.ts"),
+);
+const EDGES = SOURCES.flatMap(edgesOf);
+
+const rank = (layer: Layer) => LAYERS.indexOf(layer);
+
+test("五层只向下依赖：核心、平台、能力、智能体、入口，界面壳在最外层；连类型引用也不例外", () => {
+	const upward = EDGES.filter(
+		(edge) => rank(layerOf(edge.to)) > rank(layerOf(edge.from)),
+	).map((e) => `${e.from} → ${e.to}${e.typeOnly ? "（类型）" : ""}`);
+	assert.deepEqual(upward, [], "下层不能引用上层");
+	for (const legacy of [
+		"db",
+		"lib",
+		"server",
+		"corpus",
+		"search",
+		"ingestion",
+		"identity",
+		"storage",
+	])
+		assert.equal(
+			existsSync(join(ROOT, "src", legacy)),
+			false,
+			`src/${legacy} 已并入五层，不应再出现`,
+		);
+});
+
+test("语料与搜索两个能力域互不引用", () => {
+	const domain = (file: string) =>
+		file.startsWith("src/capabilities/corpus/")
+			? "corpus"
+			: file.startsWith("src/capabilities/search/")
+				? "search"
+				: null;
+	const crossing = EDGES.filter((edge) => {
+		const from = domain(edge.from);
+		const to = domain(edge.to);
+		return from && to && from !== to;
+	}).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(crossing, []);
+});
+
+test("生成式模型调用只在智能体层发起", () => {
+	const callers = EDGES.filter(
+		(edge) =>
+			edge.to === "src/platform/ai/runtime.ts" &&
+			!edge.typeOnly &&
+			layerOf(edge.from) !== "agents",
+	).map((e) => e.from);
+	assert.deepEqual(callers, []);
+});
+
+test("核心层是纯代码：不碰服务端、数据库与 Node 内置模块；schema 供 drizzle-kit 直接加载", () => {
+	const impure =
+		/^(?:@tanstack\/react-start\/server-only|pg|pg-boss|drizzle-orm(?:\/.*)?|node:.*|ai|@ai-sdk\/.*)$/;
+	for (const file of SOURCES.filter((f) => layerOf(f) === "kernel")) {
+		const text = readFileSync(join(ROOT, file), "utf8");
+		const specs = [...text.matchAll(/\bfrom\s+"([^"]+)"|import\s+"([^"]+)"/g)]
+			.map((m) => m[1] ?? m[2] ?? "")
+			.filter((spec) => impure.test(spec));
+		assert.deepEqual(specs, [], `${file} 不应依赖 ${specs.join("、")}`);
+	}
+	assert.doesNotMatch(
+		readFileSync(join(ROOT, "src/platform/db/schema.ts"), "utf8"),
+		/server-only/,
+		"schema.ts 由 drizzle-kit 以 CJS 加载，不能引入 server-only",
+	);
+	assert.match(
+		readFileSync(join(ROOT, "drizzle.config.ts"), "utf8"),
+		/schema: "\.\/src\/platform\/db\/schema\.ts"/,
+	);
+});
+
+test("读取全部模块的快照只在快照与审计回看两处出现", () => {
+	const scripts = globSync("scripts/**/*.{ts,tsx}", { cwd: ROOT });
+	const users = [...SOURCES, ...scripts]
+		.filter((file) =>
+			/\bwithAuditSnapshot\b/.test(readFileSync(join(ROOT, file), "utf8")),
+		)
+		.sort();
+	assert.deepEqual(users, [
+		"src/platform/audit/audit.ts",
+		"src/platform/db/snapshot.ts",
+	]);
+});
+
+test("每项能力都声明模块、数据等级与入口；删除与管理类命令不落到助手和外部令牌", async () => {
+	process.env.DATABASE_URL ??= "postgres://architecture-test.invalid/none";
+	const { COMMANDS, QUERIES } = await import("#/capabilities/catalog");
+	const { workspaceQueries } = await import("#/agents/workspace/queries");
+	const { CHANNELS } = await import("#/capabilities/registry");
+	const { TRUST_ZONES } = await import("#/kernel/trust-zones");
+	const { MODULE_IDS } = await import("#/kernel/modules");
+	const modules = new Set<string>(["core", ...MODULE_IDS]);
+	const ids = new Set<string>();
+	const tools = new Set<string>();
+	for (const query of workspaceQueries()) {
+		assert.ok(modules.has(query.module), `${query.id} 的模块`);
+		assert.ok(
+			(TRUST_ZONES as readonly string[]).includes(query.privacy),
+			`${query.id} 的数据等级`,
+		);
+		assert.ok(query.channels.length > 0, `${query.id} 的入口`);
+		for (const channel of query.channels)
+			assert.ok((CHANNELS as readonly string[]).includes(channel));
+		const projected = query.channels.some((channel) => channel !== "ui");
+		assert.equal(
+			Boolean(query.toolName && query.activity),
+			projected,
+			`${query.id} 投射到助手或 MCP 时要有工具名与进度说法，只在界面上用的不带`,
+		);
+		if (query.toolName) tools.add(query.toolName);
+		ids.add(query.id);
+	}
+	assert.equal(ids.size, QUERIES.length + 1, "能力编号不重复");
+	assert.equal(
+		tools.size,
+		workspaceQueries().filter((q) => q.toolName).length,
+		"工具名不重复",
+	);
+	assert.ok(
+		QUERIES.some((q) => q.channels.length === 1 && q.channels[0] === "ui"),
+		"界面专用的只读能力也登记在同一份目录里",
+	);
+	for (const command of Object.values(COMMANDS)) {
+		assert.ok(modules.has(command.module), `${command.kind} 的模块`);
+		assert.ok(command.channels.length > 0, `${command.kind} 的入口`);
+		if (command.effect !== "mutate")
+			assert.deepEqual(
+				[...command.channels],
+				["ui"],
+				`${command.kind} 只能在界面上逐条执行`,
+			);
+	}
+});
+
+test("入口层按通道分开：RPC、MCP、HTTP 与后台任务", () => {
+	const surfaces = SOURCES.filter((f) => layerOf(f) === "surfaces")
+		.map((f) => relative("src/surfaces", f))
+		.sort();
+	for (const file of surfaces)
+		assert.match(
+			file,
+			/^(?:rpc\/[a-z-]+-functions|mcp\/[a-z-]+|http\/[a-z-]+|jobs)\.ts$/,
+			`${file} 不在约定的入口位置`,
+		);
+	assert.ok(surfaces.includes("jobs.ts"), "后台任务的注册入口");
+});

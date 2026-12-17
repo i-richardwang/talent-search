@@ -10,8 +10,8 @@ import {
 	siblingNavigation,
 } from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
-import { localDate } from "#/lib/format";
-import { fetchPerson } from "#/server/functions";
+import { localDate } from "#/kernel/format";
+import { fetchPerson } from "#/surfaces/rpc/search-functions";
 import { useLocalDay } from "../-lib/local-day";
 
 export const Route = createFileRoute("/candidates/$personId")({

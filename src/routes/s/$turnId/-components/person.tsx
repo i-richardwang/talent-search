@@ -1,6 +1,7 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import { Maximize2Icon, RotateCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import type { Evidence } from "#/capabilities/search/result";
 import { DetailSection } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
 import { TIMELINE_RAIL } from "#/components/person-career";
@@ -11,7 +12,6 @@ import { NavHeaderTitle } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
-import type { Evidence } from "#/search/result";
 import { countedOf } from "../-lib/claim-lines";
 import { PaneHeader } from "./pane-header";
 

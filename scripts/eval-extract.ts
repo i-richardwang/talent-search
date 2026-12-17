@@ -13,7 +13,11 @@
 import "@tanstack/react-start/server-only";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ENGAGEMENTS, type Engagement, isEngagement } from "#/lib/engagement";
+import {
+	ENGAGEMENTS,
+	type Engagement,
+	isEngagement,
+} from "#/kernel/engagement";
 import { withEvaluation } from "./evaluation/database";
 
 type Gold = { words: string[]; depth: Engagement[] | null };

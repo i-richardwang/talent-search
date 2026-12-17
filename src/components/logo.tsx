@@ -1,4 +1,4 @@
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 /**
  * 标志图形，画在 64×64 的圆角底板上：一面放大镜，镜片里是一个人。

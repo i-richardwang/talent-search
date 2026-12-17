@@ -7,7 +7,7 @@ import { Input } from "#/components/ui/input";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Skeleton } from "#/components/ui/skeleton";
 import { Tree, type TreeDataNode } from "#/components/ui/tree";
-import { ORG_SEPARATOR, type OrgNode, orgLabel, within } from "#/lib/org";
+import { ORG_SEPARATOR, type OrgNode, orgLabel, within } from "#/kernel/org";
 
 const FOUND_MAX = 50;
 

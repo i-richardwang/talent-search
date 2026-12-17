@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { parseQuery } from "#/search/query-syntax";
+import { parseQuery } from "#/capabilities/search/query-syntax";
 import { OWNER, seed, setup, violates } from "./fixture";
 
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
 
-const { listAudit, recordPeople, auditPeople } = await import("#/server/audit");
-const { createTurn, deleteSearch } = await import("#/server/turn");
-const { db, pool } = await import("#/db");
-const { auditEvent } = await import("#/db/schema");
+const { listAudit, recordPeople, auditPeople } = await import(
+	"#/platform/audit/audit"
+);
+const { createTurn, deleteSearch } = await import(
+	"#/capabilities/search/turn-store"
+);
+const { db, pool } = await import("#/platform/db");
+const { auditEvent } = await import("#/platform/db/schema");
 
 const told = async (needle = "") =>
 	(await listAudit(needle, 1)).rows.map((row) => [
@@ -166,8 +170,9 @@ test("手动运行关联请求，只有解析可以登记已处理的段数", as
 
 test("手动请求和入队原子提交，重复请求只有一条，运行可追溯到发起账号", async () => {
 	const { PgBoss } = await import("pg-boss");
-	const { enqueueManualTask } = await import("#/server/jobs");
-	const { runTask, taskLog } = await import("#/server/tasks");
+	const { enqueueManualTask } = await import("#/platform/jobs/queue");
+	const { runTask } = await import("#/agents/corpus/tasks");
+	const { taskLog } = await import("#/capabilities/corpus/tasks");
 	const schema = `${(await pool.query("select current_schema() as s")).rows[0].s}_jobs`;
 	const boss = new PgBoss({
 		connectionString: process.env.DATABASE_URL,

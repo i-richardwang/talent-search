@@ -1,6 +1,6 @@
 import { createContext, use } from "react";
-import { type Abilities, abilitiesOf } from "#/lib/auth";
-import { ALL_MODULES } from "#/lib/modules";
+import { type Abilities, abilitiesOf } from "#/kernel/auth";
+import { ALL_MODULES } from "#/kernel/modules";
 
 export function permissionsFor(
 	user: {

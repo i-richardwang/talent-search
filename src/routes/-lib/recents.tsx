@@ -7,8 +7,8 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { recentSearches } from "#/server/functions";
-import type { RecentPage } from "#/server/turn";
+import type { RecentPage } from "#/capabilities/search/turn-store";
+import { recentSearches } from "#/surfaces/rpc/search-functions";
 import { RECENT_PAGE_SIZE } from "./recent";
 
 type Recents = {

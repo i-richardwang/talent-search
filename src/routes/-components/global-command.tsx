@@ -23,9 +23,9 @@ import { matchesHotkey } from "#/components/ui/hotkey";
 import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
-import { roleLine } from "#/lib/person-status";
+import { roleLine } from "#/kernel/person-status";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
-import { quickLookup } from "#/server/functions";
+import { quickLookup } from "#/surfaces/rpc/search-functions";
 import { COMMIT_FAILED, useCommit } from "../-lib/commit";
 import { SEARCH_MODE_ICON } from "./mode-select";
 

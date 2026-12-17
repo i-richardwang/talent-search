@@ -1,0 +1,25 @@
+import "@tanstack/react-start/server-only";
+import type { Actor } from "#/platform/auth/access";
+import { cardOf } from "../people/cards";
+import type { SearchOutcome, SearchResult } from "./result";
+
+const EVIDENCE_SHOWN = 3;
+
+/** 检索结果交给助手与外部令牌时的样子：人员卡片加最多三段命中的经历。 */
+export function peopleOf(outcome: SearchOutcome, actor: Actor, limit: number) {
+	const results: SearchResult[] = outcome.results.slice(0, limit);
+	return results.map((r) => ({
+		...cardOf(r.person, { pool: actor.abilities["pool:read"] }),
+		evidence:
+			"evidence" in r
+				? r.evidence.slice(0, EVIDENCE_SHOWN).map((e) => ({
+						company: e.company,
+						department: e.department,
+						title: e.title,
+						startDate: e.startDate,
+						endDate: e.endDate,
+						phrase: e.phrase,
+					}))
+				: [],
+	}));
+}

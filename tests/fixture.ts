@@ -1,16 +1,15 @@
 import { createServer } from "node:http";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import type { Member, Question } from "#/corpus/judgment";
-import { phrasesOf } from "#/corpus/route-texts";
-import { accountScope, authUser, EMBED_DIM } from "#/db/schema";
-import type { Engagement } from "#/lib/engagement";
-import type { ProfileRange } from "#/lib/visibility";
-import { compileConditions } from "#/search/compile";
-import type { QueryCondition } from "#/search/query";
-import { parseQuery } from "#/search/query-syntax";
-import type { TraceStep } from "#/search/trace";
-import type { Batch, Judge, RecordStep } from "#/server/reading";
+import { phrasesOf } from "#/capabilities/corpus/route-texts";
+import { compileConditions } from "#/capabilities/search/compile";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import type { Batch, Judge, RecordStep } from "#/capabilities/search/reading";
+import type { Engagement } from "#/kernel/engagement";
+import type { QueryCondition } from "#/kernel/search/query";
+import type { TraceStep } from "#/kernel/search/trace";
+import type { ProfileRange } from "#/kernel/visibility";
+import { accountScope, authUser, EMBED_DIM } from "#/platform/db/schema";
 import { isolatedDatabase } from "../scripts/evaluation/database";
 
 const charDims = new Map<string, number>();
@@ -123,9 +122,9 @@ export async function agentOn(
 	base: readonly QueryCondition[] = [],
 	judge: Judge = fitsAll,
 ) {
-	const { agentTools } = await import("#/server/agent-tools");
-	const { reader } = await import("#/server/reading");
-	const { db } = await import("#/db");
+	const { agentTools } = await import("#/agents/search/tools");
+	const { reader } = await import("#/capabilities/search/reading");
+	const { db } = await import("#/platform/db");
 	const steps: TraceStep[] = [];
 	const seen: Batch[] = [];
 	const record: RecordStep = async (step, persist) => {
@@ -178,7 +177,7 @@ export function exploreAndCapture(): { bodies: string[]; stop: () => void } {
 	};
 }
 
-// 与 src/server/llm.ts 中 understand 提示词前缀保持一致
+// 与 src/agents/search/understand.ts 中查询理解提示词前缀保持一致
 const SENTENCE_PREFIX = "这句话：";
 const BASE_PREFIX = "当前的条件表：";
 
@@ -188,11 +187,6 @@ function baseIn(prompt: string): unknown[] {
 		.find((l) => l.startsWith(BASE_PREFIX))
 		?.slice(BASE_PREFIX.length);
 	return line ? (JSON.parse(line) as unknown[]) : [];
-}
-
-function promptOf(question: Question): string {
-	const line = (one: Member) => `${one.word}（${one.people} 人）`;
-	return `要判的词：${line(question)}\n参考词：\n${question.near.map(line).join("\n")}`;
 }
 
 export function askedWord(prompt: string): string {
@@ -220,10 +214,21 @@ export function answerChat(
 	};
 }
 
-type CorpusStep = (
-	replies: Record<string, unknown>[],
-	kind: "extract" | "align" | "review",
-) => string | [string, unknown][] | undefined;
+type DeriveTurn = {
+	kind: "extract" | "align";
+	/** 本次要答的经历；定向重答时带着上次不合格的 rejected。 */
+	inputs: {
+		id: number;
+		title: string;
+		company: string;
+		description: string;
+		rejected?: unknown;
+	}[];
+	/** 自我修正时交还的拒收理由。 */
+	errors: string[];
+};
+/** 返回文字只回正文不交卷；返回数组作为 submit_derive 的 results；undefined 按 answerChat 逐条作答。 */
+type CorpusStep = (turn: DeriveTurn) => string | unknown[] | undefined;
 let corpusStep: CorpusStep | undefined;
 
 export function answerCorpusStep(step: CorpusStep) {
@@ -240,7 +245,10 @@ export type CopilotTurn = {
 	assistants: string[];
 	replies: unknown[];
 };
-type CopilotStep = (turn: CopilotTurn) => string | [string, unknown][];
+type CopilotAnswer = string | [string, unknown][];
+type CopilotStep = (
+	turn: CopilotTurn,
+) => CopilotAnswer | Promise<CopilotAnswer>;
 let copilotStep: CopilotStep | undefined;
 
 /** 站内整理助手的假对话：按已收到的回执逐步给出调用或最终回复。 */
@@ -338,20 +346,61 @@ function startModelServer() {
 					}[];
 					tool_choice?: { function?: { name?: string } } | string;
 					tools?: { function: { name: string } }[];
+					stream?: boolean;
 				};
 				const { messages } = request;
 				const users = messages
 					.filter((m) => m.role === "user")
 					.map((m) => m.content ?? "");
-				const reply = (message: Record<string, unknown>, finish: string) =>
-					json({
+				const chunk = (delta: Record<string, unknown>, finish: string | null) =>
+					`data: ${JSON.stringify({
 						id: "fake",
-						object: "chat.completion",
+						object: "chat.completion.chunk",
 						created: 0,
 						model: "fake",
-						choices: [{ index: 0, message, finish_reason: finish }],
-						usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
-					});
+						choices: [{ index: 0, delta, finish_reason: finish }],
+					})}\n\n`;
+				// 流式请求按 OpenAI 兼容格式分片：正文拆成两段，工具调用逐个给出
+				const streamed = (message: Record<string, unknown>, finish: string) => {
+					const content =
+						typeof message.content === "string" ? message.content : "";
+					const half = Math.ceil(content.length / 2);
+					const calls = (message.tool_calls ?? []) as {
+						id: string;
+						type: string;
+						function: { name: string; arguments: string };
+					}[];
+					res
+						.writeHead(200, { "content-type": "text/event-stream" })
+						.end(
+							[
+								chunk({ role: "assistant", content: "" }, null),
+								...[content.slice(0, half), content.slice(half)]
+									.filter(Boolean)
+									.map((text) => chunk({ content: text }, null)),
+								...calls.map((call, index) =>
+									chunk({ tool_calls: [{ index, ...call }] }, null),
+								),
+								chunk({}, finish),
+								"data: [DONE]\n\n",
+							].join(""),
+						);
+				};
+				const reply = (message: Record<string, unknown>, finish: string) =>
+					request.stream
+						? streamed(message, finish)
+						: json({
+								id: "fake",
+								object: "chat.completion",
+								created: 0,
+								model: "fake",
+								choices: [{ index: 0, message, finish_reason: finish }],
+								usage: {
+									prompt_tokens: 0,
+									completion_tokens: 0,
+									total_tokens: 0,
+								},
+							});
 				const calls = (list: [name: string, input: unknown][]) =>
 					reply(
 						{
@@ -439,7 +488,7 @@ function startModelServer() {
 						res.writeHead(400).end("假整理助手没有设置回答");
 						return;
 					}
-					const step = copilotStep({
+					const step = await copilotStep({
 						tools: request.tools.map((t) => t.function.name),
 						system: messages.find((m) => m.role === "system")?.content ?? "",
 						users,
@@ -455,84 +504,63 @@ function startModelServer() {
 					else calls(step);
 					return;
 				}
-				const deriveAgent = request.tools?.some(
-					(t) => t.function.name === "derive_list",
-				);
-				const reviewAgent = request.tools?.some(
-					(t) => t.function.name === "review_list",
-				);
-				if (deriveAgent || reviewAgent) {
-					const kind = reviewAgent
-						? "review"
-						: users.at(-1)?.includes("align")
-							? "align"
-							: "extract";
-					const replies = messages
-						.filter((m) => m.role === "tool")
-						.map((m) => JSON.parse(m.content ?? "null"));
-					const step = corpusStep?.(replies, kind);
-					if (step !== undefined) {
-						if (typeof step === "string")
-							reply({ role: "assistant", content: step }, "stop");
-						else calls(step);
+				const submitTool =
+					request.tools?.length === 1
+						? request.tools[0]?.function.name
+						: undefined;
+				if (submitTool === "submit_derive" || submitTool === "submit_review") {
+					if (!chatAnswer && !corpusStep) {
+						res.writeHead(400).end("假处理员没有设置回答");
 						return;
 					}
-					if (!replies.length) {
+					const system =
+						messages.find((m) => m.role === "system")?.content ?? "";
+					const prompt = users.at(-1) ?? "";
+					if (submitTool === "submit_review") {
 						calls([
 							[
-								reviewAgent ? "review_list" : "derive_list",
-								reviewAgent ? {} : { kind },
+								"submit_review",
+								{ judgment: await chatAnswer?.(system, prompt, request) },
 							],
 						]);
 						return;
 					}
-					const batch = replies[0];
-					if (!chatAnswer) {
-						res.writeHead(400).end("假处理员没有设置回答");
+					const { SYSTEM, promptInput } = await import(
+						"#/capabilities/corpus/extract"
+					);
+					const inputs = JSON.parse(
+						prompt.slice(prompt.lastIndexOf("\n") + 1),
+					) as DeriveTurn["inputs"];
+					const step = corpusStep?.({
+						kind: system === SYSTEM ? "extract" : "align",
+						inputs,
+						errors: messages
+							.filter((m) => m.role === "tool")
+							.map((m) => JSON.parse(m.content ?? "null")?.error),
+					});
+					if (typeof step === "string") {
+						reply({ role: "assistant", content: step }, "stop");
 						return;
 					}
-					if (reviewAgent) {
-						const decisions: [string, unknown][] = [];
-						const retry = new Set(replies.slice(1).map((r) => r.retry));
-						for (const word of batch.words.filter(
-							(w: { id: number }) => replies.length === 1 || retry.has(w.id),
-						))
-							decisions.push([
-								"review_submit",
-								{
-									id: word.id,
-									guideIdentity: word.guideIdentity,
-									judge: "builtin",
-									judgment: await chatAnswer(
-										batch.guide.text,
-										promptOf(word),
-										request,
-									),
-								},
-							]);
-						calls(decisions);
-					} else {
-						const { promptInput } = await import("#/corpus/extract");
-						const results = [];
-						if (replies.length > 1) {
-							for (const item of replies.at(-1).results)
-								if (item.status === "invalid")
-									results.push({ id: item.id, unable: true });
-						} else {
-							for (const input of batch.inputs)
-								results.push({
-									id: input.id,
-									result: await chatAnswer(
-										batch.instructions,
-										promptInput(input),
-										request,
-									),
-								});
-						}
-						calls([
-							["derive_submit", { kind, standard: batch.standard, results }],
-						]);
+					if (step) {
+						calls([["submit_derive", { results: step }]]);
+						return;
 					}
+					const results: unknown[] = [];
+					for (const input of inputs)
+						results.push(
+							"rejected" in input
+								? { id: input.id, unable: true }
+								: {
+										id: input.id,
+										result: await chatAnswer?.(
+											system,
+											promptInput(input),
+											request,
+										),
+									},
+						);
+					calls([["submit_derive", { results }]]);
 					return;
 				}
 				if (
@@ -637,7 +665,7 @@ export const OWNER = "synthetic-owner";
 export const ORG = "合成集团";
 
 export async function account(id: string, orgs: readonly string[]) {
-	const { db } = await import("#/db");
+	const { db } = await import("#/platform/db");
 	await db.insert(authUser).values({
 		id,
 		name: id,
@@ -718,7 +746,7 @@ export async function setup({ corpusWriter = false } = {}) {
 		);
 	}
 	return async function teardown() {
-		const { pool } = await import("#/db");
+		const { pool } = await import("#/platform/db");
 		try {
 			await pool.end();
 		} finally {
@@ -793,8 +821,10 @@ export async function seedCompanies(
 	tree: Record<string, string | null>,
 	companies: CompanySeed[],
 ) {
-	const { db } = await import("#/db");
-	const { industry, company, companyAlias } = await import("#/db/schema");
+	const { db } = await import("#/platform/db");
+	const { industry, company, companyAlias } = await import(
+		"#/platform/db/schema"
+	);
 	// 按拓扑深度先插父行业以满足自引用外键约束
 	const names = Object.keys(tree);
 	const depth = (name: string): number =>
@@ -821,8 +851,10 @@ export async function seedCompanies(
 }
 
 export async function seedStream(s: StreamSeed) {
-	const { db } = await import("#/db");
-	const { recordStream, scale, employeeRecord } = await import("#/db/schema");
+	const { db } = await import("#/platform/db");
+	const { recordStream, scale, employeeRecord } = await import(
+		"#/platform/db/schema"
+	);
 	await db.insert(recordStream).values({
 		stream: s.stream,
 		kind: s.kind,
@@ -844,14 +876,14 @@ export async function seedStream(s: StreamSeed) {
 /** 写入测试数据并执行 ANALYZE，避免新建临时表缺少统计信息导致 RLS 子查询选出劣化计划。 */
 export async function seed(rows: Seed[]) {
 	await insertSeed(rows);
-	const { db } = await import("#/db");
+	const { db } = await import("#/platform/db");
 	await db.execute(
 		sql`analyze person,employment,profile_source,profile_experience, experience, experience_phrase, phrase, scale`,
 	);
 }
 
 async function insertSeed(rows: Seed[]) {
-	const { db } = await import("#/db");
+	const { db } = await import("#/platform/db");
 	const {
 		person,
 		employment,
@@ -861,8 +893,8 @@ async function insertSeed(rows: Seed[]) {
 		experiencePhrase: ep,
 		scale: sc,
 		ORDINAL_STREAM,
-	} = await import("#/db/schema");
-	const { EDUCATION_LADDER } = await import("#/corpus/contract");
+	} = await import("#/platform/db/schema");
+	const { EDUCATION_LADDER } = await import("#/kernel/education");
 	const rankOf = (level: string) => Number(level.replace(/\D/g, ""));
 	const educationRank = (education: string) =>
 		(EDUCATION_LADDER as readonly string[]).indexOf(education) + 1;
@@ -1003,7 +1035,7 @@ export async function addExternalCandidate({
 	company?: string;
 	title?: string;
 }) {
-	const { pool } = await import("#/db");
+	const { pool } = await import("#/platform/db");
 	await pool.query(
 		"insert into person(person_id,name) values($1,$2) on conflict(person_id) do nothing",
 		[personId, name],
@@ -1049,8 +1081,8 @@ export async function addExternalCandidate({
 }
 
 export async function openSearch(): Promise<string> {
-	const { createTurn } = await import("#/server/turn");
-	const { emptySpec } = await import("#/search/spec");
+	const { createTurn } = await import("#/capabilities/search/turn-store");
+	const { emptySpec } = await import("#/kernel/search/spec");
 	const { turnId } = await createTurn(OWNER, {
 		kind: "spec",
 		spec: emptySpec(),
@@ -1065,8 +1097,10 @@ export async function conclude(
 	personIds: readonly string[],
 	title?: string,
 ) {
-	const { db } = await import("#/db");
-	const { saveVerdicts, segmentTexts } = await import("#/server/judged");
+	const { db } = await import("#/platform/db");
+	const { saveVerdicts, segmentTexts } = await import(
+		"#/capabilities/search/judged"
+	);
 	const { rows } = await db.execute<{ id: number }>(sql`
 		select id from experience
 		where person_id = any(${sql.param([...personIds])}::text[])

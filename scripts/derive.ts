@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { parseArgs } from "node:util";
-import { pool } from "#/db";
-import { runTask } from "#/server/tasks";
+import { runTask } from "#/agents/corpus/tasks";
+import { pool } from "#/platform/db";
 
 const { values } = parseArgs({
 	options: {

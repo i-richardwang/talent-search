@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { elapsed } from "#/lib/format";
+import { elapsed } from "#/kernel/format";
 
 export const ELAPSED_SHOW_AFTER_MS = 2100;
 

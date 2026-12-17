@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { PersonDetail } from "#/capabilities/search/result";
 import { CareerBar, packLanes, ym } from "#/components/career-bar";
 import { Timeline } from "#/components/person-career";
 import { Block } from "#/components/ui/block";
@@ -13,7 +14,6 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import { countedOf } from "#/routes/s/$turnId/-lib/claim-lines";
-import type { PersonDetail } from "#/search/result";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";

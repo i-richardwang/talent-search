@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import type { Resume } from "#/ingestion/resume";
+import type { Resume } from "#/kernel/resume";
 import { demoProcessEnv } from "./env";
 
 const exec = promisify(execFile);

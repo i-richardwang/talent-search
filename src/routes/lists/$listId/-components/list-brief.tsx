@@ -14,11 +14,9 @@ export function ListBrief({ list }: { list: ListBoard["list"] }) {
 			multiline
 			onChangeEnd={async (brief) => {
 				await applyListOrThrow({
-					action: "edit",
+					kind: "list_update",
+					listId: list.id,
 					brief,
-					list: list.id,
-					name: list.name,
-					root: list.root,
 				});
 				await router.invalidate();
 			}}

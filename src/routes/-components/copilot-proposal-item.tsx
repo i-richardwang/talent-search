@@ -7,20 +7,20 @@ import { TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Tag, type TagColor } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import { type Touch, touchSchema } from "#/ingestion/touch";
-import { STATUS_FIELD } from "#/lib/person-status";
+import { STATUS_FIELD } from "#/kernel/person-status";
 import {
 	MEMBER_NOTE_MAX,
 	MEMBER_STAGES,
 	type MemberStage,
-} from "#/lib/sourcing-list";
+} from "#/kernel/sourcing-list";
+import { type Touch, touchSchema } from "#/kernel/touch";
 import {
+	COMMAND_LABEL,
 	type CommitReceipt,
 	type CopilotAmbiguous,
 	type OperationPreviewItem,
-	WORKSPACE_OP_LABEL,
 	type WorkspaceOp,
-} from "#/lib/workspace-ops";
+} from "#/kernel/workspace-ops";
 
 export type ProposalEntry = {
 	key: string;
@@ -105,7 +105,7 @@ export function ProposalItem({
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
 					<div className="flex flex-wrap items-center gap-2">
-						<Tag size="small">{WORKSPACE_OP_LABEL[op.kind]}</Tag>
+						<Tag size="small">{COMMAND_LABEL[op.kind]}</Tag>
 						<Text weight="medium">{preview.target}</Text>
 						{badge && (
 							<Tag color={badge.color} size="small">
@@ -327,7 +327,7 @@ export function AmbiguousItem({
 		<div className="flex flex-col gap-2 rounded-md bg-fill-tertiary p-3">
 			<div className="flex flex-wrap items-center gap-2">
 				<Tag color="warning" size="small">
-					{WORKSPACE_OP_LABEL[item.draft.kind]}
+					{COMMAND_LABEL[item.draft.kind]}
 				</Tag>
 				<Text size="sm">{item.reason}</Text>
 			</div>

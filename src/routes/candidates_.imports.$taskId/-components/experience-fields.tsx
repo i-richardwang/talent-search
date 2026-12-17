@@ -7,12 +7,12 @@ import { Form } from "#/components/ui/form";
 import { Input, TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Text } from "#/components/ui/text";
-import { experienceTypeOf } from "#/ingestion/resume";
 import {
 	EXPERIENCE_TYPE_NAMES,
 	EXPERIENCE_TYPES,
 	isExperienceType,
-} from "#/lib/experience";
+} from "#/kernel/experience";
+import { experienceTypeOf } from "#/kernel/resume";
 import type { ResumeDraft } from "../-lib/resume-draft";
 
 export function ExperienceFields({

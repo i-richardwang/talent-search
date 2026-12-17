@@ -1,9 +1,9 @@
-import type { RecruitingBatch } from "#/corpus/recruiting-contract";
-import type { Resume } from "#/ingestion/resume";
-import type { Touch } from "#/ingestion/touch";
-import type { Engagement } from "#/lib/engagement";
-import type { ExperienceType } from "#/lib/experience";
-import { type ProfileRange, PUBLIC_RANGE } from "#/lib/visibility";
+import type { RecruitingBatch } from "#/capabilities/corpus/recruiting-contract";
+import type { Engagement } from "#/kernel/engagement";
+import type { ExperienceType } from "#/kernel/experience";
+import type { Resume } from "#/kernel/resume";
+import type { Touch } from "#/kernel/touch";
+import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 
 export const DEMO_PASSWORD = "DemoPass2026!";
 export const accounts = {

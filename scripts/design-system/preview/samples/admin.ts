@@ -1,12 +1,12 @@
-import type { DeriveProgress } from "#/corpus/derive";
-import { type OrgNode, orgTree } from "#/lib/org";
-import { PAGE_SIZE, pageAt, RUNS_PAGE, tablePage } from "#/lib/paging";
-import type { AccountRow } from "#/server/accounts";
-import type { Assembly } from "#/server/assembly";
-import type { AuditRow } from "#/server/audit";
-import type { PersonRow } from "#/server/data";
-import type { TaskLane, TaskRunView } from "#/server/tasks";
-import type { TermDetail, TermEntry } from "#/server/terms";
+import type { AccountRow } from "#/capabilities/admin/accounts";
+import type { Assembly } from "#/capabilities/admin/assembly";
+import type { DeriveProgress } from "#/capabilities/corpus/derive";
+import type { TaskLane, TaskRunView } from "#/capabilities/corpus/tasks";
+import type { TermDetail, TermEntry } from "#/capabilities/corpus/terms";
+import type { PersonRow } from "#/capabilities/people/data";
+import { type OrgNode, orgTree } from "#/kernel/org";
+import { PAGE_SIZE, pageAt, RUNS_PAGE, tablePage } from "#/kernel/paging";
+import type { AuditRow } from "#/platform/audit/audit";
 import { EXPERIENCES, PEOPLE } from "./people";
 
 const NOW = Date.parse("2026-09-26T09:00:00");

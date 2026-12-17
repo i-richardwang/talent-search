@@ -1,5 +1,5 @@
 import { Progress } from "#/components/ui/progress";
-import { integer } from "#/lib/format";
+import { integer } from "#/kernel/format";
 import { DocPage } from "../../kit/page";
 import { Stage } from "../../kit/stage";
 

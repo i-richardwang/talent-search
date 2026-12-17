@@ -1,5 +1,5 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { loginDestination } from "#/lib/auth";
+import { loginDestination } from "#/kernel/auth";
 import { authClient } from "../-lib/auth-client";
 import { titled } from "../-lib/page-title";
 import { LoginScreen } from "./-components/login-screen";

@@ -3,8 +3,8 @@ import {
 	defaultStreamHandler,
 } from "@tanstack/react-start/server";
 import { createServerEntry } from "@tanstack/react-start/server-entry";
-import { bootDeployment } from "#/server/assembly";
-import { startJobs } from "#/server/jobs";
+import { bootDeployment } from "#/capabilities/admin/assembly";
+import { startJobs } from "#/surfaces/jobs";
 
 bootDeployment();
 

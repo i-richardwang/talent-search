@@ -21,7 +21,7 @@
    end $$;
    ```
 
-2. 将 `DATABASE_URL` 指向该副本运行 `bun run db:push` 重建视图与读取策略，再用新版本启动应用：首次读取时按 `src/db/schema.ts` 装上读取策略的条件。
+2. 将 `DATABASE_URL` 指向该副本运行 `bun run db:push` 重建视图与读取策略，再用新版本启动应用：首次读取时按 `src/platform/db/schema.ts` 装上读取策略的条件。
 
 3. 切换前确认：
 
@@ -37,7 +37,7 @@
     where ((schemaname = 'public' and viewname in ('scope_member', 'visible_profile', 'visible_segment', 'person_card'))
         or (schemaname = 'catalog' and viewname in ('person', 'experience', 'education', 'touch', 'interview', 'interview_round')))
       and definition like '%talent.modules%';
-   -- 期望 10（完整视图清单以 src/db/schema.ts 的 MODULE_GATED_*_VIEWS 为准；若缺失门控，应用首次读取与 bun run doctor 会直接报错）
+   -- 期望 10（完整视图清单以 src/platform/db/schema.ts 的 MODULE_GATED_*_VIEWS 为准；若缺失门控，应用首次读取与 bun run doctor 会直接报错）
    ```
 
 ## 从 55888841 升级：个人访问令牌与工作台维护审计

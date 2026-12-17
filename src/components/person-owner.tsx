@@ -1,9 +1,12 @@
 import { useRouter } from "@tanstack/react-router";
 import { UserRoundIcon } from "lucide-react";
 import { type ReactElement, useState } from "react";
-import { othersProtected, protectedNotice } from "#/lib/person-status";
-import type { PersonOwnerSummary } from "#/search/result";
-import { loadOwnerCandidates, setPersonOwner } from "#/server/talent-functions";
+import type { PersonOwnerSummary } from "#/capabilities/search/result";
+import { othersProtected, protectedNotice } from "#/kernel/person-status";
+import {
+	loadOwnerCandidates,
+	setPersonOwner,
+} from "#/surfaces/rpc/talent-functions";
 import { OwnerName } from "./person-status";
 import { Button } from "./ui/button";
 import {

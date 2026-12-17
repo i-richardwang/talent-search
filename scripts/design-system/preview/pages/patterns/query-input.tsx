@@ -1,5 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
+import { compileConditions, queryOfSpec } from "#/capabilities/search/compile";
+import { keywordsOf, NO_KEYWORDS } from "#/capabilities/search/keywords";
 import { KeywordBar } from "#/components/keyword-bar";
 import { QueryBar } from "#/components/query-bar";
 import { Block } from "#/components/ui/block";
@@ -12,12 +14,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { labelsInSentence } from "#/kernel/search/query";
+import type { QueryInput } from "#/kernel/search/spec";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { COMMIT_FAILED } from "#/routes/-lib/commit";
-import { compileConditions } from "#/search/compile";
-import { keywordsOf, NO_KEYWORDS } from "#/search/keywords";
-import { labelsInSentence } from "#/search/query";
-import { type QueryInput, queryOfSpec } from "#/search/spec";
 import { Control, Controls } from "../../kit/controls";
 import { type FlowStep, FlowTable } from "../../kit/flow";
 import { DocPage } from "../../kit/page";

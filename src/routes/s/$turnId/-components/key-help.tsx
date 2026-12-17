@@ -1,7 +1,7 @@
+import type { SearchMode } from "#/capabilities/search/turn-store";
 import { Hotkey } from "#/components/ui/hotkey";
 import { Modal, ModalBody } from "#/components/ui/modal";
 import { Text } from "#/components/ui/text";
-import type { SearchMode } from "#/server/turn";
 
 type Key = { keys: string; title: string; desc: string };
 

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { loadSource, sourceConfig } from "#/corpus/sources";
+import { loadSource, sourceConfig } from "#/capabilities/corpus/sources";
 
 test("数据源配置只有内置样例或明确的运行时模块路径", () => {
 	const before = process.env.TALENT_SOURCE;

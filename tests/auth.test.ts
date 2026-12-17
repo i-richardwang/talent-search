@@ -4,12 +4,6 @@ import { executeMiddleware } from "@tanstack/react-start";
 import { createServerEntry } from "@tanstack/react-start/server";
 import { runWithStartContext } from "@tanstack/start-storage-context";
 import {
-	CAN_OPERATE_POOL,
-	CAN_READ_POOL,
-	canCollaborateListSql,
-	isAdminSql,
-} from "#/db/access";
-import {
 	ABILITIES,
 	type Ability,
 	abilitiesOf,
@@ -17,8 +11,14 @@ import {
 	loginDestination,
 	POOL_ACCESS,
 	type PoolAccess,
-} from "#/lib/auth";
-import { ALL_MODULES, EDITION_MANIFEST } from "#/lib/modules";
+} from "#/kernel/auth";
+import { ALL_MODULES, EDITION_MANIFEST } from "#/kernel/modules";
+import {
+	CAN_OPERATE_POOL,
+	CAN_READ_POOL,
+	canCollaborateListSql,
+	isAdminSql,
+} from "#/platform/db/access";
 import { ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -27,9 +27,9 @@ process.env.BETTER_AUTH_SECRET =
 	"synthetic-auth-test-secret-at-least-32-characters";
 process.env.BETTER_AUTH_URL = "http://localhost:3100";
 
-const { getAuth, handleAuth } = await import("#/server/auth");
-const { requireAbility } = await import("#/server/auth-functions");
-const { requireViewer, viewer } = await import("#/server/access");
+const { getAuth, handleAuth } = await import("#/platform/auth/auth");
+const { requireAbility } = await import("#/surfaces/rpc/auth-functions");
+const { requireViewer, viewer } = await import("#/platform/auth/access");
 const {
 	changeOwnPassword,
 	createUser,
@@ -39,9 +39,9 @@ const {
 	setUserDisabled,
 	setUserRole,
 	setUserScope,
-} = await import("#/server/accounts");
-const { listAudit } = await import("#/server/audit");
-const { pool } = await import("#/db");
+} = await import("#/capabilities/admin/accounts");
+const { listAudit } = await import("#/platform/audit/audit");
+const { pool } = await import("#/platform/db");
 const PASSWORD = "Synthetic-login-42!";
 const ORIGIN = "http://localhost:3100";
 let requestNumber = 0;

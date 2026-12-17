@@ -41,10 +41,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { MODES, type Mode } from "#/kernel/search/condition";
+import { MODE_NAME } from "#/kernel/search/condition-label";
+import type { QueryCondition } from "#/kernel/search/query";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
-import { MODES, type Mode } from "#/search/condition";
-import { MODE_NAME } from "#/search/condition-label";
-import type { QueryCondition } from "#/search/query";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";

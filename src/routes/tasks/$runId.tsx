@@ -1,7 +1,7 @@
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
 import { DetailDrawer } from "#/components/detail-drawer";
 import { Empty } from "#/components/ui/empty";
-import { taskLog } from "#/server/functions";
+import { taskLog } from "#/surfaces/rpc/admin-functions";
 import { recordIdParam } from "../-lib/record-id";
 import { RunLogDrawer } from "./-components/run-log";
 

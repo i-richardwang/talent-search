@@ -2,9 +2,9 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { ENGAGEMENTS } from "#/lib/engagement";
-import type { Claim } from "#/search/query";
-import { type Fact, order } from "#/search/rank";
+import { type Fact, order } from "#/capabilities/search/rank";
+import { ENGAGEMENTS } from "#/kernel/engagement";
+import type { Claim } from "#/kernel/search/query";
 
 const line = z
 	.string()
@@ -134,8 +134,8 @@ function claim(
 }
 
 async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
-	const { withSearchFacts } = await import("#/search/execute");
-	const { readSegmentTexts } = await import("#/server/judged");
+	const { withSearchFacts } = await import("#/capabilities/search/execute");
+	const { readSegmentTexts } = await import("#/capabilities/search/judged");
 	const trial = await withSearchFacts(
 		{ conditions: claims },
 		null,
@@ -178,8 +178,10 @@ async function decide(
 	index: number,
 	verdicts: Map<number, boolean>,
 ): Promise<Decision> {
-	const { judgeSegments } = await import("#/server/llm");
-	const { segmentBatches } = await import("#/server/segment-batches");
+	const { judgeSegments } = await import("#/agents/search/judge");
+	const { segmentBatches } = await import(
+		"#/capabilities/search/segment-batches"
+	);
 	const ids = shuffled([
 		...new Set(trial.facts.filter((f) => f.claim === index).map((f) => f.id)),
 	]);
@@ -221,7 +223,7 @@ async function compare(trial: Trial, now: Date, id: string) {
 	const baseline = order(evidence, evidence, trial.claims, {}, now).map(
 		(r) => r.personId,
 	);
-	const { scoreTexts } = await import("#/server/scoring");
+	const { scoreTexts } = await import("#/agents/search/scoring");
 	const eligible = new Set(baseline);
 	const inputs = evidence
 		.filter((f) => eligible.has(f.personId))
@@ -465,7 +467,7 @@ else if (mode === "corpus" && path) {
 	try {
 		await prepare(path, extra ?? "evals/match/runs", true);
 	} finally {
-		const { pool } = await import("#/db");
+		const { pool } = await import("#/platform/db");
 		await pool.end();
 	}
 } else

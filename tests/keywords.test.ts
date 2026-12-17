@@ -9,8 +9,8 @@ import {
 	keywordsOf,
 	keywordTitle,
 	NO_KEYWORDS,
-} from "#/search/keywords";
-import { parseQuery } from "#/search/query-syntax";
+} from "#/capabilities/search/keywords";
+import { parseQuery } from "#/capabilities/search/query-syntax";
 
 const k = (over: Partial<Keywords>): Keywords => ({ ...NO_KEYWORDS, ...over });
 

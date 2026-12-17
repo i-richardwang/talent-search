@@ -1,6 +1,6 @@
 import { ListPlusIcon, MessageSquarePlusIcon } from "lucide-react";
 import { useState } from "react";
-import type { PersonDetail } from "#/search/result";
+import type { PersonDetail } from "#/capabilities/search/result";
 import { NewPersonTouch } from "./person-touches";
 import { CollectToList } from "./sourcing-list-actions";
 import { ActionIcon } from "./ui/action-icon";

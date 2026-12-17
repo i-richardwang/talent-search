@@ -3,7 +3,7 @@
 import { type LucideIcon, X } from "lucide-react";
 import type { ComponentProps, MouseEvent } from "react";
 import { Icon } from "#/components/ui/icon";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 export type TagColor = "success" | "warning" | "error" | "info";
 

@@ -1,9 +1,9 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
-import { followFilter, intentFilter } from "#/lib/candidates";
-import { localDate } from "#/lib/format";
-import { listQueryText, pageParam } from "#/lib/paging";
-import { LIST_SORT, MEMBER_STAGES } from "#/lib/sourcing-list";
-import { loadListBoard } from "#/server/list-functions";
+import { followFilter, intentFilter } from "#/kernel/candidates";
+import { localDate } from "#/kernel/format";
+import { listQueryText, pageParam } from "#/kernel/paging";
+import { LIST_SORT, MEMBER_STAGES } from "#/kernel/sourcing-list";
+import { loadListBoard } from "#/surfaces/rpc/list-functions";
 import { useLocalDay } from "../../-lib/local-day";
 import { moduleGuard } from "../../-lib/module-guard";
 import { pageTitle } from "../../-lib/page-title";

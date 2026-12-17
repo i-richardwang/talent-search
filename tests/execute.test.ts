@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import type { Query, QueryCondition } from "#/search/query";
-import type { SearchOutcome } from "#/search/result";
+import type { SearchOutcome } from "#/capabilities/search/result";
+import type { Query, QueryCondition } from "#/kernel/search/query";
 import {
 	conclude,
 	judged,
@@ -14,9 +14,11 @@ import {
 const teardown = await setup();
 after(teardown);
 
-const { execute, probe, selection } = await import("#/search/execute");
-const { db, pool } = await import("#/db");
-const { employeeRecord } = await import("#/db/schema");
+const { execute, probe, selection } = await import(
+	"#/capabilities/search/execute"
+);
+const { db, pool } = await import("#/platform/db");
+const { employeeRecord } = await import("#/platform/db/schema");
 
 let task: string;
 beforeEach(async () => {

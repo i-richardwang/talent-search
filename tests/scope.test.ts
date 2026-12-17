@@ -1,22 +1,22 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import type { Query, QueryCondition } from "#/search/query";
+import type { Query, QueryCondition } from "#/kernel/search/query";
 import { account, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
 
-const { execute, probe } = await import("#/search/execute");
-const { findPhrases, suggest } = await import("#/search/search");
-const { discover } = await import("#/server/discover");
-const { listTerms } = await import("#/server/terms");
-const { personDetail, peoplePage } = await import("#/server/data");
-const { segmentTexts } = await import("#/server/judged");
-const { createTurn } = await import("#/server/turn");
-const { emptySpec } = await import("#/search/spec");
-const { catalogSchema } = await import("#/db/catalog-schema");
+const { execute, probe } = await import("#/capabilities/search/execute");
+const { findPhrases, suggest } = await import("#/capabilities/search/search");
+const { discover } = await import("#/capabilities/search/discover");
+const { listTerms } = await import("#/capabilities/corpus/terms");
+const { personDetail, peoplePage } = await import("#/capabilities/people/data");
+const { segmentTexts } = await import("#/capabilities/search/judged");
+const { createTurn } = await import("#/capabilities/search/turn-store");
+const { emptySpec } = await import("#/kernel/search/spec");
+const { catalogSchema } = await import("#/platform/db/catalog-schema");
 
-const { db } = await import("#/db");
+const { db } = await import("#/platform/db");
 const { sql } = await import("drizzle-orm");
 
 const RIDE = `${ORG}>出行事业部`;
@@ -56,7 +56,7 @@ before(async () => {
 		},
 		{ personId: "N1", name: "合成无部门丙", org: "", segments: [] },
 	]);
-	const { pool } = await import("#/db");
+	const { pool } = await import("#/platform/db");
 	await pool.query("update experience set extract_prompt_hash=person_id");
 	ride = await account("hr.ride", [RIDE]);
 	none = await account("hr.none", []);

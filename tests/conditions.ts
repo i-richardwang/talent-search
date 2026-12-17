@@ -1,13 +1,13 @@
-import { compileCondition } from "#/search/compile";
+import { compileCondition } from "#/capabilities/search/compile";
+import type { SearchFilters } from "#/capabilities/search/params";
 import type {
 	Condition,
 	ExperienceCondition,
 	PersonCondition,
 	PersonDim,
 	PersonMode,
-} from "#/search/condition";
-import type { SearchFilters } from "#/search/params";
-import { type Claim, isClaim } from "#/search/query";
+} from "#/kernel/search/condition";
+import { type Claim, isClaim } from "#/kernel/search/query";
 
 type Some = [string, ...string[]];
 

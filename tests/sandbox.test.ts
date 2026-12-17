@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import { conditionsOfKeywords } from "#/search/keywords";
-import { parseQuery } from "#/search/query-syntax";
+import { conditionsOfKeywords } from "#/capabilities/search/keywords";
+import { parseQuery } from "#/capabilities/search/query-syntax";
 import { claim, person } from "./conditions";
 import { setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
 
-const { compileWhere, restricted } = await import("#/server/sandbox");
-const { compileConditions } = await import("#/search/compile");
-const { compileCondition } = await import("#/search/execute");
-const { db } = await import("#/db");
+const { compileWhere, restricted } = await import("#/platform/db/sandbox");
+const { compileConditions } = await import("#/capabilities/search/compile");
+const { compileCondition } = await import("#/capabilities/search/execute");
+const { db } = await import("#/platform/db");
 const { sql } = await import("drizzle-orm");
 const { PgDialect } = await import("drizzle-orm/pg-core");
 

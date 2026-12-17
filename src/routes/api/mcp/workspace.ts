@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { handleWorkspaceMcp } from "#/server/workspace/mcp-http";
+import { handleWorkspaceMcp } from "#/surfaces/mcp/workspace-http";
 
 export const Route = createFileRoute("/api/mcp/workspace")({
 	server: {

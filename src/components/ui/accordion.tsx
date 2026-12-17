@@ -3,7 +3,7 @@
 import { Accordion as BaseAccordion } from "@base-ui/react/accordion";
 import { Play } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 type AccordionRootProps = Omit<
 	ComponentProps<typeof BaseAccordion.Root<string>>,

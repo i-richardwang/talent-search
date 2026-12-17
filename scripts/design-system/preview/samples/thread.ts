@@ -1,6 +1,9 @@
-import type { TraceStep } from "#/search/trace";
-import type { ConditionExplained, ThreadTurn } from "#/server/explain";
-import type { RecentSearch } from "#/server/turn";
+import type {
+	ConditionExplained,
+	ThreadTurn,
+} from "#/capabilities/search/explain";
+import type { RecentSearch } from "#/capabilities/search/turn-store";
+import type { TraceStep } from "#/kernel/search/trace";
 import {
 	asQuery,
 	KEYWORD_SPEC,

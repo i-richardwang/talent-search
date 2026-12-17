@@ -1,6 +1,6 @@
 import BoringAvatar from "boring-avatars";
 import type { CSSProperties } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 // boring-avatars 将配色直接写入 SVG 属性，无法读取 CSS 变量，且深浅主题下保持一致。
 const COLORS = ["#383838", "#7858f9", "#f8f7bf", "#ffdd1f", "#f88c13"];

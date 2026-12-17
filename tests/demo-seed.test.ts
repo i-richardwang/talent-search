@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { TOUCH_INTENTS } from "#/ingestion/touch";
+import { TOUCH_INTENTS } from "#/kernel/touch";
 import {
 	needsDemoSchema,
 	parseDemoArgs,
@@ -448,24 +448,28 @@ after(async () => {
 });
 
 const { seedDemo } = await import("../scripts/demo/seed");
-const { pool } = await import("#/db");
-const { withReadSnapshot } = await import("#/db/snapshot");
-const { queryOfSpec } = await import("#/search/spec");
-const { execute, compileCondition } = await import("#/search/execute");
-const { personDetail } = await import("#/server/data");
-const { deriveStandard } = await import("#/corpus/derive-standard");
-const { explainCondition } = await import("#/server/explain");
+const { pool } = await import("#/platform/db");
+const { withReadSnapshot } = await import("#/platform/db/snapshot");
+const { queryOfSpec } = await import("#/capabilities/search/compile");
+const { execute, compileCondition } = await import(
+	"#/capabilities/search/execute"
+);
+const { personDetail } = await import("#/capabilities/people/data");
+const { deriveStandard } = await import(
+	"#/capabilities/corpus/derive-standard"
+);
+const { explainCondition } = await import("#/capabilities/search/explain");
 const { pendingResumeResponse, resumeResponse } = await import(
-	"#/server/resume-files"
+	"#/capabilities/pool/resume-files"
 );
-const { peoplePage } = await import("#/server/data");
+const { peoplePage } = await import("#/capabilities/people/data");
 const { homeLists, listBoard, listLists, personLists } = await import(
-	"#/server/sourcing-lists"
+	"#/capabilities/sourcing/lists"
 );
-const { candidateTodos } = await import("#/server/candidates");
-const { withDeployment } = await import("#/lib/deployment.server");
-const { describeTerm, listTerms } = await import("#/server/terms");
-const { openResumePdf } = await import("#/ingestion/pdf");
+const { candidateTodos } = await import("#/capabilities/pool/candidates");
+const { withDeployment } = await import("#/platform/runtime/deployment");
+const { describeTerm, listTerms } = await import("#/capabilities/corpus/terms");
+const { openResumePdf } = await import("#/capabilities/ingestion/pdf");
 
 test("建表前核对实际 schema，已有其他对象时拒绝强制建表", async () => {
 	const target = demoTarget(process.env, true);
@@ -926,7 +930,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		id: string;
 		owner_id: string;
 		status: string;
-		draft: import("#/ingestion/resume").Resume | null;
+		draft: import("#/kernel/resume").Resume | null;
 	}>(
 		"select id,owner_id,status,draft from resume_import where status in ('review','failed')",
 	);
@@ -951,8 +955,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const { rows: turns } = await pool.query<{
 		id: string;
 		root_turn_id: string;
-		spec: import("#/search/spec").SearchSpec;
-		trace: import("#/search/trace").TraceStep[] | null;
+		spec: import("#/kernel/search/spec").SearchSpec;
+		trace: import("#/kernel/search/trace").TraceStep[] | null;
 	}>("select id,root_turn_id,spec,trace from search_turn");
 	assert.equal(
 		(await pool.query("select from audit_event where action='search'"))
@@ -969,7 +973,9 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		["demo-search-performance", ["高砚秋"]],
 		["demo-search-cloud", ["唐亦辰"]],
 	]);
-	const isClear = (options: import("#/server/explain").Option[]): boolean =>
+	const isClear = (
+		options: import("#/capabilities/search/explain").Option[],
+	): boolean =>
 		options.every((option) =>
 			option.rows.every(
 				(row) =>

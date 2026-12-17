@@ -1,6 +1,6 @@
 import { LoaderCircleIcon, SearchIcon, XIcon } from "lucide-react";
 import { useRef, useState } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { ActionIcon } from "./action-icon";
 import { Icon } from "./icon";
 import { Input } from "./input";

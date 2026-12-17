@@ -1,7 +1,7 @@
 import { confirmModal } from "#/components/ui/modal";
 import { toast } from "#/components/ui/toast";
-import type { Rejudge } from "#/lib/task";
-import { rejudgeTerms } from "#/server/functions";
+import type { Rejudge } from "#/kernel/task";
+import { rejudgeTerms } from "#/surfaces/rpc/admin-functions";
 
 const WHOLE = {
 	all: {

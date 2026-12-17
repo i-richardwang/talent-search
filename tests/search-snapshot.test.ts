@@ -7,8 +7,8 @@ const teardown = await setup();
 after(teardown);
 
 // 必须在 setup() 设置临时库环境变量后再动态导入 #/db。
-const { db, pool } = await import("#/db");
-const { withCorpusSnapshot } = await import("#/db/snapshot");
+const { db, pool } = await import("#/platform/db");
+const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
 
 describe("语料快照", () => {
 	async function writeOne(personId: string) {

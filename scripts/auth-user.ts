@@ -1,10 +1,10 @@
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
-import { moduleEnabled } from "#/lib/deployment.server";
-import { pool } from "../src/db";
-import { MODULE_MANIFEST } from "../src/lib/modules";
-import { listAccounts, manageAccount } from "../src/server/accounts";
+import { listAccounts, manageAccount } from "#/capabilities/admin/accounts";
+import { MODULE_MANIFEST } from "#/kernel/modules";
+import { pool } from "#/platform/db";
+import { moduleEnabled } from "#/platform/runtime/deployment";
 
 const USAGE = `用法：
   bun run auth:user list

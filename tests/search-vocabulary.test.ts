@@ -1,18 +1,18 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { SearchSpec } from "#/search/spec";
+import type { SearchSpec } from "#/kernel/search/spec";
 import { claim } from "./conditions";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
-const { search: find } = await import("#/search/search");
+const { search: find } = await import("#/capabilities/search/search");
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec) => find(spec, SEARCH);
 
 before(async () => {
-	const { db } = await import("#/db");
-	const { term } = await import("#/db/schema");
+	const { db } = await import("#/platform/db");
+	const { term } = await import("#/platform/db/schema");
 	const person = (personId: string, skill: string) => ({
 		personId,
 		name: `合成${personId}`,

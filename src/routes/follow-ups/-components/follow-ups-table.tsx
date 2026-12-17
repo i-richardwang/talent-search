@@ -20,7 +20,7 @@ import {
 } from "#/components/ui/table";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import { roleLine, STATUS_FIELD } from "#/lib/person-status";
+import { roleLine, STATUS_FIELD } from "#/kernel/person-status";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import { type FollowUpSearch, followUpSearch } from "../-search";
 import type { FollowUpActions, FollowUpsData } from "./follow-ups-board";

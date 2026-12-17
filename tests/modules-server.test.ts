@@ -8,20 +8,20 @@ import {
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { sql } from "drizzle-orm";
-import { abilitiesOf } from "#/lib/auth";
+import { sanitizeFilters } from "#/capabilities/search/params";
+import type { SearchOutcome } from "#/capabilities/search/result";
+import { abilitiesOf } from "#/kernel/auth";
+import { activeDimKeys, parsePicked } from "#/kernel/dimensions";
 import {
 	ALL_MODULES,
 	type DeploymentConfig,
 	EDITION_MANIFEST,
 	type Edition,
 	resolveDeployment,
-} from "#/lib/modules";
-import { PUBLIC_RANGE } from "#/lib/visibility";
-import { activeDimKeys, parsePicked } from "#/search/dimensions";
-import { sanitizeFilters } from "#/search/params";
-import type { QueryCondition } from "#/search/query";
-import type { SearchOutcome } from "#/search/result";
-import type { SearchSpec } from "#/search/spec";
+} from "#/kernel/modules";
+import type { QueryCondition } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
+import { PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	account,
 	addExternalCandidate,
@@ -36,30 +36,33 @@ import {
 const stop = await setup({ corpusWriter: true });
 after(stop);
 
-const { pool } = await import("#/db");
-const { catalogSchema } = await import("#/db/catalog-schema");
+const { pool } = await import("#/platform/db");
+const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { assertModuleViewsCurrent, withCorpusSnapshot, withReadSnapshot } =
-	await import("#/db/snapshot");
-const { catalogText } = await import("#/search/catalog");
-const { search, searchAs } = await import("#/search/search");
-const { actorOf } = await import("#/server/access");
-const { createApiToken } = await import("#/server/api-tokens");
-const { listAudit } = await import("#/server/audit");
-const { peoplePage, personDetail } = await import("#/server/data");
-const { discover } = await import("#/server/discover");
-const { followUps } = await import("#/server/follow-ups");
-const { systemPrompt } = await import("#/server/llm");
-const { withDeployment } = await import("#/lib/deployment.server");
-const { addTouch } = await import("#/server/person-touches");
-const { compileWhere } = await import("#/server/sandbox");
-const { changeList, listLists } = await import("#/server/sourcing-lists");
-const { createTurn } = await import("#/server/turn");
-const { runCopilotTurn } = await import("#/server/workspace/copilot");
-const { handleWorkspaceMcp } = await import("#/server/workspace/mcp-http");
-const { commitOperations, previewOperations } = await import(
-	"#/server/workspace/ops"
-);
-const { readToolsFor } = await import("#/server/workspace/tools");
+	await import("#/platform/db/snapshot");
+const { catalogText } = await import("#/platform/db/catalog");
+const { search, searchAs } = await import("#/capabilities/search/search");
+const { actorOf } = await import("#/platform/auth/access");
+const { createApiToken } = await import("#/platform/auth/api-tokens");
+const { listAudit } = await import("#/platform/audit/audit");
+const { peoplePage, personDetail } = await import("#/capabilities/people/data");
+const { discover } = await import("#/capabilities/search/discover");
+const { followUps } = await import("#/capabilities/pool/follow-ups");
+const { systemPrompt } = await import("#/agents/search/understand");
+const { withDeployment } = await import("#/platform/runtime/deployment");
+const { addTouch } = await import("#/capabilities/pool/person-touches");
+const { compileWhere } = await import("#/platform/db/sandbox");
+const { changeList, listLists } = await import("#/capabilities/sourcing/lists");
+const { createTurn } = await import("#/capabilities/search/turn-store");
+const { runCopilotTurn } = await import("#/agents/workspace/copilot");
+const { handleWorkspaceMcp } = await import("#/surfaces/mcp/workspace-http");
+const {
+	commitCommands,
+	describeQuery,
+	executeQuery,
+	planCommands,
+	queriesFor,
+} = await import("#/capabilities/executor");
 const { Route: resumeRoute } = await import("#/routes/api/resumes/$source");
 const { Route: pendingRoute } = await import(
 	"#/routes/api/resumes/pending.$task"
@@ -126,13 +129,11 @@ await addExternalCandidate({
 });
 await addTouch(OWNER, "MOD-X1", TOUCH);
 const { list } = await changeList(OWNER, {
-	action: "create",
+	kind: "create_list",
 	name: "模块共享清单",
-	brief: "",
 	root: null,
 	visibility: "org",
 	orgPath: ORG,
-	people: [],
 	members: [{ personId: "MOD-E1" }, { personId: "MOD-X1" }],
 });
 await pool.query(
@@ -353,7 +354,11 @@ test("未开放的模块从写入口到接口都关着", async () => {
 	};
 	await inEdition("search", async () => {
 		await assert.rejects(
-			changeList(OWNER, { action: "add", list, people: ["MOD-E2"] }),
+			changeList(OWNER, {
+				kind: "list_add_people",
+				listId: list,
+				people: ["MOD-E2"],
+			}),
 			/当前版本没有开放「寻访协作」/,
 		);
 		await assert.rejects(
@@ -400,7 +405,11 @@ test("内部寻访不开外部人才库：账号上保留的只读档不再挡�
 	assert.equal(abilitiesOf(stored, ALL_MODULES)["list:collaborate"], false);
 	assert.equal(await editable(), false);
 	await assert.rejects(
-		changeList(reader, { action: "add", list, people: ["MOD-E2"] }),
+		changeList(reader, {
+			kind: "list_add_people",
+			listId: list,
+			people: ["MOD-E2"],
+		}),
 		/只读账号无法修改共享清单成员/,
 	);
 	await inEdition("sourcing", async () => {
@@ -412,8 +421,8 @@ test("内部寻访不开外部人才库：账号上保留的只读档不再挡�
 		);
 		assert.equal(await editable(), true);
 		const { added } = await changeList(reader, {
-			action: "add",
-			list,
+			kind: "list_add_people",
+			listId: list,
 			people: ["MOD-E2"],
 		});
 		assert.equal(added, 1);
@@ -449,7 +458,7 @@ async function serve(t: TestContext, config: DeploymentConfig) {
 	return new URL("/api/mcp/workspace", origin);
 }
 
-test("纯净寻才加 MCP：只有三个查询，不签发可写令牌", async (t) => {
+test("纯净寻才加 MCP：只有查人与搜索，不签发可写令牌", async (t) => {
 	const token = await inEdition(SEARCH_MCP, async () => {
 		await assert.rejects(
 			createApiToken(OWNER, {
@@ -476,8 +485,12 @@ test("纯净寻才加 MCP：只有三个查询，不签发可写令牌", async (
 	);
 	const listed = await client.listTools();
 	assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
+		"ask_search",
+		"discover_catalog",
 		"find_people",
 		"get_person_profile",
+		"get_search_turn",
+		"list_recent_searches",
 		"search_talent",
 	]);
 	for (const tool of listed.tools)
@@ -539,25 +552,30 @@ test("内部寻访加整理助手：只查人和清单、只整理清单操作",
 			"find_people",
 			"get_person_profile",
 			"search_talent",
+			"discover_catalog",
+			"list_recent_searches",
+			"get_search_turn",
 			"list_sourcing_lists",
 			"get_sourcing_list",
 		];
-		const tools = readToolsFor(actor);
+		const tools = queriesFor(actor, "copilot");
 		assert.deepEqual(
-			tools.map((tool) => tool.name),
+			tools.map((tool) => tool.toolName),
 			reads,
 		);
 		for (const tool of tools)
 			assert.doesNotMatch(
-				tool.description,
+				describeQuery(tool, actor),
 				/跟进|求职意向|联系记录|面试记录|保护期|touchId/,
-				`${tool.name} 描述不应暴露未启用的外部人才库`,
+				`${tool.toolName} 描述不应暴露未启用的外部人才库`,
 			);
-		const listTool = tools.find((tool) => tool.name === "get_sourcing_list");
+		const listTool = tools.find(
+			(tool) => tool.toolName === "get_sourcing_list",
+		);
 		assert.ok(listTool);
-		const listPayload = (await listTool.run(actor, { listId: list })) as {
-			members: Record<string, unknown>[];
-		};
+		const listPayload = (await executeQuery(listTool, actor, "copilot", {
+			listId: list,
+		})) as { members: Record<string, unknown>[] };
 		assert.deepEqual(listPayload.members.map((m) => m.personId).sort(), [
 			"MOD-E1",
 			"MOD-E2",
@@ -568,7 +586,7 @@ test("内部寻访加整理助手：只查人和清单、只整理清单操作",
 				false,
 				`get_sourcing_list 不应返回 ${hidden}`,
 			);
-		const [preview] = await previewOperations(actor, [
+		const [preview] = await planCommands(actor, "ui", [
 			{ kind: "record_touch", personId: "MOD-X1", touch: TOUCH },
 		]);
 		assert.equal(preview?.status, "blocked");
@@ -591,10 +609,10 @@ test("内部寻访加整理助手：只查人和清单、只整理清单操作",
 		assert.ok(turn);
 		assert.deepEqual(
 			turn.tools.sort(),
-			[...reads, "propose_operations"].sort(),
+			[...reads, "ask_search", "propose_operations"].sort(),
 		);
 		assert.match(turn.system, /create_list/);
-		assert.match(turn.system, /查清人和清单/);
+		assert.match(turn.system, /查清人、清单和搜索/);
 		assert.doesNotMatch(
 			turn.system,
 			/record_touch|set_owner|touchId|外部候选人|needs_confirm/,
@@ -644,18 +662,20 @@ test("关闭寻访清单只开外部人才库与助手：跟进不读清单、�
 			},
 			{ kind: "session" },
 		);
-		const tools = readToolsFor(actor);
-		const followTool = tools.find((tool) => tool.name === "list_follow_ups");
+		const tools = queriesFor(actor, "copilot");
+		const followTool = tools.find(
+			(tool) => tool.toolName === "list_follow_ups",
+		);
 		assert.ok(followTool);
-		assert.doesNotMatch(followTool.description, /所在清单|寻访清单/);
-		const followPayload = (await followTool.run(actor, {
+		assert.doesNotMatch(describeQuery(followTool, actor), /所在清单|寻访清单/);
+		const followPayload = (await executeQuery(followTool, actor, "copilot", {
 			view: "owned",
 			today: "2026-12-16",
 		})) as { people: Record<string, unknown>[] };
 		assert.equal(followPayload.people.length, 1);
 		assert.equal("lists" in (followPayload.people[0] ?? {}), false);
 
-		const receipt = await commitOperations(actor, [
+		const receipt = await commitCommands(actor, "ui", [
 			{ kind: "create_list", name: "不该建成的清单", visibility: "private" },
 		]);
 		assert.equal(receipt.applied, 0);

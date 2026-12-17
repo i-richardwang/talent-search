@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { QueryCondition } from "#/search/query";
-import { explainCondition } from "#/server/explain";
+import { explainCondition } from "#/capabilities/search/explain";
+import type { QueryCondition } from "#/kernel/search/query";
 import { EXPLAIN_SAMPLES } from "../scripts/design-system/preview/samples/explain";
 
 const STREAMS = new Map([

@@ -6,17 +6,17 @@ import {
 	use,
 	useState,
 } from "react";
-import type { PersonCard } from "#/db/schema";
-import { TOUCH_INTENTS, type Touch } from "#/ingestion/touch";
-import { ownerActions, type TouchTakeover } from "#/lib/candidates";
+import { ownerActions, type TouchTakeover } from "#/kernel/candidates";
 import {
 	daysFrom,
 	intentOf,
 	othersProtected,
 	protectedNotice,
 	STATUS_FIELD,
-} from "#/lib/person-status";
-import type { MemberStage } from "#/lib/sourcing-list";
+} from "#/kernel/person-status";
+import type { MemberStage } from "#/kernel/sourcing-list";
+import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
+import type { PersonCard } from "#/platform/db/schema";
 import { type CurrentOwner, OwnerMenu } from "./person-owner";
 import {
 	DayText,

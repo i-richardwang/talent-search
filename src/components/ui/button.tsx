@@ -12,7 +12,7 @@ import {
 	useState,
 } from "react";
 import { Icon } from "#/components/ui/icon";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 // 延迟显示加载态，避免剪贴板复制等瞬时异步操作闪烁。
 const WAITING_SHOW_MS = 150;

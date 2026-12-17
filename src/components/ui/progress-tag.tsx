@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 const RING = { size: 16, stroke: 3 } as const;
 const RADIUS = (RING.size - RING.stroke) / 2;

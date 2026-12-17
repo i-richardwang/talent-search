@@ -1,8 +1,8 @@
-import { dots } from "#/lib/format";
-import { intentOf, roleLine, STATUS_FIELD } from "#/lib/person-status";
-import { restrictedRangeNote } from "#/lib/visibility";
-import type { PersonDetail } from "#/search/result";
-import type { ResumeSource } from "#/server/resume-files";
+import type { ResumeSource } from "#/capabilities/pool/resume-files";
+import type { PersonDetail } from "#/capabilities/search/result";
+import { dots } from "#/kernel/format";
+import { intentOf, roleLine, STATUS_FIELD } from "#/kernel/person-status";
+import { restrictedRangeNote } from "#/kernel/visibility";
 import {
 	hasContacts,
 	PersonContacts,

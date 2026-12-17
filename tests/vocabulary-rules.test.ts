@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Member } from "#/corpus/judgment";
+import type { Member } from "#/capabilities/corpus/judgment";
 import {
 	conform,
 	type Decision,
@@ -10,7 +10,7 @@ import {
 	type Table,
 	type Verdict,
 	validate,
-} from "#/corpus/vocabulary-rules";
+} from "#/capabilities/corpus/vocabulary-rules";
 
 const NOW = new Date("2026-01-08T00:00:00Z");
 const BEFORE = new Date("2026-01-01T00:00:00Z");

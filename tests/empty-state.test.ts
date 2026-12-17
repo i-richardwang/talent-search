@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { compileConditions } from "#/capabilities/search/compile";
+import type { EmptyReason } from "#/capabilities/search/empty";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import { type QueryCondition, rolesOf } from "#/kernel/search/query";
 import {
 	type EmptyNext,
 	emptyState,
@@ -8,10 +12,6 @@ import {
 	CLEARED_FILTERS,
 	type View,
 } from "#/routes/s/$turnId/-lib/view-params";
-import { compileConditions } from "#/search/compile";
-import type { EmptyReason } from "#/search/empty";
-import { type QueryCondition, rolesOf } from "#/search/query";
-import { parseQuery } from "#/search/query-syntax";
 
 const compiled = (query: string) =>
 	compileConditions(parseQuery(query)).conditions;

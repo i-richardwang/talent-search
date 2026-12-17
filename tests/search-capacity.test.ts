@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
-import { FACT_MAX } from "#/search/weights";
+import { FACT_MAX } from "#/capabilities/search/weights";
 import { seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
-const { db } = await import("#/db");
-const { search } = await import("#/search/search");
+const { db } = await import("#/platform/db");
+const { search } = await import("#/capabilities/search/search");
 
 // 批量写入后刷新统计信息，避免 RLS 策略下执行计划退化。
 async function analyze() {

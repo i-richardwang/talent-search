@@ -9,7 +9,7 @@ import {
 	useFloatingLayer,
 } from "#/components/ui/floating";
 import { Hotkey } from "#/components/ui/hotkey";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 const OPEN_DELAY = 400;
 const CLOSE_DELAY = 100;

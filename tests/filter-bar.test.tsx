@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { Facets } from "#/capabilities/search/result";
 import type { DropdownItem } from "#/components/ui/dropdown-menu";
 import { filterSelectItems } from "#/components/ui/filter-button";
-import { ALL_MODULES } from "#/lib/modules";
+import { ALL_MODULES } from "#/kernel/modules";
 import {
 	FilterBar,
 	fieldSelect,
@@ -14,7 +15,6 @@ import {
 	textFilters,
 } from "#/routes/s/$turnId/-lib/filters";
 import type { View } from "#/routes/s/$turnId/-lib/view-params";
-import type { Facets } from "#/search/result";
 import { visibleText } from "./render";
 
 const FACETS: Facets = {

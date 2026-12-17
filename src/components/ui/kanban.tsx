@@ -11,7 +11,7 @@ import {
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 import { defaultPortalContainer } from "./floating";
 
 export type KanbanColumnSpec<T, K extends string = string> = {

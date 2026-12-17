@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { build } from "#/corpus/pipeline";
-import { extract } from "#/corpus/sources/csv-dir";
+import { build } from "#/capabilities/corpus/pipeline";
+import { extract } from "#/capabilities/corpus/sources/csv-dir";
 
 const EMPLOYEES =
 	"emp_id,name,hire_date,education_level,school,school_tier,overseas_educated,recruitment\n" +

@@ -1,6 +1,6 @@
 import { Separator } from "@base-ui/react/separator";
 import type { ReactNode } from "react";
-import { cn } from "#/lib/utils";
+import { cn } from "#/kernel/utils";
 
 interface DividerProps
 	extends Omit<Separator.Props, "className" | "orientation"> {

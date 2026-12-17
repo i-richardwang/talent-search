@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
-import type { Rejudge } from "#/lib/task";
+import type { Rejudge } from "#/kernel/task";
 import { answerChat, askedWord, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
 
-const { guideIdentity, GUIDE } = await import("#/corpus/review-guide");
-const { read, sendBack } = await import("#/corpus/vocabulary");
-const { openWords, submitJudgment } = await import("#/corpus/judgment");
-const { review } = await import("#/corpus/review");
-const { pool } = await import("#/db");
-const { reviewJudge } = await import("#/server/review-judge");
+const { guideIdentity, GUIDE } = await import(
+	"#/capabilities/corpus/review-guide"
+);
+const { read, sendBack } = await import("#/capabilities/corpus/vocabulary");
+const { openWords, submitJudgment } = await import(
+	"#/capabilities/corpus/judgment"
+);
+const { review } = await import("#/capabilities/corpus/review");
+const { solveCorpusQueue } = await import("#/agents/corpus/solver");
+const { pool } = await import("#/platform/db");
+const { reviewJudge } = await import("#/capabilities/corpus/review-judge");
 
 const JUDGED = new Date("2026-08-09T00:00:00Z");
 
@@ -53,8 +58,11 @@ async function runReview(rejudge: Rejudge | null = null): Promise<string[]> {
 		await review(
 			{ client: connection, outsideWriter: (work) => work() },
 			(line: string) => said.push(line),
-			judge as "model" | "external",
-			rejudge,
+			{
+				judge: judge as "model" | "external",
+				rejudge,
+				solve: solveCorpusQueue,
+			},
 		);
 	} finally {
 		connection.release();
@@ -218,7 +226,7 @@ function answerByWord(answers: Record<string, unknown>, asked: string[]) {
 			(request.tools as { function: { name: string } }[])
 				.map((t) => t.function.name)
 				.sort(),
-			["review_list", "review_submit"],
+			["submit_review"],
 		);
 		assert.equal(system, GUIDE);
 		asked.push(prompt);
@@ -319,6 +327,10 @@ describe("整轮整理", () => {
 			"要判的词：管理（5 人）",
 		]);
 		assert.match(said.join("\n"), /整理回答不符合领域规则，未保存/);
+		assert.match(
+			asked.filter((prompt) => prompt.includes("未被接受")).join("\n"),
+			/要判的词：Java（1 人）[\s\S]*判定不符合当前词和参考词的指南/,
+		);
 		assert.deepEqual(await openList(), ["Java", "管理"]);
 		assert.deepEqual(await unjudged(), ["Java", "管理"]);
 	});
@@ -679,8 +691,10 @@ describe("退回重新判定", () => {
 				],
 			})),
 		);
-		const { collect } = await import("#/corpus/judgment");
-		const { applyJudgments, renameItems } = await import("#/corpus/vocabulary");
+		const { collect } = await import("#/capabilities/corpus/judgment");
+		const { applyJudgments, renameItems } = await import(
+			"#/capabilities/corpus/vocabulary"
+		);
 		const connection = await client();
 		try {
 			const words = [
@@ -719,8 +733,8 @@ describe("退回重新判定", () => {
 	});
 
 	test("旧别名改归另一项，分批和逆序生效都不会把旧项带过去", async () => {
-		const { collect } = await import("#/corpus/judgment");
-		const { applyJudgments } = await import("#/corpus/vocabulary");
+		const { collect } = await import("#/capabilities/corpus/judgment");
+		const { applyJudgments } = await import("#/capabilities/corpus/vocabulary");
 		for (const order of [
 			["甲", "乙"],
 			["乙", "甲"],
@@ -800,9 +814,8 @@ describe("退回重新判定", () => {
 
 	test("同一个队列问题复用回答，人工退回后的新问题重新问，模型看到的文字不变", async () => {
 		await seedTable([["合成纠错能力", "合成纠错能力", JUDGED]]);
-		const { collect } = await import("#/corpus/judgment");
-		const { runCorpusAgent } = await import("#/server/corpus-agent");
-		const { judged } = await import("#/corpus/judgment");
+		const { collect } = await import("#/capabilities/corpus/judgment");
+		const { judged } = await import("#/capabilities/corpus/judgment");
 		const prompts: string[] = [];
 		const restore = answerChat((_system, prompt) => {
 			prompts.push(prompt);
@@ -817,7 +830,7 @@ describe("退回重新判定", () => {
 			const questions = [{ word: "合成纠错能力", people: 1, near: [] }];
 			await collect(connection, guideIdentity(), questions);
 			const answer = async () => {
-				await runCorpusAgent("review", report);
+				await solveCorpusQueue("review", report);
 				return (await judged(connection, guideIdentity())).map(
 					(r) => r.judgment,
 				);
@@ -842,7 +855,7 @@ describe("退回重新判定", () => {
 			["培训", "培训", JUDGED],
 			["Java", "Java", JUDGED],
 		]);
-		const { collect } = await import("#/corpus/judgment");
+		const { collect } = await import("#/capabilities/corpus/judgment");
 		const connection = await client();
 		try {
 			await collect(connection, guideIdentity(), [
@@ -919,8 +932,7 @@ describe("退回重新判定", () => {
 
 test("内置判定方读到 invalid 后可修正同一词，首份有效回答进入队列", async () => {
 	await seedTable([]);
-	const { collect, judged } = await import("#/corpus/judgment");
-	const { runCorpusAgent } = await import("#/server/corpus-agent");
+	const { collect, judged } = await import("#/capabilities/corpus/judgment");
 	const connection = await client();
 	let attempts = 0;
 	const restore = answerChat(() =>
@@ -932,7 +944,7 @@ test("内置判定方读到 invalid 后可修正同一词，首份有效回答�
 		await collect(connection, guideIdentity(), [
 			{ word: "样例词", people: 1, near: [] },
 		]);
-		await runCorpusAgent("review", () => {});
+		await solveCorpusQueue("review", () => {});
 		assert.equal(attempts, 2);
 		assert.deepEqual(
 			(await judged(connection, guideIdentity())).map((r) => r.judgment),
