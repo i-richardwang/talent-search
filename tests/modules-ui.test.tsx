@@ -1043,3 +1043,54 @@ test("桌面详情仅停靠在内容卡片，开关助手保留人员与地址",
 		globalThis.matchMedia = media;
 	}
 });
+
+test("快捷命令只给一个 AI 入口，匹配对话可直接打开", async () => {
+	const { GlobalCommandMenu } = await import(
+		"#/routes/-components/global-command"
+	);
+	const session = {
+		id: "a",
+		title: "推荐算法对话",
+		updatedAt: "2026-10-01T00:00:00Z",
+		createdAt: "2026-09-30T00:00:00Z",
+		searchRootId: null,
+		searchRootIds: [],
+		latestTurnId: null,
+		running: false,
+	};
+	let selected: string | null = null;
+	await mount(
+		WORKBENCH,
+		<WorkspaceContextProvider
+			index={{
+				sessions: [session],
+				activeSessionId: null,
+				selectSession: (id) => {
+					selected = id;
+				},
+				sessionsVersion: 0,
+				invalidateSessions: () => {},
+			}}
+		>
+			<GlobalCommandMenu open onOpenChange={() => {}} />
+		</WorkspaceContextProvider>,
+	);
+	const input = document.querySelector(".ui-command-input");
+	assert.ok(input);
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)?.set?.call(input, "推荐算法");
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	const popup = document.querySelector(".ui-command-popup");
+	assert.match(popup?.textContent ?? "", /交给 AI 助手：「推荐算法」/);
+	assert.doesNotMatch(popup?.textContent ?? "", /发起 AI 搜索/);
+	const item = Array.from(popup?.querySelectorAll("button") ?? []).find((el) =>
+		el.textContent?.includes("推荐算法对话"),
+	);
+	assert.ok(item);
+	await act(async () => item.click());
+	assert.equal(selected, "a");
+});

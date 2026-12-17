@@ -21,6 +21,7 @@ import {
 import { Empty } from "#/components/ui/empty";
 import { Hotkey } from "#/components/ui/hotkey";
 import { Icon } from "#/components/ui/icon";
+import { Markdown } from "#/components/ui/markdown";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
@@ -119,11 +120,7 @@ function Reply({
 					</p>
 				)
 			)}
-			{text && (
-				<Text as="p" className="whitespace-pre-wrap break-words">
-					{text}
-				</Text>
-			)}
+			{text && <Markdown>{text}</Markdown>}
 			{searches?.map((search) => (
 				<Block
 					key={search.turnId}

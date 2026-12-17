@@ -37,6 +37,7 @@ import { IconPage } from "./components/icon";
 import { InputPage } from "./components/input";
 import { KanbanPage } from "./components/kanban";
 import { ListPage } from "./components/list";
+import { MarkdownPage } from "./components/markdown";
 import { ModalPage } from "./components/modal";
 import { NavItemPage } from "./components/nav-item";
 import { PopoverPage } from "./components/popover";
@@ -127,6 +128,7 @@ export const PAGES: Record<PreviewPageId, ComponentType> = {
 	"components/nav-item": NavItemPage,
 	"components/breadcrumb": BreadcrumbPage,
 	"components/divider": DividerPage,
+	"components/markdown": MarkdownPage,
 	"components/text-link": TextLinkPage,
 	"components/descriptions": DescriptionsPage,
 	"components/list": ListPage,

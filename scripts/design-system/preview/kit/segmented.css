@@ -71,7 +71,7 @@
 .ui-segmented-item-middle {
 	height: 32px;
 	padding-inline: 12px;
-	font-size: 13px;
+	font-size: var(--text-base);
 }
 
 .ui-segmented-item-small {

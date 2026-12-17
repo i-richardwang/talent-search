@@ -155,6 +155,7 @@ const CATALOG = [
 			component("nav-item", "导航项", "NavItem"),
 			component("breadcrumb", "面包屑", "Breadcrumb"),
 			component("divider", "分割线", "Divider"),
+			component("markdown", "富文本", "Markdown"),
 			component("text-link", "文字链接", "TextLink"),
 			component("descriptions", "属性列表", "Descriptions"),
 			component("list", "列表", "List"),

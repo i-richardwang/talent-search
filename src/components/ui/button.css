@@ -1,11 +1,11 @@
 :root {
-	--button-gap: 6px;
-	--button-height-small: 24px;
+	--button-gap: 8px;
+	--button-height-small: 28px;
 	--button-padding-small: 8px;
 	--button-font-size-small: 12px;
-	--button-height-middle: 32px;
-	--button-padding-middle: 14px;
-	--button-font-size-middle: 13px;
+	--button-height-middle: 36px;
+	--button-padding-middle: 16px;
+	--button-font-size-middle: 14px;
 	--button-height-large: 40px;
 	--button-padding-large: 16px;
 	--button-font-size-large: 14px;
@@ -58,7 +58,7 @@
 	--button-padding-inline: var(--button-padding-middle);
 	height: var(--button-height-middle);
 	padding-inline: var(--button-padding-inline);
-	border-radius: var(--radius-sm);
+	border-radius: var(--radius-md);
 	font-size: var(--button-font-size-middle);
 }
 

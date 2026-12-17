@@ -1,0 +1,100 @@
+.ui-markdown {
+	min-width: 0;
+	color: var(--color-fg);
+	font-size: var(--text-base);
+	line-height: var(--text-base--line-height);
+	overflow-wrap: anywhere;
+
+	& > * + *,
+	& blockquote > * + * {
+		margin-block-start: 12px;
+	}
+	& :is(h1, h2, h3, h4, strong, th) {
+		font-weight: 600;
+	}
+	& :is(h1, h2, h3, h4):not(:first-child) {
+		margin-block-start: 20px;
+	}
+	& h1 {
+		font-size: var(--text-2xl);
+		line-height: var(--text-2xl--line-height);
+	}
+	& h2 {
+		font-size: var(--text-xl);
+		line-height: var(--text-xl--line-height);
+	}
+	& h3 {
+		font-size: var(--text-lg);
+		line-height: var(--text-lg--line-height);
+	}
+	& p {
+		white-space: pre-wrap;
+	}
+	& :is(ul, ol) {
+		padding-inline-start: 20px;
+	}
+	& ul {
+		list-style: disc;
+	}
+	& ol {
+		list-style: decimal;
+	}
+	& li + li,
+	& li > :where(ul, ol) {
+		margin-block-start: 4px;
+	}
+	& li::marker {
+		color: var(--color-fg-secondary);
+	}
+	& a {
+		color: var(--color-primary);
+		text-decoration: underline;
+		text-underline-offset: 4px;
+		@apply focus-ring;
+	}
+	& blockquote {
+		border-inline-start: 2px solid var(--color-border);
+		padding-inline-start: 12px;
+		color: var(--color-fg-secondary);
+	}
+	& hr {
+		border-block-start: 1px solid var(--color-divider);
+	}
+	& :not(pre) > code {
+		padding-inline: 4px;
+		border-radius: var(--radius-xs);
+		background: var(--color-fill-secondary);
+	}
+	& code {
+		font-family: var(--font-mono);
+		font-size: var(--text-sm);
+	}
+	& pre,
+	& .ui-markdown-table {
+		overflow: auto;
+		border-radius: var(--radius-md);
+		border: 1px solid var(--color-border-secondary);
+	}
+	& pre {
+		padding: 12px;
+		background: var(--color-fill-tertiary);
+		white-space: pre;
+	}
+	& table {
+		width: 100%;
+		text-align: start;
+		border-collapse: collapse;
+	}
+	& th {
+		text-align: start;
+		background: var(--color-fill-tertiary);
+	}
+	& :is(th, td) {
+		padding: 8px 12px;
+		vertical-align: top;
+		min-width: 6em;
+	}
+	& tbody tr {
+		border-block-start: 1px solid var(--color-border-secondary);
+	}
+}
