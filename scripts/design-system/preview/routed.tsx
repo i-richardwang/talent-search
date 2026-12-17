@@ -69,7 +69,7 @@ const ROOT_DATA: RootData = {
 	recent: { next: null, rows: RECENT, total: RECENT.length },
 	understanding: true,
 };
-const TURN_DATA = { result: OUTCOME, thread: THREAD };
+const TURN_DATA = { result: OUTCOME, thread: THREAD, lists: [] };
 
 function memoryRouter(url: string, rootData: RootData) {
 	const root = createRootRoute({

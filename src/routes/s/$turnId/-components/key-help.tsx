@@ -2,6 +2,7 @@ import type { SearchMode } from "#/capabilities/search/turn-store";
 import { Hotkey } from "#/components/ui/hotkey";
 import { Modal, ModalBody } from "#/components/ui/modal";
 import { Text } from "#/components/ui/text";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 
 type Key = { keys: string; title: string; desc: string };
 
@@ -60,11 +61,16 @@ export function KeyHelp({
 	open: boolean;
 	onClose: () => void;
 }) {
+	const { copilot } = useViewerPermissions();
 	return (
 		<Modal onCancel={onClose} open={open} title="快捷键">
 			<ModalBody className="flex flex-col gap-8 pt-6">
 				{[
-					...(editable ? [EDIT_KEY[mode]] : []),
+					...(copilot
+						? [{ keys: "/", title: "补充需求", desc: "光标移到 AI 助手输入框" }]
+						: editable
+							? [EDIT_KEY[mode]]
+							: []),
 					...(mode === "conversation" ? [CHOOSE_KEY] : []),
 					SWITCH_KEY,
 					...(picking ? PICK_KEYS : []),

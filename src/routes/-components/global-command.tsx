@@ -108,6 +108,22 @@ export function GlobalCommandMenu({
 	const needle = trimmed.toLowerCase();
 	const groups: CommandGroup[] = [];
 
+	if (trimmed && copilot && workspace)
+		groups.push({
+			id: "assistant",
+			title: "AI 助手",
+			items: [
+				{
+					id: "action:assistant",
+					title: `交给 AI 助手：「${trimmed}」`,
+					icon: SparklesIcon,
+					onSelect: () => {
+						handleOpenChange(false);
+						workspace.requestCopilot({ kind: "ask", text: trimmed });
+					},
+				},
+			],
+		});
 	if (trimmed && understanding) {
 		groups.push({
 			id: "ask-search",
@@ -187,7 +203,7 @@ export function GlobalCommandMenu({
 			? [
 					{
 						id: "action:copilot",
-						title: "打开整理助手",
+						title: "打开 AI 助手",
 						keywords: "copilot assistant 整理 助手 登记 清单 跟进",
 						icon: SparklesIcon,
 						onSelect: () => {

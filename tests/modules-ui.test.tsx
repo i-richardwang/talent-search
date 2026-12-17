@@ -484,14 +484,15 @@ describe("外部人才库加整理助手（pool + copilot，无清单）", () =>
 		assert.doesNotMatch(text, /加入清单/);
 	});
 
-	test("导航有外部人才库、跟进与整理助手，没有寻访清单", () => {
+	test("导航保留外部人才库与跟进，助手移至页头", () => {
 		const text = seen(
 			POOL_COPILOT,
 			<WorkspaceContextProvider>
 				<NavContent />
 			</WorkspaceContextProvider>,
 		);
-		assert.match(text, /我的跟进 外部人才库 整理助手/);
+		assert.match(text, /我的跟进 外部人才库/);
+		assert.doesNotMatch(text, /整理助手|AI 助手/);
 		assert.doesNotMatch(text, /寻访清单/);
 	});
 
@@ -702,4 +703,181 @@ describe("任务页的系统装配", () => {
 		assert.ok(visibleText(markup).startsWith(card));
 		assert.deepEqual(internalWordsIn(card), []);
 	});
+});
+
+const { HomeScreen } = await import("#/routes/-components/home-screen");
+const { PageHeader } = await import("#/routes/-components/page-header");
+const { AppShell } = await import("#/routes/-components/app-shell");
+const { navPrefsOf } = await import("#/routes/-lib/nav-prefs");
+
+test("首页与页头随账号能力切换，快捷跳转始终可用", () => {
+	for (const modules of [SEARCH, POOL_COPILOT, WORKBENCH]) {
+		const home = (asked?: "keyword") =>
+			html(
+				modules,
+				<WorkspaceContextProvider>
+					<NavContent />
+					<HomeScreen
+						asked={asked}
+						understanding
+						error={null}
+						onQuery={() => true}
+					/>
+				</WorkspaceContextProvider>,
+			);
+		const initial = home();
+		assert.match(initial, /aria-label="快捷跳转与搜索"/);
+		assert.doesNotMatch(initial, /整理助手/);
+		assert.match(
+			initial,
+			modules.copilot ? /搜索方式：AI 助手/ : /搜索方式：AI 搜索/,
+		);
+		assert.equal(initial.includes('aria-label="AI 助手"'), modules.copilot);
+		assert.match(home("keyword"), /搜索方式：关键词搜索/);
+	}
+	assert.doesNotMatch(
+		html(
+			POOL_COPILOT,
+			<WorkspaceContextProvider>
+				<PageHeader title="人才搜索" />
+			</WorkspaceContextProvider>,
+			"/",
+			{ role: "user", poolAccess: "read" },
+		),
+		/AI 助手/,
+	);
+});
+
+test("助手开关与对话分离，详情路由暂时让出右栏", async () => {
+	const host = await mount(
+		WORKBENCH,
+		<WorkspaceContextProvider>
+			<PageHeader title="搜索" />
+		</WorkspaceContextProvider>,
+	);
+	const toggle = host.querySelector<HTMLButtonElement>(
+		'button[aria-label="AI 助手"]',
+	);
+	assert.ok(toggle);
+	await act(async () => toggle.click());
+	assert.equal(toggle.getAttribute("aria-pressed"), "true");
+	const shell = (url: string) =>
+		renderToStaticMarkup(
+			<Routed
+				url={url}
+				root={{ nav: navPrefsOf("a=1&aw=460"), user: userIn(WORKBENCH) }}
+			>
+				<AppShell>
+					<PageHeader title="搜索" />
+				</AppShell>
+			</Routed>,
+		);
+	assert.match(shell("/s/t1"), /aria-pressed="true"/);
+	assert.match(shell("/s/t1/p/p1"), /aria-pressed="false"/);
+	assert.match(shell("/candidates/p1"), /aria-pressed="false"/);
+});
+
+test("桌面助手与画布并排，补充需求可直接填写，切换选人不会清空输入", async () => {
+	const { useWorkspaceContext, usePublishSelection } = await import(
+		"#/components/workspace-context"
+	);
+	const { useState } = await import("react");
+	function Canvas() {
+		const workspace = useWorkspaceContext();
+		const [picked, setPicked] = useState(false);
+		usePublishSelection(picked ? [{ personId: "p1", name: "合成甲" }] : []);
+		return (
+			<>
+				<PageHeader title="搜索" />
+				<button
+					type="button"
+					onClick={() =>
+						workspace?.requestCopilot({ kind: "focus", text: "带过团队" })
+					}
+				>
+					补充
+				</button>
+				<button type="button" onClick={() => setPicked(true)}>
+					选人
+				</button>
+			</>
+		);
+	}
+	const media = globalThis.matchMedia;
+	globalThis.matchMedia = (query) =>
+		media(query.includes("64rem") ? "(min-width: 1px)" : query);
+	try {
+		const host = await mount(
+			WORKBENCH,
+			<AppShell>
+				<Canvas />
+			</AppShell>,
+		);
+		const click = async (label: string) => {
+			const control = Array.from(host.querySelectorAll("button")).find(
+				(b) => b.textContent === label,
+			);
+			assert.ok(control);
+			await act(async () => control.click());
+		};
+		await click("补充");
+		const panel = host.querySelector('aside[aria-label="AI 助手"]');
+		assert.ok(panel);
+		assert.equal(panel.getAttribute("data-placement"), "right");
+		assert.equal(document.querySelector('[role="dialog"]'), null);
+		assert.ok(panel.querySelector('[aria-label="历史对话"]'));
+		await click("选人");
+		assert.match(panel.textContent ?? "", /已选 1 人/);
+		assert.equal(panel.querySelector("textarea")?.value, "带过团队");
+	} finally {
+		globalThis.matchMedia = media;
+	}
+});
+
+test("窄屏只挂载助手抽屉，关闭后回到画布", async () => {
+	const media = globalThis.matchMedia;
+	globalThis.matchMedia = (query) =>
+		media(query.includes("64rem") ? "(min-width: 99999px)" : query);
+	try {
+		const host = await mount(
+			POOL_COPILOT,
+			<AppShell>
+				<PageHeader title="搜索" />
+			</AppShell>,
+		);
+		const toggle = host.querySelector<HTMLButtonElement>(
+			'button[aria-label="AI 助手"]',
+		);
+		assert.ok(toggle);
+		await act(async () => toggle.click());
+		assert.equal(host.querySelector('aside[aria-label="AI 助手"]'), null);
+		const dialog = document.querySelector('[role="dialog"]');
+		assert.ok(dialog?.querySelector('textarea[aria-label="发送给 AI 助手"]'));
+		const close = dialog?.querySelector<HTMLButtonElement>(
+			'button[aria-label="收起 AI 助手"]',
+		);
+		assert.ok(close);
+		await act(async () => close.click());
+		assert.equal(toggle.getAttribute("aria-pressed"), "false");
+	} finally {
+		globalThis.matchMedia = media;
+	}
+});
+
+test("搜索页仅在未开通助手时保留独立搜索对话", async () => {
+	const { getRouter } = await import("#/router");
+	const Search = getRouter().routesById["/s/$turnId"].options.component;
+	assert.ok(Search);
+	for (const modules of [SEARCH, POOL_COPILOT, WORKBENCH]) {
+		const markup = html(
+			modules,
+			<WorkspaceContextProvider>
+				<Search />
+			</WorkspaceContextProvider>,
+			"/s/turn-a3",
+		);
+		assert.match(markup, /aria-label="搜索结果"/);
+		assert.equal(markup.includes('aria-label="对话"'), !modules.copilot);
+		assert.equal(markup.includes('aria-label="AI 助手"'), modules.copilot);
+	}
 });

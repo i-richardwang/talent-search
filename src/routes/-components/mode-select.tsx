@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
 	type LucideIcon,
 	MessageSquareTextIcon,
+	SparklesIcon,
 	TextSearchIcon,
 } from "lucide-react";
 import type { SearchMode } from "#/capabilities/search/turn-store";
@@ -28,9 +29,26 @@ const MODES: Record<SearchMode, ChoiceMenuOption<SearchMode>> = {
 	},
 };
 
-export function ModeSelect({ mode }: { mode: SearchMode }) {
+export function ModeSelect({
+	mode,
+	assistant = false,
+}: {
+	mode: SearchMode;
+	assistant?: boolean;
+}) {
+	const modes = assistant
+		? {
+				...MODES,
+				conversation: {
+					...MODES.conversation,
+					icon: SparklesIcon,
+					label: "AI 助手",
+					desc: "找人、查资料或整理操作",
+				},
+			}
+		: MODES;
 	const navigate = useNavigate();
-	const current = MODES[mode];
+	const current = modes[mode];
 	return (
 		<ChoiceMenu
 			onValueChange={(next) =>
@@ -39,7 +57,7 @@ export function ModeSelect({ mode }: { mode: SearchMode }) {
 					to: "/",
 				})
 			}
-			options={Object.values(MODES)}
+			options={Object.values(modes)}
 			value={mode}
 		>
 			<ChatInputAction

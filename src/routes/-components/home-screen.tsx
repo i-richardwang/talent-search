@@ -18,6 +18,7 @@ import {
 } from "#/components/ui/group-block";
 import { Icon } from "#/components/ui/icon";
 import { TextLink } from "#/components/ui/text-link";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import type { QueryInput } from "#/kernel/search/spec";
 import { candidateSearch } from "../-lib/candidate-search";
 import {
@@ -49,20 +50,27 @@ export function HomeScreen({
 	onQuery: (input: QueryInput) => boolean | Promise<boolean>;
 }) {
 	const { page: recent } = useRecents();
-	const nav = useNavControl();
+	const { copilot } = useViewerPermissions();
 	const hasTodos = Boolean(todos && (todos.follow || todos.imports));
-	const hideRecent = recent && nav?.expanded && (hasTodos || lists.length > 0);
+	const dashboard = hasTodos || lists.length > 0;
 	const mode: SearchMode =
-		understanding && asked !== "keyword" ? "conversation" : "keyword";
+		(copilot || understanding) && asked !== "keyword"
+			? "conversation"
+			: "keyword";
 	return (
 		<ZeroState
 			error={error}
 			key={mode}
 			layout={(parts) => (
 				<AppHome
+					dashboard={dashboard}
 					header={<PageHeader title={null} />}
 					input={parts.input}
-					title="想找什么样的人？"
+					title={
+						copilot && mode === "conversation"
+							? "今天想从哪里开始？"
+							: "想找什么样的人？"
+					}
 				>
 					{todos && hasTodos && (
 						<section
@@ -103,7 +111,7 @@ export function HomeScreen({
 							}
 							title="进行中的寻访清单"
 						>
-							<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+							<div className="grid grid-cols-1 gap-3 @lg:grid-cols-2">
 								{lists.map((list) => (
 									<SourcingListCard key={list.id} list={list} />
 								))}
@@ -112,14 +120,19 @@ export function HomeScreen({
 					)}
 
 					{recent === null || recent.total > 0 ? (
-						<RecentBlock className={hideRecent ? "lg:hidden" : undefined} />
+						<RecentBlock />
 					) : (
 						parts.starters
 					)}
 				</AppHome>
 			)}
 			mode={mode}
-			modeSelect={understanding && <ModeSelect mode={mode} />}
+			assistant={copilot}
+			modeSelect={
+				(copilot || understanding) && (
+					<ModeSelect mode={mode} assistant={copilot} />
+				)
+			}
 			onQuery={onQuery}
 		/>
 	);
@@ -153,13 +166,12 @@ function TodoLink({
 	);
 }
 
-function RecentBlock({ className }: { className?: string }) {
+function RecentBlock() {
 	const control = useNavControl();
 	const { page: recent, reload } = useRecents();
 	const shown = recent?.rows.slice(0, HOME_RECENT_COUNT) ?? [];
 	return (
 		<GroupBlock
-			className={className}
 			action={
 				recent &&
 				recent.total > shown.length && (

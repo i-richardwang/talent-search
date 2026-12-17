@@ -17,6 +17,7 @@ import { useViewerPermissions } from "#/components/viewer-permissions";
 import {
 	usePublishSelection,
 	usePublishWorkspaceContext,
+	useWorkspaceContext,
 } from "#/components/workspace-context";
 import type { Condition } from "#/kernel/search/condition";
 import type { QueryCondition } from "#/kernel/search/query";
@@ -31,7 +32,7 @@ import { KeyHelp } from "./-components/key-help";
 import { QueryHeader } from "./-components/query-header";
 import { ResultList } from "./-components/result-list";
 import { SidePanel } from "./-components/side-panel";
-import { answerAt, Thread } from "./-components/thread";
+import { answerAt, Note, Process, Thread } from "./-components/thread";
 import { WorkspaceLayout } from "./-components/workspace-layout";
 import { WorkspaceNotices } from "./-components/workspace-notices";
 import { useAttempt } from "./-lib/attempt";
@@ -109,19 +110,26 @@ function Workbench() {
 	const completable = !pending && !earlier;
 
 	const { mode } = turn;
-	const editable = mode === "keyword" || understanding;
+	const { abilities, copilot } = useViewerPermissions();
+	const workspace = useWorkspaceContext();
+	const editable = copilot || mode === "keyword" || understanding;
 	const wide = useIsWide();
 	const open = Boolean(personId);
 	const closeDetail = useCloseDetail(turnId, view);
 	const {
 		composer,
-		editQuery,
+		editQuery: editSearch,
 		example,
 		keywordBar,
 		setThreadOpen,
 		threadOpen,
 	} = useEditQuery({ closeDetail, mode, open, turnId, wide });
 
+	const editQuery =
+		copilot && workspace
+			? (example?: string) =>
+					workspace.requestCopilot({ kind: "focus", text: example })
+			: editSearch;
 	const spec = settledSpec ?? EMPTY_SPEC;
 	const outcome = result ?? NO_OUTCOME;
 	const { results, total } = outcome;
@@ -171,7 +179,9 @@ function Workbench() {
 	const answer = (text: string) =>
 		commit({ kind: "sentence", text }, { from: latest.id });
 	const choices =
-		latest.spec && (wide || threadOpen) ? latest.notes?.choices : null;
+		latest.spec && (copilot || wide || threadOpen)
+			? latest.notes?.choices
+			: null;
 	const choose =
 		choices &&
 		((n: number) => {
@@ -179,7 +189,6 @@ function Workbench() {
 			if (picked) answer(picked);
 		});
 
-	const { abilities } = useViewerPermissions();
 	const picking = usePicking();
 	const picks = usePicks(turnId, outcome);
 	const title =
@@ -194,7 +203,7 @@ function Workbench() {
 	const canMore = canLoadMore(view, total);
 
 	const conversation =
-		mode === "conversation" ? (
+		!copilot && mode === "conversation" ? (
 			<Thread
 				autoFocus={threadOpen}
 				composer={composer}
@@ -262,7 +271,9 @@ function Workbench() {
 						mode={mode}
 						onChange={updateView}
 						onContinue={continueSearch}
-						onEditQuery={editable ? editQuery : undefined}
+						onEditQuery={
+							mode === "keyword" ? editSearch : editable ? editQuery : undefined
+						}
 						onMore={() => updateView(morePage(view))}
 						onReviseQuery={reviseTo}
 						onSay={say}
@@ -275,6 +286,26 @@ function Workbench() {
 				}
 				notices={
 					<WorkspaceNotices
+						assistant={
+							copilot &&
+							mode === "conversation" && (
+								<>
+									{working &&
+										(progress?.trace.length ? (
+											<Process
+												steps={progress.trace}
+												since={progress.startedAt}
+												live
+											/>
+										) : (
+											<span role="status">正在搜索…</span>
+										))}
+									{choices && latest.notes && (
+										<Note notes={latest.notes} next={null} onAnswer={answer} />
+									)}
+								</>
+							)
+						}
 						conditions={
 							mode === "conversation"
 								? {
@@ -305,10 +336,12 @@ function Workbench() {
 					/>
 				}
 				panel={
-					<SidePanel
-						conversation={conversation}
-						detail={open ? <Outlet /> : null}
-					/>
+					(open || conversation) && (
+						<SidePanel
+							conversation={conversation}
+							detail={open ? <Outlet /> : null}
+						/>
+					)
 				}
 				detailModal={
 					<DetailModal onClose={() => void closeDetail()} open={open}>
