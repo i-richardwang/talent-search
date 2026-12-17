@@ -237,6 +237,30 @@ test("每项能力都声明模块、数据等级与入口；删除与管理类�
 	}
 });
 
+test("入口层不碰数据库与快照，读写都经能力层", () => {
+	const direct = EDGES.filter(
+		(edge) =>
+			layerOf(edge.from) === "surfaces" &&
+			edge.to.startsWith("src/platform/db/"),
+	).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(direct, []);
+});
+
+test("接口路由只转交给入口层，认证路由转交给认证平台", () => {
+	const routed = EDGES.filter((edge) =>
+		edge.from.startsWith("src/routes/api/"),
+	);
+	assert.ok(routed.length > 0);
+	const direct = routed
+		.filter(
+			(edge) =>
+				!edge.to.startsWith("src/surfaces/") &&
+				edge.to !== "src/platform/auth/auth.ts",
+		)
+		.map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(direct, []);
+});
+
 test("入口层按通道分开：RPC、MCP、HTTP 与后台任务", () => {
 	const surfaces = SOURCES.filter((f) => layerOf(f) === "surfaces")
 		.map((f) => relative("src/surfaces", f))

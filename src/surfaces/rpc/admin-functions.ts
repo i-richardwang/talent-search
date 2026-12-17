@@ -1,5 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import {
+	createUser,
+	listAccounts,
+	organizations,
+	resetUserPassword,
+	setUserDisabled,
+	setUserRole,
+	setUserScope,
+} from "#/capabilities/admin/accounts";
 import { reviewJudge } from "#/capabilities/corpus/review-judge";
 import {
 	taskLog as runLog,
@@ -9,6 +18,7 @@ import {
 } from "#/capabilities/corpus/tasks";
 import { listTerms } from "#/capabilities/corpus/terms";
 import { AUDIT_VIEWS, type AuditView } from "#/kernel/audit";
+import { poolAccessOf } from "#/kernel/auth";
 import { tableQuery } from "#/kernel/paging";
 import { rejudgeOf, TASK_KINDS } from "#/kernel/task";
 import { auditPeople, listAudit } from "#/platform/audit/audit";
@@ -93,4 +103,95 @@ export const requestTask = createServerFn({ method: "POST" })
 		async ({ data, context }): Promise<{ queued: boolean }> => ({
 			queued: await requestManualJob(context.viewer.id, { kind: data }),
 		}),
+	);
+
+export const accountTable = createServerFn({ method: "GET" })
+	.middleware([requireAbility("account:manage")])
+	.validator(tableQuery)
+	.handler(({ data }) => listAccounts(data.q, data.page));
+
+const username = (d: { username: unknown }) => String(d.username ?? "");
+
+const ORGS_MAX = 50;
+
+function orgsIn(raw: unknown): string[] {
+	if (
+		!Array.isArray(raw) ||
+		!raw.every((org): org is string => typeof org === "string")
+	)
+		throw new Error("数据范围应是几条部门路径");
+	if (raw.length > ORGS_MAX) throw new Error(`数据范围最多 ${ORGS_MAX} 个组织`);
+	return raw;
+}
+
+export const createAccount = createServerFn({ method: "POST" })
+	.middleware([requireAbility("account:manage")])
+	.validator(
+		(d: {
+			username: unknown;
+			name: unknown;
+			admin: unknown;
+			poolAccess: unknown;
+			orgs: unknown;
+		}) => ({
+			username: username(d),
+			name: String(d.name ?? ""),
+			admin: d.admin === true,
+			poolAccess: poolAccessOf(d.poolAccess),
+			orgs: orgsIn(d.orgs),
+		}),
+	)
+	.handler(({ data, context }) =>
+		createUser(
+			context.viewer.id,
+			data.username,
+			data.name,
+			data.admin,
+			data.orgs,
+			data.poolAccess,
+		),
+	);
+
+export const setAccountScope = createServerFn({ method: "POST" })
+	.middleware([requireAbility("account:manage")])
+	.validator(
+		(d: { username: unknown; orgs: unknown; poolAccess: unknown }) => ({
+			username: username(d),
+			poolAccess: poolAccessOf(d.poolAccess),
+			orgs: orgsIn(d.orgs),
+		}),
+	)
+	.handler(({ data, context }) =>
+		setUserScope(context.viewer.id, data.username, data.orgs, data.poolAccess),
+	);
+
+export const organizationTree = createServerFn({ method: "GET" })
+	.middleware([requireAbility("account:manage")])
+	.handler(() => organizations());
+
+export const resetPassword = createServerFn({ method: "POST" })
+	.middleware([requireAbility("account:manage")])
+	.validator((d: { username: unknown }) => ({ username: username(d) }))
+	.handler(({ data, context }) =>
+		resetUserPassword(context.viewer.id, data.username),
+	);
+
+export const setAccountRole = createServerFn({ method: "POST" })
+	.middleware([requireAbility("account:manage")])
+	.validator((d: { username: unknown; admin: unknown }) => ({
+		username: username(d),
+		admin: d.admin === true,
+	}))
+	.handler(({ data, context }) =>
+		setUserRole(context.viewer.id, data.username, data.admin),
+	);
+
+export const setAccountDisabled = createServerFn({ method: "POST" })
+	.middleware([requireAbility("account:manage")])
+	.validator((d: { username: unknown; disabled: unknown }) => ({
+		username: username(d),
+		disabled: d.disabled === true,
+	}))
+	.handler(({ data, context }) =>
+		setUserDisabled(context.viewer.id, data.username, data.disabled),
 	);

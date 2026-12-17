@@ -25,7 +25,7 @@ import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { roleLine } from "#/kernel/person-status";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
-import { quickLookup } from "#/surfaces/rpc/search-functions";
+import { quickLookup } from "#/surfaces/rpc/people-functions";
 import { COMMIT_FAILED, useCommit } from "../-lib/commit";
 import { SEARCH_MODE_ICON } from "./mode-select";
 

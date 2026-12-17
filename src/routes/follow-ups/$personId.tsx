@@ -11,7 +11,7 @@ import {
 } from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
 import { localDate } from "#/kernel/format";
-import { fetchPerson } from "#/surfaces/rpc/search-functions";
+import { fetchPerson } from "#/surfaces/rpc/people-functions";
 import { useLocalDay } from "../-lib/local-day";
 
 export const Route = createFileRoute("/follow-ups/$personId")({

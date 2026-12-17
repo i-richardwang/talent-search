@@ -8,6 +8,7 @@ import {
 	submitDeriveBatch,
 } from "#/capabilities/corpus/work-queue";
 import { readBody } from "#/platform/http/request-body";
+import { scheduleAfterResults } from "#/platform/jobs/queue";
 
 const headers = { "Cache-Control": "no-store" };
 const response = (value: unknown, status = 200) =>
@@ -34,7 +35,7 @@ export async function readDeriveInputs(request: Request) {
 
 export async function receiveDeriveResults(
 	request: Request,
-	onAccepted: () => Promise<unknown>,
+	onAccepted: () => Promise<unknown> = () => scheduleAfterResults("derive"),
 ) {
 	const denied = rejectDerive(request);
 	if (denied) return denied;
