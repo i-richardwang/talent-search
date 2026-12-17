@@ -32,7 +32,7 @@ flowchart TB
 
     subgraph L3["3 · capabilities（确定性领域能力与能力内核）"]
         KernelCap["Capability Kernel<br/>registry · catalog · executor"]
-        Domains["领域域：search · corpus · ingestion · people · sourcing · pool · admin"]
+        Domains["领域域：search · corpus · ingestion · people · sourcing · pool · workspace · admin"]
         QueueProto["语料待办队列 · corpus/work-queue.ts"]
     end
 
@@ -83,7 +83,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | **1. 核心层** | `src/kernel/` | 前后端共用的纯契约与纯函数：模块清单、三层能力格、信任区、工作台操作结构、简历结构、搜索规格/条件/轨迹、日期与维度。数据库 JSON 列的类型标注同样源自此层 | 禁止引用 `server-only`、数据库驱动、Node 内置模块或 AI SDK |
 | **2. 平台层** | `src/platform/` | `db/`（唯一 Schema、RLS 快照、权限谓词、SQL AST 沙箱、语料写者锁）、`ai/`（信任区路由与统一运行时）、`auth/`、`audit/`、`jobs/queue.ts`（纯队列原语）、`storage/`、`http/`、`runtime/deployment.ts` | 禁止反向引用能力层（含类型）；`schema.ts` 不得引入 `server-only`（供 `drizzle-kit` CJS 加载） |
-| **3. 能力层** | `src/capabilities/` | 按领域划分的确定性读写服务（`search`、`corpus`、`ingestion`、`people`、`sourcing`、`pool`、`admin`、`quick-lookup`），以及统一声明与执行的 Capability Kernel（`registry`、`catalog`、`executor`） | 禁止发起生成式模型调用（需要时由智能体层以回调注入，如 `CorpusSolver`、`ResumeParser`）；`corpus/` 与 `search/` 互不引用 |
+| **3. 能力层** | `src/capabilities/` | 按领域划分的确定性读写服务（`search`、`corpus`、`ingestion`、`people`、`sourcing`、`pool`、`workspace`、`admin`、`quick-lookup`），以及统一声明与执行的 Capability Kernel（`registry`、`catalog`、`executor`） | 禁止发起生成式模型调用（需要时由智能体层以回调注入，如 `CorpusSolver`、`ResumeParser`）；`corpus/` 与 `search/` 互不引用 |
 | **4. 智能体层** | `src/agents/` | 全系统唯一允许调用 [`platform/ai/runtime.ts`](../src/platform/ai/runtime.ts) 的层：搜索编译器、语料处理器、简历视觉解析器、整理助手与联系纪要草稿 | 禁止被下层反向引用 |
 | **5. 入口层** | `src/surfaces/` | 按协议拆分的薄壳：`rpc/*-functions.ts`（按领域拆分）、`http/*.ts`、`mcp/*.ts`、`jobs.ts` | 禁止直接引用 `platform/db/`；不承载业务规则。`src/routes/api/` 只允许转发到 `surfaces/`（认证路由转发至 `platform/auth/auth.ts`） |
 
@@ -151,7 +151,7 @@ flowchart TB
 | **`offline-pii`** | 含姓名与联系方式的 PDF 整页文字与页面 PNG 图像 | `resume` | 严格只读 `RESUME_*`，绝不回退任何其他档 |
 
 - **双层校验**：调用 `runAgent` / `runStructured` 时编译期校验 `zone: ZoneOf<P>`，运行期再由 `assertZone` 复核；`queriesFor` 与 `executeQuery` 按 `zoneAllows(callerZone, query.privacy)` 拦截越区数据，违规抛 `TrustZoneViolation`。
-- **跨区脱敏桥**：工作台助手与个人 MCP 经 [`askSearch`](../src/agents/search/ask.ts) 调起 `blind` 区搜索编译器时，只传递单句需求文本，不传对话上下文与页面信息，并对页面可见人名执行 `withheld` 主动拒收；搜索创建真实不可变 `search_turn`，通过 SSE 或 MCP `notifications/progress` 实时回传进度，支持 `AbortSignal` 穿透中止。
+- **跨区脱敏桥与画布联动**：工作台助手与个人 MCP 经 [`askSearch`](../src/agents/search/ask.ts) 调起 `blind` 区搜索编译器时，只传递单句需求文本，不传对话上下文与页面信息，并对页面可见人名执行 `withheld` 主动拒收；搜索创建真实不可变 `search_turn`，通过 SSE（含实时 `search` 事件）或 MCP `notifications/progress` 回传进度并支持 `AbortSignal` 穿透中止。站内助手会话持久化在仅本人可见的 `copilot_session` / `copilot_message`（受 `copilot` 模块 RLS 隔离），桌面端作为非模态可调宽右栏（[`GlobalRightPanel`](../src/routes/-components/global-right-panel.tsx)）与主画布并排联动，启用助手时搜索页不再保留第二套对话栏，由 `ask_search` 实时驱动主画布切至 `/s/$turnId`。
 
 ### 2. 三层能力格
 
@@ -207,7 +207,7 @@ flowchart LR
 
 - **领域切分**：在职员工入职前的外部工作经历属于 `core`（`experience.kind = 'external'`）；`pool` 隔离的是非在职外部候选人档案（`profile_source.visibility is not null`）、PDF 原件、联系流水、跟进人与历史面评。
 - **启动期不变量与同结构切换**：装配在启动期解析校验、运行中不变；所有形态共用同一套表结构，关闭模块后存量数据保留在库内但对读写路径完全不可见。历史搜索链若包含已停用模块条件，返回结构化 `disabledConditions` 并支持一键移除重搜。
-- **全链路收敛**：受控路由通过 `staticData: { module }` + `moduleGuard` 返回 404；前端按 `useDeployment()` 与账号能力裁剪界面，并配合 `useOpenedOnce` 懒加载 `CopilotDrawer` 与 `TokenDialog`；[`src/surfaces/jobs.ts`](../src/surfaces/jobs.ts) 在关闭 `pool` 时主动取消 `resume-import` 排班；[`src/agents/search/understand.ts`](../src/agents/search/understand.ts) 通过 `cacheByModules` 按启用模块缓存确定性系统提示词，保持模型前缀缓存命中。
+- **全链路收敛**：受控路由通过 `staticData: { module }` + `moduleGuard` 返回 404；前端按 `useDeployment()` 与账号能力裁剪界面，并配合 `useOpenedOnce` 懒加载 `GlobalRightPanel` 与 `TokenDialog`（未启用 `copilot` 时搜索页无缝回退为独立搜索对话）；[`src/surfaces/jobs.ts`](../src/surfaces/jobs.ts) 在关闭 `pool` 时主动取消 `resume-import` 排班；[`src/agents/search/understand.ts`](../src/agents/search/understand.ts) 通过 `cacheByModules` 按启用模块缓存确定性系统提示词，保持模型前缀缓存命中。
 - **进程内多形态并发测试**：[`src/platform/runtime/deployment.ts`](../src/platform/runtime/deployment.ts) 通过 `AsyncLocalStorage` 提供 `withDeployment`，支持单进程并发测试不同部署形态。
 
 ---

@@ -113,9 +113,9 @@ bun run derive --refresh-align --limit 100   # 刷新旧提示词哈希的对齐
 
 ## MCP、站内助手与外部接口
 
-### 站内整理助手（`copilot`）
+### 站内 AI 助手（`copilot`）
 
-在页面按 `⌘J` / `Ctrl+J` 或导航入口呼出抽屉，经 `POST /api/copilot`（同源会话、SSE 流式、上限 512 KiB）实时返回执行步骤与回复并支持随时中止。助手只读查证与发起搜索、经 `propose_operations` 输出待确认清单，最终由用户在界面确认后落库。
+在任意页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（窄屏自动切换抽屉），也可在首页主框或 `⌘K` 快捷菜单直接交代需求。助手经 `POST /api/copilot`（同源会话、SSE 流式、上限 512 KiB）实时返回执行步骤与回复并支持随时中止；对话历史与提议确认回执持久化在本人私有的 `copilot_session` / `copilot_message`（支持跨标签页同步）。搜人请求经脱敏桥调用 `ask_search` 并实时驱动主画布切至 `/s/$turnId`，写操作经 `propose_operations` 输出待确认清单，最终由用户在界面确认后落库。
 
 ### 个人工作台 MCP（`mcp`）
 
