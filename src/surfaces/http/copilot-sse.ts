@@ -2,6 +2,17 @@ import "@tanstack/react-start/server-only";
 import { runCopilotTurn } from "#/agents/workspace/copilot";
 import { failureMessage } from "#/capabilities/errors";
 import {
+	appendCopilotMessage,
+	createCopilotSession,
+	loadCopilotSession,
+} from "#/capabilities/workspace/sessions";
+import type {
+	CopilotActivity,
+	CopilotSearch,
+	CopilotSessionSummary,
+	CopilotTurnResult,
+} from "#/kernel/workspace-ops";
+import {
 	type CopilotStreamEvent,
 	type CopilotTurnInput,
 	copilotTurnInput,
@@ -36,13 +47,30 @@ export async function handleCopilotStream(request: Request): Promise<Response> {
 	if (body === null) return new Response("内容太长", { status: 413 });
 	const input = copilotTurnInput.safeParse(parseJson(body));
 	if (!input.success) return new Response("请求内容不正确", { status: 400 });
-	return eventStream(actor, input.data, request.signal);
+	const { sessionId, messages, searchRootId } = input.data;
+	const text = messages.at(-1)?.text;
+	if (!text) return new Response("请输入消息", { status: 400 });
+	try {
+		const session = sessionId
+			? await loadCopilotSession(actor, sessionId)
+			: await createCopilotSession(actor, { title: text, searchRootId });
+		if (!session) return new Response("找不到这段对话", { status: 404 });
+		await appendCopilotMessage(actor, session.id, {
+			role: "user",
+			text,
+			searchRootId,
+		});
+		return eventStream(actor, input.data, request.signal, session);
+	} catch (error) {
+		return new Response(failureMessage(error), { status: 400 });
+	}
 }
 
 function eventStream(
 	actor: Actor,
 	input: CopilotTurnInput,
 	disconnected: AbortSignal,
+	session: CopilotSessionSummary,
 ): Response {
 	const encoder = new TextEncoder();
 	const cancelled = new AbortController();
@@ -56,12 +84,49 @@ function eventStream(
 						encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
 					);
 			};
+			if (!input.sessionId) send({ type: "session", session });
+			const steps = new Map<string, CopilotActivity>();
+			const searches: CopilotSearch[] = [];
+			let text = "";
+			let result: CopilotTurnResult | undefined;
+			let failure: string | undefined;
 			try {
-				const result = await runCopilotTurn(actor, input, {
+				result = await runCopilotTurn(actor, input, {
 					signal,
-					onEvent: send,
+					activities: steps,
+					onEvent(event) {
+						switch (event.type) {
+							case "search":
+								searches.push(event.search);
+								break;
+							case "text":
+								text += event.text;
+								break;
+							case "text-reset":
+								text = "";
+								break;
+						}
+						send(event);
+					},
 				});
-				send({ type: "result", result });
+			} catch (error) {
+				failure = signal.aborted ? "已停止" : failureMessage(error);
+			}
+			const activities = [...steps.values()].map(
+				(a): CopilotActivity =>
+					a.state === "running" ? { ...a, state: "failed" } : a,
+			);
+			try {
+				const messageId = await appendCopilotMessage(actor, session.id, {
+					role: "assistant",
+					text:
+						result?.reply ?? [text.trim(), failure].filter(Boolean).join("\n"),
+					activities,
+					proposal: result?.proposal ?? null,
+					searches: result?.searches ?? searches,
+				});
+				if (result) send({ type: "result", result, messageId, activities });
+				else if (failure) send({ type: "error", message: failure });
 			} catch (error) {
 				send({ type: "error", message: failureMessage(error) });
 			}

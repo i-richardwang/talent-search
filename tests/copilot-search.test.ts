@@ -22,6 +22,7 @@ process.env.BETTER_AUTH_URL = "http://localhost:3100";
 const ORIGIN = "http://localhost:3100";
 const PASSWORD = "Synthetic-login-42!";
 
+const sessions = await import("#/capabilities/workspace/sessions");
 const { pool } = await import("#/platform/db");
 const { actorOf } = await import("#/platform/auth/access");
 const { poolAccessOf } = await import("#/kernel/auth");
@@ -357,7 +358,7 @@ test("整理助手流式入口：模块关闭不存在，未登录、无权与�
 	const events = await eventsOf(response).finally(stopStep);
 	assert.deepEqual(
 		events.map((e) => e.type),
-		["activity", "activity", "text", "text", "result"],
+		["session", "activity", "activity", "text", "text", "result"],
 	);
 	const [started, finished] = events.flatMap((e) =>
 		e.type === "activity" ? [e.activity] : [],
@@ -368,11 +369,59 @@ test("整理助手流式入口：模块关闭不存在，未登录、无权与�
 	assert.equal(finished?.state, "done");
 	const said = events.flatMap((e) => (e.type === "text" ? [e.text] : []));
 	assert.equal(said.join(""), "你目前有这些清单。");
-	assert.deepEqual(events.at(-1), {
+	const first = events[0],
+		last = events.at(-1);
+	assert.ok(
+		first?.type === "session" && last?.type === "result" && last.messageId,
+	);
+	const actor = await actorFor(
+		(await pool.query("select id from auth_user where username='cs.operator'"))
+			.rows[0].id,
+	);
+	const sessionId = first.session.id;
+	const detail = await sessions.loadCopilotSession(actor, sessionId);
+	assert.equal(detail?.title, "我有哪些清单");
+	assert.deepEqual(
+		detail?.messages.map((m) => m.role),
+		["user", "assistant"],
+	);
+	assert.equal(detail?.messages[1]?.id, last.messageId);
+	assert.deepEqual(detail?.messages[1]?.activities, [finished]);
+	assert.equal(
+		(await streamRequest(operator, { ...body, sessionId: "missing" })).status,
+		404,
+	);
+	assert.deepEqual(last, {
+		messageId: last.messageId,
+		activities: [finished],
 		type: "result",
 		result: { reply: "你目前有这些清单。", proposal: null, searches: [] },
 	});
 
+	const capture = exploreAndCapture();
+	const searchStep = answerCopilotStep((t) =>
+		t.replies.length ? "已找到" : [["ask_search", { query: "推荐系统" }]],
+	);
+	const searchEvents = await eventsOf(
+		await streamRequest(operator, { ...body, sessionId }),
+	).finally(() => {
+		capture.stop();
+		searchStep();
+	});
+	const event = searchEvents.find((e) => e.type === "search");
+	assert.ok(event);
+	assert.ok(
+		searchEvents.indexOf(event) <
+			searchEvents.findIndex((e) => e.type === "text"),
+	);
+	const continued = await sessions.loadCopilotSession(actor, sessionId);
+	assert.equal(continued?.searchRootId, event.search.turnId);
+	assert.deepEqual(continued?.messages.at(-1)?.searches, [event.search]);
+	assert.equal(continued?.messages.length, 4);
+	const failed = await eventsOf(
+		await streamRequest(operator, { ...body, sessionId }),
+	);
+	assert.equal(failed.at(-1)?.type, "error");
 	let reached = () => {};
 	const asked = new Promise<void>((resolve) => {
 		reached = resolve;
@@ -395,9 +444,111 @@ test("整理助手流式入口：模块关闭不存在，未登录、无权与�
 		const reading = eventsOf(pending);
 		await asked;
 		stopping.abort();
-		assert.deepEqual(await reading, [], "停止后不再推送任何结果");
+		const frames = await reading;
+		assert.deepEqual(
+			frames.map((e) => e.type),
+			["session"],
+		);
+		const started = frames[0];
+		assert.ok(started?.type === "session");
+		assert.equal(
+			(
+				await sessions.loadCopilotSession(actor, started.session.id)
+			)?.messages.at(-1)?.text,
+			"已停止",
+		);
 	} finally {
 		release();
 		holdStep();
 	}
+});
+
+test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存量读写", async () => {
+	const owner = await actorFor(await account("session_owner", [ORG]));
+	const other = await actorFor(await account("session_other", [ORG]));
+	const { id } = await sessions.createCopilotSession(owner, { title: "" });
+	const user = await sessions.appendCopilotMessage(owner, id, {
+		role: "user",
+		text: `${"甲".repeat(199)}🌿`,
+	});
+	const operations = [
+		{ kind: "create_list" as const, name: "合成清单", brief: "" },
+	];
+	const message = await sessions.appendCopilotMessage(owner, id, {
+		role: "assistant",
+		text: "请确认",
+		proposal: { operations, previews: [], ambiguous: [] },
+	});
+	const data = {
+		committedOps: operations,
+		committed: { applied: 1, skipped: 0, failed: 0 },
+		receipts: [
+			{
+				index: 0,
+				kind: "create_list" as const,
+				status: "applied" as const,
+				message: "已创建",
+			},
+		],
+	};
+	assert.deepEqual(await sessions.listCopilotSessions(other), []);
+	assert.equal(await sessions.loadCopilotSession(other, id), null);
+	assert.equal(await sessions.deleteCopilotSession(other, id), false);
+	await assert.rejects(
+		sessions.appendCopilotMessage(other, id, {
+			role: "user",
+			text: "不能写入",
+		}),
+	);
+	await assert.rejects(
+		sessions.recordCopilotProposalCommit(other, id, message, data),
+	);
+	await assert.rejects(
+		sessions.recordCopilotProposalCommit(owner, id, user, data),
+	);
+	await assert.rejects(
+		sessions.claimCopilotProposal(other, id, message, operations),
+	);
+	const claims = await Promise.allSettled(
+		[1, 2].map(() =>
+			sessions.claimCopilotProposal(owner, id, message, operations),
+		),
+	);
+	assert.equal(claims.filter((c) => c.status === "fulfilled").length, 1);
+	await sessions.recordCopilotProposalCommit(owner, id, message, data);
+	const saved = await sessions.loadCopilotSession(owner, id);
+	assert.equal(saved?.title, "甲".repeat(199));
+	assert.deepEqual(saved?.messages[1]?.proposal, {
+		operations,
+		previews: [],
+		ambiguous: [],
+		...data,
+	});
+	await withDeployment(
+		resolveDeployment({ TALENT_EDITION: "search" }),
+		async () => {
+			for (const run of [
+				() => sessions.listCopilotSessions(owner),
+				() => sessions.loadCopilotSession(owner, id),
+				() => sessions.createCopilotSession(owner, { title: "" }),
+				() =>
+					sessions.appendCopilotMessage(owner, id, {
+						role: "user",
+						text: "测试",
+					}),
+				() => sessions.recordCopilotProposalCommit(owner, id, message, data),
+				() => sessions.deleteCopilotSession(owner, id),
+			])
+				await assert.rejects(run());
+		},
+	);
+	assert.ok(await sessions.deleteCopilotSession(owner, id));
+	assert.equal(
+		(
+			await pool.query("select id from copilot_message where session_id=$1", [
+				id,
+			])
+		).rowCount,
+		0,
+	);
 });

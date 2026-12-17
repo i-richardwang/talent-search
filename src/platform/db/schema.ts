@@ -42,6 +42,11 @@ import {
 import { TASK_KINDS, TASK_TRIGGERS } from "#/kernel/task";
 import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
 import { PROFILE_VISIBILITIES } from "#/kernel/visibility";
+import type {
+	CopilotActivity,
+	CopilotSearch,
+	CopilotStoredProposal,
+} from "#/kernel/workspace-ops";
 import {
 	CAN_OPERATE_POOL,
 	CAN_READ_POOL,
@@ -1714,3 +1719,44 @@ export const SCOPED_TABLES = [
 	employeeRecord,
 	experiencePhrase,
 ] as const;
+
+export const copilotSession = pgTable(
+	"copilot_session",
+	{
+		id: id(),
+		ownerId: text("owner_id")
+			.notNull()
+			.references(() => authUser.id, { onDelete: "cascade" }),
+		title: text("title").notNull().default(""),
+		searchRootId: text("search_root_id").references(() => searchTurn.id, {
+			onDelete: "set null",
+		}),
+		createdAt: created(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		index("copilot_session_recent").on(t.ownerId, t.updatedAt),
+		check("copilot_session_title_length", sql`char_length(${t.title}) <= 200`),
+	],
+);
+export const copilotMessage = pgTable(
+	"copilot_message",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		sessionId: text("session_id")
+			.notNull()
+			.references(() => copilotSession.id, { onDelete: "cascade" }),
+		role: text("role", { enum: ["user", "assistant"] }).notNull(),
+		text: text("text").notNull(),
+		activities: jsonb("activities").$type<CopilotActivity[]>(),
+		proposal: jsonb("proposal").$type<CopilotStoredProposal>(),
+		searches: jsonb("searches").$type<CopilotSearch[]>(),
+		createdAt: created(),
+	},
+	(t) => [
+		index("copilot_message_order").on(t.sessionId, t.id),
+		check("copilot_message_role", sql`${t.role} in ('user','assistant')`),
+	],
+);

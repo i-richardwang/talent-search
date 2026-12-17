@@ -14,6 +14,7 @@ import {
 } from "#/capabilities/executor";
 import type { RunContext } from "#/capabilities/registry";
 import {
+	type CopilotActivity,
 	type CopilotMessage,
 	type CopilotPageContext,
 	type CopilotProposal,
@@ -178,6 +179,7 @@ function namesOnPage(context: CopilotPageContext) {
 }
 
 export type CopilotWatch = {
+	activities?: Map<string, CopilotActivity>;
 	signal?: AbortSignal;
 	onEvent?: (event: CopilotStreamEvent) => void;
 };
@@ -189,15 +191,23 @@ export async function runCopilotTurn(
 ): Promise<CopilotTurnResult> {
 	assertModuleEnabled("copilot");
 	const { messages, context, today } = copilotTurnInput.parse(input);
-	const emit = watch.onEvent ?? (() => {});
+	const activities = watch.activities ?? new Map<string, CopilotActivity>();
+	const emit = (event: CopilotStreamEvent) => {
+		if (event.type === "activity")
+			activities.set(event.activity.id, {
+				...activities.get(event.activity.id),
+				...event.activity,
+			});
+		watch.onEvent?.(event);
+	};
 	const latest: { proposal: CopilotProposal | null } = { proposal: null };
 	const searches: CopilotSearch[] = [];
 	const labels = new Map<string, string>([[PROPOSE_TOOL, PROPOSE_ACTIVITY]]);
 	const failed = new Set<string>();
-	const activities = new Map<string, string>();
+
 	const hooks = {
 		progress: (callId: string, detail: string) => {
-			const label = activities.get(callId);
+			const label = activities.get(callId)?.label;
 			if (label)
 				emit({
 					type: "activity",
@@ -211,7 +221,10 @@ export async function runCopilotTurn(
 	const artifact = (kind: string, payload: unknown) => {
 		if (kind !== "search") return;
 		const search = copilotSearch.safeParse(payload);
-		if (search.success) searches.push(search.data);
+		if (search.success) {
+			searches.push(search.data);
+			emit({ type: "search", search: search.data });
+		}
 	};
 	const tools: ToolSet = {};
 	const queries = queriesFor(actor, "copilot", {
@@ -275,7 +288,7 @@ export async function runCopilotTurn(
 				return;
 			case "tool_start": {
 				const label = labels.get(event.tool) ?? "查看资料";
-				activities.set(event.callId, label);
+
 				emit({
 					type: "activity",
 					activity: { id: event.callId, label, state: "running" },
@@ -287,7 +300,7 @@ export async function runCopilotTurn(
 					type: "activity",
 					activity: {
 						id: event.callId,
-						label: activities.get(event.callId) ?? "查看资料",
+						label: activities.get(event.callId)?.label ?? "查看资料",
 						state: event.ok && !failed.has(event.callId) ? "done" : "failed",
 					},
 				});
@@ -309,8 +322,9 @@ export async function runCopilotTurn(
 			toolCallConcurrency: READ_CONCURRENCY,
 			maxSteps: MAX_STEPS,
 			abortSignal: watch.signal,
-			...(watch.onEvent ? { stream: true, onEvent } : {}),
+			...(watch.onEvent || watch.activities ? { stream: true, onEvent } : {}),
 		});
+		watch.signal?.throwIfAborted();
 		const { proposal } = latest;
 		const reply = result.text.trim();
 		return {

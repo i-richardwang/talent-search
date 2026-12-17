@@ -330,7 +330,10 @@ export const copilotMessage = z.object({
 });
 export type CopilotMessage = z.infer<typeof copilotMessage>;
 
+export const copilotSessionId = z.string().trim().min(1).max(64);
 export const copilotTurnInput = z.object({
+	sessionId: copilotSessionId.optional(),
+	searchRootId: copilotSearch.shape.turnId.optional(),
 	messages: z
 		.array(copilotMessage)
 		.min(1)
@@ -361,11 +364,10 @@ export function resolveAmbiguous(
 	}
 }
 
-export type CopilotProposal = {
-	operations: WorkspaceOp[];
-	previews: OperationPreviewItem[];
-	ambiguous: CopilotAmbiguous[];
-};
+export type CopilotProposal = Pick<
+	CopilotStoredProposal,
+	"operations" | "previews" | "ambiguous"
+>;
 
 export type CopilotTurnResult = {
 	reply: string;
@@ -374,17 +376,92 @@ export type CopilotTurnResult = {
 };
 
 /** 整理助手正在做的一件事：label 是事情本身，detail 是长任务当前的进展。 */
-export type CopilotActivity = {
-	id: string;
-	label: string;
-	detail?: string;
-	state: "running" | "done" | "failed";
-};
+export type CopilotActivity = NonNullable<
+	CopilotStoredMessage["activities"]
+>[number];
 
 /** 整理助手边做边推给页面的事件；正文以最后一段为准，text-reset 表示前面的过渡说法作废。 */
 export type CopilotStreamEvent =
 	| { type: "activity"; activity: CopilotActivity }
 	| { type: "text"; text: string }
 	| { type: "text-reset" }
-	| { type: "result"; result: CopilotTurnResult }
+	| { type: "session"; session: CopilotSessionSummary }
+	| { type: "search"; search: CopilotSearch }
+	| {
+			type: "result";
+			result: CopilotTurnResult;
+			messageId?: number;
+			activities?: CopilotActivity[];
+	  }
 	| { type: "error"; message: string };
+
+const operationKind = z.enum(
+	workspaceOp.options.map((op) => op.shape.kind.value),
+);
+export const copilotStoredProposal = z.object({
+	operations: z.array(workspaceOp),
+	previews: z.array(
+		z.object({
+			index: z.int().nonnegative(),
+			kind: operationKind,
+			status: z.enum(["ready", "needs_confirm", "blocked"]),
+			target: z.string(),
+			diff: z.array(
+				z.object({
+					field: z.string(),
+					before: z.string().nullable(),
+					after: z.string().nullable(),
+				}),
+			),
+			warning: z.string().optional(),
+			reason: z.string().optional(),
+		}),
+	),
+	ambiguous: z.array(copilotAmbiguous),
+	committedOps: workspaceOps.optional(),
+	committed: copilotMessage.shape.proposal.unwrap().shape.committed,
+	receipts: z
+		.array(
+			z.object({
+				index: z.int().nonnegative(),
+				kind: operationKind,
+				status: z.enum(["applied", "skipped", "failed"]),
+				message: z.string(),
+				listId: z.string().optional(),
+			}),
+		)
+		.optional(),
+});
+export type CopilotStoredProposal = z.infer<typeof copilotStoredProposal>;
+export const copilotStoredMessage = z.object({
+	id: z.int().positive(),
+	sessionId: copilotSessionId,
+	role: copilotMessage.shape.role,
+	text: z.string(),
+	activities: z
+		.array(
+			z.object({
+				id: z.string(),
+				label: z.string(),
+				detail: z.string().optional(),
+				state: z.enum(["running", "done", "failed"]),
+			}),
+		)
+		.nullable(),
+	proposal: copilotStoredProposal.nullable(),
+	searches: z.array(copilotSearch).nullable(),
+	createdAt: z.iso.datetime(),
+});
+export type CopilotStoredMessage = z.infer<typeof copilotStoredMessage>;
+export const copilotSessionSummary = z.object({
+	id: copilotSessionId,
+	title: z.string().max(200),
+	searchRootId: copilotSearch.shape.turnId.nullable(),
+	createdAt: z.iso.datetime(),
+	updatedAt: z.iso.datetime(),
+});
+export type CopilotSessionSummary = z.infer<typeof copilotSessionSummary>;
+export const copilotSessionDetail = copilotSessionSummary.extend({
+	messages: z.array(copilotStoredMessage),
+});
+export type CopilotSessionDetail = z.infer<typeof copilotSessionDetail>;
