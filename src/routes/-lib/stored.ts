@@ -59,3 +59,16 @@ export function useStoredWidth(
 	);
 	return [width, setWidth] as const;
 }
+
+export function useStoredId(key: string) {
+	const id = useSyncExternalStore(
+		subscribe,
+		() => read(key) || null,
+		() => null,
+	);
+	const setId = useCallback(
+		(value: string | null) => write(key, value ?? ""),
+		[key],
+	);
+	return [id, setId] as const;
+}

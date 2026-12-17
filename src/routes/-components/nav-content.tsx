@@ -5,14 +5,15 @@ import {
 	CalendarClockIcon,
 	EllipsisIcon,
 	ListIcon,
+	SearchIcon,
 	ShieldCheckIcon,
-	SparklesIcon,
 	SquarePenIcon,
 	TableIcon,
 	TagsIcon,
 	UserCogIcon,
 } from "lucide-react";
 import { use } from "react";
+import { ActionIcon } from "#/components/ui/action-icon";
 import { AppNavHeader } from "#/components/ui/app-layout";
 import { Divider } from "#/components/ui/divider";
 import {
@@ -22,8 +23,6 @@ import {
 	NavSection,
 } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
-import { useViewerPermissions } from "#/components/viewer-permissions";
-import { useWorkspaceContext } from "#/components/workspace-context";
 import { candidateSearch } from "../-lib/candidate-search";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
@@ -35,12 +34,12 @@ const GROUPS = ["recent"] as const;
 
 export function NavContent() {
 	const { user } = useLoaderData({ from: "__root__" });
-	const { copilot } = useViewerPermissions();
+
 	const { page: recent } = useRecents();
 	const control = useNavControl();
 	const closeDrawer = use(InDrawer);
 	const matchRoute = useMatchRoute();
-	const workspace = useWorkspaceContext();
+
 	const on = (
 		to:
 			| "/"
@@ -56,7 +55,23 @@ export function NavContent() {
 	const folded = control?.prefs.folded ?? [];
 	return (
 		<>
-			<AppNavHeader toggle={<ToggleNavButton />}>
+			<AppNavHeader
+				toggle={
+					<>
+						<ToggleNavButton />
+						<ActionIcon
+							icon={SearchIcon}
+							title="快捷跳转与搜索"
+							tooltipProps={{ hotkey: "mod+k", placement: "bottom" }}
+							size="header"
+							onClick={() => {
+								closeDrawer?.();
+								control?.openCommand();
+							}}
+						/>
+					</>
+				}
+			>
 				{user && <AccountMenu user={user} />}
 			</AppNavHeader>
 			<div className="mt-px flex flex-col gap-0.5 px-1">
@@ -88,18 +103,6 @@ export function NavContent() {
 						render={<Link search={candidateSearch({})} to="/candidates" />}
 					>
 						外部人才库
-					</NavItem>
-				)}
-				{copilot && workspace && (
-					<NavItem
-						icon={SparklesIcon}
-						onClick={() => {
-							closeDrawer?.();
-							workspace.setCopilotOpen(true);
-						}}
-						render={<button type="button" />}
-					>
-						整理助手
 					</NavItem>
 				)}
 			</div>

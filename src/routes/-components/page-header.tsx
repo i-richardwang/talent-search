@@ -1,4 +1,9 @@
-import { MoreHorizontalIcon, PanelLeftOpenIcon } from "lucide-react";
+import {
+	MoreHorizontalIcon,
+	PanelLeftOpenIcon,
+	PanelRightCloseIcon,
+	SparklesIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { NavHeader, NavHeaderTitle } from "#/components/ui/app-layout";
@@ -11,6 +16,8 @@ import {
 	DropdownMenuTrigger,
 	renderDropdownMenuItems,
 } from "#/components/ui/dropdown-menu";
+import { useViewerPermissions } from "#/components/viewer-permissions";
+import { useWorkspaceContext } from "#/components/workspace-context";
 import { ToggleNavButton, useNavControl } from "./nav-control";
 
 export function PageHeader({
@@ -23,6 +30,8 @@ export function PageHeader({
 	leadingAction?: ReactNode;
 }) {
 	const nav = useNavControl();
+	const { copilot } = useViewerPermissions();
+	const workspace = useWorkspaceContext();
 	const heading = title && (
 		<NavHeaderTitle title={typeof title === "string" ? title : undefined}>
 			{title}
@@ -49,7 +58,24 @@ export function PageHeader({
 					{heading}
 				</>
 			}
-			right={right}
+			right={
+				copilot && workspace ? (
+					<>
+						{right}
+						<ActionIcon
+							active={workspace.copilotOpen}
+							aria-pressed={workspace.copilotOpen}
+							icon={workspace.copilotOpen ? PanelRightCloseIcon : SparklesIcon}
+							title="AI 助手"
+							size="header"
+							tooltipProps={{ hotkey: "mod+j" }}
+							onClick={() => workspace.setCopilotOpen(!workspace.copilotOpen)}
+						/>
+					</>
+				) : (
+					right
+				)
+			}
 		/>
 	);
 }

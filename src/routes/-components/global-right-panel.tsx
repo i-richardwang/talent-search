@@ -1,0 +1,391 @@
+import {
+	useHydrated,
+	useMatchRoute,
+	useNavigate,
+	useRouter,
+} from "@tanstack/react-router";
+import { SearchIcon, SparklesIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Alert } from "#/components/ui/alert";
+import { Block, BlockLink } from "#/components/ui/block";
+import { Button } from "#/components/ui/button";
+import {
+	ChatInput,
+	ChatInputArea,
+	ChatInputBar,
+	ChatInputSend,
+} from "#/components/ui/chat-input";
+import { DraggablePanel } from "#/components/ui/draggable-panel";
+import {
+	DrawerBackdrop,
+	DrawerPopup,
+	DrawerPortal,
+	DrawerRoot,
+	DrawerTitle,
+} from "#/components/ui/drawer";
+import { Empty } from "#/components/ui/empty";
+import { Hotkey } from "#/components/ui/hotkey";
+import { Icon } from "#/components/ui/icon";
+import { Tag } from "#/components/ui/tag";
+import { Text } from "#/components/ui/text";
+import { useViewerPermissions } from "#/components/viewer-permissions";
+import { useWorkspaceContext } from "#/components/workspace-context";
+import {
+	COPILOT_MESSAGE_CHARS,
+	type CopilotActivity,
+	type CopilotPageContext,
+	type CopilotSearch,
+} from "#/kernel/workspace-ops";
+import { previewWorkspaceOps } from "#/surfaces/rpc/workspace-functions";
+import { useCopilotSession } from "../-lib/copilot-session";
+import { ASSISTANT_WIDTH } from "../-lib/nav-prefs";
+import { useRecents } from "../-lib/recents";
+import {
+	AssistantReply,
+	ChatProcess,
+	Elapsed,
+	StatusCell,
+	UserBubble,
+} from "./chat-timeline";
+import { CopilotProposalCard } from "./copilot-proposal-card";
+import { CopilotToolbar } from "./copilot-toolbar";
+import { useNavControl, useNavDocked } from "./nav-control";
+import { ThreadScrollArea } from "./thread-scroll-area";
+
+function contextTags(context: CopilotPageContext) {
+	return [
+		context.turnId &&
+			(context.searchTitle ? `当前搜索：${context.searchTitle}` : "当前搜索"),
+		context.listName && `当前清单：${context.listName}`,
+		context.selectedPeople?.length &&
+			`已选 ${context.selectedPeople.length} 人`,
+		context.personName && `当前查看：${context.personName}`,
+	].filter((tag): tag is string => Boolean(tag));
+}
+
+function Reply({
+	text,
+	activities,
+	searches,
+	since,
+	at,
+	onShow,
+}: {
+	text: string;
+	activities: CopilotActivity[] | null;
+	searches: CopilotSearch[] | null;
+	since: number;
+	at?: number;
+	onShow: (id: string) => void;
+}) {
+	const matchRoute = useMatchRoute();
+	const match = matchRoute({ to: "/s/$turnId", fuzzy: true });
+	const turnId = match ? match.turnId : null;
+	const live = at === undefined;
+	const current = activities?.findLast((a) => a.state === "running");
+	return (
+		<AssistantReply at={at ?? since}>
+			{activities?.length ? (
+				<ChatProcess
+					live={live}
+					since={since}
+					endedAt={at}
+					count={`处理过程 · ${activities.length} 步`}
+					current={current?.detail || current?.label}
+				>
+					{activities.map((step) => (
+						<li key={step.id} className="flex items-start gap-2">
+							<StatusCell
+								live={live && step.state === "running"}
+								failed={step.state === "failed"}
+							/>
+							<div className="flex min-w-0 flex-col">
+								<Text type="secondary">
+									{step.label}
+									{step.state === "failed" && " · 未完成"}
+								</Text>
+								{step.detail && (
+									<Text size="xs" type="tertiary">
+										{step.detail}
+									</Text>
+								)}
+							</div>
+						</li>
+					))}
+				</ChatProcess>
+			) : (
+				live &&
+				!text && (
+					<p role="status">
+						<Text shiny type="secondary">
+							正在思考…
+						</Text>
+						<Elapsed since={since} type="tertiary" />
+					</p>
+				)
+			)}
+			{text && (
+				<Text as="p" className="whitespace-pre-wrap break-words">
+					{text}
+				</Text>
+			)}
+			{searches?.map((search) => (
+				<Block
+					key={search.turnId}
+					horizontal
+					clickable
+					selected={turnId === search.turnId}
+					align="center"
+					gap={8}
+					padding={12}
+					variant="outlined"
+				>
+					<Icon icon={SearchIcon} className="shrink-0 text-fg-secondary" />
+					<BlockLink
+						className="min-w-0 flex-1 truncate text-start"
+						render={
+							<button type="button" onClick={() => onShow(search.turnId)} />
+						}
+					>
+						{search.title || "搜索结果"}
+					</BlockLink>
+					<Text size="sm" type="secondary">
+						查看结果
+					</Text>
+				</Block>
+			))}
+		</AssistantReply>
+	);
+}
+
+export function GlobalRightPanel() {
+	const workspace = useWorkspaceContext();
+	const nav = useNavControl();
+	const { viewerId, abilities } = useViewerPermissions();
+	const router = useRouter();
+	const navigate = useNavigate();
+	const { reload } = useRecents();
+	const docked = useNavDocked();
+	const hydrated = useHydrated();
+	const desktop = docked || !hydrated;
+	const [draft, setDraft] = useState("");
+	const input = useRef<HTMLTextAreaElement>(null);
+
+	const open = Boolean(workspace?.copilotOpen);
+	const context = workspace?.context ?? { page: "other" };
+	function showSearch(turnId: string) {
+		void reload();
+		void navigate({ to: "/s/$turnId", params: { turnId }, search: {} });
+		if (!desktop) workspace?.setCopilotOpen(false);
+	}
+	const session = useCopilotSession(viewerId ?? "", context, showSearch);
+	const { chat, pending, busy, loading, error } = session;
+	const request = workspace?.request;
+	const consume = useEffectEvent(() => {
+		if (!request) return;
+		workspace?.consumeRequest();
+		if (request.kind === "ask") {
+			setDraft("");
+			void session.send(request.text, true);
+		} else if (request.text) setDraft(request.text);
+	});
+	useEffect(() => {
+		if (!open || !request || (busy && request.kind === "ask")) return;
+		consume();
+		requestAnimationFrame(() => input.current?.focus());
+	}, [request, open, busy]);
+	const count = chat.messages.length;
+	const latestId = open
+		? String(pending?.startedAt ?? chat.messages.at(-1)?.id ?? "")
+		: "";
+	if (!workspace || !nav) return null;
+	const tags = contextTags(context);
+	const prompts = [
+		"找做过推荐算法、带过团队的人",
+		...(abilities["list:write"]
+			? ["把已选的人加入一份新清单", "我有哪些进行中的寻访清单？"]
+			: []),
+		...(abilities["pool:operate"] ? ["帮我整理今天要跟进的人"] : []),
+	].slice(0, 3);
+	const content = (
+		<>
+			<CopilotToolbar
+				session={chat.summary}
+				busy={busy}
+				revision={session.revision}
+				onClose={() => workspace.setCopilotOpen(false)}
+				onSelect={(id) => {
+					session.switchTo(id);
+					setDraft("");
+					input.current?.focus();
+				}}
+				onRemove={session.remove}
+			/>
+			<ThreadScrollArea
+				latestId={latestId}
+				viewing={latestId}
+				phase={busy ? "running" : "settled"}
+				stepCount={
+					(pending?.text.length ?? 0) + (pending?.activities.length ?? 0)
+				}
+			>
+				<div className="flex min-h-full flex-col px-4 pb-4">
+					{!count && !loading && !error && (
+						<div className="my-auto">
+							<Empty
+								title="今天想做什么？"
+								description="可以找人、查看资料，或整理待确认的操作"
+								icon={SparklesIcon}
+								action={
+									<div className="mt-2 flex flex-col items-stretch gap-2">
+										{prompts.map((prompt) => (
+											<Button
+												size="small"
+												key={prompt}
+												onClick={() => {
+													setDraft(prompt);
+													input.current?.focus();
+												}}
+											>
+												{prompt}
+											</Button>
+										))}
+									</div>
+								}
+							/>
+						</div>
+					)}
+					{loading && !error && (
+						<Text type="secondary" shiny>
+							正在加载对话…
+						</Text>
+					)}
+					{chat.messages.map((message, i) => {
+						const at = Date.parse(message.createdAt);
+						if (message.role === "user")
+							return (
+								<UserBubble key={message.id} at={at} text={message.text} />
+							);
+						return (
+							<div key={message.id}>
+								<Reply
+									text={message.text}
+									searches={message.searches}
+									activities={message.activities}
+									at={at}
+									since={Date.parse(
+										chat.messages[i - 1]?.createdAt ?? message.createdAt,
+									)}
+									onShow={showSearch}
+								/>
+								{message.proposal && (
+									<CopilotProposalCard
+										proposal={message.proposal}
+										actions={{
+											preview: (operations) =>
+												previewWorkspaceOps({ data: { operations } }),
+											commit: (operations) =>
+												session.commit(
+													message.sessionId,
+													message.id,
+													operations,
+												),
+											refresh: () => void router.invalidate(),
+										}}
+									/>
+								)}
+							</div>
+						);
+					})}
+					{pending && (
+						<Reply {...pending} since={pending.startedAt} onShow={showSearch} />
+					)}
+					{error && <Alert title={error} type="error" />}
+				</div>
+			</ThreadScrollArea>
+			<form
+				className="flex flex-none flex-col gap-2 px-3 pb-3"
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (!draft.trim() || busy || loading) return;
+					void session.send(draft);
+					setDraft("");
+				}}
+			>
+				{tags.length > 0 && (
+					<div className="flex flex-wrap gap-1">
+						{tags.map((tag) => (
+							<Tag className="max-w-full truncate" key={tag} size="small">
+								{tag}
+							</Tag>
+						))}
+					</div>
+				)}
+				<ChatInput>
+					<ChatInputArea
+						ref={input}
+						aria-label="发送给 AI 助手"
+						hint={
+							<span className="inline-flex items-center">
+								按<Hotkey keys="shift+enter" variant="borderless" />
+								换行
+							</span>
+						}
+						maxLength={COPILOT_MESSAGE_CHARS}
+						onChange={(e) => setDraft(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
+								return;
+							e.preventDefault();
+							e.currentTarget.form?.requestSubmit();
+						}}
+						placeholder="描述需求，或告诉我要做的事"
+						value={draft}
+					/>
+					<ChatInputBar
+						right={
+							<ChatInputSend
+								aria-label="发送"
+								disabled={!draft.trim() || loading}
+								loading={busy}
+								onStop={session.stop}
+							/>
+						}
+					/>
+				</ChatInput>
+			</form>
+		</>
+	);
+	return desktop ? (
+		<DraggablePanel
+			aria-label="AI 助手"
+			placement="right"
+			className="h-full bg-container max-lg:hidden"
+			classNames={{ content: "overflow-hidden" }}
+			expand={open}
+			onExpandChange={workspace.setCopilotOpen}
+			size={nav.prefs.assistantWidth}
+			defaultSize={ASSISTANT_WIDTH.default}
+			minWidth={ASSISTANT_WIDTH.min}
+			maxWidth={ASSISTANT_WIDTH.max}
+			onSizeChange={(size) =>
+				nav.setPrefs({ assistantWidth: Math.round(size) })
+			}
+			showHandleWideArea={false}
+		>
+			{content}
+		</DraggablePanel>
+	) : (
+		<DrawerRoot open={open} onOpenChange={workspace.setCopilotOpen}>
+			<DrawerPortal>
+				<DrawerBackdrop />
+				<DrawerPopup width="min(100vw, 32rem)">
+					<span className="sr-only">
+						<DrawerTitle>AI 助手</DrawerTitle>
+					</span>
+					{content}
+				</DrawerPopup>
+			</DrawerPortal>
+		</DrawerRoot>
+	);
+}

@@ -4,6 +4,7 @@ import {
 	PanelLeftOpenIcon,
 	PencilIcon,
 	PlusIcon,
+	SearchIcon,
 	XIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -45,7 +46,16 @@ function Nav() {
 	const [all, setAll] = useState(false);
 	return (
 		<>
-			<AppNavHeader>
+			<AppNavHeader
+				toggle={
+					<ActionIcon
+						size="header"
+						title="快捷跳转与搜索"
+						icon={SearchIcon}
+						tooltipProps={{ hotkey: "mod+k" }}
+					/>
+				}
+			>
 				<AppNavIdentity
 					avatar={<Avatar seed="hr_user" size={28} />}
 					name="招聘同事"
@@ -283,13 +293,31 @@ function Usage() {
 				title="导航栏的当前账号"
 			>
 				<div className="flex w-nav flex-col gap-2 bg-canvas">
-					<AppNavHeader>
+					<AppNavHeader
+						toggle={
+							<ActionIcon
+								size="header"
+								title="快捷跳转与搜索"
+								icon={SearchIcon}
+								tooltipProps={{ hotkey: "mod+k" }}
+							/>
+						}
+					>
 						<AppNavIdentity
 							avatar={<Avatar seed="hr_user" size={28} />}
 							name="招聘同事"
 						/>
 					</AppNavHeader>
-					<AppNavHeader>
+					<AppNavHeader
+						toggle={
+							<ActionIcon
+								size="header"
+								title="快捷跳转与搜索"
+								icon={SearchIcon}
+								tooltipProps={{ hotkey: "mod+k" }}
+							/>
+						}
+					>
 						<AppNavIdentity
 							avatar={<Avatar seed="admin" size={28} />}
 							name="一个很长很长的显示名称会在这里省略"
@@ -369,7 +397,7 @@ export function AppLayoutPage() {
 					"并排的侧栏用 DraggablePanel，它的边就是两栏之间的竖线，不另画面。",
 					"从左边滑出的一栏用 AppNavDrawer：和导航栏同一块画布，给 title 时顶上一行是标题和关闭钮；不给时由内容自己出头部（窄屏的导航：导航栏顶上那一行里收起开关那一格换成关闭钮）。",
 					"导航栏里打开的 AppNavDrawer 传 anchored：它从导航栏右缘滑出、盖在卡片上，没有背板，点别处不收起，Esc 或关闭钮收起。",
-					"首页那一屏用 AppHome：页头浮在顶上不占高，问句、输入面和下面的内容排成一列；放得下时整列上下居中、输入面靠近中线，放不下就从顶上排起。",
+					"首页那一屏用 AppHome：页头浮在顶上不占高，问句、输入面和下面的内容排成一列；放得下时整列上下居中、输入面靠近中线，有待办或清单时设置 dashboard，从顶上排起。",
 				],
 				usage: `<AppLayout>\n  <AppNav aria-label="导航">\n    <AppNavHeader toggle={<ToggleNavButton />}>\n      <AccountMenu user={user} />\n    </AppNavHeader>\n  </AppNav>\n  <AppContent>\n    <NavHeader left={<NavHeaderTitle>任务</NavHeaderTitle>} />\n  </AppContent>\n</AppLayout>`,
 			}}

@@ -1,4 +1,10 @@
-import { useLoaderData, useLocation } from "@tanstack/react-router";
+import {
+	useLoaderData,
+	useLocation,
+	useMatchRoute,
+	useNavigate,
+	useRouterState,
+} from "@tanstack/react-router";
 import {
 	lazy,
 	type ReactNode,
@@ -33,11 +39,11 @@ import {
 	useNavHotkey,
 } from "./nav-control";
 
-const LazyCopilotDrawer = lazy(() =>
-	import("./copilot-drawer").then((m) => ({ default: m.CopilotDrawer })),
+const LazyAssistant = lazy(() =>
+	import("./global-right-panel").then((m) => ({ default: m.GlobalRightPanel })),
 );
 
-function CopilotSlot() {
+function CopilotSlot({ width }: { width: number }) {
 	const workspace = useWorkspaceContext();
 	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen));
 
@@ -53,8 +59,17 @@ function CopilotSlot() {
 
 	if (!loaded) return null;
 	return (
-		<Suspense fallback={null}>
-			<LazyCopilotDrawer />
+		<Suspense
+			fallback={
+				workspace?.copilotOpen ? (
+					<div
+						className="hidden shrink-0 border-s border-border-secondary lg:block"
+						style={{ width }}
+					/>
+				) : null
+			}
+		>
+			<LazyAssistant />
 		</Suspense>
 	);
 }
@@ -74,7 +89,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	}
 
 	const { nav } = useLoaderData({ from: "__root__" });
-	const { copilot } = useViewerPermissions();
+	const { copilot, viewerId } = useViewerPermissions();
 	const [prefs, setPrefsState] = useState(nav);
 	const setPrefs = useCallback(
 		(patch: Partial<NavPrefs>) =>
@@ -93,14 +108,55 @@ export function AppShell({ children }: { children: ReactNode }) {
 	};
 
 	useNavHotkey(toggle);
+	const match = useMatchRoute();
+	const detail = match({ to: "/s/$turnId/p/$personId" });
+	const turnId = detail ? detail.turnId : undefined;
+	const drawer = useRouterState({
+		select: (state) => {
+			const id = state.matches.at(-1)?.routeId;
+			return (
+				id === "/terms/$word" ||
+				id === "/audit/$eventId" ||
+				id === "/tasks/$runId" ||
+				id === "/data/$personId" ||
+				id === "/candidates/$personId" ||
+				id === "/lists/$listId/$personId" ||
+				id === "/follow-ups/$personId"
+			);
+		},
+	});
+
+	const navigate = useNavigate();
+	const setAssistantOpen = useCallback(
+		(next: boolean) => {
+			if (next && turnId)
+				void navigate({
+					to: "/s/$turnId",
+					params: { turnId },
+					search: true,
+					replace: true,
+				});
+			if (next) {
+				setOpen(false);
+				setAllRecents(false);
+			}
+			setPrefs({ assistantOpen: next });
+		},
+		[turnId, navigate, setPrefs],
+	);
 
 	return (
-		<WorkspaceContextProvider>
+		<WorkspaceContextProvider
+			key={viewerId}
+			open={copilot && prefs.assistantOpen && !detail && !drawer}
+			onOpenChange={setAssistantOpen}
+		>
 			<NavControlContext
 				value={{
 					expanded: !prefs.collapsed,
 					openAllRecents,
 					openDrawer: () => setOpen(true),
+					openCommand: () => setCommandOpen(true),
 					prefs,
 					setPrefs,
 					toggle,
@@ -126,7 +182,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 							open={allRecents}
 						/>
 					</AppNav>
-					<AppContent>{children}</AppContent>
+					<AppContent>
+						<div className="flex min-h-0 flex-1">
+							<div className="flex min-w-0 flex-1 flex-col">{children}</div>
+							{copilot && <CopilotSlot width={prefs.assistantWidth} />}
+						</div>
+					</AppContent>
 				</AppLayout>
 				<AppNavDrawer label="导航" onClose={closeDrawer} open={open}>
 					<nav aria-label="导航" className="flex h-full flex-col">
@@ -136,7 +197,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</nav>
 				</AppNavDrawer>
 				<GlobalCommandMenu onOpenChange={setCommandOpen} open={commandOpen} />
-				{copilot && <CopilotSlot />}
 			</NavControlContext>
 		</WorkspaceContextProvider>
 	);

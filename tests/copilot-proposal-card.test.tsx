@@ -144,7 +144,13 @@ function harness() {
 			/>,
 		),
 	);
-	return { previewed, committed, notified, refreshed: () => refreshed };
+	return {
+		actions,
+		previewed,
+		committed,
+		notified,
+		refreshed: () => refreshed,
+	};
 }
 
 const items = () => [...host.querySelectorAll("li")];
@@ -357,4 +363,30 @@ test("工作台页面上下文：三层互不覆盖、切换抽屉不触发无�
 	act(() => clearPicked?.click());
 	assert.equal(latest.current?.context.selectedPeople, undefined);
 	assert.equal(latest.current?.context.listName, "平台储备");
+});
+
+test("重开已确认的提议只展示实际回执，不再提供执行按钮", () => {
+	const { actions } = harness();
+	act(() =>
+		root.render(
+			<CopilotProposalCard
+				actions={actions}
+				proposal={{
+					...PROPOSAL,
+					committed: { applied: 1, failed: 0, skipped: 0 },
+					committedOps: PROPOSAL.operations.slice(0, 1),
+					receipts: [
+						{
+							index: 0,
+							kind: "record_touch",
+							status: "applied",
+							message: "已保存联系记录",
+						},
+					],
+				}}
+			/>,
+		),
+	);
+	assert.match(host.textContent ?? "", /已执行 1 项.*已保存联系记录/);
+	assert.doesNotMatch(host.textContent ?? "", /确认执行/);
 });

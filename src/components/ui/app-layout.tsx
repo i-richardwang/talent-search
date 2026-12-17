@@ -87,11 +87,7 @@ export function AppNavHeader({
 	return (
 		<div className="ui-app-nav-header">
 			{children}
-			{toggle && (
-				<div className="ui-app-nav-header-actions">
-					<div className="ui-app-nav-toggle">{toggle}</div>
-				</div>
-			)}
+			{toggle && <div className="ui-app-nav-header-actions">{toggle}</div>}
 		</div>
 	);
 }
@@ -201,18 +197,20 @@ export function AppContent({ children }: { children: ReactNode }) {
 }
 
 export function AppHome({
+	dashboard = false,
 	header,
 	title,
 	input,
 	children,
 }: {
+	dashboard?: boolean;
 	header: ReactNode;
 	title: ReactNode;
 	input: ReactNode;
 	children?: ReactNode;
 }) {
 	return (
-		<div className="ui-app-home">
+		<div className="ui-app-home" data-dashboard={dashboard || undefined}>
 			<div className="ui-app-home-header">{header}</div>
 			<main className="ui-app-home-scroll" id="main" tabIndex={-1}>
 				<div className="ui-app-home-column">

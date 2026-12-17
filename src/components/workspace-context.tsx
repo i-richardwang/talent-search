@@ -16,7 +16,13 @@ import {
 type Layer = "page" | "selection" | "overlay";
 type Patch = Partial<CopilotPageContext>;
 
+type CopilotRequest =
+	| { kind: "ask"; text: string }
+	| { kind: "focus"; text?: string };
 interface WorkspaceContextValue {
+	request: CopilotRequest | null;
+	requestCopilot: (request: CopilotRequest) => void;
+	consumeRequest: () => void;
 	context: CopilotPageContext;
 	publish: (layer: Layer, patch: Patch | null) => void;
 	copilotOpen: boolean;
@@ -31,7 +37,11 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
  */
 export function WorkspaceContextProvider({
 	children,
+	open,
+	onOpenChange,
 }: {
+	open?: boolean;
+	onOpenChange?: (open: boolean) => void;
 	children: ReactNode;
 }) {
 	const [layers, setLayers] = useState<Record<Layer, Patch | null>>({
@@ -39,7 +49,18 @@ export function WorkspaceContextProvider({
 		selection: null,
 		overlay: null,
 	});
-	const [copilotOpen, setCopilotOpen] = useState(false);
+	const [localOpen, setLocalOpen] = useState(false);
+	const copilotOpen = open ?? localOpen;
+	const setCopilotOpen = onOpenChange ?? setLocalOpen;
+	const [request, setRequest] = useState<CopilotRequest | null>(null);
+	const requestCopilot = useCallback(
+		(next: CopilotRequest) => {
+			setRequest(next);
+			setCopilotOpen(true);
+		},
+		[setCopilotOpen],
+	);
+	const consumeRequest = useCallback(() => setRequest(null), []);
 	// 必须保持引用稳定，否则子组件发布时改变 layers 会反过来触发所有订阅方反复重跑 effect。
 	const publish = useCallback(
 		(layer: Layer, patch: Patch | null) =>
@@ -56,10 +77,21 @@ export function WorkspaceContextProvider({
 				page: page?.page ?? (overlay?.personId ? "person" : "other"),
 			},
 			publish,
+			request,
+			requestCopilot,
+			consumeRequest,
 			copilotOpen,
 			setCopilotOpen,
 		};
-	}, [layers, copilotOpen, publish]);
+	}, [
+		layers,
+		copilotOpen,
+		publish,
+		setCopilotOpen,
+		request,
+		requestCopilot,
+		consumeRequest,
+	]);
 	return <WorkspaceContext value={value}>{children}</WorkspaceContext>;
 }
 

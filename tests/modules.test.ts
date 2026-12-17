@@ -628,8 +628,8 @@ describe("运行态装配", () => {
 		);
 		assert.doesNotMatch(
 			shell,
-			/^import .*from "\.\/copilot-drawer"/m,
-			"AppShell 须懒加载 CopilotDrawer，避免关闭助手时打入首屏包",
+			/^import .*from "\.\/global-right-panel"/m,
+			"AppShell 须懒加载 GlobalRightPanel，避免关闭助手时打入首屏包",
 		);
 		const menu = readFileSync(
 			join(root, "src/routes/-components/account-menu.tsx"),

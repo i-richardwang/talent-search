@@ -25,6 +25,7 @@ export function useNavDocked() {
 
 interface NavControl {
 	openDrawer: () => void;
+	openCommand: () => void;
 	expanded: boolean;
 	toggle: () => void;
 	prefs: NavPrefs;
