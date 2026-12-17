@@ -193,38 +193,42 @@ export const COMMAND_LABEL: Record<CommandKind, string> = {
 	delete_source: "删除外部资料",
 };
 
-export type PreviewStatus = "ready" | "needs_confirm" | "blocked";
+const operationKind = z.enum(
+	workspaceOp.options.map((op) => op.shape.kind.value),
+);
+const previewDiffEntry = z.object({
+	field: z.string(),
+	before: z.string().nullable(),
+	after: z.string().nullable(),
+});
+const operationPreview = z.object({
+	index: z.int().nonnegative(),
+	kind: operationKind,
+	status: z.enum(["ready", "needs_confirm", "blocked"]),
+	target: z.string(),
+	diff: z.array(previewDiffEntry),
+	warning: z.string().optional(),
+	reason: z.string().optional(),
+});
+export type PreviewDiffEntry = z.infer<typeof previewDiffEntry>;
+export type OperationPreviewItem = z.infer<typeof operationPreview>;
+export type PreviewStatus = OperationPreviewItem["status"];
 
-export type PreviewDiffEntry = {
-	field: string;
-	before: string | null;
-	after: string | null;
-};
-
-export type OperationPreviewItem = {
-	index: number;
-	kind: WorkspaceOpKind;
-	status: PreviewStatus;
-	target: string;
-	diff: PreviewDiffEntry[];
-	warning?: string;
-	reason?: string;
-};
-
-export type CommitStatus = "applied" | "skipped" | "failed";
-
-export type CommitReceipt = {
-	index: number;
-	kind: WorkspaceOpKind;
-	status: CommitStatus;
-	message: string;
-	listId?: string;
-};
-
-export type CommitResult = {
-	applied: number;
-	skipped: number;
-	failed: number;
+const commitReceipt = z.object({
+	index: z.int().nonnegative(),
+	kind: operationKind,
+	status: z.enum(["applied", "skipped", "failed"]),
+	message: z.string(),
+	listId: z.string().optional(),
+});
+const commitCounts = z.object({
+	applied: z.int().nonnegative(),
+	skipped: z.int().nonnegative(),
+	failed: z.int().nonnegative(),
+});
+export type CommitReceipt = z.infer<typeof commitReceipt>;
+export type CommitStatus = CommitReceipt["status"];
+export type CommitResult = z.infer<typeof commitCounts> & {
 	receipts: CommitReceipt[];
 };
 
@@ -316,13 +320,7 @@ export const copilotMessage = z.object({
 				.array(copilotAmbiguous)
 				.max(COPILOT_AMBIGUOUS_MAX)
 				.optional(),
-			committed: z
-				.object({
-					applied: z.int().nonnegative(),
-					skipped: z.int().nonnegative(),
-					failed: z.int().nonnegative(),
-				})
-				.optional(),
+			committed: commitCounts.optional(),
 		})
 		.optional(),
 	/** 携带本轮发起的搜索，供多轮追问沿原链补充条件或直接读取结果。 */
@@ -364,90 +362,32 @@ export function resolveAmbiguous(
 	}
 }
 
-export type CopilotProposal = Pick<
-	CopilotStoredProposal,
-	"operations" | "previews" | "ambiguous"
->;
-
-export type CopilotTurnResult = {
-	reply: string;
-	proposal: CopilotProposal | null;
-	searches: CopilotSearch[];
-};
-
-/** 整理助手正在做的一件事：label 是事情本身，detail 是长任务当前的进展。 */
-export type CopilotActivity = NonNullable<
-	CopilotStoredMessage["activities"]
->[number];
-
-/** 整理助手边做边推给页面的事件；正文以最后一段为准，text-reset 表示前面的过渡说法作废。 */
-export type CopilotStreamEvent =
-	| { type: "activity"; activity: CopilotActivity }
-	| { type: "text"; text: string }
-	| { type: "text-reset" }
-	| { type: "session"; session: CopilotSessionSummary }
-	| { type: "search"; search: CopilotSearch }
-	| {
-			type: "result";
-			result: CopilotTurnResult;
-			messageId?: number;
-			activities?: CopilotActivity[];
-	  }
-	| { type: "error"; message: string };
-
-const operationKind = z.enum(
-	workspaceOp.options.map((op) => op.shape.kind.value),
-);
-export const copilotStoredProposal = z.object({
+const copilotProposal = z.object({
 	operations: z.array(workspaceOp),
-	previews: z.array(
-		z.object({
-			index: z.int().nonnegative(),
-			kind: operationKind,
-			status: z.enum(["ready", "needs_confirm", "blocked"]),
-			target: z.string(),
-			diff: z.array(
-				z.object({
-					field: z.string(),
-					before: z.string().nullable(),
-					after: z.string().nullable(),
-				}),
-			),
-			warning: z.string().optional(),
-			reason: z.string().optional(),
-		}),
-	),
+	previews: z.array(operationPreview),
 	ambiguous: z.array(copilotAmbiguous),
+});
+export type CopilotProposal = z.infer<typeof copilotProposal>;
+export const copilotStoredProposal = copilotProposal.extend({
 	committedOps: workspaceOps.optional(),
-	committed: copilotMessage.shape.proposal.unwrap().shape.committed,
-	receipts: z
-		.array(
-			z.object({
-				index: z.int().nonnegative(),
-				kind: operationKind,
-				status: z.enum(["applied", "skipped", "failed"]),
-				message: z.string(),
-				listId: z.string().optional(),
-			}),
-		)
-		.optional(),
+	committed: commitCounts.optional(),
+	receipts: z.array(commitReceipt).optional(),
 });
 export type CopilotStoredProposal = z.infer<typeof copilotStoredProposal>;
+
+const copilotActivity = z.object({
+	id: z.string(),
+	label: z.string(),
+	detail: z.string().optional(),
+	state: z.enum(["running", "done", "failed"]),
+});
+export type CopilotActivity = z.infer<typeof copilotActivity>;
 export const copilotStoredMessage = z.object({
 	id: z.int().positive(),
 	sessionId: copilotSessionId,
 	role: copilotMessage.shape.role,
 	text: z.string(),
-	activities: z
-		.array(
-			z.object({
-				id: z.string(),
-				label: z.string(),
-				detail: z.string().optional(),
-				state: z.enum(["running", "done", "failed"]),
-			}),
-		)
-		.nullable(),
+	activities: z.array(copilotActivity).nullable(),
 	proposal: copilotStoredProposal.nullable(),
 	searches: z.array(copilotSearch).nullable(),
 	createdAt: z.iso.datetime(),
@@ -465,3 +405,24 @@ export const copilotSessionDetail = copilotSessionSummary.extend({
 	messages: z.array(copilotStoredMessage),
 });
 export type CopilotSessionDetail = z.infer<typeof copilotSessionDetail>;
+
+export type CopilotTurnResult = {
+	reply: string;
+	proposal: CopilotProposal | null;
+	searches: CopilotSearch[];
+};
+
+/** 整理助手边做边推给页面的事件；正文以最后一段为准，text-reset 表示前面的过渡说法作废。 */
+export type CopilotStreamEvent =
+	| { type: "activity"; activity: CopilotActivity }
+	| { type: "text"; text: string }
+	| { type: "text-reset" }
+	| { type: "session"; session: CopilotSessionSummary }
+	| { type: "search"; search: CopilotSearch }
+	| {
+			type: "result";
+			result: CopilotTurnResult;
+			messageId?: number;
+			activities?: CopilotActivity[];
+	  }
+	| { type: "error"; message: string };

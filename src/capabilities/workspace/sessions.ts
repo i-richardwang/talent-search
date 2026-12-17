@@ -13,6 +13,7 @@ import {
 	searchTurn,
 	copilotSession as session,
 } from "#/platform/db/schema";
+import { withCorpusSnapshot } from "#/platform/db/snapshot";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 
 const owned = (actor: Actor, id: string) =>
@@ -50,14 +51,16 @@ async function ownedRoot(actor: Actor, turnId?: string) {
 
 export async function listCopilotSessions(actor: Actor, limit = 30) {
 	assertModuleEnabled("copilot");
-	return (
-		await db
-			.select()
-			.from(session)
-			.where(eq(session.ownerId, actor.id))
-			.orderBy(desc(session.updatedAt), desc(session.id))
-			.limit(limit)
-	).map(summary);
+	return withCorpusSnapshot({ account: actor.id }, async (store) =>
+		(
+			await store
+				.select()
+				.from(session)
+				.where(eq(session.ownerId, actor.id))
+				.orderBy(desc(session.updatedAt), desc(session.id))
+				.limit(limit)
+		).map(summary),
+	);
 }
 
 export async function loadCopilotSession(
@@ -65,21 +68,25 @@ export async function loadCopilotSession(
 	sessionId: string,
 ): Promise<CopilotSessionDetail | null> {
 	assertModuleEnabled("copilot");
-	const [row] = await db.select().from(session).where(owned(actor, sessionId));
-	if (!row) return null;
-	const rows = await db
-		.select({ message })
-		.from(message)
-		.innerJoin(session, eq(message.sessionId, session.id))
-		.where(owned(actor, sessionId))
-		.orderBy(message.id);
-	return {
-		...summary(row),
-		messages: rows.map(({ message: m }) => ({
-			...m,
-			createdAt: m.createdAt.toISOString(),
-		})),
-	};
+	return withCorpusSnapshot({ account: actor.id }, async (store) => {
+		const [row] = await store
+			.select()
+			.from(session)
+			.where(owned(actor, sessionId));
+		if (!row) return null;
+		const rows = await store
+			.select()
+			.from(message)
+			.where(eq(message.sessionId, sessionId))
+			.orderBy(message.id);
+		return {
+			...summary(row),
+			messages: rows.map((m) => ({
+				...m,
+				createdAt: m.createdAt.toISOString(),
+			})),
+		};
+	});
 }
 
 export async function createCopilotSession(

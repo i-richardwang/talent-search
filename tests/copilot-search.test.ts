@@ -23,6 +23,7 @@ const ORIGIN = "http://localhost:3100";
 const PASSWORD = "Synthetic-login-42!";
 
 const sessions = await import("#/capabilities/workspace/sessions");
+const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { pool } = await import("#/platform/db");
 const { actorOf } = await import("#/platform/auth/access");
 const { poolAccessOf } = await import("#/kernel/auth");
@@ -379,6 +380,15 @@ test("整理助手流式入口：模块关闭不存在，未登录、无权与�
 			.rows[0].id,
 	);
 	const sessionId = first.session.id;
+	assert.equal(
+		(await streamRequest(reader, { ...body, sessionId })).status,
+		404,
+	);
+	assert.equal(
+		(await streamRequest(operator, { ...body, extra: "a".repeat(512 * 1024) }))
+			.status,
+		413,
+	);
 	const detail = await sessions.loadCopilotSession(actor, sessionId);
 	assert.equal(detail?.title, "我有哪些清单");
 	assert.deepEqual(
@@ -399,20 +409,33 @@ test("整理助手流式入口：模块关闭不存在，未登录、无权与�
 	});
 
 	const capture = exploreAndCapture();
-	const searchStep = answerCopilotStep((t) =>
-		t.replies.length ? "已找到" : [["ask_search", { query: "推荐系统" }]],
-	);
+	const prior: CopilotTurn[] = [];
+	const searchStep = answerCopilotStep((t) => {
+		prior.push(t);
+		return t.replies.length
+			? "已找到"
+			: [["ask_search", { query: "推荐系统" }]];
+	});
 	const searchEvents = await eventsOf(
 		await streamRequest(operator, { ...body, sessionId }),
 	).finally(() => {
 		capture.stop();
 		searchStep();
 	});
+	assert.deepEqual(prior[0]?.assistants, ["你目前有这些清单。"]);
 	const event = searchEvents.find((e) => e.type === "search");
 	assert.ok(event);
 	assert.ok(
 		searchEvents.indexOf(event) <
 			searchEvents.findIndex((e) => e.type === "text"),
+	);
+	const foreign = await actorFor(await account("foreign_chain", [ORG]));
+	await assert.rejects(
+		sessions.createCopilotSession(foreign, {
+			title: "合成",
+			searchRootId: event.search.turnId,
+		}),
+		/找不到这次搜索/,
 	);
 	const continued = await sessions.loadCopilotSession(actor, sessionId);
 	assert.equal(continued?.searchRootId, event.search.turnId);
@@ -491,6 +514,19 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 			},
 		],
 	};
+	const visible = (account: string) =>
+		withReadSnapshot(
+			{ account },
+			async (client) =>
+				(
+					await client.query(
+						"select id from copilot_message where session_id=$1",
+						[id],
+					)
+				).rowCount,
+		);
+	assert.equal(await visible(owner.id), 2);
+	assert.equal(await visible(other.id), 0);
 	assert.deepEqual(await sessions.listCopilotSessions(other), []);
 	assert.equal(await sessions.loadCopilotSession(other, id), null);
 	assert.equal(await sessions.deleteCopilotSession(other, id), false);
@@ -527,6 +563,7 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 	await withDeployment(
 		resolveDeployment({ TALENT_EDITION: "search" }),
 		async () => {
+			assert.equal(await visible(owner.id), 0);
 			for (const run of [
 				() => sessions.listCopilotSessions(owner),
 				() => sessions.loadCopilotSession(owner, id),

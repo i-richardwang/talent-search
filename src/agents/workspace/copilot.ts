@@ -14,11 +14,15 @@ import {
 } from "#/capabilities/executor";
 import type { RunContext } from "#/capabilities/registry";
 import {
+	COPILOT_AMBIGUOUS_MAX,
+	COPILOT_MESSAGE_CHARS,
+	COPILOT_MESSAGES_MAX,
 	type CopilotActivity,
 	type CopilotMessage,
 	type CopilotPageContext,
 	type CopilotProposal,
 	type CopilotSearch,
+	type CopilotStoredMessage,
 	type CopilotStreamEvent,
 	type CopilotTurnResult,
 	copilotSearch,
@@ -145,6 +149,29 @@ ${searchRules(context, tools)}- ${CALENDAR_RULES}今天和参考日期见下方�
 ${moduleEnabled("pool") && !operate ? "- 当前账号不负责外部候选人的联系与跟进；用户要登记联系或调整跟进人时，告诉用户这需要有相应权限的同事来做。\n" : ""}
 页面信息：${JSON.stringify(context)}
 日期参考：${JSON.stringify(calendarReference(today))}`;
+}
+
+export function resumeConversation(
+	entries: CopilotStoredMessage[],
+	text: string,
+): CopilotMessage[] {
+	return [
+		...entries.slice(1 - COPILOT_MESSAGES_MAX).map(
+			({ role, text, proposal, searches }): CopilotMessage => ({
+				role,
+				text: text.slice(0, COPILOT_MESSAGE_CHARS),
+				searches: searches?.slice(-COPILOT_AMBIGUOUS_MAX),
+				proposal: proposal
+					? {
+							operations: proposal.committedOps ?? proposal.operations,
+							ambiguous: proposal.committed ? undefined : proposal.ambiguous,
+							committed: proposal.committed,
+						}
+					: undefined,
+			}),
+		),
+		{ role: "user" as const, text },
+	];
 }
 
 function modelMessageOf(m: CopilotMessage): ModelMessage {

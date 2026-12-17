@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { runCopilotTurn } from "#/agents/workspace/copilot";
+import { resumeConversation, runCopilotTurn } from "#/agents/workspace/copilot";
 import { failureMessage } from "#/capabilities/errors";
 import {
 	appendCopilotMessage,
@@ -51,10 +51,16 @@ export async function handleCopilotStream(request: Request): Promise<Response> {
 	const text = messages.at(-1)?.text;
 	if (!text) return new Response("请输入消息", { status: 400 });
 	try {
-		const session = sessionId
+		const existing = sessionId
 			? await loadCopilotSession(actor, sessionId)
-			: await createCopilotSession(actor, { title: text, searchRootId });
-		if (!session) return new Response("找不到这段对话", { status: 404 });
+			: null;
+		if (sessionId && !existing)
+			return new Response("找不到这段对话", { status: 404 });
+		const session =
+			existing ??
+			(await createCopilotSession(actor, { title: text, searchRootId }));
+		if (existing)
+			input.data.messages = resumeConversation(existing.messages, text);
 		await appendCopilotMessage(actor, session.id, {
 			role: "user",
 			text,

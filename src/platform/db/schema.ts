@@ -1700,26 +1700,6 @@ export const sourcingListMember = pgTable(
 	],
 );
 
-export const SCOPED_TABLES = [
-	sourcingList,
-	sourcingListMember,
-	personTouch,
-	personOwner,
-	interviewProcess,
-	interviewRound,
-	resumeImport,
-	person,
-	personIdentity,
-	personEducation,
-	employment,
-	resumeFile,
-	profileSource,
-	profileExperience,
-	experience,
-	employeeRecord,
-	experiencePhrase,
-] as const;
-
 export const copilotSession = pgTable(
 	"copilot_session",
 	{
@@ -1737,6 +1717,10 @@ export const copilotSession = pgTable(
 			.defaultNow(),
 	},
 	(t) => [
+		readPolicy(
+			"copilot_session_private",
+			sql`${sql.raw(moduleEnabledSql("copilot"))} and ${t.ownerId} = ${SCOPE}`,
+		),
 		index("copilot_session_recent").on(t.ownerId, t.updatedAt),
 		check("copilot_session_title_length", sql`char_length(${t.title}) <= 200`),
 	],
@@ -1756,7 +1740,33 @@ export const copilotMessage = pgTable(
 		createdAt: created(),
 	},
 	(t) => [
+		readPolicy(
+			"copilot_message_private",
+			sql`${t.sessionId} in (select id from copilot_session)`,
+		),
 		index("copilot_message_order").on(t.sessionId, t.id),
 		check("copilot_message_role", sql`${t.role} in ('user','assistant')`),
 	],
 );
+
+export const SCOPED_TABLES = [
+	copilotSession,
+	copilotMessage,
+	sourcingList,
+	sourcingListMember,
+	personTouch,
+	personOwner,
+	interviewProcess,
+	interviewRound,
+	resumeImport,
+	person,
+	personIdentity,
+	personEducation,
+	employment,
+	resumeFile,
+	profileSource,
+	profileExperience,
+	experience,
+	employeeRecord,
+	experiencePhrase,
+] as const;
