@@ -367,7 +367,7 @@ export function GlobalRightPanel({
 		<DraggablePanel
 			aria-label="AI 助手"
 			placement="right"
-			className="h-full bg-container max-lg:hidden"
+			className="my-2 bg-container max-lg:hidden"
 			classNames={{ content: "overflow-hidden" }}
 			expand={open}
 			onExpandChange={workspace.setCopilotOpen}

@@ -1,5 +1,3 @@
-export { useNavDocked } from "#/components/ui/app-layout";
-
 import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
 import { createContext, use, useEffect } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";

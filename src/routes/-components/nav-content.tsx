@@ -76,7 +76,7 @@ export function NavContent() {
 			</AppNavHeader>
 			<div className="mt-px flex flex-col gap-0.5 px-1">
 				<NavItem
-					active={on("/")}
+					active={on("/") && !(copilot && workspace?.activeSessionId)}
 					icon={SquarePenIcon}
 					render={
 						<Link

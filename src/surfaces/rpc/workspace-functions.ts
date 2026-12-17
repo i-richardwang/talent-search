@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { isCopilotRunActive } from "#/agents/workspace/runs";
+import { isCopilotRunActive, stopCopilotRun } from "#/agents/workspace/runs";
 import { commitCommands, planCommands } from "#/capabilities/executor";
 import * as sessions from "#/capabilities/workspace/sessions";
 import { tokenRequest } from "#/kernel/auth";
@@ -63,9 +63,10 @@ export const loadCopilotSession = createServerFn({ method: "GET" })
 export const deleteCopilotSession = createServerFn({ method: "POST" })
 	.middleware([copilot])
 	.validator(sessionInput)
-	.handler(({ context, data }) =>
-		sessions.deleteCopilotSession(context.viewer, data.sessionId),
-	);
+	.handler(async ({ context, data }) => {
+		await stopCopilotRun(context.viewer, data.sessionId);
+		return sessions.deleteCopilotSession(context.viewer, data.sessionId);
+	});
 export const recordCopilotCommit = createServerFn({ method: "POST" })
 	.middleware([copilot, operating])
 	.validator(

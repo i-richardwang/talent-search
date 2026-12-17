@@ -69,8 +69,9 @@ export function useCopilotSession(
 
 	async function follow(input: CopilotTurnInput | string, startedAt: number) {
 		const reconnect = typeof input === "string";
+		const inputSessionId = reconnect ? input : input.sessionId;
 		const reader: Reader = {
-			id: reconnect ? input : (input.sessionId ?? null),
+			id: inputSessionId ?? null,
 			controller: new AbortController(),
 			stopRequested: false,
 			connected: false,
@@ -85,7 +86,7 @@ export function useCopilotSession(
 		update({});
 		const steps = new Map<string, CopilotActivity>();
 		const connected = () => {
-			if (signal.aborted || !reader.id) return;
+			if (signal.aborted || !reader.id || reader.connected) return;
 			reader.connected = true;
 			if (!reconnect) workspace?.invalidateSessions();
 			if (reader.stopRequested) stop();
@@ -100,7 +101,7 @@ export function useCopilotSession(
 						case "session":
 							reader.id = event.session.id;
 							setChat((prev) => ({ ...prev, summary: event.session }));
-							workspace?.selectSession(event.session.id);
+							if (!inputSessionId) workspace?.selectSession(event.session.id);
 							connected();
 							break;
 						case "activity": {
@@ -116,7 +117,8 @@ export function useCopilotSession(
 							showSearch(
 								event.search.turnId,
 								first &&
-									(!reconnect || event.search.status === "running") &&
+									(!reconnect ||
+										(!context.personId && event.search.status === "running")) &&
 									context.turnId !== event.search.turnId,
 							);
 							break;

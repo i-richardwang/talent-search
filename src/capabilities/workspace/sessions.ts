@@ -51,10 +51,12 @@ const summary = ({
 async function ownedRoot(actor: Actor, turnId?: string) {
 	assertModuleEnabled("copilot");
 	if (!turnId) return null;
-	const [turn] = await db
-		.select({ root: searchTurn.rootTurnId })
-		.from(searchTurn)
-		.where(and(eq(searchTurn.ownerId, actor.id), eq(searchTurn.id, turnId)));
+	const [turn] = await withCorpusSnapshot({ account: actor.id }, (store) =>
+		store
+			.select({ root: searchTurn.rootTurnId })
+			.from(searchTurn)
+			.where(and(eq(searchTurn.ownerId, actor.id), eq(searchTurn.id, turnId))),
+	);
 	if (!turn) throw new Error("找不到这次搜索");
 	return turn.root;
 }
@@ -62,16 +64,27 @@ async function ownedRoot(actor: Actor, turnId?: string) {
 type IsActive = (id: string) => boolean;
 const fields = {
 	...getTableColumns(session),
-	lastAssistant: sql<
-		number | null
-	>`(select m.id from copilot_message m where m.session_id=copilot_session.id and m.role='assistant' order by m.id desc limit 1)`,
-	running: sql<boolean>`coalesce((select m.status='running' from copilot_message m where m.session_id=copilot_session.id and m.role='assistant' order by m.id desc limit 1),false)`,
-	latestTurnId: sql<
-		string | null
-	>`(select t.id from search_turn t where t.root_turn_id=copilot_session.search_root_id and not exists(select from search_turn n where n.parent_turn_id=t.id) limit 1)`,
-	roots: sql<
-		string[]
-	>`array(select distinct t.root_turn_id from copilot_message m cross join lateral jsonb_array_elements(m.searches) s join search_turn t on t.id=s->>'turnId' where m.session_id=copilot_session.id)`,
+	lastAssistant: sql<number | null>`(
+ select m.id from copilot_message m
+ where m.session_id=copilot_session.id and m.role='assistant'
+ order by m.id desc limit 1)`,
+	running: sql<boolean>`coalesce((
+ select m.status='running' from copilot_message m
+ where m.session_id=copilot_session.id and m.role='assistant'
+ order by m.id desc limit 1),false)`,
+	latestTurnId: sql<string | null>`(
+ select t.id from search_turn t
+ where t.owner_id=copilot_session.owner_id and t.root_turn_id=coalesce(copilot_session.search_root_id,(
+ select prev.root_turn_id from copilot_message m
+ cross join lateral jsonb_array_elements(m.searches) with ordinality as ref(item,pos)
+ join search_turn prev on prev.id=ref.item->>'turnId' and prev.owner_id=copilot_session.owner_id
+ where m.session_id=copilot_session.id order by m.id desc,ref.pos desc limit 1))
+ and not exists(select from search_turn n where n.parent_turn_id=t.id) limit 1)`,
+	roots: sql<string[]>`array(
+ select distinct t.root_turn_id from copilot_message m
+ cross join lateral jsonb_array_elements(m.searches) s
+ join search_turn t on t.id=s->>'turnId' and t.owner_id=copilot_session.owner_id
+ where m.session_id=copilot_session.id)`,
 };
 
 export async function recoverOrphanedCopilotRuns(
@@ -189,14 +202,6 @@ export async function startCopilotAssistantTurn(
 			.where(owned(actor, sessionId))
 			.returning({ id: session.id });
 		if (!row) throw new Error("找不到这段对话");
-		const [active] = await tx
-			.select({ id: message.id })
-			.from(message)
-			.where(
-				and(eq(message.sessionId, sessionId), eq(message.status, "running")),
-			)
-			.limit(1);
-		if (active) throw new CopilotConflict();
 		const [user, assistant] = await tx
 			.insert(message)
 			.values([
@@ -216,8 +221,9 @@ export async function startCopilotAssistantTurn(
 					status: "running",
 				},
 			])
+			.onConflictDoNothing()
 			.returning({ id: message.id });
-		if (!user || !assistant) throw new Error("未能保存消息");
+		if (!user || !assistant) throw new CopilotConflict();
 		return { userMessageId: user.id, assistantMessageId: assistant.id };
 	});
 }
@@ -314,7 +320,7 @@ export async function appendCopilotMessage(
 	assertModuleEnabled("copilot");
 	const root = await ownedRoot(
 		actor,
-		searchRootId ?? input.searches?.[0]?.turnId,
+		searchRootId ?? input.searches?.at(-1)?.turnId,
 	);
 	return db.transaction(async (tx) => {
 		const [row] = await tx

@@ -629,3 +629,124 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 		0,
 	);
 });
+
+test("断开当前页面后，重新订阅的两个页面都能看到后续正文和持久化结果", async () => {
+	const username = "cs.replay";
+	await manageAccount({
+		action: "create",
+		orgs: [ORG],
+		username,
+		name: username,
+		password: PASSWORD,
+		poolAccess: "operate",
+	});
+	const cookie = await login(username);
+	const actor = await actorFor(
+		(await pool.query("select id from auth_user where username=$1", [username]))
+			.rows[0].id,
+	);
+	const { id } = await sessions.createCopilotSession(actor, {
+		title: "合成对话",
+	});
+	const { isCopilotRunActive } = await import("#/agents/workspace/runs");
+	const reached = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	const release = answerCopilotStep(async (turn) => {
+		if (!turn.replies.length) return [["list_sourcing_lists", {}]];
+		reached.resolve();
+		await resume.promise;
+		return "重新连接后继续回复。";
+	});
+	try {
+		const response = await streamRequest(cookie, {
+			...turnInput([{ role: "user", text: "查看清单" }]),
+			sessionId: id,
+		});
+		await reached.promise;
+		await response.body?.cancel();
+		assert.equal(isCopilotRunActive(id), true);
+		assert.equal(
+			(await sessions.listCopilotSessions(actor, isCopilotRunActive))[0]
+				?.running,
+			true,
+		);
+		const subscribe = () =>
+			handleCopilotStream(
+				new Request(`${ORIGIN}/api/copilot?sessionId=${id}`, {
+					headers: { host: "localhost:3100", cookie },
+				}),
+			);
+		const readers = [eventsOf(await subscribe()), eventsOf(await subscribe())];
+		resume.resolve();
+		const [one, two] = await Promise.all(readers);
+		assert.deepEqual(one, two);
+		assert.deepEqual(
+			one?.map((e) => e.type),
+			["activity", "text", "text", "result"],
+		);
+		assert.equal(
+			(
+				await sessions.loadCopilotSession(actor, id, isCopilotRunActive)
+			)?.messages.at(-1)?.status,
+			"done",
+		);
+	} finally {
+		resume.resolve();
+		release();
+	}
+});
+
+test("并发提交只保留一对消息，恢复后可继续，跨搜索切换后仍关联全部链", async () => {
+	const actor = await actorFor(await account("cs_chains", [ORG]));
+	const { createTurn } = await import("#/capabilities/search/turn-store");
+	const spec = {
+		kind: "spec" as const,
+		spec: {
+			conditions: [
+				{
+					about: "experience" as const,
+					mode: "must" as const,
+					what: ["合成"] as const,
+				},
+			],
+		},
+	};
+	const first = await createTurn(actor.id, spec);
+	const second = await createTurn(actor.id, spec);
+	const { id } = await sessions.createCopilotSession(actor, { title: "" });
+	const start = (root: string) =>
+		sessions.startCopilotAssistantTurn(actor, id, {
+			userText: "合成问题",
+			searchRootId: root,
+		});
+	const attempts = await Promise.allSettled([
+		start(first.turnId),
+		start(first.turnId),
+	]);
+	assert.equal(attempts.filter((a) => a.status === "fulfilled").length, 1);
+	const conflict = attempts.find((a) => a.status === "rejected");
+	assert.ok(conflict?.reason instanceof sessions.CopilotConflict);
+	const pending = await sessions.loadCopilotSession(actor, id, () => true);
+	assert.equal(pending?.messages.length, 2);
+	assert.equal(pending?.running, true);
+	assert.equal(
+		(await sessions.listCopilotSessions(actor, () => false))[0]?.running,
+		false,
+	);
+	const { assistantMessageId } = await start(second.turnId);
+	await sessions.finishCopilotAssistantTurn(actor, id, assistantMessageId, {
+		text: "已找到",
+		status: "done",
+		activities: [],
+		searches: [],
+		proposal: null,
+	});
+	const last = await createTurn(actor.id, spec, second.turnId);
+	const detail = await sessions.loadCopilotSession(actor, id);
+	assert.equal(detail?.latestTurnId, last.turnId);
+	assert.equal(detail?.searchRootId, second.turnId);
+	assert.deepEqual(
+		new Set(detail?.searchRootIds),
+		new Set([first.turnId, second.turnId]),
+	);
+});

@@ -220,7 +220,7 @@ export function GlobalCommandMenu({
 		{
 			id: "nav:home",
 			title: copilot ? "新对话" : "新搜索",
-			keywords: "home search new 新搜索 首页",
+			keywords: "home search new 新搜索 新对话 首页",
 			icon: SquarePenIcon,
 			onSelect: () => {
 				if (copilot) workspace?.openSession(null);

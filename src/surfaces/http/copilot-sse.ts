@@ -16,6 +16,7 @@ import {
 	type CopilotSessionSummary,
 	type CopilotStreamEvent,
 	copilotSessionId,
+	copilotSessionSummary,
 	copilotTurnInput,
 } from "#/kernel/workspace-ops";
 import { type Actor, requireViewer } from "#/platform/auth/access";
@@ -74,12 +75,10 @@ export async function handleCopilotStream(request: Request): Promise<Response> {
 		if (existing)
 			input.data.messages = resumeConversation(existing.messages, text);
 		await startCopilotRun(actor, session, input.data, text);
-		return eventStream(
-			actor,
-			session.id,
-			request.signal,
-			existing ? undefined : { ...session, running: true },
-		);
+		return eventStream(actor, session.id, request.signal, {
+			...copilotSessionSummary.parse(session),
+			running: true,
+		});
 	} catch (error) {
 		return new Response(failureMessage(error), {
 			status: error instanceof CopilotConflict ? 409 : 400,

@@ -1748,6 +1748,9 @@ export const copilotMessage = pgTable(
 			sql`${t.sessionId} in (select id from copilot_session)`,
 		),
 		index("copilot_message_order").on(t.sessionId, t.id),
+		uniqueIndex("copilot_message_one_running")
+			.on(t.sessionId)
+			.where(sql`status='running'`),
 		check(
 			"copilot_message_status_1",
 			sql`${t.status} in ('running','done','stopped','failed')`,

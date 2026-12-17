@@ -7,7 +7,11 @@ import { useStoredId } from "./stored";
 export function useSessionIndex(viewer: string | null) {
 	const key = `copilot:${viewer}`;
 	const [activeSessionId, selectSession] = useStoredId(key);
-	const [sessions, setSessions] = useState<CopilotSessionSummary[]>([]);
+	const [index, setIndex] = useState<{
+		viewer: string;
+		rows: CopilotSessionSummary[];
+	} | null>(null);
+	const sessions = index && index.viewer === viewer ? index.rows : [];
 	const [sessionsVersion, refresh] = useState(0);
 	const channel = useRef<BroadcastChannel | null>(null);
 	const { page } = useRecents();
@@ -37,7 +41,7 @@ export function useSessionIndex(viewer: string | null) {
 		const request = new AbortController();
 		listCopilotSessions({ signal: request.signal })
 			.then((rows) => {
-				if (!request.signal.aborted) setSessions(rows);
+				if (!request.signal.aborted) setIndex({ viewer, rows });
 			})
 			.catch(() => {});
 		return () => request.abort();

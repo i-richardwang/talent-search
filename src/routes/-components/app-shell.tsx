@@ -14,6 +14,7 @@ import {
 	AppNav,
 	AppNavDrawer,
 	useElementWidth,
+	useNavDocked,
 } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
 import { matchesHotkey } from "#/components/ui/hotkey";
@@ -32,12 +33,7 @@ import { useOpenedOnce } from "../-lib/use-opened-once";
 import { AllRecentsDrawer } from "./all-recents";
 import { GlobalCommandMenu } from "./global-command";
 import { NavContent } from "./nav-content";
-import {
-	InDrawer,
-	NavControlContext,
-	useNavDocked,
-	useNavHotkey,
-} from "./nav-control";
+import { InDrawer, NavControlContext, useNavHotkey } from "./nav-control";
 
 const LazyAssistant = lazy(() =>
 	import("./global-right-panel").then((m) => ({ default: m.GlobalRightPanel })),
@@ -48,7 +44,10 @@ function CopilotSlot({
 	...budget
 }: { width: number } & ReturnType<typeof assistantBudget>) {
 	const workspace = useWorkspaceContext();
-	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen));
+	const watching = workspace?.sessions.some(
+		(s) => s.id === workspace.activeSessionId && s.running,
+	);
+	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen || watching));
 
 	const onToggleShortcut = useEffectEvent((event: KeyboardEvent) => {
 		if (!workspace || !matchesHotkey(event, "mod+j")) return;
