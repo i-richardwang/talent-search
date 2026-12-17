@@ -1915,17 +1915,24 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 			values.values.some((v) => v.name === "开放可聊"),
 	);
 	const { list } = await changeList(actor, {
-		action: "create",
+		kind: "create_list",
 		name: "混合清单",
-		brief: "",
 		root: null,
-		people: [external, employee],
+		members: [{ personId: external }, { personId: employee }],
 	});
 	assert.equal((await listBoard(actor, list, { q: "" }, 1))?.list.members, 2);
-	await changeList(actor, { action: "remove", list, person: external });
+	await changeList(actor, {
+		kind: "list_remove_member",
+		listId: list,
+		personId: external,
+	});
 	assert.equal((await visibleSources(actor, external)).length, 1);
 	assert.equal((await visibleTouches(actor, external)).length, 2);
-	await changeList(actor, { action: "add", list, people: [external] });
+	await changeList(actor, {
+		kind: "list_add_people",
+		listId: list,
+		people: [external],
+	});
 	await pool.query(
 		"update auth_user set external_pool_access='none' where id=$1",
 		[actor],
@@ -1940,8 +1947,13 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 		[employee],
 	);
 	assert.equal(
-		(await changeList(actor, { action: "add", list, people: [external] }))
-			.skipped,
+		(
+			await changeList(actor, {
+				kind: "list_add_people",
+				listId: list,
+				people: [external],
+			})
+		).skipped,
 		1,
 	);
 });

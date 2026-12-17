@@ -196,7 +196,8 @@ test("每项能力都声明模块、数据等级与入口；删除与管理类�
 	const { MODULE_IDS } = await import("#/kernel/modules");
 	const modules = new Set<string>(["core", ...MODULE_IDS]);
 	const ids = new Set<string>();
-	for (const query of [...QUERIES, ...workspaceQueries()]) {
+	const tools = new Set<string>();
+	for (const query of workspaceQueries()) {
 		assert.ok(modules.has(query.module), `${query.id} 的模块`);
 		assert.ok(
 			(TRUST_ZONES as readonly string[]).includes(query.privacy),
@@ -205,10 +206,25 @@ test("每项能力都声明模块、数据等级与入口；删除与管理类�
 		assert.ok(query.channels.length > 0, `${query.id} 的入口`);
 		for (const channel of query.channels)
 			assert.ok((CHANNELS as readonly string[]).includes(channel));
-		assert.ok(query.activity, `${query.id} 的进度说法`);
+		const projected = query.channels.some((channel) => channel !== "ui");
+		assert.equal(
+			Boolean(query.toolName && query.activity),
+			projected,
+			`${query.id} 投射到助手或 MCP 时要有工具名与进度说法，只在界面上用的不带`,
+		);
+		if (query.toolName) tools.add(query.toolName);
 		ids.add(query.id);
 	}
 	assert.equal(ids.size, QUERIES.length + 1, "能力编号不重复");
+	assert.equal(
+		tools.size,
+		workspaceQueries().filter((q) => q.toolName).length,
+		"工具名不重复",
+	);
+	assert.ok(
+		QUERIES.some((q) => q.channels.length === 1 && q.channels[0] === "ui"),
+		"界面专用的只读能力也登记在同一份目录里",
+	);
 	for (const command of Object.values(COMMANDS)) {
 		assert.ok(modules.has(command.module), `${command.kind} 的模块`);
 		assert.ok(command.channels.length > 0, `${command.kind} 的入口`);

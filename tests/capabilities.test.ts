@@ -21,7 +21,7 @@ const {
 	queryInput,
 	runCommand,
 } = await import("#/capabilities/executor");
-const { findPeople, getPersonProfile } = await import(
+const { findPeople, getPersonProfile, personPage } = await import(
 	"#/capabilities/people/queries"
 );
 const { searchTalent } = await import("#/capabilities/search/queries");
@@ -315,5 +315,26 @@ test("只读能力按声明写审计：令牌拿到名单先记访问，读详�
 			/需要外部人才库查看权限/,
 		);
 		assert.equal((await events("view")).length, 3);
+
+		const page = await executeQuery(personPage, session, "ui", {
+			personId: "CAP-E1",
+		});
+		assert.equal(page?.person.personId, "CAP-E1");
+		assert.deepEqual(page?.lists, { members: [], matches: [] });
+		assert.deepEqual((await events("view")).at(-1)?.person_ids, ["CAP-E1"]);
+		assert.equal(
+			await executeQuery(personPage, session, "ui", { personId: "CAP-NONE" }),
+			null,
+		);
+		assert.equal((await events("view")).length, 4, "找不到人不记访问");
+		for (const channel of ["copilot", "mcp"] as const)
+			await assert.rejects(
+				executeQuery(personPage, session, channel, { personId: "CAP-E1" }),
+				/只能在页面上/,
+			);
+		assert.equal(
+			queriesFor(session, "copilot").some((q) => q.id === personPage.id),
+			false,
+		);
 	});
 });

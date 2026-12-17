@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { followFilter, intentFilter } from "./candidates";
 import { orgPathOf } from "./org";
-import { PEOPLE_BATCH_MAX } from "./paging";
 
 export const LIST_STATUSES = ["active", "archived"] as const;
 export type ListStatus = (typeof LIST_STATUSES)[number];
@@ -31,9 +30,6 @@ export const listVisibilitySchema = z.enum(LIST_VISIBILITIES);
 export const listOrgPathSchema = z.string().trim().max(500).nullable();
 export const memberStageSchema = z.enum(MEMBER_STAGES);
 export const memberNoteSchema = z.string().trim().max(MEMBER_NOTE_MAX);
-
-const people = z.array(personIdSchema).max(PEOPLE_BATCH_MAX);
-const root = personIdSchema.nullable();
 
 export const memberEntry = z.object({
 	personId: personIdSchema,
@@ -89,61 +85,6 @@ export function memberChangeRefusal(
 	if (list.status !== "active") return "请先恢复清单";
 	return null;
 }
-
-export const listMutation = z.discriminatedUnion("action", [
-	z.object({
-		action: z.literal("create"),
-		name: listNameSchema,
-		brief: listBriefSchema,
-		root,
-		visibility: listVisibilitySchema.optional(),
-		orgPath: listOrgPathSchema.optional(),
-		people: people.default([]),
-		members: z.array(memberEntry).max(PEOPLE_BATCH_MAX).optional(),
-	}),
-	z.object({
-		action: z.literal("edit"),
-		list: listIdSchema,
-		name: listNameSchema.optional(),
-		brief: listBriefSchema.optional(),
-		root: root.optional(),
-		visibility: listVisibilitySchema.optional(),
-		orgPath: listOrgPathSchema.optional(),
-	}),
-	z.object({
-		action: z.literal("status"),
-		list: listIdSchema,
-		status: z.enum(LIST_STATUSES),
-	}),
-	z.object({ action: z.literal("delete"), list: listIdSchema }),
-	z.object({ action: z.literal("link"), list: listIdSchema, root }),
-	z.object({ action: z.literal("add"), list: listIdSchema, people }),
-	z.object({
-		action: z.literal("stage"),
-		list: listIdSchema,
-		person: personIdSchema,
-		stage: memberStageSchema,
-	}),
-	z.object({
-		action: z.literal("note"),
-		list: listIdSchema,
-		person: personIdSchema,
-		note: memberNoteSchema,
-	}),
-	z.object({
-		action: z.literal("upsert-member"),
-		list: listIdSchema,
-		person: personIdSchema,
-		stage: memberStageSchema.optional(),
-		note: memberNoteSchema.optional(),
-	}),
-	z.object({
-		action: z.literal("remove"),
-		list: listIdSchema,
-		person: personIdSchema,
-	}),
-]);
-export type ListMutation = z.input<typeof listMutation>;
 
 export const memberFilter = z.object({
 	q: z.string().max(64).default(""),

@@ -255,31 +255,37 @@ export async function seedWorkbench(
 	for (const entry of lists) {
 		const user = userId(entry.owner);
 		const { list } = await changeList(user, {
-			action: "create",
+			kind: "create_list",
 			name: entry.name,
 			brief: entry.brief,
 			root: entry.search ? rootId(entry.search) : null,
 			visibility: entry.visibility,
 			orgPath: entry.orgPath ?? null,
-			people: Object.keys(entry.members).map(personId),
+			members: Object.keys(entry.members).map((person) => ({
+				personId: personId(person),
+			})),
 		});
 		for (const [person, note] of Object.entries(entry.members))
 			if (note)
 				await changeList(user, {
-					action: "note",
-					list,
-					person: personId(person),
+					kind: "list_upsert_member",
+					listId: list,
+					personId: personId(person),
 					note,
 				});
 		for (const [person, stage] of Object.entries(entry.stages ?? {}))
 			await changeList(user, {
-				action: "stage",
-				list,
-				person: personId(person),
+				kind: "list_upsert_member",
+				listId: list,
+				personId: personId(person),
 				stage,
 			});
 		if (entry.archived)
-			await changeList(user, { action: "status", list, status: "archived" });
+			await changeList(user, {
+				kind: "list_set_status",
+				listId: list,
+				status: "archived",
+			});
 	}
 	return results;
 }

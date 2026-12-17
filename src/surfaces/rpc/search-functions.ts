@@ -7,8 +7,10 @@ import {
 	listTerms,
 	listTermTree,
 } from "#/capabilities/corpus/terms";
+import { executeQuery } from "#/capabilities/executor";
 import { searchPersonCards } from "#/capabilities/people/cards";
-import { peoplePage, personDetail } from "#/capabilities/people/data";
+import { peoplePage } from "#/capabilities/people/data";
+import { personPage, personPageInput } from "#/capabilities/people/queries";
 import { validateCommit } from "#/capabilities/search/commit-input";
 import { explainThread, type ThreadTurn } from "#/capabilities/search/explain";
 import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/capabilities/search/keywords";
@@ -24,13 +26,11 @@ import {
 	restartTurn,
 	type SearchMode,
 } from "#/capabilities/search/turn-store";
-import { linkedLists, personLists } from "#/capabilities/sourcing/lists";
+import { linkedLists } from "#/capabilities/sourcing/lists";
 import { tableQuery } from "#/kernel/paging";
 import { escapeLike } from "#/kernel/sql";
 import { profileConfigured } from "#/platform/ai/router";
-import { recordPeople } from "#/platform/audit/audit";
-import { pool } from "#/platform/db";
-import { type Scope, withReadSnapshot } from "#/platform/db/snapshot";
+import { withReadSnapshot } from "#/platform/db/snapshot";
 import { enabledModules, moduleEnabled } from "#/platform/runtime/deployment";
 import { authenticated } from "./auth-functions";
 
@@ -69,39 +69,11 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 		},
 	);
 
-async function viewed<T extends { person: { personId: string } }>(
-	viewer: { id: string },
-	personId: string,
-	load: (scope: Scope, personId: string) => Promise<T | null>,
-) {
-	const scope = { account: viewer.id };
-	const detail = await load(scope, personId);
-	if (!detail) return null;
-	await recordPeople(pool, {
-		action: "view",
-		userId: viewer.id,
-		personIds: [detail.person.personId],
-	});
-	return {
-		...detail,
-		lists: moduleEnabled("sourcing")
-			? await personLists(viewer.id, detail.person.personId)
-			: { members: [], matches: [] },
-	};
-}
-
 export const fetchPerson = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.validator(
-		z.object({
-			personId: z.string().min(1).max(64),
-			listId: z.uuid().optional(),
-		}),
-	)
+	.validator(personPageInput)
 	.handler(({ data, context }) =>
-		viewed(context.viewer, data.personId, (scope, personId) =>
-			personDetail(scope, personId, data.listId),
-		),
+		executeQuery(personPage, context.viewer, "ui", data),
 	);
 
 export const commitTurn = createServerFn({ method: "POST" })

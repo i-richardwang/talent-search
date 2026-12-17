@@ -134,6 +134,22 @@ export const deleteSourceOp = z.object({
 	sourceId: z.string().min(1).max(64),
 });
 
+/**
+ * 寻访清单命令在界面通道上的完整结构：界面逐条提交、领域写服务执行都只认这一种说法，
+ * 助手与外部令牌能用的清单命令是它的子集。
+ */
+export const sourcingCommand = z.discriminatedUnion("kind", [
+	uiCreateListOp,
+	uiListUpdateOp,
+	listSetStatusOp,
+	deleteListOp,
+	listAddPeopleOp,
+	listUpsertMemberOp,
+	listRemoveMemberOp,
+]);
+export type SourcingCommand = z.input<typeof sourcingCommand>;
+export type SourcingCommandKind = SourcingCommand["kind"];
+
 /** 界面确认时提交的批量操作：各命令在界面通道上的完整结构。 */
 export const workspaceOp = z.discriminatedUnion("kind", [
 	recordTouchOp,

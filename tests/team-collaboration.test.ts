@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { roleLine } from "#/kernel/person-status";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
+import type { SourcingCommand } from "#/kernel/workspace-ops";
 import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
 
 const stop = await setup({ corpusWriter: true });
@@ -621,49 +622,47 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 	await assert.rejects(
 		changeList(techOp, {
-			action: "create",
+			kind: "create_list",
 			name: "越权集团清单",
-			brief: "",
 			root: null,
 			visibility: "org",
 			orgPath: ORG,
-			people: [],
 		}),
 		/权限范围内/,
 	);
 	await assert.rejects(
 		changeList(techOp, {
-			action: "create",
+			kind: "create_list",
 			name: "越权销售清单",
-			brief: "",
 			root: null,
 			visibility: "org",
 			orgPath: SALES_ORG,
-			people: [],
 		}),
 		/权限范围内/,
 	);
 	await assert.rejects(
 		changeList(techOp, {
-			action: "create",
+			kind: "create_list",
 			name: "私有带组织",
-			brief: "",
 			root: null,
 			visibility: "private",
 			orgPath: TECH_ORG,
-			people: [],
 		}),
 		/私有清单/,
 	);
 
 	const { list: sharedList, added: sharedAdded } = await changeList(techOp, {
-		action: "create",
+		kind: "create_list",
 		name: "研发架构师重点寻访",
 		brief: "Q4 核心架构师岗位",
 		root: privateRoot,
 		visibility: "org",
 		orgPath: ` ${ORG} > 研发部 `,
-		people: ["EMP-TECH-1", "EXT-TECH-1", "EXT-PUB-1"],
+		members: [
+			{ personId: "EMP-TECH-1" },
+			{ personId: "EXT-TECH-1" },
+			{ personId: "EXT-PUB-1" },
+		],
 	});
 	assert.equal(sharedAdded, 3);
 
@@ -710,9 +709,9 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal(bannedVisible.rowCount, 0);
 	await assert.rejects(
 		changeList(bannedOp, {
-			action: "stage",
-			list: sharedList,
-			person: "EMP-TECH-1",
+			kind: "list_upsert_member",
+			listId: sharedList,
+			personId: "EMP-TECH-1",
 			stage: "跟进中",
 		}),
 		/账号不可用/,
@@ -737,92 +736,94 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 	await assert.rejects(
 		changeList(coe, {
-			action: "stage",
-			list: sharedList,
-			person: "EXT-TECH-1",
+			kind: "list_upsert_member",
+			listId: sharedList,
+			personId: "EXT-TECH-1",
 			stage: "跟进中",
 		}),
-		/找不到这位清单成员/,
+		/找不到这位人员/,
 	);
 	await assert.rejects(
 		changeList(coe, {
-			action: "note",
-			list: sharedList,
-			person: "EXT-TECH-1",
+			kind: "list_upsert_member",
+			listId: sharedList,
+			personId: "EXT-TECH-1",
 			note: "越权备注",
 		}),
-		/找不到这位清单成员/,
+		/找不到这位人员/,
 	);
 	await assert.rejects(
 		changeList(coe, {
-			action: "remove",
-			list: sharedList,
-			person: "EXT-TECH-1",
+			kind: "list_remove_member",
+			listId: sharedList,
+			personId: "EXT-TECH-1",
 		}),
 		/仅清单创建人或管理员/,
 	);
 
 	for (const edit of [
-		{ action: "add", people: ["EXT-PUB-1"] },
-		{ action: "stage", person: "EXT-PUB-1", stage: "跟进中" },
-		{ action: "note", person: "EXT-PUB-1", note: "备注" },
-	] as const)
-		await assert.rejects(
-			changeList(
-				readerOnly,
-				edit.action === "add"
-					? { ...edit, list: sharedList, people: [...edit.people] }
-					: { ...edit, list: sharedList },
-			),
-			/只读/,
-		);
+		{ kind: "list_add_people", listId: sharedList, people: ["EXT-PUB-1"] },
+		{
+			kind: "list_upsert_member",
+			listId: sharedList,
+			personId: "EXT-PUB-1",
+			stage: "跟进中",
+		},
+		{
+			kind: "list_upsert_member",
+			listId: sharedList,
+			personId: "EXT-PUB-1",
+			note: "备注",
+		},
+	] satisfies SourcingCommand[])
+		await assert.rejects(changeList(readerOnly, edit), /只读/);
 	await assert.rejects(
 		changeList(opA, {
-			action: "remove",
-			list: sharedList,
-			person: "EMP-TECH-1",
+			kind: "list_remove_member",
+			listId: sharedList,
+			personId: "EMP-TECH-1",
 		}),
 		/仅清单创建人或管理员/,
 	);
 	await changeList(admin, {
-		action: "remove",
-		list: sharedList,
-		person: "EXT-PUB-1",
+		kind: "list_remove_member",
+		listId: sharedList,
+		personId: "EXT-PUB-1",
 	});
 	await changeList(opA, {
-		action: "add",
-		list: sharedList,
+		kind: "list_add_people",
+		listId: sharedList,
 		people: ["EXT-PUB-1"],
 	});
 	await changeList(coe, {
-		action: "stage",
-		list: sharedList,
-		person: "EMP-TECH-1",
+		kind: "list_upsert_member",
+		listId: sharedList,
+		personId: "EMP-TECH-1",
 		stage: "已推荐",
 	});
 	await changeList(opA, {
-		action: "stage",
-		list: sharedList,
-		person: "EXT-TECH-1",
+		kind: "list_upsert_member",
+		listId: sharedList,
+		personId: "EXT-TECH-1",
 		stage: "已推荐",
 	});
 	await changeList(opA, {
-		action: "stage",
-		list: sharedList,
-		person: "EXT-PUB-1",
+		kind: "list_upsert_member",
+		listId: sharedList,
+		personId: "EXT-PUB-1",
 		stage: "跟进中",
 	});
 	await changeList(opA, {
-		action: "note",
-		list: sharedList,
-		person: "EXT-TECH-1",
+		kind: "list_upsert_member",
+		listId: sharedList,
+		personId: "EXT-TECH-1",
 		note: "本周四终面",
 	});
 
 	await assert.rejects(
 		changeList(opA, {
-			action: "edit",
-			list: sharedList,
+			kind: "list_update",
+			listId: sharedList,
 			name: "篡改标题",
 			brief: "",
 			root: null,
@@ -830,15 +831,19 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		/找不到这份清单/,
 	);
 	await assert.rejects(
-		changeList(opA, { action: "status", list: sharedList, status: "archived" }),
+		changeList(opA, {
+			kind: "list_set_status",
+			listId: sharedList,
+			status: "archived",
+		}),
 		/找不到这份清单/,
 	);
 	await assert.rejects(
-		changeList(opA, { action: "link", list: sharedList, root: null }),
+		changeList(opA, { kind: "list_update", listId: sharedList, root: null }),
 		/找不到这份清单/,
 	);
 	await assert.rejects(
-		changeList(opA, { action: "delete", list: sharedList }),
+		changeList(opA, { kind: "delete_list", listId: sharedList }),
 		/找不到这份清单/,
 	);
 
@@ -910,8 +915,8 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 
 	await changeList(techOp, {
-		action: "edit",
-		list: sharedList,
+		kind: "list_update",
+		listId: sharedList,
 		name: "研发架构师重点寻访（更新）",
 		brief: "Q4 核心架构师岗位",
 		root: privateRoot,
@@ -922,22 +927,22 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	);
 
 	await changeList(techOp, {
-		action: "status",
-		list: sharedList,
+		kind: "list_set_status",
+		listId: sharedList,
 		status: "archived",
 	});
 	await assert.rejects(
 		changeList(opA, {
-			action: "stage",
-			list: sharedList,
-			person: "EXT-TECH-1",
+			kind: "list_upsert_member",
+			listId: sharedList,
+			personId: "EXT-TECH-1",
 			stage: "已推荐",
 		}),
 		/请先恢复清单/,
 	);
 	await changeList(techOp, {
-		action: "status",
-		list: sharedList,
+		kind: "list_set_status",
+		listId: sharedList,
 		status: "active",
 	});
 
@@ -951,16 +956,14 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal(coePeople.total, 3);
 	assert.ok(coePeople.rows.every((row) => row.talentType === "在职员工"));
 	const { list: own } = await changeList(opA, {
-		action: "create",
+		kind: "create_list",
 		name: "本人短名单",
-		brief: "",
 		root: null,
-		people: [],
 	});
 	await changeList(techOp, {
-		action: "note",
-		list: sharedList,
-		person: "EMP-TECH-1",
+		kind: "list_upsert_member",
+		listId: sharedList,
+		personId: "EMP-TECH-1",
 		note: "更新评审",
 	});
 	assert.equal((await homeLists(opA))[0]?.id, own);
@@ -1095,45 +1098,41 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 	assert.deepEqual(await ids({ follow: "unset" }), ["FU-DUE", "FU-AUTHOR"]);
 
 	const { list: mine } = await changeList(opX, {
-		action: "create",
+		kind: "create_list",
 		name: "跟进合成清单",
-		brief: "",
 		root: null,
-		people: ["FU-DUE", "FU-LATER"],
+		members: [{ personId: "FU-DUE" }, { personId: "FU-LATER" }],
 	});
 	await changeList(opX, {
-		action: "stage",
-		list: mine,
-		person: "FU-DUE",
+		kind: "list_upsert_member",
+		listId: mine,
+		personId: "FU-DUE",
 		stage: "跟进中",
 	});
 	const { list: archived } = await changeList(opX, {
-		action: "create",
+		kind: "create_list",
 		name: "已归档合成清单",
-		brief: "",
 		root: null,
-		people: ["FU-DUE"],
+		members: [{ personId: "FU-DUE" }],
 	});
 	await changeList(opX, {
-		action: "status",
-		list: archived,
+		kind: "list_set_status",
+		listId: archived,
 		status: "archived",
 	});
 	await changeList(opY, {
-		action: "create",
+		kind: "create_list",
 		name: "同事私有清单",
-		brief: "",
 		root: null,
-		people: ["FU-DUE"],
+		members: [{ personId: "FU-DUE" }],
 	});
 	const { list: shared } = await changeList(opY, {
-		action: "create",
+		kind: "create_list",
 		name: "同事共享清单",
-		brief: "",
 		root: null,
 		visibility: "org",
 		orgPath: ORG,
-		people: ["FU-LATER"],
+		members: [{ personId: "FU-LATER" }],
 	});
 	const withLists = await followUps(opX, {
 		view: "owned",

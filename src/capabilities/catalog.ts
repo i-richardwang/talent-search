@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import type { CommandKind } from "#/kernel/workspace-ops";
-import { findPeople, getPersonProfile } from "./people/queries";
+import { findPeople, getPersonProfile, personPage } from "./people/queries";
 import { POOL_COMMANDS } from "./pool/commands";
 import { listAssignees, listCandidates, listFollowUps } from "./pool/queries";
 import type { AnyQuery, CommandCapability } from "./registry";
@@ -15,8 +15,9 @@ export const COMMANDS = {
 	...POOL_COMMANDS,
 } satisfies { [K in CommandKind]: CommandCapability<K> };
 
-/** 工作台只读能力，按此顺序投射为助手与 MCP 的工具。 */
+/** 全部只读能力；带工具名的按此顺序投射为助手与 MCP 的工具，其余只在界面上用。 */
 export const QUERIES: readonly AnyQuery[] = [
+	personPage,
 	findPeople,
 	getPersonProfile,
 	searchTalent,

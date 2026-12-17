@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 import type {
-	ListMutation,
 	ListStatus,
 	ListVisibility,
 	MemberStage,
 } from "#/kernel/sourcing-list";
+import type { SourcingCommand } from "#/kernel/workspace-ops";
 import { ORG_TREE } from "./admin";
 
 const initialList = {
@@ -85,8 +85,8 @@ export function useSampleLists() {
 export const loadChoices = async () => [...choices];
 export const loadLists = async () => lists;
 export const loadMyOrganizations = async () => ORG_TREE;
-export async function saveList({ data }: { data: ListMutation }) {
-	const id = data.action === "create" ? crypto.randomUUID() : data.list;
+export async function saveList({ data }: { data: SourcingCommand }) {
+	const id = data.kind === "create_list" ? crypto.randomUUID() : data.listId;
 	const previous = lists.find((l) => l.id === id);
 	const list: SampleList = {
 		...initialList,
@@ -97,36 +97,42 @@ export async function saveList({ data }: { data: ListMutation }) {
 	};
 	let added = 0,
 		existing = 0;
-	if (data.action === "create" || data.action === "edit") {
+	const join = (person: string) => {
+		if (person in list.notes) existing++;
+		else {
+			list.notes[person] = "";
+			list.stages[person] = "待评估";
+			added++;
+		}
+	};
+	if (data.kind === "create_list" || data.kind === "list_update") {
 		if (data.name !== undefined) list.name = data.name;
 		if (data.brief !== undefined) list.brief = data.brief;
 		if (data.visibility !== undefined) list.visibility = data.visibility;
 		if (data.orgPath !== undefined) list.orgPath = data.orgPath;
-	}
-	if ("root" in data && data.root !== undefined) {
-		list.root = data.root;
-		list.turn = data.root;
-		list.title = choices.find((c) => c.id === data.root)?.title ?? "";
-	}
-	if ("people" in data && data.people)
-		for (const person of data.people) {
-			if (person in list.notes) existing++;
-			else {
-				list.notes[person] = "";
-				list.stages[person] = "待评估";
-				added++;
-			}
+		if (data.root !== undefined) {
+			list.root = data.root;
+			list.turn = data.root;
+			list.title = choices.find((c) => c.id === data.root)?.title ?? "";
 		}
-	if (data.action === "note") list.notes[data.person] = data.note;
-	if (data.action === "stage") list.stages[data.person] = data.stage;
-	if (data.action === "remove") {
-		delete list.notes[data.person];
-		delete list.stages[data.person];
 	}
-	if (data.action === "status") list.status = data.status;
+	if (data.kind === "create_list")
+		for (const member of data.members ?? []) join(member.personId);
+	if (data.kind === "list_add_people")
+		for (const person of data.people) join(person);
+	if (data.kind === "list_upsert_member") {
+		if (!(data.personId in list.notes)) join(data.personId);
+		if (data.note !== undefined) list.notes[data.personId] = data.note;
+		if (data.stage !== undefined) list.stages[data.personId] = data.stage;
+	}
+	if (data.kind === "list_remove_member") {
+		delete list.notes[data.personId];
+		delete list.stages[data.personId];
+	}
+	if (data.kind === "list_set_status") list.status = data.status;
 	list.members = Object.keys(list.notes).length;
 	lists = lists.filter((l) => l.id !== id);
-	if (data.action !== "delete") lists = [list, ...lists];
+	if (data.kind !== "delete_list") lists = [list, ...lists];
 	for (const notify of listeners) notify();
 	return { list: id, added, existing, skipped: 0 };
 }

@@ -120,15 +120,7 @@ export const createList = defineCommand({
 		};
 	},
 	commit: async (actor, op) => {
-		const result = await changeList(actor.id, {
-			action: "create",
-			name: op.name,
-			brief: op.brief,
-			root: op.root ?? null,
-			visibility: op.visibility,
-			orgPath: op.orgPath,
-			members: op.members,
-		});
+		const result = await changeList(actor.id, op);
 		const { added, skipped, addedIds } = result;
 		return {
 			status: "applied",
@@ -198,15 +190,7 @@ export const updateList = defineCommand({
 				listId: op.listId,
 				result: unchanged(op.listId),
 			};
-		const result = await changeList(actor.id, {
-			action: "edit",
-			list: op.listId,
-			name: op.name,
-			brief: op.brief,
-			root: op.root,
-			visibility: op.visibility,
-			orgPath: op.orgPath,
-		});
+		const result = await changeList(actor.id, op);
 		return {
 			status: "applied",
 			message: "已更新清单信息",
@@ -259,13 +243,7 @@ export const upsertListMember = defineCommand({
 		};
 	},
 	commit: async (actor, op) => {
-		const result = await changeList(actor.id, {
-			action: "upsert-member",
-			list: op.listId,
-			person: op.personId,
-			stage: op.stage,
-			note: op.note,
-		});
+		const result = await changeList(actor.id, op);
 		if (!result.added && op.stage === undefined && op.note === undefined)
 			return {
 				status: "skipped",
@@ -317,11 +295,7 @@ export const addListPeople = defineCommand({
 		};
 	},
 	commit: async (actor, op) => {
-		const result = await changeList(actor.id, {
-			action: "add",
-			list: op.listId,
-			people: op.people,
-		});
+		const result = await changeList(actor.id, op);
 		const { added, existing, skipped, addedIds } = result;
 		return {
 			status: added ? "applied" : "skipped",
@@ -358,11 +332,7 @@ export const removeListMember = defineCommand({
 		};
 	},
 	commit: async (actor, op) => {
-		const result = await changeList(actor.id, {
-			action: "remove",
-			list: op.listId,
-			person: op.personId,
-		});
+		const result = await changeList(actor.id, op);
 		return {
 			status: "applied",
 			message: "已移出清单",
@@ -402,11 +372,7 @@ export const setListStatus = defineCommand({
 		};
 	},
 	commit: async (actor, op) => {
-		const result = await changeList(actor.id, {
-			action: "status",
-			list: op.listId,
-			status: op.status,
-		});
+		const result = await changeList(actor.id, op);
 		return {
 			status: "applied",
 			message: `清单已${op.status === "archived" ? "归档" : "恢复"}`,
@@ -430,7 +396,7 @@ export const deleteList = defineCommand({
 		message: "清单已删除",
 		people: [],
 		listId: op.listId,
-		result: await changeList(actor.id, { action: "delete", list: op.listId }),
+		result: await changeList(actor.id, op),
 	}),
 });
 

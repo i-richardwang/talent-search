@@ -35,6 +35,8 @@ import type {
 	Channel,
 	MutateCommand,
 	RunContext,
+	ToolQuery,
+	TypedQuery,
 	Written,
 } from "./registry";
 import { blocked } from "./verdict";
@@ -75,13 +77,16 @@ const resolved = <T>(value: T | ((arg: never) => T), arg: unknown): T =>
 
 /* ---------------- 查询 ---------------- */
 
-/** 当前账号在这个入口能用的只读能力，按目录顺序。 */
+/** 当前账号在助手或 MCP 上能用的只读工具，按目录顺序。 */
 export function queriesFor(
 	actor: Actor,
-	channel: Channel,
+	channel: Exclude<Channel, "ui">,
 	queries: readonly AnyQuery[] = QUERIES,
-): AnyQuery[] {
-	return queries.filter((q) => refusalOf(q, actor, channel) === null);
+): ToolQuery[] {
+	return queries.filter(
+		(q): q is ToolQuery =>
+			q.toolName !== undefined && refusalOf(q, actor, channel) === null,
+	);
 }
 
 export const describeQuery = (query: AnyQuery, actor: Actor) =>
@@ -112,19 +117,19 @@ async function audit<I, O>(
 }
 
 /** 执行一项只读能力：门禁、按账号裁剪的入参校验、运行，再按声明写完审计才返回。 */
-export async function executeQuery(
-	query: AnyQuery,
+export async function executeQuery<O = Record<string, unknown>>(
+	query: TypedQuery<O>,
 	actor: Actor,
 	channel: Channel,
 	raw: unknown,
 	context: RunContext = {},
-): Promise<Record<string, unknown>> {
+): Promise<O> {
 	const refusal = refusalOf(query, actor, channel);
 	if (refusal) throw new Error(refusal);
 	const input = queryInput(query, actor).parse(raw);
 	const output = await query.run(actor, input, context);
 	await audit(query.audit, actor, input, output);
-	return output;
+	return output as O;
 }
 
 /* ---------------- 命令 ---------------- */

@@ -129,13 +129,11 @@ await addExternalCandidate({
 });
 await addTouch(OWNER, "MOD-X1", TOUCH);
 const { list } = await changeList(OWNER, {
-	action: "create",
+	kind: "create_list",
 	name: "模块共享清单",
-	brief: "",
 	root: null,
 	visibility: "org",
 	orgPath: ORG,
-	people: [],
 	members: [{ personId: "MOD-E1" }, { personId: "MOD-X1" }],
 });
 await pool.query(
@@ -356,7 +354,11 @@ test("未开放的模块从写入口到接口都关着", async () => {
 	};
 	await inEdition("search", async () => {
 		await assert.rejects(
-			changeList(OWNER, { action: "add", list, people: ["MOD-E2"] }),
+			changeList(OWNER, {
+				kind: "list_add_people",
+				listId: list,
+				people: ["MOD-E2"],
+			}),
 			/当前版本没有开放「寻访协作」/,
 		);
 		await assert.rejects(
@@ -403,7 +405,11 @@ test("内部寻访不开外部人才库：账号上保留的只读档不再挡�
 	assert.equal(abilitiesOf(stored, ALL_MODULES)["list:collaborate"], false);
 	assert.equal(await editable(), false);
 	await assert.rejects(
-		changeList(reader, { action: "add", list, people: ["MOD-E2"] }),
+		changeList(reader, {
+			kind: "list_add_people",
+			listId: list,
+			people: ["MOD-E2"],
+		}),
 		/只读账号无法修改共享清单成员/,
 	);
 	await inEdition("sourcing", async () => {
@@ -415,8 +421,8 @@ test("内部寻访不开外部人才库：账号上保留的只读档不再挡�
 		);
 		assert.equal(await editable(), true);
 		const { added } = await changeList(reader, {
-			action: "add",
-			list,
+			kind: "list_add_people",
+			listId: list,
 			people: ["MOD-E2"],
 		});
 		assert.equal(added, 1);

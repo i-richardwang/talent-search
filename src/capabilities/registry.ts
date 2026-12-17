@@ -37,16 +37,16 @@ export type QueryCapability<
 	O = unknown,
 > = {
 	id: string;
-	/** 投射为助手与 MCP 工具时的名字。 */
-	toolName: string;
+	/** 投射为助手与 MCP 工具时的名字；只在界面上用的能力没有。 */
+	toolName?: string;
 	module: CapabilityModule;
 	ability?: Ability;
 	/** 结果携带的数据等级：只有能承接这一等级的模型区域才可以拿到这个工具。 */
 	privacy: TrustZone;
 	channels: readonly Channel[];
 	audit: AuditPolicy<z.output<S>, O>;
-	/** 助手执行这项能力时给用户看的进度说法。 */
-	activity: string;
+	/** 助手执行这项能力时给用户看的进度说法；只在界面上用的能力没有。 */
+	activity?: string;
 	/** 依赖的外部条件（例如模型端点）没备好时返回原因，此时任何入口都不投射这项能力。 */
 	prerequisite?: () => string | null;
 	/** 默认纯只读；设为 false 表示会留下可见记录（如新建搜索链），外部 MCP 不标为纯只读。 */
@@ -64,13 +64,30 @@ export type RunContext = {
 
 export type AnyQuery = QueryCapability<z.ZodObject, Record<string, unknown>>;
 
+/** 能投射为助手或 MCP 工具的只读能力：带工具名与进度说法。 */
+export type ToolQuery = AnyQuery & { toolName: string; activity: string };
+
+/** 投射到助手或 MCP 的能力必须给出工具名与进度说法；只在界面上用的不给。 */
+type Projection =
+	| { channels: readonly ["ui"]; toolName?: never; activity?: never }
+	| { channels: readonly Channel[]; toolName: string; activity: string };
+
+declare const OUTPUT: unique symbol;
+
+/** 目录按擦除后的类型统一存放；入口直接执行某项能力时凭这个标记拿回结果类型。 */
+export type TypedQuery<O> = AnyQuery & { readonly [OUTPUT]?: O };
+
 /** 结果类型只从 run 推断，审计声明按它校验。 */
-export function defineQuery<S extends z.ZodObject, O extends object>(
-	spec: Omit<QueryCapability<S, O>, "audit"> & {
-		audit: AuditPolicy<z.output<S>, NoInfer<O>>;
-	},
-): AnyQuery {
-	return spec as unknown as AnyQuery;
+export function defineQuery<S extends z.ZodObject, O extends object | null>(
+	spec: Omit<
+		QueryCapability<S, O>,
+		"audit" | "channels" | "toolName" | "activity"
+	> &
+		Projection & {
+			audit: AuditPolicy<z.output<S>, NoInfer<O>>;
+		},
+): TypedQuery<O> {
+	return spec as unknown as TypedQuery<O>;
 }
 
 export type Effect = "mutate" | "destructive" | "admin";

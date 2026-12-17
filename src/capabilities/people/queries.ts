@@ -1,8 +1,9 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { personLists } from "#/capabilities/sourcing/lists";
-import { personIdSchema } from "#/kernel/sourcing-list";
+import { listIdSchema, personIdSchema } from "#/kernel/sourcing-list";
 import { withReadSnapshot } from "#/platform/db/snapshot";
+import { moduleEnabled } from "#/platform/runtime/deployment";
 import { defineQuery } from "../registry";
 import { cardOf, searchPersonCards } from "./cards";
 import { personDetail } from "./data";
@@ -151,4 +152,36 @@ export const getPersonProfile = defineQuery({
 		};
 	},
 	audit: [{ kind: "view-people", people: (out) => [out.person.personId] }],
+});
+
+export const personPageInput = z.object({
+	personId: personIdSchema,
+	listId: listIdSchema.optional(),
+});
+
+/** 档案页：完整资料加上所在寻访清单与可加入的关联搜索；找不到或看不到时为空，不记访问。 */
+export const personPage = defineQuery({
+	id: "people.detail",
+	module: "core",
+	privacy: "workspace",
+	channels: ["ui"],
+	description:
+		"打开一个人的档案页：完整资料、所在寻访清单与关联搜索里的匹配情况。从清单进入时带上 listId。",
+	input: personPageInput,
+	run: async (actor, { personId, listId }) => {
+		const detail = await personDetail({ account: actor.id }, personId, listId);
+		if (!detail) return null;
+		return {
+			...detail,
+			lists: moduleEnabled("sourcing")
+				? await personLists(actor.id, detail.person.personId)
+				: { members: [], matches: [] },
+		};
+	},
+	audit: [
+		{
+			kind: "view-people",
+			people: (out) => (out ? [out.person.personId] : []),
+		},
+	],
 });

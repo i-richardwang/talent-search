@@ -161,8 +161,8 @@ export function PersonLists({
 										onClick={async () => {
 											if (
 												await applyList({
-													action: "add",
-													list: m.listId,
+													kind: "list_add_people",
+													listId: m.listId,
 													people: [person],
 												})
 											)
@@ -209,7 +209,13 @@ function RemoveFromList({
 					content: "这个人在这份清单里的阶段和备注会一起删掉，不能恢复。",
 					okText: "移出",
 					onOk: async () => {
-						if (await applyList({ action: "remove", list: list.id, person }))
+						if (
+							await applyList({
+								kind: "list_remove_member",
+								listId: list.id,
+								personId: person,
+							})
+						)
 							await router.invalidate();
 					},
 				})

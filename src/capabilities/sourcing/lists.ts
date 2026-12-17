@@ -16,10 +16,8 @@ import { labelsInSentence } from "#/kernel/search/query";
 import type { SearchSpec } from "#/kernel/search/spec";
 import {
 	DEFAULT_STAGE,
-	type ListMutation,
 	type ListStatus,
 	type ListVisibility,
-	listMutation,
 	type MemberEntry,
 	type MemberFilter,
 	type MemberStage,
@@ -27,6 +25,11 @@ import {
 	validateListRange,
 } from "#/kernel/sourcing-list";
 import { escapeLike } from "#/kernel/sql";
+import {
+	type SourcingCommand,
+	type SourcingCommandKind,
+	sourcingCommand,
+} from "#/kernel/workspace-ops";
 import { pool } from "#/platform/db";
 import {
 	canCollaborateListSql,
@@ -154,9 +157,16 @@ async function upsertMember(
 		: { added: 0, existing: 1, skipped: 0, addedIds: [] as string[] };
 }
 
-export async function changeList(user: string, input: ListMutation) {
+/** 只有创建人能改清单本身；成员的增改移按共享协作口径判定。 */
+const OWNER_COMMANDS = new Set<SourcingCommandKind>([
+	"list_update",
+	"list_set_status",
+	"delete_list",
+]);
+
+export async function changeList(user: string, input: SourcingCommand) {
 	assertModuleEnabled("sourcing");
-	const data = listMutation.parse(input);
+	const command = sourcingCommand.parse(input);
 	const c = await pool.connect();
 	let discard = true;
 	try {
@@ -170,7 +180,7 @@ export async function changeList(user: string, input: ListMutation) {
 		);
 		if (!actor) throw new Error("账号不可用");
 
-		const list = data.action === "create" ? randomUUID() : data.list;
+		const list = command.kind === "create_list" ? randomUUID() : command.listId;
 		let lockedMeta:
 			| {
 					name: string;
@@ -181,12 +191,7 @@ export async function changeList(user: string, input: ListMutation) {
 			  }
 			| undefined;
 
-		if (
-			data.action === "edit" ||
-			data.action === "link" ||
-			data.action === "status" ||
-			data.action === "delete"
-		) {
+		if (OWNER_COMMANDS.has(command.kind)) {
 			const locked = await c.query<NonNullable<typeof lockedMeta>>(
 				`select name, brief, search_root_id as root, visibility, org_path as "orgPath"
 				 from sourcing_list where id=$1 and owner_id=$2 for update`,
@@ -194,7 +199,7 @@ export async function changeList(user: string, input: ListMutation) {
 			);
 			if (!locked.rows.length) throw new Error("找不到这份清单");
 			lockedMeta = locked.rows[0];
-		} else if (data.action !== "create") {
+		} else if (command.kind !== "create_list") {
 			const {
 				rows: [locked],
 			} = await c.query<{ status: ListStatus; owner_id: string }>(
@@ -213,15 +218,15 @@ export async function changeList(user: string, input: ListMutation) {
 					? { status: locked.status, isOwner: locked.owner_id === user }
 					: undefined,
 				actor,
-				data.action === "remove" ? "remove" : "edit",
+				command.kind === "list_remove_member" ? "remove" : "edit",
 			);
 			if (refusal) throw new Error(refusal);
 		}
 
-		if ("root" in data && data.root) {
+		if ("root" in command && command.root) {
 			const root = await c.query(
 				"select id from search_turn where id=$1 and root_turn_id=id and owner_id=$2 for key share",
-				[data.root, user],
+				[command.root, user],
 			);
 			if (!root.rowCount) throw new Error("找不到这次搜索");
 		}
@@ -232,113 +237,93 @@ export async function changeList(user: string, input: ListMutation) {
 			skipped: 0,
 			addedIds: [] as string[],
 		};
-		switch (data.action) {
-			case "create": {
+		switch (command.kind) {
+			case "create_list": {
 				const scope = await resolveVisibility(
 					c,
 					user,
-					data.visibility,
-					data.orgPath,
+					command.visibility,
+					command.orgPath,
 				);
 				await c.query(
 					"insert into sourcing_list(id,owner_id,name,brief,visibility,org_path,search_root_id) values($1,$2,$3,$4,$5,$6,$7)",
 					[
 						list,
 						user,
-						data.name,
-						data.brief,
+						command.name,
+						command.brief,
 						scope.visibility,
 						scope.orgPath,
-						data.root,
+						command.root ?? null,
 					],
 				);
-				const entries = [
-					...data.people.map((personId) => ({ personId })),
-					...(data.members ?? []),
-				];
-				if (entries.length) counts = await addVisible(c, user, list, entries);
+				if (command.members?.length)
+					counts = await addVisible(c, user, list, command.members);
 				break;
 			}
-			case "edit": {
+			case "list_update": {
 				const scope = await resolveVisibility(
 					c,
 					user,
-					data.visibility,
-					data.orgPath,
+					command.visibility,
+					command.orgPath,
 					lockedMeta,
 				);
 				await c.query(
 					"update sourcing_list set name=$2,brief=$3,search_root_id=$4,visibility=$5,org_path=$6 where id=$1",
 					[
 						list,
-						data.name ?? lockedMeta?.name,
-						data.brief ?? lockedMeta?.brief,
-						data.root !== undefined ? data.root : (lockedMeta?.root ?? null),
+						command.name ?? lockedMeta?.name,
+						command.brief ?? lockedMeta?.brief,
+						command.root !== undefined
+							? command.root
+							: (lockedMeta?.root ?? null),
 						scope.visibility,
 						scope.orgPath,
 					],
 				);
 				break;
 			}
-			case "link":
-				await c.query(
-					"update sourcing_list set search_root_id=$2 where id=$1",
-					[list, data.root],
-				);
-				break;
-			case "status":
+			case "list_set_status":
 				await c.query("update sourcing_list set status=$2 where id=$1", [
 					list,
-					data.status,
+					command.status,
 				]);
 				break;
-			case "delete":
+			case "delete_list":
 				await c.query("delete from sourcing_list where id=$1", [list]);
 				break;
-			case "add":
+			case "list_add_people":
 				counts = await addVisible(
 					c,
 					user,
 					list,
-					data.people.map((personId) => ({ personId })),
+					command.people.map((personId) => ({ personId })),
 				);
 				break;
-			case "upsert-member":
+			case "list_upsert_member":
 				counts = await upsertMember(c, user, list, {
-					personId: data.person,
-					stage: data.stage,
-					note: data.note,
+					personId: command.personId,
+					stage: command.stage,
+					note: command.note,
 				});
 				break;
-			case "stage":
-			case "note":
-			case "remove": {
+			case "list_remove_member": {
 				const visible = await asReader(c, user, () =>
 					c.query(
 						"select 1 from sourcing_list_member where list_id=$1 and person_id=$2",
-						[list, data.person],
+						[list, command.personId],
 					),
 				);
 				if (!visible.rowCount) throw new Error("找不到这位清单成员");
-				if (data.action === "stage")
-					await c.query(
-						"update sourcing_list_member set stage=$3, updated_by=$4 where list_id=$1 and person_id=$2",
-						[list, data.person, data.stage, user],
-					);
-				else if (data.action === "note")
-					await c.query(
-						"update sourcing_list_member set note=$3, updated_by=$4 where list_id=$1 and person_id=$2",
-						[list, data.person, data.note, user],
-					);
-				else
-					await c.query(
-						"delete from sourcing_list_member where list_id=$1 and person_id=$2",
-						[list, data.person],
-					);
+				await c.query(
+					"delete from sourcing_list_member where list_id=$1 and person_id=$2",
+					[list, command.personId],
+				);
 				break;
 			}
 		}
-		if (data.action !== "create" && data.action !== "delete")
+		if (command.kind !== "create_list" && command.kind !== "delete_list")
 			await c.query("update sourcing_list set updated_at=now() where id=$1", [
 				list,
 			]);
