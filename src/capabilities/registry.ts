@@ -51,15 +51,18 @@ export type QueryCapability<
 	prerequisite?: () => string | null;
 	/** 默认纯只读；设为 false 表示会留下可见记录（如新建搜索链），外部 MCP 不标为纯只读。 */
 	readOnly?: boolean;
+	/** 同一步里不与其他独占工具并行，例如搜索链只能逐轮追加。 */
+	serial?: true;
 	description: string | ((actor: Actor) => string);
 	input: S | ((actor: Actor) => S);
 	run: (actor: Actor, input: z.output<S>, context: RunContext) => Promise<O>;
 };
 
-/** 入口交给能力的运行环境：调用方中止时停下，长任务可以随时报告进度说法。 */
+/** 入口交给能力的运行环境：调用方中止时停下，长任务报告进度说法，附带产物交给入口自行收集。 */
 export type RunContext = {
 	signal?: AbortSignal;
 	progress?: (label: string) => void;
+	artifact?: (kind: string, payload: unknown) => void;
 };
 
 export type AnyQuery = QueryCapability<z.ZodObject, Record<string, unknown>>;

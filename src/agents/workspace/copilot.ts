@@ -20,6 +20,7 @@ import {
 	type CopilotSearch,
 	type CopilotStreamEvent,
 	type CopilotTurnResult,
+	copilotSearch,
 	copilotTurnInput,
 	WORKSPACE_OPS_MAX,
 } from "#/kernel/workspace-ops";
@@ -212,8 +213,13 @@ export async function runCopilotTurn(
 		},
 		failed: (callId: string) => failed.add(callId),
 	};
-	// 提议以最后一次为准，搜索链只能逐轮追加：这两类在同一步里也逐个执行。
+	// 提议以最后一次为准，声明 serial 的查询（如搜索链逐轮追加）同样不能在同一步里并行。
 	const exclusive = serial();
+	const artifact = (kind: string, payload: unknown) => {
+		if (kind !== "search") return;
+		const search = copilotSearch.safeParse(payload);
+		if (search.success) searches.push(search.data);
+	};
 	const tools: ToolSet = {};
 	const queries = queriesFor(actor, "copilot", {
 		queries: workspaceQueries(namesOnPage(context)),
@@ -224,19 +230,16 @@ export async function runCopilotTurn(
 		const run: ToolRun<z.ZodObject> = (args, ctx) =>
 			executeQuery(query, actor, "copilot", args, {
 				...ctx,
+				artifact,
 				zone: ZONE,
-			}).then((out) => {
-				if (query.toolName === ASK_TOOL) searches.push(searchOf(out));
-				return out;
 			});
 		tools[query.toolName] = asAiTool(
 			{
 				description: describeQuery(query, actor),
 				input: queryInput(query, actor),
-				run:
-					query.toolName === ASK_TOOL
-						? (args, ctx) => exclusive(() => run(args, ctx))
-						: run,
+				run: query.serial
+					? (args, ctx) => exclusive(() => run(args, ctx))
+					: run,
 			},
 			hooks,
 		);
@@ -331,8 +334,4 @@ export async function runCopilotTurn(
 			return { reply: PROPOSED, proposal: latest.proposal, searches };
 		throw new Error(FAILED);
 	}
-}
-
-function searchOf(out: Record<string, unknown>): CopilotSearch {
-	return { turnId: String(out.turnId), title: String(out.title ?? "") };
 }

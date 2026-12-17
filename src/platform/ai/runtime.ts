@@ -27,7 +27,6 @@ export type AgentEvent =
 	| { type: "step_start"; step: number }
 	| { type: "tool_start"; tool: string; callId: string }
 	| { type: "tool_end"; tool: string; callId: string; ok: boolean }
-	| { type: "artifact"; kind: string; payload: unknown }
 	| { type: "text_delta"; text: string }
 	| { type: "done"; text: string }
 	| { type: "error"; message: string; fault: AgentFault };

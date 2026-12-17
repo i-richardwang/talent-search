@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { defineQuery } from "../registry";
-import { discover } from "./discover";
+import { discover, discoverInput, normalizeMatch } from "./discover";
 import {
 	addKeyword,
 	conditionsOfKeywords,
@@ -79,8 +79,6 @@ export const searchTalent = defineQuery({
 	],
 });
 
-const NAMES_MAX = 12;
-
 /** 目录分布只回人数统计与库内写法，不含任何人，按当前账号的查看范围计数。 */
 export const discoverCatalog = defineQuery({
 	id: "search.discover",
@@ -91,16 +89,11 @@ export const discoverCatalog = defineQuery({
 	activity: "查看人才库分布",
 	description:
 		"查看人才库的分布与写法，只返回人数统计，不返回具体的人，很快。不带 relation 时返回各目录视图的行数与评级、状态记录的覆盖概况；带 relation 与 column 时返回有限取值列（如职级、学历、名企圈、公司性质）每个取值的人数；公司、部门、学校名在 match 里写要找的名字，返回人才库里包含它的写法与人数；查评级或状态的取值时在 stream 里写记录流名。适合在搜人之前确认取值与写法。",
-	input: z.object({
-		relation: z.string().trim().min(1).max(40).optional(),
-		column: z.string().trim().min(1).max(60).optional(),
-		stream: z.string().trim().min(1).max(60).optional(),
-		match: z.array(z.string().trim().min(1).max(64)).max(NAMES_MAX).optional(),
-	}),
-	run: (actor, { match, ...input }) =>
+	input: discoverInput,
+	run: (actor, input) =>
 		discover(
 			{ account: actor.id },
-			{ ...input, match: match && [...new Set(match)] },
+			{ ...input, match: normalizeMatch(input.match) },
 		),
 	audit: "none",
 });
