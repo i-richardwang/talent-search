@@ -1,13 +1,6 @@
-import { Link, useHydrated } from "@tanstack/react-router";
-import {
-	CheckIcon,
-	EyeIcon,
-	LoaderCircleIcon,
-	PencilLineIcon,
-	RotateCwIcon,
-} from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { type ReactNode, type Ref, useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { EyeIcon, PencilLineIcon, RotateCwIcon } from "lucide-react";
+import type { Ref } from "react";
 import type { AttemptFault } from "#/capabilities/search/attempt-fault";
 import {
 	FAULT_COPY,
@@ -21,7 +14,6 @@ import { Accordion } from "#/components/ui/accordion";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
-import { CopyButton } from "#/components/ui/copy-button";
 import { Divider } from "#/components/ui/divider";
 import { AnsweredQuestion, Question } from "#/components/ui/question";
 import { Tag } from "#/components/ui/tag";
@@ -41,10 +33,16 @@ import {
 	stepTitle,
 	type TraceStep,
 } from "#/kernel/search/trace";
-import { ELAPSED_SHOW_AFTER_MS, lasting, useElapsed } from "../-lib/elapsed";
+import {
+	Actions,
+	AssistantReply,
+	ChatProcess,
+	Elapsed,
+	StatusCell,
+	UserBubble,
+} from "../../../-components/chat-timeline";
+import { ThreadScrollArea } from "../../../-components/thread-scroll-area";
 import { ConditionList } from "./condition-detail";
-import { IconCell } from "./icon-cell";
-import { ThreadScrollArea } from "./thread-scroll-area";
 
 function diff(previous: Turn | null, spec: QueryCondition[]) {
 	if (previous === null) return { added: spec, removed: [] };
@@ -102,40 +100,6 @@ function editText(previous: Turn | null, spec: QueryCondition[]) {
 	return parts.length > 0
 		? `你修改了搜索条件：${parts.join("；")}`
 		: "你修改了搜索条件";
-}
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** 依赖浏览器本地时区，仅在水合后调用。 */
-function clockOf(at: number) {
-	const d = new Date(at);
-	const now = new Date();
-	const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-	const md = `${d.getMonth() + 1}月${d.getDate()}日`;
-	const text =
-		d.toDateString() === now.toDateString()
-			? hm
-			: d.getFullYear() === now.getFullYear()
-				? `${md} ${hm}`
-				: `${d.getFullYear()}年${md}`;
-	const full = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}:${pad(d.getSeconds())}`;
-	return { full, text };
-}
-
-function Elapsed({
-	since,
-	type,
-}: {
-	since: number | null;
-	type: "tertiary" | "quaternary";
-}) {
-	const elapsed = useElapsed(since);
-	if (elapsed < ELAPSED_SHOW_AFTER_MS) return null;
-	return (
-		<Text className="shrink-0" type={type}>
-			（{lasting(elapsed)}）
-		</Text>
-	);
 }
 
 export function Thread({
@@ -213,32 +177,6 @@ export function Thread({
 	);
 }
 
-function Clock({ at }: { at: number }) {
-	const hydrated = useHydrated();
-	const clock = hydrated ? clockOf(at) : null;
-	return (
-		<Text
-			className="reveal min-h-5 whitespace-nowrap"
-			size="xs"
-			type="secondary"
-		>
-			{clock && (
-				<time dateTime={new Date(at).toISOString()} title={clock.full}>
-					{clock.text}
-				</time>
-			)}
-		</Text>
-	);
-}
-
-function Actions({ children }: { children: ReactNode }) {
-	return (
-		<div className="reveal flex w-fit items-center" role="menubar">
-			{children}
-		</div>
-	);
-}
-
 function ViewResult({ turnId }: { turnId: string }) {
 	return (
 		<ActionIcon
@@ -304,22 +242,8 @@ function Round({
 
 	return (
 		<li aria-current={current ? "page" : undefined} className="flex flex-col">
-			<div className="group/reveal flex flex-col items-end gap-2 py-2 ps-9">
-				<Clock at={round.at} />
-				<p className="max-w-full whitespace-pre-wrap break-words rounded-lg bg-fill-tertiary px-3 py-2">
-					{said}
-				</p>
-				<Actions>
-					<CopyButton content={said} size="small" />
-				</Actions>
-			</div>
-			<div className="group/reveal flex flex-col gap-2 py-2">
-				<div className="flex items-center gap-2">
-					<Text className="whitespace-nowrap" weight="medium">
-						AI
-					</Text>
-					<Clock at={lastStepAt(round.at, trace)} />
-				</div>
+			<UserBubble at={round.at} text={said} />
+			<AssistantReply at={lastStepAt(round.at, trace)}>
 				<div className="flex w-full min-w-0 flex-col gap-2">
 					{trace.length > 0 ? (
 						<Process live={running} since={startedAt} steps={trace} />
@@ -346,7 +270,7 @@ function Round({
 					{failure && <Fault fault={failure} onRetry={onRetry} />}
 				</div>
 				{resultNav}
-			</div>
+			</AssistantReply>
 		</li>
 	);
 }
@@ -388,7 +312,7 @@ function Fault({
 	);
 }
 
-function Note({
+export function Note({
 	notes: { says, choices },
 	next,
 	onAnswer,
@@ -486,30 +410,7 @@ function foundLine(f: FoundTrace): string[] {
 	return lines;
 }
 
-function StatusCell({ live }: { live: boolean }) {
-	return live ? (
-		<IconCell className="text-fg-secondary" icon={LoaderCircleIcon} spin />
-	) : (
-		<IconCell className="text-success" icon={CheckIcon} />
-	);
-}
-
-const HEADLINE_DEBOUNCE_MS = 320;
-
-function useDebounced(value: string, live: boolean) {
-	const [shown, setShown] = useState(value);
-	useEffect(() => {
-		if (!live) {
-			setShown(value);
-			return;
-		}
-		const timer = setTimeout(() => setShown(value), HEADLINE_DEBOUNCE_MS);
-		return () => clearTimeout(timer);
-	}, [value, live]);
-	return live ? shown : value;
-}
-
-function Process({
+export function Process({
 	steps,
 	live,
 	since,
@@ -518,89 +419,25 @@ function Process({
 	live: boolean;
 	since: number | null;
 }) {
-	const [open, setOpen] = useState(live);
-	const [openedByHand, setOpenedByHand] = useState(false);
-	const [wasLive, setWasLive] = useState(live);
-	if (wasLive !== live) {
-		setWasLive(live);
-		if (wasLive && !openedByHand) setOpen(false);
-	}
-
-	const latest = steps[steps.length - 1];
+	const latest = steps.at(-1);
 	const current = latest ? stepTitle(latest) : null;
-	const count = `检索人才库 ${steps.length} 步`;
-	const headline = useDebounced(
-		open || !current ? count : `${current.action} ${current.keyword}`,
-		live,
-	);
-	const took = latest && since !== null ? latest.at - since : 0;
-
-	const title = (
-		<span className="flex min-w-0 items-center gap-1.5">
-			<StatusCell live={live} />
-			{live ? (
-				<span className="flex min-h-(--text-base--line-height) min-w-0 items-center gap-1.5">
-					<span className="relative min-w-0 overflow-hidden">
-						<AnimatePresence initial={false} mode="popLayout">
-							<motion.span
-								animate={{ opacity: 1, y: 0 }}
-								className="flex min-h-(--text-base--line-height) items-center"
-								exit={{ opacity: 0, y: -8 }}
-								initial={{ opacity: 0, y: 8 }}
-								key={headline}
-								transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
-							>
-								<Text ellipsis shiny type="secondary">
-									{headline}
-								</Text>
-							</motion.span>
-						</AnimatePresence>
-					</span>
-					<Elapsed since={since} type="quaternary" />
-				</span>
-			) : (
-				<span className="flex min-w-0 items-center gap-1.5">
-					<Text ellipsis type="secondary">
-						{count}
-					</Text>
-					{took >= 1000 && (
-						<Text className="shrink-0" type="quaternary">
-							{lasting(took)}
-						</Text>
-					)}
-				</span>
-			)}
-		</span>
-	);
-
 	return (
-		<Accordion
-			items={[
-				{
-					children: (
-						<ol className="flex flex-col gap-2 pt-1 pb-2">
-							{steps.map((step, i) => (
-								// biome-ignore lint/suspicious/noArrayIndexKey: 步骤只追加不改序，位置就是一步的身份；并行的两步可以记在同一毫秒
-								<li key={i}>
-									<StepRow step={step} />
-								</li>
-							))}
-						</ol>
-					),
-					key: "process",
-					title,
-				},
-			]}
-			onValueChange={(keys) => {
-				const next = keys.includes("process");
-				if (next) setOpenedByHand(true);
-				setOpen(next);
-			}}
-			value={open ? ["process"] : []}
-		/>
+		<ChatProcess
+			count={`检索人才库 ${steps.length} 步`}
+			current={current ? `${current.action} ${current.keyword}` : undefined}
+			live={live}
+			since={since}
+			endedAt={latest?.at}
+		>
+			{steps.map((step, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: 只追加的步骤可能发生在同一毫秒
+				<li key={i}>
+					<StepRow step={step} />
+				</li>
+			))}
+		</ChatProcess>
 	);
 }
-
 export function stepFindings(step: TraceStep): string[] {
 	switch (step.tool) {
 		case "find": {

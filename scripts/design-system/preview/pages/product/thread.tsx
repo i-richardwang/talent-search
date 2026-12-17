@@ -17,12 +17,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
 import {
 	ConditionDetail,
 	ConditionList,
 } from "#/routes/s/$turnId/-components/condition-detail";
 import { Thread } from "#/routes/s/$turnId/-components/thread";
-import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";
