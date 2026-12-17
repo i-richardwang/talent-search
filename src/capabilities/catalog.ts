@@ -9,7 +9,7 @@ import { getSearchTurn, listRecentSearches } from "./search/turns";
 import { SOURCING_COMMANDS } from "./sourcing/commands";
 import { getSourcingList, listSourcingLists } from "./sourcing/queries";
 
-/** 编译期强制覆盖全部命令种类：新增命令只需在所属能力域声明一次并登记到这里。 */
+/** 编译期强制覆盖全部命令种类。 */
 export const COMMANDS = {
 	...SOURCING_COMMANDS,
 	...POOL_COMMANDS,

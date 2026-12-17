@@ -62,7 +62,6 @@ const CHANNEL_MODULE: Record<Channel, ModuleId | null> = {
 	mcp: "mcp",
 };
 
-/** 入口、模块、账号能力三道门，任何一道不通过都给出中文原因。 */
 function refusalOf(gate: Gate, actor: Actor, channel: Channel): string | null {
 	const entry = CHANNEL_MODULE[channel];
 	if (entry && !moduleEnabled(entry)) return moduleClosedMessage(entry);
@@ -80,8 +79,6 @@ const resolved = <T>(value: T | ((arg: never) => T), arg: unknown): T =>
 		? (value as (arg: unknown) => T)(arg)
 		: (value as T);
 
-/* ---------------- 查询 ---------------- */
-
 /**
  * 调用方所在的信任区：给出时只放行数据等级不高于它的能力。
  * 模型驱动的入口须给出自己的区域，避免把更高等级的数据交给只能承接低等级的模型。
@@ -94,7 +91,6 @@ function zoneRefusal(query: AnyQuery, zone: TrustZone | undefined) {
 		: null;
 }
 
-/** 当前账号在助手或 MCP 上能用的只读工具，按目录顺序。 */
 export function queriesFor(
 	actor: Actor,
 	channel: Exclude<Channel, "ui">,
@@ -156,8 +152,6 @@ export async function executeQuery<O = Record<string, unknown>>(
 	return output as O;
 }
 
-/* ---------------- 命令 ---------------- */
-
 type AnyMutate = MutateCommand<WorkspaceOpKind>;
 
 const BATCH_KINDS = (Object.keys(COMMANDS) as CommandKind[]).filter(
@@ -190,7 +184,6 @@ const batchSchema = (channel: Channel) => {
 	>;
 };
 
-/** 当前账号在这个入口能发起的常规修改，按目录顺序。 */
 export function commandsFor(actor: Actor, channel: Channel): AnyMutate[] {
 	return BATCH_KINDS.map(mutateOf).filter(
 		(command) => refusalOf(command, actor, channel) === null,
@@ -309,7 +302,7 @@ function summaryOf(actor: Actor, written: Written[]) {
 
 /**
  * 逐项委托领域服务执行，每项各自短事务、各自加锁，不把整批揉成一个长事务；
- * 一项失败不影响其他项，回执逐项说明。成功写入的项合记一条审计。
+ * 一项失败不影响其他项，回执逐项说明。声明 batch 审计的成功项合记一条。
  */
 export async function commitCommands(
 	actor: Actor,
@@ -332,7 +325,7 @@ export async function commitCommands(
 				...outcome
 			} = await command.commit(actor, op);
 			receipts.push({ index, kind: op.kind, ...outcome });
-			if (outcome.status === "applied")
+			if (outcome.status === "applied" && command.audit === "batch")
 				written.push({ kind: op.kind, people, label });
 		} catch (error) {
 			receipts.push({

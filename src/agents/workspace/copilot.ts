@@ -55,8 +55,7 @@ type ToolRun<S extends z.ZodType> = (
 	context: RunContext & { callId: string },
 ) => Promise<ToolBody>;
 
-/** 同一步里的工具调用按到达顺序逐个执行，用于不能并行的工具。 */
-function serial() {
+function inArrivalOrder() {
 	let tail: Promise<unknown> = Promise.resolve();
 	return <T>(work: () => Promise<T>): Promise<T> => {
 		const run = tail.then(work);
@@ -180,7 +179,6 @@ function namesOnPage(context: CopilotPageContext) {
 
 export type CopilotWatch = {
 	signal?: AbortSignal;
-	/** 给出时边做边推送进度与正文；不给则只在结束时返回结果。 */
 	onEvent?: (event: CopilotStreamEvent) => void;
 };
 
@@ -214,7 +212,7 @@ export async function runCopilotTurn(
 		failed: (callId: string) => failed.add(callId),
 	};
 	// 提议以最后一次为准，声明 serial 的查询（如搜索链逐轮追加）同样不能在同一步里并行。
-	const exclusive = serial();
+	const exclusive = inArrivalOrder();
 	const artifact = (kind: string, payload: unknown) => {
 		if (kind !== "search") return;
 		const search = copilotSearch.safeParse(payload);

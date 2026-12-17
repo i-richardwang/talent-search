@@ -12,7 +12,6 @@ import type {
 import type { Actor } from "#/platform/auth/access";
 import type { Facts, OpRefs } from "./facts";
 
-/** 同一项能力可以投射到的入口：网页界面、站内整理助手、外部个人工作台 MCP。 */
 export const CHANNELS = ["ui", "copilot", "mcp"] as const;
 export type Channel = (typeof CHANNELS)[number];
 
@@ -37,7 +36,6 @@ export type QueryCapability<
 	O = unknown,
 > = {
 	id: string;
-	/** 投射为助手与 MCP 工具时的名字；只在界面上用的能力没有。 */
 	toolName?: string;
 	module: CapabilityModule;
 	ability?: Ability;
@@ -45,7 +43,7 @@ export type QueryCapability<
 	privacy: TrustZone;
 	channels: readonly Channel[];
 	audit: AuditPolicy<z.output<S>, O>;
-	/** 助手执行这项能力时给用户看的进度说法；只在界面上用的能力没有。 */
+	/** 助手执行时给用户看的进度说法。 */
 	activity?: string;
 	/** 依赖的外部条件（例如模型端点）没备好时返回原因，此时任何入口都不投射这项能力。 */
 	prerequisite?: () => string | null;
@@ -58,7 +56,6 @@ export type QueryCapability<
 	run: (actor: Actor, input: z.output<S>, context: RunContext) => Promise<O>;
 };
 
-/** 入口交给能力的运行环境：调用方中止时停下，长任务报告进度说法，附带产物交给入口自行收集。 */
 export type RunContext = {
 	signal?: AbortSignal;
 	progress?: (label: string) => void;
@@ -67,10 +64,8 @@ export type RunContext = {
 
 export type AnyQuery = QueryCapability<z.ZodObject, Record<string, unknown>>;
 
-/** 能投射为助手或 MCP 工具的只读能力：带工具名与进度说法。 */
 export type ToolQuery = AnyQuery & { toolName: string; activity: string };
 
-/** 投射到助手或 MCP 的能力必须给出工具名与进度说法；只在界面上用的不给。 */
 type Projection =
 	| { channels: readonly ["ui"]; toolName?: never; activity?: never }
 	| { channels: readonly Channel[]; toolName: string; activity: string };
@@ -100,6 +95,18 @@ export type ChannelsOf<E extends Effect> = E extends "mutate"
 	? readonly Channel[]
 	: readonly "ui"[];
 
+/**
+ * 命令的审计落点。batch：经 commitCommands 成功写入的项合记一条，界面逐条执行不另记；
+ * transactional：领域服务在自己的事务里写，与业务改动同生同灭；none：不记。
+ */
+export const COMMAND_AUDITS = ["batch", "transactional", "none"] as const;
+export type CommandAudit = (typeof COMMAND_AUDITS)[number];
+
+/** 批量合记只发生在 commitCommands，而它只执行常规修改。 */
+type AuditOf<E extends Effect> = E extends "mutate"
+	? CommandAudit
+	: Exclude<CommandAudit, "batch">;
+
 export type Verdict = Omit<OperationPreviewItem, "index" | "kind">;
 
 export type Applied<R = unknown> = {
@@ -126,6 +133,7 @@ type CommandBase<K extends CommandKind, E extends Effect, R> = {
 	ability: Ability;
 	effect: E;
 	channels: ChannelsOf<E>;
+	audit: AuditOf<E>;
 	input: z.ZodObject | ((channel: Channel) => z.ZodObject);
 	commit: (actor: Actor, op: OpOf<K>) => Promise<Applied<R>>;
 };
