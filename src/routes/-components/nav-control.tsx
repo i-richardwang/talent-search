@@ -9,6 +9,8 @@ const TOGGLE_NAV_KEYS = "mod+[";
 interface NavControl {
 	openDrawer: () => void;
 	openCommand: () => void;
+	docked: boolean;
+	canDockAssistant: boolean;
 	expanded: boolean;
 	toggle: () => void;
 	prefs: NavPrefs;

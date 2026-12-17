@@ -15,11 +15,9 @@ export function CopilotToolbar({
 	const title = session?.title || "新对话";
 	return (
 		<NavHeader
+			className="border-b border-border-secondary"
 			left={
-				<span
-					className="truncate ps-2 font-medium text-fg-secondary"
-					title={title}
-				>
+				<span className="truncate ps-2 font-medium text-fg" title={title}>
 					{title}
 				</span>
 			}

@@ -1,9 +1,15 @@
 import { useMatchRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { SearchIcon, SparklesIcon } from "lucide-react";
+import {
+	ChevronRightIcon,
+	ListIcon,
+	SearchIcon,
+	SparklesIcon,
+	UserRoundIcon,
+	UsersIcon,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Alert } from "#/components/ui/alert";
 import { Block, BlockLink } from "#/components/ui/block";
-import { Button } from "#/components/ui/button";
 import {
 	ChatInput,
 	ChatInputArea,
@@ -19,7 +25,6 @@ import {
 	DrawerTitle,
 } from "#/components/ui/drawer";
 import { Empty } from "#/components/ui/empty";
-import { Hotkey } from "#/components/ui/hotkey";
 import { Icon } from "#/components/ui/icon";
 import { Markdown } from "#/components/ui/markdown";
 import { Tag } from "#/components/ui/tag";
@@ -50,13 +55,27 @@ import { ThreadScrollArea } from "./thread-scroll-area";
 
 function contextTags(context: CopilotPageContext) {
 	return [
-		context.turnId &&
-			(context.searchTitle ? `当前搜索：${context.searchTitle}` : "当前搜索"),
-		context.listName && `当前清单：${context.listName}`,
-		context.selectedPeople?.length &&
-			`已选 ${context.selectedPeople.length} 人`,
-		context.personName && `当前查看：${context.personName}`,
-	].filter((tag): tag is string => Boolean(tag));
+		context.turnId
+			? {
+					icon: SearchIcon,
+					label: context.searchTitle
+						? `当前搜索：${context.searchTitle}`
+						: "当前搜索",
+				}
+			: null,
+		context.listName
+			? { icon: ListIcon, label: `当前清单：${context.listName}` }
+			: null,
+		context.selectedPeople?.length
+			? {
+					icon: UsersIcon,
+					label: `已选 ${context.selectedPeople.length} 人`,
+				}
+			: null,
+		context.personName
+			? { icon: UserRoundIcon, label: `当前查看：${context.personName}` }
+			: null,
+	].filter((tag): tag is NonNullable<typeof tag> => Boolean(tag));
 }
 
 function Reply({
@@ -80,7 +99,7 @@ function Reply({
 	const live = at === undefined;
 	const current = activities?.findLast((a) => a.state === "running");
 	return (
-		<AssistantReply at={at ?? since}>
+		<AssistantReply at={at ?? since} copyText={live ? undefined : text}>
 			{activities?.length ? (
 				<ChatProcess
 					live={live}
@@ -120,7 +139,7 @@ function Reply({
 					</p>
 				)
 			)}
-			{text && <Markdown>{text}</Markdown>}
+			{text && <Markdown compact>{text}</Markdown>}
 			{searches?.map((search) => (
 				<Block
 					key={search.turnId}
@@ -243,18 +262,38 @@ export function GlobalRightPanel({
 								description="可以找人、查看资料，或整理待确认的操作"
 								icon={SparklesIcon}
 								action={
-									<div className="mt-2 flex flex-col items-stretch gap-2">
+									<div className="mt-3 flex w-full flex-col gap-1.5">
 										{prompts.map((prompt) => (
-											<Button
-												size="small"
+											<Block
 												key={prompt}
-												onClick={() => {
-													setDraft(prompt);
-													input.current?.focus();
-												}}
+												clickable
+												horizontal
+												align="center"
+												gap={8}
+												paddingBlock={8}
+												paddingInline={12}
+												variant="filled"
 											>
-												{prompt}
-											</Button>
+												<BlockLink
+													className="min-w-0 flex-1 truncate text-start text-fg-secondary text-sm"
+													render={
+														<button
+															type="button"
+															onClick={() => {
+																setDraft(prompt);
+																input.current?.focus();
+															}}
+														/>
+													}
+												>
+													{prompt}
+												</BlockLink>
+												<Icon
+													className="shrink-0 text-fg-tertiary"
+													icon={ChevronRightIcon}
+													size="small"
+												/>
+											</Block>
 										))}
 									</div>
 								}
@@ -324,10 +363,15 @@ export function GlobalRightPanel({
 				}}
 			>
 				{tags.length > 0 && (
-					<div className="flex flex-wrap gap-1">
+					<div className="flex flex-wrap gap-1.5">
 						{tags.map((tag) => (
-							<Tag className="max-w-full truncate" key={tag} size="small">
-								{tag}
+							<Tag
+								className="max-w-full truncate"
+								icon={tag.icon}
+								key={tag.label}
+								size="small"
+							>
+								{tag.label}
 							</Tag>
 						))}
 					</div>
@@ -336,12 +380,6 @@ export function GlobalRightPanel({
 					<ChatInputArea
 						ref={input}
 						aria-label="发送给 AI 助手"
-						hint={
-							<span className="inline-flex items-center">
-								按<Hotkey keys="shift+enter" variant="borderless" />
-								换行
-							</span>
-						}
 						maxLength={COPILOT_MESSAGE_CHARS}
 						onChange={(e) => setDraft(e.target.value)}
 						onKeyDown={(e) => {
@@ -390,7 +428,7 @@ export function GlobalRightPanel({
 		<DrawerRoot open={open} onOpenChange={workspace.setCopilotOpen}>
 			<DrawerPortal>
 				<DrawerBackdrop />
-				<DrawerPopup width="min(100vw, 32rem)">
+				<DrawerPopup width="min(100vw, 28rem)">
 					<span className="sr-only">
 						<DrawerTitle>AI 助手</DrawerTitle>
 					</span>

@@ -53,8 +53,10 @@ export function HomeScreen({
 }) {
 	const { page: recent } = useHistory();
 	const { copilot } = useViewerPermissions();
+	const nav = useNavControl();
 	const hasTodos = Boolean(todos && (todos.follow || todos.imports));
 	const dashboard = hasTodos || lists.length > 0;
+	const sidebarShowsRecent = Boolean(copilot && nav?.docked && nav?.expanded);
 	const mode: SearchMode =
 		(copilot || understanding) && asked !== "keyword"
 			? "conversation"
@@ -121,11 +123,9 @@ export function HomeScreen({
 						</GroupBlock>
 					)}
 
-					{recent === null || recent.total > 0 ? (
-						<RecentBlock />
-					) : (
-						parts.starters
-					)}
+					{recent === null || recent.total > 0
+						? !(dashboard && sidebarShowsRecent) && <RecentBlock />
+						: parts.starters}
 				</AppHome>
 			)}
 			mode={mode}
@@ -160,7 +160,7 @@ function TodoLink({
 			variant="outlined"
 		>
 			<Icon className="text-fg-secondary" icon={icon} />
-			<BlockLink className="text-fg text-sm tabular-nums" render={render}>
+			<BlockLink className="text-fg text-base tabular-nums" render={render}>
 				{children}
 			</BlockLink>
 			<Icon className="text-fg-tertiary" icon={ChevronRightIcon} />

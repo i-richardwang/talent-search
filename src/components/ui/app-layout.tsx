@@ -5,6 +5,7 @@ import {
 	type ReactNode,
 	use,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -53,8 +54,18 @@ export function useElementWidth() {
 	}, []);
 	return { ref, width };
 }
-export const ContentDrawerAnchor = createContext<HTMLElement | null>(null);
+export interface ContentDetailSlot {
+	container: HTMLDivElement | null;
+	/** 工作区足够宽时与列表平铺分栏；偏窄时切为聚焦详情页（列表保持挂载，返回不丢滚动）。 */
+	split: boolean;
+	setActive: (active: boolean) => void;
+}
+export const ContentDetailContext = createContext<ContentDetailSlot | null>(
+	null,
+);
 const NavDrawerAnchor = createContext<HTMLElement | null>(null);
+
+const DETAIL_SPLIT_MIN = 900;
 
 /** 导航栏宽度（px），默认值与 --container-nav 保持一致。 */
 export const NAV_WIDTH = { default: 280, max: 400, min: 240 } as const;
@@ -231,12 +242,36 @@ export function AppNavDrawerClose({ onClose }: { onClose: () => void }) {
 	);
 }
 
-export function AppContent({ children }: { children: ReactNode }) {
-	const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
+export function AppContent({
+	children,
+	right,
+}: {
+	children: ReactNode;
+	right?: ReactNode;
+}) {
+	const workspace = useElementWidth();
+	const [detailSlot, setDetailSlot] = useState<HTMLDivElement | null>(null);
+	const [detailActive, setDetailActive] = useState(false);
+	const split = workspace.width === null || workspace.width >= DETAIL_SPLIT_MIN;
+	const focus = detailActive && !split;
+	const slot = useMemo<ContentDetailSlot>(
+		() => ({ container: detailSlot, split, setActive: setDetailActive }),
+		[detailSlot, split],
+	);
 	return (
 		<div className="ui-app-content">
-			<div className="ui-app-content-card" ref={setAnchor}>
-				<ContentDrawerAnchor value={anchor}>{children}</ContentDrawerAnchor>
+			<div className="ui-app-content-card">
+				<div
+					className="ui-app-workspace"
+					data-detail-focus={focus || undefined}
+					ref={workspace.ref}
+				>
+					<div className="ui-app-workspace-main">
+						<ContentDetailContext value={slot}>{children}</ContentDetailContext>
+					</div>
+					<div className="ui-app-workspace-detail" ref={setDetailSlot} />
+				</div>
+				{right}
 			</div>
 		</div>
 	);

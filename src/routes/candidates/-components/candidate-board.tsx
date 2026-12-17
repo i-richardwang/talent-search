@@ -91,7 +91,12 @@ export function CandidateBoard({
 				right={
 					operate &&
 					!emptyLibrary && (
-						<Button icon={UploadIcon} onClick={upload} type="primary">
+						<Button
+							icon={UploadIcon}
+							onClick={upload}
+							size="small"
+							type="primary"
+						>
 							上传简历
 						</Button>
 					)

@@ -2,8 +2,8 @@
 
 :root {
 	--table-padding-block: 8px;
-	--table-padding-inline: 8px;
-	--table-padding-edge: 24px;
+	--table-padding-inline: 6px;
+	--table-padding-edge: 16px;
 }
 
 .ui-table-wrapper {
@@ -14,8 +14,8 @@
 		margin: 0;
 		padding: 0;
 		color: var(--color-fg);
-		font-size: var(--text-sm);
-		line-height: var(--text-sm--line-height);
+		font-size: var(--text-base);
+		line-height: var(--text-base--line-height);
 		font-family: var(--font-sans);
 		background: var(--color-container);
 		scrollbar-color: var(--color-fg-quaternary) var(--color-divider);
@@ -66,8 +66,10 @@
 	}
 
 	.ui-table-thead > tr > th {
-		color: var(--color-fg);
-		font-weight: 600;
+		color: var(--color-fg-secondary);
+		font-size: var(--text-xs);
+		line-height: var(--text-xs--line-height);
+		font-weight: 500;
 		text-align: start;
 		white-space: nowrap;
 		background: var(--color-fill-quaternary);

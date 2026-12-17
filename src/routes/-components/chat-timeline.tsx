@@ -1,9 +1,15 @@
 import { useHydrated } from "@tanstack/react-router";
-import { CheckIcon, CircleAlertIcon, LoaderCircleIcon } from "lucide-react";
+import {
+	CheckIcon,
+	CircleAlertIcon,
+	LoaderCircleIcon,
+	SparklesIcon,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Accordion } from "#/components/ui/accordion";
 import { CopyButton } from "#/components/ui/copy-button";
+import { Icon } from "#/components/ui/icon";
 import { Text } from "#/components/ui/text";
 import { ELAPSED_SHOW_AFTER_MS, lasting, useElapsed } from "../-lib/elapsed";
 import { IconCell } from "./icon-cell";
@@ -184,33 +190,48 @@ export function ChatProcess({
 
 export function UserBubble({ at, text: said }: { at: number; text: string }) {
 	return (
-		<div className="group/reveal flex flex-col items-end gap-2 py-2 ps-9">
-			<Clock at={at} />
+		<div className="group/reveal flex flex-col items-end gap-1 pt-2 pb-1 ps-9">
 			<p className="max-w-full whitespace-pre-wrap break-words rounded-lg bg-fill-tertiary px-3 py-2">
 				{said}
 			</p>
-			<Actions>
+			<div className="reveal flex h-5 items-center gap-1" role="menubar">
+				<Clock at={at} />
 				<CopyButton content={said} size="small" />
-			</Actions>
+			</div>
 		</div>
 	);
 }
 export function AssistantReply({
 	at,
+	copyText,
 	children,
 }: {
 	at: number;
+	copyText?: string;
 	children: ReactNode;
 }) {
 	return (
-		<div className="group/reveal flex flex-col gap-2 py-2">
+		<div className="group/reveal flex flex-col gap-2 py-1.5">
 			<div className="flex items-center gap-2">
-				<Text className="whitespace-nowrap" weight="medium">
-					AI
+				<span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-fill-secondary text-fg-secondary">
+					<Icon icon={SparklesIcon} size="small" />
+				</span>
+				<Text
+					className="whitespace-nowrap"
+					size="xs"
+					type="secondary"
+					weight="medium"
+				>
+					AI 助手
 				</Text>
 				<Clock at={at} />
 			</div>
 			{children}
+			{copyText && (
+				<Actions>
+					<CopyButton content={copyText} size="small" />
+				</Actions>
+			)}
 		</div>
 	);
 }

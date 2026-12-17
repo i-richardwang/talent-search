@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { cn } from "#/kernel/utils";
 
 function safeLink(url: string) {
 	return !/[\s\\]/.test(url) && /^(?:https?:\/\/[^/]|\/(?!\/))/i.test(url);
@@ -171,6 +172,16 @@ function blocks(lines: string[], depth = 0): ReactNode {
 	return nodes;
 }
 
-export function Markdown({ children }: { children: string }) {
-	return <div className="ui-markdown">{blocks(children.split(/\r?\n/))}</div>;
+export function Markdown({
+	children,
+	compact = false,
+}: {
+	children: string;
+	compact?: boolean;
+}) {
+	return (
+		<div className={cn("ui-markdown", compact && "ui-markdown-compact")}>
+			{blocks(children.split(/\r?\n/))}
+		</div>
+	);
 }

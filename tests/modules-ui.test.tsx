@@ -788,8 +788,14 @@ test("助手开关与详情路由互不干扰", async () => {
 	);
 	assert.ok(drawerToggle);
 	assert.equal(drawerToggle.getAttribute("aria-pressed"), "false");
-	await act(async () => drawerToggle.click());
-	assert.equal(drawerToggle.getAttribute("aria-pressed"), "true");
+	await act(async () => {
+		drawerToggle.click();
+		await import("#/routes/-components/global-right-panel");
+	});
+	assert.equal(drawerToggle.isConnected, false);
+	const panel = drawerHost.querySelector('aside[aria-label="AI 助手"]');
+	assert.ok(panel);
+	assert.ok(panel.querySelector('button[aria-label="收起 AI 助手"]'));
 });
 
 test("桌面助手与画布并排，补充需求可直接填写，切换选人不会清空输入", async () => {
@@ -1022,9 +1028,7 @@ test("桌面详情仅停靠在内容卡片，开关助手保留人员与地址",
 			undefined,
 			"/candidates/p1",
 		);
-		const detail = host.querySelector(
-			".ui-app-content-card .ui-drawer-popup-contained",
-		);
+		const detail = host.querySelector(".ui-app-workspace-detail > section");
 		assert.ok(detail);
 		assert.equal(document.querySelector(".ui-drawer-backdrop"), null);
 		const toggle = host.querySelector<HTMLButtonElement>(
@@ -1034,9 +1038,15 @@ test("桌面详情仅停靠在内容卡片，开关助手保留人员与地址",
 		await act(async () => toggle.click());
 		const panel = host.querySelector('aside[aria-label="AI 助手"]');
 		assert.ok(panel);
-		assert.equal(panel.closest(".ui-app-content-card"), null);
+		assert.ok(panel.closest(".ui-app-content-card"));
+		assert.equal(panel.closest(".ui-app-workspace"), null);
+		assert.equal(host.querySelector('button[aria-label="AI 助手"]'), null);
 		assert.match(panel.textContent ?? "", /当前查看：合成甲/);
-		await act(async () => toggle.click());
+		const close = panel.querySelector<HTMLButtonElement>(
+			'button[aria-label="收起 AI 助手"]',
+		);
+		assert.ok(close);
+		await act(async () => close.click());
 		assert.ok(detail.isConnected);
 		assert.match(detail.textContent ?? "", /\/candidates\/p1/);
 	} finally {

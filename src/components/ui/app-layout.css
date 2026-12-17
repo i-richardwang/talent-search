@@ -63,16 +63,62 @@
 }
 
 .ui-app-content-card {
-	isolation: isolate;
 	position: relative;
 	display: flex;
 	flex: 1;
-	flex-direction: column;
+	flex-direction: row;
 	min-width: 0;
 	overflow: hidden;
 	border: 1px solid var(--color-border);
 	border-radius: var(--radius-md);
 	background: var(--color-container);
+}
+
+.ui-app-workspace {
+	isolation: isolate;
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: row;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.ui-app-workspace-main {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.ui-app-workspace-detail {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	width: clamp(440px, 48%, var(--container-detail-wide));
+	border-inline-start: 1px solid var(--color-border-secondary);
+	background: var(--color-container);
+	overflow: hidden;
+
+	&:empty {
+		display: none;
+	}
+}
+
+.ui-app-workspace[data-detail-focus] > .ui-app-workspace-main {
+	display: none;
+}
+
+.ui-app-workspace[data-detail-focus] > .ui-app-workspace-detail {
+	flex: 1;
+	width: 100%;
+	border-inline-start: 0;
 }
 
 :where(.dark) .ui-app-content-card {

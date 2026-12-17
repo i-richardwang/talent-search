@@ -59,7 +59,9 @@ export function PageHeader({
 				</>
 			}
 			right={
-				copilot && workspace ? (
+				copilot &&
+				workspace &&
+				!(workspace.copilotOpen && nav?.canDockAssistant) ? (
 					<>
 						{right}
 						<ActionIcon

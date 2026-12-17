@@ -100,10 +100,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 		[],
 	);
 	useEffect(() => writeNavPrefs(prefs), [prefs]);
-	const toggle = useCallback(
-		() => setPrefs({ collapsed: !prefs.collapsed }),
-		[prefs.collapsed, setPrefs],
-	);
+	const shell = useElementWidth();
+	const shellWidth = shell.width ?? Number.POSITIVE_INFINITY;
+	const budget = assistantBudget(shellWidth, docked, prefs);
+	const canFitBoth = assistantBudget(shellWidth, docked, {
+		...prefs,
+		collapsed: false,
+	}).canDockAssistant;
+	const canFitSolo = assistantBudget(shellWidth, docked, {
+		...prefs,
+		collapsed: true,
+	}).canDockAssistant;
+	const toggle = useCallback(() => {
+		const nextCollapsed = !prefs.collapsed;
+		if (!nextCollapsed && prefs.assistantOpen && docked && !canFitBoth) {
+			setPrefs({ collapsed: false, assistantOpen: false });
+			return;
+		}
+		setPrefs({ collapsed: nextCollapsed });
+	}, [prefs.collapsed, prefs.assistantOpen, docked, canFitBoth, setPrefs]);
 	const closeDrawer = () => setOpen(false);
 	const openAllRecents = () => {
 		setOpen(false);
@@ -111,21 +126,36 @@ export function AppShell({ children }: { children: ReactNode }) {
 	};
 
 	useNavHotkey(toggle);
-	const shell = useElementWidth();
-	const budget = assistantBudget(
-		shell.width ?? Number.POSITIVE_INFINITY,
+	useEffect(() => {
+		if (
+			docked &&
+			prefs.assistantOpen &&
+			!prefs.collapsed &&
+			!budget.canDockAssistant &&
+			canFitSolo
+		)
+			setPrefs({ collapsed: true });
+	}, [
 		docked,
-		prefs,
-	);
+		prefs.assistantOpen,
+		prefs.collapsed,
+		budget.canDockAssistant,
+		canFitSolo,
+		setPrefs,
+	]);
 	const setAssistantOpen = useCallback(
 		(next: boolean) => {
 			if (next) {
 				setOpen(false);
 				setAllRecents(false);
 			}
+			if (next && docked && !prefs.collapsed && !canFitBoth && canFitSolo) {
+				setPrefs({ assistantOpen: true, collapsed: true });
+				return;
+			}
 			setPrefs({ assistantOpen: next });
 		},
-		[setPrefs],
+		[docked, prefs.collapsed, canFitBoth, canFitSolo, setPrefs],
 	);
 
 	return (
@@ -137,6 +167,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 		>
 			<NavControlContext
 				value={{
+					canDockAssistant: budget.canDockAssistant,
+					docked,
 					expanded: !prefs.collapsed,
 					openAllRecents,
 					openDrawer: () => setOpen(true),
@@ -166,8 +198,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 							open={allRecents}
 						/>
 					</AppNav>
-					<AppContent>{children}</AppContent>
-					{copilot && <CopilotSlot width={prefs.assistantWidth} {...budget} />}
+					<AppContent
+						right={
+							copilot ? (
+								<CopilotSlot width={prefs.assistantWidth} {...budget} />
+							) : undefined
+						}
+					>
+						{children}
+					</AppContent>
 				</AppLayout>
 				<AppNavDrawer label="导航" onClose={closeDrawer} open={open}>
 					<nav aria-label="导航" className="flex h-full flex-col">
