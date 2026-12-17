@@ -21,10 +21,6 @@ function parseJson(text: string): unknown {
 	}
 }
 
-/**
- * 站内整理助手的流式入口：凭网页登录会话，只收同源请求；整理过程以 SSE 推回，
- * 页面断开或点停止即中止模型调用与其中发起的搜索。
- */
 export async function handleCopilotStream(request: Request): Promise<Response> {
 	if (!moduleEnabled("copilot")) return new Response(null, { status: 404 });
 	const foreign = rejectForeignOrigin(request);

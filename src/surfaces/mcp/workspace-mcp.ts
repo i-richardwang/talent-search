@@ -54,7 +54,6 @@ function previewStatuses(actor: Actor) {
 		: "status（ready 可以执行 / blocked 不能执行，看 reason）";
 }
 
-/** 客户端断开或取消时停下；客户端要了进度时，长任务的进展以进度通知推回。 */
 function runContextOf(ctx: ServerContext): RunContext {
 	const token = ctx.mcpReq._meta?.progressToken;
 	if (token === undefined) return { signal: ctx.mcpReq.signal };
@@ -73,7 +72,6 @@ function runContextOf(ctx: ServerContext): RunContext {
 	};
 }
 
-/** 按 Actor 能力与部署模块投射一份独立的工作台 MCP；没有可写命令时不注册写工具。 */
 export function createWorkspaceMcp(actor: Actor) {
 	const server = new McpServer({
 		name: "talent-search-workspace",

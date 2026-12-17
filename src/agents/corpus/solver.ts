@@ -27,7 +27,6 @@ const ROLE: Record<CorpusQueueKind, string> = {
 	review: "词表整理",
 };
 
-/** 逐项结果与外部交卷同一格式；单项是否合格由队列按回答格式判定并逐项回执。 */
 const deriveAnswers = CORPUS_TOOLS.derive_submit.input.pick({ results: true });
 type DeriveAnswer = z.output<typeof deriveAnswers>["results"][number];
 type DeriveItem = DeriveBatch["inputs"][number] & { rejected?: unknown };
@@ -77,7 +76,6 @@ function answerDerive(
 	});
 }
 
-/** 作答并交卷，返回接收数与回执为 invalid、需带着上次回答重答的项。 */
 async function deliverDerive(
 	kind: DeriveKind,
 	batch: DeriveBatch,
@@ -104,7 +102,6 @@ async function deliverDerive(
 	};
 }
 
-/** 领一批、答一批；格式不合格的项定向重答一次，仍不合格则报错。返回这一批是否领满。 */
 async function solveDerive(kind: DeriveKind, model: string, report: Report) {
 	const batch = await claimDeriveBatch(
 		{ kind, limit: BATCH_SIZE, part: 0, parts: 1 },
@@ -150,7 +147,6 @@ function answerWord(guide: string, prompt: string) {
 	});
 }
 
-/** 逐词判定并当场按领域规则交卷；不合规的带着理由重判一次，仍不合规的本轮跳过。返回这一批是否领满。 */
 async function solveReview(
 	model: string,
 	skipped: Set<number>,
@@ -193,10 +189,7 @@ async function solveReview(
 	return words.length === BATCH_SIZE;
 }
 
-/**
- * 内置语料处理器（blind 区）：在进程内直接领题、单步结构化作答、交卷，不经网络与 MCP；
- * 调用方须在语料写者锁之外运行它。
- */
+/** 调用方须在语料写者锁外运行。 */
 export const solveCorpusQueue: CorpusSolver = async (
 	kind,
 	report,

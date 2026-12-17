@@ -27,7 +27,6 @@ export const quickLookup = createServerFn({ method: "GET" })
 	.validator(z.object({ q: z.string().max(60).optional() }).optional())
 	.handler(({ context, data }) => lookup(context.viewer.id, data?.q ?? ""));
 
-/** 当前账号权限范围内的组织，供清单共享与外部资料可见范围选择。 */
 export const loadMyOrganizations = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.handler(({ context }) => organizations(context.viewer.id));

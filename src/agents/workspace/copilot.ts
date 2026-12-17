@@ -182,11 +182,6 @@ export type CopilotWatch = {
 	onEvent?: (event: CopilotStreamEvent) => void;
 };
 
-/**
- * 站内整理助手的一轮对话。只读能力与外部个人工作台共用同一份声明，另给一个只做预检的提议功能；
- * 写入只能由用户在页面确认后经 commitWorkspaceOps 提交。
- * 模型调用不在任何事务或语料写者锁内，读与预检各自开短的只读快照。
- */
 export async function runCopilotTurn(
 	actor: Actor,
 	input: unknown,

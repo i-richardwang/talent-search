@@ -59,7 +59,6 @@ async function setup(boss: PgBoss): Promise<void> {
 	});
 }
 
-/** 应用进程启动后台任务：语料解析与词表整理按排班运行，外部简历导入每分钟取一批。 */
 export function startJobs(): Promise<void> {
 	return startQueue(setup);
 }

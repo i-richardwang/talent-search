@@ -217,7 +217,6 @@ async function drain(
 	return { outcome: { text, finishReason, violated: false } };
 }
 
-/** 结构化抽取的拒收理由：确定性校验不通过时返回它，模型会按 attempts 重试。 */
 export class Rejected {
 	constructor(readonly reason: string) {}
 }
@@ -230,20 +229,14 @@ export type StructuredSpec<
 	prompt: string;
 	tool: { name: string; description: string; input: S };
 	accept: (value: z.output<S>) => T | Rejected;
-	/** 强制方式：named 点名唯一的提交工具（默认）；required 只要求调用工具，兼容不支持点名的网关。 */
+	/** required 兼容不支持按名强制工具调用的网关。 */
 	force?: "named" | "required";
 	attempts?: number;
-	/** 重试时把上一份回答与拒收理由交还模型自我修正；否则原样重问。 */
 	selfCorrect?: boolean;
-	/** 进程级并发闸门。 */
 	gate?: <R>(work: () => Promise<R>) => Promise<R>;
 	failure: string;
 };
 
-/**
- * 单工具结构化抽取：强制调用唯一的提交工具，按 schema 与确定性校验收下答案，
- * 违反约定（多次提交、只回正文、校验不过）按 attempts 重试，用尽后抛出 failure。
- */
 export function runStructured<P extends ChatProfile, S extends z.ZodType, T>(
 	spec: StructuredSpec<P, S, T>,
 ): Promise<T> {
