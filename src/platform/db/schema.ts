@@ -1734,6 +1734,9 @@ export const copilotMessage = pgTable(
 			.references(() => copilotSession.id, { onDelete: "cascade" }),
 		role: text("role", { enum: ["user", "assistant"] }).notNull(),
 		text: text("text").notNull(),
+		status: text("status", { enum: ["running", "done", "stopped", "failed"] })
+			.notNull()
+			.default("done"),
 		activities: jsonb("activities").$type<CopilotActivity[]>(),
 		proposal: jsonb("proposal").$type<CopilotStoredProposal>(),
 		searches: jsonb("searches").$type<CopilotSearch[]>(),
@@ -1745,6 +1748,10 @@ export const copilotMessage = pgTable(
 			sql`${t.sessionId} in (select id from copilot_session)`,
 		),
 		index("copilot_message_order").on(t.sessionId, t.id),
+		check(
+			"copilot_message_status_1",
+			sql`${t.status} in ('running','done','stopped','failed')`,
+		),
 		check("copilot_message_role", sql`${t.role} in ('user','assistant')`),
 	],
 );

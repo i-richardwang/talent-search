@@ -244,12 +244,12 @@ async function accountMenu(modules: ModuleSet) {
 	return document.body.textContent ?? "";
 }
 
-describe("纯净寻才（search）不留清单、外部人才库与整理助手的痕迹", () => {
+describe("纯净寻才（search）不留清单、外部人才库与AI 助手的痕迹", () => {
 	test("导航只剩搜索、人才目录与系统管理", () => {
 		const text = seen(SEARCH, <NavContent />);
 		assert.match(text, /新搜索/);
 		assert.match(text, /人员总库/);
-		for (const gone of ["寻访清单", "外部人才库", "我的跟进", "整理助手"])
+		for (const gone of ["寻访清单", "外部人才库", "我的跟进", "AI 助手"])
 			assert.doesNotMatch(text, new RegExp(gone));
 	});
 
@@ -475,8 +475,8 @@ describe("内部寻访（sourcing）", () => {
 	});
 });
 
-describe("外部人才库加整理助手（pool + copilot，无清单）", () => {
-	test("可以选人交给整理助手，但没有加入清单", () => {
+describe("外部人才库加AI 助手（pool + copilot，无清单）", () => {
+	test("可以选人交给AI 助手，但没有加入清单", () => {
 		const markup = html(POOL_COPILOT, <Results />, "/s/t1");
 		assert.match(markup, /role="checkbox"/);
 		const text = visibleText(markup);
@@ -492,7 +492,7 @@ describe("外部人才库加整理助手（pool + copilot，无清单）", () =>
 			</WorkspaceContextProvider>,
 		);
 		assert.match(text, /我的跟进 外部人才库/);
-		assert.doesNotMatch(text, /整理助手|AI 助手/);
+		assert.doesNotMatch(text, /AI 助手/);
 		assert.doesNotMatch(text, /寻访清单/);
 	});
 
@@ -674,17 +674,17 @@ describe("任务页的系统装配", () => {
 		assert.match(text, /只保留人才搜索/);
 		assert.match(
 			text,
-			/未启用 寻访协作 外部人才库与跟进 站内整理助手 个人工作台 MCP/,
+			/未启用 寻访协作 外部人才库与跟进 站内 AI 助手 个人工作台 MCP/,
 		);
 		assert.deepEqual(internalWordsIn(text), []);
 	});
 
-	test("工作台列出简历导入与整理助手的接通状态", () => {
+	test("工作台列出简历导入与AI 助手的接通状态", () => {
 		const assembly = withDeployment("workbench", deploymentAssembly);
 		assert.ok(assembly.queues.includes("简历导入"));
 		assert.deepEqual(assembly.capabilities.map((c) => c.label).slice(-2), [
 			"简历解析",
-			"整理助手",
+			"AI 助手",
 		]);
 		const markup = html(
 			WORKBENCH,

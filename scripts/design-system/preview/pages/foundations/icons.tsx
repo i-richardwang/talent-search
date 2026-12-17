@@ -156,7 +156,7 @@ export const PRODUCT_ICONS: [
 	["ShieldCheck", ShieldCheck, "审计"],
 	["KeyRound", KeyRound, "修改密码、重置一个账号的密码"],
 	["Plug", Plug, "访问令牌：把自己的 AI 助手连进来"],
-	["Sparkles", Sparkles, "整理助手：说一句话，整理成待确认的操作"],
+	["Sparkles", Sparkles, "AI 助手：说一句话，整理成待确认的操作"],
 	["LogOut", LogOut, "退出登录"],
 	["UserCog", UserCog, "账号"],
 	["Plus", Plus, "添加：新建一项"],

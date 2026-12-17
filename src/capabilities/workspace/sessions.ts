@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type {
 	CopilotSessionDetail,
 	CopilotSessionSummary,
@@ -30,11 +30,21 @@ const summary = ({
 	searchRootId,
 	createdAt,
 	updatedAt,
-}: typeof session.$inferSelect): CopilotSessionSummary => ({
+	roots = [],
+	latestTurnId = searchRootId,
+	running = false,
+}: typeof session.$inferSelect & {
+	roots?: string[];
+	latestTurnId?: string | null;
+	running?: boolean;
+}): CopilotSessionSummary => ({
 	id,
 	title,
 	searchRootId,
 	createdAt: createdAt.toISOString(),
+	latestTurnId,
+	running,
+	searchRootIds: [...new Set(searchRootId ? [searchRootId, ...roots] : roots)],
 	updatedAt: updatedAt.toISOString(),
 });
 
@@ -49,44 +59,230 @@ async function ownedRoot(actor: Actor, turnId?: string) {
 	return turn.root;
 }
 
-export async function listCopilotSessions(actor: Actor, limit = 30) {
+type IsActive = (id: string) => boolean;
+const fields = {
+	...getTableColumns(session),
+	lastAssistant: sql<
+		number | null
+	>`(select m.id from copilot_message m where m.session_id=copilot_session.id and m.role='assistant' order by m.id desc limit 1)`,
+	running: sql<boolean>`coalesce((select m.status='running' from copilot_message m where m.session_id=copilot_session.id and m.role='assistant' order by m.id desc limit 1),false)`,
+	latestTurnId: sql<
+		string | null
+	>`(select t.id from search_turn t where t.root_turn_id=copilot_session.search_root_id and not exists(select from search_turn n where n.parent_turn_id=t.id) limit 1)`,
+	roots: sql<
+		string[]
+	>`array(select distinct t.root_turn_id from copilot_message m cross join lateral jsonb_array_elements(m.searches) s join search_turn t on t.id=s->>'turnId' where m.session_id=copilot_session.id)`,
+};
+
+export async function recoverOrphanedCopilotRuns(
+	actor: Actor,
+	sessionId: string,
+	isActiveRun: IsActive,
+	messageId?: number,
+) {
 	assertModuleEnabled("copilot");
-	return withCorpusSnapshot({ account: actor.id }, async (store) =>
-		(
-			await store
-				.select()
-				.from(session)
-				.where(eq(session.ownerId, actor.id))
-				.orderBy(desc(session.updatedAt), desc(session.id))
-				.limit(limit)
-		).map(summary),
+	if (isActiveRun(sessionId)) return;
+	await db
+		.update(message)
+		.set({
+			status: "failed",
+			text: sql`coalesce(nullif(trim(${message.text}),''),'连接已重置，这一轮未能完成，请重试')`,
+			activities: sql`(select jsonb_agg(case when a->>'state'='running' then a || '{"state":"failed"}'::jsonb else a end) from jsonb_array_elements(${message.activities}) a)`,
+			searches: sql`(select jsonb_agg(case when s->>'status'='running' then s || '{"status":"failed"}'::jsonb else s end) from jsonb_array_elements(${message.searches}) s)`,
+		})
+		.where(
+			and(
+				eq(message.sessionId, sessionId),
+				eq(message.role, "assistant"),
+				eq(message.status, "running"),
+				messageId ? eq(message.id, messageId) : undefined,
+				sql`exists(select from ${session} where ${owned(actor, sessionId)})`,
+			),
+		);
+}
+
+export async function listCopilotSessions(
+	actor: Actor,
+	isActiveRun: IsActive = () => false,
+) {
+	assertModuleEnabled("copilot");
+	const rows = await withCorpusSnapshot({ account: actor.id }, (store) =>
+		store
+			.select(fields)
+			.from(session)
+			.where(eq(session.ownerId, actor.id))
+			.orderBy(desc(session.updatedAt), desc(session.id)),
+	);
+	const orphaned = rows.filter((row) => row.running && !isActiveRun(row.id));
+	for (const row of orphaned)
+		await recoverOrphanedCopilotRuns(
+			actor,
+			row.id,
+			isActiveRun,
+			row.lastAssistant ?? undefined,
+		);
+	return rows.map((row) =>
+		summary({ ...row, running: row.running && isActiveRun(row.id) }),
 	);
 }
 
 export async function loadCopilotSession(
 	actor: Actor,
 	sessionId: string,
+	isActiveRun: IsActive = () => false,
 ): Promise<CopilotSessionDetail | null> {
 	assertModuleEnabled("copilot");
-	return withCorpusSnapshot({ account: actor.id }, async (store) => {
-		const [row] = await store
-			.select()
-			.from(session)
-			.where(owned(actor, sessionId));
-		if (!row) return null;
-		const rows = await store
-			.select()
+	const read = () =>
+		withCorpusSnapshot({ account: actor.id }, async (store) => {
+			const [row] = await store
+				.select(fields)
+				.from(session)
+				.where(owned(actor, sessionId));
+			if (!row) return null;
+			const rows = await store
+				.select()
+				.from(message)
+				.where(eq(message.sessionId, sessionId))
+				.orderBy(message.id);
+			return {
+				...summary(row),
+				messages: rows.map((m) => ({
+					...m,
+					createdAt: m.createdAt.toISOString(),
+				})),
+			};
+		});
+	const detail = await read();
+	if (detail?.running && !isActiveRun(sessionId)) {
+		await recoverOrphanedCopilotRuns(
+			actor,
+			sessionId,
+			isActiveRun,
+			detail.messages.findLast((m) => m.role === "assistant")?.id,
+		);
+		return read();
+	}
+	return detail;
+}
+
+export class CopilotConflict extends Error {
+	constructor() {
+		super("这段对话还在回复中，请等待完成或先停止");
+	}
+}
+
+export async function startCopilotAssistantTurn(
+	actor: Actor,
+	sessionId: string,
+	{ userText, searchRootId }: { userText: string; searchRootId?: string },
+) {
+	assertModuleEnabled("copilot");
+	const root = await ownedRoot(actor, searchRootId);
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.update(session)
+			.set({
+				updatedAt: sql`clock_timestamp()`,
+				title: sql`coalesce(nullif(${session.title}, ''),${titleOf(userText)})`,
+				searchRootId: sql`coalesce(${root},${session.searchRootId})`,
+			})
+			.where(owned(actor, sessionId))
+			.returning({ id: session.id });
+		if (!row) throw new Error("找不到这段对话");
+		const [active] = await tx
+			.select({ id: message.id })
 			.from(message)
-			.where(eq(message.sessionId, sessionId))
-			.orderBy(message.id);
-		return {
-			...summary(row),
-			messages: rows.map((m) => ({
-				...m,
-				createdAt: m.createdAt.toISOString(),
-			})),
-		};
+			.where(
+				and(eq(message.sessionId, sessionId), eq(message.status, "running")),
+			)
+			.limit(1);
+		if (active) throw new CopilotConflict();
+		const [user, assistant] = await tx
+			.insert(message)
+			.values([
+				{
+					sessionId,
+					role: "user",
+					text: userText,
+					status: "done",
+					searches: root ? [{ turnId: root, title: "" }] : null,
+				},
+				{
+					sessionId,
+					role: "assistant",
+					text: "",
+					activities: [],
+					searches: [],
+					status: "running",
+				},
+			])
+			.returning({ id: message.id });
+		if (!user || !assistant) throw new Error("未能保存消息");
+		return { userMessageId: user.id, assistantMessageId: assistant.id };
 	});
+}
+
+type Progress = Pick<
+	typeof message.$inferSelect,
+	"text" | "activities" | "searches"
+> & { searchRootId?: string };
+type Final = Progress & {
+	status: "done" | "stopped" | "failed";
+	proposal: CopilotStoredProposal | null;
+};
+
+async function saveAssistant(
+	actor: Actor,
+	sessionId: string,
+	messageId: number,
+	{ searchRootId, ...patch }: Progress | Final,
+) {
+	assertModuleEnabled("copilot");
+	const root = await ownedRoot(
+		actor,
+		searchRootId ?? patch.searches?.at(-1)?.turnId,
+	);
+	await db.transaction(async (tx) => {
+		const [row] = await tx
+			.update(session)
+			.set({
+				updatedAt: sql`clock_timestamp()`,
+				searchRootId: sql`coalesce(${root},${session.searchRootId})`,
+			})
+			.where(owned(actor, sessionId))
+			.returning({ id: session.id });
+		if (!row) throw new Error("找不到这段对话");
+		const [saved] = await tx
+			.update(message)
+			.set(patch)
+			.where(
+				and(
+					eq(message.sessionId, sessionId),
+					eq(message.id, messageId),
+					eq(message.role, "assistant"),
+					eq(message.status, "running"),
+				),
+			)
+			.returning({ id: message.id });
+		if (!saved) throw new Error("这轮对话已经结束");
+	});
+}
+
+export function updateCopilotAssistantProgress(
+	actor: Actor,
+	sessionId: string,
+	messageId: number,
+	input: Progress,
+) {
+	return saveAssistant(actor, sessionId, messageId, input);
+}
+export function finishCopilotAssistantTurn(
+	actor: Actor,
+	sessionId: string,
+	messageId: number,
+	input: Final,
+) {
+	return saveAssistant(actor, sessionId, messageId, input);
 }
 
 export async function createCopilotSession(
@@ -130,7 +326,7 @@ export async function appendCopilotMessage(
 						? sql`coalesce(nullif(${session.title}, ''),${titleOf(input.text)})`
 						: undefined,
 				searchRootId: root
-					? sql`coalesce(${session.searchRootId}, ${root})`
+					? sql`coalesce(${root}, ${session.searchRootId})`
 					: undefined,
 			})
 			.where(owned(actor, sessionId))

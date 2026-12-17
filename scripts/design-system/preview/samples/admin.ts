@@ -66,7 +66,7 @@ export const ASSEMBLY: Assembly = {
 	modules: [
 		{ id: "sourcing", label: "寻访协作", enabled: true },
 		{ id: "pool", label: "外部人才库与跟进", enabled: true },
-		{ id: "copilot", label: "站内整理助手", enabled: true },
+		{ id: "copilot", label: "站内 AI 助手", enabled: true },
 		{ id: "mcp", label: "个人工作台 MCP", enabled: false },
 	],
 	queues: ["经历解析", "技能词典整理", "简历导入"],
@@ -75,7 +75,7 @@ export const ASSEMBLY: Assembly = {
 		{ label: "经历解析", status: "AI 抽取能力并对齐岗位序列", ready: true },
 		{ label: "技能词典整理", status: "AI 整理", ready: true },
 		{ label: "简历解析", status: "未开通", ready: false },
-		{ label: "整理助手", status: "已开通", ready: true },
+		{ label: "AI 助手", status: "已开通", ready: true },
 	],
 };
 

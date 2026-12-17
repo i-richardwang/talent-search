@@ -105,7 +105,7 @@ export type TraceStep = Stamped &
 		| { tool: "submit"; issues: SubmitIssue[] }
 	);
 
-/** 搜索过程每一步对用户的说法：动作与涉及的关键词，搜索页与整理助手共用。 */
+/** 搜索过程每一步对用户的说法：动作与涉及的关键词，搜索页与AI 助手共用。 */
 export function stepTitle(step: TraceStep): {
 	action: string;
 	keyword: string;

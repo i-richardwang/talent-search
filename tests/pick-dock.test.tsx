@@ -40,7 +40,7 @@ describe("选择后浮起来的工具条", () => {
 		assert.match(html, /<button[^>]*aria-label="已选的人"/);
 	});
 
-	test("不能加入清单时只留人数和已选的人，供整理助手参考", () => {
+	test("不能加入清单时只留人数和已选的人，供AI 助手参考", () => {
 		const html = markup([pick("林岚", 1), pick("周予", 2)], false);
 		assert.match(visibleText(html), /已选\s*2\s*人/);
 		assert.doesNotMatch(visibleText(html), /加入清单/);

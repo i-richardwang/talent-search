@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { isCopilotRunActive } from "#/agents/workspace/runs";
 import { commitCommands, planCommands } from "#/capabilities/executor";
 import * as sessions from "#/capabilities/workspace/sessions";
 import { tokenRequest } from "#/kernel/auth";
@@ -46,12 +47,18 @@ const copilot = requireAbility("copilot:use");
 const sessionInput = z.object({ sessionId: copilotSessionId });
 export const listCopilotSessions = createServerFn({ method: "GET" })
 	.middleware([copilot])
-	.handler(({ context }) => sessions.listCopilotSessions(context.viewer));
+	.handler(({ context }) =>
+		sessions.listCopilotSessions(context.viewer, isCopilotRunActive),
+	);
 export const loadCopilotSession = createServerFn({ method: "GET" })
 	.middleware([copilot])
 	.validator(sessionInput)
 	.handler(({ context, data }) =>
-		sessions.loadCopilotSession(context.viewer, data.sessionId),
+		sessions.loadCopilotSession(
+			context.viewer,
+			data.sessionId,
+			isCopilotRunActive,
+		),
 	);
 export const deleteCopilotSession = createServerFn({ method: "POST" })
 	.middleware([copilot])

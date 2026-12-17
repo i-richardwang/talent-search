@@ -251,7 +251,7 @@ type CopilotStep = (
 ) => CopilotAnswer | Promise<CopilotAnswer>;
 let copilotStep: CopilotStep | undefined;
 
-/** 站内整理助手的假对话：按已收到的回执逐步给出调用或最终回复。 */
+/** 站内 AI 助手的假对话：按已收到的回执逐步给出调用或最终回复。 */
 export function answerCopilotStep(step: CopilotStep) {
 	copilotStep = step;
 	return () => {
@@ -485,7 +485,7 @@ function startModelServer() {
 					request.tools?.some((t) => t.function.name === "propose_operations")
 				) {
 					if (!copilotStep) {
-						res.writeHead(400).end("假整理助手没有设置回答");
+						res.writeHead(400).end("假AI 助手没有设置回答");
 						return;
 					}
 					const step = await copilotStep({

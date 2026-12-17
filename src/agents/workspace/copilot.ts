@@ -27,6 +27,7 @@ import {
 	type CopilotTurnResult,
 	copilotSearch,
 	copilotTurnInput,
+	upsertSearch,
 	WORKSPACE_OPS_MAX,
 } from "#/kernel/workspace-ops";
 import { endpointFault } from "#/platform/ai/endpoint";
@@ -38,7 +39,7 @@ import {
 } from "#/platform/runtime/deployment";
 import { workspaceQueries } from "./queries";
 
-/** 整理助手的模型档位所在的信任区，只拿得到这一区能承接的工具。 */
+/** AI 助手的模型档位所在的信任区，只拿得到这一区能承接的工具。 */
 const ZONE = "workspace";
 const PROPOSE_TOOL = "propose_operations";
 const PROPOSE_ACTIVITY = "整理待确认的操作";
@@ -47,7 +48,7 @@ const MAX_STEPS = 12;
 /** 只读查询彼此独立，同一步里可以一起查。 */
 const READ_CONCURRENCY = 4;
 
-const FAILED = "整理助手暂时没有回应，请稍后再试";
+const FAILED = "AI 助手暂时没有回应，请稍后再试";
 const UNFINISHED = "这件事没能整理完，请换个说法，或拆成几件小事分别告诉我。";
 const PROPOSED = "已整理好下面的操作，请确认后执行。";
 
@@ -105,7 +106,11 @@ function searchRules(context: CopilotPageContext, tools: ToolSet) {
 	const rules: string[] = [];
 	if (ASK_TOOL in tools)
 		rules.push(
-			`- 用户要按经历、技能、公司、行业等要求找人时，用 ${ASK_TOOL} 发起搜索：query 只写对人的要求，不写人名、不复述对话；在某次搜索基础上补充要求时传 fromTurnId。一次搜索要几十秒，同一个需求不要重复发起。搜索完成后简要说明找到了多少人、排在前面的是谁，页面上会给出打开完整结果的入口。`,
+			`- 用户要按经历、技能、公司、行业等要求找人时，用 ${ASK_TOOL} 发起搜索：query 只写对人的要求，不写人名、不复述对话；在某次搜索基础上补充要求时传 fromTurnId。一次搜索要几十秒，同一个需求不要重复发起。搜索完成后简要说明找到了多少人、排在前面的是谁。`,
+		);
+	if (context.turnId && ASK_TOOL in tools)
+		rules.push(
+			`- 在当前搜索上增加、删除、收紧或放宽条件（如「不要外包」「加上带过团队」「放宽学历」）或回答澄清问题时，必须传 fromTurnId 为页面信息里的 turnId（${context.turnId}）。只有完全无关的新搜索才省略 fromTurnId。`,
 		);
 	if (context.turnId)
 		rules.push(
@@ -132,7 +137,7 @@ function instructionsFor(
 	const statuses = operate
 		? "ready（可以执行）、needs_confirm（要用户确认，例如接手别人保护期内的跟进）、blocked（不能执行，看 reason）"
 		: "ready（可以执行）或 blocked（不能执行，看 reason）";
-	return `你是人才搜索系统里的整理助手，帮用户找人、查清情况，并把口头交代的事整理成待确认的操作。
+	return `你是人才搜索系统里的AI 助手，帮用户找人、查清情况，并把口头交代的事整理成待确认的操作。
 你用查询类功能查清${lists ? "人、清单和搜索" : "人和搜索"}，再用 ${PROPOSE_TOOL} 把整理好的操作交给用户确认。你不能直接改任何数据，所有改动都要用户在页面上确认后才执行。
 
 可以整理的操作：
@@ -156,20 +161,23 @@ export function resumeConversation(
 	text: string,
 ): CopilotMessage[] {
 	return [
-		...entries.slice(1 - COPILOT_MESSAGES_MAX).map(
-			({ role, text, proposal, searches }): CopilotMessage => ({
-				role,
-				text: text.slice(0, COPILOT_MESSAGE_CHARS),
-				searches: searches?.slice(-COPILOT_AMBIGUOUS_MAX),
-				proposal: proposal
-					? {
-							operations: proposal.committedOps ?? proposal.operations,
-							ambiguous: proposal.committed ? undefined : proposal.ambiguous,
-							committed: proposal.committed,
-						}
-					: undefined,
-			}),
-		),
+		...entries
+			.filter((m) => m.status !== "running" && m.text.trim())
+			.slice(1 - COPILOT_MESSAGES_MAX)
+			.map(
+				({ role, text, proposal, searches }): CopilotMessage => ({
+					role,
+					text: text.slice(0, COPILOT_MESSAGE_CHARS),
+					searches: searches?.slice(-COPILOT_AMBIGUOUS_MAX),
+					proposal: proposal
+						? {
+								operations: proposal.committedOps ?? proposal.operations,
+								ambiguous: proposal.committed ? undefined : proposal.ambiguous,
+								committed: proposal.committed,
+							}
+						: undefined,
+				}),
+			),
 		{ role: "user" as const, text },
 	];
 }
@@ -249,7 +257,7 @@ export async function runCopilotTurn(
 		if (kind !== "search") return;
 		const search = copilotSearch.safeParse(payload);
 		if (search.success) {
-			searches.push(search.data);
+			upsertSearch(searches, search.data);
 			emit({ type: "search", search: search.data });
 		}
 	};
@@ -361,7 +369,7 @@ export async function runCopilotTurn(
 		};
 	} catch (error) {
 		watch.signal?.throwIfAborted();
-		console.error("整理助手调用失败", {
+		console.error("AI 助手调用失败", {
 			reason: endpointFault(error) ?? "invalid-response",
 		});
 		if (latest.proposal)

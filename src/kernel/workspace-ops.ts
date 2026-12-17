@@ -16,7 +16,7 @@ import {
 import { touchSchema } from "./touch";
 
 /**
- * 写操作的同构契约：界面、站内整理助手与外部 MCP 都按这里的结构表达同一组命令。
+ * 写操作的同构契约：界面、站内 AI 助手与外部 MCP 都按这里的结构表达同一组命令。
  * 批量预检与执行只接受常规修改；删除清单、删除联系记录与删除外部资料只能在界面上逐条确认，
  * 刻意不进批量联合类型，不能经由助手或外部令牌表达。
  */
@@ -232,7 +232,7 @@ export type CommitResult = z.infer<typeof commitCounts> & {
 	receipts: CommitReceipt[];
 };
 
-/** 站内整理助手读到的当前页面：只带页面已展示给用户的 id 与名称，用来消解「这个人」「这份清单」。 */
+/** 站内 AI 助手读到的当前页面：只带页面已展示给用户的 id 与名称，用来消解「这个人」「这份清单」。 */
 export const COPILOT_PAGES = [
 	"search",
 	"list",
@@ -288,7 +288,7 @@ export const AMBIGUOUS_DRAFT = {
 export type AmbiguousKind = keyof typeof AMBIGUOUS_DRAFT;
 type AmbiguousDraft = z.infer<(typeof AMBIGUOUS_DRAFT)[AmbiguousKind]>;
 
-/** 按给定草稿构造重名待选项结构；整理助手按账号可用的命令裁剪草稿种类。 */
+/** 按给定草稿构造重名待选项结构；AI 助手按账号可用的命令裁剪草稿种类。 */
 export function ambiguousSchema<D extends z.ZodObject>(drafts: readonly D[]) {
 	const [first, ...rest] = drafts;
 	if (!first) throw new Error("重名待选项至少需要一种操作草稿");
@@ -303,11 +303,19 @@ export const copilotAmbiguous = ambiguousSchema(Object.values(AMBIGUOUS_DRAFT));
 export type CopilotAmbiguous = z.infer<typeof copilotAmbiguous>;
 
 export const copilotSearch = z.object({
+	status: z.enum(["running", "ready", "failed"]).optional(),
 	turnId: z.string().trim().min(1).max(64),
 	title: z.string().max(SEARCH_TITLE_MAX),
 });
 /** 这一轮里替用户发起的搜索，界面给出打开结果的入口。 */
 export type CopilotSearch = z.infer<typeof copilotSearch>;
+
+export function upsertSearch(searches: CopilotSearch[], search: CopilotSearch) {
+	const index = searches.findIndex((item) => item.turnId === search.turnId);
+	if (index < 0) searches.push(search);
+	else searches[index] = search;
+	return index < 0;
+}
 
 export const copilotMessage = z.object({
 	role: z.enum(["user", "assistant"]),
@@ -386,6 +394,7 @@ export const copilotStoredMessage = z.object({
 	id: z.int().positive(),
 	sessionId: copilotSessionId,
 	role: copilotMessage.shape.role,
+	status: z.enum(["running", "done", "stopped", "failed"]).default("done"),
 	text: z.string(),
 	activities: z.array(copilotActivity).nullable(),
 	proposal: copilotStoredProposal.nullable(),
@@ -397,6 +406,9 @@ export const copilotSessionSummary = z.object({
 	id: copilotSessionId,
 	title: z.string().max(200),
 	searchRootId: copilotSearch.shape.turnId.nullable(),
+	latestTurnId: copilotSearch.shape.turnId.nullable(),
+	searchRootIds: z.array(copilotSearch.shape.turnId),
+	running: z.boolean(),
 	createdAt: z.iso.datetime(),
 	updatedAt: z.iso.datetime(),
 });
@@ -412,7 +424,7 @@ export type CopilotTurnResult = {
 	searches: CopilotSearch[];
 };
 
-/** 整理助手边做边推给页面的事件；正文以最后一段为准，text-reset 表示前面的过渡说法作废。 */
+/** AI 助手边做边推给页面的事件；正文以最后一段为准，text-reset 表示前面的过渡说法作废。 */
 export type CopilotStreamEvent =
 	| { type: "activity"; activity: CopilotActivity }
 	| { type: "text"; text: string }

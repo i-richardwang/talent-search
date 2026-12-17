@@ -349,7 +349,7 @@ async function moduleChecks(
 		const dir = filesDir(env);
 		checks.push(diagnoseFiles(dir, await probes.files(dir)));
 	} else {
-		// 整理助手的端点会依次回退到 TOUCH_*，启用整理助手时 TOUCH_* 仍然有用。
+		// AI 助手的端点会依次回退到 TOUCH_*，启用AI 助手时 TOUCH_* 仍然有用。
 		const unused = [
 			"RESUME_*",
 			...(modules.copilot ? [] : ["TOUCH_*"]),
@@ -375,7 +375,7 @@ async function moduleChecks(
 				: check(
 						"warn",
 						moduleName("copilot"),
-						"已启用但没有可用的模型端点，页面不显示整理助手入口；请配置 COPILOT_*、TOUCH_* 或 LLM_* 之一",
+						"已启用但没有可用的模型端点，页面不显示AI 助手入口；请配置 COPILOT_*、TOUCH_* 或 LLM_* 之一",
 					),
 		);
 	else {

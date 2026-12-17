@@ -3,7 +3,7 @@ import type {
 	CopilotTurnInput,
 } from "#/kernel/workspace-ops";
 
-export const COPILOT_FAILED = "整理助手暂时没有回应，请稍后再试";
+export const COPILOT_FAILED = "AI 助手暂时没有回应，请稍后再试";
 
 /** 发起一轮整理并逐条交出服务端推回的事件；中止 signal 即停止这一轮。 */
 export async function streamCopilot(
