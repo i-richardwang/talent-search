@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
+import { z } from "zod";
 import type { NameField } from "#/kernel/search/condition-label";
 import type {
 	CompanyFacts,
@@ -103,12 +104,35 @@ export async function companyFacts(scope: Scope): Promise<CompanyFacts> {
 	});
 }
 
-type DiscoverInput = {
-	relation?: string;
-	column?: string;
-	stream?: string;
-	match?: string[];
-};
+export const DISCOVER_MATCH_MAX = 12;
+
+export const discoverInput = z.object({
+	relation: z
+		.string()
+		.trim()
+		.min(1)
+		.max(40)
+		.optional()
+		.meta({ description: "目录视图名，如 person、experience" }),
+	column: z.string().trim().min(1).max(60).optional(),
+	stream: z.string().trim().min(1).max(60).optional().meta({
+		description: "查询 rating 或 status 的 value 时指定记录流名",
+	}),
+	match: z
+		.array(z.string().trim().min(1).max(64))
+		.max(DISCOVER_MATCH_MAX)
+		.optional()
+		.meta({ description: "按名称包含匹配的关键词列表" }),
+});
+
+type DiscoverInput = z.output<typeof discoverInput>;
+
+export function normalizeMatch(list: readonly string[] = []): string[] {
+	return [...new Set(list.map((w) => w.trim()).filter(Boolean))].slice(
+		0,
+		DISCOVER_MATCH_MAX,
+	);
+}
 
 export async function discover(
 	scope: Scope,

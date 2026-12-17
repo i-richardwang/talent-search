@@ -187,11 +187,11 @@ test("读取全部模块的快照只在快照与审计回看两处出现", () =>
 	]);
 });
 
-test("每项能力都声明模块、数据等级与入口；删除与管理类命令不落到助手和外部令牌", async () => {
+test("每项能力都声明模块、数据等级、入口与审计；删除与管理类命令不落到助手和外部令牌", async () => {
 	process.env.DATABASE_URL ??= "postgres://architecture-test.invalid/none";
 	const { COMMANDS, QUERIES } = await import("#/capabilities/catalog");
 	const { workspaceQueries } = await import("#/agents/workspace/queries");
-	const { CHANNELS } = await import("#/capabilities/registry");
+	const { CHANNELS, COMMAND_AUDITS } = await import("#/capabilities/registry");
 	const { TRUST_ZONES } = await import("#/kernel/trust-zones");
 	const { MODULE_IDS } = await import("#/kernel/modules");
 	const modules = new Set<string>(["core", ...MODULE_IDS]);
@@ -204,6 +204,11 @@ test("每项能力都声明模块、数据等级与入口；删除与管理类�
 			`${query.id} 的数据等级`,
 		);
 		assert.ok(query.channels.length > 0, `${query.id} 的入口`);
+		assert.ok(
+			query.audit === "none" ||
+				(Array.isArray(query.audit) && query.audit.length > 0),
+			`${query.id} 的审计`,
+		);
 		for (const channel of query.channels)
 			assert.ok((CHANNELS as readonly string[]).includes(channel));
 		const projected = query.channels.some((channel) => channel !== "ui");
@@ -228,13 +233,47 @@ test("每项能力都声明模块、数据等级与入口；删除与管理类�
 	for (const command of Object.values(COMMANDS)) {
 		assert.ok(modules.has(command.module), `${command.kind} 的模块`);
 		assert.ok(command.channels.length > 0, `${command.kind} 的入口`);
-		if (command.effect !== "mutate")
+		assert.ok(
+			(COMMAND_AUDITS as readonly string[]).includes(command.audit),
+			`${command.kind} 的审计落点`,
+		);
+		if (command.effect !== "mutate") {
 			assert.deepEqual(
 				[...command.channels],
 				["ui"],
 				`${command.kind} 只能在界面上逐条执行`,
 			);
+			assert.notEqual(
+				command.audit,
+				"batch",
+				`${command.kind} 不经批量提交，不能声明批量合记`,
+			);
+		}
 	}
+});
+
+test("入口层不碰数据库与快照，读写都经能力层", () => {
+	const direct = EDGES.filter(
+		(edge) =>
+			layerOf(edge.from) === "surfaces" &&
+			edge.to.startsWith("src/platform/db/"),
+	).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(direct, []);
+});
+
+test("接口路由只转交给入口层，认证路由转交给认证平台", () => {
+	const routed = EDGES.filter((edge) =>
+		edge.from.startsWith("src/routes/api/"),
+	);
+	assert.ok(routed.length > 0);
+	const direct = routed
+		.filter(
+			(edge) =>
+				!edge.to.startsWith("src/surfaces/") &&
+				edge.to !== "src/platform/auth/auth.ts",
+		)
+		.map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(direct, []);
 });
 
 test("入口层按通道分开：RPC、MCP、HTTP 与后台任务", () => {

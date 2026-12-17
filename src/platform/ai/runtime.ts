@@ -27,7 +27,6 @@ export type AgentEvent =
 	| { type: "step_start"; step: number }
 	| { type: "tool_start"; tool: string; callId: string }
 	| { type: "tool_end"; tool: string; callId: string; ok: boolean }
-	| { type: "artifact"; kind: string; payload: unknown }
 	| { type: "text_delta"; text: string }
 	| { type: "done"; text: string }
 	| { type: "error"; message: string; fault: AgentFault };
@@ -77,7 +76,6 @@ export type AgentSpec<
 		toolChoice?: ToolChoice<NoInfer<TOOLS>>;
 		/** 同一步内工具的并发上限；有状态的工具须设为 1。默认 1。 */
 		toolCallConcurrency?: number;
-		/** 流式输出正文（text_delta）；否则只在结束时给出完整正文。 */
 		stream?: boolean;
 		onEvent?: EmitEvent;
 	};
@@ -109,11 +107,7 @@ type StreamPart =
 	| { type: "error"; error: unknown }
 	| { type: string };
 
-/**
- * 统一的多步工具循环：按档位取模型并核对信任区，自动修复末尾多余括号的工具参数，
- * 传递中止信号，并把步骤、工具起止与正文以 AgentEvent 报给调用方。
- * 末步只回正文违反 toolChoice 时不抛错，以 violated 交还调用方按终态判断。
- */
+/** 多步工具循环：按档位取模型时核对信任区；末步只回正文违反 toolChoice 时不抛错，以 violated 交还调用方。 */
 export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 	spec: AgentSpec<P, TOOLS>,
 ): Promise<AgentOutcome> {
@@ -223,7 +217,6 @@ async function drain(
 	return { outcome: { text, finishReason, violated: false } };
 }
 
-/** 结构化抽取的拒收理由：确定性校验不通过时返回它，模型会按 attempts 重试。 */
 export class Rejected {
 	constructor(readonly reason: string) {}
 }
@@ -235,24 +228,15 @@ export type StructuredSpec<
 > = BaseSpec<P> & {
 	prompt: string;
 	tool: { name: string; description: string; input: S };
-	/** 确定性校验：返回结论，或以 Rejected 给出一句拒收理由。 */
 	accept: (value: z.output<S>) => T | Rejected;
-	/** 强制方式：named 点名唯一的提交工具（默认）；required 只要求调用工具，兼容不支持点名的网关。 */
+	/** required 兼容不支持按名强制工具调用的网关。 */
 	force?: "named" | "required";
-	/** 总尝试次数，默认 1。 */
 	attempts?: number;
-	/** 重试时把上一份回答与拒收理由交还模型自我修正；否则原样重问。 */
 	selfCorrect?: boolean;
-	/** 进程级并发闸门。 */
 	gate?: <R>(work: () => Promise<R>) => Promise<R>;
-	/** 用尽尝试后的报错。 */
 	failure: string;
 };
 
-/**
- * 单工具结构化抽取：强制调用唯一的提交工具，按 schema 与确定性校验收下答案，
- * 违反约定（多次提交、只回正文、校验不过）按 attempts 重试，用尽后抛出 failure。
- */
 export function runStructured<P extends ChatProfile, S extends z.ZodType, T>(
 	spec: StructuredSpec<P, S, T>,
 ): Promise<T> {

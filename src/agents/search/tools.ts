@@ -1,7 +1,11 @@
 import "@tanstack/react-start/server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { discover } from "#/capabilities/search/discover";
+import {
+	discover,
+	discoverInput,
+	normalizeMatch,
+} from "#/capabilities/search/discover";
 import {
 	type Reader,
 	type RecordStep,
@@ -32,15 +36,6 @@ import type {
 } from "#/kernel/search/trace";
 
 export const SUBMIT = "submit" as const;
-
-const LOOKUP_MAX = 12;
-
-function lookupInputs(list: readonly string[]): string[] {
-	return [...new Set(list.map((w) => w.trim()).filter(Boolean))].slice(
-		0,
-		LOOKUP_MAX,
-	);
-}
 
 const FOUND_SHOWN = 8;
 
@@ -224,22 +219,9 @@ export function agentTools({
 		discover: tool({
 			description:
 				"查询数据目录分布：省略 relation 返回各视图行数与记录流覆盖总览；指定 relation 与 column 返回有限取值列的人数分布；公司、部门、学校列配合 match 按包含匹配返回库内写法。",
-			inputSchema: z.object({
-				relation: z
-					.string()
-					.optional()
-					.meta({ description: "目录视图名，如 person、experience" }),
-				column: z.string().optional(),
-				stream: z.string().optional().meta({
-					description: "查询 rating 或 status 的 value 时指定记录流名",
-				}),
-				match: z
-					.array(z.string())
-					.optional()
-					.meta({ description: "按名称包含匹配的关键词列表" }),
-			}),
+			inputSchema: discoverInput,
 			execute: async (input) => {
-				const match = lookupInputs(input.match ?? []);
+				const match = normalizeMatch(input.match);
 				const discovery = await once(
 					JSON.stringify([
 						"discover",
@@ -265,7 +247,7 @@ export function agentTools({
 				patterns: z.array(z.string()).meta({ description: "待测试的正则列表" }),
 			}),
 			execute: async ({ patterns }) => {
-				const inputs = lookupInputs(patterns);
+				const inputs = normalizeMatch(patterns);
 				const found = await once(
 					JSON.stringify(["find", ...inputs.toSorted()]),
 					() => findPhrases({ chain: rootTurnId }, inputs),

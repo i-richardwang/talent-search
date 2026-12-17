@@ -22,7 +22,6 @@ import {
 import { followUpFilters } from "#/kernel/follow-ups";
 import { optionalTouchSchema, touchSchema } from "#/kernel/touch";
 import { profileRangeOf } from "#/kernel/visibility";
-import { wakeIngestionJob } from "#/platform/jobs/queue";
 import { requireAbility } from "./auth-functions";
 
 export const loadCandidateTodos = createServerFn({ method: "GET" })
@@ -115,10 +114,7 @@ export const submitDecision = createServerFn({ method: "POST" })
 		}),
 	)
 	.handler(async ({ context, data }) => {
-		const added = await decideImport(context.viewer.id, data.id, data.choice);
-		if (added) await wakeIngestionJob("derive");
-		if (data.choice === "retry" || data.choice.action === "cancel")
-			await wakeIngestionJob("resume-import");
+		await decideImport(context.viewer.id, data.id, data.choice);
 	});
 export const addResume = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
@@ -139,17 +135,15 @@ export const addResume = createServerFn({ method: "POST" })
 		});
 		return { file, range, touch };
 	})
-	.handler(async ({ context, data }) => {
-		const id = await uploadResume(
+	.handler(async ({ context, data }) =>
+		uploadResume(
 			context.viewer.id,
 			data.range,
 			data.file.name,
 			new Uint8Array(await data.file.arrayBuffer()),
 			data.touch,
-		);
-		await wakeIngestionJob("resume-import");
-		return id;
-	});
+		),
+	);
 
 export const setPersonOwner = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])

@@ -30,6 +30,7 @@ export const recordTouch = defineCommand({
 	ability: "pool:operate",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: (channel) =>
 		channel === "copilot" ? copilotRecordTouchOp : recordTouchOp,
 	ambiguousDraft: AMBIGUOUS_DRAFT.record_touch,
@@ -108,6 +109,7 @@ export const reviseTouch = defineCommand({
 	ability: "pool:operate",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: reviseTouchOp,
 	guide:
 		"revise_touch 修改自己登记过的联系（touchId 取自人员资料里 canEdit 为真的记录、touch）",
@@ -151,6 +153,7 @@ export const deleteTouch = defineCommand({
 	ability: "pool:operate",
 	effect: "destructive",
 	channels: ["ui"],
+	audit: "none",
 	input: deleteTouchOp,
 	commit: async (actor, op) => {
 		const personId = await changeTouch(actor.id, op.touchId, null);
@@ -170,6 +173,7 @@ export const setOwner = defineCommand({
 	ability: "pool:operate",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: (channel) => (channel === "copilot" ? copilotSetOwnerOp : setOwnerOp),
 	ambiguousDraft: AMBIGUOUS_DRAFT.set_owner,
 	guide:
@@ -299,6 +303,7 @@ export const deleteSource = defineCommand({
 	ability: "pool:operate",
 	effect: "destructive",
 	channels: ["ui"],
+	audit: "transactional",
 	input: deleteSourceOp,
 	commit: async (actor, op) => {
 		const { needsDerive } = await removeSource(actor.id, op.sourceId);

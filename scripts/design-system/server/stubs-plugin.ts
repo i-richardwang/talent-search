@@ -24,7 +24,7 @@ export function stubsPlugin(): Plugin {
 			].map(([, name]) => name);
 			const fixture = id.endsWith("/list-functions.ts")
 				? { file: "sourcing", names: ["loadChoices", "loadLists", "saveList"] }
-				: id.endsWith("/search-functions.ts")
+				: id.endsWith("/people-functions.ts")
 					? { file: "sourcing", names: ["loadMyOrganizations"] }
 					: id.endsWith("/talent-functions.ts")
 						? {

@@ -9,7 +9,7 @@ import { GitBranchIcon, TableIcon } from "lucide-react";
 import { ToggleGroup } from "#/components/ui/toggle-group";
 import { listQueryText, pageParam } from "#/kernel/paging";
 import { excludedTable } from "#/surfaces/rpc/admin-functions";
-import { termTable, termTree } from "#/surfaces/rpc/search-functions";
+import { termTable, termTree } from "#/surfaces/rpc/corpus-functions";
 import { AdminPage, useListPending } from "../-components/admin-page";
 import { titled } from "../-lib/page-title";
 import { TermTable } from "./-components/term-table";

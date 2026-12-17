@@ -55,14 +55,12 @@ type Gate = {
 	prerequisite?: () => string | null;
 };
 
-/** 助手与外部 MCP 本身是可选模块，模块关闭时这两个入口上什么都不投射。 */
 const CHANNEL_MODULE: Record<Channel, ModuleId | null> = {
 	ui: null,
 	copilot: "copilot",
 	mcp: "mcp",
 };
 
-/** 入口、模块、账号能力三道门，任何一道不通过都给出中文原因。 */
 function refusalOf(gate: Gate, actor: Actor, channel: Channel): string | null {
 	const entry = CHANNEL_MODULE[channel];
 	if (entry && !moduleEnabled(entry)) return moduleClosedMessage(entry);
@@ -80,12 +78,6 @@ const resolved = <T>(value: T | ((arg: never) => T), arg: unknown): T =>
 		? (value as (arg: unknown) => T)(arg)
 		: (value as T);
 
-/* ---------------- 查询 ---------------- */
-
-/**
- * 调用方所在的信任区：给出时只放行数据等级不高于它的能力。
- * 模型驱动的入口须给出自己的区域，避免把更高等级的数据交给只能承接低等级的模型。
- */
 type ZoneGate = { zone?: TrustZone };
 
 function zoneRefusal(query: AnyQuery, zone: TrustZone | undefined) {
@@ -94,7 +86,6 @@ function zoneRefusal(query: AnyQuery, zone: TrustZone | undefined) {
 		: null;
 }
 
-/** 当前账号在助手或 MCP 上能用的只读工具，按目录顺序。 */
 export function queriesFor(
 	actor: Actor,
 	channel: Exclude<Channel, "ui">,
@@ -138,7 +129,6 @@ async function audit<I, O>(
 	}
 }
 
-/** 执行一项只读能力：门禁、按账号裁剪的入参校验、运行，再按声明写完审计才返回。 */
 export async function executeQuery<O = Record<string, unknown>>(
 	query: TypedQuery<O>,
 	actor: Actor,
@@ -155,8 +145,6 @@ export async function executeQuery<O = Record<string, unknown>>(
 	await audit(query.audit, actor, input, output);
 	return output as O;
 }
-
-/* ---------------- 命令 ---------------- */
 
 type AnyMutate = MutateCommand<WorkspaceOpKind>;
 
@@ -177,7 +165,6 @@ function unionOf(options: z.ZodObject[]) {
 	return first ? z.discriminatedUnion("kind", [first, ...rest]) : null;
 }
 
-/** 某入口上全部常规修改的结构，用于解析；能否执行再逐项按门禁判断。 */
 const batchSchema = (channel: Channel) => {
 	const union = unionOf(
 		BATCH_KINDS.filter((kind) => mutateOf(kind).channels.includes(channel)).map(
@@ -190,7 +177,6 @@ const batchSchema = (channel: Channel) => {
 	>;
 };
 
-/** 当前账号在这个入口能发起的常规修改，按目录顺序。 */
 export function commandsFor(actor: Actor, channel: Channel): AnyMutate[] {
 	return BATCH_KINDS.map(mutateOf).filter(
 		(command) => refusalOf(command, actor, channel) === null,
@@ -203,10 +189,6 @@ export function operationGuideFor(actor: Actor, channel: Channel): string[] {
 	);
 }
 
-/**
- * 按账号能力与部署模块裁剪出的批量操作结构：外部 MCP 与界面只看到能做的命令，
- * 没有任何可用命令时返回 null，入口就不出现写操作。
- */
 export function operationsSchemaFor(actor: Actor, channel: Channel) {
 	const union = unionOf(
 		commandsFor(actor, channel).map((command) =>
@@ -225,10 +207,6 @@ export type ProposalInput = {
 	ambiguous?: CopilotAmbiguous[];
 };
 
-/**
- * 整理助手的提议结构：能确定的操作与因重名待用户挑人的草稿，都只含账号能做的命令。
- * 助手通道的各命令结构都是界面结构的子集，解析结果按完整契约类型交出。
- */
 export function proposeSchemaFor(
 	actor: Actor,
 ): z.ZodType<ProposalInput> | null {
@@ -258,7 +236,6 @@ export function proposeSchemaFor(
 		) as unknown as z.ZodType<ProposalInput>;
 }
 
-/** 预检只读：在一个只读快照里解析全部引用并逐项给出状态，不写任何业务数据。 */
 export async function planCommands(
 	actor: Actor,
 	channel: Channel,
@@ -307,10 +284,7 @@ function summaryOf(actor: Actor, written: Written[]) {
 	return `${via}${parts.join("；")}`;
 }
 
-/**
- * 逐项委托领域服务执行，每项各自短事务、各自加锁，不把整批揉成一个长事务；
- * 一项失败不影响其他项，回执逐项说明。成功写入的项合记一条审计。
- */
+/** 逐项走独立短事务与独立锁，避免把整批揉成长事务；单项失败不影响其余项。 */
 export async function commitCommands(
 	actor: Actor,
 	channel: Channel,
@@ -332,7 +306,7 @@ export async function commitCommands(
 				...outcome
 			} = await command.commit(actor, op);
 			receipts.push({ index, kind: op.kind, ...outcome });
-			if (outcome.status === "applied")
+			if (outcome.status === "applied" && command.audit === "batch")
 				written.push({ kind: op.kind, people, label });
 		} catch (error) {
 			receipts.push({
@@ -372,7 +346,6 @@ type ResultOf<K extends CommandKind> =
 		? R
 		: never;
 
-/** 界面逐条执行一项命令（含只能在界面上确认的删除），交回领域服务的原始结果。 */
 export async function runCommand<K extends CommandKind>(
 	actor: Actor,
 	channel: Channel,

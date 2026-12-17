@@ -26,6 +26,7 @@ import {
 	authorizedRange,
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
+import { wakeIngestionJob } from "#/platform/jobs/queue";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { digest, files } from "#/platform/storage/files";
 
@@ -46,7 +47,7 @@ export async function uploadResume(
 		new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-"
 	)
 		throw new Error("请选择 20 MB 以内的 PDF 文件");
-	return withCorpusWrite(async (c) => {
+	const id = await withCorpusWrite(async (c) => {
 		const sha = digest(bytes);
 		// 先登记内容键，再写原件。进程中断后没有引用的元数据仍能引导清理。
 		const fileId = await inTransaction(c, async () => {
@@ -78,6 +79,8 @@ export async function uploadResume(
 		if (!id) throw new Error("未创建导入任务");
 		return id;
 	});
+	await wakeIngestionJob("resume-import");
+	return id;
 }
 
 /** 离线视觉解析：读 PDF 交回结构化简历，由智能体层传入，本层不调模型。 */
@@ -226,7 +229,7 @@ export async function decideImport(
 	choice: Decision | "retry",
 ) {
 	assertModuleEnabled("pool");
-	return corpusTransaction(async (c) => {
+	const added = await corpusTransaction(async (c) => {
 		const { rows } = await c.query<ImportRow>(
 			`select t.*,${capturedDay} from resume_import t where t.id=$1 and t.owner_id=$2 and t.status in ('failed','review') for update`,
 			[id, user],
@@ -243,6 +246,10 @@ export async function decideImport(
 		}
 		return adjudicateImport(c, task, choice);
 	});
+	if (added) await wakeIngestionJob("derive");
+	if (choice === "retry" || choice.action === "cancel")
+		await wakeIngestionJob("resume-import");
+	return added;
 }
 
 export async function reviewImport(user: string, id: string) {

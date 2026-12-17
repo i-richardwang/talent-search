@@ -12,7 +12,7 @@ import { PersonTitle } from "#/components/person-summary";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { localDate } from "#/kernel/format";
-import { fetchPerson } from "#/surfaces/rpc/search-functions";
+import { fetchPerson } from "#/surfaces/rpc/people-functions";
 import { PageHeader } from "../-components/page-header";
 import { useLocalDay } from "../-lib/local-day";
 import { pageTitle } from "../-lib/page-title";

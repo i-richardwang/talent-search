@@ -20,6 +20,7 @@ import {
 	type CopilotSearch,
 	type CopilotStreamEvent,
 	type CopilotTurnResult,
+	copilotSearch,
 	copilotTurnInput,
 	WORKSPACE_OPS_MAX,
 } from "#/kernel/workspace-ops";
@@ -54,8 +55,7 @@ type ToolRun<S extends z.ZodType> = (
 	context: RunContext & { callId: string },
 ) => Promise<ToolBody>;
 
-/** 同一步里的工具调用按到达顺序逐个执行，用于不能并行的工具。 */
-function serial() {
+function inArrivalOrder() {
 	let tail: Promise<unknown> = Promise.resolve();
 	return <T>(work: () => Promise<T>): Promise<T> => {
 		const run = tail.then(work);
@@ -179,15 +179,9 @@ function namesOnPage(context: CopilotPageContext) {
 
 export type CopilotWatch = {
 	signal?: AbortSignal;
-	/** 给出时边做边推送进度与正文；不给则只在结束时返回结果。 */
 	onEvent?: (event: CopilotStreamEvent) => void;
 };
 
-/**
- * 站内整理助手的一轮对话。只读能力与外部个人工作台共用同一份声明，另给一个只做预检的提议功能；
- * 写入只能由用户在页面确认后经 commitWorkspaceOps 提交。
- * 模型调用不在任何事务或语料写者锁内，读与预检各自开短的只读快照。
- */
 export async function runCopilotTurn(
 	actor: Actor,
 	input: unknown,
@@ -212,8 +206,13 @@ export async function runCopilotTurn(
 		},
 		failed: (callId: string) => failed.add(callId),
 	};
-	// 提议以最后一次为准，搜索链只能逐轮追加：这两类在同一步里也逐个执行。
-	const exclusive = serial();
+	// 提议以最后一次为准，声明 serial 的查询（如搜索链逐轮追加）同样不能在同一步里并行。
+	const exclusive = inArrivalOrder();
+	const artifact = (kind: string, payload: unknown) => {
+		if (kind !== "search") return;
+		const search = copilotSearch.safeParse(payload);
+		if (search.success) searches.push(search.data);
+	};
 	const tools: ToolSet = {};
 	const queries = queriesFor(actor, "copilot", {
 		queries: workspaceQueries(namesOnPage(context)),
@@ -224,19 +223,16 @@ export async function runCopilotTurn(
 		const run: ToolRun<z.ZodObject> = (args, ctx) =>
 			executeQuery(query, actor, "copilot", args, {
 				...ctx,
+				artifact,
 				zone: ZONE,
-			}).then((out) => {
-				if (query.toolName === ASK_TOOL) searches.push(searchOf(out));
-				return out;
 			});
 		tools[query.toolName] = asAiTool(
 			{
 				description: describeQuery(query, actor),
 				input: queryInput(query, actor),
-				run:
-					query.toolName === ASK_TOOL
-						? (args, ctx) => exclusive(() => run(args, ctx))
-						: run,
+				run: query.serial
+					? (args, ctx) => exclusive(() => run(args, ctx))
+					: run,
 			},
 			hooks,
 		);
@@ -331,8 +327,4 @@ export async function runCopilotTurn(
 			return { reply: PROPOSED, proposal: latest.proposal, searches };
 		throw new Error(FAILED);
 	}
-}
-
-function searchOf(out: Record<string, unknown>): CopilotSearch {
-	return { turnId: String(out.turnId), title: String(out.title ?? "") };
 }

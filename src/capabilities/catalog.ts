@@ -9,13 +9,12 @@ import { getSearchTurn, listRecentSearches } from "./search/turns";
 import { SOURCING_COMMANDS } from "./sourcing/commands";
 import { getSourcingList, listSourcingLists } from "./sourcing/queries";
 
-/** 编译期强制覆盖全部命令种类：新增命令只需在所属能力域声明一次并登记到这里。 */
 export const COMMANDS = {
 	...SOURCING_COMMANDS,
 	...POOL_COMMANDS,
 } satisfies { [K in CommandKind]: CommandCapability<K> };
 
-/** 全部只读能力；带工具名的按此顺序投射为助手与 MCP 的工具，其余只在界面上用。 */
+/** 跨通道或需声明式人员审计的只读能力；顺序即助手与 MCP 的工具展示顺序。 */
 export const QUERIES: readonly AnyQuery[] = [
 	personPage,
 	findPeople,

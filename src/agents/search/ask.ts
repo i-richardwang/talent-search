@@ -8,6 +8,7 @@ import {
 	turnIdSchema,
 } from "#/capabilities/search/turns";
 import { stepTitle } from "#/kernel/search/trace";
+import { type CopilotSearch, SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { profileConfigured } from "#/platform/ai/router";
 import { processTurn } from "./runner";
 
@@ -33,6 +34,7 @@ export function askSearch(withheld: readonly string[] = []) {
 		channels: ["copilot", "mcp"],
 		activity: "按需求搜人",
 		readOnly: false,
+		serial: true,
 		prerequisite: () =>
 			profileConfigured("understanding") ? null : "AI 搜索还没开通",
 		description: `用一句话需求替用户发起搜索，和在搜索页输入一句话一样：会理解需求、定条件、必要时查看经历，可能要几十秒。query 只写对人的要求（经历、技能、公司、行业、年限等），不要写具体人名，也不要复述对话。要在某次搜索基础上补充或修改需求，传 fromTurnId，query 只写这次补充的话。返回这次搜索的 turnId、url、条件、理解说明、命中总人数和排在前面的人（默认 ${ASK_PEOPLE_DEFAULT} 人）。status 为 failed 时看 fault。`,
@@ -41,7 +43,11 @@ export function askSearch(withheld: readonly string[] = []) {
 			fromTurnId: turnIdSchema.optional(),
 			limit: z.int().min(1).max(TURN_PEOPLE_MAX).optional(),
 		}),
-		run: async (actor, { query, fromTurnId, limit }, { signal, progress }) => {
+		run: async (
+			actor,
+			{ query, fromTurnId, limit },
+			{ signal, progress, artifact },
+		) => {
 			if (names.some((name) => query.includes(name)))
 				throw new Error("搜索需求里不要带具体的人名，只写对人的要求");
 			const { turnId, attempt } = await createTurn(
@@ -58,7 +64,16 @@ export function askSearch(withheld: readonly string[] = []) {
 					},
 				});
 			signal?.throwIfAborted();
-			return readSearchTurn(actor, turnId, limit ?? ASK_PEOPLE_DEFAULT);
+			const out = await readSearchTurn(
+				actor,
+				turnId,
+				limit ?? ASK_PEOPLE_DEFAULT,
+			);
+			artifact?.("search", {
+				turnId: out.turnId,
+				title: out.title.slice(0, SEARCH_TITLE_MAX),
+			} satisfies CopilotSearch);
+			return out;
 		},
 		audit: [
 			{

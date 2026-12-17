@@ -92,6 +92,7 @@ export const createList = defineCommand({
 	ability: "list:write",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: (channel) => (channel === "ui" ? uiCreateListOp : createListOp),
 	guide:
 		"create_list 新建清单（name、brief、visibility private|org、orgPath，可带 members[{personId,stage,note}]；默认仅自己可见）",
@@ -142,6 +143,7 @@ export const updateList = defineCommand({
 	ability: "list:write",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: (channel) => (channel === "ui" ? uiListUpdateOp : listUpdateOp),
 	guide:
 		"list_update 修改自己创建的清单信息（listId，可选 name、brief、visibility、orgPath，不动关联搜索）",
@@ -208,6 +210,7 @@ export const upsertListMember = defineCommand({
 	ability: "list:write",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: listUpsertMemberOp,
 	ambiguousDraft: AMBIGUOUS_DRAFT.list_upsert_member,
 	guide: `list_upsert_member 把一人加入清单或改阶段、清单备注（listId、personId、stage 只能是 ${MEMBER_STAGES.join("、")}、note）`,
@@ -269,6 +272,7 @@ export const addListPeople = defineCommand({
 	ability: "list:write",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: listAddPeopleOp,
 	guide: "list_add_people 把多人加入清单（listId、people）",
 	refs: (op) => ({ lists: [op.listId], people: op.people }),
@@ -314,6 +318,7 @@ export const removeListMember = defineCommand({
 	ability: "list:write",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: listRemoveMemberOp,
 	ambiguousDraft: AMBIGUOUS_DRAFT.list_remove_member,
 	guide: "list_remove_member 把一人移出清单（listId、personId）",
@@ -350,6 +355,7 @@ export const setListStatus = defineCommand({
 	ability: "list:write",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
+	audit: "batch",
 	input: listSetStatusOp,
 	guide:
 		"list_set_status 归档或恢复自己创建的清单（listId、status active|archived）",
@@ -390,6 +396,7 @@ export const deleteList = defineCommand({
 	ability: "list:write",
 	effect: "destructive",
 	channels: ["ui"],
+	audit: "none",
 	input: deleteListOp,
 	commit: async (actor, op) => ({
 		status: "applied",
