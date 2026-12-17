@@ -11,9 +11,9 @@ import {
 	classifyImport,
 	type ImportRow,
 } from "#/capabilities/ingestion/publish";
-import type { Resume } from "#/capabilities/ingestion/resume";
 import { appendTouch } from "#/capabilities/pool/person-touches";
 import { highestEducation } from "#/kernel/education";
+import type { Resume } from "#/kernel/resume";
 import { corpusTransaction } from "#/platform/db/corpus-session";
 import { type Route, SHORT_ROUTES } from "#/platform/db/schema";
 import { digest, files } from "#/platform/storage/files";

@@ -13,7 +13,7 @@ import {
 	cleanExperience,
 	educationSummary,
 	type Resume,
-} from "#/capabilities/ingestion/resume";
+} from "#/kernel/resume";
 import { type ProfileRange, profileRangeOf } from "#/kernel/visibility";
 import { recordPeople } from "#/platform/audit/audit";
 import { corpusTransaction } from "#/platform/db/corpus-session";

@@ -19,10 +19,6 @@ import {
 	unique,
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { Resume } from "#/capabilities/ingestion/resume";
-import type { TurnNotes } from "#/capabilities/search/intent";
-import type { SearchSpec } from "#/capabilities/search/spec";
-import type { TraceStep } from "#/capabilities/search/trace";
 import {
 	ACCOUNT_ACTIONS,
 	AUDIT_ACTIONS,
@@ -34,6 +30,10 @@ import { EDUCATION_LADDER } from "#/kernel/education";
 import { ENGAGEMENTS } from "#/kernel/engagement";
 import { EXPERIENCE_TYPES } from "#/kernel/experience";
 import { ORG_SEPARATOR } from "#/kernel/org";
+import type { Resume } from "#/kernel/resume";
+import type { TurnNotes } from "#/kernel/search/intent";
+import type { SearchSpec } from "#/kernel/search/spec";
+import type { TraceStep } from "#/kernel/search/trace";
 import {
 	LIST_STATUSES,
 	LIST_VISIBILITIES,

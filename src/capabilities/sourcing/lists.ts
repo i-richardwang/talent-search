@@ -7,16 +7,13 @@ import {
 	type FollowFields,
 	followDateFilter,
 } from "#/capabilities/pool/follow-ups";
+import { activeConditions, queryOfSpec } from "#/capabilities/search/compile";
 import { matchPerson } from "#/capabilities/search/execute";
-import { labelsInSentence } from "#/capabilities/search/query";
-import {
-	activeConditions,
-	queryOfSpec,
-	type SearchSpec,
-} from "#/capabilities/search/spec";
 import { orgPathOf } from "#/kernel/org";
 import { pageAt, tablePage } from "#/kernel/paging";
 import type { PersonRole } from "#/kernel/person-status";
+import { labelsInSentence } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
 import {
 	DEFAULT_STAGE,
 	type ListMutation,

@@ -1,13 +1,14 @@
-import { escapeLike } from "#/kernel/sql";
-import { rankOf } from "#/platform/db/catalog";
-import { ORDINAL_STREAM } from "#/platform/db/schema";
 import {
 	type Condition,
 	conditionKey,
 	type ExperienceCondition,
-} from "./condition";
-import { conditionLabel } from "./condition-label";
-import type { Query, QueryCondition } from "./query";
+} from "#/kernel/search/condition";
+import { conditionLabel } from "#/kernel/search/condition-label";
+import type { Query, QueryCondition } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
+import { escapeLike } from "#/kernel/sql";
+import { rankOf } from "#/platform/db/catalog";
+import { ORDINAL_STREAM } from "#/platform/db/schema";
 
 /** 首尾为英文或数字时加边界断言，避免 "Java" 匹配 "JavaScript" 或 "BI" 匹配 "mobile"。 */
 function literalPattern(word: string): string {
@@ -127,4 +128,12 @@ function trimmed({ where, params }: Built) {
 
 export function compileConditions(conditions: readonly Condition[]): Query {
 	return { conditions: conditions.map(compileCondition) };
+}
+
+export function queryOfSpec(spec: SearchSpec): Query {
+	return "query" in spec ? spec.query : compileConditions(spec.conditions);
+}
+
+export function activeConditions(spec: SearchSpec | null) {
+	return spec ? queryOfSpec(spec).conditions.filter((c) => !c.off) : [];
 }

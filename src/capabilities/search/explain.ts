@@ -1,11 +1,11 @@
 import "@tanstack/react-start/server-only";
 import { DIMENSIONS } from "#/kernel/dimensions";
+import type { QueryCondition } from "#/kernel/search/query";
 import { db } from "#/platform/db";
 import { CATALOG, type CatalogRelation, HIT } from "#/platform/db/catalog";
 import { whereTree } from "#/platform/db/sandbox";
 import { ORDINAL_STREAM, recordStream } from "#/platform/db/schema";
-import type { QueryCondition } from "./query";
-import { queryOfSpec } from "./spec";
+import { queryOfSpec } from "./compile";
 import type { Turn } from "./turn-store";
 
 export type Piece = { tag: string } | { word: string };

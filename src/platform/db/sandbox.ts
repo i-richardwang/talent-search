@@ -6,6 +6,7 @@ import {
 	type ModuleSet,
 	moduleClosedMessage,
 } from "#/kernel/modules";
+import { WHERE_MAX } from "#/kernel/search/query";
 import { pool } from "#/platform/db";
 import { enabledModules } from "#/platform/runtime/deployment";
 import {
@@ -14,7 +15,6 @@ import {
 	type CatalogRelation,
 	columnOf,
 	HIT,
-	WHERE_MAX,
 } from "./catalog";
 import { catalogSchema } from "./catalog-schema";
 import type { DbExecutor } from "./snapshot";

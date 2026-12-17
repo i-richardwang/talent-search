@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
 import { contactKeys } from "#/capabilities/ingestion/contacts";
-import type { Resume } from "#/capabilities/ingestion/resume";
+import type { Resume } from "#/kernel/resume";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import { answerResume, OWNER, setup } from "./fixture";
 import {

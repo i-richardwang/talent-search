@@ -48,9 +48,6 @@ export type CatalogRelation<C extends string = string> = {
 	module?: ModuleId;
 };
 
-/** 模型写的 where 的长度上限，沙箱执行与条件校验共用。 */
-export const WHERE_MAX = 2_000;
-
 const person: CatalogRelation<ColumnsOf<typeof catalogPerson>> = {
 	name: "person",
 	label: "人才",

@@ -450,7 +450,7 @@ after(async () => {
 const { seedDemo } = await import("../scripts/demo/seed");
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const { queryOfSpec } = await import("#/capabilities/search/spec");
+const { queryOfSpec } = await import("#/capabilities/search/compile");
 const { execute, compileCondition } = await import(
 	"#/capabilities/search/execute"
 );
@@ -930,7 +930,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		id: string;
 		owner_id: string;
 		status: string;
-		draft: import("#/capabilities/ingestion/resume").Resume | null;
+		draft: import("#/kernel/resume").Resume | null;
 	}>(
 		"select id,owner_id,status,draft from resume_import where status in ('review','failed')",
 	);
@@ -955,8 +955,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const { rows: turns } = await pool.query<{
 		id: string;
 		root_turn_id: string;
-		spec: import("#/capabilities/search/spec").SearchSpec;
-		trace: import("#/capabilities/search/trace").TraceStep[] | null;
+		spec: import("#/kernel/search/spec").SearchSpec;
+		trace: import("#/kernel/search/trace").TraceStep[] | null;
 	}>("select id,root_turn_id,spec,trace from search_turn");
 	assert.equal(
 		(await pool.query("select from audit_event where action='search'"))

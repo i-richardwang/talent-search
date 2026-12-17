@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import type { Judge, RecordStep } from "#/capabilities/search/reading";
-import type { TraceStep } from "#/capabilities/search/trace";
+import type { TraceStep } from "#/kernel/search/trace";
 import {
 	agentOn,
 	answeringScores,

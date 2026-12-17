@@ -1,12 +1,12 @@
 import type { Ref } from "react";
 import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import type { Condition } from "#/capabilities/search/condition";
 import type { Incomplete } from "#/capabilities/search/empty";
 import type { Keywords } from "#/capabilities/search/keywords";
-import type { QueryCondition } from "#/capabilities/search/query";
 import type { Facets } from "#/capabilities/search/result";
 import { useDeployment } from "#/components/deployment-context";
 import { KeywordBar, type KeywordBarHandle } from "#/components/keyword-bar";
+import type { Condition } from "#/kernel/search/condition";
+import type { QueryCondition } from "#/kernel/search/query";
 import { filterFields, textFilters } from "../-lib/filters";
 import type { View } from "../-lib/view-params";
 import { IncompleteNotice, NotCompleted } from "./completeness";

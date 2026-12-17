@@ -7,7 +7,7 @@ import {
 	experienceTypeOf,
 	periods,
 	resumeSchema,
-} from "#/capabilities/ingestion/resume";
+} from "#/kernel/resume";
 
 const BASE_CANDIDATE = {
 	candidate_id: "C-1001",

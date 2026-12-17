@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { parseQuery } from "#/capabilities/search/query-syntax";
+import { dimCompare, FILTER_LIST_MAX } from "#/kernel/dimensions";
 import {
 	CONDITION_MAX,
 	type Condition,
@@ -7,10 +9,8 @@ import {
 	conditionsOf,
 	termOf,
 	VALUES_MAX,
-} from "#/capabilities/search/condition";
-import { conditionLabel } from "#/capabilities/search/condition-label";
-import { parseQuery } from "#/capabilities/search/query-syntax";
-import { dimCompare, FILTER_LIST_MAX } from "#/kernel/dimensions";
+} from "#/kernel/search/condition";
+import { conditionLabel } from "#/kernel/search/condition-label";
 import { MAX_TERM_LEN } from "#/kernel/term";
 import { boundedText, TEXT_MAX } from "#/kernel/text";
 import { claim } from "./conditions";

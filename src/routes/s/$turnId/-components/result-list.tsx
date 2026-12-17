@@ -1,9 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { UserRoundIcon } from "lucide-react";
 import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import type { QueryCondition } from "#/capabilities/search/query";
 import type { SearchOutcome } from "#/capabilities/search/result";
-import type { SearchSpec } from "#/capabilities/search/spec";
 import type { SearchMode } from "#/capabilities/search/turn-store";
 import { RESULT_PAGE } from "#/capabilities/search/weights";
 import { IntentTag } from "#/components/person-status";
@@ -26,6 +24,8 @@ import {
 	roleLine,
 	STATUS_FIELD,
 } from "#/kernel/person-status";
+import type { QueryCondition } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
 import { cn } from "#/kernel/utils";
 import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";

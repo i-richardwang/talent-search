@@ -4,7 +4,7 @@ import {
 	conditionsOf,
 	type Mode,
 	PERSON_FIELDS,
-} from "./condition";
+} from "#/kernel/search/condition";
 
 const MODE_SIGN: Record<string, Mode> = {
 	"+": "boost",

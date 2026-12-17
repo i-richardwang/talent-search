@@ -1,9 +1,9 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
+import type { Resume } from "#/kernel/resume";
+import { periods } from "#/kernel/resume";
 import { asReader } from "#/platform/db/snapshot";
 import { contactKeys } from "./contacts";
-import type { Resume } from "./resume";
-import { periods } from "./resume";
 
 export type IdentityCandidate = {
 	personId: string;

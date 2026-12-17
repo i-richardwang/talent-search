@@ -4,8 +4,8 @@ import {
 	submissionSchema,
 	unanswered,
 	understood,
-} from "#/capabilities/search/intent";
-import type { QueryCondition } from "#/capabilities/search/query";
+} from "#/kernel/search/intent";
+import type { QueryCondition } from "#/kernel/search/query";
 
 const read = (raw: unknown, base: QueryCondition[] = []) =>
 	understood(raw, base);

@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { dateBoundary, durationMonths } from "#/kernel/dates";
+import { dateBoundary, durationMonths } from "./dates";
 import {
 	EDUCATION_LADDER,
 	educationRank,
 	highestEducation,
 	yearOfGraduationDate,
-} from "#/kernel/education";
-import { EXPERIENCE_TYPES, type ExperienceType } from "#/kernel/experience";
+} from "./education";
+import { EXPERIENCE_TYPES, type ExperienceType } from "./experience";
 
 const label = z.string().trim().max(256);
 const period = z.string().trim().max(20);

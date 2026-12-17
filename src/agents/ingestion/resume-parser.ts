@@ -8,7 +8,7 @@ import {
 	type Resume,
 	resumeSchema,
 	sanitized,
-} from "#/capabilities/ingestion/resume";
+} from "#/kernel/resume";
 import { runAgent } from "#/platform/ai/runtime";
 
 /**

@@ -2,9 +2,9 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import type { Claim } from "#/capabilities/search/query";
 import { type Fact, order } from "#/capabilities/search/rank";
 import { ENGAGEMENTS } from "#/kernel/engagement";
+import type { Claim } from "#/kernel/search/query";
 
 const line = z
 	.string()

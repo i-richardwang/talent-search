@@ -4,11 +4,11 @@ import { Client } from "pg";
 import type { Member, Question } from "#/capabilities/corpus/judgment";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { compileConditions } from "#/capabilities/search/compile";
-import type { QueryCondition } from "#/capabilities/search/query";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import type { Batch, Judge, RecordStep } from "#/capabilities/search/reading";
-import type { TraceStep } from "#/capabilities/search/trace";
 import type { Engagement } from "#/kernel/engagement";
+import type { QueryCondition } from "#/kernel/search/query";
+import type { TraceStep } from "#/kernel/search/trace";
 import type { ProfileRange } from "#/kernel/visibility";
 import { accountScope, authUser, EMBED_DIM } from "#/platform/db/schema";
 import { isolatedDatabase } from "../scripts/evaluation/database";
@@ -1100,7 +1100,7 @@ export async function addExternalCandidate({
 
 export async function openSearch(): Promise<string> {
 	const { createTurn } = await import("#/capabilities/search/turn-store");
-	const { emptySpec } = await import("#/capabilities/search/spec");
+	const { emptySpec } = await import("#/kernel/search/spec");
 	const { turnId } = await createTurn(OWNER, {
 		kind: "spec",
 		spec: emptySpec(),

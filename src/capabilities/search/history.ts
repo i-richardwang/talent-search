@@ -1,6 +1,6 @@
-import type { TurnNotes } from "./intent";
-import { labelsInSentence, type QueryCondition } from "./query";
-import { changesOf, sameConditions } from "./spec";
+import type { TurnNotes } from "#/kernel/search/intent";
+import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
+import { changesOf, sameConditions } from "#/kernel/search/spec";
 
 export type PastTurn = {
 	said: string | null;

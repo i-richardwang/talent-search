@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import type { QueryInput } from "#/capabilities/search/spec";
+import type { QueryInput } from "#/kernel/search/spec";
 import { commitTurn } from "#/surfaces/rpc/search-functions";
 import { useRecents } from "./recents";
 

@@ -1,6 +1,6 @@
-import type { TurnNotes } from "#/capabilities/search/intent";
-import type { QueryCondition } from "#/capabilities/search/query";
-import type { SearchSpec } from "#/capabilities/search/spec";
+import type { TurnNotes } from "#/kernel/search/intent";
+import type { QueryCondition } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
 import type { ListVisibility, MemberStage } from "#/kernel/sourcing-list";
 import type { AccountKey } from "./scenarios";
 

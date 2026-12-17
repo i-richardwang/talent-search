@@ -2,6 +2,13 @@ import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import { prunePhrases } from "#/capabilities/corpus/phrases";
 import { appendTouch } from "#/capabilities/pool/person-touches";
+import {
+	assertPublishable,
+	REVIEW_REASON,
+	type Resume,
+	resumeSchema,
+	sanitized,
+} from "#/kernel/resume";
 import type { Touch } from "#/kernel/touch";
 import {
 	type ProfileRange,
@@ -19,13 +26,6 @@ import {
 	mergeContacts,
 	priorInRange,
 } from "./profile";
-import {
-	assertPublishable,
-	REVIEW_REASON,
-	type Resume,
-	resumeSchema,
-	sanitized,
-} from "./resume";
 
 export type ImportRow = {
 	id: string;

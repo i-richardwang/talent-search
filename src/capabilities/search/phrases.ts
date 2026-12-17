@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
+import type { Seek } from "#/kernel/search/query";
 import type { DbExecutor } from "#/platform/db/snapshot";
-import type { Seek } from "./query";
 
 export type MatchedPhrases = { phraseIds: number[] } | { problem: string };
 

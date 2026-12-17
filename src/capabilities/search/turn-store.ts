@@ -1,6 +1,14 @@
 import "@tanstack/react-start/server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, isNull, not, sql } from "drizzle-orm";
+import type { TurnNotes } from "#/kernel/search/intent";
+import { labelsInSentence } from "#/kernel/search/query";
+import {
+	hasConditions,
+	type QueryInput,
+	type SearchSpec,
+} from "#/kernel/search/spec";
+import type { TraceStep } from "#/kernel/search/trace";
 import { profileConfigured } from "#/platform/ai/router";
 import { recordSearch } from "#/platform/audit/audit";
 import { db } from "#/platform/db";
@@ -8,18 +16,9 @@ import type { SearchTurn } from "#/platform/db/schema";
 import { searchTurn } from "#/platform/db/schema";
 import type { DbExecutor } from "#/platform/db/snapshot";
 import type { AttemptFault } from "./attempt-fault";
+import { activeConditions, queryOfSpec } from "./compile";
 import { compileCondition } from "./execute";
-import type { TurnNotes } from "./intent";
 import { keywordsOf } from "./keywords";
-import { labelsInSentence } from "./query";
-import {
-	activeConditions,
-	hasConditions,
-	type QueryInput,
-	queryOfSpec,
-	type SearchSpec,
-} from "./spec";
-import type { TraceStep } from "./trace";
 
 function newId() {
 	return randomBytes(8).toString("base64url");

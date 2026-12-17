@@ -6,9 +6,9 @@ import {
 	type OrdinalKey,
 	textList,
 	type VOCAB_KEYS,
-} from "#/kernel/dimensions";
-import { MAX_TERM_LEN } from "#/kernel/term";
-import { boundedText } from "#/kernel/text";
+} from "../dimensions";
+import { MAX_TERM_LEN } from "../term";
+import { boundedText } from "../text";
 
 export const MODES = ["must", "boost", "exclude"] as const;
 export type Mode = (typeof MODES)[number];

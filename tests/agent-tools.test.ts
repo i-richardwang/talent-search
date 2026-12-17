@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { compileConditions } from "#/capabilities/search/compile";
-import { withIds } from "#/capabilities/search/query";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { withIds } from "#/kernel/search/query";
 import { lately, sleeper } from "./conditions";
 import {
 	agentOn,

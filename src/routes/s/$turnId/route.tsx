@@ -7,15 +7,9 @@ import {
 	useParams,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import type { Condition } from "#/capabilities/search/condition";
+import { queryOfSpec } from "#/capabilities/search/compile";
 import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
-import type { QueryCondition } from "#/capabilities/search/query";
 import { emptyFacets, type SearchOutcome } from "#/capabilities/search/result";
-import {
-	emptySpec,
-	queryOfSpec,
-	type SearchSpec,
-} from "#/capabilities/search/spec";
 import { useDeployment } from "#/components/deployment-context";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { toast } from "#/components/ui/toast";
@@ -24,6 +18,9 @@ import {
 	usePublishSelection,
 	usePublishWorkspaceContext,
 } from "#/components/workspace-context";
+import type { Condition } from "#/kernel/search/condition";
+import type { QueryCondition } from "#/kernel/search/query";
+import { emptySpec, type SearchSpec } from "#/kernel/search/spec";
 import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { loadWorkbench } from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";

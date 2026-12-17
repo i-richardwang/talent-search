@@ -16,8 +16,6 @@ import {
 	useState,
 	useTransition,
 } from "react";
-import { type Condition, conditionKey } from "#/capabilities/search/condition";
-import type { NameField } from "#/capabilities/search/condition-label";
 import {
 	addKeyword,
 	applyKeywordDrafts,
@@ -59,6 +57,8 @@ import { Icon } from "#/components/ui/icon";
 import { Popover } from "#/components/ui/popover";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import { type Condition, conditionKey } from "#/kernel/search/condition";
+import type { NameField } from "#/kernel/search/condition-label";
 import { cn } from "#/kernel/utils";
 import { suggestTerms } from "#/surfaces/rpc/search-functions";
 

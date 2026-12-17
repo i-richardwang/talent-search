@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { SearchFilters } from "#/capabilities/search/params";
-import type { Claim } from "#/capabilities/search/query";
 import {
 	type Fact,
 	gapMonths,
@@ -10,6 +9,7 @@ import {
 } from "#/capabilities/search/rank";
 import { BOOST_WEIGHT, ENGAGEMENT_FACTOR } from "#/capabilities/search/weights";
 import { ALL_MODULES } from "#/kernel/modules";
+import type { Claim } from "#/kernel/search/query";
 import { compiledClaim } from "./conditions";
 
 // 固定基准日期，避免近因衰减随系统时间变化。

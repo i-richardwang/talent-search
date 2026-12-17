@@ -25,9 +25,6 @@ function layerOf(file: string): Layer {
 		: "app";
 }
 
-/** 数据库列的 JSON 结构标注引用上层的领域类型：只有类型、没有运行期依赖。 */
-const TYPE_ONLY_UPWARD = new Set(["src/platform/db/schema.ts"]);
-
 type Edge = { from: string; to: string; spec: string; typeOnly: boolean };
 
 function resolveSpec(from: string, spec: string): string | null {
@@ -109,11 +106,10 @@ const EDGES = SOURCES.flatMap(edgesOf);
 
 const rank = (layer: Layer) => LAYERS.indexOf(layer);
 
-test("五层只向下依赖：核心、平台、能力、智能体、入口，界面壳在最外层", () => {
-	const upward = EDGES.filter((edge) => {
-		if (rank(layerOf(edge.to)) <= rank(layerOf(edge.from))) return false;
-		return !(edge.typeOnly && TYPE_ONLY_UPWARD.has(edge.from));
-	}).map((e) => `${e.from} → ${e.to}${e.typeOnly ? "（类型）" : ""}`);
+test("五层只向下依赖：核心、平台、能力、智能体、入口，界面壳在最外层；连类型引用也不例外", () => {
+	const upward = EDGES.filter(
+		(edge) => rank(layerOf(edge.to)) > rank(layerOf(edge.from)),
+	).map((e) => `${e.from} → ${e.to}${e.typeOnly ? "（类型）" : ""}`);
 	assert.deepEqual(upward, [], "下层不能引用上层");
 	for (const legacy of [
 		"db",

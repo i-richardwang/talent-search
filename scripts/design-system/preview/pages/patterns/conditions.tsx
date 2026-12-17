@@ -1,15 +1,5 @@
 import { useState } from "react";
-import {
-	type Condition,
-	type ExperienceCondition,
-	MODES,
-	PERSON_FIELDS,
-} from "#/capabilities/search/condition";
 import { KEYWORD_LABEL } from "#/capabilities/search/keywords";
-import {
-	labelsInSentence,
-	type QueryCondition,
-} from "#/capabilities/search/query";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import {
@@ -22,6 +12,13 @@ import {
 } from "#/components/ui/table";
 import { DIM_KEYS, DIMENSIONS } from "#/kernel/dimensions";
 import { ALL_MODULES } from "#/kernel/modules";
+import {
+	type Condition,
+	type ExperienceCondition,
+	MODES,
+	PERSON_FIELDS,
+} from "#/kernel/search/condition";
+import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
 import { FilterBar } from "#/routes/s/$turnId/-components/filter-bar";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
 import { filterFields, textFilters } from "#/routes/s/$turnId/-lib/filters";

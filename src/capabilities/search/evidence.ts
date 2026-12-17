@@ -1,4 +1,4 @@
-import type { Claim } from "./query";
+import type { Claim } from "#/kernel/search/query";
 import type { Evidence } from "./result";
 import type { Route } from "./weights";
 

@@ -1,13 +1,13 @@
 import { compileConditions } from "#/capabilities/search/compile";
-import type { Condition } from "#/capabilities/search/condition";
 import type { EmptyReason, Incomplete } from "#/capabilities/search/empty";
 import { conditionsOfKeywords } from "#/capabilities/search/keywords";
+import type { Condition } from "#/kernel/search/condition";
 import {
 	type Claim,
 	type QueryCondition,
 	rolesOf,
-} from "#/capabilities/search/query";
-import type { SearchSpec } from "#/capabilities/search/spec";
+} from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
 
 export const RECOMMEND: Condition = {
 	about: "experience",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { PatternFinding } from "#/capabilities/search/trace";
+import type { PatternFinding } from "#/kernel/search/trace";
 import {
 	account,
 	agentOn,
@@ -20,7 +20,7 @@ const { execute, probe } = await import("#/capabilities/search/execute");
 const { findPhrases } = await import("#/capabilities/search/search");
 const { reader } = await import("#/capabilities/search/reading");
 const { createTurn } = await import("#/capabilities/search/turn-store");
-const { emptySpec } = await import("#/capabilities/search/spec");
+const { emptySpec } = await import("#/kernel/search/spec");
 
 const rare = "SAP";
 const marker = "合成原文隐私标记";

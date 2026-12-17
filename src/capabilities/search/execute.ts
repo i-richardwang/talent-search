@@ -4,6 +4,15 @@ import type { DimSource } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
 import { dots } from "#/kernel/format";
 import type { ModuleId } from "#/kernel/modules";
+import {
+	type Claim,
+	type Exclusion,
+	type Query,
+	type QueryCondition,
+	type Roles,
+	rolesOf,
+	seeks,
+} from "#/kernel/search/query";
 import { escapeLike } from "#/kernel/sql";
 import {
 	compileWhere,
@@ -32,15 +41,6 @@ import {
 	type MatchedPhrases,
 	matchedPhrasesIn,
 } from "./phrases";
-import {
-	type Claim,
-	type Exclusion,
-	type Query,
-	type QueryCondition,
-	type Roles,
-	rolesOf,
-	seeks,
-} from "./query";
 import {
 	engagementWeight,
 	type Fact,

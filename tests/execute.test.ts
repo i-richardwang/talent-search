@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import type { Query, QueryCondition } from "#/capabilities/search/query";
 import type { SearchOutcome } from "#/capabilities/search/result";
+import type { Query, QueryCondition } from "#/kernel/search/query";
 import {
 	conclude,
 	judged,

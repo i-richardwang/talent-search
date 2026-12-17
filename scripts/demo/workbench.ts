@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { changePersonOwner } from "#/capabilities/pool/person-owners";
+import { activeConditions, queryOfSpec } from "#/capabilities/search/compile";
 import {
 	compileCondition,
 	execute,
@@ -13,14 +14,10 @@ import {
 	saveScores,
 	saveVerdicts,
 } from "#/capabilities/search/judged";
-import { labelsInSentence } from "#/capabilities/search/query";
-import {
-	activeConditions,
-	queryOfSpec,
-	sanitizeSpec,
-} from "#/capabilities/search/spec";
-import type { TraceStep } from "#/capabilities/search/trace";
 import { changeList } from "#/capabilities/sourcing/lists";
+import { labelsInSentence } from "#/kernel/search/query";
+import { sanitizeSpec } from "#/kernel/search/spec";
+import type { TraceStep } from "#/kernel/search/trace";
 import { recordSearch } from "#/platform/audit/audit";
 import { db, pool } from "#/platform/db";
 import { searchTurn } from "#/platform/db/schema";

@@ -3,11 +3,11 @@ import { describe, test } from "node:test";
 import type { AttemptFault } from "#/capabilities/search/attempt-fault";
 import { compileConditions } from "#/capabilities/search/compile";
 import type { ThreadTurn } from "#/capabilities/search/explain";
-import type { TurnNotes } from "#/capabilities/search/intent";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import type { TraceStep } from "#/capabilities/search/trace";
 import type { Progress } from "#/capabilities/search/turn-store";
 import { internalWordsIn } from "#/kernel/internal-words";
+import type { TurnNotes } from "#/kernel/search/intent";
+import type { TraceStep } from "#/kernel/search/trace";
 import {
 	answerAt,
 	stepFindings,

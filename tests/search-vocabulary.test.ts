@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { SearchSpec } from "#/capabilities/search/spec";
+import type { SearchSpec } from "#/kernel/search/spec";
 import { claim } from "./conditions";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
 

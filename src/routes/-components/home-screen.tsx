@@ -6,7 +6,6 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import type { QueryInput } from "#/capabilities/search/spec";
 import type { SearchMode } from "#/capabilities/search/turn-store";
 import type { homeLists } from "#/capabilities/sourcing/lists";
 import { SourcingListCard } from "#/components/sourcing-list-card";
@@ -19,6 +18,7 @@ import {
 } from "#/components/ui/group-block";
 import { Icon } from "#/components/ui/icon";
 import { TextLink } from "#/components/ui/text-link";
+import type { QueryInput } from "#/kernel/search/spec";
 import { candidateSearch } from "../-lib/candidate-search";
 import {
 	ago,

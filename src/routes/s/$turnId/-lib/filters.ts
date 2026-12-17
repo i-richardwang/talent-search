@@ -1,4 +1,3 @@
-import { NAME_LABEL } from "#/capabilities/search/condition-label";
 import type { Facets } from "#/capabilities/search/result";
 import {
 	activeDimKeys,
@@ -11,6 +10,7 @@ import {
 	isMulti,
 } from "#/kernel/dimensions";
 import type { ModuleSet } from "#/kernel/modules";
+import { NAME_LABEL } from "#/kernel/search/condition-label";
 import type { View } from "./view-params";
 
 type FilterOption = {

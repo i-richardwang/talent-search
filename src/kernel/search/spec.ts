@@ -1,4 +1,3 @@
-import { compileConditions } from "./compile";
 import { type Condition, conditionsOf } from "./condition";
 import {
 	draftsOf,
@@ -23,15 +22,7 @@ export function hasConditions(spec: SearchSpec): boolean {
 	return ("query" in spec ? spec.query : spec).conditions.length > 0;
 }
 
-export function queryOfSpec(spec: SearchSpec): Query {
-	return "query" in spec ? spec.query : compileConditions(spec.conditions);
-}
-
-export function activeConditions(spec: SearchSpec | null) {
-	return spec ? queryOfSpec(spec).conditions.filter((c) => !c.off) : [];
-}
-
-/** 仅校验结构；SQL where 白名单校验在服务端写入前进行（server/turn.ts）。 */
+/** 仅校验结构；SQL where 白名单校验在服务端写入前进行（capabilities/search/turn-store.ts）。 */
 export function sanitizeSpec(raw: unknown): SearchSpec {
 	const query =
 		raw && typeof raw === "object" && "query" in raw ? raw.query : undefined;

@@ -1,10 +1,10 @@
 import { TrashIcon } from "lucide-react";
-import type { Resume } from "#/capabilities/ingestion/resume";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Text } from "#/components/ui/text";
 import { educationSpan } from "#/kernel/education";
 import { dots } from "#/kernel/format";
+import type { Resume } from "#/kernel/resume";
 
 type Education = NonNullable<Resume["educations"]>[number];
 

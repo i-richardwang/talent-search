@@ -1,5 +1,5 @@
-import { dimOption, dimText, orAbove } from "#/kernel/dimensions";
-import { dots, duration } from "#/kernel/format";
+import { dimOption, dimText, orAbove } from "../dimensions";
+import { dots, duration } from "../format";
 import type { Condition, Mode } from "./condition";
 
 export const NAME_LABEL = {

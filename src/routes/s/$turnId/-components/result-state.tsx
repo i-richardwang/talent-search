@@ -10,14 +10,15 @@ import {
 	FAULT_EXIT_LABEL,
 	faultExits,
 } from "#/capabilities/search/attempt-fault";
+import { queryOfSpec } from "#/capabilities/search/compile";
 import type { EmptyReason } from "#/capabilities/search/empty";
-import type { QueryCondition } from "#/capabilities/search/query";
 import type { SearchOutcome } from "#/capabilities/search/result";
-import { queryOfSpec, type SearchSpec } from "#/capabilities/search/spec";
 import type { SearchMode } from "#/capabilities/search/turn-store";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Text } from "#/components/ui/text";
+import type { QueryCondition } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
 import { ELAPSED_SHOW_AFTER_MS, lasting, useElapsed } from "../-lib/elapsed";
 import { emptyState } from "../-lib/empty-state";
 import type { ListWait, SearchPhase } from "../-lib/nav-phase";

@@ -1,6 +1,14 @@
 import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { NOT_A_VALUE, VOCAB_KEYS, type VocabKey } from "#/kernel/dimensions";
+import type { NameField } from "#/kernel/search/condition-label";
+import type { Vocabulary } from "#/kernel/search/intent";
+import type { SearchSpec } from "#/kernel/search/spec";
+import type {
+	Matched,
+	NameFinding,
+	PatternFinding,
+} from "#/kernel/search/trace";
 import { escapeLike } from "#/kernel/sql";
 import { columnOf, rankOf } from "#/platform/db/catalog";
 import { catalogSchema } from "#/platform/db/catalog-schema";
@@ -10,15 +18,12 @@ import {
 	type Scope,
 	withCorpusSnapshot,
 } from "#/platform/db/snapshot";
-import type { NameField } from "./condition-label";
+import { queryOfSpec } from "./compile";
 import { anyLike, execute, placeLike } from "./execute";
-import type { Vocabulary } from "./intent";
 import type { KeywordField } from "./keywords";
 import type { SearchFilters } from "./params";
 import { DESCRIPTION_ELIGIBLE, matching } from "./phrases";
 import type { SearchOutcome, Suggestion } from "./result";
-import { queryOfSpec, type SearchSpec } from "./spec";
-import type { Matched, NameFinding, PatternFinding } from "./trace";
 import { RESULT_PAGE } from "./weights";
 
 type Place = "company" | "department";

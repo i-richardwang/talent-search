@@ -6,9 +6,6 @@ import {
 	TrashIcon,
 } from "lucide-react";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { MODES, type Mode } from "#/capabilities/search/condition";
-import { MODE_NAME } from "#/capabilities/search/condition-label";
-import type { QueryCondition } from "#/capabilities/search/query";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
@@ -44,6 +41,9 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { MODES, type Mode } from "#/kernel/search/condition";
+import { MODE_NAME } from "#/kernel/search/condition-label";
+import type { QueryCondition } from "#/kernel/search/query";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";

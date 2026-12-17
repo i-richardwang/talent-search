@@ -1,7 +1,9 @@
-import { boundedText } from "#/kernel/text";
-import { WHERE_MAX } from "#/platform/db/catalog";
+import { boundedText } from "../text";
 import { CONDITION_MAX, MODES, type Mode, sortedEntries } from "./condition";
 import { MODE_NAME } from "./condition-label";
+
+/** 模型写的 where 的长度上限，沙箱执行与条件校验共用。 */
+export const WHERE_MAX = 2_000;
 
 /** patterns 为空时由 where 圈定全部候选段；无 criterion 时召回即生效。 */
 export type Seek = { patterns: string[]; criterion?: string };

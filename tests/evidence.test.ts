@@ -4,8 +4,8 @@ import {
 	bestEvidencePerClaim,
 	routeLabel,
 } from "#/capabilities/search/evidence";
-import type { Claim } from "#/capabilities/search/query";
 import type { Route } from "#/capabilities/search/weights";
+import type { Claim } from "#/kernel/search/query";
 import { compiledClaim } from "./conditions";
 import { evidence as row } from "./rows";
 

@@ -10,7 +10,7 @@ import {
 	type ImportRow,
 	importRange,
 } from "#/capabilities/ingestion/publish";
-import type { Resume } from "#/capabilities/ingestion/resume";
+import type { Resume } from "#/kernel/resume";
 import type { Touch } from "#/kernel/touch";
 import type { ProfileRange } from "#/kernel/visibility";
 import { profileConfigured } from "#/platform/ai/router";

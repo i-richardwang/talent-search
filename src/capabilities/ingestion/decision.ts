@@ -1,7 +1,7 @@
 import { z } from "zod";
+import { resumeSchema } from "#/kernel/resume";
 import { touchSchema } from "#/kernel/touch";
 import { profileRange } from "#/kernel/visibility";
-import { resumeSchema } from "./resume";
 
 const edits = {
 	draft: resumeSchema.optional(),

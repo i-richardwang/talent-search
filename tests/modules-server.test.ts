@@ -9,9 +9,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { sql } from "drizzle-orm";
 import { sanitizeFilters } from "#/capabilities/search/params";
-import type { QueryCondition } from "#/capabilities/search/query";
 import type { SearchOutcome } from "#/capabilities/search/result";
-import type { SearchSpec } from "#/capabilities/search/spec";
 import { abilitiesOf } from "#/kernel/auth";
 import { activeDimKeys, parsePicked } from "#/kernel/dimensions";
 import {
@@ -21,6 +19,8 @@ import {
 	type Edition,
 	resolveDeployment,
 } from "#/kernel/modules";
+import type { QueryCondition } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
 import { PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	account,

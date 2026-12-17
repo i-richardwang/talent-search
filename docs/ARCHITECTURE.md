@@ -82,7 +82,7 @@ flowchart TB
 
 ## 三、依赖方向与代码组织
 
-`src/` 分五层，每层只引用自己和更下层；路由与组件是最外层的界面壳，可以引用任何一层。
+`src/` 分五层，每层只引用自己和更下层，没有任何例外（类型引用也算）；路由与组件是最外层的界面壳，可以引用任何一层。
 
 ```mermaid
 flowchart BT
@@ -102,8 +102,8 @@ flowchart BT
 
 | 层 | 放什么 | 不许做什么 |
 | --- | --- | --- |
-| `src/kernel/` | 模块清单与形态解析（`modules.ts`）、三层能力格（`auth.ts`）、信任区（`trust-zones.ts`）、筛选维度、日期、工作台操作结构等前后端共用的纯代码 | 引用 `server-only`、数据库驱动、Node 内置模块或模型 SDK |
-| `src/platform/` | `db/`：唯一 Schema、RLS 快照、权限谓词、模型 SQL 沙箱、语料写者锁；`ai/`：模型端点、信任区路由与运行时；`auth/`、`audit/`、`jobs/queue.ts`（只有队列原语）、`storage/`、`http/`、`runtime/deployment.ts`（进程装配与 `assertModuleEnabled`） | 引用领域能力；`schema.ts` 只允许 `import type` 上层领域类型来标注 JSON 列，且不得引入 `server-only`（drizzle-kit 以 CJS 加载） |
+| `src/kernel/` | 模块清单与形态解析（`modules.ts`）、三层能力格（`auth.ts`）、信任区（`trust-zones.ts`）、筛选维度、日期、工作台操作结构、简历结构（`resume.ts`）与搜索契约（`search/`：条件、查询、搜索规格、理解说明与搜索过程）等前后端共用的纯代码；数据库 JSON 列的类型标注只从这里取 | 引用 `server-only`、数据库驱动、Node 内置模块或模型 SDK |
+| `src/platform/` | `db/`：唯一 Schema、RLS 快照、权限谓词、模型 SQL 沙箱、语料写者锁；`ai/`：模型端点、信任区路由与运行时；`auth/`、`audit/`、`jobs/queue.ts`（只有队列原语）、`storage/`、`http/`、`runtime/deployment.ts`（进程装配与 `assertModuleEnabled`） | 引用领域能力（连 `import type` 也不行）；`schema.ts` 不得引入 `server-only`（drizzle-kit 以 CJS 加载） |
 | `src/capabilities/` | `search/`、`corpus/`（含数据源契约、管线与进程内待办队列）、`ingestion/`（简历资料发布与身份比对，HRIS 同步与人才库共用）、`people/`、`sourcing/`、`pool/`、`admin/`；`registry.ts` / `catalog.ts` / `executor.ts` 声明并执行全部读写能力 | 发起生成式模型调用（需要时由智能体层以回调注入，如经历解析的 `CorpusSolver`、简历的 `ResumeParser`）；`corpus/` 与 `search/` 互相引用 |
 | `src/agents/` | `search/`（查询理解、判定、评分与搜索链执行，`blind` 区）、`corpus/`（经历解析，`blind` 区）、`ingestion/resume-parser.ts`（`offline-pii` 区）、`workspace/`（整理助手与联系纪要草稿，`workspace` 区） | 被能力层或平台层引用 |
 | `src/surfaces/` | `rpc/*-functions.ts`（`createServerFn`）、`mcp/`（工作台与语料 MCP 及其 HTTP 外壳）、`http/`（整理助手 SSE、外部解析与复核接口）、`jobs.ts`（把能力与智能体注册进后台队列） | 承载业务规则：入口只做鉴权、解析与投射 |
@@ -125,7 +125,7 @@ flowchart BT
 
 | 守卫范围 | 测试位置 |
 | --- | --- |
-| 五层只向下依赖、搜索与语料互不引用、核心层纯净、生成式调用只在智能体层、`withAuditSnapshot` 仅限快照与审计回看、每项能力声明模块/数据等级/入口、入口层按通道分目录 | [`tests/architecture.test.ts`](../tests/architecture.test.ts) |
+| 五层只向下依赖（含类型引用、无例外）、搜索与语料互不引用、核心层纯净、生成式调用只在智能体层、`withAuditSnapshot` 仅限快照与审计回看、每项能力声明模块/数据等级/入口、入口层按通道分目录 | [`tests/architecture.test.ts`](../tests/architecture.test.ts) |
 | 配置解析、增减语法、依赖校验、三层能力格、令牌上限 | [`tests/modules.test.ts`](../tests/modules.test.ts) |
 | 全部目录/门控视图显式归属且确含 `talent.modules`；全部顶层路由显式归属与抽屉/弹窗懒加载 | [`tests/modules.test.ts`](../tests/modules.test.ts) |
 | PostgreSQL RLS 隔离、写入口与 404 拦截、只读账号不可签发可写令牌、缺失门控视图拒启、历史搜索链兼容、MCP/整理助手工具与载荷裁剪 | [`tests/modules-server.test.ts`](../tests/modules-server.test.ts) |

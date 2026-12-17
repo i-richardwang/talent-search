@@ -6,13 +6,13 @@ import {
 	savedScores,
 	saveScores,
 } from "#/capabilities/search/judged";
-import { type Query, rolesOf } from "#/capabilities/search/query";
 import type { RecordStep } from "#/capabilities/search/reading";
 import {
 	READ_PARALLEL,
 	segmentBatches,
 } from "#/capabilities/search/segment-batches";
 import { concurrently } from "#/kernel/concurrent";
+import { type Query, rolesOf } from "#/kernel/search/query";
 import { scoreSegments } from "./score";
 
 /** 评分端点未能交出完整分数，已经确认的名单仍可发布。 */

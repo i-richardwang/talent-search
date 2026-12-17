@@ -4,9 +4,9 @@ import type { PoolClient } from "pg";
 import { phraseContentSql } from "#/capabilities/corpus/phrases";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { educationRank } from "#/kernel/education";
+import { educationSegmentsOf, periods, type Resume } from "#/kernel/resume";
 import type { ProfileRange } from "#/kernel/visibility";
 import { contactKeys } from "./contacts";
-import { educationSegmentsOf, periods, type Resume } from "./resume";
 
 const IN_RANGE =
 	"person_id=$1 and visibility=$2 and org_path is not distinct from $3";

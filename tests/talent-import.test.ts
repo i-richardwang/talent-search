@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import type { Resume } from "#/capabilities/ingestion/resume";
+import type { Resume } from "#/kernel/resume";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	answerChat,
@@ -130,9 +130,7 @@ test("离线 Agent 自选文字或图像工具，PNG 进入标准 user 消息且
 	}
 });
 test("日期保留原始粒度、未知日期和未来起始日需核对", async () => {
-	const { periods, sanitized } = await import(
-		"#/capabilities/ingestion/resume"
-	);
+	const { periods, sanitized } = await import("#/kernel/resume");
 	const [job] = draft.experiences;
 	assert.ok(job);
 	const result = periods(
@@ -195,7 +193,7 @@ test("日期保留原始粒度、未知日期和未来起始日需核对", async
 	);
 });
 test("脱敏保留通信产品和客服职责，剥离未登记的联系信息", async () => {
-	const { sanitized } = await import("#/capabilities/ingestion/resume");
+	const { sanitized } = await import("#/kernel/resume");
 	const description =
 		"微信支付对账，维护电子邮箱系统；电话客服培训。微信 wx_hidden42，训练排班模型。微信号wxid_private123；电子邮箱：hidden@example.invalid";
 	const [job] = sanitized({
@@ -320,7 +318,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 				seek: { criterion: "岗位经历", patterns: [] },
 			},
 		],
-	} satisfies import("#/capabilities/search/query").Query;
+	} satisfies import("#/kernel/search/query").Query;
 	const mixed = await probe(query, root);
 	const firstTwo = mixed.unconfirmed.slice(0, 2).map((c) => c.experienceId);
 	const types = await withReadSnapshot({ account: OWNER }, (c) =>

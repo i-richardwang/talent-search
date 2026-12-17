@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { type QueryCondition, withOff } from "#/capabilities/search/query";
+import { queryOfSpec } from "#/capabilities/search/compile";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import { queryOfSpec, type SearchSpec } from "#/capabilities/search/spec";
+import { type QueryCondition, withOff } from "#/kernel/search/query";
+import type { SearchSpec } from "#/kernel/search/spec";
 import { lately, sleeper } from "./conditions";
 import {
 	answering,

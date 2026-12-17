@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { VocabKey } from "#/kernel/dimensions";
-import { boundedText } from "#/kernel/text";
+import type { VocabKey } from "../dimensions";
+import { boundedText } from "../text";
 import { MODES } from "./condition";
 import {
 	contentKey,

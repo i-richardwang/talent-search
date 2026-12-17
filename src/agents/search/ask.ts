@@ -1,13 +1,13 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { defineQuery } from "#/capabilities/registry";
-import { stepTitle } from "#/capabilities/search/trace";
 import { createTurn } from "#/capabilities/search/turn-store";
 import {
 	readSearchTurn,
 	TURN_PEOPLE_MAX,
 	turnIdSchema,
 } from "#/capabilities/search/turns";
+import { stepTitle } from "#/kernel/search/trace";
 import { profileConfigured } from "#/platform/ai/router";
 import { processTurn } from "./runner";
 

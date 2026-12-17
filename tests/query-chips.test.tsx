@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { QueryCondition } from "#/capabilities/search/query";
+import type { QueryCondition } from "#/kernel/search/query";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
 import { visibleText } from "./render";
 

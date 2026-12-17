@@ -1,12 +1,16 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
+import type { NameField } from "#/kernel/search/condition-label";
+import type {
+	CompanyFacts,
+	Discovery,
+	StreamFact,
+} from "#/kernel/search/trace";
 import { activeCatalog } from "#/platform/db/catalog";
 import { catalogSchema } from "#/platform/db/catalog-schema";
 import { type Scope, withCorpusSnapshot } from "#/platform/db/snapshot";
 import { enabledModules } from "#/platform/runtime/deployment";
-import type { NameField } from "./condition-label";
 import { lookupNames, valuesOf } from "./search";
-import type { CompanyFacts, Discovery, StreamFact } from "./trace";
 
 const NAME_COLUMNS: Record<string, Record<string, NameField>> = {
 	experience: { company: "company", department: "department" },

@@ -14,8 +14,8 @@ import {
 import type { Engagement } from "#/kernel/engagement";
 import type { ExperienceType } from "#/kernel/experience";
 import type { ModuleSet } from "#/kernel/modules";
+import type { Claim } from "#/kernel/search/query";
 import type { SearchFilters } from "./params";
-import type { Claim } from "./query";
 import { type ClaimBasis, emptyFacets, type Facets } from "./result";
 import {
 	BOOST_WEIGHT,

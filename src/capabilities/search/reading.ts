@@ -1,17 +1,17 @@
 import "@tanstack/react-start/server-only";
 import { concurrently, gate } from "#/kernel/concurrent";
+import type { Query, QueryCondition } from "#/kernel/search/query";
+import type { TraceStep } from "#/kernel/search/trace";
 import { positiveInt } from "#/platform/ai/endpoint";
 import type { DbExecutor } from "#/platform/db/snapshot";
 import { probe as probeQuery } from "./execute";
 import { saveVerdicts, segmentTexts } from "./judged";
-import type { Query, QueryCondition } from "./query";
 import {
 	READ_BATCH,
 	READ_PARALLEL,
 	type SegmentBatch,
 	segmentBatches,
 } from "./segment-batches";
-import type { TraceStep } from "./trace";
 
 export const READ_MAX = positiveInt(process.env.LLM_READ_MAX, 2560);
 const DESCRIPTION_READ_MAX = Math.max(1, Math.floor(READ_MAX / 4));

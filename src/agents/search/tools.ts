@@ -3,24 +3,25 @@ import { tool } from "ai";
 import { z } from "zod";
 import { discover } from "#/capabilities/search/discover";
 import {
-	type Submission,
-	submissionSchema,
-	type Understood,
-	unanswered,
-	understood,
-} from "#/capabilities/search/intent";
-import {
-	contentKey,
-	identityKey,
-	type QueryCondition,
-} from "#/capabilities/search/query";
-import {
 	type Reader,
 	type RecordStep,
 	type Trial,
 	trial,
 } from "#/capabilities/search/reading";
 import { findPhrases } from "#/capabilities/search/search";
+import { internalWordsIn } from "#/kernel/internal-words";
+import {
+	type Submission,
+	submissionSchema,
+	type Understood,
+	unanswered,
+	understood,
+} from "#/kernel/search/intent";
+import {
+	contentKey,
+	identityKey,
+	type QueryCondition,
+} from "#/kernel/search/query";
 import type {
 	Discovery,
 	DiscoveryTrace,
@@ -28,8 +29,7 @@ import type {
 	PatternFinding,
 	Probe,
 	SubmitIssue,
-} from "#/capabilities/search/trace";
-import { internalWordsIn } from "#/kernel/internal-words";
+} from "#/kernel/search/trace";
 
 export const SUBMIT = "submit" as const;
 

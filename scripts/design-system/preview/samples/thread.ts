@@ -2,8 +2,8 @@ import type {
 	ConditionExplained,
 	ThreadTurn,
 } from "#/capabilities/search/explain";
-import type { TraceStep } from "#/capabilities/search/trace";
 import type { RecentSearch } from "#/capabilities/search/turn-store";
+import type { TraceStep } from "#/kernel/search/trace";
 import {
 	asQuery,
 	KEYWORD_SPEC,

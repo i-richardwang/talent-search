@@ -13,26 +13,8 @@ import {
 	FAULT_COPY,
 	FAULT_EXIT_LABEL,
 } from "#/capabilities/search/attempt-fault";
+import { queryOfSpec } from "#/capabilities/search/compile";
 import type { ThreadTurn } from "#/capabilities/search/explain";
-import type { TurnNotes } from "#/capabilities/search/intent";
-import {
-	labelsInSentence,
-	type QueryCondition,
-} from "#/capabilities/search/query";
-import {
-	changesOf,
-	type QueryInput,
-	queryOfSpec,
-	sameConditions,
-} from "#/capabilities/search/spec";
-import {
-	type DiscoveryTrace,
-	type FoundTrace,
-	type Probe,
-	type SubmitIssue,
-	stepTitle,
-	type TraceStep,
-} from "#/capabilities/search/trace";
 import type { Progress, Turn } from "#/capabilities/search/turn-store";
 import { QueryBar, type QueryBarHandle } from "#/components/query-bar";
 import { Accordion } from "#/components/ui/accordion";
@@ -44,6 +26,21 @@ import { Divider } from "#/components/ui/divider";
 import { AnsweredQuestion, Question } from "#/components/ui/question";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import type { TurnNotes } from "#/kernel/search/intent";
+import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
+import {
+	changesOf,
+	type QueryInput,
+	sameConditions,
+} from "#/kernel/search/spec";
+import {
+	type DiscoveryTrace,
+	type FoundTrace,
+	type Probe,
+	type SubmitIssue,
+	stepTitle,
+	type TraceStep,
+} from "#/kernel/search/trace";
 import { ELAPSED_SHOW_AFTER_MS, lasting, useElapsed } from "../-lib/elapsed";
 import { ConditionList } from "./condition-detail";
 import { IconCell } from "./icon-cell";

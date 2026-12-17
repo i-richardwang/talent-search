@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import type { Query, QueryCondition } from "#/capabilities/search/query";
+import type { Query, QueryCondition } from "#/kernel/search/query";
 import { account, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -13,7 +13,7 @@ const { listTerms } = await import("#/capabilities/corpus/terms");
 const { personDetail, peoplePage } = await import("#/capabilities/people/data");
 const { segmentTexts } = await import("#/capabilities/search/judged");
 const { createTurn } = await import("#/capabilities/search/turn-store");
-const { emptySpec } = await import("#/capabilities/search/spec");
+const { emptySpec } = await import("#/kernel/search/spec");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 
 const { db } = await import("#/platform/db");

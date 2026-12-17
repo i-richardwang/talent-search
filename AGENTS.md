@@ -45,7 +45,7 @@
 ## 模块边界与前端红线
 
 - **五层只向下依赖**（由 `tests/architecture.test.ts` 守卫）：
-  - `src/kernel/`（纯类型与纯函数）← `src/platform/`（数据库、模型运行时、鉴权、审计、队列、存储、运行态部署装配）← `src/capabilities/`（领域能力）← `src/agents/`（调模型的智能体）← `src/surfaces/`（RPC、MCP、HTTP 与后台任务注册）← 路由与组件。唯一例外是 `src/platform/db/schema.ts` 可用 `import type` 为 JSON 列标注上层领域类型。
+  - `src/kernel/`（纯类型与纯函数）← `src/platform/`（数据库、模型运行时、鉴权、审计、队列、存储、运行态部署装配）← `src/capabilities/`（领域能力）← `src/agents/`（调模型的智能体）← `src/surfaces/`（RPC、MCP、HTTP 与后台任务注册）← 路由与组件。没有例外，连 `import type` 也不能向上：`schema.ts` 为 JSON 列标注的简历、搜索条件、理解说明与搜索过程类型都放在 `src/kernel/`（`resume.ts`、`search/`）。
   - `src/kernel/` 不得依赖服务端、数据库、Node 内置模块与模型 SDK；生成式模型调用只放在 `src/agents/`，能力层需要时由智能体层以回调注入（能力层只读端点配置与调用嵌入）；模型档位按 `src/kernel/trust-zones.ts` 的信任区经 `src/platform/ai/router.ts` 路由，跨区只能显式传递脱敏后的输入。
   - `src/capabilities/corpus/` 与 `src/capabilities/search/` 互不 import，通过 `src/platform/db/schema.ts` 共享结构；HRIS 适配器与管线仅通过 `src/capabilities/corpus/contract.ts` 交互，私有适配器运行时加载、不进 Vite 构建。
   - 触及数据库连接或密钥的模块必须声明 `import "@tanstack/react-start/server-only"`（`src/platform/db/schema.ts` 供 drizzle-kit CJS 加载，除外）。

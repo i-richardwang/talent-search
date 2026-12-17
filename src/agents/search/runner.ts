@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import type { AttemptFault } from "#/capabilities/search/attempt-fault";
+import { queryOfSpec } from "#/capabilities/search/compile";
 import { companyFacts, streamFacts } from "#/capabilities/search/discover";
 import { historyLines } from "#/capabilities/search/history";
 import {
@@ -8,8 +9,6 @@ import {
 	reader,
 } from "#/capabilities/search/reading";
 import { vocabulary } from "#/capabilities/search/search";
-import { queryOfSpec } from "#/capabilities/search/spec";
-import type { TraceStep } from "#/capabilities/search/trace";
 import {
 	appendStep,
 	claimedTurn,
@@ -20,6 +19,7 @@ import {
 	type Settled,
 	settleAttempt,
 } from "#/capabilities/search/turn-store";
+import type { TraceStep } from "#/kernel/search/trace";
 import { endpointFault } from "#/platform/ai/endpoint";
 import { profileConfigured } from "#/platform/ai/router";
 import type { SearchTurn } from "#/platform/db/schema";

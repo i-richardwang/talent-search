@@ -1,6 +1,6 @@
 import { loadModule, scanSync } from "libpg-query";
 import type { PoolClient } from "pg";
-import type { SearchSpec } from "#/capabilities/search/spec";
+import type { SearchSpec } from "#/kernel/search/spec";
 import { pool } from "#/platform/db";
 import { corpusTransaction } from "#/platform/db/corpus-session";
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { Condition } from "#/capabilities/search/condition";
+import type { Condition } from "#/kernel/search/condition";
 import { seed, setup } from "./fixture";
 
 const teardown = await setup();

@@ -6,10 +6,6 @@ import type {
 	Piece,
 	Row,
 } from "#/capabilities/search/explain";
-import {
-	labelsInSentence,
-	type QueryCondition,
-} from "#/capabilities/search/query";
 import { Accordion } from "#/components/ui/accordion";
 import { Block } from "#/components/ui/block";
 import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
@@ -18,6 +14,7 @@ import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { duration } from "#/kernel/format";
+import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
 import { IconCell } from "./icon-cell";
 
 export function ConditionList({

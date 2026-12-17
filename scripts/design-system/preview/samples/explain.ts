@@ -1,5 +1,5 @@
 import type { ConditionExplained } from "#/capabilities/search/explain";
-import type { QueryCondition } from "#/capabilities/search/query";
+import type { QueryCondition } from "#/kernel/search/query";
 
 type Sample = {
 	title: string;

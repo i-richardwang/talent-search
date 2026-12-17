@@ -1,5 +1,5 @@
+import type { Claim, Exclusion, Query } from "#/kernel/search/query";
 import { narrows, type SearchFilters } from "./params";
-import type { Claim, Exclusion, Query } from "./query";
 
 export type Overflow =
 	| { kind: "overflowEvidence"; conditions: (Claim | Exclusion)[] }

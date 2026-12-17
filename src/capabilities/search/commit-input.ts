@@ -1,5 +1,5 @@
+import { type QueryInput, sanitizeSpec } from "#/kernel/search/spec";
 import { boundedText } from "#/kernel/text";
-import { type QueryInput, sanitizeSpec } from "./spec";
 
 export function validateCommit(d: unknown): {
 	from: string | undefined;

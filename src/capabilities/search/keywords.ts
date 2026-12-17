@@ -1,7 +1,5 @@
 import { FILTER_LIST_MAX } from "#/kernel/dimensions";
 import { dots, duration } from "#/kernel/format";
-import { MAX_TERM_LEN } from "#/kernel/term";
-import { boundedText, TEXT_MAX } from "#/kernel/text";
 import {
 	CONDITION_MAX,
 	type Condition,
@@ -10,7 +8,9 @@ import {
 	MIN_TERM_LEN,
 	type PersonCondition,
 	termOf,
-} from "./condition";
+} from "#/kernel/search/condition";
+import { MAX_TERM_LEN } from "#/kernel/term";
+import { boundedText, TEXT_MAX } from "#/kernel/text";
 
 export type Keywords = {
 	what: string[];

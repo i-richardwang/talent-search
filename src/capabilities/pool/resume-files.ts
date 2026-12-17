@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
-import type { Resume } from "#/capabilities/ingestion/resume";
+import type { Resume } from "#/kernel/resume";
 import type { ProfileVisibility } from "#/kernel/visibility";
 import { recordPeople } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";

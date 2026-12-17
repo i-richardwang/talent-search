@@ -1,8 +1,8 @@
 import { DIM_KEYS, type DimKey, type Facet } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
+import type { Claim } from "#/kernel/search/query";
 import type { Experience, PersonCard, Route } from "#/platform/db/schema";
 import type { EmptyReason, Incomplete } from "./empty";
-import type { Claim } from "./query";
 
 export type Evidence = {
 	experienceId: number;

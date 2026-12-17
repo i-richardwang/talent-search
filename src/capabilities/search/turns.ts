@@ -1,12 +1,12 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
+import { labelsInSentence } from "#/kernel/search/query";
 import type { Actor } from "#/platform/auth/access";
 import { defineQuery } from "../registry";
 import { type AttemptFault, FAULT_COPY } from "./attempt-fault";
+import { activeConditions } from "./compile";
 import { peopleOf } from "./people";
-import { labelsInSentence } from "./query";
 import { search } from "./search";
-import { activeConditions } from "./spec";
 import { listRecent, loadThread } from "./turn-store";
 
 export const TURN_PEOPLE_DEFAULT = 20;
