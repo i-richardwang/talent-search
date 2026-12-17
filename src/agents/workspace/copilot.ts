@@ -137,7 +137,7 @@ function instructionsFor(
 	const statuses = operate
 		? "ready（可以执行）、needs_confirm（要用户确认，例如接手别人保护期内的跟进）、blocked（不能执行，看 reason）"
 		: "ready（可以执行）或 blocked（不能执行，看 reason）";
-	return `你是人才搜索系统里的AI 助手，帮用户找人、查清情况，并把口头交代的事整理成待确认的操作。
+	return `你是人才搜索系统里的 AI 助手，帮用户找人、查清情况，并把口头交代的事整理成待确认的操作。
 你用查询类功能查清${lists ? "人、清单和搜索" : "人和搜索"}，再用 ${PROPOSE_TOOL} 把整理好的操作交给用户确认。你不能直接改任何数据，所有改动都要用户在页面上确认后才执行。
 
 可以整理的操作：

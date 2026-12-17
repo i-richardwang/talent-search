@@ -6,7 +6,7 @@ import {
 	TrashIcon,
 	TriangleAlertIcon,
 } from "lucide-react";
-import type { ComponentProps } from "react";
+import { type ComponentProps, use } from "react";
 import type { RecentSearch } from "#/capabilities/search/turn-store";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
@@ -25,6 +25,7 @@ import { Icon } from "#/components/ui/icon";
 import { confirmModal } from "#/components/ui/modal";
 import { NavItem } from "#/components/ui/nav-item";
 import { toast } from "#/components/ui/toast";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import type { CopilotSessionSummary } from "#/kernel/workspace-ops";
 import { deleteRecent } from "#/surfaces/rpc/search-functions";
@@ -33,6 +34,7 @@ import type { HistoryItem } from "../-lib/recent";
 import { recentLabel } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
 import { SEARCH_MODE_ICON } from "./mode-select";
+import { InDrawer } from "./nav-control";
 
 export const recentIcon = (record: Pick<RecentSearch, "status" | "title">) =>
 	record.status === "failed"
@@ -81,12 +83,14 @@ export function HistoryLink({
 	...props
 }: ComponentProps<"button"> & { session: CopilotSessionSummary }) {
 	const workspace = useWorkspaceContext();
+	const closeDrawer = use(InDrawer);
 	const navigate = useNavigate();
 	return (
 		<button
 			{...props}
 			type="button"
 			onClick={() => {
+				closeDrawer?.();
 				workspace?.openSession(session.id);
 				if (session.latestTurnId)
 					void navigate({
@@ -192,6 +196,7 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 }
 
 export function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
+	const { copilot } = useViewerPermissions();
 	return (
 		<div className="flex items-center justify-center gap-2 py-2">
 			<Icon
@@ -199,7 +204,9 @@ export function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
 				icon={TriangleAlertIcon}
 				size="small"
 			/>
-			<span className="text-fg-secondary text-sm">没能加载最近搜索</span>
+			<span className="text-fg-secondary text-sm">
+				{copilot ? "没能加载最近记录" : "没能加载最近搜索"}
+			</span>
 			<Button onClick={onRetry} size="small" type="text">
 				重试
 			</Button>

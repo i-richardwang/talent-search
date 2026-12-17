@@ -97,15 +97,20 @@ function eventStream(
 	const stream = new ReadableStream<Uint8Array>({
 		start(controller) {
 			let off: (() => void) | null = null;
+			let closed = false;
 			const close = () => {
+				if (closed) return;
+				closed = true;
 				detach();
 				controller.close();
 			};
 			detach = () => {
 				signal.removeEventListener("abort", close);
 				off?.();
+				off = null;
 			};
 			const send = (event: CopilotStreamEvent) => {
+				if (closed) return;
 				controller.enqueue(
 					encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
 				);

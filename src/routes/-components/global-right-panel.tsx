@@ -194,7 +194,11 @@ export function GlobalRightPanel({
 		} else if (request.text) setDraft(request.text);
 	});
 	useEffect(() => {
-		if (!open || !request || ((busy || loading) && request.kind === "ask"))
+		if (
+			!open ||
+			!request ||
+			(request.kind === "ask" && (busy || (!request.fresh && loading)))
+		)
 			return;
 		consume();
 		requestAnimationFrame(() => input.current?.focus());
@@ -367,7 +371,7 @@ export function GlobalRightPanel({
 		<DraggablePanel
 			aria-label="AI 助手"
 			placement="right"
-			className="my-2 bg-container max-lg:hidden"
+			className="h-full bg-container max-lg:hidden"
 			classNames={{ content: "overflow-hidden" }}
 			expand={open}
 			onExpandChange={workspace.setCopilotOpen}

@@ -48,7 +48,7 @@ const summary = ({
 	updatedAt: updatedAt.toISOString(),
 });
 
-async function ownedRoot(actor: Actor, turnId?: string) {
+async function ownedRoot(actor: Actor, turnId?: string, soft = false) {
 	assertModuleEnabled("copilot");
 	if (!turnId) return null;
 	const [turn] = await withCorpusSnapshot({ account: actor.id }, (store) =>
@@ -57,7 +57,10 @@ async function ownedRoot(actor: Actor, turnId?: string) {
 			.from(searchTurn)
 			.where(and(eq(searchTurn.ownerId, actor.id), eq(searchTurn.id, turnId))),
 	);
-	if (!turn) throw new Error("找不到这次搜索");
+	if (!turn) {
+		if (soft) return null;
+		throw new Error("找不到这次搜索");
+	}
 	return turn.root;
 }
 
@@ -247,6 +250,7 @@ async function saveAssistant(
 	const root = await ownedRoot(
 		actor,
 		searchRootId ?? patch.searches?.at(-1)?.turnId,
+		true,
 	);
 	await db.transaction(async (tx) => {
 		const [row] = await tx

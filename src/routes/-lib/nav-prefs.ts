@@ -59,6 +59,9 @@ export function assistantBudget(
 	const available = shellWidth - navUsed - CANVAS_MIN;
 	return {
 		canDockAssistant: docked && available >= ASSISTANT_WIDTH.min,
-		assistantMaxWidth: Math.min(ASSISTANT_WIDTH.max, available),
+		assistantMaxWidth: Math.max(
+			ASSISTANT_WIDTH.min,
+			Math.min(ASSISTANT_WIDTH.max, available),
+		),
 	};
 }

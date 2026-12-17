@@ -38,6 +38,7 @@ function conversation(detail: CopilotSessionDetail | null): Conversation {
 
 type Reader = {
 	id: string | null;
+	reconnect: boolean;
 	controller: AbortController;
 	stopRequested: boolean;
 	connected: boolean;
@@ -53,8 +54,10 @@ export function useCopilotSession(
 	const [chat, setChat] = useState(empty);
 	const [pending, setPending] = useState<LiveReply | null>(null);
 	const [error, setError] = useState("");
+	const [loadFailed, setLoadFailed] = useState(false);
 	const running = useRef<Reader | null>(null);
-	const loading = !pending && active !== (chat.summary?.id ?? null);
+	const loading =
+		!pending && !loadFailed && active !== (chat.summary?.id ?? null);
 	const stop = () => {
 		const reader = running.current;
 		if (!reader) return;
@@ -72,6 +75,7 @@ export function useCopilotSession(
 		const inputSessionId = reconnect ? input : input.sessionId;
 		const reader: Reader = {
 			id: inputSessionId ?? null,
+			reconnect,
 			controller: new AbortController(),
 			stopRequested: false,
 			connected: false,
@@ -200,13 +204,18 @@ export function useCopilotSession(
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 同步其他标签页的消息和回执
 	useEffect(() => {
 		const reader = running.current;
-		if (reader && reader.id === active) return;
+		if (
+			reader &&
+			(reader.id === active || (reader.id === null && !reader.reconnect))
+		)
+			return;
 		if (reader) {
 			reader.controller.abort();
 			running.current = null;
 			setPending(null);
 		}
 		setError("");
+		setLoadFailed(false);
 		if (!active) {
 			setChat(empty);
 			return;
@@ -214,10 +223,16 @@ export function useCopilotSession(
 		const request = new AbortController();
 		loadCopilotSession({ data: { sessionId: active }, signal: request.signal })
 			.then((detail) => {
-				if (!request.signal.aborted && !running.current) attach(detail);
+				if (!request.signal.aborted && !running.current) {
+					setLoadFailed(false);
+					attach(detail);
+				}
 			})
 			.catch(() => {
-				if (!request.signal.aborted) setError("没能加载对话，请重新选择");
+				if (!request.signal.aborted) {
+					setLoadFailed(true);
+					setError("没能加载对话，请重新选择");
+				}
 			});
 		return () => request.abort();
 	}, [active, version]);
@@ -241,7 +256,9 @@ export function useCopilotSession(
 		if (!said || running.current || (!fresh && loading)) return;
 		const base = fresh ? empty : chat;
 		const sessionId = base.summary?.id;
+		if (fresh) workspace?.selectSession(null);
 		setError("");
+		setLoadFailed(false);
 		const startedAt = Date.now();
 		const user: CopilotStoredMessage = {
 			role: "user",

@@ -39,7 +39,11 @@ test("只保留安全链接，原始标签始终作为文本", () => {
 		"[站内](/s/abc) [参考](https://example.org) [站点](http://example.org) [坏](javascript:alert(1)) [坏](JaVaScRiPt:test) [坏](data:text/html,hello) [坏](//example.org) [坏](/\\test) <img src=x onerror=alert(1)>",
 	);
 	assert.equal(html.match(/href=/g)?.length, 3);
-	assert.match(html, /href="\/s\/abc"/);
+	assert.match(html, /<a href="\/s\/abc">站内<\/a>/);
+	assert.match(
+		html,
+		/<a href="https:\/\/example\.org" rel="noopener noreferrer" target="_blank">参考<\/a>/,
+	);
 	assert.doesNotMatch(html, /<img|href="(?:javascript|data|\/\/)/i);
 });
 test("生成中的标记和未闭合代码保留正文", () => {

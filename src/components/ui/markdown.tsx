@@ -21,7 +21,12 @@ function inline(text: string, depth = 0): ReactNode {
 		else if (del) nodes.push(<del key={key}>{inline(del, depth + 1)}</del>);
 		else if (url && safeLink(url))
 			nodes.push(
-				<a key={key} href={url}>
+				<a
+					key={key}
+					href={url}
+					rel={url.startsWith("/") ? undefined : "noopener noreferrer"}
+					target={url.startsWith("/") ? undefined : "_blank"}
+				>
 					{label}
 				</a>,
 			);

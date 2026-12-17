@@ -188,6 +188,7 @@ export function GlobalCommandMenu({
 				title: s.title || "新对话",
 				icon: SparklesIcon,
 				onSelect: () => {
+					handleOpenChange(false);
 					workspace?.openSession(s.id);
 					if (s.latestTurnId)
 						void navigate({
