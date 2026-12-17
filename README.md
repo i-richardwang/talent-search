@@ -59,9 +59,9 @@ bun run demo --edition workbench --instance 演示部门
 | --- | --- | --- | --- |
 | `search` | 纯净寻才 | 无 | 仅内部人才搜索与档案查看（含员工入职前外部经历） |
 | `sourcing` | 内部寻访 | `sourcing` | 内部调配与寻访清单协作 |
-| `workbench`（默认） | 寻访工作台 | `sourcing`、`pool`、`copilot`、`mcp` | 内外一体寻访、外部人才库经营、整理助手与个人 MCP |
+| `workbench`（默认） | 寻访工作台 | `sourcing`、`pool`、`copilot`、`mcp` | 内外一体寻访、外部人才库经营、AI 助手与个人 MCP |
 
-- **可选模块**：`sourcing`（寻访清单）、`pool`（外部人才库、PDF 解析、联系纪要、跟进人与历史面评）、`copilot`（站内整理助手，须至少开启 `sourcing` 或 `pool` 其一）、`mcp`（个人访问令牌与工作台 MCP）。
+- **可选模块**：`sourcing`（寻访清单）、`pool`（外部人才库、PDF 解析、联系纪要、跟进人与历史面评）、`copilot`（站内 AI 助手，须至少开启 `sourcing` 或 `pool` 其一）、`mcp`（个人访问令牌与工作台 MCP）。
 - **增减与实例名**：`TALENT_MODULES` 支持在形态上增减（如 `TALENT_MODULES=-mcp` / `+mcp`）或直接列出模块（`none` 表示仅内核）；`TALENT_INSTANCE_NAME`（≤30 字）显示于页面标题与登录页。
 - **纯净寻才最小配置示例**（无需 `RESUME_*`、`TOUCH_*`、`COPILOT_*` 与 `TALENT_FILES_DIR`）：
 
@@ -115,7 +115,7 @@ bun run derive --refresh-align --limit 100   # 刷新旧提示词哈希的对齐
 
 ### 站内 AI 助手（`copilot`）
 
-在任意页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（窄屏自动切换抽屉），也可在首页主框或 `⌘K` 快捷菜单直接交代需求。助手经 `POST /api/copilot`（同源会话、SSE 流式、上限 512 KiB）实时返回执行步骤与回复并支持随时中止；对话历史与提议确认回执持久化在本人私有的 `copilot_session` / `copilot_message`（支持跨标签页同步）。搜人请求经脱敏桥调用 `ask_search` 并实时驱动主画布切至 `/s/$turnId`，写操作经 `propose_operations` 输出待确认清单，最终由用户在界面确认后落库。
+在任意页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存且保持至少 `420px` 主画布宽度，窄屏自动切换非破坏性抽屉），也可在首页主框或 `⌘K` 快捷菜单直接交代需求。助手经 `POST /api/copilot`（同源会话、SSE 流式、上限 512 KiB）启动由服务端托管的持久化回合，刷新或切换标签页时经 `GET /api/copilot?sessionId=...` 自动重放并续流，停止按钮经 `DELETE /api/copilot?sessionId=...` 显式中止；多实例部署须保证同一会话的流式请求粘性路由到同一进程。对话历史与提议确认回执持久化在本人私有的 `copilot_session` / `copilot_message` 并与左侧最近记录统一呈现；搜人请求经脱敏桥调用 `ask_search` 立即切入 `/s/$turnId` 活画布，写操作经 `propose_operations` 输出待确认清单，最终由用户在界面确认后落库。
 
 ### 个人工作台 MCP（`mcp`）
 

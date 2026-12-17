@@ -25,7 +25,7 @@ flowchart TB
 
     subgraph L4["4 · agents（生成式模型唯一调用层）"]
         SearchAgent["搜索编译器（blind）<br/>查询理解 · 逐段判定 · 证据评分"]
-        CopilotAgent["站内整理助手（workspace）<br/>多轮查证 · 提议预检 · SSE 流式"]
+        CopilotAgent["站内 AI 助手（workspace）<br/>多轮查证 · 提议预检 · 持久化流式执行"]
         ResumeAgent["简历视觉解析（offline-pii）<br/>按页读文看图 · 脱敏校验"]
         CorpusAgent["内置语料处理器（blind）<br/>单步结构化抽取 · 对齐 · 词表整理"]
     end
@@ -84,7 +84,7 @@ flowchart TB
 | **1. 核心层** | `src/kernel/` | 前后端共用的纯契约与纯函数：模块清单、三层能力格、信任区、工作台操作结构、简历结构、搜索规格/条件/轨迹、日期与维度。数据库 JSON 列的类型标注同样源自此层 | 禁止引用 `server-only`、数据库驱动、Node 内置模块或 AI SDK |
 | **2. 平台层** | `src/platform/` | `db/`（唯一 Schema、RLS 快照、权限谓词、SQL AST 沙箱、语料写者锁）、`ai/`（信任区路由与统一运行时）、`auth/`、`audit/`、`jobs/queue.ts`（纯队列原语）、`storage/`、`http/`、`runtime/deployment.ts` | 禁止反向引用能力层（含类型）；`schema.ts` 不得引入 `server-only`（供 `drizzle-kit` CJS 加载） |
 | **3. 能力层** | `src/capabilities/` | 按领域划分的确定性读写服务（`search`、`corpus`、`ingestion`、`people`、`sourcing`、`pool`、`workspace`、`admin`、`quick-lookup`），以及统一声明与执行的 Capability Kernel（`registry`、`catalog`、`executor`） | 禁止发起生成式模型调用（需要时由智能体层以回调注入，如 `CorpusSolver`、`ResumeParser`）；`corpus/` 与 `search/` 互不引用 |
-| **4. 智能体层** | `src/agents/` | 全系统唯一允许调用 [`platform/ai/runtime.ts`](../src/platform/ai/runtime.ts) 的层：搜索编译器、语料处理器、简历视觉解析器、整理助手与联系纪要草稿 | 禁止被下层反向引用 |
+| **4. 智能体层** | `src/agents/` | 全系统唯一允许调用 [`platform/ai/runtime.ts`](../src/platform/ai/runtime.ts) 的层：搜索编译器、语料处理器、简历视觉解析器、AI 助手（含进程内运行注册表）与联系纪要草稿 | 禁止被下层反向引用 |
 | **5. 入口层** | `src/surfaces/` | 按协议拆分的薄壳：`rpc/*-functions.ts`（按领域拆分）、`http/*.ts`、`mcp/*.ts`、`jobs.ts` | 禁止直接引用 `platform/db/`；不承载业务规则。`src/routes/api/` 只允许转发到 `surfaces/`（认证路由转发至 `platform/auth/auth.ts`） |
 
 ---
@@ -100,21 +100,21 @@ flowchart TB
 | 原语 | 适用场景 | 机制 | 调用方 |
 | --- | --- | --- | --- |
 | **`runStructured`** | 单步即可确定输出的结构化编译任务 | 强制调用唯一提交工具，通过 Zod 与确定性 `accept()` 校验；不合格返回 `Rejected(reason)` 触发有限次定向自我修正 | 经历判定（`judge`）、证据评分（`score`）、联系纪要草稿（`touch-draft`）、内置语料解析与词表整理（`corpus/solver`） |
-| **`runAgent`** | 必须依赖中间观测决定下一步的多步探索任务 | 统一处理信任区核验、末尾多余括号修复（`trailingBrackets`）、工具并发上限、流式事件（`AgentEvent`）与 `AbortSignal` 级联中止 | 查询理解（`understand`）、站内整理助手（`copilot`）、PDF 简历视觉解析（`resume-parser`） |
+| **`runAgent`** | 必须依赖中间观测决定下一步的多步探索任务 | 统一处理信任区核验、末尾多余括号修复（`trailingBrackets`）、工具并发上限、流式事件（`AgentEvent`）与 `AbortSignal` 级联中止 | 查询理解（`understand`）、站内 AI 助手（`copilot`）、PDF 简历视觉解析（`resume-parser`） |
 
 ### 2. 三类正交的工具原语
 
 系统内存在三类定位清晰、互不越界的工具机制，共享底层契约但不强行混装：
 
 1. **领域能力（`src/capabilities/catalog.ts`）**：面向已认证 `Actor`、跨通道复用（`ui` / `copilot` / `mcp`）或强制写人员访问审计的业务读写原语。由 Capability Kernel 统一执行权限、信任区、Schema 裁剪与审计。
-2. **编译器私有工具（`src/agents/*`）**：绑定单次编译会话内部状态的探索与提交工具——如搜索编译器的 `discover` / `find` / `probe` / `read` / `submit`（绑定当前搜索链与试读预算）、简历解析器的 `read_page_text` / `view_page_image` / `submit_resume`（绑定 PDF 页状态）、整理助手的 `propose_operations`（只做预检、不执行写入）。其中跨界复用的 `discover` 契约（Schema 与匹配词归一化）单一定义在 [`src/capabilities/search/discover.ts`](../src/capabilities/search/discover.ts)，被 `discover_catalog` 与搜索编译器共享。
+2. **编译器私有工具（`src/agents/*`）**：绑定单次编译会话内部状态的探索与提交工具——如搜索编译器的 `discover` / `find` / `probe` / `read` / `submit`（绑定当前搜索链与试读预算）、简历解析器的 `read_page_text` / `view_page_image` / `submit_resume`（绑定 PDF 页状态）、AI 助手的 `propose_operations`（只做预检、不执行写入）。其中跨界复用的 `discover` 契约（Schema 与匹配词归一化）单一定义在 [`src/capabilities/search/discover.ts`](../src/capabilities/search/discover.ts)，被 `discover_catalog` 与搜索编译器共享。
 3. **离线语料队列协议（`src/capabilities/corpus/work-queue.ts`）**：系统级、无个人 `Actor` 的批处理领题与交卷协议（`derive_*` / `review_*`）。内置处理器在进程内直接领题、单步结构化作答、按回执定向重答；外部脚本或 Agent 通过 `/api/mcp/{derive,review}` 与 `/api/{derive,review}` 走同一队列、回答格式与语义版本校验，不绕经内部回环 HTTP。
 
 ---
 
 ## 四、Capability Kernel（能力内核）
 
-工作台所有的只读工具与业务写命令只在 [`src/capabilities/`](../src/capabilities/) 声明一次，经 [`executor.ts`](../src/capabilities/executor.ts) 按调用上下文动态投射到**网页界面**、**站内整理助手**与**个人工作台 MCP**。
+工作台所有的只读工具与业务写命令只在 [`src/capabilities/`](../src/capabilities/) 声明一次，经 [`executor.ts`](../src/capabilities/executor.ts) 按调用上下文动态投射到**网页界面**、**站内 AI 助手**与**个人工作台 MCP**。
 
 ### 1. 一处声明，按 `(Actor, Channel, TrustZone)` 动态裁剪
 
@@ -151,7 +151,7 @@ flowchart TB
 | **`offline-pii`** | 含姓名与联系方式的 PDF 整页文字与页面 PNG 图像 | `resume` | 严格只读 `RESUME_*`，绝不回退任何其他档 |
 
 - **双层校验**：调用 `runAgent` / `runStructured` 时编译期校验 `zone: ZoneOf<P>`，运行期再由 `assertZone` 复核；`queriesFor` 与 `executeQuery` 按 `zoneAllows(callerZone, query.privacy)` 拦截越区数据，违规抛 `TrustZoneViolation`。
-- **跨区脱敏桥与画布联动**：工作台助手与个人 MCP 经 [`askSearch`](../src/agents/search/ask.ts) 调起 `blind` 区搜索编译器时，只传递单句需求文本，不传对话上下文与页面信息，并对页面可见人名执行 `withheld` 主动拒收；搜索创建真实不可变 `search_turn`，通过 SSE（含实时 `search` 事件）或 MCP `notifications/progress` 回传进度并支持 `AbortSignal` 穿透中止。站内助手会话持久化在仅本人可见的 `copilot_session` / `copilot_message`（受 `copilot` 模块 RLS 隔离），桌面端作为非模态可调宽右栏（[`GlobalRightPanel`](../src/routes/-components/global-right-panel.tsx)）与主画布并排联动，启用助手时搜索页不再保留第二套对话栏，由 `ask_search` 实时驱动主画布切至 `/s/$turnId`。
+- **跨区脱敏桥、持久化执行与画布联动**：工作台助手与个人 MCP 经 [`askSearch`](../src/agents/search/ask.ts) 调起 `blind` 区搜索编译器时，只传递单句需求文本，不传对话上下文与页面信息，并对页面可见人名执行 `withheld` 主动拒收；`ask_search` 创建真实不可变 `search_turn` 后立即抛出运行态 `search` 事件（驱动主画布实时切至 `/s/$turnId` 展示检索推进），随后再回传最终结果与 `AbortSignal` 穿透中止。站内助手会话持久化在仅本人可见的 `copilot_session` / `copilot_message`（受 `copilot` 模块 RLS 隔离，并以部分唯一索引约束同会话同时仅一条 `running` 回复）；回合由服务端运行注册表（[`src/agents/workspace/runs.ts`](../src/agents/workspace/runs.ts)）独立于单次 HTTP 连接推进，`POST /api/copilot` 发起并订阅、`GET /api/copilot?sessionId=...` 支持刷新与跨标签页实时续流、`DELETE /api/copilot?sessionId=...` 显式取消，重启后的孤儿 `running` 记录在加载时自动恢复。界面上左侧栏合并展示对话与独立搜索记录，桌面端详情抽屉作为工作区容器内非模态面板与可调宽右栏（[`GlobalRightPanel`](../src/routes/-components/global-right-panel.tsx)）并存且遵守统一三栏最小画布宽度预算（`420px`），开关助手不修改路由也不丢失当前人员上下文；启用助手时搜索页不再保留第二套对话栏。
 
 ### 2. 三层能力格
 
@@ -195,7 +195,7 @@ flowchart LR
     core["core · 搜索内核（必选）"]
     sourcing["sourcing · 寻访协作"]
     pool["pool · 外部人才库与跟进"]
-    copilot["copilot · 站内整理助手"]
+    copilot["copilot · 站内 AI 助手"]
     mcp["mcp · 个人工作台 MCP"]
 
     core --> sourcing
@@ -219,9 +219,9 @@ flowchart LR
 | 守卫范围 | 验证入口 |
 | --- | --- |
 | 五层 0 例外向下依赖（含类型）、`corpus`↔`search` 绝缘、生成式调用仅限 `agents/`、`kernel/` 纯净、`withAuditSnapshot` 仅限两处、`surfaces/` 禁碰 `platform/db/`、`routes/api/` 仅转交 `surfaces/`、能力元数据与审计声明完备、删除类命令锁死 `ui` 且禁 `batch` 审计 | [`tests/architecture.test.ts`](../tests/architecture.test.ts) |
-| 信任区路由与运行时（`ZoneOf`、`assertZone`、`runAgent` / `runStructured`）、信任区工具放行（`blind` 仅见 `discover_catalog`）、跨区 `ask_search` 拒名与 SSE 中止 | [`tests/ai-router.test.ts`](../tests/ai-router.test.ts)、[`tests/ai-runtime.test.ts`](../tests/ai-runtime.test.ts)、[`tests/capabilities.test.ts`](../tests/capabilities.test.ts)、[`tests/copilot-search.test.ts`](../tests/copilot-search.test.ts) |
+| 信任区路由与运行时（`ZoneOf`、`assertZone`、`runAgent` / `runStructured`）、信任区工具放行（`blind` 仅见 `discover_catalog`）、跨区 `ask_search` 即时事件与拒名、服务端持久化 SSE 续流与显式停止 | [`tests/ai-router.test.ts`](../tests/ai-router.test.ts)、[`tests/ai-runtime.test.ts`](../tests/ai-runtime.test.ts)、[`tests/capabilities.test.ts`](../tests/capabilities.test.ts)、[`tests/copilot-search.test.ts`](../tests/copilot-search.test.ts) |
 | 纯净寻才与工作台双形态查询理解隐私边界（请求体不含姓名与工号） | [`tests/understand-privacy.test.ts`](../tests/understand-privacy.test.ts) |
 | 模块装配、三层能力格、令牌上限、门控视图清单与顶层路由归属 | [`tests/modules.test.ts`](../tests/modules.test.ts) |
 | PostgreSQL RLS 隔离、写入口与 404 拦截、缺失门控视图拒启、历史搜索链降级、MCP/助手载荷裁剪 | [`tests/modules-server.test.ts`](../tests/modules-server.test.ts) |
-| 多形态 UI 收敛、路由守卫与懒加载边界 | [`tests/modules-ui.test.tsx`](../tests/modules-ui.test.tsx) |
+| 多形态 UI 收敛、三栏宽度预算、详情与助手共存、安全 Markdown 渲染与懒加载边界 | [`tests/modules-ui.test.tsx`](../tests/modules-ui.test.tsx)、[`tests/markdown.test.tsx`](../tests/markdown.test.tsx) |
 | `bun run doctor` 跨平台部署体检（无数据库亦可校验装配） | [`tests/doctor.test.ts`](../tests/doctor.test.ts) |
