@@ -6,7 +6,8 @@ import {
 	useNavigate,
 	useParams,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { queryOfSpec } from "#/capabilities/search/compile";
 import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
 import { emptyFacets, type SearchOutcome } from "#/capabilities/search/result";
@@ -38,7 +39,7 @@ import { WorkspaceNotices } from "./-components/workspace-notices";
 import { useAttempt } from "./-lib/attempt";
 import { useCloseDetail, useEditQuery } from "./-lib/edit-query";
 import { useKeyboardFlow } from "./-lib/keyboard-flow";
-import { useIsWide } from "./-lib/media";
+import { useWorkspaceSize } from "./-lib/media";
 import { listWait, useNavPhase } from "./-lib/nav-phase";
 import { usePicking, usePicks } from "./-lib/picks";
 import {
@@ -113,8 +114,21 @@ function Workbench() {
 	const { abilities, copilot } = useViewerPermissions();
 	const workspace = useWorkspaceContext();
 	const editable = copilot || mode === "keyword" || understanding;
-	const wide = useIsWide();
+	const size = useWorkspaceSize();
+	const { wide } = size;
 	const open = Boolean(personId);
+	// 仅移动挂载点，跨越并排布局断点时保留档案的页签、草稿和页面上下文。
+	const [host, setHost] = useState<HTMLDivElement | null>(null);
+	const place = useCallback(
+		(slot: HTMLDivElement | null) => {
+			if (!slot) return;
+			const target = host ?? document.createElement("div");
+			slot.append(target);
+			if (!host) setHost(target);
+		},
+		[host],
+	);
+	const detail = open ? <div ref={place} /> : null;
 	const closeDetail = useCloseDetail(turnId, view);
 	const {
 		composer,
@@ -242,7 +256,9 @@ function Workbench() {
 
 	return (
 		<>
+			{open && host && createPortal(<Outlet />, host)}
 			<WorkspaceLayout
+				size={size}
 				header={
 					<QueryHeader
 						onHelp={() => setHelp(true)}
@@ -342,13 +358,14 @@ function Workbench() {
 					(open || conversation) && (
 						<SidePanel
 							conversation={conversation}
-							detail={open ? <Outlet /> : null}
+							workspaceWidth={size.width}
+							detail={detail}
 						/>
 					)
 				}
 				detailModal={
 					<DetailModal onClose={() => void closeDetail()} open={open}>
-						<Outlet />
+						{detail}
 					</DetailModal>
 				}
 			/>

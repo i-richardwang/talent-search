@@ -63,6 +63,7 @@
 }
 
 .ui-app-content-card {
+	isolation: isolate;
 	position: relative;
 	display: flex;
 	flex: 1;

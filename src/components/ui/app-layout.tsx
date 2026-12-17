@@ -4,7 +4,10 @@ import {
 	createContext,
 	type ReactNode,
 	use,
+	useLayoutEffect,
+	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { cn } from "#/kernel/utils";
 import { ActionIcon } from "./action-icon";
@@ -18,6 +21,39 @@ import {
 } from "./drawer";
 import { Icon } from "./icon";
 
+/** 对应 Tailwind lg 断点：宽屏常驻导航，窄屏收入抽屉。 */
+export const DOCKED_NAV = "(width >= 64rem)";
+
+const subscribeDocked = (onChange: () => void) => {
+	const list = matchMedia(DOCKED_NAV);
+	list.addEventListener("change", onChange);
+	return () => list.removeEventListener("change", onChange);
+};
+
+export function useNavDocked() {
+	return useSyncExternalStore(
+		subscribeDocked,
+		() => matchMedia(DOCKED_NAV).matches,
+		() => false,
+	);
+}
+
+export function useElementWidth() {
+	const ref = useRef<HTMLDivElement>(null);
+	const [width, setWidth] = useState<number | null>(null);
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!element) return;
+		if (element.clientWidth) setWidth(element.clientWidth);
+		const observer = new ResizeObserver(([entry]) => {
+			if (entry) setWidth(entry.contentRect.width);
+		});
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
+	return { ref, width };
+}
+export const ContentDrawerAnchor = createContext<HTMLElement | null>(null);
 const NavDrawerAnchor = createContext<HTMLElement | null>(null);
 
 /** 导航栏宽度（px），默认值与 --container-nav 保持一致。 */
@@ -196,9 +232,12 @@ export function AppNavDrawerClose({ onClose }: { onClose: () => void }) {
 }
 
 export function AppContent({ children }: { children: ReactNode }) {
+	const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
 	return (
 		<div className="ui-app-content">
-			<div className="ui-app-content-card">{children}</div>
+			<div className="ui-app-content-card" ref={setAnchor}>
+				<ContentDrawerAnchor value={anchor}>{children}</ContentDrawerAnchor>
+			</div>
 		</div>
 	);
 }

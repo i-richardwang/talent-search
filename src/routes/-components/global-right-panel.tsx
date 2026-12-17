@@ -1,9 +1,4 @@
-import {
-	useHydrated,
-	useMatchRoute,
-	useNavigate,
-	useRouter,
-} from "@tanstack/react-router";
+import { useMatchRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import { SearchIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Alert } from "#/components/ui/alert";
@@ -49,7 +44,7 @@ import {
 } from "./chat-timeline";
 import { CopilotProposalCard } from "./copilot-proposal-card";
 import { CopilotToolbar } from "./copilot-toolbar";
-import { useNavControl, useNavDocked } from "./nav-control";
+import { useNavControl } from "./nav-control";
 import { ThreadScrollArea } from "./thread-scroll-area";
 
 function contextTags(context: CopilotPageContext) {
@@ -164,16 +159,20 @@ function Reply({
 	);
 }
 
-export function GlobalRightPanel() {
+export function GlobalRightPanel({
+	canDockAssistant: desktop,
+	assistantMaxWidth,
+}: {
+	canDockAssistant: boolean;
+	assistantMaxWidth: number;
+}) {
 	const workspace = useWorkspaceContext();
 	const nav = useNavControl();
 	const { abilities } = useViewerPermissions();
 	const router = useRouter();
 	const navigate = useNavigate();
 	const { reload } = useRecents();
-	const docked = useNavDocked();
-	const hydrated = useHydrated();
-	const desktop = docked || !hydrated;
+
 	const [draft, setDraft] = useState("");
 	const input = useRef<HTMLTextAreaElement>(null);
 
@@ -375,10 +374,10 @@ export function GlobalRightPanel() {
 			classNames={{ content: "overflow-hidden" }}
 			expand={open}
 			onExpandChange={workspace.setCopilotOpen}
-			size={nav.prefs.assistantWidth}
+			size={Math.min(nav.prefs.assistantWidth, assistantMaxWidth)}
 			defaultSize={ASSISTANT_WIDTH.default}
 			minWidth={ASSISTANT_WIDTH.min}
-			maxWidth={ASSISTANT_WIDTH.max}
+			maxWidth={assistantMaxWidth}
 			onSizeChange={(size) =>
 				nav.setPrefs({ assistantWidth: Math.round(size) })
 			}

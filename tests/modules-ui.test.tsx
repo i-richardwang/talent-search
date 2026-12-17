@@ -748,7 +748,7 @@ test("首页与页头随账号能力切换，快捷跳转始终可用", () => {
 	);
 });
 
-test("助手开关与对话分离，详情路由暂时让出右栏", async () => {
+test("助手开关与详情路由互不干扰", async () => {
 	const host = await mount(
 		WORKBENCH,
 		<WorkspaceContextProvider>
@@ -773,8 +773,8 @@ test("助手开关与对话分离，详情路由暂时让出右栏", async () =>
 			</Routed>,
 		);
 	assert.match(shell("/s/t1"), /aria-pressed="true"/);
-	assert.match(shell("/s/t1/p/p1"), /aria-pressed="false"/);
-	assert.match(shell("/candidates/p1"), /aria-pressed="false"/);
+	assert.match(shell("/s/t1/p/p1"), /aria-pressed="true"/);
+	assert.match(shell("/candidates/p1"), /aria-pressed="true"/);
 	const drawerHost = await mount(
 		WORKBENCH,
 		<AppShell>
@@ -973,5 +973,73 @@ test("助手画布保留没有选项的理解说明", async () => {
 		);
 	} finally {
 		last.notes = saved;
+	}
+});
+
+test("宽度预算保留 420px 画布，缩小后仍记住首选宽度", async () => {
+	const { assistantBudget } = await import("#/routes/-lib/nav-prefs");
+	const prefs = navPrefsOf("aw=540&w=280");
+	assert.deepEqual(assistantBudget(1060, true, prefs), {
+		assistantMaxWidth: 360,
+		canDockAssistant: true,
+	});
+	assert.equal(assistantBudget(1059, true, prefs).canDockAssistant, false);
+	assert.equal(assistantBudget(1440, false, prefs).canDockAssistant, false);
+	assert.equal(
+		assistantBudget(1024, true, { ...prefs, collapsed: true })
+			.assistantMaxWidth,
+		560,
+	);
+	assert.equal(prefs.assistantWidth, 540);
+});
+
+test("桌面详情仅停靠在内容卡片，开关助手保留人员与地址", async () => {
+	const { DetailDrawer } = await import("#/components/detail-drawer");
+	const { usePublishWorkspaceContext } = await import(
+		"#/components/workspace-context"
+	);
+	const { useLocation } = await import("@tanstack/react-router");
+	function Profile() {
+		usePublishWorkspaceContext(
+			{ personId: "p1", personName: "合成甲" },
+			"overlay",
+		);
+		const { pathname } = useLocation();
+		return <span>{pathname}</span>;
+	}
+	const media = globalThis.matchMedia;
+	globalThis.matchMedia = (query) =>
+		media(query.includes("64rem") ? "(min-width: 1px)" : query);
+	try {
+		const host = await mount(
+			WORKBENCH,
+			<AppShell>
+				<PageHeader title="外部人才库" />
+				<DetailDrawer close={() => assert.fail("详情被意外关闭")} title="档案">
+					<Profile />
+				</DetailDrawer>
+			</AppShell>,
+			undefined,
+			"/candidates/p1",
+		);
+		const detail = host.querySelector(
+			".ui-app-content-card .ui-drawer-popup-contained",
+		);
+		assert.ok(detail);
+		assert.equal(document.querySelector(".ui-drawer-backdrop"), null);
+		const toggle = host.querySelector<HTMLButtonElement>(
+			'button[aria-label="AI 助手"]',
+		);
+		assert.ok(toggle);
+		await act(async () => toggle.click());
+		const panel = host.querySelector('aside[aria-label="AI 助手"]');
+		assert.ok(panel);
+		assert.equal(panel.closest(".ui-app-content-card"), null);
+		assert.match(panel.textContent ?? "", /当前查看：合成甲/);
+		await act(async () => toggle.click());
+		assert.ok(detail.isConnected);
+		assert.match(detail.textContent ?? "", /\/candidates\/p1/);
+	} finally {
+		globalThis.matchMedia = media;
 	}
 });

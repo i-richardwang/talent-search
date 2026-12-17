@@ -48,3 +48,17 @@ export function writeNavPrefs(prefs: NavPrefs) {
 	// biome-ignore lint/suspicious/noDocumentCookie: 服务端直出要读到它，只能是 cookie
 	document.cookie = `${NAV_COOKIE}=${encodeURIComponent(serialize(prefs))}; path=/; max-age=31536000; samesite=lax`;
 }
+
+const CANVAS_MIN = 420;
+export function assistantBudget(
+	shellWidth: number,
+	docked: boolean,
+	prefs: NavPrefs,
+) {
+	const navUsed = docked && !prefs.collapsed ? prefs.width : 0;
+	const available = shellWidth - navUsed - CANVAS_MIN;
+	return {
+		canDockAssistant: docked && available >= ASSISTANT_WIDTH.min,
+		assistantMaxWidth: Math.min(ASSISTANT_WIDTH.max, available),
+	};
+}

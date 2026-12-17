@@ -164,3 +164,13 @@
 	padding-block: 12px;
 	padding-inline: 16px;
 }
+
+.ui-app-content-card .ui-drawer-popup-contained {
+	z-index: var(--z-index-escape);
+	overflow: visible;
+	box-shadow: var(--elevation-drawer-right);
+}
+.ui-app-content-card .ui-drawer-panel-right {
+	border-radius: 0;
+	box-shadow: none;
+}

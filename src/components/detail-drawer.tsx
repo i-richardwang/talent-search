@@ -1,12 +1,14 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, use, useState } from "react";
 import { Drawer } from "#/components/ui/drawer";
 import { Text } from "#/components/ui/text";
+import { ContentDrawerAnchor, useNavDocked } from "./ui/app-layout";
 
 export const DETAIL_LABEL_WIDTH = 96;
 
 /** 关闭时先置 open=false 播放滑出动画，待 afterClose 再执行路由返回，避免直接卸载导致动画缺失。 */
 export function DetailDrawer({
-	width,
+	width = "var(--container-detail-wide)",
+	embedded,
 	extra,
 	close,
 	title,
@@ -14,15 +16,20 @@ export function DetailDrawer({
 	children,
 }: {
 	width?: string;
+	embedded?: boolean;
 	extra?: ReactNode;
 	close: () => void;
 	title: ReactNode;
 	description?: ReactNode;
 	children: ReactNode;
 }) {
+	const anchor = use(ContentDrawerAnchor);
+	const docked = useNavDocked();
 	const [open, setOpen] = useState(true);
 	return (
 		<Drawer
+			container={docked ? anchor : null}
+			embedded={embedded}
 			afterClose={close}
 			extra={extra}
 			onClose={() => setOpen(false)}
@@ -30,10 +37,14 @@ export function DetailDrawer({
 			title={title}
 			width={width}
 		>
-			<div className="flex flex-col gap-6">
-				{description}
-				{children}
-			</div>
+			{embedded ? (
+				children
+			) : (
+				<div className="flex flex-col gap-6">
+					{description}
+					{children}
+				</div>
+			)}
 		</Drawer>
 	);
 }

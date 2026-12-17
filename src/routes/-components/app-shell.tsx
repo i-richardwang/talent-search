@@ -1,9 +1,4 @@
-import {
-	useLoaderData,
-	useLocation,
-	useRouter,
-	useRouterState,
-} from "@tanstack/react-router";
+import { useLoaderData, useLocation } from "@tanstack/react-router";
 import {
 	lazy,
 	type ReactNode,
@@ -18,6 +13,7 @@ import {
 	AppLayout,
 	AppNav,
 	AppNavDrawer,
+	useElementWidth,
 } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
 import { matchesHotkey } from "#/components/ui/hotkey";
@@ -26,7 +22,11 @@ import {
 	useWorkspaceContext,
 	WorkspaceContextProvider,
 } from "#/components/workspace-context";
-import { type NavPrefs, writeNavPrefs } from "../-lib/nav-prefs";
+import {
+	assistantBudget,
+	type NavPrefs,
+	writeNavPrefs,
+} from "../-lib/nav-prefs";
 import { useSessionIndex } from "../-lib/session-index";
 import { useOpenedOnce } from "../-lib/use-opened-once";
 import { AllRecentsDrawer } from "./all-recents";
@@ -43,18 +43,10 @@ const LazyAssistant = lazy(() =>
 	import("./global-right-panel").then((m) => ({ default: m.GlobalRightPanel })),
 );
 
-const OVERLAY_ROUTES = new Set<string>([
-	"/s/$turnId/p/$personId",
-	"/terms/$word",
-	"/audit/$eventId",
-	"/tasks/$runId",
-	"/data/$personId",
-	"/candidates/$personId",
-	"/lists/$listId/$personId",
-	"/follow-ups/$personId",
-]);
-
-function CopilotSlot({ width }: { width: number }) {
+function CopilotSlot({
+	width,
+	...budget
+}: { width: number } & ReturnType<typeof assistantBudget>) {
 	const workspace = useWorkspaceContext();
 	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen));
 
@@ -72,15 +64,15 @@ function CopilotSlot({ width }: { width: number }) {
 	return (
 		<Suspense
 			fallback={
-				workspace?.copilotOpen ? (
+				workspace?.copilotOpen && budget.canDockAssistant ? (
 					<div
 						className="hidden shrink-0 border-s border-border-secondary lg:block"
-						style={{ width }}
+						style={{ width: Math.min(width, budget.assistantMaxWidth) }}
 					/>
 				) : null
 			}
 		>
-			<LazyAssistant />
+			<LazyAssistant {...budget} />
 		</Suspense>
 	);
 }
@@ -120,34 +112,28 @@ export function AppShell({ children }: { children: ReactNode }) {
 	};
 
 	useNavHotkey(toggle);
-	const overlayParent = useRouterState({
-		select: (state) => {
-			const top = state.matches.at(-1);
-			if (!top || !OVERLAY_ROUTES.has(top.routeId)) return null;
-			const parent = state.matches.at(-2)?.pathname ?? "/";
-			return `${parent}${state.location.searchStr}`;
-		},
-	});
-
-	const router = useRouter();
+	const shell = useElementWidth();
+	const budget = assistantBudget(
+		shell.width ?? Number.POSITIVE_INFINITY,
+		docked,
+		prefs,
+	);
 	const setAssistantOpen = useCallback(
 		(next: boolean) => {
-			if (next && overlayParent)
-				void router.navigate({ href: overlayParent, replace: true });
 			if (next) {
 				setOpen(false);
 				setAllRecents(false);
 			}
 			setPrefs({ assistantOpen: next });
 		},
-		[overlayParent, router, setPrefs],
+		[setPrefs],
 	);
 
 	return (
 		<WorkspaceContextProvider
 			key={viewerId}
 			index={index}
-			open={copilot && prefs.assistantOpen && !overlayParent}
+			open={copilot && prefs.assistantOpen}
 			onOpenChange={setAssistantOpen}
 		>
 			<NavControlContext
@@ -161,7 +147,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 					toggle,
 				}}
 			>
-				<AppLayout navCollapsed={prefs.collapsed}>
+				<AppLayout ref={shell.ref} navCollapsed={prefs.collapsed}>
 					<div className="fixed top-2 left-2 z-escape not-focus-within:sr-only">
 						<Button render={<a href="#main" />} size="small">
 							跳到正文
@@ -181,12 +167,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 							open={allRecents}
 						/>
 					</AppNav>
-					<AppContent>
-						<div className="flex min-h-0 flex-1">
-							<div className="flex min-w-0 flex-1 flex-col">{children}</div>
-							{copilot && <CopilotSlot width={prefs.assistantWidth} />}
-						</div>
-					</AppContent>
+					<AppContent>{children}</AppContent>
+					{copilot && <CopilotSlot width={prefs.assistantWidth} {...budget} />}
 				</AppLayout>
 				<AppNavDrawer label="导航" onClose={closeDrawer} open={open}>
 					<nav aria-label="导航" className="flex h-full flex-col">
