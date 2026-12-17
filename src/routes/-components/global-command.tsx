@@ -27,6 +27,7 @@ import { roleLine } from "#/kernel/person-status";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { quickLookup } from "#/surfaces/rpc/people-functions";
 import { COMMIT_FAILED, useCommit } from "../-lib/commit";
+import { standalone } from "../-lib/recent";
 import { SEARCH_MODE_ICON } from "./mode-select";
 
 type LookupResult = Awaited<ReturnType<typeof quickLookup>>;
@@ -108,7 +109,23 @@ export function GlobalCommandMenu({
 	const needle = trimmed.toLowerCase();
 	const groups: CommandGroup[] = [];
 
-	if (trimmed && understanding) {
+	if (trimmed && copilot && workspace)
+		groups.push({
+			id: "assistant",
+			title: "AI 助手",
+			items: [
+				{
+					id: "action:assistant",
+					title: `交给 AI 助手：「${trimmed}」`,
+					icon: SparklesIcon,
+					onSelect: () => {
+						handleOpenChange(false);
+						workspace.requestCopilot({ kind: "ask", text: trimmed });
+					},
+				},
+			],
+		});
+	if (trimmed && !copilot && understanding) {
 		groups.push({
 			id: "ask-search",
 			title: "发起新搜索",
@@ -158,11 +175,36 @@ export function GlobalCommandMenu({
 		});
 	}
 
-	if (data?.searches.length) {
+	const sessions = copilot ? (workspace?.sessions ?? []) : [];
+	const matches = sessions.filter((s) =>
+		s.title.toLowerCase().includes(needle),
+	);
+	if (matches.length)
+		groups.push({
+			id: "sessions",
+			title: "最近对话",
+			items: matches.map((s) => ({
+				id: `session:${s.id}`,
+				title: s.title || "新对话",
+				icon: SparklesIcon,
+				onSelect: () => {
+					handleOpenChange(false);
+					workspace?.openSession(s.id);
+					if (s.latestTurnId)
+						void navigate({
+							to: "/s/$turnId",
+							params: { turnId: s.latestTurnId },
+							search: {},
+						});
+				},
+			})),
+		});
+	const searches = standalone(data?.searches ?? [], sessions);
+	if (searches.length) {
 		groups.push({
 			id: "searches",
 			title: "最近搜索",
-			items: data.searches.map((item) => ({
+			items: searches.map((item) => ({
 				id: `search:${item.turnId}`,
 				title: item.title,
 				icon: SEARCH_MODE_ICON[item.mode],
@@ -178,16 +220,19 @@ export function GlobalCommandMenu({
 	const navItems: NavCommandItem[] = [
 		{
 			id: "nav:home",
-			title: "新搜索",
-			keywords: "home search new 新搜索 首页",
+			title: copilot ? "新对话" : "新搜索",
+			keywords: "home search new 新搜索 新对话 首页",
 			icon: SquarePenIcon,
-			onSelect: () => void navigate({ to: "/" }),
+			onSelect: () => {
+				if (copilot) workspace?.openSession(null);
+				void navigate({ to: "/" });
+			},
 		},
 		...(copilot && workspace
 			? [
 					{
 						id: "action:copilot",
-						title: "打开整理助手",
+						title: "打开 AI 助手",
 						keywords: "copilot assistant 整理 助手 登记 清单 跟进",
 						icon: SparklesIcon,
 						onSelect: () => {

@@ -151,6 +151,7 @@ export function ListEditor({
 	list,
 	done,
 	buttonType,
+	buttonSize,
 	open,
 	onOpenChange,
 }: {
@@ -159,12 +160,14 @@ export function ListEditor({
 	| {
 			list?: undefined;
 			buttonType?: ButtonProps["type"];
+			buttonSize?: ButtonProps["size"];
 			open?: undefined;
 			onOpenChange?: undefined;
 	  }
 	| {
 			list: List;
 			buttonType?: undefined;
+			buttonSize?: undefined;
 			open: boolean;
 			onOpenChange: (open: boolean) => void;
 	  }
@@ -219,7 +222,12 @@ export function ListEditor({
 	return (
 		<>
 			{!list && (
-				<Button icon={PlusIcon} onClick={() => openEditor()} type={buttonType}>
+				<Button
+					icon={PlusIcon}
+					onClick={() => openEditor()}
+					size={buttonSize}
+					type={buttonType}
+				>
 					新建清单
 				</Button>
 			)}

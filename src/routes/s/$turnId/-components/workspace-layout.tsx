@@ -1,24 +1,25 @@
 import type { ReactNode } from "react";
 import { ScrollArea } from "#/components/ui/scroll-area";
-import { useIsWide } from "../-lib/media";
+import type { useWorkspaceSize } from "../-lib/media";
 
-/** 宽窄布局由 useIsWide 互斥挂载；右栏槽位加 max-xl:hidden 防止水合前在窄屏闪现。 */
 export function WorkspaceLayout({
+	size,
 	header,
 	notices,
 	list,
 	panel,
 	detailModal,
 }: {
+	size: ReturnType<typeof useWorkspaceSize>;
 	header: ReactNode;
 	notices?: ReactNode;
 	list: ReactNode;
 	panel: ReactNode;
 	detailModal: ReactNode;
 }) {
-	const wide = useIsWide();
+	const { ref, wide } = size;
 	return (
-		<div className="flex min-h-0 flex-1">
+		<div ref={ref} className="flex min-h-0 flex-1">
 			<div className="flex min-w-0 flex-1 flex-col">
 				{header}
 				<ScrollArea
@@ -40,7 +41,7 @@ export function WorkspaceLayout({
 					</main>
 				</ScrollArea>
 			</div>
-			{wide ? <div className="h-full max-xl:hidden">{panel}</div> : detailModal}
+			{wide ? <div className="h-full shrink-0">{panel}</div> : detailModal}
 		</div>
 	);
 }

@@ -63,6 +63,7 @@ function Lists() {
 		<AdminPage
 			right={
 				<ListEditor
+					buttonSize="small"
 					buttonType="primary"
 					done={async (listId) => {
 						await router.invalidate();

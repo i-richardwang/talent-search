@@ -1,13 +1,5 @@
 import type { ReactNode } from "react";
-import {
-	ModalBackdrop,
-	ModalBody,
-	ModalPopup,
-	ModalPortal,
-	ModalRoot,
-	ModalTitle,
-} from "#/components/ui/modal";
-
+import { DetailDrawer } from "#/components/detail-drawer";
 export function DetailModal({
 	open,
 	onClose,
@@ -17,20 +9,9 @@ export function DetailModal({
 	onClose: () => void;
 	children: ReactNode;
 }) {
-	return (
-		<ModalRoot
-			onOpenChange={(next) => {
-				if (!next) onClose();
-			}}
-			open={open}
-		>
-			<ModalPortal>
-				<ModalBackdrop />
-				<ModalPopup width={640}>
-					<ModalTitle className="sr-only">人员详情</ModalTitle>
-					<ModalBody padded={false}>{children}</ModalBody>
-				</ModalPopup>
-			</ModalPortal>
-		</ModalRoot>
-	);
+	return open ? (
+		<DetailDrawer embedded title="人员详情" close={onClose}>
+			{children}
+		</DetailDrawer>
+	) : null;
 }

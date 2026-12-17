@@ -7,6 +7,8 @@ import { ago } from "#/routes/-lib/recent";
 describe("导航栏记住的样子", () => {
 	test("没记过是默认值：展开、默认宽、组都开着", () => {
 		assert.deepEqual(navPrefsOf(undefined), {
+			assistantWidth: 400,
+			assistantOpen: false,
 			collapsed: false,
 			folded: [],
 			width: NAV_WIDTH.default,
@@ -15,10 +17,15 @@ describe("导航栏记住的样子", () => {
 
 	test("记过的原样读回，宽夹在拖动的范围里", () => {
 		assert.deepEqual(navPrefsOf("c=1&g=recent,admin&w=320"), {
+			assistantWidth: 400,
+			assistantOpen: false,
 			collapsed: true,
 			folded: ["recent", "admin"],
 			width: 320,
 		});
+		assert.equal(navPrefsOf("a=1&aw=360").assistantOpen, true);
+		assert.equal(navPrefsOf("aw=700").assistantWidth, 560);
+		assert.equal(navPrefsOf("aw=300").assistantWidth, 360);
 		assert.equal(navPrefsOf("w=9999").width, NAV_WIDTH.max);
 		assert.equal(navPrefsOf("w=abc").width, NAV_WIDTH.default);
 	});

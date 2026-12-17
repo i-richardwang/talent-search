@@ -8,7 +8,7 @@ import { Text } from "#/components/ui/text";
 import { Toolbar, ToolbarButton } from "#/components/ui/toolbar";
 import type { Pick, Picks } from "../-lib/picks";
 
-/** collect 为 false 时只留人数与名单，已选的人仍作为整理助手的上下文。 */
+/** collect 为 false 时只留人数与名单，已选的人仍作为AI 助手的上下文。 */
 export function PickDock({
 	picks,
 	root,

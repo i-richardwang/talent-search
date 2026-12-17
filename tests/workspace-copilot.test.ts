@@ -71,7 +71,7 @@ const turn = (
 
 const touch = { touched: "2026-12-15", intent: "开放可聊" as const, notes: "" };
 
-test("整理助手：先查后提，四种预检状态与重名待选，确认前不写业务数据，确认后执行并留审计", async () => {
+test("AI 助手：先查后提，四种预检状态与重名待选，确认前不写业务数据，确认后执行并留审计", async () => {
 	const opA = await account("cp_a", [ORG]);
 	const opB = await account("cp_b", [ORG]);
 	await pool.query("update auth_user set name='顾问甲' where id=$1", [opA]);
@@ -306,7 +306,7 @@ test("整理助手：先查后提，四种预检状态与重名待选，确认�
 	);
 });
 
-test("整理助手：不负责外部候选人的账号拿不到跟进类查询，也不被引导去登记联系；端点不可用时给出中文提示", async () => {
+test("AI 助手：不负责外部候选人的账号拿不到跟进类查询，也不被引导去登记联系；端点不可用时给出中文提示", async () => {
 	const coe = await account("cp_coe", [ORG]);
 	await pool.query(
 		"update auth_user set external_pool_access='none' where id=$1",
@@ -339,11 +339,11 @@ test("整理助手：不负责外部候选人的账号拿不到跟进类查询�
 
 	await assert.rejects(
 		runCopilotTurn(COE, turn("我有哪些清单")),
-		/整理助手暂时没有回应，请稍后再试/,
+		/AI 助手暂时没有回应，请稍后再试/,
 	);
 });
 
-test("整理助手端点：COPILOT → TOUCH → LLM 依次回退，密钥跟随地址所在一档，都没有时不可用", () => {
+test("AI 助手端点：COPILOT → TOUCH → LLM 依次回退，密钥跟随地址所在一档，都没有时不可用", () => {
 	const saved = { ...process.env };
 	try {
 		const llm = process.env.LLM_BASE_URL;

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { NavHeader } from "#/components/ui/app-layout";
+import { cn } from "#/kernel/utils";
 
 export function PaneHeader({
 	title,
@@ -12,7 +13,7 @@ export function PaneHeader({
 }) {
 	return (
 		<NavHeader
-			className={className}
+			className={cn("border-b border-border-secondary", className)}
 			left={
 				<div className="ms-1.5 flex min-w-0 items-center gap-2">{title}</div>
 			}

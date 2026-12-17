@@ -40,6 +40,7 @@ const EXAMPLES: { text: string; teaches: string; icon: LucideIcon }[] = [
 type ZeroStateParts = { input: ReactNode; starters: ReactNode };
 
 export function ZeroState({
+	assistant = false,
 	mode,
 	modeSelect,
 	onQuery,
@@ -51,6 +52,7 @@ export function ZeroState({
 		</>
 	),
 }: {
+	assistant?: boolean;
 	mode: SearchMode;
 	modeSelect?: ReactNode;
 	onQuery: (input: QueryInput) => boolean | Promise<boolean>;
@@ -85,7 +87,11 @@ export function ZeroState({
 					autoFocus
 					left={modeSelect}
 					onQuery={onQuery}
-					placeholder="描述你要找的人，例如：做过推荐算法、带过团队"
+					placeholder={
+						assistant
+							? "描述你要找的人，或告诉我想做的事"
+							: "描述你要找的人，例如：做过推荐算法、带过团队"
+					}
 					ref={bar}
 					size="large"
 				/>

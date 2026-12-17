@@ -19,7 +19,11 @@ import { Empty } from "#/components/ui/empty";
 import { Text } from "#/components/ui/text";
 import type { QueryCondition } from "#/kernel/search/query";
 import type { SearchSpec } from "#/kernel/search/spec";
-import { ELAPSED_SHOW_AFTER_MS, lasting, useElapsed } from "../-lib/elapsed";
+import {
+	ELAPSED_SHOW_AFTER_MS,
+	lasting,
+	useElapsed,
+} from "../../../-lib/elapsed";
 import { emptyState } from "../-lib/empty-state";
 import type { ListWait, SearchPhase } from "../-lib/nav-phase";
 import type { View } from "../-lib/view-params";

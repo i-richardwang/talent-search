@@ -1,10 +1,10 @@
 /* 依赖源码层叠顺序（外壳 → 校验 → 尺寸 → 变体）；`:where()` 保持 `.ui-input-auto` 与单类名同特异性。 */
 
 :root {
-	--input-height-small: 24px;
+	--input-height-small: 28px;
 	--input-padding-small: 8px;
 	--input-font-size-small: 12px;
-	--input-height-middle: 32px;
+	--input-height-middle: 36px;
 	--input-padding-middle: 12px;
 	--input-font-size-middle: 14px;
 	--input-height-large: 40px;

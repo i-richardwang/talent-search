@@ -42,6 +42,11 @@ import {
 import { TASK_KINDS, TASK_TRIGGERS } from "#/kernel/task";
 import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
 import { PROFILE_VISIBILITIES } from "#/kernel/visibility";
+import type {
+	CopilotActivity,
+	CopilotSearch,
+	CopilotStoredProposal,
+} from "#/kernel/workspace-ops";
 import {
 	CAN_OPERATE_POOL,
 	CAN_READ_POOL,
@@ -1695,7 +1700,68 @@ export const sourcingListMember = pgTable(
 	],
 );
 
+export const copilotSession = pgTable(
+	"copilot_session",
+	{
+		id: id(),
+		ownerId: text("owner_id")
+			.notNull()
+			.references(() => authUser.id, { onDelete: "cascade" }),
+		title: text("title").notNull().default(""),
+		searchRootId: text("search_root_id").references(() => searchTurn.id, {
+			onDelete: "set null",
+		}),
+		createdAt: created(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		readPolicy(
+			"copilot_session_private",
+			sql`${sql.raw(moduleEnabledSql("copilot"))} and ${t.ownerId} = ${SCOPE}`,
+		),
+		index("copilot_session_recent").on(t.ownerId, t.updatedAt),
+		check("copilot_session_title_length", sql`char_length(${t.title}) <= 200`),
+	],
+);
+export const copilotMessage = pgTable(
+	"copilot_message",
+	{
+		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+		sessionId: text("session_id")
+			.notNull()
+			.references(() => copilotSession.id, { onDelete: "cascade" }),
+		role: text("role", { enum: ["user", "assistant"] }).notNull(),
+		text: text("text").notNull(),
+		status: text("status", { enum: ["running", "done", "stopped", "failed"] })
+			.notNull()
+			.default("done"),
+		activities: jsonb("activities").$type<CopilotActivity[]>(),
+		proposal: jsonb("proposal").$type<CopilotStoredProposal>(),
+		searches: jsonb("searches").$type<CopilotSearch[]>(),
+		createdAt: created(),
+	},
+	(t) => [
+		readPolicy(
+			"copilot_message_private",
+			sql`${t.sessionId} in (select id from copilot_session)`,
+		),
+		index("copilot_message_order").on(t.sessionId, t.id),
+		uniqueIndex("copilot_message_one_running")
+			.on(t.sessionId)
+			.where(sql`status='running'`),
+		check(
+			"copilot_message_status_1",
+			sql`${t.status} in ('running','done','stopped','failed')`,
+		),
+		check("copilot_message_role", sql`${t.role} in ('user','assistant')`),
+	],
+);
+
 export const SCOPED_TABLES = [
+	copilotSession,
+	copilotMessage,
 	sourcingList,
 	sourcingListMember,
 	personTouch,

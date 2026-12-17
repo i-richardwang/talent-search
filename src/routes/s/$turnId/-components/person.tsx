@@ -1,6 +1,11 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { Maximize2Icon, RotateCwIcon, XIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+	ChevronLeftIcon,
+	Maximize2Icon,
+	RotateCwIcon,
+	XIcon,
+} from "lucide-react";
+import { type ReactNode, use } from "react";
 import type { Evidence } from "#/capabilities/search/result";
 import { DetailSection } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
@@ -8,7 +13,10 @@ import { TIMELINE_RAIL } from "#/components/person-career";
 import { type PersonData, PersonDetail } from "#/components/person-detail";
 import { PersonTitle } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
-import { NavHeaderTitle } from "#/components/ui/app-layout";
+import {
+	ContentDetailContext,
+	NavHeaderTitle,
+} from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
@@ -134,6 +142,17 @@ export function Person({
 	turnIds: readonly string[];
 }) {
 	const { person } = data;
+	const slot = use(ContentDetailContext);
+	const focused = Boolean(slot && !slot.split);
+	const backLink = (
+		<Link
+			from="/s/$turnId/p/$personId"
+			params={(prev) => prev}
+			replace
+			search={(prev) => prev}
+			to="/s/$turnId"
+		/>
+	);
 	return (
 		/* 按 personId 重置 key 以重播切人淡入动画，并重置内部页签状态 */
 		<div className="settle" key={person.personId}>
@@ -152,27 +171,33 @@ export function Person({
 							size="header"
 							title="展开到完整档案"
 						/>
-						<ActionIcon
-							icon={XIcon}
-							render={
-								<Link
-									from="/s/$turnId/p/$personId"
-									params={(prev) => prev}
-									replace
-									search={(prev) => prev}
-									to="/s/$turnId"
-								/>
-							}
-							size="header"
-							title="关闭"
-							tooltipProps={{ hotkey: "esc" }}
-						/>
+						{!focused && (
+							<ActionIcon
+								icon={XIcon}
+								render={backLink}
+								size="header"
+								title="关闭"
+								tooltipProps={{ hotkey: "esc" }}
+							/>
+						)}
 					</>
 				}
 				title={
-					<NavHeaderTitle as="h2">
-						<PersonTitle person={person} />
-					</NavHeaderTitle>
+					<>
+						{focused && (
+							<ActionIcon
+								aria-label="返回名单"
+								icon={ChevronLeftIcon}
+								render={backLink}
+								size="header"
+								title="返回名单"
+								tooltipProps={{ hotkey: "esc" }}
+							/>
+						)}
+						<NavHeaderTitle as="h2">
+							<PersonTitle person={person} />
+						</NavHeaderTitle>
+					</>
 				}
 			>
 				<PersonDetail

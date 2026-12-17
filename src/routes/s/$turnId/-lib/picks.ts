@@ -10,7 +10,7 @@ import { type ClaimLine, claimLines } from "./claim-lines";
 
 export type Pick = { personId: string; name: string; rank: number };
 
-/** 选人只为加入清单或交给整理助手，两样都用不了时不给选择框。 */
+/** 选人只为加入清单或交给AI 助手，两样都用不了时不给选择框。 */
 export function usePicking() {
 	const { abilities, copilot } = useViewerPermissions();
 	const collect = abilities["list:write"];

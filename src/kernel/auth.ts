@@ -150,7 +150,7 @@ export const tokenRequest = z.object({
 export type TokenRequest = z.infer<typeof tokenRequest>;
 
 /**
- * 外部令牌能力上限：管理页、整理助手与令牌管理一律不授予，只读令牌另去掉清单写入与协作。
+ * 外部令牌能力上限：管理页、AI 助手与令牌管理一律不授予，只读令牌另去掉清单写入与协作。
  * 只读令牌保留 pool:operate 仅为查看「我的跟进」队列，写入统一由 Actor.canWrite 把关。
  */
 const TOKEN_CEILING: Record<TokenScope, readonly Ability[]> = {

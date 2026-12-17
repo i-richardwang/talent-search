@@ -15,7 +15,7 @@ import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { duration } from "#/kernel/format";
 import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
-import { IconCell } from "./icon-cell";
+import { IconCell } from "../../../-components/icon-cell";
 
 export function ConditionList({
 	conditions,

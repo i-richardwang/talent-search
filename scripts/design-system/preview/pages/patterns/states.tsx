@@ -21,6 +21,7 @@ import { toast } from "#/components/ui/toast";
 import { PageNotFound, TurnNotFound } from "#/routes/-components/dead-end";
 import { COMMIT_FAILED } from "#/routes/-lib/commit";
 import { SKELETON_DELAY } from "#/routes/-lib/delayed";
+import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
 import {
 	IncompleteNotice,
 	NotCompleted,
@@ -32,7 +33,6 @@ import {
 	NoResults,
 	ResultHeader,
 } from "#/routes/s/$turnId/-components/result-state";
-import { ELAPSED_SHOW_AFTER_MS } from "#/routes/s/$turnId/-lib/elapsed";
 import { type ListWait, listWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
 import { Control, Controls } from "../../kit/controls";

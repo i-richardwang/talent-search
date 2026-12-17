@@ -1,6 +1,6 @@
 import type { EndpointFault } from "#/platform/ai/endpoint";
 
-/** 一次 AI 搜索没有完成的原因；搜索页与整理助手按同一份说法告诉用户。 */
+/** 一次 AI 搜索没有完成的原因；搜索页与AI 助手按同一份说法告诉用户。 */
 export type AttemptFault =
 	| "unconfigured"
 	| EndpointFault

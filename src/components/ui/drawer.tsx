@@ -135,6 +135,8 @@ function DrawerClose() {
 }
 
 interface DrawerProps {
+	container?: HTMLElement | null;
+	embedded?: boolean;
 	afterClose?: () => void;
 	children: ReactNode;
 	extra?: ReactNode;
@@ -147,6 +149,8 @@ interface DrawerProps {
 export function Drawer({
 	open,
 	width = "var(--container-detail)",
+	container,
+	embedded,
 	title,
 	extra,
 	afterClose,
@@ -155,25 +159,41 @@ export function Drawer({
 }: DrawerProps) {
 	return (
 		<DrawerRoot
+			modal={!container}
 			onExitComplete={afterClose}
-			onOpenChange={(nextOpen) => {
+			onOpenChange={(nextOpen, details) => {
+				if (container && details.reason === "outside-press") return;
 				if (open && !nextOpen) onClose();
 			}}
 			open={open}
 		>
-			<DrawerPortal>
-				<DrawerBackdrop />
-				<DrawerPopup width={width}>
-					<div className="ui-drawer-header">
-						<DrawerTitle>{title}</DrawerTitle>
-						<div className="ui-drawer-extra">
-							{extra}
-							<DrawerClose />
-						</div>
-					</div>
-					<div className="ui-drawer-content">
-						<div className="ui-drawer-body-content">{children}</div>
-					</div>
+			<DrawerPortal container={container}>
+				{!container && <DrawerBackdrop />}
+				<DrawerPopup
+					contained={Boolean(container)}
+					width={container ? `min(${width}, 100%)` : width}
+				>
+					{embedded ? (
+						<>
+							<span className="sr-only">
+								<DrawerTitle>{title}</DrawerTitle>
+							</span>
+							<div className="min-h-0 flex-1 overflow-auto">{children}</div>
+						</>
+					) : (
+						<>
+							<div className="ui-drawer-header">
+								<DrawerTitle>{title}</DrawerTitle>
+								<div className="ui-drawer-extra">
+									{extra}
+									<DrawerClose />
+								</div>
+							</div>
+							<div className="ui-drawer-content">
+								<div className="ui-drawer-body-content">{children}</div>
+							</div>
+						</>
+					)}
 				</DrawerPopup>
 			</DrawerPortal>
 		</DrawerRoot>

@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { NavHeaderTitle } from "#/components/ui/app-layout";
 import { DraggablePanel } from "#/components/ui/draggable-panel";
 import { ScrollArea } from "#/components/ui/scroll-area";
@@ -12,41 +12,27 @@ export const PANEL_WIDTH = {
 
 const LIST_KEEP = 420;
 
-/** 监听名单与右栏所在父容器宽度（经由 WorkspaceLayout 外层槽位向上两级），动态限制右栏最大宽度。 */
-function useRoomyMax(bounds: { min: number; max: number }) {
-	const ref = useRef<HTMLDivElement>(null);
-	const [row, setRow] = useState<number | null>(null);
-	useLayoutEffect(() => {
-		const line = ref.current?.parentElement?.parentElement;
-		if (!line) return;
-		const observer = new ResizeObserver(([entry]) => {
-			if (entry) setRow(entry.contentRect.width);
-		});
-		observer.observe(line);
-		return () => observer.disconnect();
-	}, []);
-	const max =
-		row === null
-			? bounds.max
-			: Math.max(bounds.min, Math.min(bounds.max, row - LIST_KEEP));
-	return { max, ref };
-}
-
 export function SidePanel({
 	detail,
+	workspaceWidth,
 	conversation,
 }: {
 	detail: ReactNode;
+	workspaceWidth?: number | null;
 	conversation: ReactNode;
 }) {
 	const open = detail != null;
 	const view = open ? "detail" : "thread";
-	const { max, ref } = useRoomyMax(PANEL_WIDTH[view]);
+	const { min, max: limit } = PANEL_WIDTH[view];
+	const max =
+		workspaceWidth == null
+			? limit
+			: Math.max(min, Math.min(limit, workspaceWidth - LIST_KEEP));
 	const bounds = { ...PANEL_WIDTH[view], max };
 	const [width, setWidth] = useStoredWidth(`panel-width:${view}`, bounds);
 
 	return (
-		<div className="h-full" ref={ref}>
+		<div className="h-full">
 			<DraggablePanel
 				aria-label={open ? "人员详情" : "对话"}
 				className="h-full bg-container"

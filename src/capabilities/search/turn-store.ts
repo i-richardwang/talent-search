@@ -421,6 +421,8 @@ export async function loadAttempt(
 }
 
 export type RecentSearch = {
+	rootTurnId?: string;
+	createdAt?: string;
 	turnId: string;
 	spec: SearchSpec | null;
 	status: "working" | "failed" | null;
@@ -477,7 +479,7 @@ export async function listRecent(
 			const result = await store.execute<
 				RecentSearch & { cursorAt: string }
 			>(sql`
-				select ${searchTurn.id} as "turnId",
+				select ${searchTurn.id} as "turnId", ${searchTurn.rootTurnId} as "rootTurnId",
 					coalesce(${searchTurn.spec}, parent.spec) as spec, root.raw_text as title,
 					case when ${searchTurn.attempt} is null or ${searchTurn.attemptDone} then null
 						when ${currentFault} is not null then 'failed' else 'working' end as status,
@@ -495,7 +497,10 @@ export async function listRecent(
 			const last = rows.at(-1);
 			return {
 				total: found.rows[0]?.n ?? 0,
-				rows: rows.map(({ cursorAt: _, ...row }) => row),
+				rows: rows.map(({ cursorAt, ...row }) => ({
+					...row,
+					createdAt: cursorAt,
+				})),
 				next:
 					result.rows.length > limit && last
 						? JSON.stringify([last.cursorAt, last.turnId])

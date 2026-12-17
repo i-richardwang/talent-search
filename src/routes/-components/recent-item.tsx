@@ -2,9 +2,11 @@ import { Link, useMatch, useNavigate, useParams } from "@tanstack/react-router";
 import {
 	EllipsisIcon,
 	LinkIcon,
+	SparklesIcon,
 	TrashIcon,
 	TriangleAlertIcon,
 } from "lucide-react";
+import { type ComponentProps, use } from "react";
 import type { RecentSearch } from "#/capabilities/search/turn-store";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
@@ -23,10 +25,16 @@ import { Icon } from "#/components/ui/icon";
 import { confirmModal } from "#/components/ui/modal";
 import { NavItem } from "#/components/ui/nav-item";
 import { toast } from "#/components/ui/toast";
+import { useViewerPermissions } from "#/components/viewer-permissions";
+import { useWorkspaceContext } from "#/components/workspace-context";
+import type { CopilotSessionSummary } from "#/kernel/workspace-ops";
 import { deleteRecent } from "#/surfaces/rpc/search-functions";
+import { deleteCopilotSession } from "#/surfaces/rpc/workspace-functions";
+import type { HistoryItem } from "../-lib/recent";
 import { recentLabel } from "../-lib/recent";
 import { useRecents } from "../-lib/recents";
 import { SEARCH_MODE_ICON } from "./mode-select";
+import { InDrawer } from "./nav-control";
 
 export const recentIcon = (record: Pick<RecentSearch, "status" | "title">) =>
 	record.status === "failed"
@@ -70,7 +78,32 @@ async function copyLink(turnId: string) {
 	}
 }
 
-export function RecentItem({ record }: { record: RecentSearch }) {
+export function HistoryLink({
+	session,
+	...props
+}: ComponentProps<"button"> & { session: CopilotSessionSummary }) {
+	const workspace = useWorkspaceContext();
+	const closeDrawer = use(InDrawer);
+	const navigate = useNavigate();
+	return (
+		<button
+			{...props}
+			type="button"
+			onClick={() => {
+				closeDrawer?.();
+				workspace?.openSession(session.id);
+				if (session.latestTurnId)
+					void navigate({
+						to: "/s/$turnId",
+						params: { turnId: session.latestTurnId },
+						search: {},
+					});
+			}}
+		/>
+	);
+}
+
+export function RecentItem({ record }: { record: HistoryItem }) {
 	// 列表记录以链尾 turnId 标识，与当前搜索链末尾比较以高亮正在查看的链
 	const latest = useMatch({
 		from: "/s/$turnId",
@@ -78,20 +111,45 @@ export function RecentItem({ record }: { record: RecentSearch }) {
 		shouldThrow: false,
 	});
 	const remove = useRemoveRecent();
-	const label = recentLabel(record);
+	const workspace = useWorkspaceContext();
+	const { reload } = useRecents();
+	const session = "id" in record ? record : null;
+	const turnId = "id" in record ? record.latestTurnId : record.turnId;
+	const label = "id" in record ? record.title || "新对话" : recentLabel(record);
+	const removeSession = (item: CopilotSessionSummary) =>
+		confirmModal({
+			title: "删除对话",
+			content: `删除「${label}」后无法恢复，关联的搜索记录会保留。`,
+			okText: "删除",
+			onOk: async () => {
+				try {
+					await deleteCopilotSession({ data: { sessionId: item.id } });
+					if (workspace?.activeSessionId === item.id)
+						workspace.selectSession(null);
+					workspace?.invalidateSessions();
+					await reload();
+				} catch {
+					toast.error("没能删除对话，请稍后再试");
+				}
+			},
+		});
 	const items: DropdownItem[] = [
-		{
-			icon: LinkIcon,
-			key: "copy",
-			label: "复制链接",
-			onClick: () => void copyLink(record.turnId),
-		},
+		...(turnId
+			? [
+					{
+						icon: LinkIcon,
+						key: "copy",
+						label: "复制链接",
+						onClick: () => void copyLink(turnId),
+					},
+				]
+			: []),
 		{
 			danger: true,
 			icon: TrashIcon,
 			key: "delete",
 			label: "删除",
-			onClick: () => remove(record),
+			onClick: () => ("id" in record ? removeSession(record) : remove(record)),
 		},
 	];
 	return (
@@ -115,11 +173,21 @@ export function RecentItem({ record }: { record: RecentSearch }) {
 						</DropdownMenuPortal>
 					</DropdownMenuRoot>
 				}
-				active={record.turnId === latest}
-				icon={recentIcon(record)}
+				active={
+					session
+						? workspace?.activeSessionId === session.id
+						: turnId === latest
+				}
+				icon={"id" in record ? SparklesIcon : recentIcon(record)}
 				iconSize="small"
-				loading={record.status === "working"}
-				render={<Link params={{ turnId: record.turnId }} to="/s/$turnId" />}
+				loading={"id" in record ? record.running : record.status === "working"}
+				render={
+					"id" in record ? (
+						<HistoryLink session={record} />
+					) : (
+						<Link params={{ turnId: record.turnId }} to="/s/$turnId" />
+					)
+				}
 			>
 				{label}
 			</NavItem>
@@ -128,6 +196,7 @@ export function RecentItem({ record }: { record: RecentSearch }) {
 }
 
 export function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
+	const { copilot } = useViewerPermissions();
 	return (
 		<div className="flex items-center justify-center gap-2 py-2">
 			<Icon
@@ -135,7 +204,9 @@ export function LoadFailed({ onRetry }: { onRetry: () => unknown }) {
 				icon={TriangleAlertIcon}
 				size="small"
 			/>
-			<span className="text-fg-secondary text-sm">没能加载最近搜索</span>
+			<span className="text-fg-secondary text-sm">
+				{copilot ? "没能加载最近记录" : "没能加载最近搜索"}
+			</span>
 			<Button onClick={onRetry} size="small" type="text">
 				重试
 			</Button>

@@ -1,30 +1,16 @@
 import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
-import { createContext, use, useEffect, useSyncExternalStore } from "react";
+import { createContext, use, useEffect } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
-import { AppNavDrawerClose } from "#/components/ui/app-layout";
+import { AppNavDrawerClose, DOCKED_NAV } from "#/components/ui/app-layout";
 import type { NavPrefs } from "../-lib/nav-prefs";
 
 const TOGGLE_NAV_KEYS = "mod+[";
 
-/** 对应 Tailwind lg 断点：宽屏常驻导航，窄屏收入抽屉。 */
-const DOCKED_NAV = "(width >= 64rem)";
-
-const subscribeDocked = (onChange: () => void) => {
-	const list = matchMedia(DOCKED_NAV);
-	list.addEventListener("change", onChange);
-	return () => list.removeEventListener("change", onChange);
-};
-
-export function useNavDocked() {
-	return useSyncExternalStore(
-		subscribeDocked,
-		() => matchMedia(DOCKED_NAV).matches,
-		() => false,
-	);
-}
-
 interface NavControl {
 	openDrawer: () => void;
+	openCommand: () => void;
+	docked: boolean;
+	canDockAssistant: boolean;
 	expanded: boolean;
 	toggle: () => void;
 	prefs: NavPrefs;

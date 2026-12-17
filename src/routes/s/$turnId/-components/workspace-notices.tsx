@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import type { AttemptFault } from "#/capabilities/search/attempt-fault";
 import type { Incomplete } from "#/capabilities/search/empty";
 import type { Keywords } from "#/capabilities/search/keywords";
@@ -28,6 +28,7 @@ type ConditionsRow =
 	  };
 
 export function WorkspaceNotices({
+	assistant,
 	earlier,
 	latestId,
 	turnId,
@@ -39,6 +40,7 @@ export function WorkspaceNotices({
 	view,
 	onViewChange,
 }: {
+	assistant?: ReactNode;
 	earlier: boolean;
 	latestId: string;
 	turnId: string;
@@ -62,6 +64,7 @@ export function WorkspaceNotices({
 	return (
 		<>
 			{earlier && <Earlier latestId={latestId} />}
+			{assistant}
 			{notCompleted ? (
 				<NotCompleted {...notCompleted} />
 			) : (

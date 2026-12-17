@@ -13,6 +13,8 @@ import {
 	AppLayout,
 	AppNav,
 	AppNavDrawer,
+	useElementWidth,
+	useNavDocked,
 } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
 import { matchesHotkey } from "#/components/ui/hotkey";
@@ -21,25 +23,31 @@ import {
 	useWorkspaceContext,
 	WorkspaceContextProvider,
 } from "#/components/workspace-context";
-import { type NavPrefs, writeNavPrefs } from "../-lib/nav-prefs";
+import {
+	assistantBudget,
+	type NavPrefs,
+	writeNavPrefs,
+} from "../-lib/nav-prefs";
+import { useSessionIndex } from "../-lib/session-index";
 import { useOpenedOnce } from "../-lib/use-opened-once";
 import { AllRecentsDrawer } from "./all-recents";
 import { GlobalCommandMenu } from "./global-command";
 import { NavContent } from "./nav-content";
-import {
-	InDrawer,
-	NavControlContext,
-	useNavDocked,
-	useNavHotkey,
-} from "./nav-control";
+import { InDrawer, NavControlContext, useNavHotkey } from "./nav-control";
 
-const LazyCopilotDrawer = lazy(() =>
-	import("./copilot-drawer").then((m) => ({ default: m.CopilotDrawer })),
+const LazyAssistant = lazy(() =>
+	import("./global-right-panel").then((m) => ({ default: m.GlobalRightPanel })),
 );
 
-function CopilotSlot() {
+function CopilotSlot({
+	width,
+	...budget
+}: { width: number } & ReturnType<typeof assistantBudget>) {
 	const workspace = useWorkspaceContext();
-	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen));
+	const watching = workspace?.sessions.some(
+		(s) => s.id === workspace.activeSessionId && s.running,
+	);
+	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen || watching));
 
 	const onToggleShortcut = useEffectEvent((event: KeyboardEvent) => {
 		if (!workspace || !matchesHotkey(event, "mod+j")) return;
@@ -53,8 +61,17 @@ function CopilotSlot() {
 
 	if (!loaded) return null;
 	return (
-		<Suspense fallback={null}>
-			<LazyCopilotDrawer />
+		<Suspense
+			fallback={
+				workspace?.copilotOpen && budget.canDockAssistant ? (
+					<div
+						className="hidden shrink-0 border-s border-border-secondary lg:block"
+						style={{ width: Math.min(width, budget.assistantMaxWidth) }}
+					/>
+				) : null
+			}
+		>
+			<LazyAssistant {...budget} />
 		</Suspense>
 	);
 }
@@ -74,7 +91,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 	}
 
 	const { nav } = useLoaderData({ from: "__root__" });
-	const { copilot } = useViewerPermissions();
+	const { copilot, viewerId } = useViewerPermissions();
+	const index = useSessionIndex(copilot ? viewerId : null);
 	const [prefs, setPrefsState] = useState(nav);
 	const setPrefs = useCallback(
 		(patch: Partial<NavPrefs>) =>
@@ -82,10 +100,25 @@ export function AppShell({ children }: { children: ReactNode }) {
 		[],
 	);
 	useEffect(() => writeNavPrefs(prefs), [prefs]);
-	const toggle = useCallback(
-		() => setPrefs({ collapsed: !prefs.collapsed }),
-		[prefs.collapsed, setPrefs],
-	);
+	const shell = useElementWidth();
+	const shellWidth = shell.width ?? Number.POSITIVE_INFINITY;
+	const budget = assistantBudget(shellWidth, docked, prefs);
+	const canFitBoth = assistantBudget(shellWidth, docked, {
+		...prefs,
+		collapsed: false,
+	}).canDockAssistant;
+	const canFitSolo = assistantBudget(shellWidth, docked, {
+		...prefs,
+		collapsed: true,
+	}).canDockAssistant;
+	const toggle = useCallback(() => {
+		const nextCollapsed = !prefs.collapsed;
+		if (!nextCollapsed && prefs.assistantOpen && docked && !canFitBoth) {
+			setPrefs({ collapsed: false, assistantOpen: false });
+			return;
+		}
+		setPrefs({ collapsed: nextCollapsed });
+	}, [prefs.collapsed, prefs.assistantOpen, docked, canFitBoth, setPrefs]);
 	const closeDrawer = () => setOpen(false);
 	const openAllRecents = () => {
 		setOpen(false);
@@ -93,20 +126,59 @@ export function AppShell({ children }: { children: ReactNode }) {
 	};
 
 	useNavHotkey(toggle);
+	useEffect(() => {
+		if (
+			docked &&
+			prefs.assistantOpen &&
+			!prefs.collapsed &&
+			!budget.canDockAssistant &&
+			canFitSolo
+		)
+			setPrefs({ collapsed: true });
+	}, [
+		docked,
+		prefs.assistantOpen,
+		prefs.collapsed,
+		budget.canDockAssistant,
+		canFitSolo,
+		setPrefs,
+	]);
+	const setAssistantOpen = useCallback(
+		(next: boolean) => {
+			if (next) {
+				setOpen(false);
+				setAllRecents(false);
+			}
+			if (next && docked && !prefs.collapsed && !canFitBoth && canFitSolo) {
+				setPrefs({ assistantOpen: true, collapsed: true });
+				return;
+			}
+			setPrefs({ assistantOpen: next });
+		},
+		[docked, prefs.collapsed, canFitBoth, canFitSolo, setPrefs],
+	);
 
 	return (
-		<WorkspaceContextProvider>
+		<WorkspaceContextProvider
+			key={viewerId}
+			index={index}
+			open={copilot && prefs.assistantOpen}
+			onOpenChange={setAssistantOpen}
+		>
 			<NavControlContext
 				value={{
+					canDockAssistant: budget.canDockAssistant,
+					docked,
 					expanded: !prefs.collapsed,
 					openAllRecents,
 					openDrawer: () => setOpen(true),
+					openCommand: () => setCommandOpen(true),
 					prefs,
 					setPrefs,
 					toggle,
 				}}
 			>
-				<AppLayout navCollapsed={prefs.collapsed}>
+				<AppLayout ref={shell.ref} navCollapsed={prefs.collapsed}>
 					<div className="fixed top-2 left-2 z-escape not-focus-within:sr-only">
 						<Button render={<a href="#main" />} size="small">
 							跳到正文
@@ -126,7 +198,15 @@ export function AppShell({ children }: { children: ReactNode }) {
 							open={allRecents}
 						/>
 					</AppNav>
-					<AppContent>{children}</AppContent>
+					<AppContent
+						right={
+							copilot ? (
+								<CopilotSlot width={prefs.assistantWidth} {...budget} />
+							) : undefined
+						}
+					>
+						{children}
+					</AppContent>
 				</AppLayout>
 				<AppNavDrawer label="导航" onClose={closeDrawer} open={open}>
 					<nav aria-label="导航" className="flex h-full flex-col">
@@ -136,7 +216,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 					</nav>
 				</AppNavDrawer>
 				<GlobalCommandMenu onOpenChange={setCommandOpen} open={commandOpen} />
-				{copilot && <CopilotSlot />}
 			</NavControlContext>
 		</WorkspaceContextProvider>
 	);

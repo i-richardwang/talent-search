@@ -183,7 +183,7 @@ describe("部署装配解析", () => {
 		);
 	});
 
-	test("整理助手至少要有清单或外部人才库之一", () => {
+	test("AI 助手至少要有清单或外部人才库之一", () => {
 		assert.deepEqual(MODULE_MANIFEST.copilot.requiresAny, ["sourcing", "pool"]);
 		for (const env of [
 			{ TALENT_MODULES: "copilot" },
@@ -191,7 +191,7 @@ describe("部署装配解析", () => {
 			{ TALENT_EDITION: "search", TALENT_MODULES: "+copilot" },
 			{ TALENT_EDITION: "workbench", TALENT_MODULES: "-sourcing,-pool" },
 		])
-			rejects(env, /站内整理助手（copilot）至少需要启用.*或去掉 copilot/);
+			rejects(env, /站内 AI 助手（copilot）至少需要启用.*或去掉 copilot/);
 		for (const modules of ["pool,copilot", "sourcing,copilot"])
 			assert.ok(resolve({ TALENT_MODULES: modules }).modules.copilot);
 	});
@@ -530,7 +530,7 @@ describe("运行态装配", () => {
 			["形态", "寻访工作台（workbench）"],
 			[
 				"已启用",
-				"寻访协作（sourcing）、外部人才库与跟进（pool）、站内整理助手（copilot）、个人工作台 MCP（mcp）",
+				"寻访协作（sourcing）、外部人才库与跟进（pool）、站内 AI 助手（copilot）、个人工作台 MCP（mcp）",
 			],
 			["未启用", "无"],
 		]);
@@ -548,7 +548,7 @@ describe("运行态装配", () => {
 				["已启用", "个人工作台 MCP（mcp）"],
 				[
 					"未启用",
-					"寻访协作（sourcing）、外部人才库与跟进（pool）、站内整理助手（copilot）",
+					"寻访协作（sourcing）、外部人才库与跟进（pool）、站内 AI 助手（copilot）",
 				],
 			],
 		);
@@ -628,8 +628,8 @@ describe("运行态装配", () => {
 		);
 		assert.doesNotMatch(
 			shell,
-			/^import .*from "\.\/copilot-drawer"/m,
-			"AppShell 须懒加载 CopilotDrawer，避免关闭助手时打入首屏包",
+			/^import .*from "\.\/global-right-panel"/m,
+			"AppShell 须懒加载 GlobalRightPanel，避免关闭助手时打入首屏包",
 		);
 		const menu = readFileSync(
 			join(root, "src/routes/-components/account-menu.tsx"),

@@ -16,7 +16,7 @@ type ModuleSpec = {
 export const MODULE_MANIFEST: Record<ModuleId, ModuleSpec> = {
 	sourcing: { label: "寻访协作", requiresAny: [] },
 	pool: { label: "外部人才库与跟进", requiresAny: [] },
-	copilot: { label: "站内整理助手", requiresAny: ["sourcing", "pool"] },
+	copilot: { label: "站内 AI 助手", requiresAny: ["sourcing", "pool"] },
 	mcp: { label: "个人工作台 MCP", requiresAny: [] },
 };
 

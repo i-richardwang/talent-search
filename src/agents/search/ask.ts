@@ -55,6 +55,11 @@ export function askSearch(withheld: readonly string[] = []) {
 				{ kind: "sentence", text: query },
 				fromTurnId,
 			);
+			artifact?.("search", {
+				turnId,
+				title: query.slice(0, SEARCH_TITLE_MAX),
+				status: "running",
+			} satisfies CopilotSearch);
 			if (attempt)
 				await processTurn(turnId, attempt, {
 					signal,
@@ -71,6 +76,7 @@ export function askSearch(withheld: readonly string[] = []) {
 			);
 			artifact?.("search", {
 				turnId: out.turnId,
+				status: out.status === "failed" ? "failed" : "ready",
 				title: out.title.slice(0, SEARCH_TITLE_MAX),
 			} satisfies CopilotSearch);
 			return out;

@@ -6,7 +6,8 @@ import {
 	useNavigate,
 	useParams,
 } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { queryOfSpec } from "#/capabilities/search/compile";
 import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
 import { emptyFacets, type SearchOutcome } from "#/capabilities/search/result";
@@ -17,6 +18,7 @@ import { useViewerPermissions } from "#/components/viewer-permissions";
 import {
 	usePublishSelection,
 	usePublishWorkspaceContext,
+	useWorkspaceContext,
 } from "#/components/workspace-context";
 import type { Condition } from "#/kernel/search/condition";
 import type { QueryCondition } from "#/kernel/search/query";
@@ -31,13 +33,13 @@ import { KeyHelp } from "./-components/key-help";
 import { QueryHeader } from "./-components/query-header";
 import { ResultList } from "./-components/result-list";
 import { SidePanel } from "./-components/side-panel";
-import { answerAt, Thread } from "./-components/thread";
+import { answerAt, Note, Process, Thread } from "./-components/thread";
 import { WorkspaceLayout } from "./-components/workspace-layout";
 import { WorkspaceNotices } from "./-components/workspace-notices";
 import { useAttempt } from "./-lib/attempt";
 import { useCloseDetail, useEditQuery } from "./-lib/edit-query";
 import { useKeyboardFlow } from "./-lib/keyboard-flow";
-import { useIsWide } from "./-lib/media";
+import { useWorkspaceSize } from "./-lib/media";
 import { listWait, useNavPhase } from "./-lib/nav-phase";
 import { usePicking, usePicks } from "./-lib/picks";
 import {
@@ -109,19 +111,39 @@ function Workbench() {
 	const completable = !pending && !earlier;
 
 	const { mode } = turn;
-	const editable = mode === "keyword" || understanding;
-	const wide = useIsWide();
+	const { abilities, copilot } = useViewerPermissions();
+	const workspace = useWorkspaceContext();
+	const editable = copilot || mode === "keyword" || understanding;
+	const size = useWorkspaceSize();
+	const { wide } = size;
 	const open = Boolean(personId);
+	// 仅移动挂载点，跨越并排布局断点时保留档案的页签、草稿和页面上下文。
+	const [host, setHost] = useState<HTMLDivElement | null>(null);
+	const place = useCallback(
+		(slot: HTMLDivElement | null) => {
+			if (!slot) return;
+			const target = host ?? document.createElement("div");
+			slot.append(target);
+			if (!host) setHost(target);
+		},
+		[host],
+	);
+	const detail = open ? <div ref={place} /> : null;
 	const closeDetail = useCloseDetail(turnId, view);
 	const {
 		composer,
-		editQuery,
+		editQuery: editSearch,
 		example,
 		keywordBar,
 		setThreadOpen,
 		threadOpen,
 	} = useEditQuery({ closeDetail, mode, open, turnId, wide });
 
+	const editQuery =
+		copilot && workspace
+			? (example?: string) =>
+					workspace.requestCopilot({ kind: "focus", text: example })
+			: editSearch;
 	const spec = settledSpec ?? EMPTY_SPEC;
 	const outcome = result ?? NO_OUTCOME;
 	const { results, total } = outcome;
@@ -162,16 +184,21 @@ function Workbench() {
 	const reviseKeywords = (conditions: Condition[]) =>
 		reviseSpec({ conditions });
 
+	const followUp = (text: string, from: string) =>
+		copilot && workspace
+			? workspace.requestCopilot({ kind: "ask", text, fresh: false })
+			: commit({ kind: "sentence", text }, { from });
 	const say =
-		mode === "conversation" && understanding
-			? (text: string) => commit({ kind: "sentence", text }, { from: turnId })
+		mode === "conversation" && (copilot || understanding)
+			? (text: string) => followUp(text, turnId)
 			: undefined;
 
 	// 回答始终挂载到链尾轮次（AI 提问所在轮），与当前浏览轮次无关
-	const answer = (text: string) =>
-		commit({ kind: "sentence", text }, { from: latest.id });
+	const answer = (text: string) => followUp(text, latest.id);
 	const choices =
-		latest.spec && (wide || threadOpen) ? latest.notes?.choices : null;
+		latest.spec && (copilot || wide || threadOpen)
+			? latest.notes?.choices
+			: null;
 	const choose =
 		choices &&
 		((n: number) => {
@@ -179,7 +206,6 @@ function Workbench() {
 			if (picked) answer(picked);
 		});
 
-	const { abilities } = useViewerPermissions();
 	const picking = usePicking();
 	const picks = usePicks(turnId, outcome);
 	const title =
@@ -194,7 +220,7 @@ function Workbench() {
 	const canMore = canLoadMore(view, total);
 
 	const conversation =
-		mode === "conversation" ? (
+		!copilot && mode === "conversation" ? (
 			<Thread
 				autoFocus={threadOpen}
 				composer={composer}
@@ -230,7 +256,9 @@ function Workbench() {
 
 	return (
 		<>
+			{open && host && createPortal(<Outlet />, host)}
 			<WorkspaceLayout
+				size={size}
 				header={
 					<QueryHeader
 						onHelp={() => setHelp(true)}
@@ -262,7 +290,9 @@ function Workbench() {
 						mode={mode}
 						onChange={updateView}
 						onContinue={continueSearch}
-						onEditQuery={editable ? editQuery : undefined}
+						onEditQuery={
+							mode === "keyword" ? editSearch : editable ? editQuery : undefined
+						}
 						onMore={() => updateView(morePage(view))}
 						onReviseQuery={reviseTo}
 						onSay={say}
@@ -275,6 +305,26 @@ function Workbench() {
 				}
 				notices={
 					<WorkspaceNotices
+						assistant={
+							copilot &&
+							mode === "conversation" && (
+								<>
+									{working &&
+										(progress?.trace.length ? (
+											<Process
+												steps={progress.trace}
+												since={progress.startedAt}
+												live
+											/>
+										) : (
+											<span role="status">正在搜索…</span>
+										))}
+									{latest.notes && (latest.notes.says || choices) && (
+										<Note notes={latest.notes} next={null} onAnswer={answer} />
+									)}
+								</>
+							)
+						}
 						conditions={
 							mode === "conversation"
 								? {
@@ -305,14 +355,17 @@ function Workbench() {
 					/>
 				}
 				panel={
-					<SidePanel
-						conversation={conversation}
-						detail={open ? <Outlet /> : null}
-					/>
+					(open || conversation) && (
+						<SidePanel
+							conversation={conversation}
+							workspaceWidth={size.width}
+							detail={detail}
+						/>
+					)
 				}
 				detailModal={
 					<DetailModal onClose={() => void closeDetail()} open={open}>
-						<Outlet />
+						{detail}
 					</DetailModal>
 				}
 			/>

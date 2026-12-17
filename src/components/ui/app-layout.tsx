@@ -4,7 +4,11 @@ import {
 	createContext,
 	type ReactNode,
 	use,
+	useLayoutEffect,
+	useMemo,
+	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { cn } from "#/kernel/utils";
 import { ActionIcon } from "./action-icon";
@@ -18,7 +22,50 @@ import {
 } from "./drawer";
 import { Icon } from "./icon";
 
+/** 对应 Tailwind lg 断点：宽屏常驻导航，窄屏收入抽屉。 */
+export const DOCKED_NAV = "(width >= 64rem)";
+
+const subscribeDocked = (onChange: () => void) => {
+	const list = matchMedia(DOCKED_NAV);
+	list.addEventListener("change", onChange);
+	return () => list.removeEventListener("change", onChange);
+};
+
+export function useNavDocked() {
+	return useSyncExternalStore(
+		subscribeDocked,
+		() => matchMedia(DOCKED_NAV).matches,
+		() => false,
+	);
+}
+
+export function useElementWidth() {
+	const ref = useRef<HTMLDivElement>(null);
+	const [width, setWidth] = useState<number | null>(null);
+	useLayoutEffect(() => {
+		const element = ref.current;
+		if (!element) return;
+		if (element.clientWidth) setWidth(element.clientWidth);
+		const observer = new ResizeObserver(([entry]) => {
+			if (entry) setWidth(entry.contentRect.width);
+		});
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, []);
+	return { ref, width };
+}
+export interface ContentDetailSlot {
+	container: HTMLDivElement | null;
+	/** 工作区足够宽时与列表平铺分栏；偏窄时切为聚焦详情页（列表保持挂载，返回不丢滚动）。 */
+	split: boolean;
+	setActive: (active: boolean) => void;
+}
+export const ContentDetailContext = createContext<ContentDetailSlot | null>(
+	null,
+);
 const NavDrawerAnchor = createContext<HTMLElement | null>(null);
+
+const DETAIL_SPLIT_MIN = 900;
 
 /** 导航栏宽度（px），默认值与 --container-nav 保持一致。 */
 export const NAV_WIDTH = { default: 280, max: 400, min: 240 } as const;
@@ -80,16 +127,19 @@ export function AppNav({
 export function AppNavHeader({
 	children,
 	toggle,
+	actions,
 }: {
 	children?: ReactNode;
 	toggle?: ReactNode;
+	actions?: ReactNode;
 }) {
 	return (
 		<div className="ui-app-nav-header">
 			{children}
-			{toggle && (
+			{(toggle || actions) && (
 				<div className="ui-app-nav-header-actions">
-					<div className="ui-app-nav-toggle">{toggle}</div>
+					{toggle && <div className="ui-app-nav-toggle">{toggle}</div>}
+					{actions}
 				</div>
 			)}
 		</div>
@@ -192,27 +242,56 @@ export function AppNavDrawerClose({ onClose }: { onClose: () => void }) {
 	);
 }
 
-export function AppContent({ children }: { children: ReactNode }) {
+export function AppContent({
+	children,
+	right,
+}: {
+	children: ReactNode;
+	right?: ReactNode;
+}) {
+	const workspace = useElementWidth();
+	const [detailSlot, setDetailSlot] = useState<HTMLDivElement | null>(null);
+	const [detailActive, setDetailActive] = useState(false);
+	const split = workspace.width === null || workspace.width >= DETAIL_SPLIT_MIN;
+	const focus = detailActive && !split;
+	const slot = useMemo<ContentDetailSlot>(
+		() => ({ container: detailSlot, split, setActive: setDetailActive }),
+		[detailSlot, split],
+	);
 	return (
 		<div className="ui-app-content">
-			<div className="ui-app-content-card">{children}</div>
+			<div className="ui-app-content-card">
+				<div
+					className="ui-app-workspace"
+					data-detail-focus={focus || undefined}
+					ref={workspace.ref}
+				>
+					<div className="ui-app-workspace-main">
+						<ContentDetailContext value={slot}>{children}</ContentDetailContext>
+					</div>
+					<div className="ui-app-workspace-detail" ref={setDetailSlot} />
+				</div>
+				{right}
+			</div>
 		</div>
 	);
 }
 
 export function AppHome({
+	dashboard = false,
 	header,
 	title,
 	input,
 	children,
 }: {
+	dashboard?: boolean;
 	header: ReactNode;
 	title: ReactNode;
 	input: ReactNode;
 	children?: ReactNode;
 }) {
 	return (
-		<div className="ui-app-home">
+		<div className="ui-app-home" data-dashboard={dashboard || undefined}>
 			<div className="ui-app-home-header">{header}</div>
 			<main className="ui-app-home-scroll" id="main" tabIndex={-1}>
 				<div className="ui-app-home-column">

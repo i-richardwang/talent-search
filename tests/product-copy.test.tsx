@@ -135,6 +135,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 					/>
 				</StaticRecents>
 			));
+			assert.match(html, /data-dashboard="true"/);
 			assert.doesNotMatch(html, /限定范围/);
 			assert.match(visibleText(html), /还有 2 份简历待确认/);
 			assert.match(html, /href="[^"]*\/candidates\?[^"]*tab=imports/);

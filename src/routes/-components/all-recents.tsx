@@ -1,6 +1,7 @@
 import { AppNavDrawer } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
-import { useRecents } from "../-lib/recents";
+import { historyKey } from "../-lib/recent";
+import { useHistory } from "../-lib/recents";
 import { LoadFailed, RecentItem } from "./recent-item";
 
 export function AllRecentsDrawer({
@@ -12,14 +13,14 @@ export function AllRecentsDrawer({
 	onClose: () => void;
 	anchored: boolean;
 }) {
-	const { page, moreFailed, reload, more } = useRecents();
+	const { page, copilot, moreFailed, reload, more } = useHistory();
 
 	return (
 		<AppNavDrawer
 			anchored={anchored}
 			onClose={onClose}
 			open={open}
-			title="全部搜索记录"
+			title={copilot ? "全部记录" : "全部搜索记录"}
 		>
 			<div className="flex flex-col gap-px px-1 py-px">
 				{page === null ? (
@@ -27,7 +28,7 @@ export function AllRecentsDrawer({
 				) : (
 					<>
 						{page.rows.map((record) => (
-							<RecentItem key={record.turnId} record={record} />
+							<RecentItem key={historyKey(record)} record={record} />
 						))}
 						{moreFailed ? (
 							<LoadFailed onRetry={more} />

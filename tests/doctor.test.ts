@@ -105,13 +105,13 @@ test("纯净寻才只查搜索要用的，外部人才库的配置明确写着�
 	);
 	assert.match(
 		report,
-		/站内整理助手（copilot）：未启用，已配置的 COPILOT_MODEL 不会生效/,
+		/站内 AI 助手（copilot）：未启用，已配置的 COPILOT_MODEL 不会生效/,
 	);
 	assert.doesNotMatch(report, /简历解析|原件目录|访问令牌|联系纪要/);
 	assert.match(report, /结论：全部通过$/);
 });
 
-test("内部寻访与纯净寻才都不提醒外部人才库、整理助手与令牌的配置", async () => {
+test("内部寻访与纯净寻才都不提醒外部人才库、AI 助手与令牌的配置", async () => {
 	for (const edition of ["search", "sourcing"]) {
 		const { sections, report } = await doctor({
 			...BASE,
@@ -123,7 +123,7 @@ test("内部寻访与纯净寻才都不提醒外部人才库、整理助手与�
 	}
 });
 
-test("完整工作台逐项核对简历解析、原件目录、整理助手与令牌档位", async () => {
+test("完整工作台逐项核对简历解析、原件目录、AI 助手与令牌档位", async () => {
 	const full = await doctor({
 		...BASE,
 		...ENDPOINTS,
@@ -141,7 +141,7 @@ test("完整工作台逐项核对简历解析、原件目录、整理助手与�
 			["ok", "简历解析"],
 			["ok", "联系纪要整理"],
 			["ok", "原件目录"],
-			["ok", "站内整理助手（copilot）"],
+			["ok", "站内 AI 助手（copilot）"],
 			["info", "个人工作台 MCP（mcp）"],
 		],
 	);
@@ -156,11 +156,11 @@ test("完整工作台逐项核对简历解析、原件目录、整理助手与�
 		"AI 搜索",
 		"经历解析",
 		"简历解析",
-		"站内整理助手（copilot）",
+		"站内 AI 助手（copilot）",
 	]);
 	assert.match(
 		bare.report,
-		/站内整理助手（copilot）：已启用但没有可用的模型端点，页面不显示整理助手入口/,
+		/站内 AI 助手（copilot）：已启用但没有可用的模型端点，页面不显示AI 助手入口/,
 	);
 	assert.match(bare.report, /上传的 PDF 简历要手工录入核对/);
 });
@@ -181,7 +181,7 @@ test("纯净寻才加个人工作台 MCP 时，令牌只能签仅查看", async 
 	);
 });
 
-test("外部人才库关闭而整理助手开着时，TOUCH_* 仍是整理助手的回退端点", async () => {
+test("外部人才库关闭而AI 助手开着时，TOUCH_* 仍是AI 助手的回退端点", async () => {
 	const { report } = await doctor({
 		...BASE,
 		TALENT_MODULES: "-pool",
@@ -189,7 +189,7 @@ test("外部人才库关闭而整理助手开着时，TOUCH_* 仍是整理助手
 		TOUCH_MODEL: "synthetic-touch",
 	});
 	assert.match(report, /无需配置 RESUME_\*、TALENT_FILES_DIR\n/);
-	assert.match(report, /站内整理助手（copilot）：已配置，模型 synthetic-touch/);
+	assert.match(report, /站内 AI 助手（copilot）：已配置，模型 synthetic-touch/);
 });
 
 test("装配非法、缺密钥与令牌冲突都算错误，以非零码退出", async () => {

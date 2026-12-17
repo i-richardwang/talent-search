@@ -13,7 +13,7 @@ import { SidePanel } from "#/routes/s/$turnId/-components/side-panel";
 import { Thread } from "#/routes/s/$turnId/-components/thread";
 import { WorkspaceLayout } from "#/routes/s/$turnId/-components/workspace-layout";
 import { WorkspaceNotices } from "#/routes/s/$turnId/-components/workspace-notices";
-import { useIsWide } from "#/routes/s/$turnId/-lib/media";
+import { useWorkspaceSize } from "#/routes/s/$turnId/-lib/media";
 import { listWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
 import { type View, validateView } from "#/routes/s/$turnId/-lib/view-params";
@@ -41,7 +41,8 @@ const STILL = { growing: false, refreshing: false, replacing: false };
 function Workspace({ scene }: { scene: ListScene }) {
 	const navigate = useNavigate();
 	const personId = useOpenPersonId();
-	const wide = useIsWide();
+	const size = useWorkspaceSize();
+	const { wide } = size;
 	const lists = useSampleLists();
 	const composer = useRef<QueryBarHandle>(null);
 	const [threadOpen, setThreadOpen] = useState(false);
@@ -95,6 +96,7 @@ function Workspace({ scene }: { scene: ListScene }) {
 	return (
 		<>
 			<WorkspaceLayout
+				size={size}
 				header={
 					<QueryHeader
 						onHelp={() => setHelp(true)}
@@ -164,7 +166,13 @@ function Workspace({ scene }: { scene: ListScene }) {
 						turnId={LATEST_TURN_ID}
 					/>
 				}
-				panel={<SidePanel conversation={conversation} detail={detail} />}
+				panel={
+					<SidePanel
+						workspaceWidth={size.width}
+						conversation={conversation}
+						detail={detail}
+					/>
+				}
 				detailModal={
 					<DetailModal onClose={close} open={Boolean(personId)}>
 						{detail}

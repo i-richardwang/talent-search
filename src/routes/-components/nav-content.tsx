@@ -5,14 +5,15 @@ import {
 	CalendarClockIcon,
 	EllipsisIcon,
 	ListIcon,
+	SearchIcon,
 	ShieldCheckIcon,
-	SparklesIcon,
 	SquarePenIcon,
 	TableIcon,
 	TagsIcon,
 	UserCogIcon,
 } from "lucide-react";
 import { use } from "react";
+import { ActionIcon } from "#/components/ui/action-icon";
 import { AppNavHeader } from "#/components/ui/app-layout";
 import { Divider } from "#/components/ui/divider";
 import {
@@ -22,11 +23,10 @@ import {
 	NavSection,
 } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
-import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { candidateSearch } from "../-lib/candidate-search";
-import { NAV_RECENT_COUNT } from "../-lib/recent";
-import { useRecents } from "../-lib/recents";
+import { historyKey, NAV_RECENT_COUNT } from "../-lib/recent";
+import { useHistory } from "../-lib/recents";
 import { AccountMenu } from "./account-menu";
 import { InDrawer, ToggleNavButton, useNavControl } from "./nav-control";
 import { LoadFailed, RecentItem } from "./recent-item";
@@ -35,12 +35,13 @@ const GROUPS = ["recent"] as const;
 
 export function NavContent() {
 	const { user } = useLoaderData({ from: "__root__" });
-	const { copilot } = useViewerPermissions();
-	const { page: recent } = useRecents();
+
+	const workspace = useWorkspaceContext();
+	const { page: recent, copilot } = useHistory();
 	const control = useNavControl();
 	const closeDrawer = use(InDrawer);
 	const matchRoute = useMatchRoute();
-	const workspace = useWorkspaceContext();
+
 	const on = (
 		to:
 			| "/"
@@ -56,12 +57,38 @@ export function NavContent() {
 	const folded = control?.prefs.folded ?? [];
 	return (
 		<>
-			<AppNavHeader toggle={<ToggleNavButton />}>
+			<AppNavHeader
+				actions={
+					<ActionIcon
+						icon={SearchIcon}
+						title="快捷跳转与搜索"
+						tooltipProps={{ hotkey: "mod+k", placement: "bottom" }}
+						size="header"
+						onClick={() => {
+							closeDrawer?.();
+							control?.openCommand();
+						}}
+					/>
+				}
+				toggle={<ToggleNavButton />}
+			>
 				{user && <AccountMenu user={user} />}
 			</AppNavHeader>
 			<div className="mt-px flex flex-col gap-0.5 px-1">
-				<NavItem active={on("/")} icon={SquarePenIcon} render={<Link to="/" />}>
-					新搜索
+				<NavItem
+					active={on("/") && !(copilot && workspace?.activeSessionId)}
+					icon={SquarePenIcon}
+					render={
+						<Link
+							to="/"
+							onClick={() => {
+								if (copilot) workspace?.openSession(null);
+								closeDrawer?.();
+							}}
+						/>
+					}
+				>
+					{copilot ? "新对话" : "新搜索"}
 				</NavItem>
 				{user?.abilities["pool:operate"] && (
 					<NavItem
@@ -88,18 +115,6 @@ export function NavContent() {
 						render={<Link search={candidateSearch({})} to="/candidates" />}
 					>
 						外部人才库
-					</NavItem>
-				)}
-				{copilot && workspace && (
-					<NavItem
-						icon={SparklesIcon}
-						onClick={() => {
-							closeDrawer?.();
-							workspace.setCopilotOpen(true);
-						}}
-						render={<button type="button" />}
-					>
-						整理助手
 					</NavItem>
 				)}
 			</div>
@@ -195,18 +210,18 @@ export function NavContent() {
 
 function RecentGroup() {
 	const control = useNavControl();
-	const { page: recent, reload } = useRecents();
+	const { page: recent, reload, copilot } = useHistory();
 
 	return (
-		<NavGroup title="最近搜索" value="recent">
+		<NavGroup title={copilot ? "最近记录" : "最近搜索"} value="recent">
 			{recent === null ? (
 				<LoadFailed onRetry={reload} />
 			) : (
 				<>
 					{recent.rows.slice(0, NAV_RECENT_COUNT).map((record) => (
-						<RecentItem key={record.turnId} record={record} />
+						<RecentItem key={historyKey(record)} record={record} />
 					))}
-					{recent.total > NAV_RECENT_COUNT && (
+					{(recent.total > NAV_RECENT_COUNT || recent.next !== null) && (
 						<NavItem
 							icon={EllipsisIcon}
 							onClick={control?.openAllRecents}

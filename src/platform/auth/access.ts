@@ -87,7 +87,7 @@ const DENIED_REASON: Record<Ability, string> = {
 	"list:read": "需要寻访清单查看权限",
 	"list:write": "需要寻访清单编辑权限",
 	"list:collaborate": "只读账号无法修改共享清单成员",
-	"copilot:use": "需要整理助手使用权限",
+	"copilot:use": "需要AI 助手使用权限",
 	"token:manage": "需要访问令牌管理权限",
 	"term:review": ADMIN_REQUIRED,
 	"task:manage": ADMIN_REQUIRED,

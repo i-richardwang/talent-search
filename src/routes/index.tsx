@@ -1,4 +1,6 @@
 import { createFileRoute, useLoaderData } from "@tanstack/react-router";
+import { useViewerPermissions } from "#/components/viewer-permissions";
+import { useWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/kernel/format";
 import { loadHomeLists } from "#/surfaces/rpc/list-functions";
 import { loadCandidateTodos } from "#/surfaces/rpc/talent-functions";
@@ -25,6 +27,8 @@ export const Route = createFileRoute("/")({
 
 function Home() {
 	// 路由层承接提交回调，保持 HomeScreen 不依赖 router，以便 tests/product-copy.test.tsx 直接渲染。
+	const { copilot } = useViewerPermissions();
+	const workspace = useWorkspaceContext();
 	const { commit, error } = useCommit();
 	const { understanding } = useLoaderData({ from: "__root__" });
 	const { mode } = Route.useSearch();
@@ -36,7 +40,17 @@ function Home() {
 			todos={data?.todos}
 			asked={mode}
 			error={error}
-			onQuery={(input) => commit(input)}
+			onQuery={(input) => {
+				if (copilot && workspace && input.kind === "sentence") {
+					workspace.requestCopilot({
+						kind: "ask",
+						fresh: true,
+						text: input.text,
+					});
+					return true;
+				}
+				return commit(input);
+			}}
 			understanding={understanding}
 		/>
 	);

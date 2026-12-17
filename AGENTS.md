@@ -27,7 +27,7 @@
 
 - **认证与账号**：Better Auth 仅负责认证与会话，屏蔽插件管理端点；账号写事务与审计保留在 `src/capabilities/admin/accounts.ts`，账号只停用不删除。
 - **三层能力格**：有效能力 = 部署上限 ∩ 账号能力 ∩ 通道档位（`src/kernel/auth.ts` 的 `ABILITY_OWNER`、`abilitiesOf`、`tokenAbilitiesOf`），管理员亦不越过部署上限；新增能力须在 `ABILITY_OWNER` 声明归属模块。所有 RPC 经 `src/surfaces/rpc/auth-functions.ts` 中间件校验，当前账号只取 `context.viewer`。
-- **行级隔离（RLS）与模块门控**：人员读取必须经 `withReadSnapshot` / `withCorpusSnapshot` 显式声明 `Scope` 并切至 `talent_reader`（SQL 谓词统一定义在 `src/platform/db/access.ts`）；`all` 范围仅限 CLI、验收、后台任务与全局管理页。`pool` / `sourcing` 的新增表、视图与 RLS 策略必须带 `moduleEnabledSql(...)`，对应写服务与无 RLS 读接口须先 `assertModuleEnabled(...)`。管理员不扩大检索范围；共享清单不授额外人员权限；`search_turn` 严格归发起人私有。`withAuditSnapshot`（`talent.modules = '*'`）全库仅限 `snapshot.ts` 与 `audit.ts` 两处。
+- **行级隔离（RLS）与模块门控**：人员读取必须经 `withReadSnapshot` / `withCorpusSnapshot` 显式声明 `Scope` 并切至 `talent_reader`（SQL 谓词统一定义在 `src/platform/db/access.ts`）；`all` 范围仅限 CLI、验收、后台任务与全局管理页。`pool` / `sourcing` / `copilot` 的新增表、视图与 RLS 策略必须带 `moduleEnabledSql(...)`，对应写服务与无 RLS 读接口须先 `assertModuleEnabled(...)`。管理员不扩大检索范围；共享清单不授额外人员权限；`search_turn` 与 `copilot_session` / `copilot_message` 严格归发起人私有。`withAuditSnapshot`（`talent.modules = '*'`）全库仅限 `snapshot.ts` 与 `audit.ts` 两处。
 - **外部资料可见范围**：外部资料、待确认导入与面试记录各自携带 `visibility` / `org_path`（HRIS 两者皆空）；身份与教育行随同范围可见资料暴露，面试记录还须本人档案可见；同范围以最新版生效，删补后按剩余最新版重算；写入「仅指定组织可见」须校验该组织在操作者数据范围内。
 - **模型 SQL 沙箱**：模型编写的 `where` 仅能访问 `catalog` 视图，须经 `src/platform/db/sandbox.ts`（`libpg-query` AST 白名单）校验并在 `talent_query` 下执行；检索执行路径禁止调用模型。
 - **审计只追加与显式声明**：`audit_event` 只追加不修改；详情查看、原件访问与外部解析取数须先写审计再返回（审计失败则请求失败），详情链接关闭预取。Capability Kernel 中每项查询须声明 `audit`、每项命令须声明 `audit`（`batch` / `transactional` / `none`），删除与管理类命令类型上锁死 `channels: ["ui"]` 且禁止 `batch`。

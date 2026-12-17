@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Text } from "#/components/ui/text";
 import {
+	COMMAND_LABEL,
 	type CommitReceipt,
 	type CommitResult,
-	type CopilotProposal,
+	type CopilotStoredProposal,
 	type OperationPreviewItem,
 	resolveAmbiguous,
 	type WorkspaceOp,
@@ -44,7 +45,7 @@ export function CopilotProposalCard({
 	actions,
 	onCommitted,
 }: {
-	proposal: CopilotProposal;
+	proposal: CopilotStoredProposal;
 	actions: ProposalActions;
 	onCommitted?: (operations: WorkspaceOp[], result: CommitResult) => void;
 }) {
@@ -147,6 +148,26 @@ export function CopilotProposalCard({
 		}
 	}
 
+	if (proposal.committed || proposal.committedOps) {
+		const result = proposal.committed;
+		return (
+			<section
+				aria-label="操作结果"
+				className="flex flex-col gap-2 rounded-lg border border-border-secondary p-3"
+			>
+				<Text weight="medium">
+					{result
+						? `已执行 ${result.applied} 项 · 跳过 ${result.skipped} 项 · 失败 ${result.failed} 项`
+						: "操作已提交，请稍后查看结果"}
+				</Text>
+				{proposal.receipts?.map((receipt) => (
+					<Text key={receipt.index} size="sm" type="secondary">
+						{COMMAND_LABEL[receipt.kind]} · {receipt.message}
+					</Text>
+				))}
+			</section>
+		);
+	}
 	return (
 		<section
 			aria-label="待确认的操作"

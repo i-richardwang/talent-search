@@ -1,7 +1,7 @@
 /* 用 && 提升特异性以覆盖按钮变体类的字色与背景。 */
 
 :root {
-	--action-icon-size-small: 24px;
+	--action-icon-size-small: 28px;
 	--action-icon-size-middle: 36px;
 }
 

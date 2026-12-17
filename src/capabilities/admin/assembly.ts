@@ -40,13 +40,13 @@ const BORROWED: Record<string, string> = {
 	LLM: "AI 搜索",
 };
 
-/** 整理助手未单独配置端点时借用低档端点：能用，但生产环境应指向独立的合规端点。 */
+/** AI 助手未单独配置端点时借用低档端点：能用，但生产环境应指向独立的合规端点。 */
 function copilotCapability(): AssemblyCapability {
 	if (!profileConfigured("copilot"))
-		return opened("整理助手", false, "未开通，页面上不显示入口");
+		return opened("AI 助手", false, "未开通，页面上不显示入口");
 	const borrowed = borrowedTier("copilot");
 	return {
-		label: "整理助手",
+		label: "AI 助手",
 		status: borrowed
 			? `已开通，借用${BORROWED[borrowed] ?? borrowed}的模型端点`
 			: "已开通",

@@ -371,7 +371,7 @@ describe("写回源文件", () => {
 		assert.equal(
 			written["src/components/ui/input.css"],
 			original.replace(
-				"--input-height-small: 24px;",
+				"--input-height-small: 28px;",
 				"--input-height-small: 26px;",
 			),
 		);
@@ -394,7 +394,7 @@ describe("写回源文件", () => {
 		const draft: Draft = {
 			dark: {},
 			light: { "--color-primary": "#112233" },
-			shared: { "--button-gap": "8px" },
+			shared: { "--button-gap": "12px" },
 		};
 		const after = readSource(
 			Object.values({ ...sources, ...applyDraft(draft, sources) }),
