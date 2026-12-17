@@ -56,21 +56,19 @@ export function NavContent() {
 	return (
 		<>
 			<AppNavHeader
-				toggle={
-					<>
-						<ToggleNavButton />
-						<ActionIcon
-							icon={SearchIcon}
-							title="快捷跳转与搜索"
-							tooltipProps={{ hotkey: "mod+k", placement: "bottom" }}
-							size="header"
-							onClick={() => {
-								closeDrawer?.();
-								control?.openCommand();
-							}}
-						/>
-					</>
+				actions={
+					<ActionIcon
+						icon={SearchIcon}
+						title="快捷跳转与搜索"
+						tooltipProps={{ hotkey: "mod+k", placement: "bottom" }}
+						size="header"
+						onClick={() => {
+							closeDrawer?.();
+							control?.openCommand();
+						}}
+					/>
 				}
+				toggle={<ToggleNavButton />}
 			>
 				{user && <AccountMenu user={user} />}
 			</AppNavHeader>

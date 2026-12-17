@@ -80,14 +80,21 @@ export function AppNav({
 export function AppNavHeader({
 	children,
 	toggle,
+	actions,
 }: {
 	children?: ReactNode;
 	toggle?: ReactNode;
+	actions?: ReactNode;
 }) {
 	return (
 		<div className="ui-app-nav-header">
 			{children}
-			{toggle && <div className="ui-app-nav-header-actions">{toggle}</div>}
+			{(toggle || actions) && (
+				<div className="ui-app-nav-header-actions">
+					{toggle && <div className="ui-app-nav-toggle">{toggle}</div>}
+					{actions}
+				</div>
+			)}
 		</div>
 	);
 }

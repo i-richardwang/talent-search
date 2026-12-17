@@ -775,6 +775,21 @@ test("助手开关与对话分离，详情路由暂时让出右栏", async () =>
 	assert.match(shell("/s/t1"), /aria-pressed="true"/);
 	assert.match(shell("/s/t1/p/p1"), /aria-pressed="false"/);
 	assert.match(shell("/candidates/p1"), /aria-pressed="false"/);
+	const drawerHost = await mount(
+		WORKBENCH,
+		<AppShell>
+			<PageHeader title="外部人才库" />
+		</AppShell>,
+		undefined,
+		"/candidates/p1",
+	);
+	const drawerToggle = drawerHost.querySelector<HTMLButtonElement>(
+		'button[aria-label="AI 助手"]',
+	);
+	assert.ok(drawerToggle);
+	assert.equal(drawerToggle.getAttribute("aria-pressed"), "false");
+	await act(async () => drawerToggle.click());
+	assert.equal(drawerToggle.getAttribute("aria-pressed"), "true");
 });
 
 test("桌面助手与画布并排，补充需求可直接填写，切换选人不会清空输入", async () => {

@@ -1,8 +1,7 @@
 import {
 	useLoaderData,
 	useLocation,
-	useMatchRoute,
-	useNavigate,
+	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
 import {
@@ -42,6 +41,17 @@ import {
 const LazyAssistant = lazy(() =>
 	import("./global-right-panel").then((m) => ({ default: m.GlobalRightPanel })),
 );
+
+const OVERLAY_ROUTES = new Set<string>([
+	"/s/$turnId/p/$personId",
+	"/terms/$word",
+	"/audit/$eventId",
+	"/tasks/$runId",
+	"/data/$personId",
+	"/candidates/$personId",
+	"/lists/$listId/$personId",
+	"/follow-ups/$personId",
+]);
 
 function CopilotSlot({ width }: { width: number }) {
 	const workspace = useWorkspaceContext();
@@ -108,47 +118,33 @@ export function AppShell({ children }: { children: ReactNode }) {
 	};
 
 	useNavHotkey(toggle);
-	const match = useMatchRoute();
-	const detail = match({ to: "/s/$turnId/p/$personId" });
-	const turnId = detail ? detail.turnId : undefined;
-	const drawer = useRouterState({
+	const overlayParent = useRouterState({
 		select: (state) => {
-			const id = state.matches.at(-1)?.routeId;
-			return (
-				id === "/terms/$word" ||
-				id === "/audit/$eventId" ||
-				id === "/tasks/$runId" ||
-				id === "/data/$personId" ||
-				id === "/candidates/$personId" ||
-				id === "/lists/$listId/$personId" ||
-				id === "/follow-ups/$personId"
-			);
+			const top = state.matches.at(-1);
+			if (!top || !OVERLAY_ROUTES.has(top.routeId)) return null;
+			const parent = state.matches.at(-2)?.pathname ?? "/";
+			return `${parent}${state.location.searchStr}`;
 		},
 	});
 
-	const navigate = useNavigate();
+	const router = useRouter();
 	const setAssistantOpen = useCallback(
 		(next: boolean) => {
-			if (next && turnId)
-				void navigate({
-					to: "/s/$turnId",
-					params: { turnId },
-					search: true,
-					replace: true,
-				});
+			if (next && overlayParent)
+				void router.navigate({ href: overlayParent, replace: true });
 			if (next) {
 				setOpen(false);
 				setAllRecents(false);
 			}
 			setPrefs({ assistantOpen: next });
 		},
-		[turnId, navigate, setPrefs],
+		[overlayParent, router, setPrefs],
 	);
 
 	return (
 		<WorkspaceContextProvider
 			key={viewerId}
-			open={copilot && prefs.assistantOpen && !detail && !drawer}
+			open={copilot && prefs.assistantOpen && !overlayParent}
 			onOpenChange={setAssistantOpen}
 		>
 			<NavControlContext

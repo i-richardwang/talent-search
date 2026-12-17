@@ -146,6 +146,28 @@
 	gap: 2px;
 }
 
+.ui-app-nav-toggle {
+	display: flex;
+	justify-content: center;
+	width: 0;
+	overflow: hidden;
+	opacity: 0;
+	transition:
+		opacity,
+		width 0.2s var(--ease-out);
+
+	& > * {
+		flex: none;
+	}
+
+	.ui-app-nav-drawer &,
+	.ui-app-nav:hover &,
+	&:focus-within {
+		width: 32px;
+		opacity: 1;
+	}
+}
+
 .ui-app-nav-identity {
 	user-select: none;
 	display: flex;

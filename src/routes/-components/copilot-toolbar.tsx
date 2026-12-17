@@ -89,7 +89,7 @@ export function CopilotToolbar({
 									items.map((item) => (
 										<div
 											key={item.id}
-											className="group flex items-center rounded-md px-1 hover:bg-fill-tertiary"
+											className="group/reveal flex items-center rounded-md px-1 hover:bg-fill-tertiary"
 										>
 											<button
 												type="button"
@@ -129,6 +129,7 @@ export function CopilotToolbar({
 												</button>
 											) : (
 												<ActionIcon
+													className="reveal"
 													title="删除对话"
 													size="small"
 													icon={Trash2Icon}

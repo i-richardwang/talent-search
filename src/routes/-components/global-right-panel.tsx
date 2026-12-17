@@ -150,7 +150,7 @@ function Reply({
 						{search.title || "搜索结果"}
 					</BlockLink>
 					<Text size="sm" type="secondary">
-						查看结果
+						{turnId === search.turnId ? "当前查看" : "查看结果"}
 					</Text>
 				</Block>
 			))}
@@ -173,12 +173,14 @@ export function GlobalRightPanel() {
 
 	const open = Boolean(workspace?.copilotOpen);
 	const context = workspace?.context ?? { page: "other" };
-	function showSearch(turnId: string) {
+	function showSearch(turnId: string, closeOnMobile = false) {
 		void reload();
 		void navigate({ to: "/s/$turnId", params: { turnId }, search: {} });
-		if (!desktop) workspace?.setCopilotOpen(false);
+		if (closeOnMobile && !desktop) workspace?.setCopilotOpen(false);
 	}
-	const session = useCopilotSession(viewerId ?? "", context, showSearch);
+	const session = useCopilotSession(viewerId ?? "", context, (id) =>
+		showSearch(id, false),
+	);
 	const { chat, pending, busy, loading, error } = session;
 	const request = workspace?.request;
 	const consume = useEffectEvent(() => {
@@ -276,7 +278,7 @@ export function GlobalRightPanel() {
 									since={Date.parse(
 										chat.messages[i - 1]?.createdAt ?? message.createdAt,
 									)}
-									onShow={showSearch}
+									onShow={(id) => showSearch(id, true)}
 								/>
 								{message.proposal && (
 									<CopilotProposalCard
@@ -298,7 +300,11 @@ export function GlobalRightPanel() {
 						);
 					})}
 					{pending && (
-						<Reply {...pending} since={pending.startedAt} onShow={showSearch} />
+						<Reply
+							{...pending}
+							since={pending.startedAt}
+							onShow={(id) => showSearch(id, true)}
+						/>
 					)}
 					{error && <Alert title={error} type="error" />}
 				</div>

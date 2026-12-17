@@ -47,10 +47,11 @@ export function useCopilotSession(
 	const [pending, setPending] = useState<LiveReply | null>(null);
 	const [revision, refresh] = useState(0);
 	const [error, setError] = useState("");
+	const [loadFailed, setLoadFailed] = useState(false);
 	const running = useRef<AbortController | null>(null);
 	const channel = useRef<BroadcastChannel | null>(null);
 	const busy = Boolean(pending);
-	const loading = !busy && active !== (chat.summary?.id ?? null);
+	const loading = !busy && !loadFailed && active !== (chat.summary?.id ?? null);
 	const invalidate = useCallback(() => refresh((n) => n + 1), []);
 	useEffect(() => {
 		if (typeof BroadcastChannel === "undefined") return;
@@ -68,10 +69,12 @@ export function useCopilotSession(
 	useEffect(() => {
 		if (busy) return;
 		if (!active) {
+			setLoadFailed(false);
 			setChat(empty);
 			return;
 		}
 		const request = new AbortController();
+		setLoadFailed(false);
 		const load = async () => {
 			try {
 				const detail = await loadCopilotSession({
@@ -79,10 +82,14 @@ export function useCopilotSession(
 					signal: request.signal,
 				});
 				if (request.signal.aborted || running.current) return;
+				setLoadFailed(false);
 				setChat(conversation(detail));
 				if (!detail) select(null);
 			} catch {
-				if (!request.signal.aborted) setError("没能加载对话，请重新选择");
+				if (!request.signal.aborted) {
+					setLoadFailed(true);
+					setError("没能加载对话，请重新选择");
+				}
 			}
 		};
 		void load();
@@ -91,6 +98,7 @@ export function useCopilotSession(
 
 	function switchTo(id: string | null) {
 		setError("");
+		setLoadFailed(false);
 		select(id);
 		if (!id) setChat(empty);
 		else invalidate();

@@ -47,7 +47,7 @@ function Nav() {
 	return (
 		<>
 			<AppNavHeader
-				toggle={
+				actions={
 					<ActionIcon
 						size="header"
 						title="快捷跳转与搜索"
