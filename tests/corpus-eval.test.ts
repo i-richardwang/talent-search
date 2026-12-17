@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { answerChat, setup } from "./fixture";
 
 after(await setup());
-test("两个验收命令使用正式 agent 和独立队列，调用方的待办保持完整", async () => {
+test("两个验收命令使用正式处理器和独立队列，调用方的待办保持完整", async () => {
 	const { pool } = await import("#/platform/db");
 	const { collect } = await import("#/capabilities/corpus/judgment");
 	const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
@@ -22,7 +22,7 @@ test("两个验收命令使用正式 agent 和独立队列，调用方的待办�
 			(t) => t.function.name,
 		);
 		for (const t of tools) toolsSeen.add(t);
-		return tools.includes("derive_submit")
+		return tools.includes("submit_derive")
 			? { items: [] }
 			: { kind: "自成一项", target: "", why: "合成判定" };
 	});
@@ -73,12 +73,7 @@ test("两个验收命令使用正式 agent 和独立队列，调用方的待办�
 				},
 			);
 		}
-		assert.deepEqual([...toolsSeen].sort(), [
-			"derive_list",
-			"derive_submit",
-			"review_list",
-			"review_submit",
-		]);
+		assert.deepEqual([...toolsSeen].sort(), ["submit_derive", "submit_review"]);
 		const { rows } = await pool.query("select word,judge from review_word");
 		assert.deepEqual(rows, [{ word: "调用方剩余的合成词", judge: null }]);
 	} finally {

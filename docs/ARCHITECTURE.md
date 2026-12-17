@@ -105,7 +105,7 @@ flowchart BT
 | `src/kernel/` | 模块清单与形态解析（`modules.ts`）、三层能力格（`auth.ts`）、信任区（`trust-zones.ts`）、筛选维度、日期、工作台操作结构、简历结构（`resume.ts`）与搜索契约（`search/`：条件、查询、搜索规格、理解说明与搜索过程）等前后端共用的纯代码；数据库 JSON 列的类型标注只从这里取 | 引用 `server-only`、数据库驱动、Node 内置模块或模型 SDK |
 | `src/platform/` | `db/`：唯一 Schema、RLS 快照、权限谓词、模型 SQL 沙箱、语料写者锁；`ai/`：模型端点、信任区路由与运行时；`auth/`、`audit/`、`jobs/queue.ts`（只有队列原语）、`storage/`、`http/`、`runtime/deployment.ts`（进程装配与 `assertModuleEnabled`） | 引用领域能力（连 `import type` 也不行）；`schema.ts` 不得引入 `server-only`（drizzle-kit 以 CJS 加载） |
 | `src/capabilities/` | `search/`、`corpus/`（含数据源契约、管线与进程内待办队列）、`ingestion/`（简历资料发布与身份比对，HRIS 同步与人才库共用）、`people/`、`sourcing/`、`pool/`、`admin/`；`registry.ts` / `catalog.ts` / `executor.ts` 声明并执行全部读写能力 | 发起生成式模型调用（需要时由智能体层以回调注入，如经历解析的 `CorpusSolver`、简历的 `ResumeParser`）；`corpus/` 与 `search/` 互相引用 |
-| `src/agents/` | `search/`（查询理解、判定、评分与搜索链执行，`blind` 区）、`corpus/`（经历解析，`blind` 区）、`ingestion/resume-parser.ts`（`offline-pii` 区）、`workspace/`（整理助手与联系纪要草稿，`workspace` 区） | 被能力层或平台层引用 |
+| `src/agents/` | `search/`（查询理解、判定、评分与搜索链执行，`blind` 区）、`corpus/`（经历解析与词表整理的内置处理器，`blind` 区：领一批题、单步结构化作答、交卷，按回执定向重答一次，不跑多步工具循环）、`ingestion/resume-parser.ts`（`offline-pii` 区）、`workspace/`（整理助手与联系纪要草稿，`workspace` 区） | 被能力层或平台层引用 |
 | `src/surfaces/` | `rpc/*-functions.ts`（`createServerFn`）、`mcp/`（工作台与语料 MCP 及其 HTTP 外壳）、`http/`（整理助手 SSE、外部解析与复核接口）、`jobs.ts`（把能力与智能体注册进后台队列） | 承载业务规则：入口只做鉴权、解析与投射 |
 
 其余约束：

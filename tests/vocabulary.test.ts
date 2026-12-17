@@ -226,7 +226,7 @@ function answerByWord(answers: Record<string, unknown>, asked: string[]) {
 			(request.tools as { function: { name: string } }[])
 				.map((t) => t.function.name)
 				.sort(),
-			["review_list", "review_submit"],
+			["submit_review"],
 		);
 		assert.equal(system, GUIDE);
 		asked.push(prompt);
@@ -327,6 +327,10 @@ describe("整轮整理", () => {
 			"要判的词：管理（5 人）",
 		]);
 		assert.match(said.join("\n"), /整理回答不符合领域规则，未保存/);
+		assert.match(
+			asked.filter((prompt) => prompt.includes("未被接受")).join("\n"),
+			/要判的词：Java（1 人）[\s\S]*判定不符合当前词和参考词的指南/,
+		);
 		assert.deepEqual(await openList(), ["Java", "管理"]);
 		assert.deepEqual(await unjudged(), ["Java", "管理"]);
 	});

@@ -218,7 +218,7 @@ test("外部服务提交结果后由解析任务写入，与内置模型生成�
 		restore();
 	}
 	assert.deepEqual(await facts(), external);
-	assert.deepEqual([...toolsSeen].sort(), ["derive_list", "derive_submit"]);
+	assert.deepEqual([...toolsSeen], ["submit_derive"]);
 	await pool.query(
 		"update experience set extract_version=null, align_version=null",
 	);

@@ -228,7 +228,7 @@ test("外部 agent 凭各自的凭据，通过 Streamable HTTP 领取并交回�
 	assert.equal((await fetch(reviewUrl, { headers: bearer })).status, 404);
 });
 
-test("内置 agent 按本批编号交卷，只回复文字不能完成任务，重试复用已接收的答案", async () => {
+test("内置处理器只收本批编号，不合格的项带着上次回答重答一次，只回文字不能完成任务，重跑复用已接收的答案", async () => {
 	process.env.DERIVE_MODE = "model";
 	const { pool } = await import("#/platform/db");
 	const { deriveProgress } = await import("#/capabilities/corpus/tasks");
@@ -239,56 +239,46 @@ test("内置 agent 按本批编号交卷，只回复文字不能完成任务，�
 		"update experience set extract_version = null, align_version = null",
 	);
 	let accepted: number | undefined;
-	const feedback: unknown[] = [];
-	const remove = answerCorpusStep((replies, kind) => {
+	const feedback: string[][] = [];
+	const retried: number[][] = [];
+	const remove = answerCorpusStep(({ kind, inputs, errors }) => {
 		if (kind !== "extract") return "另项中断";
-		if (!replies.length) return [["derive_list", { kind, limit: 2 }]];
-		const batch = replies[0] as { standard: string; inputs: { id: number }[] };
-		const first = batch.inputs[0]?.id;
-		if (replies.length === 2) feedback.push(replies[1]?.error);
-		if (replies.length >= 3) {
-			feedback.push(replies[2]?.results);
+		if (inputs.some((input) => "rejected" in input)) {
+			retried.push(inputs.map(({ id }) => id));
 			return "处理完毕";
 		}
-		if (replies.length === 2) accepted = first;
-		return [
-			[
-				"derive_submit",
-				{
-					kind,
-					standard: batch.standard,
-					results: [
-						{
-							id: replies.length === 1 ? 2147483647 : first,
-							result: { items: [] },
-						},
-					],
-				},
-			],
-		];
+		feedback.push(errors);
+		if (!errors.length) return [{ id: 2147483647, result: { items: [] } }];
+		accepted = inputs[0]?.id;
+		return inputs.map(({ id }) => ({
+			id,
+			result: id === accepted ? { items: [] } : { items: "invalid" },
+		}));
 	});
 	try {
 		assert.match(
 			(await runTask("derive", { trigger: "cli" }))?.failure ?? "",
-			/tool call|未完成本批工具调用/,
+			/没有按约定交回本批结果/,
 		);
 	} finally {
 		remove();
 	}
 	assert.ok(accepted);
-	assert.match(String(feedback[0]), /本批/);
-	assert.deepEqual(feedback[1], [{ id: accepted, status: "accepted" }]);
+	assert.match(String(feedback[1]), /编号 2147483647 不在本批/);
+	assert.equal(retried.length, 2);
+	assert.ok(retried[0]?.length && !retried[0].includes(accepted));
 	const saved = await pool.query(
-		"select id from derive_request where result is not null",
+		"select id from derive_request where result is not null or failed",
 	);
 	assert.deepEqual(saved.rows, [{ id: accepted }]);
-	const retried = new Set<number>();
+	const asked = new Set<number>();
 	const restore = answerChat((system, _prompt, request) => {
-		const messages = request.messages as { role: string; content: string }[];
-		const batch = JSON.parse(
-			messages.find((row) => row.role === "tool")?.content ?? "{}",
-		);
-		for (const row of batch.inputs) retried.add(row.id);
+		const prompt =
+			(request.messages as { role: string; content: string }[])
+				.filter((row) => row.role === "user")
+				.at(-1)?.content ?? "";
+		for (const row of JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)))
+			asked.add(row.id);
 		return system.includes("HR 整理") ? { items: [] } : { seq: "" };
 	});
 	try {
@@ -296,12 +286,12 @@ test("内置 agent 按本批编号交卷，只回复文字不能完成任务，�
 	} finally {
 		restore();
 	}
-	assert.ok(retried.size && !retried.has(accepted));
+	assert.ok(asked.size && !asked.has(accepted));
 	const state = await deriveProgress();
 	assert.equal(state.done, state.total);
 });
 
-test("内置 agent 等待模型时可同步，解析任务保持运行且同类任务不会重复启动", async () => {
+test("内置处理器等待模型时可同步，解析任务保持运行且同类任务不会重复启动", async () => {
 	const { pool } = await import("#/platform/db");
 	const { tasksState } = await import("#/capabilities/corpus/tasks");
 	process.env.DERIVE_MODE = "model";

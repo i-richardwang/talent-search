@@ -20,10 +20,17 @@ async function auditCount(action: string) {
 	return rows[0]?.n ?? 0;
 }
 
-test("内置处理器在进程内直接调用队列，不经 MCP 回环", async () => {
+test("内置处理器在进程内直接领题交卷、单步结构化作答，不经 MCP 回环也不跑多步智能体", async () => {
 	const source = await readFile("src/agents/corpus/solver.ts", "utf8");
-	assert.doesNotMatch(source, /@modelcontextprotocol/);
-	assert.match(source, /claimDeriveBatch|claimReviewBatch/);
+	assert.doesNotMatch(source, /@modelcontextprotocol|runAgent/);
+	for (const call of [
+		"claimDeriveBatch",
+		"claimReviewBatch",
+		"runStructured",
+		"submitDeriveBatch",
+		"submitReviewItem",
+	])
+		assert.match(source, new RegExp(`\\b${call}\\(`));
 });
 
 test("外部领取写读取审计，内置领取不写；两条路径领到同一批，只有内置交卷进回答缓存", async () => {

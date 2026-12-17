@@ -1,7 +1,6 @@
 import { createServer } from "node:http";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import type { Member, Question } from "#/capabilities/corpus/judgment";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { compileConditions } from "#/capabilities/search/compile";
 import { parseQuery } from "#/capabilities/search/query-syntax";
@@ -190,11 +189,6 @@ function baseIn(prompt: string): unknown[] {
 	return line ? (JSON.parse(line) as unknown[]) : [];
 }
 
-function promptOf(question: Question): string {
-	const line = (one: Member) => `${one.word}（${one.people} 人）`;
-	return `要判的词：${line(question)}\n参考词：\n${question.near.map(line).join("\n")}`;
-}
-
 export function askedWord(prompt: string): string {
 	return /^要判的词：(.+)（\d+ 人）$/m.exec(prompt)?.[1] ?? "";
 }
@@ -220,10 +214,21 @@ export function answerChat(
 	};
 }
 
-type CorpusStep = (
-	replies: Record<string, unknown>[],
-	kind: "extract" | "align" | "review",
-) => string | [string, unknown][] | undefined;
+type DeriveTurn = {
+	kind: "extract" | "align";
+	/** 本次要答的经历；定向重答时带着上次不合格的 rejected。 */
+	inputs: {
+		id: number;
+		title: string;
+		company: string;
+		description: string;
+		rejected?: unknown;
+	}[];
+	/** 自我修正时交还的拒收理由。 */
+	errors: string[];
+};
+/** 返回文字只回正文不交卷；返回数组作为 submit_derive 的 results；undefined 按 answerChat 逐条作答。 */
+type CorpusStep = (turn: DeriveTurn) => string | unknown[] | undefined;
 let corpusStep: CorpusStep | undefined;
 
 export function answerCorpusStep(step: CorpusStep) {
@@ -499,86 +504,63 @@ function startModelServer() {
 					else calls(step);
 					return;
 				}
-				const deriveAgent = request.tools?.some(
-					(t) => t.function.name === "derive_list",
-				);
-				const reviewAgent = request.tools?.some(
-					(t) => t.function.name === "review_list",
-				);
-				if (deriveAgent || reviewAgent) {
-					const kind = reviewAgent
-						? "review"
-						: users.at(-1)?.includes("align")
-							? "align"
-							: "extract";
-					const replies = messages
-						.filter((m) => m.role === "tool")
-						.map((m) => JSON.parse(m.content ?? "null"));
-					const step = corpusStep?.(replies, kind);
-					if (step !== undefined) {
-						if (typeof step === "string")
-							reply({ role: "assistant", content: step }, "stop");
-						else calls(step);
+				const submitTool =
+					request.tools?.length === 1
+						? request.tools[0]?.function.name
+						: undefined;
+				if (submitTool === "submit_derive" || submitTool === "submit_review") {
+					if (!chatAnswer && !corpusStep) {
+						res.writeHead(400).end("假处理员没有设置回答");
 						return;
 					}
-					if (!replies.length) {
+					const system =
+						messages.find((m) => m.role === "system")?.content ?? "";
+					const prompt = users.at(-1) ?? "";
+					if (submitTool === "submit_review") {
 						calls([
 							[
-								reviewAgent ? "review_list" : "derive_list",
-								reviewAgent ? {} : { kind },
+								"submit_review",
+								{ judgment: await chatAnswer?.(system, prompt, request) },
 							],
 						]);
 						return;
 					}
-					const batch = replies[0];
-					if (!chatAnswer) {
-						res.writeHead(400).end("假处理员没有设置回答");
+					const { SYSTEM, promptInput } = await import(
+						"#/capabilities/corpus/extract"
+					);
+					const inputs = JSON.parse(
+						prompt.slice(prompt.lastIndexOf("\n") + 1),
+					) as DeriveTurn["inputs"];
+					const step = corpusStep?.({
+						kind: system === SYSTEM ? "extract" : "align",
+						inputs,
+						errors: messages
+							.filter((m) => m.role === "tool")
+							.map((m) => JSON.parse(m.content ?? "null")?.error),
+					});
+					if (typeof step === "string") {
+						reply({ role: "assistant", content: step }, "stop");
 						return;
 					}
-					if (reviewAgent) {
-						const decisions: [string, unknown][] = [];
-						const retry = new Set(replies.slice(1).map((r) => r.retry));
-						for (const word of batch.words.filter(
-							(w: { id: number }) => replies.length === 1 || retry.has(w.id),
-						))
-							decisions.push([
-								"review_submit",
-								{
-									id: word.id,
-									guideIdentity: word.guideIdentity,
-									judge: "builtin",
-									judgment: await chatAnswer(
-										batch.guide.text,
-										promptOf(word),
-										request,
-									),
-								},
-							]);
-						calls(decisions);
-					} else {
-						const { promptInput } = await import(
-							"#/capabilities/corpus/extract"
-						);
-						const results = [];
-						if (replies.length > 1) {
-							for (const item of replies.at(-1).results)
-								if (item.status === "invalid")
-									results.push({ id: item.id, unable: true });
-						} else {
-							for (const input of batch.inputs)
-								results.push({
-									id: input.id,
-									result: await chatAnswer(
-										batch.instructions,
-										promptInput(input),
-										request,
-									),
-								});
-						}
-						calls([
-							["derive_submit", { kind, standard: batch.standard, results }],
-						]);
+					if (step) {
+						calls([["submit_derive", { results: step }]]);
+						return;
 					}
+					const results: unknown[] = [];
+					for (const input of inputs)
+						results.push(
+							"rejected" in input
+								? { id: input.id, unable: true }
+								: {
+										id: input.id,
+										result: await chatAnswer?.(
+											system,
+											promptInput(input),
+											request,
+										),
+									},
+						);
+					calls([["submit_derive", { results }]]);
 					return;
 				}
 				if (

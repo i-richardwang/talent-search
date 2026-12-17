@@ -292,11 +292,11 @@ test("抽取任务中断时，已完成的对齐仍可单独生效", async () =>
 		{ personId: "E1", name: "合成中断", segments: [segment("分析岗位说明")] },
 	]);
 	const restore = answerChat(() => ({ seq: "分析（技术）" }));
-	const stopExtract = answerCorpusStep((_replies, kind) =>
+	const stopExtract = answerCorpusStep(({ kind }) =>
 		kind === "extract" ? "中断" : undefined,
 	);
 	try {
-		await assert.rejects(runDerive(), /extract agent 未完成本批工具调用/);
+		await assert.rejects(runDerive(), /能力抽取没有按约定交回本批结果/);
 		assert.equal((await states())[0]?.extract_version, null);
 		assert.equal((await states())[0]?.seq_inferred_l2, "分析");
 	} finally {

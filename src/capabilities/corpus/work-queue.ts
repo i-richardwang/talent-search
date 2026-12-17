@@ -76,7 +76,7 @@ export const reviewSubmission = z.object({
 	judgment: PLACEMENT_SCHEMA,
 });
 
-/** 协议的工具名、说明与入参，外部 MCP 与内置处理器共用一份。 */
+/** 外部协议的工具名、说明与入参；内置处理器沿用其中的逐项结果格式。 */
 export const CORPUS_TOOLS = {
 	derive_list: {
 		description:
