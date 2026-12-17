@@ -840,7 +840,8 @@ test("桌面助手与画布并排，补充需求可直接填写，切换选人�
 		assert.ok(panel);
 		assert.equal(panel.getAttribute("data-placement"), "right");
 		assert.equal(document.querySelector('[role="dialog"]'), null);
-		assert.ok(panel.querySelector('[aria-label="历史对话"]'));
+		assert.equal(panel.querySelector('[aria-label="历史对话"]'), null);
+		assert.ok(panel.querySelector('[aria-label="新对话"]'));
 		await click("选人");
 		assert.match(panel.textContent ?? "", /已选 1 人/);
 		assert.equal(panel.querySelector("textarea")?.value, "带过团队");
@@ -894,5 +895,83 @@ test("搜索页仅在未开通助手时保留独立搜索对话", async () => {
 		assert.match(markup, /aria-label="搜索结果"/);
 		assert.equal(markup.includes('aria-label="对话"'), !modules.copilot);
 		assert.equal(markup.includes('aria-label="AI 助手"'), modules.copilot);
+	}
+});
+
+test("最近记录按时间合并对话和未关联的独立搜索", async () => {
+	const { mergeHistory, historyKey } = await import("#/routes/-lib/recent");
+	const session = {
+		id: "session",
+		title: "合成对话",
+		updatedAt: "2026-10-01T00:00:00Z",
+		createdAt: "2026-09-30T00:00:00Z",
+		searchRootId: "b",
+		searchRootIds: ["a", "b"],
+		latestTurnId: "b2",
+		running: true,
+	};
+	const search = {
+		title: null,
+		spec: null,
+		status: null,
+		ageSeconds: 0,
+		at: "2026-09-10",
+	};
+	const rows = mergeHistory(
+		[
+			{ ...search, turnId: "a2", rootTurnId: "a" },
+			{ ...search, turnId: "b2", rootTurnId: "b" },
+			{ ...search, turnId: "before" },
+			{ ...search, turnId: "after", at: "2026-10-02" },
+		],
+		[session],
+	);
+	assert.deepEqual(rows.map(historyKey), [
+		"after",
+		"session:session",
+		"before",
+	]);
+	const markup = html(
+		WORKBENCH,
+		<WorkspaceContextProvider
+			index={{
+				sessions: [session],
+				activeSessionId: null,
+				selectSession: () => {},
+				sessionsVersion: 0,
+				invalidateSessions: () => {},
+			}}
+		>
+			<NavContent />
+		</WorkspaceContextProvider>,
+	);
+	assert.match(markup, /新对话/);
+	assert.match(markup, /最近记录/);
+	assert.match(markup, /合成对话/);
+});
+
+test("助手画布保留没有选项的理解说明", async () => {
+	const { THREAD } = await import(
+		"../scripts/design-system/preview/samples/thread"
+	);
+	const { getRouter } = await import("#/router");
+	const Search = getRouter().routesById["/s/$turnId"].options.component;
+	const last = THREAD.at(-1);
+	assert.ok(last && Search);
+	const saved = last.notes;
+	try {
+		last.notes = { choices: null, says: "现有资料无法确认工作地点" };
+		assert.match(
+			html(
+				WORKBENCH,
+				<WorkspaceContextProvider>
+					<Search />
+				</WorkspaceContextProvider>,
+				"/s/turn-a3",
+			),
+			/现有资料无法确认工作地点/,
+		);
+	} finally {
+		last.notes = saved;
 	}
 });

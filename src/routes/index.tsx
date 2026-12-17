@@ -42,7 +42,11 @@ function Home() {
 			error={error}
 			onQuery={(input) => {
 				if (copilot && workspace && input.kind === "sentence") {
-					workspace.requestCopilot({ kind: "ask", text: input.text });
+					workspace.requestCopilot({
+						kind: "ask",
+						fresh: true,
+						text: input.text,
+					});
 					return true;
 				}
 				return commit(input);

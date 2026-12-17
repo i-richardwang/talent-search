@@ -150,7 +150,13 @@ function Reply({
 						{search.title || "搜索结果"}
 					</BlockLink>
 					<Text size="sm" type="secondary">
-						{turnId === search.turnId ? "当前查看" : "查看结果"}
+						{search.status === "running"
+							? "正在搜索…"
+							: search.status === "failed"
+								? "未完成"
+								: turnId === search.turnId
+									? "当前查看"
+									: "查看结果"}
 					</Text>
 				</Block>
 			))}
@@ -161,7 +167,7 @@ function Reply({
 export function GlobalRightPanel() {
 	const workspace = useWorkspaceContext();
 	const nav = useNavControl();
-	const { viewerId, abilities } = useViewerPermissions();
+	const { abilities } = useViewerPermissions();
 	const router = useRouter();
 	const navigate = useNavigate();
 	const { reload } = useRecents();
@@ -178,8 +184,8 @@ export function GlobalRightPanel() {
 		void navigate({ to: "/s/$turnId", params: { turnId }, search: {} });
 		if (closeOnMobile && !desktop) workspace?.setCopilotOpen(false);
 	}
-	const session = useCopilotSession(viewerId ?? "", context, (id) =>
-		showSearch(id, false),
+	const session = useCopilotSession(context, (id, first) =>
+		first ? showSearch(id, false) : void reload(),
 	);
 	const { chat, pending, busy, loading, error } = session;
 	const request = workspace?.request;
@@ -188,14 +194,15 @@ export function GlobalRightPanel() {
 		workspace?.consumeRequest();
 		if (request.kind === "ask") {
 			setDraft("");
-			void session.send(request.text, true);
+			void session.send(request.text, request.fresh);
 		} else if (request.text) setDraft(request.text);
 	});
 	useEffect(() => {
-		if (!open || !request || (busy && request.kind === "ask")) return;
+		if (!open || !request || ((busy || loading) && request.kind === "ask"))
+			return;
 		consume();
 		requestAnimationFrame(() => input.current?.focus());
-	}, [request, open, busy]);
+	}, [request, open, busy, loading]);
 	const count = chat.messages.length;
 	const latestId = open
 		? String(pending?.startedAt ?? chat.messages.at(-1)?.id ?? "")
@@ -213,15 +220,12 @@ export function GlobalRightPanel() {
 		<>
 			<CopilotToolbar
 				session={chat.summary}
-				busy={busy}
-				revision={session.revision}
 				onClose={() => workspace.setCopilotOpen(false)}
 				onSelect={(id) => {
-					session.switchTo(id);
+					workspace.openSession(id);
 					setDraft("");
 					input.current?.focus();
 				}}
-				onRemove={session.remove}
 			/>
 			<ThreadScrollArea
 				latestId={latestId}
@@ -263,6 +267,7 @@ export function GlobalRightPanel() {
 						</Text>
 					)}
 					{chat.messages.map((message, i) => {
+						if (message.status === "running" && pending) return null;
 						const at = Date.parse(message.createdAt);
 						if (message.role === "user")
 							return (

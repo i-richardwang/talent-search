@@ -24,8 +24,13 @@ export function quickLookup(account: string, q: string) {
 						[pattern, LISTS_MAX],
 					)
 				: { rows: [] },
-			c.query<{ turnId: string; title: string; mode: SearchMode }>(
-				`select t.id as "turnId", coalesce(nullif(root.raw_text, ''), '搜索记录') as title,
+			c.query<{
+				turnId: string;
+				rootTurnId: string;
+				title: string;
+				mode: SearchMode;
+			}>(
+				`select t.id as "turnId",t.root_turn_id as "rootTurnId", coalesce(nullif(root.raw_text, ''), '搜索记录') as title,
  case when root.raw_text <> '' then 'conversation' else 'keyword' end as mode
  from search_turn t
  join search_turn root on root.id = t.root_turn_id

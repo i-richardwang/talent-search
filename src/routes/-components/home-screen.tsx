@@ -4,6 +4,7 @@ import {
 	ChevronRightIcon,
 	FileTextIcon,
 	type LucideIcon,
+	SparklesIcon,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import type { SearchMode } from "#/capabilities/search/turn-store";
@@ -24,14 +25,15 @@ import { candidateSearch } from "../-lib/candidate-search";
 import {
 	ago,
 	HOME_RECENT_COUNT,
+	historyKey,
 	recentLabel,
 	recentSummary,
 } from "../-lib/recent";
-import { useRecents } from "../-lib/recents";
+import { useHistory } from "../-lib/recents";
 import { ModeSelect } from "./mode-select";
 import { useNavControl } from "./nav-control";
 import { PageHeader } from "./page-header";
-import { LoadFailed, recentIcon } from "./recent-item";
+import { HistoryLink, LoadFailed, recentIcon } from "./recent-item";
 import { ZeroState } from "./zero-state";
 
 export function HomeScreen({
@@ -49,7 +51,7 @@ export function HomeScreen({
 	error: string | null;
 	onQuery: (input: QueryInput) => boolean | Promise<boolean>;
 }) {
-	const { page: recent } = useRecents();
+	const { page: recent } = useHistory();
 	const { copilot } = useViewerPermissions();
 	const hasTodos = Boolean(todos && (todos.follow || todos.imports));
 	const dashboard = hasTodos || lists.length > 0;
@@ -168,7 +170,7 @@ function TodoLink({
 
 function RecentBlock() {
 	const control = useNavControl();
-	const { page: recent, reload } = useRecents();
+	const { page: recent, reload, copilot } = useHistory();
 	const shown = recent?.rows.slice(0, HOME_RECENT_COUNT) ?? [];
 	return (
 		<GroupBlock
@@ -180,22 +182,38 @@ function RecentBlock() {
 					</GroupBlockAction>
 				)
 			}
-			title="最近搜索"
+			title={copilot ? "最近记录" : "最近搜索"}
 		>
 			{recent === null ? (
 				<LoadFailed onRetry={reload} />
 			) : (
-				shown.map((record) => (
-					<GroupBlockItem
-						description={recentSummary(record)}
-						extra={<span title={record.at}>{ago(record)}</span>}
-						icon={recentIcon(record)}
-						key={record.turnId}
-						loading={record.status === "working"}
-						render={<Link params={{ turnId: record.turnId }} to="/s/$turnId" />}
-						title={recentLabel(record)}
-					/>
-				))
+				shown.map((record) =>
+					"id" in record ? (
+						<GroupBlockItem
+							key={historyKey(record)}
+							icon={SparklesIcon}
+							title={record.title || "新对话"}
+							loading={record.running}
+							render={<HistoryLink session={record} />}
+							extra={ago({
+								ageSeconds: (Date.now() - Date.parse(record.updatedAt)) / 1000,
+								at: record.updatedAt,
+							})}
+						/>
+					) : (
+						<GroupBlockItem
+							description={recentSummary(record)}
+							extra={<span title={record.at}>{ago(record)}</span>}
+							icon={recentIcon(record)}
+							key={historyKey(record)}
+							loading={record.status === "working"}
+							render={
+								<Link params={{ turnId: record.turnId }} to="/s/$turnId" />
+							}
+							title={recentLabel(record)}
+						/>
+					),
+				)
 			)}
 		</GroupBlock>
 	);

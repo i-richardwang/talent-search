@@ -11,15 +11,24 @@ import {
 import {
 	COPILOT_SELECTED_MAX,
 	type CopilotPageContext,
+	type CopilotSessionSummary,
 } from "#/kernel/workspace-ops";
 
 type Layer = "page" | "selection" | "overlay";
 type Patch = Partial<CopilotPageContext>;
 
 type CopilotRequest =
-	| { kind: "ask"; text: string }
+	| { kind: "ask"; text: string; fresh?: boolean }
 	| { kind: "focus"; text?: string };
-interface WorkspaceContextValue {
+interface SessionIndex {
+	activeSessionId: string | null;
+	selectSession: (id: string | null) => void;
+	sessions: CopilotSessionSummary[];
+	sessionsVersion: number;
+	invalidateSessions: (broadcast?: boolean) => void;
+}
+interface WorkspaceContextValue extends SessionIndex {
+	openSession: (id: string | null) => void;
 	request: CopilotRequest | null;
 	requestCopilot: (request: CopilotRequest) => void;
 	consumeRequest: () => void;
@@ -39,8 +48,10 @@ export function WorkspaceContextProvider({
 	children,
 	open,
 	onOpenChange,
+	index,
 }: {
 	open?: boolean;
+	index?: SessionIndex;
 	onOpenChange?: (open: boolean) => void;
 	children: ReactNode;
 }) {
@@ -52,13 +63,23 @@ export function WorkspaceContextProvider({
 	const [localOpen, setLocalOpen] = useState(false);
 	const copilotOpen = open ?? localOpen;
 	const setCopilotOpen = onOpenChange ?? setLocalOpen;
+	const [localId, setLocalId] = useState<string | null>(null);
+	const selectSession = index?.selectSession ?? setLocalId;
+	const openSession = useCallback(
+		(id: string | null) => {
+			selectSession(id);
+			setCopilotOpen(true);
+		},
+		[selectSession, setCopilotOpen],
+	);
 	const [request, setRequest] = useState<CopilotRequest | null>(null);
 	const requestCopilot = useCallback(
 		(next: CopilotRequest) => {
+			if (next.kind === "ask" && next.fresh) selectSession(null);
 			setRequest(next);
 			setCopilotOpen(true);
 		},
-		[setCopilotOpen],
+		[setCopilotOpen, selectSession],
 	);
 	const consumeRequest = useCallback(() => setRequest(null), []);
 	// 必须保持引用稳定，否则子组件发布时改变 layers 会反过来触发所有订阅方反复重跑 effect。
@@ -70,6 +91,13 @@ export function WorkspaceContextProvider({
 	const value = useMemo<WorkspaceContextValue>(() => {
 		const { page, selection, overlay } = layers;
 		return {
+			activeSessionId: localId,
+			selectSession,
+			sessions: [],
+			sessionsVersion: 0,
+			invalidateSessions: () => {},
+			...index,
+			openSession,
 			context: {
 				...page,
 				...selection,
@@ -85,6 +113,10 @@ export function WorkspaceContextProvider({
 		};
 	}, [
 		layers,
+		index,
+		localId,
+		selectSession,
+		openSession,
 		copilotOpen,
 		publish,
 		setCopilotOpen,

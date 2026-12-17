@@ -170,14 +170,17 @@ function Workbench() {
 	const reviseKeywords = (conditions: Condition[]) =>
 		reviseSpec({ conditions });
 
+	const followUp = (text: string, from: string) =>
+		copilot && workspace
+			? workspace.requestCopilot({ kind: "ask", text, fresh: false })
+			: commit({ kind: "sentence", text }, { from });
 	const say =
-		mode === "conversation" && understanding
-			? (text: string) => commit({ kind: "sentence", text }, { from: turnId })
+		mode === "conversation" && (copilot || understanding)
+			? (text: string) => followUp(text, turnId)
 			: undefined;
 
 	// 回答始终挂载到链尾轮次（AI 提问所在轮），与当前浏览轮次无关
-	const answer = (text: string) =>
-		commit({ kind: "sentence", text }, { from: latest.id });
+	const answer = (text: string) => followUp(text, latest.id);
 	const choices =
 		latest.spec && (copilot || wide || threadOpen)
 			? latest.notes?.choices
@@ -300,7 +303,7 @@ function Workbench() {
 										) : (
 											<span role="status">正在搜索…</span>
 										))}
-									{choices && latest.notes && (
+									{latest.notes && (latest.notes.says || choices) && (
 										<Note notes={latest.notes} next={null} onAnswer={answer} />
 									)}
 								</>

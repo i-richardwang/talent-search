@@ -8,8 +8,10 @@ import {
 	useState,
 } from "react";
 import type { RecentPage } from "#/capabilities/search/turn-store";
+import { useViewerPermissions } from "#/components/viewer-permissions";
+import { useWorkspaceContext } from "#/components/workspace-context";
 import { recentSearches } from "#/surfaces/rpc/search-functions";
-import { RECENT_PAGE_SIZE } from "./recent";
+import { mergeHistory, RECENT_PAGE_SIZE } from "./recent";
 
 type Recents = {
 	/** null 表示首次加载失败。 */
@@ -133,4 +135,18 @@ export function StaticRecents({
 			{children}
 		</RecentsContext>
 	);
+}
+
+export function useHistory() {
+	const recents = useRecents();
+	const { copilot } = useViewerPermissions();
+	const workspace = useWorkspaceContext();
+	const sessions = copilot ? (workspace?.sessions ?? []) : [];
+	const { page } = recents;
+	const rows = mergeHistory(page?.rows ?? [], sessions);
+	const roots = new Set(sessions.flatMap((s) => s.searchRootIds));
+	const total = page
+		? Math.max(rows.length, page.total - roots.size + sessions.length)
+		: rows.length;
+	return { ...recents, copilot, page: page ? { ...page, rows, total } : null };
 }

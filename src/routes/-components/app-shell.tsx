@@ -27,6 +27,7 @@ import {
 	WorkspaceContextProvider,
 } from "#/components/workspace-context";
 import { type NavPrefs, writeNavPrefs } from "../-lib/nav-prefs";
+import { useSessionIndex } from "../-lib/session-index";
 import { useOpenedOnce } from "../-lib/use-opened-once";
 import { AllRecentsDrawer } from "./all-recents";
 import { GlobalCommandMenu } from "./global-command";
@@ -100,6 +101,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 	const { nav } = useLoaderData({ from: "__root__" });
 	const { copilot, viewerId } = useViewerPermissions();
+	const index = useSessionIndex(copilot ? viewerId : null);
 	const [prefs, setPrefsState] = useState(nav);
 	const setPrefs = useCallback(
 		(patch: Partial<NavPrefs>) =>
@@ -144,6 +146,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	return (
 		<WorkspaceContextProvider
 			key={viewerId}
+			index={index}
 			open={copilot && prefs.assistantOpen && !overlayParent}
 			onOpenChange={setAssistantOpen}
 		>

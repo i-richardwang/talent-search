@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "#/components/ui/toast";
+import { useWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/kernel/format";
 import type {
 	CopilotActivity,
@@ -10,13 +11,12 @@ import type {
 	CopilotStoredMessage,
 	WorkspaceOp,
 } from "#/kernel/workspace-ops";
+import { type CopilotTurnInput, upsertSearch } from "#/kernel/workspace-ops";
 import {
-	deleteCopilotSession,
 	loadCopilotSession,
 	recordCopilotCommit,
 } from "#/surfaces/rpc/workspace-functions";
-import { COPILOT_FAILED, streamCopilot } from "./copilot-stream";
-import { useStoredId } from "./stored";
+import { COPILOT_FAILED, stopCopilot, streamCopilot } from "./copilot-stream";
 
 type LiveReply = {
 	text: string;
@@ -36,84 +36,189 @@ function conversation(detail: CopilotSessionDetail | null): Conversation {
 	return { messages, summary };
 }
 
+type Reader = {
+	id: string | null;
+	controller: AbortController;
+	stopRequested: boolean;
+	connected: boolean;
+};
+
 export function useCopilotSession(
-	viewerId: string,
 	context: CopilotPageContext,
-	showSearch: (turnId: string) => void,
+	showSearch: (id: string, first: boolean) => void,
 ) {
-	const key = `copilot:${viewerId}`;
-	const [active, select] = useStoredId(key);
+	const workspace = useWorkspaceContext();
+	const active = workspace?.activeSessionId ?? null;
+	const version = workspace?.sessionsVersion;
 	const [chat, setChat] = useState(empty);
 	const [pending, setPending] = useState<LiveReply | null>(null);
-	const [revision, refresh] = useState(0);
 	const [error, setError] = useState("");
-	const [loadFailed, setLoadFailed] = useState(false);
-	const running = useRef<AbortController | null>(null);
-	const channel = useRef<BroadcastChannel | null>(null);
-	const busy = Boolean(pending);
-	const loading = !busy && !loadFailed && active !== (chat.summary?.id ?? null);
-	const invalidate = useCallback(() => refresh((n) => n + 1), []);
-	useEffect(() => {
-		if (typeof BroadcastChannel === "undefined") return;
-		const bus = new BroadcastChannel(key);
-		channel.current = bus;
-		bus.onmessage = invalidate;
-		return () => {
-			channel.current = null;
-			bus.close();
-		};
-	}, [key, invalidate]);
-	useEffect(() => () => running.current?.abort(), []);
+	const running = useRef<Reader | null>(null);
+	const loading = !pending && active !== (chat.summary?.id ?? null);
+	const stop = () => {
+		const reader = running.current;
+		if (!reader) return;
+		if (!reader.id || !reader.connected) {
+			reader.stopRequested = true;
+			return;
+		}
+		void stopCopilot(reader.id).catch(() =>
+			toast.error("没能停止回复，请重试"),
+		);
+	};
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 同一会话的消息或回执更新时也要重读
+	async function follow(input: CopilotTurnInput | string, startedAt: number) {
+		const reconnect = typeof input === "string";
+		const reader: Reader = {
+			id: reconnect ? input : (input.sessionId ?? null),
+			controller: new AbortController(),
+			stopRequested: false,
+			connected: false,
+		};
+		running.current = reader;
+		const { signal } = reader.controller;
+		let live: LiveReply = { text: "", activities: [], searches: [], startedAt };
+		function update(patch: Partial<LiveReply>) {
+			live = { ...live, ...patch };
+			setPending(live);
+		}
+		update({});
+		const steps = new Map<string, CopilotActivity>();
+		const connected = () => {
+			if (signal.aborted || !reader.id) return;
+			reader.connected = true;
+			if (!reconnect) workspace?.invalidateSessions();
+			if (reader.stopRequested) stop();
+		};
+		try {
+			await streamCopilot(
+				input,
+				signal,
+				(event) => {
+					if (signal.aborted) return;
+					switch (event.type) {
+						case "session":
+							reader.id = event.session.id;
+							setChat((prev) => ({ ...prev, summary: event.session }));
+							workspace?.selectSession(event.session.id);
+							connected();
+							break;
+						case "activity": {
+							const a = event.activity;
+							steps.set(a.id, { ...steps.get(a.id), ...a });
+							update({ activities: [...steps.values()] });
+							break;
+						}
+						case "search": {
+							const searches = [...live.searches];
+							const first = upsertSearch(searches, event.search);
+							update({ searches });
+							showSearch(
+								event.search.turnId,
+								first &&
+									(!reconnect || event.search.status === "running") &&
+									context.turnId !== event.search.turnId,
+							);
+							break;
+						}
+						case "text":
+							update({ text: live.text + event.text });
+							break;
+						case "text-reset":
+							update({ text: "" });
+							break;
+						case "result":
+						case "error":
+							setChat((prev) => ({
+								...prev,
+								messages: [
+									...prev.messages.filter((m) => m.status !== "running"),
+									{
+										role: "assistant",
+										status:
+											event.type === "result"
+												? "done"
+												: event.message === "已停止"
+													? "stopped"
+													: "failed",
+										id:
+											(event.type === "result" && event.messageId) ||
+											-startedAt - 1,
+										sessionId: reader.id ?? "",
+										text:
+											event.type === "result"
+												? event.result.reply
+												: [live.text, event.message].filter(Boolean).join("\n"),
+										activities:
+											event.type === "result"
+												? (event.activities ?? live.activities)
+												: live.activities,
+										searches:
+											event.type === "result"
+												? event.result.searches
+												: live.searches,
+										proposal:
+											event.type === "result" ? event.result.proposal : null,
+										createdAt: new Date().toISOString(),
+									},
+								],
+							}));
+							break;
+					}
+				},
+				connected,
+			);
+		} catch (e) {
+			if (!signal.aborted)
+				setError(e instanceof Error ? e.message : COPILOT_FAILED);
+		} finally {
+			if (running.current === reader) {
+				running.current = null;
+				setPending(null);
+				if (reader.id && reader.connected)
+					workspace?.invalidateSessions(!reconnect);
+			}
+		}
+	}
+
+	const attach = useEffectEvent((detail: CopilotSessionDetail | null) => {
+		setChat(conversation(detail));
+		if (!detail) workspace?.selectSession(null);
+		const last = detail?.messages.at(-1);
+		if (last?.status === "running")
+			void follow(last.sessionId, Date.parse(last.createdAt));
+	});
+	useEffect(
+		() => () => {
+			running.current?.controller.abort();
+			running.current = null;
+		},
+		[],
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 同步其他标签页的消息和回执
 	useEffect(() => {
-		if (busy) return;
+		const reader = running.current;
+		if (reader && reader.id === active) return;
+		if (reader) {
+			reader.controller.abort();
+			running.current = null;
+			setPending(null);
+		}
+		setError("");
 		if (!active) {
-			setLoadFailed(false);
 			setChat(empty);
 			return;
 		}
 		const request = new AbortController();
-		setLoadFailed(false);
-		const load = async () => {
-			try {
-				const detail = await loadCopilotSession({
-					data: { sessionId: active },
-					signal: request.signal,
-				});
-				if (request.signal.aborted || running.current) return;
-				setLoadFailed(false);
-				setChat(conversation(detail));
-				if (!detail) select(null);
-			} catch {
-				if (!request.signal.aborted) {
-					setLoadFailed(true);
-					setError("没能加载对话，请重新选择");
-				}
-			}
-		};
-		void load();
+		loadCopilotSession({ data: { sessionId: active }, signal: request.signal })
+			.then((detail) => {
+				if (!request.signal.aborted && !running.current) attach(detail);
+			})
+			.catch(() => {
+				if (!request.signal.aborted) setError("没能加载对话，请重新选择");
+			});
 		return () => request.abort();
-	}, [active, select, busy, revision]);
-
-	function switchTo(id: string | null) {
-		setError("");
-		setLoadFailed(false);
-		select(id);
-		if (!id) setChat(empty);
-		else invalidate();
-	}
-
-	async function remove(id: string) {
-		try {
-			await deleteCopilotSession({ data: { sessionId: id } });
-			if (active === id) switchTo(null);
-			channel.current?.postMessage(id);
-			invalidate();
-		} catch {
-			toast.error("没能删除对话，请稍后再试");
-		}
-	}
+	}, [active, version]);
 
 	async function commit(
 		sessionId: string,
@@ -125,23 +230,20 @@ export function useCopilotSession(
 				data: { sessionId, messageId, operations },
 			});
 		} finally {
-			invalidate();
-			channel.current?.postMessage(sessionId);
+			workspace?.invalidateSessions();
 		}
 	}
 
-	async function send(text: string, fresh = false) {
+	function send(text: string, fresh = false) {
 		const said = text.trim();
 		if (!said || running.current || (!fresh && loading)) return;
-		const controller = new AbortController();
-		running.current = controller;
 		const base = fresh ? empty : chat;
-		let sessionId = base.summary?.id;
-		if (fresh) switchTo(null);
+		const sessionId = base.summary?.id;
 		setError("");
 		const startedAt = Date.now();
 		const user: CopilotStoredMessage = {
 			role: "user",
+			status: "done",
 			text: said,
 			createdAt: new Date(startedAt).toISOString(),
 			id: -startedAt,
@@ -151,110 +253,25 @@ export function useCopilotSession(
 			searches: null,
 		};
 		setChat({ ...base, messages: [...base.messages, user] });
-		let live: LiveReply = { text: "", activities: [], searches: [], startedAt };
-		function update(patch: Partial<LiveReply>) {
-			live = { ...live, ...patch };
-			setPending(live);
-		}
-		update({});
-		const steps = new Map<string, CopilotActivity>();
-		let settled = false;
-		try {
-			await streamCopilot(
-				{
-					sessionId,
-					searchRootId: context.turnId,
-					messages: [{ role: "user", text: said }],
-					context,
-					today: localDate(new Date()),
-				},
-				controller.signal,
-				(event) => {
-					switch (event.type) {
-						case "session": {
-							const session = event.session;
-							sessionId = session.id;
-							setChat((prev) => ({ ...prev, summary: session }));
-							select(session.id);
-							channel.current?.postMessage(session.id);
-							return;
-						}
-						case "activity": {
-							const a = event.activity;
-							steps.set(a.id, { ...steps.get(a.id), ...a });
-							update({ activities: [...steps.values()] });
-							return;
-						}
-						case "search":
-							update({ searches: [...live.searches, event.search] });
-							showSearch(event.search.turnId);
-							return;
-						case "text":
-							update({ text: live.text + event.text });
-							return;
-						case "text-reset":
-							update({ text: "" });
-							return;
-						case "result": {
-							settled = true;
-							const reply: CopilotStoredMessage = {
-								id: event.messageId ?? -startedAt - 1,
-								sessionId: sessionId ?? "",
-								role: "assistant",
-								createdAt: new Date().toISOString(),
-								text: event.result.reply,
-								activities: event.activities ?? live.activities,
-								proposal: event.result.proposal,
-								searches: event.result.searches,
-							};
-							setChat((prev) => ({
-								...prev,
-								messages: [...prev.messages, reply],
-							}));
-							return;
-						}
-						case "error":
-							throw new Error(event.message);
-					}
-				},
-			);
-			if (!settled) throw new Error(COPILOT_FAILED);
-		} catch (error) {
-			if (controller.signal.aborted) {
-				setChat((prev) => ({
-					...prev,
-					messages: [
-						...prev.messages,
-						{
-							id: -startedAt - 1,
-							sessionId: sessionId ?? "",
-							role: "assistant",
-							text: [live.text, "已停止"].filter(Boolean).join("\n"),
-							activities: live.activities,
-							searches: live.searches,
-							proposal: null,
-							createdAt: new Date().toISOString(),
-						},
-					],
-				}));
-			} else setError(error instanceof Error ? error.message : COPILOT_FAILED);
-		} finally {
-			running.current = null;
-			setPending(null);
-			if (sessionId) channel.current?.postMessage(sessionId);
-		}
+		return follow(
+			{
+				sessionId,
+				searchRootId: context.turnId,
+				messages: [{ role: "user", text: said }],
+				context,
+				today: localDate(new Date()),
+			},
+			startedAt,
+		);
 	}
 	return {
 		chat: loading ? empty : chat,
 		pending,
-		busy,
+		busy: Boolean(pending),
 		loading,
-		revision,
 		error,
-		switchTo,
-		remove,
 		commit,
 		send,
-		stop: () => running.current?.abort(),
+		stop,
 	};
 }
