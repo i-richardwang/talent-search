@@ -12,7 +12,7 @@ import {
 	queriesFor,
 	queryInput,
 } from "#/capabilities/executor";
-import type { AnyQuery, RunContext } from "#/capabilities/registry";
+import type { RunContext } from "#/capabilities/registry";
 import {
 	type CopilotMessage,
 	type CopilotPageContext,
@@ -32,6 +32,8 @@ import {
 } from "#/platform/runtime/deployment";
 import { workspaceQueries } from "./queries";
 
+/** 整理助手的模型档位所在的信任区，只拿得到这一区能承接的工具。 */
+const ZONE = "workspace";
 const PROPOSE_TOOL = "propose_operations";
 const PROPOSE_ACTIVITY = "整理待确认的操作";
 const ASK_TOOL = "ask_search";
@@ -213,11 +215,17 @@ export async function runCopilotTurn(
 	// 提议以最后一次为准，搜索链只能逐轮追加：这两类在同一步里也逐个执行。
 	const exclusive = serial();
 	const tools: ToolSet = {};
-	const queries: readonly AnyQuery[] = workspaceQueries(namesOnPage(context));
-	for (const query of queriesFor(actor, "copilot", queries)) {
+	const queries = queriesFor(actor, "copilot", {
+		queries: workspaceQueries(namesOnPage(context)),
+		zone: ZONE,
+	});
+	for (const query of queries) {
 		labels.set(query.toolName, query.activity);
 		const run: ToolRun<z.ZodObject> = (args, ctx) =>
-			executeQuery(query, actor, "copilot", args, ctx).then((out) => {
+			executeQuery(query, actor, "copilot", args, {
+				...ctx,
+				zone: ZONE,
+			}).then((out) => {
 				if (query.toolName === ASK_TOOL) searches.push(searchOf(out));
 				return out;
 			});
@@ -298,7 +306,7 @@ export async function runCopilotTurn(
 	try {
 		const result = await runAgent({
 			profile: "copilot",
-			zone: "workspace",
+			zone: ZONE,
 			tools,
 			instructions: instructionsFor(actor, context, today, tools),
 			messages: messages.map(modelMessageOf),

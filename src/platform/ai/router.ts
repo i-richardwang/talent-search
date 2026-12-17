@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { EmbeddingModel, LanguageModel } from "ai";
-import type { TrustZone } from "#/kernel/trust-zones";
+import { type TrustZone, TrustZoneViolation } from "#/kernel/trust-zones";
 import { endpointPolicy, positiveInt, thinkingSwitch } from "./endpoint";
 
 type Env = NodeJS.ProcessEnv;
@@ -159,10 +159,6 @@ export type Endpoint = Resolved & {
 	retries: number;
 	budget: Budget;
 };
-
-export class TrustZoneViolation extends Error {
-	override name = "TrustZoneViolation";
-}
 
 export function profileZone(profile: ModelProfile): TrustZone {
 	return PROFILES[profile].zone;

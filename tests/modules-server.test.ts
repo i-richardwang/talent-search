@@ -486,6 +486,7 @@ test("纯净寻才加 MCP：只有查人与搜索，不签发可写令牌", asyn
 	const listed = await client.listTools();
 	assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
 		"ask_search",
+		"discover_catalog",
 		"find_people",
 		"get_person_profile",
 		"get_search_turn",
@@ -551,6 +552,7 @@ test("内部寻访加整理助手：只查人和清单、只整理清单操作",
 			"find_people",
 			"get_person_profile",
 			"search_talent",
+			"discover_catalog",
 			"list_recent_searches",
 			"get_search_turn",
 			"list_sourcing_lists",

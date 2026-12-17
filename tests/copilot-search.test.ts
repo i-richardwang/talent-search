@@ -230,7 +230,7 @@ test("按需求搜人：没配搜索理解时哪里都不出现；中途停下�
 	try {
 		for (const channel of ["copilot", "mcp"] as const)
 			assert.ok(
-				!queriesFor(A, channel, workspaceQueries()).some(
+				!queriesFor(A, channel, { queries: workspaceQueries() }).some(
 					(q) => q.toolName === "ask_search",
 				),
 			);

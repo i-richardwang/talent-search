@@ -3,6 +3,11 @@ import { z } from "zod";
 import type { Ability } from "#/kernel/auth";
 import { type ModuleId, moduleClosedMessage } from "#/kernel/modules";
 import {
+	type TrustZone,
+	TrustZoneViolation,
+	zoneAllows,
+} from "#/kernel/trust-zones";
+import {
 	ambiguousSchema,
 	COMMAND_LABEL,
 	COPILOT_AMBIGUOUS_MAX,
@@ -77,15 +82,32 @@ const resolved = <T>(value: T | ((arg: never) => T), arg: unknown): T =>
 
 /* ---------------- 查询 ---------------- */
 
+/**
+ * 调用方所在的信任区：给出时只放行数据等级不高于它的能力。
+ * 模型驱动的入口须给出自己的区域，避免把更高等级的数据交给只能承接低等级的模型。
+ */
+type ZoneGate = { zone?: TrustZone };
+
+function zoneRefusal(query: AnyQuery, zone: TrustZone | undefined) {
+	return zone && !zoneAllows(zone, query.privacy)
+		? `${query.id} 的结果属于 ${query.privacy} 区，${zone} 区不能使用`
+		: null;
+}
+
 /** 当前账号在助手或 MCP 上能用的只读工具，按目录顺序。 */
 export function queriesFor(
 	actor: Actor,
 	channel: Exclude<Channel, "ui">,
-	queries: readonly AnyQuery[] = QUERIES,
+	{
+		queries = QUERIES,
+		zone,
+	}: ZoneGate & { queries?: readonly AnyQuery[] } = {},
 ): ToolQuery[] {
 	return queries.filter(
 		(q): q is ToolQuery =>
-			q.toolName !== undefined && refusalOf(q, actor, channel) === null,
+			q.toolName !== undefined &&
+			refusalOf(q, actor, channel) === null &&
+			zoneRefusal(q, zone) === null,
 	);
 }
 
@@ -122,8 +144,10 @@ export async function executeQuery<O = Record<string, unknown>>(
 	actor: Actor,
 	channel: Channel,
 	raw: unknown,
-	context: RunContext = {},
+	{ zone, ...context }: RunContext & ZoneGate = {},
 ): Promise<O> {
+	const violation = zoneRefusal(query, zone);
+	if (violation) throw new TrustZoneViolation(violation);
 	const refusal = refusalOf(query, actor, channel);
 	if (refusal) throw new Error(refusal);
 	const input = queryInput(query, actor).parse(raw);

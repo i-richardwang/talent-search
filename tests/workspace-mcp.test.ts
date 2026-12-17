@@ -22,6 +22,7 @@ const TECH_ORG = `${ORG}>研发部`;
 const SALES_ORG = `${ORG}>销售部`;
 const READ_TOOLS = [
 	"ask_search",
+	"discover_catalog",
 	"find_people",
 	"get_person_profile",
 	"get_search_turn",

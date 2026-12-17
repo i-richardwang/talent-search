@@ -79,7 +79,7 @@ export function createWorkspaceMcp(actor: Actor) {
 		name: "talent-search-workspace",
 		version: "1.0.0",
 	});
-	for (const query of queriesFor(actor, "mcp", workspaceQueries()))
+	for (const query of queriesFor(actor, "mcp", { queries: workspaceQueries() }))
 		server.registerTool(
 			query.toolName,
 			{

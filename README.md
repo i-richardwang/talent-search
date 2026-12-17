@@ -206,7 +206,7 @@ codex mcp add talent-review --url http://localhost:3100/api/mcp/review --bearer-
 启用 `mcp` 模块后，每个账号可在账号菜单「访问令牌」里签发个人访问令牌（「仅查看」或「查看与维护」，有效期 30 / 90 / 365 天或长期有效），把自己的 AI 助手连到 `/api/mcp/workspace`，请求带 `Authorization: Bearer <令牌>`。令牌明文只在签发时显示一次，库里只存 SHA-256 摘要；每个账号最多同时保留 10 个有效令牌。
 
 - **权限**：有效能力 = 账号能力 ∩ 令牌范围，外部令牌永不获得账号管理、任务、审计与词表复查能力；读取一律按本人数据范围经行级安全执行，与网页上看到的一致。停用账号即撤销其全部令牌，恢复账号不会让旧令牌复活。
-- **读工具**：`find_people`、`get_person_profile`、`search_talent`（关键词检索，不建搜索记录、不调模型）、`list_recent_searches` 与 `get_search_turn`（本人发起的搜索及其结果，只认发起人本人），配置了查询理解端点时另有 `ask_search`（用一句话需求发起一次 AI 搜索，记入本人的搜索记录；需求只交给查询理解，客户端带 `progressToken` 时推送进度，取消请求即停止并记为已停止），启用寻访清单时另有 `list_sourcing_lists`、`get_sourcing_list`，有外部人才库查看权限时另有 `list_candidates`，有外部人才库维护权限时另有 `list_follow_ups`、`list_assignees`。当前账号没有清单写入或外部人才库维护权限时，只能签「仅查看」令牌。
+- **读工具**：`find_people`、`get_person_profile`、`search_talent`（关键词检索，不建搜索记录、不调模型）、`discover_catalog`（人才库的取值分布与公司、部门、学校写法，只回人数、不含具体的人）、`list_recent_searches` 与 `get_search_turn`（本人发起的搜索及其结果，只认发起人本人），配置了查询理解端点时另有 `ask_search`（用一句话需求发起一次 AI 搜索，记入本人的搜索记录；需求只交给查询理解，客户端带 `progressToken` 时推送进度，取消请求即停止并记为已停止），启用寻访清单时另有 `list_sourcing_lists`、`get_sourcing_list`，有外部人才库查看权限时另有 `list_candidates`，有外部人才库维护权限时另有 `list_follow_ups`、`list_assignees`。当前账号没有清单写入或外部人才库维护权限时，只能签「仅查看」令牌。
 - **写工具**（仅「查看与维护」令牌）：`preview_operations` 只读预检，逐项给出 `ready` / `needs_confirm` / `blocked`、前后对比与提醒；`commit_operations` 逐项委托既有业务服务执行并逐项回执。可表达的操作只有登记或修改本人联系、新建或修改清单信息、清单加人 / 改阶段备注 / 移出、归档或恢复清单、调整跟进人；删除外部资料、删除整份清单、删除联系记录与账号管理不在操作契约内。
 - **审计**：读人详情、搜索、返回非空人员名单与预检前先写访问审计（写不成则请求失败）；成功写入的一批合记一条「维护人才数据」审计，注明经由的令牌前缀；签发与撤销令牌记入账号类审计。
 - **防线**：与其他 MCP 一样校验 `Host` 与 `Origin`，单次请求体上限 128 KiB；令牌无效、过期或已撤销返回 `401` 与 `WWW-Authenticate: Bearer realm="talent-search-workspace"`。

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { z } from "zod";
+import type { AnyQuery } from "#/capabilities/registry";
 import type { PoolAccess } from "#/kernel/auth";
 import { type DeploymentConfig, resolveDeployment } from "#/kernel/modules";
+import { TrustZoneViolation } from "#/kernel/trust-zones";
 import { OWNER, seed, setup } from "./fixture";
 
 const stop = await setup();
@@ -24,7 +26,9 @@ const {
 const { findPeople, getPersonProfile, personPage } = await import(
 	"#/capabilities/people/queries"
 );
-const { searchTalent } = await import("#/capabilities/search/queries");
+const { discoverCatalog, searchTalent } = await import(
+	"#/capabilities/search/queries"
+);
 const { getSourcingList } = await import("#/capabilities/sourcing/queries");
 const { listCandidates } = await import("#/capabilities/pool/queries");
 
@@ -45,6 +49,7 @@ const READS = [
 	"find_people",
 	"get_person_profile",
 	"search_talent",
+	"discover_catalog",
 	"list_recent_searches",
 	"get_search_turn",
 ];
@@ -336,5 +341,54 @@ test("只读能力按声明写审计：令牌拿到名单先记访问，读详�
 			queriesFor(session, "copilot").some((q) => q.id === personPage.id),
 			false,
 		);
+	});
+});
+
+test("模型所在的信任区只拿得到它能承接的工具：blind 区只有目录分布，人员资料一律拒绝", async () => {
+	await withDeployment(EDITIONS.workbench, async () => {
+		const actor = sessionOf("operate");
+		const blind = queriesFor(actor, "copilot", { zone: "blind" });
+		assert.deepEqual(
+			blind.map((q) => q.toolName),
+			["discover_catalog"],
+		);
+		assert.ok(blind.every((q) => q.privacy === "blind"));
+		const workspace = queriesFor(actor, "copilot", { zone: "workspace" });
+		assert.deepEqual(
+			workspace.map((q) => q.toolName),
+			queriesFor(actor, "copilot").map((q) => q.toolName),
+		);
+		assert.ok(
+			workspace.some((q) => q.toolName === "find_people") &&
+				workspace.some((q) => q.toolName === "discover_catalog"),
+		);
+
+		const personal: [AnyQuery, unknown][] = [
+			[findPeople, { q: "张" }],
+			[getPersonProfile, { personId: "CAP-E1" }],
+			[searchTalent, { what: ["能力"] }],
+		];
+		for (const [query, input] of personal)
+			await assert.rejects(
+				executeQuery(query, actor, "copilot", input, { zone: "blind" }),
+				TrustZoneViolation,
+			);
+		const overview = await executeQuery(
+			discoverCatalog,
+			actor,
+			"copilot",
+			{},
+			{ zone: "blind" },
+		);
+		assert.equal(overview.kind, "overview");
+		const levels = await executeQuery(discoverCatalog, actor, "mcp", {
+			relation: "person",
+			column: "education",
+		});
+		assert.equal(levels.kind, "values");
+		const unknown = await executeQuery(discoverCatalog, actor, "mcp", {
+			relation: "nowhere",
+		});
+		assert.equal(unknown.kind, "problem");
 	});
 });

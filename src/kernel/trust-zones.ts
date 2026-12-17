@@ -8,6 +8,15 @@ export const TRUST_ZONES = ["blind", "workspace", "offline-pii"] as const;
 
 export type TrustZone = (typeof TRUST_ZONES)[number];
 
+/** 区域按可接触的数据从少到多排列：能承接多的区域也能承接少的，反过来不行。 */
+export function zoneAllows(caller: TrustZone, required: TrustZone): boolean {
+	return TRUST_ZONES.indexOf(caller) >= TRUST_ZONES.indexOf(required);
+}
+
+export class TrustZoneViolation extends Error {
+	override name = "TrustZoneViolation";
+}
+
 type ZoneRule = {
 	label: string;
 	/** 请求允许携带的个人数据。 */

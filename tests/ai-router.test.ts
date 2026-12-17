@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TRUST_ZONE_RULES } from "#/kernel/trust-zones";
+import {
+	TRUST_ZONE_RULES,
+	TRUST_ZONES,
+	TrustZoneViolation,
+	zoneAllows,
+} from "#/kernel/trust-zones";
 import {
 	assertZone,
 	borrowedTier,
@@ -10,7 +15,6 @@ import {
 	profileModel,
 	profileZone,
 	resolveEndpoint,
-	TrustZoneViolation,
 } from "#/platform/ai/router";
 
 type Env = NodeJS.ProcessEnv;
@@ -47,6 +51,20 @@ test("每个模型档位只属于一个信任区，离线简历解析单独成�
 	);
 	assert.equal(TRUST_ZONE_RULES["offline-pii"].borrows, false);
 	assert.equal(TRUST_ZONE_RULES.blind.borrows, false);
+});
+
+test("信任区按可接触的数据从少到多：能承接多的区域也能承接少的，反过来不行", () => {
+	const allowed = Object.fromEntries(
+		TRUST_ZONES.map((caller) => [
+			caller,
+			TRUST_ZONES.filter((required) => zoneAllows(caller, required)),
+		]),
+	);
+	assert.deepEqual(allowed, {
+		blind: ["blind"],
+		workspace: ["blind", "workspace"],
+		"offline-pii": ["blind", "workspace", "offline-pii"],
+	});
 });
 
 test("档位与信任区对不上时在发请求前拒绝，绕过类型也一样", () => {
