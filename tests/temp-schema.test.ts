@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { describe, test } from "node:test";
 import {
 	catalogOf,
@@ -25,5 +26,23 @@ describe("测试临时 schema 的名字", () => {
 			"talent_test_12_0123abcd_other",
 		])
 			assert.equal(ownerOf(name), null, name);
+	});
+
+	test("测试进程在未隔离连接上尝试建连或查询时立即熔断", () => {
+		for (const expr of [
+			'const { pool } = await import("#/platform/db"); await pool.connect();',
+			'const { pool } = await import("#/platform/db"); await pool.query("select 1");',
+		]) {
+			const child = spawnSync(process.execPath, ["--no-env-file", "-e", expr], {
+				env: {
+					DATABASE_URL: "postgresql://talent:talent@127.0.0.1:5432/talent",
+					NODE_ENV: "test",
+					PATH: process.env.PATH ?? "",
+				},
+				encoding: "utf8",
+			});
+			assert.notEqual(child.status, 0);
+			assert.match(child.stderr, /测试进程禁止连接未隔离的数据库/);
+		}
 	});
 });

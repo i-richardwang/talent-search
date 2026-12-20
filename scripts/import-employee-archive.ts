@@ -23,11 +23,26 @@ async function columns(client: PoolClient, schema: string, table: string) {
 	return rows;
 }
 
+async function defaultsFor(
+	client: PoolClient,
+	schema: string,
+	table: string,
+	fallbacks: Record<string, string>,
+) {
+	const existing = new Set(
+		(await columns(client, schema, table)).map((column) => column.column_name),
+	);
+	const replace: Record<string, string> = {};
+	for (const [name, expr] of Object.entries(fallbacks)) {
+		if (!existing.has(name)) replace[name] = expr;
+	}
+	return replace;
+}
+
 const ARCHIVE_TEXT_IDENTITY =
 	"d2de53aae6808004a827648d37124e4e19b638b9d0173368695900827a1ab851";
 
 const commonBefore = [
-	"auth_user",
 	"account_scope",
 	"auth_session",
 	"auth_account",
@@ -43,7 +58,6 @@ const commonBefore = [
 	"embedding_cache",
 	"completion_cache",
 	"derive_schedule",
-	"search_turn",
 ];
 async function importEmployeeArchive(archive: string) {
 	if (!/^[a-z_][a-z_0-9]{0,62}$/.test(archive))
@@ -82,7 +96,23 @@ async function importEmployeeArchive(archive: string) {
 			return c.query(`insert into ${ident(target)}.${ident(table)}(${cols.map((v) => ident(v.column_name)).join(",")}) overriding system value
 				select ${select.join(",")} from ${src}.${ident(source)} s ${from}`);
 		}
+		await copy(
+			"auth_user",
+			"auth_user",
+			"",
+			await defaultsFor(c, archive, "auth_user", {
+				external_pool_access: "'operate'",
+			}),
+		);
 		for (const table of commonBefore) await copy(table);
+		await copy(
+			"search_turn",
+			"search_turn",
+			"",
+			await defaultsFor(c, archive, "search_turn", {
+				attempt_heartbeat_at: "null",
+			}),
+		);
 		await copy("task_run", "task_run", "", {
 			trigger: "null",
 			processed: "null",
@@ -94,6 +124,10 @@ async function importEmployeeArchive(archive: string) {
 		await c.query("create unique index on archive_person(emp_id)");
 		const linked = "join archive_person m using(emp_id)";
 		const people = await copy("person", "employee", linked, {
+			...(await defaultsFor(c, archive, "employee", {
+				major: "''",
+				graduation_year: "null",
+			})),
 			person_id: "m.person_id",
 		});
 		await copy("employment", "employee", linked, { person_id: "m.person_id" });
@@ -104,6 +138,9 @@ async function importEmployeeArchive(archive: string) {
 			"insert into profile_source(source_kind,person_id) select 'hris',person_id from person",
 		);
 		const work = await copy("experience", "experience", linked, {
+			...(await defaultsFor(c, archive, "experience", {
+				experience_type: "'work'",
+			})),
 			person_id: "m.person_id",
 			extract_version: "null",
 			extract_prompt_hash: "null",
@@ -144,12 +181,19 @@ async function importEmployeeArchive(archive: string) {
 			) source where e.id=source.id`,
 			[catalogHash, ARCHIVE_TEXT_IDENTITY],
 		);
+		const unscored = await defaultsFor(c, archive, "experience_verdict", {
+			match_score: "null",
+			score_text_key: "null",
+		});
 		const content = new PgDialect().sqlToQuery(SEGMENT_CONTENT).sql;
 		await copy(
 			"experience_verdict",
 			"experience_verdict",
 			`left join ${src}.experience old on s.content=old.content_key||coalesce(old.derived_identity,'') left join experience e on e.id=old.id`,
-			{ content: `case when e.id is null then s.content else ${content} end` },
+			{
+				...unscored,
+				content: `case when e.id is null then s.content else ${content} end`,
+			},
 		);
 		const audits = await copy(
 			"audit_event",
