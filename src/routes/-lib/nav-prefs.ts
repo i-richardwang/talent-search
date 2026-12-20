@@ -3,7 +3,7 @@ import { NAV_WIDTH } from "#/components/ui/app-layout";
 /** 根路由 loader（__root.tsx）按此 cookie 名读取首屏导航状态。 */
 export const NAV_COOKIE = "nav";
 
-export const ASSISTANT_WIDTH = { min: 360, max: 560, default: 400 };
+export const ASSISTANT_WIDTH = { min: 340, max: 560, default: 380 };
 export type NavPrefs = {
 	assistantOpen: boolean;
 	assistantWidth: number;

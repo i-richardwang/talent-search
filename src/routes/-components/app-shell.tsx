@@ -41,17 +41,35 @@ const LazyAssistant = lazy(() =>
 
 function CopilotSlot({
 	width,
+	homeRoute,
+	homeChat,
+	stageSlot,
 	...budget
-}: { width: number } & ReturnType<typeof assistantBudget>) {
+}: {
+	width: number;
+	homeRoute: boolean;
+	homeChat: string | null;
+	stageSlot: HTMLDivElement | null;
+} & ReturnType<typeof assistantBudget>) {
 	const workspace = useWorkspaceContext();
+	const stageActive = Boolean(homeRoute && homeChat);
 	const watching = workspace?.sessions.some(
 		(s) => s.id === workspace.activeSessionId && s.running,
 	);
-	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen || watching));
+	const loaded = useOpenedOnce(
+		Boolean(stageActive || workspace?.copilotOpen || watching),
+	);
 
 	const onToggleShortcut = useEffectEvent((event: KeyboardEvent) => {
 		if (!workspace || !matchesHotkey(event, "mod+j")) return;
 		event.preventDefault();
+		if (homeRoute) {
+			const selector = stageActive
+				? ".ui-app-workspace-stage textarea"
+				: "#main textarea";
+			document.querySelector<HTMLTextAreaElement>(selector)?.focus();
+			return;
+		}
 		workspace.setCopilotOpen(!workspace.copilotOpen);
 	});
 	useEffect(() => {
@@ -63,7 +81,7 @@ function CopilotSlot({
 	return (
 		<Suspense
 			fallback={
-				workspace?.copilotOpen && budget.canDockAssistant ? (
+				!homeRoute && workspace?.copilotOpen && budget.canDockAssistant ? (
 					<div
 						className="hidden shrink-0 border-s border-border-secondary lg:block"
 						style={{ width: Math.min(width, budget.assistantMaxWidth) }}
@@ -71,7 +89,12 @@ function CopilotSlot({
 				) : null
 			}
 		>
-			<LazyAssistant {...budget} />
+			<LazyAssistant
+				{...budget}
+				homeChat={homeChat}
+				homeRoute={homeRoute}
+				stageSlot={stageSlot}
+			/>
 		</Suspense>
 	);
 }
@@ -80,8 +103,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [allRecents, setAllRecents] = useState(false);
 	const [commandOpen, setCommandOpen] = useState(false);
+	const [stageSlot, setStageSlot] = useState<HTMLDivElement | null>(null);
 	const docked = useNavDocked();
-	const { pathname } = useLocation();
+	const { pathname, searchStr } = useLocation();
+	const homeRoute = pathname === "/";
+	const homeChat = homeRoute
+		? new URLSearchParams(searchStr).get("chat")?.trim() || null
+		: null;
 	const [shownPath, setShownPath] = useState(pathname);
 	if (shownPath !== pathname) {
 		setShownPath(pathname);
@@ -100,6 +128,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 		[],
 	);
 	useEffect(() => writeNavPrefs(prefs), [prefs]);
+	const stageActive = Boolean(copilot && homeRoute && homeChat);
+	const panelOpen = copilot && !homeRoute && prefs.assistantOpen;
 	const shell = useElementWidth();
 	const shellWidth = shell.width ?? Number.POSITIVE_INFINITY;
 	const budget = assistantBudget(shellWidth, docked, prefs);
@@ -113,12 +143,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 	}).canDockAssistant;
 	const toggle = useCallback(() => {
 		const nextCollapsed = !prefs.collapsed;
-		if (!nextCollapsed && prefs.assistantOpen && docked && !canFitBoth) {
+		if (!nextCollapsed && panelOpen && docked && !canFitBoth) {
 			setPrefs({ collapsed: false, assistantOpen: false });
 			return;
 		}
 		setPrefs({ collapsed: nextCollapsed });
-	}, [prefs.collapsed, prefs.assistantOpen, docked, canFitBoth, setPrefs]);
+	}, [prefs.collapsed, panelOpen, docked, canFitBoth, setPrefs]);
 	const closeDrawer = () => setOpen(false);
 	const openAllRecents = () => {
 		setOpen(false);
@@ -129,7 +159,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		if (
 			docked &&
-			prefs.assistantOpen &&
+			panelOpen &&
 			!prefs.collapsed &&
 			!budget.canDockAssistant &&
 			canFitSolo
@@ -137,7 +167,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 			setPrefs({ collapsed: true });
 	}, [
 		docked,
-		prefs.assistantOpen,
+		panelOpen,
 		prefs.collapsed,
 		budget.canDockAssistant,
 		canFitSolo,
@@ -149,20 +179,27 @@ export function AppShell({ children }: { children: ReactNode }) {
 				setOpen(false);
 				setAllRecents(false);
 			}
-			if (next && docked && !prefs.collapsed && !canFitBoth && canFitSolo) {
+			if (
+				next &&
+				!homeRoute &&
+				docked &&
+				!prefs.collapsed &&
+				!canFitBoth &&
+				canFitSolo
+			) {
 				setPrefs({ assistantOpen: true, collapsed: true });
 				return;
 			}
 			setPrefs({ assistantOpen: next });
 		},
-		[docked, prefs.collapsed, canFitBoth, canFitSolo, setPrefs],
+		[homeRoute, docked, prefs.collapsed, canFitBoth, canFitSolo, setPrefs],
 	);
 
 	return (
 		<WorkspaceContextProvider
 			key={viewerId}
 			index={index}
-			open={copilot && prefs.assistantOpen}
+			open={panelOpen}
 			onOpenChange={setAssistantOpen}
 		>
 			<NavControlContext
@@ -201,9 +238,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 					<AppContent
 						right={
 							copilot ? (
-								<CopilotSlot width={prefs.assistantWidth} {...budget} />
+								<CopilotSlot
+									homeChat={homeChat}
+									homeRoute={homeRoute}
+									stageSlot={stageSlot}
+									width={prefs.assistantWidth}
+									{...budget}
+								/>
 							) : undefined
 						}
+						stageActive={stageActive}
+						stageRef={setStageSlot}
 					>
 						{children}
 					</AppContent>

@@ -1,19 +1,43 @@
 .ui-chat-input {
 	display: flex;
 	flex-direction: column;
-	border: 1px solid var(--color-fill);
+	border: 1px solid var(--color-border);
 	border-radius: var(--radius-lg);
 	background: var(--color-elevated);
 	box-shadow: var(--elevation-chat-input);
+	transition:
+		border-color 0.2s var(--ease-out),
+		box-shadow 0.2s var(--ease-out);
+
+	&:focus-within {
+		border-color: var(--color-primary-border);
+	}
 
 	:where(.dark) & {
 		border-color: var(--color-fill-secondary);
+
+		&:focus-within {
+			border-color: var(--color-fill);
+		}
 	}
+}
+
+.ui-chat-input-compact {
+	box-shadow: var(--elevation-sm);
 }
 
 .ui-chat-input-large {
 	border-radius: var(--radius-xl);
 	box-shadow: var(--elevation-chat-input-large);
+}
+
+.ui-chat-input-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 10px 6px;
+	border-block-end: 1px solid var(--color-divider);
 }
 
 .ui-chat-input-area,
@@ -23,6 +47,10 @@
 	font-size: var(--text-base);
 	line-height: 1.4;
 	letter-spacing: 0.02em;
+
+	.ui-chat-input-compact & {
+		min-height: 44px;
+	}
 
 	.ui-chat-input-large & {
 		min-height: 108px;
@@ -49,6 +77,10 @@
 	cursor: text;
 	background: transparent;
 	outline: none;
+
+	.ui-chat-input-compact & {
+		padding: 10px 12px 2px;
+	}
 }
 
 /* 配合 textarea 的空格原生 placeholder，用 :placeholder-shown 控制自定义占位层的显隐。 */
@@ -63,6 +95,10 @@
 	color: var(--color-fg-tertiary);
 	pointer-events: none;
 	user-select: none;
+
+	.ui-chat-input-compact & {
+		inset-block-start: 10px;
+	}
 }
 
 .ui-chat-input-textarea:not(:placeholder-shown) + .ui-chat-input-placeholder {
@@ -75,6 +111,10 @@
 	justify-content: space-between;
 	gap: 4px;
 	padding: 4px 8px 4px 4px;
+
+	.ui-chat-input-compact & {
+		padding: 4px 6px 6px 10px;
+	}
 
 	.ui-chat-input-large & {
 		padding: 4px 8px 8px;
@@ -189,6 +229,13 @@
 		color: var(--color-fg-quaternary);
 		cursor: default;
 		background: transparent;
+	}
+
+	.ui-chat-input-compact & {
+		width: 28px;
+		height: 28px;
+		border-radius: 9999px;
+		font-size: var(--text-xs);
 	}
 
 	.ui-chat-input-large & {

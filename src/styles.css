@@ -88,8 +88,8 @@
 		"Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 
 	--text-xs: 0.75rem;
-	--text-xs--line-height: 1.25rem;
-	--text-sm: 0.75rem;
+	--text-xs--line-height: 1.125rem;
+	--text-sm: 0.8125rem;
 	--text-sm--line-height: 1.25rem;
 	--text-base: 0.875rem;
 	--text-base--line-height: 1.375rem;
@@ -273,7 +273,7 @@
 	--container-detail: 25rem;
 	--container-detail-wide: 36rem;
 	--container-log: 46rem;
-	--container-nav: 17.5rem;
+	--container-nav: 15.75rem;
 	--container-admin: 64rem;
 	--container-profile: 72rem;
 	--container-profile-aside: 22rem;

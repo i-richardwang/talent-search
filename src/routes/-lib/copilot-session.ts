@@ -47,6 +47,7 @@ type Reader = {
 export function useCopilotSession(
 	context: CopilotPageContext,
 	showSearch: (id: string, first: boolean) => void,
+	onSessionCreated?: (id: string) => void,
 ) {
 	const workspace = useWorkspaceContext();
 	const active = workspace?.activeSessionId ?? null;
@@ -105,7 +106,10 @@ export function useCopilotSession(
 						case "session":
 							reader.id = event.session.id;
 							setChat((prev) => ({ ...prev, summary: event.session }));
-							if (!inputSessionId) workspace?.selectSession(event.session.id);
+							if (!inputSessionId) {
+								workspace?.selectSession(event.session.id);
+								onSessionCreated?.(event.session.id);
+							}
 							connected();
 							break;
 						case "activity": {

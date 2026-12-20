@@ -41,7 +41,11 @@ export function WorkspaceLayout({
 					</main>
 				</ScrollArea>
 			</div>
-			{wide ? <div className="h-full shrink-0">{panel}</div> : detailModal}
+			{wide && panel ? (
+				<div className="h-full shrink-0">{panel}</div>
+			) : (
+				detailModal
+			)}
 		</div>
 	);
 }

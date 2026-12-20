@@ -65,6 +65,7 @@ export function ThreadScrollArea({
 			<ScrollArea
 				className="peer size-full"
 				overflowEdgeThreshold={OVERFLOW_THRESHOLD}
+				scrollFade
 				viewportProps={{
 					className: "data-has-overflow-y:overscroll-y-contain",
 					ref: viewportRef,

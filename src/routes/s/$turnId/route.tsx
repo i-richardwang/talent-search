@@ -310,6 +310,7 @@ function Workbench() {
 							mode === "conversation" && (
 								<>
 									{working &&
+										!workspace?.copilotOpen &&
 										(progress?.trace.length ? (
 											<Process
 												steps={progress.trace}
@@ -355,6 +356,7 @@ function Workbench() {
 					/>
 				}
 				panel={
+					!copilot &&
 					(open || conversation) && (
 						<SidePanel
 							conversation={conversation}

@@ -710,7 +710,7 @@ const { PageHeader } = await import("#/routes/-components/page-header");
 const { AppShell } = await import("#/routes/-components/app-shell");
 const { navPrefsOf } = await import("#/routes/-lib/nav-prefs");
 
-test("首页与页头随账号能力切换，快捷跳转始终可用", () => {
+test("首页与页头随账号能力切换，首页不叠右侧助手按钮，快捷跳转始终可用", () => {
 	for (const modules of [SEARCH, POOL_COPILOT, WORKBENCH]) {
 		const home = (asked?: "keyword") =>
 			html(
@@ -732,7 +732,22 @@ test("首页与页头随账号能力切换，快捷跳转始终可用", () => {
 			initial,
 			modules.copilot ? /搜索方式：AI 助手/ : /搜索方式：AI 搜索/,
 		);
-		assert.equal(initial.includes('aria-label="AI 助手"'), modules.copilot);
+		assert.doesNotMatch(
+			initial,
+			/aria-label="AI 助手"/,
+			"首页已有唯一主输入区，页头不重复放右侧助手开关",
+		);
+		const workspaceHeader = html(
+			modules,
+			<WorkspaceContextProvider>
+				<PageHeader title="人才搜索" />
+			</WorkspaceContextProvider>,
+			"/s/t1",
+		);
+		assert.equal(
+			workspaceHeader.includes('aria-label="AI 助手"'),
+			modules.copilot,
+		);
 		assert.match(home("keyword"), /搜索方式：关键词搜索/);
 	}
 	assert.doesNotMatch(
@@ -741,19 +756,21 @@ test("首页与页头随账号能力切换，快捷跳转始终可用", () => {
 			<WorkspaceContextProvider>
 				<PageHeader title="人才搜索" />
 			</WorkspaceContextProvider>,
-			"/",
+			"/s/t1",
 			{ role: "user", poolAccess: "read" },
 		),
 		/AI 助手/,
 	);
 });
 
-test("助手开关与详情路由互不干扰", async () => {
+test("助手开关与详情路由互不干扰，首页即使记住展开也不弹出双输入框", async () => {
 	const host = await mount(
 		WORKBENCH,
 		<WorkspaceContextProvider>
 			<PageHeader title="搜索" />
 		</WorkspaceContextProvider>,
+		undefined,
+		"/s/t1",
 	);
 	const toggle = host.querySelector<HTMLButtonElement>(
 		'button[aria-label="AI 助手"]',
@@ -772,6 +789,7 @@ test("助手开关与详情路由互不干扰", async () => {
 				</AppShell>
 			</Routed>,
 		);
+	assert.doesNotMatch(shell("/"), /aria-pressed="true"/);
 	assert.match(shell("/s/t1"), /aria-pressed="true"/);
 	assert.match(shell("/s/t1/p/p1"), /aria-pressed="true"/);
 	assert.match(shell("/candidates/p1"), /aria-pressed="true"/);
@@ -833,6 +851,8 @@ test("桌面助手与画布并排，补充需求可直接填写，切换选人�
 			<AppShell>
 				<Canvas />
 			</AppShell>,
+			undefined,
+			"/s/t1",
 		);
 		const click = async (label: string) => {
 			const control = Array.from(host.querySelectorAll("button")).find(
@@ -851,6 +871,12 @@ test("桌面助手与画布并排，补充需求可直接填写，切换选人�
 		await click("选人");
 		assert.match(panel.textContent ?? "", /已选 1 人/);
 		assert.equal(panel.querySelector("textarea")?.value, "带过团队");
+		const removeContext = panel.querySelector<HTMLButtonElement>(
+			'button[aria-label="移除 已选 1 人"]',
+		);
+		assert.ok(removeContext, "上下文胶囊可手动移除");
+		await act(async () => removeContext.click());
+		assert.doesNotMatch(panel.textContent ?? "", /已选 1 人/);
 	} finally {
 		globalThis.matchMedia = media;
 	}
@@ -866,6 +892,8 @@ test("窄屏只挂载助手抽屉，关闭后回到画布", async () => {
 			<AppShell>
 				<PageHeader title="搜索" />
 			</AppShell>,
+			undefined,
+			"/s/t1",
 		);
 		const toggle = host.querySelector<HTMLButtonElement>(
 			'button[aria-label="AI 助手"]',
@@ -983,18 +1011,24 @@ test("助手画布保留没有选项的理解说明", async () => {
 });
 
 test("宽度预算保留 420px 画布，缩小后仍记住首选宽度", async () => {
-	const { assistantBudget } = await import("#/routes/-lib/nav-prefs");
+	const { ASSISTANT_WIDTH, assistantBudget } = await import(
+		"#/routes/-lib/nav-prefs"
+	);
 	const prefs = navPrefsOf("aw=540&w=280");
-	assert.deepEqual(assistantBudget(1060, true, prefs), {
-		assistantMaxWidth: 360,
+	const minShell = 280 + 420 + ASSISTANT_WIDTH.min;
+	assert.deepEqual(assistantBudget(minShell, true, prefs), {
+		assistantMaxWidth: ASSISTANT_WIDTH.min,
 		canDockAssistant: true,
 	});
-	assert.equal(assistantBudget(1059, true, prefs).canDockAssistant, false);
+	assert.equal(
+		assistantBudget(minShell - 1, true, prefs).canDockAssistant,
+		false,
+	);
 	assert.equal(assistantBudget(1440, false, prefs).canDockAssistant, false);
 	assert.equal(
 		assistantBudget(1024, true, { ...prefs, collapsed: true })
 			.assistantMaxWidth,
-		560,
+		ASSISTANT_WIDTH.max,
 	);
 	assert.equal(prefs.assistantWidth, 540);
 });
@@ -1103,4 +1137,189 @@ test("快捷命令只给一个 AI 入口，匹配对话可直接打开", async (
 	assert.ok(item);
 	await act(async () => item.click());
 	assert.equal(selected, "a");
+});
+
+test("首页主对话舞台承载纯对话，不渲染右侧重复侧边栏", async () => {
+	const media = globalThis.matchMedia;
+	globalThis.matchMedia = (query) =>
+		media(query.includes("64rem") ? "(min-width: 1px)" : query);
+	try {
+		const homeHost = await mount(
+			WORKBENCH,
+			<AppShell>
+				<HomeScreen
+					error={null}
+					onQuery={() => true}
+					understanding
+					asked={undefined}
+				/>
+			</AppShell>,
+			undefined,
+			"/",
+		);
+		assert.equal(homeHost.querySelector('aside[aria-label="AI 助手"]'), null);
+		assert.equal(
+			homeHost.querySelectorAll("textarea").length,
+			1,
+			"首页只存在一个输入框",
+		);
+
+		const stageHost = await mount(
+			WORKBENCH,
+			<AppShell>
+				<HomeScreen
+					error={null}
+					onQuery={() => true}
+					understanding
+					asked={undefined}
+				/>
+			</AppShell>,
+			undefined,
+			"/?chat=new",
+		);
+		await act(async () => {
+			await import("#/routes/-components/global-right-panel");
+		});
+		const stage = stageHost.querySelector(
+			'.ui-app-workspace-stage section[aria-label="AI 助手"]',
+		);
+		assert.ok(stage, "纯对话挂载在主画布居中舞台");
+		assert.equal(stageHost.querySelector('aside[aria-label="AI 助手"]'), null);
+		assert.ok(stage.querySelector('button[aria-label="返回主页"]'));
+	} finally {
+		globalThis.matchMedia = media;
+	}
+});
+
+test("助手欢迎区随页面上下文变化，全部文案使用业务用语且顶栏提供历史切换", async () => {
+	const { CopilotWelcome } = await import(
+		"#/routes/-components/copilot-welcome"
+	);
+	const { CopilotToolbar } = await import(
+		"#/routes/-components/copilot-toolbar"
+	);
+	const abilities = abilitiesOf(
+		{ role: "admin", poolAccess: "operate" },
+		WORKBENCH,
+	);
+	const personCtx = {
+		page: "person" as const,
+		personId: "X1",
+		personName: "林候选",
+	};
+	const selectedCtx = {
+		page: "search" as const,
+		turnId: "t1",
+		selectedPeople: [{ personId: "X1", name: "林候选" }],
+	};
+	const scenes = [
+		{ page: "other" as const },
+		personCtx,
+		{
+			page: "list" as const,
+			listId: "l1",
+			listName: "核心研发储备",
+		},
+		selectedCtx,
+		{ page: "follow-ups" as const },
+	];
+	for (const ctx of scenes) {
+		const text = visibleText(
+			renderToStaticMarkup(
+				<CopilotWelcome
+					abilities={abilities}
+					context={ctx}
+					onPick={() => {}}
+				/>,
+			),
+		);
+		assert.deepEqual(
+			internalWordsIn(text),
+			[],
+			`上下文 ${ctx.page} 不含禁用词`,
+		);
+	}
+	assert.match(
+		visibleText(
+			renderToStaticMarkup(
+				<CopilotWelcome
+					abilities={abilities}
+					context={personCtx}
+					onPick={() => {}}
+				/>,
+			),
+		),
+		/林候选.*提炼经历亮点/,
+	);
+	assert.match(
+		visibleText(
+			renderToStaticMarkup(
+				<CopilotWelcome
+					abilities={abilities}
+					context={selectedCtx}
+					onPick={() => {}}
+				/>,
+			),
+		),
+		/已选中 1 位人选.*对比已选人选/,
+	);
+
+	const session = {
+		id: "s1",
+		title: "算法负责人排查",
+		updatedAt: new Date().toISOString(),
+		createdAt: new Date().toISOString(),
+		searchRootId: null,
+		searchRootIds: [],
+		latestTurnId: null,
+		running: false,
+	};
+	const toolbarHost = await mount(
+		WORKBENCH,
+		<CopilotToolbar
+			hasMessages
+			onClose={() => {}}
+			onSelect={() => {}}
+			session={session}
+			sessions={[session]}
+		/>,
+		undefined,
+		"/candidates",
+	);
+	const historyBtn = toolbarHost.querySelector<HTMLButtonElement>(
+		'button[aria-label="历史对话"]',
+	);
+	assert.ok(historyBtn, "有历史对话时顶栏展示历史切换入口");
+	await act(async () => historyBtn.click());
+	assert.match(document.body.textContent ?? "", /算法负责人排查/);
+});
+
+test("左侧最近记录在业务工作区页不出现双高亮", () => {
+	const session = {
+		id: "s-active",
+		title: "架构师寻访",
+		updatedAt: "2026-10-01T00:00:00Z",
+		createdAt: "2026-09-30T00:00:00Z",
+		searchRootId: null,
+		searchRootIds: [],
+		latestTurnId: null,
+		running: false,
+	};
+	const markup = html(
+		WORKBENCH,
+		<WorkspaceContextProvider
+			index={{
+				sessions: [session],
+				activeSessionId: "s-active",
+				selectSession: () => {},
+				sessionsVersion: 0,
+				invalidateSessions: () => {},
+			}}
+		>
+			<NavContent />
+		</WorkspaceContextProvider>,
+		"/lists",
+	);
+	const activeCount = markup.match(/ui-nav-item-active/g)?.length ?? 0;
+	assert.equal(activeCount, 1, "切到寻访清单页时只有当前模块高亮");
 });

@@ -18,7 +18,7 @@ type Layer = "page" | "selection" | "overlay";
 type Patch = Partial<CopilotPageContext>;
 
 type CopilotRequest =
-	| { kind: "ask"; text: string; fresh?: boolean }
+	| { kind: "ask"; text: string; fresh?: boolean; surface?: "panel" | "stage" }
 	| { kind: "focus"; text?: string };
 interface SessionIndex {
 	activeSessionId: string | null;
@@ -77,7 +77,8 @@ export function WorkspaceContextProvider({
 		(next: CopilotRequest) => {
 			if (next.kind === "ask" && next.fresh) selectSession(null);
 			setRequest(next);
-			setCopilotOpen(true);
+			if (!(next.kind === "ask" && next.surface === "stage"))
+				setCopilotOpen(true);
 		},
 		[setCopilotOpen, selectSession],
 	);

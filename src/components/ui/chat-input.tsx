@@ -11,17 +11,25 @@ export function ChatInput({
 	size = "middle",
 	className,
 	...props
-}: ComponentProps<"div"> & { size?: "middle" | "large" }) {
+}: ComponentProps<"div"> & { size?: "compact" | "middle" | "large" }) {
 	return (
 		<div
 			className={cn(
 				"ui-chat-input",
+				size === "compact" && "ui-chat-input-compact",
 				size === "large" && "ui-chat-input-large",
 				className,
 			)}
 			{...props}
 		/>
 	);
+}
+
+export function ChatInputHeader({
+	className,
+	...props
+}: ComponentProps<"div">) {
+	return <div className={cn("ui-chat-input-header", className)} {...props} />;
 }
 
 /** 使用空格原生 placeholder 配合 CSS :placeholder-shown 控制自定义占位层（支持附加 hint），无障碍文本走 aria-placeholder。 */

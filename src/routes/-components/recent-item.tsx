@@ -1,4 +1,10 @@
-import { Link, useMatch, useNavigate, useParams } from "@tanstack/react-router";
+import {
+	Link,
+	useLocation,
+	useMatch,
+	useNavigate,
+	useParams,
+} from "@tanstack/react-router";
 import {
 	EllipsisIcon,
 	LinkIcon,
@@ -91,13 +97,20 @@ export function HistoryLink({
 			type="button"
 			onClick={() => {
 				closeDrawer?.();
-				workspace?.openSession(session.id);
-				if (session.latestTurnId)
+				if (session.latestTurnId) {
+					workspace?.openSession(session.id);
 					void navigate({
 						to: "/s/$turnId",
 						params: { turnId: session.latestTurnId },
 						search: {},
 					});
+					return;
+				}
+				workspace?.selectSession(session.id);
+				void navigate({
+					to: "/",
+					search: { chat: session.id },
+				});
 			}}
 		/>
 	);
@@ -105,11 +118,19 @@ export function HistoryLink({
 
 export function RecentItem({ record }: { record: HistoryItem }) {
 	// 列表记录以链尾 turnId 标识，与当前搜索链末尾比较以高亮正在查看的链
-	const latest = useMatch({
+	const searchMatch = useMatch({
 		from: "/s/$turnId",
-		select: (match) => match.loaderData?.thread.at(-1)?.id,
+		select: (match) => ({
+			latest: match.loaderData?.thread.at(-1)?.id,
+			root: match.loaderData?.thread[0]?.id,
+		}),
 		shouldThrow: false,
 	});
+	const latest = searchMatch?.latest;
+	const root = searchMatch?.root;
+	const { pathname, searchStr } = useLocation();
+	const homeChat =
+		pathname === "/" ? new URLSearchParams(searchStr).get("chat") : null;
 	const remove = useRemoveRecent();
 	const workspace = useWorkspaceContext();
 	const { reload } = useRecents();
@@ -119,13 +140,14 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 	const removeSession = (item: CopilotSessionSummary) =>
 		confirmModal({
 			title: "删除对话",
-			content: `删除「${label}」后无法恢复，关联的搜索记录会保留。`,
+			content: `删除「${label}」的对话记录后无法恢复，已生成的搜索名单仍可查看。`,
 			okText: "删除",
 			onOk: async () => {
 				try {
 					await deleteCopilotSession({ data: { sessionId: item.id } });
 					if (workspace?.activeSessionId === item.id)
 						workspace.selectSession(null);
+					if (homeChat === item.id) void navigateToHome();
 					workspace?.invalidateSessions();
 					await reload();
 				} catch {
@@ -133,6 +155,8 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 				}
 			},
 		});
+	const navigate = useNavigate();
+	const navigateToHome = () => navigate({ to: "/", search: {} });
 	const items: DropdownItem[] = [
 		...(turnId
 			? [
@@ -175,7 +199,11 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 				}
 				active={
 					session
-						? workspace?.activeSessionId === session.id
+						? homeChat === session.id ||
+							(Boolean(latest) &&
+								workspace?.activeSessionId === session.id &&
+								(session.latestTurnId === latest ||
+									(root !== undefined && session.searchRootIds.includes(root))))
 						: turnId === latest
 				}
 				icon={"id" in record ? SparklesIcon : recentIcon(record)}

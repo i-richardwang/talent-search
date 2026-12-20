@@ -68,7 +68,7 @@ const NavDrawerAnchor = createContext<HTMLElement | null>(null);
 const DETAIL_SPLIT_MIN = 900;
 
 /** 导航栏宽度（px），默认值与 --container-nav 保持一致。 */
-export const NAV_WIDTH = { default: 280, max: 400, min: 240 } as const;
+export const NAV_WIDTH = { default: 252, max: 360, min: 228 } as const;
 
 export function AppLayout({
 	navCollapsed = false,
@@ -245,9 +245,13 @@ export function AppNavDrawerClose({ onClose }: { onClose: () => void }) {
 export function AppContent({
 	children,
 	right,
+	stageActive = false,
+	stageRef,
 }: {
 	children: ReactNode;
 	right?: ReactNode;
+	stageActive?: boolean;
+	stageRef?: (node: HTMLDivElement | null) => void;
 }) {
 	const workspace = useElementWidth();
 	const [detailSlot, setDetailSlot] = useState<HTMLDivElement | null>(null);
@@ -264,11 +268,13 @@ export function AppContent({
 				<div
 					className="ui-app-workspace"
 					data-detail-focus={focus || undefined}
+					data-stage-active={stageActive || undefined}
 					ref={workspace.ref}
 				>
 					<div className="ui-app-workspace-main">
 						<ContentDetailContext value={slot}>{children}</ContentDetailContext>
 					</div>
+					<div className="ui-app-workspace-stage" ref={stageRef} />
 					<div className="ui-app-workspace-detail" ref={setDetailSlot} />
 				</div>
 				{right}

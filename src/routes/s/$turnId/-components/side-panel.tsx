@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
-import { NavHeaderTitle } from "#/components/ui/app-layout";
+import {
+	ContentDetailContext,
+	NavHeaderTitle,
+} from "#/components/ui/app-layout";
 import { DraggablePanel } from "#/components/ui/draggable-panel";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { useStoredWidth } from "../../../-lib/stored";
@@ -46,14 +49,16 @@ export function SidePanel({
 				size={width}
 			>
 				{open ? (
-					<ScrollArea
-						className="size-full min-h-0"
-						viewportProps={{
-							className: "data-has-overflow-y:overscroll-y-contain",
-						}}
-					>
-						{detail}
-					</ScrollArea>
+					<ContentDetailContext value={null}>
+						<ScrollArea
+							className="size-full min-h-0"
+							viewportProps={{
+								className: "data-has-overflow-y:overscroll-y-contain",
+							}}
+						>
+							{detail}
+						</ScrollArea>
+					</ContentDetailContext>
 				) : (
 					conversation && (
 						<>

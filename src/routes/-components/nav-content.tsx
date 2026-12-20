@@ -1,4 +1,9 @@
-import { Link, useLoaderData, useMatchRoute } from "@tanstack/react-router";
+import {
+	Link,
+	useLoaderData,
+	useLocation,
+	useMatchRoute,
+} from "@tanstack/react-router";
 import {
 	ActivityIcon,
 	BookUserIcon,
@@ -41,6 +46,9 @@ export function NavContent() {
 	const control = useNavControl();
 	const closeDrawer = use(InDrawer);
 	const matchRoute = useMatchRoute();
+	const { pathname, searchStr } = useLocation();
+	const homeChat =
+		pathname === "/" ? new URLSearchParams(searchStr).get("chat") : null;
 
 	const on = (
 		to:
@@ -76,13 +84,14 @@ export function NavContent() {
 			</AppNavHeader>
 			<div className="mt-px flex flex-col gap-0.5 px-1">
 				<NavItem
-					active={on("/") && !(copilot && workspace?.activeSessionId)}
+					active={on("/") && !homeChat}
 					icon={SquarePenIcon}
 					render={
 						<Link
+							search={{}}
 							to="/"
 							onClick={() => {
-								if (copilot) workspace?.openSession(null);
+								if (copilot) workspace?.selectSession(null);
 								closeDrawer?.();
 							}}
 						/>

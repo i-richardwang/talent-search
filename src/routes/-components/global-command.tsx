@@ -1,4 +1,8 @@
-import { useLoaderData, useNavigate } from "@tanstack/react-router";
+import {
+	useLoaderData,
+	useLocation,
+	useNavigate,
+} from "@tanstack/react-router";
 import {
 	ActivityIcon,
 	BookUserIcon,
@@ -44,6 +48,8 @@ export function GlobalCommandMenu({
 	const { copilot } = useViewerPermissions();
 	const { modules } = useDeployment();
 	const navigate = useNavigate();
+	const { pathname } = useLocation();
+	const homeRoute = pathname === "/";
 	const { commit } = useCommit();
 	const workspace = useWorkspaceContext();
 	const [query, setQuery] = useState("");
@@ -120,6 +126,16 @@ export function GlobalCommandMenu({
 					icon: SparklesIcon,
 					onSelect: () => {
 						handleOpenChange(false);
+						if (homeRoute) {
+							workspace.requestCopilot({
+								kind: "ask",
+								fresh: true,
+								surface: "stage",
+								text: trimmed,
+							});
+							void navigate({ to: "/", search: { chat: "new" } });
+							return;
+						}
 						workspace.requestCopilot({ kind: "ask", text: trimmed });
 					},
 				},
@@ -189,13 +205,17 @@ export function GlobalCommandMenu({
 				icon: SparklesIcon,
 				onSelect: () => {
 					handleOpenChange(false);
-					workspace?.openSession(s.id);
-					if (s.latestTurnId)
+					if (s.latestTurnId) {
+						workspace?.openSession(s.id);
 						void navigate({
 							to: "/s/$turnId",
 							params: { turnId: s.latestTurnId },
 							search: {},
 						});
+						return;
+					}
+					workspace?.selectSession(s.id);
+					void navigate({ to: "/", search: { chat: s.id } });
 				},
 			})),
 		});
@@ -224,11 +244,11 @@ export function GlobalCommandMenu({
 			keywords: "home search new 新搜索 新对话 首页",
 			icon: SquarePenIcon,
 			onSelect: () => {
-				if (copilot) workspace?.openSession(null);
-				void navigate({ to: "/" });
+				if (copilot) workspace?.selectSession(null);
+				void navigate({ to: "/", search: {} });
 			},
 		},
-		...(copilot && workspace
+		...(copilot && workspace && !homeRoute
 			? [
 					{
 						id: "action:copilot",

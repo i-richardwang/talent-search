@@ -1,6 +1,8 @@
 import { Link, useRouter } from "@tanstack/react-router";
 import {
+	ChevronDownIcon,
 	ChevronLeftIcon,
+	ChevronUpIcon,
 	Maximize2Icon,
 	RotateCwIcon,
 	XIcon,
@@ -135,15 +137,20 @@ export function Person({
 	today,
 	evidence,
 	turnIds,
+	navigation,
 }: {
 	data: PersonData;
 	today: string;
 	evidence: Evidence[];
 	turnIds: readonly string[];
+	navigation?: { prev?: () => void; next?: () => void };
 }) {
 	const { person } = data;
 	const slot = use(ContentDetailContext);
 	const focused = Boolean(slot && !slot.split);
+	const prev = navigation?.prev;
+	const next = navigation?.next;
+	const hasNavigation = Boolean(prev || next);
 	const backLink = (
 		<Link
 			from="/s/$turnId/p/$personId"
@@ -160,6 +167,28 @@ export function Person({
 				right={
 					<>
 						<PersonActions owner={data.owner} person={person} />
+						{hasNavigation && (
+							<>
+								<ActionIcon
+									className="max-sm:hidden"
+									disabled={!prev}
+									icon={ChevronUpIcon}
+									onClick={prev}
+									size="header"
+									title="上一位"
+									tooltipProps={{ hotkey: "up", placement: "bottom" }}
+								/>
+								<ActionIcon
+									className="max-sm:hidden"
+									disabled={!next}
+									icon={ChevronDownIcon}
+									onClick={next}
+									size="header"
+									title="下一位"
+									tooltipProps={{ hotkey: "down", placement: "bottom" }}
+								/>
+							</>
+						)}
 						<ActionIcon
 							icon={Maximize2Icon}
 							render={

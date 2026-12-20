@@ -53,10 +53,8 @@ export function HomeScreen({
 }) {
 	const { page: recent } = useHistory();
 	const { copilot } = useViewerPermissions();
-	const nav = useNavControl();
 	const hasTodos = Boolean(todos && (todos.follow || todos.imports));
 	const dashboard = hasTodos || lists.length > 0;
-	const sidebarShowsRecent = Boolean(copilot && nav?.docked && nav?.expanded);
 	const mode: SearchMode =
 		(copilot || understanding) && asked !== "keyword"
 			? "conversation"
@@ -68,7 +66,7 @@ export function HomeScreen({
 			layout={(parts) => (
 				<AppHome
 					dashboard={dashboard}
-					header={<PageHeader title={null} />}
+					header={<PageHeader hideAssistant title={null} />}
 					input={parts.input}
 					title={
 						copilot && mode === "conversation"
@@ -123,9 +121,11 @@ export function HomeScreen({
 						</GroupBlock>
 					)}
 
-					{recent === null || recent.total > 0
-						? !(dashboard && sidebarShowsRecent) && <RecentBlock />
-						: parts.starters}
+					{recent === null || recent.total > 0 ? (
+						<RecentBlock />
+					) : (
+						parts.starters
+					)}
 				</AppHome>
 			)}
 			mode={mode}

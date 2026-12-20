@@ -24,10 +24,12 @@ export function PageHeader({
 	title,
 	right,
 	leadingAction,
+	hideAssistant = false,
 }: {
 	title: ReactNode;
 	right?: ReactNode;
 	leadingAction?: ReactNode;
+	hideAssistant?: boolean;
 }) {
 	const nav = useNavControl();
 	const { copilot } = useViewerPermissions();
@@ -60,6 +62,7 @@ export function PageHeader({
 			}
 			right={
 				copilot &&
+				!hideAssistant &&
 				workspace &&
 				!(workspace.copilotOpen && nav?.canDockAssistant) ? (
 					<>
