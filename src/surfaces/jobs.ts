@@ -21,6 +21,16 @@ const QUEUE = {
 	heartbeatSeconds: 60,
 } satisfies UpdateQueueOptions;
 
+/**
+ * 一轮最多读 8 份简历，逐份调离线视觉模型，给足一小时；进程崩溃靠心跳释放 exclusive 队列。
+ * 不重试：没处理完的简历仍是待处理状态，下一分钟的排班接着读。
+ */
+const RESUME_QUEUE = {
+	retryLimit: 0,
+	expireInSeconds: 60 * 60,
+	heartbeatSeconds: 60,
+} satisfies UpdateQueueOptions;
+
 async function setup(boss: PgBoss): Promise<void> {
 	reviewJudge();
 	boss.on("error", (error) => console.error("pg-boss：", error));
@@ -46,6 +56,7 @@ async function setup(boss: PgBoss): Promise<void> {
 		return;
 	}
 	await boss.createQueue("resume-import", { policy: "exclusive" });
+	await boss.updateQueue("resume-import", RESUME_QUEUE);
 	await boss.schedule("resume-import", "* * * * *");
 	await boss.work("resume-import", async () => {
 		let published = false;
