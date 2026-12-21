@@ -21,6 +21,7 @@ const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const api = await import("#/capabilities/pool/talent-import");
 const { parseResume } = await import("#/agents/ingestion/resume-parser");
 const { runTask } = await import("#/agents/corpus/tasks");
+const { personDetail } = await import("#/capabilities/people/data");
 
 const SAMPLE = "src/capabilities/corpus/sources/sample";
 const sync = async (part?: "knowledge") => {
@@ -160,9 +161,16 @@ test("外部人才库候选人的经历按声明的公司名、别名对上公�
 			[
 				["恒言咨询", "恒言咨询"],
 				["澜图信息", "澜图信息技术有限公司"],
-				// 大小写不同的写法要等下一次同步按同一套规则认出来。
-				["CHANGFENG Soft", null],
+				// 大小写不同的写法不必等下一次同步，检索目录当场按同一套规则对上。
+				["CHANGFENG Soft", "长风软件"],
 			],
+		);
+		assert.ok(before[2]?.industries?.includes("金融科技"));
+		// 详情页与检索目录用同一套规则，搜得到的行业在详情里也看得到。
+		const detail = await personDetail("all", imported.person_id);
+		assert.deepEqual(
+			detail?.timeline.map((segment) => segment.mainIndustries.length > 0),
+			[true, true, true],
 		);
 		assert.deepEqual(before[0]?.company_circles, ["三大咨询"]);
 		assert.ok(before[0]?.industries?.includes("咨询"));
@@ -178,4 +186,53 @@ test("外部人才库候选人的经历按声明的公司名、别名对上公�
 	} finally {
 		process.env.TALENT_CSV_DIR = current ?? "";
 	}
+});
+
+test("公司写法原样相等优先；只差大小写和首尾空白的，唯一对到一家才算，一段经历始终只出一行", async () => {
+	await pool.query(
+		`insert into company (name, group_name, industries, main_industries, circles)
+		 select name, name, '{}', '{}', '{}' from unnest($1::text[]) as name`,
+		[["合成甲公司", "合成乙公司"]],
+	);
+	await pool.query(
+		`insert into company_alias (raw_name, company)
+		 select * from unnest($1::text[], $2::text[])`,
+		[
+			["合成甲公司", "Hecheng AB", "HECHENG AB", "合成甲", "合成甲 "],
+			["合成甲公司", "合成甲公司", "合成乙公司", "合成甲公司", "合成甲公司"],
+		],
+	);
+	await pool.query(
+		"insert into person (person_id, name) values ('spelling-1', '合成候选人丙')",
+	);
+	const spellings = [
+		"Hecheng AB",
+		"HECHENG AB",
+		" hecheng ab ",
+		"  合成甲公司 ",
+		"合成甲",
+		"没登记过的公司",
+	];
+	await pool.query(
+		`insert into experience (person_id, kind, start_date, end_date, company, months)
+		 select 'spelling-1', 'external', make_date(2010 + at::int, 1, 1), make_date(2010 + at::int, 12, 31), company, 12
+		 from unnest($1::text[]) with ordinality as s(company, at)`,
+		[spellings],
+	);
+	assert.deepEqual(
+		(await enriched("spelling-1")).map((row) => [
+			row.company,
+			row.company_name,
+		]),
+		[
+			["Hecheng AB", "合成甲公司"],
+			["HECHENG AB", "合成乙公司"],
+			// 两种登记写法各对一家，哪家都不算。
+			[" hecheng ab ", null],
+			["  合成甲公司 ", "合成甲公司"],
+			// 同一家登记了几种只差空白的写法，不会把一段经历连成几行。
+			["合成甲", "合成甲公司"],
+			["没登记过的公司", null],
+		],
+	);
 });

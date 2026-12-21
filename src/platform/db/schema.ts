@@ -906,12 +906,29 @@ export const company = pgTable("company", {
 	circles: text("circles").array().notNull(),
 });
 
-export const companyAlias = pgTable("company_alias", {
-	rawName: text("raw_name").primaryKey(),
-	company: text("company")
-		.notNull()
-		.references(() => company.name, { onDelete: "cascade" }),
-});
+export const companyAlias = pgTable(
+	"company_alias",
+	{
+		rawName: text("raw_name").primaryKey(),
+		company: text("company")
+			.notNull()
+			.references(() => company.name, { onDelete: "cascade" }),
+	},
+	(t) => [index("company_alias_name_key").on(sql`lower(btrim(${t.rawName}))`)],
+);
+
+/** 只差大小写与首尾空白的写法里，唯一对到一家公司的才算数；与同步时认写法的规则一致。 */
+const COMPANY_BY_NAME_KEY = `select lower(btrim(raw_name)) as name_key, min(company) as company
+		from company_alias group by 1 having min(company) = max(company)`;
+
+/** 单段经历的公司写法对到哪家：原样相等优先，其次按上面的规则。逐行探查，只用于按人取少量经历；整表读走经历目录视图。 */
+export function companyOf(spelling: SQLWrapper) {
+	return sql`coalesce(
+		(select ca.company from company_alias ca where ca.raw_name = ${spelling}),
+		(select min(ca.company) from company_alias ca
+			where lower(btrim(ca.raw_name)) = lower(btrim(${spelling}))
+			having min(ca.company) = max(ca.company)))`;
+}
 
 export const employeeRecord = pgTable(
 	"employee_record",
@@ -976,6 +993,11 @@ export const catalogPerson = catalog
 		nullif(cur_seq_l2, '') as cur_seq_l2, nullif(cur_seq_l3, '') as cur_seq_l3
 	from (${CARDS}) card`);
 
+/**
+ * 公司写法原样相等的优先（cx），否则不分大小写与首尾空白地对（cl），外部人才库新录入的写法不必等下一次同步。
+ * 两条连接链各自独立、都是唯一键上的等值连接：查询不取公司列时规划器能把四个连接整个消掉，取时走哈希连接。
+ * 合成一条链（连接条件里互相引用）或写成相关子查询，都会失去其中之一。
+ */
 export const catalogExperience = catalog
 	.view("experience", {
 		id: integer("id"),
@@ -1005,10 +1027,11 @@ export const catalogExperience = catalog
 		nullif(e.company, '') as company,
 		nullif(e.company_meta ->> 'company_tag', '') as company_tag,
 		nullif(e.company_meta ->> 'nature', '') as company_nature,
-		c.name as company_name, c.group_name as company_group,
-		nullif(c.main_industries, '{}') as main_industries,
-		nullif(c.industries, '{}') as industries,
-		nullif(c.circles, '{}') as company_circles,
+		coalesce(cx.name, cl.name) as company_name,
+		coalesce(cx.group_name, cl.group_name) as company_group,
+		nullif(coalesce(cx.main_industries, cl.main_industries), '{}') as main_industries,
+		nullif(coalesce(cx.industries, cl.industries), '{}') as industries,
+		nullif(coalesce(cx.circles, cl.circles), '{}') as company_circles,
 		nullif(e.department, '') as department,
 		nullif(e.department_path, '') as department_path,
 		nullif(e.title, '') as title, nullif(e.level, '') as level,
@@ -1027,8 +1050,11 @@ export const catalogExperience = catalog
 			)
 			select word from up order by word) as skills
 	from experience e
-	left join company_alias ca on ca.raw_name = e.company and e.kind = 'external'
-	left join company c on c.name = ca.company
+	left join company_alias exact on exact.raw_name = e.company and e.kind = 'external'
+	left join company cx on cx.name = exact.company
+	left join (${sql.raw(COMPANY_BY_NAME_KEY)}) loose
+		on loose.name_key = lower(btrim(e.company)) and e.kind = 'external'
+	left join company cl on cl.name = loose.company
 	where not e.unemployed and ((${ALL} and ${POOL_ON}) or e.id in (${SEGMENTS}))`);
 
 export const catalogRating = catalog
@@ -1342,6 +1368,7 @@ export const auditEvent = pgTable(
 			.on(t.id)
 			.where(sql`${t.userId} is not null`),
 		index("audit_event_people").using("gin", t.personIds),
+		index("audit_event_action").on(t.action, t.id.desc().nullsFirst()),
 		check(
 			"audit_event_actor_subject_v2",
 			sql`
@@ -1383,6 +1410,12 @@ export const taskRun = pgTable(
 		error: text("error"),
 	},
 	(t) => [
+		// 与查询里的 desc 同为 NULLS FIRST，规划器才会用它免排序。
+		index("task_run_kind_recent").on(
+			t.kind,
+			t.startedAt.desc().nullsFirst(),
+			t.id.desc().nullsFirst(),
+		),
 		check(
 			"task_run_request_origin",
 			sql`
@@ -1408,6 +1441,8 @@ export const term = pgTable(
 		reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
 	},
 	(t) => [
+		index("term_canonical").on(t.canonical),
+		index("term_parent").on(t.parent),
 		check(
 			"term_parent_on_canonical",
 			sql`${t.parent} is null or (${t.canonical} = ${t.word} and ${t.parent} <> ${t.word})`,
@@ -1475,7 +1510,6 @@ export const experiencePhrase = pgTable(
 	(t) => [
 		primaryKey({ columns: [t.experienceId, t.route, t.phraseId] }),
 		index("experience_phrase_phrase").on(t.phraseId),
-		// drizzle-kit push 只比较 check 名称；改变表达式时同步改名。
 		check(
 			"experience_phrase_route_valid_8",
 			sql`${t.route} in ('role', 'title', 'description', 'skill')`,

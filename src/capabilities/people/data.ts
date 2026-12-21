@@ -19,7 +19,7 @@ import { catalogSchema } from "#/platform/db/catalog-schema";
 import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
 import {
 	company,
-	companyAlias,
+	companyOf,
 	experience,
 	personCard,
 } from "#/platform/db/schema";
@@ -216,8 +216,7 @@ export function personDetail(scope: Scope, reference: string, listId?: string) {
 					where ep.experience_id = ${experience.id} and ep.route = 'skill'), '[]'::json)`,
 			})
 			.from(experience)
-			.leftJoin(companyAlias, eq(companyAlias.rawName, experience.company))
-			.leftJoin(company, eq(company.name, companyAlias.company))
+			.leftJoin(company, eq(company.name, companyOf(experience.company)))
 			.where(eq(experience.personId, profile.person.personId))
 			.orderBy(asc(experience.startDate), asc(experience.id));
 		return { ...profile, timeline } satisfies PersonDetail;

@@ -603,6 +603,14 @@ export async function whereTree(
 	}
 }
 
+const INT4_MAX = 2_147_483_647;
+
+/** 整数按整数绑定：一律当 numeric 时，日期加减天数、数组下标这类只收整数的写法会报类型错，整数列的比较也用不上索引。 */
+function numericType(value: number): "int" | "bigint" | "numeric" {
+	if (!Number.isSafeInteger(value)) return "numeric";
+	return value >= -INT4_MAX - 1 && value <= INT4_MAX ? "int" : "bigint";
+}
+
 function build(
 	where: string,
 	params: Readonly<Record<string, ParamValue>>,
@@ -634,7 +642,7 @@ function build(
 		if ("text" in p) return sql.raw(p.text);
 		const value = params[p.param] as ParamValue;
 		return typeof value === "number"
-			? sql`${sql.param(value)}::numeric`
+			? sql`${sql.param(value)}::${sql.raw(numericType(value))}`
 			: sql`${sql.param(value)}`;
 	});
 	return sql`(${sql.join(chunks, sql.raw(" "))})`;

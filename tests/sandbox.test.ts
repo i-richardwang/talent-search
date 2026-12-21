@@ -89,8 +89,27 @@ describe("解析白名单接受的写法", () => {
 	test("注释去掉，参数绑定，数字参数按数值比", async () => {
 		const q = await text("e.months >= :m -- ' or true", EXPERIENCE, { m: 24 });
 		assert.ok(!q.sql.includes("--"), q.sql);
-		assert.ok(q.sql.includes("::numeric"), q.sql);
+		assert.ok(q.sql.includes("::int"), q.sql);
 		assert.deepEqual(q.params, [24]);
+	});
+
+	test("整数参数按整数绑定，放不进 int 的用 bigint，小数用 numeric", async () => {
+		const q = await text(
+			"e.months >= :m and e.months >= :lowest and e.months < :huge and e.months * :ratio >= :float and e.months < :beyond",
+			EXPERIENCE,
+			{
+				m: 24,
+				lowest: -2_147_483_648,
+				huge: 2_147_483_648,
+				ratio: 0.5,
+				float: 1e-7,
+				beyond: 2 ** 60,
+			},
+		);
+		assert.deepEqual(
+			[...q.sql.matchAll(/\$\d+::(\w+)/g)].map((match) => match[1]),
+			["int", "int", "bigint", "numeric", "numeric", "numeric"],
+		);
 	});
 
 	test("关键词链的条件表和关键词框编译出的每一种写法都过得了白名单", async () => {
@@ -247,6 +266,23 @@ describe("只读角色", () => {
 			),
 			"42501",
 		);
+	});
+
+	test("整数参数能做日期加减，小数参数照常参与运算", async () => {
+		const compiled = await compileWhere(
+			"e.start_date + :days > e.start_date and e.months * :ratio < e.months and e.months < :huge",
+			{ days: 30, ratio: 0.5, huge: 2_147_483_648 },
+			EXPERIENCE,
+		);
+		assert.ok(compiled.ok);
+		const counted = await db.transaction((tx) =>
+			restricted(tx, () =>
+				tx.execute<{ total: number; kept: number }>(
+					sql`select count(*)::int as total, count(*) filter (where ${compiled.sql})::int as kept from experience e`,
+				),
+			),
+		);
+		assert.equal(counted.rows.length, 1);
 	});
 
 	test("只读：建表不行", async () => {
