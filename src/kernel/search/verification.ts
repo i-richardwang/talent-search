@@ -26,7 +26,10 @@ export type SegmentConclusion = {
 export type ClaimVerification = Omit<SegmentVerdict, "verdict"> & {
 	conditionId: string;
 	mode: Mode;
+	/** 已有结论里最好的一档；还有段没核验时可能再变好，排除项则可能因此踩中。 */
 	status: ClaimStatus;
+	/** 命中的段是否都已有结论。status 与 complete 各说各的：一个说目前最好的证据，一个说还要不要接着核验。 */
+	complete: boolean;
 	experienceId: number | null;
 };
 export type PersonVerification = {
@@ -49,48 +52,44 @@ export type VerificationClaim = {
 	segments: readonly { experienceId: number; result: SegmentVerdict | null }[];
 };
 
+const BEST_FIRST = ["fit", "borderline", "pending", "unfit"] as const;
+
+/** 一条条件在一个人身上的结论：各段取最好的一档，没有命中段为未命中。 */
+export function claimStatusOf(
+	verdicts: readonly (Verdict | null)[],
+): ClaimStatus {
+	if (verdicts.length === 0) return "absent";
+	const found = new Set<Assessment>(verdicts.map((v) => v ?? "pending"));
+	return BEST_FIRST.find((status) => found.has(status)) ?? "unfit";
+}
+
 function aggregateClaim({
 	conditionId,
 	mode,
 	segments,
 }: VerificationClaim): ClaimVerification {
-	const empty = {
+	const status = claimStatusOf(segments.map((s) => s.result?.verdict ?? null));
+	const claim = {
 		conditionId,
 		mode,
+		status,
+		complete: segments.every((s) => s.result !== null),
 		score: null,
 		quote: null,
 		reason: null,
 		experienceId: null,
 	};
-	const [first] = segments;
-	if (!first) return { ...empty, status: "absent" };
-	for (const status of ["fit", "borderline"] as const) {
-		let best: ClaimVerification | null = null;
-		for (const { experienceId, result } of segments) {
-			if (
-				result?.verdict !== status ||
-				(best && (best.score ?? 0) >= (result.score ?? 0))
-			)
-				continue;
-			best = {
-				conditionId,
-				mode,
-				status,
-				experienceId,
-				score: result.score,
-				quote: result.quote,
-				reason: result.reason,
-			};
-		}
-		if (best) return best;
+	if (status === "absent" || status === "pending") return claim;
+	let best: (typeof segments)[number] | undefined;
+	for (const segment of segments) {
+		if (segment.result?.verdict !== status) continue;
+		// 同档取最高分；不符没有分数，取第一段。
+		if (!best || (segment.result.score ?? 0) > (best.result?.score ?? 0))
+			best = segment;
 	}
-	if (segments.some((s) => !s.result)) return { ...empty, status: "pending" };
-	return {
-		...empty,
-		status: "unfit",
-		experienceId: first.experienceId,
-		reason: first.result?.reason ?? null,
-	};
+	if (!best?.result) return claim;
+	const { score, quote, reason } = best.result;
+	return { ...claim, experienceId: best.experienceId, score, quote, reason };
 }
 
 const NEGATED: Record<Assessment, Assessment> = {
@@ -101,9 +100,28 @@ const NEGATED: Record<Assessment, Assessment> = {
 };
 
 /** 约束是否成立：未命中即不成立；排除项取反，与必须项互为对偶。 */
-function holds({ mode, status }: ClaimVerification): Assessment {
+function holds({
+	mode,
+	status,
+}: Pick<ClaimVerification, "mode" | "status">): Assessment {
 	const met = status === "absent" ? "unfit" : status;
 	return mode === "exclude" ? NEGATED[met] : met;
+}
+
+/** 一个人的结论只由必须项与排除项决定；没有约束性条件时取加分项里最好的一档，不判不符。 */
+export function personStatusOf(
+	claims: readonly Pick<ClaimVerification, "mode" | "status">[],
+): VerificationStatus {
+	const constraints = claims.filter((c) => c.mode !== "boost").map(holds);
+	if (constraints.length === 0)
+		return (
+			(["fit", "borderline", "pending"] as const).find((s) =>
+				claims.some((c) => c.status === s),
+			) ?? "neutral"
+		);
+	if (constraints.includes("unfit")) return "unfit";
+	if (constraints.every((s) => s === "fit")) return "fit";
+	return constraints.includes("borderline") ? "borderline" : "pending";
 }
 
 export function aggregatePersonVerification(
@@ -111,23 +129,12 @@ export function aggregatePersonVerification(
 	inputs: readonly VerificationClaim[],
 ): PersonVerification {
 	const claims = inputs.map(aggregateClaim);
-	const constraints = claims.filter((c) => c.mode !== "boost").map(holds);
-	const status: VerificationStatus = constraints.length
-		? constraints.includes("unfit")
-			? "unfit"
-			: constraints.every((s) => s === "fit")
-				? "fit"
-				: constraints.includes("borderline")
-					? "borderline"
-					: "pending"
-		: ((["fit", "borderline", "pending"] as const).find((s) =>
-				claims.some((c) => c.status === s),
-			) ?? "neutral");
-	return { personId, status, claims };
+	return { personId, status: personStatusOf(claims), claims };
 }
 
+/** 只要还有命中段没结论就要接着核验，哪怕已有的结论看上去够下判断。 */
 export function needsVerification(v: PersonVerification): boolean {
-	return v.claims.some((c) => c.status === "pending");
+	return v.claims.some((c) => !c.complete);
 }
 
 export function segmentConclusions(

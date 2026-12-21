@@ -15,6 +15,7 @@ import type { Engagement } from "#/kernel/engagement";
 import type { ExperienceType } from "#/kernel/experience";
 import type { ModuleSet } from "#/kernel/modules";
 import type { Claim } from "#/kernel/search/query";
+import { claimStatusOf, personStatusOf } from "#/kernel/search/verification";
 import type { SearchFilters } from "./params";
 import {
 	type ClaimBasis,
@@ -24,12 +25,14 @@ import {
 } from "./result";
 import {
 	BOOST_WEIGHT,
+	borderlineFactor,
 	DESCRIPTION_WEIGHT,
 	ENGAGEMENT_FACTOR,
 	matchFactor,
 	RECENCY_HALF,
 	type Route,
 	TENURE_HALF,
+	UNFIT_FACTOR,
 } from "./weights";
 
 export type PopulationFact = DimSource & { personId: string };
@@ -62,9 +65,9 @@ function matchWeight(f: Fact) {
 		f.verdict === "fit"
 			? matchFactor(f.matchScore)
 			: f.verdict === "borderline"
-				? 0.85
+				? borderlineFactor(f.matchScore)
 				: f.verdict === "unfit"
-					? 0.15
+					? UNFIT_FACTOR
 					: 1;
 	return engagement * factor;
 }
@@ -88,11 +91,21 @@ export function gapMonths(endDate: string | null, now: Date) {
 	return m > 0 ? m : 0;
 }
 
+/**
+ * 一条主张对名次的贡献。谁在名单上看全部命中段（basisOf），与有没有核验结论无关；
+ * 打分只看没被核验为不符的段，全部不符时 depth 为 null，依据仍报命中的段。
+ */
 function claimValue(claim: Claim, facts: Fact[] | undefined, now: Date) {
 	if (!facts) return null;
-	const basis = basisOf(claim, facts);
-	if (!basis) return null;
-	const best = facts.reduce((max, fact) => Math.max(max, matchWeight(fact)), 0);
+	const recalled = basisOf(claim, facts);
+	if (!recalled) return null;
+	const scoring = facts.filter((f) => f.verdict !== "unfit");
+	if (scoring.length === 0) return { depth: null, basis: recalled };
+	const basis = tenureOf(scoring);
+	const best = scoring.reduce(
+		(max, fact) => Math.max(max, matchWeight(fact)),
+		0,
+	);
 	return {
 		depth:
 			best *
@@ -102,8 +115,8 @@ function claimValue(claim: Claim, facts: Fact[] | undefined, now: Date) {
 	};
 }
 
-function basisOf(claim: Claim, facts: readonly Fact[]): ClaimBasis | null {
-	if (facts.length === 0) return null;
+/** 同一段有几条说法命中时月份和段数都只算一次。 */
+function tenureOf(facts: readonly Fact[]): ClaimBasis {
 	const seen = new Set<number>();
 	let months = 0;
 	let endDate: string | null | undefined;
@@ -115,8 +128,13 @@ function basisOf(claim: Claim, facts: readonly Fact[]): ClaimBasis | null {
 		else if (endDate !== null && (!endDate || f.endDate > endDate))
 			endDate = f.endDate;
 	}
-	if (claim.minMonths && months < claim.minMonths) return null;
 	return { segments: seen.size, months, endDate: endDate ?? null };
+}
+
+function basisOf(claim: Claim, facts: readonly Fact[]): ClaimBasis | null {
+	if (facts.length === 0) return null;
+	const basis = tenureOf(facts);
+	return claim.minMonths && basis.months < claim.minMonths ? null : basis;
 }
 
 type Person = Map<number, Fact[]>;
@@ -155,7 +173,10 @@ function complete(p: Person, claims: Claim[]) {
 	return true;
 }
 
-/** 必须项的证据全部不符，或已确认踩中带判据的排除项（vetoed），两者对偶，同样沉底。 */
+/**
+ * 沉底与否和核验结论用同一套算法：必须项的命中段全部不符，或已确认踩中带判据的排除项（vetoed）。
+ * 沉底的人排在所有人之后，depth 只在沉底的人之间比较。
+ */
 function measure(
 	p: Person,
 	claims: Claim[],
@@ -165,22 +186,24 @@ function measure(
 	now: Date,
 ) {
 	let depth = 1;
-	let rejected = vetoed.has(personId);
 	const basis: (ClaimBasis | null)[] = [];
+	const statuses: Parameters<typeof personStatusOf>[0][number][] = claims.map(
+		(claim, i) => ({
+			mode: claim.mode,
+			status: claimStatusOf((p.get(i) ?? []).map((f) => f.verdict)),
+		}),
+	);
+	if (vetoed.has(personId)) statuses.push({ mode: "exclude", status: "fit" });
 	for (const [i, claim] of claims.entries()) {
 		const value = claimValue(claim, p.get(i), now);
-		if (claim.mode === "must") {
-			if (!value) throw new Error(`必须的主张 ${i} 没有证据却进了打分`);
-			basis.push(value.basis);
-			depth *= value.depth;
-			if (p.get(i)?.every((f) => f.verdict === "unfit")) rejected = true;
-		} else if (value) {
-			basis.push(value.basis);
-			depth *= 1 + BOOST_WEIGHT * value.depth;
-		} else basis.push(null);
+		if (claim.mode === "must" && !value)
+			throw new Error(`必须的主张 ${i} 没有证据却进了打分`);
+		basis.push(value?.basis ?? null);
+		if (claim.mode === "must") depth *= value?.depth ?? 0;
+		else if (value?.depth) depth *= 1 + BOOST_WEIGHT * value.depth;
 	}
 	for (const set of preferred) if (set.has(personId)) depth *= 1 + BOOST_WEIGHT;
-	return { depth: rejected ? depth * 0.01 : depth, basis, rejected };
+	return { depth, basis, rejected: personStatusOf(statuses) === "unfit" };
 }
 
 const keepAll = () => true;

@@ -612,3 +612,159 @@ describe("同分的顺序是确定的", () => {
 		assert.deepEqual(twice, once);
 	});
 });
+
+describe("核验结论与名次", () => {
+	const three: Claim = compiledClaim("词0", { minMonths: 36 });
+	/** 抹掉结论后的同一批证据：名单上有谁、总数与分面都不该因结论而变。 */
+	const unverified = (facts: Fact[]) =>
+		facts.map((f) => ({ ...f, verdict: null, matchScore: null }));
+	const sameRoster = (facts: Fact[], list: Claim[]) => {
+		const judged = run(facts, list);
+		const blank = run(unverified(facts), list);
+		assert.equal(judged.total, blank.total);
+		assert.deepEqual(judged.facets, blank.facets);
+		assert.deepEqual(
+			judged.ranked.map((r) => r.personId).sort(),
+			blank.ranked.map((r) => r.personId).sort(),
+		);
+		return judged.ranked;
+	};
+	const rowOf = (ranked: ReturnType<typeof sameRoster>, personId: string) => {
+		const row = ranked.find((r) => r.personId === personId);
+		assert.ok(row);
+		return row;
+	};
+
+	test("加分项的命中段全部核验为不符：一点不加，人还在名单上", () => {
+		const facts = [
+			fact({ personId: "A" }),
+			fact({ personId: "A", claim: 1, verdict: "unfit" }),
+			fact({ personId: "B" }),
+			fact({ personId: "C" }),
+			fact({ personId: "C", claim: 1, verdict: "fit", matchScore: 80 }),
+		];
+		const ranked = sameRoster(facts, claims("must", "boost"));
+		assert.equal(rowOf(ranked, "A").depth, rowOf(ranked, "B").depth);
+		assert.ok(rowOf(ranked, "C").depth > rowOf(ranked, "B").depth);
+		assert.equal(rowOf(ranked, "A").rejected, false);
+		assert.deepEqual(rowOf(ranked, "A").basis[1], {
+			segments: 1,
+			months: 24,
+			endDate: null,
+		});
+	});
+
+	test("必须项里核验为不符的段不计入打分的时长与近因；名单、总数与分面不随结论变化", () => {
+		const fit = fact({
+			personId: "A",
+			months: 24,
+			endDate: yearsAgo(3),
+			verdict: "fit",
+			matchScore: 80,
+		});
+		const ranked = sameRoster(
+			[fit, fact({ personId: "A", months: 96, verdict: "unfit" })],
+			claims("must"),
+		);
+		const row = rowOf(ranked, "A");
+		assert.equal(row.depth, depthOf([fit]));
+		assert.equal(row.rejected, false);
+		assert.deepEqual(row.basis[0], {
+			segments: 1,
+			months: 24,
+			endDate: yearsAgo(3),
+		});
+		// 不符的那段照样计入「够不够三年」：谁在名单上只看命中，不看结论。
+		const short = [
+			fact({ personId: "B", months: 20, verdict: "fit", matchScore: 80 }),
+			fact({ personId: "B", months: 20, verdict: "unfit" }),
+		];
+		const kept = rowOf(sameRoster(short, [three]), "B");
+		assert.equal(kept.basis[0]?.months, 20);
+		assert.equal(kept.rejected, false);
+	});
+
+	test("必须项的命中段全部不符：沉到最后，不靠时长与近因抬分", () => {
+		const facts = [
+			fact({ personId: "A", months: 240, verdict: "unfit" }),
+			fact({ personId: "A", months: 240, verdict: "unfit" }),
+			fact({ personId: "B", months: 3, verdict: "borderline", matchScore: 1 }),
+			fact({ personId: "C", months: 3, endDate: yearsAgo(30) }),
+		];
+		const ranked = sameRoster(facts, claims("must"));
+		assert.deepEqual(
+			ranked.map((r) => [r.personId, r.rejected]),
+			[
+				["B", false],
+				["C", false],
+				["A", true],
+			],
+		);
+		assert.equal(rowOf(ranked, "A").depth, 0);
+		assert.deepEqual(rowOf(ranked, "A").basis[0], {
+			segments: 2,
+			months: 480,
+			endDate: null,
+		});
+	});
+
+	test("还有段没核验时不沉底：只按没被判不符的段打分", () => {
+		const pending = fact({ personId: "A", months: 12 });
+		const ranked = sameRoster(
+			[pending, fact({ personId: "A", months: 96, verdict: "unfit" })],
+			claims("must"),
+		);
+		assert.equal(rowOf(ranked, "A").rejected, false);
+		assert.equal(rowOf(ranked, "A").depth, depthOf([pending]));
+	});
+
+	test("边界结论按分数连续折算：高分在前，没给分取中间值，始终低于符合", () => {
+		const borderline = (personId: string, matchScore: number | null) =>
+			fact({ personId, verdict: "borderline", matchScore });
+		assert.deepEqual(
+			orderOf([
+				borderline("B10", 10),
+				borderline("B74", 74),
+				fact({ personId: "F01", verdict: "fit", matchScore: 1 }),
+				borderline("B40", 40),
+				borderline("B00", null),
+				borderline("B100", 100),
+			]),
+			["F01", "B100", "B74", "B00", "B40", "B10"],
+		);
+		const depths = Array.from({ length: 100 }, (_, i) =>
+			depthOf([borderline("A", i + 1)]),
+		);
+		assert.ok(depths.every((d, i) => i === 0 || d > (depths[i - 1] ?? 0)));
+	});
+
+	test("确认踩中排除项与必须项全部不符一样沉底，名次仍按各自的证据排", () => {
+		const facts = [
+			fact({ personId: "A", months: 96 }),
+			fact({ personId: "B", months: 12 }),
+			fact({ personId: "C", months: 96, verdict: "unfit" }),
+		];
+		const ranked = rank(
+			facts,
+			facts,
+			claims("must"),
+			{},
+			NOW,
+			ALL_MODULES,
+			[],
+			new Set(["A"]),
+		).ranked;
+		assert.deepEqual(
+			ranked.map((r) => [r.personId, r.rejected]),
+			[
+				["B", false],
+				["A", true],
+				["C", true],
+			],
+		);
+		assert.equal(
+			ranked[1]?.depth,
+			depthOf([fact({ personId: "A", months: 96 })]),
+		);
+	});
+});

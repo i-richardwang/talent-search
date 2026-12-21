@@ -20,6 +20,7 @@ const input = z.object({
 		.min(1)
 		.max(VERIFY_PEOPLE_MAX),
 	filters: z.unknown().optional(),
+	force: z.boolean().optional(),
 });
 export async function handleSearchVerify(request: Request) {
 	const foreign = rejectForeignOrigin(request);
@@ -44,6 +45,7 @@ export async function handleSearchVerify(request: Request) {
 		data.turnId,
 		data.personIds,
 		sanitizeFilters(data.filters, enabledModules()),
+		{ force: data.force },
 	);
 	if (!plan) return new Response(null, { status: 404 });
 	if (!plan.ready) return new Response(null, { status: 409 });

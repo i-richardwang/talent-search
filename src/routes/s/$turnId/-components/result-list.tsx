@@ -27,6 +27,7 @@ import {
 } from "#/kernel/person-status";
 import type { QueryCondition } from "#/kernel/search/query";
 import type { SearchSpec } from "#/kernel/search/spec";
+import { needsVerification } from "#/kernel/search/verification";
 import { cn } from "#/kernel/utils";
 import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";
@@ -203,6 +204,11 @@ export function ResultList({
 		const v = verifiable ? row : undefined;
 		const busy = verification?.busy.has(e.personId);
 		const retry = v?.failed && verification?.available && !busy;
+		const settled =
+			v !== undefined &&
+			!v.failed &&
+			!needsVerification(v) &&
+			v.claims.some((c) => c.status !== "absent");
 		const current = e.personId === personId;
 		const intent = intentOf(e);
 		const external = e.talentType === "外部候选人";
@@ -233,6 +239,11 @@ export function ResultList({
 								verification={v}
 								labels={labels}
 								busy={busy}
+								onReverify={
+									settled && verification?.available && !busy
+										? () => verification.reverifyPerson(e.personId)
+										: undefined
+								}
 							/>
 							{retry && (
 								<div className="flex flex-wrap items-center gap-1 text-fg-tertiary text-xs">

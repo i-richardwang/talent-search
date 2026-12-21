@@ -103,9 +103,14 @@ type Entry = SegmentVerdict & { criterion: string; content: string };
 type Cached = SegmentVerdict & { criterion_key: string; content: string };
 const cacheColumns = sql`criterion_key, content, verdict, match_score as score, quote, reason`;
 
+/**
+ * 默认先到先得：并发首写与缓存共用同一份结论，后到的只补上缺的分数与摘录。
+ * overwrite 用于用户要求的重新核验，新结论整条覆盖旧结论。
+ */
 export async function saveVerdicts(
 	verdicts: readonly Entry[],
 	version = rubricVersion(),
+	{ overwrite = false }: { overwrite?: boolean } = {},
 ) {
 	if (!verdicts.length) return [];
 	const keys = verdicts.map((v) => criterionKey(v.criterion));
@@ -129,13 +134,18 @@ export async function saveVerdicts(
 		) as v(criterion_key, content, verdict, match_score, quote, reason)
 		order by criterion_key, content
 		on conflict (rubric_version, criterion_key, content) do update set
-			match_score = coalesce(old.match_score, excluded.match_score),
+			${
+				overwrite
+					? sql`verdict = excluded.verdict, match_score = excluded.match_score,
+			quote = excluded.quote, reason = excluded.reason, updated_at = now()`
+					: sql`match_score = coalesce(old.match_score, excluded.match_score),
 			quote = coalesce(old.quote, excluded.quote),
 			updated_at = now()
 		where old.verdict = excluded.verdict and (
 			(old.match_score is null and excluded.match_score is not null)
 			or (old.quote is null and excluded.quote is not null)
-		)
+		)`
+			}
 		returning ${cacheColumns}`);
 	// 并发首写可能已被另一实例抢先提交，冲突时回读胜出的结论，保证流与刷新后的名单一致。
 	const saved =

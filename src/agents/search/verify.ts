@@ -40,13 +40,14 @@ export async function verifySearchPeople(
 	ownerId: string,
 	turnId: string,
 	personIds: readonly string[],
-	watch: Watch & { filters?: SearchFilters } = {},
+	watch: Watch & { filters?: SearchFilters; force?: boolean } = {},
 ) {
 	const plan = await loadVerificationPlan(
 		ownerId,
 		turnId,
 		personIds,
 		watch.filters,
+		{ force: watch.force },
 	);
 	if (!plan?.ready) return null;
 	return verifyPlan(plan, watch);
@@ -114,6 +115,7 @@ export async function verifyPlan(
 						...result,
 					})),
 					plan.version,
+					{ overwrite: plan.force },
 				);
 				for (const [i, entry] of entries.entries())
 					entry.result = saved[i] ?? entry.result;
@@ -125,7 +127,7 @@ export async function verifyPlan(
 						...c,
 						segments: c.segments.map((s) => ({
 							...s,
-							result: s.result ?? byId.get(s.experienceId) ?? null,
+							result: byId.get(s.experienceId) ?? s.result,
 						})),
 					};
 				});

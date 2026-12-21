@@ -17,6 +17,7 @@ export async function loadVerificationPlan(
 	turnId: string,
 	personIds: readonly string[],
 	filters: SearchFilters = {},
+	{ force = false }: { force?: boolean } = {},
 ) {
 	const ids = [...new Set(personIds)];
 	if (!ids.length || ids.length > VERIFY_PEOPLE_MAX)
@@ -31,31 +32,31 @@ export async function loadVerificationPlan(
 	const version = rubricVersion();
 	return withCorpusSnapshot({ chain: turn.chain }, async (store) => {
 		const people = await verificationInputs(store, query, filters, ids);
-		const pending = people.flatMap((p) =>
-			p.claims.flatMap((c) => c.segments.filter((s) => !s.result)),
-		);
+		// 重新核验时已有结论的段也重读一遍，新结论覆盖旧结论。
+		const unsettled = (c: (typeof people)[number]["claims"][number]) =>
+			force ? c.segments : c.segments.filter((s) => !s.result);
+		const pending = people.flatMap((p) => p.claims.flatMap(unsettled));
 		const texts = await readSegmentTexts(store, [
 			...new Set(pending.map((s) => s.experienceId)),
 		]);
 		return {
 			ready: true as const,
 			version,
+			force,
 			people: people.map(({ personId, claims }) => ({
 				personId,
 				claims: claims.map((c) => ({
 					...c,
-					pending: c.segments
-						.filter((s) => !s.result)
-						.map(({ experienceId }) => {
-							const text = texts.get(experienceId);
-							if (!text) throw new Error("经历不可见");
-							return {
-								experienceId,
-								segmentText: text.text,
-								content: text.content,
-								redact: text.redact,
-							};
-						}),
+					pending: unsettled(c).map(({ experienceId }) => {
+						const text = texts.get(experienceId);
+						if (!text) throw new Error("经历不可见");
+						return {
+							experienceId,
+							segmentText: text.text,
+							content: text.content,
+							redact: text.redact,
+						};
+					}),
 				})),
 			})),
 		};

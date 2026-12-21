@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { SearchFilters } from "#/capabilities/search/params";
 import type { QueryCondition } from "#/kernel/search/query";
-import type { VerifyStreamEvent } from "#/kernel/search/verification";
+import {
+	needsVerification,
+	type VerifyStreamEvent,
+} from "#/kernel/search/verification";
 import { answerChat, judged, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -105,6 +108,7 @@ function post(
 	signal?: AbortSignal,
 	from = origin,
 	filters?: SearchFilters,
+	force?: unknown,
 ) {
 	return handleSearchVerify(
 		new Request(`${origin}/api/search/verify`, {
@@ -116,7 +120,7 @@ function post(
 				"content-type": "application/json",
 			},
 			signal,
-			body: JSON.stringify({ turnId, personIds, filters }),
+			body: JSON.stringify({ turnId, personIds, filters, force }),
 		}),
 	);
 }
@@ -652,6 +656,142 @@ test("加分核验失败保留必须条件已决的符合与不符", async () =>
 					frame.result.personId === "VS-0" ? "fit" : "unfit",
 				);
 			}
+	} finally {
+		restore();
+	}
+});
+
+test("已有边界结论、另一段还没核验：先按已知结论展示，核验只读剩下那段并得出最终结论", async () => {
+	const { saveVerdicts } = await import("#/capabilities/search/judged");
+	for (const mode of ["must", "exclude"] as const) {
+		const criterion = `边界未完-${mode}`;
+		const id = await turnOf(owner, [
+			judged("dev", ["研发"], criterion, { mode }),
+		]);
+		const person = async () => {
+			const row = (await listed(id)).results.find(
+				(r) => r.person.personId === MULTI,
+			);
+			assert.ok(row);
+			return row.verification;
+		};
+		const plan = await loadVerificationPlan(owner.id, id, [MULTI]);
+		assert.ok(plan?.ready);
+		const pending = plan.people[0]?.claims[0]?.pending ?? [];
+		assert.equal(pending.length, 2);
+		const read = pending.find((s) => s.segmentText.includes("多段甲"));
+		assert.ok(read);
+		await saveVerdicts([
+			{
+				content: read.content,
+				criterion,
+				verdict: "borderline",
+				score: 40,
+				quote: null,
+				reason: "职责边界不清",
+			},
+		]);
+		const known = await person();
+		assert.equal(known.status, "borderline");
+		assert.equal(known.claims[0]?.complete, false);
+		assert.ok(needsVerification(known), "边界不是终点，还有一段没读");
+
+		const prompts: string[] = [];
+		const restore = answerChat((_, prompt) => {
+			prompts.push(prompt);
+			return success;
+		});
+		try {
+			const [event] = parse(await (await post(id, [MULTI])).text());
+			assert.ok(event?.type === "person");
+			assert.equal(prompts.length, 1);
+			assert.match(prompts[0] ?? "", /多段乙/);
+			assert.doesNotMatch(prompts[0] ?? "", /多段甲/);
+			assert.equal(event.segments.length, 2);
+			assert.equal(event.result.claims[0]?.status, "fit");
+			assert.equal(event.result.claims[0]?.complete, true);
+			assert.equal(event.result.status, mode === "must" ? "fit" : "unfit");
+			assert.ok(!needsVerification(event.result));
+			assert.deepEqual(await person(), event.result);
+		} finally {
+			restore();
+		}
+	}
+});
+
+test("重新核验：已有结论的人整个重读，新结论覆盖缓存，之后的名单与核验都以新结论为准", async () => {
+	const criterion = "重新核验";
+	const id = await turn(owner, criterion);
+	let calls = 0;
+	let answer: unknown = success;
+	const restore = answerChat(() => {
+		calls++;
+		return answer;
+	});
+	const saved = async () =>
+		(
+			await pool.query<{
+				verdict: string;
+				match_score: number | null;
+				quote: string | null;
+				reason: string | null;
+			}>(
+				"select verdict, match_score, quote, reason from experience_verdict where criterion_key=$1",
+				[criterionKey(criterion)],
+			)
+		).rows;
+	const verify = async (force?: unknown) => {
+		const [event] = parse(
+			await (
+				await post(id, ["VS-2"], owner, undefined, origin, undefined, force)
+			).text(),
+		);
+		assert.ok(event?.type === "person");
+		return event;
+	};
+	try {
+		assert.equal((await verify()).result.status, "fit");
+		assert.equal((await verify()).result.status, "fit");
+		assert.equal(calls, 1, "没要求重新核验时直接用缓存");
+		assert.equal(
+			(await post(id, ["VS-2"], owner, undefined, origin, undefined, "yes"))
+				.status,
+			400,
+		);
+
+		answer = {
+			items: [{ n: 1, verdict: "unfit", reason: "只是挂名，没有实际负责" }],
+		};
+		const again = await verify(true);
+		assert.equal(calls, 2);
+		assert.equal(again.result.status, "unfit");
+		assert.deepEqual(again.segments[0]?.result, {
+			verdict: "unfit",
+			score: null,
+			quote: null,
+			reason: "只是挂名，没有实际负责",
+		});
+		assert.deepEqual(await saved(), [
+			{
+				verdict: "unfit",
+				match_score: null,
+				quote: null,
+				reason: "只是挂名，没有实际负责",
+			},
+		]);
+		assert.equal((await verify()).result.status, "unfit");
+		assert.equal(calls, 2, "覆盖后的结论就是新的缓存");
+		const row = (await listed(id)).results.find(
+			(r) => r.person.personId === "VS-2",
+		);
+		assert.equal(row?.verification.status, "unfit");
+
+		// 重新核验失败时旧结论原样保留，只标记这次没成功。
+		answer = { items: [] };
+		const failed = await verify(true);
+		assert.ok(failed.result.failed);
+		assert.equal(failed.result.status, "unfit");
+		assert.equal((await saved())[0]?.verdict, "unfit");
 	} finally {
 		restore();
 	}
