@@ -217,7 +217,11 @@ export function personDetail(scope: Scope, reference: string, listId?: string) {
 			})
 			.from(experience)
 			.leftJoin(company, eq(company.name, companyOf(experience.company)))
-			.where(eq(experience.personId, profile.person.personId))
+			// 同一段经历可能同时写在几份可见资料里，时间线上只列一次。
+			.where(
+				sql`${experience.id} in (select min(same.id) from experience same
+					where same.person_id=${profile.person.personId} group by same.content_key)`,
+			)
 			.orderBy(asc(experience.startDate), asc(experience.id));
 		return { ...profile, timeline } satisfies PersonDetail;
 	});

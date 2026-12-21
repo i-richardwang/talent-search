@@ -23,8 +23,12 @@ export type PersonRole = {
 	recentTitle: string;
 };
 
+/** 看不到人事资料的在职员工没有任职信息，与外部候选人一样展示最近一段经历。 */
 export function roleOf(person: PersonRole) {
-	return person.talentType === "外部候选人"
+	const employed =
+		person.talentType !== "外部候选人" &&
+		Boolean(person.curDept || person.curTitle || person.curLevel);
+	return !employed
 		? {
 				company: person.recentCompany,
 				dept: "",

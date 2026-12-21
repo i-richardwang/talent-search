@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { contactKeys } from "#/capabilities/ingestion/contacts";
 import {
 	cleanContactText,
 	contactEmail,
@@ -10,6 +9,7 @@ import {
 } from "#/kernel/contact";
 import { blindRedactor } from "#/kernel/redaction";
 import { sanitized } from "#/kernel/resume";
+import { contactKeys } from "#/platform/db/identity-keys";
 
 const none = { phone: "", email: "", wechat: "" };
 /** 入库清洗只做全半角规范化（NFKC），正文内容一字不少。 */

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
-import { OWNER, setup } from "./fixture";
+import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
+import { addSource, OWNER, setup } from "./fixture";
 
 import {
 	seedRecruitingScope,
@@ -19,7 +19,7 @@ const { pool } = await import("#/platform/db");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { importRecruitingBatch } = await import(
-	"#/capabilities/corpus/recruiting-import"
+	"#/capabilities/ingestion/recruiting-import"
 );
 const { execute, compileCondition } = await import(
 	"#/capabilities/search/execute"
@@ -33,16 +33,30 @@ const { Routed } = await import("../scripts/design-system/preview/routed");
 
 before(async () => {
 	await seedRecruitingScope(pool);
+	// 入职前的面试记录随当年技术中心导入的那份招聘资料留存。
+	const hiredFrom = await addSource({
+		personId: "EMP-1",
+		kind: "recruiting_batch",
+		range: { visibility: "org", orgPath: TECH_ORG },
+		parsed: {
+			name: "已入职算法员工",
+			school: "",
+			education: "",
+			contacts: { phone: "", email: "", wechat: "" },
+			experiences: [],
+		},
+	});
 	const insertedProc = await pool.query<{ id: number }>(
 		`insert into interview_process(
-			person_id, external_id, recruitment, job_title, job_seq_l1, job_seq_l2,
+			source_id, person_id, external_id, recruitment, job_title, job_seq_l1, job_seq_l2,
 			target_level, applied_at, ended_at, outcome, outcome_reason, overall_score, evaluation_missing
 		)
 		values (
-			'EMP-1', 'EMP-PROC-2023', '社招', '高级算法工程师', '技术', '算法',
+			$1, 'EMP-1', 'EMP-PROC-2023', '社招', '高级算法工程师', '技术', '算法',
 			'P7', '2023-05-01', '2023-05-28', '面试通过', '已入职', '4.5/5', false
 		)
 		returning id`,
+		[hiredFrom],
 	);
 	const empProcId = insertedProc.rows[0]?.id;
 	assert.ok(empProcId);
@@ -527,7 +541,7 @@ describe("历史面试评价全链路", () => {
 				await pool.query(
 					`select parsed->'educations' as education, parsed->'experiences' as experiences,
 			(select jsonb_agg(to_jsonb(ed)) from person_education ed where ed.person_id=s.person_id) as stages,
-			(select jsonb_agg(to_jsonb(pe) || to_jsonb(e)) from profile_experience pe join experience e on e.id=pe.experience_id where pe.person_id=s.person_id) as edges
+			(select jsonb_agg(to_jsonb(e)) from experience e where e.source_id=s.id) as edges
 			from profile_source s where s.person_id=$1`,
 					[id],
 				)
@@ -607,5 +621,75 @@ describe("历史面试评价全链路", () => {
 			edges: null,
 		});
 		await pool.query("delete from person where person_id=$1", [id]);
+	});
+
+	test("同一个人换了候选人编号再投递：两批资料各带各的面试记录，删掉一批不动另一批", async () => {
+		const recorded = async () =>
+			(
+				await pool.query<{ batch_key: string; active: boolean; ids: string[] }>(
+					`select s.batch_key, s.active,
+						array(select p.external_id from interview_process p where p.source_id = s.id order by 1) as ids
+					from profile_source s where s.person_id = $1 and s.source_kind = 'recruiting_batch'
+					order by s.captured_at, s.seq`,
+					[jiId],
+				)
+			).rows;
+		const [earlier] = await recorded();
+		assert.ok(earlier && earlier.ids.length > 0);
+		const reapplied = await importRecruitingBatch(
+			recruitingBatch(
+				{
+					source: "ats",
+					candidates: [{ ...techCandidate, candidate_id: "IV-CAND-01-再投" }],
+					experiences: [{ ...techExperience, candidate_id: "IV-CAND-01-再投" }],
+					interviews: [
+						{
+							...batch2.interviews[0],
+							process_id: "PROC-2026-03",
+							candidate_id: "IV-CAND-01-再投",
+						},
+					],
+					interview_rounds: [
+						{ ...batch2.interviewRounds[0], process_id: "PROC-2026-03" },
+					],
+				},
+				"2026-02-01",
+			),
+			{ actorId: OWNER },
+		);
+		assert.equal(reapplied.people.get("IV-CAND-01-再投"), jiId);
+		assert.deepEqual(await recorded(), [
+			{ ...earlier, active: false },
+			{
+				batch_key: "ats:IV-CAND-01-再投",
+				active: true,
+				ids: ["ats:PROC-2026-03"],
+			},
+		]);
+		assert.equal(
+			(await personDetail("all", jiId))?.interviews.length,
+			earlier.ids.length + 1,
+		);
+
+		const { removeSource } = await import("#/capabilities/pool/candidates");
+		const {
+			rows: [latest],
+		} = await pool.query<{ id: string }>(
+			"select id from profile_source where person_id = $1 and batch_key = 'ats:IV-CAND-01-再投'",
+			[jiId],
+		);
+		assert.ok(latest);
+		await removeSource(OWNER, latest.id);
+		assert.deepEqual(await recorded(), [{ ...earlier, active: true }]);
+		assert.deepEqual(
+			(await personDetail("all", jiId))?.interviews
+				.map((iv) => iv.rounds.length)
+				.reduce((sum, rounds) => sum + rounds, 0),
+			(
+				await pool.query("select from interview_round where person_id = $1", [
+					jiId,
+				])
+			).rowCount,
+		);
 	});
 });

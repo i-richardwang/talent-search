@@ -17,12 +17,15 @@ describe("语料快照", () => {
 			await writer.query("begin");
 			await writer.query("set local lock_timeout = '3s'");
 			await writer.query(
-				"insert into person (person_id, name) values ($1, $1)",
+				"insert into person (person_id, is_employee) values ($1, true)",
 				[personId],
 			);
 			await writer.query(
-				`insert into experience (person_id, kind, start_date, months)
-				 values ($1, 'internal', '2020-01-01', 12)`,
+				`with source as (
+					insert into profile_source (person_id, source_kind, visibility, org_path, active, captured_day, name)
+					values ($1, 'hris', 'org', '', true, current_date, $1) returning id)
+				 insert into experience (source_id, person_id, kind, start_date, months)
+				 select id, $1, 'internal', '2020-01-01', 12 from source`,
 				[personId],
 			);
 			await writer.query("commit");

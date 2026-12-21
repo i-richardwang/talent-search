@@ -143,6 +143,15 @@ test("语料与搜索两个能力域互不引用", () => {
 	assert.deepEqual(crossing, []);
 });
 
+test("语料域不引用资料入库域：同步只管 HRIS 自己那份资料", () => {
+	const crossing = EDGES.filter(
+		(edge) =>
+			edge.from.startsWith("src/capabilities/corpus/") &&
+			edge.to.startsWith("src/capabilities/ingestion/"),
+	).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(crossing, []);
+});
+
 test("生成式模型调用只在智能体层发起", () => {
 	const callers = EDGES.filter(
 		(edge) =>

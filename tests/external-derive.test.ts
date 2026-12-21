@@ -300,8 +300,8 @@ test("同步删除了提供原文的经历时拒收旧请求，同样的输入�
 		])
 	).rows[0].experience_id;
 	await pool.query(
-		`insert into experience (person_id,kind,unemployed,start_date,end_date,title,description,company,months)
-		select person_id,kind,false,start_date-1,end_date,title,description,company,months from experience where id=$1`,
+		`insert into experience (source_id,person_id,kind,unemployed,start_date,end_date,title,description,company,months)
+		select source_id,person_id,kind,false,start_date-1,end_date,title,description,company,months from experience where id=$1`,
 		[original],
 	);
 	await pool.query("delete from experience where id=$1", [original]);
@@ -324,8 +324,8 @@ test("同步删除了提供原文的经历时拒收旧请求，同样的输入�
 	);
 	const { extract } = await deriveStandard(pool);
 	await pool.query(
-		`insert into experience (person_id,kind,unemployed,start_date,end_date,title,description,company,months,extract_version)
-		select person_id,kind,false,start_date-1,end_date,title,description,company,months,$2 from experience where id=$1`,
+		`insert into experience (source_id,person_id,kind,unemployed,start_date,end_date,title,description,company,months,extract_version)
+		select source_id,person_id,kind,false,start_date-1,end_date,title,description,company,months,$2 from experience where id=$1`,
 		[source.experience_id, extract.version],
 	);
 	await pool.query("delete from experience where id=$1", [
@@ -434,7 +434,7 @@ test("交给外部服务和内置模型的经历原文都先遮掉本人的姓�
 		emp_id: string;
 	}>(
 		`select e.id,e.person_id,p.name,m.emp_id from experience e
-		join person p using(person_id) join employment m using(person_id)
+		join profile_source p on p.id=e.source_id join employment m on m.person_id=e.person_id
 		where e.kind='external' and not e.unemployed order by e.id limit 1`,
 	);
 	assert.ok(who);

@@ -149,8 +149,8 @@ export async function authorizedRange(
 	const actor = await lockPoolOperator(c, user);
 	if (range.visibility === "org") {
 		const exists = await c.query(
-			`select 1 from employment e, account_scope s where s.user_id=$2 and
-			${orgContains("$1", "e.cur_dept_path")} and ${orgContains("s.org_path", "$1")} limit 1`,
+			`select 1 from profile_source e, account_scope s where s.user_id=$2 and e.source_kind='hris' and
+			${orgContains("$1", "e.org_path")} and ${orgContains("s.org_path", "$1")} limit 1`,
 			[range.orgPath, user],
 		);
 		if (!exists.rowCount) throw new Error("请选择权限范围内的组织");

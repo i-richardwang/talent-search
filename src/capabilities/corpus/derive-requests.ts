@@ -135,12 +135,10 @@ export async function pendingInputs(
 		}
 	>(
 		`select q.id,e.person_id,e.title,e.company,e.description,m.emp_id,
-			array_remove(array[p.name] || array(select src.parsed->>'name' from profile_source src
-				where src.person_id=e.person_id and src.parsed is not null), null) as names,
-			coalesce((select jsonb_agg(src.parsed->'contacts') from profile_source src
-				where src.person_id=e.person_id and src.parsed ? 'contacts'),'[]') as contacts
+			array(select distinct src.name from profile_source src where src.person_id=e.person_id) as names,
+			coalesce((select jsonb_agg(src.contacts) from profile_source src
+				where src.person_id=e.person_id and src.contacts is not null),'[]') as contacts
 		from derive_request q join experience e on e.id=q.experience_id
-		join person p on p.person_id=e.person_id
 		left join employment m on m.person_id=e.person_id
 		where q.standard=$1 and q.input_key=${inputKeySql} and q.result is null and not q.failed and q.id % $2=$3
 		order by q.id limit $4`,

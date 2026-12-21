@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/kernel/resume";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import {
+	account,
 	answerChat,
 	answerResume,
 	ORG,
@@ -308,7 +309,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		"update employment set emp_id='synthetic-staff' where person_id='internal-test'",
 	);
 	await pool.query(
-		"insert into person_identity(kind,value,person_id) values('emp_id','synthetic-staff','internal-test')",
+		"insert into person_identity(source_id,person_id,kind,value) select source_id,person_id,'emp_id',emp_id from employment where person_id='internal-test'",
 	);
 	const first = await ingest("Synthetic resume", draft);
 	assert.equal(first.status, "added", first.message);
@@ -477,20 +478,16 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 			)
 		).rows,
 	}));
-	await touchStore.addTouch("limited", "internal-test", {
-		touched: null,
-		intent: "积极看机会",
-		notes: "",
-	});
-	await assert.rejects(
-		touchStore.addTouch(OWNER, "internal-test", {
-			touched: null,
-			notes: "联系",
-		}),
-	);
-	const employeeHistory = await visibleTouches(OWNER, "internal-test");
-	assert.equal(employeeHistory.length, 1);
-	assert.equal(employeeHistory[0]?.canEdit, false);
+	// 在职员工不能当外部候选人联系：看不到他人事资料的账号也一样，只是读不到任职信息。
+	for (const account of ["limited", OWNER])
+		await assert.rejects(
+			touchStore.addTouch(account, "internal-test", {
+				touched: null,
+				notes: "联系",
+			}),
+			/找不到可登记联系的人才/,
+		);
+	assert.deepEqual(await visibleTouches(OWNER, "internal-test"), []);
 	const employeeCard = await withReadSnapshot({ account: OWNER }, (c) =>
 		c.query(
 			"select touch_intent,last_touched_at,next_follow_up_at from person_card where person_id='internal-test'",
@@ -499,8 +496,16 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	assert.deepEqual(employeeCard.rows, [
 		{ touch_intent: "", last_touched_at: null, next_follow_up_at: null },
 	]);
-	assert.equal(scoped.card.emp_id, null);
-	assert.equal(scoped.card.talent_type, "外部候选人");
+	assert.deepEqual(
+		[
+			scoped.card.emp_id,
+			scoped.card.talent_type,
+			scoped.card.cur_level,
+			scoped.card.cur_dept_path,
+			scoped.card.touch_intent,
+		],
+		[null, "在职员工", "", "", ""],
+	);
 	assert.ok(scoped.titles.every((r) => r.title !== "HR 机密岗位"));
 	const restricted = await ingest(
 		"Private",
@@ -790,6 +795,186 @@ test("人工选择新建档案优先于编辑后完全相同的姓名、联系�
 	}
 });
 
+test("从档案页上传新版简历直接并入这个人；核对时改过草稿、同一份原件再次并入，都落在选中的人身上", async () => {
+	const outsider = await account("target-outsider", [`${ORG}>目标外部门`]);
+	await seed([
+		{
+			personId: "target-org-anchor",
+			name: "合成目标部门员工",
+			org: `${ORG}>目标部门`,
+			segments: [{ title: "目标部门岗位", months: 12 }],
+		},
+	]);
+	const range: ProfileRange = {
+		visibility: "org",
+		orgPath: `${ORG}>目标部门`,
+	};
+	const base: Resume = {
+		...draft,
+		name: "合成指定归属",
+		contacts: { phone: "15500000071", email: "", wechat: "" },
+		experiences: [
+			{
+				company: "合成起点公司",
+				title: "起点岗位",
+				start: "2018-01",
+				end: "2020-12",
+				description: "起点工作",
+			},
+		],
+	};
+	const first = await ingest("Targeted baseline", base, range);
+	assert.equal(first.status, "added");
+	const person: string = first.person_id;
+
+	// 新版简历的姓名写法、联系方式与经历都对不上原来的人，靠上传时指定的归属并入。
+	const renewed: Resume = {
+		...base,
+		name: "合成指定归属（新版）",
+		contacts: { phone: "15500000072", email: "", wechat: "" },
+		experiences: [
+			{
+				company: "合成后续公司",
+				title: "后续岗位",
+				start: "2021-01",
+				end: "至今",
+				description: "后续工作",
+			},
+		],
+	};
+	answerResume(renewed);
+	const targeted = await api.uploadResume(
+		OWNER,
+		range,
+		"新版.pdf",
+		pdf("Targeted new version"),
+		null,
+		person,
+	);
+	await api.processNextResume(parseResume);
+	const added = await state(targeted);
+	assert.equal(added.status, "added");
+	assert.equal(added.person_id, person);
+	assert.deepEqual(
+		(await visibleSources(OWNER, person)).map((s) => [s.filename, s.latest]),
+		[
+			["新版.pdf", true],
+			["合成.pdf", false],
+		],
+	);
+	await assert.rejects(
+		api.uploadResume(
+			outsider,
+			PUBLIC_RANGE,
+			"越权.pdf",
+			pdf("Targeted by outsider"),
+			null,
+			person,
+		),
+		/找不到这个人的档案/,
+	);
+
+	const unclear: Resume = {
+		...base,
+		name: "合成待定归属",
+		contacts: { phone: "15500000073", email: "", wechat: "" },
+		experiences: [
+			{
+				company: "合成另一家",
+				title: "另一岗位",
+				start: "2015",
+				end: "",
+				description: "",
+			},
+		],
+	};
+	const completed: Resume = {
+		...unclear,
+		experiences: [{ ...unclear.experiences[0], end: "2016" }],
+	} as Resume;
+	const pending = await ingest("Targeted needs review", unclear, range);
+	assert.equal(pending.status, "review");
+	// 看不到这个人的账号把同一份原件传到全公司可见范围，只能另建一个人。
+	const foreign = await ingest(
+		"Targeted needs review",
+		unclear,
+		PUBLIC_RANGE,
+		outsider,
+	);
+	assert.equal(foreign.status, "review");
+	await assert.rejects(
+		api.decideImport(outsider, foreign.id, {
+			action: "link",
+			personId: person,
+			draft: completed,
+		}),
+		/找不到可关联的档案/,
+	);
+	await api.decideImport(outsider, foreign.id, {
+		action: "new",
+		draft: completed,
+	});
+	assert.notEqual((await state(foreign.id)).person_id, person);
+	await api.decideImport(OWNER, pending.id, {
+		action: "link",
+		personId: person,
+		draft: completed,
+	});
+	const linked = await state(pending.id);
+	assert.equal(linked.status, "added");
+	assert.equal(linked.person_id, person);
+	assert.equal((await visibleSources(OWNER, person)).length, 3);
+	const titles = async () =>
+		(
+			await pool.query<{ title: string }>(
+				"select title from experience where person_id=$1 order by title",
+				[person],
+			)
+		).rows.map((row) => row.title);
+	assert.deepEqual(await titles(), ["另一岗位"]);
+
+	// 这份原件已在两个人名下，再传一次要人工核对；核对时的更正写回选中那个人已有的这一份，不另起一版、也不丢。
+	const again = await ingest("Targeted needs review", unclear, range);
+	assert.equal(again.status, "review");
+	await api.decideImport(OWNER, again.id, {
+		action: "link",
+		personId: person,
+		draft: {
+			...completed,
+			school: "合成更正学校",
+			experiences: [{ ...completed.experiences[0], title: "更正后的岗位" }],
+		} as Resume,
+	});
+	assert.equal((await state(again.id)).status, "added");
+	const sources = await visibleSources(OWNER, person);
+	assert.equal(sources.length, 3);
+	assert.deepEqual(sources[0]?.periods, [
+		{
+			company: "合成另一家",
+			title: "更正后的岗位",
+			start: "2015",
+			end: "2016",
+		},
+	]);
+	assert.deepEqual(await titles(), ["更正后的岗位"]);
+	const {
+		rows: [card],
+	} = await pool.query<{ school: string }>(
+		"select school from profile_source where id=$1",
+		[sources[0]?.id],
+	);
+	assert.equal(card?.school, "合成更正学校");
+	assert.equal(
+		(
+			await pool.query(
+				"select from audit_event where $1=any(person_ids) and action='talent-link'",
+				[person],
+			)
+		).rowCount,
+		3,
+	);
+});
+
 test("其他账号可补传但不能删除别人上传的资料，同一采集时刻按发布次序选版并保留缺失的联系方式", async () => {
 	const author = "version-author",
 		reader = "version-reader";
@@ -916,7 +1101,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 		});
 		const { rows } = await withReadSnapshot({ account: reader }, (c) =>
 			c.query(
-				"select c.recent_title,c.recent_company,s.filename from person_card c join profile_source s using(person_id) where c.person_id=$1 and exists(select from profile_experience pe where pe.profile_id=s.id)",
+				"select c.recent_title,c.recent_company,s.filename from person_card c join profile_source s using(person_id) where c.person_id=$1 and exists(select from experience e where e.source_id=s.id)",
 				[first.person_id],
 			),
 		);
@@ -929,7 +1114,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 		]);
 	}
 	assert.deepEqual((await preservedPhrases()).rows, publishedPhrases);
-	const { contactKeys } = await import("#/capabilities/ingestion/contacts");
+	const { contactKeys } = await import("#/platform/db/identity-keys");
 	const refreshed = await pool.query(
 		"select kind,value from person_identity where person_id=$1 order by kind",
 		[first.person_id],

@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import type { Engagement } from "#/kernel/engagement";
+import type { Resume } from "#/kernel/resume";
 import { compileConditions } from "#/kernel/search/compile";
 import type { QueryCondition } from "#/kernel/search/query";
 import type { TraceStep } from "#/kernel/search/trace";
@@ -790,7 +791,7 @@ export async function seed(rows: Seed[]) {
 	await insertSeed(rows);
 	const { db } = await import("#/platform/db");
 	await db.execute(
-		sql`analyze person,employment,profile_source,profile_experience, experience, experience_phrase, phrase, scale`,
+		sql`analyze person,employment,profile_source, experience, experience_phrase, phrase, scale`,
 	);
 }
 
@@ -810,32 +811,39 @@ async function insertSeed(rows: Seed[]) {
 	const rankOf = (level: string) => Number(level.replace(/\D/g, ""));
 	const educationRank = (education: string) =>
 		(EDUCATION_LADDER as readonly string[]).indexOf(education) + 1;
-	await db.insert(person).values(
-		rows.map((r) => ({
-			personId: r.personId,
-			name: r.name,
-			educationLevel: r.education ?? "",
-			educationRank: r.education ? educationRank(r.education) : null,
-			school: r.school ?? "",
-			schoolTier: r.schoolTier ?? "",
-			overseasEducated: r.overseasEducated ?? null,
-		})),
-	);
+	await db
+		.insert(person)
+		.values(rows.map((r) => ({ personId: r.personId, isEmployee: true })));
+	const sources = await db
+		.insert(profileSource)
+		.values(
+			rows.map((r) => ({
+				personId: r.personId,
+				sourceKind: "hris" as const,
+				visibility: "org" as const,
+				orgPath: r.org ?? ORG,
+				active: true,
+				capturedDay: "2025-01-01",
+				name: r.name,
+				educationLevel: r.education ?? "",
+				educationRank: r.education ? educationRank(r.education) : null,
+				school: r.school ?? "",
+				schoolTier: r.schoolTier ?? "",
+				overseasEducated: r.overseasEducated ?? null,
+				recruitment: r.recruitment ?? "",
+			})),
+		)
+		.returning({ id: profileSource.id, personId: profileSource.personId });
+	const sourceOf = new Map(sources.map((s) => [s.personId, s.id]));
+	const sourceId = (personId: string) => sourceOf.get(personId) as string;
 	await db.insert(employment).values(
 		rows.map((r) => ({
 			personId: r.personId,
+			sourceId: sourceId(r.personId),
 			empId: r.personId,
 			curLevel: r.curLevel ?? "",
-			curDeptPath: r.org ?? ORG,
 			curLevelBand: r.curLevel ?? "",
 			curLevelRank: r.curLevel ? rankOf(r.curLevel) : null,
-			recruitment: r.recruitment ?? "",
-		})),
-	);
-	await db.insert(profileSource).values(
-		rows.map((r) => ({
-			personId: r.personId,
-			sourceKind: "hris",
 		})),
 	);
 	const levels = new Map(
@@ -866,6 +874,7 @@ async function insertSeed(rows: Seed[]) {
 					// 构造互不冲突的起始日（检索打分仅依赖 months 与 endDate）
 					const start = `20${String(10 + (day++ % 80)).padStart(2, "0")}-01-01`;
 					return {
+						sourceId: sourceId(r.personId),
 						personId: r.personId,
 						kind: s.kind ?? "internal",
 						unemployed: s.unemployed ?? false,
@@ -892,9 +901,6 @@ async function insertSeed(rows: Seed[]) {
 			),
 		)
 		.returning();
-	await db.execute(sql`insert into profile_experience(profile_id,person_id,experience_id)
-			select f.id,e.person_id,e.id from experience e join profile_source f using(person_id)
-			where f.source_kind='hris' and e.id=any(${sql.param(inserted.map((e) => e.id))}::int[])`);
 
 	const specs = rows.flatMap((r) => r.segments);
 	const links = inserted.flatMap((s, i) => {
@@ -929,7 +935,117 @@ async function insertSeed(rows: Seed[]) {
 	);
 }
 
-/** 写入一位外部候选人：一份招聘批次资料和一段外部经历。 */
+/** SQL 片段：某人的人事资料编号；person 是 SQL 表达式。测试直接写经历时用它指明归属。 */
+export const hrisSourceOf = (person: string) =>
+	`(select id from profile_source where source_kind='hris' and person_id=${person})`;
+
+/** 写入一位在职员工的人、人事资料与任职信息，返回人事资料编号。 */
+export async function addEmployee(e: {
+	personId: string;
+	name: string;
+	empId?: string;
+	org?: string;
+	dept?: string;
+	title?: string;
+	level?: string;
+	levelRank?: number;
+	recruitment?: string;
+	education?: string;
+	educationRank?: number;
+	school?: string;
+	major?: string;
+	graduationYear?: number;
+	schoolTier?: string;
+	overseasEducated?: boolean;
+}) {
+	const { pool } = await import("#/platform/db");
+	await pool.query(
+		"insert into person(person_id,is_employee) values($1,true) on conflict(person_id) do update set is_employee=true",
+		[e.personId],
+	);
+	const {
+		rows: [source],
+	} = await pool.query<{ id: string }>(
+		`insert into profile_source(person_id,source_kind,visibility,org_path,active,captured_day,name,
+			education_level,education_rank,school,major,graduation_year,school_tier,overseas_educated,recruitment)
+		 values($1,'hris','org',$2,true,current_date,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+		[
+			e.personId,
+			e.org ?? ORG,
+			e.name,
+			e.education ?? "",
+			e.educationRank ?? null,
+			e.school ?? "",
+			e.major ?? "",
+			e.graduationYear ?? null,
+			e.schoolTier ?? "",
+			e.overseasEducated ?? null,
+			e.recruitment ?? "",
+		],
+	);
+	if (!source) throw new Error("未写入人事资料");
+	await pool.query(
+		`insert into employment(person_id,source_id,emp_id,cur_dept,cur_title,cur_level,cur_level_band,cur_level_rank)
+		 values($1,$2,$3,$4,$5,$6,$6,$7)`,
+		[
+			e.personId,
+			source.id,
+			e.empId ?? e.personId,
+			e.dept ?? "",
+			e.title ?? "",
+			e.level ?? "",
+			e.levelRank ?? null,
+		],
+	);
+	return source.id;
+}
+
+/**
+ * 绕过导入流程直接写一份外部资料，档案列与联系方式按正式写入口径从原文投影；返回资料编号。
+ * 写进去时不生效，经历、教育与联系方式身份要由调用方执行 activateRange 建立。
+ */
+export async function addSource(s: {
+	id?: string;
+	personId: string;
+	kind: "pdf_resume" | "recruiting_batch";
+	range: ProfileRange;
+	parsed: Resume;
+	capturedAt?: string;
+	createdBy?: string | null;
+	fileId?: string;
+	filename?: string;
+}) {
+	const { pool } = await import("#/platform/db");
+	const { PROJECTED_COLUMNS, projected, projectedParams } = await import(
+		"#/capabilities/ingestion/profile"
+	);
+	const {
+		rows: [source],
+	} = await pool.query<{ id: string }>(
+		`insert into profile_source(id,person_id,source_kind,visibility,org_path,active,batch_key,resume_file_id,filename,
+			created_by,captured_at,captured_day,${PROJECTED_COLUMNS})
+		 select coalesce($1,gen_random_uuid()::text),$2,$3,$4,$5,false,
+			case when $3='recruiting_batch' then gen_random_uuid()::text end,$6,$7,$8,
+			coalesce($9::timestamptz,now()),coalesce($9::date,current_date),${projectedParams(10)}
+		 returning id`,
+		[
+			s.id ?? null,
+			s.personId,
+			s.kind,
+			s.range.visibility,
+			s.range.orgPath,
+			s.fileId ?? null,
+			s.filename ?? (s.kind === "pdf_resume" ? "fixture.pdf" : null),
+			s.createdBy ?? null,
+			s.capturedAt ?? null,
+			...projected(s.parsed),
+		],
+	);
+	if (!source) throw new Error("未写入外部资料");
+	return source.id;
+}
+
+/** 写入一位外部候选人：一份招聘批次资料和一段外部经历，返回资料编号。 */
 export async function addExternalCandidate({
 	personId,
 	name,
@@ -949,47 +1065,49 @@ export async function addExternalCandidate({
 }) {
 	const { pool } = await import("#/platform/db");
 	await pool.query(
-		"insert into person(person_id,name) values($1,$2) on conflict(person_id) do nothing",
-		[personId, name],
+		"insert into person(person_id) values($1) on conflict(person_id) do nothing",
+		[personId],
 	);
+	const contacts = { phone: "", email: "", wechat: "" };
 	const {
 		rows: [profile],
 	} = await pool.query<{ id: string }>(
-		`insert into profile_source(person_id,source_kind,visibility,org_path,created_by,recruitment,parsed)
-		 values($1,'recruiting_batch',$2,$3,$4,$5,$6) returning id`,
+		`insert into profile_source(person_id,source_kind,visibility,org_path,batch_key,created_by,captured_day,
+			name,education_level,education_rank,school,major,graduation_year,overseas_educated,recruitment,contacts,parsed,active)
+		 select $1,'recruiting_batch',$2,$3,gen_random_uuid()::text,$4,current_date,
+			$5,'本科',3,'合成大学','计算机',2020,false,$6,$7,$8,
+			not exists(select from profile_source o where o.person_id=$1 and o.source_kind<>'hris' and o.active
+				and o.visibility=$2 and o.org_path is not distinct from $3)
+		 returning id`,
 		[
 			personId,
 			range.visibility,
 			range.orgPath,
 			addedBy,
+			name,
 			recruitment,
-			JSON.stringify({
+			contacts,
+			{
 				name,
 				education: "本科",
 				school: "合成大学",
 				major: "计算机",
-				graduationYear: "2020",
+				graduationYear: 2020,
 				schoolTier: "",
 				overseas: false,
 				recruitment,
-				contacts: { phone: "", email: "", wechat: "" },
+				contacts,
 				experiences: [],
-			}),
+			},
 		],
 	);
-	const {
-		rows: [exp],
-	} = await pool.query<{ id: number }>(
-		`insert into experience(person_id,kind,start_date,end_date,company,title,description,months)
-		 values($1,'external','2022-01-01','2024-12-31',$2,$3,'核心系统研发',36) returning id`,
-		[personId, company, title],
+	if (!profile) throw new Error("未写入外部资料");
+	await pool.query(
+		`insert into experience(source_id,person_id,kind,start_date,end_date,company,title,description,months)
+		 values($1,$2,'external','2022-01-01','2024-12-31',$3,$4,'核心系统研发',36)`,
+		[profile.id, personId, company, title],
 	);
-	if (profile && exp) {
-		await pool.query(
-			"insert into profile_experience(profile_id,person_id,experience_id) values($1,$2,$3)",
-			[profile.id, personId, exp.id],
-		);
-	}
+	return profile.id;
 }
 
 export async function openSearch(): Promise<string> {

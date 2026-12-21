@@ -28,6 +28,7 @@ export type Segment = Experience &
 export const experience = (over: Partial<Segment> = {}): Segment => ({
 	id: 1,
 	contentKey: "",
+	sourceId: "S0001",
 	personId: "T0001",
 	kind: "internal",
 	experienceType: "work",

@@ -456,8 +456,8 @@ export async function accountOrgs(userId: string): Promise<string[]> {
 export async function organizations(account?: string): Promise<OrgNode[]> {
 	return withReadSnapshot(account ? { account } : "all", async (client) => {
 		const { rows } = await client.query<{ path: string }>(
-			`select distinct cur_dept_path as path from employment
-			where cur_dept_path <> ''`,
+			`select distinct org_path as path from profile_source
+			where source_kind = 'hris' and org_path <> ''`,
 		);
 		const tree = orgTree(rows.map((row) => row.path));
 		if (!account) return tree;

@@ -19,8 +19,9 @@ import {
 import { TOUCH_ORDER } from "#/platform/db/touch-order";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 
-export const CONTACTABLE_PEOPLE = `select s.person_id from profile_source s where s.visibility is not null
- and not exists(select from visible_employment h where h.person_id=s.person_id)`;
+// 在职与否取全公司口径：看不到某位在职员工的人事资料，也不能把他当外部候选人跟进。
+export const CONTACTABLE_PEOPLE = `select s.person_id from profile_source s join person hired on hired.person_id=s.person_id
+ where s.source_kind<>'hris' and not hired.is_employee`;
 
 /** 当前账号能为此人登记联系：外部候选人对其可见且账号可维护外部人才库。 */
 export async function assertTouchable(user: string, personId: string) {

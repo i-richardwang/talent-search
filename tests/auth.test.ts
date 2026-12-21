@@ -310,7 +310,6 @@ test("账号生命周期与权限检查不改变已有语料、抽取结果或�
 			"employment",
 			"person_identity",
 			"profile_source",
-			"profile_experience",
 			"experience",
 			"experience_phrase",
 			"phrase",

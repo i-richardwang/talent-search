@@ -21,10 +21,13 @@ import { asReader, authorizedRange } from "#/platform/db/snapshot";
 import { exactPersonId, matches } from "./match";
 import {
 	activateRange,
-	createProfilePerson,
+	createPerson,
 	isLatestInRange,
 	mergeContacts,
+	PROJECTED_COLUMNS,
 	priorInRange,
+	projected,
+	projectedParams,
 } from "./profile";
 
 export type ImportRow = {
@@ -33,6 +36,7 @@ export type ImportRow = {
 	visibility: ProfileVisibility;
 	org_path: string | null;
 	file_id: string;
+	target_person_id: string | null;
 	created_at: Date;
 	day: string;
 	draft: Resume | null;
@@ -55,16 +59,11 @@ async function saveProfile(
 		contacts: mergeContacts(r.contacts, prior?.parsed.contacts),
 	};
 	const created = await c.query<{ id: string }>(
-		`insert into profile_source(person_id,source_kind,visibility,org_path,resume_file_id,filename,created_by,captured_at,parsed,recruitment)
-		select $1,'pdf_resume',$3,$4,file_id,filename,owner_id,created_at,$5,$6 from resume_import where id=$2 returning id`,
-		[
-			personId,
-			t.id,
-			range.visibility,
-			range.orgPath,
-			parsed,
-			r.recruitment?.trim() ?? "",
-		],
+		`insert into profile_source(person_id,source_kind,visibility,org_path,active,resume_file_id,filename,created_by,
+			captured_at,captured_day,${PROJECTED_COLUMNS})
+		select $1,'pdf_resume',$3,$4,false,file_id,filename,owner_id,created_at,(created_at at time zone 'UTC')::date,
+			${projectedParams(5)} from resume_import where id=$2 returning id`,
+		[personId, t.id, range.visibility, range.orgPath, ...projected(parsed)],
 	);
 	const profile = created.rows[0]?.id;
 	if (!profile) throw new Error("未创建资料");
@@ -72,8 +71,47 @@ async function saveProfile(
 	await activateRange(c, personId, range);
 	await prunePhrases(c);
 }
+
+/** 核对时改过的内容写回已入库的同一份原件，不另起一版。 */
+async function reviseProfile(
+	c: PoolClient,
+	profile: { id: string; captured_at: Date },
+	r: Resume,
+	personId: string,
+	range: ProfileRange,
+) {
+	const prior = await priorInRange(
+		c,
+		personId,
+		range,
+		profile.captured_at,
+		profile.id,
+	);
+	const parsed = {
+		...r,
+		contacts: mergeContacts(r.contacts, prior?.parsed.contacts),
+	};
+	await c.query(
+		`update profile_source set (${PROJECTED_COLUMNS})=(${projectedParams(2)}) where id=$1`,
+		[profile.id, ...projected(parsed)],
+	);
+	await activateRange(c, personId, range);
+	await prunePhrases(c);
+}
+
 function candidates(c: PoolClient, t: ImportRow, r: Resume) {
-	return asReader(c, t.owner_id, () => matches(c, r, t.day, t.file_id));
+	return asReader(c, t.owner_id, () =>
+		matches(c, r, t.day, t.file_id, t.target_person_id),
+	);
+}
+
+async function visibleToOwner(c: PoolClient, t: ImportRow, personId: string) {
+	const seen = await asReader(c, t.owner_id, () =>
+		c.query("select 1 from visible_source where person_id=$1 limit 1", [
+			personId,
+		]),
+	);
+	return Boolean(seen.rowCount);
 }
 
 export async function classifyImport(c: PoolClient, t: ImportRow, raw: Resume) {
@@ -82,15 +120,14 @@ export async function classifyImport(c: PoolClient, t: ImportRow, raw: Resume) {
 	const alternatives = await candidates(c, t, r);
 	const exact = await exactPersonId(c, alternatives, r, t.day, t.owner_id);
 	if (exact) return publish(c, t, r, exact, "duplicate");
+	const target = alternatives.find((m) => m.personId === t.target_person_id);
 	const missing = r.experiences.some(
 		(e) => !e.start || !e.end || (!e.title && !e.company),
 	);
-	if (
-		alternatives.length ||
-		missing ||
-		r.reviewReason ||
-		!r.experiences.length
-	) {
+	const incomplete = missing || r.reviewReason || !r.experiences.length;
+	// 上传时已指定归属的人，内容完整就直接并入，不再比对身份。
+	if (target && !incomplete) return publish(c, t, r, target.personId, "added");
+	if (alternatives.length || incomplete) {
 		await c.query(
 			"update resume_import set status='review',draft=$2,message=$3 where id=$1",
 			[
@@ -134,7 +171,8 @@ export async function adjudicateImport(
 		[t.id, range.visibility, range.orgPath],
 	);
 	if (choice.action === "new") return publish(c, task, r, null, "added");
-	if (!(await candidates(c, t, r)).some((m) => m.personId === choice.personId))
+	// 核对时改过姓名或经历也照样能并入：只要求这个人对操作者可见，不要求草稿仍能匹配上。
+	if (!(await visibleToOwner(c, t, choice.personId)))
 		throw new Error("找不到可关联的档案，请重新核对");
 	return publish(c, task, r, choice.personId, "added");
 }
@@ -148,23 +186,28 @@ async function publish(
 ) {
 	assertPublishable(r, t.day);
 	const range = importRange(t);
-	const id = existing ?? (await createProfilePerson(c, r));
-	const original = await c.query(
-		"select 1 from profile_source where person_id=$1 and visibility=$2 and org_path is not distinct from $3 and resume_file_id=$4",
+	const id = existing ?? (await createPerson(c));
+	const {
+		rows: [original],
+	} = await c.query<{ id: string; captured_at: Date }>(
+		`select id,captured_at from profile_source where person_id=$1 and source_kind='pdf_resume'
+		 and visibility=$2 and org_path is not distinct from $3 and resume_file_id=$4`,
 		[id, range.visibility, range.orgPath, t.file_id],
 	);
-	if (!original.rowCount) {
-		await saveProfile(c, t, r, id, range);
+	// 自动判定为重复时原件已在库，沿用库里核对过的内容；人工核对后并入则以这次核对的内容为准。
+	const changed = !original || status === "added";
+	if (!original) await saveProfile(c, t, r, id, range);
+	else if (changed) await reviseProfile(c, original, r, id, range);
+	if (changed)
 		await recordPeople(c, {
 			action: existing ? "talent-link" : "talent-add",
 			userId: t.owner_id,
 			personIds: [id],
 		});
-	}
 	if (t.touch) await appendTouch(c, t.owner_id, id, t.touch);
 	await c.query(
 		"update resume_import set status=$2,draft=null,touch=null,file_id=null,person_id=$3,message='' where id=$1",
 		[t.id, status, id],
 	);
-	return !original.rowCount;
+	return changed;
 }

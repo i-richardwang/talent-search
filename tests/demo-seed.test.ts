@@ -663,7 +663,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			async (c) =>
 				(
 					await c.query<{ range: string }>(
-						"select distinct visibility || ':' || coalesce(org_path,'') as range from profile_source where visibility is not null",
+						"select distinct visibility || ':' || coalesce(org_path,'') as range from profile_source where source_kind<>'hris'",
 					)
 				).rows,
 		);
@@ -724,7 +724,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const { rows: persons } = await pool.query<{
 		name: string;
 		person_id: string;
-	}>("select name,person_id from person");
+	}>("select distinct name,person_id from profile_source");
 	const person = (name: string) => {
 		const found = persons.find((one) => one.name === name);
 		assert.ok(found, name);

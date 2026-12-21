@@ -6,7 +6,7 @@ const teardown = await setup();
 after(teardown);
 
 const { db } = await import("#/platform/db");
-const { experience } = await import("#/platform/db/schema");
+const { experience, profileSource } = await import("#/platform/db/schema");
 const { companyFacts, discover } = await import(
 	"#/capabilities/search/discover"
 );
@@ -31,8 +31,13 @@ test("行业树、目录取值和提示词人数完整一致，超过一百项�
 			mainIndustries: [name],
 		})),
 	);
+	const sources = await db
+		.select({ id: profileSource.id, personId: profileSource.personId })
+		.from(profileSource);
+	const sourceOf = new Map(sources.map((s) => [s.personId, s.id]));
 	await db.insert(experience).values(
 		names.map((_, i) => ({
+			sourceId: sourceOf.get(`IND${i}`) as string,
 			personId: `IND${i}`,
 			kind: "external" as const,
 			company: `合成公司${i}`,

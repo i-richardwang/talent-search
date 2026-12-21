@@ -3,14 +3,14 @@ import type { PoolClient } from "pg";
 import { phrasePlan } from "#/capabilities/corpus/derive";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
 import { phraseContentSql, prunePhrases } from "#/capabilities/corpus/phrases";
-import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
-import { importRecruitingBatch } from "#/capabilities/corpus/recruiting-import";
 import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
 import {
 	adjudicateImport,
 	classifyImport,
 	type ImportRow,
 } from "#/capabilities/ingestion/publish";
+import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
+import { importRecruitingBatch } from "#/capabilities/ingestion/recruiting-import";
 import { appendTouch } from "#/capabilities/pool/person-touches";
 import { highestEducation } from "#/kernel/education";
 import type { Route } from "#/kernel/experience";
@@ -175,6 +175,7 @@ export async function publishDemoCorpus(
 				visibility: range.visibility,
 				org_path: range.orgPath,
 				file_id: file.id,
+				target_person_id: null,
 				created_at: task.created_at,
 				day: capture,
 				draft: null,
@@ -356,6 +357,8 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 
 	const batch: Parameters<typeof phrasePlan>[0] = [];
 	const inferred: [number, string, string][] = [];
+	// 同一段经历可能同时写在一个人的几份资料里，各行用同一份解析结果。
+	const written = new Set<string>();
 	for (const row of rows) {
 		if (row.kind !== "external" || row.unemployed) {
 			batch.push({ row, extraction: { status: "skipped" } });
@@ -366,7 +369,7 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		const job = jobs.get(rowKey);
 		if (!job)
 			throw new Error(`缺少合成经历的解析结果：${row.company} / ${row.title}`);
-		jobs.delete(rowKey);
+		written.add(rowKey);
 		if (!tree.has(job.sequence.join(">")))
 			throw new Error(`合成简历序列不在目录中：${job.sequence.join(">")}`);
 		batch.push({
@@ -375,7 +378,7 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		});
 		inferred.push([row.id, ...job.sequence]);
 	}
-	if (jobs.size > 0) throw new Error("部分合成经历未能写入解析结果");
+	if (written.size < jobs.size) throw new Error("部分合成经历未能写入解析结果");
 
 	const { texts, links } = phrasePlan(batch);
 	await c.query(

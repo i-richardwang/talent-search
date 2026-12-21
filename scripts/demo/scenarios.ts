@@ -1,4 +1,4 @@
-import type { RecruitingBatch } from "#/capabilities/corpus/recruiting-contract";
+import type { RecruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
 import type { Engagement } from "#/kernel/engagement";
 import type { ExperienceType } from "#/kernel/experience";
 import type { Resume } from "#/kernel/resume";

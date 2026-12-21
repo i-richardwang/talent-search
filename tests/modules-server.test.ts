@@ -156,7 +156,7 @@ async function poolRows() {
 		const { rows } = await c.query<Record<string, number>>(
 			`select (select count(*) from person_touch)::int as touches,
 			 (select count(*) from person_owner)::int as owners,
-			 (select count(*) from profile_source where visibility is not null)::int as external,
+			 (select count(*) from profile_source where source_kind<>'hris')::int as external,
 			 (select count(*) from person where person_id='MOD-X1')::int as person,
 			 (select count(*) from experience where person_id='MOD-X1')::int as segments,
 			 (select count(*) from scope_member where person_id='MOD-X1')::int as members,

@@ -181,7 +181,7 @@ describe("没有声明替谁读", () => {
 describe("范围跟着人现在在哪", () => {
 	test("调进出行的人，下一次读取就在出行的范围里", async () => {
 		await db.execute(
-			sql`update employment set cur_dept_path = ${`${RIDE}>风控部`} where person_id = 'F1'`,
+			sql`update profile_source set org_path = ${`${RIDE}>风控部`} where person_id = 'F1' and source_kind = 'hris'`,
 		);
 		assert.deepEqual(ids((await execute(query(dispatch), chain)).results), [
 			"F1",

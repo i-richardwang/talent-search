@@ -370,9 +370,10 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 			root: id,
 		});
 	}
-	await pool.query("update person set school='合成学院' where person_id=$1", [
-		person,
-	]);
+	await pool.query(
+		"update profile_source set school='合成学院' where person_id=$1",
+		[person],
+	);
 	const result = await personLists(owner, person);
 	assert.deepEqual(
 		result.members.map((m) => m.name),

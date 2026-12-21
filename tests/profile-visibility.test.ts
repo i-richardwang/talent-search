@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
-import { contactKeys } from "#/capabilities/ingestion/contacts";
+import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
 import type { Resume } from "#/kernel/resume";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
+import { contactKeys } from "#/platform/db/identity-keys";
 import { answerResume, OWNER, setup } from "./fixture";
 import {
 	seedRecruitingScope,
@@ -28,7 +28,7 @@ const { pool } = await import("#/platform/db");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { importRecruitingBatch } = await import(
-	"#/capabilities/corpus/recruiting-import"
+	"#/capabilities/ingestion/recruiting-import"
 );
 const { personDetail } = await import("#/capabilities/people/data");
 const { removeSource } = await import("#/capabilities/pool/candidates");
@@ -451,7 +451,7 @@ test("同一份原件换到另一可见范围上传时重新解析，不带入�
 	const phones = async (visibility: string) =>
 		(
 			await pool.query<{ phone: string }>(
-				`select parsed#>>'{contacts,phone}' as phone from profile_source
+				`select contacts->>'phone' as phone from profile_source
 				 where person_id=$1 and visibility=$2 order by captured_at desc,seq desc`,
 				[personId, visibility],
 			)
@@ -478,7 +478,7 @@ test("同一份原件换到另一可见范围上传时重新解析，不带入�
 		await api.decideImport(OWNER, task, { action: "link", personId });
 	assert.deepEqual(await phones("public"), [""]);
 	const publicIdentities = await pool.query<{ key: string }>(
-		"select kind||':'||value as key from person_identity where person_id=$1 and visibility='public' and kind in ('phone','email')",
+		"select i.kind||':'||i.value as key from person_identity i join profile_source s on s.id=i.source_id where i.person_id=$1 and s.visibility='public' and i.kind in ('phone','email')",
 		[personId],
 	);
 	assert.deepEqual(
@@ -567,7 +567,7 @@ test("批量导入按人和可见范围幂等，指定组织必须写明且在�
 		{ visibility: "org", org_path: TECH_ORG },
 	]);
 	const candidateIds = await pool.query(
-		"select visibility,org_path,value from person_identity where person_id=$1 and kind='candidate_id' order by visibility desc",
+		"select s.visibility,s.org_path,i.value from person_identity i join profile_source s on s.id=i.source_id where i.person_id=$1 and i.kind='candidate_id' order by s.visibility desc",
 		[personId],
 	);
 	assert.deepEqual(candidateIds.rows, [

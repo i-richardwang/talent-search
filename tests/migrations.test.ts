@@ -501,11 +501,518 @@ describe("给 db:push 建的存量库登记初始迁移", () => {
 			[`"${legacy.schema}".employment`, `${legacy.schema}_baseline%`],
 		);
 		assert.equal(rows[0]?.words, 1);
-		assert.match(rows[0]?.policy ?? "", /visible_employment/);
+		assert.match(rows[0]?.policy ?? "", /visible_source/);
 		assert.equal(rows[0]?.shadows, 0);
 		await assert.rejects(
 			baselineSchema(client, legacy),
 			/已有迁移记录，不需要 --baseline/,
+		);
+	});
+});
+
+describe("0003 把存量库升到「每份资料自带档案与可见范围」", () => {
+	const old = { schema: tempSchema(), catalog: "" };
+	old.catalog = catalogOf(old.schema);
+	const client = new Client({ connectionString: base });
+	const before0003 = migrations.filter((one) => one.version < "0003");
+	const TECH = "示例科技>技术中心";
+	const SALES = "示例科技>销售中心";
+	const VIEWERS = {
+		all: { scope: "*", modules: "pool" },
+		allWithoutPool: { scope: "*", modules: "" },
+		tech: { scope: "u-tech", modules: "pool" },
+		sales: { scope: "u-sales", modules: "pool" },
+		techWithoutPool: { scope: "u-nopool", modules: "pool" },
+	};
+	type Viewer = (typeof VIEWERS)[keyof typeof VIEWERS];
+
+	after(async () => {
+		await client.query(
+			`drop schema if exists "${old.catalog}", "${old.schema}" cascade`,
+		);
+		await client.end();
+	});
+
+	async function owned<T extends Record<string, unknown>>(query: string) {
+		await client.query(`set search_path to "${old.schema}"`);
+		try {
+			return (await client.query<T>(query)).rows;
+		} finally {
+			await client.query("reset search_path");
+		}
+	}
+
+	/** 以只读角色、按查看者的数据范围读一遍，结果排好序便于整体比较。 */
+	async function seen(viewer: Viewer, query: string) {
+		await client.query("begin");
+		try {
+			await client.query(`set local search_path to "${old.schema}"`);
+			await client.query(
+				"select set_config('talent.scope', $1, true), set_config('talent.modules', $2, true)",
+				[viewer.scope, viewer.modules],
+			);
+			await client.query("set local role talent_reader");
+			const { rows } = await client.query(query);
+			return rows.map((row) => JSON.stringify(row)).sort();
+		} finally {
+			await client.query("rollback");
+		}
+	}
+
+	const SAME = {
+		cards: "select person_id, name from person_card",
+		external: "select id from profile_source where source_kind <> 'hris'",
+		employment: "select person_id, emp_id, cur_dept from employment",
+		educations:
+			"select distinct person_id, school, education_level from person_education",
+		identities: "select distinct person_id, kind, value from person_identity",
+		interviews: `select p.person_id, p.external_id, p.outcome, count(r.id)::int as rounds
+			from interview_process p left join interview_round r on r.process_id = p.id group by 1, 2, 3`,
+	};
+	const EXPERIENCES = {
+		before: `select distinct e.person_id, e.content_key, e.months from experience e
+			join profile_experience pe on pe.experience_id = e.id`,
+		after: "select distinct person_id, content_key, months from experience",
+	};
+
+	async function visibleTo(viewer: Viewer, experiences: string) {
+		const result: Record<string, string[]> = {
+			experiences: await seen(viewer, experiences),
+		};
+		for (const [name, query] of Object.entries(SAME))
+			result[name] = await seen(viewer, query);
+		return result;
+	}
+
+	const visibleBefore: Record<string, Record<string, string[]>> = {};
+
+	test("升级前：人事同步、两版 PDF、招聘批次、按组织可见的资料、共用的经历与面试记录都在库里", async () => {
+		assert.deepEqual(
+			before0003.map((one) => one.version),
+			["0001_initial", "0002_hot_path_indexes"],
+		);
+		await client.connect();
+		await migrateSchema(client, { ...old, migrations: before0003 });
+		await owned(`
+			insert into auth_user (id, name, email, username, external_pool_access) values
+				('u-tech', '技术招聘', 'tech@example.invalid', 'tech', 'operate'),
+				('u-sales', '销售招聘', 'sales@example.invalid', 'sales', 'operate'),
+				('u-nopool', '技术经理', 'manager@example.invalid', 'manager', 'none');
+			insert into account_scope (user_id, org_path) values
+				('u-tech', '${TECH}'), ('u-sales', '${SALES}'), ('u-nopool', '${TECH}');
+
+			insert into person (person_id, name, education_level, education_rank, school, major, graduation_year, school_tier, overseas_educated) values
+				('E1', '甲一', '硕士', 4, '合成大学', '计算机', 2015, '985', false),
+				('E2', '乙二', '本科', 3, '样例学院', '市场营销', 2012, '', null),
+				('E3', '丙三', '', null, '', '', null, '', null),
+				('C1', '丁四', '', null, '', '', null, '', null),
+				('C2', '戊五', '', null, '', '', null, '', null),
+				('C3', '己六', '', null, '', '', null, '', null),
+				('L1', '庚七', '', null, '', '', null, '', null);
+			insert into employment (person_id, emp_id, cur_dept, cur_dept_path, cur_title, hire_date, recruitment) values
+				('E1', 'A001', '平台部', '${TECH}>平台部', '平台工程师', '2020-01-01', '校招'),
+				('E2', 'A002', '销售中心', '${SALES}', '销售经理', '2021-06-01', '社招'),
+				('E3', 'A003', '', '', '', null, '');
+
+			insert into resume_file (id, sha256, size_bytes) values
+				('f1', 'sha-1', 100), ('f2', 'sha-2', 100), ('f3', 'sha-3', 100), ('f4', 'sha-4', 100);
+			insert into profile_source (id, person_id, source_kind, captured_at) values
+				('h-e1', 'E1', 'hris', '2026-01-01T12:00:00Z'),
+				('h-e3', 'E3', 'hris', '2026-01-01T12:00:00Z');
+			insert into profile_source (id, person_id, source_kind, visibility, org_path, resume_file_id, filename, created_by, captured_at, recruitment, parsed) values
+				('c1-pdf-old', 'C1', 'pdf_resume', 'public', null, 'f1', '丁四-旧.pdf', 'u-tech', '2026-02-01T10:00:00Z', '',
+					'{"name":"丁四","education":"本科","school":"前置学院","contacts":{"phone":"13800000001"}}'),
+				('c1-pdf-new', 'C1', 'pdf_resume', 'public', null, 'f2', '丁四-新.pdf', 'u-tech', '2026-03-01T23:30:00Z', '',
+					'{"name":"丁四","education":"硕士","school":"合成大学","major":"软件工程","graduationYear":"2018","schoolTier":"211","overseas":true,"recruitment":"内推","contacts":{"phone":"13800000002"}}'),
+				('c1-batch', 'C1', 'recruiting_batch', 'org', '${TECH}', null, null, null, '2026-02-15T12:00:00Z', '猎头',
+					'{"name":"丁四","education":"硕士","school":"合成大学","recruitment":"内推","contacts":{"email":"c1@example.invalid"}}'),
+				('e2-pdf', 'E2', 'pdf_resume', 'public', null, 'f3', '乙二.pdf', 'u-sales', '2026-01-20T12:00:00Z', '',
+					'{"name":"乙二","education":"本科","school":"样例学院"}'),
+				('c2-batch', 'C2', 'recruiting_batch', 'org', '${SALES}', null, null, null, '2026-02-20T12:00:00Z', '',
+					'{"name":"戊五","education":"学士","graduationYear":"不详"}'),
+				('c3-batch', 'C3', 'recruiting_batch', 'public', null, null, null, null, '2026-01-05T12:00:00Z', '',
+					'{"name":"己六"}'),
+				('c3-pdf', 'C3', 'pdf_resume', 'public', null, 'f4', '己六.pdf', 'u-sales', '2026-04-01T12:00:00Z', '',
+					'{"name":"己六","contacts":{"email":"c3@example.invalid"}}');
+
+			insert into experience (person_id, kind, experience_type, start_date, end_date, company, department, department_path, title, description, months, extract_version, extract_prompt_hash, extract_content_hash, align_version) values
+				('E1', 'internal', 'work', '2020-01-01', null, '', '平台部', '${TECH}>平台部', '平台工程师', '', 60, null, null, null, null),
+				('E1', 'external', 'work', '2015-07-01', '2019-12-31', '前东家', '', '', '后端工程师', '', 54, null, null, null, null),
+				('E2', 'external', 'work', '2012-07-01', '2021-05-31', '渠道公司', '', '', '销售代表', '', 107, null, null, null, null),
+				('C1', 'external', 'work', '2018-07-01', '2022-06-30', '云图科技', '', '', '算法工程师', '推荐系统', 48, 3, 'prompt-hash', 'content-hash', 2),
+				('C1', 'external', 'work', '2022-07-01', null, '星河数据', '', '', '数据分析师', '', 40, null, null, null, null),
+				('C1', 'external', 'internship', '2017-07-01', '2017-09-30', '海岸网络', '', '', '实习生', '', 3, null, null, null, null),
+				('C2', 'external', 'work', '2019-01-01', null, '远洋贸易', '', '', '客户经理', '', 80, null, null, null, null),
+				('C3', 'external', 'work', '2016-09-01', null, '晨光教育', '', '', '讲师', '', 110, null, null, null, null),
+				('L1', 'external', 'work', '2010-01-01', '2012-12-31', '旧公司', '', '', '旧岗位', '', 36, null, null, null, null);
+			insert into profile_experience (profile_id, person_id, experience_id)
+				select link.profile_id, e.person_id, e.id from experience e
+				join (values ('平台工程师', 'h-e1'), ('后端工程师', 'h-e1'), ('销售代表', 'e2-pdf'),
+					('算法工程师', 'c1-pdf-new'), ('算法工程师', 'c1-batch'), ('数据分析师', 'c1-pdf-new'), ('实习生', 'c1-batch'),
+					('客户经理', 'c2-batch'), ('讲师', 'c3-pdf')) link(title, profile_id) on link.title = e.title;
+			insert into phrase (text) values ('推荐系统'), ('算法工程师');
+			insert into experience_phrase (experience_id, route, phrase_id, engagement)
+				select e.id, tagged.route, ph.id, tagged.engagement from experience e
+				join (values ('description', '推荐系统', '主导'), ('title', '算法工程师', null)) tagged(route, text, engagement) on true
+				join phrase ph on ph.text = tagged.text where e.title = '算法工程师';
+
+			insert into person_education (person_id, visibility, org_path, school, major, education_level, education_rank) values
+				('C1', 'public', null, '合成大学', '软件工程', '硕士', 4),
+				('C1', 'org', '${TECH}', '合成大学', '软件工程', '硕士', 4),
+				('C1', 'org', '${TECH}', '前置学院', '', '本科', 3),
+				('C3', 'public', null, '示范大学', '', '本科', 3),
+				('C2', 'public', null, '无资料范围里的学校', '', '', null);
+			insert into person_identity (person_id, kind, value, visibility, org_path) values
+				('E1', 'emp_id', 'A001', null, null),
+				('E1', 'phone', '13900000001', null, null),
+				('E3', 'emp_id', 'A003', null, null),
+				('C1', 'phone', '13800000002', 'public', null),
+				('C1', 'email', 'c1@example.invalid', 'org', '${TECH}'),
+				('C1', 'candidate_id', 'ATS-1', 'org', '${TECH}'),
+				('C2', 'candidate_id', 'ATS-2', 'org', '${SALES}'),
+				('C3', 'email', 'c3@example.invalid', 'public', null),
+				('L1', 'emp_id', 'A009', null, null);
+
+			insert into interview_process (person_id, external_id, visibility, org_path, captured_at, job_title, outcome) values
+				('C1', 'IV-1', 'org', '${TECH}', '2026-02-15', '算法工程师', '通过'),
+				('C1', 'IV-2', 'org', '${TECH}', '2026-02-15', '数据工程师', '未通过'),
+				('C2', 'IV-3', 'org', '${SALES}', '2026-02-20', '客户经理', '通过'),
+				('C3', 'IV-4', 'public', null, '2026-01-05', '讲师', '未通过');
+			insert into interview_round (process_id, person_id, round_no, round_name, comment)
+				select p.id, p.person_id, r.round_no, r.round_name, '合成评语' from interview_process p
+				join (values ('IV-1', 1, '一面'), ('IV-1', 2, '二面'), ('IV-2', 1, '一面'), ('IV-3', 1, '一面'), ('IV-4', 1, '一面'))
+					r(external_id, round_no, round_name) on r.external_id = p.external_id;
+
+			insert into resume_import (id, owner_id, file_id, filename, status, person_id) values
+				('import-1', 'u-tech', 'f2', '丁四-新.pdf', 'added', 'C1');
+		`);
+		for (const [name, viewer] of Object.entries(VIEWERS))
+			visibleBefore[name] = await visibleTo(viewer, EXPERIENCES.before);
+		assert.equal(visibleBefore.all?.cards?.length, 6);
+		assert.equal(visibleBefore.tech?.interviews?.length, 3);
+		assert.equal(visibleBefore.sales?.interviews?.length, 2);
+		assert.deepEqual(visibleBefore.techWithoutPool?.external, []);
+	});
+
+	test("面试记录在同一可见范围里找不到外部资料时整个升级中止，库停在升级前", async () => {
+		await owned(`insert into interview_process (person_id, external_id, visibility, org_path)
+			values ('C2', 'IV-无归属', 'public', null)`);
+		await assert.rejects(
+			migrateSchema(client, old),
+			/0003_unified_source_visibility 执行失败：有面试记录在同一可见范围内找不到外部资料/,
+		);
+		const [state] = await owned<{ links: number; applied: number }>(
+			`select (select count(*)::int from profile_experience) as links,
+				(select count(*)::int from schema_migrations) as applied`,
+		);
+		assert.deepEqual(state, { links: 9, applied: 2 });
+		await owned(
+			"delete from interview_process where external_id = 'IV-无归属'",
+		);
+	});
+
+	test("升级后每位查看者看到的人、资料、经历、教育、身份与面试记录和升级前一模一样", async () => {
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0003_unified_source_visibility",
+		]);
+		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
+		for (const [name, viewer] of Object.entries(VIEWERS))
+			assert.deepEqual(
+				await visibleTo(viewer, EXPERIENCES.after),
+				visibleBefore[name],
+				name,
+			);
+	});
+
+	test("档案与可见范围落到各份资料上：人事资料按任职组织可见，同一范围只有最新一份生效", async () => {
+		assert.deepEqual(
+			await owned("select * from person order by person_id"),
+			["C1", "C2", "C3", "E1", "E2", "E3", "L1"].map((id) => ({
+				person_id: id,
+				is_employee: id.startsWith("E"),
+			})),
+		);
+		assert.deepEqual(
+			await owned(`select s.person_id, s.visibility, s.org_path, s.active, s.name, s.education_level, s.education_rank,
+					s.school, s.graduation_year, s.recruitment, s.contacts, e.emp_id
+				from profile_source s join employment e on e.source_id = s.id
+				where s.source_kind = 'hris' order by s.person_id`),
+			[
+				{
+					person_id: "E1",
+					visibility: "org",
+					org_path: `${TECH}>平台部`,
+					active: true,
+					name: "甲一",
+					education_level: "硕士",
+					education_rank: 4,
+					school: "合成大学",
+					graduation_year: 2015,
+					recruitment: "校招",
+					contacts: null,
+					emp_id: "A001",
+				},
+				{
+					person_id: "E2",
+					visibility: "org",
+					org_path: SALES,
+					active: true,
+					name: "乙二",
+					education_level: "本科",
+					education_rank: 3,
+					school: "样例学院",
+					graduation_year: 2012,
+					recruitment: "社招",
+					contacts: null,
+					emp_id: "A002",
+				},
+				{
+					person_id: "E3",
+					visibility: "org",
+					org_path: "",
+					active: true,
+					name: "丙三",
+					education_level: "",
+					education_rank: null,
+					school: "",
+					graduation_year: null,
+					recruitment: "",
+					contacts: null,
+					emp_id: "A003",
+				},
+			],
+		);
+		assert.deepEqual(
+			await owned(`select id, active, batch_key, captured_day::text, name, education_level, education_rank, school, major,
+					graduation_year, school_tier, overseas_educated, recruitment, contacts
+				from profile_source where source_kind <> 'hris' order by id`),
+			[
+				{
+					id: "c1-batch",
+					active: true,
+					batch_key: "ATS-1",
+					captured_day: "2026-02-15",
+					name: "丁四",
+					education_level: "硕士",
+					education_rank: 4,
+					school: "合成大学",
+					major: "",
+					graduation_year: null,
+					school_tier: "",
+					overseas_educated: null,
+					recruitment: "猎头",
+					contacts: { phone: "", email: "c1@example.invalid", wechat: "" },
+				},
+				{
+					id: "c1-pdf-new",
+					active: true,
+					batch_key: null,
+					captured_day: "2026-03-01",
+					name: "丁四",
+					education_level: "硕士",
+					education_rank: 4,
+					school: "合成大学",
+					major: "软件工程",
+					graduation_year: 2018,
+					school_tier: "211",
+					overseas_educated: true,
+					recruitment: "内推",
+					contacts: { phone: "13800000002", email: "", wechat: "" },
+				},
+				{
+					id: "c1-pdf-old",
+					active: false,
+					batch_key: null,
+					captured_day: "2026-02-01",
+					name: "丁四",
+					education_level: "本科",
+					education_rank: 3,
+					school: "前置学院",
+					major: "",
+					graduation_year: null,
+					school_tier: "",
+					overseas_educated: null,
+					recruitment: "",
+					contacts: { phone: "13800000001", email: "", wechat: "" },
+				},
+				{
+					id: "c2-batch",
+					active: true,
+					batch_key: "ATS-2",
+					captured_day: "2026-02-20",
+					name: "戊五",
+					education_level: "",
+					education_rank: null,
+					school: "",
+					major: "",
+					graduation_year: null,
+					school_tier: "",
+					overseas_educated: null,
+					recruitment: "",
+					contacts: { phone: "", email: "", wechat: "" },
+				},
+				{
+					id: "c3-batch",
+					active: false,
+					batch_key: "legacy:c3-batch",
+					captured_day: "2026-01-05",
+					name: "己六",
+					education_level: "",
+					education_rank: null,
+					school: "",
+					major: "",
+					graduation_year: null,
+					school_tier: "",
+					overseas_educated: null,
+					recruitment: "",
+					contacts: { phone: "", email: "", wechat: "" },
+				},
+				{
+					id: "c3-pdf",
+					active: true,
+					batch_key: null,
+					captured_day: "2026-04-01",
+					name: "己六",
+					education_level: "",
+					education_rank: null,
+					school: "",
+					major: "",
+					graduation_year: null,
+					school_tier: "",
+					overseas_educated: null,
+					recruitment: "",
+					contacts: { phone: "", email: "c3@example.invalid", wechat: "" },
+				},
+				{
+					id: "e2-pdf",
+					active: true,
+					batch_key: null,
+					captured_day: "2026-01-20",
+					name: "乙二",
+					education_level: "本科",
+					education_rank: 3,
+					school: "样例学院",
+					major: "",
+					graduation_year: null,
+					school_tier: "",
+					overseas_educated: null,
+					recruitment: "",
+					contacts: { phone: "", email: "", wechat: "" },
+				},
+			],
+		);
+		assert.deepEqual(
+			await owned(
+				"select target_person_id, person_id, status from resume_import",
+			),
+			[{ target_person_id: null, person_id: "C1", status: "added" }],
+		);
+	});
+
+	test("每条事实只归一份资料：两份资料共用的经历各存一行并带着解析结果，没有资料可归的清掉", async () => {
+		assert.deepEqual(
+			await owned(`select e.source_id, e.title, e.extract_version, e.extract_prompt_hash, e.extract_content_hash, e.align_version,
+					array(select ep.route || ':' || ph.text || ':' || coalesce(ep.engagement, '') from experience_phrase ep
+						join phrase ph on ph.id = ep.phrase_id where ep.experience_id = e.id order by 1) as phrases
+				from experience e order by e.source_id, e.title`),
+			[
+				["c1-batch", "实习生"],
+				["c1-batch", "算法工程师", true],
+				["c1-pdf-new", "数据分析师"],
+				["c1-pdf-new", "算法工程师", true],
+				["c2-batch", "客户经理"],
+				["c3-pdf", "讲师"],
+				["e2-pdf", "销售代表"],
+				["h-e1", "后端工程师"],
+				["h-e1", "平台工程师"],
+			].map(([source_id, title, derived]) => ({
+				source_id,
+				title,
+				extract_version: derived ? 3 : null,
+				extract_prompt_hash: derived ? "prompt-hash" : null,
+				extract_content_hash: derived ? "content-hash" : null,
+				align_version: derived ? 2 : null,
+				phrases: derived
+					? ["description:推荐系统:主导", "title:算法工程师:"]
+					: [],
+			})),
+		);
+		const [shared] = await owned<{ keys: number; ids: number }>(
+			`select count(distinct content_key)::int as keys, count(distinct id)::int as ids
+			from experience where title = '算法工程师'`,
+		);
+		assert.deepEqual(shared, { keys: 1, ids: 2 });
+		// 副本用的是经历表自己的序列，之后新写入的经历不会撞上它们的编号。
+		await owned(`insert into experience (source_id, person_id, kind, start_date, title, months)
+			values ('c2-batch', 'C2', 'external', '2015-01-01', '升级后新写入', 12)`);
+
+		assert.deepEqual(
+			await owned(
+				"select source_id, kind, value from person_identity order by source_id, kind",
+			),
+			[
+				{ source_id: "c1-batch", kind: "candidate_id", value: "ATS-1" },
+				{ source_id: "c1-batch", kind: "email", value: "c1@example.invalid" },
+				{ source_id: "c1-pdf-new", kind: "phone", value: "13800000002" },
+				{ source_id: "c2-batch", kind: "candidate_id", value: "ATS-2" },
+				{ source_id: "c3-pdf", kind: "email", value: "c3@example.invalid" },
+				{ source_id: "h-e1", kind: "emp_id", value: "A001" },
+				{ source_id: "h-e1", kind: "phone", value: "13900000001" },
+				{ source_id: "h-e3", kind: "emp_id", value: "A003" },
+			],
+		);
+		assert.deepEqual(
+			await owned(
+				"select source_id, school from person_education order by source_id, school",
+			),
+			[
+				{ source_id: "c1-batch", school: "前置学院" },
+				{ source_id: "c1-batch", school: "合成大学" },
+				{ source_id: "c1-pdf-new", school: "合成大学" },
+				{ source_id: "c3-pdf", school: "示范大学" },
+			],
+		);
+		assert.deepEqual(
+			await owned(`select p.external_id, p.source_id, count(r.id)::int as rounds
+				from interview_process p left join interview_round r on r.process_id = p.id group by 1, 2 order by 1`),
+			[
+				{ external_id: "IV-1", source_id: "c1-batch", rounds: 2 },
+				{ external_id: "IV-2", source_id: "c1-batch", rounds: 1 },
+				{ external_id: "IV-3", source_id: "c2-batch", rounds: 1 },
+				{ external_id: "IV-4", source_id: "c3-batch", rounds: 1 },
+			],
+		);
+		const [gone] = await owned<{ links: string | null }>(
+			"select to_regclass('profile_experience')::text as links",
+		);
+		assert.equal(gone?.links, null);
+	});
+
+	test("删掉一份资料只带走它自己的事实，同一个人别的资料与面试记录原样留着", async () => {
+		await owned("delete from profile_source where id = 'c1-batch'");
+		assert.deepEqual(
+			await owned(`select
+				array(select title from experience where person_id = 'C1' order by 1) as experiences,
+				array(select kind from person_identity where person_id = 'C1' order by 1) as identities,
+				array(select school from person_education where person_id = 'C1' order by 1) as educations,
+				(select count(*)::int from interview_process where person_id = 'C1') as interviews,
+				(select count(*)::int from interview_round where person_id = 'C1') as rounds`),
+			[
+				{
+					experiences: ["数据分析师", "算法工程师"],
+					identities: ["phone"],
+					educations: ["合成大学"],
+					interviews: 0,
+					rounds: 0,
+				},
+			],
+		);
+		await owned("delete from profile_source where id = 'c3-pdf'");
+		assert.deepEqual(
+			await owned(
+				"select external_id from interview_process where person_id = 'C3'",
+			),
+			[{ external_id: "IV-4" }],
 		);
 	});
 });

@@ -15,7 +15,9 @@ const { search } = await import("#/capabilities/search/search");
 const { changePersonOwner, ownerCandidatesFor, assigneesFor } = await import(
 	"#/capabilities/pool/person-owners"
 );
-const { addTouch } = await import("#/capabilities/pool/person-touches");
+const { addTouch, assertTouchable } = await import(
+	"#/capabilities/pool/person-touches"
+);
 const { followUps } = await import("#/capabilities/pool/follow-ups");
 const {
 	changeList,
@@ -95,14 +97,14 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		},
 	]);
 
-	await addExternalCandidate({
+	const techSource = await addExternalCandidate({
 		personId: "EXT-TECH-1",
 		name: "外部研发一",
 		range: TECH_RANGE,
 		addedBy: techOp,
 		recruitment: "猎头推荐",
 	});
-	await addExternalCandidate({
+	const publicSource = await addExternalCandidate({
 		personId: "EXT-PUB-1",
 		name: "外部公共二",
 		range: PUBLIC_RANGE,
@@ -120,9 +122,9 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	const {
 		rows: [procWithEval],
 	} = await pool.query<{ id: number }>(
-		`insert into interview_process(person_id,external_id,visibility,org_path,recruitment,job_title,outcome,overall_score)
-		 values('EXT-TECH-1','proc-1','org',$1,'社招','资深研发','通过未入职','4.5') returning id`,
-		[TECH_ORG],
+		`insert into interview_process(source_id,person_id,external_id,recruitment,job_title,outcome,overall_score)
+		 values($1,'EXT-TECH-1','proc-1','社招','资深研发','通过未入职','4.5') returning id`,
+		[techSource],
 	);
 	assert.ok(procWithEval);
 	await pool.query(
@@ -131,8 +133,9 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		[procWithEval.id],
 	);
 	await pool.query(
-		`insert into interview_process(person_id,external_id,recruitment,job_title,outcome,evaluation_missing)
-		 values('EXT-PUB-1','proc-2','社招','后端研发','未面试',true)`,
+		`insert into interview_process(source_id,person_id,external_id,recruitment,job_title,outcome,evaluation_missing)
+		 values($1,'EXT-PUB-1','proc-2','社招','后端研发','未面试',true)`,
+		[publicSource],
 	);
 
 	const beforeOpA = await personDetail({ account: opA }, "EXT-TECH-1");
@@ -403,25 +406,25 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		);
 	}
 
-	await changePersonOwner(techOp, {
-		action: "claim",
-		personId: "HYBRID-SALES",
-	});
+	// 在职员工不能当外部候选人跟进：看不到他人事资料的账号也一样，且读不到任职信息。
 	await assert.rejects(
-		changePersonOwner(techOp, {
-			action: "transfer",
-			personId: "HYBRID-SALES",
-			toUserId: salesOp,
-		}),
-		/无权查看/,
+		changePersonOwner(techOp, { action: "claim", personId: "HYBRID-SALES" }),
+		/找不到可分配跟进人的候选人/,
 	);
 	await assert.rejects(
-		changePersonOwner(techOp, {
-			action: "transfer",
-			personId: "HYBRID-SALES",
-			toUserId: opA,
-		}),
-		/无权查看/,
+		assertTouchable(techOp, "HYBRID-SALES"),
+		/找不到可登记联系的人才/,
+	);
+	const hybridForTech = await personDetail({ account: techOp }, "HYBRID-SALES");
+	assert.deepEqual(
+		[
+			hybridForTech?.person.talentType,
+			hybridForTech?.person.empId,
+			hybridForTech?.person.curDept,
+			hybridForTech?.person.curLevel,
+			hybridForTech?.owner.claim,
+		],
+		["在职员工", null, "", "", null],
 	);
 	const hybridForSales = await personDetail(
 		{ account: salesOp },
@@ -455,7 +458,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		[hybridRow.personId, hybridRow.talentType, roleLine(hybridRow)],
 		["HYBRID-SALES", "在职员工", "销售一部 · 销售主管 · P6"],
 	);
-	assert.equal(hybridRow.recentCompany, "合成外企");
+	assert.equal(hybridRow.recentCompany, "");
 	assert.deepEqual(
 		(await salesBoard("销售一部")).map((r) => r.personId),
 		["HYBRID-SALES"],
@@ -539,10 +542,10 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		page: 1,
 	});
 	assert.equal(techOwned.list.tab, "members");
-	assert.deepEqual(techOwned.list.table.rows.map((r) => r.personId).sort(), [
-		"EXT-TECH-1",
-		"HYBRID-SALES",
-	]);
+	assert.deepEqual(
+		techOwned.list.table.rows.map((r) => r.personId),
+		["EXT-TECH-1"],
+	);
 	const opAOwned = await candidateBoard(opA, {
 		owner: "mine",
 		tab: "members",
@@ -970,9 +973,9 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal((await listLists(opA)).find((l) => l.id === own)?.title, "");
 	await pool.query(
 		`with people as (
-  insert into person(person_id,name) select 'BOARD-'||i,'合成成员'||i from generate_series(1,201) i returning person_id
- ), sources as (insert into profile_source(person_id,source_kind,visibility,created_by,parsed)
-  select person_id,'recruiting_batch','public',$1,'{}' from people)
+  insert into person(person_id) select 'BOARD-'||i from generate_series(1,201) i returning person_id
+ ), sources as (insert into profile_source(person_id,source_kind,visibility,active,batch_key,captured_day,created_by,name,contacts,parsed)
+  select person_id,'recruiting_batch','public',true,person_id,current_date,$1,replace(person_id,'BOARD-','合成成员'),'{}','{}' from people)
  insert into sourcing_list_member(list_id,person_id) select $2,person_id from people`,
 		[opA, own],
 	);

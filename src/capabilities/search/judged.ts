@@ -73,8 +73,8 @@ export async function readSegmentTexts(
 	if (ids.length === 0) return out;
 	const { rows } = await store.execute<SegmentRow>(sql`
 		select p.name, p.emp_id, e.person_id, e.id, ${SEGMENT_CONTENT} as content,
-			coalesce((select jsonb_agg(src.parsed->'contacts') from profile_source src
-				where src.person_id = e.person_id and src.parsed ? 'contacts'), '[]') as contacts, e.kind, e.experience_type, e.company, e.department,
+			coalesce((select jsonb_agg(src.contacts) from profile_source src
+				where src.person_id = e.person_id and src.contacts is not null), '[]') as contacts, e.kind, e.experience_type, e.company, e.department,
 			e.department_path, e.title, e.seq_l1, e.seq_l2, e.seq_l3, e.description,
 			coalesce((
 				select json_agg(json_build_object(

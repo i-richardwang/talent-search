@@ -33,12 +33,14 @@ import { digest, files } from "#/platform/storage/files";
 const capturedDay =
 	"to_char(t.created_at at time zone 'UTC','YYYY-MM-DD') as day";
 
+/** targetPersonId 是从某人档案页上传新版简历时指定的归属，须对上传者可见。 */
 export async function uploadResume(
 	user: string,
 	range: ProfileRange,
 	name: string,
 	bytes: Uint8Array,
 	touch: Touch | null = null,
+	targetPersonId: string | null = null,
 ) {
 	assertModuleEnabled("pool");
 	if (
@@ -63,8 +65,16 @@ export async function uploadResume(
 		await files.put(sha, bytes);
 		const task = await inTransaction(c, async () => {
 			await authorizedRange(c, user, range);
+			if (targetPersonId) {
+				const seen = await asReader(c, user, () =>
+					c.query("select 1 from visible_source where person_id=$1 limit 1", [
+						targetPersonId,
+					]),
+				);
+				if (!seen.rowCount) throw new Error("找不到这个人的档案");
+			}
 			return c.query<{ id: string }>(
-				"insert into resume_import(visibility,org_path,owner_id,file_id,filename,touch) values ($1,$2,$3,$4,$5,$6) returning id",
+				"insert into resume_import(visibility,org_path,owner_id,file_id,filename,touch,target_person_id) values ($1,$2,$3,$4,$5,$6,$7) returning id",
 				[
 					range.visibility,
 					range.orgPath,
@@ -72,6 +82,7 @@ export async function uploadResume(
 					fileId,
 					name.slice(0, 255),
 					touch,
+					targetPersonId,
 				],
 			);
 		});
@@ -148,7 +159,7 @@ async function processClaimed(worker: PoolClient, parse: ResumeParser) {
 					// 已入库资料的 parsed 含同范围上一版合并来的联系方式和核对修改，只能在同一可见范围内复用。
 					`select t.draft,(
                 select s.id from profile_source s where s.resume_file_id=t.file_id
-                and s.visibility=t.visibility and s.org_path is not distinct from t.org_path
+                and s.source_kind='pdf_resume' and s.visibility=t.visibility and s.org_path is not distinct from t.org_path
                 order by s.captured_at desc,s.seq desc limit 1
             ) as source from resume_import t where t.id=$1 and t.status='processing'`,
 					[task.id],
@@ -268,7 +279,9 @@ export async function reviewImport(user: string, id: string) {
 		const t = rows[0];
 		if (!t) throw new Error("找不到待核对的简历");
 		const [candidates, queueResult] = await Promise.all([
-			t.draft ? matches(c, t.draft, t.day, t.file_id) : Promise.resolve([]),
+			t.draft
+				? matches(c, t.draft, t.day, t.file_id, t.target_person_id)
+				: Promise.resolve([]),
 			c.query<{ id: string; filename: string }>(
 				"select id,filename from resume_import where status in ('review','failed') order by created_at desc,id",
 			),

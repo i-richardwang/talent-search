@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
-import { contactKeys } from "#/capabilities/ingestion/contacts";
 import type { CorpusSession } from "#/platform/db/corpus-session";
+import { contactKeys } from "#/platform/db/identity-keys";
 import type { SourceEmployee, SyncPart } from "./contract";
 import { prunePhrases } from "./phrases";
 import {
@@ -25,28 +25,40 @@ function* chunked<T>(rows: T[], size: number): Generator<T[]> {
 		yield rows.slice(start, start + size);
 }
 
+const BIO_COLUMNS =
+	"name, education_level, education_rank, school, major, graduation_year, school_tier, overseas_educated, recruitment";
+const JOB_COLUMNS =
+	"emp_id, cur_dept, cur_title, cur_seq_l1, cur_seq_l2, cur_seq_l3, cur_level, cur_level_band, cur_level_rank, hire_date";
+const EXPERIENCE_COLUMNS =
+	"source_id, person_id, kind, unemployed, start_date, end_date, company, department, department_path, company_meta, title, seq_l1, seq_l2, seq_l3, level, description, months";
+const excluded = (columns: string) =>
+	columns
+		.split(", ")
+		.map((c) => `excluded.${c}`)
+		.join(",");
+const HRIS_SOURCE =
+	"profile_source f on f.person_id=s.person_id and f.source_kind='hris'";
+
 async function stageEmployees({ client }: CorpusSession, rows: EmployeeRow[]) {
 	await client.query(
-		"create temp table staged_person (like person including generated, emp_id text primary key, linked_person_id text) on commit drop",
+		`create temp table staged_person (
+			emp_id text primary key, person_id text not null, linked_person_id text, cur_dept_path text not null,
+			name text not null, education_level text not null, education_rank integer, school text not null,
+			major text not null, graduation_year integer, school_tier text not null, overseas_educated boolean,
+			recruitment text not null, cur_dept text not null, cur_title text not null, cur_seq_l1 text not null,
+			cur_seq_l2 text not null, cur_seq_l3 text not null, cur_level text not null, cur_level_band text not null,
+			cur_level_rank integer, hire_date date
+		) on commit drop`,
 	);
-	await client.query(
-		"create temp table staged_employment (like employment including generated) on commit drop",
-	);
-	for (const chunk of chunked(rows, ROWS_PER_STATEMENT)) {
-		const params = [JSON.stringify(chunk)];
+	for (const chunk of chunked(rows, ROWS_PER_STATEMENT))
 		await client.query(
-			`insert into staged_person(person_id, emp_id, linked_person_id, ${BIO_COLUMNS})
-			select coalesce(i.person_id,r.linked_person_id,gen_random_uuid()::text),r.emp_id,r.linked_person_id,${BIO_COLUMNS}
-			from jsonb_populate_recordset(null::staged_person,$1) r left join person_identity i on i.kind='emp_id' and i.value=r.emp_id`,
-			params,
+			`insert into staged_person(person_id, linked_person_id, cur_dept_path, ${BIO_COLUMNS}, ${JOB_COLUMNS})
+			select coalesce(i.person_id,r.linked_person_id,gen_random_uuid()::text),r.linked_person_id,r.cur_dept_path,
+				${BIO_COLUMNS}, ${JOB_COLUMNS}
+			from jsonb_populate_recordset(null::staged_person,$1) r
+			left join person_identity i on i.kind='emp_id' and i.value=r.emp_id`,
+			[JSON.stringify(chunk)],
 		);
-		await client.query(
-			`insert into staged_employment(person_id,${JOB_COLUMNS})
-			select s.person_id, ${JOB_COLUMNS} from jsonb_populate_recordset(null::employment,$1) r
-			join staged_person s using(emp_id)`,
-			params,
-		);
-	}
 	const duplicate = await client.query(
 		"select 1 from staged_person group by person_id having count(*)>1 limit 1",
 	);
@@ -63,6 +75,29 @@ async function stageEmployees({ client }: CorpusSession, rows: EmployeeRow[]) {
 		throw new Error("人事源的已确认人员关联无效或与现有工号冲突");
 }
 
+/** 在职的人各有一份人事资料：档案与任职组织写在资料上，任职信息与工号归这份资料。 */
+async function reconcileEmployees({ client }: CorpusSession) {
+	await client.query(
+		`insert into person(person_id,is_employee) select person_id,true from staged_person
+		 on conflict(person_id) do update set is_employee=true`,
+	);
+	await client.query(
+		`insert into profile_source(person_id,source_kind,visibility,org_path,active,captured_day,${BIO_COLUMNS})
+		 select person_id,'hris','org',cur_dept_path,true,(now() at time zone 'UTC')::date,${BIO_COLUMNS} from staged_person
+		 on conflict(person_id) where source_kind='hris' do update set
+			org_path=excluded.org_path,(${BIO_COLUMNS})=(${excluded(BIO_COLUMNS)})`,
+	);
+	await client.query(
+		`insert into employment(person_id,source_id,${JOB_COLUMNS})
+		 select s.person_id,f.id,${JOB_COLUMNS} from staged_person s join ${HRIS_SOURCE}
+		 on conflict(person_id) do update set (${JOB_COLUMNS})=(${excluded(JOB_COLUMNS)})`,
+	);
+	await client.query(
+		`insert into person_identity(source_id,person_id,kind,value)
+		 select f.id,s.person_id,'emp_id',s.emp_id from staged_person s join ${HRIS_SOURCE} on conflict do nothing`,
+	);
+}
+
 async function stageExperience(
 	{ client }: CorpusSession,
 	rows: ExperienceRow[],
@@ -75,17 +110,15 @@ async function stageExperience(
 	await client.query("alter table staged_experience drop column id");
 	for (const chunk of chunked(rows, ROWS_PER_STATEMENT))
 		await client.query(
-			`insert into staged_experience (
-				person_id, kind, unemployed, start_date, end_date, company, department, department_path, company_meta,
-				title, seq_l1, seq_l2, seq_l3, level, description, months)
-			 select s.person_id, r.kind, r.unemployed, r.start_date, r.end_date, r.company, r.department,
+			`insert into staged_experience (${EXPERIENCE_COLUMNS})
+			 select f.id, s.person_id, r.kind, r.unemployed, r.start_date, r.end_date, r.company, r.department,
 				r.department_path, r.company_meta, r.title, r.seq_l1, r.seq_l2, r.seq_l3, r.level, r.description, r.months
 			 from unnest(
 				$1::text[], $2::text[], $3::boolean[], $4::date[], $5::date[], $6::text[], $7::text[],
 				$8::text[], $9::jsonb[], $10::text[], $11::text[], $12::text[], $13::text[],
 				$14::text[], $15::text[], $16::int[]) r(emp_id, kind, unemployed, start_date, end_date, company, department, department_path,
 				company_meta, title, seq_l1, seq_l2, seq_l3, level, description, months)
-			 join staged_person s using(emp_id)`,
+			 join staged_person s using(emp_id) join ${HRIS_SOURCE}`,
 			[
 				chunk.map((r) => r.emp_id),
 				chunk.map((r) => r.kind),
@@ -107,58 +140,32 @@ async function stageExperience(
 		);
 }
 
-const BIO_COLUMNS =
-	"name, education_level, education_rank, school, major, graduation_year, school_tier, overseas_educated";
-const JOB_COLUMNS =
-	"emp_id, cur_dept, cur_dept_path, cur_title, cur_seq_l1, cur_seq_l2, cur_seq_l3, cur_level, cur_level_band, cur_level_rank, hire_date, recruitment";
-const EXPERIENCE_COLUMNS =
-	"person_id, kind, unemployed, start_date, end_date, company, department, department_path, company_meta, title, seq_l1, seq_l2, seq_l3, level, description, months";
-
-async function reconcile({ client }: CorpusSession): Promise<{
+/** 只动人事资料名下的经历；离职者的人事资料整份删除，任职、工号与经历随之清掉，外部资料原样保留。 */
+async function reconcileExperience({ client }: CorpusSession): Promise<{
 	employeesGone: number;
 	experienceGone: number;
 	experienceNew: number;
 }> {
-	for (const [table, columns] of [
-		["person", BIO_COLUMNS],
-		["employment", JOB_COLUMNS],
-	] as const) {
-		await client.query(`insert into ${table}(person_id,${columns}) select person_id,${columns} from staged_${table}
-			on conflict(person_id) do update set (${columns})=(${columns
-				.split(", ")
-				.map((c) => `excluded.${c}`)
-				.join(",")})`);
-	}
-	await client.query(
-		`insert into person_identity(kind,value,person_id) select 'emp_id',emp_id,person_id from staged_person on conflict do nothing`,
+	const SAME = "s.source_id=e.source_id and s.content_key=e.content_key";
+	const experienceGone = await client.query(
+		`delete from experience e using profile_source f where f.id=e.source_id and f.source_kind='hris'
+		 and not exists(select from staged_experience s where ${SAME})`,
 	);
 	await client.query(
-		`insert into profile_source(person_id,source_kind) select person_id,'hris' from staged_person
-			on conflict(person_id) where source_kind='hris' do nothing`,
-	);
-	const employeesGone = await client.query(
-		"delete from employment e where not exists(select from staged_person s where s.person_id=e.person_id)",
-	);
-	await client.query(
-		"delete from profile_source f where f.source_kind='hris' and not exists(select from staged_person s where s.person_id=f.person_id)",
-	);
-	await client.query(`delete from profile_experience pe using profile_source f,experience e
-		where f.id=pe.profile_id and f.source_kind='hris' and e.id=pe.experience_id
-		and not exists(select from staged_experience s where s.content_key=e.content_key)`);
-	await client.query(
-		`update experience e set months = s.months
-		 from staged_experience s where e.content_key = s.content_key and e.months <> s.months`,
+		`update experience e set months = s.months from staged_experience s where ${SAME} and e.months <> s.months`,
 	);
 	const experienceNew = await client.query(
 		`insert into experience (${EXPERIENCE_COLUMNS})
 		 select ${EXPERIENCE_COLUMNS} from staged_experience s
-		 where not exists (select 1 from experience e where e.content_key = s.content_key)`,
+		 where not exists (select 1 from experience e where ${SAME})`,
 	);
-	await client.query(`insert into profile_experience(profile_id,person_id,experience_id)
-		select f.id,s.person_id,e.id from staged_experience s join experience e using(content_key)
-		join profile_source f on f.person_id=s.person_id and f.source_kind='hris' on conflict do nothing`);
-	const experienceGone = await client.query(
-		"delete from experience e where not exists(select from profile_experience pe where pe.experience_id=e.id)",
+	const employeesGone = await client.query(
+		`delete from profile_source f where f.source_kind='hris'
+		 and not exists(select from staged_person s where s.person_id=f.person_id)`,
+	);
+	await client.query(
+		`update person p set is_employee=false where p.is_employee
+		 and not exists(select from staged_person s where s.person_id=p.person_id)`,
 	);
 	await client.query(
 		"delete from person p where not exists(select from profile_source s where s.person_id=p.person_id)",
@@ -263,7 +270,8 @@ async function replaceHrisContacts(
 	profiles: SourceEmployee[],
 ) {
 	await client.query(
-		"delete from person_identity where visibility is null and kind in ('phone','email')",
+		`delete from person_identity i using profile_source f
+		 where f.id=i.source_id and f.source_kind='hris' and i.kind in ('phone','email')`,
 	);
 	for (const batch of chunked(
 		profiles.filter((p) => p.phone || p.email),
@@ -276,9 +284,9 @@ async function replaceHrisContacts(
 			})),
 		);
 		await client.query(
-			`insert into person_identity(person_id,kind,value)
-			select s.person_id,k.kind,k.value from jsonb_to_recordset($1) k(emp_id text,kind text,value text)
-			join staged_person s using(emp_id) on conflict do nothing`,
+			`insert into person_identity(source_id,person_id,kind,value)
+			select f.id,s.person_id,k.kind,k.value from jsonb_to_recordset($1) k(emp_id text,kind text,value text)
+			join staged_person s using(emp_id) join ${HRIS_SOURCE} on conflict do nothing`,
 			[JSON.stringify(keys)],
 		);
 	}
@@ -312,12 +320,13 @@ export async function sync(
 	report("写入…");
 	const { client } = session;
 	await client.query("begin");
-	let counts: Awaited<ReturnType<typeof reconcile>> | undefined;
+	let counts: Awaited<ReturnType<typeof reconcileExperience>> | undefined;
 	try {
 		if (part !== "knowledge") {
 			await stageEmployees(session, employee);
+			await reconcileEmployees(session);
 			await stageExperience(session, experience);
-			counts = await reconcile(session);
+			counts = await reconcileExperience(session);
 			await replaceHrisContacts(session, data.employees);
 			await replaceRecords(session, streams, scale, records);
 		}

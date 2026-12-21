@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { Resume } from "#/kernel/resume";
 import { PUBLIC_RANGE } from "#/kernel/visibility";
-import { answerResume, OWNER, setup } from "./fixture";
+import {
+	addEmployee,
+	answerResume,
+	hrisSourceOf,
+	OWNER,
+	setup,
+} from "./fixture";
 import { pdf } from "./synthetic-pdf";
 
 const stop = await setup({ corpusWriter: true });
@@ -202,9 +208,7 @@ test("公司写法原样相等优先；只差大小写和首尾空白的，唯�
 			["合成甲公司", "合成甲公司", "合成乙公司", "合成甲公司", "合成甲公司"],
 		],
 	);
-	await pool.query(
-		"insert into person (person_id, name) values ('spelling-1', '合成候选人丙')",
-	);
+	await addEmployee({ personId: "spelling-1", name: "合成候选人丙" });
 	const spellings = [
 		"Hecheng AB",
 		"HECHENG AB",
@@ -214,8 +218,8 @@ test("公司写法原样相等优先；只差大小写和首尾空白的，唯�
 		"没登记过的公司",
 	];
 	await pool.query(
-		`insert into experience (person_id, kind, start_date, end_date, company, months)
-		 select 'spelling-1', 'external', make_date(2010 + at::int, 1, 1), make_date(2010 + at::int, 12, 31), company, 12
+		`insert into experience (source_id, person_id, kind, start_date, end_date, company, months)
+		 select ${hrisSourceOf("'spelling-1'")}, 'spelling-1', 'external', make_date(2010 + at::int, 1, 1), make_date(2010 + at::int, 12, 31), company, 12
 		 from unnest($1::text[]) with ordinality as s(company, at)`,
 		[spellings],
 	);

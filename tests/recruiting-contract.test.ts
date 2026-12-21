@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
+import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
 import {
 	educationSegmentsOf,
 	educationSummary,

@@ -101,18 +101,27 @@ async function importEmployeeArchive(archive: string) {
 			(select emp_id from ${src}.employee union select emp_id from ${src}.audit_event where emp_id is not null) u`);
 		await c.query("create unique index on archive_person(emp_id)");
 		const linked = "join archive_person m using(emp_id)";
+		const HRIS_SOURCE =
+			"(select f.id from profile_source f where f.person_id=m.person_id and f.source_kind='hris')";
 		const people = await copy("person", "employee", linked, {
 			person_id: "m.person_id",
+			is_employee: "true",
 		});
-		await copy("employment", "employee", linked, { person_id: "m.person_id" });
+		await c.query(`insert into profile_source(person_id,source_kind,visibility,org_path,active,captured_day,
+				name,education_level,education_rank,school,major,graduation_year,school_tier,overseas_educated,recruitment)
+			select m.person_id,'hris','org',s.cur_dept_path,true,(now() at time zone 'UTC')::date,
+				s.name,s.education_level,s.education_rank,s.school,s.major,s.graduation_year,s.school_tier,s.overseas_educated,s.recruitment
+			from ${src}.employee s ${linked}`);
+		await copy("employment", "employee", linked, {
+			person_id: "m.person_id",
+			source_id: HRIS_SOURCE,
+		});
 		await c.query(
-			"insert into person_identity(person_id,kind,value) select person_id,'emp_id',emp_id from employment",
-		);
-		await c.query(
-			"insert into profile_source(source_kind,person_id) select 'hris',person_id from person",
+			"insert into person_identity(source_id,person_id,kind,value) select source_id,person_id,'emp_id',emp_id from employment",
 		);
 		const work = await copy("experience", "experience", linked, {
 			person_id: "m.person_id",
+			source_id: HRIS_SOURCE,
 			extract_version: "null",
 			extract_prompt_hash: "null",
 			extract_content_hash: "null",
@@ -122,9 +131,6 @@ async function importEmployeeArchive(archive: string) {
 			align_catalog_hash: "null",
 			align_failed: "false",
 		});
-		await c.query(
-			"insert into profile_experience(profile_id,person_id,experience_id) select f.id,e.person_id,e.id from experience e join profile_source f using(person_id) where f.source_kind='hris'",
-		);
 		await copy("employee_record", "employee_record", linked, {
 			person_id: "m.person_id",
 		});

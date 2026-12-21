@@ -187,8 +187,8 @@ describe("同步与解析", () => {
 		const original = before.rows[0];
 		assert.ok(original);
 		await assert.rejects(
-			db.execute(sql`insert into profile_source(source_kind,person_id)
-			select 'hris',person_id from experience where id=${original.id}`),
+			db.execute(sql`insert into profile_source(source_kind,person_id,visibility,org_path,active,captured_day,name)
+			select 'hris',person_id,'org','',true,current_date,'' from experience where id=${original.id}`),
 			(e: Error) =>
 				(e.cause as { code?: string; constraint?: string })?.code === "23505" &&
 				(e.cause as { constraint?: string }).constraint ===
@@ -257,7 +257,7 @@ describe("同步与解析", () => {
 			[one.personId],
 		);
 		await db.execute(
-			sql`update person set name = ${`含%号`} where person_id = ${one.personId}`,
+			sql`update profile_source set name = ${`含%号`} where person_id = ${one.personId}`,
 		);
 		assert.deepEqual(
 			(await peoplePage("all", "%", 1)).rows.map((row) => row.personId),

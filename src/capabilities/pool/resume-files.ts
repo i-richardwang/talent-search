@@ -24,23 +24,19 @@ export async function collectFiles() {
 	});
 }
 
-/** 当前账号可见的外部资料，按采集时间从新到旧；每个可见范围内最新一版标为 latest。 */
+/** 当前账号可见的外部资料，按采集时间从新到旧；每个可见范围内生效的那一版标为 latest。 */
 export async function sourcesFor(store: DbExecutor, personId: string) {
-	const { rows } = await store.execute<ResumeSource>(sql`with versions as (
-  select s.*,row_number() over(partition by s.visibility,s.org_path order by s.captured_at desc,s.seq desc) as version_rank
-  from profile_source s where s.person_id=${personId} and s.visibility is not null
-), viewer as (select u.id, ${sql.raw(isAdminSql("u"))} as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
+	const { rows } =
+		await store.execute<ResumeSource>(sql`with viewer as (select u.id, ${sql.raw(isAdminSql("u"))} as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
 select s.id,s.source_kind,s.resume_file_id is not null as has_file,
   coalesce(nullif(s.filename, ''), case when s.source_kind = 'recruiting_batch' then '批量导入档案' else '' end) as filename,
   s.visibility,s.org_path,
-  to_char(s.captured_at,'YYYY-MM-DD') as day,
-  jsonb_build_object('phone',coalesce(s.parsed#>>'{contacts,phone}',''),'email',coalesce(s.parsed#>>'{contacts,email}',''),
-    'wechat',coalesce(s.parsed#>>'{contacts,wechat}','')) as contacts,
-  s.version_rank=1 as latest,
+  s.captured_day::text as day,s.contacts,s.active as latest,
   (select coalesce(jsonb_agg(jsonb_build_object('company',e->>'company','title',e->>'title',
     'start',e->>'start','end',e->>'end')),'[]') from jsonb_array_elements(coalesce(s.parsed->'experiences', '[]'::jsonb)) e) as periods,
   coalesce(viewer.operate and (s.created_by=viewer.id or viewer.admin), false) as can_remove
-from versions s left join viewer on true
+from profile_source s left join viewer on true
+where s.person_id=${personId} and s.source_kind<>'hris'
 order by s.captured_at desc,s.seq desc`);
 	return rows;
 }

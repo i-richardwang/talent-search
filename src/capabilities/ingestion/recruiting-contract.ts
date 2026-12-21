@@ -1,4 +1,4 @@
-import { contactKeys } from "#/capabilities/ingestion/contacts";
+import type { RawRow } from "#/capabilities/corpus/contract";
 import { cleanContactText } from "#/kernel/contact";
 import { dateBoundary, durationMonths } from "#/kernel/dates";
 import {
@@ -14,7 +14,7 @@ import {
 } from "#/kernel/experience";
 import { localDate } from "#/kernel/format";
 import { type ProfileVisibility, profileRangeOf } from "#/kernel/visibility";
-import type { RawRow } from "./contract";
+import { contactKeys } from "#/platform/db/identity-keys";
 
 const CANDIDATE_COLUMNS = [
 	"candidate_id",

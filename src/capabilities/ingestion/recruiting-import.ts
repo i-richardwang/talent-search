@@ -1,13 +1,6 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { contactKeys } from "#/capabilities/ingestion/contacts";
-import {
-	activateRange,
-	createProfilePerson,
-	isLatestInRange,
-	mergeContacts,
-	priorInRange,
-} from "#/capabilities/ingestion/profile";
+import { prunePhrases } from "#/capabilities/corpus/phrases";
 import {
 	assertPublishable,
 	cleanExperience,
@@ -17,6 +10,7 @@ import {
 import { type ProfileRange, profileRangeOf } from "#/kernel/visibility";
 import { recordPeople } from "#/platform/audit/audit";
 import { corpusTransaction } from "#/platform/db/corpus-session";
+import { contactKeys } from "#/platform/db/identity-keys";
 import { ROUND_HAS_EVALUATION } from "#/platform/db/schema";
 import {
 	asReader,
@@ -24,7 +18,17 @@ import {
 	lockPoolOperator,
 } from "#/platform/db/snapshot";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
-import { prunePhrases } from "./phrases";
+import {
+	activateRange,
+	createPerson,
+	isLatestInRange,
+	mergeContacts,
+	PROJECTED_COLUMNS,
+	PROJECTED_EXCLUDED,
+	priorInRange,
+	projected,
+	projectedParams,
+} from "./profile";
 import type {
 	RecruitingBatch,
 	RecruitingCandidate,
@@ -145,31 +149,36 @@ type CandidateProfile = {
 	batchLabel: string;
 	externalId: string;
 };
+/**
+ * 同一来源系统的同一候选人编号在同一可见范围内只有一份资料，再次导入更新这一份；
+ * 别的来源系统或别的编号各有各的资料，互不覆盖。库里的版本更新时不改动，fresh 为 false。
+ */
 async function saveBatchVersion(
 	c: PoolClient,
 	target: CandidateProfile,
 	resume: Resume,
 ) {
-	const { personId, range, actorId, asOf, batchLabel } = target;
-	const profile = await c.query<{ id: string }>(
-		`insert into profile_source(person_id, source_kind, visibility, org_path, filename, created_by, captured_at, parsed, recruitment)
-		 values($1, 'recruiting_batch', $2, $3, $4, $5, $6::date, $7, $8)
-		 on conflict (person_id, visibility, (coalesce(org_path, ''))) where source_kind = 'recruiting_batch'
+	const { personId, range, actorId, asOf, batchLabel, externalId } = target;
+	const key = [personId, range.visibility, range.orgPath, externalId];
+	const saved = await c.query<{ id: string }>(
+		`insert into profile_source(person_id, source_kind, visibility, org_path, batch_key, active, filename, created_by,
+			captured_at, captured_day, ${PROJECTED_COLUMNS})
+		 values($1, 'recruiting_batch', $2, $3, $4, false, $5, $6, $7::date, $7::date, ${projectedParams(8)})
+		 on conflict (person_id, visibility, (coalesce(org_path, '')), batch_key) where source_kind = 'recruiting_batch'
 		 do update set filename=excluded.filename, created_by=excluded.created_by,
-			captured_at=excluded.captured_at, parsed=excluded.parsed, recruitment=excluded.recruitment
+			captured_at=excluded.captured_at, captured_day=excluded.captured_day,
+			(${PROJECTED_COLUMNS})=(${PROJECTED_EXCLUDED})
 		 where profile_source.captured_at <= excluded.captured_at returning id`,
-		[
-			personId,
-			range.visibility,
-			range.orgPath,
-			batchLabel,
-			actorId,
-			asOf,
-			resume,
-			resume.recruitment,
-		],
+		[...key, batchLabel, actorId, asOf, ...projected(resume)],
 	);
-	return profile.rows[0]?.id;
+	if (saved.rows[0]) return { id: saved.rows[0].id, fresh: true };
+	const kept = await c.query<{ id: string }>(
+		`select id from profile_source where person_id=$1 and source_kind='recruiting_batch'
+		 and visibility=$2 and org_path is not distinct from $3 and batch_key=$4`,
+		key,
+	);
+	if (!kept.rows[0]) throw new Error("未保存招聘资料");
+	return { id: kept.rows[0].id, fresh: false };
 }
 
 function inheritSections(
@@ -204,23 +213,23 @@ async function saveCandidateProfile(
 	if (prior) inheritSections(incoming, prior.parsed);
 	resume.contacts = mergeContacts(resume.contacts, prior?.parsed.contacts);
 	assertPublishable(resume, asOf);
-	const profileId = await saveBatchVersion(c, target, resume);
-	if (!profileId) return "stale";
+	const source = await saveBatchVersion(c, target, resume);
+	if (!source.fresh) return { sourceId: source.id, version: "stale" as const };
 	await c.query(
-		`insert into person_identity(person_id, kind, value, visibility, org_path)
-		 values($1, 'candidate_id', $2, $3, $4) on conflict do nothing`,
-		[personId, externalId, range.visibility, range.orgPath],
+		`insert into person_identity(source_id, person_id, kind, value)
+		 values($1, $2, 'candidate_id', $3) on conflict do nothing`,
+		[source.id, personId, externalId],
 	);
-	if (!(await isLatestInRange(c, personId, range, profileId)))
-		return "historical";
+	if (!(await isLatestInRange(c, personId, range, source.id)))
+		return { sourceId: source.id, version: "historical" as const };
 	await activateRange(c, personId, range);
-	return "current";
+	return { sourceId: source.id, version: "current" as const };
 }
 
 async function saveInterview(
 	c: PoolClient,
 	personId: string,
-	range: ProfileRange,
+	sourceId: string,
 	externalId: string,
 	asOf: string,
 	interview: RecruitingBatch["interviews"][number],
@@ -230,10 +239,10 @@ async function saveInterview(
 		`insert into interview_process(
 			person_id, external_id, recruitment, job_title, job_seq_l1, job_seq_l2,
 			target_level, applied_at, ended_at, outcome, outcome_reason,
-			overall_score, evaluation_missing, captured_at, visibility, org_path
+			overall_score, evaluation_missing, captured_at, source_id
 		)
-		values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::date, $17, $18)
-		on conflict(person_id, external_id, visibility, (coalesce(org_path, ''))) do update set
+		values($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::date, $17)
+		on conflict(source_id, external_id) do update set
 			recruitment = excluded.recruitment,
 			job_title = excluded.job_title,
 			job_seq_l1 = excluded.job_seq_l1,
@@ -266,8 +275,7 @@ async function saveInterview(
 			asOf,
 			rounds !== undefined,
 			interview.explicitMissing,
-			range.visibility,
-			range.orgPath,
+			sourceId,
 		],
 	);
 	const processRowId = upserted.rows[0]?.id;
@@ -333,7 +341,7 @@ async function importProfiles(
 	const created = new Set<string>();
 	const updated = new Set<string>();
 	const people = new Map<string, string>();
-	const ranges = new Map<string, ProfileRange>();
+	const sources = new Map<string, string>();
 	const counts = {
 		experiences: 0,
 		educations: 0,
@@ -352,10 +360,9 @@ async function importProfiles(
 			externalId,
 			index + 1,
 		);
-		const personId = existing ?? (await createProfilePerson(c, profile.resume));
+		const personId = existing ?? (await createPerson(c));
 		people.set(candidate.candidate_id, personId);
-		ranges.set(candidate.candidate_id, range);
-		const version = await saveCandidateProfile(
+		const { sourceId, version } = await saveCandidateProfile(
 			c,
 			{
 				personId,
@@ -367,6 +374,7 @@ async function importProfiles(
 			},
 			profile,
 		);
+		sources.set(candidate.candidate_id, sourceId);
 		if (!existing) created.add(personId);
 		else if (version !== "stale") updated.add(personId);
 		if (version === "current") {
@@ -374,7 +382,7 @@ async function importProfiles(
 			counts.experiences += profile.jobs?.length ?? 0;
 		}
 	}
-	return { people, ranges, created, updated, ...counts };
+	return { people, sources, created, updated, ...counts };
 }
 
 async function importInterviews(
@@ -382,7 +390,7 @@ async function importInterviews(
 	batch: RecruitingBatch,
 	namespace: string,
 	people: Map<string, string>,
-	ranges: Map<string, ProfileRange>,
+	sources: Map<string, string>,
 ) {
 	const rounds = childrenByParent(
 		batch.interviewRounds,
@@ -393,13 +401,13 @@ async function importInterviews(
 	const counts = { interviews: 0, interviewRounds: 0 };
 	for (const interview of batch.interviews) {
 		const personId = people.get(interview.candidate_id);
-		const range = ranges.get(interview.candidate_id);
-		if (!personId || !range) throw new Error("面试流程缺少对应候选人");
+		const sourceId = sources.get(interview.candidate_id);
+		if (!personId || !sourceId) throw new Error("面试流程缺少对应候选人");
 		const processRounds = rounds(interview.process_id);
 		const saved = await saveInterview(
 			c,
 			personId,
-			range,
+			sourceId,
 			namespace + interview.process_id,
 			batch.asOf,
 			interview,
@@ -432,7 +440,7 @@ export async function importRecruitingBatch(
 			batch,
 			namespace,
 			profiles.people,
-			profiles.ranges,
+			profiles.sources,
 		);
 		const updated = new Set([...profiles.updated, ...interviews.updated]);
 		for (const id of profiles.created) updated.delete(id);

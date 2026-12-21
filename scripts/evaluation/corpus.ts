@@ -40,12 +40,18 @@ export async function experienceAnswers(
 			[tree.map((r) => r[0]), tree.map((r) => r[1])],
 		);
 		await client.query(
-			"insert into person(person_id,name) select n::text,'验收样例' from generate_series(1,$1::int) n",
+			"insert into person(person_id) select n::text from generate_series(1,$1::int) n",
+			[rows.length],
+		);
+		// 资料编号与人员编号取同一个序号，经历按序号挂到各自的资料上。
+		await client.query(
+			`insert into profile_source(id,person_id,source_kind,visibility,org_path,active,captured_day,name)
+			select n::text,n::text,'hris','org','',true,current_date,'验收样例' from generate_series(1,$1::int) n`,
 			[rows.length],
 		);
 		await client.query(
-			`insert into experience(person_id,kind,unemployed,title,company,description,start_date,months)
-			select n::text,r.kind,r.unemployed,r.title,r.company,r.description,date '2020-01-01',1
+			`insert into experience(source_id,person_id,kind,unemployed,title,company,description,start_date,months)
+			select n::text,n::text,r.kind,r.unemployed,r.title,r.company,r.description,date '2020-01-01',1
 			from jsonb_array_elements($1::jsonb) with ordinality as v(item,n),
 			lateral jsonb_to_record(v.item) as r(kind text,unemployed boolean,title text,company text,description text)`,
 			[JSON.stringify(rows)],

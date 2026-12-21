@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
+import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
+import type { Resume } from "#/kernel/resume";
+import { PUBLIC_RANGE } from "#/kernel/visibility";
 import type { Scope } from "#/platform/db/snapshot";
-import { OWNER, setup } from "./fixture";
+import { addSource, OWNER, setup } from "./fixture";
 
 import {
 	seedRecruitingScope,
@@ -20,7 +22,7 @@ const { pool } = await import("#/platform/db");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { importRecruitingBatch } = await import(
-	"#/capabilities/corpus/recruiting-import"
+	"#/capabilities/ingestion/recruiting-import"
 );
 const { execute, compileCondition } = await import(
 	"#/capabilities/search/execute"
@@ -271,30 +273,43 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 	test("experience_type 约束、内容键区分与 person_card 最近全职优先", async () => {
 		await pool.query(
-			"insert into person(person_id,name) values('content-key-test','内容键用例')",
+			"insert into person(person_id) values('content-key-test')",
 		);
+		const source = await addSource({
+			personId: "content-key-test",
+			kind: "recruiting_batch",
+			range: PUBLIC_RANGE,
+			parsed: {
+				name: "内容键用例",
+				school: "",
+				education: "",
+				contacts: { phone: "", email: "", wechat: "" },
+				experiences: [],
+			},
+		});
 		await assert.rejects(
 			pool.query(
-				`insert into experience(person_id, kind, experience_type, start_date, department, title, months)
-				 values ('content-key-test', 'internal', 'internship', '2024-01-01', '算法部', '实习生', 6)`,
+				`insert into experience(source_id, person_id, kind, experience_type, start_date, department, title, months)
+				 values ($1, 'content-key-test', 'internal', 'internship', '2024-01-01', '算法部', '实习生', 6)`,
+				[source],
 			),
 			/experience_type_scope_1/,
 		);
 		await assert.rejects(
 			pool.query(
-				`insert into experience(person_id, kind, experience_type, unemployed, start_date, months)
-				 values ('content-key-test', 'external', 'project', true, '2024-01-01', 3)`,
+				`insert into experience(source_id, person_id, kind, experience_type, unemployed, start_date, months)
+				 values ($1, 'content-key-test', 'external', 'project', true, '2024-01-01', 3)`,
+				[source],
 			),
 			/experience_type_scope_1/,
 		);
 
 		const inserted = await pool.query<{ content_key: string }>(
-			`insert into experience(person_id, kind, experience_type, start_date, end_date, company, title, description, months)
-			 values
-			 ('content-key-test', 'external', 'work', '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6),
-			 ('content-key-test', 'external', 'internship', '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6),
-			 ('content-key-test', 'external', 'project', '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6)
+			`insert into experience(source_id, person_id, kind, experience_type, start_date, end_date, company, title, description, months)
+			 select $1, 'content-key-test', 'external', type, '2023-01-01', '2023-06-30', '测试公司', '算法岗', '同描述', 6
+			 from unnest(array['work','internship','project']) type
 			 returning content_key`,
+			[source],
 		);
 		assert.equal(new Set(inserted.rows.map((row) => row.content_key)).size, 3);
 		// work 类型不拼接 experience_type，保持与历史 content_key 兼容。
@@ -553,7 +568,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			"person_identity",
 			"person_education",
 			"experience",
-			"profile_experience",
 			"interview_process",
 			"interview_round",
 			"audit_event",
@@ -679,30 +693,40 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		await pool.query(
 			"insert into resume_file(id,sha256,size_bytes) values ('test-pdf','versions',1)",
 		);
-		await pool.query(
-			`insert into profile_source(id,person_id,visibility,org_path,source_kind,resume_file_id,filename,captured_at,parsed)
-			select 'latest-pdf',person_id,visibility,org_path,'pdf_resume','test-pdf','fixture.pdf','2026-03-01',
-				parsed || jsonb_build_object('name','PDF 名片','school','PDF 学校',
-					'educations',(select jsonb_agg(ed || '{"school":"PDF 学校"}') from jsonb_array_elements(parsed->'educations') ed))
-			from profile_source where person_id=$1`,
-			[id],
-		);
 		assert.ok(id);
+		const imported: Resume = (await profile()).parsed;
+		await addSource({
+			id: "latest-pdf",
+			personId: id,
+			kind: "pdf_resume",
+			range: { visibility: "org", orgPath: TECH_ORG },
+			fileId: "test-pdf",
+			capturedAt: "2026-03-01",
+			parsed: {
+				...imported,
+				name: "PDF 名片",
+				school: "PDF 学校",
+				educations: imported.educations?.map((ed) => ({
+					...ed,
+					school: "PDF 学校",
+				})),
+			},
+		});
 		await corpusTransaction((c) =>
 			activateRange(c, id, { visibility: "org", orgPath: TECH_ORG }),
 		);
 		const current = async () =>
 			(
 				await pool.query(
-					`select s.parsed->'contacts' as contacts,
+					`select s.contacts,
 			(select jsonb_agg(i.value order by i.value) from person_identity i where i.person_id=s.person_id and kind in ('phone','email')) as hashes,
 			(select jsonb_agg(to_jsonb(e)) from person_education e where e.person_id=s.person_id) as schools,
-			(select jsonb_agg(to_jsonb(pe)) from profile_experience pe where pe.person_id=s.person_id) as segments
+			(select jsonb_agg(jsonb_build_object('source_id',x.source_id)) from experience x where x.person_id=s.person_id) as segments
 			from profile_source s where s.id='latest-pdf'`,
 				)
 			).rows[0];
 		assert.equal((await current()).schools[0]?.school, "PDF 学校");
-		assert.equal((await current()).segments[0]?.profile_id, "latest-pdf");
+		assert.equal((await current()).segments[0]?.source_id, "latest-pdf");
 		const before = await current();
 		await save("2026-02-15", "历史补录", "history@test.invalid");
 		assert.equal((await profile()).parsed.name, "历史补录");
@@ -742,7 +766,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			),
 		);
 		const refs = await pool.query(
-			"select s.source_kind from profile_experience pe join profile_source s on s.id=pe.profile_id where pe.person_id=$1",
+			"select s.source_kind from experience e join profile_source s on s.id=e.source_id where e.person_id=$1",
 			[id],
 		);
 		assert.deepEqual(refs.rows, [{ source_kind: "recruiting_batch" }]);
@@ -840,28 +864,35 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 	});
 
 	test("详情的教育经历和目录同一份：人事只有学历摘要、外部资料有逐段时两段都在", async () => {
-		await pool.query(
-			`insert into profile_source(person_id,source_kind,visibility,org_path,created_by,parsed)
-			 values('EMP-1','recruiting_batch','org',$1,$2,$3)`,
-			[
-				TECH_ORG,
-				OWNER,
-				JSON.stringify({
-					name: "已入职算法员工",
-					education: "本科",
-					school: "启衡大学",
-					major: "软件工程",
-					graduationYear: "2018",
-					contacts: { phone: "", email: "", wechat: "" },
-					experiences: [],
-				}),
-			],
-		);
-		await pool.query(
-			`insert into person_education(person_id,visibility,org_path,school,major,education_level,education_rank,graduation_year,start_date,end_date,school_tier)
-			 values('EMP-1','org',$1,'启衡大学','软件工程','本科',3,2018,'2014-09-01','2018-06-30','211')`,
-			[TECH_ORG],
-		);
+		const range = { visibility: "org", orgPath: TECH_ORG } as const;
+		await addSource({
+			personId: "EMP-1",
+			kind: "recruiting_batch",
+			range,
+			createdBy: OWNER,
+			parsed: {
+				name: "已入职算法员工",
+				education: "本科",
+				school: "启衡大学",
+				major: "软件工程",
+				graduationYear: 2018,
+				educations: [
+					{
+						school: "启衡大学",
+						major: "软件工程",
+						education: "本科",
+						schoolTier: "211",
+						overseas: null,
+						start: "2014-09",
+						end: "2018-06",
+						graduationYear: 2018,
+					},
+				],
+				contacts: { phone: "", email: "", wechat: "" },
+				experiences: [],
+			},
+		});
+		await corpusTransaction((c) => activateRange(c, "EMP-1", range));
 		const cat = catalogSchema();
 		const segments = async (scope: Scope) => {
 			const detail = await personDetail(scope, "EMP-1");
@@ -915,9 +946,8 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		assert.deepEqual(await segments({ account: USER_COE }), [
 			["明德大学", "硕士", null],
 		]);
-		await pool.query("delete from person_education where person_id='EMP-1'");
 		await pool.query(
-			"delete from profile_source where person_id='EMP-1' and visibility is not null",
+			"delete from profile_source where person_id='EMP-1' and source_kind<>'hris'",
 		);
 	});
 });
