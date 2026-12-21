@@ -1,5 +1,7 @@
 import type { Mode } from "./condition";
 
+export const VERIFY_PEOPLE_MAX = 25;
+
 export type Verdict = "fit" | "borderline" | "unfit";
 export type VerificationStatus = Verdict | "pending";
 export type SegmentVerdict = {
@@ -79,6 +81,13 @@ export function aggregatePersonVerification(
 ): PersonVerification {
 	const claims = inputs.map(aggregateClaim);
 	const required = claims.filter((c) => c.mode !== "boost");
+	if (!required.length) {
+		const status =
+			(["fit", "borderline", "pending", "unfit"] as const).find((s) =>
+				claims.some((c) => c.status === s),
+			) ?? "fit";
+		return { personId, status, claims };
+	}
 	const status = required.some(
 		(c) => c.status === (c.mode === "exclude" ? "fit" : "unfit"),
 	)
@@ -91,4 +100,8 @@ export function aggregatePersonVerification(
 				? "borderline"
 				: "pending";
 	return { personId, status, claims };
+}
+
+export function needsVerification(v: PersonVerification): boolean {
+	return v.claims.some((c) => c.status === "pending");
 }

@@ -1,7 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 
-import { internalWordsIn } from "#/kernel/internal-words";
 import { cleanContactText, maskContactText } from "#/kernel/resume";
 import type { SegmentVerdict } from "#/kernel/search/verification";
 import { Rejected, runStructured } from "#/platform/ai/runtime";
@@ -26,10 +25,16 @@ function safe(text: string, limit: number) {
 	return text &&
 		text.length <= limit &&
 		!text.includes("***") &&
-		cleanContactText(text) === text.normalize("NFKC") &&
-		!internalWordsIn(text.normalize("NFKC")).length
+		cleanContactText(text) === text.normalize("NFKC")
 		? text
 		: null;
+}
+
+const PROCESS_TERMS =
+	/查询理解|条件表|空表|词表|端点|字段|库里|这一轮|接着说|查词|读成|^模型判定$/;
+
+function businessReason(text: string) {
+	return PROCESS_TERMS.test(text.normalize("NFKC")) ? null : safe(text, 80);
 }
 
 export function excerpt(fullText: string, rawQuote?: string | null) {
@@ -79,7 +84,7 @@ export function assessPersonCondition(
 				const item = byNumber.get(i + 1);
 				if (!item) return new Rejected(`缺少编号 ${i + 1}`);
 				const { verdict, score } = item;
-				const reason = safe(redact(item.reason?.trim() ?? ""), 80);
+				const reason = businessReason(redact(item.reason?.trim() ?? ""));
 				if (verdict === "unfit")
 					results.push({ verdict, score: null, quote: null, reason });
 				else {

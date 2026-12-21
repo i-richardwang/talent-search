@@ -1,0 +1,395 @@
+import "./dom";
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import type { Root } from "react-dom/client";
+import type { RankedResult, SearchOutcome } from "#/capabilities/search/result";
+import type {
+	PersonVerification,
+	VerificationStatus,
+	VerifyStreamEvent,
+} from "#/kernel/search/verification";
+import { compiledClaim } from "./conditions";
+import { evidence, experience } from "./rows";
+
+const { act, use } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { MotionGlobalConfig } = await import("motion/react");
+MotionGlobalConfig.skipAnimations = true;
+const { useRouter } = await import("@tanstack/react-router");
+const { Routed } = await import("../scripts/design-system/preview/routed");
+const { OUTCOME, RESULTS } = await import(
+	"../scripts/design-system/preview/samples/people"
+);
+const { useViewportVerify, mergeVerification, SearchResultContext } =
+	await import("#/routes/s/$turnId/-lib/viewport-verify");
+const { usePicks } = await import("#/routes/s/$turnId/-lib/picks");
+const { ResultList } = await import(
+	"#/routes/s/$turnId/-components/result-list"
+);
+const { timelineVerification } = await import(
+	"#/routes/s/$turnId/-components/person"
+);
+const { Timeline } = await import("#/components/person-career");
+
+const claim = {
+	...compiledClaim("研发"),
+	id: "one",
+	seek: { patterns: ["研发"], criterion: "主导研发" },
+};
+function verdict(
+	id: string,
+	status: VerificationStatus = "pending",
+): PersonVerification {
+	return {
+		personId: id,
+		status,
+		claims: [
+			{
+				conditionId: claim.id,
+				mode: "must",
+				status,
+				experienceId: status === "pending" ? null : 1,
+				score: status === "fit" ? 92 : status === "borderline" ? 62 : null,
+				quote: status === "fit" ? "主导研发工具链" : null,
+				reason:
+					status === "fit"
+						? "负责从设计到交付"
+						: status === "borderline"
+							? "职责范围有限"
+							: null,
+			},
+		],
+	};
+}
+function search(n: number): Extract<SearchOutcome, { order: "evidence" }> {
+	const sample = RESULTS[0];
+	assert.ok(sample);
+	return {
+		...OUTCOME,
+		order: "evidence",
+		claims: [claim],
+		verifiable: true,
+		total: n,
+		empty: null,
+		results: Array.from({ length: n }, (_, i) => {
+			const personId = `v${i}`;
+			return {
+				...sample,
+				person: { ...sample.person, personId, name: `合成人选${i}` },
+				verification: verdict(personId),
+				evidence: [evidence()],
+				basis: [{ segments: 1, months: 12, endDate: null }],
+			};
+		}),
+	};
+}
+type RequestRecord = {
+	turnId: string;
+	personIds: string[];
+	signal: AbortSignal;
+	stream: ReadableStreamDefaultController<Uint8Array>;
+};
+const requests: RequestRecord[] = [];
+const original = globalThis.fetch;
+let host: HTMLElement;
+let root: Root;
+let reject = false;
+beforeEach(() => {
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	requests.length = 0;
+	reject = false;
+	Object.assign(globalThis, {
+		fetch: async (url: string, options: RequestInit) => {
+			assert.equal(url, "/api/search/verify");
+			assert.equal(options.method, "POST");
+			const body = new ReadableStream<Uint8Array>({
+				start(stream) {
+					requests.push({
+						...JSON.parse(String(options.body)),
+						signal: options.signal,
+						stream,
+					});
+					options.signal?.addEventListener("abort", () => stream.close(), {
+						once: true,
+					});
+				},
+			});
+			return { status: reject ? 503 : 200, body };
+		},
+	});
+});
+afterEach(async () => {
+	await act(async () => root.unmount());
+	Object.assign(globalThis, { fetch: original });
+	document.body.innerHTML = "";
+});
+function request(i: number) {
+	const r = requests[i];
+	assert.ok(r, `缺少第 ${i + 1} 次请求`);
+	return r;
+}
+function send(i: number, ...events: VerifyStreamEvent[]) {
+	const { stream } = request(i);
+	const bytes = new TextEncoder().encode(
+		events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
+	);
+	stream.enqueue(bytes.slice(0, 5));
+	stream.enqueue(bytes.slice(5, Math.floor(bytes.length / 2)));
+	stream.enqueue(bytes.slice(Math.floor(bytes.length / 2)));
+}
+const frame = (result: PersonVerification): VerifyStreamEvent => ({
+	type: "person",
+	result,
+});
+function finish(i: number) {
+	send(i, {
+		type: "done",
+		cached: 0,
+		verified: request(i).personIds.length,
+		failed: 0,
+	});
+	request(i).stream.close();
+}
+let view: ReturnType<typeof useViewportVerify>;
+function Probe({
+	turnId,
+	outcome,
+	available = true,
+}: {
+	turnId: string;
+	outcome: SearchOutcome;
+	available?: boolean;
+}) {
+	view = useViewportVerify(turnId, outcome, available);
+	return null;
+}
+test("按条件和经历双重匹配，保持原列表和其他条件的证据", () => {
+	const first = search(1).results[0] as RankedResult;
+	first.evidence.push(
+		evidence({ conditionId: "two" }),
+		evidence({ experienceId: 2 }),
+	);
+	const live = verdict("v0", "fit");
+	const merged = mergeVerification(first, live);
+	assert.deepEqual(
+		merged.evidence.map((e) => e.verdict),
+		["fit", null, null],
+	);
+	assert.equal(merged.evidence[0]?.quote, "主导研发工具链");
+	assert.equal(merged.evidence[0]?.matchScore, 92);
+	assert.equal(first.evidence[0]?.verdict, null);
+	assert.equal(mergeVerification(first, verdict("other", "unfit")), first);
+});
+test("首批只看前十五人，逐帧叠加不重排，按需最多二十五人，切换与卸载中止", async () => {
+	const outcome = search(45);
+	const ids = outcome.results.map((r) => r.person.personId);
+	await act(async () => root.render(<Probe turnId="a" outcome={outcome} />));
+	assert.deepEqual(request(0).personIds, ids.slice(0, 15));
+	await act(async () =>
+		send(0, frame(verdict("v9", "fit")), frame(verdict("v1", "unfit"))),
+	);
+	assert.equal(view.merged?.[9]?.verification.status, "fit");
+	assert.deepEqual(
+		view.visible.results.map((r) => r.person.personId),
+		ids,
+	);
+	assert.equal(view.controls?.busy.size, 13);
+	await act(async () => {
+		send(
+			0,
+			...ids
+				.slice(0, 15)
+				.filter((id) => id !== "v1" && id !== "v9")
+				.map((id) => frame(verdict(id, "fit"))),
+		);
+		finish(0);
+	});
+	assert.equal(requests.length, 1);
+	await act(async () => {
+		void view.controls?.verifyMore();
+	});
+	assert.deepEqual(request(1).personIds, ids.slice(15, 40));
+	await act(async () => root.render(<Probe turnId="b" outcome={outcome} />));
+	assert.ok(request(1).signal.aborted);
+	assert.equal(request(2).turnId, "b");
+	assert.equal(view.merged?.[9]?.verification.status, "pending");
+	await act(async () => root.render(null));
+	assert.ok(request(2).signal.aborted);
+});
+test("跳过缓存与失败行，断流和服务不可用时名单保留，可按人或按批重试", async () => {
+	const outcome = search(4);
+	const first = outcome.results[0];
+	assert.ok(first);
+	first.verification = verdict("v0", "fit");
+	await act(async () =>
+		root.render(<Probe turnId="a" outcome={outcome} available={false} />),
+	);
+	assert.equal(requests.length, 0);
+	await act(async () => root.render(<Probe turnId="a" outcome={outcome} />));
+	assert.deepEqual(request(0).personIds, ["v1", "v2", "v3"]);
+	await act(async () => {
+		send(
+			0,
+			frame(verdict("v2", "fit")),
+			frame({ ...verdict("v3"), failed: true }),
+		);
+		request(0).stream.close();
+	});
+	assert.equal(view.controls?.failures, 2);
+	assert.equal(view.merged?.[2]?.verification.status, "fit");
+	reject = true;
+	await act(async () => {
+		await view.controls?.retryPerson("v1");
+	});
+	assert.deepEqual(request(1).personIds, ["v1"]);
+	assert.equal(view.visible.results.length, 4);
+	assert.equal(view.controls?.failures, 2);
+	reject = false;
+	await act(async () => {
+		void view.controls?.retryFailed();
+	});
+	assert.deepEqual(request(2).personIds, ["v1", "v3"]);
+	await act(async () => {
+		send(2, frame(verdict("v1", "fit")), frame(verdict("v3", "unfit")));
+		finish(2);
+	});
+	assert.equal(view.controls?.failures, 0);
+	assert.equal(requests.length, 3);
+});
+function Career() {
+	const result = use(SearchResultContext);
+	if (!result) return null;
+	return (
+		<Timeline
+			counted={new Set([1])}
+			rows={[experience(), experience({ id: 2 })]}
+			verification={timelineVerification(
+				result.evidence,
+				result.verification,
+				new Map([[claim.id, claim.label]]),
+			)}
+		/>
+	);
+}
+test("纯必须条件名单与时间线同步，筛选和全选只操作可见行，全程无路由刷新", async () => {
+	const outcome = search(4);
+	let selected: string[] = [];
+	let invalidated = 0;
+	function Workbench() {
+		const router = useRouter();
+		router.invalidate = async () => {
+			invalidated++;
+		};
+		const { controls, merged, visible } = useViewportVerify("a", outcome, true);
+		const picks = usePicks("a", visible, controls?.filter !== "all");
+		selected = [...picks.picked.keys()];
+		return (
+			<>
+				<ResultList
+					outcome={visible}
+					verification={controls}
+					loaded={4}
+					canMore={false}
+					growing={false}
+					onMore={() => {}}
+					turnId="a"
+					picks={picks}
+					spec={{ query: { conditions: [claim] } }}
+					personId="v0"
+					wait={null}
+					mode="conversation"
+					onChange={() => {}}
+					onReviseQuery={() => {}}
+					failure={null}
+				/>
+				<SearchResultContext value={merged?.[0]}>
+					<Career />
+				</SearchResultContext>
+			</>
+		);
+	}
+	await act(async () =>
+		root.render(
+			<Routed url="/s/a">
+				<Workbench />
+			</Routed>,
+		),
+	);
+	const rows = () => [...host.querySelectorAll("[data-person-id]")];
+	const click = async (text: string) => {
+		const btn = [...host.querySelectorAll("button")].find(
+			(b) => b.textContent === text,
+		);
+		assert.ok(btn, text);
+		await act(async () => btn.click());
+	};
+	assert.match(host.textContent ?? "", /正在核验/);
+	await act(async () => {
+		send(
+			0,
+			frame(verdict("v0", "fit")),
+			frame(verdict("v1", "borderline")),
+			frame(verdict("v2", "unfit")),
+			frame({ ...verdict("v3"), failed: true }),
+		);
+		finish(0);
+	});
+	assert.match(rows()[0]?.textContent ?? "", /主导研发工具链/);
+	assert.match(rows()[0]?.textContent ?? "", /符合 · 92/);
+	assert.match(rows()[1]?.textContent ?? "", /边界待看/);
+	assert.match(rows()[1]?.textContent ?? "", /职责范围有限/);
+	assert.match(rows()[2]?.textContent ?? "", /不符/);
+	assert.match(rows()[3]?.textContent ?? "", /核验失败/);
+	assert.match(
+		host.querySelector("#exp-1")?.textContent ?? "",
+		/主导研发工具链.*负责从设计到交付/,
+	);
+	assert.doesNotMatch(
+		host.querySelector("#exp-2")?.textContent ?? "",
+		/主导研发工具链/,
+	);
+	const open = host.querySelector<HTMLElement>(
+		'[aria-label="查看合成人选0的匹配依据"]',
+	);
+	assert.ok(open);
+	await act(async () => open.click());
+	const popup = document.querySelector(".ui-popover-popup");
+	assert.match(
+		popup?.textContent ?? "",
+		/研发.*符合 · 92.*主导研发工具链.*负责从设计到交付/,
+	);
+	await act(async () => open.click());
+	await click("隐藏不符");
+	assert.equal(rows().length, 3);
+	const all = host.querySelector<HTMLElement>('[aria-label="全选这 3 人"]');
+	assert.ok(all);
+	await act(async () => all.click());
+	assert.deepEqual(selected, ["v0", "v1", "v3"]);
+	await click("仅看符合");
+	assert.equal(rows().length, 1);
+	assert.deepEqual(selected, ["v0"]);
+	await click("全部");
+	assert.equal(rows().length, 4);
+	await click("重试");
+	assert.deepEqual(request(1).personIds, ["v3"]);
+	assert.equal(invalidated, 0);
+});
+
+test("同轮次重读时服务端已完成的结论取代旧失败标记", async () => {
+	reject = true;
+	await act(async () => root.render(<Probe turnId="a" outcome={search(2)} />));
+	assert.equal(view.controls?.failures, 2);
+	const refreshed = search(2);
+	for (const r of refreshed.results)
+		r.verification = verdict(r.person.personId, "fit");
+	await act(async () => root.render(<Probe turnId="a" outcome={refreshed} />));
+	assert.equal(view.controls?.failures, 0);
+	assert.ok(
+		view.merged?.every(
+			(r) => r.verification.status === "fit" && !r.verification.failed,
+		),
+	);
+	assert.equal(requests.length, 1);
+});

@@ -409,3 +409,17 @@ test("连上测试库读出版本、表结构与角色状态", async () => {
 		doctorPassed([{ title: "数据库", checks: diagnoseDatabase(facts) }]),
 	);
 });
+
+test("体检报告展示生效的单次核验时限和两层并发数", async () => {
+	const { report } = await doctor({
+		...BASE,
+		...ENDPOINTS,
+		LLM_ASSESS_TIMEOUT_MS: "123",
+		LLM_VERIFY_CONCURRENCY: "3",
+		LLM_ASSESS_CONCURRENCY: "9",
+	});
+	assert.match(
+		report,
+		/核验单次请求超时 123 毫秒，每批并发 3 人，进程最多并发 9 次请求/,
+	);
+});

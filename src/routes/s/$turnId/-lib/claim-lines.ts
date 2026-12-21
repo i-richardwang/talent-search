@@ -18,7 +18,15 @@ export function claimLines(
 	const all = ranked?.evidence ?? [];
 	const best = bestEvidencePerClaim(all, claims);
 	return claims.map((claim, i) => {
-		const evidence = best[i];
+		const selected = ranked?.verification.claims.find(
+			(c) => c.conditionId === claim.id,
+		);
+		const evidence =
+			selected?.experienceId != null
+				? (all.find(
+						(e) => e.claim === i && e.experienceId === selected.experienceId,
+					) ?? best[i])
+				: best[i];
 		const basis = ranked?.basis[i];
 		if (!evidence || !basis) return { claim, found: null };
 		return { claim, found: { basis, evidence } };

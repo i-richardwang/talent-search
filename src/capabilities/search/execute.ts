@@ -814,10 +814,12 @@ async function present(
 		const evidence = (kept.get(row.personId) ?? []).flatMap<Evidence>(
 			(fact) => {
 				const segment = segById.get(fact.id);
-				if (!segment) return [];
+				const claim = claims[fact.claim];
+				if (!segment || !claim) return [];
 				return [
 					{
 						experienceId: segment.id,
+						conditionId: claim.id,
 						verdict: fact.verdict,
 						matchScore: fact.matchScore,
 						quote: fact.quote,

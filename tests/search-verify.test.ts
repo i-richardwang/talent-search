@@ -395,3 +395,55 @@ test("两次独立请求并发未命中时，迟到的核验也返回已落盘�
 		restore();
 	}
 });
+
+test("加分核验失败保留必须条件已决的符合与不符", async () => {
+	const { turnId, attempt } = await createTurn(owner.id, {
+		kind: "sentence",
+		text: "已决状态",
+	});
+	assert.ok(attempt);
+	const required = "研发已决";
+	await settleAttempt(turnId, attempt, {
+		spec: {
+			query: {
+				conditions: [
+					judged("must", ["研发"], required),
+					judged("bonus", ["研发"], "附加研发", { mode: "boost" }),
+				],
+			},
+		},
+	});
+	const { saveVerdicts } = await import("#/capabilities/search/judged");
+	const plan = await loadVerificationPlan(owner.id, turnId, ["VS-0", "VS-1"]);
+	assert.ok(plan?.ready);
+	for (const p of plan.people) {
+		const content = p.claims[0]?.pending[0]?.content;
+		assert.ok(content);
+		const fit = p.personId === "VS-0";
+		await saveVerdicts([
+			{
+				content,
+				criterion: required,
+				verdict: fit ? "fit" : "unfit",
+				score: fit ? 97 : null,
+				quote: null,
+				reason: null,
+			},
+		]);
+	}
+	const restore = answerChat(() => ({ items: [] }));
+	try {
+		const frames = parse(await (await post(turnId, ["VS-0", "VS-1"])).text());
+		assert.equal(frames.length, 3);
+		for (const frame of frames)
+			if (frame.type === "person") {
+				assert.ok(frame.result.failed);
+				assert.equal(
+					frame.result.status,
+					frame.result.personId === "VS-0" ? "fit" : "unfit",
+				);
+			}
+	} finally {
+		restore();
+	}
+});

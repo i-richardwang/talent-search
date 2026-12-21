@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { gate } from "#/kernel/concurrent";
-import { positiveInt } from "#/platform/ai/endpoint";
+import { verificationConcurrency } from "#/platform/ai/router";
 
 let shared: ReturnType<typeof gate> | undefined;
 
@@ -9,6 +9,6 @@ export function readGate<T>(
 	work: () => Promise<T>,
 	signal?: AbortSignal,
 ): Promise<T> {
-	shared ??= gate(positiveInt(process.env.LLM_ASSESS_CONCURRENCY, 16));
+	shared ??= gate(verificationConcurrency().requests);
 	return shared(work, signal);
 }

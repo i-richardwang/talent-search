@@ -6,6 +6,7 @@ import type { Experience, PersonCard, Route } from "#/platform/db/schema";
 import type { EmptyReason } from "./empty";
 
 export type Evidence = {
+	conditionId: string;
 	verdict: Verdict | null;
 	matchScore: number | null;
 	quote: string | null;

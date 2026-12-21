@@ -126,3 +126,31 @@ test("不截断长原文，丢弃过长理由", async () => {
 		restore();
 	}
 });
+
+test("简历摘录与业务理由允许模型和工具，仍剥离系统处理细节", async () => {
+	const quote = "主导大语言模型训练和研发工具链建设";
+	const reason = "负责模型输出评估和工具链交付";
+	const restore = answerChat(() => ({
+		items: [
+			{ n: 1, verdict: "fit", score: 92, quote, reason },
+			{
+				n: 2,
+				verdict: "borderline",
+				score: 55,
+				quote,
+				reason: "查询理解后命中条件表",
+			},
+		],
+	}));
+	try {
+		const out = await assessPersonCondition({
+			...input,
+			segments: Array(2).fill(`简历原文：${quote}`),
+		});
+		assert.equal(out[0]?.quote, quote);
+		assert.equal(out[0]?.reason, reason);
+		assert.equal(out[1]?.reason, null);
+	} finally {
+		restore();
+	}
+});

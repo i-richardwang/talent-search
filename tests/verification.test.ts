@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
 	aggregatePersonVerification,
+	needsVerification,
 	type VerificationClaim,
 	type VerificationStatus,
 } from "#/kernel/search/verification";
@@ -84,8 +85,26 @@ test("必须和排除条件的十六种组合均不受加分状态影响", () =>
 		aggregatePersonVerification("x", [claim("exclude")]).status,
 		"fit",
 	);
-	assert.equal(
-		aggregatePersonVerification("x", [claim("boost", "pending")]).status,
-		"fit",
-	);
+});
+
+test("仅加分时按最佳结论汇总，必须条件已确定时仍检查加分项是否待核验", () => {
+	for (const a of states)
+		for (const b of states) {
+			const v = aggregatePersonVerification("x", [
+				claim("boost", a),
+				claim("boost", b),
+			]);
+			assert.equal(
+				v.status,
+				states.find((s) => s === a || s === b),
+			);
+			assert.equal(needsVerification(v), a === "pending" || b === "pending");
+		}
+	assert.equal(aggregatePersonVerification("x", []).status, "fit");
+	const v = aggregatePersonVerification("x", [
+		claim("must", "fit"),
+		claim("boost", "pending"),
+	]);
+	assert.equal(v.status, "fit");
+	assert.ok(needsVerification(v));
 });

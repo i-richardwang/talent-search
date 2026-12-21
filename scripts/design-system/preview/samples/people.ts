@@ -513,6 +513,7 @@ export function evidenceOn(
 			: [x.seqInferredL1, x.seqInferredL2];
 	return {
 		experienceId: x.id,
+		conditionId: CLAIMS[over.claim ?? 0]?.id ?? "",
 		verdict: null,
 		matchScore: null,
 		quote: null,

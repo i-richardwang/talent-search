@@ -51,6 +51,7 @@ import {
 	type View,
 	validateView,
 } from "./-lib/view-params";
+import { SearchResultContext, useViewportVerify } from "./-lib/viewport-verify";
 
 // 保持稳定引用，避免结果返回前反复重绑键盘监听
 const NO_OUTCOME: SearchOutcome = {
@@ -85,7 +86,9 @@ export const Route = createFileRoute("/s/$turnId")({
 function Workbench() {
 	const { thread, lists, result } = Route.useLoaderData();
 	const { turnId } = Route.useParams();
-	const { understanding } = useLoaderData({ from: "__root__" });
+	const { understanding, assessAvailable } = useLoaderData({
+		from: "__root__",
+	});
 	// loader 保证 thread 非空且包含当前 turnId
 	const turn = thread.find((t) => t.id === turnId) as (typeof thread)[number];
 	const latest = thread[thread.length - 1] as (typeof thread)[number];
@@ -145,7 +148,12 @@ function Workbench() {
 					workspace.requestCopilot({ kind: "focus", text: example })
 			: editSearch;
 	const spec = settledSpec ?? EMPTY_SPEC;
-	const outcome = result ?? NO_OUTCOME;
+	const {
+		visible: outcome,
+		merged,
+		controls,
+	} = useViewportVerify(turnId, result ?? NO_OUTCOME, assessAvailable);
+	const activeResult = merged?.find((r) => r.person.personId === personId);
 	const { results, total } = outcome;
 	const failed =
 		!earlier && attemptFault
@@ -197,7 +205,11 @@ function Workbench() {
 		});
 
 	const picking = usePicking();
-	const picks = usePicks(turnId, outcome);
+	const picks = usePicks(
+		turnId,
+		outcome,
+		Boolean(controls && controls.filter !== "all"),
+	);
 	const title =
 		mode === "conversation" ? turn.title : keywords && keywordTitle(keywords);
 	usePublishWorkspaceContext({
@@ -246,7 +258,14 @@ function Workbench() {
 
 	return (
 		<>
-			{open && host && createPortal(<Outlet />, host)}
+			{open &&
+				host &&
+				createPortal(
+					<SearchResultContext value={activeResult}>
+						<Outlet />
+					</SearchResultContext>,
+					host,
+				)}
 			<WorkspaceLayout
 				size={size}
 				header={
@@ -286,6 +305,8 @@ function Workbench() {
 						onReviseQuery={reviseTo}
 						onSay={say}
 						outcome={outcome}
+						verification={controls}
+						loaded={result?.results.length}
 						picks={picks}
 						spec={spec}
 						turnId={turnId}

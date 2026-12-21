@@ -647,6 +647,9 @@ export async function setup({ corpusWriter = false } = {}) {
 	process.env.EMBED_SPACE_ID = "fake-v1";
 	process.env.LLM_BASE_URL = modelServer.url;
 	process.env.LLM_MODEL = "fake";
+	delete process.env.LLM_ASSESS_TIMEOUT_MS;
+	delete process.env.LLM_ASSESS_CONCURRENCY;
+	delete process.env.LLM_VERIFY_CONCURRENCY;
 	// 清除部署方可能配置的独立端点与覆盖参数，使全部调用隔离至本地假模型
 	delete process.env.TOUCH_BASE_URL;
 	delete process.env.TOUCH_MODEL;

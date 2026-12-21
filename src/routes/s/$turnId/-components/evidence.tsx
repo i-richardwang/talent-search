@@ -1,5 +1,9 @@
 import type { ClaimBasis, Evidence } from "#/capabilities/search/result";
 import { Dot } from "#/components/evidence-dot";
+import {
+	type NamedVerification,
+	VerificationDetail,
+} from "#/components/search-verification";
 import { Text } from "#/components/ui/text";
 import { cn } from "#/kernel/utils";
 import { evidenceField, tenureOf } from "../-lib/evidence";
@@ -12,7 +16,9 @@ export function EvidenceLine({
 	boost,
 	evidence,
 	basis,
+	verification,
 }: {
+	verification?: NamedVerification;
 	name: string;
 	boost: boolean;
 	evidence: Evidence;
@@ -36,10 +42,13 @@ export function EvidenceLine({
 	const ongoing = basis.endDate === null;
 
 	return (
-		<div className="@container">
+		<div className="@container flex flex-col gap-1 py-1">
+			{verification && <VerificationDetail claim={verification} />}
 			<div className={LINE_GRID}>
 				<Dot className="translate-y-0.5" found />
-				<span className="col-span-2 min-w-0 @xl:col-span-1">{head}</span>
+				<span className="col-span-2 min-w-0 @xl:col-span-1">
+					{verification ? "命中经历" : head}
+				</span>
 				<span className="col-span-3 col-start-2 row-start-2 flex min-w-0 items-baseline gap-1.5 @xl:col-span-1 @xl:col-start-3 @xl:row-start-1">
 					{field.label ? (
 						<span className="shrink-0 text-fg-tertiary">{field.label}</span>

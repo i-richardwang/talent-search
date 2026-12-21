@@ -119,7 +119,7 @@ bun run derive --refresh-align --limit 100   # 刷新旧提示词哈希的对齐
 
 ### 按需核验经历
 
-搜索条件一经写入即可读取完整的字面命中名单。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, personIds }`，每次 1–25 个编号，重复编号只处理一次。只处理本人搜索及当前可见人员。SSE 先发缓存结果，再按核验完成顺序逐人发 `person`，最后发 `done`。其中 `verified`、`cached` 和 `failed` 分别统计新核验、无需调用和失败的人数。请求断开即取消，无需粘性会话。助手默认核验前 15 人。
+搜索条件一经写入即可读取完整的字面命中名单。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, personIds }`，每次 1–25 个编号，重复编号只处理一次。只处理本人搜索及当前可见人员。SSE 先发缓存结果，再按核验完成顺序逐人发 `person`，最后发 `done`。其中 `verified`、`cached` 和 `failed` 分别统计新核验、无需调用和失败的人数。请求断开即取消，无需粘性会话。网页自动核验前 15 人中仍有待核验条件的人。点击「核验其余」可继续核验已加载的人员，每次最多 25 人。名单与详情原地更新，点击状态标记可查看每条条件的摘录与理由。核验筛选只改变当前显示的行。助手在画布可用后默认核验前 15 人，再读取更新后的排序。
 
 ### 个人工作台 MCP（`mcp`）
 
@@ -154,7 +154,9 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | `DATABASE_URL` | 是 | PostgreSQL 17 连接串 |
 | `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` | 是 | 会话密钥（≥32 字符）与固定访问 Origin |
 | `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` | 否 | 部署形态（默认 `workbench`）、模块增减与实例名 |
-| `LLM_BASE_URL` / `LLM_MODEL` | 否 | `blind` 区：查询编译和按需核验共用此配置。`LLM_ASSESS_TIMEOUT_MS` 默认 25000，`LLM_ASSESS_CONCURRENCY` 默认 16 |
+| `LLM_BASE_URL` / `LLM_MODEL` | 否 | `blind` 区：查询编译和按需核验共用此配置。|
+| `LLM_ASSESS_TIMEOUT_MS` | 否 | 核验单次请求默认 25000 毫秒。单人总时限为单次时限的两倍 |
+| `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每批默认并发 8 人，每个进程默认同时执行最多 16 个核验请求 |
 | `EXTRACT_BASE_URL` / `EXTRACT_MODEL` | 否 | `blind` 区：经历抽取（需 `tool_choice=required`）；对齐与整理默认复用 |
 | `ALIGN_BASE_URL` / `ALIGN_MODEL` / `REVIEW_MODEL` | 否 | `blind` 区：序列对齐与词表整理独立端点/模型覆盖 |
 | `EMBED_BASE_URL` / `EMBED_MODEL` / `EMBED_SPACE_ID` | 否 | `blind` 区：词表近邻检索嵌入（更换模型或归一化须换 `EMBED_SPACE_ID`） |

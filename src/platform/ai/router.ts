@@ -6,6 +6,13 @@ import { endpointPolicy, positiveInt, thinkingSwitch } from "./endpoint";
 
 type Env = NodeJS.ProcessEnv;
 
+export function verificationConcurrency(env: Env = process.env) {
+	return {
+		people: positiveInt(env.LLM_VERIFY_CONCURRENCY, 8),
+		requests: positiveInt(env.LLM_ASSESS_CONCURRENCY, 16),
+	};
+}
+
 /**
  * 时限口径：request 只靠单次 HTTP 请求时限（含重试）；total 覆盖整次多步对话；
  * stepped 每步单独计时，整轮再给三倍余量。

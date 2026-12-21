@@ -91,9 +91,12 @@ export const recentSearches = createServerFn({ method: "GET" })
 		listRecent(context.viewer.id, data.size, data.after),
 	);
 
-export const understandingOn = createServerFn({ method: "GET" })
+export const searchAvailability = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.handler(() => profileConfigured("understanding"));
+	.handler(() => ({
+		understanding: profileConfigured("understanding"),
+		assessAvailable: profileConfigured("assess"),
+	}));
 
 export const suggestTerms = createServerFn({ method: "GET" })
 	.middleware([authenticated])

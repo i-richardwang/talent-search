@@ -12,6 +12,7 @@ import { PersonActions } from "#/components/person-actions";
 import { TIMELINE_RAIL } from "#/components/person-career";
 import { type PersonData, PersonDetail } from "#/components/person-detail";
 import { PersonTitle } from "#/components/person-summary";
+import type { NamedVerification } from "#/components/search-verification";
 import { ActionIcon } from "#/components/ui/action-icon";
 import {
 	ContentDetailContext,
@@ -20,6 +21,7 @@ import {
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
+import type { PersonVerification } from "#/kernel/search/verification";
 import { countedOf } from "../-lib/claim-lines";
 import { PaneHeader } from "./pane-header";
 
@@ -130,15 +132,55 @@ export function PersonFailed() {
 	);
 }
 
+export function timelineVerification(
+	evidence: Evidence[],
+	verification?: PersonVerification,
+	labels?: ReadonlyMap<string, string>,
+) {
+	const details: NamedVerification[] = [];
+	for (const c of verification?.claims ?? []) {
+		if (c.experienceId !== null && c.status !== "pending")
+			details.push({ ...c, label: labels?.get(c.conditionId) ?? "经历要求" });
+	}
+	for (const e of evidence) {
+		if (
+			!e.verdict ||
+			details.some(
+				(c) =>
+					c.conditionId === e.conditionId && c.experienceId === e.experienceId,
+			)
+		)
+			continue;
+		const claim = verification?.claims.find(
+			(c) => c.conditionId === e.conditionId,
+		);
+		if (claim)
+			details.push({
+				...claim,
+				label: labels?.get(e.conditionId) ?? "经历要求",
+				experienceId: e.experienceId,
+				status: e.verdict,
+				score: e.matchScore,
+				quote: e.quote,
+				reason: e.reason,
+			});
+	}
+	return details;
+}
+
 export function Person({
 	data,
 	today,
 	evidence,
+	verification,
+	labels,
 	turnIds,
 }: {
 	data: PersonData;
 	today: string;
 	evidence: Evidence[];
+	verification?: PersonVerification;
+	labels?: ReadonlyMap<string, string>;
 	turnIds: readonly string[];
 }) {
 	const { person } = data;
@@ -202,7 +244,12 @@ export function Person({
 			>
 				<PersonDetail
 					data={data}
-					scene={{ kind: "search", counted: countedOf(evidence), turnIds }}
+					scene={{
+						kind: "search",
+						counted: countedOf(evidence),
+						verification: timelineVerification(evidence, verification, labels),
+						turnIds,
+					}}
 					today={today}
 				/>
 			</Pane>

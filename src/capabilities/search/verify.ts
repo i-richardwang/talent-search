@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { and, eq } from "drizzle-orm";
+import { VERIFY_PEOPLE_MAX } from "#/kernel/search/verification";
 import { db } from "#/platform/db";
 import { searchTurn } from "#/platform/db/schema";
 import { withCorpusSnapshot } from "#/platform/db/snapshot";
@@ -8,7 +9,7 @@ import { verificationInputs } from "./execute";
 import { readSegmentTexts } from "./judged";
 import { rubricVersion } from "./verdict";
 
-export const VERIFY_PEOPLE_MAX = 25;
+export { VERIFY_PEOPLE_MAX };
 
 export async function loadVerificationPlan(
 	ownerId: string,
