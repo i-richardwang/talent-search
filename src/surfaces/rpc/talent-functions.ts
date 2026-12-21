@@ -133,7 +133,13 @@ export const addResume = createServerFn({ method: "POST" })
 			touched: input.get("touched") || null,
 			notes: input.get("notes") ?? "",
 		});
-		return { file, range, touch };
+		const personId = z
+			.string()
+			.min(1)
+			.max(64)
+			.nullable()
+			.parse(input.get("personId") || null);
+		return { file, range, touch, personId };
 	})
 	.handler(async ({ context, data }) =>
 		uploadResume(
@@ -142,6 +148,7 @@ export const addResume = createServerFn({ method: "POST" })
 			data.file.name,
 			new Uint8Array(await data.file.arrayBuffer()),
 			data.touch,
+			data.personId,
 		),
 	);
 

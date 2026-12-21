@@ -545,7 +545,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 		const sourcesHtml = renderToStaticMarkup(
 			<Routed url={`/p/${luId}`}>
-				<ResumeSources external items={profile.sources} />
+				<ResumeSources external items={profile.sources} personId={luId} />
 			</Routed>,
 		);
 		assert.doesNotMatch(sourcesHtml, /<iframe/);

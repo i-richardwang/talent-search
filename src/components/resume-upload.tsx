@@ -20,8 +20,10 @@ export async function submitResume(
 	range: ProfileRange,
 	file: File,
 	touch: Touch | null,
+	personId?: string,
 ) {
 	const form = new FormData();
+	if (personId) form.set("personId", personId);
 	form.set("visibility", range.visibility);
 	form.set("orgPath", range.orgPath ?? "");
 	form.set("file", file);

@@ -282,6 +282,7 @@ function Section({
 				<ResumeSources
 					external={person.talentType === "外部候选人"}
 					items={data.sources}
+					personId={person.personId}
 				/>
 			);
 		case "lists":

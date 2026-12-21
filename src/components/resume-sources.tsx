@@ -36,9 +36,11 @@ function sourceRange(s: ResumeSource): ProfileRange {
 }
 
 function ProfileResumeUpload({
+	personId,
 	range,
 	afterClose,
 }: {
+	personId: string;
 	range: ProfileRange;
 	afterClose: () => void;
 }) {
@@ -49,7 +51,7 @@ function ProfileResumeUpload({
 				afterClose();
 				if (uploaded) void router.invalidate();
 			}}
-			onUpload={submitResume}
+			onUpload={(to, file, touch) => submitResume(to, file, touch, personId)}
 			range={range}
 			refreshImports={() => router.invalidate()}
 		/>
@@ -78,9 +80,11 @@ function removalNote(
 }
 
 export function ResumeSources({
+	personId,
 	items,
 	external,
 }: {
+	personId: string;
 	items: ResumeSource[];
 	external: boolean;
 }) {
@@ -140,6 +144,7 @@ export function ResumeSources({
 			{upload && newest && (
 				<ProfileResumeUpload
 					afterClose={() => setUpload(false)}
+					personId={personId}
 					range={sourceRange(newest)}
 				/>
 			)}
