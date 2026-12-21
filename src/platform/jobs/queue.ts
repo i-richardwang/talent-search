@@ -26,11 +26,25 @@ const registry = globalThis as { [HANDLE]?: Handle };
 export function startQueue(
 	setup: (boss: PgBoss) => Promise<void>,
 ): Promise<void> {
-	if (!registry[HANDLE]) {
-		const boss = new PgBoss({ connectionString: url });
-		registry[HANDLE] = { boss, ready: setup(boss) };
-	}
-	return registry[HANDLE].ready;
+	const running = registry[HANDLE];
+	if (running) return running.ready;
+	const boss = new PgBoss({ connectionString: url });
+	const handle: Handle = { boss, ready: setup(boss) };
+	registry[HANDLE] = handle;
+	// 启动失败不留下失效句柄：下一次调用重新启动，而不是永远拿到同一个失败结果。
+	handle.ready.catch(() => {
+		if (registry[HANDLE] === handle) delete registry[HANDLE];
+		void boss.stop({ graceful: false }).catch(() => {});
+	});
+	return handle.ready;
+}
+
+/** 停止队列并清掉句柄；没有启动或已经停止时什么都不做。在途任务最多等 pg-boss 的宽限时间。 */
+export async function stopQueue(): Promise<void> {
+	const handle = registry[HANDLE];
+	if (!handle) return;
+	delete registry[HANDLE];
+	await handle.boss.stop();
 }
 
 export const jobPayload = z.discriminatedUnion("trigger", [

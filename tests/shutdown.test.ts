@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { mock, test } from "node:test";
+import { positiveInt } from "#/kernel/env";
+
+// 只验证连接池配置与收尾顺序，不建立任何数据库连接。
+process.env.DATABASE_URL ??= "postgres://shutdown-test.invalid/none";
+delete process.env.PG_POOL_MAX;
+const { pool } = await import("#/platform/db");
+const { startQueue, stopQueue } = await import("#/platform/jobs/queue");
+const { registerShutdown, shutdown } = await import(
+	"#/platform/runtime/shutdown"
+);
+
+test("连接池有上限与超时，空闲连接出错只记日志不让进程退出", () => {
+	assert.equal(pool.options.max, 20);
+	assert.equal(pool.options.idleTimeoutMillis, 30_000);
+	assert.equal(pool.options.connectionTimeoutMillis, 10_000);
+	for (const [raw, expected] of [
+		["8", 8],
+		["0", 20],
+		["-3", 20],
+		["2.5", 20],
+		["many", 20],
+		[undefined, 20],
+	] as const)
+		assert.equal(positiveInt(raw, 20), expected);
+	const logged = mock.method(console, "error", () => {});
+	try {
+		assert.equal(pool.listenerCount("error"), 1);
+		pool.emit("error", new Error("合成的空闲连接断开"));
+		assert.equal(logged.mock.callCount(), 1);
+	} finally {
+		logged.mock.restore();
+	}
+});
+
+test("队列启动失败后可以重新启动，停止是幂等的", async () => {
+	let setups = 0;
+	const failing = () => {
+		setups++;
+		return Promise.reject(new Error("合成的启动失败"));
+	};
+	await assert.rejects(startQueue(failing), /合成的启动失败/);
+	await assert.rejects(startQueue(failing), /合成的启动失败/);
+	assert.equal(setups, 2);
+	const working = async () => {
+		setups++;
+	};
+	await startQueue(working);
+	await startQueue(working);
+	assert.equal(setups, 3);
+	await stopQueue();
+	await stopQueue();
+	await startQueue(working);
+	assert.equal(setups, 4);
+	await stopQueue();
+});
+
+test("终止信号只登记一次，收尾只跑一遍后按结果退出", async () => {
+	const signals = new EventEmitter();
+	const exits: number[] = [];
+	let closes = 0;
+	const target = {
+		once: signals.once.bind(signals) as NodeJS.Process["once"],
+		exit: ((code: number) => {
+			exits.push(code);
+		}) as NodeJS.Process["exit"],
+	};
+	const close = async () => {
+		closes++;
+		return 0;
+	};
+	assert.equal(registerShutdown(target, close), true);
+	assert.equal(registerShutdown(target, close), false);
+	assert.equal(signals.listenerCount("SIGTERM"), 1);
+	assert.equal(signals.listenerCount("SIGINT"), 1);
+	signals.emit("SIGTERM");
+	signals.emit("SIGINT");
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(closes, 1);
+	assert.deepEqual(exits, [0]);
+});
+
+test("收尾停掉队列并关闭连接池，出错也给出退出码", async () => {
+	await startQueue(async () => {});
+	assert.equal(await shutdown(), 0);
+	assert.equal(pool.ended, true);
+	const logged = mock.method(console, "error", () => {});
+	try {
+		assert.equal(await shutdown(), 1);
+		assert.equal(logged.mock.callCount(), 1);
+	} finally {
+		logged.mock.restore();
+	}
+});

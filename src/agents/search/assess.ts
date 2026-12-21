@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { criterionKey } from "#/capabilities/search/verdict";
 import { singleflight } from "#/kernel/concurrent";
-import { cleanContactText, maskContactText } from "#/kernel/resume";
+import { cleanContactText, maskContactText } from "#/kernel/contact";
 import {
 	ASSESS_RUBRIC,
 	type SegmentVerdict,

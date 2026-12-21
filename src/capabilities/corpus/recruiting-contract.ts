@@ -1,4 +1,5 @@
 import { contactKeys } from "#/capabilities/ingestion/contacts";
+import { cleanContactText } from "#/kernel/contact";
 import { dateBoundary, durationMonths } from "#/kernel/dates";
 import {
 	EDUCATION_LADDER,
@@ -12,7 +13,6 @@ import {
 	isExperienceType,
 } from "#/kernel/experience";
 import { localDate } from "#/kernel/format";
-import { cleanContactText } from "#/kernel/resume";
 import { type ProfileVisibility, profileRangeOf } from "#/kernel/visibility";
 import type { RawRow } from "./contract";
 

@@ -6,6 +6,7 @@ import { prunePhrases } from "./phrases";
 import {
 	build,
 	type CompanyAliasRow,
+	type CompanyResolver,
 	type CompanyRow,
 	type EmployeeRow,
 	type ExperienceRow,
@@ -219,6 +220,7 @@ async function replaceCompanies(
 	industries: IndustryRow[],
 	companies: CompanyRow[],
 	aliases: CompanyAliasRow[],
+	resolve: CompanyResolver,
 ): Promise<void> {
 	await client.query("delete from company_alias");
 	await client.query("delete from company");
@@ -238,11 +240,21 @@ async function replaceCompanies(
 			 from unnest($1::jsonb[]) as r`,
 			[chunk.map((r) => JSON.stringify(r))],
 		);
-	for (const chunk of chunked(aliases, ROWS_PER_STATEMENT))
+	// 库里已有的写法（含外部人才库的经历）按同一套规则补进来：经历与公司靠写法原样相等关联。
+	const { rows: stored } = await client.query<{ company: string }>(
+		`select distinct company from experience
+		 where kind = 'external' and not unemployed and company <> ''`,
+	);
+	const byRawName = new Map(aliases.map((r) => [r.raw_name, r.company]));
+	for (const { company: spelling } of stored) {
+		const company = byRawName.has(spelling) ? undefined : resolve(spelling);
+		if (company) byRawName.set(spelling, company);
+	}
+	for (const chunk of chunked([...byRawName], ROWS_PER_STATEMENT))
 		await client.query(
 			`insert into company_alias (raw_name, company)
 			 select * from unnest($1::text[], $2::text[])`,
-			[chunk.map((r) => r.raw_name), chunk.map((r) => r.company)],
+			[chunk.map(([raw]) => raw), chunk.map(([, company]) => company)],
 		);
 }
 
@@ -293,6 +305,7 @@ export async function sync(
 		industries,
 		companies,
 		companyAliases,
+		resolveCompany,
 	} = build(data, report);
 
 	report("");
@@ -318,7 +331,13 @@ export async function sync(
 					data.sequences.map((row) => row.seq_l2.trim()),
 				],
 			);
-			await replaceCompanies(session, industries, companies, companyAliases);
+			await replaceCompanies(
+				session,
+				industries,
+				companies,
+				companyAliases,
+				resolveCompany,
+			);
 		}
 
 		await client.query("commit");

@@ -1,8 +1,9 @@
 import "@tanstack/react-start/server-only";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { EmbeddingModel, LanguageModel } from "ai";
+import { positiveInt } from "#/kernel/env";
 import { type TrustZone, TrustZoneViolation } from "#/kernel/trust-zones";
-import { endpointPolicy, positiveInt, thinkingSwitch } from "./endpoint";
+import { endpointPolicy, thinkingSwitch } from "./endpoint";
 
 type Env = NodeJS.ProcessEnv;
 

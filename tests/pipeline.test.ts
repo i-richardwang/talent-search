@@ -698,22 +698,44 @@ describe("公司知识", () => {
 		end_date: "2019-01-01",
 	});
 
-	test("行业连同上级展开，主营和涉足分开；没人待过的公司不留", () => {
+	const YIWEI = {
+		name: "乙未网络",
+		group_name: "乙未集团",
+		industries: ["即时配送", "外卖", "消费/零售", "物流"],
+		main_industries: ["外卖", "消费/零售"],
+		circles: ["某组合"],
+	};
+	const NOBODY = {
+		name: "没人待过的公司",
+		group_name: "没人待过的公司",
+		industries: [],
+		main_industries: [],
+		circles: [],
+	};
+
+	test("行业连同上级展开，主营和涉足分开；没人待过的公司照样保留", () => {
 		const out = run({ ...KNOWLEDGE, external: [worked("乙未网络")] });
-		assert.deepEqual(out.companies, [
-			{
-				name: "乙未网络",
-				group_name: "乙未集团",
-				industries: ["即时配送", "外卖", "消费/零售", "物流"],
-				main_industries: ["外卖", "消费/零售"],
-				circles: ["某组合"],
-			},
-		]);
+		assert.deepEqual(out.companies, [YIWEI, NOBODY]);
 		assert.deepEqual(out.industries.length, INDUSTRIES.length);
 		assert.deepEqual(
 			out.industries.find((i) => i.name === "外卖"),
 			{ name: "外卖", parent: "消费/零售" },
 		);
+	});
+
+	test("没有任何入职前经历时，声明的公司、别名与规范名本身一条不少", () => {
+		const out = run({ ...KNOWLEDGE, external: [] });
+		assert.deepEqual(out.companies, [YIWEI, NOBODY]);
+		assert.deepEqual(out.companyAliases, [
+			{ raw_name: "乙未", company: "乙未网络" },
+			{ raw_name: "乙未网络", company: "乙未网络" },
+			{ raw_name: "没人待过的公司", company: "没人待过的公司" },
+		]);
+		assert.match(out.said, /公司 2 家，认得的写法 3 种/);
+		assert.doesNotMatch(out.said, /对上了公司|没对上/);
+		assert.equal(out.resolveCompany(" 乙未 "), "乙未网络");
+		assert.equal(out.resolveCompany("没人待过的公司"), "没人待过的公司");
+		assert.equal(out.resolveCompany("没声明的公司"), undefined);
 	});
 
 	test("经历上的写法先按别名、再按规范名对，不分大小写和首尾空白；经历上的公司名不改", () => {
@@ -724,7 +746,10 @@ describe("公司知识", () => {
 		});
 		assert.deepEqual(out.companyAliases, [
 			{ raw_name: "acme", company: "Acme" },
+			{ raw_name: "Acme", company: "Acme" },
 			{ raw_name: "乙未", company: "乙未网络" },
+			{ raw_name: "乙未网络", company: "乙未网络" },
+			{ raw_name: "没人待过的公司", company: "没人待过的公司" },
 		]);
 		assert.deepEqual(
 			external(out)
@@ -736,6 +761,25 @@ describe("公司知识", () => {
 			out.companies.find((c) => c.name === "Acme")?.group_name,
 			"Acme",
 		);
+	});
+
+	test("规范名只差大小写的两家公司各认自己的写法，其余写法有歧义不算", () => {
+		const out = run({
+			...KNOWLEDGE,
+			companies: [
+				{ name: "Acme", group_name: "" },
+				{ name: "ACME", group_name: "" },
+			],
+			companyIndustries: [],
+			companyCircles: [],
+			companyAliases: [],
+			external: [worked("Acme"), worked("acme")],
+		});
+		assert.deepEqual(out.companyAliases, [
+			{ raw_name: "Acme", company: "Acme" },
+			{ raw_name: "ACME", company: "ACME" },
+		]);
+		assert.match(out.said, /没对上 1 种，人多的：acme 1 人/);
 	});
 
 	test("对不上的写法按人数报出来；待业不算公司", () => {
@@ -765,7 +809,10 @@ describe("公司知识", () => {
 			],
 			external: [worked("乙未")],
 		});
-		assert.deepEqual(out.companyAliases, []);
+		assert.deepEqual(
+			out.companyAliases.map((row) => row.raw_name),
+			["乙未物流", "乙未网络", "没人待过的公司"],
+		);
 		assert.match(out.said, /别名对到不止一家公司 1 种写法/);
 	});
 

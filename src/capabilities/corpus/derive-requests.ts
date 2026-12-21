@@ -2,6 +2,8 @@ import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import type { Contacts } from "#/kernel/contact";
+import { blindRedactor } from "#/kernel/redaction";
 import { sqlParameters } from "#/kernel/sql";
 import { profileModel } from "#/platform/ai/router";
 import { pool } from "#/platform/db";
@@ -122,15 +124,24 @@ export async function pendingInputs(
 ) {
 	const standard = await deriveStandard(client);
 	const spec = standard[kind];
-	const { rows } = await client.query<{
-		id: number;
-		person_id: string;
-		title: string;
-		company: string;
-		description: string;
-	}>(
-		`select q.id,e.person_id,e.title,e.company,e.description
+	// 解析方属于不可见人名的一档：原文里出现的本人姓名、工号、人员编号与登记的联系方式先遮掉再交出。
+	const { rows } = await client.query<
+		InputText & {
+			id: number;
+			person_id: string;
+			names: string[];
+			emp_id: string | null;
+			contacts: Partial<Contacts>[];
+		}
+	>(
+		`select q.id,e.person_id,e.title,e.company,e.description,m.emp_id,
+			array_remove(array[p.name] || array(select src.parsed->>'name' from profile_source src
+				where src.person_id=e.person_id and src.parsed is not null), null) as names,
+			coalesce((select jsonb_agg(src.parsed->'contacts') from profile_source src
+				where src.person_id=e.person_id and src.parsed ? 'contacts'),'[]') as contacts
 		from derive_request q join experience e on e.id=q.experience_id
+		join person p on p.person_id=e.person_id
+		left join employment m on m.person_id=e.person_id
 		where q.standard=$1 and q.input_key=${inputKeySql} and q.result is null and not q.failed and q.id % $2=$3
 		order by q.id limit $4`,
 		[spec.standard, parts, part, limit],
@@ -140,12 +151,20 @@ export async function pendingInputs(
 		instructions: spec.system,
 		schema: z.toJSONSchema(spec.schema),
 		standard: spec.standard,
-		inputs: rows.map(({ id, title, company, description }) => ({
-			id,
-			title,
-			company,
-			description,
-		})),
+		inputs: rows.map((row) => {
+			const redact = blindRedactor({
+				names: row.names,
+				empId: row.emp_id,
+				personId: row.person_id,
+				contacts: row.contacts,
+			});
+			return {
+				id: row.id,
+				title: redact(row.title),
+				company: redact(row.company),
+				description: redact(row.description),
+			};
+		}),
 	};
 }
 

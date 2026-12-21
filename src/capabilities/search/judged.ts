@@ -1,8 +1,9 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
+import type { Contacts } from "#/kernel/contact";
 import type { ExperienceType } from "#/kernel/experience";
 import { dots } from "#/kernel/format";
-import { blindText } from "#/kernel/resume";
+import { blindRedactor } from "#/kernel/redaction";
 import type { SegmentVerdict } from "#/kernel/search/verification";
 import { db } from "#/platform/db";
 import type { DbExecutor } from "#/platform/db/snapshot";
@@ -12,6 +13,7 @@ type SegmentRow = {
 	name: string;
 	emp_id: string | null;
 	person_id: string;
+	contacts: Partial<Contacts>[];
 	id: number;
 	content: string;
 	kind: "internal" | "external";
@@ -70,7 +72,9 @@ export async function readSegmentTexts(
 	>();
 	if (ids.length === 0) return out;
 	const { rows } = await store.execute<SegmentRow>(sql`
-		select p.name, p.emp_id, e.person_id, e.id, ${SEGMENT_CONTENT} as content, e.kind, e.experience_type, e.company, e.department,
+		select p.name, p.emp_id, e.person_id, e.id, ${SEGMENT_CONTENT} as content,
+			coalesce((select jsonb_agg(src.parsed->'contacts') from profile_source src
+				where src.person_id = e.person_id and src.parsed ? 'contacts'), '[]') as contacts, e.kind, e.experience_type, e.company, e.department,
 			e.department_path, e.title, e.seq_l1, e.seq_l2, e.seq_l3, e.description,
 			coalesce((
 				select json_agg(json_build_object(
@@ -80,10 +84,12 @@ export async function readSegmentTexts(
 		from experience e join person_card p on p.person_id = e.person_id
 		where e.id = any(${sql.param([...ids])}::int[])`);
 	for (const row of rows) {
-		const withheld = [row.name, row.emp_id ?? "", row.person_id].filter(
-			(value) => value.length >= 2,
-		);
-		const redact = (text: string) => blindText(text, withheld);
+		const redact = blindRedactor({
+			names: [row.name],
+			empId: row.emp_id,
+			personId: row.person_id,
+			contacts: row.contacts,
+		});
 		out.set(row.id, {
 			content: row.content,
 			text: segmentText(row, redact),

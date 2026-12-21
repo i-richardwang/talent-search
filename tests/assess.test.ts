@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { blindText } from "#/kernel/resume";
+import { blindRedactor } from "#/kernel/redaction";
 import { answerChat, setup } from "./fixture";
 
 const teardown = await setup();
@@ -74,7 +74,13 @@ test("容忍额外字段，按编号恢复三态，剥离身份、联系方式�
 	try {
 		const out = await assess(
 			[text, text, text, `${text}合成某甲 YQ567 13800000000 a@demo.invalid`],
-			{ redact: (text) => blindText(text, ["合成某甲", "YQ567"]) },
+			{
+				redact: blindRedactor({
+					names: ["合成某甲"],
+					empId: "YQ567",
+					personId: "synthetic-person",
+				}),
+			},
 		);
 		assert.doesNotMatch(prompt, /合成某甲|YQ567|13800000000|demo.invalid/);
 		assert.deepEqual(out, [

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
-import { answerChat, setup } from "./fixture";
+import { answerChat, answerCorpusStep, setup } from "./fixture";
 
 const teardown = await setup({ corpusWriter: true });
 after(teardown);
@@ -418,4 +418,73 @@ test("按标准与模型复用已保存的回答，外部取题跳过已有答�
 	assert.ok(
 		saved.rows.some((one) => one.result?.items?.[0]?.text === "指标分析"),
 	);
+});
+
+test("交给外部服务和内置模型的经历原文都先遮掉本人的姓名、工号、人员编号与联系方式", async () => {
+	process.env.DERIVE_MODE = "external";
+	process.env.DERIVE_TOKEN = token;
+	await run("sync");
+	await pool.query("delete from derive_request");
+	const {
+		rows: [who],
+	} = await pool.query<{
+		id: number;
+		person_id: string;
+		name: string;
+		emp_id: string;
+	}>(
+		`select e.id,e.person_id,p.name,m.emp_id from experience e
+		join person p using(person_id) join employment m using(person_id)
+		where e.kind='external' and not e.unemployed order by e.id limit 1`,
+	);
+	assert.ok(who);
+	const marker = "身份遮蔽用例";
+	await pool.query(
+		`update experience set title=$2, company=$3, description=$4,
+			extract_version=null, align_version=null where id=$1`,
+		[
+			who.id,
+			`${who.name}的岗位`,
+			`${who.emp_id} 所在机构`,
+			`${marker}：${who.name}（${who.emp_id}，${who.person_id}）2020-2023 负责指标分析，leak@example.invalid`,
+		],
+	);
+	await run("derive");
+	const leaked = new RegExp(
+		[who.name, who.emp_id, who.person_id, "example\\.invalid"].join("|"),
+	);
+	const external = (await read("extract")).inputs.find((input) =>
+		input.description.includes(marker),
+	);
+	assert.ok(external);
+	assert.doesNotMatch(JSON.stringify(external), leaked);
+	assert.equal(external.title, "***的岗位");
+	assert.equal(external.company, "*** 所在机构");
+	assert.match(external.description, /2020-2023 负责指标分析/);
+
+	const sent: string[] = [];
+	const restoreStep = answerCorpusStep((turn) => {
+		sent.push(JSON.stringify(turn.inputs));
+		return undefined;
+	});
+	const restoreChat = answerChat((system) =>
+		system.includes("HR 整理")
+			? { items: [{ text: "指标分析", depth: "做过" }] }
+			: { seq: "" },
+	);
+	process.env.DERIVE_MODE = "model";
+	try {
+		await run("derive");
+	} finally {
+		restoreStep();
+		restoreChat();
+	}
+	const builtin = sent.filter((inputs) => inputs.includes(marker));
+	assert.ok(builtin.length > 0);
+	for (const inputs of builtin) assert.doesNotMatch(inputs, leaked);
+	const { rows: kept } = await pool.query<{ description: string }>(
+		"select description from experience where id=$1",
+		[who.id],
+	);
+	assert.match(kept[0]?.description ?? "", leaked);
 });

@@ -1,11 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { APICallError } from "ai";
 
-export function positiveInt(value: string | undefined, fallback: number) {
-	const parsed = Number(value);
-	return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 const FIRST_DELAY_MS = 2_000;
 const RETRY_AFTER_MAX_MS = 60_000;
 

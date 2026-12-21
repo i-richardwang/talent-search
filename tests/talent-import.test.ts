@@ -197,6 +197,7 @@ test("脱敏保留通信产品和客服职责，剥离未登记的联系信息",
 		"微信支付对账，维护电子邮箱系统；电话客服培训。微信 wx_hidden42，训练排班模型。微信号wxid_private123；电子邮箱：hidden@example.invalid";
 	const [job] = sanitized({
 		...draft,
+		contacts: { ...draft.contacts, wechat: "wx_hidden42" },
 		experiences: [
 			{
 				company: "微信支付服务",
