@@ -32,7 +32,7 @@ function lineOf(turn: PastTurn, base: readonly QueryCondition[] | null) {
 	const conditions = turn.conditions;
 	if (turn.said === null) {
 		if (base && sameConditions(base, conditions))
-			return "HR 让你按原样的条件接着往下找。";
+			return "HR 沿用了原来的条件，没有改动。";
 		const what = changed(base ?? [], conditions);
 		return what
 			? `HR 自己改了条件：${what}。`

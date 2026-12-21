@@ -77,9 +77,10 @@ test("结构化抽取自动修复末尾多余括号：读经历的结论照收",
 		{ calls: [["assess", '{"items":[{"n":1,"verdict":"unfit"}]}}}']] },
 	]);
 	const results = await assessPersonCondition({
+		version: "synthetic",
 		label: "巡检",
 		criterion: "设备巡检",
-		segments: ["岗位：销售"],
+		segments: [{ content: "runtime-repair", text: "岗位：销售" }],
 	});
 	assert.equal(results[0]?.verdict, "unfit");
 	assert.equal(requests.length, 1);

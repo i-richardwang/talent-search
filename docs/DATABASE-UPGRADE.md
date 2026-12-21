@@ -39,6 +39,8 @@ select conname, pg_get_constraintdef(oid) from pg_constraint
 
 在副本上用两个范围不同的账号抽查旧搜索、关键词检索和核验，确认未授权人员不可见后切换连接。回退时停止新实例并恢复备份和旧应用版本。
 
+已建好三态缓存的库升级到带规约摘要的核验版本（`assess-v3:`）时无需改结构：旧版本的结论不再命中，随用随重新核验。旧行可在停写后清理：`delete from public.experience_verdict where rubric_version not like 'assess-v3:%';`
+
 ## 从 549f7202 升级：移除名单导出与按模块装配
 
 本版有两处视图与读取策略变化，一次删视图、一次推送即可同时完成：

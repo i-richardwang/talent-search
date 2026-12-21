@@ -1039,16 +1039,19 @@ export async function conclude(
 	title?: string,
 ) {
 	const { db } = await import("#/platform/db");
-	const { saveVerdicts, segmentTexts } = await import(
+	const { saveVerdicts, readSegmentTexts } = await import(
 		"#/capabilities/search/judged"
 	);
+	const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
 	const { rows } = await db.execute<{ id: number }>(sql`
 		select id from experience
 		where person_id = any(${sql.param([...personIds])}::text[])
 			and (${title ?? null}::text is null or title = ${title ?? null})`);
-	const segments = await segmentTexts(
-		rootTurnId,
-		rows.map((row) => row.id),
+	const segments = await withCorpusSnapshot({ chain: rootTurnId }, (store) =>
+		readSegmentTexts(
+			store,
+			rows.map((row) => row.id),
+		),
 	);
 	if (segments.size !== rows.length || rows.length === 0)
 		throw new Error(`没有找到要存结论的经历：${personIds.join("、")}`);

@@ -20,36 +20,99 @@ export async function concurrently<T>(
 	if (stop.signal.aborted) throw stop.signal.reason;
 }
 
-export function gate(limit: number) {
+/** 上限可传函数：每次放行时现取，改了配置对后续排队立即生效。 */
+export function gate(limit: number | (() => number)) {
+	const cap = typeof limit === "number" ? () => limit : limit;
 	let running = 0;
 	const waiting: (() => void)[] = [];
+	const admit = () => {
+		while (running < cap()) {
+			const next = waiting.shift();
+			if (!next) return;
+			running++;
+			next();
+		}
+	};
 	return async <T>(
 		work: () => Promise<T>,
 		signal?: AbortSignal,
 	): Promise<T> => {
 		signal?.throwIfAborted();
-		if (running >= limit)
-			await new Promise<void>((resolve, reject) => {
-				const resume = () => {
-					signal?.removeEventListener("abort", abort);
-					resolve();
-				};
-				const abort = () => {
-					waiting.splice(waiting.indexOf(resume), 1);
-					reject(signal?.reason);
-				};
-				waiting.push(resume);
-				signal?.addEventListener("abort", abort, { once: true });
-			});
-		else running++;
+		await new Promise<void>((resolve, reject) => {
+			const resume = () => {
+				signal?.removeEventListener("abort", abort);
+				resolve();
+			};
+			const abort = () => {
+				waiting.splice(waiting.indexOf(resume), 1);
+				reject(signal?.reason);
+			};
+			waiting.push(resume);
+			signal?.addEventListener("abort", abort, { once: true });
+			admit();
+		});
 		try {
 			signal?.throwIfAborted();
 			return await work();
 		} finally {
-			// 直接将并发槽位转交给队首等待者，不减少 running 计数
-			const next = waiting.shift();
-			if (next) next();
-			else running--;
+			running--;
+			admit();
 		}
+	};
+}
+
+/**
+ * 同键的在途工作只执行一次，一份工作可以一次产出多个键的结果。
+ * 订阅者各自可以提前退出；一份工作的订阅者全部退出时才中止它，并立刻让出键位，
+ * 后来者不会接到一份已被中止的工作。结束即清理，失败不留存。
+ */
+export function singleflight<T>() {
+	const flights = new Map<string, (signal?: AbortSignal) => Promise<T>>();
+	return {
+		has: (key: string) => flights.has(key),
+		join(key: string, signal?: AbortSignal): Promise<T> {
+			const join = flights.get(key);
+			return join
+				? join(signal)
+				: Promise.reject(new Error("没有这份在途工作"));
+		},
+		launch(
+			keys: readonly string[],
+			work: (signal: AbortSignal) => Promise<readonly T[]>,
+		) {
+			const stop = new AbortController();
+			let subscribers = 0;
+			const seats = keys.map((key, i) => {
+				const join = (signal?: AbortSignal) => {
+					const mine = results.then((all) => all[i] as T);
+					if (!signal) {
+						subscribers++;
+						return mine;
+					}
+					if (signal.aborted) return Promise.reject(signal.reason);
+					subscribers++;
+					return new Promise<T>((resolve, reject) => {
+						const leave = () => {
+							reject(signal.reason);
+							if (--subscribers > 0) return;
+							release();
+							stop.abort(signal.reason);
+						};
+						signal.addEventListener("abort", leave, { once: true });
+						mine
+							.then(resolve, reject)
+							.finally(() => signal.removeEventListener("abort", leave));
+					});
+				};
+				flights.set(key, join);
+				return { key, join };
+			});
+			const release = () => {
+				for (const { key, join } of seats)
+					if (flights.get(key) === join) flights.delete(key);
+			};
+			const results = work(stop.signal).finally(release);
+			results.catch(() => {});
+		},
 	};
 }

@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { saveVerdicts } from "#/capabilities/search/judged";
+import type { SearchFilters } from "#/capabilities/search/params";
 import {
 	loadVerificationPlan,
 	type VerificationPlan,
@@ -8,22 +9,45 @@ import { concurrently } from "#/kernel/concurrent";
 import {
 	aggregatePersonVerification,
 	type PersonVerification,
+	type SegmentConclusion,
+	segmentConclusions,
+	type VerificationClaim,
 } from "#/kernel/search/verification";
 import { resolveEndpoint, verificationConcurrency } from "#/platform/ai/router";
 import { assessPersonCondition } from "./assess";
 
+export type VerifiedPerson = {
+	result: PersonVerification;
+	segments: SegmentConclusion[];
+};
+
 type Watch = {
 	signal?: AbortSignal;
-	onPerson?: (result: PersonVerification) => void;
+	onPerson?: (person: VerifiedPerson) => void;
 };
+
+function concluded(
+	personId: string,
+	claims: readonly VerificationClaim[],
+): VerifiedPerson {
+	return {
+		result: aggregatePersonVerification(personId, claims),
+		segments: segmentConclusions(claims),
+	};
+}
 
 export async function verifySearchPeople(
 	ownerId: string,
 	turnId: string,
 	personIds: readonly string[],
-	watch: Watch = {},
+	watch: Watch & { filters?: SearchFilters } = {},
 ) {
-	const plan = await loadVerificationPlan(ownerId, turnId, personIds);
+	const plan = await loadVerificationPlan(
+		ownerId,
+		turnId,
+		personIds,
+		watch.filters,
+	);
 	if (!plan?.ready) return null;
 	return verifyPlan(plan, watch);
 }
@@ -39,7 +63,7 @@ export async function verifyPlan(
 		if (person.claims.some((c) => c.pending.length)) work.push(person);
 		else {
 			counts.cached++;
-			onPerson?.(aggregatePersonVerification(person.personId, person.claims));
+			onPerson?.(concluded(person.personId, person.claims));
 		}
 	}
 	await concurrently(
@@ -55,16 +79,20 @@ export async function verifyPlan(
 			const abort = signal
 				? AbortSignal.any([signal, stop.signal])
 				: stop.signal;
-			let person: PersonVerification;
+			let person: VerifiedPerson;
 			try {
 				const answers = await Promise.all(
 					claims.map(async (c) => {
 						if (!c.pending.length) return [];
 						const results = await assessPersonCondition(
 							{
+								version: plan.version,
 								label: c.label,
 								criterion: c.criterion,
-								segments: c.pending.map((p) => p.segmentText),
+								segments: c.pending.map(({ content, segmentText }) => ({
+									content,
+									text: segmentText,
+								})),
 								redact: c.pending[0]?.redact,
 							},
 							abort,
@@ -101,16 +129,14 @@ export async function verifyPlan(
 						})),
 					};
 				});
-				person = aggregatePersonVerification(personId, completed);
+				person = concluded(personId, completed);
 				counts.verified++;
 			} catch {
 				stop.abort();
 				if (signal?.aborted) return;
 				counts.failed++;
-				person = {
-					...aggregatePersonVerification(personId, claims),
-					failed: true,
-				};
+				const known = concluded(personId, claims);
+				person = { ...known, result: { ...known.result, failed: true } };
 			} finally {
 				clearTimeout(timer);
 			}

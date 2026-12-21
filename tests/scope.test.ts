@@ -11,10 +11,11 @@ const { findPhrases, suggest } = await import("#/capabilities/search/search");
 const { discover } = await import("#/capabilities/search/discover");
 const { listTerms } = await import("#/capabilities/corpus/terms");
 const { personDetail, peoplePage } = await import("#/capabilities/people/data");
-const { segmentTexts } = await import("#/capabilities/search/judged");
+const { readSegmentTexts } = await import("#/capabilities/search/judged");
 const { createTurn } = await import("#/capabilities/search/turn-store");
 const { emptySpec } = await import("#/kernel/search/spec");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
+const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
 
 const { db } = await import("#/platform/db");
 const { sql } = await import("drizzle-orm");
@@ -155,9 +156,11 @@ describe("查询理解的工具和读经历", () => {
 		const { rows } = await db.execute<{ id: number; person_id: string }>(
 			sql`select id, person_id from experience`,
 		);
-		const texts = await segmentTexts(
-			chain,
-			rows.map((r) => r.id),
+		const texts = await withCorpusSnapshot({ chain }, (store) =>
+			readSegmentTexts(
+				store,
+				rows.map((r) => r.id),
+			),
 		);
 		assert.deepEqual(
 			[...texts.keys()],

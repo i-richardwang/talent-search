@@ -361,6 +361,7 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 			one("T2", "P7", "风控运营"),
 			one("T3", "P6", "风控系统销售"),
 			one("T4", "P5", "产品经理", { description: "负责过风控策略的项目" }),
+			one("T6", "P9", "行政主管"),
 			{
 				personId: "T5",
 				name: "合成T5",
@@ -431,25 +432,85 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		}
 	});
 
-	test("只有已核验符合的排除项会移出名单，包括仅排除的查询", async () => {
+	test("带判据的排除项不改变谁在名单上：核验前后总数与分面不变，确认踩中的人标为不符并沉到队尾", async () => {
 		const criterion = "排除风控";
-		const q = query({ ...risk(criterion), mode: "exclude" });
-		const before = evidence(await execute(q, task));
-		assert.equal(
-			before.results.find((r) => r.person.personId === "T1")?.verification
-				.status,
-			"pending",
-		);
+		const veto = { ...risk(criterion), mode: "exclude" as const };
+		const all = (q: Query) => execute(q, task, {}, 500).then(evidence);
+		const statusOf = (outcome: SearchOutcome, id: string) =>
+			evidence(outcome).results.find((r) => r.person.personId === id)
+				?.verification.status;
+		const before = await all(query(veto));
+		assert.equal(statusOf(before, "T1"), "pending");
+		assert.equal(statusOf(before, "E1"), "fit", "没有这类经历的人没踩排除项");
 		await conclude(task, criterion, true, ["T1"]);
 		await conclude(task, criterion, false, ["T2"]);
-		const after = evidence(await execute(q, task));
-		assert.equal(after.total, before.total - 1);
-		assert.ok(!listed(after).includes("T1"));
-		assert.equal(
-			after.results.find((r) => r.person.personId === "T2")?.verification
-				.status,
-			"fit",
+		const after = await all(query(veto));
+		assert.equal(after.total, before.total);
+		assert.deepEqual(after.facets, before.facets);
+		assert.deepEqual(listed(after), listed(before));
+		assert.equal(after.results.at(-1)?.person.personId, "T1");
+		assert.equal(statusOf(after, "T1"), "unfit");
+		assert.equal(statusOf(after, "T2"), "fit");
+		assert.equal((await probe(query(veto), task)).total, before.total);
+
+		const sales = judged("销售", ["销售"], "本人做销售", { mode: "exclude" });
+		const both = query(risk("排除前的风控"), sales);
+		const pending = await all(both);
+		await conclude(task, "本人做销售", true, ["T3"]);
+		const sunk = await all(both);
+		assert.equal(sunk.total, pending.total);
+		assert.deepEqual(sunk.facets, pending.facets);
+		assert.deepEqual(listed(sunk), listed(pending));
+		assert.equal(sunk.results.at(-1)?.person.personId, "T3");
+		assert.equal(statusOf(sunk, "T3"), "unfit");
+		assert.ok(
+			sunk.results.slice(0, -1).every((r) => r.verification.status !== "unfit"),
 		);
+	});
+
+	test("不带判据的排除项仍是确定的排除：命中即不在名单上", async () => {
+		const hard: QueryCondition = {
+			id: "no-risk",
+			label: "做过风控",
+			mode: "exclude",
+			from: "experience",
+			seek: { patterns: ["风控"] },
+			where: "true",
+		};
+		const outcome = await execute(query(hard), task, {}, 500);
+		assert.equal(outcome.order, "person");
+		assert.ok(!ids(outcome.results).some((id) => /^T[1-5]$/.test(id)));
+		assert.ok(ids(outcome.results).includes("E1"));
+	});
+
+	test("只有加分项要核验：没命中或核验不符的人不判不符，只是没拿到加分", async () => {
+		const criterion = "加分的风控";
+		const senior: QueryCondition = {
+			id: "senior",
+			label: "职级 P6 及以上",
+			mode: "must",
+			from: "person",
+			where: "p.level_rank >= :rank",
+			params: { rank: 6 },
+		};
+		const q = query(senior, { ...risk(criterion), mode: "boost" });
+		await conclude(task, criterion, false, ["T1"]);
+		await conclude(task, criterion, true, ["T2"]);
+		const outcome = evidence(await execute(q, task, {}, 500));
+		const seen = new Map(
+			outcome.results.map((r) => [r.person.personId, r.verification]),
+		);
+		assert.equal(seen.get("T1")?.status, "neutral");
+		assert.equal(seen.get("T1")?.claims[0]?.status, "unfit");
+		assert.equal(seen.get("T2")?.status, "fit");
+		assert.equal(seen.get("T3")?.status, "pending");
+		assert.ok(!seen.has("T4"), "职级不够的人不在名单上");
+		const missed = outcome.results.filter(
+			(r) => r.verification.claims[0]?.status === "absent",
+		);
+		assert.ok(ids(missed).includes("T6"), "职级够、没做过风控的人也在名单上");
+		assert.ok(missed.every((r) => r.verification.status === "neutral"));
+		assert.ok(outcome.results.every((r) => r.verification.status !== "unfit"));
 	});
 	test("正则写不对：试跑把问题记在这一条上，执行时整份不能执行", async () => {
 		const broken = judged("坏正则", ["风控("], "本人做风控策略");

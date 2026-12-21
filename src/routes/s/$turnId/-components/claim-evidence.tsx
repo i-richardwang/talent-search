@@ -1,6 +1,7 @@
 import { placeOf } from "#/capabilities/search/result";
 import {
 	type NamedVerification,
+	namedVerifications,
 	VerificationBadge,
 	VerificationDetail,
 } from "#/components/search-verification";
@@ -118,13 +119,17 @@ export function ClaimProgress({
 	labels?: ReadonlyMap<string, string>;
 	busy?: boolean;
 }) {
-	const details = verification?.claims.map((c) => ({
-		...c,
-		label: labels?.get(c.conditionId) ?? "经历要求",
-	}));
+	const details = verification
+		? namedVerifications(verification.claims, labels)
+		: undefined;
+	// neutral 没有核验结论可挂，与不需要核验的搜索一样只报命中几条。
+	const status =
+		verification && verification.status !== "neutral"
+			? verification.status
+			: null;
 	const score =
-		verification?.status === "fit"
-			? verification.claims.reduce<number | null>(
+		status === "fit"
+			? (verification?.claims ?? []).reduce<number | null>(
 					(best, c) =>
 						c.mode !== "exclude" && c.status === "fit" && c.score !== null
 							? Math.max(best ?? 0, c.score)
@@ -144,17 +149,13 @@ export function ClaimProgress({
 			popupProps={{ "aria-label": `${name}的匹配依据` }}
 			trigger="click"
 		>
-			{verification ? (
+			{status ? (
 				<button
 					type="button"
 					className="cursor-pointer rounded-sm"
 					aria-label={`查看${name}的匹配依据`}
 				>
-					<VerificationBadge
-						status={verification.status}
-						score={score}
-						busy={busy}
-					/>
+					<VerificationBadge status={status} score={score} busy={busy} />
 				</button>
 			) : (
 				<ProgressTag
@@ -167,6 +168,7 @@ export function ClaimProgress({
 	);
 }
 
+/** 名单行下的一句话只解释这个人的结论：不符时说踩了哪条，其余说凭什么符合。 */
 export function ClaimExcerpt({
 	verification,
 }: {
@@ -178,7 +180,7 @@ export function ClaimExcerpt({
 			? claims.filter((c) =>
 					c.mode === "exclude"
 						? c.status === "fit"
-						: c.status === "unfit" && c.mode === "must",
+						: c.mode === "must" && c.status === "unfit",
 				)
 			: claims.filter(
 					(c) =>
@@ -188,8 +190,7 @@ export function ClaimExcerpt({
 	const selected =
 		relevant.find((c) => c.status === "fit" && c.quote) ??
 		relevant.find((c) => c.quote) ??
-		relevant.find((c) => c.reason) ??
-		claims.find((c) => c.quote || c.reason);
+		relevant.find((c) => c.reason);
 	const excerpt = selected?.quote ?? selected?.reason;
 	if (!excerpt) return null;
 	return (

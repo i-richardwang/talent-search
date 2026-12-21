@@ -85,8 +85,6 @@ const SCHOOL_E: Condition = {
 	values: ["学校 E"],
 };
 
-const EXCLUDING = asQuery([RECOMMEND, EXCLUDE_INTERN]);
-
 const NOBODY_CONDITIONS = asQuery([RECOMMEND, SCHOOL_E]);
 
 const CONTACTED: QueryCondition = {
@@ -125,14 +123,6 @@ const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
 			"overflowEvidence",
 			{ kind: "overflowEvidence", conditions: CLAIMS },
 			SPEC,
-		],
-		[
-			"overflowEvidence · 排除",
-			{
-				kind: "overflowEvidence",
-				conditions: rolesOf({ conditions: EXCLUDING }).excludes,
-			},
-			{ query: { conditions: EXCLUDING } },
 		],
 	],
 	overflowPopulation: [

@@ -7,6 +7,7 @@ import { withCorpusSnapshot } from "#/platform/db/snapshot";
 import { queryOfSpec } from "./compile";
 import { verificationInputs } from "./execute";
 import { readSegmentTexts } from "./judged";
+import type { SearchFilters } from "./params";
 import { rubricVersion } from "./verdict";
 
 export { VERIFY_PEOPLE_MAX };
@@ -15,6 +16,7 @@ export async function loadVerificationPlan(
 	ownerId: string,
 	turnId: string,
 	personIds: readonly string[],
+	filters: SearchFilters = {},
 ) {
 	const ids = [...new Set(personIds)];
 	if (!ids.length || ids.length > VERIFY_PEOPLE_MAX)
@@ -28,7 +30,7 @@ export async function loadVerificationPlan(
 	const query = queryOfSpec(turn.spec);
 	const version = rubricVersion();
 	return withCorpusSnapshot({ chain: turn.chain }, async (store) => {
-		const people = await verificationInputs(store, query, ids);
+		const people = await verificationInputs(store, query, filters, ids);
 		const pending = people.flatMap((p) =>
 			p.claims.flatMap((c) => c.segments.filter((s) => !s.result)),
 		);

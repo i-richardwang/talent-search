@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { verifyPlan } from "#/agents/search/verify";
+import { sanitizeFilters } from "#/capabilities/search/params";
 import { turnIdSchema } from "#/capabilities/search/turns";
 import {
 	loadVerificationPlan,
@@ -10,6 +11,7 @@ import type { VerifyStreamEvent } from "#/kernel/search/verification";
 import { type Actor, requireViewer } from "#/platform/auth/access";
 import { rejectForeignOrigin } from "#/platform/http/mcp-guard";
 import { readBody } from "#/platform/http/request-body";
+import { enabledModules } from "#/platform/runtime/deployment";
 
 const input = z.object({
 	turnId: turnIdSchema,
@@ -17,6 +19,7 @@ const input = z.object({
 		.array(z.string().trim().min(1).max(256))
 		.min(1)
 		.max(VERIFY_PEOPLE_MAX),
+	filters: z.unknown().optional(),
 });
 export async function handleSearchVerify(request: Request) {
 	const foreign = rejectForeignOrigin(request);
@@ -40,6 +43,7 @@ export async function handleSearchVerify(request: Request) {
 		actor.id,
 		data.turnId,
 		data.personIds,
+		sanitizeFilters(data.filters, enabledModules()),
 	);
 	if (!plan) return new Response(null, { status: 404 });
 	if (!plan.ready) return new Response(null, { status: 409 });
@@ -67,7 +71,7 @@ export async function handleSearchVerify(request: Request) {
 			request.signal.addEventListener("abort", close, { once: true });
 			void verifyPlan(plan, {
 				signal: stop.signal,
-				onPerson: (result) => send({ type: "person", result }),
+				onPerson: (person) => send({ type: "person", ...person }),
 			})
 				.then(
 					(counts) => send({ type: "done", ...counts }),

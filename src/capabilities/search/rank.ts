@@ -155,15 +155,17 @@ function complete(p: Person, claims: Claim[]) {
 	return true;
 }
 
+/** 必须项的证据全部不符，或已确认踩中带判据的排除项（vetoed），两者对偶，同样沉底。 */
 function measure(
 	p: Person,
 	claims: Claim[],
 	preferred: readonly ReadonlySet<string>[],
+	vetoed: ReadonlySet<string>,
 	personId: string,
 	now: Date,
 ) {
 	let depth = 1;
-	let rejected = false;
+	let rejected = vetoed.has(personId);
 	const basis: (ClaimBasis | null)[] = [];
 	for (const [i, claim] of claims.entries()) {
 		const value = claimValue(claim, p.get(i), now);
@@ -305,6 +307,7 @@ export function order(
 	filters: SearchFilters,
 	now: Date,
 	preferred: readonly ReadonlySet<string>[] = [],
+	vetoed: ReadonlySet<string> = new Set(),
 ): Ranked[] {
 	const ranked: Ranked[] = [];
 	const evidence = bucket(facts, keeps(filters));
@@ -316,7 +319,7 @@ export function order(
 		if (!complete(p, claims)) continue;
 		ranked.push({
 			personId,
-			...measure(p, claims, preferred, personId, now),
+			...measure(p, claims, preferred, vetoed, personId, now),
 		});
 	}
 	return ranked.sort(byDepth);
@@ -330,12 +333,21 @@ export function rank(
 	now: Date,
 	modules: ModuleSet,
 	preferred: readonly ReadonlySet<string>[] = [],
+	vetoed: ReadonlySet<string> = new Set(),
 ): {
 	ranked: Ranked[];
 	facets: Facets;
 	total: number;
 } {
-	const ranked = order(facts, population, claims, filters, now, preferred);
+	const ranked = order(
+		facts,
+		population,
+		claims,
+		filters,
+		now,
+		preferred,
+		vetoed,
+	);
 	return {
 		ranked,
 		facets: claims.some((claim) => claim.mode === "must")

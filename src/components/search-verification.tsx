@@ -1,22 +1,22 @@
 import { Tag } from "#/components/ui/tag";
 import type {
+	Assessment,
 	ClaimVerification,
-	VerificationStatus,
 } from "#/kernel/search/verification";
 
-const LABELS = {
+const LABELS: Record<Assessment, string> = {
 	fit: "符合",
 	borderline: "边界待看",
 	unfit: "不符",
 	pending: "待核验",
-} as const;
+};
 
 export function VerificationBadge({
 	status,
 	score,
 	busy = false,
 }: {
-	status: VerificationStatus;
+	status: Assessment;
 	score?: number | null;
 	busy?: boolean;
 }) {
@@ -40,7 +40,28 @@ export function VerificationBadge({
 	);
 }
 
-export type NamedVerification = ClaimVerification & { label: string };
+export type NamedVerification = ClaimVerification & {
+	status: Assessment;
+	label: string;
+};
+
+/** 没有命中任何经历的条件无结论可讲，不进依据明细。 */
+export function namedVerifications(
+	claims: readonly ClaimVerification[],
+	labels?: ReadonlyMap<string, string>,
+): NamedVerification[] {
+	return claims.flatMap((c) =>
+		c.status === "absent"
+			? []
+			: [
+					{
+						...c,
+						status: c.status,
+						label: labels?.get(c.conditionId) ?? "经历要求",
+					},
+				],
+	);
+}
 
 export function VerificationDetail({ claim }: { claim: NamedVerification }) {
 	return (

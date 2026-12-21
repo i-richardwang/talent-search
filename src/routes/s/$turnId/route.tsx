@@ -45,6 +45,7 @@ import { usePicking, usePicks } from "./-lib/picks";
 import {
 	activeView,
 	canLoadMore,
+	changesFilters,
 	morePage,
 	pageLimit,
 	toFilters,
@@ -152,7 +153,13 @@ function Workbench() {
 		visible: outcome,
 		merged,
 		controls,
-	} = useViewportVerify(turnId, result ?? NO_OUTCOME, assessAvailable);
+	} = useViewportVerify(
+		turnId,
+		result ?? NO_OUTCOME,
+		assessAvailable,
+		toFilters(view),
+		personId,
+	);
 	const activeResult = merged?.find((r) => r.person.personId === personId);
 	const { results, total } = outcome;
 	const failed =
@@ -165,8 +172,14 @@ function Workbench() {
 		nav,
 	);
 
-	const updateView = (next: Partial<View>) =>
-		navigate({ to: ".", search: (old) => ({ ...old, n: undefined, ...next }) });
+	const updateView = (next: Partial<View>) => {
+		// 名单即将换成另一批人：不等新名单返回，先停掉为旧名单发起的核验。
+		if (changesFilters(next)) controls?.abort();
+		return navigate({
+			to: ".",
+			search: (old) => ({ ...old, n: undefined, ...next }),
+		});
+	};
 
 	const keywords =
 		mode === "keyword" && "conditions" in spec

@@ -223,6 +223,7 @@ export function ResultList({
 				)}
 				current={current}
 				data-person-id={e.personId}
+				ref={verification?.observe}
 				extra={
 					graded && (
 						<div className="flex flex-col items-end gap-1">

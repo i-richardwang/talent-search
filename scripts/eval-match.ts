@@ -197,9 +197,13 @@ async function compare(trial: Trial, now: Date, id: string) {
 		const groups = Map.groupBy(facts, (f) => f.personId);
 		await concurrently([...groups.values()], 8, async (rows) => {
 			const results = await assessPersonCondition({
+				version: "eval-match",
 				label,
 				criterion,
-				segments: rows.map((f) => textOf(trial, f.id)),
+				segments: rows.map((f) => ({
+					content: String(f.id),
+					text: textOf(trial, f.id),
+				})),
 			});
 			for (const [index, f] of rows.entries()) {
 				const result = results[index];

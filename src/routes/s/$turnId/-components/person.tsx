@@ -12,7 +12,7 @@ import { PersonActions } from "#/components/person-actions";
 import { TIMELINE_RAIL } from "#/components/person-career";
 import { type PersonData, PersonDetail } from "#/components/person-detail";
 import { PersonTitle } from "#/components/person-summary";
-import type { NamedVerification } from "#/components/search-verification";
+import { namedVerifications } from "#/components/search-verification";
 import { ActionIcon } from "#/components/ui/action-icon";
 import {
 	ContentDetailContext,
@@ -137,11 +137,10 @@ export function timelineVerification(
 	verification?: PersonVerification,
 	labels?: ReadonlyMap<string, string>,
 ) {
-	const details: NamedVerification[] = [];
-	for (const c of verification?.claims ?? []) {
-		if (c.experienceId !== null && c.status !== "pending")
-			details.push({ ...c, label: labels?.get(c.conditionId) ?? "经历要求" });
-	}
+	const claims = namedVerifications(verification?.claims ?? [], labels);
+	const details = claims.filter(
+		(c) => c.experienceId !== null && c.status !== "pending",
+	);
 	for (const e of evidence) {
 		if (
 			!e.verdict ||
@@ -151,13 +150,10 @@ export function timelineVerification(
 			)
 		)
 			continue;
-		const claim = verification?.claims.find(
-			(c) => c.conditionId === e.conditionId,
-		);
+		const claim = claims.find((c) => c.conditionId === e.conditionId);
 		if (claim)
 			details.push({
 				...claim,
-				label: labels?.get(e.conditionId) ?? "经历要求",
 				experienceId: e.experienceId,
 				status: e.verdict,
 				score: e.matchScore,

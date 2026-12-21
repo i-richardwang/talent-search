@@ -39,7 +39,7 @@ describe("之前的对话", () => {
 		]);
 	});
 
-	test("HR 直接改条件的一轮：改了什么；条件原样的是接着往下找；只动了停用的另说", () => {
+	test("HR 直接改条件的一轮：改了什么；条件原样的如实说没改；只动了停用的另说", () => {
 		const [first] = algo;
 		assert.ok(first);
 		const past: PastTurn[] = [
@@ -50,7 +50,7 @@ describe("之前的对话", () => {
 		];
 		assert.deepEqual(historyLines(past).slice(1), [
 			"HR 自己改了条件：去掉 带团队（加分）。",
-			"HR 让你按原样的条件接着往下找。",
+			"HR 沿用了原来的条件，没有改动。",
 			"HR 自己停用或启用了几条条件。",
 		]);
 	});

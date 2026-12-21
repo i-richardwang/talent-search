@@ -85,13 +85,12 @@ function Reply({
 	);
 }
 
-/** 条件未变时表示用户从不完整提示触发了「继续找」。 */
 function editText(previous: Turn | null, spec: QueryCondition[]) {
 	if (
 		previous?.spec &&
 		sameConditions(queryOfSpec(previous.spec).conditions, spec)
 	)
-		return "你选择了继续找";
+		return "搜索条件未变";
 	const { added, removed } = diff(previous, spec);
 	const parts = [
 		added.length > 0 ? `添加 ${labelsInSentence(added)}` : null,
@@ -229,14 +228,6 @@ function Round({
 						{resultNav}
 					</span>
 				</Divider>
-				{(trace.length > 0 || failure) && (
-					<div className="flex w-full min-w-0 flex-col gap-2 pb-2">
-						{trace.length > 0 && (
-							<Process live={running} since={startedAt} steps={trace} />
-						)}
-						{failure && <Fault fault={failure} onRetry={onRetry} />}
-					</div>
-				)}
 			</li>
 		);
 

@@ -5,7 +5,7 @@ import { dots } from "#/kernel/format";
 import { blindText } from "#/kernel/resume";
 import type { SegmentVerdict } from "#/kernel/search/verification";
 import { db } from "#/platform/db";
-import { type DbExecutor, withCorpusSnapshot } from "#/platform/db/snapshot";
+import type { DbExecutor } from "#/platform/db/snapshot";
 import { criterionKey, rubricVersion, SEGMENT_CONTENT } from "./verdict";
 
 type SegmentRow = {
@@ -58,16 +58,6 @@ function segmentText(
 	const header = redact(lines.join("\n")).replaceAll("简历原文：", "简历原文:");
 	const description = redact(row.description.trim());
 	return description ? `${header}\n简历原文：${description}` : header;
-}
-
-export async function segmentTexts(
-	rootTurnId: string,
-	ids: readonly number[],
-): Promise<Map<number, { content: string; text: string }>> {
-	if (ids.length === 0) return new Map();
-	return withCorpusSnapshot({ chain: rootTurnId }, (store) =>
-		readSegmentTexts(store, ids),
-	);
 }
 
 export async function readSegmentTexts(

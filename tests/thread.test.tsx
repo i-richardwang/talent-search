@@ -145,12 +145,12 @@ describe("后面每一轮", () => {
 		assert.match(text, /你修改了搜索条件：移除 带团队/);
 	});
 
-	test("条件和上一轮一样的一轮是接着往下找，不说成改了条件", async () => {
+	test("条件和上一轮一样的一轮如实说没变，不说成改了条件", async () => {
 		const { text } = await seen([
 			{ said: "算法，带团队", spec: "算法, 带团队" },
 			{ said: null, spec: "算法, 带团队" },
 		]);
-		assert.match(text, /你选择了继续找/);
+		assert.match(text, /搜索条件未变/);
 		assert.doesNotMatch(text, /你修改了搜索条件/);
 	});
 });

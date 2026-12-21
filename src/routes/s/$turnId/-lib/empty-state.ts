@@ -41,10 +41,7 @@ const COPY: {
 	overflowEvidence: (reason, h) => {
 		const wide = new Set(reason.conditions.map((c) => c.id));
 		const rest = h.conditions.filter((c) => !c.off && !wide.has(c.id));
-		const excluding = reason.conditions.every((c) => c.mode === "exclude");
-		const title = excluding
-			? `要排除的${quoted(reason.conditions)}太常见，名单列不出来`
-			: `${quoted(reason.conditions)}太常见，找到的人太多`;
+		const title = `${quoted(reason.conditions)}太常见，找到的人太多`;
 		if (h.mode === "keyword")
 			return {
 				title,
@@ -54,9 +51,7 @@ const COPY: {
 		if (rest.length > 0)
 			return {
 				title,
-				hint: excluding
-					? "去掉后按其余的条件找，或者把要排除的经历说得更具体。"
-					: "去掉后按其余的条件找，或者换一个更具体的说法。",
+				hint: "去掉后按其余的条件找，或者换一个更具体的说法。",
 				next: {
 					kind: "act",
 					label:
