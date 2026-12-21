@@ -49,6 +49,7 @@ export type Resume = z.infer<typeof resumeSchema>;
 export const REVIEW_REASON = {
 	identity: "请核对是否为同一人",
 	dates: "请核对简历中的经历和日期",
+	long: "简历较长，请核对经历是否完整",
 } as const;
 type Contacts = Resume["contacts"];
 

@@ -251,12 +251,12 @@ export function breakUnderstanding(): () => void {
 }
 
 let resumeAnswer: unknown;
-let resumeImageFirst = false;
-let resumeTrace = { tools: [] as string[], images: [] as string[] };
-export function answerResume(value: unknown, imageFirst = false) {
+type ResumeCall = { texts: string[]; images: string[]; corrected: boolean };
+let resumeTrace = { tools: [] as string[], calls: [] as ResumeCall[] };
+/** 假离线模型每份（或每段）简历先交一次不合格的草稿，被打回后再交 value；trace 记下每次请求带的页面文字与图像。 */
+export function answerResume(value: unknown) {
 	resumeAnswer = value;
-	resumeImageFirst = imageFirst;
-	resumeTrace = { tools: [], images: [] };
+	resumeTrace = { tools: [], calls: [] };
 	return resumeTrace;
 }
 function startModelServer() {
@@ -375,55 +375,26 @@ function startModelServer() {
 					calls([["draft", answer]]);
 					return;
 				}
-				if (request.tools?.some((t) => t.function.name === "read_page_text")) {
-					const replies = messages.filter((m) => m.role === "tool");
-					const previous = messages.flatMap(
-						(m) => m.tool_calls?.map((t) => t.function.name) ?? [],
+				if (request.tools?.some((t) => t.function.name === "submit_resume")) {
+					const pages = messages.flatMap((m) =>
+						m.role === "user" && Array.isArray(m.content) ? m.content : [],
 					);
-					const lastTool = previous.at(-1);
-					const imageParts = messages.flatMap((m) =>
-						m.role === "user" && Array.isArray(m.content)
-							? m.content
-									.filter((p) => p.type === "image_url")
-									.map((p) => p.image_url.url as string)
-							: [],
-					);
-					if (
-						messages.some(
-							(m) =>
-								m.role === "tool" &&
-								JSON.stringify(m.content).includes("base64,"),
-						) ||
-						(previous.includes("view_page_image") && !imageParts.length)
-					) {
-						res.writeHead(400).end("缺少标准 user 图片消息");
+					const rejected = messages.find((m) => m.role === "tool");
+					if (JSON.stringify(rejected?.content ?? "").includes("base64,")) {
+						res.writeHead(400).end("图片只能放在标准 user 消息里");
 						return;
 					}
-					let next: string, input: unknown;
-					if (!previous.length) {
-						next = resumeImageFirst ? "view_page_image" : "read_page_text";
-						input = { page: 1 };
-					} else if (
-						lastTool === "submit_resume" &&
-						JSON.parse(replies.at(-1)?.content ?? "{}").error === "请先读完各页"
-					) {
-						next = "read_page_text";
-						input = { page: 2 };
-					} else if (
-						lastTool === "read_page_text" &&
-						JSON.parse(replies.at(-1)?.content ?? "{}").text === ""
-					) {
-						next = "view_page_image";
-						input = { page: 1 };
-					} else {
-						next = "submit_resume";
-						input = {
-							resume: lastTool === "submit_resume" ? resumeAnswer : { name: 7 },
-						};
-					}
-					resumeTrace.tools.push(next);
-					if (imageParts.length) resumeTrace.images = imageParts;
-					return calls([[next, input]]);
+					resumeTrace.tools.push("submit_resume");
+					resumeTrace.calls.push({
+						texts: pages.filter((p) => p.type === "text").map((p) => p.text),
+						images: pages
+							.filter((p) => p.type === "image_url")
+							.map((p) => p.image_url.url as string),
+						corrected: Boolean(rejected),
+					});
+					return calls([
+						["submit_resume", rejected ? resumeAnswer : { name: 7 }],
+					]);
 				}
 				if (
 					request.tools?.some((t) => t.function.name === "propose_operations")

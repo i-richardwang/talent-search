@@ -10,6 +10,7 @@ import {
 	type ToolChoice,
 	type ToolSet,
 	tool,
+	type UserContent,
 } from "ai";
 import type { z } from "zod";
 import { type EndpointFault, endpointFault } from "./endpoint";
@@ -226,7 +227,8 @@ export type StructuredSpec<
 	S extends z.ZodType,
 	T,
 > = BaseSpec<P> & {
-	prompt: string;
+	/** 文字，或带图片等内容块的一条 user 消息。 */
+	prompt: UserContent;
 	tool: { name: string; description: string; input: S };
 	accept: (value: z.output<S>) => T | Rejected;
 	/** required 兼容不支持按名强制工具调用的网关。 */
@@ -245,7 +247,8 @@ export function runStructured<P extends ChatProfile, S extends z.ZodType, T>(
 		const { name, description, input } = spec.tool;
 		const tools = { [name]: tool({ description, inputSchema: input }) };
 		const attempts = Math.max(1, spec.attempts ?? 1);
-		let messages: ModelMessage[] | undefined;
+		const asked: ModelMessage[] = [{ role: "user", content: spec.prompt }];
+		let messages = asked;
 		for (let attempt = 0; attempt < attempts; attempt++) {
 			spec.abortSignal?.throwIfAborted();
 			let reason = "需要一次且仅一次调用提交工具";
@@ -254,7 +257,7 @@ export function runStructured<P extends ChatProfile, S extends z.ZodType, T>(
 				const { toolCalls } = await generateText({
 					model,
 					instructions: spec.instructions,
-					...(messages ? { messages } : { prompt: spec.prompt }),
+					messages,
 					tools,
 					toolChoice:
 						spec.force === "required"
@@ -275,15 +278,20 @@ export function runStructured<P extends ChatProfile, S extends z.ZodType, T>(
 						const verdict = spec.accept(parsed.data);
 						if (!(verdict instanceof Rejected)) return verdict;
 						reason = verdict.reason;
-					} else reason = parsed.error.issues.map((i) => i.message).join("；");
+					} else
+						reason = parsed.error.issues
+							.map((i) =>
+								[i.path.join("."), i.message].filter(Boolean).join(" "),
+							)
+							.join("；");
 				}
 			} catch (error) {
 				if (!violation(error)) throw error;
 			}
 			messages =
 				spec.selfCorrect && answered
-					? correction(spec.prompt, name, answered, reason)
-					: undefined;
+					? [...asked, ...correction(name, answered, reason)]
+					: asked;
 		}
 		throw new Error(spec.failure);
 	};
@@ -291,13 +299,11 @@ export function runStructured<P extends ChatProfile, S extends z.ZodType, T>(
 }
 
 function correction(
-	prompt: string,
 	toolName: string,
 	call: { toolCallId: string; input: unknown },
 	reason: string,
 ): ModelMessage[] {
 	return [
-		{ role: "user", content: prompt },
 		{
 			role: "assistant",
 			content: [

@@ -79,54 +79,80 @@ async function ingest(
 	await api.processNextResume(parseResume);
 	return state(id);
 }
-test("离线 Agent 自选文字或图像工具，PNG 进入标准 user 消息且各页均需观察", async () => {
+test("离线解析按固定流程读全每一页：图像走标准 user 消息，不合格的草稿打回修正一次", async () => {
 	const { openResumePdf } = await import("#/capabilities/ingestion/pdf");
 	const { parseResume } = await import("#/agents/ingestion/resume-parser");
-	for (const [imageOnly, imageFirst] of [
-		[false, false],
-		[true, false],
-		[true, true],
-	] as const) {
-		const document = await openResumePdf(pdf("Synthetic text", imageOnly));
-		const trace = answerResume(draft, imageFirst);
+	const { REVIEW_REASON } = await import("#/kernel/resume");
+	async function parsed(bytes: Uint8Array) {
+		const document = await openResumePdf(bytes);
+		const trace = answerResume(draft);
 		try {
 			const out = await parseResume(document, "2025-04-07");
-			assert.equal(out.name, draft.name);
-			assert.deepEqual(trace.tools, [
-				...(imageFirst ? [] : ["read_page_text"]),
-				...(imageOnly ? ["view_page_image"] : []),
-				"submit_resume",
-				"submit_resume",
-			]);
-			assert.equal(trace.images.length, Number(imageOnly));
-			if (imageOnly) {
-				const png = trace.images[0] ?? "";
-				assert.ok(png.startsWith("data:image/png;base64,"));
-				assert.deepEqual(
-					Buffer.from(png.split(",")[1] ?? "", "base64"),
-					await document.renderPagePng(1),
+			const pngs = [];
+			for (let page = 1; page <= document.pageCount; page++)
+				pngs.push(
+					`data:image/png;base64,${Buffer.from(await document.renderPagePng(page)).toString("base64")}`,
 				);
-			}
+			return { out, trace, pngs };
 		} finally {
 			await document.close();
 		}
 	}
-	const document = await openResumePdf(
-		pdf(["synthetic first", "synthetic second"]),
-	);
-	const trace = answerResume(draft);
-	try {
-		assert.equal((await parseResume(document, "2025-04-07")).name, draft.name);
-		assert.deepEqual(trace.tools, [
-			"read_page_text",
-			"submit_resume",
-			"read_page_text",
-			"submit_resume",
-			"submit_resume",
-		]);
-	} finally {
-		await document.close();
+	const pageTexts = (texts: string[]) =>
+		texts.filter((t) => t.startsWith("简历第 "));
+
+	// 页数不多：有没有文字层都带图像，一次请求读完；先交的不合格草稿被打回后带着原图重交。
+	for (const imageOnly of [false, true]) {
+		const { out, trace, pngs } = await parsed(pdf("Synthetic text", imageOnly));
+		assert.equal(out.name, draft.name);
+		assert.equal(out.reviewReason, undefined);
+		assert.deepEqual(trace.tools, ["submit_resume", "submit_resume"]);
+		assert.deepEqual(
+			trace.calls.map((c) => c.corrected),
+			[false, true],
+		);
+		for (const call of trace.calls) {
+			assert.deepEqual(call.images, pngs);
+			assert.deepEqual(pageTexts(call.texts), [
+				`简历第 1 页文字：\n${imageOnly ? "" : "Synthetic text"}`,
+			]);
+		}
 	}
+	const two = await parsed(pdf(["synthetic first", "synthetic second"]));
+	assert.equal(two.trace.calls.length, 2);
+	assert.deepEqual(pageTexts(two.trace.calls[0]?.texts ?? []), [
+		"简历第 1 页文字：\nsynthetic first",
+		"简历第 2 页文字：\nsynthetic second",
+	]);
+	assert.deepEqual(two.trace.calls[0]?.images, two.pngs);
+
+	// 页数多：文字层够用的页只给文字，文字稀少的页连图像一起给，仍是一次请求。
+	// 合成 PDF 每页只有一行，用窄字符才放得下足够多的字。
+	const dense = "i".repeat(150);
+	const long = await parsed(
+		pdf(Array.from({ length: 8 }, (_, i) => (i === 2 ? "scan" : dense))),
+	);
+	assert.equal(long.trace.calls.length, 2);
+	assert.equal(pageTexts(long.trace.calls[0]?.texts ?? []).length, 8);
+	assert.deepEqual(long.trace.calls[0]?.images, [long.pngs[2]]);
+	assert.equal(long.out.reviewReason, undefined);
+
+	// 整本扫描件超过单次图像上限：按页序分两段各读各的，合并时去掉重复的经历并交人核对。
+	const scanned = await parsed(pdf(Array(8).fill(""), true));
+	assert.deepEqual(
+		scanned.trace.calls.map((c) => [c.images.length, c.corrected]),
+		[
+			[6, false],
+			[6, true],
+			[2, false],
+			[2, true],
+		],
+	);
+	assert.deepEqual(scanned.trace.calls[1]?.images, scanned.pngs.slice(0, 6));
+	assert.deepEqual(scanned.trace.calls[3]?.images, scanned.pngs.slice(6));
+	assert.match(scanned.trace.calls[2]?.texts[0] ?? "", /第 7–8 页/);
+	assert.equal(scanned.out.experiences.length, draft.experiences.length);
+	assert.equal(scanned.out.reviewReason, REVIEW_REASON.long);
 });
 test("日期保留原始粒度、未知日期和未来起始日需核对", async () => {
 	const { periods, sanitized } = await import("#/kernel/resume");
