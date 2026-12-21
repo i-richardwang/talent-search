@@ -15,7 +15,7 @@ import {
 	USER_TECH,
 } from "./recruiting-fixture";
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 after(stop);
 
 const { pool } = await import("#/platform/db");
@@ -30,7 +30,7 @@ const { execute, compileCondition } = await import(
 const { personDetail } = await import("#/capabilities/people/data");
 const { explainCondition } = await import("#/capabilities/search/explain");
 const { resumeResponse } = await import("#/capabilities/pool/resume-files");
-const { corpusTransaction } = await import("#/platform/db/corpus-session");
+const { withTransaction } = await import("#/platform/db/transaction");
 const { activateRange } = await import("#/capabilities/ingestion/profile");
 const { PersonSummary } = await import("#/components/person-summary");
 const { ResumeSources } = await import("#/components/resume-sources");
@@ -206,7 +206,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		const firstExpId = beforeRows[0]?.id;
 		assert.ok(firstExpId);
 		await pool.query(
-			"update experience set extract_version = 1, extract_prompt_hash = 'v-test' where id = $1",
+			"update experience set extract_applied = 'extract-v1:v-test' where id = $1",
 			[firstExpId],
 		);
 
@@ -219,8 +219,8 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		assert.equal(second.people.get("CAND-001"), lu);
 
 		const afterRows = (
-			await pool.query<{ id: number; extract_prompt_hash: string | null }>(
-				"select id, extract_prompt_hash from experience where person_id = $1 order by id",
+			await pool.query<{ id: number; extract_applied: string | null }>(
+				"select id, extract_applied from experience where person_id = $1 order by id",
 				[lu],
 			)
 		).rows;
@@ -228,7 +228,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			afterRows.map((r) => r.id),
 			beforeRows.map((r) => r.id),
 		);
-		assert.equal(afterRows[0]?.extract_prompt_hash, "v-test");
+		assert.equal(afterRows[0]?.extract_applied, "extract-v1:v-test");
 		const sourceCount = (
 			await pool.query<{ n: number }>(
 				"select count(*)::int as n from profile_source where person_id = $1",
@@ -712,7 +712,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 				})),
 			},
 		});
-		await corpusTransaction((c) =>
+		await withTransaction((c) =>
 			activateRange(c, id, { visibility: "org", orgPath: TECH_ORG }),
 		);
 		const current = async () =>
@@ -892,7 +892,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 				experiences: [],
 			},
 		});
-		await corpusTransaction((c) => activateRange(c, "EMP-1", range));
+		await withTransaction((c) => activateRange(c, "EMP-1", range));
 		const cat = catalogSchema();
 		const segments = async (scope: Scope) => {
 			const detail = await personDetail(scope, "EMP-1");

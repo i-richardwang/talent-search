@@ -5,7 +5,6 @@ import {
 	isEngagement,
 } from "#/kernel/engagement";
 import { MAX_TAG_LEN, MAX_TERM_LEN, tag } from "#/kernel/term";
-import { standardOf } from "./answer-standard";
 import type { ExperienceRow } from "./pipeline";
 
 const MAX_ITEMS = 30;
@@ -56,15 +55,11 @@ export const SYSTEM = `你是帮 HR 整理外部工作经历的分析助手。�
 输出：
 {"items": [{"text": "数据仓库", "depth": "主导"}, {"text": "ETL", "depth": "做过"}, {"text": "Spark", "depth": "做过"}, {"text": "Hive", "depth": "做过"}, {"text": "数据质量", "depth": "做过"}, {"text": "推荐算法优化", "depth": "做过"}, {"text": "Flink", "depth": "提到"}]}`;
 
-const extractionSchema = z.object({
-	items: z.array(z.object({ text: z.string(), depth: z.string() })),
+export const extractionSchema = z.object({
+	items: z.array(z.object({ text: z.string(), depth: z.enum(ENGAGEMENTS) })),
 });
 
-export const extraction = {
-	system: SYSTEM,
-	schema: extractionSchema,
-	standard: standardOf(SYSTEM, extractionSchema),
-};
+export const extraction = { system: SYSTEM, schema: extractionSchema };
 
 export function promptInput(row: {
 	title: string;
@@ -110,14 +105,11 @@ function field(value: unknown, name: string): unknown {
 export function conform(raw: unknown, source: SkillSource): Extraction {
 	const short = new Map<string, Extraction["items"][number]>();
 	const longNames = new Map<string, Extraction["items"][number]>();
-	const { company } = source;
+	const company = tag(source.company);
 	for (const item of items(field(raw, "items"))) {
 		const text = tag(field(item, "text"));
-		if (
-			!text ||
-			(company && (text.includes(company) || company.includes(text)))
-		)
-			continue;
+		// 只挡写进了公司名的词；公司名里恰好含有的通用词（大数据、云、前端）是能力，不挡。
+		if (!text || (company && text.includes(company))) continue;
 
 		const isLong = [...text].length > MAX_TAG_LEN;
 		const group = isLong ? longNames : short;

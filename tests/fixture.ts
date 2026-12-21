@@ -9,26 +9,8 @@ import { compileConditions } from "#/kernel/search/compile";
 import type { QueryCondition } from "#/kernel/search/query";
 import type { TraceStep } from "#/kernel/search/trace";
 import type { ProfileRange } from "#/kernel/visibility";
-import { accountScope, authUser, EMBED_DIM } from "#/platform/db/schema";
+import { accountScope, authUser } from "#/platform/db/schema";
 import { isolatedDatabase } from "../scripts/evaluation/database";
-
-const charDims = new Map<string, number>();
-export function fakeEmbedding(text: string): number[] {
-	const v = new Array<number>(EMBED_DIM).fill(0);
-	for (const ch of text) {
-		// 忽略非字母数字的分隔符，避免稀释相似度
-		if (!/[\p{L}\p{N}]/u.test(ch)) continue;
-		let dim = charDims.get(ch);
-		if (dim === undefined) {
-			dim = charDims.size;
-			if (dim >= EMBED_DIM) throw new Error("假嵌入的字符表用满了");
-			charDims.set(ch, dim);
-		}
-		v[dim] = (v[dim] ?? 0) + 1;
-	}
-	const norm = Math.hypot(...v) || 1;
-	return v.map((x) => x / norm);
-}
 
 function fakeFits(criterion: string, text: string): boolean {
 	const has = (list: "符合" | "不算") =>
@@ -38,16 +20,6 @@ function fakeFits(criterion: string, text: string): boolean {
 			.filter(Boolean)
 			.some((word) => text.includes(word));
 	return !has("不算") && has("符合");
-}
-
-let embeddingAnswer: (text: string) => number[] | Promise<number[]> =
-	fakeEmbedding;
-
-export function answerEmbedding(answer: typeof embeddingAnswer) {
-	embeddingAnswer = answer;
-	return () => {
-		embeddingAnswer = fakeEmbedding;
-	};
 }
 
 export function drafted(syntax: string) {
@@ -175,19 +147,17 @@ export function answerChat(
 
 type DeriveTurn = {
 	kind: "extract" | "align";
-	/** 本次要答的经历；定向重答时带着上次不合格的 rejected。 */
-	inputs: {
-		id: number;
-		title: string;
-		company: string;
-		description: string;
-		rejected?: unknown;
-	}[];
+	/** 这次要答的那段经历：岗位、公司、描述三行，已遮掉本人标识。 */
+	prompt: string;
 	/** 自我修正时交还的拒收理由。 */
 	errors: string[];
 };
-/** 返回文字只回正文不交卷；返回数组作为 submit_derive 的 results；undefined 按 answerChat 逐条作答。 */
-type CorpusStep = (turn: DeriveTurn) => string | unknown[] | undefined;
+/** 这一次调用模型端点出故障，不是模型答得不对。 */
+export const OUTAGE = Symbol("模型端点故障");
+/** 返回文字只回正文不交卷；返回对象作为这段经历的回答交回；OUTAGE 让端点报错；undefined 按 answerChat 作答。 */
+type CorpusStep = (
+	turn: DeriveTurn,
+) => string | Record<string, unknown> | typeof OUTAGE | undefined;
 let corpusStep: CorpusStep | undefined;
 
 export function answerCorpusStep(step: CorpusStep) {
@@ -262,10 +232,7 @@ export function answerResume(value: unknown) {
 }
 function startModelServer() {
 	const server = createServer((req, res) => {
-		if (
-			req.method !== "POST" ||
-			!["/embeddings", "/chat/completions"].includes(req.url ?? "")
-		) {
+		if (req.method !== "POST" || req.url !== "/chat/completions") {
 			res.writeHead(404).end();
 			return;
 		}
@@ -424,59 +391,48 @@ function startModelServer() {
 					request.tools?.length === 1
 						? request.tools[0]?.function.name
 						: undefined;
-				if (submitTool === "submit_derive" || submitTool === "submit_review") {
+				if (
+					submitTool === "submit_extract" ||
+					submitTool === "submit_align" ||
+					submitTool === "submit_review"
+				) {
 					if (!chatAnswer && !corpusStep) {
 						res.writeHead(400).end("假处理员没有设置回答");
 						return;
 					}
 					const system =
 						messages.find((m) => m.role === "system")?.content ?? "";
-					const prompt = users.at(-1) ?? "";
+					const asked = users.at(-1) ?? "";
 					if (submitTool === "submit_review") {
 						calls([
 							[
 								"submit_review",
-								{ judgment: await chatAnswer?.(system, prompt, request) },
+								{ judgment: await chatAnswer?.(system, asked, request) },
 							],
 						]);
 						return;
 					}
-					const { SYSTEM, promptInput } = await import(
-						"#/capabilities/corpus/extract"
-					);
-					const inputs = JSON.parse(
-						prompt.slice(prompt.lastIndexOf("\n") + 1),
-					) as DeriveTurn["inputs"];
+					// 第一行是「以下是待分析的数据」的固定提醒，其后才是这段经历。
+					const prompt = asked.slice(asked.indexOf("\n") + 1);
 					const step = corpusStep?.({
-						kind: system === SYSTEM ? "extract" : "align",
-						inputs,
+						kind: submitTool === "submit_extract" ? "extract" : "align",
+						prompt,
 						errors: messages
 							.filter((m) => m.role === "tool")
 							.map((m) => JSON.parse(m.content ?? "null")?.error),
 					});
+					if (step === OUTAGE) {
+						// 用不会被自动重试的状态码，故障当场抛给调用方。
+						res.writeHead(400).end("合成的模型端点故障");
+						return;
+					}
 					if (typeof step === "string") {
 						reply({ role: "assistant", content: step }, "stop");
 						return;
 					}
-					if (step) {
-						calls([["submit_derive", { results: step }]]);
-						return;
-					}
-					const results: unknown[] = [];
-					for (const input of inputs)
-						results.push(
-							"rejected" in input
-								? { id: input.id, unable: true }
-								: {
-										id: input.id,
-										result: await chatAnswer?.(
-											system,
-											promptInput(input),
-											request,
-										),
-									},
-						);
-					calls([["submit_derive", { results }]]);
+					calls([
+						[submitTool, step ?? (await chatAnswer?.(system, prompt, request))],
+					]);
 					return;
 				}
 				if (submitTool === "assess") {
@@ -537,20 +493,6 @@ function startModelServer() {
 				res.writeHead(400).end("没有匹配的工具调用");
 				return;
 			}
-			const { input } = JSON.parse(body) as { input: string | string[] };
-			const texts = Array.isArray(input) ? input : [input];
-			json({
-				object: "list",
-				model: "fake",
-				data: await Promise.all(
-					texts.map(async (t, index) => ({
-						object: "embedding",
-						index,
-						embedding: await embeddingAnswer(t),
-					})),
-				),
-				usage: { prompt_tokens: 0, total_tokens: 0 },
-			});
 		});
 	});
 	return new Promise<{ url: string; close: () => Promise<void> }>((resolve) => {
@@ -590,7 +532,7 @@ export async function account(id: string, orgs: readonly string[]) {
 }
 
 /** 初始化临时 schema 与假模型服务；调用方须在 await setup() 之后动态 import 被测服务端模块。 */
-export async function setup({ corpusWriter = false } = {}) {
+export async function setup() {
 	const base = process.env.DATABASE_URL;
 	if (!base)
 		throw new Error("DATABASE_URL 未配置，集成测试需要一个本地 Postgres 17");
@@ -614,9 +556,6 @@ export async function setup({ corpusWriter = false } = {}) {
 	}
 
 	const modelServer = await startModelServer();
-	process.env.EMBED_BASE_URL = modelServer.url;
-	process.env.EMBED_MODEL = "fake";
-	process.env.EMBED_SPACE_ID = "fake-v1";
 	process.env.LLM_BASE_URL = modelServer.url;
 	process.env.LLM_MODEL = "fake";
 	delete process.env.LLM_ASSESS_TIMEOUT_MS;
@@ -650,21 +589,9 @@ export async function setup({ corpusWriter = false } = {}) {
 	process.env.TALENT_SOURCE = "csv-dir";
 	process.env.TALENT_CSV_DIR = "";
 
-	// 数据库级 advisory lock 跨 schema 共享，测试写者锁的文件须串行排队
-	const writer = corpusWriter ? new Client({ connectionString: base }) : null;
-	if (writer) {
-		await writer.connect();
-		await writer.query(
-			"select pg_advisory_lock(hashtext('talent-search'), hashtext('test-writers'))",
-		);
-	}
 	return async function teardown() {
 		const { pool } = await import("#/platform/db");
-		try {
-			await pool.end();
-		} finally {
-			await writer?.end();
-		}
+		await pool.end();
 		await modelServer.close();
 		await isolated.close();
 	};
@@ -1132,10 +1059,12 @@ export async function conclude(
 		"#/capabilities/search/judged"
 	);
 	const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
+	// 同一段经历挂在两份资料下时检索只认最早的一份，结论也只需要存在它名下。
 	const { rows } = await db.execute<{ id: number }>(sql`
-		select id from experience
+		select min(id) as id from experience
 		where person_id = any(${sql.param([...personIds])}::text[])
-			and (${title ?? null}::text is null or title = ${title ?? null})`);
+			and (${title ?? null}::text is null or title = ${title ?? null})
+		group by person_id, content_key`);
 	const segments = await withCorpusSnapshot({ chain: rootTurnId }, (store) =>
 		readSegmentTexts(
 			store,

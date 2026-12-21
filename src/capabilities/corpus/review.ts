@@ -1,9 +1,9 @@
 import "@tanstack/react-start/server-only";
 import type { Judge, Rejudge } from "#/kernel/task";
-import type { CorpusWriter } from "#/platform/db/corpus-session";
+import { pool } from "#/platform/db";
 import { discardStale, openWords } from "./judgment";
 import type { Report } from "./report";
-import { guideIdentity } from "./review-guide";
+import { reviewVersion } from "./review-guide";
 import {
 	applyJudgments,
 	collectWords,
@@ -12,42 +12,51 @@ import {
 } from "./vocabulary";
 import type { CorpusSolver } from "./work-queue";
 
+/** 内置判定一页的词数：判完一页就生效一页，到时间停下时前面的页已经算数。 */
+const REVIEW_PAGE = 40;
+
 type ReviewRun = {
 	judge: Exclude<Judge, "off">;
 	rejudge: Rejudge | null;
-	/** 内置模型判定时领题作答的处理器，在写者锁之外运行。 */
+	/** 内置模型判定时领题作答的处理器。 */
 	solve: CorpusSolver;
+	/** 整轮的时限；到时间后不再开新的一页，剩下的词留给下一轮。 */
+	budgetMs: number;
 };
 
 export async function review(
-	session: CorpusWriter,
 	report: Report,
-	{ judge, rejudge, solve }: ReviewRun,
+	{ judge, rejudge, solve, budgetMs }: ReviewRun,
 ): Promise<void> {
-	const { client, outsideWriter } = session;
-	const identity = guideIdentity();
-	await discardStale(client, report, identity);
-	await applyJudgments(client, report);
+	const deadline = Date.now() + budgetMs;
+	const fnVersion = reviewVersion();
+	await discardStale(pool, report, fnVersion);
+	await applyJudgments(report);
 	// 退回须在 applyJudgments 之后执行，避免队列中旧判定覆盖本次退回。
-	if (rejudge) await sendBack(client, report, rejudge);
-	await collectWords(session, report);
+	if (rejudge) await sendBack(report, rejudge);
+	await collectWords(report);
+	const waiting = async () => (await openWords(pool, fnVersion)).length;
 	let failure: { error: unknown } | undefined;
 	if (judge === "model") {
-		if ((await openWords(client, identity, 1)).length)
-			failure = await outsideWriter(() =>
-				solve("review", report).then(
-					() => undefined,
-					(error) => ({ error }),
-				),
-			);
-		await applyJudgments(client, report);
+		let after = 0;
+		while (Date.now() < deadline) {
+			const page = await solve
+				.review(report, { after, deadline, limit: REVIEW_PAGE })
+				.catch((error: unknown) => ({ error }));
+			await applyJudgments(report);
+			if ("error" in page) {
+				failure = page;
+				break;
+			}
+			if (page.last === null) break;
+			after = page.last;
+		}
+		const left = failure ? 0 : await waiting();
+		if (left && Date.now() >= deadline)
+			report(`  这一轮的时间用完了，还有 ${left} 个词留到下一轮判`);
 	} else {
-		const { rows } = await client.query<{ waiting: number }>(
-			"select count(*)::int as waiting from review_word where guide_identity=$1 and judge is null",
-			[identity],
-		);
-		report(`  判定由外部完成，队列里还有 ${rows[0]?.waiting ?? 0} 个词等着判`);
+		report(`  判定由外部完成，队列里还有 ${await waiting()} 个词等着判`);
 	}
-	await renameItems(client, report);
+	await renameItems(report);
 	if (failure) throw failure.error;
 }

@@ -66,7 +66,7 @@ test("对齐 agent 在同名模型上使用对齐端点的凭据，未配置密�
 	}
 });
 
-test("对话时限覆盖整批工具调用，超时的题仍可领取", async () => {
+test("模型调用超时当场报错，不记成未能作答，这一项下一轮仍可领取", async () => {
 	const resume = Promise.withResolvers<void>();
 	const restore = answerChat(async () => {
 		await resume.promise;
@@ -80,38 +80,40 @@ test("对话时限覆盖整批工具调用，超时的题仍可领取", async ()
 		assert.ok(Date.now() - start < 3000);
 		const { pool } = await import("#/platform/db");
 		assert.equal(
-			(
-				await pool.query(
-					"select count(*)::int as n from derive_request where result is null and not failed",
-				)
-			).rows[0].n,
-			1,
+			(await pool.query("select from conclusion where kind = 'extract'"))
+				.rowCount,
+			0,
 		);
+		const { claimDeriveInputs } = await import(
+			"#/capabilities/corpus/work-queue"
+		);
+		assert.equal((await claimDeriveInputs("extract", 10)).inputs.length, 1);
 	} finally {
 		resume.resolve();
 		restore();
 	}
 });
 
-test("字段名出现在经历原文时，模型缓存仍区分岗位与公司", async () => {
+test("字段名出现在经历原文时，两段拼出来的提示词一样也各算各的输入，不共用一个结论", async () => {
 	const first = { ...example, title: "甲\n公司：乙", company: "丙" };
 	const second = { ...example, title: "甲", company: "乙\n公司：丙" };
+	const { promptInput } = await import("#/capabilities/corpus/extract");
+	assert.equal(promptInput(first), promptInput(second));
 	let calls = 0;
 	const restore = answerChat(() => ({
 		items: [{ text: ++calls === 1 ? "计算" : "管理", depth: "做过" }],
 	}));
 	try {
-		await evaluateExtraction([first], quiet);
-		const secondResult = await evaluateExtraction([second], quiet);
+		const results = await evaluateExtraction([first, second], quiet);
 		assert.equal(calls, 2);
-		assert.deepEqual(secondResult, [
-			{
-				status: "done",
-				value: { items: [{ text: "管理", engagement: "做过" }] },
-			},
-		]);
-		assert.deepEqual(await evaluateExtraction([second], quiet), secondResult);
-		assert.equal(calls, 2);
+		assert.deepEqual(
+			results
+				.flatMap((one) =>
+					one.status === "done" ? one.value.items.map((i) => i.text) : [],
+				)
+				.sort(),
+			["管理", "计算"],
+		);
 	} finally {
 		restore();
 	}

@@ -1,5 +1,5 @@
-import { standardOf } from "./answer-standard";
-import { PLACEMENT_SCHEMA } from "./vocabulary-rules";
+import "@tanstack/react-start/server-only";
+import { digest } from "#/platform/db/conclusion";
 
 export const GUIDE = `## 背景与作用
 
@@ -15,7 +15,7 @@ export const GUIDE = `## 背景与作用
 
 ## 任务与输出
 
-输入包含一个待判词及其覆盖人数（含已归属别名与下位词），以及词表中字面/向量最接近的候选参考词列表（可能无相关项）。
+输入包含一个待判词及其覆盖人数（含已归属别名与下位词），以及词表中字面相近或常与它写在同一段经历里的候选参考词列表（可能无相关项）。
 请按「不是能力 → 同一件事 → 属于 → 自成一项」的优先级判定，先在 \`why\` 用一句话说明依据，再输出 \`kind\` 与 \`target\`：
 
 - \`同一件事\`：与某个参考词完全等价；\`target\` 原样填写该参考词。
@@ -63,6 +63,7 @@ export const GUIDE = `## 背景与作用
   - 自行命名上位词时，须使用招聘通用的简短业务名词（一般 ≤8 字），不带动作/程度词及「能力」「相关」「工作」等虚词（写「数据分析」，不写「数据相关」「分析能力」），确保与其它词独立命名时收敛到同一标准词。
   - 严禁反向归属（上位词不得归属于下位词）。`;
 
-export function guideIdentity(): string {
-	return standardOf(GUIDE, PLACEMENT_SCHEMA);
+/** 语义版本加指南文字的指纹：指南一改，旧判定与在途的队列都按旧版作废。 */
+export function reviewVersion(): string {
+	return `review-v1:${digest(GUIDE)}`;
 }

@@ -822,8 +822,11 @@ test("有判据也只编译一次，直接改条件立即生效且不能重试",
 	assert.equal((await loadTurn(edit.turnId))?.settled, true);
 	assert.equal(await restartTurn(OWNER, edit.turnId), null);
 	assert.equal(
-		(await pool.query("select count(*)::int as n from experience_verdict"))
-			.rows[0].n,
+		(
+			await pool.query(
+				"select count(*)::int as n from conclusion where kind='assess'",
+			)
+		).rows[0].n,
 		0,
 	);
 });

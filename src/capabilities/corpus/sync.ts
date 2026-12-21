@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
-import type { CorpusSession } from "#/platform/db/corpus-session";
 import { contactKeys } from "#/platform/db/identity-keys";
+import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import type { SourceEmployee, SyncPart } from "./contract";
 import { prunePhrases } from "./phrases";
 import {
@@ -39,7 +39,7 @@ const excluded = (columns: string) =>
 const HRIS_SOURCE =
 	"profile_source f on f.person_id=s.person_id and f.source_kind='hris'";
 
-async function stageEmployees({ client }: CorpusSession, rows: EmployeeRow[]) {
+async function stageEmployees(client: Queryable, rows: EmployeeRow[]) {
 	await client.query(
 		`create temp table staged_person (
 			emp_id text primary key, person_id text not null, linked_person_id text, cur_dept_path text not null,
@@ -76,7 +76,7 @@ async function stageEmployees({ client }: CorpusSession, rows: EmployeeRow[]) {
 }
 
 /** 在职的人各有一份人事资料：档案与任职组织写在资料上，任职信息与工号归这份资料。 */
-async function reconcileEmployees({ client }: CorpusSession) {
+async function reconcileEmployees(client: Queryable) {
 	await client.query(
 		`insert into person(person_id,is_employee) select person_id,true from staged_person
 		 on conflict(person_id) do update set is_employee=true`,
@@ -99,7 +99,7 @@ async function reconcileEmployees({ client }: CorpusSession) {
 }
 
 async function stageExperience(
-	{ client }: CorpusSession,
+	client: Queryable,
 	rows: ExperienceRow[],
 ): Promise<void> {
 	// including generated 复用正式表 content_key 表达式；including defaults 满足未写入解析列的 NOT NULL 约束；
@@ -141,7 +141,7 @@ async function stageExperience(
 }
 
 /** 只动人事资料名下的经历；离职者的人事资料整份删除，任职、工号与经历随之清掉，外部资料原样保留。 */
-async function reconcileExperience({ client }: CorpusSession): Promise<{
+async function reconcileExperience(client: Queryable): Promise<{
 	employeesGone: number;
 	experienceGone: number;
 	experienceNew: number;
@@ -170,7 +170,6 @@ async function reconcileExperience({ client }: CorpusSession): Promise<{
 	await client.query(
 		"delete from person p where not exists(select from profile_source s where s.person_id=p.person_id)",
 	);
-	await prunePhrases(client);
 	return {
 		employeesGone: employeesGone.rowCount ?? 0,
 		experienceGone: experienceGone.rowCount ?? 0,
@@ -179,7 +178,7 @@ async function reconcileExperience({ client }: CorpusSession): Promise<{
 }
 
 async function replaceRecords(
-	{ client }: CorpusSession,
+	client: Queryable,
 	streams: StreamRow[],
 	scale: ScaleRow[],
 	records: RecordRow[],
@@ -223,7 +222,7 @@ async function replaceRecords(
 
 // 数组列逐行以 JSONB 传入，避免 unnest 摊平二维数组。
 async function replaceCompanies(
-	{ client }: CorpusSession,
+	client: Queryable,
 	industries: IndustryRow[],
 	companies: CompanyRow[],
 	aliases: CompanyAliasRow[],
@@ -266,7 +265,7 @@ async function replaceCompanies(
 }
 
 async function replaceHrisContacts(
-	{ client }: CorpusSession,
+	client: Queryable,
 	profiles: SourceEmployee[],
 ) {
 	await client.query(
@@ -292,8 +291,11 @@ async function replaceHrisContacts(
 	}
 }
 
+/**
+ * 读源与切段校验都在事务之外；写入是一个事务，只和另一次同步排队（按 schema 的事务级锁），
+ * 不挡解析、简历发布与词表整理。
+ */
 export async function sync(
-	session: CorpusSession,
 	sourceConfig: SourceConfig,
 	report: Report,
 	part: SyncPart = "all",
@@ -318,42 +320,41 @@ export async function sync(
 
 	report("");
 	report("写入…");
-	const { client } = session;
-	await client.query("begin");
-	let counts: Awaited<ReturnType<typeof reconcileExperience>> | undefined;
-	try {
+	const counts = await withTransaction(async (client) => {
+		await client.query(
+			"select pg_advisory_xact_lock(hashtext('talent_sync:' || current_schema()))",
+		);
+		let counts: Awaited<ReturnType<typeof reconcileExperience>> | undefined;
 		if (part !== "knowledge") {
-			await stageEmployees(session, employee);
-			await reconcileEmployees(session);
-			await stageExperience(session, experience);
-			counts = await reconcileExperience(session);
-			await replaceHrisContacts(session, data.employees);
-			await replaceRecords(session, streams, scale, records);
+			await stageEmployees(client, employee);
+			await reconcileEmployees(client);
+			await stageExperience(client, experience);
+			counts = await reconcileExperience(client);
+			await replaceHrisContacts(client, data.employees);
+			await replaceRecords(client, streams, scale, records);
 		}
 		if (part !== "people") {
 			await client.query("delete from sequence_catalog");
 			await client.query(
 				`insert into sequence_catalog (seq_l1, seq_l2)
-			 select * from unnest($1::text[], $2::text[])`,
+				 select * from unnest($1::text[], $2::text[])`,
 				[
 					data.sequences.map((row) => row.seq_l1.trim()),
 					data.sequences.map((row) => row.seq_l2.trim()),
 				],
 			);
 			await replaceCompanies(
-				session,
+				client,
 				industries,
 				companies,
 				companyAliases,
 				resolveCompany,
 			);
 		}
-
-		await client.query("commit");
-	} catch (error) {
-		await client.query("rollback");
-		throw error;
-	}
+		// 清理放在最后：取说法的排他锁之后不再等别的行锁，不和并发的资料发布互等。
+		if (part !== "knowledge") await prunePhrases(client);
+		return counts;
+	});
 	if (part !== "people") report(`  现行岗位序列 ${data.sequences.length} 对`);
 	if (counts)
 		report(

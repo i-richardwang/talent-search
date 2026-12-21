@@ -396,7 +396,7 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 		},
 	]);
 	await pool.query(
-		"update experience set extract_prompt_hash=person_id where person_id in ('MIXED-A','MIXED-B')",
+		"update experience set extract_applied=person_id where person_id in ('MIXED-A','MIXED-B')",
 	);
 	assert.deepEqual(await personLists(owner, person), {
 		members: result.members,

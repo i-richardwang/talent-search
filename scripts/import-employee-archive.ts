@@ -1,10 +1,13 @@
 /** 在已恢复的旧库副本上运行。来源 schema 只读，目标为空且已由 db:migrate 建好。 */
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { deriveStandard } from "#/capabilities/corpus/derive-standard";
-import { phraseContentSql } from "#/capabilities/corpus/phrases";
+import {
+	deriveStandard,
+	FAILED_MARK,
+	TEXT_APPLIED,
+} from "#/capabilities/corpus/derive-standard";
 import { pool } from "#/platform/db";
-import { corpusTransaction } from "#/platform/db/corpus-session";
+import { withTransaction } from "#/platform/db/transaction";
 import { upgradePersonQueries } from "./upgrade-person-queries";
 
 function ident(name: string) {
@@ -37,15 +40,12 @@ const commonBefore = [
 	"company",
 	"company_alias",
 	"term",
-	"review_word",
-	"embedding_cache",
-	"completion_cache",
 	"derive_schedule",
 ];
 async function importEmployeeArchive(archive: string) {
 	if (!/^[a-z_][a-z_0-9]{0,62}$/.test(archive))
 		throw new Error("无效的源 schema 名");
-	return corpusTransaction(async (c) => {
+	return withTransaction(async (c) => {
 		const target =
 			(await c.query<{ name: string }>("select current_schema() as name"))
 				.rows[0]?.name ?? "";
@@ -95,6 +95,9 @@ async function importEmployeeArchive(archive: string) {
 			trigger: "null",
 			processed: "null",
 			request_event_id: "null",
+			status:
+				"case when s.finished_at is null then 'interrupted' when s.error is null then 'done' else 'failed' end",
+			heartbeat_at: "null",
 		});
 		const queries = await upgradePersonQueries(c);
 		await c.query(`create temp table archive_person on commit drop as select emp_id,gen_random_uuid()::text as person_id from
@@ -122,29 +125,23 @@ async function importEmployeeArchive(archive: string) {
 		const work = await copy("experience", "experience", linked, {
 			person_id: "m.person_id",
 			source_id: HRIS_SOURCE,
-			extract_version: "null",
-			extract_prompt_hash: "null",
-			extract_content_hash: "null",
-			extract_failed: "false",
-			align_version: "null",
-			align_prompt_hash: "null",
-			align_catalog_hash: "null",
-			align_failed: "false",
+			extract_applied: "null",
+			align_applied: "null",
 		});
 		await copy("employee_record", "employee_record", linked, {
 			person_id: "m.person_id",
 		});
 		await copy("phrase");
 		await copy("experience_phrase");
-		const { catalogHash } = await deriveStandard(c);
+		// 旧库的解析结果没有结论可搬，水位记成当前语义版本下的旧结果：不重新问模型，--refresh-* 时再按新版本取结论。
+		const standard = await deriveStandard(c);
 		await c.query(
 			`update experience e set
-				extract_version=case when source.model_processed then 1 end,
-				align_version=case when source.model_processed then 1 end,
-				align_catalog_hash=case when source.model_processed then $1 end,
-				extract_failed=source.unanswered and source.uses_description,
-				align_failed=source.unanswered and not source.uses_description,
-				extract_content_hash=case when source.indexed then ${phraseContentSql} end
+				extract_applied=case
+					when source.model_processed then $1 || case when source.unanswered and source.uses_description then '${FAILED_MARK}' else '' end
+					when source.indexed then '${TEXT_APPLIED}' end,
+				align_applied=case when source.model_processed
+					then $3 || case when source.unanswered and not source.uses_description then '${FAILED_MARK}' else '' end end
 			from (
 				select old.id, old.unanswered,
 					old.derived_identity <> $2 as model_processed,
@@ -156,7 +153,11 @@ async function importEmployeeArchive(archive: string) {
 					from experience_phrase group by experience_id
 				) p on p.experience_id=old.id
 			) source where e.id=source.id`,
-			[catalogHash, ARCHIVE_TEXT_IDENTITY],
+			[
+				`${standard.extract.current}legacy`,
+				ARCHIVE_TEXT_IDENTITY,
+				`${standard.align.current}legacy`,
+			],
 		);
 		const audits = await copy(
 			"audit_event",

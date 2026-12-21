@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import { phrasePlan } from "#/capabilities/corpus/derive";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
-import { phraseContentSql, prunePhrases } from "#/capabilities/corpus/phrases";
+import { prunePhrases } from "#/capabilities/corpus/phrases";
 import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
 import {
 	adjudicateImport,
@@ -15,8 +15,8 @@ import { appendTouch } from "#/capabilities/pool/person-touches";
 import { highestEducation } from "#/kernel/education";
 import type { Route } from "#/kernel/experience";
 import type { Resume } from "#/kernel/resume";
-import { corpusTransaction } from "#/platform/db/corpus-session";
 import { SHORT_ROUTES } from "#/platform/db/schema";
+import { withTransaction } from "#/platform/db/transaction";
 import { digest, files } from "#/platform/storage/files";
 import type { resumePdfs } from "./pdf";
 import {
@@ -138,7 +138,7 @@ export async function publishDemoCorpus(
 		const capture = day(-input.daysAgo);
 		const owner = userId(input.owner);
 		const range = demoRanges[input.range];
-		return corpusTransaction(async (c) => {
+		return withTransaction(async (c) => {
 			await files.put(sha, bytes);
 			const added = await c.query<{ id: string }>(
 				`insert into resume_file(sha256,size_bytes) values($1,$2)
@@ -256,7 +256,7 @@ export async function publishDemoCorpus(
 	await publishRecruitingCandidates(people, userId("admin"), day(0));
 
 	for (const touch of touches)
-		await corpusTransaction(async (c) => {
+		await withTransaction(async (c) => {
 			const person = people.get(touch.name);
 			if (
 				!person ||
@@ -290,7 +290,7 @@ export async function publishDemoCorpus(
 		);
 	}
 
-	return corpusTransaction(async (c) => {
+	return withTransaction(async (c) => {
 		const employee = people.get(employeeHistory.empId);
 		if (!employee) throw new Error("合成样例缺少历史联系对应的员工");
 		// 模拟入职前历史联系流水：该员工当前在职，无法通过 appendTouch 登记，需直接写表
@@ -405,8 +405,7 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	);
 	await c.query(
 		`update experience e
-		set seq_inferred_l1=r.l1,seq_inferred_l2=r.l2,extract_version=$4,align_version=$5,
-			extract_prompt_hash=$6,align_prompt_hash=$7,align_catalog_hash=$8,extract_content_hash=${phraseContentSql}
+		set seq_inferred_l1=r.l1,seq_inferred_l2=r.l2,extract_applied=$4,align_applied=$5
 		from unnest($1::int[],$2::text[],$3::text[]) as r(id,l1,l2)
 		where e.id=r.id`,
 		[
@@ -415,9 +414,6 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 			inferred.map(([, , l2]) => l2),
 			standard.extract.version,
 			standard.align.version,
-			standard.extract.promptHash,
-			standard.align.promptHash,
-			standard.catalogHash,
 		],
 	);
 	await prunePhrases(c);

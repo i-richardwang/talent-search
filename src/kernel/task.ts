@@ -7,6 +7,14 @@ export const AUTOMATIC_TRIGGERS = ["schedule", "result", "import"] as const;
 export const TASK_TRIGGERS = [...AUTOMATIC_TRIGGERS, "admin", "cli"] as const;
 export type TaskTrigger = (typeof TASK_TRIGGERS)[number];
 
+/** 库里存的运行状态；心跳停了的 running 读出来是 interrupted。 */
+export const TASK_STATUSES = [
+	"running",
+	"done",
+	"failed",
+	"interrupted",
+] as const;
+
 export type TaskOrigin =
 	| { trigger: "admin"; requestEventId: number }
 	| { trigger: Exclude<TaskTrigger, "admin">; requestEventId?: never };
@@ -35,7 +43,7 @@ export type DeriveProgress = {
 
 export type Judge = "model" | "external" | "off";
 
-export type TaskOutcome = "running" | "interrupted" | "failed" | "done";
+export type TaskOutcome = (typeof TASK_STATUSES)[number];
 
 /** 时刻与耗时在数据库侧统一计算，避免服务端与客户端时区或时钟差异引发 React 水合不一致。 */
 export type TaskRunView = {

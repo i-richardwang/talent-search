@@ -9,7 +9,6 @@ import {
 import type { TouchEntry } from "#/kernel/touch";
 import { type Touch, touchSchema } from "#/kernel/touch";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/platform/db/access";
-import { corpusTransaction } from "#/platform/db/corpus-session";
 import {
 	asReader,
 	type DbExecutor,
@@ -17,6 +16,7 @@ import {
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
 import { TOUCH_ORDER } from "#/platform/db/touch-order";
+import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 
 // 在职与否取全公司口径：看不到某位在职员工的人事资料，也不能把他当外部候选人跟进。
@@ -92,7 +92,7 @@ export async function addTouch(
 	takeover?: TouchTakeover,
 ) {
 	assertModuleEnabled("pool");
-	return corpusTransaction(async (c) => {
+	return withTransaction(async (c) => {
 		if (!(await appendTouch(c, user, personId, touch, takeover)))
 			throw new Error("找不到可登记联系的人才");
 	});
@@ -103,7 +103,7 @@ export async function changeTouch(
 	input: Touch | null,
 ) {
 	assertModuleEnabled("pool");
-	return corpusTransaction(async (c) => {
+	return withTransaction(async (c) => {
 		await lockPoolOperator(c, user);
 		const {
 			rows: [row],

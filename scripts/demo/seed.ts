@@ -103,7 +103,7 @@ async function seed(
 			);
 	}
 
-	const { corpusTransaction } = await import("#/platform/db/corpus-session");
+	const { withTransaction } = await import("#/platform/db/transaction");
 	const { withReadSnapshot } = await import("#/platform/db/snapshot");
 	// 第一次读会初始化 RLS 策略，须在任何语料写事务之前完成。
 	await withReadSnapshot("all", async () => {});
@@ -113,7 +113,7 @@ async function seed(
 		const tables = Object.values(schema)
 			.filter((value) => is(value, PgTable))
 			.map((table) => getTableConfig(table).name);
-		await corpusTransaction(async (c) => {
+		await withTransaction(async (c) => {
 			await checkConnection(c, target);
 			const qualified = tables.map(
 				(table) => `only "${target.schema}"."${table}"`,
@@ -177,9 +177,9 @@ async function seed(
 		personIds: [requiredId(people, auditView.person)],
 	});
 	await gate.query(
-		`insert into task_run(kind,trigger,processed,started_at,finished_at,log) values
-			('derive','cli',$1,now()-interval '2 minutes',now()-interval '1 minute',$2),
-			('review','cli',null,now()-interval '1 minute',now(),$3)`,
+		`insert into task_run(kind,trigger,status,processed,started_at,finished_at,log) values
+			('derive','cli','done',$1,now()-interval '2 minutes',now()-interval '1 minute',$2),
+			('review','cli','done',null,now()-interval '1 minute',now(),$3)`,
 		[
 			processed,
 			[`写入 ${processed} 段合成经历的说法、能力词与推断序列`],

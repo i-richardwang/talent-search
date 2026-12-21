@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import type { UserContent } from "ai";
 import { z } from "zod";
 import type { openResumePdf } from "#/capabilities/ingestion/pdf";
+import type { ResumeParser } from "#/capabilities/pool/talent-import";
 import {
 	educationSegmentsOf,
 	periods,
@@ -10,7 +11,9 @@ import {
 	resumeSchema,
 	sanitized,
 } from "#/kernel/resume";
+import { profileModel } from "#/platform/ai/router";
 import { Rejected, runStructured } from "#/platform/ai/runtime";
+import { digest } from "#/platform/db/conclusion";
 
 type Pdf = Awaited<ReturnType<typeof openResumePdf>>;
 type Page = { page: number; text: string; png: Uint8Array | null };
@@ -26,6 +29,13 @@ const INSTRUCTIONS = `根据这份中文简历提交有原文依据的档案。�
 3. 信息存在歧义或关键日期缺失时写入 reviewReason 供人确认。缺失信息留空，保留日期精度，联系方式只放 contacts，不把个人标识写进经历。`;
 const SUBMIT =
 	"提交简历。保留原文和年月精度，结束栏只有原文明确仍在职才能填至今，未知写空串。联系方式放 contacts。无值的字段填空字符串。";
+
+/** 回答结构或分页规则变了要手工升这个标签；提示词和模型变了版本自己跟着变。 */
+const PARSE_LABEL = "resume-v1";
+
+export function resumeParseVersion(): string {
+	return `${PARSE_LABEL}:${digest(`${INSTRUCTIONS}\n${SUBMIT}`)}:${profileModel("resume")}`;
+}
 
 /** 分段读长简历时，后面几段的页面上可能没有姓名。 */
 const partSchema = resumeSchema.extend({ name: z.string().trim().max(256) });
@@ -159,3 +169,8 @@ export async function parseResume(pdf: Pdf, asOf: string): Promise<Resume> {
 	if (result instanceof Rejected) throw new Error("简历解析未提交有效结果");
 	return result;
 }
+
+export const resumeParser: ResumeParser = {
+	version: resumeParseVersion,
+	parse: parseResume,
+};

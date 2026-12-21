@@ -3,6 +3,7 @@ import { prunePhrases } from "#/capabilities/corpus/phrases";
 import {
 	activateRange,
 	removeOrphanPerson,
+	resolvingPeople,
 } from "#/capabilities/ingestion/profile";
 import type { CandidateFilters } from "#/kernel/candidates";
 import type { FollowFields } from "#/kernel/follow-ups";
@@ -12,7 +13,6 @@ import { escapeLike } from "#/kernel/sql";
 import { type ProfileVisibility, profileRangeOf } from "#/kernel/visibility";
 import { recordPeople } from "#/platform/audit/audit";
 import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/platform/db/access";
-import { corpusTransaction } from "#/platform/db/corpus-session";
 import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
 import {
 	asReader,
@@ -20,6 +20,7 @@ import {
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
 import { TOUCH_ORDER } from "#/platform/db/touch-order";
+import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import {
 	dueFor,
@@ -35,7 +36,8 @@ import {
  */
 export async function removeSource(user: string, sourceId: string) {
 	assertModuleEnabled("pool");
-	return corpusTransaction(async (c) => {
+	return withTransaction(async (c) => {
+		await resolvingPeople(c);
 		const { admin } = await lockPoolOperator(c, user);
 		const {
 			rows: [source],

@@ -204,9 +204,9 @@ describe("标签页", () => {
 			);
 		assert.equal((await describeTerm("all", "推荐系统"))?.pending, false);
 		await pool.query(
-			`insert into review_word (guide_identity, word, people, near)
-			 values ('${"0".repeat(64)}', '个性化推荐', 1, '[]'::jsonb),
-			        ('${"0".repeat(64)}', 'Flink', 1, '[]'::jsonb)`,
+			`insert into review_word (fn_version, word, people, writers, near)
+			 values ('review-v0:old', '个性化推荐', 1, 1, '[]'::jsonb),
+			        ('review-v0:old', 'Flink', 1, 1, '[]'::jsonb)`,
 		);
 		assert.equal((await describeTerm("all", "推荐系统"))?.pending, true);
 		assert.equal((await describeTerm("all", "Flink"))?.pending, true);

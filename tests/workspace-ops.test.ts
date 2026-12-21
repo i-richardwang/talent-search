@@ -5,7 +5,7 @@ import { PUBLIC_RANGE } from "#/kernel/visibility";
 import type { WorkspaceOp } from "#/kernel/workspace-ops";
 import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 after(stop);
 
 const { pool } = await import("#/platform/db");

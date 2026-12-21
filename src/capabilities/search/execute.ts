@@ -58,7 +58,7 @@ import {
 	matchedPhrasesIn,
 } from "./phrases";
 import { type Fact, type PopulationFact, pageEvidence, rank } from "./rank";
-import { criterionKey, rubricVersion, SEGMENT_CONTENT } from "./verdict";
+import { criterionKey, rubricVersion, verdictKeySql } from "./verdict";
 
 type Compiled = { condition: QueryCondition; where: SQL };
 
@@ -232,7 +232,7 @@ async function hitSelection(
 			personIds
 				? sql`requested as (
 			select e.id, e.person_id, e.kind, e.unemployed, e.content_key,
-				e.extract_content_hash, e.seq_inferred_l1, e.seq_inferred_l2
+				e.extract_applied, e.seq_inferred_l1, e.seq_inferred_l2
 			from experience e where e.person_id = any(${sql.param(personIds)}::text[])
 		),`
 				: sql``
@@ -272,16 +272,18 @@ async function hitSelection(
 			}
 		)
 		select k.cond, e.id as experience_id, e.person_id, k.route,
-			v.verdict, v.quote, v.reason, v.match_score, k.phrase, k.phrase_id, k.engagement
+			v.output ->> 'verdict' as verdict, v.output ->> 'quote' as quote,
+			v.output ->> 'reason' as reason, (v.output ->> 'score')::int as match_score,
+			k.phrase, k.phrase_id, k.engagement
 		from caught k
 		join unnest(
 			${sql.param(criteria.map((c) => c.cond))}::int[],
 			${sql.param(criteria.map((c) => c.key))}::text[]
 		) as c(cond, criterion_key) on c.cond = k.cond
 		join ${segments} e on e.id = k.experience_id
-		left join experience_verdict v
-			on v.rubric_version = ${rubricVersion()}
-			and v.criterion_key = c.criterion_key and v.content = ${SEGMENT_CONTENT}
+		left join conclusion v
+			on v.kind = 'assess' and v.fn_version = ${rubricVersion()}
+			and v.input_key = ${verdictKeySql(sql`c.criterion_key`)}
 		where not e.unemployed`;
 }
 

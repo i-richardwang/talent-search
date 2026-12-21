@@ -3,29 +3,33 @@ import { APICallError } from "ai";
 import type { PoolClient } from "pg";
 import { matches } from "#/capabilities/ingestion/match";
 import { openResumePdf } from "#/capabilities/ingestion/pdf";
+import { resolvingPeople } from "#/capabilities/ingestion/profile";
 import {
 	adjudicateImport,
 	classifyImport,
 	type ImportRow,
 	importRange,
 } from "#/capabilities/ingestion/publish";
-import type { Resume } from "#/kernel/resume";
+import {
+	educationSegmentsOf,
+	periods,
+	type Resume,
+	resumeSchema,
+	sanitized,
+} from "#/kernel/resume";
 import type { Decision } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import type { ProfileRange } from "#/kernel/visibility";
-import { profileConfigured } from "#/platform/ai/router";
+import { profileConfigured, profileModel } from "#/platform/ai/router";
 import { recordPeople } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
-import {
-	corpusTransaction,
-	inTransaction,
-	withCorpusWrite,
-} from "#/platform/db/corpus-session";
+import { readConclusions, saveConclusions } from "#/platform/db/conclusion";
 import {
 	asReader,
 	authorizedRange,
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
+import { withTransaction } from "#/platform/db/transaction";
 import { wakeIngestionJob } from "#/platform/jobs/queue";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { digest, files } from "#/platform/storage/files";
@@ -49,43 +53,42 @@ export async function uploadResume(
 		new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-"
 	)
 		throw new Error("请选择 20 MB 以内的 PDF 文件");
-	const id = await withCorpusWrite(async (c) => {
-		const sha = digest(bytes);
-		// 先登记内容键，再写原件。进程中断后没有引用的元数据仍能引导清理。
-		const fileId = await inTransaction(c, async () => {
-			await authorizedRange(c, user, range);
-			const file = await c.query<{ id: string }>(
-				"insert into resume_file(sha256,size_bytes) values($1,$2) on conflict(sha256) do update set sha256=excluded.sha256 returning id",
-				[sha, bytes.length],
-			);
-			const id = file.rows[0]?.id;
-			if (!id) throw new Error("未登记文件");
-			return id;
-		});
-		await files.put(sha, bytes);
-		const task = await inTransaction(c, async () => {
-			await authorizedRange(c, user, range);
-			if (targetPersonId) {
-				const seen = await asReader(c, user, () =>
-					c.query("select 1 from visible_source where person_id=$1 limit 1", [
-						targetPersonId,
-					]),
-				);
-				if (!seen.rowCount) throw new Error("找不到这个人的档案");
-			}
-			return c.query<{ id: string }>(
-				"insert into resume_import(visibility,org_path,owner_id,file_id,filename,touch,target_person_id) values ($1,$2,$3,$4,$5,$6,$7) returning id",
-				[
-					range.visibility,
-					range.orgPath,
-					user,
-					fileId,
-					name.slice(0, 255),
-					touch,
+	const sha = digest(bytes);
+	// 先登记内容键，再写原件。进程中断后没有引用的元数据仍能引导清理。
+	// 重新登记同一份文件时刷新登记时间：清理任务据此知道它正被上传，不会在建好导入任务前把原件收走。
+	const fileId = await withTransaction(async (c) => {
+		await authorizedRange(c, user, range);
+		const file = await c.query<{ id: string }>(
+			"insert into resume_file(sha256,size_bytes) values($1,$2) on conflict(sha256) do update set created_at=now() returning id",
+			[sha, bytes.length],
+		);
+		const id = file.rows[0]?.id;
+		if (!id) throw new Error("未登记文件");
+		return id;
+	});
+	await files.put(sha, bytes);
+	const id = await withTransaction(async (c) => {
+		await authorizedRange(c, user, range);
+		if (targetPersonId) {
+			const seen = await asReader(c, user, () =>
+				c.query("select 1 from visible_source where person_id=$1 limit 1", [
 					targetPersonId,
-				],
+				]),
 			);
-		});
+			if (!seen.rowCount) throw new Error("找不到这个人的档案");
+		}
+		const task = await c.query<{ id: string }>(
+			"insert into resume_import(visibility,org_path,owner_id,file_id,filename,touch,target_person_id) values ($1,$2,$3,$4,$5,$6,$7) returning id",
+			[
+				range.visibility,
+				range.orgPath,
+				user,
+				fileId,
+				name.slice(0, 255),
+				touch,
+				targetPersonId,
+			],
+		);
 		const id = task.rows[0]?.id;
 		if (!id) throw new Error("未创建导入任务");
 		return id;
@@ -95,12 +98,57 @@ export async function uploadResume(
 }
 
 /** 离线视觉解析：读 PDF 交回结构化简历，由智能体层传入，本层不调模型。 */
-export type ResumeParser = (
-	pdf: Awaited<ReturnType<typeof openResumePdf>>,
-	asOf: string,
-) => Promise<Resume>;
+export type ResumeParser = {
+	/** 解析函数的版本：提示词或模型一变，旧的解析结果不再复用。 */
+	version: () => string;
+	parse: (
+		pdf: Awaited<ReturnType<typeof openResumePdf>>,
+		asOf: string,
+	) => Promise<Resume>;
+};
 
-export async function processNextResume(parse: ResumeParser) {
+/** 缓存的解析结果按这次上传的日期重新清洗、校验；过不了就当没有缓存，重新解析。 */
+function reusableDraft(output: unknown, asOf: string): Resume | null {
+	const parsed = resumeSchema.safeParse(output);
+	if (!parsed.success) return null;
+	const clean = sanitized(parsed.data);
+	try {
+		periods(clean, asOf, "draft");
+		educationSegmentsOf(clean);
+	} catch {
+		return null;
+	}
+	return clean;
+}
+
+/**
+ * 同一份文件（按内容）在同一版解析函数下只读一次模型：结果按文件内容存进结论表，
+ * 换个范围或换个人再传同一份文件时直接取用。归属、可见范围与发布仍按每次上传各自判断。
+ */
+async function parsedResume(
+	parser: ResumeParser,
+	sha256: string,
+	asOf: string,
+	read: () => Promise<Resume>,
+): Promise<Resume> {
+	const version = parser.version();
+	const cached = (
+		await readConclusions(pool, "resume_parse", version, [sha256])
+	).get(sha256);
+	const reused = cached && !cached.failed && reusableDraft(cached.output, asOf);
+	if (reused) return reused;
+	const draft = await read();
+	await saveConclusions(
+		pool,
+		"resume_parse",
+		version,
+		[{ inputKey: sha256, output: draft }],
+		profileModel("resume"),
+	);
+	return draft;
+}
+
+export async function processNextResume(parser: ResumeParser) {
 	const worker = await pool.connect();
 	let discard = true;
 	try {
@@ -112,7 +160,7 @@ export async function processNextResume(parse: ResumeParser) {
 			return "idle" as const;
 		}
 		try {
-			return await processClaimed(worker, parse);
+			return await processClaimed(worker, parser);
 		} finally {
 			await worker.query(
 				"select pg_advisory_unlock(hashtextextended(current_schema()||':resume-import',0))",
@@ -140,7 +188,7 @@ function failureReason(stage: ImportStage, error: unknown) {
 	}
 	return "连接失败或未提交有效结果";
 }
-async function processClaimed(worker: PoolClient, parse: ResumeParser) {
+async function processClaimed(worker: PoolClient, parser: ResumeParser) {
 	const { rows } = await worker.query<
 		ImportRow & { sha256: string }
 	>(`with next as (
@@ -170,16 +218,19 @@ async function processClaimed(worker: PoolClient, parse: ResumeParser) {
 		);
 		let draft = input.draft;
 		if (!draft && !input.source) {
-			stage = "原件读取";
-			const original = await files.get(task.sha256);
-			stage = "PDF 解析";
-			const pdf = await openResumePdf(original);
-			try {
-				stage = "离线模型";
-				draft = await parse(pdf, task.day);
-			} finally {
-				await pdf.close();
-			}
+			stage = "离线模型";
+			draft = await parsedResume(parser, task.sha256, task.day, async () => {
+				stage = "原件读取";
+				const original = await files.get(task.sha256);
+				stage = "PDF 解析";
+				const pdf = await openResumePdf(original);
+				try {
+					stage = "离线模型";
+					return await parser.parse(pdf, task.day);
+				} finally {
+					await pdf.close();
+				}
+			});
 			stage = "资料发布";
 			await worker.query(
 				"update resume_import set draft=$2 where id=$1 and status='processing'",
@@ -187,8 +238,9 @@ async function processClaimed(worker: PoolClient, parse: ResumeParser) {
 			);
 		}
 		stage = "资料发布";
-		const published = await corpusTransaction(async (c) => {
-			// 资料版本可能在等待写者锁时撤权或删除，复用其内容前须在发布事务内读取。
+		const published = await withTransaction(async (c) => {
+			await resolvingPeople(c);
+			// 资料版本可能在排队等发布时撤权或删除，复用其内容前须在发布事务内读取。
 			const current =
 				draft ??
 				(await asReader(
@@ -213,13 +265,6 @@ async function processClaimed(worker: PoolClient, parse: ResumeParser) {
 		});
 		return published ? "published" : "processed";
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "55P03") {
-			await pool.query(
-				"update resume_import set status='queued' where id=$1 and status='processing'",
-				[task.id],
-			);
-			return "idle" as const;
-		}
 		// PDF 与端点异常都可能含原件内容，仅记录步骤、系统任务编号和受控原因。
 		console.error("简历导入失败", {
 			task: task.id,
@@ -240,7 +285,8 @@ export async function decideImport(
 	choice: Decision | "retry",
 ) {
 	assertModuleEnabled("pool");
-	const added = await corpusTransaction(async (c) => {
+	const added = await withTransaction(async (c) => {
+		await resolvingPeople(c);
 		const { rows } = await c.query<ImportRow>(
 			`select t.*,${capturedDay} from resume_import t where t.id=$1 and t.owner_id=$2 and t.status in ('failed','review') for update`,
 			[id, user],

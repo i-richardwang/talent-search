@@ -18,7 +18,7 @@ import {
 } from "./fixture";
 import { pdf } from "./synthetic-pdf";
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 const dir = await mkdtemp(join(tmpdir(), "talent-pdf-"));
 process.env.TALENT_FILES_DIR = dir;
 after(async () => {
@@ -29,7 +29,7 @@ const { pool } = await import("#/platform/db");
 const { search } = await import("#/capabilities/search/search");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const api = await import("#/capabilities/pool/talent-import");
-const { parseResume } = await import("#/agents/ingestion/resume-parser");
+const { resumeParser } = await import("#/agents/ingestion/resume-parser");
 const touchStore = await import("#/capabilities/pool/person-touches");
 const { candidateBoard, candidateTodos, removeSource } = await import(
 	"#/capabilities/pool/candidates"
@@ -77,7 +77,7 @@ async function ingest(
 ) {
 	answerResume(data);
 	const id = await api.uploadResume(actor, range, "合成.pdf", pdf(token));
-	await api.processNextResume(parseResume);
+	await api.processNextResume(resumeParser);
 	return state(id);
 }
 test("离线解析按固定流程读全每一页：图像走标准 user 消息，不合格的草稿打回修正一次", async () => {
@@ -700,8 +700,24 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		needsDerive: false,
 	});
 	assert.equal(await personDetail({ account: OWNER }, first.person_id), null);
+	const cached = async () =>
+		(
+			await pool.query(
+				"select from conclusion where kind='resume_parse' and input_key=$1",
+				[blob],
+			)
+		).rowCount;
+	assert.equal(await cached(), 1);
+	// 刚登记的文件可能正在上传途中，还没人引用也先留着。
+	await originals.collectFiles();
+	assert.ok(await files.get(blob));
+	await pool.query(
+		"update resume_file set created_at = now() - interval '1 hour' where sha256=$1",
+		[blob],
+	);
 	await originals.collectFiles();
 	await assert.rejects(files.get(blob));
+	assert.equal(await cached(), 0, "原件删了，按它缓存的解析结果一起删");
 	const audit = await pool.query(
 		"select action from audit_event where $1=any(person_ids)",
 		[first.person_id],
@@ -733,9 +749,9 @@ test("归档查询按 PostgreSQL 标识符升级一次，保留参数、文字�
 	const { upgradePersonQueries } = await import(
 		"../scripts/upgrade-person-queries"
 	);
-	const { corpusTransaction } = await import("#/platform/db/corpus-session");
-	assert.equal(await corpusTransaction(upgradePersonQueries), 1);
-	assert.equal(await corpusTransaction(upgradePersonQueries), 0);
+	const { withTransaction } = await import("#/platform/db/transaction");
+	assert.equal(await withTransaction(upgradePersonQueries), 1);
+	assert.equal(await withTransaction(upgradePersonQueries), 0);
 	assert.deepEqual(
 		(await pool.query("select spec from search_turn where id=$1", [id])).rows[0]
 			.spec,
@@ -851,7 +867,7 @@ test("从档案页上传新版简历直接并入这个人；核对时改过草�
 		null,
 		person,
 	);
-	await api.processNextResume(parseResume);
+	await api.processNextResume(resumeParser);
 	const added = await state(targeted);
 	assert.equal(added.status, "added");
 	assert.equal(added.person_id, person);
@@ -1019,7 +1035,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 			"update resume_import set created_at='2025-04-07T00:00:00Z' where id=$1",
 			[task],
 		);
-		await api.processNextResume(parseResume);
+		await api.processNextResume(resumeParser);
 		return state(task);
 	}
 	// 强制首版 ID 字典序最小，以验证选版依据发布次序而非 UUID 排序。
@@ -1033,8 +1049,8 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 	);
 	assert.equal(first.status, "added");
 	const preservedPhrases = () =>
-		pool.query<{ id: number; route: string; extract_content_hash: string }>(
-			`select e.id,ep.route,e.extract_content_hash
+		pool.query<{ id: number; route: string; extract_applied: string }>(
+			`select e.id,ep.route,e.extract_applied
 			 from experience e join experience_phrase ep on ep.experience_id=e.id
 			 where e.person_id=$1 and e.title=$2 order by ep.route`,
 			[first.person_id, finished.title],
@@ -1042,14 +1058,13 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 	const { rows: initialPhrases } = await preservedPhrases();
 	const segmentId = initialPhrases[0]?.id;
 	assert.ok(segmentId);
-	const { phraseContentSql } = await import("#/capabilities/corpus/phrases");
+	// 模拟这段经历已经解析过：原文索引换成了解析结果，水位记着解析版本。
 	await pool.query(
 		"delete from experience_phrase where experience_id=$1 and route='description'",
 		[segmentId],
 	);
 	await pool.query(
-		`update experience e set extract_version=null,extract_content_hash=${phraseContentSql}
-		 where e.id=$1`,
+		"update experience set extract_applied='extract-v1:合成' where id=$1",
 		[segmentId],
 	);
 	const { rows: publishedPhrases } = await preservedPhrases();
@@ -1171,7 +1186,7 @@ test("asReader 在应用异常和 SQL 异常后恢复写入角色，并保留原
 	}
 });
 
-test("等待发布期间同范围可复用的资料被删除，下一轮从上传原件解析", async () => {
+test("等待发布期间同范围可复用的资料被删除，下一轮按这份文件已有的解析结果重新入库，不再读一遍模型", async () => {
 	const token = "removable pdf";
 	const removed = {
 		...draft,
@@ -1185,41 +1200,51 @@ test("等待发布期间同范围可复用的资料被删除，下一轮从上�
 		"合成原件.pdf",
 		pdf(token),
 	);
-	const { acquireCorpusSession } = await import("#/platform/db/corpus-session");
-	const writer = await acquireCorpusSession(true);
-	assert.ok(writer);
-	const attempt = api.processNextResume(parseResume);
+	// 另一个正在认人的事务占着身份锁，导入任务排在它后面等发布。
+	const writer = await pool.connect();
+	await writer.query("begin");
+	await writer.query(
+		"select pg_advisory_xact_lock(hashtextextended('talent_identity:' || current_schema(), 0))",
+	);
+	const {
+		rows: [holder],
+	} = await writer.query<{ pid: number }>("select pg_backend_pid() as pid");
+	const attempt = api.processNextResume(resumeParser);
 	try {
 		const deadline = Date.now() + 4000;
 		let blocked = false;
 		while (Date.now() < deadline && !blocked) {
-			const { rows } = await writer.client.query<{ blocked: boolean }>(
-				"select exists(select from pg_stat_activity where pg_backend_pid()=any(pg_blocking_pids(pid))) as blocked",
+			// 活动视图在一个事务里只取一次快照，所以从事务外面的连接看谁在等。
+			const { rows } = await pool.query<{ blocked: boolean }>(
+				"select exists(select from pg_stat_activity where $1::int=any(pg_blocking_pids(pid))) as blocked",
+				[holder?.pid],
 			);
 			blocked = !!rows[0]?.blocked;
 			if (!blocked) await new Promise((resolve) => setTimeout(resolve, 5));
 		}
 		assert.ok(blocked, "导入任务正在等待发布");
-		await writer.client.query(
+		await writer.query(
 			"delete from profile_source where resume_file_id=(select file_id from resume_import where id=$1)",
 			[id],
 		);
+		await writer.query("commit");
 	} finally {
-		await writer.release();
+		if (writer.getTransactionStatus() !== "I") await writer.query("rollback");
+		writer.release();
 		await attempt;
 	}
 	assert.equal((await state(id)).status, "queued");
-	const trace = answerResume({ ...removed, name: "合成原件姓名" });
-	await api.processNextResume(parseResume);
+	const trace = answerResume({ ...removed, name: "模型不该再被问到" });
+	await api.processNextResume(resumeParser);
 	const stored = await state(id);
 	assert.equal(stored.status, "added");
-	assert.ok(trace.tools.includes("submit_resume"));
+	assert.deepEqual(trace.tools, [], "同一份文件解析过一次，结果按文件内容复用");
 	const result = await withReadSnapshot({ account: OWNER }, (c) =>
 		c.query("select name from person_card where person_id=$1", [
 			stored.person_id,
 		]),
 	);
-	assert.equal(result.rows[0]?.name, "合成原件姓名");
+	assert.equal(result.rows[0]?.name, "合成已删资料");
 });
 
 test("中断后继续发布已解析的草稿，显式重试才再次解析原件", async () => {
@@ -1242,7 +1267,7 @@ test("中断后继续发布已解析的草稿，显式重试才再次解析原�
 		[task, cached],
 	);
 	const trace = answerResume(next);
-	assert.equal(await api.processNextResume(parseResume), "published");
+	assert.equal(await api.processNextResume(resumeParser), "published");
 	assert.equal(trace.tools.length, 0);
 	const saved = await state(task);
 	assert.equal(
@@ -1266,7 +1291,7 @@ test("中断后继续发布已解析的草稿，显式重试才再次解析原�
 		[retry, cached],
 	);
 	await api.decideImport(OWNER, retry, "retry");
-	await api.processNextResume(parseResume);
+	await api.processNextResume(resumeParser);
 	assert.ok(trace.tools.includes("submit_resume"));
 });
 test("解析失败按阶段记录脱敏原因，上传者可预览失败原件，队列未启动也能唤醒", async () => {
@@ -1306,7 +1331,7 @@ test("解析失败按阶段记录脱敏原因，上传者可预览失败原件�
 			"合成.pdf",
 			new TextEncoder().encode("%PDF-broken"),
 		);
-		await api.processNextResume(parseResume);
+		await api.processNextResume(resumeParser);
 		assert.equal((await state(damaged)).status, "failed");
 		assert.ok(logs.some((log) => JSON.stringify(log).includes("PDF 解析")));
 		assert.doesNotMatch(
@@ -1366,7 +1391,7 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 		pdf("touch initial"),
 		firstTouch,
 	);
-	assert.equal(await api.processNextResume(parseResume), "published");
+	assert.equal(await api.processNextResume(resumeParser), "published");
 	const published = await state(task);
 	assert.equal(published.status, "added");
 	assert.equal(published.touch, null);
@@ -1383,7 +1408,7 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 		pdf("touch revision"),
 		originalTouch,
 	);
-	await api.processNextResume(parseResume);
+	await api.processNextResume(resumeParser);
 	assert.deepEqual(
 		(await api.reviewImport(peer, revision)).touch,
 		originalTouch,
@@ -1438,7 +1463,7 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 		pdf("touch revision"),
 		{ touched: null, notes: "约定稍后联系" },
 	);
-	assert.equal(await api.processNextResume(parseResume), "processed");
+	assert.equal(await api.processNextResume(resumeParser), "processed");
 	assert.equal((await state(repeat)).status, "duplicate");
 	await assert.rejects(
 		api.decideImport(peer, repeat, { action: "link", personId: person }),

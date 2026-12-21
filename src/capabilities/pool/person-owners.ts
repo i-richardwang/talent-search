@@ -14,12 +14,12 @@ import {
 	isAdminSql,
 	orgContains,
 } from "#/platform/db/access";
-import { corpusTransaction } from "#/platform/db/corpus-session";
 import {
 	asReader,
 	lockPoolOperator,
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
+import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { CONTACTABLE_PEOPLE } from "./person-touches";
 
@@ -52,7 +52,7 @@ export async function queryContactable(
 export async function changePersonOwner(user: string, input: OwnerMutation) {
 	assertModuleEnabled("pool");
 	const data = ownerMutation.parse(input);
-	return corpusTransaction(async (c) => {
+	return withTransaction(async (c) => {
 		const { admin } = await lockPoolOperator(c, user);
 		const people =
 			data.action === "assign" ? [...new Set(data.people)] : [data.personId];

@@ -14,7 +14,7 @@ import {
 } from "./fixture";
 import { pdf } from "./synthetic-pdf";
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 const dir = await mkdtemp(join(tmpdir(), "talent-knowledge-"));
 process.env.TALENT_FILES_DIR = dir;
 after(async () => {
@@ -25,7 +25,7 @@ const { pool } = await import("#/platform/db");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const api = await import("#/capabilities/pool/talent-import");
-const { parseResume } = await import("#/agents/ingestion/resume-parser");
+const { resumeParser } = await import("#/agents/ingestion/resume-parser");
 const { runTask } = await import("#/agents/corpus/tasks");
 const { personDetail } = await import("#/capabilities/people/data");
 
@@ -153,7 +153,7 @@ test("外部人才库候选人的经历按声明的公司名、别名对上公�
 			"合成.pdf",
 			pdf("Synthetic knowledge resume"),
 		);
-		await api.processNextResume(parseResume);
+		await api.processNextResume(resumeParser);
 		const {
 			rows: [imported],
 		} = await pool.query<{ person_id: string }>(

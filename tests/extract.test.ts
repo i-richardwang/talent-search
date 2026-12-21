@@ -241,22 +241,33 @@ describe("抽取哪些段", () => {
 		});
 	});
 
-	test("第二次读缓存，而且是重新校验一遍，不是把上次的结果存下来", async () => {
-		const rows = [segment({ description: "负责风控策略搭建" })];
+	test("同样的岗位、公司和描述只问一次；存下来的是模型的原话，每次用的时候按这段经历重新校验", async () => {
+		const rows = [
+			segment({ description: "负责风控策略搭建" }),
+			segment({ description: "负责风控策略搭建" }),
+		];
 		let asked = 0;
 		const restore = answerChat(() => {
 			asked++;
 			return answer("风控", "云枢智能");
 		});
-		await extract(rows, quiet);
-		const second = await extract(rows, quiet);
+		const got = await extract(rows, quiet);
 		restore();
 
 		assert.equal(asked, 1);
-		assert.deepEqual(second[0], {
-			status: "done",
-			value: { items: [{ text: "风控", engagement: "做过" }] },
-		});
+		const { pool } = await import("#/platform/db");
+		const stored = await pool.query<{ output: unknown }>(
+			"select output from conclusion where kind = 'extract'",
+		);
+		assert.deepEqual(
+			stored.rows.map((row) => row.output),
+			[answer("风控", "云枢智能")],
+		);
+		for (const one of got)
+			assert.deepEqual(one, {
+				status: "done",
+				value: { items: [{ text: "风控", engagement: "做过" }] },
+			});
 	});
 });
 

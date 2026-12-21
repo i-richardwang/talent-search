@@ -13,7 +13,6 @@ import {
 	moduleName,
 	resolveDeployment,
 } from "#/kernel/modules";
-import { embedConfigured } from "#/platform/ai/embed";
 import {
 	borrowedTier,
 	profileConfigured,
@@ -321,10 +320,8 @@ function engineChecks(env: Env): Check[] {
 	} catch (error) {
 		checks.push(check("fail", "经历解析", messageOf(error)));
 	}
-	let reviewing: boolean | null = null;
 	try {
 		const judge = reviewJudge(env);
-		reviewing = judge !== "off";
 		checks.push(
 			judge === "model"
 				? check(
@@ -351,17 +348,6 @@ function engineChecks(env: Env): Check[] {
 	} catch (error) {
 		checks.push(check("fail", "技能词典整理", messageOf(error)));
 	}
-	checks.push(
-		embedConfigured(env)
-			? check("ok", "嵌入", `已配置，模型 ${value(env, "EMBED_MODEL")}`)
-			: reviewing
-				? check(
-						"warn",
-						"嵌入",
-						"未配置 EMBED_BASE_URL、EMBED_MODEL 与 EMBED_SPACE_ID，技能词典整理收集不到待判词",
-					)
-				: check("info", "嵌入", "技能词典整理不运行，可以不配"),
-	);
 	return checks;
 }
 

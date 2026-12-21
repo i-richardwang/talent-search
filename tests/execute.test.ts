@@ -3,6 +3,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import type { Query, QueryCondition } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
 import {
+	account,
 	conclude,
 	judged,
 	openSearch,
@@ -414,20 +415,20 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 			);
 			assert.deepEqual(await seen(), read);
 			await pool.query(
-				"update experience set extract_content_hash = '新说法' where person_id = 'T1'",
+				"update experience set extract_applied = '新说法' where person_id = 'T1'",
 			);
 			assert.deepEqual(await seen(), unread, "抽取产出改变");
 			await pool.query(
-				"update experience set extract_content_hash = null, align_prompt_hash = '旧提示' where person_id = 'T1'",
+				"update experience set extract_applied = null, align_applied = '旧提示' where person_id = 'T1'",
 			);
-			assert.deepEqual(await seen(), read, "提示词元数据不影响结论");
+			assert.deepEqual(await seen(), read, "对齐用哪版提示词不影响结论");
 			await pool.query(
 				"update experience set seq_inferred_l1 = '新序列' where person_id = 'T1'",
 			);
 			assert.deepEqual(await seen(), unread, "对齐产出改变");
 		} finally {
 			await pool.query(
-				"update experience set description = '', extract_content_hash = null, seq_inferred_l1 = '', align_prompt_hash = null where person_id = 'T1'",
+				"update experience set description = '', extract_applied = null, seq_inferred_l1 = '', align_applied = null where person_id = 'T1'",
 			);
 		}
 	});
@@ -577,5 +578,157 @@ describe("选中了什么：验收给条件认身份", () => {
 		);
 		assert.deepEqual(people(lists[2]?.selected ?? []), ["E1", "E3"]);
 		assert.equal(lists[2]?.selected?.length, 3, "累计够了的人的每一段");
+	});
+});
+
+describe("同一段经历出现在两份资料里：人事资料和上传的简历都写了它", () => {
+	const COMPANY = "丁酉数据";
+	const atDingyou: QueryCondition = {
+		id: "twin",
+		label: "在丁酉数据的那段经历",
+		mode: "must",
+		from: "experience",
+		seek: { patterns: ["数据治理"] },
+		where: "e.company ilike :c",
+		params: { c: `%${COMPANY}%` },
+	};
+	let hris: number;
+	let resume: number;
+
+	before(async () => {
+		await seed([
+			{
+				personId: "D1",
+				name: "合成D1",
+				segments: [
+					{
+						kind: "external",
+						months: 24,
+						company: COMPANY,
+						title: "数据治理专家",
+						extracted: { skills: ["数据治理"] },
+					},
+				],
+			},
+		]);
+		// 同一个人又有一份人人可见的简历，写了一模一样的一段：内容键相同，只是挂在另一份资料下。
+		const {
+			rows: [source],
+		} = await pool.query<{ id: string }>(
+			`with file as (
+				insert into resume_file(sha256,size_bytes) values(repeat('d', 64), 1) returning id
+			)
+			insert into profile_source(person_id,source_kind,visibility,org_path,active,captured_day,name,
+				resume_file_id,filename,parsed,contacts)
+			select 'D1','pdf_resume','public',null,true,current_date,'合成D1',
+				file.id,'合成简历.pdf','{}'::jsonb,'{}'::jsonb from file returning id`,
+		);
+		assert.ok(source);
+		const { rows } = await pool.query<{ id: number; twin: number }>(
+			`with original as (
+				select * from experience where person_id = 'D1'
+			), copy as (
+				insert into experience(source_id,person_id,kind,unemployed,start_date,end_date,company,
+					department,department_path,company_meta,title,seq_l1,seq_l2,seq_l3,level,description,months)
+				select $1,person_id,kind,unemployed,start_date,end_date,company,
+					department,department_path,company_meta,title,seq_l1,seq_l2,seq_l3,level,description,months
+				from original returning id
+			)
+			select original.id, copy.id as twin from original, copy`,
+			[source.id],
+		);
+		assert.equal(rows.length, 1);
+		hris = rows[0]?.id as number;
+		resume = rows[0]?.twin as number;
+		await pool.query(
+			`insert into experience_phrase(experience_id,route,phrase_id,engagement)
+			 select $2,route,phrase_id,engagement from experience_phrase where experience_id=$1`,
+			[hris, resume],
+		);
+		const { rows: keys } = await pool.query<{ n: number }>(
+			"select count(distinct content_key)::int as n from experience where person_id = 'D1'",
+		);
+		assert.equal(keys[0]?.n, 1, "两份资料里的这一段是同一个内容键");
+	});
+
+	test("名单、段数、依据和累计月数都只算一次", async () => {
+		const outcome = evidence(await execute(query(atDingyou), task));
+		assert.deepEqual(ids(outcome.results), ["D1"]);
+		assert.equal(outcome.total, 1);
+		const [d1] = outcome.results;
+		assert.equal(d1?.evidence.length, 1);
+		assert.equal(d1?.basis[0]?.months, 24, "24 个月不因为两份资料变成 48");
+
+		const [selected] = await selection(query(atDingyou));
+		assert.deepEqual(selected?.selected, [`D1:${hris}`]);
+
+		const longEnough = { ...atDingyou, minMonths: 36 };
+		assert.equal((await execute(query(longEnough), task)).total, 0);
+		assert.equal((await probe(query(longEnough), task)).total, 0);
+	});
+
+	test("模型写的条件读到的也是一段：数段数、加月数都不翻倍", async () => {
+		const counted = (where: string): QueryCondition => ({
+			id: "count",
+			label: "按丁酉数据的经历数人",
+			mode: "must",
+			from: "person",
+			where,
+			params: { c: `%${COMPANY}%` },
+		});
+		const once = counted(
+			"(select count(*) from experience e where e.person_id = p.person_id and e.company ilike :c) = 1",
+		);
+		const months = counted(
+			"(select sum(e.months) from experience e where e.person_id = p.person_id and e.company ilike :c) = 24",
+		);
+		for (const condition of [once, months]) {
+			const [one] = await selection(query(condition));
+			assert.deepEqual(one?.selected, ["D1"], one?.problem ?? condition.where);
+		}
+	});
+
+	test("核验只读一段，结论对两份资料都算数", async () => {
+		const criterion = "本人负责数据治理";
+		const q = query(judged("治理", ["数据治理"], criterion));
+		const pending = evidence(await execute(q, task)).results.find(
+			(r) => r.person.personId === "D1",
+		);
+		assert.equal(pending?.verification.status, "pending");
+		assert.equal(pending?.evidence.length, 1);
+		const { verificationInputs } = await import(
+			"#/capabilities/search/execute"
+		);
+		const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
+		const [toRead] = await withCorpusSnapshot({ chain: task }, (store) =>
+			verificationInputs(store, q, {}, ["D1"]),
+		);
+		assert.deepEqual(
+			toRead?.claims[0]?.segments.map((s) => s.experienceId),
+			[hris],
+			"交给模型读的只有最早那一份",
+		);
+		await conclude(task, criterion, true, ["D1"]);
+		const settled = evidence(await execute(q, task)).results.find(
+			(r) => r.person.personId === "D1",
+		);
+		assert.equal(settled?.verification.status, "fit");
+		assert.equal(settled?.verification.claims[0]?.complete, true);
+		assert.equal(settled?.evidence.length, 1);
+	});
+
+	test("只看得到简历那一份的账号照样看到这一段，不会因为去重变成没有", async () => {
+		const { createTurn } = await import("#/capabilities/search/turn-store");
+		const { emptySpec } = await import("#/kernel/search/spec");
+		const outsider = await account("hr.twin-outsider", ["合成别的集团"]);
+		const { turnId } = await createTurn(outsider, {
+			kind: "spec",
+			spec: emptySpec(),
+		});
+		const outcome = evidence(await execute(query(atDingyou), turnId));
+		assert.deepEqual(ids(outcome.results), ["D1"]);
+		assert.equal(outcome.results[0]?.evidence.length, 1);
+		assert.equal(outcome.results[0]?.basis[0]?.months, 24);
+		assert.ok(resume > hris, "被去掉的是后来的那一份，而这个账号只看得到它");
 	});
 });

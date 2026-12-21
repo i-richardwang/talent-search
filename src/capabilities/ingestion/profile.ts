@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { phraseContentSql } from "#/capabilities/corpus/phrases";
+import { reshapingPhrases } from "#/capabilities/corpus/phrases";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { educationRank } from "#/kernel/education";
 import { educationSegmentsOf, periods, type Resume } from "#/kernel/resume";
@@ -58,6 +58,16 @@ export function projected(r: Resume): unknown[] {
 		r.recruitment?.trim() ?? "",
 		r.contacts,
 	];
+}
+
+/**
+ * 认人、建人、给人挂资料或删资料的事务之间排队：同一个人的两份资料并发发布时，
+ * 后到的要看得见先到的那份建的人，否则各建一个。只挡这几条发布路径，不挡同步、解析与联系登记。
+ */
+export async function resolvingPeople(c: Pick<PoolClient, "query">) {
+	await c.query(
+		"select pg_advisory_xact_lock(hashtextextended('talent_identity:' || current_schema(), 0))",
+	);
 }
 
 export async function createPerson(c: PoolClient) {
@@ -229,15 +239,13 @@ async function syncExperiences(
 		[...range, sourceId, keys],
 	);
 	let needsDerive = false;
+	await reshapingPhrases(c);
 	for (const e of work) {
-		const segment = await c.query<{
-			id: number;
-			extract_content_hash: string | null;
-		}>(
+		const segment = await c.query<{ id: number; added: boolean }>(
 			`insert into experience(source_id,person_id,kind,experience_type,company,title,description,start_date,end_date,months)
 			values($1,$2,'external',$3,$4,$5,$6,$7,$8,$9)
 			on conflict(source_id,content_key) do update set months=greatest(experience.months,excluded.months)
-			returning id,extract_content_hash`,
+			returning id,(xmax = 0) as added`,
 			[
 				sourceId,
 				personId,
@@ -252,7 +260,8 @@ async function syncExperiences(
 		);
 		const row = segment.rows[0];
 		if (!row) throw new Error("未保存经历");
-		if (row.extract_content_hash !== null) continue;
+		if (!row.added) continue;
+		// 新写入的经历先按原文建索引，立刻搜得到；能力词与推断序列等解析任务按结论补上。
 		needsDerive = true;
 		for (const p of phrasesOf(
 			{
@@ -274,11 +283,6 @@ async function syncExperiences(
 				[row.id, p.route, p.text],
 			);
 		}
-		await c.query(
-			`update experience e set extract_content_hash=${phraseContentSql}
-			 where e.id=$1`,
-			[row.id],
-		);
 	}
 	return { needsDerive };
 }

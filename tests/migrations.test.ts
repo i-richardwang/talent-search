@@ -515,6 +515,10 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 	old.catalog = catalogOf(old.schema);
 	const client = new Client({ connectionString: base });
 	const before0003 = migrations.filter((one) => one.version < "0003");
+	const through0003 = {
+		...old,
+		migrations: migrations.filter((one) => one.version < "0004"),
+	};
 	const TECH = "示例科技>技术中心";
 	const SALES = "示例科技>销售中心";
 	const VIEWERS = {
@@ -698,7 +702,7 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 		await owned(`insert into interview_process (person_id, external_id, visibility, org_path)
 			values ('C2', 'IV-无归属', 'public', null)`);
 		await assert.rejects(
-			migrateSchema(client, old),
+			migrateSchema(client, through0003),
 			/0003_unified_source_visibility 执行失败：有面试记录在同一可见范围内找不到外部资料/,
 		);
 		const [state] = await owned<{ links: number; applied: number }>(
@@ -712,10 +716,9 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 	});
 
 	test("升级后每位查看者看到的人、资料、经历、教育、身份与面试记录和升级前一模一样", async () => {
-		assert.deepEqual(await migrateSchema(client, old), [
+		assert.deepEqual(await migrateSchema(client, through0003), [
 			"0003_unified_source_visibility",
 		]);
-		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		for (const [name, viewer] of Object.entries(VIEWERS))
 			assert.deepEqual(
 				await visibleTo(viewer, EXPERIENCES.after),
@@ -1014,5 +1017,237 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 			),
 			[{ external_id: "IV-4" }],
 		);
+	});
+
+	test("接着升到最新一版，库通过只读核对", async () => {
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0004_unified_conclusion",
+		]);
+		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
+	});
+});
+
+describe("0004 把模型的结论并进一张按内容寻址的结论表", () => {
+	const old = { schema: tempSchema(), catalog: "" };
+	old.catalog = catalogOf(old.schema);
+	const client = new Client({ connectionString: base });
+	const before0004 = migrations.filter((one) => one.version < "0004");
+	/** 升级前库里的抽取提示词指纹与它对应的解析标准，都是旧代码写进库里的值。 */
+	const PROMPT_HASH =
+		"acc8206c38193c3083d555dcb8900c958dba4ac02c0f6d135675f3cc541eff71";
+	const EXTRACT_STANDARD =
+		"d1e3f1bf87918081cea06e35d44de2abf6d22aed9038a5866147b4e05fca5b6e";
+	const CATALOG_HASH = `(select encode(sha256(convert_to(tree::text, 'UTF8')), 'hex') from (
+		select coalesce(jsonb_agg(jsonb_build_array(seq_l1, seq_l2) order by seq_l1 collate "C", seq_l2 collate "C"), '[]'::jsonb) as tree
+		from sequence_catalog) s)`;
+	const OLD_INPUT =
+		"encode(sha256(convert_to(jsonb_build_array(e.title, e.company, e.description)::text, 'UTF8')), 'hex')";
+	const sha = (text: string) =>
+		`encode(sha256(convert_to(${text}, 'UTF8')), 'hex')`;
+
+	after(async () => {
+		await client.query(
+			`drop schema if exists "${old.catalog}", "${old.schema}" cascade`,
+		);
+		await client.end();
+	});
+
+	async function owned<T extends Record<string, unknown>>(query: string) {
+		await client.query(`set search_path to "${old.schema}"`);
+		try {
+			return (await client.query<T>(query)).rows;
+		} finally {
+			await client.query("reset search_path");
+		}
+	}
+
+	test("升级前：解析结果记在经历的八个列上，核验结论、解析请求与待判词各在各的表里", async () => {
+		assert.deepEqual(
+			before0004.map((one) => one.version),
+			[
+				"0001_initial",
+				"0002_hot_path_indexes",
+				"0003_unified_source_visibility",
+			],
+		);
+		await client.connect();
+		await migrateSchema(client, { ...old, migrations: before0004 });
+		await owned(`
+			insert into person (person_id, is_employee) values ('P1', true), ('P2', true);
+			insert into profile_source (id, person_id, source_kind, visibility, org_path, active, captured_day, name) values
+				('h-p1', 'P1', 'hris', 'org', '示例科技', true, '2026-01-01', '合成甲'),
+				('h-p2', 'P2', 'hris', 'org', '示例科技', true, '2026-01-01', '合成乙');
+			insert into sequence_catalog (seq_l1, seq_l2) values ('技术', '算法');
+
+			insert into experience (source_id, person_id, kind, start_date, title, company, description, months,
+				extract_version, extract_prompt_hash, extract_content_hash, extract_failed,
+				align_version, align_prompt_hash, align_catalog_hash, align_failed, seq_inferred_l1, seq_inferred_l2) values
+				('h-p1', 'P1', 'external', '2018-01-01', '算法工程师', '甲公司', '负责推荐系统', 24,
+					1, '${PROMPT_HASH}', 'content-1', false, 1, 'align-prompt', ${CATALOG_HASH}, false, '技术', '算法'),
+				('h-p2', 'P2', 'external', '2019-01-01', '算法工程师', '甲公司', '负责推荐系统', 12,
+					1, '${PROMPT_HASH}', 'content-1', false, 1, 'align-prompt', ${CATALOG_HASH}, false, '技术', '算法'),
+				('h-p1', 'P1', 'external', '2016-01-01', '讲师', '乙学校', '', 12,
+					null, null, 'text-indexed', false, null, null, null, false, '', ''),
+				('h-p1', 'P1', 'external', '2014-01-01', '顾问', '丙公司', '做咨询', 12,
+					1, 'older-prompt-hash', 'content-3', true, 1, 'align-prompt', 'stale-catalog', true, '', ''),
+				('h-p1', 'P1', 'external', '2012-01-01', '实习生', '丁公司', '还没解析', 6,
+					null, null, null, false, null, null, null, false, '', '');
+
+			insert into experience_verdict (rubric_version, criterion_key, content, verdict, match_score, quote, reason)
+			select 'assess-v3:fp:model', 'criterion-1',
+				md5(jsonb_build_array(e.content_key, coalesce(e.extract_content_hash, md5('[]')), e.seq_inferred_l1, e.seq_inferred_l2)::text),
+				'fit', 90, '负责推荐系统', '做过推荐'
+			from experience e where e.person_id = 'P1' and e.title = '算法工程师';
+			insert into experience_verdict (rubric_version, criterion_key, content, verdict) values
+				('assess-v3:fp:model', 'criterion-1', 'content-of-a-deleted-experience', 'unfit');
+
+			insert into derive_request (standard, input_key, result, failed)
+			select '${EXTRACT_STANDARD}', ${OLD_INPUT}, '{"items":[{"text":"推荐系统","depth":"主导"}]}', false
+			from experience e where e.person_id = 'P1' and e.title = '算法工程师';
+			insert into derive_request (standard, input_key, result, failed)
+			select 'standard-of-an-older-prompt', ${OLD_INPUT}, '{"items":[{"text":"旧提示词的结果","depth":"做过"}]}', false
+			from experience e where e.person_id = 'P1' and e.title = '算法工程师';
+			insert into derive_request (standard, input_key, result, failed)
+			select '${EXTRACT_STANDARD}', ${OLD_INPUT}, null, true
+			from experience e where e.title = '顾问';
+			insert into derive_request (standard, input_key, result, failed)
+			select ${sha("'1:align-prompt'")}, ${OLD_INPUT}, '{"seq":"算法（技术）"}', false
+			from experience e where e.person_id = 'P1' and e.title = '算法工程师';
+			insert into derive_request (standard, input_key, result, failed)
+			select '${EXTRACT_STANDARD}', ${OLD_INPUT}, null, false
+			from experience e where e.title = '实习生';
+
+			insert into completion_cache (identity, text_sha, payload) values ('cached', 'sha', '{}');
+			insert into review_word (guide_identity, word, people, near, judge, judgment) values
+				('old-guide', '数分', 3, '[]', 'model:old', '{"kind":"自成一项","target":"","why":""}');
+			insert into task_run (kind, processed, log, finished_at, error) values
+				('derive', 5, '{}', now(), null),
+				('derive', 0, '{}', now(), '端点连不上'),
+				('review', null, '{}', null, null);
+		`);
+	});
+
+	test("升级后：经历只留水位，旧表与八个列都没了，库通过只读核对", async () => {
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0004_unified_conclusion",
+		]);
+		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
+		const [catalog] = await owned<{ hash: string }>(
+			`select left(${CATALOG_HASH}, 16) as hash`,
+		);
+		assert.ok(catalog);
+		const current = `align-v1:${catalog.hash}:f86d2b6cb858`;
+		assert.deepEqual(
+			await owned(
+				"select person_id, title, extract_applied, align_applied from experience order by start_date",
+			),
+			[
+				["P1", "实习生", null, null],
+				[
+					"P1",
+					"顾问",
+					"extract-v1:legacy-older-prompt!",
+					"align-v1:stale-catalog:f86d2b6cb858!",
+				],
+				["P1", "讲师", "text", null],
+				["P1", "算法工程师", "extract-v1:e7f6aa6dfbb4", current],
+				["P2", "算法工程师", "extract-v1:e7f6aa6dfbb4", current],
+			].map(([person_id, title, extract_applied, align_applied]) => ({
+				person_id,
+				title,
+				extract_applied,
+				align_applied,
+			})),
+		);
+		const [gone] = await owned<{ tables: number; columns: number }>(
+			`select
+				(select count(*)::int from unnest(array['experience_verdict', 'derive_request', 'completion_cache', 'embedding_cache']) t
+					where to_regclass(t) is not null) as tables,
+				(select count(*)::int from information_schema.columns
+					where table_schema = current_schema() and table_name = 'experience'
+						and (column_name like 'extract\\_%' or column_name like 'align\\_%')
+						and column_name not in ('extract_applied', 'align_applied')) as columns`,
+		);
+		assert.deepEqual(gone, { tables: 0, columns: 0 });
+	});
+
+	test("核验结论原样带过来，按升级后的键读得到；对不上任何现有经历的不迁", async () => {
+		assert.deepEqual(
+			await owned(`select c.fn_version, c.output, c.failed,
+					c.input_key = ${sha(
+						"'criterion-1' || E'\\x1f' || md5(jsonb_build_array(e.content_key, coalesce(e.extract_applied, ''), e.seq_inferred_l1, e.seq_inferred_l2)::text)",
+					)} as reachable
+				from conclusion c
+				join experience e on e.person_id = 'P1' and e.title = '算法工程师'
+				where c.kind = 'assess'`),
+			[
+				{
+					fn_version: "assess-v3:fp:model",
+					output: {
+						verdict: "fit",
+						score: 90,
+						quote: "负责推荐系统",
+						reason: "做过推荐",
+					},
+					failed: false,
+					reachable: true,
+				},
+			],
+		);
+	});
+
+	test("解析结果按新输入键迁入：同样的文字共用一份，旧提示词的和没答完的不迁，没能作答的照记", async () => {
+		const [catalog] = await owned<{ hash: string }>(
+			`select left(${CATALOG_HASH}, 16) as hash`,
+		);
+		assert.deepEqual(
+			await owned(`select c.kind, c.fn_version, c.output, c.failed,
+					array(select e.person_id || ':' || e.title from experience e
+						where e.derive_input_key = c.input_key order by 1) as used_by
+				from conclusion c where c.kind in ('extract', 'align') order by c.kind, c.failed`),
+			[
+				{
+					kind: "align",
+					fn_version: `align-v1:${catalog?.hash}:f86d2b6cb858`,
+					output: { seq: "算法（技术）" },
+					failed: false,
+					used_by: ["P1:算法工程师", "P2:算法工程师"],
+				},
+				{
+					kind: "extract",
+					fn_version: "extract-v1:e7f6aa6dfbb4",
+					output: { items: [{ text: "推荐系统", depth: "主导" }] },
+					failed: false,
+					used_by: ["P1:算法工程师", "P2:算法工程师"],
+				},
+				{
+					kind: "extract",
+					fn_version: "extract-v1:e7f6aa6dfbb4",
+					output: null,
+					failed: true,
+					used_by: ["P1:顾问"],
+				},
+			],
+		);
+	});
+
+	test("任务记录补上状态，没收尾的记成已中断；待判词队列清空后按新口径重收", async () => {
+		assert.deepEqual(
+			await owned(
+				"select kind, status, heartbeat_at from task_run order by id",
+			),
+			[
+				{ kind: "derive", status: "done", heartbeat_at: null },
+				{ kind: "derive", status: "failed", heartbeat_at: null },
+				{ kind: "review", status: "interrupted", heartbeat_at: null },
+			],
+		);
+		assert.deepEqual(await owned("select word from review_word"), []);
+		await owned(`insert into review_word (fn_version, word, people, writers, near)
+			values ('review-v1:x', '数分', 3, 3, '[]')`);
+		const [queued] = await owned<{ keyed: boolean }>(
+			`select input_key = md5(word || E'\\x1f' || people::text || E'\\x1f' || near::text) as keyed from review_word`,
+		);
+		assert.equal(queued?.keyed, true);
 	});
 });

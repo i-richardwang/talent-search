@@ -13,7 +13,6 @@ import {
 	pgTable,
 	pgView,
 	primaryKey,
-	real,
 	text,
 	timestamp,
 	unique,
@@ -44,7 +43,7 @@ import {
 	LIST_VISIBILITIES,
 	MEMBER_STAGES,
 } from "#/kernel/sourcing-list";
-import { TASK_KINDS, TASK_TRIGGERS } from "#/kernel/task";
+import { TASK_KINDS, TASK_STATUSES, TASK_TRIGGERS } from "#/kernel/task";
 import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
 import { PROFILE_VISIBILITIES } from "#/kernel/visibility";
 import type {
@@ -755,14 +754,15 @@ export const experience = pgTable(
 			.generatedAlwaysAs(
 				sql`md5(person_id || E'\\x1f' || kind || E'\\x1f' || unemployed::text || E'\\x1f' || (start_date - date '1970-01-01')::text || E'\\x1f' || coalesce((end_date - date '1970-01-01')::text, '') || E'\\x1f' || company || E'\\x1f' || department || E'\\x1f' || department_path || E'\\x1f' || coalesce(company_meta::text, '') || E'\\x1f' || title || E'\\x1f' || seq_l1 || E'\\x1f' || seq_l2 || E'\\x1f' || seq_l3 || E'\\x1f' || level || E'\\x1f' || description || case when experience_type = 'work' then '' else E'\\x1f' || experience_type end)`,
 			),
-		extractVersion: integer("extract_version"),
-		extractPromptHash: text("extract_prompt_hash"),
-		extractContentHash: text("extract_content_hash"),
-		extractFailed: boolean("extract_failed").notNull().default(false),
-		alignVersion: integer("align_version"),
-		alignPromptHash: text("align_prompt_hash"),
-		alignCatalogHash: text("align_catalog_hash"),
-		alignFailed: boolean("align_failed").notNull().default(false),
+		// 抽取与对齐的输入只有这三项；结论表按它取结论，同样的文字不论归谁、重传几次都只问一次模型。
+		deriveInputKey: text("derive_input_key")
+			.notNull()
+			.generatedAlwaysAs(
+				sql`md5(title || E'\\x1f' || company || E'\\x1f' || description)`,
+			),
+		/** 已落到说法与推断序列上的结论版本；结论本身只在 conclusion 表里。 */
+		extractApplied: text("extract_applied"),
+		alignApplied: text("align_applied"),
 	},
 	(t) => [
 		ownedBy("experience_source", t),
@@ -785,17 +785,15 @@ export const experience = pgTable(
 			"experience_unemployed_external",
 			sql`not ${t.unemployed} or ${t.kind} = 'external'`,
 		),
-		check(
-			"experience_derive_versions_positive",
-			sql`(${t.extractVersion} is null or ${t.extractVersion} > 0)
-				and (${t.alignVersion} is null or ${t.alignVersion} > 0)`,
-		),
 		check("experience_months_positive", sql`${t.months} > 0`),
 		check(
 			"experience_dates_ordered",
 			sql`${t.endDate} is null or ${t.endDate} >= ${t.startDate}`,
 		),
 		index("experience_person").on(t.personId, t.startDate),
+		// 检索目录按（人、内容键）找同一段经历的另一份，只算最早可见的那份。
+		index("experience_person_content").on(t.personId, t.contentKey),
+		index("experience_derive_input").on(t.deriveInputKey),
 		sourcePolicy("experience_in_scope", t),
 	],
 );
@@ -949,6 +947,7 @@ export const catalogPerson = catalog
  * 公司写法原样相等的优先（cx），否则不分大小写与首尾空白地对（cl），外部人才库新录入的写法不必等下一次同步。
  * 两条连接链各自独立、都是唯一键上的等值连接：查询不取公司列时规划器能把四个连接整个消掉，取时走哈希连接。
  * 合成一条链（连接条件里互相引用）或写成相关子查询，都会失去其中之一。
+ * 同一个人的两份资料写了同一段经历（内容键相同）时只留可见的最早一份：月数、段数、依据与核验都不重复计。
  */
 export const catalogExperience = catalog
 	.view("experience", {
@@ -1007,7 +1006,11 @@ export const catalogExperience = catalog
 	left join (${sql.raw(COMPANY_BY_NAME_KEY)}) loose
 		on loose.name_key = lower(btrim(e.company)) and e.kind = 'external'
 	left join company cl on cl.name = loose.company
-	where not e.unemployed and ${ownedByVisibleSource("e.source_id")}`);
+	where not e.unemployed and ${ownedByVisibleSource("e.source_id")}
+		and not exists (
+			select 1 from experience twin
+			where twin.person_id = e.person_id and twin.content_key = e.content_key and twin.id < e.id
+				and ${ownedByVisibleSource("twin.source_id")})`);
 
 export const catalogRating = catalog
 	.view("rating", {
@@ -1225,60 +1228,55 @@ export const MODULE_GATED_CATALOG_VIEWS = [
 	catalogInterviewRound,
 ] as const;
 
-/** 向量维度唯一定义；修改维度须同步更换 EMBED_SPACE_ID。 */
-export const EMBED_DIM = 1024;
+export const CONCLUSION_KINDS = [
+	"assess",
+	"extract",
+	"align",
+	"review",
+	"resume_parse",
+] as const;
 
-/** 以 text_sha 建主键，避免长文本超出 Postgres btree 索引上限。 */
-export const embeddingCache = pgTable(
-	"embedding_cache",
+/**
+ * 模型结论的唯一存放处：同一个函数版本对同一份输入只有一条结论，业务行只记自己用到了哪一版。
+ * 简历解析的结论含个人信息，只读角色读不到。
+ */
+export const conclusion = pgTable(
+	"conclusion",
 	{
-		spaceId: text("space_id").notNull(),
-		model: text("model").notNull(),
-		textSha: text("text_sha").notNull(),
-		embedding: real("embedding").array().notNull(),
-	},
-	(t) => [
-		primaryKey({ columns: [t.spaceId, t.model, t.textSha] }),
-		check(
-			"embedding_cache_dim",
-			sql`array_ndims(${t.embedding}) = 1
-				and cardinality(${t.embedding}) = ${sql.raw(String(EMBED_DIM))}`,
-		),
-	],
-);
-
-export const completionCache = pgTable(
-	"completion_cache",
-	{
-		identity: text("identity").notNull(),
-		textSha: text("text_sha").notNull(),
-		payload: jsonb("payload").notNull(),
-	},
-	(t) => [primaryKey({ columns: [t.identity, t.textSha] })],
-);
-
-export const deriveRequest = pgTable(
-	"derive_request",
-	{
-		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-		standard: text("standard").notNull(),
+		kind: text("kind", { enum: CONCLUSION_KINDS }).notNull(),
+		fnVersion: text("fn_version").notNull(),
 		inputKey: text("input_key").notNull(),
-		experienceId: integer("experience_id").references(() => experience.id, {
-			onDelete: "set null",
-		}),
-		result: jsonb("result"),
+		output: jsonb("output"),
 		failed: boolean("failed").notNull().default(false),
+		model: text("model"),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
 	},
 	(t) => [
-		unique().on(t.standard, t.inputKey),
-		index("derive_request_experience").on(t.experienceId),
-		index("derive_request_pending")
-			.on(t.standard, t.id)
-			.where(sql`${t.result} is null and not ${t.failed}`),
+		primaryKey({ columns: [t.kind, t.fnVersion, t.inputKey] }),
 		check(
-			"derive_request_result_or_failure",
-			sql`${t.result} is null or not ${t.failed}`,
+			"conclusion_kind_valid",
+			sql`${t.kind} in (${enumValues(CONCLUSION_KINDS)})`,
 		),
+		check(
+			"conclusion_output_or_failed",
+			sql`(${t.output} is null) = ${t.failed}`,
+		),
+		// 核验结论的取值范围由数据库把关：分数 1 到 100 的整数，不符合的不带分数和摘录。
+		check(
+			"conclusion_assess_valid",
+			sql`${t.kind} <> 'assess' or ${t.failed} or (
+				(${t.output} ->> 'verdict') in ('fit','borderline','unfit')
+				and ((${t.output} ->> 'score') is null or ((${t.output} ->> 'verdict') in ('fit','borderline') and (${t.output} ->> 'score') ~ '^(100|[1-9][0-9]?)$'))
+				and ((${t.output} ->> 'quote') is null or ((${t.output} ->> 'verdict') in ('fit','borderline') and char_length(${t.output} ->> 'quote') <= 160))
+				and ((${t.output} ->> 'reason') is null or char_length(${t.output} ->> 'reason') <= 120))`,
+		),
+		pgPolicy("conclusion_without_resumes", {
+			for: "select",
+			to: "public",
+			using: sql`${t.kind} <> 'resume_parse'`,
+		}),
 	],
 );
 
@@ -1345,8 +1343,12 @@ export const taskRun = pgTable(
 			.notNull()
 			.defaultNow(),
 		finishedAt: timestamp("finished_at", { withTimezone: true }),
+		/** 运行中的任务定时续上心跳；进程没了心跳就停，读的时候据此认作中断。 */
+		status: text("status", { enum: TASK_STATUSES })
+			.notNull()
+			.default("running"),
+		heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
 		log: text("log").array().notNull(),
-		/** 成功与异常中断均为 null；中断态结合 finished_at 为空及会话锁状态判定。 */
 		error: text("error"),
 	},
 	(t) => [
@@ -1362,6 +1364,12 @@ export const taskRun = pgTable(
 		(${t.trigger} is null or ${t.trigger} in (${enumValues(TASK_TRIGGERS)})) and
 		(${t.requestEventId} is not null) = (${t.trigger} is not distinct from 'admin')
 	`,
+		),
+		check(
+			"task_run_status_valid",
+			sql`${t.status} in (${enumValues(TASK_STATUSES)})
+				and (${t.status} in ('done', 'failed')) = (${t.finishedAt} is not null)
+				and (${t.status} = 'failed') = (${t.error} is not null)`,
 		),
 		check(
 			"task_run_segment_count",
@@ -1394,27 +1402,24 @@ export const term = pgTable(
 	],
 );
 
-export const reviewWord = pgTable(
-	"review_word",
-	{
-		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-		guideIdentity: text("guide_identity").notNull(),
-		word: text("word").notNull().unique(),
-		people: integer("people").notNull(),
-		near: jsonb("near").$type<{ word: string; people: number }[]>().notNull(),
-		collectedAt: timestamp("collected_at", { withTimezone: true })
-			.notNull()
-			.defaultNow(),
-		judge: text("judge"),
-		judgment: jsonb("judgment"),
-	},
-	(t) => [
-		check(
-			"review_word_judged",
-			sql`(${t.judge} is null) = (${t.judgment} is null)`,
+/** 待判词队列：收词时定下这个词的人数与参考词，判定写在 conclusion 表里，生效后这一行删掉。 */
+export const reviewWord = pgTable("review_word", {
+	id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+	fnVersion: text("fn_version").notNull(),
+	word: text("word").notNull().unique(),
+	people: integer("people").notNull(),
+	/** 亲手写这个词的人数；为 0 的是判定方起的上位名字，再判时不能另起新名字。 */
+	writers: integer("writers").notNull(),
+	near: jsonb("near").$type<{ word: string; people: number }[]>().notNull(),
+	inputKey: text("input_key")
+		.notNull()
+		.generatedAlwaysAs(
+			sql`md5(word || E'\\x1f' || people::text || E'\\x1f' || near::text)`,
 		),
-	],
-);
+	collectedAt: timestamp("collected_at", { withTimezone: true })
+		.notNull()
+		.defaultNow(),
+});
 
 export const SHORT_ROUTES = [
 	"skill",
@@ -1566,34 +1571,6 @@ export const searchTurn = pgTable(
 
 export type SearchTurn = typeof searchTurn.$inferSelect;
 
-export const experienceVerdict = pgTable(
-	"experience_verdict",
-	{
-		rubricVersion: text("rubric_version").notNull(),
-		criterionKey: text("criterion_key").notNull(),
-		content: text("content").notNull(),
-		verdict: text("verdict", {
-			enum: ["fit", "borderline", "unfit"],
-		}).notNull(),
-		matchScore: integer("match_score"),
-		quote: text("quote"),
-		reason: text("reason"),
-		updatedAt: timestamp("updated_at", { withTimezone: true })
-			.notNull()
-			.defaultNow(),
-	},
-	(t) => [
-		primaryKey({ columns: [t.rubricVersion, t.criterionKey, t.content] }),
-		check(
-			"experience_verdict_tri_state_v1",
-			sql`${t.verdict} in ('fit','borderline','unfit')
-				and (${t.matchScore} is null or (${t.verdict} in ('fit','borderline') and ${t.matchScore} between 1 and 100))
-				and (${t.quote} is null or (${t.verdict} in ('fit','borderline') and char_length(${t.quote}) <= 160))
-				and (${t.reason} is null or char_length(${t.reason}) <= 120)`,
-		),
-	],
-);
-
 export const sourcingList = pgTable(
 	"sourcing_list",
 	{
@@ -1743,4 +1720,5 @@ export const SCOPED_TABLES = [
 	experience,
 	employeeRecord,
 	experiencePhrase,
+	conclusion,
 ] as const;

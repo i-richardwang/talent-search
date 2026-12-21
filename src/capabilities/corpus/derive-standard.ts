@@ -1,12 +1,23 @@
 import "@tanstack/react-start/server-only";
-import { createHash } from "node:crypto";
 import { profileConfigured } from "#/platform/ai/router";
-import type { CorpusClient } from "#/platform/db/corpus-session";
-import { alignment, type SeqPair } from "./align";
-import { extraction } from "./extract";
+import { digest } from "#/platform/db/conclusion";
+import type { Queryable } from "#/platform/db/transaction";
+import { alignment, type SeqPair, systemPrompt } from "./align";
+import { extraction, SYSTEM } from "./extract";
 
-const EXTRACT_SCHEMA_VERSION = 1;
-const ALIGN_SCHEMA_VERSION = 1;
+/**
+ * 语义版本：改了它，全部经历按新版重新解析。同一版本内润色提示词只影响之后的新结论，
+ * 已落库的经历保持原样，要换成新提示词的结论须显式刷新。
+ */
+const EXTRACT_LABEL = "extract-v1";
+const ALIGN_LABEL = "align-v1";
+
+/** 没有解析模型时，经历只按原文建索引，水位记成它。 */
+export const TEXT_APPLIED = "text";
+/** 点名刷新的经历水位记成它：等新结论落库，其间原有的说法与推断照旧可查，没有模型时也不退成原文索引。 */
+export const STALE_APPLIED = "stale";
+/** 水位末尾带它，表示落库用的是一条未能作答的结论。 */
+export const FAILED_MARK = "!";
 
 export type DeriveKind = "extract" | "align";
 export const DERIVE_KINDS = ["extract", "align"] as const;
@@ -27,11 +38,11 @@ export function deriveToken(env: Env = process.env) {
 	return token && token !== env.REVIEW_TOKEN?.trim() ? token : undefined;
 }
 
-async function sequenceCatalog(client: CorpusClient) {
+async function sequenceCatalog(client: Queryable) {
 	const {
 		rows: [catalog],
 	} = await client.query<{ tree: SeqPair[]; hash: string }>(`
-		select tree, encode(sha256(convert_to(tree::text,'UTF8')),'hex') as hash
+		select tree, left(encode(sha256(convert_to(tree::text,'UTF8')),'hex'), 16) as hash
 		from (
 			select coalesce(jsonb_agg(jsonb_build_array(seq_l1,seq_l2)
 				order by seq_l1 collate "C",seq_l2 collate "C"), '[]'::jsonb) as tree
@@ -41,23 +52,33 @@ async function sequenceCatalog(client: CorpusClient) {
 	return catalog;
 }
 
-function versioned<T extends { standard: string }>(spec: T, version: number) {
-	const promptHash = spec.standard;
-	const standard = createHash("sha256")
-		.update(`${version}:${promptHash}`)
-		.digest("hex");
-	return { ...spec, version, promptHash, standard };
+export function extractVersion(): string {
+	return `${EXTRACT_LABEL}:${digest(SYSTEM)}`;
 }
 
-export async function deriveStandard(client: CorpusClient) {
+/** 对齐的提示词随序列目录变：目录指纹在前，目录一变，旧水位按前缀就认得出。 */
+function alignVersion(catalogHash: string): string {
+	return `${ALIGN_LABEL}:${catalogHash}:${digest(systemPrompt([]))}`;
+}
+
+export async function deriveStandard(client: Queryable) {
 	const mode = deriveMode();
-	const { tree, hash: catalogHash } = await sequenceCatalog(client);
+	const { tree, hash } = await sequenceCatalog(client);
 	return {
 		mode,
 		tree,
-		catalogHash,
-		extract: versioned(extraction, EXTRACT_SCHEMA_VERSION),
-		align: versioned(alignment(tree), ALIGN_SCHEMA_VERSION),
+		extract: {
+			...extraction,
+			version: extractVersion(),
+			current: `${EXTRACT_LABEL}:`,
+		},
+		align: {
+			...alignment(tree),
+			version: alignVersion(hash),
+			current: `${ALIGN_LABEL}:${hash}:`,
+			/** 不需要模型对齐的经历不随目录变，只认语义版本。 */
+			label: `${ALIGN_LABEL}:`,
+		},
 	};
 }
 
@@ -65,23 +86,32 @@ export type DeriveStandard = Awaited<ReturnType<typeof deriveStandard>>;
 
 const EXTERNAL_WORK = "(e.kind='external' and not e.unemployed)";
 
+/** 这一类解析要问模型的经历。 */
 export function modelInput(kind: DeriveKind, { tree }: DeriveStandard) {
 	if (kind === "extract") return `(${EXTERNAL_WORK} and e.description <> '')`;
 	return tree.length ? EXTERNAL_WORK : "false";
 }
 
+/** 水位落后于当前版本的经历。 */
 export function pendingDerive(
 	kind: DeriveKind,
 	standard: DeriveStandard,
 	bind: (value: unknown) => string,
 ) {
 	if (standard.mode === "text")
-		return kind === "extract"
-			? "(e.extract_version is null and e.extract_content_hash is null)"
-			: "false";
+		return kind === "extract" ? "(e.extract_applied is null)" : "false";
+	const behind = (prefix: string) =>
+		`not starts_with(coalesce(e.${kind}_applied, ''), ${bind(prefix)}::text)`;
+	if (kind === "extract") return `(${behind(standard.extract.current)})`;
+	return `(case when ${EXTERNAL_WORK} then ${behind(standard.align.current)} else ${behind(standard.align.label)} end)`;
+}
 
-	const versionChanged = `e.${kind}_version is distinct from ${bind(standard[kind].version)}::int`;
-	if (kind === "extract") return `(${versionChanged})`;
-	const catalogChanged = `e.align_catalog_hash is distinct from ${bind(standard.catalogHash)}::text`;
-	return `(${versionChanged} or (${EXTERNAL_WORK} and ${catalogChanged}))`;
+/** 这段经历在某类解析上还没有结论。 */
+export function unanswered(
+	kind: DeriveKind,
+	standard: DeriveStandard,
+	bind: (value: unknown) => string,
+) {
+	return `not exists (select from conclusion c where c.kind = ${bind(kind)}
+		and c.fn_version = ${bind(standard[kind].version)} and c.input_key = e.derive_input_key)`;
 }

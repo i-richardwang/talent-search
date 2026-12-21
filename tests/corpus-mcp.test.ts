@@ -7,16 +7,9 @@ import {
 	Client,
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import {
-	answerChat,
-	answerCorpusStep,
-	answerEmbedding,
-	fakeEmbedding,
-	seed,
-	setup,
-} from "./fixture";
+import { answerChat, answerCorpusStep, seed, setup } from "./fixture";
 
-const teardown = await setup({ corpusWriter: true });
+const teardown = await setup();
 after(teardown);
 const { Route } = await import("#/routes/api/mcp/$scope");
 const { runTask } = await import("#/agents/corpus/tasks");
@@ -228,79 +221,86 @@ test("外部 agent 凭各自的凭据，通过 Streamable HTTP 领取并交回�
 	assert.equal((await fetch(reviewUrl, { headers: bearer })).status, 404);
 });
 
-test("内置处理器只收本批编号，不合格的项带着上次回答重答一次，只回文字不能完成任务，重跑复用已接收的答案", async () => {
+async function unparse({ forget = false } = {}) {
+	const { pool } = await import("#/platform/db");
+	if (forget)
+		await pool.query(
+			"delete from conclusion where kind in ('extract','align')",
+		);
+	await pool.query(
+		"update experience set extract_applied = null, align_applied = null",
+	);
+}
+
+test("内置处理器一段经历问一次：不合格的回答带着拒收理由重答一次，只回文字记成未能作答，重跑不再问已有结论的输入", async () => {
 	process.env.DERIVE_MODE = "model";
 	const { pool } = await import("#/platform/db");
 	const { deriveProgress } = await import("#/capabilities/corpus/tasks");
 	assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
-	await pool.query("delete from derive_request");
-	await pool.query("delete from completion_cache");
-	await pool.query(
-		"update experience set extract_version = null, align_version = null",
-	);
-	let accepted: number | undefined;
-	const feedback: string[][] = [];
-	const retried: number[][] = [];
-	const remove = answerCorpusStep(({ kind, inputs, errors }) => {
-		if (kind !== "extract") return "另项中断";
-		if (inputs.some((input) => "rejected" in input)) {
-			retried.push(inputs.map(({ id }) => id));
-			return "处理完毕";
-		}
-		feedback.push(errors);
-		if (!errors.length) return [{ id: 2147483647, result: { items: [] } }];
-		accepted = inputs[0]?.id;
-		return inputs.map(({ id }) => ({
-			id,
-			result: id === accepted ? { items: [] } : { items: "invalid" },
-		}));
+	await unparse({ forget: true });
+	const attempts = new Map<string, string[][]>();
+	let silent: string | undefined;
+	const remove = answerCorpusStep(({ kind, prompt, errors }) => {
+		if (kind !== "extract") return { seq: "" };
+		const seen = attempts.get(prompt) ?? [];
+		attempts.set(prompt, [...seen, errors]);
+		if (seen.length === 0) return { items: "invalid" };
+		silent ??= prompt;
+		return prompt === silent ? "只回文字，不交结果" : { items: [] };
 	});
 	try {
-		assert.match(
-			(await runTask("derive", { trigger: "cli" }))?.failure ?? "",
-			/没有按约定交回本批结果/,
-		);
+		assert.equal((await runTask("derive", { trigger: "cli" }))?.failure, null);
 	} finally {
 		remove();
 	}
-	assert.ok(accepted);
-	assert.match(String(feedback[1]), /编号 2147483647 不在本批/);
-	assert.equal(retried.length, 2);
-	assert.ok(retried[0]?.length && !retried[0].includes(accepted));
-	const saved = await pool.query(
-		"select id from derive_request where result is not null or failed",
+	assert.ok(attempts.size > 1);
+	for (const [first, second, ...more] of attempts.values()) {
+		assert.deepEqual(first, []);
+		assert.equal(second?.length, 1);
+		assert.match(String(second?.[0]), /items/);
+		assert.deepEqual(more, [], "一段经历最多问两次");
+	}
+	const { rows: conclusions } = await pool.query<{
+		failed: boolean;
+		n: number;
+	}>(
+		"select failed, count(*)::int as n from conclusion where kind = 'extract' group by failed order by failed",
 	);
-	assert.deepEqual(saved.rows, [{ id: accepted }]);
-	const asked = new Set<number>();
-	const restore = answerChat((system, _prompt, request) => {
-		const prompt =
-			(request.messages as { role: string; content: string }[])
-				.filter((row) => row.role === "user")
-				.at(-1)?.content ?? "";
-		for (const row of JSON.parse(prompt.slice(prompt.lastIndexOf("\n") + 1)))
-			asked.add(row.id);
-		return system.includes("HR 整理") ? { items: [] } : { seq: "" };
+	assert.deepEqual(conclusions, [
+		{ failed: false, n: attempts.size - 1 },
+		{ failed: true, n: 1 },
+	]);
+	const state = await deriveProgress();
+	assert.equal(state.done, state.total);
+	assert.ok(
+		(
+			await pool.query(
+				"select from experience where right(extract_applied, 1) = '!'",
+			)
+		).rowCount,
+	);
+
+	await unparse();
+	let asked = 0;
+	const restore = answerChat(() => {
+		asked++;
+		return { items: [] };
 	});
 	try {
 		assert.equal((await runTask("derive", { trigger: "cli" }))?.failure, null);
 	} finally {
 		restore();
 	}
-	assert.ok(asked.size && !asked.has(accepted));
-	const state = await deriveProgress();
-	assert.equal(state.done, state.total);
+	assert.equal(asked, 0);
+	const again = await deriveProgress();
+	assert.equal(again.done, again.total);
 });
 
 test("内置处理器等待模型时可同步，解析任务保持运行且同类任务不会重复启动", async () => {
-	const { pool } = await import("#/platform/db");
 	const { tasksState } = await import("#/capabilities/corpus/tasks");
 	process.env.DERIVE_MODE = "model";
 	assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
-	await pool.query("delete from derive_request");
-	await pool.query("delete from completion_cache");
-	await pool.query(
-		"update experience set extract_version = null, align_version = null",
-	);
+	await unparse({ forget: true });
 	const asked = Promise.withResolvers<void>();
 	const resume = Promise.withResolvers<void>();
 	const restore = answerChat(async (system) => {
@@ -332,53 +332,54 @@ test("内置处理器等待模型时可同步，解析任务保持运行且同�
 	}
 });
 
-test("整理等待嵌入期间允许同步，取回写者锁后按当前经历收集词", async () => {
+test("整理等判定模型时可以同步和解析，同类任务不会重复启动", async () => {
 	const { pool } = await import("#/platform/db");
-	const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
-	const { openWords } = await import("#/capabilities/corpus/judgment");
+	const { tasksState } = await import("#/capabilities/corpus/tasks");
 	await pool.query("delete from review_word");
 	await seed([
 		{
-			personId: "embed-writer-fixture",
+			personId: "review-wait-fixture",
 			name: "合成整理样例",
 			segments: [
 				{
 					kind: "external",
 					months: 1,
-					extracted: { skills: ["等待时删除的词"] },
+					extracted: { skills: ["等待时在判的词"] },
 				},
 			],
 		},
 	]);
-	process.env.REVIEW_JUDGE = "external";
+	process.env.REVIEW_JUDGE = "model";
 	const entered = Promise.withResolvers<void>();
 	const resume = Promise.withResolvers<void>();
-	const restore = answerEmbedding(async (text) => {
+	const restore = answerChat(async (system) => {
+		if (system.includes("HR 整理")) return { items: [] };
 		entered.resolve();
 		await resume.promise;
-		return fakeEmbedding(text);
+		return { kind: "自成一项", target: "", why: "合成判定" };
 	});
 	const review = runTask("review", { trigger: "cli" });
 	try {
 		await Promise.race([
 			entered.promise,
-			review.then(() => {
-				throw new Error("没有进入嵌入步骤");
+			review.then((result) => {
+				throw new Error(result?.failure ?? "没有进入判定步骤");
 			}),
 		]);
-		assert.equal((await runTask("sync", { trigger: "cli" }))?.failure, null);
+		for (const kind of ["sync", "derive"] as const)
+			assert.equal((await runTask(kind, { trigger: "cli" }))?.failure, null);
 		assert.equal(await runTask("review", { trigger: "cli" }), null);
+		const lane = (await tasksState()).lanes.find(
+			(row) => row.kind === "review",
+		);
+		assert.equal(lane?.latest?.outcome, "running");
 	} finally {
 		resume.resolve();
 		try {
 			assert.equal((await review)?.failure, null);
 		} finally {
 			restore();
+			delete process.env.REVIEW_JUDGE;
 		}
 	}
-	assert.ok(
-		!(await openWords(pool, guideIdentity())).some(
-			(q) => q.word === "等待时删除的词",
-		),
-	);
 });

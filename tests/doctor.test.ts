@@ -30,9 +30,6 @@ const ENDPOINTS = {
 	LLM_MODEL: "synthetic-llm",
 	EXTRACT_BASE_URL: "http://extract.invalid/v1",
 	EXTRACT_MODEL: "synthetic-extract",
-	EMBED_BASE_URL: "http://embed.invalid/v1",
-	EMBED_MODEL: "synthetic-embed",
-	EMBED_SPACE_ID: "synthetic-v1",
 };
 
 const READY: DatabaseFacts = {

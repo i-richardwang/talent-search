@@ -1,16 +1,16 @@
-import { solveCorpusQueue } from "#/agents/corpus/solver";
+import { corpusSolver } from "#/agents/corpus/solver";
 import type { SeqPair } from "#/capabilities/corpus/align";
-import {
-	inputKeySql,
-	prepareDeriveRequests,
-} from "#/capabilities/corpus/derive-requests";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
 import { type DeriveInput, extractionOf } from "#/capabilities/corpus/extract";
 import { collect, judged, type Question } from "#/capabilities/corpus/judgment";
 import type { Report } from "#/capabilities/corpus/report";
-import { guideIdentity } from "#/capabilities/corpus/review-guide";
+import { reviewVersion } from "#/capabilities/corpus/review-guide";
 import { pool } from "#/platform/db";
+import { withTransaction } from "#/platform/db/transaction";
 import { ownerOf } from "./schema-name";
+
+/** 验收不设时限：一批用例答完为止。 */
+const NO_DEADLINE = Number.POSITIVE_INFINITY;
 
 async function requireIsolatedCorpus() {
 	const { rows } = await pool.query<{ schema: string }>(
@@ -21,6 +21,7 @@ async function requireIsolatedCorpus() {
 		throw new Error("验收用例只能写入本进程的临时语料库");
 }
 
+/** 每次验收都重新问模型：先清掉临时库里已有的结论，同样的输入不复用上一次的回答。 */
 export async function experienceAnswers(
 	kind: "extract" | "align",
 	rows: DeriveInput[],
@@ -28,11 +29,10 @@ export async function experienceAnswers(
 	report: Report,
 ) {
 	await requireIsolatedCorpus();
-	const client = await pool.connect();
-	let standard: string;
-	try {
-		await client.query("begin");
-		await client.query("delete from derive_request");
+	const version = await withTransaction(async (client) => {
+		await client.query(
+			"delete from conclusion where kind in ('extract', 'align')",
+		);
 		await client.query("delete from person");
 		await client.query("delete from sequence_catalog");
 		await client.query(
@@ -58,23 +58,14 @@ export async function experienceAnswers(
 		);
 		const spec = await deriveStandard(client);
 		if (spec.mode !== "model") throw new Error("经历验收需要配置抽取模型端点");
-		await prepareDeriveRequests(client, spec);
-		standard = spec[kind].standard;
-		await client.query("commit");
-	} catch (error) {
-		await client.query("rollback");
-		throw error;
-	} finally {
-		client.release();
-	}
-	const pending = await pool.query(
-		"select 1 from derive_request where standard=$1 and result is null and not failed limit 1",
-		[standard],
-	);
-	if (pending.rowCount) await solveCorpusQueue(kind, report);
+		return spec[kind].version;
+	});
+	await corpusSolver.derive(kind, report, NO_DEADLINE);
 	const answers = await pool.query<{ result: unknown }>(
-		`select q.result from experience e left join derive_request q on q.standard=$1 and q.input_key=${inputKeySql} order by e.person_id::int`,
-		[standard],
+		`select c.output as result from experience e
+		 left join conclusion c on c.kind=$1 and c.fn_version=$2 and c.input_key=e.derive_input_key
+		 order by e.person_id::int`,
+		[kind, version],
 	);
 	return answers.rows.map((r) => r.result);
 }
@@ -84,17 +75,26 @@ export async function evaluateExtraction(rows: DeriveInput[], report: Report) {
 	return rows.map((row, index) => extractionOf(row, answers[index]));
 }
 
-/** 同一词在不同用例中的参考词不同，须按用例清空 review_word 独立入队评测。 */
+/** 同一词在不同用例中的参考词不同，须按用例清空队列与已有判定，独立入队评测。 */
 export async function evaluateReview(cases: Question[][], report: Report) {
 	await requireIsolatedCorpus();
 	const results: unknown[][] = [];
-	const identity = guideIdentity();
+	const version = reviewVersion();
 	for (const questions of cases) {
 		await pool.query("delete from review_word");
-		await collect(pool, identity, questions);
-		if (questions.length) await solveCorpusQueue("review", report);
+		await pool.query("delete from conclusion where kind='review'");
+		await collect(pool, version, questions);
+		let after: number | null = 0;
+		while (after !== null)
+			after = (
+				await corpusSolver.review(report, {
+					after,
+					deadline: NO_DEADLINE,
+					limit: 100,
+				})
+			).last;
 		const answers = new Map(
-			(await judged(pool, identity)).map((row) => [row.word, row.judgment]),
+			(await judged(pool, version)).map((row) => [row.word, row.judgment]),
 		);
 		results.push(questions.map((q) => answers.get(q.word)));
 	}

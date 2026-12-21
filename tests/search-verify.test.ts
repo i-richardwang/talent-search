@@ -23,8 +23,23 @@ const { createTurn, settleAttempt, deleteSearch } = await import(
 );
 const { loadVerificationPlan } = await import("#/capabilities/search/verify");
 const { verifyPlan } = await import("#/agents/search/verify");
-const { pool } = await import("#/platform/db");
-const { criterionKey } = await import("#/capabilities/search/verdict");
+const { db, pool } = await import("#/platform/db");
+const { criterionKey, verdictKeySql } = await import(
+	"#/capabilities/search/verdict"
+);
+const { sql } = await import("drizzle-orm");
+
+/** 这条判据已经落盘的核验结论：结论按「判据 + 经历内容」寻址，对着现有经历找回来。 */
+async function savedVerdicts(criterion: string) {
+	const key = sql`${criterionKey(criterion)}::text`;
+	const { rows } = await db.execute<{
+		output: { verdict: string; score: number | null };
+	}>(sql`
+		select distinct c.input_key, c.output from conclusion c
+		join experience e on c.input_key = ${verdictKeySql(key)}
+		where c.kind = 'assess'`);
+	return rows.map((row) => row.output);
+}
 const { execute } = await import("#/capabilities/search/execute");
 const { mergeVerification } = await import(
 	"#/routes/s/$turnId/-lib/viewport-verify"
@@ -280,15 +295,7 @@ test("断开连接取消在途核验，队列停止，未落盘", async () => {
 		blocked.resolve();
 		await new Promise((resolve) => setTimeout(resolve, 70));
 		assert.ok(calls <= 8);
-		assert.equal(
-			(
-				await pool.query(
-					"select 1 from experience_verdict where criterion_key=$1",
-					[criterionKey(criterion)],
-				)
-			).rowCount,
-			0,
-		);
+		assert.deepEqual(await savedVerdicts(criterion), []);
 	} finally {
 		blocked.resolve();
 		restore();
@@ -392,7 +399,7 @@ test("全局缓存只补缺失证据，模型切换隔离版本，数据库拒�
 				saveVerdicts([invalid]),
 				(error: unknown) =>
 					(error as { cause?: { constraint?: string } }).cause?.constraint ===
-					"experience_verdict_tri_state_v1",
+					"conclusion_assess_valid",
 			);
 	} finally {
 		process.env.LLM_MODEL = model;
@@ -728,18 +735,7 @@ test("重新核验：已有结论的人整个重读，新结论覆盖缓存，�
 		calls++;
 		return answer;
 	});
-	const saved = async () =>
-		(
-			await pool.query<{
-				verdict: string;
-				match_score: number | null;
-				quote: string | null;
-				reason: string | null;
-			}>(
-				"select verdict, match_score, quote, reason from experience_verdict where criterion_key=$1",
-				[criterionKey(criterion)],
-			)
-		).rows;
+	const saved = () => savedVerdicts(criterion);
 	const verify = async (force?: unknown) => {
 		const [event] = parse(
 			await (
@@ -774,7 +770,7 @@ test("重新核验：已有结论的人整个重读，新结论覆盖缓存，�
 		assert.deepEqual(await saved(), [
 			{
 				verdict: "unfit",
-				match_score: null,
+				score: null,
 				quote: null,
 				reason: "只是挂名，没有实际负责",
 			},

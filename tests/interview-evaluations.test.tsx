@@ -12,7 +12,7 @@ import {
 	USER_TECH,
 } from "./recruiting-fixture";
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 after(stop);
 
 const { pool } = await import("#/platform/db");

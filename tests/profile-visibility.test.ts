@@ -16,7 +16,7 @@ import {
 } from "./recruiting-fixture";
 import { pdf } from "./synthetic-pdf";
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 const dir = await mkdtemp(join(tmpdir(), "talent-range-"));
 process.env.TALENT_FILES_DIR = dir;
 after(async () => {
@@ -33,7 +33,7 @@ const { importRecruitingBatch } = await import(
 const { personDetail } = await import("#/capabilities/people/data");
 const { removeSource } = await import("#/capabilities/pool/candidates");
 const api = await import("#/capabilities/pool/talent-import");
-const { parseResume } = await import("#/agents/ingestion/resume-parser");
+const { resumeParser } = await import("#/agents/ingestion/resume-parser");
 
 const PEER = "range-peer";
 
@@ -56,7 +56,7 @@ async function upload(
 ) {
 	answerResume(resume);
 	const id = await api.uploadResume(OWNER, range, "合成.pdf", pdf(token));
-	await api.processNextResume(parseResume);
+	await api.processNextResume(resumeParser);
 	return (
 		await pool.query<{ id: string; status: string; person_id: string }>(
 			"select id,status,person_id from resume_import where id=$1",
@@ -416,7 +416,7 @@ test("删除旧版不改变当前经历，不需要再解析", async () => {
 	assert.deepEqual((await readAs(OWNER, personId)).companies, ["戊乙公司"]);
 });
 
-test("同一份原件换到另一可见范围上传时重新解析，不带入原范围合并来的联系方式", async () => {
+test("同一份原件换到另一可见范围上传时复用的是文件本身的解析结果，不带入原范围合并来的联系方式", async () => {
 	const tech: ProfileRange = { visibility: "org", orgPath: TECH_ORG };
 	const privatePhone = "13900004444";
 	const base = {
@@ -458,17 +458,21 @@ test("同一份原件换到另一可见范围上传时重新解析，不带入�
 		).rows.map((r) => r.phone);
 	assert.deepEqual(await phones("org"), [privatePhone, privatePhone]);
 
-	const trace = answerResume(withoutPhone);
+	const trace = answerResume({
+		...withoutPhone,
+		contacts: { phone: "13900000000", email: "", wechat: "" },
+	});
 	const task = await api.uploadResume(
 		OWNER,
 		PUBLIC_RANGE,
 		"合成.pdf",
 		pdf("cross range v2"),
 	);
-	await api.processNextResume(parseResume);
-	assert.ok(
-		trace.tools.includes("submit_resume"),
-		"换了可见范围要重新解析原件",
+	await api.processNextResume(resumeParser);
+	assert.deepEqual(
+		trace.tools,
+		[],
+		"同一份文件已经解析过，换范围不再读一遍模型",
 	);
 	const republished = await pool.query<{ status: string }>(
 		"select status from resume_import where id=$1",

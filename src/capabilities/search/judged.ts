@@ -5,9 +5,10 @@ import type { ExperienceType } from "#/kernel/experience";
 import { dots } from "#/kernel/format";
 import { blindRedactor } from "#/kernel/redaction";
 import type { SegmentVerdict } from "#/kernel/search/verification";
+import { profileModel } from "#/platform/ai/router";
 import { db } from "#/platform/db";
 import type { DbExecutor } from "#/platform/db/snapshot";
-import { criterionKey, rubricVersion, SEGMENT_CONTENT } from "./verdict";
+import { rubricVersion, SEGMENT_CONTENT, verdictKey } from "./verdict";
 
 type SegmentRow = {
 	name: string;
@@ -100,71 +101,63 @@ export async function readSegmentTexts(
 }
 
 type Entry = SegmentVerdict & { criterion: string; content: string };
-type Cached = SegmentVerdict & { criterion_key: string; content: string };
-const cacheColumns = sql`criterion_key, content, verdict, match_score as score, quote, reason`;
 
 /**
- * 默认先到先得：并发首写与缓存共用同一份结论，后到的只补上缺的分数与摘录。
+ * 核验结论存进结论表。默认先到先得：并发首写与缓存共用同一份结论，后到的只补上缺的分数与摘录。
  * overwrite 用于用户要求的重新核验，新结论整条覆盖旧结论。
  */
 export async function saveVerdicts(
 	verdicts: readonly Entry[],
 	version = rubricVersion(),
 	{ overwrite = false }: { overwrite?: boolean } = {},
-) {
+): Promise<SegmentVerdict[]> {
 	if (!verdicts.length) return [];
-	const keys = verdicts.map((v) => criterionKey(v.criterion));
+	const keys = verdicts.map((v) => verdictKey(v.criterion, v.content));
 	const entries = [
 		...new Map(
-			verdicts.map((v, i) => [keys[i] + v.content, { ...v, key: keys[i] }]),
-		).values(),
-	];
-	const criteria = sql.param(entries.map((v) => v.key));
-	const contents = sql.param(entries.map((v) => v.content));
-	const { rows } = await db.execute<Cached>(sql`
-		insert into experience_verdict as old
-			(rubric_version, criterion_key, content, verdict, match_score, quote, reason)
-		select ${version}, * from unnest(
-			${criteria}::text[],
-			${contents}::text[],
-			${sql.param(entries.map((v) => v.verdict))}::text[],
-			${sql.param(entries.map((v) => v.score))}::int[],
-			${sql.param(entries.map((v) => v.quote))}::text[],
-			${sql.param(entries.map((v) => v.reason))}::text[]
-		) as v(criterion_key, content, verdict, match_score, quote, reason)
-		order by criterion_key, content
-		on conflict (rubric_version, criterion_key, content) do update set
+			verdicts.map(({ verdict, score, quote, reason }, i) => [
+				keys[i] as string,
+				{ quote, reason, score, verdict },
+			]),
+		),
+	].map(([key, output]) => ({ key, output }));
+	const kept = (field: "score" | "quote") =>
+		sql.raw(
+			`coalesce(nullif(old.output -> '${field}', 'null'::jsonb), excluded.output -> '${field}')`,
+		);
+	const missing = (field: "score" | "quote") =>
+		sql.raw(
+			`(old.output ->> '${field}' is null and excluded.output ->> '${field}' is not null)`,
+		);
+	type Saved = { input_key: string; output: SegmentVerdict };
+	const { rows } = await db.execute<Saved>(sql`
+		insert into conclusion as old (kind, fn_version, input_key, output, model)
+		select 'assess', ${version}, v.key, v.output, ${profileModel("assess")}
+		from jsonb_to_recordset(${JSON.stringify(entries)}::jsonb) as v(key text, output jsonb)
+		order by v.key
+		on conflict (kind, fn_version, input_key) do update set
 			${
 				overwrite
-					? sql`verdict = excluded.verdict, match_score = excluded.match_score,
-			quote = excluded.quote, reason = excluded.reason, updated_at = now()`
-					: sql`match_score = coalesce(old.match_score, excluded.match_score),
-			quote = coalesce(old.quote, excluded.quote),
+					? sql`output = excluded.output, failed = false, updated_at = now()`
+					: sql`output = old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")}),
 			updated_at = now()
-		where old.verdict = excluded.verdict and (
-			(old.match_score is null and excluded.match_score is not null)
-			or (old.quote is null and excluded.quote is not null)
-		)`
+		where old.output ->> 'verdict' = excluded.output ->> 'verdict'
+			and (${missing("score")} or ${missing("quote")})`
 			}
-		returning ${cacheColumns}`);
+		returning input_key, output`);
 	// 并发首写可能已被另一实例抢先提交，冲突时回读胜出的结论，保证流与刷新后的名单一致。
 	const saved =
 		rows.length === entries.length
 			? rows
 			: (
-					await db.execute<Cached>(sql`
-		select ${cacheColumns} from experience_verdict
-		where rubric_version = ${version}
-			and (criterion_key, content) in (select * from unnest(${criteria}::text[], ${contents}::text[]))`)
+					await db.execute<Saved>(sql`
+		select input_key, output from conclusion
+		where kind = 'assess' and fn_version = ${version}
+			and input_key = any(${sql.param(entries.map(({ key }) => key))}::text[])`)
 				).rows;
-	const byKey = new Map(
-		saved.map(({ criterion_key, content, ...result }) => [
-			criterion_key + content,
-			result,
-		]),
-	);
-	return verdicts.map((v, i) => {
-		const result = byKey.get(keys[i] + v.content);
+	const byKey = new Map(saved.map((row) => [row.input_key, row.output]));
+	return keys.map((key) => {
+		const result = byKey.get(key);
 		if (!result) throw new Error("经历核验结果未保存");
 		return result;
 	});

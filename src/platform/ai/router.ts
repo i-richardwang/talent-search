@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { EmbeddingModel, LanguageModel } from "ai";
+import type { LanguageModel } from "ai";
 import { positiveInt } from "#/kernel/env";
 import { type TrustZone, TrustZoneViolation } from "#/kernel/trust-zones";
 import { endpointPolicy, thinkingSwitch } from "./endpoint";
@@ -29,7 +29,6 @@ type Resolved = {
 	thinking: string | undefined;
 	timeoutMs: number;
 	maxOutputTokens?: number;
-	spaceId?: string;
 };
 
 type ProfileSpec = {
@@ -130,17 +129,6 @@ const PROFILES = {
 			return { ...extract, model: value(env, "REVIEW_MODEL") ?? extract.model };
 		},
 	},
-	embed: {
-		zone: "blind",
-		retries: 4,
-		budget: "request",
-		requires: "EMBED_BASE_URL、EMBED_MODEL 与 EMBED_SPACE_ID",
-		resolve: (env) => ({
-			...prefixed(env, "EMBED", 30_000),
-			thinking: undefined,
-			spaceId: value(env, "EMBED_SPACE_ID"),
-		}),
-	},
 	copilot: {
 		zone: "workspace",
 		retries: 1,
@@ -166,7 +154,7 @@ const PROFILES = {
 } as const satisfies Record<string, ProfileSpec>;
 
 export type ModelProfile = keyof typeof PROFILES;
-export type ChatProfile = Exclude<ModelProfile, "embed">;
+export type ChatProfile = ModelProfile;
 export type ZoneOf<P extends ModelProfile> = (typeof PROFILES)[P]["zone"];
 
 export const MODEL_PROFILES = Object.keys(PROFILES) as ModelProfile[];
@@ -210,8 +198,8 @@ export function profileConfigured(
 	profile: ModelProfile,
 	env: Env = process.env,
 ): boolean {
-	const { baseURL, model, spaceId } = resolveEndpoint(profile, env);
-	return Boolean(baseURL && model && (profile !== "embed" || spaceId));
+	const { baseURL, model } = resolveEndpoint(profile, env);
+	return Boolean(baseURL && model);
 }
 
 /** 未配置时为空串；模型名参与解析结果的缓存标识。 */
@@ -256,7 +244,6 @@ function providerOf(endpoint: Endpoint) {
 
 // 按解析后的完整配置缓存，配置变化（含测试改环境变量）自然换新实例。
 const languageModels = new Map<string, LanguageModel>();
-const embeddingModels = new Map<string, EmbeddingModel>();
 
 function cacheKey(endpoint: Endpoint) {
 	return JSON.stringify([
@@ -280,20 +267,6 @@ export function languageModel<P extends ChatProfile>(
 	if (!model) {
 		model = providerOf(endpoint)(endpoint.model as string);
 		languageModels.set(key, model);
-	}
-	return { model, endpoint };
-}
-
-export function embeddingModel(): {
-	model: EmbeddingModel;
-	endpoint: Endpoint;
-} {
-	const endpoint = configuredEndpoint("embed");
-	const key = cacheKey(endpoint);
-	let model = embeddingModels.get(key);
-	if (!model) {
-		model = providerOf(endpoint).embeddingModel(endpoint.model as string);
-		embeddingModels.set(key, model);
 	}
 	return { model, endpoint };
 }

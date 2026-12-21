@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
 import type { DeriveRefresh } from "#/capabilities/corpus/derive";
-import { answerChat, answerCorpusStep, seed, setup } from "./fixture";
+import { answerChat, answerCorpusStep, OUTAGE, seed, setup } from "./fixture";
 
-const teardown = await setup({ corpusWriter: true });
+const teardown = await setup();
 after(teardown);
 const { db, pool } = await import("#/platform/db");
 const { derive, progress } = await import("#/capabilities/corpus/derive");
-const { solveCorpusQueue } = await import("#/agents/corpus/solver");
+const { corpusSolver } = await import("#/agents/corpus/solver");
 const { SYSTEM: EXTRACT_SYSTEM } = await import(
 	"#/capabilities/corpus/extract"
 );
@@ -17,23 +17,12 @@ const { personDetail } = await import("#/capabilities/people/data");
 
 beforeEach(async () => {
 	await db.execute(
-		sql`truncate person, phrase, sequence_catalog restart identity cascade`,
+		sql`truncate person, phrase, sequence_catalog, conclusion restart identity cascade`,
 	);
 });
 
-async function runDerive(budgetMs = 10_000, refresh?: DeriveRefresh) {
-	const { acquireCorpusSession } = await import("#/platform/db/corpus-session");
-	const session = await acquireCorpusSession(true, "derive");
-	assert.ok(session);
-	try {
-		return await derive(session, () => {}, {
-			budgetMs,
-			solve: solveCorpusQueue,
-			refresh,
-		});
-	} finally {
-		await session.release();
-	}
+function runDerive(budgetMs = 10_000, refresh?: DeriveRefresh) {
+	return derive(() => {}, { budgetMs, solve: corpusSolver, refresh });
 }
 
 function segment(description: string) {
@@ -47,19 +36,34 @@ function segment(description: string) {
 
 async function states() {
 	const { rows } = await pool.query<{
-		extract_version: number | null;
-		extract_prompt_hash: string | null;
-		extract_content_hash: string | null;
-		extract_failed: boolean;
-		align_version: number | null;
-		align_prompt_hash: string | null;
-		align_failed: boolean;
+		extract_applied: string | null;
+		align_applied: string | null;
 		seq_inferred_l2: string;
 	}>(
-		`select extract_version, extract_prompt_hash, extract_content_hash, extract_failed,
-		 align_version, align_prompt_hash, align_failed, seq_inferred_l2 from experience order by id`,
+		"select extract_applied, align_applied, seq_inferred_l2 from experience order by id",
 	);
 	return rows;
+}
+
+/** 每段经历的抽取、对齐是不是落在一条未能作答的结论上。 */
+async function unable() {
+	return (await states()).map((r) => [
+		r.extract_applied?.endsWith("!") ?? false,
+		r.align_applied?.endsWith("!") ?? false,
+	]);
+}
+
+/** 把现有结论和水位都改记到一版旧提示词名下，模拟提示词润色之前解析的存量。 */
+async function agePrompts() {
+	const old = "regexp_replace(%s, '[^:!]+(!?)$', '旧提示词\\1')";
+	for (const column of ["extract_applied", "align_applied"])
+		await pool.query(
+			`update experience set ${column} = ${old.replace("%s", column)}`,
+		);
+	await pool.query(
+		`update conclusion set fn_version = ${old.replace("%s", "fn_version")}
+		 where kind in ('extract', 'align')`,
+	);
 }
 
 function find() {
@@ -94,15 +98,12 @@ test("抽取答不出记为未能作答、按原文检索，成功的空抽取�
 		restore();
 	}
 	assert.ok(
-		(await states()).every((r) => r.extract_version && r.align_version),
+		(await states()).every((r) => r.extract_applied && r.align_applied),
 	);
-	assert.deepEqual(
-		(await states()).map((r) => [r.extract_failed, r.align_failed]),
-		[
-			[true, false],
-			[false, false],
-		],
-	);
+	assert.deepEqual(await unable(), [
+		[true, false],
+		[false, false],
+	]);
 	assert.ok((await routes("E1")).includes("description"));
 	assert.ok(!(await routes("E2")).includes("description"));
 });
@@ -141,15 +142,12 @@ for (const [label, invalid] of [
 			restore();
 		}
 		assert.ok(
-			(await states()).every((r) => r.extract_version && r.align_version),
+			(await states()).every((r) => r.extract_applied && r.align_applied),
 		);
-		assert.deepEqual(
-			(await states()).map((r) => [r.extract_failed, r.align_failed]),
-			[
-				[false, false],
-				[false, true],
-			],
-		);
+		assert.deepEqual(await unable(), [
+			[false, false],
+			[false, true],
+		]);
 		const { rows } = await db.execute<{ l1: string; l2: string }>(sql`
 			select seq_inferred_l1 as l1, seq_inferred_l2 as l2
 			from experience where kind = 'external'`);
@@ -177,13 +175,10 @@ test("失败段保持已完成，显式重试只重置失败的一项", async ()
 	} finally {
 		restore();
 	}
-	assert.deepEqual(
-		(await states()).map((r) => [r.extract_failed, r.align_failed]),
-		[
-			[true, false],
-			[false, true],
-		],
-	);
+	assert.deepEqual(await unable(), [
+		[true, false],
+		[false, true],
+	]);
 	const next: string[] = [];
 	restore = answerChat((system, prompt) => {
 		const extract = system === EXTRACT_SYSTEM;
@@ -197,24 +192,25 @@ test("失败段保持已完成，显式重试只重置失败的一项", async ()
 			done: 1,
 			left: 0,
 		});
-		assert.deepEqual(
-			(await states()).map((r) => r.align_failed),
+		assert.deepEqual(await unable(), [
+			[false, false],
 			[false, true],
-		);
+		]);
 		assert.deepEqual(await runDerive(10_000, { retryFailed: true, limit: 1 }), {
 			done: 1,
 			left: 0,
 		});
-		assert.ok(
-			(await states()).every((r) => !r.extract_failed && !r.align_failed),
-		);
+		assert.deepEqual(await unable(), [
+			[false, false],
+			[false, false],
+		]);
 	} finally {
 		restore();
 	}
 	assert.deepEqual(next, ["抽取:甲", "对齐:乙"]);
 });
 
-test("无模型模式仅登记短语索引，保留待刷新结果和原有推断，恢复模型后补齐两项", async () => {
+test("无模型模式只给新经历建原文索引，待刷新的经历保留原有结果和推断，恢复模型后补齐两项", async () => {
 	await pool.query("insert into sequence_catalog values ('技术', '分析')");
 	await seed([
 		{ personId: "E1", name: "合成存量", segments: [segment("存量岗位说明")] },
@@ -227,10 +223,9 @@ test("无模型模式仅登记短语索引，保留待刷新结果和原有推�
 	const model = process.env.EXTRACT_MODEL;
 	try {
 		assert.deepEqual(await runDerive(), { done: 1, left: 0 });
+		await agePrompts();
 		const [prior] = await states();
 		assert.ok(prior);
-		await pool.query("update experience set extract_prompt_hash='旧提示词'");
-		await pool.query("delete from derive_request");
 		process.env.DERIVE_MODE = "external";
 		process.env.DERIVE_TOKEN = "synthetic-derive-token";
 		delete process.env.EXTRACT_MODEL;
@@ -238,11 +233,7 @@ test("无模型模式仅登记短语索引，保留待刷新结果和原有推�
 		assert.deepEqual(await runDerive(10_000, refresh), { done: 0, left: 1 });
 		assert.deepEqual(await runDerive(10_000, refresh), { done: 0, left: 1 });
 		const [marked] = await states();
-		assert.deepEqual(marked, {
-			...prior,
-			extract_version: null,
-			extract_prompt_hash: "旧提示词",
-		});
+		assert.deepEqual(marked, { ...prior, extract_applied: "stale" });
 		assert.ok((await routes("E1")).includes("skill"));
 
 		process.env.DERIVE_MODE = "model";
@@ -259,9 +250,9 @@ test("无模型模式仅登记短语索引，保留待刷新结果和原有推�
 		assert.deepEqual(await runDerive(), { done: 0, left: 0 });
 		const [preserved, indexed] = await states();
 		assert.deepEqual(preserved, marked);
-		assert.ok(indexed?.extract_content_hash);
-		assert.equal(indexed.extract_version, null);
-		assert.equal(indexed.align_version, null);
+		assert.equal(indexed?.extract_applied, "text");
+		assert.equal(indexed?.align_applied, null);
+		assert.ok((await routes("E1")).includes("skill"));
 		assert.ok((await routes("E2")).includes("description"));
 
 		process.env.EXTRACT_MODEL = model;
@@ -272,11 +263,16 @@ test("无模型模式仅登记短语索引，保留待刷新结果和原有推�
 			alignDone: 1,
 		});
 		assert.deepEqual(await runDerive(), { done: 2, left: 0 });
+		const settled = await states();
 		assert.ok(
-			(await states()).every(
-				(r) => r.extract_version === 1 && r.align_version === 1,
+			settled.every(
+				(r) =>
+					r.extract_applied === settled[1]?.extract_applied &&
+					r.extract_applied?.startsWith("extract-v1:") &&
+					!r.extract_applied.includes("旧提示词"),
 			),
 		);
+		assert.ok(settled.every((r) => r.align_applied?.startsWith("align-v1:")));
 		assert.ok(!(await routes("E2")).includes("description"));
 	} finally {
 		delete process.env.DERIVE_MODE;
@@ -286,19 +282,57 @@ test("无模型模式仅登记短语索引，保留待刷新结果和原有推�
 	}
 });
 
-test("抽取任务中断时，已完成的对齐仍可单独生效", async () => {
+test("同样的岗位、公司和描述只问模型一次，后来的人写了同一段不再问", async () => {
+	const same = () => [segment("一模一样的岗位说明")];
+	await seed(
+		["E1", "E2", "E3"].map((personId) => ({
+			personId,
+			name: "合成重复",
+			segments: same(),
+		})),
+	);
+	let asked = 0;
+	const restore = answerChat(() => {
+		asked++;
+		return { items: [{ text: "数据分析", depth: "做过" }] };
+	});
+	try {
+		assert.deepEqual(await runDerive(), { done: 3, left: 0 });
+		assert.equal(asked, 1);
+		await seed([{ personId: "E4", name: "合成重复", segments: same() }]);
+		assert.deepEqual(await runDerive(), { done: 1, left: 0 });
+		assert.equal(asked, 1);
+	} finally {
+		restore();
+	}
+	for (const person of ["E1", "E2", "E3", "E4"])
+		assert.ok((await routes(person)).includes("skill"));
+	const { rows } = await pool.query<{ model: string; n: number }>(
+		"select model, count(*)::int as n from conclusion where kind = 'extract' group by model",
+	);
+	assert.deepEqual(rows, [{ model: process.env.EXTRACT_MODEL, n: 1 }]);
+});
+
+test("抽取的模型端点出故障时，已经答完的对齐仍然单独生效，故障报出来", async () => {
 	await pool.query("insert into sequence_catalog values ('技术', '分析')");
 	await seed([
 		{ personId: "E1", name: "合成中断", segments: [segment("分析岗位说明")] },
 	]);
 	const restore = answerChat(() => ({ seq: "分析（技术）" }));
 	const stopExtract = answerCorpusStep(({ kind }) =>
-		kind === "extract" ? "中断" : undefined,
+		kind === "extract" ? OUTAGE : undefined,
 	);
 	try {
-		await assert.rejects(runDerive(), /能力抽取没有按约定交回本批结果/);
-		assert.equal((await states())[0]?.extract_version, null);
-		assert.equal((await states())[0]?.seq_inferred_l2, "分析");
+		await assert.rejects(runDerive());
+		const [state] = await states();
+		assert.equal(state?.extract_applied, null);
+		assert.equal(state?.seq_inferred_l2, "分析");
+		assert.equal(
+			(await pool.query("select from conclusion where kind = 'extract'"))
+				.rowCount,
+			0,
+			"端点故障不记成未能作答",
+		);
 	} finally {
 		stopExtract();
 		restore();
@@ -315,56 +349,66 @@ test("抽取任务中断时，已完成的对齐仍可单独生效", async () =>
 	assert.equal((await states())[0]?.seq_inferred_l2, "分析");
 });
 
-test("旧提示词哈希在线共存，换模型与日常解析保持存量，按需逐项刷新", async () => {
+test("润色提示词、换模型和日常解析都不动存量，点名刷新才逐项换成新结论", async () => {
 	await pool.query("insert into sequence_catalog values ('技术', '分析')");
 	await seed([
 		{ personId: "E1", name: "合成哈希甲", segments: [segment("第一段分析")] },
 		{ personId: "E2", name: "合成哈希乙", segments: [segment("第二段分析")] },
 	]);
-	const restore = answerChat((system) =>
-		system === EXTRACT_SYSTEM
+	const asked: string[] = [];
+	const restore = answerChat((system) => {
+		asked.push(system === EXTRACT_SYSTEM ? "抽取" : "对齐");
+		return system === EXTRACT_SYSTEM
 			? { items: [{ text: "数据分析", depth: "做过" }] }
-			: { seq: "分析（技术）" },
-	);
+			: { seq: "分析（技术）" };
+	});
 	const original = process.env.EXTRACT_MODEL;
 	try {
 		assert.deepEqual(await runDerive(), { done: 2, left: 0 });
 		const [current] = await states();
-		assert.ok(current);
-		await pool.query(
-			"update experience set extract_prompt_hash=person_id, align_prompt_hash=person_id",
-		);
+		assert.ok(current?.extract_applied && current.align_applied);
+		await agePrompts();
+		const [old] = await states();
+		assert.ok(old);
+		assert.notEqual(old.extract_applied, current.extract_applied);
+		assert.notEqual(old.align_applied, current.align_applied);
 		process.env.EXTRACT_MODEL = "synthetic-new-model";
+		asked.length = 0;
 		assert.deepEqual(await runDerive(), { done: 0, left: 0 });
-		assert.deepEqual(
-			(await states()).map((r) => r.extract_prompt_hash),
-			["E1", "E2"],
-		);
+		assert.deepEqual(asked, []);
+		assert.deepEqual(await states(), [old, old]);
 		assert.equal((await find()).total, 2);
 
+		const applied = async () =>
+			(await states()).map((r) => [r.extract_applied, r.align_applied]);
 		assert.deepEqual(
 			await runDerive(10_000, { refreshExtract: true, limit: 1 }),
 			{ done: 1, left: 0 },
 		);
+		assert.deepEqual(asked, ["抽取"]);
+		assert.deepEqual(await applied(), [
+			[current.extract_applied, old.align_applied],
+			[old.extract_applied, old.align_applied],
+		]);
 		assert.deepEqual(
-			(await states()).map((r) => [r.extract_prompt_hash, r.align_prompt_hash]),
-			[
-				[current.extract_prompt_hash, "E1"],
-				["E2", "E2"],
-			],
+			(
+				await pool.query(
+					"select model from conclusion where kind = 'extract' and fn_version = $1",
+					[current.extract_applied],
+				)
+			).rows,
+			[{ model: "synthetic-new-model" }],
+			"新结论记的是现在的模型",
 		);
 		assert.equal((await find()).total, 2);
 		assert.deepEqual(
 			await runDerive(10_000, { refreshAlign: true, limit: 1 }),
 			{ done: 1, left: 0 },
 		);
-		assert.deepEqual(
-			(await states()).map((r) => [r.extract_prompt_hash, r.align_prompt_hash]),
-			[
-				[current.extract_prompt_hash, current.align_prompt_hash],
-				["E2", "E2"],
-			],
-		);
+		assert.deepEqual(await applied(), [
+			[current.extract_applied, current.align_applied],
+			[old.extract_applied, old.align_applied],
+		]);
 		assert.deepEqual(
 			await runDerive(10_000, {
 				refreshExtract: true,
@@ -373,10 +417,10 @@ test("旧提示词哈希在线共存，换模型与日常解析保持存量，�
 			}),
 			{ done: 1, left: 0 },
 		);
-		assert.deepEqual(
-			(await states()).map((r) => r.extract_content_hash),
-			[current.extract_content_hash, current.extract_content_hash],
-		);
+		assert.deepEqual(await applied(), [
+			[current.extract_applied, current.align_applied],
+			[current.extract_applied, current.align_applied],
+		]);
 	} finally {
 		process.env.EXTRACT_MODEL = original;
 		restore();
@@ -417,10 +461,9 @@ test("序列目录变动只重新对齐，抽取元数据和短语行完全保�
 		restore();
 	}
 	const [after] = await states();
-	assert.notEqual(after?.align_prompt_hash, before?.align_prompt_hash);
+	assert.notEqual(after?.align_applied, before?.align_applied);
 	assert.equal(after?.seq_inferred_l2, "分析与洞察");
-	assert.equal(after?.extract_prompt_hash, before?.extract_prompt_hash);
-	assert.equal(after?.extract_content_hash, before?.extract_content_hash);
+	assert.equal(after?.extract_applied, before?.extract_applied);
 	assert.deepEqual(await phrases(), edges);
 	assert.equal((await find()).total, 1);
 });
@@ -443,8 +486,9 @@ test("详情仅返回展示字段，记录身份与排序工作值留在服务�
 	for (const field of [
 		"personId",
 		"contentKey",
-		"extractPromptHash",
-		"alignPromptHash",
+		"deriveInputKey",
+		"extractApplied",
+		"alignApplied",
 		"unemployed",
 	])
 		assert.ok(!(field in (detail.timeline[0] ?? {})));

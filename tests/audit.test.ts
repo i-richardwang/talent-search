@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { OWNER, seed, setup, violates } from "./fixture";
 
-const teardown = await setup({ corpusWriter: true });
+const teardown = await setup();
 after(teardown);
 
 const { listAudit, recordPeople, auditPeople } = await import(
@@ -170,7 +170,9 @@ test("手动运行关联请求，只有解析可以登记已处理的段数", as
 
 test("手动请求和入队原子提交，重复请求只有一条，运行可追溯到发起账号", async () => {
 	const { PgBoss } = await import("pg-boss");
-	const { enqueueManualTask } = await import("#/platform/jobs/queue");
+	const { enqueueManualTask, ensureTaskQueue, jobKey } = await import(
+		"#/platform/jobs/queue"
+	);
 	const { runTask } = await import("#/agents/corpus/tasks");
 	const { taskLog } = await import("#/capabilities/corpus/tasks");
 	const schema = `${(await pool.query("select current_schema() as s")).rows[0].s}_jobs`;
@@ -182,7 +184,7 @@ test("手动请求和入队原子提交，重复请求只有一条，运行可�
 	});
 	try {
 		await boss.start();
-		await boss.createQueue("review", { policy: "exclusive" });
+		await ensureTaskQueue(boss, "review");
 		const request = () => enqueueManualTask(boss, OWNER, { kind: "review" });
 		const queued = await Promise.all([request(), request()]);
 		assert.deepEqual(queued.sort(), [false, true]);
@@ -199,9 +201,24 @@ test("手动请求和入队原子提交，重复请求只有一条，运行可�
 		assert.equal(pending.length, 1);
 		assert.equal(pending[0]?.id, job.data.requestEventId);
 		assert.equal(pending[0]?.runId, null);
+		// 前一个正在跑：再来的手动请求排在后面，不丢；第三个和排着的那个合并。
+		assert.equal(await request(), true);
+		assert.equal(await request(), false);
+		assert.equal((await events()).length, 2);
+		// 外部交回结果后的运行另算一类，不被手动的和排班的挤掉。
+		const send = (trigger: "result" | "schedule") =>
+			boss.send("review", { trigger }, { singletonKey: jobKey({ trigger }) });
+		assert.ok(await send("schedule"));
+		assert.ok(await send("result"));
+		assert.equal(await send("result"), null);
 		const run = await runTask("review", job.data);
 		assert.ok(run);
-		assert.equal((await events())[0]?.runId, run.runId);
+		const traced = (await events()).map((e) => [e.id, e.runId]);
+		assert.deepEqual(
+			traced.find(([id]) => id === job.data.requestEventId),
+			[job.data.requestEventId, run.runId],
+		);
+		assert.equal(traced.filter(([, runId]) => runId === null).length, 1);
 		assert.equal((await taskLog(run.runId))?.requestedBy, "合成账号");
 		assert.equal(
 			(await listAudit("", 1, "access")).rows.some(

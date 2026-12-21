@@ -9,7 +9,6 @@ import {
 } from "#/kernel/resume";
 import { type ProfileRange, profileRangeOf } from "#/kernel/visibility";
 import { recordPeople } from "#/platform/audit/audit";
-import { corpusTransaction } from "#/platform/db/corpus-session";
 import { contactKeys } from "#/platform/db/identity-keys";
 import { ROUND_HAS_EVALUATION } from "#/platform/db/schema";
 import {
@@ -17,6 +16,7 @@ import {
 	authorizedRange,
 	lockPoolOperator,
 } from "#/platform/db/snapshot";
+import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import {
 	activateRange,
@@ -28,6 +28,7 @@ import {
 	priorInRange,
 	projected,
 	projectedParams,
+	resolvingPeople,
 } from "./profile";
 import type {
 	RecruitingBatch,
@@ -427,7 +428,8 @@ export async function importRecruitingBatch(
 ): Promise<RecruitingImportSummary> {
 	const namespace = `${batch.source.replaceAll("%", "%25").replaceAll(":", "%3A")}:`;
 	const batchLabel = options.batchLabel?.trim() || "批量导入档案";
-	return corpusTransaction(async (c) => {
+	return withTransaction(async (c) => {
+		await resolvingPeople(c);
 		const profiles = await importProfiles(
 			c,
 			batch,

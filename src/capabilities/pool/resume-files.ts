@@ -4,21 +4,34 @@ import type { ResumeSource } from "#/kernel/resume";
 import { recordPeople } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/platform/db/access";
-import { corpusTransaction } from "#/platform/db/corpus-session";
 import { type DbExecutor, withReadSnapshot } from "#/platform/db/snapshot";
+import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { files } from "#/platform/storage/files";
 
-// 所有创建和清理共用写者锁。失败时元数据留存，下次继续清理。
+/** 上传先登记文件、再写原件、最后建导入任务；刚登记的文件在这段时间里还没人引用，不能当垃圾收。 */
+const UPLOAD_GRACE = "10 minutes";
+
+/**
+ * 清理没人引用的原件，连同按文件内容缓存的解析结果一起删。失败时元数据留存，下次继续清理。
+ * 与上传并发时靠行锁分先后：上传重新登记同一份文件会刷新登记时间并等这里的行锁，
+ * 这里锁行时按最新的登记时间重新核对，刚刷新过的跳过。
+ */
 export async function collectFiles() {
-	await corpusTransaction(async (c) => {
+	await withTransaction(async (c) => {
 		const { rows } = await c.query<{
 			id: string;
 			sha256: string;
-		}>(`select id,sha256 from resume_file f where not exists(select from profile_source s where s.resume_file_id=f.id)
-			and not exists(select from resume_import t where t.file_id=f.id) order by f.created_at,f.id limit 256`);
+		}>(`select id,sha256 from resume_file f where f.created_at < now() - interval '${UPLOAD_GRACE}'
+			and not exists(select from profile_source s where s.resume_file_id=f.id)
+			and not exists(select from resume_import t where t.file_id=f.id)
+			order by f.created_at,f.id limit 256 for update of f skip locked`);
 		for (const f of rows) {
 			await files.delete(f.sha256);
+			await c.query(
+				"delete from conclusion where kind='resume_parse' and input_key=$1",
+				[f.sha256],
+			);
 			await c.query("delete from resume_file where id=$1", [f.id]);
 		}
 	});

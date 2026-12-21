@@ -4,6 +4,7 @@ import type { Member } from "#/capabilities/corpus/judgment";
 import {
 	conform,
 	type Decision,
+	interleave,
 	nearest,
 	place,
 	rename,
@@ -96,6 +97,13 @@ describe("校验判定方的原话", () => {
 		assert.equal(conform(raw, "示例组件", []), null);
 	});
 
+	test("判定方起的上位名字再判时，归属只能指向参考词，不能另起新名字", () => {
+		const said = (target: string) =>
+			conform({ kind: "属于", target, why: "" }, "分析", near, false);
+		assert.deepEqual(said("数据分析"), { kind: "under", parent: "数据分析" });
+		assert.equal(said("通用能力"), null);
+	});
+
 	test("指向自己、缺目标、归属名太长、不认识的位置都不成判断", () => {
 		const said = (kind: string, target: string) =>
 			conform({ kind, target, why: "" }, "数分", [...near, "数分"]);
@@ -121,25 +129,31 @@ describe("校验判定方的原话", () => {
 });
 
 describe("找参考词", () => {
-	test("按相似度从近到远，不含它自己", () => {
-		const pool = ["东", "东北", "北", "西"];
-		const vectors = [
-			[1, 0],
-			[1, 1],
-			[0, 1],
-			[-1, 0],
-		];
-		assert.deepEqual(nearest(pool, vectors)("东", [1, 0]), [
-			"东北",
-			"北",
-			"西",
+	test("按字面重合的多少从近到远，不含它自己，没有共同片段的不算", () => {
+		const pool = ["数据分析", "数据挖掘", "销售数据分析", "用户增长", "数据"];
+		assert.deepEqual(nearest(pool)("数据分析"), [
+			"销售数据分析",
+			"数据",
+			"数据挖掘",
 		]);
 	});
 
+	test("不分大小写、全半角与空格", () => {
+		const near = nearest(["JavaScript", "ＪＡＶＡ 开发", "Python"]);
+		assert.deepEqual(near("java"), ["ＪＡＶＡ 开发", "JavaScript"]);
+	});
+
 	test("候选再多也只取最近的几个", () => {
-		const pool = Array.from({ length: 20 }, (_, index) => `词${index}`);
-		const vectors = pool.map((_, index) => [1, index]);
-		assert.deepEqual(nearest(pool, vectors)("新词", [1, 0]), pool.slice(0, 8));
+		const pool = Array.from({ length: 20 }, (_, index) => `数据${index}`);
+		assert.equal(nearest(pool)("数据").length, 8);
+	});
+
+	test("字面相近的和常写在一起的轮流各取一个，去重后封顶", () => {
+		assert.deepEqual(interleave(["甲", "乙", "丙"], ["乙", "丁"], 3), [
+			"甲",
+			"乙",
+			"丁",
+		]);
 	});
 });
 
@@ -374,28 +388,32 @@ describe("属于", () => {
 		);
 	});
 
-	test("会成环的归属丢掉", () => {
+	test("会成环的归属不成立，这个词不记、表不动", () => {
 		const table = tableOf([
 			["分析", "分析"],
 			["数据分析", "数据分析", "分析"],
 			["数分", "数据分析"],
 		]);
-		assert.partialDeepStrictEqual(
-			judge(table, member("分析"), { kind: "under", parent: "数据分析" }),
-			{ 分析: "" },
+		const before = shapeOf(table);
+		assert.deepEqual(
+			place(table, "分析", { kind: "under", parent: "数据分析" }, NOW),
+			[],
 		);
-		assert.partialDeepStrictEqual(
-			judge(table, member("数据分析"), { kind: "under", parent: "数分" }),
-			{ 数据分析: "" },
+		assert.deepEqual(
+			place(table, "数据分析", { kind: "under", parent: "数分" }, NOW),
+			[],
 		);
+		assert.deepEqual(shapeOf(table), before);
+		assert.deepEqual(table.get("分析")?.reviewedAt, BEFORE);
 	});
 
-	test("归属于不是能力的词时丢掉归属", () => {
+	test("归属于不是能力的词不成立，这个词不记", () => {
 		const table = tableOf([["策略会", "策略会", null, true]]);
 		assert.deepEqual(
-			judge(table, member("周会"), { kind: "under", parent: "策略会" }),
-			{ 周会: "", 策略会: "不是能力" },
+			place(table, "周会", { kind: "under", parent: "策略会" }, NOW),
+			[],
 		);
+		assert.equal(table.has("周会"), false);
 	});
 });
 

@@ -434,7 +434,7 @@ test("Vite 响应 SIGINT 和 SIGTERM 并关闭 HTTP 服务", {
 	}
 });
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 delete process.env.TALENT_CSV_DIR;
 process.env.DERIVE_SCHEDULE_ENABLED = "false";
 const filesDir = await mkdtemp(join(tmpdir(), "talent-test-demo-files-"));
@@ -881,7 +881,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const { extract, align } = await withReadSnapshot("all", deriveStandard);
 	const { rows: underived } = await pool.query<{ n: number }>(
 		`select count(*)::int as n from experience
-		where person_id = $1 and (extract_version is distinct from $2 or align_version is distinct from $3)`,
+		where person_id = $1 and (extract_applied is distinct from $2 or align_applied is distinct from $3)`,
 		[zhouId, extract.version, align.version],
 	);
 	assert.equal(underived[0]?.n, 0);

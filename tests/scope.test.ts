@@ -58,7 +58,7 @@ before(async () => {
 		{ personId: "N1", name: "合成无部门丙", org: "", segments: [] },
 	]);
 	const { pool } = await import("#/platform/db");
-	await pool.query("update experience set extract_prompt_hash=person_id");
+	await pool.query("update experience set extract_applied=person_id");
 	ride = await account("hr.ride", [RIDE]);
 	none = await account("hr.none", []);
 	chain = (await createTurn(ride, { kind: "spec", spec: emptySpec() })).turnId;

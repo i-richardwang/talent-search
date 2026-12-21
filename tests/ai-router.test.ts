@@ -44,7 +44,6 @@ test("每个模型档位只属于一个信任区，离线简历解析单独成�
 			extract: "blind",
 			align: "blind",
 			review: "blind",
-			embed: "blind",
 			copilot: "workspace",
 			touch: "workspace",
 			resume: "offline-pii",
@@ -172,13 +171,6 @@ test("工作台区依次回退并如实标出借用的档；嵌入还要缓存�
 	assert.equal(borrowedTier("touch", llmOnly), "LLM");
 	assert.equal(resolveEndpoint("touch", llmOnly).model, "llm-model");
 	assert.equal(resolveEndpoint("touch", llmOnly).zone, "workspace");
-
-	const embed = {
-		EMBED_BASE_URL: "http://embed.invalid/v1",
-		EMBED_MODEL: "embed-model",
-	};
-	assert.equal(profileConfigured("embed", embed), false);
-	assert.ok(profileConfigured("embed", { ...embed, EMBED_SPACE_ID: "v1" }));
 });
 
 test("按调用时的配置解析端点，进程中途改配置立即生效", () => {

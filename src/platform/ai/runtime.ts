@@ -222,6 +222,9 @@ export class Rejected {
 	constructor(readonly reason: string) {}
 }
 
+/** 模型答了、但几次都没交出合格的回答；与端点故障和中止区分开，调用方可以把它记成「未能作答」。 */
+export class Unanswered extends Error {}
+
 export type StructuredSpec<
 	P extends ChatProfile,
 	S extends z.ZodType,
@@ -293,7 +296,7 @@ export function runStructured<P extends ChatProfile, S extends z.ZodType, T>(
 					? [...asked, ...correction(name, answered, reason)]
 					: asked;
 		}
-		throw new Error(spec.failure);
+		throw new Unanswered(spec.failure);
 	};
 	return spec.gate ? spec.gate(work) : work();
 }

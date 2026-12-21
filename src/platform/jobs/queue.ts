@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { sql, TransactionRollbackError } from "drizzle-orm";
-import { fromDrizzle, PgBoss } from "pg-boss";
+import { fromDrizzle, PgBoss, type UpdateQueueOptions } from "pg-boss";
 import { z } from "zod";
 import {
 	AUTOMATIC_TRIGGERS,
@@ -56,6 +56,41 @@ export const jobPayload = z.discriminatedUnion("trigger", [
 	}),
 ]);
 
+/**
+ * 请求按来历分类排队，各类互不挤占：排班与导入触发的算一类，外部交回结果的算一类，
+ * 管理员手动发起的算一类；带重判范围的请求各不相同，每个单独排队。
+ */
+export function jobKey(
+	origin:
+		| { trigger: (typeof AUTOMATIC_TRIGGERS)[number] }
+		| { trigger: "admin"; requestEventId: number; rejudge?: unknown },
+): string {
+	if (origin.trigger === "result") return "result";
+	if (origin.trigger !== "admin") return "auto";
+	return origin.rejudge ? `admin:${origin.requestEventId}` : "admin";
+}
+
+/** 失败等待下次排班不重试；解析耗时可达数小时故设 pg-boss 上限 24h，进程崩溃靠 60s 心跳让出队列里的位置。 */
+const QUEUE = {
+	retryLimit: 0,
+	expireInSeconds: 24 * 60 * 60,
+	heartbeatSeconds: 60,
+} satisfies UpdateQueueOptions;
+
+/**
+ * 每一类请求（见 jobKey）同时最多一个在跑、一个在等：正在跑的时候再来的请求排在后面接着跑，
+ * 不会因为队列被占着而丢掉；同一类的重复请求才合并。
+ */
+const POLICY = "stately";
+
+/** 队列策略只在创建时确定；旧库里按别的策略建的队列删掉重建，排班随后重新登记。 */
+export async function ensureTaskQueue(boss: PgBoss, kind: JobKind) {
+	const existing = await boss.getQueue(kind);
+	if (existing && existing.policy !== POLICY) await boss.deleteQueue(kind);
+	await boss.createQueue(kind, { policy: POLICY });
+	await boss.updateQueue(kind, QUEUE);
+}
+
 type JobRequest = { kind: "derive" } | { kind: "review"; rejudge?: Rejudge };
 
 async function readyBoss() {
@@ -65,7 +100,7 @@ async function readyBoss() {
 	return handle.boss;
 }
 
-/** 请求与任务一起提交。exclusive 队列拒绝重复请求时，审计事件一并回滚。 */
+/** 请求与任务一起提交。已有同样的请求在等时不再重复入队，审计事件一并回滚。 */
 export async function enqueueManualTask(
 	boss: Pick<PgBoss, "send">,
 	userId: string,
@@ -88,7 +123,14 @@ export async function enqueueManualTask(
 					requestEventId: event.id,
 					...options,
 				} satisfies z.input<typeof jobPayload>,
-				{ db: fromDrizzle(tx, sql) },
+				{
+					db: fromDrizzle(tx, sql),
+					singletonKey: jobKey({
+						trigger: "admin",
+						requestEventId: event.id,
+						rejudge: "rejudge" in options ? options.rejudge : undefined,
+					}),
+				},
 			);
 			if (!job) tx.rollback();
 			return true;
@@ -104,7 +146,11 @@ export async function requestManualJob(userId: string, request: JobRequest) {
 
 export async function scheduleAfterResults(kind: JobKind) {
 	const boss = await readyBoss();
-	return boss.send(kind, { trigger: "result" });
+	return boss.send(
+		kind,
+		{ trigger: "result" },
+		{ singletonKey: jobKey({ trigger: "result" }) },
+	);
 }
 
 export async function wakeIngestionJob(kind: "resume-import" | "derive") {
@@ -113,10 +159,13 @@ export async function wakeIngestionJob(kind: "resume-import" | "derive") {
 	if (handle) {
 		try {
 			await handle.ready;
-			await handle.boss.send(
-				kind,
-				kind === "derive" ? { trigger: "import" } : {},
-			);
+			if (kind === "derive")
+				await handle.boss.send(
+					kind,
+					{ trigger: "import" },
+					{ singletonKey: jobKey({ trigger: "import" }) },
+				);
+			else await handle.boss.send(kind, {});
 		} catch {
 			console.warn("后台任务等待下一轮调度", kind);
 		}

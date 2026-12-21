@@ -2,7 +2,7 @@ import { loadModule, scanSync } from "libpg-query";
 import type { PoolClient } from "pg";
 import type { SearchSpec } from "#/kernel/search/spec";
 import { pool } from "#/platform/db";
-import { corpusTransaction } from "#/platform/db/corpus-session";
+import { withTransaction } from "#/platform/db/transaction";
 
 function personKeys(where: string) {
 	const bytes = Buffer.from(where);
@@ -52,10 +52,7 @@ export async function upgradePersonQueries(c: PoolClient) {
 
 if (import.meta.main) {
 	try {
-		console.log(
-			"已升级查询记录",
-			await corpusTransaction(upgradePersonQueries),
-		);
+		console.log("已升级查询记录", await withTransaction(upgradePersonQueries));
 	} finally {
 		await pool.end();
 	}

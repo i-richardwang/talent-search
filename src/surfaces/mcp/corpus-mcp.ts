@@ -45,8 +45,7 @@ function deriveServer({ onAccepted }: Scheduling) {
 	server.registerTool(
 		"derive_list",
 		{ description: list.description, inputSchema: list.input },
-		(claim) =>
-			claimDeriveBatch(claim, "external").then(toolResult, toolFailure),
+		(claim) => claimDeriveBatch(claim).then(toolResult, toolFailure),
 	);
 	server.registerTool(
 		"derive_submit",
@@ -72,7 +71,7 @@ function reviewServer({ onAccepted }: Scheduling) {
 		"review_submit",
 		{ description: submit.description, inputSchema: submit.input },
 		(input) =>
-			submitReviewItem(input, "placement", { onAccepted })
+			submitReviewItem(input, { onAccepted })
 				.then(reviewReceipt)
 				.then(
 					(receipt) => toolResult(receipt, "error" in receipt),
