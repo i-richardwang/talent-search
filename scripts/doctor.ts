@@ -24,9 +24,14 @@ import {
 import { authOrigin, authSecret } from "#/platform/auth/auth-settings";
 import { catalogSchema } from "#/platform/db/catalog-schema";
 import {
-	staleModuleViews,
-	staleModuleViewsMessage,
-} from "#/platform/db/module-views";
+	checkSchemaReady,
+	mismatchedMigrationsMessage,
+	pendingMigrationsMessage,
+	QUERY_ROLE,
+	READER_ROLE,
+	unprotectedTablesMessage,
+} from "#/platform/db/migrations";
+import { staleModuleViewsMessage } from "#/platform/db/module-views";
 import { filesDir } from "#/platform/storage/files";
 
 type Env = NodeJS.ProcessEnv;
@@ -44,8 +49,8 @@ const LEVEL_LABEL: Record<Level, string> = {
 
 const MIN_POSTGRES = 17;
 const ROLES = {
-	talent_reader: "页面与 AI 读取",
-	talent_query: "AI 筛选条件",
+	[READER_ROLE]: "页面与 AI 读取",
+	[QUERY_ROLE]: "AI 筛选条件",
 } as const;
 type RoleName = keyof typeof ROLES;
 
@@ -67,8 +72,14 @@ export type DatabaseFacts = {
 	createRole: boolean;
 	/** 版本过低时不查角色：SET 权限判断要 PostgreSQL 16 起才有。 */
 	roles: RoleFacts[];
+	/** 还没执行的迁移版本。 */
+	pending: string[];
+	/** 已执行但与代码里的文件内容不一致的迁移版本。 */
+	mismatched: string[];
 	/** 缺少 talent.modules 门控的视图名（schema.view）。 */
 	staleViews: string[];
+	/** 行级安全没开、读取策略缺失或没有条件的表（表.策略）。 */
+	unprotected: string[];
 };
 
 export type FilesFacts = {
@@ -166,22 +177,31 @@ function authChecks(env: Env): Check[] {
 function roleCheck(facts: DatabaseFacts, role: RoleFacts): Check {
 	const label = `${role.name}（${ROLES[role.name]}）`;
 	const { user } = facts;
+	// 应用运行时不建角色也不授权；角色已就绪时，运行账号有没有建角色权限都无所谓。
 	if (role.exists && role.settable) return check("ok", label, "已就绪");
 	if (role.exists)
-		return facts.superuser || role.admin
-			? check("ok", label, `首次读取时自动授权给 ${user}`)
-			: check(
-					"fail",
-					label,
-					`已存在但没有授权给 ${user}，请执行 grant ${role.name} to ${user}`,
-				);
-	return facts.superuser || facts.createRole
-		? check("ok", label, "首次读取时自动创建")
-		: check(
-				"fail",
-				label,
-				`不存在，且 ${user} 不能建角色：请预先创建 ${role.name} 并授权给 ${user}，或给 ${user} 加 CREATEROLE`,
-			);
+		return check(
+			"fail",
+			label,
+			facts.superuser || role.admin
+				? `已存在但没有授权给 ${user}，请运行 bun run db:migrate`
+				: `已存在但没有授权给 ${user}，请由管理员执行 grant ${role.name} to ${user}`,
+		);
+	return check(
+		"fail",
+		label,
+		facts.superuser || facts.createRole
+			? "不存在，请运行 bun run db:migrate"
+			: `不存在，且 ${user} 不能建角色：请换有建角色权限的账号运行 bun run db:migrate，或由管理员建好 ${role.name} 并授权给 ${user}`,
+	);
+}
+
+function migrationCheck(facts: DatabaseFacts): Check {
+	if (facts.pending.length > 0)
+		return check("fail", "迁移", pendingMigrationsMessage(facts.pending));
+	if (facts.mismatched.length > 0)
+		return check("fail", "迁移", mismatchedMigrationsMessage(facts.mismatched));
+	return check("ok", "迁移", "全部迁移已执行");
 }
 
 export function diagnoseDatabase(facts: DatabaseFacts | Error): Check[] {
@@ -200,20 +220,40 @@ export function diagnoseDatabase(facts: DatabaseFacts | Error): Check[] {
 			? check(
 					"fail",
 					"表结构",
-					`${facts.schema} 里还没有建表，请先运行 bun run db:push`,
+					`${facts.schema} 里还没有建表，请先运行 bun run db:migrate`,
 				)
 			: !facts.catalog
-				? check("fail", "表结构", "缺少检索目录视图，请先运行 bun run db:push")
+				? check(
+						"fail",
+						"表结构",
+						"缺少检索目录视图，请先运行 bun run db:migrate",
+					)
 				: check("ok", "表结构", `已建在 ${facts.schema}`);
+	const built = Boolean(facts.schema && facts.person);
+	// 迁移没跑完时视图与策略自然对不上，只报迁移这一条。
 	const views =
-		facts.schema && facts.person && facts.catalog
-			? facts.staleViews.length > 0
-				? [check("fail", "模块视图", staleModuleViewsMessage(facts.staleViews))]
-				: [check("ok", "模块视图", "已包含按模块装配门控")]
+		built && facts.catalog && facts.pending.length === 0
+			? [
+					facts.staleViews.length > 0
+						? check(
+								"fail",
+								"模块视图",
+								staleModuleViewsMessage(facts.staleViews),
+							)
+						: check("ok", "模块视图", "已包含按模块装配门控"),
+					facts.unprotected.length > 0
+						? check(
+								"fail",
+								"行级安全",
+								unprotectedTablesMessage(facts.unprotected),
+							)
+						: check("ok", "行级安全", "读取策略齐全"),
+				]
 			: [];
 	return [
 		check("ok", "版本", `PostgreSQL ${facts.label}`),
 		tables,
+		...(built ? [migrationCheck(facts)] : []),
 		...views,
 		...facts.roles.map((role) => roleCheck(facts, role)),
 	];
@@ -504,7 +544,12 @@ export async function probeDatabase(
 		await client.connect();
 		const {
 			rows: [facts],
-		} = await client.query<Omit<DatabaseFacts, "roles">>(
+		} = await client.query<
+			Omit<
+				DatabaseFacts,
+				"roles" | "pending" | "mismatched" | "staleViews" | "unprotected"
+			>
+		>(
 			`select current_setting('server_version_num')::int as version,
 				current_setting('server_version') as label,
 				current_user as "user", current_schema() as schema,
@@ -517,8 +562,14 @@ export async function probeDatabase(
 			[catalog],
 		);
 		if (!facts) throw new Error("读不到当前数据库用户");
+		const unchecked = {
+			pending: [],
+			mismatched: [],
+			staleViews: [],
+			unprotected: [],
+		};
 		if (facts.version < MIN_POSTGRES * 10_000)
-			return { ...facts, roles: [], staleViews: [] };
+			return { ...facts, roles: [], ...unchecked };
 		const { rows: roles } = await client.query<RoleFacts>(
 			`select r.name, s.oid is not null as exists,
 				coalesce(pg_has_role(current_user, s.oid, 'SET'), false) as settable,
@@ -528,11 +579,12 @@ export async function probeDatabase(
 			 order by r.at`,
 			[Object.keys(ROLES)],
 		);
-		const staleViews =
-			facts.schema && facts.person && facts.catalog
-				? await staleModuleViews(client, facts.schema, catalog)
-				: [];
-		return { ...facts, roles, staleViews };
+		if (!facts.schema) return { ...facts, roles, ...unchecked };
+		const { missingRoles: _, ...report } = await checkSchemaReady(client, {
+			schema: facts.schema,
+			catalog,
+		});
+		return { ...facts, roles, ...report };
 	} finally {
 		await client.end();
 	}

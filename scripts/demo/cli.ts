@@ -2,6 +2,12 @@ import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
 import { Client } from "pg";
 import { editionLabel, resolveDeployment } from "#/kernel/modules";
+import {
+	baselineSchema,
+	checkSchemaReady,
+	migrateSchema,
+	readMigrations,
+} from "#/platform/db/migrations";
 import { demoProcessEnv, demoTarget, loadDemoProfile } from "./env";
 import { accounts, DEMO_PASSWORD } from "./scenarios";
 
@@ -149,12 +155,13 @@ async function prepareDatabase() {
 			await client.query(
 				"select pg_advisory_lock(hashtext('talent-search/demo-schema'))",
 			);
-			if (!(await needsDemoSchema(client, target))) return;
-			console.log(`初始化数据库 ${database} 的表结构`);
-			await runBun(
-				["--bun", "drizzle-kit", "push", "--force"],
-				demoProcessEnv({ DATABASE_URL: url.href }, process.env),
-			);
+			const fresh = await needsDemoSchema(client, target);
+			const { pending } = await checkSchemaReady(client, target);
+			if (pending.length === 0) return;
+			console.log(`${fresh ? "初始化" : "升级"}数据库 ${database} 的表结构`);
+			// 演示库只有合成数据：此前用 db:push 建的直接登记初始迁移再升级，不必手工处理。
+			const pushed = !fresh && pending.length === readMigrations().length;
+			await (pushed ? baselineSchema : migrateSchema)(client, target);
 		});
 	try {
 		await prepare();

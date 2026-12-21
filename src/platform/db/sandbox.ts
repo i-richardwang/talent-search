@@ -7,7 +7,6 @@ import {
 	moduleClosedMessage,
 } from "#/kernel/modules";
 import { WHERE_MAX } from "#/kernel/search/query";
-import { pool } from "#/platform/db";
 import { enabledModules } from "#/platform/runtime/deployment";
 import {
 	activeCatalog,
@@ -17,9 +16,10 @@ import {
 	HIT,
 } from "./catalog";
 import { catalogSchema } from "./catalog-schema";
+import { QUERY_ROLE } from "./migrations";
+import { ensureSchemaReady } from "./ready";
 import type { DbExecutor } from "./snapshot";
 
-const QUERY_ROLE = "talent_query";
 const PARAM_TEXT_MAX = 200;
 const STATEMENT_TIMEOUT = "20s";
 const WORK_MEM = "64MB";
@@ -640,58 +640,12 @@ function build(
 	return sql`(${sql.join(chunks, sql.raw(" "))})`;
 }
 
-let provisioned: Promise<void> | null = null;
-
-/** 事务级 advisory lock 避免多进程并发创建只读角色 talent_query 时冲突。 */
-async function ensureQueryRole(): Promise<void> {
-	const schema = catalogSchema();
-	const client = await pool.connect();
-	try {
-		await client.query("begin");
-		await client.query("select pg_advisory_xact_lock(hashtext($1))", [
-			QUERY_ROLE,
-		]);
-		await client.query(`do $$ begin
-			if not exists (select from pg_roles where rolname = '${QUERY_ROLE}') then
-				create role ${QUERY_ROLE} nologin noinherit nosuperuser nocreatedb nocreaterole;
-			end if;
-		end $$`);
-		await client.query(`grant usage on schema ${schema} to ${QUERY_ROLE}`);
-		await client.query(
-			`grant select on all tables in schema ${schema} to ${QUERY_ROLE}`,
-		);
-		// 通过默认权限覆盖后续 db:push 重建的视图，无需重启进程
-		await client.query(
-			`alter default privileges in schema ${schema} grant select on tables to ${QUERY_ROLE}`,
-		);
-		const member = await client.query<{ ok: boolean }>(
-			`select pg_has_role(current_user, '${QUERY_ROLE}', 'SET') as ok`,
-		);
-		if (!member.rows[0]?.ok)
-			await client.query(`grant ${QUERY_ROLE} to current_user`);
-		await client.query("commit");
-	} catch (error) {
-		await client.query("rollback").catch(() => {});
-		throw error;
-	} finally {
-		client.release();
-	}
-}
-
-function provision(): Promise<void> {
-	provisioned ??= ensureQueryRole().catch((error) => {
-		provisioned = null;
-		throw error;
-	});
-	return provisioned;
-}
-
 /** 结束后回滚 savepoint 以还原只读角色、超时与 search_path，不影响外层事务。 */
 export async function restricted<T>(
 	store: DbExecutor,
 	run: () => Promise<T>,
 ): Promise<T> {
-	await provision();
+	await ensureSchemaReady();
 	const schema = catalogSchema();
 	await store.execute(sql.raw("savepoint sandbox"));
 	try {
@@ -709,8 +663,8 @@ export async function restricted<T>(
 	}
 }
 
+/** 授权对象是本会话自己刚建的临时表，随事务消失，不碰共享对象也不需要额外权限。 */
 export async function shareTemp(store: DbExecutor, table: string) {
-	await provision();
 	await store.execute(sql.raw(`grant select on ${table} to ${QUERY_ROLE}`));
 }
 

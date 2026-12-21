@@ -22,7 +22,6 @@ import {
 	asReader,
 	authorizedRange,
 	lockPoolOperator,
-	provisionReader,
 } from "#/platform/db/snapshot";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { prunePhrases } from "./phrases";
@@ -420,7 +419,6 @@ export async function importRecruitingBatch(
 ): Promise<RecruitingImportSummary> {
 	const namespace = `${batch.source.replaceAll("%", "%25").replaceAll(":", "%3A")}:`;
 	const batchLabel = options.batchLabel?.trim() || "批量导入档案";
-	await provisionReader();
 	return corpusTransaction(async (c) => {
 		const profiles = await importProfiles(
 			c,

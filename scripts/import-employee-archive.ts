@@ -1,4 +1,4 @@
-/** 在已恢复的旧库副本上运行。来源 schema 只读，目标为空且已由 db:push 建好。 */
+/** 在已恢复的旧库副本上运行。来源 schema 只读，目标为空且已由 db:migrate 建好。 */
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";

@@ -38,8 +38,12 @@ after(stop);
 
 const { pool } = await import("#/platform/db");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
-const { assertModuleViewsCurrent, withCorpusSnapshot, withReadSnapshot } =
-	await import("#/platform/db/snapshot");
+const { withCorpusSnapshot, withReadSnapshot } = await import(
+	"#/platform/db/snapshot"
+);
+const { checkSchemaReady, schemaReadyProblem } = await import(
+	"#/platform/db/migrations"
+);
 const { catalogText } = await import("#/platform/db/catalog");
 const { search, searchAs } = await import("#/capabilities/search/search");
 const { actorOf } = await import("#/platform/auth/access");
@@ -697,14 +701,18 @@ test("视图缺少模块门控时，启动校验立即拒绝而非静默放行",
 		const own = rows[0]?.schema;
 		assert.ok(own);
 		const catalog = catalogSchema();
-		await assertModuleViewsCurrent(client, own, catalog);
+		const target = { schema: own, catalog };
+		assert.equal(
+			schemaReadyProblem(await checkSchemaReady(client, target)),
+			null,
+		);
 		const quoted = `"${catalog.replaceAll('"', '""')}"`;
 		await client.query(`drop view ${quoted}.touch`);
 		await client.query(
 			`create view ${quoted}.touch as select person_id from person_touch`,
 		);
-		await assert.rejects(
-			assertModuleViewsCurrent(client, own, catalog),
+		assert.match(
+			schemaReadyProblem(await checkSchemaReady(client, target)) ?? "",
 			new RegExp(
 				`${catalog}\\.touch.*缺少模块门控.*docs/DATABASE-UPGRADE\\.md`,
 			),
