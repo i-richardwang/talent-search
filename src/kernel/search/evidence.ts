@@ -1,6 +1,6 @@
+import type { Route } from "#/kernel/experience";
 import type { Claim } from "#/kernel/search/query";
 import type { Evidence } from "./result";
-import type { Route } from "./weights";
 
 const ROUTE_LABEL: Record<Route, string> = {
 	role: "任职记录",

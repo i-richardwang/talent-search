@@ -2,9 +2,9 @@ import { createServer } from "node:http";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
-import { compileConditions } from "#/capabilities/search/compile";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import type { Engagement } from "#/kernel/engagement";
+import { compileConditions } from "#/kernel/search/compile";
 import type { QueryCondition } from "#/kernel/search/query";
 import type { TraceStep } from "#/kernel/search/trace";
 import type { ProfileRange } from "#/kernel/visibility";
@@ -833,8 +833,8 @@ async function insertSeed(rows: Seed[]) {
 		phrase: ph,
 		experiencePhrase: ep,
 		scale: sc,
-		ORDINAL_STREAM,
 	} = await import("#/platform/db/schema");
+	const { ORDINAL_STREAM } = await import("#/kernel/search/ordinal");
 	const { EDUCATION_LADDER } = await import("#/kernel/education");
 	const rankOf = (level: string) => Number(level.replace(/\D/g, ""));
 	const educationRank = (education: string) =>

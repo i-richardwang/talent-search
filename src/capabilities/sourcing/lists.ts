@@ -4,24 +4,26 @@ import { sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
 import {
 	FOLLOW_FIELDS,
-	type FollowFields,
 	followDateFilter,
 } from "#/capabilities/pool/follow-ups";
-import { activeConditions, queryOfSpec } from "#/capabilities/search/compile";
 import { matchPerson } from "#/capabilities/search/execute";
+import type { FollowFields } from "#/kernel/follow-ups";
 import { orgPathOf } from "#/kernel/org";
 import { pageAt, tablePage } from "#/kernel/paging";
 import type { PersonRole } from "#/kernel/person-status";
+import { activeConditions, queryOfSpec } from "#/kernel/search/compile";
 import { labelsInSentence } from "#/kernel/search/query";
 import type { SearchSpec } from "#/kernel/search/spec";
 import {
 	DEFAULT_STAGE,
+	type HomeList,
 	type ListStatus,
 	type ListVisibility,
 	type MemberEntry,
 	type MemberFilter,
 	type MemberStage,
 	memberChangeRefusal,
+	type PersonListData,
 	validateListRange,
 } from "#/kernel/sourcing-list";
 import { escapeLike } from "#/kernel/sql";
@@ -406,7 +408,7 @@ export async function listLists(user: string) {
 	return withReadSnapshot({ account: user }, (c) => readLists(c, user));
 }
 
-export async function homeLists(user: string) {
+export async function homeLists(user: string): Promise<HomeList[]> {
 	assertModuleEnabled("sourcing");
 	return withReadSnapshot({ account: user }, async (c) =>
 		(
@@ -571,22 +573,15 @@ async function isolatedMatch(
 		await store.execute(sql`release savepoint list_match`);
 	}
 }
-export type PersonListData = Awaited<ReturnType<typeof personLists>>;
-
-export async function personLists(user: string, person: string) {
+export async function personLists(
+	user: string,
+	person: string,
+): Promise<PersonListData> {
 	const { members, eligible } = await withReadSnapshot(
 		{ account: user },
 		async (c) => ({
 			members: (
-				await c.query<{
-					id: string;
-					name: string;
-					stage: MemberStage;
-					note: string;
-					updatedByName: string;
-					visibility: ListVisibility;
-					canRemove: boolean;
-				}>(
+				await c.query<PersonListData["members"][number]>(
 					`select l.id,l.name,m.stage,m.note,coalesce(editor.name,'') as "updatedByName",l.visibility,
  (l.status='active' and (l.owner_id=$2 or ${isAdminSql("viewer")})) is true as "canRemove"
  from sourcing_list l
@@ -610,7 +605,7 @@ export async function personLists(user: string, person: string) {
 				const rows = await store.execute<Linked & { inList: boolean }>(
 					sql`select ${sql.raw(columns)},exists(select from sourcing_list_member m where m.list_id=l.id and m.person_id=${person}) as "inList" ${sql.raw(linked)} where l.owner_id=${user} and l.status='active' and tail.spec is not null order by l.name,l.id`,
 				);
-				const found = [];
+				const found: PersonListData["matches"] = [];
 				const byRoot = new Map<
 					string,
 					Awaited<ReturnType<typeof matchPerson>>

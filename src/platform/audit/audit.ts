@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
+import type { AuditPeople, AuditRow } from "#/kernel/audit";
 import {
 	ACCESS_ACTIONS,
 	type AccountAction,
@@ -62,21 +63,6 @@ export async function recordAccount(
 	await store.insert(auditEvent).values({ userId, action, accountId });
 }
 
-export type AuditRow = {
-	id: number;
-	at: string;
-	username: string;
-	name: string;
-	action: AuditAction;
-	people: number;
-	personId: string | null;
-	personName: string | null;
-	text: string | null;
-	accountUsername: string | null;
-	accountName: string | null;
-	runId: number | null;
-};
-
 export async function listAudit(
 	needle: string,
 	page: unknown,
@@ -122,16 +108,6 @@ export async function listAudit(
 	});
 }
 
-type AuditPerson = {
-	personId: string;
-	name: string | null;
-	empId: string | null;
-};
-export type AuditPeople = {
-	action: AuditAction;
-	people: TablePage<AuditPerson>;
-};
-
 /** 复查审计本身不追加新的访问审计，避免递归记录。 */
 export async function auditPeople(
 	id: number,
@@ -146,7 +122,7 @@ export async function auditPeople(
 		).rows[0];
 		if (!head) return null;
 		const at = pageAt(head.total, page);
-		const { rows } = await client.query<AuditPerson>(
+		const { rows } = await client.query<AuditPeople["people"]["rows"][number]>(
 			`select p.id as "personId",e.name,e.emp_id as "empId" from audit_event a
 			cross join lateral unnest(a.person_ids[$2:$3]) with ordinality as p(id,n)
 			left join person_card e on e.person_id=p.id where a.id=$1 order by p.n`,

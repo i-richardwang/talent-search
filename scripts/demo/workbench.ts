@@ -1,11 +1,12 @@
 import "@tanstack/react-start/server-only";
 import { changePersonOwner } from "#/capabilities/pool/person-owners";
-import { activeConditions, queryOfSpec } from "#/capabilities/search/compile";
 import { compileCondition, execute } from "#/capabilities/search/execute";
-import { explainCondition, type Option } from "#/capabilities/search/explain";
+import { explainCondition } from "#/capabilities/search/explain";
 import { saveVerdicts } from "#/capabilities/search/judged";
 import { loadVerificationPlan } from "#/capabilities/search/verify";
 import { changeList } from "#/capabilities/sourcing/lists";
+import { activeConditions, queryOfSpec } from "#/kernel/search/compile";
+import type { Option } from "#/kernel/search/explain";
 import { labelsInSentence } from "#/kernel/search/query";
 import { sanitizeSpec } from "#/kernel/search/spec";
 import { recordSearch } from "#/platform/audit/audit";

@@ -1,6 +1,6 @@
 import { createContext, useEffect, useMemo, useSyncExternalStore } from "react";
-import type { SearchFilters } from "#/capabilities/search/params";
-import type { RankedResult, SearchOutcome } from "#/capabilities/search/result";
+import type { SearchFilters } from "#/kernel/search/params";
+import type { RankedResult, SearchOutcome } from "#/kernel/search/result";
 import {
 	needsVerification,
 	type PersonVerification,

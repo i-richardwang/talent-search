@@ -13,9 +13,10 @@ import {
 } from "#/capabilities/ingestion/publish";
 import { appendTouch } from "#/capabilities/pool/person-touches";
 import { highestEducation } from "#/kernel/education";
+import type { Route } from "#/kernel/experience";
 import type { Resume } from "#/kernel/resume";
 import { corpusTransaction } from "#/platform/db/corpus-session";
-import { type Route, SHORT_ROUTES } from "#/platform/db/schema";
+import { SHORT_ROUTES } from "#/platform/db/schema";
 import { digest, files } from "#/platform/storage/files";
 import type { resumePdfs } from "./pdf";
 import {

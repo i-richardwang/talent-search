@@ -8,9 +8,6 @@ import {
 } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { queryOfSpec } from "#/capabilities/search/compile";
-import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
-import { emptyFacets, type SearchOutcome } from "#/capabilities/search/result";
 import { useDeployment } from "#/components/deployment-context";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { toast } from "#/components/ui/toast";
@@ -20,8 +17,11 @@ import {
 	usePublishWorkspaceContext,
 	useWorkspaceContext,
 } from "#/components/workspace-context";
+import { queryOfSpec } from "#/kernel/search/compile";
 import type { Condition } from "#/kernel/search/condition";
+import { keywordsOf, keywordTitle } from "#/kernel/search/keywords";
 import type { QueryCondition } from "#/kernel/search/query";
+import { emptyFacets, type SearchOutcome } from "#/kernel/search/result";
 import { emptySpec, type SearchSpec } from "#/kernel/search/spec";
 import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { loadWorkbench } from "#/surfaces/rpc/search-functions";

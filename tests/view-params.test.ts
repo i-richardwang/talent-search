@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { RESULT_MAX, RESULT_PAGE } from "#/capabilities/search/weights";
+import { RESULT_MAX, RESULT_PAGE } from "#/kernel/search/weights";
 import {
 	canLoadMore,
 	morePage,

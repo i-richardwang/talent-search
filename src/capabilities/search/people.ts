@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
+import type { SearchOutcome, SearchResult } from "#/kernel/search/result";
 import type { Actor } from "#/platform/auth/access";
 import { cardOf } from "../people/cards";
-import type { SearchOutcome, SearchResult } from "./result";
 
 const EVIDENCE_SHOWN = 3;
 

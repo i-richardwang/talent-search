@@ -1,11 +1,5 @@
 import { CheckIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
-import type {
-	ConditionExplained,
-	Option,
-	Piece,
-	Row,
-} from "#/capabilities/search/explain";
 import { Accordion } from "#/components/ui/accordion";
 import { Block } from "#/components/ui/block";
 import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
@@ -14,6 +8,12 @@ import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { duration } from "#/kernel/format";
+import type {
+	ConditionExplained,
+	Option,
+	Piece,
+	Row,
+} from "#/kernel/search/explain";
 import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
 import { IconCell } from "../../../-components/icon-cell";
 

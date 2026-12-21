@@ -6,7 +6,6 @@ import {
 	XIcon,
 } from "lucide-react";
 import { type ReactNode, use } from "react";
-import type { Evidence } from "#/capabilities/search/result";
 import { DetailSection } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
 import { TIMELINE_RAIL } from "#/components/person-career";
@@ -21,6 +20,7 @@ import {
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
 import { Skeleton } from "#/components/ui/skeleton";
+import type { Evidence } from "#/kernel/search/result";
 import type { PersonVerification } from "#/kernel/search/verification";
 import { countedOf } from "../-lib/claim-lines";
 import { PaneHeader } from "./pane-header";

@@ -1,7 +1,7 @@
-import { compileConditions } from "#/capabilities/search/compile";
-import type { EmptyReason } from "#/capabilities/search/empty";
-import { conditionsOfKeywords } from "#/capabilities/search/keywords";
+import { compileConditions } from "#/kernel/search/compile";
 import type { Condition } from "#/kernel/search/condition";
+import type { EmptyReason } from "#/kernel/search/empty";
+import { conditionsOfKeywords } from "#/kernel/search/keywords";
 import {
 	type Claim,
 	type QueryCondition,

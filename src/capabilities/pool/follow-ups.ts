@@ -1,12 +1,13 @@
 import "@tanstack/react-start/server-only";
-import type { FollowUpFilters } from "#/kernel/follow-ups";
+import type {
+	FollowUpFilters,
+	FollowUpRow,
+	FollowUpsData,
+} from "#/kernel/follow-ups";
 import { listQueryText, pageAt, tablePage } from "#/kernel/paging";
-import type { PersonRole } from "#/kernel/person-status";
-import type { MemberStage } from "#/kernel/sourcing-list";
 import { escapeLike } from "#/kernel/sql";
 import { CAN_OPERATE_POOL } from "#/platform/db/access";
 import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
-import type { PersonCard } from "#/platform/db/schema";
 import { withReadSnapshot } from "#/platform/db/snapshot";
 import { TOUCH_ORDER } from "#/platform/db/touch-order";
 import {
@@ -16,16 +17,6 @@ import {
 
 export const FOLLOW_FIELDS = `p.owner_id as "ownerId",p.owner_name as "ownerName",p.owner_protected as "ownerProtected",
  p.touch_intent as "touchIntent",p.last_touched_at::text as "lastTouchedAt",p.next_follow_up_at::text as "nextFollowUpAt"`;
-
-export type FollowFields = Pick<
-	PersonCard,
-	| "ownerId"
-	| "ownerName"
-	| "ownerProtected"
-	| "touchIntent"
-	| "lastTouchedAt"
-	| "nextFollowUpAt"
->;
 
 export const FALLBACK_TOUCH_AUTHOR = `left join lateral(select t.author_id from person_touch t
  where t.person_id=p.person_id order by ${TOUCH_ORDER} limit 1) f on p.owner_id is null and p.next_follow_up_at is not null`;
@@ -41,18 +32,10 @@ export function followDateFilter(param: string, today: string) {
  or ${param}='unset' and p.talent_type='外部候选人' and p.next_follow_up_at is null)`;
 }
 
-export type FollowUpRow = PersonRole &
-	FollowFields & {
-		personId: string;
-		name: string;
-		latestNotes: string;
-		lists: { id: string; name: string; stage: MemberStage }[];
-	};
-
 export async function followUps(
 	user: string,
 	query: FollowUpFilters & { today?: string; page: number; q?: string },
-) {
+): Promise<FollowUpsData> {
 	assertModuleEnabled("pool");
 	const q = listQueryText(query.q);
 	const view = query.view ?? "due";

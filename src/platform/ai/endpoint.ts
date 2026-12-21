@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { APICallError } from "ai";
+import type { EndpointFault } from "#/kernel/search/attempt-fault";
 
 const FIRST_DELAY_MS = 2_000;
 const RETRY_AFTER_MAX_MS = 60_000;
@@ -84,7 +85,7 @@ async function sleep(ms: number, signal: AbortSignal | undefined) {
 	}
 }
 
-export type EndpointFault = "unreachable" | "rejected";
+export type { EndpointFault };
 
 export function endpointFault(error: unknown): EndpointFault | null {
 	for (let current = error; current instanceof Error; current = current.cause) {

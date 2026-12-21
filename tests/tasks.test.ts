@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { after, before, describe, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExperienceRow } from "#/capabilities/corpus/pipeline";
-import type { TaskOutcome } from "#/capabilities/corpus/tasks";
+import type { TaskOutcome } from "#/kernel/task";
 import { answerChat, OWNER, seed, setup } from "./fixture";
 
 const teardown = await setup({ corpusWriter: true });

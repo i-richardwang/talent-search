@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Facets } from "#/capabilities/search/result";
 import { ALL_MODULES } from "#/kernel/modules";
+import type { Facets } from "#/kernel/search/result";
 import { filterFields } from "#/routes/s/$turnId/-lib/filters";
 import type { View } from "#/routes/s/$turnId/-lib/view-params";
 

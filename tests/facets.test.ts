@@ -1,9 +1,5 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import {
-	type SearchFilters,
-	sanitizeFilters,
-} from "#/capabilities/search/params";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import {
 	DIM_KEYS,
@@ -13,6 +9,7 @@ import {
 	isMulti,
 } from "#/kernel/dimensions";
 import { ALL_MODULES } from "#/kernel/modules";
+import { type SearchFilters, sanitizeFilters } from "#/kernel/search/params";
 import { asConditions } from "./conditions";
 import { seed, seedCompanies, setup } from "./fixture";
 

@@ -2,8 +2,16 @@ import "@tanstack/react-start/server-only";
 import { inArray, type SQL, sql } from "drizzle-orm";
 import type { DimSource } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
+import type { Route } from "#/kernel/experience";
 import { dots } from "#/kernel/format";
 import type { ModuleId } from "#/kernel/modules";
+import {
+	type EmptyReason,
+	emptyReason,
+	inactiveReason,
+	type Overflow,
+} from "#/kernel/search/empty";
+import type { SearchFilters } from "#/kernel/search/params";
 import {
 	type Query,
 	type QueryCondition,
@@ -13,9 +21,22 @@ import {
 	type Veto,
 } from "#/kernel/search/query";
 import {
+	type Evidence,
+	emptyFacets,
+	type Facets,
+	type RankedResult,
+	type ResultPerson,
+	type SearchOutcome,
+} from "#/kernel/search/result";
+import {
 	aggregatePersonVerification,
 	type SegmentVerdict,
 } from "#/kernel/search/verification";
+import {
+	ENGAGEMENT_FACTOR,
+	FACT_MAX,
+	RESULT_PAGE,
+} from "#/kernel/search/weights";
 import { escapeLike } from "#/kernel/sql";
 import {
 	compileWhere,
@@ -32,33 +53,12 @@ import {
 } from "#/platform/db/snapshot";
 import { enabledModules } from "#/platform/runtime/deployment";
 import {
-	type EmptyReason,
-	emptyReason,
-	inactiveReason,
-	type Overflow,
-} from "./empty";
-import type { SearchFilters } from "./params";
-import {
 	descriptionMatches,
 	type MatchedPhrases,
 	matchedPhrasesIn,
 } from "./phrases";
 import { type Fact, type PopulationFact, pageEvidence, rank } from "./rank";
-import {
-	type Evidence,
-	emptyFacets,
-	type Facets,
-	type RankedResult,
-	type ResultPerson,
-	type SearchOutcome,
-} from "./result";
 import { criterionKey, rubricVersion, SEGMENT_CONTENT } from "./verdict";
-import {
-	ENGAGEMENT_FACTOR,
-	FACT_MAX,
-	RESULT_PAGE,
-	type Route,
-} from "./weights";
 
 type Compiled = { condition: QueryCondition; where: SQL };
 

@@ -1,8 +1,6 @@
 import { useBlocker } from "@tanstack/react-router";
 import { LinkIcon } from "lucide-react";
 import { useRef, useState } from "react";
-import type { Decision } from "#/capabilities/ingestion/decision";
-import type { IdentityCandidate } from "#/capabilities/ingestion/match";
 import { TouchFields } from "#/components/touch-fields";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -13,6 +11,7 @@ import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { useRangeDraft, VisibilityField } from "#/components/visibility-field";
 import { REVIEW_REASON, type Resume } from "#/kernel/resume";
+import type { Decision, IdentityCandidate } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import { type ProfileRange, rangeNote } from "#/kernel/visibility";
 import { useResumeDraft } from "../-lib/resume-draft";

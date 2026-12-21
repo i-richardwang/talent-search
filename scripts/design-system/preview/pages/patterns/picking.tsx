@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { SearchOutcome } from "#/capabilities/search/result";
 import { Checkbox } from "#/components/ui/checkbox";
+import type { SearchOutcome } from "#/kernel/search/result";
 import { PickDock } from "#/routes/s/$turnId/-components/pick-dock";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";

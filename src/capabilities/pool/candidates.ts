@@ -5,6 +5,7 @@ import {
 	removeOrphanPerson,
 } from "#/capabilities/ingestion/profile";
 import type { CandidateFilters } from "#/kernel/candidates";
+import type { FollowFields } from "#/kernel/follow-ups";
 import { listQueryText, pageAt, tablePage } from "#/kernel/paging";
 import type { PersonRole } from "#/kernel/person-status";
 import { escapeLike } from "#/kernel/sql";
@@ -24,7 +25,6 @@ import {
 	dueFor,
 	FALLBACK_TOUCH_AUTHOR,
 	FOLLOW_FIELDS,
-	type FollowFields,
 	followDateFilter,
 } from "./follow-ups";
 

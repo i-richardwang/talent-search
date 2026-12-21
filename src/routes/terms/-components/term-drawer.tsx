@@ -1,6 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { ListRestartIcon } from "lucide-react";
-import type { TermDetail } from "#/capabilities/corpus/terms";
 import {
 	DETAIL_LABEL_WIDTH,
 	DetailDrawer,
@@ -22,6 +21,7 @@ import { List, ListItem } from "#/components/ui/list";
 import { TextLink } from "#/components/ui/text-link";
 import { integer } from "#/kernel/format";
 import type { Rejudge } from "#/kernel/task";
+import type { TermDetail } from "#/kernel/term";
 
 export function TermRecord({
 	term,

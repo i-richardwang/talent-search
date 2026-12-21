@@ -3,8 +3,6 @@ import type { CorpusClient } from "#/platform/db/corpus-session";
 import type { Report } from "./report";
 import { conform } from "./vocabulary-rules";
 
-export type Judge = "model" | "external" | "off";
-
 export function modelJudge(model: string): string {
 	return `model:${model}`;
 }

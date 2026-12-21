@@ -247,3 +247,19 @@ export function deploymentSummary(
 		["未启用", list(MODULE_IDS.filter((id) => !config.modules[id]))],
 	];
 }
+
+type AssemblyCapability = {
+	label: string;
+	status: string;
+	ready: boolean;
+};
+
+/** 任务页「系统装配」：只给管理员看形态与各项能力是否接通，不含地址或密钥。 */
+export type Assembly = {
+	edition: Edition | "custom";
+	editionLabel: string;
+	instanceName: string | null;
+	modules: { id: ModuleId; label: string; enabled: boolean }[];
+	queues: string[];
+	capabilities: AssemblyCapability[];
+};

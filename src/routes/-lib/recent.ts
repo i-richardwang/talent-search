@@ -1,7 +1,7 @@
-import { activeConditions } from "#/capabilities/search/compile";
-import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
-import type { RecentSearch } from "#/capabilities/search/turn-store";
+import { activeConditions } from "#/kernel/search/compile";
+import { keywordsOf, keywordTitle } from "#/kernel/search/keywords";
 import { labelsInSentence } from "#/kernel/search/query";
+import type { RecentSearch } from "#/kernel/search/turn";
 import type { CopilotSessionSummary } from "#/kernel/workspace-ops";
 
 export const NAV_RECENT_COUNT = 10;

@@ -1,10 +1,10 @@
-import type { EmptyReason, Unmet } from "#/capabilities/search/empty";
-import type { SearchMode } from "#/capabilities/search/turn-store";
+import type { EmptyReason, Unmet } from "#/kernel/search/empty";
 import {
 	labelsInSentence,
 	type QueryCondition,
 	withOff,
 } from "#/kernel/search/query";
+import type { SearchMode } from "#/kernel/search/turn";
 import { CLEARED_FILTERS, type View } from "./view-params";
 
 export type EmptyNext =

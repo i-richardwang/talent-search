@@ -1,6 +1,5 @@
-import type { Assembly } from "#/capabilities/admin/assembly";
-import type { Judge } from "#/capabilities/corpus/judgment";
-import type { TaskLane } from "#/capabilities/corpus/tasks";
+import type { Assembly } from "#/kernel/modules";
+import type { Judge, TaskLane } from "#/kernel/task";
 import { AssemblyCard } from "./assembly-card";
 import { TaskCard } from "./task-card";
 

@@ -1,3 +1,5 @@
+import type { TablePage } from "./paging";
+
 export const AUDIT_VIEWS = ["operations", "access"] as const;
 export type AuditView = (typeof AUDIT_VIEWS)[number];
 
@@ -74,4 +76,30 @@ export const AUDIT_LABEL: Record<AuditAction, string> = {
 	"request-review": "请求运行词表整理",
 	"enable-derive-schedule": "开启自动解析",
 	"disable-derive-schedule": "关闭自动解析",
+};
+
+type AuditPerson = {
+	personId: string;
+	name: string | null;
+	empId: string | null;
+};
+
+export type AuditRow = {
+	id: number;
+	at: string;
+	username: string;
+	name: string;
+	action: AuditAction;
+	people: number;
+	personId: string | null;
+	personName: string | null;
+	text: string | null;
+	accountUsername: string | null;
+	accountName: string | null;
+	runId: number | null;
+};
+
+export type AuditPeople = {
+	action: AuditAction;
+	people: TablePage<AuditPerson>;
 };

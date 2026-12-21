@@ -97,3 +97,25 @@ export const memberFilter = z.object({
 	today: z.iso.date().optional(),
 });
 export type MemberFilter = z.infer<typeof memberFilter>;
+
+export type HomeList = { id: string; name: string; visibility: ListVisibility };
+
+export type PersonListData = {
+	members: {
+		id: string;
+		name: string;
+		stage: MemberStage;
+		note: string;
+		updatedByName: string;
+		visibility: ListVisibility;
+		canRemove: boolean;
+	}[];
+	matches: {
+		status: "matched" | "candidate";
+		labels: string[];
+		listId: string;
+		listName: string;
+		turnId: string;
+		inList: boolean;
+	}[];
+};

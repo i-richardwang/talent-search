@@ -1,7 +1,10 @@
 import "@tanstack/react-start/server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, isNull, not, sql } from "drizzle-orm";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import { activeConditions } from "#/kernel/search/compile";
 import type { TurnNotes } from "#/kernel/search/intent";
+import { keywordsOf } from "#/kernel/search/keywords";
 import { labelsInSentence } from "#/kernel/search/query";
 import {
 	hasConditions,
@@ -9,42 +12,22 @@ import {
 	type SearchSpec,
 } from "#/kernel/search/spec";
 import type { TraceStep } from "#/kernel/search/trace";
+import type {
+	Attempt,
+	RecentPage,
+	RecentSearch,
+	SearchMode,
+	Turn,
+} from "#/kernel/search/turn";
 import { recordSearch } from "#/platform/audit/audit";
 import { db } from "#/platform/db";
 import type { SearchTurn } from "#/platform/db/schema";
 import { searchTurn } from "#/platform/db/schema";
-import type { AttemptFault } from "./attempt-fault";
-import { activeConditions } from "./compile";
 import { compileCondition } from "./execute";
-import { keywordsOf } from "./keywords";
 
 function newId() {
 	return randomBytes(8).toString("base64url");
 }
-
-export type SearchMode = "conversation" | "keyword";
-
-export type Turn = {
-	id: string;
-	mode: SearchMode;
-	title: string | null;
-	said: string | null;
-	/** null 表示模型理解尚未完成 */
-	spec: SearchSpec | null;
-	notes: TurnNotes | null;
-	trace: TraceStep[] | null;
-	startedAt: number | null;
-	fault: AttemptFault | null;
-	settled: boolean;
-	at: number;
-};
-
-export type Progress = { trace: TraceStep[]; startedAt: number | null };
-
-export type Attempt = Progress & {
-	fault: AttemptFault | null;
-	settled: boolean;
-};
 
 type Db = typeof db | Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -364,25 +347,7 @@ export async function loadAttempt(
 	return row ?? null;
 }
 
-export type RecentSearch = {
-	rootTurnId?: string;
-	createdAt?: string;
-	turnId: string;
-	spec: SearchSpec | null;
-	status: "working" | "failed" | null;
-	title: string | null;
-	/** 距末轮写入的秒数，在数据库侧计算以保证 SSR 与水合一致 */
-	ageSeconds: number;
-	at: string;
-};
-
 const RECENT_PAGE_MAX = 50;
-
-export type RecentPage = {
-	rows: RecentSearch[];
-	total: number;
-	next: string | null;
-};
 
 function recentCursor(raw: unknown): [string, string] | null {
 	if (raw == null) return null;

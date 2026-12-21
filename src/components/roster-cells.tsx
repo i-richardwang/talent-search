@@ -7,6 +7,7 @@ import {
 	useState,
 } from "react";
 import { ownerActions, type TouchTakeover } from "#/kernel/candidates";
+import type { PersonCard } from "#/kernel/person";
 import {
 	daysFrom,
 	intentOf,
@@ -16,7 +17,6 @@ import {
 } from "#/kernel/person-status";
 import type { MemberStage } from "#/kernel/sourcing-list";
 import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
-import type { PersonCard } from "#/platform/db/schema";
 import { type CurrentOwner, OwnerMenu } from "./person-owner";
 import {
 	DayText,

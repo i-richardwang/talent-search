@@ -5,15 +5,15 @@ import type { PoolClient } from "pg";
 import { ownerFor } from "#/capabilities/pool/person-owners";
 import { touchesFor } from "#/capabilities/pool/person-touches";
 import { sourcesFor } from "#/capabilities/pool/resume-files";
+import { pageAt, tablePage } from "#/kernel/paging";
+import type { PersonRow } from "#/kernel/person";
 import type {
 	EducationEntry,
 	InterviewEntry,
 	InterviewRoundEntry,
 	PersonDetail,
 	PersonOwnerSummary,
-} from "#/capabilities/search/result";
-import { pageAt, tablePage } from "#/kernel/paging";
-import type { PersonRole } from "#/kernel/person-status";
+} from "#/kernel/search/result";
 import { escapeLike } from "#/kernel/sql";
 import { catalogSchema } from "#/platform/db/catalog-schema";
 import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
@@ -21,7 +21,6 @@ import {
 	company,
 	companyAlias,
 	experience,
-	type PersonCard,
 	personCard,
 } from "#/platform/db/schema";
 import {
@@ -39,18 +38,6 @@ const NO_OWNER: PersonOwnerSummary = {
 	canTransfer: false,
 	canRelease: false,
 };
-
-export type PersonRow = PersonRole &
-	Pick<
-		PersonCard,
-		| "personId"
-		| "name"
-		| "empId"
-		| "curSeqL1"
-		| "curSeqL2"
-		| "touchIntent"
-		| "nextFollowUpAt"
-	>;
 
 export function peoplePage(scope: Scope, needle: string, page: unknown) {
 	return withReadSnapshot(scope, async (client) => {

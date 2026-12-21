@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
+import type { TokenStatus, TokenSummary } from "#/kernel/auth";
 import {
 	abilitiesOf,
 	canWriteWorkspace,
@@ -8,7 +9,6 @@ import {
 	poolAccessOf,
 	TOKEN_ACTIVE_MAX,
 	type TokenRequest,
-	type TokenScope,
 	tokenRequest,
 } from "#/kernel/auth";
 import { recordAccount } from "#/platform/audit/audit";
@@ -28,19 +28,6 @@ const TOKEN_SHAPE = new RegExp(
 	`^${TOKEN_MARK}[A-Za-z0-9_-]{${SECRET_LENGTH}}$`,
 );
 const TOUCH_INTERVAL = "5 minutes";
-
-export type TokenStatus = "active" | "expired" | "revoked";
-
-export type TokenSummary = {
-	id: string;
-	name: string;
-	prefix: string;
-	scope: TokenScope;
-	status: TokenStatus;
-	expiresAt: string | null;
-	lastUsedAt: string | null;
-	createdAt: string;
-};
 
 const digest = (raw: string) => createHash("sha256").update(raw).digest("hex");
 

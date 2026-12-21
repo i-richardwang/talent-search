@@ -7,7 +7,6 @@ import {
 	TriangleAlertIcon,
 } from "lucide-react";
 import { type ComponentProps, use } from "react";
-import type { RecentSearch } from "#/capabilities/search/turn-store";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
 import { ContextMenu } from "#/components/ui/context-menu";
@@ -27,6 +26,7 @@ import { NavItem } from "#/components/ui/nav-item";
 import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
+import type { RecentSearch } from "#/kernel/search/turn";
 import type { CopilotSessionSummary } from "#/kernel/workspace-ops";
 import { deleteRecent } from "#/surfaces/rpc/search-functions";
 import { deleteCopilotSession } from "#/surfaces/rpc/workspace-functions";

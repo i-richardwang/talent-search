@@ -7,12 +7,12 @@ import { conditionLabel } from "#/kernel/search/condition-label";
 import type { Query, QueryCondition } from "#/kernel/search/query";
 import type { SearchSpec } from "#/kernel/search/spec";
 import { escapeLike } from "#/kernel/sql";
-import { rankOf } from "#/platform/db/catalog";
-import { ORDINAL_STREAM } from "#/platform/db/schema";
+import { escapeRegExp } from "#/kernel/text";
+import { ORDINAL_RANK_COLUMN, ORDINAL_STREAM } from "./ordinal";
 
 /** 首尾为英文或数字时加边界断言，避免 "Java" 匹配 "JavaScript" 或 "BI" 匹配 "mobile"。 */
 function literalPattern(word: string): string {
-	const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const escaped = escapeRegExp(word);
 	const lead = /^[a-z0-9]/i.test(word) ? "(?<![a-z0-9])" : "";
 	const tail = /[a-z0-9]$/i.test(word) ? "(?![a-z0-9])" : "";
 	return `${lead}${escaped}${tail}`;
@@ -79,11 +79,8 @@ function segment(c: ExperienceCondition): Where {
 function person(c: Extract<Condition, { about: "person" }>): Where {
 	const w = new Where();
 	if ("atLeast" in c) {
-		const column = PERSON_COLUMN[c.field];
-		const rank = rankOf("person", column);
-		if (!rank) throw new Error(`目录里 person.${column} 没有档高列`);
 		w.add(
-			`p.${rank} >= (select s.rank from scale s where s.stream = '${ORDINAL_STREAM[c.field]}' and s.value = ${w.param(c.atLeast)})`,
+			`p.${ORDINAL_RANK_COLUMN[c.field]} >= (select s.rank from scale s where s.stream = '${ORDINAL_STREAM[c.field]}' and s.value = ${w.param(c.atLeast)})`,
 		);
 	} else if (c.field === "school") w.anyLike(["p.school"], c.values);
 	else w.inList(`p.${PERSON_COLUMN[c.field]}`, c.values);

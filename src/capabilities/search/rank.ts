@@ -12,17 +12,17 @@ import {
 	type Facet,
 } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
-import type { ExperienceType } from "#/kernel/experience";
+import type { ExperienceType, Route } from "#/kernel/experience";
 import type { ModuleSet } from "#/kernel/modules";
+import type { SearchFilters } from "#/kernel/search/params";
 import type { Claim } from "#/kernel/search/query";
-import { claimStatusOf, personStatusOf } from "#/kernel/search/verification";
-import type { SearchFilters } from "./params";
 import {
 	type ClaimBasis,
 	type Evidence,
 	emptyFacets,
 	type Facets,
-} from "./result";
+} from "#/kernel/search/result";
+import { claimStatusOf, personStatusOf } from "#/kernel/search/verification";
 import {
 	BOOST_WEIGHT,
 	borderlineFactor,
@@ -30,10 +30,9 @@ import {
 	ENGAGEMENT_FACTOR,
 	matchFactor,
 	RECENCY_HALF,
-	type Route,
 	TENURE_HALF,
 	UNFIT_FACTOR,
-} from "./weights";
+} from "#/kernel/search/weights";
 
 export type PopulationFact = DimSource & { personId: string };
 

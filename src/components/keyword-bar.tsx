@@ -16,19 +16,6 @@ import {
 	useState,
 	useTransition,
 } from "react";
-import {
-	addKeyword,
-	applyKeywordDrafts,
-	conditionsOfKeywords,
-	KEYWORD_LABEL,
-	KEYWORD_RULES,
-	type KeywordField,
-	type Keywords,
-	keywordLimit,
-	NO_KEYWORDS,
-	parseKeyword,
-} from "#/capabilities/search/keywords";
-import type { Suggestion } from "#/capabilities/search/result";
 import { AutoComplete } from "#/components/ui/auto-complete";
 import {
 	ChatInput,
@@ -59,6 +46,19 @@ import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { type Condition, conditionKey } from "#/kernel/search/condition";
 import type { NameField } from "#/kernel/search/condition-label";
+import {
+	addKeyword,
+	applyKeywordDrafts,
+	conditionsOfKeywords,
+	KEYWORD_LABEL,
+	KEYWORD_RULES,
+	type KeywordField,
+	type Keywords,
+	keywordLimit,
+	NO_KEYWORDS,
+	parseKeyword,
+} from "#/kernel/search/keywords";
+import type { Suggestion } from "#/kernel/search/result";
 import { cn } from "#/kernel/utils";
 import { suggestTerms } from "#/surfaces/rpc/search-functions";
 

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import {
-	bestEvidencePerClaim,
-	routeLabel,
-} from "#/capabilities/search/evidence";
-import type { Route } from "#/capabilities/search/weights";
+import type { Route } from "#/kernel/experience";
+import { bestEvidencePerClaim, routeLabel } from "#/kernel/search/evidence";
 import type { Claim } from "#/kernel/search/query";
 import { compiledClaim } from "./conditions";
 import { evidence as row } from "./rows";

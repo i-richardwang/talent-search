@@ -2,24 +2,11 @@ import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import type { Resume } from "#/kernel/resume";
 import { periods } from "#/kernel/resume";
+import type { IdentityCandidate } from "#/kernel/resume-import";
 import { asReader } from "#/platform/db/snapshot";
 import { contactKeys } from "./contacts";
 
-export type IdentityCandidate = {
-	personId: string;
-	name: string;
-	school: string;
-	education: string;
-	jobs: Job[];
-};
 type Match = IdentityCandidate & { sameFile: boolean; sameIdentity: boolean };
-type Job = {
-	id: number;
-	company: string;
-	title: string;
-	start: string;
-	end: string | null;
-};
 // 所有输入行均由当前账号的读者角色读取。文件哈希只在可见资料内参与判断。
 export async function matches(
 	client: PoolClient,
@@ -38,7 +25,7 @@ export async function matches(
 		same_file: boolean;
 		hr_contacts: string[];
 		strong: boolean;
-		jobs: Job[];
+		jobs: IdentityCandidate["jobs"];
 		contacts: Resume["contacts"][];
 	}>(
 		`select c.person_id as id,c.name,c.school,c.education_level as education,

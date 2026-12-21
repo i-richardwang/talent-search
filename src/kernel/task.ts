@@ -1,3 +1,5 @@
+import type { TablePage } from "./paging";
+
 export const TASK_KINDS = ["sync", "derive", "review"] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 
@@ -22,3 +24,44 @@ export function rejudgeOf(raw: unknown): Rejudge | null {
 		return { branch: branch === true, scope, word };
 	return null;
 }
+
+export type DeriveProgress = {
+	total: number;
+	done: number;
+	extractDone: number;
+	alignDone: number | null;
+	externalPending?: number;
+};
+
+export type Judge = "model" | "external" | "off";
+
+export type TaskOutcome = "running" | "interrupted" | "failed" | "done";
+
+/** 时刻与耗时在数据库侧统一计算，避免服务端与客户端时区或时钟差异引发 React 水合不一致。 */
+export type TaskRunView = {
+	id: number;
+	trigger: TaskTrigger | null;
+	requestedBy: string | null;
+	processed: number | null;
+	kind: TaskKind;
+	source: string;
+	startedAt: string;
+	ageSeconds: number;
+	seconds: number | null;
+	error: string | null;
+	outcome: TaskOutcome;
+};
+
+export type TaskLane = {
+	kind: TaskKind;
+	latest: TaskRunView | null;
+	runs: TablePage<TaskRunView>;
+	derivation?: { progress: DeriveProgress; automatic: boolean };
+};
+
+export type TaskPages = Partial<Record<TaskKind, number>>;
+
+export type TaskLog = Pick<
+	TaskRunView,
+	"kind" | "source" | "startedAt" | "trigger" | "processed" | "requestedBy"
+> & { log: string[] };

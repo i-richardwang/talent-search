@@ -9,3 +9,25 @@ export function tag(value: unknown): string {
 		.replace(/\s+/g, " ")
 		.replace(/^[ ·,，;；]+|[ ·,，;；]+$/g, "");
 }
+
+export type TermEntry = {
+	canonical: string;
+	parent: string | null;
+	aliases: string[];
+	people: number;
+	pending: boolean;
+};
+
+export type TermDetail = Omit<TermEntry, "parent"> & {
+	excluded: boolean;
+	parent: { canonical: string; people: number } | null;
+	children: { canonical: string; people: number }[];
+};
+
+export type TermTreeItem = {
+	canonical: string;
+	parent: string | null;
+	aliases: string[];
+	people: number;
+	pending: boolean;
+};

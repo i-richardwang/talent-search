@@ -1,9 +1,9 @@
 import "@tanstack/react-start/server-only";
+import type { SearchMode } from "#/kernel/search/turn";
 import { escapeLike } from "#/kernel/sql";
 import { withReadSnapshot } from "#/platform/db/snapshot";
 import { moduleEnabled } from "#/platform/runtime/deployment";
 import { searchPersonCards } from "./people/cards";
-import type { SearchMode } from "./search/turn-store";
 
 const PEOPLE_MAX = 6;
 const LISTS_MAX = 5;

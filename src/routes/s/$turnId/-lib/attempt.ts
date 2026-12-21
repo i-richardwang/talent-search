@@ -1,7 +1,7 @@
 import { useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import type { Attempt, Progress, Turn } from "#/capabilities/search/turn-store";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import type { Attempt, Progress, Turn } from "#/kernel/search/turn";
 import { poll } from "#/routes/-lib/poll";
 import { useRecents } from "#/routes/-lib/recents";
 import { retryTurn, turnAttempt } from "#/surfaces/rpc/search-functions";

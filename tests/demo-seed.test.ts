@@ -450,7 +450,7 @@ after(async () => {
 const { seedDemo } = await import("../scripts/demo/seed");
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const { queryOfSpec } = await import("#/capabilities/search/compile");
+const { queryOfSpec } = await import("#/kernel/search/compile");
 const { execute, compileCondition } = await import(
 	"#/capabilities/search/execute"
 );
@@ -974,7 +974,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		["demo-search-cloud", ["唐亦辰"]],
 	]);
 	const isClear = (
-		options: import("#/capabilities/search/explain").Option[],
+		options: import("#/kernel/search/explain").Option[],
 	): boolean =>
 		options.every((option) =>
 			option.rows.every(

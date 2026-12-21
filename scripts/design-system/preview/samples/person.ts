@@ -1,13 +1,13 @@
-import type { TouchEntry } from "#/capabilities/pool/person-touches";
-import type { ResumeSource } from "#/capabilities/pool/resume-files";
+import type { PersonData } from "#/components/person-detail";
+import type { ResumeSource } from "#/kernel/resume";
 import type {
 	EducationEntry,
 	InterviewEntry,
 	PersonDetail,
 	PersonOwnerSummary,
-} from "#/capabilities/search/result";
-import type { PersonListData } from "#/capabilities/sourcing/lists";
-import type { PersonData } from "#/components/person-detail";
+} from "#/kernel/search/result";
+import type { PersonListData } from "#/kernel/sourcing-list";
+import type { TouchEntry } from "#/kernel/touch";
 import type { PersonCard } from "#/platform/db/schema";
 import { experiencesOf, PEOPLE } from "./people";
 

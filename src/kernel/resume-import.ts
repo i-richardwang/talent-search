@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { resumeSchema } from "#/kernel/resume";
-import { touchSchema } from "#/kernel/touch";
-import { profileRange } from "#/kernel/visibility";
+import { resumeSchema } from "./resume";
+import { touchSchema } from "./touch";
+import { profileRange } from "./visibility";
 
 const edits = {
 	draft: resumeSchema.optional(),
@@ -19,3 +19,19 @@ export const decisionSchema = z.discriminatedUnion("action", [
 	z.object({ action: z.literal("cancel") }),
 ]);
 export type Decision = z.infer<typeof decisionSchema>;
+
+type Job = {
+	id: number;
+	company: string;
+	title: string;
+	start: string;
+	end: string | null;
+};
+
+export type IdentityCandidate = {
+	personId: string;
+	name: string;
+	school: string;
+	education: string;
+	jobs: Job[];
+};

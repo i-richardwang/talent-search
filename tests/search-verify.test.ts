@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { SearchFilters } from "#/capabilities/search/params";
+import type { SearchFilters } from "#/kernel/search/params";
 import type { QueryCondition } from "#/kernel/search/query";
 import {
 	needsVerification,

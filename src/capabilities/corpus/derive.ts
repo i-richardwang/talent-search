@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { sqlParameters } from "#/kernel/sql";
+import type { DeriveProgress } from "#/kernel/task";
 import {
 	type CorpusClient,
 	type CorpusSession,
@@ -64,14 +65,6 @@ export function phrasePlan(
 	}
 	return { texts: [...new Set(links.map((link) => link.text))], links };
 }
-
-export type DeriveProgress = {
-	total: number;
-	done: number;
-	extractDone: number;
-	alignDone: number | null;
-	externalPending?: number;
-};
 
 async function progressOf(client: CorpusClient, standard: DeriveStandard) {
 	const { bind, values } = sqlParameters();

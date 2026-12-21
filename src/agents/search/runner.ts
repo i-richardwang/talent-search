@@ -1,6 +1,4 @@
 import "@tanstack/react-start/server-only";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import { queryOfSpec } from "#/capabilities/search/compile";
 import { companyFacts, streamFacts } from "#/capabilities/search/discover";
 import { historyLines } from "#/capabilities/search/history";
 import { vocabulary } from "#/capabilities/search/search";
@@ -11,6 +9,8 @@ import {
 	loadThread,
 	settleAttempt,
 } from "#/capabilities/search/turn-store";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import { queryOfSpec } from "#/kernel/search/compile";
 import type { TraceStep } from "#/kernel/search/trace";
 import { endpointFault } from "#/platform/ai/endpoint";
 import { profileConfigured } from "#/platform/ai/router";

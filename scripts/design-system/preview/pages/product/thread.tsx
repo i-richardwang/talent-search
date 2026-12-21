@@ -1,12 +1,4 @@
 import { type ReactNode, useState } from "react";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import {
-	FAULT_COPY,
-	FAULT_EXIT_LABEL,
-	faultExits,
-} from "#/capabilities/search/attempt-fault";
-import type { ThreadTurn } from "#/capabilities/search/explain";
-import type { Progress } from "#/capabilities/search/turn-store";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
@@ -17,6 +9,14 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import {
+	FAULT_COPY,
+	FAULT_EXIT_LABEL,
+	faultExits,
+} from "#/kernel/search/attempt-fault";
+import type { ThreadTurn } from "#/kernel/search/explain";
+import type { Progress } from "#/kernel/search/turn";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
 import {
 	ConditionDetail,

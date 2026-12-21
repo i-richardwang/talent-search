@@ -1,10 +1,10 @@
-import { routeLabel } from "#/capabilities/search/evidence";
+import { dots, years } from "#/kernel/format";
+import { routeLabel } from "#/kernel/search/evidence";
 import {
 	type ClaimBasis,
 	type Evidence,
 	placeOf,
-} from "#/capabilities/search/result";
-import { dots, years } from "#/kernel/format";
+} from "#/kernel/search/result";
 
 export function evidenceField(evidence: Evidence): {
 	label: string;

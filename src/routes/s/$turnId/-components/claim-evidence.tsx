@@ -1,4 +1,3 @@
-import { placeOf } from "#/capabilities/search/result";
 import {
 	type NamedVerification,
 	namedVerifications,
@@ -9,6 +8,7 @@ import { Button } from "#/components/ui/button";
 import { Popover } from "#/components/ui/popover";
 import { ProgressTag } from "#/components/ui/progress-tag";
 import { dots } from "#/kernel/format";
+import { placeOf } from "#/kernel/search/result";
 import type { PersonVerification } from "#/kernel/search/verification";
 import type { ClaimLine } from "../-lib/claim-lines";
 import { tenureOf } from "../-lib/evidence";

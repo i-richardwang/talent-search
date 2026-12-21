@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
-import { FACT_MAX } from "#/capabilities/search/weights";
+import { FACT_MAX } from "#/kernel/search/weights";
 import { seed, setup } from "./fixture";
 
 const teardown = await setup();

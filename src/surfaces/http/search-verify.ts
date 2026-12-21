@@ -1,12 +1,12 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { verifyPlan } from "#/agents/search/verify";
-import { sanitizeFilters } from "#/capabilities/search/params";
 import { turnIdSchema } from "#/capabilities/search/turns";
 import {
 	loadVerificationPlan,
 	VERIFY_PEOPLE_MAX,
 } from "#/capabilities/search/verify";
+import { sanitizeFilters } from "#/kernel/search/params";
 import type { VerifyStreamEvent } from "#/kernel/search/verification";
 import { type Actor, requireViewer } from "#/platform/auth/access";
 import { rejectForeignOrigin } from "#/platform/http/mcp-guard";

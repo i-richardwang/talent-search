@@ -13,14 +13,13 @@ import { reviewJudge } from "#/capabilities/corpus/review-judge";
 import {
 	taskLog as runLog,
 	setAutomaticDerive,
-	type TaskPages,
 	tasksState,
 } from "#/capabilities/corpus/tasks";
 import { listTerms } from "#/capabilities/corpus/terms";
 import { AUDIT_VIEWS, type AuditView } from "#/kernel/audit";
 import { poolAccessOf } from "#/kernel/auth";
 import { tableQuery } from "#/kernel/paging";
-import { rejudgeOf, TASK_KINDS } from "#/kernel/task";
+import { rejudgeOf, TASK_KINDS, type TaskPages } from "#/kernel/task";
 import { auditPeople, listAudit } from "#/platform/audit/audit";
 import { type JobKind, requestManualJob } from "#/platform/jobs/queue";
 import { requireAbility } from "./auth-functions";

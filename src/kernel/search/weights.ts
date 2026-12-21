@@ -1,7 +1,5 @@
 import type { Engagement } from "#/kernel/engagement";
 
-export type { Route } from "#/platform/db/schema";
-
 export const ENGAGEMENT_FACTOR: Record<Engagement, number> = {
 	主导: 1,
 	做过: 0.85,

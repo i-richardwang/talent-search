@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { pageAt, type TablePage, tablePage } from "#/kernel/paging";
 import { escapeLike } from "#/kernel/sql";
+import type { TermDetail, TermEntry, TermTreeItem } from "#/kernel/term";
 import { type Scope, withCorpusSnapshot } from "#/platform/db/snapshot";
 
 /** 物化当前在用词视图，避免在同一查询的多个 CTE 中重复计算。 */
@@ -31,20 +32,6 @@ const aliasesOf = (heads: SQL) => sql`
 const QUEUED = sql`queued as (
 	select coalesce(t.canonical, r.word) as head from review_word r
 	left join term t on t.word = r.word)`;
-
-export type TermEntry = {
-	canonical: string;
-	parent: string | null;
-	aliases: string[];
-	people: number;
-	pending: boolean;
-};
-
-export type TermDetail = Omit<TermEntry, "parent"> & {
-	excluded: boolean;
-	parent: { canonical: string; people: number } | null;
-	children: { canonical: string; people: number }[];
-};
 
 export function listTerms(
 	scope: Scope,
@@ -82,14 +69,6 @@ export function listTerms(
 		return tablePage(rows, total, at);
 	});
 }
-
-export type TermTreeItem = {
-	canonical: string;
-	parent: string | null;
-	aliases: string[];
-	people: number;
-	pending: boolean;
-};
 
 export function listTermTree(scope: Scope): Promise<TermTreeItem[]> {
 	return withCorpusSnapshot(scope, async (store) => {

@@ -1,12 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import {
-	FAULT_COPY,
-	FAULT_EXIT_LABEL,
-	faultExits,
-} from "#/capabilities/search/attempt-fault";
-import { KEYWORD_LABEL } from "#/capabilities/search/keywords";
-import type { SearchMode } from "#/capabilities/search/turn-store";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import {
@@ -18,6 +10,14 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import { toast } from "#/components/ui/toast";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import {
+	FAULT_COPY,
+	FAULT_EXIT_LABEL,
+	faultExits,
+} from "#/kernel/search/attempt-fault";
+import { KEYWORD_LABEL } from "#/kernel/search/keywords";
+import type { SearchMode } from "#/kernel/search/turn";
 import { PageNotFound, TurnNotFound } from "#/routes/-components/dead-end";
 import { COMMIT_FAILED } from "#/routes/-lib/commit";
 import { SKELETON_DELAY } from "#/routes/-lib/delayed";

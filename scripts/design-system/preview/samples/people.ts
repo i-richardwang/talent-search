@@ -1,4 +1,6 @@
 import { type PopulationFact, rank } from "#/capabilities/search/rank";
+import { overseasValue } from "#/kernel/dimensions";
+import { ALL_MODULES } from "#/kernel/modules";
 import {
 	type Evidence,
 	emptyFacets,
@@ -6,10 +8,8 @@ import {
 	type PersonDetail,
 	type RankedResult,
 	type SearchOutcome,
-} from "#/capabilities/search/result";
-import { RESULT_MAX, RESULT_PAGE } from "#/capabilities/search/weights";
-import { overseasValue } from "#/kernel/dimensions";
-import { ALL_MODULES } from "#/kernel/modules";
+} from "#/kernel/search/result";
+import { RESULT_MAX, RESULT_PAGE } from "#/kernel/search/weights";
 import type { PersonCard } from "#/platform/db/schema";
 import { CLAIMS } from "./conditions";
 

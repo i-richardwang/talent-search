@@ -28,7 +28,13 @@ import {
 import { POOL_ACCESS, TOKEN_NAME_MAX, TOKEN_SCOPES } from "#/kernel/auth";
 import { EDUCATION_LADDER } from "#/kernel/education";
 import { ENGAGEMENTS } from "#/kernel/engagement";
-import { EXPERIENCE_TYPES } from "#/kernel/experience";
+import {
+	type CompanyMeta,
+	EXPERIENCE_KINDS,
+	EXPERIENCE_TYPES,
+	ROUTES,
+	type Route,
+} from "#/kernel/experience";
 import { ORG_SEPARATOR } from "#/kernel/org";
 import type { Resume } from "#/kernel/resume";
 import type { TurnNotes } from "#/kernel/search/intent";
@@ -173,11 +179,6 @@ export const authVerification = pgTable(
 	},
 	(t) => [index("auth_verification_identifier").on(t.identifier)],
 );
-
-export type CompanyMeta = {
-	company_tag?: string;
-	nature?: string;
-};
 
 const SEPARATOR = sql.raw(`'${ORG_SEPARATOR}'`);
 
@@ -748,7 +749,7 @@ export const experience = pgTable(
 		personId: text("person_id")
 			.notNull()
 			.references(() => person.personId, { onDelete: "cascade" }),
-		kind: text("kind", { enum: ["internal", "external"] }).notNull(),
+		kind: text("kind", { enum: EXPERIENCE_KINDS }).notNull(),
 		experienceType: text("experience_type", { enum: EXPERIENCE_TYPES })
 			.notNull()
 			.default("work"),
@@ -879,11 +880,6 @@ export const recordStream = pgTable(
 		check("record_stream_kind_valid", sql`${t.kind} in ('rating', 'status')`),
 	],
 );
-
-export const ORDINAL_STREAM = {
-	level: "level",
-	education: "education",
-} as const;
 
 export const scale = pgTable(
 	"scale",
@@ -1445,8 +1441,6 @@ export const reviewWord = pgTable(
 	],
 );
 
-const ROUTES = ["role", "title", "description", "skill"] as const;
-export type Route = (typeof ROUTES)[number];
 export const SHORT_ROUTES = [
 	"skill",
 	"title",

@@ -1,13 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
 import { UploadIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import type { Decision } from "#/capabilities/ingestion/decision";
 import { ResumeUpload } from "#/components/resume-upload";
 import { Button } from "#/components/ui/button";
 import { Tabs } from "#/components/ui/tabs";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import type { TouchTakeover } from "#/kernel/candidates";
+import type { Decision } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import type { ProfileRange } from "#/kernel/visibility";
 import { AdminPage } from "#/routes/-components/admin-page";

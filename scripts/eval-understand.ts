@@ -25,21 +25,21 @@ import { join } from "node:path";
 import { agentTools } from "#/agents/search/tools";
 import { understand } from "#/agents/search/understand";
 import { deriveProgress } from "#/capabilities/corpus/tasks";
-import { compileConditions } from "#/capabilities/search/compile";
 import { companyFacts, streamFacts } from "#/capabilities/search/discover";
 import { execute, selection } from "#/capabilities/search/execute";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { vocabulary } from "#/capabilities/search/search";
 import { createTurn, deleteSearch } from "#/capabilities/search/turn-store";
-import { RESULT_MAX } from "#/capabilities/search/weights";
 import { internalWordsIn } from "#/kernel/internal-words";
 import { ORG_SEPARATOR } from "#/kernel/org";
+import { compileConditions } from "#/kernel/search/compile";
 import {
 	contentKey,
 	labelsInSentence,
 	type QueryCondition,
 } from "#/kernel/search/query";
 import { changesOf, emptySpec } from "#/kernel/search/spec";
+import { RESULT_MAX } from "#/kernel/search/weights";
 import { db, pool } from "#/platform/db";
 import { authUser } from "#/platform/db/schema";
 import { withReadSnapshot } from "#/platform/db/snapshot";

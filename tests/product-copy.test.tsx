@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import { emptyFacets } from "#/capabilities/search/result";
 import { TouchForm } from "#/components/person-touches";
 import {
 	permissionsFor,
@@ -11,8 +9,10 @@ import {
 } from "#/components/viewer-permissions";
 import { abilitiesOf } from "#/kernel/auth";
 import { ALL_MODULES } from "#/kernel/modules";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import type { Condition } from "#/kernel/search/condition";
 import { conditionLabel } from "#/kernel/search/condition-label";
+import { emptyFacets } from "#/kernel/search/result";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
 import { StaticRecents } from "#/routes/-lib/recents";

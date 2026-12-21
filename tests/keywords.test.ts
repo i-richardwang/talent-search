@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { parseQuery } from "#/capabilities/search/query-syntax";
 import {
 	addKeyword,
 	applyKeywordDrafts,
@@ -9,8 +10,7 @@ import {
 	keywordsOf,
 	keywordTitle,
 	NO_KEYWORDS,
-} from "#/capabilities/search/keywords";
-import { parseQuery } from "#/capabilities/search/query-syntax";
+} from "#/kernel/search/keywords";
 
 const k = (over: Partial<Keywords>): Keywords => ({ ...NO_KEYWORDS, ...over });
 

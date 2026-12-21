@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { compileConditions } from "#/capabilities/search/compile";
-import { emptyReason, inactiveReason } from "#/capabilities/search/empty";
-import type { SearchFilters } from "#/capabilities/search/params";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { compileConditions } from "#/kernel/search/compile";
+import { emptyReason, inactiveReason } from "#/kernel/search/empty";
+import type { SearchFilters } from "#/kernel/search/params";
 
 const UNMET = { kind: "unmet", nobody: [] };
 

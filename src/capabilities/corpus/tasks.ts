@@ -1,11 +1,18 @@
 import "@tanstack/react-start/server-only";
 import { eq, ne, sql } from "drizzle-orm";
+import { deploymentAssembly } from "#/capabilities/admin/assembly";
+import type { Assembly } from "#/kernel/modules";
+import { pageAt, RUNS_PAGE, tablePage } from "#/kernel/paging";
+import type {
+	TaskLane,
+	TaskLog,
+	TaskOutcome,
+	TaskPages,
+	TaskRunView,
+} from "#/kernel/task";
 import {
-	type Assembly,
-	deploymentAssembly,
-} from "#/capabilities/admin/assembly";
-import { pageAt, RUNS_PAGE, type TablePage, tablePage } from "#/kernel/paging";
-import {
+	type DeriveProgress,
+	type Judge,
 	type Rejudge,
 	TASK_KINDS,
 	type TaskKind,
@@ -22,13 +29,7 @@ import {
 import { auditEvent, deriveSchedule, taskRun } from "#/platform/db/schema";
 import { withReadSnapshot } from "#/platform/db/snapshot";
 import type { SyncPart } from "./contract";
-import {
-	type DeriveProgress,
-	type DeriveRefresh,
-	derive,
-	progress,
-} from "./derive";
-import type { Judge } from "./judgment";
+import { type DeriveRefresh, derive, progress } from "./derive";
 import type { Report } from "./report";
 import { review } from "./review";
 import { reviewApiOpen, reviewJudge } from "./review-judge";
@@ -83,32 +84,6 @@ const WORK: Record<TaskKind, TaskWork> = {
 			report("  外部整理接口未启用，请配置独立于 DERIVE_TOKEN 的 REVIEW_TOKEN");
 	},
 };
-
-export type TaskOutcome = "running" | "interrupted" | "failed" | "done";
-
-/** 时刻与耗时在数据库侧统一计算，避免服务端与客户端时区或时钟差异引发 React 水合不一致。 */
-export type TaskRunView = {
-	id: number;
-	trigger: TaskTrigger | null;
-	requestedBy: string | null;
-	processed: number | null;
-	kind: TaskKind;
-	source: string;
-	startedAt: string;
-	ageSeconds: number;
-	seconds: number | null;
-	error: string | null;
-	outcome: TaskOutcome;
-};
-
-export type TaskLane = {
-	kind: TaskKind;
-	latest: TaskRunView | null;
-	runs: TablePage<TaskRunView>;
-	derivation?: { progress: DeriveProgress; automatic: boolean };
-};
-
-export type TaskPages = Partial<Record<TaskKind, number>>;
 
 type TasksState = {
 	assembly: Assembly;
@@ -253,11 +228,6 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 		};
 	});
 }
-
-export type TaskLog = Pick<
-	TaskRunView,
-	"kind" | "source" | "startedAt" | "trigger" | "processed" | "requestedBy"
-> & { log: string[] };
 
 export async function taskLog(runId: number) {
 	const { rows } = await db.execute<TaskLog>(sql`

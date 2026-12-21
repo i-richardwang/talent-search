@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
-import type { Rejudge } from "#/kernel/task";
+import type { Judge, Rejudge } from "#/kernel/task";
 import type { CorpusWriter } from "#/platform/db/corpus-session";
-import { discardStale, type Judge, openWords } from "./judgment";
+import { discardStale, openWords } from "./judgment";
 import type { Report } from "./report";
 import { guideIdentity } from "./review-guide";
 import {

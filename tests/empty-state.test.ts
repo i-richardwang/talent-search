@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { compileConditions } from "#/capabilities/search/compile";
-import type { EmptyReason } from "#/capabilities/search/empty";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { compileConditions } from "#/kernel/search/compile";
+import type { EmptyReason } from "#/kernel/search/empty";
 import { type QueryCondition, rolesOf } from "#/kernel/search/query";
 import {
 	type EmptyNext,

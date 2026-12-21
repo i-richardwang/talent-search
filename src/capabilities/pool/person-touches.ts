@@ -6,6 +6,7 @@ import {
 	type TouchTakeover,
 	takeoverNeedsConfirm,
 } from "#/kernel/candidates";
+import type { TouchEntry } from "#/kernel/touch";
 import { type Touch, touchSchema } from "#/kernel/touch";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/platform/db/access";
 import { corpusTransaction } from "#/platform/db/corpus-session";
@@ -134,14 +135,6 @@ export async function editableTouch(c: Pick<PoolClient, "query">, id: number) {
 	);
 	return row ?? null;
 }
-
-export type TouchEntry = {
-	id: number;
-	author: string;
-	created: string;
-	canEdit: boolean;
-	touch: Touch;
-};
 
 export async function touchesFor(store: DbExecutor, personId: string) {
 	const { rows } = await store.execute<TouchEntry>(sql`

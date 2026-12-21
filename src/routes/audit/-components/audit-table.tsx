@@ -15,9 +15,8 @@ import {
 import { Tabs } from "#/components/ui/tabs";
 import { TextLink } from "#/components/ui/text-link";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import { AUDIT_LABEL, type AuditView } from "#/kernel/audit";
+import { AUDIT_LABEL, type AuditRow, type AuditView } from "#/kernel/audit";
 import type { TablePage } from "#/kernel/paging";
-import type { AuditRow } from "#/platform/audit/audit";
 import {
 	ListSurface,
 	listSearch,

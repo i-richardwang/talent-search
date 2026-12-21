@@ -1,33 +1,20 @@
 import "@tanstack/react-start/server-only";
 import { DIMENSIONS } from "#/kernel/dimensions";
+import { queryOfSpec } from "#/kernel/search/compile";
+import type {
+	ConditionExplained,
+	Option,
+	Piece,
+	Row,
+	ThreadTurn,
+} from "#/kernel/search/explain";
+import { ORDINAL_STREAM } from "#/kernel/search/ordinal";
 import type { QueryCondition } from "#/kernel/search/query";
+import type { Turn } from "#/kernel/search/turn";
 import { db } from "#/platform/db";
 import { CATALOG, type CatalogRelation, HIT } from "#/platform/db/catalog";
 import { whereTree } from "#/platform/db/sandbox";
-import { ORDINAL_STREAM, recordStream } from "#/platform/db/schema";
-import { queryOfSpec } from "./compile";
-import type { Turn } from "./turn-store";
-
-export type Piece = { tag: string } | { word: string };
-
-export type Row =
-	| { kind: "fact"; field: string; value: Piece[] }
-	| { kind: "unclear" }
-	| { kind: "nested"; head: string; options: Option[] };
-
-export type Option = { lead: string | null; rows: Row[] };
-
-type Work = { criterion: string } | { written: Piece[] };
-
-export type ConditionExplained = {
-	work: Work | null;
-	options: Option[];
-	months: number | null;
-};
-
-export type ThreadTurn = Turn & {
-	explained: Record<string, ConditionExplained>;
-};
+import { recordStream } from "#/platform/db/schema";
 
 type StreamNames = ReadonlyMap<string, string>;
 

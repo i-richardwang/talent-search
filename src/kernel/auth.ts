@@ -172,3 +172,28 @@ export function tokenAbilitiesOf(
 	const channel = new Set(TOKEN_CEILING[scope]);
 	return abilitiesWhere((ability) => account[ability] && channel.has(ability));
 }
+
+export type AccountRow = {
+	poolAccess: PoolAccess;
+	username: string;
+	name: string;
+	admin: boolean;
+	disabled: boolean;
+	orgs: string[];
+	people: number;
+};
+
+export type PasswordRefusal = "wrong" | "length";
+
+export type TokenStatus = "active" | "expired" | "revoked";
+
+export type TokenSummary = {
+	id: string;
+	name: string;
+	prefix: string;
+	scope: TokenScope;
+	status: TokenStatus;
+	expiresAt: string | null;
+	lastUsedAt: string | null;
+	createdAt: string;
+};

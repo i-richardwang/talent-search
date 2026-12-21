@@ -1,7 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { APICallError } from "ai";
 import type { PoolClient } from "pg";
-import type { Decision } from "#/capabilities/ingestion/decision";
 import { matches } from "#/capabilities/ingestion/match";
 import { openResumePdf } from "#/capabilities/ingestion/pdf";
 import {
@@ -11,6 +10,7 @@ import {
 	importRange,
 } from "#/capabilities/ingestion/publish";
 import type { Resume } from "#/kernel/resume";
+import type { Decision } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import type { ProfileRange } from "#/kernel/visibility";
 import { profileConfigured } from "#/platform/ai/router";

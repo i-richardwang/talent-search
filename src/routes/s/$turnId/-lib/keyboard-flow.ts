@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
-import type { SearchResult } from "#/capabilities/search/result";
+import type { SearchResult } from "#/kernel/search/result";
 import type { View } from "./view-params";
 
 export function useKeyboardFlow({

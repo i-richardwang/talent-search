@@ -1,6 +1,5 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import type { PersonOwnerSummary } from "#/capabilities/search/result";
 import {
 	type OwnerMutation,
 	ownerActions,
@@ -8,6 +7,7 @@ import {
 	protectedOwnerRefusal,
 	takeoverNeedsConfirm,
 } from "#/kernel/candidates";
+import type { PersonOwnerSummary } from "#/kernel/search/result";
 import {
 	CAN_OPERATE_POOL,
 	externalTo,

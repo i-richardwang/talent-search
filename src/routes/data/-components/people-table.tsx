@@ -1,6 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { SearchXIcon, TableIcon } from "lucide-react";
-import type { PersonRow } from "#/capabilities/people/data";
 import { useDeployment } from "#/components/deployment-context";
 import { FollowUpDate, IntentTag } from "#/components/person-status";
 import { PersonCell } from "#/components/roster-cells";
@@ -18,6 +17,7 @@ import {
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { dots } from "#/kernel/format";
 import type { TablePage } from "#/kernel/paging";
+import type { PersonRow } from "#/kernel/person";
 import { intentOf, roleLine, STATUS_FIELD } from "#/kernel/person-status";
 import {
 	ListSurface,

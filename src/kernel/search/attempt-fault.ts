@@ -1,4 +1,5 @@
-import type { EndpointFault } from "#/platform/ai/endpoint";
+/** 模型端点没答上来的两种情况：连不上，或者被拒绝。 */
+export type EndpointFault = "unreachable" | "rejected";
 
 /** 一次 AI 搜索没有完成的原因；搜索页与AI 助手按同一份说法告诉用户。 */
 export type AttemptFault =

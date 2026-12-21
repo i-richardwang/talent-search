@@ -1,7 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
-import type { Resume } from "#/kernel/resume";
-import type { ProfileVisibility } from "#/kernel/visibility";
+import type { ResumeSource } from "#/kernel/resume";
 import { recordPeople } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/platform/db/access";
@@ -24,25 +23,6 @@ export async function collectFiles() {
 		}
 	});
 }
-
-export type ResumeSource = {
-	id: string;
-	source_kind: "pdf_resume" | "recruiting_batch";
-	has_file: boolean;
-	filename: string;
-	visibility: ProfileVisibility;
-	org_path: string | null;
-	day: string;
-	contacts: Resume["contacts"];
-	periods: {
-		company: string;
-		title: string;
-		start: string;
-		end: string;
-	}[];
-	can_remove: boolean;
-	latest: boolean;
-};
 
 /** 当前账号可见的外部资料，按采集时间从新到旧；每个可见范围内最新一版标为 latest。 */
 export async function sourcesFor(store: DbExecutor, personId: string) {

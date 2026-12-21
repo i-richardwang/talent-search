@@ -1,7 +1,7 @@
-import type { ResumeSource } from "#/capabilities/pool/resume-files";
-import type { PersonDetail } from "#/capabilities/search/result";
 import { dots } from "#/kernel/format";
 import { intentOf, roleLine, STATUS_FIELD } from "#/kernel/person-status";
+import type { ResumeSource } from "#/kernel/resume";
+import type { PersonDetail } from "#/kernel/search/result";
 import { restrictedRangeNote } from "#/kernel/visibility";
 import {
 	hasContacts,

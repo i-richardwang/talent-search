@@ -5,9 +5,8 @@ import {
 	useRouter,
 } from "@tanstack/react-router";
 import { useCallback, useEffect } from "react";
-import type { TaskPages } from "#/capabilities/corpus/tasks";
 import { pageParam } from "#/kernel/paging";
-import { TASK_KINDS } from "#/kernel/task";
+import { TASK_KINDS, type TaskPages } from "#/kernel/task";
 import { tasksStatus } from "#/surfaces/rpc/admin-functions";
 import { AdminPage } from "../-components/admin-page";
 import { titled } from "../-lib/page-title";

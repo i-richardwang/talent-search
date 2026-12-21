@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Facets } from "#/capabilities/search/result";
 import type { DropdownItem } from "#/components/ui/dropdown-menu";
 import { filterSelectItems } from "#/components/ui/filter-button";
 import { ALL_MODULES } from "#/kernel/modules";
+import type { Facets } from "#/kernel/search/result";
 import {
 	FilterBar,
 	fieldSelect,

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { KEYWORD_LABEL } from "#/capabilities/search/keywords";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import {
@@ -18,6 +17,7 @@ import {
 	MODES,
 	PERSON_FIELDS,
 } from "#/kernel/search/condition";
+import { KEYWORD_LABEL } from "#/kernel/search/keywords";
 import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
 import { FilterBar } from "#/routes/s/$turnId/-components/filter-bar";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";

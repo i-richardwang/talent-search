@@ -4,8 +4,9 @@ import {
 	educationRank,
 	parseGraduationYear,
 } from "#/kernel/education";
+import type { CompanyMeta } from "#/kernel/experience";
 import { orgPathOf } from "#/kernel/org";
-import { type CompanyMeta, ORDINAL_STREAM } from "#/platform/db/schema";
+import { ORDINAL_STREAM } from "#/kernel/search/ordinal";
 import type {
 	SourceAssignment,
 	SourceCompany,

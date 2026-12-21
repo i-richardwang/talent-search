@@ -1,7 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
-import { compileConditions, queryOfSpec } from "#/capabilities/search/compile";
-import { keywordsOf, NO_KEYWORDS } from "#/capabilities/search/keywords";
 import { KeywordBar } from "#/components/keyword-bar";
 import { QueryBar } from "#/components/query-bar";
 import { Block } from "#/components/ui/block";
@@ -14,6 +12,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { compileConditions, queryOfSpec } from "#/kernel/search/compile";
+import { keywordsOf, NO_KEYWORDS } from "#/kernel/search/keywords";
 import { labelsInSentence } from "#/kernel/search/query";
 import type { QueryInput } from "#/kernel/search/spec";
 import { HomeScreen } from "#/routes/-components/home-screen";

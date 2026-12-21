@@ -1,4 +1,4 @@
-import type { ConditionExplained } from "#/capabilities/search/explain";
+import type { ConditionExplained } from "#/kernel/search/explain";
 import type { QueryCondition } from "#/kernel/search/query";
 
 type Sample = {

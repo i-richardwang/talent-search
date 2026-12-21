@@ -1,8 +1,8 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { queryOfSpec } from "#/capabilities/search/compile";
 import type { QueryBarHandle } from "#/components/query-bar";
 import { SearchLists } from "#/components/sourcing-list-actions";
+import { queryOfSpec } from "#/kernel/search/compile";
 import type { SearchSpec } from "#/kernel/search/spec";
 import { ConversationDrawer } from "#/routes/s/$turnId/-components/conversation-drawer";
 import { DetailModal } from "#/routes/s/$turnId/-components/detail-modal";

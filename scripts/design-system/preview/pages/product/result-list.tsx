@@ -1,7 +1,4 @@
 import { useState } from "react";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import type { SearchOutcome } from "#/capabilities/search/result";
-import type { SearchMode } from "#/capabilities/search/turn-store";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
@@ -12,7 +9,10 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import type { SearchOutcome } from "#/kernel/search/result";
 import type { SearchSpec } from "#/kernel/search/spec";
+import type { SearchMode } from "#/kernel/search/turn";
 import { SKELETON_DELAY } from "#/routes/-lib/delayed";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";

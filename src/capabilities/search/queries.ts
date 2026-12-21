@@ -1,7 +1,5 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { defineQuery } from "../registry";
-import { discover, discoverInput, normalizeMatch } from "./discover";
 import {
 	addKeyword,
 	conditionsOfKeywords,
@@ -11,7 +9,9 @@ import {
 	type Keywords,
 	keywordTitle,
 	NO_KEYWORDS,
-} from "./keywords";
+} from "#/kernel/search/keywords";
+import { defineQuery } from "../registry";
+import { discover, discoverInput, normalizeMatch } from "./discover";
 import { peopleOf } from "./people";
 import { searchAs } from "./search";
 

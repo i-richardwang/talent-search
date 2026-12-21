@@ -7,8 +7,6 @@ import {
 	SparklesIcon,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import type { SearchMode } from "#/capabilities/search/turn-store";
-import type { homeLists } from "#/capabilities/sourcing/lists";
 import { SourcingListCard } from "#/components/sourcing-list-card";
 import { AppHome } from "#/components/ui/app-layout";
 import { Block, BlockLink } from "#/components/ui/block";
@@ -21,6 +19,8 @@ import { Icon } from "#/components/ui/icon";
 import { TextLink } from "#/components/ui/text-link";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import type { QueryInput } from "#/kernel/search/spec";
+import type { SearchMode } from "#/kernel/search/turn";
+import type { HomeList } from "#/kernel/sourcing-list";
 import { candidateSearch } from "../-lib/candidate-search";
 import {
 	ago,
@@ -44,7 +44,7 @@ export function HomeScreen({
 	error,
 	onQuery,
 }: {
-	lists?: Awaited<ReturnType<typeof homeLists>>;
+	lists?: HomeList[];
 	todos?: { follow: number; imports: number } | null;
 	understanding: boolean;
 	asked: "keyword" | undefined;

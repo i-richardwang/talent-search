@@ -1,9 +1,5 @@
 import { RotateCcwClock } from "lucide-react";
 import { type ComponentProps, useState } from "react";
-import {
-	FAULT_COPY,
-	FAULT_EXIT_LABEL,
-} from "#/capabilities/search/attempt-fault";
 import { Alert } from "#/components/ui/alert";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
@@ -17,6 +13,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
+import { FAULT_COPY, FAULT_EXIT_LABEL } from "#/kernel/search/attempt-fault";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { px, useMeasured } from "../../kit/readings";

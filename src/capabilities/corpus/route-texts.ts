@@ -1,5 +1,5 @@
 import type { Engagement } from "#/kernel/engagement";
-import type { Route } from "#/platform/db/schema";
+import type { Route } from "#/kernel/experience";
 import type { Extraction } from "./extract";
 
 export type RouteSource = {

@@ -1,10 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { processTurn } from "#/agents/search/runner";
 import { validateCommit } from "#/capabilities/search/commit-input";
-import { explainThread, type ThreadTurn } from "#/capabilities/search/explain";
-import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/capabilities/search/keywords";
-import { sanitizeFilters, sanitizeLimit } from "#/capabilities/search/params";
-import type { SearchOutcome } from "#/capabilities/search/result";
+import { explainThread } from "#/capabilities/search/explain";
 import { search, suggest } from "#/capabilities/search/search";
 import {
 	createTurn,
@@ -15,6 +12,10 @@ import {
 	restartTurn,
 } from "#/capabilities/search/turn-store";
 import { linkedLists } from "#/capabilities/sourcing/lists";
+import type { ThreadTurn } from "#/kernel/search/explain";
+import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/kernel/search/keywords";
+import { sanitizeFilters, sanitizeLimit } from "#/kernel/search/params";
+import type { SearchOutcome } from "#/kernel/search/result";
 import { profileConfigured } from "#/platform/ai/router";
 import { enabledModules, moduleEnabled } from "#/platform/runtime/deployment";
 import { authenticated } from "./auth-functions";

@@ -6,7 +6,6 @@ import {
 	UploadIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
-import type { ResumeSource } from "#/capabilities/pool/resume-files";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
@@ -17,6 +16,7 @@ import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { dots } from "#/kernel/format";
+import type { ResumeSource } from "#/kernel/resume";
 import {
 	type ProfileRange,
 	profileRangeOf,

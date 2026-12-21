@@ -5,9 +5,9 @@ import {
 	SparklesIcon,
 	TextSearchIcon,
 } from "lucide-react";
-import type { SearchMode } from "#/capabilities/search/turn-store";
 import { ChatInputAction } from "#/components/ui/chat-input";
 import { ChoiceMenu, type ChoiceMenuOption } from "#/components/ui/choice-menu";
+import type { SearchMode } from "#/kernel/search/turn";
 
 export const SEARCH_MODE_ICON: Record<SearchMode, LucideIcon> = {
 	conversation: MessageSquareTextIcon,

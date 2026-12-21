@@ -7,9 +7,9 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { RecentPage } from "#/capabilities/search/turn-store";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
+import type { RecentPage } from "#/kernel/search/turn";
 import { recentSearches } from "#/surfaces/rpc/search-functions";
 import { mergeHistory, RECENT_PAGE_SIZE } from "./recent";
 

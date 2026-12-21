@@ -8,6 +8,7 @@ import {
 	yearOfGraduationDate,
 } from "./education";
 import { EXPERIENCE_TYPES, type ExperienceType } from "./experience";
+import type { ProfileVisibility } from "./visibility";
 
 const label = z.string().trim().max(256);
 const period = z.string().trim().max(20);
@@ -231,3 +232,22 @@ export function assertPublishable(r: Resume, asOf: string) {
 	periods(r, asOf);
 	educationSegmentsOf(r);
 }
+
+export type ResumeSource = {
+	id: string;
+	source_kind: "pdf_resume" | "recruiting_batch";
+	has_file: boolean;
+	filename: string;
+	visibility: ProfileVisibility;
+	org_path: string | null;
+	day: string;
+	contacts: Resume["contacts"];
+	periods: {
+		company: string;
+		title: string;
+		start: string;
+		end: string;
+	}[];
+	can_remove: boolean;
+	latest: boolean;
+};

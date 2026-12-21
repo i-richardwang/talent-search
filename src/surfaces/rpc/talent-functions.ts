@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { assistTouch, touchDraftRequest } from "#/agents/workspace/touch-draft";
 import { runCommand } from "#/capabilities/executor";
-import { decisionSchema } from "#/capabilities/ingestion/decision";
 import { candidateBoard, candidateTodos } from "#/capabilities/pool/candidates";
 import { followUps } from "#/capabilities/pool/follow-ups";
 import {
@@ -20,6 +19,7 @@ import {
 	touchTakeover,
 } from "#/kernel/candidates";
 import { followUpFilters } from "#/kernel/follow-ups";
+import { decisionSchema } from "#/kernel/resume-import";
 import { optionalTouchSchema, touchSchema } from "#/kernel/touch";
 import { profileRangeOf } from "#/kernel/visibility";
 import { requireAbility } from "./auth-functions";

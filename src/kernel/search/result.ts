@@ -1,8 +1,9 @@
 import { DIM_KEYS, type DimKey, type Facet } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
+import type { ExperienceRecord, Route } from "#/kernel/experience";
+import type { PersonCard } from "#/kernel/person";
 import type { Claim } from "#/kernel/search/query";
 import type { PersonVerification, Verdict } from "#/kernel/search/verification";
-import type { Experience, PersonCard, Route } from "#/platform/db/schema";
 import type { EmptyReason } from "./empty";
 
 export type Evidence = {
@@ -12,7 +13,7 @@ export type Evidence = {
 	quote: string | null;
 	reason: string | null;
 	experienceId: number;
-	kind: Experience["kind"];
+	kind: ExperienceRecord["kind"];
 	claim: number;
 	route: Route;
 	phrase: string | null;
@@ -124,7 +125,7 @@ export type PersonDetail = {
 	educations: EducationEntry[];
 	interviews: InterviewEntry[];
 	timeline: (Pick<
-		Experience,
+		ExperienceRecord,
 		| "id"
 		| "kind"
 		| "experienceType"

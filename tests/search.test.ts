@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { compileConditions } from "#/capabilities/search/compile";
-import type { SearchFilters } from "#/capabilities/search/params";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { NOT_A_VALUE, VOCAB_KEYS } from "#/kernel/dimensions";
+import { compileConditions } from "#/kernel/search/compile";
+import type { SearchFilters } from "#/kernel/search/params";
 import type { SearchSpec } from "#/kernel/search/spec";
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
 import { evidenceField, tenureOf } from "#/routes/s/$turnId/-lib/evidence";
@@ -30,7 +30,7 @@ const run = async (query: string, filters = {}, limit?: number) => {
 		throw new Error("要求查询得有经历主张，只有人的条件排不出名次");
 	return outcome;
 };
-const { RESULT_PAGE } = await import("#/capabilities/search/weights");
+const { RESULT_PAGE } = await import("#/kernel/search/weights");
 const idsOf = (query: string) =>
 	compileConditions(parseQuery(query)).conditions.map((c) => c.id);
 

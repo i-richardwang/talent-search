@@ -2,8 +2,8 @@ import "./dom";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import type { Root } from "react-dom/client";
-import type { SearchFilters } from "#/capabilities/search/params";
-import type { RankedResult, SearchOutcome } from "#/capabilities/search/result";
+import type { SearchFilters } from "#/kernel/search/params";
+import type { RankedResult, SearchOutcome } from "#/kernel/search/result";
 import type {
 	Assessment,
 	PersonVerification,

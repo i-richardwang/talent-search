@@ -1,7 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { PencilLineIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
-import type { TouchEntry } from "#/capabilities/pool/person-touches";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
@@ -13,7 +12,7 @@ import { toast } from "#/components/ui/toast";
 import type { TouchTakeover } from "#/kernel/candidates";
 import { localDate } from "#/kernel/format";
 import { protectedNotice, STATUS_FIELD } from "#/kernel/person-status";
-import { type Touch, touchSchema } from "#/kernel/touch";
+import { type Touch, type TouchEntry, touchSchema } from "#/kernel/touch";
 import {
 	draftTouch,
 	recordTouch,

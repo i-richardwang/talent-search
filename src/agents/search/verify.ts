@@ -1,11 +1,11 @@
 import "@tanstack/react-start/server-only";
 import { saveVerdicts } from "#/capabilities/search/judged";
-import type { SearchFilters } from "#/capabilities/search/params";
 import {
 	loadVerificationPlan,
 	type VerificationPlan,
 } from "#/capabilities/search/verify";
 import { concurrently } from "#/kernel/concurrent";
+import type { SearchFilters } from "#/kernel/search/params";
 import {
 	aggregatePersonVerification,
 	type PersonVerification,

@@ -13,7 +13,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { search } from "#/capabilities/search/search";
-import { RESULT_MAX } from "#/capabilities/search/weights";
+import { RESULT_MAX } from "#/kernel/search/weights";
 import { pool } from "#/platform/db";
 
 type Case = { name: string; query: string; expect: string[]; reject: string[] };

@@ -1,10 +1,10 @@
 import type { ReactNode, Ref } from "react";
-import type { Keywords } from "#/capabilities/search/keywords";
-import type { Facets } from "#/capabilities/search/result";
 import { useDeployment } from "#/components/deployment-context";
 import { KeywordBar, type KeywordBarHandle } from "#/components/keyword-bar";
 import type { Condition } from "#/kernel/search/condition";
+import type { Keywords } from "#/kernel/search/keywords";
 import type { QueryCondition } from "#/kernel/search/query";
+import type { Facets } from "#/kernel/search/result";
 import { filterFields, textFilters } from "../-lib/filters";
 import type { View } from "../-lib/view-params";
 import { Earlier } from "./earlier";

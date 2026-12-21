@@ -7,7 +7,6 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { createContext, type ReactNode, use, useState } from "react";
-import type { RecentPage } from "#/capabilities/search/turn-store";
 import { DeploymentProvider } from "#/components/deployment-context";
 import {
 	permissionsFor,
@@ -15,6 +14,7 @@ import {
 } from "#/components/viewer-permissions";
 import { abilitiesOf } from "#/kernel/auth";
 import { ALL_MODULES, type DeploymentConfig } from "#/kernel/modules";
+import type { RecentPage } from "#/kernel/search/turn";
 import { type NavPrefs, navPrefsOf } from "#/routes/-lib/nav-prefs";
 import { StaticRecents } from "#/routes/-lib/recents";
 import type { currentUser } from "#/surfaces/rpc/auth-functions";

@@ -1,11 +1,11 @@
-import type {
-	InterviewEntry,
-	InterviewRoundEntry,
-} from "#/capabilities/search/result";
 import { Block } from "#/components/ui/block";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { dots } from "#/kernel/format";
+import type {
+	InterviewEntry,
+	InterviewRoundEntry,
+} from "#/kernel/search/result";
 
 function hasRoundEvaluation(round: InterviewRoundEntry): boolean {
 	return Boolean(

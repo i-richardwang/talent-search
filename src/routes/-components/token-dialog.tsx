@@ -27,9 +27,9 @@ import {
 	TOKEN_SCOPES,
 	type TokenLifetime,
 	type TokenScope,
+	type TokenSummary,
 } from "#/kernel/auth";
 import { dots, localDate } from "#/kernel/format";
-import type { TokenSummary } from "#/platform/auth/api-tokens";
 import {
 	issueApiToken,
 	loadApiTokens,

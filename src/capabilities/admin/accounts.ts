@@ -4,6 +4,7 @@ import { APIError } from "better-auth/api";
 import { hashPassword } from "better-auth/crypto";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { AccountAction } from "#/kernel/audit";
+import type { AccountRow, PasswordRefusal } from "#/kernel/auth";
 import {
 	abilitiesOf,
 	effectivePoolAccess,
@@ -395,16 +396,6 @@ export async function setUserDisabled(
 	);
 }
 
-export type AccountRow = {
-	poolAccess: PoolAccess;
-	username: string;
-	name: string;
-	admin: boolean;
-	disabled: boolean;
-	orgs: string[];
-	people: number;
-};
-
 export async function listAccounts(
 	needle: string,
 	page: unknown,
@@ -481,8 +472,6 @@ export async function organizations(account?: string): Promise<OrgNode[]> {
 		);
 	});
 }
-
-export type PasswordRefusal = "wrong" | "length";
 
 export async function changeOwnPassword(
 	headers: Headers,

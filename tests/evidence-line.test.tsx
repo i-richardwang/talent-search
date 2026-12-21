@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ClaimBasis, Evidence } from "#/capabilities/search/result";
+import type { ClaimBasis, Evidence } from "#/kernel/search/result";
 import {
 	EvidenceLine,
 	MissedClaims,

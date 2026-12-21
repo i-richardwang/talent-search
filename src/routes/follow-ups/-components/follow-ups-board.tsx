@@ -1,7 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarClockIcon, SearchXIcon, UsersIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import type { followUps } from "#/capabilities/pool/follow-ups";
 import { Roster } from "#/components/roster-cells";
 import {
 	FOLLOW_FILTER_OPTIONS,
@@ -14,6 +13,7 @@ import { FilterSelect } from "#/components/ui/filter-button";
 import { SearchBar } from "#/components/ui/search-bar";
 import { Tabs } from "#/components/ui/tabs";
 import type { TouchTakeover } from "#/kernel/candidates";
+import type { FollowUpsData } from "#/kernel/follow-ups";
 import { STATUS_FIELD } from "#/kernel/person-status";
 import type { Touch } from "#/kernel/touch";
 import {
@@ -24,8 +24,6 @@ import {
 import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { type FollowUpSearch, followUpSearch } from "../-search";
 import { FollowUpsTable } from "./follow-ups-table";
-
-export type FollowUpsData = Awaited<ReturnType<typeof followUps>>;
 
 export type FollowUpActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;

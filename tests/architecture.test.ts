@@ -276,6 +276,35 @@ test("接口路由只转交给入口层，认证路由转交给认证平台", ()
 	assert.deepEqual(direct, []);
 });
 
+/** 打进浏览器包的界面代码：页面路由与组件。接口路由只在服务端执行，另有规则。 */
+function isBrowserCode(file: string): boolean {
+	return (
+		file.startsWith("src/components/") ||
+		(file.startsWith("src/routes/") && !file.startsWith("src/routes/api/"))
+	);
+}
+
+test("界面代码只引用核心层与 RPC 入口：不碰平台、能力、智能体、其他入口与服务端启动代码，连类型引用也不例外", () => {
+	const allowed = (file: string) =>
+		isBrowserCode(file) ||
+		file.startsWith("src/kernel/") ||
+		file.startsWith("src/surfaces/rpc/") ||
+		file === "src/router.tsx" ||
+		file === "src/routeTree.gen.ts";
+	const browser = SOURCES.filter(isBrowserCode);
+	assert.ok(browser.length > 100, "路由与组件都在检查范围内");
+	const crossing = EDGES.filter(
+		(edge) => isBrowserCode(edge.from) && !allowed(edge.to),
+	).map((e) => `${e.from} → ${e.to}${e.typeOnly ? "（类型）" : ""}`);
+	assert.deepEqual(crossing, []);
+	// 核心层被界面代码直接打包，自己也不能把服务端模块带进来。
+	const leaking = EDGES.filter(
+		(edge) =>
+			edge.from.startsWith("src/kernel/") && !edge.to.startsWith("src/kernel/"),
+	).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(leaking, []);
+});
+
 test("入口层按通道分开：RPC、MCP、HTTP 与后台任务", () => {
 	const surfaces = SOURCES.filter((f) => layerOf(f) === "surfaces")
 		.map((f) => relative("src/surfaces", f))

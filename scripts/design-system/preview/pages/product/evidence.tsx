@@ -1,6 +1,4 @@
 import { useState } from "react";
-import { routeLabel } from "#/capabilities/search/evidence";
-import type { ClaimBasis, Evidence } from "#/capabilities/search/result";
 import { Dot } from "#/components/evidence-dot";
 import { Block } from "#/components/ui/block";
 import { Checkbox } from "#/components/ui/checkbox";
@@ -12,7 +10,9 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import type { Route } from "#/platform/db/schema";
+import type { Route } from "#/kernel/experience";
+import { routeLabel } from "#/kernel/search/evidence";
+import type { ClaimBasis, Evidence } from "#/kernel/search/result";
 import { ClaimEvidence } from "#/routes/s/$turnId/-components/claim-evidence";
 import {
 	EvidenceLine,

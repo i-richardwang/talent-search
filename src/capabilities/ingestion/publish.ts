@@ -9,6 +9,7 @@ import {
 	resumeSchema,
 	sanitized,
 } from "#/kernel/resume";
+import type { Decision } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import {
 	type ProfileRange,
@@ -17,7 +18,6 @@ import {
 } from "#/kernel/visibility";
 import { recordPeople } from "#/platform/audit/audit";
 import { asReader, authorizedRange } from "#/platform/db/snapshot";
-import type { Decision } from "./decision";
 import { exactPersonId, matches } from "./match";
 import {
 	activateRange,
