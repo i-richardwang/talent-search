@@ -7,9 +7,6 @@ import {
 } from "#/kernel/search/query";
 import { CLEARED_FILTERS, type View } from "./view-params";
 
-export const NARROW = "补充职级、部门等条件可以找得更准。";
-export const CONTINUE_LABEL = "继续找";
-
 export type EmptyNext =
 	| { kind: "act"; label: string; onClick: () => unknown }
 	| { kind: "say"; example?: string };
@@ -26,7 +23,6 @@ type Handlers = {
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
 	onSay?: (text: string) => unknown;
-	onContinue?: () => unknown;
 	canSay: boolean;
 };
 
@@ -149,15 +145,6 @@ const COPY: {
 		},
 	}),
 	unmet: (reason, h) => unmet(reason, h),
-	incomplete: (reason, h) => ({
-		title: reason.above
-			? `${reason.above} 及以上没有符合的人`
-			: "暂时没有找到符合的人",
-		hint: `${reason.above ? "更低职级的还没找完" : "还没找完"}。${NARROW}`,
-		next: h.onContinue
-			? { kind: "act", label: CONTINUE_LABEL, onClick: h.onContinue }
-			: say(h),
-	}),
 };
 
 function unmet({ nobody }: Unmet, h: Handlers): EmptyCopy {

@@ -244,7 +244,6 @@ describe("限定公司的经历", () => {
 			{ id: "intern", people: 1, problem: null },
 		]);
 		assert.equal(tried.total, 2);
-		assert.deepEqual(tried.unconfirmed, [], "没写判据的条件没有要看的段");
 	});
 
 	test("只剩排除也出名单：它和门槛一样只定去留，人才库里没有这种经历的人都在", async () => {
@@ -345,24 +344,6 @@ describe("限定公司的经历", () => {
 describe("写了判据的条件：一段经历算不算听确认过的结论", () => {
 	const risk = (criterion: string) => judged("风控", ["风控"], criterion);
 	const listed = (outcome: SearchOutcome) => ids(outcome.results).sort();
-	const named = async (
-		unconfirmed: { condition: QueryCondition; experienceId: number }[],
-	) => {
-		const { rows } = await pool.query<{
-			id: number;
-			person_id: string;
-			title: string;
-		}>(
-			"select id, person_id, title from experience where id = any($1::int[])",
-			[unconfirmed.map((u) => u.experienceId)],
-		);
-		const byId = new Map(rows.map((row) => [row.id, row]));
-		return unconfirmed.map((u) => {
-			const row = byId.get(u.experienceId);
-			return [u.condition.id, row?.person_id, row?.title];
-		});
-	};
-
 	before(async () => {
 		const one = (
 			personId: string,
@@ -391,119 +372,36 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		]);
 	});
 
-	test("没确认过的段不算数：人不上名单，名单标成不完整；最高一档也没确认完时说不出覆盖到哪一档，名单空着时成因就是它", async () => {
-		const outcome = evidence(
-			await execute(query(risk("本人做风控策略")), task),
-		);
-		assert.deepEqual(outcome.results, []);
-		assert.equal(outcome.total, 0);
-		assert.deepEqual(outcome.incomplete, { above: null });
-		assert.deepEqual(outcome.empty, { kind: "incomplete", above: null });
-		assert.equal(
-			outcome.facets.education.reduce((n, f) => n + f.n, 0),
-			0,
-			"分面也只数名单上的人",
-		);
-	});
-
-	test("确认过的段按结论：算的是证据，不算的不是命中；一个人有的段确认过、有的没有，按确认过的算；名单完整覆盖到比没确认完的人都高的最低一档，都确认完就不带这一项", async () => {
-		const criterion = "本人做风控策略或风控运营；卖风控系统的不算";
-		await conclude(task, criterion, true, ["T1", "T2"]);
-		await conclude(task, criterion, false, ["T3"]);
-		await conclude(task, criterion, true, ["T5"], "风控策略负责人");
-		const outcome = evidence(await execute(query(risk(criterion)), task));
-		assert.deepEqual(
-			listed(outcome),
-			["T1", "T2", "T5"],
-			"T4 那段原文还没确认，不在名单上",
-		);
-		assert.equal(outcome.total, 3);
-		assert.deepEqual(
-			outcome.incomplete,
-			{ above: "P7" },
-			"没确认完的是 P5 的 T4 和没有职级的 T5，比他们高的候选人里最低是 P7 的 T2",
-		);
-		assert.equal(outcome.empty, null);
-		const hitsOfT5 = (o: typeof outcome) =>
-			o.results
-				.find((r) => r.person.personId === "T5")
-				?.evidence.map((e) => e.title);
-		assert.deepEqual(
-			hitsOfT5(outcome),
-			["风控策略负责人"],
-			"没确认过的那一段不是证据",
-		);
-		const firstPage = await execute(query(risk(criterion)), task, {}, 1);
-		assert.equal(firstPage.results.length, 1);
-		assert.deepEqual(
-			firstPage.incomplete,
-			{ above: "P7" },
-			"看的是全部候选人，不是这一页",
-		);
-
-		await conclude(task, criterion, false, ["T5"], "风控系统售前");
-		await conclude(task, criterion, true, ["T4"]);
-		const read = evidence(await execute(query(risk(criterion)), task));
-		assert.deepEqual(listed(read), ["T1", "T2", "T4", "T5"]);
-		assert.equal(read.total, 4);
-		assert.equal("incomplete" in read, false, "都确认过了，不带这一项");
-		assert.deepEqual(
-			hitsOfT5(read),
-			["风控策略负责人"],
-			"判成不算的那一段不是证据",
-		);
-		const t5 = read.results.find((r) => r.person.personId === "T5");
-		assert.equal(t5?.basis[0]?.months, 24, "累计时长也不算它");
-	});
-
-	test("结论跟着判据的文字，不跟着条件别的写法：换了正则和 where 照用，换一条判据就按没确认过算", async () => {
-		const criterion = "本人做风控策略";
-		await conclude(task, criterion, true, ["T1"]);
-		await conclude(task, criterion, false, ["T2", "T3", "T4", "T5"]);
-		const rewritten = judged("策略", ["风控策略", "风控运营"], criterion, {
-			where: "e.months >= :m",
-			params: { m: 12 },
-		});
-		assert.deepEqual(listed(await execute(query(rewritten), task)), ["T1"]);
-		const other = await execute(query(risk("本人做过风控策略")), task);
-		assert.equal(other.total, 0);
-		assert.deepEqual(other.incomplete, { above: null });
-	});
-
-	test("结论只在产生它的那次找人任务里算数：别的任务、不属于任何任务的查询，同一条判据按没确认过算", async () => {
-		const criterion = "本人做风控策略";
-		await conclude(task, criterion, true, ["T1"]);
-		await conclude(task, criterion, false, ["T2", "T3", "T4", "T5"]);
-		assert.deepEqual(listed(await execute(query(risk(criterion)), task)), [
-			"T1",
-		]);
-		for (const elsewhere of [await openSearch(), null]) {
-			const outcome = await execute(query(risk(criterion)), elsewhere);
-			assert.equal(outcome.total, 0);
-			assert.deepEqual(outcome.incomplete, { above: null });
-		}
-	});
-
-	test("先存下的结论算数：同一段再交一个不同的结论不改", async () => {
-		const criterion = "本人做风控策略";
-		await conclude(task, criterion, true, ["T1"]);
+	test("未核验与不符合都保留，名单、分面和试搜人数一致，缓存跨轮生效", async () => {
+		const criterion = "风控从业";
+		const q = query(risk(criterion));
+		const first = evidence(await execute(q, task));
+		assert.ok(first.verifiable);
+		assert.ok(first.results.every((r) => r.verification.status === "pending"));
+		assert.equal(first.total, 5);
 		await conclude(task, criterion, false, ["T1"]);
-		await conclude(task, criterion, false, ["T2", "T3", "T4", "T5"]);
-		assert.deepEqual(listed(await execute(query(risk(criterion)), task)), [
-			"T1",
-		]);
+		await conclude(task, criterion, true, ["T2"]);
+		await conclude(task, criterion, true, ["T1"]);
+		const next = evidence(await execute(q, await openSearch()));
+		assert.equal(next.total, first.total);
+		assert.deepEqual(first.facets, next.facets);
+		assert.equal(next.results.at(-1)?.person.personId, "T1");
+		assert.equal(next.results.at(-1)?.verification.status, "unfit");
+		assert.equal(next.results[0]?.verification.status, "fit");
+		assert.equal((await probe(q, task)).total, first.total);
+		assert.deepEqual(listed(first), listed(next));
 	});
-
 	test("段的内容或解析结果变了，确认过的结论对不上：按没确认过算；变回去又对得上", async () => {
 		const criterion = "本人做风控策略";
 		await conclude(task, criterion, true, ["T1"]);
 		await conclude(task, criterion, false, ["T2", "T3", "T4", "T5"]);
 		const seen = async () => {
 			const outcome = await execute(query(risk(criterion)), task);
-			return [listed(outcome), outcome.incomplete];
+			return evidence(outcome).results.find((r) => r.person.personId === "T1")
+				?.verification.status;
 		};
-		const read = [["T1"], undefined];
-		const unread = [[], { above: null }];
+		const read = "fit";
+		const unread = "pending";
 		assert.deepEqual(await seen(), read);
 		try {
 			await pool.query(
@@ -533,239 +431,32 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		}
 	});
 
-	test("排除按人、按确认过的结论：有一段确认过算的人出局，还有段没确认的人是候选、不上名单，都确认过不算的人在名单上", async () => {
-		const criterion = "本人做风控策略";
-		const anyone: QueryCondition = {
-			id: "岗位",
-			label: "风控或产品岗位",
-			mode: "must",
-			from: "experience",
-			seek: { patterns: ["风控", "产品经理"] },
-			where: "true",
-		};
-		const noRisk = judged("做过风控策略", ["风控"], criterion, {
-			mode: "exclude",
-		});
-		const before = await execute(query(anyone, noRisk), task);
-		assert.deepEqual(listed(before), [], "该不该排除都还不知道");
-		assert.deepEqual(before.incomplete, { above: null });
-		assert.equal((await probe(query(anyone, noRisk), task)).candidates, 5);
-
-		await conclude(task, criterion, true, ["T1"]);
-		await conclude(task, criterion, false, ["T2", "T3"]);
-		const outcome = await execute(query(anyone, noRisk), task);
-		assert.deepEqual(listed(outcome), ["T2", "T3"], "T1 做过，出局");
-		assert.deepEqual(
-			outcome.incomplete,
-			{ above: "P6" },
-			"T4、T5 的段还没确认；T2、T3 确认完了",
-		);
-		const tried = await probe(query(anyone, noRisk), task);
-		assert.equal(tried.candidates, 4, "T1 不再是候选");
-		assert.deepEqual(await named(tried.unconfirmed), [
-			["做过风控策略", "T4", "产品经理"],
-			["做过风控策略", "T5", "风控策略负责人"],
-			["做过风控策略", "T5", "风控系统售前"],
-		]);
-
-		await conclude(task, criterion, true, ["T5"], "风控策略负责人");
-		await conclude(task, criterion, false, ["T4"]);
-		const done = await execute(query(anyone, noRisk), task);
-		assert.deepEqual(listed(done), ["T2", "T3", "T4"]);
-		assert.equal(done.incomplete, undefined, "T5 出局了，他另一段不用再确认");
-		assert.deepEqual(
-			(await probe(query(anyone, noRisk), task)).unconfirmed,
-			[],
-		);
-	});
-
-	test("排除上没确认的段也能改变人的否定条件：这个人是候选，段会被读到，不会无声消失", async () => {
-		const criterion = "本人做风控策略，只是参与项目的不算";
-		const noRisk = judged("做过风控策略", ["风控"], criterion, {
-			mode: "exclude",
-		});
-		const product: QueryCondition = {
-			id: "产品",
-			label: "现在是产品经理",
-			mode: "must",
-			from: "person",
-			where:
-				"exists (select 1 from experience x where x.person_id = p.person_id and x.title = '产品经理')",
-		};
-		const pending = await probe(query(product, noRisk), task);
-		assert.equal(pending.total, 0);
-		assert.equal(pending.candidates, 1, "T4 还在候选里");
-		assert.deepEqual(await named(pending.unconfirmed), [
-			["做过风控策略", "T4", "产品经理"],
-		]);
-		assert.deepEqual((await execute(query(product, noRisk), task)).incomplete, {
-			above: null,
-		});
-		await conclude(task, criterion, false, ["T4"]);
-		const outcome = await execute(query(product, noRisk), task);
-		assert.deepEqual(ids(outcome.results), ["T4"]);
-		assert.equal(outcome.incomplete, undefined);
-	});
-
-	test("只写判据、不写正则：范围里的每一段都是候选，确认过算的才是证据", async () => {
-		const criterion = "这一段是带业务指标的一线岗位";
-		const frontline: QueryCondition = {
-			id: "一线",
-			label: "带指标的一线岗位",
-			mode: "must",
-			from: "experience",
-			seek: { patterns: [], criterion },
-			where: "e.title ilike :t",
-			params: { t: "%风控系统%" },
-		};
-		const tried = await probe(query(frontline), task);
-		assert.equal(tried.conditions[0]?.people, 2, "T3 和 T5 各有一段在范围里");
-		assert.deepEqual(await named(tried.unconfirmed), [
-			["一线", "T3", "风控系统销售"],
-			["一线", "T5", "风控系统售前"],
-		]);
-		await conclude(task, criterion, true, ["T3"]);
-		await conclude(task, criterion, false, ["T5"], "风控系统售前");
-		const outcome = evidence(await execute(query(frontline), task));
-		assert.deepEqual(ids(outcome.results), ["T3"]);
-		assert.deepEqual(
-			outcome.results[0]?.evidence.map((h) => [h.title, h.route]),
-			[["风控系统销售", "role"]],
-			"证据是这一段登记的任职",
-		);
-		assert.equal(outcome.incomplete, undefined);
-	});
-
-	test("试跑：people 是字面对得上的人，含没确认过的，不含判成不算的；total 只数确认过的；列出候选人没确认过的段", async () => {
-		const criterion = "本人做风控策略或风控运营";
-		await conclude(task, criterion, true, ["T1", "T2"]);
-		await conclude(task, criterion, false, ["T3"]);
-		const tried = await probe(query(risk(criterion)), task);
-		assert.deepEqual(tried.conditions, [
-			{ id: "风控", people: 4, problem: null },
-		]);
-		assert.equal(tried.total, 2, "T1、T2；T4、T5 还没确认，不在名单上");
+	test("只有已核验符合的排除项会移出名单，包括仅排除的查询", async () => {
+		const criterion = "排除风控";
+		const q = query({ ...risk(criterion), mode: "exclude" });
+		const before = evidence(await execute(q, task));
 		assert.equal(
-			tried.candidates,
-			4,
-			"没确认过的都算数的话，名单上会有这四个人",
+			before.results.find((r) => r.person.personId === "T1")?.verification
+				.status,
+			"pending",
 		);
-		assert.deepEqual(await named(tried.unconfirmed), [
-			["风控", "T4", "产品经理"],
-			["风控", "T5", "风控策略负责人"],
-			["风控", "T5", "风控系统售前"],
-		]);
-		assert.deepEqual(tried.overflow, []);
-	});
-
-	test("试跑列出的段职级高的人在前，没有职级的在最后", async () => {
-		const tried = await probe(query(risk("本人做风控策略")), task);
-		assert.deepEqual(
-			(await named(tried.unconfirmed)).map(([, personId]) => personId),
-			["T1", "T2", "T3", "T4", "T5", "T5"],
+		await conclude(task, criterion, true, ["T1"]);
+		await conclude(task, criterion, false, ["T2"]);
+		const after = evidence(await execute(q, task));
+		assert.equal(after.total, before.total - 1);
+		assert.ok(!listed(after).includes("T1"));
+		assert.equal(
+			after.results.find((r) => r.person.personId === "T2")?.verification
+				.status,
+			"fit",
 		);
 	});
-
-	test("要看的只是条件自己选中的段：where 之外的段字面对得上也不用看", async () => {
-		const tried = await probe(
-			query({
-				...atJiachen,
-				seek: { patterns: ["推荐系统"], criterion: "本人做推荐系统" },
-			}),
-			task,
-		);
-		assert.equal(tried.conditions[0]?.people, 3);
-		assert.equal(tried.total, 0, "一段都没确认过");
-		assert.deepEqual(
-			(await named(tried.unconfirmed)).map(([, personId]) => personId).sort(),
-			["E1", "E2", "E4"],
-			"E1 在乙未的那段、E3 都不在这条条件里",
-		);
-	});
-
-	test("去掉一条必须的条件：只因为它被判成不算的人立刻上名单；从没确认过的人不上，名单标成不完整", async () => {
-		const risky = risk("本人做风控");
-		const strategy = judged("策略", ["策略"], "本人定策略");
-		await conclude(task, risky.seek.criterion, true, ["T1", "T4"]);
-		await conclude(task, risky.seek.criterion, true, ["T5"], "风控策略负责人");
-		await conclude(task, risky.seek.criterion, false, ["T5"], "风控系统售前");
-		await conclude(task, strategy.seek.criterion, true, ["T1", "T5"]);
-		await conclude(task, strategy.seek.criterion, false, ["T4"]);
-		const both = evidence(await execute(query(risky, strategy), task));
-		assert.deepEqual(listed(both), ["T1", "T5"]);
-		assert.equal(both.incomplete, undefined, "候选人的经历都确认过了");
-
-		const one = evidence(await execute(query(risky), task));
-		assert.deepEqual(
-			listed(one),
-			["T1", "T4", "T5"],
-			"T4 的风控早就确认过、算数，只是策略那条不算",
-		);
-		assert.equal(one.total, 3);
-		assert.deepEqual(
-			one.incomplete,
-			{ above: "P8" },
-			"P7 的 T2、P6 的 T3 以前不是候选，没人确认过",
-		);
-	});
-
-	test("先给必须和排除条件上没确认过的段，都确认完了才轮到加分条件；必须的条件判成不算的人，加分的段不用看；只剩加分的没确认完，名单不算不完整", async () => {
-		const must = risk("本人做风控");
-		const noPresales = judged("不要售前", ["售前"], "售前的经历不要", {
-			mode: "exclude",
-		});
-		const boost = judged("策略优先", ["风控"], "做策略的优先", {
-			mode: "boost",
-		});
-		const all = query(must, noPresales, boost);
-		const first = await probe(all, task);
-		assert.equal(first.candidates, 5, "没确认过的都算数的话，五个人都在名单上");
-		assert.equal(first.total, 0);
-		assert.deepEqual(
-			[...new Set(first.unconfirmed.map((u) => u.condition.id))].sort(),
-			["不要售前", "风控"],
-		);
-		assert.deepEqual(
-			(await named(first.unconfirmed)).filter(([id]) => id === "不要售前"),
-			[["不要售前", "T5", "风控系统售前"]],
-		);
-
-		await conclude(task, must.seek.criterion, true, ["T1", "T2", "T4", "T5"]);
-		await conclude(task, must.seek.criterion, false, ["T3"]);
-		await conclude(
-			task,
-			noPresales.seek.criterion,
-			false,
-			["T5"],
-			"风控系统售前",
-		);
-		const second = await probe(all, task);
-		assert.deepEqual(
-			[...new Set(second.unconfirmed.map((u) => u.condition.id))],
-			["策略优先"],
-		);
-		const owners = (await named(second.unconfirmed)).map(
-			([, personId]) => personId,
-		);
-		assert.deepEqual(
-			owners,
-			["T1", "T2", "T4", "T5", "T5"],
-			"T3 在必须的条件上判成不算，不是候选；T5 的两段都要看",
-		);
-		assert.equal(second.candidates, 4);
-		assert.equal(second.total, 4, "加分的条件没确认完不影响谁在名单上");
-		const outcome = await execute(all, task);
-		assert.equal(outcome.total, 4);
-		assert.equal(outcome.incomplete, undefined);
-	});
-
 	test("正则写不对：试跑把问题记在这一条上，执行时整份不能执行", async () => {
 		const broken = judged("坏正则", ["风控("], "本人做风控策略");
 		const tried = await probe(query(broken), task);
 		assert.equal(tried.conditions[0]?.people, null);
 		assert.match(tried.conditions[0]?.problem ?? "", /正则「风控\(」写不对/);
 		assert.equal(tried.total, null);
-		assert.deepEqual(tried.unconfirmed, []);
 		await assert.rejects(execute(query(broken), task), /坏正则.*不能执行/);
 	});
 });

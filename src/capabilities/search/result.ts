@@ -1,10 +1,15 @@
 import { DIM_KEYS, type DimKey, type Facet } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
 import type { Claim } from "#/kernel/search/query";
+import type { PersonVerification, Verdict } from "#/kernel/search/verification";
 import type { Experience, PersonCard, Route } from "#/platform/db/schema";
-import type { EmptyReason, Incomplete } from "./empty";
+import type { EmptyReason } from "./empty";
 
 export type Evidence = {
+	verdict: Verdict | null;
+	matchScore: number | null;
+	quote: string | null;
+	reason: string | null;
 	experienceId: number;
 	kind: Experience["kind"];
 	claim: number;
@@ -149,6 +154,7 @@ type PopulationResult = {
 };
 
 export type RankedResult = PopulationResult & {
+	verification: PersonVerification;
 	depth: number;
 	basis: (ClaimBasis | null)[];
 	evidence: Evidence[];
@@ -167,13 +173,14 @@ export type Facets = { [K in DimKey]: Facet<K>[] };
 type Outcome = {
 	facets: Facets;
 	total: number;
-	incomplete?: Incomplete;
+
 	empty: EmptyReason | null;
 };
 
 export type SearchOutcome =
 	| (Outcome & {
 			order: "evidence";
+			verifiable: boolean;
 			claims: Claim[];
 			results: RankedResult[];
 	  })

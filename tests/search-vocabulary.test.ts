@@ -62,19 +62,14 @@ test("写了判据的条件同样带出整项的写法：同义写法上的经�
 	const standing = async () => {
 		const outcome = await search(backend);
 		if (outcome.order !== "evidence") throw new Error("该是按证据排的名单");
-		return { people: ids(outcome), incomplete: outcome.incomplete };
+		return Object.fromEntries(
+			outcome.results.map((r) => [r.person.personId, r.verification.status]),
+		);
 	};
-	assert.deepEqual(await standing(), {
-		people: [],
-		incomplete: { above: null },
-	});
+	assert.deepEqual(await standing(), { V1: "pending", V2: "pending" });
 	await conclude(SEARCH, criterion, true, ["V1"]);
-	assert.deepEqual(await standing(), {
-		people: ["V1"],
-		incomplete: { above: null },
-	});
 	await conclude(SEARCH, criterion, false, ["V2"]);
-	assert.deepEqual(await standing(), { people: ["V1"], incomplete: undefined });
+	assert.deepEqual(await standing(), { V1: "fit", V2: "unfit" });
 });
 
 test("细词和它的上级都被捞到时都算命中", async () => {

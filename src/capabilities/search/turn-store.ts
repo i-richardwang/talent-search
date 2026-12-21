@@ -9,14 +9,12 @@ import {
 	type SearchSpec,
 } from "#/kernel/search/spec";
 import type { TraceStep } from "#/kernel/search/trace";
-import { profileConfigured } from "#/platform/ai/router";
 import { recordSearch } from "#/platform/audit/audit";
 import { db } from "#/platform/db";
 import type { SearchTurn } from "#/platform/db/schema";
 import { searchTurn } from "#/platform/db/schema";
-import type { DbExecutor } from "#/platform/db/snapshot";
 import type { AttemptFault } from "./attempt-fault";
-import { activeConditions, queryOfSpec } from "./compile";
+import { activeConditions } from "./compile";
 import { compileCondition } from "./execute";
 import { keywordsOf } from "./keywords";
 
@@ -57,7 +55,6 @@ async function insertTurn(
 		parent: SearchTurn | null;
 		rawText: string | null;
 		spec: SearchSpec | null;
-		run: boolean;
 	},
 ): Promise<SearchTurn> {
 	const id = newId();
@@ -70,7 +67,7 @@ async function insertTurn(
 			parentTurnId: row.parent?.id ?? null,
 			rawText: row.rawText,
 			spec: row.spec,
-			...(row.run && {
+			...(row.rawText !== null && {
 				attempt: newId(),
 				attemptStartedAt: sql`now()`,
 				trace: [],
@@ -141,14 +138,6 @@ async function admitWhere(input: QueryInput) {
 	}
 }
 
-function needsConfirming(mode: SearchMode, spec: SearchSpec): boolean {
-	return (
-		mode === "conversation" &&
-		profileConfigured("understanding") &&
-		queryOfSpec(spec).conditions.some((c) => !c.off && c.seek?.criterion)
-	);
-}
-
 /** 借链头行锁与唯一 parent_turn_id 保证查询链线性不分叉；返回的 attempt 须在事务提交后再交给搜索智能体处理。 */
 export async function createTurn(
 	owner: string,
@@ -167,7 +156,6 @@ export async function createTurn(
 				parent: null,
 				rawText: text,
 				spec,
-				run: text !== null,
 			});
 			return { turnId: head.id, attempt: head.attempt };
 		}
@@ -193,17 +181,6 @@ export async function createTurn(
 		if (tail.spec === null) {
 			await tx.delete(searchTurn).where(eq(searchTurn.id, tail.id));
 			tail = tail.parentTurnId ? await getRow(tail.parentTurnId, tx) : null;
-		} else if (tail.attempt !== null && !tail.attemptDone) {
-			await tx
-				.update(searchTurn)
-				.set({
-					attempt: null,
-					attemptStartedAt: null,
-					attemptHeartbeatAt: null,
-					attemptFault: null,
-					trace: null,
-				})
-				.where(eq(searchTurn.id, tail.id));
 		}
 		// 未理解轮只可能位于链尾；若用户正查看该轮，则以删除后的新链尾作为基线
 		const base = seen.spec ? seen : tail;
@@ -216,30 +193,21 @@ export async function createTurn(
 				parent: tail,
 				rawText: null,
 				spec: base.spec,
-				run: false,
 			});
 		const turn = await insertTurn(tx, {
 			owner,
 			parent,
 			rawText: text,
 			spec,
-			run: spec === null || needsConfirming(mode, spec),
 		});
 		return { turnId: turn.id, attempt: turn.attempt };
 	});
 }
 
-/** 心跳续租间隔与租约超时；独立于模型请求超时，排队和等待模型响应期间持续续租。 */
-export const HEARTBEAT_MS = 10_000;
-const LEASE_MS = 60_000;
-
-const lastBeat = sql`coalesce(${searchTurn.attemptHeartbeatAt}, ${searchTurn.attemptStartedAt})`;
-
-/** 租约过期视同进程中断，允许重试换发 attempt 令牌以隔离旧进程。 */
 const abandoned = sql`(${searchTurn.attempt} is not null
 	and not ${searchTurn.attemptDone}
 	and ${searchTurn.attemptFault} is null
-	and ${lastBeat} < now() - make_interval(secs => ${LEASE_MS / 1000}))`;
+	and ${searchTurn.attemptStartedAt} < now() - interval '90 seconds')`;
 
 const currentFault = sql<AttemptFault | null>`case when ${abandoned}
 	then 'broken' else ${searchTurn.attemptFault} end`;
@@ -258,54 +226,29 @@ export async function claimedTurn(
 	turnId: string,
 	attempt: string,
 ): Promise<SearchTurn | null> {
-	const row = await getRow(turnId);
-	return row?.attempt === attempt ? row : null;
+	const [row] = await db
+		.select()
+		.from(searchTurn)
+		.where(ownedBy(turnId, attempt));
+	return row ?? null;
 }
 
-/** 续租；返回 false 表示这次处理已被取代或已经结束。 */
-export async function renewAttempt(
-	turnId: string,
+export async function appendStep(
+	turn: Pick<SearchTurn, "id">,
 	attempt: string,
+	step: TraceStep,
 ): Promise<boolean> {
 	const rows = await db
 		.update(searchTurn)
-		.set({ attemptHeartbeatAt: sql`now()` })
-		.where(ownedBy(turnId, attempt))
+		.set({
+			trace: sql`${searchTurn.trace} || ${JSON.stringify([step])}::jsonb`,
+		})
+		.where(ownedBy(turn.id, attempt))
 		.returning({ id: searchTurn.id });
 	return rows.length > 0;
 }
 
-/**
- * 追加一步处理轨迹，persist 在同一事务里写下读经历的结论；返回 false 表示已被取代。
- * 写结论时与 createTurn 统一先锁链头，运行归属核验、轨迹追加与结论在同一事务内原子生效。
- */
-export async function appendStep(
-	turn: Pick<SearchTurn, "id" | "rootTurnId">,
-	attempt: string,
-	step: TraceStep,
-	persist?: (store: DbExecutor) => Promise<void>,
-): Promise<boolean> {
-	return db.transaction(async (tx) => {
-		if (persist)
-			await tx
-				.select({ id: searchTurn.id })
-				.from(searchTurn)
-				.where(eq(searchTurn.id, turn.rootTurnId))
-				.for("update");
-		const rows = await tx
-			.update(searchTurn)
-			.set({
-				trace: sql`${searchTurn.trace} || ${JSON.stringify([step])}::jsonb`,
-			})
-			.where(ownedBy(turn.id, attempt))
-			.returning({ id: searchTurn.id });
-		if (rows.length === 0) return false;
-		await persist?.(tx);
-		return true;
-	});
-}
-
-export type Settled = Partial<Pick<SearchTurn, "spec" | "notes">>;
+export type Settled = { spec: SearchSpec; notes?: TurnNotes | null };
 
 /** 处理完成：写下理解出的条件与说明，结束这次处理。 */
 export async function settleAttempt(
@@ -313,10 +256,12 @@ export async function settleAttempt(
 	attempt: string,
 	settled: Settled,
 ) {
-	await db
+	const [row] = await db
 		.update(searchTurn)
 		.set({ ...settled, attemptDone: true })
-		.where(ownedBy(turnId, attempt));
+		.where(ownedBy(turnId, attempt))
+		.returning({ id: searchTurn.id });
+	return Boolean(row);
 }
 
 /** 记下这次处理没有完成的原因，供页面提示与重试。 */
@@ -340,7 +285,6 @@ export async function restartTurn(
 		.set({
 			attempt: newId(),
 			attemptStartedAt: sql`now()`,
-			attemptHeartbeatAt: null,
 			attemptFault: null,
 			trace: [],
 		})

@@ -64,7 +64,6 @@ export function ResultList({
 	onReviseQuery,
 	onEditQuery,
 	onSay,
-	onContinue,
 	picks,
 	failure,
 }: {
@@ -82,15 +81,12 @@ export function ResultList({
 	onReviseQuery: (next: QueryCondition[]) => unknown;
 	onEditQuery?: (example?: string) => void;
 	onSay?: (text: string) => unknown;
-	onContinue?: () => unknown;
 	picks: Picks;
 	failure: { fault: AttemptFault; onRetry: () => unknown } | null;
 }) {
 	const { results, claims, order, total } = outcome;
 	const reach = reachOf(total);
-	const unsettled =
-		wait?.list === "skeleton" ||
-		(wait?.list === "keep" && results.length === 0);
+	const unsettled = wait?.list === "skeleton";
 	const skeleton = useDelayed(unsettled);
 	// 200ms 延迟内保留旧名单；无旧名单时先仅渲染表头，避免空态闪现
 	const blank = skeleton || (unsettled && results.length === 0);
@@ -219,7 +215,6 @@ export function ResultList({
 			<NoResults
 				mode={mode}
 				onChange={onChange}
-				onContinue={onContinue}
 				onEditQuery={onEditQuery}
 				onReviseQuery={onReviseQuery}
 				onSay={onSay}
@@ -228,8 +223,7 @@ export function ResultList({
 			/>
 		</div>
 	) : results.length > 0 ? (
-		// 后台补人期间已有结果仍可交互，不标记 aria-busy
-		<div aria-busy={wait && wait.list !== "keep" ? "true" : undefined}>
+		<div aria-busy={wait ? "true" : undefined}>
 			<ListView>
 				{head}
 				{rows}

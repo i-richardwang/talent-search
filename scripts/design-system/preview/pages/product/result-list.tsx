@@ -84,19 +84,13 @@ function List({
 
 type State =
 	| "list"
-	| "completing"
-	| "completingEmpty"
 	| "people"
 	| "refreshing"
 	| "searching"
 	| "empty"
 	| "failed";
 
-const COMPLETING: ListWait = { list: "keep", phase: "completing", since: null };
-
 const STATE_PROPS: Record<State, ListProps> = {
-	completing: { wait: COMPLETING },
-	completingEmpty: { outcome: EMPTY_OUTCOME, wait: COMPLETING },
 	empty: { outcome: EMPTY_OUTCOME },
 	failed: { fault: "unreachable" },
 	list: {},
@@ -134,8 +128,6 @@ function Playground() {
 						onChange={setState}
 						options={[
 							{ label: "按匹配度", value: "list" },
-							{ label: "正在补人", value: "completing" },
-							{ label: "正在补人，还没有人", value: "completingEmpty" },
 							{ label: "按人排", value: "people" },
 							{ label: "改筛选", value: "refreshing" },
 							{ label: "换问题", value: "searching" },
@@ -252,8 +244,7 @@ export function ResultListPage() {
 					"选择框一直在；按住 Shift 点选择框连选，Esc 清空已选。批量操作用选择非空时才出现的 Toolbar。",
 					`改筛选时旧名单留在原地调到六成；换问题时旧名单撤下，${SKELETON_DELAY / 1000} 秒后换成同形的占位行，表头说在做什么，等过 ${ELAPSED_SHOW_AFTER_MS / 1000} 秒写出秒数。`,
 					"列表不静默截断：说明已显示数、总数、排序和加载上限。",
-					"名单上只有 AI 确认过的人。直接改条件之后 AI 接着补上新进范围的人：名单照常可用，表头在人数后面写在做什么；名单上还没有人时画占位行，不抢先说没有这样的人。",
-					"候选人多到一轮确认不完时，名单从职级高的人起列到某一档，可以接着往下找：这句话在名单上方（见「加载、空态与报错」），名单空着时在空态里。",
+					"条件变化后立即重新检索，待核验的人选也会出现在名单中。",
 					"空态成因由检索层判定，这里为每种原因写出结论和下一步；理解失败不是空名单。",
 				],
 				usage: `<ResultList\n  outcome={outcome}\n  picks={usePicks(turnId, outcome)}\n  spec={spec}\n  turnId={turnId}\n  …\n/>`,

@@ -141,7 +141,7 @@ export const PRODUCT_ICONS: [
 	],
 	["PanelLeftClose", PanelLeftClose, "收起导航栏"],
 	["MessagesSquare", MessagesSquare, "对话"],
-	["Users", Users, "候选人较多，名单还不完整"],
+	["Users", Users, "候选人名单"],
 	["UserRound", UserRound, "登录账号"],
 	["LockKeyhole", LockKeyhole, "登录密码"],
 	["BookUser", BookUser, "外部人才库"],

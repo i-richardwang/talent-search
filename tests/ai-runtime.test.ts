@@ -12,7 +12,7 @@ const { leadingObject } = await import("#/platform/ai/repair");
 const { Rejected, runAgent, runStructured } = await import(
 	"#/platform/ai/runtime"
 );
-const { judgeSegments } = await import("#/agents/search/judge");
+const { assessPersonCondition } = await import("#/agents/search/assess");
 
 type Request = {
 	messages: { role: string; content: unknown }[];
@@ -73,16 +73,15 @@ test("截取首个完整对象，只容忍末尾多余的闭合括号", () => {
 });
 
 test("结构化抽取自动修复末尾多余括号：读经历的结论照收", async () => {
-	const requests = replaying([{ calls: [["judge", '{"fits":[2]}}}']] }]);
-	const fits = await judgeSegments({
-		label: "做过巡检",
-		criterion: "本人做设备巡检",
-		segments: [
-			{ n: 1, text: "岗位：销售" },
-			{ n: 2, text: "岗位：巡检员" },
-		],
+	const requests = replaying([
+		{ calls: [["assess", '{"items":[{"n":1,"verdict":"unfit"}]}}}']] },
+	]);
+	const results = await assessPersonCondition({
+		label: "巡检",
+		criterion: "设备巡检",
+		segments: ["岗位：销售"],
 	});
-	assert.deepEqual(fits, [2]);
+	assert.equal(results[0]?.verdict, "unfit");
 	assert.equal(requests.length, 1);
 });
 

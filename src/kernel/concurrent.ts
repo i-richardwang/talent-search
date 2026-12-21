@@ -23,11 +23,27 @@ export async function concurrently<T>(
 export function gate(limit: number) {
 	let running = 0;
 	const waiting: (() => void)[] = [];
-	return async <T>(work: () => Promise<T>): Promise<T> => {
+	return async <T>(
+		work: () => Promise<T>,
+		signal?: AbortSignal,
+	): Promise<T> => {
+		signal?.throwIfAborted();
 		if (running >= limit)
-			await new Promise<void>((resolve) => waiting.push(resolve));
+			await new Promise<void>((resolve, reject) => {
+				const resume = () => {
+					signal?.removeEventListener("abort", abort);
+					resolve();
+				};
+				const abort = () => {
+					waiting.splice(waiting.indexOf(resume), 1);
+					reject(signal?.reason);
+				};
+				waiting.push(resume);
+				signal?.addEventListener("abort", abort, { once: true });
+			});
 		else running++;
 		try {
+			signal?.throwIfAborted();
 			return await work();
 		} finally {
 			// 直接将并发槽位转交给队首等待者，不减少 running 计数

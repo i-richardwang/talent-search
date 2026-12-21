@@ -32,8 +32,6 @@ import { EXPLAIN_SAMPLES } from "../../samples/explain";
 import {
 	ANSWERED_TURN,
 	ASKING_TURN,
-	COMPLETING_TRACE,
-	COMPLETING_TURN,
 	FRESH_TURN,
 	LATEST_TURN,
 	LATEST_TURN_ID,
@@ -44,14 +42,7 @@ import {
 	THREAD,
 } from "../../samples/thread";
 
-type State =
-	| "settled"
-	| "asking"
-	| "earlier"
-	| "running"
-	| "failed"
-	| "completing"
-	| "notCompleted";
+type State = "settled" | "asking" | "earlier" | "running" | "failed";
 
 const STATES: Record<
 	State,
@@ -69,23 +60,6 @@ const STATES: Record<
 		earlier: THREAD.slice(0, 1),
 		latest: ASKING_TURN,
 		viewing: ASKING_TURN.id,
-	},
-	completing: {
-		fault: null,
-		progress: {
-			trace: COMPLETING_TRACE,
-			startedAt: COMPLETING_TURN.startedAt,
-		},
-		earlier: THREAD.slice(0, -1),
-		latest: COMPLETING_TURN,
-		viewing: COMPLETING_TURN.id,
-	},
-	notCompleted: {
-		fault: "unreachable",
-		progress: { trace: [], startedAt: COMPLETING_TURN.startedAt },
-		earlier: THREAD.slice(0, -1),
-		latest: COMPLETING_TURN,
-		viewing: COMPLETING_TURN.id,
 	},
 	earlier: {
 		fault: null,
@@ -151,8 +125,6 @@ function Playground() {
 							{ label: "看较早的结果", value: "earlier" },
 							{ label: "理解中", value: "running" },
 							{ label: "理解失败", value: "failed" },
-							{ label: "改条件后补人", value: "completing" },
-							{ label: "补人没成", value: "notCompleted" },
 						]}
 						value={state}
 					/>
@@ -237,14 +209,6 @@ function Faults() {
 	);
 }
 
-const IDLE = {
-	onAnswer: () => true,
-	onQuery: () => true,
-	onRetry: () => {},
-	understanding: true,
-	waiting: false,
-} as const;
-
 function Usage() {
 	const noop = () => {};
 	return (
@@ -307,7 +271,7 @@ function Usage() {
 				</Column>
 			</Example>
 			<Example
-				description="在条件上直接改的一次没有人说话，线程中间是一条带字的分隔线；改完有新进范围的候选人时，分隔线下面是 AI 补人的检索过程，做完收起。指针移到早先几次上，出现查看结果的图标链接。"
+				description="直接修改条件时，线程用分隔线记录本次编辑。指针移到较早的记录上，可以查看当时的搜索结果。"
 				title="直接改条件"
 			>
 				<Column>
@@ -323,22 +287,6 @@ function Usage() {
 						viewing={LATEST_TURN_ID}
 						waiting={false}
 					/>
-				</Column>
-			</Example>
-			<Example
-				description="改完条件 AI 还在补人：过程展开着，标题跟着正在做的那一步；这时可以接着说话，不用等它。"
-				title="改条件后补人"
-			>
-				<Column>
-					<Thread {...STATES.completing} {...IDLE} />
-				</Column>
-			</Example>
-			<Example
-				description="补人没成：分隔线下面说哪个环节出了问题，带重试；名单上已有的人仍然成立，名单上方另有同样的提示。"
-				title="补人没成"
-			>
-				<Column>
-					<Thread {...STATES.notCompleted} {...IDLE} />
 				</Column>
 			</Example>
 			<Example
@@ -410,7 +358,7 @@ export function ThreadPage() {
 					"每次的回应按前后两组条件的差别说加了什么、去掉了什么：加上的条件一条一行，点开是它实际要什么（工作内容、经历范围、累计时长），由服务端照真正执行的条件解析出来，属性名和名单上方的筛选同一套；去掉的写进句子用 labelsInSentence。",
 					"理解失败时说清是哪个环节出了问题：连不上和报错时需求没被读过，不能说成没读懂；线程里的提示带重试，名单那一列另有同样的下一步。",
 					"AI 每次最多问一件事：一句问话，第一项是现在按的那一种，其余每项是一句回答，点一下或按数字键就是把它当下一句需求说给 AI；不理就照现在的名单。最后一次才能点，有了下一次就收成一行。",
-					"检索人才库的过程进行中展开、完成后收起；查找的步骤只说人才库里有没有、有哪些写法，试搜只说哪一条没有人、哪一条写不对，不写人数（名单上的人数只在名单上说）；读经历的步骤写看了几段、几段符合，不给出任何一个人。",
+					"检索人才库的过程进行中展开、完成后收起；查找的步骤只说人才库里有没有、有哪些写法，试搜只说哪一条没有人、哪一条写不对，不写人数（名单上的人数只在名单上说）。",
 					"直接改条件的一次没有人说话，AI 也不回话；改完有新进范围的候选人时，AI 接着把他们的经历看完，分隔线下面是同样的检索过程，没成时是同样的提示和重试。",
 					"悬停或用键盘聚焦消息里的控件时显示时间和操作按钮。触屏上常显。",
 				],

@@ -15,6 +15,7 @@ const render = (wait: ListWait | null = null, total = 38) =>
 
 describe("这份名单是什么", () => {
 	test("人数和排序依据都在", () => {
+		assert.deepEqual(internalWordsIn(render()), []);
 		assert.match(render(), /^38\s*人 · 按匹配度排序$/);
 		assert.match(render(null, 1_200), /^1,200\s*人/);
 	});
@@ -23,17 +24,5 @@ describe("这份名单是什么", () => {
 		const seen = render({ list: "dim", phase: "searching", since: null });
 		assert.match(seen, /正在搜索/);
 		assert.doesNotMatch(seen, /38/);
-	});
-
-	test("AI 在补人：名单上已有的人照常成立，人数照写，后面跟着在做什么；一个人都还没有时只说在做什么", () => {
-		const completing = {
-			list: "keep",
-			phase: "completing",
-			since: null,
-		} as const;
-		const seen = render(completing);
-		assert.match(seen, /^38\s*人 · 按匹配度排序 · 正在补充符合条件的人…$/);
-		assert.deepEqual(internalWordsIn(seen), []);
-		assert.equal(render(completing, 0), "正在补充符合条件的人…");
 	});
 });

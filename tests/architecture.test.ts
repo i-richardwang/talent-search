@@ -288,3 +288,21 @@ test("入口层按通道分开：RPC、MCP、HTTP 与后台任务", () => {
 		);
 	assert.ok(surfaces.includes("jobs.ts"), "后台任务的注册入口");
 });
+
+test("查询编译与核验入口各自独立，确定性执行路径不触发核验", () => {
+	const entries = [
+		"src/agents/search/runner.ts",
+		"src/capabilities/search/execute.ts",
+	];
+	const seen = new Set(entries);
+	for (const file of seen)
+		for (const edge of EDGES) {
+			if (edge.from === file && !edge.typeOnly) seen.add(edge.to);
+		}
+	for (const file of [
+		"src/agents/search/verify.ts",
+		"src/agents/search/assess.ts",
+		"src/capabilities/search/verify.ts",
+	])
+		assert.ok(!seen.has(file), file);
+});

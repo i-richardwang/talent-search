@@ -44,8 +44,13 @@ export async function readSearchTurn(
 		title: head.title ?? labelsInSentence(conditions),
 		status: turn.fault ? "failed" : turn.settled ? "ready" : "working",
 		...(turn.fault ? { fault: faultText(turn.fault) } : {}),
-		conditions: conditions.map((c) => ({ label: c.label, mode: c.mode })),
+		conditions: conditions.map((c) => ({
+			conditionId: c.id,
+			label: c.label,
+			mode: c.mode,
+		})),
 		notes: turn.notes?.says || null,
+		verifiable: outcome?.order === "evidence" && outcome.verifiable,
 		total: outcome?.total ?? 0,
 		people: outcome ? peopleOf(outcome, actor, limit) : [],
 	};

@@ -24,6 +24,9 @@ function fact(p: Partial<Fact> & { personId: string }): Fact {
 		phrase: null,
 		engagement: null,
 		matchScore: null,
+		verdict: p.matchScore ? "fit" : null,
+		quote: null,
+		reason: null,
 		months: 24,
 		endDate: null,
 		seqL1: "技术",
@@ -60,15 +63,15 @@ const orderOf = (facts: Fact[], t?: Claim[], f?: SearchFilters) =>
 
 const yearsAgo = (n: number) => `${NOW.getFullYear() - n}-01-01`;
 
-describe("来源不参与名次", () => {
-	test("深度一样时，来源不同深度也一样", () => {
+describe("命中来源权重", () => {
+	test("原文补查低于岗位和主导技能", () => {
 		const role = depthOf([fact({ personId: "A", route: "role" })]);
 		const skill = depthOf([
 			fact({ personId: "A", route: "skill", engagement: "主导" }),
 		]);
 		const raw = depthOf([fact({ personId: "A", route: "description" })]);
 		assert.equal(role, skill);
-		assert.equal(role, raw);
+		assert.equal(role * 0.75, raw);
 	});
 
 	test("简历里做了很久的，排在一段早已离开的短任职记录前面", () => {
@@ -432,8 +435,9 @@ describe("必须与加分", () => {
 		const a = ranked.find((r) => r.personId === "A");
 		const b = ranked.find((r) => r.personId === "B");
 		assert.ok(
-			Math.abs((b?.depth ?? 0) - (a?.depth ?? 0) * ENGAGEMENT_FACTOR.提到) <
-				1e-12,
+			Math.abs(
+				(b?.depth ?? 0) - ((a?.depth ?? 0) / 0.75) * ENGAGEMENT_FACTOR.提到,
+			) < 1e-12,
 		);
 	});
 

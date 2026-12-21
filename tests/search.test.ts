@@ -222,7 +222,6 @@ describe("按字面捞", () => {
 	test("关键词捞到的都算数：不用谁确认，名单是完整的", async () => {
 		const outcome = await run("算法");
 		assert.ok(outcome.results.some((r) => r.person.personId === "T002"));
-		assert.equal(outcome.incomplete, undefined);
 	});
 });
 
@@ -397,7 +396,7 @@ describe("命中路径判定", () => {
 		const safety = {
 			query: { conditions: [judged("安全", ["安全"], criterion)] },
 		};
-		assert.equal(routes(await search(safety)), undefined, "还没确认，不上名单");
+		assert.deepEqual(routes(await search(safety)), ["role"]);
 		await conclude(SEARCH, criterion, true, ["T004"]);
 		assert.deepEqual(routes(await search(safety)), ["role"]);
 	});

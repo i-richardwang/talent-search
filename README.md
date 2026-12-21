@@ -117,6 +117,10 @@ bun run derive --refresh-align --limit 100   # 刷新旧提示词哈希的对齐
 
 在任意页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存且保持至少 `420px` 主画布宽度，窄屏自动切换非破坏性抽屉），也可在首页主框或 `⌘K` 快捷菜单直接交代需求。助手经 `POST /api/copilot`（同源会话、SSE 流式、上限 512 KiB）启动由服务端托管的持久化回合，刷新或切换标签页时经 `GET /api/copilot?sessionId=...` 自动重放并续流，停止按钮经 `DELETE /api/copilot?sessionId=...` 显式中止；多实例部署须保证同一会话的流式请求粘性路由到同一进程。对话历史与提议确认回执持久化在本人私有的 `copilot_session` / `copilot_message` 并与左侧最近记录统一呈现；搜人请求经脱敏桥调用 `ask_search` 立即切入 `/s/$turnId` 活画布，写操作经 `propose_operations` 输出待确认清单，最终由用户在界面确认后落库。
 
+### 按需核验经历
+
+搜索条件一经写入即可读取完整的字面命中名单。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, personIds }`，每次 1–25 个编号，重复编号只处理一次。只处理本人搜索及当前可见人员。SSE 先发缓存结果，再按核验完成顺序逐人发 `person`，最后发 `done`。其中 `verified`、`cached` 和 `failed` 分别统计新核验、无需调用和失败的人数。请求断开即取消，无需粘性会话。助手默认核验前 15 人。
+
 ### 个人工作台 MCP（`mcp`）
 
 账号在「访问令牌」中签发个人令牌（`仅查看` 或 `查看与维护`，库内只存 SHA-256，单账号最多 10 个有效令牌；停用账号自动撤销），连接 `/api/mcp/workspace`（上限 128 KiB）：
@@ -150,7 +154,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | `DATABASE_URL` | 是 | PostgreSQL 17 连接串 |
 | `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` | 是 | 会话密钥（≥32 字符）与固定访问 Origin |
 | `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` | 否 | 部署形态（默认 `workbench`）、模块增减与实例名 |
-| `LLM_BASE_URL` / `LLM_MODEL` | 否 | `blind` 区：查询理解、经历判定与评分（需工具调用，建议关闭 thinking）；长简历批次字节上限 `LLM_READ_BATCH_BYTES` |
+| `LLM_BASE_URL` / `LLM_MODEL` | 否 | `blind` 区：查询编译和按需核验共用此配置。`LLM_ASSESS_TIMEOUT_MS` 默认 25000，`LLM_ASSESS_CONCURRENCY` 默认 16 |
 | `EXTRACT_BASE_URL` / `EXTRACT_MODEL` | 否 | `blind` 区：经历抽取（需 `tool_choice=required`）；对齐与整理默认复用 |
 | `ALIGN_BASE_URL` / `ALIGN_MODEL` / `REVIEW_MODEL` | 否 | `blind` 区：序列对齐与词表整理独立端点/模型覆盖 |
 | `EMBED_BASE_URL` / `EMBED_MODEL` / `EMBED_SPACE_ID` | 否 | `blind` 区：词表近邻检索嵌入（更换模型或归一化须换 `EMBED_SPACE_ID`） |

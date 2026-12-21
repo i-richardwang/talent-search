@@ -11,7 +11,7 @@ import { RESULT_MAX, RESULT_PAGE } from "#/capabilities/search/weights";
 import { overseasValue } from "#/kernel/dimensions";
 import { ALL_MODULES } from "#/kernel/modules";
 import type { PersonCard } from "#/platform/db/schema";
-import { CLAIMS, COVERED } from "./conditions";
+import { CLAIMS } from "./conditions";
 
 type SampleExperience = PersonDetail["timeline"][number] & {
 	personId: string;
@@ -513,6 +513,10 @@ export function evidenceOn(
 			: [x.seqInferredL1, x.seqInferredL2];
 	return {
 		experienceId: x.id,
+		verdict: null,
+		matchScore: null,
+		quote: null,
+		reason: null,
 		kind: x.kind,
 		claim: 0,
 		phrase: null,
@@ -536,6 +540,11 @@ export function experience(id: number): SampleExperience {
 export const RESULTS: RankedResult[] = [
 	{
 		person: PEOPLE[0] as PersonCard,
+		verification: {
+			personId: (PEOPLE[0] as PersonCard).personId,
+			status: "fit",
+			claims: [],
+		},
 		depth: 86,
 		evidence: [
 			evidenceOn(experience(103), {
@@ -566,6 +575,11 @@ export const RESULTS: RankedResult[] = [
 	},
 	{
 		person: PEOPLE[1] as PersonCard,
+		verification: {
+			personId: (PEOPLE[1] as PersonCard).personId,
+			status: "fit",
+			claims: [],
+		},
 		depth: 78,
 		evidence: [
 			evidenceOn(experience(202), {
@@ -583,6 +597,11 @@ export const RESULTS: RankedResult[] = [
 	},
 	{
 		person: PEOPLE[2] as PersonCard,
+		verification: {
+			personId: (PEOPLE[2] as PersonCard).personId,
+			status: "fit",
+			claims: [],
+		},
 		depth: 102,
 		evidence: [
 			evidenceOn(experience(303), {
@@ -611,6 +630,11 @@ export const RESULTS: RankedResult[] = [
 	},
 	{
 		person: PEOPLE[5] as PersonCard,
+		verification: {
+			personId: (PEOPLE[5] as PersonCard).personId,
+			status: "fit",
+			claims: [],
+		},
 		depth: 76,
 		evidence: [
 			evidenceOn(experience(602), {
@@ -639,6 +663,11 @@ export const RESULTS: RankedResult[] = [
 	},
 	{
 		person: PEOPLE[3] as PersonCard,
+		verification: {
+			personId: (PEOPLE[3] as PersonCard).personId,
+			status: "fit",
+			claims: [],
+		},
 		depth: 67,
 		evidence: [
 			evidenceOn(experience(401), {
@@ -658,6 +687,11 @@ export const RESULTS: RankedResult[] = [
 	},
 	{
 		person: PEOPLE[4] as PersonCard,
+		verification: {
+			personId: (PEOPLE[4] as PersonCard).personId,
+			status: "fit",
+			claims: [],
+		},
 		depth: 36,
 		evidence: [evidenceOn(experience(501), { route: "description" })],
 		basis: [
@@ -728,16 +762,12 @@ export function firstOf(
 
 export const OUTCOME: SearchOutcome = {
 	order: "evidence",
+	verifiable: false,
 	claims: CLAIMS,
 	results: RESULTS,
 	facets: FACETS,
 	total: RESULTS.length,
 	empty: null,
-};
-
-export const INCOMPLETE_OUTCOME: SearchOutcome = {
-	...OUTCOME,
-	incomplete: COVERED,
 };
 
 export const PEOPLE_OUTCOME: SearchOutcome = {
@@ -751,15 +781,10 @@ export const PEOPLE_OUTCOME: SearchOutcome = {
 
 export const EMPTY_OUTCOME: SearchOutcome = {
 	order: "evidence",
+	verifiable: false,
 	claims: CLAIMS,
 	results: [],
 	facets: emptyFacets(),
 	total: 0,
 	empty: { kind: "unmet", nobody: [] },
-};
-
-export const INCOMPLETE_EMPTY_OUTCOME: SearchOutcome = {
-	...EMPTY_OUTCOME,
-	incomplete: COVERED,
-	empty: { kind: "incomplete", ...COVERED },
 };

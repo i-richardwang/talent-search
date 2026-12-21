@@ -1,10 +1,8 @@
 /** 在已恢复的旧库副本上运行。来源 schema 只读，目标为空且已由 db:push 建好。 */
 import "@tanstack/react-start/server-only";
-import { PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
 import { phraseContentSql } from "#/capabilities/corpus/phrases";
-import { SEGMENT_CONTENT } from "#/capabilities/search/verdict";
 import { pool } from "#/platform/db";
 import { corpusTransaction } from "#/platform/db/corpus-session";
 import { upgradePersonQueries } from "./upgrade-person-queries";
@@ -43,7 +41,6 @@ const commonBefore = [
 	"embedding_cache",
 	"completion_cache",
 	"derive_schedule",
-	"search_turn",
 ];
 async function importEmployeeArchive(archive: string) {
 	if (!/^[a-z_][a-z_0-9]{0,62}$/.test(archive))
@@ -83,6 +80,17 @@ async function importEmployeeArchive(archive: string) {
 				select ${select.join(",")} from ${src}.${ident(source)} s ${from}`);
 		}
 		for (const table of commonBefore) await copy(table);
+		await copy("search_turn", "search_turn", "", {
+			...Object.fromEntries(
+				["attempt", "attempt_started_at", "attempt_fault", "trace"].map(
+					(column) => [
+						column,
+						`case when s.raw_text is not null then s.${ident(column)} end`,
+					],
+				),
+			),
+			attempt_done: "s.raw_text is not null and s.spec is not null",
+		});
 		await copy("task_run", "task_run", "", {
 			trigger: "null",
 			processed: "null",
@@ -143,13 +151,6 @@ async function importEmployeeArchive(archive: string) {
 				) p on p.experience_id=old.id
 			) source where e.id=source.id`,
 			[catalogHash, ARCHIVE_TEXT_IDENTITY],
-		);
-		const content = new PgDialect().sqlToQuery(SEGMENT_CONTENT).sql;
-		await copy(
-			"experience_verdict",
-			"experience_verdict",
-			`left join ${src}.experience old on s.content=old.content_key||coalesce(old.derived_identity,'') left join experience e on e.id=old.id`,
-			{ content: `case when e.id is null then s.content else ${content} end` },
 		);
 		const audits = await copy(
 			"audit_event",

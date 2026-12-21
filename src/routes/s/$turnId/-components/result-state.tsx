@@ -42,16 +42,14 @@ export function ResultHeader({
 	order: SearchOutcome["order"];
 	total: number;
 }) {
-	const counted = !wait || (wait.list === "keep" && total > 0);
 	return (
 		<p className="flex min-w-0 items-center gap-1" role="status">
-			{counted && (
+			{!wait && (
 				<>
 					<span className="tabular-nums">{total.toLocaleString()}</span>
 					{` 人 · ${ORDER_LABEL[order]}`}
 				</>
 			)}
-			{counted && wait && " · "}
 			{wait && (
 				<Waiting key={wait.phase} phase={wait.phase} since={wait.since} />
 			)}
@@ -72,7 +70,6 @@ export function NoResults({
 	onReviseQuery,
 	onEditQuery,
 	onSay,
-	onContinue,
 }: {
 	reason: EmptyReason;
 	spec: SearchSpec;
@@ -81,13 +78,11 @@ export function NoResults({
 	onReviseQuery: (next: QueryCondition[]) => unknown;
 	onEditQuery?: (example?: string) => void;
 	onSay?: (text: string) => unknown;
-	onContinue?: () => unknown;
 }) {
 	const { title, hint, next } = emptyState(reason, {
 		mode,
 		conditions: queryOfSpec(spec).conditions,
 		onChange,
-		onContinue,
 		onReviseQuery,
 		onSay,
 		canSay: onEditQuery !== undefined,
@@ -162,7 +157,6 @@ export function ListFailed({
 const PHASE_TEXT: Record<SearchPhase, string> = {
 	understanding: "正在理解你的需求…",
 	searching: "正在搜索…",
-	completing: "正在补充符合条件的人…",
 };
 
 function Waiting({

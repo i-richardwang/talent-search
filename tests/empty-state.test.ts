@@ -30,7 +30,7 @@ function run(
 	let changed: Partial<View> | undefined;
 	let revised: QueryCondition[] | undefined;
 	let said: string | undefined;
-	let continued = false;
+
 	const copy = emptyState(
 		typeof reason === "function" ? reason(conditions) : reason,
 		{
@@ -46,9 +46,6 @@ function run(
 				onSay: (text: string) => {
 					said = text;
 				},
-				onContinue: () => {
-					continued = true;
-				},
 			}),
 			canSay: mode === "keyword" || ai,
 		},
@@ -58,7 +55,7 @@ function run(
 		`${copy.title}${copy.hint}${label(copy.next)}`,
 		MECHANISM,
 	);
-	return { ...copy, conditions, changed, revised, said, continued };
+	return { ...copy, conditions, changed, revised, said };
 }
 
 const label = (next: EmptyNext | null) =>
@@ -210,27 +207,6 @@ describe("条件全被停用", () => {
 	test("启用不是重写：取值一个都不能少", () => {
 		const s = run({ kind: "allDisabled" }, "~大模型/多模态,~+带团队/带项目");
 		assert.deepEqual(s.revised, compiled("大模型/多模态,+带团队/带项目"));
-	});
-});
-
-describe("名单还没列全", () => {
-	test("说找到了哪一档职级、更低的还在后面，出口是条件不变接着找", () => {
-		const s = run({ kind: "incomplete", above: "P7" }, "算法");
-		assert.equal(s.title, "P7 及以上没有符合的人");
-		assert.equal(
-			s.hint,
-			"更低职级的还没找完。补充职级、部门等条件可以找得更准。",
-		);
-		assert.equal(label(s.next), "继续找");
-		assert.deepEqual(
-			[s.changed, s.revised, s.continued],
-			[undefined, undefined, true],
-		);
-	});
-
-	test("最高一档也没找完时不说职级", () => {
-		const s = run({ kind: "incomplete", above: null }, "算法");
-		assert.equal(s.title, "暂时没有找到符合的人");
 	});
 });
 

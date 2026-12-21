@@ -80,6 +80,9 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 		);
 		assert.ok(turn?.spec, "理解完成，条件写进了记录");
 		steps = (turn.trace ?? []).map((step) => step.tool);
+		assert.ok(capture.bodies.every((body) => !body.includes("首席观星官")));
+		const { verifySearchPeople } = await import("#/agents/search/verify");
+		await verifySearchPeople(OWNER, turnId, SECRETS.personIds);
 	} finally {
 		capture.stop();
 	}
@@ -106,32 +109,18 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 		.filter(
 			(request) =>
 				request.tools?.length === 1 &&
-				request.tools[0]?.function.name === "judge",
+				request.tools[0]?.function.name === "assess",
 		);
-	assert.equal(reading.length, 1, "三段一批读完");
+	assert.equal(reading.length, 3, "每人独立核验");
 	const read = reading[0]?.messages.find((m) => m.role === "user")?.content;
 	const texts = [
 		...(read ?? "").matchAll(
 			/外部的经历，公司：星河科技\\n岗位：首席观星官\\n技能：推荐系统/g,
 		),
 	];
-	assert.equal(texts.length, 3, read ?? "");
+	assert.equal(texts.length, 1, read ?? "");
 	assert.doesNotMatch(answered, /首席观星官/, "经历的文字不进查询理解的对话");
-	// 前四步为同一轮并行工具调用，记录顺序不固定；后续读经历、判定与评分按序执行。
-	assert.deepEqual(steps.slice(0, 4).sort(), [
-		"discover",
-		"discover",
-		"find",
-		"probe",
-	]);
-	assert.deepEqual(steps.slice(4), ["read", "judge", "score"]);
-	const scoreRequests = bodies
-		.map((body) => JSON.parse(body))
-		.filter((r) => r.tools?.[0]?.function.name === "score");
-	assert.equal(scoreRequests.length, 1);
-	const scoreBatch = JSON.parse(scoreRequests[0].messages.at(-1).content);
-	assert.equal(scoreBatch.segments.length, 1, "同判据的三段相同文字只评分一次");
-	assert.deepEqual(Object.keys(scoreBatch).sort(), ["criterion", "segments"]);
+	assert.deepEqual(steps.sort(), ["discover", "discover", "find", "probe"]);
 	const prompt = bodies[0] ?? "";
 	assert.match(prompt, /档从低到高 C、B、A/, "评级流写档");
 	assert.match(prompt, /取值有 高潜池/, "状态流写取值");

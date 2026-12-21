@@ -55,6 +55,7 @@ import {
 // 保持稳定引用，避免结果返回前反复重绑键盘监听
 const NO_OUTCOME: SearchOutcome = {
 	order: "evidence",
+	verifiable: false,
 	claims: [],
 	results: [],
 	facets: emptyFacets(),
@@ -108,7 +109,6 @@ function Workbench() {
 		progress,
 	} = useAttempt(latest);
 	const pending = settledSpec === null;
-	const completable = !pending && !earlier;
 
 	const { mode } = turn;
 	const { abilities, copilot } = useViewerPermissions();
@@ -147,17 +147,12 @@ function Workbench() {
 	const spec = settledSpec ?? EMPTY_SPEC;
 	const outcome = result ?? NO_OUTCOME;
 	const { results, total } = outcome;
-	// 已有名单时仅在出现新步骤后才提示补人，避免无增量时闪现；空名单时始终提示，防止提前出现空态
-	const completing =
-		completable &&
-		working &&
-		((progress?.trace.length ?? 0) > 0 || results.length === 0);
 	const failed =
 		!earlier && attemptFault
 			? { fault: attemptFault, onRetry: retryAttempt }
 			: null;
 	const wait = listWait(
-		pending && working ? "understanding" : completing ? "completing" : null,
+		pending && working ? "understanding" : null,
 		progress?.startedAt ?? null,
 		nav,
 	);
@@ -173,11 +168,6 @@ function Workbench() {
 
 	const reviseSpec = (next: SearchSpec) =>
 		commit({ kind: "spec", spec: next }, { from: turnId });
-
-	const continueSearch =
-		mode === "conversation" && understanding
-			? () => reviseSpec(spec)
-			: undefined;
 
 	const reviseTo = (conditions: QueryCondition[]) =>
 		reviseSpec({ query: { conditions } });
@@ -285,11 +275,10 @@ function Workbench() {
 						root={thread[0]?.id}
 						canMore={canMore}
 						personId={personId}
-						failure={results.length === 0 ? failed : null}
+						failure={failed}
 						growing={nav.growing}
 						mode={mode}
 						onChange={updateView}
-						onContinue={continueSearch}
 						onEditQuery={
 							mode === "keyword" ? editSearch : editable ? editQuery : undefined
 						}
@@ -341,13 +330,6 @@ function Workbench() {
 						}
 						earlier={earlier}
 						facets={outcome.facets}
-						incomplete={
-							results.length > 0 && !(completable && working)
-								? (outcome.incomplete ?? null)
-								: null
-						}
-						notCompleted={results.length > 0 ? failed : null}
-						onContinue={continueSearch}
 						latestId={latest.id}
 						onViewChange={updateView}
 						turnId={turnId}

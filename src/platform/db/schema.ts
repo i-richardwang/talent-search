@@ -1542,12 +1542,9 @@ export const searchTurn = pgTable(
 		spec: jsonb("spec").$type<SearchSpec>(),
 		notes: jsonb("notes").$type<TurnNotes>(),
 		trace: jsonb("trace").$type<TraceStep[]>(),
-		/** 当前后台处理的租约 ID；重试时更换，写入步骤与结果须校验一致以防旧任务覆盖。 */
+		/** 自然语言编译 ID；重试时更换，写入步骤与结果须校验一致以防旧任务覆盖。 */
 		attempt: text("attempt"),
 		attemptStartedAt: timestamp("attempt_started_at", {
-			withTimezone: true,
-		}),
-		attemptHeartbeatAt: timestamp("attempt_heartbeat_at", {
 			withTimezone: true,
 		}),
 		attemptFault: text("attempt_fault"),
@@ -1584,9 +1581,9 @@ export const searchTurn = pgTable(
 				and (${t.attempt} is null) = (${t.trace} is null)`,
 		),
 		check(
-			"search_turn_done",
+			"search_turn_compile_done",
 			sql`case when ${t.rawText} is null
-				then not ${t.attemptDone} or ${t.attempt} is not null
+				then ${t.attempt} is null and not ${t.attemptDone}
 				else ${t.attemptDone} = (${t.spec} is not null) end`,
 		),
 		check(
@@ -1604,28 +1601,28 @@ export type SearchTurn = typeof searchTurn.$inferSelect;
 export const experienceVerdict = pgTable(
 	"experience_verdict",
 	{
-		rootTurnId: text("root_turn_id").notNull(),
+		rubricVersion: text("rubric_version").notNull(),
 		criterionKey: text("criterion_key").notNull(),
 		content: text("content").notNull(),
-		fits: boolean("fits").notNull(),
+		verdict: text("verdict", {
+			enum: ["fit", "borderline", "unfit"],
+		}).notNull(),
 		matchScore: integer("match_score"),
-		scoreTextKey: text("score_text_key"),
+		quote: text("quote"),
+		reason: text("reason"),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
 	},
 	(t) => [
-		primaryKey({ columns: [t.rootTurnId, t.criterionKey, t.content] }),
+		primaryKey({ columns: [t.rubricVersion, t.criterionKey, t.content] }),
 		check(
-			"experience_verdict_positive_score",
-			sql`(${t.matchScore} is null) = (${t.scoreTextKey} is null)
-			and (${t.matchScore} is null or (${t.fits} and ${t.matchScore} between 1 and 100))`,
+			"experience_verdict_tri_state_v1",
+			sql`${t.verdict} in ('fit','borderline','unfit')
+				and (${t.matchScore} is null or (${t.verdict} in ('fit','borderline') and ${t.matchScore} between 1 and 100))
+				and (${t.quote} is null or (${t.verdict} in ('fit','borderline') and char_length(${t.quote}) <= 160))
+				and (${t.reason} is null or char_length(${t.reason}) <= 120)`,
 		),
-		index("experience_verdict_scored_text")
-			.on(t.rootTurnId, t.criterionKey, t.scoreTextKey)
-			.where(sql`${t.scoreTextKey} is not null`),
-		foreignKey({
-			name: "experience_verdict_root",
-			columns: [t.rootTurnId],
-			foreignColumns: [searchTurn.id],
-		}).onDelete("cascade"),
 	],
 );
 

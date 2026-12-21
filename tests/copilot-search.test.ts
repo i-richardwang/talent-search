@@ -6,6 +6,7 @@ import type {
 } from "#/kernel/workspace-ops";
 import {
 	account,
+	answerChat,
 	answerCopilotStep,
 	type CopilotTurn,
 	exploreAndCapture,
@@ -148,8 +149,9 @@ test("AI 助手替用户搜人：搜索理解只拿到需求本身，结果只�
 		url: string;
 		status: string;
 		total: number;
-		people: { personId: string }[];
+		people: { personId: string; verification: { status: string } }[];
 	};
+	assert.ok(asked.people.every((p) => p.verification.status === "fit"));
 	assert.equal(asked.turnId, search.turnId);
 	assert.equal(asked.url, `/s/${search.turnId}`);
 	assert.equal(asked.status, "ready");
@@ -260,7 +262,7 @@ test("按需求搜人：没配搜索理解时哪里都不出现；中途停下�
 			A,
 			"copilot",
 			{ query: "推荐系统" },
-			{ signal: stopping.signal, progress: () => stopping.abort() },
+			{ signal: stopping.signal, artifact: () => stopping.abort() },
 		),
 	);
 	const [stopped] = (await listRecent(owner, 1)).rows;
@@ -749,4 +751,41 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 		new Set(detail?.searchRootIds),
 		new Set([first.turnId, second.turnId]),
 	);
+});
+
+test("编译完成先通知画布，核验全部失败仍返回初排名单", async () => {
+	const actor = await actorFor(await account("cs_degrade", [ORG]));
+	const events: string[] = [];
+	const restore = answerChat(() => {
+		events.push("assess");
+		return { items: [] };
+	});
+	const model = process.env.LLM_MODEL;
+	assert.ok(model);
+	try {
+		process.env.LLM_MODEL = "synthetic-unavailable";
+		const result = (await executeQuery(
+			askSearch(),
+			actor,
+			"copilot",
+			{ query: "推荐系统" },
+			{
+				artifact: (_, data) => events.push((data as { status: string }).status),
+			},
+		)) as {
+			status: string;
+			total: number;
+			people: { verification: { status: string } }[];
+		};
+		assert.deepEqual(events.slice(0, 3), ["running", "ready", "assess"]);
+		assert.equal(result.status, "ready");
+		assert.equal(result.total, 2);
+		assert.deepEqual(
+			result.people.map((p) => p.verification.status),
+			["pending", "pending"],
+		);
+	} finally {
+		restore();
+		process.env.LLM_MODEL = model;
+	}
 });

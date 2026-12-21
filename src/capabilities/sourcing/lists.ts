@@ -558,12 +558,11 @@ export async function listBoard(
 async function isolatedMatch(
 	store: DbExecutor,
 	spec: SearchSpec,
-	root: string,
 	person: string,
 ) {
 	await store.execute(sql`savepoint list_match`);
 	try {
-		return await matchPerson(store, queryOfSpec(spec), root, person);
+		return await matchPerson(store, queryOfSpec(spec), person);
 	} catch {
 		await store.execute(sql`rollback to savepoint list_match`);
 		console.warn("寻访清单匹配跳过无法执行的搜索条件");
@@ -620,7 +619,7 @@ export async function personLists(user: string, person: string) {
 					if (!row.root || !row.turn || !row.spec) continue;
 					let match = byRoot.get(row.root);
 					if (match === undefined) {
-						match = await isolatedMatch(store, row.spec, row.root, person);
+						match = await isolatedMatch(store, row.spec, person);
 						byRoot.set(row.root, match);
 					}
 					if (match)

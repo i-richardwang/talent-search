@@ -24,7 +24,7 @@ flowchart TB
     end
 
     subgraph L4["4 · agents（生成式模型唯一调用层）"]
-        SearchAgent["搜索编译器（blind）<br/>查询理解 · 逐段判定 · 证据评分"]
+        SearchAgent["搜索编译器（blind）<br/>查询编译 · 按人核验"]
         CopilotAgent["站内 AI 助手（workspace）<br/>多轮查证 · 提议预检 · 持久化流式执行"]
         ResumeAgent["简历视觉解析（offline-pii）<br/>按页读文看图 · 脱敏校验"]
         CorpusAgent["内置语料处理器（blind）<br/>单步结构化抽取 · 对齐 · 词表整理"]
@@ -99,7 +99,7 @@ flowchart TB
 
 | 原语 | 适用场景 | 机制 | 调用方 |
 | --- | --- | --- | --- |
-| **`runStructured`** | 单步即可确定输出的结构化编译任务 | 强制调用唯一提交工具，通过 Zod 与确定性 `accept()` 校验；不合格返回 `Rejected(reason)` 触发有限次定向自我修正 | 经历判定（`judge`）、证据评分（`score`）、联系纪要草稿（`touch-draft`）、内置语料解析与词表整理（`corpus/solver`） |
+| **`runStructured`** | 单步即可确定输出的结构化编译任务 | 强制调用唯一提交工具，通过 Zod 与确定性 `accept()` 校验；不合格返回 `Rejected(reason)` 触发有限次定向自我修正 | 单人单条件经历核验（`assess`）、联系纪要草稿（`touch-draft`）、内置语料解析与词表整理（`corpus/solver`） |
 | **`runAgent`** | 必须依赖中间观测决定下一步的多步探索任务 | 统一处理信任区核验、末尾多余括号修复（`trailingBrackets`）、工具并发上限、流式事件（`AgentEvent`）与 `AbortSignal` 级联中止 | 查询理解（`understand`）、站内 AI 助手（`copilot`）、PDF 简历视觉解析（`resume-parser`） |
 
 ### 2. 三类正交的工具原语
@@ -107,10 +107,16 @@ flowchart TB
 系统内存在三类定位清晰、互不越界的工具机制，共享底层契约但不强行混装：
 
 1. **领域能力（`src/capabilities/catalog.ts`）**：面向已认证 `Actor`、跨通道复用（`ui` / `copilot` / `mcp`）或强制写人员访问审计的业务读写原语。由 Capability Kernel 统一执行权限、信任区、Schema 裁剪与审计。
-2. **编译器私有工具（`src/agents/*`）**：绑定单次编译会话内部状态的探索与提交工具——如搜索编译器的 `discover` / `find` / `probe` / `read` / `submit`（绑定当前搜索链与试读预算）、简历解析器的 `read_page_text` / `view_page_image` / `submit_resume`（绑定 PDF 页状态）、AI 助手的 `propose_operations`（只做预检、不执行写入）。其中跨界复用的 `discover` 契约（Schema 与匹配词归一化）单一定义在 [`src/capabilities/search/discover.ts`](../src/capabilities/search/discover.ts)，被 `discover_catalog` 与搜索编译器共享。
+2. **编译器私有工具（`src/agents/*`）**：绑定单次编译会话内部状态的探索与提交工具——如搜索编译器的 `discover` / `find` / `probe` / `submit`（绑定当前搜索链）、简历解析器的 `read_page_text` / `view_page_image` / `submit_resume`（绑定 PDF 页状态）、AI 助手的 `propose_operations`（只做预检、不执行写入）。其中跨界复用的 `discover` 契约（Schema 与匹配词归一化）单一定义在 [`src/capabilities/search/discover.ts`](../src/capabilities/search/discover.ts)，被 `discover_catalog` 与搜索编译器共享。
 3. **离线语料队列协议（`src/capabilities/corpus/work-queue.ts`）**：系统级、无个人 `Actor` 的批处理领题与交卷协议（`derive_*` / `review_*`）。内置处理器在进程内直接领题、单步结构化作答、按回执定向重答；外部脚本或 Agent 通过 `/api/mcp/{derive,review}` 与 `/api/{derive,review}` 走同一队列、回答格式与语义版本校验，不绕经内部回环 HTTP。
 
 ---
+
+### 3. 搜索编译与核验
+
+自然语言轮次在一次受编号保护的更新中写入 `spec`、`notes` 和完成标志，超过 90 秒可换号重试。关键词及手动编辑直接写入最终条件。`execute` 与 `POST /api/search/verify` 共用短语展开、低频原文补查、沙箱谓词和按搜索链授权的快照。名单与分面保留待核验项，带判据的排除项只移除确认符合者。
+
+核验只为请求内可见人员读取缺失的经历原文，在快照内脱敏，释放事务后按人并发调用 `assess`。同一人的各条件并行求值，成功后一次写入 `experience_verdict`。缓存以核验版本和模型、判据摘要、经历内容及解析指纹为键，跨搜索复用，读取须重新命中可见经历。连接断开取消待办与在途调用，单人失败只返回该人的待核验状态。`ask_search` 在编译完成后通知画布，再核验前排人员并重读排名。
 
 ## 四、Capability Kernel（能力内核）
 
@@ -146,7 +152,7 @@ flowchart TB
 
 | 信任区 | 可接触数据 | 模型档位 | 端点借用规则 |
 | --- | --- | --- | --- |
-| **`blind`** | 经历原文、岗位、目录聚合计数（严禁含姓名、工号与联系方式） | `understanding`、`extract`、`align`、`review`、`embed` | 不跨区借用 |
+| **`blind`** | 经历原文、岗位、目录聚合计数（严禁含姓名、工号与联系方式） | `understanding`、`assess`、`extract`、`align`、`review`、`embed` | 不跨区借用 |
 | **`workspace`** | 当前账号可见的姓名、联系纪要与寻访清单 | `copilot`、`touch` | 可按档回退（本地调试便利，生产须配独立合规端点） |
 | **`offline-pii`** | 含姓名与联系方式的 PDF 整页文字与页面 PNG 图像 | `resume` | 严格只读 `RESUME_*`，绝不回退任何其他档 |
 

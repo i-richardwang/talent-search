@@ -75,6 +75,16 @@ const PROFILES = {
 			maxOutputTokens: positiveInt(env.LLM_MAX_OUTPUT_TOKENS, 16_000),
 		}),
 	},
+	assess: {
+		zone: "blind",
+		retries: 0,
+		budget: "request",
+		requires: "LLM_BASE_URL 与 LLM_MODEL",
+		resolve: (env) => ({
+			...prefixed(env, "LLM", 25_000),
+			timeoutMs: positiveInt(env.LLM_ASSESS_TIMEOUT_MS, 25_000),
+		}),
+	},
 	extract: {
 		zone: "blind",
 		retries: 4,

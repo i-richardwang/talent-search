@@ -1,5 +1,5 @@
 import { compileConditions } from "#/capabilities/search/compile";
-import type { EmptyReason, Incomplete } from "#/capabilities/search/empty";
+import type { EmptyReason } from "#/capabilities/search/empty";
 import { conditionsOfKeywords } from "#/capabilities/search/keywords";
 import type { Condition } from "#/kernel/search/condition";
 import {
@@ -78,8 +78,6 @@ export const KEYWORD_SPEC: { conditions: Condition[] } = {
 	}),
 };
 
-export const COVERED: Incomplete = { above: "L7" };
-
 const SCHOOL_E: Condition = {
 	about: "person",
 	mode: "must",
@@ -109,7 +107,6 @@ type EmptyCase<K extends EmptyReason["kind"]> = [
 ];
 
 const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
-	incomplete: [["incomplete", { kind: "incomplete", ...COVERED }, SPEC]],
 	unmet: [
 		[
 			"unmet · 一项没有人",

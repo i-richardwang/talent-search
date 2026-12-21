@@ -97,7 +97,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	const official = await execute(query, root);
 	assert.deepEqual(
 		official.results.map((r) => r.person.personId),
-		[ids[0]],
+		[ids[0], ids[1]],
 	);
 	for (const [i, id] of ids.entries()) {
 		const { matches } = await personLists(OWNER, id);
@@ -138,7 +138,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		new Map([
 			[list, "matched"],
 			[same.list, "matched"],
-			[other.list, "candidate"],
+			[other.list, "matched"],
 		]),
 	);
 	await changeList(OWNER, { kind: "delete_list", listId: same.list });

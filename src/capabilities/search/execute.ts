@@ -6,13 +6,16 @@ import { dots } from "#/kernel/format";
 import type { ModuleId } from "#/kernel/modules";
 import {
 	type Claim,
-	type Exclusion,
 	type Query,
 	type QueryCondition,
 	type Roles,
 	rolesOf,
 	seeks,
 } from "#/kernel/search/query";
+import {
+	aggregatePersonVerification,
+	type SegmentVerdict,
+} from "#/kernel/search/verification";
 import { escapeLike } from "#/kernel/sql";
 import {
 	compileWhere,
@@ -31,7 +34,6 @@ import { enabledModules } from "#/platform/runtime/deployment";
 import {
 	type EmptyReason,
 	emptyReason,
-	type Incomplete,
 	inactiveReason,
 	type Overflow,
 } from "./empty";
@@ -41,15 +43,7 @@ import {
 	type MatchedPhrases,
 	matchedPhrasesIn,
 } from "./phrases";
-import {
-	engagementWeight,
-	type Fact,
-	order,
-	type PopulationFact,
-	pageEvidence,
-	type Ranked,
-	rank,
-} from "./rank";
+import { type Fact, type PopulationFact, pageEvidence, rank } from "./rank";
 import {
 	type Evidence,
 	emptyFacets,
@@ -58,7 +52,7 @@ import {
 	type ResultPerson,
 	type SearchOutcome,
 } from "./result";
-import { criterionKey, SEGMENT_CONTENT } from "./verdict";
+import { criterionKey, rubricVersion, SEGMENT_CONTENT } from "./verdict";
 import {
 	ENGAGEMENT_FACTOR,
 	FACT_MAX,
@@ -197,14 +191,13 @@ function whereAll(conds: readonly SQL[]): SQL {
 		: sql``;
 }
 
-/** 物化临时表 hit；cond、fits、phrase_id 仅供执行外壳使用，不向模型 where 暴露（见 catalog.ts 的 HIT）。 */
-async function materializeHits(
+/** 构造 hit；cond、verdict、phrase_id 仅供执行外壳使用，不向模型 where 暴露（见 catalog.ts 的 HIT）。 */
+async function hitSelection(
 	store: DbExecutor,
 	conditions: readonly QueryCondition[],
 	matched: ReadonlyMap<number, MatchedPhrases>,
-	rootTurnId: string | null,
-	personId?: string,
-): Promise<void> {
+	personIds?: readonly string[],
+): Promise<SQL> {
 	const edges: { cond: number; phraseId: number }[] = [];
 	const whole: number[] = [];
 	const description = await descriptionMatches(
@@ -232,9 +225,18 @@ async function materializeHits(
 			for (const id of ids) rawHits.push({ cond, id });
 		}
 	}
-	await store.execute(sql`
-		create temp table hit on commit drop as
-		with primary_hits as (
+	const segments = personIds ? sql`requested` : sql`experience`;
+	return sql`
+		with ${
+			personIds
+				? sql`requested as (
+			select e.id, e.person_id, e.kind, e.unemployed, e.content_key,
+				e.extract_content_hash, e.seq_inferred_l1, e.seq_inferred_l2
+			from experience e where e.person_id = any(${sql.param(personIds)}::text[])
+		),`
+				: sql``
+		}
+		primary_hits as (
 			select q.cond, ep.experience_id, ep.route::text as route,
 				case when ep.route = 'skill' then ph.text end as phrase,
 				ep.phrase_id, ep.engagement::text as engagement
@@ -244,43 +246,42 @@ async function materializeHits(
 			) as q(cond, phrase_id)
 			join experience_phrase ep on ep.phrase_id = q.phrase_id
 			join phrase ph on ph.id = ep.phrase_id
+			${personIds ? sql`join requested e on e.id = ep.experience_id` : sql``}
 			union all
 			select w.cond, e.id,
 				case e.kind when 'internal' then 'role' else 'title' end,
 				null::text, null::int, null::text
 			from unnest(${sql.param(whole)}::int[]) as w(cond)
-			cross join experience e
+			cross join ${segments} e
 		), caught as (
-			select *, false as fallback from primary_hits
+			select * from primary_hits
 			${
 				rawHits.length
 					? sql`
 				union all
-				select f.cond, f.id, 'description', null::text, null::int, null::text, true
+				select f.cond, f.id, 'description', null::text, null::int, null::text
 				from unnest(
 					${sql.param(rawHits.map((r) => r.cond))}::int[],
 					${sql.param(rawHits.map((r) => r.id))}::int[]
 				) as f(cond, id)
 				where not exists (
-					select 1 from primary_hits p where p.cond=f.cond and p.experience_id=f.id)
+					select 1 from primary_hits p where p.cond = f.cond and p.experience_id = f.id)
 			`
 					: sql``
 			}
 		)
 		select k.cond, e.id as experience_id, e.person_id, k.route,
-			case when c.criterion_key is null then true else v.fits end as fits,
-			v.match_score, k.phrase, k.phrase_id, k.engagement, k.fallback
+			v.verdict, v.quote, v.reason, v.match_score, k.phrase, k.phrase_id, k.engagement
 		from caught k
 		join unnest(
 			${sql.param(criteria.map((c) => c.cond))}::int[],
 			${sql.param(criteria.map((c) => c.key))}::text[]
 		) as c(cond, criterion_key) on c.cond = k.cond
-		join experience e on e.id = k.experience_id
+		join ${segments} e on e.id = k.experience_id
 		left join experience_verdict v
-			on v.root_turn_id = ${rootTurnId}::text
+			on v.rubric_version = ${rubricVersion()}
 			and v.criterion_key = c.criterion_key and v.content = ${SEGMENT_CONTENT}
-		where ${personId ? sql`e.person_id = ${personId} and` : sql``} not e.unemployed and v.fits is distinct from false`);
-	await shareTemp(store, "hit");
+		where not e.unemployed`;
 }
 
 function segmentsOf(c: Compiled, index: number): SQL {
@@ -288,10 +289,6 @@ function segmentsOf(c: Compiled, index: number): SQL {
 		? sql`experience e join hit h on h.experience_id = e.id and h.cond = ${index}`
 		: sql`experience e`;
 }
-
-const COUNTED = sql`h.fits`;
-
-const UNCONFIRMED = sql`h.fits is null`;
 
 class Shell {
 	private readonly index: Map<QueryCondition, number>;
@@ -312,7 +309,6 @@ class Shell {
 		return c;
 	}
 
-	/** exclude 仅在 SQL 侧排除已确认命中，未确认段留由 unconfirmed 单独追踪。 */
 	gate(i: number): SQL {
 		const c = this.compiled(i);
 		const { condition } = c;
@@ -322,22 +318,12 @@ class Shell {
 			return sql`not exists (select 1 from ${segmentsOf(c, i)} ${whereAll([
 				own,
 				c.where,
-				...(seeks(condition) ? [COUNTED] : []),
+				...(condition.seek?.criterion ? [sql`h.verdict = 'fit'`] : []),
 			])})`;
 		const where = whereAll([own, c.where]);
 		return condition.minMonths
 			? sql`(select coalesce(sum(e.months), 0) from experience e ${where}) >= ${condition.minMonths}`
 			: sql`exists (select 1 from experience e ${where})`;
-	}
-
-	unconfirmed(i: number, person: readonly SQL[]): SQL {
-		const c = this.compiled(i);
-		return sql`
-			select ${i}::int as cond, e.id, e.person_id, bool_and(h.fallback) as fallback
-			from ${segmentsOf(c, i)}
-			join person p on p.person_id = e.person_id
-			${whereAll([c.where, UNCONFIRMED, ...person])}
-			group by e.id, e.person_id`;
 	}
 
 	view(filters: Pick<SearchFilters, "company" | "department" | "school">) {
@@ -372,7 +358,7 @@ class Shell {
 			else 1 end`;
 		return sql`
 			select distinct on (e.id) ${i}::int as cond, h.route,
-				h.fits, h.fallback, h.match_score as "matchScore", h.phrase, h.engagement, e.id, e.person_id,
+				h.verdict, h.quote, h.reason, h.match_score as "matchScore", h.phrase, h.engagement, e.id, e.person_id,
 				to_char(e.end_date, 'YYYY-MM-DD') as end_date, ${factSelect}
 			from ${segmentsOf(c, i)}
 			join person p on p.person_id = e.person_id
@@ -384,10 +370,11 @@ class Shell {
 
 type FactRow = {
 	cond: number;
-	fallback: boolean;
 	id: number;
 	route: Route;
-	fits: true | null;
+	verdict: Fact["verdict"];
+	quote: string | null;
+	reason: string | null;
 	matchScore: Fact["matchScore"];
 	phrase: string | null;
 	engagement: Engagement | null;
@@ -395,10 +382,8 @@ type FactRow = {
 	end_date: string | null;
 } & Pick<Fact, keyof DimSource>;
 
-type PendingFact = Fact & { fallback: boolean };
-
 type FactLoad =
-	| { kind: "loaded"; facts: Fact[]; unconfirmed: PendingFact[] }
+	| { kind: "loaded"; facts: Fact[] }
 	| { kind: "overflow"; claims: number[] };
 
 /** 此处不应用分面维度筛选，以便在内存中为各维独立计算分面计数。 */
@@ -408,8 +393,7 @@ async function fetchFacts(
 	claims: readonly number[],
 	person: readonly SQL[],
 ): Promise<FactLoad> {
-	if (claims.length === 0)
-		return { kind: "loaded", facts: [], unconfirmed: [] };
+	if (claims.length === 0) return { kind: "loaded", facts: [] };
 	const facts = sql.join(
 		claims.map((index) => sql`(${shell.facts(index, person)})`),
 		sql` union all `,
@@ -432,23 +416,12 @@ async function fetchFacts(
 			),
 		};
 	}
-	const counted: Fact[] = [];
-	const unconfirmed: PendingFact[] = [];
-	for (const {
-		person_id,
-		cond,
-		end_date,
-		fits,
-		fallback,
-		...dims
-	} of rows.rows) {
-		const at = position.get(cond);
-		if (at === undefined) throw new Error(`取数返回了不存在的主张 ${cond}`);
-		const fact = { ...dims, personId: person_id, claim: at, endDate: end_date };
-		if (fits) counted.push(fact);
-		else unconfirmed.push({ ...fact, fallback });
-	}
-	return { kind: "loaded", facts: counted, unconfirmed };
+	const loaded = rows.rows.map(({ person_id, cond, end_date, ...dims }) => {
+		const claim = position.get(cond);
+		if (claim === undefined) throw new Error("条件编号无效");
+		return { ...dims, personId: person_id, claim, endDate: end_date };
+	});
+	return { kind: "loaded", facts: loaded };
 }
 
 type PopulationRow = { person_id: string } & DimSource;
@@ -490,79 +463,105 @@ async function fetchPreferred(
 	return sets;
 }
 
-type Candidate = {
-	external: boolean;
-	personId: string;
-	level: string;
-	levelRank: number | null;
-};
+type Recalled = Pick<
+	Fact,
+	"personId" | "id" | "verdict" | "quote" | "reason" | "matchScore"
+> & { conditionId: string };
 
-type Unconfirmed = {
-	cond: number;
-	id: number;
-	personId: string;
-	fallback: boolean;
-};
+function criteria(query: Query) {
+	return query.conditions.filter((c) => !c.off && c.seek?.criterion);
+}
 
-async function fetchUnconfirmedExclusions(
+async function recall(
 	store: DbExecutor,
 	shell: Shell,
-	excludes: readonly Exclusion[],
-	personIds: string[],
-): Promise<Unconfirmed[] | null> {
-	if (excludes.length === 0 || personIds.length === 0) return [];
-	const eligible = [sql`p.person_id = any(${sql.param(personIds)}::text[])`];
-	const pending = sql.join(
-		excludes.map((c) => sql`(${shell.unconfirmed(shell.at(c), eligible)})`),
-		sql` union all `,
+	conditions: QueryCondition[],
+	ids: readonly string[],
+) {
+	if (!ids.length || !conditions.length) return [];
+	const parts = conditions.map((condition) => {
+		const i = shell.at(condition);
+		const c = shell.compiled(i);
+		return sql`
+			select distinct ${condition.id}::text as "conditionId", e.person_id as "personId",
+				e.id, h.verdict, h.quote, h.reason, h.match_score as "matchScore"
+			from ${segmentsOf(c, i)}
+			join person p on p.person_id = e.person_id
+			${whereAll([c.where, sql`p.person_id = any(${sql.param(ids)}::text[])`])}`;
+	});
+	return restricted(
+		store,
+		async () =>
+			(
+				await store.execute<Recalled>(
+					sql`${sql.join(parts, sql` union all `)} order by id`,
+				)
+			).rows,
 	);
-	const { rows } = await store.execute<{
-		cond: number;
-		id: number;
-		person_id: string;
-		fallback: boolean;
-	}>(sql`select * from (${pending}) pending limit ${FACT_MAX + 1}`);
-	if (rows.length > FACT_MAX) return null;
-	return rows.map((row) => ({
-		cond: row.cond,
-		id: row.id,
-		personId: row.person_id,
-		fallback: row.fallback,
+}
+
+function claimInputs(conditions: QueryCondition[], rows: Recalled[]) {
+	const groups = Map.groupBy(rows, (r) => r.conditionId);
+	return conditions.map(({ id, mode, label, seek }) => ({
+		conditionId: id,
+		mode,
+		label,
+		criterion: seek?.criterion ?? "",
+		segments: (groups.get(id) ?? []).map(
+			({ id, verdict, matchScore, quote, reason }) => ({
+				experienceId: id,
+				result: verdict
+					? ({
+							verdict,
+							score: matchScore,
+							quote,
+							reason,
+						} satisfies SegmentVerdict)
+					: null,
+			}),
+		),
 	}));
 }
 
-/** 加分条件的未确认段不影响名单完整性，仅必须与排除条件决定入围资格。 */
-function deciding(
+export async function verificationInputs(
+	store: DbExecutor,
 	query: Query,
-	unconfirmed: readonly Unconfirmed[],
-): Unconfirmed[] {
-	return unconfirmed.filter((u) => query.conditions[u.cond]?.mode !== "boost");
-}
-
-function heightOf(candidate: Candidate | undefined): number {
-	return candidate?.levelRank ?? Number.NEGATIVE_INFINITY;
-}
-
-function higherFirst(a: Candidate | undefined, b: Candidate | undefined) {
-	const [x, y] = [heightOf(a), heightOf(b)];
-	return x === y ? 0 : y - x;
-}
-
-function incompleteOf(
-	candidates: readonly Candidate[],
-	unconfirmed: readonly Unconfirmed[],
-): Incomplete | undefined {
-	if (unconfirmed.length === 0) return undefined;
-	if (candidates.some((c) => c.external)) return { above: null, mixed: true };
-	const byId = new Map(candidates.map((c) => [c.personId, c]));
-	let top = Number.NEGATIVE_INFINITY;
-	for (const u of unconfirmed)
-		top = Math.max(top, heightOf(byId.get(u.personId)));
-	let above: Candidate | null = null;
-	for (const c of candidates)
-		if (heightOf(c) > top && (!above || heightOf(c) < heightOf(above)))
-			above = c;
-	return { above: above?.level || null };
+	ids: readonly string[],
+) {
+	const conditions = criteria(query);
+	const verificationQuery = { conditions };
+	const { ready, problems, matched } = await prepareConditions(
+		store,
+		verificationQuery,
+	);
+	if (problems.some(Boolean)) throw new InvalidQueryError("搜索条件不可用");
+	const hits = await hitSelection(store, conditions, matched, ids);
+	// 恒真条件不执行模型 SQL，直接在 RLS 快照内读取命中段，省去临时表与重复关联。
+	const rows = conditions.every((c) => c.where === "true")
+		? (
+				await store.execute<Recalled>(sql`
+			select distinct (${sql.param(conditions.map((c) => c.id))}::text[])[h.cond + 1] as "conditionId",
+				h.person_id as "personId", h.experience_id as id,
+				h.verdict, h.quote, h.reason, h.match_score as "matchScore"
+			from (${hits}) h
+			order by id`)
+			).rows
+		: await materializeHits(store, hits, () =>
+				recall(store, new Shell(verificationQuery, ready), conditions, ids),
+			);
+	const byPerson = Map.groupBy(rows, (r) => r.personId);
+	const missing = ids.filter((id) => !byPerson.has(id));
+	if (missing.length) {
+		const visible = await store
+			.select({ personId: personCard.personId })
+			.from(personCard)
+			.where(inArray(personCard.personId, missing));
+		for (const { personId } of visible) byPerson.set(personId, []);
+	}
+	return [...byPerson].map(([personId, segments]) => ({
+		personId,
+		claims: claimInputs(conditions, segments),
+	}));
 }
 
 /** scope 缺省按搜索链发起人读取；不落搜索链的即时检索须显式传账号范围。 */
@@ -575,6 +574,8 @@ export async function execute(
 ): Promise<SearchOutcome> {
 	const roles = rolesOf(query);
 	const { claims } = roles;
+	const conditions = criteria(query);
+	const verifiable = conditions.length > 0;
 	return prepared(
 		query,
 		rootTurnId,
@@ -590,6 +591,7 @@ export async function execute(
 			if (disabledIds.length > 0)
 				return {
 					order: "evidence" as const,
+					verifiable,
 					claims,
 					...noOne(),
 					empty: {
@@ -600,37 +602,46 @@ export async function execute(
 			if (active(roles) === 0)
 				return {
 					order: "evidence" as const,
+					verifiable,
 					claims,
 					...noOne(),
 					empty: inactiveReason(query),
 				};
+			const shell = new Shell(query, ready);
 			const found = await restricted(store, () =>
-				evaluate(store, new Shell(query, ready), roles, filters),
+				evaluate(store, shell, roles, filters),
 			);
 			if (found.kind === "overflowEvidence")
-				return { order: "evidence", claims, ...noOne(), empty: found };
+				return {
+					order: "evidence",
+					verifiable,
+					claims,
+					...noOne(),
+					empty: found,
+				};
 			if (found.kind === "overflowPopulation")
 				return {
 					...(claims.length > 0
-						? { order: "evidence" as const, claims }
+						? { order: "evidence" as const, verifiable, claims }
 						: { order: "person" as const, claims: [] as [] }),
 					...noOne(),
 					empty: found,
 				};
-			const incomplete = incompleteOf(
-				found.candidates,
-				deciding(query, found.unconfirmed),
-			);
 			const empty = await emptyReason({
 				filters,
 				total: found.ranked.total,
-				incomplete,
 				nobody: () => nobodyOf(store, ready, query),
 			});
-			return present(store, found, claims, filters, limit, {
-				incomplete,
+			return present(
+				store,
+				found,
+				claims,
+				filters,
+				limit,
 				empty,
-			});
+				conditions,
+				shell,
+			);
 		},
 		scope,
 	);
@@ -661,10 +672,7 @@ type Evaluated =
 			kind: "ranked";
 			preferred: Set<string>[];
 			facts: Fact[];
-			candidateFacts: Fact[];
 			ranked: ReturnType<typeof rank>;
-			candidates: Candidate[];
-			unconfirmed: Unconfirmed[];
 	  };
 
 function active({ claims, gates, prefer, excludes }: Roles): number {
@@ -676,10 +684,12 @@ async function evaluate(
 	shell: Shell,
 	{ claims, gates, prefer, excludes }: Roles,
 	filters: SearchFilters,
-	personId?: string,
+	personIds?: readonly string[],
 ): Promise<Evaluated> {
 	const person = [
-		...(personId ? [sql`p.person_id = ${personId}`] : []),
+		...(personIds
+			? [sql`p.person_id = any(${sql.param(personIds)}::text[])`]
+			: []),
 		...[...gates, ...excludes].map((c) => shell.gate(shell.at(c))),
 		...shell.view(filters),
 	];
@@ -692,7 +702,7 @@ async function evaluate(
 			conditions: claims.filter((_, i) => contributors.has(i)),
 		};
 	}
-	const all = [...loaded.facts, ...loaded.unconfirmed];
+	const { facts } = loaded;
 	const people = claims.some((claim) => claim.mode === "must")
 		? undefined
 		: await fetchPopulation(store, person);
@@ -701,81 +711,21 @@ async function evaluate(
 		store,
 		shell,
 		prefer.map((c) => shell.at(c)),
-		(people ?? all).map((f) => f.personId),
+		(people ?? facts).map((f) => f.personId),
 	);
-	const now = new Date();
-	const judgedExcludes = excludes.filter((c) => c.seek?.criterion);
-	// 计算待确认排除项时不带分面筛选，确保切换分面时涉及的候选人也被纳入确认范围
-	const eligible =
-		judgedExcludes.length > 0
-			? order(
-					all,
-					people ?? all,
-					claims,
-					{},
-					now,
-					preferred,
-					engagementWeight,
-				).map((row) => row.personId)
-			: [];
-	const onExclusions = await fetchUnconfirmedExclusions(
-		store,
-		shell,
-		judgedExcludes,
-		eligible,
-	);
-	if (onExclusions === null)
-		return { kind: "overflowEvidence", conditions: judgedExcludes };
-	const undecided = new Set(onExclusions.map((u) => u.personId));
-	const decided = <T extends { personId: string }>(rows: T[]) =>
-		rows.filter((row) => !undecided.has(row.personId));
-	const facts = decided(loaded.facts);
-	const ranked = rank(
-		facts,
-		people ? decided(people) : facts,
-		claims,
-		filters,
-		now,
-		enabledModules(),
-		preferred,
-	);
-	const hoped =
-		loaded.unconfirmed.length > 0 || undecided.size > 0
-			? order(
-					all,
-					people ?? all,
-					claims,
-					filters,
-					now,
-					preferred,
-					engagementWeight,
-				)
-			: ranked.ranked;
-	const among = new Set(hoped.map((row) => row.personId));
-	const levels = new Map<string, PopulationFact>();
-	for (const row of people ?? all)
-		if (!levels.has(row.personId)) levels.set(row.personId, row);
 	return {
 		kind: "ranked",
 		preferred,
-		candidateFacts: all,
 		facts,
-		ranked,
-		candidates: hoped.map(({ personId }) => ({
-			personId,
-			external: levels.get(personId)?.talentType === "外部候选人",
-			level: levels.get(personId)?.level ?? "",
-			levelRank: levels.get(personId)?.levelRank ?? null,
-		})),
-		unconfirmed: [
-			...loaded.unconfirmed.map((fact) => ({
-				cond: conds[fact.claim] as number,
-				id: fact.id,
-				personId: fact.personId,
-				fallback: fact.fallback,
-			})),
-			...onExclusions,
-		].filter((u) => among.has(u.personId)),
+		ranked: rank(
+			facts,
+			people ?? facts,
+			claims,
+			filters,
+			new Date(),
+			enabledModules(),
+			preferred,
+		),
 	};
 }
 
@@ -788,15 +738,12 @@ async function present(
 	claims: Claim[],
 	filters: SearchFilters,
 	limit: number,
-	{
-		incomplete,
-		empty,
-	}: {
-		incomplete: Incomplete | undefined;
-		empty: EmptyReason | null;
-	},
+	empty: EmptyReason | null,
+	conditions: QueryCondition[],
+	shell: Shell,
 ): Promise<SearchOutcome> {
-	const counted = { facets, total, ...(incomplete && { incomplete }) };
+	const verifiable = conditions.length > 0;
+	const counted = { facets, total };
 	const page = ranked.slice(0, limit);
 	const personIds = page.map((row) => row.personId);
 	const people =
@@ -807,7 +754,7 @@ async function present(
 					.from(personCard)
 					.where(inArray(personCard.personId, personIds));
 	const personById = new Map(people.map((person) => [person.personId, person]));
-	if (claims.length === 0)
+	if (claims.length === 0 && !verifiable)
 		return {
 			order: "person",
 			claims: [],
@@ -819,14 +766,47 @@ async function present(
 			}),
 		};
 	if (page.length === 0)
-		return { order: "evidence", claims, results: [], ...counted, empty };
+		return {
+			order: "evidence",
+			verifiable,
+			claims,
+			results: [],
+			...counted,
+			empty,
+		};
 
+	const verificationRows = await recall(
+		store,
+		shell,
+		conditions.filter((c) => c.mode === "exclude"),
+		personIds,
+	);
+	const visibleIds = new Set(personIds);
+	for (const fact of facts) {
+		const claim = claims[fact.claim];
+		if (claim?.seek.criterion && visibleIds.has(fact.personId))
+			verificationRows.push({ ...fact, conditionId: claim.id });
+	}
+	const byPerson = Map.groupBy(verificationRows, (r) => r.personId);
 	const kept = pageEvidence(facts, claims, filters, new Set(personIds));
 	const ids = [...new Set([...kept.values()].flat().map((fact) => fact.id))];
-	const segments = await store
-		.select()
-		.from(experience)
-		.where(inArray(experience.id, ids));
+	const segments = ids.length
+		? await store
+				.select({
+					id: experience.id,
+					kind: experience.kind,
+					startDate: experience.startDate,
+					endDate: experience.endDate,
+					company: experience.company,
+					department: experience.department,
+					title: experience.title,
+					seqL1: experience.seqL1,
+					seqL2: experience.seqL2,
+					seqL3: experience.seqL3,
+				})
+				.from(experience)
+				.where(sql`${experience.id}=any(${sql.param(ids)}::int[])`)
+		: [];
 	const segById = new Map(segments.map((segment) => [segment.id, segment]));
 	const results: RankedResult[] = page.flatMap((row) => {
 		const person = personById.get(row.personId);
@@ -838,6 +818,10 @@ async function present(
 				return [
 					{
 						experienceId: segment.id,
+						verdict: fact.verdict,
+						matchScore: fact.matchScore,
+						quote: fact.quote,
+						reason: fact.reason,
 						kind: segment.kind,
 						claim: fact.claim,
 						route: fact.route,
@@ -857,12 +841,16 @@ async function present(
 			{
 				person,
 				depth: row.depth,
+				verification: aggregatePersonVerification(
+					row.personId,
+					claimInputs(conditions, byPerson.get(row.personId) ?? []),
+				),
 				basis: row.basis,
 				evidence,
 			},
 		];
 	});
-	return { order: "evidence", claims, results, ...counted, empty };
+	return { order: "evidence", verifiable, claims, results, ...counted, empty };
 }
 
 type ConditionProbe = {
@@ -874,12 +862,6 @@ type ConditionProbe = {
 type ProbeResult = {
 	conditions: ConditionProbe[];
 	total: number | null;
-	candidates: number | null;
-	unconfirmed: {
-		condition: QueryCondition;
-		experienceId: number;
-		fallback: boolean;
-	}[];
 	overflow: string[];
 };
 
@@ -904,8 +886,6 @@ export async function probe(
 		});
 		const none = {
 			total: null,
-			candidates: null,
-			unconfirmed: [],
 			overflow: [],
 		};
 		const runnable =
@@ -923,108 +903,32 @@ export async function probe(
 						? found.conditions.map((c) => c.id)
 						: [],
 			};
-		const byId = new Map(found.candidates.map((c) => [c.personId, c]));
-		const order = new Map(found.candidates.map((c, at) => [c.personId, at]));
-		const required = deciding(query, found.unconfirmed);
-		const pending = required.length ? required : found.unconfirmed;
-		const channels = Map.groupBy(pending, (u) => u.fallback);
-		const primary = channels.get(false) ?? [];
-		const fallbackHits = channels.get(true) ?? [];
-		const isExternal = (u: Unconfirmed) =>
-			byId.get(u.personId)?.external ?? false;
-		let outsideFirst = false;
-		if (
-			[primary, fallbackHits].some(
-				(rows) => rows.some(isExternal) && rows.some((u) => !isExternal(u)),
-			)
-		) {
-			// 按已判定数量选择先发队列，避免剩余一个名额时持续偏向同一侧。
-			const keys = new Set(
-				pending.flatMap(({ cond }) => {
-					const criterion = query.conditions[cond]?.seek?.criterion;
-					return criterion ? [criterionKey(criterion)] : [];
-				}),
-			);
-			const balance = await store.execute<{ outside_first: boolean }>(sql`select
-				count(*) filter(where p.talent_type='在职员工')>count(*) filter(where p.talent_type='外部候选人') as outside_first
-				from experience_verdict v join experience e on v.content=${SEGMENT_CONTENT} join person_card p using(person_id)
-				where v.root_turn_id=${rootTurnId} and v.criterion_key=any(${sql.param([...keys])}::text[])`);
-			outsideFirst = balance.rows[0]?.outside_first ?? false;
-		}
-		const ordered = (rows: Unconfirmed[]) => {
-			rows.sort(
-				(a, b) =>
-					higherFirst(byId.get(a.personId), byId.get(b.personId)) ||
-					(order.get(a.personId) ?? 0) - (order.get(b.personId) ?? 0) ||
-					a.cond - b.cond ||
-					a.id - b.id,
-			);
-			const queues = Map.groupBy(rows, isExternal);
-			const first = queues.get(outsideFirst) ?? [];
-			const second = queues.get(!outsideFirst) ?? [];
-			const interleaved: Unconfirmed[] = [];
-			for (let i = 0; i < Math.max(first.length, second.length); i++) {
-				const a = first[i];
-				const b = second[i];
-				if (a) interleaved.push(a);
-				if (b) interleaved.push(b);
-			}
-			return interleaved;
-		};
-		const seen = new Map<string, Set<number>>();
-		const unconfirmed: ProbeResult["unconfirmed"] = [];
-		for (const { cond, id, fallback } of [
-			...ordered(primary),
-			...ordered(fallbackHits),
-		]) {
-			const condition = query.conditions[cond];
-			const criterion = condition?.seek?.criterion;
-			if (!criterion) continue;
-			const ids = seen.get(criterion) ?? new Set<number>();
-			if (ids.has(id)) continue;
-			ids.add(id);
-			seen.set(criterion, ids);
-			unconfirmed.push({ condition, experienceId: id, fallback });
-		}
-		return {
-			conditions: results,
-			total: found.ranked.total,
-			candidates: found.candidates.length,
-			unconfirmed,
-			overflow: [],
-		};
+		return { conditions: results, total: found.ranked.total, overflow: [] };
 	});
 }
 
-/** 模型调用须在回调结束释放事务后执行。 */
-export async function withSearchFacts<T>(
+export function withSearchFacts<T>(
 	query: Query,
-	rootTurnId: string | null,
+	scope: Scope,
 	read: (
 		store: DbExecutor,
-		snapshot: {
-			ranked: Ranked[];
-			facts: Fact[];
-			candidates: Candidate[];
-			candidateFacts: Fact[];
-		},
+		ranked: readonly { personId: string }[],
+		facts: Fact[],
 	) => Promise<T>,
-): Promise<T | null> {
-	const roles = rolesOf(query);
-	return prepared(query, rootTurnId, async (store, ready, problems) => {
-		if (problems.some((p) => p !== null) || !active(roles)) return null;
-		const found = await restricted(store, () =>
-			evaluate(store, new Shell(query, ready), roles, {}),
-		);
-		if (found.kind !== "ranked") return null;
-		const { ranked, facts, candidates, candidateFacts } = found;
-		return read(store, {
-			ranked: ranked.ranked,
-			facts,
-			candidates,
-			candidateFacts,
-		});
-	});
+) {
+	return prepared(
+		query,
+		null,
+		async (store, ready, problems) => {
+			if (problems.some(Boolean)) return null;
+			const found = await restricted(store, () =>
+				evaluate(store, new Shell(query, ready), rolesOf(query), {}),
+			);
+			if (found.kind !== "ranked") return null;
+			return read(store, found.ranked.ranked, found.facts);
+		},
+		scope,
+	);
 }
 
 type ConditionSelection = {
@@ -1065,17 +969,21 @@ async function prepared<T>(
 	run: Run<T>,
 	scope: Scope = chainScope(rootTurnId),
 ): Promise<T> {
-	return withCorpusSnapshot(scope, (store) =>
-		preparedIn(store, query, rootTurnId, run),
-	);
+	return withCorpusSnapshot(scope, (store) => preparedIn(store, query, run));
 }
 async function preparedIn<T>(
 	store: DbExecutor,
 	query: Query,
-	rootTurnId: string | null,
 	run: Run<T>,
-	personId?: string,
+	personIds?: readonly string[],
 ): Promise<T> {
+	const { ready, problems, matched } = await prepareConditions(store, query);
+	if (!matched.size) return run(store, ready, problems);
+	const hits = await hitSelection(store, query.conditions, matched, personIds);
+	return materializeHits(store, hits, () => run(store, ready, problems));
+}
+
+async function prepareConditions(store: DbExecutor, query: Query) {
 	const checked = await Promise.all(
 		query.conditions.map((c) => (c.off ? null : compiledOf(c))),
 	);
@@ -1096,19 +1004,20 @@ async function preparedIn<T>(
 	for (const [i, one] of matched)
 		if ("problem" in one) problems[i] = { text: one.problem };
 	const ready = compiled.map((c, i) => (problems[i] === null ? c : null));
-	const clearHits = () => store.execute(sql`drop table if exists pg_temp.hit`);
-	await clearHits();
+	return { ready, problems, matched };
+}
+
+async function materializeHits<T>(
+	store: DbExecutor,
+	hits: SQL,
+	run: () => Promise<T>,
+) {
+	await store.execute(sql`create temp table hit on commit drop as ${hits}`);
 	try {
-		await materializeHits(
-			store,
-			query.conditions,
-			matched,
-			rootTurnId,
-			personId,
-		);
-		return await run(store, ready, problems);
+		await shareTemp(store, "hit");
+		return await run();
 	} finally {
-		await clearHits();
+		await store.execute(sql`drop table if exists pg_temp.hit`);
 	}
 }
 
@@ -1157,7 +1066,6 @@ function selectedOf(one: Compiled, i: number): SQL {
 export async function matchPerson(
 	store: DbExecutor,
 	query: Query,
-	root: string,
 	person: string,
 ) {
 	const roles = rolesOf(query);
@@ -1165,33 +1073,44 @@ export async function matchPerson(
 	return preparedIn(
 		store,
 		query,
-		root,
 		async (store, ready, problems) => {
 			if (problems.some(Boolean))
 				throw new InvalidQueryError("关联搜索的条件无法执行");
 			const found = await restricted(store, () =>
-				evaluate(store, new Shell(query, ready), roles, {}, person),
+				evaluate(store, new Shell(query, ready), roles, {}, [person]),
 			);
 			if (found.kind !== "ranked") throw new Error("候选人的经历超过搜索上限");
-			if (!found.candidates.length) return null;
-			const confirmed = found.ranked.total > 0;
-			const facts = confirmed ? found.facts : found.candidateFacts;
+			if (!found.ranked.total) return null;
+			const { facts } = found;
 			const hits = new Set<QueryCondition>([
 				...roles.gates,
 				...roles.prefer.filter((_, i) => found.preferred[i]?.has(person)),
 			]);
 			for (const fact of facts) {
 				const claim = roles.claims[fact.claim];
-				if (claim) hits.add(claim);
+				if (
+					claim &&
+					(claim.mode !== "boost" ||
+						!claim.seek.criterion ||
+						fact.verdict === "fit")
+				)
+					hits.add(claim);
 			}
+			const conditions = criteria(query);
+			const rows = await recall(store, new Shell(query, ready), conditions, [
+				person,
+			]);
+			const pending =
+				aggregatePersonVerification(person, claimInputs(conditions, rows))
+					.status !== "fit";
 			const labels = query.conditions
 				.filter((c) => hits.has(c))
 				.map((c) => c.label);
 			return {
-				status: confirmed ? ("matched" as const) : ("candidate" as const),
+				status: pending ? ("candidate" as const) : ("matched" as const),
 				labels,
 			};
 		},
-		person,
+		[person],
 	);
 }

@@ -22,19 +22,21 @@ export async function matching<T>(
 	run: () => Promise<T>,
 	subject = "正则",
 ): Promise<{ value: T } | { problem: string }> {
-	await store.execute(sql.raw("savepoint matching"));
+	await store.execute(
+		sql.raw(
+			`savepoint matching; set local statement_timeout = '${MATCH_TIMEOUT}'`,
+		),
+	);
 	try {
-		await store.execute(
-			sql.raw(`set local statement_timeout = '${MATCH_TIMEOUT}'`),
-		);
 		return { value: await run() };
 	} catch (error) {
 		const problem = regexProblem(error);
 		if (problem === null) throw error;
 		return { problem: `${subject}${problem}` };
 	} finally {
-		await store.execute(sql.raw("rollback to savepoint matching"));
-		await store.execute(sql.raw("release savepoint matching"));
+		await store.execute(
+			sql.raw("rollback to savepoint matching; release savepoint matching"),
+		);
 	}
 }
 
@@ -42,7 +44,6 @@ async function matchPhrases(
 	store: DbExecutor,
 	seek: Seek,
 ): Promise<MatchedPhrases> {
-	if (seek.patterns.length === 0) return { phraseIds: [] };
 	const result = await matching(store, () =>
 		store.execute<{ id: number }>(sql`
 			with caught as (
@@ -70,19 +71,32 @@ export async function matchedPhrasesIn(
 ) {
 	const result: MatchedPhrases[] = [];
 	for (const seek of seeks) {
-		let problem: string | undefined;
+		if (seek.patterns.length === 0) {
+			result.push({ phraseIds: [] });
+			continue;
+		}
+		const checked = await matching(store, () =>
+			store.execute(
+				sql`select '' ~* pattern from unnest(${sql.param(seek.patterns)}::text[]) as pattern`,
+			),
+		);
+		if ("value" in checked) {
+			result.push(await matchPhrases(store, seek));
+			continue;
+		}
+		let problem = checked.problem;
 		for (const pattern of seek.patterns) {
-			const checked = await matching(
+			const single = await matching(
 				store,
 				() => store.execute(sql`select '' ~* ${pattern}`),
 				`正则「${pattern}」`,
 			);
-			if ("problem" in checked) {
-				problem = checked.problem;
+			if ("problem" in single) {
+				problem = single.problem;
 				break;
 			}
 		}
-		result.push(problem ? { problem } : await matchPhrases(store, seek));
+		result.push({ problem });
 	}
 	return result;
 }

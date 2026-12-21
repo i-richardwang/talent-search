@@ -7,10 +7,12 @@ import {
 	TURN_PEOPLE_MAX,
 	turnIdSchema,
 } from "#/capabilities/search/turns";
+import { VERIFY_PEOPLE_MAX } from "#/capabilities/search/verify";
 import { stepTitle } from "#/kernel/search/trace";
 import { type CopilotSearch, SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { profileConfigured } from "#/platform/ai/router";
 import { processTurn } from "./runner";
+import { verifySearchPeople } from "./verify";
 
 const ASK_PEOPLE_DEFAULT = 15;
 const NAME_MIN = 2;
@@ -37,7 +39,7 @@ export function askSearch(withheld: readonly string[] = []) {
 		serial: true,
 		prerequisite: () =>
 			profileConfigured("understanding") ? null : "AI 搜索还没开通",
-		description: `用一句话需求替用户发起搜索，和在搜索页输入一句话一样：会理解需求、定条件、必要时查看经历，可能要几十秒。query 只写对人的要求（经历、技能、公司、行业、年限等），不要写具体人名，也不要复述对话。要在某次搜索基础上补充或修改需求，传 fromTurnId，query 只写这次补充的话。返回这次搜索的 turnId、url、条件、理解说明、命中总人数和排在前面的人（默认 ${ASK_PEOPLE_DEFAULT} 人）。status 为 failed 时看 fault。`,
+		description: `用一句话需求替用户发起搜索，和在搜索页输入一句话一样：先按条件列出名单，再核验前排人选。pending 表示尚未核验，不能当作已符合。query 只写对人的要求（经历、技能、公司、行业、年限等），不要写具体人名，也不要复述对话。要在某次搜索基础上补充或修改需求，传 fromTurnId，query 只写这次补充的话。返回这次搜索的 turnId、url、条件、理解说明、命中总人数和排在前面的人（默认 ${ASK_PEOPLE_DEFAULT} 人）。status 为 failed 时看 fault。`,
 		input: z.object({
 			query: z.string().trim().min(1).max(1000),
 			fromTurnId: turnIdSchema.optional(),
@@ -60,25 +62,41 @@ export function askSearch(withheld: readonly string[] = []) {
 				title: query.slice(0, SEARCH_TITLE_MAX),
 				status: "running",
 			} satisfies CopilotSearch);
-			if (attempt)
-				await processTurn(turnId, attempt, {
+			const ready =
+				attempt &&
+				(await processTurn(turnId, attempt, {
 					signal,
 					onStep: (step) => {
 						const { action, keyword } = stepTitle(step);
 						progress?.(keyword ? `${action}：${keyword}` : action);
 					},
-				});
+				}));
 			signal?.throwIfAborted();
-			const out = await readSearchTurn(
-				actor,
-				turnId,
-				limit ?? ASK_PEOPLE_DEFAULT,
-			);
+			const size = limit ?? ASK_PEOPLE_DEFAULT;
 			artifact?.("search", {
-				turnId: out.turnId,
-				status: out.status === "failed" ? "failed" : "ready",
-				title: out.title.slice(0, SEARCH_TITLE_MAX),
+				turnId,
+				status: ready ? "ready" : "failed",
+				title: query.slice(0, SEARCH_TITLE_MAX),
 			} satisfies CopilotSearch);
+			const out = await readSearchTurn(actor, turnId, size);
+			if (out.verifiable && out.people.length && profileConfigured("assess")) {
+				const ids = out.people.map((p) => p.personId);
+				try {
+					for (let i = 0; i < ids.length; i += VERIFY_PEOPLE_MAX) {
+						signal?.throwIfAborted();
+						await verifySearchPeople(
+							actor.id,
+							turnId,
+							ids.slice(i, i + VERIFY_PEOPLE_MAX),
+							{ signal },
+						);
+					}
+					signal?.throwIfAborted();
+					return await readSearchTurn(actor, turnId, size);
+				} catch {
+					signal?.throwIfAborted();
+				}
+			}
 			return out;
 		},
 		audit: [
