@@ -95,9 +95,15 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	);
 	assert.deepEqual(joined.map((r) => r.added).sort(), [0, 1]);
 	const official = await execute(query, root);
+	assert.ok(official.order === "evidence");
 	assert.deepEqual(
-		official.results.map((r) => r.person.personId),
-		[ids[0]],
+		official.results.map((r) => [r.person.personId, r.verification.status]),
+		[
+			[ids[0], "fit"],
+			[ids[1], "pending"],
+			[ids[3], "unfit"],
+		],
+		"确认踩中排除项的人留在名单末尾，标为不符",
 	);
 	for (const [i, id] of ids.entries()) {
 		const { matches } = await personLists(OWNER, id);
@@ -138,7 +144,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		new Map([
 			[list, "matched"],
 			[same.list, "matched"],
-			[other.list, "candidate"],
+			[other.list, "matched"],
 		]),
 	);
 	await changeList(OWNER, { kind: "delete_list", listId: same.list });

@@ -2,6 +2,7 @@ import type {
 	CopilotStreamEvent,
 	CopilotTurnInput,
 } from "#/kernel/workspace-ops";
+import { readEvents } from "./read-events";
 
 export const COPILOT_FAILED = "AI 助手暂时没有回应，请稍后再试";
 
@@ -31,22 +32,5 @@ export async function streamCopilot(
 		throw new Error(reason || COPILOT_FAILED);
 	}
 	onConnected?.();
-	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-	let buffer = "";
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) return;
-		buffer += value;
-		for (let end = buffer.indexOf("\n\n"); end !== -1; ) {
-			const data = buffer
-				.slice(0, end)
-				.split("\n")
-				.filter((line) => line.startsWith("data: "))
-				.map((line) => line.slice("data: ".length))
-				.join("\n");
-			buffer = buffer.slice(end + 2);
-			if (data) onEvent(JSON.parse(data) as CopilotStreamEvent);
-			end = buffer.indexOf("\n\n");
-		}
-	}
+	return readEvents(response.body, onEvent);
 }

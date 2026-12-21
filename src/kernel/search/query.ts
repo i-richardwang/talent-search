@@ -35,11 +35,15 @@ export type Exclusion = QueryCondition & {
 	mode: "exclude";
 };
 
+/** 带判据的排除：是否踩中要靠核验，不参与圈定名单，确认后只把人沉到队尾。 */
+export type Veto = Exclusion & { seek: Seek & { criterion: string } };
+
 export type Roles = {
 	claims: Claim[];
 	gates: Gate[];
 	prefer: Gate[];
 	excludes: Exclusion[];
+	vetoes: Veto[];
 };
 
 export function seeks(c: QueryCondition): c is QueryCondition & {
@@ -57,9 +61,17 @@ function activeOf(query: Query): QueryCondition[] {
 }
 
 export function rolesOf(query: Query): Roles {
-	const roles: Roles = { claims: [], gates: [], prefer: [], excludes: [] };
+	const roles: Roles = {
+		claims: [],
+		gates: [],
+		prefer: [],
+		excludes: [],
+		vetoes: [],
+	};
 	for (const c of activeOf(query)) {
-		if (c.mode === "exclude") roles.excludes.push(c as Exclusion);
+		if (c.mode === "exclude")
+			if (c.seek?.criterion) roles.vetoes.push(c as Veto);
+			else roles.excludes.push(c as Exclusion);
 		else if (isClaim(c)) roles.claims.push(c);
 		else if (c.mode === "must") roles.gates.push(c as Gate);
 		else roles.prefer.push(c as Gate);

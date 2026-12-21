@@ -25,16 +25,16 @@ export function navPhase(
 	return { ...IDLE, refreshing: viewChanged(next.view, prev.view) };
 }
 
-export type SearchPhase = "understanding" | "searching" | "completing";
+export type SearchPhase = "understanding" | "searching";
 
 export type ListWait = {
 	phase: SearchPhase;
-	list: "dim" | "skeleton" | "keep";
+	list: "dim" | "skeleton";
 	since: number | null;
 };
 
 export function listWait(
-	ai: "understanding" | "completing" | null,
+	ai: "understanding" | null,
 	startedAt: number | null,
 	{ refreshing, replacing }: NavPhase,
 ): ListWait | null {
@@ -42,8 +42,6 @@ export function listWait(
 		return { list: "skeleton", phase: "understanding", since: startedAt };
 	if (replacing) return { list: "skeleton", phase: "searching", since: null };
 	if (refreshing) return { list: "dim", phase: "searching", since: null };
-	if (ai === "completing")
-		return { list: "keep", phase: "completing", since: startedAt };
 	return null;
 }
 

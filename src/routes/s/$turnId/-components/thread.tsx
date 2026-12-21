@@ -85,13 +85,12 @@ function Reply({
 	);
 }
 
-/** 条件未变时表示用户从不完整提示触发了「继续找」。 */
 function editText(previous: Turn | null, spec: QueryCondition[]) {
 	if (
 		previous?.spec &&
 		sameConditions(queryOfSpec(previous.spec).conditions, spec)
 	)
-		return "你选择了继续找";
+		return "搜索条件未变";
 	const { added, removed } = diff(previous, spec);
 	const parts = [
 		added.length > 0 ? `添加 ${labelsInSentence(added)}` : null,
@@ -229,14 +228,6 @@ function Round({
 						{resultNav}
 					</span>
 				</Divider>
-				{(trace.length > 0 || failure) && (
-					<div className="flex w-full min-w-0 flex-col gap-2 pb-2">
-						{trace.length > 0 && (
-							<Process live={running} since={startedAt} steps={trace} />
-						)}
-						{failure && <Fault fault={failure} onRetry={onRetry} />}
-					</div>
-				)}
 			</li>
 		);
 
@@ -377,7 +368,7 @@ function probeFindings(p: Probe): string[] {
 	);
 	if (problems.length > 0) return problems;
 	return [
-		p.total === 0 && p.unread === 0
+		p.total === 0
 			? "每一项都找得到，合起来没有人符合"
 			: "每一项在人才库中都找得到",
 	];
@@ -448,27 +439,10 @@ export function stepFindings(step: TraceStep): string[] {
 			return discoveryFindings(step.discovery);
 		case "probe":
 			return probeFindings(step.probe);
-		case "read":
-			if ("unlisted" in step) return ["这份条件还出不了名单"];
-			return [
-				step.segments > 0
-					? step.left > step.segments
-						? `取了 ${step.segments} 段经历，后面还有 ${step.left - step.segments} 段`
-						: `取了 ${step.segments} 段经历`
-					: step.left > 0
-						? "这一次能确认的经历已经到上限"
-						: "候选人的经历都确认过了",
-			];
-		case "score":
-			return [
-				"unavailable" in step
-					? "本轮匹配评分暂不可用，名单按已有依据排序"
-					: `已评估 ${step.segments} 段符合要求的经历`,
-			];
-		case "judge":
-			return [`${step.fits} 段符合，${step.unfit} 段不符合`];
 		case "submit":
 			return step.issues.map(issueLine);
+		default:
+			return [];
 	}
 }
 

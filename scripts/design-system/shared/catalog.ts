@@ -235,7 +235,6 @@ const CATALOG = [
 				slug: "states",
 				source: [
 					"src/routes/s/$turnId/-components/result-state.tsx",
-					"src/routes/s/$turnId/-components/completeness.tsx",
 					"src/routes/-components/dead-end.tsx",
 				],
 				title: "加载、空态与报错",

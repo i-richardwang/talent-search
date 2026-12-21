@@ -2,6 +2,10 @@ import { type PersonDetail, placeOf } from "#/capabilities/search/result";
 import { CareerBar } from "#/components/career-bar";
 import { DetailSection } from "#/components/detail-drawer";
 import { Dot } from "#/components/evidence-dot";
+import {
+	type NamedVerification,
+	VerificationDetail,
+} from "#/components/search-verification";
 import { Block } from "#/components/ui/block";
 import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
 import { Empty } from "#/components/ui/empty";
@@ -26,11 +30,13 @@ export function PersonCareer({
 	educations,
 	hireDate,
 	counted = NONE,
+	verification,
 }: {
 	timeline: PersonDetail["timeline"];
 	educations: PersonDetail["educations"];
 	hireDate: string | null;
 	counted?: ReadonlySet<number>;
+	verification?: NamedVerification[];
 }) {
 	if (!timeline.length && !educations.length)
 		return (
@@ -45,7 +51,11 @@ export function PersonCareer({
 				<DetailSection title="任职经历">
 					<div>
 						<CareerBar counted={counted} hireDate={hireDate} rows={timeline} />
-						<Timeline counted={counted} rows={timeline} />
+						<Timeline
+							verification={verification}
+							counted={counted}
+							rows={timeline}
+						/>
 					</div>
 				</DetailSection>
 			)}
@@ -61,10 +71,13 @@ export function PersonCareer({
 export function Timeline({
 	rows,
 	counted,
+	verification = [],
 }: {
 	rows: PersonDetail["timeline"];
 	counted: ReadonlySet<number>;
+	verification?: NamedVerification[];
 }) {
+	const details = Map.groupBy(verification, (c) => c.experienceId);
 	const ordered = [...rows].reverse();
 	// 仅在同时存在内部与外部经历时标注「外部」，外部候选人全为外部经历无需重复标注
 	const mixed =
@@ -75,6 +88,7 @@ export function Timeline({
 			{ordered.map((row, i) => (
 				<TimelineSegment
 					hit={counted.has(row.id)}
+					verification={details.get(row.id)}
 					isLast={i === ordered.length - 1}
 					key={row.id}
 					markExternal={mixed}
@@ -88,10 +102,12 @@ export function Timeline({
 function TimelineSegment({
 	row: x,
 	hit,
+	verification,
 	isLast,
 	markExternal,
 }: {
 	row: Segment;
+	verification?: NamedVerification[];
 	hit: boolean;
 	isLast: boolean;
 	markExternal: boolean;
@@ -152,6 +168,11 @@ function TimelineSegment({
 					)}
 
 					<Skills skills={x.skills} />
+					{verification?.map((c) => (
+						<div key={c.conditionId} className="my-1.5">
+							<VerificationDetail claim={c} />
+						</div>
+					))}
 
 					{/* 经历判定基于整段语义而非字面匹配，因此不对原文做关键词高亮 */}
 					{x.description && (

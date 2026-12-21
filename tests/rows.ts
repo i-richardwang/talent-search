@@ -3,6 +3,11 @@ import type { Experience } from "#/platform/db/schema";
 
 export const evidence = (over: Partial<Evidence> = {}): Evidence => ({
 	experienceId: 1,
+	conditionId: "one",
+	verdict: null,
+	matchScore: null,
+	quote: null,
+	reason: null,
 	kind: "internal",
 	claim: 0,
 	route: "role",

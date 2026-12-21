@@ -80,7 +80,6 @@ export type Probe = {
 		people: number | null;
 	}[];
 	total: number | null;
-	unread: number;
 };
 
 /** wording 故障的 subject 必须为 null，避免将禁用内部术语回显到界面。 */
@@ -96,12 +95,6 @@ export type TraceStep = Stamped &
 		| { tool: "find"; found: FoundTrace[] }
 		| { tool: "discover"; discovery: DiscoveryTrace }
 		| { tool: "probe"; probe: Probe }
-		/** left 包含本批 segments 在内。 */
-		| { tool: "read"; segments: number; left: number }
-		| { tool: "read"; unlisted: true }
-		| { tool: "judge"; fits: number; unfit: number }
-		| { tool: "score"; segments: number }
-		| { tool: "score"; unavailable: true }
 		| { tool: "submit"; issues: SubmitIssue[] }
 	);
 
@@ -120,12 +113,6 @@ export function stepTitle(step: TraceStep): {
 				action: "试搜",
 				keyword: step.probe.conditions.map((c) => c.label).join("、"),
 			};
-		case "read":
-			return { action: "查看候选人的经历", keyword: "" };
-		case "score":
-			return { action: "评估经历与要求的匹配程度", keyword: "" };
-		case "judge":
-			return { action: "判断这些经历是否符合", keyword: "" };
 		case "submit":
 			return {
 				action: "调整搜索条件",
@@ -135,6 +122,8 @@ export function stepTitle(step: TraceStep): {
 					),
 				].join("、"),
 			};
+		default:
+			return { action: "查看搜索进度", keyword: "" };
 	}
 }
 

@@ -402,26 +402,21 @@ describe("试跑", () => {
 			[9, 8],
 		);
 		assert.equal(result.total, 9);
-		assert.equal(result.unread, 0);
-		assert.match(result.todo, /候选人的经历都读过了/);
 	});
 
-	test("写了判据的条件：看过的经历听结论，判成不算的人不在 people 里，也不在名单上", async () => {
+	test("写了判据的条件：核验不影响试跑人数", async () => {
 		const { call } = await agentOn(SEARCH);
 		const result = await call<Tried>("probe", {
 			conditions: drafted("推荐, +company:星河"),
 		});
 		assert.deepEqual(
 			result.conditions.map((c) => c.people),
-			[8, 8],
-			"丙判成了不算",
+			[9, 8],
 		);
-		assert.equal(result.total, 8);
-		assert.equal(result.candidates, 8);
-		assert.equal(result.unread, 0);
+		assert.equal(result.total, 9);
 	});
 
-	test("还没读过的经历：people 照数字面对得上的人，名单上一个人都没有，告诉模型可以读来看看", async () => {
+	test("还没读过的经历：people 照数字面对得上的人，完整计入名单", async () => {
 		const { call } = await agentOn(SEARCH);
 		const [fresh] = drafted("推荐");
 		const result = await call<Tried>("probe", {
@@ -436,11 +431,7 @@ describe("试跑", () => {
 			result.conditions.map((c) => c.people),
 			[9],
 		);
-		assert.equal(result.total, 0);
-		assert.equal(result.candidates, 9, "都算数的话名单上会有的人");
-		assert.equal(result.unread, 9);
-		assert.match(result.todo, /提交后会继续读/);
-		assert.match(result.todo, /可用 read 试读/);
+		assert.equal(result.total, 9);
 	});
 
 	test("按行业、按集团找：主营和涉足人数不同；「不要某行业来的」是排除的经历", async () => {
@@ -493,10 +484,9 @@ describe("试跑", () => {
 				},
 			],
 		});
-		assert.equal(result.conditions[0]?.people, 8);
+		assert.equal(result.conditions[0]?.people, 9);
 		assert.match(result.conditions[1]?.problem ?? "", /person_id/);
 		assert.equal(result.total, null);
-		assert.equal(result.unread, 0, "整份没跑，没有要读的");
 	});
 
 	test("数据异常不把取值带回给模型", async () => {
@@ -792,9 +782,8 @@ test("每查一次记一步，步里只有线程画得出的：说法、写法�
 			{
 				tool: "probe",
 				probe: {
-					conditions: [{ label: "推荐", mode: "must", people: 8 }],
-					total: 8,
-					unread: 0,
+					conditions: [{ label: "推荐", mode: "must", people: 9 }],
+					total: 9,
 				},
 			},
 		],
@@ -841,4 +830,14 @@ test("同一份条件只改了标签再试跑：回的是新的标签", async ()
 		renamed.conditions.map((c) => c.label),
 		["做过推荐"],
 	);
+});
+
+test("编译器只提供目录、短语、试跑和提交", async () => {
+	const { tools } = await agentOn(SEARCH);
+	assert.deepEqual(Object.keys(tools).sort(), [
+		"discover",
+		"find",
+		"probe",
+		"submit",
+	]);
 });

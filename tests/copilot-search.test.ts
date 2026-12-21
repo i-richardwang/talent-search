@@ -6,6 +6,7 @@ import type {
 } from "#/kernel/workspace-ops";
 import {
 	account,
+	answerChat,
 	answerCopilotStep,
 	type CopilotTurn,
 	exploreAndCapture,
@@ -42,6 +43,8 @@ const { listRecent, loadThread } = await import(
 );
 
 const OUTSIDE = "合成外部集团";
+const VERIFY_ORG = "合成核验集团";
+const VERIFY_SKILL = "合成量化建模";
 const WITHHELD = ["搜索甲", "搜索乙", "CS-A1", "CS-A2", "保密候选人"];
 
 const skilled = (personId: string, name: string, org: string) => ({
@@ -64,6 +67,18 @@ before(async () => {
 		skilled("CS-A1", "搜索甲", ORG),
 		skilled("CS-A2", "搜索乙", ORG),
 		skilled("CS-B1", "范围外丙", OUTSIDE),
+		...Array.from({ length: 5 }, (_, i) => ({
+			...skilled(`CS-V${i}`, `核验样例${i}`, VERIFY_ORG),
+			segments: [
+				{
+					kind: "external" as const,
+					months: 24,
+					company: "合成星河",
+					title: "量化研究员",
+					extracted: { skills: [VERIFY_SKILL] },
+				},
+			],
+		})),
 	]);
 });
 
@@ -148,8 +163,9 @@ test("AI 助手替用户搜人：搜索理解只拿到需求本身，结果只�
 		url: string;
 		status: string;
 		total: number;
-		people: { personId: string }[];
+		people: { personId: string; verification: { status: string } }[];
 	};
+	assert.ok(asked.people.every((p) => p.verification.status === "fit"));
 	assert.equal(asked.turnId, search.turnId);
 	assert.equal(asked.url, `/s/${search.turnId}`);
 	assert.equal(asked.status, "ready");
@@ -260,7 +276,7 @@ test("按需求搜人：没配搜索理解时哪里都不出现；中途停下�
 			A,
 			"copilot",
 			{ query: "推荐系统" },
-			{ signal: stopping.signal, progress: () => stopping.abort() },
+			{ signal: stopping.signal, artifact: () => stopping.abort() },
 		),
 	);
 	const [stopped] = (await listRecent(owner, 1)).rows;
@@ -749,4 +765,105 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 		new Set(detail?.searchRootIds),
 		new Set([first.turnId, second.turnId]),
 	);
+});
+
+test("编译完成先通知画布，核验全部失败仍返回初排名单", async () => {
+	const actor = await actorFor(await account("cs_degrade", [ORG]));
+	const events: string[] = [];
+	const restore = answerChat(() => {
+		events.push("assess");
+		return { items: [] };
+	});
+	const model = process.env.LLM_MODEL;
+	assert.ok(model);
+	try {
+		process.env.LLM_MODEL = "synthetic-unavailable";
+		const result = (await executeQuery(
+			askSearch(),
+			actor,
+			"copilot",
+			{ query: "推荐系统" },
+			{
+				artifact: (_, data) => events.push((data as { status: string }).status),
+			},
+		)) as {
+			status: string;
+			total: number;
+			people: { verification: { status: string } }[];
+		};
+		assert.deepEqual(events.slice(0, 3), ["running", "ready", "assess"]);
+		assert.equal(result.status, "ready");
+		assert.equal(result.total, 2);
+		assert.deepEqual(
+			result.people.map((p) => p.verification.status),
+			["pending", "pending"],
+		);
+	} finally {
+		restore();
+		process.env.LLM_MODEL = model;
+	}
+});
+
+test("核验到了时限就交付已有名单：没核验完的人保持待核验，这一步不报错", async () => {
+	const actor = await actorFor(await account("cs_budget", [VERIFY_ORG]));
+	const blocked = Promise.withResolvers<void>();
+	const restore = answerChat(async () => {
+		await blocked.promise;
+		return { items: [] };
+	});
+	const progress: string[] = [];
+	try {
+		const started = performance.now();
+		const result = await executeQuery(
+			askSearch([], 80),
+			actor,
+			"copilot",
+			{ query: VERIFY_SKILL },
+			{ progress: (label) => progress.push(label) },
+		);
+		assert.ok(performance.now() - started < 5_000);
+		assert.equal(result.status, "ready");
+		assert.equal(result.total, 5);
+		assert.deepEqual(
+			result.people.map((p) => p.verification?.status),
+			Array(5).fill("pending"),
+		);
+		assert.equal(progress.at(-1), "核验候选人经历（0/5）");
+	} finally {
+		blocked.resolve();
+		restore();
+	}
+});
+
+test("逐人播报核验进度；不符的人排到最后，补到前排的新面孔只再核验一轮", async () => {
+	const actor = await actorFor(await account("cs_rounds", [VERIFY_ORG]));
+	let calls = 0;
+	const restore = answerChat((_, prompt) => {
+		calls++;
+		const { segments } = JSON.parse(prompt) as { segments: { n: number }[] };
+		return { items: segments.map(({ n }) => ({ n, verdict: "unfit" })) };
+	});
+	const progress: string[] = [];
+	try {
+		const result = await executeQuery(
+			askSearch(),
+			actor,
+			"copilot",
+			{ query: VERIFY_SKILL, limit: 2 },
+			{ progress: (label) => progress.push(label) },
+		);
+		const round = [0, 1, 2].map((n) => `核验候选人经历（${n}/2）`);
+		assert.deepEqual(
+			progress.filter((label) => label.startsWith("核验候选人经历")),
+			[...round, ...round],
+		);
+		assert.equal(calls, 4, "两轮各核验两人，第三批补上来的人不再追");
+		assert.equal(result.total, 5, "不符的人仍在名单里，只是排到最后");
+		assert.deepEqual(
+			result.people.map((p) => p.verification?.status),
+			["pending", "unfit"],
+		);
+	} finally {
+		restore();
+	}
 });

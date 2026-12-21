@@ -20,6 +20,7 @@ export function usePicking() {
 type Row = {
 	person: ResultPerson;
 	lines: ClaimLine[];
+	verification?: RankedResult["verification"];
 	pick: Pick;
 };
 
@@ -34,7 +35,12 @@ type Selection = {
 };
 
 type Action =
-	| { type: "show"; turnId: string; rows: readonly Listed[] }
+	| {
+			type: "show";
+			turnId: string;
+			rows: readonly Listed[];
+			visibleOnly?: boolean;
+	  }
 	| { type: "check"; ids: readonly string[] }
 	| { type: "toggle"; personId: string }
 	| { type: "remove"; personId: string }
@@ -61,9 +67,9 @@ export function select(state: Selection, action: Action): Selection {
 				return opened(action.turnId, action.rows);
 			const { rows } = action;
 			if (state.picked.size === 0) return { ...state, rows };
-			const picked = new Map(state.picked);
+			const picked = new Map(action.visibleOnly ? NONE : state.picked);
 			for (const { pick } of rows)
-				if (picked.has(pick.personId)) picked.set(pick.personId, pick);
+				if (state.picked.has(pick.personId)) picked.set(pick.personId, pick);
 			return { ...state, picked, rows };
 		}
 		case "check": {
@@ -116,12 +122,17 @@ function rowOf(
 	return {
 		person: e,
 		lines: claimLines(ranked, claims),
+		verification: ranked?.verification,
 		pick: { personId: e.personId, name: e.name, rank },
 	};
 }
 
 /** 选中态仅存于内存（不写入 URL 以免污染历史栈），切换搜索轮次时自动清空。 */
-export function usePicks(turnId: string, outcome: SearchOutcome) {
+export function usePicks(
+	turnId: string,
+	outcome: SearchOutcome,
+	visibleOnly = false,
+) {
 	const rows = useMemo(
 		() =>
 			outcome.order === "person"
@@ -137,7 +148,7 @@ export function usePicks(turnId: string, outcome: SearchOutcome) {
 	// 渲染期同步对齐 turnId/rows，避免新名单首帧闪现旧选中数
 	const [state, dispatch] = useReducer(select, opened(turnId, rows));
 	if (state.turnId !== turnId || state.rows !== rows)
-		dispatch({ rows, turnId, type: "show" });
+		dispatch({ rows, turnId, type: "show", visibleOnly });
 	const { picked } = state;
 
 	const shownIds = useMemo(() => rows.map((r) => r.pick.personId), [rows]);

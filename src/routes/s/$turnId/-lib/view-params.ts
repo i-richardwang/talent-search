@@ -42,6 +42,10 @@ export function morePage(v: View): Partial<View> {
 	return { n: Math.min(pageLimit(v) + RESULT_PAGE, RESULT_MAX) };
 }
 
+export function changesFilters(next: Partial<View>) {
+	return FILTER_KEYS.some((key) => key in next);
+}
+
 export function onlyMore(next: View, prev: View | undefined) {
 	if (!prev) return false;
 	if (pageLimit(next) <= pageLimit(prev)) return false;

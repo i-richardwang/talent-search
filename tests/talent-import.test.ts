@@ -3,7 +3,6 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/kernel/resume";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
@@ -320,24 +319,11 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		],
 	} satisfies import("#/kernel/search/query").Query;
 	const mixed = await probe(query, root);
-	const firstTwo = mixed.unconfirmed.slice(0, 2).map((c) => c.experienceId);
-	const types = await withReadSnapshot({ account: OWNER }, (c) =>
-		c.query(
-			"select distinct c.talent_type from experience e join person_card c using(person_id) where e.id=any($1)",
-			[firstTwo],
-		),
-	);
-	assert.equal(types.rowCount, 2);
-	const { criterionKey, SEGMENT_CONTENT } = await import(
-		"#/capabilities/search/verdict"
-	);
-	await drizzle(pool).execute(sql`
-		insert into experience_verdict(root_turn_id,criterion_key,content,fits)
-		select ${root},${criterionKey("岗位经历")},${SEGMENT_CONTENT},true
-		from experience e where id=${firstTwo[0]}`);
-
-	const remaining = await probe(query, root);
-	assert.equal(remaining.unconfirmed[0]?.experienceId, firstTwo[1]);
+	const out = await search({ query }, root);
+	assert.equal(mixed.total, out.total);
+	assert.ok(out.order === "evidence");
+	assert.equal(new Set(out.results.map((r) => r.person.talentType)).size, 2);
+	assert.ok(out.results.every((r) => r.verification.status === "pending"));
 	await touchStore.addTouch(OWNER, first.person_id, {
 		touched: "2024-04-05",
 		notes: "合成接触记录",

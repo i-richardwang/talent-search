@@ -3,6 +3,8 @@ import {
 	notFound,
 	useLoaderData,
 } from "@tanstack/react-router";
+import { use } from "react";
+import { activeConditions } from "#/capabilities/search/compile";
 import { localDate } from "#/kernel/format";
 import { fetchPerson } from "#/surfaces/rpc/people-functions";
 import { useLocalDay } from "../../-lib/local-day";
@@ -12,6 +14,7 @@ import {
 	PersonNotFound,
 	PersonPending,
 } from "./-components/person";
+import { SearchResultContext } from "./-lib/viewport-verify";
 
 export const Route = createFileRoute("/s/$turnId/p/$personId")({
 	loader: async ({ params }) => {
@@ -31,14 +34,25 @@ function Detail() {
 	const { data, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
 	const { result: search, thread } = useLoaderData({ from: "/s/$turnId" });
+	const live = use(SearchResultContext);
+	const { turnId } = Route.useParams();
+	const labels = new Map(
+		activeConditions(thread.find((t) => t.id === turnId)?.spec ?? null).map(
+			(c) => [c.id, c.label],
+		),
+	);
 	const result =
-		search?.order === "evidence"
-			? search.results.find((r) => r.person.personId === data.person.personId)
-			: undefined;
+		live?.person.personId === data.person.personId
+			? live
+			: search?.order === "evidence"
+				? search.results.find((r) => r.person.personId === data.person.personId)
+				: undefined;
 	return (
 		<Person
 			data={data}
 			evidence={result?.evidence ?? []}
+			verification={result?.verification}
+			labels={labels}
 			today={today}
 			turnIds={thread.map((turn) => turn.id)}
 		/>

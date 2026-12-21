@@ -30,7 +30,7 @@ function run(
 	let changed: Partial<View> | undefined;
 	let revised: QueryCondition[] | undefined;
 	let said: string | undefined;
-	let continued = false;
+
 	const copy = emptyState(
 		typeof reason === "function" ? reason(conditions) : reason,
 		{
@@ -46,9 +46,6 @@ function run(
 				onSay: (text: string) => {
 					said = text;
 				},
-				onContinue: () => {
-					continued = true;
-				},
 			}),
 			canSay: mode === "keyword" || ai,
 		},
@@ -58,7 +55,7 @@ function run(
 		`${copy.title}${copy.hint}${label(copy.next)}`,
 		MECHANISM,
 	);
-	return { ...copy, conditions, changed, revised, said, continued };
+	return { ...copy, conditions, changed, revised, said };
 }
 
 const label = (next: EmptyNext | null) =>
@@ -69,15 +66,6 @@ const widest =
 	(conditions: QueryCondition[]): EmptyReason => ({
 		kind: "overflowEvidence",
 		conditions: rolesOf({ conditions }).claims.filter((c) =>
-			labels.includes(c.label),
-		),
-	});
-
-const widestExcluded =
-	(...labels: string[]) =>
-	(conditions: QueryCondition[]): EmptyReason => ({
-		kind: "overflowEvidence",
-		conditions: rolesOf({ conditions }).excludes.filter((c) =>
 			labels.includes(c.label),
 		),
 	});
@@ -179,15 +167,6 @@ describe("找到的人太多", () => {
 		assert.equal(s.revised, undefined);
 	});
 
-	test("太宽的是排除条件：说要排除的那种经历太常见，一键去掉它再找", () => {
-		const s = run(widestExcluded("外包"), "算法,-外包");
-		assert.equal(s.title, "要排除的「外包」太常见，名单列不出来");
-		assert.match(s.hint, /要排除的经历说得更具体/);
-		assert.equal(label(s.next), "去掉「外包」再找");
-		const off = s.revised?.filter((c) => c.off).map((c) => c.label);
-		assert.deepEqual(off, ["外包"]);
-	});
-
 	test("只有职级这类条件、人太多：请 HR 补充一句", () => {
 		const s = run({ kind: "overflowPopulation" });
 		assert.equal(s.title, "找到的人太多，列不出来");
@@ -210,27 +189,6 @@ describe("条件全被停用", () => {
 	test("启用不是重写：取值一个都不能少", () => {
 		const s = run({ kind: "allDisabled" }, "~大模型/多模态,~+带团队/带项目");
 		assert.deepEqual(s.revised, compiled("大模型/多模态,+带团队/带项目"));
-	});
-});
-
-describe("名单还没列全", () => {
-	test("说找到了哪一档职级、更低的还在后面，出口是条件不变接着找", () => {
-		const s = run({ kind: "incomplete", above: "P7" }, "算法");
-		assert.equal(s.title, "P7 及以上没有符合的人");
-		assert.equal(
-			s.hint,
-			"更低职级的还没找完。补充职级、部门等条件可以找得更准。",
-		);
-		assert.equal(label(s.next), "继续找");
-		assert.deepEqual(
-			[s.changed, s.revised, s.continued],
-			[undefined, undefined, true],
-		);
-	});
-
-	test("最高一档也没找完时不说职级", () => {
-		const s = run({ kind: "incomplete", above: null }, "算法");
-		assert.equal(s.title, "暂时没有找到符合的人");
 	});
 });
 

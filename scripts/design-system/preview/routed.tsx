@@ -48,6 +48,7 @@ export type RootData = {
 	nav: NavPrefs;
 	recent: RecentPage | null;
 	understanding: boolean;
+	assessAvailable: boolean;
 	user: Awaited<ReturnType<typeof currentUser>>;
 };
 
@@ -68,6 +69,7 @@ const ROOT_DATA: RootData = {
 	nav: navPrefsOf(undefined),
 	recent: { next: null, rows: RECENT, total: RECENT.length },
 	understanding: true,
+	assessAvailable: false,
 };
 const TURN_DATA = { result: OUTCOME, thread: THREAD, lists: [] };
 

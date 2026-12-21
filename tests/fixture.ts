@@ -4,7 +4,6 @@ import { Client } from "pg";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { compileConditions } from "#/capabilities/search/compile";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import type { Batch, Judge, RecordStep } from "#/capabilities/search/reading";
 import type { Engagement } from "#/kernel/engagement";
 import type { QueryCondition } from "#/kernel/search/query";
 import type { TraceStep } from "#/kernel/search/trace";
@@ -87,28 +86,9 @@ function fakeIntent(text: string, base: unknown[]) {
 	return { conditions: [...base, ...drafted(text)], note: null };
 }
 
-export type Read = {
-	conditions?: { label: string; read: number; fits: number }[];
-	left: number;
-	todo?: string;
-};
-
-export const fitsAll: Judge = async (batch) =>
-	batch.segments.map((segment) => segment.n);
-
-export const fitsWhere =
-	(keep: (text: string, batch: Batch) => boolean): Judge =>
-	async (batch) =>
-		batch.segments
-			.filter((segment) => keep(segment.text, batch))
-			.map((segment) => segment.n);
-
 export type Tried = {
 	conditions: { people: number | null; problem: string | null }[];
 	total: number | null;
-	candidates: number | null;
-	unread: number;
-	todo: string;
 };
 
 export type Checked = { passed: boolean; problems?: string[] };
@@ -120,29 +100,15 @@ export function table(conditions: unknown[], note: unknown = null) {
 export async function agentOn(
 	rootTurnId: string,
 	base: readonly QueryCondition[] = [],
-	judge: Judge = fitsAll,
 ) {
 	const { agentTools } = await import("#/agents/search/tools");
-	const { reader } = await import("#/capabilities/search/reading");
-	const { db } = await import("#/platform/db");
 	const steps: TraceStep[] = [];
-	const seen: Batch[] = [];
-	const record: RecordStep = async (step, persist) => {
-		await persist?.(db);
-		steps.push(step);
-	};
 	const agent = agentTools({
 		rootTurnId,
 		base,
-		record,
-		reading: reader({
-			rootTurnId,
-			record,
-			judge: (batch, abortSignal) => {
-				seen.push(batch);
-				return judge(batch, abortSignal);
-			},
-		}),
+		record: async (step) => {
+			steps.push(step);
+		},
 	});
 	const call = <T = unknown>(
 		name: keyof typeof agent.tools,
@@ -154,15 +120,7 @@ export async function agentOn(
 		) => Promise<T>;
 		return execute(input, { toolCallId: "t", messages: [] });
 	};
-	return { ...agent, call, steps, seen };
-}
-
-function fitsIn(batch: Batch) {
-	return {
-		fits: batch.segments
-			.filter((segment) => fakeFits(batch.criterion, segment.text))
-			.map((segment) => segment.n),
-	};
+	return { ...agent, call, steps };
 }
 
 let exploring: string[] | null = null;
@@ -257,20 +215,6 @@ export function answerCopilotStep(step: CopilotStep) {
 	return () => {
 		copilotStep = undefined;
 	};
-}
-
-type ScoreAnswer = (segments: Batch["segments"]) => unknown;
-let scoreAnswer: ScoreAnswer | null = null;
-export async function answeringScores<T>(
-	answer: ScoreAnswer,
-	run: () => Promise<T>,
-) {
-	scoreAnswer = answer;
-	try {
-		return await run();
-	} finally {
-		scoreAnswer = null;
-	}
 }
 
 let intentBroken = false;
@@ -563,28 +507,23 @@ function startModelServer() {
 					calls([["submit_derive", { results }]]);
 					return;
 				}
-				if (
-					request.tools?.length === 1 &&
-					request.tools[0]?.function.name === "judge"
-				) {
+				if (submitTool === "assess") {
 					exploring?.push(body);
-					calls([["judge", fitsIn(JSON.parse(users.at(-1) ?? "") as Batch)]]);
-					return;
-				}
-				if (
-					request.tools?.length === 1 &&
-					request.tools[0]?.function.name === "score"
-				) {
-					exploring?.push(body);
-					const { segments } = JSON.parse(users.at(-1) ?? "") as Batch;
-					calls([
-						[
-							"score",
-							scoreAnswer
-								? scoreAnswer(segments)
-								: { scores: segments.map(({ n }) => ({ n, score: 1 })) },
-						],
-					]);
+					const prompt = users[0] ?? "";
+					const { criterion, segments } = JSON.parse(prompt) as {
+						criterion: string;
+						segments: { n: number; text: string }[];
+					};
+					const answer = chatAnswer
+						? await chatAnswer(messages[0]?.content ?? "", prompt, request)
+						: {
+								items: segments.map(({ n, text }) =>
+									fakeFits(criterion, text)
+										? { n, verdict: "fit", score: 90 }
+										: { n, verdict: "unfit" },
+								),
+							};
+					calls([["assess", answer]]);
 					return;
 				}
 				const understanding = users.find((u) => u.includes(SENTENCE_PREFIX));
@@ -620,7 +559,6 @@ function startModelServer() {
 							],
 							["probe", { conditions }],
 						]);
-					else if (!called.has("read")) calls([["read", { conditions }]]);
 					else calls([["submit", table]]);
 					return;
 				}
@@ -709,6 +647,9 @@ export async function setup({ corpusWriter = false } = {}) {
 	process.env.EMBED_SPACE_ID = "fake-v1";
 	process.env.LLM_BASE_URL = modelServer.url;
 	process.env.LLM_MODEL = "fake";
+	delete process.env.LLM_ASSESS_TIMEOUT_MS;
+	delete process.env.LLM_ASSESS_CONCURRENCY;
+	delete process.env.LLM_VERIFY_CONCURRENCY;
 	// 清除部署方可能配置的独立端点与覆盖参数，使全部调用隔离至本地假模型
 	delete process.env.TOUCH_BASE_URL;
 	delete process.env.TOUCH_MODEL;
@@ -1098,26 +1039,30 @@ export async function conclude(
 	title?: string,
 ) {
 	const { db } = await import("#/platform/db");
-	const { saveVerdicts, segmentTexts } = await import(
+	const { saveVerdicts, readSegmentTexts } = await import(
 		"#/capabilities/search/judged"
 	);
+	const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
 	const { rows } = await db.execute<{ id: number }>(sql`
 		select id from experience
 		where person_id = any(${sql.param([...personIds])}::text[])
 			and (${title ?? null}::text is null or title = ${title ?? null})`);
-	const segments = await segmentTexts(
-		rootTurnId,
-		rows.map((row) => row.id),
+	const segments = await withCorpusSnapshot({ chain: rootTurnId }, (store) =>
+		readSegmentTexts(
+			store,
+			rows.map((row) => row.id),
+		),
 	);
 	if (segments.size !== rows.length || rows.length === 0)
 		throw new Error(`没有找到要存结论的经历：${personIds.join("、")}`);
 	await saveVerdicts(
-		rootTurnId,
 		[...segments.values()].map(({ content }) => ({
 			criterion,
 			content,
-			fits,
+			verdict: fits ? "fit" : "unfit",
+			score: fits ? 90 : null,
+			quote: null,
+			reason: null,
 		})),
-		db,
 	);
 }

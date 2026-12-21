@@ -22,16 +22,11 @@ import { PageNotFound, TurnNotFound } from "#/routes/-components/dead-end";
 import { COMMIT_FAILED } from "#/routes/-lib/commit";
 import { SKELETON_DELAY } from "#/routes/-lib/delayed";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
-import {
-	IncompleteNotice,
-	NotCompleted,
-} from "#/routes/s/$turnId/-components/completeness";
 import { Earlier } from "#/routes/s/$turnId/-components/earlier";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import {
 	ListFailed,
 	NoResults,
-	ResultHeader,
 } from "#/routes/s/$turnId/-components/result-state";
 import { type ListWait, listWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
@@ -40,37 +35,20 @@ import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";
 import { Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
-import { COVERED, EMPTIES, KEYWORD_SPEC, SPEC } from "../../samples/conditions";
-import {
-	EMPTY_OUTCOME,
-	INCOMPLETE_EMPTY_OUTCOME,
-	INCOMPLETE_OUTCOME,
-	OUTCOME,
-} from "../../samples/people";
+import { EMPTIES, KEYWORD_SPEC, SPEC } from "../../samples/conditions";
+import { EMPTY_OUTCOME, OUTCOME } from "../../samples/people";
 import { LATEST_TURN_ID, ROOT_TURN_ID } from "../../samples/thread";
 
 const FAULTS = Object.keys(FAULT_COPY) as AttemptFault[];
 
-type Ending = "results" | "incomplete" | "incompleteEmpty" | "empty" | "failed";
+type Ending = "results" | "empty" | "failed";
 
-type Step = "understanding" | "searching" | "completing" | "done";
+type Step = "understanding" | "searching" | "done";
 
 const OUTCOMES: Record<Ending, typeof OUTCOME> = {
 	results: OUTCOME,
-	incomplete: INCOMPLETE_OUTCOME,
-	incompleteEmpty: INCOMPLETE_EMPTY_OUTCOME,
 	empty: EMPTY_OUTCOME,
 	failed: OUTCOME,
-};
-
-const ENDING_NOTE: Record<Ending, string | null> = {
-	results: null,
-	incomplete:
-		"候选人多到一次确认不完：名单上只有 AI 确认过的人，从职级高的人确认起；名单上方说清现在列到哪一档，句子里的下一步是补充条件，按钮是条件不变接着往下找",
-	incompleteEmpty:
-		"候选人还没确认完、名单上一个人都没有：空态说已经找到哪一档职级，下一步是接着找，不说成没有这样的人",
-	empty: null,
-	failed: null,
 };
 
 const STILL = { growing: false, refreshing: false, replacing: false };
@@ -87,16 +65,9 @@ function Run({ ending, step }: { ending: Ending; step: Step }) {
 	const picks = usePicks(LATEST_TURN_ID, outcome);
 	const failed = ending === "failed" && step === "done";
 	const wait = waitOf(step);
-	const incomplete =
-		step === "done" && outcome.results.length > 0 ? outcome.incomplete : null;
 	const noop = () => {};
 	return (
 		<Routed url={`/s/${LATEST_TURN_ID}`}>
-			{incomplete && (
-				<div className="mb-4">
-					<IncompleteNotice incomplete={incomplete} onContinue={noop} />
-				</div>
-			)}
 			<ResultList
 				canMore={false}
 				personId={undefined}
@@ -104,7 +75,6 @@ function Run({ ending, step }: { ending: Ending; step: Step }) {
 				growing={false}
 				mode="conversation"
 				onChange={noop}
-				onContinue={noop}
 				onEditQuery={noop}
 				onMore={noop}
 				onReviseQuery={noop}
@@ -134,11 +104,6 @@ function Playground() {
 						window.setTimeout(() => setStep("done"), 6500),
 					];
 	};
-	const edit = () => {
-		timers.current.forEach(window.clearTimeout);
-		setStep("completing");
-		timers.current = [window.setTimeout(() => setStep("done"), 5000)];
-	};
 	return (
 		<div className="flex flex-col gap-4">
 			<Controls>
@@ -150,8 +115,6 @@ function Playground() {
 						}}
 						options={[
 							{ label: "找到人", value: "results" },
-							{ label: "找到人，候选人较多", value: "incomplete" },
-							{ label: "候选人较多，还没找到人", value: "incompleteEmpty" },
 							{ label: "没有结果", value: "empty" },
 							{ label: "AI 服务不可用", value: "failed" },
 						]}
@@ -161,22 +124,16 @@ function Playground() {
 				<Control>
 					<Button onClick={play}>提交一次</Button>
 				</Control>
-				<Control>
-					<Button onClick={edit}>直接改一次条件</Button>
-				</Control>
 			</Controls>
 			<Stage
 				className="items-stretch p-4"
 				footer={
 					<span>
 						{step === "understanding"
-							? `正在理解需求，AI 在这一步里把搜到的经历看完：${SKELETON_DELAY / 1000} 秒后换成占位行，表头等过 ${ELAPSED_SHOW_AFTER_MS / 1000} 秒写出已等的秒数`
+							? `正在理解需求，${SKELETON_DELAY / 1000} 秒后换成占位行，表头等过 ${ELAPSED_SHOW_AFTER_MS / 1000} 秒写出已等的秒数`
 							: step === "searching"
 								? "理解完了，正在搜索"
-								: step === "completing"
-									? "直接改了条件，名单先按确认过的出、照常可用；AI 在补上新进范围的人，表头在人数后面写在做什么，名单上还没有人时画占位行"
-									: (ENDING_NOTE[ending] ??
-										"点「提交一次」看名单那一列怎么从等待走到结果；点「直接改一次条件」看 AI 补人时名单的样子")}
+								: "点「提交一次」查看名单从等待到显示结果的过程。"}
 					</span>
 				}
 			>
@@ -233,89 +190,6 @@ function Faults() {
 	);
 }
 
-function Completeness() {
-	const [last, setLast] = useState<string | null>(null);
-	return (
-		<div className="flex flex-col gap-3">
-			<Block className="overflow-hidden" variant="outlined">
-				<Table>
-					<TableHeader>
-						<TableRow>
-							<TableHead>什么时候</TableHead>
-							<TableHead>在哪里说</TableHead>
-							<TableHead>说什么</TableHead>
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						<TableRow>
-							<TableCell className="whitespace-nowrap">
-								改完条件，AI 正在补人
-							</TableCell>
-							<TableCell className="whitespace-nowrap text-fg-secondary text-xs">
-								名单表头
-							</TableCell>
-							<TableCell className="w-full">
-								<ResultHeader
-									order="evidence"
-									total={OUTCOME.total}
-									wait={waitOf("completing")}
-								/>
-							</TableCell>
-						</TableRow>
-						<TableRow>
-							<TableCell className="whitespace-nowrap">
-								符合的人较多，列到某一档职级
-							</TableCell>
-							<TableCell className="whitespace-nowrap text-fg-secondary text-xs">
-								名单上方
-							</TableCell>
-							<TableCell className="w-full">
-								<IncompleteNotice
-									incomplete={COVERED}
-									onContinue={() => setLast("点了继续找")}
-								/>
-							</TableCell>
-						</TableRow>
-						<TableRow>
-							<TableCell className="whitespace-nowrap">
-								符合的人较多，最高一档也没列全
-							</TableCell>
-							<TableCell className="whitespace-nowrap text-fg-secondary text-xs">
-								名单上方
-							</TableCell>
-							<TableCell className="w-full">
-								<IncompleteNotice incomplete={{ above: null }} />
-							</TableCell>
-						</TableRow>
-						{FAULTS.map((fault) => (
-							<TableRow key={fault}>
-								<TableCell className="whitespace-nowrap">
-									补人没成 <span className="font-mono text-xs">{fault}</span>
-								</TableCell>
-								<TableCell className="whitespace-nowrap text-fg-secondary text-xs">
-									名单上方
-								</TableCell>
-								<TableCell className="w-full">
-									<NotCompleted
-										fault={fault}
-										onRetry={() =>
-											setLast(`「${FAULT_COPY[fault].title}」点了重试`)
-										}
-									/>
-								</TableCell>
-							</TableRow>
-						))}
-					</TableBody>
-				</Table>
-			</Block>
-			<p className="text-fg-secondary text-xs">
-				{last ??
-					"名单上已有的人都成立，所以名单照常显示：这几句只说还会不会多出人、多到哪里为止。"}
-			</p>
-		</div>
-	);
-}
-
 function Empties() {
 	const [mode, setMode] = useState<SearchMode>("conversation");
 	const [last, setLast] = useState<string | null>(null);
@@ -349,11 +223,6 @@ function Empties() {
 									<NoResults
 										mode={mode}
 										onChange={() => setLast("清除了筛选，同一次搜索换个看法")}
-										onContinue={
-											mode === "conversation"
-												? () => setLast("条件不变接着找，记成新的一次搜索")
-												: undefined
-										}
 										onEditQuery={(example) =>
 											setLast(
 												mode === "keyword"
@@ -457,7 +326,6 @@ export function StatesPage() {
 				"先理解再搜索",
 				`${FAULTS.length} 种理解失败`,
 				`${EMPTIES.length} 种空态`,
-				"名单不完整时的说明",
 				`${Object.keys(NOT_FOUND).length} 种找不到`,
 			]}
 			rules={{
@@ -466,8 +334,7 @@ export function StatesPage() {
 					"理解失败时说清是哪个环节出了问题：连不上和报错时需求没被读过，不能说成没读懂，也不叫人换说法。",
 					"空态原因由检索层判定，界面为每种原因都给出文案和下一步，不用二手计数重新推断。",
 					"空态文案说明当前问题和可执行的下一步，标题已说明的内容不重复。",
-					"没被 AI 确认过的经历不算数：名单上只有确认过的人。候选人多到一次确认不完时，从职级高的人确认起，名单上方说清列到哪一档，可以补充条件，也可以条件不变接着找；名单因此空着时是一种空态，不说成没有这样的人。",
-					"HR 直接改条件之后 AI 接着补上新进范围的人：名单照常可用，表头写在做什么；没补成时名单上方说哪个环节出了问题，给重试。",
+					"检索按条件展示完整名单，待核验不会妨碍浏览。",
 					"一次动作的结果（提交失败、已加入清单）用通知；一直成立的状态（正在看较早的一次）用 Alert；查询条件的注解用行内文字。",
 				],
 				usage: `<ResultList\n  wait={{ list: "skeleton", phase: "understanding", since: startedAt }}\n  failure={fault ? { fault, onRetry: retry } : null}\n  …\n/>`,
@@ -475,11 +342,6 @@ export function StatesPage() {
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用：一次提交" },
 				{ children: <Faults />, id: "faults", title: "理解失败" },
-				{
-					children: <Completeness />,
-					id: "completeness",
-					title: "名单还不完整",
-				},
 				{ children: <Empties />, id: "empty", title: "没有结果" },
 				{ children: <NotFound />, id: "not-found", title: "找不到" },
 				{ children: <Events />, id: "events", title: "页面事件" },

@@ -2,6 +2,45 @@
 
 所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。根据目标库当前结构按需执行对应章节。
 
+## 从按搜索链判定升级到按人核验
+
+适用于仍有 `search_turn.attempt_heartbeat_at` 和 `experience_verdict.root_turn_id` 的版本。停写并停止旧实例，在备份副本上核对搜索记录数，保留原库用于回退。旧的二值判定缺少核验版本和原文证据，不能直接作为跨账号共享结论。下列 SQL 只清空旧判定缓存，并保留历史搜索条件、自然语言轨迹和审计记录。
+
+```sql
+begin;
+alter table public.search_turn drop constraint if exists search_turn_done;
+update public.search_turn
+   set attempt = null, attempt_started_at = null, attempt_fault = null,
+       trace = null, attempt_done = false
+ where raw_text is null;
+alter table public.search_turn drop column if exists attempt_heartbeat_at;
+alter table public.search_turn add constraint search_turn_compile_done
+  check (case when raw_text is null then attempt is null and not attempt_done
+              else attempt_done = (spec is not null) end);
+drop table public.experience_verdict;
+commit;
+```
+
+将 `DATABASE_URL` 指向副本并执行 `bun run db:push`，按 `schema.ts` 重建空的三态缓存。此版本不修改视图。更早版本若还需升级视图，先按相应章节清理旧视图，再统一推送。启动新版本前核验下列结果，前两项均应为 0，最后一项应显示两个指定的检查约束和三列缓存主键。
+
+```sql
+select count(*) from information_schema.columns
+ where table_schema = 'public'
+   and ((table_name = 'search_turn' and column_name = 'attempt_heartbeat_at')
+     or (table_name = 'experience_verdict' and column_name in ('root_turn_id','fits','score_text_key')));
+select count(*) from public.search_turn
+ where case when raw_text is null then attempt is not null or attempt_done
+            else attempt_done <> (spec is not null) end;
+select conname, pg_get_constraintdef(oid) from pg_constraint
+ where (conrelid = 'public.search_turn'::regclass and conname = 'search_turn_compile_done')
+    or (conrelid = 'public.experience_verdict'::regclass
+        and (conname = 'experience_verdict_tri_state_v1' or contype = 'p'));
+```
+
+在副本上用两个范围不同的账号抽查旧搜索、关键词检索和核验，确认未授权人员不可见后切换连接。回退时停止新实例并恢复备份和旧应用版本。
+
+已建好三态缓存的库升级到带规约摘要的核验版本（`assess-v3:`）时无需改结构：旧版本的结论不再命中，随用随重新核验。旧行可在停写后清理：`delete from public.experience_verdict where rubric_version not like 'assess-v3:%';`
+
 ## 从 549f7202 升级：移除名单导出与按模块装配
 
 本版有两处视图与读取策略变化，一次删视图、一次推送即可同时完成：
@@ -540,7 +579,7 @@ bun run db:push
 bun run db:import-employees employee_archive
 ```
 
-导入脚本仅接受空目标，在单事务内迁移账号、搜索链、审计、词表、模型缓存与经历，保留段编号并转换人员键与既有判定的内容键。尚无匹配评分列的旧库保留是否符合的结论，评分留空。核对人员、经历、审计条数及受限账号可见范围后再切换连接；迁移与新一轮 HRIS 同步相互独立。
+导入脚本仅接受空目标，在单事务内迁移账号、搜索链、审计、词表、模型缓存与经历，保留段编号并转换人员键。旧经历判定缓存不导入，新版按需生成。核对人员、经历、审计条数及受限账号可见范围后再切换连接；迁移与新一轮 HRIS 同步相互独立。
 
 ## 统一人员编号库升级
 

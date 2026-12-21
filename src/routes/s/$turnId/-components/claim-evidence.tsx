@@ -1,19 +1,39 @@
 import { placeOf } from "#/capabilities/search/result";
+import {
+	type NamedVerification,
+	namedVerifications,
+	VerificationBadge,
+	VerificationDetail,
+} from "#/components/search-verification";
 import { Popover } from "#/components/ui/popover";
 import { ProgressTag } from "#/components/ui/progress-tag";
 import { dots } from "#/kernel/format";
+import type { PersonVerification } from "#/kernel/search/verification";
 import type { ClaimLine } from "../-lib/claim-lines";
 import { tenureOf } from "../-lib/evidence";
 import { EvidenceLine, MissedClaims } from "./evidence";
 
-export function ClaimEvidence({ lines }: { lines: ClaimLine[] }) {
-	const missed = lines.filter((l) => !l.found).map((l) => l.claim.label);
+export function ClaimEvidence({
+	lines,
+	details = [],
+}: {
+	lines: ClaimLine[];
+	details?: NamedVerification[];
+}) {
+	const checked = new Map(details.map((c) => [c.conditionId, c]));
+	const additional = details.filter(
+		(c) => !lines.some((l) => l.claim.id === c.conditionId && l.found),
+	);
+	const missed = lines
+		.filter((l) => !l.found && !checked.has(l.claim.id))
+		.map((l) => l.claim.label);
 	return (
 		<div className="flex flex-col gap-1">
 			{lines.map(
 				({ claim, found }) =>
 					found && (
 						<EvidenceLine
+							verification={checked.get(claim.id)}
 							basis={found.basis}
 							boost={claim.mode === "boost"}
 							evidence={found.evidence}
@@ -22,6 +42,9 @@ export function ClaimEvidence({ lines }: { lines: ClaimLine[] }) {
 						/>
 					),
 			)}
+			{additional.map((c) => (
+				<VerificationDetail key={c.conditionId} claim={c} />
+			))}
 			<MissedClaims names={missed} />
 		</div>
 	);
@@ -86,27 +109,94 @@ function RowEvidence({
 export function ClaimProgress({
 	name,
 	lines,
+	verification,
+	labels,
+	busy,
 }: {
 	name: string;
 	lines: ClaimLine[];
+	verification?: PersonVerification;
+	labels?: ReadonlyMap<string, string>;
+	busy?: boolean;
 }) {
+	const details = verification
+		? namedVerifications(verification.claims, labels)
+		: undefined;
+	// neutral 没有核验结论可挂，与不需要核验的搜索一样只报命中几条。
+	const status =
+		verification && verification.status !== "neutral"
+			? verification.status
+			: null;
+	const score =
+		status === "fit"
+			? (verification?.claims ?? []).reduce<number | null>(
+					(best, c) =>
+						c.mode !== "exclude" && c.status === "fit" && c.score !== null
+							? Math.max(best ?? 0, c.score)
+							: best,
+					null,
+				)
+			: null;
 	const met = lines.filter((l) => l.found).length;
 	return (
 		<Popover
 			content={
-				<div className="w-(--container-detail) max-w-full">
-					<ClaimEvidence lines={lines} />
+				<div className="max-h-[60dvh] w-(--container-detail) max-w-full overflow-y-auto">
+					<ClaimEvidence lines={lines} details={details} />
 				</div>
 			}
 			placement="bottomRight"
 			popupProps={{ "aria-label": `${name}的匹配依据` }}
 			trigger="click"
 		>
-			<ProgressTag
-				aria-label={`命中 ${met} 条，共 ${lines.length} 条，查看${name}的匹配依据`}
-				total={lines.length}
-				value={met}
-			/>
+			{status ? (
+				<button
+					type="button"
+					className="cursor-pointer rounded-sm"
+					aria-label={`查看${name}的匹配依据`}
+				>
+					<VerificationBadge status={status} score={score} busy={busy} />
+				</button>
+			) : (
+				<ProgressTag
+					aria-label={`命中 ${met} 条，共 ${lines.length} 条，查看${name}的匹配依据`}
+					total={lines.length}
+					value={met}
+				/>
+			)}
 		</Popover>
+	);
+}
+
+/** 名单行下的一句话只解释这个人的结论：不符时说踩了哪条，其余说凭什么符合。 */
+export function ClaimExcerpt({
+	verification,
+}: {
+	verification: PersonVerification;
+}) {
+	const { claims, status } = verification;
+	const relevant =
+		status === "unfit"
+			? claims.filter((c) =>
+					c.mode === "exclude"
+						? c.status === "fit"
+						: c.mode === "must" && c.status === "unfit",
+				)
+			: claims.filter(
+					(c) =>
+						c.mode !== "exclude" &&
+						(c.status === "fit" || c.status === "borderline"),
+				);
+	const selected =
+		relevant.find((c) => c.status === "fit" && c.quote) ??
+		relevant.find((c) => c.quote) ??
+		relevant.find((c) => c.reason);
+	const excerpt = selected?.quote ?? selected?.reason;
+	if (!excerpt) return null;
+	return (
+		<p className="mt-1 truncate border-border-secondary border-l-2 pl-2 text-fg-tertiary text-xs">
+			{selected?.mode === "exclude" && "排除项 · "}
+			{excerpt}
+		</p>
 	);
 }

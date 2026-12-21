@@ -145,12 +145,12 @@ describe("后面每一轮", () => {
 		assert.match(text, /你修改了搜索条件：移除 带团队/);
 	});
 
-	test("条件和上一轮一样的一轮是接着往下找，不说成改了条件", async () => {
+	test("条件和上一轮一样的一轮如实说没变，不说成改了条件", async () => {
 		const { text } = await seen([
 			{ said: "算法，带团队", spec: "算法, 带团队" },
 			{ said: null, spec: "算法, 带团队" },
 		]);
-		assert.match(text, /你选择了继续找/);
+		assert.match(text, /搜索条件未变/);
 		assert.doesNotMatch(text, /你修改了搜索条件/);
 	});
 });
@@ -432,85 +432,9 @@ describe("检索人才库的过程", () => {
 		assert.deepEqual(internalWordsIn(findings.join("")), []);
 	});
 
-	test("读经历、下结论各是一步：标题说在做什么，结论说取了几段、后面还有几段、几段符合几段不符合", async () => {
-		const steps: TraceStep[] = [
-			{ at: 1, tool: "read", segments: 80, left: 130 },
-			{ at: 2, tool: "judge", fits: 31, unfit: 49 },
-			{ at: 3, tool: "read", segments: 50, left: 50 },
-			{ at: 4, tool: "judge", fits: 0, unfit: 50 },
-		];
-		assert.deepEqual(steps.map(stepFindings), [
-			["取了 80 段经历，后面还有 50 段"],
-			["31 段符合，49 段不符合"],
-			["取了 50 段经历"],
-			["0 段符合，50 段不符合"],
-		]);
-		assert.deepEqual(
-			[
-				{ at: 5, tool: "read", segments: 0, left: 0 } as const,
-				{ at: 6, tool: "read", segments: 0, left: 40 } as const,
-				{ at: 7, tool: "read", unlisted: true } as const,
-			].map(stepFindings),
-			[
-				["候选人的经历都确认过了"],
-				["这一次能确认的经历已经到上限"],
-				["这份条件还出不了名单"],
-			],
-		);
-		const { text } = await seen([{ said: "做风控策略的", spec: null }], {
-			waiting: true,
-			progress: { trace: steps, startedAt: null },
-		});
-		assert.match(text, /检索人才库 4 步/);
-		assert.match(
-			text,
-			/查看候选人的经历\s*判断这些经历是否符合\s*查看候选人的经历\s*判断这些经历是否符合/,
-		);
-		assert.deepEqual(internalWordsIn(text), []);
-		assert.deepEqual(internalWordsIn(steps.flatMap(stepFindings).join("")), []);
+	test("历史核验轨迹使用兜底展示", () => {
+		assert.deepEqual(stepFindings(JSON.parse('{"tool":"judge","at":0}')), []);
 	});
-
-	describe("直接改条件的一轮", () => {
-		const steps: TraceStep[] = [
-			{ at: 1, tool: "read", segments: 40, left: 40 },
-			{ at: 2, tool: "judge", fits: 12, unfit: 28 },
-		];
-		const edited = (over: Partial<Round> = {}): Round[] => [
-			{ said: "做推荐的", spec: "推荐算法" },
-			{ said: null, spec: "推荐算法, 后端", ...over },
-		];
-
-		test("AI 接着补人：分隔线下面是检索过程，进行中展开，做完收起；不用 AI 处理的一轮没有过程", async () => {
-			const running = await seen(edited({ settled: false }), {
-				progress: { trace: steps, startedAt: null },
-			});
-			assert.match(running.text, /你修改了搜索条件：添加 后端/);
-			assert.match(
-				running.text,
-				/检索人才库 2 步\s*查看候选人的经历\s*判断这些经历是否符合/,
-			);
-			assert.doesNotMatch(running.text, /正在理解你的需求/);
-			assert.deepEqual(internalWordsIn(running.text), []);
-
-			const done = await seen(edited({ trace: steps }));
-			assert.match(done.text, /检索人才库 2 步/);
-			assert.doesNotMatch(done.text, /查看候选人的经历/);
-
-			const plain = await seen(edited());
-			assert.doesNotMatch(plain.text, /检索人才库/);
-		});
-
-		test("补人没成：这一轮底下说哪个环节出了问题，给重试", async () => {
-			const { text } = await seen(edited({ settled: false }), {
-				fault: "unreachable",
-				progress: { trace: [], startedAt: null },
-			});
-			assert.match(text, /你修改了搜索条件：添加 后端/);
-			assert.match(text, /AI 服务暂时连不上/);
-			assert.match(text, /重试/);
-		});
-	});
-
 	describe("试搜", () => {
 		const probed = (probe: Extract<TraceStep, { tool: "probe" }>["probe"]) =>
 			stepFindings({ at: 0, tool: "probe", probe });
@@ -526,7 +450,6 @@ describe("检索人才库的过程", () => {
 						{ ...must, label: "量子炼金", people: 0 },
 					],
 					total: null,
-					unread: 0,
 				}),
 				[
 					"近三年两次 A：这样写搜不了",
@@ -542,9 +465,8 @@ describe("检索人才库的过程", () => {
 				{ ...must, label: "硕士及以上", people: 300 },
 			];
 			const lines = [
-				probed({ conditions, total: 0, unread: 37 }),
-				probed({ conditions, total: 2, unread: 20 }),
-				probed({ conditions, total: 12, unread: 0 }),
+				probed({ conditions, total: 2 }),
+				probed({ conditions, total: 12 }),
 			];
 			for (const found of lines)
 				assert.deepEqual(found, ["每一项在人才库中都找得到"]);
@@ -559,7 +481,6 @@ describe("检索人才库的过程", () => {
 						{ ...must, label: "硕士及以上", people: 300 },
 					],
 					total: 0,
-					unread: 0,
 				}),
 				["每一项都找得到，合起来没有人符合"],
 			);

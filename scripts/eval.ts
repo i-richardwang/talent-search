@@ -91,8 +91,13 @@ try {
 		);
 		if (outcome.order === "person")
 			throw new Error(`${c.name}：用例得有经历主张，只有人的条件排不出名次`);
+		if (outcome.verifiable) throw new Error("关键词检索不应触发经历核验");
 		const { results, total, empty } = outcome;
-		const rankOf = new Map(results.map((r, i) => [r.person.personId, i + 1]));
+		const rankOf = new Map(
+			results.flatMap((r, i) =>
+				[r.person.empId, r.person.personId].map((id) => [id, i + 1] as const),
+			),
+		);
 		const found = c.expect.filter((id) => rankOf.has(id));
 		const intruders = c.reject.filter((id) => rankOf.has(id));
 		recalled += found.length;

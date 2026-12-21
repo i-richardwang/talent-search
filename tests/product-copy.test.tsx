@@ -10,18 +10,12 @@ import {
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
 import { abilitiesOf } from "#/kernel/auth";
-import { internalWordsIn } from "#/kernel/internal-words";
 import { ALL_MODULES } from "#/kernel/modules";
 import type { Condition } from "#/kernel/search/condition";
 import { conditionLabel } from "#/kernel/search/condition-label";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
 import { StaticRecents } from "#/routes/-lib/recents";
-import {
-	IncompleteNotice,
-	incompleteText,
-	NotCompleted,
-} from "#/routes/s/$turnId/-components/completeness";
 import { QueryHeader } from "#/routes/s/$turnId/-components/query-header";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { ResultHeader } from "#/routes/s/$turnId/-components/result-state";
@@ -182,6 +176,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 					onReviseQuery={() => {}}
 					outcome={{
 						order: "evidence",
+						verifiable: false,
 						claims: [],
 						results: [],
 						facets: emptyFacets(),
@@ -251,6 +246,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				picks={NO_PICKS}
 				outcome={{
 					order: "evidence",
+					verifiable: false,
 					claims: [compiledClaim("量子炼金")],
 					results: [],
 					facets: emptyFacets(),
@@ -270,14 +266,14 @@ describe("产品文案使用常规 SaaS 语言", () => {
 		assert.doesNotMatch(text, /按证据排序/);
 	});
 
-	test("AI 还在补人、名单上一个人都没有：只说在做什么，不抢先说没有这样的人", () => {
+	test("编译期间只提示正在理解需求，避免空态闪现", () => {
 		const text = seen(
 			<ResultList
 				canMore={false}
 				personId={undefined}
 				failure={null}
 				growing={false}
-				wait={{ list: "keep", phase: "completing", since: null }}
+				wait={{ list: "skeleton", phase: "understanding", since: null }}
 				mode="conversation"
 				onChange={() => {}}
 				onEditQuery={() => {}}
@@ -286,6 +282,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				picks={NO_PICKS}
 				outcome={{
 					order: "evidence",
+					verifiable: false,
 					claims: [compiledClaim("量子炼金")],
 					results: [],
 					facets: emptyFacets(),
@@ -300,45 +297,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				turnId="t1"
 			/>,
 		);
-		assert.match(text, /正在补充符合条件的人…/);
+		assert.match(text, /正在理解你的需求…/);
 		assert.doesNotMatch(text, /没有找到符合|0\s*人/);
-	});
-
-	test("名单还没列全时说列到了哪一档职级；最高一档也没列全就不说职级", () => {
-		const covered = incompleteText({ above: "P7" });
-		const open = incompleteText({ above: null });
-		assert.equal(
-			covered,
-			"已列出 P7 及以上的，更低职级的还没找完。补充职级、部门等条件可以找得更准。",
-		);
-		assert.equal(open, "名单还没列全。补充职级、部门等条件可以找得更准。");
-		assert.deepEqual(internalWordsIn(covered + open), []);
-		assert.equal(
-			seen(<IncompleteNotice incomplete={{ above: "P7" }} />),
-			covered,
-		);
-	});
-
-	test("名单还没列全时给「继续找」；没有谁能接着找时不给", () => {
-		assert.match(
-			seen(
-				<IncompleteNotice incomplete={{ above: "P7" }} onContinue={() => {}} />,
-			),
-			/找得更准。\s*继续找$/,
-		);
-		assert.doesNotMatch(
-			seen(<IncompleteNotice incomplete={{ above: "P7" }} />),
-			/继续找/,
-		);
-	});
-
-	test("补人没成：说名单可能不完整和哪个环节出了问题，能重试的给重试", () => {
-		const text = seen(<NotCompleted fault="unreachable" onRetry={() => {}} />);
-		assert.match(text, /名单可能不完整：AI 服务暂时连不上/);
-		assert.match(text, /重试/);
-		assert.doesNotMatch(
-			seen(<NotCompleted fault="unconfigured" onRetry={() => {}} />),
-			/重试/,
-		);
 	});
 });

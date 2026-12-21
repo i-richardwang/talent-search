@@ -61,6 +61,7 @@ type Decision = {
 	criterion: string;
 	seen: number;
 	fits: number[];
+	borderline: number[];
 	scores: Record<number, number>;
 };
 type Comparison = {
@@ -87,6 +88,9 @@ function fact(s: Segment, id: number): Fact {
 		engagement: s.engagement ?? null,
 		phrase: null,
 		claim: 0,
+		verdict: null,
+		reason: null,
+		quote: null,
 		matchScore: null,
 		seqL1: null,
 		seqL2: null,
@@ -138,8 +142,8 @@ async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
 	const { readSegmentTexts } = await import("#/capabilities/search/judged");
 	const trial = await withSearchFacts(
 		{ conditions: claims },
-		null,
-		async (store, { candidates, candidateFacts }) => {
+		"all",
+		async (store, candidates, candidateFacts) => {
 			const people = candidates.map((r) => r.personId);
 			// 保留字面排名前 20，并从其余候选中等距抽样至多 20 人，避免仅评估长经历候选人
 			const rest = people.slice(20);
@@ -149,7 +153,9 @@ async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
 				chosen.add(
 					rest[Math.floor(((i + 0.5) * rest.length) / count)] as string,
 				);
-			const facts = candidateFacts.filter((f) => chosen.has(f.personId));
+			const facts = candidateFacts
+				.filter((f) => chosen.has(f.personId))
+				.map((f) => ({ ...f, verdict: null, matchScore: null }));
 			const rows = await readSegmentTexts(store, [
 				...new Set(facts.map((f) => f.id)),
 			]);
@@ -172,89 +178,56 @@ function textOf(trial: Trial, id: number) {
 	return text;
 }
 
-async function decide(
-	trial: Trial,
-	requirement: JudgedClaim,
-	index: number,
-	verdicts: Map<number, boolean>,
-): Promise<Decision> {
-	const { judgeSegments } = await import("#/agents/search/judge");
-	const { segmentBatches } = await import(
-		"#/capabilities/search/segment-batches"
-	);
-	const ids = shuffled([
-		...new Set(trial.facts.filter((f) => f.claim === index).map((f) => f.id)),
-	]);
-	const {
-		label,
-		seek: { criterion },
-	} = requirement;
-	const input = ids
-		.filter((id) => !verdicts.has(id))
-		.map((id) => ({ id, text: textOf(trial, id) }));
-	for (const { batch, entries } of segmentBatches(
-		{ label, criterion },
-		input,
-	)) {
-		const fits = new Set(await judgeSegments(batch));
-		for (const [i, { id }] of entries.entries())
-			verdicts.set(id, fits.has(i + 1));
-	}
-	return {
-		label,
-		criterion,
-		seen: ids.length,
-		fits: ids.filter((id) => verdicts.get(id)),
-		scores: {},
-	};
-}
-
 async function compare(trial: Trial, now: Date, id: string) {
-	const decisions: Decision[] = [];
-	const byCriterion = new Map<string, Map<number, boolean>>();
-	for (const [i, c] of trial.claims.entries()) {
-		const verdicts =
-			byCriterion.get(c.seek.criterion) ?? new Map<number, boolean>();
-		byCriterion.set(c.seek.criterion, verdicts);
-		decisions.push(await decide(trial, c, i, verdicts));
-	}
-	const confirmed = decisions.map((d) => new Set(d.fits));
-	const evidence = trial.facts.filter((f) => confirmed[f.claim]?.has(f.id));
+	const { assessPersonCondition } = await import("#/agents/search/assess");
+	const { concurrently } = await import("#/kernel/concurrent");
+	const evidence = trial.facts;
 	const baseline = order(evidence, evidence, trial.claims, {}, now).map(
 		(r) => r.personId,
 	);
-	const { scoreTexts } = await import("#/agents/search/scoring");
 	const eligible = new Set(baseline);
-	const inputs = evidence
-		.filter((f) => eligible.has(f.personId))
-		.map((f) => {
-			const decision = decisions[f.claim];
-			if (!decision) throw new Error("入围证据缺少所属判据");
-			return { decision, id: f.id, text: textOf(trial, f.id) };
+	const gradedFacts = evidence.map((f) => ({ ...f }));
+	const decisions: Decision[] = [];
+	for (const [i, c] of trial.claims.entries()) {
+		const {
+			label,
+			seek: { criterion },
+		} = c;
+		const facts = gradedFacts.filter((f) => f.claim === i);
+		const groups = Map.groupBy(facts, (f) => f.personId);
+		await concurrently([...groups.values()], 8, async (rows) => {
+			const results = await assessPersonCondition({
+				version: "eval-match",
+				label,
+				criterion,
+				segments: rows.map((f) => ({
+					content: String(f.id),
+					text: textOf(trial, f.id),
+				})),
+			});
+			for (const [index, f] of rows.entries()) {
+				const result = results[index];
+				if (!result) throw new Error("缺少核验结果");
+				f.verdict = result.verdict;
+				f.matchScore = result.score;
+			}
 		});
-	for (const [criterion, group] of Map.groupBy(
-		inputs,
-		(e) => e.decision.criterion,
-	)) {
-		await scoreTexts(
+		decisions.push({
+			label,
 			criterion,
-			Map.groupBy(group, (e) => e.text),
-			(ratings) => {
-				for (const { item, score } of ratings)
-					for (const { decision, id } of item) decision.scores[id] = score;
-			},
-		);
+			seen: facts.length,
+			fits: facts.filter((f) => f.verdict === "fit").map((f) => f.id),
+			borderline: facts
+				.filter((f) => f.verdict === "borderline")
+				.map((f) => f.id),
+			scores: Object.fromEntries(
+				facts.flatMap((f) => (f.matchScore ? [[f.id, f.matchScore]] : [])),
+			),
+		});
 	}
-	const graded = order(
-		evidence.map((f) => ({
-			...f,
-			matchScore: decisions[f.claim]?.scores[f.id] ?? null,
-		})),
-		evidence,
-		trial.claims,
-		{},
-		now,
-	).map((r) => r.personId);
+	const graded = order(gradedFacts, gradedFacts, trial.claims, {}, now).map(
+		(r) => r.personId,
+	);
 	if (graded.length !== baseline.length || graded.some((p) => !eligible.has(p)))
 		throw new Error("评分改变了入围名单");
 	const pool = shuffled([

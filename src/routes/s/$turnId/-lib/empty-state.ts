@@ -7,9 +7,6 @@ import {
 } from "#/kernel/search/query";
 import { CLEARED_FILTERS, type View } from "./view-params";
 
-export const NARROW = "补充职级、部门等条件可以找得更准。";
-export const CONTINUE_LABEL = "继续找";
-
 export type EmptyNext =
 	| { kind: "act"; label: string; onClick: () => unknown }
 	| { kind: "say"; example?: string };
@@ -26,7 +23,6 @@ type Handlers = {
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
 	onSay?: (text: string) => unknown;
-	onContinue?: () => unknown;
 	canSay: boolean;
 };
 
@@ -45,10 +41,7 @@ const COPY: {
 	overflowEvidence: (reason, h) => {
 		const wide = new Set(reason.conditions.map((c) => c.id));
 		const rest = h.conditions.filter((c) => !c.off && !wide.has(c.id));
-		const excluding = reason.conditions.every((c) => c.mode === "exclude");
-		const title = excluding
-			? `要排除的${quoted(reason.conditions)}太常见，名单列不出来`
-			: `${quoted(reason.conditions)}太常见，找到的人太多`;
+		const title = `${quoted(reason.conditions)}太常见，找到的人太多`;
 		if (h.mode === "keyword")
 			return {
 				title,
@@ -58,9 +51,7 @@ const COPY: {
 		if (rest.length > 0)
 			return {
 				title,
-				hint: excluding
-					? "去掉后按其余的条件找，或者把要排除的经历说得更具体。"
-					: "去掉后按其余的条件找，或者换一个更具体的说法。",
+				hint: "去掉后按其余的条件找，或者换一个更具体的说法。",
 				next: {
 					kind: "act",
 					label:
@@ -149,15 +140,6 @@ const COPY: {
 		},
 	}),
 	unmet: (reason, h) => unmet(reason, h),
-	incomplete: (reason, h) => ({
-		title: reason.above
-			? `${reason.above} 及以上没有符合的人`
-			: "暂时没有找到符合的人",
-		hint: `${reason.above ? "更低职级的还没找完" : "还没找完"}。${NARROW}`,
-		next: h.onContinue
-			? { kind: "act", label: CONTINUE_LABEL, onClick: h.onContinue }
-			: say(h),
-	}),
 };
 
 function unmet({ nobody }: Unmet, h: Handlers): EmptyCopy {

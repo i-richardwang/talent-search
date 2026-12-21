@@ -7,12 +7,10 @@ import type { SearchSpec } from "#/kernel/search/spec";
 import { lately, sleeper } from "./conditions";
 import {
 	answering,
-	answeringScores,
 	bracesAfterSubmit,
 	breakUnderstanding,
 	drafted,
 	OWNER,
-	seed,
 	setup,
 	violates,
 } from "./fixture";
@@ -29,7 +27,6 @@ const {
 	restartTurn,
 } = await import("#/capabilities/search/turn-store");
 const { processTurn } = await import("#/agents/search/runner");
-const { search } = await import("#/capabilities/search/search");
 const { db, pool } = await import("#/platform/db");
 const { searchTurn } = await import("#/platform/db/schema");
 const { eq, sql } = await import("drizzle-orm");
@@ -224,7 +221,7 @@ describe("补充需求", () => {
 		const done = await loadAttempt(OWNER, turnId);
 		assert.deepEqual(
 			done?.trace.map((step) => step.tool),
-			["read", "submit"],
+			["submit"],
 			JSON.stringify(done?.trace),
 		);
 		assert.equal(done?.settled, true);
@@ -813,550 +810,22 @@ describe("写进记录的是提交检查录取的那份", () => {
 	});
 });
 
-describe("理解时把候选人的经历看完", () => {
-	const appraising = {
-		label: "做过鉴宝",
-		mode: "must",
-		from: "experience",
-		seek: {
-			criterion: "符合：鉴定师、直播；不算：销售",
-			patterns: ["鉴宝"],
-		},
-		where: "true",
-	};
-
-	const live = {
-		label: "做过直播",
-		mode: "must",
-		from: "experience",
-		seek: { criterion: "符合：直播", patterns: ["直播"] },
-		where: "true",
-	};
-
-	before(async () => {
-		await seed(
-			["鉴宝鉴定师", "鉴宝直播运营", "鉴宝销售"].map((title, i) => ({
-				personId: `JB0${i + 1}`,
-				name: `合成鉴宝${i + 1}`,
-				segments: [{ months: 24, title }],
-			})),
-		);
-	});
-
-	test("模型取经历来读、交上结论再提交：步骤记下读了几段、几段符合，名单听这些结论，候选人都确认过", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "鉴宝的",
-		});
-		const spec = await answering(
-			() => ({ conditions: [appraising], note: null }),
-			() => settle(turnId),
-		);
-		assert.deepEqual(wordsOf(spec), ["做过鉴宝"]);
-		assert.deepEqual(
-			(await loadTurn(turnId))?.trace?.map(({ at: _at, ...step }) => step),
-			[
-				{ tool: "read", segments: 3, left: 3 },
-				{ tool: "judge", fits: 2, unfit: 1 },
-				{ tool: "score", segments: 2 },
-			],
-			"看完再交，提交一次就过，不记没通过的提交",
-		);
-		const outcome = await search(spec, turnId);
-		assert.deepEqual(
-			outcome.results.map((r) => r.person.personId).sort(),
-			["JB01", "JB02"],
-			"判成不算的那一位不在名单上",
-		);
-		assert.equal(outcome.incomplete, undefined);
-		assert.equal((await loadTurn(turnId))?.settled, true);
-	});
-
-	test("评分故障仍发布已确认名单；下一轮只补肯定结论的分数，否决保持无分", async () => {
-		const { turnId, spec } = await answeringScores(
-			() => ({ scores: [] }),
-			() =>
-				answering(
-					() => ({ conditions: [appraising], note: null }),
-					() => sentence("鉴宝"),
-				),
-		);
-		const state = async () =>
-			(
-				await pool.query(
-					"select fits, match_score from experience_verdict where root_turn_id = $1 order by fits, match_score",
-					[turnId],
-				)
-			).rows;
-		assert.deepEqual(await state(), [
-			{ fits: false, match_score: null },
-			{ fits: true, match_score: null },
-			{ fits: true, match_score: null },
-		]);
-		assert.deepEqual(
-			(await search(spec, turnId)).results.map((r) => r.person.personId),
-			["JB01", "JB02"],
-		);
-		assert.equal((await loadTurn(turnId))?.trace?.at(-1)?.tool, "score");
-		let scored: string[] = [];
-		const next = await answeringScores(
-			(segments) => {
-				scored = segments.map((s) => s.text);
-				return {
-					scores: segments.map(({ n, text }) => ({
-						n,
-						score: text.includes("直播") ? 84 : 83,
-					})),
-				};
-			},
-			() =>
-				answering(
-					(_said, base) => ({ conditions: base, note: null }),
-					() => sentence("接着找", turnId),
-				),
-		);
-		assert.equal(scored.length, 2);
-		assert.ok(scored.every((s) => !s.includes("销售")));
-		assert.ok(
-			!(await loadTurn(next.turnId))?.trace?.some(
-				(step) => step.tool === "judge",
-			),
-		);
-		assert.deepEqual(await state(), [
-			{ fits: false, match_score: null },
-			{ fits: true, match_score: 83 },
-			{ fits: true, match_score: 84 },
-		]);
-		assert.deepEqual(
-			(await search(next.spec, turnId)).results.map((r) => r.person.personId),
-			["JB02", "JB01"],
-		);
-		for (const invalid of [0, 101]) {
-			await assert.rejects(
-				db.execute(
-					sql`update experience_verdict set match_score = ${invalid} where root_turn_id = ${turnId} and fits`,
-				),
-				violates("experience_verdict_positive_score"),
-			);
-		}
-		await assert.rejects(
-			db.execute(sql`update experience_verdict set match_score = 1, score_text_key = 'test'
-			where root_turn_id = ${turnId} and not fits`),
-			violates("experience_verdict_positive_score"),
-		);
-	});
-
-	test("某一批评分失败时保留已完成的分数，下一轮只读缺分批次", async () => {
-		let calls = 0;
-		const root = await answeringScores(
-			(segments) => ({
-				scores:
-					++calls === 1 ? segments.map(({ n }) => ({ n, score: 67 })) : [],
-			}),
-			() =>
-				answering(
-					() => ({ conditions: [appraising, live], note: null }),
-					() => sentence("做过鉴宝和直播"),
-				),
-		);
-		const scores = async () =>
-			(
-				await pool.query<{ match_score: number }>(
-					"select match_score from experience_verdict where root_turn_id = $1 and match_score is not null order by match_score",
-					[root.turnId],
-				)
-			).rows.map((r) => r.match_score);
-		assert.deepEqual(await scores(), [67]);
-		assert.deepEqual(
-			(await search(root.spec, root.turnId)).results.map(
-				(r) => r.person.personId,
-			),
-			["JB02"],
-		);
-		calls = 0;
-		await answeringScores(
-			(segments) => {
-				calls++;
-				return { scores: segments.map(({ n }) => ({ n, score: 90 })) };
-			},
-			() =>
-				answering(
-					(_text, base) => ({ conditions: base, note: null }),
-					() => sentence("继续", root.turnId),
-				),
-		);
-		assert.equal(calls, 1);
-		assert.deepEqual(await scores(), [67, 90]);
-	});
-
-	test("交上来的判据和读的时候不一样：照收，这一轮按交上来的那份把候选人读完，名单是定稿", async () => {
-		const reworded = {
-			...appraising,
-			seek: { ...appraising.seek, criterion: "符合：鉴定师；不算：直播、销售" },
-		};
-		let asked = 0;
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "鉴宝师",
-		});
-		const spec = await answering(
-			() => ({
-				conditions: [asked++ === 0 ? appraising : reworded],
-				note: null,
-			}),
-			() => settle(turnId),
-		);
-		assert.deepEqual(
-			(await loadTurn(turnId))?.trace?.map(({ at: _at, ...step }) => step),
-			[
-				{ tool: "read", segments: 3, left: 3 },
-				{ tool: "judge", fits: 2, unfit: 1 },
-				{ tool: "read", segments: 3, left: 3 },
-				{ tool: "judge", fits: 1, unfit: 2 },
-				{ tool: "score", segments: 1 },
-			],
-			"提交一次就收，之后按交上来的判据读完",
-		);
-		const outcome = await search(spec, turnId);
-		assert.deepEqual(
-			outcome.results.map((r) => r.person.personId),
-			["JB01"],
-		);
-		assert.equal(outcome.incomplete, undefined);
-		assert.equal((await loadTurn(turnId))?.settled, true);
-	});
-
-	test("下一轮原样沿用的条件，看过的经历不用再看", async () => {
-		const root = await answering(
-			() => ({ conditions: [appraising], note: null }),
-			() => sentence("鉴宝的"),
-		);
-		const next = await answering(
-			(_text, base) => ({ conditions: base, note: null }),
-			() => sentence("就这样", root.turnId),
-		);
-		assert.deepEqual(
-			(await loadTurn(next.turnId))?.trace?.map(({ at: _at, ...step }) => step),
-			[{ tool: "read", segments: 0, left: 0 }],
-			"去取了一次，没有要看的",
-		);
-		assert.deepEqual(next.spec, root.spec);
-	});
-
-	test("AI 读过的结论属于那一次找人任务：另一次任务写了同一条判据也从头读，任务删掉结论一起删", async () => {
-		const read = async (text: string) => {
-			const { turnId } = await createTurn(OWNER, { kind: "sentence", text });
-			const spec = await answering(
-				() => ({ conditions: [appraising], note: null }),
-				() => settle(turnId),
-			);
-			return { turnId, spec };
-		};
-		const kept = async (rootTurnId: string) => {
-			const { rows } = await pool.query<{ n: number }>(
-				"select count(*)::int as n from experience_verdict where root_turn_id = $1",
-				[rootTurnId],
-			);
-			return rows[0]?.n;
-		};
-		const { turnId: first } = await read("鉴宝的，头一次");
-		const { turnId: second, spec } = await read("鉴宝的，另一次");
-		assert.deepEqual(
-			(await loadTurn(second))?.trace?.map(({ at: _at, ...step }) => step),
-			[
-				{ tool: "read", segments: 3, left: 3 },
-				{ tool: "judge", fits: 2, unfit: 1 },
-				{ tool: "score", segments: 2 },
-			],
-			"头一次读过的不算数，三段都重新读",
-		);
-		assert.deepEqual([await kept(first), await kept(second)], [3, 3]);
-
-		await deleteSearch(OWNER, first);
-		assert.deepEqual([await kept(first), await kept(second)], [0, 3]);
-		assert.equal((await search(spec, second)).total, 2);
-	});
-
-	test("在对话的条件上直接去掉一条：名单先按确认过的出，AI 接着把新进范围的候选人确认完，条件不变；确认完这一轮才算处理完", async () => {
-		const root = await answering(
-			() => ({ conditions: [appraising, live], note: null }),
-			() => sentence("鉴宝直播的"),
-		);
-		const spec = {
-			query: { conditions: queryOfSpec(root.spec).conditions.slice(0, 1) },
-		};
-		const listed = async () => {
-			const outcome = await search(spec, root.turnId);
-			return [
-				outcome.results.map((r) => r.person.personId).sort(),
-				outcome.incomplete,
-			];
-		};
-
-		const { turnId, attempt } = await createTurn(
-			OWNER,
-			{ kind: "spec", spec },
-			root.turnId,
-		);
-		assert.ok(attempt, "条件里有判据：这一轮带着处理的编号");
-		assert.equal((await loadTurn(turnId))?.settled, false);
-		assert.deepEqual(await listed(), [["JB02"], { above: null }]);
-
-		await processTurn(turnId, attempt);
-		const turn = await loadTurn(turnId);
-		assert.equal(turn?.settled, true);
-		assert.equal((await loadAttempt(OWNER, turnId))?.settled, true);
-		assert.deepEqual(turn?.spec, spec, "条件还是 HR 改成的那一份");
-		assert.deepEqual(
-			turn?.trace?.map(({ at: _at, ...step }) => step),
-			[
-				{ tool: "read", segments: 2, left: 2 },
-				{ tool: "judge", fits: 1, unfit: 1 },
-				{ tool: "score", segments: 1 },
-			],
-			"只读新进范围的那两位",
-		);
-		assert.deepEqual(await listed(), [["JB01", "JB02"], undefined]);
-	});
-
-	test("改完的条件出不了名单：没有经历可读，这一轮照常处理完，不记步骤", async () => {
-		const root = await answering(
-			() => ({ conditions: [appraising], note: null }),
-			() => sentence("鉴宝的，再加一条跑不了的"),
-		);
-		const spec: SearchSpec = {
-			query: {
-				conditions: [
-					...queryOfSpec(root.spec).conditions,
-					{ ...lately, id: "lately", mode: "must", from: "person" },
-				],
-			},
-		};
-		const { turnId, attempt } = await createTurn(
-			OWNER,
-			{ kind: "spec", spec },
-			root.turnId,
-		);
-		assert.ok(attempt, "条件里有判据：这一轮带着处理的编号");
-		await processTurn(turnId, attempt);
-		const turn = await loadTurn(turnId);
-		assert.deepEqual(
-			[turn?.settled, turn?.fault, turn?.trace],
-			[true, null, []],
-			"名单出不来是搜索那一侧的空态，不是 AI 没处理成",
-		);
-	});
-
-	test("改完条件，要补的人没补上：记下失败原因，这一轮不算处理完，名单仍不完整；重试把剩下的补完", async () => {
-		const root = await answering(
-			() => ({ conditions: [appraising, live], note: null }),
-			() => sentence("鉴宝直播的"),
-		);
-		const spec = {
-			query: { conditions: queryOfSpec(root.spec).conditions.slice(0, 1) },
-		};
-		const { turnId, attempt } = await createTurn(
-			OWNER,
-			{ kind: "spec", spec },
-			root.turnId,
-		);
-		assert.ok(attempt);
-		const restore = breakUnderstanding();
-		try {
-			await processTurn(turnId, attempt);
-		} finally {
-			restore();
-		}
-		const failed = await loadTurn(turnId);
-		assert.deepEqual([failed?.settled, failed?.fault], [false, "rejected"]);
-		assert.deepEqual((await search(spec, root.turnId)).incomplete, {
-			above: null,
-		});
-
-		assert.deepEqual(await retried(turnId), spec);
-		assert.equal((await loadTurn(turnId))?.settled, true);
-		assert.equal((await search(spec, root.turnId)).incomplete, undefined);
-	});
-
-	test("改完条件还没补完又改了一次：上一轮的那一次到此为止，写不进来，也不算失败", async () => {
-		const root = await answering(
-			() => ({ conditions: [appraising], note: null }),
-			() => sentence("鉴宝的，连改两次"),
-		);
-		const conditions = queryOfSpec(root.spec).conditions;
-		const first = await createTurn(
-			OWNER,
-			{
-				kind: "spec",
-				spec: {
-					query: {
-						conditions: conditions.map((c) => ({ ...c, mode: "boost" })),
-					},
-				},
-			},
-			root.turnId,
-		);
-		assert.ok(first.attempt);
-		const second = await createTurn(
-			OWNER,
-			{ kind: "spec", spec: root.spec },
-			first.turnId,
-		);
-		assert.ok(second.attempt, "AI 的处理只属于最后一轮");
-		assert.equal(await loadAttempt(OWNER, first.turnId), null);
-
-		await processTurn(first.turnId, first.attempt);
-		const replaced = await loadTurn(first.turnId);
-		assert.deepEqual(
-			[replaced?.settled, replaced?.trace, replaced?.fault],
-			[true, null, null],
-		);
-	});
-
-	test("模型回答迟到时，已被新轮或重试取代的运行不能再写结论，当前运行仍能正常确认", async () => {
-		for (const action of ["revise", "retry"] as const) {
-			const root = await answering(
-				() => ({
-					conditions: [
-						{
-							label: "员工",
-							mode: "must",
-							from: "person",
-							where: "true",
-						},
-					],
-					note: null,
-				}),
-				() => sentence(`合成迟到回答 ${action}`),
-			);
-			const spec: SearchSpec = {
-				query: {
-					conditions: [
-						{ ...appraising, id: "appraise", from: "experience", mode: "must" },
-					],
-				},
-			};
-			const first = await createTurn(
-				OWNER,
-				{ kind: "spec", spec },
-				root.turnId,
-			);
-			assert.ok(first.attempt);
-			let entered!: () => void;
-			let release!: () => void;
-			const waiting = new Promise<void>((resolve) => {
-				entered = resolve;
-			});
-			const held = new Promise<void>((resolve) => {
-				release = resolve;
-			});
-			const original = globalThis.fetch;
-			let paused = false;
-			globalThis.fetch = async (input, init) => {
-				const response = await original(input, init);
-				const payload = (await response.clone().json()) as {
-					choices?: {
-						message: {
-							tool_calls?: { function: { name: string; arguments: string } }[];
-						};
-					}[];
-				};
-				const call = payload.choices?.[0]?.message.tool_calls?.find(
-					(c) => c.function.name === "judge",
-				);
-				if (paused || !call) return response;
-				paused = true;
-				call.function.arguments = JSON.stringify({ fits: [] });
-				entered();
-				await held;
-				return Response.json(payload);
-			};
-			const running = processTurn(first.turnId, first.attempt);
-			let current = first;
-			try {
-				await waiting;
-				if (action === "revise")
-					current = await createTurn(
-						OWNER,
-						{ kind: "spec", spec },
-						first.turnId,
-					);
-				else {
-					await db
-						.update(searchTurn)
-						.set({
-							attemptStartedAt: sql`now() - interval '1 hour'`,
-							attemptHeartbeatAt: sql`now() - interval '1 hour'`,
-							trace: [],
-						})
-						.where(eq(searchTurn.id, first.turnId));
-					current = {
-						turnId: first.turnId,
-						attempt: await restartTurn(OWNER, first.turnId),
-					};
-				}
-			} finally {
-				release();
-				await running;
-				globalThis.fetch = original;
-			}
-			const kept = await pool.query<{ n: number }>(
-				"select count(*)::int as n from experience_verdict where root_turn_id = $1",
-				[root.turnId],
-			);
-			assert.equal(kept.rows[0]?.n, 0, `${action}：旧运行没有留下迟到的结论`);
-			assert.ok(current.attempt);
-			await processTurn(current.turnId, current.attempt);
-			assert.equal((await loadTurn(current.turnId))?.settled, true);
-			assert.deepEqual(
-				(await search(spec, root.turnId)).results
-					.map((r) => r.person.personId)
-					.sort(),
-				["JB01", "JB02"],
-				`${action}：当前运行的结论生效，名单没有被旧运行清空`,
-			);
-		}
-	});
-
-	test("不用 AI 接着处理的改动不带处理的编号：条件里没有判据的、关键词搜索的、在早先一轮上补充时恢复条件的那一轮", async () => {
-		const plain = await sentence("education:硕士");
-		const tuned = await createTurn(
-			OWNER,
-			{ kind: "spec", spec: plain.spec },
-			plain.turnId,
-		);
-		assert.equal(tuned.attempt, null);
-		assert.equal((await loadTurn(tuned.turnId))?.settled, true);
-		assert.equal(await loadAttempt(OWNER, tuned.turnId), null);
-
-		const typed = await createTurn(OWNER, {
-			kind: "spec",
-			spec: { conditions: parseQuery("鉴宝") },
-		});
-		const retyped = await createTurn(
-			OWNER,
-			{ kind: "spec", spec: { conditions: parseQuery("鉴宝, 直播") } },
-			typed.turnId,
-		);
-		assert.deepEqual([typed.attempt, retyped.attempt], [null, null]);
-
-		const root = await answering(
-			() => ({ conditions: [appraising], note: null }),
-			() => sentence("鉴宝的"),
-		);
-		await sentence("直播", root.turnId);
-		const again = await createTurn(
-			OWNER,
-			{ kind: "sentence", text: "再想想" },
-			root.turnId,
-		);
-		const restored = (await loadThread(OWNER, again.turnId))?.at(-2);
-		assert.deepEqual(restored?.spec, root.spec, "恢复的是早先那一轮的条件");
-		assert.deepEqual(
-			[restored?.said, restored?.trace, restored?.settled],
-			[null, null, true],
-		);
-	});
+test("有判据也只编译一次，直接改条件立即生效且不能重试", async () => {
+	const root = await sentence("算法");
+	const edit = await createTurn(
+		OWNER,
+		{ kind: "spec", spec: root.spec },
+		root.turnId,
+	);
+	assert.equal(edit.attempt, null);
+	assert.equal(await loadAttempt(OWNER, edit.turnId), null);
+	assert.equal((await loadTurn(edit.turnId))?.settled, true);
+	assert.equal(await restartTurn(OWNER, edit.turnId), null);
+	assert.equal(
+		(await pool.query("select count(*)::int as n from experience_verdict"))
+			.rows[0].n,
+		0,
+	);
 });
 
 describe("一轮只有一次理解", () => {
@@ -1391,94 +860,18 @@ describe("一轮只有一次理解", () => {
 	});
 });
 
-describe("这一次理解还在不在", () => {
-	async function quietFor(turnId: string, started: number, heartbeat?: number) {
+test("编译开始后九十秒可换发编号", async () => {
+	const { turnId } = await createTurn(OWNER, {
+		kind: "sentence",
+		text: "算法",
+	});
+	for (const age of [80, 91]) {
 		await db
 			.update(searchTurn)
-			.set({
-				attemptStartedAt: sql`now() - make_interval(secs => ${started / 1000})`,
-				attemptHeartbeatAt:
-					heartbeat === undefined
-						? null
-						: sql`now() - make_interval(secs => ${heartbeat / 1000})`,
-				trace: [],
-			})
+			.set({ attemptStartedAt: sql`now()-make_interval(secs=>${age})` })
 			.where(eq(searchTurn.id, turnId));
-		return (await loadAttempt(OWNER, turnId))?.fault ?? null;
+		assert.equal(Boolean(await restartTurn(OWNER, turnId)), age > 90);
 	}
-
-	test("请求排队或重试再久，有心跳就不能重试取代它", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
-		assert.equal(await quietFor(turnId, 3_600_000, 1_000), null);
-		assert.equal(await restartTurn(OWNER, turnId), null);
-	});
-
-	test("创建后没有启动：租约过期读到 broken，没过的不算", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
-		assert.equal(await quietFor(turnId, 55_000), null);
-		assert.equal(await quietFor(turnId, 65_000), "broken");
-	});
-
-	test("心跳过期才算没了，重试清掉旧心跳", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
-		const hour = 3_600_000;
-		assert.equal(await quietFor(turnId, hour, 1_000), null);
-		assert.equal(await quietFor(turnId, hour, 55_000), null);
-		assert.equal(await quietFor(turnId, hour, 65_000), "broken");
-		assert.ok(await restartTurn(OWNER, turnId), "没了的那一次可以重试");
-		assert.equal((await loadAttempt(OWNER, turnId))?.fault, null);
-	});
-
-	test("模型仍在等待时进程独立续租，开始时间和展示步骤不变", {
-		timeout: 20_000,
-	}, async () => {
-		const original = globalThis.fetch;
-		let release!: () => void;
-		let entered!: () => void;
-		const held = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const started = new Promise<void>((resolve) => {
-			entered = resolve;
-		});
-		globalThis.fetch = async (...args) => {
-			entered();
-			await held;
-			return original(...args);
-		};
-		const { turnId, attempt } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
-		assert.ok(attempt);
-		const running = processTurn(turnId, attempt);
-		try {
-			await started;
-			await quietFor(turnId, 3_600_000, 65_000);
-			const before = await loadAttempt(OWNER, turnId);
-			const deadline = Date.now() + 13_000;
-			while ((await loadAttempt(OWNER, turnId))?.fault && Date.now() < deadline)
-				await new Promise((resolve) => setTimeout(resolve, 50));
-			const alive = await loadAttempt(OWNER, turnId);
-			assert.equal(alive?.fault, null);
-			assert.equal(alive?.startedAt, before?.startedAt);
-			assert.deepEqual(alive?.trace, before?.trace);
-			assert.equal(await restartTurn(OWNER, turnId), null);
-		} finally {
-			release();
-			await running;
-			globalThis.fetch = original;
-		}
-	});
 });
 
 describe("查询记录状态", () => {
@@ -1524,7 +917,7 @@ describe("查询记录状态", () => {
 		);
 	});
 
-	test("处理完了：说了话的一轮和条件同时写下，直接改条件的一轮要有处理的编号；处理完了的不能再记失败", async () => {
+	test("处理完了：说了话的一轮和条件同时写下，直接改条件的一轮不带处理编号；处理完了的不能再记失败", async () => {
 		const root = await sentence("算法");
 		const run = {
 			attempt: "synthetic",
@@ -1540,7 +933,7 @@ describe("查询记录状态", () => {
 				attemptDone: true,
 				...run,
 			}),
-			violates("search_turn_done"),
+			violates("search_turn_compile_done"),
 		);
 		await assert.rejects(
 			db.insert(searchTurn).values({
@@ -1550,12 +943,13 @@ describe("查询记录状态", () => {
 				spec: root.spec,
 				attemptDone: true,
 			}),
-			violates("search_turn_done"),
+			violates("search_turn_compile_done"),
 		);
 		await assert.rejects(
 			db.insert(searchTurn).values({
 				ownerId: OWNER,
 				id: "done_and_failed",
+				rawText: "算法",
 				rootTurnId: root.turnId,
 				spec: root.spec,
 				attemptDone: true,

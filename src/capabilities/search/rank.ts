@@ -16,9 +16,15 @@ import type { ExperienceType } from "#/kernel/experience";
 import type { ModuleSet } from "#/kernel/modules";
 import type { Claim } from "#/kernel/search/query";
 import type { SearchFilters } from "./params";
-import { type ClaimBasis, emptyFacets, type Facets } from "./result";
+import {
+	type ClaimBasis,
+	type Evidence,
+	emptyFacets,
+	type Facets,
+} from "./result";
 import {
 	BOOST_WEIGHT,
+	DESCRIPTION_WEIGHT,
 	ENGAGEMENT_FACTOR,
 	matchFactor,
 	RECENCY_HALF,
@@ -28,33 +34,40 @@ import {
 
 export type PopulationFact = DimSource & { personId: string };
 
-export type Fact = PopulationFact & {
-	months: number;
-	kind: "internal" | "external";
-	experienceType: ExperienceType;
-	id: number;
-	claim: number;
-	route: Route;
-	phrase: string | null;
-	engagement: Engagement | null;
-	matchScore: number | null;
-	endDate: string | null;
-};
+export type Fact = PopulationFact &
+	Pick<Evidence, "verdict" | "matchScore" | "quote" | "reason"> & {
+		months: number;
+		kind: "internal" | "external";
+		experienceType: ExperienceType;
+		id: number;
+		claim: number;
+		route: Route;
+		phrase: string | null;
+		engagement: Engagement | null;
+		endDate: string | null;
+	};
 
 function closer(a: Fact, b: Fact) {
 	return matchWeight(a) - matchWeight(b);
 }
 
-/** 候选确认排序仅使用基础投入权重，不依赖已打的匹配分。 */
-export function engagementWeight(f: Fact) {
-	return f.route === "skill" ? ENGAGEMENT_FACTOR[f.engagement ?? "做过"] : 1;
-}
-
 function matchWeight(f: Fact) {
-	return engagementWeight(f) * matchFactor(f.matchScore);
+	const engagement =
+		f.route === "description"
+			? DESCRIPTION_WEIGHT
+			: f.route === "skill"
+				? ENGAGEMENT_FACTOR[f.engagement ?? "做过"]
+				: 1;
+	const factor =
+		f.verdict === "fit"
+			? matchFactor(f.matchScore)
+			: f.verdict === "borderline"
+				? 0.85
+				: f.verdict === "unfit"
+					? 0.15
+					: 1;
+	return engagement * factor;
 }
-
-type WeightOf = (fact: Fact) => number;
 
 /** 值域 [0, 1) 的饱和曲线，避免超长时长压平区分度。 */
 function saturate(x: number, half: number) {
@@ -75,16 +88,11 @@ export function gapMonths(endDate: string | null, now: Date) {
 	return m > 0 ? m : 0;
 }
 
-function claimValue(
-	claim: Claim,
-	facts: Fact[] | undefined,
-	now: Date,
-	weightOf: WeightOf,
-) {
+function claimValue(claim: Claim, facts: Fact[] | undefined, now: Date) {
 	if (!facts) return null;
 	const basis = basisOf(claim, facts);
 	if (!basis) return null;
-	const best = facts.reduce((max, fact) => Math.max(max, weightOf(fact)), 0);
+	const best = facts.reduce((max, fact) => Math.max(max, matchWeight(fact)), 0);
 	return {
 		depth:
 			best *
@@ -147,34 +155,41 @@ function complete(p: Person, claims: Claim[]) {
 	return true;
 }
 
+/** 必须项的证据全部不符，或已确认踩中带判据的排除项（vetoed），两者对偶，同样沉底。 */
 function measure(
 	p: Person,
 	claims: Claim[],
 	preferred: readonly ReadonlySet<string>[],
+	vetoed: ReadonlySet<string>,
 	personId: string,
 	now: Date,
-	weightOf: WeightOf,
 ) {
 	let depth = 1;
+	let rejected = vetoed.has(personId);
 	const basis: (ClaimBasis | null)[] = [];
 	for (const [i, claim] of claims.entries()) {
-		const value = claimValue(claim, p.get(i), now, weightOf);
+		const value = claimValue(claim, p.get(i), now);
 		if (claim.mode === "must") {
 			if (!value) throw new Error(`必须的主张 ${i} 没有证据却进了打分`);
 			basis.push(value.basis);
 			depth *= value.depth;
+			if (p.get(i)?.every((f) => f.verdict === "unfit")) rejected = true;
 		} else if (value) {
 			basis.push(value.basis);
 			depth *= 1 + BOOST_WEIGHT * value.depth;
 		} else basis.push(null);
 	}
 	for (const set of preferred) if (set.has(personId)) depth *= 1 + BOOST_WEIGHT;
-	return { depth, basis };
+	return { depth: rejected ? depth * 0.01 : depth, basis, rejected };
 }
 
+const keepAll = () => true;
+
 function keeps(f: SearchFilters, except?: DimKey) {
-	return (x: PopulationFact) =>
-		DIM_KEYS.every((key) => key === except || dimMatches(key, f[key], x));
+	const keys = DIM_KEYS.filter((key) => key !== except && f[key] !== undefined);
+	return keys.length
+		? (x: PopulationFact) => keys.every((key) => dimMatches(key, f[key], x))
+		: keepAll;
 }
 
 function facetRows<K extends DimKey, F extends PopulationFact>(
@@ -183,8 +198,9 @@ function facetRows<K extends DimKey, F extends PopulationFact>(
 	filters: SearchFilters,
 	qualifies: (person: readonly F[]) => boolean,
 ): Facet<K>[] {
-	const domain = tally(facts, key, () => true, qualifies);
-	const live = tally(facts, key, keeps(filters, key), qualifies);
+	const domain = tally(facts, key, keepAll, qualifies);
+	const keep = keeps(filters, key);
+	const live = keep === keepAll ? domain : tally(facts, key, keep, qualifies);
 	return [...domain].map(([id, { value, rank }]) => ({
 		value,
 		n: live.get(id)?.n ?? 0,
@@ -269,6 +285,7 @@ function populationFacets(
 }
 
 export type Ranked = {
+	rejected: boolean;
 	personId: string;
 	depth: number;
 	basis: (ClaimBasis | null)[];
@@ -276,7 +293,11 @@ export type Ranked = {
 
 /** 同分按 personId 稳定破平，保证增大 limit 翻页时前缀不变。 */
 function byDepth(a: Ranked, b: Ranked) {
-	return b.depth - a.depth || a.personId.localeCompare(b.personId);
+	return (
+		Number(a.rejected) - Number(b.rejected) ||
+		b.depth - a.depth ||
+		a.personId.localeCompare(b.personId)
+	);
 }
 
 export function order(
@@ -286,7 +307,7 @@ export function order(
 	filters: SearchFilters,
 	now: Date,
 	preferred: readonly ReadonlySet<string>[] = [],
-	weightOf: WeightOf = matchWeight,
+	vetoed: ReadonlySet<string> = new Set(),
 ): Ranked[] {
 	const ranked: Ranked[] = [];
 	const evidence = bucket(facts, keeps(filters));
@@ -298,7 +319,7 @@ export function order(
 		if (!complete(p, claims)) continue;
 		ranked.push({
 			personId,
-			...measure(p, claims, preferred, personId, now, weightOf),
+			...measure(p, claims, preferred, vetoed, personId, now),
 		});
 	}
 	return ranked.sort(byDepth);
@@ -312,12 +333,21 @@ export function rank(
 	now: Date,
 	modules: ModuleSet,
 	preferred: readonly ReadonlySet<string>[] = [],
+	vetoed: ReadonlySet<string> = new Set(),
 ): {
 	ranked: Ranked[];
 	facets: Facets;
 	total: number;
 } {
-	const ranked = order(facts, population, claims, filters, now, preferred);
+	const ranked = order(
+		facts,
+		population,
+		claims,
+		filters,
+		now,
+		preferred,
+		vetoed,
+	);
 	return {
 		ranked,
 		facets: claims.some((claim) => claim.mode === "must")

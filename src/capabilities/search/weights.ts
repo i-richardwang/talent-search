@@ -8,6 +8,7 @@ export const ENGAGEMENT_FACTOR: Record<Engagement, number> = {
 	提到: 0.7,
 };
 
+export const DESCRIPTION_WEIGHT = 0.75;
 export const MAX_MATCH_SCORE = 100;
 const MAX_MATCH_UPLIFT = 0.5;
 export function matchFactor(score: number | null) {

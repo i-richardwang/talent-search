@@ -12,13 +12,7 @@ import {
 	SHARING_CONDITIONS,
 	SPEC,
 } from "./conditions";
-import {
-	ANSWERED_TRACE,
-	EDITED_TRACE,
-	ROUND1_TRACE,
-	ROUND2_TRACE,
-	T0,
-} from "./trace";
+import { ANSWERED_TRACE, ROUND1_TRACE, ROUND2_TRACE, T0 } from "./trace";
 
 const EXPLAINED_BY_LABEL: Record<string, ConditionExplained> = {
 	推荐系统: {
@@ -126,8 +120,8 @@ const ROUND3: ThreadTurn = {
 	said: null,
 	spec: SPEC,
 	notes: null,
-	trace: EDITED_TRACE,
-	startedAt: T0 + 90_000,
+	trace: null,
+	startedAt: null,
 	fault: null,
 	settled: true,
 	at: T0 + 90_000,
@@ -161,19 +155,6 @@ export const LATEST_TURN_ID = LATEST_TURN.id;
 /** 进行中轮次须使用相对当前时间的起始时刻，避免已耗时显示为过长时长。 */
 const JUST_NOW = Date.now() - 3000;
 
-export const COMPLETING_TURN: ThreadTurn = {
-	...ROUND3,
-	trace: [],
-	startedAt: JUST_NOW,
-	settled: false,
-	at: JUST_NOW,
-	explained: EXPLAINED,
-};
-
-export const COMPLETING_TRACE: TraceStep[] = [
-	{ at: JUST_NOW + 900, tool: "read", segments: 41, left: 41 },
-];
-
 export const PENDING_TURN: ThreadTurn = {
 	id: "turn-a4",
 	mode: "conversation",
@@ -204,7 +185,6 @@ export const PENDING_TRACE: TraceStep[] = [
 			found: [{ query: "星河", values: ["星河科技"] }],
 		},
 	},
-	{ at: JUST_NOW + 2100, tool: "read", segments: 160, left: 214 },
 ];
 
 export const FRESH_TURN: ThreadTurn = {

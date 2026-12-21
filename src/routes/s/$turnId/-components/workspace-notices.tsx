@@ -1,6 +1,4 @@
 import type { ReactNode, Ref } from "react";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import type { Incomplete } from "#/capabilities/search/empty";
 import type { Keywords } from "#/capabilities/search/keywords";
 import type { Facets } from "#/capabilities/search/result";
 import { useDeployment } from "#/components/deployment-context";
@@ -9,7 +7,6 @@ import type { Condition } from "#/kernel/search/condition";
 import type { QueryCondition } from "#/kernel/search/query";
 import { filterFields, textFilters } from "../-lib/filters";
 import type { View } from "../-lib/view-params";
-import { IncompleteNotice, NotCompleted } from "./completeness";
 import { Earlier } from "./earlier";
 import { FilterBar } from "./filter-bar";
 import { QueryChips } from "./query-chips";
@@ -32,9 +29,6 @@ export function WorkspaceNotices({
 	earlier,
 	latestId,
 	turnId,
-	incomplete,
-	onContinue,
-	notCompleted,
 	conditions,
 	facets,
 	view,
@@ -44,9 +38,6 @@ export function WorkspaceNotices({
 	earlier: boolean;
 	latestId: string;
 	turnId: string;
-	incomplete: Incomplete | null;
-	onContinue?: () => unknown;
-	notCompleted: { fault: AttemptFault; onRetry: () => unknown } | null;
 	conditions: ConditionsRow;
 	facets: Facets;
 	view: View;
@@ -65,13 +56,6 @@ export function WorkspaceNotices({
 		<>
 			{earlier && <Earlier latestId={latestId} />}
 			{assistant}
-			{notCompleted ? (
-				<NotCompleted {...notCompleted} />
-			) : (
-				incomplete && (
-					<IncompleteNotice incomplete={incomplete} onContinue={onContinue} />
-				)
-			)}
 			{(hasConditions || filtering) && (
 				<div className="flex flex-col gap-2.5">
 					{conditions.mode === "conversation" ? (

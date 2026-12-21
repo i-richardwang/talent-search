@@ -45,16 +45,19 @@ import { usePicking, usePicks } from "./-lib/picks";
 import {
 	activeView,
 	canLoadMore,
+	changesFilters,
 	morePage,
 	pageLimit,
 	toFilters,
 	type View,
 	validateView,
 } from "./-lib/view-params";
+import { SearchResultContext, useViewportVerify } from "./-lib/viewport-verify";
 
 // 保持稳定引用，避免结果返回前反复重绑键盘监听
 const NO_OUTCOME: SearchOutcome = {
 	order: "evidence",
+	verifiable: false,
 	claims: [],
 	results: [],
 	facets: emptyFacets(),
@@ -84,7 +87,9 @@ export const Route = createFileRoute("/s/$turnId")({
 function Workbench() {
 	const { thread, lists, result } = Route.useLoaderData();
 	const { turnId } = Route.useParams();
-	const { understanding } = useLoaderData({ from: "__root__" });
+	const { understanding, assessAvailable } = useLoaderData({
+		from: "__root__",
+	});
 	// loader 保证 thread 非空且包含当前 turnId
 	const turn = thread.find((t) => t.id === turnId) as (typeof thread)[number];
 	const latest = thread[thread.length - 1] as (typeof thread)[number];
@@ -108,7 +113,6 @@ function Workbench() {
 		progress,
 	} = useAttempt(latest);
 	const pending = settledSpec === null;
-	const completable = !pending && !earlier;
 
 	const { mode } = turn;
 	const { abilities, copilot } = useViewerPermissions();
@@ -145,25 +149,37 @@ function Workbench() {
 					workspace.requestCopilot({ kind: "focus", text: example })
 			: editSearch;
 	const spec = settledSpec ?? EMPTY_SPEC;
-	const outcome = result ?? NO_OUTCOME;
+	const {
+		visible: outcome,
+		merged,
+		controls,
+	} = useViewportVerify(
+		turnId,
+		result ?? NO_OUTCOME,
+		assessAvailable,
+		toFilters(view),
+		personId,
+	);
+	const activeResult = merged?.find((r) => r.person.personId === personId);
 	const { results, total } = outcome;
-	// 已有名单时仅在出现新步骤后才提示补人，避免无增量时闪现；空名单时始终提示，防止提前出现空态
-	const completing =
-		completable &&
-		working &&
-		((progress?.trace.length ?? 0) > 0 || results.length === 0);
 	const failed =
 		!earlier && attemptFault
 			? { fault: attemptFault, onRetry: retryAttempt }
 			: null;
 	const wait = listWait(
-		pending && working ? "understanding" : completing ? "completing" : null,
+		pending && working ? "understanding" : null,
 		progress?.startedAt ?? null,
 		nav,
 	);
 
-	const updateView = (next: Partial<View>) =>
-		navigate({ to: ".", search: (old) => ({ ...old, n: undefined, ...next }) });
+	const updateView = (next: Partial<View>) => {
+		// 名单即将换成另一批人：不等新名单返回，先停掉为旧名单发起的核验。
+		if (changesFilters(next)) controls?.abort();
+		return navigate({
+			to: ".",
+			search: (old) => ({ ...old, n: undefined, ...next }),
+		});
+	};
 
 	const keywords =
 		mode === "keyword" && "conditions" in spec
@@ -173,11 +189,6 @@ function Workbench() {
 
 	const reviseSpec = (next: SearchSpec) =>
 		commit({ kind: "spec", spec: next }, { from: turnId });
-
-	const continueSearch =
-		mode === "conversation" && understanding
-			? () => reviseSpec(spec)
-			: undefined;
 
 	const reviseTo = (conditions: QueryCondition[]) =>
 		reviseSpec({ query: { conditions } });
@@ -207,7 +218,11 @@ function Workbench() {
 		});
 
 	const picking = usePicking();
-	const picks = usePicks(turnId, outcome);
+	const picks = usePicks(
+		turnId,
+		outcome,
+		Boolean(controls && controls.filter !== "all"),
+	);
 	const title =
 		mode === "conversation" ? turn.title : keywords && keywordTitle(keywords);
 	usePublishWorkspaceContext({
@@ -256,7 +271,14 @@ function Workbench() {
 
 	return (
 		<>
-			{open && host && createPortal(<Outlet />, host)}
+			{open &&
+				host &&
+				createPortal(
+					<SearchResultContext value={activeResult}>
+						<Outlet />
+					</SearchResultContext>,
+					host,
+				)}
 			<WorkspaceLayout
 				size={size}
 				header={
@@ -285,11 +307,10 @@ function Workbench() {
 						root={thread[0]?.id}
 						canMore={canMore}
 						personId={personId}
-						failure={results.length === 0 ? failed : null}
+						failure={failed}
 						growing={nav.growing}
 						mode={mode}
 						onChange={updateView}
-						onContinue={continueSearch}
 						onEditQuery={
 							mode === "keyword" ? editSearch : editable ? editQuery : undefined
 						}
@@ -297,6 +318,8 @@ function Workbench() {
 						onReviseQuery={reviseTo}
 						onSay={say}
 						outcome={outcome}
+						verification={controls}
+						loaded={result?.results.length}
 						picks={picks}
 						spec={spec}
 						turnId={turnId}
@@ -341,13 +364,6 @@ function Workbench() {
 						}
 						earlier={earlier}
 						facets={outcome.facets}
-						incomplete={
-							results.length > 0 && !(completable && working)
-								? (outcome.incomplete ?? null)
-								: null
-						}
-						notCompleted={results.length > 0 ? failed : null}
-						onContinue={continueSearch}
 						latestId={latest.id}
 						onViewChange={updateView}
 						turnId={turnId}

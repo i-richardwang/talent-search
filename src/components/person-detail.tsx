@@ -11,6 +11,7 @@ import { ListScene, PersonLists } from "./person-lists";
 import { PersonSummary } from "./person-summary";
 import { PersonTouches } from "./person-touches";
 import { ResumePreview, ResumeSources, resumeFiles } from "./resume-sources";
+import type { NamedVerification } from "./search-verification";
 import { Button } from "./ui/button";
 import { ScrollArea } from "./ui/scroll-area";
 import { Tabs } from "./ui/tabs";
@@ -32,6 +33,7 @@ export type PersonScene =
 	| {
 			kind: "search";
 			counted: ReadonlySet<number>;
+			verification?: NamedVerification[];
 			/** 当前搜索链的全部轮次 ID，用于隐藏指向本搜索的「去搜索里确认」链接。 */
 			turnIds: readonly string[];
 	  };
@@ -254,6 +256,9 @@ function Section({
 		case "career":
 			return (
 				<PersonCareer
+					verification={
+						scene?.kind === "search" ? scene.verification : undefined
+					}
 					counted={scene?.kind === "search" ? scene.counted : undefined}
 					educations={data.educations}
 					hireDate={person.hireDate}

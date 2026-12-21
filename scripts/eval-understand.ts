@@ -22,8 +22,6 @@
 import "@tanstack/react-start/server-only";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { judgeSegments } from "#/agents/search/judge";
-import { scoreEvidence } from "#/agents/search/scoring";
 import { agentTools } from "#/agents/search/tools";
 import { understand } from "#/agents/search/understand";
 import { deriveProgress } from "#/capabilities/corpus/tasks";
@@ -31,7 +29,6 @@ import { compileConditions } from "#/capabilities/search/compile";
 import { companyFacts, streamFacts } from "#/capabilities/search/discover";
 import { execute, selection } from "#/capabilities/search/execute";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import { type RecordStep, reader } from "#/capabilities/search/reading";
 import { vocabulary } from "#/capabilities/search/search";
 import { createTurn, deleteSearch } from "#/capabilities/search/turn-store";
 import { RESULT_MAX } from "#/capabilities/search/weights";
@@ -255,25 +252,17 @@ try {
 	for (const c of cases) {
 		const problems: string[] = [];
 		let summary = "";
-		// 每个用例隔离在独立搜索链中以隔离经历判定结论，结束后清理
 		const { turnId: rootTurnId } = await createTurn(EVAL_ACCOUNT, {
 			kind: "spec",
 			spec: emptySpec(),
 		});
 		try {
-			const record: RecordStep = async (_step, persist) => {
-				await persist?.(db);
-			};
-			const reading = reader({ rootTurnId, record, judge: judgeSegments });
+			const record = async () => {};
 			const result = await understand(
 				c.say,
 				{ ...facts, history: c.history },
-				agentTools({ base: c.base, rootTurnId, record, reading }),
+				agentTools({ base: c.base, rootTurnId, record }),
 			);
-			const read = await reading.read(result.query);
-			// 核对名次的用例使用正式匹配分，核对名单和条件只需确认是否符合。
-			if (c.before.length && read.kind === "read")
-				await scoreEvidence(result.query, rootTurnId, record);
 			const next = result.query.conditions;
 			const sameAs = (a: QueryCondition) => (b: QueryCondition) =>
 				contentKey(a) === contentKey(b);
@@ -352,7 +341,6 @@ try {
 			}
 			for (const line of shown)
 				if (/[（）()[\]【】]/.test(line)) problems.push(`说明带括号：${line}`);
-			// 禁止说明文案包含人数：模型仅见字面召回数，与最终确认名单人数不一致
 			for (const line of shown)
 				if (PEOPLE_COUNT.test(line)) problems.push(`说明里写了人数：${line}`);
 			if (notes && /[。！？!?].+/.test(notes.says))
@@ -378,7 +366,7 @@ try {
 					if (person.empId) positions.set(person.empId, index);
 					return person.empId || person.personId;
 				});
-				roster = `名单 ${outcome.total} 人${outcome.incomplete ? `（候选人没读完，列到 ${outcome.incomplete.above ?? "无"}）` : ""}：${order.slice(0, 12).join(" ")}${order.length > 12 ? " …" : ""}`;
+				roster = `名单 ${outcome.total} 人：${order.slice(0, 12).join(" ")}${order.length > 12 ? " …" : ""}`;
 				for (const id of c.includes)
 					if (!positions.has(id)) problems.push(`名单上没有 ${id}`);
 				for (const id of c.excludes)

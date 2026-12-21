@@ -1,27 +1,16 @@
 import "@tanstack/react-start/server-only";
-import { createHash } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
 import { changePersonOwner } from "#/capabilities/pool/person-owners";
 import { activeConditions, queryOfSpec } from "#/capabilities/search/compile";
-import {
-	compileCondition,
-	execute,
-	probe,
-} from "#/capabilities/search/execute";
+import { compileCondition, execute } from "#/capabilities/search/execute";
 import { explainCondition, type Option } from "#/capabilities/search/explain";
-import {
-	readSegmentTexts,
-	saveScores,
-	saveVerdicts,
-} from "#/capabilities/search/judged";
+import { saveVerdicts } from "#/capabilities/search/judged";
+import { loadVerificationPlan } from "#/capabilities/search/verify";
 import { changeList } from "#/capabilities/sourcing/lists";
 import { labelsInSentence } from "#/kernel/search/query";
 import { sanitizeSpec } from "#/kernel/search/spec";
-import type { TraceStep } from "#/kernel/search/trace";
 import { recordSearch } from "#/platform/audit/audit";
 import { db, pool } from "#/platform/db";
 import { searchTurn } from "#/platform/db/schema";
-import { withCorpusSnapshot } from "#/platform/db/snapshot";
 import type { AccountKey } from "./scenarios";
 import { lists, personOwners, searches } from "./search-scenarios";
 
@@ -109,7 +98,6 @@ export async function seedWorkbench(
 						attemptDone: true,
 						trace: [],
 						attemptStartedAt: startedAt,
-						attemptHeartbeatAt: createdAt,
 					}),
 				});
 				await recordSearch(
@@ -118,87 +106,29 @@ export async function seedWorkbench(
 					say ?? labelsInSentence(activeConditions(spec)),
 				);
 			});
-			if (say) {
-				const pending = await probe(query, root);
-				if (
-					pending.conditions.some((condition) => condition.problem) ||
-					pending.total === null
-				)
-					throw new Error(`演示搜索无法执行：${say}`);
-				const ids = pending.unconfirmed.map((item) => item.experienceId);
-				const decisions = ids.length
-					? await withCorpusSnapshot({ chain: root }, async (store) => {
-							const { rows } = await store.execute<{
-								id: number;
-								person_id: string;
-							}>(
-								sql`select id,person_id from experience where id=any(${sql.param(ids)}::int[])`,
-							);
-							const owners = new Map(
-								rows.map(({ id, person_id }) => [id, person_id]),
-							);
-							const texts = await readSegmentTexts(store, ids);
-							return pending.unconfirmed.flatMap(
-								({ condition, experienceId }) => {
-									const owner = owners.get(experienceId);
-									const text = texts.get(experienceId);
-									const criterion = condition.seek?.criterion;
-									if (!owner || !text || !criterion)
-										throw new Error(`缺少候选经历 ${experienceId}`);
-									if (deferred.has(owner)) return [];
-									const score = scoreOf.get(owner);
-									return [
-										{
-											criterion,
-											content: text.content,
-											text: text.text,
-											score,
-										},
-									];
-								},
-							);
-						})
-					: [];
-				const verdicts = decisions.map(({ criterion, content, score }) => ({
-					criterion,
-					content,
-					fits: score !== undefined,
-				}));
-				const scores = decisions.flatMap(
-					({ criterion, content, text, score }) =>
-						score === undefined
-							? []
-							: [
-									{
-										criterion,
-										content,
-										textKey: createHash("sha256").update(text).digest("hex"),
-										score,
-									},
-								],
+			if (say && scored.length) {
+				const plan = await loadVerificationPlan(
+					ownerId,
+					id,
+					scored.map((s) => s.id),
 				);
-				const trace: TraceStep[] = [];
-				if (verdicts.length)
-					trace.push({
-						tool: "judge",
-						at: createdAt.getTime() - 2000,
-						fits: scores.length,
-						unfit: verdicts.length - scores.length,
-					});
-				if (scores.length)
-					trace.push({
-						tool: "score",
-						at: createdAt.getTime() - 1000,
-						segments: scores.length,
-					});
-				await db.transaction(async (tx) => {
-					await saveVerdicts(root, verdicts, tx);
-					await saveScores(root, scores, tx);
-					await tx
-						.update(searchTurn)
-						.set({ trace })
-						.where(eq(searchTurn.id, id));
-				});
+				if (!plan?.ready) throw new Error("演示搜索未就绪");
+				for (const p of plan.people) {
+					const score = scoreOf.get(p.personId);
+					if (!score || deferred.has(p.personId)) continue;
+					await saveVerdicts(
+						p.claims.flatMap((c) =>
+							c.pending.map(({ content }) => ({
+								content,
+								criterion: c.criterion,
+								score,
+								verdict: "fit" as const,
+								quote: null,
+								reason: null,
+							})),
+						),
+					);
+				}
 			}
 			const outcome = await execute(query, root);
 			if (outcome.results.length === 0)
@@ -209,22 +139,17 @@ export async function seedWorkbench(
 					if (!matched.has(entry.id))
 						throw new Error(`演示搜索 ${id} 未命中预置评分对象：${entry.key}`);
 				if (pendingPeople.length > 0) {
-					const remaining = await probe(query, root);
-					const unconfirmedIds = remaining.unconfirmed.map(
-						(item) => item.experienceId,
-					);
-					const unconfirmedPeople = new Set(
-						unconfirmedIds.length
-							? (
-									await pool.query<{ person_id: string }>(
-										"select person_id from experience where id=any($1::int[])",
-										[unconfirmedIds],
+					const pendingIds = new Set(
+						outcome.order === "evidence"
+							? outcome.results
+									.filter((r) =>
+										r.verification.claims.some((c) => c.status === "pending"),
 									)
-								).rows.map((row) => row.person_id)
+									.map((r) => r.person.personId)
 							: [],
 					);
 					for (const entry of pendingPeople)
-						if (!unconfirmedPeople.has(entry.id))
+						if (!pendingIds.has(entry.id))
 							throw new Error(
 								`演示搜索 ${id} 未保留待确认候选人：${entry.key}`,
 							);

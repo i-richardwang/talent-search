@@ -14,16 +14,13 @@ import { Thread } from "#/routes/s/$turnId/-components/thread";
 import { WorkspaceLayout } from "#/routes/s/$turnId/-components/workspace-layout";
 import { WorkspaceNotices } from "#/routes/s/$turnId/-components/workspace-notices";
 import { useWorkspaceSize } from "#/routes/s/$turnId/-lib/media";
-import { listWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
 import { type View, validateView } from "#/routes/s/$turnId/-lib/view-params";
 import { Routed, useOpenPersonId } from "../../routed";
 import { SPEC } from "../../samples/conditions";
-import { INCOMPLETE_OUTCOME, OUTCOME } from "../../samples/people";
+import { OUTCOME } from "../../samples/people";
 import { useSampleLists } from "../../samples/sourcing";
 import {
-	COMPLETING_TRACE,
-	COMPLETING_TURN,
 	LATEST_TURN,
 	LATEST_TURN_ID,
 	TASK_TITLE,
@@ -32,13 +29,8 @@ import {
 import { PersonPane } from "./detail";
 import { LayoutSwitch, Shell } from "./home";
 
-type Scene = "thread" | "detail" | "incomplete" | "completing" | "notCompleted";
-
-type ListScene = Exclude<Scene, "detail">;
-
-const STILL = { growing: false, refreshing: false, replacing: false };
-
-function Workspace({ scene }: { scene: ListScene }) {
+type Scene = "thread" | "detail";
+function Workspace() {
 	const navigate = useNavigate();
 	const personId = useOpenPersonId();
 	const size = useWorkspaceSize();
@@ -48,15 +40,7 @@ function Workspace({ scene }: { scene: ListScene }) {
 	const [threadOpen, setThreadOpen] = useState(false);
 	const [help, setHelp] = useState(false);
 	const [spec, setSpec] = useState<SearchSpec>(SPEC);
-	const outcome = scene === "incomplete" ? INCOMPLETE_OUTCOME : OUTCOME;
-	const completing = scene === "completing";
-	const notCompleted = scene === "notCompleted";
-	const latest = completing || notCompleted ? COMPLETING_TURN : LATEST_TURN;
-	const progress = completing
-		? { trace: COMPLETING_TRACE, startedAt: latest.startedAt }
-		: notCompleted
-			? { trace: [], startedAt: latest.startedAt }
-			: null;
+	const outcome = OUTCOME;
 	const view = validateView(useSearch({ strict: false }));
 	const picks = usePicks(LATEST_TURN_ID, outcome);
 	const noop = () => {};
@@ -80,12 +64,12 @@ function Workspace({ scene }: { scene: ListScene }) {
 			autoFocus={threadOpen}
 			composer={composer}
 			earlier={THREAD.slice(0, -1)}
-			fault={notCompleted ? "unreachable" : null}
-			latest={latest}
+			fault={null}
+			latest={LATEST_TURN}
 			onAnswer={() => true}
 			onQuery={() => true}
 			onRetry={noop}
-			progress={progress}
+			progress={null}
 			understanding
 			viewing={LATEST_TURN_ID}
 			waiting={false}
@@ -133,12 +117,7 @@ function Workspace({ scene }: { scene: ListScene }) {
 						}}
 						earlier={false}
 						facets={outcome.facets}
-						incomplete={outcome.incomplete ?? null}
 						latestId={LATEST_TURN_ID}
-						notCompleted={
-							notCompleted ? { fault: "unreachable", onRetry: noop } : null
-						}
-						onContinue={noop}
 						onViewChange={updateView}
 						turnId={LATEST_TURN_ID}
 						view={view}
@@ -150,11 +129,7 @@ function Workspace({ scene }: { scene: ListScene }) {
 						personId={personId}
 						failure={null}
 						growing={false}
-						wait={
-							completing
-								? listWait("completing", latest.startedAt, STILL)
-								: null
-						}
+						wait={null}
 						mode="conversation"
 						onChange={updateView}
 						onEditQuery={noop}
@@ -190,13 +165,7 @@ function Workspace({ scene }: { scene: ListScene }) {
 	);
 }
 
-function SceneSwitch({
-	onChange,
-	scene,
-}: {
-	onChange: (next: ListScene) => void;
-	scene: ListScene;
-}) {
+function SceneSwitch() {
 	const navigate = useNavigate();
 	const personId = useOpenPersonId();
 	const first = OUTCOME.results[0]?.person.personId ?? "T0101";
@@ -204,7 +173,6 @@ function SceneSwitch({
 		<LayoutSwitch<Scene>
 			label="工作台的状态"
 			onChange={(next) => {
-				if (next !== "detail") onChange(next);
 				void navigate(
 					next === "detail"
 						? {
@@ -223,23 +191,19 @@ function SceneSwitch({
 			options={[
 				{ label: "右栏：对话线程", value: "thread" },
 				{ label: "右栏：人的详情", value: "detail" },
-				{ label: "候选人较多", value: "incomplete" },
-				{ label: "改条件后补人", value: "completing" },
-				{ label: "补人没成", value: "notCompleted" },
 			]}
-			value={personId ? "detail" : scene}
+			value={personId ? "detail" : "thread"}
 		/>
 	);
 }
 
 export function WorkspacePage() {
-	const [scene, setScene] = useState<ListScene>("thread");
 	return (
 		<Routed url={`/s/${LATEST_TURN_ID}`}>
 			<Shell>
-				<Workspace scene={scene} />
+				<Workspace />
 			</Shell>
-			<SceneSwitch onChange={setScene} scene={scene} />
+			<SceneSwitch />
 		</Routed>
 	);
 }

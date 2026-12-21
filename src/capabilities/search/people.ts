@@ -10,6 +10,7 @@ export function peopleOf(outcome: SearchOutcome, actor: Actor, limit: number) {
 	const results: SearchResult[] = outcome.results.slice(0, limit);
 	return results.map((r) => ({
 		...cardOf(r.person, { pool: actor.abilities["pool:read"] }),
+		...("verification" in r ? { verification: r.verification } : {}),
 		evidence:
 			"evidence" in r
 				? r.evidence.slice(0, EVIDENCE_SHOWN).map((e) => ({
@@ -19,6 +20,11 @@ export function peopleOf(outcome: SearchOutcome, actor: Actor, limit: number) {
 						startDate: e.startDate,
 						endDate: e.endDate,
 						phrase: e.phrase,
+						experienceId: e.experienceId,
+						verdict: e.verdict,
+						matchScore: e.matchScore,
+						quote: e.quote,
+						reason: e.reason,
 					}))
 				: [],
 	}));

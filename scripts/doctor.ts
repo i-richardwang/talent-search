@@ -18,6 +18,8 @@ import {
 	borrowedTier,
 	profileConfigured,
 	profileModel,
+	resolveEndpoint,
+	verificationConcurrency,
 } from "#/platform/ai/router";
 import { authOrigin, authSecret } from "#/platform/auth/auth-settings";
 import { catalogSchema } from "#/platform/db/catalog-schema";
@@ -242,7 +244,11 @@ function workspaceEndpoint(profile: "copilot" | "touch", env: Env) {
 function engineChecks(env: Env): Check[] {
 	const checks: Check[] = [
 		profileConfigured("understanding", env)
-			? check("ok", "AI 搜索", `已配置，模型 ${value(env, "LLM_MODEL")}`)
+			? check(
+					"ok",
+					"AI 搜索",
+					`已配置，模型 ${value(env, "LLM_MODEL")}，核验单次请求超时 ${resolveEndpoint("assess", env).timeoutMs} 毫秒，每批并发 ${verificationConcurrency(env).people} 人，进程最多并发 ${verificationConcurrency(env).requests} 次请求`,
+				)
 			: check(
 					"warn",
 					"AI 搜索",

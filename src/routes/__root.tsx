@@ -21,7 +21,7 @@ import { loginDestination } from "#/kernel/auth";
 import { currentUser, loadDeployment } from "#/surfaces/rpc/auth-functions";
 import {
 	recentSearches,
-	understandingOn,
+	searchAvailability,
 } from "#/surfaces/rpc/search-functions";
 import appCss from "../styles.css?url";
 import { AppShell } from "./-components/app-shell";
@@ -74,12 +74,18 @@ export const Route = createRootRoute({
 	// recent 为 null 表示加载失败（与空记录区分），由导航栏和首页各自提供重试。
 	loader: async ({ context }) => {
 		const base = { nav: readNavPrefs(), user: context.user };
-		if (!context.user) return { ...base, recent: null, understanding: false };
-		const [recent, understanding] = await Promise.all([
+		if (!context.user)
+			return {
+				...base,
+				recent: null,
+				understanding: false,
+				assessAvailable: false,
+			};
+		const [recent, availability] = await Promise.all([
 			recentSearches({ data: { size: RECENT_PAGE_SIZE } }).catch(() => null),
-			understandingOn(),
+			searchAvailability(),
 		]);
-		return { ...base, recent, understanding };
+		return { ...base, recent, ...availability };
 	},
 	// head 读取 beforeLoad 返回的装配，须写在 beforeLoad 与 loader 之后：TS 按属性顺序推断路由类型。
 	head: ({ match }) => ({

@@ -22,19 +22,21 @@ export async function matching<T>(
 	run: () => Promise<T>,
 	subject = "正则",
 ): Promise<{ value: T } | { problem: string }> {
-	await store.execute(sql.raw("savepoint matching"));
+	await store.execute(
+		sql.raw(
+			`savepoint matching; set local statement_timeout = '${MATCH_TIMEOUT}'`,
+		),
+	);
 	try {
-		await store.execute(
-			sql.raw(`set local statement_timeout = '${MATCH_TIMEOUT}'`),
-		);
 		return { value: await run() };
 	} catch (error) {
 		const problem = regexProblem(error);
 		if (problem === null) throw error;
 		return { problem: `${subject}${problem}` };
 	} finally {
-		await store.execute(sql.raw("rollback to savepoint matching"));
-		await store.execute(sql.raw("release savepoint matching"));
+		await store.execute(
+			sql.raw("rollback to savepoint matching; release savepoint matching"),
+		);
 	}
 }
 
@@ -42,7 +44,6 @@ async function matchPhrases(
 	store: DbExecutor,
 	seek: Seek,
 ): Promise<MatchedPhrases> {
-	if (seek.patterns.length === 0) return { phraseIds: [] };
 	const result = await matching(store, () =>
 		store.execute<{ id: number }>(sql`
 			with caught as (
@@ -70,19 +71,32 @@ export async function matchedPhrasesIn(
 ) {
 	const result: MatchedPhrases[] = [];
 	for (const seek of seeks) {
-		let problem: string | undefined;
+		if (seek.patterns.length === 0) {
+			result.push({ phraseIds: [] });
+			continue;
+		}
+		const checked = await matching(store, () =>
+			store.execute(
+				sql`select '' ~* pattern from unnest(${sql.param(seek.patterns)}::text[]) as pattern`,
+			),
+		);
+		if ("value" in checked) {
+			result.push(await matchPhrases(store, seek));
+			continue;
+		}
+		let problem = checked.problem;
 		for (const pattern of seek.patterns) {
-			const checked = await matching(
+			const single = await matching(
 				store,
 				() => store.execute(sql`select '' ~* ${pattern}`),
 				`正则「${pattern}」`,
 			);
-			if ("problem" in checked) {
-				problem = checked.problem;
+			if ("problem" in single) {
+				problem = single.problem;
 				break;
 			}
 		}
-		result.push(problem ? { problem } : await matchPhrases(store, seek));
+		result.push({ problem });
 	}
 	return result;
 }
@@ -93,13 +107,7 @@ const DESCRIPTION_FALLBACK_MIN = 20;
 
 export const DESCRIPTION_ELIGIBLE = sql`e.kind = 'external' and not e.unemployed and e.description <> ''`;
 
-// 原文匹配在 restricted() 之外执行，避免向 catalog.experience 沙箱暴露 description。
-export async function descriptionMatches(
-	store: DbExecutor,
-	patterns: readonly string[],
-): Promise<Map<string, number[]>> {
-	const matches = new Map<string, number[]>();
-	if (!patterns.length) return matches;
+async function fallbackLimit(store: DbExecutor): Promise<number | null> {
 	const size = await matching(store, () =>
 		store.execute<{ n: number }>(sql`
 			select count(*)::int as n from (
@@ -107,16 +115,57 @@ export async function descriptionMatches(
 				limit ${Math.ceil(DESCRIPTION_FALLBACK_MAX / DESCRIPTION_FALLBACK_SHARE)}
 			) eligible`),
 	);
-	if ("problem" in size) return matches;
-	const total = size.value.rows[0]?.n ?? 0;
-	const limit = Math.min(
+	if ("problem" in size) return null;
+	return Math.min(
 		DESCRIPTION_FALLBACK_MAX,
 		Math.max(
 			DESCRIPTION_FALLBACK_MIN,
-			Math.floor(total * DESCRIPTION_FALLBACK_SHARE),
+			Math.floor((size.value.rows[0]?.n ?? 0) * DESCRIPTION_FALLBACK_SHARE),
 		),
 	);
-	for (const pattern of new Set(patterns)) {
+}
+
+async function matchesAmong(
+	store: DbExecutor,
+	patterns: readonly string[],
+	personIds: readonly string[],
+): Promise<Map<string, number[]> | null> {
+	const found = await matching(store, () =>
+		store.execute<{ pattern: string; id: number }>(sql`
+			select q.pattern, e.id
+			from unnest(${sql.param(patterns)}::text[]) as q(pattern)
+			join experience e on e.person_id = any(${sql.param(personIds)}::text[])
+				and ${DESCRIPTION_ELIGIBLE} and e.description ~* q.pattern`),
+	);
+	// 合批里有一个正则不可执行就整批失败，退回逐个正则的全库匹配。
+	if ("problem" in found) return null;
+	const matches = new Map<string, number[]>();
+	for (const { pattern, id } of found.value.rows) {
+		const ids = matches.get(pattern);
+		if (ids) ids.push(id);
+		else matches.set(pattern, [id]);
+	}
+	return matches;
+}
+
+/**
+ * 原文匹配在 restricted() 之外执行，避免向 catalog.experience 沙箱暴露 description。
+ * 限定人员时先在这些人的段上匹配，只有真正命中的正则才付出一次全表扫描去核对它是否足够低频。
+ */
+export async function descriptionMatches(
+	store: DbExecutor,
+	patterns: readonly string[],
+	personIds?: readonly string[],
+): Promise<Map<string, number[]>> {
+	const matches = new Map<string, number[]>();
+	const unique = [...new Set(patterns)];
+	if (!unique.length) return matches;
+	const among = personIds && (await matchesAmong(store, unique, personIds));
+	const rare = among ? unique.filter((p) => among.has(p)) : unique;
+	if (!rare.length) return matches;
+	const limit = await fallbackLimit(store);
+	if (limit === null) return matches;
+	for (const pattern of rare) {
 		const found = await matching(store, () =>
 			store.execute<{ id: number }>(sql`
 				select e.id from experience e
@@ -126,7 +175,7 @@ export async function descriptionMatches(
 		if ("value" in found && found.value.rows.length <= limit)
 			matches.set(
 				pattern,
-				found.value.rows.map(({ id }) => id),
+				among?.get(pattern) ?? found.value.rows.map(({ id }) => id),
 			);
 	}
 	return matches;

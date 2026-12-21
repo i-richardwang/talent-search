@@ -106,7 +106,7 @@ function searchRules(context: CopilotPageContext, tools: ToolSet) {
 	const rules: string[] = [];
 	if (ASK_TOOL in tools)
 		rules.push(
-			`- 用户要按经历、技能、公司、行业等要求找人时，用 ${ASK_TOOL} 发起搜索：query 只写对人的要求，不写人名、不复述对话；在某次搜索基础上补充要求时传 fromTurnId。一次搜索要几十秒，同一个需求不要重复发起。搜索完成后简要说明找到了多少人、排在前面的是谁。`,
+			`- 用户要按经历、技能、公司、行业等要求找人时，用 ${ASK_TOOL} 发起搜索：query 只写对人的要求，不写人名、不复述对话；在某次搜索基础上补充要求时传 fromTurnId。同一个需求不要重复发起。名单先按条件列出，再核验前排人选的经历；汇报时说明找到了多少人，并按每人的 verification.status 讲：优先推荐 fit，可引用 quote 里的简历原文；borderline 要说清差在哪里；unfit 不当作推荐人选；pending 是还没核验完，不能说成已确认；neutral 是满足全部条件、只是没有命中加分项，可以照常介绍。`,
 		);
 	if (context.turnId && ASK_TOOL in tools)
 		rules.push(

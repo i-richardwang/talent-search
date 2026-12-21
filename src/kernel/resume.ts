@@ -97,6 +97,18 @@ const CONTACT_FIELD =
 	/(?:微信(?:号)?|微讯|we\s*chat(?:\s+id)?|wx(?:id)?|vx|电子邮箱|手机号|联系电话|e-?mail|电话|联系方式)[ \t]*[:=][ \t]*[^\r\n,。;]+/gi;
 const WECHAT_HANDLE =
 	/(?:微信(?:号)?|微讯|we[ \t]*chat(?:[ \t]+id)?|\bwx(?:id)?\b|\bvx\b)[ \t]*(?:为|是)?[ \t]*[a-z\d][\w.-]*/gi;
+export function maskContactText(text: string) {
+	const mask = (value: string) =>
+		value
+			.replace(CONTACT_FIELD, "***")
+			.replace(WECHAT_HANDLE, "***")
+			.replace(EMAIL, "***")
+			.replace(PHONE, "***");
+	const masked = mask(text);
+	const normalized = masked.normalize("NFKC");
+	return mask(normalized) === normalized ? masked : mask(normalized);
+}
+
 export function cleanContactText(text: string, contacts?: Contacts) {
 	let result = text
 		.normalize("NFKC")
@@ -251,4 +263,11 @@ export function educationSegmentsOf(r: Resume): NormalizedEducation[] {
 export function assertPublishable(r: Resume, asOf: string) {
 	periods(r, asOf);
 	educationSegmentsOf(r);
+}
+
+export function blindText(text: string, withheld: readonly string[]) {
+	for (const value of withheld.toSorted((a, b) => b.length - a.length)) {
+		if (value) text = text.replaceAll(value, "***");
+	}
+	return maskContactText(text);
 }

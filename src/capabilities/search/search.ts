@@ -180,7 +180,7 @@ export function search(
 	return execute(queryOfSpec(spec), rootTurnId, filters, limit);
 }
 
-/** 不建搜索链的即时检索，按账号数据范围读取；没有搜索链也就没有经历结论可用。 */
+/** 不建搜索链的即时检索，按账号数据范围读取。 */
 export function searchAs(
 	account: string,
 	spec: SearchSpec,

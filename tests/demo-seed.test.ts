@@ -1013,7 +1013,10 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			);
 		if (turn.id === "demo-search-llm") {
 			assert.ok(Array.isArray(turn.trace));
-			assert.ok(turn.trace.some((step) => step.tool === "score"));
+			assert.ok(
+				result.order === "evidence" &&
+					result.results.some((r) => r.verification.status === "fit"),
+			);
 		}
 	}
 	const hrbpAndRecruiting = await execute(

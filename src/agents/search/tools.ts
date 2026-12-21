@@ -6,12 +6,7 @@ import {
 	discoverInput,
 	normalizeMatch,
 } from "#/capabilities/search/discover";
-import {
-	type Reader,
-	type RecordStep,
-	type Trial,
-	trial,
-} from "#/capabilities/search/reading";
+import { probe as probeQuery } from "#/capabilities/search/execute";
 import { findPhrases } from "#/capabilities/search/search";
 import { internalWordsIn } from "#/kernel/internal-words";
 import {
@@ -21,6 +16,7 @@ import {
 	unanswered,
 	understood,
 } from "#/kernel/search/intent";
+import type { Query } from "#/kernel/search/query";
 import {
 	contentKey,
 	identityKey,
@@ -33,6 +29,7 @@ import type {
 	PatternFinding,
 	Probe,
 	SubmitIssue,
+	TraceStep,
 } from "#/kernel/search/trace";
 
 export const SUBMIT = "submit" as const;
@@ -48,8 +45,6 @@ function probeReply(tried: Trial) {
 			problem,
 		})),
 		total: tried.total,
-		candidates: tried.candidates,
-		unread: tried.unconfirmed.length,
 		...(tried.overflow.length > 0 && { tooBroad: tried.overflow }),
 	};
 }
@@ -62,7 +57,6 @@ function probeTrace(tried: Trial): Probe {
 			people: problem === null ? people : null,
 		})),
 		total: tried.total,
-		unread: tried.unconfirmed.length,
 	};
 }
 
@@ -104,12 +98,24 @@ function discoveryTrace(discovery: Discovery): DiscoveryTrace {
 	}
 }
 
-function nextOf(unread: number, room: number): string {
-	if (unread === 0) return "候选人的经历都读过了";
-	if (room === 0)
-		return "这一轮能读的经历到上限了，其余的候选人名单上方会向 HR 说明，不用为此改条件";
-	return "候选人还有经历没读，提交后会继续读；需要检验判据与召回范围时可用 read 试读";
+export async function trial(query: Query, rootTurnId: string) {
+	const result = await probeQuery(query, rootTurnId);
+	const byId = new Map(query.conditions.map((c) => [c.id, c]));
+	return {
+		conditions: result.conditions.flatMap(({ id, people, problem }) => {
+			const condition = byId.get(id);
+			return condition && !condition.off
+				? [{ condition, people, problem }]
+				: [];
+		}),
+		total: result.total,
+		overflow: query.conditions
+			.filter((c) => result.overflow.includes(c.id))
+			.map((c) => c.label),
+	};
 }
+
+export type Trial = Awaited<ReturnType<typeof trial>>;
 
 type Problem = SubmitIssue & { message: string };
 
@@ -193,12 +199,10 @@ export function agentTools({
 	base,
 	record,
 	rootTurnId,
-	reading,
 }: {
 	base: readonly QueryCondition[];
-	record: RecordStep;
+	record: (step: TraceStep) => Promise<void>;
 	rootTurnId: string;
-	reading: Reader;
 }) {
 	let last: {
 		submitted: Submission;
@@ -262,61 +266,26 @@ export function agentTools({
 		}),
 		probe: tool({
 			description:
-				"试跑完整条件表，返回每条条件独立命中人数（people，带 seek 时含未审核候选，exclude 表示潜在排除人数）、正式名单数（total）、候选总数（candidates）、待审核经历数（unread）及语法/执行问题。未审核经历暂不计入正式名单。",
+				"试跑完整条件表，返回各条件的独立命中人数、名单总人数与执行问题。",
 			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
 			execute: async ({ conditions }) => {
 				const { query } = understood({ conditions }, base);
 				// 缓存键需包含 label，防止仅修改标签时命中旧响应
 				const key = query.conditions.map((c) => [c.label, contentKey(c)]);
-				const tried = await once(
-					JSON.stringify(["probe", reading.concluded(), key]),
-					() => trial(query, rootTurnId),
+				const tried = await once(JSON.stringify(["probe", key]), () =>
+					trial(query, rootTurnId),
 				);
 				await record({
 					at: Date.now(),
 					tool: "probe",
 					probe: probeTrace(tried),
 				});
-				return {
-					...probeReply(tried),
-					todo: nextOf(
-						tried.unconfirmed.length,
-						reading.room(tried.unconfirmed),
-					),
-				};
-			},
-		}),
-		read: tool({
-			description:
-				"抽检审核当前条件召回的未判定经历（按职级优先，依据各条 criterion 逐段判定是否符合），返回每条本轮审核段数（read）、符合段数（fits）与剩余待审段数（left）。审核时仅提供单条条件的 label、criterion 与单段经历。",
-			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
-			execute: async ({ conditions }, { abortSignal }) => {
-				const { query } = understood({ conditions }, base);
-				const done = await reading.read(query, abortSignal);
-				if (done.kind === "unlisted") {
-					await record({ at: Date.now(), tool: "read", unlisted: true });
-					return {
-						...probeReply(done.tried),
-						todo: "这份条件跑不出名单，没有经历可读：先把有问题的那一条改好",
-					};
-				}
-				if (done.conditions.length === 0)
-					await record({
-						at: Date.now(),
-						tool: "read",
-						segments: 0,
-						left: done.left,
-					});
-				return {
-					conditions: done.conditions,
-					left: done.left,
-					todo: nextOf(done.left, done.room),
-				};
+				return probeReply(tried);
 			},
 		}),
 		[SUBMIT]: tool({
 			description:
-				"提交最终条件表与说明。校验通过即完成本轮理解并自动继续审核剩余候选经历；未通过时返回具体问题供修正。仅“无人匹配”或“范围过宽”且符合用户明确要求时，原样重交可通过；语法、形状、用词等硬错误原样重交仍会被拒。",
+				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“无人匹配”或“范围过宽”且符合用户明确要求时，原样重交可通过；语法、形状、用词等硬错误原样重交仍会被拒。",
 			inputSchema: submissionSchema,
 			execute: async (submitted) => {
 				const resubmitted =

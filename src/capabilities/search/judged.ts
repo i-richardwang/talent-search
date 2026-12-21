@@ -2,10 +2,16 @@ import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import type { ExperienceType } from "#/kernel/experience";
 import { dots } from "#/kernel/format";
-import { type DbExecutor, withCorpusSnapshot } from "#/platform/db/snapshot";
-import { criterionKey, SEGMENT_CONTENT } from "./verdict";
+import { blindText } from "#/kernel/resume";
+import type { SegmentVerdict } from "#/kernel/search/verification";
+import { db } from "#/platform/db";
+import type { DbExecutor } from "#/platform/db/snapshot";
+import { criterionKey, rubricVersion, SEGMENT_CONTENT } from "./verdict";
 
 type SegmentRow = {
+	name: string;
+	emp_id: string | null;
+	person_id: string;
 	id: number;
 	content: string;
 	kind: "internal" | "external";
@@ -22,7 +28,10 @@ type SegmentRow = {
 };
 
 /** 故意不含起止时间（时效与时长由排序层处理）且不截断原文，避免模型因信息缺失持久化误判结论。 */
-function segmentText(row: SegmentRow): string {
+function segmentText(
+	row: SegmentRow,
+	redact: (text: string) => string,
+): string {
 	const lines: string[] = [];
 	if (row.kind === "internal")
 		lines.push(
@@ -46,103 +55,101 @@ function segmentText(row: SegmentRow): string {
 				.map((s) => [s.engagement, s.text].filter(Boolean).join(" "))
 				.join("、")}`,
 		);
-	const description = row.description.trim();
-	if (description) lines.push(`简历原文：${description}`);
-	return lines.join("\n");
-}
-
-export async function segmentTexts(
-	rootTurnId: string,
-	ids: readonly number[],
-): Promise<Map<number, { content: string; text: string }>> {
-	if (ids.length === 0) return new Map();
-	return withCorpusSnapshot({ chain: rootTurnId }, (store) =>
-		readSegmentTexts(store, ids),
-	);
+	const header = redact(lines.join("\n")).replaceAll("简历原文：", "简历原文:");
+	const description = redact(row.description.trim());
+	return description ? `${header}\n简历原文：${description}` : header;
 }
 
 export async function readSegmentTexts(
 	store: DbExecutor,
 	ids: readonly number[],
 ) {
-	const out = new Map<number, { content: string; text: string }>();
+	const out = new Map<
+		number,
+		{ content: string; text: string; redact: (text: string) => string }
+	>();
 	if (ids.length === 0) return out;
 	const { rows } = await store.execute<SegmentRow>(sql`
-		select e.id, ${SEGMENT_CONTENT} as content, e.kind, e.experience_type, e.company, e.department,
+		select p.name, p.emp_id, e.person_id, e.id, ${SEGMENT_CONTENT} as content, e.kind, e.experience_type, e.company, e.department,
 			e.department_path, e.title, e.seq_l1, e.seq_l2, e.seq_l3, e.description,
 			coalesce((
 				select json_agg(json_build_object(
 					'text', ph.text, 'engagement', ep.engagement) order by ph.text)
 				from experience_phrase ep join phrase ph on ph.id = ep.phrase_id
 				where ep.experience_id = e.id and ep.route = 'skill'), '[]') as skills
-		from experience e
+		from experience e join person_card p on p.person_id = e.person_id
 		where e.id = any(${sql.param([...ids])}::int[])`);
-	for (const row of rows)
-		out.set(row.id, { content: row.content, text: segmentText(row) });
+	for (const row of rows) {
+		const withheld = [row.name, row.emp_id ?? "", row.person_id].filter(
+			(value) => value.length >= 2,
+		);
+		const redact = (text: string) => blindText(text, withheld);
+		out.set(row.id, {
+			content: row.content,
+			text: segmentText(row, redact),
+			redact,
+		});
+	}
 	return out;
 }
 
-type Verdict = { criterion: string; content: string; fits: boolean };
+type Entry = SegmentVerdict & { criterion: string; content: string };
+type Cached = SegmentVerdict & { criterion_key: string; content: string };
+const cacheColumns = sql`criterion_key, content, verdict, match_score as score, quote, reason`;
 
 export async function saveVerdicts(
-	rootTurnId: string,
-	verdicts: readonly Verdict[],
-	store: Pick<DbExecutor, "execute">,
-): Promise<void> {
-	if (verdicts.length === 0) return;
-	await store.execute(sql`
-		insert into experience_verdict (root_turn_id, criterion_key, content, fits)
-		select ${rootTurnId}, * from unnest(
-			${sql.param(verdicts.map((v) => criterionKey(v.criterion)))}::text[],
-			${sql.param(verdicts.map((v) => v.content))}::text[],
-			${sql.param(verdicts.map((v) => v.fits))}::boolean[])
-		on conflict do nothing`);
-}
-
-type ScoreUpdate = {
-	criterion: string;
-	content: string;
-	textKey: string;
-	score: number;
-};
-
-export async function savedScores<
-	T extends Pick<ScoreUpdate, "criterion" | "textKey">,
->(store: DbExecutor, rootTurnId: string, input: readonly T[]) {
-	const cached = new Map<T, number>();
-	if (!input.length) return cached;
-	const { rows } = await store.execute<{ position: number; score: number }>(sql`
-		select w.ord::int as position, prior.match_score as score
-		from unnest(
-			${sql.param(input.map((e) => criterionKey(e.criterion)))}::text[],
-			${sql.param(input.map((e) => e.textKey))}::text[]
-		) with ordinality w(criterion_key, text_key, ord)
-		cross join lateral (
-			select v.match_score from experience_verdict v
-			where v.root_turn_id = ${rootTurnId} and v.criterion_key = w.criterion_key
-				and v.score_text_key = w.text_key limit 1
-		) prior`);
-	for (const { position, score } of rows) {
-		const entry = input[position - 1];
-		if (entry) cached.set(entry, score);
-	}
-	return cached;
-}
-
-export async function saveScores(
-	rootTurnId: string,
-	scores: readonly ScoreUpdate[],
-	store: Pick<DbExecutor, "execute">,
+	verdicts: readonly Entry[],
+	version = rubricVersion(),
 ) {
-	if (!scores.length) return;
-	await store.execute(sql`
-		update experience_verdict v set match_score = s.score, score_text_key = s.text_key
-		from unnest(
-			${sql.param(scores.map((s) => criterionKey(s.criterion)))}::text[],
-			${sql.param(scores.map((s) => s.content))}::text[],
-			${sql.param(scores.map((s) => s.textKey))}::text[],
-			${sql.param(scores.map((s) => s.score))}::int[]
-		) s(criterion_key, content, text_key, score)
-		where v.root_turn_id = ${rootTurnId} and v.criterion_key = s.criterion_key and v.content = s.content
-			and v.fits and v.match_score is null`);
+	if (!verdicts.length) return [];
+	const keys = verdicts.map((v) => criterionKey(v.criterion));
+	const entries = [
+		...new Map(
+			verdicts.map((v, i) => [keys[i] + v.content, { ...v, key: keys[i] }]),
+		).values(),
+	];
+	const criteria = sql.param(entries.map((v) => v.key));
+	const contents = sql.param(entries.map((v) => v.content));
+	const { rows } = await db.execute<Cached>(sql`
+		insert into experience_verdict as old
+			(rubric_version, criterion_key, content, verdict, match_score, quote, reason)
+		select ${version}, * from unnest(
+			${criteria}::text[],
+			${contents}::text[],
+			${sql.param(entries.map((v) => v.verdict))}::text[],
+			${sql.param(entries.map((v) => v.score))}::int[],
+			${sql.param(entries.map((v) => v.quote))}::text[],
+			${sql.param(entries.map((v) => v.reason))}::text[]
+		) as v(criterion_key, content, verdict, match_score, quote, reason)
+		order by criterion_key, content
+		on conflict (rubric_version, criterion_key, content) do update set
+			match_score = coalesce(old.match_score, excluded.match_score),
+			quote = coalesce(old.quote, excluded.quote),
+			updated_at = now()
+		where old.verdict = excluded.verdict and (
+			(old.match_score is null and excluded.match_score is not null)
+			or (old.quote is null and excluded.quote is not null)
+		)
+		returning ${cacheColumns}`);
+	// 并发首写可能已被另一实例抢先提交，冲突时回读胜出的结论，保证流与刷新后的名单一致。
+	const saved =
+		rows.length === entries.length
+			? rows
+			: (
+					await db.execute<Cached>(sql`
+		select ${cacheColumns} from experience_verdict
+		where rubric_version = ${version}
+			and (criterion_key, content) in (select * from unnest(${criteria}::text[], ${contents}::text[]))`)
+				).rows;
+	const byKey = new Map(
+		saved.map(({ criterion_key, content, ...result }) => [
+			criterion_key + content,
+			result,
+		]),
+	);
+	return verdicts.map((v, i) => {
+		const result = byKey.get(keys[i] + v.content);
+		if (!result) throw new Error("经历核验结果未保存");
+		return result;
+	});
 }

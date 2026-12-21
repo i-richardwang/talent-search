@@ -40,6 +40,7 @@ test("每个模型档位只属于一个信任区，离线简历解析单独成�
 		Object.fromEntries(MODEL_PROFILES.map((p) => [p, profileZone(p)])),
 		{
 			understanding: "blind",
+			assess: "blind",
 			extract: "blind",
 			align: "blind",
 			review: "blind",
@@ -191,4 +192,18 @@ test("按调用时的配置解析端点，进程中途改配置立即生效", ()
 		if (saved === undefined) delete process.env.LLM_MODEL;
 		else process.env.LLM_MODEL = saved;
 	}
+});
+
+test("核验继承盲区地址与模型，单人时限独立且不重试网络错误", () => {
+	const assess = resolveEndpoint("assess", EVERY_OTHER_TIER);
+	assert.equal(assess.baseURL, EVERY_OTHER_TIER.LLM_BASE_URL);
+	assert.equal(assess.apiKey, EVERY_OTHER_TIER.LLM_API_KEY);
+	assert.equal(assess.model, EVERY_OTHER_TIER.LLM_MODEL);
+	assert.equal(assess.timeoutMs, 25000);
+	assert.equal(assess.retries, 0);
+	assert.equal(assess.budget, "request");
+	assert.equal(
+		resolveEndpoint("assess", { LLM_ASSESS_TIMEOUT_MS: "500" }).timeoutMs,
+		500,
+	);
 });

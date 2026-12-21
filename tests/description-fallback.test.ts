@@ -1,24 +1,15 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import type { SQL } from "drizzle-orm";
 import type { PatternFinding } from "#/kernel/search/trace";
-import {
-	account,
-	agentOn,
-	fitsWhere,
-	judged,
-	openSearch,
-	seed,
-	setup,
-} from "./fixture";
+import { account, agentOn, judged, openSearch, seed, setup } from "./fixture";
 
-process.env.LLM_READ_MAX = "8";
 const teardown = await setup();
 after(teardown);
 
-const { db, pool } = await import("#/platform/db");
+const { pool } = await import("#/platform/db");
 const { execute, probe } = await import("#/capabilities/search/execute");
 const { findPhrases } = await import("#/capabilities/search/search");
-const { reader } = await import("#/capabilities/search/reading");
 const { createTurn } = await import("#/capabilities/search/turn-store");
 const { emptySpec } = await import("#/kernel/search/spec");
 
@@ -77,79 +68,20 @@ before(async () => {
 	);
 });
 
-test("同为必须条件时，短语命中先于原文补召回送审", async () => {
+test("同为必须条件时，短语命中排序优先于原文补召回", async () => {
 	const root = await openSearch();
 	const condition = judged("项目上线", ["运营", "管理", rare], "参与 SAP 上线");
 	const query = { conditions: [condition] };
-	const pending = await probe(query, root);
-	const ids = (
-		await pool.query<{ id: number; person_id: string }>(
-			"select id,person_id from experience where person_id=any($1)",
-			[["primary", "raw"]],
-		)
-	).rows;
-	const person = new Map(ids.map(({ id, person_id }) => [id, person_id]));
-	assert.deepEqual(
-		pending.unconfirmed.map((u) => [person.get(u.experienceId), u.fallback]),
-		[
-			["primary", false],
-			["raw", true],
-		],
-	);
-
-	const { call, seen } = await agentOn(
-		root,
-		[],
-		fitsWhere((value) => value.includes(rare)),
-	);
-	const { id: _id, ...draft } = condition;
-	await call("read", { conditions: [draft] });
-	assert.equal(seen.length, 2);
-	assert.ok(seen[1]?.segments[0]?.text.includes(marker));
 	const listed = await execute(query, root);
 	assert.equal(listed.order, "evidence");
-	assert.deepEqual(listed.results.map((r) => r.person.personId).sort(), [
-		"primary",
-		"raw",
-	]);
+	assert.deepEqual(
+		listed.results.map((r) => r.person.personId),
+		["primary", "raw"],
+	);
 	assert.equal(
 		listed.results.find((r) => r.person.personId === "raw")?.evidence[0]?.route,
 		"description",
 	);
-});
-
-test("必须条件的原文补召回先于加分条件的短语命中送审", async () => {
-	const root = await openSearch();
-	const must = judged("项目上线", [rare], "参与 SAP 上线");
-	const boost = judged("运营经验", ["运营管理"], "从事运营管理", {
-		mode: "boost",
-	});
-	const query = { conditions: [boost, must] };
-	const pending = await probe(query, root);
-	assert.deepEqual(
-		pending.unconfirmed.map(({ condition, fallback }) => [
-			condition.id,
-			fallback,
-		]),
-		[
-			[must.id, true],
-			[must.id, true],
-		],
-	);
-
-	const labels: string[] = [];
-	const reading = reader({
-		rootTurnId: root,
-		record: async (_step, persist) => {
-			await persist?.(db);
-		},
-		judge: async (batch) => {
-			labels.push(batch.label);
-			return batch.segments.map(({ n }) => n);
-		},
-	});
-	await reading.read(query);
-	assert.deepEqual(labels, [must.label, boost.label]);
 });
 
 test("关键词沿用原有说法和未解析原文，find 只返回可见原文的去重人数", async () => {
@@ -196,47 +128,99 @@ test("小范围重复段按人计数，原文比例门槛保留少量命中", as
 	const query = { conditions: [judged("项目上线", [rare], "参与 SAP 上线")] };
 	const pending = await probe(query, turnId);
 	assert.equal(pending.conditions[0]?.people, 1);
-	assert.equal(pending.unconfirmed.length, 2);
-	assert.ok(pending.unconfirmed.every((u) => u.fallback));
+	const out = await execute(query, turnId);
+	assert.ok(out.order === "evidence");
+	assert.equal(out.results[0]?.evidence.length, 2);
 	assert.equal(
 		(await findPhrases({ chain: turnId }, [rare]))[0]?.descriptionPeople,
 		1,
 	);
 });
 
-test("原文审核消耗独立配额，重复读取也给后续短语命中保留空间", async () => {
-	const root = await openSearch();
-	const reading = reader({
-		rootTurnId: root,
-		record: async (_step, persist) => {
-			await persist?.(db);
-		},
-		judge: async (batch) => batch.segments.map(({ n }) => n),
-	});
-	const rawOnly = {
+test("原文补查的全部人选立即可见", async () => {
+	const query = {
 		conditions: [judged("训练优化", ["FlashAttention"], "做过训练优化")],
 	};
-	assert.deepEqual(await reading.read(rawOnly), {
-		kind: "read",
-		conditions: [{ label: "训练优化", read: 2, fits: 2 }],
-		left: 5,
-		room: 0,
+	assert.equal((await execute(query, await openSearch())).total, 7);
+});
+
+test("限定人员时先在这些人的段上匹配，只为真正命中的正则核对全库频次", async () => {
+	const { descriptionMatches } = await import("#/capabilities/search/phrases");
+	const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
+	const { PgDialect } = await import("drizzle-orm/pg-core");
+	const dialect = new PgDialect();
+	await withCorpusSnapshot("all", async (store) => {
+		const scanned: unknown[] = [];
+		const spied = new Proxy(store, {
+			get(target, key, receiver) {
+				if (key !== "execute") return Reflect.get(target, key, receiver);
+				return (query: SQL) => {
+					const { sql: text, params } = dialect.sqlToQuery(query);
+					if (/description ~\*/.test(text) && !/person_id = any/.test(text))
+						scanned.push(params[0]);
+					return target.execute(query);
+				};
+			},
+		});
+		const everywhere = await descriptionMatches(store, [rare]);
+		const idsOf = async (personId: string) =>
+			(
+				await pool.query<{ id: number }>(
+					"select id from experience where person_id=$1",
+					[personId],
+				)
+			).rows.map((r) => r.id);
+
+		const missed = await descriptionMatches(
+			spied,
+			[rare, "FlashAttention"],
+			["wide-0", "wide-1"],
+		);
+		assert.equal(missed.size, 0);
+		assert.deepEqual(scanned, [], "这些人一段都没命中，不扫全表");
+
+		const found = await descriptionMatches(
+			spied,
+			[rare, "FlashAttention", "运营"],
+			["raw", "wide-0"],
+		);
+		assert.deepEqual(scanned, [rare, "运营"], "只核对命中的两个正则");
+		assert.deepEqual([...found.keys()], [rare], "太常见的正则照旧不作数");
+		assert.deepEqual(found.get(rare), await idsOf("raw"));
+		assert.ok((everywhere.get(rare)?.length ?? 0) > 1);
+		assert.ok(
+			found.get(rare)?.every((id) => everywhere.get(rare)?.includes(id)),
+		);
 	});
-	assert.deepEqual(await reading.read(rawOnly), {
-		kind: "read",
-		conditions: [],
-		left: 5,
-		room: 0,
-	});
-	const both = {
-		conditions: [
-			judged("训练优化", ["FlashAttention", "模型训练"], "做过训练优化"),
-		],
+});
+
+test("核验只看被请求的人时，原文补召回的段与名单一致", async () => {
+	const { loadVerificationPlan } = await import("#/capabilities/search/verify");
+	const root = await openSearch();
+	const query = {
+		conditions: [judged("项目上线", ["运营", "管理", rare], "参与 SAP 上线")],
 	};
-	assert.deepEqual(await reading.read(both), {
-		kind: "read",
-		conditions: [{ label: "训练优化", read: 1, fits: 1 }],
-		left: 4,
-		room: 0,
-	});
+	await pool.query("update search_turn set spec=$2 where id=$1", [
+		root,
+		{ query },
+	]);
+	const plan = await loadVerificationPlan("synthetic-owner", root, [
+		"raw",
+		"primary",
+		"wide-0",
+	]);
+	assert.ok(plan?.ready);
+	assert.deepEqual(
+		plan.people.map((p) => [p.personId, p.claims[0]?.pending.length]).sort(),
+		[
+			["primary", 1],
+			["raw", 1],
+		],
+		"wide-0 只命中太常见的词，不在名单上",
+	);
+	assert.match(
+		plan.people.find((p) => p.personId === "raw")?.claims[0]?.pending[0]
+			?.segmentText ?? "",
+		/简历原文：负责 SAP 上线/,
+	);
 });
