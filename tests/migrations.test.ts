@@ -1022,6 +1022,7 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 	test("接着升到最新一版，库通过只读核对", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0004_unified_conclusion",
+			"0005_operations_audit",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 	});
@@ -1130,6 +1131,7 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 	test("升级后：经历只留水位，旧表与八个列都没了，库通过只读核对", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0004_unified_conclusion",
+			"0005_operations_audit",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const [catalog] = await owned<{ hash: string }>(
@@ -1249,5 +1251,194 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 			`select input_key = md5(word || E'\\x1f' || people::text || E'\\x1f' || near::text) as keyed from review_word`,
 		);
 		assert.equal(queued?.keyed, true);
+	});
+});
+
+describe("0005 审计带上入口与令牌，搜索记录只归发起人，清单自带条件摘要", () => {
+	const old = { schema: tempSchema(), catalog: "" };
+	old.catalog = catalogOf(old.schema);
+	const client = new Client({ connectionString: base });
+	const before0005 = migrations.filter((one) => one.version < "0005");
+	const conditions = (...list: Record<string, unknown>[]) =>
+		JSON.stringify({ query: { conditions: list } });
+
+	after(async () => {
+		await client.query(
+			`drop schema if exists "${old.catalog}", "${old.schema}" cascade`,
+		);
+		await client.end();
+	});
+
+	async function owned<T extends Record<string, unknown>>(
+		query: string,
+		params?: unknown[],
+	) {
+		await client.query(`set search_path to "${old.schema}"`);
+		try {
+			return (await client.query<T>(query, params)).rows;
+		} finally {
+			await client.query("reset search_path");
+		}
+	}
+
+	/** 以只读角色、按账号的数据范围读，返回排好序的编号。 */
+	async function turnsSeenBy(scope: string) {
+		await client.query("begin");
+		try {
+			await client.query(`set local search_path to "${old.schema}"`);
+			await client.query("select set_config('talent.scope', $1, true)", [
+				scope,
+			]);
+			await client.query("set local role talent_reader");
+			const { rows } = await client.query<{ id: string }>(
+				"select id from search_turn order by id",
+			);
+			return rows.map((row) => row.id);
+		} finally {
+			await client.query("rollback");
+		}
+	}
+
+	test("升级前：各类审计、两个人的搜索、带搜索和不带搜索的清单都在库里", async () => {
+		assert.deepEqual(
+			before0005.map((one) => one.version),
+			[
+				"0001_initial",
+				"0002_hot_path_indexes",
+				"0003_unified_source_visibility",
+				"0004_unified_conclusion",
+			],
+		);
+		await client.connect();
+		await migrateSchema(client, { ...old, migrations: before0005 });
+		await owned(`
+			insert into auth_user (id, name, email, username) values
+				('u-a', '合成甲', 'u-a@users.invalid', 'u.a'), ('u-b', '合成乙', 'u-b@users.invalid', 'u.b');
+			insert into audit_event (user_id, action, text, person_ids, account_id) values
+				('u-a', 'workspace-op', '登记联系 1 人', array['P1'], null),
+				('u-a', 'workspace-op', '经访问令牌 ts_synthet：新建清单「合成清单」', null, null),
+				('u-a', 'view', null, array['P1'], null),
+				('u-a', 'view', null, array['P1'], null),
+				('u-a', 'search', '推荐系统', null, null),
+				('u-a', 'create-account', null, null, 'u-b'),
+				(null, 'derive-read', null, array['P1'], null);
+		`);
+		await owned(
+			`insert into search_turn (id, owner_id, root_turn_id, parent_turn_id, spec, created_at) values
+				('t-a1', 'u-a', 't-a1', null, $1, now() - interval '2 hours'),
+				('t-a2', 'u-a', 't-a1', 't-a1', $2, now() - interval '1 hour'),
+				('t-b1', 'u-b', 't-b1', null, $3, now())`,
+			[
+				conditions({ id: "c1", label: "旧条件", mode: "must" }),
+				conditions(
+					{ id: "c1", label: "做过推荐", mode: "must" },
+					{ id: "c2", label: "带过团队", mode: "boost" },
+					{ id: "c3", label: "外包", mode: "exclude" },
+					{ id: "c4", label: "已停用的条件", mode: "must", off: true },
+				),
+				conditions(),
+			],
+		);
+		await owned(`
+			insert into sourcing_list (id, owner_id, name, search_root_id) values
+				('l-linked', 'u-a', '带搜索的清单', 't-a1'),
+				('l-plain', 'u-a', '普通清单', null),
+				('l-empty', 'u-b', '条件为空的清单', 't-b1');
+		`);
+		assert.deepEqual(
+			await turnsSeenBy("u-b"),
+			["t-a1", "t-a2", "t-b1"],
+			"升级前只读角色读得到别人的搜索",
+		);
+	});
+
+	test("升级后：存量的维护记录补上入口，其余审计原样留着，库通过只读核对", async () => {
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0005_operations_audit",
+		]);
+		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
+		assert.deepEqual(
+			await owned(
+				`select user_id, action, text, person_ids, account_id, channel,
+					num_nonnulls(token_id, resource_type, resource_id, access_day)::int as added
+				 from audit_event order by id`,
+			),
+			[
+				["u-a", "workspace-op", "登记联系 1 人", ["P1"], null, "ui"],
+				[
+					"u-a",
+					"workspace-op",
+					"经访问令牌 ts_synthet：新建清单「合成清单」",
+					null,
+					null,
+					"mcp",
+				],
+				["u-a", "view", null, ["P1"], null, null],
+				["u-a", "view", null, ["P1"], null, null],
+				["u-a", "search", "推荐系统", null, null, null],
+				["u-a", "create-account", null, null, "u-b", null],
+				[null, "derive-read", null, ["P1"], null, null],
+			].map(([user_id, action, text, person_ids, account_id, channel]) => ({
+				user_id,
+				action,
+				text,
+				person_ids,
+				account_id,
+				channel,
+				added: 0,
+			})),
+		);
+	});
+
+	test("新约束：维护记录必须带入口，同一天看同一份资源只留一条，没有登录账号的只能是命令行改账号", async () => {
+		await assert.rejects(
+			owned(
+				"insert into audit_event (user_id, action, text) values ('u-a', 'workspace-op', '没有入口')",
+			),
+			/audit_event_actor_subject_v3/,
+		);
+		const view = `insert into audit_event (user_id, action, person_ids, channel, resource_type, resource_id, access_day)
+			values ('u-a', 'view', array['P1'], 'ui', 'person', 'P1', current_date)`;
+		await owned(view);
+		await assert.rejects(owned(view), /audit_event_view_idempotent/);
+		await owned(`${view}
+			on conflict (user_id, action, resource_type, resource_id, access_day)
+			where user_id is not null and resource_id is not null and access_day is not null do nothing`);
+		assert.deepEqual(
+			await owned(
+				"select count(*)::int as n from audit_event where resource_id = 'P1'",
+			),
+			[{ n: 1 }],
+		);
+		await owned(
+			"insert into audit_event (user_id, action, account_id, channel) values (null, 'disable-account', 'u-b', 'system')",
+		);
+		await assert.rejects(
+			owned(
+				"insert into audit_event (user_id, action, text, channel) values (null, 'search', '合成', 'system')",
+			),
+			/audit_event_actor_subject_v3/,
+		);
+	});
+
+	test("清单带上关联搜索最新一轮里启用的条件；没有条件名可取的先记成通用说法", async () => {
+		assert.deepEqual(
+			await owned("select id, search_summary from sourcing_list order by id"),
+			[
+				{ id: "l-empty", search_summary: "搜索条件" },
+				{
+					id: "l-linked",
+					search_summary: "做过推荐、带过团队（加分）、外包（排除）",
+				},
+				{ id: "l-plain", search_summary: "" },
+			],
+		);
+	});
+
+	test("搜索记录加了行级安全：只读角色只读得到发起人自己的，全部范围照旧读全", async () => {
+		assert.deepEqual(await turnsSeenBy("u-a"), ["t-a1", "t-a2"]);
+		assert.deepEqual(await turnsSeenBy("u-b"), ["t-b1"]);
+		assert.deepEqual(await turnsSeenBy("*"), ["t-a1", "t-a2", "t-b1"]);
+		assert.deepEqual(await turnsSeenBy(""), []);
 	});
 });

@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { type PersonRole, roleLine } from "#/kernel/person-status";
 import { escapeLike } from "#/kernel/sql";
 import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
+import { asReader } from "#/platform/db/snapshot";
 
 export type CardRow = PersonRole & {
 	personId: string;
@@ -47,3 +48,22 @@ export const cardOf = (row: CardRow, { pool }: { pool: boolean }) => ({
 			}
 		: {}),
 });
+
+/** 写操作里指明对象用：账号看得到这个人时给「姓名（任职）」，看不到时只有编号。 */
+export async function personLabelIn(
+	c: PoolClient,
+	account: string,
+	personId: string,
+): Promise<string> {
+	const {
+		rows: [p],
+	} = await asReader(c, account, () =>
+		c.query<PersonRole & { name: string }>(
+			`select p.name,${PERSON_ROLE} from person_card p where p.person_id=$1`,
+			[personId],
+		),
+	);
+	if (!p) return personId;
+	const role = roleLine(p);
+	return role ? `${p.name}（${role}）` : p.name;
+}

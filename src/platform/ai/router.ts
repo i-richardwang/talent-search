@@ -133,15 +133,8 @@ const PROFILES = {
 		zone: "workspace",
 		retries: 1,
 		budget: "stepped",
-		requires: "COPILOT_*、TOUCH_* 或 LLM_* 之一的地址与模型",
-		resolve: (env) => tiered(env, ["COPILOT", "TOUCH", "LLM"], 60_000),
-	},
-	touch: {
-		zone: "workspace",
-		retries: 1,
-		budget: "total",
-		requires: "TOUCH_* 或 LLM_* 的地址与模型",
-		resolve: (env) => tiered(env, ["TOUCH", "LLM"], 30_000),
+		requires: "COPILOT_* 或 LLM_* 的地址与模型",
+		resolve: (env) => tiered(env, ["COPILOT", "LLM"], 60_000),
 	},
 	// 离线视觉端点只读 RESUME_*，任何配置项都不回退到别的档，避免含个人信息的整页内容流向其他端点。
 	resume: {
@@ -210,14 +203,10 @@ export function profileModel(
 	return resolveEndpoint(profile, env).model ?? "";
 }
 
-/** 交互档位是否借用了更低档（如 LLM_*）的端点：本地调试可用，生产环境须指向独立的合规端点。 */
-export function borrowedTier(
-	profile: "copilot" | "touch",
-	env: Env = process.env,
-): string | null {
-	const { tier } = resolveEndpoint(profile, env);
-	const own = profile === "copilot" ? "COPILOT" : "TOUCH";
-	return tier === own ? null : tier;
+/** AI 助手是否借用了 LLM_* 的端点：本地调试可用，生产环境须指向独立的合规端点。 */
+export function borrowedTier(env: Env = process.env): string | null {
+	const { tier } = resolveEndpoint("copilot", env);
+	return tier === "COPILOT" ? null : tier;
 }
 
 function configuredEndpoint(profile: ModelProfile) {

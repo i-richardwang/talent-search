@@ -32,6 +32,18 @@ const { importRecruitingBatch } = await import(
 );
 const { personDetail } = await import("#/capabilities/people/data");
 const { removeSource } = await import("#/capabilities/pool/candidates");
+const { runCommand } = await import("#/capabilities/executor");
+const { actorOf } = await import("#/platform/auth/access");
+const ownerActor = actorOf(
+	{
+		id: OWNER,
+		name: "合成账号",
+		username: "synthetic.owner",
+		role: null,
+		poolAccess: "operate",
+	},
+	{ kind: "session" },
+);
 const api = await import("#/capabilities/pool/talent-import");
 const { resumeParser } = await import("#/agents/ingestion/resume-parser");
 
@@ -346,9 +358,9 @@ test("同一可见范围删除最新一版后恢复上一版；别人上传的�
 		}),
 	});
 
-	assert.deepEqual(await removeSource(OWNER, previous.id), {
-		removedPerson: true,
-		needsDerive: false,
+	await runCommand(ownerActor, "ui", {
+		kind: "delete_source",
+		sourceId: previous.id,
 	});
 	assert.equal(await personDetail({ account: OWNER }, personId), null);
 	const leftovers = await pool.query<{ n: number }>(
@@ -361,12 +373,13 @@ test("同一可见范围删除最新一版后恢复上一版；别人上传的�
 	);
 	assert.equal(Number(leftovers.rows[0]?.n), 0);
 	const audits = await pool.query(
-		"select user_id from audit_event where action='talent-remove' and $1=any(person_ids)",
+		"select user_id,channel from audit_event where action='talent-remove' and $1=any(person_ids)",
 		[personId],
 	);
 	assert.deepEqual(
-		audits.rows.map((r) => r.user_id),
-		[OWNER, OWNER],
+		audits.rows,
+		[{ user_id: OWNER, channel: "ui" }],
+		"页面上的删除和业务改动一起记进审计",
 	);
 });
 

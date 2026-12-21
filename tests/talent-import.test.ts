@@ -37,6 +37,20 @@ const { candidateBoard, candidateTodos, removeSource } = await import(
 const originals = await import("#/capabilities/pool/resume-files");
 const { runTask } = await import("#/agents/corpus/tasks");
 const { files } = await import("#/platform/storage/files");
+const { runCommand } = await import("#/capabilities/executor");
+const { actorOf } = await import("#/platform/auth/access");
+const { withDeployment } = await import("#/platform/runtime/deployment");
+const { resolveDeployment } = await import("#/kernel/modules");
+const ownerActor = actorOf(
+	{
+		id: OWNER,
+		name: "合成账号",
+		username: "synthetic.owner",
+		role: null,
+		poolAccess: "operate",
+	},
+	{ kind: "session" },
+);
 
 const visibleSources = (user: string, person: string) =>
 	withReadSnapshot({ account: user }, (c) =>
@@ -485,7 +499,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 				touched: null,
 				notes: "联系",
 			}),
-			/找不到可登记联系的人才/,
+			/在职员工不登记联系|这位人员不能登记联系/,
 		);
 	assert.deepEqual(await visibleTouches(OWNER, "internal-test"), []);
 	const employeeCard = await withReadSnapshot({ account: OWNER }, (c) =>
@@ -695,9 +709,9 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	);
 	const [nestedSource] = await visibleSources(OWNER, first.person_id);
 	assert.ok(nestedSource);
-	assert.deepEqual(await removeSource(OWNER, nestedSource.id), {
-		removedPerson: true,
-		needsDerive: false,
+	await runCommand(ownerActor, "ui", {
+		kind: "delete_source",
+		sourceId: nestedSource.id,
 	});
 	assert.equal(await personDetail({ account: OWNER }, first.person_id), null);
 	const cached = async () =>
@@ -1489,7 +1503,7 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 			ownerId: author,
 			ownerName: author,
 			ownerProtected: true,
-			lastTouchedAt: details[0]?.created,
+			lastTouchedAt: "2024-05-02",
 			touchIntent: "已联系未明确",
 			nextFollowUpAt: null,
 			latestNotes: "约定稍后联系",
@@ -1986,8 +2000,12 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		assert.equal(requests[0]?.enable_thinking, false);
 		assert.deepEqual(requests[0]?.thinking, { type: "disabled" });
 		assert.deepEqual(JSON.parse(chats[0] ?? ""), {
-			today: input.today,
-			calendar: { nextMonday: "2026-12-07", nextMonthMiddle: "2026-12-15" },
+			calendar: {
+				today: input.today,
+				weekday: "周一",
+				nextMonday: "2026-12-07",
+				nextMonthMiddle: "2026-12-15",
+			},
 			text: input.text,
 		});
 	} finally {
@@ -1996,7 +2014,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		else process.env.LLM_ENABLE_THINKING = priorThinking;
 	}
 	assert.equal((await visibleTouches(actor, person)).length, 2);
-	process.env.TOUCH_ENABLE_THINKING = "true";
+	process.env.COPILOT_ENABLE_THINKING = "true";
 	const restoreThinking = answerChat((_system, _prompt, request) => {
 		assert.equal(request.tool_choice, "required");
 		assert.equal(request.enable_thinking, true);
@@ -2005,9 +2023,22 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	try {
 		assert.deepEqual(await assistTouch(actor, input), expected);
 	} finally {
-		delete process.env.TOUCH_ENABLE_THINKING;
+		delete process.env.COPILOT_ENABLE_THINKING;
 		restoreThinking();
 	}
+	const future = answerChat(() => ({ ...expected, touched: "2026-12-09" }));
+	try {
+		await assert.rejects(
+			assistTouch(actor, input),
+			/有效联系记录/,
+			"联系日不能晚于今天",
+		);
+	} finally {
+		future();
+	}
+	await withDeployment(resolveDeployment({ TALENT_MODULES: "pool" }), () =>
+		assert.rejects(assistTouch(actor, input), /站内 AI 助手/),
+	);
 	const invalid = answerChat(() => ({ ...expected, intent: "无效档位" }));
 	try {
 		await assert.rejects(assistTouch(actor, input), /有效联系记录/);

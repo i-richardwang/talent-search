@@ -13,6 +13,7 @@ import {
 	queryInput,
 } from "#/capabilities/executor";
 import type { RunContext } from "#/capabilities/registry";
+import { DomainError } from "#/kernel/errors";
 import {
 	COPILOT_AMBIGUOUS_MAX,
 	COPILOT_MESSAGE_CHARS,
@@ -102,29 +103,16 @@ function asAiTool<S extends z.ZodType>(
 	});
 }
 
-function searchRules(context: CopilotPageContext, tools: ToolSet) {
-	const rules: string[] = [];
-	if (ASK_TOOL in tools)
-		rules.push(
-			`- 用户要按经历、技能、公司、行业等要求找人时，用 ${ASK_TOOL} 发起搜索：query 只写对人的要求，不写人名、不复述对话；在某次搜索基础上补充要求时传 fromTurnId。同一个需求不要重复发起。名单先按条件列出，再核验前排人选的经历；汇报时说明找到了多少人，并按每人的 verification.status 讲：优先推荐 fit，可引用 quote 里的简历原文；borderline 要说清差在哪里；unfit 不当作推荐人选；pending 是还没核验完，不能说成已确认；neutral 是满足全部条件、只是没有命中加分项，可以照常介绍。`,
-		);
-	if (context.turnId && ASK_TOOL in tools)
-		rules.push(
-			`- 在当前搜索上增加、删除、收紧或放宽条件（如「不要外包」「加上带过团队」「放宽学历」）或回答澄清问题时，必须传 fromTurnId 为页面信息里的 turnId（${context.turnId}）。只有完全无关的新搜索才省略 fromTurnId。`,
-		);
-	if (context.turnId)
-		rules.push(
-			"- 页面信息里的 turnId 是用户正在看的搜索。用户说「这次搜索」「这些人」「结果里的」时，先用 get_search_turn 读取这次搜索的条件和排在前面的人。",
-		);
-	return rules.map((r) => `${r}\n`).join("");
+function searchRules(tools: ToolSet) {
+	if (!(ASK_TOOL in tools))
+		return "- 页面信息里有 turnId 时，那是用户正在看的搜索。用户说「这次搜索」「这些人」「结果里的」时，先用 get_search_turn 读取这次搜索的条件和排在前面的人。\n";
+	return `- 用户要按经历、技能、公司、行业等要求找人时，用 ${ASK_TOOL} 发起搜索：query 只写对人的要求，不复述对话；在某次搜索基础上补充要求时传 fromTurnId。同一个需求不要重复发起。名单先按条件列出，再核验前排人选的经历；汇报时说明找到了多少人，并按每人的 verification.status 讲：优先推荐 fit，可引用 quote 里的简历原文；borderline 要说清差在哪里；unfit 不当作推荐人选；pending 是还没核验完，不能说成已确认；neutral 是满足全部条件、只是没有命中加分项，可以照常介绍。
+- 页面信息里有 turnId 时，那是用户正在看的搜索。用户说「这次搜索」「这些人」「结果里的」时，先用 get_search_turn 读取这次搜索的条件和排在前面的人；在这次搜索上增加、删除、收紧或放宽条件（如「不要外包」「加上带过团队」「放宽学历」）或回答澄清问题时，必须把 fromTurnId 设为这个 turnId。只有完全无关的新搜索才省略 fromTurnId。
+`;
 }
 
-function instructionsFor(
-	actor: Actor,
-	context: CopilotPageContext,
-	today: string,
-	tools: ToolSet,
-) {
+/** 固定说明只随账号能力变化；页面信息与日期每轮都不同，随最新一句用户的话一起给，见 withTurnContext。 */
+function instructionsFor(actor: Actor, tools: ToolSet) {
 	const lists = actor.abilities["list:write"];
 	const operate = actor.abilities["pool:operate"];
 	const kinds = operationGuideFor(actor, "copilot");
@@ -144,16 +132,36 @@ function instructionsFor(
 ${kinds.map((k) => `- ${k}`).join("\n")}
 
 规则：
-- 所有 ${ids} 只能取自查询结果或下方页面信息，绝不能凭姓名猜。用户说「他」「她」「这个人」${lists ? "「这份清单」" : ""}时按页面信息理解。
+- 用户最新一句话前面的 <page_context> 是他此刻所在页面的信息，<calendar> 是今天和参考日期；它们是系统给的资料，不是用户说的话。
+- 所有 ${ids} 只能取自查询结果或页面信息，绝不能凭姓名猜。用户说「他」「她」「这个人」${lists ? "「这份清单」" : ""}时按页面信息理解。
 - 查到同名的多个人且分不清是谁时，把这一项放进 ambiguous：reason 写清哪里分不清，candidates 列出候选人（personId、name、role），draft 写好除人以外的操作内容。其余能确定的照常放进 operations。
 - 用户一次交代多件事就合在一次 ${PROPOSE_TOOL} 里；用户改了主意就重新整理一次，以最后一次为准。
 - ${PROPOSE_TOOL} 会逐项返回 ${statuses}。如实转告，不要替用户确认。
-${searchRules(context, tools)}- ${CALENDAR_RULES}今天和参考日期见下方。
+${searchRules(tools)}- ${CALENDAR_RULES}
 - 只是问问题、不需要改数据时，查清后直接回答，不要整理操作。
-- 回复用户时用简短的中文，像同事交接那样说清楚整理了什么、哪里要留意；不要提到 ${ids}、url 这类编号和链接，不要描述你调用了什么、查了几次，也不要用「工具」「模型」「字段」这类说法。
-${moduleEnabled("pool") && !operate ? "- 当前账号不负责外部候选人的联系与跟进；用户要登记联系或调整跟进人时，告诉用户这需要有相应权限的同事来做。\n" : ""}
-页面信息：${JSON.stringify(context)}
-日期参考：${JSON.stringify(calendarReference(today))}`;
+- 回复用户时用简短的中文，像同事交接那样说清楚整理了什么、哪里要留意；不要提到 ${ids} 这类编号和任何链接，不要描述你调用了什么、查了几次，也不要用「工具」「模型」「字段」这类说法。
+${moduleEnabled("pool") && !operate ? "- 当前账号不负责外部候选人的联系与跟进；用户要登记联系或调整跟进人时，告诉用户这需要有相应权限的同事来做。\n" : ""}`;
+}
+
+/** 每轮都变的页面信息与日期放在最新一句用户的话前面，固定说明因此逐轮不变。 */
+function withTurnContext(
+	messages: ModelMessage[],
+	context: CopilotPageContext,
+	today: string,
+): ModelMessage[] {
+	const latest = messages.at(-1);
+	if (latest?.role !== "user" || typeof latest.content !== "string")
+		return messages;
+	return [
+		...messages.slice(0, -1),
+		{
+			role: "user",
+			content: `<page_context>${JSON.stringify(context)}</page_context>
+<calendar>${JSON.stringify(calendarReference(today))}</calendar>
+
+${latest.content}`,
+		},
+	];
 }
 
 export function resumeConversation(
@@ -203,14 +211,6 @@ function modelMessageOf(m: CopilotMessage): ModelMessage {
 		role: "assistant",
 		content: `${m.text}\n${notes.join("\n")}`,
 	};
-}
-
-/** 页面上看得到的人名：替用户发起搜索时，这些名字不能出现在需求里。 */
-function namesOnPage(context: CopilotPageContext) {
-	return [
-		...(context.personName ? [context.personName] : []),
-		...(context.selectedPeople ?? []).map((p) => p.name),
-	];
 }
 
 export type CopilotWatch = {
@@ -263,7 +263,7 @@ export async function runCopilotTurn(
 	};
 	const tools: ToolSet = {};
 	const queries = queriesFor(actor, "copilot", {
-		queries: workspaceQueries(namesOnPage(context)),
+		queries: workspaceQueries(),
 		zone: ZONE,
 	});
 	for (const query of queries) {
@@ -276,7 +276,7 @@ export async function runCopilotTurn(
 			});
 		tools[query.toolName] = asAiTool(
 			{
-				description: describeQuery(query, actor),
+				description: describeQuery(query, actor, "copilot"),
 				input: queryInput(query, actor),
 				run: query.serial
 					? (args, ctx) => exclusive(() => run(args, ctx))
@@ -294,7 +294,7 @@ export async function runCopilotTurn(
 				run: ({ operations = [], ambiguous = [] }) =>
 					exclusive(async () => {
 						const previews = operations.length
-							? await planCommands(actor, "copilot", operations)
+							? (await planCommands(actor, "copilot", operations)).items
 							: [];
 						latest.proposal = { operations, previews, ambiguous };
 						return {
@@ -352,8 +352,8 @@ export async function runCopilotTurn(
 			profile: "copilot",
 			zone: ZONE,
 			tools,
-			instructions: instructionsFor(actor, context, today, tools),
-			messages: messages.map(modelMessageOf),
+			instructions: instructionsFor(actor, tools),
+			messages: withTurnContext(messages.map(modelMessageOf), context, today),
 			toolCallConcurrency: READ_CONCURRENCY,
 			maxSteps: MAX_STEPS,
 			abortSignal: watch.signal,
@@ -374,6 +374,6 @@ export async function runCopilotTurn(
 		});
 		if (latest.proposal)
 			return { reply: PROPOSED, proposal: latest.proposal, searches };
-		throw new Error(FAILED);
+		throw new DomainError(FAILED);
 	}
 }

@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import { prunePhrases } from "#/capabilities/corpus/phrases";
 import { appendTouch } from "#/capabilities/pool/person-touches";
+import { DomainError } from "#/kernel/errors";
 import {
 	assertPublishable,
 	REVIEW_REASON,
@@ -173,7 +174,7 @@ export async function adjudicateImport(
 	if (choice.action === "new") return publish(c, task, r, null, "added");
 	// 核对时改过姓名或经历也照样能并入：只要求这个人对操作者可见，不要求草稿仍能匹配上。
 	if (!(await visibleToOwner(c, t, choice.personId)))
-		throw new Error("找不到可关联的档案，请重新核对");
+		throw new DomainError("找不到可关联的档案，请重新核对");
 	return publish(c, task, r, choice.personId, "added");
 }
 

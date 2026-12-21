@@ -268,6 +268,8 @@ function audited(
 		members,
 		people: members.length,
 		runId: null,
+		channel: null,
+		tokenPrefix: null,
 		accountName: target?.name ?? null,
 		accountUsername: target?.username ?? null,
 		action: did.action,

@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { inArray, type SQL, sql } from "drizzle-orm";
 import type { DimSource } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
+import { DomainError } from "#/kernel/errors";
 import type { Route } from "#/kernel/experience";
 import { dots } from "#/kernel/format";
 import type { ModuleId } from "#/kernel/modules";
@@ -62,7 +63,7 @@ import { criterionKey, rubricVersion, verdictKeySql } from "./verdict";
 
 type Compiled = { condition: QueryCondition; where: SQL };
 
-class InvalidQueryError extends Error {
+class InvalidQueryError extends DomainError {
 	override name = "InvalidQueryError";
 }
 
@@ -594,7 +595,8 @@ export async function verificationInputs(
 			const found = await restricted(store, () =>
 				evaluate(store, shell, roles, filters, ids),
 			);
-			if (found.kind !== "ranked") throw new Error("候选人的经历超过搜索上限");
+			if (found.kind !== "ranked")
+				throw new DomainError("候选人的经历超过搜索上限");
 			const listed = found.ranked.ranked.map((row) => row.personId);
 			const kept = pageEvidence(
 				found.facts,
@@ -1131,7 +1133,8 @@ export async function matchPerson(
 			const found = await restricted(store, () =>
 				evaluate(store, shell, roles, {}, [person]),
 			);
-			if (found.kind !== "ranked") throw new Error("候选人的经历超过搜索上限");
+			if (found.kind !== "ranked")
+				throw new DomainError("候选人的经历超过搜索上限");
 			if (!found.ranked.total) return null;
 			const { facts } = found;
 			const kept = pageEvidence(facts, roles.claims, {}, new Set([person]));

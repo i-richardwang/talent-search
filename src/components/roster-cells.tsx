@@ -9,7 +9,6 @@ import {
 import { ownerActions, type TouchTakeover } from "#/kernel/candidates";
 import type { PersonCard } from "#/kernel/person";
 import {
-	daysFrom,
 	intentOf,
 	othersProtected,
 	protectedNotice,
@@ -92,28 +91,22 @@ function ownerOf(person: RosterPerson): CurrentOwner {
 	};
 }
 
-function touchOf(
-	person: RosterPerson,
-	today: string,
-	change: Partial<Touch>,
-): Touch {
-	const intent = TOUCH_INTENTS.find((v) => v === person.touchIntent) ?? null;
-	// 已过期的下次跟进视为本次已完成，不再沿用
-	const nextFollowUp =
-		person.nextFollowUpAt && daysFrom(person.nextFollowUpAt, today) >= 0
-			? person.nextFollowUpAt
-			: null;
+/**
+ * 名单上直接改意向或下次跟进：只改这一项，另一项沿用现状（过期的下次跟进也照旧留着，仍在待跟进里）。
+ * 不填联系日期，这不是一次新的联系。
+ */
+function touchOf(person: RosterPerson, change: Partial<Touch>): Touch {
 	return {
-		intent,
-		nextFollowUp,
+		intent: TOUCH_INTENTS.find((v) => v === person.touchIntent) ?? null,
+		nextFollowUp: person.nextFollowUpAt,
 		notes: "",
-		touched: today,
+		touched: null,
 		...change,
 	};
 }
 
 function useSaveTouch(person: RosterPerson) {
-	const { saveTouch, refresh, today } = useRoster();
+	const { saveTouch, refresh } = useRoster();
 	const { abilities } = useViewerPermissions();
 	if (
 		!saveTouch ||
@@ -123,7 +116,7 @@ function useSaveTouch(person: RosterPerson) {
 		return null;
 	return async (change: Partial<Touch>, done: string) => {
 		try {
-			await saveTouch(person.personId, touchOf(person, today, change));
+			await saveTouch(person.personId, touchOf(person, change));
 			toast.success(done);
 		} catch (error) {
 			toast.error(

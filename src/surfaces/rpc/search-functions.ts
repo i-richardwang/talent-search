@@ -1,5 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
 import { processTurn } from "#/agents/search/runner";
+import {
+	currentDeployment,
+	searchAssists,
+} from "#/capabilities/admin/assembly";
 import { validateCommit } from "#/capabilities/search/commit-input";
 import { explainThread } from "#/capabilities/search/explain";
 import { search, suggest } from "#/capabilities/search/search";
@@ -12,19 +16,18 @@ import {
 	restartTurn,
 } from "#/capabilities/search/turn-store";
 import { linkedLists } from "#/capabilities/sourcing/lists";
+import { DomainError } from "#/kernel/errors";
 import type { ThreadTurn } from "#/kernel/search/explain";
 import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/kernel/search/keywords";
 import { sanitizeFilters, sanitizeLimit } from "#/kernel/search/params";
 import type { SearchOutcome } from "#/kernel/search/result";
-import { profileConfigured } from "#/platform/ai/router";
-import { enabledModules, moduleEnabled } from "#/platform/runtime/deployment";
 import { authenticated } from "./auth-functions";
 
 export const loadWorkbench = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator((d: { turnId: unknown; filters?: unknown; limit?: unknown }) => ({
 		turnId: String(d.turnId ?? ""),
-		filters: sanitizeFilters(d.filters, enabledModules()),
+		filters: sanitizeFilters(d.filters, currentDeployment().modules),
 		limit: sanitizeLimit(d.limit),
 	}))
 	.handler(
@@ -42,7 +45,7 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 			if (!chain || !turn || !head) return null;
 			const [thread, lists] = await Promise.all([
 				explainThread(chain),
-				moduleEnabled("sourcing")
+				currentDeployment().modules.sourcing
 					? linkedLists(context.viewer.id, head.id)
 					: [],
 			]);
@@ -94,16 +97,13 @@ export const recentSearches = createServerFn({ method: "GET" })
 
 export const searchAvailability = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.handler(() => ({
-		understanding: profileConfigured("understanding"),
-		assessAvailable: profileConfigured("assess"),
-	}));
+	.handler(() => searchAssists());
 
 export const suggestTerms = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator((d: { field: unknown; q: unknown }) => {
 		const field = KEYWORD_FIELDS.find((f) => f === d.field);
-		if (!field) throw new Error("没有这个框");
+		if (!field) throw new DomainError("没有这个框");
 		return {
 			field,
 			q: String(d.q ?? "")

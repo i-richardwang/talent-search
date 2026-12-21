@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import type { PoolClient } from "pg";
 import { prunePhrases } from "#/capabilities/corpus/phrases";
 import {
 	activateRange,
@@ -6,12 +7,12 @@ import {
 	resolvingPeople,
 } from "#/capabilities/ingestion/profile";
 import type { CandidateFilters } from "#/kernel/candidates";
+import { DomainError } from "#/kernel/errors";
 import type { FollowFields } from "#/kernel/follow-ups";
 import { listQueryText, pageAt, tablePage } from "#/kernel/paging";
 import type { PersonRole } from "#/kernel/person-status";
 import { escapeLike } from "#/kernel/sql";
 import { type ProfileVisibility, profileRangeOf } from "#/kernel/visibility";
-import { recordPeople } from "#/platform/audit/audit";
 import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/platform/db/access";
 import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
 import {
@@ -22,56 +23,62 @@ import {
 import { TOUCH_ORDER } from "#/platform/db/touch-order";
 import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
-import {
-	dueFor,
-	FALLBACK_TOUCH_AUTHOR,
-	FOLLOW_FIELDS,
-	followDateFilter,
-} from "./follow-ups";
+import { dueFor, FOLLOW_FIELDS, followDateFilter } from "./follow-ups";
 
 /**
  * 删除一份外部资料（PDF 原件或招聘批次资料），它名下的经历、教育、身份与面试记录随之删除，别的资料不受影响；
  * 同一可见范围内剩余的最新一版重新成为检索经历、教育与联系方式的来源，没有任何资料的人员整体清理。
- * 回退写回了尚未解析的经历段时 needsDerive 为真。
+ * 回退写回了尚未解析的经历段时 needsDerive 为真。须在调用方的事务里执行。
  */
-export async function removeSource(user: string, sourceId: string) {
+export async function removeSourceIn(
+	c: PoolClient,
+	user: string,
+	sourceId: string,
+) {
 	assertModuleEnabled("pool");
-	return withTransaction(async (c) => {
-		await resolvingPeople(c);
-		const { admin } = await lockPoolOperator(c, user);
-		const {
-			rows: [source],
-		} = await asReader(c, user, () =>
-			c.query<{
-				person_id: string;
-				visibility: ProfileVisibility;
-				org_path: string | null;
-				created_by: string | null;
-			}>(
-				"select person_id,visibility,org_path,created_by from profile_source where id=$1 and source_kind<>'hris'",
-				[sourceId],
-			),
-		);
-		if (!source) throw new Error("找不到这份资料");
-		if (source.created_by !== user && !admin)
-			throw new Error("只有上传这份资料的人或管理员可以删除");
-		const range = profileRangeOf(source.visibility, source.org_path);
-		const { needsDerive } = await activateRange(
-			c,
-			source.person_id,
-			range,
-			sourceId,
-		);
-		await c.query("delete from profile_source where id=$1", [sourceId]);
-		const removedPerson = await removeOrphanPerson(c, source.person_id);
-		await prunePhrases(c);
-		await recordPeople(c, {
-			action: "talent-remove",
-			userId: user,
-			personIds: [source.person_id],
-		});
-		return { removedPerson, needsDerive };
-	});
+	await resolvingPeople(c);
+	const { admin } = await lockPoolOperator(c, user);
+	const {
+		rows: [source],
+	} = await asReader(c, user, () =>
+		c.query<{
+			person_id: string;
+			name: string;
+			visibility: ProfileVisibility;
+			org_path: string | null;
+			created_by: string | null;
+		}>(
+			"select person_id,name,visibility,org_path,created_by from profile_source where id=$1 and source_kind<>'hris'",
+			[sourceId],
+		),
+	);
+	if (!source) throw new DomainError("找不到这份资料");
+	if (source.created_by !== user && !admin)
+		throw new DomainError("只有上传这份资料的人或管理员可以删除");
+	const range = profileRangeOf(source.visibility, source.org_path);
+	const { needsDerive } = await activateRange(
+		c,
+		source.person_id,
+		range,
+		sourceId,
+	);
+	await c.query("delete from profile_source where id=$1", [sourceId]);
+	const removedPerson = await removeOrphanPerson(c, source.person_id);
+	await prunePhrases(c);
+	return {
+		removedPerson,
+		needsDerive,
+		personId: source.person_id,
+		name: source.name,
+	};
+}
+
+/** 独立事务里删一份资料；不经执行器、不记审计，只供脚本与测试直接准备数据。 */
+export async function removeSource(user: string, sourceId: string) {
+	const { removedPerson, needsDerive } = await withTransaction((c) =>
+		removeSourceIn(c, user, sourceId),
+	);
+	return { removedPerson, needsDerive };
 }
 
 export async function candidateTodos(user: string, today?: string) {
@@ -79,7 +86,7 @@ export async function candidateTodos(user: string, today?: string) {
 	return withReadSnapshot({ account: user }, async (c) => {
 		const { rows } = await c.query<{ follow: number; imports: number }>(
 			`select
- (select count(*)::int from person_card p ${FALLBACK_TOUCH_AUTHOR} cross join (select coalesce($2::date,current_date) as today) calendar where ${dueFor("$1", "calendar.today")}) as follow,
+ (select count(*)::int from person_card p cross join (select coalesce($2::date,current_date) as today) calendar where ${dueFor("$1", "calendar.today")}) as follow,
  (select count(*)::int from resume_import where status in ('review','failed')) as imports
  from auth_user u where u.id = $1 and u.banned is not true and ${CAN_OPERATE_POOL}`,
 			[user, today ?? null],
@@ -105,7 +112,7 @@ export async function candidateBoard(
 			`select 1 from auth_user u where u.id = $1 and u.banned is not true and ${CAN_READ_POOL} and (($2 = 'members' and not $3::boolean) or ${CAN_OPERATE_POOL})`,
 			[user, query.tab, Boolean(query.owner === "mine" || query.pendingOnly)],
 		);
-		if (!access.rowCount) throw new Error("无权查看外部人才库");
+		if (!access.rowCount) throw new DomainError("无权查看外部人才库");
 		const {
 			rows: [imports],
 		} = await c.query<{ pending: number }>(

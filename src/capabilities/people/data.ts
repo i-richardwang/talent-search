@@ -68,7 +68,8 @@ export function peoplePage(scope: Scope, needle: string, page: unknown) {
 async function profileFor(
 	client: PoolClient,
 	reference: string,
-	listId?: string,
+	listId: string | undefined,
+	pool: boolean,
 ) {
 	const store = drizzle(client);
 	const identity =
@@ -106,7 +107,7 @@ async function profileFor(
 	if (!row) return null;
 	const { ownerId, ownerName, ownerProtected, ...person } = row;
 	const educations = await educationsFor(store, person.personId);
-	if (!moduleEnabled("pool"))
+	if (!pool)
 		return {
 			person,
 			owner: NO_OWNER,
@@ -178,51 +179,75 @@ async function educationsFor(
 	return rows;
 }
 
-export function personDetail(scope: Scope, reference: string, listId?: string) {
-	return withReadSnapshot(scope, async (client) => {
-		const store = drizzle(client);
-		const profile = await profileFor(client, reference, listId);
-		if (!profile) return null;
-		const timeline = await store
-			.select({
-				id: experience.id,
-				kind: experience.kind,
-				experienceType: experience.experienceType,
-				startDate: experience.startDate,
-				endDate: experience.endDate,
-				company: experience.company,
-				department: experience.department,
-				departmentPath: experience.departmentPath,
-				companyMeta: experience.companyMeta,
-				title: experience.title,
-				level: experience.level,
-				description: experience.description,
-				seqL1: experience.seqL1,
-				seqL2: experience.seqL2,
-				seqL3: experience.seqL3,
-				seqInferredL1: experience.seqInferredL1,
-				seqInferredL2: experience.seqInferredL2,
-				months: experience.months,
-				// main_industries 含展开后的上级行业，详情页仅展示最细层级（叶子行业）
-				mainIndustries: sql<string[]>`array(
-					select m from unnest(${company.mainIndustries}) as m
-					where not exists (
-						select 1 from industry i
-						where i.parent = m and i.name = any(${company.mainIndustries}))
-					order by m)`,
-				skills: sql<PersonDetail["timeline"][number]["skills"]>`coalesce((
-					select json_agg(json_build_object('text', p.text, 'engagement', ep.engagement) order by p.text)
-					from experience_phrase ep join phrase p on p.id = ep.phrase_id
-					where ep.experience_id = ${experience.id} and ep.route = 'skill'), '[]'::json)`,
-			})
-			.from(experience)
-			.leftJoin(company, eq(company.name, companyOf(experience.company)))
-			// 同一段经历可能同时写在几份可见资料里，时间线上只列一次。
-			.where(
-				sql`${experience.id} in (select min(same.id) from experience same
-					where same.person_id=${profile.person.personId} group by same.content_key)`,
-			)
-			.orderBy(asc(experience.startDate), asc(experience.id));
-		return { ...profile, timeline } satisfies PersonDetail;
-	});
+type DetailOptions = {
+	listId?: string;
+	/** 查看者看不了外部人才库时不读跟进人、原件、联系与面试记录。 */
+	pool?: boolean;
+};
+
+export function personDetail(
+	scope: Scope,
+	reference: string,
+	options: DetailOptions = {},
+) {
+	return withReadSnapshot(scope, (client) =>
+		personDetailIn(client, reference, options),
+	);
+}
+
+/** 须在已声明范围的读取快照里调用，便于和同一快照里的其他读取共用一次往返。 */
+export async function personDetailIn(
+	client: PoolClient,
+	reference: string,
+	{ listId, pool = true }: DetailOptions = {},
+) {
+	const store = drizzle(client);
+	const profile = await profileFor(
+		client,
+		reference,
+		listId,
+		pool && moduleEnabled("pool"),
+	);
+	if (!profile) return null;
+	const timeline = await store
+		.select({
+			id: experience.id,
+			kind: experience.kind,
+			experienceType: experience.experienceType,
+			startDate: experience.startDate,
+			endDate: experience.endDate,
+			company: experience.company,
+			department: experience.department,
+			departmentPath: experience.departmentPath,
+			companyMeta: experience.companyMeta,
+			title: experience.title,
+			level: experience.level,
+			description: experience.description,
+			seqL1: experience.seqL1,
+			seqL2: experience.seqL2,
+			seqL3: experience.seqL3,
+			seqInferredL1: experience.seqInferredL1,
+			seqInferredL2: experience.seqInferredL2,
+			months: experience.months,
+			// main_industries 含展开后的上级行业，详情页仅展示最细层级（叶子行业）
+			mainIndustries: sql<string[]>`array(
+				select m from unnest(${company.mainIndustries}) as m
+				where not exists (
+					select 1 from industry i
+					where i.parent = m and i.name = any(${company.mainIndustries}))
+				order by m)`,
+			skills: sql<PersonDetail["timeline"][number]["skills"]>`coalesce((
+				select json_agg(json_build_object('text', p.text, 'engagement', ep.engagement) order by p.text)
+				from experience_phrase ep join phrase p on p.id = ep.phrase_id
+				where ep.experience_id = ${experience.id} and ep.route = 'skill'), '[]'::json)`,
+		})
+		.from(experience)
+		.leftJoin(company, eq(company.name, companyOf(experience.company)))
+		// 同一段经历可能同时写在几份可见资料里，时间线上只列一次。
+		.where(
+			sql`${experience.id} in (select min(same.id) from experience same
+				where same.person_id=${profile.person.personId} group by same.content_key)`,
+		)
+		.orderBy(asc(experience.startDate), asc(experience.id));
+	return { ...profile, timeline } satisfies PersonDetail;
 }

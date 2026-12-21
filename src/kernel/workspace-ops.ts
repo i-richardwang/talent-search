@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ownerMutation, touchTakeover } from "./candidates";
+import { DomainError } from "./errors";
 import { PEOPLE_BATCH_MAX } from "./paging";
 import {
 	LIST_STATUSES,
@@ -355,7 +356,7 @@ export function resolveAmbiguous(
 	personId: string,
 ): WorkspaceOp {
 	if (!item.candidates.some((c) => c.personId === personId))
-		throw new Error("请从候选人中选择");
+		throw new DomainError("请从候选人中选择");
 	const draft: AmbiguousDraft = item.draft;
 	switch (draft.kind) {
 		case "record_touch":

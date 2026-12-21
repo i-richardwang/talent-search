@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
+import { DomainError } from "#/kernel/errors";
 import { sqlParameters } from "#/kernel/sql";
 import type { DeriveProgress } from "#/kernel/task";
 import { pool } from "#/platform/db";
@@ -255,7 +256,7 @@ async function markForRefresh(
 	refresh: DeriveRefresh,
 ) {
 	if (standard.mode === "text")
-		throw new Error("刷新经历需要配置解析模型或外部解析");
+		throw new DomainError("刷新经历需要配置解析模型或外部解析");
 	const { bind, values } = sqlParameters();
 	const selected = (kind: DeriveKind, enabled: boolean | undefined) => {
 		const predicates = [];

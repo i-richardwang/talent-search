@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { candidateFilters } from "#/kernel/candidates";
+import { DomainError } from "#/kernel/errors";
 import { followUpFilters } from "#/kernel/follow-ups";
 import { cardOf } from "../people/cards";
 import { defineQuery } from "../registry";
@@ -28,7 +29,8 @@ export const listCandidates = defineQuery({
 			tab: "members",
 			page: page ?? 1,
 		});
-		if (board.list.tab !== "members") throw new Error("外部人才库加载失败");
+		if (board.list.tab !== "members")
+			throw new DomainError("外部人才库加载失败");
 		const { table } = board.list;
 		return {
 			total: table.total,
@@ -57,7 +59,7 @@ export const listFollowUps = defineQuery({
 	id: "pool.follow-ups",
 	toolName: "list_follow_ups",
 	module: "pool",
-	ability: "pool:operate",
+	ability: "pool:followups:read",
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
 	activity: "查看跟进队列",

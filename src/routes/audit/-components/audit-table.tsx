@@ -15,7 +15,13 @@ import {
 import { Tabs } from "#/components/ui/tabs";
 import { TextLink } from "#/components/ui/text-link";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import { AUDIT_LABEL, type AuditRow, type AuditView } from "#/kernel/audit";
+import {
+	AUDIT_LABEL,
+	type AuditRow,
+	type AuditView,
+	auditVia,
+} from "#/kernel/audit";
+import { dots } from "#/kernel/format";
 import type { TablePage } from "#/kernel/paging";
 import {
 	ListSurface,
@@ -212,7 +218,7 @@ export function AuditTable({
 											{row.at}
 										</TableCell>
 										<TableCell cellLabel="操作方" className="whitespace-nowrap">
-											{accountLabel(row)}
+											{dots(accountLabel(row), auditVia(row))}
 										</TableCell>
 										<TableCell cellLabel="动作" className="whitespace-nowrap">
 											{AUDIT_LABEL[row.action]}

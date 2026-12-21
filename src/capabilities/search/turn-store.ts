@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, isNull, not, sql } from "drizzle-orm";
+import { DomainError } from "#/kernel/errors";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import { activeConditions } from "#/kernel/search/compile";
 import type { TurnNotes } from "#/kernel/search/intent";
@@ -99,13 +100,13 @@ function modeOf(rootRawText: string | null | undefined): SearchMode {
 function admit(mode: SearchMode, input: QueryInput) {
 	if (mode === "keyword") {
 		if (input.kind === "sentence")
-			throw new Error("关键词搜索不收一句话的需求");
+			throw new DomainError("关键词搜索不收一句话的需求");
 		if (!("conditions" in input.spec) || !keywordsOf(input.spec.conditions))
-			throw new Error("关键词搜索只收关键词框里写得出的条件");
+			throw new DomainError("关键词搜索只收关键词框里写得出的条件");
 		return;
 	}
 	if (input.kind === "spec" && !hasConditions(input.spec))
-		throw new Error("请至少保留一条搜索条件");
+		throw new DomainError("请至少保留一条搜索条件");
 }
 
 /**
@@ -117,7 +118,9 @@ async function admitWhere(input: QueryInput) {
 	for (const c of input.spec.query.conditions) {
 		const result = await compileCondition(c);
 		if (!result.ok && !(c.off && result.disabledModule))
-			throw new Error(`搜索条件「${c.label}」不能执行：${result.problem}`);
+			throw new DomainError(
+				`搜索条件「${c.label}」不能执行：${result.problem}`,
+			);
 	}
 }
 
@@ -156,7 +159,7 @@ export async function createTurn(
 			: [];
 		// 获取链头锁后重读 from 行，防止等待锁期间该轮已被并发操作取代
 		const seen = root ? await getRow(from, tx) : null;
-		if (!root || !seen) throw new Error("要修改的查询记录不存在");
+		if (!root || !seen) throw new DomainError("要修改的查询记录不存在");
 		const mode = modeOf(root.rawText);
 		admit(mode, input);
 
@@ -167,7 +170,7 @@ export async function createTurn(
 		}
 		// 未理解轮只可能位于链尾；若用户正查看该轮，则以删除后的新链尾作为基线
 		const base = seen.spec ? seen : tail;
-		if (!base && spec) throw new Error("还没有可以修改的搜索条件");
+		if (!base && spec) throw new DomainError("还没有可以修改的搜索条件");
 
 		let parent = tail;
 		if (text !== null && base && tail && base.id !== tail.id)
@@ -352,12 +355,12 @@ const RECENT_PAGE_MAX = 50;
 function recentCursor(raw: unknown): [string, string] | null {
 	if (raw == null) return null;
 	if (typeof raw !== "string" || raw.length > 160)
-		throw new Error("搜索记录游标无效");
+		throw new DomainError("搜索记录游标无效");
 	let value: unknown;
 	try {
 		value = JSON.parse(raw);
 	} catch {
-		throw new Error("搜索记录游标无效");
+		throw new DomainError("搜索记录游标无效");
 	}
 	if (
 		!Array.isArray(value) ||
@@ -368,7 +371,7 @@ function recentCursor(raw: unknown): [string, string] | null {
 		typeof value[1] !== "string" ||
 		!/^[\w-]{1,64}$/.test(value[1])
 	)
-		throw new Error("搜索记录游标无效");
+		throw new DomainError("搜索记录游标无效");
 	return [value[0], value[1]];
 }
 

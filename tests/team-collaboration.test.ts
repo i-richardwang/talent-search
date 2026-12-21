@@ -3,7 +3,14 @@ import { after, test } from "node:test";
 import { roleLine } from "#/kernel/person-status";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import type { SourcingCommand } from "#/kernel/workspace-ops";
-import { account, addExternalCandidate, ORG, seed, setup } from "./fixture";
+import {
+	account,
+	addExternalCandidate,
+	ORG,
+	personLists,
+	seed,
+	setup,
+} from "./fixture";
 
 const stop = await setup();
 after(stop);
@@ -19,14 +26,8 @@ const { addTouch, assertTouchable } = await import(
 	"#/capabilities/pool/person-touches"
 );
 const { followUps } = await import("#/capabilities/pool/follow-ups");
-const {
-	changeList,
-	homeLists,
-	linkedLists,
-	listBoard,
-	listLists,
-	personLists,
-} = await import("#/capabilities/sourcing/lists");
+const { changeList, homeLists, linkedLists, listBoard, listLists } =
+	await import("#/capabilities/sourcing/lists");
 const { candidateBoard, candidateTodos } = await import(
 	"#/capabilities/pool/candidates"
 );
@@ -203,7 +204,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 
 	await assert.rejects(
 		changePersonOwner(opB, { action: "claim", personId: "EXT-TECH-1" }),
-		/招聘顾问A.*保护期.*确认沟通后再接管/,
+		/招聘顾问A.*保护期.*确认已和对方沟通后再接管/,
 	);
 
 	const techPerson = "EXT-TECH-1";
@@ -334,7 +335,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			people: ids,
 			toUserId: readerOnly,
 		}),
-		/目标账号/,
+		/对方账号不能接手/,
 	);
 	await assert.rejects(
 		changePersonOwner(readerOnly, {
@@ -568,7 +569,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		(await personDetail({ account: techOp }, "EXT-TECH-1"))?.owner.id,
 		null,
 	);
-	await expectDue(opB, 1);
+	await expectDue(opB, 0);
 	await changePersonOwner(opB, { action: "claim", personId: "EXT-TECH-1" });
 	assert.equal(
 		(await personDetail({ account: opB }, "EXT-TECH-1"))?.owner.id,
@@ -831,7 +832,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			brief: "",
 			root: null,
 		}),
-		/找不到这份清单/,
+		/仅清单创建人可以修改清单信息/,
 	);
 	await assert.rejects(
 		changeList(opA, {
@@ -839,15 +840,15 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			listId: sharedList,
 			status: "archived",
 		}),
-		/找不到这份清单/,
+		/仅清单创建人可以归档或恢复/,
 	);
 	await assert.rejects(
 		changeList(opA, { kind: "list_update", listId: sharedList, root: null }),
-		/找不到这份清单/,
+		/仅清单创建人可以修改清单信息/,
 	);
 	await assert.rejects(
 		changeList(opA, { kind: "delete_list", listId: sharedList }),
-		/找不到这份清单/,
+		/仅清单创建人可以删除清单/,
 	);
 
 	const creatorPersonLists = await personLists(techOp, "EMP-TECH-1");
@@ -1054,15 +1055,12 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 		await assert.rejects(followUps(denied, { page: 1 }), /维护权限/);
 
 	const due = await followUps(opX, { today: day, page: 1 });
-	assert.equal(due.table.total, 2);
+	assert.equal(due.table.total, 1);
 	assert.equal(due.owns, true);
 	assert.equal((await candidateTodos(opX, day))?.follow, due.table.total);
 	assert.deepEqual(
 		due.table.rows.map((r) => [r.personId, r.nextFollowUpAt]),
-		[
-			["FU-DUE", "2026-12-01"],
-			["FU-AUTHOR", day],
-		],
+		[["FU-DUE", "2026-12-01"]],
 	);
 	assert.equal(due.table.rows[0]?.latestNotes, "约了周三电话");
 	const opYDue = await followUps(opY, { today: day, page: 1 });
@@ -1092,13 +1090,13 @@ test("我的跟进：维护权限、两个视图的口径、筛选与进行中�
 			(r) => r.personId,
 		);
 	assert.deepEqual(await ids({ q: "周三" }), ["FU-DUE"]);
-	assert.deepEqual(await ids({ q: "跟进丙" }), ["FU-AUTHOR"]);
+	assert.deepEqual(await ids({ q: "跟进丙" }), []);
 	assert.deepEqual(await ids({ view: "owned", intent: "开放可聊" }), [
 		"FU-LATER",
 	]);
 	assert.deepEqual(await ids({ view: "owned", follow: "unset" }), ["FU-QUIET"]);
 	assert.deepEqual(await ids({ view: "owned", follow: "week" }), []);
-	assert.deepEqual(await ids({ follow: "unset" }), ["FU-DUE", "FU-AUTHOR"]);
+	assert.deepEqual(await ids({ follow: "unset" }), ["FU-DUE"]);
 
 	const { list: mine } = await changeList(opX, {
 		kind: "create_list",
@@ -1193,7 +1191,7 @@ test("登记联系时接管：保护期外直接接管，保护期内须确认�
 	assert.equal(await touches(), 2);
 	await assert.rejects(
 		addTouch(opX, "TK-1", touch, "direct"),
-		/顾问乙 正处于近期跟进保护期，请确认沟通后再接管/,
+		/顾问乙 正处于近期跟进保护期，确认已和对方沟通后再接管/,
 	);
 	assert.equal(await touches(), 2);
 	await addTouch(opX, "TK-1", touch, "confirm");

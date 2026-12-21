@@ -101,7 +101,7 @@ test("纯净寻才只查搜索要用的，外部人才库的配置明确写着�
 	assert.match(report, /实例：合成网约车/);
 	assert.match(
 		report,
-		/外部人才库与跟进（pool）：未启用，无需配置 RESUME_\*、TOUCH_\*、TALENT_FILES_DIR；已配置的 RESUME_BASE_URL 不会生效/,
+		/外部人才库与跟进（pool）：未启用，无需配置 RESUME_\*、TALENT_FILES_DIR；已配置的 RESUME_BASE_URL 不会生效/,
 	);
 	assert.match(
 		report,
@@ -181,15 +181,27 @@ test("纯净寻才加个人工作台 MCP 时，令牌只能签仅查看", async 
 	);
 });
 
-test("外部人才库关闭而AI 助手开着时，TOUCH_* 仍是AI 助手的回退端点", async () => {
-	const { report } = await doctor({
+test("联系纪要整理与 AI 助手共用端点；已退役的 TOUCH_* 配了也不读，并提醒删掉", async () => {
+	const shared = await doctor({
 		...BASE,
-		TALENT_MODULES: "-pool",
+		COPILOT_BASE_URL: "http://copilot.invalid/v1",
+		COPILOT_MODEL: "synthetic-copilot",
+	});
+	assert.match(shared.report, /联系纪要整理：与 AI 助手共用模型端点/);
+	assert.ok(!levels(shared.sections, "warn").includes("联系纪要整理"));
+
+	const { report, sections } = await doctor({
+		...BASE,
 		TOUCH_BASE_URL: "http://touch.invalid/v1",
 		TOUCH_MODEL: "synthetic-touch",
 	});
-	assert.match(report, /无需配置 RESUME_\*、TALENT_FILES_DIR\n/);
-	assert.match(report, /站内 AI 助手（copilot）：已配置，模型 synthetic-touch/);
+	assert.doesNotMatch(report, /synthetic-touch/);
+	assert.match(report, /联系纪要整理：AI 助手没有开通，登记联系只用手动表单/);
+	assert.match(
+		report,
+		/联系纪要整理：TOUCH_BASE_URL、TOUCH_MODEL 已不再使用：联系纪要整理改用 AI 助手的端点/,
+	);
+	assert.ok(levels(sections, "warn").includes("联系纪要整理"));
 });
 
 test("装配非法、缺密钥与令牌冲突都算错误，以非零码退出", async () => {

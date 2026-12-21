@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { followFilter, intentFilter } from "#/kernel/candidates";
+import { DomainError } from "#/kernel/errors";
 import {
 	LIST_STATUSES,
 	listIdSchema,
@@ -105,7 +106,7 @@ export const getSourcingList = defineQuery({
 			}),
 			page ?? 1,
 		);
-		if (!board) throw new Error("找不到这份清单");
+		if (!board) throw new DomainError("找不到这份清单");
 		const { list, table } = board;
 		return {
 			list: {

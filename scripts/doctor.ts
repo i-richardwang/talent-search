@@ -272,9 +272,9 @@ export function diagnoseFiles(dir: string, facts: FilesFacts): Check {
 }
 
 /** 工作台区的端点会把当前账号可见的姓名与联系纪要发出去：借用低档端点时如实说明，生产环境须指向合规可信端点。 */
-function workspaceEndpoint(profile: "copilot" | "touch", env: Env) {
-	const model = `已配置，模型 ${profileModel(profile, env)}`;
-	const borrowed = borrowedTier(profile, env);
+function workspaceEndpoint(env: Env) {
+	const model = `已配置，模型 ${profileModel("copilot", env)}`;
+	const borrowed = borrowedTier(env);
 	return borrowed
 		? `${model}（复用 ${borrowed}_* 端点，生产环境请指向合规可信端点）`
 		: model;
@@ -370,26 +370,20 @@ async function moduleChecks(
 						"简历解析",
 						"未配置 RESUME_BASE_URL 与 RESUME_MODEL，上传的 PDF 简历要手工录入核对，招聘批次导入不受影响",
 					),
-			profileConfigured("touch", env)
-				? check("ok", "联系纪要整理", workspaceEndpoint("touch", env))
+			modules.copilot && profileConfigured("copilot", env)
+				? check("ok", "联系纪要整理", "与 AI 助手共用模型端点")
 				: check(
 						"info",
 						"联系纪要整理",
-						"未配置 TOUCH_* 或 LLM_*，登记联系只用手动表单",
+						"AI 助手没有开通，登记联系只用手动表单",
 					),
 		);
 		const dir = filesDir(env);
 		checks.push(diagnoseFiles(dir, await probes.files(dir)));
 	} else {
-		// AI 助手的端点会依次回退到 TOUCH_*，启用AI 助手时 TOUCH_* 仍然有用。
-		const unused = [
-			"RESUME_*",
-			...(modules.copilot ? [] : ["TOUCH_*"]),
-			"TALENT_FILES_DIR",
-		];
+		const unused = ["RESUME_*", "TALENT_FILES_DIR"];
 		const leftover = [
 			...configuredKeys(env, "RESUME_"),
-			...(modules.copilot ? [] : configuredKeys(env, "TOUCH_")),
 			...configuredKeys(env, "TALENT_FILES_DIR"),
 		];
 		checks.push(
@@ -403,11 +397,11 @@ async function moduleChecks(
 	if (modules.copilot)
 		checks.push(
 			profileConfigured("copilot", env)
-				? check("ok", moduleName("copilot"), workspaceEndpoint("copilot", env))
+				? check("ok", moduleName("copilot"), workspaceEndpoint(env))
 				: check(
 						"warn",
 						moduleName("copilot"),
-						"已启用但没有可用的模型端点，页面不显示AI 助手入口；请配置 COPILOT_*、TOUCH_* 或 LLM_* 之一",
+						"已启用但没有可用的模型端点，页面不显示AI 助手入口；请配置 COPILOT_* 或 LLM_*",
 					),
 		);
 	else {
@@ -421,6 +415,15 @@ async function moduleChecks(
 				),
 			);
 	}
+	const retired = configuredKeys(env, "TOUCH_");
+	if (retired.length > 0)
+		checks.push(
+			check(
+				"warn",
+				"联系纪要整理",
+				`${retired.join("、")} 已不再使用：联系纪要整理改用 AI 助手的端点，请改配 COPILOT_* 并删掉这几项`,
+			),
+		);
 	if (modules.mcp)
 		checks.push(
 			check(

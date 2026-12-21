@@ -97,6 +97,7 @@ test("普通账号、管理员和未登录访问者的功能能力", () => {
 	]);
 	assert.deepEqual(granted({ role: "user", poolAccess: "operate" }), [
 		"pool:read",
+		"pool:followups:read",
 		"pool:operate",
 		...member,
 		"list:collaborate",
@@ -748,14 +749,17 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 			["page.admin", "grant-admin", "page.second"],
 			["page.admin", "create-account", "page.second"],
 			["page.admin", "revoke-admin", "page.user"],
+			["", "set-scope", "page.user"],
 			["page.admin", "grant-admin", "page.user"],
 			["page.admin", "enable-account", "page.user"],
 			["page.admin", "disable-account", "page.user"],
 			["page.admin", "reset-password", "page.user"],
 			["page.admin", "set-scope", "page.user"],
 			["page.admin", "create-account", "page.user"],
+			["", "grant-admin", "page.admin"],
+			["", "create-account", "page.admin"],
 		],
-		"被拒绝和没建成的不留痕",
+		"被拒绝和没建成的不留痕，命令行维护同样留痕",
 	);
 });
 

@@ -21,7 +21,10 @@ import {
 import {
 	ACCOUNT_ACTIONS,
 	AUDIT_ACTIONS,
+	AUDIT_CHANNELS,
+	AUDIT_RESOURCES,
 	PEOPLE_ACTIONS,
+	RESOURCE_VIEW_ACTIONS,
 	TASK_ACTIONS,
 } from "#/kernel/audit";
 import { POOL_ACCESS, TOKEN_NAME_MAX, TOKEN_SCOPES } from "#/kernel/auth";
@@ -47,6 +50,7 @@ import { TASK_KINDS, TASK_STATUSES, TASK_TRIGGERS } from "#/kernel/task";
 import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
 import { PROFILE_VISIBILITIES } from "#/kernel/visibility";
 import type {
+	CommitReceipt,
 	CopilotActivity,
 	CopilotSearch,
 	CopilotStoredProposal,
@@ -674,21 +678,28 @@ export const resumeImport = pgTable(
 		),
 	],
 );
+/** 认领或真实联系后的保护天数；约定的下次跟进日最多再保护这么多天，从登记那天算起。 */
+const PROTECTION_DAYS = 14;
+const FOLLOW_UP_PROTECTION_DAYS = 30;
 /**
  * 每人取一份可见的生效资料作名片：看得到人事资料时用它，否则用最新的外部资料。
  * 在职与否取全公司口径，任职信息只在人事资料可见时带出。
+ * 最近联系日只认填了联系日期的记录（没填日期的记录仍算联系过，只是不刷新联系日）；保护期只按当前跟进人自己的联系与约定计算，
+ * 且都以登记那天为限：把联系日或下次跟进日填到很久以后，换不来更长的保护。
  */
 const CARDS = sql`with shown as (select distinct on (src.person_id) src.id,src.person_id,src.source_kind,src.org_path,
 		src.name,src.education_level,src.education_rank,src.school,src.major,src.graduation_year,src.school_tier,src.overseas_educated,src.recruitment
 	from profile_source src where src.active and ${sourceVisible("src")}
 	order by src.person_id,(src.source_kind='hris') desc,src.captured_at desc,src.seq desc)
 	select p.person_id,h.emp_id,case when p.is_employee then '在职员工' else '外部候选人' end as talent_type,
-	case when p.is_employee then '' else coalesce(touch.intent,case when touch.last_touched_at is null then '未触达' else '已联系未明确' end) end as touch_intent,
+	case when p.is_employee then '' else coalesce(touch.intent,case when touch.person_id is null then '未触达' else '已联系未明确' end) end as touch_intent,
 	touch.last_touched_at,touch.next_follow_up_at,
 	po.owner_id as owner_id,
 	coalesce(u.name,'') as owner_name,
 	case when u.id is not null and u.banned is not true and ${sql.raw(CAN_OPERATE_POOL)}
-		and greatest(greatest(po.assigned_at::date, touch.last_touched_at) + 14, touch.next_follow_up_at) >= current_date
+		and greatest(greatest(po.assigned_at::date, own.last_touched_at) + ${sql.raw(String(PROTECTION_DAYS))},
+			case when own.next_follow_up_at is not null
+				then least(own.next_follow_up_at, own.recorded_day + ${sql.raw(String(FOLLOW_UP_PROTECTION_DAYS))}) end) >= current_date
 		then ${sql.raw(externalTo("u.id", "po.person_id"))}
 		else false end as owner_protected,
 	coalesce(j.company,'') as recent_company,coalesce(j.title,'') as recent_title,
@@ -701,8 +712,13 @@ const CARDS = sql`with shown as (select distinct on (src.person_id) src.id,src.p
 	left join person_owner po on ${POOL_ON} and not p.is_employee and po.person_id=p.person_id
 	left join auth_user u on u.id=po.owner_id
 	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
-	max(${sql.raw(TOUCH_DAY)}) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
+	max(t.touched_at) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
 	from person_touch t where ${POOL_ON} group by t.person_id) touch on not p.is_employee and touch.person_id=p.person_id
+	left join (select t.person_id,t.author_id,
+	max(least(t.touched_at,(t.created_at at time zone 'UTC')::date)) filter(where t.touched_at is not null) as last_touched_at,
+	(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at,
+	(array_agg((t.created_at at time zone 'UTC')::date order by ${sql.raw(TOUCH_ORDER)}))[1] as recorded_day
+	from person_touch t where ${POOL_ON} group by t.person_id,t.author_id) own on own.person_id=po.person_id and own.author_id=po.owner_id
 	left join lateral(select e.company,e.title from experience e
 		where e.source_id=s.id and s.source_kind<>'hris' and not e.unemployed
 		order by (e.experience_type = 'work') desc,e.end_date desc nulls first,e.start_date desc,e.id limit 1) j on true`;
@@ -1289,7 +1305,10 @@ export const deriveSchedule = pgTable(
 	(t) => [check("derive_schedule_kind_derive", sql`${t.kind} = 'derive'`)],
 );
 
-/** person_ids 不建外键，确保人员删除后审计仍可按编号追溯。 */
+/**
+ * person_ids 不建外键，确保人员删除后审计仍可按编号追溯。
+ * 单份资源的查看带 resource_* 与 access_day，同一账号同一天对同一份资源只留一条。
+ */
 export const auditEvent = pgTable(
 	"audit_event",
 	{
@@ -1300,29 +1319,49 @@ export const auditEvent = pgTable(
 		personIds: text("person_ids").array(),
 		text: text("text"),
 		accountId: text("account_id").references(() => authUser.id),
+		channel: text("channel", { enum: AUDIT_CHANNELS }),
+		tokenId: text("token_id").references(() => apiToken.id, {
+			onDelete: "set null",
+		}),
+		resourceType: text("resource_type", { enum: AUDIT_RESOURCES }),
+		resourceId: text("resource_id"),
+		accessDay: date("access_day"),
 	},
 	(t) => [
-		index("audit_event_operations")
+		index("audit_event_operations_1")
 			.on(t.id)
-			.where(sql`${t.userId} is not null`),
+			.where(sql`${t.userId} is not null or ${t.channel} = 'system'`),
 		index("audit_event_people").using("gin", t.personIds),
 		index("audit_event_action").on(t.action, t.id.desc().nullsFirst()),
+		uniqueIndex("audit_event_view_idempotent")
+			.on(t.userId, t.action, t.resourceType, t.resourceId, t.accessDay)
+			.where(
+				sql`${t.userId} is not null and ${t.resourceId} is not null and ${t.accessDay} is not null`,
+			),
 		check(
-			"audit_event_actor_subject_v2",
+			"audit_event_actor_subject_v3",
 			sql`
-		(${t.userId} is null) = (${t.action} = 'derive-read') and
+		(${t.channel} is null or ${t.channel} in (${enumValues(AUDIT_CHANNELS)})) and
+		(${t.channel} is distinct from 'system' or ${t.action} in (${enumValues(ACCOUNT_ACTIONS)})) and
+		(${t.userId} is null) = (${t.action} = 'derive-read' or coalesce(${t.channel} = 'system', false)) and
+		(${t.resourceType} is null) = (${t.resourceId} is null) and
+		(${t.resourceType} is null) = (${t.accessDay} is null) and
+		(${t.personIds} is null or (cardinality(${t.personIds}) > 0 and array_position(${t.personIds}, null) is null)) and
 		case
+			when ${t.resourceType} is not null then
+				${t.action} in (${enumValues(RESOURCE_VIEW_ACTIONS)}) and
+				${t.resourceType} in (${enumValues(AUDIT_RESOURCES)}) and
+				${t.text} is null and ${t.accountId} is null and
+				(${t.personIds} is not null or ${t.resourceType} = 'pending-resume')
 			when ${t.action} in (${enumValues(PEOPLE_ACTIONS)}) then
-				coalesce(cardinality(${t.personIds}),0) > 0 and array_position(${t.personIds}, null) is null and
-				${t.text} is null and ${t.accountId} is null
+				${t.personIds} is not null and ${t.text} is null and ${t.accountId} is null
 			when ${t.action} = 'search' then ${t.text} is not null and ${t.personIds} is null and ${t.accountId} is null
 			when ${t.action} in (${enumValues(ACCOUNT_ACTIONS)}) then
-				${t.accountId} is not null and ${t.text} is null and ${t.personIds} is null
+				${t.accountId} is not null and ${t.personIds} is null
 			when ${t.action} in (${enumValues(TASK_ACTIONS)})
 				then num_nonnulls(${t.text}, ${t.personIds}, ${t.accountId}) = 0
 			when ${t.action} = 'workspace-op' then
-				${t.text} is not null and ${t.accountId} is null and
-				(${t.personIds} is null or (cardinality(${t.personIds}) > 0 and array_position(${t.personIds}, null) is null))
+				${t.text} is not null and ${t.accountId} is null and ${t.channel} is not null
 			else false end`,
 		),
 	],
@@ -1566,6 +1605,7 @@ export const searchTurn = pgTable(
 		),
 		index("search_turn_root").on(t.rootTurnId),
 		index("search_turn_recent").on(t.ownerId, t.createdAt),
+		readPolicy("search_turn_private", sql`${ALL} or ${t.ownerId} = ${SCOPE}`),
 	],
 );
 
@@ -1588,6 +1628,8 @@ export const sourcingList = pgTable(
 		searchRootId: text("search_root_id").references(() => searchTurn.id, {
 			onDelete: "set null",
 		}),
+		/** 关联搜索的条件摘要：协作者读不到创建人的搜索记录，清单自带这一句。 */
+		searchSummary: text("search_summary").notNull().default(""),
 		createdAt: timestamp("created_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
@@ -1701,7 +1743,23 @@ export const copilotMessage = pgTable(
 	],
 );
 
+/** 带幂等键的一批写操作提交后留下回执：同一个键重复提交直接返回这份回执，不再执行。 */
+export const operationCommit = pgTable(
+	"operation_commit",
+	{
+		idempotencyKey: text("idempotency_key").primaryKey(),
+		actorId: text("actor_id")
+			.notNull()
+			.references(() => authUser.id, { onDelete: "cascade" }),
+		receipts: jsonb("receipts").$type<CommitReceipt[]>().notNull(),
+		createdAt: created(),
+	},
+	(t) => [readPolicy("operation_commit_private", sql`${t.actorId} = ${SCOPE}`)],
+);
+
 export const SCOPED_TABLES = [
+	operationCommit,
+	searchTurn,
 	copilotSession,
 	copilotMessage,
 	sourcingList,

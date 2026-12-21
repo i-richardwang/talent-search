@@ -1,15 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { isCopilotRunActive, stopCopilotRun } from "#/agents/workspace/runs";
-import { commitCommands, planCommands } from "#/capabilities/executor";
-import * as sessions from "#/capabilities/workspace/sessions";
-import { tokenRequest } from "#/kernel/auth";
-import { copilotSessionId, workspaceOps } from "#/kernel/workspace-ops";
+import { planCommands } from "#/capabilities/executor";
 import {
 	createApiToken,
 	listApiTokens,
 	revokeApiToken,
-} from "#/platform/auth/api-tokens";
+} from "#/capabilities/workspace/api-tokens";
+import { commitCopilotProposal } from "#/capabilities/workspace/commit";
+import * as sessions from "#/capabilities/workspace/sessions";
+import { tokenRequest } from "#/kernel/auth";
+import { copilotSessionId, workspaceOps } from "#/kernel/workspace-ops";
 import { requireAbility } from "./auth-functions";
 
 const batch = z.object({ operations: workspaceOps });
@@ -34,13 +35,6 @@ export const previewWorkspaceOps = createServerFn({ method: "POST" })
 	.validator(batch)
 	.handler(({ context, data }) =>
 		planCommands(context.viewer, "ui", data.operations),
-	);
-
-export const commitWorkspaceOps = createServerFn({ method: "POST" })
-	.middleware([operating])
-	.validator(batch)
-	.handler(({ context, data }) =>
-		commitCommands(context.viewer, "ui", data.operations),
 	);
 
 const copilot = requireAbility("copilot:use");
@@ -68,34 +62,11 @@ export const deleteCopilotSession = createServerFn({ method: "POST" })
 		return sessions.deleteCopilotSession(context.viewer, data.sessionId);
 	});
 export const recordCopilotCommit = createServerFn({ method: "POST" })
-	.middleware([copilot, operating])
+	.middleware([requireAbility(["copilot:use"], ["list:write", "pool:operate"])])
 	.validator(
 		sessionInput.extend({
 			messageId: z.int().positive(),
 			operations: workspaceOps,
 		}),
 	)
-	.handler(
-		async ({
-			context: { viewer },
-			data: { sessionId, messageId, operations },
-		}) => {
-			await sessions.claimCopilotProposal(
-				viewer,
-				sessionId,
-				messageId,
-				operations,
-			);
-			const { receipts, ...committed } = await commitCommands(
-				viewer,
-				"ui",
-				operations,
-			);
-			await sessions.recordCopilotProposalCommit(viewer, sessionId, messageId, {
-				committedOps: operations,
-				committed,
-				receipts,
-			});
-			return { ...committed, receipts };
-		},
-	);
+	.handler(({ context, data }) => commitCopilotProposal(context.viewer, data));

@@ -6,9 +6,8 @@ import { OWNER, seed, setup, violates } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { listAudit, recordPeople, auditPeople } = await import(
-	"#/platform/audit/audit"
-);
+const { listAudit, recordAccount, recordPeople, recordView, auditPeople } =
+	await import("#/platform/audit/audit");
 const { createTurn, deleteSearch } = await import(
 	"#/capabilities/search/turn-store"
 );
@@ -128,12 +127,94 @@ test("一行只有一个对象：搜索带内容，查看和导出带人，管�
 			action: "workspace-op" as const,
 			text: "登记联系 1 人",
 			accountId: OWNER,
+			channel: "ui" as const,
+		},
+		// 写操作必须记下经由的入口。
+		{ action: "workspace-op" as const, text: "登记联系 1 人" },
+		// system 是没有登录账号的命令行维护：有账号的行不能记成它，它也只用于账号管理。
+		{
+			action: "create-account" as const,
+			accountId: OWNER,
+			channel: "system" as const,
+		},
+		// 单份资源的查看要资源类型、编号与日期三样齐全。
+		{
+			action: "view" as const,
+			personIds: ["synthetic-1"],
+			resourceType: "person" as const,
+			resourceId: "synthetic-1",
+		},
+		{
+			action: "talent-add" as const,
+			personIds: ["synthetic-1"],
+			resourceType: "person" as const,
+			resourceId: "synthetic-1",
+			accessDay: "2026-12-01",
 		},
 	])
 		await assert.rejects(
 			db.insert(auditEvent).values({ userId: OWNER, ...row }),
-			violates("audit_event_actor_subject_v2"),
+			violates("audit_event_actor_subject_v3"),
 		);
+	await assert.rejects(
+		db.insert(auditEvent).values({
+			userId: null,
+			action: "search",
+			text: "算法",
+			channel: "system",
+		}),
+		violates("audit_event_actor_subject_v3"),
+	);
+});
+
+test("查看单份资源同一天只留一条；命令行维护账号没有操作人，记成命令行维护", async () => {
+	const view = () =>
+		recordView(pool, {
+			userId: OWNER,
+			action: "view",
+			resource: { type: "person", id: "synthetic-day" },
+			personIds: ["synthetic-day"],
+			origin: { channel: "ui", tokenId: null },
+		});
+	await view();
+	await view();
+	await recordView(pool, {
+		userId: OWNER,
+		action: "resume-preview",
+		resource: { type: "resume-file", id: "synthetic-day" },
+		personIds: ["synthetic-day"],
+	});
+	const { rows } = await pool.query<{ action: string; n: number }>(
+		`select action,count(*)::int as n from audit_event where resource_id='synthetic-day' group by action order by action`,
+	);
+	assert.deepEqual(rows, [
+		{ action: "resume-preview", n: 1 },
+		{ action: "view", n: 1 },
+	]);
+	await pool.query(
+		"update audit_event set access_day=access_day-1, at=at-interval '1 day' where resource_id='synthetic-day' and action='view'",
+	);
+	await view();
+	assert.equal(
+		(
+			await pool.query(
+				"select 1 from audit_event where resource_id='synthetic-day' and action='view'",
+			)
+		).rowCount,
+		2,
+		"换了一天再看要另记一条",
+	);
+
+	await recordAccount(db, {
+		userId: null,
+		action: "disable-account",
+		accountId: OWNER,
+	});
+	const listed = await listAudit("命令行维护", 1);
+	assert.deepEqual(
+		listed.rows.map((r) => [r.name, r.username, r.action, r.channel]),
+		[["命令行维护", "", "disable-account", "system"]],
+	);
 });
 
 test("手动运行关联请求，只有解析可以登记已处理的段数", async () => {

@@ -29,8 +29,6 @@ const EVERY_OTHER_TIER: Env = {
 	EXTRACT_API_KEY: "extract-key",
 	EXTRACT_TIMEOUT_MS: "2222",
 	EXTRACT_ENABLE_THINKING: "true",
-	TOUCH_BASE_URL: "http://touch.invalid/v1",
-	TOUCH_MODEL: "touch-model",
 	COPILOT_BASE_URL: "http://copilot.invalid/v1",
 	COPILOT_MODEL: "copilot-model",
 };
@@ -45,7 +43,6 @@ test("每个模型档位只属于一个信任区，离线简历解析单独成�
 			align: "blind",
 			review: "blind",
 			copilot: "workspace",
-			touch: "workspace",
 			resume: "offline-pii",
 		},
 	);
@@ -80,7 +77,7 @@ test("档位与信任区对不上时在发请求前拒绝，绕过类型也一�
 		TrustZoneViolation,
 	);
 	assert.throws(
-		() => languageModel("understanding" as "touch", "workspace"),
+		() => languageModel("understanding" as "copilot", "workspace"),
 		TrustZoneViolation,
 	);
 });
@@ -158,19 +155,23 @@ test("词表整理用抽取端点与 REVIEW_MODEL，未设时沿用抽取模型"
 	);
 });
 
-test("工作台区依次回退并如实标出借用的档；嵌入还要缓存空间标识", () => {
-	assert.equal(borrowedTier("copilot", EVERY_OTHER_TIER), null);
+test("AI 助手没有独立端点时借用 LLM_* 并如实标出；已退役的 TOUCH_* 配了也不读", () => {
+	assert.equal(borrowedTier(EVERY_OTHER_TIER), null);
 	const {
 		COPILOT_BASE_URL: _c,
 		COPILOT_MODEL: _m,
-		...noCopilot
+		...llmOnly
 	} = EVERY_OTHER_TIER;
-	assert.equal(borrowedTier("copilot", noCopilot), "TOUCH");
-	const { TOUCH_BASE_URL: _t, TOUCH_MODEL: _n, ...llmOnly } = noCopilot;
-	assert.equal(borrowedTier("copilot", llmOnly), "LLM");
-	assert.equal(borrowedTier("touch", llmOnly), "LLM");
-	assert.equal(resolveEndpoint("touch", llmOnly).model, "llm-model");
-	assert.equal(resolveEndpoint("touch", llmOnly).zone, "workspace");
+	assert.equal(borrowedTier(llmOnly), "LLM");
+	const retired = {
+		...llmOnly,
+		TOUCH_BASE_URL: "http://touch.invalid/v1",
+		TOUCH_MODEL: "touch-model",
+	};
+	assert.equal(borrowedTier(retired), "LLM");
+	assert.equal(resolveEndpoint("copilot", retired).model, "llm-model");
+	assert.equal(resolveEndpoint("copilot", retired).zone, "workspace");
+	assert.ok(!(MODEL_PROFILES as string[]).includes("touch"));
 });
 
 test("按调用时的配置解析端点，进程中途改配置立即生效", () => {

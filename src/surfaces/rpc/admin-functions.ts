@@ -9,6 +9,11 @@ import {
 	setUserRole,
 	setUserScope,
 } from "#/capabilities/admin/accounts";
+import { auditPeople, listAudit } from "#/capabilities/admin/audit-log";
+import {
+	type JobKind,
+	requestManualJob,
+} from "#/capabilities/admin/task-requests";
 import { reviewJudge } from "#/capabilities/corpus/review-judge";
 import {
 	taskLog as runLog,
@@ -18,10 +23,9 @@ import {
 import { listTerms } from "#/capabilities/corpus/terms";
 import { AUDIT_VIEWS, type AuditView } from "#/kernel/audit";
 import { poolAccessOf } from "#/kernel/auth";
+import { DomainError } from "#/kernel/errors";
 import { tableQuery } from "#/kernel/paging";
 import { rejudgeOf, TASK_KINDS, type TaskPages } from "#/kernel/task";
-import { auditPeople, listAudit } from "#/platform/audit/audit";
-import { type JobKind, requestManualJob } from "#/platform/jobs/queue";
 import { requireAbility } from "./auth-functions";
 
 export const auditList = createServerFn({ method: "GET" })
@@ -53,7 +57,7 @@ export const rejudgeTerms = createServerFn({ method: "POST" })
 	.middleware([requireAbility("term:review")])
 	.validator((raw: unknown) => {
 		const rejudge = rejudgeOf(raw);
-		if (!rejudge) throw new Error("没有这种重新判定的范围");
+		if (!rejudge) throw new DomainError("没有这种重新判定的范围");
 		return rejudge;
 	})
 	.handler(async ({ data, context }): Promise<"queued" | "busy" | "off"> => {
@@ -80,7 +84,7 @@ export const setAutomaticDeriveEnabled = createServerFn({ method: "POST" })
 	.middleware([requireAbility("task:manage")])
 	.validator((enabled: boolean) => {
 		if (typeof enabled !== "boolean")
-			throw new Error("请选择开启或关闭自动解析");
+			throw new DomainError("请选择开启或关闭自动解析");
 		return enabled;
 	})
 	.handler(({ data, context }) => setAutomaticDerive(context.viewer.id, data));
@@ -95,7 +99,7 @@ export const requestTask = createServerFn({ method: "POST" })
 	.middleware([requireAbility("task:manage")])
 	.validator((kind: JobKind) => {
 		if (kind !== "derive" && kind !== "review")
-			throw new Error(`没有这种后台任务：${String(kind)}`);
+			throw new DomainError(`没有这种后台任务：${String(kind)}`);
 		return kind;
 	})
 	.handler(
@@ -118,8 +122,9 @@ function orgsIn(raw: unknown): string[] {
 		!Array.isArray(raw) ||
 		!raw.every((org): org is string => typeof org === "string")
 	)
-		throw new Error("数据范围应是几条部门路径");
-	if (raw.length > ORGS_MAX) throw new Error(`数据范围最多 ${ORGS_MAX} 个组织`);
+		throw new DomainError("数据范围应是几条部门路径");
+	if (raw.length > ORGS_MAX)
+		throw new DomainError(`数据范围最多 ${ORGS_MAX} 个组织`);
 	return raw;
 }
 

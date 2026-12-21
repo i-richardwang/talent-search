@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { and, eq } from "drizzle-orm";
+import { DomainError } from "#/kernel/errors";
 import { queryOfSpec } from "#/kernel/search/compile";
 import type { SearchFilters } from "#/kernel/search/params";
 import { VERIFY_PEOPLE_MAX } from "#/kernel/search/verification";
@@ -49,7 +50,7 @@ export async function loadVerificationPlan(
 					...c,
 					pending: unsettled(c).map(({ experienceId }) => {
 						const text = texts.get(experienceId);
-						if (!text) throw new Error("经历不可见");
+						if (!text) throw new DomainError("经历不可见");
 						return {
 							experienceId,
 							segmentText: text.text,

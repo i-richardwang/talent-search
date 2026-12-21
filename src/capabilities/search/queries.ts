@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
+import { DomainError } from "#/kernel/errors";
 import {
 	addKeyword,
 	conditionsOfKeywords,
@@ -30,7 +31,7 @@ function keywordsOf(
 		for (const value of input[field] ?? []) {
 			const next = addKeyword(keywords, field, value);
 			if (next === null)
-				throw new Error(
+				throw new DomainError(
 					`「${value}」不能作为${KEYWORD_LABEL[field]}搜索词，或搜索词太多`,
 				);
 			keywords = { ...keywords, [field]: next };
@@ -57,7 +58,7 @@ export const searchTalent = defineQuery({
 	}),
 	run: async (actor, input) => {
 		const conditions = conditionsOfKeywords(keywordsOf(input));
-		if (conditions.length === 0) throw new Error("请至少给一个搜索词");
+		if (conditions.length === 0) throw new DomainError("请至少给一个搜索词");
 		const outcome = await searchAs(
 			actor.id,
 			{ conditions },

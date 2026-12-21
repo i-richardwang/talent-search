@@ -32,7 +32,8 @@ const READ_TOOLS = [
 	"search_talent",
 ];
 const POOL_READ_TOOLS = ["list_candidates"];
-const OPERATE_TOOLS = ["list_assignees", "list_follow_ups"];
+const FOLLOW_TOOLS = ["list_follow_ups"];
+const OPERATE_TOOLS = ["list_assignees", ...FOLLOW_TOOLS];
 const WRITE_TOOLS = ["commit_operations", "preview_operations"];
 
 async function serve(t: TestContext) {
@@ -182,8 +183,10 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 		(await client.listTools()).tools.map((tool) => tool.name).sort();
 	assert.deepEqual(
 		await names(reader),
-		[...READ_TOOLS, ...POOL_READ_TOOLS, ...OPERATE_TOOLS].sort(),
+		[...READ_TOOLS, ...POOL_READ_TOOLS, ...FOLLOW_TOOLS].sort(),
+		"只读令牌看得到自己的跟进，拿不到可转交的同事名单",
 	);
+	assert.equal(await refused(reader, "list_assignees", {}), true);
 	assert.deepEqual(
 		await names(operator),
 		[
@@ -215,6 +218,7 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 		intent: "未触达",
 	});
 	assert.equal(poolBefore.total, 1);
+	assert.ok(!("pendingImports" in poolBefore), "只读令牌看不到待处理的导入");
 	assert.deepEqual(
 		poolBefore.candidates.map((p: { personId: string }) => p.personId),
 		["MCP-X1"],
@@ -296,6 +300,7 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 		preview.items.map((i: { status: string }) => i.status),
 		["ready", "ready"],
 	);
+	assert.match(preview.digest, /^[0-9a-f]{64}$/);
 	const viewsBefore = (await events(opA, "view")).length;
 	const committed = await call(operator, "commit_operations", {
 		operations: [
@@ -309,11 +314,19 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 	});
 	assert.equal(committed.applied, 2);
 	const [written] = await events(opA, "workspace-op");
-	assert.match(
-		written?.text ?? "",
-		/^经访问令牌 ts_\S+：登记联系 1 人；新建清单「合成算法储备」$/,
-	);
+	assert.equal(written?.text, "登记联系 1 人；新建清单「合成算法储备」");
 	assert.deepEqual(written?.person_ids, ["MCP-X1", "MCP-EMP-T"]);
+	assert.deepEqual(
+		(
+			await pool.query(
+				`select a.channel, k.scope from audit_event a join api_token k on k.id=a.token_id
+				 where a.user_id=$1 and a.action='workspace-op'`,
+				[opA],
+			)
+		).rows,
+		[{ channel: "mcp", scope: "operate" }],
+		"写入记下经由的入口和所用令牌",
+	);
 	const listId = committed.receipts[1].listId;
 
 	const lists = await call(reader, "list_sourcing_lists", {});
@@ -350,6 +363,78 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 		await refused(techClient, "get_sourcing_list", { listId }),
 		true,
 	);
+
+	const opB = await account("mcp_b", [ORG]);
+	const rival = await connect(t, url, await token(opB, "operate"));
+	const claim = [
+		{ kind: "set_owner", mutation: { action: "claim", personId: "MCP-X1" } },
+	];
+	const ownerOf = async () =>
+		(
+			await pool.query<{ owner_id: string }>(
+				"select owner_id from person_owner where person_id='MCP-X1'",
+			)
+		).rows[0]?.owner_id;
+	const selfConfirmed = [
+		{
+			kind: "set_owner",
+			mutation: { action: "claim", personId: "MCP-X1", confirmTakeover: true },
+		},
+	];
+	assert.equal(
+		(await call(rival, "preview_operations", { operations: selfConfirmed }))
+			.items[0].status,
+		"needs_confirm",
+		"外部助手自己填的确认不算数",
+	);
+	assert.equal(
+		(await call(rival, "commit_operations", { operations: selfConfirmed }))
+			.failed,
+		1,
+	);
+	const refusedClaim = await call(rival, "preview_operations", {
+		operations: [
+			{
+				kind: "set_owner",
+				mutation: { action: "claim", personId: "MCP-EMP-T" },
+			},
+		],
+	});
+	assert.equal(refusedClaim.items[0].status, "blocked");
+	assert.deepEqual(
+		(await events(opB, "view")).at(-1)?.person_ids,
+		["MCP-EMP-T"],
+		"被拒绝的预检也露出了这个人，照样记访问",
+	);
+	const takeover = await call(rival, "preview_operations", {
+		operations: claim,
+	});
+	assert.equal(takeover.items[0].status, "needs_confirm");
+	assert.match(takeover.items[0].warning, /顾问甲 正处于近期跟进保护期/);
+	const unconfirmed = await call(rival, "commit_operations", {
+		operations: claim,
+	});
+	assert.deepEqual(
+		[unconfirmed.applied, unconfirmed.failed],
+		[0, 1],
+		"没带预检摘要时不接管",
+	);
+	assert.match(unconfirmed.receipts[0].message, /^需要先确认：/);
+	assert.equal(
+		await refused(rival, "commit_operations", {
+			operations: claim,
+			digest: "0".repeat(64),
+		}),
+		true,
+		"摘要对不上整批不执行",
+	);
+	assert.equal(await ownerOf(), opA);
+	const confirmed = await call(rival, "commit_operations", {
+		operations: claim,
+		digest: takeover.digest,
+	});
+	assert.equal(confirmed.applied, 1);
+	assert.equal(await ownerOf(), opB);
 });
 
 test("工作台入口的 HTTP 防线：Host、跨源、令牌、请求体上限与吊销即时生效", async (t) => {

@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { PoolClient } from "pg";
+import { DomainError } from "#/kernel/errors";
 import { modulesCsv } from "#/kernel/modules";
 import type { ProfileRange } from "#/kernel/visibility";
 import { db, pool } from "#/platform/db";
@@ -136,7 +137,7 @@ export async function lockPoolOperator(c: PoolClient, user: string) {
 		[user],
 	);
 	const actor = allowed.rows[0];
-	if (!actor) throw new Error("需要外部人才库维护权限");
+	if (!actor) throw new DomainError("需要外部人才库维护权限");
 	return actor;
 }
 
@@ -153,7 +154,7 @@ export async function authorizedRange(
 			${orgContains("$1", "e.org_path")} and ${orgContains("s.org_path", "$1")} limit 1`,
 			[range.orgPath, user],
 		);
-		if (!exists.rowCount) throw new Error("请选择权限范围内的组织");
+		if (!exists.rowCount) throw new DomainError("请选择权限范围内的组织");
 	}
 	return actor;
 }

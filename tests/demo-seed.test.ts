@@ -26,7 +26,7 @@ import {
 	loadDemoProfile,
 } from "../scripts/demo/env";
 import { catalogOf, tempSchema } from "../scripts/evaluation/schema-name";
-import { OWNER, setup } from "./fixture";
+import { OWNER, personLists, setup } from "./fixture";
 
 test("演示护栏拒绝业务数据库、连接参数绕路与自定义数据源", () => {
 	const env = (database: string) => ({
@@ -463,7 +463,7 @@ const { pendingResumeResponse, resumeResponse } = await import(
 	"#/capabilities/pool/resume-files"
 );
 const { peoplePage } = await import("#/capabilities/people/data");
-const { homeLists, listBoard, listLists, personLists } = await import(
+const { homeLists, listBoard, listLists } = await import(
 	"#/capabilities/sourcing/lists"
 );
 const { candidateTodos } = await import("#/capabilities/pool/candidates");

@@ -18,6 +18,7 @@ import {
 	ownerMutation,
 	touchTakeover,
 } from "#/kernel/candidates";
+import { DomainError } from "#/kernel/errors";
 import { followUpFilters } from "#/kernel/follow-ups";
 import { decisionSchema } from "#/kernel/resume-import";
 import { optionalTouchSchema, touchSchema } from "#/kernel/touch";
@@ -25,13 +26,13 @@ import { profileRangeOf } from "#/kernel/visibility";
 import { requireAbility } from "./auth-functions";
 
 export const loadCandidateTodos = createServerFn({ method: "GET" })
-	.middleware([requireAbility("pool:operate")])
+	.middleware([requireAbility("pool:followups:read")])
 	.validator(z.object({ today: z.iso.date().optional() }).optional())
 	.handler(({ context, data }) =>
 		candidateTodos(context.viewer.id, data?.today),
 	);
 export const loadFollowUps = createServerFn({ method: "GET" })
-	.middleware([requireAbility("pool:operate")])
+	.middleware([requireAbility("pool:followups:read")])
 	.validator(
 		followUpFilters.extend({
 			today: z.iso.date().optional(),
@@ -119,10 +120,10 @@ export const submitDecision = createServerFn({ method: "POST" })
 export const addResume = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
 	.validator((input: FormData) => {
-		if (!(input instanceof FormData)) throw new Error("请选择 PDF 文件");
+		if (!(input instanceof FormData)) throw new DomainError("请选择 PDF 文件");
 		const file = input.get("file");
 		if (!(file instanceof File) || file.size > 20 * 1024 * 1024)
-			throw new Error("请选择 20 MB 以内的 PDF 文件");
+			throw new DomainError("请选择 20 MB 以内的 PDF 文件");
 		const range = profileRangeOf(
 			input.get("visibility") ?? undefined,
 			input.get("orgPath") ?? undefined,

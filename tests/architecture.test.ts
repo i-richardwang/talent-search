@@ -200,7 +200,7 @@ test("每项能力都声明模块、数据等级、入口与审计；删除与�
 	process.env.DATABASE_URL ??= "postgres://architecture-test.invalid/none";
 	const { COMMANDS, QUERIES } = await import("#/capabilities/catalog");
 	const { workspaceQueries } = await import("#/agents/workspace/queries");
-	const { CHANNELS, COMMAND_AUDITS } = await import("#/capabilities/registry");
+	const { CHANNELS } = await import("#/capabilities/registry");
 	const { TRUST_ZONES } = await import("#/kernel/trust-zones");
 	const { MODULE_IDS } = await import("#/kernel/modules");
 	const modules = new Set<string>(["core", ...MODULE_IDS]);
@@ -242,23 +242,46 @@ test("每项能力都声明模块、数据等级、入口与审计；删除与�
 	for (const command of Object.values(COMMANDS)) {
 		assert.ok(modules.has(command.module), `${command.kind} 的模块`);
 		assert.ok(command.channels.length > 0, `${command.kind} 的入口`);
-		assert.ok(
-			(COMMAND_AUDITS as readonly string[]).includes(command.audit),
-			`${command.kind} 的审计落点`,
-		);
-		if (command.effect !== "mutate") {
+		assert.equal(typeof command.execute, "function", `${command.kind} 的执行`);
+		// 预检与执行是同一个事务函数，审计由执行器在同一个事务里统一写：命令不再各自声明。
+		for (const retired of ["refs", "target", "plan", "commit", "audit"])
+			assert.ok(!(retired in command), `${command.kind} 不该再有 ${retired}`);
+		if (command.effect !== "mutate")
 			assert.deepEqual(
 				[...command.channels],
 				["ui"],
 				`${command.kind} 只能在界面上逐条执行`,
 			);
-			assert.notEqual(
-				command.audit,
-				"batch",
-				`${command.kind} 不经批量提交，不能声明批量合记`,
-			);
-		}
 	}
+});
+
+test("预检用的事实表已经删除，执行器不再有令牌可写的旁路", () => {
+	assert.ok(!SOURCES.includes("src/capabilities/facts.ts"));
+	for (const file of [
+		"src/capabilities/executor.ts",
+		"src/platform/auth/access.ts",
+		"src/surfaces/mcp/workspace-mcp.ts",
+	])
+		assert.doesNotMatch(
+			readFileSync(join(ROOT, file), "utf8"),
+			/canWrite\b/,
+			file,
+		);
+});
+
+test("RPC 入口只经能力层、智能体与核心层，平台里只用认证身份", () => {
+	const allowed = (file: string) =>
+		file.startsWith("src/capabilities/") ||
+		file.startsWith("src/agents/") ||
+		file.startsWith("src/kernel/") ||
+		file.startsWith("src/surfaces/rpc/") ||
+		file === "src/platform/auth/access.ts";
+	const rpc = EDGES.filter((edge) => edge.from.startsWith("src/surfaces/rpc/"));
+	assert.ok(rpc.length > 30, "RPC 入口都在检查范围内");
+	assert.deepEqual(
+		rpc.filter((edge) => !allowed(edge.to)).map((e) => `${e.from} → ${e.to}`),
+		[],
+	);
 });
 
 test("入口层不碰数据库与快照，读写都经能力层", () => {

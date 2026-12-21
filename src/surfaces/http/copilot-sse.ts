@@ -72,8 +72,8 @@ export async function handleCopilotStream(request: Request): Promise<Response> {
 		const session =
 			existing ??
 			(await createCopilotSession(actor, { title: text, searchRootId }));
-		if (existing)
-			input.data.messages = resumeConversation(existing.messages, text);
+		// 对话历史只认库里存的：请求里只取最新一句话，带来的其他消息一概不用。
+		input.data.messages = resumeConversation(existing?.messages ?? [], text);
 		await startCopilotRun(actor, session, input.data, text);
 		return eventStream(actor, session.id, request.signal, {
 			...copilotSessionSummary.parse(session),

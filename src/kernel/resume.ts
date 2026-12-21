@@ -7,6 +7,7 @@ import {
 	highestEducation,
 	yearOfGraduationDate,
 } from "./education";
+import { DomainError } from "./errors";
 import { EXPERIENCE_TYPES, type ExperienceType } from "./experience";
 import type { ProfileVisibility } from "./visibility";
 
@@ -161,7 +162,7 @@ export function periods(
 	return r.experiences.flatMap((e, i) => {
 		const { start, end } = experienceDates(e, asOf, stage);
 		const error = start.error ?? end.error;
-		if (error) throw new Error(`第 ${i + 1} 段：${error}`);
+		if (error) throw new DomainError(`第 ${i + 1} 段：${error}`);
 		if (!start.date || end.missing) return [];
 		return [
 			{
@@ -208,10 +209,10 @@ export function educationSegmentsOf(r: Resume): NormalizedEducation[] {
 			if (endRaw && endRaw !== "至今")
 				endDate = dateBoundary(endRaw, "end", null);
 		} catch (error) {
-			throw new Error(`第 ${i + 1} 段教育：${(error as Error).message}`);
+			throw new DomainError(`第 ${i + 1} 段教育：${(error as Error).message}`);
 		}
 		if (startDate && endDate && endDate < startDate)
-			throw new Error(`第 ${i + 1} 段教育：结束日期早于开始日期`);
+			throw new DomainError(`第 ${i + 1} 段教育：结束日期早于开始日期`);
 		const graduationYear = item.graduationYear ?? yearOfGraduationDate(endDate);
 		rows.push({
 			school,

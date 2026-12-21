@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import type { ResumeSource } from "#/kernel/resume";
-import { recordPeople } from "#/platform/audit/audit";
+import { recordView } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/platform/db/access";
 import { type DbExecutor, withReadSnapshot } from "#/platform/db/snapshot";
@@ -55,6 +55,10 @@ order by s.captured_at desc,s.seq desc`);
 }
 
 type Original = { sha256: string; size_bytes: number; filename: string };
+
+/** 原件只在页面上打开；同一天重复预览或下载同一份只记一条，写不进审计就不给原件。 */
+const UI = { channel: "ui", tokenId: null } as const;
+
 export async function pendingResumeResponse(user: string, task: string) {
 	assertModuleEnabled("pool");
 	const record = await withReadSnapshot(
@@ -68,9 +72,15 @@ export async function pendingResumeResponse(user: string, task: string) {
 				)
 			).rows[0],
 	);
-	return record
-		? pdfResponse(record, false)
-		: new Response(null, { status: 404 });
+	if (!record) return new Response(null, { status: 404 });
+	await recordView(pool, {
+		userId: user,
+		action: "resume-preview",
+		resource: { type: "pending-resume", id: task },
+		personIds: [],
+		origin: UI,
+	});
+	return pdfResponse(record, false);
 }
 export async function resumeResponse(
 	user: string,
@@ -89,13 +99,14 @@ export async function resumeResponse(
 			).rows[0],
 	);
 	if (!record) return new Response(null, { status: 404 });
-	const response = await pdfResponse(record, download);
-	await recordPeople(pool, {
-		action: download ? "resume-download" : "resume-preview",
+	await recordView(pool, {
 		userId: user,
+		action: download ? "resume-download" : "resume-preview",
+		resource: { type: "resume-file", id: source },
 		personIds: [record.person_id],
+		origin: UI,
 	});
-	return response;
+	return pdfResponse(record, download);
 }
 async function pdfResponse(record: Original, download: boolean) {
 	const bytes = await files.get(record.sha256);

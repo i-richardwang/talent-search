@@ -310,6 +310,7 @@ describe("三层能力格", () => {
 				admin: [...ABILITIES],
 				operate: [
 					"pool:read",
+					"pool:followups:read",
 					"pool:operate",
 					"list:read",
 					"list:write",
@@ -351,8 +352,19 @@ describe("三层能力格", () => {
 				none: ["list:read", "list:write", "list:collaborate", "copilot:use"],
 			},
 			"pool+copilot": {
-				admin: ["pool:read", "pool:operate", "copilot:use", ...CORE],
-				operate: ["pool:read", "pool:operate", "copilot:use"],
+				admin: [
+					"pool:read",
+					"pool:followups:read",
+					"pool:operate",
+					"copilot:use",
+					...CORE,
+				],
+				operate: [
+					"pool:read",
+					"pool:followups:read",
+					"pool:operate",
+					"copilot:use",
+				],
 				read: ["pool:read"],
 				none: [],
 			},
@@ -382,23 +394,21 @@ describe("三层能力格", () => {
 		assert.deepEqual(granted(abilitiesOf(null, ALL_MODULES)), []);
 	});
 
-	test("会话始终可写；令牌按档位收窄，管理与通道能力从不给令牌", () => {
+	test("令牌按档位收窄：只读令牌没有任何写能力，管理与通道能力从不给令牌", () => {
 		const workbench = DEPLOYMENTS.workbench;
-		for (const config of Object.values(DEPLOYMENTS))
-			assert.equal(actor("none", "session", config).canWrite, true);
-
 		const read = actor("admin", "read", workbench);
-		assert.equal(read.canWrite, false);
+		assert.equal(canWriteWorkspace(read.abilities), false);
 		assert.equal(read.admin, true);
 		assert.deepEqual(granted(read.abilities), [
 			"pool:read",
-			"pool:operate",
+			"pool:followups:read",
 			"list:read",
 		]);
 		const operate = actor("admin", "operate", workbench);
-		assert.equal(operate.canWrite, true);
+		assert.equal(canWriteWorkspace(operate.abilities), true);
 		assert.deepEqual(granted(operate.abilities), [
 			"pool:read",
+			"pool:followups:read",
 			"pool:operate",
 			"list:read",
 			"list:write",
@@ -416,14 +426,12 @@ describe("三层能力格", () => {
 		for (const scope of ["read", "operate"] as const) {
 			const token = actor("admin", scope, searchMcp);
 			assert.deepEqual(granted(token.abilities), [], scope);
-			assert.equal(token.canWrite, false, scope);
 		}
 		const sourcingMcp = resolveDeployment({
 			TALENT_EDITION: "sourcing",
 			TALENT_MODULES: "+mcp",
 		});
 		const operate = actor("read", "operate", sourcingMcp);
-		assert.equal(operate.canWrite, true);
 		assert.deepEqual(granted(operate.abilities), [
 			"list:read",
 			"list:write",

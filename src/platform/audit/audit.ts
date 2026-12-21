@@ -5,63 +5,169 @@ import {
 	ACCESS_ACTIONS,
 	type AccountAction,
 	type AuditAction,
+	type AuditChannel,
+	type AuditResource,
 	type AuditView,
 	type PEOPLE_ACTIONS,
+	type ResourceViewAction,
 	type RetiredAccessAction,
 } from "#/kernel/audit";
 import { pageAt, type TablePage, tablePage } from "#/kernel/paging";
 import { escapeLike } from "#/kernel/sql";
+import type { Actor } from "#/platform/auth/access";
 import type { db } from "#/platform/db";
 import { auditEvent } from "#/platform/db/schema";
 import { withAuditSnapshot } from "#/platform/db/snapshot";
 
 type Store = Pick<typeof db, "insert">;
+type Client = Pick<PoolClient, "query">;
 type WritablePeopleAction = Exclude<
 	(typeof PEOPLE_ACTIONS)[number],
 	RetiredAccessAction
 >;
-type PeopleEvent = { personIds: readonly string[] } & (
+
+/** 操作经由的入口与所用令牌，随每条审计一起落库。 */
+export type AuditOrigin = { channel: AuditChannel; tokenId: string | null };
+
+export function originOf(
+	actor: Pick<Actor, "auth">,
+	channel: Exclude<AuditChannel, "system">,
+): AuditOrigin {
+	return {
+		channel,
+		tokenId: actor.auth.kind === "token" ? actor.auth.tokenId : null,
+	};
+}
+
+type PeopleEvent = { personIds: readonly string[]; origin?: AuditOrigin } & (
 	| { action: "derive-read"; userId?: never }
 	| { action: Exclude<WritablePeopleAction, "derive-read">; userId: string }
 );
 
-export async function recordSearch(store: Store, userId: string, text: string) {
-	await store.insert(auditEvent).values({ userId, action: "search", text });
+export async function recordSearch(
+	store: Store,
+	userId: string,
+	text: string,
+	origin?: AuditOrigin,
+) {
+	await store.insert(auditEvent).values({
+		userId,
+		action: "search",
+		text,
+		channel: origin?.channel,
+		tokenId: origin?.tokenId,
+	});
 }
 
 export async function recordPeople(
-	client: Pick<PoolClient, "query">,
-	{ action, userId, personIds }: PeopleEvent,
+	client: Client,
+	{ action, userId, personIds, origin }: PeopleEvent,
 ) {
 	if (!personIds.length) return;
 	await client.query(
-		"insert into audit_event(action,user_id,person_ids) values($1,$2,$3)",
-		[action, userId, [...new Set(personIds)]],
+		"insert into audit_event(action,user_id,person_ids,channel,token_id) values($1,$2,$3,$4,$5)",
+		[
+			action,
+			userId,
+			[...new Set(personIds)],
+			origin?.channel ?? null,
+			origin?.tokenId ?? null,
+		],
 	);
 }
 
-/** 一批运营写入合记一条：涉及人员去重，没有涉及人员时只记摘要。 */
+/**
+ * 查看单份资源：同一账号同一天对同一份资源只留一条，预取与刷新不重复记。
+ * 写不进去照样抛错，调用方不得在审计失败后返回资源。
+ */
+export async function recordView(
+	client: Client,
+	{
+		userId,
+		action,
+		resource,
+		personIds,
+		origin,
+	}: {
+		userId: string;
+		action: ResourceViewAction;
+		resource: { type: AuditResource; id: string };
+		personIds: readonly string[];
+		origin?: AuditOrigin;
+	},
+) {
+	await client.query(
+		`insert into audit_event(action,user_id,person_ids,channel,token_id,resource_type,resource_id,access_day)
+		 values($1,$2,$3,$4,$5,$6,$7,current_date)
+		 on conflict (user_id,action,resource_type,resource_id,access_day)
+		 where user_id is not null and resource_id is not null and access_day is not null do nothing`,
+		[
+			action,
+			userId,
+			personIds.length ? [...new Set(personIds)] : null,
+			origin?.channel ?? null,
+			origin?.tokenId ?? null,
+			resource.type,
+			resource.id,
+		],
+	);
+}
+
+/** 一批运营写入合记一条：涉及人员去重，没有涉及人员时只记摘要。须与业务写入在同一个事务里。 */
 export async function recordWorkspaceOp(
-	client: Pick<PoolClient, "query">,
-	userId: string,
-	text: string,
-	personIds: readonly string[],
+	client: Client,
+	{
+		userId,
+		text,
+		personIds,
+		origin,
+	}: {
+		userId: string;
+		text: string;
+		personIds: readonly string[];
+		origin: AuditOrigin;
+	},
 ) {
 	const people = [...new Set(personIds)];
 	await client.query(
-		"insert into audit_event(action,user_id,text,person_ids) values('workspace-op',$1,$2,$3)",
-		[userId, text, people.length ? people : null],
+		"insert into audit_event(action,user_id,text,person_ids,channel,token_id) values('workspace-op',$1,$2,$3,$4,$5)",
+		[
+			userId,
+			text,
+			people.length ? people : null,
+			origin.channel,
+			origin.tokenId,
+		],
 	);
 }
 
+/** 命令行维护没有登录账号：userId 为空、入口记成 system。 */
 export async function recordAccount(
 	store: Store,
-	userId: string,
-	action: AccountAction,
-	accountId: string,
+	{
+		userId,
+		action,
+		accountId,
+		text,
+	}: {
+		userId: string | null;
+		action: AccountAction;
+		accountId: string;
+		text?: string;
+	},
 ) {
-	await store.insert(auditEvent).values({ userId, action, accountId });
+	await store.insert(auditEvent).values({
+		userId,
+		action,
+		accountId,
+		text,
+		channel: userId === null ? "system" : "ui",
+	});
 }
+
+/** 没有登录账号的两类记录：命令行维护账号，其余是外部解析服务领取经历。 */
+const ACTOR_NAME =
+	"coalesce(u.name, case when a.channel='system' then '命令行维护' else '外部解析服务' end)";
 
 export async function listAudit(
 	needle: string,
@@ -71,20 +177,21 @@ export async function listAudit(
 	const params: unknown[] = [];
 	const filter =
 		view === "operations"
-			? "a.user_id is not null"
+			? "(a.user_id is not null or a.channel = 'system')"
 			: "a.action = any($1::text[])";
 	if (view === "access") params.push(ACCESS_ACTIONS);
 	let match = "";
 	if (needle.trim()) {
 		params.push(`%${escapeLike(needle.trim())}%`);
 		const pattern = `$${params.length}`;
-		match = `and (u.username ilike ${pattern} or coalesce(u.name,'外部解析服务') ilike ${pattern}
-			or t.username ilike ${pattern} or t.name ilike ${pattern} or a.text ilike ${pattern}
+		match = `and (u.username ilike ${pattern} or ${ACTOR_NAME} ilike ${pattern}
+			or t.username ilike ${pattern} or t.name ilike ${pattern} or a.text ilike ${pattern} or k.prefix ilike ${pattern}
 			or a.person_ids && array(select person_id from person_card where name ilike ${pattern} or emp_id ilike ${pattern})
 			or exists (select from unnest(a.person_ids) id where id ilike ${pattern}))`;
 	}
 	const from = `from audit_event a left join auth_user u on u.id=a.user_id
-		left join auth_user t on t.id=a.account_id where ${filter} ${match}`;
+		left join auth_user t on t.id=a.account_id left join api_token k on k.id=a.token_id
+		where ${filter} ${match}`;
 	return withAuditSnapshot(async (client) => {
 		const found = await client.query<{ n: number }>(
 			`select count(*)::int as n ${from}`,
@@ -95,7 +202,8 @@ export async function listAudit(
 		const { rows } = await client.query<AuditRow>(
 			`select page.*, e.name as "personName", r.id as "runId" from (
 				select a.id, to_char(a.at,'YYYY-MM-DD HH24:MI:SS') as at,
-				coalesce(u.username,'') as username, coalesce(u.name,'外部解析服务') as name, a.action,
+				coalesce(u.username,'') as username, ${ACTOR_NAME} as name, a.action,
+				a.channel, k.prefix as "tokenPrefix",
 				coalesce(cardinality(a.person_ids),0) as people,
 				case when cardinality(a.person_ids)=1 then a.person_ids[1] end as "personId",
 				a.text,t.username as "accountUsername",t.name as "accountName"

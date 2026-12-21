@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DomainError } from "./errors";
 import type { ModuleId, ModuleSet } from "./modules";
 
 export const POOL_ACCESS = ["none", "read", "operate"] as const;
@@ -16,10 +17,11 @@ export function effectivePoolAccess(
 }
 export function poolAccessOf(value: unknown): PoolAccess {
 	if (value === "none" || value === "read" || value === "operate") return value;
-	throw new Error("无效的外部人才库权限");
+	throw new DomainError("无效的外部人才库权限");
 }
 export const ABILITIES = [
 	"pool:read",
+	"pool:followups:read",
 	"pool:operate",
 	"list:read",
 	"list:write",
@@ -36,6 +38,7 @@ export type Abilities = Record<Ability, boolean>;
 
 export const ABILITY_OWNER: Record<Ability, ModuleId | "core"> = {
 	"pool:read": "pool",
+	"pool:followups:read": "pool",
 	"pool:operate": "pool",
 	"list:read": "sourcing",
 	"list:write": "sourcing",
@@ -81,6 +84,8 @@ export function abilitiesOf(
 	const ceiling = deploymentAbilitiesOf(modules);
 	const granted: Abilities = {
 		"pool:read": admin || poolAccess !== "none",
+		// 「我的跟进」只有能维护外部人才库的账号才有；单列出来，只读令牌才能看队列而不带任何写能力。
+		"pool:followups:read": canOperatePool,
 		"pool:operate": canOperatePool,
 		"list:read": signedIn,
 		"list:write": signedIn,
@@ -149,14 +154,12 @@ export const tokenRequest = z.object({
 });
 export type TokenRequest = z.infer<typeof tokenRequest>;
 
-/**
- * 外部令牌能力上限：管理页、AI 助手与令牌管理一律不授予，只读令牌另去掉清单写入与协作。
- * 只读令牌保留 pool:operate 仅为查看「我的跟进」队列，写入统一由 Actor.canWrite 把关。
- */
+/** 外部令牌能力上限：管理页、AI 助手与令牌管理一律不授予，只读令牌不含任何写能力。 */
 const TOKEN_CEILING: Record<TokenScope, readonly Ability[]> = {
-	read: ["pool:read", "pool:operate", "list:read"],
+	read: ["pool:read", "pool:followups:read", "list:read"],
 	operate: [
 		"pool:read",
+		"pool:followups:read",
 		"pool:operate",
 		"list:read",
 		"list:write",

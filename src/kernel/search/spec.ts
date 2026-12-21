@@ -1,3 +1,4 @@
+import { DomainError } from "../errors";
 import { type Condition, conditionsOf } from "./condition";
 import {
 	draftsOf,
@@ -33,13 +34,14 @@ export function sanitizeSpec(raw: unknown): SearchSpec {
 		!("conditions" in table) ||
 		!Array.isArray(table.conditions)
 	)
-		throw new Error("查询格式无效");
+		throw new DomainError("查询格式无效");
 	const list = table.conditions;
 	const spec =
 		query === undefined
 			? { conditions: conditionsOf(list) }
 			: { query: { conditions: withIds(draftsOf(list)) } };
-	if (list.length > 0 && !hasConditions(spec)) throw new Error("搜索条件无效");
+	if (list.length > 0 && !hasConditions(spec))
+		throw new DomainError("搜索条件无效");
 	return spec;
 }
 

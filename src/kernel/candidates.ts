@@ -81,6 +81,3 @@ export function takeoverNeedsConfirm(
 
 export const protectedOwnerWarning = (owner: string) =>
 	`${owner} 正处于近期跟进保护期，确认已和对方沟通后再接管`;
-
-export const protectedOwnerRefusal = (owner: string) =>
-	`${owner} 正处于近期跟进保护期，请确认沟通后再接管`;

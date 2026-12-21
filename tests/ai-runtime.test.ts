@@ -5,7 +5,7 @@ import { z } from "zod";
 
 process.env.LLM_BASE_URL = "http://llm.invalid/v1";
 process.env.LLM_MODEL = "fake";
-for (const key of ["TOUCH_BASE_URL", "TOUCH_MODEL", "COPILOT_BASE_URL"])
+for (const key of ["COPILOT_BASE_URL", "COPILOT_MODEL"])
 	delete process.env[key];
 
 const { leadingObject } = await import("#/platform/ai/repair");
@@ -172,7 +172,7 @@ test("确定性校验不过时把拒收理由交还模型修正，第二份合�
 		{ calls: [["draft", '{"n":3}']] },
 	]);
 	const value = await runStructured({
-		profile: "touch",
+		profile: "copilot",
 		zone: "workspace",
 		instructions: "给一个正数",
 		prompt: "给个数",
@@ -200,7 +200,7 @@ test("信任区不符的调用一次请求都不发", async () => {
 	const requests = replaying([{ text: "不该到这里" }]);
 	await assert.rejects(
 		runStructured({
-			profile: "touch",
+			profile: "copilot",
 			zone: "blind" as "workspace",
 			instructions: "x",
 			prompt: "x",

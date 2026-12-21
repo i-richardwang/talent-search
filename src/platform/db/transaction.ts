@@ -9,7 +9,6 @@ export async function withTransaction<T>(
 	work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
 	const client = await pool.connect();
-	let discard = true;
 	try {
 		await client.query("begin");
 		try {
@@ -22,7 +21,23 @@ export async function withTransaction<T>(
 		}
 	} finally {
 		// 没能回到空闲状态的连接可能还留着半个事务，不回池。
-		discard = client.getTransactionStatus() !== "I";
-		client.release(discard);
+		client.release(client.getTransactionStatus() !== "I");
+	}
+}
+
+/** 试做：work 里的写入只有它自己看得到，结束时无条件回滚。 */
+export async function withDryRun<T>(
+	work: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+	const client = await pool.connect();
+	try {
+		await client.query("begin");
+		try {
+			return await work(client);
+		} finally {
+			await client.query("rollback").catch(() => {});
+		}
+	} finally {
+		client.release(client.getTransactionStatus() !== "I");
 	}
 }

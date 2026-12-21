@@ -52,6 +52,24 @@ export const AUDIT_ACTIONS = [
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
+/** 操作经由的入口；system 是没有登录账号的命令行维护。 */
+export const AUDIT_CHANNELS = ["ui", "copilot", "mcp", "system"] as const;
+export type AuditChannel = (typeof AUDIT_CHANNELS)[number];
+
+/** 单份资源的查看按（账号、动作、资源、日期）只记一条，预取与刷新不重复记。 */
+export const AUDIT_RESOURCES = [
+	"person",
+	"resume-file",
+	"pending-resume",
+] as const;
+export type AuditResource = (typeof AUDIT_RESOURCES)[number];
+export const RESOURCE_VIEW_ACTIONS = [
+	"view",
+	"resume-preview",
+	"resume-download",
+] as const;
+export type ResourceViewAction = (typeof RESOURCE_VIEW_ACTIONS)[number];
+
 export const AUDIT_LABEL: Record<AuditAction, string> = {
 	search: "搜索",
 	view: "查看资料",
@@ -97,7 +115,17 @@ export type AuditRow = {
 	accountUsername: string | null;
 	accountName: string | null;
 	runId: number | null;
+	channel: AuditChannel | null;
+	tokenPrefix: string | null;
 };
+
+/** 不是在页面上直接做的操作，标明经由哪里；页面操作与命令行维护不另标。 */
+export function auditVia(row: Pick<AuditRow, "channel" | "tokenPrefix">) {
+	if (row.channel === "copilot") return "经 AI 助手";
+	if (row.channel === "mcp")
+		return row.tokenPrefix ? `经访问令牌 ${row.tokenPrefix}` : "经访问令牌";
+	return "";
+}
 
 export type AuditPeople = {
 	action: AuditAction;

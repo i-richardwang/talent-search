@@ -7,6 +7,7 @@ import {
 	ORG,
 	OWNER,
 	openSearch,
+	personLists,
 	seed,
 	setup,
 } from "./fixture";
@@ -15,14 +16,8 @@ const stop = await setup();
 after(stop);
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const {
-	changeList,
-	homeLists,
-	linkedLists,
-	listLists,
-	listBoard,
-	personLists,
-} = await import("#/capabilities/sourcing/lists");
+const { changeList, homeLists, linkedLists, listLists, listBoard } =
+	await import("#/capabilities/sourcing/lists");
 const { execute } = await import("#/capabilities/search/execute");
 const { explainCondition } = await import("#/capabilities/search/explain");
 test("个人清单在搜索链、账号与人员可见范围内运行", async () => {
@@ -192,11 +187,18 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	}
 	const { personDetail } = await import("#/capabilities/people/data");
 	assert.equal(
-		(await personDetail({ account: OWNER }, ids[0], list))?.person.personId,
+		(await personDetail({ account: OWNER }, ids[0], { listId: list }))?.person
+			.personId,
 		ids[0],
 	);
-	assert.equal(await personDetail({ account: OWNER }, ids[2], list), null);
-	assert.equal(await personDetail({ account: admin }, ids[0], list), null);
+	assert.equal(
+		await personDetail({ account: OWNER }, ids[2], { listId: list }),
+		null,
+	);
+	assert.equal(
+		await personDetail({ account: admin }, ids[0], { listId: list }),
+		null,
+	);
 	assert.deepEqual(await listLists(admin), []);
 	assert.equal(await listBoard(admin, list, { q: "" }, 1), null);
 	await assert.rejects(

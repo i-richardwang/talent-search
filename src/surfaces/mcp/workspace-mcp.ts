@@ -6,6 +6,7 @@ import {
 	McpServer,
 	type ServerContext,
 } from "@modelcontextprotocol/server";
+import { z } from "zod";
 import { workspaceQueries } from "#/agents/workspace/queries";
 import { failureMessage } from "#/capabilities/errors";
 import {
@@ -50,7 +51,7 @@ function previewStatuses(actor: Actor) {
 		(c) => c.kind === "record_touch" || c.kind === "set_owner",
 	);
 	return confirmable
-		? "status（ready 可以执行 / needs_confirm 要先向用户确认，例如接管他人保护期内的跟进，确认后把 takeover 设为 confirm 或 confirmTakeover 设为 true 再预检 / blocked 不能执行，看 reason）"
+		? "status（ready 可以执行 / needs_confirm 要先向用户确认，例如接管他人保护期内的跟进；用户确认后带上这次预检返回的 digest 去执行才会生效 / blocked 不能执行，看 reason）"
 		: "status（ready 可以执行 / blocked 不能执行，看 reason）";
 }
 
@@ -81,7 +82,7 @@ export function createWorkspaceMcp(actor: Actor) {
 		server.registerTool(
 			query.toolName,
 			{
-				description: describeQuery(query, actor),
+				description: describeQuery(query, actor, "mcp"),
 				inputSchema: queryInput(query, actor),
 				annotations:
 					query.readOnly === false
@@ -96,26 +97,28 @@ export function createWorkspaceMcp(actor: Actor) {
 			(input, ctx) =>
 				settle(executeQuery(query, actor, "mcp", input, runContextOf(ctx))),
 		);
-	const operations = actor.canWrite ? operationsSchemaFor(actor, "mcp") : null;
+	const operations = operationsSchemaFor(actor, "mcp");
 	if (!operations) return server;
 	const guide = operationGuide(actor);
 	server.registerTool(
 		"preview_operations",
 		{
-			description: `预检一批写操作，不改任何数据。逐项返回 ${previewStatuses(actor)}、target、diff 前后对比与 warning。执行前必须先预检并把结果给用户确认。\n${guide}`,
+			description: `预检一批写操作，不改任何数据：整批按顺序试做后全部撤回，后面的操作看得到前面操作的效果。逐项返回 ${previewStatuses(actor)}、target、diff 前后对比与 warning，另返回这次预检的 digest。执行前必须先预检并把结果给用户确认。\n${guide}`,
 			inputSchema: operations,
 			annotations: { readOnlyHint: true, openWorldHint: false },
 		},
-		({ operations }) =>
-			settle(
-				planCommands(actor, "mcp", operations).then((items) => ({ items })),
-			),
+		({ operations }) => settle(planCommands(actor, "mcp", operations)),
 	);
 	server.registerTool(
 		"commit_operations",
 		{
-			description: `执行用户已确认的一批写操作（与预检时相同的 operations）。逐项执行、逐项回执：applied 已生效、skipped 没有实际变化、failed 失败（看 message）。失败项不影响其他项，不要整批重试，只重提失败且修正过的项。\n${guide}`,
-			inputSchema: operations,
+			description: `执行用户已确认的一批写操作（与预检时相同的 operations）。digest 填预检返回的那一串：带上它表示用户确认的就是那份预检，其中 needs_confirm 的项才会执行；数据在预检之后有变化时整批都不执行，需要重新预检。逐项回执：applied 已生效、skipped 没有实际变化、failed 失败（看 message）。失败项不影响其他项，不要整批重试，只重提失败且修正过的项。\n${guide}`,
+			inputSchema: operations.extend({
+				digest: z
+					.string()
+					.regex(/^[0-9a-f]{64}$/)
+					.optional(),
+			}),
 			annotations: {
 				readOnlyHint: false,
 				destructiveHint: false,
@@ -123,7 +126,10 @@ export function createWorkspaceMcp(actor: Actor) {
 				openWorldHint: false,
 			},
 		},
-		({ operations }) => settle(commitCommands(actor, "mcp", operations)),
+		({ operations, digest }) =>
+			settle(
+				commitCommands(actor, "mcp", operations, { expectedDigest: digest }),
+			),
 	);
 	return server;
 }

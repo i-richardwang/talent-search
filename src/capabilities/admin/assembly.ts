@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { deriveMode } from "#/capabilities/corpus/derive-standard";
 import { reviewJudge } from "#/capabilities/corpus/review-judge";
+import type { Abilities } from "#/kernel/auth";
 import type { Assembly } from "#/kernel/modules";
 import {
 	type DeploymentConfig,
@@ -10,7 +11,25 @@ import {
 	MODULE_MANIFEST,
 } from "#/kernel/modules";
 import { borrowedTier, profileConfigured } from "#/platform/ai/router";
-import { deployment } from "#/platform/runtime/deployment";
+import { deployment, moduleEnabled } from "#/platform/runtime/deployment";
+
+export const currentDeployment = (): DeploymentConfig => deployment();
+
+/** 页面上两处 AI 入口是否显示：联系纪要整理与 AI 助手共用一个端点，都要助手模块启用且端点已配置。 */
+export function assistantsFor(abilities: Abilities) {
+	const ready = moduleEnabled("copilot") && profileConfigured("copilot");
+	return {
+		touchAssist: abilities["pool:operate"] && ready,
+		copilot: abilities["copilot:use"] && ready,
+	};
+}
+
+export function searchAssists() {
+	return {
+		understanding: profileConfigured("understanding"),
+		assessAvailable: profileConfigured("assess"),
+	};
+}
 
 const opened = (label: string, ready: boolean, off: string) => ({
 	label,
@@ -18,16 +37,13 @@ const opened = (label: string, ready: boolean, off: string) => ({
 	ready,
 });
 
-const BORROWED: Record<string, string> = {
-	TOUCH: "联系纪要整理",
-	LLM: "AI 搜索",
-};
+const BORROWED: Record<string, string> = { LLM: "AI 搜索" };
 
 /** AI 助手未单独配置端点时借用低档端点：能用，但生产环境应指向独立的合规端点。 */
 function copilotCapability(): Assembly["capabilities"][number] {
 	if (!profileConfigured("copilot"))
 		return opened("AI 助手", false, "未开通，页面上不显示入口");
-	const borrowed = borrowedTier("copilot");
+	const borrowed = borrowedTier();
 	return {
 		label: "AI 助手",
 		status: borrowed

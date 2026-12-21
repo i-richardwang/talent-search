@@ -10,6 +10,7 @@ import {
 	type ImportRow,
 	importRange,
 } from "#/capabilities/ingestion/publish";
+import { DomainError } from "#/kernel/errors";
 import {
 	educationSegmentsOf,
 	periods,
@@ -52,7 +53,7 @@ export async function uploadResume(
 		bytes.length > 20 * 1024 * 1024 ||
 		new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-"
 	)
-		throw new Error("请选择 20 MB 以内的 PDF 文件");
+		throw new DomainError("请选择 20 MB 以内的 PDF 文件");
 	const sha = digest(bytes);
 	// 先登记内容键，再写原件。进程中断后没有引用的元数据仍能引导清理。
 	// 重新登记同一份文件时刷新登记时间：清理任务据此知道它正被上传，不会在建好导入任务前把原件收走。
@@ -75,7 +76,7 @@ export async function uploadResume(
 					targetPersonId,
 				]),
 			);
-			if (!seen.rowCount) throw new Error("找不到这个人的档案");
+			if (!seen.rowCount) throw new DomainError("找不到这个人的档案");
 		}
 		const task = await c.query<{ id: string }>(
 			"insert into resume_import(visibility,org_path,owner_id,file_id,filename,touch,target_person_id) values ($1,$2,$3,$4,$5,$6,$7) returning id",
@@ -212,7 +213,7 @@ async function processClaimed(worker: PoolClient, parser: ResumeParser) {
             ) as source from resume_import t where t.id=$1 and t.status='processing'`,
 					[task.id],
 				);
-				if (!row) throw new Error("资料权限已变更");
+				if (!row) throw new DomainError("资料权限已变更");
 				return row;
 			},
 		);
@@ -292,7 +293,7 @@ export async function decideImport(
 			[id, user],
 		);
 		const task = rows[0];
-		if (!task) throw new Error("找不到待处理的简历");
+		if (!task) throw new DomainError("找不到待处理的简历");
 		if (choice === "retry") {
 			await authorizedRange(c, user, importRange(task));
 			await c.query(
@@ -323,15 +324,13 @@ export async function reviewImport(user: string, id: string) {
 			[id],
 		);
 		const t = rows[0];
-		if (!t) throw new Error("找不到待核对的简历");
-		const [candidates, queueResult] = await Promise.all([
-			t.draft
-				? matches(c, t.draft, t.day, t.file_id, t.target_person_id)
-				: Promise.resolve([]),
-			c.query<{ id: string; filename: string }>(
-				"select id,filename from resume_import where status in ('review','failed') order by created_at desc,id",
-			),
-		]);
+		if (!t) throw new DomainError("找不到待核对的简历");
+		const candidates = t.draft
+			? await matches(c, t.draft, t.day, t.file_id, t.target_person_id)
+			: [];
+		const queueResult = await c.query<{ id: string; filename: string }>(
+			"select id,filename from resume_import where status in ('review','failed') order by created_at desc,id",
+		);
 		return {
 			id: t.id,
 			filename: t.filename,

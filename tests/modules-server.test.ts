@@ -569,7 +569,7 @@ test("内部寻访加AI 助手：只查人和清单、只整理清单操作", as
 		);
 		for (const tool of tools)
 			assert.doesNotMatch(
-				describeQuery(tool, actor),
+				describeQuery(tool, actor, "copilot"),
 				/跟进|求职意向|联系记录|面试记录|保护期|touchId/,
 				`${tool.toolName} 描述不应暴露未启用的外部人才库`,
 			);
@@ -590,7 +590,9 @@ test("内部寻访加AI 助手：只查人和清单、只整理清单操作", as
 				false,
 				`get_sourcing_list 不应返回 ${hidden}`,
 			);
-		const [preview] = await planCommands(actor, "ui", [
+		const {
+			items: [preview],
+		} = await planCommands(actor, "ui", [
 			{ kind: "record_touch", personId: "MOD-X1", touch: TOUCH },
 		]);
 		assert.equal(preview?.status, "blocked");
@@ -671,7 +673,10 @@ test("关闭寻访清单只开外部人才库与助手：跟进不读清单、�
 			(tool) => tool.toolName === "list_follow_ups",
 		);
 		assert.ok(followTool);
-		assert.doesNotMatch(describeQuery(followTool, actor), /所在清单|寻访清单/);
+		assert.doesNotMatch(
+			describeQuery(followTool, actor, "copilot"),
+			/所在清单|寻访清单/,
+		);
 		const followPayload = (await executeQuery(followTool, actor, "copilot", {
 			view: "owned",
 			today: "2026-12-16",

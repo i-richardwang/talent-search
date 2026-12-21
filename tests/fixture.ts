@@ -531,6 +531,20 @@ export async function account(id: string, orgs: readonly string[]) {
 	return id;
 }
 
+/** 一个人在清单里的归属与命中的关联搜索，人员页把两样放在一起看。 */
+export async function personLists(user: string, person: string) {
+	const { withReadSnapshot } = await import("#/platform/db/snapshot");
+	const { personListMatches, personListMemberships } = await import(
+		"#/capabilities/sourcing/lists"
+	);
+	return {
+		members: await withReadSnapshot({ account: user }, (c) =>
+			personListMemberships(c, user, person),
+		),
+		matches: await personListMatches(user, person),
+	};
+}
+
 /** 初始化临时 schema 与假模型服务；调用方须在 await setup() 之后动态 import 被测服务端模块。 */
 export async function setup() {
 	const base = process.env.DATABASE_URL;
@@ -562,11 +576,6 @@ export async function setup() {
 	delete process.env.LLM_ASSESS_CONCURRENCY;
 	delete process.env.LLM_VERIFY_CONCURRENCY;
 	// 清除部署方可能配置的独立端点与覆盖参数，使全部调用隔离至本地假模型
-	delete process.env.TOUCH_BASE_URL;
-	delete process.env.TOUCH_MODEL;
-	delete process.env.TOUCH_API_KEY;
-	delete process.env.TOUCH_ENABLE_THINKING;
-	delete process.env.TOUCH_TIMEOUT_MS;
 	for (const key of [
 		"BASE_URL",
 		"MODEL",

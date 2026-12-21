@@ -27,6 +27,12 @@ const sessions = await import("#/capabilities/workspace/sessions");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { pool } = await import("#/platform/db");
 const { actorOf } = await import("#/platform/auth/access");
+const { authenticateApiToken, createApiToken } = await import(
+	"#/platform/auth/api-tokens"
+);
+const { commitCopilotProposal } = await import(
+	"#/capabilities/workspace/commit"
+);
 const { poolAccessOf } = await import("#/kernel/auth");
 const { resolveDeployment } = await import("#/kernel/modules");
 const { withDeployment } = await import("#/platform/runtime/deployment");
@@ -114,7 +120,7 @@ const turnInput = (
 	context: CopilotTurnInput["context"] = { page: "other" },
 ): CopilotTurnInput => ({ messages, context, today: "2026-12-16" });
 
-test("AI 助手替用户搜人：搜索理解只拿到需求本身，结果只给发起人、按发起人的范围读，令牌读名单先记访问", async () => {
+test("AI 助手替用户搜人：对话与页面上的人名不进搜索理解和经历核验，结果只给发起人、按发起人的范围读，令牌读名单先记访问", async () => {
 	const owner = await account("cs_owner", [ORG]);
 	const other = await account("cs_other", [ORG, OUTSIDE]);
 	const admin = await account("cs_admin", [ORG, OUTSIDE]);
@@ -126,8 +132,6 @@ test("AI 助手替用户搜人：搜索理解只拿到需求本身，结果只�
 	const stopStep = answerCopilotStep((t) => {
 		seen.push(t);
 		if (t.replies.length === 0) return [["ask_search", { query: "推荐系统" }]];
-		if (t.replies.length === 1)
-			return [["ask_search", { query: "和搜索甲一样做推荐系统的人" }]];
 		return "找到两位做推荐系统的人。";
 	});
 	const result = await runCopilotTurn(
@@ -153,9 +157,18 @@ test("AI 助手替用户搜人：搜索理解只拿到需求本身，结果只�
 
 	assert.ok(seen[0]?.tools.includes("ask_search"));
 	assert.match(seen[0]?.system ?? "", /ask_search 发起搜索/);
-	assert.match(seen[0]?.system ?? "", /必须传 fromTurnId.*synthetic-turn/);
+	assert.match(seen[0]?.system ?? "", /必须把 fromTurnId 设为这个 turnId/);
+	assert.doesNotMatch(
+		seen[0]?.system ?? "",
+		/synthetic-turn|搜索甲|2026-12-16/,
+	);
+	assert.match(
+		seen[0]?.users.at(-1) ?? "",
+		/^<page_context>.*synthetic-turn.*<\/page_context>\n<calendar>.*2026-12-16.*<\/calendar>\n\n再帮我找做推荐系统的人$/s,
+	);
+	assert.doesNotMatch(seen[0]?.users[0] ?? "", /page_context/);
 	assert.doesNotMatch(seen[0]?.system ?? "", /页面上会给出|整理助手/);
-	assert.equal(result.searches.length, 1, "带人名的需求被拒，只发起了一次搜索");
+	assert.equal(result.searches.length, 1);
 	const [search] = result.searches;
 	assert.ok(search);
 	const asked = seen[1]?.replies[0] as {
@@ -174,16 +187,12 @@ test("AI 助手替用户搜人：搜索理解只拿到需求本身，结果只�
 		"CS-A1",
 		"CS-A2",
 	]);
-	assert.match(
-		JSON.stringify(seen[2]?.replies[1]),
-		/搜索需求里不要带具体的人名/,
-	);
 	assert.equal((await listRecent(owner, 10)).rows.length, 1);
 
 	assert.ok(capture.bodies.length > 0, "搜索理解确实被调用了");
 	for (const body of capture.bodies) {
 		for (const secret of WITHHELD)
-			assert.ok(!body.includes(secret), `搜索理解收到了「${secret}」`);
+			assert.ok(!body.includes(secret), `盲区模型收到了「${secret}」`);
 		assert.doesNotMatch(body, /selectedPeople|personName|记下了/);
 	}
 
@@ -202,12 +211,13 @@ test("AI 助手替用户搜人：搜索理解只拿到需求本身，结果只�
 	assert.ok(read.conditions.length > 0);
 	assert.equal(read.people.length, 2);
 	assert.deepEqual(await views(owner), [], "网页会话读搜索结果不单记访问");
-	const token = await actorFor(owner, {
-		kind: "token",
-		tokenId: "synthetic",
-		prefix: "ts_synthet",
+	const issued = await createApiToken(owner, {
+		name: "合成只读令牌",
 		scope: "read",
+		expiresInDays: 30,
 	});
+	const token = await authenticateApiToken(issued.token);
+	assert.ok(token);
 	await executeQuery(getSearchTurn, token, "mcp", { turnId: search.turnId });
 	assert.deepEqual(await views(owner), [["CS-A1", "CS-A2"]]);
 
@@ -558,18 +568,6 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 		text: "请确认",
 		proposal: { operations, previews: [], ambiguous: [] },
 	});
-	const data = {
-		committedOps: operations,
-		committed: { applied: 1, skipped: 0, failed: 0 },
-		receipts: [
-			{
-				index: 0,
-				kind: "create_list" as const,
-				status: "applied" as const,
-				message: "已创建",
-			},
-		],
-	};
 	const visible = (account: string) =>
 		withReadSnapshot(
 			{ account },
@@ -592,29 +590,32 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 			text: "不能写入",
 		}),
 	);
-	await assert.rejects(
-		sessions.recordCopilotProposalCommit(other, id, message, data),
+	const confirm = (actor: typeof owner, messageId: number) =>
+		commitCopilotProposal(actor, { sessionId: id, messageId, operations });
+	await assert.rejects(confirm(other, message), /操作不存在/);
+	await assert.rejects(confirm(owner, user), /操作不存在/);
+	const [first, second] = await Promise.all([
+		confirm(owner, message),
+		confirm(owner, message),
+	]);
+	assert.ok(first && second);
+	assert.deepEqual([first.applied, first.skipped, first.failed], [1, 0, 0]);
+	assert.deepEqual(second, first, "重复确认拿到第一次的回执");
+	const written = await pool.query<{ lists: number; audits: number }>(
+		`select (select count(*)::int from sourcing_list where owner_id=$1) as lists,
+			(select count(*)::int from audit_event where user_id=$1 and action='workspace-op' and channel='copilot') as audits`,
+		[owner.id],
 	);
-	await assert.rejects(
-		sessions.recordCopilotProposalCommit(owner, id, user, data),
-	);
-	await assert.rejects(
-		sessions.claimCopilotProposal(other, id, message, operations),
-	);
-	const claims = await Promise.allSettled(
-		[1, 2].map(() =>
-			sessions.claimCopilotProposal(owner, id, message, operations),
-		),
-	);
-	assert.equal(claims.filter((c) => c.status === "fulfilled").length, 1);
-	await sessions.recordCopilotProposalCommit(owner, id, message, data);
+	assert.deepEqual(written.rows, [{ lists: 1, audits: 1 }]);
 	const saved = await sessions.loadCopilotSession(owner, id);
 	assert.equal(saved?.title, "甲".repeat(199));
 	assert.deepEqual(saved?.messages[1]?.proposal, {
 		operations,
 		previews: [],
 		ambiguous: [],
-		...data,
+		committedOps: operations,
+		committed: { applied: 1, skipped: 0, failed: 0 },
+		receipts: first.receipts,
 	});
 	await withDeployment(
 		resolveDeployment({ TALENT_EDITION: "search" }),
@@ -629,7 +630,7 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 						role: "user",
 						text: "测试",
 					}),
-				() => sessions.recordCopilotProposalCommit(owner, id, message, data),
+				() => confirm(owner, message),
 				() => sessions.deleteCopilotSession(owner, id),
 			])
 				await assert.rejects(run());
@@ -815,7 +816,7 @@ test("核验到了时限就交付已有名单：没核验完的人保持待核�
 	try {
 		const started = performance.now();
 		const result = await executeQuery(
-			askSearch([], 80),
+			askSearch(80),
 			actor,
 			"copilot",
 			{ query: VERIFY_SKILL },

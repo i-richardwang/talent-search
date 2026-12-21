@@ -1,10 +1,10 @@
 import "@tanstack/react-start/server-only";
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { DomainError } from "#/kernel/errors";
 import type {
 	CopilotSessionDetail,
 	CopilotSessionSummary,
 	CopilotStoredProposal,
-	WorkspaceOp,
 } from "#/kernel/workspace-ops";
 import type { Actor } from "#/platform/auth/access";
 import { db } from "#/platform/db";
@@ -59,7 +59,7 @@ async function ownedRoot(actor: Actor, turnId?: string, soft = false) {
 	);
 	if (!turn) {
 		if (soft) return null;
-		throw new Error("找不到这次搜索");
+		throw new DomainError("找不到这次搜索");
 	}
 	return turn.root;
 }
@@ -181,7 +181,7 @@ export async function loadCopilotSession(
 	return detail;
 }
 
-export class CopilotConflict extends Error {
+export class CopilotConflict extends DomainError {
 	constructor() {
 		super("这段对话还在回复中，请等待完成或先停止");
 	}
@@ -204,7 +204,7 @@ export async function startCopilotAssistantTurn(
 			})
 			.where(owned(actor, sessionId))
 			.returning({ id: session.id });
-		if (!row) throw new Error("找不到这段对话");
+		if (!row) throw new DomainError("找不到这段对话");
 		const [user, assistant] = await tx
 			.insert(message)
 			.values([
@@ -261,7 +261,7 @@ async function saveAssistant(
 			})
 			.where(owned(actor, sessionId))
 			.returning({ id: session.id });
-		if (!row) throw new Error("找不到这段对话");
+		if (!row) throw new DomainError("找不到这段对话");
 		const [saved] = await tx
 			.update(message)
 			.set(patch)
@@ -274,7 +274,7 @@ async function saveAssistant(
 				),
 			)
 			.returning({ id: message.id });
-		if (!saved) throw new Error("这轮对话已经结束");
+		if (!saved) throw new DomainError("这轮对话已经结束");
 	});
 }
 
@@ -341,7 +341,7 @@ export async function appendCopilotMessage(
 			})
 			.where(owned(actor, sessionId))
 			.returning({ id: session.id });
-		if (!row) throw new Error("找不到这段对话");
+		if (!row) throw new DomainError("找不到这段对话");
 		const [saved] = await tx
 			.insert(message)
 			.values({ ...input, sessionId })
@@ -351,62 +351,6 @@ export async function appendCopilotMessage(
 	});
 }
 
-type CommitData = Required<
-	Pick<CopilotStoredProposal, "committedOps" | "committed" | "receipts">
->;
-
-async function updateProposal(
-	actor: Actor,
-	sessionId: string,
-	messageId: number,
-	patch: Partial<CommitData>,
-	claim: boolean,
-) {
-	assertModuleEnabled("copilot");
-	const [row] = await db
-		.update(message)
-		.set({
-			proposal: sql`${message.proposal} || ${JSON.stringify(patch)}::jsonb`,
-		})
-		.where(
-			and(
-				eq(message.id, messageId),
-				eq(message.role, "assistant"),
-				eq(message.sessionId, sessionId),
-				sql`exists (select 1 from ${session} where ${owned(actor, sessionId)})`,
-				sql`${message.proposal} is not null and not (${message.proposal} ? 'committed')`,
-				claim ? sql`not (${message.proposal} ? 'committedOps')` : undefined,
-			),
-		)
-		.returning({ id: message.id });
-	if (!row) throw new Error("操作不存在或已提交，请刷新对话");
-}
-
-// 先原子占用提议，避免两个标签页同时确认；实际执行仍由各命令的独立事务负责。
-export async function claimCopilotProposal(
-	actor: Actor,
-	sessionId: string,
-	messageId: number,
-	operations: WorkspaceOp[],
-) {
-	assertModuleEnabled("copilot");
-	await updateProposal(
-		actor,
-		sessionId,
-		messageId,
-		{ committedOps: operations },
-		true,
-	);
-}
-export async function recordCopilotProposalCommit(
-	actor: Actor,
-	sessionId: string,
-	messageId: number,
-	commitData: CommitData,
-) {
-	assertModuleEnabled("copilot");
-	await updateProposal(actor, sessionId, messageId, commitData, false);
-}
 export async function deleteCopilotSession(actor: Actor, sessionId: string) {
 	assertModuleEnabled("copilot");
 	return (

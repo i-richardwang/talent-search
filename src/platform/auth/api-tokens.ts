@@ -1,16 +1,18 @@
 import "@tanstack/react-start/server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
-import type { TokenStatus, TokenSummary } from "#/kernel/auth";
+import type { TokenScope, TokenStatus, TokenSummary } from "#/kernel/auth";
 import {
 	abilitiesOf,
 	canWriteWorkspace,
 	deploymentAbilitiesOf,
 	poolAccessOf,
 	TOKEN_ACTIVE_MAX,
+	TOKEN_SCOPE_LABEL,
 	type TokenRequest,
 	tokenRequest,
 } from "#/kernel/auth";
+import { DomainError } from "#/kernel/errors";
 import { recordAccount } from "#/platform/audit/audit";
 import { db } from "#/platform/db";
 import { apiToken, authUser } from "#/platform/db/schema";
@@ -50,13 +52,17 @@ const SUMMARY = {
 	createdAt: sql<string>`to_char(${apiToken.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
 };
 
+/** 审计里指明是哪个令牌：只有可以公开的前缀与档位，不含令牌本身。 */
+const tokenNote = (prefix: string, scope: TokenScope) =>
+	`${prefix}（${TOKEN_SCOPE_LABEL[scope]}）`;
+
 /** 锁住账号行串行化同一账号的签发，活跃令牌数上限才不会被并发绕过。 */
 export async function createApiToken(userId: string, input: TokenRequest) {
 	assertModuleEnabled("mcp");
 	const { name, scope, expiresInDays } = tokenRequest.parse(input);
 	const modules = enabledModules();
 	if (scope === "operate" && !canWriteWorkspace(deploymentAbilitiesOf(modules)))
-		throw new Error(
+		throw new DomainError(
 			"当前版本没有可维护的寻访清单或外部人才库，只能签发查看令牌",
 		);
 	const token = `${TOKEN_MARK}${randomBytes(32).toString("base64url")}`;
@@ -70,7 +76,7 @@ export async function createApiToken(userId: string, input: TokenRequest) {
 			.from(authUser)
 			.where(and(eq(authUser.id, userId), sql`${authUser.banned} is not true`))
 			.for("update");
-		if (!owner) throw new Error("账号不可用");
+		if (!owner) throw new DomainError("账号不可用");
 		if (
 			scope === "operate" &&
 			!canWriteWorkspace(
@@ -80,13 +86,13 @@ export async function createApiToken(userId: string, input: TokenRequest) {
 				),
 			)
 		)
-			throw new Error("当前账号没有可维护的权限，只能签发查看令牌");
+			throw new DomainError("当前账号没有可维护的权限，只能签发查看令牌");
 		const [{ active } = { active: 0 }] = await tx
 			.select({ active: sql<number>`count(*)::int` })
 			.from(apiToken)
 			.where(and(eq(apiToken.userId, userId), ACTIVE));
 		if (active >= TOKEN_ACTIVE_MAX)
-			throw new Error(
+			throw new DomainError(
 				`最多同时保留 ${TOKEN_ACTIVE_MAX} 个有效令牌，请先撤销不用的`,
 			);
 		const id = randomUUID();
@@ -102,7 +108,12 @@ export async function createApiToken(userId: string, input: TokenRequest) {
 					? null
 					: sql`now() + make_interval(days => ${expiresInDays})`,
 		});
-		await recordAccount(tx, userId, "create-token", userId);
+		await recordAccount(tx, {
+			userId,
+			action: "create-token",
+			accountId: userId,
+			text: tokenNote(token.slice(0, PREFIX_LENGTH), scope),
+		});
 		const [summary] = await tx
 			.select(SUMMARY)
 			.from(apiToken)
@@ -126,17 +137,26 @@ export async function revokeApiToken(userId: string, tokenId: string) {
 	assertModuleEnabled("mcp");
 	await db.transaction(async (tx) => {
 		const [token] = await tx
-			.select({ revokedAt: apiToken.revokedAt })
+			.select({
+				revokedAt: apiToken.revokedAt,
+				prefix: apiToken.prefix,
+				scope: apiToken.scope,
+			})
 			.from(apiToken)
 			.where(and(eq(apiToken.id, tokenId), eq(apiToken.userId, userId)))
 			.for("update");
-		if (!token) throw new Error("找不到这个令牌");
+		if (!token) throw new DomainError("找不到这个令牌");
 		if (token.revokedAt) return;
 		await tx
 			.update(apiToken)
 			.set({ revokedAt: sql`now()` })
 			.where(eq(apiToken.id, tokenId));
-		await recordAccount(tx, userId, "revoke-token", userId);
+		await recordAccount(tx, {
+			userId,
+			action: "revoke-token",
+			accountId: userId,
+			text: tokenNote(token.prefix, token.scope),
+		});
 	});
 }
 

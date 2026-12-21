@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
+import { DomainError } from "#/kernel/errors";
 import { type AttemptFault, FAULT_COPY } from "#/kernel/search/attempt-fault";
 import { activeConditions } from "#/kernel/search/compile";
 import { labelsInSentence } from "#/kernel/search/query";
@@ -33,7 +34,7 @@ export async function readSearchTurn(
 	const chain = await loadThread(actor.id, turnId);
 	const turn = chain?.find((t) => t.id === turnId);
 	const head = chain?.[0];
-	if (!turn || !head) throw new Error("找不到这次搜索");
+	if (!turn || !head) throw new DomainError("找不到这次搜索");
 	const conditions = activeConditions(turn.spec);
 	const outcome = turn.spec
 		? await search(turn.spec, head.id, {}, limit)
@@ -88,7 +89,8 @@ export const getSearchTurn = defineQuery({
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
 	activity: "查看搜索结果",
-	description: `读取我的一次搜索：搜索条件（mode 为 must 必须满足、boost 越符合越靠前、exclude 排除）、对需求的理解说明、状态（working 还在找，结果可能还会变 / ready 已找完 / failed 没有完成，看 fault）、命中总人数和排在前面的人（默认 ${TURN_PEOPLE_DEFAULT} 人，最多 ${TURN_PEOPLE_MAX} 人）及其命中的经历片段。需要核验经历的搜索，每人带 verification：status 为 fit 已确认符合、borderline 部分相关或有出入、unfit 已确认不符、pending 还没核验、neutral 满足全部条件但没有命中加分项；claims 逐条给出结论、简历原文摘录 quote 与理由 reason。只能读自己发起的搜索；url 可以交给用户打开完整结果。`,
+	description: (_actor, channel) =>
+		`读取我的一次搜索：搜索条件（mode 为 must 必须满足、boost 越符合越靠前、exclude 排除）、对需求的理解说明、状态（working 还在找，结果可能还会变 / ready 已找完 / failed 没有完成，看 fault）、命中总人数和排在前面的人（默认 ${TURN_PEOPLE_DEFAULT} 人，最多 ${TURN_PEOPLE_MAX} 人）及其命中的经历片段。需要核验经历的搜索，每人带 verification：status 为 fit 已确认符合、borderline 部分相关或有出入、unfit 已确认不符、pending 还没核验、neutral 满足全部条件但没有命中加分项；claims 逐条给出结论、简历原文摘录 quote 与理由 reason。只能读自己发起的搜索${channel === "mcp" ? "；url 可以交给用户打开完整结果" : ""}。`,
 	input: z.object({
 		turnId: turnIdSchema,
 		limit: z.int().min(1).max(TURN_PEOPLE_MAX).optional(),
