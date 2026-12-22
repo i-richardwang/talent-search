@@ -15,7 +15,7 @@ import { conditionLabel } from "#/kernel/search/condition-label";
 import { emptyFacets } from "#/kernel/search/result";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
-import { StaticRecents } from "#/routes/-lib/recents";
+import { StaticHistory } from "#/routes/-lib/history";
 import { QueryHeader } from "#/routes/s/$turnId/-components/query-header";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { ResultHeader } from "#/routes/s/$turnId/-components/result-state";
@@ -112,7 +112,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 	test("首页在两种搜索方式中都列出今日跟进、待确认简历与进行中的清单", async () => {
 		for (const asked of [undefined, "keyword"] as const) {
 			const html = await routed(() => (
-				<StaticRecents page={{ rows: [], next: null, total: 0 }}>
+				<StaticHistory page={{ rows: [], next: null, total: 0 }}>
 					<HomeScreen
 						asked={asked}
 						understanding
@@ -127,7 +127,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 						]}
 						todos={{ follow: 1, imports: 2 }}
 					/>
-				</StaticRecents>
+				</StaticHistory>
 			));
 			assert.match(html, /data-dashboard="true"/);
 			assert.doesNotMatch(html, /限定范围/);

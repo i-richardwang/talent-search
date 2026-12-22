@@ -1,4 +1,3 @@
-import { useBlocker } from "@tanstack/react-router";
 import { CircleCheckIcon } from "lucide-react";
 import { useState } from "react";
 import { useDeployment } from "#/components/deployment-context";
@@ -12,6 +11,7 @@ import { Input } from "#/components/ui/input";
 import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { toast } from "#/components/ui/toast";
+import { useUnsavedBlocker } from "#/components/use-unsaved-blocker";
 import {
 	NAME_MAX,
 	POOL_ACCESS,
@@ -83,11 +83,7 @@ export function AccountModal({
 	const shown = view.dialog;
 	const { pool } = useDeployment().modules;
 	const [busy, setBusy] = useState(false);
-	useBlocker({
-		disabled: !busy,
-		enableBeforeUnload: busy,
-		shouldBlockFn: () => busy,
-	});
+	useUnsavedBlocker(busy);
 	const title =
 		shown?.step === "issued"
 			? TITLES[shown.issued.kind]

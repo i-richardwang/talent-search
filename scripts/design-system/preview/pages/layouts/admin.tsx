@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { PersonRecord } from "#/components/person-drawer";
+import { WorkspaceSplit } from "#/components/ui/app-layout";
 import { ACCESS_ACTIONS, type AuditAction } from "#/kernel/audit";
 import { pageAt, type TablePage, tablePage } from "#/kernel/paging";
 import { type PersonRole, roleLine } from "#/kernel/person-status";
@@ -97,21 +98,26 @@ function Tasks() {
 	const navigate = useNavigate();
 	const running = TASK_LANES.some((lane) => lane.latest?.outcome === "running");
 	return (
-		<AdminPage title="任务">
-			<TaskBoard
-				assembly={ASSEMBLY}
-				busy={running}
-				judge="model"
-				lanes={TASK_LANES}
-				onDone={() => {}}
-			/>
-			{run && (
-				<RunLogDrawer
-					run={{ ...run, log: run.error ? [run.error] : [] }}
-					close={() => void navigate({ to: "/tasks" })}
+		<WorkspaceSplit
+			detail={
+				run && (
+					<RunLogDrawer
+						run={{ ...run, log: run.error ? [run.error] : [] }}
+						close={() => void navigate({ to: "/tasks" })}
+					/>
+				)
+			}
+		>
+			<AdminPage title="任务">
+				<TaskBoard
+					assembly={ASSEMBLY}
+					busy={running}
+					judge="model"
+					lanes={TASK_LANES}
+					onDone={() => {}}
 				/>
-			)}
-		</AdminPage>
+			</AdminPage>
+		</WorkspaceSplit>
 	);
 }
 
@@ -123,22 +129,27 @@ function Data() {
 	const navigate = useNavigate();
 	const data = opened ? samplePerson(opened) : null;
 	return (
-		<AdminPage title="人员总库">
-			<PeopleTable
-				list={pageOfRows(found, page)}
-				q={q}
-				selected={opened}
-				today={SAMPLE_TODAY}
-			/>
-			{data && (
-				<PersonRecord
-					close={() => void navigate({ search: { page, q }, to: "/data" })}
-					data={data}
-					key={data.person.personId}
+		<WorkspaceSplit
+			detail={
+				data && (
+					<PersonRecord
+						close={() => void navigate({ search: { page, q }, to: "/data" })}
+						data={data}
+						key={data.person.personId}
+						today={SAMPLE_TODAY}
+					/>
+				)
+			}
+		>
+			<AdminPage title="人员总库">
+				<PeopleTable
+					list={pageOfRows(found, page)}
+					q={q}
+					selected={opened}
 					today={SAMPLE_TODAY}
 				/>
-			)}
-		</AdminPage>
+			</AdminPage>
+		</WorkspaceSplit>
 	);
 }
 
@@ -153,28 +164,33 @@ function Terms() {
 	const word = opened && decodeURIComponent(opened);
 	const detail = TERM_DETAILS.find((term) => term.canonical === word);
 	return (
-		<AdminPage title="技能词典">
-			<TermTable
-				excluded={excluded}
-				q={q}
-				rejudge={() => {}}
-				selected={word}
-				table={pageOfRows(found, page)}
-			/>
-			{detail && (
-				<TermRecord
-					close={() =>
-						void navigate({
-							search: { excluded: excluded || undefined, page, q },
-							to: "/terms",
-						})
-					}
-					key={detail.canonical}
+		<WorkspaceSplit
+			detail={
+				detail && (
+					<TermRecord
+						close={() =>
+							void navigate({
+								search: { excluded: excluded || undefined, page, q },
+								to: "/terms",
+							})
+						}
+						key={detail.canonical}
+						rejudge={() => {}}
+						term={detail}
+					/>
+				)
+			}
+		>
+			<AdminPage title="技能词典">
+				<TermTable
+					excluded={excluded}
+					q={q}
 					rejudge={() => {}}
-					term={detail}
+					selected={word}
+					table={pageOfRows(found, page)}
 				/>
-			)}
-		</AdminPage>
+			</AdminPage>
+		</WorkspaceSplit>
 	);
 }
 
@@ -200,29 +216,34 @@ function Audit() {
 		].some((value) => value?.includes(q)),
 	);
 	return (
-		<AdminPage title="审计">
-			<AuditTable
-				view={access ? "access" : "operations"}
-				list={pageOfRows(found, page)}
-				q={q}
-			/>
-			{selected && (
-				<AuditPeopleDrawer
-					eventId={String(selected.id)}
-					search={{ page, q, view: access ? "access" : undefined }}
-					event={{
-						action: selected.action,
-						people: pageOfRows(selected.members, membersPage),
-					}}
-					close={() =>
-						void navigate({
-							to: "/audit",
-							search: { page, q, view: access ? "access" : undefined },
-						})
-					}
+		<WorkspaceSplit
+			detail={
+				selected && (
+					<AuditPeopleDrawer
+						eventId={String(selected.id)}
+						search={{ page, q, view: access ? "access" : undefined }}
+						event={{
+							action: selected.action,
+							people: pageOfRows(selected.members, membersPage),
+						}}
+						close={() =>
+							void navigate({
+								to: "/audit",
+								search: { page, q, view: access ? "access" : undefined },
+							})
+						}
+					/>
+				)
+			}
+		>
+			<AdminPage title="审计">
+				<AuditTable
+					view={access ? "access" : "operations"}
+					list={pageOfRows(found, page)}
+					q={q}
 				/>
-			)}
-		</AdminPage>
+			</AdminPage>
+		</WorkspaceSplit>
 	);
 }
 

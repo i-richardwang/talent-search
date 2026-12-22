@@ -1,6 +1,6 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { SearchXIcon, UsersIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import {
 	Roster,
 	type RosterPerson,
@@ -24,12 +24,10 @@ import { ListTable } from "./list-table";
 export function ListWorkspace({
 	search,
 	today,
-	children,
 	...board
 }: ListBoard & {
 	search: ListSearch;
 	today: string;
-	children?: ReactNode;
 }) {
 	const navigate = useNavigate({ from: "/lists/$listId" });
 	const router = useRouter();
@@ -161,7 +159,6 @@ export function ListWorkspace({
 					person={contact}
 				/>
 			)}
-			{children}
 		</Roster>
 	);
 }

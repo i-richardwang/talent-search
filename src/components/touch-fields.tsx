@@ -32,8 +32,8 @@ export function TouchFields({
 	const generalError = !dateOrderInvalid ? error : undefined;
 
 	return (
-		<div className="flex flex-col gap-4">
-			<div className="grid items-start gap-4 sm:grid-cols-2">
+		<div className="@container flex flex-col gap-4">
+			<div className="grid items-start gap-4 @sm:grid-cols-2">
 				<Form.Field label="联系日期" layout="vertical" name="touched">
 					<DatePicker
 						disabled={disabled}

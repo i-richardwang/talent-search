@@ -39,9 +39,6 @@ export const previewWorkspaceOps = createServerFn({ method: "POST" })
 
 const copilot = requireAbility("copilot:use");
 const sessionInput = z.object({ sessionId: copilotSessionId });
-export const listCopilotSessions = createServerFn({ method: "GET" })
-	.middleware([copilot])
-	.handler(({ context }) => sessions.listCopilotSessions(context.viewer));
 export const loadCopilotSession = createServerFn({ method: "GET" })
 	.middleware([copilot])
 	.validator(sessionInput)

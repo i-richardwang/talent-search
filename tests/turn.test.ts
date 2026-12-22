@@ -72,7 +72,7 @@ async function retried(turnId: string) {
 	return settle(turnId);
 }
 
-const recent = async () => (await listRecent(OWNER, 50)).rows;
+const recent = () => listRecent(OWNER, 50);
 
 const wordsOf = (spec: SearchSpec) =>
 	queryOfSpec(spec).conditions.map((c) => c.label);
@@ -567,21 +567,6 @@ describe("任务标题", () => {
 		assert.equal(rows.length, 1, "一次找人任务只占一行");
 		assert.equal(rows[0]?.turnId, next.turnId, "停在最后的样子上");
 		assert.equal(rows[0]?.title, "产品经理");
-	});
-
-	test("最近搜索按游标读取，删除或新增记录不会使后续记录错位", async () => {
-		const first = await sentence("数据分析");
-		const second = await sentence("用户研究");
-		const page = await listRecent(OWNER, 1);
-		assert.equal(page.rows[0]?.turnId, second.turnId);
-		assert.ok(page.next);
-		await deleteSearch(OWNER, second.turnId);
-		const inserted = await sentence("合成新需求");
-		const next = await listRecent(OWNER, 1, page.next);
-		assert.equal(next.rows[0]?.turnId, first.turnId);
-		assert.ok(!next.rows.some((row) => row.turnId === inserted.turnId));
-		assert.ok((next.rows[0]?.ageSeconds ?? -1) >= 0);
-		await assert.rejects(listRecent(OWNER, 1, "invalid"), /游标无效/);
 	});
 
 	test("关键词搜索没有标题", async () => {
@@ -1079,12 +1064,10 @@ describe("一次找人任务只属于发起它的账号", () => {
 			kind: "spec",
 			spec: { conditions: parseQuery("产品经理") },
 		});
-		const listed = await listRecent(OTHER, 50);
 		assert.deepEqual(
-			listed.rows.map((row) => row.turnId),
+			(await listRecent(OTHER, 50)).map((row) => row.turnId),
 			[theirs.turnId],
 		);
-		assert.equal(listed.total, 1, "总数也只数自己的");
 		assert.ok(!(await recent()).some((row) => row.turnId === theirs.turnId));
 	});
 

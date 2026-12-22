@@ -1,12 +1,12 @@
-import { createFileRoute, Outlet, useParams } from "@tanstack/react-router";
+import { createFileRoute, useParams } from "@tanstack/react-router";
 import { localDate } from "#/kernel/format";
 import { dataList } from "#/surfaces/rpc/people-functions";
 import {
 	AdminPage,
 	listSearchParams,
-	useListPending,
-	useTargetQuery,
+	useListTarget,
 } from "../-components/admin-page";
+import { MasterDetail } from "../-components/master-detail";
 import { useLocalDay } from "../-lib/local-day";
 import { titled } from "../-lib/page-title";
 import { PeopleTable } from "./-components/people-table";
@@ -27,20 +27,20 @@ function Data() {
 	useLocalDay(today, Route.id);
 	const { q } = Route.useSearch();
 	const { personId } = useParams({ strict: false });
-	const pending = useListPending("/data");
-	const targetQuery = useTargetQuery("/data");
+	const target = useListTarget("/data");
 
 	return (
-		<AdminPage fill title="人员总库">
-			<PeopleTable
-				list={list}
-				pending={pending}
-				q={q}
-				selected={personId}
-				targetQuery={targetQuery ?? q}
-				today={today}
-			/>
-			<Outlet />
-		</AdminPage>
+		<MasterDetail>
+			<AdminPage fill title="人员总库">
+				<PeopleTable
+					list={list}
+					pending={target !== undefined}
+					q={q}
+					selected={personId}
+					targetQuery={target?.q ?? q}
+					today={today}
+				/>
+			</AdminPage>
+		</MasterDetail>
 	);
 }

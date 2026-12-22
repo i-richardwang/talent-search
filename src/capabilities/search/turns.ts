@@ -68,7 +68,7 @@ export const listRecentSearches = defineQuery({
 		"列出我最近的搜索（每条一次搜索的最新一轮）：turnId、标题（一句话需求或关键词）、状态（working 还在找 / ready 已找完 / failed 没有完成）与时间。要看某次搜索的结果，用 get_search_turn。",
 	input: z.object({ limit: z.int().min(1).max(RECENT_MAX).optional() }),
 	run: async (actor, { limit }) => {
-		const { rows } = await listRecent(actor.id, limit ?? RECENT_DEFAULT);
+		const rows = await listRecent(actor.id, limit ?? RECENT_DEFAULT);
 		return {
 			searches: rows.map((row) => ({
 				turnId: row.turnId,

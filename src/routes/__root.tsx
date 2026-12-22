@@ -18,18 +18,18 @@ import {
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
 import { loginDestination } from "#/kernel/auth";
-import { currentUser, loadDeployment } from "#/surfaces/rpc/auth-functions";
 import {
-	recentSearches,
+	recentHistory,
 	searchAvailability,
 } from "#/surfaces/rpc/search-functions";
 import appCss from "../styles.css?url";
 import { AppShell } from "./-components/app-shell";
 import { PageNotFound } from "./-components/dead-end";
+import { HistoryProvider } from "./-lib/history";
 import { NAV_COOKIE, navPrefsOf } from "./-lib/nav-prefs";
 import { pageTitle } from "./-lib/page-title";
 import { RECENT_PAGE_SIZE } from "./-lib/recent";
-import { RecentsProvider } from "./-lib/recents";
+import { fetchCurrentUser, fetchDeployment } from "./-lib/viewer";
 
 // 首帧绘制前同步系统深浅色主题，避免暗色模式闪白。
 const SYNC_COLOR_MODE = `(()=>{try{const m=matchMedia("(prefers-color-scheme: dark)"),a=e=>{const d=document.documentElement;d.classList.toggle("dark",e.matches);d.style.colorScheme=e.matches?"dark":"light"};a(m);m.addEventListener("change",a)}catch(e){}})()`;
@@ -45,23 +45,11 @@ const readNavPrefs = createIsomorphicFn()
 		);
 	});
 
-// 装配随部署固定不变，客户端导航复用首次取到的结果；取失败时下次导航再取。
-let clientDeployment: ReturnType<typeof loadDeployment> | undefined;
-const fetchDeployment = createIsomorphicFn()
-	.server(() => loadDeployment())
-	.client(() => {
-		clientDeployment ??= loadDeployment().catch((error: unknown) => {
-			clientDeployment = undefined;
-			throw error;
-		});
-		return clientDeployment;
-	});
-
 export const Route = createRootRoute({
 	beforeLoad: async ({ location }) => {
 		const [deployment, user] = await Promise.all([
 			fetchDeployment(),
-			currentUser(),
+			fetchCurrentUser(),
 		]);
 		if (!user && location.pathname !== "/login") {
 			throw redirect({
@@ -72,20 +60,22 @@ export const Route = createRootRoute({
 		return { deployment, user };
 	},
 	// recent 为 null 表示加载失败（与空记录区分），由导航栏和首页各自提供重试。
+	// 只重取某条列表时不带上它；历史由 HistoryProvider 自己续读。
+	shouldReload: false,
 	loader: async ({ context }) => {
-		const base = { nav: readNavPrefs(), user: context.user };
+		const nav = readNavPrefs();
 		if (!context.user)
 			return {
-				...base,
+				nav,
 				recent: null,
 				understanding: false,
 				assessAvailable: false,
 			};
 		const [recent, availability] = await Promise.all([
-			recentSearches({ data: { size: RECENT_PAGE_SIZE } }).catch(() => null),
+			recentHistory({ data: { size: RECENT_PAGE_SIZE } }).catch(() => null),
 			searchAvailability(),
 		]);
-		return { ...base, recent, ...availability };
+		return { nav, recent, ...availability };
 	},
 	// head 读取 beforeLoad 返回的装配，须写在 beforeLoad 与 loader 之后：TS 按属性顺序推断路由类型。
 	head: ({ match }) => ({
@@ -112,8 +102,8 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
-	const { deployment } = Route.useRouteContext();
-	const { recent, user } = Route.useLoaderData();
+	const { deployment, user } = Route.useRouteContext();
+	const { recent } = Route.useLoaderData();
 	const login = useLocation({
 		select: (location) => location.pathname === "/login",
 	});
@@ -123,11 +113,11 @@ function RootComponent() {
 				<Outlet />
 			) : (
 				<ViewerPermissions value={permissionsFor(user)}>
-					<RecentsProvider initial={recent}>
+					<HistoryProvider initial={recent}>
 						<AppShell>
 							<Outlet />
 						</AppShell>
-					</RecentsProvider>
+					</HistoryProvider>
 				</ViewerPermissions>
 			)}
 		</DeploymentProvider>

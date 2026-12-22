@@ -10,10 +10,10 @@ import { search, suggest } from "#/capabilities/search/search";
 import {
 	createTurn,
 	deleteSearch,
-	listRecent,
 	loadThread,
 } from "#/capabilities/search/turn-store";
 import { linkedLists } from "#/capabilities/sourcing/lists";
+import { listHistory } from "#/capabilities/workspace/history";
 import { DomainError } from "#/kernel/errors";
 import type { ThreadTurn } from "#/kernel/search/explain";
 import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/kernel/search/keywords";
@@ -76,15 +76,13 @@ export const retryTurn = createServerFn({ method: "POST" })
 		started: await retryCompile(context.viewer.id, data.turnId),
 	}));
 
-export const recentSearches = createServerFn({ method: "GET" })
+export const recentHistory = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator((d: { after?: unknown; size?: unknown }) => ({
 		after: d.after,
 		size: Number(d.size),
 	}))
-	.handler(({ data, context }) =>
-		listRecent(context.viewer.id, data.size, data.after),
-	);
+	.handler(({ data, context }) => listHistory(context.viewer, data));
 
 export const searchAvailability = createServerFn({ method: "GET" })
 	.middleware([authenticated])

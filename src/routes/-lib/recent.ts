@@ -2,7 +2,6 @@ import { activeConditions } from "#/kernel/search/compile";
 import { keywordsOf, keywordTitle } from "#/kernel/search/keywords";
 import { labelsInSentence } from "#/kernel/search/query";
 import type { RecentSearch } from "#/kernel/search/turn";
-import type { CopilotSessionSummary } from "#/kernel/workspace-ops";
 
 export const NAV_RECENT_COUNT = 10;
 export const HOME_RECENT_COUNT = 8;
@@ -51,26 +50,4 @@ export function ago(record: { ageSeconds: number; at: string }): string {
 	if (s < 7 * DAY) return `${Math.floor(s / DAY)} 天前`;
 	const [year, month, day] = record.at.slice(0, 10).split("-").map(Number);
 	return s < 365 * DAY ? `${month}月${day}日` : `${year}年${month}月`;
-}
-
-export type HistoryItem = RecentSearch | CopilotSessionSummary;
-export const historyKey = (item: HistoryItem) =>
-	"id" in item ? `session:${item.id}` : item.turnId;
-export function standalone<T extends { rootTurnId?: string; turnId: string }>(
-	rows: T[],
-	sessions: CopilotSessionSummary[],
-) {
-	const linked = new Set(sessions.flatMap((s) => s.searchRootIds));
-	return rows.filter((row) => !linked.has(row.rootTurnId ?? row.turnId));
-}
-export function mergeHistory(
-	rows: RecentSearch[],
-	sessions: CopilotSessionSummary[],
-): HistoryItem[] {
-	if (!sessions.length) return rows;
-	const time = (item: HistoryItem) =>
-		Date.parse("id" in item ? item.updatedAt : (item.createdAt ?? item.at));
-	return [...sessions, ...standalone(rows, sessions)].sort(
-		(a, b) => time(b) - time(a),
-	);
 }

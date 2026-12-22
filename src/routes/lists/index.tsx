@@ -109,7 +109,7 @@ function Lists() {
 				variant="square"
 			/>
 			{visible.length ? (
-				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+				<div className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
 					{visible.map((l) => (
 						<SourcingListCard key={l.id} list={l} />
 					))}

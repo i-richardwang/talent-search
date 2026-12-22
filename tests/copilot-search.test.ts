@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { historyKey } from "#/kernel/history";
 import type {
 	CopilotStreamEvent,
 	CopilotTurnInput,
 } from "#/kernel/workspace-ops";
+import type { Actor } from "#/platform/auth/access";
 import {
 	account,
 	answerChat,
@@ -44,6 +46,7 @@ const { runCopilotTurn } = await import("#/agents/workspace/copilot");
 const { handleCopilotStream } = await import("#/surfaces/http/copilot-sse");
 const { handleAuth } = await import("#/platform/auth/auth");
 const { manageAccount } = await import("#/capabilities/admin/accounts");
+const { listHistory } = await import("#/capabilities/workspace/history");
 const { listRecent, loadThread } = await import(
 	"#/capabilities/search/turn-store"
 );
@@ -114,6 +117,11 @@ const views = async (userId: string) =>
 			[userId],
 		)
 	).rows.map((r) => [...r.person_ids].sort());
+
+const listedSessions = async (actor: Actor) =>
+	(await listHistory(actor, { size: 50 })).rows.filter(
+		(row) => row.kind === "session",
+	);
 
 const turnInput = (
 	messages: CopilotTurnInput["messages"],
@@ -187,7 +195,7 @@ test("AI 助手替用户搜人：对话与页面上的人名不进搜索理解�
 		"CS-A1",
 		"CS-A2",
 	]);
-	assert.equal((await listRecent(owner, 10)).rows.length, 1);
+	assert.equal((await listRecent(owner, 10)).length, 1);
 
 	assert.ok(capture.bodies.length > 0, "搜索理解确实被调用了");
 	for (const body of capture.bodies) {
@@ -289,7 +297,7 @@ test("按需求搜人：没配搜索理解时哪里都不出现；中途停下�
 			{ signal: stopping.signal, artifact: () => stopping.abort() },
 		),
 	);
-	const [stopped] = (await listRecent(owner, 1)).rows;
+	const [stopped] = await listRecent(owner, 1);
 	assert.ok(stopped);
 	const turn = (await loadThread(owner, stopped.turnId))?.at(-1);
 	assert.equal(turn?.fault, "stopped");
@@ -478,7 +486,6 @@ test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨�
 	assert.deepEqual(continued?.messages.at(-1)?.searches, [event.search]);
 	assert.equal(continued?.messages.length, 4);
 	assert.equal(continued?.latestTurnId, event.search.turnId);
-	assert.deepEqual(continued?.searchRootIds, [event.search.turnId]);
 	const failed = await eventsOf(
 		await streamRequest(operator, { ...body, sessionId }),
 	);
@@ -562,10 +569,7 @@ test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨�
 		assert.equal(recovered?.running, false);
 		assert.equal(recovered?.messages.at(-1)?.status, "failed");
 		assert.match(recovered?.messages.at(-1)?.text ?? "", /连接已重置/);
-		assert.equal(
-			(await sessions.listCopilotSessions(actor))[0]?.running,
-			false,
-		);
+		assert.equal((await listedSessions(actor))[0]?.running, false);
 		assert.deepEqual(await eventsOf(await join("GET")), [
 			{ type: "error", message: "连接已重置，这一轮未能完成，请重试" },
 		]);
@@ -615,7 +619,7 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 		);
 	assert.equal(await visible(owner.id), 2);
 	assert.equal(await visible(other.id), 0);
-	assert.deepEqual(await sessions.listCopilotSessions(other), []);
+	assert.deepEqual(await listedSessions(other), []);
 	assert.equal(await sessions.loadCopilotSession(other, id), null);
 	assert.equal(await sessions.deleteCopilotSession(other, id), false);
 	await assert.rejects(
@@ -655,8 +659,8 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 		resolveDeployment({ TALENT_EDITION: "search" }),
 		async () => {
 			assert.equal(await visible(owner.id), 0);
+			assert.deepEqual(await listedSessions(owner), []);
 			for (const run of [
-				() => sessions.listCopilotSessions(owner),
 				() => sessions.loadCopilotSession(owner, id),
 				() => sessions.createCopilotSession(owner, { title: "" }),
 				() =>
@@ -714,7 +718,7 @@ test("断开当前页面后，重新订阅的两个页面都能看到后续正�
 		});
 		await reached.promise;
 		await response.body?.cancel();
-		assert.equal((await sessions.listCopilotSessions(actor))[0]?.running, true);
+		assert.equal((await listedSessions(actor))[0]?.running, true);
 		const subscribe = () =>
 			handleCopilotStream(
 				new Request(`${ORIGIN}/api/copilot?sessionId=${id}`, {
@@ -773,13 +777,13 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 	const pending = await sessions.loadCopilotSession(actor, id);
 	assert.equal(pending?.messages.length, 2);
 	assert.equal(pending?.running, true);
-	assert.equal((await sessions.listCopilotSessions(actor))[0]?.running, true);
+	assert.equal((await listedSessions(actor))[0]?.running, true);
 	await assert.rejects(start(second.turnId), sessions.CopilotConflict);
 	await pool.query(
 		"update run set lease_until = now() - interval '1 second' where kind = 'copilot' and subject_id = $1",
 		[id],
 	);
-	assert.equal((await sessions.listCopilotSessions(actor))[0]?.running, false);
+	assert.equal((await listedSessions(actor))[0]?.running, false);
 	const { assistantMessageId, run } = await start(second.turnId);
 	assert.equal(
 		await sessions.finishCopilotTurn(
@@ -809,8 +813,9 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 	assert.equal(detail?.latestTurnId, last.turnId);
 	assert.equal(detail?.searchRootId, second.turnId);
 	assert.deepEqual(
-		new Set(detail?.searchRootIds),
-		new Set([first.turnId, second.turnId]),
+		(await listHistory(actor, { size: 50 })).rows.map(historyKey),
+		[`session:${id}`],
+		"两条搜索都归在这段对话名下，不另占一行",
 	);
 });
 

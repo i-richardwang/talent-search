@@ -1,11 +1,10 @@
-import { ChevronDownIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronLeftIcon, XIcon } from "lucide-react";
 import {
 	type ComponentProps,
 	createContext,
 	type ReactNode,
 	use,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -54,18 +53,21 @@ export function useElementWidth() {
 	}, []);
 	return { ref, width };
 }
-export interface ContentDetailSlot {
-	container: HTMLDivElement | null;
-	/** 工作区足够宽时与列表平铺分栏；偏窄时切为聚焦详情页（列表保持挂载，返回不丢滚动）。 */
-	split: boolean;
-	setActive: (active: boolean) => void;
-}
-export const ContentDetailContext = createContext<ContentDetailSlot | null>(
-	null,
-);
-const NavDrawerAnchor = createContext<HTMLElement | null>(null);
 
-const DETAIL_SPLIT_MIN = 900;
+/** 工作区宽过它就把列表与详情并排，不够就让详情占满；app-layout.css 的容器查询是同一个值。 */
+export const WORKSPACE_SPLIT_MIN = 880;
+/** 并排时列表至少留这么宽。 */
+const WORKSPACE_LIST_MIN = 420;
+
+const WorkspaceWidth = createContext<number | null>(null);
+
+/** 此刻是不是并排；服务端与首次测量前按并排算。只给行为用，摆放由样式决定。 */
+export function useWorkspaceSplit() {
+	const width = use(WorkspaceWidth);
+	return width === null || width >= WORKSPACE_SPLIT_MIN;
+}
+
+const NavDrawerAnchor = createContext<HTMLElement | null>(null);
 
 /** 导航栏宽度（px），默认值与 --container-nav 保持一致。 */
 export const NAV_WIDTH = { default: 280, max: 400, min: 240 } as const;
@@ -250,30 +252,119 @@ export function AppContent({
 	right?: ReactNode;
 }) {
 	const workspace = useElementWidth();
-	const [detailSlot, setDetailSlot] = useState<HTMLDivElement | null>(null);
-	const [detailActive, setDetailActive] = useState(false);
-	const split = workspace.width === null || workspace.width >= DETAIL_SPLIT_MIN;
-	const focus = detailActive && !split;
-	const slot = useMemo<ContentDetailSlot>(
-		() => ({ container: detailSlot, split, setActive: setDetailActive }),
-		[detailSlot, split],
-	);
 	return (
 		<div className="ui-app-content">
 			<div className="ui-app-content-card">
-				<div
-					className="ui-app-workspace"
-					data-detail-focus={focus || undefined}
-					ref={workspace.ref}
-				>
-					<div className="ui-app-workspace-main">
-						<ContentDetailContext value={slot}>{children}</ContentDetailContext>
-					</div>
-					<div className="ui-app-workspace-detail" ref={setDetailSlot} />
+				<div className="ui-app-workspace" ref={workspace.ref}>
+					<WorkspaceWidth value={workspace.width}>{children}</WorkspaceWidth>
 				</div>
 				{right}
 			</div>
 		</div>
+	);
+}
+
+interface PaneSize {
+	width: number;
+	min: number;
+	max: number;
+	fallback: number;
+	onChange: (width: number) => void;
+}
+
+/**
+ * 全站唯一的「列表 + 详情」分栏。工作区够宽时并排，不够时详情占满、列表隐藏但保持挂载。
+ * 摆放全由容器查询决定：服务端直出就是最终的样子，跨过断点也不重新挂载详情。
+ */
+export function WorkspaceSplit({
+	children,
+	detail,
+	aside,
+	label,
+	size,
+}: {
+	children: ReactNode;
+	/** 打开的详情；没有时为 null。 */
+	detail: ReactNode;
+	/** 没有打开详情时占着侧栏的内容，只在并排时出现。 */
+	aside?: ReactNode;
+	label?: string;
+	/** 给了就能拖动调宽，不给按工作区的比例。 */
+	size?: PaneSize;
+}) {
+	const workspace = use(WorkspaceWidth);
+	const pane = detail || aside;
+	const props = {
+		"aria-label": label,
+		className: "ui-app-workspace-detail",
+		"data-aside": detail ? undefined : true,
+	};
+	return (
+		<div className="ui-app-split" data-detail={detail ? true : undefined}>
+			<div className="ui-app-workspace-main">{children}</div>
+			{pane &&
+				(size ? (
+					<DraggablePanel
+						{...props}
+						classNames={{ content: "ui-app-workspace-pane" }}
+						defaultSize={size.fallback}
+						maxWidth={
+							workspace === null
+								? size.max
+								: Math.max(
+										size.min,
+										Math.min(size.max, workspace - WORKSPACE_LIST_MIN),
+									)
+						}
+						minWidth={size.min}
+						onSizeChange={size.onChange}
+						showHandleWideArea={false}
+						size={size.width}
+					>
+						{pane}
+					</DraggablePanel>
+				) : (
+					<aside {...props} data-fluid>
+						{pane}
+					</aside>
+				))}
+		</div>
+	);
+}
+
+/** 离开详情的按钮：并排时在右边关闭，占满时在左边返回列表，两个都画、由样式留一个。 */
+export function DetailBack({
+	title,
+	...props
+}: Omit<ComponentProps<typeof ActionIcon>, "icon" | "size"> & {
+	title: string;
+}) {
+	return (
+		<ActionIcon
+			aria-label={title}
+			className="ui-app-detail-back"
+			icon={ChevronLeftIcon}
+			size="header"
+			title={title}
+			tooltipProps={{ hotkey: "esc" }}
+			{...props}
+		/>
+	);
+}
+
+export function DetailClose(
+	props: Omit<ComponentProps<typeof ActionIcon>, "icon" | "size" | "title">,
+) {
+	return (
+		<ActionIcon
+			aria-label="关闭"
+			className="ui-app-detail-close"
+			icon={XIcon}
+			size="header"
+			title="关闭"
+			tooltipProps={{ hotkey: "esc" }}
+			{...props}
+		/>
 	);
 }
 

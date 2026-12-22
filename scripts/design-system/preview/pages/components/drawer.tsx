@@ -209,7 +209,7 @@ function Usage() {
 	return (
 		<ExampleGrid>
 			<Example
-				description="看一位候选人是一次阅读，用抽屉；需要两侧反复对照时才用并列栏。滑出之后再离开，用 afterClose。"
+				description="盖在当前屏上的一次阅读用抽屉，滑出之后再离开用 afterClose。"
 				title="一次阅读"
 			>
 				<DetailDrawer />
@@ -224,7 +224,7 @@ export function DrawerPage() {
 			facts={["从右边滑出", "标题、动作与关闭", "宽度可调"]}
 			rules={{
 				notes: [
-					"一次阅读用 Drawer，两侧反复对照才用并列栏。",
+					"盖在当前屏上的一次阅读用 Drawer；列表里打开一条详情用 WorkspaceSplit。",
 					"抽屉挂在打开它的组件里，用受控的 open，关闭走 onClose；滑出之后要做的事放 afterClose。",
 					"尺寸用 width，不覆盖面板的圆角、内边距和投影；要跟着视口收窄就写 min(…)。",
 					"标题旁的动作放 extra，排在关闭按钮左边。",

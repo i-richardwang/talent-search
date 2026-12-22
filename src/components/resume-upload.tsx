@@ -1,4 +1,3 @@
-import { useBlocker } from "@tanstack/react-router";
 import { UploadIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { emptyTouch, TouchFields } from "#/components/touch-fields";
@@ -11,6 +10,7 @@ import { Modal, ModalBody, ModalFooter } from "#/components/ui/modal";
 import { Progress } from "#/components/ui/progress";
 import { toast } from "#/components/ui/toast";
 import { Upload } from "#/components/ui/upload";
+import { useUnsavedBlocker } from "#/components/use-unsaved-blocker";
 import { optionalTouchSchema, type Touch } from "#/kernel/touch";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import { addResume } from "#/surfaces/rpc/talent-functions";
@@ -76,11 +76,7 @@ export function ResumeUpload({
 	const parsedTouch = optionalTouchSchema.safeParse(touch);
 	const invalidTouch = !parsedTouch.success;
 
-	useBlocker({
-		disabled: !uploading,
-		enableBeforeUnload: uploading,
-		shouldBlockFn: () => uploading,
-	});
+	useUnsavedBlocker(uploading);
 
 	function close() {
 		setOutcome("cancelled");

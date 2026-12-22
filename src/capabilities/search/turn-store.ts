@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { randomBytes } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { DomainError } from "#/kernel/errors";
 import { RUN_INTERRUPTED } from "#/kernel/run";
 import { type AttemptFault, FAULT_COPY } from "#/kernel/search/attempt-fault";
@@ -14,12 +14,7 @@ import {
 	type SearchSpec,
 } from "#/kernel/search/spec";
 import type { TraceStep } from "#/kernel/search/trace";
-import type {
-	RecentPage,
-	RecentSearch,
-	SearchMode,
-	Turn,
-} from "#/kernel/search/turn";
+import type { RecentSearch, SearchMode, Turn } from "#/kernel/search/turn";
 import { recordSearch } from "#/platform/audit/audit";
 import { db } from "#/platform/db";
 import {
@@ -377,78 +372,34 @@ export async function loadThread(
 	}));
 }
 
-const RECENT_PAGE_MAX = 50;
-
-function recentCursor(raw: unknown): [string, string] | null {
-	if (raw == null) return null;
-	if (typeof raw !== "string" || raw.length > 160)
-		throw new DomainError("搜索记录游标无效");
-	let value: unknown;
-	try {
-		value = JSON.parse(raw);
-	} catch {
-		throw new DomainError("搜索记录游标无效");
-	}
-	if (
-		!Array.isArray(value) ||
-		value.length !== 2 ||
-		typeof value[0] !== "string" ||
-		!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(value[0]) ||
-		!Number.isFinite(Date.parse(value[0])) ||
-		typeof value[1] !== "string" ||
-		!/^[\w-]{1,64}$/.test(value[1])
-	)
-		throw new DomainError("搜索记录游标无效");
-	return [value[0], value[1]];
+/** 本人停在链尾的搜索，一条链一行；where 决定取哪些，新的在前。 */
+export async function searchTails(
+	store: Pick<Db, "execute">,
+	where: SQL,
+	limit: number,
+): Promise<RecentSearch[]> {
+	const { rows } = await store.execute<RecentSearch>(sql`
+		select ${searchTurn.id} as "turnId",
+			coalesce(${searchTurn.spec}, parent.spec) as spec, root.raw_text as title,
+			case when not ${unsettled} then null
+				when ${currentFault} is not null then 'failed' else 'working' end as status,
+			extract(epoch from now() - ${searchTurn.createdAt})::int as "ageSeconds",
+			to_char(${searchTurn.createdAt}, 'YYYY-MM-DD HH24:MI') as at
+		from ${searchTurn}
+			join search_turn root on root.id = ${searchTurn.rootTurnId}
+			left join search_turn parent on parent.id = ${searchTurn.parentTurnId}
+			${latestCompile}
+		where ${where} and not exists (
+			select 1 from search_turn next where next.parent_turn_id = ${searchTurn.id})
+		order by ${searchTurn.createdAt} desc, ${searchTurn.id} desc limit ${limit}`);
+	return rows;
 }
 
-export async function listRecent(
+export function listRecent(
 	owner: string,
 	size: number,
-	after?: unknown,
-): Promise<RecentPage> {
-	const cursor = recentCursor(after);
-	const limit = Math.min(Math.max(Math.trunc(size) || 1, 1), RECENT_PAGE_MAX);
-	return db.transaction(
-		async (store) => {
-			const found = await store.execute<{ n: number }>(
-				sql`select count(*)::int as n from search_turn
-					where parent_turn_id is null and owner_id = ${owner}`,
-			);
-			const result = await store.execute<
-				RecentSearch & { cursorAt: string }
-			>(sql`
-				select ${searchTurn.id} as "turnId", ${searchTurn.rootTurnId} as "rootTurnId",
-					coalesce(${searchTurn.spec}, parent.spec) as spec, root.raw_text as title,
-					case when not ${unsettled} then null
-						when ${currentFault} is not null then 'failed' else 'working' end as status,
-					extract(epoch from now() - ${searchTurn.createdAt})::int as "ageSeconds",
-					to_char(${searchTurn.createdAt}, 'YYYY-MM-DD HH24:MI') as at,
-					to_char(${searchTurn.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') || 'Z' as "cursorAt"
-				from ${searchTurn}
-					join search_turn root on root.id = ${searchTurn.rootTurnId}
-					left join search_turn parent on parent.id = ${searchTurn.parentTurnId}
-					${latestCompile}
-				where ${searchTurn.ownerId} = ${owner} and not exists (
-					select 1 from search_turn next where next.parent_turn_id = ${searchTurn.id})
-				${cursor ? sql`and (${searchTurn.createdAt}, ${searchTurn.id}) < (${cursor[0]}::timestamptz, ${cursor[1]})` : sql``}
-				order by ${searchTurn.createdAt} desc, ${searchTurn.id} desc limit ${limit + 1}`);
-			const rows = result.rows.slice(0, limit);
-			const last = rows.at(-1);
-			return {
-				total: found.rows[0]?.n ?? 0,
-				rows: rows.map(({ cursorAt, ...row }) => ({
-					...row,
-					createdAt: cursorAt,
-				})),
-				next:
-					result.rows.length > limit && last
-						? JSON.stringify([last.cursorAt, last.turnId])
-						: null,
-			};
-		},
-		{ isolationLevel: "repeatable read" },
-	);
+): Promise<RecentSearch[]> {
+	return searchTails(db, sql`${searchTurn.ownerId} = ${owner}`, size);
 }
 
 export async function deleteSearch(

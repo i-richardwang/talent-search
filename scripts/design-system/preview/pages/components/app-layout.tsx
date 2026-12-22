@@ -17,13 +17,15 @@ import {
 	AppNavDrawer,
 	AppNavHeader,
 	AppNavIdentity,
+	DetailBack,
+	DetailClose,
 	NavHeader,
 	NavHeaderTitle,
+	WorkspaceSplit,
 } from "#/components/ui/app-layout";
 import { Avatar } from "#/components/ui/avatar";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
-import { DraggablePanel } from "#/components/ui/draggable-panel";
 import { NavGroup, NavGroups, NavItem } from "#/components/ui/nav-item";
 import {
 	Table,
@@ -39,7 +41,7 @@ import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { stay } from "../../kit/stay";
 
-type Columns = "one" | "two";
+type Columns = "list" | "detail";
 
 function Nav() {
 	const [open, setOpen] = useState(["recent"]);
@@ -120,7 +122,8 @@ function RecentRows() {
 }
 
 function Playground() {
-	const [columns, setColumns] = useState<Columns>("two");
+	const [columns, setColumns] = useState<Columns>("detail");
+	const [width, setWidth] = useState(360);
 	return (
 		<div className="flex flex-col gap-4">
 			<Controls>
@@ -128,8 +131,8 @@ function Playground() {
 					<Segmented<Columns>
 						onChange={setColumns}
 						options={[
-							{ label: "一栏", value: "one" },
-							{ label: "两栏", value: "two" },
+							{ label: "只有列表", value: "list" },
+							{ label: "打开详情", value: "detail" },
 						]}
 						value={columns}
 					/>
@@ -149,32 +152,45 @@ function Playground() {
 						<Nav />
 					</AppNav>
 					<AppContent>
-						<div className="flex min-h-0 flex-1">
-							<div className="flex min-w-0 flex-1 flex-col">
-								<NavHeader
-									left={<NavHeaderTitle as="h2">名单</NavHeaderTitle>}
-									right={<Button size="small">选择</Button>}
-								/>
-								<p className="px-4 text-fg-secondary text-sm">
-									这一栏的内容自己决定滚动。
-								</p>
-							</div>
-							<DraggablePanel
-								className="h-full"
-								defaultSize={320}
-								expand={columns === "two"}
-								maxWidth={480}
-								minWidth={280}
-								showHandleWideArea={false}
-							>
-								<NavHeader
-									left={<NavHeaderTitle as="h2">对话</NavHeaderTitle>}
-								/>
-								<p className="px-4 text-fg-secondary text-sm">
-									并排的一栏可以拖动调宽，边就是和左边之间的竖线。
-								</p>
-							</DraggablePanel>
-						</div>
+						<WorkspaceSplit
+							detail={
+								columns === "detail" && (
+									<>
+										<NavHeader
+											left={
+												<>
+													<DetailBack
+														onClick={() => setColumns("list")}
+														title="返回名单"
+													/>
+													<NavHeaderTitle as="h2">候选人 A</NavHeaderTitle>
+												</>
+											}
+											right={<DetailClose onClick={() => setColumns("list")} />}
+										/>
+										<p className="px-4 text-fg-secondary text-sm">
+											工作区窄于 880px 时这一栏占满，关闭换成左边的返回。
+										</p>
+									</>
+								)
+							}
+							label="人员详情"
+							size={{
+								fallback: 360,
+								max: 480,
+								min: 280,
+								onChange: setWidth,
+								width,
+							}}
+						>
+							<NavHeader
+								left={<NavHeaderTitle as="h2">名单</NavHeaderTitle>}
+								right={<Button size="small">选择</Button>}
+							/>
+							<p className="px-4 text-fg-secondary text-sm">
+								这一栏的内容自己决定滚动。
+							</p>
+						</WorkspaceSplit>
 					</AppContent>
 				</AppLayout>
 			</Stage>
@@ -394,7 +410,7 @@ export function AppLayoutPage() {
 					"卡片自己不滚动：卡片里的每一栏各自决定滚动归谁。",
 					"每一栏顶上一条 NavHeader，高度读 --nav-header-height；标题用 NavHeaderTitle，主栏是 h1，侧栏是 h2。",
 					"宽度不够时 left 让：标题截断，left 里放不下的在自己的格里裁掉，不会画到 right 的动作底下；right 的动作以图标按钮为主，宽度不变。",
-					"并排的侧栏用 DraggablePanel，它的边就是两栏之间的竖线，不另画面。",
+					"列表加详情用 WorkspaceSplit：工作区 880px 起并排，窄了详情占满；给 size 时侧栏可以拖宽，它的边就是两栏之间的竖线，不另画面。",
 					"从左边滑出的一栏用 AppNavDrawer：和导航栏同一块画布，给 title 时顶上一行是标题和关闭钮；不给时由内容自己出头部（窄屏的导航：导航栏顶上那一行里收起开关那一格换成关闭钮）。",
 					"导航栏里打开的 AppNavDrawer 传 anchored：它从导航栏右缘滑出、盖在卡片上，没有背板，点别处不收起，Esc 或关闭钮收起。",
 					"首页那一屏用 AppHome：页头浮在顶上不占高，问句、输入面和下面的内容排成一列；放得下时整列上下居中、输入面靠近中线，有待办或清单时设置 dashboard，从顶上排起。",

@@ -6,10 +6,10 @@ import {
 	useNavigate,
 	useParams,
 } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import { useDeployment } from "#/components/deployment-context";
 import { SearchLists } from "#/components/sourcing-list-actions";
+import { useWorkspaceSplit } from "#/components/ui/app-layout";
 import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import {
@@ -28,18 +28,15 @@ import { loadWorkbench } from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";
 import { useCommit } from "../../-lib/commit";
 import { ConversationDrawer } from "./-components/conversation-drawer";
-import { DetailModal } from "./-components/detail-modal";
 import { KeyHelp } from "./-components/key-help";
 import { QueryHeader } from "./-components/query-header";
 import { ResultList } from "./-components/result-list";
-import { SidePanel } from "./-components/side-panel";
 import { answerAt, Note, Process, Thread } from "./-components/thread";
 import { WorkspaceLayout } from "./-components/workspace-layout";
 import { WorkspaceNotices } from "./-components/workspace-notices";
 import { useAttempt } from "./-lib/attempt";
 import { useCloseDetail, useEditQuery } from "./-lib/edit-query";
 import { useKeyboardFlow } from "./-lib/keyboard-flow";
-import { useWorkspaceSize } from "./-lib/media";
 import { listWait, useNavPhase } from "./-lib/nav-phase";
 import { usePicking, usePicks } from "./-lib/picks";
 import {
@@ -105,7 +102,7 @@ function Workbench() {
 	}, [commitError]);
 
 	const nav = useNavPhase();
-	// 后台处理始终针对链尾轮次，查看历史轮次时仍持续轮询最新进度
+	// 后台处理始终针对链尾轮次，查看历史轮次时也接着看它的进度
 	const {
 		working,
 		fault: attemptFault,
@@ -118,21 +115,8 @@ function Workbench() {
 	const { abilities, copilot } = useViewerPermissions();
 	const workspace = useWorkspaceContext();
 	const editable = copilot || mode === "keyword" || understanding;
-	const size = useWorkspaceSize();
-	const { wide } = size;
+	const wide = useWorkspaceSplit();
 	const open = Boolean(personId);
-	// 仅移动挂载点，跨越并排布局断点时保留档案的页签、草稿和页面上下文。
-	const [host, setHost] = useState<HTMLDivElement | null>(null);
-	const place = useCallback(
-		(slot: HTMLDivElement | null) => {
-			if (!slot) return;
-			const target = host ?? document.createElement("div");
-			slot.append(target);
-			if (!host) setHost(target);
-		},
-		[host],
-	);
-	const detail = open ? <div ref={place} /> : null;
 	const closeDetail = useCloseDetail(turnId, view);
 	const {
 		composer,
@@ -271,16 +255,15 @@ function Workbench() {
 
 	return (
 		<>
-			{open &&
-				host &&
-				createPortal(
-					<SearchResultContext value={activeResult}>
-						<Outlet />
-					</SearchResultContext>,
-					host,
-				)}
 			<WorkspaceLayout
-				size={size}
+				conversation={wide && conversation}
+				detail={
+					open && (
+						<SearchResultContext value={activeResult}>
+							<Outlet />
+						</SearchResultContext>
+					)
+				}
 				header={
 					<QueryHeader
 						onHelp={() => setHelp(true)}
@@ -369,20 +352,6 @@ function Workbench() {
 						turnId={turnId}
 						view={view}
 					/>
-				}
-				panel={
-					(open || conversation) && (
-						<SidePanel
-							conversation={conversation}
-							workspaceWidth={size.width}
-							detail={detail}
-						/>
-					)
-				}
-				detailModal={
-					<DetailModal onClose={() => void closeDetail()} open={open}>
-						{detail}
-					</DetailModal>
 				}
 			/>
 			<KeyHelp

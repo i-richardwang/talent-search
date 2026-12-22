@@ -2,13 +2,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import type { QueryInput } from "#/kernel/search/spec";
 import { commitTurn } from "#/surfaces/rpc/search-functions";
-import { useRecents } from "./recents";
+import { useHistory } from "./history";
 
 export const COMMIT_FAILED = "没能提交这次搜索，请重试。";
 
 export function useCommit() {
 	const navigate = useNavigate();
-	const { reload } = useRecents();
+	const { changed } = useHistory();
 	// 串行提交，防止并发写入导致旧响应覆盖新结果
 	const inFlight = useRef(false);
 	const [error, setError] = useState<string | null>(null);
@@ -25,7 +25,7 @@ export function useCommit() {
 				to: "/s/$turnId",
 				params: { turnId },
 			});
-			void reload();
+			void changed();
 			return true;
 		} catch {
 			setError(COMMIT_FAILED);

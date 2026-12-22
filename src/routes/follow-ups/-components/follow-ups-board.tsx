@@ -1,6 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarClockIcon, SearchXIcon, UsersIcon } from "lucide-react";
-import type { ReactNode } from "react";
 import { Roster } from "#/components/roster-cells";
 import {
 	FOLLOW_FILTER_OPTIONS,
@@ -41,14 +40,12 @@ export function FollowUpsBoard({
 	actions,
 	pending = false,
 	today,
-	children,
 }: {
 	board: FollowUpsData;
 	search: FollowUpSearch;
 	actions: FollowUpActions;
 	pending?: boolean;
 	today: string;
-	children?: ReactNode;
 }) {
 	const navigate = useNavigate();
 	const view = search.view ?? "due";
@@ -175,7 +172,6 @@ export function FollowUpsBoard({
 					/>
 				)}
 			</ListSurface>
-			{children}
 		</AdminPage>
 	);
 }

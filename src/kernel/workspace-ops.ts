@@ -408,7 +408,6 @@ export const copilotSessionSummary = z.object({
 	title: z.string().max(200),
 	searchRootId: copilotSearch.shape.turnId.nullable(),
 	latestTurnId: copilotSearch.shape.turnId.nullable(),
-	searchRootIds: z.array(copilotSearch.shape.turnId),
 	running: z.boolean(),
 	createdAt: z.iso.datetime(),
 	updatedAt: z.iso.datetime(),

@@ -1,11 +1,7 @@
-import {
-	createFileRoute,
-	Outlet,
-	redirect,
-	useLocation,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { auditList } from "#/surfaces/rpc/admin-functions";
-import { AdminPage, useListPending } from "../-components/admin-page";
+import { AdminPage, useListTarget } from "../-components/admin-page";
+import { MasterDetail } from "../-components/master-detail";
 import { titled } from "../-lib/page-title";
 import { AuditTable } from "./-components/audit-table";
 import { auditSearch } from "./-search";
@@ -28,23 +24,19 @@ export const Route = createFileRoute("/audit")({
 function Audit() {
 	const list = Route.useLoaderData();
 	const { q, view } = Route.useSearch();
-	const pending = useListPending("/audit");
-	const target = useLocation({
-		select: (l) =>
-			l.pathname === "/audit" ? auditSearch(l.search) : undefined,
-		structuralSharing: true,
-	});
+	const target = useListTarget("/audit");
 	return (
-		<AdminPage title="审计">
-			<AuditTable
-				list={list}
-				pending={pending}
-				q={q}
-				view={view ?? "operations"}
-				activeView={(target ? target.view : view) ?? "operations"}
-				targetQuery={target?.q ?? q}
-			/>
-			<Outlet />
-		</AdminPage>
+		<MasterDetail>
+			<AdminPage title="审计">
+				<AuditTable
+					list={list}
+					pending={target !== undefined}
+					q={q}
+					view={view ?? "operations"}
+					activeView={(target ? target.view : view) ?? "operations"}
+					targetQuery={target?.q ?? q}
+				/>
+			</AdminPage>
+		</MasterDetail>
 	);
 }

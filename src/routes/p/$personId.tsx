@@ -16,6 +16,7 @@ import { fetchPerson } from "#/surfaces/rpc/people-functions";
 import { PageHeader } from "../-components/page-header";
 import { useLocalDay } from "../-lib/local-day";
 import { pageTitle } from "../-lib/page-title";
+import { useSignedInCheck } from "../-lib/viewer";
 
 export const Route = createFileRoute("/p/$personId")({
 	loader: async ({ params }) => {
@@ -97,6 +98,7 @@ function MissingProfile() {
 
 function FailedProfile({ reset }: { reset: () => void }) {
 	const router = useRouter();
+	useSignedInCheck();
 	return (
 		<>
 			<PageHeader title="人员档案" />

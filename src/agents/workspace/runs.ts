@@ -96,8 +96,12 @@ async function execute(
 			.then(() => saveCopilotProgress(actor, sessionId, messageId, patch))
 			.catch(() => console.error("未能保存对话进度"));
 	};
-	const progressed = () => {
-		saveTimer ??= setTimeout(saveProgress, PROGRESS_SAVE_MS);
+	const progressed = (delay = PROGRESS_SAVE_MS) => {
+		if (delay === 0 && saveTimer) {
+			clearTimeout(saveTimer);
+			saveTimer = null;
+		}
+		saveTimer ??= setTimeout(saveProgress, delay);
 	};
 
 	let result: CopilotTurnResult | undefined;
@@ -119,7 +123,8 @@ async function execute(
 						upsertSearch(snapshot.searches, event.search);
 					emit(event);
 				}
-				progressed();
+				// 发起的搜索马上挂到这段对话名下，历史里才不会先冒出一条独立的搜索。
+				progressed(event.type === "search" ? 0 : undefined);
 			},
 		});
 	} catch (error) {

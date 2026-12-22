@@ -78,7 +78,7 @@ export function ExperienceFields({
 								/>
 							</div>
 
-							<div className="grid items-start gap-3 sm:grid-cols-2">
+							<div className="grid items-start gap-3 @md:grid-cols-2">
 								<Form.Field
 									label="公司"
 									layout="vertical"

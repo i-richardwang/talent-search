@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { UploadIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { ResumeUpload } from "#/components/resume-upload";
 import { Button } from "#/components/ui/button";
 import { Tabs } from "#/components/ui/tabs";
@@ -49,14 +49,12 @@ export function CandidateBoard({
 	actions,
 	pending = false,
 	today,
-	children,
 }: {
 	board: CandidateBoardData;
 	search: CandidateSearch;
 	actions: CandidateActions;
 	pending?: boolean;
 	today: string;
-	children?: ReactNode;
 }) {
 	const { abilities } = useViewerPermissions();
 	const operate = abilities["pool:operate"];
@@ -161,7 +159,6 @@ export function CandidateBoard({
 					refreshImports={actions.refresh}
 				/>
 			)}
-			{children}
 		</ResumeDrop>
 	);
 }

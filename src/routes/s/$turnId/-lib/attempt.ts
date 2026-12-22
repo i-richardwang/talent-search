@@ -1,10 +1,12 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import type { TraceStep } from "#/kernel/search/trace";
 import type { CompileStreamEvent, Progress, Turn } from "#/kernel/search/turn";
-import { followRunStream } from "#/routes/-lib/run-stream";
 import { retryTurn } from "#/surfaces/rpc/search-functions";
+import { useHistory } from "../../../-lib/history";
+import { refreshSection } from "../../../-lib/refresh";
+import { followRunStream } from "../../../-lib/run-stream";
 
 type Live = Progress & { fault: AttemptFault | null };
 
@@ -12,17 +14,14 @@ const compileUrl = (turnId: string, afterSeq = 0) =>
 	`/api/search/compile?turnId=${encodeURIComponent(turnId)}&afterSeq=${afterSeq}`;
 
 /** 这一轮还没理解完时订阅它的进度：每一步即时到达，理解完刷新页面数据，没完成给出原因。 */
-export function useAttempt(
-	latest: Turn,
-	onChange?: () => void,
-): {
+export function useAttempt(latest: Turn): {
 	working: boolean;
 	fault: AttemptFault | null;
 	retry: () => void;
-	stop: () => void;
 	progress: Progress | null;
 } {
 	const router = useRouter();
+	const history = useHistory();
 	const turnId = latest.id;
 	const { settled } = latest;
 	const [read, setRead] = useState<{ turnId: string; state: Live } | null>(
@@ -41,6 +40,10 @@ export function useAttempt(
 	const fault = settled ? null : state.fault;
 	const working = !settled && fault === null;
 	const { startedAt } = state;
+	const ended = useEffectEvent((next: AttemptFault | null) => {
+		void history.reload();
+		if (next === null) void refreshSection(router, "/s/$turnId");
+	});
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: round 只用来在重试后重建订阅
 	useEffect(() => {
@@ -60,18 +63,17 @@ export function useAttempt(
 					trace = [...trace, event.step];
 					show(null);
 				} else if (event.type === "settled") {
-					onChange?.();
-					void router.invalidate();
+					ended(null);
 				} else {
-					onChange?.();
 					show(event.fault);
+					ended(event.fault);
 				}
 			},
 		}).catch(() => {
 			if (!signal.aborted) show("broken");
 		});
 		return () => controller.abort();
-	}, [working, turnId, round, router]);
+	}, [working, turnId, round]);
 
 	const retry = () =>
 		retryTurn({ data: { turnId } })
@@ -81,21 +83,16 @@ export function useAttempt(
 					state: { trace: [], startedAt: Date.now(), fault: null },
 				});
 				setRound((n) => n + 1);
-				onChange?.();
+				void history.reload();
 			})
 			.catch(() => {
 				setRead({ turnId, state: { ...state, fault: "broken" } });
 			});
 
-	const stop = () => {
-		void fetch(compileUrl(turnId), { method: "DELETE" }).catch(() => {});
-	};
-
 	return {
 		working,
 		fault,
 		retry,
-		stop,
 		progress: settled
 			? null
 			: { trace: state.trace, startedAt: state.startedAt },

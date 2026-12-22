@@ -309,7 +309,7 @@ export function ResultList({
 					</Text>
 					{owner && (
 						<Text
-							className="ms-auto inline-flex shrink-0 items-center gap-1 max-sm:hidden"
+							className="ms-auto inline-flex shrink-0 items-center gap-1 @max-lg:hidden"
 							size="xs"
 							title={`${STATUS_FIELD.owner}：${owner}`}
 							type="tertiary"

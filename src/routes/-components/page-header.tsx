@@ -82,22 +82,11 @@ export function PageHeader({
 	);
 }
 
-export function PageHeaderMenu({
-	items,
-	narrowOnly = false,
-}: {
-	items: DropdownItem[];
-	narrowOnly?: boolean;
-}) {
+export function PageHeaderMenu({ items }: { items: DropdownItem[] }) {
 	return (
 		<DropdownMenuRoot>
 			<DropdownMenuTrigger>
-				<ActionIcon
-					className={narrowOnly ? "md:hidden" : undefined}
-					icon={MoreHorizontalIcon}
-					size="header"
-					title="更多操作"
-				/>
+				<ActionIcon icon={MoreHorizontalIcon} size="header" title="更多操作" />
 			</DropdownMenuTrigger>
 			<DropdownMenuPortal>
 				<DropdownMenuPositioner align="end">

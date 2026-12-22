@@ -1,4 +1,3 @@
-import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -17,6 +16,7 @@ import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
+import { useUnsavedBlocker } from "#/components/use-unsaved-blocker";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import {
 	type Abilities,
@@ -113,11 +113,7 @@ export function TokenDialog({
 	onClose: () => void;
 }) {
 	const [busy, setBusy] = useState(false);
-	useBlocker({
-		disabled: !busy,
-		enableBeforeUnload: busy,
-		shouldBlockFn: () => busy,
-	});
+	useUnsavedBlocker(busy);
 	return (
 		<Modal
 			closable={!busy}

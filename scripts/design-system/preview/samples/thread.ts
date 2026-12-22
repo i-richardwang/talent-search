@@ -1,6 +1,6 @@
+import type { HistoryItem } from "#/kernel/history";
 import type { ConditionExplained, ThreadTurn } from "#/kernel/search/explain";
 import type { TraceStep } from "#/kernel/search/trace";
-import type { RecentSearch } from "#/kernel/search/turn";
 import {
 	asQuery,
 	KEYWORD_SPEC,
@@ -205,19 +205,21 @@ const said = (
 	what: string,
 	ageSeconds: number,
 	at: string,
-): RecentSearch => ({
+): Extract<HistoryItem, { kind: "search" }> => ({
 	ageSeconds,
 	at,
+	kind: "search",
 	spec: { conditions: [{ about: "experience", mode: "must", what: [what] }] },
 	status: null,
 	title,
 	turnId,
 });
 
-export const RECENT: RecentSearch[] = [
+export const RECENT: HistoryItem[] = [
 	{
 		ageSeconds: 40,
 		at: "2026-09-27 10:42",
+		kind: "search",
 		spec: SPEC,
 		status: null,
 		title: TASK_TITLE,
@@ -226,6 +228,7 @@ export const RECENT: RecentSearch[] = [
 	{
 		ageSeconds: 18 * 60,
 		at: "2026-09-27 10:24",
+		kind: "search",
 		spec: {
 			conditions: [
 				{ about: "experience", mode: "must", what: ["支付风控"] },
@@ -239,6 +242,7 @@ export const RECENT: RecentSearch[] = [
 	{
 		ageSeconds: 3 * 3600,
 		at: "2026-09-27 07:40",
+		kind: "search",
 		spec: KEYWORD_SPEC,
 		status: null,
 		title: null,

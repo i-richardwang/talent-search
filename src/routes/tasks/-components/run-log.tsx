@@ -13,7 +13,6 @@ export function RunLogDrawer({
 	return (
 		<DetailDrawer
 			close={close}
-			width="var(--container-log)"
 			title={`${TASK_NAME[run.kind]} · ${run.startedAt} 开始`}
 			description={runOrigin(run)}
 		>

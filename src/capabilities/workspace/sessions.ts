@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
-import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { DomainError } from "#/kernel/errors";
+import type { RecentSession } from "#/kernel/history";
 import type {
 	CopilotSessionDetail,
 	CopilotSessionSummary,
@@ -23,7 +24,7 @@ import {
 	searchTurn,
 	copilotSession as session,
 } from "#/platform/db/schema";
-import { withCorpusSnapshot } from "#/platform/db/snapshot";
+import { type DbExecutor, withCorpusSnapshot } from "#/platform/db/snapshot";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 
 const owned = (actor: Actor, id: string) =>
@@ -40,11 +41,9 @@ const summary = ({
 	searchRootId,
 	createdAt,
 	updatedAt,
-	roots = [],
 	latestTurnId = searchRootId,
 	running = false,
 }: typeof session.$inferSelect & {
-	roots?: string[];
 	latestTurnId?: string | null;
 	running?: boolean;
 }): CopilotSessionSummary => ({
@@ -54,7 +53,6 @@ const summary = ({
 	createdAt: createdAt.toISOString(),
 	latestTurnId,
 	running,
-	searchRootIds: [...new Set(searchRootId ? [searchRootId, ...roots] : roots)],
 	updatedAt: updatedAt.toISOString(),
 });
 
@@ -95,11 +93,6 @@ const fields = {
  join search_turn prev on prev.id=ref.item->>'turnId' and prev.owner_id=copilot_session.owner_id
  where m.session_id=copilot_session.id order by m.id desc,ref.pos desc limit 1))
  and not exists(select from search_turn n where n.parent_turn_id=t.id) limit 1)`,
-	roots: sql<string[]>`array(
- select distinct t.root_turn_id from copilot_message m
- cross join lateral jsonb_array_elements(m.searches) s
- join search_turn t on t.id=s->>'turnId' and t.owner_id=copilot_session.owner_id
- where m.session_id=copilot_session.id)`,
 };
 
 /** 没有运行在跑、消息却还标着回复中：进程没了。读的时候按没有完成呈现，库里等下一次发消息时再改。 */
@@ -123,16 +116,22 @@ function settledView(
 	};
 }
 
-export async function listCopilotSessions(actor: Actor) {
-	assertModuleEnabled("copilot");
-	const rows = await withCorpusSnapshot({ account: actor.id }, (store) =>
-		store
-			.select(fields)
-			.from(session)
-			.where(eq(session.ownerId, actor.id))
-			.orderBy(desc(session.updatedAt), desc(session.id)),
-	);
-	return rows.map(summary);
+/** 历史列表里的对话；读取范围由调用方的快照限定在本人。 */
+export function recentSessions(
+	store: DbExecutor,
+	ids: string[],
+): Promise<RecentSession[]> {
+	return store
+		.select({
+			sessionId: session.id,
+			title: session.title,
+			running: fields.running,
+			latestTurnId: fields.latestTurnId,
+			ageSeconds: sql<number>`greatest(0, extract(epoch from now() - ${session.updatedAt}))::int`,
+			at: sql<string>`to_char(${session.updatedAt}, 'YYYY-MM-DD HH24:MI')`,
+		})
+		.from(session)
+		.where(inArray(session.id, ids));
 }
 
 export async function loadCopilotSession(

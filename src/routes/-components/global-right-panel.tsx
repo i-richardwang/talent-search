@@ -40,7 +40,6 @@ import {
 import { previewWorkspaceOps } from "#/surfaces/rpc/workspace-functions";
 import { useCopilotSession } from "../-lib/copilot-session";
 import { ASSISTANT_WIDTH } from "../-lib/nav-prefs";
-import { useRecents } from "../-lib/recents";
 import {
 	AssistantReply,
 	ChatProcess,
@@ -187,21 +186,22 @@ export function GlobalRightPanel({
 	const { abilities } = useViewerPermissions();
 	const router = useRouter();
 	const navigate = useNavigate();
-	const { reload } = useRecents();
 
 	const [draft, setDraft] = useState("");
 	const input = useRef<HTMLTextAreaElement>(null);
 
 	const open = Boolean(workspace?.copilotOpen);
 	const context = workspace?.context ?? { page: "other" };
-	function showSearch(turnId: string, closeOnMobile = false) {
-		void reload();
+	const openSearch = (turnId: string) =>
 		void navigate({ to: "/s/$turnId", params: { turnId }, search: {} });
-		if (closeOnMobile && !desktop) workspace?.setCopilotOpen(false);
+	function showSearch(turnId: string) {
+		openSearch(turnId);
+		if (!desktop) workspace?.setCopilotOpen(false);
 	}
-	const session = useCopilotSession(context, (id, first) =>
-		first ? showSearch(id, false) : void reload(),
-	);
+	// 助手收起来时用户在做别的事，新搜索只进历史，不把页面带走。
+	const session = useCopilotSession(context, (turnId) => {
+		if (open && context.turnId !== turnId) openSearch(turnId);
+	});
 	const { chat, pending, busy, loading, error } = session;
 	const request = workspace?.request;
 	const consume = useEffectEvent(() => {
@@ -322,7 +322,7 @@ export function GlobalRightPanel({
 									since={Date.parse(
 										chat.messages[i - 1]?.createdAt ?? message.createdAt,
 									)}
-									onShow={(id) => showSearch(id, true)}
+									onShow={showSearch}
 								/>
 								{message.proposal && (
 									<CopilotProposalCard
@@ -345,11 +345,7 @@ export function GlobalRightPanel({
 						);
 					})}
 					{pending && (
-						<Reply
-							{...pending}
-							since={pending.startedAt}
-							onShow={(id) => showSearch(id, true)}
-						/>
+						<Reply {...pending} since={pending.startedAt} onShow={showSearch} />
 					)}
 					{error && <Alert title={error} type="error" />}
 				</div>

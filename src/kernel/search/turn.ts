@@ -29,8 +29,6 @@ export type CompileStreamEvent =
 	| { type: "failed"; fault: AttemptFault };
 
 export type RecentSearch = {
-	rootTurnId?: string;
-	createdAt?: string;
 	turnId: string;
 	spec: SearchSpec | null;
 	status: "working" | "failed" | null;
@@ -38,10 +36,4 @@ export type RecentSearch = {
 	/** 距末轮写入的秒数，在数据库侧计算以保证 SSR 与水合一致 */
 	ageSeconds: number;
 	at: string;
-};
-
-export type RecentPage = {
-	rows: RecentSearch[];
-	total: number;
-	next: string | null;
 };

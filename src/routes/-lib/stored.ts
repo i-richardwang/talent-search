@@ -3,8 +3,10 @@ import { useCallback, useSyncExternalStore } from "react";
 const PREFIX = "talent-search:";
 
 const listeners = new Set<() => void>();
-/** 内存镜像：localStorage 不可用时仍可在当前页生效；跨标签页变更时失效以回退读取 localStorage。 */
+/** 内存镜像：浏览器存储不可用时仍可在当前页生效；localStorage 跨标签页变更时失效以重新读取。 */
 const memory = new Map<string, string>();
+/** 只属于这个标签页的值：刷新后还在，不影响也不受其他标签页影响。 */
+const tabMemory = new Map<string, string>();
 
 function onStorage(event: StorageEvent) {
 	if (event.key === null) memory.clear();
@@ -60,14 +62,32 @@ export function useStoredWidth(
 	return [width, setWidth] as const;
 }
 
-export function useStoredId(key: string) {
+function readTab(key: string): string | null {
+	const kept = tabMemory.get(key);
+	if (kept !== undefined) return kept;
+	try {
+		return sessionStorage.getItem(PREFIX + key);
+	} catch {
+		return null;
+	}
+}
+
+function writeTab(key: string, value: string) {
+	tabMemory.set(key, value);
+	try {
+		sessionStorage.setItem(PREFIX + key, value);
+	} catch {}
+	for (const listener of listeners) listener();
+}
+
+export function useTabId(key: string) {
 	const id = useSyncExternalStore(
 		subscribe,
-		() => read(key) || null,
+		() => readTab(key) || null,
 		() => null,
 	);
 	const setId = useCallback(
-		(value: string | null) => write(key, value ?? ""),
+		(value: string | null) => writeTab(key, value ?? ""),
 		[key],
 	);
 	return [id, setId] as const;
