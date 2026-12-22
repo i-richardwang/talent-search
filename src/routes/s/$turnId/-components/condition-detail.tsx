@@ -8,12 +8,17 @@ import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { duration } from "#/kernel/format";
+import { LEGACY_NOTE } from "#/kernel/search/condition-label";
 import type {
 	ConditionExplained,
 	Option,
 	Piece,
 } from "#/kernel/search/explain";
-import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
+import {
+	isLegacy,
+	labelsInSentence,
+	type QueryCondition,
+} from "#/kernel/search/query";
 import { IconCell } from "../../../-components/icon-cell";
 
 export function ConditionList({
@@ -39,6 +44,11 @@ export function ConditionList({
 						<span className="flex min-w-0 items-center gap-1.5">
 							<IconCell className="text-fg-secondary" icon={ListFilterIcon} />
 							<span className="min-w-0">{labelsInSentence([c])}</span>
+							{isLegacy(c) && (
+								<Text className="shrink-0" size="xs" type="tertiary">
+									{LEGACY_NOTE}
+								</Text>
+							)}
 						</span>
 					),
 				};

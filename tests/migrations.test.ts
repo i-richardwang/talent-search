@@ -1835,8 +1835,11 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 			`insert into "${old.schema}".search_turn (id, owner_id, root_turn_id, raw_text, spec) values ($1, 'u-a', $1, '合成的一句话', $2)`,
 			[id, spec === null ? null : JSON.stringify(spec)],
 		);
-	const upgrade = (drop = false) =>
-		upgradeSearchSpecs(client, { table: `"${old.schema}".search_turn`, drop });
+	const upgrade = (retire = false) =>
+		upgradeSearchSpecs(client, {
+			table: `"${old.schema}".search_turn`,
+			retire,
+		});
 	const problem = async () =>
 		schemaReadyProblem(await checkSchemaReady(client, old));
 
@@ -1887,7 +1890,7 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 		);
 	});
 
-	test("换不了的条件：默认整批不动并说清是哪条，明说去掉才去掉", async () => {
+	test("换不了的条件：默认整批不动并说清是哪条；明说停用才停用，名称、强度、来源和编号都留着", async () => {
 		const before = await saved();
 		await client.query("begin");
 		await client.query(
@@ -1895,7 +1898,12 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 		);
 		await save("t-odd", {
 			conditions: [
-				bySql("length(p.school) > 4", { label: "校名很长", params: {} }),
+				bySql("length(p.school) > 4", {
+					id: "odd",
+					label: "校名很长",
+					mode: "boost",
+					params: {},
+				}),
 				bySql("p.school = '合成大学'", {
 					id: "kept",
 					label: "合成大学",
@@ -1905,21 +1913,58 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 		});
 		await assert.rejects(upgrade(), /t-odd「校名很长」/);
 		assert.deepEqual((await saved())["t-sql"], before["t-sql"]);
-		const { dropped } = await upgrade(true);
+		const { retired } = await upgrade(true);
 		assert.deepEqual(
-			dropped.map((one) => [one.turnId, one.label]),
+			retired.map((one) => [one.turnId, one.label]),
 			[["t-odd", "校名很长"]],
 		);
+		const [odd, kept] = (await saved())["t-odd"]?.conditions ?? [];
+		assert.deepEqual(odd, {
+			id: "odd",
+			label: "校名很长",
+			mode: "boost",
+			off: "legacy",
+			from: "person",
+			predicate: { kind: "true" },
+		});
 		assert.deepEqual(
-			(await saved())["t-odd"]?.conditions.map((c) => [c.id, c.label]),
-			[["kept", "合成大学"]],
+			[kept?.id, kept?.label, kept?.off],
+			["kept", "合成大学", undefined],
+		);
+		assert.deepEqual(await upgrade(), { changed: 0, retired: [] });
+		await client.query("rollback");
+	});
+
+	test("按栏位写的旧条件有一项认不出来，整条停用，不少一个取值照用；没有名称的拿取值当名称", async () => {
+		const fields = [
+			{ about: "experience", mode: "must", what: ["推荐", "字"] },
+			{ about: "experience", mode: "must", what: ["搜索"], city: ["合成市"] },
+			{ about: "experience", mode: "must", what: ["广告"], minMonths: 1.5 },
+			{ about: "person", mode: "boost", field: "recruitment", atLeast: "社招" },
+			{ about: "person", mode: "exclude", field: "school", values: ["甲校"] },
+		];
+		await client.query("begin");
+		await client.query(
+			`alter table "${old.schema}".search_turn drop constraint search_turn_spec_canonical`,
+		);
+		await save("t-odd", { conditions: fields });
+		const { retired } = await upgrade(true);
+		const labels = ["推荐、字", "搜索", "广告", "社招", "甲校"];
+		assert.deepEqual(
+			retired.map((one) => one.label),
+			labels,
+		);
+		const now = (await saved())["t-odd"]?.conditions ?? [];
+		assert.deepEqual(
+			now.map((c) => [c.label, c.mode, c.off, c.predicate.kind]),
+			labels.map((label, i) => [label, fields[i]?.mode, "legacy", "true"]),
 		);
 		await client.query("rollback");
 	});
 
 	test("换成判断树：旧工号列换成人员编号，同名的参数和文字不动；再跑一次没有可换的，库放行", async () => {
-		assert.deepEqual(await upgrade(), { changed: 2, dropped: [] });
-		assert.deepEqual(await upgrade(), { changed: 0, dropped: [] });
+		assert.deepEqual(await upgrade(), { changed: 2, retired: [] });
+		assert.deepEqual(await upgrade(), { changed: 0, retired: [] });
 		const now = await saved();
 		const read = await parseWhereToPredicate(
 			clause("person_id", "person_id"),

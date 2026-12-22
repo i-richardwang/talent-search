@@ -4,7 +4,11 @@ import { parseQuery } from "#/capabilities/search/query-syntax";
 import { NOT_A_VALUE, VOCAB_KEYS } from "#/kernel/dimensions";
 import type { SearchFilters } from "#/kernel/search/params";
 import { predicateKey } from "#/kernel/search/predicate";
-import type { SearchSpec } from "#/kernel/search/query";
+import {
+	legacyCondition,
+	type SearchSpec,
+	withIds,
+} from "#/kernel/search/query";
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
 import { evidenceField, tenureOf } from "#/routes/s/$turnId/-lib/evidence";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
@@ -1048,6 +1052,21 @@ describe("停用的词", () => {
 		assert.deepEqual(claims, []);
 		assert.deepEqual(results, []);
 		assert.equal(total, 0);
+	});
+
+	test("换不成的旧条件不参与：结果和没写它一样，强度是排除也不拦人", async () => {
+		const plain = await run("算法");
+		for (const mode of ["must", "boost", "exclude"]) {
+			const legacy = withIds([legacyCondition({ label: "校名很长", mode })]);
+			const { results, total } = await search({
+				conditions: [...legacy, ...parseQuery("算法")],
+			});
+			assert.equal(total, plain.total, mode);
+			assert.deepEqual(
+				results.map((r) => r.person.personId),
+				plain.results.map((r) => r.person.personId),
+			);
+		}
 	});
 });
 

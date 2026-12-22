@@ -6,7 +6,13 @@ import {
 	understood,
 } from "#/kernel/search/intent";
 import { type Predicate, TRUE } from "#/kernel/search/predicate";
-import { type QueryCondition, whereDraftsOf } from "#/kernel/search/query";
+import {
+	isLegacy,
+	legacyCondition,
+	type QueryCondition,
+	readWhereDraft,
+	type WhereDraft,
+} from "#/kernel/search/query";
 
 const MASTER: Predicate = {
 	kind: "compare",
@@ -15,18 +21,29 @@ const MASTER: Predicate = {
 	value: "硕士",
 };
 
+const draft = (raw: unknown): WhereDraft => {
+	const one = readWhereDraft(raw);
+	assert.ok(one.ok, one.ok ? "" : one.problem);
+	return one.value;
+};
+const problem = (raw: unknown) => {
+	const one = readWhereDraft(raw);
+	return one.ok ? null : one.problem;
+};
+
 /** 这里只看条件怎么认身份，where 解析成什么由 predicate.test.ts 覆盖。 */
-const read = (raw: unknown, base: QueryCondition[] = []) => {
-	const { conditions, note } = (raw ?? {}) as Record<string, unknown>;
-	const drafts = whereDraftsOf(conditions).map(
-		({ where, params: _params, ...head }) => ({
+const read = (
+	{ conditions, note }: { conditions: unknown[]; note?: unknown },
+	base: QueryCondition[] = [],
+) =>
+	understood(
+		conditions.map(draft).map(({ where, params: _params, ...head }) => ({
 			...head,
 			predicate: where === "true" ? TRUE : MASTER,
-		}),
+		})),
+		note,
+		base,
 	);
-	return understood(drafts, note, base);
-};
-const of = (...conditions: unknown[]) => whereDraftsOf(conditions);
 
 const exp = (
 	label: string,
@@ -59,7 +76,7 @@ describe("模型写出的查询就是查询", () => {
 			),
 			person("职级 P7 及以上", "p.level_rank >= :rank", "boost"),
 		];
-		assert.deepEqual(of(...raw), [
+		assert.deepEqual(raw.map(draft), [
 			{
 				label: "在甲辰科技做过推荐",
 				mode: "must",
@@ -81,105 +98,82 @@ describe("模型写出的查询就是查询", () => {
 		]);
 	});
 
-	test("正则和判据是模型写的：只做边界，不改字；重复的正则只留一次", () => {
-		const [c] = of(
+	test("正则和判据是模型写的：只去两头的空白，不改字；重复的正则只留一次", () => {
+		const { seek } = draft(
 			exp("做过增长", {
 				seek: {
 					criterion: " 做过用户增长 ",
-					patterns: [" 用户增长 ", "用户增长", "算".repeat(125), 7],
+					patterns: [" 用户增长 ", "用户增长"],
 				},
 			}),
 		);
-		assert.deepEqual(c?.seek, {
+		assert.deepEqual(seek, {
 			patterns: ["用户增长"],
 			criterion: "做过用户增长",
 		});
 	});
 
-	test("只写判据的 seek 留下；显式写了但无效的 seek 使整条条件无效", () => {
-		const [judged] = of(
-			exp("带过团队", { seek: { criterion: "本人带过团队" } }),
+	test("只写判据的 seek 留下；seek 里有一处不对，整条不收并说明是哪一处", () => {
+		assert.deepEqual(
+			draft(exp("带过团队", { seek: { criterion: "本人带过团队" } })).seek,
+			{ patterns: [], criterion: "本人带过团队" },
 		);
-		assert.deepEqual(judged?.seek, { patterns: [], criterion: "本人带过团队" });
-		for (const seek of [
-			null,
-			[],
-			{},
-			{ patterns: [" "] },
-			{ patterns: [], criterion: " " },
-			{ patterns: ["字".repeat(121)] },
-			{ patterns: ["增长"], criterion: `${"字".repeat(600)}售前不算` },
-			{ patterns: ["增长"], criterion: `${"字".repeat(600)}售前算` },
-		])
-			assert.deepEqual(of(exp("做过增长", { seek })), [], JSON.stringify(seek));
+		for (const [seek, about] of [
+			[null, /seek的写法不对/],
+			[[], /seek的写法不对/],
+			[{}, /至少写一样/],
+			[{ patterns: [], criterion: " " }, /至少写一样/],
+			[{ patterns: ["增长", " "] }, /空的正则/],
+			[{ patterns: ["增长", 7] }, /只能是文字/],
+			[{ patterns: ["增长", "字".repeat(121)] }, /最多 120 字/],
+			[{ patterns: Array.from({ length: 25 }, String) }, /最多 24 条/],
+			[{ patterns: ["增长"], criterion: "字".repeat(601) }, /最多 600 字/],
+			[{ patterns: ["增长"], words: ["增长"] }, /用不上的栏位：words/],
+		] as const)
+			assert.match(
+				problem(exp("做过增长", { seek })) ?? "",
+				about,
+				JSON.stringify(seek),
+			);
 		assert.equal(
-			of(exp("边界", { seek: { criterion: "字".repeat(600) } }))[0]?.seek
+			draft(exp("边界", { seek: { criterion: "字".repeat(600) } })).seek
 				?.criterion?.length,
 			600,
 		);
-		assert.equal(of(exp("有工作经历"))[0]?.seek, undefined);
+		assert.equal(draft(exp("有工作经历")).seek, undefined);
 	});
 
-	test("人的条件上的排除没有表示，整条丢掉", () => {
-		assert.deepEqual(
-			of(person("不要本科", "p.education = '本科'", "exclude")),
-			[],
-		);
+	test("写在用不上的地方：不替模型去掉，整条不收并说明", () => {
+		const master = person("硕士", "p.education = '硕士'");
+		for (const [one, about] of [
+			[{ ...master, mode: "exclude" }, /exclude 只用于 experience/],
+			[{ ...master, seek: { patterns: ["算法"] } }, /只写在 experience 上/],
+			[{ ...master, minMonths: 12 }, /只写在 experience 上/],
+			[exp("不要外包", { minMonths: 12 }, "exclude"), /exclude 不写 minMonths/],
+			[exp("多写一项", { reason: "因为" }), /用不上的栏位：reason/],
+		] as const)
+			assert.match(problem(one) ?? "", about, JSON.stringify(one));
 	});
 
-	test("做过什么只写在经历上，累计时长只在经历的必须与加分上", () => {
-		const [p, ex] = of(
-			{
-				...person("硕士", "p.education = '硕士'"),
-				seek: { patterns: ["算法"] },
-				minMonths: 12,
-			},
-			exp(
-				"不要外包",
-				{ seek: { patterns: ["外包"] }, minMonths: 12 },
-				"exclude",
+	test("缺标签、认不出的强度或来源、空 where、不对的累计时长与参数，各说各的", () => {
+		for (const [one, about] of [
+			[exp(""), /缺少 label/],
+			[exp("强度不对", {}, "maybe"), /mode 只能是/],
+			[{ ...exp("来源不对"), from: "team" }, /from 只能是/],
+			[exp("where 空着", { where: " " }), /where 是空的/],
+			[{ ...exp("没有 where"), where: undefined }, /缺少 where/],
+			[exp("参数不对", { params: { ok: 1, obj: {} } }), /只能是文字或数字/],
+			...["三年", 0, -3, 1.5, 601].map(
+				(minMonths) =>
+					[exp("时长不对", { minMonths }), /minMonths 写 1 到 600/] as const,
 			),
-		);
-		assert.equal(p?.seek, undefined);
-		assert.equal(p?.minMonths, undefined);
-		assert.deepEqual(ex?.seek, { patterns: ["外包"] });
-		assert.equal(ex?.minMonths, undefined);
+		] as const)
+			assert.match(problem(one) ?? "", about, JSON.stringify(one));
 	});
 
-	test("缺标签、认不出的强度或来源、空 where 整条丢掉", () => {
-		assert.deepEqual(
-			of(
-				exp(""),
-				exp("强度不对", {}, "maybe"),
-				{ ...exp("来源不对"), from: "team" },
-				exp("where 空着", { where: " " }),
-			),
-			[],
-		);
-	});
-
-	test("累计时长不是正整数或超过五十年就不写，条件留下", () => {
-		for (const minMonths of ["三年", 0, -3, 1.5, 601]) {
-			const [c] = of(
-				exp("做过算法", { seek: { patterns: ["算法"] }, minMonths }),
-			);
-			assert.ok(c, String(minMonths));
-			assert.equal(c.minMonths, undefined, String(minMonths));
-		}
-	});
-
-	test("参数只收数字和文字；参数对不上由解析时说明", () => {
-		const [c] = of(
-			exp("参数", {
-				seek: { patterns: ["算法"] },
-				params: {
-					ok: 1,
-					s: "甲辰科技",
-					obj: {},
-				},
-			}),
-		);
-		assert.deepEqual(c?.params, { ok: 1, s: "甲辰科技" });
+	test("模型是不可信输入：任何形状都说得出不收的原因，不抛错", () => {
+		for (const raw of [null, undefined, 0, "", {}, "一句话", [42], []])
+			assert.ok(problem(raw), JSON.stringify(raw));
 	});
 });
 
@@ -261,19 +255,11 @@ describe("条件的身份", () => {
 });
 
 describe("没作答", () => {
-	test("给了条件、校验后一条不剩：没按约定作答", () => {
-		const raw = {
-			conditions: [
-				person("不要本科", "true", "exclude"),
-				{ label: "缺 where" },
-			],
-		};
-		assert.match(unanswered(raw, read(raw)) ?? "", /全部不合规/);
-	});
-
-	test("条件和说明都空着：没作答", () => {
-		const raw = { conditions: [], note: null };
-		assert.match(unanswered(raw, read(raw)) ?? "", /也没有说明/);
+	test("条件和说明都空着：没作答；还挂着旧条件也一样", () => {
+		const empty = { conditions: [], note: null };
+		const legacy = { ...legacyCondition({ label: "校名很长" }), id: "old" };
+		assert.match(unanswered(read(empty)) ?? "", /也没有说明/);
+		assert.match(unanswered(read(empty, [legacy])) ?? "", /也没有说明/);
 	});
 
 	test("条件为空、说得出为什么：这是一个答案", () => {
@@ -281,7 +267,7 @@ describe("没作答", () => {
 			conditions: [],
 			note: { says: "人才库里没有工作地点", current: null, options: [] },
 		};
-		assert.equal(unanswered(raw, read(raw)), null);
+		assert.equal(unanswered(read(raw)), null);
 	});
 
 	test("只有背景或人的偏好不算失败：各自是一份完整的查询", () => {
@@ -293,7 +279,7 @@ describe("没作答", () => {
 			},
 			{ conditions: [person("硕士", "p.education = '硕士'", "boost")] },
 		])
-			assert.equal(unanswered(raw, read(raw)), null);
+			assert.equal(unanswered(read(raw)), null);
 	});
 });
 
@@ -359,6 +345,40 @@ describe("停用跟着条件走", () => {
 			spec.conditions.map((c) => c.off),
 			[undefined, undefined],
 		);
+	});
+});
+
+describe("换不成的旧条件跟着搜索走", () => {
+	const old: QueryCondition = {
+		...legacyCondition({ label: "校名很长", mode: "must", from: "person" }),
+		id: "old",
+	};
+	const next = (...conditions: unknown[]) =>
+		read({ conditions }, [old]).spec.conditions;
+
+	test("模型没提到它：原样留在后面，不悄悄没了", () => {
+		const kept = next(algo);
+		assert.deepEqual(kept.map(isLegacy), [false, true]);
+		assert.deepEqual(kept[1], old);
+	});
+
+	test("沿用它的编号写了新条件：由新条件换下，编号不变，是启用的", () => {
+		const [one, ...rest] = next({
+			...person("甲类院校", "p.school = '甲校'"),
+			id: "old",
+		});
+		assert.deepEqual(
+			[one?.id, one?.label, one?.off],
+			["old", "甲类院校", undefined],
+		);
+		assert.deepEqual(rest, []);
+	});
+
+	test("内容写成「不限」、标签也一样的新条件，不会被当成它", () => {
+		const [one, two] = next(person("校名很长", "true"));
+		assert.notEqual(one?.id, "old");
+		assert.equal(one?.off, undefined);
+		assert.deepEqual(two, old);
 	});
 });
 
@@ -462,23 +482,6 @@ describe("说明", () => {
 			null,
 			"只有回答、没有问话",
 		);
-	});
-});
-
-describe("模型是不可信输入", () => {
-	test("任何形状的输入都不抛错", () => {
-		for (const raw of [
-			null,
-			undefined,
-			0,
-			"",
-			{},
-			"一句话",
-			[42],
-			{ conditions: 1 },
-			{ conditions: [null, 1, "x", []] },
-		])
-			assert.deepEqual(read(raw).spec.conditions, [], JSON.stringify(raw));
 	});
 });
 

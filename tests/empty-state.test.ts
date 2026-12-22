@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import type { EmptyReason } from "#/kernel/search/empty";
-import { type QueryCondition, rolesOf } from "#/kernel/search/query";
+import {
+	legacyCondition,
+	type QueryCondition,
+	rolesOf,
+	withIds,
+} from "#/kernel/search/query";
 import type { Composer } from "#/routes/-components/mode-select";
 import {
 	type EmptyNext,
@@ -21,9 +26,13 @@ function run(
 	{
 		composer = "sentence",
 		ai = true,
-	}: { composer?: Composer; ai?: boolean } = {},
+		legacy = [],
+	}: { composer?: Composer; ai?: boolean; legacy?: string[] } = {},
 ) {
-	const conditions = parseQuery(query);
+	const conditions = [
+		...parseQuery(query),
+		...withIds(legacy.map((label) => legacyCondition({ label }))),
+	];
 	let changed: Partial<View> | undefined;
 	let revised: QueryCondition[] | undefined;
 	let said: string | undefined;
@@ -185,6 +194,40 @@ describe("条件全被停用", () => {
 	test("启用不是重写：取值一个都不能少", () => {
 		const s = run({ kind: "allDisabled" }, "~大模型/多模态,~+带团队/带项目");
 		assert.deepEqual(s.revised, parseQuery("大模型/多模态,+带团队/带项目"));
+	});
+});
+
+describe("旧条件换不成现在的写法", () => {
+	const reason = { kind: "allLegacy" } as const;
+	const legacy = ["校名很长", "岗位名很长"];
+
+	test("全是旧条件：替 HR 按名称请 AI 重新整理，不把它们当条件启用", () => {
+		const s = run(reason, "", { legacy });
+		assert.equal(s.title, "旧条件已停用");
+		assert.equal(label(s.next), "重新整理条件");
+		assert.match(s.said ?? "", /校名很长、岗位名很长/);
+		assert.equal(s.revised, undefined);
+	});
+
+	test("不能对话时没有按钮：请 HR 重新填", () => {
+		for (const composer of ["keyword", "sentence"] as const) {
+			const s = run(reason, "", { legacy, composer, ai: false });
+			assert.equal(s.title, "旧条件已停用");
+			assert.equal(s.next?.kind, "say");
+			assert.equal(s.revised, undefined);
+		}
+	});
+
+	test("和 HR 自己停用的混在一起：全部启用只启用后者", () => {
+		const s = run({ kind: "allDisabled" }, "~渠道运营", { legacy });
+		assert.deepEqual(
+			s.revised?.map((c) => [c.label, c.off]),
+			[
+				["渠道运营", undefined],
+				["校名很长", "legacy"],
+				["岗位名很长", "legacy"],
+			],
+		);
 	});
 });
 

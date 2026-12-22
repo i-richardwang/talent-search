@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { emptyReason, inactiveReason } from "#/kernel/search/empty";
 import type { SearchFilters } from "#/kernel/search/params";
+import { legacyCondition, withIds } from "#/kernel/search/query";
 
 const UNMET = { kind: "unmet", nobody: [] };
 
@@ -31,7 +32,18 @@ describe("没有启用的条件", () => {
 		assert.deepEqual(inactive("~-实习"), { kind: "allDisabled" });
 	});
 
-	test("一个条件都没解析出来", () => {
+	test("全是换不成的旧条件：说旧条件停用了；还有 HR 自己停用的，就还能启用", () => {
+		const legacy = withIds([legacyCondition({ label: "校名很长" })]);
+		assert.deepEqual(inactiveReason({ conditions: legacy }), {
+			kind: "allLegacy",
+		});
+		assert.deepEqual(
+			inactiveReason({ conditions: [...legacy, ...parseQuery("~渠道运营")] }),
+			{ kind: "allDisabled" },
+		);
+	});
+
+	test("一个条件都没有", () => {
 		assert.deepEqual(inactive(""), { kind: "noConditions" });
 	});
 });

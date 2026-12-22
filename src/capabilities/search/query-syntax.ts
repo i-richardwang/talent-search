@@ -1,4 +1,6 @@
 /** 命令行与测试夹具用的单行简写语法（非持久化格式），如 `大模型/推荐系统 kind:external,-实习,+level:>=P7`。 */
+
+import { DomainError } from "#/kernel/errors";
 import {
 	type ExperienceFields,
 	experienceCondition,
@@ -37,6 +39,7 @@ function conditionOf(group: string): QueryCondition | null {
 	if (off) g = g.slice(1).trim();
 	const mode = MODE_SIGN[g[0] ?? ""] ?? "must";
 	if (mode !== "must") g = g.slice(1).trim();
+	if (!g) return null;
 	const shared = { mode, ...(off && { off: "user" as const }) };
 
 	const fields: Record<string, unknown> = {};
@@ -54,28 +57,33 @@ function conditionOf(group: string): QueryCondition | null {
 			fields[key] = raw.split(VALUE_SPLIT);
 		else words.push(part);
 	}
-	if (person) {
-		const { field, raw } = person;
-		return personCondition({
-			...shared,
-			field,
-			...(raw.startsWith(AT_LEAST)
-				? { atLeast: raw.slice(AT_LEAST.length) }
-				: { values: raw.split(VALUE_SPLIT) }),
-		});
-	}
-	return experienceCondition({
-		...(fields as ExperienceFields),
-		...shared,
-		...(words.length > 0 && { what: words.join(" ").split(VALUE_SPLIT) }),
-	});
+	const { field, raw } = person ?? {};
+	const condition =
+		field && raw !== undefined
+			? personCondition({
+					...shared,
+					field,
+					...(raw.startsWith(AT_LEAST)
+						? { atLeast: raw.slice(AT_LEAST.length) }
+						: { values: raw.split(VALUE_SPLIT) }),
+				})
+			: experienceCondition({
+					...(fields as ExperienceFields),
+					...shared,
+					...(words.length > 0 && { what: words.join(" ").split(VALUE_SPLIT) }),
+				});
+	if (!condition) throw new DomainError(`「${group.trim()}」不成一条条件`);
+	return condition;
 }
 
+/** 空的组跳过；写了字却不成条件的、条数太多的报错，不悄悄去掉。 */
 export function parseQuery(text: string): QueryCondition[] {
 	const seen = new Map<string, QueryCondition>();
 	for (const group of text.split(CONDITION_SPLIT)) {
 		const c = conditionOf(group);
 		if (c && !seen.has(c.id)) seen.set(c.id, c);
 	}
-	return [...seen.values()].slice(0, CONDITION_MAX);
+	if (seen.size > CONDITION_MAX)
+		throw new DomainError(`一次搜索最多 ${CONDITION_MAX} 条条件`);
+	return [...seen.values()];
 }

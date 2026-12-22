@@ -44,7 +44,7 @@ const commonBefore = [
 	"term",
 	"derive_schedule",
 ];
-async function importEmployeeArchive(archive: string, drop: boolean) {
+async function importEmployeeArchive(archive: string, retire: boolean) {
 	if (!/^[a-z_][a-z_0-9]{0,62}$/.test(archive))
 		throw new Error("无效的源 schema 名");
 	return withTransaction(async (c) => {
@@ -89,7 +89,7 @@ async function importEmployeeArchive(archive: string, drop: boolean) {
 		);
 		const queries = await upgradeSearchSpecs(c, {
 			table: "archive_spec",
-			drop,
+			retire,
 		});
 		await copy("search_turn", "search_turn", "join archive_spec q using(id)", {
 			spec: "q.spec",

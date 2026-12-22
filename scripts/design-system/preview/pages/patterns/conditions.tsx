@@ -33,6 +33,7 @@ import {
 	CONDITIONS,
 	EXCLUDE_INTERN,
 	experience,
+	LEGACY,
 	RECOMMEND,
 	TEAM,
 } from "../../samples/conditions";
@@ -62,6 +63,11 @@ const LOOKS: [name: string, condition: QueryCondition | null, note: string][] =
 			"off · user",
 			{ ...TEAM, off: "user" },
 			"自己停用：虚线边、字退成次要色、眼睛图标，重新启用后强度不变",
+		],
+		[
+			"off · legacy",
+			LEGACY,
+			"旧条件：升级后读不出原来的内容，只留名称；没有菜单，只能删除，或在对话里重新说一遍",
 		],
 		[
 			"person",
@@ -250,7 +256,7 @@ export function ConditionsPage() {
 			facts={[`${MODES.length} 种强度`, "可停用", "名单上方的筛选"]}
 			rules={{
 				notes: [
-					"强度写成字：必须是默认，不写；加分、排除跟在标签后面，和写进句子里的「（加分）」同一个说法。停用按条件记着，下次整理原样保留。",
+					"强度写成字：必须是默认，不写；加分、排除跟在标签后面，和写进句子里的「（加分）」同一个说法。停用按条件记着，下次整理原样保留；旧条件只剩名称，不能启用。",
 					"条件之间是「且」、同一个人；一项里的几个取值是「或」且同权。",
 					"改条件会在当前对话中追加一轮。筛选只改变当前名单的视图，浏览器后退可撤销。",
 					"逐项填写只放填词的维，有限取值的维只在筛选栏：同一维不在两处出现。",

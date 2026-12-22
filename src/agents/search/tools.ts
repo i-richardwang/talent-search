@@ -17,13 +17,15 @@ import {
 	understood,
 } from "#/kernel/search/intent";
 import {
+	CONDITION_MAX,
 	contentKey,
 	type DraftCondition,
 	identityKey,
+	isLegacy,
 	type QueryCondition,
+	readWhereDraft,
 	type SearchSpec,
 	type WhereDraft,
-	whereDraftsOf,
 } from "#/kernel/search/query";
 import type {
 	Discovery,
@@ -114,21 +116,31 @@ function discoveryTrace(discovery: Discovery): DiscoveryTrace {
 
 type Refused = Pick<WhereDraft, "label" | "mode"> & { problem: string };
 
-/** 模型写的 SQL 在这里变成判断树；写不成的逐条说明怎么改，不进入后面的任何一步。 */
+/** 模型写的条件在这里变成判断树；写不成的逐条说明怎么改，一条都不悄悄丢，也不进入后面的任何一步。 */
 async function lowered(
-	raw: unknown,
+	written: Submission["conditions"],
+	base: readonly QueryCondition[],
 ): Promise<{ drafts: DraftCondition[]; refused: Refused[] }> {
+	const ids = new Set(written.map((c) => c.id));
+	const room =
+		CONDITION_MAX - base.filter((c) => isLegacy(c) && !ids.has(c.id)).length;
 	const drafts: DraftCondition[] = [];
 	const refused: Refused[] = [];
-	for (const written of whereDraftsOf(raw)) {
-		const read = await conditionFromWhere(written);
+	for (const [i, one] of written.entries()) {
+		const refuse = (problem: string) =>
+			refused.push({ label: one.label, mode: one.mode, problem });
+		if (i >= room) {
+			refuse(`一次最多写 ${room} 条，这是第 ${i + 1} 条：和别的合并，或去掉`);
+			continue;
+		}
+		const draft = readWhereDraft(one);
+		if (!draft.ok) {
+			refuse(draft.problem);
+			continue;
+		}
+		const read = await conditionFromWhere(draft.value);
 		if (read.ok) drafts.push(read.condition);
-		else
-			refused.push({
-				label: written.label,
-				mode: written.mode,
-				problem: read.problem,
-			});
+		else refuse(read.problem);
 	}
 	return { drafts, refused };
 }
@@ -176,7 +188,7 @@ async function checkSubmission(
 	rootTurnId: string,
 	said: string,
 ): Promise<Checked> {
-	const { drafts, refused } = await lowered(submitted.conditions);
+	const { drafts, refused } = await lowered(submitted.conditions, base);
 	const result = understood(drafts, submitted.note, base);
 	const table = result.spec.conditions;
 	const known = new Set(base.map(identityKey));
@@ -191,13 +203,6 @@ async function checkSubmission(
 			subject: null,
 			message:
 				"note 的 options 一项都用不上：写了 options 就要写 current，说现在这份条件是按哪种理解找的；每一项的 label 是 HR 会说的另一句回答",
-		});
-	const dropped = submitted.conditions.length - drafts.length - refused.length;
-	if (dropped > 0)
-		add(hard, {
-			kind: "form",
-			subject: null,
-			message: `有 ${dropped} 条条件形状不对被丢掉了：每条要有 label、mode、from、where；exclude 只用于 experience；seek、minMonths 只写在 experience 上，seek 的 patterns 和 criterion 至少写一样`,
 		});
 	for (const { where, text } of shownTexts(result)) {
 		// HR 自己说过的词是业务用语：要找做过大模型的人，条件里就得写模型。
@@ -242,7 +247,7 @@ async function checkSubmission(
 			subject: label,
 			message: `「${label}」找出的经历太多，名单出不来，原样再提交也不收：正则换成更具体的说法，或在 where 里收窄范围`,
 		});
-	const failure = unanswered(submitted, result);
+	const failure = unanswered(result);
 	if (failure && hard.size === 0)
 		add(hard, { kind: "form", subject: null, message: failure });
 	return {
@@ -337,7 +342,7 @@ export function agentTools({
 				"试跑完整条件表，返回各条件的独立命中人数、名单总人数与执行问题。",
 			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
 			execute: async ({ conditions }) => {
-				const { drafts, refused } = await lowered(conditions);
+				const { drafts, refused } = await lowered(conditions, base);
 				const { spec } = understood(drafts, null, base);
 				// 缓存键需包含 label，防止仅修改标签时命中旧响应
 				const key = spec.conditions.map((c) => [c.label, contentKey(c)]);

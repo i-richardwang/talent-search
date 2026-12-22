@@ -7,7 +7,14 @@ import {
 	termOf,
 	VALUES_MAX,
 } from "#/kernel/search/fields";
-import { contentKey, draftsOf } from "#/kernel/search/query";
+import {
+	CONDITION_MAX,
+	contentKey,
+	draftsOf,
+	legacyCondition,
+	withIds,
+	withOff,
+} from "#/kernel/search/query";
 import { appended, sanitizeSpec } from "#/kernel/search/spec";
 import { MAX_TERM_LEN } from "#/kernel/term";
 import { boundedText, TEXT_MAX } from "#/kernel/text";
@@ -170,17 +177,103 @@ describe("不可信输入", () => {
 		assert.deepEqual(sanitizeSpec(JSON.parse(JSON.stringify(spec))), spec);
 	});
 
-	test("判断树不合形状的整条丢掉，任何形状的输入都不抛错", () => {
+	test("有一条不合规就整份拒收，说得出是哪一条；不会少一条照跑", () => {
+		const good = claim("推荐");
 		const { predicate: _predicate, ...head } = claim("算法");
-		for (const predicate of [
-			undefined,
-			"true",
-			{ kind: "raw", sql: "pg_sleep(1)" },
-			{ kind: "compare", col: "months", op: ">=", value: 1, sql: "x" },
+		const bad = [
+			{ ...head },
+			{ ...head, predicate: "true" },
+			{ ...head, predicate: { kind: "raw", sql: "pg_sleep(1)" } },
+			{
+				...head,
+				predicate: {
+					kind: "compare",
+					col: "months",
+					op: ">=",
+					value: 1,
+					sql: "",
+				},
+			},
+			{ ...claim("算法"), mode: "maybe" },
+			{ ...claim("算法"), from: "team" },
+			{ ...claim("算法"), off: "gone" },
+			{ ...claim("算法"), seek: { patterns: ["算法", ""] } },
+			{ ...claim("算法"), seek: { patterns: ["算".repeat(121)] } },
+			{ ...claim("算法"), minMonths: 0 },
+			{ ...claim("算法"), where: "true" },
+		];
+		for (const one of bad)
+			assert.throws(
+				() => draftsOf([good, one]),
+				{ name: "DomainError", message: /「算法」无效/ },
+				JSON.stringify(one),
+			);
+		for (const one of [42, null, [], "一句话", { ...good, label: " " }])
+			assert.throws(
+				() => draftsOf([good, one]),
+				{ name: "DomainError", message: /第 2 条搜索条件无效/ },
+				JSON.stringify(one),
+			);
+		for (const raw of [null, undefined, 0, "", {}, "一句话"])
+			assert.throws(() => draftsOf(raw), /查询格式无效/, JSON.stringify(raw));
+		assert.deepEqual(draftsOf([]), []);
+	});
+
+	test("条数超过上限直接拒收，不截断", () => {
+		const many = Array.from({ length: CONDITION_MAX + 1 }, (_, i) =>
+			claim(`词${i}号`),
+		);
+		assert.equal(draftsOf(many.slice(1)).length, CONDITION_MAX);
+		assert.throws(() => draftsOf(many), /最多 12 条条件，现在有 13 条/);
+		assert.equal(
+			appended(many.slice(1), many.slice(0, 1)).length,
+			CONDITION_MAX + 1,
+			"加条件时也不悄悄少加，由提交那一步拒收",
+		);
+	});
+});
+
+describe("换不成的旧条件", () => {
+	const [old] = withIds([
+		legacyCondition({
+			id: "old",
+			label: "校名很长",
+			mode: "boost",
+			from: "person",
+		}),
+	]);
+	assert.ok(old);
+
+	test("名称、强度、来源和编号照旧，内容不留；过一遍校验一个字段都不变", () => {
+		assert.deepEqual(old, {
+			id: "old",
+			label: "校名很长",
+			mode: "boost",
+			off: "legacy",
+			from: "person",
+			predicate: { kind: "true" },
+		});
+		assert.deepEqual(sanitizeSpec({ conditions: [old] }), {
+			conditions: [old],
+		});
+	});
+
+	test("启用不了：改开关、再加一遍都还是停用；去掉「停用」或带上内容就不合规", () => {
+		assert.equal(withOff(old, null), old);
+		assert.equal(withOff(old, "user"), old);
+		assert.deepEqual(appended([old], [old]), [old]);
+		for (const more of [
+			{ minMonths: 12, from: "experience" },
+			{ seek: { patterns: ["算法"] }, from: "experience" },
+			{ predicate: { kind: "compare", col: "school", op: "=", value: "甲校" } },
 		])
-			assert.deepEqual(draftsOf([{ ...head, predicate }]), []);
-		for (const raw of [null, undefined, 0, "", {}, "一句话", [42], [[]]])
-			assert.deepEqual(draftsOf(raw), [], JSON.stringify(raw));
+			assert.throws(() => draftsOf([{ ...old, ...more }]), /「校名很长」无效/);
+	});
+
+	test("和内容恰好是「不限」的正常条件不是同一条", () => {
+		const { off: _off, ...open } = old;
+		assert.notEqual(contentKey(old), contentKey(open));
+		assert.deepEqual(appended([old], [{ ...open, id: "new" }]).length, 2);
 	});
 });
 

@@ -1,4 +1,4 @@
-import type { Claim, SearchSpec } from "#/kernel/search/query";
+import { type Claim, isLegacy, type SearchSpec } from "#/kernel/search/query";
 import { narrows, type SearchFilters } from "./params";
 
 export type Overflow =
@@ -10,6 +10,8 @@ export type Unmet = { nobody: string[] };
 export type EmptyReason =
 	| Overflow
 	| { kind: "allDisabled" }
+	/** 剩下的都是升级时换不成的旧条件，没有可以启用的。 */
+	| { kind: "allLegacy" }
 	/** ids：引用了当前部署未开放数据的条件，只出现在历史搜索里。 */
 	| { kind: "disabledConditions"; ids: string[] }
 	| { kind: "noConditions" }
@@ -17,9 +19,10 @@ export type EmptyReason =
 	| ({ kind: "unmet" } & Unmet);
 
 export function inactiveReason(spec: SearchSpec): EmptyReason {
-	return spec.conditions.length > 0
-		? { kind: "allDisabled" }
-		: { kind: "noConditions" };
+	if (spec.conditions.length === 0) return { kind: "noConditions" };
+	return spec.conditions.every(isLegacy)
+		? { kind: "allLegacy" }
+		: { kind: "allDisabled" };
 }
 
 export async function emptyReason(input: {

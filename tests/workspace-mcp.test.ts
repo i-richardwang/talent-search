@@ -283,6 +283,14 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 		["MCP-EMP-T"],
 	);
 	assert.equal(await refused(reader, "search_talent", { what: [] }), true);
+	assert.equal(
+		await refused(reader, "search_talent", {
+			company: ["合成公司"],
+			minMonths: 12,
+		}),
+		true,
+		"只说了多久、没说做什么：不能悄悄不管时长",
+	);
 	const { rows: turns } = await pool.query("select id from search_turn");
 	assert.deepEqual(turns, []);
 

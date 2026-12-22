@@ -1,12 +1,11 @@
-import { DomainError } from "../errors";
 import {
-	CONDITION_MAX,
 	contentKey,
 	draftsOf,
 	identityKey,
 	type QueryCondition,
 	type SearchSpec,
 	withIds,
+	withOff,
 } from "./query";
 
 export type QueryInput =
@@ -27,14 +26,10 @@ export function sanitizeSpec(raw: unknown): SearchSpec {
 		raw && typeof raw === "object" && "conditions" in raw
 			? raw.conditions
 			: undefined;
-	if (!Array.isArray(list)) throw new DomainError("查询格式无效");
-	const conditions = withIds(draftsOf(list));
-	if (list.length > 0 && conditions.length === 0)
-		throw new DomainError("搜索条件无效");
-	return { conditions };
+	return { conditions: withIds(draftsOf(list)) };
 }
 
-/** 往现有条件后面追加；已经有的不重复加，停用着的同一条改为启用。 */
+/** 往现有条件后面追加；已经有的不重复加，停用着的同一条改为启用。超出条数时由提交那一步拒绝。 */
 export function appended(
 	base: readonly QueryCondition[],
 	added: readonly QueryCondition[],
@@ -44,9 +39,8 @@ export function appended(
 		const at = next.findIndex((c) => contentKey(c) === contentKey(one));
 		const same = next[at];
 		if (same) {
-			const { off: _off, ...on } = same;
-			next[at] = on;
-		} else if (next.length < CONDITION_MAX) next.push(one);
+			next[at] = withOff(same, null);
+		} else next.push(one);
 	}
 	return next;
 }

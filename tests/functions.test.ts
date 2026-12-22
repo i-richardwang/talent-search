@@ -45,7 +45,7 @@ describe("提交查询的服务端边界", () => {
 			/查询格式无效/,
 		);
 	});
-	test("形状校验保留显式空表，拒绝全部无效的条件", () => {
+	test("形状校验保留显式空表；有一条无效就整份拒收，不去掉它照样提交", () => {
 		const request = {
 			from: "seen",
 			input: { kind: "spec", spec: { conditions: [] } },
@@ -60,8 +60,10 @@ describe("提交查询的服务端边界", () => {
 		);
 		assert.throws(
 			() =>
-				validateCommit({ input: { kind: "spec", spec: { conditions: [{}] } } }),
-			/搜索条件无效/,
+				validateCommit({
+					input: { kind: "spec", spec: { conditions: [boosted, {}] } },
+				}),
+			/第 2 条搜索条件无效/,
 		);
 		assert.throws(
 			() =>
@@ -70,12 +72,18 @@ describe("提交查询的服务端边界", () => {
 						kind: "spec",
 						spec: {
 							conditions: [
-								{ ...boosted, seek: { patterns: [], criterion: "" } },
+								boosted,
+								{
+									...boosted,
+									id: "blank",
+									label: "什么都没说",
+									seek: { patterns: [], criterion: "" },
+								},
 							],
 						},
 					},
 				}),
-			/搜索条件无效/,
+			/搜索条件「什么都没说」无效/,
 		);
 	});
 
@@ -90,7 +98,7 @@ describe("提交查询的服务端边界", () => {
 					validateCommit({
 						input: { kind: "spec", spec: { conditions: [one] } },
 					}),
-				/搜索条件无效/,
+				/搜索条件「.+」无效/,
 			);
 	});
 });

@@ -5,6 +5,7 @@ import {
 	personCondition,
 } from "#/kernel/search/fields";
 import { conditionsOfKeywords } from "#/kernel/search/keywords";
+import { TRUE } from "#/kernel/search/predicate";
 import {
 	type Claim,
 	type QueryCondition,
@@ -82,6 +83,16 @@ const CONTACTED: QueryCondition = {
 	},
 };
 
+/** 升级时换不成的旧条件：只剩名称。 */
+export const LEGACY: QueryCondition = {
+	id: "sample-legacy",
+	label: "校名四个字以上",
+	mode: "must",
+	off: "legacy",
+	from: "person",
+	predicate: TRUE,
+};
+
 type EmptyCase<K extends EmptyReason["kind"]> = [
 	name: string,
 	reason: Extract<EmptyReason, { kind: K }>,
@@ -131,6 +142,7 @@ const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
 			{ conditions: [{ ...RECOMMEND, off: "user" }] },
 		],
 	],
+	allLegacy: [["allLegacy", { kind: "allLegacy" }, { conditions: [LEGACY] }]],
 	noConditions: [
 		["noConditions", { kind: "noConditions" }, { conditions: [] }],
 	],

@@ -80,4 +80,20 @@ describe("一行查询语法", () => {
 		]);
 		assert.deepEqual(parseQuery(""), []);
 	});
+
+	test("写了字却不成条件的、超过条数上限的都报错，不悄悄去掉", () => {
+		for (const [text, group] of [
+			["算法,字", "字"],
+			["算法,-level:P7", "-level:P7"],
+			["算法,recruitment:>=社招", "recruitment:>=社招"],
+			["算法,company:星河 department:甲部", "company:星河 department:甲部"],
+		])
+			assert.throws(() => parseQuery(text ?? ""), {
+				name: "DomainError",
+				message: `「${group}」不成一条条件`,
+			});
+		const many = Array.from({ length: 13 }, (_, i) => `词${i}号`);
+		assert.equal(parseQuery(many.slice(1).join()).length, 12);
+		assert.throws(() => parseQuery(many.join()), /最多 12 条条件/);
+	});
 });

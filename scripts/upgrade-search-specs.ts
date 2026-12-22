@@ -1,20 +1,26 @@
-/** 把旧格式的搜索条件换成判断树：按栏位写的直接拼，存着 SQL 的重新解析。换完核对全部记录，可重复运行。 */
+/**
+ * 把旧格式的搜索条件换成判断树：按栏位写的直接拼，存着 SQL 的重新解析。换完核对全部记录，可重复运行。
+ * 换不了的不替人猜：默认整批不动并列出来；加 --drop-unsupported 时停用它们，名称留在搜索里。
+ */
 import "@tanstack/react-start/server-only";
 import { parseArgs } from "node:util";
 import { scanSync } from "libpg-query";
 import type { ClientBase } from "pg";
+import { FILTER_LIST_MAX } from "#/kernel/dimensions";
 import { ALL_MODULES } from "#/kernel/modules";
 import {
 	type ExperienceFields,
 	experienceCondition,
 	type PersonFields,
 	personCondition,
+	VALUES_MAX,
 } from "#/kernel/search/fields";
 import {
 	type DraftCondition,
-	draftsOf,
+	legacyCondition,
+	readDraft,
+	readWhereDraft,
 	type SearchSpec,
-	whereDraftsOf,
 	withIds,
 } from "#/kernel/search/query";
 import { pool } from "#/platform/db";
@@ -46,27 +52,77 @@ function personKeys(where: string) {
 		: where;
 }
 
-async function upgraded(entry: Legacy): Promise<DraftCondition | string> {
+const LISTS = ["what", "company", "department", "companyTag"] as const;
+const FIELDS = {
+	experience: [...LISTS, "kind", "minMonths"],
+	person: ["field", "values", "atLeast"],
+};
+const COMMON = ["about", "mode", "off", "id", "label"];
+
+/** 按栏位拼条件时认不出的取值会被略过；换旧条件不能这样，少一个取值意思就变了：逐项都要认得出来。 */
+function fromFields(entry: Legacy): DraftCondition | null {
+	const person = entry.about === "person";
+	const known = [...COMMON, ...FIELDS[person ? "person" : "experience"]];
+	if (Object.keys(entry).some((key) => !known.includes(key))) return null;
+	const valuesOf = (key: string) =>
+		entry[key] === undefined ? [] : [entry[key]].flat();
+	if (person) {
+		const fields = entry as PersonFields;
+		const values = valuesOf("values") as string[];
+		const { field } = fields;
+		return values.length <= FILTER_LIST_MAX &&
+			values.every((v) => personCondition({ field, values: [v] }))
+			? personCondition(fields)
+			: null;
+	}
+	const read = (one: Legacy) => experienceCondition(one as ExperienceFields);
+	const recognized =
+		LISTS.every(
+			(key) =>
+				valuesOf(key).length <=
+					(key === "what" ? VALUES_MAX : FILTER_LIST_MAX) &&
+				valuesOf(key).every((v) => read({ [key]: [v] })),
+		) &&
+		valuesOf("kind").every((kind) => read({ kind })) &&
+		valuesOf("minMonths").every((minMonths) => read({ minMonths }));
+	return recognized ? read(entry) : null;
+}
+
+/** 当时没有名称的条件，用它填过的取值当名称，HR 才认得出是哪条。 */
+function named(entry: Legacy): Legacy {
+	const values = [...LISTS, "values", "atLeast"].flatMap(
+		(key) => entry[key] ?? [],
+	);
+	return {
+		...entry,
+		from: entry.from ?? entry.about,
+		label: entry.label || values.join("、"),
+	};
+}
+
+async function upgraded(raw: Legacy): Promise<DraftCondition | string> {
 	const unreadable = "写法认不出来";
-	if ("predicate" in entry) return draftsOf([entry])[0] ?? unreadable;
-	if (entry.about === "experience")
-		return experienceCondition(entry as ExperienceFields) ?? unreadable;
-	if (entry.about === "person")
-		return personCondition(entry as PersonFields) ?? unreadable;
-	const [written] = whereDraftsOf([entry]);
-	if (!written) return unreadable;
+	// 早先还有过别的停用标记，当时一样不参与检索，照旧停用
+	const entry = raw.off && raw.off !== "legacy" ? { ...raw, off: "user" } : raw;
+	if ("predicate" in entry) {
+		const draft = readDraft(entry);
+		return draft.ok ? draft.value : draft.problem;
+	}
+	if (entry.about !== undefined) return fromFields(entry) ?? unreadable;
+	const written = readWhereDraft(entry);
+	if (!written.ok) return written.problem;
 	const read = await conditionFromWhere(
-		{ ...written, where: personKeys(written.where) },
+		{ ...written.value, where: personKeys(written.value.where) },
 		ALL_MODULES,
 	);
 	return read.ok ? read.condition : read.problem;
 }
 
-/** 换不了的条件默认一条都不丢，整批不生效并列出来；drop 时去掉这些条件，其余照换。 */
+/** 换不了的条件默认整批不生效并列出来；retire 时停用这些条件、只留名称，其余照换。 */
 export async function upgradeSearchSpecs(
 	client: ClientBase,
-	{ table = "search_turn", drop = false } = {},
-): Promise<{ changed: number; dropped: Refused[] }> {
+	{ table = "search_turn", retire = false } = {},
+): Promise<{ changed: number; retired: Refused[] }> {
 	await parserReady();
 	const { rows } = await client.query<{
 		id: string;
@@ -82,23 +138,23 @@ export async function upgradeSearchSpecs(
 		const kept: DraftCondition[] = [];
 		for (const entry of spec.conditions) {
 			const one = await upgraded(entry);
-			if (typeof one === "string")
-				refused.push({
-					turnId: id,
-					label: String(entry.label ?? "没有名字的条件"),
-					problem: one,
-				});
-			else kept.push(one);
+			if (typeof one !== "string") {
+				kept.push(one);
+				continue;
+			}
+			const legacy = legacyCondition(named(entry));
+			kept.push(legacy);
+			refused.push({ turnId: id, label: legacy.label, problem: one });
 		}
 		next.push({ id, spec: { conditions: withIds(kept) } });
 	}
-	if (refused.length > 0 && !drop)
+	if (refused.length > 0 && !retire)
 		throw new Error(
-			`有 ${refused.length} 条旧条件换不了，什么都没有改。加 --drop-unsupported 会从这些搜索里去掉它们（名单会变宽）：\n${refused.map(lineOf).join("\n")}`,
+			`有 ${refused.length} 条旧条件换不了，什么都没有改。加 --drop-unsupported 会停用它们：名称留在搜索里，不再参与筛选（名单会变宽）：\n${refused.map(lineOf).join("\n")}`,
 		);
 	for (const { id, spec } of next)
 		await client.query(`update ${table} set spec=$2 where id=$1`, [id, spec]);
-	return { changed: next.length, dropped: refused };
+	return { changed: next.length, retired: refused };
 }
 
 const lineOf = ({ turnId, label, problem }: Refused) =>
@@ -109,9 +165,9 @@ if (import.meta.main) {
 		const { values } = parseArgs({
 			options: { "drop-unsupported": { type: "boolean", default: false } },
 		});
-		const { changed, dropped } = await withTransaction(async (client) => {
+		const { changed, retired } = await withTransaction(async (client) => {
 			const result = await upgradeSearchSpecs(client, {
-				drop: values["drop-unsupported"],
+				retire: values["drop-unsupported"],
 			});
 			await client.query(
 				"alter table search_turn validate constraint search_turn_spec_canonical",
@@ -119,9 +175,9 @@ if (import.meta.main) {
 			return result;
 		});
 		console.log(`已升级 ${changed} 次搜索的条件`);
-		if (dropped.length > 0)
+		if (retired.length > 0)
 			console.log(
-				`去掉了 ${dropped.length} 条换不了的条件：\n${dropped.map(lineOf).join("\n")}`,
+				`停用了 ${retired.length} 条换不了的条件，名称仍留在搜索里：\n${retired.map(lineOf).join("\n")}`,
 			);
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : String(error));

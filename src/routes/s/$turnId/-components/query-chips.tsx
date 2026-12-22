@@ -21,13 +21,15 @@ import {
 import {
 	FilterChip,
 	FilterChipClear,
+	FilterChipLabel,
 	FilterChipNote,
 	FilterChipTrigger,
 	FilterChipValue,
 } from "#/components/ui/filter-chip";
 import { Icon } from "#/components/ui/icon";
-import { MODE_NAME } from "#/kernel/search/condition-label";
+import { LEGACY_NOTE, MODE_NAME } from "#/kernel/search/condition-label";
 import {
+	isLegacy,
 	MODES,
 	type Mode,
 	type QueryCondition,
@@ -63,97 +65,107 @@ export function QueryChips({
 
 	return (
 		<div className="flex flex-wrap items-center gap-1.5">
-			{conditions.map((chip, index) => {
-				const { label } = chip;
-				const modes = chip.from === "person" ? PERSON_MODES : MODES;
-				const update = (next: QueryCondition) =>
-					onChange(conditions.with(index, next));
-				const actions: DropdownItem[] = [
-					{ type: "divider" },
-					{
-						checked: !chip.off,
-						key: "on",
-						label: "启用",
-						onCheckedChange: (on) => update(withOff(chip, on ? null : "user")),
-						type: "switch",
-					},
-				];
-				return (
-					<FilterChip dashed={Boolean(chip.off)} key={chip.id}>
-						<DropdownMenuRoot>
-							<DropdownMenuTrigger>
-								<FilterChipTrigger
-									aria-label={[
-										MODE_NAME[chip.mode],
-										label,
-										chip.off && "已停用",
-									]
-										.filter(Boolean)
-										.join("，")}
-								>
-									{chip.off && <Icon icon={EyeOffIcon} />}
-									<FilterChipValue>{label}</FilterChipValue>
-									{chip.mode !== "must" && (
-										<FilterChipNote>{MODE_NAME[chip.mode]}</FilterChipNote>
-									)}
-									<Icon icon={ChevronDownIcon} />
-								</FilterChipTrigger>
-							</DropdownMenuTrigger>
-							<DropdownMenuPortal>
-								<DropdownMenuPositioner>
-									<DropdownMenuPopup>
-										{chip.off && (
-											<DropdownMenuHeader className="max-w-64 text-fg-secondary text-xs">
-												{`已停用，重新启用后仍为「${MODE_NAME[chip.mode]}」。`}
-											</DropdownMenuHeader>
-										)}
-										<DropdownMenuRadioGroup
-											onValueChange={(mode: Mode) =>
-												update(withMode(chip, mode))
-											}
-											value={chip.mode}
-										>
-											{modes.map((mode) => (
-												<DropdownMenuRadioItemPrimitive
-													key={mode}
-													label={MODE_NAME[mode]}
-													value={mode}
-												>
-													<DropdownMenuItemContent>
-														<DropdownMenuItemIcon>
-															<DropdownMenuRadioItemIndicator>
-																<Icon icon={CheckIcon} />
-															</DropdownMenuRadioItemIndicator>
-														</DropdownMenuItemIcon>
-														<DropdownMenuItemLabelGroup>
-															<DropdownMenuItemLabel>
-																{MODE_NAME[mode]}
-															</DropdownMenuItemLabel>
-															<DropdownMenuItemDesc>
-																{MODE_HINT[mode]}
-															</DropdownMenuItemDesc>
-														</DropdownMenuItemLabelGroup>
-													</DropdownMenuItemContent>
-												</DropdownMenuRadioItemPrimitive>
-											))}
-										</DropdownMenuRadioGroup>
-										{renderDropdownMenuItems(actions, {
-											reserveIconSpace: true,
-										})}
-									</DropdownMenuPopup>
-								</DropdownMenuPositioner>
-							</DropdownMenuPortal>
-						</DropdownMenuRoot>
-						{conditions.length > 1 && (
-							<FilterChipClear
-								label={`删除条件「${label}」`}
-								onClear={() => onChange(conditions.toSpliced(index, 1))}
-							/>
-						)}
-					</FilterChip>
-				);
-			})}
+			{conditions.map((chip, index) => (
+				<FilterChip dashed={Boolean(chip.off)} key={chip.id}>
+					{isLegacy(chip) ? (
+						<FilterChipLabel>
+							<Icon icon={EyeOffIcon} />
+							<FilterChipValue>{chip.label}</FilterChipValue>
+							<FilterChipNote>{LEGACY_NOTE}</FilterChipNote>
+						</FilterChipLabel>
+					) : (
+						<ChipMenu
+							chip={chip}
+							onChange={(next) => onChange(conditions.with(index, next))}
+						/>
+					)}
+					{conditions.length > 1 && (
+						<FilterChipClear
+							label={`删除条件「${chip.label}」`}
+							onClear={() => onChange(conditions.toSpliced(index, 1))}
+						/>
+					)}
+				</FilterChip>
+			))}
 			{children}
 		</div>
+	);
+}
+
+function ChipMenu({
+	chip,
+	onChange,
+}: {
+	chip: QueryCondition;
+	onChange: (next: QueryCondition) => void;
+}) {
+	const modes = chip.from === "person" ? PERSON_MODES : MODES;
+	const actions: DropdownItem[] = [
+		{ type: "divider" },
+		{
+			checked: !chip.off,
+			key: "on",
+			label: "启用",
+			onCheckedChange: (on) => onChange(withOff(chip, on ? null : "user")),
+			type: "switch",
+		},
+	];
+	return (
+		<DropdownMenuRoot>
+			<DropdownMenuTrigger>
+				<FilterChipTrigger
+					aria-label={[MODE_NAME[chip.mode], chip.label, chip.off && "已停用"]
+						.filter(Boolean)
+						.join("，")}
+				>
+					{chip.off && <Icon icon={EyeOffIcon} />}
+					<FilterChipValue>{chip.label}</FilterChipValue>
+					{chip.mode !== "must" && (
+						<FilterChipNote>{MODE_NAME[chip.mode]}</FilterChipNote>
+					)}
+					<Icon icon={ChevronDownIcon} />
+				</FilterChipTrigger>
+			</DropdownMenuTrigger>
+			<DropdownMenuPortal>
+				<DropdownMenuPositioner>
+					<DropdownMenuPopup>
+						{chip.off && (
+							<DropdownMenuHeader className="max-w-64 text-fg-secondary text-xs">
+								{`已停用，重新启用后仍为「${MODE_NAME[chip.mode]}」。`}
+							</DropdownMenuHeader>
+						)}
+						<DropdownMenuRadioGroup
+							onValueChange={(mode: Mode) => onChange(withMode(chip, mode))}
+							value={chip.mode}
+						>
+							{modes.map((mode) => (
+								<DropdownMenuRadioItemPrimitive
+									key={mode}
+									label={MODE_NAME[mode]}
+									value={mode}
+								>
+									<DropdownMenuItemContent>
+										<DropdownMenuItemIcon>
+											<DropdownMenuRadioItemIndicator>
+												<Icon icon={CheckIcon} />
+											</DropdownMenuRadioItemIndicator>
+										</DropdownMenuItemIcon>
+										<DropdownMenuItemLabelGroup>
+											<DropdownMenuItemLabel>
+												{MODE_NAME[mode]}
+											</DropdownMenuItemLabel>
+											<DropdownMenuItemDesc>
+												{MODE_HINT[mode]}
+											</DropdownMenuItemDesc>
+										</DropdownMenuItemLabelGroup>
+									</DropdownMenuItemContent>
+								</DropdownMenuRadioItemPrimitive>
+							))}
+						</DropdownMenuRadioGroup>
+						{renderDropdownMenuItems(actions, { reserveIconSpace: true })}
+					</DropdownMenuPopup>
+				</DropdownMenuPositioner>
+			</DropdownMenuPortal>
+		</DropdownMenuRoot>
 	);
 }

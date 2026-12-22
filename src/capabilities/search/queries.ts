@@ -23,6 +23,8 @@ const keywordInput = z.array(z.string().trim().min(1)).max(10).optional();
 function keywordsOf(
 	input: Partial<Record<KeywordField, string[]>> & { minMonths?: number },
 ) {
+	if (input.minMonths && !input.what?.length)
+		throw new DomainError("最少月数说的是做相关经历多久，要和经历或技能一起填");
 	let keywords: Keywords = {
 		...NO_KEYWORDS,
 		minMonths: input.minMonths ?? null,

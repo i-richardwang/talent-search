@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { localDate } from "#/kernel/format";
 import { cacheByModules, type ModuleSet } from "#/kernel/modules";
 import type { Understood, Vocabulary } from "#/kernel/search/intent";
-import type { QueryCondition } from "#/kernel/search/query";
+import { isLegacy, type QueryCondition } from "#/kernel/search/query";
 import type { CompanyFacts, Matched, StreamFact } from "#/kernel/search/trace";
 import { runAgent } from "#/platform/ai/runtime";
 import { catalogText } from "#/platform/db/catalog";
@@ -237,6 +237,15 @@ function asWritten(c: QueryCondition) {
 	};
 }
 
+/** 换不成的旧条件只剩名称：HR 要找回来时照名称重写，用它的编号替换掉它。 */
+function legacyLines(conditions: readonly QueryCondition[]): string[] {
+	if (conditions.length === 0) return [];
+	return [
+		`\n已停用的旧条件（内容已经读不出来，不参与筛选，会自动保留，不用写进条件表）：${JSON.stringify(conditions.map(({ id, label, mode }) => ({ id, label, mode })))}`,
+		"只有 HR 这句话要求恢复或重新说到其中一条时，才按名称重写成完整条件，id 填它的 id，换掉它。",
+	];
+}
+
 /** 端点已响应但未提交有效条件，与传输故障区分。 */
 export class UnansweredError extends Error {
 	override name = "UnansweredError";
@@ -273,7 +282,8 @@ export async function understand(
 			"\n记录流",
 			...(streams.length > 0 ? streams.map(streamLine) : ["（没有）"]),
 			...(history.length > 0 ? ["\n之前的对话：", ...history] : []),
-			`\n当前的条件表：${JSON.stringify(agent.base.map(asWritten))}`,
+			`\n当前的条件表：${JSON.stringify(agent.base.filter((c) => !isLegacy(c)).map(asWritten))}`,
+			...legacyLines(agent.base.filter(isLegacy)),
 			`\n今天：${localDate(new Date())}`,
 			`\n这句话：${text}`,
 		].join("\n"),

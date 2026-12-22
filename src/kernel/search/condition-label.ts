@@ -13,3 +13,6 @@ export const MODE_NAME: Record<Mode, string> = {
 	boost: "加分",
 	exclude: "排除",
 };
+
+/** 升级时换不成的旧条件，界面上统一这么说。 */
+export const LEGACY_NOTE = "旧条件已停用";

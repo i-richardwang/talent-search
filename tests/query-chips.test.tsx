@@ -86,6 +86,15 @@ describe("查询 chip", () => {
 		}
 	});
 
+	test("换不成的旧条件写着「旧条件已停用」，没有菜单可启用，只能删", () => {
+		const old = chip("校名很长", "boost", { off: "legacy", seek: undefined });
+		const html = markup([old, chip("算法")]);
+		assert.match(visibleText(html), /校名很长\s*旧条件已停用/);
+		assert.match(html, /aria-label="删除条件「校名很长」"/);
+		assert.equal(html.match(/aria-haspopup="menu"/g)?.length, 1);
+		assert.doesNotMatch(html, /aria-label="[^"]*校名很长，已停用"/);
+	});
+
 	test("没有条件就不画", () => {
 		assert.equal(markup([]), "");
 	});

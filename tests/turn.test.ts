@@ -3,8 +3,10 @@ import { after, before, describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { UI_ORIGIN } from "#/kernel/audit";
 import {
+	legacyCondition,
 	type QueryCondition,
 	type SearchSpec,
+	withIds,
 	withOff,
 } from "#/kernel/search/query";
 import type { CompileStreamEvent } from "#/kernel/search/turn";
@@ -33,6 +35,9 @@ const {
 const { followCompile, launchCompile, stopCompile } = await import(
 	"#/agents/search/runner"
 );
+const { search } = await import("#/capabilities/search/search");
+const { readSearchTurn } = await import("#/capabilities/search/turns");
+const { actorOf } = await import("#/platform/auth/access");
 const { db, pool } = await import("#/platform/db");
 const { searchTurn } = await import("#/platform/db/schema");
 const { sql } = await import("drizzle-orm");
@@ -602,6 +607,81 @@ describe("直接改条件", () => {
 		const row = await loadTurn(tuned.turnId);
 		assert.equal(row?.said, null);
 		assert.equal(row?.title, "算法");
+	});
+});
+
+describe("旧条件换不成现在的写法", () => {
+	const legacy = withIds([
+		legacyCondition({ id: "old", label: "校名很长", from: "person" }),
+	]);
+	const opened = async () =>
+		(
+			await createTurn(
+				OWNER,
+				{
+					kind: "spec",
+					spec: { conditions: legacy },
+				},
+				UI_ORIGIN,
+			)
+		).turnId;
+	const outcomeOf = async (turnId: string) => {
+		const turn = await loadTurn(turnId);
+		assert.ok(turn?.spec);
+		return search(turn.spec, turnId);
+	};
+
+	test("整次搜索只剩旧条件也打得开：名单是空的，说得出是旧条件停用了，不当成没有要求列出所有人", async () => {
+		const turnId = await opened();
+		const outcome = await outcomeOf(turnId);
+		assert.deepEqual(outcome.empty, { kind: "allLegacy" });
+		assert.equal(outcome.total, 0);
+		assert.deepEqual((await loadTurn(turnId))?.spec, { conditions: legacy });
+		const read = await readSearchTurn(
+			actorOf(
+				{
+					id: OWNER,
+					name: "合成账号",
+					username: "synthetic.owner",
+					role: "user",
+					poolAccess: "none",
+				},
+				{ kind: "session" },
+			),
+			turnId,
+			10,
+		);
+		assert.deepEqual([read.conditions, read.people], [[], []]);
+	});
+
+	test("接着说一句话：没提到的旧条件留着，按它的编号重新写的换下它", async () => {
+		const say = (conditions: unknown[], from: string) =>
+			answering(
+				() => ({ conditions, note: null }),
+				async () => {
+					const { turnId } = await createTurn(
+						OWNER,
+						{ kind: "sentence", text: "重新整理" },
+						UI_ORIGIN,
+						from,
+					);
+					return { turnId, spec: await settle(turnId) };
+				},
+			);
+		const kept = await say(drafted("算法"), await opened());
+		assert.deepEqual(
+			kept.spec.conditions.map((c) => [c.label, c.off]),
+			[
+				["算法", undefined],
+				["校名很长", "legacy"],
+			],
+		);
+		const [rewritten] = drafted("渠道运营");
+		const replaced = await say([{ ...rewritten, id: "old" }], kept.turnId);
+		assert.deepEqual(
+			replaced.spec.conditions.map((c) => [c.id, c.label, c.off]),
+			[["old", "渠道运营", undefined]],
+		);
 	});
 });
 

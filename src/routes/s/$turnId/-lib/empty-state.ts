@@ -85,6 +85,30 @@ const COPY: {
 			onClick: () => h.onReviseQuery(h.conditions.map((c) => withOff(c, null))),
 		},
 	}),
+	allLegacy: (_reason, h) => {
+		const title = "旧条件已停用";
+		const { onSay } = h;
+		if (byKeyword(h) || !onSay)
+			return {
+				title,
+				hint: byKeyword(h)
+					? "在上方重新填一遍要找的经历或技能。"
+					: "重新说说要找什么样的人。",
+				next: say("比如：做过线下渠道运营、带过团队的人"),
+			};
+		return {
+			title,
+			hint: "可以按这些条件的名称重新整理一遍，也可以直接说说要找什么样的人。",
+			next: {
+				kind: "act",
+				label: "重新整理条件",
+				onClick: () =>
+					onSay(
+						`把停用的旧条件重新整理一遍：${labelsInSentence(h.conditions)}`,
+					),
+			},
+		};
+	},
 	disabledConditions: (reason, h) => {
 		const gone = new Set(reason.ids);
 		const unavailable = h.conditions.filter((c) => gone.has(c.id));

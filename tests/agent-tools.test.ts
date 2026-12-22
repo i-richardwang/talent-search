@@ -526,6 +526,14 @@ describe("试跑", () => {
 	});
 });
 
+/** 每条都差一点：形状不对的，超过条数的。 */
+const misshapen = (one: ReturnType<typeof drafted>[number]) => [
+	one,
+	{ ...one, label: "时长不对", minMonths: 0 },
+	{ ...one, label: "正则太长", seek: { patterns: ["算".repeat(121)] } },
+	{ label: "不要本科", mode: "exclude", from: "person", where: "true" },
+];
+
 describe("提交搜索条件", () => {
 	test("没有问题的条件直接通过，这一轮到此结束", async () => {
 		const agent = await agentOn(SEARCH);
@@ -676,7 +684,73 @@ describe("提交搜索条件", () => {
 		}
 	});
 
-	test("形状不对被丢、标签里有内部用词：原样再提交也不通过", async () => {
+	test("形状不对的逐条说清是哪条、差在哪，试跑和提交都一样；原样再提交也不通过", async () => {
+		const agent = await agentOn(SEARCH);
+		const [one] = drafted("推荐");
+		assert.ok(one);
+		const conditions = misshapen(one);
+		const tried = await agent.call<Tried>("probe", { conditions });
+		assert.deepEqual(
+			tried.conditions.map((c) => [c.label, c.people]),
+			[
+				["推荐", 9],
+				["时长不对", null],
+				["正则太长", null],
+				["不要本科", null],
+			],
+		);
+		assert.equal(tried.total, null);
+		const said = [
+			/时长不对.*minMonths 写 1 到 600/,
+			/正则太长.*最多 120 字/,
+			/不要本科.*exclude 只用于 experience/,
+		];
+		for (const [i, about] of said.entries())
+			assert.match(
+				`${tried.conditions[i + 1]?.label}：${tried.conditions[i + 1]?.problem}`,
+				about,
+			);
+		for (const _ of [1, 2]) {
+			const result = await agent.call<Checked>("submit", table(conditions));
+			assert.equal(result.passed, false);
+			for (const about of said)
+				assert.ok(
+					result.problems?.some((line) => about.test(line)),
+					String(about),
+				);
+		}
+	});
+
+	test("超过条数上限的逐条退回，不截断；停用的旧条件也占位置，用它的编号改写就不占", async () => {
+		const { legacyCondition, withIds } = await import("#/kernel/search/query");
+		const base = withIds([legacyCondition({ id: "old", label: "校名很长" })]);
+		const agent = await agentOn(SEARCH, base);
+		const [one] = drafted("推荐");
+		const conditions = Array.from({ length: 12 }, (_, i) => ({
+			...one,
+			id: undefined as string | undefined,
+			label: `推荐 ${i}`,
+			params: undefined,
+			minMonths: i + 1,
+		}));
+		const over = await agent.call<Tried>("probe", { conditions });
+		assert.match(over.conditions.at(-1)?.problem ?? "", /最多写 11 条/);
+		assert.equal(over.conditions.filter((c) => c.problem).length, 1);
+		const reworded = conditions.with(0, {
+			...conditions[0],
+			id: "old",
+		} as (typeof conditions)[number]);
+		assert.deepEqual(await agent.call("submit", table(reworded)), {
+			passed: true,
+		});
+		const answer = agent.answer();
+		assert.ok(answer && "result" in answer);
+		const { conditions: now } = answer.result.spec;
+		assert.equal(now.length, 12);
+		assert.deepEqual([now[0]?.id, now[0]?.off], ["old", undefined]);
+	});
+
+	test("标签里有内部用词、条件形状不对：原样再提交也不通过", async () => {
 		const agent = await agentOn(SEARCH);
 		const [one] = drafted("推荐");
 		const submitted = table([
@@ -687,7 +761,10 @@ describe("提交搜索条件", () => {
 			const result = await agent.call<Checked>("submit", submitted);
 			assert.equal(result.passed, false);
 			assert.match(result.problems?.join() ?? "", /词表/);
-			assert.match(result.problems?.join() ?? "", /形状不对/);
+			assert.match(
+				result.problems?.join() ?? "",
+				/资深.*exclude 只用于 experience/,
+			);
 		}
 	});
 

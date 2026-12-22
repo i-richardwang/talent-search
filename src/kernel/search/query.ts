@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { DomainError } from "../errors";
 import { hashOf } from "../hash";
 import { boundedText } from "../text";
 import { MODE_NAME } from "./condition-label";
@@ -6,6 +8,7 @@ import {
 	predicateKey,
 	predicateSchema,
 	type Scalar,
+	TRUE,
 } from "./predicate";
 
 export const MODES = ["must", "boost", "exclude"] as const;
@@ -22,7 +25,8 @@ export type Seek = { patterns: string[]; criterion?: string };
 type Head = {
 	label: string;
 	mode: Mode;
-	off?: "user";
+	/** user 是 HR 自己停用的，可以再启用；legacy 是旧写法换不成判断树的，只留着名称，不能启用。 */
+	off?: "user" | "legacy";
 	from: "experience" | "person";
 	seek?: Seek;
 	minMonths?: number;
@@ -74,6 +78,9 @@ export function isClaim(c: QueryCondition): c is Claim {
 	return c.from === "experience" && c.mode !== "exclude" && seeks(c);
 }
 
+/** 换不成判断树的旧条件：不参与检索，也没有内容可以启用。 */
+export const isLegacy = (c: Pick<Head, "off">) => c.off === "legacy";
+
 export function activeConditions(spec: SearchSpec | null): QueryCondition[] {
 	return spec ? spec.conditions.filter((c) => !c.off) : [];
 }
@@ -102,103 +109,174 @@ const PATTERN_MAX = 120;
 const CRITERION_MAX = 600;
 
 const MONTHS_MAX = 600;
+const MONTHS_PROBLEM = `minMonths 写 1 到 ${MONTHS_MAX} 的整数；不限就不写`;
+
+const shapeProblem = (what: string) => ({
+	error: (issue: z.core.$ZodRawIssue) =>
+		issue.code === "unrecognized_keys"
+			? `${what}里有用不上的栏位：${issue.keys.join("、")}`
+			: `${what}的写法不对`,
+});
 
 const ID = /^[\w-]{1,64}$/;
 
-function seekOf(raw: unknown): Seek | undefined {
-	if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-	const entry = raw as Record<string, unknown>;
-	const patterns: string[] = [];
-	for (const item of Array.isArray(entry.patterns) ? entry.patterns : []) {
-		if (typeof item !== "string") continue;
-		const pattern = item.trim();
-		if (!pattern || pattern.length > PATTERN_MAX || patterns.includes(pattern))
-			continue;
-		patterns.push(pattern);
-		if (patterns.length === PATTERNS_MAX) break;
-	}
-	const criterion =
-		typeof entry.criterion === "string" ? entry.criterion.trim() : "";
-	if (criterion.length > CRITERION_MAX) return undefined;
-	if (patterns.length === 0 && !criterion) return undefined;
-	return { patterns, ...(criterion && { criterion }) };
+const seek = z
+	.strictObject(
+		{
+			patterns: z
+				.array(
+					z
+						.string("patterns 里只能是文字")
+						.trim()
+						.min(1, "patterns 里有空的正则")
+						.max(PATTERN_MAX, `patterns 里单条正则最多 ${PATTERN_MAX} 字`),
+					"seek 的 patterns 要写成一组正则",
+				)
+				.max(PATTERNS_MAX, `patterns 最多 ${PATTERNS_MAX} 条正则`)
+				.default([]),
+			criterion: z
+				.string("criterion 要写成文字")
+				.trim()
+				.max(CRITERION_MAX, `criterion 最多 ${CRITERION_MAX} 字`)
+				.optional(),
+		},
+		shapeProblem("seek"),
+	)
+	.transform(
+		({ patterns, criterion }): Seek => ({
+			patterns: [...new Set(patterns)],
+			...(criterion && { criterion }),
+		}),
+	)
+	.refine(
+		({ patterns, criterion }) => patterns.length > 0 || criterion,
+		"seek 的 patterns 和 criterion 至少写一样",
+	);
+
+const head = {
+	label: z
+		.string("缺少 label")
+		.transform((text) => boundedText(text) ?? "")
+		.refine((text) => text, "缺少 label"),
+	mode: z.enum(MODES, `mode 只能是 ${MODES.join("、")}`),
+	off: z.enum(["user", "legacy"], "off 只能是 user 或 legacy").optional(),
+	from: z.enum(["experience", "person"], "from 只能是 experience 或 person"),
+	seek: seek.optional(),
+	minMonths: z
+		.int(MONTHS_PROBLEM)
+		.min(1, MONTHS_PROBLEM)
+		.max(MONTHS_MAX, MONTHS_PROBLEM)
+		.optional(),
+};
+
+/** 哪些栏位能一起写；写在用不上的地方不替人去掉，去掉了条件的意思就变了。 */
+function misplaced({ from, mode, seek, minMonths }: Head): string | null {
+	if (from === "person" && mode === "exclude")
+		return "exclude 只用于 experience";
+	if (from === "person" && (seek || minMonths))
+		return "seek、minMonths 只写在 experience 上";
+	if (mode === "exclude" && minMonths)
+		return "exclude 不写 minMonths：排除按单段时长算，写进 where，例如 e.months >= 12";
+	return null;
 }
 
-function headOf(
-	entry: Record<string, unknown>,
-): (Head & { id?: string }) | null {
-	const label = boundedText(entry.label);
-	const mode = MODES.find((m) => m === entry.mode);
-	const from =
-		entry.from === "experience" || entry.from === "person" ? entry.from : null;
-	if (!label || !mode || !from) return null;
-	if (from === "person" && mode === "exclude") return null;
-	const id =
-		typeof entry.id === "string" && ID.test(entry.id) ? entry.id : null;
-	const seek = from === "experience" ? seekOf(entry.seek) : undefined;
-	if (from === "experience" && entry.seek !== undefined && !seek) return null;
-	const months =
-		from === "experience" && mode !== "exclude" ? entry.minMonths : undefined;
-	const minMonths =
-		typeof months === "number" &&
-		Number.isInteger(months) &&
-		months > 0 &&
-		months <= MONTHS_MAX
-			? months
-			: undefined;
-	return {
-		...(id && { id }),
-		label,
-		mode,
-		...(entry.off === "user" && { off: "user" as const }),
-		from,
-		...(seek && { seek }),
-		...(minMonths && { minMonths }),
-	};
-}
-
-function listOf<T extends { id?: string }>(
-	raw: unknown,
-	read: (entry: Record<string, unknown>) => T | null,
-): T[] {
-	const out: T[] = [];
-	const ids = new Set<string>();
-	for (const item of Array.isArray(raw) ? raw : []) {
-		const one = read((item ?? {}) as Record<string, unknown>);
-		if (!one) continue;
-		if (one.id && ids.has(one.id)) delete one.id;
-		if (one.id) ids.add(one.id);
-		out.push(one);
-		if (out.length === CONDITION_MAX) break;
-	}
-	return out;
-}
-
-/** 界面、外部请求与旧记录交来的条件；predicate 不合形状的整条丢弃。 */
-export function draftsOf(raw: unknown): DraftCondition[] {
-	return listOf<DraftCondition>(raw, (entry) => {
-		const head = headOf(entry);
-		const parsed = predicateSchema.safeParse(entry.predicate);
-		return head && parsed.success ? { ...head, predicate: parsed.data } : null;
+const draftCondition = z
+	.strictObject({ ...head, predicate: predicateSchema }, shapeProblem("条件"))
+	.superRefine((c, ctx) => {
+		const problem =
+			misplaced(c) ??
+			(isLegacy(c) && (c.seek || c.minMonths || c.predicate.kind !== "true")
+				? "停用的旧条件只留名称，不带内容"
+				: null);
+		if (problem) ctx.addIssue(problem);
 	});
-}
 
-/** 模型在工具里写的条件；where 能不能用由解析时说明，不在这里丢。 */
-export function whereDraftsOf(raw: unknown): WhereDraft[] {
-	return listOf<WhereDraft>(raw, (entry) => {
-		const head = headOf(entry);
-		const where = typeof entry.where === "string" ? entry.where.trim() : "";
-		if (!head || !where) return null;
-		const params = Object.entries(entry.params ?? {}).filter(
-			(pair): pair is [string, Scalar] =>
-				typeof pair[1] === "string" || typeof pair[1] === "number",
-		);
-		return {
+const whereDraft = z
+	.strictObject(
+		{
 			...head,
-			where,
-			...(params.length > 0 && { params: Object.fromEntries(params) }),
-		};
+			where: z
+				.string("缺少 where；不限就写 true")
+				.trim()
+				.min(1, "where 是空的；不限就写 true"),
+			params: z
+				.record(
+					z.string(),
+					z.union([z.string(), z.number()], "params 里只能是文字或数字"),
+					"params 要写成 {名字: 取值}",
+				)
+				.optional(),
+		},
+		shapeProblem("条件"),
+	)
+	.superRefine((c, ctx) => {
+		const problem = misplaced(c);
+		if (problem) ctx.addIssue(problem);
 	});
+
+type Read<T> = { ok: true; value: T } | { ok: false; problem: string };
+
+function fieldsOf(raw: unknown): Record<string, unknown> {
+	return raw && typeof raw === "object" && !Array.isArray(raw)
+		? (raw as Record<string, unknown>)
+		: {};
+}
+
+/** 编号只用来认条件，不合规的当没写，由调用方另发；其余任何一项不合规，整条都不收，并说明是哪一项。 */
+function read<T>(
+	schema: z.ZodType<T>,
+	raw: unknown,
+): Read<T & { id?: string }> {
+	const { id, ...entry } = fieldsOf(raw);
+	const parsed = schema.safeParse(entry);
+	if (!parsed.success)
+		return {
+			ok: false,
+			problem: [...new Set(parsed.error.issues.map((i) => i.message))].join(
+				"；",
+			),
+		};
+	const known = typeof id === "string" && ID.test(id) ? { id } : {};
+	return { ok: true, value: { ...known, ...parsed.data } };
+}
+
+export const readDraft = (raw: unknown): Read<DraftCondition> =>
+	read(draftCondition, raw);
+
+/** 模型在工具里写的条件；where 能不能用由解析时说明。 */
+export const readWhereDraft = (raw: unknown): Read<WhereDraft> =>
+	read(whereDraft, raw);
+
+/** 界面与外部请求交来的条件：有一条读不了就整份拒收，不悄悄去掉，否则名单会不声不响地变宽。 */
+export function draftsOf(raw: unknown): DraftCondition[] {
+	if (!Array.isArray(raw)) throw new DomainError("查询格式无效");
+	if (raw.length > CONDITION_MAX)
+		throw new DomainError(
+			`一次搜索最多 ${CONDITION_MAX} 条条件，现在有 ${raw.length} 条`,
+		);
+	return raw.map((entry, i) => {
+		const draft = readDraft(entry);
+		if (draft.ok) return draft.value;
+		const label = boundedText(fieldsOf(entry).label);
+		throw new DomainError(
+			`${label ? `搜索条件「${label}」` : `第 ${i + 1} 条搜索条件`}无效，请去掉后重新添加`,
+		);
+	});
+}
+
+/** 旧条件换不成判断树时留下的样子：名称、强度、来源与编号照旧，内容不留。 */
+export function legacyCondition(raw: unknown): DraftCondition {
+	const { id, label, mode, from } = fieldsOf(raw);
+	const kept = MODES.find((m) => m === mode) ?? "must";
+	return {
+		...(typeof id === "string" && ID.test(id) && { id }),
+		label: boundedText(label) ?? "没有名称的条件",
+		mode: kept,
+		off: "legacy",
+		// 人的条件没有排除
+		from: from === "person" && kept !== "exclude" ? "person" : "experience",
+		predicate: TRUE,
+	};
 }
 
 export function newConditionId(): string {
@@ -206,10 +284,17 @@ export function newConditionId(): string {
 }
 
 export function withIds(drafts: readonly DraftCondition[]): QueryCondition[] {
-	return drafts.map((d) => ({ ...d, id: d.id ?? newConditionId() }));
+	const used = new Set<string>();
+	return drafts.map((d) => {
+		const id = d.id && !used.has(d.id) ? d.id : newConditionId();
+		used.add(id);
+		return { ...d, id };
+	});
 }
 
 export function contentKey(c: DraftCondition): string {
+	// 旧条件的内容已经读不出来，只和同名的旧条件算一样，不和任何能用的条件算一样
+	if (isLegacy(c)) return JSON.stringify([c.off, c.mode, c.from, c.label]);
 	return JSON.stringify([
 		c.mode,
 		c.from,
@@ -228,7 +313,9 @@ export function identityKey(c: QueryCondition): string {
 	return `${c.id}\u0001${contentKey(c)}`;
 }
 
+/** 停用或启用一条条件；换不成的旧条件没有内容可启用，原样返回。 */
 export function withOff<C extends Head>(c: C, off: "user" | null): C {
+	if (isLegacy(c)) return c;
 	const { off: _off, ...rest } = c;
 	return (off ? { ...rest, off } : rest) as C;
 }

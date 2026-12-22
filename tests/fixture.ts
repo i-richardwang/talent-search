@@ -67,7 +67,11 @@ function fakeIntent(text: string, base: unknown[]) {
 }
 
 export type Tried = {
-	conditions: { people: number | null; problem: string | null }[];
+	conditions: {
+		label: string;
+		people: number | null;
+		problem: string | null;
+	}[];
 	total: number | null;
 };
 
