@@ -30,6 +30,11 @@ type Handlers = {
 	onVerifyMore?: () => unknown;
 };
 
+/** 表头与没有人时的画面用同一套说法。 */
+export const VERIFY_MORE = "接着看";
+export const VERIFY_RETRY = "重试未完成";
+export const excludedLabel = (n: number) => `查看 ${n.toLocaleString()} 人不符`;
+
 const say = (example?: string): EmptyNext => ({ kind: "say", example });
 
 const byKeyword = (h: Handlers) => h.composer === "keyword";
@@ -160,7 +165,7 @@ const COPY: {
 			title: `核验过的 ${excluded.toLocaleString()} 人都不符合`,
 			also: {
 				kind: "act" as const,
-				label: `查看不符的 ${excluded.toLocaleString()} 人`,
+				label: excludedLabel(excluded),
 				onClick: () => h.onChange({ excluded: true }),
 			},
 		};
@@ -170,7 +175,7 @@ const COPY: {
 				hint: `还有 ${remaining.toLocaleString()} 人没看，可以接着看，或者把要求说得宽一点。`,
 				next: {
 					kind: "act",
-					label: "接着看下一批",
+					label: VERIFY_MORE,
 					onClick: h.onVerifyMore,
 				},
 			};

@@ -148,6 +148,7 @@ function Workbench() {
 	const spec = settledSpec ?? EMPTY_SPEC;
 	const outcome = result ?? NO_OUTCOME;
 	const router = useRouter();
+	const picks = usePicks(turnId, outcome, rosterView(view));
 	const verification = useTurnVerify({
 		turnId,
 		outcome,
@@ -155,6 +156,7 @@ function Workbench() {
 		filters: toFilters(view),
 		viewing: rosterView(view),
 		refresh: () => refreshRoute(router, "/s/$turnId"),
+		onMoved: picks.remove,
 	});
 	const { results } = outcome;
 	const failed =
@@ -202,7 +204,6 @@ function Workbench() {
 		});
 
 	const picking = usePicking();
-	const picks = usePicks(turnId, outcome);
 	const title =
 		turn.title ?? (labelsInSentence(activeConditions(settledSpec)) || null);
 	usePublishWorkspaceContext({

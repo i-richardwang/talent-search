@@ -1,7 +1,7 @@
 import {
 	type NamedVerification,
 	namedVerifications,
-	VerificationBadge,
+	PersonVerdict,
 	VerificationDetail,
 } from "#/components/search-verification";
 import { Button } from "#/components/ui/button";
@@ -11,7 +11,7 @@ import { dots } from "#/kernel/format";
 import { placeOf } from "#/kernel/search/result";
 import {
 	type PersonVerification,
-	personScore,
+	personBadge,
 } from "#/kernel/search/verification";
 import type { ClaimLine } from "../-lib/claim-lines";
 import { tenureOf } from "../-lib/evidence";
@@ -126,15 +126,17 @@ export function ClaimProgress({
 	/** 已有结论的人可以要求重新核验；不传则不提供这个操作。 */
 	onReverify?: () => void;
 }) {
-	const details = verification
-		? namedVerifications(verification.claims, labels)
-		: undefined;
-	// neutral 没有核验结论可挂，与不需要核验的搜索一样只报命中几条。
-	const status =
-		verification && verification.status !== "neutral"
-			? verification.status
-			: null;
-	const met = lines.filter((l) => l.found).length;
+	const details = namedVerifications(verification?.claims ?? [], labels);
+	const badge = verification && personBadge(verification);
+	// 没有结论可挂的人与不需要核验的搜索一样只报命中几条；读过判不符的不算命中。
+	const verdict = verification && (badge?.verdict || badge?.doubted) && (
+		<PersonVerdict verification={verification} busy={busy} />
+	);
+	const refuted = new Set(
+		details.filter((c) => c.status === "unfit").map((c) => c.conditionId),
+	);
+	const met = lines.filter((l) => l.found && !refuted.has(l.claim.id)).length;
+	if (lines.length === 0 && details.length === 0) return verdict || null;
 	return (
 		<Popover
 			content={
@@ -147,7 +149,7 @@ export function ClaimProgress({
 							</Button>
 						</div>
 					)}
-					{busy && status && status !== "pending" && (
+					{busy && verification?.status !== "pending" && (
 						<p className="mt-2 text-right text-fg-tertiary text-xs">
 							正在重新核验…
 						</p>
@@ -158,17 +160,13 @@ export function ClaimProgress({
 			popupProps={{ "aria-label": `${name}的匹配依据` }}
 			trigger="click"
 		>
-			{verification && status ? (
+			{verdict ? (
 				<button
 					type="button"
-					className="cursor-pointer rounded-sm"
+					className="flex cursor-pointer items-center gap-1 rounded-sm"
 					aria-label={`查看${name}的匹配依据`}
 				>
-					<VerificationBadge
-						status={status}
-						score={personScore(verification.claims)}
-						busy={busy}
-					/>
+					{verdict}
 				</button>
 			) : (
 				<ProgressTag
@@ -181,13 +179,19 @@ export function ClaimProgress({
 	);
 }
 
-/** 名单行下的一句话只解释这个人的结论：不符时说踩了哪条，其余说凭什么符合。 */
+/** 名单行下的一句话只解释这个人的结论：不符时说踩了哪条，排除项拿不准时先说它，其余说凭什么符合。 */
 export function ClaimExcerpt({
 	verification,
 }: {
 	verification: PersonVerification;
 }) {
 	const { claims, status } = verification;
+	const doubts = claims.filter(
+		(c) =>
+			c.mode === "exclude" &&
+			c.status === "borderline" &&
+			(c.quote || c.reason),
+	);
 	const relevant =
 		status === "unfit"
 			? claims.filter((c) =>
@@ -195,11 +199,13 @@ export function ClaimExcerpt({
 						? c.status === "fit"
 						: c.mode === "must" && c.status === "unfit",
 				)
-			: claims.filter(
-					(c) =>
-						c.mode !== "exclude" &&
-						(c.status === "fit" || c.status === "borderline"),
-				);
+			: doubts.length > 0
+				? doubts
+				: claims.filter(
+						(c) =>
+							c.mode !== "exclude" &&
+							(c.status === "fit" || c.status === "borderline"),
+					);
 	const selected =
 		relevant.find((c) => c.status === "fit" && c.quote) ??
 		relevant.find((c) => c.quote) ??

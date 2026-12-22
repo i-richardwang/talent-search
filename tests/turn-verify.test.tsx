@@ -6,11 +6,13 @@ import type { Claim } from "#/kernel/search/query";
 import type { RankedResult, SearchOutcome } from "#/kernel/search/result";
 import {
 	type ClaimVerification,
+	canRecheck,
 	NOTHING_TO_READ,
 	VERIFY_FRONTIER,
 	type Verdict,
 	type VerifyProgress,
 	type VerifyStreamEvent,
+	type VerifyWindow,
 } from "#/kernel/search/verification";
 import type { View } from "#/routes/s/$turnId/-lib/view-params";
 import { claim as claimed } from "./conditions";
@@ -42,6 +44,7 @@ const { refreshRoute } = await import("#/routes/-lib/refresh");
 const { useTurnVerify, VerificationContext } = await import(
 	"#/routes/s/$turnId/-lib/turn-verify"
 );
+const { usePersonMatch } = await import("#/routes/s/$turnId/-lib/person-match");
 const { usePicks } = await import("#/routes/s/$turnId/-lib/picks");
 const { ResultList } = await import(
 	"#/routes/s/$turnId/-components/result-list"
@@ -111,6 +114,7 @@ function outcomeFor(view: View): SearchOutcome {
 		.sort((a, b) => (judged.get(b)?.score ?? 0) - (judged.get(a)?.score ?? 0));
 	const excluded = ids.filter((id) => settled(id) === "unfit");
 	const unread = ids.length - roster.length - excluded.length;
+	const remaining = unread;
 	const frontier = ids.slice(0, VERIFY_FRONTIER);
 	const frontierUnread = frontier.filter((id) => !settled(id)).length;
 	return {
@@ -119,20 +123,16 @@ function outcomeFor(view: View): SearchOutcome {
 		order: "evidence",
 		claims: [must],
 		verifiable: true,
-		results: (view.excluded ? excluded : roster).map(rowOf),
+		results: (view.excluded ? excluded : roster).slice(0, limit).map(rowOf),
 		total: roster.length,
 		excluded: excluded.length,
 		unread,
-		remaining: unread,
+		remaining,
 		frontier: frontier.length,
 		frontierUnread,
 		empty:
 			roster.length === 0 && frontierUnread === 0
-				? {
-						kind: "allExcluded",
-						excluded: excluded.length,
-						remaining: unread,
-					}
+				? { kind: "allExcluded", excluded: excluded.length, remaining }
 				: null,
 	};
 }
@@ -143,6 +143,10 @@ type RequestRecord = {
 	personIds?: string[];
 	filters: Record<string, unknown>;
 	force?: boolean;
+	after?: number;
+	start?: number;
+	end?: number;
+	queueHash?: string;
 	signal: AbortSignal;
 	stream: ReadableStreamDefaultController<Uint8Array>;
 };
@@ -150,7 +154,11 @@ const requests: RequestRecord[] = [];
 const loads: string[] = [];
 let detailLoads = 0;
 let detailMounts = 0;
+/** 名单里没有打开着的人时，单独取他一个人的结论。 */
+const matchLoads: string[] = [];
+let limit = Number.POSITIVE_INFINITY;
 let current: ReturnType<typeof useTurnVerify>;
+let picks: ReturnType<typeof usePicks>;
 let available = true;
 
 function mount(url: string) {
@@ -182,6 +190,7 @@ function mount(url: string) {
 		const view = turn.useSearch();
 		const router = useRouter();
 		const navigate = useNavigate();
+		picks = usePicks(turnId, outcome, rosterView(view));
 		const verification = useTurnVerify({
 			turnId,
 			outcome,
@@ -189,6 +198,7 @@ function mount(url: string) {
 			filters: toFilters(view),
 			viewing: rosterView(view),
 			refresh: () => refreshRoute(router, "/s/$turnId"),
+			onMoved: picks.remove,
 		});
 		current = verification;
 		return (
@@ -202,7 +212,7 @@ function mount(url: string) {
 					growing={false}
 					onMore={() => {}}
 					turnId={turnId}
-					picks={usePicks(turnId, outcome)}
+					picks={picks}
 					spec={{ conditions: [must] }}
 					personId={undefined}
 					wait={null}
@@ -226,9 +236,16 @@ function mount(url: string) {
 		useEffect(() => {
 			detailMounts++;
 		}, []);
-		const row = search.results.find((r) => r.person.personId === personId) as
-			| RankedResult
-			| undefined;
+		const row = usePersonMatch({
+			scope: turn.useParams().turnId,
+			personId,
+			search,
+			load: async () => {
+				matchLoads.push(personId);
+				const { verification, evidence } = rowOf(personId);
+				return { verification, evidence };
+			},
+		});
 		return (
 			<section aria-label="详情">
 				<Timeline
@@ -240,12 +257,14 @@ function mount(url: string) {
 						new Map([[must.id, must.label]]),
 					)}
 				/>
-				<button
-					type="button"
-					onClick={() => verification?.reverifyPerson(personId)}
-				>
-					详情里重新核验
-				</button>
+				{row && canRecheck(row.verification) && (
+					<button
+						type="button"
+						onClick={() => verification?.reverifyPerson(personId)}
+					>
+						详情里重新核验
+					</button>
+				)}
 			</section>
 		);
 	}
@@ -282,9 +301,12 @@ beforeEach(() => {
 	requests.length = 0;
 	loads.length = 0;
 	delayed.length = 0;
+	matchLoads.length = 0;
 	detailLoads = 0;
 	detailMounts = 0;
+	limit = Number.POSITIVE_INFINITY;
 	available = true;
+	sessionStorage.clear();
 	status = 200;
 	Object.assign(globalThis, {
 		setTimeout: (work: () => void, ms?: number, ...rest: unknown[]) => {
@@ -333,8 +355,12 @@ const send = (i: number, ...events: VerifyStreamEvent[]) =>
 		stream.enqueue(bytes.slice(5));
 		await new Promise((resolve) => original.setTimeout(resolve, 5));
 	});
-const progress = (over: Partial<VerifyProgress>): VerifyStreamEvent => ({
+const progress = (
+	over: Partial<VerifyProgress>,
+	window?: VerifyWindow,
+): VerifyStreamEvent => ({
 	type: "progress",
+	window,
 	done: 0,
 	total: 0,
 	confirmed: 0,
@@ -500,7 +526,7 @@ describe("自动核验", () => {
 		unfit("c");
 		fit("a");
 		await mount("/s/t1").render();
-		await press("1 人不符");
+		await press("查看 1 人不符");
 		await press("返回名单");
 		assert.equal(requests.length, 1);
 		assert.equal(request(0).signal.aborted, false);
@@ -514,15 +540,15 @@ describe("没核验完", () => {
 		await mount("/s/t1").render();
 		assert.match(text(), /还有人没核验完/);
 		status = 200;
-		await press("重试");
+		await press("重试未完成");
 		assert.equal(request(1).mode, "frontier");
 		await send(1, progress({ total: 2 }));
 		fit("a");
 		await send(1, progress({ done: 1, total: 2, confirmed: 1 }));
 		await cut(1);
 		assert.deepEqual(rows(), ["a"]);
-		assert.match(text(), /还有人没核验完。重试/);
-		await press("重试");
+		assert.match(text(), /还有人没核验完。重试未完成/);
+		await press("重试未完成");
 		assert.equal(request(2).mode, "frontier");
 		fit("b");
 		await finish(2);
@@ -537,7 +563,7 @@ describe("没核验完", () => {
 		await mount("/s/t1").render();
 		await finish(0, 1);
 		assert.equal(current.failed, true);
-		assert.match(text(), /还有人没核验完。重试/);
+		assert.match(text(), /还有人没核验完。重试未完成/);
 	});
 
 	test("现在不能核验：一个人都没确认时说清原因并给去处；已有确认的人时照常列出，写明还有几人没核验", async () => {
@@ -583,7 +609,7 @@ describe("范围之外的人", () => {
 		assert.match(text(), /正在核验经历 0\/20…/);
 		assert.ok(!buttons().includes("接着看"));
 		await cut(0);
-		await press("重试");
+		await press("重试未完成");
 		assert.equal(request(1).mode, "more", "重试的还是这一批");
 	});
 
@@ -593,16 +619,16 @@ describe("范围之外的人", () => {
 		await mount("/s/t1").render();
 		assert.match(text(), /核验过的 150 人都不符合/);
 		assert.match(text(), /还有 20 人没看/);
-		await press("接着看下一批");
+		await press("接着看");
 		assert.equal(request(0).mode, "more");
 		assert.match(text(), /正在核验经历…/);
 		assert.doesNotMatch(text(), /都不符合/);
 		await cut(0);
 		assert.match(text(), /还有人没核验完/);
-		await press("重试");
+		await press("重试未完成");
 		assert.equal(request(1).mode, "more", "重试仍接着看下一批");
 		await finish(1);
-		await press("查看不符的 150 人");
+		await press("查看 150 人不符");
 		assert.equal(rows().length, VERIFY_FRONTIER);
 	});
 });
@@ -616,7 +642,7 @@ describe("不符的人", () => {
 		assert.deepEqual(rows(), ["a", "b"]);
 		for (const gone of ["全部", "仅看符合", "隐藏不符"])
 			assert.ok(!buttons().includes(gone), gone);
-		await press("1 人不符");
+		await press("查看 1 人不符");
 		assert.deepEqual(rows(), ["c"]);
 		assert.match(text(), /1 人不符.*返回名单/);
 		assert.match(text(), /只是挂名/);
@@ -667,7 +693,7 @@ describe("重新核验", () => {
 			/重新核验后不符，已移出名单。/,
 		);
 
-		await press("查看不符的 1 人");
+		await press("查看 1 人不符");
 		await recheck("a");
 		fit("a", 85);
 		await send(1, progress({ done: 1, total: 1, confirmed: 1 }));
@@ -695,5 +721,208 @@ describe("重新核验", () => {
 		assert.match(text(), /符合 · 90/);
 		assert.equal(request(0).signal.aborted, false);
 		assert.equal(current.busy, true);
+	});
+});
+
+const windowOf = (start: number, end: number, queueHash = "同一批") => ({
+	queueHash,
+	start,
+	end,
+});
+const has = (label: string) => buttons().includes(label);
+
+describe("重试、接着看与查看不符互不妨碍", () => {
+	const crowd = Array.from({ length: VERIFY_FRONTIER + 200 }, (_, i) =>
+		String(i).padStart(3, "0"),
+	);
+	/** 最前的一批里有一个人一直读不成。 */
+	const stuckAt = (...ids: string[]) => {
+		unread(...crowd);
+		for (const id of crowd.slice(0, VERIFY_FRONTIER))
+			if (!ids.includes(id)) unfit(id);
+	};
+
+	test("一个人没读成时三件事都做得了；重试只带上次那一截，接着看从它后面开始", async () => {
+		unread(...crowd);
+		await mount("/s/stuck").render();
+		await send(0, progress({ total: 150 }, windowOf(0, 150)));
+		stuckAt("007");
+		await finish(0, 1);
+		assert.match(text(), /还有人没核验完/);
+		for (const label of ["重试未完成", "接着看", "查看 149 人不符"])
+			assert.ok(has(label), label);
+
+		await press("接着看");
+		assert.partialDeepStrictEqual(request(1), {
+			mode: "more",
+			after: 150,
+			queueHash: "同一批",
+		});
+		await send(1, progress({ total: 150 }, windowOf(150, 300)));
+		for (const id of crowd.slice(150, 300)) unfit(id);
+		fit("160");
+		await finish(1);
+		assert.deepEqual(rows(), ["160"]);
+		// 名单有人之后，同样三件事在表头上。
+		for (const label of ["重试未完成", "接着看", "查看 298 人不符"])
+			assert.ok(has(label), label);
+
+		await press("重试未完成");
+		assert.partialDeepStrictEqual(request(2), {
+			mode: "retry",
+			start: 0,
+			end: 150,
+			queueHash: "同一批",
+		});
+		await send(2, progress({ total: 1 }, windowOf(0, 150)));
+		await cut(2);
+		await press("重试未完成");
+		assert.partialDeepStrictEqual(request(3), {
+			mode: "retry",
+			start: 0,
+			end: 150,
+		});
+		await send(3, progress({ total: 1 }, windowOf(0, 150)));
+		unfit("007");
+		await finish(3);
+		assert.ok(!has("重试未完成"));
+		await press("接着看");
+		assert.equal(request(4).after, 300, "重试不挪动接着看的位置");
+		await send(4, progress({ total: 50 }, windowOf(300, 350)));
+		for (const id of crowd.slice(300)) unfit(id);
+		await finish(4);
+		assert.ok(!has("接着看") && !has("重试未完成"));
+	});
+
+	test("离开再回来，位置还在；候选人换过一批后旧位置作废", async () => {
+		stuckAt();
+		await mount("/s/back").render();
+		assert.equal(requests.length, 0);
+		await press("接着看");
+		assert.equal(request(0).after, undefined, "还没看过时不带位置");
+		await send(0, progress({ total: 150 }, windowOf(150, 300)));
+		await act(async () => root.unmount());
+		assert.ok(request(0).signal.aborted);
+
+		root = createRoot(host);
+		await mount("/s/back").render();
+		assert.equal(requests.length, 1, "不替用户接着往后看");
+		await press("重试未完成");
+		assert.partialDeepStrictEqual(request(1), {
+			mode: "retry",
+			start: 150,
+			end: 300,
+			queueHash: "同一批",
+		});
+		// 服务端发现候选人换过：这一截什么也不读，记下的位置随之作废。
+		await send(1, progress({}, windowOf(0, 0, "换了一批")));
+		await finish(1);
+		assert.ok(!has("重试未完成"));
+		await press("接着看");
+		assert.partialDeepStrictEqual(request(2), {
+			mode: "more",
+			after: 0,
+			queueHash: "换了一批",
+		});
+
+		// 换了筛选就是另一份名单，不沿用这里的位置。
+		await act(async () => root.unmount());
+		root = createRoot(host);
+		await mount("/s/back?kind=external").render();
+		await press("接着看");
+		assert.equal(request(3).after, undefined);
+	});
+
+	test("中途断流也最后取一次名单：断开前读完的人不必等下一次刷新", async () => {
+		unread("a", "b");
+		await mount("/s/cut").render();
+		await send(0, progress({ total: 2 }, windowOf(0, 2)));
+		assert.equal(loads.length, 1);
+		// 结论已经落盘，进度还没来得及报就断了。
+		fit("a");
+		await cut(0);
+		assert.equal(loads.length, 2);
+		assert.deepEqual(rows(), ["a"]);
+		assert.ok(has("重试未完成"));
+	});
+});
+
+describe("打开着的人始终跟得上", () => {
+	test("排到没加载的后面、重读后换到不符：详情照样有最新结论，能再重新核验，不重取档案、不动名单", async () => {
+		fit("a", 90);
+		fit("b", 80);
+		const page = mount("/s/focus/p/a");
+		await page.render();
+		assert.deepEqual(rows(), ["a", "b"]);
+		assert.equal(matchLoads.length, 0, "名单里有他就用那一行");
+
+		// 名单只加载一人，刷新后他被挤到后面。
+		limit = 1;
+		judged.set("b", { verdict: "fit", score: 95, reason: "负责交付" });
+		judged.set("a", { verdict: "fit", score: 85, reason: "重新读过" });
+		await act(async () => {
+			await refreshRoute(page.router, "/s/$turnId");
+		});
+		assert.deepEqual(rows(), ["b"]);
+		assert.deepEqual(matchLoads, ["a"]);
+		const shown = () => host.querySelector("#exp-1")?.textContent ?? "";
+		assert.match(shown(), /重新读过/);
+
+		await press("详情里重新核验");
+		judged.set("a", { verdict: "unfit", reason: "只是挂名" });
+		await send(0, progress({ done: 1, total: 1, excluded: 1 }));
+		await finish(0);
+		assert.match(shown(), /只是挂名/);
+		assert.deepEqual(rows(), ["b"]);
+		assert.ok(has("详情里重新核验"), "还能再要求一次");
+		assert.equal(page.router.state.location.pathname, "/s/focus/p/a");
+		assert.equal(page.router.state.location.searchStr, "");
+		assert.equal(detailLoads, 1, "不重复记一次查看");
+		assert.equal(detailMounts, 1);
+	});
+
+	test("换看另一个人只取他的档案，不重取整个名单", async () => {
+		fit("a");
+		fit("b");
+		const page = mount("/s/switch/p/a");
+		await page.render();
+		assert.equal(loads.length, 1);
+		await act(async () => {
+			await page.router.navigate({
+				to: "/s/$turnId/p/$personId",
+				params: { turnId: "switch", personId: "b" },
+			} as never);
+		});
+		assert.equal(page.router.state.location.pathname, "/s/switch/p/b");
+		assert.equal(loads.length, 1);
+		assert.equal(detailLoads, 2);
+	});
+});
+
+describe("选中的人只算眼前这份名单", () => {
+	test("名单与不符的人各选各的；重新核验后离开名单的人不再算选中", async () => {
+		fit("a");
+		fit("b");
+		unfit("c");
+		await mount("/s/picks").render();
+		await act(async () => {
+			picks.toggle("a");
+			picks.toggle("b");
+		});
+		assert.deepEqual([...picks.picked.keys()], ["a", "b"]);
+		await press("查看 1 人不符");
+		assert.deepEqual([...picks.picked.keys()], []);
+		await act(async () => picks.toggle("c"));
+		await press("返回名单");
+		assert.deepEqual([...picks.picked.keys()], ["a", "b"]);
+
+		await act(async () => current.reverifyPerson("a"));
+		unfit("a");
+		await send(0, progress({ done: 1, total: 1, excluded: 1 }));
+		await finish(0);
+		assert.deepEqual(rows(), ["b"]);
+		assert.deepEqual([...picks.picked.keys()], ["b"]);
+		await press("查看 2 人不符");
+		assert.deepEqual([...picks.picked.keys()], ["c"]);
 	});
 });

@@ -13,7 +13,7 @@ import { type PersonData, PersonDetail } from "#/components/person-detail";
 import { PersonTitle } from "#/components/person-summary";
 import {
 	namedVerifications,
-	VerificationBadge,
+	PersonVerdict,
 } from "#/components/search-verification";
 import { ActionIcon } from "#/components/ui/action-icon";
 import {
@@ -27,8 +27,8 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import { Skeleton } from "#/components/ui/skeleton";
 import type { Evidence } from "#/kernel/search/result";
 import {
+	canRecheck,
 	type PersonVerification,
-	personScore,
 } from "#/kernel/search/verification";
 import { useSignedInCheck } from "../../../-lib/viewer";
 import { countedOf } from "../-lib/claim-lines";
@@ -215,7 +215,6 @@ export function Person({
 	onReverify?: () => void;
 }) {
 	const { person } = data;
-	const status = verification?.status ?? "neutral";
 	return (
 		/* 按 personId 重置 key 以重播切人淡入动画，并重置内部页签状态 */
 		<div className="settle h-full" key={person.personId}>
@@ -264,24 +263,22 @@ export function Person({
 					</NavHeaderTitle>
 				}
 			>
-				{verification && status !== "neutral" && (
-					<div className="flex items-center gap-1">
-						<VerificationBadge
-							status={status}
-							score={personScore(verification.claims)}
-						/>
-						{(onReverify || rechecking) && (
-							<Button
-								loading={rechecking}
-								onClick={onReverify}
-								size="small"
-								type="text-secondary"
-							>
-								重新核验
-							</Button>
-						)}
-					</div>
-				)}
+				{verification &&
+					(verification.status !== "neutral" || canRecheck(verification)) && (
+						<div className="flex items-center gap-1">
+							<PersonVerdict verification={verification} />
+							{(onReverify || rechecking) && (
+								<Button
+									loading={rechecking}
+									onClick={onReverify}
+									size="small"
+									type="text-secondary"
+								>
+									重新核验
+								</Button>
+							)}
+						</div>
+					)}
 				<PersonDetail
 					data={data}
 					scene={{

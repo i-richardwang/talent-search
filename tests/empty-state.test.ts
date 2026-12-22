@@ -254,10 +254,10 @@ describe("读过的人都不符", () => {
 		const s = run(allExcluded(1200), "算法");
 		assert.equal(s.title, "核验过的 150 人都不符合");
 		assert.match(s.hint, /还有 1,200 人没看/);
-		assert.equal(label(s.next), "接着看下一批");
+		assert.equal(label(s.next), "接着看");
 		assert.equal(s.looked, 1);
 		assert.equal(s.changed, undefined);
-		assert.equal(s.also?.label, "查看不符的 150 人");
+		assert.equal(s.also?.label, "查看 150 人不符");
 	});
 
 	test("都看过了，或现在不能核验：请 HR 把要求说得宽一点，仍能看不符的人", () => {

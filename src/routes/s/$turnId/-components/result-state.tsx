@@ -23,7 +23,12 @@ import {
 	lasting,
 	useElapsed,
 } from "../../../-lib/elapsed";
-import { emptyState } from "../-lib/empty-state";
+import {
+	emptyState,
+	excludedLabel,
+	VERIFY_MORE,
+	VERIFY_RETRY,
+} from "../-lib/empty-state";
 import type { ListWait, SearchPhase } from "../-lib/nav-phase";
 import type { TurnVerification } from "../-lib/turn-verify";
 import type { View } from "../-lib/view-params";
@@ -176,18 +181,31 @@ export function verifyingText(progress: TurnVerification["progress"]) {
 export function NobodyYet({
 	verification,
 	waiting,
+	excluded,
+	onExcluded,
 }: {
 	verification?: TurnVerification;
 	/** 正在换成另一份名单：为旧名单停下的核验不算失败。 */
 	waiting: boolean;
+	/** 已经确认不符的人数，以及去看他们。 */
+	excluded: number;
+	onExcluded: () => unknown;
 }) {
+	const toExcluded = excluded > 0 && (
+		<Button onClick={onExcluded} type="text">
+			{excludedLabel(excluded)}
+		</Button>
+	);
 	if (!verification?.available)
 		return (
 			<Empty
 				action={
-					<Button render={<Link search={{ mode: "keyword" }} to="/" />}>
-						{FAULT_EXIT_LABEL.keyword}
-					</Button>
+					<>
+						<Button render={<Link search={{ mode: "keyword" }} to="/" />}>
+							{FAULT_EXIT_LABEL.keyword}
+						</Button>
+						{toExcluded}
+					</>
 				}
 				size="large"
 				description="这次搜索要读过经历才能列出人选，AI 服务还没有开通。可以先用关键词搜索，或联系管理员。"
@@ -199,16 +217,26 @@ export function NobodyYet({
 		return (
 			<Empty
 				action={
-					<Button
-						icon={RotateCwIcon}
-						onClick={verification.retry}
-						type="primary"
-					>
-						{FAULT_EXIT_LABEL.retry}
-					</Button>
+					<>
+						<Button
+							icon={RotateCwIcon}
+							onClick={verification.retry}
+							type="primary"
+						>
+							{VERIFY_RETRY}
+						</Button>
+						{verification.hasMore && (
+							<Button onClick={verification.verifyMore}>{VERIFY_MORE}</Button>
+						)}
+						{toExcluded}
+					</>
 				}
 				size="large"
-				description="多半是网络或服务器的临时问题，重试会从没看完的人接着看。"
+				description={
+					verification.hasMore
+						? "多半是网络或服务器的临时问题。可以重试没看完的人，也可以先接着看后面的人。"
+						: "多半是网络或服务器的临时问题，重试会从没看完的人接着看。"
+				}
 				icon={MessageSquareWarningIcon}
 				title="还有人没核验完"
 			/>
@@ -217,6 +245,7 @@ export function NobodyYet({
 		<div aria-busy="true" role="status">
 			<Empty
 				size="large"
+				action={toExcluded}
 				description="确认符合的人会陆续出现在这里。"
 				icon={BookOpenCheckIcon}
 				title={<Text shiny>{verifyingText(verification.progress)}</Text>}

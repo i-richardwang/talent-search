@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { UserRoundIcon, UsersRoundIcon } from "lucide-react";
 import { IntentTag } from "#/components/person-status";
-import { canRecheck } from "#/components/search-verification";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
 import { Empty } from "#/components/ui/empty";
@@ -29,11 +28,12 @@ import {
 	type SearchSpec,
 } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
-import { NOTHING_TO_READ } from "#/kernel/search/verification";
+import { canRecheck, NOTHING_TO_READ } from "#/kernel/search/verification";
 import { RESULT_PAGE } from "#/kernel/search/weights";
 import { cn } from "#/kernel/utils";
 import type { Composer } from "../../../-components/mode-select";
 import { useDelayed } from "../../../-lib/delayed";
+import { excludedLabel, VERIFY_MORE, VERIFY_RETRY } from "../-lib/empty-state";
 import type { ListWait } from "../-lib/nav-phase";
 import { type Picks, usePicking } from "../-lib/picks";
 import type { TurnVerification } from "../-lib/turn-verify";
@@ -62,42 +62,43 @@ function RowSkeleton({ picking }: { picking: boolean }) {
 	);
 }
 
-/** 核验到哪一步，只在有事可说时出现；一次只说一件。 */
+/** 核验到哪一步，只在有事可说时出现。没读完的可以重试，后面的可以接着看，互不妨碍。 */
 function VerificationNote({
 	verification,
 	read,
-	unread,
+	remaining,
 }: {
 	verification: TurnVerification;
 	/** 已经看完的人数。 */
 	read: number;
-	unread: number;
+	/** 还可以接着看的人数。 */
+	remaining: number;
 }) {
-	const { available, busy, failed, progress, retry, verifyMore } = verification;
-	const note = busy
-		? { text: verifyingText(progress) }
-		: failed
-			? { text: "还有人没核验完。", label: "重试", onClick: retry }
-			: unread === 0
-				? null
-				: available
-					? {
-							text: `候选人较多，已优先核验最可能符合的 ${read.toLocaleString()} 人。补充条件可覆盖更多人。`,
-							label: "接着看",
-							onClick: verifyMore,
-						}
-					: {
-							text: `还有 ${unread.toLocaleString()} 人没有核验，AI 服务还没有开通。`,
-						};
-	if (!note) return null;
+	const { available, busy, failed, hasMore, progress, retry, verifyMore } =
+		verification;
+	const text = busy
+		? verifyingText(progress)
+		: remaining === 0
+			? null
+			: !available
+				? `还有 ${remaining.toLocaleString()} 人没有核验，AI 服务还没有开通。`
+				: failed
+					? "还有人没核验完。"
+					: `候选人较多，已优先核验最可能符合的 ${read.toLocaleString()} 人。补充条件可覆盖更多人。`;
+	if (!text) return null;
 	return (
 		<div className="mt-1 flex flex-wrap items-center gap-x-1 text-fg-tertiary text-xs">
 			<span className="tabular-nums" role="status">
-				{note.text}
+				{text}
 			</span>
-			{note.onClick && (
-				<Button onClick={note.onClick} size="small" type="text">
-					{note.label}
+			{failed && (
+				<Button onClick={retry} size="small" type="text">
+					{VERIFY_RETRY}
+				</Button>
+			)}
+			{hasMore && (
+				<Button onClick={verifyMore} size="small" type="text">
+					{VERIFY_MORE}
 				</Button>
 			)}
 		</div>
@@ -163,6 +164,7 @@ export function ResultList({
 	const blank = skeleton || (unsettled && results.length === 0);
 	const picking = usePicking();
 	const toRoster = () => onChange({ excluded: undefined });
+	const toExcluded = () => onChange({ excluded: true });
 
 	const head = (
 		<ListViewHeader
@@ -197,19 +199,15 @@ export function ResultList({
 					</Button>
 				)}
 				{!wait && !showExcluded && excluded > 0 && (
-					<Button
-						onClick={() => onChange({ excluded: true })}
-						size="small"
-						type="text-secondary"
-					>
-						{excluded.toLocaleString()} 人不符
+					<Button onClick={toExcluded} size="small" type="text-secondary">
+						{excludedLabel(excluded)}
 					</Button>
 				)}
 			</div>
 			{!wait && verification && (
 				<VerificationNote
 					read={read}
-					unread={remaining}
+					remaining={remaining}
 					verification={verification}
 				/>
 			)}
@@ -324,7 +322,7 @@ export function ResultList({
 		);
 	});
 
-	// 不符的人有自己的列表；接着往后看或刚断流失败时交给进度/重试态，不说「都不符合」。
+	// 不符的人有自己的列表；正在往后看、或还有人没读成时先说进度与重试，不说「都不符合」。
 	const empty =
 		outcome.empty?.kind === "allExcluded" &&
 		(showExcluded || verification?.busy || verification?.failed)
@@ -353,7 +351,7 @@ export function ResultList({
 				onReviseQuery={onReviseQuery}
 				onSay={onSay}
 				onVerifyMore={
-					verification?.available ? verification.verifyMore : undefined
+					verification?.hasMore ? verification.verifyMore : undefined
 				}
 				reason={empty}
 				spec={spec}
@@ -394,7 +392,12 @@ export function ResultList({
 			title="没有不符的人"
 		/>
 	) : verifiable ? (
-		<NobodyYet verification={verification} waiting={wait !== null} />
+		<NobodyYet
+			excluded={excluded}
+			onExcluded={toExcluded}
+			verification={verification}
+			waiting={wait !== null}
+		/>
 	) : null;
 
 	if (!picking.enabled) return content;

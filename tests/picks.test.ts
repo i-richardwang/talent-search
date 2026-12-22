@@ -71,6 +71,33 @@ describe("选择状态", () => {
 		assert.equal(state.picked.size, 0);
 	});
 
+	test("名单与不符的人各选各的，切过去再切回来都还在", () => {
+		const show = (
+			state: ReturnType<typeof opened>,
+			view: "roster" | "excluded",
+			rows: typeof LIST,
+		) => select(state, { rows, turnId: TURN, type: "show", view });
+		let state = select(opened(TURN, LIST), {
+			ids: ["T0001", "T0002"],
+			type: "check",
+		});
+		state = show(state, "excluded", [row(7), row(8)]);
+		assert.deepEqual(ids(state), [], "名单里选的不算到不符的人里");
+		state = select(state, { personId: "T0007", type: "toggle" });
+		state = show(state, "roster", LIST);
+		assert.deepEqual(ids(state), ["T0001", "T0002"]);
+		// 人离开名单时，正看着哪一份都能把他从名单的选中里去掉。
+		state = show(state, "excluded", [row(7), row(8)]);
+		state = select(state, {
+			from: "roster",
+			personId: "T0001",
+			type: "remove",
+		});
+		assert.deepEqual(ids(state), ["T0007"]);
+		state = show(state, "roster", LIST);
+		assert.deepEqual(ids(state), ["T0002"]);
+	});
+
 	test("换一条记录就清空", () => {
 		let state = select(opened(TURN, LIST), {
 			ids: ["T0001", "T0002"],

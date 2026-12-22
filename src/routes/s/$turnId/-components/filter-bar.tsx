@@ -162,8 +162,9 @@ export function fieldSelect(
 	onChange: (next: Partial<View>) => void,
 ): FilterSelectProps {
 	const options = field.options.map((o) => ({
-		// 已选项即使计数归零仍保持可点，确保可以取消勾选
-		disabled: o.n === 0 && !field.values.includes(o.value),
+		// 已选项即使计数归零仍保持可点，确保可以取消勾选；
+		// 能多选的维不拦：两个取值单看都没有人，合起来可能正好够时长
+		disabled: o.n === 0 && !field.multi && !field.values.includes(o.value),
 		label: o.label,
 		value: o.value,
 	}));

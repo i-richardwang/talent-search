@@ -9,19 +9,27 @@ import {
 import { toast } from "#/components/ui/toast";
 import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import type { SearchOutcome } from "#/kernel/search/result";
-import type {
-	VerifyCounts,
-	VerifyProgress,
-	VerifyStreamEvent,
+import {
+	NOTHING_TO_READ,
+	type VerifyCounts,
+	type VerifyProgress,
+	type VerifyStreamEvent,
+	type VerifyWindow,
 } from "#/kernel/search/verification";
 import { readEvents } from "../../../-lib/read-events";
+import { useTabId } from "../../../-lib/stored";
+import { began, finished, parseReach, type Reach } from "./verify-reach";
 
 const REFRESH_MS = 3_000;
 const RECHECK_FAILED = "没能重新核验，请重试。";
 
-type PassMode = "frontier" | "more";
+/** 这一轮看谁：最前的一批、接着往后一批，或只重试上次没读完的那一截。 */
+type PassSelection =
+	| { mode: "frontier" }
+	| { mode: "more"; after?: number; queueHash?: string }
+	| { mode: "retry"; start: number; end: number; queueHash: string };
 type VerifyRequest = { turnId: string; filters: SearchFilters } & (
-	| { mode: PassMode }
+	| PassSelection
 	| { mode: "people"; personIds: string[]; force: true }
 );
 
@@ -29,7 +37,7 @@ type VerifyRequest = { turnId: string; filters: SearchFilters } & (
 async function streamVerify(
 	request: VerifyRequest,
 	signal: AbortSignal,
-	onProgress: (progress: VerifyProgress) => void,
+	onProgress: (progress: VerifyProgress & { window?: VerifyWindow }) => void,
 ): Promise<VerifyCounts> {
 	const response = await fetch("/api/search/verify", {
 		method: "POST",
@@ -80,7 +88,7 @@ function paced(refresh: () => Promise<unknown>) {
 
 type Pass = {
 	scope: string;
-	mode: PassMode;
+	selection: PassSelection;
 	running: boolean;
 	progress: VerifyProgress | null;
 	failed: boolean;
@@ -99,6 +107,7 @@ export function useTurnVerify({
 	filters,
 	viewing,
 	refresh,
+	onMoved,
 }: {
 	turnId: string;
 	outcome: SearchOutcome;
@@ -107,12 +116,18 @@ export function useTurnVerify({
 	viewing: RosterView;
 	/** 重取名单；完成后 outcome 已是新的。 */
 	refresh: () => Promise<unknown>;
+	/** 重新核验让一个人离开了 from 这份名单。 */
+	onMoved?: (personId: string, from: RosterView) => void;
 }) {
+	const { excluded, unread, remaining, frontierUnread } =
+		outcome.order === "evidence" ? outcome : NOTHING_TO_READ;
 	const available =
 		assessAvailable && outcome.order === "evidence" && outcome.verifiable;
-	const due =
-		available && outcome.order === "evidence" && outcome.frontierUnread > 0;
+	const due = available && frontierUnread > 0;
 	const scope = JSON.stringify([turnId, filters]);
+	const [stored, store] = useTabId(`verify:${scope}`);
+	const reach = parseReach(stored);
+	const unfinished = remaining > 0 ? (reach?.unfinished ?? null) : null;
 	const [last, setPass] = useState<Pass | null>(null);
 	const [rechecking, setRechecking] = useState(NOBODY);
 	const requests = useRef(new Set<AbortController>());
@@ -145,13 +160,13 @@ export function useTurnVerify({
 		}
 	}
 
-	const run = (mode: PassMode) =>
+	const run = (selection: PassSelection) =>
 		tracked(async (signal) => {
 			const show = (change: Partial<Pass>) => {
 				if (signal.aborted) return;
 				setPass({
 					scope,
-					mode,
+					selection,
 					running: true,
 					progress: null,
 					failed: false,
@@ -160,34 +175,44 @@ export function useTurnVerify({
 			};
 			const list = paced(refresh);
 			let progress: VerifyProgress | null = null;
+			let window: VerifyWindow | undefined;
+			let at = reach;
+			const remember = (next: Reach) => {
+				at = next;
+				store(JSON.stringify(next));
+			};
 			let failed = true;
 			show({});
 			try {
 				const counts = await streamVerify(
-					{ turnId, filters, mode },
+					{ turnId, filters, ...selection },
 					signal,
 					(next) => {
+						if (next.window) {
+							window = next.window;
+							remember(began(at, window, selection.mode));
+						}
 						if (progress && next.done > progress.done) list.request();
 						progress = next;
 						show({ progress });
 					},
 				);
 				failed = counts.failed > 0;
-				list.stop();
-				await refresh();
+				if (!failed && at && window) remember(finished(at, window));
 			} catch {
 				// 断流时已存下的结论仍然有效，由用户重试接着看。
-			} finally {
-				list.stop();
-				show({ running: false, progress, failed });
 			}
+			list.stop();
+			// 中途断开也要再取一次：断开之前读完的人已经有结论了。
+			if (!signal.aborted) await refresh().catch(() => {});
+			show({ running: false, progress, failed });
 		}, true);
 
 	const reverifyPerson = (personId: string) =>
 		tracked(async (signal) => {
 			if (rechecking.has(personId)) return;
 			setRechecking((ids) => new Set(ids).add(personId));
-			let excluded = false;
+			let nowExcluded = false;
 			try {
 				const counts = await streamVerify(
 					{
@@ -199,15 +224,17 @@ export function useTurnVerify({
 					},
 					signal,
 					(progress) => {
-						excluded = progress.excluded > 0;
+						nowExcluded = progress.excluded > 0;
 					},
 				);
+				if (counts.failed === 0)
+					onMoved?.(personId, nowExcluded ? "roster" : "excluded");
 				await refresh();
 				if (signal.aborted) return;
 				if (counts.failed > 0) toast.error(RECHECK_FAILED);
-				else if (excluded && viewing === "roster")
+				else if (nowExcluded && viewing === "roster")
 					toast.success("重新核验后不符，已移出名单。");
-				else if (!excluded && viewing === "excluded")
+				else if (!nowExcluded && viewing === "excluded")
 					toast.success("重新核验后确认留下，已回到名单。");
 			} catch {
 				if (!signal.aborted) toast.error(RECHECK_FAILED);
@@ -223,20 +250,44 @@ export function useTurnVerify({
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scope 一变就中止为旧名单发起的请求
 	useEffect(() => abort, [abort, scope]);
-	const start = useEffectEvent(() => void run("frontier"));
+	const start = useEffectEvent(() => void run({ mode: "frontier" }));
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 换了搜索或筛选要重新发起；同一名单没看完时不自动重来
 	useEffect(() => {
 		if (due) start();
 	}, [due, scope]);
 
+	const candidates = outcome.total + excluded + unread;
+	const behind = remaining > frontierUnread;
 	return {
 		available,
 		busy,
 		progress: busy ? (pass?.progress ?? null) : null,
 		/** 停下来了却还有人没看成：断流、读失败或被中止。 */
-		failed: available && !busy && (due || pass?.failed === true),
-		retry: () => void run(pass?.mode ?? "frontier"),
-		verifyMore: () => void run("more"),
+		failed:
+			available &&
+			!busy &&
+			remaining > 0 &&
+			(due || unfinished !== null || pass?.failed === true),
+		/** 只重试没读完的那些人，不多看别人。 */
+		retry: () =>
+			void run(
+				reach && unfinished
+					? { mode: "retry", queueHash: reach.queueHash, ...unfinished }
+					: due
+						? { mode: "frontier" }
+						: (pass?.selection ?? { mode: "frontier" }),
+			),
+		/** 后面还有没看过的人；只剩读不成的人时交给重试。 */
+		hasMore:
+			available &&
+			!busy &&
+			behind &&
+			(!unfinished || (reach?.cursor ?? 0) < candidates),
+		verifyMore: () =>
+			void run({
+				mode: "more",
+				...(reach && { after: reach.cursor, queueHash: reach.queueHash }),
+			}),
 		rechecking,
 		reverifyPerson: (personId: string) => void reverifyPerson(personId),
 		abort,

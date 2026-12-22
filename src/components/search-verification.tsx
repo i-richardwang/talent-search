@@ -1,8 +1,9 @@
 import { Tag } from "#/components/ui/tag";
-import type {
-	Assessment,
-	ClaimVerification,
-	PersonVerification,
+import {
+	type Assessment,
+	type ClaimVerification,
+	type PersonVerification,
+	personBadge,
 } from "#/kernel/search/verification";
 
 const LABELS: Record<Assessment, string> = {
@@ -41,9 +42,25 @@ export function VerificationBadge({
 	);
 }
 
-/** 已经得出结论的人才谈得上重新核验。 */
-export function canRecheck({ status }: PersonVerification) {
-	return status !== "pending" && status !== "neutral";
+/** 名单行与详情页眉共用：符合程度一枚标签；排除项拿不准时另挂一枚，不改写符合程度。 */
+export function PersonVerdict({
+	verification,
+	busy,
+}: {
+	verification: PersonVerification;
+	busy?: boolean;
+}) {
+	const { verdict, doubted } = personBadge(verification);
+	return (
+		<>
+			{verdict && <VerificationBadge {...verdict} busy={busy} />}
+			{doubted && (
+				<Tag color="warning" size="small">
+					排除项待确认
+				</Tag>
+			)}
+		</>
+	);
 }
 
 export type NamedVerification = ClaimVerification & {
