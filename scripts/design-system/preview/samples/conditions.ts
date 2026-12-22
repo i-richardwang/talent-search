@@ -54,6 +54,21 @@ export const SPEC: SearchSpec = { conditions: CONDITIONS };
 
 export const CLAIMS: Claim[] = rolesOf(SPEC).claims;
 
+const reading = (condition: QueryCondition, criterion: string) => ({
+	...condition,
+	seek: { patterns: condition.seek?.patterns ?? [], criterion },
+});
+
+/** 要读过经历才能定去留的一次搜索：一条必须，一条排除。 */
+export const LED = reading(
+	experience({ what: ["负责推荐"] }),
+	"主导过推荐系统",
+);
+
+export const INTERN_ONLY = reading(EXCLUDE_INTERN, "只以实习身份参与");
+
+export const JUDGED_SPEC: SearchSpec = { conditions: [LED, INTERN_ONLY] };
+
 export const KEYWORD_SPEC: SearchSpec = {
 	conditions: conditionsOfKeywords({
 		what: ["推荐系统"],
