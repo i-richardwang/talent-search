@@ -54,11 +54,13 @@ import { enabledModules } from "#/platform/runtime/deployment";
 import { descriptionMatches, matchedPhrasesIn } from "./phrases";
 import {
 	type Fact,
+	facetsOf,
+	type Pool,
 	type PopulationFact,
 	pageEvidence,
+	queueOrder,
 	type Ranked,
-	type RankedPool,
-	rank,
+	rosterOf,
 	type Vetoes,
 } from "./rank";
 import {
@@ -78,7 +80,7 @@ type Compiled = {
 	verdicts: Verdicts;
 };
 
-class InvalidQueryError extends DomainError {
+export class InvalidQueryError extends DomainError {
 	override name = "InvalidQueryError";
 }
 
@@ -547,7 +549,7 @@ async function fetchVetoes(
 type Recalled = Pick<
 	Fact,
 	"personId" | "id" | "verdict" | "quote" | "reason" | "matchScore"
-> & { conditionId: string };
+> & { conditionId: string; months?: number };
 
 function criteria(spec: SearchSpec) {
 	return spec.conditions.filter((c) => !c.off && c.seek?.criterion);
@@ -584,15 +586,16 @@ async function recall(
 
 function claimInputs(conditions: QueryCondition[], rows: Recalled[]) {
 	const groups = Map.groupBy(rows, (r) => r.conditionId);
-	return conditions.map(({ id, mode, label, seek }) => ({
+	return conditions.map(({ id, mode, minMonths, seek }) => ({
 		conditionId: id,
 		mode,
-		label,
+		minMonths,
 		criterion: seek?.criterion ?? "",
 		segments: (groups.get(id) ?? [])
 			.toSorted((a, b) => a.id - b.id)
-			.map(({ id, verdict, matchScore, quote, reason }) => ({
+			.map(({ id, months, verdict, matchScore, quote, reason }) => ({
 				experienceId: id,
+				months,
 				result: verdict
 					? ({
 							verdict,
@@ -655,8 +658,7 @@ export async function verificationInputs(
 	);
 	if (found.kind !== "ranked")
 		throw new DomainError("候选人的经历超过搜索上限");
-	const { queue } = found.pool;
-	const chosen = "choose" in pick ? pick.choose(queue) : queue;
+	const chosen = "choose" in pick ? pick.choose(found.queue) : found.queue;
 	const listed = chosen.map((row) => row.personId);
 	const kept = pageEvidence(
 		found.facts,
@@ -718,20 +720,7 @@ export async function execute(
 			return claims.length > 0
 				? nothing(found)
 				: { order: "person", claims: [], ...noOne(), empty: found };
-		const { queue, roster, reading } = found.pool;
-		const empty = await emptyReason({
-			filters,
-			pool: queue.length,
-			total: roster.length,
-			reading,
-			nobody: () => nobodyOf(store, ready, spec),
-		});
-		return present(store, ready, found, spec, roles, {
-			filters,
-			limit,
-			view,
-			empty,
-		});
+		return present(store, ready, found, spec, roles, { filters, limit, view });
 	});
 }
 
@@ -751,19 +740,14 @@ async function nobodyOf(
 	});
 }
 
-type Evaluated =
-	| Overflow
-	| {
-			kind: "ranked";
-			preferred: Set<string>[];
-			facts: Fact[];
-			pool: RankedPool;
-	  };
+type Candidates = Pool & { queue: Ranked[] };
+type Evaluated = Overflow | ({ kind: "ranked" } & Candidates);
 
 function active(roles: Roles): number {
 	return Object.values(roles).reduce((n, list) => n + list.length, 0);
 }
 
+/** 圈出候选人并逐个定下去留。名单、分面、详情、待核验的人都只从这一份结果推出，不另算一遍。 */
 async function evaluate(
 	store: DbExecutor,
 	ready: Ready,
@@ -791,85 +775,36 @@ async function evaluate(
 		? undefined
 		: await fetchPopulation(store, person);
 	if (people === null) return { kind: "overflowPopulation" };
-	const reached = (people ?? facts).map((f) => f.personId);
-	const preferred = await fetchPreferred(store, prefer.map(ready.of), reached);
-	const vetoed = await fetchVetoes(store, vetoes.map(ready.of), reached);
+	const population = people ?? facts;
+	const reached = population.map((f) => f.personId);
+	const pool: Pool = {
+		facts,
+		population,
+		preferred: await fetchPreferred(store, prefer.map(ready.of), reached),
+		vetoes: await fetchVetoes(store, vetoes.map(ready.of), reached),
+	};
 	return {
 		kind: "ranked",
-		preferred,
-		facts,
-		pool: rank(
-			facts,
-			people ?? facts,
-			claims,
-			filters,
-			new Date(),
-			enabledModules(),
-			preferred,
-			vetoed,
-		),
+		...pool,
+		queue: queueOrder(pool, claims, filters, new Date()),
 	};
 }
 
-async function present(
+type Match = Pick<RankedResult, "verification" | "evidence">;
+
+/** 这些人的核验结论与命中的经历：名单每一行与打开着的详情共用。 */
+async function matchesOf(
 	store: DbExecutor,
 	ready: Ready,
-	{
-		facts,
-		pool: { queue, roster, excluded, reading, facets },
-	}: Extract<Evaluated, { kind: "ranked" }>,
+	facts: readonly Fact[],
 	spec: SearchSpec,
 	roles: Roles,
-	{
-		filters,
-		limit,
-		view,
-		empty,
-	}: {
-		filters: SearchFilters;
-		limit: number;
-		view: ExecuteView;
-		empty: EmptyReason | null;
-	},
-): Promise<SearchOutcome> {
+	filters: SearchFilters,
+	personIds: readonly string[],
+): Promise<(personId: string) => Match> {
 	const { claims } = roles;
-	const verifiable = criteria(spec).length > 0;
-	// 人数与分面始终说的是已确认的名单，换看不符的人时也不变。
-	const counted = { facets, total: roster.length };
-	const page = { roster, excluded, pool: queue }[view].slice(0, limit);
-	const personIds = page.map((row) => row.personId);
-	const people =
-		personIds.length === 0
-			? []
-			: await store
-					.select(RESULT_COLUMNS)
-					.from(personCard)
-					.where(inArray(personCard.personId, personIds));
-	const personById = new Map(people.map((person) => [person.personId, person]));
-	if (claims.length === 0 && !verifiable)
-		return {
-			order: "person",
-			claims: [],
-			...counted,
-			empty,
-			results: page.flatMap((row) => {
-				const person = personById.get(row.personId);
-				return person ? [{ person }] : [];
-			}),
-		};
-	if (page.length === 0)
-		return {
-			order: "evidence",
-			verifiable,
-			claims,
-			results: [],
-			...counted,
-			...reading,
-			empty,
-		};
-
 	const kept = pageEvidence(facts, claims, filters, new Set(personIds));
-	const verification = await verificationClaims(
+	const inputs = await verificationClaims(
 		store,
 		ready,
 		spec,
@@ -896,59 +831,140 @@ async function present(
 				.where(sql`${experience.id}=any(${sql.param(ids)}::int[])`)
 		: [];
 	const segById = new Map(segments.map((segment) => [segment.id, segment]));
-	const results: RankedResult[] = page.flatMap((row) => {
-		const person = personById.get(row.personId);
-		if (!person) return [];
-		const evidence = (kept.get(row.personId) ?? []).flatMap<Evidence>(
-			(fact) => {
-				const segment = segById.get(fact.id);
-				const claim = claims[fact.claim];
-				if (!segment || !claim) return [];
-				return [
-					{
-						experienceId: segment.id,
-						conditionId: claim.id,
-						verdict: fact.verdict,
-						matchScore: fact.matchScore,
-						quote: fact.quote,
-						reason: fact.reason,
-						kind: segment.kind,
-						claim: fact.claim,
-						route: fact.route,
-						phrase: fact.phrase,
-						engagement: fact.engagement,
-						startDate: segment.startDate,
-						endDate: segment.endDate,
-						company: segment.company,
-						department: segment.department,
-						title: segment.title,
-						seq: dots(segment.seqL1, segment.seqL2, segment.seqL3),
-					},
-				];
-			},
-		);
-		return [
-			{
-				person,
-				depth: row.depth,
-				verification: aggregatePersonVerification(
-					row.personId,
-					verification.get(row.personId) ?? [],
-				),
-				basis: row.basis,
-				evidence,
-			},
-		];
+	return (personId) => ({
+		verification: aggregatePersonVerification(
+			personId,
+			inputs.get(personId) ?? [],
+		),
+		evidence: (kept.get(personId) ?? []).flatMap<Evidence>((fact) => {
+			const segment = segById.get(fact.id);
+			const claim = claims[fact.claim];
+			if (!segment || !claim) return [];
+			return [
+				{
+					experienceId: segment.id,
+					conditionId: claim.id,
+					verdict: fact.verdict,
+					matchScore: fact.matchScore,
+					quote: fact.quote,
+					reason: fact.reason,
+					kind: segment.kind,
+					claim: fact.claim,
+					route: fact.route,
+					phrase: fact.phrase,
+					engagement: fact.engagement,
+					startDate: segment.startDate,
+					endDate: segment.endDate,
+					company: segment.company,
+					department: segment.department,
+					title: segment.title,
+					seq: dots(segment.seqL1, segment.seqL2, segment.seqL3),
+				},
+			];
+		}),
 	});
+}
+
+async function present(
+	store: DbExecutor,
+	ready: Ready,
+	found: Candidates,
+	spec: SearchSpec,
+	roles: Roles,
+	{
+		filters,
+		limit,
+		view,
+	}: { filters: SearchFilters; limit: number; view: ExecuteView },
+): Promise<SearchOutcome> {
+	const { claims } = roles;
+	const { queue } = found;
+	const { roster, excluded, reading } = rosterOf(queue);
+	const verifiable = criteria(spec).length > 0;
+	// 人数与分面始终说的是已确认的名单，换看不符的人时也不变。
+	const counted = {
+		facets: facetsOf(found, claims, filters, enabledModules()),
+		total: roster.length,
+		empty: await emptyReason({
+			filters,
+			pool: queue.length,
+			total: roster.length,
+			reading,
+			nobody: () => nobodyOf(store, ready, spec),
+		}),
+	};
+	const page = { roster, excluded, pool: queue }[view].slice(0, limit);
+	const personIds = page.map((row) => row.personId);
+	const people =
+		personIds.length === 0
+			? []
+			: await store
+					.select(RESULT_COLUMNS)
+					.from(personCard)
+					.where(inArray(personCard.personId, personIds));
+	const personById = new Map(people.map((person) => [person.personId, person]));
+	if (claims.length === 0 && !verifiable)
+		return {
+			order: "person",
+			claims: [],
+			...counted,
+			results: page.flatMap((row) => {
+				const person = personById.get(row.personId);
+				return person ? [{ person }] : [];
+			}),
+		};
+	const matchOf = await matchesOf(
+		store,
+		ready,
+		found.facts,
+		spec,
+		roles,
+		filters,
+		personIds,
+	);
 	return {
 		order: "evidence",
 		verifiable,
 		claims,
-		results,
 		...counted,
 		...reading,
-		empty,
+		results: page.flatMap((row): RankedResult[] => {
+			const person = personById.get(row.personId);
+			if (!person) return [];
+			const { depth, basis } = row;
+			return [{ person, depth, basis, ...matchOf(row.personId) }];
+		}),
 	};
+}
+
+/**
+ * 单看一个人在这次搜索里的结论与依据，与名单上那一行同一算法。
+ * 他可能不在当前加载的名单里：排到了后面，或重新核验后换到了另一份。不再是候选人时为 null。
+ */
+export async function personMatch(
+	store: DbExecutor,
+	spec: SearchSpec,
+	filters: SearchFilters,
+	personId: string,
+): Promise<Match | null> {
+	const roles = rolesOf(spec);
+	if (criteria(spec).length === 0 && roles.claims.length === 0) return null;
+	const ready = await readyIn(store, spec, [personId]);
+	if (ready.problems.some(Boolean)) return null;
+	const found = await restricted(store, () =>
+		evaluate(store, ready, roles, filters, [personId]),
+	);
+	if (found.kind !== "ranked" || found.queue.length === 0) return null;
+	const matchOf = await matchesOf(
+		store,
+		ready,
+		found.facts,
+		spec,
+		roles,
+		filters,
+		[personId],
+	);
+	return matchOf(personId);
 }
 
 type ConditionProbe = {
@@ -990,7 +1006,7 @@ export async function probe(
 			evaluate(store, ready, roles, {}),
 		);
 		if (found.kind === "ranked")
-			return { conditions, total: found.pool.queue.length, overflow: [] };
+			return { conditions, total: found.queue.length, overflow: [] };
 		return {
 			conditions,
 			total: null,
@@ -1008,7 +1024,7 @@ export function withSearchFacts<T>(
 	read: (
 		store: DbExecutor,
 		ranked: readonly { personId: string }[],
-		facts: Fact[],
+		facts: readonly Fact[],
 	) => Promise<T>,
 ) {
 	return withCorpusSnapshot(scope, async (store) => {
@@ -1018,7 +1034,7 @@ export function withSearchFacts<T>(
 			evaluate(store, ready, rolesOf(spec), {}),
 		);
 		if (found.kind !== "ranked") return null;
-		return read(store, found.pool.queue, found.facts);
+		return read(store, found.queue, found.facts);
 	});
 }
 
@@ -1181,36 +1197,18 @@ export async function matchPerson(
 	);
 	if (found.kind !== "ranked")
 		throw new DomainError("候选人的经历超过搜索上限");
-	if (!found.pool.queue.length) return null;
-	const { facts } = found;
-	const kept = pageEvidence(facts, roles.claims, {}, new Set([person]));
-	const claims = await verificationClaims(store, ready, spec, roles, kept, [
-		person,
-	]);
-	const { status } = aggregatePersonVerification(
-		person,
-		claims.get(person) ?? [],
-	);
-	if (status === "unfit") return null;
+	const [row] = found.queue;
+	if (!row || row.standing === "excluded") return null;
 	const hits = new Set<QueryCondition>([
 		...roles.gates,
 		...roles.prefer.filter((_, i) => found.preferred[i]?.has(person)),
+		...roles.claims.filter((_, i) => row.met[i]),
 	]);
-	for (const fact of facts) {
-		const claim = roles.claims[fact.claim];
-		if (
-			claim &&
-			(claim.mode !== "boost" ||
-				!claim.seek.criterion ||
-				fact.verdict === "fit")
-		)
-			hits.add(claim);
-	}
+	const confirmed =
+		row.standing === "confirmed" &&
+		(row.status === "fit" || row.status === "neutral");
 	return {
-		status:
-			status === "fit" || status === "neutral"
-				? ("matched" as const)
-				: ("candidate" as const),
+		status: confirmed ? ("matched" as const) : ("candidate" as const),
 		labels: spec.conditions.filter((c) => hits.has(c)).map((c) => c.label),
 	};
 }

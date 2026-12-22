@@ -12,6 +12,7 @@ import {
 	deleteSearch,
 	loadThread,
 } from "#/capabilities/search/turn-store";
+import { matchInTurn } from "#/capabilities/search/turns";
 import { linkedLists } from "#/capabilities/sourcing/lists";
 import { listHistory } from "#/capabilities/workspace/history";
 import { UI_ORIGIN } from "#/kernel/audit";
@@ -73,6 +74,20 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 				),
 			};
 		},
+	);
+
+/** 打开着的人不在当前加载的名单里时，单独取他在这次搜索里的结论与依据；不重取档案，也不动名单。 */
+export const loadPersonMatch = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(
+		(d: { turnId: unknown; filters?: unknown; personId: unknown }) => ({
+			turnId: String(d.turnId ?? ""),
+			filters: sanitizeFilters(d.filters, currentDeployment().modules),
+			personId: String(d.personId ?? ""),
+		}),
+	)
+	.handler(({ data, context }) =>
+		matchInTurn(context.viewer.id, data.turnId, data.filters, data.personId),
 	);
 
 export const commitTurn = createServerFn({ method: "POST" })

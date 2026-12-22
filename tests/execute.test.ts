@@ -453,7 +453,7 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		assert.deepEqual(only.empty, {
 			kind: "allExcluded",
 			excluded: 1,
-			unread: 0,
+			remaining: 0,
 		});
 	});
 
@@ -466,7 +466,7 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		assert.deepEqual((await execute(q, task)).empty, {
 			kind: "allExcluded",
 			excluded: 5,
-			unread: 0,
+			remaining: 0,
 		});
 		assert.deepEqual((await execute(q, task, { level: ["P1"] })).empty, {
 			kind: "filtered",

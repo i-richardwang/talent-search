@@ -1056,7 +1056,9 @@ test("只核验一趟：读完最前的一批就交付，名单只有确认的�
 		const { segments } = JSON.parse(prompt) as { segments: { n: number }[] };
 		return {
 			items: segments.map(({ n }) =>
-				n <= 3 ? { n, verdict: "fit", score: 90 } : { n, verdict: "unfit" },
+				n <= 3
+					? { n, verdict: "fit", score: 90, reason: "做过" }
+					: { n, verdict: "unfit", reason: "没有做过" },
 			),
 		};
 	});

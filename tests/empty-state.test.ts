@@ -244,10 +244,10 @@ describe("旧条件换不成现在的写法", () => {
 });
 
 describe("读过的人都不符", () => {
-	const allExcluded = (unread: number): EmptyReason => ({
+	const allExcluded = (remaining: number): EmptyReason => ({
 		kind: "allExcluded",
 		excluded: 150,
-		unread,
+		remaining,
 	});
 
 	test("后面还有人没看：接着看下一批，也能先看看不符的人", () => {

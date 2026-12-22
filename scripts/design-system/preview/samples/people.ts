@@ -1,4 +1,4 @@
-import { type PopulationFact, rank } from "#/capabilities/search/rank";
+import { facetsOf, type PopulationFact } from "#/capabilities/search/rank";
 import { overseasValue } from "#/kernel/dimensions";
 import { ALL_MODULES } from "#/kernel/modules";
 import {
@@ -738,14 +738,12 @@ const FACTS: PopulationFact[] = EXPERIENCES.map((x) => {
 	};
 });
 
-export const FACETS: Facets = rank(
-	[],
-	FACTS,
+export const FACETS: Facets = facetsOf(
+	{ facts: [], population: FACTS, preferred: [], vetoes: new Map() },
 	[],
 	{},
-	new Date(2026, 0, 1),
 	ALL_MODULES,
-).facets;
+);
 
 export const TWO_PAGES = 2 * RESULT_PAGE;
 

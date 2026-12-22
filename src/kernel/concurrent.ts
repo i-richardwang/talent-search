@@ -72,6 +72,25 @@ export function gate(limit: number | (() => number)): Gate {
 	};
 }
 
+/** 同键的工作按先来后到一件一件做，不同键互不等待；没人排队的键随即清掉。 */
+export function keyedQueue() {
+	const lanes = new Map<string, { gate: Gate; waiting: number }>();
+	return async <T>(
+		key: string,
+		work: () => Promise<T>,
+		signal?: AbortSignal,
+	): Promise<T> => {
+		const lane = lanes.get(key) ?? { gate: gate(1), waiting: 0 };
+		lanes.set(key, lane);
+		lane.waiting++;
+		try {
+			return await lane.gate(work, signal);
+		} finally {
+			if (--lane.waiting === 0) lanes.delete(key);
+		}
+	};
+}
+
 /**
  * 同键的在途工作只执行一次，一份工作可以一次产出多个键的结果。
  * 订阅者各自可以提前退出；一份工作的订阅者全部退出时才中止它，并立刻让出键位，

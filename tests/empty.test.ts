@@ -87,7 +87,12 @@ describe("有候选人，但一个也没确认", () => {
 		assert.equal(
 			await why({
 				pool: 200,
-				reading: { excluded: 3, frontierUnread: 147, unread: 197 },
+				reading: {
+					excluded: 3,
+					frontierUnread: 147,
+					remaining: 197,
+					unread: 197,
+				},
 			}),
 			null,
 		);
@@ -99,9 +104,14 @@ describe("有候选人，但一个也没确认", () => {
 				await why({
 					filters,
 					pool: 200,
-					reading: { excluded: 150, frontierUnread: 0, unread: 50 },
+					reading: {
+						excluded: 150,
+						frontierUnread: 0,
+						remaining: 50,
+						unread: 50,
+					},
 				}),
-				{ kind: "allExcluded", excluded: 150, unread: 50 },
+				{ kind: "allExcluded", excluded: 150, remaining: 50 },
 			);
 	});
 });

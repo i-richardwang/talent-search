@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
 	type Fact,
+	facetsOf,
 	gapMonths,
+	type Pool,
 	pageEvidence,
+	queueOrder,
 	type Ranked,
-	rank,
+	rosterOf,
 	type Vetoes,
 } from "#/capabilities/search/rank";
 import { ALL_MODULES } from "#/kernel/modules";
@@ -64,8 +67,27 @@ const judged = (...modes: Claim["mode"][]): Claim[] =>
 		claim(`词${i}`, { mode, criterion: `真的做过词${i}` }),
 	);
 
-const run = (facts: Fact[], t = claims("must"), f: SearchFilters = {}) =>
-	rank(facts, facts, t, f, NOW, ALL_MODULES);
+/** 名单、不符、进度与分面都从同一份事实算出。 */
+function run(
+	facts: readonly Fact[],
+	t = claims("must"),
+	f: SearchFilters = {},
+	over: Partial<Pool> = {},
+) {
+	const pool: Pool = {
+		facts,
+		population: facts,
+		preferred: [],
+		vetoes: new Map(),
+		...over,
+	};
+	const queue = queueOrder(pool, t, f, NOW);
+	return {
+		queue,
+		...rosterOf(queue),
+		facets: facetsOf(pool, t, f, ALL_MODULES),
+	};
+}
 
 const depthOf = (facts: Fact[], t?: Claim[], f?: SearchFilters) => {
 	const { roster: ranked } = run(facts, t, f);
@@ -239,14 +261,13 @@ describe("人的偏好", () => {
 	test("满足的人每条各乘一次加分的份量，不满足的什么都不乘", () => {
 		const facts = [fact({ personId: "A" }), fact({ personId: "B" })];
 		const plain = run(facts).roster;
-		const { roster: ranked } = rank(
-			facts,
+		const { roster: ranked } = run(
 			facts,
 			claims("must"),
 			{},
-			NOW,
-			ALL_MODULES,
-			[new Set(["B"]), new Set(["A", "B"])],
+			{
+				preferred: [new Set(["B"]), new Set(["A", "B"])],
+			},
 		);
 		assert.equal(ranked[0]?.personId, "B");
 		assert.equal(ranked[1]?.personId, "A");
@@ -538,7 +559,7 @@ describe("只有人的条件的人群排序", () => {
 	];
 
 	test("没有经历主张时按工号稳定排序，不制造分数", () => {
-		const result = rank([], facts, [], {}, NOW, ALL_MODULES);
+		const result = run([], [], {}, { population: facts });
 		assert.deepEqual(
 			result.roster.map((row) => row.personId),
 			["A", "B"],
@@ -547,16 +568,11 @@ describe("只有人的条件的人群排序", () => {
 	});
 
 	test("筛选要求同一经历段满足，分面仍去掉自己的维度", () => {
-		const result = rank(
+		const result = run(
 			[],
-			facts,
 			[],
-			{
-				seq: [{ l1: "技术", l2: "算法" }],
-				kind: "external",
-			},
-			NOW,
-			ALL_MODULES,
+			{ seq: [{ l1: "技术", l2: "算法" }], kind: "external" },
+			{ population: facts },
 		);
 		assert.deepEqual(
 			result.roster.map((row) => row.personId),
@@ -617,16 +633,9 @@ const runVetoed = (
 	t = judged("must"),
 	f: SearchFilters = {},
 ) =>
-	rank(
-		facts,
-		facts,
-		t,
-		f,
-		NOW,
-		ALL_MODULES,
-		[],
-		vetoes([...new Set(facts.map((x) => x.personId))], hits),
-	);
+	run(facts, t, f, {
+		vetoes: vetoes([...new Set(facts.map((x) => x.personId))], hits),
+	});
 
 describe("名单、不符与未读", () => {
 	test("带判据的必须项：全部读完且有一段成立才上名单，全部不符归入不符，其余都算未读", () => {
@@ -649,6 +658,7 @@ describe("名单、不符与未读", () => {
 		assert.deepEqual(pool.reading, {
 			excluded: 1,
 			unread: 3,
+			remaining: 3,
 			frontier: 6,
 			frontierUnread: 3,
 		});
@@ -685,12 +695,13 @@ describe("名单、不符与未读", () => {
 		assert.equal(pool.reading.unread, 1);
 	});
 
-	test("没有约束性判据时名单就是全部候选人；加分项没读完只算待读，不影响谁在名单上", () => {
+	test("没有约束性判据时名单就是全部候选人；加分项没读完只算还可接着核验，不影响谁在名单上", () => {
 		const plain = run([fact({ personId: "A" }), fact({ personId: "B" })]);
 		assert.equal(plain.roster.length, 2);
 		assert.deepEqual(plain.reading, {
 			excluded: 0,
 			unread: 0,
+			remaining: 0,
 			frontier: 2,
 			frontierUnread: 0,
 		});
@@ -710,7 +721,8 @@ describe("名单、不符与未读", () => {
 		assert.equal(pool.roster.length, 3);
 		assert.deepEqual(pool.reading, {
 			excluded: 0,
-			unread: 1,
+			unread: 0,
+			remaining: 1,
 			frontier: 3,
 			frontierUnread: 1,
 		});
@@ -758,6 +770,89 @@ describe("名单、不符与未读", () => {
 			{ D: ["fit"] },
 		);
 		assert.deepEqual(vetoed.facets.level, [{ value: "P6", n: 1 }]);
+	});
+});
+
+describe("筛选后的分面", () => {
+	/** 某个取值「选上它」之后名单上真有几个人。 */
+	const listed = (facts: Fact[], t: Claim[], f: SearchFilters) =>
+		run(facts, t, f).roster.length;
+
+	test("收窄筛选把没读完的段筛掉，人得到确认时，他的取值出现在选项里且数得到他", () => {
+		const facts = [
+			fit("A", 80, { level: "P6", kind: "external", companyTag: "大厂" }),
+			fact({ personId: "A", level: "P6", kind: "internal" }),
+		];
+		const all = run(facts, judged("must"));
+		assert.equal(all.reading.unread, 1);
+		assert.deepEqual(all.facets.level, []);
+		const narrowed = run(facts, judged("must"), { kind: "external" });
+		assert.deepEqual(ids(narrowed.roster), ["A"]);
+		assert.deepEqual(narrowed.facets.level, [{ value: "P6", n: 1 }]);
+		assert.deepEqual(narrowed.facets.companyTag, [{ value: "大厂", n: 1 }]);
+		assert.deepEqual(narrowed.facets.kind, [{ value: "external", n: 1 }]);
+	});
+
+	test("几个取值合起来才够时长：选中的取值都数得到这个人，单选任何一个都没有人", () => {
+		const three = claim("词0", { minMonths: 36, criterion: "真的做过" });
+		const facts = [
+			fit("A", 95, { months: 20, companyTag: "大厂" }),
+			fit("A", 95, { months: 20, companyTag: "外企" }),
+		];
+		const both = run(facts, [three], { companyTag: ["大厂", "外企"] });
+		assert.equal(both.roster.length, 1);
+		assert.deepEqual(
+			both.facets.companyTag.map((o) => [o.value, o.n]).sort(),
+			[
+				["大厂", 1],
+				["外企", 1],
+			].sort(),
+		);
+		assert.equal(listed(facts, [three], { companyTag: ["大厂"] }), 0);
+		// 名单上有这个人，只是哪一个取值单独选都留不下他。
+		assert.deepEqual(run(facts, [three]).facets.companyTag, []);
+	});
+
+	test("没选中的取值写几个人，换成它就真有几个人；没选过的维再选上也一样", () => {
+		const verdicts = ["fit", "unfit", null, "borderline"] as const;
+		const facts = Array.from({ length: 60 }, (_, i) => {
+			const verdict = verdicts[(i * 7) % 4] ?? null;
+			return fact({
+				personId: String(i % 24).padStart(2, "0"),
+				claim: 0,
+				verdict,
+				matchScore:
+					verdict === "fit" ? 90 : verdict === "borderline" ? 40 : null,
+				kind: i % 3 ? "external" : "internal",
+				companyTag: ["大厂", "外企", null][i % 3] ?? null,
+				level: ["P6", "P7"][(i % 24) % 2] ?? "",
+			});
+		});
+		const list = judged("must");
+		const filters: SearchFilters[] = [
+			{},
+			{ level: ["P6"] },
+			{ kind: "external" },
+			{ level: ["P7"], companyTag: ["大厂"] },
+		];
+		for (const f of filters) {
+			const { facets, roster } = run(facts, list, f);
+			for (const { value, n } of facets.level)
+				if (!f.level?.includes(value))
+					assert.equal(n, listed(facts, list, { ...f, level: [value] }));
+			for (const { value, n } of facets.companyTag)
+				if (!f.companyTag?.includes(value))
+					assert.equal(n, listed(facts, list, { ...f, companyTag: [value] }));
+			for (const { value, n } of facets.kind)
+				if (f.kind !== value)
+					assert.equal(n, listed(facts, list, { ...f, kind: value }));
+			// 名单上每个人的职级都在选项里，且人数加得起来。
+			if (!f.level)
+				assert.equal(
+					facets.level.reduce((sum, o) => sum + o.n, 0),
+					roster.length,
+				);
+		}
 	});
 });
 
@@ -831,15 +926,14 @@ describe("先看谁", () => {
 			],
 		);
 		const people = [fact({ personId: "A" })];
-		const only = rank(
+		const only = run(
 			[],
-			people,
 			[],
 			{},
-			NOW,
-			ALL_MODULES,
-			[],
-			vetoes(["A"], { A: [null] }),
+			{
+				population: people,
+				vetoes: vetoes(["A"], { A: [null] }),
+			},
 		);
 		assert.equal(only.queue[0]?.hitClass, 0);
 		assert.equal(only.reading.unread, 1);
@@ -853,10 +947,36 @@ describe("先看谁", () => {
 			fact({ personId: "A", months: 60 }),
 			fact({ personId: "E", months: 12 }),
 		];
-		const pool = rank(facts, facts, judged("must"), {}, NOW, ALL_MODULES, [
-			new Set(["E"]),
-		]);
+		const pool = run(
+			facts,
+			judged("must"),
+			{},
+			{
+				preferred: [new Set(["E"])],
+			},
+		);
 		assert.deepEqual(ids(pool.queue), ["A", "E", "C", "D", "B"]);
+	});
+
+	test("没有经历可读的人排在最后，不占核验的位置", () => {
+		const people = ["A", "B", "C"].map((personId) => fact({ personId }));
+		const hits = vetoes(["A", "B", "C"], { C: [null] });
+		const only = run([], [], {}, { population: people, vetoes: hits });
+		assert.deepEqual(ids(only.queue), ["C", "A", "B"]);
+		assert.deepEqual(
+			only.queue.map((r) => r.unsettled),
+			[true, false, false],
+		);
+		const settled = run(
+			[],
+			[],
+			{},
+			{
+				population: people,
+				vetoes: vetoes(["A", "B", "C"], { C: ["unfit"] }),
+			},
+		);
+		assert.deepEqual(ids(settled.queue), ids(only.queue), "读完也不挪位置");
 	});
 
 	test("与核验结论无关：读到一半、读完、重读，先后都不变", () => {
@@ -891,6 +1011,7 @@ describe("先看谁", () => {
 		assert.deepEqual(fresh.reading, {
 			excluded: 0,
 			unread: 200,
+			remaining: 200,
 			frontier: 150,
 			frontierUnread: 150,
 		});
@@ -901,6 +1022,7 @@ describe("先看谁", () => {
 		assert.deepEqual(done.reading, {
 			excluded: 150,
 			unread: 50,
+			remaining: 50,
 			frontier: 150,
 			frontierUnread: 0,
 		});
@@ -936,7 +1058,7 @@ describe("名单先后", () => {
 		);
 	});
 
-	test("匹配分取最好一档里的最高分，同一结论内从上到下只降不升", () => {
+	test("匹配分取最高的一段，整张名单从上到下分数只降不升", () => {
 		const facts = Array.from({ length: 60 }, (_, i) => {
 			const personId = String(i).padStart(2, "0");
 			const months = 1 + ((i * 53) % 200);
@@ -952,8 +1074,8 @@ describe("名单先后", () => {
 		for (const [i, row] of roster.entries()) {
 			const next = roster[i + 1];
 			if (!next) break;
-			assert.ok(row.tier >= next.tier);
 			assert.ok((row.score ?? 0) >= (next.score ?? 0));
+			assert.ok(row.tier >= next.tier);
 		}
 		assert.equal(roster.find((r) => r.personId === "01")?.score, 80);
 	});
@@ -1007,7 +1129,7 @@ describe("名单先后", () => {
 		);
 	});
 
-	test("不符的段不计入时长与近因，也不进依据；够不够累计时长仍按全部命中段算", () => {
+	test("不符的段不计入时长与近因，也不进依据；去掉它们不够累计时长的人不符，但仍是候选人", () => {
 		const kept = {
 			months: 24,
 			endDate: yearsAgo(3),
@@ -1024,13 +1146,154 @@ describe("名单先后", () => {
 			[fit("C", 80, { months: 20 }), unfit("C", { months: 20 })],
 			[three],
 		);
-		assert.equal(long.roster[0]?.basis[0]?.months, 20);
+		assert.equal(long.queue.length, 1);
+		assert.deepEqual(ids(long.roster), []);
+		assert.deepEqual(ids(long.excluded), ["C"]);
+		// 依据报实际算数的那些段，看得出差多少。
+		assert.deepEqual(long.excluded[0]?.basis[0], {
+			segments: 1,
+			months: 20,
+			endDate: null,
+		});
 		const excluded = run([unfit("D"), unfit("D")], judged("must")).excluded[0];
 		assert.deepEqual(excluded?.basis[0], {
 			segments: 2,
 			months: 48,
 			endDate: null,
 		});
+	});
+
+	test("分数先于结论：只有排除项拿不准的人仍按必须项的分数排，不沉到低分后面", () => {
+		const facts = [fit("满分", 100), fit("次之", 90), borderline("边界", 70)];
+		const { roster } = runVetoed(facts, { 满分: ["borderline"] });
+		assert.deepEqual(
+			roster.map((r) => [r.personId, r.score, r.tier]),
+			[
+				["满分", 100, 1],
+				["次之", 90, 2],
+				["边界", 70, 1],
+			],
+		);
+		const same = runVetoed([fit("甲", 90, { months: 240 }), fit("乙", 90)], {
+			甲: ["borderline"],
+		});
+		assert.deepEqual(ids(same.roster), ["乙", "甲"], "同分时没有疑点的在前");
+	});
+
+	test("只有排除项与加分项时没有匹配分：确认没踩的在拿不准的前面，不拿加分项的分数充数", () => {
+		const facts = [borderline("A", 5), fit("B", 95), fact({ personId: "C" })];
+		const { roster, reading } = runVetoed(
+			facts,
+			{ B: ["borderline"] },
+			judged("boost"),
+		);
+		assert.deepEqual(
+			roster.map((r) => [r.personId, r.score, r.tier]),
+			[
+				["A", null, 2],
+				["C", null, 2],
+				["B", null, 1],
+			],
+		);
+		assert.equal(reading.unread, 0);
+		assert.equal(reading.remaining, 1);
+	});
+
+	test("四种条件组合里，整张名单的分数都从高到低，没有分数的在最后", () => {
+		const shapes: [string, Claim[], boolean][] = [
+			["只有必须项", judged("must", "must"), false],
+			["必须项与排除项", judged("must"), true],
+			["排除项与加分项", judged("boost"), true],
+			["只有加分项", judged("boost", "boost"), false],
+		];
+		const outcomes = [null, "unfit", "borderline", "fit"] as const;
+		for (const [name, list, vetoed] of shapes) {
+			const facts = Array.from({ length: 64 }, (_, i) =>
+				list.map((_, at) => {
+					const verdict = outcomes[Math.floor(i / 4 ** at) % 4] ?? null;
+					const matchScore =
+						verdict === "fit"
+							? 75 + 5 * (i % 6)
+							: verdict === "borderline"
+								? 5 + 5 * (i % 14)
+								: null;
+					return fact({
+						personId: String(i).padStart(2, "0"),
+						claim: at,
+						months: 1 + ((i * 53) % 200),
+						verdict,
+						matchScore,
+					});
+				}),
+			).flat();
+			const hits = Object.fromEntries(
+				facts.map((f, i) => [
+					f.personId,
+					[outcomes[Math.floor(i / 4) % 4] ?? null],
+				]),
+			);
+			const { roster } = vetoed
+				? runVetoed(facts, hits, list)
+				: run(facts, list);
+			assert.ok(roster.length > 5, name);
+			for (const [i, row] of roster.entries()) {
+				const next = roster[i + 1];
+				if (next)
+					assert.ok((row.score ?? -1) >= (next.score ?? -1), `${name} ${i}`);
+				if (row.score !== null && row.status !== "pending" && !vetoed)
+					assert.equal(row.status === "fit", row.score >= 75, name);
+			}
+		}
+	});
+
+	test("累计时长要凑够：高分段不够长时分数落到凑够为止的那一段", () => {
+		const three = claim("词0", { minMonths: 36, criterion: "真的做过" });
+		const pool = run(
+			[
+				fit("凑够", 95, { months: 20 }),
+				borderline("凑够", 60, { months: 20 }),
+				fit("够长", 95, { months: 40 }),
+				borderline("够长", 60, { months: 20 }),
+				fit("不够", 95, { months: 20 }),
+				unfit("不够", { months: 20 }),
+				unfit("没指望", { months: 20 }),
+				fact({ personId: "没指望", months: 20 }),
+				fit("等结果", 95, { months: 20 }),
+				fact({ personId: "等结果", months: 20 }),
+				fit("命中就不够", 95, { months: 20 }),
+			],
+			[three],
+		);
+		assert.deepEqual(
+			pool.roster.map((r) => [r.personId, r.score]),
+			[
+				["够长", 95],
+				["凑够", 60],
+			],
+		);
+		assert.deepEqual(ids(pool.excluded).sort(), ["不够", "没指望"].sort());
+		assert.equal(pool.queue.length, 5, "命中段合起来就不够长的人不是候选人");
+		assert.equal(pool.reading.unread, 1);
+		assert.equal(pool.reading.remaining, 1);
+	});
+
+	test("加分项去掉不符的段后不够时长，既不给分也不抬高名次", () => {
+		const list = [
+			claims("must")[0] as Claim,
+			claim("词1", { mode: "boost", minMonths: 36, criterion: "真的做过" }),
+		];
+		const { roster } = run(
+			[
+				fact({ personId: "A" }),
+				fact({ personId: "B" }),
+				fit("B", 95, { claim: 1, months: 20 }),
+				unfit("B", { claim: 1, months: 20 }),
+			],
+			list,
+		);
+		assert.deepEqual(ids(roster), ["A", "B"]);
+		assert.equal(roster[0]?.depth, roster[1]?.depth);
+		assert.deepEqual(roster[1]?.met, [true, false]);
 	});
 
 	test("累计时长不够的加分项视同没有命中：不给分，也不要求再读", () => {

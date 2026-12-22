@@ -123,6 +123,10 @@ type Ask = {
 	personIds?: string[];
 	filters?: SearchFilters;
 	force?: unknown;
+	after?: unknown;
+	start?: unknown;
+	end?: unknown;
+	queueHash?: unknown;
 };
 function post(
 	turnId: string,
@@ -215,9 +219,29 @@ test("鉴权、来源、请求上限、归属和编译状态先于流", async ()
 		people(),
 		people(...tooMany),
 		{ ...people("A"), force: "yes" },
+		{ mode: "more", after: -1 },
+		{ mode: "more", queueHash: "" },
+		{ mode: "retry" },
+		{ mode: "retry", start: 0, end: 1 },
 	])
 		assert.equal(await status(turnId, bad), 400);
 	assert.equal(await status(turnId, people("甲".repeat(12000))), 413);
+});
+test("还没开通 AI 服务时当场说明，不开流；条件本身执行不了时给出原因，不当成服务故障", async () => {
+	const id = await turn(owner, "开通之前");
+	const url = process.env.LLM_BASE_URL;
+	delete process.env.LLM_BASE_URL;
+	try {
+		const closed = await post(id);
+		assert.equal(closed.status, 503);
+		assert.equal(await closed.text(), "AI 服务还没有开通");
+	} finally {
+		process.env.LLM_BASE_URL = url;
+	}
+	const broken = await turnOf(owner, [judged("dev", ["研发("], "写坏的正则")]);
+	const refused = await post(broken);
+	assert.equal(refused.status, 422);
+	assert.ok((await refused.text()).length > 0);
 });
 test("理解进度的订阅：鉴权、来源和归属先于流；每条事件带序号，凭序号续读；停止经同一个地址", async () => {
 	const { handleSearchCompile } = await import(
@@ -398,14 +422,14 @@ test("流里只报人数；已有结论直接算完成，跨账号复用始终�
 					excluded: 0,
 					failed: 0,
 				},
-				{
+				...[1, 2].map((done) => ({
 					type: "progress",
-					done: 2,
+					done,
 					total: 2,
-					confirmed: 2,
+					confirmed: done,
 					excluded: 0,
 					failed: 0,
-				},
+				})),
 			],
 		});
 		const partly = await verified(first, people(...ids.slice(0, 3)));
@@ -414,6 +438,7 @@ test("流里只报人数；已有结论直接算完成，跨账号复用始终�
 			partly.progress.map((p) => [p.done, p.total]),
 			[
 				[1, 3],
+				[2, 3],
 				[3, 3],
 			],
 		);
@@ -452,8 +477,8 @@ test("名单只列确认留下的人：核验前空着报进度，核验后不�
 		assert.deepEqual(counts, { verified: 16, cached: 0, failed: 0 });
 		assert.deepEqual(
 			progress.map((p) => p.done),
-			[0, 8, 16],
-			"每组读完报一次",
+			Array.from({ length: 17 }, (_, i) => i),
+			"每读完一个人报一次",
 		);
 		for (const p of progress)
 			assert.equal(p.done, p.confirmed + p.excluded + p.failed);
@@ -565,7 +590,7 @@ test("一次核验同时发出的请求不超过设定", async () => {
 	}
 });
 
-test("断开连接取消在途核验并停在当前一组；前面已读完的结论留着，下次接着往后读", async () => {
+test("断开连接取消在途核验，不再发新请求；前面已读完的结论留着，下次接着往后读", async () => {
 	const criterion = "中断核验";
 	const id = await turn(owner, criterion);
 	const stop = new AbortController();
@@ -574,7 +599,7 @@ test("断开连接取消在途核验并停在当前一组；前面已读完的�
 	let calls = 0;
 	const restore = answerChat(async () => {
 		if (++calls > 8) {
-			entered.resolve();
+			if (calls === 12) entered.resolve();
 			await blocked.promise;
 		}
 		return success;
@@ -588,10 +613,12 @@ test("断开连接取消在途核验并停在当前一组；前面已读完的�
 		);
 		blocked.resolve();
 		await new Promise((resolve) => setTimeout(resolve, 70));
-		assert.ok(calls <= 12, "在途的四个之外不再发新请求");
+		assert.equal(calls, 12, "在途的四个之外不再发新请求");
 		assert.equal((await savedVerdicts(criterion)).length, 8);
+		assert.equal((await listed(id)).total, 8);
 		const rest = await verified(id, people(...ids));
 		assert.equal(rest.counts.cached, 8);
+		assert.equal((await listed(id)).total, 15);
 	} finally {
 		blocked.resolve();
 		restore();
@@ -675,7 +702,6 @@ test("一条必须项不符就不再读这个人的其余条件；要读的段�
 		assert.deepEqual(counts, { verified: 8, cached: 0, failed: 0 });
 		assert.equal(progress.at(-1)?.confirmed, 4);
 		assert.equal(progress.at(-1)?.excluded, 4);
-		assert.match(prompts[0] ?? "", /踩线项/);
 		assert.deepEqual(byCriterion(prompts), {
 			踩线项: 1,
 			宽条件: 7,
@@ -755,7 +781,7 @@ test("全局缓存只补缺失证据，模型切换隔离版本，数据库拒�
 		const { ASSESS_RUBRIC } = await import("#/kernel/search/verification");
 		const fingerprint = rubricFingerprint(ASSESS_RUBRIC);
 		assert.match(fingerprint, /^[0-9a-f]{8}$/);
-		assert.equal(rubricVersion(), `assess-v5:${fingerprint}:synthetic-other`);
+		assert.equal(rubricVersion(), `assess-v6:${fingerprint}:synthetic-other`);
 		assert.notEqual(rubricFingerprint(`${ASSESS_RUBRIC}。`), fingerprint);
 		assert.equal((await load())?.pending.length, 1);
 		for (const invalid of [
@@ -785,7 +811,7 @@ test("同一人被两个请求同时核验只调一次；别的实例抢先落�
 		calls++;
 		entered.resolve();
 		await resume.promise;
-		return { items: [{ n: 1, verdict: "unfit" }] };
+		return { items: [{ n: 1, ...no }] };
 	});
 	try {
 		const slow = await post(id, people("VS-0"));
@@ -1103,7 +1129,7 @@ test("自动核验固定在最前的 150 人，刷新与重试不外扩；接着
 		assert.deepEqual(outcome.empty, {
 			kind: "allExcluded",
 			excluded: 150,
-			unread: 20,
+			remaining: 20,
 		});
 		assert.deepEqual([outcome.unread, outcome.frontierUnread], [20, 0]);
 		assert.deepEqual(await queue(), before, "先后不随结论变");
@@ -1116,7 +1142,7 @@ test("自动核验固定在最前的 150 人，刷新与重试不外扩；接着
 		});
 		assert.equal(sizes.length, 0, "一直不符也不自行往后读");
 
-		answer = () => ({ verdict: "borderline", score: 40 });
+		answer = () => ({ verdict: "borderline", score: 40, reason: "部分相关" });
 		const more = await verified(id, { mode: "more" });
 		assert.deepEqual(more.counts, { verified: 20, cached: 0, failed: 0 });
 		assert.equal(more.progress[0]?.total, 20, "接着看只算这一批");

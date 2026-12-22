@@ -3,11 +3,13 @@ import { z } from "zod";
 import { verifyPlan } from "#/agents/search/verify";
 import { turnIdSchema } from "#/capabilities/search/turns";
 import { loadVerificationPlan } from "#/capabilities/search/verify";
+import { DomainError } from "#/kernel/errors";
 import { sanitizeFilters } from "#/kernel/search/params";
 import {
 	VERIFY_PEOPLE_MAX,
 	type VerifyStreamEvent,
 } from "#/kernel/search/verification";
+import { profileConfigured } from "#/platform/ai/router";
 import { type Actor, requireViewer } from "#/platform/auth/access";
 import { rejectForeignOrigin } from "#/platform/http/origin-guard";
 import { readBody } from "#/platform/http/request-body";
@@ -15,9 +17,23 @@ import { enabledModules } from "#/platform/runtime/deployment";
 import { eventStream } from "./event-stream";
 
 const scope = { turnId: turnIdSchema, filters: z.unknown().optional() };
+const position = z.int().nonnegative();
+const queueHash = z.string().min(1).max(64);
 const input = z.discriminatedUnion("mode", [
 	z.object({ ...scope, mode: z.literal("frontier") }),
-	z.object({ ...scope, mode: z.literal("more") }),
+	z.object({
+		...scope,
+		mode: z.literal("more"),
+		after: position.optional(),
+		queueHash: queueHash.optional(),
+	}),
+	z.object({
+		...scope,
+		mode: z.literal("retry"),
+		start: position,
+		end: position,
+		queueHash,
+	}),
 	z.object({
 		...scope,
 		mode: z.literal("people"),
@@ -48,19 +64,30 @@ export async function handleSearchVerify(request: Request) {
 	} catch {
 		return new Response(null, { status: 400 });
 	}
-	const plan = await loadVerificationPlan(
-		actor.id,
-		data.turnId,
-		data,
-		sanitizeFilters(data.filters, enabledModules()),
-	);
+	if (!profileConfigured("assess"))
+		return new Response("AI 服务还没有开通", { status: 503 });
+	let plan: Awaited<ReturnType<typeof loadVerificationPlan>>;
+	try {
+		plan = await loadVerificationPlan(
+			actor.id,
+			data.turnId,
+			data,
+			sanitizeFilters(data.filters, enabledModules()),
+		);
+	} catch (error) {
+		if (error instanceof DomainError)
+			return new Response(error.message, { status: 422 });
+		throw error;
+	}
 	if (!plan) return new Response(null, { status: 404 });
 	if (!plan.ready) return new Response(null, { status: 409 });
+	const ready = plan;
 	return eventStream(request, async (send, signal) => {
 		const emit = (event: VerifyStreamEvent) => send(event);
-		const counts = await verifyPlan(plan, {
+		const counts = await verifyPlan(ready, {
 			signal,
-			onProgress: (progress) => emit({ type: "progress", ...progress }),
+			onProgress: (progress, window) =>
+				emit({ type: "progress", ...progress, window }),
 		});
 		emit({ type: "done", ...counts });
 	});

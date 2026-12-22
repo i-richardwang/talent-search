@@ -91,11 +91,17 @@ test("截取首个完整对象，只容忍末尾多余的闭合括号", () => {
 
 test("结构化抽取自动修复末尾多余括号：读经历的结论照收", async () => {
 	const requests = replaying([
-		{ calls: [["assess", '{"items":[{"n":1,"verdict":"unfit"}]}}}']] },
+		{
+			calls: [
+				[
+					"assess",
+					'{"items":[{"n":1,"verdict":"unfit","reason":"只做过销售"}]}}}',
+				],
+			],
+		},
 	]);
 	const results = await assessSegments({
 		version: "synthetic",
-		label: "巡检",
 		criterion: "设备巡检",
 		segments: [
 			{

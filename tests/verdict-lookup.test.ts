@@ -132,7 +132,7 @@ describe("结论的键", () => {
 		});
 		assert.match(segment?.key ?? "", /^[0-9a-f]{64}:[0-9a-f]{32}$/);
 		assert.equal(segment?.key, verdictKey("键的样子", segment?.content ?? ""));
-		assert.match(rubricVersion(), /^assess-v5:/);
+		assert.match(rubricVersion(), /^assess-v6:/);
 	});
 
 	test("内容指纹随抽取版本和推断序列变；相邻两项的字挪个位置不算一样", async () => {

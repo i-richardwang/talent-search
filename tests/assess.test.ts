@@ -2,18 +2,17 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { gate } from "#/kernel/concurrent";
 import { blindRedactor } from "#/kernel/redaction";
-import { answerChat, setup } from "./fixture";
+import { answerChat, ModelFault, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
-const { assessSegments, chunksOf, excerpt } = await import(
-	"#/agents/search/assess"
-);
+const { assessorOf, assessSegments, batchesOf, chunksOf, excerpt } =
+	await import("#/agents/search/assess");
 type Segment = Parameters<typeof assessSegments>[0]["segments"][number];
 type Watch = Parameters<typeof assessSegments>[1];
 
 const text = "岗位：系统工程师\n简历原文：独立负责\n  平台建设，跟进发布。";
-const input = { label: "平台", criterion: "负责平台建设" };
+const input = { criterion: "负责平台建设" };
 let serial = 0;
 /** 每段给一个不重复的内容键，互不共用在途结论；是否带原文按文本自己的标记算。 */
 const segment = (text: string, over: Partial<Segment> = {}): Segment => ({
@@ -31,11 +30,10 @@ const assess = (
 	assessSegments({ version: "synthetic", ...input, segments, ...over }, watch);
 
 type Prompted = {
-	label: string;
 	criterion: string;
 	segments: { n: number; text: string }[];
 };
-/** 记下每次请求，按文本逐段作答；答 null 的段整次请求都不成。 */
+/** 记下每次请求，按文本逐段作答；答 null 的段整次请求都不成，答 ModelFault 时端点拒绝这次请求。 */
 function answering(answer: (text: string) => object | null) {
 	const asked: Prompted[] = [];
 	const restore = answerChat((_, prompt) => {
@@ -45,7 +43,10 @@ function answering(answer: (text: string) => object | null) {
 			const item = answer(text);
 			return item && { n, ...item };
 		});
-		return { items: items.includes(null) ? [] : items };
+		const fault = request.segments
+			.map(({ text }) => answer(text))
+			.find((item) => item instanceof ModelFault);
+		return fault ?? { items: items.includes(null) ? [] : items };
 	});
 	return {
 		asked,
@@ -69,7 +70,7 @@ test("只接受原文中的连续摘录，忽略换行与多空格，超过六�
 	);
 });
 
-test("容忍额外字段，按编号恢复三态，剥离身份、联系方式、内部词和编造内容，分数归到 5 分档", async () => {
+test("容忍额外字段，按编号恢复三态，剥离编造内容，分数归到 5 分档；送出去的只有判据与遮过的经历", async () => {
 	let prompt = "";
 	const restore = answerChat((_, body) => {
 		prompt = body;
@@ -88,7 +89,7 @@ test("容忍额外字段，按编号恢复三态，剥离身份、联系方式�
 					verdict: "fit",
 					score: 99,
 					quote: "平台建设",
-					reason: "模型判定",
+					reason: "独立负责平台建设",
 					extra: 1,
 				},
 				{
@@ -96,9 +97,8 @@ test("容忍额外字段，按编号恢复三态，剥离身份、联系方式�
 					verdict: "borderline",
 					score: 32,
 					quote: "并未出现",
-					reason: "联系 a@demo.invalid",
+					reason: "职责边界不清",
 				},
-				{ n: 4, verdict: "fit", score: 88, reason: "合成某甲" },
 			],
 		};
 	});
@@ -109,27 +109,77 @@ test("容忍额外字段，按编号恢复三态，剥离身份、联系方式�
 	});
 	try {
 		const out = await assess(
-			[
-				text,
-				text,
-				text,
-				`${text}合成某甲 YQ567 13800000000 a@demo.invalid`,
-			].map((t) => segment(t, { redact })),
+			[text, text, `${text}合成某甲 YQ567 13800000000 a@demo.invalid`].map(
+				(t) => segment(t, { redact }),
+			),
 		);
 		assert.doesNotMatch(prompt, /合成某甲|YQ567|13800000000|demo.invalid/);
+		assert.deepEqual(Object.keys(JSON.parse(prompt)), [
+			"criterion",
+			"segments",
+		]);
 		assert.deepEqual(out, [
-			{ verdict: "fit", score: 100, quote: "平台建设", reason: null },
-			{ verdict: "borderline", score: 30, quote: null, reason: null },
+			{
+				verdict: "fit",
+				score: 100,
+				quote: "平台建设",
+				reason: "独立负责平台建设",
+			},
+			{
+				verdict: "borderline",
+				score: 30,
+				quote: null,
+				reason: "职责边界不清",
+			},
 			{ verdict: "unfit", score: null, quote: null, reason: "仅跟进发布" },
-			{ verdict: "fit", score: 90, quote: null, reason: null },
 		]);
 	} finally {
 		restore();
 	}
 });
 
+test("每一档都要有一句干净的理由：缺了、只有空白、带人名工号联系方式或处理过程的，一律退回重答", async () => {
+	const redact = blindRedactor({
+		names: ["合成某甲"],
+		empId: "YQ567",
+		personId: "synthetic-person",
+	});
+	const bad = [
+		undefined,
+		null,
+		"",
+		"  ",
+		"合成某甲做过",
+		"工号ＹＱ５６７做过",
+		"联系 a@demo.invalid",
+		"查询理解后命中条件表",
+	];
+	const verdicts = [
+		{ verdict: "fit", score: 90 },
+		{ verdict: "borderline", score: 40 },
+		{ verdict: "unfit" },
+	];
+	for (const item of verdicts)
+		for (const reason of bad) {
+			let calls = 0;
+			const restore = answerChat(() => ({
+				items: [
+					{ n: 1, ...item, reason: ++calls === 1 ? reason : "负责平台建设" },
+				],
+			}));
+			try {
+				const [result] = await assess([segment(text, { redact })]);
+				assert.equal(result?.reason, "负责平台建设");
+				assert.equal(result?.verdict, item.verdict);
+				assert.equal(calls, 2, `${item.verdict} ${reason}`);
+			} finally {
+				restore();
+			}
+		}
+});
+
 test("漏号、重复与越界编号、段外分数都退回重答，两次不成则没有结论", async () => {
-	const item = { n: 1, verdict: "borderline", score: 1 };
+	const item = { n: 1, verdict: "borderline", score: 1, reason: "部分相关" };
 	let calls = 0;
 	const restore = answerChat(() => ({ items: ++calls === 1 ? [] : [item] }));
 	try {
@@ -169,40 +219,43 @@ test("不截断长原文；理由写长了截到三十字，不丢掉", async ()
 	const end = "负责最终验收";
 	const restore = answerChat(() => ({
 		items: [
-			{ n: 1, verdict: "fit", score: 85, quote: end, reason: "甲".repeat(81) },
+			{ n: 1, verdict: "fit", score: 85, quote: end, reason: "𠮷".repeat(81) },
 		],
 	}));
 	try {
 		const [result] = await assess([segment(text + "材料".repeat(8000) + end)]);
 		assert.equal(result?.quote, end);
-		assert.equal(result?.reason, `${"甲".repeat(29)}…`);
+		assert.equal(
+			result?.reason,
+			`${"𠮷".repeat(29)}…`,
+			"按字截，不把一个字切成两半",
+		);
 	} finally {
 		restore();
 	}
 });
 
-test("简历摘录与业务理由允许模型和工具，仍剥离系统处理细节", async () => {
+test("简历摘录与业务理由允许模型和工具；经历或判据里本来就写着的词可以用在理由里", async () => {
 	const quote = "主导大语言模型训练和研发工具链建设";
-	const reason = "负责模型输出评估和工具链交付";
+	const reasons = ["负责模型输出评估和工具链交付", "做过召回策略优化"];
 	const restore = answerChat(() => ({
-		items: [
-			{ n: 1, verdict: "fit", score: 90, quote, reason },
-			{
-				n: 2,
-				verdict: "borderline",
-				score: 55,
-				quote,
-				reason: "查询理解后命中条件表",
-			},
-		],
+		items: reasons.map((reason, i) => ({
+			n: i + 1,
+			verdict: "fit",
+			score: 90,
+			quote,
+			reason,
+		})),
 	}));
 	try {
-		const out = await assess(
-			Array.from({ length: 2 }, () => segment(`简历原文：${quote}`)),
+		const out = await assess([
+			segment(`简历原文：${quote}`),
+			segment(`简历原文：${quote}，负责召回策略`),
+		]);
+		assert.deepEqual(
+			out.map((r) => [r?.quote, r?.reason]),
+			reasons.map((reason) => [quote, reason]),
 		);
-		assert.equal(out[0]?.quote, quote);
-		assert.equal(out[0]?.reason, reason);
-		assert.equal(out[1]?.reason, null);
 	} finally {
 		restore();
 	}
@@ -289,39 +342,95 @@ test("只有结构化信息的段跨人合批，每次至多十二段；带原�
 	}
 });
 
-test("跨人合批时，标签与判据依次过每个人的遮蔽，各段文本过本人的遮蔽", async () => {
-	const { asked, restore } = answering(() => ({
-		...yes,
-		reason: "与合成某乙共事",
-	}));
-	const redactOf = (name: string, id: string) =>
-		blindRedactor({ names: [name], empId: id, personId: id });
-	try {
-		const out = await assess(
-			[
-				segment("岗位：平台，合成某甲 YQ901", {
-					personId: "YQ901",
-					redact: redactOf("合成某甲", "YQ901"),
-				}),
-				segment("岗位：平台，合成某乙 YQ902", {
-					personId: "YQ902",
-					redact: redactOf("合成某乙", "YQ902"),
-				}),
-				segment("岗位：平台，13800000000", { personId: "YQ903" }),
-			],
-			undefined,
+const PII =
+	/合成人[一二三四五六七八九十]|合成人丁|YQ\d|ＹＱ|１３８|13800000000|demo\.invalid/;
+const DIGITS = "一二三四五六七八九十";
+const nameAt = (i: number) =>
+	`合成人${i >= 10 ? "丁" : ""}${DIGITS[i % 10] ?? ""}`;
+/** 每人一段，正文里带着本人姓名、全角工号与手机号。 */
+const crowd = (count: number, body: (i: number) => string) =>
+	Array.from({ length: count }, (_, i) => {
+		const id = `YQ${100 + i}`;
+		return segment(
+			`${body(i)}，${nameAt(i)} ＹＱ${100 + i} 13800000000 synthetic${i}@demo.invalid`,
 			{
-				label: "接替合成某甲",
-				criterion: "与合成某乙（YQ902）或合成某甲（YQ901）做过同样的平台",
+				personId: id,
+				redact: blindRedactor({ names: [nameAt(i)], empId: id, personId: id }),
 			},
 		);
-		assert.equal(asked.length, 1);
-		assert.doesNotMatch(
-			JSON.stringify(asked),
-			/合成某甲|合成某乙|YQ90|13800000000/,
+	});
+/** 判据里点了好几个人：排在前面的、排在后一批里的，工号半角全角都有。 */
+const naming = (...at: number[]) =>
+	`与${at.map((i) => `${nameAt(i)}（ＹＱ${100 + i}、YQ${100 + i}）`).join("、")}做过同样的平台`;
+
+test("十三人以上跨批：每一批的判据与正文都看不到任何一批里的人，全角工号也不例外", async () => {
+	const { asked, restore } = answering(() => yes);
+	try {
+		const out = await assess(
+			crowd(14, (i) => `岗位：平台${i}`),
+			undefined,
+			{ criterion: naming(0, 5, 12, 13) },
 		);
-		assert.match(asked[0]?.criterion ?? "", /做过同样的平台/);
-		assert.equal(out[1]?.reason, null, "理由里带出本人姓名的不留");
+		assert.ok(out.every((r) => r?.verdict === "fit"));
+		assert.deepEqual(asked.map((r) => r.segments.length).sort(), [12, 2]);
+		for (const request of asked) {
+			assert.doesNotMatch(JSON.stringify(request), PII);
+			assert.match(request.criterion, /做过同样的平台/);
+		}
+		assert.equal(new Set(asked.map((r) => r.criterion)).size, 1);
+	} finally {
+		restore();
+	}
+});
+
+test("带原文与不带原文的人混在一起：单独读一个人的那一批，判据里也没有别人", async () => {
+	const { asked, restore } = answering(() => yes);
+	try {
+		const people = crowd(9, (i) =>
+			i % 3 === 0 ? `简历原文：平台${i}` : `岗位：平台${i}`,
+		);
+		await assess(people, undefined, { criterion: naming(0, 1, 3, 8) });
+		assert.deepEqual(asked.map((r) => r.segments.length).sort(), [1, 1, 1, 6]);
+		for (const request of asked)
+			assert.doesNotMatch(JSON.stringify(request), PII);
+	} finally {
+		restore();
+	}
+});
+
+test("合批两次不成后逐段重问：每一次重问都用同一份遮过的判据", async () => {
+	const { asked, restore } = answering(() => null);
+	try {
+		const out = await assess(
+			crowd(13, (i) => `岗位：平台${i}`),
+			undefined,
+			{ criterion: naming(0, 6, 12) },
+		);
+		assert.ok(out.every((r) => r === null));
+		assert.deepEqual(
+			asked.map((r) => r.segments.length).sort((a, b) => b - a),
+			[12, 12, ...Array(12 + 2).fill(1)],
+			"十二段的一批问两次再拆成十二次；只有一段的那批问两次，不再拆",
+		);
+		for (const request of asked)
+			assert.doesNotMatch(JSON.stringify(request), PII);
+		assert.equal(new Set(asked.map((r) => r.criterion)).size, 1);
+	} finally {
+		restore();
+	}
+});
+
+test("理由里带出别的批里的人也不收，退回重答", async () => {
+	const seen = new Set<string>();
+	const { restore } = answering((text) => {
+		const first = !seen.has(text);
+		seen.add(text);
+		// 第一批的理由里写了第二批的人。
+		return { ...yes, reason: first ? `与${nameAt(12)}共事` : "本人负责" };
+	});
+	try {
+		const out = await assess(crowd(13, (i) => `岗位：平台${i}`));
+		assert.ok(out.every((r) => r?.reason === "本人负责"));
 	} finally {
 		restore();
 	}
@@ -343,8 +452,8 @@ test("跨人合批两次不成后逐段各问一次，一段坏不拖累同批�
 		);
 		assert.deepEqual(
 			asked.map((r) => r.segments.length),
-			[3, 3, 1, 1, 1, 1],
-			"合批两次、好的各一次、坏的那段再两次",
+			[3, 3, 1, 1, 1],
+			"合批两次，再逐段各一次",
 		);
 		asked.length = 0;
 		assert.deepEqual(
@@ -355,6 +464,151 @@ test("跨人合批两次不成后逐段各问一次，一段坏不拖累同批�
 	} finally {
 		restore();
 	}
+});
+
+test("端点出错时不拆开重问：密钥不对只发一次，限流与服务故障只有原请求自己的那次重发", async () => {
+	for (const [status, requests] of [
+		[401, 1],
+		[403, 1],
+		[429, 2],
+		[500, 2],
+		[503, 2],
+	] as const) {
+		const { asked, restore } = answering(() => new ModelFault(status));
+		try {
+			const batch = Array.from({ length: 12 }, (_, i) =>
+				segment(`岗位：己${i}`, { personId: `${i}` }),
+			);
+			const answers: unknown[] = [];
+			await assessorOf({ version: "fault", ...input, segments: batch })(
+				batch,
+				(_, given) => answers.push(...given),
+			);
+			assert.deepEqual(
+				answers,
+				batch.map(() => (requests === 1 ? "denied" : "endpoint")),
+			);
+			assert.deepEqual(
+				asked.map((r) => r.segments.length),
+				Array(requests).fill(12),
+				`${status}`,
+			);
+		} finally {
+			restore();
+		}
+	}
+});
+
+test("端点超时也不拆开重问；没配置端点时一次都不发", async () => {
+	const previous = process.env.LLM_ASSESS_TIMEOUT_MS;
+	process.env.LLM_ASSESS_TIMEOUT_MS = "60";
+	const batch = ["甲", "乙"].map((id) =>
+		segment(`岗位：超时${id}`, { personId: id }),
+	);
+	const sizes: number[] = [];
+	const held = Promise.withResolvers<void>();
+	const restore = answerChat(async (_, prompt) => {
+		sizes.push((JSON.parse(prompt) as Prompted).segments.length);
+		await held.promise;
+		return { items: [] };
+	});
+	const answers: unknown[] = [];
+	const settle = (_: unknown, given: readonly unknown[]) =>
+		answers.push(...given);
+	try {
+		await assessorOf({ version: "slow", ...input, segments: batch })(
+			batch,
+			settle,
+		);
+		assert.deepEqual(answers, ["endpoint", "endpoint"]);
+		assert.ok(sizes.length > 0 && sizes.every((n) => n === 2));
+
+		sizes.length = 0;
+		answers.length = 0;
+		const url = process.env.LLM_BASE_URL;
+		delete process.env.LLM_BASE_URL;
+		try {
+			await assessorOf({ version: "none", ...input, segments: batch })(
+				batch,
+				settle,
+			);
+		} finally {
+			process.env.LLM_BASE_URL = url;
+		}
+		assert.deepEqual(answers, ["denied", "denied"]);
+		assert.equal(sizes.length, 0);
+	} finally {
+		held.resolve();
+		if (previous === undefined) delete process.env.LLM_ASSESS_TIMEOUT_MS;
+		else process.env.LLM_ASSESS_TIMEOUT_MS = previous;
+		restore();
+	}
+});
+
+test("重新核验自成一路：不接别人在途的结论，也不让别人接到它的", async () => {
+	const batch = [segment("岗位：重读", { personId: "A" })];
+	const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	const entered = [
+		Promise.withResolvers<void>(),
+		Promise.withResolvers<void>(),
+	];
+	let calls = 0;
+	const restore = answerChat(async () => {
+		const at = calls++;
+		entered[at]?.resolve();
+		await gates[at]?.promise;
+		return {
+			items: [{ n: 1, ...yes, score: at === 0 ? 75 : 100 }],
+		};
+	});
+	const ask = async (isolated: boolean) => {
+		let score: number | null = null;
+		await assessorOf({ version: "isolated", ...input, segments: batch })(
+			batch,
+			(_, [answer]) => {
+				score = typeof answer === "object" ? answer.score : null;
+			},
+			{ isolated },
+		);
+		return score;
+	};
+	try {
+		const normal = ask(false);
+		await entered[0]?.promise;
+		const forced = ask(true);
+		await entered[1]?.promise;
+		const joined = ask(false);
+		gates[1]?.resolve();
+		assert.equal(await forced, 100);
+		gates[0]?.resolve();
+		assert.equal(await normal, 75);
+		assert.equal(await joined, 75);
+		assert.equal(calls, 2);
+	} finally {
+		for (const gate of gates) gate.resolve();
+		restore();
+	}
+});
+
+test("切出来的批就是发出去的请求：不同的人的短段合在一起，带原文的各归各的人", () => {
+	const mixed = [
+		...Array.from({ length: 13 }, (_, i) =>
+			segment(`岗位：庚${i}`, { personId: `庚${i}` }),
+		),
+		...Array.from({ length: 7 }, (_, i) =>
+			segment(`简历原文：辛${i}`, { personId: "辛" }),
+		),
+		segment("简历原文：壬", { personId: "壬" }),
+	];
+	const batches = batchesOf(mixed);
+	assert.deepEqual(
+		batches.map((b) => b.length),
+		[12, 1, 6, 1, 1],
+	);
+	for (const batch of batches)
+		if (batch.some((s) => s.hasDescription))
+			assert.equal(new Set(batch.map((s) => s.personId)).size, 1);
+	assert.deepEqual(new Set(batches.flat()), new Set(mixed));
 });
 
 test("一次核验的并发上限由调用方给，合批与逐段重问都受它约束", async () => {
@@ -394,8 +648,8 @@ test("同一版本、判据与内容的段并发只调一次；一方取消不�
 		assess(own, { signal }, { version });
 	const answer = {
 		items: [
-			{ n: 1, verdict: "fit", score: 90, quote: "平台建设" },
-			{ n: 2, verdict: "unfit" },
+			{ n: 1, ...yes, quote: "平台建设" },
+			{ n: 2, verdict: "unfit", reason: "没有做过" },
 		],
 	};
 	let calls = 0;
@@ -476,7 +730,7 @@ test("失败不留存：同一段下一次重新核验", async () => {
 	const segments = [segment(text)];
 	let calls = 0;
 	const restore = answerChat(() => ({
-		items: ++calls <= 2 ? [] : [{ n: 1, verdict: "unfit" }],
+		items: ++calls <= 2 ? [] : [{ n: 1, verdict: "unfit", reason: "没有做过" }],
 	}));
 	try {
 		assert.deepEqual(await assess(segments), [null]);

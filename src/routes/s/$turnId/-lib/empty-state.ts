@@ -155,7 +155,7 @@ const COPY: {
 			onClick: () => h.onChange(CLEARED_FILTERS),
 		},
 	}),
-	allExcluded: ({ excluded, unread }, h) => {
+	allExcluded: ({ excluded, remaining }, h) => {
 		const copy = {
 			title: `核验过的 ${excluded.toLocaleString()} 人都不符合`,
 			also: {
@@ -164,10 +164,10 @@ const COPY: {
 				onClick: () => h.onChange({ excluded: true }),
 			},
 		};
-		if (unread > 0 && h.onVerifyMore)
+		if (remaining > 0 && h.onVerifyMore)
 			return {
 				...copy,
-				hint: `还有 ${unread.toLocaleString()} 人没看，可以接着看，或者把要求说得宽一点。`,
+				hint: `还有 ${remaining.toLocaleString()} 人没看，可以接着看，或者把要求说得宽一点。`,
 				next: {
 					kind: "act",
 					label: "接着看下一批",

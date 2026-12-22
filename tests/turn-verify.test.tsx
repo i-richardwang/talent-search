@@ -123,11 +123,16 @@ function outcomeFor(view: View): SearchOutcome {
 		total: roster.length,
 		excluded: excluded.length,
 		unread,
+		remaining: unread,
 		frontier: frontier.length,
 		frontierUnread,
 		empty:
 			roster.length === 0 && frontierUnread === 0
-				? { kind: "allExcluded", excluded: excluded.length, unread }
+				? {
+						kind: "allExcluded",
+						excluded: excluded.length,
+						remaining: unread,
+					}
 				: null,
 	};
 }

@@ -27,6 +27,7 @@ import {
 } from "#/platform/db/run";
 import type { SearchTurn } from "#/platform/db/schema";
 import { searchTurn } from "#/platform/db/schema";
+import { type DbExecutor, withCorpusSnapshot } from "#/platform/db/snapshot";
 
 function newId() {
 	return randomBytes(8).toString("base64url");
@@ -302,21 +303,35 @@ export function compileFault(error: string | null): AttemptFault {
 		: "broken";
 }
 
+/** 在本人的读取范围里取一轮的条件；不是本人的搜索为 null。 */
+export async function ownTurn(
+	store: DbExecutor,
+	owner: string,
+	turnId: string,
+): Promise<{ spec: SearchSpec | null } | null> {
+	const [turn] = await store
+		.select({ spec: searchTurn.spec })
+		.from(searchTurn)
+		.where(turnOf(owner, turnId));
+	return turn ?? null;
+}
+
 export async function loadThread(
 	owner: string,
 	id: string,
 ): Promise<Turn[] | null> {
-	const { rows } = await db.execute<{
-		id: string;
-		raw_text: string | null;
-		spec: SearchSpec | null;
-		notes: TurnNotes | null;
-		trace: TraceStep[] | null;
-		started_at: number | null;
-		fault: AttemptFault | null;
-		settled: boolean;
-		at: number;
-	}>(sql`
+	const { rows } = await withCorpusSnapshot({ account: owner }, (store) =>
+		store.execute<{
+			id: string;
+			raw_text: string | null;
+			spec: SearchSpec | null;
+			notes: TurnNotes | null;
+			trace: TraceStep[] | null;
+			started_at: number | null;
+			fault: AttemptFault | null;
+			settled: boolean;
+			at: number;
+		}>(sql`
 		with recursive line as (
 			select id, 0 as depth from ${searchTurn}
 			where id = (select root_turn_id from ${searchTurn}
@@ -335,7 +350,8 @@ export async function loadThread(
 			${currentFault} as fault,
 			not ${unsettled} as settled,
 			(extract(epoch from ${searchTurn.createdAt}) * 1000)::float8 as at
-		from line join ${searchTurn} using (id) ${latestCompile} order by line.depth`);
+		from line join ${searchTurn} using (id) ${latestCompile} order by line.depth`),
+	);
 	if (rows.length === 0) return null;
 	const root = rows[0];
 	return rows.map((row) => ({
@@ -379,7 +395,9 @@ export function listRecent(
 	owner: string,
 	size: number,
 ): Promise<RecentSearch[]> {
-	return searchTails(db, sql`${searchTurn.ownerId} = ${owner}`, size);
+	return withCorpusSnapshot({ account: owner }, (store) =>
+		searchTails(store, sql`${searchTurn.ownerId} = ${owner}`, size),
+	);
 }
 
 export async function deleteSearch(

@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Fact, queueOrder, rosterOrder } from "#/capabilities/search/rank";
+import { type Fact, queueOrder, rosterOf } from "#/capabilities/search/rank";
 import { ENGAGEMENTS } from "#/kernel/engagement";
 import { TRUE } from "#/kernel/search/predicate";
 import type { Claim } from "#/kernel/search/query";
@@ -200,7 +200,14 @@ function textOf(trial: Trial, id: number) {
 async function compare(trial: Trial, now: Date, id: string) {
 	const { assessSegments } = await import("#/agents/search/assess");
 	const evidence = trial.facts;
-	const queue = queueOrder(evidence, evidence, trial.claims, {}, now);
+	const queueOf = (facts: readonly Fact[]) =>
+		queueOrder(
+			{ facts, population: facts, preferred: [], vetoes: new Map() },
+			trial.claims,
+			{},
+			now,
+		);
+	const queue = queueOf(evidence);
 	const baseline = queue.map((r) => r.personId);
 	const eligible = new Set(baseline);
 	const gradedFacts = evidence.map((f) => ({ ...f }));
@@ -213,7 +220,6 @@ async function compare(trial: Trial, now: Date, id: string) {
 		const facts = gradedFacts.filter((f) => f.claim === i);
 		const results = await assessSegments({
 			version: "eval-match",
-			label,
 			criterion,
 			segments: facts.map((f) => ({
 				...textOf(trial, f.id),
@@ -240,12 +246,9 @@ async function compare(trial: Trial, now: Date, id: string) {
 			),
 		});
 	}
-	const judged = queueOrder(gradedFacts, gradedFacts, trial.claims, {}, now);
+	const { roster, excluded } = rosterOf(queueOf(gradedFacts));
 	// 名单只列确认留下的人；不符的接在后面，两份顺序才比得了同一批人。
-	const graded = [
-		...rosterOrder(judged),
-		...judged.filter((r) => r.standing === "excluded"),
-	].map((r) => r.personId);
+	const graded = [...roster, ...excluded].map((r) => r.personId);
 	if (graded.length !== baseline.length || graded.some((p) => !eligible.has(p)))
 		throw new Error("评分改变了入围名单");
 	const pool = shuffled([

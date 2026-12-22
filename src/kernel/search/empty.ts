@@ -18,7 +18,7 @@ export type EmptyReason =
 	| { kind: "noConditions" }
 	| { kind: "filtered" }
 	/** 候选人都有，只是看过的无一符合。 */
-	| { kind: "allExcluded"; excluded: number; unread: number }
+	| { kind: "allExcluded"; excluded: number; remaining: number }
 	| ({ kind: "unmet" } & Unmet);
 
 export function inactiveReason(spec: SearchSpec): EmptyReason {
@@ -33,16 +33,16 @@ export async function emptyReason(input: {
 	filters: SearchFilters;
 	pool: number;
 	total: number;
-	reading: Pick<Reading, "excluded" | "unread" | "frontierUnread">;
+	reading: Pick<Reading, "excluded" | "remaining" | "frontierUnread">;
 	nobody: () => Promise<string[]>;
 }): Promise<EmptyReason | null> {
 	const { filters, pool, total, reading, nobody } = input;
 	if (total > 0) return null;
 	if (pool > 0) {
-		const { excluded, unread, frontierUnread } = reading;
+		const { excluded, remaining, frontierUnread } = reading;
 		return frontierUnread > 0
 			? null
-			: { kind: "allExcluded", excluded, unread };
+			: { kind: "allExcluded", excluded, remaining };
 	}
 	if (narrows(filters)) return { kind: "filtered" };
 	return { kind: "unmet", nobody: await nobody() };

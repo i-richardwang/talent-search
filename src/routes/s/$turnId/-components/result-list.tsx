@@ -29,10 +29,7 @@ import {
 	type SearchSpec,
 } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
-import {
-	judgedConstraints,
-	NOTHING_TO_READ,
-} from "#/kernel/search/verification";
+import { NOTHING_TO_READ } from "#/kernel/search/verification";
 import { RESULT_PAGE } from "#/kernel/search/weights";
 import { cn } from "#/kernel/utils";
 import type { Composer } from "../../../-components/mode-select";
@@ -151,13 +148,10 @@ export function ResultList({
 	failure: { fault: AttemptFault; onRetry: () => unknown } | null;
 }) {
 	const { results, claims, order } = outcome;
-	const { excluded, unread } =
+	const { excluded, unread, remaining } =
 		outcome.order === "evidence" ? outcome : NOTHING_TO_READ;
 	const total = showExcluded ? excluded : outcome.total;
-	const read =
-		judgedConstraints(spec).length > 0
-			? outcome.total + excluded
-			: outcome.total - unread;
+	const read = outcome.total + excluded + unread - remaining;
 	const verifiable = outcome.order === "evidence" && outcome.verifiable;
 	const labels = verifiable
 		? new Map(activeConditions(spec).map((c) => [c.id, c.label]))
@@ -215,7 +209,7 @@ export function ResultList({
 			{!wait && verification && (
 				<VerificationNote
 					read={read}
-					unread={unread}
+					unread={remaining}
 					verification={verification}
 				/>
 			)}

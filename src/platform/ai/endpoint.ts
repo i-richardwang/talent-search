@@ -124,6 +124,14 @@ export function endpointFault(error: unknown): EndpointFault | null {
 	return null;
 }
 
+/** 端点不认这次的身份：密钥无效或没有权限，重试与换一批都不会变。 */
+export function endpointDenied(error: unknown): boolean {
+	for (let current = error; current instanceof Error; current = current.cause)
+		if (APICallError.isInstance(current))
+			return current.statusCode === 401 || current.statusCode === 403;
+	return false;
+}
+
 /** 未配置时不改请求体以避免标准端点拒收未知字段；同时发送 enable_thinking 与 thinking.type 以兼容 SiliconFlow/DeepSeek 等网关。 */
 export function thinkingSwitch(setting: string | undefined) {
 	if (!setting) return {};
