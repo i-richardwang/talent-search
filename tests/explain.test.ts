@@ -82,10 +82,96 @@ describe("展开", () => {
 			),
 			STREAMS,
 		);
-		const details = JSON.stringify(options);
-		assert.match(details, /经历类型/);
-		assert.match(details, /空文本/);
+		assert.deepEqual(options, [
+			{
+				lead: null,
+				rows: [
+					{
+						field: "经历类型",
+						kind: "fact",
+						value: [{ word: "不是" }, { tag: "实习" }],
+					},
+					{
+						field: "岗位",
+						kind: "fact",
+						value: [
+							{ word: "不含" },
+							{ tag: "实习" },
+							{ word: "（含未填写）" },
+						],
+					},
+				],
+			},
+		]);
 	});
+
+	test("否定判断都说明没填的算不算；一定有值的列不说", () => {
+		const said = (where: string, from: QueryCondition["from"] = "experience") =>
+			JSON.stringify(
+				explainCondition(experience(where, {}, from), STREAMS).options,
+			);
+		const level = (op: string) =>
+			`p.level_rank ${op} (select s.rank from scale s where s.stream = 'level' and s.value = 'P6')`;
+		for (const [where, from] of [
+			["e.company <> '甲'"],
+			["e.company not in ('甲', '乙')"],
+			["e.title not like '%甲%'"],
+			["e.title !~ '甲'"],
+			["not ('甲' = any(e.industries))"],
+			[level("<>"), "person"],
+		] as const) {
+			assert.match(said(where, from), /（须已填写）/, where);
+			const col = /[ep]\.[a-z_]+/.exec(where)?.[0];
+			assert.match(
+				said(`${col} is null or ${where}`, from),
+				/（含未填写）/,
+				where,
+			);
+		}
+		for (const where of [
+			"e.kind <> 'internal'",
+			"e.experience_type not in ('internship', 'project')",
+			"e.months <> 6",
+			"not ('甲' = any(e.skills))",
+			"e.company = '甲'",
+		])
+			assert.doesNotMatch(said(where), /填写/, where);
+	});
+
+	test("「没填，或者不含」反过来直接说成「含」", () => {
+		const { options } = explainCondition(
+			experience("coalesce(e.title, '') ilike '%增长%'"),
+			STREAMS,
+		);
+		assert.deepEqual(options, [
+			{
+				lead: null,
+				rows: [
+					{
+						field: "岗位",
+						kind: "fact",
+						value: [{ word: "含" }, { tag: "增长" }],
+					},
+				],
+			},
+		]);
+	});
+
+	test("整组反过来说时，缺资料判断不了的要说明不算", () => {
+		const head = (where: string) =>
+			JSON.stringify(
+				explainCondition(experience(where), STREAMS).options[0]?.rows,
+			);
+		assert.match(
+			head("not (e.kind = 'internal' and e.department = '甲部')"),
+			/并非下面这样（缺资料判断不了的不算）/,
+		);
+		assert.match(
+			head("not (e.kind = 'internal' and e.months < 6)"),
+			/并非下面这样"/,
+		);
+	});
+
 	test("否定的比较不并成一行", () => {
 		const { options } = explainCondition(
 			experience("e.title not ilike '%实习%' or e.title not ilike '%外包%'"),

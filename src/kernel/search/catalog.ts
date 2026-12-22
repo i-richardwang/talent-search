@@ -5,7 +5,8 @@ import type { ModuleId } from "../modules";
 import { STATUS_FIELD } from "../person-status";
 
 /**
- * says 与 dimension 仅用于条件说明，不进入提示词。
+ * says、dimension 与 nullable 仅用于条件说明，不进入提示词。
+ * nullable: false 标注视图里一定有值的列，与视图是否一致由 tests/catalog-nullable.test.ts 核对。
  * module 标注只在对应模块启用时才能查的部分。
  */
 type CatalogColumn<C extends string = string> = {
@@ -15,6 +16,7 @@ type CatalogColumn<C extends string = string> = {
 	says?: Record<string, string>;
 	dimension?: DimKey;
 	module?: ModuleId;
+	nullable?: false;
 } & ({ values?: "enum" } | { values: "ordinal"; rank: NoInfer<C> });
 
 export type CatalogRelation<C extends string = string> = {
@@ -64,6 +66,7 @@ const person = relation({
 		},
 		talent_type: {
 			type: "text",
+			nullable: false,
 			label: STATUS_FIELD.talentType,
 			dimension: "talentType",
 			module: "pool",
@@ -73,6 +76,7 @@ const person = relation({
 		},
 		person_id: {
 			type: "text",
+			nullable: false,
 			label: "人员编号",
 			meaning: "只作关联键：rating.person_id = p.person_id",
 		},
@@ -167,10 +171,16 @@ const experience = relation({
 	unit: "段",
 	rows: "一段工作经历（公司内的一段任职，或外部的一段经历）",
 	columns: {
-		id: { type: "int", label: "段", meaning: "经历主键" },
-		person_id: { type: "text", label: "人员编号", meaning: "只作关联键" },
+		id: { nullable: false, type: "int", label: "段", meaning: "经历主键" },
+		person_id: {
+			nullable: false,
+			type: "text",
+			label: "人员编号",
+			meaning: "只作关联键",
+		},
 		kind: {
 			type: "text",
+			nullable: false,
 			label: "来源",
 			dimension: "kind",
 			meaning: "internal 表示公司内任职，external 表示外部经历",
@@ -179,6 +189,7 @@ const experience = relation({
 		},
 		experience_type: {
 			type: "text",
+			nullable: false,
 			label: "经历类型",
 			dimension: "experienceType",
 			meaning:
@@ -186,7 +197,12 @@ const experience = relation({
 			values: "enum",
 			says: EXPERIENCE_TYPE_NAMES,
 		},
-		start_date: { type: "date", label: "开始", meaning: "开始日期" },
+		start_date: {
+			nullable: false,
+			type: "date",
+			label: "开始",
+			meaning: "开始日期",
+		},
 		end_date: {
 			type: "date",
 			label: "结束",
@@ -194,6 +210,7 @@ const experience = relation({
 		},
 		months: {
 			type: "int",
+			nullable: false,
 			label: "月数",
 			dimension: "minMonths",
 			meaning: "单段持续月数",
@@ -270,6 +287,7 @@ const experience = relation({
 		seq_l2: { type: "text", label: "二级序列", meaning: "与一级序列成对" },
 		skills: {
 			type: "text[]",
+			nullable: false,
 			label: "能力词",
 			dimension: "skill",
 			meaning: "外部简历抽取能力词的标准写法（含上位词）",
@@ -294,6 +312,7 @@ const education = relation({
 	columns: {
 		person_id: {
 			type: "text",
+			nullable: false,
 			label: "人员编号",
 			meaning: "只作关联键：education.person_id = p.person_id",
 		},
@@ -363,9 +382,15 @@ const touch = relation({
 	module: "pool",
 	rows: "可见外部候选人的一次联系",
 	columns: {
-		person_id: { type: "text", label: "人员编号", meaning: "与候选人关联" },
+		person_id: {
+			nullable: false,
+			type: "text",
+			label: "人员编号",
+			meaning: "与候选人关联",
+		},
 		touched_at: {
 			type: "date",
+			nullable: false,
 			label: "联系日期",
 			meaning: "没填时按登记那天算",
 		},
@@ -400,11 +425,13 @@ const interview = relation({
 	columns: {
 		id: {
 			type: "int",
+			nullable: false,
 			label: "流程编号",
 			meaning: "与 interview_round.process_id 关联",
 		},
 		person_id: {
 			type: "text",
+			nullable: false,
 			label: "人员编号",
 			meaning: "只作关联键：interview.person_id = p.person_id",
 		},
@@ -462,17 +489,20 @@ const interview = relation({
 		},
 		round_count: {
 			type: "int",
+			nullable: false,
 			label: "面试轮数",
 			meaning: "该流程已记录的面试轮次数量",
 		},
 		has_evaluation: {
 			type: "text",
+			nullable: false,
 			label: "有面试评价",
 			meaning: "是否存在有效历史评价：是、否",
 			values: "enum",
 		},
 		evaluation_missing: {
 			type: "text",
+			nullable: false,
 			label: "评价缺失",
 			meaning: "历史评价是否缺失或未面试：是、否",
 			values: "enum",
@@ -499,11 +529,13 @@ const interviewRound = relation({
 	columns: {
 		process_id: {
 			type: "int",
+			nullable: false,
 			label: "流程编号",
 			meaning: "关联 interview.id",
 		},
 		person_id: {
 			type: "text",
+			nullable: false,
 			label: "人员编号",
 			meaning: "只作关联键：interview_round.person_id = p.person_id",
 		},
@@ -519,6 +551,7 @@ const interviewRound = relation({
 		},
 		round_no: {
 			type: "int",
+			nullable: false,
 			label: "轮次序号",
 			meaning: "从 1 开始的轮次序号",
 		},
@@ -574,17 +607,29 @@ const rating = relation({
 	unit: "期",
 	rows: "一个人在一条评级流里的一期评级（例如一期绩效）",
 	columns: {
-		person_id: { type: "text", label: "人员编号", meaning: "只作关联键" },
+		person_id: {
+			nullable: false,
+			type: "text",
+			label: "人员编号",
+			meaning: "只作关联键",
+		},
 		stream: {
 			type: "text",
+			nullable: false,
 			label: "记录流",
 			meaning: "哪一条评级流，例如绩效；有哪些流用 discover 查",
 			values: "enum",
 		},
-		period_start: { type: "date", label: "期始", meaning: "这一期的开始日" },
+		period_start: {
+			nullable: false,
+			type: "date",
+			label: "期始",
+			meaning: "这一期的开始日",
+		},
 		period_end: { type: "date", label: "期末", meaning: "这一期的结束日" },
 		value: {
 			type: "text",
+			nullable: false,
 			label: "档",
 			meaning: "这一期评的档",
 			values: "ordinal",
@@ -611,20 +656,32 @@ const status = relation({
 	unit: "段",
 	rows: "一个人在一条状态流里的一段（例如在高潜池里的一段时间）",
 	columns: {
-		person_id: { type: "text", label: "人员编号", meaning: "只作关联键" },
+		person_id: {
+			nullable: false,
+			type: "text",
+			label: "人员编号",
+			meaning: "只作关联键",
+		},
 		stream: {
 			type: "text",
+			nullable: false,
 			label: "记录流",
 			meaning: "哪一条状态流，例如高潜池；有哪些流用 discover 查",
 			values: "enum",
 		},
 		value: {
 			type: "text",
+			nullable: false,
 			label: "状态",
 			meaning: "这一段处于什么状态",
 			values: "enum",
 		},
-		valid_from: { type: "date", label: "起", meaning: "这一段的开始日" },
+		valid_from: {
+			nullable: false,
+			type: "date",
+			label: "起",
+			meaning: "这一段的开始日",
+		},
 		valid_to: {
 			type: "date",
 			label: "止",
@@ -643,9 +700,14 @@ const scale = relation({
 	unit: "档",
 	rows: "一个档：职级档（stream = 'level'）、学历档（'education'）和各评级流的档",
 	columns: {
-		stream: { type: "text", label: "流", meaning: "哪一套档" },
-		value: { type: "text", label: "档名", meaning: "档的名字" },
-		rank: { type: "int", label: "档高", meaning: "越大越高" },
+		stream: { nullable: false, type: "text", label: "流", meaning: "哪一套档" },
+		value: {
+			nullable: false,
+			type: "text",
+			label: "档名",
+			meaning: "档的名字",
+		},
+		rank: { nullable: false, type: "int", label: "档高", meaning: "越大越高" },
 	},
 	notes: [
 		"「A 及以上」写成 r.value_rank >= (select s.rank from scale s where s.stream = r.stream and s.value = 'A')。",
@@ -662,12 +724,19 @@ export const HIT = relation({
 	columns: {
 		experience_id: {
 			type: "int",
+			nullable: false,
 			label: "段",
 			meaning: "命中经历主键，等于 e.id",
 		},
-		person_id: { type: "text", label: "人员编号", meaning: "命中人员编号" },
+		person_id: {
+			nullable: false,
+			type: "text",
+			label: "人员编号",
+			meaning: "命中人员编号",
+		},
 		route: {
 			type: "text",
+			nullable: false,
 			label: "命中来源",
 			meaning:
 				"命中来源类型：role（公司内任职）、title（外部岗位）、skill（抽取能力词）、description（简历原文）",

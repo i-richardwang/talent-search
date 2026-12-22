@@ -155,6 +155,14 @@ class Renderer {
 	}
 
 	private render(p: Predicate, frames: readonly Frame[]): Part {
+		if ("includeNull" in p && p.includeNull) {
+			const { includeNull: _, ...filled } = p;
+			return [
+				`(${this.column(p, frames).name} is null or `,
+				this.render(filled, frames),
+				")",
+			];
+		}
 		switch (p.kind) {
 			case "true":
 				return "true";
@@ -185,15 +193,13 @@ class Renderer {
 					")",
 				];
 			}
-			case "like": {
-				const name = this.textColumn(p, frames, "like");
+			case "like":
 				return [
-					p.coalesceBlank ? `coalesce(${name}, '')` : name,
+					this.textColumn(p, frames, "like"),
 					p.negated ? " not" : "",
 					p.caseInsensitive ? " ilike " : " like ",
 					text(p.pattern),
 				];
-			}
 			case "regex":
 				return [
 					this.textColumn(p, frames, "正则"),
@@ -484,7 +490,11 @@ export function predicateText(p: Predicate, scope: PredicateScope): WhereText {
 			return `:${name}`;
 		})
 		.join("");
-	const bare = p.kind === "and" || p.kind === "or" ? where.slice(1, -1) : where;
+	const wrapped =
+		p.kind === "and" ||
+		p.kind === "or" ||
+		("includeNull" in p && p.includeNull);
+	const bare = wrapped ? where.slice(1, -1) : where;
 	return {
 		where: bare,
 		...(names.size > 0 && {

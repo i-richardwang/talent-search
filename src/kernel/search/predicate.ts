@@ -42,30 +42,32 @@ export type Operand = Scalar | Today | RefValue;
 /** 一组记录：哪种记录、哪条流、每一行要满足什么。 */
 type Records = { relation: RecordName; stream?: string; where: Predicate };
 
+/** 拿一列去判断。includeNull 只用在否定的判断上：这一列没填的也算符合；不写时没填的不算。 */
+type OnColumn = Ref & { includeNull?: true };
+
+type Matching = {
+	pattern: string;
+	caseInsensitive?: true;
+	negated?: true;
+};
+
+type ColumnTest = OnColumn &
+	(
+		| { kind: "compare"; op: CompareOp; value: Operand }
+		| { kind: "in"; values: Scalar[]; negated?: true }
+		| ({ kind: "like" } & Matching)
+		| ({ kind: "regex" } & Matching)
+		| { kind: "array"; op: ArrayOp; values: string[] }
+		/** 与某一档比高低；不写 stream 时按这一行自己的流。 */
+		| { kind: "scale"; op: CompareOp; value: string; stream?: string }
+	);
+
 export type Predicate =
 	| { kind: "true" }
 	| { kind: "and" | "or"; items: Predicate[] }
 	| { kind: "not"; item: Predicate }
-	| (Ref & { kind: "compare"; op: CompareOp; value: Operand })
-	| (Ref & { kind: "in"; values: Scalar[]; negated?: true })
-	| (Ref & {
-			kind: "like";
-			pattern: string;
-			caseInsensitive?: true;
-			negated?: true;
-			/** 空值当空文本比：否定时没填的也算符合。 */
-			coalesceBlank?: true;
-	  })
-	| (Ref & {
-			kind: "regex";
-			pattern: string;
-			caseInsensitive?: true;
-			negated?: true;
-	  })
+	| ColumnTest
 	| (Ref & { kind: "null"; isNull: boolean })
-	| (Ref & { kind: "array"; op: ArrayOp; values: string[] })
-	/** 与某一档比高低；不写 stream 时按这一行自己的流。 */
-	| (Ref & { kind: "scale"; op: CompareOp; value: string; stream?: string })
 	| (Records & { kind: "exists"; negated?: true })
 	| (Records & {
 			kind: "count";
@@ -122,6 +124,50 @@ const refOf = ({ col, hit, up }: Ref): Ref => ({
 	...(up && { up }),
 });
 
+/** 「不是、不含」这一类判断：没填的算不算符合，只有它们需要另说。 */
+export function isNegative(p: Predicate): p is ColumnTest {
+	switch (p.kind) {
+		case "compare":
+		case "scale":
+			return p.op === "<>";
+		case "in":
+		case "like":
+		case "regex":
+			return p.negated === true;
+		case "array":
+			return p.op === "excludes";
+		default:
+			return false;
+	}
+}
+
+const onColumn = (p: ColumnTest): OnColumn => ({
+	...refOf(p),
+	...(p.includeNull && isNegative(p) && { includeNull: true }),
+});
+
+/** 「没填，或者不是…」并进否定判断自己的 includeNull，同一列上的几个否定判断一起带上。 */
+function blanksFolded(items: readonly Predicate[]): Predicate[] {
+	const column = (p: Ref) => stable(refOf(p));
+	const negatives = new Set(items.filter(isNegative).map(column));
+	const blank = new Set(
+		items
+			.filter(
+				(i) =>
+					(i.kind === "null" && i.isNull) || (isNegative(i) && i.includeNull),
+			)
+			.map((i) => column(i as Ref))
+			.filter((c) => negatives.has(c)),
+	);
+	return items
+		.filter((i) => !(i.kind === "null" && i.isNull && blank.has(column(i))))
+		.map((i) =>
+			isNegative(i) && blank.has(column(i))
+				? canonical({ ...i, includeNull: true })
+				: i,
+		);
+}
+
 function operandOf(value: Operand): Operand {
 	if (isRef(value))
 		return {
@@ -149,13 +195,15 @@ export function canonical(p: Predicate): Predicate {
 			return TRUE;
 		case "and":
 		case "or": {
-			const items = distinct(
-				p.items
-					.map(canonical)
-					.flatMap((i) => (i.kind === p.kind ? i.items : [i])),
-			);
+			const items = p.items
+				.map(canonical)
+				.flatMap((i) => (i.kind === p.kind ? i.items : [i]));
 			if (p.kind === "or" && items.some((i) => i.kind === "true")) return TRUE;
-			const kept = items.filter((i) => i.kind !== "true");
+			const kept = distinct(
+				p.kind === "or"
+					? blanksFolded(items)
+					: items.filter((i) => i.kind !== "true"),
+			);
 			const [only] = kept;
 			if (!only) return TRUE;
 			return kept.length === 1 ? only : { kind: p.kind, items: kept };
@@ -165,7 +213,7 @@ export function canonical(p: Predicate): Predicate {
 		case "compare":
 			return {
 				kind: "compare",
-				...refOf(p),
+				...onColumn(p),
 				op: p.op,
 				value: operandOf(p.value),
 			};
@@ -175,30 +223,22 @@ export function canonical(p: Predicate): Predicate {
 			if (values.length === 1 && only !== undefined)
 				return {
 					kind: "compare",
-					...refOf(p),
+					...onColumn(p),
 					op: p.negated ? "<>" : "=",
 					value: only,
 				};
 			return {
 				kind: "in",
-				...refOf(p),
+				...onColumn(p),
 				values,
 				...(p.negated && { negated: true }),
 			};
 		}
 		case "like":
-			return {
-				kind: "like",
-				...refOf(p),
-				pattern: p.pattern,
-				...(p.caseInsensitive && { caseInsensitive: true }),
-				...(p.negated && { negated: true }),
-				...(p.coalesceBlank && { coalesceBlank: true }),
-			};
 		case "regex":
 			return {
-				kind: "regex",
-				...refOf(p),
+				kind: p.kind,
+				...onColumn(p),
 				pattern: p.pattern,
 				...(p.caseInsensitive && { caseInsensitive: true }),
 				...(p.negated && { negated: true }),
@@ -209,7 +249,7 @@ export function canonical(p: Predicate): Predicate {
 			const values = distinct(p.values);
 			return {
 				kind: "array",
-				...refOf(p),
+				...onColumn(p),
 				op: p.op === "contains" && values.length === 1 ? "overlap" : p.op,
 				values,
 			};
@@ -217,7 +257,7 @@ export function canonical(p: Predicate): Predicate {
 		case "scale":
 			return {
 				kind: "scale",
-				...refOf(p),
+				...onColumn(p),
 				op: p.op,
 				value: p.value,
 				...(p.stream !== undefined && { stream: p.stream }),
@@ -288,6 +328,8 @@ function onOwnStream(p: Predicate, stream: string): Predicate {
 }
 
 function negated(p: Predicate): Predicate {
+	// 「没填，或者不是 X」反过来是「填了，并且是 X」：没填时明确不符合，与单说「是 X」时的说不准不同
+	if (isNegative(p) && p.includeNull) return { kind: "not", item: p };
 	const flip = (on: true | undefined) =>
 		on ? undefined : { negated: true as const };
 	switch (p.kind) {
@@ -376,6 +418,9 @@ const operand = z.union([
 ]);
 const op = z.enum(COMPARE_OPS);
 const on = z.literal(true).optional();
+const onRef = { ...ref, includeNull: on };
+const blankOnlyNegative = (p: ColumnTest) => !p.includeNull || isNegative(p);
+const BLANK_ONLY_NEGATIVE = "includeNull 只能用在否定的判断上";
 const node: z.ZodType<Predicate> = z.lazy(() => {
 	const records = {
 		relation: z.enum(RECORD_NAMES),
@@ -389,42 +434,58 @@ const node: z.ZodType<Predicate> = z.lazy(() => {
 			items: z.array(node).min(1).max(NODES_MAX),
 		}),
 		z.strictObject({ kind: z.literal("not"), item: node }),
-		z.strictObject({ kind: z.literal("compare"), ...ref, op, value: operand }),
-		z.strictObject({
-			kind: z.literal("in"),
-			...ref,
-			values: z.array(scalar).min(1).max(VALUES_LIST_MAX),
-			negated: on,
-		}),
-		z.strictObject({
-			kind: z.literal("like"),
-			...ref,
-			pattern: text,
-			caseInsensitive: on,
-			negated: on,
-			coalesceBlank: on,
-		}),
-		z.strictObject({
-			kind: z.literal("regex"),
-			...ref,
-			pattern: text.min(1),
-			caseInsensitive: on,
-			negated: on,
-		}),
+		z
+			.strictObject({
+				kind: z.literal("compare"),
+				...onRef,
+				op,
+				value: operand,
+			})
+			.refine(blankOnlyNegative, BLANK_ONLY_NEGATIVE),
+		z
+			.strictObject({
+				kind: z.literal("in"),
+				...onRef,
+				values: z.array(scalar).min(1).max(VALUES_LIST_MAX),
+				negated: on,
+			})
+			.refine(blankOnlyNegative, BLANK_ONLY_NEGATIVE),
+		z
+			.strictObject({
+				kind: z.literal("like"),
+				...onRef,
+				pattern: text,
+				caseInsensitive: on,
+				negated: on,
+			})
+			.refine(blankOnlyNegative, BLANK_ONLY_NEGATIVE),
+		z
+			.strictObject({
+				kind: z.literal("regex"),
+				...onRef,
+				pattern: text.min(1),
+				caseInsensitive: on,
+				negated: on,
+			})
+			.refine(blankOnlyNegative, BLANK_ONLY_NEGATIVE),
 		z.strictObject({ kind: z.literal("null"), ...ref, isNull: z.boolean() }),
-		z.strictObject({
-			kind: z.literal("array"),
-			...ref,
-			op: z.enum(ARRAY_OPS),
-			values: z.array(text).min(1).max(VALUES_LIST_MAX),
-		}),
-		z.strictObject({
-			kind: z.literal("scale"),
-			...ref,
-			op,
-			value: text,
-			stream: text.optional(),
-		}),
+		z
+			.strictObject({
+				kind: z.literal("array"),
+				...onRef,
+				op: z.enum(ARRAY_OPS),
+				values: z.array(text).min(1).max(VALUES_LIST_MAX),
+			})
+			.refine(blankOnlyNegative, BLANK_ONLY_NEGATIVE),
+		z
+			.strictObject({
+				kind: z.literal("scale"),
+				...onRef,
+				op,
+				value: text,
+				stream: text.optional(),
+			})
+			.refine(blankOnlyNegative, BLANK_ONLY_NEGATIVE),
 		z.strictObject({ kind: z.literal("exists"), ...records, negated: on }),
 		z.strictObject({
 			kind: z.literal("count"),

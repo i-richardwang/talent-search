@@ -3,6 +3,8 @@ import { CATALOG, type CatalogRelation, HIT } from "./catalog";
 import type { ConditionExplained, Option, Piece, Row } from "./explain";
 import {
 	type CompareOp,
+	canonical,
+	isNegative,
 	isRef,
 	isToday,
 	type Operand,
@@ -107,25 +109,31 @@ class Explainer {
 				);
 			case "or":
 				return or(p.items.map((i) => this.expr(i, frames)));
-			case "not":
+			case "not": {
+				const { item } = p;
+				if (isNegative(item)) return this.expr(opposite(item), frames);
 				return {
 					t: "nested",
-					head: "并非下面这样",
-					inner: this.expr(p.item, frames),
+					head: this.undecided(item, frames)
+						? "并非下面这样（缺资料判断不了的不算）"
+						: "并非下面这样",
+					inner: this.expr(item, frames),
 				};
+			}
 			case "compare":
-				return this.fact(p, frames, this.compared(p, frames));
+				return this.judged(p, frames, this.compared(p, frames));
 			case "in": {
 				const tags = either(p.values.map((v) => this.value(p, frames, v)));
-				return this.fact(p, frames, p.negated ? [word("不是"), ...tags] : tags);
+				return this.judged(
+					p,
+					frames,
+					p.negated ? [word("不是"), ...tags] : tags,
+				);
 			}
 			case "like":
-				return this.fact(p, frames, [
-					...likeOf(p),
-					...(p.coalesceBlank ? [word("（空值按空文本匹配）")] : []),
-				]);
+				return this.judged(p, frames, likeOf(p));
 			case "regex":
-				return this.fact(p, frames, [
+				return this.judged(p, frames, [
 					word(p.negated ? "不符合" : "符合"),
 					tag(p.pattern),
 				]);
@@ -134,7 +142,7 @@ class Explainer {
 			case "array": {
 				const tags = either(p.values.map((v) => this.value(p, frames, v)));
 				if (p.op === "excludes")
-					return this.fact(p, frames, [word("不含"), ...tags]);
+					return this.judged(p, frames, [word("不含"), ...tags]);
 				if (p.op === "overlap" || p.values.length === 1)
 					return this.fact(p, frames, tags);
 				return this.fact(p, frames, [word("全都含"), ...tags]);
@@ -145,11 +153,10 @@ class Explainer {
 					Object.entries(relation.columns).find(
 						([, c]) => c.values === "ordinal" && c.rank === p.col,
 					)?.[0] ?? p.col;
-				return this.fact(
-					{ ...p, col: ordinal },
-					frames,
-					scaleWords[p.op](tag(p.value)),
-				);
+				return this.judged(p, frames, scaleWords[p.op](tag(p.value)), {
+					...p,
+					col: ordinal,
+				});
 			}
 			case "exists": {
 				const { what, inner, relation } = this.records(p, frames);
@@ -185,6 +192,55 @@ class Explainer {
 	private frame(ref: Ref, frames: readonly Frame[]): Frame {
 		if (ref.hit) return { relation: HIT };
 		return frames[frames.length - 1 - (ref.up ?? 0)] ?? (frames[0] as Frame);
+	}
+
+	private nullable(ref: Ref, frames: readonly Frame[]): boolean {
+		return (
+			this.frame(ref, frames).relation.columns[ref.col]?.nullable !== false
+		);
+	}
+
+	/** 有没有哪一项没填就判断不了：判断不了的，反过来说也不算符合。 */
+	private undecided(p: Predicate, frames: readonly Frame[]): boolean {
+		switch (p.kind) {
+			case "and":
+			case "or":
+				return p.items.some((i) => this.undecided(i, frames));
+			case "not":
+				return this.undecided(p.item, frames);
+			case "true":
+			case "null":
+			case "exists":
+			case "count":
+				return false;
+			case "aggregate":
+				return true;
+			case "compare":
+				if (
+					typeof p.value === "object" &&
+					isRef(p.value) &&
+					this.nullable(p.value.ref, frames)
+				)
+					return true;
+				return !p.includeNull && this.nullable(p, frames);
+			default:
+				return !p.includeNull && this.nullable(p, frames);
+		}
+	}
+
+	/** 说「不是、不含」时，这一列可能没填的，要说明没填的算不算。 */
+	private judged(
+		p: Predicate & Ref,
+		frames: readonly Frame[],
+		value: Piece[],
+		shown: Ref = p,
+	): Expr {
+		if (!isNegative(p) || !this.nullable(p, frames))
+			return this.fact(shown, frames, value);
+		return this.fact(shown, frames, [
+			...value,
+			word(p.includeNull ? "（含未填写）" : "（须已填写）"),
+		]);
 	}
 
 	private fact(ref: Ref, frames: readonly Frame[], value: Piece[]): Expr {
@@ -340,6 +396,13 @@ class Explainer {
 		]);
 	}
 }
+
+/** 「没填，或者不是 X」反过来就是「是 X」：没填的都不算。 */
+const opposite = (p: Predicate): Predicate =>
+	canonical({
+		kind: "not",
+		item: { ...p, includeNull: undefined } as Predicate,
+	});
 
 /** 汇总值比的是外面那一行的列，说的时候要点明是哪一行。 */
 const outward = (value: Operand): Operand =>

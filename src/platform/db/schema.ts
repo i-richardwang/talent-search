@@ -1275,6 +1275,10 @@ export const conclusion = pgTable(
 	},
 	(t) => [
 		primaryKey({ columns: [t.kind, t.fnVersion, t.inputKey] }),
+		// 核验结论的键以判据开头：按判据取全部结论走这条前缀索引。
+		index("conclusion_assess_prefix")
+			.on(t.fnVersion, t.inputKey.op("text_pattern_ops"))
+			.where(sql`${t.kind} = 'assess'`),
 		check(
 			"conclusion_kind_valid",
 			sql`${t.kind} in (${enumValues(CONCLUSION_KINDS)})`,

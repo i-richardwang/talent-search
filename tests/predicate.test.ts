@@ -35,6 +35,29 @@ const WRITTEN: [typeof E | typeof P, WhereText][] = [
 			params: { tag: "头部大厂", t: "%实习%" },
 		},
 	],
+	[
+		E,
+		{
+			where: "e.title is null or e.title not ilike :t",
+			params: { t: "%实习%" },
+		},
+	],
+	[E, { where: "e.months >= 6 and (e.company is null or e.company <> '甲')" }],
+	[E, { where: "e.company_tag is null or e.company_tag not in ('甲','乙')" }],
+	[E, { where: "e.title is null or e.title !~* '实习|外包'" }],
+	[E, { where: "e.industries is null or not ('外卖' = any(e.industries))" }],
+	[
+		E,
+		{ where: "e.industries is null or not (e.industries && array['甲','乙'])" },
+	],
+	[E, { where: "not (e.title is null or e.title not ilike '%实习%')" }],
+	[
+		P,
+		{
+			where:
+				"p.level_rank is null or p.level_rank <> (select s.rank from scale s where s.stream = 'level' and s.value = 'P6')",
+		},
+	],
 	[E, { where: ":ind = any(e.main_industries)", params: { ind: "外卖" } }],
 	[E, { where: "e.industries && array['外卖','零售']::text[]" }],
 	[E, { where: "e.industries @> array['外卖','零售']" }],
@@ -186,6 +209,241 @@ describe("身份", () => {
 			}),
 			{ kind: "compare", col: "level_band", op: "<>", value: "P6" },
 		);
+	});
+});
+
+describe("没填的算不算", () => {
+	const without: Predicate = {
+		kind: "like",
+		col: "title",
+		pattern: "%实习%",
+		caseInsensitive: true,
+		negated: true,
+	};
+	const blank: Predicate = { kind: "null", col: "title", isNull: true };
+	const orBlank: Predicate = { ...without, includeNull: true };
+
+	test("「没填，或者不含」只有一种保存写法，三种 SQL 写法都归到它", async () => {
+		for (const where of [
+			"e.title is null or e.title not ilike '%实习%'",
+			"e.title not ilike '%实习%' or e.title is null",
+			"coalesce(e.title, '') not ilike '%实习%'",
+			"not (coalesce(e.title, '') ilike '%实习%')",
+		])
+			assert.deepEqual(await parsed({ where }, E), orBlank, where);
+		assert.deepEqual(
+			predicateText(orBlank, E).where,
+			"e.title is null or e.title not ilike :v1",
+		);
+	});
+
+	test("同一列上的几个否定判断一起带上，别的列与没有否定判断的列不动", () => {
+		const company: Predicate = {
+			kind: "compare",
+			col: "company",
+			op: "<>",
+			value: "甲",
+		};
+		assert.deepEqual(
+			canonical({ kind: "or", items: [without, company, blank] }),
+			{ kind: "or", items: [orBlank, company] },
+		);
+		const positive: Predicate = {
+			kind: "compare",
+			col: "title",
+			op: "=",
+			value: "运营",
+		};
+		assert.deepEqual(canonical({ kind: "or", items: [blank, positive] }), {
+			kind: "or",
+			items: [blank, positive],
+		});
+		const outer: Predicate = { ...blank, up: 1 };
+		assert.deepEqual(canonical({ kind: "or", items: [outer, without] }), {
+			kind: "or",
+			items: [outer, without],
+		});
+	});
+
+	test("反过来说时不化简成肯定判断，再反一次回到原样", () => {
+		const flipped = canonical({ kind: "not", item: orBlank });
+		assert.deepEqual(flipped, { kind: "not", item: orBlank });
+		assert.deepEqual(canonical({ kind: "not", item: flipped }), orBlank);
+	});
+
+	test("只有否定判断能带；肯定判断带了，外来的树被拒，内部归一时去掉", () => {
+		const positives: Predicate[] = [
+			{ kind: "compare", col: "company", op: "=", value: "甲" },
+			{ kind: "in", col: "company", values: ["甲", "乙"] },
+			{ kind: "like", col: "title", pattern: "%甲%" },
+			{ kind: "regex", col: "title", pattern: "甲" },
+			{ kind: "array", col: "industries", op: "overlap", values: ["甲"] },
+			{
+				kind: "array",
+				col: "industries",
+				op: "contains",
+				values: ["甲", "乙"],
+			},
+			{ kind: "scale", col: "level_rank", op: ">=", value: "P6" },
+		];
+		for (const p of positives) {
+			const marked = { ...p, includeNull: true } as Predicate;
+			assert.equal(predicateSchema.safeParse(marked).success, false, p.kind);
+			assert.deepEqual(canonical(marked), p);
+		}
+		assert.equal(
+			predicateSchema.safeParse({ ...blank, includeNull: true }).success,
+			false,
+		);
+		assert.equal(
+			predicateSchema.safeParse({ ...without, coalesceBlank: true }).success,
+			false,
+		);
+	});
+
+	test("coalesce 配上连空文本都对得上的写法，说明怎么改", async () => {
+		for (const pattern of ["%", "%%", ""])
+			for (const op of ["ilike", "not ilike"]) {
+				const result = await parseWhereToPredicate(
+					`coalesce(e.title, '') ${op} :t`,
+					{ t: pattern },
+					E,
+				);
+				assert.equal(result.ok, false);
+				assert.match(result.ok ? "" : result.problem, /is not null/);
+			}
+	});
+});
+
+/** 每一列都有填了的和没填的，并且两两组合。 */
+const ROWS = sql`with scale(stream, value, rank) as (values ('level', 'P6', 6), ('level', 'P7', 7)),
+	texts(v) as (values ('增长实习生'), ('运营'), (null)),
+	numbers(v) as (values (6), (7), (null::int)),
+	lists(v) as (values (array['甲']), (array['甲','乙']), (null::text[]))`;
+const EXPERIENCES = sql`(select t.v as title, c.v as company, n.v as months, l.v as industries
+	from texts t, texts c, numbers n, lists l) e`;
+const PEOPLE = sql`(select t.v as school, c.v as major, n.v as level_rank, g.v as graduation_year
+	from texts t, texts c, numbers n, numbers g) p`;
+
+describe("归一与解析都不改变三值结果（真库，含没填的行）", () => {
+	test("各种 coalesce 与 is null 写法，和原样执行这段 SQL 的结果逐行一致", async () => {
+		for (const where of [
+			"coalesce(e.title, '') not ilike '%实习%'",
+			"coalesce(e.title, '') ilike '%实习%'",
+			"not (coalesce(e.title, '') ilike '%实习%')",
+			"not (coalesce(e.title, '') not ilike '%实习%')",
+			"not (coalesce(e.title, '') ilike '%实习%' and e.company = '运营')",
+			"e.title is null or e.title not ilike '%实习%'",
+			"not (e.title is null or e.title not ilike '%实习%')",
+			"e.title is null or e.title <> e.company",
+			"e.title is distinct from '运营'",
+			"not (e.title is distinct from '运营')",
+			"e.industries is null or not (e.industries && array['乙'])",
+			"e.months is null or e.months not in (6, 9)",
+			"not (e.months is null or e.months not in (6, 9) or e.title = '运营')",
+		]) {
+			const compiled = compilePredicate(await parsed({ where }, E), E);
+			assert.ok(compiled.ok, where);
+			const { rows } = await db.execute<{ differ: number; kinds: number }>(
+				sql`${ROWS} select count(*) filter (where (${sql.raw(where)}) is distinct from (${compiled.sql}))::int as differ,
+					count(distinct coalesce((${compiled.sql})::text, 'unknown'))::int as kinds from ${EXPERIENCES}`,
+			);
+			assert.equal(rows[0]?.differ, 0, where);
+			assert.ok((rows[0]?.kinds ?? 0) >= 2, `${where} 的取值没有区分度`);
+		}
+	});
+
+	test("随机写出的树，归一前后逐行一致", async () => {
+		let seed = 20261221;
+		const below = (n: number) => {
+			seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+			return (seed >>> 8) % n;
+		};
+		const pick = <T>(items: readonly T[]): T => items[below(items.length)] as T;
+		const on = () => below(2) === 0;
+		const ops = ["=", "<>", ">="] as const;
+		const leaf = (scope: typeof E | typeof P): Predicate => {
+			const [text, other, int] =
+				scope === E
+					? ["title", "company", "months"]
+					: ["school", "major", "graduation_year"];
+			const col = pick([text, other]);
+			const no = on();
+			const blankToo = no && on() ? { includeNull: true as const } : {};
+			const negated = no ? { negated: true as const, ...blankToo } : {};
+			const kinds: Predicate[] = [
+				{ kind: "null", col: pick([text, other, int]), isNull: on() },
+				{ kind: "like", col, pattern: "%实习%", ...negated },
+				{ kind: "regex", col, pattern: "运营|实习", ...negated },
+				{
+					kind: "in",
+					col,
+					values: ["运营", "产品"].slice(below(2)),
+					...negated,
+				},
+				{
+					kind: "compare",
+					col,
+					op: no ? "<>" : "=",
+					value: on() ? "运营" : { ref: { col: other } },
+					...blankToo,
+				},
+				{ kind: "compare", col: int, op: no ? "<>" : pick(ops), value: 6 },
+				scope === E
+					? {
+							kind: "array",
+							col: "industries",
+							op: no ? "excludes" : pick(["overlap", "contains"]),
+							values: ["甲", "乙"].slice(below(2)),
+							...blankToo,
+						}
+					: {
+							kind: "scale",
+							col: "level_rank",
+							op: no ? "<>" : pick(ops),
+							value: "P6",
+							...blankToo,
+						},
+			];
+			return pick(kinds);
+		};
+		const tree = (scope: typeof E | typeof P, depth: number): Predicate => {
+			if (depth === 0) return leaf(scope);
+			const kind = pick(["and", "or", "or", "not", "leaf"] as const);
+			if (kind === "leaf") return leaf(scope);
+			if (kind === "not") return { kind, item: tree(scope, depth - 1) };
+			return {
+				kind,
+				items: Array.from({ length: 2 + below(2) }, () =>
+					tree(scope, depth - 1),
+				),
+			};
+		};
+		const blanks = (p: Predicate) =>
+			JSON.stringify(p).split("includeNull").length;
+		let folded = 0;
+		for (const [scope, rows] of [
+			[E, EXPERIENCES],
+			[P, PEOPLE],
+		] as const) {
+			const trees = Array.from({ length: 200 }, () => tree(scope, 3));
+			const checks = trees.map((raw) => {
+				const tidy = canonical(raw);
+				if (blanks(tidy) > blanks(raw)) folded++;
+				assert.deepEqual(canonical(tidy), tidy);
+				const [a, b] = [raw, tidy].map((p) => compilePredicate(p, scope));
+				assert.ok(a?.ok && b?.ok, JSON.stringify(raw));
+				return sql`count(*) filter (where (${a.sql}) is distinct from (${b.sql}))::int`;
+			});
+			const result = await db.execute<{ differ: number[] }>(
+				sql`${ROWS} select array[${sql.join(checks, sql`, `)}] as differ from ${rows}`,
+			);
+			const differ = result.rows[0]?.differ ?? [];
+			assert.equal(differ.length, trees.length);
+			for (const [i, n] of differ.entries())
+				assert.equal(n, 0, JSON.stringify(trees[i]));
+		}
+		assert.ok(folded > 0, "没有一棵树用到「没填，或者不是」的合并");
 	});
 });
 

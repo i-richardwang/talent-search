@@ -126,6 +126,7 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 						pattern: "%实习%",
 						caseInsensitive: true,
 						negated: true,
+						includeNull: true,
 					},
 				],
 			},
@@ -144,7 +145,11 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 						{
 							field: "岗位",
 							kind: "fact",
-							value: [{ word: "不含" }, { tag: "实习" }],
+							value: [
+								{ word: "不含" },
+								{ tag: "实习" },
+								{ word: "（含未填写）" },
+							],
 						},
 					],
 				},

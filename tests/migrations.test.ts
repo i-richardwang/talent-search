@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, describe, test } from "node:test";
-import { is, sql } from "drizzle-orm";
+import { is, SQL, sql } from "drizzle-orm";
 import {
 	getTableConfig,
 	getViewConfig,
+	type Index,
+	type IndexedColumn,
 	PgDialect,
 	PgTable,
 	PgView,
@@ -15,7 +17,7 @@ import {
 	experienceCondition,
 	personCondition,
 } from "#/kernel/search/fields";
-import { predicateKey } from "#/kernel/search/predicate";
+import { predicateKey, predicateSchema } from "#/kernel/search/predicate";
 import type { SearchSpec } from "#/kernel/search/query";
 import {
 	baselineSchema,
@@ -51,6 +53,7 @@ const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { parseWhereToPredicate, restricted } = await import(
 	"#/platform/db/sandbox"
 );
+const { compilePredicate } = await import("#/platform/db/predicate-sql");
 const { upgradeSearchSpecs } = await import("../scripts/upgrade-search-specs");
 
 after(async () => {
@@ -71,6 +74,27 @@ function migration(version: string, body: string): Migration {
 		sql: body,
 		checksum: createHash("sha256").update(body).digest("hex"),
 	};
+}
+
+/** 把 schema.ts 里声明的索引写成建索引的语句。 */
+function indexStatement(table: string, { config }: Index): string {
+	const columns = config.columns.map((column) => {
+		if (is(column, SQL)) return `(${dialect.sqlToQuery(column).sql})`;
+		const { name, indexConfig } = column as IndexedColumn;
+		// 先后与空值的位置只有 btree 认
+		const sorted =
+			config.method === "btree"
+				? [indexConfig.order, indexConfig.nulls && `nulls ${indexConfig.nulls}`]
+				: [];
+		return [`"${name}"`, indexConfig.opClass, ...sorted]
+			.filter(Boolean)
+			.join(" ");
+	});
+	return [
+		`create ${config.unique ? "unique " : ""}index "${config.name}" on "${table}"`,
+		`using ${config.method} (${columns.join(", ")})`,
+		...(config.where ? [`where ${dialect.sqlToQuery(config.where).sql}`] : []),
+	].join(" ");
 }
 
 async function names(query: string, params: unknown[] = []) {
@@ -224,16 +248,21 @@ describe("schema.ts 与迁移建出的库逐项一致", () => {
 				].sort(),
 				`${config.name} 的约束`,
 			);
-			assert.deepEqual(
-				await names(
-					`select i.relname as name from pg_index x join pg_class i on i.oid = x.indexrelid
-					 where x.indrelid = $1::regclass
-						and not exists (select from pg_constraint k where k.conindid = x.indexrelid)`,
-					at,
-				),
-				config.indexes.map((index) => index.config.name).sort(),
-				`${config.name} 的索引`,
-			);
+			const indexes = `select i.relname || ': ' || pg_get_indexdef(i.oid) as name
+				from pg_index x join pg_class i on i.oid = x.indexrelid
+				where x.indrelid = $1::regclass
+					and not exists (select from pg_constraint k where k.conindid = x.indexrelid)`;
+			const migrated = await names(indexes, at);
+			// 照 schema.ts 的声明重建一遍，由数据库自己把两边说成同一种写法再比
+			const redeclared = await rolledBack(async () => {
+				await owner.query(`set local search_path to "${target.schema}"`);
+				for (const { config: one } of config.indexes)
+					await owner.query(`drop index "${one.name}"`);
+				for (const one of config.indexes)
+					await owner.query(indexStatement(config.name, one));
+				return names(indexes, at);
+			});
+			assert.deepEqual(migrated, redeclared, `${config.name} 的索引`);
 		}
 	});
 
@@ -1038,6 +1067,7 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 			"0006_unified_run",
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
+			"0009_search_conclusion_hardening",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 	});
@@ -1150,6 +1180,7 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 			"0006_unified_run",
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
+			"0009_search_conclusion_hardening",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const [catalog] = await owned<{ hash: string }>(
@@ -1376,6 +1407,7 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 			"0006_unified_run",
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
+			"0009_search_conclusion_hardening",
 		]);
 		assert.equal(
 			schemaReadyProblem(await checkSchemaReady(client, old)),
@@ -1563,6 +1595,7 @@ describe("0006 搜索理解、助手回复与后台任务的进行状态并进�
 			"0006_unified_run",
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
+			"0009_search_conclusion_hardening",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -1845,6 +1878,7 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
+			"0009_search_conclusion_hardening",
 		]);
 		assert.equal(await problem(), LEGACY_SPECS_MESSAGE);
 		await assert.rejects(
@@ -1987,6 +2021,7 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 	test("升级后：登记日取自登记时刻，此后默认当天，库通过只读核对", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0008_primitives_hardening",
+			"0009_search_conclusion_hardening",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -2079,5 +2114,194 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 			owned("update copilot_message set status = 'running'"),
 			/copilot_message_status_2/,
 		);
+	});
+});
+
+describe("0009 「空值当空文本比」的旧标记换成否定判断统一的「没填的也算」", () => {
+	const old = { schema: tempSchema(), catalog: "" };
+	old.catalog = catalogOf(old.schema);
+	const client = new Client({ connectionString: base });
+	const before0009 = migrations.filter((one) => one.version < "0009");
+
+	after(async () => {
+		await client.query(
+			`drop schema if exists "${old.catalog}", "${old.schema}" cascade`,
+		);
+		await client.end();
+	});
+
+	const like = (pattern: string, negated: boolean, over = {}) => ({
+		kind: "like",
+		col: "title",
+		pattern,
+		caseInsensitive: true,
+		...(negated && { negated: true }),
+		coalesceBlank: true,
+		...over,
+	});
+	const titled = (predicate: unknown, over = {}) => ({
+		id: "one",
+		label: "岗位",
+		mode: "must",
+		from: "experience",
+		predicate,
+		...over,
+	});
+	/** 旧树，与它当时执行的 SQL。 */
+	const FORMER = ["%实习%", "%", "%%", "", "实习", "实习\\%"].flatMap(
+		(pattern) =>
+			[true, false].map((negated) => ({
+				tree: like(pattern, negated),
+				sql: `coalesce(e.title, '') ${negated ? "not " : ""}ilike '${pattern}'`,
+			})),
+	);
+	const nested = titled(
+		{
+			kind: "and",
+			items: [
+				{ kind: "compare", col: "kind", op: "=", value: "external" },
+				{
+					kind: "or",
+					items: [
+						like("%实习%", true),
+						{
+							kind: "exists",
+							relation: "experience",
+							where: { kind: "not", item: like("%外包%", false, { up: 1 }) },
+						},
+					],
+				},
+			],
+		},
+		{ id: "two", off: "user", minMonths: 12 },
+	);
+	const plain = {
+		conditions: [
+			titled(
+				{ kind: "like", col: "title", pattern: "coalesceBlank", negated: true },
+				{ label: "coalesceBlank" },
+			),
+		],
+	};
+	const legacy = { conditions: [{ about: "experience", what: ["推荐"] }] };
+
+	const saved = async () =>
+		new Map(
+			(
+				await client.query<{ id: string; spec: SearchSpec | null }>(
+					`select id, spec from "${old.schema}".search_turn`,
+				)
+			).rows.map((row) => [row.id, row.spec]),
+		);
+
+	test("升级前：带旧标记的、没带的、还没转换的旧格式与还没理解完的搜索都在库里", async () => {
+		await client.connect();
+		await migrateSchema(client, { ...old, migrations: before0009 });
+		const table = `"${old.schema}".search_turn`;
+		await client.query(
+			`insert into "${old.schema}".auth_user (id, name, email, username) values ('u-a', '合成甲', 'u-a@users.invalid', 'u.a')`,
+		);
+		const { rows } = await client.query<{ definition: string }>(
+			`select pg_get_constraintdef(oid) as definition from pg_constraint
+			 where conrelid = '${table}'::regclass and conname = 'search_turn_spec_canonical'`,
+		);
+		await client.query(
+			`alter table ${table} drop constraint search_turn_spec_canonical`,
+		);
+		for (const [id, spec] of Object.entries({
+			former: { conditions: FORMER.map(({ tree }) => titled(tree)) },
+			nested: { conditions: [titled({ kind: "true" }), nested] },
+			plain,
+			legacy,
+			pending: null,
+		}))
+			await client.query(
+				`insert into ${table} (id, owner_id, root_turn_id, raw_text, spec) values ($1, 'u-a', $1, '合成的一句话', $2)`,
+				[id, spec && JSON.stringify(spec)],
+			);
+		await client.query(
+			`alter table ${table} add constraint search_turn_spec_canonical ${rows[0]?.definition} not valid`,
+		);
+	});
+
+	test("升级后：一处旧标记都不剩，换出来的条件都合规；没带旧标记的一字不动", async () => {
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0009_search_conclusion_hardening",
+		]);
+		const { rows } = await client.query<{ left: number }>(
+			`select count(*)::int as left from "${old.schema}".search_turn
+			 where jsonb_path_exists(spec, '$.**.coalesceBlank')`,
+		);
+		assert.deepEqual(rows, [{ left: 0 }]);
+		const now = await saved();
+		assert.deepEqual(now.get("plain"), plain);
+		assert.deepEqual(now.get("legacy"), legacy);
+		assert.equal(now.get("pending"), null);
+		for (const id of ["former", "nested"])
+			for (const c of now.get(id)?.conditions ?? [])
+				assert.ok(predicateSchema.safeParse(c.predicate).success, c.id);
+
+		const kept = { kind: "like", col: "title", caseInsensitive: true };
+		assert.deepEqual(now.get("nested"), {
+			conditions: [
+				titled({ kind: "true" }),
+				titled(
+					{
+						kind: "and",
+						items: [
+							{ kind: "compare", col: "kind", op: "=", value: "external" },
+							{
+								kind: "or",
+								items: [
+									{
+										...kept,
+										pattern: "%实习%",
+										negated: true,
+										includeNull: true,
+									},
+									{
+										kind: "exists",
+										relation: "experience",
+										where: {
+											kind: "not",
+											item: {
+												kind: "not",
+												item: {
+													...kept,
+													up: 1,
+													pattern: "%外包%",
+													negated: true,
+													includeNull: true,
+												},
+											},
+										},
+									},
+								],
+							},
+						],
+					},
+					{ id: "two", off: "user", minMonths: 12 },
+				),
+			],
+		});
+	});
+
+	test("换出来的条件与当时执行的 SQL 逐行结果一致，没填的也一样", async () => {
+		const conditions = (await saved()).get("former")?.conditions ?? [];
+		assert.equal(conditions.length, FORMER.length);
+		for (const [i, c] of conditions.entries()) {
+			const compiled = compilePredicate(c.predicate, {
+				from: "experience",
+				seeks: false,
+			});
+			assert.ok(compiled.ok);
+			const now = dialect.sqlToQuery(compiled.sql);
+			const { rows } = await client.query<{ differ: number }>(
+				`select count(*) filter (where (${FORMER[i]?.sql}) is distinct from (${now.sql}))::int as differ
+				 from (values ('增长实习生'), ('实习'), ('实习%'), ('运营'), (null)) e(title)`,
+				now.params,
+			);
+			assert.deepEqual(rows, [{ differ: 0 }], FORMER[i]?.sql ?? "");
+		}
 	});
 });

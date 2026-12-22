@@ -295,7 +295,7 @@ class Lowering {
 					blank.value !== ""
 				)
 					return reject(
-						"coalesce 只用于 coalesce(列, '') like / ilike；空值另写成 (列 is null or …)",
+						"coalesce 只用于 coalesce(列, '') like / ilike；没填的也要算时写成 (列 is null or 列 <> …)",
 					);
 				return { ...inner, blank: true };
 			}
@@ -476,13 +476,16 @@ class Lowering {
 				return reject("like 和正则的左边要写一列");
 			if (right.t !== "const" || typeof right.value !== "string")
 				return reject("like 和正则的右边要写固定的文字");
-			return {
-				kind: like ? "like" : "regex",
+			const matching = {
 				...left.ref,
 				pattern: right.value,
-				...(any && { caseInsensitive: true }),
+				...(any && { caseInsensitive: true as const }),
+			};
+			if (left.blank) return blankAsText(matching, Boolean(no));
+			return {
+				kind: like ? "like" : "regex",
+				...matching,
 				...(no && { negated: true }),
-				...(left.blank && { coalesceBlank: true }),
 			};
 		}
 		if (op === "&&" || op === "@>" || op === "<@") {
@@ -530,7 +533,7 @@ class Lowering {
 		}
 		if (left.blank)
 			return reject(
-				"coalesce(列, '') 只和 like / ilike 一起用；空值写 is null",
+				"coalesce(列, '') 只和 like / ilike 一起用；没填的也要算时写成 (列 is null or 列 <> …)",
 			);
 		if (right.t === "scale") {
 			if (left.plus) return reject("档高直接比，不要加减");
@@ -917,6 +920,26 @@ class Lowering {
 			);
 		return { first: layers[0] as Frame, wheres, nested };
 	}
+}
+
+const MATCHES_BLANK = /^%*$/;
+
+/** coalesce(列, '') like：没填的当空文本比。只要空文本对不上这个写法，就等于「没填，或者不含」，或它的反面。 */
+function blankAsText(
+	matching: Omit<PredicateOf<"like">, "kind" | "negated" | "includeNull">,
+	negated: boolean,
+): Predicate {
+	if (MATCHES_BLANK.test(matching.pattern))
+		return reject(
+			`coalesce(列, '') 和「${matching.pattern}」比不出内容：要求填过写 列 is not null，要求没填写 列 is null`,
+		);
+	const without: Predicate = {
+		kind: "like",
+		...matching,
+		negated: true,
+		includeNull: true,
+	};
+	return negated ? without : { kind: "not", item: without };
 }
 
 const SCALE_SHAPE =

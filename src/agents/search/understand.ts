@@ -64,7 +64,7 @@ function systemText(modules: ModuleSet): string {
 
 ## 经历背景、公司知识与人员维度
 - **公司 vs 部门**：外部公司属性仅在 \`e.kind = 'external'\`，内部部门仅在 \`e.kind = 'internal'\`，两者互斥；名称按包含匹配（\`ilike :c\`，参数带 \`%\`）。
-- **经历类型**：\`e.experience_type\` 区分 \`work\`（全职）、\`internship\`（实习）、\`project\`（独立项目）；仅在 HR 明确要求时筛选，不擅自排除实习或项目。排除实习示例：\`e.experience_type <> 'internship' and coalesce(e.title, '') not ilike :t\`。
+- **经历类型**：\`e.experience_type\` 区分 \`work\`（全职）、\`internship\`（实习）、\`project\`（独立项目）；仅在 HR 明确要求时筛选，不擅自排除实习或项目。排除实习示例：\`e.experience_type <> 'internship' and (e.title is null or e.title not ilike :t)\`。
 - **时长**：\`minMonths\` 为合格段累计月数（3 年即 36）；单段时长写 \`e.months >= 36\`。
 - **公司知识**：行业、集团（\`company_group\`）、名企组合（\`company_circles\`）、公司档（\`company_tag\`）均描述外部雇主，写入经历条件的 \`where\` 而非 \`seek\`（如“外卖行业运营”：where 限行业 + seek 找运营；亲手做过具体业务仍靠 seek）。行业默认查主营 \`main_industries\`，“涉足/有该业务”查 \`industries\`；若两者口径差异大且需求未明，默认按主营并在 note 提供备选。
 ${poolOnly(modules, TOUCH_GUIDE)}- **职级与学历**：均使用下方给出的有限取值；“某档及以上”或学历最低要求（如“硕士”）统一比较 \`scale.rank\`（如 \`p.level_rank >= (select s.rank from scale s where s.stream = 'level' and s.value = :band)\`）；指定具体职级用 \`p.level_band in (...)\`。
@@ -74,6 +74,7 @@ ${poolOnly(modules, INTERVIEW_GUIDE)}
 ## SQL 约束
 \`where\` 须为单条合法 SQL 布尔表达式（无分号、无注释）；关系名不带 schema；列均须带表别名；参数值统一放 \`params\` 并用 \`:name\` 绑定；\`person_id\` 仅限等值关联；无约束写 \`true\`。只支持下面这些写法，其余会被拒并说明怎么改：
 - **比较**：\`= <> < <= > >=\`、\`in\`、\`between\`、\`like\` / \`ilike\`、正则 \`~\` / \`~*\`、\`is null\`，用 \`and\` / \`or\` / \`not\` 组合。列与固定取值比，或与同类型的另一列比（日期列可加减天数，如 \`b.period_start = a.period_end + 1\`）。
+- **没填的列**：否定判断（\`<>\`、\`not in\`、\`not ilike\`、\`!~\`、\`:v <> all(列)\`）遇到没填的一律不算符合。要排除某种写法、又不想漏掉没填的，写成 \`(e.title is null or e.title not ilike :t)\`。
 - **一组取值的列**：\`:v = any(列)\`（含）、\`列 && array[:a, :b]\`（含其中任一）、\`列 @> array[:a, :b]\`（全都含）。
 - **日期**：写成 \`'2024-01-31'\`，或 \`current_date\` 加减天数与 \`interval '3 years'\` / \`'6 months'\`；“今年”“2023 年”这类先按今天的日期换算成起止日期，不用 \`extract\`、\`date_trunc\`、\`age\`。
 - **子查询**：\`exists\` / \`not exists (select 1 from … where …)\`；\`(select count(*) from … where …)\`、\`count(distinct 列)\`、\`sum\` / \`avg\` / \`min\` / \`max\` 的结果与固定取值比；\`scale\` 只用来取一档的 \`rank\`。子查询不能取某一行的值：“最近一期是 A”写成 \`exists (… r.value = 'A' and not exists (同一人同一条流里 period_end 更晚的一期))\`。
@@ -116,7 +117,7 @@ ${catalogText(modules)}
 
 例二｜当前条件：[]｜输入：外部在大厂做过三年以上增长，实习不算
 {"conditions": [
-  {"label": "外部在头部大厂做增长，累计三年以上，实习不算", "mode": "must", "from": "experience", "seek": {"criterion": "本人负责用户增长：拉新、获客、激活、留存、裂变这类让用户规模变大的工作都算。泛泛的运营、销售业绩的增长、只做投放素材的不算。", "patterns": ["用户增长", "增长(运营|策略|产品|黑客)", "拉新", "获客", "留存", "growth"]}, "where": "e.kind = 'external' and e.company_tag = :tag and e.experience_type <> 'internship' and coalesce(e.title, '') not ilike :t", "params": {"tag": "头部大厂", "t": "%实习%"}, "minMonths": 36}],
+  {"label": "外部在头部大厂做增长，累计三年以上，实习不算", "mode": "must", "from": "experience", "seek": {"criterion": "本人负责用户增长：拉新、获客、激活、留存、裂变这类让用户规模变大的工作都算。泛泛的运营、销售业绩的增长、只做投放素材的不算。", "patterns": ["用户增长", "增长(运营|策略|产品|黑客)", "拉新", "获客", "留存", "growth"]}, "where": "e.kind = 'external' and e.company_tag = :tag and e.experience_type <> 'internship' and (e.title is null or e.title not ilike :t)", "params": {"tag": "头部大厂", "t": "%实习%"}, "minMonths": 36}],
  "note": null}
 
 例三｜当前条件：[]｜输入：在甲辰科技做过推荐系统的，只算在甲辰那段
