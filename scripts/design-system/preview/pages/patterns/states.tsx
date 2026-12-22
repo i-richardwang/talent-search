@@ -222,7 +222,13 @@ function Empties() {
 								<TableCell className="w-full">
 									<NoResults
 										composer={composer}
-										onChange={() => setLast("清除了筛选，同一次搜索换个看法")}
+										onChange={(next) =>
+											setLast(
+												next.excluded
+													? "换成不符的人那份列表，条件不变"
+													: "清除了筛选，同一次搜索换个看法",
+											)
+										}
 										onEditQuery={(example) =>
 											setLast(
 												composer === "keyword"
@@ -238,6 +244,7 @@ function Empties() {
 												? (text) => setLast(`替 HR 对 AI 说：${text}`)
 												: undefined
 										}
+										onVerifyMore={() => setLast("往后再读一批人的经历")}
 										reason={reason}
 										spec={composer === "keyword" ? KEYWORD_SPEC : spec}
 									/>
@@ -334,7 +341,7 @@ export function StatesPage() {
 					"理解失败时说清是哪个环节出了问题：连不上和报错时需求没被读过，不能说成没读懂，也不叫人换说法。",
 					"空态原因由检索层判定，界面为每种原因都给出文案和下一步，不用二手计数重新推断。",
 					"空态文案说明当前问题和可执行的下一步，标题已说明的内容不重复。",
-					"检索按条件展示完整名单，待核验不会妨碍浏览。",
+					"有要读经历的条件时，名单只列确认留下的人：还没有人确认就写进度，核验中断就给重试，读过的人都不符就给「接着看」和「查看不符」。",
 					"一次动作的结果（提交失败、已加入清单）用通知；一直成立的状态（正在看较早的一次）用 Alert；查询条件的注解用行内文字。",
 				],
 				usage: `<ResultList\n  wait={{ list: "skeleton", phase: "understanding", since: startedAt }}\n  failure={fault ? { fault, onRetry: retry } : null}\n  …\n/>`,
