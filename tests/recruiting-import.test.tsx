@@ -178,6 +178,14 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		luId = baseline.people.get("CAND-001") ?? "";
 		xuId = baseline.people.get("CAND-002") ?? "";
 		assert.ok(luId && xuId);
+		assert.deepEqual(
+			(
+				await pool.query(
+					"select distinct user_id, channel from audit_event where action='talent-add'",
+				)
+			).rows,
+			[{ user_id: OWNER, channel: "system" }],
+		);
 	});
 
 	test("批量导入幂等写入，保留经历身份并在更新时清理孤儿经历与说法", async () => {

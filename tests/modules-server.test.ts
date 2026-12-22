@@ -8,6 +8,7 @@ import {
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { sql } from "drizzle-orm";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { abilitiesOf } from "#/kernel/auth";
 import { activeDimKeys, parsePicked } from "#/kernel/dimensions";
 import {
@@ -143,7 +144,7 @@ const { list } = await changeList(OWNER, {
 	members: [{ personId: "MOD-E1" }, { personId: "MOD-X1" }],
 });
 await pool.query(
-	"insert into audit_event(action,user_id,person_ids) values('view',$1,$2)",
+	"insert into audit_event(action,user_id,person_ids,channel) values('view',$1,$2,'ui')",
 	[OWNER, ["MOD-X1"]],
 );
 await pool.query(
@@ -331,6 +332,7 @@ test("历史搜索带了联系条件：纯净寻才里提示去掉再找，切�
 		const { turnId } = await createTurn(
 			OWNER,
 			{ kind: "spec", spec: revised },
+			UI_ORIGIN,
 			"mod-history",
 		);
 		assert.deepEqual(idsOf(await search(revised, "mod-history")), [
@@ -338,7 +340,7 @@ test("历史搜索带了联系条件：纯净寻才里提示去掉再找，切�
 			"MOD-E2",
 		]);
 		await assert.rejects(
-			createTurn(OWNER, { kind: "spec", spec: HISTORY }, turnId),
+			createTurn(OWNER, { kind: "spec", spec: HISTORY }, UI_ORIGIN, turnId),
 			/搜索条件「联系过的人」不能执行：当前版本没有开放/,
 		);
 	});

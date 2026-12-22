@@ -4,6 +4,7 @@ import { APIError } from "better-auth/api";
 import { hashPassword } from "better-auth/crypto";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { AccountAction } from "#/kernel/audit";
+import { SYSTEM_ORIGIN, UI_ORIGIN } from "#/kernel/audit";
 import type { AccountRow, PasswordRefusal } from "#/kernel/auth";
 import {
 	abilitiesOf,
@@ -294,6 +295,11 @@ function checkActor(
 		throw new DomainError("只有在用的管理员能管理账号");
 }
 
+const operator = (adminId: string | null) => ({
+	userId: adminId,
+	origin: adminId === null ? SYSTEM_ORIGIN : UI_ORIGIN,
+});
+
 /**
  * 账号页与命令行改账号都走这里，修改与审计同在一个事务。adminId 为空是命令行维护：没有操作人可核对。
  * 按 id 升序同时锁定操作人与目标账号以防死锁。
@@ -323,7 +329,7 @@ function changeUser(
 			throw new DomainError("不能在账号页改自己的账号");
 		await change(tx, account.id, account.role);
 		await recordAccount(tx, {
-			userId: adminId,
+			...operator(adminId),
 			action,
 			accountId: account.id,
 		});
@@ -335,13 +341,13 @@ async function addAccount(tx: Tx, adminId: string | null, account: NewAccount) {
 	const id = await insertAccount(tx, account);
 	if (!id) return null;
 	await recordAccount(tx, {
-		userId: adminId,
+		...operator(adminId),
 		action: "create-account",
 		accountId: id,
 	});
 	if (isAdmin(account.role))
 		await recordAccount(tx, {
-			userId: adminId,
+			...operator(adminId),
 			action: "grant-admin",
 			accountId: id,
 		});

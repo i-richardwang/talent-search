@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { ne, sql } from "drizzle-orm";
 import { deploymentAssembly } from "#/capabilities/admin/assembly";
+import { UI_ORIGIN } from "#/kernel/audit";
 import type { Assembly } from "#/kernel/modules";
 import { pageAt, RUNS_PAGE, tablePage } from "#/kernel/paging";
 import { RUN_INTERRUPTED } from "#/kernel/run";
@@ -14,6 +15,7 @@ import {
 	type TaskOrigin,
 	type TaskTrigger,
 } from "#/kernel/task";
+import { recordTaskEvent } from "#/platform/audit/audit";
 import { db, pool } from "#/platform/db";
 import {
 	appendRunEvent,
@@ -23,7 +25,7 @@ import {
 	type RunRow,
 	startRun,
 } from "#/platform/db/run";
-import { auditEvent, deriveSchedule } from "#/platform/db/schema";
+import { deriveSchedule } from "#/platform/db/schema";
 import { withReadSnapshot } from "#/platform/db/snapshot";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import type { SyncPart } from "./contract";
@@ -160,9 +162,10 @@ export async function setAutomaticDerive(
 			})
 			.returning({ kind: deriveSchedule.kind });
 		if (changed.length)
-			await tx.insert(auditEvent).values({
+			await recordTaskEvent(tx, {
 				userId,
 				action: enabled ? "enable-derive-schedule" : "disable-derive-schedule",
+				origin: UI_ORIGIN,
 			});
 	});
 }

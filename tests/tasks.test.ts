@@ -187,7 +187,7 @@ describe("同步与解析", () => {
 			);
 			const [request] = await db
 				.insert(auditEvent)
-				.values({ userId: OWNER, action: "request-derive" })
+				.values({ userId: OWNER, action: "request-derive", channel: "ui" })
 				.returning({ id: auditEvent.id });
 			assert.ok(request);
 			const manual = await runTask("derive", {

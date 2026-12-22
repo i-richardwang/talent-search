@@ -42,6 +42,10 @@ export const TASK_ACTIONS = [
 	"enable-derive-schedule",
 	"disable-derive-schedule",
 ] as const;
+export type TaskAction = (typeof TASK_ACTIONS)[number];
+
+/** 命令行批量导入候选人时用的动作：由指定账号负责，入口记成 system。 */
+export const SYSTEM_IMPORT_ACTIONS = ["talent-add", "talent-link"] as const;
 
 export const AUDIT_ACTIONS = [
 	...PEOPLE_ACTIONS,
@@ -52,9 +56,14 @@ export const AUDIT_ACTIONS = [
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
-/** 操作经由的入口；system 是没有登录账号的命令行维护。 */
+/** 操作经由的入口；system 是命令行：维护账号时没有操作人，导入候选人时记在负责的账号名下。 */
 export const AUDIT_CHANNELS = ["ui", "copilot", "mcp", "system"] as const;
 export type AuditChannel = (typeof AUDIT_CHANNELS)[number];
+
+/** 操作经由的入口与所用令牌，随每条审计一起落库；只有外部解析服务领取经历没有入口。 */
+export type AuditOrigin = { channel: AuditChannel; tokenId: string | null };
+export const UI_ORIGIN: AuditOrigin = { channel: "ui", tokenId: null };
+export const SYSTEM_ORIGIN: AuditOrigin = { channel: "system", tokenId: null };
 
 /** 单份资源的查看按（账号、动作、资源、日期）只记一条，预取与刷新不重复记。 */
 export const AUDIT_RESOURCES = [

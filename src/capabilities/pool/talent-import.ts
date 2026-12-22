@@ -9,6 +9,7 @@ import {
 	type ImportRow,
 	importRange,
 } from "#/capabilities/ingestion/publish";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { DomainError } from "#/kernel/errors";
 import {
 	educationSegmentsOf,
@@ -21,7 +22,7 @@ import type { Decision } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import type { ProfileRange } from "#/kernel/visibility";
 import { profileConfigured, profileModel } from "#/platform/ai/router";
-import { recordPeople } from "#/platform/audit/audit";
+import { recordView } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
 import { readConclusions, saveConclusions } from "#/platform/db/conclusion";
 import { identityLock } from "#/platform/db/locks";
@@ -398,10 +399,14 @@ export async function reviewImport(user: string, id: string) {
 			),
 		};
 	});
-	await recordPeople(pool, {
-		action: "view",
-		userId: user,
-		personIds: review.candidates.map((c) => c.personId),
-	});
+	// 还没读出内容的一份没有可看的资料：现在就记，会占掉当天重读出来以后该留的那一条。
+	if (review.draft)
+		await recordView(pool, {
+			action: "view",
+			userId: user,
+			resource: { type: "pending-resume", id },
+			personIds: review.candidates.map((c) => c.personId),
+			origin: UI_ORIGIN,
+		});
 	return review;
 }

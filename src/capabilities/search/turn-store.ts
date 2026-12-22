@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { randomBytes } from "node:crypto";
 import { and, eq, type SQL, sql } from "drizzle-orm";
+import type { AuditOrigin } from "#/kernel/audit";
 import { DomainError } from "#/kernel/errors";
 import { RUN_INTERRUPTED } from "#/kernel/run";
 import { type AttemptFault, FAULT_COPY } from "#/kernel/search/attempt-fault";
@@ -121,13 +122,14 @@ async function compileOf(tx: Db, turn: SearchTurn): Promise<RunRow | null> {
 export async function createTurn(
 	owner: string,
 	input: QueryInput,
+	origin: AuditOrigin,
 	from?: string,
 ): Promise<{ turnId: string; compile: RunRow | null }> {
 	admit(input);
 	const created = await db.transaction(async (tx) => {
 		const text = input.kind === "sentence" ? input.text : null;
 		const spec = input.kind === "spec" ? input.spec : null;
-		await recordSearch(tx, owner, searched(input));
+		await recordSearch(tx, owner, searched(input), origin);
 		if (!from) {
 			const head = await insertTurn(tx, {
 				owner,

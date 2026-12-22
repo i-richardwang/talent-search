@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
+import { UI_ORIGIN } from "#/kernel/audit";
 import type { ResumeSource } from "#/kernel/resume";
 import { recordView } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
@@ -57,8 +58,6 @@ order by s.captured_at desc,s.seq desc`);
 type Original = { sha256: string; size_bytes: number; filename: string };
 
 /** 原件只在页面上打开；同一天重复预览或下载同一份只记一条，写不进审计就不给原件。 */
-const UI = { channel: "ui", tokenId: null } as const;
-
 export async function pendingResumeResponse(user: string, task: string) {
 	assertModuleEnabled("pool");
 	const record = await withReadSnapshot(
@@ -78,7 +77,7 @@ export async function pendingResumeResponse(user: string, task: string) {
 		action: "resume-preview",
 		resource: { type: "pending-resume", id: task },
 		personIds: [],
-		origin: UI,
+		origin: UI_ORIGIN,
 	});
 	return pdfResponse(record, false);
 }
@@ -104,7 +103,7 @@ export async function resumeResponse(
 		action: download ? "resume-download" : "resume-preview",
 		resource: { type: "resume-file", id: source },
 		personIds: [record.person_id],
-		origin: UI,
+		origin: UI_ORIGIN,
 	});
 	return pdfResponse(record, download);
 }

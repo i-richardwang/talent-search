@@ -14,6 +14,7 @@ import {
 } from "#/capabilities/search/turn-store";
 import { linkedLists } from "#/capabilities/sourcing/lists";
 import { listHistory } from "#/capabilities/workspace/history";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { DomainError } from "#/kernel/errors";
 import type { ThreadTurn } from "#/kernel/search/explain";
 import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/kernel/search/keywords";
@@ -63,6 +64,7 @@ export const commitTurn = createServerFn({ method: "POST" })
 		const { turnId, compile } = await createTurn(
 			context.viewer.id,
 			data.input,
+			UI_ORIGIN,
 			data.from,
 		);
 		if (compile) void launchCompile(compile);

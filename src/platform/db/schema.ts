@@ -26,6 +26,7 @@ import {
 	AUDIT_RESOURCES,
 	PEOPLE_ACTIONS,
 	RESOURCE_VIEW_ACTIONS,
+	SYSTEM_IMPORT_ACTIONS,
 	TASK_ACTIONS,
 } from "#/kernel/audit";
 import { POOL_ACCESS, TOKEN_NAME_MAX, TOKEN_SCOPES } from "#/kernel/auth";
@@ -37,7 +38,6 @@ import {
 	ROUTES,
 	type Route,
 } from "#/kernel/experience";
-import { ORG_SEPARATOR } from "#/kernel/org";
 import type { Resume } from "#/kernel/resume";
 import { OWNED_RUN_KINDS, RUN_KINDS, RUN_STATUSES } from "#/kernel/run";
 import type { TurnNotes } from "#/kernel/search/intent";
@@ -185,8 +185,6 @@ export const authVerification = pgTable(
 	},
 	(t) => [index("auth_verification_identifier").on(t.identifier)],
 );
-
-const SEPARATOR = sql.raw(`'${ORG_SEPARATOR}'`);
 
 const SCOPE_SETTING = "current_setting('talent.scope', true)";
 const SCOPE = sql.raw(SCOPE_SETTING);
@@ -1345,11 +1343,15 @@ export const auditEvent = pgTable(
 				sql`${t.userId} is not null and ${t.resourceId} is not null and ${t.accessDay} is not null`,
 			),
 		check(
-			"audit_event_actor_subject_v3",
+			"audit_event_actor_subject_v4",
 			sql`
+		(${t.channel} is null) = (${t.action} = 'derive-read') and
 		(${t.channel} is null or ${t.channel} in (${enumValues(AUDIT_CHANNELS)})) and
-		(${t.channel} is distinct from 'system' or ${t.action} in (${enumValues(ACCOUNT_ACTIONS)})) and
-		(${t.userId} is null) = (${t.action} = 'derive-read' or coalesce(${t.channel} = 'system', false)) and
+		case
+			when ${t.channel} is null then ${t.userId} is null
+			when ${t.channel} <> 'system' then ${t.userId} is not null
+			when ${t.userId} is null then ${t.action} in (${enumValues(ACCOUNT_ACTIONS)})
+			else ${t.action} in (${enumValues(SYSTEM_IMPORT_ACTIONS)}) end and
 		(${t.resourceType} is null) = (${t.resourceId} is null) and
 		(${t.resourceType} is null) = (${t.accessDay} is null) and
 		(${t.personIds} is null or (cardinality(${t.personIds}) > 0 and array_position(${t.personIds}, null) is null)) and
@@ -1367,7 +1369,7 @@ export const auditEvent = pgTable(
 			when ${t.action} in (${enumValues(TASK_ACTIONS)})
 				then num_nonnulls(${t.text}, ${t.personIds}, ${t.accountId}) = 0
 			when ${t.action} = 'workspace-op' then
-				${t.text} is not null and ${t.accountId} is null and ${t.channel} is not null
+				${t.text} is not null and ${t.accountId} is null
 			else false end`,
 		),
 	],
@@ -1706,7 +1708,7 @@ export const sourcingList = pgTable(
 		),
 		readPolicy(
 			"sourcing_list_visible",
-			sql`${SOURCING_ON} and (${ALL} or exists(select from auth_user u where u.id = ${SCOPE} and u.banned is not true and (u.id = ${t.ownerId} or (${t.visibility} = 'org' and exists(select from account_scope s where s.user_id=u.id and starts_with(${t.orgPath} || ${SEPARATOR}, s.org_path || ${SEPARATOR}))))))`,
+			sql`${SOURCING_ON} and (${ALL} or (${VIEWER_ACTIVE} and (${t.ownerId} = ${SCOPE} or (${t.visibility} = 'org' and ${sql.raw(orgVisibleToViewer(SCOPE_SETTING, "sourcing_list.org_path"))}))))`,
 		),
 	],
 );

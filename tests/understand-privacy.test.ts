@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { exploreAndCapture, OWNER, seed, seedStream, setup } from "./fixture";
 
 const teardown = await setup();
@@ -62,10 +63,14 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 	const capture = exploreAndCapture();
 	let steps: string[] = [];
 	try {
-		const { turnId, compile } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "推荐系统, company:星河科技",
-		});
+		const { turnId, compile } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "推荐系统, company:星河科技",
+			},
+			UI_ORIGIN,
+		);
 		assert.ok(compile);
 		await launchCompile(compile);
 		const turn = (await loadThread(OWNER, turnId))?.find(
@@ -123,7 +128,11 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 });
 
 test("接着说的一句话带着之前的对话：前面说过什么、条件怎么变的都在请求里", async () => {
-	const first = await createTurn(OWNER, { kind: "sentence", text: "推荐系统" });
+	const first = await createTurn(
+		OWNER,
+		{ kind: "sentence", text: "推荐系统" },
+		UI_ORIGIN,
+	);
 	assert.ok(first.compile);
 	await launchCompile(first.compile);
 	const capture = exploreAndCapture();
@@ -131,6 +140,7 @@ test("接着说的一句话带着之前的对话：前面说过什么、条件�
 		const next = await createTurn(
 			OWNER,
 			{ kind: "sentence", text: "推荐系统, company:星河科技" },
+			UI_ORIGIN,
 			first.turnId,
 		);
 		assert.ok(next.compile);
@@ -153,10 +163,14 @@ test("纯净寻才形态下理解流程同样不泄露姓名工号，且提示�
 	await withDeployment("search", async () => {
 		const capture = exploreAndCapture();
 		try {
-			const { turnId, compile } = await createTurn(OWNER, {
-				kind: "sentence",
-				text: "推荐系统, company:星河科技",
-			});
+			const { turnId, compile } = await createTurn(
+				OWNER,
+				{
+					kind: "sentence",
+					text: "推荐系统, company:星河科技",
+				},
+				UI_ORIGIN,
+			);
 			assert.ok(compile);
 			await launchCompile(compile);
 			const turn = (await loadThread(OWNER, turnId))?.find(

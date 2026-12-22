@@ -4,6 +4,7 @@ import { execute } from "#/capabilities/search/execute";
 import { saveVerdicts } from "#/capabilities/search/judged";
 import { loadVerificationPlan } from "#/capabilities/search/verify";
 import { changeList } from "#/capabilities/sourcing/lists";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { conditionsOfKeywords } from "#/kernel/search/keywords";
 import {
 	activeConditions,
@@ -89,6 +90,7 @@ export async function seedWorkbench(
 					tx,
 					ownerId,
 					say ?? labelsInSentence(activeConditions(spec)),
+					UI_ORIGIN,
 				);
 			});
 			if (say && scored.length) {

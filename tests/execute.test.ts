@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
@@ -729,10 +730,14 @@ describe("同一段经历出现在两份资料里：人事资料和上传的简�
 	test("只看得到简历那一份的账号照样看到这一段，不会因为去重变成没有", async () => {
 		const { createTurn } = await import("#/capabilities/search/turn-store");
 		const outsider = await account("hr.twin-outsider", ["合成别的集团"]);
-		const { turnId } = await createTurn(outsider, {
-			kind: "spec",
-			spec: query(atDingyou),
-		});
+		const { turnId } = await createTurn(
+			outsider,
+			{
+				kind: "spec",
+				spec: query(atDingyou),
+			},
+			UI_ORIGIN,
+		);
 		const outcome = evidence(await execute(query(atDingyou), turnId));
 		assert.deepEqual(ids(outcome.results), ["D1"]);
 		assert.equal(outcome.results[0]?.evidence.length, 1);

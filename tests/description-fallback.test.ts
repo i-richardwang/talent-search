@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { SQL } from "drizzle-orm";
+import { UI_ORIGIN } from "#/kernel/audit";
 import type { PatternFinding } from "#/kernel/search/trace";
 import { account, agentOn, judged, openSearch, seed, setup } from "./fixture";
 
@@ -121,7 +122,11 @@ test("关键词沿用原有说法和未解析原文，find 只返回可见原文
 test("小范围重复段按人计数，原文比例门槛保留少量命中", async () => {
 	const viewer = await account("tiny-description-scope", ["其余合成集团"]);
 	const query = { conditions: [judged("项目上线", [rare], "参与 SAP 上线")] };
-	const { turnId } = await createTurn(viewer, { kind: "spec", spec: query });
+	const { turnId } = await createTurn(
+		viewer,
+		{ kind: "spec", spec: query },
+		UI_ORIGIN,
+	);
 	const pending = await probe(query, turnId);
 	assert.equal(pending.conditions[0]?.people, 1);
 	const out = await execute(query, turnId);

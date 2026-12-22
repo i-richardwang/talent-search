@@ -171,11 +171,13 @@ async function seed(
 	log?.("验证预置搜索并创建个人寻访清单");
 	const { seedWorkbench } = await import("./workbench");
 	const results = await seedWorkbench(userId, people, now);
+	const { UI_ORIGIN } = await import("#/kernel/audit");
 	const { recordPeople } = await import("#/platform/audit/audit");
 	await recordPeople(gate, {
 		action: "view",
 		userId: userId(auditView.viewer),
 		personIds: [requiredId(people, auditView.person)],
+		origin: UI_ORIGIN,
 	});
 	await gate.query(
 		`with made as (

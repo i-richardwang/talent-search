@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { UI_ORIGIN } from "#/kernel/audit";
 import {
 	type QueryCondition,
 	type SearchSpec,
@@ -90,7 +91,12 @@ const expected = (syntax: string) => {
 };
 
 async function sentence(text: string, from?: string) {
-	const { turnId } = await createTurn(OWNER, { kind: "sentence", text }, from);
+	const { turnId } = await createTurn(
+		OWNER,
+		{ kind: "sentence", text },
+		UI_ORIGIN,
+		from,
+	);
 	const spec = await settle(turnId);
 	return { turnId, spec, words: wordsOf(spec) };
 }
@@ -105,6 +111,7 @@ async function talkedTo(query: string) {
 	const { turnId } = await createTurn(
 		OWNER,
 		{ kind: "spec", spec: { conditions } },
+		UI_ORIGIN,
 		root.turnId,
 	);
 	return turnId;
@@ -116,6 +123,7 @@ describe("补充需求", () => {
 		const pending = await createTurn(
 			OWNER,
 			{ kind: "sentence", text: "渠道运营" },
+			UI_ORIGIN,
 			root.turnId,
 		);
 		const completed = { conditions: parseQuery("算法, 渠道运营") };
@@ -133,6 +141,7 @@ describe("补充需求", () => {
 			appended = createTurn(
 				OWNER,
 				{ kind: "spec", spec: root.spec },
+				UI_ORIGIN,
 				root.turnId,
 			);
 			const deadline = Date.now() + 3000;
@@ -191,10 +200,14 @@ describe("补充需求", () => {
 	});
 
 	test("第一句话一提交就在最近搜索里：还没理解出来时没有条件、状态是处理中，理解完带上条件", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "合成新任务",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "合成新任务",
+			},
+			UI_ORIGIN,
+		);
 		const row = async () => (await recent()).find((r) => r.turnId === turnId);
 		assert.deepEqual(
 			[(await row())?.title, (await row())?.spec, (await row())?.status],
@@ -223,10 +236,14 @@ describe("补充需求", () => {
 	});
 
 	test("理解随这一轮写下开始：步骤逐条推给订阅方，理解完随条件一起写下，之后再订阅只收到结束", async () => {
-		const { turnId, compile } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId, compile } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		assert.ok(compile);
 		const started = await loadTurn(turnId);
 		assert.deepEqual(
@@ -270,10 +287,14 @@ describe("补充需求", () => {
 	});
 
 	test("理解到一半点停止：模型调用被掐断，这一轮记成已停止，可以重试", async () => {
-		const { turnId, compile } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId, compile } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		assert.ok(compile);
 		let asked = () => {};
 		const reached = new Promise<void>((resolve) => {
@@ -327,6 +348,7 @@ describe("补充需求", () => {
 		const { turnId } = await createTurn(
 			OWNER,
 			{ kind: "sentence", text: "带团队" },
+			UI_ORIGIN,
 			root.turnId,
 		);
 		const thread = (await loadThread(OWNER, turnId)) ?? [];
@@ -349,8 +371,8 @@ describe("补充需求", () => {
 			spec: { conditions: parseQuery(q) },
 		});
 		const [a, b] = await Promise.all([
-			createTurn(OWNER, spec("+算法"), root.turnId),
-			createTurn(OWNER, spec("算法, 后端"), root.turnId),
+			createTurn(OWNER, spec("+算法"), UI_ORIGIN, root.turnId),
+			createTurn(OWNER, spec("算法, 后端"), UI_ORIGIN, root.turnId),
 		]);
 		const ids = (await loadThread(OWNER, root.turnId))?.map((t) => t.id);
 		assert.equal(ids?.length, 3);
@@ -363,6 +385,7 @@ describe("补充需求", () => {
 		const { turnId } = await createTurn(
 			OWNER,
 			{ kind: "spec", spec: { conditions: parseQuery("+算法") } },
+			UI_ORIGIN,
 			root.turnId,
 		);
 		assert.deepEqual(
@@ -383,6 +406,7 @@ describe("补充需求", () => {
 				const { turnId } = await createTurn(
 					OWNER,
 					{ kind: "sentence", text: "就这样" },
+					UI_ORIGIN,
 					at,
 				);
 				await settle(turnId);
@@ -404,6 +428,7 @@ describe("补充需求", () => {
 				const { turnId } = await createTurn(
 					OWNER,
 					{ kind: "sentence", text: "换成找产品经理" },
+					UI_ORIGIN,
 					root.turnId,
 				);
 				return settle(turnId);
@@ -417,11 +442,13 @@ describe("补充需求", () => {
 		const stuck = await createTurn(
 			OWNER,
 			{ kind: "sentence", text: "渠道运营" },
+			UI_ORIGIN,
 			root.turnId,
 		);
 		const { turnId } = await createTurn(
 			OWNER,
 			{ kind: "sentence", text: "带团队" },
+			UI_ORIGIN,
 			stuck.turnId,
 		);
 		assert.equal(await loadTurn(stuck.turnId), null);
@@ -433,10 +460,15 @@ describe("补充需求", () => {
 	});
 
 	test("链头就没理解出来：下一句成了新的链头", async () => {
-		const stuck = await createTurn(OWNER, { kind: "sentence", text: "算法" });
+		const stuck = await createTurn(
+			OWNER,
+			{ kind: "sentence", text: "算法" },
+			UI_ORIGIN,
+		);
 		const { turnId } = await createTurn(
 			OWNER,
 			{ kind: "sentence", text: "渠道运营" },
+			UI_ORIGIN,
 			stuck.turnId,
 		);
 		assert.equal(await loadTurn(stuck.turnId), null);
@@ -449,11 +481,16 @@ describe("补充需求", () => {
 	});
 
 	test("第一句话没理解出来，改用关键词：填的条件取代它，成了新的链头", async () => {
-		const stuck = await createTurn(OWNER, { kind: "sentence", text: "算法" });
+		const stuck = await createTurn(
+			OWNER,
+			{ kind: "sentence", text: "算法" },
+			UI_ORIGIN,
+		);
 		const spec = { conditions: parseQuery("算法") };
 		const { turnId } = await createTurn(
 			OWNER,
 			{ kind: "spec", spec },
+			UI_ORIGIN,
 			stuck.turnId,
 		);
 		assert.deepEqual(
@@ -465,10 +502,14 @@ describe("补充需求", () => {
 
 describe("说明", () => {
 	test("那句话和可选的回答跟着这一轮写入；回答只是一句话，不带条件", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "北京的算法，有潜力",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "北京的算法，有潜力",
+			},
+			UI_ORIGIN,
+		);
 		await answering(
 			() => ({
 				conditions: drafted("算法"),
@@ -524,10 +565,14 @@ describe("说明", () => {
 	});
 
 	test("一条都搜不了的话是一个合法的结果：条件为空，那句话在", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "北京的",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "北京的",
+			},
+			UI_ORIGIN,
+		);
 		const spec = await answering(
 			() => ({
 				conditions: [],
@@ -551,6 +596,7 @@ describe("直接改条件", () => {
 		const tuned = await createTurn(
 			OWNER,
 			{ kind: "spec", spec: { conditions: parseQuery("+算法") } },
+			UI_ORIGIN,
 			root.turnId,
 		);
 		const row = await loadTurn(tuned.turnId);
@@ -574,10 +620,14 @@ describe("任务标题", () => {
 	});
 
 	test("没有说过话的搜索没有标题", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "spec",
-			spec: { conditions: parseQuery("算法") },
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "spec",
+				spec: { conditions: parseQuery("算法") },
+			},
+			UI_ORIGIN,
+		);
 		const [row] = (await recent()).filter((r) => r.turnId === turnId);
 		assert.equal(row?.title, null);
 	});
@@ -588,6 +638,7 @@ describe("关键词和说话写的是同一种搜索", () => {
 		createTurn(
 			OWNER,
 			{ kind: "spec", spec: { conditions: parseQuery(syntax) } },
+			UI_ORIGIN,
 			from,
 		);
 
@@ -623,6 +674,7 @@ describe("关键词和说话写的是同一种搜索", () => {
 					],
 				},
 			},
+			UI_ORIGIN,
 			root.turnId,
 		);
 		const said = await sentence("带团队", turnId);
@@ -651,10 +703,14 @@ describe("关键词和说话写的是同一种搜索", () => {
 
 describe("理解失败", () => {
 	test("模型报错时不写入，记下原因；重试换一次理解，能成立", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		const restore = breakUnderstanding();
 		try {
 			await assert.rejects(settle(turnId), /rejected/);
@@ -685,10 +741,14 @@ describe("理解失败", () => {
 	});
 
 	test("模型给了条件、校验后一个不剩：也是失败，不写入", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		await assert.rejects(
 			answering(
 				() => ({
@@ -707,10 +767,14 @@ describe("理解失败", () => {
 	});
 
 	test("条件和说明都空着：没作答，不写入", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		await assert.rejects(
 			answering(
 				() => ({ conditions: [], note: null }),
@@ -722,10 +786,14 @@ describe("理解失败", () => {
 	});
 
 	test("一部分条件无效也不发布剩余条件，不能静默放宽要求", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		await assert.rejects(
 			answering(
 				() => ({
@@ -746,10 +814,14 @@ describe("理解失败", () => {
 
 describe("写进记录的是提交检查录取的那份", () => {
 	test("次数用完仍有跑不了的条件：条件和说明都不发布", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		await assert.rejects(
 			answering(
 				() => ({
@@ -769,10 +841,14 @@ describe("写进记录的是提交检查录取的那份", () => {
 	});
 
 	test("执行才报错也不能发布，没通过的提交仍记在步骤里", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		await assert.rejects(
 			answering(
 				() => ({ conditions: [...drafted("算法"), lately], note: null }),
@@ -798,10 +874,14 @@ describe("写进记录的是提交检查录取的那份", () => {
 	});
 
 	test("AI 新条件缺判据不能退化成字面搜索，即使最后一次也不发布", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "本人做过算法研发",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "本人做过算法研发",
+			},
+			UI_ORIGIN,
+		);
 		await assert.rejects(
 			answering(
 				() => ({
@@ -824,10 +904,14 @@ describe("写进记录的是提交检查录取的那份", () => {
 	});
 
 	test("条件全都跑不了：按没作答失败，不写入", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		await assert.rejects(
 			answering(
 				() => ({ conditions: [sleeper], note: null }),
@@ -844,6 +928,7 @@ test("有判据也只编译一次，直接改条件立即生效且不能重试",
 	const edit = await createTurn(
 		OWNER,
 		{ kind: "spec", spec: root.spec },
+		UI_ORIGIN,
 		root.turnId,
 	);
 	assert.equal(edit.compile, null);
@@ -862,20 +947,28 @@ test("有判据也只编译一次，直接改条件立即生效且不能重试",
 
 describe("一轮只有一次理解", () => {
 	test("理解还在跑时点重试：什么都不做", async () => {
-		const { turnId } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		assert.equal(await restartTurn(OWNER, turnId), null);
 		await settle(turnId);
 		assert.equal(await restartTurn(OWNER, turnId), null, "理解好了也不再开始");
 	});
 
 	test("持有这次理解的进程没了：租约过期前不能重试，过期后读出来就是没完成，重试之后它写不进来", async () => {
-		const { turnId, compile: lost } = await createTurn(OWNER, {
-			kind: "sentence",
-			text: "算法",
-		});
+		const { turnId, compile: lost } = await createTurn(
+			OWNER,
+			{
+				kind: "sentence",
+				text: "算法",
+			},
+			UI_ORIGIN,
+		);
 		assert.ok(lost);
 		assert.equal(await restartTurn(OWNER, turnId), null, "租约还在，不换");
 		await pool.query(
@@ -1004,6 +1097,7 @@ describe("一次找人任务只属于发起它的账号", () => {
 		const failed = await createTurn(
 			OWNER,
 			{ kind: "sentence", text: "渠道运营" },
+			UI_ORIGIN,
 			mine.turnId,
 		);
 		const restore = breakUnderstanding();
@@ -1022,16 +1116,25 @@ describe("一次找人任务只属于发起它的账号", () => {
 		);
 		assert.equal(await loadThread(OTHER, mine.turnId), null);
 		await assert.rejects(
-			createTurn(OTHER, { kind: "sentence", text: "带团队" }, mine.turnId),
+			createTurn(
+				OTHER,
+				{ kind: "sentence", text: "带团队" },
+				UI_ORIGIN,
+				mine.turnId,
+			),
 			/要修改的查询记录不存在/,
 		);
 		assert.deepEqual(await deleteSearch(OTHER, mine.turnId), []);
 		assert.ok(await loadTurn(mine.turnId), "别人的删除没有删掉它");
 
-		const theirs = await createTurn(OTHER, {
-			kind: "spec",
-			spec: { conditions: parseQuery("产品经理") },
-		});
+		const theirs = await createTurn(
+			OTHER,
+			{
+				kind: "spec",
+				spec: { conditions: parseQuery("产品经理") },
+			},
+			UI_ORIGIN,
+		);
 		assert.deepEqual(
 			(await listRecent(OTHER, 50)).map((row) => row.turnId),
 			[theirs.turnId],

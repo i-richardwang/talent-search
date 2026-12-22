@@ -5,6 +5,7 @@ import {
 	type PhraseLink,
 	pruneOrphanPhrases,
 } from "#/capabilities/corpus/phrases";
+import { type AuditOrigin, SYSTEM_ORIGIN } from "#/kernel/audit";
 import {
 	assertPublishable,
 	cleanExperience,
@@ -45,6 +46,8 @@ import type {
 type RecruitingImportOptions = {
 	actorId: string;
 	batchLabel?: string;
+	/** 经由的入口，缺省为命令行。 */
+	origin?: AuditOrigin;
 };
 
 type RecruitingImportSummary = {
@@ -435,6 +438,7 @@ export async function importRecruitingBatch(
 	options: RecruitingImportOptions,
 ): Promise<RecruitingImportSummary> {
 	const namespace = `${batch.source.replaceAll("%", "%25").replaceAll(":", "%3A")}:`;
+	const { origin = SYSTEM_ORIGIN } = options;
 	const batchLabel = options.batchLabel?.trim() || "批量导入档案";
 	const summary = await withTransaction(async (c) => {
 		await identityLock(c);
@@ -458,11 +462,13 @@ export async function importRecruitingBatch(
 			action: "talent-add",
 			userId: options.actorId,
 			personIds: [...profiles.created],
+			origin,
 		});
 		await recordPeople(c, {
 			action: "talent-link",
 			userId: options.actorId,
 			personIds: [...updated],
+			origin,
 		});
 		return {
 			people: profiles.people,

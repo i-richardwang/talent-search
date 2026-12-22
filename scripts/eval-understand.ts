@@ -30,6 +30,7 @@ import { execute, selection } from "#/capabilities/search/execute";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { vocabulary } from "#/capabilities/search/search";
 import { createTurn, deleteSearch } from "#/capabilities/search/turn-store";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { internalWordsIn } from "#/kernel/internal-words";
 import { ORG_SEPARATOR } from "#/kernel/org";
 import {
@@ -251,10 +252,14 @@ try {
 	for (const c of cases) {
 		const problems: string[] = [];
 		let summary = "";
-		const { turnId: rootTurnId } = await createTurn(EVAL_ACCOUNT, {
-			kind: "sentence",
-			text: c.say,
-		});
+		const { turnId: rootTurnId } = await createTurn(
+			EVAL_ACCOUNT,
+			{
+				kind: "sentence",
+				text: c.say,
+			},
+			UI_ORIGIN,
+		);
 		try {
 			const record = async () => {};
 			const result = await understand(

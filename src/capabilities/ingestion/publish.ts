@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import { appendTouch } from "#/capabilities/pool/person-touches";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { DomainError } from "#/kernel/errors";
 import {
 	assertPublishable,
@@ -201,6 +202,7 @@ async function publish(
 			action: existing ? "talent-link" : "talent-add",
 			userId: t.owner_id,
 			personIds: [id],
+			origin: UI_ORIGIN,
 		});
 	if (t.touch) await appendTouch(c, t.owner_id, id, t.touch);
 	await c.query(

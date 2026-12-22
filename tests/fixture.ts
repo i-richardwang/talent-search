@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { UI_ORIGIN } from "#/kernel/audit";
 import type { Engagement } from "#/kernel/engagement";
 import type { Resume } from "#/kernel/resume";
 import { TRUE } from "#/kernel/search/predicate";
@@ -1056,10 +1057,14 @@ export async function addExternalCandidate({
 
 export async function openSearch(): Promise<string> {
 	const { createTurn } = await import("#/capabilities/search/turn-store");
-	const { turnId } = await createTurn(OWNER, {
-		kind: "spec",
-		spec: { conditions: [claim("合成")] },
-	});
+	const { turnId } = await createTurn(
+		OWNER,
+		{
+			kind: "spec",
+			spec: { conditions: [claim("合成")] },
+		},
+		UI_ORIGIN,
+	);
 	return turnId;
 }
 

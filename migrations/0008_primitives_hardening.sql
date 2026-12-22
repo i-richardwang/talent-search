@@ -3,6 +3,9 @@
 -- operation_commit：幂等回执记下操作的指纹，同一个键换了操作就拒绝；升级前的回执没有记，留空串。
 -- copilot_message：提议带上整批预检的指纹，升级前的提议没有，执行时重新预检；只存定稿，回复中的内容只在运行事件里，
 --   升级时还标着回复中的消息已经没有进程在跑，改记为没有完成。
+-- audit_event：除外部解析服务领取经历外，每条都要有入口；以前漏记的补成页面（没有账号的是命令行）。
+--   命令行导入候选人记在负责的账号名下，入口是 system。
+-- sourcing_list：可见范围改用与人员资料同一条组织归属规则，结果不变。
 
 ALTER TABLE "person_touch" ADD COLUMN "recorded_day" date;
 UPDATE "person_touch" SET "recorded_day" = "created_at"::date;
@@ -118,3 +121,37 @@ DROP INDEX "copilot_message_one_running";
 ALTER TABLE "copilot_message"
 	DROP CONSTRAINT "copilot_message_status_1",
 	ADD CONSTRAINT "copilot_message_status_2" CHECK ("copilot_message"."status" in ('done','stopped','failed'));
+
+ALTER TABLE "audit_event" DROP CONSTRAINT "audit_event_actor_subject_v3";
+UPDATE "audit_event" SET "channel" = case when "user_id" is null then 'system' else 'ui' end
+WHERE "channel" IS NULL AND "action" <> 'derive-read';
+ALTER TABLE "audit_event" ADD CONSTRAINT "audit_event_actor_subject_v4" CHECK (
+		("audit_event"."channel" is null) = ("audit_event"."action" = 'derive-read') and
+		("audit_event"."channel" is null or "audit_event"."channel" in ('ui','copilot','mcp','system')) and
+		case
+			when "audit_event"."channel" is null then "audit_event"."user_id" is null
+			when "audit_event"."channel" <> 'system' then "audit_event"."user_id" is not null
+			when "audit_event"."user_id" is null then "audit_event"."action" in ('create-account','reset-password','grant-admin','revoke-admin','disable-account','enable-account','set-scope','create-token','revoke-token')
+			else "audit_event"."action" in ('talent-add','talent-link') end and
+		("audit_event"."resource_type" is null) = ("audit_event"."resource_id" is null) and
+		("audit_event"."resource_type" is null) = ("audit_event"."access_day" is null) and
+		("audit_event"."person_ids" is null or (cardinality("audit_event"."person_ids") > 0 and array_position("audit_event"."person_ids", null) is null)) and
+		case
+			when "audit_event"."resource_type" is not null then
+				"audit_event"."action" in ('view','resume-preview','resume-download') and
+				"audit_event"."resource_type" in ('person','resume-file','pending-resume') and
+				"audit_event"."text" is null and "audit_event"."account_id" is null and
+				("audit_event"."person_ids" is not null or "audit_event"."resource_type" = 'pending-resume')
+			when "audit_event"."action" in ('view','resume-preview','resume-download','derive-read','export','talent-add','talent-link','talent-remove') then
+				"audit_event"."person_ids" is not null and "audit_event"."text" is null and "audit_event"."account_id" is null
+			when "audit_event"."action" = 'search' then "audit_event"."text" is not null and "audit_event"."person_ids" is null and "audit_event"."account_id" is null
+			when "audit_event"."action" in ('create-account','reset-password','grant-admin','revoke-admin','disable-account','enable-account','set-scope','create-token','revoke-token') then
+				"audit_event"."account_id" is not null and "audit_event"."person_ids" is null
+			when "audit_event"."action" in ('request-derive','request-review','enable-derive-schedule','disable-derive-schedule')
+				then num_nonnulls("audit_event"."text", "audit_event"."person_ids", "audit_event"."account_id") = 0
+			when "audit_event"."action" = 'workspace-op' then
+				"audit_event"."text" is not null and "audit_event"."account_id" is null
+			else false end);
+
+ALTER POLICY "sourcing_list_visible" ON "sourcing_list" USING ((coalesce(current_setting('talent.modules', true), '') = '*' or strpos(',' || coalesce(current_setting('talent.modules', true), '') || ',', ',sourcing,') > 0) and (current_setting('talent.scope', true) = '*' or (exists(select from auth_user u where u.id=current_setting('talent.scope', true) and u.banned is not true) and ("sourcing_list"."owner_id" = current_setting('talent.scope', true) or ("sourcing_list"."visibility" = 'org' and sourcing_list.org_path || '>' ^@ any(array(
+		select granted.org_path || '>' from account_scope granted where granted.user_id=current_setting('talent.scope', true))))))));

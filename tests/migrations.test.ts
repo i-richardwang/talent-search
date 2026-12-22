@@ -1370,7 +1370,7 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 		);
 	});
 
-	test("升级后：存量的维护记录补上入口，其余审计原样留着", async () => {
+	test("升级后：存量的审计补上入口，令牌做的认得出来，领取经历的没有入口", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0005_operations_audit",
 			"0006_unified_run",
@@ -1398,10 +1398,10 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 					null,
 					"mcp",
 				],
-				["u-a", "view", null, ["P1"], null, null],
-				["u-a", "view", null, ["P1"], null, null],
-				["u-a", "search", "推荐系统", null, null, null],
-				["u-a", "create-account", null, null, "u-b", null],
+				["u-a", "view", null, ["P1"], null, "ui"],
+				["u-a", "view", null, ["P1"], null, "ui"],
+				["u-a", "search", "推荐系统", null, null, "ui"],
+				["u-a", "create-account", null, null, "u-b", "ui"],
 				[null, "derive-read", null, ["P1"], null, null],
 			].map(([user_id, action, text, person_ids, account_id, channel]) => ({
 				user_id,
@@ -1420,7 +1420,7 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 			owned(
 				"insert into audit_event (user_id, action, text) values ('u-a', 'workspace-op', '没有入口')",
 			),
-			/audit_event_actor_subject_v3/,
+			/audit_event_actor_subject_v4/,
 		);
 		const view = `insert into audit_event (user_id, action, person_ids, channel, resource_type, resource_id, access_day)
 			values ('u-a', 'view', array['P1'], 'ui', 'person', 'P1', current_date)`;
@@ -1442,7 +1442,7 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 			owned(
 				"insert into audit_event (user_id, action, text, channel) values (null, 'search', '合成', 'system')",
 			),
-			/audit_event_actor_subject_v3/,
+			/audit_event_actor_subject_v4/,
 		);
 	});
 
@@ -1974,6 +1974,13 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 			insert into copilot_message (session_id, role, status, text, activities, searches) values
 				('00000000-0000-4000-8000-000000000001', 'assistant', 'running', '说到一半',
 					'[{"id":"a","label":"查看寻访清单","state":"running"}]', '[{"turnId":"t-1","title":"合成","status":"running"}]');
+			insert into audit_event (user_id, action, text, person_ids, account_id, channel) values
+				('u-a', 'search', '推荐系统', null, null, null),
+				('u-a', 'talent-add', null, array['P1'], null, null),
+				('u-a', 'request-derive', null, null, null, null),
+				('u-a', 'workspace-op', '登记联系 1 人', null, null, 'copilot'),
+				(null, 'disable-account', null, null, 'u-a', 'system'),
+				(null, 'derive-read', null, array['P1'], null, null);
 		`);
 	});
 
@@ -2029,6 +2036,29 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 					},
 				},
 			],
+		);
+	});
+
+	test("升级后：漏记入口的审计补成页面，已有的不动；此后没有入口的写不进来", async () => {
+		assert.deepEqual(
+			await owned("select action, channel from audit_event order by id"),
+			[
+				{ action: "search", channel: "ui" },
+				{ action: "talent-add", channel: "ui" },
+				{ action: "request-derive", channel: "ui" },
+				{ action: "workspace-op", channel: "copilot" },
+				{ action: "disable-account", channel: "system" },
+				{ action: "derive-read", channel: null },
+			],
+		);
+		await assert.rejects(
+			owned(
+				"insert into audit_event (user_id, action, text) values ('u-a', 'search', '算法')",
+			),
+			/audit_event_actor_subject_v4/,
+		);
+		await owned(
+			"insert into audit_event (user_id, action, person_ids, channel) values ('u-a', 'talent-link', array['P1'], 'system')",
 		);
 	});
 

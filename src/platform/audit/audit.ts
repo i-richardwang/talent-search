@@ -6,11 +6,13 @@ import {
 	type AccountAction,
 	type AuditAction,
 	type AuditChannel,
+	type AuditOrigin,
 	type AuditResource,
 	type AuditView,
 	type PEOPLE_ACTIONS,
 	type ResourceViewAction,
 	type RetiredAccessAction,
+	type TaskAction,
 } from "#/kernel/audit";
 import { pageAt, type TablePage, tablePage } from "#/kernel/paging";
 import { escapeLike } from "#/kernel/sql";
@@ -26,9 +28,6 @@ type WritablePeopleAction = Exclude<
 	RetiredAccessAction
 >;
 
-/** 操作经由的入口与所用令牌，随每条审计一起落库。 */
-export type AuditOrigin = { channel: AuditChannel; tokenId: string | null };
-
 export function originOf(
 	actor: Pick<Actor, "auth">,
 	channel: Exclude<AuditChannel, "system">,
@@ -39,23 +38,27 @@ export function originOf(
 	};
 }
 
-type PeopleEvent = { personIds: readonly string[]; origin?: AuditOrigin } & (
-	| { action: "derive-read"; userId?: never }
-	| { action: Exclude<WritablePeopleAction, "derive-read">; userId: string }
+type PeopleEvent = { personIds: readonly string[] } & (
+	| { action: "derive-read"; userId?: never; origin?: never }
+	| {
+			action: Exclude<WritablePeopleAction, "derive-read">;
+			userId: string;
+			origin: AuditOrigin;
+	  }
 );
 
 export async function recordSearch(
 	store: Store,
 	userId: string,
 	text: string,
-	origin?: AuditOrigin,
+	{ channel, tokenId }: AuditOrigin,
 ) {
 	await store.insert(auditEvent).values({
 		userId,
 		action: "search",
 		text,
-		channel: origin?.channel,
-		tokenId: origin?.tokenId,
+		channel,
+		tokenId,
 	});
 }
 
@@ -93,7 +96,7 @@ export async function recordView(
 		action: ResourceViewAction;
 		resource: { type: AuditResource; id: string };
 		personIds: readonly string[];
-		origin?: AuditOrigin;
+		origin: AuditOrigin;
 	},
 ) {
 	await client.query(
@@ -105,8 +108,8 @@ export async function recordView(
 			action,
 			userId,
 			personIds.length ? [...new Set(personIds)] : null,
-			origin?.channel ?? null,
-			origin?.tokenId ?? null,
+			origin.channel,
+			origin.tokenId,
 			resource.type,
 			resource.id,
 		],
@@ -141,7 +144,24 @@ export async function recordWorkspaceOp(
 	);
 }
 
-/** 命令行维护没有登录账号：userId 为空、入口记成 system。 */
+/** 后台任务的请求与自动解析的开关；返回事件编号，任务凭它记下是谁发起的。 */
+export async function recordTaskEvent(
+	store: Store,
+	{
+		userId,
+		action,
+		origin: { channel, tokenId },
+	}: { userId: string; action: TaskAction; origin: AuditOrigin },
+): Promise<number> {
+	const [event] = await store
+		.insert(auditEvent)
+		.values({ userId, action, channel, tokenId })
+		.returning({ id: auditEvent.id });
+	if (!event) throw new Error("未能记录任务操作");
+	return event.id;
+}
+
+/** 命令行维护没有登录账号：userId 为空、入口是 SYSTEM_ORIGIN。 */
 export async function recordAccount(
 	store: Store,
 	{
@@ -149,11 +169,13 @@ export async function recordAccount(
 		action,
 		accountId,
 		text,
+		origin: { channel, tokenId },
 	}: {
 		userId: string | null;
 		action: AccountAction;
 		accountId: string;
 		text?: string;
+		origin: AuditOrigin;
 	},
 ) {
 	await store.insert(auditEvent).values({
@@ -161,7 +183,8 @@ export async function recordAccount(
 		action,
 		accountId,
 		text,
-		channel: userId === null ? "system" : "ui",
+		channel,
+		tokenId,
 	});
 }
 

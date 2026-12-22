@@ -2,14 +2,15 @@ import "@tanstack/react-start/server-only";
 import { sql, TransactionRollbackError } from "drizzle-orm";
 import { fromDrizzle, PgBoss, type UpdateQueueOptions } from "pg-boss";
 import { z } from "zod";
+import { UI_ORIGIN } from "#/kernel/audit";
 import {
 	AUTOMATIC_TRIGGERS,
 	type Rejudge,
 	rejudgeOf,
 	type TaskKind,
 } from "#/kernel/task";
+import { recordTaskEvent } from "#/platform/audit/audit";
 import { db } from "#/platform/db";
-import { auditEvent } from "#/platform/db/schema";
 import { moduleEnabled } from "#/platform/runtime/deployment";
 
 export type JobKind = Exclude<TaskKind, "sync">;
@@ -108,26 +109,23 @@ export async function enqueueManualTask(
 ) {
 	try {
 		return await db.transaction(async (tx) => {
-			const [event] = await tx
-				.insert(auditEvent)
-				.values({
-					userId,
-					action: `request-${kind}`,
-				})
-				.returning({ id: auditEvent.id });
-			if (!event) throw new Error("未记录任务请求");
+			const requestEventId = await recordTaskEvent(tx, {
+				userId,
+				action: `request-${kind}`,
+				origin: UI_ORIGIN,
+			});
 			const job = await boss.send(
 				kind,
 				{
 					trigger: "admin",
-					requestEventId: event.id,
+					requestEventId,
 					...options,
 				} satisfies z.input<typeof jobPayload>,
 				{
 					db: fromDrizzle(tx, sql),
 					singletonKey: jobKey({
 						trigger: "admin",
-						requestEventId: event.id,
+						requestEventId,
 						rejudge: "rejudge" in options ? options.rejudge : undefined,
 					}),
 				},

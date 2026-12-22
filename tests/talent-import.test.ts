@@ -470,10 +470,21 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		experiences: [{ ...job, description: "另一项工作" }],
 	});
 	assert.equal(other.status, "review");
-	assert.ok(
-		(await api.reviewImport(OWNER, other.id)).candidates.some(
-			(c) => c.personId === first.person_id,
-		),
+	for (let i = 0; i < 2; i++)
+		assert.ok(
+			(await api.reviewImport(OWNER, other.id)).candidates.some(
+				(c) => c.personId === first.person_id,
+			),
+		);
+	assert.deepEqual(
+		(
+			await pool.query(
+				"select action, channel, person_ids from audit_event where resource_type='pending-resume' and resource_id=$1",
+				[other.id],
+			)
+		).rows,
+		[{ action: "view", channel: "ui", person_ids: [first.person_id] }],
+		"同一天反复打开同一份待确认的简历只留一条",
 	);
 	await api.decideImport(OWNER, other.id, { action: "new" });
 	assert.notEqual((await state(other.id)).person_id, first.person_id);

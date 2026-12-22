@@ -198,7 +198,10 @@ export async function executeQuery<O = Record<string, unknown>>(
 	const refusal = refusalOf(query, actor, channel);
 	if (refusal) throw new DomainError(refusal);
 	const input = queryInput(query, actor).parse(raw);
-	const output = await query.run(actor, input, context);
+	const output = await query.run(actor, input, {
+		...context,
+		origin: originOf(actor, channel),
+	});
 	await audit(query.audit, actor, channel, input, output);
 	return output as O;
 }

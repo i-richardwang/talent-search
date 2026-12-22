@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import { account, addSource, ORG, seed, setup } from "./fixture";
@@ -63,8 +64,9 @@ before(async () => {
 	await pool.query("update experience set extract_applied=person_id");
 	ride = await account("hr.ride", [RIDE]);
 	none = await account("hr.none", []);
-	chain = (await createTurn(ride, { kind: "spec", spec: query(everyone) }))
-		.turnId;
+	chain = (
+		await createTurn(ride, { kind: "spec", spec: query(everyone) }, UI_ORIGIN)
+	).turnId;
 });
 
 const query = (...conditions: QueryCondition[]): SearchSpec => ({ conditions });
@@ -199,10 +201,14 @@ describe("交给模型的经历文字不因查看者而异", () => {
 		);
 		assert.ok(who);
 		const seen = async (account: string) => {
-			const { turnId } = await createTurn(account, {
-				kind: "spec",
-				spec: query(everyone),
-			});
+			const { turnId } = await createTurn(
+				account,
+				{
+					kind: "spec",
+					spec: query(everyone),
+				},
+				UI_ORIGIN,
+			);
 			const segments = await withCorpusSnapshot({ chain: turnId }, (store) =>
 				readSegments(store, [who.id]),
 			);

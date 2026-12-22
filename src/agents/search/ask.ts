@@ -47,11 +47,12 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 		run: async (
 			actor,
 			{ query, fromTurnId, limit },
-			{ signal, progress, artifact },
+			{ signal, progress, artifact, origin },
 		) => {
 			const { turnId, compile } = await createTurn(
 				actor.id,
 				{ kind: "sentence", text: query },
+				origin,
 				fromTurnId,
 			);
 			artifact?.("search", {

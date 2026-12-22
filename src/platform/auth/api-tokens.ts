@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
+import { UI_ORIGIN } from "#/kernel/audit";
 import type { TokenScope, TokenStatus, TokenSummary } from "#/kernel/auth";
 import {
 	abilitiesOf,
@@ -110,6 +111,7 @@ export async function createApiToken(userId: string, input: TokenRequest) {
 		});
 		await recordAccount(tx, {
 			userId,
+			origin: UI_ORIGIN,
 			action: "create-token",
 			accountId: userId,
 			text: tokenNote(token.slice(0, PREFIX_LENGTH), scope),
@@ -153,6 +155,7 @@ export async function revokeApiToken(userId: string, tokenId: string) {
 			.where(eq(apiToken.id, tokenId));
 		await recordAccount(tx, {
 			userId,
+			origin: UI_ORIGIN,
 			action: "revoke-token",
 			accountId: userId,
 			text: tokenNote(token.prefix, token.scope),

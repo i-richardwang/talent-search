@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { UI_ORIGIN } from "#/kernel/audit";
 import type { SearchFilters } from "#/kernel/search/params";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import {
@@ -107,10 +108,14 @@ before(async () => {
 	other = await login("verify.b", [ORG]);
 });
 async function turnOf(actor: Session, conditions: QueryCondition[]) {
-	const { turnId, compile } = await createTurn(actor.id, {
-		kind: "sentence",
-		text: "研发",
-	});
+	const { turnId, compile } = await createTurn(
+		actor.id,
+		{
+			kind: "sentence",
+			text: "研发",
+		},
+		UI_ORIGIN,
+	);
 	assert.ok(compile);
 	await settleCompile(compile, { spec: { conditions } }, []);
 	return turnId;
@@ -151,10 +156,14 @@ const success = {
 	],
 };
 test("鉴权、来源、请求上限、归属和编译状态先于流", async () => {
-	const { turnId } = await createTurn(owner.id, {
-		kind: "sentence",
-		text: "研发",
-	});
+	const { turnId } = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "研发",
+		},
+		UI_ORIGIN,
+	);
 	assert.equal((await post(turnId, ids, { ...owner, cookie: "" })).status, 401);
 	assert.equal(
 		(await post(turnId, ids, owner, undefined, "https://other.invalid")).status,
@@ -205,10 +214,14 @@ test("理解进度的订阅：鉴权、来源和归属先于流；每条事件�
 				return [Number(id.slice(4)), JSON.parse(data.slice(6))] as const;
 			});
 
-	const { turnId, compile } = await createTurn(owner.id, {
-		kind: "sentence",
-		text: "研发",
-	});
+	const { turnId, compile } = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "研发",
+		},
+		UI_ORIGIN,
+	);
 	assert.ok(compile);
 	assert.equal((await call(turnId, { cookie: "" })).status, 401);
 	assert.equal(
@@ -248,10 +261,14 @@ test("理解进度的订阅：鉴权、来源和归属先于流；每条事件�
 		restore();
 	}
 
-	const pending = await createTurn(owner.id, {
-		kind: "sentence",
-		text: "研发",
-	});
+	const pending = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "研发",
+		},
+		UI_ORIGIN,
+	);
 	assert.ok(pending.compile);
 	const reading = frames(await call(pending.turnId));
 	assert.deepEqual(
@@ -476,10 +493,14 @@ test("断开连接取消在途核验，队列停止，未落盘", async () => {
 });
 
 test("按同一套条件和沙箱谓词召回，多条件中有一个失败就不写入该人的任何新结论", async () => {
-	const { turnId, compile } = await createTurn(owner.id, {
-		kind: "sentence",
-		text: "多条件",
-	});
+	const { turnId, compile } = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "多条件",
+		},
+		UI_ORIGIN,
+	);
 	assert.ok(compile);
 	const query = {
 		conditions: [
@@ -785,10 +806,14 @@ test("不在这次搜索名单上的人不核验：没过确定的条件、被�
 });
 
 test("加分核验失败保留必须条件已决的符合与不符", async () => {
-	const { turnId, compile } = await createTurn(owner.id, {
-		kind: "sentence",
-		text: "已决状态",
-	});
+	const { turnId, compile } = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "已决状态",
+		},
+		UI_ORIGIN,
+	);
 	assert.ok(compile);
 	const required = "研发已决";
 	await settleCompile(

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { eq } from "drizzle-orm";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { SYSTEM_ORIGIN, UI_ORIGIN } from "#/kernel/audit";
 import { OWNER, seed, setup, violates } from "./fixture";
 
 const teardown = await setup();
@@ -22,17 +24,27 @@ const told = async (needle = "") =>
 	]);
 
 test("搜索和记录同一个事务写下：说的话或改完的条件；没写成的一轮不留痕，删掉搜索不带走它", async () => {
-	const { turnId } = await createTurn(OWNER, {
-		kind: "spec",
-		spec: { conditions: parseQuery("算法") },
-	});
+	const { turnId } = await createTurn(
+		OWNER,
+		{
+			kind: "spec",
+			spec: { conditions: parseQuery("算法") },
+		},
+		UI_ORIGIN,
+	);
 	await createTurn(
 		OWNER,
 		{ kind: "spec", spec: { conditions: parseQuery("产品经理") } },
+		UI_ORIGIN,
 		turnId,
 	);
 	await assert.rejects(
-		createTurn(OWNER, { kind: "sentence", text: "带团队" }, "no-such-turn"),
+		createTurn(
+			OWNER,
+			{ kind: "sentence", text: "带团队" },
+			UI_ORIGIN,
+			"no-such-turn",
+		),
 	);
 	await deleteSearch(OWNER, turnId);
 	assert.deepEqual(await told(), [
@@ -51,11 +63,13 @@ test("用户操作和资料访问共享同一次批量访问，一次外部取�
 		action: "view",
 		userId: OWNER,
 		personIds: ids.slice(0, 1),
+		origin: UI_ORIGIN,
 	});
 	await recordPeople(pool, {
 		action: "resume-download",
 		userId: OWNER,
 		personIds: ids,
+		origin: UI_ORIGIN,
 	});
 	await recordPeople(pool, { action: "derive-read", personIds: ids });
 	await recordPeople(pool, { action: "derive-read", personIds: [] });
@@ -116,7 +130,11 @@ test("一行只有一个对象：搜索带内容，查看和导出带人，管�
 		{ action: "view" as const, text: "算法" },
 		{ action: "export" as const },
 		{ action: "export" as const, personIds: [] },
-		{ action: "derive-read" as const, personIds: ["synthetic-1"] },
+		{
+			action: "derive-read" as const,
+			personIds: ["synthetic-1"],
+			channel: null,
+		},
 		{ action: "view" as const, accountId: OWNER },
 		{ action: "disable-account" as const, personIds: ["synthetic-1"] },
 		{ action: "create-account" as const },
@@ -127,14 +145,24 @@ test("一行只有一个对象：搜索带内容，查看和导出带人，管�
 			action: "workspace-op" as const,
 			text: "登记联系 1 人",
 			accountId: OWNER,
-			channel: "ui" as const,
 		},
-		// 写操作必须记下经由的入口。
-		{ action: "workspace-op" as const, text: "登记联系 1 人" },
-		// system 是没有登录账号的命令行维护：有账号的行不能记成它，它也只用于账号管理。
+		// 除了外部解析服务领取经历，每条都要记下经由的入口。
+		{
+			action: "workspace-op" as const,
+			text: "登记联系 1 人",
+			channel: null,
+		},
+		{ action: "search" as const, text: "算法", channel: null },
+		{ action: "request-derive" as const, channel: null },
+		// 入口是命令行时：维护账号没有操作人，有账号负责的只能是导入候选人。
 		{
 			action: "create-account" as const,
 			accountId: OWNER,
+			channel: "system" as const,
+		},
+		{
+			action: "view" as const,
+			personIds: ["synthetic-1"],
 			channel: "system" as const,
 		},
 		// 单份资源的查看要资源类型、编号与日期三样齐全。
@@ -153,18 +181,33 @@ test("一行只有一个对象：搜索带内容，查看和导出带人，管�
 		},
 	])
 		await assert.rejects(
-			db.insert(auditEvent).values({ userId: OWNER, ...row }),
-			violates("audit_event_actor_subject_v3"),
+			db.insert(auditEvent).values({ userId: OWNER, channel: "ui", ...row }),
+			violates("audit_event_actor_subject_v4"),
 		);
-	await assert.rejects(
-		db.insert(auditEvent).values({
-			userId: null,
-			action: "search",
-			text: "算法",
+	for (const row of [
+		{ action: "search" as const, text: "算法", channel: "system" as const },
+		{ action: "search" as const, text: "算法", channel: "ui" as const },
+		{
+			action: "derive-read" as const,
+			personIds: ["synthetic-1"],
+			channel: "ui" as const,
+		},
+	])
+		await assert.rejects(
+			db.insert(auditEvent).values({ userId: null, ...row }),
+			violates("audit_event_actor_subject_v4"),
+		);
+	const [imported] = await db
+		.insert(auditEvent)
+		.values({
+			userId: OWNER,
+			action: "talent-add",
+			personIds: ["synthetic-1"],
 			channel: "system",
-		}),
-		violates("audit_event_actor_subject_v3"),
-	);
+		})
+		.returning({ id: auditEvent.id });
+	assert.ok(imported, "命令行导入候选人记在负责的账号名下");
+	await db.delete(auditEvent).where(eq(auditEvent.id, imported.id));
 });
 
 test("查看单份资源同一天只留一条；命令行维护账号没有操作人，记成命令行维护", async () => {
@@ -174,7 +217,7 @@ test("查看单份资源同一天只留一条；命令行维护账号没有操�
 			action: "view",
 			resource: { type: "person", id: "synthetic-day" },
 			personIds: ["synthetic-day"],
-			origin: { channel: "ui", tokenId: null },
+			origin: UI_ORIGIN,
 		});
 	await view();
 	await view();
@@ -183,6 +226,7 @@ test("查看单份资源同一天只留一条；命令行维护账号没有操�
 		action: "resume-preview",
 		resource: { type: "resume-file", id: "synthetic-day" },
 		personIds: ["synthetic-day"],
+		origin: UI_ORIGIN,
 	});
 	const { rows } = await pool.query<{ action: string; n: number }>(
 		`select action,count(*)::int as n from audit_event where resource_id='synthetic-day' group by action order by action`,
@@ -209,6 +253,7 @@ test("查看单份资源同一天只留一条；命令行维护账号没有操�
 		userId: null,
 		action: "disable-account",
 		accountId: OWNER,
+		origin: SYSTEM_ORIGIN,
 	});
 	const listed = await listAudit("命令行维护", 1);
 	assert.deepEqual(
@@ -220,7 +265,7 @@ test("查看单份资源同一天只留一条；命令行维护账号没有操�
 test("手动运行关联请求，只有解析可以登记已处理的段数", async () => {
 	const [request] = await db
 		.insert(auditEvent)
-		.values({ userId: OWNER, action: "request-derive" })
+		.values({ userId: OWNER, action: "request-derive", channel: "ui" })
 		.returning({ id: auditEvent.id });
 	assert.ok(request);
 	for (const [trigger, event] of [

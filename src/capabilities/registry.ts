@@ -1,7 +1,11 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
 import type { z } from "zod";
-import type { AuditResource, ResourceViewAction } from "#/kernel/audit";
+import type {
+	AuditOrigin,
+	AuditResource,
+	ResourceViewAction,
+} from "#/kernel/audit";
 import type { Ability } from "#/kernel/auth";
 import type { ModuleId } from "#/kernel/modules";
 import type { TrustZone } from "#/kernel/trust-zones";
@@ -62,7 +66,7 @@ export type QueryCapability<
 	serial?: true;
 	description: string | ((actor: Actor, channel: Channel) => string);
 	input: S | ((actor: Actor) => S);
-	run: (actor: Actor, input: z.output<S>, context: RunContext) => Promise<O>;
+	run: (actor: Actor, input: z.output<S>, context: QueryContext) => Promise<O>;
 };
 
 export type RunContext = {
@@ -70,6 +74,8 @@ export type RunContext = {
 	progress?: (label: string) => void;
 	artifact?: (kind: string, payload: unknown) => void;
 };
+/** origin 由执行器按通道与令牌给出，会留下业务记录的查询据此写审计。 */
+export type QueryContext = RunContext & { origin: AuditOrigin };
 
 export type AnyQuery = QueryCapability<z.ZodObject, Record<string, unknown>>;
 

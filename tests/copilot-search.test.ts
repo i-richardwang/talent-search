@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { historyKey } from "#/kernel/history";
 import type {
 	CopilotStreamEvent,
@@ -255,6 +256,28 @@ test("AI 助手替用户搜人：对话与页面上的人名不进搜索理解�
 		{ zone: "workspace" },
 	);
 	assert.deepEqual(await views(owner), [["CS-A1", "CS-A2"]]);
+
+	const asking = exploreAndCapture();
+	await executeQuery(
+		askSearch(),
+		token,
+		"mcp",
+		{ query: "推荐系统" },
+		{ zone: "workspace" },
+	).finally(() => asking.stop());
+	assert.deepEqual(
+		(
+			await pool.query(
+				"select channel, token_id from audit_event where user_id=$1 and action='search' order by id",
+				[owner],
+			)
+		).rows,
+		[
+			{ channel: "copilot", token_id: null },
+			{ channel: "mcp", token_id: issued.summary.id },
+		],
+		"发起的搜索记下是经助手还是经哪个令牌",
+	);
 
 	// 多轮追问带回上一轮发起的搜索编号，助手可直接续查或沿原链补充条件。
 	let followUpInput = "";
@@ -627,10 +650,14 @@ test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨�
 			{ type: "interrupted" },
 		]);
 
-		const orphan = await createTurn(actor.id, {
-			kind: "spec",
-			spec: { conditions: [claim("合成")] },
-		});
+		const orphan = await createTurn(
+			actor.id,
+			{
+				kind: "spec",
+				spec: { conditions: [claim("合成")] },
+			},
+			UI_ORIGIN,
+		);
 		const progress: CopilotStreamEvent[] = [
 			{ type: "text", text: "先查一下。" },
 			{ type: "text-reset" },
@@ -890,8 +917,8 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 			conditions: [claim("合成")],
 		},
 	};
-	const first = await createTurn(actor.id, spec);
-	const second = await createTurn(actor.id, spec);
+	const first = await createTurn(actor.id, spec, UI_ORIGIN);
+	const second = await createTurn(actor.id, spec, UI_ORIGIN);
 	const { id } = await sessions.createCopilotSession(actor, { title: "" });
 	const start = (root: string) =>
 		sessions.beginCopilotTurn(actor, {
@@ -934,7 +961,7 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 		["done", "failed", "done", "done"],
 		"没人收尾的那条回复在下一次开始时补记成没完成",
 	);
-	const last = await createTurn(actor.id, spec, second.turnId);
+	const last = await createTurn(actor.id, spec, UI_ORIGIN, second.turnId);
 	const detail = await sessions.loadCopilotSession(actor, id);
 	assert.equal(detail?.latestTurnId, last.turnId);
 	assert.equal(detail?.searchRootId, second.turnId);
