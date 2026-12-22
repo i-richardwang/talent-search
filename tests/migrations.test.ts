@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { is, SQL, sql } from "drizzle-orm";
 import {
 	getTableConfig,
@@ -26,6 +31,7 @@ import {
 	type Migration,
 	migrateSchema,
 	readMigrations,
+	resolveMigrationsDir,
 	schemaReadyProblem,
 } from "#/platform/db/migrations";
 import * as declared from "#/platform/db/schema";
@@ -101,6 +107,57 @@ async function names(query: string, params: unknown[] = []) {
 	const { rows } = await owner.query<{ name: string }>(query, params);
 	return rows.map((row) => row.name).sort();
 }
+
+describe("迁移目录跟着代码走，不看从哪里启动", () => {
+	const root = resolve(import.meta.dirname, "..");
+	const elsewhere = tmpdir();
+
+	test("换个目录启动，照样读出全部迁移", () => {
+		const module = join(root, "src/platform/db/migrations.ts");
+		const printed = execFileSync(
+			process.execPath,
+			[
+				"--no-env-file",
+				"-e",
+				`const { readMigrations } = await import(${JSON.stringify(module)});
+				 console.log(JSON.stringify(readMigrations().map((one) => [one.version, one.checksum])));`,
+			],
+			{ cwd: elsewhere, encoding: "utf8" },
+		);
+		assert.deepEqual(
+			JSON.parse(printed),
+			migrations.map((one) => [one.version, one.checksum]),
+		);
+	});
+
+	test("源码和构建产物都往上找得到；五级以内没有就用启动目录下的", () => {
+		const release = mkdtempSync(join(elsewhere, "talent-release-"));
+		try {
+			const own = join(release, "migrations");
+			cpSync(join(root, "migrations"), own, { recursive: true });
+			const from = (path: string) =>
+				resolveMigrationsDir(
+					pathToFileURL(join(release, path)).toString(),
+					elsewhere,
+				);
+			assert.equal(from("src/platform/db/migrations.ts"), own);
+			assert.equal(from("dist/server/server.js"), own);
+			assert.equal(from("dist/server/assets/migrations-x.js"), own);
+			assert.equal(from("1/2/3/4/5/x.js"), own);
+			const fallback = join(elsewhere, "migrations");
+			assert.equal(from("1/2/3/4/5/6/x.js"), fallback);
+			assert.equal(
+				resolveMigrationsDir("https://x.invalid/a.js", elsewhere),
+				fallback,
+			);
+			// 途中同名但不是迁移的目录不算
+			mkdirSync(join(release, "dist/migrations"), { recursive: true });
+			assert.equal(from("dist/server/server.js"), own);
+		} finally {
+			rmSync(release, { recursive: true });
+		}
+	});
+});
 
 /** 在事务里试一段改动，试完回滚。 */
 async function rolledBack<T>(work: () => Promise<T>): Promise<T> {

@@ -1,7 +1,8 @@
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import type { ClientBase } from "pg";
 import { staleModuleViews, staleModuleViewsMessage } from "./module-views";
@@ -42,9 +43,26 @@ const LEDGER = "schema_migrations";
 
 let bundled: readonly Migration[] | null = null;
 
-/** 迁移文件随代码发布，按仓库根目录下的 migrations/ 读取，与其余相对路径配置一样以启动目录为准。 */
+const FIRST_MIGRATION = "0001_initial.sql";
+const LEVELS_UP = 5;
+
+/** 迁移文件随代码发布：从这个模块所在的目录逐级往上找，源码与构建产物都找得到，与从哪个目录启动无关。 */
+export function resolveMigrationsDir(
+	fromUrl: string = import.meta.url,
+	cwd: string = process.cwd(),
+): string {
+	if (fromUrl.startsWith("file:")) {
+		let at = dirname(fileURLToPath(fromUrl));
+		for (let up = 0; up <= LEVELS_UP; up++, at = dirname(at)) {
+			const dir = join(at, "migrations");
+			if (existsSync(join(dir, FIRST_MIGRATION))) return dir;
+		}
+	}
+	return resolve(cwd, "migrations");
+}
+
 export function readMigrations(): readonly Migration[] {
-	bundled ??= loadMigrations(resolve("migrations"));
+	bundled ??= loadMigrations(resolveMigrationsDir());
 	return bundled;
 }
 
