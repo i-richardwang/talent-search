@@ -25,9 +25,10 @@ import { Example, ExampleGrid, Stage } from "../../kit/stage";
 
 type Size = NonNullable<ComponentProps<typeof ChatInput>["size"]>;
 
-const SIZES: Size[] = ["middle", "large"];
+const SIZES: Size[] = ["compact", "middle", "large"];
 
 const PLACEHOLDER: Record<Size, string> = {
+	compact: "描述需求，或告诉我要做的事",
 	large: "描述你要找的人，例如：做过推荐算法、带过团队",
 	middle: "补充或修改需求，例如：最好带过团队",
 };

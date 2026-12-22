@@ -126,14 +126,26 @@ export function CopilotProposalCard({
 		draft.entries.map((it) => (it.key === key ? { ...it, ...change } : it));
 
 	/** 改选没能取到预检时先记下选择，点「确认执行」时再取。 */
-	function choose(key: string, change: Partial<ProposalEntry>) {
-		const entries = patched(key, change);
+	function reselect(entries: ProposalEntry[]) {
 		setDraft({ digest: null, entries });
 		void update(
 			() => plan(entries),
 			() => {},
 		);
 	}
+
+	const choose = (key: string, change: Partial<ProposalEntry>) =>
+		reselect(patched(key, change));
+
+	// 全选只管不用另行确认就能执行的项；要先确认接管的仍须逐项勾。
+	const ready = draft.entries.filter((it) => it.preview.status === "ready");
+	const allSelected = ready.length > 0 && ready.every((it) => it.selected);
+	const selectAll = (selected: boolean) =>
+		reselect(
+			draft.entries.map((it) =>
+				it.preview.status === "ready" ? { ...it, selected } : it,
+			),
+		);
 
 	function revise(key: string, op: WorkspaceOp) {
 		void update(
@@ -224,62 +236,88 @@ export function CopilotProposalCard({
 		return (
 			<section
 				aria-label="操作结果"
-				className="flex flex-col gap-2 rounded-lg border border-border-secondary p-3"
+				className="flex flex-col gap-2 rounded-lg border border-border-secondary bg-fill-quaternary p-3"
 			>
-				<Text weight="medium">
+				<Text size="sm" weight="medium">
 					{result
 						? `已执行 ${result.applied} 项 · 跳过 ${result.skipped} 项 · 失败 ${result.failed} 项`
 						: "操作已提交，请稍后查看结果"}
 				</Text>
-				{proposal.receipts?.map((receipt) => (
-					<Text key={receipt.index} size="sm" type="secondary">
-						{COMMAND_LABEL[receipt.kind]} · {receipt.message}
-					</Text>
-				))}
+				{proposal.receipts?.length ? (
+					<div className="flex flex-col gap-1 border-border-secondary border-t pt-2">
+						{proposal.receipts.map((receipt) => (
+							<Text key={receipt.index} size="xs" type="secondary">
+								{COMMAND_LABEL[receipt.kind]} · {receipt.message}
+							</Text>
+						))}
+					</div>
+				) : null}
 			</section>
 		);
 	}
 	return (
 		<section
 			aria-label="待确认的操作"
-			className="flex flex-col gap-3 rounded-lg border border-border bg-container p-3"
+			className="flex flex-col overflow-hidden rounded-lg border border-border-secondary bg-container shadow-(--elevation-sm)"
 		>
-			{draft.entries.length > 0 && (
-				<ul className="flex flex-col gap-3">
-					{draft.entries.map((it) => (
-						<ProposalItem
+			<div className="flex min-h-10 items-center justify-between gap-2 border-border-secondary border-b bg-fill-quaternary px-3 py-1.5">
+				<div className="flex items-center gap-2">
+					<Text size="sm" weight="medium">
+						{done ? "操作结果" : "待确认的操作"}
+					</Text>
+					<Text size="xs" type="tertiary">
+						共 {draft.entries.length + pending.length} 项
+					</Text>
+				</div>
+				{!done && ready.length > 1 && (
+					<Button
+						disabled={busy}
+						onClick={() => selectAll(!allSelected)}
+						size="small"
+						type="text"
+					>
+						{allSelected ? "取消全选" : "全选可执行"}
+					</Button>
+				)}
+			</div>
+			<div className="flex max-h-80 flex-col gap-3 overflow-y-auto p-3">
+				{draft.entries.length > 0 && (
+					<ul className="flex flex-col gap-3">
+						{draft.entries.map((it) => (
+							<ProposalItem
+								disabled={busy}
+								done={done}
+								item={it}
+								key={it.key}
+								onConfirm={(confirmed) =>
+									choose(it.key, { confirmed, selected: true })
+								}
+								onRevise={(op) => revise(it.key, op)}
+								onSelect={(selected) => choose(it.key, { selected })}
+								receipt={receipts?.get(it.key)}
+							/>
+						))}
+					</ul>
+				)}
+				{!done &&
+					pending.map((entry) => (
+						<AmbiguousItem
 							disabled={busy}
-							done={done}
-							item={it}
-							key={it.key}
-							onConfirm={(confirmed) =>
-								choose(it.key, { confirmed, selected: true })
-							}
-							onRevise={(op) => revise(it.key, op)}
-							onSelect={(selected) => choose(it.key, { selected })}
-							receipt={receipts?.get(it.key)}
+							entry={entry}
+							key={entry.key}
+							onPick={(personId) => pick(entry, personId)}
 						/>
 					))}
-				</ul>
-			)}
-			{!done &&
-				pending.map((entry) => (
-					<AmbiguousItem
-						disabled={busy}
-						entry={entry}
-						key={entry.key}
-						onPick={(personId) => pick(entry, personId)}
-					/>
-				))}
-			{problem && (
-				<Text as="p" className="text-error" size="sm">
-					{problem}
-				</Text>
-			)}
+				{problem && (
+					<Text as="p" className="text-error" size="sm">
+						{problem}
+					</Text>
+				)}
+			</div>
 			{!done && draft.entries.length > 0 && (
-				<div className="flex flex-wrap items-center justify-end gap-3">
+				<div className="flex flex-wrap items-center justify-end gap-2.5 border-border-secondary border-t bg-fill-quaternary px-3 py-2.5">
 					{pending.length > 0 && (
-						<Text size="sm" type="secondary">
+						<Text className="me-auto" size="xs" type="secondary">
 							另有 {pending.length} 项未选定人员，本次不执行
 						</Text>
 					)}
@@ -287,6 +325,7 @@ export function CopilotProposalCard({
 						disabled={chosen.length === 0 || planning}
 						loading={committing}
 						onClick={() => void commit()}
+						size="small"
 						type="primary"
 					>
 						确认执行（{chosen.length} 项）

@@ -52,10 +52,8 @@ export function HomeScreen({
 }) {
 	const { page: recent } = useHistory();
 	const { copilot } = useViewerPermissions();
-	const nav = useNavControl();
 	const hasTodos = Boolean(todos && (todos.follow || todos.imports));
 	const dashboard = hasTodos || lists.length > 0;
-	const sidebarShowsRecent = Boolean(copilot && nav?.docked && nav?.expanded);
 	const composer: Composer =
 		(copilot || understanding) && asked !== "keyword" ? "sentence" : "keyword";
 	return (
@@ -65,7 +63,7 @@ export function HomeScreen({
 			layout={(parts) => (
 				<AppHome
 					dashboard={dashboard}
-					header={<PageHeader title={null} />}
+					header={<PageHeader hideAssistant title={null} />}
 					input={parts.input}
 					title={
 						copilot && composer === "sentence"
@@ -120,9 +118,11 @@ export function HomeScreen({
 						</GroupBlock>
 					)}
 
-					{recent === null || recent.total > 0
-						? !(dashboard && sidebarShowsRecent) && <RecentBlock />
-						: parts.starters}
+					{recent === null || recent.total > 0 ? (
+						<RecentBlock />
+					) : (
+						parts.starters
+					)}
 				</AppHome>
 			)}
 			composer={composer}

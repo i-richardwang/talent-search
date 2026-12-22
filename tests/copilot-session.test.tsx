@@ -8,7 +8,7 @@ const { MotionGlobalConfig } = await import("motion/react");
 MotionGlobalConfig.skipAnimations = true;
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { useLocation } = await import("@tanstack/react-router");
+const { useLocation, useNavigate } = await import("@tanstack/react-router");
 const { useWorkspaceContext } = await import("#/components/workspace-context");
 const { abilitiesOf } = await import("#/kernel/auth");
 const { deploymentOf, EDITION_MANIFEST } = await import("#/kernel/modules");
@@ -48,7 +48,9 @@ type Stream = {
 };
 let streams: Stream[] = [];
 let workspace: ReturnType<typeof useWorkspaceContext> = null;
+let navigate: ReturnType<typeof useNavigate> | null = null;
 let path = "";
+let href = "";
 let host: HTMLElement;
 let root: Root;
 const native = { fetch: globalThis.fetch, matchMedia: globalThis.matchMedia };
@@ -98,7 +100,8 @@ afterEach(async () => {
 
 function Probe() {
 	workspace = useWorkspaceContext();
-	path = useLocation().pathname;
+	navigate = useNavigate();
+	({ pathname: path, href } = useLocation());
 	return null;
 }
 
@@ -219,4 +222,86 @@ test("正在看的对话只属于这个标签页", async () => {
 		Object.keys(storage).filter((key) => storage.getItem(key) === SESSION.id);
 	assert.equal(saved(sessionStorage).length, 1);
 	assert.deepEqual(saved(localStorage), []);
+});
+
+test("在首页发话：对话在中间展开；搜出名单后页面换过去，助手回到右侧接着同一条回复", async () => {
+	await act(async () =>
+		root.render(
+			<Routed deployment={deploymentOf(modules)} root={{ user }} url="/">
+				<AppShell>
+					<PageHeader title="首页" />
+					<Probe />
+				</AppShell>
+			</Routed>,
+		),
+	);
+	await act(async () => {
+		workspace?.requestCopilot({
+			kind: "ask",
+			fresh: true,
+			surface: "stage",
+			text: "找推荐算法",
+		});
+		await navigate?.({ to: "/", search: { chat: "new" } });
+	});
+	const stream = await waitFor(() => streams[0], "没有发出提问");
+	assert.equal(workspace?.copilotOpen, false, "首页不打开侧栏");
+	await stream.send(1, { type: "session", session: SESSION });
+	await waitFor(
+		() => (href === `/?chat=${SESSION.id}` ? href : undefined),
+		"对话建好后地址没有写上它的编号",
+	);
+	await stream.send(2, { type: "text", text: "先说半句，" });
+	const stage = host.querySelector(
+		'.ui-app-workspace-stage > section[aria-label="AI 助手"]',
+	);
+	assert.match(stage?.textContent ?? "", /找推荐算法.*先说半句，/);
+	assert.equal(host.querySelector('aside[aria-label="AI 助手"]'), null);
+
+	await stream.send(3, { type: "search", search: SEARCH });
+	await waitFor(
+		() => (path === "/s/turn-new" ? path : undefined),
+		"搜出名单后页面没有换过去",
+	);
+	assert.equal(workspace?.copilotOpen, true);
+	assert.equal(host.querySelector(".ui-app-workspace-stage > section"), null);
+	await stream.send(4, { type: "text", text: "后半句。" });
+	assert.match(seen() ?? "", /找推荐算法.*先说半句，后半句。/);
+	assert.equal(streams.length, 1, "换位置不重发问题、不重连");
+});
+
+test("刷新或从链接进到首页的某段对话：按地址选中它；点「新对话」回到干净的首页", async () => {
+	await act(async () =>
+		root.render(
+			<Routed
+				deployment={deploymentOf(modules)}
+				root={{ user }}
+				url={`/?chat=${SESSION.id}`}
+			>
+				<AppShell>
+					<PageHeader title="首页" />
+					<Probe />
+				</AppShell>
+			</Routed>,
+		),
+	);
+	await waitFor(
+		() => (workspace?.activeSessionId === SESSION.id ? true : undefined),
+		"没有按地址选中对话",
+	);
+	const fresh = await waitFor(
+		() =>
+			host.querySelector<HTMLButtonElement>(
+				'.ui-app-workspace-stage button[aria-label="返回首页"]',
+			) ?? undefined,
+		"舞台上没有返回首页",
+	);
+	await act(async () => fresh.click());
+	await waitFor(() => (href === "/" ? href : undefined), "没有回到首页");
+	assert.equal(
+		workspace?.activeSessionId,
+		null,
+		"清掉的对话没有被地址又选回来",
+	);
+	assert.equal(host.querySelector(".ui-app-workspace-stage > section"), null);
 });

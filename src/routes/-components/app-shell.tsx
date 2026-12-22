@@ -25,6 +25,7 @@ import {
 	WorkspaceContextProvider,
 } from "#/components/workspace-context";
 import { useHistory } from "../-lib/history";
+import { useHomeChat } from "../-lib/home-chat";
 import {
 	type NavPrefs,
 	navToggled,
@@ -44,8 +45,16 @@ const LazyAssistant = lazy(() =>
 
 function CopilotSlot({
 	width,
+	home,
+	homeChat,
+	stageSlot,
 	...budget
-}: { width: number } & Omit<ReturnType<typeof shellLayout>, "navCollapsed">) {
+}: {
+	width: number;
+	home: boolean;
+	homeChat: string | null;
+	stageSlot: HTMLDivElement | null;
+} & Omit<ReturnType<typeof shellLayout>, "navCollapsed">) {
 	const workspace = useWorkspaceContext();
 	const { page } = useHistory();
 	const watching = page?.rows.some(
@@ -54,11 +63,22 @@ function CopilotSlot({
 			record.running &&
 			record.sessionId === workspace?.activeSessionId,
 	);
-	const loaded = useOpenedOnce(Boolean(workspace?.copilotOpen || watching));
+	const loaded = useOpenedOnce(
+		Boolean(homeChat || workspace?.copilotOpen || watching),
+	);
 
 	const onToggleShortcut = useEffectEvent((event: KeyboardEvent) => {
 		if (!workspace || !matchesHotkey(event, "mod+j")) return;
 		event.preventDefault();
+		// 首页没有可开合的侧栏：快捷键落到眼前那个输入框上。
+		if (home) {
+			document
+				.querySelector<HTMLTextAreaElement>(
+					homeChat ? ".ui-app-workspace-stage textarea" : "#main textarea",
+				)
+				?.focus();
+			return;
+		}
 		workspace.setCopilotOpen(!workspace.copilotOpen);
 	});
 	useEffect(() => {
@@ -78,7 +98,12 @@ function CopilotSlot({
 				) : null
 			}
 		>
-			<LazyAssistant {...budget} />
+			<LazyAssistant
+				{...budget}
+				home={home}
+				homeChat={homeChat}
+				stageSlot={stageSlot}
+			/>
 		</Suspense>
 	);
 }
@@ -87,8 +112,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	const [allRecents, setAllRecents] = useState(false);
 	const [commandOpen, setCommandOpen] = useState(false);
+	const [stageSlot, setStageSlot] = useState<HTMLDivElement | null>(null);
 	const docked = useNavDocked();
 	const { pathname } = useLocation();
+	const home = pathname === "/";
+	const homeChat = useHomeChat();
 	const [shownPath, setShownPath] = useState(pathname);
 	if (shownPath !== pathname) {
 		setShownPath(pathname);
@@ -113,7 +141,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 	useEffect(() => writeNavPrefs(prefs), [prefs]);
 	const shell = useElementWidth();
 	const shellWidth = shell.width ?? Number.POSITIVE_INFINITY;
-	const assistantOpen = copilot && prefs.assistantOpen;
+	// 首页只有中间那一个输入框：侧栏在首页不出现，记住的开合留给其他页面。
+	const assistantOpen = copilot && !home && prefs.assistantOpen;
 	const shape = { ...prefs, assistantOpen };
 	const { navCollapsed, ...budget } = shellLayout(shellWidth, docked, shape);
 	const setNavExpanded = (expand: boolean) =>
@@ -179,9 +208,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 					<AppContent
 						right={
 							copilot ? (
-								<CopilotSlot width={prefs.assistantWidth} {...budget} />
+								<CopilotSlot
+									home={home}
+									homeChat={homeChat}
+									stageSlot={stageSlot}
+									width={prefs.assistantWidth}
+									{...budget}
+								/>
 							) : undefined
 						}
+						stageActive={Boolean(copilot && homeChat)}
+						stageRef={copilot ? setStageSlot : undefined}
 					>
 						{children}
 					</AppContent>

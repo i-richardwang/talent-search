@@ -1,5 +1,10 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import { Maximize2Icon, RotateCwIcon } from "lucide-react";
+import {
+	ChevronDownIcon,
+	ChevronUpIcon,
+	Maximize2Icon,
+	RotateCwIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { DetailSection } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
@@ -187,6 +192,7 @@ export function Person({
 	verification,
 	labels,
 	turnIds,
+	navigation,
 }: {
 	data: PersonData;
 	today: string;
@@ -194,6 +200,8 @@ export function Person({
 	verification?: PersonVerification;
 	labels?: ReadonlyMap<string, string>;
 	turnIds: readonly string[];
+	/** 名单里的上一位、下一位；到头的那一侧为空。 */
+	navigation?: { prev?: () => void; next?: () => void };
 }) {
 	const { person } = data;
 	return (
@@ -203,6 +211,28 @@ export function Person({
 				right={
 					<>
 						<PersonActions owner={data.owner} person={person} />
+						{navigation && (
+							<>
+								<ActionIcon
+									className="max-sm:hidden"
+									disabled={!navigation.prev}
+									icon={ChevronUpIcon}
+									onClick={navigation.prev}
+									size="header"
+									title="上一位"
+									tooltipProps={{ hotkey: "up", placement: "bottom" }}
+								/>
+								<ActionIcon
+									className="max-sm:hidden"
+									disabled={!navigation.next}
+									icon={ChevronDownIcon}
+									onClick={navigation.next}
+									size="header"
+									title="下一位"
+									tooltipProps={{ hotkey: "down", placement: "bottom" }}
+								/>
+							</>
+						)}
 						<ActionIcon
 							icon={Maximize2Icon}
 							render={

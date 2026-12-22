@@ -14,6 +14,7 @@ import {
 	PersonNotFound,
 	PersonPending,
 } from "./-components/person";
+import { SiblingContext } from "./-lib/keyboard-flow";
 import { SearchResultContext } from "./-lib/viewport-verify";
 
 export const Route = createFileRoute("/s/$turnId/p/$personId")({
@@ -53,6 +54,7 @@ function Detail() {
 			evidence={result?.evidence ?? []}
 			verification={result?.verification}
 			labels={labels}
+			navigation={use(SiblingContext)}
 			today={today}
 			turnIds={thread.map((turn) => turn.id)}
 		/>

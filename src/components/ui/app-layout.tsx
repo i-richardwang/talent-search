@@ -70,7 +70,7 @@ export function useWorkspaceSplit() {
 const NavDrawerAnchor = createContext<HTMLElement | null>(null);
 
 /** 导航栏宽度（px），默认值与 --container-nav 保持一致。 */
-export const NAV_WIDTH = { default: 280, max: 400, min: 240 } as const;
+export const NAV_WIDTH = { default: 252, max: 360, min: 228 } as const;
 
 export function AppLayout({
 	navCollapsed = false,
@@ -247,16 +247,29 @@ export function AppNavDrawerClose({ onClose }: { onClose: () => void }) {
 export function AppContent({
 	children,
 	right,
+	stageActive = false,
+	stageRef,
 }: {
 	children: ReactNode;
 	right?: ReactNode;
+	/** 舞台盖住页面内容时为 true；页面保持挂载，只是不显示。 */
+	stageActive?: boolean;
+	/** 舞台容器，供外部把内容投进来。 */
+	stageRef?: (node: HTMLDivElement | null) => void;
 }) {
 	const workspace = useElementWidth();
 	return (
 		<div className="ui-app-content">
 			<div className="ui-app-content-card">
-				<div className="ui-app-workspace" ref={workspace.ref}>
+				<div
+					className="ui-app-workspace"
+					data-stage-active={stageActive || undefined}
+					ref={workspace.ref}
+				>
 					<WorkspaceWidth value={workspace.width}>{children}</WorkspaceWidth>
+					{stageRef && (
+						<div className="ui-app-workspace-stage" ref={stageRef} />
+					)}
 				</div>
 				{right}
 			</div>

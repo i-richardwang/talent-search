@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useDeployment } from "#/components/deployment-context";
+import { siblingNavigation } from "#/components/person-drawer";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { useWorkspaceSplit } from "#/components/ui/app-layout";
 import { toast } from "#/components/ui/toast";
@@ -38,7 +39,11 @@ import { WorkspaceLayout } from "./-components/workspace-layout";
 import { WorkspaceNotices } from "./-components/workspace-notices";
 import { useAttempt } from "./-lib/attempt";
 import { useCloseDetail, useEditQuery } from "./-lib/edit-query";
-import { useKeyboardFlow } from "./-lib/keyboard-flow";
+import {
+	SiblingContext,
+	showPerson,
+	useKeyboardFlow,
+} from "./-lib/keyboard-flow";
 import { listWait, useNavPhase } from "./-lib/nav-phase";
 import { usePicking, usePicks } from "./-lib/picks";
 import {
@@ -229,6 +234,13 @@ function Workbench() {
 		) : null;
 
 	const [help, setHelp] = useState(false);
+	const siblings = personId
+		? siblingNavigation(
+				results.map((r) => r.person),
+				personId,
+				(target) => showPerson(navigate, { turnId, view }, target),
+			)
+		: undefined;
 
 	useKeyboardFlow({
 		onChoose: choose ?? undefined,
@@ -251,7 +263,9 @@ function Workbench() {
 				detail={
 					open && (
 						<SearchResultContext value={activeResult}>
-							<Outlet />
+							<SiblingContext value={siblings}>
+								<Outlet />
+							</SiblingContext>
 						</SearchResultContext>
 					)
 				}
@@ -304,7 +318,9 @@ function Workbench() {
 						assistant={
 							copilot && (
 								<>
+									{/* 助手开着时过程就在它的回复里，名单上方不再重复一份。 */}
 									{working &&
+										!workspace?.copilotOpen &&
 										(progress?.trace.length ? (
 											<Process
 												steps={progress.trace}

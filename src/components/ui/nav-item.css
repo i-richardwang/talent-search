@@ -7,7 +7,7 @@
 	align-items: center;
 	gap: 8px;
 	min-width: 32px;
-	height: 36px;
+	height: 34px;
 	width: 100%;
 	padding-inline: 4px;
 	border: 0;
@@ -20,7 +20,7 @@
 	@apply focus-ring;
 
 	&:hover {
-		color: var(--color-fg-secondary);
+		color: var(--color-fg);
 		background: var(--color-fill-tertiary);
 	}
 }
@@ -52,7 +52,8 @@
 .ui-nav-item-title {
 	flex: 1;
 	min-width: 0;
-	font-size: var(--text-base);
+	font-size: var(--text-sm);
+	line-height: var(--text-sm--line-height);
 }
 
 .ui-nav-item-extra {
