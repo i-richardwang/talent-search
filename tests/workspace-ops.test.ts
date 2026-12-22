@@ -18,7 +18,8 @@ const { authenticateApiToken, createApiToken, listApiTokens, revokeApiToken } =
 	await import("#/platform/auth/api-tokens");
 const {
 	planCommands: plan,
-	commitCommands,
+	commitCommands: commit,
+	submitCommand,
 	runCommand,
 } = await import("#/capabilities/executor");
 const { listAudit } = await import("#/platform/audit/audit");
@@ -26,6 +27,11 @@ const { listAudit } = await import("#/platform/audit/audit");
 /** 多数断言只看逐项预检；要看指纹的用例直接调 plan。 */
 const planCommands = async (...args: Parameters<typeof plan>) =>
 	(await plan(...args)).items;
+const commitCommands = async (...args: Parameters<typeof commit>) => {
+	const outcome = await commit(...args);
+	assert.ok(outcome.status === "committed", outcome.status);
+	return outcome.result;
+};
 
 const TECH_ORG = `${ORG}>研发部`;
 const SALES_ORG = `${ORG}>销售部`;
@@ -302,13 +308,18 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 	const held = await planCommands(B, "ui", [direct]);
 	assert.equal(held[0]?.status, "needs_confirm");
 	assert.match(held[0]?.warning ?? "", /顾问甲 正处于近期跟进保护期/);
-	const refused = await commitCommands(B, "ui", [direct]);
-	assert.equal(refused.receipts[0]?.status, "failed");
-	assert.match(refused.receipts[0]?.message ?? "", /保护期/);
+	const refused = await commit(B, "ui", [direct]);
+	assert.ok(refused.status === "needs_confirm");
+	assert.deepEqual(refused.plan.items, held);
 	assert.deepEqual(await auditRows(opB, "workspace-op"), []);
-	const confirmed = { ...direct, takeover: "confirm" as const };
-	assert.equal((await planCommands(B, "ui", [confirmed]))[0]?.status, "ready");
-	assert.equal((await commitCommands(B, "ui", [confirmed])).applied, 1);
+	assert.equal(
+		(
+			await commitCommands(B, "ui", [direct], {
+				expectedDigest: refused.plan.digest,
+			})
+		).applied,
+		1,
+	);
 	const owner = async (personId: string) =>
 		(
 			await pool.query<{ owner_id: string }>(
@@ -460,21 +471,6 @@ test("预检与执行：保护期确认、在职员工不登记联系、清单�
 		{ kind: "set_owner", mutation: { action: "claim", personId: "OPS-X1" } },
 	]);
 	assert.equal(claimHeld[0]?.status, "needs_confirm");
-	assert.equal(
-		(
-			await planCommands(A, "ui", [
-				{
-					kind: "set_owner",
-					mutation: {
-						action: "claim",
-						personId: "OPS-X1",
-						confirmTakeover: true,
-					},
-				},
-			])
-		)[0]?.status,
-		"ready",
-	);
 	assert.deepEqual(
 		(
 			await planCommands(A, "ui", [
@@ -874,24 +870,24 @@ test("预检按顺序试做后整体撤回；摘要对得上才算确认，数�
 		previewed.items.map((i) => i.status),
 		["needs_confirm", "ready"],
 	);
-	const unconfirmed = await commitCommands(A, "mcp", takeover);
+	const before = (await touches()) ?? 0;
+	const unconfirmed = await commit(A, "mcp", takeover);
+	assert.deepEqual(unconfirmed, { status: "needs_confirm", plan: previewed });
 	assert.deepEqual(
-		unconfirmed.receipts.map((r) => r.status),
-		["failed", "applied"],
-		"没确认的接管不执行，也不连累别的项",
+		[await touches(), await ownerOf(), await members()],
+		[before, opB, 0],
+		"有一项没确认，整批都不执行",
 	);
-	assert.match(unconfirmed.receipts[0]?.message ?? "", /^需要先确认：顺序乙/);
-	assert.equal(await ownerOf(), opB);
+	const confirmed = await commitCommands(A, "mcp", takeover, {
+		expectedDigest: previewed.digest,
+	});
+	assert.equal(confirmed.applied, 2, "带上那次预检的摘要就是确认了接管");
+	assert.deepEqual(
+		[await touches(), await ownerOf(), await members()],
+		[before + 1, opA, 1],
+	);
 
 	const retry = takeover.slice(0, 1);
-	const before = (await touches()) ?? 0;
-	const approved = await plan(A, "mcp", retry);
-	assert.equal(approved.items[0]?.status, "needs_confirm");
-	const confirmed = await commitCommands(A, "mcp", retry, {
-		expectedDigest: approved.digest,
-	});
-	assert.equal(confirmed.applied, 1, "带上那次预检的摘要就是确认了接管");
-	assert.deepEqual([await touches(), await ownerOf()], [before + 1, opA]);
 
 	const back = await plan(B, "mcp", retry);
 	assert.equal(back.items[0]?.status, "needs_confirm");
@@ -901,14 +897,131 @@ test("预检按顺序试做后整体撤回；摘要对得上才算确认，数�
 			mutation: { action: "release", personId: "SEQ-X1" },
 		},
 	]);
-	await assert.rejects(
-		commitCommands(B, "mcp", retry, { expectedDigest: back.digest }),
-		/数据在预检之后有变化，请重新预检后再执行/,
-	);
+	const drifted = await commit(B, "mcp", retry, {
+		expectedDigest: back.digest,
+	});
+	assert.deepEqual(drifted, {
+		status: "drifted",
+		plan: await plan(B, "mcp", retry),
+	});
 	assert.deepEqual(
 		[await touches(), await ownerOf()],
 		[before + 1, undefined],
 		"预检之后情况变了，整批都不执行",
+	);
+});
+
+test("只执行一遍：核对过的那一遍就是留下的那一遍，行锁一直拿到提交", async () => {
+	const opA = await account("once-a", [ORG]);
+	const opB = await account("once-b", [ORG]);
+	for (const [id, name] of [
+		[opA, "单趟甲"],
+		[opB, "单趟乙"],
+	])
+		await pool.query("update auth_user set name=$2 where id=$1", [id, name]);
+	await addExternalCandidate({
+		personId: "ONCE-X1",
+		name: "单趟候选",
+		range: PUBLIC_RANGE,
+		addedBy: opA,
+	});
+	const A = await sessionOf(opA);
+	const B = await sessionOf(opB);
+	const touch = { touched: "2026-12-10", notes: "合成沟通" };
+	const claim: WorkspaceOp = {
+		kind: "set_owner",
+		mutation: { action: "claim", personId: "ONCE-X1" },
+	};
+	const free = await plan(A, "ui", [claim]);
+	assert.equal(free.items[0]?.status, "ready");
+
+	// 两个人拿着「无人跟进」的同一份情况同时认领：先拿到行锁的成交，后到的看到变化，整批不执行。
+	const theirs = await plan(B, "ui", [claim]);
+	const raced = await Promise.all([
+		commit(A, "ui", [claim], { expectedDigest: free.digest }),
+		commit(B, "ui", [claim], { expectedDigest: theirs.digest }),
+	]);
+	assert.deepEqual(raced.map((r) => r.status).sort(), ["committed", "drifted"]);
+	const [winner, loser] =
+		raced[0]?.status === "committed" ? [opA, B] : [opB, A];
+	const ownerOf = async () =>
+		(
+			await pool.query<{ owner_id: string }>(
+				"select owner_id from person_owner where person_id='ONCE-X1'",
+			)
+		).rows[0]?.owner_id;
+	assert.equal(await ownerOf(), winner);
+
+	// 页面单条提交走同一套：不带指纹时该确认就停下，带上指纹才接手。
+	const record = {
+		kind: "record_touch" as const,
+		personId: "ONCE-X1",
+		touch,
+		takeover: "direct" as const,
+	};
+	const audits = async () => (await auditRows(loser.id, "workspace-op")).length;
+	const asked = await submitCommand(loser, "ui", record);
+	assert.ok(asked.needsConfirm);
+	assert.match(asked.reason, /正处于近期跟进保护期/);
+	assert.deepEqual([await ownerOf(), await audits()], [winner, 0]);
+	const stale = await submitCommand(loser, "ui", record, "0".repeat(64));
+	assert.ok(stale.needsConfirm);
+	assert.equal(stale.digest, asked.digest);
+	const done = await submitCommand(loser, "ui", record, asked.digest);
+	assert.equal(done.needsConfirm, false);
+	assert.deepEqual([await ownerOf(), await audits()], [loser.id, 1]);
+	const plain = await submitCommand(loser, "ui", {
+		kind: "record_touch",
+		personId: "ONCE-X1",
+		touch,
+	});
+	assert.equal(plain.needsConfirm, false, "不需要确认的一次就提交");
+});
+
+test("两批操作点到同样的人和清单、次序相反：都做完，不互等", async () => {
+	const user = await account("cross-a", [ORG]);
+	for (const personId of ["CROSS-X1", "CROSS-X2"])
+		await addExternalCandidate({
+			personId,
+			name: `交叉候选${personId.at(-1)}`,
+			range: PUBLIC_RANGE,
+			addedBy: user,
+		});
+	const actor = await sessionOf(user);
+	const made = await commitCommands(actor, "ui", [
+		{ kind: "create_list", name: "交叉一" },
+		{ kind: "create_list", name: "交叉二" },
+	]);
+	const [first, second] = made.receipts.map((r) => r.listId);
+	assert.ok(first && second);
+	const ops = (round: number): WorkspaceOp[] => [
+		...["CROSS-X1", "CROSS-X2"].map(
+			(personId): WorkspaceOp => ({
+				kind: "record_touch",
+				personId,
+				touch: { touched: "2026-12-10", notes: `第 ${round} 次` },
+			}),
+		),
+		...[first, second].map(
+			(listId): WorkspaceOp => ({
+				kind: "list_update",
+				listId,
+				brief: `第 ${round} 次`,
+			}),
+		),
+	];
+	const done = await Promise.all(
+		Array.from({ length: 8 }, (_, round) =>
+			commitCommands(
+				actor,
+				"ui",
+				round % 2 ? ops(round).reverse() : ops(round),
+			),
+		),
+	);
+	assert.deepEqual(
+		done.map((r) => r.applied),
+		done.map(() => 4),
 	);
 });
 
@@ -936,8 +1049,26 @@ test("同一个幂等键只执行一次；审计与业务写入同生共死；�
 	assert.equal((await auditRows(opA, "workspace-op")).length, 1);
 	await assert.rejects(
 		commitCommands(B, "ui", ops, { idempotencyKey: "synthetic-key" }),
-		/这次提交不属于当前账号/,
+		/幂等键已用于不同的操作/,
 	);
+	await assert.rejects(
+		commitCommands(
+			A,
+			"ui",
+			[{ kind: "create_list", name: "另一份清单", brief: "" }],
+			{ idempotencyKey: "synthetic-key" },
+		),
+		/幂等键已用于不同的操作/,
+	);
+	// 升级前留下的回执没有记操作，同一个键照旧认。
+	await pool.query(
+		"update operation_commit set ops_hash='' where idempotency_key='synthetic-key'",
+	);
+	assert.deepEqual(
+		await commitCommands(A, "ui", ops, { idempotencyKey: "synthetic-key" }),
+		first,
+	);
+	assert.deepEqual(await lists(opA), ["幂等清单"]);
 	assert.deepEqual(await lists(opB), []);
 
 	// 审计行引用一个不存在的令牌写不进去：业务改动跟着整批回滚。

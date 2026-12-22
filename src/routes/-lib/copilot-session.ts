@@ -286,14 +286,20 @@ export function useCopilotSession(
 		sessionId: string,
 		messageId: number,
 		operations: WorkspaceOp[],
+		digest: string,
 	) {
+		let halted = false;
 		try {
-			return await recordCopilotCommit({
-				data: { sessionId, messageId, operations },
+			const outcome = await recordCopilotCommit({
+				data: { digest, messageId, operations, sessionId },
 			});
+			halted = outcome.status !== "committed";
+			return outcome;
 		} finally {
-			reloadChat();
-			void changed(sessionId);
+			if (!halted) {
+				reloadChat();
+				void changed(sessionId);
+			}
 		}
 	}
 

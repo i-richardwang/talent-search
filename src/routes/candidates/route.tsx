@@ -1,4 +1,5 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { assignOwners, saveTouch } from "#/components/confirmed-writes";
 import { submitResume } from "#/components/resume-upload";
 import { toast } from "#/components/ui/toast";
 import { localDate } from "#/kernel/format";
@@ -6,8 +7,6 @@ import {
 	draftTouch,
 	loadAssignees,
 	loadCandidateBoard,
-	recordTouch,
-	setPersonOwner,
 	submitDecision,
 } from "#/surfaces/rpc/talent-functions";
 import { useListTarget } from "../-components/admin-page";
@@ -66,8 +65,7 @@ function Page() {
 	const actions: CandidateActions = {
 		draftTouch: (person, text, today) =>
 			draftTouch({ data: { person, text, today } }),
-		recordTouch: (person, touch, takeover) =>
-			recordTouch({ data: { person, touch, takeover } }),
+		saveTouch,
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });
 			refreshAfterWrite();
@@ -75,11 +73,9 @@ function Page() {
 		upload: submitResume,
 		loadAssignees: () => loadAssignees(),
 		assignOwners: async (people, toUserId) => {
-			const res = await setPersonOwner({
-				data: { action: "assign", people, toUserId },
-			});
+			const result = await assignOwners(people, toUserId);
 			refreshAfterWrite();
-			return res;
+			return result;
 		},
 		refresh,
 	};

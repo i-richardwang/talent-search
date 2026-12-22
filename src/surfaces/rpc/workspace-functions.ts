@@ -10,7 +10,11 @@ import {
 import { commitCopilotProposal } from "#/capabilities/workspace/commit";
 import * as sessions from "#/capabilities/workspace/sessions";
 import { tokenRequest } from "#/kernel/auth";
-import { copilotSessionId, workspaceOps } from "#/kernel/workspace-ops";
+import {
+	copilotSessionId,
+	planDigest,
+	workspaceOps,
+} from "#/kernel/workspace-ops";
 import { requireAbility } from "./auth-functions";
 
 const batch = z.object({ operations: workspaceOps });
@@ -58,6 +62,7 @@ export const recordCopilotCommit = createServerFn({ method: "POST" })
 		sessionInput.extend({
 			messageId: z.int().positive(),
 			operations: workspaceOps,
+			digest: planDigest,
 		}),
 	)
 	.handler(({ context, data }) => commitCopilotProposal(context.viewer, data));

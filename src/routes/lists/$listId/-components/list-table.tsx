@@ -1,4 +1,5 @@
 import { Link, useRouter } from "@tanstack/react-router";
+import { assignOwners } from "#/components/confirmed-writes";
 import { BulkAssign } from "#/components/person-owner";
 import {
 	ActionsCell,
@@ -26,7 +27,7 @@ import { useViewerPermissions } from "#/components/viewer-permissions";
 import { usePublishSelection } from "#/components/workspace-context";
 import { roleLine, STATUS_FIELD } from "#/kernel/person-status";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
-import { loadAssignees, setPersonOwner } from "#/surfaces/rpc/talent-functions";
+import { loadAssignees } from "#/surfaces/rpc/talent-functions";
 import type { ListBoard, ListMember } from "../-lib/list-board";
 import type { ListSearch } from "../-lib/list-search";
 
@@ -172,9 +173,7 @@ export function ListTable({
 				>
 					<BulkAssign
 						assign={async (people, toUserId) => {
-							const result = await setPersonOwner({
-								data: { action: "assign", people, toUserId },
-							});
+							const result = await assignOwners(people, toUserId);
 							await router.invalidate();
 							return result;
 						}}

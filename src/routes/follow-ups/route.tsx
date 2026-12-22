@@ -1,12 +1,9 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { saveTouch } from "#/components/confirmed-writes";
 import { toast } from "#/components/ui/toast";
 import { usePublishWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/kernel/format";
-import {
-	draftTouch,
-	loadFollowUps,
-	recordTouch,
-} from "#/surfaces/rpc/talent-functions";
+import { draftTouch, loadFollowUps } from "#/surfaces/rpc/talent-functions";
 import { useListTarget } from "../-components/admin-page";
 import { MasterDetail } from "../-components/master-detail";
 import { useLocalDay } from "../-lib/local-day";
@@ -57,8 +54,7 @@ function Page() {
 	const actions: FollowUpActions = {
 		draftTouch: (person, text, day) =>
 			draftTouch({ data: { person, text, today: day } }),
-		recordTouch: (person, touch, takeover) =>
-			recordTouch({ data: { person, takeover, touch } }),
+		saveTouch,
 		refresh,
 	};
 	return (

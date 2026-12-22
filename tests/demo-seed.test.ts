@@ -734,16 +734,16 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	assert.equal(zhou.owner.name, "admin");
 	const zhouAsRecruiter = await personDetail({ account: recruiter }, zhouId);
 	assert.equal(zhouAsRecruiter?.owner.id, admin);
-	assert.equal(zhouAsRecruiter?.owner.claim, "confirm");
+	assert.equal(zhouAsRecruiter?.owner.canClaim, true);
 	const guAsAdmin = await personDetail({ account: admin }, person("顾延林"));
 	assert.equal(guAsAdmin?.owner.id, recruiter);
-	assert.equal(guAsAdmin?.owner.claim, "direct");
+	assert.equal(guAsAdmin?.owner.canClaim, true);
 	const fangAsRecruiter = await personDetail(
 		{ account: recruiter },
 		person("方叙白"),
 	);
 	assert.equal(fangAsRecruiter?.owner.id, null);
-	assert.equal(fangAsRecruiter?.owner.claim, "direct");
+	assert.equal(fangAsRecruiter?.owner.canClaim, true);
 	const externals = async (account: string) =>
 		(await peoplePage({ account }, "", 1)).rows.filter(
 			(row) => row.talentType === "外部候选人",

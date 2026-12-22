@@ -293,10 +293,10 @@ export async function runCopilotTurn(
 				input: propose,
 				run: ({ operations = [], ambiguous = [] }) =>
 					exclusive(async () => {
-						const previews = operations.length
-							? (await planCommands(actor, "copilot", operations)).items
-							: [];
-						latest.proposal = { operations, previews, ambiguous };
+						const { items: previews, digest } = operations.length
+							? await planCommands(actor, "copilot", operations)
+							: { items: [], digest: null };
+						latest.proposal = { operations, previews, digest, ambiguous };
 						return {
 							items: previews.map(
 								({ index, status, target, reason, warning }) => ({

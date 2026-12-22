@@ -31,11 +31,6 @@ export const recordTouchOp = z.object({
 	touch: touchSchema,
 	takeover: touchTakeover.optional(),
 });
-/** 站内助手提议专用：结构上不含保护期确认值，防止模型替用户确认接管。 */
-export const copilotRecordTouchOp = recordTouchOp.extend({
-	takeover: z.literal("direct").optional(),
-});
-
 export const reviseTouchOp = z.object({
 	kind: z.literal("revise_touch"),
 	touchId: z.int().positive(),
@@ -96,30 +91,6 @@ export const listSetStatusOp = z.object({
 export const setOwnerOp = z.object({
 	kind: z.literal("set_owner"),
 	mutation: ownerMutation,
-});
-
-const copilotOwnerMutation = z.discriminatedUnion("action", [
-	z.object({
-		action: z.literal("claim"),
-		personId: personIdSchema,
-	}),
-	z.object({
-		action: z.literal("transfer"),
-		personId: personIdSchema,
-		toUserId: personIdSchema,
-	}),
-	z.object({
-		action: z.literal("release"),
-		personId: personIdSchema,
-	}),
-	z.object({
-		action: z.literal("assign"),
-		people: z.array(personIdSchema).min(1).max(PEOPLE_BATCH_MAX),
-		toUserId: personIdSchema.nullable(),
-	}),
-]);
-export const copilotSetOwnerOp = setOwnerOp.extend({
-	mutation: copilotOwnerMutation,
 });
 
 export const deleteListOp = z.object({
@@ -215,6 +186,10 @@ export type PreviewDiffEntry = z.infer<typeof previewDiffEntry>;
 export type OperationPreviewItem = z.infer<typeof operationPreview>;
 export type PreviewStatus = OperationPreviewItem["status"];
 
+/** 一批操作的预检；digest 是这批操作与逐项结果的指纹，执行时带回来表示用户确认的就是这一份。 */
+export type OperationPlan = { items: OperationPreviewItem[]; digest: string };
+export const planDigest = z.string().regex(/^[0-9a-f]{64}$/);
+
 const commitReceipt = z.object({
 	index: z.int().nonnegative(),
 	kind: operationKind,
@@ -232,6 +207,19 @@ export type CommitStatus = CommitReceipt["status"];
 export type CommitResult = z.infer<typeof commitCounts> & {
 	receipts: CommitReceipt[];
 };
+
+/**
+ * 执行一批操作的结果。没有留下任何改动的两种情况都带回当前的预检，由用户看过再交一次：
+ * drifted 是数据与带来的 digest 对不上了，needs_confirm 是有要先确认的项却没有带 digest。
+ */
+export type CommitOutcome =
+	| { status: "committed"; result: CommitResult }
+	| { status: "drifted" | "needs_confirm"; plan: OperationPlan };
+
+/** 页面上单条提交的结果：需要先确认时什么都没有写，用户确认后带着 digest 再交一次。 */
+export type Submitted<R> =
+	| { needsConfirm: false; result: R }
+	| { needsConfirm: true; reason: string; digest: string };
 
 /** 站内 AI 助手读到的当前页面：只带页面已展示给用户的 id 与名称，用来消解「这个人」「这份清单」。 */
 export const COPILOT_PAGES = [
@@ -274,7 +262,7 @@ const ambiguousCandidate = z.object({
 
 /** 重名待选项的操作草稿：除了人以外都已确定，用户选中候选人后补上 personId 即成一项操作。 */
 export const AMBIGUOUS_DRAFT = {
-	record_touch: copilotRecordTouchOp.omit({ personId: true }),
+	record_touch: recordTouchOp.omit({ personId: true }),
 	list_upsert_member: listUpsertMemberOp.omit({ personId: true }),
 	list_remove_member: listRemoveMemberOp.omit({ personId: true }),
 	set_owner: z.object({
@@ -374,6 +362,8 @@ export function resolveAmbiguous(
 const copilotProposal = z.object({
 	operations: z.array(workspaceOp),
 	previews: z.array(operationPreview),
+	/** 整批操作的预检指纹；没有可执行的操作时为 null。 */
+	digest: planDigest.nullable(),
 	ambiguous: z.array(copilotAmbiguous),
 });
 export type CopilotProposal = z.infer<typeof copilotProposal>;

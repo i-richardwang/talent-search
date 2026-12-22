@@ -34,7 +34,7 @@ const NO_OWNER: PersonOwnerSummary = {
 	id: null,
 	name: "",
 	activeProtection: false,
-	claim: null,
+	canClaim: false,
 	canTransfer: false,
 	canRelease: false,
 };

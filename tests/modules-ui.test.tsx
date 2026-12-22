@@ -532,7 +532,7 @@ describe("外部人才库加AI 助手（pool + copilot，无清单）", () => {
 				nextFollowUp: null,
 				notes: "",
 			}),
-			recordTouch: async () => {},
+			saveTouch: async () => true,
 			decide: async () => {},
 			upload: async () => {},
 			loadAssignees: async () => [],
@@ -596,13 +596,13 @@ describe("外部人才库加AI 助手（pool + copilot，无清单）", () => {
 				nextFollowUp: null,
 				notes: "",
 			}),
-			recordTouch: async () => {},
+			saveTouch: async () => true,
 			refresh: () => {},
 		};
 		const element = (
 			<Roster
 				refresh={() => {}}
-				saveTouch={async () => {}}
+				saveTouch={async () => true}
 				today={SAMPLE_TODAY}
 			>
 				<FollowUpsTable

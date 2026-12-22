@@ -45,6 +45,17 @@ const CAN_EDIT = `${CAN_OPERATE_POOL} and (t.author_id = u.id or ${isAdminSql("u
 /** 这位人员不能登记联系：看不到、在职，或没有外部资料。 */
 export class NotContactable extends DomainError {}
 
+/**
+ * 改跟进人之前先锁住这些人：现状要在锁里读，否则读完到写入之间别人刚认领的保护期会被当成没有。
+ * 锁人而不锁跟进记录，还没有跟进人时也锁得住；按编号取，两批人有重合时不会互等。
+ */
+export async function lockFollowing(c: PoolClient, people: readonly string[]) {
+	await c.query(
+		"select from person where person_id=any($1::text[]) order by person_id for no key update",
+		[people],
+	);
+}
+
 export type TouchSubject = PersonRole & {
 	personId: string;
 	name: string;
@@ -61,14 +72,12 @@ export type TouchRecorded = {
 	subject: TouchSubject;
 	/** 这次登记后跟进人变成了操作人：无人跟进时认领，或从别人手里接管。 */
 	owner: "kept" | "claimed" | "taken";
-	/** 要从这位跟进人的保护期内接管，还没有得到确认。 */
-	confirm: string | null;
-	recorded: boolean;
+	/** 从别人的保护期内接管，须先确认：已照样登记并接管，不确认就由调用方回滚。 */
+	needsConfirm?: string;
 };
 
 /**
  * 登记一次联系，须在调用方的事务里执行。保护期按登记前状态判断，所以先读 person_card 再写入。
- * onProtected 决定保护期内未确认的接管怎么办：apply 照样登记并接管，refuse 什么都不写。
  */
 export async function recordTouchIn(
 	c: PoolClient,
@@ -76,11 +85,11 @@ export async function recordTouchIn(
 	personId: string,
 	input: Touch,
 	takeover?: TouchTakeover,
-	onProtected: "apply" | "refuse" = "refuse",
 ): Promise<TouchRecorded> {
 	assertModuleEnabled("pool");
 	const t = touchSchema.parse(input);
 	const actor = await lockPoolOperator(c, user);
+	await lockFollowing(c, [personId]);
 	const {
 		rows: [subject],
 	} = await asReader(c, user, () =>
@@ -103,16 +112,8 @@ export async function recordTouchIn(
 		takeover !== undefined &&
 		subject.ownerId !== null &&
 		subject.ownerId !== user;
-	const confirm =
-		takingOver &&
-		takeover !== "confirm" &&
-		takeoverNeedsConfirm(subject, { id: user, admin: actor.admin })
-			? subject.ownerName
-			: null;
 	const owner =
 		subject.ownerId === null ? "claimed" : takingOver ? "taken" : "kept";
-	if (confirm !== null && onProtected === "refuse")
-		return { subject, owner, confirm, recorded: false };
 	await c.query(
 		`insert into person_touch(person_id,author_id,touched_at,intent,next_follow_up_at,notes)
 		 values($1,$2,$3,$4,$5,$6)`,
@@ -126,7 +127,15 @@ export async function recordTouchIn(
 		}`,
 		[personId, user],
 	);
-	return { subject, owner, confirm, recorded: true };
+	return {
+		subject,
+		owner,
+		needsConfirm:
+			takingOver &&
+			takeoverNeedsConfirm(subject, { id: user, admin: actor.admin })
+				? protectedOwnerWarning(subject.ownerName)
+				: undefined,
+	};
 }
 
 /** 导入资料时顺带登记的联系：人不可登记时返回 false，由导入流程决定怎么报。 */
@@ -151,10 +160,12 @@ export async function addTouch(
 	personId: string,
 	touch: Touch,
 	takeover?: TouchTakeover,
+	confirmed = false,
 ) {
 	return withTransaction(async (c) => {
-		const { confirm } = await recordTouchIn(c, user, personId, touch, takeover);
-		if (confirm !== null) throw new DomainError(protectedOwnerWarning(confirm));
+		const done = await recordTouchIn(c, user, personId, touch, takeover);
+		if (done.needsConfirm && !confirmed)
+			throw new DomainError(done.needsConfirm);
 	});
 }
 

@@ -95,7 +95,7 @@ export type PersonOwnerSummary = {
 	id: string | null;
 	name: string;
 	activeProtection: boolean;
-	claim: "direct" | "confirm" | null;
+	canClaim: boolean;
 	canTransfer: boolean;
 	canRelease: boolean;
 };

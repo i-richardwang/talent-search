@@ -21,7 +21,11 @@ import {
 	queryInput,
 } from "#/capabilities/executor";
 import type { RunContext } from "#/capabilities/registry";
-import { WORKSPACE_OPS_MAX } from "#/kernel/workspace-ops";
+import {
+	type CommitOutcome,
+	planDigest,
+	WORKSPACE_OPS_MAX,
+} from "#/kernel/workspace-ops";
 import type { Actor } from "#/platform/auth/access";
 
 export const WORKSPACE_BODY_BYTES = 128 * 1024;
@@ -53,6 +57,24 @@ function previewStatuses(actor: Actor) {
 	return confirmable
 		? "status（ready 可以执行 / needs_confirm 要先向用户确认，例如接管他人保护期内的跟进；用户确认后带上这次预检返回的 digest 去执行才会生效 / blocked 不能执行，看 reason）"
 		: "status（ready 可以执行 / blocked 不能执行，看 reason）";
+}
+
+const HALTED = {
+	needs_confirm:
+		"这批操作没有执行：其中有需要先确认的项。把 items 给用户看，确认后带上这里的 digest 再提交一次。",
+	drifted:
+		"这批操作没有执行：数据在预检之后有变化。把最新的 items 给用户看，确认后带上这里的 digest 再提交一次。",
+} as const;
+
+function commitBody(outcome: CommitOutcome): ToolBody {
+	if (outcome.status === "committed") return outcome.result;
+	const { items, digest } = outcome.plan;
+	return {
+		[outcome.status === "drifted" ? "drifted" : "needsConfirm"]: true,
+		message: HALTED[outcome.status],
+		items,
+		digest,
+	};
 }
 
 function runContextOf(ctx: ServerContext): RunContext {
@@ -112,12 +134,10 @@ export function createWorkspaceMcp(actor: Actor) {
 	server.registerTool(
 		"commit_operations",
 		{
-			description: `执行用户已确认的一批写操作（与预检时相同的 operations）。digest 填预检返回的那一串：带上它表示用户确认的就是那份预检，其中 needs_confirm 的项才会执行；数据在预检之后有变化时整批都不执行，需要重新预检。逐项回执：applied 已生效、skipped 没有实际变化、failed 失败（看 message）。失败项不影响其他项，不要整批重试，只重提失败且修正过的项。\n${guide}`,
+			description: `执行用户已确认的一批写操作（与预检时相同的 operations）。digest 填预检返回的那一串：带上它表示用户确认的就是那份预检。没带 digest 却有 needs_confirm 的项（返回 needsConfirm），或数据在预检之后有变化（返回 drifted）时，整批都不执行，并返回最新的 items 与 digest。idempotencyKey 可选，由你为这一批生成：断线重试时带同一个，已经执行过就直接返回上次的回执。逐项回执：applied 已生效、skipped 没有实际变化、failed 失败（看 message）。失败项不影响其他项，不要整批重试，只重提失败且修正过的项。\n${guide}`,
 			inputSchema: operations.extend({
-				digest: z
-					.string()
-					.regex(/^[0-9a-f]{64}$/)
-					.optional(),
+				digest: planDigest.optional(),
+				idempotencyKey: z.string().min(1).max(128).optional(),
 			}),
 			annotations: {
 				readOnlyHint: false,
@@ -126,9 +146,12 @@ export function createWorkspaceMcp(actor: Actor) {
 				openWorldHint: false,
 			},
 		},
-		({ operations, digest }) =>
+		({ operations, digest, idempotencyKey }) =>
 			settle(
-				commitCommands(actor, "mcp", operations, { expectedDigest: digest }),
+				commitCommands(actor, "mcp", operations, {
+					expectedDigest: digest,
+					idempotencyKey: idempotencyKey && `mcp:${actor.id}:${idempotencyKey}`,
+				}).then(commitBody),
 			),
 	);
 	return server;

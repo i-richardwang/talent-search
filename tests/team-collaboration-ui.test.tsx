@@ -37,7 +37,7 @@ const NOOP_ACTIONS: CandidateActions = {
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
-	recordTouch: async () => {},
+	saveTouch: async () => true,
 	refresh: () => {},
 };
 
@@ -58,7 +58,7 @@ describe("OwnerMenu 跟进人的取值", () => {
 			id: null,
 			name: "",
 			activeProtection: false,
-			claim: "direct",
+			canClaim: true,
 			canTransfer: false,
 			canRelease: false,
 		});
@@ -71,7 +71,7 @@ describe("OwnerMenu 跟进人的取值", () => {
 			id: "u-1",
 			name: "陈思琪",
 			activeProtection: true,
-			claim: null,
+			canClaim: false,
 			canTransfer: true,
 			canRelease: true,
 		});
@@ -84,7 +84,7 @@ describe("OwnerMenu 跟进人的取值", () => {
 			id: "u-other",
 			name: "陈思琪",
 			activeProtection: true,
-			claim: "confirm",
+			canClaim: true,
 			canTransfer: false,
 			canRelease: false,
 		});
@@ -94,7 +94,7 @@ describe("OwnerMenu 跟进人的取值", () => {
 			id: "u-other",
 			name: "陈思琪",
 			activeProtection: false,
-			claim: null,
+			canClaim: false,
 			canTransfer: false,
 			canRelease: false,
 		});
@@ -104,12 +104,12 @@ describe("OwnerMenu 跟进人的取值", () => {
 });
 
 describe("TouchForm 接管选择", () => {
-	test("登记联系表单在他人负责时给出接管选择：保护期外默认接管，保护期内须确认沟通", () => {
+	test("登记联系表单在他人负责时给出接管选择：保护期外默认接管，保护期内默认不接管", () => {
 		const otherHtml = renderToStaticMarkup(
 			<ViewerPermissions value={operator}>
 				<TouchForm
 					owner={{ id: "u-other", name: "陈思琪", activeProtection: true }}
-					save={async () => {}}
+					save={async () => true}
 				/>
 			</ViewerPermissions>,
 		);
@@ -117,7 +117,7 @@ describe("TouchForm 接管选择", () => {
 			visibleText(otherHtml),
 			/陈思琪 近期在跟进，联系前先和对方沟通，免得重复打扰候选人/,
 		);
-		assert.match(visibleText(otherHtml), /已和 陈思琪 沟通过，同时接手跟进/);
+		assert.match(visibleText(otherHtml), /同时接手 陈思琪 的跟进/);
 		assert.match(otherHtml, /role="checkbox"[^>]*aria-checked="false"/);
 		assert.doesNotMatch(visibleText(otherHtml), /不会自动变更跟进人/);
 
@@ -125,7 +125,7 @@ describe("TouchForm 接管选择", () => {
 			<ViewerPermissions value={operator}>
 				<TouchForm
 					owner={{ id: "u-other", name: "陈思琪", activeProtection: false }}
-					save={async () => {}}
+					save={async () => true}
 				/>
 			</ViewerPermissions>,
 		);
@@ -138,7 +138,7 @@ describe("TouchForm 接管选择", () => {
 			<ViewerPermissions value={operator}>
 				<TouchForm
 					owner={{ id: "u-1", name: "我自己", activeProtection: true }}
-					save={async () => {}}
+					save={async () => true}
 				/>
 			</ViewerPermissions>,
 		);
@@ -150,7 +150,7 @@ describe("TouchForm 接管选择", () => {
 				<TouchForm
 					initial={{ touched: "2026-11-20", notes: "已有备注" }}
 					owner={{ id: "u-other", name: "陈思琪", activeProtection: true }}
-					save={async () => {}}
+					save={async () => true}
 				/>
 			</ViewerPermissions>,
 		);

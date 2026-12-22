@@ -28,7 +28,14 @@ const { profileConfigured, resolveEndpoint } = await import(
 const copilotEndpoint = () => resolveEndpoint("copilot");
 const copilotConfigured = () => profileConfigured("copilot");
 const { runCopilotTurn } = await import("#/agents/workspace/copilot");
-const { commitCommands } = await import("#/capabilities/executor");
+const { commitCommands: commit, planCommands } = await import(
+	"#/capabilities/executor"
+);
+const commitCommands = async (...args: Parameters<typeof commit>) => {
+	const outcome = await commit(...args);
+	assert.ok(outcome.status === "committed");
+	return outcome.result;
+};
 
 async function sessionOf(id: string) {
 	const {
@@ -121,8 +128,7 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 		{ kind: "list_upsert_member", listId, personId: "CP-X4" },
 		{
 			kind: "set_owner",
-			// 即使模型尝试附带 confirmTakeover，copilotOp 契约也会剥离，绝不替用户确认接管。
-			mutation: { action: "claim", personId: "CP-X1", confirmTakeover: true },
+			mutation: { action: "claim", personId: "CP-X1" },
 		},
 	];
 	const stopStep = answerCopilotStep((t) => {
@@ -133,7 +139,7 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 				[
 					"propose_operations",
 					{
-						// 站内助手契约结构上禁止 takeover: "confirm"，传入时会被参数校验拒绝。
+						// 操作里没有「已确认」这种写法，确认只能由用户在卡片上做。
 						operations: [
 							{
 								kind: "record_touch",
@@ -201,10 +207,9 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 		"direct",
 	);
 	assert.equal(
-		proposal.operations[4]?.kind === "set_owner" &&
-			proposal.operations[4].mutation.action === "claim" &&
-			proposal.operations[4].mutation.confirmTakeover,
-		undefined,
+		proposal.digest,
+		(await planCommands(A, "copilot", proposal.operations)).digest,
+		"提议带着整批预检的指纹",
 	);
 	assert.equal(proposal.previews[2]?.reason, "在职员工不登记联系");
 	assert.deepEqual(
@@ -225,11 +230,14 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 	assert.throws(() => resolveAmbiguous(ambiguous, "CP-X4"));
 	const confirmed: WorkspaceOp[] = [
 		operations[0] as WorkspaceOp,
-		{ ...(operations[1] as WorkspaceOp), takeover: "confirm" } as WorkspaceOp,
+		operations[1] as WorkspaceOp,
 		operations[3] as WorkspaceOp,
 		resolveAmbiguous(ambiguous, "CP-X2"),
 	];
-	const done = await commitCommands(A, "ui", confirmed);
+	const { digest } = await planCommands(A, "ui", confirmed);
+	const done = await commitCommands(A, "ui", confirmed, {
+		expectedDigest: digest,
+	});
 	assert.deepEqual(
 		done.receipts.map((r) => r.status),
 		["applied", "applied", "applied", "applied"],

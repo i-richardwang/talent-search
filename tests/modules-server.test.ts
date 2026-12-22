@@ -686,9 +686,11 @@ test("关闭寻访清单只开外部人才库与助手：跟进不读清单、�
 		assert.equal(followPayload.people.length, 1);
 		assert.equal("lists" in (followPayload.people[0] ?? {}), false);
 
-		const receipt = await commitCommands(actor, "ui", [
+		const outcome = await commitCommands(actor, "ui", [
 			{ kind: "create_list", name: "不该建成的清单", visibility: "private" },
 		]);
+		assert.ok(outcome.status === "committed");
+		const receipt = outcome.result;
 		assert.equal(receipt.applied, 0);
 		assert.equal(receipt.failed, 1);
 		assert.match(

@@ -2,11 +2,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { UploadIcon } from "lucide-react";
 import { useState } from "react";
 import { ResumeUpload } from "#/components/resume-upload";
+import type { SaveTouch } from "#/components/roster-cells";
 import { Button } from "#/components/ui/button";
 import { Tabs } from "#/components/ui/tabs";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import type { TouchTakeover } from "#/kernel/candidates";
 import type { Decision } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import type { ProfileRange } from "#/kernel/visibility";
@@ -24,11 +24,7 @@ export type CandidateBoardData = Awaited<ReturnType<typeof loadCandidateBoard>>;
 
 export type CandidateActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
-	recordTouch: (
-		person: string,
-		touch: Touch,
-		takeover?: TouchTakeover,
-	) => Promise<void>;
+	saveTouch: SaveTouch;
 	decide: (id: string, choice: Decision | "retry") => Promise<void>;
 	upload: (
 		range: ProfileRange,

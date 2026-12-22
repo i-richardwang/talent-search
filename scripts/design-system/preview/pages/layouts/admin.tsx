@@ -497,7 +497,7 @@ function Candidates() {
 			touched: today,
 			notes: text,
 		}),
-		recordTouch: async () => {},
+		saveTouch: async () => true,
 		refresh: () => {},
 	};
 
@@ -563,7 +563,7 @@ function FollowUps() {
 					touched: today,
 					notes: text,
 				}),
-				recordTouch: async () => {},
+				saveTouch: async () => true,
 				refresh: () => {},
 			}}
 			board={{

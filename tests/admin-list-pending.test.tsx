@@ -38,7 +38,7 @@ const NOOP_ACTIONS: CandidateActions = {
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
-	recordTouch: async () => {},
+	saveTouch: async () => true,
 	refresh: () => {},
 };
 

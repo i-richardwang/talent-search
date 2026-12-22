@@ -44,13 +44,16 @@ import { toast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
 import { useViewerPermissions } from "./viewer-permissions";
 
+/** 返回 false 表示用户在确认接手时放弃了，什么都没有保存。 */
+export type SaveTouch = (
+	personId: string,
+	touch: Touch,
+	takeover?: TouchTakeover,
+) => Promise<boolean>;
+
 type RosterValue = {
 	today: string;
-	saveTouch?: (
-		personId: string,
-		touch: Touch,
-		takeover?: TouchTakeover,
-	) => Promise<void>;
+	saveTouch?: SaveTouch;
 	refresh: () => Promise<void> | void;
 };
 
@@ -116,7 +119,7 @@ function useSaveTouch(person: RosterPerson) {
 		return null;
 	return async (change: Partial<Touch>, done: string) => {
 		try {
-			await saveTouch(person.personId, touchOf(person, change));
+			if (!(await saveTouch(person.personId, touchOf(person, change)))) return;
 			toast.success(done);
 		} catch (error) {
 			toast.error(
@@ -295,7 +298,6 @@ export function OwnerCell({ person }: { person: RosterPerson }) {
 							{
 								external: true,
 								ownerId: person.ownerId,
-								ownerProtected: person.ownerProtected,
 							},
 							{
 								admin: viewer.admin,
@@ -431,9 +433,11 @@ export function TouchDialog({
 					onCancel={onClose}
 					owner={ownerOf(person)}
 					save={async (touch, takeover) => {
-						await saveTouch(person.personId, touch, takeover);
+						if (!(await saveTouch(person.personId, touch, takeover)))
+							return false;
 						onClose();
 						await refresh();
+						return true;
 					}}
 				/>
 			</ModalBody>

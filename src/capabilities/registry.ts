@@ -7,7 +7,6 @@ import type { ModuleId } from "#/kernel/modules";
 import type { TrustZone } from "#/kernel/trust-zones";
 import type {
 	CommandKind,
-	OperationPreviewItem,
 	OpOf,
 	PreviewDiffEntry,
 	WorkspaceOpKind,
@@ -103,41 +102,25 @@ export type ChannelsOf<E extends Effect> = E extends "mutate"
 	? readonly Channel[]
 	: readonly "ui"[];
 
-export type Verdict = Omit<OperationPreviewItem, "index" | "kind">;
+type AfterCommit = () => Promise<void>;
 
-export type ExecuteMode = "preview" | "commit";
-
-export type ExecuteOptions = {
-	mode: ExecuteMode;
-	/** 用户看过与当前状态逐项一致的预检后确认：需要确认的接管可以直接生效。 */
-	approvedTakeover?: boolean;
-};
-
-type Effected = {
+/** 一项写操作在事务里真实执行的结果；要不要留下由执行器决定提交还是回滚。 */
+export type Outcome<R = unknown> = {
+	status: "applied" | "skipped";
 	target: string;
 	diff: PreviewDiffEntry[];
 	people: readonly string[];
-};
-
-export type Done<R = unknown> = Effected & {
-	status: "applied" | "skipped";
 	message: string;
+	/** 须先由用户确认才能留下的原因（如接管别人保护期内的跟进）；改动已照常执行，未确认时由执行器整批回滚。 */
+	needsConfirm?: string;
 	/** 预检时提醒用户留意的话；没有实际变化时默认用 message。 */
 	warning?: string;
 	listId?: string;
 	label?: string;
 	result: R;
 	/** 事务提交后才能做的事（如叫醒后台任务），失败不影响已提交的结果。 */
-	afterCommit?: () => Promise<void>;
+	afterCommit?: AfterCommit;
 };
-
-/** 预检时改动已在事务里试做，后续操作看到的是确认之后的状态；执行时未获确认则什么都不改。 */
-export type NeedsConfirm = Effected & {
-	status: "needs_confirm";
-	reason: string;
-};
-
-export type Outcome<R = unknown> = Done<R> | NeedsConfirm;
 
 export type Written = {
 	kind: CommandKind;
@@ -146,7 +129,7 @@ export type Written = {
 };
 
 /**
- * 一项写操作只有这一个事务函数：预检在事务里执行后整体回滚，执行则提交，两边走的是同一套规则。
+ * 一项写操作只有这一个事务函数，不分预检与执行：执行器在事务里跑一遍，预检回滚，执行则核对后提交。
  * 业务拒绝抛 DomainError；审计由执行器在同一个事务里统一写。
  */
 type CommandBase<K extends CommandKind, E extends Effect, R> = {
@@ -157,12 +140,7 @@ type CommandBase<K extends CommandKind, E extends Effect, R> = {
 	effect: E;
 	channels: ChannelsOf<E>;
 	input: z.ZodObject | ((channel: Channel) => z.ZodObject);
-	execute: (
-		tx: PoolClient,
-		actor: Actor,
-		op: OpOf<K>,
-		options: ExecuteOptions,
-	) => Promise<Outcome<R>>;
+	execute: (tx: PoolClient, actor: Actor, op: OpOf<K>) => Promise<Outcome<R>>;
 	summarize?: (written: Written[]) => string;
 	/** 审计里有专门一类的操作（如删除外部资料）单记成那一类，不并进「维护人才数据」的汇总。 */
 	auditAs?: "talent-remove";

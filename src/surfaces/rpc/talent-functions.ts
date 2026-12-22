@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { assistTouch, touchDraftRequest } from "#/agents/workspace/touch-draft";
-import { runCommand } from "#/capabilities/executor";
+import { runCommand, submitCommand } from "#/capabilities/executor";
 import { candidateBoard, candidateTodos } from "#/capabilities/pool/candidates";
 import { followUps } from "#/capabilities/pool/follow-ups";
 import {
@@ -23,6 +23,7 @@ import { followUpFilters } from "#/kernel/follow-ups";
 import { decisionSchema } from "#/kernel/resume-import";
 import { optionalTouchSchema, touchSchema } from "#/kernel/touch";
 import { profileRangeOf } from "#/kernel/visibility";
+import { planDigest } from "#/kernel/workspace-ops";
 import { requireAbility } from "./auth-functions";
 
 export const loadCandidateTodos = createServerFn({ method: "GET" })
@@ -67,15 +68,21 @@ export const recordTouch = createServerFn({ method: "POST" })
 			person: z.string(),
 			touch: touchSchema,
 			takeover: touchTakeover.optional(),
+			digest: planDigest.optional(),
 		}),
 	)
 	.handler(({ context, data }) =>
-		runCommand(context.viewer, "ui", {
-			kind: "record_touch",
-			personId: data.person,
-			touch: data.touch,
-			takeover: data.takeover,
-		}),
+		submitCommand(
+			context.viewer,
+			"ui",
+			{
+				kind: "record_touch",
+				personId: data.person,
+				touch: data.touch,
+				takeover: data.takeover,
+			},
+			data.digest,
+		),
 	);
 export const reviseTouch = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
@@ -155,9 +162,16 @@ export const addResume = createServerFn({ method: "POST" })
 
 export const setPersonOwner = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
-	.validator(ownerMutation)
+	.validator(
+		z.object({ mutation: ownerMutation, digest: planDigest.optional() }),
+	)
 	.handler(({ context, data }) =>
-		runCommand(context.viewer, "ui", { kind: "set_owner", mutation: data }),
+		submitCommand(
+			context.viewer,
+			"ui",
+			{ kind: "set_owner", mutation: data.mutation },
+			data.digest,
+		),
 	);
 
 export const loadOwnerCandidates = createServerFn({ method: "GET" })

@@ -55,7 +55,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 					<TouchForm
 						draft={async (text, touched) => ({ notes: text, touched })}
 						initial={edit ? { notes: "电话初聊", touched: null } : undefined}
-						save={async () => {}}
+						save={async () => true}
 					/>
 				</ViewerPermissions>,
 			);

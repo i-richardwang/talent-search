@@ -1,6 +1,7 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { SearchXIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
+import { saveTouch } from "#/components/confirmed-writes";
 import {
 	Roster,
 	type RosterPerson,
@@ -11,7 +12,7 @@ import { Empty } from "#/components/ui/empty";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { usePublishWorkspaceContext } from "#/components/workspace-context";
-import { draftTouch, recordTouch } from "#/surfaces/rpc/talent-functions";
+import { draftTouch } from "#/surfaces/rpc/talent-functions";
 import { AdminBody, ListSurface } from "../../../-components/admin-page";
 import type { ListBoard } from "../-lib/list-board";
 import { type ListSearch, listMemberFilters } from "../-lib/list-search";
@@ -92,9 +93,7 @@ export function ListWorkspace({
 	return (
 		<Roster
 			refresh={() => router.invalidate()}
-			saveTouch={async (person, touch, takeover) => {
-				await recordTouch({ data: { person, takeover, touch } });
-			}}
+			saveTouch={saveTouch}
 			today={today}
 		>
 			{boardView ? (

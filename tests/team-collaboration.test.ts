@@ -145,7 +145,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		id: null,
 		name: "",
 		activeProtection: false,
-		claim: "direct",
+		canClaim: true,
 		canTransfer: false,
 		canRelease: false,
 	});
@@ -154,7 +154,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		id: null,
 		name: "",
 		activeProtection: false,
-		claim: "direct",
+		canClaim: true,
 		canTransfer: true,
 		canRelease: false,
 	});
@@ -166,7 +166,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		id: null,
 		name: "",
 		activeProtection: false,
-		claim: null,
+		canClaim: false,
 		canTransfer: false,
 		canRelease: false,
 	});
@@ -182,7 +182,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		id: opA,
 		name: "招聘顾问A",
 		activeProtection: true,
-		claim: null,
+		canClaim: false,
 		canTransfer: true,
 		canRelease: true,
 	});
@@ -198,7 +198,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		id: opA,
 		name: "招聘顾问A",
 		activeProtection: true,
-		claim: "confirm",
+		canClaim: true,
 		canTransfer: false,
 		canRelease: false,
 	});
@@ -226,11 +226,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		}),
 		{ updated: 1, skipped: 1, changedIds: ["EXT-PUB-1"] },
 	);
-	await changePersonOwner(opB, {
-		action: "claim",
-		personId: techPerson,
-		confirmTakeover: true,
-	});
+	await changePersonOwner(opB, { action: "claim", personId: techPerson }, true);
 	assert.equal(
 		(await personDetail({ account: opB }, techPerson))?.owner.id,
 		opB,
@@ -258,11 +254,11 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	const pubCandidates = await ownerCandidatesFor(techOp, "EXT-PUB-1");
 	assert.ok(pubCandidates.some((p) => p.id === opA));
 	assert.ok(!pubCandidates.some((p) => p.id === salesOp));
-	await changePersonOwner(techOp, {
-		action: "claim",
-		personId: "EXT-TECH-1",
-		confirmTakeover: true,
-	});
+	await changePersonOwner(
+		techOp,
+		{ action: "claim", personId: "EXT-TECH-1" },
+		true,
+	);
 	await pool.query("update account_scope set org_path=$2 where user_id=$1", [
 		techOp,
 		SALES_ORG,
@@ -288,8 +284,8 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		[opB],
 	);
 	assert.equal(
-		(await personDetail({ account: opA }, techPerson))?.owner.claim,
-		"direct",
+		(await personDetail({ account: opA }, techPerson))?.owner.canClaim,
+		true,
 	);
 	await pool.query(
 		"update auth_user set external_pool_access='operate' where id=$1",
@@ -424,9 +420,9 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			hybridForTech?.person.empId,
 			hybridForTech?.person.curDept,
 			hybridForTech?.person.curLevel,
-			hybridForTech?.owner.claim,
+			hybridForTech?.owner.canClaim,
 		],
-		["在职员工", null, "", "", null],
+		["在职员工", null, "", "", false],
 	);
 	const hybridForSales = await personDetail(
 		{ account: salesOp },
@@ -437,7 +433,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 		id: null,
 		name: "",
 		activeProtection: false,
-		claim: null,
+		canClaim: false,
 		canTransfer: false,
 		canRelease: false,
 	});
@@ -1184,7 +1180,7 @@ test("登记联系时接管：保护期外直接接管，保护期内须确认�
 		/顾问乙 正处于近期跟进保护期，确认已和对方沟通后再接管/,
 	);
 	assert.equal(await touches(), 2);
-	await addTouch(opX, "TK-1", touch, "confirm");
+	await addTouch(opX, "TK-1", touch, "direct", true);
 	assert.equal(await ownerOf(), opX);
 	assert.equal(await touches(), 3);
 
@@ -1209,7 +1205,7 @@ test("登记联系时接管：保护期外直接接管，保护期内须确认�
 
 	await addTouch(admin, "TK-1", touch, "direct");
 	assert.equal(await ownerOf(), admin);
-	await addTouch(admin, "TK-1", touch, "confirm");
+	await addTouch(admin, "TK-1", touch, "direct", true);
 	assert.equal(await ownerOf(), admin);
 	await assert.rejects(addTouch(reader, "TK-1", touch, "direct"), /维护权限/);
 });

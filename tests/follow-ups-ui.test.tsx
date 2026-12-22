@@ -16,7 +16,7 @@ import { visibleText } from "./render";
 
 const ACTIONS: FollowUpActions = {
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
-	recordTouch: async () => {},
+	saveTouch: async () => true,
 	refresh: () => {},
 };
 

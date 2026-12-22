@@ -1964,6 +1964,13 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 			insert into person_touch (person_id, author_id, touched_at, notes, created_at) values
 				('P1', 'u-a', '2026-01-05', '填了日期', '2026-01-09 12:00'),
 				('P1', 'u-a', null, '没填日期', '2026-01-08 12:00');
+			insert into operation_commit (idempotency_key, actor_id, receipts) values ('copilot:旧', 'u-a', '[]');
+			insert into copilot_session (id, owner_id, title) values
+				('00000000-0000-4000-8000-000000000001', 'u-a', '合成对话');
+			insert into copilot_message (session_id, role, status, text, proposal) values
+				('00000000-0000-4000-8000-000000000001', 'user', 'done', '记一下', null),
+				('00000000-0000-4000-8000-000000000001', 'assistant', 'done', '请确认',
+					'{"operations":[],"previews":[],"ambiguous":[]}');
 		`);
 	});
 
@@ -1990,6 +1997,33 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 				"insert into person_touch (person_id, notes) values ('P2', '新登记') returning recorded_day = current_date as today",
 			),
 			[{ today: true }],
+		);
+	});
+
+	test("升级后：旧回执的操作指纹留空、新写入必须带；旧提议没有预检指纹", async () => {
+		assert.deepEqual(
+			await owned("select idempotency_key, ops_hash from operation_commit"),
+			[{ idempotency_key: "copilot:旧", ops_hash: "" }],
+		);
+		await assert.rejects(
+			owned(
+				"insert into operation_commit (idempotency_key, actor_id, receipts) values ('新', 'u-a', '[]')",
+			),
+			/ops_hash/,
+		);
+		assert.deepEqual(
+			await owned("select proposal from copilot_message order by id"),
+			[
+				{ proposal: null },
+				{
+					proposal: {
+						ambiguous: [],
+						digest: null,
+						operations: [],
+						previews: [],
+					},
+				},
+			],
 		);
 	});
 });

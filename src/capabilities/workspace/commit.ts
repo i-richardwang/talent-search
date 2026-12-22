@@ -1,14 +1,18 @@
 import "@tanstack/react-start/server-only";
 import { DomainError } from "#/kernel/errors";
-import type { CommitResult, WorkspaceOp } from "#/kernel/workspace-ops";
+import type { CommitOutcome, WorkspaceOp } from "#/kernel/workspace-ops";
 import type { Actor } from "#/platform/auth/access";
 import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
-import { commitWithin, settleCommitted } from "../executor";
+import {
+	commitWithin,
+	IdempotencyConflict,
+	settleCommitted,
+} from "../executor";
 
 /**
- * 执行 AI 助手整理出的一份提议。业务改动、审计、幂等回执与提议上的「已执行」标记同在一个事务：
- * 要么全部落下，要么都没有，不会出现提议被占用却没执行的中间状态。
+ * 执行 AI 助手整理出的一份提议。digest 是用户在卡片上确认的那份预检；数据变了就什么都不执行，交回最新的预检。
+ * 业务改动、审计、幂等回执与提议上的「已执行」标记同在一个事务：要么全部落下，要么都没有。
  * 同一份提议重复确认（连点、两个标签页、断线重试）只执行一次，之后都拿到第一次的回执。
  */
 export async function commitCopilotProposal(
@@ -17,8 +21,14 @@ export async function commitCopilotProposal(
 		sessionId,
 		messageId,
 		operations,
-	}: { sessionId: string; messageId: number; operations: WorkspaceOp[] },
-): Promise<CommitResult> {
+		digest,
+	}: {
+		sessionId: string;
+		messageId: number;
+		operations: WorkspaceOp[];
+		digest: string;
+	},
+): Promise<CommitOutcome> {
 	assertModuleEnabled("copilot");
 	const committed = await withTransaction(async (tx) => {
 		const proposal = await tx.query(
@@ -29,10 +39,15 @@ export async function commitCopilotProposal(
 		);
 		if (!proposal.rowCount) throw new DomainError("操作不存在，请刷新对话");
 		const done = await commitWithin(tx, actor, "ui", operations, {
+			expectedDigest: digest,
 			idempotencyKey: `copilot:${sessionId}:${messageId}`,
 			via: "copilot",
+		}).catch((error) => {
+			if (error instanceof IdempotencyConflict)
+				throw new DomainError("这些操作已经执行过了，请刷新对话查看结果");
+			throw error;
 		});
-		if (!done.replayed) {
+		if (done.status === "committed" && !done.replayed) {
 			const { receipts, ...counts } = done.result;
 			await tx.query(
 				"update copilot_message set proposal = proposal || $2::jsonb where id=$1",
@@ -48,6 +63,5 @@ export async function commitCopilotProposal(
 		}
 		return done;
 	});
-	await settleCommitted(committed);
-	return committed.result;
+	return settleCommitted(committed);
 }

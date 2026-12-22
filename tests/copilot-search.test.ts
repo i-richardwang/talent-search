@@ -33,6 +33,7 @@ const { actorOf } = await import("#/platform/auth/access");
 const { authenticateApiToken, createApiToken } = await import(
 	"#/platform/auth/api-tokens"
 );
+const { planCommands } = await import("#/capabilities/executor");
 const { commitCopilotProposal } = await import(
 	"#/capabilities/workspace/commit"
 );
@@ -602,10 +603,11 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 	const operations = [
 		{ kind: "create_list" as const, name: "合成清单", brief: "" },
 	];
+	const { items, digest } = await planCommands(owner, "copilot", operations);
 	const message = await sessions.appendCopilotMessage(owner, id, {
 		role: "assistant",
 		text: "请确认",
-		proposal: { operations, previews: [], ambiguous: [] },
+		proposal: { operations, previews: items, digest, ambiguous: [] },
 	});
 	const visible = (account: string) =>
 		withReadSnapshot(
@@ -630,15 +632,21 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 		}),
 	);
 	const confirm = (actor: typeof owner, messageId: number) =>
-		commitCopilotProposal(actor, { sessionId: id, messageId, operations });
+		commitCopilotProposal(actor, {
+			sessionId: id,
+			messageId,
+			operations,
+			digest,
+		});
 	await assert.rejects(confirm(other, message), /操作不存在/);
 	await assert.rejects(confirm(owner, user), /操作不存在/);
 	const [first, second] = await Promise.all([
 		confirm(owner, message),
 		confirm(owner, message),
 	]);
-	assert.ok(first && second);
-	assert.deepEqual([first.applied, first.skipped, first.failed], [1, 0, 0]);
+	assert.ok(first?.status === "committed");
+	const { receipts, ...counts } = first.result;
+	assert.deepEqual(counts, { applied: 1, skipped: 0, failed: 0 });
 	assert.deepEqual(second, first, "重复确认拿到第一次的回执");
 	const written = await pool.query<{ lists: number; audits: number }>(
 		`select (select count(*)::int from sourcing_list where owner_id=$1) as lists,
@@ -650,11 +658,12 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 	assert.equal(saved?.title, "甲".repeat(199));
 	assert.deepEqual(saved?.messages[1]?.proposal, {
 		operations,
-		previews: [],
+		previews: JSON.parse(JSON.stringify(items)),
+		digest,
 		ambiguous: [],
 		committedOps: operations,
-		committed: { applied: 1, skipped: 0, failed: 0 },
-		receipts: first.receipts,
+		committed: counts,
+		receipts,
 	});
 	await withDeployment(
 		resolveDeployment({ TALENT_EDITION: "search" }),

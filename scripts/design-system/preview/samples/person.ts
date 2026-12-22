@@ -191,7 +191,7 @@ export const SAMPLE_OWNER: PersonOwnerSummary = {
 	id: "sample-admin",
 	name: "演示管理员",
 	activeProtection: true,
-	claim: null,
+	canClaim: false,
 	canTransfer: true,
 	canRelease: true,
 };
@@ -200,7 +200,7 @@ const NO_OWNER: PersonOwnerSummary = {
 	id: null,
 	name: "",
 	activeProtection: false,
-	claim: null,
+	canClaim: false,
 	canTransfer: false,
 	canRelease: false,
 };

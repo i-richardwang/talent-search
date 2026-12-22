@@ -16,11 +16,14 @@ import {
 	COPILOT_AMBIGUOUS_MAX,
 	type CommandKind,
 	type CommandOp,
+	type CommitOutcome,
 	type CommitReceipt,
 	type CommitResult,
 	type CopilotAmbiguous,
+	type OperationPlan,
 	type OperationPreviewItem,
 	type OpOf,
+	type Submitted,
 	WORKSPACE_OPS_MAX,
 	type WorkspaceOp,
 	type WorkspaceOpKind,
@@ -35,17 +38,20 @@ import {
 import { type Actor, deniedReason } from "#/platform/auth/access";
 import { db, pool } from "#/platform/db";
 import { asReader } from "#/platform/db/snapshot";
-import { withDryRun, withTransaction } from "#/platform/db/transaction";
+import {
+	type Queryable,
+	withDryRun,
+	withTransaction,
+} from "#/platform/db/transaction";
 import { moduleEnabled } from "#/platform/runtime/deployment";
 import { COMMANDS, QUERIES } from "./catalog";
 import { failureMessage } from "./errors";
+import { lockFollowing } from "./pool/person-touches";
 import type {
 	AnyQuery,
 	AuditPolicy,
 	CapabilityModule,
 	Channel,
-	Done,
-	ExecuteOptions,
 	MutateCommand,
 	Outcome,
 	RunContext,
@@ -183,12 +189,7 @@ type AnyMutate = MutateCommand<WorkspaceOpKind>;
 
 type AnyCommand = Gate & {
 	input: z.ZodObject | ((channel: Channel) => z.ZodObject);
-	execute: (
-		tx: PoolClient,
-		actor: Actor,
-		op: unknown,
-		options: ExecuteOptions,
-	) => Promise<Outcome>;
+	execute: (tx: PoolClient, actor: Actor, op: unknown) => Promise<Outcome>;
 	summarize?: (written: Written[]) => string;
 	auditAs?: "talent-remove";
 };
@@ -284,16 +285,10 @@ export function proposeSchemaFor(
 		) as unknown as z.ZodType<ProposalInput>;
 }
 
-export type OperationPlan = {
-	items: OperationPreviewItem[];
-	/** 这批操作与预检结果的指纹；执行时带回来，表示用户确认的就是这一份。 */
-	digest: string;
-};
-
 export type CommitOptions = {
-	/** 预检给出的指纹：与当前状态重算的一致才执行，其中需要确认的接管视为已确认。 */
+	/** 用户看过的那份预检的指纹：与这次真实执行的结果一致才提交，其中要先确认的项视为已确认。 */
 	expectedDigest?: string;
-	/** 同一个键只执行一次，重复提交直接返回上一次的回执。 */
+	/** 同一个键只执行一次，重复提交同一批操作直接返回上一次的回执。 */
 	idempotencyKey?: string;
 	/** 审计里记的入口；用户在页面上确认 AI 助手整理的操作时，规则按页面算，入口记成助手。 */
 	via?: Channel;
@@ -304,17 +299,13 @@ type Attempt =
 	/** gated：入口、模块或权限这一关就没过，操作没有执行，也没有读任何人。 */
 	| { outcome?: never; refusal: string; target: string; gated: boolean };
 
-/**
- * 在调用方事务里的一个保存点内执行一项操作：业务拒绝或异常只回滚这一项，后面的操作照常进行，
- * 并能看到前面已生效的改动。执行时未获确认的接管连同它试做的改动一起回滚。
- */
+/** 在调用方事务里的一个保存点内执行一项操作：业务拒绝或异常只回滚这一项，后面的操作照常进行，并能看到前面已生效的改动。 */
 async function attempt(
 	tx: PoolClient,
 	actor: Actor,
 	channel: Channel,
 	op: CommandOp,
 	index: number,
-	options: ExecuteOptions,
 ): Promise<Attempt> {
 	const command = commandOf(op.kind);
 	const refusal = refusalOf(command, actor, channel);
@@ -322,9 +313,7 @@ async function attempt(
 	const savepoint = `op_${index}`;
 	await tx.query(`savepoint ${savepoint}`);
 	try {
-		const outcome = await command.execute(tx, actor, op, options);
-		if (options.mode === "commit" && outcome.status === "needs_confirm")
-			await tx.query(`rollback to savepoint ${savepoint}`);
+		const outcome = await command.execute(tx, actor, op);
 		await tx.query(`release savepoint ${savepoint}`);
 		return { outcome };
 	} catch (error) {
@@ -356,64 +345,120 @@ function referencedPeople(value: unknown, found = new Set<string>()) {
 	return found;
 }
 
-const blockedItem = (
-	index: number,
-	op: WorkspaceOp,
-	{ target, refusal }: { target: string; refusal: string },
-): OperationPreviewItem => ({
-	index,
-	kind: op.kind,
-	status: "blocked",
-	target,
-	diff: [],
-	reason: refusal,
+type Verdict = Omit<OperationPreviewItem, "index" | "kind">;
+
+const verdictOf = (outcome: Outcome): Verdict => ({
+	status: outcome.needsConfirm ? "needs_confirm" : "ready",
+	target: outcome.target,
+	diff: outcome.diff,
+	warning:
+		outcome.needsConfirm ??
+		outcome.warning ??
+		(outcome.status === "skipped" ? outcome.message : undefined),
 });
 
-/** 逐项试做，须在会被回滚的事务或保存点里调用。people 是预检结果里露出姓名的人。 */
-async function previewIn(
+type AfterCommit = NonNullable<Outcome["afterCommit"]>;
+
+type Performed = {
+	items: OperationPreviewItem[];
+	receipts: CommitReceipt[];
+	written: Written[];
+	afterCommit: AfterCommit[];
+	/** 操作里点到、结果里露出姓名的人。 */
+	people: Set<string>;
+};
+
+/**
+ * 动手之前先把这批操作点到的人和清单按编号锁齐：各项是按用户给的次序逐个锁的，
+ * 两批点到同样的人、次序相反时会互等。
+ */
+async function lockSubjects(tx: PoolClient, ops: readonly WorkspaceOp[]) {
+	await lockFollowing(tx, [...referencedPeople(ops)]);
+	const lists = ops.flatMap((op) => ("listId" in op ? [op.listId] : []));
+	await tx.query(
+		"select from sourcing_list where id=any($1::text[]) order by id for no key update",
+		[lists],
+	);
+}
+
+/** 把一批操作真实执行一遍。留下还是撤回由调用方决定：预检回滚，执行则核对指纹后提交。 */
+async function perform(
 	tx: PoolClient,
 	actor: Actor,
 	channel: Channel,
 	ops: readonly WorkspaceOp[],
-) {
-	const items: OperationPreviewItem[] = [];
-	const people = new Set<string>();
+): Promise<Performed> {
+	const done: Performed = {
+		items: [],
+		receipts: [],
+		written: [],
+		afterCommit: [],
+		people: new Set(),
+	};
+	await lockSubjects(tx, ops);
 	for (const [index, op] of ops.entries()) {
-		const tried = await attempt(tx, actor, channel, op, index, {
-			mode: "preview",
-		});
-		if (!tried.outcome && tried.gated) {
-			items.push(blockedItem(index, op, tried));
-			continue;
-		}
-		referencedPeople(op, people);
+		const { kind } = op;
+		const tried = await attempt(tx, actor, channel, op, index);
 		if (!tried.outcome) {
-			items.push(blockedItem(index, op, tried));
+			if (!tried.gated) referencedPeople(op, done.people);
+			const { target, refusal } = tried;
+			done.items.push({
+				index,
+				kind,
+				status: "blocked",
+				target,
+				diff: [],
+				reason: refusal,
+			});
+			done.receipts.push({ index, kind, status: "failed", message: refusal });
 			continue;
 		}
 		const { outcome } = tried;
-		for (const id of outcome.people) people.add(id);
-		items.push({
+		referencedPeople(op, done.people);
+		for (const id of outcome.people) done.people.add(id);
+		done.items.push({ index, kind, ...verdictOf(outcome) });
+		done.receipts.push({
 			index,
-			kind: op.kind,
-			status: outcome.status === "needs_confirm" ? "needs_confirm" : "ready",
-			target: outcome.target,
-			diff: outcome.diff,
-			warning:
-				outcome.status === "needs_confirm"
-					? outcome.reason
-					: (outcome.warning ??
-						(outcome.status === "skipped" ? outcome.message : undefined)),
+			kind,
+			status: outcome.status,
+			message: outcome.message,
+			listId: outcome.listId,
 		});
+		if (outcome.status !== "applied") continue;
+		done.written.push({ kind, people: outcome.people, label: outcome.label });
+		if (outcome.afterCommit) done.afterCommit.push(outcome.afterCommit);
 	}
-	const visible = await asReader(tx, actor.id, () =>
+	return done;
+}
+
+/** 预检结果交给外部令牌之前，记下其中露出姓名、且这个账号看得到的人；须在撤回之前、改动还看得到时取。 */
+async function visiblePeople(
+	tx: PoolClient,
+	actor: Actor,
+	people: ReadonlySet<string>,
+) {
+	if (actor.auth.kind !== "token") return [];
+	const { rows } = await asReader(tx, actor.id, () =>
 		tx.query<{ person_id: string }>(
 			"select person_id from person_card where person_id=any($1)",
 			[[...people]],
 		),
 	);
-	return { items, people: visible.rows.map((p) => p.person_id) };
+	return rows.map((p) => p.person_id);
 }
+
+const recordShown = (
+	store: Queryable,
+	actor: Actor,
+	channel: Channel,
+	personIds: string[],
+) =>
+	recordPeople(store, {
+		action: "view",
+		userId: actor.id,
+		personIds,
+		origin: originOf(actor, channel),
+	});
 
 function canonical(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(canonical);
@@ -426,10 +471,15 @@ function canonical(value: unknown): unknown {
 	);
 }
 
+const sha256 = (value: unknown) =>
+	createHash("sha256")
+		.update(JSON.stringify(canonical(value)))
+		.digest("hex");
+
 function digestOf(
 	actor: Actor,
-	ops: readonly WorkspaceOp[],
-	items: readonly OperationPreviewItem[],
+	ops: readonly CommandOp[],
+	items: readonly Verdict[],
 ) {
 	const seen = items.map(({ status, target, diff, reason, warning }) => ({
 		status,
@@ -437,28 +487,34 @@ function digestOf(
 		diff,
 		reason: reason ?? (status === "needs_confirm" ? warning : undefined),
 	}));
-	return createHash("sha256")
-		.update(JSON.stringify(canonical({ actor: actor.id, ops, items: seen })))
-		.digest("hex");
+	return sha256({ actor: actor.id, ops, items: seen });
 }
 
-/** 预检：整批在一个事务里逐项试做，后面的操作看得到前面的效果，结束时无条件回滚。 */
+/** 这次执行能不能留下：带了指纹的要与真实结果一致，没带的不能有需要先确认的项。 */
+function haltOf(
+	expectedDigest: string | undefined,
+	digest: string,
+	items: readonly Verdict[],
+): "drifted" | "needs_confirm" | null {
+	if (expectedDigest !== undefined)
+		return digest === expectedDigest ? null : "drifted";
+	return items.some((item) => item.status === "needs_confirm")
+		? "needs_confirm"
+		: null;
+}
+
+/** 预检：整批在一个事务里真实执行一遍，后面的操作看得到前面的效果，结束时无条件回滚。 */
 export async function planCommands(
 	actor: Actor,
 	channel: Channel,
 	input: unknown,
 ): Promise<OperationPlan> {
 	const ops = batchSchema(channel).parse(input);
-	const { items, people } = await withDryRun((tx) =>
-		previewIn(tx, actor, channel, ops),
-	);
-	if (actor.auth.kind === "token")
-		await recordPeople(pool, {
-			action: "view",
-			userId: actor.id,
-			personIds: people,
-			origin: originOf(actor, channel),
-		});
+	const { items, shown } = await withDryRun(async (tx) => {
+		const { items, people } = await perform(tx, actor, channel, ops);
+		return { items, shown: await visiblePeople(tx, actor, people) };
+	});
+	await recordShown(pool, actor, channel, shown);
 	return { items, digest: digestOf(actor, ops, items) };
 }
 
@@ -516,8 +572,6 @@ function resultOf(receipts: CommitReceipt[]): CommitResult {
 	};
 }
 
-type AfterCommit = () => Promise<void>;
-
 async function settle(hooks: readonly AfterCommit[]) {
 	for (const hook of hooks)
 		await hook().catch((error) =>
@@ -525,23 +579,58 @@ async function settle(hooks: readonly AfterCommit[]) {
 		);
 }
 
-/** commitWithin 所在的事务提交之后调用：做那些只能在提交后做的事。 */
-export const settleCommitted = ({ afterCommit }: Committed) =>
-	settle(afterCommit);
+/** 同一个键已经用在另一批操作上。 */
+export class IdempotencyConflict extends DomainError {
+	constructor() {
+		super("幂等键已用于不同的操作");
+	}
+}
 
-const DRIFTED = "数据在预检之后有变化，请重新预检后再执行";
-const CONFIRM_FIRST = "需要先确认：";
+export type Committed =
+	| {
+			status: "committed";
+			result: CommitResult;
+			/** 这个幂等键此前已经提交过，这次没有再执行。 */
+			replayed: boolean;
+			afterCommit: AfterCommit[];
+	  }
+	| Exclude<CommitOutcome, { status: "committed" }>;
 
-export type Committed = {
-	result: CommitResult;
-	/** 这个幂等键此前已经提交过，这次没有再执行。 */
-	replayed: boolean;
-	afterCommit: AfterCommit[];
-};
+/** 锁住幂等键并取回上一次的回执；同一个键换了账号或换了操作就拒绝。 */
+async function replayOf(
+	tx: PoolClient,
+	actor: Actor,
+	key: string,
+	opsHash: string,
+): Promise<CommitReceipt[] | null> {
+	await tx.query(
+		"select pg_advisory_xact_lock(hashtextextended('talent_op_commit:' || current_schema() || ':' || $1, 0))",
+		[key],
+	);
+	const {
+		rows: [done],
+	} = await tx.query<{
+		actor_id: string;
+		ops_hash: string;
+		receipts: CommitReceipt[];
+	}>(
+		"select actor_id,ops_hash,receipts from operation_commit where idempotency_key=$1",
+		[key],
+	);
+	if (!done) return null;
+	// 升级前的回执没有记下操作，只能认键。
+	if (
+		done.actor_id !== actor.id ||
+		(done.ops_hash !== "" && done.ops_hash !== opsHash)
+	)
+		throw new IdempotencyConflict();
+	return done.receipts;
+}
 
 /**
- * 在调用方的事务里执行一批操作：逐项保存点、审计与幂等回执都在这一个事务里，
- * 调用方可以把自己的记录（如 AI 助手的提议状态）与它一起提交。
+ * 在调用方的事务里执行一批操作。整批只真实执行一遍，行锁一直拿到提交：
+ * 用这一遍的结果核对指纹，对不上或缺确认就整批撤回并交回当前的预检，核对的与留下的始终是同一份。
+ * 审计与幂等回执同在这一个事务，调用方可以把自己的记录（如 AI 助手的提议状态）与它一起提交。
  */
 export async function commitWithin(
 	tx: PoolClient,
@@ -551,73 +640,48 @@ export async function commitWithin(
 	{ expectedDigest, idempotencyKey, via = channel }: CommitOptions = {},
 ): Promise<Committed> {
 	const ops = batchSchema(channel).parse(input);
+	const opsHash = sha256(ops);
 	if (idempotencyKey !== undefined) {
-		await tx.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [
-			idempotencyKey,
-		]);
-		const {
-			rows: [done],
-		} = await tx.query<{ actor_id: string; receipts: CommitReceipt[] }>(
-			"select actor_id,receipts from operation_commit where idempotency_key=$1",
-			[idempotencyKey],
-		);
-		if (done) {
-			if (done.actor_id !== actor.id)
-				throw new DomainError("这次提交不属于当前账号");
+		const receipts = await replayOf(tx, actor, idempotencyKey, opsHash);
+		if (receipts)
 			return {
-				result: resultOf(done.receipts),
+				status: "committed",
+				result: resultOf(receipts),
 				replayed: true,
 				afterCommit: [],
 			};
-		}
 	}
-	if (expectedDigest !== undefined) {
-		await tx.query("savepoint verify");
-		const { items } = await previewIn(tx, actor, channel, ops);
-		await tx.query("rollback to savepoint verify");
-		await tx.query("release savepoint verify");
-		if (digestOf(actor, ops, items) !== expectedDigest)
-			throw new DomainError(DRIFTED);
+	await tx.query("savepoint commit_batch");
+	const done = await perform(tx, actor, channel, ops);
+	const plan = { items: done.items, digest: digestOf(actor, ops, done.items) };
+	const halted = haltOf(expectedDigest, plan.digest, plan.items);
+	if (halted) {
+		const shown = await visiblePeople(tx, actor, done.people);
+		await tx.query("rollback to savepoint commit_batch");
+		await recordShown(tx, actor, via, shown);
+		return { status: halted, plan };
 	}
-	const receipts: CommitReceipt[] = [];
-	const written: Written[] = [];
-	const afterCommit: AfterCommit[] = [];
-	for (const [index, op] of ops.entries()) {
-		const { outcome, refusal } = await attempt(tx, actor, channel, op, index, {
-			mode: "commit",
-			approvedTakeover: expectedDigest !== undefined,
-		});
-		if (!outcome || outcome.status === "needs_confirm") {
-			receipts.push({
-				index,
-				kind: op.kind,
-				status: "failed",
-				message: outcome ? `${CONFIRM_FIRST}${outcome.reason}` : refusal,
-			});
-			continue;
-		}
-		receipts.push({
-			index,
-			kind: op.kind,
-			status: outcome.status,
-			message: outcome.message,
-			listId: outcome.listId,
-		});
-		if (outcome.status !== "applied") continue;
-		written.push({
-			kind: op.kind,
-			people: outcome.people,
-			label: outcome.label,
-		});
-		if (outcome.afterCommit) afterCommit.push(outcome.afterCommit);
-	}
-	await recordWritten(tx, actor, via, written);
+	await recordWritten(tx, actor, via, done.written);
 	if (idempotencyKey !== undefined)
 		await tx.query(
-			"insert into operation_commit(idempotency_key,actor_id,receipts) values($1,$2,$3)",
-			[idempotencyKey, actor.id, JSON.stringify(receipts)],
+			"insert into operation_commit(idempotency_key,actor_id,ops_hash,receipts) values($1,$2,$3,$4)",
+			[idempotencyKey, actor.id, opsHash, JSON.stringify(done.receipts)],
 		);
-	return { result: resultOf(receipts), replayed: false, afterCommit };
+	return {
+		status: "committed",
+		result: resultOf(done.receipts),
+		replayed: false,
+		afterCommit: done.afterCommit,
+	};
+}
+
+/** commitWithin 所在的事务提交之后调用：做那些只能在提交后做的事，并收成可以交给调用方的结果。 */
+export async function settleCommitted(
+	committed: Committed,
+): Promise<CommitOutcome> {
+	if (committed.status !== "committed") return committed;
+	await settle(committed.afterCommit);
+	return { status: "committed", result: committed.result };
 }
 
 /** 执行：整批一个事务，单项失败只回滚那一项；审计与业务写入一起提交。 */
@@ -626,12 +690,12 @@ export async function commitCommands(
 	channel: Channel,
 	input: unknown,
 	options?: CommitOptions,
-): Promise<CommitResult> {
-	const { result, afterCommit } = await withTransaction((tx) =>
-		commitWithin(tx, actor, channel, input, options),
+): Promise<CommitOutcome> {
+	return settleCommitted(
+		await withTransaction((tx) =>
+			commitWithin(tx, actor, channel, input, options),
+		),
 	);
-	await settle(afterCommit);
-	return result;
 }
 
 type CommandOf<K extends CommandKind> = (typeof COMMANDS)[K];
@@ -640,28 +704,49 @@ type ResultOf<K extends CommandKind> =
 		? R
 		: never;
 
-/** 页面上逐条提交的一项写操作：与批量执行走同一个 execute，审计同在一个事务里。 */
+const CHANGED = "这位候选人的情况刚有变化，看过后再确认";
+
+/**
+ * 页面上逐条提交的一项写操作：与批量执行走同一个 execute 和同一套核对，审计同在一个事务里。
+ * 不需要确认的一次往返就提交；需要确认或带来的 digest 对不上时什么都不留，返回原因与当前的 digest。
+ */
+export async function submitCommand<K extends CommandKind>(
+	actor: Actor,
+	channel: Channel,
+	op: OpOf<K>,
+	expectedDigest?: string,
+): Promise<Submitted<ResultOf<K>>> {
+	const command = commandOf(op.kind);
+	const refusal = refusalOf(command, actor, channel);
+	if (refusal) throw new DomainError(refusal);
+	const parsed = commandInput(command, channel).parse(op) as CommandOp;
+	const done = await withTransaction(async (tx) => {
+		await tx.query("savepoint commit_batch");
+		const outcome = await command.execute(tx, actor, parsed);
+		const verdict = verdictOf(outcome);
+		const digest = digestOf(actor, [parsed], [verdict]);
+		if (haltOf(expectedDigest, digest, [verdict])) {
+			await tx.query("rollback to savepoint commit_batch");
+			return { reason: outcome.needsConfirm ?? CHANGED, digest };
+		}
+		if (outcome.status === "applied")
+			await recordWritten(tx, actor, channel, [
+				{ kind: op.kind, people: outcome.people, label: outcome.label },
+			]);
+		return outcome as Outcome<ResultOf<K>>;
+	});
+	if ("digest" in done) return { needsConfirm: true, ...done };
+	if (done.afterCommit) await settle([done.afterCommit]);
+	return { needsConfirm: false, result: done.result };
+}
+
+/** 不会要求确认的单条写操作：直接交回结果。 */
 export async function runCommand<K extends CommandKind>(
 	actor: Actor,
 	channel: Channel,
 	op: OpOf<K>,
 ): Promise<ResultOf<K>> {
-	const command = commandOf(op.kind);
-	const refusal = refusalOf(command, actor, channel);
-	if (refusal) throw new DomainError(refusal);
-	const parsed = commandInput(command, channel).parse(op);
-	const done = await withTransaction(async (tx) => {
-		const outcome = await command.execute(tx, actor, parsed, {
-			mode: "commit",
-		});
-		if (outcome.status === "needs_confirm")
-			throw new DomainError(outcome.reason);
-		if (outcome.status === "applied")
-			await recordWritten(tx, actor, channel, [
-				{ kind: op.kind, people: outcome.people, label: outcome.label },
-			]);
-		return outcome as Done<ResultOf<K>>;
-	});
-	if (done.afterCommit) await settle([done.afterCommit]);
+	const done = await submitCommand(actor, channel, op);
+	if (done.needsConfirm) throw new DomainError(done.reason);
 	return done.result;
 }

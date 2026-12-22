@@ -1,12 +1,9 @@
 import "@tanstack/react-start/server-only";
 import { pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
-import { protectedOwnerWarning } from "#/kernel/candidates";
 import { TOUCH_INTENTS } from "#/kernel/touch";
 import {
 	AMBIGUOUS_DRAFT,
 	COMMAND_LABEL,
-	copilotRecordTouchOp,
-	copilotSetOwnerOp,
 	deleteSourceOp,
 	deleteTouchOp,
 	recordTouchOp,
@@ -15,24 +12,11 @@ import {
 } from "#/kernel/workspace-ops";
 import { wakeIngestionJob } from "#/platform/jobs/queue";
 import { personLabelIn } from "../people/cards";
-import { defineCommand, type ExecuteOptions } from "../registry";
+import { defineCommand } from "../registry";
 import { change, targeting } from "../verdict";
 import { removeSourceIn } from "./candidates";
 import { changePersonOwnerIn } from "./person-owners";
 import { changeTouchIn, recordTouchIn } from "./person-touches";
-
-/**
- * 保护期内的接管没有逐项确认时：预检照样试做，后面的操作才看得到确认之后的状态；
- * 执行时只有用户对着一致的预检确认过才生效。
- */
-const onProtected = ({ mode, approvedTakeover }: ExecuteOptions) =>
-	mode === "preview" || approvedTakeover ? "apply" : "refuse";
-
-const awaitsConfirm = (
-	confirm: string | null,
-	{ mode, approvedTakeover }: ExecuteOptions,
-): confirm is string =>
-	confirm !== null && !(mode === "commit" && approvedTakeover);
 
 export const recordTouch = defineCommand({
 	kind: "record_touch",
@@ -41,22 +25,22 @@ export const recordTouch = defineCommand({
 	ability: "pool:operate",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
-	input: (channel) => (channel === "ui" ? recordTouchOp : copilotRecordTouchOp),
+	input: recordTouchOp,
 	ambiguousDraft: AMBIGUOUS_DRAFT.record_touch,
 	guide: `record_touch 登记一次联系（personId、touch{touched,intent,nextFollowUp,notes}；intent 只能是 ${TOUCH_INTENTS.join("、")} 或 null；对方已有别的跟进人且用户明确要接手时加 takeover: "direct"）`,
-	execute: async (tx, actor, op, options) => {
+	execute: async (tx, actor, op) => {
 		const target = await personLabelIn(tx, actor.id, op.personId);
 		return targeting(target, async () => {
-			const { subject, owner, confirm } = await recordTouchIn(
+			const { subject, owner, needsConfirm } = await recordTouchIn(
 				tx,
 				actor.id,
 				op.personId,
 				op.touch,
 				op.takeover,
-				onProtected(options),
 			);
 			const { touch } = op;
-			const effect = {
+			return {
+				status: "applied",
 				target,
 				diff: [
 					...change("联系日期", null, touch.touched),
@@ -72,16 +56,7 @@ export const recordTouch = defineCommand({
 						: change("跟进人", subject.ownerName || null, actor.name)),
 				],
 				people: [op.personId],
-			};
-			if (awaitsConfirm(confirm, options))
-				return {
-					status: "needs_confirm",
-					...effect,
-					reason: protectedOwnerWarning(confirm),
-				};
-			return {
-				status: "applied",
-				...effect,
+				needsConfirm,
 				warning:
 					owner === "taken"
 						? `将从 ${subject.ownerName} 手中接管跟进`
@@ -159,22 +134,17 @@ export const setOwner = defineCommand({
 	ability: "pool:operate",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
-	input: (channel) => (channel === "ui" ? setOwnerOp : copilotSetOwnerOp),
+	input: setOwnerOp,
 	ambiguousDraft: AMBIGUOUS_DRAFT.set_owner,
 	guide:
 		"set_owner 调整外部候选人的跟进人（mutation: claim 认领 / transfer 转交给 toUserId / release 释放 / assign 批量分配；对方 userId 用 list_assignees 查）",
-	execute: async (tx, actor, { mutation }, options) => {
+	execute: async (tx, actor, { mutation }) => {
 		const target =
 			mutation.action === "assign"
 				? `${mutation.people.length} 位候选人`
 				: await personLabelIn(tx, actor.id, mutation.personId);
 		return targeting(target, async () => {
-			const moved = await changePersonOwnerIn(
-				tx,
-				actor.id,
-				mutation,
-				onProtected(options),
-			);
+			const moved = await changePersonOwnerIn(tx, actor.id, mutation);
 			const { updated, skipped, changedIds, toName } = moved;
 			const done = {
 				target,
@@ -201,19 +171,11 @@ export const setOwner = defineCommand({
 							: "跟进人没有变化",
 				};
 			}
-			const diff = change("跟进人", moved.subject?.ownerName || null, toName);
-			if (awaitsConfirm(moved.confirm, options))
-				return {
-					status: "needs_confirm",
-					target,
-					diff,
-					people: [mutation.personId],
-					reason: protectedOwnerWarning(moved.confirm),
-				};
 			return {
 				status: updated ? "applied" : "skipped",
 				...done,
-				diff,
+				diff: change("跟进人", moved.subject?.ownerName || null, toName),
+				needsConfirm: moved.needsConfirm,
 				warning: updated
 					? undefined
 					: mutation.action === "claim"

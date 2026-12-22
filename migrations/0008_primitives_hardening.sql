@@ -1,5 +1,7 @@
 -- 0008_primitives_hardening：收紧几处底层约定。
 -- person_touch：登记日单独存一列；联系日一律取「填了的联系日期，没填就是登记日」，最近联系、排序、保护期与检索用同一口径。
+-- operation_commit：幂等回执记下操作的指纹，同一个键换了操作就拒绝；升级前的回执没有记，留空串。
+-- copilot_message：提议带上整批预检的指纹；升级前的提议没有，执行时重新预检。
 
 ALTER TABLE "person_touch" ADD COLUMN "recorded_day" date;
 UPDATE "person_touch" SET "recorded_day" = "created_at"::date;
@@ -100,3 +102,8 @@ CREATE OR REPLACE VIEW {{catalog}}."touch" AS (select t.person_id, coalesce(t.to
  from person_touch t where t.person_id in (select src.person_id from profile_source src where src.source_kind<>'hris' and ((coalesce(current_setting('talent.modules', true), '') = '*' or strpos(',' || coalesce(current_setting('talent.modules', true), '') || ',', ',pool,') > 0) and (current_setting('talent.scope', true) = '*' or (exists(select from auth_user u where u.id=current_setting('talent.scope', true) and u.banned is not true and (u.role = 'admin' or u.external_pool_access <> 'none')) and (src.visibility='public' or (src.visibility='org' and src.org_path || '>' ^@ any(array(
 		select granted.org_path || '>' from account_scope granted where granted.user_id=current_setting('talent.scope', true)))))))))
 	and not exists(select from person hired where hired.person_id=t.person_id and hired.is_employee));
+
+ALTER TABLE "operation_commit" ADD COLUMN "ops_hash" text DEFAULT '' NOT NULL;
+ALTER TABLE "operation_commit" ALTER COLUMN "ops_hash" DROP DEFAULT;
+
+UPDATE "copilot_message" SET "proposal" = "proposal" || '{"digest":null}' WHERE "proposal" IS NOT NULL;

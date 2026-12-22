@@ -328,14 +328,14 @@ export function GlobalRightPanel({
 									<CopilotProposalCard
 										proposal={message.proposal}
 										actions={{
-											preview: async (operations) =>
-												(await previewWorkspaceOps({ data: { operations } }))
-													.items,
-											commit: (operations) =>
+											preview: (operations) =>
+												previewWorkspaceOps({ data: { operations } }),
+											commit: (operations, digest) =>
 												session.commit(
 													message.sessionId,
 													message.id,
 													operations,
+													digest,
 												),
 											refresh: () => void router.invalidate(),
 										}}

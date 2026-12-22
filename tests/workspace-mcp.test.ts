@@ -387,11 +387,6 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 		"needs_confirm",
 		"外部助手自己填的确认不算数",
 	);
-	assert.equal(
-		(await call(rival, "commit_operations", { operations: selfConfirmed }))
-			.failed,
-		1,
-	);
 	const refusedClaim = await call(rival, "preview_operations", {
 		operations: [
 			{
@@ -411,30 +406,63 @@ test("外部个人助手凭本人令牌连工作台：按能力裁剪、先审�
 	});
 	assert.equal(takeover.items[0].status, "needs_confirm");
 	assert.match(takeover.items[0].warning, /顾问甲 正处于近期跟进保护期/);
-	const unconfirmed = await call(rival, "commit_operations", {
-		operations: claim,
-	});
-	assert.deepEqual(
-		[unconfirmed.applied, unconfirmed.failed],
-		[0, 1],
-		"没带预检摘要时不接管",
+	const { message: asked, ...unconfirmed } = await call(
+		rival,
+		"commit_operations",
+		{ operations: claim },
 	);
-	assert.match(unconfirmed.receipts[0].message, /^需要先确认：/);
-	assert.equal(
-		await refused(rival, "commit_operations", {
-			operations: claim,
-			digest: "0".repeat(64),
-		}),
-		true,
+	assert.deepEqual(
+		unconfirmed,
+		{ needsConfirm: true, ...takeover },
+		"没带预检摘要时不接管，带回最新的预检",
+	);
+	assert.match(asked, /没有执行/);
+	const { message: changed, ...drifted } = await call(
+		rival,
+		"commit_operations",
+		{ operations: claim, digest: "0".repeat(64) },
+	);
+	assert.deepEqual(
+		drifted,
+		{ drifted: true, ...takeover },
 		"摘要对不上整批不执行",
 	);
+	assert.match(changed, /有变化/);
 	assert.equal(await ownerOf(), opA);
-	const confirmed = await call(rival, "commit_operations", {
+	const approved = {
 		operations: claim,
 		digest: takeover.digest,
-	});
+		idempotencyKey: "合成重试键",
+	};
+	const confirmed = await call(rival, "commit_operations", approved);
 	assert.equal(confirmed.applied, 1);
 	assert.equal(await ownerOf(), opB);
+	assert.deepEqual(
+		await call(rival, "commit_operations", approved),
+		confirmed,
+		"断线重试拿到第一次的回执",
+	);
+	assert.equal(
+		await refused(rival, "commit_operations", {
+			operations: [
+				{
+					kind: "set_owner",
+					mutation: { action: "release", personId: "MCP-X1" },
+				},
+			],
+			idempotencyKey: approved.idempotencyKey,
+		}),
+		true,
+		"同一个键不能用在别的操作上",
+	);
+	assert.deepEqual(
+		await call(operator, "commit_operations", {
+			operations: [{ kind: "create_list", name: "同键各算各的" }],
+			idempotencyKey: approved.idempotencyKey,
+		}).then(({ applied }) => applied),
+		1,
+		"别的账号用同样的键互不影响",
+	);
 });
 
 test("工作台入口的 HTTP 防线：Host、跨源、令牌、请求体上限与吊销即时生效", async (t) => {

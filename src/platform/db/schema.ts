@@ -1808,6 +1808,8 @@ export const operationCommit = pgTable(
 		actorId: text("actor_id")
 			.notNull()
 			.references(() => authUser.id, { onDelete: "cascade" }),
+		/** 这批操作的指纹：同一个键只能重放同一批操作。升级前的回执没有记，为空串。 */
+		opsHash: text("ops_hash").notNull(),
 		receipts: jsonb("receipts").$type<CommitReceipt[]>().notNull(),
 		createdAt: created(),
 	},

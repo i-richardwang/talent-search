@@ -115,7 +115,7 @@ function CandidateRoster() {
 	return (
 		<Roster
 			refresh={() => {}}
-			saveTouch={async (personId, touch) =>
+			saveTouch={async (personId, touch) => {
 				setRows((prev) =>
 					prev.map((r) =>
 						r.personId === personId
@@ -128,8 +128,9 @@ function CandidateRoster() {
 								}
 							: r,
 					),
-				)
-			}
+				);
+				return true;
+			}}
 			today={SAMPLE_TODAY}
 		>
 			<Block className="w-full overflow-hidden" variant="outlined">

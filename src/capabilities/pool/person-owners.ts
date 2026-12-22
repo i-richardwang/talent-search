@@ -24,7 +24,7 @@ import {
 } from "#/platform/db/snapshot";
 import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
-import { CONTACTABLE_PEOPLE } from "./person-touches";
+import { CONTACTABLE_PEOPLE, lockFollowing } from "./person-touches";
 
 type OwnerCandidate = { id: string; name: string };
 type OwnerState = {
@@ -100,19 +100,18 @@ export type OwnerChange = {
 	missing: number;
 	unseen: number;
 	held: number;
-	/** 要从这位跟进人的保护期内接手，还没有得到确认。 */
-	confirm: string | null;
+	/** 单人从别人的保护期内接手，须先确认：已照样改过，不确认就由调用方回滚。 */
+	needsConfirm?: string;
 };
 
 /**
- * 跟进人的全部调整，须在调用方的事务里执行。onProtected 决定保护期内未确认的接手怎么办：
- * apply 照样改（预检时试做，或用户已对着预检确认），refuse 不改；两种情况都在 confirm 里报出原跟进人。
+ * 跟进人的全部调整，须在调用方的事务里执行。单人从保护期内接手照样改并要求确认；
+ * 批量分配没有逐人确认，跳过保护期内的人。
  */
 export async function changePersonOwnerIn(
 	c: PoolClient,
 	user: string,
 	input: OwnerMutation,
-	onProtected: "apply" | "refuse" = "refuse",
 ): Promise<OwnerChange> {
 	assertModuleEnabled("pool");
 	const data = ownerMutation.parse(input);
@@ -137,6 +136,7 @@ export async function changePersonOwnerIn(
 		if (!target) throw new DomainError("对方账号不能接手外部候选人的跟进");
 		toName = target.name;
 	}
+	await lockFollowing(c, people);
 	const { rows } = await asReader(c, user, () =>
 		c.query<NonNullable<OwnerChange["subject"]>>(
 			`select p.person_id as "personId",p.name,${PERSON_ROLE},p.owner_id as "ownerId",p.owner_name as "ownerName",
@@ -152,23 +152,21 @@ export async function changePersonOwnerIn(
 		targetId !== null && targetId !== user
 			? await asReader(c, targetId, () => queryContactable(c, people))
 			: null;
-	const explicit = data.action === "claim" && data.confirmTakeover === true;
 	const changes: string[] = [];
 	let unseen = 0;
 	let held = 0;
-	let confirm: string | null = null;
+	let needsConfirm: string | undefined;
 	for (const p of rows) {
 		const move = ownerMove(p, targetId, data.action, actor, visibleToTarget);
 		if (move.kind === "refused") {
 			if (single) throw new DomainError(move.reason);
 			unseen++;
-		} else if (move.kind === "confirm" && !explicit) {
-			if (!single) held++;
-			else {
-				confirm = p.ownerName;
-				if (onProtected === "apply") changes.push(p.personId);
-			}
-		} else if (move.kind !== "same") changes.push(p.personId);
+		} else if (move.kind === "confirm" && !single) held++;
+		else if (move.kind !== "same") {
+			if (move.kind === "confirm")
+				needsConfirm = protectedOwnerWarning(p.ownerName);
+			changes.push(p.personId);
+		}
 	}
 	if (changes.length && targetId !== null)
 		await c.query(
@@ -190,16 +188,20 @@ export async function changePersonOwnerIn(
 		missing: people.length - rows.length,
 		unseen,
 		held,
-		confirm,
+		needsConfirm,
 	};
 }
 
 /** 独立事务里调整一次跟进人；不经执行器、不记审计，只供脚本与测试直接准备数据。 */
-export async function changePersonOwner(user: string, input: OwnerMutation) {
+export async function changePersonOwner(
+	user: string,
+	input: OwnerMutation,
+	confirmed = false,
+) {
 	return withTransaction(async (c) => {
 		const change = await changePersonOwnerIn(c, user, input);
-		if (change.confirm !== null)
-			throw new DomainError(protectedOwnerWarning(change.confirm));
+		if (change.needsConfirm && !confirmed)
+			throw new DomainError(change.needsConfirm);
 		const { updated, skipped, changedIds } = change;
 		return { updated, skipped, changedIds };
 	});
@@ -252,11 +254,7 @@ export async function ownerFor(
 		name: p.ownerName,
 		activeProtection: p.ownerProtected,
 		...ownerActions(
-			{
-				external: p.talentType === "外部候选人",
-				ownerId: p.ownerId,
-				ownerProtected: p.ownerProtected,
-			},
+			{ external: p.talentType === "外部候选人", ownerId: p.ownerId },
 			viewer ?? { id: null, admin: false, operate: false },
 		),
 	};

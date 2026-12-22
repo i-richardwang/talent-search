@@ -60,6 +60,7 @@ export async function recordTouch({ data }: { data: { touch: Touch } }) {
 		...touches,
 	];
 	for (const notify of listeners) notify();
+	return { needsConfirm: false as const, result: undefined };
 }
 export async function reviseTouch({
 	data,
@@ -77,9 +78,15 @@ const ownerCandidates = [
 ];
 export const loadOwnerCandidates = async () => ownerCandidates;
 export const loadAssignees = async () => ownerCandidates;
-export async function setPersonOwner({ data }: { data: OwnerMutation }) {
+export async function setPersonOwner({
+	data: { mutation },
+}: {
+	data: { mutation: OwnerMutation };
+}) {
+	const changedIds =
+		mutation.action === "assign" ? mutation.people : [mutation.personId];
 	return {
-		updated: data.action === "assign" ? data.people.length : 1,
-		skipped: 0,
+		needsConfirm: false as const,
+		result: { changedIds, skipped: 0, updated: changedIds.length },
 	};
 }
