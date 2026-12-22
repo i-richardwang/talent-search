@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { authenticateApiToken } from "#/platform/auth/api-tokens";
-import { bearerOf } from "#/platform/http/bearer";
-import { challenge, rejectForeignOrigin } from "#/platform/http/mcp-guard";
+import { bearerOf, challenge } from "#/platform/http/bearer";
+import { rejectForeignOrigin } from "#/platform/http/origin-guard";
 import { moduleEnabled } from "#/platform/runtime/deployment";
 import { actorInfo, workspaceMcp } from "./workspace-mcp";
 

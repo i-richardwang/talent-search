@@ -35,6 +35,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMcpScopeRouteImport } from './routes/api/mcp/$scope'
 import { Route as ApiMcpWorkspaceRouteImport } from './routes/api/mcp/workspace'
 import { Route as ApiResumesSourceRouteImport } from './routes/api/resumes/$source'
+import { Route as ApiSearchCompileRouteImport } from './routes/api/search/compile'
 import { Route as ApiSearchVerifyRouteImport } from './routes/api/search/verify'
 import { Route as CandidatesImportsTaskIdRouteRouteImport } from './routes/candidates_.imports.$taskId/route'
 import { Route as ListsListIdPersonIdRouteImport } from './routes/lists/$listId/$personId'
@@ -171,6 +172,11 @@ const ApiResumesSourceRoute = ApiResumesSourceRouteImport.update({
   path: '/api/resumes/$source',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSearchCompileRoute = ApiSearchCompileRouteImport.update({
+  id: '/api/search/compile',
+  path: '/api/search/compile',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSearchVerifyRoute = ApiSearchVerifyRouteImport.update({
   id: '/api/search/verify',
   path: '/api/search/verify',
@@ -226,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/mcp/workspace': typeof ApiMcpWorkspaceRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
+  '/api/search/compile': typeof ApiSearchCompileRoute
   '/api/search/verify': typeof ApiSearchVerifyRoute
   '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
@@ -259,6 +266,7 @@ export interface FileRoutesByTo {
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/mcp/workspace': typeof ApiMcpWorkspaceRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
+  '/api/search/compile': typeof ApiSearchCompileRoute
   '/api/search/verify': typeof ApiSearchVerifyRoute
   '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
@@ -293,6 +301,7 @@ export interface FileRoutesById {
   '/api/mcp/$scope': typeof ApiMcpScopeRoute
   '/api/mcp/workspace': typeof ApiMcpWorkspaceRoute
   '/api/resumes/$source': typeof ApiResumesSourceRoute
+  '/api/search/compile': typeof ApiSearchCompileRoute
   '/api/search/verify': typeof ApiSearchVerifyRoute
   '/lists/$listId/$personId': typeof ListsListIdPersonIdRoute
   '/api/resumes/pending/$task': typeof ApiResumesPendingTaskRoute
@@ -328,6 +337,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$scope'
     | '/api/mcp/workspace'
     | '/api/resumes/$source'
+    | '/api/search/compile'
     | '/api/search/verify'
     | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
@@ -361,6 +371,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$scope'
     | '/api/mcp/workspace'
     | '/api/resumes/$source'
+    | '/api/search/compile'
     | '/api/search/verify'
     | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
@@ -394,6 +405,7 @@ export interface FileRouteTypes {
     | '/api/mcp/$scope'
     | '/api/mcp/workspace'
     | '/api/resumes/$source'
+    | '/api/search/compile'
     | '/api/search/verify'
     | '/lists/$listId/$personId'
     | '/api/resumes/pending/$task'
@@ -422,6 +434,7 @@ export interface RootRouteChildren {
   ApiMcpScopeRoute: typeof ApiMcpScopeRoute
   ApiMcpWorkspaceRoute: typeof ApiMcpWorkspaceRoute
   ApiResumesSourceRoute: typeof ApiResumesSourceRoute
+  ApiSearchCompileRoute: typeof ApiSearchCompileRoute
   ApiSearchVerifyRoute: typeof ApiSearchVerifyRoute
   ApiResumesPendingTaskRoute: typeof ApiResumesPendingTaskRoute
 }
@@ -610,6 +623,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiResumesSourceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/search/compile': {
+      id: '/api/search/compile'
+      path: '/api/search/compile'
+      fullPath: '/api/search/compile'
+      preLoaderRoute: typeof ApiSearchCompileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/search/verify': {
       id: '/api/search/verify'
       path: '/api/search/verify'
@@ -765,6 +785,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMcpScopeRoute: ApiMcpScopeRoute,
   ApiMcpWorkspaceRoute: ApiMcpWorkspaceRoute,
   ApiResumesSourceRoute: ApiResumesSourceRoute,
+  ApiSearchCompileRoute: ApiSearchCompileRoute,
   ApiSearchVerifyRoute: ApiSearchVerifyRoute,
   ApiResumesPendingTaskRoute: ApiResumesPendingTaskRoute,
 }

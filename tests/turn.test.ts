@@ -4,6 +4,7 @@ import { parseQuery } from "#/capabilities/search/query-syntax";
 import { queryOfSpec } from "#/kernel/search/compile";
 import { type QueryCondition, withOff } from "#/kernel/search/query";
 import type { SearchSpec } from "#/kernel/search/spec";
+import type { CompileStreamEvent } from "#/kernel/search/turn";
 import { lately, sleeper } from "./conditions";
 import {
 	answering,
@@ -19,36 +20,51 @@ const teardown = await setup();
 after(teardown);
 
 const {
+	compileState,
 	createTurn,
 	deleteSearch,
 	listRecent,
 	loadThread,
-	loadAttempt,
 	restartTurn,
 } = await import("#/capabilities/search/turn-store");
-const { processTurn } = await import("#/agents/search/runner");
+const { followCompile, launchCompile, stopCompile } = await import(
+	"#/agents/search/runner"
+);
 const { db, pool } = await import("#/platform/db");
 const { searchTurn } = await import("#/platform/db/schema");
-const { eq, sql } = await import("drizzle-orm");
+const { sql } = await import("drizzle-orm");
 
 async function loadTurn(id: string) {
 	return (await loadThread(OWNER, id))?.find((turn) => turn.id === id) ?? null;
 }
 
-async function attemptOf(turnId: string) {
-	const [row] = await db
-		.select({ attempt: searchTurn.attempt })
-		.from(searchTurn)
-		.where(eq(searchTurn.id, turnId));
-	assert.ok(row?.attempt, "说了一句话的一轮带着这一次理解的编号");
-	return row.attempt;
+async function compileOf(turnId: string) {
+	const state = await compileState(OWNER, turnId);
+	assert.ok(
+		state && !state.settled && state.run?.status === "running",
+		"说了一句话的一轮带着一次进行中的理解",
+	);
+	return state.run;
 }
 
 async function settle(turnId: string) {
-	await processTurn(turnId, await attemptOf(turnId));
-	const spec = (await loadTurn(turnId))?.spec;
-	if (!spec) throw new Error((await loadAttempt(OWNER, turnId))?.fault ?? "");
-	return spec;
+	await launchCompile(await compileOf(turnId));
+	const turn = await loadTurn(turnId);
+	if (!turn?.spec) throw new Error(turn?.fault ?? "");
+	return turn.spec;
+}
+
+/** 订阅一轮理解，收齐到结束为止的全部事件。 */
+async function streamed(turnId: string, afterSeq = 0, owner = OWNER) {
+	const follow = await followCompile(owner, turnId);
+	assert.ok(follow);
+	const events: [number, CompileStreamEvent][] = [];
+	await follow(
+		afterSeq,
+		(seq, event) => events.push([seq, event]),
+		new AbortController().signal,
+	);
+	return events;
 }
 
 async function retried(turnId: string) {
@@ -105,10 +121,10 @@ describe("补充需求", () => {
 		let appended: ReturnType<typeof createTurn> | undefined;
 		try {
 			await writer.query("begin");
-			await writer.query(
-				"update search_turn set spec = $2, attempt_done = true where id = $1",
-				[pending.turnId, JSON.stringify(completed)],
-			);
+			await writer.query("update search_turn set spec = $2 where id = $1", [
+				pending.turnId,
+				JSON.stringify(completed),
+			]);
 			const { rows: owners } = await writer.query<{ pid: number }>(
 				"select pg_backend_pid() as pid",
 			);
@@ -149,21 +165,23 @@ describe("补充需求", () => {
 		const first = { conditions: parseQuery("算法") };
 		const last = { conditions: parseQuery("算法, 渠道运营") };
 		await db.execute(sql`insert into search_turn
-			(owner_id, id, root_turn_id, parent_turn_id, raw_text, spec, created_at,
-				attempt, attempt_started_at, trace, attempt_done) values
+			(owner_id, id, root_turn_id, parent_turn_id, raw_text, spec, created_at, trace) values
 			(${OWNER}, 'recent-Z', 'recent-Z', null, '合成同刻任务', ${JSON.stringify(first)}::jsonb,
-				'2020-01-01', 'a-Z', '2020-01-01', '[]', true),
+				'2020-01-01', '[]'),
 			(${OWNER}, 'recent-Y', 'recent-Z', 'recent-Z', null, ${JSON.stringify(first)}::jsonb,
-				'2020-01-01', null, null, null, false),
+				'2020-01-01', null),
 			(${OWNER}, 'recent-A', 'recent-Z', 'recent-Y', '再加渠道运营', null,
-				'2020-01-01', 'a-A', '2020-01-01', '[]', false)`);
+				'2020-01-01', null)`);
 		const inChain = async () =>
 			(await recent()).find((row) => row.title === "合成同刻任务");
 		assert.equal((await inChain())?.turnId, "recent-A");
 		assert.deepEqual((await inChain())?.spec, first);
-		assert.equal((await inChain())?.status, "failed");
+		assert.equal((await inChain())?.status, "failed", "没有理解在跑");
+		await db.execute(sql`insert into run (kind, subject_id, owner_id, lease_until)
+			values ('search_compile', 'recent-A', ${OWNER}, now() + interval '1 minute')`);
+		assert.equal((await inChain())?.status, "working");
 		await db.execute(sql`update search_turn
-			set spec = ${JSON.stringify(last)}::jsonb, attempt_done = true
+			set spec = ${JSON.stringify(last)}::jsonb
 			where id = 'recent-A' and spec is null`);
 		assert.equal((await inChain())?.turnId, "recent-A");
 		assert.deepEqual((await inChain())?.spec, last);
@@ -202,34 +220,92 @@ describe("补充需求", () => {
 		);
 	});
 
-	test("理解随这一轮写下开始：步骤和开始的时刻记在记录上，写入后能读回", async () => {
-		const { turnId } = await createTurn(OWNER, {
+	test("理解随这一轮写下开始：步骤逐条推给订阅方，理解完随条件一起写下，之后再订阅只收到结束", async () => {
+		const { turnId, compile } = await createTurn(OWNER, {
 			kind: "sentence",
 			text: "算法",
 		});
-		const started = await loadAttempt(OWNER, turnId);
+		assert.ok(compile);
+		const started = await loadTurn(turnId);
 		assert.deepEqual(
-			{ ...started, startedAt: typeof started?.startedAt },
 			{
-				trace: [],
-				startedAt: "number",
-				fault: null,
-				settled: false,
+				trace: started?.trace,
+				startedAt: typeof started?.startedAt,
+				fault: started?.fault,
+				settled: started?.settled,
 			},
+			{ trace: [], startedAt: "number", fault: null, settled: false },
 		);
-		await settle(turnId);
-		const done = await loadAttempt(OWNER, turnId);
+		const [live] = await Promise.all([
+			streamed(turnId),
+			launchCompile(compile),
+		]);
 		assert.deepEqual(
-			done?.trace.map((step) => step.tool),
+			live.map(([, event]) =>
+				event.type === "step" ? event.step.tool : event.type,
+			),
+			["submit", "settled"],
+			JSON.stringify(live),
+		);
+		assert.deepEqual(
+			live.map(([seq]) => seq),
+			[1, 2],
+			"事件按序号递增，断线后凭它续读",
+		);
+		const done = await loadTurn(turnId);
+		assert.deepEqual(
+			done?.trace?.map((step) => step.tool),
 			["submit"],
-			JSON.stringify(done?.trace),
 		);
 		assert.equal(done?.settled, true);
 		assert.equal(done?.startedAt, started?.startedAt);
-		const turn = await loadTurn(turnId);
-		assert.deepEqual(turn?.trace, done?.trace);
-		assert.equal(turn?.startedAt, done?.startedAt);
-		assert.equal(await loadAttempt(OWNER, "nope"), null);
+		assert.deepEqual(
+			await streamed(turnId, 1),
+			[[2, { type: "settled" }]],
+			"理解完之后带着读到的序号再来，只补上结束",
+		);
+		assert.equal(await followCompile(OWNER, "nope"), null);
+	});
+
+	test("理解到一半点停止：模型调用被掐断，这一轮记成已停止，可以重试", async () => {
+		const { turnId, compile } = await createTurn(OWNER, {
+			kind: "sentence",
+			text: "算法",
+		});
+		assert.ok(compile);
+		let asked = () => {};
+		const reached = new Promise<void>((resolve) => {
+			asked = resolve;
+		});
+		const original = globalThis.fetch;
+		globalThis.fetch = ((_url: unknown, init?: RequestInit) => {
+			asked();
+			return new Promise((_resolve, reject) => {
+				init?.signal?.addEventListener("abort", () =>
+					reject(init.signal?.reason),
+				);
+			});
+		}) as typeof fetch;
+		try {
+			const running = launchCompile(compile);
+			const events = streamed(turnId);
+			await reached;
+			assert.equal(await stopCompile(OWNER, turnId), true);
+			assert.equal(await running, false);
+			assert.deepEqual(
+				(await events).map(([, event]) => event),
+				[{ type: "failed", fault: "stopped" }],
+			);
+		} finally {
+			globalThis.fetch = original;
+		}
+		assert.equal((await loadTurn(turnId))?.fault, "stopped");
+		assert.equal(
+			await stopCompile(OWNER, turnId),
+			false,
+			"已经停了，没有可停的",
+		);
+		assert.deepEqual(wordsOf(await retried(turnId)), ["算法"]);
 	});
 
 	test("从哪一轮取线程都是整条链；不存在的记录没有线程", async () => {
@@ -817,8 +893,8 @@ test("有判据也只编译一次，直接改条件立即生效且不能重试",
 		{ kind: "spec", spec: root.spec },
 		root.turnId,
 	);
-	assert.equal(edit.attempt, null);
-	assert.equal(await loadAttempt(OWNER, edit.turnId), null);
+	assert.equal(edit.compile, null);
+	assert.deepEqual(await compileState(OWNER, edit.turnId), { settled: true });
 	assert.equal((await loadTurn(edit.turnId))?.settled, true);
 	assert.equal(await restartTurn(OWNER, edit.turnId), null);
 	assert.equal(
@@ -842,39 +918,49 @@ describe("一轮只有一次理解", () => {
 		assert.equal(await restartTurn(OWNER, turnId), null, "理解好了也不再开始");
 	});
 
-	test("没了的那一次算作失败；重试之后，它写不进来", async () => {
-		const { turnId } = await createTurn(OWNER, {
+	test("持有这次理解的进程没了：租约过期前不能重试，过期后读出来就是没完成，重试之后它写不进来", async () => {
+		const { turnId, compile: lost } = await createTurn(OWNER, {
 			kind: "sentence",
 			text: "算法",
 		});
-		const lost = await attemptOf(turnId);
-		await db
-			.update(searchTurn)
-			.set({ attemptStartedAt: sql`now() - interval '1 hour'` })
-			.where(eq(searchTurn.id, turnId));
-		assert.equal((await loadAttempt(OWNER, turnId))?.fault, "broken");
+		assert.ok(lost);
+		assert.equal(await restartTurn(OWNER, turnId), null, "租约还在，不换");
+		await pool.query(
+			"update run set lease_until = now() - interval '1 second' where id = $1",
+			[lost.id],
+		);
+		assert.equal((await loadTurn(turnId))?.fault, "broken");
+		assert.deepEqual(
+			(await streamed(turnId)).map(([, event]) => event),
+			[{ type: "failed", fault: "broken" }],
+		);
+		assert.equal(
+			(await pool.query("select status from run where id = $1", [lost.id]))
+				.rows[0].status,
+			"running",
+			"读取不改库",
+		);
 
 		assert.ok(await restartTurn(OWNER, turnId));
-		assert.equal((await loadAttempt(OWNER, turnId))?.fault, null);
+		assert.equal((await loadTurn(turnId))?.fault, null);
+		assert.deepEqual(
+			(
+				await pool.query(
+					"select status, error from run where subject_id = $1 order by created_at",
+					[turnId],
+				)
+			).rows,
+			[
+				{ status: "failed", error: "interrupted" },
+				{ status: "running", error: null },
+			],
+			"开始下一次时才把过期的那一次记成中断",
+		);
 
-		await processTurn(turnId, lost);
+		assert.equal(await launchCompile(lost), false);
 		assert.equal((await loadTurn(turnId))?.spec, null, "换掉的那一次没写进来");
 		assert.deepEqual(wordsOf(await settle(turnId)), ["算法"]);
 	});
-});
-
-test("编译开始后九十秒可换发编号", async () => {
-	const { turnId } = await createTurn(OWNER, {
-		kind: "sentence",
-		text: "算法",
-	});
-	for (const age of [80, 91]) {
-		await db
-			.update(searchTurn)
-			.set({ attemptStartedAt: sql`now()-make_interval(secs=>${age})` })
-			.where(eq(searchTurn.id, turnId));
-		assert.equal(Boolean(await restartTurn(OWNER, turnId)), age > 90);
-	}
 });
 
 describe("查询记录状态", () => {
@@ -888,78 +974,32 @@ describe("查询记录状态", () => {
 				rootTurnId: root.turnId,
 				parentTurnId: root.turnId,
 				rawText: "带团队",
-				attempt: "forked_attempt",
-				attemptStartedAt: new Date(),
-				trace: [],
 			}),
 			violates("search_turn_line"),
 		);
 	});
 
-	test("说了话的一轮一定带着处理的编号；编号、开始的时刻和步骤同有同无", async () => {
+	test("理解过程只随理解完的一句话写下：没理解完的和直接改条件的一轮都不带", async () => {
 		const root = await sentence("算法");
 		await assert.rejects(
 			db.insert(searchTurn).values({
 				ownerId: OWNER,
-				id: "said_without_attempt",
-				rootTurnId: root.turnId,
+				id: "trace_before_settled",
+				rootTurnId: "trace_before_settled",
 				rawText: "带团队",
-			}),
-			violates("search_turn_attempt"),
-		);
-		await assert.rejects(
-			db.insert(searchTurn).values({
-				ownerId: OWNER,
-				id: "attempt_without_start",
-				rootTurnId: root.turnId,
-				spec: root.spec,
-				attempt: "stray",
 				trace: [],
 			}),
-			violates("search_turn_attempt"),
-		);
-	});
-
-	test("处理完了：说了话的一轮和条件同时写下，直接改条件的一轮不带处理编号；处理完了的不能再记失败", async () => {
-		const root = await sentence("算法");
-		const run = {
-			attempt: "synthetic",
-			attemptStartedAt: new Date(),
-			trace: [],
-		};
-		await assert.rejects(
-			db.insert(searchTurn).values({
-				ownerId: OWNER,
-				id: "said_done_without_spec",
-				rootTurnId: root.turnId,
-				rawText: "带团队",
-				attemptDone: true,
-				...run,
-			}),
-			violates("search_turn_compile_done"),
+			violates("search_turn_settled_trace"),
 		);
 		await assert.rejects(
 			db.insert(searchTurn).values({
 				ownerId: OWNER,
-				id: "edited_done_without_attempt",
-				rootTurnId: root.turnId,
+				id: "trace_on_edit",
+				rootTurnId: "trace_on_edit",
 				spec: root.spec,
-				attemptDone: true,
+				trace: [],
 			}),
-			violates("search_turn_compile_done"),
-		);
-		await assert.rejects(
-			db.insert(searchTurn).values({
-				ownerId: OWNER,
-				id: "done_and_failed",
-				rawText: "算法",
-				rootTurnId: root.turnId,
-				spec: root.spec,
-				attemptDone: true,
-				attemptFault: "broken",
-				...run,
-			}),
-			violates("search_turn_failed"),
+			violates("search_turn_settled_trace"),
 		);
 	});
 
@@ -1015,14 +1055,16 @@ describe("一次找人任务只属于发起它的账号", () => {
 		);
 		const restore = breakUnderstanding();
 		try {
-			await processTurn(failed.turnId, await attemptOf(failed.turnId));
+			assert.ok(failed.compile);
+			await launchCompile(failed.compile);
 		} finally {
 			restore();
 		}
-		assert.equal(await loadAttempt(OTHER, failed.turnId), null);
+		assert.equal(await followCompile(OTHER, failed.turnId), null);
+		assert.equal(await stopCompile(OTHER, failed.turnId), false);
 		assert.equal(await restartTurn(OTHER, failed.turnId), null);
 		assert.ok(
-			(await loadAttempt(OWNER, failed.turnId))?.fault,
+			(await loadTurn(failed.turnId))?.fault,
 			"别人的重试没有换掉这一次",
 		);
 		assert.equal(await loadThread(OTHER, mine.turnId), null);

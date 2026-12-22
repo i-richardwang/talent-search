@@ -9,7 +9,7 @@ import {
 import { sanitizeFilters } from "#/kernel/search/params";
 import type { VerifyStreamEvent } from "#/kernel/search/verification";
 import { type Actor, requireViewer } from "#/platform/auth/access";
-import { rejectForeignOrigin } from "#/platform/http/mcp-guard";
+import { rejectForeignOrigin } from "#/platform/http/origin-guard";
 import { readBody } from "#/platform/http/request-body";
 import { enabledModules } from "#/platform/runtime/deployment";
 

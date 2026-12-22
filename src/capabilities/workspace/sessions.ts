@@ -4,10 +4,20 @@ import { DomainError } from "#/kernel/errors";
 import type {
 	CopilotSessionDetail,
 	CopilotSessionSummary,
+	CopilotStoredMessage,
 	CopilotStoredProposal,
 } from "#/kernel/workspace-ops";
 import type { Actor } from "#/platform/auth/access";
 import { db } from "#/platform/db";
+import {
+	deleteRuns,
+	type Finish,
+	finishRun,
+	RunCapExceeded,
+	RunConflict,
+	type RunRow,
+	startRun,
+} from "#/platform/db/run";
 import {
 	copilotMessage as message,
 	searchTurn,
@@ -64,17 +74,19 @@ async function ownedRoot(actor: Actor, turnId?: string, soft = false) {
 	return turn.root;
 }
 
-type IsActive = (id: string) => boolean;
+const COPILOT = "copilot";
+/** 一个账号同时在回复中的对话上限。 */
+export const COPILOT_ACTIVE_MAX = 3;
+export const COPILOT_INTERRUPTED = "连接已重置，这一轮未能完成，请重试";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 const fields = {
 	...getTableColumns(session),
-	lastAssistant: sql<number | null>`(
- select m.id from copilot_message m
- where m.session_id=copilot_session.id and m.role='assistant'
- order by m.id desc limit 1)`,
-	running: sql<boolean>`coalesce((
- select m.status='running' from copilot_message m
- where m.session_id=copilot_session.id and m.role='assistant'
- order by m.id desc limit 1),false)`,
+	// 回复中与否只看运行：在跑且租约没过期。消息行上的状态是定稿前的占位，不拿来判断。
+	running: sql<boolean>`exists(
+ select from run r where r.kind=${COPILOT} and r.subject_id=copilot_session.id
+ and r.status='running' and r.lease_until >= now())`,
 	latestTurnId: sql<string | null>`(
  select t.id from search_turn t
  where t.owner_id=copilot_session.owner_id and t.root_turn_id=coalesce(copilot_session.search_root_id,(
@@ -90,37 +102,28 @@ const fields = {
  where m.session_id=copilot_session.id)`,
 };
 
-export async function recoverOrphanedCopilotRuns(
-	actor: Actor,
-	sessionId: string,
-	isActiveRun: IsActive,
-	messageId?: number,
-) {
-	assertModuleEnabled("copilot");
-	if (isActiveRun(sessionId)) return;
-	await db
-		.update(message)
-		.set({
-			status: "failed",
-			text: sql`coalesce(nullif(trim(${message.text}),''),'连接已重置，这一轮未能完成，请重试')`,
-			activities: sql`(select jsonb_agg(case when a->>'state'='running' then a || '{"state":"failed"}'::jsonb else a end) from jsonb_array_elements(${message.activities}) a)`,
-			searches: sql`(select jsonb_agg(case when s->>'status'='running' then s || '{"status":"failed"}'::jsonb else s end) from jsonb_array_elements(${message.searches}) s)`,
-		})
-		.where(
-			and(
-				eq(message.sessionId, sessionId),
-				eq(message.role, "assistant"),
-				eq(message.status, "running"),
-				messageId ? eq(message.id, messageId) : undefined,
-				sql`exists(select from ${session} where ${owned(actor, sessionId)})`,
-			),
-		);
+/** 没有运行在跑、消息却还标着回复中：进程没了。读的时候按没有完成呈现，库里等下一次发消息时再改。 */
+function settledView(
+	stored: CopilotStoredMessage,
+	running: boolean,
+): CopilotStoredMessage {
+	if (stored.status !== "running" || running) return stored;
+	return {
+		...stored,
+		status: "failed",
+		text: stored.text.trim() || COPILOT_INTERRUPTED,
+		activities:
+			stored.activities?.map((a) =>
+				a.state === "running" ? { ...a, state: "failed" } : a,
+			) ?? null,
+		searches:
+			stored.searches?.map((s) =>
+				s.status === "running" ? { ...s, status: "failed" } : s,
+			) ?? null,
+	};
 }
 
-export async function listCopilotSessions(
-	actor: Actor,
-	isActiveRun: IsActive = () => false,
-) {
+export async function listCopilotSessions(actor: Actor) {
 	assertModuleEnabled("copilot");
 	const rows = await withCorpusSnapshot({ account: actor.id }, (store) =>
 		store
@@ -129,56 +132,35 @@ export async function listCopilotSessions(
 			.where(eq(session.ownerId, actor.id))
 			.orderBy(desc(session.updatedAt), desc(session.id)),
 	);
-	const orphaned = rows.filter((row) => row.running && !isActiveRun(row.id));
-	for (const row of orphaned)
-		await recoverOrphanedCopilotRuns(
-			actor,
-			row.id,
-			isActiveRun,
-			row.lastAssistant ?? undefined,
-		);
-	return rows.map((row) =>
-		summary({ ...row, running: row.running && isActiveRun(row.id) }),
-	);
+	return rows.map(summary);
 }
 
 export async function loadCopilotSession(
 	actor: Actor,
 	sessionId: string,
-	isActiveRun: IsActive = () => false,
 ): Promise<CopilotSessionDetail | null> {
 	assertModuleEnabled("copilot");
-	const read = () =>
-		withCorpusSnapshot({ account: actor.id }, async (store) => {
-			const [row] = await store
-				.select(fields)
-				.from(session)
-				.where(owned(actor, sessionId));
-			if (!row) return null;
-			const rows = await store
-				.select()
-				.from(message)
-				.where(eq(message.sessionId, sessionId))
-				.orderBy(message.id);
-			return {
-				...summary(row),
-				messages: rows.map((m) => ({
-					...m,
-					createdAt: m.createdAt.toISOString(),
-				})),
-			};
-		});
-	const detail = await read();
-	if (detail?.running && !isActiveRun(sessionId)) {
-		await recoverOrphanedCopilotRuns(
-			actor,
-			sessionId,
-			isActiveRun,
-			detail.messages.findLast((m) => m.role === "assistant")?.id,
-		);
-		return read();
-	}
-	return detail;
+	return withCorpusSnapshot({ account: actor.id }, async (store) => {
+		const [row] = await store
+			.select(fields)
+			.from(session)
+			.where(owned(actor, sessionId));
+		if (!row) return null;
+		const rows = await store
+			.select()
+			.from(message)
+			.where(eq(message.sessionId, sessionId))
+			.orderBy(message.id);
+		return {
+			...summary(row),
+			messages: rows.map((m) =>
+				settledView(
+					{ ...m, createdAt: m.createdAt.toISOString() },
+					row.running,
+				),
+			),
+		};
+	});
 }
 
 export class CopilotConflict extends DomainError {
@@ -187,48 +169,108 @@ export class CopilotConflict extends DomainError {
 	}
 }
 
-export async function startCopilotAssistantTurn(
+export class CopilotBusy extends DomainError {
+	constructor() {
+		super(
+			`同时在回复的对话最多 ${COPILOT_ACTIVE_MAX} 段，请等其中一段完成或先停止`,
+		);
+	}
+}
+
+/**
+ * 发一句话：对话（没有就新建）、这句话、回复的占位与这次回复的运行在一个事务里写下。
+ * 不会留下一条消息都没有的空对话；同一段对话已有回复在跑、或账号同时在跑的回复到了上限时什么都不写。
+ */
+export async function beginCopilotTurn(
 	actor: Actor,
-	sessionId: string,
-	{ userText, searchRootId }: { userText: string; searchRootId?: string },
+	{
+		sessionId,
+		userText,
+		searchRootId,
+	}: { sessionId?: string; userText: string; searchRootId?: string },
 ) {
 	assertModuleEnabled("copilot");
 	const root = await ownedRoot(actor, searchRootId);
-	return db.transaction(async (tx) => {
-		const [row] = await tx
-			.update(session)
-			.set({
-				updatedAt: sql`clock_timestamp()`,
-				title: sql`coalesce(nullif(${session.title}, ''),${titleOf(userText)})`,
-				searchRootId: sql`coalesce(${root},${session.searchRootId})`,
-			})
-			.where(owned(actor, sessionId))
-			.returning({ id: session.id });
-		if (!row) throw new DomainError("找不到这段对话");
-		const [user, assistant] = await tx
-			.insert(message)
-			.values([
+	try {
+		return await db.transaction(async (tx) => {
+			const [row] = sessionId
+				? await tx
+						.update(session)
+						.set({
+							updatedAt: sql`clock_timestamp()`,
+							title: sql`coalesce(nullif(${session.title}, ''),${titleOf(userText)})`,
+							searchRootId: sql`coalesce(${root},${session.searchRootId})`,
+						})
+						.where(owned(actor, sessionId))
+						.returning({ id: session.id })
+				: await tx
+						.insert(session)
+						.values({
+							ownerId: actor.id,
+							title: titleOf(userText),
+							searchRootId: root,
+						})
+						.returning({ id: session.id });
+			if (!row) throw new DomainError("找不到这段对话");
+			const run = await startRun(
 				{
-					sessionId,
-					role: "user",
-					text: userText,
-					status: "done",
-					searches: root ? [{ turnId: root, title: "" }] : null,
+					kind: COPILOT,
+					subjectId: row.id,
+					ownerId: actor.id,
+					maxActivePerOwner: COPILOT_ACTIVE_MAX,
 				},
-				{
-					sessionId,
-					role: "assistant",
-					text: "",
-					activities: [],
-					searches: [],
-					status: "running",
-				},
-			])
-			.onConflictDoNothing()
-			.returning({ id: message.id });
-		if (!user || !assistant) throw new CopilotConflict();
-		return { userMessageId: user.id, assistantMessageId: assistant.id };
-	});
+				tx,
+			);
+			// 运行登记成功说明没有回复在跑：还标着回复中的消息是上次进程没了留下的，这里改记。
+			await tx
+				.update(message)
+				.set({
+					status: "failed",
+					text: sql`coalesce(nullif(trim(${message.text}),''),${COPILOT_INTERRUPTED})`,
+					activities: sql`(select jsonb_agg(case when a->>'state'='running' then a || '{"state":"failed"}'::jsonb else a end) from jsonb_array_elements(${message.activities}) a)`,
+					searches: sql`(select jsonb_agg(case when s->>'status'='running' then s || '{"status":"failed"}'::jsonb else s end) from jsonb_array_elements(${message.searches}) s)`,
+				})
+				.where(
+					and(eq(message.sessionId, row.id), eq(message.status, "running")),
+				);
+			const [user, assistant] = await tx
+				.insert(message)
+				.values([
+					{
+						sessionId: row.id,
+						role: "user",
+						text: userText,
+						status: "done",
+						searches: root ? [{ turnId: root, title: "" }] : null,
+					},
+					{
+						sessionId: row.id,
+						role: "assistant",
+						text: "",
+						activities: [],
+						searches: [],
+						status: "running",
+					},
+				])
+				.returning({ id: message.id });
+			if (!user || !assistant) throw new Error("未能保存消息");
+			const [saved] = await tx
+				.select(fields)
+				.from(session)
+				.where(eq(session.id, row.id));
+			if (!saved) throw new Error("未能保存对话");
+			return {
+				session: summary(saved),
+				userMessageId: user.id,
+				assistantMessageId: assistant.id,
+				run,
+			};
+		});
+	} catch (error) {
+		if (error instanceof RunConflict) throw new CopilotConflict();
+		if (error instanceof RunCapExceeded) throw new CopilotBusy();
+		throw error;
+	}
 }
 
 type Progress = Pick<
@@ -241,58 +283,72 @@ type Final = Progress & {
 };
 
 async function saveAssistant(
+	tx: Tx,
 	actor: Actor,
 	sessionId: string,
 	messageId: number,
-	{ searchRootId, ...patch }: Progress | Final,
+	root: string | null,
+	patch: Omit<Progress | Final, "searchRootId">,
 ) {
-	assertModuleEnabled("copilot");
-	const root = await ownedRoot(
-		actor,
-		searchRootId ?? patch.searches?.at(-1)?.turnId,
-		true,
-	);
-	await db.transaction(async (tx) => {
-		const [row] = await tx
-			.update(session)
-			.set({
-				updatedAt: sql`clock_timestamp()`,
-				searchRootId: sql`coalesce(${root},${session.searchRootId})`,
-			})
-			.where(owned(actor, sessionId))
-			.returning({ id: session.id });
-		if (!row) throw new DomainError("找不到这段对话");
-		const [saved] = await tx
-			.update(message)
-			.set(patch)
-			.where(
-				and(
-					eq(message.sessionId, sessionId),
-					eq(message.id, messageId),
-					eq(message.role, "assistant"),
-					eq(message.status, "running"),
-				),
-			)
-			.returning({ id: message.id });
-		if (!saved) throw new DomainError("这轮对话已经结束");
-	});
+	const [row] = await tx
+		.update(session)
+		.set({
+			updatedAt: sql`clock_timestamp()`,
+			searchRootId: sql`coalesce(${root},${session.searchRootId})`,
+		})
+		.where(owned(actor, sessionId))
+		.returning({ id: session.id });
+	if (!row) throw new DomainError("找不到这段对话");
+	const [saved] = await tx
+		.update(message)
+		.set(patch)
+		.where(
+			and(
+				eq(message.sessionId, sessionId),
+				eq(message.id, messageId),
+				eq(message.role, "assistant"),
+				eq(message.status, "running"),
+			),
+		)
+		.returning({ id: message.id });
+	if (!saved) throw new DomainError("这轮对话已经结束");
 }
 
-export function updateCopilotAssistantProgress(
+const rootOfProgress = (actor: Actor, { searchRootId, searches }: Progress) =>
+	ownedRoot(actor, searchRootId ?? searches?.at(-1)?.turnId, true);
+
+/** 回复途中存一份进度：进程中途没了，已经出来的正文、步骤与发起的搜索不丢。 */
+export async function saveCopilotProgress(
 	actor: Actor,
 	sessionId: string,
 	messageId: number,
-	input: Progress,
+	{ searchRootId, ...patch }: Progress,
 ) {
-	return saveAssistant(actor, sessionId, messageId, input);
+	assertModuleEnabled("copilot");
+	const root = await rootOfProgress(actor, { searchRootId, ...patch });
+	await db.transaction((tx) =>
+		saveAssistant(tx, actor, sessionId, messageId, root, patch),
+	);
 }
-export function finishCopilotAssistantTurn(
+
+/** 回复定稿与运行的结束状态一个事务写下；terminal 是结束事件带给订阅方的内容。 */
+export async function finishCopilotTurn(
 	actor: Actor,
-	sessionId: string,
+	run: Pick<RunRow, "id" | "subjectId">,
 	messageId: number,
-	input: Final,
+	{ searchRootId, ...final }: Final,
+	terminal: Pick<Finish, "error" | "payload">,
 ) {
-	return saveAssistant(actor, sessionId, messageId, input);
+	assertModuleEnabled("copilot");
+	const root = await rootOfProgress(actor, { searchRootId, ...final });
+	return finishRun(run.id, {
+		...terminal,
+		status: final.status,
+		result: { messageId },
+		compact: true,
+		within: (tx) =>
+			saveAssistant(tx, actor, run.subjectId, messageId, root, final),
+	});
 }
 
 export async function createCopilotSession(
@@ -353,12 +409,13 @@ export async function appendCopilotMessage(
 
 export async function deleteCopilotSession(actor: Actor, sessionId: string) {
 	assertModuleEnabled("copilot");
-	return (
-		(
-			await db
-				.delete(session)
-				.where(owned(actor, sessionId))
-				.returning({ id: session.id })
-		).length > 0
-	);
+	return db.transaction(async (tx) => {
+		const deleted = await tx
+			.delete(session)
+			.where(owned(actor, sessionId))
+			.returning({ id: session.id });
+		if (deleted.length === 0) return false;
+		await deleteRuns(COPILOT, [sessionId], tx);
+		return true;
+	});
 }

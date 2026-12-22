@@ -3,6 +3,7 @@ import { ne, sql } from "drizzle-orm";
 import { deploymentAssembly } from "#/capabilities/admin/assembly";
 import type { Assembly } from "#/kernel/modules";
 import { pageAt, RUNS_PAGE, tablePage } from "#/kernel/paging";
+import { RUN_INTERRUPTED } from "#/kernel/run";
 import type { TaskLane, TaskLog, TaskPages, TaskRunView } from "#/kernel/task";
 import {
 	type DeriveProgress,
@@ -14,6 +15,14 @@ import {
 	type TaskTrigger,
 } from "#/kernel/task";
 import { db, pool } from "#/platform/db";
+import {
+	appendRunEvent,
+	finishRun,
+	holdRun,
+	RunConflict,
+	type RunRow,
+	startRun,
+} from "#/platform/db/run";
 import { auditEvent, deriveSchedule } from "#/platform/db/schema";
 import { withReadSnapshot } from "#/platform/db/snapshot";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
@@ -36,9 +45,8 @@ const DERIVE_BUDGET_MS = 10 * 60_000;
 /** 单轮词表整理最长运行时长；判过的词分批生效，到时间停下不丢已判的结果。 */
 const REVIEW_BUDGET_MS = 60 * 60_000;
 
-const HEARTBEAT_MS = 10_000;
-/** 心跳停了这么久的运行视为已中断：进程崩溃或被杀时来不及写结束状态。 */
-const STALE_SECONDS = 60;
+/** 同类任务正在跑、又必须排在它后面跑时，隔这么久再看一次。 */
+const LANE_WAIT_MS = 1_000;
 
 type TaskWork = (
 	report: Report,
@@ -97,13 +105,16 @@ type TaskHead = StoredRun & { total: number };
 
 const runContext = sql`r.kind, r.source, r.trigger, r.processed, u.name as "requestedBy",
 	to_char(r.started_at, 'YYYY-MM-DD HH24:MI') as "startedAt"`;
-const runColumns = sql`${runContext}, r.id, r.error,
-	case when r.status = 'running' and (r.heartbeat_at is null
-		or r.heartbeat_at < now() - make_interval(secs => ${STALE_SECONDS}))
-		then 'interrupted' else r.status end as outcome,
+/** 租约过期的运行（进程没了）与已经记为中断的，读出来都是 interrupted；读取不改库。 */
+const interrupted = sql`((x.status = 'running' and x.lease_until < now())
+	or (x.status = 'failed' and x.error = ${RUN_INTERRUPTED}))`;
+const runColumns = sql`${runContext}, r.id,
+	case when ${interrupted} then null else x.error end as error,
+	case when ${interrupted} then 'interrupted' else x.status end as outcome,
 	extract(epoch from now() - r.started_at)::int as "ageSeconds",
-	extract(epoch from (r.finished_at - r.started_at))::int as seconds`;
-const runRequester = sql`left join audit_event a on a.id = r.request_event_id
+	extract(epoch from (x.finished_at - r.started_at))::int as seconds`;
+const runRequester = sql`join run x on x.id = r.run_id
+	left join audit_event a on a.id = r.request_event_id
 	left join auth_user u on u.id = a.user_id`;
 
 async function readTaskHeads(
@@ -222,58 +233,15 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 
 export async function taskLog(runId: number) {
 	const { rows } = await db.execute<TaskLog>(sql`
-		select ${runContext}, r.log from task_run r
-		${runRequester} where r.id = ${runId}`);
+		select ${runContext}, array(
+			select e.payload #>> '{}' from run_event e
+			where e.run_id = r.run_id and e.type = 'log' order by e.seq) as log
+		from task_run r ${runRequester} where r.id = ${runId}`);
 	return rows[0] ?? null;
 }
 
 export async function deriveProgress(): Promise<DeriveProgress> {
 	return withReadSnapshot("all", progress);
-}
-
-/** 日志只追加新行，一轮几千行也不反复重写整份；落库串行，失败的行留到下一次一起写。 */
-function logger(runId: number) {
-	const log: string[] = [];
-	let sent = 0;
-	let writing: Promise<void> = Promise.resolve();
-	let timer: ReturnType<typeof setTimeout> | null = null;
-
-	const flush = (): Promise<void> => {
-		if (timer) {
-			clearTimeout(timer);
-			timer = null;
-		}
-		writing = writing
-			.then(async () => {
-				const lines = log.slice(sent);
-				if (lines.length === 0) return;
-				await pool.query(
-					"update task_run set log = log || $2::text[] where id = $1",
-					[runId, lines],
-				);
-				sent += lines.length;
-			})
-			.catch((error) => {
-				console.error(`任务 ${runId} 的日志进度没能写入：`, error);
-			});
-		return writing;
-	};
-
-	const report: Report = (line) => {
-		log.push(line);
-		if (!timer) timer = setTimeout(flush, FLUSH_MS);
-	};
-
-	return {
-		report,
-		/** 等在途的落库结束，交回还没写进去的行，由收尾语句连同结束状态一起写。 */
-		finish: async () => {
-			if (timer) clearTimeout(timer);
-			timer = null;
-			await writing;
-			return log.slice(sent);
-		},
-	};
 }
 
 function causeChain(error: unknown): string[] {
@@ -306,70 +274,39 @@ async function queuedDeriveNeeded(
 
 type TaskResult = { runId: number; failure: string | null };
 
-const LANE =
-	"hashtextextended('talent_task:' || current_schema() || ':' || $1, 0)";
+type Registered = { taskId: number; run: RunRow };
 
 /**
- * 同一类任务同时只跑一个：在独占连接上取这一类的会话级锁，不同类之间互不阻塞。
- * 收尾失败的连接直接销毁，不带着锁回池。
+ * 同一类任务同时只跑一个：运行表按任务类别只容一次在跑，多个实例并发发起时由它裁决。
+ * 上一次没收尾的（租约过期）在这里改记为中断。同类正在跑时返回 "busy"，这一轮不需要跑时返回 null。
  */
-async function enterLane(kind: TaskKind, wait: boolean) {
-	const client = await pool.connect();
-	try {
-		if (wait) await client.query(`select pg_advisory_lock(${LANE})`, [kind]);
-		else {
-			const { rows } = await client.query<{ entered: boolean }>(
-				`select pg_try_advisory_lock(${LANE}) as entered`,
-				[kind],
-			);
-			if (!rows[0]?.entered) {
-				client.release();
-				return null;
-			}
-		}
-	} catch (error) {
-		client.release(true);
-		throw error;
-	}
-	return {
-		client,
-		leave: async () => {
-			try {
-				await client.query(`select pg_advisory_unlock(${LANE})`, [kind]);
-				client.release();
-			} catch {
-				client.release(true);
-			}
-		},
-	};
-}
-
-/** 须持有这一类的锁：此时库里同类还标着运行中的记录只可能是上次没收尾的，改记为已中断。 */
-function registerRun(
+async function registerRun(
 	kind: TaskKind,
 	source: string,
 	origin: TaskOrigin,
-): Promise<number | null> {
-	return withTransaction(async (client) => {
-		if (
-			kind === "derive" &&
-			origin.trigger !== "cli" &&
-			!(await queuedDeriveNeeded(client, origin.trigger))
-		)
-			return null;
-		await client.query(
-			"update task_run set status='interrupted' where kind=$1 and status='running'",
-			[kind],
-		);
-		const { rows } = await client.query<{ id: number }>(
-			`insert into task_run (kind, source, trigger, request_event_id, processed, log, status, heartbeat_at)
-			 values ($1, $2, $3, $4, case when $1='derive' then 0 end, '{}'::text[], 'running', now()) returning id`,
-			[kind, source, origin.trigger, origin.requestEventId],
-		);
-		const row = rows[0];
-		if (!row) throw new Error("没能写入这次任务的记录");
-		return row.id;
-	});
+): Promise<Registered | "busy" | null> {
+	try {
+		return await withTransaction(async (client) => {
+			if (
+				kind === "derive" &&
+				origin.trigger !== "cli" &&
+				!(await queuedDeriveNeeded(client, origin.trigger))
+			)
+				return null;
+			const run = await startRun({ kind, subjectId: kind }, client);
+			const { rows } = await client.query<{ id: number }>(
+				`insert into task_run (kind, run_id, source, trigger, request_event_id, processed)
+				 values ($1, $2, $3, $4, $5, case when $1='derive' then 0 end) returning id`,
+				[kind, run.id, source, origin.trigger, origin.requestEventId],
+			);
+			const row = rows[0];
+			if (!row) throw new Error("没能写入这次任务的记录");
+			return { taskId: row.id, run };
+		});
+	} catch (error) {
+		if (error instanceof RunConflict) return "busy";
+		throw error;
+	}
 }
 
 export type RunTask = <K extends TaskKind>(
@@ -388,57 +325,44 @@ export type RunTask = <K extends TaskKind>(
 export const taskRunner =
 	(solve: CorpusSolver): RunTask =>
 	async (kind, options) => {
-		const lane = await enterLane(kind, options.wait ?? false);
-		if (!lane) return null;
-		let beat: ReturnType<typeof setInterval> | undefined;
-		try {
-			const source = kind === "sync" ? sourceConfig() : null;
-			const runId = await registerRun(kind, source?.name ?? "", options);
-			if (runId === null) return null;
-			// 心跳走持锁的那条连接：顺带让它保持活跃，连接断了心跳也随之停下。
-			beat = setInterval(() => {
-				lane.client
-					.query("update task_run set heartbeat_at=now() where id=$1", [runId])
-					.catch((error) =>
-						console.error(`任务 ${runId} 的心跳没能写入：`, error),
-					);
-			}, HEARTBEAT_MS);
-
-			const { report, finish } = logger(runId);
-			const say: Report = (line) => {
-				options.echo?.(line);
-				report(line);
-			};
-
-			let failure: string | null = null;
-			try {
-				try {
-					await WORK[kind](say, {
-						rejudge: options.rejudge ?? null,
-						refresh: options.refresh,
-						part: options.part ?? "all",
-						runId,
-						source,
-						solve,
-					});
-				} catch (error) {
-					const chain = causeChain(error);
-					failure = chain[0] ?? String(error);
-					for (const [depth, line] of chain.entries())
-						say(depth === 0 ? `✖ ${line}` : `  ${"  ".repeat(depth)}↳ ${line}`);
-				}
-				await pool.query(
-					`update task_run set finished_at=now(), status=$2, error=$3, log = log || $4::text[]
-					 where id=$1`,
-					[runId, failure ? "failed" : "done", failure, await finish()],
-				);
-			} catch (error) {
-				console.error(`任务 ${runId} 的记录没能收尾：`, error);
-				failure ??= causeChain(error)[0] ?? String(error);
-			}
-			return { runId, failure };
-		} finally {
-			clearInterval(beat);
-			await lane.leave();
+		const source = kind === "sync" ? sourceConfig() : null;
+		let registered = await registerRun(kind, source?.name ?? "", options);
+		while (registered === "busy" && options.wait) {
+			await new Promise((resolve) => setTimeout(resolve, LANE_WAIT_MS));
+			registered = await registerRun(kind, source?.name ?? "", options);
 		}
+		if (registered === null || registered === "busy") return null;
+		const { taskId } = registered;
+		// 续租、日志落库都在运行上：进程没了租约到期，读的时候就是已中断。
+		const run = holdRun(registered.run, { flushMs: FLUSH_MS });
+		const say: Report = (line) => {
+			options.echo?.(line);
+			appendRunEvent(run.id, "log", line);
+		};
+
+		let failure: string | null = null;
+		try {
+			await WORK[kind](say, {
+				rejudge: options.rejudge ?? null,
+				refresh: options.refresh,
+				part: options.part ?? "all",
+				runId: taskId,
+				source,
+				solve,
+			});
+		} catch (error) {
+			const chain = causeChain(error);
+			failure = chain[0] ?? String(error);
+			for (const [depth, line] of chain.entries())
+				say(depth === 0 ? `✖ ${line}` : `  ${"  ".repeat(depth)}↳ ${line}`);
+		}
+		const finished = await finishRun(
+			run.id,
+			failure ? { status: "failed", error: failure } : { status: "done" },
+		);
+		if (!finished) {
+			console.error(`任务 ${taskId} 的记录没能收尾`);
+			failure ??= "任务记录没能收尾";
+		}
+		return { runId: taskId, failure };
 	};

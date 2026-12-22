@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { challenge } from "#/platform/http/mcp-guard";
+import { challenge } from "#/platform/http/bearer";
 import { scheduleAfterResults } from "#/platform/jobs/queue";
 import { unstored } from "#/surfaces/http/corpus-gate";
 import { rejectDerive } from "#/surfaces/http/derive-http";

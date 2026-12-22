@@ -1023,6 +1023,7 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0004_unified_conclusion",
 			"0005_operations_audit",
+			"0006_unified_run",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 	});
@@ -1132,6 +1133,7 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0004_unified_conclusion",
 			"0005_operations_audit",
+			"0006_unified_run",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const [catalog] = await owned<{ hash: string }>(
@@ -1236,12 +1238,12 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 	test("任务记录补上状态，没收尾的记成已中断；待判词队列清空后按新口径重收", async () => {
 		assert.deepEqual(
 			await owned(
-				"select kind, status, heartbeat_at from task_run order by id",
+				"select t.kind, x.status, x.error from task_run t join run x on x.id = t.run_id order by t.id",
 			),
 			[
-				{ kind: "derive", status: "done", heartbeat_at: null },
-				{ kind: "derive", status: "failed", heartbeat_at: null },
-				{ kind: "review", status: "interrupted", heartbeat_at: null },
+				{ kind: "derive", status: "done", error: null },
+				{ kind: "derive", status: "failed", error: "端点连不上" },
+				{ kind: "review", status: "failed", error: "interrupted" },
 			],
 		);
 		assert.deepEqual(await owned("select word from review_word"), []);
@@ -1355,6 +1357,7 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 	test("升级后：存量的维护记录补上入口，其余审计原样留着，库通过只读核对", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0005_operations_audit",
+			"0006_unified_run",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -1440,5 +1443,309 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 		assert.deepEqual(await turnsSeenBy("u-b"), ["t-b1"]);
 		assert.deepEqual(await turnsSeenBy("*"), ["t-a1", "t-a2", "t-b1"]);
 		assert.deepEqual(await turnsSeenBy(""), []);
+	});
+});
+
+describe("0006 搜索理解、助手回复与后台任务的进行状态并进一张运行表", () => {
+	const old = { schema: tempSchema(), catalog: "" };
+	old.catalog = catalogOf(old.schema);
+	const client = new Client({ connectionString: base });
+	const before0006 = migrations.filter((one) => one.version < "0006");
+	const step = (text: string) => ({ kind: "note", text });
+
+	after(async () => {
+		await client.query(
+			`drop schema if exists "${old.catalog}", "${old.schema}" cascade`,
+		);
+		await client.end();
+	});
+
+	async function owned<T extends Record<string, unknown>>(
+		query: string,
+		params?: unknown[],
+	) {
+		await client.query(`set search_path to "${old.schema}"`);
+		try {
+			return (await client.query<T>(query, params)).rows;
+		} finally {
+			await client.query("reset search_path");
+		}
+	}
+
+	/** 以只读角色、按账号的数据范围读运行与它的事件。 */
+	async function runsSeenBy(scope: string) {
+		await client.query("begin");
+		try {
+			await client.query(`set local search_path to "${old.schema}"`);
+			await client.query("select set_config('talent.scope', $1, true)", [
+				scope,
+			]);
+			await client.query("select set_config('talent.modules', '*', true)");
+			await client.query("set local role talent_reader");
+			const { rows } = await client.query<{ kind: string; events: number }>(
+				`select kind, (select count(*)::int from run_event e where e.run_id = run.id) as events
+				 from run order by kind, subject_id`,
+			);
+			return rows.map((row) => `${row.kind}:${row.events}`);
+		} finally {
+			await client.query("rollback");
+		}
+	}
+
+	test("升级前：收尾与没收尾的任务、理解到一半与没理解成的搜索、回复到一半的助手消息都在库里", async () => {
+		await client.connect();
+		await migrateSchema(client, { ...old, migrations: before0006 });
+		await owned(`
+			insert into auth_user (id, name, email, username, role) values
+				('u-a', '合成甲', 'u-a@users.invalid', 'u.a', 'user'),
+				('u-admin', '合成管理员', 'u-admin@users.invalid', 'u.admin', 'admin');
+			insert into task_run (kind, status, processed, started_at, heartbeat_at, finished_at, log, error) values
+				('derive', 'done', 5, now() - interval '3 hours', null, now() - interval '2 hours', array['开始解析', '解析完成'], null),
+				('review', 'failed', null, now() - interval '2 hours', null, now() - interval '1 hour', array['开始整理'], '端点连不上'),
+				('derive', 'interrupted', 2, now() - interval '1 hour', now() - interval '50 minutes', null, array['开始解析'], null),
+				('review', 'running', null, now() - interval '10 minutes', now(), null, '{}', null);
+			insert into copilot_session (id, owner_id, title) values ('s-1', 'u-a', '合成会话');
+		`);
+		await owned(
+			`insert into search_turn (id, owner_id, root_turn_id, raw_text, spec, trace, attempt, attempt_started_at, attempt_fault, attempt_done) values
+				('t-settled', 'u-a', 't-settled', '做过推荐的人', '{"query":{"conditions":[]}}', $1, 'a-1', now() - interval '1 day', null, true),
+				('t-running', 'u-a', 't-running', '带过团队的人', null, $2, 'a-2', now() - interval '5 minutes', null, false),
+				('t-failed', 'u-a', 't-failed', '懂支付的人', null, $3, 'a-3', now() - interval '1 hour', 'unreachable', false),
+				('t-stopped', 'u-a', 't-stopped', '做过风控的人', null, '[]', 'a-4', now() - interval '2 hours', 'stopped', false)`,
+			[
+				JSON.stringify([step("理解需求"), step("确定条件")]),
+				JSON.stringify([step("理解需求")]),
+				JSON.stringify([step("理解需求"), step("查词")]),
+			],
+		);
+		await owned(
+			`insert into search_turn (id, owner_id, root_turn_id, spec) values ('t-keyword', 'u-a', 't-keyword', '{"query":{"conditions":[]}}')`,
+		);
+		await owned(
+			`insert into copilot_message (session_id, role, text, status, activities, searches) values
+				('s-1', 'user', '帮我找人', 'done', null, null),
+				('s-1', 'assistant', '', 'running', $1, $2),
+				('s-1', 'assistant', '已经找到', 'done', null, null)`,
+			[
+				JSON.stringify([
+					{ id: "a", state: "done" },
+					{ id: "b", state: "running" },
+				]),
+				JSON.stringify([{ turnId: "t-running", status: "running" }]),
+			],
+		);
+	});
+
+	test("升级后：每条任务记录配一次已结束的运行，日志逐行变成事件，库通过只读核对", async () => {
+		assert.deepEqual(await migrateSchema(client, old), ["0006_unified_run"]);
+		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
+		assert.deepEqual(
+			await owned(
+				`select t.kind, t.processed, x.status, x.error, x.subject_id, x.owner_id,
+					x.created_at = t.started_at as started, x.finished_at is not null as finished,
+					(select jsonb_agg(jsonb_build_array(e.seq, e.type, e.payload) order by e.seq) from run_event e where e.run_id = x.id) as events
+				 from task_run t join run x on x.id = t.run_id order by t.id`,
+			),
+			[
+				{
+					kind: "derive",
+					processed: 5,
+					status: "done",
+					error: null,
+					events: [
+						[1, "log", "开始解析"],
+						[2, "log", "解析完成"],
+						[3, "done", { error: null }],
+					],
+				},
+				{
+					kind: "review",
+					processed: null,
+					status: "failed",
+					error: "端点连不上",
+					events: [
+						[1, "log", "开始整理"],
+						[2, "failed", { error: "端点连不上" }],
+					],
+				},
+				{
+					kind: "derive",
+					processed: 2,
+					status: "failed",
+					error: "interrupted",
+					events: [
+						[1, "log", "开始解析"],
+						[2, "failed", { error: "interrupted" }],
+					],
+				},
+				{
+					kind: "review",
+					processed: null,
+					status: "failed",
+					error: "interrupted",
+					events: [[1, "failed", { error: "interrupted" }]],
+				},
+			].map((row) => ({
+				...row,
+				subject_id: row.kind,
+				owner_id: null,
+				started: true,
+				finished: true,
+			})),
+		);
+		const columns = await owned<{ column_name: string }>(
+			`select column_name from information_schema.columns
+			 where table_schema = current_schema() and table_name in ('task_run', 'search_turn')
+				and column_name in ('status', 'heartbeat_at', 'finished_at', 'log', 'error', 'attempt', 'attempt_started_at', 'attempt_fault', 'attempt_done')`,
+		);
+		assert.deepEqual(columns, []);
+	});
+
+	test("没理解完的搜索各配一次已结束的运行，带着已有的过程与原因；理解完的原样留着", async () => {
+		assert.deepEqual(
+			await owned(
+				`select t.id, t.spec is not null as settled, jsonb_array_length(t.trace) as trace,
+					x.status, x.error, x.owner_id,
+					(select jsonb_agg(jsonb_build_array(e.seq, e.type, e.payload) order by e.seq) from run_event e where e.run_id = x.id) as events
+				 from search_turn t left join run x on x.kind = 'search_compile' and x.subject_id = t.id
+				 order by t.id`,
+			),
+			[
+				{
+					id: "t-failed",
+					settled: false,
+					trace: null,
+					status: "failed",
+					error: "unreachable",
+					owner_id: "u-a",
+					events: [
+						[1, "step", step("理解需求")],
+						[2, "step", step("查词")],
+						[3, "failed", { error: "unreachable" }],
+					],
+				},
+				{
+					id: "t-keyword",
+					settled: true,
+					trace: null,
+					status: null,
+					error: null,
+					owner_id: null,
+					events: null,
+				},
+				{
+					id: "t-running",
+					settled: false,
+					trace: null,
+					status: "failed",
+					error: "interrupted",
+					owner_id: "u-a",
+					events: [
+						[1, "step", step("理解需求")],
+						[2, "failed", { error: "interrupted" }],
+					],
+				},
+				{
+					id: "t-settled",
+					settled: true,
+					trace: 2,
+					status: null,
+					error: null,
+					owner_id: null,
+					events: null,
+				},
+				{
+					id: "t-stopped",
+					settled: false,
+					trace: null,
+					status: "stopped",
+					error: null,
+					owner_id: "u-a",
+					events: [[1, "stopped", { error: null }]],
+				},
+			],
+		);
+	});
+
+	test("回复到一半的助手消息记成没有完成，进行中的步骤与搜索一并收尾，别的消息不动", async () => {
+		assert.deepEqual(
+			await owned(
+				"select role, text, status, activities, searches from copilot_message order by id",
+			),
+			[
+				{
+					role: "user",
+					text: "帮我找人",
+					status: "done",
+					activities: null,
+					searches: null,
+				},
+				{
+					role: "assistant",
+					text: "连接已重置，这一轮未能完成，请重试",
+					status: "failed",
+					activities: [
+						{ id: "a", state: "done" },
+						{ id: "b", state: "failed" },
+					],
+					searches: [{ turnId: "t-running", status: "failed" }],
+				},
+				{
+					role: "assistant",
+					text: "已经找到",
+					status: "done",
+					activities: null,
+					searches: null,
+				},
+			],
+		);
+	});
+
+	test("新约束：同一对象同时只有一次运行在跑，状态与结束时间、失败原因对得上，过程只记在理解完的搜索上", async () => {
+		const start = `insert into run (kind, subject_id, owner_id, lease_until) values ('search_compile', 't-failed', 'u-a', now() + interval '1 minute')`;
+		await owned(start);
+		await assert.rejects(owned(start), /run_one_active/);
+		await assert.rejects(
+			owned(
+				`insert into run (kind, subject_id, lease_until) values ('copilot', 's-1', now())`,
+			),
+			/run_state/,
+		);
+		await assert.rejects(
+			owned(
+				`insert into run (kind, subject_id, status, finished_at, lease_until) values ('derive', 'derive', 'failed', now(), now())`,
+			),
+			/run_state/,
+		);
+		await assert.rejects(
+			owned(`update search_turn set trace = '[]' where id = 't-failed'`),
+			/search_turn_settled_trace/,
+		);
+		await owned(
+			`insert into run_event (run_id, seq, type, payload) select id, 1, 'step', '{}' from run where status = 'running'`,
+		);
+		await assert.rejects(
+			owned(
+				`insert into run_event (run_id, seq, type, payload) select id, 1, 'step', '{}' from run where status = 'running'`,
+			),
+			/run_event_order/,
+		);
+	});
+
+	test("运行加了行级安全：发起人只读得到自己的，后台任务的只有管理员读得到，全部范围读全", async () => {
+		const mine = [
+			"search_compile:3",
+			"search_compile:2",
+			"search_compile:1",
+			"search_compile:1",
+		];
+		const tasks = ["derive:3", "derive:2", "review:2", "review:1"];
+		assert.deepEqual((await runsSeenBy("u-a")).sort(), [...mine].sort());
+		assert.deepEqual((await runsSeenBy("u-admin")).sort(), [...tasks].sort());
+		assert.deepEqual(
+			(await runsSeenBy("*")).sort(),
+			[...mine, ...tasks].sort(),
+		);
+		assert.deepEqual(await runsSeenBy(""), []);
 	});
 });

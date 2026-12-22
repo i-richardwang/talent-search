@@ -83,7 +83,6 @@ export async function seedWorkbench(
 			const createdAt = new Date(
 				now.getTime() - (search.minutesAgo - index * 10) * 60_000,
 			);
-			const startedAt = new Date(createdAt.getTime() - 4000);
 			await db.transaction(async (tx) => {
 				await tx.insert(searchTurn).values({
 					id,
@@ -94,12 +93,7 @@ export async function seedWorkbench(
 					spec,
 					notes: round.notes,
 					createdAt,
-					...(say && {
-						attempt: `demo-${id}`,
-						attemptDone: true,
-						trace: [],
-						attemptStartedAt: startedAt,
-					}),
+					...(say && { trace: [] }),
 				});
 				await recordSearch(
 					tx,

@@ -438,4 +438,4 @@ export type CopilotStreamEvent =
 			messageId?: number;
 			activities?: CopilotActivity[];
 	  }
-	| { type: "error"; message: string };
+	| { type: "error"; message: string; messageId?: number };

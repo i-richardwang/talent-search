@@ -236,15 +236,15 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	});
 	const child = "list-child";
 	await pool.query(
-		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text,attempt,attempt_started_at,trace) values($1,$2,$2,$3,$4,'test-attempt',now(),'[]')",
+		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text) values($1,$2,$2,$3,$4)",
 		[child, root, OWNER, "合成补充要求"],
 	);
 	await pool.query(
-		"update search_turn set raw_text='合成原始需求',attempt='synthetic',attempt_started_at=now(),trace='[]',attempt_done=true where id=$1",
+		"update search_turn set raw_text='合成原始需求',trace='[]' where id=$1",
 		[root],
 	);
 	await pool.query(
-		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text,attempt,attempt_started_at,trace) values('list-tail',$1,$2,$3,'再次补充','test-tail',now(),'[]')",
+		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text) values('list-tail',$1,$2,$3,'再次补充')",
 		[root, child, OWNER],
 	);
 	assert.equal((await listLists(OWNER))[0]?.turn, "list-tail");
@@ -253,10 +253,10 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		(await personLists(OWNER, ids[0])).matches[0]?.status,
 		"matched",
 	);
-	await pool.query(
-		"update search_turn set spec=$2,attempt_done=true where id=$1",
-		[child, { conditions: [] }],
-	);
+	await pool.query("update search_turn set spec=$2 where id=$1", [
+		child,
+		{ conditions: [] },
+	]);
 	assert.deepEqual((await personLists(OWNER, ids[0])).matches, []);
 	await assert.rejects(
 		changeList(OWNER, { kind: "list_update", listId: list, root: child }),

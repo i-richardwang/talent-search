@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { bearerMatches } from "#/platform/http/bearer";
-import { rejectForeignOrigin } from "#/platform/http/mcp-guard";
+import { rejectForeignOrigin } from "#/platform/http/origin-guard";
 
 const NO_STORE = "no-store";
 

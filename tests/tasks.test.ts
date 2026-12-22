@@ -29,48 +29,47 @@ const { claimReviewBatch, submitReviewItem } = await import(
 const { db, pool } = await import("#/platform/db");
 const { withTransaction } = await import("#/platform/db/transaction");
 
-const LANE =
-	"hashtextextended('talent_task:' || current_schema() || ':' || $1, 0)";
-
-/** 另起一条连接占住某一类任务的锁，模拟这一类任务正在别处运行。 */
+/** 在运行表里占住某一类任务，模拟这一类任务正在别的实例上运行；返回的函数让它结束。 */
 async function occupyLane(kind: string) {
-	const client = await pool.connect();
-	await client.query(`select pg_advisory_lock(${LANE})`, [kind]);
-	return async () => {
-		await client.query(`select pg_advisory_unlock(${LANE})`, [kind]);
-		client.release();
-	};
-}
-
-// 销毁连接后服务端异步释放会话级锁，轮询等它放掉。
-async function laneFree(kind: string) {
-	for (const started = Date.now(); Date.now() - started < 2_000; ) {
-		const leave = await occupyLaneIfFree(kind);
-		if (leave) {
-			await leave();
-			return true;
-		}
-		await sleep(20);
-	}
-	return false;
-}
-
-async function occupyLaneIfFree(kind: string) {
-	const client = await pool.connect();
-	const { rows } = await client.query<{ free: boolean }>(
-		`select pg_try_advisory_lock(${LANE}) as free`,
+	const { rows } = await pool.query<{ id: string }>(
+		"insert into run (kind, subject_id, lease_until) values ($1, $1, now() + interval '1 minute') returning id",
 		[kind],
 	);
-	if (!rows[0]?.free) {
-		client.release();
-		return null;
-	}
-	return async () => {
-		await client.query(`select pg_advisory_unlock(${LANE})`, [kind]);
-		client.release();
-	};
+	return () =>
+		pool.query(
+			"update run set status = 'done', finished_at = now() where id = $1",
+			[rows[0]?.id],
+		);
 }
-const { auditEvent, taskRun } = await import("#/platform/db/schema");
+
+/** 直接写一条任务记录和它的运行，不经任务本身。 */
+async function recorded(
+	kind: string,
+	state: "done" | "lost",
+	lines: string[] = [],
+) {
+	const { rows } = await pool.query<{ id: number }>(
+		`with x as (
+			insert into run (kind, subject_id, status, lease_until, finished_at)
+			values ($1, $1, $2, now() - interval '1 minute', $3) returning id
+		), logged as (
+			insert into run_event (run_id, seq, type, payload)
+			select x.id, line.at, 'log', to_jsonb(line.text)
+			from x, unnest($4::text[]) with ordinality as line(text, at)
+		)
+		insert into task_run (kind, run_id, source) select $1, id, 'test' from x returning id`,
+		[
+			kind,
+			state === "done" ? "done" : "running",
+			state === "done" ? new Date() : null,
+			lines,
+		],
+	);
+	const id = rows[0]?.id;
+	assert.ok(id);
+	return id;
+}
+const { auditEvent } = await import("#/platform/db/schema");
 const { sql } = await import("drizzle-orm");
 
 // 对齐测试直接从系统提示词提取首个序列，避免硬编码样例序列列表。
@@ -123,8 +122,7 @@ describe("同步与解析", () => {
 	test("同一类任务正在跑：不等的触发当场放弃，等的排到它结束再跑；别的类不受影响", async () => {
 		const leave = await occupyLane("derive");
 		assert.equal(await runTask("derive", { trigger: "cli" }), null);
-		const other = await occupyLaneIfFree("review");
-		assert.ok(other, "解析在跑时词表整理的锁是空的");
+		const other = await occupyLane("review");
 		await other();
 		let finished = false;
 		const queued = runTask("derive", { trigger: "cli", wait: true }).then(
@@ -440,11 +438,9 @@ describe("同步与解析", () => {
 	});
 
 	test("中断的记录标记为中断，不影响下一次触发", async () => {
-		const [stale] = await db
-			.insert(taskRun)
-			.values({ kind: "review", log: ["跑到一半进程没了"] })
-			.returning({ id: taskRun.id });
-		assert.ok(stale);
+		const stale = {
+			id: await recorded("review", "lost", ["跑到一半进程没了"]),
+		};
 
 		const stopped = latest(await tasksState(), "review");
 		assert.equal(stopped?.id, stale.id);
@@ -456,11 +452,15 @@ describe("同步与解析", () => {
 		const run = await runTask("review", { trigger: "cli" });
 		assert.ok(run);
 		assert.equal(run.failure, null);
-		// 新一轮拿到这一类的锁，说明旧的那轮确实不在了，库里也改记成已中断。
+		// 读的时候不改库；新一轮开始时才把租约过期的那一次改记成已中断，日志还在。
 		assert.equal(
-			await count("task_run", `id = ${stale.id} and status = 'interrupted'`),
+			await count(
+				"run",
+				`id = (select run_id from task_run where id = ${stale.id}) and status = 'failed' and error = 'interrupted'`,
+			),
 			1,
 		);
+		assert.deepEqual((await taskLog(stale.id))?.log, ["跑到一半进程没了"]);
 
 		const runs = lane(await tasksState(), "review").runs.rows;
 		assert.equal(runs[0]?.outcome, "done");
@@ -592,15 +592,7 @@ test("失败批次回滚，重试只计算剩余的段", async () => {
 test("运行记录一页一页地给，最近那一次不随翻页走", async () => {
 	const kind = "sync" as const;
 	await db.execute(sql`delete from task_run where kind = 'sync'`);
-	await db.insert(taskRun).values(
-		Array.from({ length: 8 }, (_, i) => ({
-			kind,
-			source: "test",
-			log: [`第 ${i + 1} 次`],
-			finishedAt: new Date(),
-			status: "done" as const,
-		})),
-	);
+	for (let i = 0; i < 8; i++) await recorded(kind, "done", [`第 ${i + 1} 次`]);
 
 	const first = lane(await tasksState(), kind);
 	assert.equal(first.runs.total, 8);
@@ -735,11 +727,11 @@ test("进度日志暂时写入失败时，成功收尾仍保存完整日志", as
 		"query",
 		(...args: Parameters<typeof pool.query>) => {
 			const statement = args[0] as unknown;
-			if (
-				!failed &&
-				typeof statement === "string" &&
-				statement.startsWith("update task_run set log")
-			) {
+			const text =
+				typeof statement === "string"
+					? statement
+					: ((statement as { text?: string } | null)?.text ?? "");
+			if (!failed && text.includes("insert into run_event")) {
 				failed = true;
 				return Promise.reject(new Error("合成日志写入失败"));
 			}
@@ -778,70 +770,6 @@ test("进度日志暂时写入失败时，成功收尾仍保存完整日志", as
 	assert.equal(run.failure, null);
 	assert.ok(output.length > 0);
 	assert.deepEqual((await taskLog(run.runId))?.log, output);
-});
-
-for (const wait of [false, true]) {
-	test(`取任务锁时结果未知，连接销毁而不回池（wait=${wait}）`, async () => {
-		const client = await pool.connect();
-		const query = client.query.bind(client);
-		const failure = new Error("合成锁响应失败");
-		const release = mock.method(client, "release");
-		const connect = mock.method(pool, "connect", async () => client);
-		const broken = mock.method(
-			client,
-			"query",
-			async (text: string, values: unknown[]) => {
-				await query(text, values);
-				throw failure;
-			},
-		);
-		try {
-			await assert.rejects(
-				runTask("review", { trigger: "cli", wait }),
-				(error) => error === failure,
-			);
-		} finally {
-			connect.mock.restore();
-			broken.mock.restore();
-			release.mock.restore();
-		}
-		assert.equal(release.mock.calls.length, 1);
-		assert.equal(release.mock.calls[0]?.arguments[0], true);
-		assert.ok(await laneFree("review"));
-	});
-}
-
-test("收尾时解锁失败，持锁的连接销毁而不是带着锁回池", async () => {
-	const client = await pool.connect();
-	const query = client.query.bind(client);
-	const release = mock.method(client, "release");
-	const broken = mock.method(
-		client,
-		"query",
-		(text: string, values?: unknown[]) =>
-			text.includes("pg_advisory_unlock")
-				? Promise.reject(new Error("合成收尾失败"))
-				: query(text, values),
-	);
-	const connect = pool.connect.bind(pool) as (
-		...args: unknown[]
-	) => Promise<unknown>;
-	let handed = false;
-	const first = mock.method(pool, "connect", (...args: unknown[]) => {
-		if (handed || args.length > 0) return connect(...args);
-		handed = true;
-		return Promise.resolve(client);
-	});
-	try {
-		const run = await runTask("sync", { trigger: "cli" });
-		assert.equal(run?.failure, null);
-	} finally {
-		first.mock.restore();
-		broken.mock.restore();
-		release.mock.restore();
-	}
-	assert.equal(release.mock.calls.at(-1)?.arguments[0], true);
-	assert.ok(await laneFree("sync"));
 });
 
 test("事务没能回滚干净的连接不还回池里", async () => {

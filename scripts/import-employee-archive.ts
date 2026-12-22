@@ -6,6 +6,7 @@ import {
 	FAILED_MARK,
 	TEXT_APPLIED,
 } from "#/capabilities/corpus/derive-standard";
+import { RUN_INTERRUPTED } from "#/kernel/run";
 import { pool } from "#/platform/db";
 import { withTransaction } from "#/platform/db/transaction";
 import { upgradePersonQueries } from "./upgrade-person-queries";
@@ -80,24 +81,30 @@ async function importEmployeeArchive(archive: string) {
 				select ${select.join(",")} from ${src}.${ident(source)} s ${from}`);
 		}
 		for (const table of commonBefore) await copy(table);
+		// 理解过程只随理解完的一轮保留；没理解完的旧记录没有运行，页面上按没有完成呈现，可以重试。
 		await copy("search_turn", "search_turn", "", {
-			...Object.fromEntries(
-				["attempt", "attempt_started_at", "attempt_fault", "trace"].map(
-					(column) => [
-						column,
-						`case when s.raw_text is not null then s.${ident(column)} end`,
-					],
-				),
-			),
-			attempt_done: "s.raw_text is not null and s.spec is not null",
+			trace:
+				"case when s.raw_text is not null and s.spec is not null then s.trace end",
 		});
-		await copy("task_run", "task_run", "", {
+		await c.query(
+			`create temp table archive_task on commit drop as select id,gen_random_uuid()::text as run_id from ${src}.task_run`,
+		);
+		await c.query(`insert into run(id,kind,subject_id,status,lease_until,error,created_at,finished_at)
+			select m.run_id,s.kind,s.kind,
+				case when s.finished_at is not null and s.error is null then 'done' else 'failed' end,
+				coalesce(s.finished_at,s.started_at),
+				case when s.finished_at is null then '${RUN_INTERRUPTED}' else s.error end,
+				s.started_at,coalesce(s.finished_at,s.started_at)
+			from ${src}.task_run s join archive_task m using(id)`);
+		await c.query(`insert into run_event(run_id,seq,type,payload)
+			select m.run_id,line.at,'log',to_jsonb(line.text)
+			from ${src}.task_run s join archive_task m using(id)
+			cross join lateral unnest(s.log) with ordinality as line(text,at)`);
+		await copy("task_run", "task_run", "join archive_task m using(id)", {
+			run_id: "m.run_id",
 			trigger: "null",
 			processed: "null",
 			request_event_id: "null",
-			status:
-				"case when s.finished_at is null then 'interrupted' when s.error is null then 'done' else 'failed' end",
-			heartbeat_at: "null",
 		});
 		const queries = await upgradePersonQueries(c);
 		await c.query(`create temp table archive_person on commit drop as select emp_id,gen_random_uuid()::text as person_id from

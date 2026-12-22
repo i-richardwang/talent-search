@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { processTurn } from "#/agents/search/runner";
+import { launchCompile, retryCompile } from "#/agents/search/runner";
 import {
 	currentDeployment,
 	searchAssists,
@@ -11,9 +11,7 @@ import {
 	createTurn,
 	deleteSearch,
 	listRecent,
-	loadAttempt,
 	loadThread,
-	restartTurn,
 } from "#/capabilities/search/turn-store";
 import { linkedLists } from "#/capabilities/sourcing/lists";
 import { DomainError } from "#/kernel/errors";
@@ -62,28 +60,21 @@ export const commitTurn = createServerFn({ method: "POST" })
 	.middleware([authenticated])
 	.validator(validateCommit)
 	.handler(async ({ data, context }) => {
-		const { turnId, attempt } = await createTurn(
+		const { turnId, compile } = await createTurn(
 			context.viewer.id,
 			data.input,
 			data.from,
 		);
-		if (attempt) void processTurn(turnId, attempt);
+		if (compile) void launchCompile(compile);
 		return { turnId };
 	});
-
-export const turnAttempt = createServerFn({ method: "GET" })
-	.middleware([authenticated])
-	.validator((d: { turnId: unknown }) => ({ turnId: String(d.turnId ?? "") }))
-	.handler(({ data, context }) => loadAttempt(context.viewer.id, data.turnId));
 
 export const retryTurn = createServerFn({ method: "POST" })
 	.middleware([authenticated])
 	.validator((d: { turnId: unknown }) => ({ turnId: String(d.turnId ?? "") }))
-	.handler(async ({ data, context }) => {
-		const attempt = await restartTurn(context.viewer.id, data.turnId);
-		if (attempt) void processTurn(data.turnId, attempt);
-		return loadAttempt(context.viewer.id, data.turnId);
-	});
+	.handler(async ({ data, context }) => ({
+		started: await retryCompile(context.viewer.id, data.turnId),
+	}));
 
 export const recentSearches = createServerFn({ method: "GET" })
 	.middleware([authenticated])

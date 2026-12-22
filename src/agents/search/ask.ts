@@ -12,7 +12,7 @@ import { stepTitle } from "#/kernel/search/trace";
 import { needsVerification } from "#/kernel/search/verification";
 import { type CopilotSearch, SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { profileConfigured } from "#/platform/ai/router";
-import { processTurn } from "./runner";
+import { launchCompile } from "./runner";
 import { verifySearchPeople } from "./verify";
 
 const ASK_PEOPLE_DEFAULT = 15;
@@ -49,7 +49,7 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 			{ query, fromTurnId, limit },
 			{ signal, progress, artifact },
 		) => {
-			const { turnId, attempt } = await createTurn(
+			const { turnId, compile } = await createTurn(
 				actor.id,
 				{ kind: "sentence", text: query },
 				fromTurnId,
@@ -60,8 +60,8 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 				status: "running",
 			} satisfies CopilotSearch);
 			const ready =
-				attempt &&
-				(await processTurn(turnId, attempt, {
+				compile &&
+				(await launchCompile(compile, {
 					signal,
 					onStep: (step) => {
 						const { action, keyword } = stepTitle(step);

@@ -231,7 +231,7 @@ test("手动运行关联请求，只有解析可以登记已处理的段数", as
 	] as const)
 		await assert.rejects(
 			pool.query(
-				"insert into task_run(kind,trigger,request_event_id,log) values('review',$1,$2,'{}')",
+				"insert into task_run(kind,trigger,request_event_id,run_id) values('review',$1,$2,'none')",
 				[trigger, event],
 			),
 			{ constraint: "task_run_request_origin" },
@@ -242,7 +242,7 @@ test("手动运行关联请求，只有解析可以登记已处理的段数", as
 	] as const)
 		await assert.rejects(
 			pool.query(
-				"insert into task_run(kind,trigger,processed,log) values($1,'cli',$2,'{}')",
+				"insert into task_run(kind,trigger,processed,run_id) values($1,'cli',$2,'none')",
 				[kind, processed],
 			),
 			{ constraint: "task_run_segment_count" },

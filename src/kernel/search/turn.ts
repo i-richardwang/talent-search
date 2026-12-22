@@ -22,10 +22,11 @@ export type Turn = {
 
 export type Progress = { trace: TraceStep[]; startedAt: number | null };
 
-export type Attempt = Progress & {
-	fault: AttemptFault | null;
-	settled: boolean;
-};
+/** 理解进度流里的事件：每一步，以及最后理解完成或没有完成。 */
+export type CompileStreamEvent =
+	| { type: "step"; step: TraceStep }
+	| { type: "settled" }
+	| { type: "failed"; fault: AttemptFault };
 
 export type RecentSearch = {
 	rootTurnId?: string;

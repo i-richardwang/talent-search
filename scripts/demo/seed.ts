@@ -91,7 +91,8 @@ async function seed(
 			complete: boolean;
 			populated: boolean;
 		}>(
-			`select exists(select from task_run where kind='review' and $1 = any(log)) as complete,
+			`select exists(select from task_run t join run_event e on e.run_id = t.run_id
+					where t.kind='review' and e.type='log' and e.payload #>> '{}' = $1) as complete,
 				(exists(select from person) or exists(select from auth_user)
 				 or exists(select from resume_import)) as populated`,
 			[REVIEW_LOG],
@@ -177,9 +178,20 @@ async function seed(
 		personIds: [requiredId(people, auditView.person)],
 	});
 	await gate.query(
-		`insert into task_run(kind,trigger,status,processed,started_at,finished_at,log) values
-			('derive','cli','done',$1,now()-interval '2 minutes',now()-interval '1 minute',$2),
-			('review','cli','done',null,now()-interval '1 minute',now(),$3)`,
+		`with made as (
+			insert into run(kind,subject_id,status,lease_until,created_at,finished_at) values
+				('derive','derive','done',now(),now()-interval '2 minutes',now()-interval '1 minute'),
+				('review','review','done',now(),now()-interval '1 minute',now())
+			returning id,kind,created_at
+		), tasks as (
+			insert into task_run(kind,run_id,trigger,processed,started_at)
+			select kind,id,'cli',case kind when 'derive' then $1::int end,created_at from made
+			returning run_id,kind
+		)
+		insert into run_event(run_id,seq,type,payload)
+		select t.run_id,line.at,'log',to_jsonb(line.text) from tasks t
+		cross join lateral unnest(case t.kind when 'derive' then $2::text[] else $3::text[] end)
+			with ordinality as line(text,at)`,
 		[
 			processed,
 			[`写入 ${processed} 段合成经历的说法、能力词与推断序列`],

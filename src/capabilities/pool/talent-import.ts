@@ -1,6 +1,5 @@
 import "@tanstack/react-start/server-only";
 import { APICallError } from "ai";
-import type { PoolClient } from "pg";
 import { matches } from "#/capabilities/ingestion/match";
 import { openResumePdf } from "#/capabilities/ingestion/pdf";
 import { resolvingPeople } from "#/capabilities/ingestion/profile";
@@ -25,6 +24,13 @@ import { profileConfigured, profileModel } from "#/platform/ai/router";
 import { recordPeople } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
 import { readConclusions, saveConclusions } from "#/platform/db/conclusion";
+import {
+	finishRun,
+	type HeldRun,
+	holdRun,
+	RunConflict,
+	startRun,
+} from "#/platform/db/run";
 import {
 	asReader,
 	authorizedRange,
@@ -149,27 +155,58 @@ async function parsedResume(
 	return draft;
 }
 
-export async function processNextResume(parser: ResumeParser) {
-	const worker = await pool.connect();
-	let discard = true;
+const IMPORT = "resume_import";
+
+type Claimed = ImportRow & { sha256: string };
+
+/**
+ * 领下一份待读的简历并登记它的运行：处理期间靠续租占着这一份，不占数据库连接。
+ * 处理到一半进程没了的，租约到期后下一轮接着读；别的实例正在读的那一份跳过。
+ */
+async function claimNext(): Promise<{ task: Claimed; run: HeldRun } | null> {
 	try {
-		const lock = await worker.query<{ ok: boolean }>(
-			"select pg_try_advisory_lock(hashtextextended(current_schema()||':resume-import',0)) as ok",
-		);
-		if (!lock.rows[0]?.ok) {
-			discard = false;
-			return "idle" as const;
-		}
-		try {
-			return await processClaimed(worker, parser);
-		} finally {
-			await worker.query(
-				"select pg_advisory_unlock(hashtextextended(current_schema()||':resume-import',0))",
+		const claimed = await withTransaction(async (c) => {
+			const { rows } = await c.query<Claimed>(
+				`with next as (
+					update resume_import set status='processing' where id=(
+						select t.id from resume_import t where t.status in ('queued','processing')
+						and not exists(select from run r where r.kind='${IMPORT}' and r.subject_id=t.id
+							and r.status='running' and r.lease_until >= now())
+						order by t.created_at,t.id limit 1 for update skip locked) returning *)
+				select t.*,f.sha256,${capturedDay} from next t join resume_file f on f.id=t.file_id`,
 			);
-			discard = false;
-		}
+			const task = rows[0];
+			if (!task) return null;
+			const run = await startRun(
+				{ kind: IMPORT, subjectId: task.id, ownerId: task.owner_id },
+				c,
+			);
+			return { task, run };
+		});
+		return claimed && { task: claimed.task, run: holdRun(claimed.run) };
+	} catch (error) {
+		// 两个实例同时领到同一份：让给先登记的那个。
+		if (error instanceof RunConflict) return null;
+		throw error;
+	}
+}
+
+export async function processNextResume(parser: ResumeParser) {
+	const claimed = await claimNext();
+	if (!claimed) return "idle" as const;
+	let failure: string | null = null;
+	try {
+		return await processClaimed(claimed.task, parser, (reason) => {
+			failure = reason;
+		});
+	} catch (error) {
+		failure = "处理失败";
+		throw error;
 	} finally {
-		worker.release(discard);
+		await finishRun(
+			claimed.run.id,
+			failure ? { status: "failed", error: failure } : { status: "done" },
+		);
 	}
 }
 type ImportStage =
@@ -189,14 +226,11 @@ function failureReason(stage: ImportStage, error: unknown) {
 	}
 	return "连接失败或未提交有效结果";
 }
-async function processClaimed(worker: PoolClient, parser: ResumeParser) {
-	const { rows } = await worker.query<
-		ImportRow & { sha256: string }
-	>(`with next as (
-		update resume_import set status='processing' where id=(select id from resume_import where status in ('queued','processing') order by created_at,id limit 1) returning *)
-		select t.*,f.sha256,${capturedDay} from next t join resume_file f on f.id=t.file_id`);
-	const task = rows[0];
-	if (!task) return "idle" as const;
+async function processClaimed(
+	task: Claimed,
+	parser: ResumeParser,
+	failed: (reason: string) => void,
+) {
 	let stage: ImportStage = "资料权限";
 	try {
 		const input = await withReadSnapshot(
@@ -233,7 +267,7 @@ async function processClaimed(worker: PoolClient, parser: ResumeParser) {
 				}
 			});
 			stage = "资料发布";
-			await worker.query(
+			await pool.query(
 				"update resume_import set draft=$2 where id=$1 and status='processing'",
 				[task.id, draft],
 			);
@@ -267,11 +301,9 @@ async function processClaimed(worker: PoolClient, parser: ResumeParser) {
 		return published ? "published" : "processed";
 	} catch (error) {
 		// PDF 与端点异常都可能含原件内容，仅记录步骤、系统任务编号和受控原因。
-		console.error("简历导入失败", {
-			task: task.id,
-			stage,
-			reason: failureReason(stage, error),
-		});
+		const reason = failureReason(stage, error);
+		console.error("简历导入失败", { task: task.id, stage, reason });
+		failed(`${stage}：${reason}`);
 		await pool.query(
 			"update resume_import set status='failed',message=$2 where id=$1 and status='processing'",
 			[task.id, "没读出来，请对照原件填写"],

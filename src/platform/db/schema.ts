@@ -1,6 +1,7 @@
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import {
 	type AnyPgColumn,
+	bigint,
 	boolean,
 	check,
 	date,
@@ -38,6 +39,7 @@ import {
 } from "#/kernel/experience";
 import { ORG_SEPARATOR } from "#/kernel/org";
 import type { Resume } from "#/kernel/resume";
+import { OWNED_RUN_KINDS, RUN_KINDS, RUN_STATUSES } from "#/kernel/run";
 import type { TurnNotes } from "#/kernel/search/intent";
 import type { SearchSpec } from "#/kernel/search/spec";
 import type { TraceStep } from "#/kernel/search/trace";
@@ -46,7 +48,7 @@ import {
 	LIST_VISIBILITIES,
 	MEMBER_STAGES,
 } from "#/kernel/sourcing-list";
-import { TASK_KINDS, TASK_STATUSES, TASK_TRIGGERS } from "#/kernel/task";
+import { TASK_KINDS, TASK_TRIGGERS } from "#/kernel/task";
 import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
 import { PROFILE_VISIBILITIES } from "#/kernel/visibility";
 import type {
@@ -59,6 +61,7 @@ import {
 	CAN_OPERATE_POOL,
 	CAN_READ_POOL,
 	externalTo,
+	isAdminSql,
 	moduleEnabledSql,
 	orgContains,
 	orgVisibleToViewer,
@@ -191,6 +194,7 @@ const ALL = sql`${SCOPE} = '*'`;
 /** 外部人才库与寻访清单未启用时，即使全部范围也读不到对应数据；切换形态无需改库。 */
 const POOL_ON = sql.raw(moduleEnabledSql("pool"));
 const SOURCING_ON = sql.raw(moduleEnabledSql("sourcing"));
+const COPILOT_ON = sql.raw(moduleEnabledSql("copilot"));
 const VIEWER_ACTIVE = sql`exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true)`;
 const READS_EXTERNAL = sql`exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true and ${sql.raw(CAN_READ_POOL)})`;
 /**
@@ -1367,11 +1371,87 @@ export const auditEvent = pgTable(
 	],
 );
 
+/**
+ * 一次运行：搜索理解、助手回复、简历导入与后台任务共用同一套状态、租约与取消。
+ * 持有它的进程定时续租；租约过期即视为中断，读的时候据此判断，下一次写入时才改记。
+ */
+export const run = pgTable(
+	"run",
+	{
+		id: id(),
+		kind: text("kind", { enum: RUN_KINDS }).notNull(),
+		subjectId: text("subject_id").notNull(),
+		ownerId: text("owner_id").references(() => authUser.id, {
+			onDelete: "cascade",
+		}),
+		status: text("status", { enum: RUN_STATUSES }).notNull().default("running"),
+		leaseUntil: timestamp("lease_until", { withTimezone: true }).notNull(),
+		cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+		error: text("error"),
+		result: jsonb("result"),
+		createdAt: created(),
+		finishedAt: timestamp("finished_at", { withTimezone: true }),
+	},
+	(t) => [
+		// 同一对象同时只有一次运行在跑：多个实例并发发起时由它裁决。
+		uniqueIndex("run_one_active")
+			.on(t.kind, t.subjectId)
+			.where(sql`${t.status} = 'running'`),
+		index("run_subject_recent").on(
+			t.kind,
+			t.subjectId,
+			t.createdAt.desc().nullsFirst(),
+		),
+		index("run_owner_active").on(t.ownerId, t.kind, t.status),
+		check(
+			"run_state",
+			sql`${t.kind} in (${enumValues(RUN_KINDS)})
+				and ${t.status} in (${enumValues(RUN_STATUSES)})
+				and (${t.kind} in (${enumValues(OWNED_RUN_KINDS)})) = (${t.ownerId} is not null)
+				and (${t.status} = 'running') = (${t.finishedAt} is null)
+				and (${t.status} = 'failed') = (${t.error} is not null)`,
+		),
+		readPolicy(
+			"run_visible",
+			sql`case ${t.kind} when 'copilot' then ${COPILOT_ON} when 'resume_import' then ${POOL_ON} else true end
+				and (${ALL} or case when ${t.ownerId} is null
+					then exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true and ${sql.raw(isAdminSql("u"))})
+					else ${t.ownerId} = ${SCOPE} end)`,
+		),
+	],
+);
+
+/** 运行期间只追加的事件：进度、日志与唯一一条结束事件。 */
+export const runEvent = pgTable(
+	"run_event",
+	{
+		id: bigint("id", { mode: "number" })
+			.primaryKey()
+			.generatedAlwaysAsIdentity(),
+		runId: text("run_id")
+			.notNull()
+			.references(() => run.id, { onDelete: "cascade" }),
+		seq: integer("seq").notNull(),
+		type: text("type").notNull(),
+		payload: jsonb("payload").notNull(),
+		createdAt: created(),
+	},
+	(t) => [
+		unique("run_event_order").on(t.runId, t.seq),
+		readPolicy("run_event_visible", sql`${t.runId} in (select id from run)`),
+	],
+);
+
+/** 后台任务的来历与产出；状态、心跳与日志都在它的 run 上。 */
 export const taskRun = pgTable(
 	"task_run",
 	{
 		id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
 		kind: text("kind", { enum: TASK_KINDS }).notNull(),
+		runId: text("run_id")
+			.notNull()
+			.unique()
+			.references(() => run.id, { onDelete: "cascade" }),
 		trigger: text("trigger", { enum: TASK_TRIGGERS }),
 		processed: integer("processed"),
 		requestEventId: integer("request_event_id")
@@ -1381,14 +1461,6 @@ export const taskRun = pgTable(
 		startedAt: timestamp("started_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
-		finishedAt: timestamp("finished_at", { withTimezone: true }),
-		/** 运行中的任务定时续上心跳；进程没了心跳就停，读的时候据此认作中断。 */
-		status: text("status", { enum: TASK_STATUSES })
-			.notNull()
-			.default("running"),
-		heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
-		log: text("log").array().notNull(),
-		error: text("error"),
 	},
 	(t) => [
 		// 与查询里的 desc 同为 NULLS FIRST，规划器才会用它免排序。
@@ -1403,12 +1475,6 @@ export const taskRun = pgTable(
 		(${t.trigger} is null or ${t.trigger} in (${enumValues(TASK_TRIGGERS)})) and
 		(${t.requestEventId} is not null) = (${t.trigger} is not distinct from 'admin')
 	`,
-		),
-		check(
-			"task_run_status_valid",
-			sql`${t.status} in (${enumValues(TASK_STATUSES)})
-				and (${t.status} in ('done', 'failed')) = (${t.finishedAt} is not null)
-				and (${t.status} = 'failed') = (${t.error} is not null)`,
 		),
 		check(
 			"task_run_segment_count",
@@ -1554,13 +1620,6 @@ export const searchTurn = pgTable(
 		spec: jsonb("spec").$type<SearchSpec>(),
 		notes: jsonb("notes").$type<TurnNotes>(),
 		trace: jsonb("trace").$type<TraceStep[]>(),
-		/** 自然语言编译 ID；重试时更换，写入步骤与结果须校验一致以防旧任务覆盖。 */
-		attempt: text("attempt"),
-		attemptStartedAt: timestamp("attempt_started_at", {
-			withTimezone: true,
-		}),
-		attemptFault: text("attempt_fault"),
-		attemptDone: boolean("attempt_done").notNull().default(false),
 		createdAt: timestamp("created_at", { withTimezone: true })
 			.notNull()
 			.defaultNow(),
@@ -1586,22 +1645,10 @@ export const searchTurn = pgTable(
 			"search_turn_notes",
 			sql`${t.notes} is null or ${t.spec} is not null`,
 		),
+		// 理解过程只在这句话理解完成时随条件一起写下；没理解完的进度与原因在它的 run 上。
 		check(
-			"search_turn_attempt",
-			sql`(${t.rawText} is null or ${t.attempt} is not null)
-				and (${t.attempt} is null) = (${t.attemptStartedAt} is null)
-				and (${t.attempt} is null) = (${t.trace} is null)`,
-		),
-		check(
-			"search_turn_compile_done",
-			sql`case when ${t.rawText} is null
-				then ${t.attempt} is null and not ${t.attemptDone}
-				else ${t.attemptDone} = (${t.spec} is not null) end`,
-		),
-		check(
-			"search_turn_failed",
-			sql`${t.attemptFault} is null
-				or (${t.attempt} is not null and not ${t.attemptDone})`,
+			"search_turn_settled_trace",
+			sql`${t.trace} is null or (${t.rawText} is not null and ${t.spec} is not null)`,
 		),
 		index("search_turn_root").on(t.rootTurnId),
 		index("search_turn_recent").on(t.ownerId, t.createdAt),
@@ -1758,6 +1805,8 @@ export const operationCommit = pgTable(
 );
 
 export const SCOPED_TABLES = [
+	run,
+	runEvent,
 	operationCommit,
 	searchTurn,
 	copilotSession,

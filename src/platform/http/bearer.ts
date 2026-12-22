@@ -16,3 +16,8 @@ export function bearerMatches(
 	const hash = (value: string) => createHash("sha256").update(value).digest();
 	return timingSafeEqual(hash(given), hash(token));
 }
+
+export function challenge(response: Response, realm: string) {
+	response.headers.set("WWW-Authenticate", `Bearer realm="${realm}"`);
+	return response;
+}

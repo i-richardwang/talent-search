@@ -338,9 +338,12 @@ const eventsOf = async (response: Response) =>
 	(await response.text())
 		.split("\n\n")
 		.filter(Boolean)
-		.map(
-			(frame) => JSON.parse(frame.slice("data: ".length)) as CopilotStreamEvent,
-		);
+		.flatMap((frame) => {
+			const data = frame.split("\n").find((line) => line.startsWith("data: "));
+			return data
+				? [JSON.parse(data.slice("data: ".length)) as CopilotStreamEvent]
+				: [];
+		});
 
 test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨源被拒；按顺序推进度、正文与结果，停止即中止", async () => {
 	for (const [username, poolAccess] of [
@@ -388,7 +391,8 @@ test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨�
 	const events = await eventsOf(response).finally(stopStep);
 	assert.deepEqual(
 		events.map((e) => e.type),
-		["session", "activity", "activity", "text", "text", "result"],
+		["session", "activity", "activity", "text", "result"],
+		"模型一个字一个字给的正文攒成一段再推",
 	);
 	const [started, finished] = events.flatMap((e) =>
 		e.type === "activity" ? [e.activity] : [],
@@ -528,24 +532,54 @@ test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨�
 		assert.deepEqual(await (await join("DELETE")).json(), { stopped: true });
 		const replay = await readingAgain;
 		assert.deepEqual(replay, await sibling);
-		assert.deepEqual(replay, [
-			frames.at(-1),
-			{ type: "error", message: "已停止" },
-		]);
 		const stopped = (await sessions.loadCopilotSession(actor, id))?.messages.at(
 			-1,
 		);
 		assert.equal(stopped?.text, "已停止");
 		assert.equal(stopped?.status, "stopped");
-		assert.deepEqual(await eventsOf(await join("GET")), []);
+		const ended = { type: "error", message: "已停止", messageId: stopped?.id };
+		assert.deepEqual(
+			replay,
+			[...frames.slice(1), ended],
+			"重新连上的从头补齐这次回复的事件，结束事件带着消息编号",
+		);
+		assert.deepEqual(
+			await eventsOf(await join("GET")),
+			[ended],
+			"回复结束之后才连上的，收到的是它怎么结束的",
+		);
 		assert.deepEqual(await (await join("DELETE")).json(), { stopped: false });
-		await sessions.startCopilotAssistantTurn(actor, id, {
+
+		const lost = await sessions.beginCopilotTurn(actor, {
+			sessionId: id,
 			userText: "模拟重启",
 		});
-		const recovered = await sessions.loadCopilotSession(actor, id, () => false);
+		await pool.query(
+			"update run set lease_until = now() - interval '1 second' where id = $1",
+			[lost.run.id],
+		);
+		const recovered = await sessions.loadCopilotSession(actor, id);
 		assert.equal(recovered?.running, false);
 		assert.equal(recovered?.messages.at(-1)?.status, "failed");
 		assert.match(recovered?.messages.at(-1)?.text ?? "", /连接已重置/);
+		assert.equal(
+			(await sessions.listCopilotSessions(actor))[0]?.running,
+			false,
+		);
+		assert.deepEqual(await eventsOf(await join("GET")), [
+			{ type: "error", message: "连接已重置，这一轮未能完成，请重试" },
+		]);
+		assert.deepEqual(
+			(
+				await pool.query(
+					`select m.status as message, x.status as run from copilot_message m, run x
+					 where m.id = $1 and x.id = $2`,
+					[lost.assistantMessageId, lost.run.id],
+				)
+			).rows,
+			[{ message: "running", run: "running" }],
+			"读对话和列表都不改库",
+		);
 	} finally {
 		release();
 		holdStep();
@@ -665,7 +699,6 @@ test("断开当前页面后，重新订阅的两个页面都能看到后续正�
 	const { id } = await sessions.createCopilotSession(actor, {
 		title: "合成对话",
 	});
-	const { isCopilotRunActive } = await import("#/agents/workspace/runs");
 	const reached = Promise.withResolvers<void>();
 	const resume = Promise.withResolvers<void>();
 	const release = answerCopilotStep(async (turn) => {
@@ -681,12 +714,7 @@ test("断开当前页面后，重新订阅的两个页面都能看到后续正�
 		});
 		await reached.promise;
 		await response.body?.cancel();
-		assert.equal(isCopilotRunActive(id), true);
-		assert.equal(
-			(await sessions.listCopilotSessions(actor, isCopilotRunActive))[0]
-				?.running,
-			true,
-		);
+		assert.equal((await sessions.listCopilotSessions(actor))[0]?.running, true);
 		const subscribe = () =>
 			handleCopilotStream(
 				new Request(`${ORIGIN}/api/copilot?sessionId=${id}`, {
@@ -699,12 +727,10 @@ test("断开当前页面后，重新订阅的两个页面都能看到后续正�
 		assert.deepEqual(one, two);
 		assert.deepEqual(
 			one?.map((e) => e.type),
-			["activity", "text", "text", "result"],
+			["activity", "activity", "text", "result"],
 		);
 		assert.equal(
-			(
-				await sessions.loadCopilotSession(actor, id, isCopilotRunActive)
-			)?.messages.at(-1)?.status,
+			(await sessions.loadCopilotSession(actor, id))?.messages.at(-1)?.status,
 			"done",
 		);
 	} finally {
@@ -732,7 +758,8 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 	const second = await createTurn(actor.id, spec);
 	const { id } = await sessions.createCopilotSession(actor, { title: "" });
 	const start = (root: string) =>
-		sessions.startCopilotAssistantTurn(actor, id, {
+		sessions.beginCopilotTurn(actor, {
+			sessionId: id,
 			userText: "合成问题",
 			searchRootId: root,
 		});
@@ -743,21 +770,40 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 	assert.equal(attempts.filter((a) => a.status === "fulfilled").length, 1);
 	const conflict = attempts.find((a) => a.status === "rejected");
 	assert.ok(conflict?.reason instanceof sessions.CopilotConflict);
-	const pending = await sessions.loadCopilotSession(actor, id, () => true);
+	const pending = await sessions.loadCopilotSession(actor, id);
 	assert.equal(pending?.messages.length, 2);
 	assert.equal(pending?.running, true);
-	assert.equal(
-		(await sessions.listCopilotSessions(actor, () => false))[0]?.running,
-		false,
+	assert.equal((await sessions.listCopilotSessions(actor))[0]?.running, true);
+	await assert.rejects(start(second.turnId), sessions.CopilotConflict);
+	await pool.query(
+		"update run set lease_until = now() - interval '1 second' where kind = 'copilot' and subject_id = $1",
+		[id],
 	);
-	const { assistantMessageId } = await start(second.turnId);
-	await sessions.finishCopilotAssistantTurn(actor, id, assistantMessageId, {
-		text: "已找到",
-		status: "done",
-		activities: [],
-		searches: [],
-		proposal: null,
-	});
+	assert.equal((await sessions.listCopilotSessions(actor))[0]?.running, false);
+	const { assistantMessageId, run } = await start(second.turnId);
+	assert.equal(
+		await sessions.finishCopilotTurn(
+			actor,
+			run,
+			assistantMessageId,
+			{
+				text: "已找到",
+				status: "done",
+				activities: [],
+				searches: [],
+				proposal: null,
+			},
+			{ error: null, payload: {} },
+		),
+		true,
+	);
+	assert.deepEqual(
+		(await sessions.loadCopilotSession(actor, id))?.messages.map(
+			(one) => one.status,
+		),
+		["done", "failed", "done", "done"],
+		"没人收尾的那条回复在下一次开始时改记成没完成",
+	);
 	const last = await createTurn(actor.id, spec, second.turnId);
 	const detail = await sessions.loadCopilotSession(actor, id);
 	assert.equal(detail?.latestTurnId, last.turnId);

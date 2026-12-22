@@ -578,7 +578,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 
 	const privateRoot = "tech-private-root";
 	await pool.query(
-		"insert into search_turn(id,owner_id,root_turn_id,raw_text,spec,attempt,attempt_started_at,trace,attempt_done) values($1,$2,$1,$3,$4,'test-attempt',now(),'[]',true)",
+		"insert into search_turn(id,owner_id,root_turn_id,raw_text,spec,trace) values($1,$2,$1,$3,$4,'[]')",
 		[
 			privateRoot,
 			techOp,

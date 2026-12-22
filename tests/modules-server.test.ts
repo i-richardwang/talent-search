@@ -145,7 +145,7 @@ await pool.query(
 	[OWNER, ["MOD-X1"]],
 );
 await pool.query(
-	"insert into search_turn(id,owner_id,root_turn_id,raw_text,spec,attempt,attempt_started_at,trace,attempt_done) values($1,$2,$1,$3,$4,'test-attempt',now(),'[]',true)",
+	"insert into search_turn(id,owner_id,root_turn_id,raw_text,spec,trace) values($1,$2,$1,$3,$4,'[]')",
 	["mod-history", OWNER, "找联系过的人", HISTORY],
 );
 

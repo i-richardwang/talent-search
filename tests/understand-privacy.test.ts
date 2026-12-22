@@ -8,11 +8,8 @@ after(teardown);
 const { createTurn, loadThread } = await import(
 	"#/capabilities/search/turn-store"
 );
-const { processTurn } = await import("#/agents/search/runner");
+const { launchCompile } = await import("#/agents/search/runner");
 const { withDeployment } = await import("#/platform/runtime/deployment");
-const { db } = await import("#/platform/db");
-const { searchTurn } = await import("#/platform/db/schema");
-const { eq } = await import("drizzle-orm");
 
 const SECRETS = {
 	names: ["龙骧甲", "龙骧乙", "龙骧丙"],
@@ -65,16 +62,12 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 	const capture = exploreAndCapture();
 	let steps: string[] = [];
 	try {
-		const { turnId } = await createTurn(OWNER, {
+		const { turnId, compile } = await createTurn(OWNER, {
 			kind: "sentence",
 			text: "推荐系统, company:星河科技",
 		});
-		const [row] = await db
-			.select({ attempt: searchTurn.attempt })
-			.from(searchTurn)
-			.where(eq(searchTurn.id, turnId));
-		assert.ok(row?.attempt);
-		await processTurn(turnId, row.attempt);
+		assert.ok(compile);
+		await launchCompile(compile);
 		const turn = (await loadThread(OWNER, turnId))?.find(
 			(t) => t.id === turnId,
 		);
@@ -131,15 +124,8 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 
 test("接着说的一句话带着之前的对话：前面说过什么、条件怎么变的都在请求里", async () => {
 	const first = await createTurn(OWNER, { kind: "sentence", text: "推荐系统" });
-	const attemptOf = async (turnId: string) => {
-		const [row] = await db
-			.select({ attempt: searchTurn.attempt })
-			.from(searchTurn)
-			.where(eq(searchTurn.id, turnId));
-		assert.ok(row?.attempt);
-		return row.attempt;
-	};
-	await processTurn(first.turnId, await attemptOf(first.turnId));
+	assert.ok(first.compile);
+	await launchCompile(first.compile);
 	const capture = exploreAndCapture();
 	try {
 		const next = await createTurn(
@@ -147,7 +133,8 @@ test("接着说的一句话带着之前的对话：前面说过什么、条件�
 			{ kind: "sentence", text: "推荐系统, company:星河科技" },
 			first.turnId,
 		);
-		await processTurn(next.turnId, await attemptOf(next.turnId));
+		assert.ok(next.compile);
+		await launchCompile(next.compile);
 	} finally {
 		capture.stop();
 	}
@@ -166,16 +153,12 @@ test("纯净寻才形态下理解流程同样不泄露姓名工号，且提示�
 	await withDeployment("search", async () => {
 		const capture = exploreAndCapture();
 		try {
-			const { turnId } = await createTurn(OWNER, {
+			const { turnId, compile } = await createTurn(OWNER, {
 				kind: "sentence",
 				text: "推荐系统, company:星河科技",
 			});
-			const [row] = await db
-				.select({ attempt: searchTurn.attempt })
-				.from(searchTurn)
-				.where(eq(searchTurn.id, turnId));
-			assert.ok(row?.attempt);
-			await processTurn(turnId, row.attempt);
+			assert.ok(compile);
+			await launchCompile(compile);
 			const turn = (await loadThread(OWNER, turnId))?.find(
 				(t) => t.id === turnId,
 			);
