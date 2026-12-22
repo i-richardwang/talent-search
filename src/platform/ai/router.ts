@@ -3,7 +3,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
 import { positiveInt } from "#/kernel/env";
 import { type TrustZone, TrustZoneViolation } from "#/kernel/trust-zones";
-import { endpointPolicy, thinkingSwitch } from "./endpoint";
+import { endpointPolicy, thinkingSwitch, usageIfAccepted } from "./endpoint";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -258,11 +258,13 @@ export function languageModel<P extends ChatProfile>(
 		...(endpoint.apiKey && { apiKey: endpoint.apiKey }),
 		// 流式回答缺省不带用量，要明确要。
 		includeUsage: true,
-		fetch: endpointPolicy({
-			timeoutMs: endpoint.timeoutMs,
-			retries: endpoint.retries,
-			onRetry,
-		}),
+		fetch: usageIfAccepted(
+			endpointPolicy({
+				timeoutMs: endpoint.timeoutMs,
+				retries: endpoint.retries,
+				onRetry,
+			}),
+		),
 		...thinkingSwitch(endpoint.thinking),
 	});
 	return { model: provider(modelId), endpoint, modelId };

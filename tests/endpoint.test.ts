@@ -5,7 +5,11 @@ import { afterEach, describe, test } from "node:test";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { embedMany, generateText, isStepCount, tool } from "ai";
 import { z } from "zod";
-import { endpointFault, endpointPolicy } from "#/platform/ai/endpoint";
+import {
+	endpointFault,
+	endpointPolicy,
+	usageIfAccepted,
+} from "#/platform/ai/endpoint";
 
 type Reply =
 	| { status: number; headers?: Record<string, string>; body?: unknown }
@@ -323,6 +327,41 @@ describe("每一次请求各自超时、各自重试", () => {
 			assert.ok(second - first >= 295, `第二次又隔了 ${second - first} 毫秒`);
 		} finally {
 			await server.stop();
+		}
+	});
+});
+
+describe("流式回答顺带要用量", () => {
+	const ask = (url: string) =>
+		usageIfAccepted(fetch)(url, {
+			method: "POST",
+			body: JSON.stringify({
+				stream: true,
+				stream_options: { include_usage: true },
+			}),
+		});
+	const asked = (bodies: unknown[]) =>
+		bodies.map((body) => "stream_options" in (body as object));
+
+	test("网关不认就去掉重发，之后不再带；别的参数错误原样退回", async () => {
+		const strict = await endpoint((body) =>
+			"stream_options" in (body as object)
+				? {
+						status: 400,
+						body: { error: { message: "Unknown parameter: stream_options" } },
+					}
+				: { status: 200, body: EMBEDDING },
+		);
+		const broken = await endpoint(() => ({ status: 400 }));
+		try {
+			assert.equal((await ask(strict.url)).status, 200);
+			assert.equal((await ask(strict.url)).status, 200);
+			assert.deepEqual(asked(strict.bodies), [true, false, false]);
+			assert.equal((await ask(broken.url)).status, 400);
+			assert.deepEqual(asked(broken.bodies), [true]);
+		} finally {
+			await strict.stop();
+			await broken.stop();
 		}
 	});
 });

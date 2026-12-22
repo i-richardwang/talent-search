@@ -44,6 +44,30 @@ export function endpointPolicy({
 	return request;
 }
 
+const usageRefused = new Set<string>();
+
+/** 用量是附带信息：不认 stream_options 的网关退回来时去掉它重发，之后对这个地址不再带，只是度量里少了用量。 */
+export function usageIfAccepted(request: typeof fetch): typeof fetch {
+	const send: typeof fetch = async (input, init) => {
+		const body = init?.body;
+		if (typeof body !== "string") return request(input, init);
+		const { stream_options: asked, ...plain } = JSON.parse(body);
+		if (!asked) return request(input, init);
+		const url = input instanceof Request ? input.url : String(input);
+		const without = () =>
+			request(input, { ...init, body: JSON.stringify(plain) });
+		if (usageRefused.has(url)) return without();
+		const response = await request(input, init);
+		if (response.status !== 400 && response.status !== 422) return response;
+		if (!(await response.clone().text()).includes("stream_options"))
+			return response;
+		await response.body?.cancel();
+		usageRefused.add(url);
+		return without();
+	};
+	return send;
+}
+
 /** 全抖动指数退避：端点过载时，一起超时的并发请求错开重发，不再同时压上去。 */
 function backoff(attempt: number): number {
 	return (
