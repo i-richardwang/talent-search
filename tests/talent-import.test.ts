@@ -1472,7 +1472,7 @@ test("上传和核对中的接触记录随入库发布，多人共享名单与�
 			ownerId: author,
 			ownerName: author,
 			ownerProtected: true,
-			lastTouchedAt: "2024-05-02",
+			lastTouchedAt: details[0]?.created ?? "",
 			touchIntent: "已联系未明确",
 			nextFollowUpAt: null,
 			latestNotes: "约定稍后联系",
@@ -1711,6 +1711,17 @@ test("最近联系分桶与求职意向按人计数，目录日期条件与名�
 		"p.touch_intent='开放可聊' and p.last_touched_at >= current_date-interval '30 days'",
 	);
 	assert.equal(recent.total, 1);
+	// 没填联系日期的登记按登记那天算联系过，两种「从未联系」的说法始终指同一批人。
+	await touchStore.addTouch(OWNER, peer, { touched: null, notes: "没填日期" });
+	const undated = await search(candidateQuery, null, {
+		touchRecency: ["30天内联系"],
+	});
+	assert.equal(undated.total, 2);
+	for (const never of [
+		"p.talent_type='外部候选人' and p.last_touched_at is null",
+		"p.talent_type='外部候选人' and p.touch_intent='未触达'",
+	])
+		assert.equal((await byCondition(never)).total, 0);
 });
 
 test("并发登记后，已有快照内的名片与流水仍对应同一时刻", async () => {
@@ -2117,7 +2128,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 		["合成出海需求"],
 	);
 	await pool.query(
-		"insert into person_touch(person_id,intent,notes,created_at) values($1,'开放可聊','  ','2026-01-02T02:00:00+08:00')",
+		"insert into person_touch(person_id,intent,notes,recorded_day) values($1,'开放可聊','  ','2026-01-01')",
 		[external],
 	);
 	const blank = (await read()).rows.find((r) => r.notes === null);

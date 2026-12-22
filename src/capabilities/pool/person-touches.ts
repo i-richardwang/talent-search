@@ -222,7 +222,7 @@ export async function editableTouch(c: Pick<PoolClient, "query">, id: number) {
 export async function touchesFor(store: DbExecutor, personId: string) {
 	const { rows } = await store.execute<TouchEntry>(sql`
 		select t.id, coalesce(a.name, '历史记录（作者未登记）') as author,
-			(t.created_at at time zone 'UTC')::date::text as created,
+			t.recorded_day::text as created,
 			coalesce(${sql.raw(CAN_EDIT)},false) as "canEdit",
 			jsonb_build_object('touched',t.touched_at,'intent',t.intent,
 				'nextFollowUp',t.next_follow_up_at,'notes',t.notes) as touch

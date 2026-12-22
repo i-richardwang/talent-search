@@ -532,6 +532,8 @@ export const personTouch = pgTable(
 		intent: text("intent", { enum: TOUCH_INTENTS }),
 		nextFollowUpAt: date("next_follow_up_at"),
 		notes: text("notes").notNull().default(""),
+		/** 登记那天。没填联系日期时以它为联系日。 */
+		recordedDay: date("recorded_day").notNull().default(sql`current_date`),
 		createdAt: created(),
 	},
 	(t) => [
@@ -688,7 +690,7 @@ const FOLLOW_UP_PROTECTION_DAYS = 30;
 /**
  * 每人取一份可见的生效资料作名片：看得到人事资料时用它，否则用最新的外部资料。
  * 在职与否取全公司口径，任职信息只在人事资料可见时带出。
- * 最近联系日只认填了联系日期的记录（没填日期的记录仍算联系过，只是不刷新联系日）；保护期只按当前跟进人自己的联系与约定计算，
+ * 联系日取填写的联系日期，没填就是登记那天，所以没有联系日等同于没联系过；保护期只按当前跟进人自己的联系与约定计算，
  * 且都以登记那天为限：把联系日或下次跟进日填到很久以后，换不来更长的保护。
  */
 const CARDS = sql`with shown as (select distinct on (src.person_id) src.id,src.person_id,src.source_kind,src.org_path,
@@ -716,12 +718,12 @@ const CARDS = sql`with shown as (select distinct on (src.person_id) src.id,src.p
 	left join person_owner po on ${POOL_ON} and not p.is_employee and po.person_id=p.person_id
 	left join auth_user u on u.id=po.owner_id
 	left join (select t.person_id,(array_agg(t.intent order by ${sql.raw(TOUCH_ORDER)}) filter(where t.intent is not null))[1] as intent,
-	max(t.touched_at) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
+	max(${sql.raw(TOUCH_DAY)}) as last_touched_at,(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at
 	from person_touch t where ${POOL_ON} group by t.person_id) touch on not p.is_employee and touch.person_id=p.person_id
 	left join (select t.person_id,t.author_id,
-	max(least(t.touched_at,(t.created_at at time zone 'UTC')::date)) filter(where t.touched_at is not null) as last_touched_at,
+	max(least(${sql.raw(TOUCH_DAY)}, t.recorded_day)) as last_touched_at,
 	(array_agg(t.next_follow_up_at order by ${sql.raw(TOUCH_ORDER)}))[1] as next_follow_up_at,
-	(array_agg((t.created_at at time zone 'UTC')::date order by ${sql.raw(TOUCH_ORDER)}))[1] as recorded_day
+	(array_agg(t.recorded_day order by ${sql.raw(TOUCH_ORDER)}))[1] as recorded_day
 	from person_touch t where ${POOL_ON} group by t.person_id,t.author_id) own on own.person_id=po.person_id and own.author_id=po.owner_id
 	left join lateral(select e.company,e.title from experience e
 		where e.source_id=s.id and s.source_kind<>'hris' and not e.unemployed

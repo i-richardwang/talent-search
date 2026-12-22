@@ -54,7 +54,7 @@ const person = relation({
 			label: STATUS_FIELD.lastTouched,
 			module: "pool",
 			meaning:
-				"最近一次填了联系日期的联系；没填日期的记录不计。空值表示还没有带日期的联系或为在职员工。查从未联系的候选人用 touch_intent = '未触达'。",
+				"最近一次联系的日期，没填联系日期的按登记那天算。空值表示从未联系或为在职员工；查从未联系的候选人用 touch_intent = '未触达'。",
 		},
 		next_follow_up_at: {
 			type: "date",
@@ -367,7 +367,7 @@ const touch = relation({
 		touched_at: {
 			type: "date",
 			label: "联系日期",
-			meaning: "未填时使用 UTC 登记日",
+			meaning: "没填时按登记那天算",
 		},
 		intent: {
 			type: "text",

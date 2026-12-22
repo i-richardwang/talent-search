@@ -296,8 +296,8 @@ export async function publishDemoCorpus(
 		// 模拟入职前历史联系流水：该员工当前在职，无法通过 appendTouch 登记，需直接写表
 		for (const entry of employeeHistory.entries) {
 			await c.query(
-				`insert into person_touch (person_id,author_id,touched_at,intent,next_follow_up_at,notes,created_at)
-				values ($1,$2,$3,$4,$5,$6,$3::date)`,
+				`insert into person_touch (person_id,author_id,touched_at,intent,next_follow_up_at,notes,recorded_day,created_at)
+				values ($1,$2,$3,$4,$5,$6,$3::date,$3::date)`,
 				[
 					employee,
 					userId(entry.author),

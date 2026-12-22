@@ -1037,6 +1037,7 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 			"0005_operations_audit",
 			"0006_unified_run",
 			"0007_canonical_condition_tree",
+			"0008_primitives_hardening",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 	});
@@ -1148,6 +1149,7 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 			"0005_operations_audit",
 			"0006_unified_run",
 			"0007_canonical_condition_tree",
+			"0008_primitives_hardening",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const [catalog] = await owned<{ hash: string }>(
@@ -1373,6 +1375,7 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 			"0005_operations_audit",
 			"0006_unified_run",
 			"0007_canonical_condition_tree",
+			"0008_primitives_hardening",
 		]);
 		assert.equal(
 			schemaReadyProblem(await checkSchemaReady(client, old)),
@@ -1559,6 +1562,7 @@ describe("0006 搜索理解、助手回复与后台任务的进行状态并进�
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0006_unified_run",
 			"0007_canonical_condition_tree",
+			"0008_primitives_hardening",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -1840,6 +1844,7 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 		});
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0007_canonical_condition_tree",
+			"0008_primitives_hardening",
 		]);
 		assert.equal(await problem(), LEGACY_SPECS_MESSAGE);
 		await assert.rejects(
@@ -1924,5 +1929,67 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 			`alter table "${old.schema}".search_turn validate constraint search_turn_spec_canonical`,
 		);
 		assert.equal(await problem(), null);
+	});
+});
+
+describe("0008 联系日统一、确认与幂等、消息状态与审计入口收紧", () => {
+	const old = { schema: tempSchema(), catalog: "" };
+	old.catalog = catalogOf(old.schema);
+	const client = new Client({ connectionString: base });
+	const before0008 = migrations.filter((one) => one.version < "0008");
+
+	after(async () => {
+		await client.query(
+			`drop schema if exists "${old.catalog}", "${old.schema}" cascade`,
+		);
+		await client.end();
+	});
+
+	async function owned<T extends Record<string, unknown>>(query: string) {
+		await client.query(`set search_path to "${old.schema}"`);
+		try {
+			return (await client.query<T>(query)).rows;
+		} finally {
+			await client.query("reset search_path");
+		}
+	}
+
+	test("升级前：填了和没填联系日期的记录都在库里", async () => {
+		await client.connect();
+		await migrateSchema(client, { ...old, migrations: before0008 });
+		await owned(`
+			insert into auth_user (id, name, email, username) values
+				('u-a', '合成甲', 'u-a@users.invalid', 'u.a');
+			insert into person (person_id, is_employee) values ('P1', false), ('P2', false);
+			insert into person_touch (person_id, author_id, touched_at, notes, created_at) values
+				('P1', 'u-a', '2026-01-05', '填了日期', '2026-01-09 12:00'),
+				('P1', 'u-a', null, '没填日期', '2026-01-08 12:00');
+		`);
+	});
+
+	test("升级后：登记日取自登记时刻，此后默认当天，库通过只读核对", async () => {
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0008_primitives_hardening",
+		]);
+		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
+		assert.deepEqual(
+			await owned(
+				"select notes, touched_at::text, recorded_day::text from person_touch order by id",
+			),
+			[
+				{
+					notes: "填了日期",
+					touched_at: "2026-01-05",
+					recorded_day: "2026-01-09",
+				},
+				{ notes: "没填日期", touched_at: null, recorded_day: "2026-01-08" },
+			],
+		);
+		assert.deepEqual(
+			await owned(
+				"insert into person_touch (person_id, notes) values ('P2', '新登记') returning recorded_day = current_date as today",
+			),
+			[{ today: true }],
+		);
 	});
 });
