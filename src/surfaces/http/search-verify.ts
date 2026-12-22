@@ -1,11 +1,11 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { verifyPlan } from "#/agents/search/verify";
+import { openVerification } from "#/agents/search/verify";
 import { turnIdSchema } from "#/capabilities/search/turns";
-import { loadVerificationPlan } from "#/capabilities/search/verify";
 import { DomainError } from "#/kernel/errors";
 import { sanitizeFilters } from "#/kernel/search/params";
 import {
+	VERIFY_FRONTIER,
 	VERIFY_PEOPLE_MAX,
 	type VerifyStreamEvent,
 } from "#/kernel/search/verification";
@@ -19,22 +19,26 @@ import { eventStream } from "./event-stream";
 const scope = { turnId: turnIdSchema, filters: z.unknown().optional() };
 const position = z.int().nonnegative();
 const queueHash = z.string().min(1).max(64);
+/** 多出不认识的字段一律拒收：漏写 mode 的重新核验，不能当成自动核验去读一百多人。 */
 const input = z.discriminatedUnion("mode", [
-	z.object({ ...scope, mode: z.literal("frontier") }),
-	z.object({
+	z.strictObject({ ...scope, mode: z.literal("frontier") }),
+	z.strictObject({
 		...scope,
 		mode: z.literal("more"),
 		after: position.optional(),
 		queueHash: queueHash.optional(),
 	}),
-	z.object({
+	z.strictObject({
 		...scope,
 		mode: z.literal("retry"),
-		start: position,
-		end: position,
+		positions: z
+			.array(position)
+			.min(1)
+			.max(VERIFY_FRONTIER)
+			.refine((all) => new Set(all).size === all.length),
 		queueHash,
 	}),
-	z.object({
+	z.strictObject({
 		...scope,
 		mode: z.literal("people"),
 		personIds: z
@@ -66,9 +70,9 @@ export async function handleSearchVerify(request: Request) {
 	}
 	if (!profileConfigured("assess"))
 		return new Response("AI 服务还没有开通", { status: 503 });
-	let plan: Awaited<ReturnType<typeof loadVerificationPlan>>;
+	let opened: Awaited<ReturnType<typeof openVerification>>;
 	try {
-		plan = await loadVerificationPlan(
+		opened = await openVerification(
 			actor.id,
 			data.turnId,
 			data,
@@ -79,16 +83,21 @@ export async function handleSearchVerify(request: Request) {
 			return new Response(error.message, { status: 422 });
 		throw error;
 	}
-	if (!plan) return new Response(null, { status: 404 });
-	if (!plan.ready) return new Response(null, { status: 409 });
-	const ready = plan;
-	return eventStream(request, async (send, signal) => {
+	if (!opened) return new Response(null, { status: 404 });
+	if (!opened.ready) return new Response(null, { status: 409 });
+	const { run, cancel } = opened;
+	let started = false;
+	const response = eventStream(request, async (send, signal) => {
+		started = true;
 		const emit = (event: VerifyStreamEvent) => send(event);
-		const counts = await verifyPlan(ready, {
+		const counts = await run({
 			signal,
 			onProgress: (progress, window) =>
 				emit({ type: "progress", ...progress, window }),
 		});
 		emit({ type: "done", ...counts });
 	});
+	// 请求在取数期间就断开了：流不会开始，排好的位置要让出来。
+	if (!started) cancel();
+	return response;
 }

@@ -237,7 +237,7 @@ test("不截断长原文；理由写长了截到三十字，不丢掉", async ()
 
 test("简历摘录与业务理由允许模型和工具；经历或判据里本来就写着的词可以用在理由里", async () => {
 	const quote = "主导大语言模型训练和研发工具链建设";
-	const reasons = ["负责模型输出评估和工具链交付", "做过召回策略优化"];
+	const reasons = ["负责大模型训练和工具链交付", "负责把模型接进业务"];
 	const restore = answerChat(() => ({
 		items: reasons.map((reason, i) => ({
 			n: i + 1,
@@ -250,7 +250,7 @@ test("简历摘录与业务理由允许模型和工具；经历或判据里本�
 	try {
 		const out = await assess([
 			segment(`简历原文：${quote}`),
-			segment(`简历原文：${quote}，负责召回策略`),
+			segment(`简历原文：${quote}，把模型接进业务`),
 		]);
 		assert.deepEqual(
 			out.map((r) => [r?.quote, r?.reason]),
@@ -436,6 +436,174 @@ test("理由里带出别的批里的人也不收，退回重答", async () => {
 	}
 });
 
+const someone = (name: string, id: string) =>
+	blindRedactor({ names: [name], empId: id, personId: id });
+
+test("经历里写着这次核验里的别人：跨人合批的段连别人的登记信息一起遮掉，哪怕他不在这一批里", async () => {
+	const { asked, restore } = answering(() => yes);
+	const outside = someone("合成人丁", "YQ999");
+	try {
+		const batch = [
+			segment("岗位：接替合成人丁（ＹＱ９９９）的平台负责人", {
+				personId: "甲",
+				redact: someone("合成人一", "YQ100"),
+			}),
+			segment("部门：合成人一工作室\n岗位：平台", {
+				personId: "乙",
+				redact: someone("合成人二", "YQ101"),
+			}),
+		];
+		const answers: unknown[] = [];
+		await assessorOf({
+			version: "structured",
+			criterion: "接替过合成人丁",
+			redactors: [...batch.flatMap((s) => s.redact ?? []), outside],
+		})(batch, (_, given) => answers.push(...given));
+		assert.equal(answers.length, 2);
+		assert.equal(asked.length, 1);
+		assert.doesNotMatch(JSON.stringify(asked), /合成人|YQ\d|ＹＱ/);
+		assert.match(asked[0]?.segments[0]?.text ?? "", /平台负责人/);
+	} finally {
+		restore();
+	}
+});
+
+test("回答带着登记姓名被退回重答时，第二次请求里也没有这个名字，全角工号同样遮掉", async () => {
+	const requests: string[] = [];
+	const restore = answerChat((_, __, request) => {
+		requests.push(JSON.stringify(request));
+		return {
+			items: [
+				{
+					n: 1,
+					...yes,
+					reason:
+						requests.length === 1 ? "合成人丁（ＹＱ９９９）带过" : "本人负责",
+				},
+			],
+		};
+	});
+	try {
+		const answers: unknown[] = [];
+		await assessorOf({
+			version: "echo",
+			...input,
+			redactors: [someone("合成人丁", "YQ999")],
+		})([segment("岗位：平台")], (_, given) => answers.push(...given));
+		assert.equal(requests.length, 2);
+		assert.match(requests[1] ?? "", /带过/, "原回答还是交还了");
+		assert.doesNotMatch(requests.join(""), /合成人丁|YQ999|ＹＱ９９９/);
+		assert.partialDeepStrictEqual(answers, [{ reason: "本人负责" }]);
+	} finally {
+		restore();
+	}
+});
+
+test("接上别人在途的那次请求：理由里写着自己这边的人就不收，自己另问；另问也不干净则没有结论", async () => {
+	const shared = segment("岗位：共用的一段", {
+		personId: "甲",
+		redact: someone("合成人一", "YQ100"),
+	});
+	for (const again of ["本人负责", "接替合成人二"]) {
+		const held = Promise.withResolvers<void>();
+		const entered = Promise.withResolvers<void>();
+		let calls = 0;
+		const restore = answerChat(async () => {
+			if (++calls > 1) return { items: [{ n: 1, ...yes, reason: again }] };
+			entered.resolve();
+			await held.promise;
+			// 第一次请求不知道合成人二是谁，没能遮掉。
+			return { items: [{ n: 1, ...yes, reason: "接替合成人二" }] };
+		});
+		const ask = async (...redactors: ((text: string) => string)[]) => {
+			const given: unknown[] = [];
+			await assessorOf({ version: `join-${again}`, ...input, redactors })(
+				[shared],
+				(_, answers) => given.push(...answers),
+			);
+			return given;
+		};
+		try {
+			const own = someone("合成人一", "YQ100");
+			const first = ask(own);
+			await entered.promise;
+			const joined = ask(own, someone("合成人二", "YQ101"));
+			held.resolve();
+			assert.partialDeepStrictEqual(await first, [{ reason: "接替合成人二" }]);
+			const given = await joined;
+			if (again === "本人负责") {
+				assert.partialDeepStrictEqual(given, [{ reason: "本人负责" }]);
+				assert.equal(calls, 2);
+			} else {
+				assert.deepEqual(given, ["unanswered"]);
+				assert.equal(calls, 3);
+			}
+		} finally {
+			held.resolve();
+			restore();
+		}
+	}
+});
+
+test("一批里有的接上别人在途的、有的自己新发：自己那份读完就交出，不等别人那次", async () => {
+	const held = Promise.withResolvers<void>();
+	const entered = Promise.withResolvers<void>();
+	const restore = answerChat(async (_, prompt) => {
+		if (prompt.includes("卡住")) {
+			entered.resolve();
+			await held.promise;
+		}
+		return { items: [{ n: 1, ...yes }] };
+	});
+	const [a, b] = [segment("岗位：卡住"), segment("岗位：不卡")];
+	const assessor = assessorOf({ version: "groups", ...input, redactors: [] });
+	const settled: string[] = [];
+	const leaving = new AbortController();
+	const both = Promise.withResolvers<void>();
+	try {
+		const first = assessor([a], () => {});
+		await entered.promise;
+		const second = assessor(
+			[a, b],
+			(own) => {
+				settled.push(...own.map((s) => s.text));
+				both.resolve();
+			},
+			{ signal: leaving.signal },
+		);
+		await both.promise;
+		assert.deepEqual(settled, ["岗位：不卡"]);
+		leaving.abort(new Error("走了"));
+		await assert.rejects(second, /走了/);
+		held.resolve();
+		await first;
+		assert.deepEqual(settled, ["岗位：不卡"]);
+	} finally {
+		held.resolve();
+		restore();
+	}
+});
+
+test("判据里的「大模型训练」不放过理由里单说的「模型判定」；判据单独说到模型时才允许", async () => {
+	for (const [criterion, reason, kept] of [
+		["大模型训练", "模型判定符合", false],
+		["做过大模型训练", "经模型核对后符合", false],
+		["大模型训练", "做过大模型训练", true],
+		["负责把模型接进业务", "把模型接进业务", true],
+		["负责把ＡＩ模型接进业务", "把模型接进业务", true],
+	] as const) {
+		const restore = answerChat(() => ({ items: [{ n: 1, ...yes, reason }] }));
+		try {
+			const [result] = await assess([segment("岗位：算法")], undefined, {
+				criterion,
+			});
+			assert.equal(result?.reason ?? null, kept ? reason : null, criterion);
+		} finally {
+			restore();
+		}
+	}
+});
+
 test("跨人合批两次不成后逐段各问一次，一段坏不拖累同批的其他人；带原文的不拆", async () => {
 	const { asked, restore } = answering((text) =>
 		text.includes("坏") ? null : yes,
@@ -480,7 +648,7 @@ test("端点出错时不拆开重问：密钥不对只发一次，限流与服�
 				segment(`岗位：己${i}`, { personId: `${i}` }),
 			);
 			const answers: unknown[] = [];
-			await assessorOf({ version: "fault", ...input, segments: batch })(
+			await assessorOf({ version: "fault", ...input, redactors: [] })(
 				batch,
 				(_, given) => answers.push(...given),
 			);
@@ -493,6 +661,39 @@ test("端点出错时不拆开重问：密钥不对只发一次，限流与服�
 				Array(requests).fill(12),
 				`${status}`,
 			);
+		} finally {
+			restore();
+		}
+	}
+});
+
+test("被拒绝时先通知停手、再让出名额：排在后面的请求没有空档可钻；别的故障不通知", async () => {
+	for (const [status, expected] of [
+		[401, ["停手", "让出"]],
+		[403, ["停手", "让出"]],
+		[500, ["让出"]],
+	] as const) {
+		const { restore } = answering(() => new ModelFault(status));
+		try {
+			for (const isolated of [false, true]) {
+				const log: string[] = [];
+				await assessorOf({ version: "denied", ...input, redactors: [] })(
+					[segment("岗位：被拒绝")],
+					() => {},
+					{
+						isolated,
+						onDenied: () => log.push("停手"),
+						limit: async (work) => {
+							try {
+								return await work();
+							} finally {
+								log.push("让出");
+							}
+						},
+					},
+				);
+				assert.deepEqual(log, expected, `${status}`);
+			}
 		} finally {
 			restore();
 		}
@@ -516,7 +717,7 @@ test("端点超时也不拆开重问；没配置端点时一次都不发", async
 	const settle = (_: unknown, given: readonly unknown[]) =>
 		answers.push(...given);
 	try {
-		await assessorOf({ version: "slow", ...input, segments: batch })(
+		await assessorOf({ version: "slow", ...input, redactors: [] })(
 			batch,
 			settle,
 		);
@@ -528,7 +729,7 @@ test("端点超时也不拆开重问；没配置端点时一次都不发", async
 		const url = process.env.LLM_BASE_URL;
 		delete process.env.LLM_BASE_URL;
 		try {
-			await assessorOf({ version: "none", ...input, segments: batch })(
+			await assessorOf({ version: "none", ...input, redactors: [] })(
 				batch,
 				settle,
 			);
@@ -563,7 +764,7 @@ test("重新核验自成一路：不接别人在途的结论，也不让别人�
 	});
 	const ask = async (isolated: boolean) => {
 		let score: number | null = null;
-		await assessorOf({ version: "isolated", ...input, segments: batch })(
+		await assessorOf({ version: "isolated", ...input, redactors: [] })(
 			batch,
 			(_, [answer]) => {
 				score = typeof answer === "object" ? answer.score : null;

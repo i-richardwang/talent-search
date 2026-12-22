@@ -1,12 +1,19 @@
 import "@tanstack/react-start/server-only";
 import { saveVerdicts } from "#/capabilities/search/judged";
+import { verdictKey } from "#/capabilities/search/verdict";
 import {
 	loadVerificationPlan,
 	type PlannedClaim,
 	type VerificationPlan,
 	type VerifySelection,
 } from "#/capabilities/search/verify";
-import { concurrently, type Gate, gate, keyedQueue } from "#/kernel/concurrent";
+import {
+	concurrently,
+	type Gate,
+	gate,
+	lanes,
+	type Seats,
+} from "#/kernel/concurrent";
 import type { SearchFilters } from "#/kernel/search/params";
 import {
 	claimsVerified,
@@ -25,14 +32,60 @@ type Watch = {
 	onProgress?: (progress: VerifyProgress, window?: VerifyWindow) => void;
 };
 
+export type Verification = {
+	ready: true;
+	run: (watch?: Watch) => Promise<VerifyCounts>;
+	/** 不打算开始了：让出已经排上的位置。 */
+	cancel: () => void;
+};
+
+/** 同一个人的重新核验按到达的先后排队：先点的先写完，不会反过来盖住后点的那一次。 */
+const rereads = lanes();
+
+/**
+ * 取好要读的经历，等调用方开始。重新核验在取数之前就排好队，取数快慢不改变先后；
+ * 拿到之后必须 run 或 cancel，否则后来的人一直等着。
+ */
+export async function openVerification(
+	ownerId: string,
+	turnId: string,
+	selection: VerifySelection,
+	filters?: SearchFilters,
+): Promise<Verification | { ready: false } | null> {
+	const seats =
+		selection.mode === "people" && selection.force
+			? rereads(selection.personIds)
+			: undefined;
+	const cancel = () => seats?.leave();
+	try {
+		const plan = await loadVerificationPlan(
+			ownerId,
+			turnId,
+			selection,
+			filters,
+		);
+		if (plan?.ready)
+			return {
+				ready: true,
+				run: (watch = {}) => verifyPlan(plan, watch, seats).finally(cancel),
+				cancel,
+			};
+		cancel();
+		return plan;
+	} catch (error) {
+		cancel();
+		throw error;
+	}
+}
+
 export async function verifyTurn(
 	ownerId: string,
 	turnId: string,
 	selection: VerifySelection,
 	{ filters, ...watch }: Watch & { filters?: SearchFilters } = {},
 ): Promise<VerifyCounts | null> {
-	const plan = await loadVerificationPlan(ownerId, turnId, selection, filters);
-	return plan?.ready ? verifyPlan(plan, watch) : null;
+	const opened = await openVerification(ownerId, turnId, selection, filters);
+	return opened?.ready ? opened.run(watch) : null;
 }
 
 /** 一个人的一段待读经历。 */
@@ -59,8 +112,15 @@ class Reader {
 		);
 	}
 
-	conclude(at: number, experienceId: number, result: SegmentVerdict) {
-		this.read[at]?.set(experienceId, result);
+	/** 结论答的是「判据加经历内容」：这个人名下问同一件事的条件与段一起定下，不再各问一遍。 */
+	conclude(ask: Ask, result: SegmentVerdict) {
+		for (const [at, { criterion, pending }] of this.claims.entries()) {
+			if (criterion !== this.claims[ask.at]?.criterion) continue;
+			for (const { content, experienceId } of pending)
+				if (content === ask.content) this.read[at]?.set(experienceId, result);
+			for (const same of this.asks(at))
+				if (same.content === ask.content) this.waiting[at]?.delete(same);
+		}
 		this.verified = claimsVerified(
 			this.claims.map((claim, i) => ({
 				...claim,
@@ -123,18 +183,22 @@ type Pass = {
 	assessors: readonly Assessor[];
 	width: number;
 	limit: Gate;
-	signal?: AbortSignal;
-	/** 端点不认这次的身份，再发起也是一样。 */
-	denied: boolean;
+	/** 调用方不要了，或端点不认这次的身份，都从这里停下；排着队的也一起退出。 */
+	signal: AbortSignal;
+	/** 端点不认这次的身份，再发起也是一样：立刻全部停手。 */
+	deny: () => void;
+	/** 是调用方不要了：没读完的留给下一次，不算失败。 */
+	cancelled: () => boolean;
 	/** 一起读到头的人一起报，只算一次进度。 */
 	finish: (done: readonly Finished[]) => void;
 };
 
 function passOf(
 	{ people, version }: VerificationPlan,
-	signal: AbortSignal | undefined,
+	caller: AbortSignal | undefined,
 	finish: Pass["finish"],
 ): Pass {
+	const stop = new AbortController();
 	const claims = people[0]?.claims ?? [];
 	const pendingAt = (at: number) =>
 		people.flatMap((p) => p.claims[at]?.pending ?? []);
@@ -146,28 +210,33 @@ function passOf(
 		}))
 		.sort((a, b) => a.boost - b.boost || a.segments - b.segments)
 		.map(({ at }) => at);
+	// 有几条条件已经有结论的人也在里面：他照样会与别人合批读其余的条件，登记信息处处都要遮。
+	const redactors = new Set(
+		people.flatMap((p) =>
+			p.claims.flatMap((c) => c.pending.map((s) => s.redact)),
+		),
+	);
 	return {
 		version,
 		order,
 		criteria: claims.map((c) => c.criterion),
-		assessors: claims.map(({ criterion }, at) =>
-			assessorOf({ version, criterion, segments: pendingAt(at) }),
+		assessors: claims.map(({ criterion }) =>
+			assessorOf({ version, criterion, redactors }),
 		),
 		width: verificationConcurrency().pass,
 		limit: gate(() => verificationConcurrency().pass),
-		signal,
-		denied: false,
+		signal: caller ? AbortSignal.any([caller, stop.signal]) : stop.signal,
+		deny: () => stop.abort(new Error("核验端点拒绝了这次的身份")),
+		cancelled: () => caller?.aborted === true,
 		finish,
 	};
 }
 
-const stopped = ({ signal, denied }: Pass) =>
-	denied || signal?.aborted === true;
-
 /** 按核验先后逐批地读；中止后不再发起，已存下的结论照样有效。 */
-export async function verifyPlan(
+async function verifyPlan(
 	plan: VerificationPlan,
-	{ signal, onProgress }: Watch = {},
+	{ signal, onProgress }: Watch,
+	seats: Seats | undefined,
 ): Promise<VerifyCounts> {
 	const { people, settled, window } = plan;
 	const cached = settled.confirmed + settled.excluded;
@@ -188,9 +257,11 @@ export async function verifyPlan(
 		onProgress?.({ ...progress });
 	});
 	onProgress?.({ ...progress }, window);
-	await (plan.force ? rereadEach : readInBatches)([...unfinished], pass);
-	// 密钥不对时余下的人没有再问，也算没读成；中止的留给下一次，不算失败。
-	if (!signal?.aborted)
+	await (seats
+		? rereadEach([...unfinished], pass, seats)
+		: readInBatches([...unfinished], pass));
+	// 密钥不对时余下的人没有再问，也算没读成。
+	if (!pass.cancelled())
 		pass.finish([...unfinished].map((reader) => [reader, "failed"]));
 	return {
 		verified: progress.done - cached - progress.failed,
@@ -201,7 +272,7 @@ export async function verifyPlan(
 
 /**
  * 读一批。keep 把结论留下来并交回最终作数的那一份；没有结论的段记在本人头上。
- * 自己不抛错：中止时没答完的段原样留着，其余的错都算这几个人没读成。
+ * 自己不抛错：调用方不要了，没答完的段原样留着，其余的错都算这几个人没读成。
  */
 async function readBatch(
 	batch: readonly Ask[],
@@ -224,7 +295,7 @@ async function readBatch(
 				const judged = asks.flatMap((ask, i) => {
 					const result = judgedOf(answers[i]);
 					if (result) return [{ ask, result }];
-					if (answers[i] === "denied") pass.denied = true;
+					if (answers[i] === "denied") pass.deny();
 					ask.reader.fail();
 					return [];
 				});
@@ -236,13 +307,18 @@ async function readBatch(
 					})),
 				);
 				for (const [i, { ask, result }] of judged.entries())
-					ask.reader.conclude(at, ask.experienceId, kept[i] ?? result);
+					ask.reader.conclude(ask, kept[i] ?? result);
 				leave(asks);
 			},
-			{ signal: pass.signal, limit: pass.limit, isolated },
+			{
+				signal: pass.signal,
+				limit: pass.limit,
+				onDenied: pass.deny,
+				isolated,
+			},
 		);
 	} catch {
-		if (!pass.signal?.aborted) for (const ask of left) ask.reader.fail();
+		if (!pass.cancelled()) for (const ask of left) ask.reader.fail();
 	} finally {
 		leave([...left]);
 	}
@@ -256,7 +332,7 @@ async function readInBatches(readers: readonly Reader[], pass: Pass) {
 	const running = new Set<Promise<void>>();
 	const keep = (entries: Entry[]) => saveVerdicts(entries, pass.version);
 	for (;;) {
-		while (running.size < pass.width && !stopped(pass)) {
+		while (running.size < pass.width && !pass.signal.aborted) {
 			const batch = nextBatch(readers, pass.order);
 			if (!batch) break;
 			const own = new Set(batch.map((ask) => ask.reader));
@@ -291,33 +367,39 @@ function nextBatch(
 	}
 }
 
-/** 同一个人的重新核验排队做：先点的先写完，不会反过来盖住后点的那一次。 */
-const rereads = keyedQueue();
-
-function rereadEach(readers: readonly Reader[], pass: Pass) {
+function rereadEach(readers: readonly Reader[], pass: Pass, seats: Seats) {
 	return concurrently(readers, pass.width, (reader) =>
-		rereads(reader.personId, () => reread(reader, pass), pass.signal).catch(
-			(error) => {
-				if (!pass.signal?.aborted) throw error;
-			},
-		),
+		seats
+			.run(reader.personId, () => reread(reader, pass), pass.signal)
+			.catch((error) => {
+				if (!pass.signal.aborted) throw error;
+			}),
 	);
 }
 
-/** 重新核验一个人：结论先攒着，全部读完或已确定不符才一次写入，中途失败时旧结论原样保留。 */
+/**
+ * 重新核验一个人：结论先攒着，全部读完或已确定不符才一次写入，中途失败时旧结论原样保留。
+ * 同一判据下内容相同的经历只问一次：去留按哪份结论算出来，写进去的就是哪份。
+ */
 async function reread(reader: Reader, pass: Pass) {
 	const fresh: Entry[] = [];
 	const keep = async (entries: Entry[]) => {
 		fresh.push(...entries);
 		return entries;
 	};
-	while (!stopped(pass)) {
-		const batches = reader
-			.open(pass.order)
-			.flatMap((at) => batchesOf(reader.asks(at)));
-		if (batches.length === 0) break;
+	while (!pass.signal.aborted) {
+		const asks = new Map<string, Ask>();
+		for (const at of reader.open(pass.order))
+			for (const ask of reader.asks(at)) {
+				const key = verdictKey(pass.criteria[at] ?? "", ask.content);
+				if (!asks.has(key)) asks.set(key, ask);
+			}
+		if (asks.size === 0) break;
+		const byClaim = Map.groupBy(asks.values(), (ask) => ask.at);
 		await Promise.all(
-			batches.map((batch) => readBatch(batch, pass, keep, { isolated: true })),
+			[...byClaim.values()]
+				.flatMap((own) => batchesOf(own))
+				.map((batch) => readBatch(batch, pass, keep, { isolated: true })),
 		);
 	}
 	const outcome = reader.outcome(pass.order);

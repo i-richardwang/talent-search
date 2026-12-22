@@ -30,7 +30,7 @@ const input = z.object({
 	),
 });
 
-function safe(text: string) {
+function clean(text: string) {
 	return text &&
 		!text.includes("***") &&
 		cleanContactText(text) === text.normalize("NFKC")
@@ -40,13 +40,15 @@ function safe(text: string) {
 
 /**
  * 不符的人只能靠理由复核，写长了截断而不丢弃。
- * 经历或判据里本来就有的词是在说候选人的工作，不算带出系统自己的处理细节。
+ * 经历或判据里单独说到的词是在说候选人的工作，不算带出系统自己的处理细节；
+ * 「大模型训练」里的模型不算单独说到，不能拿它放过「模型判定」。
  */
 function businessReason(text: string, said: string) {
+	const own = new Set(internalWordsIn(said.normalize("NFKC")));
 	const leaked = internalWordsIn(text.normalize("NFKC")).some(
-		(word) => !said.includes(word),
+		(word) => !own.has(word),
 	);
-	if (leaked || !safe(text)) return null;
+	if (leaked || !clean(text)) return null;
 	const letters = Array.from(text);
 	return letters.length > REASON_MAX
 		? `${letters.slice(0, REASON_MAX - 1).join("")}…`
@@ -60,16 +62,18 @@ export function excerpt(fullText: string, rawQuote?: string | null) {
 	const original = fullText.slice(start + marker.length).replace(/\s+/g, " ");
 	const quote = rawQuote.trim().replace(/\s+/g, " ");
 	return quote.length <= QUOTE_MAX && original.includes(quote)
-		? safe(quote)
+		? clean(quote)
 		: null;
 }
+
+type Redact = (text: string) => string;
 
 export type SegmentAsk = {
 	personId: string;
 	content: string;
 	text: string;
 	hasDescription: boolean;
-	redact?: (text: string) => string;
+	redact?: Redact;
 };
 
 /**
@@ -82,14 +86,21 @@ export type Answer = SegmentVerdict | Unjudged;
 export const judgedOf = (answer: Answer | undefined): SegmentVerdict | null =>
 	typeof answer === "object" ? answer : null;
 
+/** 怎么占名额、被拒绝时告诉谁。 */
+type Dispatch = {
+	limit: Gate;
+	/** 在让出名额之前就通知：否则排在后面的请求会趁这个空档发出去。 */
+	onDenied?: () => void;
+};
+
 const unlimited: Gate = (work) => work();
 
-/** 整批共用的文字：判据与模型写回的理由，任何一位成员的登记信息都不能出现在里面。 */
+/** redactShared 遮掉这次核验里每一个人的登记信息，凡是会被别人看到的文字都要过一遍。 */
 type Question = {
 	version: string;
 	key: string;
 	criterion: string;
-	redactShared: (text: string) => string;
+	redactShared: Redact;
 };
 
 /**
@@ -99,11 +110,9 @@ type Question = {
 function questionOf(
 	version: string,
 	criterion: string,
-	segments: readonly SegmentAsk[],
+	redactors: Iterable<Redact>,
 ): Question {
-	const everyone = new Set(
-		segments.map(({ redact = maskContactText }) => redact),
-	);
+	const everyone = new Set([maskContactText, ...redactors]);
 	const redactShared = (text: string) =>
 		[...everyone].reduce((masked, redact) => redact(masked), text);
 	return {
@@ -114,16 +123,31 @@ function questionOf(
 	};
 }
 
-function askModel(
+/** 跨人合批的段彼此看得见，要遮全体；带原文的段单独一个人读，只遮本人。 */
+function textFor(
+	{ redactShared }: Question,
+	{ text, hasDescription, redact = maskContactText }: SegmentAsk,
+) {
+	const own = redact(text);
+	return hasDescription ? own : redactShared(own);
+}
+
+/** 可以留下的理由；空的、带人名联系方式的、说处理过程的都不收。 */
+const reasonFor = (
 	{ criterion, redactShared }: Question,
+	text: string,
+	reason: string | null | undefined,
+) => businessReason(redactShared(reason?.trim() ?? ""), criterion + text);
+
+function askModel(
+	question: Question,
 	segments: readonly SegmentAsk[],
 	attempts: number,
-	limit: Gate,
+	{ limit, onDenied }: Dispatch,
 	abortSignal: AbortSignal,
 ): Promise<SegmentVerdict[]> {
-	const texts = segments.map(({ text, redact = maskContactText }) =>
-		redact(text),
-	);
+	const { criterion, redactShared } = question;
+	const texts = segments.map((segment) => textFor(question, segment));
 	const ask = (deadline: AbortSignal) =>
 		runStructured({
 			profile: "assess",
@@ -147,10 +171,7 @@ function askModel(
 					const item = byNumber.get(i + 1);
 					if (!item) return new Rejected(`缺少编号 ${i + 1}`);
 					const { verdict } = item;
-					const reason = businessReason(
-						redactShared(item.reason?.trim() ?? ""),
-						criterion + text,
-					);
+					const reason = reasonFor(question, text, item.reason);
 					if (reason === null)
 						return new Rejected(
 							`编号 ${i + 1} 的 reason 须写一句业务理由，不能为空，也不能带人名、工号、联系方式或处理过程`,
@@ -174,6 +195,7 @@ function askModel(
 				return results;
 			},
 			attempts,
+			redact: redactShared,
 			abortSignal: AbortSignal.any([abortSignal, deadline]),
 			failure: "经历核验未完成",
 		});
@@ -181,7 +203,13 @@ function askModel(
 	return limit(
 		() =>
 			assessGate(
-				() => ask(AbortSignal.timeout(resolveEndpoint("assess").timeoutMs * 2)),
+				() =>
+					ask(
+						AbortSignal.timeout(resolveEndpoint("assess").timeoutMs * 2),
+					).catch((error) => {
+						if (endpointDenied(error)) onDenied?.();
+						throw error;
+					}),
 				abortSignal,
 			),
 		abortSignal,
@@ -192,12 +220,12 @@ async function answersOf(
 	question: Question,
 	segments: readonly SegmentAsk[],
 	attempts: number,
-	limit: Gate,
+	dispatch: Dispatch,
 	signal: AbortSignal,
 ): Promise<Answer[]> {
 	if (!profileConfigured("assess")) return segments.map(() => "denied");
 	try {
-		return await askModel(question, segments, attempts, limit, signal);
+		return await askModel(question, segments, attempts, dispatch, signal);
 	} catch (error) {
 		signal.throwIfAborted();
 		const why: Unjudged =
@@ -252,90 +280,131 @@ export function batchesOf<S extends SegmentAsk>(segments: readonly S[]): S[][] {
 
 const flights = singleflight<Answer>();
 
-/** 问一次。同一版本、同一判据下内容相同的段，进程内只在途核验一次，键与落盘缓存一致。 */
-function askShared(
+/** 会一起出结果的一组段。borrowed 是接上别人在途的那次请求，不是自己问的。 */
+type Group<S> = {
+	segments: readonly S[];
+	answers: Promise<readonly Answer[]>;
+	borrowed?: boolean;
+};
+
+/**
+ * 问一次。同一版本、同一判据下内容相同的段，进程内只在途核验一次，键与落盘缓存一致。
+ * 接上别人在途的与自己新发的各成一组：谁先读完谁先落盘，别人那次卡住不拖累自己的。
+ */
+function askShared<S extends SegmentAsk>(
 	question: Question,
-	segments: readonly SegmentAsk[],
+	segments: readonly S[],
 	attempts: number,
-	limit: Gate,
+	dispatch: Dispatch,
 	signal?: AbortSignal,
-): Promise<Answer[]> {
+): Group<S>[] {
+	signal?.throwIfAborted();
 	const keyOf = ({ content }: SegmentAsk) =>
 		[question.version, question.key, content].join("\n");
-	const fresh = new Map<string, SegmentAsk>();
-	for (const segment of segments) {
-		const key = keyOf(segment);
-		if (!flights.has(key)) fresh.set(key, segment);
-	}
+	const groups = Map.groupBy(segments, (s) => flights.workOf(keyOf(s)));
+	const own = groups.get(undefined) ?? [];
+	const fresh = new Map(own.map((segment) => [keyOf(segment), segment]));
 	if (fresh.size > 0)
 		flights.launch([...fresh.keys()], (stopped) =>
-			answersOf(question, [...fresh.values()], attempts, limit, stopped),
+			answersOf(question, [...fresh.values()], attempts, dispatch, stopped),
 		);
-	return Promise.all(
-		segments.map((segment) => flights.join(keyOf(segment), signal)),
-	);
+	return [...groups].map(([work, group]) => ({
+		segments: group,
+		answers: Promise.all(group.map((s) => flights.join(keyOf(s), signal))),
+		borrowed: work !== undefined,
+	}));
+}
+
+/** 等全部做完再报错：一件做坏，不丢下另外几件已经做成的。 */
+async function finishAll(work: readonly Promise<void>[]) {
+	for (const done of await Promise.allSettled(work))
+		if (done.status === "rejected") throw done.reason;
 }
 
 export type Assessor = <S extends SegmentAsk>(
 	batch: readonly S[],
-	/** 有了结论就交出，不等同批的其余段；逐段重问时每段各交一次。 */
+	/** 有了结论就交出，不等同批的其余段；接上别人在途的、逐段重问的，各自分开交。 */
 	settle: (segments: readonly S[], answers: readonly Answer[]) => unknown,
-	options?: {
+	options?: Partial<Dispatch> & {
 		signal?: AbortSignal;
-		limit?: Gate;
 		/** 用户要求的重新核验：不接别人在途的结论，也不让别人接到这一次的。 */
 		isolated?: boolean;
 	},
 ) => Promise<void>;
 
 /**
- * 按同一判据核验一批又一批经历段。segments 是这次可能读到的全部段，遮蔽按它们一次定好；
+ * 按同一判据核验一批又一批经历段。redactors 是这次核验里全部人员的遮蔽函数，读过没读过的都算；
  * 之后每次给一批（batchesOf 切出的一块），跨人合批没能作答时才逐段各问一次，不让一段拖累同批的其他人。
  * 端点出错时拆开重问只会成倍加压，直接交回。
  */
 export function assessorOf({
 	version,
 	criterion,
-	segments,
+	redactors,
 }: {
 	version: string;
 	criterion: string;
-	segments: readonly SegmentAsk[];
+	redactors: Iterable<Redact>;
 }): Assessor {
-	const question = questionOf(version, criterion, segments);
-	return async (
-		batch,
-		settle,
-		{ signal, limit = unlimited, isolated = false } = {},
+	const question = questionOf(version, criterion, redactors);
+	return async <S extends SegmentAsk>(
+		batch: readonly S[],
+		settle: (segments: readonly S[], answers: readonly Answer[]) => unknown,
+		{
+			signal,
+			limit = unlimited,
+			onDenied,
+			isolated = false,
+		}: Parameters<Assessor>[2] = {},
 	) => {
 		signal?.throwIfAborted();
-		const ask = (own: typeof batch, attempts: number) =>
-			isolated
-				? answersOf(
-						question,
-						own,
-						attempts,
-						limit,
-						signal ?? new AbortController().signal,
-					)
-				: askShared(question, own, attempts, limit, signal);
-		const answers = await ask(batch, 2);
+		const dispatch = { limit, onDenied };
+		const askAlone = (own: readonly S[], attempts: number): Group<S>[] => [
+			{
+				segments: own,
+				answers: answersOf(
+					question,
+					own,
+					attempts,
+					dispatch,
+					signal ?? new AbortController().signal,
+				),
+			},
+		];
+		const ask = isolated
+			? askAlone
+			: (own: readonly S[], attempts: number) =>
+					askShared(question, own, attempts, dispatch, signal);
+		// 别人那次只遮了他自己那批人：理由里写着这一次的人就不能接，自己另问。
+		const safe = (segment: S, { reason }: SegmentVerdict) =>
+			reasonFor(question, textFor(question, segment), reason) !== null;
 		const shared = batch.length > 1 && batch.some((s) => !s.hasDescription);
-		const again = new Set(
-			shared ? batch.filter((_, i) => answers[i] === "unanswered") : [],
-		);
-		const settled = [...batch.entries()].filter(([, s]) => !again.has(s));
-		if (settled.length > 0)
-			await settle(
-				settled.map(([, s]) => s),
-				settled.map(([i]) => answers[i] as Answer),
+		const deliver = async (group: Group<S>, splits: boolean) => {
+			const answers = await group.answers;
+			const settled: S[] = [];
+			const given: Answer[] = [];
+			const again: (() => Group<S>[])[] = [];
+			for (const [i, segment] of group.segments.entries()) {
+				const answer = answers[i] ?? "unanswered";
+				if (splits && answer === "unanswered")
+					again.push(() => ask([segment], 1));
+				else if (
+					group.borrowed &&
+					typeof answer === "object" &&
+					!safe(segment, answer)
+				)
+					again.push(() => askAlone([segment], 2));
+				else {
+					settled.push(segment);
+					given.push(answer);
+				}
+			}
+			if (settled.length > 0) await settle(settled, given);
+			await finishAll(
+				again.flatMap((retry) => retry().map((one) => deliver(one, false))),
 			);
-		const alone = await Promise.allSettled(
-			[...again].map(async (segment) =>
-				settle([segment], await ask([segment], 1)),
-			),
-		);
-		for (const one of alone) if (one.status === "rejected") throw one.reason;
+		};
+		await finishAll(ask(batch, 2).map((group) => deliver(group, shared)));
 	};
 }
 
@@ -347,7 +416,10 @@ export async function assessSegments(
 	}: { version: string; criterion: string; segments: readonly SegmentAsk[] },
 	options: { signal?: AbortSignal; limit?: Gate } = {},
 ): Promise<(SegmentVerdict | null)[]> {
-	const assess = assessorOf({ ...question, segments });
+	const assess = assessorOf({
+		...question,
+		redactors: segments.map(({ redact = maskContactText }) => redact),
+	});
 	const out = new Map<SegmentAsk, SegmentVerdict | null>();
 	await Promise.all(
 		batchesOf(segments).map((batch) =>

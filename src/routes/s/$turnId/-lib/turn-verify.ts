@@ -18,16 +18,17 @@ import {
 } from "#/kernel/search/verification";
 import { readEvents } from "../../../-lib/read-events";
 import { useTabId } from "../../../-lib/stored";
-import { began, finished, parseReach, type Reach } from "./verify-reach";
+import {
+	began,
+	finished,
+	type PassSelection,
+	parseReach,
+	type Reach,
+} from "./verify-reach";
 
 const REFRESH_MS = 3_000;
 const RECHECK_FAILED = "没能重新核验，请重试。";
 
-/** 这一轮看谁：最前的一批、接着往后一批，或只重试上次没读完的那一截。 */
-type PassSelection =
-	| { mode: "frontier" }
-	| { mode: "more"; after?: number; queueHash?: string }
-	| { mode: "retry"; start: number; end: number; queueHash: string };
 type VerifyRequest = { turnId: string; filters: SearchFilters } & (
 	| PassSelection
 	| { mode: "people"; personIds: string[]; force: true }
@@ -96,6 +97,16 @@ type Pass = {
 
 const NOBODY: ReadonlySet<string> = new Set();
 
+/** 只重新核验一个人时，进度里报出的去留；还没有结果时为 null。 */
+function landed(progress: VerifyProgress | null) {
+	if (!progress) return null;
+	return progress.excluded > 0
+		? "excluded"
+		: progress.confirmed > 0
+			? "roster"
+			: null;
+}
+
 /**
  * 一次搜索的经历核验：名单打开后自动核验最可能符合的一批，期间定期重取名单；
  * 更多人由用户要求再看。换搜索、换筛选或离开页面时立即中止，不再调用模型。
@@ -127,7 +138,7 @@ export function useTurnVerify({
 	const scope = JSON.stringify([turnId, filters]);
 	const [stored, store] = useTabId(`verify:${scope}`);
 	const reach = parseReach(stored);
-	const unfinished = remaining > 0 ? (reach?.unfinished ?? null) : null;
+	const unfinished = remaining > 0 ? (reach?.unfinished ?? []) : [];
 	const [last, setPass] = useState<Pass | null>(null);
 	const [rechecking, setRechecking] = useState(NOBODY);
 	const requests = useRef(new Set<AbortController>());
@@ -190,7 +201,7 @@ export function useTurnVerify({
 					(next) => {
 						if (next.window) {
 							window = next.window;
-							remember(began(at, window, selection.mode));
+							remember(began(at, window, selection));
 						}
 						if (progress && next.done > progress.done) list.request();
 						progress = next;
@@ -212,7 +223,8 @@ export function useTurnVerify({
 		tracked(async (signal) => {
 			if (rechecking.has(personId)) return;
 			setRechecking((ids) => new Set(ids).add(personId));
-			let nowExcluded = false;
+			let seen: VerifyProgress | null = null;
+			let failed = true;
 			try {
 				const counts = await streamVerify(
 					{
@@ -224,28 +236,30 @@ export function useTurnVerify({
 					},
 					signal,
 					(progress) => {
-						nowExcluded = progress.excluded > 0;
+						seen = progress;
 					},
 				);
-				if (counts.failed === 0)
-					onMoved?.(personId, nowExcluded ? "roster" : "excluded");
-				await refresh();
-				if (signal.aborted) return;
-				if (counts.failed > 0) toast.error(RECHECK_FAILED);
-				else if (nowExcluded && viewing === "roster")
-					toast.success("重新核验后不符，已移出名单。");
-				else if (!nowExcluded && viewing === "excluded")
-					toast.success("重新核验后确认留下，已回到名单。");
+				failed = counts.failed > 0;
 			} catch {
-				if (!signal.aborted) toast.error(RECHECK_FAILED);
-			} finally {
-				if (!signal.aborted)
-					setRechecking((ids) => {
-						const rest = new Set(ids);
-						rest.delete(personId);
-						return rest;
-					});
+				// 报过结果才断的，结论已经写进去了，照常算读成。
+				failed = !landed(seen);
 			}
+			if (signal.aborted) return;
+			const nowExcluded = landed(seen) === "excluded";
+			if (!failed) onMoved?.(personId, nowExcluded ? "roster" : "excluded");
+			// 没听到结果也可能已经写进去了，一律再取一次。
+			await refresh().catch(() => {});
+			if (signal.aborted) return;
+			setRechecking((ids) => {
+				const rest = new Set(ids);
+				rest.delete(personId);
+				return rest;
+			});
+			if (failed) toast.error(RECHECK_FAILED);
+			else if (nowExcluded && viewing === "roster")
+				toast.success("重新核验后不符，已移出名单。");
+			else if (!nowExcluded && viewing === "excluded")
+				toast.success("重新核验后确认留下，已回到名单。");
 		});
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scope 一变就中止为旧名单发起的请求
@@ -258,6 +272,7 @@ export function useTurnVerify({
 
 	const candidates = outcome.total + excluded + unread;
 	const behind = remaining > frontierUnread;
+	const retryable = unfinished.reduce((n, batch) => n + batch.length, 0);
 	return {
 		available,
 		busy,
@@ -267,22 +282,24 @@ export function useTurnVerify({
 			available &&
 			!busy &&
 			remaining > 0 &&
-			(due || unfinished !== null || pass?.failed === true),
-		/** 只重试没读完的那些人，不多看别人。 */
-		retry: () =>
+			(due || retryable > 0 || pass?.failed === true),
+		/** 只重试没读完的那些人，不多看别人；没读完的有几批时一次一批。 */
+		retry: () => {
+			const positions = unfinished.at(-1);
 			void run(
-				reach && unfinished
-					? { mode: "retry", queueHash: reach.queueHash, ...unfinished }
+				reach && positions
+					? { mode: "retry", queueHash: reach.queueHash, positions }
 					: due
 						? { mode: "frontier" }
 						: (pass?.selection ?? { mode: "frontier" }),
-			),
+			);
+		},
 		/** 后面还有没看过的人；只剩读不成的人时交给重试。 */
 		hasMore:
 			available &&
 			!busy &&
 			behind &&
-			(!unfinished || (reach?.cursor ?? 0) < candidates),
+			((reach?.cursor ?? 0) < candidates || remaining > retryable),
 		verifyMore: () =>
 			void run({
 				mode: "more",

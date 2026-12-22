@@ -299,6 +299,8 @@ export type StructuredSpec<
 	force?: "named" | "required";
 	/** 大于 1 时，没交出合格的回答就把原回答和不合格的原因一起交还模型重答。 */
 	attempts?: number;
+	/** 退回重答时原回答会再发出去一次；模型写进回答里的身份信息由它遮掉。 */
+	redact?: (text: string) => string;
 	failure: string;
 };
 
@@ -372,7 +374,13 @@ export async function runStructured<
 				metered.report(endpoint, modelId, null);
 				return verdict;
 			}
-			messages = [...asked, ...correction(answer, verdict.reason)];
+			messages = [
+				...asked,
+				...correction(
+					spec.redact ? scrubbed(answer, spec.redact) : answer,
+					verdict.reason,
+				),
+			];
 		}
 		throw new Unanswered(spec.failure);
 	} catch (error) {
@@ -385,6 +393,26 @@ export async function runStructured<
 		);
 		throw error;
 	}
+}
+
+/** 逐个遮掉回答里的文字，字段名也算；结构不变，模型仍看得出是自己的哪一次回答。 */
+function scrubbed(answer: Answer, redact: (text: string) => string): Answer {
+	const scrub = (value: unknown): unknown => {
+		if (typeof value === "string") return redact(value);
+		if (Array.isArray(value)) return value.map(scrub);
+		if (value === null || typeof value !== "object") return value;
+		return Object.fromEntries(
+			Object.entries(value).map(([key, inner]) => [redact(key), scrub(inner)]),
+		);
+	};
+	return "text" in answer
+		? { text: redact(answer.text) }
+		: {
+				calls: answer.calls.map((call) => ({
+					...call,
+					input: scrub(call.input),
+				})),
+			};
 }
 
 /**

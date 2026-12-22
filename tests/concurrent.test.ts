@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gate, keyedQueue, singleflight } from "#/kernel/concurrent";
+import { gate, lanes, singleflight } from "#/kernel/concurrent";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -61,7 +61,8 @@ test("同键只执行一次：一份工作产出多个键，订阅者各取所�
 		calls++;
 		return done.promise;
 	});
-	assert.ok(flights.has("a") && flights.has("b") && !flights.has("c"));
+	assert.ok(flights.workOf("a") && !flights.workOf("c"));
+	assert.equal(flights.workOf("a"), flights.workOf("b"), "同一份工作");
 	const joined = Promise.all([
 		flights.join("b"),
 		flights.join("a"),
@@ -70,7 +71,7 @@ test("同键只执行一次：一份工作产出多个键，订阅者各取所�
 	done.resolve(["甲", "乙"]);
 	assert.deepEqual(await joined, ["乙", "甲", "乙"]);
 	assert.equal(calls, 1);
-	assert.ok(!flights.has("a") && !flights.has("b"), "结束即清理");
+	assert.ok(!flights.workOf("a") && !flights.workOf("b"), "结束即清理");
 	await assert.rejects(flights.join("a"));
 });
 
@@ -89,7 +90,7 @@ test("一个订阅者取消只退出自己；全部取消才中止工作并立�
 	a.abort(new Error("甲走了"));
 	await assert.rejects(first, /甲走了/);
 	assert.equal(aborted?.aborted, false, "还有人在等");
-	assert.ok(flights.has("k"));
+	assert.ok(flights.workOf("k"));
 	done.resolve(["结论"]);
 	assert.equal(await second, "结论");
 
@@ -107,7 +108,7 @@ test("一个订阅者取消只退出自己；全部取消才中止工作并立�
 	assert.equal(stopped?.aborted, false);
 	d.abort(new Error("丁走了"));
 	assert.equal(stopped?.aborted, true, "没有人等了");
-	assert.ok(!flights.has("k"), "后来者不会接到一份已中止的工作");
+	assert.ok(!flights.workOf("k"), "后来者不会接到一份已中止的工作");
 	await assert.rejects(waits[0] ?? Promise.resolve(), /丙走了/);
 	await assert.rejects(waits[1] ?? Promise.resolve(), /丁走了/);
 	const gone = new AbortController();
@@ -120,7 +121,12 @@ test("一个订阅者取消只退出自己；全部取消才中止工作并立�
 });
 
 test("同键的工作一件接一件做，不同键互不等待；做坏一件不挡后面的，排队时离开就不做了", async () => {
-	const queue = keyedQueue();
+	const reserve = lanes();
+	const queue = <T>(
+		key: string,
+		work: () => Promise<T>,
+		signal?: AbortSignal,
+	) => reserve([key]).run(key, work, signal);
 	const log: string[] = [];
 	const first = Promise.withResolvers<void>();
 	const a = queue("甲", async () => {
@@ -152,13 +158,38 @@ test("同键的工作一件接一件做，不同键互不等待；做坏一件�
 	assert.equal(await queue("甲", async () => 4), 4);
 });
 
+test("位置在占的当场定下：先占的再晚开工也在前面；几个键一起占，交叉着占也不会互相等死；不用的位置能一次让出", async () => {
+	const reserve = lanes();
+	const log: string[] = [];
+	const work = (name: string) => async () => {
+		log.push(name);
+	};
+	const early = reserve(["甲", "乙"]);
+	const late = reserve(["乙", "甲", "乙"]);
+	const waiting = [late.run("乙", work("后乙")), late.run("甲", work("后甲"))];
+	await tick();
+	assert.deepEqual(log, [], "先占的还没开工，后占的等着");
+	await early.run("乙", work("先乙"));
+	await tick();
+	assert.deepEqual(log, ["先乙", "后乙"], "乙空出来了，不必等甲");
+	await early.run("甲", work("先甲"));
+	await Promise.all(waiting);
+	assert.deepEqual(log, ["先乙", "后乙", "先甲", "后甲"]);
+
+	const unused = reserve(["甲", "乙"]);
+	const next = reserve(["甲"]).run("甲", async () => "轮到了");
+	unused.leave();
+	assert.equal(await next, "轮到了");
+	await assert.rejects(unused.run("丙", work("丙")), /没有占过/);
+});
+
 test("失败不留存：同键下一次重新执行", async () => {
 	const flights = singleflight<number>();
 	flights.launch(["k"], async () => {
 		throw new Error("坏了");
 	});
 	await assert.rejects(flights.join("k"), /坏了/);
-	assert.ok(!flights.has("k"));
+	assert.ok(!flights.workOf("k"));
 	flights.launch(["k"], async () => [7]);
 	assert.equal(await flights.join("k"), 7);
 });

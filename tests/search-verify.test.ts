@@ -5,6 +5,7 @@ import type { SearchFilters } from "#/kernel/search/params";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import {
 	needsVerification,
+	VERIFY_FRONTIER,
 	VERIFY_PEOPLE_MAX,
 	type VerifyStreamEvent,
 } from "#/kernel/search/verification";
@@ -26,7 +27,7 @@ const { createTurn, settleCompile, deleteSearch } = await import(
 	"#/capabilities/search/turn-store"
 );
 const { loadVerificationPlan } = await import("#/capabilities/search/verify");
-const { verifyPlan, verifyTurn } = await import("#/agents/search/verify");
+const { openVerification, verifyTurn } = await import("#/agents/search/verify");
 const { db, pool } = await import("#/platform/db");
 const { verdictKeySql } = await import("#/capabilities/search/verdict");
 const { sql } = await import("drizzle-orm");
@@ -124,8 +125,7 @@ type Ask = {
 	filters?: SearchFilters;
 	force?: unknown;
 	after?: unknown;
-	start?: unknown;
-	end?: unknown;
+	positions?: unknown;
 	queueHash?: unknown;
 };
 function post(
@@ -222,10 +222,51 @@ test("鉴权、来源、请求上限、归属和编译状态先于流", async ()
 		{ mode: "more", after: -1 },
 		{ mode: "more", queueHash: "" },
 		{ mode: "retry" },
-		{ mode: "retry", start: 0, end: 1 },
+		{ mode: "retry", positions: [0] },
+		...[
+			undefined,
+			[],
+			[-1],
+			[0.5],
+			["0"],
+			[3, 3],
+			Array.from({ length: VERIFY_FRONTIER + 1 }, (_, i) => i),
+		].map((positions) => ({ mode: "retry", queueHash: "甲", positions })),
 	])
-		assert.equal(await status(turnId, bad), 400);
+		assert.equal(await status(turnId, bad), 400, JSON.stringify(bad));
+	assert.equal(
+		await status(turnId, {
+			mode: "retry",
+			queueHash: "甲",
+			positions: Array.from({ length: VERIFY_FRONTIER }, (_, i) => i),
+		}),
+		409,
+		"一批正好这么多人",
+	);
 	assert.equal(await status(turnId, people("甲".repeat(12000))), 413);
+});
+test("多出不认识的字段一律拒收：漏写 mode 的重新核验不会变成自动核验，一次模型都不调", async () => {
+	const id = await turn(owner, "漏写方式");
+	let calls = 0;
+	const restore = answerChat((system, prompt) => {
+		calls++;
+		return each(() => yes)(system, prompt);
+	});
+	try {
+		for (const bad of [
+			{ personIds: ["VS-0"], force: true },
+			{ personIds: ["VS-0"] },
+			{ mode: "frontier", personIds: ["VS-0"], force: true },
+			{ mode: "frontier", after: 0 },
+			{ mode: "more", force: true },
+			{ mode: "retry", positions: [0], queueHash: "甲", start: 0, end: 1 },
+			{ ...people("VS-0"), queueHash: "甲" },
+		])
+			assert.equal((await post(id, bad)).status, 400, JSON.stringify(bad));
+		assert.equal(calls, 0);
+	} finally {
+		restore();
+	}
 });
 test("还没开通 AI 服务时当场说明，不开流；条件本身执行不了时给出原因，不当成服务故障", async () => {
 	const id = await turn(owner, "开通之前");
@@ -1088,6 +1129,27 @@ test("重新核验：整个重读，新结论覆盖缓存，人随之移出或�
 	}
 });
 
+test("重新核验的请求在开始读之前就断开了：一次都不问，也不挡住后来的那一次", async () => {
+	const id = await turn(owner, "没开始就断开");
+	const gone = new AbortController();
+	gone.abort();
+	let calls = 0;
+	const restore = answerChat(() => {
+		calls++;
+		return success;
+	});
+	try {
+		const ask = { ...people("VS-3"), force: true };
+		const dropped = await post(id, ask, { signal: gone.signal });
+		assert.equal(await dropped.text(), "");
+		assert.equal(calls, 0);
+		assert.equal((await verified(id, ask)).counts.verified, 1);
+		assert.equal(calls, 1);
+	} finally {
+		restore();
+	}
+});
+
 test("自动核验固定在最前的 150 人，刷新与重试不外扩；接着看再往后读；全部不符时说明还剩多少", async () => {
 	await seed(
 		Array.from({ length: 170 }, (_, i) => ({
@@ -1158,14 +1220,13 @@ test("自动核验固定在最前的 150 人，刷新与重试不外扩；接着
 test("进程内直接核验与接口同一套：不可见的搜索返回空，缓存命中当场报出进度", async () => {
 	const id = await turn(owner, "本人主导研发");
 	assert.equal(await verifyTurn(other.id, id, { mode: "frontier" }), null);
-	const plan = await loadVerificationPlan(owner.id, id, {
+	const opened = await openVerification(owner.id, id, {
 		mode: "people",
 		personIds: ["VS-0"],
 	});
-	assert.ok(plan?.ready);
-	assert.deepEqual(plan.settled, { confirmed: 1, excluded: 0 });
+	assert.ok(opened?.ready);
 	const seen: number[] = [];
-	const done = verifyPlan(plan, { onProgress: (p) => seen.push(p.done) });
+	const done = opened.run({ onProgress: (p) => seen.push(p.done) });
 	assert.deepEqual(seen, [1]);
 	assert.deepEqual(await done, { verified: 0, cached: 1, failed: 0 });
 });

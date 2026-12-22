@@ -64,10 +64,15 @@ export type VerifyProgress = {
 };
 export type VerifyCounts = { verified: number; cached: number; failed: number };
 /**
- * 一次核验看的是候选人先后里的哪一截：[start, end)，接着看就从 end 开始。
+ * 一次核验看的是候选人先后里的哪几位：picked 是他们的位置，从小到大，不含中间跳过的人；
+ * 接着看就从 cursor 开始，重试不挪动它，恒为 0。
  * queueHash 是这份先后的指纹，变了说明候选人已不是原来那批，位置不再作数。
  */
-export type VerifyWindow = { queueHash: string; start: number; end: number };
+export type VerifyWindow = {
+	queueHash: string;
+	cursor: number;
+	picked: number[];
+};
 export type VerifyStreamEvent =
 	| ({ type: "progress"; window?: VerifyWindow } & VerifyProgress)
 	| ({ type: "done" } & VerifyCounts);

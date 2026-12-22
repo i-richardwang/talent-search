@@ -242,7 +242,13 @@ test("信任区不符的调用一次请求都不发", async () => {
 	assert.equal(requests.length, 0);
 });
 
-const draft = (over: { attempts?: number; force?: "required" } = {}) =>
+const draft = (
+	over: {
+		attempts?: number;
+		force?: "required";
+		redact?: (text: string) => string;
+	} = {},
+) =>
 	runStructured({
 		profile: "copilot",
 		zone: "workspace",
@@ -273,6 +279,32 @@ test("只回正文、没调用工具的：把原话和要求接在提问后面�
 	assert.equal(assistant?.content, "我觉得是三");
 	assert.equal(feedback?.role, "user");
 	assert.match(JSON.stringify(feedback?.content), /仅调用一次 draft/);
+});
+
+test("交还原回答时先遮：正文、嵌套的字段与字段名、没拆开的整段参数都算，结构与回执不变", async () => {
+	const redact = (text: string) => text.replaceAll("合成某甲", "***");
+	for (const [reply, echoed] of [
+		[{ text: "合成某甲是三" }, /\*\*\*是三/],
+		[
+			{
+				calls: [
+					["draft", '{"n":"缺","合成某甲":[{"写着":"合成某甲","个数":7}]}'],
+				] as [string, string][],
+			},
+			/\*\*\*.*写着.*\*\*\*.*个数.*7/,
+		],
+		[{ calls: [["draft", '"合成某甲"']] as [string, string][] }, /\*\*\*/],
+	] as const) {
+		const requests = replaying([
+			reply as Reply,
+			{ calls: [["draft", '{"n":3}']] },
+		]);
+		assert.equal(await draft({ redact }), 3);
+		assert.equal(requests.length, 2);
+		const second = JSON.stringify(requests[1]?.messages);
+		assert.doesNotMatch(second, /合成某甲/);
+		assert.match(second, echoed);
+	}
 });
 
 test("一次交了多份的：每份都有对应的回执，说明只能交一份", async () => {
