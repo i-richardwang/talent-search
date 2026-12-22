@@ -208,16 +208,28 @@ test("AI 助手替用户搜人：对话与页面上的人名不进搜索理解�
 
 	for (const stranger of [other, admin])
 		await assert.rejects(
-			executeQuery(getSearchTurn, await actorFor(stranger), "copilot", {
-				turnId: search.turnId,
-			}),
+			executeQuery(
+				getSearchTurn,
+				await actorFor(stranger),
+				"copilot",
+				{
+					turnId: search.turnId,
+				},
+				{ zone: "workspace" },
+			),
 			/找不到这次搜索/,
 			"别人的搜索读不到，管理员也一样",
 		);
 
-	const read = (await executeQuery(getSearchTurn, A, "copilot", {
-		turnId: search.turnId,
-	})) as { conditions: { label: string }[]; people: unknown[] };
+	const read = (await executeQuery(
+		getSearchTurn,
+		A,
+		"copilot",
+		{
+			turnId: search.turnId,
+		},
+		{ zone: "workspace" },
+	)) as { conditions: { label: string }[]; people: unknown[] };
 	assert.ok(read.conditions.length > 0);
 	assert.equal(read.people.length, 2);
 	assert.deepEqual(await views(owner), [], "网页会话读搜索结果不单记访问");
@@ -228,7 +240,13 @@ test("AI 助手替用户搜人：对话与页面上的人名不进搜索理解�
 	});
 	const token = await authenticateApiToken(issued.token);
 	assert.ok(token);
-	await executeQuery(getSearchTurn, token, "mcp", { turnId: search.turnId });
+	await executeQuery(
+		getSearchTurn,
+		token,
+		"mcp",
+		{ turnId: search.turnId },
+		{ zone: "workspace" },
+	);
 	assert.deepEqual(await views(owner), [["CS-A1", "CS-A2"]]);
 
 	// 多轮追问带回上一轮发起的搜索编号，助手可直接续查或沿原链补充条件。
@@ -271,12 +289,19 @@ test("按需求搜人：没配搜索理解时哪里都不出现；中途停下�
 	try {
 		for (const channel of ["copilot", "mcp"] as const)
 			assert.ok(
-				!queriesFor(A, channel, { queries: workspaceQueries() }).some(
-					(q) => q.toolName === "ask_search",
-				),
+				!queriesFor(A, channel, {
+					zone: "workspace",
+					queries: workspaceQueries(),
+				}).some((q) => q.toolName === "ask_search"),
 			);
 		await assert.rejects(
-			executeQuery(askSearch(), A, "copilot", { query: "推荐系统" }),
+			executeQuery(
+				askSearch(),
+				A,
+				"copilot",
+				{ query: "推荐系统" },
+				{ zone: "workspace" },
+			),
 			/AI 搜索还没开通/,
 		);
 		await runCopilotTurn(A, turnInput([{ role: "user", text: "找人" }]));
@@ -296,7 +321,11 @@ test("按需求搜人：没配搜索理解时哪里都不出现；中途停下�
 			A,
 			"copilot",
 			{ query: "推荐系统" },
-			{ signal: stopping.signal, artifact: () => stopping.abort() },
+			{
+				zone: "workspace",
+				signal: stopping.signal,
+				artifact: () => stopping.abort(),
+			},
 		),
 	);
 	const [stopped] = await listRecent(owner, 1);
@@ -840,6 +869,7 @@ test("编译完成先通知画布，核验全部失败仍返回初排名单", as
 			"copilot",
 			{ query: "推荐系统" },
 			{
+				zone: "workspace",
 				artifact: (_, data) => events.push((data as { status: string }).status),
 			},
 		)) as {
@@ -875,7 +905,7 @@ test("核验到了时限就交付已有名单：没核验完的人保持待核�
 			actor,
 			"copilot",
 			{ query: VERIFY_SKILL },
-			{ progress: (label) => progress.push(label) },
+			{ zone: "workspace", progress: (label) => progress.push(label) },
 		);
 		assert.ok(performance.now() - started < 5_000);
 		assert.equal(result.status, "ready");
@@ -906,7 +936,7 @@ test("逐人播报核验进度；不符的人排到最后，补到前排的新�
 			actor,
 			"copilot",
 			{ query: VERIFY_SKILL, limit: 2 },
-			{ progress: (label) => progress.push(label) },
+			{ zone: "workspace", progress: (label) => progress.push(label) },
 		);
 		const round = [0, 1, 2].map((n) => `核验候选人经历（${n}/2）`);
 		assert.deepEqual(

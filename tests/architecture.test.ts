@@ -162,6 +162,16 @@ test("生成式模型调用只在智能体层发起", () => {
 	assert.deepEqual(callers, []);
 });
 
+test("交给看不到人名的一方之前，脱敏只有一个出口", () => {
+	const users = SOURCES.filter((file) =>
+		/\bblindRedactor\b/.test(readFileSync(join(ROOT, file), "utf8")),
+	);
+	assert.deepEqual(users.sort(), [
+		"src/kernel/redaction.ts",
+		"src/platform/db/blind-redactors.ts",
+	]);
+});
+
 test("核心层是纯代码：不碰服务端、数据库与 Node 内置模块；schema 供 drizzle-kit 直接加载", () => {
 	const impure =
 		/^(?:@tanstack\/react-start\/server-only|pg|pg-boss|drizzle-orm(?:\/.*)?|node:.*|ai|@ai-sdk\/.*)$/;

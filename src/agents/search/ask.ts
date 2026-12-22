@@ -23,7 +23,7 @@ const VERIFY_ROUNDS = 2;
 
 /**
  * 替用户发起一次 AI 搜索。搜索理解只拿到这一句需求本身：对话与页面上下文都不交过去；
- * 之后读经历、下结论时发给模型的内容由 blindRedactor 按人员的结构化字段去掉姓名与工号。
+ * 之后读经历、下结论时发给模型的内容由 blindRedactors 按人员的结构化字段去掉姓名与工号。
  */
 export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 	return defineQuery({

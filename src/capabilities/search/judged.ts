@@ -1,20 +1,17 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
-import type { Contacts } from "#/kernel/contact";
 import type { ExperienceType } from "#/kernel/experience";
 import { dots } from "#/kernel/format";
-import { blindRedactor } from "#/kernel/redaction";
 import type { SegmentVerdict } from "#/kernel/search/verification";
 import { profileModel } from "#/platform/ai/router";
 import { db } from "#/platform/db";
+import { blindRedactors, type Redact } from "#/platform/db/blind-redactors";
 import type { DbExecutor } from "#/platform/db/snapshot";
 import { rubricVersion, SEGMENT_CONTENT, verdictKey } from "./verdict";
 
-type SegmentRow = {
-	name: string;
-	emp_id: string | null;
+/** 经历原文，可能写着本人的姓名与联系方式；只能交给 segmentTexts 遮过再用。 */
+export type SegmentRow = {
 	person_id: string;
-	contacts: Partial<Contacts>[];
 	id: number;
 	content: string;
 	kind: "internal" | "external";
@@ -31,10 +28,7 @@ type SegmentRow = {
 };
 
 /** 故意不含起止时间（时效与时长由排序层处理）且不截断原文，避免模型因信息缺失持久化误判结论。 */
-function segmentText(
-	row: SegmentRow,
-	redact: (text: string) => string,
-): string {
+function segmentText(row: SegmentRow, redact: Redact): string {
 	const lines: string[] = [];
 	if (row.kind === "internal")
 		lines.push(
@@ -63,41 +57,37 @@ function segmentText(
 	return description ? `${header}\n简历原文：${description}` : header;
 }
 
-export async function readSegmentTexts(
+/** 在调用方的快照里取经历原文，只取得到这份快照看得见的段。 */
+export async function readSegments(
 	store: DbExecutor,
 	ids: readonly number[],
-) {
-	const out = new Map<
-		number,
-		{ content: string; text: string; redact: (text: string) => string }
-	>();
-	if (ids.length === 0) return out;
+): Promise<SegmentRow[]> {
+	if (ids.length === 0) return [];
 	const { rows } = await store.execute<SegmentRow>(sql`
-		select p.name, p.emp_id, e.person_id, e.id, ${SEGMENT_CONTENT} as content,
-			coalesce((select jsonb_agg(src.contacts) from profile_source src
-				where src.person_id = e.person_id and src.contacts is not null), '[]') as contacts, e.kind, e.experience_type, e.company, e.department,
+		select e.person_id, e.id, ${SEGMENT_CONTENT} as content, e.kind, e.experience_type, e.company, e.department,
 			e.department_path, e.title, e.seq_l1, e.seq_l2, e.seq_l3, e.description,
 			coalesce((
 				select json_agg(json_build_object(
 					'text', ph.text, 'engagement', ep.engagement) order by ph.text)
 				from experience_phrase ep join phrase ph on ph.id = ep.phrase_id
 				where ep.experience_id = e.id and ep.route = 'skill'), '[]') as skills
-		from experience e join person_card p on p.person_id = e.person_id
-		where e.id = any(${sql.param([...ids])}::int[])`);
-	for (const row of rows) {
-		const redact = blindRedactor({
-			names: [row.name],
-			empId: row.emp_id,
-			personId: row.person_id,
-			contacts: row.contacts,
-		});
-		out.set(row.id, {
-			content: row.content,
-			text: segmentText(row, redact),
-			redact,
-		});
-	}
-	return out;
+		from experience e where e.id = any(${sql.param([...ids])}::int[])`);
+	return rows;
+}
+
+/** 遮掉本人身份后可以交给模型的经历文字；快照结束之后调用。 */
+export async function segmentTexts(segments: readonly SegmentRow[]) {
+	const redactors = await blindRedactors(segments.map((row) => row.person_id));
+	return new Map(
+		segments.flatMap((row) => {
+			const redact = redactors.get(row.person_id);
+			if (!redact) return [];
+			const { content } = row;
+			return [
+				[row.id, { content, redact, text: segmentText(row, redact) }] as const,
+			];
+		}),
+	);
 }
 
 type Entry = SegmentVerdict & { criterion: string; content: string };

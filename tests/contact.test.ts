@@ -161,3 +161,17 @@ test("送给看不到人名的一方前，遮掉登记的姓名、工号、人�
 		"甲方交付 2021-03-01",
 	);
 });
+
+test("登记值与正文一边全角一边半角也遮得住；没有残留的正文保留原来的写法", () => {
+	const redact = blindRedactor({
+		names: ["Ｓａｍｐｌｅ Yi"],
+		empId: "YQ567",
+		personId: "P-0002",
+	});
+	assert.equal(
+		redact("ＹＱ５６７ 与 Sample Yi 负责（Ａ 类）指标"),
+		"*** 与 *** 负责(A 类)指标",
+	);
+	assert.equal(redact("ＹＱ５６７８ 是设备编号"), "ＹＱ５６７８ 是设备编号");
+	assert.equal(redact("YQ567 负责（Ａ 类）指标"), "*** 负责（Ａ 类）指标");
+});

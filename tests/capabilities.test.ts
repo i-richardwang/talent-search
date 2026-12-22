@@ -108,8 +108,12 @@ function surfaceOf(poolAccess: PoolAccess) {
 	const properties = (json as { properties?: Record<string, unknown> } | null)
 		?.properties;
 	return {
-		copilotTools: queriesFor(actor, "copilot").map((q) => q.toolName),
-		mcpTools: queriesFor(actor, "mcp").map((q) => q.toolName),
+		copilotTools: queriesFor(actor, "copilot", { zone: "workspace" }).map(
+			(q) => q.toolName,
+		),
+		mcpTools: queriesFor(actor, "mcp", { zone: "workspace" }).map(
+			(q) => q.toolName,
+		),
 		mcpOps: ops ? kindsIn(z.toJSONSchema(ops)) : [],
 		copilotOps: kindsIn(properties?.operations),
 		copilotDrafts: kindsIn(properties?.ambiguous),
@@ -307,27 +311,63 @@ test("只读能力按声明写审计：令牌拿到名单先记访问，读详�
 		});
 		const token = await authenticateApiToken(issued.token);
 		assert.ok(token);
-		await executeQuery(findPeople, session, "copilot", { q: "能力员工" });
+		await executeQuery(
+			findPeople,
+			session,
+			"copilot",
+			{ q: "能力员工" },
+			{ zone: "workspace" },
+		);
 		assert.deepEqual(await events("view"), []);
-		await executeQuery(findPeople, token, "mcp", { q: "能力员工" });
-		await executeQuery(findPeople, token, "mcp", { q: "查无此人" });
+		await executeQuery(
+			findPeople,
+			token,
+			"mcp",
+			{ q: "能力员工" },
+			{ zone: "workspace" },
+		);
+		await executeQuery(
+			findPeople,
+			token,
+			"mcp",
+			{ q: "查无此人" },
+			{ zone: "workspace" },
+		);
 		assert.deepEqual(await events("view"), [
 			{ text: null, person_ids: ["CAP-E1"] },
 		]);
-		await executeQuery(getPersonProfile, session, "copilot", {
-			personId: "CAP-E1",
-		});
+		await executeQuery(
+			getPersonProfile,
+			session,
+			"copilot",
+			{
+				personId: "CAP-E1",
+			},
+			{ zone: "workspace" },
+		);
 		assert.equal((await events("view")).length, 2);
-		const found = await executeQuery(searchTalent, token, "mcp", {
-			what: ["能力"],
-		});
+		const found = await executeQuery(
+			searchTalent,
+			token,
+			"mcp",
+			{
+				what: ["能力"],
+			},
+			{ zone: "workspace" },
+		);
 		assert.equal(found.total, 1);
 		assert.deepEqual(await events("search"), [
 			{ text: "能力", person_ids: null },
 		]);
 		assert.deepEqual((await events("view")).at(-1)?.person_ids, ["CAP-E1"]);
 		await assert.rejects(
-			executeQuery(listCandidates, sessionOf("none"), "mcp", {}),
+			executeQuery(
+				listCandidates,
+				sessionOf("none"),
+				"mcp",
+				{},
+				{ zone: "workspace" },
+			),
 			/需要外部人才库查看权限/,
 		);
 		assert.equal((await events("view")).length, 3);
@@ -345,11 +385,19 @@ test("只读能力按声明写审计：令牌拿到名单先记访问，读详�
 		assert.equal((await events("view")).length, 4, "找不到人不记访问");
 		for (const channel of ["copilot", "mcp"] as const)
 			await assert.rejects(
-				executeQuery(personPage, session, channel, { personId: "CAP-E1" }),
+				executeQuery(
+					personPage,
+					session,
+					channel,
+					{ personId: "CAP-E1" },
+					{ zone: "workspace" },
+				),
 				/只能在页面上/,
 			);
 		assert.equal(
-			queriesFor(session, "copilot").some((q) => q.id === personPage.id),
+			queriesFor(session, "copilot", { zone: "workspace" }).some(
+				(q) => q.id === personPage.id,
+			),
 			false,
 		);
 	});
@@ -367,7 +415,9 @@ test("模型所在的信任区只拿得到它能承接的工具：blind 区只�
 		const workspace = queriesFor(actor, "copilot", { zone: "workspace" });
 		assert.deepEqual(
 			workspace.map((q) => q.toolName),
-			queriesFor(actor, "copilot").map((q) => q.toolName),
+			queriesFor(actor, "copilot", { zone: "workspace" }).map(
+				(q) => q.toolName,
+			),
 		);
 		assert.ok(
 			workspace.some((q) => q.toolName === "find_people") &&
@@ -392,14 +442,26 @@ test("模型所在的信任区只拿得到它能承接的工具：blind 区只�
 			{ zone: "blind" },
 		);
 		assert.equal(overview.kind, "overview");
-		const levels = await executeQuery(discoverCatalog, actor, "mcp", {
-			relation: "person",
-			column: "education",
-		});
+		const levels = await executeQuery(
+			discoverCatalog,
+			actor,
+			"mcp",
+			{
+				relation: "person",
+				column: "education",
+			},
+			{ zone: "workspace" },
+		);
 		assert.equal(levels.kind, "values");
-		const unknown = await executeQuery(discoverCatalog, actor, "mcp", {
-			relation: "nowhere",
-		});
+		const unknown = await executeQuery(
+			discoverCatalog,
+			actor,
+			"mcp",
+			{
+				relation: "nowhere",
+			},
+			{ zone: "workspace" },
+		);
 		assert.equal(unknown.kind, "problem");
 	});
 });

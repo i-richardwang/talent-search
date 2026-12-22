@@ -96,7 +96,11 @@ const resolved = <T>(value: T | ((arg: never) => T), arg: unknown): T =>
 		? (value as (arg: unknown) => T)(arg)
 		: (value as T);
 
-type ZoneGate = { zone?: TrustZone };
+type ToolChannel = Exclude<Channel, "ui">;
+
+/** 助手与外部令牌背后都是模型，必须写明结果要进哪个信任区；页面直接给人看，不必写。 */
+type ToolContext = RunContext & { zone: TrustZone };
+type PageContext = RunContext & { zone?: TrustZone };
 
 function zoneRefusal(query: AnyQuery, zone: TrustZone | undefined) {
 	return zone && !zoneAllows(zone, query.privacy)
@@ -106,11 +110,11 @@ function zoneRefusal(query: AnyQuery, zone: TrustZone | undefined) {
 
 export function queriesFor(
 	actor: Actor,
-	channel: Exclude<Channel, "ui">,
+	channel: ToolChannel,
 	{
 		queries = QUERIES,
 		zone,
-	}: ZoneGate & { queries?: readonly AnyQuery[] } = {},
+	}: { queries?: readonly AnyQuery[]; zone: TrustZone },
 ): ToolQuery[] {
 	return queries.filter(
 		(q): q is ToolQuery =>
@@ -171,9 +175,23 @@ async function audit<I, O>(
 export async function executeQuery<O = Record<string, unknown>>(
 	query: TypedQuery<O>,
 	actor: Actor,
+	channel: ToolChannel,
+	raw: unknown,
+	context: ToolContext,
+): Promise<O>;
+export async function executeQuery<O = Record<string, unknown>>(
+	query: TypedQuery<O>,
+	actor: Actor,
+	channel: "ui",
+	raw: unknown,
+	context?: PageContext,
+): Promise<O>;
+export async function executeQuery<O = Record<string, unknown>>(
+	query: TypedQuery<O>,
+	actor: Actor,
 	channel: Channel,
 	raw: unknown,
-	{ zone, ...context }: RunContext & ZoneGate = {},
+	{ zone, ...context }: PageContext = {},
 ): Promise<O> {
 	const violation = zoneRefusal(query, zone);
 	if (violation) throw new TrustZoneViolation(violation);

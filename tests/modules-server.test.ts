@@ -564,7 +564,7 @@ test("内部寻访加AI 助手：只查人和清单、只整理清单操作", as
 			"list_sourcing_lists",
 			"get_sourcing_list",
 		];
-		const tools = queriesFor(actor, "copilot");
+		const tools = queriesFor(actor, "copilot", { zone: "workspace" });
 		assert.deepEqual(
 			tools.map((tool) => tool.toolName),
 			reads,
@@ -579,9 +579,15 @@ test("内部寻访加AI 助手：只查人和清单、只整理清单操作", as
 			(tool) => tool.toolName === "get_sourcing_list",
 		);
 		assert.ok(listTool);
-		const listPayload = (await executeQuery(listTool, actor, "copilot", {
-			listId: list,
-		})) as { members: Record<string, unknown>[] };
+		const listPayload = (await executeQuery(
+			listTool,
+			actor,
+			"copilot",
+			{
+				listId: list,
+			},
+			{ zone: "workspace" },
+		)) as { members: Record<string, unknown>[] };
 		assert.deepEqual(listPayload.members.map((m) => m.personId).sort(), [
 			"MOD-E1",
 			"MOD-E2",
@@ -670,7 +676,7 @@ test("关闭寻访清单只开外部人才库与助手：跟进不读清单、�
 			},
 			{ kind: "session" },
 		);
-		const tools = queriesFor(actor, "copilot");
+		const tools = queriesFor(actor, "copilot", { zone: "workspace" });
 		const followTool = tools.find(
 			(tool) => tool.toolName === "list_follow_ups",
 		);
@@ -679,10 +685,16 @@ test("关闭寻访清单只开外部人才库与助手：跟进不读清单、�
 			describeQuery(followTool, actor, "copilot"),
 			/所在清单|寻访清单/,
 		);
-		const followPayload = (await executeQuery(followTool, actor, "copilot", {
-			view: "owned",
-			today: "2026-12-16",
-		})) as { people: Record<string, unknown>[] };
+		const followPayload = (await executeQuery(
+			followTool,
+			actor,
+			"copilot",
+			{
+				view: "owned",
+				today: "2026-12-16",
+			},
+			{ zone: "workspace" },
+		)) as { people: Record<string, unknown>[] };
 		assert.equal(followPayload.people.length, 1);
 		assert.equal("lists" in (followPayload.people[0] ?? {}), false);
 

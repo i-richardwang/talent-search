@@ -1,18 +1,16 @@
 import "@tanstack/react-start/server-only";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import type { Contacts } from "#/kernel/contact";
-import { blindRedactor } from "#/kernel/redaction";
 import { sqlParameters } from "#/kernel/sql";
 import { recordPeople } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
+import { blindRedactors } from "#/platform/db/blind-redactors";
 import {
 	readConclusions,
 	saveConclusions,
 	storable,
 } from "#/platform/db/conclusion";
 import { withReadSnapshot } from "#/platform/db/snapshot";
-import type { Queryable } from "#/platform/db/transaction";
 import {
 	type DeriveKind,
 	deriveStandard,
@@ -149,24 +147,14 @@ type InputText = { title: string; company: string; description: string };
  * 缺结论的输入各取一段经历作代表，编号就是这段经历的编号。
  * 解析方属于不可见人名的一档：原文里出现的本人姓名、工号、人员编号与登记的联系方式先遮掉再交出。
  */
-async function pendingInputs(
-	client: Queryable,
-	{ kind, limit, part, parts }: DeriveClaim,
-) {
-	const standard = await deriveStandard(client);
-	const spec = standard[kind];
-	const { bind, values } = sqlParameters();
-	const { rows } = await client.query<
-		InputText & {
-			id: number;
-			key: string;
-			person_id: string;
-			names: string[];
-			emp_id: string | null;
-			contacts: Partial<Contacts>[];
-		}
-	>(
-		`with due as (
+async function pendingInputs({ kind, limit, part, parts }: DeriveClaim) {
+	const { standard, rows } = await withReadSnapshot("all", async (client) => {
+		const standard = await deriveStandard(client);
+		const { bind, values } = sqlParameters();
+		const { rows } = await client.query<
+			InputText & { id: number; key: string; person_id: string }
+		>(
+			`with due as (
 			select min(e.id) as id from experience e
 			where ${modelInput(kind, standard)} and ${pendingDerive(kind, standard, bind)}
 				and ${unanswered(kind, standard, bind)}
@@ -174,50 +162,47 @@ async function pendingInputs(
 			having min(e.id) % ${bind(parts)}::int = ${bind(part)}::int
 			order by 1 limit ${bind(limit)}::int
 		)
-		select e.id,e.derive_input_key as key,e.person_id,e.title,e.company,e.description,m.emp_id,
-			array(select distinct src.name from profile_source src where src.person_id=e.person_id) as names,
-			coalesce((select jsonb_agg(src.contacts) from profile_source src
-				where src.person_id=e.person_id and src.contacts is not null),'[]') as contacts
-		from due join experience e on e.id=due.id
-		left join employment m on m.person_id=e.person_id
-		order by e.id`,
-		values,
-	);
+		select e.id,e.derive_input_key as key,e.person_id,e.title,e.company,e.description
+		from due join experience e on e.id=due.id order by e.id`,
+			values,
+		);
+		return { rows, standard };
+	});
+	const redactors = await blindRedactors(rows.map((row) => row.person_id));
+	const spec = standard[kind];
 	return {
 		personIds: rows.map((row) => row.person_id),
 		instructions: spec.system,
 		schema: spec.schema,
 		tree: standard.tree,
 		standard: spec.version,
-		inputs: rows.map((row) => {
-			const redact = blindRedactor({
-				names: row.names,
-				empId: row.emp_id,
-				personId: row.person_id,
-				contacts: row.contacts,
-			});
-			return {
-				id: row.id,
-				key: row.key,
-				source: {
-					title: row.title,
-					company: row.company,
-					description: row.description,
-				},
-				title: redact(row.title),
-				company: redact(row.company),
-				description: redact(row.description),
-			};
-		}),
+		inputs: rows.flatMap(
+			({ id, key, person_id, title, company, description }) => {
+				const redact = redactors.get(person_id);
+				if (!redact) return [];
+				return [
+					{
+						id,
+						key,
+						source: { title, company, description },
+						title: redact(title),
+						company: redact(company),
+						description: redact(description),
+					},
+				];
+			},
+		),
 	};
 }
 
 /** 内置处理器领题：带上输入键和原文，作答后凭输入键直接写结论。 */
 export async function claimDeriveInputs(kind: DeriveKind, limit: number) {
-	const { personIds: _people, ...batch } = await withReadSnapshot(
-		"all",
-		(client) => pendingInputs(client, { kind, limit, part: 0, parts: 1 }),
-	);
+	const { personIds: _people, ...batch } = await pendingInputs({
+		kind,
+		limit,
+		part: 0,
+		parts: 1,
+	});
 	return batch;
 }
 
@@ -244,9 +229,7 @@ export async function saveDeriveAnswer(
 
 /** 外部领题：只给编号与遮过的文字，并写读取审计。 */
 export async function claimDeriveBatch(claim: DeriveClaim) {
-	const batch = await withReadSnapshot("all", (client) =>
-		pendingInputs(client, claim),
-	);
+	const batch = await pendingInputs(claim);
 	await recordPeople(pool, {
 		action: "derive-read",
 		personIds: batch.personIds,

@@ -146,7 +146,9 @@ async function liveClaim(
 
 async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
 	const { withSearchFacts } = await import("#/capabilities/search/execute");
-	const { readSegmentTexts } = await import("#/capabilities/search/judged");
+	const { readSegments, segmentTexts } = await import(
+		"#/capabilities/search/judged"
+	);
 	const trial = await withSearchFacts(
 		{ conditions: claims },
 		"all",
@@ -163,7 +165,7 @@ async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
 			const facts = candidateFacts
 				.filter((f) => chosen.has(f.personId))
 				.map((f) => ({ ...f, verdict: null, matchScore: null }));
-			const rows = await readSegmentTexts(store, [
+			const segments = await readSegments(store, [
 				...new Set(facts.map((f) => f.id)),
 			]);
 			return {
@@ -171,12 +173,17 @@ async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
 				claims,
 				facts,
 				population: people.length,
-				texts: new Map([...rows].map(([id, row]) => [id, row.text])),
+				segments,
 			};
 		},
 	);
 	if (!trial) throw new Error("实验查询无法执行或超过检索上限");
-	return trial;
+	const { segments, ...rest } = trial;
+	const texts = await segmentTexts(segments);
+	return {
+		...rest,
+		texts: new Map([...texts].map(([id, { text }]) => [id, text])),
+	};
 }
 
 function textOf(trial: Trial, id: number) {

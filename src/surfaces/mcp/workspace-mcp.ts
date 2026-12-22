@@ -59,6 +59,9 @@ function previewStatuses(actor: Actor) {
 		: "status（ready 可以执行 / blocked 不能执行，看 reason）";
 }
 
+/** 外部助手替令牌持有人读，看得到的与站内助手一样多。 */
+const ZONE = "workspace";
+
 const HALTED = {
 	needs_confirm:
 		"这批操作没有执行：其中有需要先确认的项。把 items 给用户看，确认后带上这里的 digest 再提交一次。",
@@ -100,7 +103,11 @@ export function createWorkspaceMcp(actor: Actor) {
 		name: "talent-search-workspace",
 		version: "1.0.0",
 	});
-	for (const query of queriesFor(actor, "mcp", { queries: workspaceQueries() }))
+	const queries = queriesFor(actor, "mcp", {
+		queries: workspaceQueries(),
+		zone: ZONE,
+	});
+	for (const query of queries)
 		server.registerTool(
 			query.toolName,
 			{
@@ -117,7 +124,12 @@ export function createWorkspaceMcp(actor: Actor) {
 						: { readOnlyHint: true, openWorldHint: false },
 			},
 			(input, ctx) =>
-				settle(executeQuery(query, actor, "mcp", input, runContextOf(ctx))),
+				settle(
+					executeQuery(query, actor, "mcp", input, {
+						...runContextOf(ctx),
+						zone: ZONE,
+					}),
+				),
 		);
 	const operations = operationsSchemaFor(actor, "mcp");
 	if (!operations) return server;

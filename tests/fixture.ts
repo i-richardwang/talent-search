@@ -1071,7 +1071,7 @@ export async function conclude(
 	title?: string,
 ) {
 	const { db } = await import("#/platform/db");
-	const { saveVerdicts, readSegmentTexts } = await import(
+	const { saveVerdicts, readSegments } = await import(
 		"#/capabilities/search/judged"
 	);
 	const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
@@ -1082,15 +1082,15 @@ export async function conclude(
 			and (${title ?? null}::text is null or title = ${title ?? null})
 		group by person_id, content_key`);
 	const segments = await withCorpusSnapshot({ chain: rootTurnId }, (store) =>
-		readSegmentTexts(
+		readSegments(
 			store,
 			rows.map((row) => row.id),
 		),
 	);
-	if (segments.size !== rows.length || rows.length === 0)
+	if (segments.length !== rows.length || rows.length === 0)
 		throw new Error(`没有找到要存结论的经历：${personIds.join("、")}`);
 	await saveVerdicts(
-		[...segments.values()].map(({ content }) => ({
+		segments.map(({ content }) => ({
 			criterion,
 			content,
 			verdict: fits ? "fit" : "unfit",

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
-import { account, ORG, seed, setup } from "./fixture";
+import { account, addSource, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
@@ -12,7 +12,9 @@ const { findPhrases, suggest } = await import("#/capabilities/search/search");
 const { discover } = await import("#/capabilities/search/discover");
 const { listTerms } = await import("#/capabilities/corpus/terms");
 const { personDetail, peoplePage } = await import("#/capabilities/people/data");
-const { readSegmentTexts } = await import("#/capabilities/search/judged");
+const { readSegments, segmentTexts } = await import(
+	"#/capabilities/search/judged"
+);
 const { createTurn } = await import("#/capabilities/search/turn-store");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
@@ -157,16 +159,61 @@ describe("查询理解的工具和读经历", () => {
 		const { rows } = await db.execute<{ id: number; person_id: string }>(
 			sql`select id, person_id from experience`,
 		);
-		const texts = await withCorpusSnapshot({ chain }, (store) =>
-			readSegmentTexts(
+		const segments = await withCorpusSnapshot({ chain }, (store) =>
+			readSegments(
 				store,
 				rows.map((r) => r.id),
 			),
 		);
 		assert.deepEqual(
-			[...texts.keys()],
+			segments.map((s) => s.id),
 			rows.filter((r) => r.person_id === "R1").map((r) => r.id),
 		);
+	});
+});
+
+describe("交给模型的经历文字不因查看者而异", () => {
+	test("别名、工号和联系方式登记在查看者看不到的资料里，也照样遮掉", async () => {
+		await addSource({
+			personId: "R1",
+			kind: "recruiting_batch",
+			range: { visibility: "org", orgPath: `${ORG}>金融事业部` },
+			parsed: {
+				name: "合成曾用名",
+				contacts: { phone: "", email: "", wechat: "former_handle" },
+				education: "",
+				school: "",
+				major: "",
+				graduationYear: null,
+				recruitment: "",
+				experiences: [],
+			},
+		});
+		const { pool } = await import("#/platform/db");
+		const {
+			rows: [who],
+		} = await pool.query<{ id: number; emp_id: string }>(
+			`update experience e set description=$1 || m.emp_id from employment m
+			 where e.person_id='R1' and m.person_id='R1' returning e.id, m.emp_id`,
+			["合成曾用名（合成出行甲，former_handle）负责运力调度，工号 "],
+		);
+		assert.ok(who);
+		const seen = async (account: string) => {
+			const { turnId } = await createTurn(account, {
+				kind: "spec",
+				spec: query(everyone),
+			});
+			const segments = await withCorpusSnapshot({ chain: turnId }, (store) =>
+				readSegments(store, [who.id]),
+			);
+			return (await segmentTexts(segments)).get(who.id)?.text;
+		};
+		const text = await seen(ride);
+		assert.match(
+			text ?? "",
+			/\*\*\*（\*\*\*，\*\*\*）负责运力调度，工号 \*\*\*$/,
+		);
+		assert.equal(text, await seen(await account("hr.all", [ORG])));
 	});
 });
 
