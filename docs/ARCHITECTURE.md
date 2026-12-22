@@ -13,11 +13,11 @@
 | # | 原语 | 数学定义 | 核心实现 |
 | --- | --- | --- | --- |
 | **1** | **来源（Source）** | HRIS 员工快照、PDF 简历与招聘批次地位完全平等，均是一份带强类型档案列与可见标签的 `profile_source`。`person` 退回纯身份锚点（`person_id` + 全公司口径 `is_employee`）；身份、教育、经历、雇佣与面试记录各自通过复合外键直属唯一一份来源，删除来源即级联清理其事实。 | [`schema.ts`](../src/platform/db/schema.ts)、[`profile.ts`](../src/capabilities/ingestion/profile.ts)、[`sync.ts`](../src/capabilities/corpus/sync.ts) |
-| **2** | **可见标签（Visibility）** | 只有 `public`、`org(org_path)`、`private` 三种口径与唯一判定谓词 `orgContains`。HRIS 资料的“任职部门落在账号范围内”与外部资料的“指定组织可见”数学上是同一个谓词；全库唯一视图 `visible_source` 派生出所有事实表的行级安全策略。 | [`access.ts`](../src/platform/db/access.ts)、[`schema.ts`](../src/platform/db/schema.ts) |
-| **3** | **结论（Conclusion）** | 凡生成式模型对内容的纯函数输出——经历核验（`assess`）、能力抽取（`extract`）、序列对齐（`align`）、词表归类（`review`）、PDF 视觉解析（`resume_parse`）——统一按 `(kind, fn_version, input_key) → output` 存入不可变/可覆盖的 `conclusion` 表。无全局写者锁，任意并发安全；核验代数将「已知最佳结论（`status`）」与「是否读全（`complete`）」严格拆为两个正交分量。 | [`conclusion.ts`](../src/platform/db/conclusion.ts)、[`verification.ts`](../src/kernel/search/verification.ts)、[`solver.ts`](../src/agents/corpus/solver.ts) |
-| **4** | **运行（Run）** | 一行带租约（`lease_until`）与取消位（`cancel_requested_at`）的 `run` 状态，配一张只追加的单调序号 `run_event` 事件表。统一承载站内助手、搜索编译、后台语料任务与简历导入；本进程内存快路径推送 + 跨实例/断线按 `afterSeq` 从库续读，读取永不改库，重启与多实例天然无状态。 | [`run.ts`](../src/platform/db/run.ts)、[`run-sse.ts`](../src/surfaces/http/run-sse.ts)、[`run-stream.ts`](../src/routes/-lib/run-stream.ts) |
-| **5** | **操作（Operation）** | 每项业务写操作全仓只有**一个事务内函数 `execute(tx, actor, op, options)`**。**预检**即整批在单一事务中逐项 `SAVEPOINT` 试做并计算对照摘要后无条件 **`ROLLBACK`**（批内后项天然可见前项效果）；**提交**在同一事务内校验摘要一致、逐项 `SAVEPOINT` 落库、写入渠道审计与幂等回执 `operation_commit` 后原子 **`COMMIT`**。 | [`executor.ts`](../src/capabilities/executor.ts)、[`registry.ts`](../src/capabilities/registry.ts)、[`commit.ts`](../src/capabilities/workspace/commit.ts) |
-| **6** | **条件树（ConditionTree）** | 模型仍写最熟悉的 SQL，但提交时经 `libpg-query` 解析并下沉为封闭、强类型的 `Predicate` 谓词树（不能无损投影中文说明的 SQL 当场退回重写）。执行用参数化 SQL 与面向 HR 的中文说明均为这棵树的两个全函数无损投影；关键词表单与 AI 自然语言共享同一条不可变 `search_turn` 链。 | [`predicate.ts`](../src/kernel/search/predicate.ts)、[`predicate-sql.ts`](../src/platform/db/predicate-sql.ts)、[`predicate-explain.ts`](../src/kernel/search/predicate-explain.ts) |
+| **2** | **可见标签（Visibility）** | 人员资料只有 `public` 与 `org(org_path)` 两种口径（HRIS 恒为 `org`，空路径仅对 `*` 范围可见），寻访清单只有 `private` 与 `org(org_path)` 两种口径；两者共用唯一组织判定谓词 `orgContains` / `orgVisibleToViewer`。全库唯一视图 `visible_source` 派生全部事实表的行级安全策略。 | [`access.ts`](../src/platform/db/access.ts)、[`schema.ts`](../src/platform/db/schema.ts) |
+| **3** | **结论（Conclusion）** | 凡生成式模型对内容的纯函数输出——经历核验（`assess`）、能力抽取（`extract`）、序列对齐（`align`）、词表归类（`review`）、PDF 视觉解析（`resume_parse`）——统一按 `(kind, fn_version, input_key) → output` 存入 `conclusion` 表（`assess` 采用可前缀扫描的 `criterionKey:segmentContent` 键配专用部分索引）。废除旧全局写者锁，改由严格四级全局锁序保证无环并发；核验代数将「已知最佳结论（`status`）」与「是否读全（`complete`）」拆为正交双分量。 | [`conclusion.ts`](../src/platform/db/conclusion.ts)、[`verdict.ts`](../src/capabilities/search/verdict.ts)、[`verification.ts`](../src/kernel/search/verification.ts)、[`locks.ts`](../src/platform/db/locks.ts) |
+| **4** | **运行（Run）** | 一行带租约（`lease_until`）与取消位（`cancel_requested_at`）的 `run` 状态，配一张只追加单调序号 `run_event` 事件表。统一承载站内助手、搜索编译、后台语料任务与简历导入；`copilot_message` 只存定稿，进行中的回复只在运行事件里，由单一纯函数 `foldCopilotEvents` 折叠渲染与崩溃恢复；`run.signal` 全链路贯通并接入优雅停机，读取永不改库。 | [`run.ts`](../src/platform/db/run.ts)、[`event-stream.ts`](../src/surfaces/http/event-stream.ts)、[`run-stream.ts`](../src/routes/-lib/run-stream.ts) |
+| **5** | **操作（Operation）** | 每项业务写操作全仓只有**一个事务内函数 `execute(tx, actor, op)`**，不知预检与提交之分。预检与提交均为**单趟执行**：预检在事务内真做一遍算对照与摘要后 `ROLLBACK`；提交在同一事务内先按主体编号有序加锁，只真做一遍、持锁用本次真实结果校验摘要——漂移或缺确认则整批回滚并交回最新预检，通过则同事务落全渠道审计与带 `ops_hash` 的幂等回执 `operation_commit` 后原子 `COMMIT`。 | [`executor.ts`](../src/capabilities/executor.ts)、[`registry.ts`](../src/capabilities/registry.ts)、[`commit.ts`](../src/capabilities/workspace/commit.ts) |
+| **6** | **条件树（ConditionTree）** | 模型仍写最熟悉的 SQL，提交时经 `libpg-query` 解析下沉为封闭强类型 `Predicate` 谓词树（畸形条件严格拒绝、绝不静默丢弃；全部否定谓词统一以 `includeNull` 表达空值语义）。执行用参数化 SQL 与面向 HR 的中文说明均为这棵树的两个全函数无损投影；关键词与 AI 自然语言共享同一条不可变 `search_turn` 链。 | [`predicate.ts`](../src/kernel/search/predicate.ts)、[`predicate-sql.ts`](../src/platform/db/predicate-sql.ts)、[`predicate-explain.ts`](../src/kernel/search/predicate-explain.ts) |
 
 ---
 
@@ -107,9 +107,9 @@ flowchart TB
 
 数据库结构演进完全由 [`migrations/`](../migrations/) 下按序号排列、带 SHA-256 校验和的 SQL 迁移文件驱动，由 [`src/platform/db/migrations.ts`](../src/platform/db/migrations.ts) 执行并登记到 `schema_migrations`：
 
-- **三处同源**：生产部署（`bun run db:migrate`）、演示环境（`bun run demo`）与所有隔离集成测试（[`scripts/evaluation/database.ts`](../scripts/evaluation/database.ts) 的临时 schema）运行同一份迁移引擎与同一批 SQL 文件，已执行的迁移禁止篡改。
+- **三处同源与启动目录无关**：生产部署（`bun run db:migrate`）、演示环境（`bun run demo`）与所有隔离集成测试（[`scripts/evaluation/database.ts`](../scripts/evaluation/database.ts) 的临时 schema）运行同一份迁移引擎与同一批 SQL 文件，已执行的迁移禁止篡改。`resolveMigrationsDir` 从模块路径向上定位 `migrations/`（再回退 `process.cwd()`），不依赖服务启动目录。
 - **零 DDL Web 运行时**：[`src/platform/db/ready.ts`](../src/platform/db/ready.ts) 在进程首次读取前执行纯只读核验（检查迁移版本、校验和、门控视图、RLS 开关与策略完整性，以及 `session_user` 对 `talent_reader`/`talent_query` 的 `SET` 权限）。线上 Web 进程不再执行 `CREATE ROLE`、`GRANT` 或 `ALTER POLICY`，数据库账号无需 `CREATEROLE` 或 DDL 权限。
-- **结构漂移守卫**：[`tests/migrations.test.ts`](../tests/migrations.test.ts) 逐项比对 `schema.ts` 与迁移后数据库的表、列、约束、索引、视图定义与 RLS 策略条件，并对每次跨版本升级做真实数据保真验证。
+- **结构漂移守卫**：[`tests/migrations.test.ts`](../tests/migrations.test.ts) 逐项比对 `schema.ts` 与迁移后数据库的表、列、约束、索引、视图定义与 RLS 策略条件，并对每次跨版本升级（`0001 → 0009`）做真实数据保真验证。
 
 ### 2. AI 编译器运行时与计量
 
@@ -123,47 +123,52 @@ flowchart TB
 ### 3. 搜索全链路：条件树编译 → 确定性秒出名单 → 视口按人核验
 
 1. **单一条件树与单链搜索**：
-   - AI 搜索由 `understand` 作为 `search_compile` 运行推进（`GET /api/search/compile` SSE 流式推送轨迹、`DELETE /api/search/compile` 随时中止），提交时 `sandbox.ts` 一次性解析 SQL 为封闭 `Predicate` 树；无法无损翻译为中文说明的写法当场拒绝重写。
-   - 关键词搜索在前端/核心层直接构造 `Predicate` 条件树，写入同一条 `search_turn` 链，下一轮可直接用自然语言追问或由 AI 助手接手微调。
-2. **确定性执行与统一排序代数**：
+   - AI 搜索由 `understand` 作为 `search_compile` 运行推进（`GET /api/search/compile` SSE 流式推送轨迹、`DELETE /api/search/compile` 随时中止），提交时 `sandbox.ts` 一次性解析 SQL 为封闭 `Predicate` 树；无法无损翻译为中文说明的写法当场拒绝重写，畸形条件严格拒收（绝不静默丢弃）。所有否定类列谓词统一用 `includeNull` 表达空值语义，在 SQL 三值逻辑与中文说明间逐项对齐。
+   - 关键词搜索在前端/核心层直接构造 `Predicate` 条件树，写入同一条 `search_turn` 链，下一轮可直接用自然语言追问或由 AI 助手接手微调；历史升级无法无损转换的旧条件保留原名称并标记 `off: "legacy"`，不悄悄放宽名单。
+2. **确定性执行、前缀索引核验读取与统一排序代数**：
    - `execute.ts` 在同一授权快照内由 `predicate-sql.ts` 生成参数化 SQL（匹配经历以数组参数传入，无需每请求建临时表 `hit`），在 `talent_query` 角色下执行；`catalog.experience` 自动对跨来源同 `content_key` 经历去重，并在不读公司列时保持规划器连接消除。
+   - 核验结论以纯文本 `IMMUTABLE` 指纹构造拼接键 `criterionKey:segmentContent`（`assess-v4`），无字面 `patterns` 的纯判据搜索使用防泄漏范围比较（`~>=~` / `~<~`）直击 `conclusion_assess_prefix` 部分索引，避免在 RLS 下全表哈希扫描 `experience`。
    - 排序（[`rank.ts`](../src/capabilities/search/rank.ts)）与核验（[`verification.ts`](../src/kernel/search/verification.ts)）共享同一套 `claimStatusOf` / `personStatusOf` 代数：候选集、总数与分面严格缓存透明；打分阶段剔除已判 `unfit` 段的工龄/近因与加分贡献，`borderline` 连续使用其 1–100 分值，`must` 全不符与带判据 `exclude` 命中完全对偶沉底。
-3. **双分量核验与显式重验**：
+3. **双分量核验、共用 SSE 心跳与显式重验**：
    - 每条带判据条件同时产出 `status`（已知最佳结论：`fit`/`borderline`/`pending`/`unfit`/`absent`）与 `complete`（该条件全部命中段是否均已核验）。`needsVerification` 检查 `!complete`，彻底杜绝“已有 `borderline` 缓存时漏核其余未读段”的缓存不透明漏洞。
-   - `POST /api/search/verify` 无状态流式逐人推送 `person`（含人员结论与逐段结论，与刷新态严格同构），支持 `force: true` 按人强制重验并覆盖 `conclusion` 缓存，单人超时在 `assessGate` 放行后计时，进程内由 `singleflight` 合并相同核验。
+   - `POST /api/search/verify` 经共用 [`event-stream.ts`](../src/surfaces/http/event-stream.ts)（含 15s keepalive）无状态流式逐人推送 `person`（含人员结论与逐段结论，与刷新态严格同构），支持 `force: true` 按人强制重验并覆盖 `conclusion` 缓存，单人超时在 `assessGate` 放行后计时，进程内由 `singleflight` 合并相同核验。
 
-### 4. 离线语料、确定性简历解析与无锁并发
+### 4. 离线语料、确定性简历解析与可证明无环锁序
 
-- **无全局写者锁**：因为每份来源独占其事实行且所有模型产物写入内容寻址 `conclusion` 表，旧的全局 `CORPUS_LOCK` 已彻底删除。在线联系、跟进、寻访清单与简历上传仅使用普通行锁短事务 `withTransaction`；HRIS 同步在锁外完成数据提取与构建，仅在短写事务内持有 schema 级 `talent_sync` 锁。
-- **确定性简历流水线**：[`resume-parser.ts`](../src/agents/ingestion/resume-parser.ts) 确定性读取 PDF 全部页文字（≤6 页全页配图，>6 页对低字数扫描页配图并按每批 ≤6 图分段合并），以强类型 `resumeSchema` 发起 `runStructured`，结果按 PDF SHA-256 缓存在 `conclusion`（文件经 10 分钟宽限期回收时同步清理）。
+- **废除全局语料写者锁，确立四级全局锁序（[`locks.ts`](../src/platform/db/locks.ts)）**：全库不再有阻塞一切写入的单一会话锁，跨表写事务统一使用带 `current_schema()` 的 64 位事务级建议锁，按严格偏序获取：**① `syncLock` → ② `identityLock` → ③ `termLock` → ④ `phraseSharedLock` / `phraseExclusiveLock` → 业务行**。
+  - 所有写入经历与说法的业务事务只持共享锁 `phraseSharedLock`；孤立说法回收 `pruneOrphanPhrases` 抽离为独立短 GC 事务（仅持 `phraseExclusiveLock` 且不等任何业务行锁），从结构上消灭 AB-BA 死锁。
+  - HRIS 同步在事务外完成数据提取与构建，写事务内按 `syncLock → identityLock` 排队并仅定向清理本次失去人事资料的孤儿 `person`，绝不误删并发发布的外部资料。
+  - `conclusion` 的函数版本按场景显式分层：在线强一致场景（`assess`、`resume_parse`）将模型名编入 `fn_version`；离线大语料场景（`extract`、`align`、`review`）按语义版本与提示词/目录指纹失效、模型名记于元数据列 `model`。
+- **确定性简历流水线**：[`resume-parser.ts`](../src/agents/ingestion/resume-parser.ts) 确定性读取 PDF 全部页文字（≤6 页全页配图，>6 页对低字数扫描页配图并按每批 ≤6 图分段合并），透传 `run.signal`，以强类型 `resumeSchema` 发起 `runStructured`，结果按 PDF SHA-256 缓存在 `conclusion`（文件经 10 分钟宽限期回收时同步清理）。
 - **轻量词表归一化**：全面退役独立的 `EMBED_*` 向量服务，词表近邻直接由字符二元组重叠与经历共现统计在毫秒内完成，审查判定以有预算的小批并发写入 `conclusion`。
+- **统一有效联系日**：`person_touch` 落盘同日历时区的 `recorded_day`，全系统有效联系日统一为 `coalesce(touched_at, recorded_day)`，使名片最近联系日、`catalog.touch`、搜索筛选「从未联系」与按登记日封顶的保护期四处口径完全一致。
 
-### 5. Capability Kernel、统一运行总线与单一前端壳
+### 5. Capability Kernel、纯粹运行总线与单一前端壳
 
 - **Capability Kernel（`catalog.ts` + `executor.ts`）**：
-  - 全部查询与命令按 `(部署模块, 账号能力, 通道, 信任区)` 动态裁剪 Schema 与权限（彻底去除旁路标志 `Actor.canWrite`）；删除与管理类命令类型级锁死 `["ui"]`。
-  - 写命令统一为单一事务内 `execute`：预检经 `withDryRun` + 逐项 `SAVEPOINT` 试做返回对照与 SHA-256 摘要后回滚；提交经 `commitWithin` 复算核验摘要（防止预检后数据漂移或未确认接管保护期）、同事务落审计与 `operation_commit` 幂等回执（AI 助手提议确认与业务写入同事务提交，永不僵死）。
-- **前端三件套收敛**：
-  1. **路由加载与精准刷新**：`__root__.tsx` 客户端缓存 `currentUser()` 与 `deployment`，消除导航与切人瀑布；服务端 [`history.ts`](../src/capabilities/workspace/history.ts) 统一分页合并对话与独立搜索历史；写操作后通过 [`refresh.ts`](../src/routes/-lib/refresh.ts) 精准刷新受影响列表与同屏详情。
-  2. **单一运行订阅**：[`run-stream.ts`](../src/routes/-lib/run-stream.ts) 统一订阅编译与助手 SSE（带 `afterSeq` 续传与 15s 心跳），助手会话严格归属当前标签页，杜绝跨标签页导航劫持；后台总览页仅用单一可见性感知的 [`poll.ts`](../src/routes/-lib/poll.ts)。
-  3. **单一空间分栏**：[`app-layout.tsx`](../src/components/ui/app-layout.tsx) 以 880px 单一断点与容器查询（`@md:`/`@lg:`）统一全站主从分栏与聚焦详情，删除 `/s/$turnId` 独立分栏与命令式 DOM 搬运（恢复详情 SSR），窄窗不覆写持久化导航偏好。
+  - 全部查询与命令按 `(部署模块, 账号能力, 通道, 信任区)` 动态裁剪 Schema 与权限（非 UI 通道的 `zone` 参数由 TypeScript 编译期强制必填）；删除与管理类命令类型级锁死 `["ui"]`。
+  - 写命令收敛为**单趟执行 + 唯一 `digest` 确认机制**：删除一切双轨确认字段与双套参数 Schema；提交前按主体编号有序加锁（`lockSubjects`），整批只真实执行一遍并持锁验指纹——漂移或缺确认即回滚并返回最新预检与 `digest`（彻底消灭两遍执行间的锁释放时间窗）；页面单按钮提交（`submitCommand`）、AI 助手提议卡片（整批重检 + 必带 `digest`）与 MCP `commit_operations`（带 `digest` 与可选 `idempotencyKey`）共用同一条执行通道，重放时按 `current_schema()` 锁键并校验 `ops_hash`。
+- **纯粹运行总线与前端收敛**：
+  1. **消息只存定稿**：`copilot_message` 仅允许 `done` / `stopped` / `failed` 终态，进行中的回复只存在于 `run` + `run_event`，由 [`foldCopilotEvents`](../src/kernel/workspace-ops.ts) 统一负责前端流式渲染、服务端定稿落盘与崩溃后只读/补记恢复；后台任务与简历解析全链路尊重 `run.signal`，优雅停机时 [`shutdown.ts`](../src/platform/runtime/shutdown.ts) 主动中止本进程活跃运行。
+  2. **路由加载与精准刷新**：`__root__.tsx` 客户端缓存 `currentUser()` 与 `deployment`，消除导航与切人瀑布；服务端 [`history.ts`](../src/capabilities/workspace/history.ts) 统一分页合并对话与独立搜索历史；写操作后通过 [`refresh.ts`](../src/routes/-lib/refresh.ts) 精准刷新受影响列表与同屏详情。
+  3. **单一运行订阅与单一空间分栏**：[`run-stream.ts`](../src/routes/-lib/run-stream.ts) 统一订阅编译与助手 SSE（带 `afterSeq` 续传与 15s 心跳），助手会话严格归属当前标签页；[`app-layout.tsx`](../src/components/ui/app-layout.tsx) 以 880px 单一断点与容器查询（`@md:`/`@lg:`）统一全站主从分栏与聚焦详情，恢复 `/s/$turnId/p/$personId` SSR。
 
 ---
 
 ## 五、四维纵深安全与审计模型
 
 1. **三级模型信任区（[`trust-zones.ts`](../src/kernel/trust-zones.ts)、[`router.ts`](../src/platform/ai/router.ts)）**：
-   - `blind`（`understanding` / `assess` / `extract` / `align` / `review`）：系统自有经历与目录数据仅经单一精确字段脱敏器 [`blindRedactor`](../src/kernel/redaction.ts) 剔除登记姓名、工号、编号与联系方式后进入，绝不跨区借用端点。
-   - `workspace`（`copilot`，含联系纪要整理；不再设独立 `TOUCH_*`）：可发送当前账号可见的姓名、清单与联系纪要；本地可回退 `LLM_*`，生产须指独立合规端点。
+   - `blind`（`understanding` / `assess` / `extract` / `align` / `review`）：系统自有经历与目录数据进入 `blind` 前必须经查看者无关的唯一脱敏源 [`blindRedactors`](../src/platform/db/blind-redactors.ts) + [`blindRedactor`](../src/kernel/redaction.ts)（聚合该人全库所有来源的姓名、工号、编号与联系方式，并做 NFKC 全角兜底），绝不受当前查看者 RLS 裁剪而漏遮或污染共享缓存，绝不跨区借用端点。
+   - `workspace`（`copilot`，含联系纪要整理；不再设独立 `TOUCH_*`）：可发送当前账号可见的姓名、清单与联系纪要；本地可回退 `LLM_*`，生产须指独立合规端点；非 UI 通道（`copilot` / `mcp`）取/执行只读能力在类型上强制必传 `zone`。
    - `offline-pii`（`resume`）：含完整 PII 的 PDF 文字与 PNG 仅发往 `RESUME_*` 离线端点，绝不回退；入库前经 [`contact.ts`](../src/kernel/contact.ts) 精确剥离联系方式而不误伤日期与指标数字。
 2. **纯净三层能力格（[`modules.ts`](../src/kernel/modules.ts)、[`auth.ts`](../src/kernel/auth.ts)）**：
    - `effectiveAbilities = deploymentAbilities(modules) ∩ accountAbilities(account) ∩ channelAbilities(auth)`，无任何外挂布尔补丁。
 3. **PostgreSQL 行级隔离（RLS）与模块门控**：
-   - 所有业务读取经 `withReadSnapshot` / `withCorpusSnapshot` 声明 `Scope` 与 `talent.modules` 并切至 `talent_reader`；所有来源事实表与 `search_turn`、`copilot_session`、`copilot_message`、`run`、`run_event`、`sourcing_list`、`person_touch`、`person_owner` 均启用 RLS。`withAuditSnapshot` 全库 AST 锁死仅 `snapshot.ts` 与 `audit.ts` 两处。
-4. **全渠道事务写审计 + 资源级幂等查看审计（[`audit.ts`](../src/platform/audit/audit.ts)）**：
-   - `audit_event` 只追加不修改，记录 `channel`（`ui`/`copilot`/`mcp`/`system`）与 `token_id`。
-   - **全部渠道（含 UI、Copilot、MCP 与命令行账号管理）的写操作**均与业务改动同事务提交审计；审计失败则业务回滚。
-   - 单资源查看（人员详情、已发布 PDF、待审 PDF 原件）按 `(user_id, action, resource_type, resource_id, access_day)` 幂等落盘：审计失败仍阻断返回，同日重复刷新或预取不再灌水；外部令牌批量返回非空名单前仍前置写访问审计。
+   - 所有业务读取经 `withReadSnapshot` / `withCorpusSnapshot` 声明 `Scope` 与 `talent.modules` 并切至 `talent_reader`；所有来源事实表的 RLS 均从单一视图 `visible_source` 派生，寻访清单复用同一 `orgVisibleToViewer` 谓词；`search_turn`、`copilot_session`、`copilot_message`、`run`、`run_event`、`operation_commit`、`sourcing_list`、`person_touch`、`person_owner` 均启用 RLS（`copilot_session` 与 `operation_commit` 严格仅归属发起人，不开放 `*` 范围）。`withAuditSnapshot` 全库 AST 锁死仅 `snapshot.ts` 与 `audit.ts` 两处。
+4. **单一审计出口、全渠道非空写审计与资源级幂等查看审计（[`audit.ts`](../src/platform/audit/audit.ts)）**：
+   - 全仓仅 [`audit.ts`](../src/platform/audit/audit.ts) 允许写入 `audit_event`（AST 守卫锁死），只追加不修改；除外部解析服务 `derive-read` 外，所有审计均在类型与数据库约束层（`audit_event_actor_subject_v4`）强制记录非空 `channel`（`ui`/`copilot`/`mcp`/`system`）与 `token_id`。
+   - **全部渠道的写操作**均与业务改动同事务提交审计；审计失败则业务回滚。
+   - 单资源查看（人员详情、已发布 PDF、待审 PDF 原件与待审匹配候选人）按 `(user_id, action, resource_type, resource_id, access_day)` 幂等落盘：审计失败仍阻断返回，同日重复刷新或预取不再灌水；外部令牌批量返回非空名单前仍前置写访问审计。
 
 ---
 
@@ -197,9 +202,9 @@ flowchart LR
 
 | 守卫范围 | 验证入口 |
 | --- | --- |
-| 五层 0 例外向下依赖、浏览器/服务端边界、`corpus`↔`search` 与 `corpus`↛`ingestion` 绝缘、生成式调用仅限 `agents/`、`kernel/` 纯净、`surfaces/rpc/` 边界、`withAuditSnapshot` 仅两处、单一 `execute` 命令契约、零 `facts.ts`/零 `canWrite` | [`tests/architecture.test.ts`](../tests/architecture.test.ts) |
-| 版本化迁移引擎、校验和防篡改、`schema.ts` 与迁移后库 862+ 对象零漂移、0001→0007 跨版本数据保真升级、Web 零 DDL 运行时验证 | [`tests/migrations.test.ts`](../tests/migrations.test.ts) |
-| `Predicate` 条件树规范化与 SQL/中文双投影、`hit` 无临时表执行、单链关键词/AI 检索、核验双分量 `best × complete` 与重验、排序代数对齐 | [`predicate`](../tests/predicate.test.ts)、[`verification`](../tests/verification.test.ts)、[`rank`](../tests/rank.test.ts)、[`execute`](../tests/execute.test.ts)、[`search-verify`](../tests/search-verify.test.ts)、[`viewport-verify`](../tests/viewport-verify.test.tsx) |
-| 统一内容寻址 `conclusion`、无锁并发、精确字段联系清洗与盲区脱敏（检索 + 离线解析）、确定性逐页 PDF 流水线 | [`derivation-state`](../tests/derivation-state.test.ts)、[`contact`](../tests/contact.test.ts)、[`understand-privacy`](../tests/understand-privacy.test.ts)、[`external-derive`](../tests/external-derive.test.ts)、[`talent-import`](../tests/talent-import.test.ts) |
-| 事务内 `ROLLBACK` 预检与摘要防漂移、幂等 `operation_commit`、全渠道事务写审计与幂等资源查看审计、纯净三层能力格与 RLS 隔离 | [`workspace-ops`](../tests/workspace-ops.test.ts)、[`workspace-mcp`](../tests/workspace-mcp.test.ts)、[`audit`](../tests/audit.test.ts)、[`capabilities`](../tests/capabilities.test.ts)、[`profile-visibility`](../tests/profile-visibility.test.ts)、[`modules-server`](../tests/modules-server.test.ts) |
-| 统一 `run` 租约与 `run_event` 续传、AI Telemetry 与退避/预算、前端单一分栏与多形态 UI 收敛、`doctor` 体检与优雅停机 | [`run`](../tests/run.test.ts)、[`ai-runtime`](../tests/ai-runtime.test.ts)、[`copilot-search`](../tests/copilot-search.test.ts)、[`modules-ui`](../tests/modules-ui.test.tsx)、[`doctor`](../tests/doctor.test.ts)、[`shutdown`](../tests/shutdown.test.ts) |
+| 五层 0 例外向下依赖、浏览器/服务端边界、`corpus`↔`search` 与 `corpus`↛`ingestion` 绝缘、生成式调用仅限 `agents/`、`kernel/` 纯净、`surfaces/rpc/` 边界、`withAuditSnapshot` 仅两处、单一 `auditEvent` 写出口、单一 `execute` 命令契约、零 `facts.ts`/零 `canWrite` | [`tests/architecture.test.ts`](../tests/architecture.test.ts) |
+| 版本化迁移引擎、模块相对路径定位、校验和防篡改、`schema.ts` 与迁移后库零漂移、`0001→0009` 跨版本数据保真升级、Web 零 DDL 运行时验证 | [`tests/migrations.test.ts`](../tests/migrations.test.ts) |
+| `Predicate` 条件树规范化、否定空值三值等价性、严格拒收畸形条件与旧条件 `legacy` 停用保留、`assess` 前缀索引 `EXPLAIN` 验证、核验双分量 `best × complete` 与重验、排序代数对齐 | [`predicate`](../tests/predicate.test.ts)、[`verdict-lookup`](../tests/verdict-lookup.test.ts)、[`verification`](../tests/verification.test.ts)、[`rank`](../tests/rank.test.ts)、[`execute`](../tests/execute.test.ts)、[`search-verify`](../tests/search-verify.test.ts) |
+| 统一内容寻址 `conclusion`、四级全局锁序与双连接并发无死锁/不误删外部资料、查看者无关全来源 `blindRedactors` 脱敏、确定性逐页 PDF 流水线 | [`lock-order`](../tests/lock-order.test.ts)、[`derivation-state`](../tests/derivation-state.test.ts)、[`contact`](../tests/contact.test.ts)、[`understand-privacy`](../tests/understand-privacy.test.ts)、[`external-derive`](../tests/external-derive.test.ts)、[`talent-import`](../tests/talent-import.test.ts) |
+| 单趟 `Operation` 持锁验指纹防漂移、`ops_hash` 幂等回执、全渠道非空事务写审计与幂等资源查看审计、纯净三层能力格与 RLS 隔离 | [`workspace-ops`](../tests/workspace-ops.test.ts)、[`workspace-mcp`](../tests/workspace-mcp.test.ts)、[`audit`](../tests/audit.test.ts)、[`capabilities`](../tests/capabilities.test.ts)、[`profile-visibility`](../tests/profile-visibility.test.ts)、[`modules-server`](../tests/modules-server.test.ts) |
+| 纯粹 `run` 总线（消息只存定稿、`foldCopilotEvents`、`run.signal` 与停机中止）、AI Telemetry 与退避/预算、前端单一分栏与多形态 UI 收敛、`doctor` 体检与优雅停机 | [`run`](../tests/run.test.ts)、[`copilot-reply`](../tests/copilot-reply.test.ts)、[`ai-runtime`](../tests/ai-runtime.test.ts)、[`copilot-search`](../tests/copilot-search.test.ts)、[`modules-ui`](../tests/modules-ui.test.tsx)、[`doctor`](../tests/doctor.test.ts)、[`shutdown`](../tests/shutdown.test.ts) |
