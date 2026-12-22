@@ -10,6 +10,8 @@ import {
 	dimPicked,
 	dimRank,
 	dimValues,
+	isMulti,
+	type Picked,
 } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
 import type { ExperienceType, Route } from "#/kernel/experience";
@@ -281,7 +283,6 @@ type Tally = Map<string, { value: DimUnit[DimKey]; rank?: number; n: number }>;
 function tally<F extends PopulationFact>(
 	people: Iterable<readonly F[]>,
 	key: DimKey,
-	wanted: (id: string) => boolean,
 	counts: (own: readonly F[]) => boolean,
 ): Tally {
 	const out: Tally = new Map();
@@ -293,7 +294,6 @@ function tally<F extends PopulationFact>(
 		for (const f of facts)
 			for (const value of dimValues(key, f)) {
 				const id = dimId(key, value);
-				if (!wanted(id)) continue;
 				const known = own.get(id);
 				if (known) known.facts.push(f);
 				else own.set(id, { value, rank: dimRank(key, f), facts: [f] });
@@ -311,9 +311,10 @@ function tally<F extends PopulationFact>(
 const every = () => true;
 
 /**
- * 各维各取值的人数，都从某一份确认名单里数：
- * 没选过的维，在当前名单里数「再选上它还留得下的人」；
- * 选过的维，没选中的取值在去掉这一维后的名单里数，选中的取值就在当前名单里数。
+ * 各维各取值的人数，都从某一份确认名单里数：没选中的取值在去掉这一维后的名单里数「换成它还留得下的人」，
+ * 选中的取值就在当前名单里数。
+ * 有哪些取值可选另算：能多选的维，名单上的人哪段经历算数，那段的取值就可选，哪怕单选它一个人也留不下，
+ * 几个取值合起来仍可能正好够时长；不然 HR 看不到该选什么。
  * 收窄筛选可能把没读完的段筛掉、让人得到确认，所以当前名单上的取值也要并进来，不能只看不筛选时有哪些。
  */
 function censusOf<F extends PopulationFact>(
@@ -338,35 +339,36 @@ function censusOf<F extends PopulationFact>(
 		}
 		return people;
 	};
+	const current = listUnder();
 	const out = emptyFacets();
 	for (const key of activeDimKeys(modules)) {
-		const picked = new Set(
-			dimPicked<DimKey>(filters[key]).map((value) => dimId(key, value)),
-		);
-		const base = tally(listUnder(undefined, {}), key, every, confirmed);
-		const live =
-			activeKeys(filters).length === 0
-				? base
-				: new Map([
-						...tally(listUnder(key), key, (id) => !picked.has(id), confirmed),
-						// 几个取值合起来才够时长的人，单看哪个取值都不成立，但确实是靠它们留下的。
-						...tally(
-							listUnder(),
-							key,
-							(id) => picked.has(id),
-							(own) => own.some(counted),
-						),
-					]);
-		const rows = [...new Map([...base, ...live])].map(
-			([id, { value, rank }]) => ({
-				value,
-				n: live.get(id)?.n ?? 0,
-				...(rank !== undefined && { rank }),
-			}),
-		);
+		const others = listUnder(key);
+		const offered = isMulti(key)
+			? (own: readonly F[]) => own.some(counted)
+			: confirmed;
+		const rows: Tally = new Map();
+		for (const people of new Set([listUnder(undefined, {}), others, current]))
+			for (const [id, row] of tally(people, key, offered))
+				if (!rows.has(id)) rows.set(id, { ...row, n: 0 });
+		for (const [id, row] of tally(others, key, confirmed)) rows.set(id, row);
+		// 选中的取值不走取值清单：手填的「经历时长至少 9 个月」不在预设的档位里，照样要数得到人。
+		for (const value of dimPicked<DimKey>(filters[key])) {
+			const id = dimId(key, value);
+			const picked = (isMulti(key) ? [value] : value) as Picked[DimKey];
+			const n = current.filter((own) =>
+				own.some((f) => counted(f) && dimMatches(key, picked, f)),
+			).length;
+			const known = rows.get(id);
+			if (known || n > 0) rows.set(id, { value, ...known, n });
+		}
+		const facet = [...rows.values()].map(({ value, n, rank }) => ({
+			value,
+			n,
+			...(rank !== undefined && { rank }),
+		}));
 		// 用 Object.assign 规避 TS 对 Facets 联合键直接赋值的类型限制。
 		Object.assign(out, {
-			[key]: rows.sort((a, b) => dimCompare(key, a, b)),
+			[key]: facet.sort((a, b) => dimCompare(key, a, b)),
 		});
 	}
 	return out;

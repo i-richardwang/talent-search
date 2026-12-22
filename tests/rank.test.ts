@@ -809,8 +809,64 @@ describe("筛选后的分面", () => {
 			].sort(),
 		);
 		assert.equal(listed(facts, [three], { companyTag: ["大厂"] }), 0);
-		// 名单上有这个人，只是哪一个取值单独选都留不下他。
-		assert.deepEqual(run(facts, [three]).facets.companyTag, []);
+		// 哪一个取值单独选都留不下他，人数写 0；取值仍要列出来，不然 HR 不知道这两样能一起选。
+		for (const f of [{}, { kind: "internal" }] satisfies SearchFilters[]) {
+			const open = run(facts, [three], f);
+			assert.equal(open.roster.length, 1);
+			assert.deepEqual(open.facets.companyTag, [
+				{ value: "大厂", n: 0 },
+				{ value: "外企", n: 0 },
+			]);
+		}
+		// 先选了一样，另一样还在，再选上就有人。
+		assert.deepEqual(
+			run(facts, [three], { companyTag: ["大厂"] }).facets.companyTag,
+			[
+				{ value: "大厂", n: 0 },
+				{ value: "外企", n: 0 },
+			],
+		);
+	});
+
+	test("只能单选的维不列选了也没人的取值；名单之外的人与不符的段，取值不进多选项", () => {
+		const three = claim("词0", { minMonths: 36, criterion: "真的做过" });
+		const facts = [
+			fit("A", 95, { months: 20, kind: "internal", companyTag: "大厂" }),
+			fit("A", 95, { months: 20, kind: "external", companyTag: "外企" }),
+			unfit("A", { months: 20, companyTag: "国企" }),
+			fact({ personId: "B", months: 60, companyTag: "独角兽" }),
+			unfit("C", { months: 60, companyTag: "创业公司" }),
+		];
+		const { roster, facets } = run(facts, [three]);
+		assert.deepEqual(ids(roster), ["A"]);
+		assert.deepEqual(facets.kind, []);
+		assert.deepEqual(
+			facets.companyTag.map((o) => o.value),
+			["大厂", "外企"],
+		);
+	});
+
+	test("手填的经历时长不在预设档位里，照样数得到人；预设档位各数各的", () => {
+		const facts = [
+			fit("A", 90, { months: 10 }),
+			fit("B", 90, { months: 40 }),
+			fit("C", 90, { months: 5 }),
+		];
+		const nine = run(facts, judged("must"), { minMonths: 9 });
+		assert.deepEqual(ids(nine.roster).sort(), ["A", "B"]);
+		assert.deepEqual(
+			nine.facets.minMonths.find((o) => o.value === 9),
+			{ value: 9, n: 2 },
+		);
+		for (const { value, n } of nine.facets.minMonths)
+			assert.equal(n, listed(facts, judged("must"), { minMonths: value }));
+		const only = run([fit("A", 90, { months: 10 })], judged("must"), {
+			minMonths: 9,
+		});
+		assert.deepEqual(only.facets.minMonths, [
+			{ value: 6, n: 1 },
+			{ value: 9, n: 1 },
+		]);
 	});
 
 	test("没选中的取值写几个人，换成它就真有几个人；没选过的维再选上也一样", () => {
