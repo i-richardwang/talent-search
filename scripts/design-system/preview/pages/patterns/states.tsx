@@ -17,8 +17,8 @@ import {
 	faultExits,
 } from "#/kernel/search/attempt-fault";
 import { KEYWORD_LABEL } from "#/kernel/search/keywords";
-import type { SearchMode } from "#/kernel/search/turn";
 import { PageNotFound, TurnNotFound } from "#/routes/-components/dead-end";
+import type { Composer } from "#/routes/-components/mode-select";
 import { COMMIT_FAILED } from "#/routes/-lib/commit";
 import { SKELETON_DELAY } from "#/routes/-lib/delayed";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
@@ -73,7 +73,7 @@ function Run({ ending, step }: { ending: Ending; step: Step }) {
 				personId={undefined}
 				failure={failed ? { fault: "unreachable", onRetry: noop } : null}
 				growing={false}
-				mode="conversation"
+				composer="sentence"
 				onChange={noop}
 				onEditQuery={noop}
 				onMore={noop}
@@ -191,19 +191,19 @@ function Faults() {
 }
 
 function Empties() {
-	const [mode, setMode] = useState<SearchMode>("conversation");
+	const [composer, setComposer] = useState<Composer>("sentence");
 	const [last, setLast] = useState<string | null>(null);
 	return (
 		<div className="flex flex-col gap-4">
 			<Controls>
 				<Control label="搜索方式">
-					<Segmented<SearchMode>
-						onChange={setMode}
+					<Segmented<Composer>
+						onChange={setComposer}
 						options={[
-							{ label: "AI 搜索", value: "conversation" },
+							{ label: "AI 搜索", value: "sentence" },
 							{ label: "关键词搜索", value: "keyword" },
 						]}
-						value={mode}
+						value={composer}
 					/>
 				</Control>
 			</Controls>
@@ -221,11 +221,11 @@ function Empties() {
 								<TableCell className="font-mono text-xs">{name}</TableCell>
 								<TableCell className="w-full">
 									<NoResults
-										mode={mode}
+										composer={composer}
 										onChange={() => setLast("清除了筛选，同一次搜索换个看法")}
 										onEditQuery={(example) =>
 											setLast(
-												mode === "keyword"
+												composer === "keyword"
 													? `光标落进「${KEYWORD_LABEL.what}」框`
 													: `光标落进右栏的输入框${example ? `，占位换成「${example}」` : ""}`,
 											)
@@ -234,12 +234,12 @@ function Empties() {
 											setLast("改了搜索条件，记成新的一次搜索")
 										}
 										onSay={
-											mode === "conversation"
+											composer === "sentence"
 												? (text) => setLast(`替 HR 对 AI 说：${text}`)
 												: undefined
 										}
 										reason={reason}
-										spec={mode === "keyword" ? KEYWORD_SPEC : spec}
+										spec={composer === "keyword" ? KEYWORD_SPEC : spec}
 									/>
 								</TableCell>
 							</TableRow>

@@ -8,9 +8,9 @@ import {
 	KEYWORD_LABEL,
 	type KeywordField,
 	type Keywords,
-	keywordTitle,
 	NO_KEYWORDS,
 } from "#/kernel/search/keywords";
+import { CONDITION_MAX, labelsInSentence } from "#/kernel/search/query";
 import { defineQuery } from "../registry";
 import { discover, discoverInput, normalizeMatch } from "./discover";
 import { peopleOf } from "./people";
@@ -29,7 +29,7 @@ function keywordsOf(
 	};
 	for (const field of KEYWORD_FIELDS)
 		for (const value of input[field] ?? []) {
-			const next = addKeyword(keywords, field, value);
+			const next = addKeyword(keywords, field, value, CONDITION_MAX);
 			if (next === null)
 				throw new DomainError(
 					`「${value}」不能作为${KEYWORD_LABEL[field]}搜索词，或搜索词太多`,
@@ -71,7 +71,11 @@ export const searchTalent = defineQuery({
 		};
 	},
 	audit: [
-		{ kind: "search", title: (input) => keywordTitle(keywordsOf(input)) },
+		{
+			kind: "search",
+			title: (input) =>
+				labelsInSentence(conditionsOfKeywords(keywordsOf(input))),
+		},
 		{
 			kind: "view-people",
 			people: (out) => out.people.map((p) => p.personId),

@@ -11,8 +11,16 @@ import {
 } from "drizzle-orm/pg-core";
 import { Client } from "pg";
 import {
+	type ExperienceFields,
+	experienceCondition,
+	personCondition,
+} from "#/kernel/search/fields";
+import { predicateKey } from "#/kernel/search/predicate";
+import type { SearchSpec } from "#/kernel/search/query";
+import {
 	baselineSchema,
 	checkSchemaReady,
+	LEGACY_SPECS_MESSAGE,
 	type Migration,
 	migrateSchema,
 	readMigrations,
@@ -40,7 +48,10 @@ process.env.DATABASE_URL = runtime.toString();
 process.env.TALENT_CATALOG_SCHEMA = isolated.catalog;
 const { pool, db } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const { restricted } = await import("#/platform/db/sandbox");
+const { parseWhereToPredicate, restricted } = await import(
+	"#/platform/db/sandbox"
+);
+const { upgradeSearchSpecs } = await import("../scripts/upgrade-search-specs");
 
 after(async () => {
 	await pool.end();
@@ -91,6 +102,7 @@ describe("迁移引擎", () => {
 			staleViews: [],
 			unprotected: [],
 			missingRoles: [],
+			legacySpecs: false,
 		});
 		assert.equal(schemaReadyProblem(report), null);
 	});
@@ -1024,6 +1036,7 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 			"0004_unified_conclusion",
 			"0005_operations_audit",
 			"0006_unified_run",
+			"0007_canonical_condition_tree",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 	});
@@ -1134,6 +1147,7 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 			"0004_unified_conclusion",
 			"0005_operations_audit",
 			"0006_unified_run",
+			"0007_canonical_condition_tree",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const [catalog] = await owned<{ hash: string }>(
@@ -1354,12 +1368,17 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 		);
 	});
 
-	test("升级后：存量的维护记录补上入口，其余审计原样留着，库通过只读核对", async () => {
+	test("升级后：存量的维护记录补上入口，其余审计原样留着", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0005_operations_audit",
 			"0006_unified_run",
+			"0007_canonical_condition_tree",
 		]);
-		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
+		assert.equal(
+			schemaReadyProblem(await checkSchemaReady(client, old)),
+			LEGACY_SPECS_MESSAGE,
+			"搜索记录里的旧条件要另外换，换完之前不放行",
+		);
 		assert.deepEqual(
 			await owned(
 				`select user_id, action, text, person_ids, account_id, channel,
@@ -1537,7 +1556,10 @@ describe("0006 搜索理解、助手回复与后台任务的进行状态并进�
 	});
 
 	test("升级后：每条任务记录配一次已结束的运行，日志逐行变成事件，库通过只读核对", async () => {
-		assert.deepEqual(await migrateSchema(client, old), ["0006_unified_run"]);
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0006_unified_run",
+			"0007_canonical_condition_tree",
+		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
 			await owned(
@@ -1747,5 +1769,160 @@ describe("0006 搜索理解、助手回复与后台任务的进行状态并进�
 			[...mine, ...tasks].sort(),
 		);
 		assert.deepEqual(await runsSeenBy(""), []);
+	});
+});
+
+describe("0007 搜索条件只存判断树一种形状", () => {
+	const old = { schema: tempSchema(), catalog: "" };
+	old.catalog = catalogOf(old.schema);
+	const client = new Client({ connectionString: base });
+	const before0007 = migrations.filter((one) => one.version < "0007");
+
+	after(async () => {
+		await client.query(
+			`drop schema if exists "${old.catalog}", "${old.schema}" cascade`,
+		);
+		await client.end();
+	});
+
+	const saved = async () =>
+		Object.fromEntries(
+			(
+				await client.query<{ id: string; spec: SearchSpec | null }>(
+					`select id, spec from "${old.schema}".search_turn order by id`,
+				)
+			).rows.map((row) => [row.id, row.spec]),
+		);
+	const save = (id: string, spec: unknown) =>
+		client.query(
+			`insert into "${old.schema}".search_turn (id, owner_id, root_turn_id, raw_text, spec) values ($1, 'u-a', $1, '合成的一句话', $2)`,
+			[id, spec === null ? null : JSON.stringify(spec)],
+		);
+	const upgrade = (drop = false) =>
+		upgradeSearchSpecs(client, { table: `"${old.schema}".search_turn`, drop });
+	const problem = async () =>
+		schemaReadyProblem(await checkSchemaReady(client, old));
+
+	const clause = (rated: string, own: string) =>
+		`/* 合成 */ exists (select 1 from rating r where r.${rated} = p.${own} and r.stream = :emp_id and r.value = 'emp_id')`;
+	const bySql = (where: string, over = {}) => ({
+		id: "saved",
+		label: "绩效记录",
+		mode: "must",
+		from: "person",
+		where,
+		params: { emp_id: "perf" },
+		...over,
+	});
+
+	test("只剩外层旧写法的当场换好并核对；条件里还有旧写法的不放行，新写入的旧写法直接拒绝", async () => {
+		await client.connect();
+		await migrateSchema(client, { ...old, migrations: before0007 });
+		await client.query(
+			`insert into "${old.schema}".auth_user (id, name, email, username) values ('u-a', '合成甲', 'u-a@users.invalid', 'u.a')`,
+		);
+		await save("t-pending", null);
+		await save("t-sql", {
+			query: { conditions: [bySql(clause('"emp_id"', "EMP_ID"))] },
+		});
+		await save("t-fields", {
+			conditions: [
+				{
+					about: "experience",
+					mode: "exclude",
+					what: ["外包"],
+					kind: "external",
+					off: "user",
+				},
+				{ about: "experience", mode: "must", what: ["推荐"], minMonths: 24 },
+				{ about: "person", mode: "boost", field: "level", atLeast: "P7" },
+			],
+		});
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0007_canonical_condition_tree",
+		]);
+		assert.equal(await problem(), LEGACY_SPECS_MESSAGE);
+		await assert.rejects(
+			save("t-late", { conditions: [bySql("true")] }),
+			/search_turn_spec_canonical/,
+		);
+	});
+
+	test("换不了的条件：默认整批不动并说清是哪条，明说去掉才去掉", async () => {
+		const before = await saved();
+		await client.query("begin");
+		await client.query(
+			`alter table "${old.schema}".search_turn drop constraint search_turn_spec_canonical`,
+		);
+		await save("t-odd", {
+			conditions: [
+				bySql("length(p.school) > 4", { label: "校名很长", params: {} }),
+				bySql("p.school = '合成大学'", {
+					id: "kept",
+					label: "合成大学",
+					params: {},
+				}),
+			],
+		});
+		await assert.rejects(upgrade(), /t-odd「校名很长」/);
+		assert.deepEqual((await saved())["t-sql"], before["t-sql"]);
+		const { dropped } = await upgrade(true);
+		assert.deepEqual(
+			dropped.map((one) => [one.turnId, one.label]),
+			[["t-odd", "校名很长"]],
+		);
+		assert.deepEqual(
+			(await saved())["t-odd"]?.conditions.map((c) => [c.id, c.label]),
+			[["kept", "合成大学"]],
+		);
+		await client.query("rollback");
+	});
+
+	test("换成判断树：旧工号列换成人员编号，同名的参数和文字不动；再跑一次没有可换的，库放行", async () => {
+		assert.deepEqual(await upgrade(), { changed: 2, dropped: [] });
+		assert.deepEqual(await upgrade(), { changed: 0, dropped: [] });
+		const now = await saved();
+		const read = await parseWhereToPredicate(
+			clause("person_id", "person_id"),
+			{ emp_id: "perf" },
+			{ from: "person" },
+		);
+		assert.ok(read.ok);
+		assert.equal(now["t-pending"], null);
+		assert.deepEqual(now["t-sql"]?.conditions, [
+			{
+				id: "saved",
+				label: "绩效记录",
+				mode: "must",
+				from: "person",
+				predicate: read.predicate,
+			},
+		]);
+		assert.deepEqual(
+			now["t-fields"]?.conditions.map((c) => ({
+				mode: c.mode,
+				off: c.off,
+				minMonths: c.from === "experience" ? c.minMonths : undefined,
+				key: predicateKey(c.predicate),
+			})),
+			[
+				{ what: ["外包"], kind: "external", mode: "exclude", off: "user" },
+				{ what: ["推荐"], mode: "must", minMonths: 24 },
+			]
+				.map((fields) => experienceCondition(fields as ExperienceFields))
+				.concat(
+					personCondition({ mode: "boost", field: "level", atLeast: "P7" }),
+				)
+				.map((c) => ({
+					mode: c?.mode,
+					off: c?.off,
+					minMonths: c?.from === "experience" ? c.minMonths : undefined,
+					key: c && predicateKey(c.predicate),
+				})),
+		);
+		await client.query(
+			`alter table "${old.schema}".search_turn validate constraint search_turn_spec_canonical`,
+		);
+		assert.equal(await problem(), null);
 	});
 });

@@ -1,15 +1,13 @@
 import { DomainError } from "../errors";
-import { type Condition, conditionsOf } from "./condition";
 import {
+	CONDITION_MAX,
+	contentKey,
 	draftsOf,
 	identityKey,
-	type Query,
 	type QueryCondition,
+	type SearchSpec,
 	withIds,
 } from "./query";
-
-/** { query } 为对话生成的 SQL 条件，{ conditions } 为关键词表单与历史持久化格式。 */
-export type SearchSpec = { conditions: Condition[] } | { query: Query };
 
 export type QueryInput =
 	| { kind: "sentence"; text: string }
@@ -20,29 +18,37 @@ export function emptySpec(): SearchSpec {
 }
 
 export function hasConditions(spec: SearchSpec): boolean {
-	return ("query" in spec ? spec.query : spec).conditions.length > 0;
+	return spec.conditions.length > 0;
 }
 
-/** 仅校验结构；SQL where 白名单校验在服务端写入前进行（capabilities/search/turn-store.ts）。 */
+/** 仅校验结构；列与关系的白名单在服务端写入前核对（capabilities/search/turn-store.ts）。 */
 export function sanitizeSpec(raw: unknown): SearchSpec {
-	const query =
-		raw && typeof raw === "object" && "query" in raw ? raw.query : undefined;
-	const table = query === undefined ? raw : query;
-	if (
-		!table ||
-		typeof table !== "object" ||
-		!("conditions" in table) ||
-		!Array.isArray(table.conditions)
-	)
-		throw new DomainError("查询格式无效");
-	const list = table.conditions;
-	const spec =
-		query === undefined
-			? { conditions: conditionsOf(list) }
-			: { query: { conditions: withIds(draftsOf(list)) } };
-	if (list.length > 0 && !hasConditions(spec))
+	const list =
+		raw && typeof raw === "object" && "conditions" in raw
+			? raw.conditions
+			: undefined;
+	if (!Array.isArray(list)) throw new DomainError("查询格式无效");
+	const conditions = withIds(draftsOf(list));
+	if (list.length > 0 && conditions.length === 0)
 		throw new DomainError("搜索条件无效");
-	return spec;
+	return { conditions };
+}
+
+/** 往现有条件后面追加；已经有的不重复加，停用着的同一条改为启用。 */
+export function appended(
+	base: readonly QueryCondition[],
+	added: readonly QueryCondition[],
+): QueryCondition[] {
+	const next = [...base];
+	for (const one of added) {
+		const at = next.findIndex((c) => contentKey(c) === contentKey(one));
+		const same = next[at];
+		if (same) {
+			const { off: _off, ...on } = same;
+			next[at] = on;
+		} else if (next.length < CONDITION_MAX) next.push(one);
+	}
+	return next;
 }
 
 export function changesOf(

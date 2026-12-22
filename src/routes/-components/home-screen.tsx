@@ -20,7 +20,6 @@ import { TextLink } from "#/components/ui/text-link";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { historyKey } from "#/kernel/history";
 import type { QueryInput } from "#/kernel/search/spec";
-import type { SearchMode } from "#/kernel/search/turn";
 import type { HomeList } from "#/kernel/sourcing-list";
 import { candidateSearch } from "../-lib/candidate-search";
 import { useHistory } from "../-lib/history";
@@ -30,7 +29,7 @@ import {
 	recentLabel,
 	recentSummary,
 } from "../-lib/recent";
-import { ModeSelect } from "./mode-select";
+import { type Composer, ModeSelect } from "./mode-select";
 import { useNavControl } from "./nav-control";
 import { PageHeader } from "./page-header";
 import { HistoryLink, LoadFailed, recentIcon } from "./recent-item";
@@ -57,21 +56,19 @@ export function HomeScreen({
 	const hasTodos = Boolean(todos && (todos.follow || todos.imports));
 	const dashboard = hasTodos || lists.length > 0;
 	const sidebarShowsRecent = Boolean(copilot && nav?.docked && nav?.expanded);
-	const mode: SearchMode =
-		(copilot || understanding) && asked !== "keyword"
-			? "conversation"
-			: "keyword";
+	const composer: Composer =
+		(copilot || understanding) && asked !== "keyword" ? "sentence" : "keyword";
 	return (
 		<ZeroState
 			error={error}
-			key={mode}
+			key={composer}
 			layout={(parts) => (
 				<AppHome
 					dashboard={dashboard}
 					header={<PageHeader title={null} />}
 					input={parts.input}
 					title={
-						copilot && mode === "conversation"
+						copilot && composer === "sentence"
 							? "今天想从哪里开始？"
 							: "想找什么样的人？"
 					}
@@ -128,11 +125,11 @@ export function HomeScreen({
 						: parts.starters}
 				</AppHome>
 			)}
-			mode={mode}
+			composer={composer}
 			assistant={copilot}
 			modeSelect={
 				(copilot || understanding) && (
-					<ModeSelect mode={mode} assistant={copilot} />
+					<ModeSelect composer={composer} assistant={copilot} />
 				)
 			}
 			onQuery={onQuery}

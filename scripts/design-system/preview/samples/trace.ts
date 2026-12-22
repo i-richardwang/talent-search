@@ -1,12 +1,12 @@
-import type { Condition } from "#/kernel/search/condition";
+import type { QueryCondition } from "#/kernel/search/query";
 import type { Probe, TraceStep } from "#/kernel/search/trace";
-import { asQuery, ROUND1_CONDITIONS, ROUND2_CONDITIONS } from "./conditions";
+import { ROUND1_CONDITIONS, ROUND2_CONDITIONS } from "./conditions";
 
 const SEARCHED = [186, 412, 97, 1240];
 
-function tried(list: readonly Condition[]): Probe {
+function tried(list: readonly QueryCondition[]): Probe {
 	return {
-		conditions: asQuery(list).map((c, i) => ({
+		conditions: list.map((c, i) => ({
 			label: c.label,
 			mode: c.mode,
 			people: SEARCHED[i] ?? null,

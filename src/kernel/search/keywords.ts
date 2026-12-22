@@ -1,16 +1,13 @@
-import { FILTER_LIST_MAX } from "#/kernel/dimensions";
-import { dots, duration } from "#/kernel/format";
+import { FILTER_LIST_MAX } from "../dimensions";
+import { MAX_TERM_LEN } from "../term";
+import { boundedText, TEXT_MAX } from "../text";
 import {
-	CONDITION_MAX,
-	type Condition,
-	conditionsOf,
-	type ExperienceCondition,
+	experienceCondition,
 	MIN_TERM_LEN,
-	type PersonCondition,
+	personCondition,
 	termOf,
-} from "#/kernel/search/condition";
-import { MAX_TERM_LEN } from "#/kernel/term";
-import { boundedText, TEXT_MAX } from "#/kernel/text";
+} from "./fields";
+import type { QueryCondition } from "./query";
 
 export type Keywords = {
 	what: string[];
@@ -51,36 +48,43 @@ export function parseKeyword(field: KeywordField, input: string) {
 	return input.trim().length <= rule.max ? rule.parse(input) : undefined;
 }
 
-export function keywordLimit(k: Keywords, field: KeywordField): number {
+/** room：这次搜索还能再加几条条件。经历词一词一条，公司、部门、学校各合成一条。 */
+export function keywordLimit(
+	k: Keywords,
+	field: KeywordField,
+	room: number,
+): number {
 	const names = KEYWORD_FIELDS.filter(
 		(key) => key !== "what" && k[key].length > 0,
 	).length;
-	if (field === "what") return CONDITION_MAX - names;
-	return k[field].length || k.what.length + names < CONDITION_MAX
-		? FILTER_LIST_MAX
-		: 0;
+	if (field === "what") return Math.max(room - names, 0);
+	return k[field].length || k.what.length + names < room ? FILTER_LIST_MAX : 0;
 }
 
 export function addKeyword(
 	k: Keywords,
 	field: KeywordField,
 	input: string,
+	room: number,
 ): string[] | null {
 	const values = k[field];
 	if (!input.trim()) return values;
 	const value = parseKeyword(field, input);
 	if (!value) return null;
 	if (values.includes(value)) return values;
-	return values.length < keywordLimit(k, field) ? [...values, value] : null;
+	return values.length < keywordLimit(k, field, room)
+		? [...values, value]
+		: null;
 }
 
 export function applyKeywordDrafts(
 	keywords: Keywords,
 	drafts: Partial<Record<KeywordField, string>>,
+	room: number,
 ): Keywords | null {
 	let next = keywords;
 	for (const field of KEYWORD_FIELDS) {
-		const values = addKeyword(next, field, drafts[field] ?? "");
+		const values = addKeyword(next, field, drafts[field] ?? "", room);
 		if (values === null) return null;
 		next = { ...next, [field]: values };
 	}
@@ -94,75 +98,16 @@ export const KEYWORD_LABEL: Record<KeywordField, string> = {
 	school: "学校",
 };
 
-export function conditionsOfKeywords(k: Keywords): Condition[] {
-	return conditionsOf([
-		...k.what.map((term) => ({
-			about: "experience",
-			mode: "must",
-			what: [term],
-			minMonths: k.minMonths ?? undefined,
-		})),
-		{ about: "experience", mode: "must", company: k.company },
-		{ about: "experience", mode: "must", department: k.department },
-		{ about: "person", mode: "must", field: "school", values: k.school },
-	]);
-}
-
-const isWhat = (
-	c: Condition,
-): c is ExperienceCondition & { what: readonly [string] } =>
-	c.about === "experience" &&
-	c.mode === "must" &&
-	c.what?.length === 1 &&
-	!c.company &&
-	!c.department &&
-	!c.companyTag &&
-	!c.kind;
-
-const onlyNames =
-	<F extends "company" | "department">(field: F) =>
-	(
-		c: Condition,
-	): c is ExperienceCondition & Required<Pick<ExperienceCondition, F>> =>
-		c.about === "experience" &&
-		c.mode === "must" &&
-		Object.keys(c).sort().join() === ["about", "mode", field].sort().join();
-
-const isSchool = (c: Condition): c is PersonCondition & { field: "school" } =>
-	c.about === "person" && c.mode === "must" && c.field === "school";
-
-export function keywordsOf(conditions: readonly Condition[]): Keywords | null {
-	if (conditions.some((c) => c.off)) return null;
-	const what = conditions.filter(isWhat);
-	const company = conditions.filter(onlyNames("company"));
-	const department = conditions.filter(onlyNames("department"));
-	const school = conditions.filter(isSchool);
-	if (
-		what.length + company.length + department.length + school.length !==
-		conditions.length
-	)
-		return null;
-	if (company.length > 1 || department.length > 1 || school.length > 1)
-		return null;
-	const months = new Set(what.map((c) => c.minMonths ?? null));
-	if (months.size > 1) return null;
-	return {
-		what: what.map((c) => c.what[0]),
-		company: [...(company[0]?.company ?? [])],
-		department: [...(department[0]?.department ?? [])],
-		school: [...(school[0]?.values ?? [])],
-		minMonths: [...months][0] ?? null,
-	};
-}
-
-export function keywordTitle(k: Keywords): string {
-	return dots(
-		k.what.join("、") || null,
-		k.company.join("、") || null,
-		k.department.join("、") || null,
-		k.school.join("、") || null,
-		k.minMonths && k.what.length > 0
-			? `累计 ${duration(k.minMonths)}以上`
-			: null,
-	);
+export function conditionsOfKeywords(k: Keywords): QueryCondition[] {
+	return [
+		...k.what.map((term) =>
+			experienceCondition({
+				what: [term],
+				...(k.minMonths && { minMonths: k.minMonths }),
+			}),
+		),
+		experienceCondition({ company: k.company }),
+		experienceCondition({ department: k.department }),
+		personCondition({ field: "school", values: k.school }),
+	].filter((c) => c !== null);
 }

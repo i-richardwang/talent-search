@@ -5,13 +5,28 @@ import {
 	unanswered,
 	understood,
 } from "#/kernel/search/intent";
-import type { QueryCondition } from "#/kernel/search/query";
+import { type Predicate, TRUE } from "#/kernel/search/predicate";
+import { type QueryCondition, whereDraftsOf } from "#/kernel/search/query";
 
-const read = (raw: unknown, base: QueryCondition[] = []) =>
-	understood(raw, base);
-const of = (...conditions: unknown[]) => read({ conditions }).query.conditions;
-const bare = (list: readonly QueryCondition[]) =>
-	list.map(({ id: _id, ...rest }) => rest);
+const MASTER: Predicate = {
+	kind: "compare",
+	col: "education",
+	op: "=",
+	value: "硕士",
+};
+
+/** 这里只看条件怎么认身份，where 解析成什么由 predicate.test.ts 覆盖。 */
+const read = (raw: unknown, base: QueryCondition[] = []) => {
+	const { conditions, note } = (raw ?? {}) as Record<string, unknown>;
+	const drafts = whereDraftsOf(conditions).map(
+		({ where, params: _params, ...head }) => ({
+			...head,
+			predicate: where === "true" ? TRUE : MASTER,
+		}),
+	);
+	return understood(drafts, note, base);
+};
+const of = (...conditions: unknown[]) => whereDraftsOf(conditions);
 
 const exp = (
 	label: string,
@@ -44,7 +59,7 @@ describe("模型写出的查询就是查询", () => {
 			),
 			person("职级 P7 及以上", "p.level_rank >= :rank", "boost"),
 		];
-		assert.deepEqual(bare(of(...raw)), [
+		assert.deepEqual(of(...raw), [
 			{
 				label: "在甲辰科技做过推荐",
 				mode: "must",
@@ -131,14 +146,13 @@ describe("模型写出的查询就是查询", () => {
 		assert.equal(ex?.minMonths, undefined);
 	});
 
-	test("缺标签、认不出的强度或来源、空 where、过长的 where 整条丢掉", () => {
+	test("缺标签、认不出的强度或来源、空 where 整条丢掉", () => {
 		assert.deepEqual(
 			of(
 				exp(""),
 				exp("强度不对", {}, "maybe"),
 				{ ...exp("来源不对"), from: "team" },
 				exp("where 空着", { where: " " }),
-				exp("where 太长", { where: `true and ${"x".repeat(2_000)}` }),
 			),
 			[],
 		);
@@ -154,15 +168,13 @@ describe("模型写出的查询就是查询", () => {
 		}
 	});
 
-	test("参数名要像标识符；参数只收数字和短文字", () => {
+	test("参数只收数字和文字；参数对不上由解析时说明", () => {
 		const [c] = of(
 			exp("参数", {
 				seek: { patterns: ["算法"] },
 				params: {
 					ok: 1,
 					s: "甲辰科技",
-					"bad name": 2,
-					long: "字".repeat(201),
 					obj: {},
 				},
 			}),
@@ -179,24 +191,24 @@ describe("条件的身份", () => {
 			mode: "must",
 			from: "experience",
 			seek: { patterns: ["算法"] },
-			where: "true",
+			predicate: TRUE,
 		},
 		{
 			id: "keep02",
 			label: "硕士",
 			mode: "boost",
 			from: "person",
-			where: "p.education = '硕士'",
+			predicate: MASTER,
 		},
 	];
 
 	test("新写的条件由服务端发 id", () => {
-		const [c] = of(algo);
+		const [c] = read({ conditions: [algo] }).spec.conditions;
 		assert.match(c?.id ?? "", /^[0-9a-f]{8}$/);
 	});
 
 	test("沿用上一轮的条件照抄 id，改了内容也照抄", () => {
-		const { query } = read(
+		const { spec } = read(
 			{
 				conditions: [
 					{ ...algo, id: "keep01", mode: "boost" },
@@ -206,7 +218,7 @@ describe("条件的身份", () => {
 			base,
 		);
 		assert.deepEqual(
-			query.conditions.map((c) => [c.id, c.mode]),
+			spec.conditions.map((c) => [c.id, c.mode]),
 			[
 				["keep01", "boost"],
 				["keep02", "boost"],
@@ -215,15 +227,15 @@ describe("条件的身份", () => {
 	});
 
 	test("没写 id、内容和上一轮某一条一样的，用那一条的 id", () => {
-		const { query } = read(
+		const { spec } = read(
 			{ conditions: [person("硕士优先", "p.education = '硕士'", "boost")] },
 			base,
 		);
-		assert.equal(query.conditions[0]?.id, "keep02");
+		assert.equal(spec.conditions[0]?.id, "keep02");
 	});
 
 	test("编造的 id 不认；同一个 id 一份查询里只用一次", () => {
-		const { query } = read(
+		const { spec } = read(
 			{
 				conditions: [
 					{ ...algo, id: "made-up" },
@@ -239,7 +251,7 @@ describe("条件的身份", () => {
 			},
 			base,
 		);
-		const ids = query.conditions.map((c) => c.id);
+		const ids = spec.conditions.map((c) => c.id);
 		assert.equal(ids[0], "keep01", "内容和 keep01 一样，用它的 id");
 		assert.notEqual(ids[1], "keep01");
 		assert.notEqual(ids[2], "keep01");
@@ -294,7 +306,7 @@ describe("停用跟着条件走", () => {
 			off: "user",
 			from: "experience",
 			seek: { patterns: ["算法"] },
-			where: "true",
+			predicate: TRUE,
 		},
 		{
 			id: "b",
@@ -302,12 +314,12 @@ describe("停用跟着条件走", () => {
 			mode: "must",
 			from: "experience",
 			seek: { patterns: ["产品"] },
-			where: "true",
+			predicate: TRUE,
 		},
 	];
 
 	test("同一个 id、内容没变的条件保留上一轮的停用；标签改了不算改", () => {
-		const { query } = read(
+		const { spec } = read(
 			{
 				conditions: [
 					{ ...algo, id: "a", label: "算法方向" },
@@ -317,7 +329,7 @@ describe("停用跟着条件走", () => {
 			base,
 		);
 		assert.deepEqual(
-			query.conditions.map((c) => [c.id, c.label, c.off]),
+			spec.conditions.map((c) => [c.id, c.label, c.off]),
 			[
 				["a", "算法方向", "user"],
 				["b", "做过产品", undefined],
@@ -326,15 +338,15 @@ describe("停用跟着条件走", () => {
 	});
 
 	test("没写 id 但内容一样的，同样带上停用", () => {
-		const { query } = read({ conditions: [algo] }, base);
+		const { spec } = read({ conditions: [algo] }, base);
 		assert.deepEqual(
-			[query.conditions[0]?.id, query.conditions[0]?.off],
+			[spec.conditions[0]?.id, spec.conditions[0]?.off],
 			["a", "user"],
 		);
 	});
 
 	test("改过内容的条件没有停用；模型自己写的停用不认", () => {
-		const { query } = read(
+		const { spec } = read(
 			{
 				conditions: [
 					{ ...algo, id: "a", mode: "boost" },
@@ -344,7 +356,7 @@ describe("停用跟着条件走", () => {
 			base,
 		);
 		assert.deepEqual(
-			query.conditions.map((c) => c.off),
+			spec.conditions.map((c) => c.off),
 			[undefined, undefined],
 		);
 	});
@@ -466,7 +478,7 @@ describe("模型是不可信输入", () => {
 			{ conditions: 1 },
 			{ conditions: [null, 1, "x", []] },
 		])
-			assert.deepEqual(read(raw).query.conditions, [], JSON.stringify(raw));
+			assert.deepEqual(read(raw).spec.conditions, [], JSON.stringify(raw));
 	});
 });
 

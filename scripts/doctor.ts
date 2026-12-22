@@ -24,6 +24,7 @@ import { authOrigin, authSecret } from "#/platform/auth/auth-settings";
 import { catalogSchema } from "#/platform/db/catalog-schema";
 import {
 	checkSchemaReady,
+	LEGACY_SPECS_MESSAGE,
 	mismatchedMigrationsMessage,
 	pendingMigrationsMessage,
 	QUERY_ROLE,
@@ -79,6 +80,8 @@ export type DatabaseFacts = {
 	staleViews: string[];
 	/** 行级安全没开、读取策略缺失或没有条件的表（表.策略）。 */
 	unprotected: string[];
+	/** 搜索记录里还有没换成判断树的旧条件。 */
+	legacySpecs: boolean;
 };
 
 export type FilesFacts = {
@@ -200,6 +203,7 @@ function migrationCheck(facts: DatabaseFacts): Check {
 		return check("fail", "迁移", pendingMigrationsMessage(facts.pending));
 	if (facts.mismatched.length > 0)
 		return check("fail", "迁移", mismatchedMigrationsMessage(facts.mismatched));
+	if (facts.legacySpecs) return check("fail", "迁移", LEGACY_SPECS_MESSAGE);
 	return check("ok", "迁移", "全部迁移已执行");
 }
 
@@ -536,7 +540,12 @@ export async function probeDatabase(
 		} = await client.query<
 			Omit<
 				DatabaseFacts,
-				"roles" | "pending" | "mismatched" | "staleViews" | "unprotected"
+				| "roles"
+				| "pending"
+				| "mismatched"
+				| "staleViews"
+				| "unprotected"
+				| "legacySpecs"
 			>
 		>(
 			`select current_setting('server_version_num')::int as version,
@@ -556,6 +565,7 @@ export async function probeDatabase(
 			mismatched: [],
 			staleViews: [],
 			unprotected: [],
+			legacySpecs: false,
 		};
 		if (facts.version < MIN_POSTGRES * 10_000)
 			return { ...facts, roles: [], ...unchecked };

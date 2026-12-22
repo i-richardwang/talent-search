@@ -1,13 +1,10 @@
 import type { AttemptFault } from "./attempt-fault";
 import type { TurnNotes } from "./intent";
-import type { SearchSpec } from "./spec";
+import type { SearchSpec } from "./query";
 import type { TraceStep } from "./trace";
-
-export type SearchMode = "conversation" | "keyword";
 
 export type Turn = {
 	id: string;
-	mode: SearchMode;
 	title: string | null;
 	said: string | null;
 	/** null 表示模型理解尚未完成 */

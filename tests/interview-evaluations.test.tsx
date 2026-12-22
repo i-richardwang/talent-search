@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
+import { explainCondition } from "#/kernel/search/predicate-explain";
+import { claim } from "./conditions";
 import { addSource, OWNER, setup } from "./fixture";
 
 import {
@@ -21,11 +23,9 @@ const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { importRecruitingBatch } = await import(
 	"#/capabilities/ingestion/recruiting-import"
 );
-const { execute, compileCondition } = await import(
-	"#/capabilities/search/execute"
-);
+const { execute } = await import("#/capabilities/search/execute");
 const { personDetail } = await import("#/capabilities/people/data");
-const { explainCondition } = await import("#/capabilities/search/explain");
+const { written } = await import("./written");
 const { PersonInterviews } = await import("#/components/person-interviews");
 const { PersonDetail } = await import("#/components/person-detail");
 const { PersonProfilePage } = await import("#/routes/p/$personId");
@@ -350,7 +350,7 @@ describe("历史面试评价全链路", () => {
 	});
 
 	test("catalog.interview 与 catalog.interview_round 查询、否定过滤、条件解释与不干扰经历排序", async () => {
-		const passedUnjoined = {
+		const passedUnjoined = written({
 			id: "iv-unjoined",
 			label: "历史面试通过未入职且有面评",
 			mode: "must" as const,
@@ -358,24 +358,16 @@ describe("历史面试评价全链路", () => {
 			where:
 				"exists (select 1 from interview iv where iv.person_id = p.person_id and iv.outcome = :outcome and iv.has_evaluation = :hasEval and exists (select 1 from interview_round ir where ir.process_id = iv.id and ir.comment ilike :kw))",
 			params: { outcome: "通过未入职", hasEval: "是", kw: "%推理算子%" },
-		};
-		assert.equal((await compileCondition(passedUnjoined)).ok, true);
-		const explained = await explainCondition(passedUnjoined, new Map());
+		});
+		const explained = explainCondition(passedUnjoined, new Map());
 		assert.match(JSON.stringify(explained.options), /推理算子/);
-		assert.doesNotMatch(JSON.stringify(explained.options), /unclear/);
-		assert.equal(
-			explained.options.some((opt) =>
-				opt.rows.some((r) => r.kind === "unclear"),
-			),
-			false,
-		);
 		const unjoinedRes = await execute({ conditions: [passedUnjoined] }, null);
 		assert.deepEqual(
 			unjoinedRes.results.map((r) => r.person.name),
 			["季明川"],
 		);
 
-		const riskCond = {
+		const riskCond = written({
 			id: "iv-risk",
 			label: "历史面评提到薪酬风险",
 			mode: "must" as const,
@@ -383,15 +375,14 @@ describe("历史面试评价全链路", () => {
 			where:
 				"exists (select 1 from interview_round ir where ir.person_id = p.person_id and ir.risks ilike :risk)",
 			params: { risk: "%薪酬%" },
-		};
-		assert.equal((await compileCondition(riskCond)).ok, true);
+		});
 		const riskRes = await execute({ conditions: [riskCond] }, null);
 		assert.deepEqual(
 			riskRes.results.map((r) => r.person.name),
 			["季明川"],
 		);
 
-		const neverFailed = {
+		const neverFailed = written({
 			id: "iv-never-failed",
 			label: "有历史面试且从未未通过",
 			mode: "must" as const,
@@ -399,8 +390,7 @@ describe("历史面试评价全链路", () => {
 			where:
 				"exists (select 1 from interview iv where iv.person_id = p.person_id) and not exists (select 1 from interview iv where iv.person_id = p.person_id and iv.outcome = :failed)",
 			params: { failed: "未通过" },
-		};
-		assert.equal((await compileCondition(neverFailed)).ok, true);
+		});
 		const neverFailedRes = await execute({ conditions: [neverFailed] }, null);
 		assert.deepEqual(
 			new Set(neverFailedRes.results.map((r) => r.person.name)),
@@ -409,32 +399,13 @@ describe("历史面试评价全链路", () => {
 
 		const expOnly = await execute(
 			{
-				conditions: [
-					{
-						id: "rec-exp",
-						label: "做过推荐算法",
-						mode: "must",
-						from: "experience",
-						where: "true",
-						seek: { patterns: ["推荐"] },
-					},
-				],
+				conditions: [claim("推荐")],
 			},
 			null,
 		);
 		const expWithIv = await execute(
 			{
-				conditions: [
-					{
-						id: "rec-exp",
-						label: "做过推荐算法",
-						mode: "must",
-						from: "experience",
-						where: "true",
-						seek: { patterns: ["推荐"] },
-					},
-					passedUnjoined,
-				],
+				conditions: [claim("推荐"), passedUnjoined],
 			},
 			null,
 		);

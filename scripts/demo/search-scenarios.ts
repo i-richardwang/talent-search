@@ -1,10 +1,10 @@
 import type { TurnNotes } from "#/kernel/search/intent";
-import type { QueryCondition } from "#/kernel/search/query";
-import type { SearchSpec } from "#/kernel/search/spec";
+import { type Keywords, NO_KEYWORDS } from "#/kernel/search/keywords";
+import type { WhereDraft } from "#/kernel/search/query";
 import type { ListVisibility, MemberStage } from "#/kernel/sourcing-list";
 import type { AccountKey } from "./scenarios";
 
-const llm: QueryCondition = {
+const llm: WhereDraft = {
 	id: "llm",
 	label: "做过大模型推理或推荐系统核心研发",
 	mode: "must",
@@ -17,13 +17,13 @@ const llm: QueryCondition = {
 	},
 };
 
-type Round = { say: string; conditions: QueryCondition[]; notes?: TurnNotes };
-type Search = {
+type Round = { say: string; conditions: WhereDraft[]; notes?: TurnNotes };
+export type Search = {
 	key: string;
 	owner: AccountKey;
 	minutesAgo: number;
 } & (
-	| { keywords: Extract<SearchSpec, { conditions: unknown }> }
+	| { keywords: Keywords }
 	| {
 			rounds: [Round, ...Round[]];
 			scores?: Record<string, number>;
@@ -212,9 +212,7 @@ export const searches: Search[] = [
 		key: "spark",
 		owner: "admin",
 		minutesAgo: 20,
-		keywords: {
-			conditions: [{ about: "experience", what: ["Spark"], mode: "must" }],
-		},
+		keywords: { ...NO_KEYWORDS, what: ["Spark"] },
 	},
 	{
 		key: "cloud",
@@ -245,9 +243,7 @@ export const searches: Search[] = [
 		key: "biz-recommendation",
 		owner: "biz_lead",
 		minutesAgo: 65,
-		keywords: {
-			conditions: [{ about: "experience", what: ["推荐系统"], mode: "must" }],
-		},
+		keywords: { ...NO_KEYWORDS, what: ["推荐系统"] },
 	},
 	{
 		key: "performance",
@@ -263,7 +259,7 @@ export const searches: Search[] = [
 						mode: "must",
 						from: "person",
 						where:
-							"p.talent_type = :type and (select count(*) from rating r where r.person_id = p.person_id and r.stream = :stream and r.value_rank >= :rank and r.period_end >= :since::date) >= 2",
+							"p.talent_type = :type and (select count(*) from rating r where r.person_id = p.person_id and r.stream = :stream and r.value_rank >= :rank and r.period_end >= :since) >= 2",
 						params: {
 							type: "在职员工",
 							stream: "perf",

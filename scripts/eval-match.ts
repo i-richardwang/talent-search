@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { type Fact, order } from "#/capabilities/search/rank";
 import { ENGAGEMENTS } from "#/kernel/engagement";
+import { TRUE } from "#/kernel/search/predicate";
 import type { Claim } from "#/kernel/search/query";
 
 const line = z
@@ -117,24 +118,30 @@ function shuffled<T>(items: readonly T[]) {
 }
 
 function claim(
-	q: {
-		label: string;
-		criterion: string;
-		patterns?: string[];
-		where?: string;
-		params?: Record<string, string | number>;
-	},
-	i: number,
+	q: { label: string; criterion: string },
+	{ i = 0, patterns = [] as string[], predicate = TRUE } = {},
 ): JudgedClaim {
 	return {
 		id: `c${i}`,
 		label: q.label,
 		mode: "must",
 		from: "experience",
-		where: q.where ?? "true",
-		params: q.params,
-		seek: { patterns: q.patterns ?? [], criterion: q.criterion },
+		predicate,
+		seek: { patterns, criterion: q.criterion },
 	};
+}
+
+async function liveClaim(
+	q: z.infer<typeof requirement>,
+	i: number,
+): Promise<JudgedClaim> {
+	const { parseWhereToPredicate } = await import("#/platform/db/sandbox");
+	const parsed = await parseWhereToPredicate(q.where, q.params ?? {}, {
+		from: "experience",
+		seeks: true,
+	});
+	if (!parsed.ok) throw new Error(`「${q.label}」${parsed.problem}`);
+	return claim(q, { i, patterns: q.patterns, predicate: parsed.predicate });
 }
 
 async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
@@ -333,7 +340,12 @@ async function prepare(file: string, parent: string, live: boolean) {
 	}
 	if ("tasks" in cases) {
 		for (const t of cases.tasks)
-			await add(await liveTrial(t.label, t.requirements.map(claim)));
+			await add(
+				await liveTrial(
+					t.label,
+					await Promise.all(t.requirements.map(liveClaim)),
+				),
+			);
 	} else {
 		for (const group of cases.groups) {
 			if (group.segments.some((s) => s.end && s.end > asOf))
@@ -342,7 +354,7 @@ async function prepare(file: string, parent: string, live: boolean) {
 			for (const q of group.queries)
 				await add({
 					label: q.label,
-					claims: [claim(q, 0)],
+					claims: [claim(q)],
 					facts,
 					population: new Set(facts.map((f) => f.personId)).size,
 					texts: new Map(group.segments.map((s, i) => [i + 1, s.text])),

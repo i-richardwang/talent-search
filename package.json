@@ -20,7 +20,7 @@
     "preview": "bun --env-file=.env.local --bun vite preview",
     "db:migrate": "bun --env-file=.env.local scripts/migrate.ts",
     "db:import-employees": "bun --env-file=.env.local scripts/import-employee-archive.ts",
-    "db:upgrade-queries": "bun --env-file=.env.local scripts/upgrade-person-queries.ts",
+    "db:upgrade-specs": "bun --env-file=.env.local scripts/upgrade-search-specs.ts",
     "db:studio": "bun --env-file=.env.local --bun drizzle-kit studio",
     "auth:user": "bun --env-file=.env.local scripts/auth-user.ts",
     "doctor": "bun --env-file=.env.local scripts/doctor.ts",

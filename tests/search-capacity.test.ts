@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { FACT_MAX } from "#/kernel/search/weights";
+import { claim, experience, person } from "./conditions";
 import { hrisSourceOf, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -66,8 +67,8 @@ test("被排除的经历不占候选事实额度", capacity, async () => {
 	const result = await search(
 		{
 			conditions: [
-				{ about: "experience", mode: "must", what: ["工程师"] },
-				{ about: "experience", mode: "exclude", company: ["排除部门"] },
+				claim("工程师"),
+				experience({ mode: "exclude", company: ["排除部门"] }),
 			],
 		},
 		null,
@@ -85,26 +86,13 @@ test("加分门槛支持超过单语句参数上限的人员候选", capacity, a
 	await db.execute(sql`insert into experience (source_id, person_id, kind, start_date, department, months)
 		values (${HRIS("'S00002'")}, 'S00002', 'internal', date '2000-01-01', '合成偏好部门', 12)`);
 	await analyze();
-	const required = {
-		about: "person",
-		mode: "must",
-		field: "school",
-		values: ["合成大学"],
-	} as const;
+	const required = person("school", "合成大学");
 	const baseline = await search({ conditions: [required] }, null);
 	assert.equal(baseline.total, 66000);
 	assert.equal(baseline.results[0]?.person.personId, "S00001");
 	const boosted = await search(
 		{
-			conditions: [
-				required,
-				{
-					about: "person",
-					mode: "boost",
-					field: "education",
-					values: ["硕士"],
-				},
-			],
+			conditions: [required, person("education", "硕士", "boost")],
 		},
 		null,
 	);
@@ -117,7 +105,7 @@ test("加分门槛支持超过单语句参数上限的人员候选", capacity, a
 		{
 			conditions: [
 				required,
-				{ about: "experience", mode: "boost", department: ["合成偏好部门"] },
+				experience({ mode: "boost", department: ["合成偏好部门"] }),
 			],
 		},
 		null,
@@ -153,25 +141,13 @@ test("加分门槛支持超过单语句参数上限的候选经历", capacity, a
 		insert into experience_phrase (experience_id, route, phrase_id)
 		select a.id, 'title', p.id from added a cross join phrase p where p.text = '工程师'`);
 	await analyze();
-	const required = {
-		about: "experience",
-		mode: "must",
-		what: ["工程师"],
-	} as const;
+	const required = claim("工程师");
 	const baseline = await search({ conditions: [required] }, null);
 	assert.equal(baseline.total, 66000);
 	assert.equal(baseline.results[0]?.person.personId, "S00001");
 	const boosted = await search(
 		{
-			conditions: [
-				required,
-				{
-					about: "person",
-					mode: "boost",
-					field: "education",
-					values: ["硕士"],
-				},
-			],
+			conditions: [required, person("education", "硕士", "boost")],
 		},
 		null,
 	);

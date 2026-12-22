@@ -2,13 +2,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { historyLines, type PastTurn } from "#/capabilities/search/history";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import { compileConditions } from "#/kernel/search/compile";
 import { withOff } from "#/kernel/search/query";
 
-const table = (syntax: string) =>
-	compileConditions(parseQuery(syntax)).conditions;
-
-const algo = table("算法, +带团队");
+const algo = parseQuery("算法, +带团队");
 const ASKED = {
 	says: "算法有好几个方向，要看哪一类？",
 	choices: {

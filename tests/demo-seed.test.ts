@@ -26,6 +26,7 @@ import {
 	loadDemoProfile,
 } from "../scripts/demo/env";
 import { catalogOf, tempSchema } from "../scripts/evaluation/schema-name";
+import { claim } from "./conditions";
 import { OWNER, personLists, setup } from "./fixture";
 
 test("演示护栏拒绝业务数据库、连接参数绕路与自定义数据源", () => {
@@ -450,15 +451,11 @@ after(async () => {
 const { seedDemo } = await import("../scripts/demo/seed");
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const { queryOfSpec } = await import("#/kernel/search/compile");
-const { execute, compileCondition } = await import(
-	"#/capabilities/search/execute"
-);
+const { execute } = await import("#/capabilities/search/execute");
 const { personDetail } = await import("#/capabilities/people/data");
 const { deriveStandard } = await import(
 	"#/capabilities/corpus/derive-standard"
 );
-const { explainCondition } = await import("#/capabilities/search/explain");
 const { pendingResumeResponse, resumeResponse } = await import(
 	"#/capabilities/pool/resume-files"
 );
@@ -955,7 +952,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const { rows: turns } = await pool.query<{
 		id: string;
 		root_turn_id: string;
-		spec: import("#/kernel/search/spec").SearchSpec;
+		spec: import("#/kernel/search/query").SearchSpec;
 		trace: import("#/kernel/search/trace").TraceStep[] | null;
 	}>("select id,root_turn_id,spec,trace from search_turn");
 	assert.equal(
@@ -973,29 +970,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		["demo-search-performance", ["高砚秋"]],
 		["demo-search-cloud", ["唐亦辰"]],
 	]);
-	const isClear = (
-		options: import("#/kernel/search/explain").Option[],
-	): boolean =>
-		options.every((option) =>
-			option.rows.every(
-				(row) =>
-					row.kind === "fact" ||
-					(row.kind === "nested" && isClear(row.options)),
-			),
-		);
 	for (const turn of turns) {
-		const query = queryOfSpec(turn.spec);
-		for (const condition of query.conditions) {
-			assert.ok((await compileCondition(condition)).ok, condition.label);
-			assert.ok(
-				isClear(
-					(await explainCondition(condition, new Map([["perf", "绩效"]])))
-						.options,
-				),
-				condition.label,
-			);
-		}
-		const result = await execute(query, turn.root_turn_id);
+		const result = await execute(turn.spec, turn.root_turn_id);
 		assert.ok(result.total > 0, turn.id);
 		if (
 			["demo-search-campus-ai", "demo-search-interview-recall"].includes(
@@ -1021,24 +997,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	}
 	const hrbpAndRecruiting = await execute(
 		{
-			conditions: [
-				{
-					id: "recruiting",
-					label: "做过招聘",
-					mode: "must",
-					from: "experience",
-					where: "true",
-					seek: { patterns: ["招聘"] },
-				},
-				{
-					id: "hrbp",
-					label: "做过 HRBP",
-					mode: "must",
-					from: "experience",
-					where: "true",
-					seek: { patterns: ["(?<![a-z])hrbp(?![a-z])"] },
-				},
-			],
+			conditions: [claim("招聘"), claim("HRBP")],
 		},
 		null,
 	);

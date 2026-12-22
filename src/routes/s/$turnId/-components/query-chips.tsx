@@ -1,4 +1,5 @@
 import { CheckIcon, ChevronDownIcon, EyeOffIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import {
 	type DropdownItem,
 	DropdownMenuHeader,
@@ -25,15 +26,22 @@ import {
 	FilterChipValue,
 } from "#/components/ui/filter-chip";
 import { Icon } from "#/components/ui/icon";
-import { MODES, type Mode, PERSON_MODES } from "#/kernel/search/condition";
 import { MODE_NAME } from "#/kernel/search/condition-label";
-import { type QueryCondition, withOff } from "#/kernel/search/query";
+import {
+	MODES,
+	type Mode,
+	type QueryCondition,
+	withOff,
+} from "#/kernel/search/query";
 
 const MODE_HINT: Record<Mode, string> = {
 	must: "只保留满足此条件的人",
 	boost: "满足此条件的人排在前面",
 	exclude: "不保留有这类经历的人",
 };
+
+/** 排除说的是不要有某类经历的人，人员条件没有这一档。 */
+const PERSON_MODES = MODES.filter((mode) => mode !== "exclude");
 
 /** 切换为排除模式时移除 minMonths：排除仅判断是否存在匹配经历，不使用累计时长。 */
 function withMode(c: QueryCondition, mode: Mode): QueryCondition {
@@ -44,11 +52,14 @@ function withMode(c: QueryCondition, mode: Mode): QueryCondition {
 export function QueryChips({
 	conditions,
 	onChange,
+	children,
 }: {
 	conditions: readonly QueryCondition[];
 	onChange: (next: QueryCondition[]) => void;
+	/** 排在最后一条条件后面的操作。 */
+	children?: ReactNode;
 }) {
-	if (conditions.length === 0) return null;
+	if (conditions.length === 0 && !children) return null;
 
 	return (
 		<div className="flex flex-wrap items-center gap-1.5">
@@ -142,6 +153,7 @@ export function QueryChips({
 					</FilterChip>
 				);
 			})}
+			{children}
 		</div>
 	);
 }

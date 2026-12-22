@@ -32,15 +32,15 @@ import { vocabulary } from "#/capabilities/search/search";
 import { createTurn, deleteSearch } from "#/capabilities/search/turn-store";
 import { internalWordsIn } from "#/kernel/internal-words";
 import { ORG_SEPARATOR } from "#/kernel/org";
-import { compileConditions } from "#/kernel/search/compile";
 import {
 	contentKey,
 	labelsInSentence,
 	type QueryCondition,
 } from "#/kernel/search/query";
-import { changesOf, emptySpec } from "#/kernel/search/spec";
+import { changesOf } from "#/kernel/search/spec";
 import { RESULT_MAX } from "#/kernel/search/weights";
 import { db, pool } from "#/platform/db";
+import { predicateText, scopeOf } from "#/platform/db/predicate-sql";
 import { authUser } from "#/platform/db/schema";
 import { withReadSnapshot } from "#/platform/db/snapshot";
 
@@ -92,7 +92,7 @@ function loadCases(file: string): Case[] {
 			const parsed = typeof value === "string" ? parseQuery(value) : [];
 			if (parsed.length === 0)
 				throw new Error(`${where}：${key} 解析不出任何条件`);
-			return compileConditions(parsed).conditions;
+			return parsed;
 		};
 		// 单行查询语法不含判据，须补全默认判据以匹配对话条件格式，避免模型沿用时因补写判据被判定为修改
 		const conversational = (conditions: QueryCondition[]) =>
@@ -198,10 +198,9 @@ const norm = (word: string) =>
 function wordsOf(c: QueryCondition): string[] {
 	return [
 		...(c.seek ? [...c.seek.patterns, c.seek.criterion ?? ""] : []),
-		...Object.values(c.params ?? {}).filter(
-			(v): v is string => typeof v === "string",
+		...Object.values(predicateText(c.predicate, scopeOf(c)).params ?? {}).map(
+			String,
 		),
-		...[...c.where.matchAll(/'((?:[^']|'')*)'/g)].map((m) => m[1] ?? ""),
 	];
 }
 const mentions = (c: QueryCondition, word: string) =>
@@ -253,8 +252,8 @@ try {
 		const problems: string[] = [];
 		let summary = "";
 		const { turnId: rootTurnId } = await createTurn(EVAL_ACCOUNT, {
-			kind: "spec",
-			spec: emptySpec(),
+			kind: "sentence",
+			text: c.say,
 		});
 		try {
 			const record = async () => {};
@@ -268,7 +267,7 @@ try {
 					said: [c.say, ...c.history],
 				}),
 			);
-			const next = result.query.conditions;
+			const next = result.spec.conditions;
 			const sameAs = (a: QueryCondition) => (b: QueryCondition) =>
 				contentKey(a) === contentKey(b);
 
@@ -421,10 +420,10 @@ try {
 			].join(" | ");
 			if (process.env.EVAL_SHOW_SQL)
 				summary += next
-					.map(
-						(n) =>
-							`\n     ${n.label}：${n.from} ${JSON.stringify(n.seek ?? {})} where ${n.where} ${JSON.stringify(n.params ?? {})}${n.minMonths ? ` ≥${n.minMonths}月` : ""}`,
-					)
+					.map((n) => {
+						const { where, params } = predicateText(n.predicate, scopeOf(n));
+						return `\n     ${n.label}：${n.from} ${JSON.stringify(n.seek ?? {})} where ${where} ${JSON.stringify(params ?? {})}${n.minMonths ? ` ≥${n.minMonths}月` : ""}`;
+					})
 					.join("");
 		} catch (e) {
 			problems.push(e instanceof Error ? e.message : String(e));

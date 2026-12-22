@@ -21,14 +21,16 @@ import {
 	STATUS_FIELD,
 } from "#/kernel/person-status";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
-import { activeConditions } from "#/kernel/search/compile";
-import type { QueryCondition } from "#/kernel/search/query";
+import {
+	activeConditions,
+	type QueryCondition,
+	type SearchSpec,
+} from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
-import type { SearchSpec } from "#/kernel/search/spec";
-import type { SearchMode } from "#/kernel/search/turn";
 import { needsVerification } from "#/kernel/search/verification";
 import { RESULT_PAGE } from "#/kernel/search/weights";
 import { cn } from "#/kernel/utils";
+import type { Composer } from "../../../-components/mode-select";
 import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";
 import { type Picks, usePicking } from "../-lib/picks";
@@ -126,8 +128,9 @@ export function ResultList({
 	canMore,
 	growing,
 	onMore,
+	onStop,
 	spec,
-	mode,
+	composer,
 	turnId,
 	root,
 	onChange,
@@ -145,13 +148,15 @@ export function ResultList({
 	canMore: boolean;
 	growing: boolean;
 	onMore: () => void;
+	/** 正在理解这句话时可以停下。 */
+	onStop?: () => void;
 	spec: SearchSpec;
-	mode: SearchMode;
+	composer: Composer;
 	turnId: string;
 	root?: string;
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
-	onEditQuery?: (example?: string) => void;
+	onEditQuery: (example?: string) => void;
 	onSay?: (text: string) => unknown;
 	picks: Picks;
 	failure: { fault: AttemptFault; onRetry: () => unknown } | null;
@@ -183,7 +188,14 @@ export function ResultList({
 				) : undefined
 			}
 		>
-			<ResultHeader order={order} total={total} wait={wait} />
+			<div className="flex items-center gap-1">
+				<ResultHeader order={order} total={total} wait={wait} />
+				{onStop && (
+					<Button onClick={onStop} size="small" type="text-secondary">
+						停止
+					</Button>
+				)}
+			</div>
 			{!blank && verifiable && verification && (
 				<VerificationBar
 					controls={verification}
@@ -343,7 +355,7 @@ export function ResultList({
 			className={cn("transition-opacity", wait?.list === "dim" && "opacity-60")}
 		>
 			<NoResults
-				mode={mode}
+				composer={composer}
 				onChange={onChange}
 				onEditQuery={onEditQuery}
 				onReviseQuery={onReviseQuery}

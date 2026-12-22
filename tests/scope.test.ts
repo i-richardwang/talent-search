@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import type { Query, QueryCondition } from "#/kernel/search/query";
+import { TRUE } from "#/kernel/search/predicate";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import { account, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -13,7 +14,6 @@ const { listTerms } = await import("#/capabilities/corpus/terms");
 const { personDetail, peoplePage } = await import("#/capabilities/people/data");
 const { readSegmentTexts } = await import("#/capabilities/search/judged");
 const { createTurn } = await import("#/capabilities/search/turn-store");
-const { emptySpec } = await import("#/kernel/search/spec");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
 
@@ -61,24 +61,25 @@ before(async () => {
 	await pool.query("update experience set extract_applied=person_id");
 	ride = await account("hr.ride", [RIDE]);
 	none = await account("hr.none", []);
-	chain = (await createTurn(ride, { kind: "spec", spec: emptySpec() })).turnId;
+	chain = (await createTurn(ride, { kind: "spec", spec: query(everyone) }))
+		.turnId;
 });
 
-const query = (...conditions: QueryCondition[]): Query => ({ conditions });
+const query = (...conditions: QueryCondition[]): SearchSpec => ({ conditions });
 const dispatch: QueryCondition = {
 	id: "w",
 	label: "运力调度",
 	mode: "must",
 	from: "experience",
 	seek: { patterns: ["运力调度"] },
-	where: "true",
+	predicate: TRUE,
 };
 const everyone: QueryCondition = {
 	id: "p",
 	label: "任何人",
 	mode: "must",
 	from: "person",
-	where: "true",
+	predicate: TRUE,
 };
 const ids = (list: { person: { personId: string } }[]) =>
 	list.map((r) => r.person.personId).sort();

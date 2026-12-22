@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import type { Condition, ExperienceCondition } from "#/kernel/search/condition";
+import { claim, experience, person } from "./conditions";
 import { seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -56,21 +56,14 @@ await seed([
 	},
 ]);
 
-const exclude: Condition = {
-	about: "experience",
-	mode: "exclude",
-	company: ["合成排除"],
-};
+const exclude = experience({ mode: "exclude", company: ["合成排除"] });
 const ids = (result: Awaited<ReturnType<typeof search>>) =>
 	result.results.map((row) => row.person.personId);
 
 for (const [name, base] of [
-	[
-		"人员查询",
-		{ about: "person", mode: "must", field: "school", values: ["合成大学"] },
-	],
-	["经历查询", { about: "experience", mode: "must", what: ["工程师"] }],
-] as const satisfies readonly (readonly [string, Condition])[]) {
+	["人员查询", person("school", "合成大学")],
+	["经历查询", claim("工程师")],
+] as const) {
 	test(`${name}的公司、部门筛选与背景门槛一致，和排除同时生效`, async () => {
 		for (const [more, field, names, expected] of [
 			[[], "company", ["合成排除公司"], ["N1"]],
@@ -84,14 +77,7 @@ for (const [name, base] of [
 			const view = await search({ conditions }, null, { [field]: names });
 			const gate = await search(
 				{
-					conditions: [
-						...conditions,
-						{
-							about: "experience",
-							mode: "must",
-							[field]: names,
-						} satisfies ExperienceCondition,
-					],
+					conditions: [...conditions, experience({ [field]: names })],
 				},
 				null,
 			);
@@ -107,15 +93,7 @@ for (const [name, base] of [
 		const view = await search({ conditions }, null, { school: ["合成大学_%"] });
 		const gate = await search(
 			{
-				conditions: [
-					...conditions,
-					{
-						about: "person",
-						mode: "must",
-						field: "school",
-						values: ["合成大学_%"],
-					},
-				],
+				conditions: [...conditions, person("school", "合成大学_%")],
 			},
 			null,
 		);

@@ -36,13 +36,13 @@ import { deleteRecent } from "#/surfaces/rpc/search-functions";
 import { deleteCopilotSession } from "#/surfaces/rpc/workspace-functions";
 import { useHistory } from "../-lib/history";
 import { recentLabel } from "../-lib/recent";
-import { SEARCH_MODE_ICON } from "./mode-select";
+import { COMPOSER_ICON } from "./mode-select";
 import { InDrawer } from "./nav-control";
 
 export const recentIcon = (record: Pick<RecentSearch, "status" | "title">) =>
 	record.status === "failed"
 		? TriangleAlertIcon
-		: SEARCH_MODE_ICON[record.title === null ? "keyword" : "conversation"];
+		: COMPOSER_ICON[record.title === null ? "keyword" : "sentence"];
 
 function useRemoveRecent() {
 	const { changed } = useHistory();

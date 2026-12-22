@@ -1,4 +1,4 @@
-import type { Mode } from "./condition";
+import type { Mode } from "./query";
 
 export const VERIFY_PEOPLE_MAX = 25;
 

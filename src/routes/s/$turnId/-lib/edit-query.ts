@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useRef, useState } from "react";
 import type { KeywordBarHandle } from "#/components/keyword-bar";
 import type { QueryBarHandle } from "#/components/query-bar";
-import type { SearchMode } from "#/kernel/search/turn";
+import type { Composer } from "../../../-components/mode-select";
 import type { View } from "./view-params";
 
 export function useCloseDetail(turnId: string, view: View) {
@@ -21,13 +21,13 @@ export function useCloseDetail(turnId: string, view: View) {
 
 export function useEditQuery({
 	turnId,
-	mode,
+	composer: by,
 	wide,
 	open,
 	closeDetail,
 }: {
 	turnId: string;
-	mode: SearchMode;
+	composer: Composer;
 	wide: boolean;
 	open: boolean;
 	closeDetail: () => Promise<void>;
@@ -41,7 +41,7 @@ export function useEditQuery({
 	} | null>(null);
 	const editQuery = useCallback(
 		async (example?: string) => {
-			if (mode === "keyword") {
+			if (by === "keyword") {
 				keywordBar.current?.focus();
 				return;
 			}
@@ -53,7 +53,7 @@ export function useEditQuery({
 			if (open) await closeDetail();
 			composer.current?.focus();
 		},
-		[turnId, mode, wide, open, closeDetail],
+		[turnId, by, wide, open, closeDetail],
 	);
 	return {
 		composer,

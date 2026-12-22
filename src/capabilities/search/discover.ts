@@ -140,10 +140,10 @@ export async function discover(
 ): Promise<Discovery> {
 	if (!input.relation) return overview(scope);
 	const catalog = activeCatalog(enabledModules());
-	const relation = catalog.find((r) => r.name === input.relation);
+	const relation = catalog.get(input.relation);
 	if (!relation)
 		return problem(
-			`目录里没有 ${input.relation}；有 ${catalog.map((r) => r.name).join("、")}`,
+			`目录里没有 ${input.relation}；有 ${[...catalog.keys()].join("、")}`,
 		);
 	const column = input.column;
 	if (!column) return problem(`要说看 ${relation.name} 的哪一列`);
@@ -202,7 +202,7 @@ function problem(text: string): Discovery {
 
 async function overview(scope: Scope): Promise<Discovery> {
 	const schema = sql.identifier(catalogSchema());
-	const catalog = activeCatalog(enabledModules());
+	const catalog = [...activeCatalog(enabledModules()).values()];
 	const [counts, streams] = await Promise.all([
 		withCorpusSnapshot(scope, async (store) => {
 			const { rows } = await store.execute<Record<string, number>>(

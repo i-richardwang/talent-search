@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/kernel/resume";
+import { TRUE } from "#/kernel/search/predicate";
+import type { SearchSpec } from "#/kernel/search/query";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
+import { claim } from "./conditions";
 import {
 	account,
 	answerChat,
@@ -25,6 +28,7 @@ after(async () => {
 	await stop();
 	await rm(dir, { recursive: true, force: true });
 });
+const { written } = await import("./written");
 const { pool } = await import("#/platform/db");
 const { search } = await import("#/capabilities/search/search");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
@@ -338,11 +342,9 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		new Uint8Array(await bytes.arrayBuffer()),
 		pdf("Synthetic resume"),
 	);
-	const hit = await search(
-		{ conditions: [{ about: "experience", mode: "must", what: ["星图平台"] }] },
-		null,
-		{ talentType: ["外部候选人"] },
-	);
+	const hit = await search({ conditions: [claim("星图平台")] }, null, {
+		talentType: ["外部候选人"],
+	});
 	assert.equal(hit.total, 1);
 	assert.equal(hit.results[0]?.person.personId, first.person_id);
 	assert.equal(hit.results[0]?.person.touchIntent, "未触达");
@@ -355,13 +357,13 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 				label: "岗位经历",
 				from: "experience",
 				mode: "must",
-				where: "true",
+				predicate: TRUE,
 				seek: { criterion: "岗位经历", patterns: [] },
 			},
 		],
-	} satisfies import("#/kernel/search/query").Query;
+	} satisfies SearchSpec;
 	const mixed = await probe(query, root);
-	const out = await search({ query }, root);
+	const out = await search(query, root);
 	assert.equal(mixed.total, out.total);
 	assert.ok(out.order === "evidence");
 	assert.equal(new Set(out.results.map((r) => r.person.talentType)).size, 2);
@@ -744,39 +746,6 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		"talent-remove",
 	])
 		assert.ok(audit.rows.some((r) => r.action === a));
-});
-
-test("归档查询按 PostgreSQL 标识符升级一次，保留参数、文字和编号", async () => {
-	const id = await openSearch();
-	const clause = (keys: string[]) =>
-		`/* 合成 */ exists(select 1 from rating r where r.${keys[0]}=p.${keys[1]} and r.stream=:emp_id and r.value='emp_id')`;
-	const condition = {
-		id: "saved",
-		mode: "must",
-		from: "person",
-		label: "工号关联",
-		where: clause(['"emp_id"', "EMP_ID"]),
-		params: { emp_id: "emp_id" },
-	};
-	const spec = { query: { conditions: [condition] } };
-	await pool.query("update search_turn set spec=$2 where id=$1", [id, spec]);
-	const { upgradePersonQueries } = await import(
-		"../scripts/upgrade-person-queries"
-	);
-	const { withTransaction } = await import("#/platform/db/transaction");
-	assert.equal(await withTransaction(upgradePersonQueries), 1);
-	assert.equal(await withTransaction(upgradePersonQueries), 0);
-	assert.deepEqual(
-		(await pool.query("select spec from search_turn where id=$1", [id])).rows[0]
-			.spec,
-		{
-			query: {
-				conditions: [
-					{ ...condition, where: clause(['"person_id"', "person_id"]) },
-				],
-			},
-		},
-	);
 });
 
 test("人工选择新建档案优先于编辑后完全相同的姓名、联系信息与经历", async () => {
@@ -1628,18 +1597,16 @@ test("最近联系分桶与求职意向按人计数，目录日期条件与名�
 	const person = await candidate("合成测试甲");
 	const peer = await candidate("合成测试乙");
 	const spec = (where: string) => ({
-		query: {
-			conditions: [
-				{
-					id: "candidate",
-					from: "person" as const,
-					mode: "must" as const,
-					label: "合成候选人",
-					params: { school },
-					where: `p.school=:school and (${where})`,
-				},
-			],
-		},
+		conditions: [
+			written({
+				id: "candidate",
+				from: "person",
+				mode: "must",
+				label: "合成候选人",
+				params: { school },
+				where: `p.school=:school and (${where})`,
+			}),
+		],
 	});
 	const candidateQuery = spec("p.talent_type='外部候选人'");
 	const byCondition = (where: string) => search(spec(where), null);
@@ -2123,15 +2090,15 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	);
 	const query = {
 		conditions: [
-			{
+			written({
 				id: "notes",
-				mode: "must" as const,
-				from: "person" as const,
+				mode: "must",
+				from: "person",
 				label: "沟通提到出海",
 				where:
 					"exists(select 1 from touch t where t.person_id=p.person_id and t.notes ilike :v)",
 				params: { v: "%合成出海需求%" },
-			},
+			}),
 		],
 	};
 	assert.deepEqual(

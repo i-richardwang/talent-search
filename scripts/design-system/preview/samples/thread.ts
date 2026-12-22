@@ -1,68 +1,20 @@
 import type { HistoryItem } from "#/kernel/history";
-import type { ConditionExplained, ThreadTurn } from "#/kernel/search/explain";
+import type { ThreadTurn } from "#/kernel/search/explain";
+import { explainCondition } from "#/kernel/search/predicate-explain";
 import type { TraceStep } from "#/kernel/search/trace";
 import {
-	asQuery,
+	experience,
 	KEYWORD_SPEC,
 	ROUND1_CONDITIONS,
 	ROUND2_CONDITIONS,
 	SHARING_CONDITIONS,
 	SPEC,
+	school,
 } from "./conditions";
 import { ANSWERED_TRACE, ROUND1_TRACE, ROUND2_TRACE, T0 } from "./trace";
 
-const EXPLAINED_BY_LABEL: Record<string, ConditionExplained> = {
-	推荐系统: {
-		options: [],
-		work: {
-			written: [{ tag: "推荐系统" }, { word: "/" }, { tag: "推荐算法" }],
-		},
-		months: null,
-	},
-	"大厂 · 3 年以上": {
-		work: null,
-		options: [
-			{
-				lead: null,
-				rows: [{ kind: "fact", field: "外部公司", value: [{ tag: "大厂" }] }],
-			},
-		],
-		months: 36,
-	},
-	团队管理: {
-		options: [],
-		work: { written: [{ tag: "团队管理" }] },
-		months: null,
-	},
-	"学历 · 硕士及以上": {
-		work: null,
-		options: [
-			{
-				lead: null,
-				rows: [
-					{
-						kind: "fact",
-						field: "学历",
-						value: [{ tag: "硕士" }, { word: "及以上" }],
-					},
-				],
-			},
-		],
-		months: null,
-	},
-	技术分享: {
-		options: [],
-		work: { written: [{ tag: "技术分享" }] },
-		months: null,
-	},
-};
-
 const EXPLAINED: ThreadTurn["explained"] = Object.fromEntries(
-	asQuery(SHARING_CONDITIONS).map((c) => {
-		const explained = EXPLAINED_BY_LABEL[c.label];
-		if (!explained) throw new Error(`样例条件「${c.label}」没有说明`);
-		return [c.id, explained];
-	}),
+	SHARING_CONDITIONS.map((c) => [c.id, explainCondition(c, new Map())]),
 );
 
 export const ROOT_TURN_ID = "turn-a1";
@@ -71,10 +23,9 @@ export const TASK_TITLE = "找做过推荐系统的算法工程师，最好在�
 
 const ROUND1: ThreadTurn = {
 	id: ROOT_TURN_ID,
-	mode: "conversation",
 	title: TASK_TITLE,
 	said: TASK_TITLE,
-	spec: { query: { conditions: asQuery(ROUND1_CONDITIONS) } },
+	spec: { conditions: ROUND1_CONDITIONS },
 	notes: null,
 	trace: ROUND1_TRACE,
 	startedAt: T0 - 1500,
@@ -86,10 +37,9 @@ const ROUND1: ThreadTurn = {
 
 const ROUND2: ThreadTurn = {
 	id: "turn-a2",
-	mode: "conversation",
 	title: TASK_TITLE,
 	said: "还要带过团队，要硕士，base 北京，技术口碑好",
-	spec: { query: { conditions: asQuery(ROUND2_CONDITIONS) } },
+	spec: { conditions: ROUND2_CONDITIONS },
 	notes: {
 		says: "人才库里没有工作地点，简历里也看不出技术口碑，要不要先看做过技术分享的？",
 		choices: {
@@ -112,7 +62,6 @@ const ROUND2: ThreadTurn = {
 
 const ROUND3: ThreadTurn = {
 	id: "turn-a3",
-	mode: "conversation",
 	title: TASK_TITLE,
 	said: null,
 	spec: SPEC,
@@ -127,10 +76,9 @@ const ROUND3: ThreadTurn = {
 
 export const ANSWERED_TURN: ThreadTurn = {
 	id: "turn-a3-chosen",
-	mode: "conversation",
 	title: TASK_TITLE,
 	said: "做过技术分享的优先",
-	spec: { query: { conditions: asQuery(SHARING_CONDITIONS) } },
+	spec: { conditions: SHARING_CONDITIONS },
 	notes: null,
 	trace: ANSWERED_TRACE,
 	startedAt: T0 + 80_000,
@@ -154,7 +102,6 @@ const JUST_NOW = Date.now() - 3000;
 
 export const PENDING_TURN: ThreadTurn = {
 	id: "turn-a4",
-	mode: "conversation",
 	title: TASK_TITLE,
 	said: "再看看做过搜索排序的",
 	spec: null,
@@ -186,7 +133,6 @@ export const PENDING_TRACE: TraceStep[] = [
 
 export const FRESH_TURN: ThreadTurn = {
 	id: "turn-b1",
-	mode: "conversation",
 	title: "找做过支付风控的后端",
 	said: "找做过支付风控的后端",
 	spec: null,
@@ -209,7 +155,7 @@ const said = (
 	ageSeconds,
 	at,
 	kind: "search",
-	spec: { conditions: [{ about: "experience", mode: "must", what: [what] }] },
+	spec: { conditions: [experience({ what: [what] })] },
 	status: null,
 	title,
 	turnId,
@@ -230,10 +176,7 @@ export const RECENT: HistoryItem[] = [
 		at: "2026-09-27 10:24",
 		kind: "search",
 		spec: {
-			conditions: [
-				{ about: "experience", mode: "must", what: ["支付风控"] },
-				{ about: "person", mode: "must", field: "school", values: ["学校 B"] },
-			],
+			conditions: [experience({ what: ["支付风控"] }), school("学校 B")],
 		},
 		status: "working",
 		title: "找做过支付风控、学校 B 毕业的",

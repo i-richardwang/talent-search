@@ -1,7 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { and, eq } from "drizzle-orm";
 import { DomainError } from "#/kernel/errors";
-import { queryOfSpec } from "#/kernel/search/compile";
 import type { SearchFilters } from "#/kernel/search/params";
 import { VERIFY_PEOPLE_MAX } from "#/kernel/search/verification";
 import { db } from "#/platform/db";
@@ -29,10 +28,10 @@ export async function loadVerificationPlan(
 		.where(and(eq(searchTurn.ownerId, ownerId), eq(searchTurn.id, turnId)));
 	if (!turn) return null;
 	if (!turn.spec) return { ready: false as const };
-	const query = queryOfSpec(turn.spec);
+	const { spec } = turn;
 	const version = rubricVersion();
 	return withCorpusSnapshot({ chain: turn.chain }, async (store) => {
-		const people = await verificationInputs(store, query, filters, ids);
+		const people = await verificationInputs(store, spec, filters, ids);
 		// 重新核验时已有结论的段也重读一遍，新结论覆盖旧结论。
 		const unsettled = (c: (typeof people)[number]["claims"][number]) =>
 			force ? c.segments : c.segments.filter((s) => !s.result);

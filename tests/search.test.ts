@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { NOT_A_VALUE, VOCAB_KEYS } from "#/kernel/dimensions";
-import { compileConditions } from "#/kernel/search/compile";
 import type { SearchFilters } from "#/kernel/search/params";
-import type { SearchSpec } from "#/kernel/search/spec";
+import { predicateKey } from "#/kernel/search/predicate";
+import type { SearchSpec } from "#/kernel/search/query";
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
 import { evidenceField, tenureOf } from "#/routes/s/$turnId/-lib/evidence";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
@@ -20,6 +20,7 @@ const SEARCH = await openSearch();
 const search = (spec: SearchSpec, filters?: SearchFilters, limit?: number) =>
 	find(spec, SEARCH, filters, limit);
 const { overflowContributors } = await import("#/capabilities/search/execute");
+const { parseWhereToPredicate } = await import("#/platform/db/sandbox");
 const run = async (query: string, filters = {}, limit?: number) => {
 	const outcome = await search(
 		{ conditions: parseQuery(query) },
@@ -31,8 +32,7 @@ const run = async (query: string, filters = {}, limit?: number) => {
 	return outcome;
 };
 const { RESULT_PAGE } = await import("#/kernel/search/weights");
-const idsOf = (query: string) =>
-	compileConditions(parseQuery(query)).conditions.map((c) => c.id);
+const idsOf = (query: string) => parseQuery(query).map((c) => c.id);
 
 before(async () => {
 	await seed([
@@ -394,7 +394,7 @@ describe("命中路径判定", () => {
 	test("写了判据时结论是整段的：几类命中一起算数，仍只留一行", async () => {
 		const criterion = "本人做安全管理";
 		const safety = {
-			query: { conditions: [judged("安全", ["安全"], criterion)] },
+			conditions: [judged("安全", ["安全"], criterion)],
 		};
 		assert.deepEqual(routes(await search(safety)), ["role"]);
 		await conclude(SEARCH, criterion, true, ["T004"]);
@@ -557,12 +557,16 @@ describe("跟人走的筛选", () => {
 	});
 
 	test("档高查档位表，和教给 AI 的写法是同一句：人才库里没人在的档也比得出", async () => {
-		const [condition] = compileConditions(
-			parseQuery("education:>=大专"),
-		).conditions;
-		assert.match(
-			condition?.where ?? "",
-			/^p\.education_rank >= \(select s\.rank from scale s where s\.stream = 'education' and s\.value = :\w+\)$/,
+		const [condition] = parseQuery("education:>=大专");
+		const written = await parseWhereToPredicate(
+			"p.education_rank >= (select s.rank from scale s where s.stream = 'education' and s.value = :level)",
+			{ level: "大专" },
+			{ from: "person" },
+		);
+		assert.ok(condition && written.ok);
+		assert.equal(
+			predicateKey(condition.predicate),
+			predicateKey(written.predicate),
 		);
 		const ids = async (query: string) =>
 			(await run(query)).results.map((r) => r.person.personId).sort();

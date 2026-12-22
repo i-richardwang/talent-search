@@ -4,19 +4,18 @@ import { and, eq, type SQL, sql } from "drizzle-orm";
 import { DomainError } from "#/kernel/errors";
 import { RUN_INTERRUPTED } from "#/kernel/run";
 import { type AttemptFault, FAULT_COPY } from "#/kernel/search/attempt-fault";
-import { activeConditions } from "#/kernel/search/compile";
 import type { TurnNotes } from "#/kernel/search/intent";
-import { keywordsOf } from "#/kernel/search/keywords";
-import { labelsInSentence } from "#/kernel/search/query";
 import {
-	hasConditions,
-	type QueryInput,
+	activeConditions,
+	labelsInSentence,
 	type SearchSpec,
-} from "#/kernel/search/spec";
+} from "#/kernel/search/query";
+import { hasConditions, type QueryInput } from "#/kernel/search/spec";
 import type { TraceStep } from "#/kernel/search/trace";
-import type { RecentSearch, SearchMode, Turn } from "#/kernel/search/turn";
+import type { RecentSearch, Turn } from "#/kernel/search/turn";
 import { recordSearch } from "#/platform/audit/audit";
 import { db } from "#/platform/db";
+import { compilePredicate, scopeOf } from "#/platform/db/predicate-sql";
 import {
 	deleteRuns,
 	finishRun,
@@ -27,7 +26,6 @@ import {
 } from "#/platform/db/run";
 import type { SearchTurn } from "#/platform/db/schema";
 import { searchTurn } from "#/platform/db/schema";
-import { compileCondition } from "./execute";
 
 function newId() {
 	return randomBytes(8).toString("base64url");
@@ -91,30 +89,16 @@ async function tailOf(tx: Db, rootTurnId: string): Promise<SearchTurn> {
 	return tail;
 }
 
-function modeOf(rootRawText: string | null | undefined): SearchMode {
-	return rootRawText ? "conversation" : "keyword";
-}
-
-function admit(mode: SearchMode, input: QueryInput) {
-	if (mode === "keyword") {
-		if (input.kind === "sentence")
-			throw new DomainError("关键词搜索不收一句话的需求");
-		if (!("conditions" in input.spec) || !keywordsOf(input.spec.conditions))
-			throw new DomainError("关键词搜索只收关键词框里写得出的条件");
-		return;
-	}
-	if (input.kind === "spec" && !hasConditions(input.spec))
-		throw new DomainError("请至少保留一条搜索条件");
-}
-
 /**
- * 持久化前校验每条条件的 where 白名单：RPC 入参与模型输出均不可信，且记录不可变。
- * 已停用且只因部署未开放对应模块而不能执行的历史条件照常保留，模块恢复后可再启用。
+ * 落库前核对每条条件：请求内容不可信，且记录写下后不再改。
+ * 已停用、只因部署未开放对应模块而不能执行的历史条件照常保留，模块恢复后可再启用。
  */
-async function admitWhere(input: QueryInput) {
-	if (input.kind !== "spec" || !("query" in input.spec)) return;
-	for (const c of input.spec.query.conditions) {
-		const result = await compileCondition(c);
+function admit(input: QueryInput) {
+	if (input.kind !== "spec") return;
+	if (!hasConditions(input.spec))
+		throw new DomainError("请至少保留一条搜索条件");
+	for (const c of input.spec.conditions) {
+		const result = compilePredicate(c.predicate, scopeOf(c));
 		if (!result.ok && !(c.off && result.disabledModule))
 			throw new DomainError(
 				`搜索条件「${c.label}」不能执行：${result.problem}`,
@@ -139,13 +123,12 @@ export async function createTurn(
 	input: QueryInput,
 	from?: string,
 ): Promise<{ turnId: string; compile: RunRow | null }> {
-	await admitWhere(input);
+	admit(input);
 	const created = await db.transaction(async (tx) => {
 		const text = input.kind === "sentence" ? input.text : null;
 		const spec = input.kind === "spec" ? input.spec : null;
 		await recordSearch(tx, owner, searched(input));
 		if (!from) {
-			admit(modeOf(text), input);
 			const head = await insertTurn(tx, {
 				owner,
 				parent: null,
@@ -173,8 +156,6 @@ export async function createTurn(
 		// 获取链头锁后重读 from 行，防止等待锁期间该轮已被并发操作取代
 		const seen = root ? await getRow(from, tx) : null;
 		if (!root || !seen) throw new DomainError("要修改的查询记录不存在");
-		const mode = modeOf(root.rawText);
-		admit(mode, input);
 
 		let tail: SearchTurn | null = await tailOf(tx, seen.rootTurnId);
 		const replaced: string[] = [];
@@ -185,7 +166,6 @@ export async function createTurn(
 		}
 		// 未理解轮只可能位于链尾；若用户正查看该轮，则以删除后的新链尾作为基线
 		const base = seen.spec ? seen : tail;
-		if (!base && spec) throw new DomainError("还没有可以修改的搜索条件");
 
 		let parent = tail;
 		if (text !== null && base && tail && base.id !== tail.id)
@@ -356,10 +336,8 @@ export async function loadThread(
 		from line join ${searchTurn} using (id) ${latestCompile} order by line.depth`);
 	if (rows.length === 0) return null;
 	const root = rows[0];
-	const mode = modeOf(root?.raw_text);
 	return rows.map((row) => ({
 		id: row.id,
-		mode,
 		title: root?.raw_text ?? null,
 		said: row.raw_text,
 		spec: row.spec,

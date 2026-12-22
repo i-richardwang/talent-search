@@ -12,8 +12,6 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { compileConditions, queryOfSpec } from "#/kernel/search/compile";
-import { keywordsOf, NO_KEYWORDS } from "#/kernel/search/keywords";
 import { labelsInSentence } from "#/kernel/search/query";
 import type { QueryInput } from "#/kernel/search/spec";
 import { HomeScreen } from "#/routes/-components/home-screen";
@@ -23,16 +21,13 @@ import { type FlowStep, FlowTable } from "../../kit/flow";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
 import { Routed } from "../../routed";
-import { KEYWORD_SPEC } from "../../samples/conditions";
-
-const KEYWORDS = keywordsOf(KEYWORD_SPEC.conditions) ?? NO_KEYWORDS;
 
 const NO_RECENT = { next: null, rows: [], total: 0 };
 
 function describe(input: QueryInput) {
 	return input.kind === "sentence"
 		? `提交了需求「${input.text}」`
-		: `提交了搜索条件：${labelsInSentence(queryOfSpec(input.spec).conditions)}`;
+		: `提交了搜索条件：${labelsInSentence(input.spec.conditions)}`;
 }
 
 function Home({
@@ -105,7 +100,7 @@ const STEPS: FlowStep[] = [
 	[
 		"选方式",
 		"在「AI 搜索」和「关键词搜索」之间切换",
-		"地址上的 mode 换掉，回到首页从头开一次新的搜索，不带条件过去",
+		"只换首页的写法；两种写法写出来的是同一种搜索，后面可以混着补充",
 	],
 	[
 		"写需求",
@@ -203,12 +198,6 @@ function States() {
 							<KeywordBar onSearch={accept} />
 						</TableCell>
 					</TableRow>
-					<TableRow>
-						<TableCell className="font-mono text-xs">keyword · 已搜</TableCell>
-						<TableCell className="w-full">
-							<KeywordBar initial={KEYWORDS} onSearch={accept} />
-						</TableCell>
-					</TableRow>
 				</TableBody>
 			</Table>
 		</Block>
@@ -264,21 +253,18 @@ function Usage() {
 				</div>
 			</Example>
 			<Example
-				description="关键词搜索的结果页把这次的词填回名单上方的托盘；没改动时发送钮按不下去，改完再搜是一次新的搜索，浏览器后退就是撤销。"
-				title="关键词结果页改词"
+				description="名单页点「添加条件」展开同一块托盘：填的词加到现有条件后面，加完托盘清空，浏览器后退就是撤销。"
+				title="名单页逐项添加条件"
 			>
 				<div className="flex w-full flex-col gap-2">
 					<KeywordBar
-						initial={KEYWORDS}
 						onSearch={(conditions) => {
-							setKeyword(
-								`搜索：${labelsInSentence(compileConditions(conditions).conditions)}`,
-							);
+							setKeyword(`添加：${labelsInSentence(conditions)}`);
 							return true;
 						}}
 					/>
 					<span className="text-fg-secondary text-xs">
-						{keyword ?? "加一个词或改累计年限后回车"}
+						{keyword ?? "填一个词或选累计年限后回车"}
 					</span>
 				</div>
 			</Example>
@@ -304,8 +290,8 @@ export function QueryInputPage() {
 			]}
 			rules={{
 				notes: [
-					"两种模式叫「AI 搜索」和「关键词搜索」；各是一条搜索记录，换方式是从头开一次新的搜索，不带条件过去。",
-					"两种搜索是同一块输入托盘：首页用 large，搜索方式的切换在托盘动作栏左端，切换时托盘不动；名单页右栏补充下一句、关键词结果页改词用 middle。",
+					"「AI 搜索」和「关键词搜索」是同一种搜索的两种写法：关键词起头的可以接着说一句话，说话起头的也可以逐项添加条件。",
+					"两种搜索是同一块输入托盘：首页用 large，搜索方式的切换在托盘动作栏左端，切换时托盘不动；名单页右栏补充下一句、逐项添加条件用 middle。",
 					"关键词的经历或技能写在托盘里，一个词一个标签；公司、部门、学校是动作栏上的按钮，点开是各自的框，按钮上写着填了什么；累计年限是动作栏上的菜单。",
 					"示例最多四条，点一下只填进输入框，不直接搜。",
 					"提交先落记录并导航，理解在名单页进行；提交失败用 Alert 说，原话不清空。",

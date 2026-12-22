@@ -13,12 +13,10 @@ import {
 	FAULT_EXIT_LABEL,
 	faultExits,
 } from "#/kernel/search/attempt-fault";
-import { queryOfSpec } from "#/kernel/search/compile";
 import type { EmptyReason } from "#/kernel/search/empty";
-import type { QueryCondition } from "#/kernel/search/query";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
-import type { SearchSpec } from "#/kernel/search/spec";
-import type { SearchMode } from "#/kernel/search/turn";
+import type { Composer } from "../../../-components/mode-select";
 import {
 	ELAPSED_SHOW_AFTER_MS,
 	lasting,
@@ -57,15 +55,15 @@ export function ResultHeader({
 	);
 }
 
-const SAY_LABEL: Record<SearchMode, string> = {
-	conversation: "去补充一句",
-	keyword: "去改关键词",
+const SAY_LABEL: Record<Composer, string> = {
+	sentence: "去补充一句",
+	keyword: "去添加条件",
 };
 
 export function NoResults({
 	reason,
 	spec,
-	mode,
+	composer,
 	onChange,
 	onReviseQuery,
 	onEditQuery,
@@ -73,19 +71,18 @@ export function NoResults({
 }: {
 	reason: EmptyReason;
 	spec: SearchSpec;
-	mode: SearchMode;
+	composer: Composer;
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
-	onEditQuery?: (example?: string) => void;
+	onEditQuery: (example?: string) => void;
 	onSay?: (text: string) => unknown;
 }) {
 	const { title, hint, next } = emptyState(reason, {
-		mode,
-		conditions: queryOfSpec(spec).conditions,
+		composer,
+		conditions: spec.conditions,
 		onChange,
 		onReviseQuery,
 		onSay,
-		canSay: onEditQuery !== undefined,
 	});
 	return (
 		<Empty
@@ -99,8 +96,8 @@ export function NoResults({
 						{next.label}
 					</Button>
 				) : (
-					<Button onClick={() => onEditQuery?.(next.example)}>
-						{SAY_LABEL[mode]}
+					<Button onClick={() => onEditQuery(next.example)}>
+						{SAY_LABEL[composer]}
 					</Button>
 				))
 			}

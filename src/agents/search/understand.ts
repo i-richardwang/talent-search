@@ -1,10 +1,12 @@
 import "@tanstack/react-start/server-only";
+import { localDate } from "#/kernel/format";
 import { cacheByModules, type ModuleSet } from "#/kernel/modules";
 import type { Understood, Vocabulary } from "#/kernel/search/intent";
-import { withOff } from "#/kernel/search/query";
+import type { QueryCondition } from "#/kernel/search/query";
 import type { CompanyFacts, Matched, StreamFact } from "#/kernel/search/trace";
 import { runAgent } from "#/platform/ai/runtime";
 import { catalogText } from "#/platform/db/catalog";
+import { predicateText, scopeOf } from "#/platform/db/predicate-sql";
 import { enabledModules } from "#/platform/runtime/deployment";
 import { type AgentTools, SUBMIT } from "./tools";
 
@@ -70,7 +72,12 @@ ${poolOnly(modules, TOUCH_GUIDE)}- **职级与学历**：均使用下方给出�
 - **按期记录（rating / status）**：无某期记录不视作任何档位；无记录者不满足该流任何条件，否定条件（如“从未拿过 C”）须同时要求 \`exists (有记录) and not exists (...)\`。“近三年”按 \`r.period_end >= current_date - interval '3 years'\`；比较高低用 \`value_rank\` 关联 \`scale\`；“连续两期”指后一期 \`period_start\` 为前一期 \`period_end\` 次日。
 ${poolOnly(modules, INTERVIEW_GUIDE)}
 ## SQL 约束
-\`where\` 须为单条合法 SQL 布尔表达式（无分号、无注释）；关系名不带 schema；列均须带表别名；参数值统一放 \`params\` 并用 \`:name\` 绑定；\`person_id\` 仅限等值关联；无约束写 \`true\`；仅使用常规日期、聚合、字符串与数值函数。
+\`where\` 须为单条合法 SQL 布尔表达式（无分号、无注释）；关系名不带 schema；列均须带表别名；参数值统一放 \`params\` 并用 \`:name\` 绑定；\`person_id\` 仅限等值关联；无约束写 \`true\`。只支持下面这些写法，其余会被拒并说明怎么改：
+- **比较**：\`= <> < <= > >=\`、\`in\`、\`between\`、\`like\` / \`ilike\`、正则 \`~\` / \`~*\`、\`is null\`，用 \`and\` / \`or\` / \`not\` 组合。列与固定取值比，或与同类型的另一列比（日期列可加减天数，如 \`b.period_start = a.period_end + 1\`）。
+- **一组取值的列**：\`:v = any(列)\`（含）、\`列 && array[:a, :b]\`（含其中任一）、\`列 @> array[:a, :b]\`（全都含）。
+- **日期**：写成 \`'2024-01-31'\`，或 \`current_date\` 加减天数与 \`interval '3 years'\` / \`'6 months'\`；“今年”“2023 年”这类先按今天的日期换算成起止日期，不用 \`extract\`、\`date_trunc\`、\`age\`。
+- **子查询**：\`exists\` / \`not exists (select 1 from … where …)\`；\`(select count(*) from … where …)\`、\`count(distinct 列)\`、\`sum\` / \`avg\` / \`min\` / \`max\` 的结果与固定取值比；\`scale\` 只用来取一档的 \`rank\`。子查询不能取某一行的值：“最近一期是 A”写成 \`exists (… r.value = 'A' and not exists (同一人同一条流里 period_end 更晚的一期))\`。
+- **不支持**：\`case\`、窗口函数、字符串与数值函数、对列做乘除。
 
 ## mode、组合逻辑与 label 规范
 - \`mode\` 默认 \`must\`；“最好/优先/加分”用 \`boost\`；\`exclude\` 仅用于 \`experience\`，表示候选人**不能拥有任何一段**此类经历。
@@ -89,7 +96,7 @@ ${poolOnly(modules, INTERVIEW_GUIDE)}
 - 可用工具：\`discover\`（查目录总览、有限取值列分布、公司/部门/学校名称匹配、记录流覆盖）、\`find\`（查看短语和简历原文各自的匹配人数）、\`probe\`（试跑完整条件查看单条命中数与名单数）、\`submit\`（校验并提交最终条件）。
 - 场景、产品或工具专名贴合需求时，即使短语命中人数为 0，只要原文命中人数（\`descriptionPeople\`）大于 0 也应保留该正则，并用判据审核相应经历。原文匹配范围过大时，检索仅采用短语匹配。
 - 工具按需调用，不走固定过场：已知取值无需重复 \`discover\`，原样沿用的条件无需重复 \`find\`；核实必要写法后可直接 \`submit\`（其内置校验与试跑）。
-- 校验未通过时按提示修正；仅当提示“找不到人”或“命中过多”，且条件已准确还原用户明确要求时，原样再次 \`submit\` 即可通过（切勿为凑结果篡改或拆开用户要求）；语法、形状、内部术语等硬错误原样重交仍会被拒。
+- 校验未通过时按提示修正；仅当提示“找不到人”，且条件已准确还原用户明确要求时，原样再次 \`submit\` 即可通过（切勿为凑结果篡改或拆开用户要求）；提示“经历太多”时把正则换成更具体的说法，或在 \`where\` 里收窄范围；语法、形状、内部术语、范围过宽等硬错误原样重交仍会被拒。
 - \`submit\` 参数格式：\`{"conditions": [...], "note": {"says": "", "current": null, "options": []}}\`（无说明时 \`note: null\`）。
 
 ## 数据目录
@@ -218,6 +225,17 @@ function valuesText(s: StreamFact) {
 		: `；取值有 ${s.values.join("、")}`;
 }
 
+/** 条件写回模型平时写的 SQL 形式。停用状态不给它看，免得误改：原样沿用时由 understood 继承。 */
+function asWritten(c: QueryCondition) {
+	const { predicate, off: _off, seek, minMonths, ...head } = c;
+	return {
+		...head,
+		...(seek && { seek }),
+		...predicateText(predicate, scopeOf(c)),
+		...(minMonths && { minMonths }),
+	};
+}
+
 /** 端点已响应但未提交有效条件，与传输故障区分。 */
 export class UnansweredError extends Error {
 	override name = "UnansweredError";
@@ -254,8 +272,8 @@ export async function understand(
 			"\n记录流",
 			...(streams.length > 0 ? streams.map(streamLine) : ["（没有）"]),
 			...(history.length > 0 ? ["\n之前的对话：", ...history] : []),
-			// 隐藏条件停用状态，避免模型误改；原样沿用时由 understood 自动继承上一轮的 off 标记
-			`\n当前的条件表：${JSON.stringify(agent.base.map((c) => withOff(c, null)))}`,
+			`\n当前的条件表：${JSON.stringify(agent.base.map(asWritten))}`,
+			`\n今天：${localDate(new Date())}`,
 			`\n这句话：${text}`,
 		].join("\n"),
 		tools: agent.tools,

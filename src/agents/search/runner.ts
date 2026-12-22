@@ -14,7 +14,6 @@ import {
 } from "#/capabilities/search/turn-store";
 import { isTerminalEvent, type RunEvent } from "#/kernel/run";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
-import { queryOfSpec } from "#/kernel/search/compile";
 import type { TraceStep } from "#/kernel/search/trace";
 import type { CompileStreamEvent } from "#/kernel/search/turn";
 import { endpointFault } from "#/platform/ai/endpoint";
@@ -159,7 +158,7 @@ async function understandTurn(
 			? [
 					{
 						said: turn.said,
-						conditions: queryOfSpec(turn.spec).conditions,
+						conditions: turn.spec.conditions,
 						notes: turn.notes,
 					},
 				]
@@ -174,7 +173,7 @@ async function understandTurn(
 		streamFacts(scope),
 		companyFacts(scope),
 	]);
-	const { query, notes } = await understand(
+	return understand(
 		rawText,
 		{ vocab, streams, company, history: historyLines(past) },
 		agentTools({
@@ -185,7 +184,6 @@ async function understandTurn(
 		}),
 		signal,
 	);
-	return { spec: { query }, notes };
 }
 
 function faultOf(error: unknown): AttemptFault {

@@ -1,5 +1,6 @@
 /** 在已恢复的旧库副本上运行。来源 schema 只读，目标为空且已由 db:migrate 建好。 */
 import "@tanstack/react-start/server-only";
+import { parseArgs } from "node:util";
 import type { PoolClient } from "pg";
 import {
 	deriveStandard,
@@ -9,7 +10,7 @@ import {
 import { RUN_INTERRUPTED } from "#/kernel/run";
 import { pool } from "#/platform/db";
 import { withTransaction } from "#/platform/db/transaction";
-import { upgradePersonQueries } from "./upgrade-person-queries";
+import { upgradeSearchSpecs } from "./upgrade-search-specs";
 
 function ident(name: string) {
 	return `"${name.replaceAll('"', '""')}"`;
@@ -43,7 +44,7 @@ const commonBefore = [
 	"term",
 	"derive_schedule",
 ];
-async function importEmployeeArchive(archive: string) {
+async function importEmployeeArchive(archive: string, drop: boolean) {
 	if (!/^[a-z_][a-z_0-9]{0,62}$/.test(archive))
 		throw new Error("无效的源 schema 名");
 	return withTransaction(async (c) => {
@@ -82,7 +83,16 @@ async function importEmployeeArchive(archive: string) {
 		}
 		for (const table of commonBefore) await copy(table);
 		// 理解过程只随理解完的一轮保留；没理解完的旧记录没有运行，页面上按没有完成呈现，可以重试。
-		await copy("search_turn", "search_turn", "", {
+		await c.query(
+			`create temp table archive_spec on commit drop as
+			select id, case when spec ? 'query' then spec->'query' else spec end as spec from ${src}.search_turn`,
+		);
+		const queries = await upgradeSearchSpecs(c, {
+			table: "archive_spec",
+			drop,
+		});
+		await copy("search_turn", "search_turn", "join archive_spec q using(id)", {
+			spec: "q.spec",
 			trace:
 				"case when s.raw_text is not null and s.spec is not null then s.trace end",
 		});
@@ -106,7 +116,6 @@ async function importEmployeeArchive(archive: string) {
 			processed: "null",
 			request_event_id: "null",
 		});
-		const queries = await upgradePersonQueries(c);
 		await c.query(`create temp table archive_person on commit drop as select emp_id,gen_random_uuid()::text as person_id from
 			(select emp_id from ${src}.employee union select emp_id from ${src}.audit_event where emp_id is not null) u`);
 		await c.query("create unique index on archive_person(emp_id)");
@@ -191,10 +200,18 @@ async function importEmployeeArchive(archive: string) {
 }
 if (import.meta.main) {
 	try {
-		const source = process.argv[2];
+		const { positionals, values } = parseArgs({
+			allowPositionals: true,
+			options: { "drop-unsupported": { type: "boolean", default: false } },
+		});
+		const [source] = positionals;
 		if (!source)
-			throw new Error("用法：bun run db:import-employees 旧库的只读源schema");
-		console.log(await importEmployeeArchive(source));
+			throw new Error(
+				"用法：bun run db:import-employees 旧库的只读源schema [--drop-unsupported]",
+			);
+		console.log(
+			await importEmployeeArchive(source, values["drop-unsupported"]),
+		);
 	} finally {
 		await pool.end();
 	}

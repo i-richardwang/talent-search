@@ -4,7 +4,7 @@ import {
 	type QueryCondition,
 	withOff,
 } from "#/kernel/search/query";
-import type { SearchMode } from "#/kernel/search/turn";
+import type { Composer } from "../../../-components/mode-select";
 import { CLEARED_FILTERS, type View } from "./view-params";
 
 export type EmptyNext =
@@ -18,16 +18,17 @@ type EmptyCopy = {
 };
 
 type Handlers = {
-	mode: SearchMode;
+	/** 在这里改需求靠说一句话，还是靠填关键词。 */
+	composer: Composer;
 	conditions: readonly QueryCondition[];
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
 	onSay?: (text: string) => unknown;
-	canSay: boolean;
 };
 
-const say = (h: Handlers, example?: string): EmptyNext | null =>
-	h.canSay ? { kind: "say", example } : null;
+const say = (example?: string): EmptyNext => ({ kind: "say", example });
+
+const byKeyword = (h: Handlers) => h.composer === "keyword";
 
 const quoted = (conditions: readonly QueryCondition[]) =>
 	conditions.map((c) => `「${c.label}」`).join("");
@@ -42,12 +43,6 @@ const COPY: {
 		const wide = new Set(reason.conditions.map((c) => c.id));
 		const rest = h.conditions.filter((c) => !c.off && !wide.has(c.id));
 		const title = `${quoted(reason.conditions)}太常见，找到的人太多`;
-		if (h.mode === "keyword")
-			return {
-				title,
-				hint: "换一个更具体的词，比如具体的业务或技术。",
-				next: say(h),
-			};
 		if (rest.length > 0)
 			return {
 				title,
@@ -68,17 +63,18 @@ const COPY: {
 			};
 		return {
 			title,
-			hint: "换一个更具体的说法，比如做过哪类项目、负责哪块业务。",
-			next: say(h, "说得具体一些，比如：做过哪类项目、负责哪块业务"),
+			hint: byKeyword(h)
+				? "再加一个更具体的词，比如具体的业务或技术。"
+				: "换一个更具体的说法，比如做过哪类项目、负责哪块业务。",
+			next: say("说得具体一些，比如：做过哪类项目、负责哪块业务"),
 		};
 	},
 	overflowPopulation: (_reason, h) => ({
 		title: "找到的人太多，列不出来",
-		hint:
-			h.mode === "keyword"
-				? "再填一个经历或技能，范围就能缩小。"
-				: "再补充一句要找什么样的人，比如做过什么工作。",
-		next: say(h, "再补充一句，比如：做过招聘的"),
+		hint: byKeyword(h)
+			? "再填一个经历或技能，范围就能缩小。"
+			: "再补充一句要找什么样的人，比如做过什么工作。",
+		next: say("再补充一句，比如：做过招聘的"),
 	}),
 	allDisabled: (_reason, h) => ({
 		title: "搜索条件都停用了",
@@ -97,7 +93,7 @@ const COPY: {
 			return {
 				title,
 				hint: "这类信息没有开放，换个说法说说要找什么样的人。",
-				next: say(h, "比如：做过线下渠道运营、带过团队的人"),
+				next: say("比如：做过线下渠道运营、带过团队的人"),
 			};
 		return {
 			title,
@@ -115,21 +111,13 @@ const COPY: {
 			},
 		};
 	},
-	noConditions: (_reason, h) => {
-		if (h.mode === "keyword")
-			return {
-				title: "还没有填关键词",
-				hint: "在上方填一个经历或技能，比如：推荐算法。",
-				next: say(h),
-			};
-		return {
-			title: "当前没有搜索条件",
-			hint: h.canSay
-				? "在对话里说说要找的人做过什么工作。"
-				: "可以在对话里查看这次的搜索记录。",
-			next: say(h, "比如：做过线下渠道运营、带过团队的人"),
-		};
-	},
+	noConditions: (_reason, h) => ({
+		title: "当前没有搜索条件",
+		hint: byKeyword(h)
+			? "在上方填一个经历或技能，比如：推荐算法。"
+			: "在对话里说说要找的人做过什么工作。",
+		next: say("比如：做过线下渠道运营、带过团队的人"),
+	}),
 	filtered: (_reason, h) => ({
 		title: "筛选后一个人也没有",
 		hint: "名单上的人都不在当前筛选里。",
@@ -156,25 +144,24 @@ function unmet({ nobody }: Unmet, h: Handlers): EmptyCopy {
 	if (missing.length > 0) return absent(missing, musts, h);
 	const named = labelsInSentence(deciding);
 	if (musts.length > 1) {
-		if (h.mode === "keyword")
-			return {
-				title: `没有人同时符合：${named}`,
-				hint: "没有人的简历同时写到这几个词，去掉一个词可以扩大范围。",
-				next: say(h),
-			};
+		const title = `没有人同时符合：${named}`;
 		const { onSay } = h;
+		if (!onSay)
+			return {
+				title,
+				hint: "去掉其中一项，范围就能扩大。",
+				next: null,
+			};
 		// 「符合其中一项」须由 AI 重写为单条或条件；仅改为加分不会缩小候选集
 		return {
-			title: `没有人同时符合：${named}`,
+			title,
 			hint: "可以先看只符合其中一项的人，或者在对话里换个说法再找。",
-			next: onSay
-				? {
-						kind: "act",
-						label: "符合其中一项就行",
-						onClick: () =>
-							onSay(`不用同时符合，${labelsInSentence(musts)}符合其中一项就行`),
-					}
-				: null,
+			next: {
+				kind: "act",
+				label: "符合其中一项就行",
+				onClick: () =>
+					onSay(`不用同时符合，${labelsInSentence(musts)}符合其中一项就行`),
+			},
 		};
 	}
 	return {
@@ -182,7 +169,7 @@ function unmet({ nobody }: Unmet, h: Handlers): EmptyCopy {
 			? `符合「${musts[0].label}」的人都被排除了`
 			: "人才库里的人都被排除了",
 		hint: "可以把要排除的说得窄一点，或者换个说法。",
-		next: say(h, "换个说法，或把要排除的说得窄一点"),
+		next: say("换个说法，或把要排除的说得窄一点"),
 	};
 }
 
@@ -195,15 +182,6 @@ function absent(
 		missing.length > 1
 			? `${quoted(missing)}在人才库里都没有符合的人`
 			: `人才库里没有符合${quoted(missing)}的人`;
-	if (h.mode === "keyword")
-		return {
-			title,
-			hint:
-				missing.length > 1
-					? "没有简历写到这几个词，去掉它们或者换个说法试试。"
-					: "没有简历写到这个词，去掉它或者换个说法试试。",
-			next: say(h),
-		};
 	if (musts.length > missing.length) {
 		const gone = new Set(missing.map((c) => c.id));
 		return {
@@ -224,7 +202,7 @@ function absent(
 	return {
 		title,
 		hint: "可以换个说法，或者把这项要求说得宽一点。",
-		next: say(h, `换个说法，或把${label}说得宽一点`),
+		next: say(`换个说法，或把${label}说得宽一点`),
 	};
 }
 

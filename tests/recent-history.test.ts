@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { historyKey } from "#/kernel/history";
+import { claim } from "./conditions";
 import { account, ORG, setup } from "./fixture";
 
 const stop = await setup();
@@ -37,7 +38,7 @@ const searched = async (actor: Actor, what: string, from?: string) =>
 			{
 				kind: "spec",
 				spec: {
-					conditions: [{ about: "experience", mode: "must", what: [what] }],
+					conditions: [claim(what)],
 				},
 			},
 			from,

@@ -3,8 +3,7 @@ import { useRef, useState } from "react";
 import type { QueryBarHandle } from "#/components/query-bar";
 import { SearchLists } from "#/components/sourcing-list-actions";
 import { useWorkspaceSplit } from "#/components/ui/app-layout";
-import { queryOfSpec } from "#/kernel/search/compile";
-import type { SearchSpec } from "#/kernel/search/spec";
+import type { SearchSpec } from "#/kernel/search/query";
 import { ConversationDrawer } from "#/routes/s/$turnId/-components/conversation-drawer";
 import { KeyHelp } from "#/routes/s/$turnId/-components/key-help";
 import { QueryHeader } from "#/routes/s/$turnId/-components/query-header";
@@ -97,10 +96,10 @@ function Workspace() {
 				notices={
 					<WorkspaceNotices
 						conditions={{
-							mode: "conversation",
-							list: queryOfSpec(spec).conditions,
+							keywordOnly: false,
+							list: spec.conditions,
 							onRevise: (conditions) => {
-								setSpec({ query: { conditions } });
+								setSpec({ conditions });
 								return true;
 							},
 						}}
@@ -119,11 +118,11 @@ function Workspace() {
 						failure={null}
 						growing={false}
 						wait={null}
-						mode="conversation"
+						composer="sentence"
 						onChange={updateView}
 						onEditQuery={noop}
 						onMore={noop}
-						onReviseQuery={(conditions) => setSpec({ query: { conditions } })}
+						onReviseQuery={(conditions) => setSpec({ conditions })}
 						outcome={outcome}
 						picks={picks}
 						spec={spec}
@@ -132,8 +131,7 @@ function Workspace() {
 				}
 			/>
 			<KeyHelp
-				editable
-				mode="conversation"
+				composer="sentence"
 				onClose={() => setHelp(false)}
 				open={help}
 				picking

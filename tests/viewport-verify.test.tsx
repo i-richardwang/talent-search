@@ -9,7 +9,7 @@ import type {
 	PersonVerification,
 	VerifyStreamEvent,
 } from "#/kernel/search/verification";
-import { compiledClaim } from "./conditions";
+import { claim as claimed } from "./conditions";
 import { evidence, experience } from "./rows";
 
 const { act, use } = await import("react");
@@ -33,7 +33,7 @@ const { timelineVerification } = await import(
 const { Timeline } = await import("#/components/person-career");
 
 const claim = {
-	...compiledClaim("研发"),
+	...claimed("研发"),
 	id: "one",
 	seek: { patterns: ["研发"], criterion: "主导研发" },
 };
@@ -426,16 +426,17 @@ test("纯必须条件名单与时间线同步，筛选和全选只操作可见�
 				<ResultList
 					outcome={visible}
 					verification={controls}
+					onEditQuery={() => {}}
 					loaded={4}
 					canMore={false}
 					growing={false}
 					onMore={() => {}}
 					turnId="a"
 					picks={picks}
-					spec={{ query: { conditions: [claim] } }}
+					spec={{ conditions: [claim] }}
 					personId="v0"
 					wait={null}
-					mode="conversation"
+					composer="sentence"
 					onChange={() => {}}
 					onReviseQuery={() => {}}
 					failure={null}
@@ -621,9 +622,9 @@ test("切筛选立刻中止旧流并清空进行中状态，新请求带上当�
 });
 
 test("只有加分项要核验时：没加到分的人不标不符、不置灰，隐藏不符时保留，未命中的加分项列在未命中", async () => {
-	const base = { ...compiledClaim("研发"), id: "base" };
+	const base = { ...claimed("研发"), id: "base" };
 	const bonus = {
-		...compiledClaim("出海", { mode: "boost" }),
+		...claimed("出海", { mode: "boost" }),
 		id: "bonus",
 		seek: { patterns: ["出海"], criterion: "做过出海业务" },
 	};
@@ -679,16 +680,17 @@ test("只有加分项要核验时：没加到分的人不标不符、不置灰�
 			<ResultList
 				outcome={visible}
 				verification={controls}
+				onEditQuery={() => {}}
 				loaded={3}
 				canMore={false}
 				growing={false}
 				onMore={() => {}}
 				turnId="a"
 				picks={picks}
-				spec={{ query: { conditions: [base, bonus] } }}
+				spec={{ conditions: [base, bonus] }}
 				personId={undefined}
 				wait={null}
-				mode="conversation"
+				composer="sentence"
 				onChange={() => {}}
 				onReviseQuery={() => {}}
 				failure={null}
@@ -769,16 +771,17 @@ test("已有结论的人可以要求重新核验：新结论直接盖到名单�
 			<ResultList
 				outcome={visible}
 				verification={controls}
+				onEditQuery={() => {}}
 				loaded={2}
 				canMore={false}
 				growing={false}
 				onMore={() => {}}
 				turnId="a"
 				picks={picks}
-				spec={{ query: { conditions: [claim] } }}
+				spec={{ conditions: [claim] }}
 				personId={undefined}
 				wait={null}
-				mode="conversation"
+				composer="sentence"
 				onChange={() => {}}
 				onReviseQuery={() => {}}
 				failure={null}

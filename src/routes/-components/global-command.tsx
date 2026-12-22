@@ -33,7 +33,7 @@ import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { quickLookup } from "#/surfaces/rpc/people-functions";
 import { COMMIT_FAILED, useCommit } from "../-lib/commit";
 import { recentLabel } from "../-lib/recent";
-import { SEARCH_MODE_ICON } from "./mode-select";
+import { COMPOSER_ICON } from "./mode-select";
 import { recentIcon } from "./recent-item";
 
 type LookupResult = Awaited<ReturnType<typeof quickLookup>>;
@@ -140,7 +140,7 @@ export function GlobalCommandMenu({
 				{
 					id: "action:ask-ai",
 					title: `按「${trimmed}」发起 AI 搜索`,
-					icon: SEARCH_MODE_ICON.conversation,
+					icon: COMPOSER_ICON.sentence,
 					onSelect: () => void launchSearch(trimmed),
 				},
 			],

@@ -12,9 +12,11 @@ import type { FollowFields } from "#/kernel/follow-ups";
 import { orgPathOf } from "#/kernel/org";
 import { pageAt, tablePage } from "#/kernel/paging";
 import type { PersonRole } from "#/kernel/person-status";
-import { activeConditions, queryOfSpec } from "#/kernel/search/compile";
-import { labelsInSentence } from "#/kernel/search/query";
-import type { SearchSpec } from "#/kernel/search/spec";
+import {
+	activeConditions,
+	labelsInSentence,
+	type SearchSpec,
+} from "#/kernel/search/query";
 import {
 	DEFAULT_STAGE,
 	type HomeList,
@@ -682,7 +684,7 @@ async function isolatedMatch(
 ) {
 	await store.execute(sql`savepoint list_match`);
 	try {
-		return await matchPerson(store, queryOfSpec(spec), person);
+		return await matchPerson(store, spec, person);
 	} catch {
 		await store.execute(sql`rollback to savepoint list_match`);
 		console.warn("寻访清单匹配跳过无法执行的搜索条件");

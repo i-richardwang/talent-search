@@ -49,6 +49,7 @@ const READY: DatabaseFacts = {
 	mismatched: [],
 	staleViews: [],
 	unprotected: [],
+	legacySpecs: false,
 };
 
 function probes(database: DatabaseFacts | Error = READY) {

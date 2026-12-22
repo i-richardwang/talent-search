@@ -1,4 +1,4 @@
-import type { Claim, Query } from "#/kernel/search/query";
+import type { Claim, SearchSpec } from "#/kernel/search/query";
 import { narrows, type SearchFilters } from "./params";
 
 export type Overflow =
@@ -16,8 +16,8 @@ export type EmptyReason =
 	| { kind: "filtered" }
 	| ({ kind: "unmet" } & Unmet);
 
-export function inactiveReason(query: Query): EmptyReason {
-	return query.conditions.length > 0
+export function inactiveReason(spec: SearchSpec): EmptyReason {
+	return spec.conditions.length > 0
 		? { kind: "allDisabled" }
 		: { kind: "noConditions" };
 }

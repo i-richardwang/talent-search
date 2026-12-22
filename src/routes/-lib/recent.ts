@@ -1,6 +1,4 @@
-import { activeConditions } from "#/kernel/search/compile";
-import { keywordsOf, keywordTitle } from "#/kernel/search/keywords";
-import { labelsInSentence } from "#/kernel/search/query";
+import { activeConditions, labelsInSentence } from "#/kernel/search/query";
 import type { RecentSearch } from "#/kernel/search/turn";
 
 export const NAV_RECENT_COUNT = 10;
@@ -9,13 +7,7 @@ export const HOME_RECENT_COUNT = 8;
 export const RECENT_PAGE_SIZE = Math.max(NAV_RECENT_COUNT, HOME_RECENT_COUNT);
 
 export function recentLabel(record: Pick<RecentSearch, "spec" | "title">) {
-	if (record.title) return record.title;
-	const keywords =
-		record.spec && "conditions" in record.spec
-			? keywordsOf(record.spec.conditions)
-			: null;
-	if (keywords) return keywordTitle(keywords);
-	return active(record) || "无搜索条件";
+	return record.title || active(record) || "无搜索条件";
 }
 
 const RECENT_STATUS_TEXT = {
@@ -32,7 +24,6 @@ export function recentSummary(
 }
 
 function active(record: Pick<RecentSearch, "spec">) {
-	if (!record.spec) return "";
 	return labelsInSentence(activeConditions(record.spec));
 }
 

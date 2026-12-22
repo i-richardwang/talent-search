@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { getViewSelectedFields } from "drizzle-orm";
 import type { ExperienceRecord } from "#/kernel/experience";
 import type { PersonCard } from "#/kernel/person";
+import { CATALOG, rankOf } from "#/kernel/search/catalog";
 import { ORDINAL_RANK_COLUMN, ORDINAL_STREAM } from "#/kernel/search/ordinal";
-import { CATALOG, rankOf } from "#/platform/db/catalog";
 import {
 	catalogPerson,
 	type Experience,
@@ -25,8 +25,7 @@ test("核心层手写的人员卡片与经历形状和数据库行一致", () =>
 });
 
 test("有高低之分的条件在核心层声明的档高列，就是人员目录里那一列", () => {
-	const person = CATALOG.find((relation) => relation.name === "person");
-	assert.ok(person);
+	const { person } = CATALOG;
 	const viewColumns = Object.keys(getViewSelectedFields(catalogPerson));
 	for (const field of Object.keys(ORDINAL_STREAM) as Array<
 		keyof typeof ORDINAL_STREAM

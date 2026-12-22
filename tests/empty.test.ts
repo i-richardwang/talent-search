@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import { compileConditions } from "#/kernel/search/compile";
 import { emptyReason, inactiveReason } from "#/kernel/search/empty";
 import type { SearchFilters } from "#/kernel/search/params";
 
@@ -20,7 +19,7 @@ function why(args: {
 }
 
 const inactive = (query: string) =>
-	inactiveReason(compileConditions(parseQuery(query)));
+	inactiveReason({ conditions: parseQuery(query) });
 
 test("有人就没有成因：要不要画空态和空态说什么是同一个问题", async () => {
 	assert.equal(await why({ total: 3 }), null);

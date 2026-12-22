@@ -18,7 +18,7 @@ after(teardown);
 
 const { db } = await import("#/platform/db");
 
-test("条件宽到列不出名单：步数用完时不当成理解好的发布，原样再交才照发", {
+test("条件宽到列不出名单：步数用完也好、原样再交也好，都不当成理解好的发布", {
 	timeout: 40_000,
 }, async () => {
 	await seed([
@@ -43,10 +43,8 @@ test("条件宽到列不出名单：步数用完时不当成理解好的发布�
 	const first = await agent.call<Checked>("submit", broad);
 	assert.equal(first.passed, false);
 	assert.match(first.problems?.join() ?? "", /找出的经历太多/);
+	assert.deepEqual(await agent.call("submit", broad), first);
 	const unsettled = agent.answer();
 	assert.ok(unsettled && "error" in unsettled);
 	assert.match(unsettled.error, /找出的经历太多/);
-	assert.deepEqual(await agent.call("submit", broad), { passed: true });
-	const settled = agent.answer();
-	assert.ok(settled && "result" in settled);
 });

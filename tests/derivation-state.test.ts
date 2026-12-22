@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
 import type { DeriveRefresh } from "#/capabilities/corpus/derive";
+import { claim } from "./conditions";
 import { answerChat, answerCorpusStep, OUTAGE, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -69,7 +70,7 @@ async function agePrompts() {
 function find() {
 	return search(
 		{
-			conditions: [{ about: "experience", mode: "must", what: ["数据分析师"] }],
+			conditions: [claim("数据分析师")],
 		},
 		null,
 	);

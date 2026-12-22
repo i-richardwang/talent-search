@@ -5,12 +5,14 @@ import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import type { Engagement } from "#/kernel/engagement";
 import type { Resume } from "#/kernel/resume";
-import { compileConditions } from "#/kernel/search/compile";
+import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition } from "#/kernel/search/query";
 import type { TraceStep } from "#/kernel/search/trace";
 import type { ProfileRange } from "#/kernel/visibility";
+import { predicateText, scopeOf } from "#/platform/db/predicate-sql";
 import { accountScope, authUser } from "#/platform/db/schema";
 import { isolatedDatabase } from "../scripts/evaluation/database";
+import { claim } from "./conditions";
 
 function fakeFits(criterion: string, text: string): boolean {
 	const has = (list: "符合" | "不算") =>
@@ -22,20 +24,24 @@ function fakeFits(criterion: string, text: string): boolean {
 	return !has("不算") && has("符合");
 }
 
+const wordOf = (pattern: string) =>
+	pattern.replace(/\(\?<?!.*?\)/g, "").replace(/\\(.)/g, "$1");
+
+/** 假模型交来的条件：和真模型一样写 where 与 params。 */
 export function drafted(syntax: string) {
-	const conditions = parseQuery(syntax);
-	return compileConditions(conditions).conditions.map(
-		({ id: _id, off: _off, seek, ...rest }, i) => {
-			const asked = conditions[i];
-			const words = asked?.about === "experience" ? asked.what : undefined;
-			return {
-				...rest,
-				...(seek && {
-					seek: { ...seek, criterion: `符合：${words?.join("、")}` },
-				}),
-			};
-		},
-	);
+	return parseQuery(syntax).map((c) => {
+		const { id: _id, off: _off, seek, predicate, ...rest } = c;
+		return {
+			...rest,
+			...(seek && {
+				seek: {
+					...seek,
+					criterion: `符合：${seek.patterns.map(wordOf).join("、")}`,
+				},
+			}),
+			...predicateText(predicate, scopeOf(c)),
+		};
+	});
 }
 
 export function judged(
@@ -50,7 +56,7 @@ export function judged(
 		mode: "must",
 		from: "experience",
 		seek: { patterns: [...patterns], criterion },
-		where: "true",
+		predicate: TRUE,
 		...over,
 	};
 }
@@ -1050,10 +1056,9 @@ export async function addExternalCandidate({
 
 export async function openSearch(): Promise<string> {
 	const { createTurn } = await import("#/capabilities/search/turn-store");
-	const { emptySpec } = await import("#/kernel/search/spec");
 	const { turnId } = await createTurn(OWNER, {
 		kind: "spec",
-		spec: emptySpec(),
+		spec: { conditions: [claim("合成")] },
 	});
 	return turnId;
 }

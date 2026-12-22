@@ -17,15 +17,17 @@ import {
 	usePublishWorkspaceContext,
 	useWorkspaceContext,
 } from "#/components/workspace-context";
-import { queryOfSpec } from "#/kernel/search/compile";
-import type { Condition } from "#/kernel/search/condition";
-import { keywordsOf, keywordTitle } from "#/kernel/search/keywords";
-import type { QueryCondition } from "#/kernel/search/query";
+import {
+	activeConditions,
+	labelsInSentence,
+	type QueryCondition,
+} from "#/kernel/search/query";
 import { emptyFacets, type SearchOutcome } from "#/kernel/search/result";
-import { emptySpec, type SearchSpec } from "#/kernel/search/spec";
+import { emptySpec } from "#/kernel/search/spec";
 import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { loadWorkbench } from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";
+import type { Composer } from "../../-components/mode-select";
 import { useCommit } from "../../-lib/commit";
 import { ConversationDrawer } from "./-components/conversation-drawer";
 import { KeyHelp } from "./-components/key-help";
@@ -107,25 +109,25 @@ function Workbench() {
 		working,
 		fault: attemptFault,
 		retry: retryAttempt,
+		stop: stopAttempt,
 		progress,
 	} = useAttempt(latest);
 	const pending = settledSpec === null;
 
-	const { mode } = turn;
 	const { abilities, copilot } = useViewerPermissions();
 	const workspace = useWorkspaceContext();
-	const editable = copilot || mode === "keyword" || understanding;
+	const composer: Composer = copilot || understanding ? "sentence" : "keyword";
 	const wide = useWorkspaceSplit();
 	const open = Boolean(personId);
 	const closeDetail = useCloseDetail(turnId, view);
 	const {
-		composer,
+		composer: queryBar,
 		editQuery: editSearch,
 		example,
 		keywordBar,
 		setThreadOpen,
 		threadOpen,
-	} = useEditQuery({ closeDetail, mode, open, turnId, wide });
+	} = useEditQuery({ closeDetail, composer, open, turnId, wide });
 
 	const editQuery =
 		copilot && workspace
@@ -165,26 +167,15 @@ function Workbench() {
 		});
 	};
 
-	const keywords =
-		mode === "keyword" && "conditions" in spec
-			? keywordsOf(spec.conditions)
-			: null;
-	const query = queryOfSpec(spec);
-
-	const reviseSpec = (next: SearchSpec) =>
-		commit({ kind: "spec", spec: next }, { from: turnId });
-
 	const reviseTo = (conditions: QueryCondition[]) =>
-		reviseSpec({ query: { conditions } });
-	const reviseKeywords = (conditions: Condition[]) =>
-		reviseSpec({ conditions });
+		commit({ kind: "spec", spec: { conditions } }, { from: turnId });
 
 	const followUp = (text: string, from: string) =>
 		copilot && workspace
 			? workspace.requestCopilot({ kind: "ask", text, fresh: false })
 			: commit({ kind: "sentence", text }, { from });
 	const say =
-		mode === "conversation" && (copilot || understanding)
+		composer === "sentence"
 			? (text: string) => followUp(text, turnId)
 			: undefined;
 
@@ -208,7 +199,7 @@ function Workbench() {
 		Boolean(controls && controls.filter !== "all"),
 	);
 	const title =
-		mode === "conversation" ? turn.title : keywords && keywordTitle(keywords);
+		turn.title ?? (labelsInSentence(activeConditions(settledSpec)) || null);
 	usePublishWorkspaceContext({
 		page: "search",
 		turnId,
@@ -219,10 +210,10 @@ function Workbench() {
 	const canMore = canLoadMore(view, total);
 
 	const conversation =
-		!copilot && mode === "conversation" ? (
+		!copilot && (understanding || thread.some((t) => t.said !== null)) ? (
 			<Thread
 				autoFocus={threadOpen}
-				composer={composer}
+				composer={queryBar}
 				example={example}
 				earlier={thread.slice(0, -1)}
 				fault={attemptFault}
@@ -292,14 +283,13 @@ function Workbench() {
 						personId={personId}
 						failure={failed}
 						growing={nav.growing}
-						mode={mode}
+						composer={composer}
 						onChange={updateView}
-						onEditQuery={
-							mode === "keyword" ? editSearch : editable ? editQuery : undefined
-						}
+						onEditQuery={editQuery}
 						onMore={() => updateView(morePage(view))}
 						onReviseQuery={reviseTo}
 						onSay={say}
+						onStop={(!earlier && stopAttempt) || undefined}
 						outcome={outcome}
 						verification={controls}
 						loaded={result?.results.length}
@@ -312,8 +302,7 @@ function Workbench() {
 				notices={
 					<WorkspaceNotices
 						assistant={
-							copilot &&
-							mode === "conversation" && (
+							copilot && (
 								<>
 									{working &&
 										(progress?.trace.length ? (
@@ -332,18 +321,14 @@ function Workbench() {
 							)
 						}
 						conditions={
-							mode === "conversation"
+							settledSpec || composer === "keyword"
 								? {
-										mode,
-										list: query.conditions,
+										list: spec.conditions,
 										onRevise: reviseTo,
-									}
-								: {
-										mode,
-										keywords,
-										onSearch: reviseKeywords,
+										keywordOnly: composer === "keyword",
 										bar: keywordBar,
 									}
+								: null
 						}
 						earlier={earlier}
 						facets={outcome.facets}
@@ -355,8 +340,7 @@ function Workbench() {
 				}
 			/>
 			<KeyHelp
-				editable={editable}
-				mode={mode}
+				composer={composer}
 				onClose={() => setHelp(false)}
 				open={help}
 				picking={picking.enabled}

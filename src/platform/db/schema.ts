@@ -41,7 +41,7 @@ import { ORG_SEPARATOR } from "#/kernel/org";
 import type { Resume } from "#/kernel/resume";
 import { OWNED_RUN_KINDS, RUN_KINDS, RUN_STATUSES } from "#/kernel/run";
 import type { TurnNotes } from "#/kernel/search/intent";
-import type { SearchSpec } from "#/kernel/search/spec";
+import type { SearchSpec } from "#/kernel/search/query";
 import type { TraceStep } from "#/kernel/search/trace";
 import {
 	LIST_STATUSES,
@@ -1649,6 +1649,14 @@ export const searchTurn = pgTable(
 		check(
 			"search_turn_settled_trace",
 			sql`${t.trace} is null or (${t.rawText} is not null and ${t.spec} is not null)`,
+		),
+		// 每条条件都带判断树；旧格式的记录由 db:upgrade-specs 换完后这条约束才算核对过。
+		check(
+			"search_turn_spec_canonical",
+			sql`${t.spec} is null or (
+				jsonb_typeof(${t.spec}->'conditions') is not distinct from 'array'
+				and not jsonb_path_exists(${t.spec}, '$.conditions[*] ? (!(@.predicate.type() == "object"))')
+			)`,
 		),
 		index("search_turn_root").on(t.rootTurnId),
 		index("search_turn_recent").on(t.ownerId, t.createdAt),

@@ -5,14 +5,14 @@ import { ChoiceMenu, type ChoiceMenuOption } from "#/components/ui/choice-menu";
 import { DocPage } from "../../kit/page";
 import { Stage } from "../../kit/stage";
 
-type Mode = "conversation" | "keyword";
+type Mode = "sentence" | "keyword";
 
 const MODES: ChoiceMenuOption<Mode>[] = [
 	{
 		desc: "用一句话描述要找的人",
 		icon: MessageSquareTextIcon,
 		label: "AI 搜索",
-		value: "conversation",
+		value: "sentence",
 	},
 	{
 		desc: "按经历、公司、学校逐项搜",
@@ -23,7 +23,7 @@ const MODES: ChoiceMenuOption<Mode>[] = [
 ];
 
 function Playground() {
-	const [mode, setMode] = useState<Mode>("conversation");
+	const [mode, setMode] = useState<Mode>("sentence");
 	const current = MODES.find((m) => m.value === mode);
 	return (
 		<Stage footer={<span>选中：{current?.label}</span>}>

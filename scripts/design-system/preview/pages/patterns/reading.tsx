@@ -112,7 +112,7 @@ function Names({ selected }: { selected: string | undefined }) {
 			failure={null}
 			growing={false}
 			wait={null}
-			mode="conversation"
+			composer="sentence"
 			onChange={noop}
 			onEditQuery={noop}
 			onMore={noop}

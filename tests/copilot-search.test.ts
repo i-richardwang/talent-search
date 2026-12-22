@@ -6,6 +6,7 @@ import type {
 	CopilotTurnInput,
 } from "#/kernel/workspace-ops";
 import type { Actor } from "#/platform/auth/access";
+import { claim } from "./conditions";
 import {
 	account,
 	answerChat,
@@ -749,13 +750,7 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 	const spec = {
 		kind: "spec" as const,
 		spec: {
-			conditions: [
-				{
-					about: "experience" as const,
-					mode: "must" as const,
-					what: ["合成"] as const,
-				},
-			],
+			conditions: [claim("合成")],
 		},
 	};
 	const first = await createTurn(actor.id, spec);

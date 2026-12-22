@@ -3,13 +3,12 @@ import { describe, test } from "node:test";
 import type { Route } from "#/kernel/experience";
 import { bestEvidencePerClaim, routeLabel } from "#/kernel/search/evidence";
 import type { Claim } from "#/kernel/search/query";
-import { compiledClaim } from "./conditions";
+import { claim } from "./conditions";
 import { evidence as row } from "./rows";
 
 const evidence = (claim: number, route: Route) => row({ claim, route });
 
-const claims = (...what: string[]): Claim[] =>
-	what.map((w) => compiledClaim(w));
+const claims = (...what: string[]): Claim[] => what.map((w) => claim(w));
 
 describe("来源的写法", () => {
 	test("每一类来源各有确切的写法", () => {

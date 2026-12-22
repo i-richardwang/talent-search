@@ -16,9 +16,46 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 		condition: {
 			from: "experience",
 			id: "sample-ops",
-			params: { d1: "%本地生活%", d2: "%外卖%" },
-			where:
-				"(e.kind = 'external' and ('到店与本地生活' = any(e.main_industries) or '外卖' = any(e.main_industries))) or (e.kind = 'internal' and (e.department_path ilike :d1 or e.department_path ilike :d2))",
+			predicate: {
+				kind: "or",
+				items: [
+					{
+						kind: "and",
+						items: [
+							{ kind: "compare", col: "kind", op: "=", value: "external" },
+							{
+								kind: "array",
+								col: "main_industries",
+								op: "overlap",
+								values: ["到店与本地生活", "外卖"],
+							},
+						],
+					},
+					{
+						kind: "and",
+						items: [
+							{ kind: "compare", col: "kind", op: "=", value: "internal" },
+							{
+								kind: "or",
+								items: [
+									{
+										kind: "like",
+										col: "department_path",
+										pattern: "%本地生活%",
+										caseInsensitive: true,
+									},
+									{
+										kind: "like",
+										col: "department_path",
+										pattern: "%外卖%",
+										caseInsensitive: true,
+									},
+								],
+							},
+						],
+					},
+				],
+			},
 			label: "在主营本地生活或外卖的公司做运营",
 			mode: "must",
 			seek: {
@@ -73,9 +110,25 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 		condition: {
 			from: "experience",
 			id: "sample-big",
-			params: { tag: "头部大厂", t: "%实习%" },
-			where:
-				"e.kind = 'external' and e.company_tag = :tag and e.title not ilike :t",
+			predicate: {
+				kind: "and",
+				items: [
+					{ kind: "compare", col: "kind", op: "=", value: "external" },
+					{
+						kind: "compare",
+						col: "company_tag",
+						op: "=",
+						value: "头部大厂",
+					},
+					{
+						kind: "like",
+						col: "title",
+						pattern: "%实习%",
+						caseInsensitive: true,
+						negated: true,
+					},
+				],
+			},
 			label: "在头部大厂待过 3 年以上",
 			mode: "boost",
 			minMonths: 36,
@@ -105,9 +158,25 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 		condition: {
 			from: "person",
 			id: "sample-perf",
-			params: { band: "A", times: 2 },
-			where:
-				"(select count(*) from rating r where r.person_id = p.person_id and r.stream = 'perf' and r.period_end >= current_date - interval '3 years' and r.value_rank >= (select s.rank from scale s where s.stream = 'perf' and s.value = :band)) >= :times",
+			predicate: {
+				kind: "count",
+				relation: "rating",
+				stream: "perf",
+				where: {
+					kind: "and",
+					items: [
+						{
+							kind: "compare",
+							col: "period_end",
+							op: ">=",
+							value: { today: -3, unit: "year" },
+						},
+						{ kind: "scale", col: "value_rank", op: ">=", value: "A" },
+					],
+				},
+				op: ">=",
+				value: 2,
+			},
 			label: "近三年绩效 A 及以上至少两次",
 			mode: "must",
 		},
@@ -151,7 +220,7 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 		condition: {
 			from: "experience",
 			id: "sample-sales",
-			where: "true",
+			predicate: { kind: "true" },
 			label: "做过销售",
 			mode: "exclude",
 			seek: { patterns: ["销售", "BD"] },

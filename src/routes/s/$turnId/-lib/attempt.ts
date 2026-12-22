@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
+import { toast } from "#/components/ui/toast";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import type { TraceStep } from "#/kernel/search/trace";
 import type { CompileStreamEvent, Progress, Turn } from "#/kernel/search/turn";
@@ -10,6 +11,8 @@ import { followRunStream } from "../../../-lib/run-stream";
 
 type Live = Progress & { fault: AttemptFault | null };
 
+const STOP_FAILED = "没能停止，请重试。";
+
 const compileUrl = (turnId: string, afterSeq = 0) =>
 	`/api/search/compile?turnId=${encodeURIComponent(turnId)}&afterSeq=${afterSeq}`;
 
@@ -18,6 +21,8 @@ export function useAttempt(latest: Turn): {
 	working: boolean;
 	fault: AttemptFault | null;
 	retry: () => void;
+	/** 停下正在进行的理解；不在进行时为 null。 */
+	stop: (() => void) | null;
 	progress: Progress | null;
 } {
 	const router = useRouter();
@@ -89,10 +94,20 @@ export function useAttempt(latest: Turn): {
 				setRead({ turnId, state: { ...state, fault: "broken" } });
 			});
 
+	// 停下之后的结果由进度订阅带回来，这里只管发出请求
+	const stop = () =>
+		void fetch(compileUrl(turnId), { method: "DELETE" }).then(
+			(response) => {
+				if (!response.ok) toast.error(STOP_FAILED);
+			},
+			() => toast.error(STOP_FAILED),
+		);
+
 	return {
 		working,
 		fault,
 		retry,
+		stop: working ? stop : null,
 		progress: settled
 			? null
 			: { trace: state.trace, startedAt: state.startedAt },

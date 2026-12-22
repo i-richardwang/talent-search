@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import { roleLine } from "#/kernel/person-status";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import type { SourcingCommand } from "#/kernel/workspace-ops";
+import { person as personCondition } from "./conditions";
 import {
 	account,
 	addExternalCandidate,
@@ -583,37 +584,26 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 			privateRoot,
 			techOp,
 			"寻找研发部核心架构师",
-			{
-				query: {
-					conditions: [
-						{
-							id: "c1",
-							from: "person",
-							mode: "must",
-							label: "高职级",
-							where: "p.level_band = :v",
-							params: { v: "P7" },
-						},
-					],
-				},
-			},
+			{ conditions: [personCondition("level", "P7")] },
 		],
 	);
 
 	const outcome = await search(
 		{
-			query: {
-				conditions: [
-					{
-						id: "external",
-						label: "外部候选人",
-						mode: "must",
-						from: "person",
-						where: "p.talent_type = :type",
-						params: { type: "外部候选人" },
+			conditions: [
+				{
+					id: "external",
+					label: "外部候选人",
+					mode: "must",
+					from: "person",
+					predicate: {
+						kind: "compare",
+						col: "talent_type",
+						op: "=",
+						value: "外部候选人",
 					},
-				],
-			},
+				},
+			],
 		},
 		privateRoot,
 	);
@@ -693,7 +683,7 @@ test("团队协作工作台：负责人防撞单、组织共享清单与数据�
 	assert.equal(opAShared.root, null);
 	assert.ok(!("spec" in opAShared));
 	assert.equal(opAShared.turn, null);
-	assert.equal(opAShared.title, "高职级");
+	assert.equal(opAShared.title, "当前职级 · P7");
 	assert.equal(
 		(await listBoard(opA, sharedList, { q: "" }, 1))?.list.members,
 		3,

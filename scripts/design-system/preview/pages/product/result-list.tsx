@@ -10,9 +10,9 @@ import {
 	TableRow,
 } from "#/components/ui/table";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import type { SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
-import type { SearchSpec } from "#/kernel/search/spec";
-import type { SearchMode } from "#/kernel/search/turn";
+import type { Composer } from "#/routes/-components/mode-select";
 import { SKELETON_DELAY } from "#/routes/-lib/delayed";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
@@ -23,7 +23,7 @@ import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid } from "../../kit/stage";
 import { Routed } from "../../routed";
-import { EMPTIES, KEYWORD_SPEC, SPEC } from "../../samples/conditions";
+import { EMPTIES, KEYWORD_SPEC, MASTER, SPEC } from "../../samples/conditions";
 import {
 	EMPTY_OUTCOME,
 	firstOf,
@@ -37,7 +37,7 @@ import { LATEST_TURN_ID } from "../../samples/thread";
 type ListProps = {
 	outcome?: SearchOutcome;
 	spec?: SearchSpec;
-	mode?: SearchMode;
+	composer?: Composer;
 	personId?: string;
 	wait?: ListWait | null;
 	canMore?: boolean;
@@ -47,7 +47,7 @@ type ListProps = {
 function List({
 	outcome = OUTCOME,
 	spec = SPEC,
-	mode = "conversation",
+	composer = "sentence",
 	personId,
 	wait = null,
 	canMore = false,
@@ -67,7 +67,7 @@ function List({
 				personId={personId}
 				failure={fault ? { fault, onRetry: noop } : null}
 				growing={growing}
-				mode={mode}
+				composer={composer}
 				onChange={noop}
 				onEditQuery={noop}
 				onMore={grow}
@@ -96,11 +96,7 @@ const STATE_PROPS: Record<State, ListProps> = {
 	list: {},
 	people: {
 		outcome: PEOPLE_OUTCOME,
-		spec: {
-			conditions: [
-				{ about: "person", mode: "must", field: "education", atLeast: "硕士" },
-			],
-		},
+		spec: { conditions: [MASTER] },
 	},
 	refreshing: { wait: { list: "dim", phase: "searching", since: null } },
 	searching: { wait: { list: "skeleton", phase: "searching", since: null } },
@@ -216,11 +212,15 @@ function Usage() {
 				</div>
 			</Example>
 			<Example
-				description="关键词搜索的空态下一步说法不同：回到名单上方的框里改词，而不是换一种说法。"
-				title="关键词搜索没有结果"
+				description="没开启 AI 搜索时，空态的下一步是改条件或逐项添加条件，而不是换一种说法。"
+				title="没开启 AI 搜索时没有结果"
 			>
 				<div className="w-full">
-					<List mode="keyword" outcome={EMPTY_OUTCOME} spec={KEYWORD_SPEC} />
+					<List
+						composer="keyword"
+						outcome={EMPTY_OUTCOME}
+						spec={KEYWORD_SPEC}
+					/>
 				</div>
 			</Example>
 		</ExampleGrid>

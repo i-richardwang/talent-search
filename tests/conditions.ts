@@ -1,82 +1,72 @@
-import { compileCondition } from "#/kernel/search/compile";
-import type {
-	Condition,
-	ExperienceCondition,
-	PersonCondition,
-	PersonDim,
-	PersonMode,
-} from "#/kernel/search/condition";
+import {
+	type ExperienceFields,
+	experienceCondition,
+	PERSON_FIELDS,
+	type PersonField,
+	personCondition,
+} from "#/kernel/search/fields";
 import type { SearchFilters } from "#/kernel/search/params";
-import { type Claim, isClaim } from "#/kernel/search/query";
+import {
+	type Claim,
+	isClaim,
+	type Mode,
+	type QueryCondition,
+} from "#/kernel/search/query";
 
-type Some = [string, ...string[]];
+const listOf = (value: string | readonly string[]) =>
+	typeof value === "string" ? [value] : value;
 
-const some = (value: string | readonly string[]): Some =>
-	(typeof value === "string" ? [value] : [...value]) as Some;
+function built(condition: QueryCondition | null): QueryCondition {
+	if (!condition) throw new Error("写的不成一条条件");
+	return condition;
+}
+
+export const experience = (fields: ExperienceFields) =>
+	built(experienceCondition(fields));
 
 export function claim(
 	what: string | readonly string[],
-	over: Partial<ExperienceCondition> = {},
-): ExperienceCondition {
-	return { about: "experience", mode: "must", what: some(what), ...over };
-}
-
-export function compiledClaim(
-	what: string | readonly string[],
-	over: Partial<ExperienceCondition> = {},
+	over: ExperienceFields = {},
 ): Claim {
-	const c = compileCondition(claim(what, over));
+	const c = experience({ what: listOf(what), ...over });
 	if (!isClaim(c)) throw new Error("写的不是一条经历主张");
 	return c;
 }
 
-export function person(
-	field: PersonCondition["field"],
+export const person = (
+	field: PersonField,
 	values: string | readonly string[],
-	mode: PersonMode = "must",
-): PersonCondition {
-	return { about: "person", mode, field, values: some(values) };
-}
+	mode: Mode = "must",
+) => built(personCondition({ field, mode, values: listOf(values) }));
 
-const PERSON_DIMS = [
-	"level",
-	"education",
-	"recruitment",
-	"schoolTier",
-	"overseas",
-] as const satisfies readonly PersonDim[];
+export const atLeast = (
+	field: PersonField,
+	value: string,
+	mode: Mode = "must",
+) => built(personCondition({ atLeast: value, field, mode }));
 
 export function asConditions(
 	pick: SearchFilters,
-	base: ExperienceCondition,
-): Condition[] {
-	const out: Condition[] = [
-		{
+	base: ExperienceFields,
+): QueryCondition[] {
+	return [
+		experience({
 			...base,
 			...(pick.kind && { kind: pick.kind }),
-			...(pick.companyTag?.length && { companyTag: some(pick.companyTag) }),
-		},
+			...(pick.companyTag?.length && { companyTag: pick.companyTag }),
+		}),
+		...PERSON_FIELDS.flatMap((field) => {
+			const values = pick[field];
+			return values?.length ? [person(field, values)] : [];
+		}),
+		...(pick.company?.length ? [experience({ company: pick.company })] : []),
+		...(pick.department?.length
+			? [experience({ department: pick.department })]
+			: []),
 	];
-	for (const field of PERSON_DIMS) {
-		const values = pick[field];
-		if (values?.length) out.push(person(field, values));
-	}
-	if (pick.school?.length) out.push(person("school", pick.school));
-	if (pick.company?.length)
-		out.push({
-			about: "experience",
-			mode: "must",
-			company: some(pick.company),
-		});
-	if (pick.department?.length)
-		out.push({
-			about: "experience",
-			mode: "must",
-			department: some(pick.department),
-		});
-	return out;
 }
 
+/** 模型写的条件：不允许的函数，解析时就拒。 */
 export const sleeper = {
 	label: "睡一会儿",
 	mode: "must",
@@ -84,11 +74,12 @@ export const sleeper = {
 	where: "pg_sleep(1) is not null",
 };
 
+/** 模型写的条件：形状都对，正则写坏了，执行时才报错。 */
 export const lately = {
 	label: "最近有过绩效",
 	mode: "must",
 	from: "person",
 	where:
-		"exists (select 1 from rating r where r.person_id = p.person_id and r.period_end >= current_date - :days)",
-	params: { days: "九十" },
+		"exists (select 1 from rating r where r.person_id = p.person_id and r.value ~ :grade)",
+	params: { grade: "优(" },
 };

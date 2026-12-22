@@ -3,6 +3,8 @@ import { after, before, describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
 import type { Resume } from "#/kernel/resume";
+import { TRUE } from "#/kernel/search/predicate";
+import { explainCondition } from "#/kernel/search/predicate-explain";
 import { PUBLIC_RANGE } from "#/kernel/visibility";
 import type { Scope } from "#/platform/db/snapshot";
 import { addSource, OWNER, setup } from "./fixture";
@@ -24,11 +26,9 @@ const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { importRecruitingBatch } = await import(
 	"#/capabilities/ingestion/recruiting-import"
 );
-const { execute, compileCondition } = await import(
-	"#/capabilities/search/execute"
-);
+const { execute } = await import("#/capabilities/search/execute");
 const { personDetail } = await import("#/capabilities/people/data");
-const { explainCondition } = await import("#/capabilities/search/explain");
+const { written } = await import("./written");
 const { resumeResponse } = await import("#/capabilities/pool/resume-files");
 const { withTransaction } = await import("#/platform/db/transaction");
 const { activateRange } = await import("#/capabilities/ingestion/profile");
@@ -338,7 +338,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 					label: "全部可见人员",
 					mode: "must" as const,
 					from: "person" as const,
-					where: "true",
+					predicate: TRUE,
 				},
 			],
 		};
@@ -370,7 +370,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 
 		const projectQuery = {
 			conditions: [
-				{
+				written({
 					id: "proj",
 					label: "独立开源项目",
 					mode: "must" as const,
@@ -378,12 +378,9 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 					where: "e.experience_type = :t",
 					params: { t: "project" },
 					seek: { patterns: ["开源"] },
-				},
+				}),
 			],
 		};
-		const projectCond = projectQuery.conditions[0];
-		assert.ok(projectCond);
-		assert.equal((await compileCondition(projectCond)).ok, true);
 		const projectResult = await execute(projectQuery, null);
 		assert.deepEqual(
 			new Set(projectResult.results.map((r) => r.person.name)),
@@ -440,7 +437,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			[xuId],
 		);
 
-		const eduCondition = {
+		const eduCondition = written({
 			id: "edu-combo",
 			label: "本科 985 且 25/26 届人工智能硕士",
 			mode: "must" as const,
@@ -453,9 +450,8 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 				master: "硕士",
 				major: "%人工智能%",
 			},
-		};
-		assert.equal((await compileCondition(eduCondition)).ok, true);
-		const explained = await explainCondition(eduCondition, new Map());
+		});
+		const explained = explainCondition(eduCondition, new Map());
 		assert.ok(explained.options.length > 0);
 		const res = await execute({ conditions: [eduCondition] }, null);
 		assert.deepEqual(

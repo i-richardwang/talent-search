@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import { queryOfSpec } from "#/kernel/search/compile";
-import { type QueryCondition, withOff } from "#/kernel/search/query";
-import type { SearchSpec } from "#/kernel/search/spec";
+import {
+	type QueryCondition,
+	type SearchSpec,
+	withOff,
+} from "#/kernel/search/query";
 import type { CompileStreamEvent } from "#/kernel/search/turn";
 import { lately, sleeper } from "./conditions";
 import {
@@ -74,17 +76,17 @@ async function retried(turnId: string) {
 
 const recent = () => listRecent(OWNER, 50);
 
-const wordsOf = (spec: SearchSpec) =>
-	queryOfSpec(spec).conditions.map((c) => c.label);
+const wordsOf = (spec: SearchSpec) => spec.conditions.map((c) => c.label);
 
 const contentOf = (list: readonly QueryCondition[]) =>
 	list.map(({ id: _id, ...rest }) => rest);
-const shapeOf = (spec: SearchSpec) => contentOf(queryOfSpec(spec).conditions);
+const shapeOf = (spec: SearchSpec) => contentOf(spec.conditions);
 const expected = (syntax: string) => {
-	const asked = parseQuery(syntax);
-	return drafted(syntax).map((c, i) =>
-		asked[i]?.off ? { ...c, off: "user" } : c,
-	);
+	const written = drafted(syntax);
+	return contentOf(parseQuery(syntax)).map((c, i) => ({
+		...c,
+		...(written[i]?.seek && { seek: written[i].seek }),
+	}));
 };
 
 async function sentence(text: string, from?: string) {
@@ -97,12 +99,12 @@ async function sentence(text: string, from?: string) {
 async function talkedTo(query: string) {
 	const root = await sentence(query.replaceAll("~", ""));
 	const asked = parseQuery(query);
-	const conditions = queryOfSpec(root.spec).conditions.map((c, i) =>
+	const conditions = root.spec.conditions.map((c, i) =>
 		withOff(c, asked[i]?.off ? "user" : null),
 	);
 	const { turnId } = await createTurn(
 		OWNER,
-		{ kind: "spec", spec: { query: { conditions } } },
+		{ kind: "spec", spec: { conditions } },
 		root.turnId,
 	);
 	return turnId;
@@ -386,7 +388,7 @@ describe("补充需求", () => {
 				await settle(turnId);
 			},
 		);
-		assert.deepEqual(contentOf(seen), expected("算法, 渠道运营"));
+		assert.deepEqual(contentOf(seen), drafted("算法, 渠道运营"));
 	});
 
 	test("用户停掉的条件不会因为又说了一句话就复活", async () => {
@@ -446,15 +448,17 @@ describe("补充需求", () => {
 		);
 	});
 
-	test("还没有条件时不能直接改条件", async () => {
+	test("第一句话没理解出来，改用关键词：填的条件取代它，成了新的链头", async () => {
 		const stuck = await createTurn(OWNER, { kind: "sentence", text: "算法" });
-		await assert.rejects(
-			createTurn(
-				OWNER,
-				{ kind: "spec", spec: { conditions: parseQuery("算法") } },
-				stuck.turnId,
-			),
-			/还没有可以修改的搜索条件/,
+		const spec = { conditions: parseQuery("算法") };
+		const { turnId } = await createTurn(
+			OWNER,
+			{ kind: "spec", spec },
+			stuck.turnId,
+		);
+		assert.deepEqual(
+			(await loadThread(OWNER, turnId))?.map((t) => [t.id, t.spec]),
+			[[turnId, spec]],
 		);
 	});
 });
@@ -569,7 +573,7 @@ describe("任务标题", () => {
 		assert.equal(rows[0]?.title, "产品经理");
 	});
 
-	test("关键词搜索没有标题", async () => {
+	test("没有说过话的搜索没有标题", async () => {
 		const { turnId } = await createTurn(OWNER, {
 			kind: "spec",
 			spec: { conditions: parseQuery("算法") },
@@ -579,105 +583,69 @@ describe("任务标题", () => {
 	});
 });
 
-describe("两种搜索各走各的链", () => {
-	test("AI 搜索直接清空条件时拒绝追加，原条件仍可修改", async () => {
+describe("关键词和说话写的是同一种搜索", () => {
+	const typedIn = (syntax: string, from?: string) =>
+		createTurn(
+			OWNER,
+			{ kind: "spec", spec: { conditions: parseQuery(syntax) } },
+			from,
+		);
+
+	test("关键词起头，接着说一句话：在填好的条件上补充，仍是同一条链", async () => {
+		const typed = await typedIn("算法");
+		const said = await sentence("渠道运营", typed.turnId);
+		assert.deepEqual(said.words, ["算法", "渠道运营"]);
+		assert.equal(
+			said.spec.conditions[0]?.id,
+			parseQuery("算法")[0]?.id,
+			"填的那条原样留着",
+		);
+		const thread = await loadThread(OWNER, said.turnId);
+		assert.deepEqual(
+			thread?.map((turn) => [turn.id, turn.said]),
+			[
+				[typed.turnId, null],
+				[said.turnId, "渠道运营"],
+			],
+		);
+	});
+
+	test("说话起头，再逐项添加条件，然后又说一句", async () => {
 		const root = await sentence("算法");
-		for (const spec of [{ query: { conditions: [] } }, { conditions: [] }]) {
-			await assert.rejects(
-				createTurn(OWNER, { kind: "spec", spec }, root.turnId),
-				/至少保留一条搜索条件/,
+		const { turnId } = await createTurn(
+			OWNER,
+			{
+				kind: "spec",
+				spec: {
+					conditions: [
+						...root.spec.conditions,
+						...parseQuery("school:合成大学"),
+					],
+				},
+			},
+			root.turnId,
+		);
+		const said = await sentence("带团队", turnId);
+		assert.deepEqual(said.words, ["算法", "学校 · 合成大学", "带团队"]);
+	});
+
+	test("加分、停用的条件也可以直接起头", async () => {
+		const { turnId } = await typedIn("算法,~+带团队");
+		assert.deepEqual((await loadTurn(turnId))?.spec, {
+			conditions: parseQuery("算法,~+带团队"),
+		});
+	});
+
+	test("怎么起头都不能清空条件，原条件仍可修改", async () => {
+		await assert.rejects(typedIn(""), /至少保留一条搜索条件/);
+		for (const root of [await typedIn("算法"), await sentence("算法")]) {
+			await assert.rejects(typedIn("", root.turnId), /至少保留一条搜索条件/);
+			const next = await typedIn("+算法", root.turnId);
+			assert.deepEqual(
+				(await loadThread(OWNER, next.turnId))?.map((turn) => turn.id),
+				[root.turnId, next.turnId],
 			);
 		}
-		const next = await createTurn(
-			OWNER,
-			{ kind: "spec", spec: { conditions: parseQuery("+算法") } },
-			root.turnId,
-		);
-		const thread = await loadThread(OWNER, next.turnId);
-		assert.deepEqual(
-			thread?.map((turn) => turn.id),
-			[root.turnId, next.turnId],
-		);
-		assert.deepEqual(thread?.[0]?.spec, root.spec);
-	});
-
-	test("关键词清空后仍在同一条链上，可继续填写", async () => {
-		const root = await createTurn(OWNER, {
-			kind: "spec",
-			spec: { conditions: parseQuery("算法") },
-		});
-		const empty = await createTurn(
-			OWNER,
-			{ kind: "spec", spec: { conditions: [] } },
-			root.turnId,
-		);
-		const next = await createTurn(
-			OWNER,
-			{ kind: "spec", spec: { conditions: parseQuery("运营") } },
-			empty.turnId,
-		);
-		const thread = await loadThread(OWNER, next.turnId);
-		assert.deepEqual(
-			thread?.map((turn) => turn.id),
-			[root.turnId, empty.turnId, next.turnId],
-		);
-		assert.deepEqual(thread?.[0]?.spec, { conditions: parseQuery("算法") });
-		assert.deepEqual(thread?.[1]?.spec, { conditions: [] });
-		assert.equal(thread?.[2]?.mode, "keyword");
-	});
-
-	test("链头定下种类：有原话是对话，直接是条件是关键词，整条链不变", async () => {
-		const talk = await sentence("算法");
-		const tuned = await createTurn(
-			OWNER,
-			{ kind: "spec", spec: { conditions: parseQuery("+算法") } },
-			talk.turnId,
-		);
-		assert.equal((await loadTurn(tuned.turnId))?.mode, "conversation");
-
-		const typed = await createTurn(OWNER, {
-			kind: "spec",
-			spec: { conditions: parseQuery("算法") },
-		});
-		const next = await createTurn(
-			OWNER,
-			{ kind: "spec", spec: { conditions: parseQuery("算法, 渠道运营") } },
-			typed.turnId,
-		);
-		assert.equal((await loadTurn(next.turnId))?.mode, "keyword");
-	});
-
-	test("关键词搜索不收一句话的需求", async () => {
-		const typed = await createTurn(OWNER, {
-			kind: "spec",
-			spec: { conditions: parseQuery("算法") },
-		});
-		await assert.rejects(
-			createTurn(OWNER, { kind: "sentence", text: "渠道运营" }, typed.turnId),
-			/关键词搜索不收一句话/,
-		);
-	});
-
-	test("关键词搜索只收框里写得出的条件表", async () => {
-		await assert.rejects(
-			createTurn(OWNER, {
-				kind: "spec",
-				spec: { conditions: parseQuery("+算法") },
-			}),
-			/关键词框里写得出/,
-		);
-		const typed = await createTurn(OWNER, {
-			kind: "spec",
-			spec: { conditions: parseQuery("算法") },
-		});
-		await assert.rejects(
-			createTurn(
-				OWNER,
-				{ kind: "spec", spec: { conditions: parseQuery("~算法") } },
-				typed.turnId,
-			),
-			/关键词框里写得出/,
-		);
 	});
 });
 

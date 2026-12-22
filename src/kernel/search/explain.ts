@@ -6,7 +6,6 @@ export type Piece = { tag: string } | { word: string };
 
 export type Row =
 	| { kind: "fact"; field: string; value: Piece[] }
-	| { kind: "unclear" }
 	| { kind: "nested"; head: string; options: Option[] };
 
 export type Option = { lead: string | null; rows: Row[] };

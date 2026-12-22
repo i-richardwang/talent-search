@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { explainCondition } from "#/kernel/search/predicate-explain";
+import { person as personCondition } from "./conditions";
 import {
 	account,
 	conclude,
@@ -19,7 +21,7 @@ const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { changeList, homeLists, linkedLists, listLists, listBoard } =
 	await import("#/capabilities/sourcing/lists");
 const { execute } = await import("#/capabilities/search/execute");
-const { explainCondition } = await import("#/capabilities/search/explain");
+const { written } = await import("./written");
 test("个人清单在搜索链、账号与人员可见范围内运行", async () => {
 	const admin = await account("sourcing-admin", [ORG]);
 	await pool.query("update auth_user set role='admin' where id=$1", [admin]);
@@ -49,10 +51,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	});
 	const boost = judged("加分", ["合成研究岗"], "加分职责", { mode: "boost" });
 	const query = { conditions: [seek, exclude, boost] };
-	await pool.query("update search_turn set spec=$2 where id=$1", [
-		root,
-		{ query },
-	]);
+	await pool.query("update search_turn set spec=$2 where id=$1", [root, query]);
 	await conclude(root, seek.seek.criterion, true, [ids[0], ids[3]]);
 	await conclude(root, exclude.seek.criterion, false, [ids[0]]);
 	await conclude(root, exclude.seek.criterion, true, [ids[3]]);
@@ -112,7 +111,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	const otherRoot = await openSearch();
 	await pool.query("update search_turn set spec=$2 where id=$1", [
 		otherRoot,
-		{ query },
+		query,
 	]);
 	const other = await changeList(OWNER, {
 		kind: "create_list",
@@ -155,19 +154,13 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	const simpleRoot = await openSearch();
 	const literal = { ...seek, seek: { patterns: ["合成设计岗"] } };
 	for (const condition of [
-		{
-			...seek,
-			seek: undefined,
-			from: "person" as const,
-			where: "p.school=:school",
-			params: { school: "设计合成大学" },
-		},
+		personCondition("school", "设计合成大学"),
 		literal,
 	]) {
 		const simple = { conditions: [condition] };
 		await pool.query("update search_turn set spec=$2 where id=$1", [
 			simpleRoot,
-			{ query: simple },
+			simple,
 		]);
 		const saved = await changeList(OWNER, {
 			kind: "create_list",
@@ -311,31 +304,30 @@ test("历史备注条件解释使用字段含义和联系记录条数", async ()
 		["~*", "符合"],
 		["!~*", "不符合"],
 	] as const) {
-		const result = await explainCondition(
-			{
+		const result = explainCondition(
+			written({
 				id: "t",
 				label: "出海意向",
 				mode: "must",
 				from: "person",
 				where: `exists(select 1 from touch t where t.person_id=p.person_id and t.notes ${op} :v)`,
 				params: { v: op === "ilike" ? "%出海%" : "出海" },
-			},
+			}),
 			new Map(),
 		);
 		const rendered = JSON.stringify(result.options);
 		assert.match(rendered, /有一条联系记录/);
 		assert.match(rendered, /沟通备注/);
 		assert.ok(rendered.includes(word));
-		assert.doesNotMatch(rendered, /unclear/);
 	}
-	const counted = await explainCondition(
-		{
+	const counted = explainCondition(
+		written({
 			id: "n",
 			label: "多次联系",
 			mode: "must",
 			from: "person",
 			where: "(select count(*) from touch t where t.person_id=p.person_id)>=2",
-		},
+		}),
 		new Map(),
 	);
 	assert.match(JSON.stringify(counted.options), /至少 2 条联系记录/);
@@ -345,9 +337,9 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 	const owner = await account("isolated-list-owner", [ORG]);
 	const person = "LIST-FAULT-VISIBLE";
 	await seed([{ personId: person, name: "合成隔离样例", segments: [] }]);
-	for (const [id, where] of [
-		["invalid", "p.unknown_column = :v"],
-		["valid", "p.school <> :v"],
+	for (const [id, col] of [
+		["invalid", "unknown_column"],
+		["valid", "school"],
 	] as const) {
 		const query = {
 			conditions: [
@@ -356,14 +348,13 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 					from: "person",
 					mode: "must",
 					label: "学校",
-					where,
-					params: { v: "合成大学" },
+					predicate: { kind: "compare", col, op: "<>", value: "合成大学" },
 				},
 			],
 		};
 		await pool.query(
 			"insert into search_turn(id,owner_id,root_turn_id,spec) values($1,$2,$1,$3)",
-			[id, owner, { query }],
+			[id, owner, query],
 		);
 		await changeList(owner, {
 			kind: "create_list",

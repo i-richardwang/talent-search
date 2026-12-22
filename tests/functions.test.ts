@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { validateCommit } from "#/capabilities/search/commit-input";
+import { claim } from "./conditions";
+
+const boosted = claim("经理", { mode: "boost", off: "user" });
 
 describe("提交查询的服务端边界", () => {
 	test("两种输入各自只接受自己的形状", () => {
@@ -16,14 +19,7 @@ describe("提交查询的服务端边界", () => {
 				input: {
 					kind: "spec",
 					spec: {
-						conditions: [
-							{
-								about: "experience",
-								mode: "boost",
-								what: ["经理"],
-								off: "user",
-							},
-						],
+						conditions: [boosted],
 					},
 				},
 			}),
@@ -32,14 +28,7 @@ describe("提交查询的服务端边界", () => {
 				input: {
 					kind: "spec",
 					spec: {
-						conditions: [
-							{
-								about: "experience",
-								mode: "boost",
-								what: ["经理"],
-								off: "user",
-							},
-						],
+						conditions: [boosted],
 					},
 				},
 			},
@@ -57,14 +46,15 @@ describe("提交查询的服务端边界", () => {
 		);
 	});
 	test("形状校验保留显式空表，拒绝全部无效的条件", () => {
-		for (const spec of [{ conditions: [] }, { query: { conditions: [] } }]) {
-			const request = { from: "seen", input: { kind: "spec", spec } };
-			assert.deepEqual(validateCommit(request), request);
-		}
+		const request = {
+			from: "seen",
+			input: { kind: "spec", spec: { conditions: [] } },
+		};
+		assert.deepEqual(validateCommit(request), request);
 		assert.throws(
 			() =>
 				validateCommit({
-					input: { kind: "spec", spec: { query: null, conditions: [] } },
+					input: { kind: "spec", spec: { query: { conditions: [] } } },
 				}),
 			/查询格式无效/,
 		);
@@ -79,21 +69,28 @@ describe("提交查询的服务端边界", () => {
 					input: {
 						kind: "spec",
 						spec: {
-							query: {
-								conditions: [
-									{
-										label: "做过设备巡检",
-										from: "experience",
-										mode: "must",
-										where: "true",
-										seek: { patterns: [], criterion: "" },
-									},
-								],
-							},
+							conditions: [
+								{ ...boosted, seek: { patterns: [], criterion: "" } },
+							],
 						},
 					},
 				}),
 			/搜索条件无效/,
 		);
+	});
+
+	test("直接交来的 SQL 不收：条件只认判断树", () => {
+		const { predicate: _, ...head } = boosted;
+		for (const one of [
+			{ ...head, where: "true" },
+			{ ...head, predicate: { kind: "sql", text: "true" } },
+		])
+			assert.throws(
+				() =>
+					validateCommit({
+						input: { kind: "spec", spec: { conditions: [one] } },
+					}),
+				/搜索条件无效/,
+			);
 	});
 });

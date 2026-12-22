@@ -12,7 +12,6 @@ import type {
 	ConditionExplained,
 	Option,
 	Piece,
-	Row,
 } from "#/kernel/search/explain";
 import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
 import { IconCell } from "../../../-components/icon-cell";
@@ -166,28 +165,19 @@ function Options({ options }: { options: readonly Option[] }) {
 }
 
 function Card({ option: { lead, rows } }: { option: Option }) {
-	const flat = rows.filter((r) => r.kind !== "nested");
-	const nested = rows.filter(
-		(r): r is Extract<Row, { kind: "nested" }> => r.kind === "nested",
-	);
+	const facts = rows.filter((r) => r.kind === "fact");
+	const nested = rows.filter((r) => r.kind === "nested");
 	return (
 		<Block gap={8} padding={10} variant="outlined">
 			{lead && <Text weight="medium">{lead}</Text>}
-			{flat.length > 0 && (
+			{facts.length > 0 && (
 				<Descriptions size="small">
-					{flat.map((row, i) =>
-						row.kind === "fact" ? (
-							// biome-ignore lint/suspicious/noArrayIndexKey: 同上
-							<DescriptionsItem key={i} label={row.field}>
-								<Pieces pieces={row.value} />
-							</DescriptionsItem>
-						) : (
-							// biome-ignore lint/suspicious/noArrayIndexKey: 同上
-							<DescriptionsItem key={i} label="其他">
-								<Text type="tertiary">另有一项限定，这里说不清楚</Text>
-							</DescriptionsItem>
-						),
-					)}
+					{facts.map((row, i) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: 同上
+						<DescriptionsItem key={i} label={row.field}>
+							<Pieces pieces={row.value} />
+						</DescriptionsItem>
+					))}
 				</Descriptions>
 			)}
 			{nested.map((row, i) => (

@@ -10,7 +10,7 @@ import { ALL_MODULES } from "#/kernel/modules";
 import type { SearchFilters } from "#/kernel/search/params";
 import type { Claim } from "#/kernel/search/query";
 import { BOOST_WEIGHT, ENGAGEMENT_FACTOR } from "#/kernel/search/weights";
-import { compiledClaim } from "./conditions";
+import { claim } from "./conditions";
 
 // 固定基准日期，避免近因衰减随系统时间变化。
 const NOW = new Date(2026, 0, 1);
@@ -48,7 +48,7 @@ function fact(p: Partial<Fact> & { personId: string }): Fact {
 }
 
 const claims = (...modes: Claim["mode"][]): Claim[] =>
-	modes.map((mode, i) => compiledClaim(`词${i}`, { mode }));
+	modes.map((mode, i) => claim(`词${i}`, { mode }));
 
 const run = (facts: Fact[], t = claims("must"), f: SearchFilters = {}) =>
 	rank(facts, facts, t, f, NOW, ALL_MODULES);
@@ -289,7 +289,7 @@ describe("人的偏好", () => {
 });
 
 describe("累计时长的门槛", () => {
-	const three: Claim = compiledClaim("词0", { minMonths: 36 });
+	const three: Claim = claim("词0", { minMonths: 36 });
 
 	test("判的是累计：两段各二十个月的人过得了三年，一段二十个月的过不了", () => {
 		const facts = [
@@ -614,7 +614,7 @@ describe("同分的顺序是确定的", () => {
 });
 
 describe("核验结论与名次", () => {
-	const three: Claim = compiledClaim("词0", { minMonths: 36 });
+	const three: Claim = claim("词0", { minMonths: 36 });
 	/** 抹掉结论后的同一批证据：名单上有谁、总数与分面都不该因结论而变。 */
 	const unverified = (facts: Fact[]) =>
 		facts.map((f) => ({ ...f, verdict: null, matchScore: null }));

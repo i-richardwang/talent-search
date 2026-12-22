@@ -171,8 +171,9 @@ function Results() {
 			canMore={false}
 			failure={null}
 			growing={false}
-			mode="conversation"
+			composer="sentence"
 			onChange={() => {}}
+			onEditQuery={() => {}}
 			onMore={() => {}}
 			onReviseQuery={() => {}}
 			outcome={OUTCOME}
@@ -188,8 +189,7 @@ function Results() {
 function SearchKeys() {
 	return (
 		<KeyHelp
-			editable
-			mode="conversation"
+			composer="sentence"
 			onClose={() => {}}
 			open
 			picking={usePicking().enabled}

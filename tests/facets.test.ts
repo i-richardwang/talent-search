@@ -224,6 +224,7 @@ describe("候选与计数", () => {
 
 describe("分面预告的数就是点下去会得到的数", () => {
 	const QUERY = "算法/运营";
+	const FIELDS = { what: ["算法", "运营"] };
 
 	const pick = <K extends DimKey>(key: K, value: DimUnit[K]): SearchFilters =>
 		({ [key]: isMulti(key) ? [value] : value }) as SearchFilters;
@@ -258,15 +259,12 @@ describe("分面预告的数就是点下去会得到的数", () => {
 				key !== "industry" &&
 				key !== "minMonths",
 		);
-		const [claim] = parseQuery(QUERY);
-		if (claim?.about !== "experience")
-			throw new Error("夹具的查询该是一条主张");
 		for (const key of scopable)
 			for (const row of base.facets[key]) {
 				covered.add(key);
 				const filtered = await run(QUERY, pick(key, row.value));
 				const scoped = await search(
-					{ conditions: asConditions(pick(key, row.value), claim) },
+					{ conditions: asConditions(pick(key, row.value), FIELDS) },
 					null,
 					{},
 				);

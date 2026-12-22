@@ -29,6 +29,8 @@ export type SchemaReport = {
 	/** 行级安全没开、读取策略缺失或没有条件的表（表.策略）。 */
 	unprotected: string[];
 	missingRoles: string[];
+	/** 搜索记录里还有没换成判断树的旧条件。 */
+	legacySpecs: boolean;
 };
 
 type Connection = Pick<ClientBase, "query">;
@@ -433,6 +435,21 @@ async function unprotectedTables(
 	return rows.map((row) => row.name);
 }
 
+/** 约束还没核对过全部记录，就是旧条件还没换完；没有这条约束时由「迁移没执行」来报。 */
+async function hasLegacySpecs(
+	client: Connection,
+	schema: string,
+): Promise<boolean> {
+	const { rows } = await client.query<{ legacy: boolean }>(
+		`select exists(
+			select from pg_constraint
+			where conrelid = to_regclass($1) and conname = 'search_turn_spec_canonical' and not convalidated
+		) as legacy`,
+		[`${quoted(schema)}.search_turn`],
+	);
+	return rows[0]?.legacy === true;
+}
+
 /**
  * 只读核对：不建表、不建角色、不改策略，线上进程启动读取前与部署体检共用。
  * 库里登记了代码还不认识的更新迁移不算问题：先迁移、后换代码是正常的发布顺序。
@@ -475,6 +492,7 @@ export async function checkSchemaReady(
 		staleViews: await staleModuleViews(client, schema, catalog),
 		unprotected: await unprotectedTables(client, schema),
 		missingRoles: roles.map((row) => row.name),
+		legacySpecs: await hasLegacySpecs(client, schema),
 	};
 }
 
@@ -493,6 +511,9 @@ export function unprotectedTablesMessage(
 ): string {
 	return `读取策略 ${unprotected.join("、")} 缺失或没有条件，行级安全不完整：请按 migrations/ 里的定义恢复`;
 }
+
+export const LEGACY_SPECS_MESSAGE =
+	"搜索记录里还有旧格式的条件，请运行 bun run db:upgrade-specs";
 
 export function schemaReadyProblem(report: SchemaReport): string | null {
 	// 迁移没跑完时视图与策略自然对不上，只报迁移这一条。
@@ -513,6 +534,7 @@ export function schemaReadyProblem(report: SchemaReport): string | null {
 					`数据库账号不能切换到只读角色 ${report.missingRoles.join("、")}，请运行 bun run db:migrate 创建并授权`,
 				]
 			: []),
+		...(report.legacySpecs ? [LEGACY_SPECS_MESSAGE] : []),
 	];
 	return problems.length > 0 ? problems.join("；") : null;
 }

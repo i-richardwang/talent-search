@@ -11,7 +11,6 @@ const { pool } = await import("#/platform/db");
 const { execute, probe } = await import("#/capabilities/search/execute");
 const { findPhrases } = await import("#/capabilities/search/search");
 const { createTurn } = await import("#/capabilities/search/turn-store");
-const { emptySpec } = await import("#/kernel/search/spec");
 
 const rare = "SAP";
 const marker = "合成原文隐私标记";
@@ -121,11 +120,8 @@ test("关键词沿用原有说法和未解析原文，find 只返回可见原文
 
 test("小范围重复段按人计数，原文比例门槛保留少量命中", async () => {
 	const viewer = await account("tiny-description-scope", ["其余合成集团"]);
-	const { turnId } = await createTurn(viewer, {
-		kind: "spec",
-		spec: emptySpec(),
-	});
 	const query = { conditions: [judged("项目上线", [rare], "参与 SAP 上线")] };
+	const { turnId } = await createTurn(viewer, { kind: "spec", spec: query });
 	const pending = await probe(query, turnId);
 	assert.equal(pending.conditions[0]?.people, 1);
 	const out = await execute(query, turnId);
@@ -197,13 +193,10 @@ test("限定人员时先在这些人的段上匹配，只为真正命中的正�
 test("核验只看被请求的人时，原文补召回的段与名单一致", async () => {
 	const { loadVerificationPlan } = await import("#/capabilities/search/verify");
 	const root = await openSearch();
-	const query = {
+	const spec = {
 		conditions: [judged("项目上线", ["运营", "管理", rare], "参与 SAP 上线")],
 	};
-	await pool.query("update search_turn set spec=$2 where id=$1", [
-		root,
-		{ query },
-	]);
+	await pool.query("update search_turn set spec=$2 where id=$1", [root, spec]);
 	const plan = await loadVerificationPlan("synthetic-owner", root, [
 		"raw",
 		"primary",

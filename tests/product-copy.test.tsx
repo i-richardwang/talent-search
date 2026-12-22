@@ -10,8 +10,6 @@ import {
 import { abilitiesOf } from "#/kernel/auth";
 import { ALL_MODULES } from "#/kernel/modules";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
-import type { Condition } from "#/kernel/search/condition";
-import { conditionLabel } from "#/kernel/search/condition-label";
 import { emptyFacets } from "#/kernel/search/result";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
@@ -20,7 +18,7 @@ import { QueryHeader } from "#/routes/s/$turnId/-components/query-header";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import { ResultHeader } from "#/routes/s/$turnId/-components/result-state";
 import type { Picks } from "#/routes/s/$turnId/-lib/picks";
-import { compiledClaim, person } from "./conditions";
+import { atLeast, claim, experience, person } from "./conditions";
 import { visibleText } from "./render";
 import { routed } from "./routed";
 
@@ -69,39 +67,33 @@ describe("产品文案使用常规 SaaS 语言", () => {
 	test("条件使用稳定的人话，不把存储值露给最近搜索", () => {
 		assert.deepEqual(
 			[
-				conditionLabel(person("level", ["P7", "P8"])),
-				conditionLabel(person("education", "硕士")),
-				conditionLabel(person("recruitment", "社招")),
-				conditionLabel(person("school", "清华")),
+				person("level", ["P7", "P8"]),
+				atLeast("education", "硕士"),
+				person("recruitment", "社招"),
+				person("school", "清华"),
+				experience({
+					what: ["增长", "用户增长"],
+					company: ["字节"],
+					companyTag: ["大厂"],
+					kind: "external",
+					minMonths: 24,
+				}),
+				experience({ mode: "boost", company: ["字节"] }),
+			].map((c) => c.label),
+			[
+				"当前职级 · P7 或 P8",
+				"学历 · 硕士及以上",
+				"招聘渠道 · 社招",
+				"学校 · 清华",
+				"外部经历 · 大厂 · 字节 · 增长 或 用户增长 · 2 年以上",
+				"字节",
 			],
-			["当前职级 · P7", "学历 · 硕士", "招聘渠道 · 社招", "学校 · 清华"],
-		);
-		const claim: Condition = {
-			about: "experience",
-			mode: "must",
-			what: ["增长", "用户增长"],
-			company: ["字节"],
-			companyTag: ["大厂"],
-			kind: "external",
-			minMonths: 24,
-		};
-		assert.equal(
-			conditionLabel(claim),
-			"外部经历 · 大厂 · 字节 · 增长 · 2 年以上",
-		);
-		assert.equal(
-			conditionLabel({ about: "experience", mode: "boost", company: ["字节"] }),
-			"字节",
-		);
-		assert.equal(
-			conditionLabel({ about: "experience", mode: "must", what: ["算法"] }),
-			"算法",
 		);
 	});
 
 	test("AI 搜索首页聚焦输入框，并提供完整句子的示例", () => {
 		const html = renderToStaticMarkup(
-			<ZeroState error={null} mode="conversation" onQuery={() => true} />,
+			<ZeroState composer="sentence" error={null} onQuery={() => true} />,
 		);
 		const text = visibleText(html);
 		assert.match(html, /aria-placeholder="描述你要找的人，例如：[^"]+"/);
@@ -146,7 +138,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 	});
 	test("关键词首页一维一行，不给说话的框", () => {
 		const html = renderToStaticMarkup(
-			<ZeroState error={null} mode="keyword" onQuery={() => true} />,
+			<ZeroState composer="keyword" error={null} onQuery={() => true} />,
 		);
 		const text = visibleText(html);
 		assert.doesNotMatch(html, /<textarea/);
@@ -169,7 +161,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 					failure={fault && { fault, onRetry: () => {} }}
 					growing={false}
 					wait={null}
-					mode="conversation"
+					composer="sentence"
 					onChange={() => {}}
 					onEditQuery={() => {}}
 					onMore={() => {}}
@@ -238,7 +230,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				failure={null}
 				growing={false}
 				wait={null}
-				mode="conversation"
+				composer="sentence"
 				onChange={() => {}}
 				onEditQuery={() => {}}
 				onMore={() => {}}
@@ -247,16 +239,14 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				outcome={{
 					order: "evidence",
 					verifiable: false,
-					claims: [compiledClaim("量子炼金")],
+					claims: [claim("量子炼金")],
 					results: [],
 					facets: emptyFacets(),
 					total: 0,
-					empty: { kind: "unmet", nobody: [compiledClaim("量子炼金").id] },
+					empty: { kind: "unmet", nobody: [claim("量子炼金").id] },
 				}}
 				spec={{
-					conditions: [
-						{ about: "experience", mode: "must", what: ["量子炼金"] },
-					],
+					conditions: [claim("量子炼金")],
 				}}
 				turnId="t1"
 			/>,
@@ -274,7 +264,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				failure={null}
 				growing={false}
 				wait={{ list: "skeleton", phase: "understanding", since: null }}
-				mode="conversation"
+				composer="sentence"
 				onChange={() => {}}
 				onEditQuery={() => {}}
 				onMore={() => {}}
@@ -283,16 +273,14 @@ describe("产品文案使用常规 SaaS 语言", () => {
 				outcome={{
 					order: "evidence",
 					verifiable: false,
-					claims: [compiledClaim("量子炼金")],
+					claims: [claim("量子炼金")],
 					results: [],
 					facets: emptyFacets(),
 					total: 0,
 					empty: { kind: "unmet", nobody: [] },
 				}}
 				spec={{
-					conditions: [
-						{ about: "experience", mode: "must", what: ["量子炼金"] },
-					],
+					conditions: [claim("量子炼金")],
 				}}
 				turnId="t1"
 			/>,

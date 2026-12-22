@@ -2,15 +2,18 @@ import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { conditionsOfKeywords } from "#/kernel/search/keywords";
-import { claim, person } from "./conditions";
+import { atLeast, claim, person } from "./conditions";
 import { setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
 
-const { compileWhere, restricted } = await import("#/platform/db/sandbox");
-const { compileConditions } = await import("#/kernel/search/compile");
-const { compileCondition } = await import("#/capabilities/search/execute");
+const { parseWhereToPredicate, restricted } = await import(
+	"#/platform/db/sandbox"
+);
+const { compilePredicate, scopeOf } = await import(
+	"#/platform/db/predicate-sql"
+);
 const { db } = await import("#/platform/db");
 const { sql } = await import("drizzle-orm");
 const { PgDialect } = await import("drizzle-orm/pg-core");
@@ -19,14 +22,24 @@ const EXPERIENCE = { from: "experience", seeks: false } as const;
 const WITH_HIT = { from: "experience", seeks: true } as const;
 const PERSON = { from: "person" } as const;
 
-type Scope = Parameters<typeof compileWhere>[2];
+type Scope = Parameters<typeof parseWhereToPredicate>[2];
+
+/** 模型写的 SQL 走完整条路：解析成判断树，再由树编译成要执行的语句。 */
+async function compiled(
+	where: string,
+	params: Record<string, string | number>,
+	scope: Scope,
+) {
+	const parsed = await parseWhereToPredicate(where, params, scope);
+	return parsed.ok ? compilePredicate(parsed.predicate, scope) : parsed;
+}
 
 async function problem(
 	where: string,
 	scope: Scope = PERSON,
 	params: Record<string, string | number> = {},
 ) {
-	const result = await compileWhere(where, params, scope);
+	const result = await compiled(where, params, scope);
 	assert.equal(result.ok, false, `应当拒绝：${where}`);
 	return result.ok ? "" : result.problem;
 }
@@ -36,7 +49,7 @@ async function text(
 	scope: Scope = PERSON,
 	params: Record<string, string | number> = {},
 ) {
-	const result = await compileWhere(where, params, scope);
+	const result = await compiled(where, params, scope);
 	if (!result.ok) assert.fail(`应当接受：${where}\n${result.problem}`);
 	return new PgDialect().sqlToQuery(result.sql);
 }
@@ -56,7 +69,7 @@ describe("解析白名单接受的写法", () => {
 			PERSON,
 			{ stream: "perf", band: "A" },
 		);
-		assert.deepEqual(q.params, ["perf", "perf", "A"]);
+		assert.deepEqual(q.params, ["perf", "perf", "A", 2]);
 	});
 
 	test("人员编号作关联键：和另一列人员编号比相等、在 count 里、在 group by 里", async () => {
@@ -95,7 +108,7 @@ describe("解析白名单接受的写法", () => {
 
 	test("整数参数按整数绑定，放不进 int 的用 bigint，小数用 numeric", async () => {
 		const q = await text(
-			"e.months >= :m and e.months >= :lowest and e.months < :huge and e.months * :ratio >= :float and e.months < :beyond",
+			"e.months >= :m and e.months >= :lowest and e.months < :huge and e.months >= :ratio and e.months >= :float and e.months < :beyond",
 			EXPERIENCE,
 			{
 				m: 24,
@@ -112,7 +125,7 @@ describe("解析白名单接受的写法", () => {
 		);
 	});
 
-	test("关键词链的条件表和关键词框编译出的每一种写法都过得了白名单", async () => {
+	test("命令行与逐项填写拼出的每一种条件都过得了白名单", () => {
 		const conditions = [
 			...parseQuery(
 				"算法 kind:external companyTag:大厂 minMonths:24,+产品 company:甲辰,-实习 minMonths:6",
@@ -121,8 +134,8 @@ describe("解析白名单接受的写法", () => {
 			person("level", ["P6", "P7"]),
 			person("school", ["某大学"], "boost"),
 			person("overseas", ["是"]),
-			{ about: "person", mode: "must", field: "education", atLeast: "硕士" },
-			{ about: "person", mode: "boost", field: "level", atLeast: "P6" },
+			atLeast("education", "硕士"),
+			atLeast("level", "P6", "boost"),
 			...conditionsOfKeywords({
 				what: ["推荐"],
 				company: ["乙未"],
@@ -130,9 +143,9 @@ describe("解析白名单接受的写法", () => {
 				school: ["某学院"],
 				minMonths: 36,
 			}),
-		] as const;
-		for (const c of compileConditions([...conditions]).conditions) {
-			const result = await compileCondition(c);
+		];
+		for (const c of conditions) {
+			const result = compilePredicate(c.predicate, scopeOf(c));
 			assert.ok(result.ok, `${c.label}：${result.ok ? "" : result.problem}`);
 		}
 	});
@@ -198,6 +211,9 @@ describe("解析白名单拒绝的写法", () => {
 			/连接不带别名/,
 		],
 		["不是布尔表达式里的语句", "true union select 1", /一个表达式/],
+		["说不成一句话的函数", "length(e.title) > 4", /length/, EXPERIENCE],
+		["列换类型", "e.company::int > 0", /类型/, EXPERIENCE],
+		["列上做乘法", "e.months * 2 > 24", /拿列直接去比/, EXPERIENCE],
 	];
 	for (const [name, where, reason, scope] of cases)
 		test(name, async () => {
@@ -268,17 +284,17 @@ describe("只读角色", () => {
 		);
 	});
 
-	test("整数参数能做日期加减，小数参数照常参与运算", async () => {
-		const compiled = await compileWhere(
-			"e.start_date + :days > e.start_date and e.months * :ratio < e.months and e.months < :huge",
+	test("整数参数能做日期加减，小数与大整数照常比较", async () => {
+		const read = await compiled(
+			"e.start_date + :days > e.start_date and e.months > :ratio and e.months < :huge",
 			{ days: 30, ratio: 0.5, huge: 2_147_483_648 },
 			EXPERIENCE,
 		);
-		assert.ok(compiled.ok);
+		assert.ok(read.ok);
 		const counted = await db.transaction((tx) =>
 			restricted(tx, () =>
 				tx.execute<{ total: number; kept: number }>(
-					sql`select count(*)::int as total, count(*) filter (where ${compiled.sql})::int as kept from experience e`,
+					sql`select count(*)::int as total, count(*) filter (where ${read.sql})::int as kept from experience e`,
 				),
 			),
 		);

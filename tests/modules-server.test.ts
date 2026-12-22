@@ -18,9 +18,9 @@ import {
 	resolveDeployment,
 } from "#/kernel/modules";
 import { sanitizeFilters } from "#/kernel/search/params";
-import type { QueryCondition } from "#/kernel/search/query";
+import { TRUE } from "#/kernel/search/predicate";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
-import type { SearchSpec } from "#/kernel/search/spec";
 import { PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	account,
@@ -55,7 +55,7 @@ const { followUps } = await import("#/capabilities/pool/follow-ups");
 const { systemPrompt } = await import("#/agents/search/understand");
 const { withDeployment } = await import("#/platform/runtime/deployment");
 const { addTouch } = await import("#/capabilities/pool/person-touches");
-const { compileWhere } = await import("#/platform/db/sandbox");
+const { parseWhereToPredicate } = await import("#/platform/db/sandbox");
 const { changeList, listLists } = await import("#/capabilities/sourcing/lists");
 const { createTurn } = await import("#/capabilities/search/turn-store");
 const { runCopilotTurn } = await import("#/agents/workspace/copilot");
@@ -92,16 +92,18 @@ const EVERYONE: QueryCondition = {
 	label: "所有人",
 	mode: "must",
 	from: "person",
-	where: "true",
+	predicate: TRUE,
 };
 const TOUCHED: QueryCondition = {
 	id: "touched",
 	label: "联系过的人",
 	mode: "must",
 	from: "person",
-	where: "exists (select 1 from touch t where t.person_id = p.person_id)",
+	predicate: { kind: "exists", relation: "touch", where: TRUE },
 };
-const HISTORY: SearchSpec = { query: { conditions: [EVERYONE, TOUCHED] } };
+const TOUCHED_WHERE =
+	"exists (select 1 from touch t where t.person_id = p.person_id)";
+const HISTORY: SearchSpec = { conditions: [EVERYONE, TOUCHED] };
 
 const inEdition = <T>(
 	config: DeploymentConfig | Edition,
@@ -198,7 +200,7 @@ test("纯净寻才：外部人才库与清单在读路径与目录里都读不�
 		cards: 3,
 		myLists: 1,
 	});
-	const wide = await searchAs(OWNER, { query: { conditions: [EVERYONE] } });
+	const wide = await searchAs(OWNER, { conditions: [EVERYONE] });
 	assert.deepEqual(idsOf(wide), ["MOD-E1", "MOD-E2", "MOD-X1"]);
 	assert.ok(wide.facets.talentType.length > 0);
 
@@ -218,7 +220,7 @@ test("纯净寻才：外部人才库与清单在读路径与目录里都读不�
 			myLists: 0,
 		});
 		const outcome = await searchAs(OWNER, {
-			query: { conditions: [EVERYONE] },
+			conditions: [EVERYONE],
 		});
 		assert.deepEqual(idsOf(outcome), ["MOD-E1", "MOD-E2"]);
 		assert.deepEqual(outcome.facets.talentType, []);
@@ -262,27 +264,27 @@ test("模型写的条件只认启用模块的目录；引用停用模块的报�
 	const person = { from: "person" } as const;
 	await inEdition("search", async () => {
 		for (const where of [
-			TOUCHED.where,
+			TOUCHED_WHERE,
 			"p.touch_intent = '开放可聊'",
 			"exists (select 1 from interview iv where iv.person_id = p.person_id)",
 		]) {
-			const result = await compileWhere(where, {}, person);
+			const result = await parseWhereToPredicate(where, {}, person);
 			assert.ok(!result.ok, where);
 			assert.equal(result.disabledModule, "pool", where);
 			assert.match(result.problem, /当前版本没有开放「外部人才库与跟进」/);
 		}
-		const unknown = await compileWhere(
+		const unknown = await parseWhereToPredicate(
 			"exists (select 1 from crm c)",
 			{},
 			person,
 		);
 		assert.ok(!unknown.ok && unknown.disabledModule === undefined);
 		assert.equal(
-			(await compileWhere("p.level_band = 'P6'", {}, person)).ok,
+			(await parseWhereToPredicate("p.level_band = 'P6'", {}, person)).ok,
 			true,
 		);
 		assert.equal(
-			(await compileWhere(TOUCHED.where, {}, person, ALL_MODULES)).ok,
+			(await parseWhereToPredicate(TOUCHED_WHERE, {}, person, ALL_MODULES)).ok,
 			true,
 		);
 	});
@@ -324,7 +326,7 @@ test("历史搜索带了联系条件：纯净寻才里提示去掉再找，切�
 		});
 		assert.equal(outcome.total, 0);
 		const revised: SearchSpec = {
-			query: { conditions: [EVERYONE, { ...TOUCHED, off: "user" }] },
+			conditions: [EVERYONE, { ...TOUCHED, off: "user" }],
 		};
 		const { turnId } = await createTurn(
 			OWNER,

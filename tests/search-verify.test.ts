@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { SearchFilters } from "#/kernel/search/params";
-import type { QueryCondition } from "#/kernel/search/query";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import {
 	needsVerification,
 	type VerifyStreamEvent,
 } from "#/kernel/search/verification";
+import { person } from "./conditions";
 import { answerChat, judged, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -111,7 +112,7 @@ async function turnOf(actor: Session, conditions: QueryCondition[]) {
 		text: "研发",
 	});
 	assert.ok(compile);
-	await settleCompile(compile, { spec: { query: { conditions } } }, []);
+	await settleCompile(compile, { spec: { conditions } }, []);
 	return turnId;
 }
 const turn = (actor: Session, criterion: string) =>
@@ -472,16 +473,18 @@ test("按同一套条件和沙箱谓词召回，多条件中有一个失败就�
 	assert.ok(compile);
 	const query = {
 		conditions: [
-			judged("one", ["研发"], "研发职责", { where: "e.months >= 12" }),
+			judged("one", ["研发"], "研发职责", {
+				predicate: { kind: "compare", col: "months", op: ">=", value: 12 },
+			}),
 			judged("two", ["研发"], "岗位职责", { mode: "boost" }),
 			judged("three", ["研发"], "短期岗位", {
 				mode: "exclude",
-				where: "e.months < 12",
+				predicate: { kind: "compare", col: "months", op: "<", value: 12 },
 			}),
 			judged("four", ["研发"], "停用", { off: "user" }),
 		],
 	};
-	await settleCompile(compile, { spec: { query } }, []);
+	await settleCompile(compile, { spec: query }, []);
 	const load = async () => {
 		const plan = await loadVerificationPlan(owner.id, turnId, ["VS-0"]);
 		assert.ok(plan?.ready);
@@ -631,11 +634,11 @@ const byExperience = <T extends { conditionId: string; experienceId: number }>(
 			a.experienceId - b.experienceId,
 	);
 async function listed(turnId: string, filters: SearchFilters = {}) {
-	const plan = await pool.query<{ spec: { query: { conditions: [] } } }>(
+	const plan = await pool.query<{ spec: SearchSpec }>(
 		"select spec from search_turn where id=$1",
 		[turnId],
 	);
-	const query = plan.rows[0]?.spec.query;
+	const query = plan.rows[0]?.spec;
 	assert.ok(query);
 	const outcome = await execute(query, turnId, filters);
 	assert.ok(outcome.order === "evidence");
@@ -739,16 +742,9 @@ test("不在这次搜索名单上的人不核验：没过确定的条件、被�
 			label: "有外部经历",
 			mode: "exclude",
 			from: "experience",
-			where: "e.kind = 'external'",
+			predicate: { kind: "compare", col: "kind", op: "=", value: "external" },
 		},
-		{
-			id: "senior",
-			label: "职级 P7",
-			mode: "must",
-			from: "person",
-			where: "p.level_band = :band",
-			params: { band: "P7" },
-		},
+		person("level", "P7"),
 	]);
 	assert.ok(
 		!(await listed(id)).results.some((r) =>
@@ -789,12 +785,10 @@ test("加分核验失败保留必须条件已决的符合与不符", async () =>
 		compile,
 		{
 			spec: {
-				query: {
-					conditions: [
-						judged("must", ["研发"], required),
-						judged("bonus", ["研发"], "附加研发", { mode: "boost" }),
-					],
-				},
+				conditions: [
+					judged("must", ["研发"], required),
+					judged("bonus", ["研发"], "附加研发", { mode: "boost" }),
+				],
 			},
 		},
 		[],

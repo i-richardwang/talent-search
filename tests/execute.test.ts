@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import type { Query, QueryCondition } from "#/kernel/search/query";
+import { TRUE } from "#/kernel/search/predicate";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
 import {
 	account,
@@ -26,7 +27,11 @@ beforeEach(async () => {
 	task = await openSearch();
 });
 
-const query = (...conditions: QueryCondition[]): Query => ({ conditions });
+const { written } = await import("./written");
+
+const query = (...conditions: QueryCondition[]): SearchSpec => ({
+	conditions,
+});
 const ids = (list: { person: { personId: string } }[]) =>
 	list.map((r) => r.person.personId);
 const evidence = (outcome: SearchOutcome) => {
@@ -34,7 +39,7 @@ const evidence = (outcome: SearchOutcome) => {
 	return outcome;
 };
 
-const highTwice: QueryCondition = {
+const highTwice = written({
 	id: "high",
 	label: "近三年绩效至少两次 A 及以上",
 	mode: "must",
@@ -42,9 +47,9 @@ const highTwice: QueryCondition = {
 	where:
 		"(select count(*) from rating r where r.person_id = p.person_id and r.stream = 'perf' and r.period_end >= current_date - interval '3 years' and r.value_rank >= (select s.rank from scale s where s.stream = 'perf' and s.value = :band)) >= :times",
 	params: { band: "A", times: 2 },
-};
+});
 
-const twoInARow: QueryCondition = {
+const twoInARow = written({
 	id: "row",
 	label: "连续两期绩效 A 及以上",
 	mode: "must",
@@ -52,9 +57,9 @@ const twoInARow: QueryCondition = {
 	where:
 		"exists (select 1 from rating a join rating b on b.person_id = a.person_id and b.stream = a.stream and b.period_start = a.period_end + 1 where a.person_id = p.person_id and a.stream = 'perf' and a.value_rank >= (select s.rank from scale s where s.stream = 'perf' and s.value = :band) and b.value_rank >= (select s.rank from scale s where s.stream = 'perf' and s.value = :band))",
 	params: { band: "A" },
-};
+});
 
-const neverC: QueryCondition = {
+const neverC = written({
 	id: "never",
 	label: "有绩效记录，从没拿过 C",
 	mode: "must",
@@ -62,9 +67,9 @@ const neverC: QueryCondition = {
 	where:
 		"exists (select 1 from rating r where r.person_id = p.person_id and r.stream = 'perf') and not exists (select 1 from rating r where r.person_id = p.person_id and r.stream = 'perf' and r.value = :low)",
 	params: { low: "C" },
-};
+});
 
-const atJiachen: QueryCondition = {
+const atJiachen = written({
 	id: "rec",
 	label: "在甲辰科技做推荐系统的那段经历",
 	mode: "must",
@@ -72,16 +77,16 @@ const atJiachen: QueryCondition = {
 	seek: { patterns: ["推荐系统"] },
 	where: "e.kind = 'external' and e.company ilike :c",
 	params: { c: "%甲辰科技%" },
-};
+});
 
-const noIntern: QueryCondition = {
+const noIntern = written({
 	id: "intern",
 	label: "做过实习",
 	mode: "exclude",
 	from: "experience",
 	where: "e.title ilike :t",
 	params: { t: "%实习%" },
-};
+});
 
 before(async () => {
 	const { rows } = await pool.query<{ today: string }>(
@@ -271,17 +276,16 @@ describe("限定公司的经历", () => {
 		const anyRec: QueryCondition = {
 			...atJiachen,
 			id: "any",
-			where: "true",
-			params: undefined,
+			predicate: TRUE,
 		};
-		const atYiwei: QueryCondition = {
+		const atYiwei = written({
 			id: "yiwei",
 			label: "在乙未网络待过",
 			mode: "exclude",
 			from: "experience",
 			where: "e.company ilike :c",
 			params: { c: "%乙未网络%" },
-		};
+		});
 		const outcome = await execute(query(anyRec, atYiwei), task);
 		assert.deepEqual(
 			ids(outcome.results).sort(),
@@ -291,15 +295,15 @@ describe("限定公司的经历", () => {
 	});
 
 	test("排除不改别的条件读到的数据：写成经历条件还是人的条件，名单一样", async () => {
-		const atCompany: QueryCondition = {
+		const atCompany = written({
 			id: "jiachen",
 			label: "待过甲辰科技",
 			mode: "must",
 			from: "experience",
 			where: "e.company ilike :c",
 			params: { c: "%甲辰科技%" },
-		};
-		const viaPerson: QueryCondition = {
+		});
+		const viaPerson = written({
 			id: "jiachen",
 			label: "待过甲辰科技",
 			mode: "must",
@@ -307,7 +311,7 @@ describe("限定公司的经历", () => {
 			where:
 				"exists (select 1 from experience x where x.person_id = p.person_id and x.company ilike :c)",
 			params: { c: "%甲辰科技%" },
-		};
+		});
 		const asSegment = await execute(query(atCompany, noIntern), task);
 		const asPerson = await execute(query(viaPerson, noIntern), task);
 		assert.deepEqual(ids(asSegment.results).sort(), ["E1", "E2"]);
@@ -324,14 +328,14 @@ describe("限定公司的经历", () => {
 	});
 
 	test("排除跑不了：试跑把问题记在它自己身上，不数人；执行时整份不能执行", async () => {
-		const broken: QueryCondition = {
+		const broken = written({
 			...noIntern,
-			where: "e.title ilike :t and e.months > :t::int",
-		};
+			where: "e.title ~ '实习('",
+		});
 		const tried = await probe(query(atJiachen, broken), task);
 		assert.equal(tried.conditions[0]?.people, 3);
 		assert.equal(tried.conditions[1]?.people, null);
-		assert.match(tried.conditions[1]?.problem ?? "", /22P02/);
+		assert.match(tried.conditions[1]?.problem ?? "", /2201B/);
 		assert.equal(tried.total, null);
 		await assert.rejects(execute(query(atJiachen, broken), task));
 	});
@@ -436,7 +440,7 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 	test("带判据的排除项不改变谁在名单上：核验前后总数与分面不变，确认踩中的人标为不符并沉到队尾", async () => {
 		const criterion = "排除风控";
 		const veto = { ...risk(criterion), mode: "exclude" as const };
-		const all = (q: Query) => execute(q, task, {}, 500).then(evidence);
+		const all = (q: SearchSpec) => execute(q, task, {}, 500).then(evidence);
 		const statusOf = (outcome: SearchOutcome, id: string) =>
 			evidence(outcome).results.find((r) => r.person.personId === id)
 				?.verification.status;
@@ -476,7 +480,7 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 			mode: "exclude",
 			from: "experience",
 			seek: { patterns: ["风控"] },
-			where: "true",
+			predicate: TRUE,
 		};
 		const outcome = await execute(query(hard), task, {}, 500);
 		assert.equal(outcome.order, "person");
@@ -486,14 +490,14 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 
 	test("只有加分项要核验：没命中或核验不符的人不判不符，只是没拿到加分", async () => {
 		const criterion = "加分的风控";
-		const senior: QueryCondition = {
+		const senior = written({
 			id: "senior",
 			label: "职级 P6 及以上",
 			mode: "must",
 			from: "person",
 			where: "p.level_rank >= :rank",
 			params: { rank: 6 },
-		};
+		});
 		const q = query(senior, { ...risk(criterion), mode: "boost" });
 		await conclude(task, criterion, false, ["T1"]);
 		await conclude(task, criterion, true, ["T2"]);
@@ -525,14 +529,14 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 
 describe("选中了什么：验收给条件认身份", () => {
 	const excludeAt = (id: string, company: string, months: number) =>
-		({
+		written({
 			id,
 			label: `${company}那段不算`,
 			mode: "exclude",
 			from: "experience",
 			where: "e.company ilike :c and e.months = :m",
 			params: { c: `%${company}%`, m: months },
-		}) satisfies QueryCondition;
+		});
 	const selected = async (c: QueryCondition) => {
 		const [one] = await selection(query(c));
 		assert.ok(one?.selected, one?.problem ?? "没有跑");
@@ -553,20 +557,24 @@ describe("选中了什么：验收给条件认身份", () => {
 	});
 
 	test("同一个要求的两种写法选中同样的段；人的条件列的是人", async () => {
-		const loose: QueryCondition = { ...atJiachen, where: "e.company ilike :c" };
+		const loose = written({
+			...atJiachen,
+			where: "e.company ilike :c",
+			params: { c: "%甲辰科技%" },
+		});
 		assert.deepEqual(await selected(loose), await selected(atJiachen));
 		assert.deepEqual(await selected(highTwice), ["R1", "R4", "R6"]);
 	});
 
 	test("试跑的人数就是选中的人数：同一份语句", async () => {
-		const longOnes: QueryCondition = {
+		const longOnes = written({
 			id: "long",
 			label: "外部累计五年",
 			mode: "must",
 			from: "experience",
 			where: "e.kind = 'external'",
 			minMonths: 60,
-		};
+		});
 		const all = query(atJiachen, noIntern, longOnes, highTwice);
 		const [tried, lists] = await Promise.all([
 			probe(all, task),
@@ -583,7 +591,7 @@ describe("选中了什么：验收给条件认身份", () => {
 
 describe("同一段经历出现在两份资料里：人事资料和上传的简历都写了它", () => {
 	const COMPANY = "丁酉数据";
-	const atDingyou: QueryCondition = {
+	const atDingyou = written({
 		id: "twin",
 		label: "在丁酉数据的那段经历",
 		mode: "must",
@@ -591,7 +599,7 @@ describe("同一段经历出现在两份资料里：人事资料和上传的简�
 		seek: { patterns: ["数据治理"] },
 		where: "e.company ilike :c",
 		params: { c: `%${COMPANY}%` },
-	};
+	});
 	let hris: number;
 	let resume: number;
 
@@ -668,14 +676,15 @@ describe("同一段经历出现在两份资料里：人事资料和上传的简�
 	});
 
 	test("模型写的条件读到的也是一段：数段数、加月数都不翻倍", async () => {
-		const counted = (where: string): QueryCondition => ({
-			id: "count",
-			label: "按丁酉数据的经历数人",
-			mode: "must",
-			from: "person",
-			where,
-			params: { c: `%${COMPANY}%` },
-		});
+		const counted = (where: string) =>
+			written({
+				id: "count",
+				label: "按丁酉数据的经历数人",
+				mode: "must",
+				from: "person",
+				where,
+				params: { c: `%${COMPANY}%` },
+			});
 		const once = counted(
 			"(select count(*) from experience e where e.person_id = p.person_id and e.company ilike :c) = 1",
 		);
@@ -684,7 +693,7 @@ describe("同一段经历出现在两份资料里：人事资料和上传的简�
 		);
 		for (const condition of [once, months]) {
 			const [one] = await selection(query(condition));
-			assert.deepEqual(one?.selected, ["D1"], one?.problem ?? condition.where);
+			assert.deepEqual(one?.selected, ["D1"], one?.problem ?? "没有跑");
 		}
 	});
 
@@ -719,11 +728,10 @@ describe("同一段经历出现在两份资料里：人事资料和上传的简�
 
 	test("只看得到简历那一份的账号照样看到这一段，不会因为去重变成没有", async () => {
 		const { createTurn } = await import("#/capabilities/search/turn-store");
-		const { emptySpec } = await import("#/kernel/search/spec");
 		const outsider = await account("hr.twin-outsider", ["合成别的集团"]);
 		const { turnId } = await createTurn(outsider, {
 			kind: "spec",
-			spec: emptySpec(),
+			spec: query(atDingyou),
 		});
 		const outcome = evidence(await execute(query(atDingyou), turnId));
 		assert.deepEqual(ids(outcome.results), ["D1"]);

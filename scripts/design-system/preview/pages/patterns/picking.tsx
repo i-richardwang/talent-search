@@ -55,7 +55,7 @@ function Playground() {
 							failure={null}
 							growing={false}
 							wait={null}
-							mode="conversation"
+							composer="sentence"
 							onChange={noop}
 							onEditQuery={noop}
 							onMore={noop}

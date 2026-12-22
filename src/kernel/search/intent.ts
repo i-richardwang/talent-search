@@ -1,14 +1,13 @@
 import { z } from "zod";
 import type { VocabKey } from "../dimensions";
 import { boundedText } from "../text";
-import { MODES } from "./condition";
 import {
 	contentKey,
 	type DraftCondition,
-	draftsOf,
+	MODES,
 	newConditionId,
-	type Query,
 	type QueryCondition,
+	type SearchSpec,
 	withOff,
 } from "./query";
 import type { Matched } from "./trace";
@@ -32,9 +31,9 @@ const conditionItem = z.object({
 	}),
 	seek: z
 		.object({
-			criterion: z.string().meta({
+			criterion: z.string().optional().meta({
 				description:
-					"2–3 句自包含的判定标准，明确符合与不符合边界，供后续逐段审查经历使用",
+					"2–3 句自包含的判定标准，明确符合与不符合边界，供后续逐段审查经历使用。新增条件必填；原样沿用现有条件时照抄，原来没有就省略",
 			}),
 			patterns: z.array(z.string()).meta({
 				description:
@@ -102,7 +101,7 @@ export type TurnNotes = {
 
 const OTHERS_MAX = 3;
 
-export type Understood = { query: Query; notes: TurnNotes | null };
+export type Understood = { spec: SearchSpec; notes: TurnNotes | null };
 
 function resolveIds(
 	drafts: readonly DraftCondition[],
@@ -125,14 +124,15 @@ function resolveIds(
 	});
 }
 
+/** drafts 是已经解析成判断树的条件；沿用现有编号，HR 停用过的同一条继续停用。 */
 export function understood(
-	raw: unknown,
+	drafts: readonly DraftCondition[],
+	note: unknown,
 	base: readonly QueryCondition[],
 ): Understood {
-	const value = (raw ?? {}) as Record<string, unknown>;
 	const prior = new Map(base.map((c) => [c.id, c]));
 	const conditions = resolveIds(
-		draftsOf(value.conditions).map((d) => withOff(d, null)),
+		drafts.map((d) => withOff(d, null)),
 		base,
 	).map((c) => {
 		const before = prior.get(c.id);
@@ -140,7 +140,7 @@ export function understood(
 			? withOff(c, before.off)
 			: c;
 	});
-	return { query: { conditions }, notes: notesOf(value.note) };
+	return { spec: { conditions }, notes: notesOf(note) };
 }
 
 /** 缺少 current 时丢弃整组选项，避免用户无法判断当前生效口径。 */
@@ -169,7 +169,7 @@ function notesOf(raw: unknown): TurnNotes | null {
 export function unanswered(raw: unknown, result: Understood): string | null {
 	const value = (raw ?? {}) as Record<string, unknown>;
 	const asked = Array.isArray(value.conditions) ? value.conditions.length : 0;
-	if (result.query.conditions.length > 0) return null;
+	if (result.spec.conditions.length > 0) return null;
 	if (asked > 0)
 		return `查询理解给出的条件全部不合规，校验后一个不剩：${JSON.stringify(
 			value.conditions,

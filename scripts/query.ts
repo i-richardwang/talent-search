@@ -6,12 +6,13 @@ import { routeLabel } from "#/kernel/search/evidence";
 import type { Claim } from "#/kernel/search/query";
 import { placeOf } from "#/kernel/search/result";
 import { pool } from "#/platform/db";
+import { predicateText, scopeOf } from "#/platform/db/predicate-sql";
 
 function claimText(c: Claim) {
 	return [
 		c.seek.patterns.join("/"),
-		c.where !== "true" && `where:${c.where}`,
-		c.params && `params:${JSON.stringify(c.params)}`,
+		c.predicate.kind !== "true" &&
+			`where:${predicateText(c.predicate, scopeOf(c)).where}`,
 		c.minMonths && `minMonths:${c.minMonths}`,
 	]
 		.filter(Boolean)
