@@ -27,7 +27,18 @@ const BUSINESS_WORDS = [
 	/(?:账目|账务|财务|对账|合同|单据|票据|库存|物料|数据|信息)核对|核对(?=账|单据|票据|合同|库存|物料|数据|信息|清单)/g,
 ] as const;
 
+/** 无论前面带什么业务前缀，一说出这些组合就是在描述系统处理过程，剥离业务词之前先拦截。 */
+const PROCESS_PHRASES = [
+	/模型(?:的)?(?:判定|判断|认为|打分|推测|猜测|结论|核对|核验|提示|无法|未能|给出)/g,
+	/(?:系统|算法|AI)(?:的)?(?:判定|判断|打分|核对|核验|提示)/gi,
+	/工具(?:调用|参数|返回|显示|核对|核验|提示)|调用工具/g,
+	/(?:经|逐段|系统)?核对(?:后|结果|确认|符合|不符|经历|简历|无误)/g,
+] as const;
+
 export function internalWordsIn(text: string): string[] {
 	const plain = BUSINESS_WORDS.reduce((t, word) => t.replace(word, "·"), text);
-	return INTERNAL_WORDS.filter((word) => plain.includes(word));
+	const words: string[] = INTERNAL_WORDS.filter((word) => plain.includes(word));
+	for (const pattern of PROCESS_PHRASES)
+		for (const match of text.matchAll(pattern)) words.push(match[0]);
+	return [...new Set(words)];
 }

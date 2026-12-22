@@ -344,15 +344,17 @@ async function readInBatches(readers: readonly Reader[], pass: Pass) {
 				: entries,
 			pass.version,
 		);
-		for (let round = 0; round < 3; round++) {
-			// 另一份不含本次全部人员的核验可能抢先落盘了带己方人名的旧理由：
-			// 仅当库里仍是这条不干净旧理由时才条件替换，绝不误盖更新的强制重新核验。
-			const dirty = entries.flatMap((entry, i) => {
-				const reason = kept[i]?.reason ?? "";
+		const dirtyOf = (rows: readonly SegmentVerdict[]) =>
+			entries.flatMap((entry, i) => {
+				const reason = rows[i]?.reason ?? "";
 				return pass.redactShared(reason) === reason
 					? []
 					: [{ i, entry: { ...entry, replacing: reason } }];
 			});
+		for (let round = 0; round < 3; round++) {
+			// 另一份不含本次全部人员的核验可能抢先落盘了带己方人名的旧理由：
+			// 仅当库里仍是这条不干净旧理由时才条件替换，绝不误盖更新的强制重新核验。
+			const dirty = dirtyOf(kept);
 			if (dirty.length === 0) return kept;
 			const fixed = await saveVerdicts(
 				dirty.map(({ entry }) => entry),
@@ -365,6 +367,7 @@ async function readInBatches(readers: readonly Reader[], pass: Pass) {
 			}
 			kept = next;
 		}
+		if (dirtyOf(kept).length === 0) return kept;
 		throw new Error("经历核验结论未通过脱敏校验");
 	};
 	for (;;) {

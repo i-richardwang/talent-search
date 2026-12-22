@@ -901,3 +901,73 @@ test("另问脱敏修复期间若已完成了强制重新核验：条件覆写�
 	assert.equal(bf1?.verification.claims[0]?.status, "unfit");
 	assert.equal(bf1?.verification.claims[0]?.reason, no.reason);
 });
+
+test("连续三次条件替换才定稿时仍算成功：第三次校验干净即返回，不误报失败", async () => {
+	const criterion = "第三次替换成功";
+	const t = await turnOf(judged("arch", ["架构"], criterion));
+	const plan = await loadVerificationPlan(OWNER, t.turnId, {
+		mode: "people",
+		personIds: ["BF-1", "BF-2"],
+	});
+	assert.ok(plan?.ready);
+	const content = plan.people.find((p) => p.personId === "BF-1")?.claims[0]
+		?.pending[0]?.content;
+	assert.ok(content);
+	// 制造连续三次被他人插写的不干净旧理由，直到第三次才换成干净的强制重核结论。
+	let step = 0;
+	await db.execute(sql`
+		create function rotate_dirty_reason() returns trigger language plpgsql as $$
+		begin
+			if new.kind = 'assess' and new.output ->> 'reason' = '本人独立负责架构' then
+				if old.output ->> 'reason' = '与合成丁某共事一' then
+					new.output := jsonb_set(new.output, '{reason}', '"与合成丁某共事二"');
+				elsif old.output ->> 'reason' = '与合成丁某共事二' then
+					new.output := jsonb_set(new.output, '{reason}', '"与合成丁某共事三"');
+				elsif old.output ->> 'reason' = '与合成丁某共事三' then
+					new.output := jsonb_build_object('verdict', 'unfit', 'score', null, 'quote', null, 'reason', '没有做过');
+				end if;
+			end if;
+			return new;
+		end $$;
+		create trigger rotate_dirty_reason before update on conclusion
+			for each row execute function rotate_dirty_reason()`);
+	const hold = Promise.withResolvers<void>();
+	const entered = Promise.withResolvers<void>();
+	restore = answerChat(async (_, prompt) => {
+		const { segments } = JSON.parse(prompt) as Prompted;
+		if (segments.some((s) => s.text.includes("架构二组")))
+			return { items: [{ n: 1, ...yes, reason: "本人负责架构二组" }] };
+		step++;
+		entered.resolve();
+		await hold.promise;
+		return { items: [{ n: 1, ...yes, reason: "本人独立负责架构" }] };
+	});
+	try {
+		const running = t.verify({ mode: "people", personIds: ["BF-1", "BF-2"] });
+		await entered.promise;
+		await saveVerdicts([
+			{
+				criterion,
+				content,
+				verdict: "fit",
+				score: 90,
+				quote: null,
+				reason: "与合成丁某共事一",
+			},
+		]);
+		hold.resolve();
+		assert.deepEqual((await running).counts, {
+			verified: 2,
+			cached: 0,
+			failed: 0,
+		});
+		assert.equal(step, 1);
+	} finally {
+		hold.resolve();
+		await db.execute(
+			sql`drop trigger if exists rotate_dirty_reason on conclusion;
+				drop function if exists rotate_dirty_reason()`,
+		);
+	}
+	assert.deepEqual(await t.idsIn("excluded"), ["BF-1"]);
+});
