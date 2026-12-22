@@ -1,6 +1,34 @@
 # 存量数据库升级手册
 
-所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。根据目标库当前结构按需执行对应章节。
+所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。自 `migrations/` 版本化 SQL 迁移启用后，新版本升级统一通过 `bun run db:migrate` 完成；历史 `db:push` 章节仅保留给仍停留在更早版本的库参考。
+
+## 升级到版本化迁移与六原语架构（`0001`–`0007`）
+
+适用于已完成「从按搜索链判定升级到按人核验」（即处于旧版 `db:push` 最新结构）的存量数据库。更早版本须先按下方对应历史章节升至 `0001_initial` 结构后再执行本节。
+
+1. **停写并全量备份**：停止全部旧应用实例与后台任务，对数据库与 `TALENT_FILES_DIR` 目录完成备份。
+2. **纳管基线并自动执行 `0002`–`0007`**：将 `DATABASE_URL` 指向备份副本并运行：
+
+   ```bash
+   bun run db:migrate --baseline
+   ```
+
+   - 若库内角色由 DBA 管理、应用账号无 `CREATEROLE` 权限，加 `--no-roles`（须事先建好 `talent_reader`、`talent_query` 并授予应用账号 `SET` 权限）。
+   - `0001` 基线登记前会自动与影子 schema 逐项比对 860+ 对象结构，确认完全一致才登记，随后在事务内依次应用：
+     - `0002_hot_path_indexes`：热路径索引与不区分大小写/空白的公司别名匹配；
+     - `0003_unified_source_visibility`：统一来源与可见标签模型（如库内存在缺少同范围外部资料的孤立面试记录会显式报错中止，须先人工清理后再重跑）；
+     - `0004_unified_conclusion`：合并核验缓存至统一 `conclusion` 表，清理旧 `derive_request`、`completion_cache`、`embedding_cache` 与 `experience` 8 个旧追踪列（词表待判队列清空，升级后按需重判）；
+     - `0005_operations_audit`：新增 `operation_commit`、全渠道审计列、幂等资源查看索引、`search_turn` RLS 与按当前跟进人计算的保护期视图；
+     - `0006_unified_run`：新增统一 `run` / `run_event` 表，清理 `search_turn` 旧轮询列；
+     - `0007_canonical_condition_tree`：移除旧 `spec.query` 外壳并添加规范化条件树约束。
+3. **升级历史搜索条件树**：若 `0007` 提示库中存在旧 SQL/关键词格式搜索条件，运行幂等转换脚本并核验约束：
+
+   ```bash
+   bun run db:upgrade-specs
+   ```
+
+   转换器在无法无损转成条件树时会列出具体记录并不修改库；确认可放宽对应历史查询时可加 `--drop-unsupported`。全部核验通过前，应用会拒绝读取以防静默语义漂移。
+4. **清理退役配置并体检**：从 `.env.local` 移除已退役的 `EMBED_*` 与 `TOUCH_*` 变量（联系纪要草稿现复用 `COPILOT_*`），运行 `bun run doctor` 确认全部检查通过后再切换流量。
 
 ## 从按搜索链判定升级到按人核验
 
@@ -585,10 +613,10 @@ bun run db:import-employees employee_archive
 
 在停写副本执行 `drop view if exists public.person_card cascade;` 后运行 `bun run db:push`，重建名片及依赖视图并建立每人唯一的 HRIS 资料索引（若上文版本序号升级已删视图，可合并为同一次 `db:push`）。
 
-随后执行幂等查询转换命令，将历史保存的搜索条件中的旧关联列转为 `person_id`（员工单表归档导入已内置此步）：
+随后执行幂等查询转换命令，将历史保存的搜索条件中的旧关联列转为 `person_id`（员工单表归档导入已内置此步；新版已由 `bun run db:upgrade-specs` 接替）：
 
 ```bash
-bun run db:upgrade-queries
+bun run db:upgrade-queries   # 旧版脚本；升级至 0007 后改用 bun run db:upgrade-specs
 ```
 
 详情链接统一使用 `person_id`；按工号收藏的旧链接仅在当前账号有权查看该雇佣关系时可访问。
