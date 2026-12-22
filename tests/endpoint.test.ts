@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { createServer, type IncomingMessage } from "node:http";
-import { describe, test } from "node:test";
+import { afterEach, describe, test } from "node:test";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { embedMany, generateText, isStepCount, tool } from "ai";
 import { z } from "zod";
@@ -81,6 +81,11 @@ async function failure(run: () => Promise<unknown>) {
 	);
 }
 
+const random = Math.random;
+afterEach(() => {
+	Math.random = random;
+});
+
 describe("每一次请求各自超时、各自重试", () => {
 	test("重试等待独立于单次尝试", async () => {
 		const server = await endpoint((_body, hit) =>
@@ -128,6 +133,7 @@ describe("每一次请求各自超时、各自重试", () => {
 	});
 
 	test("第二步超时只重发第二步，第一步不重来", async () => {
+		Math.random = () => 0;
 		let secondStepTries = 0;
 		const server = await endpoint((body) => {
 			const { messages } = body as { messages: unknown[] };
@@ -199,6 +205,7 @@ describe("每一次请求各自超时、各自重试", () => {
 	});
 
 	test("次数用完还是超时：重发 retries 次，交出来的是超时，认作连不上", async () => {
+		Math.random = () => 0;
 		const server = await endpoint(() => "hang");
 		try {
 			const error = await failure(() =>
@@ -250,6 +257,7 @@ describe("每一次请求各自超时、各自重试", () => {
 	});
 
 	test("整次调用的时限到了就停，退避中也不再重发", async () => {
+		Math.random = () => 0.9;
 		const server = await endpoint(() => ({ status: 503 }));
 		try {
 			const started = Date.now();
@@ -273,16 +281,48 @@ describe("每一次请求各自超时、各自重试", () => {
 		const server = await endpoint(() => ({ status: 200, body: EMBEDDING }));
 		const { url } = server;
 		await server.stop();
-		const started = Date.now();
+		Math.random = () => 0;
+		let resent = 0;
+		const request = endpointPolicy({
+			timeoutMs: TIMEOUT_MS,
+			retries: 2,
+			onRetry: () => resent++,
+		});
 		const error = await failure(() =>
 			embedMany({
-				model: providerAt(url, 1).embeddingModel("fake"),
+				model: createOpenAICompatible({
+					name: "t",
+					baseURL: url,
+					fetch: request,
+				}).embeddingModel("fake"),
 				values: ["a"],
 				maxRetries: 0,
 			}),
 		);
-		// 服务端已关闭无法计数，通过默认 2s 退避耗时验证确已触发重试
-		assert.ok(Date.now() - started >= 2_000);
+		assert.equal(resent, 2);
 		assert.equal(endpointFault(error), "unreachable");
+	});
+
+	test("重发前的等待是全抖动指数退避：超时后也等，上限逐次翻倍", async () => {
+		const server = await endpoint(() => "hang");
+		// 第 n 次退避取 0 到 2^n × 2 秒之间：抽到 0.05 时依次等 100、200 毫秒。
+		Math.random = () => 0.05;
+		const resentAt: number[] = [];
+		const started = Date.now();
+		try {
+			await failure(() =>
+				endpointPolicy({
+					timeoutMs: TIMEOUT_MS,
+					retries: 2,
+					onRetry: () => resentAt.push(Date.now() - started),
+				})(server.url, { method: "POST", body: "{}" }),
+			);
+			const [first = 0, second = 0] = resentAt;
+			assert.equal(resentAt.length, 2);
+			assert.ok(first >= 195, `第一次重发在 ${first} 毫秒`);
+			assert.ok(second - first >= 295, `第二次又隔了 ${second - first} 毫秒`);
+		} finally {
+			await server.stop();
+		}
 	});
 });

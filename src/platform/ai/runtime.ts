@@ -3,10 +3,12 @@ import {
 	type FinishReason,
 	generateText,
 	isStepCount,
+	type LanguageModelUsage,
 	type ModelMessage,
 	type PrepareStepFunction,
 	type StopCondition,
 	streamText,
+	type ToolCallRepairFunction,
 	type ToolChoice,
 	type ToolSet,
 	tool,
@@ -21,6 +23,7 @@ import {
 	languageModel,
 	type ZoneOf,
 } from "./router";
+import { type ModelCallRecord, reportModelCall } from "./telemetry";
 
 export type AgentFault = EndpointFault | "unanswered" | "aborted" | "invalid";
 
@@ -88,17 +91,63 @@ export type AgentOutcome = {
 	violated: boolean;
 };
 
-type Timeout = number | { stepMs: number; totalMs: number } | undefined;
+type Timeout = number | { stepMs?: number; totalMs: number } | undefined;
 
 function timeoutOf(endpoint: Endpoint): Timeout {
 	switch (endpoint.budget) {
 		case "request":
-			return undefined;
+			return endpoint.totalMs && { totalMs: endpoint.totalMs };
 		case "total":
 			return endpoint.timeoutMs;
 		case "stepped":
 			return { stepMs: endpoint.timeoutMs, totalMs: endpoint.timeoutMs * 3 };
 	}
+}
+
+/** 量一次调用：从开始到 report 为止的步数、重发、用量与耗时。端点没有回报用量时保持 null。 */
+function meter(operation: ModelCallRecord["operation"]) {
+	const started = performance.now();
+	const tally = { steps: 0, retries: 0, repaired: false };
+	const usage: ModelCallRecord["usage"] = {
+		inputTokens: null,
+		outputTokens: null,
+		cachedTokens: null,
+	};
+	const add = (key: keyof typeof usage, tokens: number | undefined) => {
+		if (tokens !== undefined) usage[key] = (usage[key] ?? 0) + tokens;
+	};
+	const repair: ToolCallRepairFunction<ToolSet> = async (options) => {
+		const fixed = await trailingBrackets(options);
+		if (fixed) tally.repaired = true;
+		return fixed;
+	};
+	return {
+		repair,
+		onRetry: () => {
+			tally.retries++;
+		},
+		onReply: ({ usage: spent }: { usage: LanguageModelUsage }) => {
+			tally.steps++;
+			add("inputTokens", spent.inputTokens);
+			add("outputTokens", spent.outputTokens);
+			add("cachedTokens", spent.inputTokenDetails.cacheReadTokens);
+		},
+		report: (
+			{ profile, zone }: Endpoint,
+			model: string,
+			fault: AgentFault | null,
+		) =>
+			reportModelCall({
+				operation,
+				profile,
+				zone,
+				model,
+				...tally,
+				latencyMs: Math.round(performance.now() - started),
+				usage,
+				fault,
+			}),
+	};
 }
 
 type StreamPart =
@@ -112,7 +161,12 @@ type StreamPart =
 export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 	spec: AgentSpec<P, TOOLS>,
 ): Promise<AgentOutcome> {
-	const { model, endpoint } = languageModel(spec.profile, spec.zone);
+	const metered = meter("agent");
+	const { model, endpoint, modelId } = languageModel(
+		spec.profile,
+		spec.zone,
+		metered.onRetry,
+	);
 	const emit = spec.onEvent ?? (() => {});
 	const settings = {
 		model,
@@ -120,7 +174,7 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		...(spec.messages ? { messages: spec.messages } : { prompt: spec.prompt }),
 		tools: spec.tools,
 		toolChoice: spec.toolChoice,
-		repairToolCall: trailingBrackets,
+		repairToolCall: metered.repair,
 		toolCallConcurrency: spec.toolCallConcurrency ?? 1,
 		prepareStep: spec.prepareStep,
 		stopWhen: [
@@ -129,10 +183,11 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 			...(spec.stopWhen ?? []),
 		],
 		abortSignal: spec.abortSignal,
-		temperature: 0,
+		temperature: endpoint.temperature,
 		maxRetries: 0,
 		maxOutputTokens: endpoint.maxOutputTokens,
 		timeout: timeoutOf(endpoint),
+		onLanguageModelCallEnd: metered.onReply,
 		onStepStart: ({ stepNumber }: { stepNumber: number }) =>
 			emit({ type: "step_start", step: stepNumber }),
 		onToolExecutionStart: ({ toolCall }: { toolCall: ToolCallRef }) =>
@@ -177,10 +232,16 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 				settled,
 			);
 		}
+		metered.report(
+			endpoint,
+			modelId,
+			outcome.violated && !spec.done?.() ? "unanswered" : null,
+		);
 		await emit({ type: "done", text: outcome.text });
 		return outcome;
 	} catch (error) {
 		const fault = faultOf(error, spec.abortSignal);
+		metered.report(endpoint, modelId, fault);
 		await emit({ type: "error", message: faultMessage(fault), fault });
 		throw error;
 	}
@@ -236,101 +297,130 @@ export type StructuredSpec<
 	accept: (value: z.output<S>) => T | Rejected;
 	/** required 兼容不支持按名强制工具调用的网关。 */
 	force?: "named" | "required";
+	/** 大于 1 时，没交出合格的回答就把原回答和不合格的原因一起交还模型重答。 */
 	attempts?: number;
-	selfCorrect?: boolean;
-	gate?: <R>(work: () => Promise<R>) => Promise<R>;
 	failure: string;
 };
 
-export function runStructured<P extends ChatProfile, S extends z.ZodType, T>(
-	spec: StructuredSpec<P, S, T>,
-): Promise<T> {
-	const work = async () => {
-		const { model, endpoint } = languageModel(spec.profile, spec.zone);
-		const { name, description, input } = spec.tool;
-		const tools = { [name]: tool({ description, inputSchema: input }) };
-		const attempts = Math.max(1, spec.attempts ?? 1);
-		const asked: ModelMessage[] = [{ role: "user", content: spec.prompt }];
+type Answer =
+	| { text: string }
+	| { calls: { toolCallId: string; toolName: string; input: unknown }[] };
+
+/** 单步结构化抽取：强制调用一次提交工具，经 accept 确定性核对后交回。 */
+export async function runStructured<
+	P extends ChatProfile,
+	S extends z.ZodType,
+	T,
+>(spec: StructuredSpec<P, S, T>): Promise<T> {
+	const metered = meter("structured");
+	const { model, endpoint, modelId } = languageModel(
+		spec.profile,
+		spec.zone,
+		metered.onRetry,
+	);
+	const { name, description, input } = spec.tool;
+	const tools = { [name]: tool({ description, inputSchema: input }) };
+	const attempts = Math.max(1, spec.attempts ?? 1);
+	const asked: ModelMessage[] = [{ role: "user", content: spec.prompt }];
+
+	const ask = async (messages: ModelMessage[]): Promise<Answer> => {
+		try {
+			const { toolCalls } = await generateText({
+				model,
+				instructions: spec.instructions,
+				messages,
+				tools,
+				toolChoice:
+					spec.force === "required"
+						? "required"
+						: { type: "tool", toolName: name },
+				repairToolCall: metered.repair,
+				abortSignal: spec.abortSignal,
+				temperature: endpoint.temperature,
+				maxRetries: 0,
+				maxOutputTokens: endpoint.maxOutputTokens,
+				timeout: timeoutOf(endpoint),
+				onLanguageModelCallEnd: metered.onReply,
+			});
+			return { calls: toolCalls };
+		} catch (error) {
+			const violated = violation(error);
+			if (!violated) throw error;
+			return { text: violated.text };
+		}
+	};
+	const judge = (answer: Answer): T | Rejected => {
+		const [call, ...rest] = "calls" in answer ? answer.calls : [];
+		if (call?.toolName !== name || rest.length > 0)
+			return new Rejected(`必须调用一次且仅调用一次 ${name}`);
+		const parsed = input.safeParse(call.input);
+		if (parsed.success) return spec.accept(parsed.data);
+		return new Rejected(
+			parsed.error.issues
+				.map((i) => [i.path.join("."), i.message].filter(Boolean).join(" "))
+				.join("；"),
+		);
+	};
+
+	try {
 		let messages = asked;
 		for (let attempt = 0; attempt < attempts; attempt++) {
 			spec.abortSignal?.throwIfAborted();
-			let reason = "需要一次且仅一次调用提交工具";
-			let answered: { toolCallId: string; input: unknown } | undefined;
-			try {
-				const { toolCalls } = await generateText({
-					model,
-					instructions: spec.instructions,
-					messages,
-					tools,
-					toolChoice:
-						spec.force === "required"
-							? "required"
-							: { type: "tool", toolName: name },
-					repairToolCall: trailingBrackets,
-					abortSignal: spec.abortSignal,
-					temperature: 0,
-					maxRetries: 0,
-					maxOutputTokens: endpoint.maxOutputTokens,
-					timeout: timeoutOf(endpoint),
-				});
-				const [call] = toolCalls;
-				if (toolCalls.length === 1 && call?.toolName === name) {
-					answered = call;
-					const parsed = input.safeParse(call.input);
-					if (parsed.success) {
-						const verdict = spec.accept(parsed.data);
-						if (!(verdict instanceof Rejected)) return verdict;
-						reason = verdict.reason;
-					} else
-						reason = parsed.error.issues
-							.map((i) =>
-								[i.path.join("."), i.message].filter(Boolean).join(" "),
-							)
-							.join("；");
-				}
-			} catch (error) {
-				if (!violation(error)) throw error;
+			const answer = await ask(messages);
+			const verdict = judge(answer);
+			if (!(verdict instanceof Rejected)) {
+				metered.report(endpoint, modelId, null);
+				return verdict;
 			}
-			messages =
-				spec.selfCorrect && answered
-					? [...asked, ...correction(name, answered, reason)]
-					: asked;
+			messages = [...asked, ...correction(answer, verdict.reason)];
 		}
 		throw new Unanswered(spec.failure);
-	};
-	return spec.gate ? spec.gate(work) : work();
+	} catch (error) {
+		metered.report(
+			endpoint,
+			modelId,
+			error instanceof Unanswered
+				? "unanswered"
+				: faultOf(error, spec.abortSignal),
+		);
+		throw error;
+	}
 }
 
-function correction(
-	toolName: string,
-	call: { toolCallId: string; input: unknown },
-	reason: string,
-): ModelMessage[] {
+/**
+ * 把模型的原回答与不合格的原因接在提问之后。每个工具调用都要有对应的工具结果，否则端点拒收；
+ * 只回正文的没有工具结果可接，用一条 user 消息说明。
+ */
+function correction(answer: Answer, reason: string): ModelMessage[] {
+	const feedback = `${reason}，请修正后重新提交`;
+	if ("text" in answer)
+		return [
+			...(answer.text.trim()
+				? [{ role: "assistant" as const, content: answer.text }]
+				: []),
+			{ role: "user", content: feedback },
+		];
 	return [
 		{
 			role: "assistant",
-			content: [
-				{
-					type: "tool-call",
-					toolCallId: call.toolCallId,
-					toolName,
-					input: call.input,
-				},
-			],
+			content: answer.calls.map(({ toolCallId, toolName, input }) => ({
+				type: "tool-call",
+				toolCallId,
+				toolName,
+				input,
+			})),
 		},
 		{
 			role: "tool",
-			content: [
-				{
-					type: "tool-result",
-					toolCallId: call.toolCallId,
-					toolName,
-					output: {
-						type: "json",
-						value: { accepted: false, error: `${reason}，请修正后重新提交` },
-					},
+			content: answer.calls.map(({ toolCallId, toolName }) => ({
+				type: "tool-result",
+				toolCallId,
+				toolName,
+				output: {
+					type: "json",
+					value: { accepted: false, error: feedback },
 				},
-			],
+			})),
 		},
 	];
 }

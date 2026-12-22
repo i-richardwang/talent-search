@@ -9,6 +9,8 @@ import { enabledModules } from "#/platform/runtime/deployment";
 import { type AgentTools, SUBMIT } from "./tools";
 
 const AGENT_STEPS = 10;
+/** 查目录、查短语与试跑都是只读查询，同一步里可以一起跑；提交由工具自己排队。 */
+const READ_CONCURRENCY = 4;
 
 const LAST_STEP =
 	"工具调用步数已用尽。请立即基于当前已有信息，调用 submit 提交搜索条件。";
@@ -258,14 +260,15 @@ export async function understand(
 		].join("\n"),
 		tools: agent.tools,
 		toolChoice: "required",
-		toolCallConcurrency: 1,
+		toolCallConcurrency: READ_CONCURRENCY,
 		maxSteps: AGENT_STEPS,
 		done: agent.passed,
 		prepareStep: ({ stepNumber, messages }) =>
 			stepNumber === AGENT_STEPS - 1
 				? {
+						// 有的网关不认按名强制：只留提交这一个工具，再要求必须调用工具。
 						activeTools: [SUBMIT],
-						toolChoice: { type: "tool", toolName: SUBMIT },
+						toolChoice: "required",
 						messages: [...messages, { role: "user", content: LAST_STEP }],
 					}
 				: {},

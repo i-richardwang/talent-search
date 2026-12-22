@@ -13,7 +13,7 @@ import {
 	segmentConclusions,
 	type VerificationClaim,
 } from "#/kernel/search/verification";
-import { resolveEndpoint, verificationConcurrency } from "#/platform/ai/router";
+import { verificationConcurrency } from "#/platform/ai/router";
 import { assessPersonCondition } from "./assess";
 
 export type VerifiedPerson = {
@@ -73,10 +73,6 @@ export async function verifyPlan(
 		async ({ personId, claims }) => {
 			if (signal?.aborted) return;
 			const stop = new AbortController();
-			const timer = setTimeout(
-				() => stop.abort(),
-				resolveEndpoint("assess").timeoutMs * 2,
-			);
 			const abort = signal
 				? AbortSignal.any([signal, stop.signal])
 				: stop.signal;
@@ -106,7 +102,6 @@ export async function verifyPlan(
 					}),
 				);
 				abort.throwIfAborted();
-				clearTimeout(timer);
 				const entries = answers.flat();
 				const saved = await saveVerdicts(
 					entries.map(({ content, criterion, result }) => ({
@@ -139,8 +134,6 @@ export async function verifyPlan(
 				counts.failed++;
 				const known = concluded(personId, claims);
 				person = { ...known, result: { ...known.result, failed: true } };
-			} finally {
-				clearTimeout(timer);
 			}
 			if (!signal?.aborted) onPerson?.(person);
 		},

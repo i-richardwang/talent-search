@@ -261,7 +261,12 @@ try {
 			const result = await understand(
 				c.say,
 				{ ...facts, history: c.history },
-				agentTools({ base: c.base, rootTurnId, record }),
+				agentTools({
+					base: c.base,
+					rootTurnId,
+					record,
+					said: [c.say, ...c.history],
+				}),
 			);
 			const next = result.query.conditions;
 			const sameAs = (a: QueryCondition) => (b: QueryCondition) =>

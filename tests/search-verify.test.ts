@@ -414,6 +414,28 @@ test("单人超时不会影响另外十四人", async () => {
 		delete process.env.LLM_ASSESS_TIMEOUT_MS;
 	}
 });
+test("排队等名额不算进时限：名额只有一个、总耗时远超单次时限，十五人照样都核验完", async () => {
+	const id = await turn(owner, "排队不计时");
+	process.env.LLM_ASSESS_TIMEOUT_MS = "100";
+	process.env.LLM_ASSESS_CONCURRENCY = "1";
+	const restore = answerChat(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		return success;
+	});
+	try {
+		const frames = parse(await (await post(id, ids)).text());
+		assert.deepEqual(frames.at(-1), {
+			type: "done",
+			verified: 15,
+			cached: 0,
+			failed: 0,
+		});
+	} finally {
+		restore();
+		delete process.env.LLM_ASSESS_TIMEOUT_MS;
+		delete process.env.LLM_ASSESS_CONCURRENCY;
+	}
+});
 test("断开连接取消在途核验，队列停止，未落盘", async () => {
 	const criterion = "中断核验";
 	const id = await turn(owner, criterion);

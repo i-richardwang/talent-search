@@ -701,6 +701,60 @@ describe("提交搜索条件", () => {
 		assert.doesNotMatch(JSON.stringify(agent.steps), /词表/);
 	});
 
+	test("说明与选项里的每一句都原样给 HR 看：有内部用词一样不通过", async () => {
+		const agent = await agentOn(SEARCH);
+		const fine = {
+			says: "要不要把做过考古的也带上？",
+			current: "只看推荐",
+			options: [{ label: "带上做过考古的", detail: "名单会变长" }],
+		};
+		const cases = [
+			{ ...fine, says: "词表里没有这一项" },
+			{ ...fine, current: "按条件表找" },
+			{ ...fine, options: [{ label: "再查词", detail: "" }] },
+			{ ...fine, options: [{ label: "带上考古的", detail: "端点会慢一些" }] },
+		];
+		for (const note of cases) {
+			const result = await agent.call<Checked>("submit", {
+				conditions: drafted("推荐"),
+				note,
+			});
+			assert.equal(result.passed, false, JSON.stringify(note));
+			assert.match(result.problems?.join() ?? "", /原样显示给 HR/);
+		}
+		assert.deepEqual(
+			agent.steps.map((step) => step.tool === "submit" && step.issues),
+			cases.map(() => [{ kind: "wording", subject: null }]),
+		);
+		assert.deepEqual(
+			await agent.call("submit", { conditions: drafted("推荐"), note: fine }),
+			{ passed: true },
+		);
+	});
+
+	test("HR 自己说的词是业务用语：要找做过大模型的，条件名里可以写", async () => {
+		const [one] = drafted("推荐");
+		const submitted = table([{ ...one, label: "做过推荐大模型" }]);
+		const unsaid = await agentOn(SEARCH);
+		assert.equal(
+			(await unsaid.call<Checked>("submit", submitted)).passed,
+			false,
+		);
+		const said = await agentOn(SEARCH, [], ["做过推荐大模型的人"]);
+		assert.deepEqual(await said.call("submit", submitted), { passed: true });
+	});
+
+	test("同一步里交了两次：一次一次来，第二次对照的是第一次", async () => {
+		const agent = await agentOn(SEARCH);
+		const submitted = table(drafted("量子炼金"));
+		const [first, second] = await Promise.all([
+			agent.call<Checked>("submit", submitted),
+			agent.call<Checked>("submit", submitted),
+		]);
+		assert.equal(first.passed, false);
+		assert.deepEqual(second, { passed: true }, "原样再交就是确认");
+	});
+
 	test("写了回答选项没写现在是按哪种理解找的：告诉模型去补，原样再交也不收；补上就通过", async () => {
 		const agent = await agentOn(SEARCH);
 		const asking = (current: string | null) => ({

@@ -73,12 +73,14 @@ export function table(conditions: unknown[], note: unknown = null) {
 export async function agentOn(
 	rootTurnId: string,
 	base: readonly QueryCondition[] = [],
+	said: readonly string[] = [],
 ) {
 	const { agentTools } = await import("#/agents/search/tools");
 	const steps: TraceStep[] = [];
 	const agent = agentTools({
 		rootTurnId,
 		base,
+		said,
 		record: async (step) => {
 			steps.push(step);
 		},
@@ -470,8 +472,8 @@ function startModelServer() {
 					);
 					const conditions = table?.conditions ?? [];
 					const submitOnly =
-						typeof request.tool_choice === "object" &&
-						request.tool_choice.function?.name === "submit";
+						request.tools?.length === 1 &&
+						request.tools[0]?.function.name === "submit";
 					if (submitOnly) calls([["submit", table]]);
 					else if (exploring && called.size === 0)
 						calls([

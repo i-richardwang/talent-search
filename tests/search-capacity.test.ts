@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { FACT_MAX } from "#/kernel/search/weights";
-import { hrisSourceOf, seed, setup } from "./fixture";
+import {
+	agentOn,
+	type Checked,
+	drafted,
+	hrisSourceOf,
+	openSearch,
+	seed,
+	setup,
+	table,
+} from "./fixture";
 
 const teardown = await setup();
 after(teardown);
@@ -78,6 +87,19 @@ test("被排除的经历不占候选事实额度", capacity, async () => {
 		result.results.map((row) => row.person.personId),
 		["C2"],
 	);
+
+	// 同一批经历不加排除就列不出名单：步数用完时不能把它当成理解好的条件悄悄发布。
+	const agent = await agentOn(await openSearch());
+	const broad = table(drafted("工程师"));
+	const first = await agent.call<Checked>("submit", broad);
+	assert.equal(first.passed, false);
+	assert.match(first.problems?.join() ?? "", /找出的经历太多/);
+	const unsettled = agent.answer();
+	assert.ok(unsettled && "error" in unsettled);
+	assert.match(unsettled.error, /找出的经历太多/);
+	assert.deepEqual(await agent.call("submit", broad), { passed: true });
+	const settled = agent.answer();
+	assert.ok(settled && "result" in settled, "原样再交是确认要这么宽，照发");
 });
 
 test("加分门槛支持超过单语句参数上限的人员候选", capacity, async () => {

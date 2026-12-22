@@ -121,10 +121,25 @@ type Problem = SubmitIssue & { message: string };
 
 type Checked = { result: Understood; hard: Problem[]; soft: Problem[] };
 
+/** 原样显示给 HR 的每一句话。 */
+function shownTexts({ query, notes }: Understood) {
+	const { current, others } = notes?.choices ?? { current: null, others: [] };
+	return [
+		...query.conditions.map((c) => ({ where: "label", text: c.label })),
+		{ where: "note 的 says", text: notes?.says },
+		{ where: "note 的 current", text: current },
+		...others.flatMap((o) => [
+			{ where: "note 的 options 里的 label", text: o.label },
+			{ where: "note 的 options 里的 detail", text: o.detail },
+		]),
+	].flatMap(({ where, text }) => (text ? [{ where, text }] : []));
+}
+
 async function checkSubmission(
 	submitted: Submission,
 	base: readonly QueryCondition[],
 	rootTurnId: string,
+	said: string,
 ): Promise<Checked> {
 	const result = understood(submitted, base);
 	const table = result.query.conditions;
@@ -148,15 +163,18 @@ async function checkSubmission(
 			subject: null,
 			message: `有 ${dropped} 条条件形状不对被丢掉了：每条要有 label、mode、from、where；exclude 只用于 experience；seek、minMonths 只写在 experience 上，seek 的 patterns 和 criterion 至少写一样`,
 		});
-	for (const c of table) {
-		const leaked = internalWordsIn(c.label);
+	for (const { where, text } of shownTexts(result)) {
+		// HR 自己说过的词是业务用语：要找做过大模型的人，条件里就得写模型。
+		const leaked = internalWordsIn(text).filter((word) => !said.includes(word));
 		if (leaked.length > 0)
 			add(hard, {
 				kind: "wording",
 				// 避免将泄漏的内部术语写入面向用户的 trace（见 `SubmitIssue`）
 				subject: null,
-				message: `「${c.label}」的 label 原样显示给 HR，不要用「${leaked.join("、")}」这样的词`,
+				message: `${where}「${text}」原样显示给 HR，不要用「${leaked.join("、")}」这样的词`,
 			});
+	}
+	for (const c of table) {
 		if (c.seek && !c.seek.criterion && isNew(c))
 			add(hard, {
 				kind: "form",
@@ -199,17 +217,28 @@ export function agentTools({
 	base,
 	record,
 	rootTurnId,
+	said = [],
 }: {
 	base: readonly QueryCondition[];
 	record: (step: TraceStep) => Promise<void>;
 	rootTurnId: string;
+	/** HR 在这次搜索里说过的话；其中的词可以原样出现在给 HR 看的文字里。 */
+	said?: readonly string[];
 }) {
+	const spoken = [...said, ...base.map((c) => c.label)].join("\n");
 	let last: {
 		submitted: Submission;
 		checked: Checked;
 		passed: boolean;
 	} | null = null;
 	const answered = new Map<string, Promise<unknown>>();
+	// 查询类工具同一步里并行，提交要对照上一次的内容，逐个来。
+	let submitting: Promise<unknown> = Promise.resolve();
+	const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+		const mine = submitting.then(work);
+		submitting = mine.catch(() => {});
+		return mine;
+	};
 
 	const once = <T>(key: string, look: () => Promise<T>): Promise<T> => {
 		const hit = answered.get(key);
@@ -287,40 +316,53 @@ export function agentTools({
 			description:
 				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“无人匹配”或“范围过宽”且符合用户明确要求时，原样重交可通过；语法、形状、用词等硬错误原样重交仍会被拒。",
 			inputSchema: submissionSchema,
-			execute: async (submitted) => {
-				const resubmitted =
-					last !== null &&
-					JSON.stringify(last.submitted) === JSON.stringify(submitted);
-				const checked = await checkSubmission(submitted, base, rootTurnId);
-				const problems = resubmitted
-					? checked.hard
-					: [...checked.hard, ...checked.soft];
-				last = {
-					submitted,
-					checked,
-					passed: problems.length === 0,
-				};
-				if (last.passed) return { passed: true };
-				await record({
-					at: Date.now(),
-					tool: SUBMIT,
-					issues: problems.map(({ kind, subject }) => ({ kind, subject })),
-				});
-				return { passed: false, problems: problems.map((p) => p.message) };
-			},
+			execute: (submitted) =>
+				inTurn(async () => {
+					const resubmitted =
+						last !== null &&
+						JSON.stringify(last.submitted) === JSON.stringify(submitted);
+					const checked = await checkSubmission(
+						submitted,
+						base,
+						rootTurnId,
+						spoken,
+					);
+					const problems = resubmitted
+						? checked.hard
+						: [...checked.hard, ...checked.soft];
+					last = {
+						submitted,
+						checked,
+						passed: problems.length === 0,
+					};
+					if (last.passed) return { passed: true };
+					await record({
+						at: Date.now(),
+						tool: SUBMIT,
+						issues: problems.map(({ kind, subject }) => ({ kind, subject })),
+					});
+					return { passed: false, problems: problems.map((p) => p.message) };
+				}),
 		}),
 	};
 	return {
 		base,
 		tools,
 		passed: () => last?.passed ?? false,
-		/** 步数耗尽时允许忽略软问题发布末次提交，仅硬错误拒绝。 */
+		/**
+		 * 步数耗尽时交回末次提交：找不到人也是合法的结果，照样发布；
+		 * 硬错误与列不出名单的条件不发布，没理解成要如实说。
+		 */
 		answer: (): { result: Understood } | { error: string } | null => {
 			if (!last) return null;
-			const { result, hard } = last.checked;
-			return hard.length > 0
-				? { error: hard.map((problem) => problem.message).join("；") }
-				: { result };
+			const { passed, checked } = last;
+			const blocking = [
+				...checked.hard,
+				...(passed ? [] : checked.soft.filter((p) => p.kind === "tooBroad")),
+			];
+			return blocking.length > 0
+				? { error: blocking.map((problem) => problem.message).join("；") }
+				: { result: checked.result };
 		},
 	};
 }

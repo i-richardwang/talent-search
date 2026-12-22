@@ -113,7 +113,6 @@ function extract<S extends typeof resumeSchema | typeof partSchema>(
 		// 离线视觉端点不一定支持按名强制调用工具。
 		force: "required",
 		attempts: 2,
-		selfCorrect: true,
 		accept: (draft) => checked(draft as Resume, asOf),
 		failure: "简历解析未提交有效结果",
 	});

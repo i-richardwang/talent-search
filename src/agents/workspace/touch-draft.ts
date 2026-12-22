@@ -42,7 +42,6 @@ function compileTouch(today: string, text: string): Promise<Touch> {
 		},
 		force: "required",
 		attempts: 2,
-		selfCorrect: true,
 		failure: "联系草稿没有通过校验",
 	});
 }

@@ -70,7 +70,6 @@ function answerDerive(
 		},
 		force: "required",
 		attempts: ATTEMPTS,
-		selfCorrect: true,
 		abortSignal,
 		failure: `${ROLE[kind]}没有按约定交回结果`,
 	});
@@ -137,7 +136,6 @@ function answerWord(guide: string, word: Question, abortSignal: AbortSignal) {
 					),
 		force: "required",
 		attempts: ATTEMPTS,
-		selfCorrect: true,
 		abortSignal,
 		failure: `${ROLE.review}没有按约定交回判定`,
 	});

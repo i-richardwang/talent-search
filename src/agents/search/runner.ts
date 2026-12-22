@@ -177,7 +177,12 @@ async function understandTurn(
 	const { query, notes } = await understand(
 		rawText,
 		{ vocab, streams, company, history: historyLines(past) },
-		agentTools({ base, record, rootTurnId: row.rootTurnId }),
+		agentTools({
+			base,
+			record,
+			rootTurnId: row.rootTurnId,
+			said: [rawText, ...past.flatMap((turn) => turn.said ?? [])],
+		}),
 		signal,
 	);
 	return { spec: { query }, notes };
