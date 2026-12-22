@@ -50,11 +50,10 @@ export function writeNavPrefs(prefs: NavPrefs) {
 }
 
 const CANVAS_MIN = 420;
-export function assistantBudget(
-	shellWidth: number,
-	docked: boolean,
-	prefs: NavPrefs,
-) {
+
+type Shape = Pick<NavPrefs, "assistantOpen" | "collapsed" | "width">;
+
+function assistantBudget(shellWidth: number, docked: boolean, prefs: Shape) {
 	const navUsed = docked && !prefs.collapsed ? prefs.width : 0;
 	const available = shellWidth - navUsed - CANVAS_MIN;
 	return {
@@ -64,4 +63,43 @@ export function assistantBudget(
 			Math.min(ASSISTANT_WIDTH.max, available),
 		),
 	};
+}
+
+/**
+ * 由窗口宽度和记住的偏好算出此刻怎么摆。导航与助手放不下时导航暂时收起，
+ * 偏好本身不改，窗口变宽或助手关掉后导航自己回来。
+ */
+export function shellLayout(shellWidth: number, docked: boolean, prefs: Shape) {
+	const asked = assistantBudget(shellWidth, docked, prefs);
+	const folded = assistantBudget(shellWidth, docked, {
+		...prefs,
+		collapsed: true,
+	});
+	const tight =
+		docked &&
+		prefs.assistantOpen &&
+		!prefs.collapsed &&
+		!asked.canDockAssistant &&
+		folded.canDockAssistant;
+	return {
+		navCollapsed: prefs.collapsed || tight,
+		...(tight ? folded : asked),
+	};
+}
+
+/** 展开或收起导航要改的偏好：和助手放不下时，展开导航就让助手让位。 */
+export function navToggled(
+	expand: boolean,
+	shellWidth: number,
+	docked: boolean,
+	prefs: Shape,
+): Partial<NavPrefs> {
+	if (!expand) return { collapsed: true };
+	const fits = assistantBudget(shellWidth, docked, {
+		...prefs,
+		collapsed: false,
+	}).canDockAssistant;
+	return docked && prefs.assistantOpen && !fits
+		? { assistantOpen: false, collapsed: false }
+		: { collapsed: false };
 }

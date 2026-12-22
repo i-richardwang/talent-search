@@ -26,17 +26,24 @@ export type ProposalEntry = {
 	key: string;
 	op: WorkspaceOp;
 	preview: OperationPreviewItem;
-	checked: boolean;
-	/** 曾因跟进保护期需要确认；之后即使确认过也保留开关，便于撤回。 */
-	guarded: boolean;
-	busy: boolean;
+	selected: boolean;
+	/** 用户勾选了「确认已沟通并接管」；只对需要先确认的项有意义。 */
+	confirmed: boolean;
 	error?: string;
 };
+
+/** 点「确认执行」时会不会带上这一项。 */
+export function included({ preview, selected, confirmed }: ProposalEntry) {
+	return (
+		selected &&
+		(preview.status === "ready" ||
+			(preview.status === "needs_confirm" && confirmed))
+	);
+}
 
 export type PendingPick = {
 	key: string;
 	item: CopilotAmbiguous;
-	busy: boolean;
 	error?: string;
 };
 
@@ -49,21 +56,6 @@ const RECEIPT: Record<
 	failed: { label: "没有成功", color: "error" },
 };
 
-function takeoverConfirmed(op: WorkspaceOp) {
-	if (op.kind === "record_touch") return op.takeover === "confirm";
-	if (op.kind === "set_owner" && op.mutation.action === "claim")
-		return op.mutation.confirmTakeover === true;
-	return false;
-}
-
-function withTakeover(op: WorkspaceOp, on: boolean): WorkspaceOp {
-	if (op.kind === "record_touch")
-		return { ...op, takeover: on ? "confirm" : "direct" };
-	if (op.kind === "set_owner" && op.mutation.action === "claim")
-		return { ...op, mutation: { ...op.mutation, confirmTakeover: on } };
-	return op;
-}
-
 type TouchOp = Extract<WorkspaceOp, { kind: "record_touch" | "revise_touch" }>;
 type MemberOp = Extract<WorkspaceOp, { kind: "list_upsert_member" }>;
 
@@ -73,23 +65,26 @@ function isTouchOp(op: WorkspaceOp): op is TouchOp {
 
 export function ProposalItem({
 	item,
-	committing,
+	disabled,
 	done,
 	receipt,
-	onCheck,
+	onSelect,
+	onConfirm,
 	onRevise,
 }: {
 	item: ProposalEntry;
-	committing: boolean;
+	disabled: boolean;
 	done: boolean;
 	receipt?: CommitReceipt;
-	onCheck: (checked: boolean) => void;
+	onSelect: (selected: boolean) => void;
+	onConfirm: (confirmed: boolean) => void;
 	onRevise: (op: WorkspaceOp) => void;
 }) {
 	const { op, preview } = item;
 	const [editing, setEditing] = useState(false);
 	const blocked = preview.status === "blocked";
-	const locked = done || item.busy || committing;
+	const guarded = preview.status === "needs_confirm";
+	const locked = done || disabled;
 	const editable =
 		!done && !blocked && (isTouchOp(op) || op.kind === "list_upsert_member");
 	const badge = receipt && RECEIPT[receipt.status];
@@ -98,10 +93,10 @@ export function ProposalItem({
 			<div className="flex items-start gap-2">
 				<Checkbox
 					aria-label={`执行：${preview.target}`}
-					checked={!blocked && item.checked}
+					checked={included(item)}
 					className="mt-0.5"
-					disabled={locked || preview.status !== "ready"}
-					onChange={onCheck}
+					disabled={locked || blocked || (guarded && !item.confirmed)}
+					onChange={onSelect}
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
 					<div className="flex flex-wrap items-center gap-2">
@@ -139,22 +134,18 @@ export function ProposalItem({
 					{preview.warning && (
 						<Text
 							as="p"
-							className={
-								preview.status === "needs_confirm" ? "text-warning" : undefined
-							}
+							className={guarded ? "text-warning" : undefined}
 							size="sm"
-							type={
-								preview.status === "needs_confirm" ? undefined : "secondary"
-							}
+							type={guarded ? undefined : "secondary"}
 						>
 							{preview.warning}
 						</Text>
 					)}
-					{item.guarded && !done && (
+					{guarded && !done && (
 						<Checkbox
-							checked={takeoverConfirmed(op)}
+							checked={item.confirmed}
 							disabled={locked}
-							onChange={(on) => onRevise(withTakeover(op, on))}
+							onChange={onConfirm}
 						>
 							确认已沟通并接管
 						</Checkbox>
@@ -187,7 +178,7 @@ export function ProposalItem({
 							</Button>
 						</div>
 					)}
-					{editable && editing && !committing && isTouchOp(op) && (
+					{editable && editing && isTouchOp(op) && (
 						<TouchEditor
 							disabled={locked}
 							onCancel={() => setEditing(false)}
@@ -198,20 +189,17 @@ export function ProposalItem({
 							op={op}
 						/>
 					)}
-					{editable &&
-						editing &&
-						!committing &&
-						op.kind === "list_upsert_member" && (
-							<MemberEditor
-								disabled={locked}
-								onCancel={() => setEditing(false)}
-								onSave={(next) => {
-									setEditing(false);
-									onRevise(next);
-								}}
-								op={op}
-							/>
-						)}
+					{editable && editing && op.kind === "list_upsert_member" && (
+						<MemberEditor
+							disabled={locked}
+							onCancel={() => setEditing(false)}
+							onSave={(next) => {
+								setEditing(false);
+								onRevise(next);
+							}}
+							op={op}
+						/>
+					)}
 				</div>
 			</div>
 		</li>
@@ -337,7 +325,7 @@ export function AmbiguousItem({
 						<Button
 							block
 							className="justify-start"
-							disabled={entry.busy || disabled}
+							disabled={disabled}
 							onClick={() => onPick(c.personId)}
 							size="small"
 						>

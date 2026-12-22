@@ -81,17 +81,46 @@ const mappingKey = (isAppleDevice: boolean): Record<string, ReactNode> => ({
 const startCase = (str: string): string =>
 	str.replace(/^./, (s) => s.toUpperCase());
 
+const EVENT_KEY: Record<string, string> = {
+	down: "arrowdown",
+	esc: "escape",
+	left: "arrowleft",
+	right: "arrowright",
+	space: " ",
+	up: "arrowup",
+};
+
+/** keys 与 Hotkey 展示用的写法一致，如 mod+k、up、?；输入法组字与已被处理过的按键不算。 */
 export function matchesHotkey(event: KeyboardEvent, keys: string): boolean {
+	if (event.defaultPrevented || event.isComposing || event.key === "Process")
+		return false;
 	const parts = keys.toLowerCase().split("+");
-	const key = parts.at(-1);
+	const key = parts.at(-1) ?? "";
+	const pressed =
+		// 方括号按键位认：换了键盘布局或输入法，这个键给出的字符会变。
+		key === "["
+			? event.code === "BracketLeft"
+			: event.key.toLowerCase() === (EVENT_KEY[key] ?? key);
 	const apple = APPLE.test(navigator.userAgent);
-	const mod = parts.includes("mod");
+	// 单个符号键可能要按着 Shift 才打得出来（如 ?），不看 Shift。
+	const symbol = parts.length === 1 && /^[^a-z0-9]$/.test(key);
 	return (
-		event.key.toLowerCase() === key &&
-		(apple ? event.metaKey : event.ctrlKey) === mod &&
+		pressed &&
+		(apple ? event.metaKey : event.ctrlKey) === parts.includes("mod") &&
 		(apple ? !event.ctrlKey : !event.metaKey) &&
-		event.shiftKey === parts.includes("shift") &&
+		(symbol || event.shiftKey === parts.includes("shift")) &&
 		event.altKey === parts.includes("alt")
+	);
+}
+
+/** 焦点在能打字或选择的控件里：单键快捷键要让给它。 */
+export function isEditableTarget(target: EventTarget | null): boolean {
+	return (
+		target instanceof HTMLElement &&
+		(target.tagName === "INPUT" ||
+			target.tagName === "TEXTAREA" ||
+			target.tagName === "SELECT" ||
+			target.isContentEditable)
 	);
 }
 

@@ -1,28 +1,43 @@
 import "@tanstack/react-start/server-only";
 import { changePersonOwner } from "#/capabilities/pool/person-owners";
-import { activeConditions, queryOfSpec } from "#/capabilities/search/compile";
-import { compileCondition, execute } from "#/capabilities/search/execute";
-import { explainCondition, type Option } from "#/capabilities/search/explain";
+import { execute } from "#/capabilities/search/execute";
 import { saveVerdicts } from "#/capabilities/search/judged";
 import { loadVerificationPlan } from "#/capabilities/search/verify";
 import { changeList } from "#/capabilities/sourcing/lists";
-import { labelsInSentence } from "#/kernel/search/query";
-import { sanitizeSpec } from "#/kernel/search/spec";
+import { UI_ORIGIN } from "#/kernel/audit";
+import { conditionsOfKeywords } from "#/kernel/search/keywords";
+import {
+	activeConditions,
+	labelsInSentence,
+	type QueryCondition,
+	withIds,
+} from "#/kernel/search/query";
 import { recordSearch } from "#/platform/audit/audit";
 import { db, pool } from "#/platform/db";
+import { conditionFromWhere } from "#/platform/db/sandbox";
 import { searchTurn } from "#/platform/db/schema";
 import type { AccountKey } from "./scenarios";
-import { lists, personOwners, searches } from "./search-scenarios";
+import { lists, personOwners, type Search, searches } from "./search-scenarios";
 
 const rootId = (key: string) => `demo-search-${key}`;
-const unclear = (options: Option[]): boolean =>
-	options.some(({ rows }) =>
-		rows.some(
-			(row) =>
-				row.kind === "unclear" ||
-				(row.kind === "nested" && unclear(row.options)),
+
+async function conditionsOf(search: Search): Promise<QueryCondition[][]> {
+	if ("keywords" in search) return [conditionsOfKeywords(search.keywords)];
+	return Promise.all(
+		search.rounds.map(async ({ conditions }) =>
+			withIds(
+				await Promise.all(
+					conditions.map(async (written) => {
+						const read = await conditionFromWhere(written);
+						if (!read.ok)
+							throw new Error(`演示条件「${written.label}」：${read.problem}`);
+						return read.condition;
+					}),
+				),
+			),
 		),
 	);
+}
 
 export async function seedWorkbench(
 	userId: (key: AccountKey) => string,
@@ -34,25 +49,16 @@ export async function seedWorkbench(
 		if (!id) throw new Error(`未找到剧本人员 ${key}`);
 		return id;
 	};
-	const streams = new Map<string, string>(
-		(
-			await pool.query<{ stream: string; label: string }>(
-				"select stream,label from record_stream",
-			)
-		).rows.map(({ stream, label }) => [stream, label]),
-	);
 	const results = new Map<string, number>();
 	for (const search of searches) {
 		const root = rootId(search.key);
 		const ownerId = userId(search.owner);
-		const rounds =
-			"rounds" in search
-				? search.rounds.map(({ say, notes, conditions }) => ({
-						say,
-						notes,
-						spec: { query: { conditions } },
-					}))
-				: [{ say: null, notes: null, spec: search.keywords }];
+		const said = "rounds" in search ? search.rounds : [];
+		const rounds = (await conditionsOf(search)).map((conditions, i) => ({
+			say: said[i]?.say ?? null,
+			notes: said[i]?.notes,
+			spec: { conditions },
+		}));
 		const scored = Object.entries(
 			("scores" in search && search.scores) || {},
 		).map(([key, score]) => ({ key, id: personId(key), score }));
@@ -63,26 +69,11 @@ export async function seedWorkbench(
 		const deferred = new Set(pendingPeople.map(({ id }) => id));
 		let parent: string | null = null;
 		for (const [index, round] of rounds.entries()) {
-			const { say } = round;
+			const { say, spec } = round;
 			const id: string = index === 0 ? root : `${root}-${index + 1}`;
-			const spec = sanitizeSpec(round.spec);
-			const query = queryOfSpec(spec);
-			const raw = "query" in round.spec ? round.spec.query : round.spec;
-			if (query.conditions.length !== raw.conditions.length)
-				throw new Error(`演示搜索含无效条件：${id}`);
-			for (const condition of query.conditions) {
-				const compiled = await compileCondition(condition);
-				if (!compiled.ok)
-					throw new Error(
-						`演示条件「${condition.label}」：${compiled.problem}`,
-					);
-				if (unclear((await explainCondition(condition, streams)).options))
-					throw new Error(`无法解释演示条件「${condition.label}」`);
-			}
 			const createdAt = new Date(
 				now.getTime() - (search.minutesAgo - index * 10) * 60_000,
 			);
-			const startedAt = new Date(createdAt.getTime() - 4000);
 			await db.transaction(async (tx) => {
 				await tx.insert(searchTurn).values({
 					id,
@@ -93,17 +84,13 @@ export async function seedWorkbench(
 					spec,
 					notes: round.notes,
 					createdAt,
-					...(say && {
-						attempt: `demo-${id}`,
-						attemptDone: true,
-						trace: [],
-						attemptStartedAt: startedAt,
-					}),
+					...(say && { trace: [] }),
 				});
 				await recordSearch(
 					tx,
 					ownerId,
 					say ?? labelsInSentence(activeConditions(spec)),
+					UI_ORIGIN,
 				);
 			});
 			if (say && scored.length) {
@@ -130,7 +117,7 @@ export async function seedWorkbench(
 					);
 				}
 			}
-			const outcome = await execute(query, root);
+			const outcome = await execute(spec, root);
 			if (outcome.results.length === 0)
 				throw new Error(`演示搜索无结果：${id}`);
 			if (index === rounds.length - 1) {

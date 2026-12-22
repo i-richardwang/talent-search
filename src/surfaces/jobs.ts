@@ -1,11 +1,17 @@
 import "@tanstack/react-start/server-only";
 import type { PgBoss, UpdateQueueOptions } from "pg-boss";
 import { runTask } from "#/agents/corpus/tasks";
-import { parseResume } from "#/agents/ingestion/resume-parser";
+import { resumeParser } from "#/agents/ingestion/resume-parser";
 import { reviewJudge } from "#/capabilities/corpus/review-judge";
 import { collectFiles } from "#/capabilities/pool/resume-files";
 import { processNextResume } from "#/capabilities/pool/talent-import";
-import { type JobKind, jobPayload, startQueue } from "#/platform/jobs/queue";
+import {
+	ensureTaskQueue,
+	type JobKind,
+	jobKey,
+	jobPayload,
+	startQueue,
+} from "#/platform/jobs/queue";
 import { moduleEnabled } from "#/platform/runtime/deployment";
 
 /** 外部判定模式下 review 仍需按排班运行以生效外部提交并收集新词。 */
@@ -14,10 +20,13 @@ const SCHEDULE: Record<JobKind, string> = {
 	review: "0 3 * * *",
 };
 
-/** 失败等待下次排班不重试；解析耗时可达数小时故设 pg-boss 上限 24h，进程崩溃靠 60s 心跳释放 exclusive 队列。 */
-const QUEUE = {
+/**
+ * 一轮最多读 8 份简历，逐份调离线视觉模型，给足一小时；进程崩溃靠心跳释放 exclusive 队列。
+ * 不重试：没处理完的简历仍是待处理状态，下一分钟的排班接着读。
+ */
+const RESUME_QUEUE = {
 	retryLimit: 0,
-	expireInSeconds: 24 * 60 * 60,
+	expireInSeconds: 60 * 60,
 	heartbeatSeconds: 60,
 } satisfies UpdateQueueOptions;
 
@@ -31,13 +40,23 @@ async function setup(boss: PgBoss): Promise<void> {
 	await boss.start({ attempts: 10 });
 	const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
 	for (const kind of Object.keys(SCHEDULE) as JobKind[]) {
-		// pg-boss 仅在 createQueue 时确定队列策略（已存在则忽略），其余参数需通过 updateQueue 更新
-		await boss.createQueue(kind, { policy: "exclusive" });
-		await boss.updateQueue(kind, QUEUE);
-		await boss.schedule(kind, SCHEDULE[kind], { trigger: "schedule" }, { tz });
+		await ensureTaskQueue(boss, kind);
+		await boss.schedule(
+			kind,
+			SCHEDULE[kind],
+			{ trigger: "schedule" },
+			{ tz, singletonKey: jobKey({ trigger: "schedule" }) },
+		);
 		await boss.work(kind, async (jobs) => {
 			if (kind === "review" && reviewJudge() === "off") return;
-			for (const job of jobs) await runTask(kind, jobPayload.parse(job.data));
+			for (const job of jobs) {
+				const origin = jobPayload.parse(job.data);
+				// 管理员发起的和外部交回结果后的运行不能落空：同类任务正在跑就等它结束。
+				await runTask(kind, {
+					...origin,
+					wait: origin.trigger === "admin" || origin.trigger === "result",
+				});
+			}
 		});
 	}
 	if (!moduleEnabled("pool")) {
@@ -46,15 +65,21 @@ async function setup(boss: PgBoss): Promise<void> {
 		return;
 	}
 	await boss.createQueue("resume-import", { policy: "exclusive" });
+	await boss.updateQueue("resume-import", RESUME_QUEUE);
 	await boss.schedule("resume-import", "* * * * *");
 	await boss.work("resume-import", async () => {
 		let published = false;
 		for (let i = 0; i < 8; i++) {
-			const outcome = await processNextResume(parseResume);
-			if (outcome === "idle") break;
+			const outcome = await processNextResume(resumeParser);
+			if (outcome === "idle" || outcome === "stopped") break;
 			if (outcome === "published") published = true;
 		}
-		if (published) await boss.send("derive", { trigger: "import" });
+		if (published)
+			await boss.send(
+				"derive",
+				{ trigger: "import" },
+				{ singletonKey: jobKey({ trigger: "import" }) },
+			);
 		await collectFiles();
 	});
 }

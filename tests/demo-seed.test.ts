@@ -26,7 +26,8 @@ import {
 	loadDemoProfile,
 } from "../scripts/demo/env";
 import { catalogOf, tempSchema } from "../scripts/evaluation/schema-name";
-import { OWNER, setup } from "./fixture";
+import { claim } from "./conditions";
+import { OWNER, personLists, setup } from "./fixture";
 
 test("演示护栏拒绝业务数据库、连接参数绕路与自定义数据源", () => {
 	const env = (database: string) => ({
@@ -434,7 +435,7 @@ test("Vite 响应 SIGINT 和 SIGTERM 并关闭 HTTP 服务", {
 	}
 });
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 delete process.env.TALENT_CSV_DIR;
 process.env.DERIVE_SCHEDULE_ENABLED = "false";
 const filesDir = await mkdtemp(join(tmpdir(), "talent-test-demo-files-"));
@@ -450,20 +451,16 @@ after(async () => {
 const { seedDemo } = await import("../scripts/demo/seed");
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const { queryOfSpec } = await import("#/capabilities/search/compile");
-const { execute, compileCondition } = await import(
-	"#/capabilities/search/execute"
-);
+const { execute } = await import("#/capabilities/search/execute");
 const { personDetail } = await import("#/capabilities/people/data");
 const { deriveStandard } = await import(
 	"#/capabilities/corpus/derive-standard"
 );
-const { explainCondition } = await import("#/capabilities/search/explain");
 const { pendingResumeResponse, resumeResponse } = await import(
 	"#/capabilities/pool/resume-files"
 );
 const { peoplePage } = await import("#/capabilities/people/data");
-const { homeLists, listBoard, listLists, personLists } = await import(
+const { homeLists, listBoard, listLists } = await import(
 	"#/capabilities/sourcing/lists"
 );
 const { candidateTodos } = await import("#/capabilities/pool/candidates");
@@ -663,7 +660,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 			async (c) =>
 				(
 					await c.query<{ range: string }>(
-						"select distinct visibility || ':' || coalesce(org_path,'') as range from profile_source where visibility is not null",
+						"select distinct visibility || ':' || coalesce(org_path,'') as range from profile_source where source_kind<>'hris'",
 					)
 				).rows,
 		);
@@ -724,7 +721,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const { rows: persons } = await pool.query<{
 		name: string;
 		person_id: string;
-	}>("select name,person_id from person");
+	}>("select distinct name,person_id from profile_source");
 	const person = (name: string) => {
 		const found = persons.find((one) => one.name === name);
 		assert.ok(found, name);
@@ -737,16 +734,16 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	assert.equal(zhou.owner.name, "admin");
 	const zhouAsRecruiter = await personDetail({ account: recruiter }, zhouId);
 	assert.equal(zhouAsRecruiter?.owner.id, admin);
-	assert.equal(zhouAsRecruiter?.owner.claim, "confirm");
+	assert.equal(zhouAsRecruiter?.owner.canClaim, true);
 	const guAsAdmin = await personDetail({ account: admin }, person("顾延林"));
 	assert.equal(guAsAdmin?.owner.id, recruiter);
-	assert.equal(guAsAdmin?.owner.claim, "direct");
+	assert.equal(guAsAdmin?.owner.canClaim, true);
 	const fangAsRecruiter = await personDetail(
 		{ account: recruiter },
 		person("方叙白"),
 	);
 	assert.equal(fangAsRecruiter?.owner.id, null);
-	assert.equal(fangAsRecruiter?.owner.claim, "direct");
+	assert.equal(fangAsRecruiter?.owner.canClaim, true);
 	const externals = async (account: string) =>
 		(await peoplePage({ account }, "", 1)).rows.filter(
 			(row) => row.talentType === "外部候选人",
@@ -881,7 +878,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const { extract, align } = await withReadSnapshot("all", deriveStandard);
 	const { rows: underived } = await pool.query<{ n: number }>(
 		`select count(*)::int as n from experience
-		where person_id = $1 and (extract_version is distinct from $2 or align_version is distinct from $3)`,
+		where person_id = $1 and (extract_applied is distinct from $2 or align_applied is distinct from $3)`,
 		[zhouId, extract.version, align.version],
 	);
 	assert.equal(underived[0]?.n, 0);
@@ -955,7 +952,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	const { rows: turns } = await pool.query<{
 		id: string;
 		root_turn_id: string;
-		spec: import("#/kernel/search/spec").SearchSpec;
+		spec: import("#/kernel/search/query").SearchSpec;
 		trace: import("#/kernel/search/trace").TraceStep[] | null;
 	}>("select id,root_turn_id,spec,trace from search_turn");
 	assert.equal(
@@ -973,29 +970,8 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 		["demo-search-performance", ["高砚秋"]],
 		["demo-search-cloud", ["唐亦辰"]],
 	]);
-	const isClear = (
-		options: import("#/capabilities/search/explain").Option[],
-	): boolean =>
-		options.every((option) =>
-			option.rows.every(
-				(row) =>
-					row.kind === "fact" ||
-					(row.kind === "nested" && isClear(row.options)),
-			),
-		);
 	for (const turn of turns) {
-		const query = queryOfSpec(turn.spec);
-		for (const condition of query.conditions) {
-			assert.ok((await compileCondition(condition)).ok, condition.label);
-			assert.ok(
-				isClear(
-					(await explainCondition(condition, new Map([["perf", "绩效"]])))
-						.options,
-				),
-				condition.label,
-			);
-		}
-		const result = await execute(query, turn.root_turn_id);
+		const result = await execute(turn.spec, turn.root_turn_id);
 		assert.ok(result.total > 0, turn.id);
 		if (
 			["demo-search-campus-ai", "demo-search-interview-recall"].includes(
@@ -1021,24 +997,7 @@ test("演示通过正式接口灌入临时 schema，可无副作用重跑，也�
 	}
 	const hrbpAndRecruiting = await execute(
 		{
-			conditions: [
-				{
-					id: "recruiting",
-					label: "做过招聘",
-					mode: "must",
-					from: "experience",
-					where: "true",
-					seek: { patterns: ["招聘"] },
-				},
-				{
-					id: "hrbp",
-					label: "做过 HRBP",
-					mode: "must",
-					from: "experience",
-					where: "true",
-					seek: { patterns: ["(?<![a-z])hrbp(?![a-z])"] },
-				},
-			],
+			conditions: [claim("招聘"), claim("HRBP")],
 		},
 		null,
 	);

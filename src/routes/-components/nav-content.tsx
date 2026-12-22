@@ -1,4 +1,4 @@
-import { Link, useLoaderData, useMatchRoute } from "@tanstack/react-router";
+import { Link, useMatchRoute, useRouteContext } from "@tanstack/react-router";
 import {
 	ActivityIcon,
 	BookUserIcon,
@@ -23,10 +23,12 @@ import {
 	NavSection,
 } from "#/components/ui/nav-item";
 import { ScrollArea } from "#/components/ui/scroll-area";
+import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
+import { historyKey } from "#/kernel/history";
 import { candidateSearch } from "../-lib/candidate-search";
-import { historyKey, NAV_RECENT_COUNT } from "../-lib/recent";
-import { useHistory } from "../-lib/recents";
+import { useHistory } from "../-lib/history";
+import { NAV_RECENT_COUNT } from "../-lib/recent";
 import { AccountMenu } from "./account-menu";
 import { InDrawer, ToggleNavButton, useNavControl } from "./nav-control";
 import { LoadFailed, RecentItem } from "./recent-item";
@@ -34,10 +36,11 @@ import { LoadFailed, RecentItem } from "./recent-item";
 const GROUPS = ["recent"] as const;
 
 export function NavContent() {
-	const { user } = useLoaderData({ from: "__root__" });
+	const { user } = useRouteContext({ from: "__root__" });
 
 	const workspace = useWorkspaceContext();
-	const { page: recent, copilot } = useHistory();
+	const { page: recent } = useHistory();
+	const { copilot } = useViewerPermissions();
 	const control = useNavControl();
 	const closeDrawer = use(InDrawer);
 	const matchRoute = useMatchRoute();
@@ -210,7 +213,8 @@ export function NavContent() {
 
 function RecentGroup() {
 	const control = useNavControl();
-	const { page: recent, reload, copilot } = useHistory();
+	const { page: recent, reload } = useHistory();
+	const { copilot } = useViewerPermissions();
 
 	return (
 		<NavGroup title={copilot ? "最近记录" : "最近搜索"} value="recent">

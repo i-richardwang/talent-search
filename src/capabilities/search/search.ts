@@ -1,16 +1,20 @@
 import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { NOT_A_VALUE, VOCAB_KEYS, type VocabKey } from "#/kernel/dimensions";
+import { columnOf, rankOf } from "#/kernel/search/catalog";
 import type { NameField } from "#/kernel/search/condition-label";
 import type { Vocabulary } from "#/kernel/search/intent";
-import type { SearchSpec } from "#/kernel/search/spec";
+import type { KeywordField } from "#/kernel/search/keywords";
+import type { SearchFilters } from "#/kernel/search/params";
+import type { SearchSpec } from "#/kernel/search/query";
+import type { SearchOutcome, Suggestion } from "#/kernel/search/result";
 import type {
 	Matched,
 	NameFinding,
 	PatternFinding,
 } from "#/kernel/search/trace";
+import { RESULT_PAGE } from "#/kernel/search/weights";
 import { escapeLike } from "#/kernel/sql";
-import { columnOf, rankOf } from "#/platform/db/catalog";
 import { catalogSchema } from "#/platform/db/catalog-schema";
 import { SHORT_ROUTES } from "#/platform/db/schema";
 import {
@@ -18,13 +22,8 @@ import {
 	type Scope,
 	withCorpusSnapshot,
 } from "#/platform/db/snapshot";
-import { queryOfSpec } from "./compile";
 import { anyLike, execute, placeLike } from "./execute";
-import type { KeywordField } from "./keywords";
-import type { SearchFilters } from "./params";
 import { DESCRIPTION_ELIGIBLE, matching } from "./phrases";
-import type { SearchOutcome, Suggestion } from "./result";
-import { RESULT_PAGE } from "./weights";
 
 type Place = "company" | "department";
 
@@ -177,7 +176,7 @@ export function search(
 	filters: SearchFilters = {},
 	limit: number = RESULT_PAGE,
 ): Promise<SearchOutcome> {
-	return execute(queryOfSpec(spec), rootTurnId, filters, limit);
+	return execute(spec, rootTurnId, filters, limit);
 }
 
 /** 不建搜索链的即时检索，按账号数据范围读取。 */
@@ -187,7 +186,7 @@ export function searchAs(
 	filters: SearchFilters = {},
 	limit: number = RESULT_PAGE,
 ): Promise<SearchOutcome> {
-	return execute(queryOfSpec(spec), null, filters, limit, { account });
+	return execute(spec, null, filters, limit, { account });
 }
 
 const SUGGEST_MAX = 8;

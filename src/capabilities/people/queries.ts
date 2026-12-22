@@ -1,12 +1,16 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { personLists } from "#/capabilities/sourcing/lists";
+import {
+	personListMatches,
+	personListMemberships,
+} from "#/capabilities/sourcing/lists";
+import { DomainError } from "#/kernel/errors";
 import { listIdSchema, personIdSchema } from "#/kernel/sourcing-list";
 import { withReadSnapshot } from "#/platform/db/snapshot";
 import { moduleEnabled } from "#/platform/runtime/deployment";
 import { defineQuery } from "../registry";
 import { cardOf, searchPersonCards } from "./cards";
-import { personDetail } from "./data";
+import { personDetailIn } from "./data";
 
 const FIND_LIMIT = 15;
 const TOUCHES_SHOWN = 10;
@@ -75,13 +79,21 @@ export const getPersonProfile = defineQuery({
 	},
 	input: z.object({ personId: personIdSchema }),
 	run: async (actor, { personId }) => {
-		const detail = await personDetail({ account: actor.id }, personId);
-		if (!detail) throw new Error("找不到这位人员");
 		const poolVisible = actor.abilities["pool:read"];
 		const listVisible = actor.abilities["list:read"];
-		const members = listVisible
-			? (await personLists(actor.id, detail.person.personId)).members
-			: [];
+		const found = await withReadSnapshot({ account: actor.id }, async (c) => {
+			const detail = await personDetailIn(c, personId, { pool: poolVisible });
+			return (
+				detail && {
+					detail,
+					members: listVisible
+						? await personListMemberships(c, actor.id, detail.person.personId)
+						: [],
+				}
+			);
+		});
+		if (!found) throw new DomainError("找不到这位人员");
+		const { detail, members } = found;
 		const {
 			empId: _,
 			talentType,
@@ -159,7 +171,7 @@ export const personPageInput = z.object({
 	listId: listIdSchema.optional(),
 });
 
-/** 档案页：完整资料加上所在寻访清单与可加入的关联搜索；找不到或看不到时为空，不记访问。 */
+/** 档案页：完整资料加上所在寻访清单与可加入的关联搜索；找不到或看不到时为空，不记访问。同一天重复打开只记一次。 */
 export const personPage = defineQuery({
 	id: "people.detail",
 	module: "core",
@@ -169,19 +181,42 @@ export const personPage = defineQuery({
 		"打开一个人的档案页：完整资料、所在寻访清单与关联搜索里的匹配情况。从清单进入时带上 listId。",
 	input: personPageInput,
 	run: async (actor, { personId, listId }) => {
-		const detail = await personDetail({ account: actor.id }, personId, listId);
-		if (!detail) return null;
+		const lists = moduleEnabled("sourcing");
+		const found = await withReadSnapshot({ account: actor.id }, async (c) => {
+			const detail = await personDetailIn(c, personId, {
+				listId,
+				pool: actor.abilities["pool:read"],
+			});
+			return (
+				detail && {
+					detail,
+					members: lists
+						? await personListMemberships(c, actor.id, detail.person.personId)
+						: [],
+				}
+			);
+		});
+		if (!found) return null;
 		return {
-			...detail,
-			lists: moduleEnabled("sourcing")
-				? await personLists(actor.id, detail.person.personId)
-				: { members: [], matches: [] },
+			...found.detail,
+			lists: {
+				members: found.members,
+				matches: lists
+					? await personListMatches(actor.id, found.detail.person.personId)
+					: [],
+			},
 		};
 	},
 	audit: [
 		{
-			kind: "view-people",
-			people: (out) => (out ? [out.person.personId] : []),
+			kind: "view-resource",
+			action: "view",
+			resource: (out) =>
+				out && {
+					type: "person",
+					id: out.person.personId,
+					people: [out.person.personId],
+				},
 		},
 	],
 });

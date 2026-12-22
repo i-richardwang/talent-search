@@ -1,71 +1,63 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
-import type { Resume } from "#/kernel/resume";
-import type { ProfileVisibility } from "#/kernel/visibility";
-import { recordPeople } from "#/platform/audit/audit";
+import { UI_ORIGIN } from "#/kernel/audit";
+import type { ResumeSource } from "#/kernel/resume";
+import { recordView } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
 import { CAN_OPERATE_POOL, isAdminSql } from "#/platform/db/access";
-import { corpusTransaction } from "#/platform/db/corpus-session";
 import { type DbExecutor, withReadSnapshot } from "#/platform/db/snapshot";
+import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { files } from "#/platform/storage/files";
 
-// 所有创建和清理共用写者锁。失败时元数据留存，下次继续清理。
+/** 上传先登记文件、再写原件、最后建导入任务；刚登记的文件在这段时间里还没人引用，不能当垃圾收。 */
+const UPLOAD_GRACE = "10 minutes";
+
+/**
+ * 清理没人引用的原件，连同按文件内容缓存的解析结果一起删。失败时元数据留存，下次继续清理。
+ * 与上传并发时靠行锁分先后：上传重新登记同一份文件会刷新登记时间并等这里的行锁，
+ * 这里锁行时按最新的登记时间重新核对，刚刷新过的跳过。
+ */
 export async function collectFiles() {
-	await corpusTransaction(async (c) => {
+	await withTransaction(async (c) => {
 		const { rows } = await c.query<{
 			id: string;
 			sha256: string;
-		}>(`select id,sha256 from resume_file f where not exists(select from profile_source s where s.resume_file_id=f.id)
-			and not exists(select from resume_import t where t.file_id=f.id) order by f.created_at,f.id limit 256`);
+		}>(`select id,sha256 from resume_file f where f.created_at < now() - interval '${UPLOAD_GRACE}'
+			and not exists(select from profile_source s where s.resume_file_id=f.id)
+			and not exists(select from resume_import t where t.file_id=f.id)
+			order by f.created_at,f.id limit 256 for update of f skip locked`);
 		for (const f of rows) {
 			await files.delete(f.sha256);
+			await c.query(
+				"delete from conclusion where kind='resume_parse' and input_key=$1",
+				[f.sha256],
+			);
 			await c.query("delete from resume_file where id=$1", [f.id]);
 		}
 	});
 }
 
-export type ResumeSource = {
-	id: string;
-	source_kind: "pdf_resume" | "recruiting_batch";
-	has_file: boolean;
-	filename: string;
-	visibility: ProfileVisibility;
-	org_path: string | null;
-	day: string;
-	contacts: Resume["contacts"];
-	periods: {
-		company: string;
-		title: string;
-		start: string;
-		end: string;
-	}[];
-	can_remove: boolean;
-	latest: boolean;
-};
-
-/** 当前账号可见的外部资料，按采集时间从新到旧；每个可见范围内最新一版标为 latest。 */
+/** 当前账号可见的外部资料，按采集时间从新到旧；每个可见范围内生效的那一版标为 latest。 */
 export async function sourcesFor(store: DbExecutor, personId: string) {
-	const { rows } = await store.execute<ResumeSource>(sql`with versions as (
-  select s.*,row_number() over(partition by s.visibility,s.org_path order by s.captured_at desc,s.seq desc) as version_rank
-  from profile_source s where s.person_id=${personId} and s.visibility is not null
-), viewer as (select u.id, ${sql.raw(isAdminSql("u"))} as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
+	const { rows } =
+		await store.execute<ResumeSource>(sql`with viewer as (select u.id, ${sql.raw(isAdminSql("u"))} as admin, ${sql.raw(CAN_OPERATE_POOL)} as operate from auth_user u where u.id = current_setting('talent.scope', true) and u.banned is not true)
 select s.id,s.source_kind,s.resume_file_id is not null as has_file,
   coalesce(nullif(s.filename, ''), case when s.source_kind = 'recruiting_batch' then '批量导入档案' else '' end) as filename,
   s.visibility,s.org_path,
-  to_char(s.captured_at,'YYYY-MM-DD') as day,
-  jsonb_build_object('phone',coalesce(s.parsed#>>'{contacts,phone}',''),'email',coalesce(s.parsed#>>'{contacts,email}',''),
-    'wechat',coalesce(s.parsed#>>'{contacts,wechat}','')) as contacts,
-  s.version_rank=1 as latest,
+  s.captured_day::text as day,s.contacts,s.active as latest,
   (select coalesce(jsonb_agg(jsonb_build_object('company',e->>'company','title',e->>'title',
     'start',e->>'start','end',e->>'end')),'[]') from jsonb_array_elements(coalesce(s.parsed->'experiences', '[]'::jsonb)) e) as periods,
   coalesce(viewer.operate and (s.created_by=viewer.id or viewer.admin), false) as can_remove
-from versions s left join viewer on true
+from profile_source s left join viewer on true
+where s.person_id=${personId} and s.source_kind<>'hris'
 order by s.captured_at desc,s.seq desc`);
 	return rows;
 }
 
 type Original = { sha256: string; size_bytes: number; filename: string };
+
+/** 原件只在页面上打开；同一天重复预览或下载同一份只记一条，写不进审计就不给原件。 */
 export async function pendingResumeResponse(user: string, task: string) {
 	assertModuleEnabled("pool");
 	const record = await withReadSnapshot(
@@ -79,9 +71,15 @@ export async function pendingResumeResponse(user: string, task: string) {
 				)
 			).rows[0],
 	);
-	return record
-		? pdfResponse(record, false)
-		: new Response(null, { status: 404 });
+	if (!record) return new Response(null, { status: 404 });
+	await recordView(pool, {
+		userId: user,
+		action: "resume-preview",
+		resource: { type: "pending-resume", id: task },
+		personIds: [],
+		origin: UI_ORIGIN,
+	});
+	return pdfResponse(record, false);
 }
 export async function resumeResponse(
 	user: string,
@@ -100,13 +98,14 @@ export async function resumeResponse(
 			).rows[0],
 	);
 	if (!record) return new Response(null, { status: 404 });
-	const response = await pdfResponse(record, download);
-	await recordPeople(pool, {
-		action: download ? "resume-download" : "resume-preview",
+	await recordView(pool, {
 		userId: user,
+		action: download ? "resume-download" : "resume-preview",
+		resource: { type: "resume-file", id: source },
 		personIds: [record.person_id],
+		origin: UI_ORIGIN,
 	});
-	return response;
+	return pdfResponse(record, download);
 }
 async function pdfResponse(record: Original, download: boolean) {
 	const bytes = await files.get(record.sha256);

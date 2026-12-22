@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { standardOf } from "./answer-standard";
 import type { DeriveInput } from "./extract";
 
 const SCHEMA = z.object({ seq: z.string() });
@@ -38,9 +37,10 @@ export function conform(raw: unknown, tree: SeqPair[]): SeqPair | null {
 }
 
 export function alignment(tree: SeqPair[]) {
-	const system = systemPrompt(tree);
-	const schema = z.object({ seq: z.enum(["", ...tree.map(line)]) });
-	return { system, schema, standard: standardOf(system, schema) };
+	return {
+		system: systemPrompt(tree),
+		schema: z.object({ seq: z.enum(["", ...tree.map(line)]) }),
+	};
 }
 
 export function alignmentOf(

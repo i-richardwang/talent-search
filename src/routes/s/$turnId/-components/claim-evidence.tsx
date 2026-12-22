@@ -1,13 +1,14 @@
-import { placeOf } from "#/capabilities/search/result";
 import {
 	type NamedVerification,
 	namedVerifications,
 	VerificationBadge,
 	VerificationDetail,
 } from "#/components/search-verification";
+import { Button } from "#/components/ui/button";
 import { Popover } from "#/components/ui/popover";
 import { ProgressTag } from "#/components/ui/progress-tag";
 import { dots } from "#/kernel/format";
+import { placeOf } from "#/kernel/search/result";
 import type { PersonVerification } from "#/kernel/search/verification";
 import type { ClaimLine } from "../-lib/claim-lines";
 import { tenureOf } from "../-lib/evidence";
@@ -112,12 +113,15 @@ export function ClaimProgress({
 	verification,
 	labels,
 	busy,
+	onReverify,
 }: {
 	name: string;
 	lines: ClaimLine[];
 	verification?: PersonVerification;
 	labels?: ReadonlyMap<string, string>;
 	busy?: boolean;
+	/** 已有完整结论的人可以要求重新核验；不传则不提供这个操作。 */
+	onReverify?: () => void;
 }) {
 	const details = verification
 		? namedVerifications(verification.claims, labels)
@@ -143,6 +147,18 @@ export function ClaimProgress({
 			content={
 				<div className="max-h-[60dvh] w-(--container-detail) max-w-full overflow-y-auto">
 					<ClaimEvidence lines={lines} details={details} />
+					{onReverify && (
+						<div className="mt-2 flex justify-end">
+							<Button onClick={onReverify} size="small" type="text">
+								重新核验
+							</Button>
+						</div>
+					)}
+					{busy && status && status !== "pending" && (
+						<p className="mt-2 text-right text-fg-tertiary text-xs">
+							正在重新核验…
+						</p>
+					)}
 				</div>
 			}
 			placement="bottomRight"

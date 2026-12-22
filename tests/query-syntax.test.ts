@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import type { Condition, Mode } from "#/kernel/search/condition";
-import { claim } from "./conditions";
+import type { Mode } from "#/kernel/search/query";
+import { atLeast, claim, experience, person } from "./conditions";
 
-const exp = (mode: Mode, ...what: [string, ...string[]]): Condition =>
-	claim(what, { mode });
+const exp = (mode: Mode, ...what: string[]) => experience({ mode, what });
+const off = (mode: Mode, ...what: string[]) =>
+	experience({ mode, off: "user", what });
 
 describe("一行查询语法", () => {
 	test("没有记号就是「必须」的经历词", () => {
@@ -27,35 +28,37 @@ describe("一行查询语法", () => {
 		assert.deepEqual(
 			parseQuery("增长/用户增长 kind:external companyTag:大厂 minMonths:36"),
 			[
-				{
-					about: "experience",
-					mode: "must",
-					what: ["增长", "用户增长"],
+				claim(["增长", "用户增长"], {
 					companyTag: ["大厂"],
 					kind: "external",
 					minMonths: 36,
-				},
+				}),
 			],
 		);
 		assert.deepEqual(parseQuery("+company:字节/腾讯,department:推荐平台部"), [
-			{ about: "experience", mode: "boost", company: ["字节", "腾讯"] },
-			{ about: "experience", mode: "must", department: ["推荐平台部"] },
+			experience({ company: ["字节", "腾讯"], mode: "boost" }),
+			experience({ department: ["推荐平台部"] }),
 		]);
 	});
 
-	test("人的条件自成一条；认不出的键就是经历词里的字", () => {
-		assert.deepEqual(parseQuery("+level:D7/D8,school:清华,x:y"), [
-			{ about: "person", mode: "boost", field: "level", values: ["D7", "D8"] },
-			{ about: "person", mode: "must", field: "school", values: ["清华"] },
-			exp("must", "x:y"),
-		]);
+	test("人的条件自成一条，写 >= 就是及以上；认不出的键就是经历词里的字", () => {
+		assert.deepEqual(
+			parseQuery("+level:D7/D8,school:清华,education:>=本科,+level:>=P7,x:y"),
+			[
+				person("level", ["D7", "D8"], "boost"),
+				person("school", "清华"),
+				atLeast("education", "本科"),
+				atLeast("level", "P7", "boost"),
+				exp("must", "x:y"),
+			],
+		);
 	});
 
 	test("条件开头的 `~` 是停用，叠在强度符号前面", () => {
 		assert.deepEqual(parseQuery("~渠道运营,~+带团队/带项目,~-实习"), [
-			{ ...exp("must", "渠道运营"), off: "user" },
-			{ ...exp("boost", "带团队", "带项目"), off: "user" },
-			{ ...exp("exclude", "实习"), off: "user" },
+			off("must", "渠道运营"),
+			off("boost", "带团队", "带项目"),
+			off("exclude", "实习"),
 		]);
 	});
 
@@ -66,7 +69,7 @@ describe("一行查询语法", () => {
 		]);
 		assert.deepEqual(parseQuery("C++/Java"), [exp("must", "C++", "Java")]);
 		assert.deepEqual(parseQuery("machine learning kind:external"), [
-			{ ...exp("must", "machine learning"), kind: "external" },
+			claim("machine learning", { kind: "external" }),
 		]);
 	});
 
@@ -76,5 +79,21 @@ describe("一行查询语法", () => {
 			exp("must", "machine learning"),
 		]);
 		assert.deepEqual(parseQuery(""), []);
+	});
+
+	test("写了字却不成条件的、超过条数上限的都报错，不悄悄去掉", () => {
+		for (const [text, group] of [
+			["算法,字", "字"],
+			["算法,-level:P7", "-level:P7"],
+			["算法,recruitment:>=社招", "recruitment:>=社招"],
+			["算法,company:星河 department:甲部", "company:星河 department:甲部"],
+		])
+			assert.throws(() => parseQuery(text ?? ""), {
+				name: "DomainError",
+				message: `「${group}」不成一条条件`,
+			});
+		const many = Array.from({ length: 13 }, (_, i) => `词${i}号`);
+		assert.equal(parseQuery(many.slice(1).join()).length, 12);
+		assert.throws(() => parseQuery(many.join()), /最多 12 条条件/);
 	});
 });

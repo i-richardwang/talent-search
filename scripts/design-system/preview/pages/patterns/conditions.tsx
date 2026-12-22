@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { KEYWORD_LABEL } from "#/capabilities/search/keywords";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
 import {
@@ -13,57 +12,69 @@ import {
 import { DIM_KEYS, DIMENSIONS } from "#/kernel/dimensions";
 import { ALL_MODULES } from "#/kernel/modules";
 import {
-	type Condition,
-	type ExperienceCondition,
-	MODES,
+	type ExperienceFields,
 	PERSON_FIELDS,
-} from "#/kernel/search/condition";
-import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
+	personCondition,
+} from "#/kernel/search/fields";
+import { KEYWORD_LABEL } from "#/kernel/search/keywords";
+import {
+	labelsInSentence,
+	MODES,
+	type QueryCondition,
+} from "#/kernel/search/query";
 import { FilterBar } from "#/routes/s/$turnId/-components/filter-bar";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
 import { filterFields, textFilters } from "#/routes/s/$turnId/-lib/filters";
 import type { View } from "#/routes/s/$turnId/-lib/view-params";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
-import { asQuery, CONDITIONS, EXCLUDE_INTERN } from "../../samples/conditions";
+import {
+	BIG_COMPANY,
+	CONDITIONS,
+	EXCLUDE_INTERN,
+	experience,
+	LEGACY,
+	RECOMMEND,
+	TEAM,
+} from "../../samples/conditions";
 import { FACETS } from "../../samples/people";
 
-const START: QueryCondition[] = asQuery([...CONDITIONS, EXCLUDE_INTERN]);
+const START: QueryCondition[] = [...CONDITIONS, EXCLUDE_INTERN];
 
-const TEAM_OFF: Condition = { ...(CONDITIONS[2] as Condition), off: "user" };
-
-const LOOKS: [name: string, condition: Condition, note: string][] = [
+const LOOKS: [name: string, condition: QueryCondition | null, note: string][] =
 	[
-		"must",
-		{ about: "experience", mode: "must", what: ["推荐系统"] },
-		"必须：默认强度，不写强度，填充底",
-	],
-	[
-		"must · 多个取值",
-		CONDITIONS[0] as Condition,
-		"标签是 AI 写给 HR 的一句话，几个写法都在这一句里",
-	],
-	[
-		"boost",
-		CONDITIONS[2] as Condition,
-		"加分：描边，标签后跟一个灰色的「加分」，满足的人排在前面",
-	],
-	[
-		"exclude",
-		EXCLUDE_INTERN,
-		"排除：描边，标签后跟一个灰色的「排除」，有这样经历的人不进名单",
-	],
-	[
-		"off · user",
-		TEAM_OFF,
-		"自己停用：虚线边、字退成次要色、眼睛图标，重新启用后强度不变",
-	],
-	[
-		"person",
-		{ about: "person", mode: "boost", field: "education", atLeast: "硕士" },
-		"人的条件：学历、职级这类按档比，「及以上」比档高",
-	],
-];
+		[
+			"must",
+			experience({ what: ["推荐系统"] }),
+			"必须：默认强度，不写强度，填充底",
+		],
+		[
+			"must · 多个取值",
+			RECOMMEND,
+			"几个取值里符合一个就行，名字照实写成「A 或 B」",
+		],
+		["boost", TEAM, "加分：描边，标签后跟一个灰色的「加分」，满足的人排在前面"],
+		[
+			"exclude",
+			EXCLUDE_INTERN,
+			"排除：描边，标签后跟一个灰色的「排除」，有这样经历的人不进名单",
+		],
+		[
+			"off · user",
+			{ ...TEAM, off: "user" },
+			"自己停用：虚线边、字退成次要色、眼睛图标，重新启用后强度不变",
+		],
+		[
+			"off · legacy",
+			LEGACY,
+			"旧条件：升级后读不出原来的内容，只留名称；没有菜单，只能删除，或在对话里重新说一遍",
+		],
+		[
+			"person",
+			personCondition({ mode: "boost", field: "education", atLeast: "硕士" }),
+			"人的条件：学历、职级这类按档比，「及以上」比档高",
+		],
+	];
 
 function sentenceOf(conditions: readonly QueryCondition[]) {
 	const on = conditions.filter((c) => !c.off);
@@ -112,7 +123,7 @@ function Playground() {
 }
 
 function Looks() {
-	const [rows, setRows] = useState(asQuery(LOOKS.map(([, c]) => c)));
+	const [rows, setRows] = useState(LOOKS.map(([, c]) => c));
 	return (
 		<Block className="overflow-hidden" variant="outlined">
 			<Table>
@@ -157,19 +168,17 @@ function Looks() {
 
 const IN_CONDITIONS: readonly string[] = [
 	...PERSON_FIELDS,
-	...(["companyTag", "kind"] satisfies (keyof ExperienceCondition)[]),
+	...(["companyTag", "kind"] satisfies (keyof ExperienceFields)[]),
 ];
 
-const SPLIT: [dimension: string, keyword: string, conversation: string][] = [
-	...Object.values(KEYWORD_LABEL).map((label): [string, string, string] => [
+const SPLIT: [dimension: string, where: string][] = [
+	...Object.values(KEYWORD_LABEL).map((label): [string, string] => [
 		label,
-		"名单上方的关键词框",
-		"搜索条件",
+		"逐项填写，或在需求里说",
 	]),
-	["累计年限", "关键词框（每项经历分别累计）", "搜索条件里的「累计」"],
-	...DIM_KEYS.map((key): [string, string, string] => [
+	["累计年限", "逐项填写（每项经历分别累计），或在需求里说"],
+	...DIM_KEYS.map((key): [string, string] => [
 		DIMENSIONS[key].label,
-		"筛选栏",
 		IN_CONDITIONS.includes(key)
 			? "筛选栏；需求里说到时也写成搜索条件"
 			: "筛选栏",
@@ -183,20 +192,16 @@ function Split() {
 				<TableHeader>
 					<TableRow>
 						<TableHead>维</TableHead>
-						<TableHead>关键词搜索</TableHead>
-						<TableHead>AI 搜索</TableHead>
+						<TableHead>从哪里设</TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
-					{SPLIT.map(([dimension, keyword, conversation]) => (
+					{SPLIT.map(([dimension, where]) => (
 						<TableRow key={dimension}>
 							<TableCell className="whitespace-nowrap font-medium">
 								{dimension}
 							</TableCell>
-							<TableCell>{keyword}</TableCell>
-							<TableCell className="text-fg-secondary">
-								{conversation}
-							</TableCell>
+							<TableCell className="text-fg-secondary">{where}</TableCell>
 						</TableRow>
 					))}
 				</TableBody>
@@ -206,9 +211,7 @@ function Split() {
 }
 
 function Usage() {
-	const [conditions, setConditions] = useState<QueryCondition[]>(
-		asQuery(CONDITIONS),
-	);
+	const [conditions, setConditions] = useState<QueryCondition[]>(CONDITIONS);
 	const [view, setView] = useState<View>({
 		level: ["L7"],
 		company: ["某甲科技"],
@@ -241,18 +244,7 @@ function Usage() {
 				description="累计年限是一类经历加起来多久，经历时长是单段多久：两件事各有各的标签，不合并。"
 				title="累计与单段"
 			>
-				<QueryChips
-					conditions={asQuery([CONDITIONS[1] as Condition])}
-					onChange={() => {}}
-				/>
-			</Example>
-			<Example
-				description="关键词搜索没有条件可点：词就在名单上方的框里改，这里再摆一排就是同一样东西画两遍。"
-				title="关键词搜索不画条件"
-			>
-				<span className="text-fg-secondary text-sm">
-					标题写框里的词，改词回到框里。
-				</span>
+				<QueryChips conditions={[BIG_COMPANY]} onChange={() => {}} />
 			</Example>
 		</ExampleGrid>
 	);
@@ -264,14 +256,14 @@ export function ConditionsPage() {
 			facts={[`${MODES.length} 种强度`, "可停用", "名单上方的筛选"]}
 			rules={{
 				notes: [
-					"强度写成字：必须是默认，不写；加分、排除跟在标签后面，和写进句子里的「（加分）」同一个说法。停用按条件记着，下次整理原样保留。",
+					"强度写成字：必须是默认，不写；加分、排除跟在标签后面，和写进句子里的「（加分）」同一个说法。停用按条件记着，下次整理原样保留；旧条件只剩名称，不能启用。",
 					"条件之间是「且」、同一个人；一项里的几个取值是「或」且同权。",
 					"改条件会在当前对话中追加一轮。筛选只改变当前名单的视图，浏览器后退可撤销。",
-					"关键词搜索的查询面只放填词的维，有限取值的维只在筛选栏：同一维不在两处出现。",
+					"逐项填写只放填词的维，有限取值的维只在筛选栏：同一维不在两处出现。",
 					"累计年限（搜索条件）和经历时长（筛选）不是一件事，各有各的标签。",
 					"筛选的计数单位是人；多选的维是菜单里的勾选项，单选的维是单选项，最前面是「不限」。",
 				],
-				usage: `<QueryChips conditions={query.conditions} onChange={revise} />\n<FilterBar\n  fields={filterFields(facets, view)}\n  onChange={updateView}\n  textFilters={textFilters(view)}\n/>`,
+				usage: `<QueryChips conditions={spec.conditions} onChange={revise} />\n<FilterBar\n  fields={filterFields(facets, view)}\n  onChange={updateView}\n  textFilters={textFilters(view)}\n/>`,
 			}}
 			sections={[
 				{ children: <Playground />, id: "playground", title: "试用" },

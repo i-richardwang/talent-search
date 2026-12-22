@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { DomainError } from "#/kernel/errors";
 import {
 	type DeploymentConfig,
 	deploymentOf,
@@ -47,5 +48,5 @@ export function moduleEnabled(id: ModuleId): boolean {
 }
 
 export function assertModuleEnabled(id: ModuleId): void {
-	if (!moduleEnabled(id)) throw new Error(moduleClosedMessage(id));
+	if (!moduleEnabled(id)) throw new DomainError(moduleClosedMessage(id));
 }

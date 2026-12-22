@@ -6,13 +6,10 @@ import {
 	useNavigate,
 	useParams,
 } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { queryOfSpec } from "#/capabilities/search/compile";
-import { keywordsOf, keywordTitle } from "#/capabilities/search/keywords";
-import { emptyFacets, type SearchOutcome } from "#/capabilities/search/result";
+import { useEffect, useState } from "react";
 import { useDeployment } from "#/components/deployment-context";
 import { SearchLists } from "#/components/sourcing-list-actions";
+import { useWorkspaceSplit } from "#/components/ui/app-layout";
 import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import {
@@ -20,26 +17,28 @@ import {
 	usePublishWorkspaceContext,
 	useWorkspaceContext,
 } from "#/components/workspace-context";
-import type { Condition } from "#/kernel/search/condition";
-import type { QueryCondition } from "#/kernel/search/query";
-import { emptySpec, type SearchSpec } from "#/kernel/search/spec";
+import {
+	activeConditions,
+	labelsInSentence,
+	type QueryCondition,
+} from "#/kernel/search/query";
+import { emptyFacets, type SearchOutcome } from "#/kernel/search/result";
+import { emptySpec } from "#/kernel/search/spec";
 import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { loadWorkbench } from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";
+import type { Composer } from "../../-components/mode-select";
 import { useCommit } from "../../-lib/commit";
 import { ConversationDrawer } from "./-components/conversation-drawer";
-import { DetailModal } from "./-components/detail-modal";
 import { KeyHelp } from "./-components/key-help";
 import { QueryHeader } from "./-components/query-header";
 import { ResultList } from "./-components/result-list";
-import { SidePanel } from "./-components/side-panel";
 import { answerAt, Note, Process, Thread } from "./-components/thread";
 import { WorkspaceLayout } from "./-components/workspace-layout";
 import { WorkspaceNotices } from "./-components/workspace-notices";
 import { useAttempt } from "./-lib/attempt";
 import { useCloseDetail, useEditQuery } from "./-lib/edit-query";
 import { useKeyboardFlow } from "./-lib/keyboard-flow";
-import { useWorkspaceSize } from "./-lib/media";
 import { listWait, useNavPhase } from "./-lib/nav-phase";
 import { usePicking, usePicks } from "./-lib/picks";
 import {
@@ -105,43 +104,30 @@ function Workbench() {
 	}, [commitError]);
 
 	const nav = useNavPhase();
-	// 后台处理始终针对链尾轮次，查看历史轮次时仍持续轮询最新进度
+	// 后台处理始终针对链尾轮次，查看历史轮次时也接着看它的进度
 	const {
 		working,
 		fault: attemptFault,
 		retry: retryAttempt,
+		stop: stopAttempt,
 		progress,
 	} = useAttempt(latest);
 	const pending = settledSpec === null;
 
-	const { mode } = turn;
 	const { abilities, copilot } = useViewerPermissions();
 	const workspace = useWorkspaceContext();
-	const editable = copilot || mode === "keyword" || understanding;
-	const size = useWorkspaceSize();
-	const { wide } = size;
+	const composer: Composer = copilot || understanding ? "sentence" : "keyword";
+	const wide = useWorkspaceSplit();
 	const open = Boolean(personId);
-	// 仅移动挂载点，跨越并排布局断点时保留档案的页签、草稿和页面上下文。
-	const [host, setHost] = useState<HTMLDivElement | null>(null);
-	const place = useCallback(
-		(slot: HTMLDivElement | null) => {
-			if (!slot) return;
-			const target = host ?? document.createElement("div");
-			slot.append(target);
-			if (!host) setHost(target);
-		},
-		[host],
-	);
-	const detail = open ? <div ref={place} /> : null;
 	const closeDetail = useCloseDetail(turnId, view);
 	const {
-		composer,
+		composer: queryBar,
 		editQuery: editSearch,
 		example,
 		keywordBar,
 		setThreadOpen,
 		threadOpen,
-	} = useEditQuery({ closeDetail, mode, open, turnId, wide });
+	} = useEditQuery({ closeDetail, composer, open, turnId, wide });
 
 	const editQuery =
 		copilot && workspace
@@ -181,26 +167,15 @@ function Workbench() {
 		});
 	};
 
-	const keywords =
-		mode === "keyword" && "conditions" in spec
-			? keywordsOf(spec.conditions)
-			: null;
-	const query = queryOfSpec(spec);
-
-	const reviseSpec = (next: SearchSpec) =>
-		commit({ kind: "spec", spec: next }, { from: turnId });
-
 	const reviseTo = (conditions: QueryCondition[]) =>
-		reviseSpec({ query: { conditions } });
-	const reviseKeywords = (conditions: Condition[]) =>
-		reviseSpec({ conditions });
+		commit({ kind: "spec", spec: { conditions } }, { from: turnId });
 
 	const followUp = (text: string, from: string) =>
 		copilot && workspace
 			? workspace.requestCopilot({ kind: "ask", text, fresh: false })
 			: commit({ kind: "sentence", text }, { from });
 	const say =
-		mode === "conversation" && (copilot || understanding)
+		composer === "sentence"
 			? (text: string) => followUp(text, turnId)
 			: undefined;
 
@@ -224,7 +199,7 @@ function Workbench() {
 		Boolean(controls && controls.filter !== "all"),
 	);
 	const title =
-		mode === "conversation" ? turn.title : keywords && keywordTitle(keywords);
+		turn.title ?? (labelsInSentence(activeConditions(settledSpec)) || null);
 	usePublishWorkspaceContext({
 		page: "search",
 		turnId,
@@ -235,10 +210,10 @@ function Workbench() {
 	const canMore = canLoadMore(view, total);
 
 	const conversation =
-		!copilot && mode === "conversation" ? (
+		!copilot && (understanding || thread.some((t) => t.said !== null)) ? (
 			<Thread
 				autoFocus={threadOpen}
-				composer={composer}
+				composer={queryBar}
 				example={example}
 				earlier={thread.slice(0, -1)}
 				fault={attemptFault}
@@ -271,16 +246,15 @@ function Workbench() {
 
 	return (
 		<>
-			{open &&
-				host &&
-				createPortal(
-					<SearchResultContext value={activeResult}>
-						<Outlet />
-					</SearchResultContext>,
-					host,
-				)}
 			<WorkspaceLayout
-				size={size}
+				conversation={wide && conversation}
+				detail={
+					open && (
+						<SearchResultContext value={activeResult}>
+							<Outlet />
+						</SearchResultContext>
+					)
+				}
 				header={
 					<QueryHeader
 						onHelp={() => setHelp(true)}
@@ -309,14 +283,13 @@ function Workbench() {
 						personId={personId}
 						failure={failed}
 						growing={nav.growing}
-						mode={mode}
+						composer={composer}
 						onChange={updateView}
-						onEditQuery={
-							mode === "keyword" ? editSearch : editable ? editQuery : undefined
-						}
+						onEditQuery={editQuery}
 						onMore={() => updateView(morePage(view))}
 						onReviseQuery={reviseTo}
 						onSay={say}
+						onStop={(!earlier && stopAttempt) || undefined}
 						outcome={outcome}
 						verification={controls}
 						loaded={result?.results.length}
@@ -329,8 +302,7 @@ function Workbench() {
 				notices={
 					<WorkspaceNotices
 						assistant={
-							copilot &&
-							mode === "conversation" && (
+							copilot && (
 								<>
 									{working &&
 										(progress?.trace.length ? (
@@ -349,18 +321,14 @@ function Workbench() {
 							)
 						}
 						conditions={
-							mode === "conversation"
+							settledSpec || composer === "keyword"
 								? {
-										mode,
-										list: query.conditions,
+										list: spec.conditions,
 										onRevise: reviseTo,
-									}
-								: {
-										mode,
-										keywords,
-										onSearch: reviseKeywords,
+										keywordOnly: composer === "keyword",
 										bar: keywordBar,
 									}
+								: null
 						}
 						earlier={earlier}
 						facets={outcome.facets}
@@ -370,24 +338,9 @@ function Workbench() {
 						view={view}
 					/>
 				}
-				panel={
-					(open || conversation) && (
-						<SidePanel
-							conversation={conversation}
-							workspaceWidth={size.width}
-							detail={detail}
-						/>
-					)
-				}
-				detailModal={
-					<DetailModal onClose={() => void closeDetail()} open={open}>
-						{detail}
-					</DetailModal>
-				}
 			/>
 			<KeyHelp
-				editable={editable}
-				mode={mode}
+				composer={composer}
 				onClose={() => setHelp(false)}
 				open={help}
 				picking={picking.enabled}

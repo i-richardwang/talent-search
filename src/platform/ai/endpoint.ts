@@ -1,25 +1,22 @@
 import "@tanstack/react-start/server-only";
 import { APICallError } from "ai";
+import type { EndpointFault } from "#/kernel/search/attempt-fault";
 
-export function positiveInt(value: string | undefined, fallback: number) {
-	const parsed = Number(value);
-	return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-const FIRST_DELAY_MS = 2_000;
+const BACKOFF_BASE_MS = 2_000;
+const BACKOFF_CAP_MS = 30_000;
 const RETRY_AFTER_MAX_MS = 60_000;
 
 /** 按单次 HTTP 请求粒度重试（调用方须将 SDK 的 maxRetries 设为 0），确保多步对话或分批嵌入仅重发失败的那一步。 */
 export function endpointPolicy({
 	timeoutMs,
 	retries,
+	onRetry,
 }: {
 	timeoutMs: number;
 	retries: number;
+	onRetry?: () => void;
 }): typeof fetch {
-	let limitMs = timeoutMs;
-	for (let attempt = 0; attempt < retries; attempt++)
-		limitMs += timeoutMs + Math.max(RETRY_AFTER_MAX_MS, backoff(attempt));
+	const limitMs = timeoutMs + retries * (timeoutMs + RETRY_AFTER_MAX_MS);
 	const request: typeof fetch = async (input, init) => {
 		const caller = init?.signal ?? undefined;
 		const deadline = AbortSignal.timeout(limitMs);
@@ -36,19 +33,46 @@ export function endpointPolicy({
 				await response.body?.cancel();
 			} catch (error) {
 				if (lifetime.aborted || attempt >= retries) throw error;
-				if (isTimeout(error)) continue;
 				// Fetch 规范下网络连接/DNS 失败均抛出 TypeError
-				if (!(error instanceof TypeError)) throw error;
+				if (!isTimeout(error) && !(error instanceof TypeError)) throw error;
 				wait = backoff(attempt);
 			}
 			await sleep(wait, lifetime);
+			onRetry?.();
 		}
 	};
 	return request;
 }
 
+const usageRefused = new Set<string>();
+
+/** 用量是附带信息：不认 stream_options 的网关退回来时去掉它重发，之后对这个地址不再带，只是度量里少了用量。 */
+export function usageIfAccepted(request: typeof fetch): typeof fetch {
+	const send: typeof fetch = async (input, init) => {
+		const body = init?.body;
+		if (typeof body !== "string") return request(input, init);
+		const { stream_options: asked, ...plain } = JSON.parse(body);
+		if (!asked) return request(input, init);
+		const url = input instanceof Request ? input.url : String(input);
+		const without = () =>
+			request(input, { ...init, body: JSON.stringify(plain) });
+		if (usageRefused.has(url)) return without();
+		const response = await request(input, init);
+		if (response.status !== 400 && response.status !== 422) return response;
+		if (!(await response.clone().text()).includes("stream_options"))
+			return response;
+		await response.body?.cancel();
+		usageRefused.add(url);
+		return without();
+	};
+	return send;
+}
+
+/** 全抖动指数退避：端点过载时，一起超时的并发请求错开重发，不再同时压上去。 */
 function backoff(attempt: number): number {
-	return FIRST_DELAY_MS * 2 ** attempt;
+	return (
+		Math.random() * Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** attempt)
+	);
 }
 
 function retryable(status: number) {
@@ -89,7 +113,7 @@ async function sleep(ms: number, signal: AbortSignal | undefined) {
 	}
 }
 
-export type EndpointFault = "unreachable" | "rejected";
+export type { EndpointFault };
 
 export function endpointFault(error: unknown): EndpointFault | null {
 	for (let current = error; current instanceof Error; current = current.cause) {

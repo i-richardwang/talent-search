@@ -11,9 +11,9 @@ after(await setup());
 test("两个验收命令使用正式处理器和独立队列，调用方的待办保持完整", async () => {
 	const { pool } = await import("#/platform/db");
 	const { collect } = await import("#/capabilities/corpus/judgment");
-	const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
-	await collect(pool, guideIdentity(), [
-		{ word: "调用方剩余的合成词", people: 1, near: [] },
+	const { reviewVersion } = await import("#/capabilities/corpus/review-guide");
+	await collect(pool, reviewVersion(), [
+		{ word: "调用方剩余的合成词", people: 1, writers: 1, near: [] },
 	]);
 	const dir = await mkdtemp(join(tmpdir(), "talent-eval-"));
 	const toolsSeen = new Set<string>();
@@ -22,7 +22,7 @@ test("两个验收命令使用正式处理器和独立队列，调用方的待�
 			(t) => t.function.name,
 		);
 		for (const t of tools) toolsSeen.add(t);
-		return tools.includes("submit_derive")
+		return tools.includes("submit_extract")
 			? { items: [] }
 			: { kind: "自成一项", target: "", why: "合成判定" };
 	});
@@ -73,9 +73,17 @@ test("两个验收命令使用正式处理器和独立队列，调用方的待�
 				},
 			);
 		}
-		assert.deepEqual([...toolsSeen].sort(), ["submit_derive", "submit_review"]);
-		const { rows } = await pool.query("select word,judge from review_word");
-		assert.deepEqual(rows, [{ word: "调用方剩余的合成词", judge: null }]);
+		assert.deepEqual([...toolsSeen].sort(), [
+			"submit_extract",
+			"submit_review",
+		]);
+		const { rows } = await pool.query("select word from review_word");
+		assert.deepEqual(rows, [{ word: "调用方剩余的合成词" }]);
+		assert.equal(
+			(await pool.query("select from conclusion")).rowCount,
+			0,
+			"验收在自己的临时库里作答，调用方的结论表不沾",
+		);
 	} finally {
 		restore();
 		await rm(dir, { recursive: true, force: true });

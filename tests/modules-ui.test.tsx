@@ -4,6 +4,7 @@ import { afterEach, describe, test } from "node:test";
 import type { ReactNode } from "react";
 import type { Root } from "react-dom/client";
 import type { PoolAccess } from "#/kernel/auth";
+import type { HistoryItem, HistoryPage } from "#/kernel/history";
 import type { ModuleSet } from "#/kernel/modules";
 
 const { MotionGlobalConfig } = await import("motion/react");
@@ -25,6 +26,7 @@ const { deploymentOf, EDITION_MANIFEST } = await import("#/kernel/modules");
 const { pageAt, tablePage } = await import("#/kernel/paging");
 const { AccountMenu } = await import("#/routes/-components/account-menu");
 const { NavContent } = await import("#/routes/-components/nav-content");
+const { StaticHistory } = await import("#/routes/-lib/history");
 const { TokenDialog } = await import("#/routes/-components/token-dialog");
 const { AccountsPage } = await import(
 	"#/routes/accounts/-components/accounts-page"
@@ -169,8 +171,9 @@ function Results() {
 			canMore={false}
 			failure={null}
 			growing={false}
-			mode="conversation"
+			composer="sentence"
 			onChange={() => {}}
+			onEditQuery={() => {}}
 			onMore={() => {}}
 			onReviseQuery={() => {}}
 			outcome={OUTCOME}
@@ -186,8 +189,7 @@ function Results() {
 function SearchKeys() {
 	return (
 		<KeyHelp
-			editable
-			mode="conversation"
+			composer="sentence"
 			onClose={() => {}}
 			open
 			picking={usePicking().enabled}
@@ -530,7 +532,7 @@ describe("外部人才库加AI 助手（pool + copilot，无清单）", () => {
 				nextFollowUp: null,
 				notes: "",
 			}),
-			recordTouch: async () => {},
+			saveTouch: async () => true,
 			decide: async () => {},
 			upload: async () => {},
 			loadAssignees: async () => [],
@@ -594,13 +596,13 @@ describe("外部人才库加AI 助手（pool + copilot，无清单）", () => {
 				nextFollowUp: null,
 				notes: "",
 			}),
-			recordTouch: async () => {},
+			saveTouch: async () => true,
 			refresh: () => {},
 		};
 		const element = (
 			<Roster
 				refresh={() => {}}
-				saveTouch={async () => {}}
+				saveTouch={async () => true}
 				today={SAMPLE_TODAY}
 			>
 				<FollowUpsTable
@@ -904,56 +906,74 @@ test("搜索页仅在未开通助手时保留独立搜索对话", async () => {
 	}
 });
 
-test("最近记录按时间合并对话和未关联的独立搜索", async () => {
-	const { mergeHistory, historyKey } = await import("#/routes/-lib/recent");
-	const session = {
-		id: "session",
-		title: "合成对话",
-		updatedAt: "2026-10-01T00:00:00Z",
-		createdAt: "2026-09-30T00:00:00Z",
-		searchRootId: "b",
-		searchRootIds: ["a", "b"],
-		latestTurnId: "b2",
-		running: true,
-	};
-	const search = {
-		title: null,
-		spec: null,
-		status: null,
-		ageSeconds: 0,
-		at: "2026-09-10",
-	};
-	const rows = mergeHistory(
-		[
-			{ ...search, turnId: "a2", rootTurnId: "a" },
-			{ ...search, turnId: "b2", rootTurnId: "b" },
-			{ ...search, turnId: "before" },
-			{ ...search, turnId: "after", at: "2026-10-02" },
-		],
-		[session],
-	);
-	assert.deepEqual(rows.map(historyKey), [
-		"after",
-		"session:session",
-		"before",
-	]);
+const SESSION: HistoryItem = {
+	kind: "session",
+	sessionId: "a",
+	title: "推荐算法对话",
+	running: false,
+	latestTurnId: null,
+	ageSeconds: 60,
+	at: "2026-10-01 08:00",
+};
+const PAGE: HistoryPage = {
+	next: null,
+	rows: [
+		SESSION,
+		{
+			kind: "search",
+			ageSeconds: 120,
+			at: "2026-10-01 07:59",
+			spec: null,
+			status: "failed",
+			title: "独立搜索",
+			turnId: "t9",
+		},
+	],
+	total: 2,
+};
+
+test("导航把对话和独立搜索列在同一组最近记录里，直出就有", () => {
 	const markup = html(
 		WORKBENCH,
-		<WorkspaceContextProvider
-			index={{
-				sessions: [session],
-				activeSessionId: null,
-				selectSession: () => {},
-				sessionsVersion: 0,
-				invalidateSessions: () => {},
-			}}
-		>
-			<NavContent />
-		</WorkspaceContextProvider>,
+		<StaticHistory page={PAGE}>
+			<WorkspaceContextProvider>
+				<NavContent />
+			</WorkspaceContextProvider>
+		</StaticHistory>,
 	);
 	assert.match(markup, /新对话/);
-	assert.match(markup, /最近记录/);
-	assert.match(markup, /合成对话/);
+	assert.match(visibleText(markup), /最近记录.*推荐算法对话.*独立搜索/);
+});
+
+test("点开历史里的一段对话：选中它并打开助手", async () => {
+	let selected: string | null = null;
+	let opened = false;
+	const host = await mount(
+		WORKBENCH,
+		<StaticHistory page={PAGE}>
+			<WorkspaceContextProvider
+				onOpenChange={(open) => {
+					opened = open;
+				}}
+				open={false}
+				session={{
+					activeSessionId: null,
+					selectSession: (id) => {
+						selected = id;
+					},
+				}}
+			>
+				<NavContent />
+			</WorkspaceContextProvider>
+		</StaticHistory>,
+	);
+	const item = [...host.querySelectorAll("button")].find((el) =>
+		el.textContent?.includes("推荐算法对话"),
+	);
+	assert.ok(item);
+	await act(async () => item.click());
+	assert.equal(selected, "a");
+	assert.equal(opened, true);
 });
 
 test("助手画布保留没有选项的理解说明", async () => {
@@ -982,25 +1002,9 @@ test("助手画布保留没有选项的理解说明", async () => {
 	}
 });
 
-test("宽度预算保留 420px 画布，缩小后仍记住首选宽度", async () => {
-	const { assistantBudget } = await import("#/routes/-lib/nav-prefs");
-	const prefs = navPrefsOf("aw=540&w=280");
-	assert.deepEqual(assistantBudget(1060, true, prefs), {
-		assistantMaxWidth: 360,
-		canDockAssistant: true,
-	});
-	assert.equal(assistantBudget(1059, true, prefs).canDockAssistant, false);
-	assert.equal(assistantBudget(1440, false, prefs).canDockAssistant, false);
-	assert.equal(
-		assistantBudget(1024, true, { ...prefs, collapsed: true })
-			.assistantMaxWidth,
-		560,
-	);
-	assert.equal(prefs.assistantWidth, 540);
-});
-
 test("桌面详情仅停靠在内容卡片，开关助手保留人员与地址", async () => {
 	const { DetailDrawer } = await import("#/components/detail-drawer");
+	const { WorkspaceSplit } = await import("#/components/ui/app-layout");
 	const { usePublishWorkspaceContext } = await import(
 		"#/components/workspace-context"
 	);
@@ -1020,10 +1024,18 @@ test("桌面详情仅停靠在内容卡片，开关助手保留人员与地址",
 		const host = await mount(
 			WORKBENCH,
 			<AppShell>
-				<PageHeader title="外部人才库" />
-				<DetailDrawer close={() => assert.fail("详情被意外关闭")} title="档案">
-					<Profile />
-				</DetailDrawer>
+				<WorkspaceSplit
+					detail={
+						<DetailDrawer
+							close={() => assert.fail("详情被意外关闭")}
+							title="档案"
+						>
+							<Profile />
+						</DetailDrawer>
+					}
+				>
+					<PageHeader title="外部人才库" />
+				</WorkspaceSplit>
 			</AppShell>,
 			undefined,
 			"/candidates/p1",
@@ -1054,34 +1066,13 @@ test("桌面详情仅停靠在内容卡片，开关助手保留人员与地址",
 	}
 });
 
-test("快捷命令只给一个 AI 入口，匹配对话可直接打开", async () => {
+test("快捷命令只给一个 AI 入口", async () => {
 	const { GlobalCommandMenu } = await import(
 		"#/routes/-components/global-command"
 	);
-	const session = {
-		id: "a",
-		title: "推荐算法对话",
-		updatedAt: "2026-10-01T00:00:00Z",
-		createdAt: "2026-09-30T00:00:00Z",
-		searchRootId: null,
-		searchRootIds: [],
-		latestTurnId: null,
-		running: false,
-	};
-	let selected: string | null = null;
 	await mount(
 		WORKBENCH,
-		<WorkspaceContextProvider
-			index={{
-				sessions: [session],
-				activeSessionId: null,
-				selectSession: (id) => {
-					selected = id;
-				},
-				sessionsVersion: 0,
-				invalidateSessions: () => {},
-			}}
-		>
+		<WorkspaceContextProvider>
 			<GlobalCommandMenu open onOpenChange={() => {}} />
 		</WorkspaceContextProvider>,
 	);
@@ -1097,10 +1088,4 @@ test("快捷命令只给一个 AI 入口，匹配对话可直接打开", async (
 	const popup = document.querySelector(".ui-command-popup");
 	assert.match(popup?.textContent ?? "", /交给 AI 助手：「推荐算法」/);
 	assert.doesNotMatch(popup?.textContent ?? "", /发起 AI 搜索/);
-	const item = Array.from(popup?.querySelectorAll("button") ?? []).find((el) =>
-		el.textContent?.includes("推荐算法对话"),
-	);
-	assert.ok(item);
-	await act(async () => item.click());
-	assert.equal(selected, "a");
 });

@@ -4,8 +4,9 @@ import {
 	educationRank,
 	parseGraduationYear,
 } from "#/kernel/education";
+import type { CompanyMeta } from "#/kernel/experience";
 import { orgPathOf } from "#/kernel/org";
-import { type CompanyMeta, ORDINAL_STREAM } from "#/platform/db/schema";
+import { ORDINAL_STREAM } from "#/kernel/search/ordinal";
 import type {
 	SourceAssignment,
 	SourceCompany,
@@ -95,6 +96,8 @@ export type CompanyRow = {
 };
 
 export type CompanyAliasRow = { raw_name: string; company: string };
+/** 经历上的公司写法对到哪家声明的公司；对不上或有歧义时为 undefined。 */
+export type CompanyResolver = (spelling: string) => string | undefined;
 
 export const UNEMPLOYED = "待业";
 
@@ -785,6 +788,7 @@ function buildCompanies(
 	industries: IndustryRow[];
 	companies: CompanyRow[];
 	aliases: CompanyAliasRow[];
+	resolveCompany: CompanyResolver;
 } {
 	const parentOf = industryTree(data.industries);
 
@@ -831,6 +835,7 @@ function buildCompanies(
 	}
 
 	const byAlias = new Map<string, Set<string>>();
+	const spellings = new Set<string>(known.keys());
 	for (const [index, row] of data.companyAliases.entries()) {
 		const where = `数据源的 company_aliases 第 ${index + 1} 行`;
 		const key = nameKey(row.raw_name);
@@ -838,6 +843,7 @@ function buildCompanies(
 		declared(row.company, where);
 		const targets = byAlias.get(key) ?? new Set();
 		byAlias.set(key, targets.add(row.company.trim()));
+		spellings.add(row.raw_name.trim());
 	}
 	const byName = new Map<string, Set<string>>();
 	for (const name of known.keys()) {
@@ -846,15 +852,25 @@ function buildCompanies(
 	}
 	const only = (targets: Set<string> | undefined) =>
 		targets?.size === 1 ? [...targets][0] : undefined;
+	/** 先按别名、再按规范名对，不分大小写和首尾空白；别名对到不止一家时哪家都不算。 */
+	const resolveCompany = (spelling: string) => {
+		const key = nameKey(spelling);
+		const aliased = byAlias.get(key);
+		if (aliased) return only(aliased);
+		return known.has(spelling.trim()) ? spelling.trim() : only(byName.get(key));
+	};
 
-	const worked = outside.filter((row) => !row.unemployed && row.company);
+	// 公司知识不依赖谁待过：声明的公司、别名与规范名本身都成立，外部人才库的经历才能对上。
 	const aliases = new Map<string, string>();
+	for (const spelling of spellings) {
+		const company = resolveCompany(spelling);
+		if (company) aliases.set(spelling, company);
+	}
+	const worked = outside.filter((row) => !row.unemployed && row.company);
 	const unresolved = new Map<string, Set<string>>();
 	let resolvedSegments = 0;
 	for (const row of worked) {
-		const key = nameKey(row.company);
-		const aliased = byAlias.get(key);
-		const company = aliased ? only(aliased) : only(byName.get(key));
+		const company = resolveCompany(row.company);
 		if (company) {
 			aliases.set(row.company, company);
 			resolvedSegments++;
@@ -865,28 +881,28 @@ function buildCompanies(
 			);
 	}
 
-	const companies = [...new Set(aliases.values())].sort().map((name) => {
-		const company = declared(name, "公司知识");
-		return {
-			name,
-			group_name: company.group,
-			industries: withAncestors(company.industries, parentOf),
-			main_industries: withAncestors(company.main, parentOf),
-			circles: [...company.circles].sort(),
-		};
-	});
+	const companies = [...known].sort().map(([name, company]) => ({
+		name,
+		group_name: company.group,
+		industries: withAncestors(company.industries, parentOf),
+		main_industries: withAncestors(company.main, parentOf),
+		circles: [...company.circles].sort(),
+	}));
 
 	if (known.size > 0) {
-		const labelled = worked.filter((row) => {
-			const company = aliases.get(row.company);
-			return company && declared(company, "公司知识").industries.size > 0;
-		}).length;
-		report(
-			`  公司 ${companies.length} 家：入职前 ${worked.length} 段里 ${resolvedSegments} 段对上了公司，${labelled} 段有行业`,
-		);
+		report(`  公司 ${companies.length} 家，认得的写法 ${aliases.size} 种`);
 		const ambiguous = [...byAlias.values()].filter((t) => t.size > 1).length;
 		if (ambiguous)
 			report(`  别名对到不止一家公司 ${ambiguous} 种写法，这些写法不算`);
+		if (worked.length > 0) {
+			const labelled = worked.filter((row) => {
+				const company = aliases.get(row.company);
+				return company && declared(company, "公司知识").industries.size > 0;
+			}).length;
+			report(
+				`  入职前 ${worked.length} 段里 ${resolvedSegments} 段对上了公司，${labelled} 段有行业`,
+			);
+		}
 		if (unresolved.size) {
 			const byPeople = [...unresolved]
 				.map(([name, people]) => [name, people.size] as const)
@@ -906,6 +922,7 @@ function buildCompanies(
 		aliases: [...aliases]
 			.map(([raw_name, company]) => ({ raw_name, company }))
 			.sort((a, b) => a.raw_name.localeCompare(b.raw_name)),
+		resolveCompany,
 	};
 }
 
@@ -924,6 +941,7 @@ export function build(
 	industries: IndustryRow[];
 	companies: CompanyRow[];
 	companyAliases: CompanyAliasRow[];
+	resolveCompany: CompanyResolver;
 } {
 	let profiles = normalizeProfiles(data.employees, report);
 	profiles = reject(
@@ -1047,6 +1065,7 @@ export function build(
 		industries: knowledge.industries,
 		companies: knowledge.companies,
 		companyAliases: knowledge.aliases,
+		resolveCompany: knowledge.resolveCompany,
 	};
 }
 

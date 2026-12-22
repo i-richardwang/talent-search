@@ -1,5 +1,5 @@
 /** schema、检索与前端共用的类型与说法，禁止引入服务端依赖。 */
-import type { Mode } from "./condition";
+import type { Mode } from "./query";
 
 export type Matched = { name: string; people: number };
 

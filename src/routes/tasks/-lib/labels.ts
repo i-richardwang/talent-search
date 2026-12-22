@@ -1,7 +1,6 @@
-import type { TaskRunView } from "#/capabilities/corpus/tasks";
 import type { StatusTone } from "#/components/status-badge";
 import { dots, elapsed } from "#/kernel/format";
-import type { TaskKind, TaskTrigger } from "#/kernel/task";
+import type { TaskKind, TaskRunView, TaskTrigger } from "#/kernel/task";
 
 const TRIGGER_LABEL: Record<TaskTrigger, string> = {
 	schedule: "定时计划",
@@ -22,6 +21,7 @@ export const RUN_STATUS: Record<
 	{ label: string; tone: StatusTone }
 > = {
 	running: { label: "正在运行", tone: "running" },
+	stopped: { label: "已停止", tone: "interrupted" },
 	interrupted: { label: "中断", tone: "interrupted" },
 	failed: { label: "失败", tone: "error" },
 	done: { label: "成功", tone: "success" },

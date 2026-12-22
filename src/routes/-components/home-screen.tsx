@@ -7,8 +7,6 @@ import {
 	SparklesIcon,
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import type { SearchMode } from "#/capabilities/search/turn-store";
-import type { homeLists } from "#/capabilities/sourcing/lists";
 import { SourcingListCard } from "#/components/sourcing-list-card";
 import { AppHome } from "#/components/ui/app-layout";
 import { Block, BlockLink } from "#/components/ui/block";
@@ -20,17 +18,18 @@ import {
 import { Icon } from "#/components/ui/icon";
 import { TextLink } from "#/components/ui/text-link";
 import { useViewerPermissions } from "#/components/viewer-permissions";
+import { historyKey } from "#/kernel/history";
 import type { QueryInput } from "#/kernel/search/spec";
+import type { HomeList } from "#/kernel/sourcing-list";
 import { candidateSearch } from "../-lib/candidate-search";
+import { useHistory } from "../-lib/history";
 import {
 	ago,
 	HOME_RECENT_COUNT,
-	historyKey,
 	recentLabel,
 	recentSummary,
 } from "../-lib/recent";
-import { useHistory } from "../-lib/recents";
-import { ModeSelect } from "./mode-select";
+import { type Composer, ModeSelect } from "./mode-select";
 import { useNavControl } from "./nav-control";
 import { PageHeader } from "./page-header";
 import { HistoryLink, LoadFailed, recentIcon } from "./recent-item";
@@ -44,7 +43,7 @@ export function HomeScreen({
 	error,
 	onQuery,
 }: {
-	lists?: Awaited<ReturnType<typeof homeLists>>;
+	lists?: HomeList[];
 	todos?: { follow: number; imports: number } | null;
 	understanding: boolean;
 	asked: "keyword" | undefined;
@@ -57,21 +56,19 @@ export function HomeScreen({
 	const hasTodos = Boolean(todos && (todos.follow || todos.imports));
 	const dashboard = hasTodos || lists.length > 0;
 	const sidebarShowsRecent = Boolean(copilot && nav?.docked && nav?.expanded);
-	const mode: SearchMode =
-		(copilot || understanding) && asked !== "keyword"
-			? "conversation"
-			: "keyword";
+	const composer: Composer =
+		(copilot || understanding) && asked !== "keyword" ? "sentence" : "keyword";
 	return (
 		<ZeroState
 			error={error}
-			key={mode}
+			key={composer}
 			layout={(parts) => (
 				<AppHome
 					dashboard={dashboard}
 					header={<PageHeader title={null} />}
 					input={parts.input}
 					title={
-						copilot && mode === "conversation"
+						copilot && composer === "sentence"
 							? "今天想从哪里开始？"
 							: "想找什么样的人？"
 					}
@@ -128,11 +125,11 @@ export function HomeScreen({
 						: parts.starters}
 				</AppHome>
 			)}
-			mode={mode}
+			composer={composer}
 			assistant={copilot}
 			modeSelect={
 				(copilot || understanding) && (
-					<ModeSelect mode={mode} assistant={copilot} />
+					<ModeSelect composer={composer} assistant={copilot} />
 				)
 			}
 			onQuery={onQuery}
@@ -170,7 +167,8 @@ function TodoLink({
 
 function RecentBlock() {
 	const control = useNavControl();
-	const { page: recent, reload, copilot } = useHistory();
+	const { page: recent, reload } = useHistory();
+	const { copilot } = useViewerPermissions();
 	const shown = recent?.rows.slice(0, HOME_RECENT_COUNT) ?? [];
 	return (
 		<GroupBlock
@@ -188,17 +186,14 @@ function RecentBlock() {
 				<LoadFailed onRetry={reload} />
 			) : (
 				shown.map((record) =>
-					"id" in record ? (
+					record.kind === "session" ? (
 						<GroupBlockItem
 							key={historyKey(record)}
 							icon={SparklesIcon}
 							title={record.title || "新对话"}
 							loading={record.running}
 							render={<HistoryLink session={record} />}
-							extra={ago({
-								ageSeconds: (Date.now() - Date.parse(record.updatedAt)) / 1000,
-								at: record.updatedAt,
-							})}
+							extra={<span title={record.at}>{ago(record)}</span>}
 						/>
 					) : (
 						<GroupBlockItem

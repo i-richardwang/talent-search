@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import type { Query, QueryCondition } from "#/kernel/search/query";
-import { account, ORG, seed, setup } from "./fixture";
+import { UI_ORIGIN } from "#/kernel/audit";
+import { TRUE } from "#/kernel/search/predicate";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
+import { account, addSource, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
@@ -11,9 +13,10 @@ const { findPhrases, suggest } = await import("#/capabilities/search/search");
 const { discover } = await import("#/capabilities/search/discover");
 const { listTerms } = await import("#/capabilities/corpus/terms");
 const { personDetail, peoplePage } = await import("#/capabilities/people/data");
-const { readSegmentTexts } = await import("#/capabilities/search/judged");
+const { readSegments, segmentTexts } = await import(
+	"#/capabilities/search/judged"
+);
 const { createTurn } = await import("#/capabilities/search/turn-store");
-const { emptySpec } = await import("#/kernel/search/spec");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
 
@@ -58,27 +61,29 @@ before(async () => {
 		{ personId: "N1", name: "合成无部门丙", org: "", segments: [] },
 	]);
 	const { pool } = await import("#/platform/db");
-	await pool.query("update experience set extract_prompt_hash=person_id");
+	await pool.query("update experience set extract_applied=person_id");
 	ride = await account("hr.ride", [RIDE]);
 	none = await account("hr.none", []);
-	chain = (await createTurn(ride, { kind: "spec", spec: emptySpec() })).turnId;
+	chain = (
+		await createTurn(ride, { kind: "spec", spec: query(everyone) }, UI_ORIGIN)
+	).turnId;
 });
 
-const query = (...conditions: QueryCondition[]): Query => ({ conditions });
+const query = (...conditions: QueryCondition[]): SearchSpec => ({ conditions });
 const dispatch: QueryCondition = {
 	id: "w",
 	label: "运力调度",
 	mode: "must",
 	from: "experience",
 	seek: { patterns: ["运力调度"] },
-	where: "true",
+	predicate: TRUE,
 };
 const everyone: QueryCondition = {
 	id: "p",
 	label: "任何人",
 	mode: "must",
 	from: "person",
-	where: "true",
+	predicate: TRUE,
 };
 const ids = (list: { person: { personId: string } }[]) =>
 	list.map((r) => r.person.personId).sort();
@@ -156,16 +161,65 @@ describe("查询理解的工具和读经历", () => {
 		const { rows } = await db.execute<{ id: number; person_id: string }>(
 			sql`select id, person_id from experience`,
 		);
-		const texts = await withCorpusSnapshot({ chain }, (store) =>
-			readSegmentTexts(
+		const segments = await withCorpusSnapshot({ chain }, (store) =>
+			readSegments(
 				store,
 				rows.map((r) => r.id),
 			),
 		);
 		assert.deepEqual(
-			[...texts.keys()],
+			segments.map((s) => s.id),
 			rows.filter((r) => r.person_id === "R1").map((r) => r.id),
 		);
+	});
+});
+
+describe("交给模型的经历文字不因查看者而异", () => {
+	test("别名、工号和联系方式登记在查看者看不到的资料里，也照样遮掉", async () => {
+		await addSource({
+			personId: "R1",
+			kind: "recruiting_batch",
+			range: { visibility: "org", orgPath: `${ORG}>金融事业部` },
+			parsed: {
+				name: "合成曾用名",
+				contacts: { phone: "", email: "", wechat: "former_handle" },
+				education: "",
+				school: "",
+				major: "",
+				graduationYear: null,
+				recruitment: "",
+				experiences: [],
+			},
+		});
+		const { pool } = await import("#/platform/db");
+		const {
+			rows: [who],
+		} = await pool.query<{ id: number; emp_id: string }>(
+			`update experience e set description=$1 || m.emp_id from employment m
+			 where e.person_id='R1' and m.person_id='R1' returning e.id, m.emp_id`,
+			["合成曾用名（合成出行甲，former_handle）负责运力调度，工号 "],
+		);
+		assert.ok(who);
+		const seen = async (account: string) => {
+			const { turnId } = await createTurn(
+				account,
+				{
+					kind: "spec",
+					spec: query(everyone),
+				},
+				UI_ORIGIN,
+			);
+			const segments = await withCorpusSnapshot({ chain: turnId }, (store) =>
+				readSegments(store, [who.id]),
+			);
+			return (await segmentTexts(segments)).get(who.id)?.text;
+		};
+		const text = await seen(ride);
+		assert.match(
+			text ?? "",
+			/\*\*\*（\*\*\*，\*\*\*）负责运力调度，工号 \*\*\*$/,
+		);
+		assert.equal(text, await seen(await account("hr.all", [ORG])));
 	});
 });
 
@@ -181,7 +235,7 @@ describe("没有声明替谁读", () => {
 describe("范围跟着人现在在哪", () => {
 	test("调进出行的人，下一次读取就在出行的范围里", async () => {
 		await db.execute(
-			sql`update employment set cur_dept_path = ${`${RIDE}>风控部`} where person_id = 'F1'`,
+			sql`update profile_source set org_path = ${`${RIDE}>风控部`} where person_id = 'F1' and source_kind = 'hris'`,
 		);
 		assert.deepEqual(ids((await execute(query(dispatch), chain)).results), [
 			"F1",

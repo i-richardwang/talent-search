@@ -1,13 +1,13 @@
 import "@tanstack/react-start/server-only";
 import { and, eq } from "drizzle-orm";
+import { DomainError } from "#/kernel/errors";
+import type { SearchFilters } from "#/kernel/search/params";
 import { VERIFY_PEOPLE_MAX } from "#/kernel/search/verification";
 import { db } from "#/platform/db";
 import { searchTurn } from "#/platform/db/schema";
 import { withCorpusSnapshot } from "#/platform/db/snapshot";
-import { queryOfSpec } from "./compile";
 import { verificationInputs } from "./execute";
-import { readSegmentTexts } from "./judged";
-import type { SearchFilters } from "./params";
+import { readSegments, segmentTexts } from "./judged";
 import { rubricVersion } from "./verdict";
 
 export { VERIFY_PEOPLE_MAX };
@@ -17,6 +17,7 @@ export async function loadVerificationPlan(
 	turnId: string,
 	personIds: readonly string[],
 	filters: SearchFilters = {},
+	{ force = false }: { force?: boolean } = {},
 ) {
 	const ids = [...new Set(personIds)];
 	if (!ids.length || ids.length > VERIFY_PEOPLE_MAX)
@@ -27,39 +28,46 @@ export async function loadVerificationPlan(
 		.where(and(eq(searchTurn.ownerId, ownerId), eq(searchTurn.id, turnId)));
 	if (!turn) return null;
 	if (!turn.spec) return { ready: false as const };
-	const query = queryOfSpec(turn.spec);
+	const { spec } = turn;
 	const version = rubricVersion();
-	return withCorpusSnapshot({ chain: turn.chain }, async (store) => {
-		const people = await verificationInputs(store, query, filters, ids);
-		const pending = people.flatMap((p) =>
-			p.claims.flatMap((c) => c.segments.filter((s) => !s.result)),
-		);
-		const texts = await readSegmentTexts(store, [
-			...new Set(pending.map((s) => s.experienceId)),
-		]);
-		return {
-			ready: true as const,
-			version,
-			people: people.map(({ personId, claims }) => ({
-				personId,
-				claims: claims.map((c) => ({
-					...c,
-					pending: c.segments
-						.filter((s) => !s.result)
-						.map(({ experienceId }) => {
-							const text = texts.get(experienceId);
-							if (!text) throw new Error("经历不可见");
-							return {
-								experienceId,
-								segmentText: text.text,
-								content: text.content,
-								redact: text.redact,
-							};
-						}),
-				})),
+	// 重新核验时已有结论的段也重读一遍，新结论覆盖旧结论。
+	const unsettled = <S extends { result: unknown }>(segments: S[]) =>
+		force ? segments : segments.filter((s) => !s.result);
+	const { people, segments } = await withCorpusSnapshot(
+		{ chain: turn.chain },
+		async (store) => {
+			const people = await verificationInputs(store, spec, filters, ids);
+			const pending = people.flatMap((p) =>
+				p.claims.flatMap((c) => unsettled(c.segments)),
+			);
+			const segments = await readSegments(store, [
+				...new Set(pending.map((s) => s.experienceId)),
+			]);
+			return { people, segments };
+		},
+	);
+	const texts = await segmentTexts(segments);
+	return {
+		ready: true as const,
+		version,
+		force,
+		people: people.map(({ personId, claims }) => ({
+			personId,
+			claims: claims.map((c) => ({
+				...c,
+				pending: unsettled(c.segments).map(({ experienceId }) => {
+					const text = texts.get(experienceId);
+					if (!text) throw new DomainError("经历不可见");
+					return {
+						experienceId,
+						segmentText: text.text,
+						content: text.content,
+						redact: text.redact,
+					};
+				}),
 			})),
-		};
-	});
+		})),
+	};
 }
 export type VerificationPlan = Extract<
 	Awaited<ReturnType<typeof loadVerificationPlan>>,

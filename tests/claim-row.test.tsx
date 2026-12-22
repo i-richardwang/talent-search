@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ClaimBasis, Evidence } from "#/capabilities/search/result";
+import type { ClaimBasis, Evidence } from "#/kernel/search/result";
 import { ClaimRow } from "#/routes/s/$turnId/-components/claim-evidence";
 import type { ClaimLine } from "#/routes/s/$turnId/-lib/claim-lines";
-import { compiledClaim } from "./conditions";
+import { claim } from "./conditions";
 import { visibleText } from "./render";
 import { evidence } from "./rows";
 
-const claim = compiledClaim("商家服务");
+const service = claim("商家服务");
 
 const basis = (over: Partial<ClaimBasis> = {}): ClaimBasis => ({
 	months: 38,
@@ -22,7 +22,9 @@ const seen = (
 	shown?: { place: string; title: string },
 ) =>
 	visibleText(
-		renderToStaticMarkup(<ClaimRow lines={[{ claim, found }]} shown={shown} />),
+		renderToStaticMarkup(
+			<ClaimRow lines={[{ claim: service, found }]} shown={shown} />,
+		),
 	);
 
 const past: Partial<Evidence> = {
@@ -39,7 +41,7 @@ describe("名单一行的第二行", () => {
 			basis: basis({ endDate: "2020-01-01" }),
 		});
 		assert.equal(text, "某公司 · 算法工程师 · 外部 3.2 年");
-		assert.ok(!text.includes(claim.label));
+		assert.ok(!text.includes(service.label));
 	});
 
 	test("凭的是现在这份任职：不重抄部门和岗位", () => {

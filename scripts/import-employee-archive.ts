@@ -1,11 +1,16 @@
-/** 在已恢复的旧库副本上运行。来源 schema 只读，目标为空且已由 db:push 建好。 */
+/** 在已恢复的旧库副本上运行。来源 schema 只读，目标为空且已由 db:migrate 建好。 */
 import "@tanstack/react-start/server-only";
+import { parseArgs } from "node:util";
 import type { PoolClient } from "pg";
-import { deriveStandard } from "#/capabilities/corpus/derive-standard";
-import { phraseContentSql } from "#/capabilities/corpus/phrases";
+import {
+	deriveStandard,
+	FAILED_MARK,
+	TEXT_APPLIED,
+} from "#/capabilities/corpus/derive-standard";
+import { RUN_INTERRUPTED } from "#/kernel/run";
 import { pool } from "#/platform/db";
-import { corpusTransaction } from "#/platform/db/corpus-session";
-import { upgradePersonQueries } from "./upgrade-person-queries";
+import { withTransaction } from "#/platform/db/transaction";
+import { upgradeSearchSpecs } from "./upgrade-search-specs";
 
 function ident(name: string) {
 	return `"${name.replaceAll('"', '""')}"`;
@@ -37,15 +42,12 @@ const commonBefore = [
 	"company",
 	"company_alias",
 	"term",
-	"review_word",
-	"embedding_cache",
-	"completion_cache",
 	"derive_schedule",
 ];
-async function importEmployeeArchive(archive: string) {
+async function importEmployeeArchive(archive: string, retire: boolean) {
 	if (!/^[a-z_][a-z_0-9]{0,62}$/.test(archive))
 		throw new Error("无效的源 schema 名");
-	return corpusTransaction(async (c) => {
+	return withTransaction(async (c) => {
 		const target =
 			(await c.query<{ name: string }>("select current_schema() as name"))
 				.rows[0]?.name ?? "";
@@ -80,65 +82,82 @@ async function importEmployeeArchive(archive: string) {
 				select ${select.join(",")} from ${src}.${ident(source)} s ${from}`);
 		}
 		for (const table of commonBefore) await copy(table);
-		await copy("search_turn", "search_turn", "", {
-			...Object.fromEntries(
-				["attempt", "attempt_started_at", "attempt_fault", "trace"].map(
-					(column) => [
-						column,
-						`case when s.raw_text is not null then s.${ident(column)} end`,
-					],
-				),
-			),
-			attempt_done: "s.raw_text is not null and s.spec is not null",
+		// 理解过程只随理解完的一轮保留；没理解完的旧记录没有运行，页面上按没有完成呈现，可以重试。
+		await c.query(
+			`create temp table archive_spec on commit drop as
+			select id, case when spec ? 'query' then spec->'query' else spec end as spec from ${src}.search_turn`,
+		);
+		const queries = await upgradeSearchSpecs(c, {
+			table: "archive_spec",
+			retire,
 		});
-		await copy("task_run", "task_run", "", {
+		await copy("search_turn", "search_turn", "join archive_spec q using(id)", {
+			spec: "q.spec",
+			trace:
+				"case when s.raw_text is not null and s.spec is not null then s.trace end",
+		});
+		await c.query(
+			`create temp table archive_task on commit drop as select id,gen_random_uuid()::text as run_id from ${src}.task_run`,
+		);
+		await c.query(`insert into run(id,kind,subject_id,status,lease_until,error,created_at,finished_at)
+			select m.run_id,s.kind,s.kind,
+				case when s.finished_at is not null and s.error is null then 'done' else 'failed' end,
+				coalesce(s.finished_at,s.started_at),
+				case when s.finished_at is null then '${RUN_INTERRUPTED}' else s.error end,
+				s.started_at,coalesce(s.finished_at,s.started_at)
+			from ${src}.task_run s join archive_task m using(id)`);
+		await c.query(`insert into run_event(run_id,seq,type,payload)
+			select m.run_id,line.at,'log',to_jsonb(line.text)
+			from ${src}.task_run s join archive_task m using(id)
+			cross join lateral unnest(s.log) with ordinality as line(text,at)`);
+		await copy("task_run", "task_run", "join archive_task m using(id)", {
+			run_id: "m.run_id",
 			trigger: "null",
 			processed: "null",
 			request_event_id: "null",
 		});
-		const queries = await upgradePersonQueries(c);
 		await c.query(`create temp table archive_person on commit drop as select emp_id,gen_random_uuid()::text as person_id from
 			(select emp_id from ${src}.employee union select emp_id from ${src}.audit_event where emp_id is not null) u`);
 		await c.query("create unique index on archive_person(emp_id)");
 		const linked = "join archive_person m using(emp_id)";
+		const HRIS_SOURCE =
+			"(select f.id from profile_source f where f.person_id=m.person_id and f.source_kind='hris')";
 		const people = await copy("person", "employee", linked, {
 			person_id: "m.person_id",
+			is_employee: "true",
 		});
-		await copy("employment", "employee", linked, { person_id: "m.person_id" });
+		await c.query(`insert into profile_source(person_id,source_kind,visibility,org_path,active,captured_day,
+				name,education_level,education_rank,school,major,graduation_year,school_tier,overseas_educated,recruitment)
+			select m.person_id,'hris','org',s.cur_dept_path,true,(now() at time zone 'UTC')::date,
+				s.name,s.education_level,s.education_rank,s.school,s.major,s.graduation_year,s.school_tier,s.overseas_educated,s.recruitment
+			from ${src}.employee s ${linked}`);
+		await copy("employment", "employee", linked, {
+			person_id: "m.person_id",
+			source_id: HRIS_SOURCE,
+		});
 		await c.query(
-			"insert into person_identity(person_id,kind,value) select person_id,'emp_id',emp_id from employment",
-		);
-		await c.query(
-			"insert into profile_source(source_kind,person_id) select 'hris',person_id from person",
+			"insert into person_identity(source_id,person_id,kind,value) select source_id,person_id,'emp_id',emp_id from employment",
 		);
 		const work = await copy("experience", "experience", linked, {
 			person_id: "m.person_id",
-			extract_version: "null",
-			extract_prompt_hash: "null",
-			extract_content_hash: "null",
-			extract_failed: "false",
-			align_version: "null",
-			align_prompt_hash: "null",
-			align_catalog_hash: "null",
-			align_failed: "false",
+			source_id: HRIS_SOURCE,
+			extract_applied: "null",
+			align_applied: "null",
 		});
-		await c.query(
-			"insert into profile_experience(profile_id,person_id,experience_id) select f.id,e.person_id,e.id from experience e join profile_source f using(person_id) where f.source_kind='hris'",
-		);
 		await copy("employee_record", "employee_record", linked, {
 			person_id: "m.person_id",
 		});
 		await copy("phrase");
 		await copy("experience_phrase");
-		const { catalogHash } = await deriveStandard(c);
+		// 旧库的解析结果没有结论可搬，水位记成当前语义版本下的旧结果：不重新问模型，--refresh-* 时再按新版本取结论。
+		const standard = await deriveStandard(c);
 		await c.query(
 			`update experience e set
-				extract_version=case when source.model_processed then 1 end,
-				align_version=case when source.model_processed then 1 end,
-				align_catalog_hash=case when source.model_processed then $1 end,
-				extract_failed=source.unanswered and source.uses_description,
-				align_failed=source.unanswered and not source.uses_description,
-				extract_content_hash=case when source.indexed then ${phraseContentSql} end
+				extract_applied=case
+					when source.model_processed then $1 || case when source.unanswered and source.uses_description then '${FAILED_MARK}' else '' end
+					when source.indexed then '${TEXT_APPLIED}' end,
+				align_applied=case when source.model_processed
+					then $3 || case when source.unanswered and not source.uses_description then '${FAILED_MARK}' else '' end end
 			from (
 				select old.id, old.unanswered,
 					old.derived_identity <> $2 as model_processed,
@@ -150,7 +169,11 @@ async function importEmployeeArchive(archive: string) {
 					from experience_phrase group by experience_id
 				) p on p.experience_id=old.id
 			) source where e.id=source.id`,
-			[catalogHash, ARCHIVE_TEXT_IDENTITY],
+			[
+				`${standard.extract.current}legacy`,
+				ARCHIVE_TEXT_IDENTITY,
+				`${standard.align.current}legacy`,
+			],
 		);
 		const audits = await copy(
 			"audit_event",
@@ -177,10 +200,18 @@ async function importEmployeeArchive(archive: string) {
 }
 if (import.meta.main) {
 	try {
-		const source = process.argv[2];
+		const { positionals, values } = parseArgs({
+			allowPositionals: true,
+			options: { "drop-unsupported": { type: "boolean", default: false } },
+		});
+		const [source] = positionals;
 		if (!source)
-			throw new Error("用法：bun run db:import-employees 旧库的只读源schema");
-		console.log(await importEmployeeArchive(source));
+			throw new Error(
+				"用法：bun run db:import-employees 旧库的只读源schema [--drop-unsupported]",
+			);
+		console.log(
+			await importEmployeeArchive(source, values["drop-unsupported"]),
+		);
 	} finally {
 		await pool.end();
 	}

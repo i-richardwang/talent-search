@@ -4,7 +4,6 @@ import {
 	type Abilities,
 	type Ability,
 	abilitiesOf,
-	canWriteWorkspace,
 	isAdmin,
 	type PoolAccess,
 	poolAccessOf,
@@ -26,7 +25,6 @@ export type Actor = {
 	username: string;
 	admin: boolean;
 	abilities: Abilities;
-	canWrite: boolean;
 	auth: ActorAuth;
 };
 
@@ -53,9 +51,6 @@ export function actorOf(
 		username: account.username,
 		admin: isAdmin(account.role),
 		abilities: effective,
-		canWrite:
-			auth.kind === "session" ||
-			(auth.scope === "operate" && canWriteWorkspace(effective)),
 		auth,
 	};
 }
@@ -83,6 +78,7 @@ export async function viewer(headers: Headers): Promise<Actor | null> {
 const ADMIN_REQUIRED = "仅管理员可以操作";
 const DENIED_REASON: Record<Ability, string> = {
 	"pool:read": "需要外部人才库查看权限",
+	"pool:followups:read": "需要外部人才库维护权限",
 	"pool:operate": "需要外部人才库维护权限",
 	"list:read": "需要寻访清单查看权限",
 	"list:write": "需要寻访清单编辑权限",

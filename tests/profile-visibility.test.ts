@@ -3,10 +3,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
-import { contactKeys } from "#/capabilities/ingestion/contacts";
+import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
 import type { Resume } from "#/kernel/resume";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
+import { contactKeys } from "#/platform/db/identity-keys";
 import { answerResume, OWNER, setup } from "./fixture";
 import {
 	seedRecruitingScope,
@@ -16,7 +16,7 @@ import {
 } from "./recruiting-fixture";
 import { pdf } from "./synthetic-pdf";
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 const dir = await mkdtemp(join(tmpdir(), "talent-range-"));
 process.env.TALENT_FILES_DIR = dir;
 after(async () => {
@@ -28,12 +28,24 @@ const { pool } = await import("#/platform/db");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { importRecruitingBatch } = await import(
-	"#/capabilities/corpus/recruiting-import"
+	"#/capabilities/ingestion/recruiting-import"
 );
 const { personDetail } = await import("#/capabilities/people/data");
 const { removeSource } = await import("#/capabilities/pool/candidates");
+const { runCommand } = await import("#/capabilities/executor");
+const { actorOf } = await import("#/platform/auth/access");
+const ownerActor = actorOf(
+	{
+		id: OWNER,
+		name: "合成账号",
+		username: "synthetic.owner",
+		role: null,
+		poolAccess: "operate",
+	},
+	{ kind: "session" },
+);
 const api = await import("#/capabilities/pool/talent-import");
-const { parseResume } = await import("#/agents/ingestion/resume-parser");
+const { resumeParser } = await import("#/agents/ingestion/resume-parser");
 
 const PEER = "range-peer";
 
@@ -56,7 +68,7 @@ async function upload(
 ) {
 	answerResume(resume);
 	const id = await api.uploadResume(OWNER, range, "合成.pdf", pdf(token));
-	await api.processNextResume(parseResume);
+	await api.processNextResume(resumeParser);
 	return (
 		await pool.query<{ id: string; status: string; person_id: string }>(
 			"select id,status,person_id from resume_import where id=$1",
@@ -346,9 +358,9 @@ test("同一可见范围删除最新一版后恢复上一版；别人上传的�
 		}),
 	});
 
-	assert.deepEqual(await removeSource(OWNER, previous.id), {
-		removedPerson: true,
-		needsDerive: false,
+	await runCommand(ownerActor, "ui", {
+		kind: "delete_source",
+		sourceId: previous.id,
 	});
 	assert.equal(await personDetail({ account: OWNER }, personId), null);
 	const leftovers = await pool.query<{ n: number }>(
@@ -361,12 +373,13 @@ test("同一可见范围删除最新一版后恢复上一版；别人上传的�
 	);
 	assert.equal(Number(leftovers.rows[0]?.n), 0);
 	const audits = await pool.query(
-		"select user_id from audit_event where action='talent-remove' and $1=any(person_ids)",
+		"select user_id,channel from audit_event where action='talent-remove' and $1=any(person_ids)",
 		[personId],
 	);
 	assert.deepEqual(
-		audits.rows.map((r) => r.user_id),
-		[OWNER, OWNER],
+		audits.rows,
+		[{ user_id: OWNER, channel: "ui" }],
+		"页面上的删除和业务改动一起记进审计",
 	);
 });
 
@@ -416,7 +429,7 @@ test("删除旧版不改变当前经历，不需要再解析", async () => {
 	assert.deepEqual((await readAs(OWNER, personId)).companies, ["戊乙公司"]);
 });
 
-test("同一份原件换到另一可见范围上传时重新解析，不带入原范围合并来的联系方式", async () => {
+test("同一份原件换到另一可见范围上传时复用的是文件本身的解析结果，不带入原范围合并来的联系方式", async () => {
 	const tech: ProfileRange = { visibility: "org", orgPath: TECH_ORG };
 	const privatePhone = "13900004444";
 	const base = {
@@ -451,24 +464,28 @@ test("同一份原件换到另一可见范围上传时重新解析，不带入�
 	const phones = async (visibility: string) =>
 		(
 			await pool.query<{ phone: string }>(
-				`select parsed#>>'{contacts,phone}' as phone from profile_source
+				`select contacts->>'phone' as phone from profile_source
 				 where person_id=$1 and visibility=$2 order by captured_at desc,seq desc`,
 				[personId, visibility],
 			)
 		).rows.map((r) => r.phone);
 	assert.deepEqual(await phones("org"), [privatePhone, privatePhone]);
 
-	const trace = answerResume(withoutPhone);
+	const trace = answerResume({
+		...withoutPhone,
+		contacts: { phone: "13900000000", email: "", wechat: "" },
+	});
 	const task = await api.uploadResume(
 		OWNER,
 		PUBLIC_RANGE,
 		"合成.pdf",
 		pdf("cross range v2"),
 	);
-	await api.processNextResume(parseResume);
-	assert.ok(
-		trace.tools.includes("submit_resume"),
-		"换了可见范围要重新解析原件",
+	await api.processNextResume(resumeParser);
+	assert.deepEqual(
+		trace.tools,
+		[],
+		"同一份文件已经解析过，换范围不再读一遍模型",
 	);
 	const republished = await pool.query<{ status: string }>(
 		"select status from resume_import where id=$1",
@@ -478,7 +495,7 @@ test("同一份原件换到另一可见范围上传时重新解析，不带入�
 		await api.decideImport(OWNER, task, { action: "link", personId });
 	assert.deepEqual(await phones("public"), [""]);
 	const publicIdentities = await pool.query<{ key: string }>(
-		"select kind||':'||value as key from person_identity where person_id=$1 and visibility='public' and kind in ('phone','email')",
+		"select i.kind||':'||i.value as key from person_identity i join profile_source s on s.id=i.source_id where i.person_id=$1 and s.visibility='public' and i.kind in ('phone','email')",
 		[personId],
 	);
 	assert.deepEqual(
@@ -567,7 +584,7 @@ test("批量导入按人和可见范围幂等，指定组织必须写明且在�
 		{ visibility: "org", org_path: TECH_ORG },
 	]);
 	const candidateIds = await pool.query(
-		"select visibility,org_path,value from person_identity where person_id=$1 and kind='candidate_id' order by visibility desc",
+		"select s.visibility,s.org_path,i.value from person_identity i join profile_source s on s.id=i.source_id where i.person_id=$1 and i.kind='candidate_id' order by s.visibility desc",
 		[personId],
 	);
 	assert.deepEqual(candidateIds.rows, [

@@ -3,16 +3,16 @@ import { createHash } from "node:crypto";
 import { after, before, describe, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExperienceRow } from "#/capabilities/corpus/pipeline";
-import type { TaskOutcome } from "#/capabilities/corpus/tasks";
+import type { TaskOutcome } from "#/kernel/task";
 import { answerChat, OWNER, seed, setup } from "./fixture";
 
-const teardown = await setup({ corpusWriter: true });
+const teardown = await setup();
 after(teardown);
 
 const { runTask } = await import("#/agents/corpus/tasks");
 const { tasksState, taskLog, deriveProgress, setAutomaticDerive } =
 	await import("#/capabilities/corpus/tasks");
-const { phrasePlan } = await import("#/capabilities/corpus/derive");
+const { phraseLinks } = await import("#/capabilities/corpus/derive");
 const { SYSTEM: EXTRACT_SYSTEM } = await import(
 	"#/capabilities/corpus/extract"
 );
@@ -21,12 +21,56 @@ async function underived() {
 	const { done, total } = await deriveProgress();
 	return total - done;
 }
-const { guideIdentity } = await import("#/capabilities/corpus/review-guide");
-const { acquireCorpusSession, corpusSessionOwners } = await import(
-	"#/platform/db/corpus-session"
+const { reviewVersion } = await import("#/capabilities/corpus/review-guide");
+const { collect } = await import("#/capabilities/corpus/judgment");
+const { claimReviewBatch, submitReviewItem } = await import(
+	"#/capabilities/corpus/work-queue"
 );
 const { db, pool } = await import("#/platform/db");
-const { auditEvent, taskRun } = await import("#/platform/db/schema");
+const { abortHeldRuns, requestCancelRun } = await import("#/platform/db/run");
+const { withTransaction } = await import("#/platform/db/transaction");
+
+/** 在运行表里占住某一类任务，模拟这一类任务正在别的实例上运行；返回的函数让它结束。 */
+async function occupyLane(kind: string) {
+	const { rows } = await pool.query<{ id: string }>(
+		"insert into run (kind, subject_id, lease_until) values ($1, $1, now() + interval '1 minute') returning id",
+		[kind],
+	);
+	return () =>
+		pool.query(
+			"update run set status = 'done', finished_at = now() where id = $1",
+			[rows[0]?.id],
+		);
+}
+
+/** 直接写一条任务记录和它的运行，不经任务本身。 */
+async function recorded(
+	kind: string,
+	state: "done" | "lost",
+	lines: string[] = [],
+) {
+	const { rows } = await pool.query<{ id: number }>(
+		`with x as (
+			insert into run (kind, subject_id, status, lease_until, finished_at)
+			values ($1, $1, $2, now() - interval '1 minute', $3) returning id
+		), logged as (
+			insert into run_event (run_id, seq, type, payload)
+			select x.id, line.at, 'log', to_jsonb(line.text)
+			from x, unnest($4::text[]) with ordinality as line(text, at)
+		)
+		insert into task_run (kind, run_id, source) select $1, id, 'test' from x returning id`,
+		[
+			kind,
+			state === "done" ? "done" : "running",
+			state === "done" ? new Date() : null,
+			lines,
+		],
+	);
+	const id = rows[0]?.id;
+	assert.ok(id);
+	return id;
+}
+const { auditEvent } = await import("#/platform/db/schema");
 const { sql } = await import("drizzle-orm");
 
 // 对齐测试直接从系统提示词提取首个序列，避免硬编码样例序列列表。
@@ -76,13 +120,22 @@ describe("同步与解析", () => {
 	});
 	after(() => restore());
 
-	test("已经有写者的时候后台任务当场放弃，而活性问的是锁", async () => {
-		const held = await acquireCorpusSession();
-		assert.ok(held);
-		assert.ok((await corpusSessionOwners()).length);
+	test("同一类任务正在跑：不等的触发当场放弃，等的排到它结束再跑；别的类不受影响", async () => {
+		const leave = await occupyLane("derive");
 		assert.equal(await runTask("derive", { trigger: "cli" }), null);
-		await held.release();
-		assert.equal((await corpusSessionOwners()).length, 0);
+		const other = await occupyLane("review");
+		await other();
+		let finished = false;
+		const queued = runTask("derive", { trigger: "cli", wait: true }).then(
+			(run) => {
+				finished = true;
+				return run;
+			},
+		);
+		await sleep(100);
+		assert.equal(finished, false);
+		await leave();
+		assert.equal((await queued)?.failure, null);
 	});
 
 	test("同步只搬原始的一半：人和段进来了，说法一条都没有", async () => {
@@ -120,13 +173,21 @@ describe("同步与解析", () => {
 			await setAutomaticDerive(OWNER, false);
 			delete process.env.DERIVE_SCHEDULE_ENABLED;
 			assert.ok((await underived()) > 0);
-			for (const trigger of ["schedule", "import", "result"] as const)
+			for (const trigger of ["schedule", "import"] as const)
 				assert.equal(await runTask("derive", { trigger }), null);
 			assert.equal(await count("task_run"), runs);
+			// 外部交回结果后的那一轮不归这个开关管，否则交回的结果永远落不了库。
 			const expected = await underived();
+			const delivered = await runTask("derive", { trigger: "result" });
+			assert.ok(delivered);
+			assert.equal(delivered.failure, null);
+			assert.equal((await taskLog(delivered.runId))?.processed, expected);
+			await db.execute(
+				sql`update experience set extract_applied=null where id=(select min(id) from experience)`,
+			);
 			const [request] = await db
 				.insert(auditEvent)
-				.values({ userId: OWNER, action: "request-derive" })
+				.values({ userId: OWNER, action: "request-derive", channel: "ui" })
 				.returning({ id: auditEvent.id });
 			assert.ok(request);
 			const manual = await runTask("derive", {
@@ -135,13 +196,13 @@ describe("同步与解析", () => {
 			});
 			assert.ok(manual);
 			assert.equal(manual.failure, null);
-			assert.equal((await taskLog(manual.runId))?.processed, expected);
+			assert.equal((await taskLog(manual.runId))?.processed, 1);
 			assert.equal(await enabled(), false);
 			await setAutomaticDerive(OWNER, true);
 			process.env.DERIVE_SCHEDULE_ENABLED = "false";
 			assert.equal(await enabled(), true);
 			await db.execute(
-				sql`update experience set extract_version=null where id=(select min(id) from experience)`,
+				sql`update experience set extract_applied=null where id=(select min(id) from experience)`,
 			);
 			assert.equal(
 				(await runTask("derive", { trigger: "schedule" }))?.failure,
@@ -178,17 +239,17 @@ describe("同步与解析", () => {
 			id: number;
 			content_key: string;
 			months: number;
-			version: number;
+			version: string;
 			edges: number;
 		}>(sql`
-			select id, content_key, months, extract_version as version,
+			select id, content_key, months, extract_applied as version,
 			(select count(*)::int from experience_phrase ep where ep.experience_id = e.id) as edges
 			from experience e where end_date is null and months > 12 order by id limit 1`);
 		const original = before.rows[0];
 		assert.ok(original);
 		await assert.rejects(
-			db.execute(sql`insert into profile_source(source_kind,person_id)
-			select 'hris',person_id from experience where id=${original.id}`),
+			db.execute(sql`insert into profile_source(source_kind,person_id,visibility,org_path,active,captured_day,name)
+			select 'hris',person_id,'org','',true,current_date,'' from experience where id=${original.id}`),
 			(e: Error) =>
 				(e.cause as { code?: string; constraint?: string })?.code === "23505" &&
 				(e.cause as { constraint?: string }).constraint ===
@@ -203,10 +264,10 @@ describe("同步与解析", () => {
 			id: number;
 			content_key: string;
 			months: number;
-			version: number;
+			version: string;
 			edges: number;
 		}>(sql`
-			select id, content_key, months, extract_version as version,
+			select id, content_key, months, extract_applied as version,
 			(select count(*)::int from experience_phrase ep where ep.experience_id = e.id) as edges
 			from experience e where id = ${original.id}`);
 		assert.deepEqual(after.rows[0], original);
@@ -257,7 +318,7 @@ describe("同步与解析", () => {
 			[one.personId],
 		);
 		await db.execute(
-			sql`update person set name = ${`含%号`} where person_id = ${one.personId}`,
+			sql`update profile_source set name = ${`含%号`} where person_id = ${one.personId}`,
 		);
 		assert.deepEqual(
 			(await peoplePage("all", "%", 1)).rows.map((row) => row.personId),
@@ -331,7 +392,7 @@ describe("同步与解析", () => {
 			createHash("sha256").update(String(i)).digest("hex"),
 		).join("");
 		await db.execute(sql`
-			update experience set description = ${long}, extract_version = null, align_version = null
+			update experience set description = ${long}, extract_applied = null, align_applied = null
 			where id = (select min(id) from experience where kind = 'external' and not unemployed)`);
 
 		const restoreLong = answerChat((system, prompt) =>
@@ -378,36 +439,29 @@ describe("同步与解析", () => {
 	});
 
 	test("中断的记录标记为中断，不影响下一次触发", async () => {
-		const [stale] = await db
-			.insert(taskRun)
-			.values({ kind: "review", log: ["跑到一半进程没了"] })
-			.returning({ id: taskRun.id });
-		assert.ok(stale);
+		const stale = {
+			id: await recorded("review", "lost", ["跑到一半进程没了"]),
+		};
 
 		const stopped = latest(await tasksState(), "review");
 		assert.equal(stopped?.id, stale.id);
 		assert.equal(stopped?.outcome, "interrupted");
 		assert.equal(stopped?.seconds, null);
 
-		const starting = await acquireCorpusSession();
-		assert.ok(starting);
-		try {
-			const states = await Promise.all(
-				Array.from({ length: 12 }, () => tasksState()),
-			);
-			assert.ok(states.every((state) => state.running));
-			assert.ok(
-				states.every(
-					(state) => latest(state, "review")?.outcome === "interrupted",
-				),
-			);
-		} finally {
-			await starting.release();
-		}
+		assert.equal((await tasksState()).running, false);
 
 		const run = await runTask("review", { trigger: "cli" });
 		assert.ok(run);
 		assert.equal(run.failure, null);
+		// 读的时候不改库；新一轮开始时才把租约过期的那一次改记成已中断，日志还在。
+		assert.equal(
+			await count(
+				"run",
+				`id = (select run_id from task_run where id = ${stale.id}) and status = 'failed' and error = 'interrupted'`,
+			),
+			1,
+		);
+		assert.deepEqual((await taskLog(stale.id))?.log, ["跑到一半进程没了"]);
 
 		const runs = lane(await tasksState(), "review").runs.rows;
 		assert.equal(runs[0]?.outcome, "done");
@@ -415,6 +469,44 @@ describe("同步与解析", () => {
 			runs.find((one) => one.id === stale.id)?.outcome,
 			"interrupted",
 		);
+	});
+
+	test("运行被停下：在途的模型调用当场取消，同步没开始写就不写，都记成已停止，下一次照常跑完", async () => {
+		await pool.query("delete from conclusion where kind = 'extract'");
+		await pool.query("update experience set extract_applied = null");
+		const asked = Promise.withResolvers<void>();
+		answerChat(() => {
+			asked.resolve();
+			return new Promise(() => {});
+		});
+		const deriving = runTask("derive", { trigger: "cli" });
+		await asked.promise;
+		assert.ok(await requestCancelRun({ kind: "derive", subjectId: "derive" }));
+		assert.match((await deriving)?.failure ?? "", /中止/);
+		const stopped = latest(await tasksState(), "derive");
+		assert.equal(stopped?.outcome, "stopped");
+		assert.equal(stopped?.error, null);
+		assert.ok(await underived());
+
+		await pool.query(
+			"insert into sequence_catalog (seq_l1, seq_l2) values ('合成', '同步会清掉它')",
+		);
+		const kept = () => count("sequence_catalog", "seq_l1 = '合成'");
+		const syncing = await runTask("sync", {
+			trigger: "cli",
+			echo: (line) => {
+				if (line.startsWith("切段与校验")) void abortHeldRuns();
+			},
+		});
+		assert.ok(syncing?.failure);
+		assert.equal(latest(await tasksState(), "sync")?.outcome, "stopped");
+		assert.equal(await kept(), 1);
+
+		restore = answers();
+		for (const kind of ["sync", "derive"] as const)
+			assert.equal((await runTask(kind, { trigger: "cli" }))?.failure, null);
+		assert.equal(await kept(), 0);
+		assert.equal(await underived(), 0);
 	});
 
 	test("跑失败时，那一行说得出为什么，连它的来由", async () => {
@@ -445,21 +537,42 @@ test("词表的判定生效，一条技能边都不动", async () => {
 	const previous = process.env.REVIEW_JUDGE;
 	process.env.REVIEW_JUDGE = "external";
 	const restore = answers();
-	try {
+	const judgedAs = async (
+		near: { word: string; people: number }[],
+		judgment: unknown,
+	) => {
 		await db.execute(sql`delete from review_word`);
-		await db.execute(sql`insert into review_word (guide_identity, word, people, near, judge, judgment) values (
-			${guideIdentity()}, '数据分析', 3, '[]'::jsonb, 'agent:test',
-			'{"why":"属于业务分析","kind":"属于","target":"业务分析"}'::jsonb)`);
+		await collect(pool, reviewVersion(), [
+			{ word: "数据分析", people: 3, writers: 3, near },
+		]);
+		const { words, guide } = await claimReviewBatch();
+		assert.deepEqual(
+			await submitReviewItem({
+				id: words[0]?.id,
+				guideIdentity: guide.identity,
+				judge: "test",
+				judgment,
+			}),
+			{ ok: true, submission: "accepted" },
+		);
+	};
+	try {
+		await judgedAs([], {
+			why: "属于业务分析",
+			kind: "属于",
+			target: "业务分析",
+		});
 		assert.equal((await runTask("review", { trigger: "cli" }))?.failure, null);
 		assert.equal(await count("term", "word = '业务分析'"), 1);
 		const edges = sql`select array_agg(ep.experience_id || ':' || p.text order by ep.experience_id, p.text)::text as all
 			from experience_phrase ep join phrase p on p.id = ep.phrase_id where ep.route = 'skill'`;
 		const before = (await db.execute<{ all: string }>(edges)).rows[0]?.all;
 		assert.ok(before);
-		await db.execute(sql`delete from review_word`);
-		await db.execute(sql`insert into review_word (guide_identity, word, people, near, judge, judgment) values (
-			${guideIdentity()}, '数据分析', 3, '[{"word":"业务分析","people":100}]'::jsonb, 'agent:test',
-			'{"why":"同一能力的写法","kind":"同一件事","target":"业务分析"}'::jsonb)`);
+		await judgedAs([{ word: "业务分析", people: 100 }], {
+			why: "同一能力的写法",
+			kind: "同一件事",
+			target: "业务分析",
+		});
 		assert.equal((await runTask("review", { trigger: "cli" }))?.failure, null);
 		assert.equal(
 			await count("term", "word = '业务分析' and canonical = '数据分析'"),
@@ -518,14 +631,7 @@ test("失败批次回滚，重试只计算剩余的段", async () => {
 test("运行记录一页一页地给，最近那一次不随翻页走", async () => {
 	const kind = "sync" as const;
 	await db.execute(sql`delete from task_run where kind = 'sync'`);
-	await db.insert(taskRun).values(
-		Array.from({ length: 8 }, (_, i) => ({
-			kind,
-			source: "test",
-			log: [`第 ${i + 1} 次`],
-			finishedAt: new Date(),
-		})),
-	);
+	for (let i = 0; i < 8; i++) await recorded(kind, "done", [`第 ${i + 1} 次`]);
 
 	const first = lane(await tasksState(), kind);
 	assert.equal(first.runs.total, 8);
@@ -588,14 +694,13 @@ describe("说法规划", () => {
 	});
 
 	test("公司内一段序列和岗位一句，入职前岗位一条，部门名和公司名不进；没读过的段把整段原文当说法", () => {
-		const { texts, links } = phrasePlan(
+		const links = phraseLinks(
 			[segment({}), outside].map((row) => ({
 				row,
 				extraction: { status: "skipped" },
 			})),
 		);
 		const role = "技术 · 算法｜算法工程师";
-		assert.deepEqual(texts, [role, "算法工程师", "负责推荐系统召回"]);
 		assert.deepEqual(
 			links.map((l) => [l.experienceId, l.route, l.text]),
 			[
@@ -607,11 +712,11 @@ describe("说法规划", () => {
 	});
 
 	test("空语料不产出说法和边", () => {
-		assert.deepEqual(phrasePlan([]), { texts: [], links: [] });
+		assert.deepEqual(phraseLinks([]), []);
 	});
 
-	test("抽出来的能力和岗位共用同一张说法表；读过的段原文不再是说法", () => {
-		const { texts, links } = phrasePlan([
+	test("读过的段连抽出来的能力，原文不再是说法", () => {
+		const links = phraseLinks([
 			{ row: segment({}), extraction: { status: "skipped" } },
 			{
 				row: outside,
@@ -627,8 +732,6 @@ describe("说法规划", () => {
 				},
 			},
 		]);
-		assert.equal(texts.filter((t) => t === "算法工程师").length, 1);
-		assert.deepEqual(texts.slice(-2), ["召回", "推荐系统"]);
 		assert.deepEqual(
 			links.filter((l) => l.experienceId === 7 && l.route === "skill"),
 			[
@@ -647,19 +750,9 @@ describe("说法规划", () => {
 				},
 			],
 		);
-		assert.ok(!texts.includes("负责推荐系统召回"));
 		assert.ok(!links.some((l) => l.route === "description"));
 	});
 });
-
-// 销毁连接后服务端异步释放会话级 advisory lock，轮询等待释放完成。
-async function lockReleased() {
-	for (const started = Date.now(); Date.now() - started < 2_000; ) {
-		if ((await corpusSessionOwners()).length === 0) return true;
-		await sleep(20);
-	}
-	return false;
-}
 
 test("进度日志暂时写入失败时，成功收尾仍保存完整日志", async () => {
 	const query = pool.query.bind(pool);
@@ -668,26 +761,42 @@ test("进度日志暂时写入失败时，成功收尾仍保存完整日志", as
 		pool,
 		"query",
 		(...args: Parameters<typeof pool.query>) => {
-			const statement = args[0] as unknown as { text?: string };
-			if (
-				!failed &&
-				statement.text?.startsWith('update "task_run" set "log"')
-			) {
+			const statement = args[0] as unknown;
+			const text =
+				typeof statement === "string"
+					? statement
+					: ((statement as { text?: string } | null)?.text ?? "");
+			if (!failed && text.includes("insert into run_event")) {
 				failed = true;
 				return Promise.reject(new Error("合成日志写入失败"));
 			}
 			return query(...args);
 		},
 	);
+	// 同步很快，等不到定时落库；在已经有日志之后把一次取连接拖过落库间隔，让中途那次写入真的发生。
+	// pool.query 自己也经 connect 取连接（回调形式），只拖不带回调的那一种。
+	const connect = pool.connect.bind(pool) as (
+		...args: unknown[]
+	) => Promise<unknown>;
 	const output: string[] = [];
+	let stalled = false;
+	const slow = mock.method(pool, "connect", (...args: unknown[]) => {
+		if (args.length > 0 || stalled || output.length === 0)
+			return connect(...args);
+		stalled = true;
+		return sleep(600).then(() => connect());
+	});
 	const logged = mock.method(console, "error", () => {});
 	let run: Awaited<ReturnType<typeof runTask>>;
 	try {
 		run = await runTask("sync", {
 			trigger: "cli",
-			echo: (line) => output.push(line),
+			echo: (line) => {
+				output.push(line);
+			},
 		});
 	} finally {
+		slow.mock.restore();
 		broken.mock.restore();
 		logged.mock.restore();
 	}
@@ -698,80 +807,27 @@ test("进度日志暂时写入失败时，成功收尾仍保存完整日志", as
 	assert.deepEqual((await taskLog(run.runId))?.log, output);
 });
 
-for (const wait of [false, true]) {
-	test(`锁请求结果未知时销毁连接（wait=${wait}）`, async () => {
-		const client = await pool.connect();
-		const query = client.query.bind(client);
-		const failure = new Error("合成锁响应失败");
-		const release = mock.method(client, "release");
-		const connect = mock.method(pool, "connect", async () => client);
-		const broken = mock.method(client, "query", async (text: string) => {
-			await query(text);
-			throw failure;
-		});
-		try {
-			await assert.rejects(
-				acquireCorpusSession(wait),
-				(error) => error === failure,
-			);
-		} finally {
-			connect.mock.restore();
-			broken.mock.restore();
-			release.mock.restore();
-		}
-		const returned = await pool.connect();
-		try {
-			assert.equal(release.mock.calls.length, 1);
-			assert.equal(release.mock.calls[0]?.arguments[0], true);
-			assert.notEqual(returned, client);
-			assert.ok(await lockReleased());
-		} finally {
-			await returned.query("select pg_advisory_unlock_all()");
-			returned.release();
-		}
-	});
-}
-
-test("收尾失败时销毁拿到锁的连接", async () => {
-	const held = await acquireCorpusSession();
-	assert.ok(held);
-	const release = mock.method(held.client, "release");
-	const broken = mock.method(held.client, "query", async () => {
-		throw new Error("合成收尾失败");
-	});
+test("事务没能回滚干净的连接不还回池里", async () => {
+	const client = await pool.connect();
+	const query = client.query.bind(client);
+	const release = mock.method(client, "release");
+	const broken = mock.method(client, "query", (text: string) =>
+		text === "rollback"
+			? Promise.reject(new Error("合成回滚失败"))
+			: query(text),
+	);
+	const connect = mock.method(pool, "connect", async () => client);
 	try {
-		await held.release();
-		assert.equal(release.mock.calls[0]?.arguments[0], true);
+		await assert.rejects(
+			withTransaction(async () => {
+				throw new Error("合成业务失败");
+			}),
+			/合成业务失败/,
+		);
 	} finally {
+		connect.mock.restore();
 		broken.mock.restore();
 		release.mock.restore();
 	}
-	const returned = await pool.connect();
-	try {
-		assert.notEqual(returned, held.client);
-		assert.ok(await lockReleased());
-	} finally {
-		returned.release();
-	}
-});
-
-test("停在事务里的写者连接不还回池里", async () => {
-	const held = await acquireCorpusSession();
-	assert.ok(held);
-	await held.client.query("begin");
-	const release = mock.method(held.client, "release");
-	try {
-		await held.release();
-		assert.equal(release.mock.calls[0]?.arguments[0], true);
-	} finally {
-		release.mock.restore();
-	}
-	const returned = await pool.connect();
-	try {
-		assert.notEqual(returned, held.client);
-		assert.equal(returned.getTransactionStatus(), "I");
-		assert.ok(await lockReleased());
-	} finally {
-		returned.release();
-	}
+	assert.equal(release.mock.calls[0]?.arguments[0], true);
 });

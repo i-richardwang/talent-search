@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cleanContactText } from "./contact";
 import { dateBoundary, durationMonths } from "./dates";
 import {
 	EDUCATION_LADDER,
@@ -6,7 +7,9 @@ import {
 	highestEducation,
 	yearOfGraduationDate,
 } from "./education";
+import { DomainError } from "./errors";
 import { EXPERIENCE_TYPES, type ExperienceType } from "./experience";
+import type { ProfileVisibility } from "./visibility";
 
 const label = z.string().trim().max(256);
 const period = z.string().trim().max(20);
@@ -47,6 +50,7 @@ export type Resume = z.infer<typeof resumeSchema>;
 export const REVIEW_REASON = {
 	identity: "请核对是否为同一人",
 	dates: "请核对简历中的经历和日期",
+	long: "简历较长，请核对经历是否完整",
 } as const;
 type Contacts = Resume["contacts"];
 
@@ -90,40 +94,6 @@ export function experienceTypeOf(
 	return e.type ?? "work";
 }
 
-const EMAIL = /[\w.%+-]+\s*@\s*[\w.-]+\s*\.\s*[a-z]{2,}/gi;
-const PHONE =
-	/(?<!\d)(?:\+?\d{1,4}[ ()-]*)?(?:\(?\d{2,4}\)?[ .-]*)?\d(?:[ -]?\d){6,13}(?!\d)/g;
-const CONTACT_FIELD =
-	/(?:微信(?:号)?|微讯|we\s*chat(?:\s+id)?|wx(?:id)?|vx|电子邮箱|手机号|联系电话|e-?mail|电话|联系方式)[ \t]*[:=][ \t]*[^\r\n,。;]+/gi;
-const WECHAT_HANDLE =
-	/(?:微信(?:号)?|微讯|we[ \t]*chat(?:[ \t]+id)?|\bwx(?:id)?\b|\bvx\b)[ \t]*(?:为|是)?[ \t]*[a-z\d][\w.-]*/gi;
-export function maskContactText(text: string) {
-	const mask = (value: string) =>
-		value
-			.replace(CONTACT_FIELD, "***")
-			.replace(WECHAT_HANDLE, "***")
-			.replace(EMAIL, "***")
-			.replace(PHONE, "***");
-	const masked = mask(text);
-	const normalized = masked.normalize("NFKC");
-	return mask(normalized) === normalized ? masked : mask(normalized);
-}
-
-export function cleanContactText(text: string, contacts?: Contacts) {
-	let result = text
-		.normalize("NFKC")
-		.replace(CONTACT_FIELD, "")
-		.replace(WECHAT_HANDLE, "");
-	for (const raw of contacts ? Object.values(contacts) : []) {
-		const value = raw.normalize("NFKC").trim();
-		if (value)
-			result = result.replaceAll(
-				new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"),
-				"",
-			);
-	}
-	return result.replace(EMAIL, "").replace(PHONE, "").trim();
-}
 export function cleanExperience<
 	T extends Pick<
 		Resume["experiences"][number],
@@ -192,7 +162,7 @@ export function periods(
 	return r.experiences.flatMap((e, i) => {
 		const { start, end } = experienceDates(e, asOf, stage);
 		const error = start.error ?? end.error;
-		if (error) throw new Error(`第 ${i + 1} 段：${error}`);
+		if (error) throw new DomainError(`第 ${i + 1} 段：${error}`);
 		if (!start.date || end.missing) return [];
 		return [
 			{
@@ -239,10 +209,10 @@ export function educationSegmentsOf(r: Resume): NormalizedEducation[] {
 			if (endRaw && endRaw !== "至今")
 				endDate = dateBoundary(endRaw, "end", null);
 		} catch (error) {
-			throw new Error(`第 ${i + 1} 段教育：${(error as Error).message}`);
+			throw new DomainError(`第 ${i + 1} 段教育：${(error as Error).message}`);
 		}
 		if (startDate && endDate && endDate < startDate)
-			throw new Error(`第 ${i + 1} 段教育：结束日期早于开始日期`);
+			throw new DomainError(`第 ${i + 1} 段教育：结束日期早于开始日期`);
 		const graduationYear = item.graduationYear ?? yearOfGraduationDate(endDate);
 		rows.push({
 			school,
@@ -265,9 +235,21 @@ export function assertPublishable(r: Resume, asOf: string) {
 	educationSegmentsOf(r);
 }
 
-export function blindText(text: string, withheld: readonly string[]) {
-	for (const value of withheld.toSorted((a, b) => b.length - a.length)) {
-		if (value) text = text.replaceAll(value, "***");
-	}
-	return maskContactText(text);
-}
+export type ResumeSource = {
+	id: string;
+	source_kind: "pdf_resume" | "recruiting_batch";
+	has_file: boolean;
+	filename: string;
+	visibility: ProfileVisibility;
+	org_path: string | null;
+	day: string;
+	contacts: Resume["contacts"];
+	periods: {
+		company: string;
+		title: string;
+		start: string;
+		end: string;
+	}[];
+	can_remove: boolean;
+	latest: boolean;
+};

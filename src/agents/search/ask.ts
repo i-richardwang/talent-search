@@ -12,30 +12,20 @@ import { stepTitle } from "#/kernel/search/trace";
 import { needsVerification } from "#/kernel/search/verification";
 import { type CopilotSearch, SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { profileConfigured } from "#/platform/ai/router";
-import { processTurn } from "./runner";
+import { launchCompile } from "./runner";
 import { verifySearchPeople } from "./verify";
 
 const ASK_PEOPLE_DEFAULT = 15;
-const NAME_MIN = 2;
 /** 核验只占用这么久：到点就交付已有结论，余下的人保持待核验，不拖垮助手这一步的时限。 */
 const VERIFY_BUDGET_MS = 30_000;
 /** 首轮把不符的人沉底后，补位到前排的新面孔再核验一轮，不再往下追。 */
 const VERIFY_ROUNDS = 2;
 
 /**
- * 替用户发起一次 AI 搜索。搜索理解只拿到这一句需求本身：对话、页面上下文与
- * 候选人名字都不交过去；调用方把当前看得到的人名作为 withheld 传入，需求里
- * 出现这些名字就拒绝，而不是悄悄删掉。
+ * 替用户发起一次 AI 搜索。搜索理解只拿到这一句需求本身：对话与页面上下文都不交过去；
+ * 之后读经历、下结论时发给模型的内容由 blindRedactors 按人员的结构化字段去掉姓名与工号。
  */
-export function askSearch(
-	withheld: readonly string[] = [],
-	verifyBudgetMs: number = VERIFY_BUDGET_MS,
-) {
-	const names = [
-		...new Set(
-			withheld.map((n) => n.trim()).filter((n) => n.length >= NAME_MIN),
-		),
-	];
+export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 	return defineQuery({
 		id: "search.ask",
 		toolName: "ask_search",
@@ -47,7 +37,8 @@ export function askSearch(
 		serial: true,
 		prerequisite: () =>
 			profileConfigured("understanding") ? null : "AI 搜索还没开通",
-		description: `用一句话需求替用户发起搜索，和在搜索页输入一句话一样：先按条件列出名单，再在限定时间内核验前排人选的经历。每人的 verification.status：fit 已确认符合，borderline 部分相关或有出入，unfit 已确认不符，pending 还没核验完、不能当作已符合，neutral 满足全部条件、只是没有命中加分项；claims 里的 quote 是简历原文摘录，reason 是理由。query 只写对人的要求（经历、技能、公司、行业、年限等），不要写具体人名，也不要复述对话。要在某次搜索基础上补充或修改需求，传 fromTurnId，query 只写这次补充的话。返回这次搜索的 turnId、url、条件、理解说明、命中总人数和排在前面的人（默认 ${ASK_PEOPLE_DEFAULT} 人）。status 为 failed 时看 fault。`,
+		description: (_actor, channel) =>
+			`用一句话需求替用户发起搜索，和在搜索页输入一句话一样：先按条件列出名单，再在限定时间内核验前排人选的经历。每人的 verification.status：fit 已确认符合，borderline 部分相关或有出入，unfit 已确认不符，pending 还没核验完、不能当作已符合，neutral 满足全部条件、只是没有命中加分项；claims 里的 quote 是简历原文摘录，reason 是理由。query 只写对人的要求（经历、技能、公司、行业、年限等），不要复述对话。要在某次搜索基础上补充或修改需求，传 fromTurnId，query 只写这次补充的话。返回这次搜索的 turnId、${channel === "mcp" ? "url、" : ""}条件、理解说明、命中总人数和排在前面的人（默认 ${ASK_PEOPLE_DEFAULT} 人）。status 为 failed 时看 fault。`,
 		input: z.object({
 			query: z.string().trim().min(1).max(1000),
 			fromTurnId: turnIdSchema.optional(),
@@ -56,13 +47,12 @@ export function askSearch(
 		run: async (
 			actor,
 			{ query, fromTurnId, limit },
-			{ signal, progress, artifact },
+			{ signal, progress, artifact, origin },
 		) => {
-			if (names.some((name) => query.includes(name)))
-				throw new Error("搜索需求里不要带具体的人名，只写对人的要求");
-			const { turnId, attempt } = await createTurn(
+			const { turnId, compile } = await createTurn(
 				actor.id,
 				{ kind: "sentence", text: query },
+				origin,
 				fromTurnId,
 			);
 			artifact?.("search", {
@@ -71,8 +61,8 @@ export function askSearch(
 				status: "running",
 			} satisfies CopilotSearch);
 			const ready =
-				attempt &&
-				(await processTurn(turnId, attempt, {
+				compile &&
+				(await launchCompile(compile, {
 					signal,
 					onStep: (step) => {
 						const { action, keyword } = stepTitle(step);

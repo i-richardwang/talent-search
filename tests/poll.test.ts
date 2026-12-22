@@ -65,3 +65,43 @@ test("首次读取前取消不会发送请求", async () => {
 	await delay(20);
 	assert.equal(calls, 0);
 });
+
+test("标签页在后台时不读，切回来马上读一次再接着排", async () => {
+	const page = Object.assign(new EventTarget(), {
+		visibilityState: "hidden" as DocumentVisibilityState,
+	});
+	Object.defineProperty(globalThis, "document", {
+		configurable: true,
+		value: page,
+	});
+	const show = (state: DocumentVisibilityState) => {
+		page.visibilityState = state;
+		page.dispatchEvent(new Event("visibilitychange"));
+	};
+	let calls = 0;
+	const stop = poll(30, async () => {
+		calls++;
+		return true;
+	});
+	try {
+		await delay(80);
+		assert.equal(calls, 0, "一开始就在后台");
+		show("visible");
+		await delay(10);
+		assert.equal(calls, 1, "切回来不等满一个间隔");
+		await delay(80);
+		assert.ok(calls >= 2, "之后照常定时读");
+		show("hidden");
+		await delay(10);
+		const paused = calls;
+		await delay(80);
+		assert.equal(calls, paused);
+		stop();
+		show("visible");
+		await delay(10);
+		assert.equal(calls, paused, "停掉之后切回来也不再读");
+	} finally {
+		stop();
+		Reflect.deleteProperty(globalThis, "document");
+	}
+});

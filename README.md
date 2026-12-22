@@ -3,8 +3,8 @@
 面向 HR 与业务负责人的人才搜索与寻访协作工具，从内部 HRIS 任职记录和外部候选人简历中检索人才，并将每项匹配追溯到具体经历证据。
 
 - 产品范围与领域模型：[docs/PROJECT.md](docs/PROJECT.md)
-- 系统架构与安全原语：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- 研发红线与底层暗坑：[AGENTS.md](AGENTS.md)
+- 系统架构与六原语设计：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 研发红线与工程边界：[AGENTS.md](AGENTS.md)
 - 存量库升级手册：[docs/DATABASE-UPGRADE.md](docs/DATABASE-UPGRADE.md)
 
 ## 本地运行
@@ -19,8 +19,8 @@ docker run -d --name talent-pg \
 cp .env.example .env.local
 # 编辑 .env.local：配置数据库、按需配置模型端点，并用 `openssl rand -base64 32` 生成 BETTER_AUTH_SECRET
 bun install
-bun run db:push
-bun run doctor           # 按当前部署形态核对配置、数据库、门控视图与模型端点
+bun run db:migrate
+bun run doctor           # 按当前部署形态核对配置、迁移状态、数据库与模型端点
 bun run auth:user create --username admin --name 管理员 --role admin --org 示例科技
 bun run sync
 bun run dev
@@ -28,11 +28,11 @@ bun run dev
 
 开发服务默认监听 `http://localhost:3100`，默认读取 `src/capabilities/corpus/sources/sample/` 下的合成样例；启动后后台任务自动推进经历解析与词表整理。生产构建后运行 `bun run build && bun run preview`。
 
-**数据库角色**：应用用户以表属主身份建表与写入；页面和 AI 读取均切至 `talent_reader`（受 RLS 约束），模型 `where` 在只读角色 `talent_query` 下执行。应用的数据库用户需具备建角色权限，或预先创建并授权这两个角色。
+**数据库角色与零 DDL 运行时**：`bun run db:migrate` 执行 `migrations/` 中的版本化 SQL 迁移并初始化只读角色 `talent_reader`（受 RLS 约束）与 `talent_query`（模型条件执行）。若由 DBA 预先建好角色并授权给应用账号，可加 `--no-roles` 参数运行迁移；**线上应用进程启动后全程只读校验，不执行任何 DDL，无需建角色权限**。
 
 ### 演示环境
 
-`bun run demo` 按需创建 `talent_demo` 数据库、灌入合成员工与外部候选人并在 `http://127.0.0.1:3101` 启动演示服务；`bun run demo:reset` 重置库内数据（保留磁盘上的 PDF 原件与缓存）。同一份演示库可在启动时切换任意形态对比：
+`bun run demo` 按需创建 `talent_demo` 数据库、自动执行迁移、灌入合成员工与外部候选人并在 `http://127.0.0.1:3101` 启动演示服务；`bun run demo:reset` 重置库内数据（保留磁盘上的 PDF 原件与缓存）。同一份演示库可在启动时切换任意形态对比：
 
 ```bash
 bun run demo --edition search                  # 纯净寻才
@@ -61,9 +61,9 @@ bun run demo --edition workbench --instance 演示部门
 | `sourcing` | 内部寻访 | `sourcing` | 内部调配与寻访清单协作 |
 | `workbench`（默认） | 寻访工作台 | `sourcing`、`pool`、`copilot`、`mcp` | 内外一体寻访、外部人才库经营、AI 助手与个人 MCP |
 
-- **可选模块**：`sourcing`（寻访清单）、`pool`（外部人才库、PDF 解析、联系纪要、跟进人与历史面评）、`copilot`（站内 AI 助手，须至少开启 `sourcing` 或 `pool` 其一）、`mcp`（个人访问令牌与工作台 MCP）。
+- **可选模块**：`sourcing`（寻访清单）、`pool`（外部人才库、PDF 解析、联系纪要、跟进人与历史面评）、`copilot`（站内 AI 助手与联系纪要草稿，须至少开启 `sourcing` 或 `pool` 其一）、`mcp`（个人访问令牌与工作台 MCP）。
 - **增减与实例名**：`TALENT_MODULES` 支持在形态上增减（如 `TALENT_MODULES=-mcp` / `+mcp`）或直接列出模块（`none` 表示仅内核）；`TALENT_INSTANCE_NAME`（≤30 字）显示于页面标题与登录页。
-- **纯净寻才最小配置示例**（无需 `RESUME_*`、`TOUCH_*`、`COPILOT_*` 与 `TALENT_FILES_DIR`）：
+- **纯净寻才最小配置示例**（无需 `RESUME_*`、`COPILOT_*` 与 `TALENT_FILES_DIR`）：
 
 ```dotenv
 TALENT_EDITION=search
@@ -77,7 +77,7 @@ LLM_MODEL=<查询理解模型>
 
 ## 账号管理
 
-系统不开放注册、无默认账号，账号仅停用不删除。授权由**组织范围**（`>` 分级部门路径）与**外部人才库权限**（`none` / `read` / `operate`）共同决定；管理员可在 `/accounts` 管理其他账号，首个管理员及服务端运维通过 `auth:user` 完成（含 `>` 路径需加引号）：
+系统不开放注册、无默认账号，账号仅停用不删除（停用或降权同步释放名下外部候选人跟进归属）。授权由**组织范围**（`>` 分级部门路径）与**外部人才库权限**（`none` / `read` / `operate`）共同决定；管理员可在 `/accounts` 管理其他账号，首个管理员及服务端运维通过 `auth:user` 完成（命令行变更同样写入审计，含 `>` 路径需加引号）：
 
 ```bash
 bun run auth:user list
@@ -95,31 +95,32 @@ bun run auth:user enable --username hr_user
 
 ## 数据同步、解析与库维护
 
-三类后台任务（`sync` / `derive` / `review`）互斥运行，状态与日志在 `/tasks` 查看：
+后台任务（`derive` / `review` / `resume-import`）与在线写入彻底无锁解耦，运行状态与日志在 `/tasks` 查看：
 
 - **接入 HRIS**：实现 [`src/capabilities/corpus/contract.ts`](src/capabilities/corpus/contract.ts)。默认支持 CSV 目录（`TALENT_SOURCE=csv-dir` + `TALENT_CSV_DIR`，格式见 [`csv-dir.ts`](src/capabilities/corpus/sources/csv-dir.ts)）或外部私有模块路径（`TALENT_SOURCE=/abs/path/adapter.ts`，运行时加载、不进构建）。
 - **同步与定向刷新**：
 
 ```bash
-bun run sync                                 # 单事务发布完整 HRIS 快照
+bun run sync                                 # 锁外读取构建，短事务发布完整 HRIS 快照与公司知识
 bun run sync --people-only                   # 仅同步人员、经历、职级与按期记录
-bun run sync --knowledge-only                # 仅同步公司知识与岗位序列目录
+bun run sync --knowledge-only                # 仅同步公司知识与岗位序列目录（独立保留全部公司与别名）
 bun run derive --retry-failed --limit 100    # 重试失败段
-bun run derive --refresh-extract --limit 100 # 刷新旧提示词哈希的抽取结果
-bun run derive --refresh-align --limit 100   # 刷新旧提示词哈希的对齐结果
+bun run derive --refresh-extract --limit 100 # 刷新旧版本抽取结果
+bun run derive --refresh-align --limit 100   # 刷新旧版本对齐结果
 ```
 
-- **更新表结构**：修改 [`src/platform/db/schema.ts`](src/platform/db/schema.ts) 后，须停写并全量备份 Postgres → 如改动视图则先手动 `DROP VIEW` → 执行 `bun run db:push` 逐项核对差异（禁止盲用 `--force`）→ 启动应用自动重装 RLS 策略。存量库升级 SQL 见 [docs/DATABASE-UPGRADE.md](docs/DATABASE-UPGRADE.md)。PDF 原件按 SHA-256 存于 `TALENT_FILES_DIR`（默认 `.talent-files/`），多实例须共享持久卷并与数据库一并备份。
+- **数据库迁移与存量升级**：所有结构演进均通过 `migrations/NNNN_*.sql` 管理。新部署直接运行 `bun run db:migrate`；从早期 `db:push` 版本升级时先停写备份，依次执行 `bun run db:migrate --baseline`（自动核对并应用后续迁移）与 `bun run db:upgrade-specs`（将旧搜索条件升级为规范化条件树），详见 [docs/DATABASE-UPGRADE.md](docs/DATABASE-UPGRADE.md)。PDF 原件按 SHA-256 存于 `TALENT_FILES_DIR`（默认 `.talent-files/`），多实例须共享持久卷并与数据库一并备份。
 
 ## MCP、站内助手与外部接口
 
 ### 站内 AI 助手（`copilot`）
 
-在任意页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存且保持至少 `420px` 主画布宽度，窄屏自动切换非破坏性抽屉），也可在首页主框或 `⌘K` 快捷菜单直接交代需求。助手经 `POST /api/copilot`（同源会话、SSE 流式、上限 512 KiB）启动由服务端托管的持久化回合，刷新或切换标签页时经 `GET /api/copilot?sessionId=...` 自动重放并续流，停止按钮经 `DELETE /api/copilot?sessionId=...` 显式中止；多实例部署须保证同一会话的流式请求粘性路由到同一进程。对话历史与提议确认回执持久化在本人私有的 `copilot_session` / `copilot_message` 并与左侧最近记录统一呈现；搜人请求经脱敏桥调用 `ask_search` 立即切入 `/s/$turnId` 活画布，写操作经 `propose_operations` 输出待确认清单，最终由用户在界面确认后落库。
+在任意页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存，窄屏切换抽屉），也可在首页主框或 `⌘K` 快捷菜单直接交代需求。助手运行基于统一的数据库租约与只追加事件表（`run` / `run_event`），经 `POST /api/copilot`（上限 512 KiB）原子建会话并流式推送，`GET /api/copilot?sessionId=...&afterSeq=...` 支持刷新、断线与跨实例续流，`DELETE /api/copilot?sessionId=...` 显式取消，**无需粘性路由**。助手会话严格归属当前标签页，不跨标签页干扰其他工作区。搜人请求调用 `ask_search` 切入 `/s/$turnId` 活画布，写操作经真事务回滚预检输出含前后对照的确认卡片，用户确认后与审计及幂等回执同一事务提交。
 
-### 按需核验经历
+### 搜索编译与按需核验
 
-搜索条件一经写入即可读取完整的字面命中名单。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, personIds, filters? }`，每次 1–25 个编号，重复编号只处理一次；`filters` 是名单当前的筛选，省略即不筛选。只处理本人搜索中、当前筛选下确实在名单上的可见人员，其余编号不作答。SSE 先发缓存结果，再按核验完成顺序逐人发 `person`（含人员结论 `result` 与逐段结论 `segments`），最后发 `done`。其中 `verified`、`cached` 和 `failed` 分别统计新核验、无需调用和失败的人数。请求断开即取消，无需粘性会话。网页按滚动位置核验进入视野附近的人，打开详情的人优先；浏览器不支持时自动核验前 15 人。点击「核验其余 N 人」可继续核验已加载的人员，每次最多 25 人。切换筛选会停止旧的核验。名单与详情原地更新，点击状态标记可查看每条条件的摘录与理由。核验筛选只改变当前显示的行。助手在画布可用后默认核验前 15 人，最多再补验一轮新排到前面的人，合计不超过 30 秒，再读取更新后的排序。
+- **流式搜索编译**：自然语言轮次经 `GET /api/search/compile?turnId=...&afterSeq=...` 实时推送探索步骤并支持 `DELETE /api/search/compile?turnId=...` 中止；编译完成后写入封闭条件树，关键词与自然语言在同一条搜索链上无缝衔接。
+- **按需核验经历**：搜索条件一经写入即可读取完整命中名单。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, personIds, filters?, force? }`，每次 1–25 个编号。SSE 先发已全核验缓存人选，再按完成顺序逐人发 `person`（含人员结论 `result` 与逐段结论 `segments`），最后发 `done`。请求断开即取消，无需粘性会话。网页按视口自动核验，打开详情的人优先；支持「核验其余 N 人」、单行重试与对已核验人选点击「重新核验」（`force: true`）覆盖缓存。
 
 ### 个人工作台 MCP（`mcp`）
 
@@ -130,11 +131,11 @@ claude mcp add --transport http talent-search https://<站点>/api/mcp/workspace
 codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-token-env-var TALENT_TOKEN
 ```
 
-工具按账号能力、部署模块与令牌范围动态投射：只读包含 `find_people`、`get_person_profile`、`search_talent`、`discover_catalog`、`list_recent_searches`、`get_search_turn`，配置查询理解时提供 `ask_search`（支持 `notifications/progress` 与取消），以及按权限开放的清单与外部人才库查询；写工具仅对可写令牌注册 `preview_operations` 与 `commit_operations`（不含不可逆删除与管理操作）。
+工具按账号能力、部署模块与令牌范围动态投射：只读包含 `find_people`、`get_person_profile`、`search_talent`、`discover_catalog`、`list_recent_searches`、`get_search_turn`，配置查询理解时提供 `ask_search`（支持 `notifications/progress` 与取消），以及按权限开放的清单与外部人才库查询；写工具仅对可写令牌注册 `preview_operations`（返回对照与摘要 `digest`）与 `commit_operations`（校验摘要后原子提交，不含不可逆删除与管理操作）。
 
 ### 外部语料解析与词表整理
 
-支持内置模型模式与外部服务模式（共用队列、格式与语义版本校验）。设置 `DERIVE_MODE=external` + `DERIVE_TOKEN` 或 `REVIEW_JUDGE=external` + `REVIEW_TOKEN`（两令牌须不同）后启用以下接口，均需 `Authorization: Bearer <TOKEN>`：
+支持内置单条并发求解与外部服务模式（直接对接统一 `conclusion` 表与立即校验）。设置 `DERIVE_MODE=external` + `DERIVE_TOKEN` 或 `REVIEW_JUDGE=external` + `REVIEW_TOKEN`（两令牌须不同）后启用以下接口，均需 `Authorization: Bearer <TOKEN>`（统一抗时序校验、Origin 校验、`Cache-Control: no-store` 与超限返回 413）：
 
 | 协议与端点 | 作用 | 上限 |
 | --- | --- | --- |
@@ -147,20 +148,19 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 
 ## 核心配置
 
-模型信任区与数据边界见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#五四维纵深安全与并发不变量)，常用变量如下：
+模型信任区与数据边界见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#五四维纵深安全与审计模型)，常用变量如下：
 
 | 变量 | 必需 | 说明 |
 | --- | --- | --- |
-| `DATABASE_URL` | 是 | PostgreSQL 17 连接串 |
+| `DATABASE_URL` / `PG_POOL_MAX` | 是 / 否 | PostgreSQL 17 连接串与单进程连接池上限（默认 `20`） |
 | `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` | 是 | 会话密钥（≥32 字符）与固定访问 Origin |
 | `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` | 否 | 部署形态（默认 `workbench`）、模块增减与实例名 |
-| `LLM_BASE_URL` / `LLM_MODEL` | 否 | `blind` 区：查询编译和按需核验共用此配置。|
-| `LLM_ASSESS_TIMEOUT_MS` | 否 | 核验单次请求默认 25000 毫秒。单人总时限为单次时限的两倍 |
-| `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每批默认并发 8 人，每个进程默认同时执行最多 16 个核验请求 |
+| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_TEMPERATURE` | 否 | `blind` 区：查询编译和按需核验共用（推理模型可将温度设为 `default`） |
+| `LLM_UNDERSTAND_TIMEOUT_MS` / `LLM_ASSESS_TIMEOUT_MS` | 否 | 查询编译总时限（默认 `120000` ms）与单次核验超时（默认 `25000` ms，进并发闸门后计时） |
+| `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每批并发人数（默认 `8`）与单进程核验并发上限（默认 `16`） |
 | `EXTRACT_BASE_URL` / `EXTRACT_MODEL` | 否 | `blind` 区：经历抽取（需 `tool_choice=required`）；对齐与整理默认复用 |
 | `ALIGN_BASE_URL` / `ALIGN_MODEL` / `REVIEW_MODEL` | 否 | `blind` 区：序列对齐与词表整理独立端点/模型覆盖 |
-| `EMBED_BASE_URL` / `EMBED_MODEL` / `EMBED_SPACE_ID` | 否 | `blind` 区：词表近邻检索嵌入（更换模型或归一化须换 `EMBED_SPACE_ID`） |
-| `COPILOT_BASE_URL` / `COPILOT_MODEL` / `TOUCH_BASE_URL` / `TOUCH_MODEL` | 否 | `workspace` 区：整理助手与联系草稿（未配时回退 `LLM_*`，生产须配独立合规端点） |
+| `COPILOT_BASE_URL` / `COPILOT_MODEL` | 否 | `workspace` 区：整理助手与联系纪要草稿（未配时回退 `LLM_*`，生产须配独立合规端点） |
 | `RESUME_BASE_URL` / `RESUME_MODEL` / `TALENT_FILES_DIR` | 否 | `offline-pii` 区：离线视觉 PDF 解析与原件目录（仅 `pool`，绝不回退其他端点） |
 | `DERIVE_MODE` / `DERIVE_TOKEN` / `REVIEW_JUDGE` / `REVIEW_TOKEN` | 否 | 外部解析/整理开关与独立鉴权令牌 |
 | `TALENT_SOURCE` / `TALENT_CSV_DIR` | 否 | HRIS 数据源适配器（默认合成样例） |
@@ -169,10 +169,11 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 
 ```bash
 bun run dev              # 开发服务器（localhost:3100）
-bun run doctor           # 按部署形态体检配置、数据库与端点
+bun run doctor           # 按部署形态体检配置、迁移状态、数据库与端点
 bun run demo             # 演示环境（127.0.0.1:3101）
-bun run db:push          # 同步 Schema 至数据库
-bun run sync             # 同步 HRIS 数据源
+bun run db:migrate       # 应用版本化 SQL 迁移并同步只读角色权限（存量库首次加 --baseline）
+bun run db:upgrade-specs # 将历史搜索条件升级为规范化条件树（0007 迁移后按需执行）
+bun run sync             # 同步 HRIS 数据源与公司知识
 bun run derive           # 手动执行一轮经历解析
 bun run query "算法,+后端" # 命令行检索
 bun run ui               # 设计系统预览与令牌调试工具
@@ -192,17 +193,18 @@ bun run eval:match run     # 合成经历匹配度盲评（真实语料 `corpus 
 
 ## 目录结构
 
-`src/` 严格分五层向下依赖（由 `tests/architecture.test.ts` 静态守卫，详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）：
+`src/` 严格分五层向下依赖，并额外守卫浏览器/服务端边界（由 `tests/architecture.test.ts` 静态守卫，详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）：
 
 ```text
-src/kernel/            纯类型与纯函数：模块、能力格、信任区、操作契约、简历与搜索模型
-src/platform/          数据库（Schema、RLS、SQL 沙箱、语料写者锁）、AI 运行时与路由、鉴权、审计、队列、存储
-src/capabilities/      领域能力与 Capability Kernel（registry / catalog / executor）
-src/agents/            生成式智能体：搜索编译器、语料处理器、简历视觉解析、整理助手与联系草稿
+migrations/            版本化 SQL 迁移文件（0001–0009，生产、演示与测试三处同源）
+src/kernel/            纯契约与纯代数：条件树与中文说明投影、核验代数、能力格、信任区、脱敏、DomainError
+src/platform/          数据库（迁移、只读校验、RLS、Predicate SQL 投影、Conclusion、Run）、AI 运行时与计量、鉴权、审计、队列、存储
+src/capabilities/      领域能力与 Capability Kernel（catalog / executor 事务预检与原子提交）
+src/agents/            生成式智能体：搜索编译与核验、单条并发语料求解器、确定性 PDF 视觉解析、整理助手与联系草稿
 src/surfaces/          薄入口层：按领域拆分的 RPC（rpc/）、MCP（mcp/）、HTTP/SSE（http/）、后台任务（jobs.ts）
-src/routes/            TanStack Start 页面路由与极简 API 转发壳（api/）
-src/components/        跨页产品组件与语义化 UI 基础组件（ui/）
-scripts/               CLI、演示环境、验收脚本与设计系统（design-system/）
+src/routes/            TanStack Start 页面路由（只引 kernel 与 rpc）与极简 API 转发壳（api/）
+src/components/        跨页产品组件与语义化 UI 基础组件（ui/，含单一 WorkspaceSplit 布局）
+scripts/               CLI、迁移与条件升级工具、演示环境、验收脚本与设计系统（design-system/）
 evals/                 合成验收样例
-tests/                 单元测试、架构 AST 守卫、组件测试与 Postgres 集成测试
+tests/                 单元测试、架构 AST 守卫、迁移与漂移守卫、组件测试与 Postgres 集成测试
 ```

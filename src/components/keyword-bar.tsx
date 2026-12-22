@@ -16,19 +16,6 @@ import {
 	useState,
 	useTransition,
 } from "react";
-import {
-	addKeyword,
-	applyKeywordDrafts,
-	conditionsOfKeywords,
-	KEYWORD_LABEL,
-	KEYWORD_RULES,
-	type KeywordField,
-	type Keywords,
-	keywordLimit,
-	NO_KEYWORDS,
-	parseKeyword,
-} from "#/capabilities/search/keywords";
-import type { Suggestion } from "#/capabilities/search/result";
 import { AutoComplete } from "#/components/ui/auto-complete";
 import {
 	ChatInput,
@@ -57,8 +44,21 @@ import { Icon } from "#/components/ui/icon";
 import { Popover } from "#/components/ui/popover";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import { type Condition, conditionKey } from "#/kernel/search/condition";
 import type { NameField } from "#/kernel/search/condition-label";
+import {
+	addKeyword,
+	applyKeywordDrafts,
+	conditionsOfKeywords,
+	KEYWORD_LABEL,
+	KEYWORD_RULES,
+	type KeywordField,
+	type Keywords,
+	keywordLimit,
+	NO_KEYWORDS,
+	parseKeyword,
+} from "#/kernel/search/keywords";
+import { CONDITION_MAX, type QueryCondition } from "#/kernel/search/query";
+import type { Suggestion } from "#/kernel/search/result";
 import { cn } from "#/kernel/utils";
 import { suggestTerms } from "#/surfaces/rpc/search-functions";
 
@@ -82,34 +82,30 @@ const NAME_ICON: Record<NameField, LucideIcon> = {
 const YEAR_STEPS = [1, 2, 3, 5, 10];
 const EMPTY_DRAFTS = { what: "", company: "", department: "", school: "" };
 
-const identity = (conditions: readonly Condition[]) =>
-	conditions.map(conditionKey).join("\n");
-
 const monthsOf = (years: number | null) =>
 	years != null && years > 0 ? Math.round(years * 12) : null;
 
 export function KeywordBar({
-	initial = NO_KEYWORDS,
+	room = CONDITION_MAX,
 	onSearch,
 	size = "middle",
 	left,
 	autoFocus = false,
 	ref,
 }: {
-	initial?: Keywords;
-	onSearch: (conditions: Condition[]) => boolean | Promise<boolean>;
+	/** 还能再加几条条件。 */
+	room?: number;
+	onSearch: (conditions: QueryCondition[]) => boolean | Promise<boolean>;
 	size?: "middle" | "large";
 	left?: ReactNode;
 	autoFocus?: boolean;
 	ref?: Ref<KeywordBarHandle>;
 }) {
-	const [picked, setPicked] = useState<Keywords>(initial);
+	const [picked, setPicked] = useState<Keywords>(NO_KEYWORDS);
 	const [drafts, setDrafts] = useState(EMPTY_DRAFTS);
 	const setTyped = (field: KeywordField) => (text: string) =>
 		setDrafts((current) => ({ ...current, [field]: text }));
-	const [years, setYears] = useState<number | null>(
-		initial.minMonths ? initial.minMonths / 12 : null,
-	);
+	const [years, setYears] = useState<number | null>(null);
 	const [busy, setBusy] = useState(false);
 	const whatBox = useRef<HTMLDivElement>(null);
 
@@ -121,13 +117,13 @@ export function KeywordBar({
 		if (autoFocus) whatBox.current?.querySelector("input")?.focus();
 	}, [autoFocus]);
 
-	const drafted = applyKeywordDrafts(picked, drafts);
+	const drafted = applyKeywordDrafts(picked, drafts, room);
 	const keywords: Keywords = {
 		...(drafted ?? picked),
 		minMonths: monthsOf(years),
 	};
 	const conditions = conditionsOfKeywords(keywords);
-	const same = identity(conditions) === identity(conditionsOfKeywords(initial));
+	const nothing = conditions.length === 0;
 	const setField = (field: KeywordField) => (values: string[]) =>
 		setPicked((k) => ({ ...k, [field]: values }));
 
@@ -135,12 +131,13 @@ export function KeywordBar({
 		<form
 			onSubmit={async (event) => {
 				event.preventDefault();
-				if (same || busy || drafted === null) return;
+				if (nothing || busy || drafted === null) return;
 				setBusy(true);
 				try {
 					if (await onSearch(conditions)) {
-						setPicked(keywords);
+						setPicked(NO_KEYWORDS);
 						setDrafts(EMPTY_DRAFTS);
+						setYears(null);
 					}
 				} finally {
 					setBusy(false);
@@ -151,7 +148,7 @@ export function KeywordBar({
 				<ChatInputBody>
 					<TermEntry
 						field="what"
-						limit={keywordLimit(picked, "what")}
+						limit={keywordLimit(picked, "what", room)}
 						onTypedChange={setTyped("what")}
 						onValuesChange={setField("what")}
 						typed={drafts.what}
@@ -195,6 +192,7 @@ export function KeywordBar({
 									field={field}
 									key={field}
 									keywords={keywords}
+									room={room}
 									onTypedChange={setTyped(field)}
 									onValuesChange={setField(field)}
 									typed={drafts[field]}
@@ -211,7 +209,7 @@ export function KeywordBar({
 					right={
 						<ChatInputSend
 							aria-label="搜索"
-							disabled={same || drafted === null}
+							disabled={nothing || drafted === null}
 							loading={busy}
 						/>
 					}
@@ -223,6 +221,7 @@ export function KeywordBar({
 
 function NameButton({
 	keywords,
+	room,
 	field,
 	values,
 	onValuesChange,
@@ -230,6 +229,7 @@ function NameButton({
 	onTypedChange,
 }: {
 	keywords: Keywords;
+	room: number;
 	field: NameField;
 	values: string[];
 	onValuesChange: (values: string[]) => void;
@@ -250,7 +250,7 @@ function NameButton({
 				<div className="flex w-72 flex-col gap-2">
 					<TermEntry
 						field={field}
-						limit={keywordLimit(keywords, field)}
+						limit={keywordLimit(keywords, field, room)}
 						onTypedChange={onTypedChange}
 						onValuesChange={onValuesChange}
 						placeholder={`输入${label}，回车添加`}
@@ -279,7 +279,7 @@ function NameButton({
 			}
 			onOpenChange={(open) => {
 				if (open) return setOpen(true);
-				const next = addKeyword(keywords, field, typed);
+				const next = addKeyword(keywords, field, typed, room);
 				if (next === null) return;
 				onValuesChange(next);
 				onTypedChange("");

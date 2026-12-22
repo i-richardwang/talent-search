@@ -68,7 +68,7 @@ export function FollowUpRecordsPage() {
 											id: null,
 											name: "",
 											activeProtection: false,
-											claim: "direct",
+											canClaim: true,
 											canTransfer: true,
 											canRelease: false,
 										}}
@@ -81,7 +81,7 @@ export function FollowUpRecordsPage() {
 											id: "sample-admin",
 											name: "演示管理员",
 											activeProtection: true,
-											claim: null,
+											canClaim: false,
 											canTransfer: true,
 											canRelease: true,
 										}}
@@ -94,7 +94,7 @@ export function FollowUpRecordsPage() {
 											id: "colleague-1",
 											name: "陈思琪（招聘HRBP）",
 											activeProtection: true,
-											claim: "direct",
+											canClaim: true,
 											canTransfer: true,
 											canRelease: true,
 										}}

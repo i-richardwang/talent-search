@@ -1,8 +1,5 @@
-import { useBlocker } from "@tanstack/react-router";
 import { LinkIcon } from "lucide-react";
 import { useRef, useState } from "react";
-import type { Decision } from "#/capabilities/ingestion/decision";
-import type { IdentityCandidate } from "#/capabilities/ingestion/match";
 import { TouchFields } from "#/components/touch-fields";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -11,8 +8,10 @@ import { ScrollArea } from "#/components/ui/scroll-area";
 import { Tabs } from "#/components/ui/tabs";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
+import { useUnsavedBlocker } from "#/components/use-unsaved-blocker";
 import { useRangeDraft, VisibilityField } from "#/components/visibility-field";
 import { REVIEW_REASON, type Resume } from "#/kernel/resume";
+import type { Decision, IdentityCandidate } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import { type ProfileRange, rangeNote } from "#/kernel/visibility";
 import { useResumeDraft } from "../-lib/resume-draft";
@@ -77,12 +76,10 @@ export function ResumeReview({
 		return promise;
 	}
 
-	useBlocker({
-		disabled: !dirty && !submitting,
-		enableBeforeUnload: dirty || submitting,
-		shouldBlockFn: async () =>
-			submitting || (dirty && !(await confirmDiscard())),
-	});
+	useUnsavedBlocker(
+		dirty || submitting,
+		submitting ? undefined : confirmDiscard,
+	);
 
 	async function decide(choice: Decision) {
 		if (submitting) return;
@@ -154,7 +151,7 @@ export function ResumeReview({
 				taskId={taskId}
 			/>
 
-			<div className="border-border-secondary border-b px-4 py-2 md:hidden">
+			<div className="border-border-secondary border-b px-4 py-2 @2xl:hidden">
 				<Tabs
 					activeKey={pane}
 					items={[
@@ -166,7 +163,7 @@ export function ResumeReview({
 			</div>
 
 			<main
-				className="grid min-h-0 flex-1 grid-cols-1 border-border-secondary border-t md:grid-cols-2"
+				className="grid min-h-0 flex-1 grid-cols-1 border-border-secondary border-t @2xl:grid-cols-2"
 				id="main"
 				tabIndex={-1}
 			>
@@ -174,8 +171,8 @@ export function ResumeReview({
 					aria-label="简历原件"
 					className={
 						pane === "pdf"
-							? "flex min-h-0 flex-col border-border-secondary bg-container-secondary md:border-e"
-							: "hidden min-h-0 flex-col border-border-secondary bg-container-secondary md:flex md:border-e"
+							? "flex min-h-0 flex-col border-border-secondary bg-container-secondary @2xl:border-e"
+							: "hidden min-h-0 flex-col border-border-secondary bg-container-secondary @2xl:flex @2xl:border-e"
 					}
 				>
 					<iframe
@@ -190,11 +187,11 @@ export function ResumeReview({
 					className={
 						pane === "form"
 							? "flex min-h-0 flex-col"
-							: "hidden min-h-0 flex-col md:flex"
+							: "hidden min-h-0 flex-col @2xl:flex"
 					}
 				>
 					<ScrollArea className="min-h-0 flex-1">
-						<div className="mx-auto flex w-full max-w-2xl flex-col divide-y divide-border-secondary px-6 py-5">
+						<div className="@container mx-auto flex w-full max-w-2xl flex-col divide-y divide-border-secondary px-6 py-5">
 							{alert && (
 								<div className="pb-4">
 									<Alert title={alert} type="warning" />

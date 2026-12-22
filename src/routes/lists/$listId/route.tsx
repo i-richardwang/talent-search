@@ -1,9 +1,10 @@
-import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { followFilter, intentFilter } from "#/kernel/candidates";
 import { localDate } from "#/kernel/format";
 import { listQueryText, pageParam } from "#/kernel/paging";
 import { LIST_SORT, MEMBER_STAGES } from "#/kernel/sourcing-list";
 import { loadListBoard } from "#/surfaces/rpc/list-functions";
+import { MasterDetail } from "../../-components/master-detail";
 import { useLocalDay } from "../../-lib/local-day";
 import { moduleGuard } from "../../-lib/module-guard";
 import { pageTitle } from "../../-lib/page-title";
@@ -67,8 +68,8 @@ function ListPage() {
 	const data = Route.useLoaderData();
 	useLocalDay(data.today, Route.id);
 	return (
-		<ListWorkspace {...data} key={data.list.id} search={Route.useSearch()}>
-			<Outlet />
-		</ListWorkspace>
+		<MasterDetail>
+			<ListWorkspace {...data} key={data.list.id} search={Route.useSearch()} />
+		</MasterDetail>
 	);
 }

@@ -1,9 +1,8 @@
 import "@tanstack/react-start/server-only";
-import type { CorpusClient } from "#/platform/db/corpus-session";
+import { saveConclusions } from "#/platform/db/conclusion";
+import type { Queryable } from "#/platform/db/transaction";
 import type { Report } from "./report";
 import { conform } from "./vocabulary-rules";
-
-export type Judge = "model" | "external" | "off";
 
 export function modelJudge(model: string): string {
 	return `model:${model}`;
@@ -17,11 +16,13 @@ export function agentJudge(name: unknown): string | null {
 
 export type Member = { word: string; people: number };
 
-export type Question = Member & { near: Member[] };
+/** writers 是亲手写这个词的人数；为 0 的词是判定方起的上位名字。 */
+export type Question = Member & { writers: number; near: Member[] };
 
 type Pending = Question & {
 	id: number;
-	guideIdentity: string;
+	fnVersion: string;
+	inputKey: string;
 	collectedAt: Date;
 };
 
@@ -29,162 +30,196 @@ type Judged = Pending & { judge: string; judgment: unknown };
 
 type Row = {
 	id: number;
-	guide_identity: string;
+	fn_version: string;
+	input_key: string;
 	word: string;
 	people: number;
+	writers: number;
 	near: Member[];
 	collected_at: Date;
-	judge: string | null;
-	judgment: unknown;
 };
 
 const COLUMNS =
-	"id, guide_identity, word, people, near, collected_at, judge, judgment";
+	"r.id, r.fn_version, r.input_key, r.word, r.people, r.writers, r.near, r.collected_at";
+
+/** 队列行与它的判定按函数版本和问题的输入键对上；判定存在结论表里。 */
+const ANSWERED = `c.kind = 'review' and c.fn_version = r.fn_version and c.input_key = r.input_key`;
+const ANSWER = `conclusion c on ${ANSWERED}`;
 
 function pending(row: Row): Pending {
 	return {
 		collectedAt: row.collected_at,
-		guideIdentity: row.guide_identity,
+		fnVersion: row.fn_version,
 		id: row.id,
+		inputKey: row.input_key,
 		near: row.near,
 		people: row.people,
 		word: row.word,
+		writers: row.writers,
 	};
 }
 
+/** 还没有判定的词，按编号从 after 之后取。 */
 export async function openWords(
-	client: CorpusClient,
-	guideIdentity: string,
+	client: Queryable,
+	fnVersion: string,
 	limit?: number,
-	skipped: number[] = [],
+	after = 0,
 ): Promise<Pending[]> {
 	const { rows } = await client.query<Row>(
 		`select ${COLUMNS}
-		 from review_word
-		 where guide_identity = $1 and judge is null and not (id=any($2::int[]))
-		 order by collected_at, id limit $3`,
-		[guideIdentity, skipped, limit ?? null],
+		 from review_word r
+		 where r.fn_version = $1 and r.id > $2 and not exists (select from conclusion c where ${ANSWERED})
+		 order by r.id limit $3`,
+		[fnVersion, after, limit ?? null],
 	);
 	return rows.map(pending);
 }
 
 export async function busyWords(
-	client: CorpusClient,
-	guideIdentity: string,
+	client: Queryable,
+	fnVersion: string,
 ): Promise<Set<string>> {
 	const { rows } = await client.query<{ word: string }>(
-		"select word from review_word where guide_identity = $1",
-		[guideIdentity],
+		"select word from review_word where fn_version = $1",
+		[fnVersion],
 	);
 	return new Set(rows.map((row) => row.word));
 }
 
 export async function collect(
-	client: CorpusClient,
-	guideIdentity: string,
+	client: Queryable,
+	fnVersion: string,
 	questions: Question[],
 ): Promise<void> {
 	if (questions.length === 0) return;
 	await client.query(
-		`insert into review_word (guide_identity, word, people, near)
-		 select $1, * from unnest($2::text[], $3::int[], $4::jsonb[])`,
+		`insert into review_word (fn_version, word, people, writers, near)
+		 select $1, * from unnest($2::text[], $3::int[], $4::int[], $5::jsonb[])
+		 on conflict (word) do nothing`,
 		[
-			guideIdentity,
+			fnVersion,
 			questions.map((one) => one.word),
 			questions.map((one) => one.people),
+			questions.map((one) => one.writers),
 			questions.map((one) => JSON.stringify(one.near)),
 		],
 	);
 }
 
-export type Submission = "accepted" | "missing" | "taken";
+export function conformTo(
+	question: Pick<Question, "word" | "writers" | "near">,
+	judgment: unknown,
+) {
+	return conform(
+		judgment,
+		question.word,
+		question.near.map((one) => one.word),
+		question.writers > 0,
+	);
+}
 
-/** 不持语料写者锁，仅 CAS 更新队列行；已被抢占返回 taken。 */
-export async function submitJudgment(
-	client: CorpusClient,
+export type Submission = "accepted" | "invalid" | "missing" | "taken";
+
+/** 判定按这个词和它的参考词核对领域规则后才写成结论；同一个问题先到先得。 */
+export async function submitPlacement(
+	client: Queryable,
 	id: number,
-	guideIdentity: string,
+	fnVersion: string,
 	judge: string,
 	judgment: unknown,
 ): Promise<Submission> {
-	const { rowCount } = await client.query(
-		`update review_word set judge = $3, judgment = $4
-		 where id = $1 and guide_identity = $2 and judge is null`,
-		[id, guideIdentity, judge, JSON.stringify(judgment)],
-	);
-	if (rowCount) return "accepted";
-	const { rows } = await client.query<{ judge: string | null }>(
-		"select judge from review_word where id = $1 and guide_identity = $2",
-		[id, guideIdentity],
-	);
-	return rows[0]?.judge ? "taken" : "missing";
-}
-
-export async function submitPlacement(
-	client: CorpusClient,
-	id: number,
-	identity: string,
-	judge: string,
-	judgment: unknown,
-) {
-	const { rows } = await client.query<Pick<Row, "word" | "near" | "judge">>(
-		"select word,near,judge from review_word where id=$1 and guide_identity=$2",
-		[id, identity],
+	const { rows } = await client.query<
+		Pick<Row, "word" | "near" | "writers" | "input_key"> & { taken: boolean }
+	>(
+		`select r.word, r.near, r.writers, r.input_key, exists (select from conclusion c where ${ANSWERED}) as taken
+		 from review_word r where r.id = $1 and r.fn_version = $2`,
+		[id, fnVersion],
 	);
 	const row = rows[0];
 	if (!row) return "missing";
-	if (row.judge) return "taken";
-	if (
-		!conform(
-			judgment,
-			row.word,
-			row.near.map((r) => r.word),
-		)
-	)
-		return "invalid";
-	return submitJudgment(client, id, identity, judge, judgment);
+	if (row.taken) return "taken";
+	if (!conformTo(row, judgment)) return "invalid";
+	const saved = await saveConclusions(
+		client,
+		"review",
+		fnVersion,
+		[{ inputKey: row.input_key, output: { word: row.word, judgment } }],
+		judge,
+	);
+	return saved.size ? "accepted" : "taken";
 }
 
+/** 判定标准换版后旧队列作废；旧版的结论留在结论表里，新版读不到它们。 */
 export async function discardStale(
-	client: CorpusClient,
+	client: Queryable,
 	report: Report,
-	guideIdentity: string,
+	fnVersion: string,
 ): Promise<void> {
 	const { rowCount } = await client.query(
-		"delete from review_word where guide_identity <> $1",
-		[guideIdentity],
+		"delete from review_word where fn_version <> $1",
+		[fnVersion],
 	);
 	if (rowCount)
 		report(`  ${rowCount} 个词的判定标准已更新，已作废并按新标准重收`);
 }
 
+/** 已有判定、还没生效的词，按编号取一批并锁住队列行。 */
 export async function judged(
-	client: CorpusClient,
-	guideIdentity: string,
+	client: Queryable,
+	fnVersion: string,
+	limit?: number,
 ): Promise<Judged[]> {
-	const { rows } = await client.query<Row>(
-		`select ${COLUMNS}
-		 from review_word
-		 where guide_identity = $1 and judge is not null
-		 order by id`,
-		[guideIdentity],
+	const { rows } = await client.query<
+		Row & { judge: string | null; output: { judgment: unknown } }
+	>(
+		`select ${COLUMNS}, c.model as judge, c.output
+		 from review_word r join ${ANSWER}
+		 where r.fn_version = $1 and not c.failed
+		 order by r.id limit $2 for update of r skip locked`,
+		[fnVersion, limit ?? null],
 	);
 	return rows.map((row) => ({
 		...pending(row),
-		judge: row.judge as string,
-		judgment: row.judgment,
+		judge: row.judge ?? "",
+		judgment: row.output.judgment,
 	}));
 }
 
 /** 须与写入 term 表同事务执行，避免下一轮重复应用同一判定。 */
-export async function remove(
-	client: CorpusClient,
-	ids: number[],
-): Promise<void> {
+export async function remove(client: Queryable, ids: number[]): Promise<void> {
 	if (ids.length === 0) return;
 	await client.query("delete from review_word where id = any($1::int[])", [
 		ids,
 	]);
+}
+
+/** 生效时才发现不成立的判定（归属成环、指向了不是能力的词）连结论一起作废，这个词下一轮重新问。 */
+export async function retract(
+	client: Queryable,
+	fnVersion: string,
+	inputKeys: readonly string[],
+): Promise<void> {
+	if (inputKeys.length === 0) return;
+	await client.query(
+		"delete from conclusion where kind = 'review' and fn_version = $1 and input_key = any($2::text[])",
+		[fnVersion, inputKeys],
+	);
+}
+
+/** 退回重判的词：队列里的问题和它们已有的判定一起作废，下一次收词按新问题重新问。 */
+export async function forget(
+	client: Queryable,
+	words: readonly string[],
+): Promise<void> {
+	if (words.length === 0) return;
+	await client.query("delete from review_word where word = any($1::text[])", [
+		words,
+	]);
+	await client.query(
+		"delete from conclusion where kind = 'review' and output ->> 'word' = any($1::text[])",
+		[words],
+	);
 }
 
 export function byJudge(rows: Judged[]): string {

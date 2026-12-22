@@ -34,3 +34,11 @@ export const touchSchema = fields.refine(hasContent, "请至少填写一项联�
 export const optionalTouchSchema = fields.transform((touch) =>
 	hasContent(touch) ? touch : null,
 );
+
+export type TouchEntry = {
+	id: number;
+	author: string;
+	created: string;
+	canEdit: boolean;
+	touch: Touch;
+};

@@ -1,3 +1,4 @@
+import { DomainError } from "./errors";
 export function durationMonths(start: Date, end: Date): number {
 	if (end < start)
 		throw new Error(
@@ -15,7 +16,7 @@ export function dateBoundary(
 ) {
 	const last = edge === "end";
 	const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(value);
-	if (!m) throw new Error("日期请填写年、年月或年月日");
+	if (!m) throw new DomainError("日期请填写年、年月或年月日");
 	const year = Number(m[1]),
 		month = m[2] ? Number(m[2]) : last ? 12 : 1;
 	const day = m[3]
@@ -31,11 +32,11 @@ export function dateBoundary(
 		day < 1 ||
 		at.getUTCMonth() !== month - 1
 	)
-		throw new Error("日期不存在");
+		throw new DomainError("日期不存在");
 	const date = at.toISOString().slice(0, 10);
 	if (asOf && date > asOf) {
 		if (last && !m[3] && asOf.startsWith(value)) return asOf;
-		throw new Error("日期不能在未来");
+		throw new DomainError("日期不能在未来");
 	}
 	return date;
 }

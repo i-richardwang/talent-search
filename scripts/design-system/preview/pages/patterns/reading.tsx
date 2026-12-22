@@ -1,10 +1,13 @@
-import { useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { PersonRecord } from "#/components/person-drawer";
+import {
+	AppContent,
+	useWorkspaceSplit,
+	WorkspaceSplit,
+} from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
-import { DetailModal } from "#/routes/s/$turnId/-components/detail-modal";
+import { cn } from "#/kernel/utils";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
-import { SidePanel } from "#/routes/s/$turnId/-components/side-panel";
 import { Thread } from "#/routes/s/$turnId/-components/thread";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
 import { TaskCard } from "#/routes/tasks/-components/task-card";
@@ -21,38 +24,57 @@ import { SAMPLE_TODAY, samplePerson } from "../../samples/person";
 import { LATEST_TURN, LATEST_TURN_ID, THREAD } from "../../samples/thread";
 import { PersonPane } from "../layouts/detail";
 
-function PersonDrawer({ close }: { close: () => void }) {
+function PersonDetailPane({ close }: { close: () => void }) {
 	const data = samplePerson("T0101");
 	if (!data) return null;
 	return <PersonRecord close={close} data={data} today={SAMPLE_TODAY} />;
 }
 
-function Drawers() {
+function Records({ narrow }: { narrow: boolean }) {
 	const [open, setOpen] = useState<"person" | "term" | null>(null);
 	const close = () => setOpen(null);
 	return (
-		<Stage
-			footer={
-				<span>
-					底下的表保持原样，关掉抽屉接着看下一行；抽屉滑回右边之后才回到列表地址
-				</span>
-			}
-		>
-			<div className="flex flex-wrap justify-center gap-3">
-				<Button onClick={() => setOpen("person")}>
-					数据页：打开 Talent 0101
-				</Button>
-				<Button onClick={() => setOpen("term")}>
-					「标签」页：打开「推荐系统」
-				</Button>
-			</div>
-			<Routed url="/terms">
-				{open === "person" && <PersonDrawer close={close} />}
-				{open === "term" && (
-					<TermRecord close={close} rejudge={() => {}} term={SKILL_DETAIL} />
-				)}
-			</Routed>
-		</Stage>
+		<Routed url="/terms">
+			<Workspace narrow={narrow}>
+				<WorkspaceSplit
+					detail={
+						open === "person" ? (
+							<PersonDetailPane close={close} />
+						) : open === "term" ? (
+							<TermRecord
+								close={close}
+								rejudge={() => {}}
+								term={SKILL_DETAIL}
+							/>
+						) : null
+					}
+				>
+					<div className="flex flex-wrap gap-3 p-6">
+						<Button onClick={() => setOpen("person")}>
+							数据页：打开 Talent 0101
+						</Button>
+						<Button onClick={() => setOpen("term")}>
+							「标签」页：打开「推荐系统」
+						</Button>
+					</div>
+				</WorkspaceSplit>
+			</Workspace>
+		</Routed>
+	);
+}
+
+/** 工作区多宽由外面这层决定，并排还是占满由分栏自己判断。 */
+function Workspace({
+	narrow,
+	children,
+}: {
+	narrow: boolean;
+	children: ReactNode;
+}) {
+	return (
+		<div className={cn("flex h-160 w-full", narrow && "mx-auto max-w-lg")}>
+			<AppContent>{children}</AppContent>
+		</div>
 	);
 }
 
@@ -74,7 +96,7 @@ function Logs() {
 				</ul>
 			</Routed>
 			<p className="text-fg-secondary text-xs">
-				设计系统不连服务端：打开「日志」时取日志失败，抽屉里说取不到。
+				设计系统不连服务端：打开「日志」时取日志失败，详情里说取不到。
 			</p>
 		</div>
 	);
@@ -90,7 +112,7 @@ function Names({ selected }: { selected: string | undefined }) {
 			failure={null}
 			growing={false}
 			wait={null}
-			mode="conversation"
+			composer="sentence"
 			onChange={noop}
 			onEditQuery={noop}
 			onMore={noop}
@@ -103,15 +125,13 @@ function Names({ selected }: { selected: string | undefined }) {
 	);
 }
 
-function Wide() {
+function SearchPeople() {
 	const personId = useOpenPersonId();
+	const wide = useWorkspaceSplit();
 	return (
-		<div className="flex h-160 overflow-hidden">
-			<div className="min-w-0 flex-1 overflow-y-auto p-4">
-				<Names selected={personId} />
-			</div>
-			<SidePanel
-				conversation={
+		<WorkspaceSplit
+			aside={
+				wide && (
 					<Thread
 						earlier={THREAD.slice(0, -1)}
 						fault={null}
@@ -124,58 +144,42 @@ function Wide() {
 						viewing={LATEST_TURN_ID}
 						waiting={false}
 					/>
-				}
-				detail={personId ? <PersonPane personId={personId} /> : null}
-			/>
-		</div>
+				)
+			}
+			detail={personId && <PersonPane personId={personId} />}
+			label={personId ? "人员详情" : "对话"}
+		>
+			<div className="min-h-0 flex-1 overflow-y-auto p-4">
+				<Names selected={personId} />
+			</div>
+		</WorkspaceSplit>
 	);
 }
 
-function Narrow() {
-	const personId = useOpenPersonId();
-	const router = useRouter();
-	return (
-		<div className="p-4">
-			<Names selected={personId} />
-			<DetailModal
-				onClose={() =>
-					void router.navigate({
-						params: { turnId: LATEST_TURN_ID },
-						replace: true,
-						to: "/s/$turnId",
-					})
-				}
-				open={Boolean(personId)}
-			>
-				{personId && <PersonPane personId={personId} />}
-			</DetailModal>
-		</div>
-	);
-}
-
-function Side() {
+function Split({
+	footer,
+	children,
+}: {
+	footer: string;
+	children: (narrow: boolean) => ReactNode;
+}) {
 	const [layout, setLayout] = useState<"wide" | "narrow">("wide");
 	return (
 		<div className="flex flex-col gap-4">
 			<Controls>
-				<Control label="屏幕宽度">
+				<Control label="工作区宽度">
 					<Segmented<"wide" | "narrow">
 						onChange={setLayout}
 						options={[
-							{ label: "宽屏：右栏", value: "wide" },
-							{ label: "窄屏：弹窗", value: "narrow" },
+							{ label: "宽：并排", value: "wide" },
+							{ label: "窄：占满", value: "narrow" },
 						]}
 						value={layout}
 					/>
 				</Control>
 			</Controls>
-			<Stage
-				className="items-stretch p-0"
-				footer={<span>点名单上的名字打开详情；关闭回到名单，名单不动</span>}
-			>
-				<Routed key={layout} url={`/s/${LATEST_TURN_ID}`}>
-					{layout === "wide" ? <Wide /> : <Narrow />}
-				</Routed>
+			<Stage className="items-stretch p-0" footer={<span>{footer}</span>}>
+				{children(layout === "narrow")}
 			</Stage>
 		</div>
 	);
@@ -184,26 +188,44 @@ function Side() {
 export function ReadingPage() {
 	return (
 		<DocPage
-			facts={["抽屉", "日志抽屉", "右栏与弹窗"]}
+			facts={["列表旁的详情", "任务日志", "对话与人的详情"]}
 			rules={{
 				notes: [
-					"一次阅读用 Drawer，两侧反复对照才用并列栏。",
-					"管理页的抽屉由地址决定开合：滑回右边之后才导航回列表，搜索词和页码原样保留。",
-					"任务的原始输出不做页面内容，按次收在「日志」抽屉里，打开才取。",
-					"名单页的右栏由对话线程和人的详情共用：点开人时换成详情，关掉回到线程；窄屏上是弹窗。两样顶上都是一条页头，详情的页头写着姓名和工号，滚到哪都在。",
-					"一个对象的几条属性用 Descriptions：抽屉里的词、人的概要、右栏的人，写法同一种。",
+					"列表加详情只用 WorkspaceSplit：工作区够宽时并排，不够时详情占满、页头左边是返回，列表保持挂载。",
+					"详情由地址决定开合，关掉回到列表地址，搜索词和页码原样保留。",
+					"任务的原始输出不做页面内容，按次收在「日志」详情里，打开才取。",
+					"名单页的右栏由对话线程和人的详情共用：点开人时换成详情，关掉回到线程。两样顶上都是一条页头，详情的页头写着姓名和工号，滚到哪都在。",
+					"一个对象的几条属性用 Descriptions：详情里的词、人的概要、右栏的人，写法同一种。",
 					"整块可点的名单行是真链接，支持中键、右键和键盘；详情里不画名单上已有的分数和名次。",
 				],
-				usage: `<PersonRecord\n  close={() => navigate({ search, to: "/data" })}\n  data={data}\n  today={today}\n/>\n<DetailDrawer close={close} title={term.canonical}>\n  …\n</DetailDrawer>`,
+				usage: `<WorkspaceSplit\n  detail={\n    open && (\n      <DetailDrawer close={close} title={term.canonical}>\n        …\n      </DetailDrawer>\n    )\n  }\n>\n  <AdminPage title="技能词典">…</AdminPage>\n</WorkspaceSplit>`,
 			}}
 			sections={[
 				{
-					children: <Drawers />,
-					id: "drawer",
-					title: "抽屉：数据页与「标签」页",
+					children: (
+						<Split footer="列表保持原样，关掉详情接着看下一行">
+							{(narrow) => <Records narrow={narrow} />}
+						</Split>
+					),
+					id: "record",
+					title: "详情：数据页与「标签」页",
 				},
 				{ children: <Logs />, id: "logs", title: "任务日志" },
-				{ children: <Side />, id: "detail", title: "人的详情" },
+				{
+					children: (
+						<Split footer="点名单上的名字打开详情；关闭回到名单，名单不动">
+							{(narrow) => (
+								<Routed url={`/s/${LATEST_TURN_ID}`}>
+									<Workspace narrow={narrow}>
+										<SearchPeople />
+									</Workspace>
+								</Routed>
+							)}
+						</Split>
+					),
+					id: "detail",
+					title: "人的详情",
+				},
 			]}
 		/>
 	);

@@ -9,7 +9,7 @@ import { OtherEducations } from "./other-educations";
 const CONTACTS = [
 	["phone", "电话", "", "手机号或座机"],
 	["wechat", "微信", "", "微信号"],
-	["email", "邮箱", "sm:col-span-2", "电子邮箱"],
+	["email", "邮箱", "@md:col-span-2", "电子邮箱"],
 ] as const;
 
 export function ProfileFields({
@@ -25,7 +25,7 @@ export function ProfileFields({
 			<Text size="sm" weight="medium">
 				基本信息与联系方式
 			</Text>
-			<div className="grid gap-3.5 sm:grid-cols-2">
+			<div className="grid gap-3.5 @md:grid-cols-2">
 				<Form.Field label="姓名" layout="vertical" name="resume-name">
 					<Input
 						disabled={disabled}
@@ -65,7 +65,7 @@ export function ProfileFields({
 						value={form.gradYearText}
 					/>
 				</Form.Field>
-				<div className="sm:col-span-2">
+				<div className="@md:col-span-2">
 					<Form.Field
 						label="来源渠道"
 						layout="vertical"
@@ -109,7 +109,7 @@ export function ProfileFields({
 				onRemove={form.removeEducation}
 			/>
 
-			<div className="grid gap-3.5 sm:grid-cols-2">
+			<div className="grid gap-3.5 @md:grid-cols-2">
 				{CONTACTS.map(([key, label, span, placeholder]) => (
 					<div className={span || undefined} key={key}>
 						<Form.Field label={label} layout="vertical" name={`contact-${key}`}>

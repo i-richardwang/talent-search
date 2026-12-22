@@ -9,6 +9,7 @@ import {
 import type { ReactNode } from "react";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
+import { useSignedInCheck } from "../-lib/viewer";
 import { PageHeader } from "./page-header";
 
 function DeadEnd({
@@ -83,6 +84,7 @@ export function TurnNotFound() {
 
 export function PageError() {
 	const router = useRouter();
+	useSignedInCheck();
 	return (
 		<DeadEnd
 			description="可能是网络或服务器的临时问题。"

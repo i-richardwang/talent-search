@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import { compileConditions } from "#/capabilities/search/compile";
-import type { ThreadTurn } from "#/capabilities/search/explain";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import type { Progress } from "#/capabilities/search/turn-store";
 import { internalWordsIn } from "#/kernel/internal-words";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import type { ThreadTurn } from "#/kernel/search/explain";
 import type { TurnNotes } from "#/kernel/search/intent";
 import type { TraceStep } from "#/kernel/search/trace";
+import type { Progress } from "#/kernel/search/turn";
 import {
 	answerAt,
 	stepFindings,
@@ -27,12 +26,9 @@ type Round = {
 function turns(rounds: Round[]): ThreadTurn[] {
 	return rounds.map((r, i) => ({
 		id: `t${i}`,
-		rootTurnId: "t0",
-		mode: "conversation",
 		title: rounds[0]?.said ?? null,
 		said: r.said,
-		spec:
-			r.spec === null ? null : { query: compileConditions(parseQuery(r.spec)) },
+		spec: r.spec === null ? null : { conditions: parseQuery(r.spec) },
 		notes: r.notes ?? null,
 		trace: r.trace ?? null,
 		startedAt: null,

@@ -292,7 +292,7 @@ test("履历与原件对照的右栏：一行换版本、打开和下载，下�
 test("简历原件逐份列出：仅指定组织可见的标出组织，能删的才有删除按钮", () => {
 	const html = renderToStaticMarkup(
 		<Routed url="/p/ext-sample-01">
-			<ResumeSources external items={SAMPLE_SOURCES} />
+			<ResumeSources external items={SAMPLE_SOURCES} personId="ext-sample-01" />
 		</Routed>,
 	);
 	const blocks = html.split("ui-block-outlined").slice(1);

@@ -29,8 +29,6 @@ const EVERY_OTHER_TIER: Env = {
 	EXTRACT_API_KEY: "extract-key",
 	EXTRACT_TIMEOUT_MS: "2222",
 	EXTRACT_ENABLE_THINKING: "true",
-	TOUCH_BASE_URL: "http://touch.invalid/v1",
-	TOUCH_MODEL: "touch-model",
 	COPILOT_BASE_URL: "http://copilot.invalid/v1",
 	COPILOT_MODEL: "copilot-model",
 };
@@ -44,9 +42,7 @@ test("每个模型档位只属于一个信任区，离线简历解析单独成�
 			extract: "blind",
 			align: "blind",
 			review: "blind",
-			embed: "blind",
 			copilot: "workspace",
-			touch: "workspace",
 			resume: "offline-pii",
 		},
 	);
@@ -81,7 +77,7 @@ test("档位与信任区对不上时在发请求前拒绝，绕过类型也一�
 		TrustZoneViolation,
 	);
 	assert.throws(
-		() => languageModel("understanding" as "touch", "workspace"),
+		() => languageModel("understanding" as "copilot", "workspace"),
 		TrustZoneViolation,
 	);
 });
@@ -159,26 +155,23 @@ test("词表整理用抽取端点与 REVIEW_MODEL，未设时沿用抽取模型"
 	);
 });
 
-test("工作台区依次回退并如实标出借用的档；嵌入还要缓存空间标识", () => {
-	assert.equal(borrowedTier("copilot", EVERY_OTHER_TIER), null);
+test("AI 助手没有独立端点时借用 LLM_* 并如实标出；已退役的 TOUCH_* 配了也不读", () => {
+	assert.equal(borrowedTier(EVERY_OTHER_TIER), null);
 	const {
 		COPILOT_BASE_URL: _c,
 		COPILOT_MODEL: _m,
-		...noCopilot
+		...llmOnly
 	} = EVERY_OTHER_TIER;
-	assert.equal(borrowedTier("copilot", noCopilot), "TOUCH");
-	const { TOUCH_BASE_URL: _t, TOUCH_MODEL: _n, ...llmOnly } = noCopilot;
-	assert.equal(borrowedTier("copilot", llmOnly), "LLM");
-	assert.equal(borrowedTier("touch", llmOnly), "LLM");
-	assert.equal(resolveEndpoint("touch", llmOnly).model, "llm-model");
-	assert.equal(resolveEndpoint("touch", llmOnly).zone, "workspace");
-
-	const embed = {
-		EMBED_BASE_URL: "http://embed.invalid/v1",
-		EMBED_MODEL: "embed-model",
+	assert.equal(borrowedTier(llmOnly), "LLM");
+	const retired = {
+		...llmOnly,
+		TOUCH_BASE_URL: "http://touch.invalid/v1",
+		TOUCH_MODEL: "touch-model",
 	};
-	assert.equal(profileConfigured("embed", embed), false);
-	assert.ok(profileConfigured("embed", { ...embed, EMBED_SPACE_ID: "v1" }));
+	assert.equal(borrowedTier(retired), "LLM");
+	assert.equal(resolveEndpoint("copilot", retired).model, "llm-model");
+	assert.equal(resolveEndpoint("copilot", retired).zone, "workspace");
+	assert.ok(!(MODEL_PROFILES as string[]).includes("touch"));
 });
 
 test("按调用时的配置解析端点，进程中途改配置立即生效", () => {
@@ -194,16 +187,87 @@ test("按调用时的配置解析端点，进程中途改配置立即生效", ()
 	}
 });
 
-test("核验继承盲区地址与模型，单人时限独立且不重试网络错误", () => {
+test("核验继承盲区地址与模型，单次时限独立，限流与 5xx 重发一次", () => {
 	const assess = resolveEndpoint("assess", EVERY_OTHER_TIER);
 	assert.equal(assess.baseURL, EVERY_OTHER_TIER.LLM_BASE_URL);
 	assert.equal(assess.apiKey, EVERY_OTHER_TIER.LLM_API_KEY);
 	assert.equal(assess.model, EVERY_OTHER_TIER.LLM_MODEL);
 	assert.equal(assess.timeoutMs, 25000);
-	assert.equal(assess.retries, 0);
+	assert.equal(assess.retries, 1);
 	assert.equal(assess.budget, "request");
 	assert.equal(
 		resolveEndpoint("assess", { LLM_ASSESS_TIMEOUT_MS: "500" }).timeoutMs,
 		500,
+	);
+});
+
+test("AI 助手借用 LLM_* 时沿用它的时限；有自己的端点时只读自己的", () => {
+	const borrowed: Env = {
+		LLM_BASE_URL: "http://llm.invalid/v1",
+		LLM_MODEL: "llm-model",
+		LLM_TIMEOUT_MS: "1111",
+	};
+	assert.equal(resolveEndpoint("copilot", borrowed).timeoutMs, 1111);
+	assert.equal(
+		resolveEndpoint("copilot", { ...borrowed, COPILOT_TIMEOUT_MS: "2222" })
+			.timeoutMs,
+		2222,
+	);
+	assert.equal(resolveEndpoint("copilot", EVERY_OTHER_TIER).timeoutMs, 60_000);
+});
+
+test("查询理解每次请求各自计时，整次另有总时限", () => {
+	const endpoint = resolveEndpoint("understanding", EVERY_OTHER_TIER);
+	assert.equal(endpoint.timeoutMs, 1111);
+	assert.equal(endpoint.totalMs, 120_000);
+	assert.equal(
+		resolveEndpoint("understanding", { LLM_UNDERSTAND_TIMEOUT_MS: "500" })
+			.totalMs,
+		500,
+	);
+});
+
+test("温度缺省为 0；default 与 auto 表示不发送；没单独设的沿用同一端点的", () => {
+	const temperature = (
+		profile: (typeof MODEL_PROFILES)[number],
+		env: Env = {},
+	) => resolveEndpoint(profile, env).temperature;
+	for (const profile of MODEL_PROFILES) assert.equal(temperature(profile), 0);
+	assert.equal(
+		temperature("understanding", { LLM_TEMPERATURE: "default" }),
+		undefined,
+	);
+	assert.equal(
+		temperature("understanding", { LLM_TEMPERATURE: " Auto " }),
+		undefined,
+	);
+	assert.equal(temperature("understanding", { LLM_TEMPERATURE: "0.3" }), 0.3);
+	assert.equal(temperature("understanding", { LLM_TEMPERATURE: "很高" }), 0);
+
+	assert.equal(temperature("assess", { LLM_TEMPERATURE: "1" }), 1);
+	assert.equal(
+		temperature("assess", {
+			LLM_TEMPERATURE: "default",
+			LLM_ASSESS_TEMPERATURE: "0",
+		}),
+		0,
+	);
+	assert.equal(temperature("copilot", { LLM_TEMPERATURE: "1" }), 1);
+	assert.equal(
+		temperature("copilot", { ...EVERY_OTHER_TIER, LLM_TEMPERATURE: "1" }),
+		0,
+		"有自己的端点时不读 LLM_*",
+	);
+	assert.equal(temperature("align", { EXTRACT_TEMPERATURE: "0.2" }), 0.2);
+	assert.equal(
+		temperature("review", {
+			EXTRACT_TEMPERATURE: "0.2",
+			REVIEW_TEMPERATURE: "default",
+		}),
+		undefined,
+	);
+	assert.equal(
+		temperature("resume", { LLM_TEMPERATURE: "1", EXTRACT_TEMPERATURE: "1" }),
+		0,
 	);
 });

@@ -1,4 +1,4 @@
-import type { Evidence, PersonDetail } from "#/capabilities/search/result";
+import type { Evidence, PersonDetail } from "#/kernel/search/result";
 import type { Experience } from "#/platform/db/schema";
 
 export const evidence = (over: Partial<Evidence> = {}): Evidence => ({
@@ -28,6 +28,7 @@ export type Segment = Experience &
 export const experience = (over: Partial<Segment> = {}): Segment => ({
 	id: 1,
 	contentKey: "",
+	sourceId: "S0001",
 	personId: "T0001",
 	kind: "internal",
 	experienceType: "work",
@@ -47,14 +48,9 @@ export const experience = (over: Partial<Segment> = {}): Segment => ({
 	level: "M3",
 	description: "",
 	months: 24,
-	extractVersion: null,
-	extractPromptHash: null,
-	extractContentHash: null,
-	extractFailed: false,
-	alignVersion: null,
-	alignPromptHash: null,
-	alignCatalogHash: null,
-	alignFailed: false,
+	deriveInputKey: "",
+	extractApplied: null,
+	alignApplied: null,
 	mainIndustries: [],
 	skills: [],
 	...over,

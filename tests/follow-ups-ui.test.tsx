@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { FollowUpRow } from "#/capabilities/pool/follow-ups";
 import { abilitiesOf } from "#/kernel/auth";
+import type { FollowUpRow } from "#/kernel/follow-ups";
 import { ALL_MODULES } from "#/kernel/modules";
 import { pageAt, tablePage } from "#/kernel/paging";
 import { NavContent } from "#/routes/-components/nav-content";
@@ -16,7 +16,7 @@ import { visibleText } from "./render";
 
 const ACTIONS: FollowUpActions = {
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
-	recordTouch: async () => {},
+	saveTouch: async () => true,
 	refresh: () => {},
 };
 

@@ -97,6 +97,7 @@ test("普通账号、管理员和未登录访问者的功能能力", () => {
 	]);
 	assert.deepEqual(granted({ role: "user", poolAccess: "operate" }), [
 		"pool:read",
+		"pool:followups:read",
 		"pool:operate",
 		...member,
 		"list:collaborate",
@@ -302,7 +303,7 @@ test("账号生命周期与权限检查不改变已有语料、抽取结果或�
 		"insert into term (word, canonical, parent, reviewed_at) values ('合成技能', '合成技能', null, now())",
 	);
 	await pool.query(
-		"update experience set extract_version = 1, extract_prompt_hash = 'synthetic-derived'",
+		"update experience set extract_applied = 'extract-v1:synthetic-derived'",
 	);
 	const corpus = async () => {
 		const tables = [
@@ -310,7 +311,6 @@ test("账号生命周期与权限检查不改变已有语料、抽取结果或�
 			"employment",
 			"person_identity",
 			"profile_source",
-			"profile_experience",
 			"experience",
 			"experience_phrase",
 			"phrase",
@@ -749,14 +749,17 @@ test("账号页管别人的账号：建号和重置交出生成的密码，改�
 			["page.admin", "grant-admin", "page.second"],
 			["page.admin", "create-account", "page.second"],
 			["page.admin", "revoke-admin", "page.user"],
+			["", "set-scope", "page.user"],
 			["page.admin", "grant-admin", "page.user"],
 			["page.admin", "enable-account", "page.user"],
 			["page.admin", "disable-account", "page.user"],
 			["page.admin", "reset-password", "page.user"],
 			["page.admin", "set-scope", "page.user"],
 			["page.admin", "create-account", "page.user"],
+			["", "grant-admin", "page.admin"],
+			["", "create-account", "page.admin"],
 		],
-		"被拒绝和没建成的不留痕",
+		"被拒绝和没建成的不留痕，命令行维护同样留痕",
 	);
 });
 

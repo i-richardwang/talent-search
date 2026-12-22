@@ -3,11 +3,12 @@ import { z } from "zod";
 
 import { criterionKey } from "#/capabilities/search/verdict";
 import { singleflight } from "#/kernel/concurrent";
-import { cleanContactText, maskContactText } from "#/kernel/resume";
+import { cleanContactText, maskContactText } from "#/kernel/contact";
 import {
 	ASSESS_RUBRIC,
 	type SegmentVerdict,
 } from "#/kernel/search/verification";
+import { resolveEndpoint } from "#/platform/ai/router";
 import { Rejected, runStructured } from "#/platform/ai/runtime";
 import { assessGate } from "./assess-gate";
 
@@ -60,51 +61,55 @@ function assessChunk(
 	abortSignal: AbortSignal,
 ): Promise<SegmentVerdict[]> {
 	const texts = segments.map(redact);
-	return runStructured({
-		profile: "assess",
-		zone: "blind",
-		instructions: ASSESS_RUBRIC,
-		prompt: JSON.stringify({
-			label: redact(label),
-			criterion: redact(criterion),
-			segments: texts.map((text, i) => ({ n: i + 1, text })),
-		}),
-		tool: {
-			name: "assess",
-			description: "逐段提交符合程度、摘录与理由",
-			input,
-		},
-		accept: ({ items }) => {
-			const byNumber = new Map(items.map((item) => [item.n, item]));
-			if (items.length !== texts.length || byNumber.size !== texts.length)
-				return new Rejected("每个编号必须恰好出现一次");
-			const results: SegmentVerdict[] = [];
-			for (const [i, text] of texts.entries()) {
-				const item = byNumber.get(i + 1);
-				if (!item) return new Rejected(`缺少编号 ${i + 1}`);
-				const { verdict, score } = item;
-				const reason = businessReason(redact(item.reason?.trim() ?? ""));
-				if (verdict === "unfit")
-					results.push({ verdict, score: null, quote: null, reason });
-				else {
-					if (!score || !Number.isInteger(score) || score < 1 || score > 100)
-						return new Rejected(`编号 ${i + 1} 必须给出 1–100 整数分`);
-					results.push({
-						verdict,
-						score,
-						quote: excerpt(text, item.quote),
-						reason,
-					});
+	const ask = (deadline: AbortSignal) =>
+		runStructured({
+			profile: "assess",
+			zone: "blind",
+			instructions: ASSESS_RUBRIC,
+			prompt: JSON.stringify({
+				label: redact(label),
+				criterion: redact(criterion),
+				segments: texts.map((text, i) => ({ n: i + 1, text })),
+			}),
+			tool: {
+				name: "assess",
+				description: "逐段提交符合程度、摘录与理由",
+				input,
+			},
+			accept: ({ items }) => {
+				const byNumber = new Map(items.map((item) => [item.n, item]));
+				if (items.length !== texts.length || byNumber.size !== texts.length)
+					return new Rejected("每个编号必须恰好出现一次");
+				const results: SegmentVerdict[] = [];
+				for (const [i, text] of texts.entries()) {
+					const item = byNumber.get(i + 1);
+					if (!item) return new Rejected(`缺少编号 ${i + 1}`);
+					const { verdict, score } = item;
+					const reason = businessReason(redact(item.reason?.trim() ?? ""));
+					if (verdict === "unfit")
+						results.push({ verdict, score: null, quote: null, reason });
+					else {
+						if (!score || !Number.isInteger(score) || score < 1 || score > 100)
+							return new Rejected(`编号 ${i + 1} 必须给出 1–100 整数分`);
+						results.push({
+							verdict,
+							score,
+							quote: excerpt(text, item.quote),
+							reason,
+						});
+					}
 				}
-			}
-			return results;
-		},
-		attempts: 2,
-		selfCorrect: true,
-		gate: (work) => assessGate(work, abortSignal),
+				return results;
+			},
+			attempts: 2,
+			abortSignal: AbortSignal.any([abortSignal, deadline]),
+			failure: "经历核验未完成",
+		});
+	// 排队等名额不计时：放行后才开始算，否则名额紧时排在后面的人没问就先超时。
+	return assessGate(
+		() => ask(AbortSignal.timeout(resolveEndpoint("assess").timeoutMs * 2)),
 		abortSignal,
-		failure: "经历核验未完成",
-	});
+	);
 }
 
 const CHUNK_SEGMENTS = 6;

@@ -4,6 +4,8 @@ import { APIError } from "better-auth/api";
 import { hashPassword } from "better-auth/crypto";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { AccountAction } from "#/kernel/audit";
+import { SYSTEM_ORIGIN, UI_ORIGIN } from "#/kernel/audit";
+import type { AccountRow, PasswordRefusal } from "#/kernel/auth";
 import {
 	abilitiesOf,
 	effectivePoolAccess,
@@ -15,6 +17,7 @@ import {
 	poolAccessOf,
 	usernameOf,
 } from "#/kernel/auth";
+import { DomainError } from "#/kernel/errors";
 import { type OrgNode, orgsOf, orgTree, within } from "#/kernel/org";
 import { pageAt, type TablePage, tablePage } from "#/kernel/paging";
 import { escapeLike } from "#/kernel/sql";
@@ -27,6 +30,7 @@ import {
 	authAccount,
 	authSession,
 	authUser,
+	personOwner,
 } from "#/platform/db/schema";
 import { withReadSnapshot } from "#/platform/db/snapshot";
 import { enabledModules, moduleEnabled } from "#/platform/runtime/deployment";
@@ -52,7 +56,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 function checkedUsername(raw: string): string {
 	const username = usernameOf(raw);
 	if (!username)
-		throw new Error("用户名须为 3–30 个英文字母、数字、下划线或点");
+		throw new DomainError("用户名须为 3–30 个英文字母、数字、下划线或点");
 	return username;
 }
 
@@ -60,7 +64,7 @@ type Role = "user" | "admin";
 
 function roleOf(raw: string): Role {
 	if (raw !== "user" && raw !== "admin")
-		throw new Error("角色只能是 user 或 admin");
+		throw new DomainError("角色只能是 user 或 admin");
 	return raw;
 }
 
@@ -72,7 +76,7 @@ const validLength = (password: string) =>
 /** 密码哈希耗时较长，应在获取行锁前计算。 */
 async function hashed(password: string) {
 	if (!validLength(password))
-		throw new Error(`密码须为 ${PASSWORD_MIN}–${PASSWORD_MAX} 个字符`);
+		throw new DomainError(`密码须为 ${PASSWORD_MIN}–${PASSWORD_MAX} 个字符`);
 	return hashPassword(password);
 }
 
@@ -97,7 +101,7 @@ type NewAccount = {
 
 function checkedOrgs(raws: readonly string[]): string[] {
 	const orgs = orgsOf(raws);
-	if (!orgs) throw new Error("数据范围至少要有一个组织");
+	if (!orgs) throw new DomainError("数据范围至少要有一个组织");
 	return orgs;
 }
 
@@ -106,7 +110,7 @@ async function onTree(orgs: readonly string[]) {
 	const tree = new Set((await organizations()).map((node) => node.path));
 	const unknown = orgs.filter((org) => !tree.has(org));
 	if (unknown.length > 0)
-		throw new Error(`组织树上没有：${unknown.join("、")}`);
+		throw new DomainError(`组织树上没有：${unknown.join("、")}`);
 }
 
 async function setScope(tx: Tx, userId: string, orgs: readonly string[]) {
@@ -116,22 +120,28 @@ async function setScope(tx: Tx, userId: string, orgs: readonly string[]) {
 		.values(orgs.map((orgPath) => ({ userId, orgPath })));
 }
 
+/** 账号不能再维护外部人才库时，名下的候选人一并释放，别人才能直接接手。 */
+const releaseOwnership = (tx: Tx, userId: string) =>
+	tx.delete(personOwner).where(eq(personOwner.ownerId, userId));
+
 async function setPoolAccess(
 	tx: Tx,
 	id: string,
 	role: string | null,
 	access: PoolAccess,
 ) {
+	const effective = effectivePoolAccess(role, access);
 	await tx
 		.update(authUser)
-		.set({ externalPoolAccess: effectivePoolAccess(role, access) })
+		.set({ externalPoolAccess: effective })
 		.where(eq(authUser.id, id));
+	if (effective !== "operate") await releaseOwnership(tx, id);
 }
 
 async function insertAccount(tx: Tx, account: NewAccount) {
 	const name = account.name.trim() || account.username;
 	if (name.length > NAME_MAX)
-		throw new Error(`显示名称不能超过 ${NAME_MAX} 个字符`);
+		throw new DomainError(`显示名称不能超过 ${NAME_MAX} 个字符`);
 	const id = randomUUID();
 	const [created] = await tx
 		.insert(authUser)
@@ -158,21 +168,6 @@ async function insertAccount(tx: Tx, account: NewAccount) {
 	return id;
 }
 
-function withAccount(
-	username: string,
-	change: (tx: Tx, userId: string, role: string | null) => Promise<void>,
-) {
-	return db.transaction(async (tx) => {
-		const [account] = await tx
-			.select({ id: authUser.id, role: authUser.role })
-			.from(authUser)
-			.where(eq(authUser.username, username))
-			.for("update");
-		if (!account) throw new Error("用户名不存在");
-		await change(tx, account.id, account.role);
-	});
-}
-
 const signOutEverywhere = (tx: Tx, userId: string) =>
 	tx.delete(authSession).where(eq(authSession.userId, userId));
 
@@ -187,7 +182,7 @@ async function setPassword(tx: Tx, userId: string, password: string) {
 			),
 		)
 		.returning({ id: authAccount.id });
-	if (!changed.length) throw new Error("账号没有密码凭据，未作修改");
+	if (!changed.length) throw new DomainError("账号没有密码凭据，未作修改");
 	await signOutEverywhere(tx, userId);
 }
 
@@ -205,6 +200,7 @@ async function setDisabled(tx: Tx, userId: string, disabled: boolean) {
 		.where(eq(authUser.id, userId));
 	if (!disabled) return;
 	await signOutEverywhere(tx, userId);
+	await releaseOwnership(tx, userId);
 	// 恢复账号不会让旧令牌复活，需本人重新签发。
 	await tx
 		.update(apiToken)
@@ -212,6 +208,7 @@ async function setDisabled(tx: Tx, userId: string, disabled: boolean) {
 		.where(and(eq(apiToken.userId, userId), isNull(apiToken.revokedAt)));
 }
 
+/** 命令行维护账号：没有登录的操作人，其余与账号页走同一套修改与审计。 */
 export async function manageAccount(change: AccountChange): Promise<string> {
 	const username = checkedUsername(change.username);
 	switch (change.action) {
@@ -226,40 +223,52 @@ export async function manageAccount(change: AccountChange): Promise<string> {
 				password: await hashed(change.password),
 				orgs: checkedOrgs(change.orgs),
 			};
-			const id = await db.transaction((tx) => insertAccount(tx, account));
-			if (!id) throw new Error("用户名已存在");
+			const id = await db.transaction((tx) => addAccount(tx, null, account));
+			if (!id) throw new DomainError("用户名已存在");
 			break;
 		}
 		case "reset-password": {
 			const password = await hashed(change.password);
-			await withAccount(username, (tx, userId) =>
+			await changeUser(null, username, "reset-password", (tx, userId) =>
 				setPassword(tx, userId, password),
 			);
 			break;
 		}
 		case "set-role": {
 			const role = roleOf(change.role);
-			await withAccount(username, (tx, userId) => setRole(tx, userId, role));
+			await changeUser(
+				null,
+				username,
+				isAdmin(role) ? "grant-admin" : "revoke-admin",
+				(tx, userId) => setRole(tx, userId, role),
+			);
 			break;
 		}
 		case "set-pool-access": {
 			const externalPoolAccess = poolAccessOf(change.poolAccess);
-			await withAccount(username, (tx, id, role) =>
+			await changeUser(null, username, "set-scope", (tx, id, role) =>
 				setPoolAccess(tx, id, role, externalPoolAccess),
 			);
 			break;
 		}
 		case "set-scope": {
 			const orgs = checkedOrgs(change.orgs);
-			await withAccount(username, (tx, userId) => setScope(tx, userId, orgs));
+			await changeUser(null, username, "set-scope", (tx, userId) =>
+				setScope(tx, userId, orgs),
+			);
 			break;
 		}
 		case "disable":
-		case "enable":
-			await withAccount(username, (tx, userId) =>
-				setDisabled(tx, userId, change.action === "disable"),
+		case "enable": {
+			const disabled = change.action === "disable";
+			await changeUser(
+				null,
+				username,
+				disabled ? "disable-account" : "enable-account",
+				(tx, userId) => setDisabled(tx, userId, disabled),
 			);
 			break;
+		}
 	}
 	return username;
 }
@@ -283,12 +292,20 @@ function checkActor(
 		actor.banned ||
 		!abilitiesOf(actor, enabledModules())["account:manage"]
 	)
-		throw new Error("只有在用的管理员能管理账号");
+		throw new DomainError("只有在用的管理员能管理账号");
 }
 
-/** 按 id 升序同时锁定操作人与目标账号以防死锁。 */
+const operator = (adminId: string | null) => ({
+	userId: adminId,
+	origin: adminId === null ? SYSTEM_ORIGIN : UI_ORIGIN,
+});
+
+/**
+ * 账号页与命令行改账号都走这里，修改与审计同在一个事务。adminId 为空是命令行维护：没有操作人可核对。
+ * 按 id 升序同时锁定操作人与目标账号以防死锁。
+ */
 function changeUser(
-	adminId: string,
+	adminId: string | null,
 	username: string,
 	action: AccountAction,
 	change: (tx: Tx, userId: string, role: string | null) => Promise<void>,
@@ -298,16 +315,43 @@ function changeUser(
 		const locked = await tx
 			.select(LOCKED)
 			.from(authUser)
-			.where(or(eq(authUser.id, adminId), eq(authUser.username, target)))
+			.where(
+				adminId === null
+					? eq(authUser.username, target)
+					: or(eq(authUser.id, adminId), eq(authUser.username, target)),
+			)
 			.orderBy(authUser.id)
 			.for("update");
-		checkActor(locked.find((row) => row.id === adminId));
+		if (adminId !== null) checkActor(locked.find((row) => row.id === adminId));
 		const account = locked.find((row) => row.username === target);
-		if (!account) throw new Error("用户名不存在");
-		if (account.id === adminId) throw new Error("不能在账号页改自己的账号");
+		if (!account) throw new DomainError("用户名不存在");
+		if (account.id === adminId)
+			throw new DomainError("不能在账号页改自己的账号");
 		await change(tx, account.id, account.role);
-		await recordAccount(tx, adminId, action, account.id);
+		await recordAccount(tx, {
+			...operator(adminId),
+			action,
+			accountId: account.id,
+		});
 	});
+}
+
+/** 建账号并记审计；用户名已被占用时返回空，什么都不写。 */
+async function addAccount(tx: Tx, adminId: string | null, account: NewAccount) {
+	const id = await insertAccount(tx, account);
+	if (!id) return null;
+	await recordAccount(tx, {
+		...operator(adminId),
+		action: "create-account",
+		accountId: id,
+	});
+	if (isAdmin(account.role))
+		await recordAccount(tx, {
+			...operator(adminId),
+			action: "grant-admin",
+			accountId: id,
+		});
+	return id;
 }
 
 export async function createUser(
@@ -335,11 +379,7 @@ export async function createUser(
 			.where(eq(authUser.id, adminId))
 			.for("update");
 		checkActor(actor);
-		const id = await insertAccount(tx, account);
-		if (!id) return null;
-		await recordAccount(tx, adminId, "create-account", id);
-		if (admin) await recordAccount(tx, adminId, "grant-admin", id);
-		return password;
+		return (await addAccount(tx, adminId, account)) ? password : null;
 	});
 }
 
@@ -395,22 +435,13 @@ export async function setUserDisabled(
 	);
 }
 
-export type AccountRow = {
-	poolAccess: PoolAccess;
-	username: string;
-	name: string;
-	admin: boolean;
-	disabled: boolean;
-	orgs: string[];
-	people: number;
-};
-
 export async function listAccounts(
 	needle: string,
 	page: unknown,
 ): Promise<TablePage<AccountRow>> {
 	const pattern = `%${escapeLike(needle.trim())}%`;
 	const from = "from auth_user where username ilike $1 or name ilike $1";
+	// 数据范围与可见人数先按本页账号各聚合一次，再接回账号行，不逐行各查一遍。
 	return withReadSnapshot("all", async (client) => {
 		const found = await client.query<{ n: string }>(
 			`select count(*) as n ${from}`,
@@ -427,13 +458,15 @@ export async function listAccounts(
 			orgs: string[];
 			people: number;
 		}>(
-			`select u.username, u.name, u.role, u.external_pool_access, u.banned,
-				array(select org_path from account_scope s
-					where s.user_id = u.id order by org_path) as orgs,
-				(select count(*)::int from scope_member m where m.user_id = u.id) as people
-			from (select * ${from}
-				order by username
-				limit ${at.limit} offset ${at.offset}) u
+			`with shown as (select id, username, name, role, external_pool_access, banned ${from}
+					order by username limit ${at.limit} offset ${at.offset}),
+				scopes as (select s.user_id, array_agg(s.org_path order by s.org_path) as orgs
+					from account_scope s where s.user_id in (select id from shown) group by s.user_id),
+				reach as (select m.user_id, count(*)::int as people
+					from scope_member m where m.user_id in (select id from shown) group by m.user_id)
+			select u.username, u.name, u.role, u.external_pool_access, u.banned,
+				coalesce(scopes.orgs, '{}') as orgs, coalesce(reach.people, 0) as people
+			from shown u left join scopes on scopes.user_id = u.id left join reach on reach.user_id = u.id
 			order by u.username`,
 			[pattern],
 		);
@@ -465,8 +498,8 @@ export async function accountOrgs(userId: string): Promise<string[]> {
 export async function organizations(account?: string): Promise<OrgNode[]> {
 	return withReadSnapshot(account ? { account } : "all", async (client) => {
 		const { rows } = await client.query<{ path: string }>(
-			`select distinct cur_dept_path as path from employment
-			where cur_dept_path <> ''`,
+			`select distinct org_path as path from profile_source
+			where source_kind = 'hris' and org_path <> ''`,
 		);
 		const tree = orgTree(rows.map((row) => row.path));
 		if (!account) return tree;
@@ -481,8 +514,6 @@ export async function organizations(account?: string): Promise<OrgNode[]> {
 		);
 	});
 }
-
-export type PasswordRefusal = "wrong" | "length";
 
 export async function changeOwnPassword(
 	headers: Headers,

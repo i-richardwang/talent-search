@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { OWNER } from "./fixture";
+import { addEmployee, OWNER } from "./fixture";
 
 export const TECH_ORG = "示例科技>技术中心";
 export const USER_TECH = "user-iv-tech";
@@ -25,15 +25,22 @@ export async function seedRecruitingScope(pool: Pool) {
 		 ($3, '示例科技')`,
 		[USER_TECH, USER_OTHER, USER_COE],
 	);
-	await pool.query(
-		`insert into person(person_id, name, school, major, graduation_year, education_level, education_rank, school_tier, overseas_educated)
-		 values ('EMP-1', '已入职算法员工', '明德大学', '计算机科学', 2021, '硕士', 4, '985', false)`,
-	);
-	await pool.query(
-		`insert into employment(person_id, emp_id, cur_dept, cur_dept_path, cur_title, cur_level, cur_level_band, cur_level_rank, recruitment)
-		 values ('EMP-1', 'E9901', '算法部', '示例科技>技术中心>算法部', '高级算法工程师', 'P7', 'P7', 7, '社招')`,
-	);
-	await pool.query(
-		`insert into profile_source(person_id, source_kind) values ('EMP-1', 'hris')`,
-	);
+	await addEmployee({
+		personId: "EMP-1",
+		name: "已入职算法员工",
+		empId: "E9901",
+		org: "示例科技>技术中心>算法部",
+		dept: "算法部",
+		title: "高级算法工程师",
+		level: "P7",
+		levelRank: 7,
+		recruitment: "社招",
+		school: "明德大学",
+		major: "计算机科学",
+		graduationYear: 2021,
+		education: "硕士",
+		educationRank: 4,
+		schoolTier: "985",
+		overseasEducated: false,
+	});
 }

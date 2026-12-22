@@ -1,10 +1,10 @@
-import type { ClaimBasis, Evidence } from "#/capabilities/search/result";
 import { Dot } from "#/components/evidence-dot";
 import {
 	type NamedVerification,
 	VerificationDetail,
 } from "#/components/search-verification";
 import { Text } from "#/components/ui/text";
+import type { ClaimBasis, Evidence } from "#/kernel/search/result";
 import { cn } from "#/kernel/utils";
 import { evidenceField, tenureOf } from "../-lib/evidence";
 

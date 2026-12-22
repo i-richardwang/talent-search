@@ -6,7 +6,6 @@ import {
 	UploadIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
-import type { ResumeSource } from "#/capabilities/pool/resume-files";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Collapsible, CollapsibleTrigger } from "#/components/ui/collapsible";
@@ -17,6 +16,7 @@ import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { dots } from "#/kernel/format";
+import type { ResumeSource } from "#/kernel/resume";
 import {
 	type ProfileRange,
 	profileRangeOf,
@@ -36,9 +36,11 @@ function sourceRange(s: ResumeSource): ProfileRange {
 }
 
 function ProfileResumeUpload({
+	personId,
 	range,
 	afterClose,
 }: {
+	personId: string;
 	range: ProfileRange;
 	afterClose: () => void;
 }) {
@@ -49,7 +51,7 @@ function ProfileResumeUpload({
 				afterClose();
 				if (uploaded) void router.invalidate();
 			}}
-			onUpload={submitResume}
+			onUpload={(to, file, touch) => submitResume(to, file, touch, personId)}
 			range={range}
 			refreshImports={() => router.invalidate()}
 		/>
@@ -78,9 +80,11 @@ function removalNote(
 }
 
 export function ResumeSources({
+	personId,
 	items,
 	external,
 }: {
+	personId: string;
 	items: ResumeSource[];
 	external: boolean;
 }) {
@@ -140,6 +144,7 @@ export function ResumeSources({
 			{upload && newest && (
 				<ProfileResumeUpload
 					afterClose={() => setUpload(false)}
+					personId={personId}
 					range={sourceRange(newest)}
 				/>
 			)}

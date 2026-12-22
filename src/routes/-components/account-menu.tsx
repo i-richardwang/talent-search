@@ -18,6 +18,7 @@ import { orgName } from "#/kernel/org";
 import { changePassword } from "#/surfaces/rpc/auth-functions";
 import { authClient } from "../-lib/auth-client";
 import { useOpenedOnce } from "../-lib/use-opened-once";
+import { clearCurrentUserCache } from "../-lib/viewer";
 import { PasswordDialog } from "./password-dialog";
 
 const LazyTokenDialog = lazy(() =>
@@ -38,6 +39,7 @@ export function AccountMenu({
 		try {
 			const { error } = await authClient.signOut();
 			if (error) throw error;
+			clearCurrentUserCache();
 			window.location.replace("/login");
 		} catch {
 			toast.error("退出登录没有成功，请重试");
@@ -105,9 +107,11 @@ export function AccountMenu({
 				</DropdownMenuPortal>
 			</DropdownMenuRoot>
 			<PasswordDialog
-				onChange={(current, next) =>
-					changePassword({ data: { current, next } })
-				}
+				onChange={async (current, next) => {
+					const refused = await changePassword({ data: { current, next } });
+					if (!refused) clearCurrentUserCache();
+					return refused;
+				}}
 				onClose={() => setChanging(false)}
 				open={changing}
 			/>

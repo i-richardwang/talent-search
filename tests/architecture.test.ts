@@ -143,6 +143,15 @@ test("语料与搜索两个能力域互不引用", () => {
 	assert.deepEqual(crossing, []);
 });
 
+test("语料域不引用资料入库域：同步只管 HRIS 自己那份资料", () => {
+	const crossing = EDGES.filter(
+		(edge) =>
+			edge.from.startsWith("src/capabilities/corpus/") &&
+			edge.to.startsWith("src/capabilities/ingestion/"),
+	).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(crossing, []);
+});
+
 test("生成式模型调用只在智能体层发起", () => {
 	const callers = EDGES.filter(
 		(edge) =>
@@ -151,6 +160,29 @@ test("生成式模型调用只在智能体层发起", () => {
 			layerOf(edge.from) !== "agents",
 	).map((e) => e.from);
 	assert.deepEqual(callers, []);
+});
+
+test("交给看不到人名的一方之前，脱敏只有一个出口", () => {
+	const users = SOURCES.filter((file) =>
+		/\bblindRedactor\b/.test(readFileSync(join(ROOT, file), "utf8")),
+	);
+	assert.deepEqual(users.sort(), [
+		"src/kernel/redaction.ts",
+		"src/platform/db/blind-redactors.ts",
+	]);
+});
+
+test("审计只有一个写入出口", () => {
+	const scripts = globSync("scripts/**/*.{ts,tsx}", { cwd: ROOT });
+	const users = [...SOURCES, ...scripts].filter((file) =>
+		/\bauditEvent\b|\b(?:insert\s+into|update|delete\s+from)\s+"?audit_event\b/i.test(
+			readFileSync(join(ROOT, file), "utf8"),
+		),
+	);
+	assert.deepEqual(users.sort(), [
+		"src/platform/audit/audit.ts",
+		"src/platform/db/schema.ts",
+	]);
 });
 
 test("核心层是纯代码：不碰服务端、数据库与 Node 内置模块；schema 供 drizzle-kit 直接加载", () => {
@@ -191,7 +223,7 @@ test("每项能力都声明模块、数据等级、入口与审计；删除与�
 	process.env.DATABASE_URL ??= "postgres://architecture-test.invalid/none";
 	const { COMMANDS, QUERIES } = await import("#/capabilities/catalog");
 	const { workspaceQueries } = await import("#/agents/workspace/queries");
-	const { CHANNELS, COMMAND_AUDITS } = await import("#/capabilities/registry");
+	const { CHANNELS } = await import("#/capabilities/registry");
 	const { TRUST_ZONES } = await import("#/kernel/trust-zones");
 	const { MODULE_IDS } = await import("#/kernel/modules");
 	const modules = new Set<string>(["core", ...MODULE_IDS]);
@@ -233,23 +265,46 @@ test("每项能力都声明模块、数据等级、入口与审计；删除与�
 	for (const command of Object.values(COMMANDS)) {
 		assert.ok(modules.has(command.module), `${command.kind} 的模块`);
 		assert.ok(command.channels.length > 0, `${command.kind} 的入口`);
-		assert.ok(
-			(COMMAND_AUDITS as readonly string[]).includes(command.audit),
-			`${command.kind} 的审计落点`,
-		);
-		if (command.effect !== "mutate") {
+		assert.equal(typeof command.execute, "function", `${command.kind} 的执行`);
+		// 预检与执行是同一个事务函数，审计由执行器在同一个事务里统一写：命令不再各自声明。
+		for (const retired of ["refs", "target", "plan", "commit", "audit"])
+			assert.ok(!(retired in command), `${command.kind} 不该再有 ${retired}`);
+		if (command.effect !== "mutate")
 			assert.deepEqual(
 				[...command.channels],
 				["ui"],
 				`${command.kind} 只能在界面上逐条执行`,
 			);
-			assert.notEqual(
-				command.audit,
-				"batch",
-				`${command.kind} 不经批量提交，不能声明批量合记`,
-			);
-		}
 	}
+});
+
+test("预检用的事实表已经删除，执行器不再有令牌可写的旁路", () => {
+	assert.ok(!SOURCES.includes("src/capabilities/facts.ts"));
+	for (const file of [
+		"src/capabilities/executor.ts",
+		"src/platform/auth/access.ts",
+		"src/surfaces/mcp/workspace-mcp.ts",
+	])
+		assert.doesNotMatch(
+			readFileSync(join(ROOT, file), "utf8"),
+			/canWrite\b/,
+			file,
+		);
+});
+
+test("RPC 入口只经能力层、智能体与核心层，平台里只用认证身份", () => {
+	const allowed = (file: string) =>
+		file.startsWith("src/capabilities/") ||
+		file.startsWith("src/agents/") ||
+		file.startsWith("src/kernel/") ||
+		file.startsWith("src/surfaces/rpc/") ||
+		file === "src/platform/auth/access.ts";
+	const rpc = EDGES.filter((edge) => edge.from.startsWith("src/surfaces/rpc/"));
+	assert.ok(rpc.length > 30, "RPC 入口都在检查范围内");
+	assert.deepEqual(
+		rpc.filter((edge) => !allowed(edge.to)).map((e) => `${e.from} → ${e.to}`),
+		[],
+	);
 });
 
 test("入口层不碰数据库与快照，读写都经能力层", () => {
@@ -274,6 +329,35 @@ test("接口路由只转交给入口层，认证路由转交给认证平台", ()
 		)
 		.map((e) => `${e.from} → ${e.to}`);
 	assert.deepEqual(direct, []);
+});
+
+/** 打进浏览器包的界面代码：页面路由与组件。接口路由只在服务端执行，另有规则。 */
+function isBrowserCode(file: string): boolean {
+	return (
+		file.startsWith("src/components/") ||
+		(file.startsWith("src/routes/") && !file.startsWith("src/routes/api/"))
+	);
+}
+
+test("界面代码只引用核心层与 RPC 入口：不碰平台、能力、智能体、其他入口与服务端启动代码，连类型引用也不例外", () => {
+	const allowed = (file: string) =>
+		isBrowserCode(file) ||
+		file.startsWith("src/kernel/") ||
+		file.startsWith("src/surfaces/rpc/") ||
+		file === "src/router.tsx" ||
+		file === "src/routeTree.gen.ts";
+	const browser = SOURCES.filter(isBrowserCode);
+	assert.ok(browser.length > 100, "路由与组件都在检查范围内");
+	const crossing = EDGES.filter(
+		(edge) => isBrowserCode(edge.from) && !allowed(edge.to),
+	).map((e) => `${e.from} → ${e.to}${e.typeOnly ? "（类型）" : ""}`);
+	assert.deepEqual(crossing, []);
+	// 核心层被界面代码直接打包，自己也不能把服务端模块带进来。
+	const leaking = EDGES.filter(
+		(edge) =>
+			edge.from.startsWith("src/kernel/") && !edge.to.startsWith("src/kernel/"),
+	).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(leaking, []);
 });
 
 test("入口层按通道分开：RPC、MCP、HTTP 与后台任务", () => {

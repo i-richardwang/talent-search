@@ -6,12 +6,12 @@ import {
 	ThumbsUpIcon,
 } from "lucide-react";
 import { type ReactNode, useRef } from "react";
-import type { SearchMode } from "#/capabilities/search/turn-store";
 import { KeywordBar } from "#/components/keyword-bar";
 import { QueryBar, type QueryBarHandle } from "#/components/query-bar";
 import { Alert } from "#/components/ui/alert";
 import { GroupBlock, GroupBlockItem } from "#/components/ui/group-block";
 import type { QueryInput } from "#/kernel/search/spec";
+import type { Composer } from "./mode-select";
 
 /** 首页起步示例：须确保可命中人才库且不包含不支持的条件（如地点、年龄）。 */
 const EXAMPLES: { text: string; teaches: string; icon: LucideIcon }[] = [
@@ -41,7 +41,7 @@ type ZeroStateParts = { input: ReactNode; starters: ReactNode };
 
 export function ZeroState({
 	assistant = false,
-	mode,
+	composer,
 	modeSelect,
 	onQuery,
 	error,
@@ -53,7 +53,7 @@ export function ZeroState({
 	),
 }: {
 	assistant?: boolean;
-	mode: SearchMode;
+	composer: Composer;
 	modeSelect?: ReactNode;
 	onQuery: (input: QueryInput) => boolean | Promise<boolean>;
 	error: string | null;
@@ -62,7 +62,7 @@ export function ZeroState({
 	const bar = useRef<QueryBarHandle>(null);
 	const errorAlert = error && <Alert title={error} type="error" />;
 
-	if (mode === "keyword")
+	if (composer === "keyword")
 		return layout({
 			input: (
 				<div className="flex flex-col gap-2">

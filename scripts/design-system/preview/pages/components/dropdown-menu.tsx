@@ -41,14 +41,13 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { MODES, type Mode } from "#/kernel/search/condition";
 import { MODE_NAME } from "#/kernel/search/condition-label";
-import type { QueryCondition } from "#/kernel/search/query";
+import { MODES, type Mode, type QueryCondition } from "#/kernel/search/query";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Example, ExampleGrid, Stage } from "../../kit/stage";
-import { asQuery, RECOMMEND } from "../../samples/conditions";
+import { RECOMMEND } from "../../samples/conditions";
 
 function Menu({
 	children,
@@ -388,9 +387,9 @@ function ItemTypes() {
 }
 
 function ConditionMenu() {
-	const [conditions, setConditions] = useState<QueryCondition[]>(
-		asQuery([{ ...RECOMMEND, off: "user" }]),
-	);
+	const [conditions, setConditions] = useState<QueryCondition[]>([
+		{ ...RECOMMEND, off: "user" },
+	]);
 	return <QueryChips conditions={conditions} onChange={setConditions} />;
 }
 

@@ -7,9 +7,8 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { AUDIT_LABEL } from "#/kernel/audit";
+import { AUDIT_LABEL, type AuditPeople } from "#/kernel/audit";
 import { pageParam } from "#/kernel/paging";
-import type { AuditPeople } from "#/platform/audit/audit";
 import { TablePageLink, TablePager } from "../../-components/table-pager";
 import type { AuditSearch } from "../-search";
 

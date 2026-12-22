@@ -1,12 +1,6 @@
 import { Link, useRouter } from "@tanstack/react-router";
-import {
-	ChevronLeftIcon,
-	Maximize2Icon,
-	RotateCwIcon,
-	XIcon,
-} from "lucide-react";
-import { type ReactNode, use } from "react";
-import type { Evidence } from "#/capabilities/search/result";
+import { Maximize2Icon, RotateCwIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { DetailSection } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
 import { TIMELINE_RAIL } from "#/components/person-career";
@@ -15,13 +9,17 @@ import { PersonTitle } from "#/components/person-summary";
 import { namedVerifications } from "#/components/search-verification";
 import { ActionIcon } from "#/components/ui/action-icon";
 import {
-	ContentDetailContext,
+	DetailBack,
+	DetailClose,
 	NavHeaderTitle,
 } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
 import { Empty } from "#/components/ui/empty";
+import { ScrollArea } from "#/components/ui/scroll-area";
 import { Skeleton } from "#/components/ui/skeleton";
+import type { Evidence } from "#/kernel/search/result";
 import type { PersonVerification } from "#/kernel/search/verification";
+import { useSignedInCheck } from "../../../-lib/viewer";
 import { countedOf } from "../-lib/claim-lines";
 import { PaneHeader } from "./pane-header";
 
@@ -34,15 +32,39 @@ function Pane({
 	right?: ReactNode;
 	children: ReactNode;
 }) {
+	const back = (
+		<Link
+			from="/s/$turnId/p/$personId"
+			params={(prev) => prev}
+			replace
+			search={(prev) => prev}
+			to="/s/$turnId"
+		/>
+	);
 	return (
-		<div className="pb-16" data-pane="detail">
-			<PaneHeader
-				className="sticky top-0 z-stick bg-container"
-				right={right}
-				title={title}
-			/>
-			<div className="flex flex-col gap-4 px-4 pt-4">{children}</div>
-		</div>
+		<ScrollArea
+			className="size-full min-h-0"
+			viewportProps={{ className: "data-has-overflow-y:overscroll-y-contain" }}
+		>
+			<div className="pb-16" data-pane="detail">
+				<PaneHeader
+					className="sticky top-0 z-stick bg-container"
+					right={
+						<>
+							{right}
+							<DetailClose render={back} />
+						</>
+					}
+					title={
+						<>
+							<DetailBack render={back} title="返回名单" />
+							{title}
+						</>
+					}
+				/>
+				<div className="flex flex-col gap-4 px-4 pt-4">{children}</div>
+			</div>
+		</ScrollArea>
 	);
 }
 
@@ -93,42 +115,36 @@ export function PersonPending() {
 	);
 }
 
+const paneTitle = (title: string) => (
+	<NavHeaderTitle as="h2">{title}</NavHeaderTitle>
+);
+
 export function PersonNotFound() {
 	return (
-		<Empty
-			action={
-				<Button
-					render={
-						<Link
-							from="/s/$turnId/p/$personId"
-							params={(prev) => prev}
-							replace
-							search={(prev) => prev}
-							to="/s/$turnId"
-						/>
-					}
-				>
-					回到名单
-				</Button>
-			}
-			description="可能已经离职或调出，人才库里没有这个人的记录了。"
-			title="找不到这个人"
-		/>
+		<Pane title={paneTitle("人员详情")}>
+			<Empty
+				description="可能已经离职或调出，人才库里没有这个人的记录了。"
+				title="找不到这个人"
+			/>
+		</Pane>
 	);
 }
 
 export function PersonFailed() {
 	const router = useRouter();
+	useSignedInCheck();
 	return (
-		<Empty
-			action={
-				<Button icon={RotateCwIcon} onClick={() => router.invalidate()}>
-					重新加载
-				</Button>
-			}
-			description="可能是网络或服务器的临时问题，重新加载一次试试。"
-			title="没能打开这个人的详情"
-		/>
+		<Pane title={paneTitle("人员详情")}>
+			<Empty
+				action={
+					<Button icon={RotateCwIcon} onClick={() => router.invalidate()}>
+						重新加载
+					</Button>
+				}
+				description="可能是网络或服务器的临时问题，重新加载一次试试。"
+				title="没能打开这个人的详情"
+			/>
+		</Pane>
 	);
 }
 
@@ -180,20 +196,9 @@ export function Person({
 	turnIds: readonly string[];
 }) {
 	const { person } = data;
-	const slot = use(ContentDetailContext);
-	const focused = Boolean(slot && !slot.split);
-	const backLink = (
-		<Link
-			from="/s/$turnId/p/$personId"
-			params={(prev) => prev}
-			replace
-			search={(prev) => prev}
-			to="/s/$turnId"
-		/>
-	);
 	return (
 		/* 按 personId 重置 key 以重播切人淡入动画，并重置内部页签状态 */
-		<div className="settle" key={person.personId}>
+		<div className="settle h-full" key={person.personId}>
 			<Pane
 				right={
 					<>
@@ -209,33 +214,12 @@ export function Person({
 							size="header"
 							title="展开到完整档案"
 						/>
-						{!focused && (
-							<ActionIcon
-								icon={XIcon}
-								render={backLink}
-								size="header"
-								title="关闭"
-								tooltipProps={{ hotkey: "esc" }}
-							/>
-						)}
 					</>
 				}
 				title={
-					<>
-						{focused && (
-							<ActionIcon
-								aria-label="返回名单"
-								icon={ChevronLeftIcon}
-								render={backLink}
-								size="header"
-								title="返回名单"
-								tooltipProps={{ hotkey: "esc" }}
-							/>
-						)}
-						<NavHeaderTitle as="h2">
-							<PersonTitle person={person} />
-						</NavHeaderTitle>
-					</>
+					<NavHeaderTitle as="h2">
+						<PersonTitle person={person} />
+					</NavHeaderTitle>
 				}
 			>
 				<PersonDetail

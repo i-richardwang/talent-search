@@ -1,7 +1,8 @@
 import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
-import { createContext, use, useEffect } from "react";
+import { createContext, use, useEffect, useEffectEvent } from "react";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { AppNavDrawerClose, DOCKED_NAV } from "#/components/ui/app-layout";
+import { matchesHotkey } from "#/components/ui/hotkey";
 import type { NavPrefs } from "../-lib/nav-prefs";
 
 const TOGGLE_NAV_KEYS = "mod+[";
@@ -22,19 +23,16 @@ export const NavControlContext = createContext<NavControl | null>(null);
 export const InDrawer = createContext<(() => void) | null>(null);
 
 export function useNavHotkey(toggle: () => void) {
+	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
+		if (!matchesHotkey(event, TOGGLE_NAV_KEYS)) return;
+		if (!matchMedia(DOCKED_NAV).matches) return;
+		event.preventDefault();
+		toggle();
+	});
 	useEffect(() => {
-		const apple = /mac|iphone|ipod|ipad|ios/i.test(navigator.userAgent);
-		const onKeyDown = (event: KeyboardEvent) => {
-			const mod = apple ? event.metaKey : event.ctrlKey;
-			if (!mod || event.shiftKey || event.altKey) return;
-			if (event.code !== "BracketLeft") return;
-			if (!matchMedia(DOCKED_NAV).matches) return;
-			event.preventDefault();
-			toggle();
-		};
 		addEventListener("keydown", onKeyDown);
 		return () => removeEventListener("keydown", onKeyDown);
-	}, [toggle]);
+	}, []);
 }
 
 export function useNavControl() {

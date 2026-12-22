@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { explainCondition } from "#/kernel/search/predicate-explain";
+import { person as personCondition } from "./conditions";
 import {
 	account,
 	conclude,
@@ -7,6 +9,7 @@ import {
 	ORG,
 	OWNER,
 	openSearch,
+	personLists,
 	seed,
 	setup,
 } from "./fixture";
@@ -15,16 +18,10 @@ const stop = await setup();
 after(stop);
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const {
-	changeList,
-	homeLists,
-	linkedLists,
-	listLists,
-	listBoard,
-	personLists,
-} = await import("#/capabilities/sourcing/lists");
+const { changeList, homeLists, linkedLists, listLists, listBoard } =
+	await import("#/capabilities/sourcing/lists");
 const { execute } = await import("#/capabilities/search/execute");
-const { explainCondition } = await import("#/capabilities/search/explain");
+const { written } = await import("./written");
 test("个人清单在搜索链、账号与人员可见范围内运行", async () => {
 	const admin = await account("sourcing-admin", [ORG]);
 	await pool.query("update auth_user set role='admin' where id=$1", [admin]);
@@ -54,10 +51,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	});
 	const boost = judged("加分", ["合成研究岗"], "加分职责", { mode: "boost" });
 	const query = { conditions: [seek, exclude, boost] };
-	await pool.query("update search_turn set spec=$2 where id=$1", [
-		root,
-		{ query },
-	]);
+	await pool.query("update search_turn set spec=$2 where id=$1", [root, query]);
 	await conclude(root, seek.seek.criterion, true, [ids[0], ids[3]]);
 	await conclude(root, exclude.seek.criterion, false, [ids[0]]);
 	await conclude(root, exclude.seek.criterion, true, [ids[3]]);
@@ -117,7 +111,7 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	const otherRoot = await openSearch();
 	await pool.query("update search_turn set spec=$2 where id=$1", [
 		otherRoot,
-		{ query },
+		query,
 	]);
 	const other = await changeList(OWNER, {
 		kind: "create_list",
@@ -160,19 +154,13 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	const simpleRoot = await openSearch();
 	const literal = { ...seek, seek: { patterns: ["合成设计岗"] } };
 	for (const condition of [
-		{
-			...seek,
-			seek: undefined,
-			from: "person" as const,
-			where: "p.school=:school",
-			params: { school: "设计合成大学" },
-		},
+		personCondition("school", "设计合成大学"),
 		literal,
 	]) {
 		const simple = { conditions: [condition] };
 		await pool.query("update search_turn set spec=$2 where id=$1", [
 			simpleRoot,
-			{ query: simple },
+			simple,
 		]);
 		const saved = await changeList(OWNER, {
 			kind: "create_list",
@@ -192,11 +180,18 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	}
 	const { personDetail } = await import("#/capabilities/people/data");
 	assert.equal(
-		(await personDetail({ account: OWNER }, ids[0], list))?.person.personId,
+		(await personDetail({ account: OWNER }, ids[0], { listId: list }))?.person
+			.personId,
 		ids[0],
 	);
-	assert.equal(await personDetail({ account: OWNER }, ids[2], list), null);
-	assert.equal(await personDetail({ account: admin }, ids[0], list), null);
+	assert.equal(
+		await personDetail({ account: OWNER }, ids[2], { listId: list }),
+		null,
+	);
+	assert.equal(
+		await personDetail({ account: admin }, ids[0], { listId: list }),
+		null,
+	);
 	assert.deepEqual(await listLists(admin), []);
 	assert.equal(await listBoard(admin, list, { q: "" }, 1), null);
 	await assert.rejects(
@@ -234,15 +229,15 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	});
 	const child = "list-child";
 	await pool.query(
-		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text,attempt,attempt_started_at,trace) values($1,$2,$2,$3,$4,'test-attempt',now(),'[]')",
+		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text) values($1,$2,$2,$3,$4)",
 		[child, root, OWNER, "合成补充要求"],
 	);
 	await pool.query(
-		"update search_turn set raw_text='合成原始需求',attempt='synthetic',attempt_started_at=now(),trace='[]',attempt_done=true where id=$1",
+		"update search_turn set raw_text='合成原始需求',trace='[]' where id=$1",
 		[root],
 	);
 	await pool.query(
-		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text,attempt,attempt_started_at,trace) values('list-tail',$1,$2,$3,'再次补充','test-tail',now(),'[]')",
+		"insert into search_turn(id,root_turn_id,parent_turn_id,owner_id,raw_text) values('list-tail',$1,$2,$3,'再次补充')",
 		[root, child, OWNER],
 	);
 	assert.equal((await listLists(OWNER))[0]?.turn, "list-tail");
@@ -251,10 +246,10 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 		(await personLists(OWNER, ids[0])).matches[0]?.status,
 		"matched",
 	);
-	await pool.query(
-		"update search_turn set spec=$2,attempt_done=true where id=$1",
-		[child, { conditions: [] }],
-	);
+	await pool.query("update search_turn set spec=$2 where id=$1", [
+		child,
+		{ conditions: [] },
+	]);
 	assert.deepEqual((await personLists(OWNER, ids[0])).matches, []);
 	await assert.rejects(
 		changeList(OWNER, { kind: "list_update", listId: list, root: child }),
@@ -309,31 +304,30 @@ test("历史备注条件解释使用字段含义和联系记录条数", async ()
 		["~*", "符合"],
 		["!~*", "不符合"],
 	] as const) {
-		const result = await explainCondition(
-			{
+		const result = explainCondition(
+			written({
 				id: "t",
 				label: "出海意向",
 				mode: "must",
 				from: "person",
 				where: `exists(select 1 from touch t where t.person_id=p.person_id and t.notes ${op} :v)`,
 				params: { v: op === "ilike" ? "%出海%" : "出海" },
-			},
+			}),
 			new Map(),
 		);
 		const rendered = JSON.stringify(result.options);
 		assert.match(rendered, /有一条联系记录/);
 		assert.match(rendered, /沟通备注/);
 		assert.ok(rendered.includes(word));
-		assert.doesNotMatch(rendered, /unclear/);
 	}
-	const counted = await explainCondition(
-		{
+	const counted = explainCondition(
+		written({
 			id: "n",
 			label: "多次联系",
 			mode: "must",
 			from: "person",
 			where: "(select count(*) from touch t where t.person_id=p.person_id)>=2",
-		},
+		}),
 		new Map(),
 	);
 	assert.match(JSON.stringify(counted.options), /至少 2 条联系记录/);
@@ -343,9 +337,9 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 	const owner = await account("isolated-list-owner", [ORG]);
 	const person = "LIST-FAULT-VISIBLE";
 	await seed([{ personId: person, name: "合成隔离样例", segments: [] }]);
-	for (const [id, where] of [
-		["invalid", "p.unknown_column = :v"],
-		["valid", "p.school <> :v"],
+	for (const [id, col] of [
+		["invalid", "unknown_column"],
+		["valid", "school"],
 	] as const) {
 		const query = {
 			conditions: [
@@ -354,14 +348,13 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 					from: "person",
 					mode: "must",
 					label: "学校",
-					where,
-					params: { v: "合成大学" },
+					predicate: { kind: "compare", col, op: "<>", value: "合成大学" },
 				},
 			],
 		};
 		await pool.query(
 			"insert into search_turn(id,owner_id,root_turn_id,spec) values($1,$2,$1,$3)",
-			[id, owner, { query }],
+			[id, owner, query],
 		);
 		await changeList(owner, {
 			kind: "create_list",
@@ -370,9 +363,10 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 			root: id,
 		});
 	}
-	await pool.query("update person set school='合成学院' where person_id=$1", [
-		person,
-	]);
+	await pool.query(
+		"update profile_source set school='合成学院' where person_id=$1",
+		[person],
+	);
 	const result = await personLists(owner, person);
 	assert.deepEqual(
 		result.members.map((m) => m.name),
@@ -395,7 +389,7 @@ test("失效清单独立回滚，语料切换时档案保留个人清单", async
 		},
 	]);
 	await pool.query(
-		"update experience set extract_prompt_hash=person_id where person_id in ('MIXED-A','MIXED-B')",
+		"update experience set extract_applied=person_id where person_id in ('MIXED-A','MIXED-B')",
 	);
 	assert.deepEqual(await personLists(owner, person), {
 		members: result.members,

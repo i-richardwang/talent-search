@@ -1,8 +1,8 @@
-import type { Assembly } from "#/capabilities/admin/assembly";
 import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
 import { GroupCard } from "#/components/ui/group-card";
 import { Tag } from "#/components/ui/tag";
 import { dots } from "#/kernel/format";
+import type { Assembly } from "#/kernel/modules";
 
 function Tags({ labels }: { labels: string[] }) {
 	return (

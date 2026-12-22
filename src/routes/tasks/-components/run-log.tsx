@@ -1,7 +1,7 @@
-import type { TaskLog } from "#/capabilities/corpus/tasks";
 import { DetailDrawer } from "#/components/detail-drawer";
 import { CodeBlock } from "#/components/ui/code-block";
 import { Empty } from "#/components/ui/empty";
+import type { TaskLog } from "#/kernel/task";
 import { runOrigin, TASK_NAME } from "../-lib/labels";
 export function RunLogDrawer({
 	run,
@@ -13,7 +13,6 @@ export function RunLogDrawer({
 	return (
 		<DetailDrawer
 			close={close}
-			width="var(--container-log)"
 			title={`${TASK_NAME[run.kind]} · ${run.startedAt} 开始`}
 			description={runOrigin(run)}
 		>

@@ -1,6 +1,6 @@
-import { placeOf } from "#/capabilities/search/result";
 import { EVIDENCE_FILL } from "#/components/evidence-dot";
 import { duration, period } from "#/kernel/format";
+import { placeOf } from "#/kernel/search/result";
 import { cn } from "#/kernel/utils";
 
 interface CareerSpan {

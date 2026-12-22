@@ -1,5 +1,6 @@
 import { createFileRoute, notFound, useNavigate } from "@tanstack/react-router";
-import { PersonDrawer, PersonRecord } from "#/components/person-drawer";
+import { DetailDrawer } from "#/components/detail-drawer";
+import { PersonRecord } from "#/components/person-drawer";
 import { Empty } from "#/components/ui/empty";
 import { localDate } from "#/kernel/format";
 import { fetchPerson } from "#/surfaces/rpc/people-functions";
@@ -29,11 +30,11 @@ function PersonPage() {
 
 function PersonNotFound() {
 	return (
-		<PersonDrawer close={useClose()} title="没有这份档案">
+		<DetailDrawer close={useClose()} title="没有这份档案">
 			<Empty
 				description="可以回到人员总库重新查找。"
 				title="找不到这份人才档案"
 			/>
-		</PersonDrawer>
+		</DetailDrawer>
 	);
 }

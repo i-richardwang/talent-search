@@ -1,7 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { PencilLineIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
-import type { TouchEntry } from "#/capabilities/pool/person-touches";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Block } from "#/components/ui/block";
 import { Button } from "#/components/ui/button";
@@ -13,12 +12,9 @@ import { toast } from "#/components/ui/toast";
 import type { TouchTakeover } from "#/kernel/candidates";
 import { localDate } from "#/kernel/format";
 import { protectedNotice, STATUS_FIELD } from "#/kernel/person-status";
-import { type Touch, touchSchema } from "#/kernel/touch";
-import {
-	draftTouch,
-	recordTouch,
-	reviseTouch,
-} from "#/surfaces/rpc/talent-functions";
+import { type Touch, type TouchEntry, touchSchema } from "#/kernel/touch";
+import { draftTouch, reviseTouch } from "#/surfaces/rpc/talent-functions";
+import { saveTouch } from "./confirmed-writes";
 import type { CurrentOwner } from "./person-owner";
 import { DayText, IntentTag } from "./person-status";
 import { emptyTouch, TouchFields } from "./touch-fields";
@@ -83,9 +79,10 @@ export function NewPersonTouch({
 			onCancel={onClose}
 			owner={owner}
 			save={async (touch, takeover) => {
-				await recordTouch({ data: { person: personId, touch, takeover } });
+				if (!(await saveTouch(personId, touch, takeover))) return false;
 				onClose();
 				await router.invalidate();
+				return true;
 			}}
 		/>
 	);
@@ -102,7 +99,8 @@ export function TouchForm({
 	initial?: Touch;
 	owner?: CurrentOwner;
 	onCancel?: () => void;
-	save: (value: Touch, takeover?: TouchTakeover) => Promise<void>;
+	/** 返回 false 表示用户中途放弃，表单留在原处。 */
+	save: (value: Touch, takeover?: TouchTakeover) => Promise<boolean>;
 }) {
 	const [value, setValue] = useState<Touch>(
 		() =>
@@ -136,9 +134,7 @@ export function TouchForm({
 				size={14}
 			>
 				<Text size="xs" type="secondary">
-					{otherOwner.activeProtection
-						? `已和 ${otherOwner.name} 沟通过，同时接手跟进`
-						: `同时接手 ${otherOwner.name} 的跟进`}
+					同时接手 {otherOwner.name} 的跟进
 				</Text>
 			</Checkbox>
 		</div>
@@ -206,15 +202,11 @@ export function TouchForm({
 				if (busy || !contact.success) return;
 				setBusy(true);
 				try {
-					await save(
+					const saved = await save(
 						contact.data,
-						otherOwner && takeover
-							? otherOwner.activeProtection
-								? "confirm"
-								: "direct"
-							: undefined,
+						otherOwner && takeover ? "direct" : undefined,
 					);
-					toast.success("联系记录已保存");
+					if (saved) toast.success("联系记录已保存");
 				} catch (error) {
 					toast.error(
 						error instanceof Error
@@ -346,7 +338,10 @@ function ContactRecord({
 					<TouchForm
 						initial={touch}
 						onCancel={() => setEditing(false)}
-						save={revise}
+						save={async (next) => {
+							await revise(next);
+							return true;
+						}}
 					/>
 				</Block>
 			) : (

@@ -2,32 +2,18 @@ import { createServer } from "node:http";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
-import { compileConditions } from "#/capabilities/search/compile";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { UI_ORIGIN } from "#/kernel/audit";
 import type { Engagement } from "#/kernel/engagement";
+import type { Resume } from "#/kernel/resume";
+import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition } from "#/kernel/search/query";
 import type { TraceStep } from "#/kernel/search/trace";
 import type { ProfileRange } from "#/kernel/visibility";
-import { accountScope, authUser, EMBED_DIM } from "#/platform/db/schema";
+import { predicateText, scopeOf } from "#/platform/db/predicate-sql";
+import { accountScope, authUser } from "#/platform/db/schema";
 import { isolatedDatabase } from "../scripts/evaluation/database";
-
-const charDims = new Map<string, number>();
-export function fakeEmbedding(text: string): number[] {
-	const v = new Array<number>(EMBED_DIM).fill(0);
-	for (const ch of text) {
-		// 忽略非字母数字的分隔符，避免稀释相似度
-		if (!/[\p{L}\p{N}]/u.test(ch)) continue;
-		let dim = charDims.get(ch);
-		if (dim === undefined) {
-			dim = charDims.size;
-			if (dim >= EMBED_DIM) throw new Error("假嵌入的字符表用满了");
-			charDims.set(ch, dim);
-		}
-		v[dim] = (v[dim] ?? 0) + 1;
-	}
-	const norm = Math.hypot(...v) || 1;
-	return v.map((x) => x / norm);
-}
+import { claim } from "./conditions";
 
 function fakeFits(criterion: string, text: string): boolean {
 	const has = (list: "符合" | "不算") =>
@@ -39,30 +25,24 @@ function fakeFits(criterion: string, text: string): boolean {
 	return !has("不算") && has("符合");
 }
 
-let embeddingAnswer: (text: string) => number[] | Promise<number[]> =
-	fakeEmbedding;
+const wordOf = (pattern: string) =>
+	pattern.replace(/\(\?<?!.*?\)/g, "").replace(/\\(.)/g, "$1");
 
-export function answerEmbedding(answer: typeof embeddingAnswer) {
-	embeddingAnswer = answer;
-	return () => {
-		embeddingAnswer = fakeEmbedding;
-	};
-}
-
+/** 假模型交来的条件：和真模型一样写 where 与 params。 */
 export function drafted(syntax: string) {
-	const conditions = parseQuery(syntax);
-	return compileConditions(conditions).conditions.map(
-		({ id: _id, off: _off, seek, ...rest }, i) => {
-			const asked = conditions[i];
-			const words = asked?.about === "experience" ? asked.what : undefined;
-			return {
-				...rest,
-				...(seek && {
-					seek: { ...seek, criterion: `符合：${words?.join("、")}` },
-				}),
-			};
-		},
-	);
+	return parseQuery(syntax).map((c) => {
+		const { id: _id, off: _off, seek, predicate, ...rest } = c;
+		return {
+			...rest,
+			...(seek && {
+				seek: {
+					...seek,
+					criterion: `符合：${seek.patterns.map(wordOf).join("、")}`,
+				},
+			}),
+			...predicateText(predicate, scopeOf(c)),
+		};
+	});
 }
 
 export function judged(
@@ -77,7 +57,7 @@ export function judged(
 		mode: "must",
 		from: "experience",
 		seek: { patterns: [...patterns], criterion },
-		where: "true",
+		predicate: TRUE,
 		...over,
 	};
 }
@@ -87,7 +67,11 @@ function fakeIntent(text: string, base: unknown[]) {
 }
 
 export type Tried = {
-	conditions: { people: number | null; problem: string | null }[];
+	conditions: {
+		label: string;
+		people: number | null;
+		problem: string | null;
+	}[];
 	total: number | null;
 };
 
@@ -100,12 +84,14 @@ export function table(conditions: unknown[], note: unknown = null) {
 export async function agentOn(
 	rootTurnId: string,
 	base: readonly QueryCondition[] = [],
+	said: readonly string[] = [],
 ) {
 	const { agentTools } = await import("#/agents/search/tools");
 	const steps: TraceStep[] = [];
 	const agent = agentTools({
 		rootTurnId,
 		base,
+		said,
 		record: async (step) => {
 			steps.push(step);
 		},
@@ -174,19 +160,17 @@ export function answerChat(
 
 type DeriveTurn = {
 	kind: "extract" | "align";
-	/** 本次要答的经历；定向重答时带着上次不合格的 rejected。 */
-	inputs: {
-		id: number;
-		title: string;
-		company: string;
-		description: string;
-		rejected?: unknown;
-	}[];
+	/** 这次要答的那段经历：岗位、公司、描述三行，已遮掉本人标识。 */
+	prompt: string;
 	/** 自我修正时交还的拒收理由。 */
 	errors: string[];
 };
-/** 返回文字只回正文不交卷；返回数组作为 submit_derive 的 results；undefined 按 answerChat 逐条作答。 */
-type CorpusStep = (turn: DeriveTurn) => string | unknown[] | undefined;
+/** 这一次调用模型端点出故障，不是模型答得不对。 */
+export const OUTAGE = Symbol("模型端点故障");
+/** 返回文字只回正文不交卷；返回对象作为这段经历的回答交回；OUTAGE 让端点报错；undefined 按 answerChat 作答。 */
+type CorpusStep = (
+	turn: DeriveTurn,
+) => string | Record<string, unknown> | typeof OUTAGE | undefined;
 let corpusStep: CorpusStep | undefined;
 
 export function answerCorpusStep(step: CorpusStep) {
@@ -251,20 +235,17 @@ export function breakUnderstanding(): () => void {
 }
 
 let resumeAnswer: unknown;
-let resumeImageFirst = false;
-let resumeTrace = { tools: [] as string[], images: [] as string[] };
-export function answerResume(value: unknown, imageFirst = false) {
+type ResumeCall = { texts: string[]; images: string[]; corrected: boolean };
+let resumeTrace = { tools: [] as string[], calls: [] as ResumeCall[] };
+/** 假离线模型每份（或每段）简历先交一次不合格的草稿，被打回后再交 value；trace 记下每次请求带的页面文字与图像。 */
+export function answerResume(value: unknown) {
 	resumeAnswer = value;
-	resumeImageFirst = imageFirst;
-	resumeTrace = { tools: [], images: [] };
+	resumeTrace = { tools: [], calls: [] };
 	return resumeTrace;
 }
 function startModelServer() {
 	const server = createServer((req, res) => {
-		if (
-			req.method !== "POST" ||
-			!["/embeddings", "/chat/completions"].includes(req.url ?? "")
-		) {
+		if (req.method !== "POST" || req.url !== "/chat/completions") {
 			res.writeHead(404).end();
 			return;
 		}
@@ -375,55 +356,26 @@ function startModelServer() {
 					calls([["draft", answer]]);
 					return;
 				}
-				if (request.tools?.some((t) => t.function.name === "read_page_text")) {
-					const replies = messages.filter((m) => m.role === "tool");
-					const previous = messages.flatMap(
-						(m) => m.tool_calls?.map((t) => t.function.name) ?? [],
+				if (request.tools?.some((t) => t.function.name === "submit_resume")) {
+					const pages = messages.flatMap((m) =>
+						m.role === "user" && Array.isArray(m.content) ? m.content : [],
 					);
-					const lastTool = previous.at(-1);
-					const imageParts = messages.flatMap((m) =>
-						m.role === "user" && Array.isArray(m.content)
-							? m.content
-									.filter((p) => p.type === "image_url")
-									.map((p) => p.image_url.url as string)
-							: [],
-					);
-					if (
-						messages.some(
-							(m) =>
-								m.role === "tool" &&
-								JSON.stringify(m.content).includes("base64,"),
-						) ||
-						(previous.includes("view_page_image") && !imageParts.length)
-					) {
-						res.writeHead(400).end("缺少标准 user 图片消息");
+					const rejected = messages.find((m) => m.role === "tool");
+					if (JSON.stringify(rejected?.content ?? "").includes("base64,")) {
+						res.writeHead(400).end("图片只能放在标准 user 消息里");
 						return;
 					}
-					let next: string, input: unknown;
-					if (!previous.length) {
-						next = resumeImageFirst ? "view_page_image" : "read_page_text";
-						input = { page: 1 };
-					} else if (
-						lastTool === "submit_resume" &&
-						JSON.parse(replies.at(-1)?.content ?? "{}").error === "请先读完各页"
-					) {
-						next = "read_page_text";
-						input = { page: 2 };
-					} else if (
-						lastTool === "read_page_text" &&
-						JSON.parse(replies.at(-1)?.content ?? "{}").text === ""
-					) {
-						next = "view_page_image";
-						input = { page: 1 };
-					} else {
-						next = "submit_resume";
-						input = {
-							resume: lastTool === "submit_resume" ? resumeAnswer : { name: 7 },
-						};
-					}
-					resumeTrace.tools.push(next);
-					if (imageParts.length) resumeTrace.images = imageParts;
-					return calls([[next, input]]);
+					resumeTrace.tools.push("submit_resume");
+					resumeTrace.calls.push({
+						texts: pages.filter((p) => p.type === "text").map((p) => p.text),
+						images: pages
+							.filter((p) => p.type === "image_url")
+							.map((p) => p.image_url.url as string),
+						corrected: Boolean(rejected),
+					});
+					return calls([
+						["submit_resume", rejected ? resumeAnswer : { name: 7 }],
+					]);
 				}
 				if (
 					request.tools?.some((t) => t.function.name === "propose_operations")
@@ -452,59 +404,48 @@ function startModelServer() {
 					request.tools?.length === 1
 						? request.tools[0]?.function.name
 						: undefined;
-				if (submitTool === "submit_derive" || submitTool === "submit_review") {
+				if (
+					submitTool === "submit_extract" ||
+					submitTool === "submit_align" ||
+					submitTool === "submit_review"
+				) {
 					if (!chatAnswer && !corpusStep) {
 						res.writeHead(400).end("假处理员没有设置回答");
 						return;
 					}
 					const system =
 						messages.find((m) => m.role === "system")?.content ?? "";
-					const prompt = users.at(-1) ?? "";
+					const asked = users.at(-1) ?? "";
 					if (submitTool === "submit_review") {
 						calls([
 							[
 								"submit_review",
-								{ judgment: await chatAnswer?.(system, prompt, request) },
+								{ judgment: await chatAnswer?.(system, asked, request) },
 							],
 						]);
 						return;
 					}
-					const { SYSTEM, promptInput } = await import(
-						"#/capabilities/corpus/extract"
-					);
-					const inputs = JSON.parse(
-						prompt.slice(prompt.lastIndexOf("\n") + 1),
-					) as DeriveTurn["inputs"];
+					// 第一行是「以下是待分析的数据」的固定提醒，其后才是这段经历。
+					const prompt = asked.slice(asked.indexOf("\n") + 1);
 					const step = corpusStep?.({
-						kind: system === SYSTEM ? "extract" : "align",
-						inputs,
+						kind: submitTool === "submit_extract" ? "extract" : "align",
+						prompt,
 						errors: messages
 							.filter((m) => m.role === "tool")
 							.map((m) => JSON.parse(m.content ?? "null")?.error),
 					});
+					if (step === OUTAGE) {
+						// 用不会被自动重试的状态码，故障当场抛给调用方。
+						res.writeHead(400).end("合成的模型端点故障");
+						return;
+					}
 					if (typeof step === "string") {
 						reply({ role: "assistant", content: step }, "stop");
 						return;
 					}
-					if (step) {
-						calls([["submit_derive", { results: step }]]);
-						return;
-					}
-					const results: unknown[] = [];
-					for (const input of inputs)
-						results.push(
-							"rejected" in input
-								? { id: input.id, unable: true }
-								: {
-										id: input.id,
-										result: await chatAnswer?.(
-											system,
-											promptInput(input),
-											request,
-										),
-									},
-						);
-					calls([["submit_derive", { results }]]);
+					calls([
+						[submitTool, step ?? (await chatAnswer?.(system, prompt, request))],
+					]);
 					return;
 				}
 				if (submitTool === "assess") {
@@ -542,8 +483,8 @@ function startModelServer() {
 					);
 					const conditions = table?.conditions ?? [];
 					const submitOnly =
-						typeof request.tool_choice === "object" &&
-						request.tool_choice.function?.name === "submit";
+						request.tools?.length === 1 &&
+						request.tools[0]?.function.name === "submit";
 					if (submitOnly) calls([["submit", table]]);
 					else if (exploring && called.size === 0)
 						calls([
@@ -565,20 +506,6 @@ function startModelServer() {
 				res.writeHead(400).end("没有匹配的工具调用");
 				return;
 			}
-			const { input } = JSON.parse(body) as { input: string | string[] };
-			const texts = Array.isArray(input) ? input : [input];
-			json({
-				object: "list",
-				model: "fake",
-				data: await Promise.all(
-					texts.map(async (t, index) => ({
-						object: "embedding",
-						index,
-						embedding: await embeddingAnswer(t),
-					})),
-				),
-				usage: { prompt_tokens: 0, total_tokens: 0 },
-			});
 		});
 	});
 	return new Promise<{ url: string; close: () => Promise<void> }>((resolve) => {
@@ -617,8 +544,22 @@ export async function account(id: string, orgs: readonly string[]) {
 	return id;
 }
 
+/** 一个人在清单里的归属与命中的关联搜索，人员页把两样放在一起看。 */
+export async function personLists(user: string, person: string) {
+	const { withReadSnapshot } = await import("#/platform/db/snapshot");
+	const { personListMatches, personListMemberships } = await import(
+		"#/capabilities/sourcing/lists"
+	);
+	return {
+		members: await withReadSnapshot({ account: user }, (c) =>
+			personListMemberships(c, user, person),
+		),
+		matches: await personListMatches(user, person),
+	};
+}
+
 /** 初始化临时 schema 与假模型服务；调用方须在 await setup() 之后动态 import 被测服务端模块。 */
-export async function setup({ corpusWriter = false } = {}) {
+export async function setup() {
 	const base = process.env.DATABASE_URL;
 	if (!base)
 		throw new Error("DATABASE_URL 未配置，集成测试需要一个本地 Postgres 17");
@@ -642,20 +583,12 @@ export async function setup({ corpusWriter = false } = {}) {
 	}
 
 	const modelServer = await startModelServer();
-	process.env.EMBED_BASE_URL = modelServer.url;
-	process.env.EMBED_MODEL = "fake";
-	process.env.EMBED_SPACE_ID = "fake-v1";
 	process.env.LLM_BASE_URL = modelServer.url;
 	process.env.LLM_MODEL = "fake";
 	delete process.env.LLM_ASSESS_TIMEOUT_MS;
 	delete process.env.LLM_ASSESS_CONCURRENCY;
 	delete process.env.LLM_VERIFY_CONCURRENCY;
 	// 清除部署方可能配置的独立端点与覆盖参数，使全部调用隔离至本地假模型
-	delete process.env.TOUCH_BASE_URL;
-	delete process.env.TOUCH_MODEL;
-	delete process.env.TOUCH_API_KEY;
-	delete process.env.TOUCH_ENABLE_THINKING;
-	delete process.env.TOUCH_TIMEOUT_MS;
 	for (const key of [
 		"BASE_URL",
 		"MODEL",
@@ -678,21 +611,9 @@ export async function setup({ corpusWriter = false } = {}) {
 	process.env.TALENT_SOURCE = "csv-dir";
 	process.env.TALENT_CSV_DIR = "";
 
-	// 数据库级 advisory lock 跨 schema 共享，测试写者锁的文件须串行排队
-	const writer = corpusWriter ? new Client({ connectionString: base }) : null;
-	if (writer) {
-		await writer.connect();
-		await writer.query(
-			"select pg_advisory_lock(hashtext('talent-search'), hashtext('test-writers'))",
-		);
-	}
 	return async function teardown() {
 		const { pool } = await import("#/platform/db");
-		try {
-			await pool.end();
-		} finally {
-			await writer?.end();
-		}
+		await pool.end();
 		await modelServer.close();
 		await isolated.close();
 	};
@@ -819,7 +740,7 @@ export async function seed(rows: Seed[]) {
 	await insertSeed(rows);
 	const { db } = await import("#/platform/db");
 	await db.execute(
-		sql`analyze person,employment,profile_source,profile_experience, experience, experience_phrase, phrase, scale`,
+		sql`analyze person,employment,profile_source, experience, experience_phrase, phrase, scale`,
 	);
 }
 
@@ -833,38 +754,45 @@ async function insertSeed(rows: Seed[]) {
 		phrase: ph,
 		experiencePhrase: ep,
 		scale: sc,
-		ORDINAL_STREAM,
 	} = await import("#/platform/db/schema");
+	const { ORDINAL_STREAM } = await import("#/kernel/search/ordinal");
 	const { EDUCATION_LADDER } = await import("#/kernel/education");
 	const rankOf = (level: string) => Number(level.replace(/\D/g, ""));
 	const educationRank = (education: string) =>
 		(EDUCATION_LADDER as readonly string[]).indexOf(education) + 1;
-	await db.insert(person).values(
-		rows.map((r) => ({
-			personId: r.personId,
-			name: r.name,
-			educationLevel: r.education ?? "",
-			educationRank: r.education ? educationRank(r.education) : null,
-			school: r.school ?? "",
-			schoolTier: r.schoolTier ?? "",
-			overseasEducated: r.overseasEducated ?? null,
-		})),
-	);
+	await db
+		.insert(person)
+		.values(rows.map((r) => ({ personId: r.personId, isEmployee: true })));
+	const sources = await db
+		.insert(profileSource)
+		.values(
+			rows.map((r) => ({
+				personId: r.personId,
+				sourceKind: "hris" as const,
+				visibility: "org" as const,
+				orgPath: r.org ?? ORG,
+				active: true,
+				capturedDay: "2025-01-01",
+				name: r.name,
+				educationLevel: r.education ?? "",
+				educationRank: r.education ? educationRank(r.education) : null,
+				school: r.school ?? "",
+				schoolTier: r.schoolTier ?? "",
+				overseasEducated: r.overseasEducated ?? null,
+				recruitment: r.recruitment ?? "",
+			})),
+		)
+		.returning({ id: profileSource.id, personId: profileSource.personId });
+	const sourceOf = new Map(sources.map((s) => [s.personId, s.id]));
+	const sourceId = (personId: string) => sourceOf.get(personId) as string;
 	await db.insert(employment).values(
 		rows.map((r) => ({
 			personId: r.personId,
+			sourceId: sourceId(r.personId),
 			empId: r.personId,
 			curLevel: r.curLevel ?? "",
-			curDeptPath: r.org ?? ORG,
 			curLevelBand: r.curLevel ?? "",
 			curLevelRank: r.curLevel ? rankOf(r.curLevel) : null,
-			recruitment: r.recruitment ?? "",
-		})),
-	);
-	await db.insert(profileSource).values(
-		rows.map((r) => ({
-			personId: r.personId,
-			sourceKind: "hris",
 		})),
 	);
 	const levels = new Map(
@@ -895,6 +823,7 @@ async function insertSeed(rows: Seed[]) {
 					// 构造互不冲突的起始日（检索打分仅依赖 months 与 endDate）
 					const start = `20${String(10 + (day++ % 80)).padStart(2, "0")}-01-01`;
 					return {
+						sourceId: sourceId(r.personId),
 						personId: r.personId,
 						kind: s.kind ?? "internal",
 						unemployed: s.unemployed ?? false,
@@ -921,9 +850,6 @@ async function insertSeed(rows: Seed[]) {
 			),
 		)
 		.returning();
-	await db.execute(sql`insert into profile_experience(profile_id,person_id,experience_id)
-			select f.id,e.person_id,e.id from experience e join profile_source f using(person_id)
-			where f.source_kind='hris' and e.id=any(${sql.param(inserted.map((e) => e.id))}::int[])`);
 
 	const specs = rows.flatMap((r) => r.segments);
 	const links = inserted.flatMap((s, i) => {
@@ -958,7 +884,117 @@ async function insertSeed(rows: Seed[]) {
 	);
 }
 
-/** 写入一位外部候选人：一份招聘批次资料和一段外部经历。 */
+/** SQL 片段：某人的人事资料编号；person 是 SQL 表达式。测试直接写经历时用它指明归属。 */
+export const hrisSourceOf = (person: string) =>
+	`(select id from profile_source where source_kind='hris' and person_id=${person})`;
+
+/** 写入一位在职员工的人、人事资料与任职信息，返回人事资料编号。 */
+export async function addEmployee(e: {
+	personId: string;
+	name: string;
+	empId?: string;
+	org?: string;
+	dept?: string;
+	title?: string;
+	level?: string;
+	levelRank?: number;
+	recruitment?: string;
+	education?: string;
+	educationRank?: number;
+	school?: string;
+	major?: string;
+	graduationYear?: number;
+	schoolTier?: string;
+	overseasEducated?: boolean;
+}) {
+	const { pool } = await import("#/platform/db");
+	await pool.query(
+		"insert into person(person_id,is_employee) values($1,true) on conflict(person_id) do update set is_employee=true",
+		[e.personId],
+	);
+	const {
+		rows: [source],
+	} = await pool.query<{ id: string }>(
+		`insert into profile_source(person_id,source_kind,visibility,org_path,active,captured_day,name,
+			education_level,education_rank,school,major,graduation_year,school_tier,overseas_educated,recruitment)
+		 values($1,'hris','org',$2,true,current_date,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
+		[
+			e.personId,
+			e.org ?? ORG,
+			e.name,
+			e.education ?? "",
+			e.educationRank ?? null,
+			e.school ?? "",
+			e.major ?? "",
+			e.graduationYear ?? null,
+			e.schoolTier ?? "",
+			e.overseasEducated ?? null,
+			e.recruitment ?? "",
+		],
+	);
+	if (!source) throw new Error("未写入人事资料");
+	await pool.query(
+		`insert into employment(person_id,source_id,emp_id,cur_dept,cur_title,cur_level,cur_level_band,cur_level_rank)
+		 values($1,$2,$3,$4,$5,$6,$6,$7)`,
+		[
+			e.personId,
+			source.id,
+			e.empId ?? e.personId,
+			e.dept ?? "",
+			e.title ?? "",
+			e.level ?? "",
+			e.levelRank ?? null,
+		],
+	);
+	return source.id;
+}
+
+/**
+ * 绕过导入流程直接写一份外部资料，档案列与联系方式按正式写入口径从原文投影；返回资料编号。
+ * 写进去时不生效，经历、教育与联系方式身份要由调用方执行 activateRange 建立。
+ */
+export async function addSource(s: {
+	id?: string;
+	personId: string;
+	kind: "pdf_resume" | "recruiting_batch";
+	range: ProfileRange;
+	parsed: Resume;
+	capturedAt?: string;
+	createdBy?: string | null;
+	fileId?: string;
+	filename?: string;
+}) {
+	const { pool } = await import("#/platform/db");
+	const { PROJECTED_COLUMNS, projected, projectedParams } = await import(
+		"#/capabilities/ingestion/profile"
+	);
+	const {
+		rows: [source],
+	} = await pool.query<{ id: string }>(
+		`insert into profile_source(id,person_id,source_kind,visibility,org_path,active,batch_key,resume_file_id,filename,
+			created_by,captured_at,captured_day,${PROJECTED_COLUMNS})
+		 select coalesce($1,gen_random_uuid()::text),$2,$3,$4,$5,false,
+			case when $3='recruiting_batch' then gen_random_uuid()::text end,$6,$7,$8,
+			coalesce($9::timestamptz,now()),coalesce($9::date,current_date),${projectedParams(10)}
+		 returning id`,
+		[
+			s.id ?? null,
+			s.personId,
+			s.kind,
+			s.range.visibility,
+			s.range.orgPath,
+			s.fileId ?? null,
+			s.filename ?? (s.kind === "pdf_resume" ? "fixture.pdf" : null),
+			s.createdBy ?? null,
+			s.capturedAt ?? null,
+			...projected(s.parsed),
+		],
+	);
+	if (!source) throw new Error("未写入外部资料");
+	return source.id;
+}
+
+/** 写入一位外部候选人：一份招聘批次资料和一段外部经历，返回资料编号。 */
 export async function addExternalCandidate({
 	personId,
 	name,
@@ -978,56 +1014,61 @@ export async function addExternalCandidate({
 }) {
 	const { pool } = await import("#/platform/db");
 	await pool.query(
-		"insert into person(person_id,name) values($1,$2) on conflict(person_id) do nothing",
-		[personId, name],
+		"insert into person(person_id) values($1) on conflict(person_id) do nothing",
+		[personId],
 	);
+	const contacts = { phone: "", email: "", wechat: "" };
 	const {
 		rows: [profile],
 	} = await pool.query<{ id: string }>(
-		`insert into profile_source(person_id,source_kind,visibility,org_path,created_by,recruitment,parsed)
-		 values($1,'recruiting_batch',$2,$3,$4,$5,$6) returning id`,
+		`insert into profile_source(person_id,source_kind,visibility,org_path,batch_key,created_by,captured_day,
+			name,education_level,education_rank,school,major,graduation_year,overseas_educated,recruitment,contacts,parsed,active)
+		 select $1,'recruiting_batch',$2,$3,gen_random_uuid()::text,$4,current_date,
+			$5,'本科',3,'合成大学','计算机',2020,false,$6,$7,$8,
+			not exists(select from profile_source o where o.person_id=$1 and o.source_kind<>'hris' and o.active
+				and o.visibility=$2 and o.org_path is not distinct from $3)
+		 returning id`,
 		[
 			personId,
 			range.visibility,
 			range.orgPath,
 			addedBy,
+			name,
 			recruitment,
-			JSON.stringify({
+			contacts,
+			{
 				name,
 				education: "本科",
 				school: "合成大学",
 				major: "计算机",
-				graduationYear: "2020",
+				graduationYear: 2020,
 				schoolTier: "",
 				overseas: false,
 				recruitment,
-				contacts: { phone: "", email: "", wechat: "" },
+				contacts,
 				experiences: [],
-			}),
+			},
 		],
 	);
-	const {
-		rows: [exp],
-	} = await pool.query<{ id: number }>(
-		`insert into experience(person_id,kind,start_date,end_date,company,title,description,months)
-		 values($1,'external','2022-01-01','2024-12-31',$2,$3,'核心系统研发',36) returning id`,
-		[personId, company, title],
+	if (!profile) throw new Error("未写入外部资料");
+	await pool.query(
+		`insert into experience(source_id,person_id,kind,start_date,end_date,company,title,description,months)
+		 values($1,$2,'external','2022-01-01','2024-12-31',$3,$4,'核心系统研发',36)`,
+		[profile.id, personId, company, title],
 	);
-	if (profile && exp) {
-		await pool.query(
-			"insert into profile_experience(profile_id,person_id,experience_id) values($1,$2,$3)",
-			[profile.id, personId, exp.id],
-		);
-	}
+	return profile.id;
 }
 
 export async function openSearch(): Promise<string> {
 	const { createTurn } = await import("#/capabilities/search/turn-store");
-	const { emptySpec } = await import("#/kernel/search/spec");
-	const { turnId } = await createTurn(OWNER, {
-		kind: "spec",
-		spec: emptySpec(),
-	});
+	const { turnId } = await createTurn(
+		OWNER,
+		{
+			kind: "spec",
+			spec: { conditions: [claim("合成")] },
+		},
+		UI_ORIGIN,
+	);
 	return turnId;
 }
 
@@ -1039,24 +1080,26 @@ export async function conclude(
 	title?: string,
 ) {
 	const { db } = await import("#/platform/db");
-	const { saveVerdicts, readSegmentTexts } = await import(
+	const { saveVerdicts, readSegments } = await import(
 		"#/capabilities/search/judged"
 	);
 	const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
+	// 同一段经历挂在两份资料下时检索只认最早的一份，结论也只需要存在它名下。
 	const { rows } = await db.execute<{ id: number }>(sql`
-		select id from experience
+		select min(id) as id from experience
 		where person_id = any(${sql.param([...personIds])}::text[])
-			and (${title ?? null}::text is null or title = ${title ?? null})`);
+			and (${title ?? null}::text is null or title = ${title ?? null})
+		group by person_id, content_key`);
 	const segments = await withCorpusSnapshot({ chain: rootTurnId }, (store) =>
-		readSegmentTexts(
+		readSegments(
 			store,
 			rows.map((row) => row.id),
 		),
 	);
-	if (segments.size !== rows.length || rows.length === 0)
+	if (segments.length !== rows.length || rows.length === 0)
 		throw new Error(`没有找到要存结论的经历：${personIds.join("、")}`);
 	await saveVerdicts(
-		[...segments.values()].map(({ content }) => ({
+		segments.map(({ content }) => ({
 			criterion,
 			content,
 			verdict: fits ? "fit" : "unfit",

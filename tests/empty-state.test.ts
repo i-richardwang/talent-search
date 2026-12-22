@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { compileConditions } from "#/capabilities/search/compile";
-import type { EmptyReason } from "#/capabilities/search/empty";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import { type QueryCondition, rolesOf } from "#/kernel/search/query";
+import type { EmptyReason } from "#/kernel/search/empty";
+import {
+	legacyCondition,
+	type QueryCondition,
+	rolesOf,
+	withIds,
+} from "#/kernel/search/query";
+import type { Composer } from "#/routes/-components/mode-select";
 import {
 	type EmptyNext,
 	emptyState,
@@ -13,20 +18,21 @@ import {
 	type View,
 } from "#/routes/s/$turnId/-lib/view-params";
 
-const compiled = (query: string) =>
-	compileConditions(parseQuery(query)).conditions;
-
 const MECHANISM = /加分|必须|强度|停用这一项|范围过大/;
 
 function run(
 	reason: EmptyReason | ((conditions: QueryCondition[]) => EmptyReason),
 	query = "",
 	{
-		mode = "conversation",
+		composer = "sentence",
 		ai = true,
-	}: { mode?: "conversation" | "keyword"; ai?: boolean } = {},
+		legacy = [],
+	}: { composer?: Composer; ai?: boolean; legacy?: string[] } = {},
 ) {
-	const conditions = compiled(query);
+	const conditions = [
+		...parseQuery(query),
+		...withIds(legacy.map((label) => legacyCondition({ label }))),
+	];
 	let changed: Partial<View> | undefined;
 	let revised: QueryCondition[] | undefined;
 	let said: string | undefined;
@@ -34,7 +40,7 @@ function run(
 	const copy = emptyState(
 		typeof reason === "function" ? reason(conditions) : reason,
 		{
-			mode,
+			composer,
 			conditions,
 			onChange: (next) => {
 				changed = next;
@@ -47,7 +53,6 @@ function run(
 					said = text;
 				},
 			}),
-			canSay: mode === "keyword" || ai,
 		},
 	);
 	if (copy.next?.kind === "act") copy.next.onClick();
@@ -180,7 +185,7 @@ describe("条件全被停用", () => {
 		assert.equal(s.title, "搜索条件都停用了");
 		assert.deepEqual(
 			s.revised,
-			compiled("渠道运营,+带团队"),
+			parseQuery("渠道运营,+带团队"),
 			"启用要保住原来的强度",
 		);
 		assert.equal(s.changed, undefined, "改条件不是改视图");
@@ -188,7 +193,41 @@ describe("条件全被停用", () => {
 
 	test("启用不是重写：取值一个都不能少", () => {
 		const s = run({ kind: "allDisabled" }, "~大模型/多模态,~+带团队/带项目");
-		assert.deepEqual(s.revised, compiled("大模型/多模态,+带团队/带项目"));
+		assert.deepEqual(s.revised, parseQuery("大模型/多模态,+带团队/带项目"));
+	});
+});
+
+describe("旧条件换不成现在的写法", () => {
+	const reason = { kind: "allLegacy" } as const;
+	const legacy = ["校名很长", "岗位名很长"];
+
+	test("全是旧条件：替 HR 按名称请 AI 重新整理，不把它们当条件启用", () => {
+		const s = run(reason, "", { legacy });
+		assert.equal(s.title, "旧条件已停用");
+		assert.equal(label(s.next), "重新整理条件");
+		assert.match(s.said ?? "", /校名很长、岗位名很长/);
+		assert.equal(s.revised, undefined);
+	});
+
+	test("不能对话时没有按钮：请 HR 重新填", () => {
+		for (const composer of ["keyword", "sentence"] as const) {
+			const s = run(reason, "", { legacy, composer, ai: false });
+			assert.equal(s.title, "旧条件已停用");
+			assert.equal(s.next?.kind, "say");
+			assert.equal(s.revised, undefined);
+		}
+	});
+
+	test("和 HR 自己停用的混在一起：全部启用只启用后者", () => {
+		const s = run({ kind: "allDisabled" }, "~渠道运营", { legacy });
+		assert.deepEqual(
+			s.revised?.map((c) => [c.label, c.off]),
+			[
+				["渠道运营", undefined],
+				["校名很长", "legacy"],
+				["岗位名很长", "legacy"],
+			],
+		);
 	});
 });
 
@@ -200,45 +239,31 @@ describe("其余情形", () => {
 		assert.ok(s.next?.kind === "say" && s.next.example);
 	});
 
-	test("只读对话提示查看记录", () => {
-		const s = run({ kind: "noConditions" }, "", { ai: false });
-		assert.equal(s.title, "当前没有搜索条件");
-		assert.match(s.hint, /查看这次的搜索记录/);
-		assert.equal(s.next, null);
-	});
-
 	test("筛选太窄：一键清掉全部筛选", () => {
 		assert.deepEqual(run({ kind: "filtered" }).changed, CLEARED_FILTERS);
 	});
 });
 
-describe("关键词搜索的下一步只说框里能做的事", () => {
-	const keyword = { mode: "keyword" } as const;
+describe("没开启 AI 时不叫人说话，下一步仍是改条件", () => {
+	const typed = { composer: "keyword", ai: false } as const;
 
-	test("没有 AI 可说话：几个词没人都写到，请 HR 去掉一个词", () => {
-		const s = run(together, "算法,渠道运营", keyword);
-		assert.match(s.hint, /去掉一个词/);
-		assert.deepEqual(s.next, { kind: "say", example: undefined });
+	test("几项没人同时符合：请 HR 去掉一项", () => {
+		const s = run(together, "算法,渠道运营", typed);
+		assert.match(s.hint, /去掉其中一项/);
+		assert.equal(s.next, null);
 		assert.equal(s.said, undefined);
 	});
 
-	test("有一个词没有人写过：说出是哪个词，请 HR 去掉或换一个，不去停用", () => {
-		const s = run(nobody("兽医"), "算法,兽医", keyword);
+	test("有一项没有人符合：说出是哪一项，一键按其余的找", () => {
+		const s = run(nobody("兽医"), "算法,兽医", typed);
 		assert.equal(s.title, "人才库里没有符合「兽医」的人");
-		assert.deepEqual(s.next, { kind: "say", example: undefined });
-		assert.equal(s.revised, undefined);
+		assert.deepEqual(s.revised, parseQuery("算法,~兽医"));
 	});
 
-	test("太宽的词：请 HR 换一个，不去停用", () => {
-		const s = run(widest("经理"), "算法,经理", keyword);
-		assert.equal(s.next?.kind, "say");
-		assert.equal(s.revised, undefined);
-	});
-
-	test("还没填词：说在上方填", () => {
-		assert.equal(
-			run({ kind: "noConditions" }, "", keyword).title,
-			"还没有填关键词",
+	test("没有条件：说在上方填", () => {
+		assert.match(
+			run({ kind: "noConditions" }, "", typed).hint,
+			/在上方填一个经历或技能/,
 		);
 	});
 });

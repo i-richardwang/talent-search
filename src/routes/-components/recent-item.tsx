@@ -7,7 +7,6 @@ import {
 	TriangleAlertIcon,
 } from "lucide-react";
 import { type ComponentProps, use } from "react";
-import type { RecentSearch } from "#/capabilities/search/turn-store";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Button } from "#/components/ui/button";
 import { ContextMenu } from "#/components/ui/context-menu";
@@ -27,22 +26,26 @@ import { NavItem } from "#/components/ui/nav-item";
 import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
-import type { CopilotSessionSummary } from "#/kernel/workspace-ops";
+import {
+	type HistoryItem,
+	historyWorking,
+	type RecentSession,
+} from "#/kernel/history";
+import type { RecentSearch } from "#/kernel/search/turn";
 import { deleteRecent } from "#/surfaces/rpc/search-functions";
 import { deleteCopilotSession } from "#/surfaces/rpc/workspace-functions";
-import type { HistoryItem } from "../-lib/recent";
+import { useHistory } from "../-lib/history";
 import { recentLabel } from "../-lib/recent";
-import { useRecents } from "../-lib/recents";
-import { SEARCH_MODE_ICON } from "./mode-select";
+import { COMPOSER_ICON } from "./mode-select";
 import { InDrawer } from "./nav-control";
 
 export const recentIcon = (record: Pick<RecentSearch, "status" | "title">) =>
 	record.status === "failed"
 		? TriangleAlertIcon
-		: SEARCH_MODE_ICON[record.title === null ? "keyword" : "conversation"];
+		: COMPOSER_ICON[record.title === null ? "keyword" : "sentence"];
 
 function useRemoveRecent() {
-	const { reload } = useRecents();
+	const { changed } = useHistory();
 	const navigate = useNavigate();
 	const { turnId: current } = useParams({ strict: false });
 
@@ -50,7 +53,7 @@ function useRemoveRecent() {
 		try {
 			const gone = await deleteRecent({ data: { turnId: record.turnId } });
 			if (current && gone.includes(current)) await navigate({ to: "/" });
-			await reload();
+			await changed();
 		} catch {
 			toast.error({
 				actions: [{ label: "重试", onClick: () => void remove(record) }],
@@ -81,7 +84,7 @@ async function copyLink(turnId: string) {
 export function HistoryLink({
 	session,
 	...props
-}: ComponentProps<"button"> & { session: CopilotSessionSummary }) {
+}: ComponentProps<"button"> & { session: RecentSession }) {
 	const workspace = useWorkspaceContext();
 	const closeDrawer = use(InDrawer);
 	const navigate = useNavigate();
@@ -91,7 +94,7 @@ export function HistoryLink({
 			type="button"
 			onClick={() => {
 				closeDrawer?.();
-				workspace?.openSession(session.id);
+				workspace?.openSession(session.sessionId);
 				if (session.latestTurnId)
 					void navigate({
 						to: "/s/$turnId",
@@ -112,22 +115,23 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 	});
 	const remove = useRemoveRecent();
 	const workspace = useWorkspaceContext();
-	const { reload } = useRecents();
-	const session = "id" in record ? record : null;
-	const turnId = "id" in record ? record.latestTurnId : record.turnId;
-	const label = "id" in record ? record.title || "新对话" : recentLabel(record);
-	const removeSession = (item: CopilotSessionSummary) =>
+	const { changed } = useHistory();
+	const session = record.kind === "session" ? record : null;
+	const turnId =
+		record.kind === "session" ? record.latestTurnId : record.turnId;
+	const label =
+		record.kind === "session" ? record.title || "新对话" : recentLabel(record);
+	const removeSession = ({ sessionId }: RecentSession) =>
 		confirmModal({
 			title: "删除对话",
 			content: `删除「${label}」后无法恢复，关联的搜索记录会保留。`,
 			okText: "删除",
 			onOk: async () => {
 				try {
-					await deleteCopilotSession({ data: { sessionId: item.id } });
-					if (workspace?.activeSessionId === item.id)
+					await deleteCopilotSession({ data: { sessionId } });
+					if (workspace?.activeSessionId === sessionId)
 						workspace.selectSession(null);
-					workspace?.invalidateSessions();
-					await reload();
+					await changed(sessionId);
 				} catch {
 					toast.error("没能删除对话，请稍后再试");
 				}
@@ -149,7 +153,8 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 			icon: TrashIcon,
 			key: "delete",
 			label: "删除",
-			onClick: () => ("id" in record ? removeSession(record) : remove(record)),
+			onClick: () =>
+				record.kind === "session" ? removeSession(record) : remove(record),
 		},
 	];
 	return (
@@ -175,14 +180,14 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 				}
 				active={
 					session
-						? workspace?.activeSessionId === session.id
+						? workspace?.activeSessionId === session.sessionId
 						: turnId === latest
 				}
-				icon={"id" in record ? SparklesIcon : recentIcon(record)}
+				icon={record.kind === "session" ? SparklesIcon : recentIcon(record)}
 				iconSize="small"
-				loading={"id" in record ? record.running : record.status === "working"}
+				loading={historyWorking(record)}
 				render={
-					"id" in record ? (
+					record.kind === "session" ? (
 						<HistoryLink session={record} />
 					) : (
 						<Link params={{ turnId: record.turnId }} to="/s/$turnId" />

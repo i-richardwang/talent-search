@@ -1,14 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { EyeIcon, PencilLineIcon, RotateCwIcon } from "lucide-react";
 import type { Ref } from "react";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import {
-	FAULT_COPY,
-	FAULT_EXIT_LABEL,
-} from "#/capabilities/search/attempt-fault";
-import { queryOfSpec } from "#/capabilities/search/compile";
-import type { ThreadTurn } from "#/capabilities/search/explain";
-import type { Progress, Turn } from "#/capabilities/search/turn-store";
 import { QueryBar, type QueryBarHandle } from "#/components/query-bar";
 import { Accordion } from "#/components/ui/accordion";
 import { ActionIcon } from "#/components/ui/action-icon";
@@ -18,6 +10,9 @@ import { Divider } from "#/components/ui/divider";
 import { AnsweredQuestion, Question } from "#/components/ui/question";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import { FAULT_COPY, FAULT_EXIT_LABEL } from "#/kernel/search/attempt-fault";
+import type { ThreadTurn } from "#/kernel/search/explain";
 import type { TurnNotes } from "#/kernel/search/intent";
 import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
 import {
@@ -33,6 +28,7 @@ import {
 	stepTitle,
 	type TraceStep,
 } from "#/kernel/search/trace";
+import type { Progress, Turn } from "#/kernel/search/turn";
 import {
 	Actions,
 	AssistantReply,
@@ -46,10 +42,7 @@ import { ConditionList } from "./condition-detail";
 
 function diff(previous: Turn | null, spec: QueryCondition[]) {
 	if (previous === null) return { added: spec, removed: [] };
-	return changesOf(
-		previous.spec ? queryOfSpec(previous.spec).conditions : [],
-		spec,
-	);
+	return changesOf(previous.spec?.conditions ?? [], spec);
 }
 
 function Reply({
@@ -86,10 +79,8 @@ function Reply({
 }
 
 function editText(previous: Turn | null, spec: QueryCondition[]) {
-	if (
-		previous?.spec &&
-		sameConditions(queryOfSpec(previous.spec).conditions, spec)
-	)
+	if (previous === null) return `按条件搜索：${labelsInSentence(spec)}`;
+	if (previous.spec && sameConditions(previous.spec.conditions, spec))
 		return "搜索条件未变";
 	const { added, removed } = diff(previous, spec);
 	const parts = [
@@ -223,7 +214,7 @@ function Round({
 				<Divider className="my-0 py-5">
 					<span className="flex min-w-0 items-center gap-1">
 						<Tag className="min-w-0 whitespace-normal" icon={PencilLineIcon}>
-							{spec && editText(previous, queryOfSpec(spec).conditions)}
+							{spec && editText(previous, spec.conditions)}
 						</Tag>
 						{resultNav}
 					</span>
@@ -252,7 +243,7 @@ function Round({
 						<Reply
 							explained={round.explained}
 							previous={previous}
-							spec={queryOfSpec(spec).conditions}
+							spec={spec.conditions}
 						/>
 					)}
 					{spec && notes && (

@@ -6,6 +6,7 @@ import {
 	type PDFPageProxy,
 	VerbosityLevel,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { DomainError } from "#/kernel/errors";
 
 const root = dirname(
 	createRequire(import.meta.url).resolve("pdfjs-dist/package.json"),
@@ -32,7 +33,7 @@ export async function openResumePdf(bytes: Uint8Array) {
 	});
 	try {
 		const doc = await task.promise;
-		if (doc.numPages > 120) throw new Error("每份简历最多支持 120 页");
+		if (doc.numPages > 120) throw new DomainError("每份简历最多支持 120 页");
 		async function usePage<T>(
 			number: number,
 			read: (page: PDFPageProxy) => Promise<T>,

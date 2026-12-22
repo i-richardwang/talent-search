@@ -1,14 +1,18 @@
 import "@tanstack/react-start/server-only";
+import { localDate } from "#/kernel/format";
 import { cacheByModules, type ModuleSet } from "#/kernel/modules";
 import type { Understood, Vocabulary } from "#/kernel/search/intent";
-import { withOff } from "#/kernel/search/query";
+import { isLegacy, type QueryCondition } from "#/kernel/search/query";
 import type { CompanyFacts, Matched, StreamFact } from "#/kernel/search/trace";
 import { runAgent } from "#/platform/ai/runtime";
 import { catalogText } from "#/platform/db/catalog";
+import { predicateText, scopeOf } from "#/platform/db/predicate-sql";
 import { enabledModules } from "#/platform/runtime/deployment";
 import { type AgentTools, SUBMIT } from "./tools";
 
 const AGENT_STEPS = 10;
+/** 查目录、查短语与试跑都是只读查询，同一步里可以一起跑；提交由工具自己排队。 */
+const READ_CONCURRENCY = 4;
 
 const LAST_STEP =
 	"工具调用步数已用尽。请立即基于当前已有信息，调用 submit 提交搜索条件。";
@@ -60,7 +64,7 @@ function systemText(modules: ModuleSet): string {
 
 ## 经历背景、公司知识与人员维度
 - **公司 vs 部门**：外部公司属性仅在 \`e.kind = 'external'\`，内部部门仅在 \`e.kind = 'internal'\`，两者互斥；名称按包含匹配（\`ilike :c\`，参数带 \`%\`）。
-- **经历类型**：\`e.experience_type\` 区分 \`work\`（全职）、\`internship\`（实习）、\`project\`（独立项目）；仅在 HR 明确要求时筛选，不擅自排除实习或项目。排除实习示例：\`e.experience_type <> 'internship' and coalesce(e.title, '') not ilike :t\`。
+- **经历类型**：\`e.experience_type\` 区分 \`work\`（全职）、\`internship\`（实习）、\`project\`（独立项目）；仅在 HR 明确要求时筛选，不擅自排除实习或项目。排除实习示例：\`e.experience_type <> 'internship' and (e.title is null or e.title not ilike :t)\`。
 - **时长**：\`minMonths\` 为合格段累计月数（3 年即 36）；单段时长写 \`e.months >= 36\`。
 - **公司知识**：行业、集团（\`company_group\`）、名企组合（\`company_circles\`）、公司档（\`company_tag\`）均描述外部雇主，写入经历条件的 \`where\` 而非 \`seek\`（如“外卖行业运营”：where 限行业 + seek 找运营；亲手做过具体业务仍靠 seek）。行业默认查主营 \`main_industries\`，“涉足/有该业务”查 \`industries\`；若两者口径差异大且需求未明，默认按主营并在 note 提供备选。
 ${poolOnly(modules, TOUCH_GUIDE)}- **职级与学历**：均使用下方给出的有限取值；“某档及以上”或学历最低要求（如“硕士”）统一比较 \`scale.rank\`（如 \`p.level_rank >= (select s.rank from scale s where s.stream = 'level' and s.value = :band)\`）；指定具体职级用 \`p.level_band in (...)\`。
@@ -68,7 +72,13 @@ ${poolOnly(modules, TOUCH_GUIDE)}- **职级与学历**：均使用下方给出�
 - **按期记录（rating / status）**：无某期记录不视作任何档位；无记录者不满足该流任何条件，否定条件（如“从未拿过 C”）须同时要求 \`exists (有记录) and not exists (...)\`。“近三年”按 \`r.period_end >= current_date - interval '3 years'\`；比较高低用 \`value_rank\` 关联 \`scale\`；“连续两期”指后一期 \`period_start\` 为前一期 \`period_end\` 次日。
 ${poolOnly(modules, INTERVIEW_GUIDE)}
 ## SQL 约束
-\`where\` 须为单条合法 SQL 布尔表达式（无分号、无注释）；关系名不带 schema；列均须带表别名；参数值统一放 \`params\` 并用 \`:name\` 绑定；\`person_id\` 仅限等值关联；无约束写 \`true\`；仅使用常规日期、聚合、字符串与数值函数。
+\`where\` 须为单条合法 SQL 布尔表达式（无分号、无注释）；关系名不带 schema；列均须带表别名；参数值统一放 \`params\` 并用 \`:name\` 绑定；\`person_id\` 仅限等值关联；无约束写 \`true\`。只支持下面这些写法，其余会被拒并说明怎么改：
+- **比较**：\`= <> < <= > >=\`、\`in\`、\`between\`、\`like\` / \`ilike\`、正则 \`~\` / \`~*\`、\`is null\`，用 \`and\` / \`or\` / \`not\` 组合。列与固定取值比，或与同类型的另一列比（日期列可加减天数，如 \`b.period_start = a.period_end + 1\`）。
+- **没填的列**：否定判断（\`<>\`、\`not in\`、\`not ilike\`、\`!~\`、\`:v <> all(列)\`）遇到没填的一律不算符合。要排除某种写法、又不想漏掉没填的，写成 \`(e.title is null or e.title not ilike :t)\`。
+- **一组取值的列**：\`:v = any(列)\`（含）、\`列 && array[:a, :b]\`（含其中任一）、\`列 @> array[:a, :b]\`（全都含）。
+- **日期**：写成 \`'2024-01-31'\`，或 \`current_date\` 加减天数与 \`interval '3 years'\` / \`'6 months'\`；“今年”“2023 年”这类先按今天的日期换算成起止日期，不用 \`extract\`、\`date_trunc\`、\`age\`。
+- **子查询**：\`exists\` / \`not exists (select 1 from … where …)\`；\`(select count(*) from … where …)\`、\`count(distinct 列)\`、\`sum\` / \`avg\` / \`min\` / \`max\` 的结果与固定取值比；\`scale\` 只用来取一档的 \`rank\`。子查询不能取某一行的值：“最近一期是 A”写成 \`exists (… r.value = 'A' and not exists (同一人同一条流里 period_end 更晚的一期))\`。
+- **不支持**：\`case\`、窗口函数、字符串与数值函数、对列做乘除。
 
 ## mode、组合逻辑与 label 规范
 - \`mode\` 默认 \`must\`；“最好/优先/加分”用 \`boost\`；\`exclude\` 仅用于 \`experience\`，表示候选人**不能拥有任何一段**此类经历。
@@ -87,7 +97,7 @@ ${poolOnly(modules, INTERVIEW_GUIDE)}
 - 可用工具：\`discover\`（查目录总览、有限取值列分布、公司/部门/学校名称匹配、记录流覆盖）、\`find\`（查看短语和简历原文各自的匹配人数）、\`probe\`（试跑完整条件查看单条命中数与名单数）、\`submit\`（校验并提交最终条件）。
 - 场景、产品或工具专名贴合需求时，即使短语命中人数为 0，只要原文命中人数（\`descriptionPeople\`）大于 0 也应保留该正则，并用判据审核相应经历。原文匹配范围过大时，检索仅采用短语匹配。
 - 工具按需调用，不走固定过场：已知取值无需重复 \`discover\`，原样沿用的条件无需重复 \`find\`；核实必要写法后可直接 \`submit\`（其内置校验与试跑）。
-- 校验未通过时按提示修正；仅当提示“找不到人”或“命中过多”，且条件已准确还原用户明确要求时，原样再次 \`submit\` 即可通过（切勿为凑结果篡改或拆开用户要求）；语法、形状、内部术语等硬错误原样重交仍会被拒。
+- 校验未通过时按提示修正；仅当提示“找不到人”，且条件已准确还原用户明确要求时，原样再次 \`submit\` 即可通过（切勿为凑结果篡改或拆开用户要求）；提示“经历太多”时把正则换成更具体的说法，或在 \`where\` 里收窄范围；语法、形状、内部术语、范围过宽等硬错误原样重交仍会被拒。
 - \`submit\` 参数格式：\`{"conditions": [...], "note": {"says": "", "current": null, "options": []}}\`（无说明时 \`note: null\`）。
 
 ## 数据目录
@@ -107,7 +117,7 @@ ${catalogText(modules)}
 
 例二｜当前条件：[]｜输入：外部在大厂做过三年以上增长，实习不算
 {"conditions": [
-  {"label": "外部在头部大厂做增长，累计三年以上，实习不算", "mode": "must", "from": "experience", "seek": {"criterion": "本人负责用户增长：拉新、获客、激活、留存、裂变这类让用户规模变大的工作都算。泛泛的运营、销售业绩的增长、只做投放素材的不算。", "patterns": ["用户增长", "增长(运营|策略|产品|黑客)", "拉新", "获客", "留存", "growth"]}, "where": "e.kind = 'external' and e.company_tag = :tag and e.experience_type <> 'internship' and coalesce(e.title, '') not ilike :t", "params": {"tag": "头部大厂", "t": "%实习%"}, "minMonths": 36}],
+  {"label": "外部在头部大厂做增长，累计三年以上，实习不算", "mode": "must", "from": "experience", "seek": {"criterion": "本人负责用户增长：拉新、获客、激活、留存、裂变这类让用户规模变大的工作都算。泛泛的运营、销售业绩的增长、只做投放素材的不算。", "patterns": ["用户增长", "增长(运营|策略|产品|黑客)", "拉新", "获客", "留存", "growth"]}, "where": "e.kind = 'external' and e.company_tag = :tag and e.experience_type <> 'internship' and (e.title is null or e.title not ilike :t)", "params": {"tag": "头部大厂", "t": "%实习%"}, "minMonths": 36}],
  "note": null}
 
 例三｜当前条件：[]｜输入：在甲辰科技做过推荐系统的，只算在甲辰那段
@@ -216,6 +226,26 @@ function valuesText(s: StreamFact) {
 		: `；取值有 ${s.values.join("、")}`;
 }
 
+/** 条件写回模型平时写的 SQL 形式。停用状态不给它看，免得误改：原样沿用时由 understood 继承。 */
+function asWritten(c: QueryCondition) {
+	const { predicate, off: _off, seek, minMonths, ...head } = c;
+	return {
+		...head,
+		...(seek && { seek }),
+		...predicateText(predicate, scopeOf(c)),
+		...(minMonths && { minMonths }),
+	};
+}
+
+/** 换不成的旧条件只剩名称：HR 要找回来时照名称重写，用它的编号替换掉它。 */
+function legacyLines(conditions: readonly QueryCondition[]): string[] {
+	if (conditions.length === 0) return [];
+	return [
+		`\n已停用的旧条件（内容已经读不出来，不参与筛选，会自动保留，不用写进条件表）：${JSON.stringify(conditions.map(({ id, label, mode }) => ({ id, label, mode })))}`,
+		"只有 HR 这句话要求恢复或重新说到其中一条时，才按名称重写成完整条件，id 填它的 id，换掉它。",
+	];
+}
+
 /** 端点已响应但未提交有效条件，与传输故障区分。 */
 export class UnansweredError extends Error {
 	override name = "UnansweredError";
@@ -252,20 +282,22 @@ export async function understand(
 			"\n记录流",
 			...(streams.length > 0 ? streams.map(streamLine) : ["（没有）"]),
 			...(history.length > 0 ? ["\n之前的对话：", ...history] : []),
-			// 隐藏条件停用状态，避免模型误改；原样沿用时由 understood 自动继承上一轮的 off 标记
-			`\n当前的条件表：${JSON.stringify(agent.base.map((c) => withOff(c, null)))}`,
+			`\n当前的条件表：${JSON.stringify(agent.base.filter((c) => !isLegacy(c)).map(asWritten))}`,
+			...legacyLines(agent.base.filter(isLegacy)),
+			`\n今天：${localDate(new Date())}`,
 			`\n这句话：${text}`,
 		].join("\n"),
 		tools: agent.tools,
 		toolChoice: "required",
-		toolCallConcurrency: 1,
+		toolCallConcurrency: READ_CONCURRENCY,
 		maxSteps: AGENT_STEPS,
 		done: agent.passed,
 		prepareStep: ({ stepNumber, messages }) =>
 			stepNumber === AGENT_STEPS - 1
 				? {
+						// 有的网关不认按名强制：只留提交这一个工具，再要求必须调用工具。
 						activeTools: [SUBMIT],
-						toolChoice: { type: "tool", toolName: SUBMIT },
+						toolChoice: "required",
 						messages: [...messages, { role: "user", content: LAST_STEP }],
 					}
 				: {},

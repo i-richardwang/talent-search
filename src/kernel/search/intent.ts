@@ -1,14 +1,14 @@
 import { z } from "zod";
 import type { VocabKey } from "../dimensions";
 import { boundedText } from "../text";
-import { MODES } from "./condition";
 import {
 	contentKey,
 	type DraftCondition,
-	draftsOf,
+	isLegacy,
+	MODES,
 	newConditionId,
-	type Query,
 	type QueryCondition,
+	type SearchSpec,
 	withOff,
 } from "./query";
 import type { Matched } from "./trace";
@@ -32,9 +32,9 @@ const conditionItem = z.object({
 	}),
 	seek: z
 		.object({
-			criterion: z.string().meta({
+			criterion: z.string().optional().meta({
 				description:
-					"2–3 句自包含的判定标准，明确符合与不符合边界，供后续逐段审查经历使用",
+					"2–3 句自包含的判定标准，明确符合与不符合边界，供后续逐段审查经历使用。新增条件必填；原样沿用现有条件时照抄，原来没有就省略",
 			}),
 			patterns: z.array(z.string()).meta({
 				description:
@@ -102,7 +102,7 @@ export type TurnNotes = {
 
 const OTHERS_MAX = 3;
 
-export type Understood = { query: Query; notes: TurnNotes | null };
+export type Understood = { spec: SearchSpec; notes: TurnNotes | null };
 
 function resolveIds(
 	drafts: readonly DraftCondition[],
@@ -125,22 +125,31 @@ function resolveIds(
 	});
 }
 
+/**
+ * drafts 是已经解析成判断树的条件；沿用现有编号，HR 停用过的同一条继续停用。
+ * 换不成的旧条件接在后面，直到 HR 去掉，或被沿用它编号的新条件换下。
+ */
 export function understood(
-	raw: unknown,
+	drafts: readonly DraftCondition[],
+	note: unknown,
 	base: readonly QueryCondition[],
 ): Understood {
-	const value = (raw ?? {}) as Record<string, unknown>;
 	const prior = new Map(base.map((c) => [c.id, c]));
 	const conditions = resolveIds(
-		draftsOf(value.conditions).map((d) => withOff(d, null)),
+		drafts.map((d) => withOff(d, null)),
 		base,
 	).map((c) => {
 		const before = prior.get(c.id);
 		return before?.off && contentKey(before) === contentKey(c)
-			? withOff(c, before.off)
+			? withOff(c, "user")
 			: c;
 	});
-	return { query: { conditions }, notes: notesOf(value.note) };
+	const written = new Set(conditions.map((c) => c.id));
+	const legacy = base.filter((c) => isLegacy(c) && !written.has(c.id));
+	return {
+		spec: { conditions: [...conditions, ...legacy] },
+		notes: notesOf(note),
+	};
 }
 
 /** 缺少 current 时丢弃整组选项，避免用户无法判断当前生效口径。 */
@@ -166,14 +175,7 @@ function notesOf(raw: unknown): TurnNotes | null {
 	};
 }
 
-export function unanswered(raw: unknown, result: Understood): string | null {
-	const value = (raw ?? {}) as Record<string, unknown>;
-	const asked = Array.isArray(value.conditions) ? value.conditions.length : 0;
-	if (result.query.conditions.length > 0) return null;
-	if (asked > 0)
-		return `查询理解给出的条件全部不合规，校验后一个不剩：${JSON.stringify(
-			value.conditions,
-		).slice(0, 400)}`;
-	if (!result.notes) return "查询理解既没有给出条件，也没有说明为什么";
-	return null;
+export function unanswered({ spec, notes }: Understood): string | null {
+	if (notes || spec.conditions.some((c) => !isLegacy(c))) return null;
+	return "查询理解既没有给出条件，也没有说明为什么";
 }

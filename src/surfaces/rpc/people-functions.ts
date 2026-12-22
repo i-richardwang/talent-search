@@ -25,7 +25,7 @@ export const dataList = createServerFn({ method: "GET" })
 export const quickLookup = createServerFn({ method: "GET" })
 	.middleware([authenticated])
 	.validator(z.object({ q: z.string().max(60).optional() }).optional())
-	.handler(({ context, data }) => lookup(context.viewer.id, data?.q ?? ""));
+	.handler(({ context, data }) => lookup(context.viewer, data?.q ?? ""));
 
 export const loadMyOrganizations = createServerFn({ method: "GET" })
 	.middleware([authenticated])

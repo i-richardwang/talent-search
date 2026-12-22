@@ -6,13 +6,6 @@ import {
 	ScrollTextIcon,
 } from "lucide-react";
 import { useId, useState } from "react";
-import type { DeriveProgress } from "#/capabilities/corpus/derive";
-import type { Judge } from "#/capabilities/corpus/judgment";
-import type {
-	TaskLane,
-	TaskPages,
-	TaskRunView,
-} from "#/capabilities/corpus/tasks";
 import { StatusIcon } from "#/components/status-badge";
 import { ActionIcon } from "#/components/ui/action-icon";
 import { Alert } from "#/components/ui/alert";
@@ -26,7 +19,14 @@ import { Progress } from "#/components/ui/progress";
 import { Text } from "#/components/ui/text";
 import { toast } from "#/components/ui/toast";
 import { dots, integer } from "#/kernel/format";
-import type { TaskKind } from "#/kernel/task";
+import type {
+	DeriveProgress,
+	Judge,
+	TaskKind,
+	TaskLane,
+	TaskPages,
+	TaskRunView,
+} from "#/kernel/task";
 import { cn } from "#/kernel/utils";
 import {
 	requestTask,

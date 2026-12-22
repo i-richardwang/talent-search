@@ -1,21 +1,22 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { phrasePlan } from "#/capabilities/corpus/derive";
+import { phraseLinks } from "#/capabilities/corpus/derive";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
-import { phraseContentSql, prunePhrases } from "#/capabilities/corpus/phrases";
-import { recruitingBatch } from "#/capabilities/corpus/recruiting-contract";
-import { importRecruitingBatch } from "#/capabilities/corpus/recruiting-import";
+import { linkPhrases, pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
 import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
 import {
 	adjudicateImport,
 	classifyImport,
 	type ImportRow,
 } from "#/capabilities/ingestion/publish";
+import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
+import { importRecruitingBatch } from "#/capabilities/ingestion/recruiting-import";
 import { appendTouch } from "#/capabilities/pool/person-touches";
 import { highestEducation } from "#/kernel/education";
+import type { Route } from "#/kernel/experience";
 import type { Resume } from "#/kernel/resume";
-import { corpusTransaction } from "#/platform/db/corpus-session";
-import { type Route, SHORT_ROUTES } from "#/platform/db/schema";
+import { SHORT_ROUTES } from "#/platform/db/schema";
+import { withTransaction } from "#/platform/db/transaction";
 import { digest, files } from "#/platform/storage/files";
 import type { resumePdfs } from "./pdf";
 import {
@@ -137,7 +138,7 @@ export async function publishDemoCorpus(
 		const capture = day(-input.daysAgo);
 		const owner = userId(input.owner);
 		const range = demoRanges[input.range];
-		return corpusTransaction(async (c) => {
+		return withTransaction(async (c) => {
 			await files.put(sha, bytes);
 			const added = await c.query<{ id: string }>(
 				`insert into resume_file(sha256,size_bytes) values($1,$2)
@@ -174,6 +175,7 @@ export async function publishDemoCorpus(
 				visibility: range.visibility,
 				org_path: range.orgPath,
 				file_id: file.id,
+				target_person_id: null,
 				created_at: task.created_at,
 				day: capture,
 				draft: null,
@@ -254,7 +256,7 @@ export async function publishDemoCorpus(
 	await publishRecruitingCandidates(people, userId("admin"), day(0));
 
 	for (const touch of touches)
-		await corpusTransaction(async (c) => {
+		await withTransaction(async (c) => {
 			const person = people.get(touch.name);
 			if (
 				!person ||
@@ -288,14 +290,14 @@ export async function publishDemoCorpus(
 		);
 	}
 
-	return corpusTransaction(async (c) => {
+	const seeded = await withTransaction(async (c) => {
 		const employee = people.get(employeeHistory.empId);
 		if (!employee) throw new Error("合成样例缺少历史联系对应的员工");
 		// 模拟入职前历史联系流水：该员工当前在职，无法通过 appendTouch 登记，需直接写表
 		for (const entry of employeeHistory.entries) {
 			await c.query(
-				`insert into person_touch (person_id,author_id,touched_at,intent,next_follow_up_at,notes,created_at)
-				values ($1,$2,$3,$4,$5,$6,$3::date)`,
+				`insert into person_touch (person_id,author_id,touched_at,intent,next_follow_up_at,notes,recorded_day,created_at)
+				values ($1,$2,$3,$4,$5,$6,$3::date,$3::date)`,
 				[
 					employee,
 					userId(entry.author),
@@ -308,6 +310,8 @@ export async function publishDemoCorpus(
 		}
 		return seedDerived(c, people);
 	});
+	await pruneOrphanPhrases();
+	return seeded;
 }
 
 async function seedDerived(c: PoolClient, people: Map<string, string>) {
@@ -353,8 +357,10 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		"select id,person_id,kind,unemployed,company,title,description,seq_l1,seq_l2,seq_l3 from experience order by id",
 	);
 
-	const batch: Parameters<typeof phrasePlan>[0] = [];
+	const batch: Parameters<typeof phraseLinks>[0] = [];
 	const inferred: [number, string, string][] = [];
+	// 同一段经历可能同时写在一个人的几份资料里，各行用同一份解析结果。
+	const written = new Set<string>();
 	for (const row of rows) {
 		if (row.kind !== "external" || row.unemployed) {
 			batch.push({ row, extraction: { status: "skipped" } });
@@ -365,7 +371,7 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		const job = jobs.get(rowKey);
 		if (!job)
 			throw new Error(`缺少合成经历的解析结果：${row.company} / ${row.title}`);
-		jobs.delete(rowKey);
+		written.add(rowKey);
 		if (!tree.has(job.sequence.join(">")))
 			throw new Error(`合成简历序列不在目录中：${job.sequence.join(">")}`);
 		batch.push({
@@ -374,35 +380,17 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		});
 		inferred.push([row.id, ...job.sequence]);
 	}
-	if (jobs.size > 0) throw new Error("部分合成经历未能写入解析结果");
+	if (written.size < jobs.size) throw new Error("部分合成经历未能写入解析结果");
 
-	const { texts, links } = phrasePlan(batch);
-	await c.query(
-		"insert into phrase(text) select * from unnest($1::text[]) on conflict(text_key) do nothing",
-		[texts],
-	);
+	const links = phraseLinks(batch);
 	await c.query(
 		"delete from experience_phrase where experience_id=any($1::int[])",
 		[rows.map((row) => row.id)],
 	);
-	await c.query(
-		`insert into experience_phrase (experience_id,route,phrase_id,engagement)
-		select l.experience_id,l.route,p.id,l.engagement
-		from unnest($1::int[],$2::text[],$3::text[],$4::text[])
-			as l(experience_id,route,text,engagement)
-		join phrase p on p.text_key=md5(l.text)
-		on conflict do nothing`,
-		[
-			links.map((link) => link.experienceId),
-			links.map((link) => link.route),
-			links.map((link) => link.text),
-			links.map((link) => link.engagement),
-		],
-	);
+	await linkPhrases(c, links);
 	await c.query(
 		`update experience e
-		set seq_inferred_l1=r.l1,seq_inferred_l2=r.l2,extract_version=$4,align_version=$5,
-			extract_prompt_hash=$6,align_prompt_hash=$7,align_catalog_hash=$8,extract_content_hash=${phraseContentSql}
+		set seq_inferred_l1=r.l1,seq_inferred_l2=r.l2,extract_applied=$4,align_applied=$5
 		from unnest($1::int[],$2::text[],$3::text[]) as r(id,l1,l2)
 		where e.id=r.id`,
 		[
@@ -411,12 +399,8 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 			inferred.map(([, , l2]) => l2),
 			standard.extract.version,
 			standard.align.version,
-			standard.extract.promptHash,
-			standard.align.promptHash,
-			standard.catalogHash,
 		],
 	);
-	await prunePhrases(c);
 
 	const shortRoutes: ReadonlySet<Route> = new Set(SHORT_ROUTES);
 	const terms: Table = new Map();

@@ -1,8 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { CalendarClockIcon, SearchXIcon, UsersIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import type { followUps } from "#/capabilities/pool/follow-ups";
-import { Roster } from "#/components/roster-cells";
+import { Roster, type SaveTouch } from "#/components/roster-cells";
 import {
 	FOLLOW_FILTER_OPTIONS,
 	FOLLOW_SORT_OPTIONS,
@@ -13,7 +11,7 @@ import { Empty } from "#/components/ui/empty";
 import { FilterSelect } from "#/components/ui/filter-button";
 import { SearchBar } from "#/components/ui/search-bar";
 import { Tabs } from "#/components/ui/tabs";
-import type { TouchTakeover } from "#/kernel/candidates";
+import type { FollowUpsData } from "#/kernel/follow-ups";
 import { STATUS_FIELD } from "#/kernel/person-status";
 import type { Touch } from "#/kernel/touch";
 import {
@@ -25,15 +23,9 @@ import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { type FollowUpSearch, followUpSearch } from "../-search";
 import { FollowUpsTable } from "./follow-ups-table";
 
-export type FollowUpsData = Awaited<ReturnType<typeof followUps>>;
-
 export type FollowUpActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
-	recordTouch: (
-		person: string,
-		touch: Touch,
-		takeover?: TouchTakeover,
-	) => Promise<void>;
+	saveTouch: SaveTouch;
 	refresh: () => Promise<void> | void;
 };
 
@@ -43,14 +35,12 @@ export function FollowUpsBoard({
 	actions,
 	pending = false,
 	today,
-	children,
 }: {
 	board: FollowUpsData;
 	search: FollowUpSearch;
 	actions: FollowUpActions;
 	pending?: boolean;
 	today: string;
-	children?: ReactNode;
 }) {
 	const navigate = useNavigate();
 	const view = search.view ?? "due";
@@ -120,7 +110,7 @@ export function FollowUpsBoard({
 				{board.table.total > 0 ? (
 					<Roster
 						refresh={actions.refresh}
-						saveTouch={actions.recordTouch}
+						saveTouch={actions.saveTouch}
 						today={today}
 					>
 						<FollowUpsTable
@@ -177,7 +167,6 @@ export function FollowUpsBoard({
 					/>
 				)}
 			</ListSurface>
-			{children}
 		</AdminPage>
 	);
 }

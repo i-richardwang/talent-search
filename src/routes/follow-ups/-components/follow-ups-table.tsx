@@ -20,10 +20,11 @@ import {
 } from "#/components/ui/table";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
+import type { FollowUpsData } from "#/kernel/follow-ups";
 import { roleLine, STATUS_FIELD } from "#/kernel/person-status";
 import { TablePageLink, TablePager } from "#/routes/-components/table-pager";
 import { type FollowUpSearch, followUpSearch } from "../-search";
-import type { FollowUpActions, FollowUpsData } from "./follow-ups-board";
+import type { FollowUpActions } from "./follow-ups-board";
 
 export function FollowUpsTable({
 	table,

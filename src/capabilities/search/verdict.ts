@@ -12,11 +12,24 @@ const FINGERPRINT = rubricFingerprint(ASSESS_RUBRIC);
 
 /** 规约文本或模型一变，旧结论自动失配，无需手工升版本。 */
 export function rubricVersion(): string {
-	return `assess-v3:${FINGERPRINT}:${profileModel("assess")}`;
+	return `assess-v4:${FINGERPRINT}:${profileModel("assess")}`;
 }
 
 export function criterionKey(criterion: string): string {
 	return createHash("sha256").update(criterion).digest("hex");
 }
 
-export const SEGMENT_CONTENT: SQL = sql`md5(jsonb_build_array(e.content_key, coalesce(e.extract_content_hash, md5('[]')), e.seq_inferred_l1, e.seq_inferred_l2)::text)`;
+/** 一段经历交给核验的内容指纹：原文、抽取结论的版本或推断序列一变，旧结论自动失配。 */
+export const SEGMENT_CONTENT: SQL = sql`md5(e.content_key || E'\\x1f' || coalesce(e.extract_applied, '') || E'\\x1f' || e.seq_inferred_l1 || E'\\x1f' || e.seq_inferred_l2)`;
+
+/** 核验结论在结论表里的输入键：判据在前、经历内容指纹在后，一条判据名下的结论连成一段。 */
+export function verdictKey(criterion: string, content: string): string {
+	return `${criterionKey(criterion)}:${content}`;
+}
+
+export const verdictKeySql = (criterion: string): SQL =>
+	sql`${verdictKey(criterion, "")}::text || ${SEGMENT_CONTENT}`;
+
+/** 结论 v 是不是这条判据名下的。不写 like：行级安全下它不能走前缀索引，这两个比较可以。 */
+export const underCriterion = (criterion: string): SQL =>
+	sql`v.input_key ~>=~ ${verdictKey(criterion, "")} and v.input_key ~<~ ${`${criterionKey(criterion)};`}`;

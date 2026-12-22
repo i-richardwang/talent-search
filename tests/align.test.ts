@@ -210,20 +210,21 @@ describe("对齐", () => {
 		["只有一级", { seq: "技术" }],
 		["跨行组合", { seq: "渠道运营（技术）" }],
 	] as const) {
-		test(`${label}不缓存，下一次成功后才复用回答`, async () => {
+		test(`${label}当场拒收、重答一次，改对了就用；两次都不对记成未能对齐`, async () => {
 			const rows = corpus(["算法工程师", `${label}重试样例`]);
 
 			let calls = 0;
+			let corrected = true;
 			const restore = answerChat(() => {
 				calls++;
-				return calls === 1 ? answer : { seq: "算法（技术）" };
+				return calls === 1 || !corrected ? answer : { seq: "算法（技术）" };
 			});
 			try {
-				assert.equal((await align(rows, tree, quiet)).at(-1), null);
-				const retried = await align(rows, tree, quiet);
-				assert.equal(retried.at(-1)?.[1], "算法");
-				assert.deepEqual(await align(rows, tree, quiet), retried);
+				assert.equal((await align(rows, tree, quiet)).at(-1)?.[1], "算法");
 				assert.equal(calls, 2);
+				corrected = false;
+				assert.equal((await align(rows, tree, quiet)).at(-1), null);
+				assert.equal(calls, 4, "一段经历最多问两次");
 			} finally {
 				restore();
 			}
@@ -278,20 +279,20 @@ describe("对齐", () => {
 		);
 	});
 
-	test("树变了就重新问：树写在提示词里，也就在缓存的键里", async () => {
-		const rows = corpus(["数据分析师", ""]);
+	test("岗位、公司、描述都一样的段只问一次，各段拿到同一个结果", async () => {
+		const rows = corpus(["数据分析师", ""], ["数据分析师", ""], ["厨师", ""]);
 		let asked = 0;
-		const restore = answerChat(() => {
+		const restore = answerChat((_system, prompt) => {
 			asked++;
-			return { seq: "" };
+			return { seq: prompt.includes("数据分析师") ? "算法（技术）" : "" };
 		});
-		await align(rows, tree, quiet);
-		await align(rows, tree, quiet);
-		assert.equal(asked, 1);
-
-		const grown = [...rows, segment({ seq_l1: "技术", seq_l2: "数据" })];
-		await align(grown, [...tree, ["技术", "数据"]], quiet);
+		const out = await align(rows, tree, quiet);
 		restore();
 		assert.equal(asked, 2);
+		assert.deepEqual(out.slice(3), [
+			["技术", "算法"],
+			["技术", "算法"],
+			["", ""],
+		]);
 	});
 });

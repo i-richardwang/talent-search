@@ -52,19 +52,25 @@ function run(expect: string, reject: string[] = []) {
 	return exitCodeOf("scripts/eval.ts", file, "inherit");
 }
 
+const subprocess = { timeout: 20_000 };
+
 describe("评估门禁", () => {
-	test("全部召回时成功", async () => {
+	test("全部召回时成功", subprocess, async () => {
 		assert.equal(await run("V001"), 0);
 	});
 
-	test("漏掉任一已知答案时失败", async () => {
+	test("漏掉任一已知答案时失败", subprocess, async () => {
 		assert.equal(await run("V999"), 1);
 	});
 
-	test("放进了已确认不该出现的人也失败：只报召回的话多塞词永远是「变好」", async () => {
-		assert.equal(await run("V001", ["V002"]), 1);
-		assert.equal(await run("V001", ["V999"]), 0);
-	});
+	test(
+		"放进了已确认不该出现的人也失败：只报召回的话多塞词永远是「变好」",
+		subprocess,
+		async () => {
+			assert.equal(await run("V001", ["V002"]), 1);
+			assert.equal(await run("V001", ["V999"]), 0);
+		},
+	);
 });
 
 let corpusCase = 0;
@@ -86,17 +92,21 @@ async function runCorpus(
 }
 
 describe("语料验收门禁", () => {
-	test("无 gold 的抽取用例仍要求合法回答，合法空结果可以通过", async () => {
-		const c = {
-			name: "形状",
-			title: "合成岗位",
-			company: "合成公司",
-			description: "合成描述状态",
-		};
-		assert.equal(await runCorpus("extract", [c], { items: "invalid" }), 1);
-		assert.equal(await runCorpus("extract", [c], { items: [] }), 0);
-	});
-	test("抽取的精确率问题也使验收失败", async () => {
+	test(
+		"无 gold 的抽取用例仍要求合法回答，合法空结果可以通过",
+		subprocess,
+		async () => {
+			const c = {
+				name: "形状",
+				title: "合成岗位",
+				company: "合成公司",
+				description: "合成描述状态",
+			};
+			assert.equal(await runCorpus("extract", [c], { items: "invalid" }), 1);
+			assert.equal(await runCorpus("extract", [c], { items: [] }), 0);
+		},
+	);
+	test("抽取的精确率问题也使验收失败", subprocess, async () => {
 		const c = {
 			name: "精确",
 			title: "合成岗位",
@@ -120,54 +130,62 @@ describe("语料验收门禁", () => {
 			0,
 		);
 	});
-	test("明确没有能力的原文只接受空抽取，列在答案里的长工具名按全名验收", async () => {
-		const c = {
-			name: "合成验收",
-			title: "工程师",
-			company: "某公司",
-			description: "本年度目标提高产量",
-			gold: [],
-		};
-		assert.equal(await runCorpus("extract", [c], { items: [] }), 0);
-		assert.equal(
-			await runCorpus(
-				"extract",
-				[{ ...c, description: "计划提升下年度产量" }],
-				{ items: [{ text: "产量", depth: "提到" }] },
-			),
-			1,
-		);
-		const name = "Example Cloud Toolkit";
-		assert.equal(
-			await runCorpus(
-				"extract",
-				[{ ...c, description: `熟悉 ${name}。`, gold: [{ words: [name] }] }],
-				{ items: [{ text: name, depth: "提到" }] },
-			),
-			0,
-		);
-	});
-	test("投入档判错也使验收失败，两档都对的写法判成哪一档都通过", async () => {
-		// 每次使用不同描述，避免命中同一缓存键跳过后续断言
-		const judged = (depth: string) =>
-			runCorpus(
-				"extract",
-				[
-					{
-						name: "档",
-						title: "合成岗位",
-						company: "合成公司",
-						description: `合成档描述${depth}`,
-						gold: [{ words: ["数据分析"], depth: "主导|做过" }],
-					},
-				],
-				{ items: [{ text: "数据分析", depth }] },
+	test(
+		"明确没有能力的原文只接受空抽取，列在答案里的长工具名按全名验收",
+		subprocess,
+		async () => {
+			const c = {
+				name: "合成验收",
+				title: "工程师",
+				company: "某公司",
+				description: "本年度目标提高产量",
+				gold: [],
+			};
+			assert.equal(await runCorpus("extract", [c], { items: [] }), 0);
+			assert.equal(
+				await runCorpus(
+					"extract",
+					[{ ...c, description: "计划提升下年度产量" }],
+					{ items: [{ text: "产量", depth: "提到" }] },
+				),
+				1,
 			);
-		assert.equal(await judged("提到"), 1);
-		assert.equal(await judged("做过"), 0);
-		assert.equal(await judged("主导"), 0);
-	});
-	test("只要求了一部分词的用例也检查每个词的作答覆盖", async () => {
+			const name = "Example Cloud Toolkit";
+			assert.equal(
+				await runCorpus(
+					"extract",
+					[{ ...c, description: `熟悉 ${name}。`, gold: [{ words: [name] }] }],
+					{ items: [{ text: name, depth: "提到" }] },
+				),
+				0,
+			);
+		},
+	);
+	test(
+		"投入档判错也使验收失败，两档都对的写法判成哪一档都通过",
+		subprocess,
+		async () => {
+			// 每次使用不同描述，避免命中同一缓存键跳过后续断言
+			const judged = (depth: string) =>
+				runCorpus(
+					"extract",
+					[
+						{
+							name: "档",
+							title: "合成岗位",
+							company: "合成公司",
+							description: `合成档描述${depth}`,
+							gold: [{ words: ["数据分析"], depth: "主导|做过" }],
+						},
+					],
+					{ items: [{ text: "数据分析", depth }] },
+				);
+			assert.equal(await judged("提到"), 1);
+			assert.equal(await judged("做过"), 0);
+			assert.equal(await judged("主导"), 0);
+		},
+	);
+	test("只要求了一部分词的用例也检查每个词的作答覆盖", subprocess, async () => {
 		const words = ["数据分析", "数据统计", "团队管理"].map((word) => ({
 			word,
 			people: 3,
@@ -190,7 +208,7 @@ describe("语料验收门禁", () => {
 			1,
 		);
 	});
-	test("带不带出按生产生效的最终结果验收", async () => {
+	test("带不带出按生产生效的最终结果验收", subprocess, async () => {
 		const words = [
 			{ word: "数据分析", people: 10 },
 			{ word: "数据统计", people: 3 },
@@ -209,7 +227,7 @@ describe("语料验收门禁", () => {
 		});
 		assert.equal(await runCorpus("review", [c], answer), 0);
 	});
-	test("该判成不是能力的没判成也使验收失败", async () => {
+	test("该判成不是能力的没判成也使验收失败", subprocess, async () => {
 		// 改变人数以构造不同缓存键，避免第二次调用复用第一次缓存
 		const c = (people: number) => ({
 			name: "不是能力",

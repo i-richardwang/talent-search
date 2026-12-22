@@ -2,28 +2,26 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "#/components/ui/toast";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/kernel/format";
-import type {
-	CopilotActivity,
-	CopilotPageContext,
-	CopilotSearch,
-	CopilotSessionDetail,
-	CopilotSessionSummary,
-	CopilotStoredMessage,
-	WorkspaceOp,
+import {
+	type CopilotPageContext,
+	type CopilotReply,
+	type CopilotSessionDetail,
+	type CopilotSessionSummary,
+	type CopilotStoredMessage,
+	type CopilotStreamEvent,
+	type CopilotTurnInput,
+	foldCopilotEvents,
+	interruptReply,
+	type WorkspaceOp,
 } from "#/kernel/workspace-ops";
-import { type CopilotTurnInput, upsertSearch } from "#/kernel/workspace-ops";
 import {
 	loadCopilotSession,
 	recordCopilotCommit,
 } from "#/surfaces/rpc/workspace-functions";
-import { COPILOT_FAILED, stopCopilot, streamCopilot } from "./copilot-stream";
+import { useHistory } from "./history";
+import { followRunStream } from "./run-stream";
 
-type LiveReply = {
-	text: string;
-	activities: CopilotActivity[];
-	searches: CopilotSearch[];
-	startedAt: number;
-};
+type LiveReply = CopilotReply & { startedAt: number };
 type Conversation = {
 	summary: CopilotSessionSummary | null;
 	messages: CopilotStoredMessage[];
@@ -32,7 +30,7 @@ const empty: Conversation = { summary: null, messages: [] };
 
 function conversation(detail: CopilotSessionDetail | null): Conversation {
 	if (!detail) return empty;
-	const { messages, ...summary } = detail;
+	const { messages, activeRun: _, ...summary } = detail;
 	return { messages, summary };
 }
 
@@ -44,13 +42,55 @@ type Reader = {
 	connected: boolean;
 };
 
+const COPILOT_FAILED = "AI 助手暂时没有回应，请稍后再试";
+
+const streamUrl = (sessionId: string, afterSeq = 0) =>
+	`/api/copilot?sessionId=${encodeURIComponent(sessionId)}&afterSeq=${afterSeq}`;
+
+async function stopReply(sessionId: string) {
+	const response = await fetch(streamUrl(sessionId), { method: "DELETE" });
+	if (!response.ok) throw new Error("没能停止回复，请重试");
+}
+
+const postTurn = (input: CopilotTurnInput) => (signal: AbortSignal) =>
+	fetch("/api/copilot", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(input),
+		signal,
+	});
+
+/** 结束事件换成对话里的一条消息：定稿与服务端存下的就是同一条；中断的还没落库，先按已收到的内容呈现。 */
+function endedMessage(
+	event: CopilotStreamEvent,
+	live: CopilotReply,
+	sessionId: string,
+	startedAt: number,
+): CopilotStoredMessage | null {
+	if (event.type === "settled") return event.message;
+	if (event.type !== "interrupted") return null;
+	return {
+		...interruptReply(live),
+		id: -startedAt - 1,
+		sessionId,
+		role: "assistant",
+		createdAt: new Date().toISOString(),
+	};
+}
+
+/** onSearch 只在这一页自己发的话发起了新搜索时调用；后台重连补读到的不算。 */
 export function useCopilotSession(
 	context: CopilotPageContext,
-	showSearch: (id: string, first: boolean) => void,
+	onSearch: (turnId: string) => void,
 ) {
 	const workspace = useWorkspaceContext();
+	const { changed, elsewhere } = useHistory();
 	const active = workspace?.activeSessionId ?? null;
-	const version = workspace?.sessionsVersion;
+	const [version, setVersion] = useState(0);
+	const reloadChat = () => setVersion((n) => n + 1);
+	// 回复途中页面可能已经换了：事件到达时按当前的页面和开合判断，不按发话那一刻的。
+	const latest = useRef({ onSearch, changed });
+	latest.current = { onSearch, changed };
 	const [chat, setChat] = useState(empty);
 	const [pending, setPending] = useState<LiveReply | null>(null);
 	const [error, setError] = useState("");
@@ -65,9 +105,7 @@ export function useCopilotSession(
 			reader.stopRequested = true;
 			return;
 		}
-		void stopCopilot(reader.id).catch(() =>
-			toast.error("没能停止回复，请重试"),
-		);
+		void stopReply(reader.id).catch(() => toast.error("没能停止回复，请重试"));
 	};
 
 	async function follow(input: CopilotTurnInput | string, startedAt: number) {
@@ -82,107 +120,67 @@ export function useCopilotSession(
 		};
 		running.current = reader;
 		const { signal } = reader.controller;
-		let live: LiveReply = { text: "", activities: [], searches: [], startedAt };
-		function update(patch: Partial<LiveReply>) {
-			live = { ...live, ...patch };
-			setPending(live);
-		}
-		update({});
-		const steps = new Map<string, CopilotActivity>();
+		let live = foldCopilotEvents([]);
+		setPending({ ...live, startedAt });
 		const connected = () => {
 			if (signal.aborted || !reader.id || reader.connected) return;
 			reader.connected = true;
-			if (!reconnect) workspace?.invalidateSessions();
+			if (!reconnect) void latest.current.changed(reader.id);
 			if (reader.stopRequested) stop();
 		};
 		try {
-			await streamCopilot(
-				input,
+			await followRunStream<CopilotStreamEvent>({
+				// 发出去的话还没被接下时不能订阅：读到的会是这段对话的上一次回复。
+				url: (afterSeq) =>
+					reader.id && (reconnect || reader.connected)
+						? streamUrl(reader.id, afterSeq)
+						: null,
+				open: typeof input === "string" ? undefined : postTurn(input),
 				signal,
-				(event) => {
+				failed: COPILOT_FAILED,
+				isTerminal: (event) =>
+					event.type === "settled" || event.type === "interrupted",
+				onConnected: connected,
+				onEvent: (event) => {
 					if (signal.aborted) return;
-					switch (event.type) {
-						case "session":
-							reader.id = event.session.id;
-							setChat((prev) => ({ ...prev, summary: event.session }));
-							if (!inputSessionId) workspace?.selectSession(event.session.id);
-							connected();
-							break;
-						case "activity": {
-							const a = event.activity;
-							steps.set(a.id, { ...steps.get(a.id), ...a });
-							update({ activities: [...steps.values()] });
-							break;
-						}
-						case "search": {
-							const searches = [...live.searches];
-							const first = upsertSearch(searches, event.search);
-							update({ searches });
-							showSearch(
-								event.search.turnId,
-								first &&
-									(!reconnect ||
-										(!context.personId && event.search.status === "running")) &&
-									context.turnId !== event.search.turnId,
-							);
-							break;
-						}
-						case "text":
-							update({ text: live.text + event.text });
-							break;
-						case "text-reset":
-							update({ text: "" });
-							break;
-						case "result":
-						case "error":
-							setChat((prev) => ({
-								...prev,
-								messages: [
-									...prev.messages.filter((m) => m.status !== "running"),
-									{
-										role: "assistant",
-										status:
-											event.type === "result"
-												? "done"
-												: event.message === "已停止"
-													? "stopped"
-													: "failed",
-										id:
-											(event.type === "result" && event.messageId) ||
-											-startedAt - 1,
-										sessionId: reader.id ?? "",
-										text:
-											event.type === "result"
-												? event.result.reply
-												: [live.text, event.message].filter(Boolean).join("\n"),
-										activities:
-											event.type === "result"
-												? (event.activities ?? live.activities)
-												: live.activities,
-										searches:
-											event.type === "result"
-												? event.result.searches
-												: live.searches,
-										proposal:
-											event.type === "result" ? event.result.proposal : null,
-										createdAt: new Date().toISOString(),
-									},
-								],
-							}));
-							break;
+					if (event.type === "session") {
+						reader.id = event.session.id;
+						setChat((prev) => ({ ...prev, summary: event.session }));
+						if (!inputSessionId) workspace?.selectSession(event.session.id);
+						connected();
+						return;
 					}
+					const started = live.searches.length;
+					const ended = endedMessage(event, live, reader.id ?? "", startedAt);
+					live = foldCopilotEvents([event], live);
+					if (ended)
+						setChat((prev) => ({
+							...prev,
+							messages: [
+								...prev.messages.filter((m) => m.id !== ended.id),
+								ended,
+							],
+						}));
+					else setPending({ ...live, startedAt });
+					if (
+						event.type === "search" &&
+						live.searches.length > started &&
+						!reconnect
+					)
+						latest.current.onSearch(event.search.turnId);
 				},
-				connected,
-			);
+			});
 		} catch (e) {
-			if (!signal.aborted)
-				setError(e instanceof Error ? e.message : COPILOT_FAILED);
+			if (signal.aborted) return;
+			// 没等到结束事件：这次回复到底怎样以服务端存下的为准。
+			if (reader.connected) reloadChat();
+			else setError(e instanceof Error ? e.message : COPILOT_FAILED);
 		} finally {
 			if (running.current === reader) {
 				running.current = null;
 				setPending(null);
-				if (reader.id && reader.connected)
-					workspace?.invalidateSessions(!reconnect);
+				// 结束事件已经带来定稿，正看着这段对话的标签页都不用再取一遍。
+				if (reader.connected) void latest.current.changed();
 			}
 		}
 	}
@@ -190,9 +188,8 @@ export function useCopilotSession(
 	const attach = useEffectEvent((detail: CopilotSessionDetail | null) => {
 		setChat(conversation(detail));
 		if (!detail) workspace?.selectSession(null);
-		const last = detail?.messages.at(-1);
-		if (last?.status === "running")
-			void follow(last.sessionId, Date.parse(last.createdAt));
+		if (detail?.activeRun)
+			void follow(detail.id, Date.parse(detail.activeRun.startedAt));
 	});
 	useEffect(
 		() => () => {
@@ -201,7 +198,13 @@ export function useCopilotSession(
 		},
 		[],
 	);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 同步其他标签页的消息和回执
+	const synced = useEffectEvent((sessionId: string) => {
+		if (sessionId === active) reloadChat();
+	});
+	useEffect(() => {
+		if (elsewhere) synced(elsewhere.sessionId);
+	}, [elsewhere]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: version 变了表示这段对话在别处有了新内容或回执
 	useEffect(() => {
 		const reader = running.current;
 		if (
@@ -241,13 +244,20 @@ export function useCopilotSession(
 		sessionId: string,
 		messageId: number,
 		operations: WorkspaceOp[],
+		digest: string,
 	) {
+		let halted = false;
 		try {
-			return await recordCopilotCommit({
-				data: { sessionId, messageId, operations },
+			const outcome = await recordCopilotCommit({
+				data: { digest, messageId, operations, sessionId },
 			});
+			halted = outcome.status !== "committed";
+			return outcome;
 		} finally {
-			workspace?.invalidateSessions();
+			if (!halted) {
+				reloadChat();
+				void changed(sessionId);
+			}
 		}
 	}
 

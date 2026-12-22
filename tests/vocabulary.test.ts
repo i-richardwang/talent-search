@@ -7,15 +7,15 @@ import { answerChat, askedWord, seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 
-const { guideIdentity, GUIDE } = await import(
+const { reviewVersion, GUIDE } = await import(
 	"#/capabilities/corpus/review-guide"
 );
 const { read, sendBack } = await import("#/capabilities/corpus/vocabulary");
-const { openWords, submitJudgment } = await import(
+const { openWords, submitPlacement } = await import(
 	"#/capabilities/corpus/judgment"
 );
 const { review } = await import("#/capabilities/corpus/review");
-const { solveCorpusQueue } = await import("#/agents/corpus/solver");
+const { corpusSolver } = await import("#/agents/corpus/solver");
 const { pool } = await import("#/platform/db");
 const { reviewJudge } = await import("#/capabilities/corpus/review-judge");
 
@@ -37,6 +37,7 @@ async function seedTable(rows: SeedRow[]) {
 	const connection = await client();
 	try {
 		await connection.query("delete from review_word");
+		await connection.query("delete from conclusion where kind = 'review'");
 		await connection.query("delete from term");
 		for (const [word, canonical, reviewedAt, parent, excluded] of rows)
 			await connection.query(
@@ -49,31 +50,36 @@ async function seedTable(rows: SeedRow[]) {
 	}
 }
 
-async function runReview(rejudge: Rejudge | null = null): Promise<string[]> {
+async function runReview(
+	rejudge: Rejudge | null = null,
+	budgetMs = 60_000,
+	signal = new AbortController().signal,
+): Promise<string[]> {
 	const said: string[] = [];
-	const connection = await client();
-	try {
-		const judge = reviewJudge();
-		assert.notEqual(judge, "off");
-		await review(
-			{ client: connection, outsideWriter: (work) => work() },
-			(line: string) => said.push(line),
-			{
-				judge: judge as "model" | "external",
-				rejudge,
-				solve: solveCorpusQueue,
-			},
-		);
-	} finally {
-		connection.release();
-	}
+	const judge = reviewJudge();
+	assert.notEqual(judge, "off");
+	await review((line: string) => said.push(line), {
+		budgetMs,
+		judge: judge as "model" | "external",
+		rejudge,
+		signal,
+		solve: corpusSolver,
+	});
 	return said;
+}
+
+function solveOnce(report: (line: string) => void = () => {}) {
+	return corpusSolver.review(report, {
+		after: 0,
+		signal: AbortSignal.timeout(60_000),
+		limit: 40,
+	});
 }
 
 async function openWord(word: string) {
 	const connection = await client();
 	try {
-		return (await openWords(connection, guideIdentity())).find(
+		return (await openWords(connection, reviewVersion())).find(
 			(one) => one.word === word,
 		);
 	} finally {
@@ -84,7 +90,7 @@ async function openWord(word: string) {
 async function openList(): Promise<string[]> {
 	const connection = await client();
 	try {
-		return (await openWords(connection, guideIdentity()))
+		return (await openWords(connection, reviewVersion()))
 			.map((one) => one.word)
 			.sort();
 	} finally {
@@ -96,15 +102,20 @@ function submitWord(id: number, judge: string, judgment: unknown) {
 	return pool
 		.connect()
 		.then((connection) =>
-			submitJudgment(connection, id, guideIdentity(), judge, judgment).finally(
+			submitPlacement(connection, id, reviewVersion(), judge, judgment).finally(
 				() => connection.release(),
 			),
 		);
 }
 
+// 和产品里的退回重判一样：词退回待判，它原来的判定一起作废。
 async function unjudge(word: string) {
 	await pool.query(
 		"update term set reviewed_at = null, alias_sent_back = word <> canonical where word = $1",
+		[word],
+	);
+	await pool.query(
+		"delete from conclusion where kind = 'review' and output ->> 'word' = $1",
 		[word],
 	);
 }
@@ -278,7 +289,7 @@ describe("整轮整理", () => {
 		);
 		assert.ok(
 			asked.includes(
-				"要判的词：团队管理工作（4 人）\n参考词：\n团队管理（4 人）\nJava（1 人）\nPython（2 人）",
+				"要判的词：团队管理工作（4 人）\n参考词：\n团队管理（4 人）\nPython（2 人）\nJava（1 人）",
 			),
 			asked.join("\n---\n"),
 		);
@@ -301,7 +312,7 @@ describe("整轮整理", () => {
 			assert.equal(table.get("Java")?.canonical, "Java");
 			assert.equal(table.get("Java")?.parent, null);
 			assert.equal(table.get("Py")?.canonical, "Python");
-			assert.deepEqual(await openWords(later, guideIdentity()), []);
+			assert.deepEqual(await openWords(later, reviewVersion()), []);
 		} finally {
 			later.release();
 		}
@@ -326,11 +337,7 @@ describe("整轮整理", () => {
 			"要判的词：管理（5 人）",
 			"要判的词：管理（5 人）",
 		]);
-		assert.match(said.join("\n"), /整理回答不符合领域规则，未保存/);
-		assert.match(
-			asked.filter((prompt) => prompt.includes("未被接受")).join("\n"),
-			/要判的词：Java（1 人）[\s\S]*判定不符合当前词和参考词的指南/,
-		);
+		assert.match(said.join("\n"), /2 个词没能得到合格的判定，留到下一轮/);
 		assert.deepEqual(await openList(), ["Java", "管理"]);
 		assert.deepEqual(await unjudged(), ["Java", "管理"]);
 	});
@@ -388,11 +395,8 @@ describe("判定交给外部", () => {
 		const word = await openWord("线上销售数据分析");
 		assert.ok(word, "「线上销售数据分析」该在队列里");
 		assert.equal(word.people, 3);
-		assert.deepEqual(word.near[0], { word: "线下销售数据分析", people: 2 });
-		assert.deepEqual(
-			word.near.map((one) => one.word).sort(),
-			["Java", "Python", "团队管理", "团队管理工作", "线下销售数据分析"].sort(),
-		);
+		// 参考词只取字面相近或写在同一段经历里的词，毫不相干的词不凑数。
+		assert.deepEqual(word.near, [{ word: "线下销售数据分析", people: 2 }]);
 	});
 
 	test("先到先得：第二份判定不算，不存在的词分开说", async () => {
@@ -443,7 +447,7 @@ describe("判定交给外部", () => {
 		]);
 	});
 
-	test("不成判断的判定也删掉，那个词不记时间，下一轮重新收", async () => {
+	test("不合指南的判定当场退回，那个词还在队列里等人判", async () => {
 		const word = await openWord("Java");
 		assert.ok(word);
 		assert.equal(
@@ -452,7 +456,36 @@ describe("判定交给外部", () => {
 				kind: "同一件事",
 				target: "外人",
 			}),
+			"invalid",
+		);
+		assert.ok(await openWord("Java"));
+	});
+
+	test("生效时才发现不成立的判定连结论一起作废，那个词不记时间，下一轮重新问", async () => {
+		const { collect } = await import("#/capabilities/corpus/judgment");
+		await pool.query("delete from review_word where word = 'Java'");
+		await collect(pool, reviewVersion(), [
+			{
+				word: "Java",
+				people: 1,
+				writers: 1,
+				near: [{ word: "Python", people: 2 }],
+			},
+		]);
+		const word = await openWord("Java");
+		assert.ok(word);
+		assert.equal(
+			await submitWord(word.id, AGENT, {
+				why: "…",
+				kind: "属于",
+				target: "Python",
+			}),
 			"accepted",
+		);
+		// 交回之后、生效之前，它要归属的那个词被判成了不是能力。
+		await pool.query(
+			`insert into term (word, canonical, excluded, reviewed_at)
+			 values ('Python', 'Python', true, now())`,
 		);
 		const said = await runReview();
 		assert.match(said.join("\n"), /不成判断 1 个/);
@@ -462,7 +495,18 @@ describe("判定交给外部", () => {
 		} finally {
 			connection.release();
 		}
+		assert.equal(
+			(
+				await pool.query(
+					"select from conclusion where kind = 'review' and output ->> 'word' = 'Java'",
+				)
+			).rowCount,
+			0,
+		);
 		assert.ok(await openWord("Java"), "「Java」该重新进队列");
+		await pool.query("delete from term where word = 'Python'");
+		await pool.query("delete from review_word where word = 'Java'");
+		await runReview();
 	});
 
 	test("队列里的行等到有人判，收了多久都在", async () => {
@@ -470,10 +514,10 @@ describe("判定交给外部", () => {
 		try {
 			await connection.query("delete from review_word");
 			await connection.query(
-				`insert into review_word (guide_identity, word, people, near, collected_at)
-				 values ($1, '陈年词', 3, '[{"word":"陈年写法","people":2}]'::jsonb,
+				`insert into review_word (fn_version, word, people, writers, near, collected_at)
+				 values ($1, '陈年词', 3, 3, '[{"word":"陈年写法","people":2}]'::jsonb,
 				         now() - interval '30 days')`,
-				[guideIdentity()],
+				[reviewVersion()],
 			);
 		} finally {
 			connection.release();
@@ -506,10 +550,10 @@ describe("判定交给外部", () => {
 		try {
 			await connection.query("delete from review_word");
 			const { rows } = await connection.query<{ id: number }>(
-				`insert into review_word (guide_identity, word, people, near)
-				 values ($1, '线上销售数据分析', 3, '[{"word":"销售数据分析","people":5}]'::jsonb)
+				`insert into review_word (fn_version, word, people, writers, near)
+				 values ($1, '线上销售数据分析', 3, 3, '[{"word":"销售数据分析","people":5}]'::jsonb)
 				 returning id`,
-				[guideIdentity()],
+				[reviewVersion()],
 			);
 			assert.equal(
 				await submitWord(rows[0]?.id as number, AGENT, {
@@ -549,11 +593,15 @@ describe("判定交给外部", () => {
 
 	test("别名退回重判，这一次判开就拆出来", async () => {
 		await pool.query("delete from review_word");
+		// 同一个问题的判定按内容复用；这里要重新问一遍，先像退回重判那样作废旧判定。
+		await pool.query(
+			"delete from conclusion where kind = 'review' and output ->> 'word' = '线下销售数据分析'",
+		);
 		const { rows } = await pool.query<{ id: number }>(
-			`insert into review_word (guide_identity, word, people, near)
-			 values ($1, '线下销售数据分析', 2, '[{"word":"线上销售数据分析","people":3}]'::jsonb)
+			`insert into review_word (fn_version, word, people, writers, near)
+			 values ($1, '线下销售数据分析', 2, 2, '[{"word":"线上销售数据分析","people":3}]'::jsonb)
 			 returning id`,
-			[guideIdentity()],
+			[reviewVersion()],
 		);
 		assert.equal(
 			await submitWord(rows[0]?.id as number, AGENT, {
@@ -704,16 +752,18 @@ describe("退回重新判定", () => {
 			];
 			await collect(
 				connection,
-				guideIdentity(),
-				words
-					.slice(0, 2)
-					.map((one, i) => ({ ...one, near: words.slice(i + 1, i + 2) })),
+				reviewVersion(),
+				words.slice(0, 2).map((one, i) => ({
+					...one,
+					writers: one.people,
+					near: words.slice(i + 1, i + 2),
+				})),
 			);
-			for (const question of await openWords(connection, guideIdentity())) {
-				await submitJudgment(
+			for (const question of await openWords(connection, reviewVersion())) {
+				await submitPlacement(
 					connection,
 					question.id,
-					guideIdentity(),
+					reviewVersion(),
 					"agent:test",
 					{
 						kind: "同一件事",
@@ -721,9 +771,9 @@ describe("退回重新判定", () => {
 						why: "合成同义链",
 					},
 				);
-				await applyJudgments(connection, report);
+				await applyJudgments(report);
 			}
-			await renameItems(connection, report);
+			await renameItems(report);
 			const table = await read(connection);
 			for (const { word } of words)
 				assert.equal(table.get(word)?.canonical, "合成甲");
@@ -750,7 +800,7 @@ describe("退回重新判定", () => {
 			]);
 			const connection = await client();
 			try {
-				await sendBack(connection, report, {
+				await sendBack(report, {
 					scope: "term",
 					word: "甲",
 					branch: false,
@@ -760,18 +810,23 @@ describe("退回重新判定", () => {
 					"甲",
 					"新判定前仍使用原来的词表",
 				);
-				await collect(connection, guideIdentity(), [
-					{ word: "甲", people: 100, near: [] },
-					{ word: source, people: 10, near: [{ word: target, people: 1 }] },
+				await collect(connection, reviewVersion(), [
+					{ word: "甲", people: 100, writers: 100, near: [] },
+					{
+						word: source,
+						people: 10,
+						writers: 10,
+						near: [{ word: target, people: 1 }],
+					},
 				]);
-				const questions = await openWords(connection, guideIdentity());
+				const questions = await openWords(connection, reviewVersion());
 				for (const word of order) {
 					const question = questions.find((one) => one.word === word);
 					assert.ok(question);
-					await submitJudgment(
+					await submitPlacement(
 						connection,
 						question.id,
-						guideIdentity(),
+						reviewVersion(),
 						"agent:test",
 						{
 							kind: word === "甲" ? "自成一项" : "同一件事",
@@ -779,21 +834,26 @@ describe("退回重新判定", () => {
 							why: "纠正旧别名",
 						},
 					);
-					await applyJudgments(connection, report);
+					await applyJudgments(report);
 				}
 				const table = await read(connection);
 				assert.equal(table.get("甲")?.canonical, "甲");
 				assert.notEqual(table.get("乙")?.canonical, "甲");
 				assert.equal(table.get("乙")?.canonical, table.get("丙")?.canonical);
-				await collect(connection, guideIdentity(), [
-					{ word: source, people: 1, near: [{ word: "丁", people: 1 }] },
+				await collect(connection, reviewVersion(), [
+					{
+						word: source,
+						people: 1,
+						writers: 1,
+						near: [{ word: "丁", people: 1 }],
+					},
 				]);
-				const [next] = await openWords(connection, guideIdentity());
+				const [next] = await openWords(connection, reviewVersion());
 				assert.ok(next);
-				await submitJudgment(
+				await submitPlacement(
 					connection,
 					next.id,
-					guideIdentity(),
+					reviewVersion(),
 					"agent:test",
 					{
 						kind: "同一件事",
@@ -801,7 +861,7 @@ describe("退回重新判定", () => {
 						why: "继续合并新同义关系",
 					},
 				);
-				await applyJudgments(connection, report);
+				await applyJudgments(report);
 				const merged = await read(connection);
 				assert.equal(merged.get("甲")?.canonical, "甲");
 				for (const word of ["乙", "丙", "丁"])
@@ -827,19 +887,21 @@ describe("退回重新判定", () => {
 		});
 		const connection = await client();
 		try {
-			const questions = [{ word: "合成纠错能力", people: 1, near: [] }];
-			await collect(connection, guideIdentity(), questions);
+			const questions = [
+				{ word: "合成纠错能力", people: 1, writers: 1, near: [] },
+			];
+			await collect(connection, reviewVersion(), questions);
 			const answer = async () => {
-				await solveCorpusQueue("review", report);
-				return (await judged(connection, guideIdentity())).map(
+				await solveOnce(report);
+				return (await judged(connection, reviewVersion())).map(
 					(r) => r.judgment,
 				);
 			};
 			const first = await answer();
 			assert.deepEqual(await answer(), first);
 			assert.equal(prompts.length, 1);
-			await sendBack(connection, report, { scope: "all" });
-			await collect(connection, guideIdentity(), questions);
+			await sendBack(report, { scope: "all" });
+			await collect(connection, reviewVersion(), questions);
 			const fresh = await answer();
 			assert.notDeepEqual(fresh, first);
 			assert.equal(prompts.length, 2);
@@ -858,22 +920,22 @@ describe("退回重新判定", () => {
 		const { collect } = await import("#/capabilities/corpus/judgment");
 		const connection = await client();
 		try {
-			await collect(connection, guideIdentity(), [
-				{ word: "培训", people: 1, near: [] },
-				{ word: "Java", people: 1, near: [] },
+			await collect(connection, reviewVersion(), [
+				{ word: "培训", people: 1, writers: 1, near: [] },
+				{ word: "Java", people: 1, writers: 1, near: [] },
 			]);
-			const old = await openWords(connection, guideIdentity());
-			await sendBack(connection, report, {
+			const old = await openWords(connection, reviewVersion());
+			await sendBack(report, {
 				scope: "term",
 				word: "培训",
 				branch: false,
 			});
 			for (const question of old) {
 				assert.equal(
-					await submitJudgment(
+					await submitPlacement(
 						connection,
 						question.id,
-						guideIdentity(),
+						reviewVersion(),
 						"agent:test",
 						{ kind: "自成一项", target: "", why: "合成" },
 					),
@@ -895,12 +957,7 @@ describe("退回重新判定", () => {
 			["Java", "Java", JUDGED],
 			["周报", "周报", JUDGED, undefined, true],
 		]);
-		const connection = await client();
-		try {
-			await sendBack(connection, report, rejudge);
-		} finally {
-			connection.release();
-		}
+		await sendBack(report, rejudge);
 		return unjudged();
 	}
 
@@ -941,17 +998,71 @@ test("内置判定方读到 invalid 后可修正同一词，首份有效回答�
 			: { kind: "自成一项", target: "", why: "修正" },
 	);
 	try {
-		await collect(connection, guideIdentity(), [
-			{ word: "样例词", people: 1, near: [] },
+		await collect(connection, reviewVersion(), [
+			{ word: "样例词", people: 1, writers: 1, near: [] },
 		]);
-		await solveCorpusQueue("review", () => {});
+		await solveOnce();
 		assert.equal(attempts, 2);
 		assert.deepEqual(
-			(await judged(connection, guideIdentity())).map((r) => r.judgment),
+			(await judged(connection, reviewVersion())).map((r) => r.judgment),
 			[{ kind: "自成一项", target: "", why: "修正" }],
 		);
 	} finally {
 		restore();
 		connection.release();
+	}
+});
+
+test("一轮的时间用完就停：判完的页已经生效，剩下的词留到下一轮", async () => {
+	await seedTable([]);
+	await seed([
+		{
+			personId: "t1",
+			name: "限时样例",
+			segments: [
+				{
+					kind: "external",
+					months: 12,
+					extracted: {
+						skills: Array.from({ length: 45 }, (_, i) => `限时能力${i}号`),
+					},
+				},
+			],
+		},
+	]);
+	let calls = 0;
+	const restore = answerChat(async () => {
+		calls++;
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		return { kind: "自成一项", target: "", why: "合成" };
+	});
+	try {
+		const said = await runReview(null, 150);
+		const timed = calls;
+		assert.ok(timed < 45, `到时间后不再问新的词，实际问了 ${timed} 次`);
+		assert.match(
+			said.join("\n"),
+			/这一轮的时间用完了，还有 \d+ 个词留到下一轮判/,
+		);
+		const { rows } = await pool.query<{ judged: number }>(
+			"select count(*)::int as judged from term where reviewed_at is not null",
+		);
+		assert.ok(rows[0]?.judged, "时限内判完的词已经写进词表");
+		assert.ok((rows[0]?.judged ?? 0) < 45);
+
+		assert.deepEqual(await runReview(null, 0).then(() => calls), timed);
+
+		const reason = new Error("合成的停止请求");
+		const stop = new AbortController();
+		const stopped = runReview(null, 60_000, stop.signal);
+		while (calls === timed) await new Promise((r) => setTimeout(r, 5));
+		stop.abort(reason);
+		await assert.rejects(stopped, reason);
+		assert.ok(calls < 45, `被要求停下后不再问新的词，实际问了 ${calls} 次`);
+		await runReview();
+		assert.deepEqual(await openList(), []);
+		assert.deepEqual(await unjudged(), []);
+	} finally {
+		restore();
 	}
 });

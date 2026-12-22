@@ -195,7 +195,7 @@ export function CandidateMembers({
 	return (
 		<Roster
 			refresh={actions.refresh}
-			saveTouch={actions.recordTouch}
+			saveTouch={actions.saveTouch}
 			today={today}
 		>
 			{filters}

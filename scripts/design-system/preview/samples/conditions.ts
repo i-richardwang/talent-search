@@ -1,74 +1,60 @@
-import { compileConditions } from "#/capabilities/search/compile";
-import type { EmptyReason } from "#/capabilities/search/empty";
-import { conditionsOfKeywords } from "#/capabilities/search/keywords";
-import type { Condition } from "#/kernel/search/condition";
+import type { EmptyReason } from "#/kernel/search/empty";
+import {
+	type ExperienceFields,
+	experienceCondition,
+	personCondition,
+} from "#/kernel/search/fields";
+import { conditionsOfKeywords } from "#/kernel/search/keywords";
+import { TRUE } from "#/kernel/search/predicate";
 import {
 	type Claim,
 	type QueryCondition,
 	rolesOf,
+	type SearchSpec,
 } from "#/kernel/search/query";
-import type { SearchSpec } from "#/kernel/search/spec";
 
-export const RECOMMEND: Condition = {
-	about: "experience",
-	mode: "must",
-	what: ["推荐系统", "推荐算法"],
-};
+function built(condition: QueryCondition | null): QueryCondition {
+	if (!condition) throw new Error("样例写的不成一条条件");
+	return condition;
+}
 
-const BIG_COMPANY: Condition = {
-	about: "experience",
+export const experience = (fields: ExperienceFields) =>
+	built(experienceCondition(fields));
+
+export const school = (name: string) =>
+	built(personCondition({ field: "school", values: [name] }));
+
+export const RECOMMEND = experience({ what: ["推荐系统", "推荐算法"] });
+
+export const BIG_COMPANY = experience({
 	mode: "boost",
 	companyTag: ["大厂"],
 	minMonths: 36,
-};
+});
 
-const TEAM: Condition = {
-	about: "experience",
-	mode: "boost",
-	what: ["团队管理"],
-};
+export const TEAM = experience({ mode: "boost", what: ["团队管理"] });
 
-const MASTER: Condition = {
-	about: "person",
-	mode: "must",
-	field: "education",
-	atLeast: "硕士",
-};
+export const MASTER = built(
+	personCondition({ field: "education", atLeast: "硕士" }),
+);
 
-export const EXCLUDE_INTERN: Condition = {
-	about: "experience",
-	mode: "exclude",
-	what: ["实习"],
-};
+export const EXCLUDE_INTERN = experience({ mode: "exclude", what: ["实习"] });
 
-export const ROUND1_CONDITIONS: Condition[] = [RECOMMEND, BIG_COMPANY];
+export const ROUND1_CONDITIONS = [RECOMMEND, BIG_COMPANY];
 
-export const ROUND2_CONDITIONS: Condition[] = [
-	RECOMMEND,
-	BIG_COMPANY,
-	TEAM,
-	MASTER,
-];
+export const ROUND2_CONDITIONS = [RECOMMEND, BIG_COMPANY, TEAM, MASTER];
 
-const SHARING: Condition = {
-	about: "experience",
-	mode: "boost",
-	what: ["技术分享"],
-};
+const SHARING = experience({ mode: "boost", what: ["技术分享"] });
 
-export const SHARING_CONDITIONS: Condition[] = [...ROUND2_CONDITIONS, SHARING];
+export const SHARING_CONDITIONS = [...ROUND2_CONDITIONS, SHARING];
 
-export const CONDITIONS: Condition[] = [RECOMMEND, BIG_COMPANY, TEAM];
+export const CONDITIONS = [RECOMMEND, BIG_COMPANY, TEAM];
 
-export function asQuery(list: readonly Condition[]): QueryCondition[] {
-	return compileConditions(list).conditions;
-}
+export const SPEC: SearchSpec = { conditions: CONDITIONS };
 
-export const SPEC: SearchSpec = { query: { conditions: asQuery(CONDITIONS) } };
+export const CLAIMS: Claim[] = rolesOf(SPEC).claims;
 
-export const CLAIMS: Claim[] = rolesOf(compileConditions(CONDITIONS)).claims;
-
-export const KEYWORD_SPEC: { conditions: Condition[] } = {
+export const KEYWORD_SPEC: SearchSpec = {
 	conditions: conditionsOfKeywords({
 		what: ["推荐系统"],
 		company: ["某甲科技"],
@@ -78,25 +64,34 @@ export const KEYWORD_SPEC: { conditions: Condition[] } = {
 	}),
 };
 
-const SCHOOL_E: Condition = {
-	about: "person",
-	mode: "must",
-	field: "school",
-	values: ["学校 E"],
-};
-
-const NOBODY_CONDITIONS = asQuery([RECOMMEND, SCHOOL_E]);
+const SCHOOL_E = school("学校 E");
 
 const CONTACTED: QueryCondition = {
 	id: "sample-contacted",
 	label: "半年内联系过",
 	mode: "must",
 	from: "person",
-	where:
-		"exists (select 1 from touch t where t.person_id = p.person_id and t.touched_at >= current_date - interval '6 months')",
+	predicate: {
+		kind: "exists",
+		relation: "touch",
+		where: {
+			kind: "compare",
+			col: "touched_at",
+			op: ">=",
+			value: { today: -6, unit: "month" },
+		},
+	},
 };
 
-const WITH_CONTACTED = [...asQuery([RECOMMEND]), CONTACTED];
+/** 升级时换不成的旧条件：只剩名称。 */
+export const LEGACY: QueryCondition = {
+	id: "sample-legacy",
+	label: "校名四个字以上",
+	mode: "must",
+	off: "legacy",
+	from: "person",
+	predicate: TRUE,
+};
 
 type EmptyCase<K extends EmptyReason["kind"]> = [
 	name: string,
@@ -108,13 +103,13 @@ const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
 	unmet: [
 		[
 			"unmet · 一项没有人",
-			{ kind: "unmet", nobody: NOBODY_CONDITIONS.slice(1).map((c) => c.id) },
-			{ query: { conditions: NOBODY_CONDITIONS } },
+			{ kind: "unmet", nobody: [SCHOOL_E.id] },
+			{ conditions: [RECOMMEND, SCHOOL_E] },
 		],
 		[
 			"unmet · 凑不到一起",
 			{ kind: "unmet", nobody: [] },
-			{ query: { conditions: asQuery(ROUND2_CONDITIONS) } },
+			{ conditions: ROUND2_CONDITIONS },
 		],
 	],
 	filtered: [["filtered", { kind: "filtered" }, SPEC]],
@@ -132,12 +127,12 @@ const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
 		[
 			"disabledConditions",
 			{ kind: "disabledConditions", ids: [CONTACTED.id] },
-			{ query: { conditions: WITH_CONTACTED } },
+			{ conditions: [RECOMMEND, CONTACTED] },
 		],
 		[
 			"disabledConditions · 只有这一项",
 			{ kind: "disabledConditions", ids: [CONTACTED.id] },
-			{ query: { conditions: [CONTACTED] } },
+			{ conditions: [CONTACTED] },
 		],
 	],
 	allDisabled: [
@@ -147,6 +142,7 @@ const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
 			{ conditions: [{ ...RECOMMEND, off: "user" }] },
 		],
 	],
+	allLegacy: [["allLegacy", { kind: "allLegacy" }, { conditions: [LEGACY] }]],
 	noConditions: [
 		["noConditions", { kind: "noConditions" }, { conditions: [] }],
 	],

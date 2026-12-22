@@ -45,20 +45,26 @@ export function rangeVisibleTo(
 }
 
 /**
- * 同 rangeVisibleTo，供按当前查看者过滤整表的视图与策略：account 须与被过滤的行无关，
+ * 组织路径是否落在查看者的数据范围内，供按当前查看者过滤整表的视图与策略：account 须与被过滤的行无关，
  * 组织前缀先汇成数组只算一次；逐行的相关子查询会被规划器按行估价，拖偏整条查询的连接方式。
  */
+export function orgVisibleToViewer(account: string, orgPath: string) {
+	return `${orgPath} || ${sep} ^@ any(array(
+		select granted.org_path || ${sep} from account_scope granted where granted.user_id=${account}))`;
+}
+
+/** 同 rangeVisibleTo，按当前查看者过滤整表时用。 */
 export function rangeVisibleToViewer(
 	account: string,
 	visibility: string,
 	orgPath: string,
 ) {
-	return `(${visibility}='public' or (${visibility}='org' and ${orgPath} || ${sep} ^@ any(array(
-		select granted.org_path || ${sep} from account_scope granted where granted.user_id=${account}))))`;
+	return `(${visibility}='public' or (${visibility}='org' and ${orgVisibleToViewer(account, orgPath)}))`;
 }
 
+/** 此人对账号是可跟进的外部候选人：有对其开放的外部资料，且全公司口径下不在职。 */
 export function externalTo(account: string, person: string) {
-	return `exists(select from profile_source ext where ext.person_id=${person} and ext.visibility is not null
+	return `exists(select from profile_source ext where ext.person_id=${person} and ext.source_kind<>'hris'
 		and ${rangeVisibleTo(account, "ext.visibility", "ext.org_path")})
-		and not exists(select from employment e where e.person_id=${person} and ${inScope(account, "e.cur_dept_path")})`;
+		and not exists(select from person hired where hired.person_id=${person} and hired.is_employee)`;
 }

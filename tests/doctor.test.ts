@@ -30,9 +30,6 @@ const ENDPOINTS = {
 	LLM_MODEL: "synthetic-llm",
 	EXTRACT_BASE_URL: "http://extract.invalid/v1",
 	EXTRACT_MODEL: "synthetic-extract",
-	EMBED_BASE_URL: "http://embed.invalid/v1",
-	EMBED_MODEL: "synthetic-embed",
-	EMBED_SPACE_ID: "synthetic-v1",
 };
 
 const READY: DatabaseFacts = {
@@ -48,7 +45,11 @@ const READY: DatabaseFacts = {
 		{ name: "talent_reader", exists: true, settable: true, admin: false },
 		{ name: "talent_query", exists: true, settable: true, admin: false },
 	],
+	pending: [],
+	mismatched: [],
 	staleViews: [],
+	unprotected: [],
+	legacySpecs: false,
 };
 
 function probes(database: DatabaseFacts | Error = READY) {
@@ -101,7 +102,7 @@ test("纯净寻才只查搜索要用的，外部人才库的配置明确写着�
 	assert.match(report, /实例：合成网约车/);
 	assert.match(
 		report,
-		/外部人才库与跟进（pool）：未启用，无需配置 RESUME_\*、TOUCH_\*、TALENT_FILES_DIR；已配置的 RESUME_BASE_URL 不会生效/,
+		/外部人才库与跟进（pool）：未启用，无需配置 RESUME_\*、TALENT_FILES_DIR；已配置的 RESUME_BASE_URL 不会生效/,
 	);
 	assert.match(
 		report,
@@ -181,15 +182,27 @@ test("纯净寻才加个人工作台 MCP 时，令牌只能签仅查看", async 
 	);
 });
 
-test("外部人才库关闭而AI 助手开着时，TOUCH_* 仍是AI 助手的回退端点", async () => {
-	const { report } = await doctor({
+test("联系纪要整理与 AI 助手共用端点；已退役的 TOUCH_* 配了也不读，并提醒删掉", async () => {
+	const shared = await doctor({
 		...BASE,
-		TALENT_MODULES: "-pool",
+		COPILOT_BASE_URL: "http://copilot.invalid/v1",
+		COPILOT_MODEL: "synthetic-copilot",
+	});
+	assert.match(shared.report, /联系纪要整理：与 AI 助手共用模型端点/);
+	assert.ok(!levels(shared.sections, "warn").includes("联系纪要整理"));
+
+	const { report, sections } = await doctor({
+		...BASE,
 		TOUCH_BASE_URL: "http://touch.invalid/v1",
 		TOUCH_MODEL: "synthetic-touch",
 	});
-	assert.match(report, /无需配置 RESUME_\*、TALENT_FILES_DIR\n/);
-	assert.match(report, /站内 AI 助手（copilot）：已配置，模型 synthetic-touch/);
+	assert.doesNotMatch(report, /synthetic-touch/);
+	assert.match(report, /联系纪要整理：AI 助手没有开通，登记联系只用手动表单/);
+	assert.match(
+		report,
+		/联系纪要整理：TOUCH_BASE_URL、TOUCH_MODEL 已不再使用：联系纪要整理改用 AI 助手的端点/,
+	);
+	assert.ok(levels(sections, "warn").includes("联系纪要整理"));
 });
 
 test("装配非法、缺密钥与令牌冲突都算错误，以非零码退出", async () => {
@@ -257,7 +270,7 @@ test("对外的 http 访问地址只提醒，连接串只显示主机与库名",
 	assert.doesNotMatch(report, /synthetic:secret|s{32}/);
 });
 
-test("数据库版本、表结构与两个只读角色按实际权限给出处理办法", () => {
+test("数据库版本、表结构、迁移与两个只读角色按实际状态给出处理办法", () => {
 	const at = (facts: Partial<DatabaseFacts>) =>
 		diagnoseDatabase({ ...READY, ...facts }).map((one) => [
 			one.level,
@@ -267,10 +280,49 @@ test("数据库版本、表结构与两个只读角色按实际权限给出处�
 	assert.deepEqual(at({ version: 160_004, label: "16.4", roles: [] }), [
 		["fail", "版本", "PostgreSQL 16.4，需要 17 或更高"],
 	]);
-	assert.match(String(at({ person: false })[1]), /先运行 bun run db:push/);
-	assert.match(String(at({ catalog: false })[1]), /检索目录视图/);
+	assert.match(String(at({ person: false })[1]), /先运行 bun run db:migrate/);
 	assert.deepEqual(
-		at({ staleViews: ["public.person_card", "catalog.person"] })[2],
+		at({ person: false }).map(([, label]) => label),
+		[
+			"版本",
+			"表结构",
+			"talent_reader（页面与 AI 读取）",
+			"talent_query（AI 筛选条件）",
+		],
+		"还没建表时只提示建表，不再重复报迁移与视图",
+	);
+	assert.match(String(at({ catalog: false })[1]), /检索目录视图/);
+	assert.deepEqual(at({})[2], ["ok", "迁移", "全部迁移已执行"]);
+	const pending = at({
+		pending: ["0002_hot_path_indexes", "0003_next"],
+		staleViews: ["catalog.experience"],
+	});
+	assert.deepEqual(pending[2], [
+		"fail",
+		"迁移",
+		"数据库结构落后于代码：有 2 个迁移没有执行（0002_hot_path_indexes、0003_next），请运行 bun run db:migrate",
+	]);
+	assert.deepEqual(
+		pending.map(([, label]) => label).filter((label) => label === "模块视图"),
+		[],
+		"迁移没跑完时视图对不上是必然的，不另报一条",
+	);
+	assert.deepEqual(at({ mismatched: ["0001_initial"] })[2], [
+		"fail",
+		"迁移",
+		"已执行的迁移 0001_initial 与代码里的文件内容不一致。迁移文件执行后不能再改：请还原文件，要改结构另写一个新迁移",
+	]);
+	assert.equal(
+		doctorPassed([
+			{
+				title: "数据库",
+				checks: diagnoseDatabase({ ...READY, pending: ["0002_next"] }),
+			},
+		]),
+		false,
+	);
+	assert.deepEqual(
+		at({ staleViews: ["public.person_card", "catalog.person"] })[3],
 		[
 			"fail",
 			"模块视图",
@@ -289,8 +341,22 @@ test("数据库版本、表结构与两个只读角色按实际权限给出处�
 		]),
 		false,
 	);
-	assert.deepEqual(at({})[2], ["ok", "模块视图", "已包含按模块装配门控"]);
+	assert.deepEqual(at({})[3], ["ok", "模块视图", "已包含按模块装配门控"]);
+	assert.deepEqual(at({})[4], ["ok", "行级安全", "读取策略齐全"]);
+	assert.deepEqual(at({ unprotected: ["employment.employment_scope"] })[4], [
+		"fail",
+		"行级安全",
+		"读取策略 employment.employment_scope 缺失或没有条件，行级安全不完整：请按 migrations/ 里的定义恢复",
+	]);
 
+	assert.deepEqual(
+		at({}).slice(5),
+		[
+			["ok", "talent_reader（页面与 AI 读取）", "已就绪"],
+			["ok", "talent_query（AI 筛选条件）", "已就绪"],
+		],
+		"角色已就绪时，运行账号没有建角色权限也通过",
+	);
 	const missing = { exists: false, settable: false, admin: false };
 	assert.deepEqual(
 		at({
@@ -298,17 +364,17 @@ test("数据库版本、表结构与两个只读角色按实际权限给出处�
 				{ name: "talent_reader", ...missing },
 				{ name: "talent_query", exists: true, settable: false, admin: false },
 			],
-		}).slice(3),
+		}).slice(5),
 		[
 			[
 				"fail",
 				"talent_reader（页面与 AI 读取）",
-				"不存在，且 talent 不能建角色：请预先创建 talent_reader 并授权给 talent，或给 talent 加 CREATEROLE",
+				"不存在，且 talent 不能建角色：请换有建角色权限的账号运行 bun run db:migrate，或由管理员建好 talent_reader 并授权给 talent",
 			],
 			[
 				"fail",
 				"talent_query（AI 筛选条件）",
-				"已存在但没有授权给 talent，请执行 grant talent_query to talent",
+				"已存在但没有授权给 talent，请由管理员执行 grant talent_query to talent",
 			],
 		],
 	);
@@ -320,12 +386,13 @@ test("数据库版本、表结构与两个只读角色按实际权限给出处�
 				{ name: "talent_query", exists: true, settable: false, admin: true },
 			],
 		})
-			.slice(3)
+			.slice(5)
 			.map(([level, , detail]) => [level, detail]),
 		[
-			["ok", "首次读取时自动创建"],
-			["ok", "首次读取时自动授权给 talent"],
+			["fail", "不存在，请运行 bun run db:migrate"],
+			["fail", "已存在但没有授权给 talent，请运行 bun run db:migrate"],
 		],
+		"应用运行时不再代建角色，缺了就要先跑迁移",
 	);
 	assert.deepEqual(diagnoseDatabase(new Error("connect ECONNREFUSED")), [
 		{ level: "fail", label: "连接", detail: "connect ECONNREFUSED" },
@@ -390,7 +457,7 @@ test("命令行打印体检报告，有错误时以非零码退出", () => {
 const teardown = await setup();
 after(teardown);
 
-test("连上测试库读出版本、表结构与角色状态", async () => {
+test("连上测试库读出版本、表结构、迁移与角色状态", async () => {
 	const url = process.env.DATABASE_URL;
 	assert.ok(url);
 	const facts = await probeDatabase(
@@ -400,7 +467,10 @@ test("连上测试库读出版本、表结构与角色状态", async () => {
 	assert.ok(facts.version >= 170_000);
 	assert.equal(facts.person, true);
 	assert.equal(facts.catalog, true);
+	assert.deepEqual(facts.pending, []);
+	assert.deepEqual(facts.mismatched, []);
 	assert.deepEqual(facts.staleViews, []);
+	assert.deepEqual(facts.unprotected, []);
 	assert.deepEqual(
 		facts.roles.map((role) => role.name),
 		["talent_reader", "talent_query"],

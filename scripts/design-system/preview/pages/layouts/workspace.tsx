@@ -1,19 +1,16 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { queryOfSpec } from "#/capabilities/search/compile";
 import type { QueryBarHandle } from "#/components/query-bar";
 import { SearchLists } from "#/components/sourcing-list-actions";
-import type { SearchSpec } from "#/kernel/search/spec";
+import { useWorkspaceSplit } from "#/components/ui/app-layout";
+import type { SearchSpec } from "#/kernel/search/query";
 import { ConversationDrawer } from "#/routes/s/$turnId/-components/conversation-drawer";
-import { DetailModal } from "#/routes/s/$turnId/-components/detail-modal";
 import { KeyHelp } from "#/routes/s/$turnId/-components/key-help";
 import { QueryHeader } from "#/routes/s/$turnId/-components/query-header";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
-import { SidePanel } from "#/routes/s/$turnId/-components/side-panel";
 import { Thread } from "#/routes/s/$turnId/-components/thread";
 import { WorkspaceLayout } from "#/routes/s/$turnId/-components/workspace-layout";
 import { WorkspaceNotices } from "#/routes/s/$turnId/-components/workspace-notices";
-import { useWorkspaceSize } from "#/routes/s/$turnId/-lib/media";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
 import { type View, validateView } from "#/routes/s/$turnId/-lib/view-params";
 import { Routed, useOpenPersonId } from "../../routed";
@@ -33,8 +30,7 @@ type Scene = "thread" | "detail";
 function Workspace() {
 	const navigate = useNavigate();
 	const personId = useOpenPersonId();
-	const size = useWorkspaceSize();
-	const { wide } = size;
+	const wide = useWorkspaceSplit();
 	const lists = useSampleLists();
 	const composer = useRef<QueryBarHandle>(null);
 	const [threadOpen, setThreadOpen] = useState(false);
@@ -49,14 +45,6 @@ function Workspace() {
 		void navigate({
 			search: (old) => ({ ...validateView(old), n: undefined, ...next }),
 			to: ".",
-		});
-
-	const close = () =>
-		void navigate({
-			params: { turnId: LATEST_TURN_ID },
-			replace: true,
-			search: {},
-			to: "/s/$turnId",
 		});
 
 	const conversation = (
@@ -75,12 +63,12 @@ function Workspace() {
 			waiting={false}
 		/>
 	);
-	const detail = personId ? <PersonPane personId={personId} /> : null;
 
 	return (
 		<>
 			<WorkspaceLayout
-				size={size}
+				conversation={wide && conversation}
+				detail={personId && <PersonPane personId={personId} />}
 				header={
 					<QueryHeader
 						onHelp={() => setHelp(true)}
@@ -108,10 +96,10 @@ function Workspace() {
 				notices={
 					<WorkspaceNotices
 						conditions={{
-							mode: "conversation",
-							list: queryOfSpec(spec).conditions,
+							keywordOnly: false,
+							list: spec.conditions,
 							onRevise: (conditions) => {
-								setSpec({ query: { conditions } });
+								setSpec({ conditions });
 								return true;
 							},
 						}}
@@ -130,33 +118,20 @@ function Workspace() {
 						failure={null}
 						growing={false}
 						wait={null}
-						mode="conversation"
+						composer="sentence"
 						onChange={updateView}
 						onEditQuery={noop}
 						onMore={noop}
-						onReviseQuery={(conditions) => setSpec({ query: { conditions } })}
+						onReviseQuery={(conditions) => setSpec({ conditions })}
 						outcome={outcome}
 						picks={picks}
 						spec={spec}
 						turnId={LATEST_TURN_ID}
 					/>
 				}
-				panel={
-					<SidePanel
-						workspaceWidth={size.width}
-						conversation={conversation}
-						detail={detail}
-					/>
-				}
-				detailModal={
-					<DetailModal onClose={close} open={Boolean(personId)}>
-						{detail}
-					</DetailModal>
-				}
 			/>
 			<KeyHelp
-				editable
-				mode="conversation"
+				composer="sentence"
 				onClose={() => setHelp(false)}
 				open={help}
 				picking

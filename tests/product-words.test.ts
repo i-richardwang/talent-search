@@ -18,6 +18,7 @@ const FILES = [
 	...sources("src/routes"),
 	...sources("src/components"),
 	"src/kernel/search/condition-label.ts",
+	"src/kernel/search/fields.ts",
 ];
 
 function literals(path: string): string[] {

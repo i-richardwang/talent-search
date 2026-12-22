@@ -8,8 +8,7 @@ import {
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { sql } from "drizzle-orm";
-import { sanitizeFilters } from "#/capabilities/search/params";
-import type { SearchOutcome } from "#/capabilities/search/result";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { abilitiesOf } from "#/kernel/auth";
 import { activeDimKeys, parsePicked } from "#/kernel/dimensions";
 import {
@@ -19,8 +18,10 @@ import {
 	type Edition,
 	resolveDeployment,
 } from "#/kernel/modules";
-import type { QueryCondition } from "#/kernel/search/query";
-import type { SearchSpec } from "#/kernel/search/spec";
+import { sanitizeFilters } from "#/kernel/search/params";
+import { TRUE } from "#/kernel/search/predicate";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
+import type { SearchOutcome } from "#/kernel/search/result";
 import { PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	account,
@@ -33,13 +34,17 @@ import {
 	setup,
 } from "./fixture";
 
-const stop = await setup({ corpusWriter: true });
+const stop = await setup();
 after(stop);
 
 const { pool } = await import("#/platform/db");
 const { catalogSchema } = await import("#/platform/db/catalog-schema");
-const { assertModuleViewsCurrent, withCorpusSnapshot, withReadSnapshot } =
-	await import("#/platform/db/snapshot");
+const { withCorpusSnapshot, withReadSnapshot } = await import(
+	"#/platform/db/snapshot"
+);
+const { checkSchemaReady, schemaReadyProblem } = await import(
+	"#/platform/db/migrations"
+);
 const { catalogText } = await import("#/platform/db/catalog");
 const { search, searchAs } = await import("#/capabilities/search/search");
 const { actorOf } = await import("#/platform/auth/access");
@@ -51,7 +56,7 @@ const { followUps } = await import("#/capabilities/pool/follow-ups");
 const { systemPrompt } = await import("#/agents/search/understand");
 const { withDeployment } = await import("#/platform/runtime/deployment");
 const { addTouch } = await import("#/capabilities/pool/person-touches");
-const { compileWhere } = await import("#/platform/db/sandbox");
+const { parseWhereToPredicate } = await import("#/platform/db/sandbox");
 const { changeList, listLists } = await import("#/capabilities/sourcing/lists");
 const { createTurn } = await import("#/capabilities/search/turn-store");
 const { runCopilotTurn } = await import("#/agents/workspace/copilot");
@@ -88,16 +93,18 @@ const EVERYONE: QueryCondition = {
 	label: "所有人",
 	mode: "must",
 	from: "person",
-	where: "true",
+	predicate: TRUE,
 };
 const TOUCHED: QueryCondition = {
 	id: "touched",
 	label: "联系过的人",
 	mode: "must",
 	from: "person",
-	where: "exists (select 1 from touch t where t.person_id = p.person_id)",
+	predicate: { kind: "exists", relation: "touch", where: TRUE },
 };
-const HISTORY: SearchSpec = { query: { conditions: [EVERYONE, TOUCHED] } };
+const TOUCHED_WHERE =
+	"exists (select 1 from touch t where t.person_id = p.person_id)";
+const HISTORY: SearchSpec = { conditions: [EVERYONE, TOUCHED] };
 
 const inEdition = <T>(
 	config: DeploymentConfig | Edition,
@@ -137,11 +144,11 @@ const { list } = await changeList(OWNER, {
 	members: [{ personId: "MOD-E1" }, { personId: "MOD-X1" }],
 });
 await pool.query(
-	"insert into audit_event(action,user_id,person_ids) values('view',$1,$2)",
+	"insert into audit_event(action,user_id,person_ids,channel) values('view',$1,$2,'ui')",
 	[OWNER, ["MOD-X1"]],
 );
 await pool.query(
-	"insert into search_turn(id,owner_id,root_turn_id,raw_text,spec,attempt,attempt_started_at,trace,attempt_done) values($1,$2,$1,$3,$4,'test-attempt',now(),'[]',true)",
+	"insert into search_turn(id,owner_id,root_turn_id,raw_text,spec,trace) values($1,$2,$1,$3,$4,'[]')",
 	["mod-history", OWNER, "找联系过的人", HISTORY],
 );
 
@@ -152,7 +159,7 @@ async function poolRows() {
 		const { rows } = await c.query<Record<string, number>>(
 			`select (select count(*) from person_touch)::int as touches,
 			 (select count(*) from person_owner)::int as owners,
-			 (select count(*) from profile_source where visibility is not null)::int as external,
+			 (select count(*) from profile_source where source_kind<>'hris')::int as external,
 			 (select count(*) from person where person_id='MOD-X1')::int as person,
 			 (select count(*) from experience where person_id='MOD-X1')::int as segments,
 			 (select count(*) from scope_member where person_id='MOD-X1')::int as members,
@@ -194,7 +201,7 @@ test("纯净寻才：外部人才库与清单在读路径与目录里都读不�
 		cards: 3,
 		myLists: 1,
 	});
-	const wide = await searchAs(OWNER, { query: { conditions: [EVERYONE] } });
+	const wide = await searchAs(OWNER, { conditions: [EVERYONE] });
 	assert.deepEqual(idsOf(wide), ["MOD-E1", "MOD-E2", "MOD-X1"]);
 	assert.ok(wide.facets.talentType.length > 0);
 
@@ -214,7 +221,7 @@ test("纯净寻才：外部人才库与清单在读路径与目录里都读不�
 			myLists: 0,
 		});
 		const outcome = await searchAs(OWNER, {
-			query: { conditions: [EVERYONE] },
+			conditions: [EVERYONE],
 		});
 		assert.deepEqual(idsOf(outcome), ["MOD-E1", "MOD-E2"]);
 		assert.deepEqual(outcome.facets.talentType, []);
@@ -258,27 +265,27 @@ test("模型写的条件只认启用模块的目录；引用停用模块的报�
 	const person = { from: "person" } as const;
 	await inEdition("search", async () => {
 		for (const where of [
-			TOUCHED.where,
+			TOUCHED_WHERE,
 			"p.touch_intent = '开放可聊'",
 			"exists (select 1 from interview iv where iv.person_id = p.person_id)",
 		]) {
-			const result = await compileWhere(where, {}, person);
+			const result = await parseWhereToPredicate(where, {}, person);
 			assert.ok(!result.ok, where);
 			assert.equal(result.disabledModule, "pool", where);
 			assert.match(result.problem, /当前版本没有开放「外部人才库与跟进」/);
 		}
-		const unknown = await compileWhere(
+		const unknown = await parseWhereToPredicate(
 			"exists (select 1 from crm c)",
 			{},
 			person,
 		);
 		assert.ok(!unknown.ok && unknown.disabledModule === undefined);
 		assert.equal(
-			(await compileWhere("p.level_band = 'P6'", {}, person)).ok,
+			(await parseWhereToPredicate("p.level_band = 'P6'", {}, person)).ok,
 			true,
 		);
 		assert.equal(
-			(await compileWhere(TOUCHED.where, {}, person, ALL_MODULES)).ok,
+			(await parseWhereToPredicate(TOUCHED_WHERE, {}, person, ALL_MODULES)).ok,
 			true,
 		);
 	});
@@ -320,11 +327,12 @@ test("历史搜索带了联系条件：纯净寻才里提示去掉再找，切�
 		});
 		assert.equal(outcome.total, 0);
 		const revised: SearchSpec = {
-			query: { conditions: [EVERYONE, { ...TOUCHED, off: "user" }] },
+			conditions: [EVERYONE, { ...TOUCHED, off: "user" }],
 		};
 		const { turnId } = await createTurn(
 			OWNER,
 			{ kind: "spec", spec: revised },
+			UI_ORIGIN,
 			"mod-history",
 		);
 		assert.deepEqual(idsOf(await search(revised, "mod-history")), [
@@ -332,7 +340,7 @@ test("历史搜索带了联系条件：纯净寻才里提示去掉再找，切�
 			"MOD-E2",
 		]);
 		await assert.rejects(
-			createTurn(OWNER, { kind: "spec", spec: HISTORY }, turnId),
+			createTurn(OWNER, { kind: "spec", spec: HISTORY }, UI_ORIGIN, turnId),
 			/搜索条件「联系过的人」不能执行：当前版本没有开放/,
 		);
 	});
@@ -558,14 +566,14 @@ test("内部寻访加AI 助手：只查人和清单、只整理清单操作", as
 			"list_sourcing_lists",
 			"get_sourcing_list",
 		];
-		const tools = queriesFor(actor, "copilot");
+		const tools = queriesFor(actor, "copilot", { zone: "workspace" });
 		assert.deepEqual(
 			tools.map((tool) => tool.toolName),
 			reads,
 		);
 		for (const tool of tools)
 			assert.doesNotMatch(
-				describeQuery(tool, actor),
+				describeQuery(tool, actor, "copilot"),
 				/跟进|求职意向|联系记录|面试记录|保护期|touchId/,
 				`${tool.toolName} 描述不应暴露未启用的外部人才库`,
 			);
@@ -573,9 +581,15 @@ test("内部寻访加AI 助手：只查人和清单、只整理清单操作", as
 			(tool) => tool.toolName === "get_sourcing_list",
 		);
 		assert.ok(listTool);
-		const listPayload = (await executeQuery(listTool, actor, "copilot", {
-			listId: list,
-		})) as { members: Record<string, unknown>[] };
+		const listPayload = (await executeQuery(
+			listTool,
+			actor,
+			"copilot",
+			{
+				listId: list,
+			},
+			{ zone: "workspace" },
+		)) as { members: Record<string, unknown>[] };
 		assert.deepEqual(listPayload.members.map((m) => m.personId).sort(), [
 			"MOD-E1",
 			"MOD-E2",
@@ -586,7 +600,9 @@ test("内部寻访加AI 助手：只查人和清单、只整理清单操作", as
 				false,
 				`get_sourcing_list 不应返回 ${hidden}`,
 			);
-		const [preview] = await planCommands(actor, "ui", [
+		const {
+			items: [preview],
+		} = await planCommands(actor, "ui", [
 			{ kind: "record_touch", personId: "MOD-X1", touch: TOUCH },
 		]);
 		assert.equal(preview?.status, "blocked");
@@ -662,22 +678,33 @@ test("关闭寻访清单只开外部人才库与助手：跟进不读清单、�
 			},
 			{ kind: "session" },
 		);
-		const tools = queriesFor(actor, "copilot");
+		const tools = queriesFor(actor, "copilot", { zone: "workspace" });
 		const followTool = tools.find(
 			(tool) => tool.toolName === "list_follow_ups",
 		);
 		assert.ok(followTool);
-		assert.doesNotMatch(describeQuery(followTool, actor), /所在清单|寻访清单/);
-		const followPayload = (await executeQuery(followTool, actor, "copilot", {
-			view: "owned",
-			today: "2026-12-16",
-		})) as { people: Record<string, unknown>[] };
+		assert.doesNotMatch(
+			describeQuery(followTool, actor, "copilot"),
+			/所在清单|寻访清单/,
+		);
+		const followPayload = (await executeQuery(
+			followTool,
+			actor,
+			"copilot",
+			{
+				view: "owned",
+				today: "2026-12-16",
+			},
+			{ zone: "workspace" },
+		)) as { people: Record<string, unknown>[] };
 		assert.equal(followPayload.people.length, 1);
 		assert.equal("lists" in (followPayload.people[0] ?? {}), false);
 
-		const receipt = await commitCommands(actor, "ui", [
+		const outcome = await commitCommands(actor, "ui", [
 			{ kind: "create_list", name: "不该建成的清单", visibility: "private" },
 		]);
+		assert.ok(outcome.status === "committed");
+		const receipt = outcome.result;
 		assert.equal(receipt.applied, 0);
 		assert.equal(receipt.failed, 1);
 		assert.match(
@@ -697,14 +724,18 @@ test("视图缺少模块门控时，启动校验立即拒绝而非静默放行",
 		const own = rows[0]?.schema;
 		assert.ok(own);
 		const catalog = catalogSchema();
-		await assertModuleViewsCurrent(client, own, catalog);
+		const target = { schema: own, catalog };
+		assert.equal(
+			schemaReadyProblem(await checkSchemaReady(client, target)),
+			null,
+		);
 		const quoted = `"${catalog.replaceAll('"', '""')}"`;
 		await client.query(`drop view ${quoted}.touch`);
 		await client.query(
 			`create view ${quoted}.touch as select person_id from person_touch`,
 		);
-		await assert.rejects(
-			assertModuleViewsCurrent(client, own, catalog),
+		assert.match(
+			schemaReadyProblem(await checkSchemaReady(client, target)) ?? "",
 			new RegExp(
 				`${catalog}\\.touch.*缺少模块门控.*docs/DATABASE-UPGRADE\\.md`,
 			),

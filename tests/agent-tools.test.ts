@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { compileConditions } from "#/capabilities/search/compile";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import { withIds } from "#/kernel/search/query";
 import { lately, sleeper } from "./conditions";
 import {
 	agentOn,
@@ -390,12 +388,16 @@ describe("看目录", () => {
 	});
 });
 
+/** 关键词与命令行写的条件没有判据：只看字面。 */
+function unjudged({ seek, ...rest }: ReturnType<typeof drafted>[number]) {
+	return { ...rest, ...(seek && { seek: { patterns: seek.patterns } }) };
+}
+
 describe("试跑", () => {
 	test("没写判据的条件字面对得上就算；每条单独数人，整份数人，加分的不缩小名单", async () => {
 		const { call } = await agentOn(SEARCH);
 		const result = await call<Tried>("probe", {
-			conditions: compileConditions(parseQuery("推荐, +company:星河"))
-				.conditions,
+			conditions: drafted("推荐, +company:星河").map(unjudged),
 		});
 		assert.deepEqual(
 			result.conditions.map((c) => c.people),
@@ -489,23 +491,48 @@ describe("试跑", () => {
 		assert.equal(result.total, null);
 	});
 
-	test("数据异常不把取值带回给模型", async () => {
+	test("执行时才报的错不把取值带回给模型", async () => {
 		const { call } = await agentOn(SEARCH);
 		const result = await call<Tried>("probe", {
 			conditions: [
 				{
-					label: "公司名当数字",
+					label: "公司名写坏了",
 					mode: "must",
 					from: "experience",
-					where: "e.company::int > 0",
+					where: "e.company ~ :c",
+					params: { c: "星河(" },
 				},
 			],
 		});
 		const problem = result.conditions[0]?.problem ?? "";
-		assert.match(problem, /22P02/);
+		assert.match(problem, /2201B/);
 		assert.doesNotMatch(problem, /星河|考古|测年/);
 	});
+
+	test("人读不懂的写法不收，说清楚改成什么", async () => {
+		const { call } = await agentOn(SEARCH);
+		const result = await call<Tried>("probe", {
+			conditions: [
+				{
+					label: "岗位名很长",
+					mode: "must",
+					from: "experience",
+					where: "length(e.title) > 4",
+				},
+			],
+		});
+		assert.equal(result.conditions[0]?.people, null);
+		assert.match(result.conditions[0]?.problem ?? "", /length/);
+	});
 });
+
+/** 每条都差一点：形状不对的，超过条数的。 */
+const misshapen = (one: ReturnType<typeof drafted>[number]) => [
+	one,
+	{ ...one, label: "时长不对", minMonths: 0 },
+	{ ...one, label: "正则太长", seek: { patterns: ["算".repeat(121)] } },
+	{ label: "不要本科", mode: "exclude", from: "person", where: "true" },
+];
 
 describe("提交搜索条件", () => {
 	test("没有问题的条件直接通过，这一轮到此结束", async () => {
@@ -518,7 +545,7 @@ describe("提交搜索条件", () => {
 		const answer = agent.answer();
 		assert.ok(answer && "result" in answer);
 		assert.deepEqual(
-			answer.result.query.conditions.map((c) => c.label),
+			answer.result.spec.conditions.map((c) => c.label),
 			drafted("推荐").map((c) => c.label),
 			"跑得通的全部录取",
 		);
@@ -537,7 +564,7 @@ describe("提交搜索条件", () => {
 		const answer = agent.answer();
 		assert.ok(answer && "result" in answer);
 		assert.equal(
-			answer.result.query.conditions.length,
+			answer.result.spec.conditions.length,
 			2,
 			"合法零匹配可在次数用完时交回完整条件",
 		);
@@ -588,10 +615,14 @@ describe("提交搜索条件", () => {
 
 	test("编得过、执行才报错也只交回错误，不提供部分条件和说明", async () => {
 		const agent = await agentOn(SEARCH);
-		const { compileWhere } = await import("#/platform/db/sandbox");
+		const { parseWhereToPredicate } = await import("#/platform/db/sandbox");
 		assert.ok(
-			(await compileWhere(lately.where, lately.params, { from: "person" })).ok,
-			"白名单放行：只有真跑才知道跑不了",
+			(
+				await parseWhereToPredicate(lately.where, lately.params, {
+					from: "person",
+				})
+			).ok,
+			"解析时放行：只有真跑才知道跑不了",
 		);
 		const result = await agent.call<Checked>("submit", {
 			conditions: [...drafted("推荐"), lately],
@@ -612,9 +643,7 @@ describe("提交搜索条件", () => {
 
 	test("写了做过什么却没写判据：原样再提交也不通过", async () => {
 		const agent = await agentOn(SEARCH);
-		const bare = compileConditions(parseQuery("推荐")).conditions.map(
-			({ id: _id, ...rest }) => rest,
-		);
+		const bare = drafted("推荐").map(unjudged);
 		for (const _ of [1, 2]) {
 			const result = await agent.call<Checked>("submit", table(bare));
 			assert.equal(result.passed, false);
@@ -627,9 +656,13 @@ describe("提交搜索条件", () => {
 	});
 
 	test("上一轮带过来、原样沿用的条件没写判据也收", async () => {
-		const base = compileConditions(parseQuery("推荐")).conditions;
+		const base = parseQuery("推荐");
 		const kept = await agentOn(SEARCH, base);
-		assert.deepEqual(await kept.call("submit", table(base)), { passed: true });
+		const same = drafted("推荐").map((c) => ({
+			...unjudged(c),
+			id: base[0]?.id,
+		}));
+		assert.deepEqual(await kept.call("submit", table(same)), { passed: true });
 	});
 
 	test("显式写了空 seek 的经历条件不录取，不能变成人人满足的背景条件", async () => {
@@ -651,7 +684,73 @@ describe("提交搜索条件", () => {
 		}
 	});
 
-	test("形状不对被丢、标签里有内部用词：原样再提交也不通过", async () => {
+	test("形状不对的逐条说清是哪条、差在哪，试跑和提交都一样；原样再提交也不通过", async () => {
+		const agent = await agentOn(SEARCH);
+		const [one] = drafted("推荐");
+		assert.ok(one);
+		const conditions = misshapen(one);
+		const tried = await agent.call<Tried>("probe", { conditions });
+		assert.deepEqual(
+			tried.conditions.map((c) => [c.label, c.people]),
+			[
+				["推荐", 9],
+				["时长不对", null],
+				["正则太长", null],
+				["不要本科", null],
+			],
+		);
+		assert.equal(tried.total, null);
+		const said = [
+			/时长不对.*minMonths 写 1 到 600/,
+			/正则太长.*最多 120 字/,
+			/不要本科.*exclude 只用于 experience/,
+		];
+		for (const [i, about] of said.entries())
+			assert.match(
+				`${tried.conditions[i + 1]?.label}：${tried.conditions[i + 1]?.problem}`,
+				about,
+			);
+		for (const _ of [1, 2]) {
+			const result = await agent.call<Checked>("submit", table(conditions));
+			assert.equal(result.passed, false);
+			for (const about of said)
+				assert.ok(
+					result.problems?.some((line) => about.test(line)),
+					String(about),
+				);
+		}
+	});
+
+	test("超过条数上限的逐条退回，不截断；停用的旧条件也占位置，用它的编号改写就不占", async () => {
+		const { legacyCondition, withIds } = await import("#/kernel/search/query");
+		const base = withIds([legacyCondition({ id: "old", label: "校名很长" })]);
+		const agent = await agentOn(SEARCH, base);
+		const [one] = drafted("推荐");
+		const conditions = Array.from({ length: 12 }, (_, i) => ({
+			...one,
+			id: undefined as string | undefined,
+			label: `推荐 ${i}`,
+			params: undefined,
+			minMonths: i + 1,
+		}));
+		const over = await agent.call<Tried>("probe", { conditions });
+		assert.match(over.conditions.at(-1)?.problem ?? "", /最多写 11 条/);
+		assert.equal(over.conditions.filter((c) => c.problem).length, 1);
+		const reworded = conditions.with(0, {
+			...conditions[0],
+			id: "old",
+		} as (typeof conditions)[number]);
+		assert.deepEqual(await agent.call("submit", table(reworded)), {
+			passed: true,
+		});
+		const answer = agent.answer();
+		assert.ok(answer && "result" in answer);
+		const { conditions: now } = answer.result.spec;
+		assert.equal(now.length, 12);
+		assert.deepEqual([now[0]?.id, now[0]?.off], ["old", undefined]);
+	});
+
+	test("标签里有内部用词、条件形状不对：原样再提交也不通过", async () => {
 		const agent = await agentOn(SEARCH);
 		const [one] = drafted("推荐");
 		const submitted = table([
@@ -662,7 +761,10 @@ describe("提交搜索条件", () => {
 			const result = await agent.call<Checked>("submit", submitted);
 			assert.equal(result.passed, false);
 			assert.match(result.problems?.join() ?? "", /词表/);
-			assert.match(result.problems?.join() ?? "", /形状不对/);
+			assert.match(
+				result.problems?.join() ?? "",
+				/资深.*exclude 只用于 experience/,
+			);
 		}
 	});
 
@@ -681,9 +783,10 @@ describe("提交搜索条件", () => {
 		);
 		assert.equal(none.passed, false);
 		assert.match(none.problems?.join() ?? "", /量子炼金.*一个人都找不到/);
-		const base = withIds(drafted("量子炼金"));
+		const base = parseQuery("量子炼金");
 		const kept = await agentOn(SEARCH, base);
-		assert.deepEqual(await kept.call("submit", table(base)), { passed: true });
+		const same = drafted("量子炼金").map(unjudged);
+		assert.deepEqual(await kept.call("submit", table(same)), { passed: true });
 	});
 
 	test("标签原样显示给 HR：里面有内部用词不通过；记进步骤的不带那条标签", async () => {
@@ -699,6 +802,68 @@ describe("提交搜索条件", () => {
 			[[{ kind: "wording", subject: null }]],
 		);
 		assert.doesNotMatch(JSON.stringify(agent.steps), /词表/);
+	});
+
+	test("说明与选项里的每一句都原样给 HR 看：有内部用词一样不通过", async () => {
+		const agent = await agentOn(SEARCH);
+		const fine = {
+			says: "要不要把做过考古的也带上？",
+			current: "只看推荐",
+			options: [{ label: "带上做过考古的", detail: "名单会变长" }],
+		};
+		const cases = [
+			{ ...fine, says: "词表里没有这一项" },
+			{ ...fine, current: "按条件表找" },
+			{ ...fine, options: [{ label: "再查词", detail: "" }] },
+			{ ...fine, options: [{ label: "带上考古的", detail: "端点会慢一些" }] },
+		];
+		for (const note of cases) {
+			const result = await agent.call<Checked>("submit", {
+				conditions: drafted("推荐"),
+				note,
+			});
+			assert.equal(result.passed, false, JSON.stringify(note));
+			assert.match(result.problems?.join() ?? "", /原样显示给 HR/);
+		}
+		assert.deepEqual(
+			agent.steps.map((step) => step.tool === "submit" && step.issues),
+			cases.map(() => [{ kind: "wording", subject: null }]),
+		);
+		assert.deepEqual(
+			await agent.call("submit", { conditions: drafted("推荐"), note: fine }),
+			{ passed: true },
+		);
+	});
+
+	test("做过大模型是业务说法，条件名里直接能写；系统自己的词要 HR 先说过才行", async () => {
+		const [one] = drafted("推荐");
+		const business = await agentOn(SEARCH);
+		assert.deepEqual(
+			await business.call(
+				"submit",
+				table([{ ...one, label: "做过推荐大模型" }]),
+			),
+			{ passed: true },
+		);
+		const submitted = table([{ ...one, label: "做过报表工具" }]);
+		const unsaid = await agentOn(SEARCH);
+		assert.equal(
+			(await unsaid.call<Checked>("submit", submitted)).passed,
+			false,
+		);
+		const said = await agentOn(SEARCH, [], ["做过报表工具的人"]);
+		assert.deepEqual(await said.call("submit", submitted), { passed: true });
+	});
+
+	test("同一步里交了两次：一次一次来，第二次对照的是第一次", async () => {
+		const agent = await agentOn(SEARCH);
+		const submitted = table(drafted("量子炼金"));
+		const [first, second] = await Promise.all([
+			agent.call<Checked>("submit", submitted),
+			agent.call<Checked>("submit", submitted),
+		]);
+		assert.equal(first.passed, false);
+		assert.deepEqual(second, { passed: true }, "原样再交就是确认");
 	});
 
 	test("写了回答选项没写现在是按哪种理解找的：告诉模型去补，原样再交也不收；补上就通过", async () => {

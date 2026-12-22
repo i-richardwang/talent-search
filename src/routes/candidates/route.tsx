@@ -1,9 +1,5 @@
-import {
-	createFileRoute,
-	Outlet,
-	redirect,
-	useRouter,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
+import { assignOwners, saveTouch } from "#/components/confirmed-writes";
 import { submitResume } from "#/components/resume-upload";
 import { toast } from "#/components/ui/toast";
 import { localDate } from "#/kernel/format";
@@ -11,11 +7,10 @@ import {
 	draftTouch,
 	loadAssignees,
 	loadCandidateBoard,
-	recordTouch,
-	setPersonOwner,
 	submitDecision,
 } from "#/surfaces/rpc/talent-functions";
-import { useListPending } from "../-components/admin-page";
+import { useListTarget } from "../-components/admin-page";
+import { MasterDetail } from "../-components/master-detail";
 import {
 	candidateSearch,
 	readOnlyCandidateRedirect,
@@ -23,6 +18,7 @@ import {
 import { useLocalDay } from "../-lib/local-day";
 import { assertRouteModule } from "../-lib/module-guard";
 import { titled } from "../-lib/page-title";
+import { refreshSection } from "../-lib/refresh";
 import {
 	type CandidateActions,
 	CandidateBoard,
@@ -59,10 +55,9 @@ export const Route = createFileRoute("/candidates")({
 function Page() {
 	const { board, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
-	const pending = useListPending("/candidates");
+	const pending = useListTarget("/candidates") !== undefined;
 	const router = useRouter();
-	const refresh = () =>
-		router.invalidate({ filter: (match) => match.routeId === Route.id });
+	const refresh = () => refreshSection(router, Route.id);
 	function refreshAfterWrite() {
 		void refresh().catch(() => toast.error("已保存，列表未能刷新"));
 	}
@@ -70,8 +65,7 @@ function Page() {
 	const actions: CandidateActions = {
 		draftTouch: (person, text, today) =>
 			draftTouch({ data: { person, text, today } }),
-		recordTouch: (person, touch, takeover) =>
-			recordTouch({ data: { person, touch, takeover } }),
+		saveTouch,
 		decide: async (id, choice) => {
 			await submitDecision({ data: { id, choice } });
 			refreshAfterWrite();
@@ -79,23 +73,21 @@ function Page() {
 		upload: submitResume,
 		loadAssignees: () => loadAssignees(),
 		assignOwners: async (people, toUserId) => {
-			const res = await setPersonOwner({
-				data: { action: "assign", people, toUserId },
-			});
+			const result = await assignOwners(people, toUserId);
 			refreshAfterWrite();
-			return res;
+			return result;
 		},
 		refresh,
 	};
 	return (
-		<CandidateBoard
-			actions={actions}
-			board={board}
-			pending={pending}
-			search={Route.useSearch()}
-			today={today}
-		>
-			<Outlet />
-		</CandidateBoard>
+		<MasterDetail>
+			<CandidateBoard
+				actions={actions}
+				board={board}
+				pending={pending}
+				search={Route.useSearch()}
+				today={today}
+			/>
+		</MasterDetail>
 	);
 }

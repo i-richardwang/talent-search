@@ -1,0 +1,201 @@
+import { DIM_KEYS, type DimKey, type Facet } from "#/kernel/dimensions";
+import type { Engagement } from "#/kernel/engagement";
+import type { ExperienceRecord, Route } from "#/kernel/experience";
+import type { PersonCard } from "#/kernel/person";
+import type { Claim } from "#/kernel/search/query";
+import type { PersonVerification, Verdict } from "#/kernel/search/verification";
+import type { EmptyReason } from "./empty";
+
+export type Evidence = {
+	conditionId: string;
+	verdict: Verdict | null;
+	matchScore: number | null;
+	quote: string | null;
+	reason: string | null;
+	experienceId: number;
+	kind: ExperienceRecord["kind"];
+	claim: number;
+	route: Route;
+	phrase: string | null;
+	engagement: Engagement | null;
+	startDate: string;
+	endDate: string | null;
+	company: string;
+	department: string;
+	title: string;
+	seq: string;
+};
+
+export function placeOf(segment: { company: string; department: string }) {
+	return segment.company || segment.department;
+}
+
+export type ResultPerson = Pick<
+	PersonCard,
+	| "personId"
+	| "name"
+	| "curDept"
+	| "curTitle"
+	| "curLevel"
+	| "empId"
+	| "talentType"
+	| "touchIntent"
+	| "lastTouchedAt"
+	| "nextFollowUpAt"
+	| "recentCompany"
+	| "recentTitle"
+	| "ownerId"
+	| "ownerName"
+> & {
+	ownerProtected: boolean;
+};
+
+export type EducationEntry = {
+	school: string;
+	major: string;
+	educationLevel: string;
+	schoolTier: string;
+	overseasEducated: boolean | null;
+	startDate: string | null;
+	endDate: string | null;
+	graduationYear: number | null;
+};
+
+export type InterviewRoundEntry = {
+	id: number;
+	roundNo: number;
+	roundName: string;
+	interviewedAt: string | null;
+	result: string;
+	roundScore: string;
+	dimensionScores: Record<string, string | number> | null;
+	comment: string;
+	strengths: string;
+	weaknesses: string;
+	risks: string;
+};
+
+export type InterviewEntry = {
+	id: number;
+	recruitment: string;
+	jobTitle: string;
+	jobSeqL1: string;
+	jobSeqL2: string;
+	targetLevel: string;
+	appliedAt: string | null;
+	endedAt: string | null;
+	outcome: string;
+	outcomeReason: string;
+	overallScore: string;
+	evaluationMissing: boolean;
+	rounds: InterviewRoundEntry[];
+};
+
+export type PersonOwnerSummary = {
+	id: string | null;
+	name: string;
+	activeProtection: boolean;
+	canClaim: boolean;
+	canTransfer: boolean;
+	canRelease: boolean;
+};
+
+export type PersonDetail = {
+	person: Pick<
+		PersonCard,
+		| "personId"
+		| "name"
+		| "curDept"
+		| "curTitle"
+		| "curSeqL1"
+		| "curSeqL2"
+		| "curSeqL3"
+		| "curLevel"
+		| "hireDate"
+		| "recruitment"
+		| "empId"
+		| "talentType"
+		| "touchIntent"
+		| "lastTouchedAt"
+		| "recentCompany"
+		| "recentTitle"
+		| "nextFollowUpAt"
+	>;
+	owner: PersonOwnerSummary;
+	educations: EducationEntry[];
+	interviews: InterviewEntry[];
+	timeline: (Pick<
+		ExperienceRecord,
+		| "id"
+		| "kind"
+		| "experienceType"
+		| "startDate"
+		| "endDate"
+		| "company"
+		| "department"
+		| "departmentPath"
+		| "companyMeta"
+		| "title"
+		| "seqL1"
+		| "seqL2"
+		| "seqL3"
+		| "seqInferredL1"
+		| "seqInferredL2"
+		| "level"
+		| "description"
+		| "months"
+	> & {
+		/** 仅最细粒度一级主营行业（区别于 DimSource 中展开上级后的列表）。 */
+		mainIndustries: string[];
+		skills: { text: string; engagement: Engagement | null }[];
+	})[];
+};
+
+type PopulationResult = {
+	person: ResultPerson;
+};
+
+export type RankedResult = PopulationResult & {
+	verification: PersonVerification;
+	depth: number;
+	basis: (ClaimBasis | null)[];
+	evidence: Evidence[];
+};
+
+export type SearchResult = PopulationResult | RankedResult;
+
+export type ClaimBasis = {
+	segments: number;
+	months: number;
+	endDate: string | null;
+};
+
+export type Facets = { [K in DimKey]: Facet<K>[] };
+
+type Outcome = {
+	facets: Facets;
+	total: number;
+
+	empty: EmptyReason | null;
+};
+
+export type SearchOutcome =
+	| (Outcome & {
+			order: "evidence";
+			verifiable: boolean;
+			claims: Claim[];
+			results: RankedResult[];
+	  })
+	| (Outcome & {
+			order: "person";
+			claims: [];
+			results: PopulationResult[];
+	  });
+
+export function emptyFacets(): Facets {
+	const facets = {} as Facets;
+	for (const key of DIM_KEYS) facets[key] = [];
+	return facets;
+}
+
+export type Suggestion = { value: string; people: number | null };

@@ -1,10 +1,5 @@
 import { Link } from "@tanstack/react-router";
 import { UserRoundIcon } from "lucide-react";
-import type { AttemptFault } from "#/capabilities/search/attempt-fault";
-import { activeConditions } from "#/capabilities/search/compile";
-import type { SearchOutcome } from "#/capabilities/search/result";
-import type { SearchMode } from "#/capabilities/search/turn-store";
-import { RESULT_PAGE } from "#/capabilities/search/weights";
 import { IntentTag } from "#/components/person-status";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
@@ -25,9 +20,17 @@ import {
 	roleLine,
 	STATUS_FIELD,
 } from "#/kernel/person-status";
-import type { QueryCondition } from "#/kernel/search/query";
-import type { SearchSpec } from "#/kernel/search/spec";
+import type { AttemptFault } from "#/kernel/search/attempt-fault";
+import {
+	activeConditions,
+	type QueryCondition,
+	type SearchSpec,
+} from "#/kernel/search/query";
+import type { SearchOutcome } from "#/kernel/search/result";
+import { needsVerification } from "#/kernel/search/verification";
+import { RESULT_PAGE } from "#/kernel/search/weights";
 import { cn } from "#/kernel/utils";
+import type { Composer } from "../../../-components/mode-select";
 import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";
 import { type Picks, usePicking } from "../-lib/picks";
@@ -125,8 +128,9 @@ export function ResultList({
 	canMore,
 	growing,
 	onMore,
+	onStop,
 	spec,
-	mode,
+	composer,
 	turnId,
 	root,
 	onChange,
@@ -144,13 +148,15 @@ export function ResultList({
 	canMore: boolean;
 	growing: boolean;
 	onMore: () => void;
+	/** 正在理解这句话时可以停下。 */
+	onStop?: () => void;
 	spec: SearchSpec;
-	mode: SearchMode;
+	composer: Composer;
 	turnId: string;
 	root?: string;
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
-	onEditQuery?: (example?: string) => void;
+	onEditQuery: (example?: string) => void;
 	onSay?: (text: string) => unknown;
 	picks: Picks;
 	failure: { fault: AttemptFault; onRetry: () => unknown } | null;
@@ -182,7 +188,14 @@ export function ResultList({
 				) : undefined
 			}
 		>
-			<ResultHeader order={order} total={total} wait={wait} />
+			<div className="flex items-center gap-1">
+				<ResultHeader order={order} total={total} wait={wait} />
+				{onStop && (
+					<Button onClick={onStop} size="small" type="text-secondary">
+						停止
+					</Button>
+				)}
+			</div>
 			{!blank && verifiable && verification && (
 				<VerificationBar
 					controls={verification}
@@ -203,6 +216,11 @@ export function ResultList({
 		const v = verifiable ? row : undefined;
 		const busy = verification?.busy.has(e.personId);
 		const retry = v?.failed && verification?.available && !busy;
+		const settled =
+			v !== undefined &&
+			!v.failed &&
+			!needsVerification(v) &&
+			v.claims.some((c) => c.status !== "absent");
 		const current = e.personId === personId;
 		const intent = intentOf(e);
 		const external = e.talentType === "外部候选人";
@@ -233,6 +251,11 @@ export function ResultList({
 								verification={v}
 								labels={labels}
 								busy={busy}
+								onReverify={
+									settled && verification?.available && !busy
+										? () => verification.reverifyPerson(e.personId)
+										: undefined
+								}
 							/>
 							{retry && (
 								<div className="flex flex-wrap items-center gap-1 text-fg-tertiary text-xs">
@@ -298,7 +321,7 @@ export function ResultList({
 					</Text>
 					{owner && (
 						<Text
-							className="ms-auto inline-flex shrink-0 items-center gap-1 max-sm:hidden"
+							className="ms-auto inline-flex shrink-0 items-center gap-1 @max-lg:hidden"
 							size="xs"
 							title={`${STATUS_FIELD.owner}：${owner}`}
 							type="tertiary"
@@ -332,7 +355,7 @@ export function ResultList({
 			className={cn("transition-opacity", wait?.list === "dim" && "opacity-60")}
 		>
 			<NoResults
-				mode={mode}
+				composer={composer}
 				onChange={onChange}
 				onEditQuery={onEditQuery}
 				onReviseQuery={onReviseQuery}

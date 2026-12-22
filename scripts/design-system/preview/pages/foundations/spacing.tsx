@@ -8,7 +8,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "#/components/ui/table";
-import { PANEL_WIDTH } from "#/routes/s/$turnId/-components/side-panel";
+import { PANE_WIDTH } from "#/routes/s/$turnId/-lib/pane-size";
 import { originalValue } from "../../../shared/source";
 import { tokenLabel } from "../../../shared/tokens/registry";
 import { DocPage } from "../../kit/page";
@@ -56,7 +56,7 @@ function Columns() {
 			<p className="text-fg-secondary text-xs tabular-nums">
 				两段相加 {total}
 				px。导航栏默认这么宽，可拖到 {NAV_WIDTH.min}–{NAV_WIDTH.max}px
-				或收起；右栏默认 {PANEL_WIDTH.thread.fallback}px，
+				或收起；右栏默认 {PANE_WIDTH.thread.fallback}px，
 				也可以拖宽；名单那一栏占剩下的宽，名单封在版心里居中。窄于 xl
 				右栏不常驻，窄于 lg 导航栏收进宽 {px("--container-nav")}px 的抽屉。
 				从右边拉出的抽屉 {px("--container-detail")}px，人员详情的抽屉{" "}

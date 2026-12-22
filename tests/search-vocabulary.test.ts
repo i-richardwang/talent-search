@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { SearchSpec } from "#/kernel/search/spec";
+import type { SearchSpec } from "#/kernel/search/query";
 import { claim } from "./conditions";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
 
@@ -57,7 +57,7 @@ test("捞到一项的一种写法，整项的写法都算；属于它的细词�
 test("写了判据的条件同样带出整项的写法：同义写法上的经历也是要看的候选，各听各的结论", async () => {
 	const criterion = "本人做后端开发";
 	const backend = {
-		query: { conditions: [judged("后端", ["服务端"], criterion)] },
+		conditions: [judged("后端", ["服务端"], criterion)],
 	};
 	const standing = async () => {
 		const outcome = await search(backend);
@@ -80,7 +80,7 @@ test("细词和它的上级都被捞到时都算命中", async () => {
 	const criterion = "本人做运营，哪一种都算";
 	await conclude(SEARCH, criterion, true, ["V4", "V5"]);
 	const outcome = await search({
-		query: { conditions: [judged("运营", ["运营$"], criterion)] },
+		conditions: [judged("运营", ["运营$"], criterion)],
 	});
 	assert.deepEqual(
 		ids(outcome),

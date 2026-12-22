@@ -118,6 +118,7 @@ if (new Set(cases.map((c) => c.name)).size !== cases.length)
 const questionsOf = (c: Case): Question[] =>
 	c.words.map((one) => ({
 		...one,
+		writers: one.people,
 		near: c.words.filter((other) => other.word !== one.word),
 	}));
 

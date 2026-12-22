@@ -18,8 +18,8 @@
 	color: var(--color-fg-secondary);
 }
 
-.ui-filter-chip-trigger {
-	cursor: pointer;
+.ui-filter-chip-trigger,
+.ui-filter-chip-label {
 	display: inline-flex;
 	gap: 6px;
 	align-items: center;
@@ -32,8 +32,6 @@
 	color: var(--color-fg);
 	background: none;
 
-	@apply focus-ring;
-
 	&:has(~ .ui-filter-chip-clear) {
 		padding-inline-end: 6px;
 		border-start-end-radius: 0;
@@ -43,6 +41,12 @@
 	.ui-filter-chip-dashed > & {
 		color: var(--color-fg-secondary);
 	}
+}
+
+.ui-filter-chip-trigger {
+	cursor: pointer;
+
+	@apply focus-ring;
 }
 
 .ui-filter-chip-value {

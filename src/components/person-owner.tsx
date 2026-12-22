@@ -1,12 +1,11 @@
 import { useRouter } from "@tanstack/react-router";
 import { UserRoundIcon } from "lucide-react";
 import { type ReactElement, useState } from "react";
-import type { PersonOwnerSummary } from "#/capabilities/search/result";
+import type { OwnerMutation } from "#/kernel/candidates";
 import { othersProtected, protectedNotice } from "#/kernel/person-status";
-import {
-	loadOwnerCandidates,
-	setPersonOwner,
-} from "#/surfaces/rpc/talent-functions";
+import type { PersonOwnerSummary } from "#/kernel/search/result";
+import { loadOwnerCandidates } from "#/surfaces/rpc/talent-functions";
+import { changeOwner } from "./confirmed-writes";
 import { OwnerName } from "./person-status";
 import { Button } from "./ui/button";
 import {
@@ -109,18 +108,16 @@ export function OwnerMenu({
 	const [busy, setBusy] = useState(false);
 	const mine = Boolean(owner.id && owner.id === viewerId);
 	const name = <OwnerName owner={owner} viewerId={viewerId} />;
-	const assignFree = !owner.id && owner.claim !== null;
-	if (!owner.claim && !owner.canTransfer && !owner.canRelease && !assignFree)
-		return name;
+	const assignFree = !owner.id && owner.canClaim;
+	if (!owner.canClaim && !owner.canTransfer && !owner.canRelease) return name;
 
-	async function run(
-		input: Parameters<typeof setPersonOwner>[0]["data"],
-		done: string,
-	) {
+	async function run(mutation: OwnerMutation, done: string) {
 		setBusy(true);
 		try {
-			const { updated } = await setPersonOwner({ data: input });
-			if (!updated) throw new Error("对方看不到这位候选人，或已有同事在跟进");
+			const changed = await changeOwner(mutation);
+			if (!changed) return;
+			if (!changed.updated)
+				throw new Error("对方看不到这位候选人，或已有同事在跟进");
 			toast.success(done);
 			await (onChanged ? onChanged() : router.invalidate());
 		} catch (error) {
@@ -128,23 +125,6 @@ export function OwnerMenu({
 		} finally {
 			setBusy(false);
 		}
-	}
-
-	function claim() {
-		if (owner.claim === "confirm") {
-			confirmModal({
-				content: `${protectedNotice(owner.name)}。接手前先和对方沟通，免得重复打扰候选人。`,
-				okText: "接手",
-				onOk: () =>
-					run(
-						{ action: "claim", confirmTakeover: true, personId },
-						"已接手跟进",
-					),
-				title: "接手跟进？",
-			});
-			return;
-		}
-		void run({ action: "claim", personId }, owner.id ? "已接手跟进" : "已认领");
 	}
 
 	function release() {
@@ -158,11 +138,15 @@ export function OwnerMenu({
 
 	const items = (colleagues: Colleagues): DropdownItem[] => {
 		const list: DropdownItem[] = [];
-		if (owner.claim) {
+		if (owner.canClaim) {
 			const item = {
 				key: "claim",
 				label: owner.id ? "接手" : "认领",
-				onClick: claim,
+				onClick: () =>
+					void run(
+						{ action: "claim", personId },
+						owner.id ? "已接手跟进" : "已认领",
+					),
 			};
 			list.push(
 				othersProtected(owner, viewerId)

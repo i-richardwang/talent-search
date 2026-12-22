@@ -13,6 +13,9 @@ after(stop);
 const { pool } = await import("#/platform/db");
 const { withDeployment } = await import("#/platform/runtime/deployment");
 const { actorOf } = await import("#/platform/auth/access");
+const { authenticateApiToken, createApiToken } = await import(
+	"#/platform/auth/api-tokens"
+);
 const { COMMANDS } = await import("#/capabilities/catalog");
 const { defineCommand } = await import("#/capabilities/registry");
 const {
@@ -105,8 +108,12 @@ function surfaceOf(poolAccess: PoolAccess) {
 	const properties = (json as { properties?: Record<string, unknown> } | null)
 		?.properties;
 	return {
-		copilotTools: queriesFor(actor, "copilot").map((q) => q.toolName),
-		mcpTools: queriesFor(actor, "mcp").map((q) => q.toolName),
+		copilotTools: queriesFor(actor, "copilot", { zone: "workspace" }).map(
+			(q) => q.toolName,
+		),
+		mcpTools: queriesFor(actor, "mcp", { zone: "workspace" }).map(
+			(q) => q.toolName,
+		),
 		mcpOps: ops ? kindsIn(z.toJSONSchema(ops)) : [],
 		copilotOps: kindsIn(properties?.operations),
 		copilotDrafts: kindsIn(properties?.ambiguous),
@@ -252,8 +259,10 @@ test("删除类命令只在界面上逐条执行，类型与运行时都拦住�
 		// @ts-expect-error 删除类命令不能投射到外部入口
 		channels: ["ui", "mcp"],
 		input: z.object({}),
-		commit: async () => ({
+		execute: async () => ({
 			status: "applied",
+			target: "",
+			diff: [],
 			message: "",
 			people: [],
 			result: null,
@@ -295,28 +304,70 @@ test("只读能力按声明写审计：令牌拿到名单先记访问，读详�
 		).rows;
 	await withDeployment(EDITIONS.workbench, async () => {
 		const session = sessionOf("operate");
-		const token = tokenOf("read");
-		await executeQuery(findPeople, session, "copilot", { q: "能力员工" });
+		const issued = await createApiToken(OWNER, {
+			name: "合成只读令牌",
+			scope: "read",
+			expiresInDays: 30,
+		});
+		const token = await authenticateApiToken(issued.token);
+		assert.ok(token);
+		await executeQuery(
+			findPeople,
+			session,
+			"copilot",
+			{ q: "能力员工" },
+			{ zone: "workspace" },
+		);
 		assert.deepEqual(await events("view"), []);
-		await executeQuery(findPeople, token, "mcp", { q: "能力员工" });
-		await executeQuery(findPeople, token, "mcp", { q: "查无此人" });
+		await executeQuery(
+			findPeople,
+			token,
+			"mcp",
+			{ q: "能力员工" },
+			{ zone: "workspace" },
+		);
+		await executeQuery(
+			findPeople,
+			token,
+			"mcp",
+			{ q: "查无此人" },
+			{ zone: "workspace" },
+		);
 		assert.deepEqual(await events("view"), [
 			{ text: null, person_ids: ["CAP-E1"] },
 		]);
-		await executeQuery(getPersonProfile, session, "copilot", {
-			personId: "CAP-E1",
-		});
+		await executeQuery(
+			getPersonProfile,
+			session,
+			"copilot",
+			{
+				personId: "CAP-E1",
+			},
+			{ zone: "workspace" },
+		);
 		assert.equal((await events("view")).length, 2);
-		const found = await executeQuery(searchTalent, token, "mcp", {
-			what: ["能力"],
-		});
+		const found = await executeQuery(
+			searchTalent,
+			token,
+			"mcp",
+			{
+				what: ["能力"],
+			},
+			{ zone: "workspace" },
+		);
 		assert.equal(found.total, 1);
 		assert.deepEqual(await events("search"), [
 			{ text: "能力", person_ids: null },
 		]);
 		assert.deepEqual((await events("view")).at(-1)?.person_ids, ["CAP-E1"]);
 		await assert.rejects(
-			executeQuery(listCandidates, sessionOf("none"), "mcp", {}),
+			executeQuery(
+				listCandidates,
+				sessionOf("none"),
+				"mcp",
+				{},
+				{ zone: "workspace" },
+			),
 			/需要外部人才库查看权限/,
 		);
 		assert.equal((await events("view")).length, 3);
@@ -334,11 +385,19 @@ test("只读能力按声明写审计：令牌拿到名单先记访问，读详�
 		assert.equal((await events("view")).length, 4, "找不到人不记访问");
 		for (const channel of ["copilot", "mcp"] as const)
 			await assert.rejects(
-				executeQuery(personPage, session, channel, { personId: "CAP-E1" }),
+				executeQuery(
+					personPage,
+					session,
+					channel,
+					{ personId: "CAP-E1" },
+					{ zone: "workspace" },
+				),
 				/只能在页面上/,
 			);
 		assert.equal(
-			queriesFor(session, "copilot").some((q) => q.id === personPage.id),
+			queriesFor(session, "copilot", { zone: "workspace" }).some(
+				(q) => q.id === personPage.id,
+			),
 			false,
 		);
 	});
@@ -356,7 +415,9 @@ test("模型所在的信任区只拿得到它能承接的工具：blind 区只�
 		const workspace = queriesFor(actor, "copilot", { zone: "workspace" });
 		assert.deepEqual(
 			workspace.map((q) => q.toolName),
-			queriesFor(actor, "copilot").map((q) => q.toolName),
+			queriesFor(actor, "copilot", { zone: "workspace" }).map(
+				(q) => q.toolName,
+			),
 		);
 		assert.ok(
 			workspace.some((q) => q.toolName === "find_people") &&
@@ -381,14 +442,55 @@ test("模型所在的信任区只拿得到它能承接的工具：blind 区只�
 			{ zone: "blind" },
 		);
 		assert.equal(overview.kind, "overview");
-		const levels = await executeQuery(discoverCatalog, actor, "mcp", {
-			relation: "person",
-			column: "education",
-		});
+		const levels = await executeQuery(
+			discoverCatalog,
+			actor,
+			"mcp",
+			{
+				relation: "person",
+				column: "education",
+			},
+			{ zone: "workspace" },
+		);
 		assert.equal(levels.kind, "values");
-		const unknown = await executeQuery(discoverCatalog, actor, "mcp", {
-			relation: "nowhere",
-		});
+		const unknown = await executeQuery(
+			discoverCatalog,
+			actor,
+			"mcp",
+			{
+				relation: "nowhere",
+			},
+			{ zone: "workspace" },
+		);
 		assert.equal(unknown.kind, "problem");
 	});
+});
+
+test("交给调用方的错误：业务拒绝与参数错误原样，数据库异常只留通用说明", async (t) => {
+	const { failureMessage, publicError, GENERIC_FAILURE } = await import(
+		"#/capabilities/errors"
+	);
+	const { DomainError } = await import("#/kernel/errors");
+	t.mock.method(console, "error", () => {});
+	const refusal = new DomainError("仅清单创建人可以删除清单");
+	assert.equal(publicError(refusal), refusal);
+	const invalid = z.object({ name: z.string() }).safeParse({});
+	assert.ok(!invalid.success);
+	assert.equal(publicError(invalid.error), invalid.error);
+	assert.match(failureMessage(invalid.error), /^参数不正确：name /);
+
+	const database = await pool
+		.query("insert into audit_event (action) values ('synthetic-action')")
+		.then(
+			() => null,
+			(error: unknown) => error,
+		);
+	assert.ok(database instanceof Error);
+	assert.match(database.message, /audit_event/);
+	for (const leaked of [database, new Error("内部状态：synthetic_table")]) {
+		const shown = publicError(leaked);
+		assert.equal(shown.message, GENERIC_FAILURE);
+		assert.equal(failureMessage(leaked), GENERIC_FAILURE);
+		assert.doesNotMatch(String(shown.stack), /audit_event|synthetic_table/);
+	}
 });

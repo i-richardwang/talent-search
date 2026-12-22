@@ -1,7 +1,8 @@
 import { AppNavDrawer } from "#/components/ui/app-layout";
 import { Button } from "#/components/ui/button";
-import { historyKey } from "../-lib/recent";
-import { useHistory } from "../-lib/recents";
+import { useViewerPermissions } from "#/components/viewer-permissions";
+import { historyKey } from "#/kernel/history";
+import { useHistory } from "../-lib/history";
 import { LoadFailed, RecentItem } from "./recent-item";
 
 export function AllRecentsDrawer({
@@ -13,7 +14,8 @@ export function AllRecentsDrawer({
 	onClose: () => void;
 	anchored: boolean;
 }) {
-	const { page, copilot, moreFailed, reload, more } = useHistory();
+	const { page, moreFailed, reload, more } = useHistory();
+	const { copilot } = useViewerPermissions();
 
 	return (
 		<AppNavDrawer

@@ -18,10 +18,7 @@ import {
 import { abilitiesOf, isAdmin, type PoolAccess } from "#/kernel/auth";
 import { ALL_MODULES } from "#/kernel/modules";
 import { pageAt, tablePage } from "#/kernel/paging";
-import {
-	isListPending,
-	listSearchParams,
-} from "#/routes/-components/admin-page";
+import { listSearchParams } from "#/routes/-components/admin-page";
 import {
 	candidateSearch,
 	readOnlyCandidateRedirect,
@@ -41,7 +38,7 @@ const NOOP_ACTIONS: CandidateActions = {
 	decide: async () => {},
 	upload: async () => {},
 	draftTouch: async (_person, text, today) => ({ touched: today, notes: text }),
-	recordTouch: async () => {},
+	saveTouch: async () => true,
 	refresh: () => {},
 };
 
@@ -79,57 +76,6 @@ async function renderAt(
 		</ViewerPermissions>,
 	);
 }
-
-describe("isListPending", () => {
-	test("同一列表页换查询参数且处于 pending 时返回 true", () => {
-		assert.equal(
-			isListPending("/candidates", {
-				status: "pending",
-				location: { pathname: "/candidates", searchStr: "?tab=imports" },
-				resolvedLocation: { pathname: "/candidates", searchStr: "" },
-			}),
-			true,
-		);
-	});
-
-	test("已完成、原地刷新（轮询 invalidate）、打开详情或切去别页都返回 false", () => {
-		assert.equal(
-			isListPending("/candidates", {
-				status: "idle",
-				location: { pathname: "/candidates", searchStr: "?tab=imports" },
-				resolvedLocation: { pathname: "/candidates", searchStr: "" },
-			}),
-			false,
-		);
-		assert.equal(
-			isListPending("/candidates", {
-				status: "pending",
-				location: { pathname: "/candidates", searchStr: "?tab=imports" },
-				resolvedLocation: {
-					pathname: "/candidates",
-					searchStr: "?tab=imports",
-				},
-			}),
-			false,
-		);
-		assert.equal(
-			isListPending("/data", {
-				status: "pending",
-				location: { pathname: "/data/P01", searchStr: "?q=a" },
-				resolvedLocation: { pathname: "/data", searchStr: "?q=a" },
-			}),
-			false,
-		);
-		assert.equal(
-			isListPending("/candidates", {
-				status: "pending",
-				location: { pathname: "/data", searchStr: "?page=2" },
-				resolvedLocation: { pathname: "/candidates", searchStr: "" },
-			}),
-			false,
-		);
-	});
-});
 
 describe("外部人才库等待态渲染", () => {
 	const emptyBoard = {

@@ -3,7 +3,9 @@ import { test } from "node:test";
 import {
 	aggregatePersonVerification,
 	type ClaimStatus,
+	claimStatusOf,
 	needsVerification,
+	personStatusOf,
 	segmentConclusions,
 	type VerificationClaim,
 } from "#/kernel/search/verification";
@@ -49,6 +51,7 @@ test("段落按符合、边界、待核验、不符合的优先级汇总，同�
 					{ conditionId: "must", mode: "must", segments: segmentsOf(values) },
 				]).claims;
 				assert.equal(result?.status, expected);
+				assert.equal(result?.complete, !values.includes("pending"));
 				const index = expected === "unfit" ? 0 : values.lastIndexOf(expected);
 				assert.equal(
 					result?.experienceId,
@@ -76,6 +79,7 @@ test("段落按符合、边界、待核验、不符合的优先级汇总，同�
 				conditionId: "boost",
 				mode: "boost",
 				status: "absent",
+				complete: true,
 				experienceId: null,
 				score: null,
 				quote: null,
@@ -185,4 +189,56 @@ test("逐段结论只列已有结论的段，条件与经历一一对应", () =>
 			["one", 3, "unfit"],
 		],
 	);
+});
+
+test("已有结论与要不要接着核验分开：还有段没核验时，结论先按已知的最好证据给，核验继续", () => {
+	const person = (
+		mode: VerificationClaim["mode"],
+		statuses: Parameters<typeof segmentsOf>[0],
+	) =>
+		aggregatePersonVerification("x", [
+			{ conditionId: mode, mode, segments: segmentsOf(statuses) },
+		]);
+	// 必须项：边界 + 未核验，剩下那段可能符合，所以不能停在边界。
+	const must = person("must", ["borderline", "pending"]);
+	assert.equal(must.status, "borderline");
+	assert.equal(must.claims[0]?.experienceId, 1);
+	assert.equal(must.claims[0]?.complete, false);
+	assert.ok(needsVerification(must));
+	assert.equal(person("must", ["borderline", "fit"]).status, "fit");
+	// 排除项：边界 + 未核验，剩下那段若踩中，这个人就是不符。
+	const exclude = person("exclude", ["borderline", "pending"]);
+	assert.equal(exclude.status, "borderline");
+	assert.ok(needsVerification(exclude));
+	assert.equal(person("exclude", ["borderline", "fit"]).status, "unfit");
+	// 已经符合也把剩下的段核验完：逐段结论影响名次与依据。
+	const settled = person("must", ["fit", "pending"]);
+	assert.equal(settled.status, "fit");
+	assert.ok(needsVerification(settled));
+	for (const statuses of [
+		["fit"],
+		["borderline", "unfit"],
+		["unfit", "unfit"],
+	] as const)
+		assert.ok(!needsVerification(person("must", statuses)));
+	assert.ok(!needsVerification(aggregatePersonVerification("x", [])));
+});
+
+test("一条条件和一个人的结论各有一个共用算法，名次沉底与核验结论同源", () => {
+	assert.equal(claimStatusOf([]), "absent");
+	assert.equal(claimStatusOf([null, "unfit"]), "pending");
+	assert.equal(claimStatusOf(["unfit", "borderline", null]), "borderline");
+	assert.equal(claimStatusOf(["unfit", "unfit"]), "unfit");
+	for (const must of states)
+		for (const exclude of states)
+			assert.equal(
+				personStatusOf([
+					{ mode: "must", status: must },
+					{ mode: "exclude", status: exclude },
+				]),
+				aggregatePersonVerification("x", [
+					claim("must", must),
+					claim("exclude", exclude),
+				]).status,
+			);
 });

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { compileConditions } from "#/capabilities/search/compile";
-import { emptyReason, inactiveReason } from "#/capabilities/search/empty";
-import type { SearchFilters } from "#/capabilities/search/params";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { emptyReason, inactiveReason } from "#/kernel/search/empty";
+import type { SearchFilters } from "#/kernel/search/params";
+import { legacyCondition, withIds } from "#/kernel/search/query";
 
 const UNMET = { kind: "unmet", nobody: [] };
 
@@ -20,7 +20,7 @@ function why(args: {
 }
 
 const inactive = (query: string) =>
-	inactiveReason(compileConditions(parseQuery(query)));
+	inactiveReason({ conditions: parseQuery(query) });
 
 test("有人就没有成因：要不要画空态和空态说什么是同一个问题", async () => {
 	assert.equal(await why({ total: 3 }), null);
@@ -32,7 +32,18 @@ describe("没有启用的条件", () => {
 		assert.deepEqual(inactive("~-实习"), { kind: "allDisabled" });
 	});
 
-	test("一个条件都没解析出来", () => {
+	test("全是换不成的旧条件：说旧条件停用了；还有 HR 自己停用的，就还能启用", () => {
+		const legacy = withIds([legacyCondition({ label: "校名很长" })]);
+		assert.deepEqual(inactiveReason({ conditions: legacy }), {
+			kind: "allLegacy",
+		});
+		assert.deepEqual(
+			inactiveReason({ conditions: [...legacy, ...parseQuery("~渠道运营")] }),
+			{ kind: "allDisabled" },
+		);
+	});
+
+	test("一个条件都没有", () => {
 		assert.deepEqual(inactive(""), { kind: "noConditions" });
 	});
 });

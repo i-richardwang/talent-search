@@ -7,8 +7,8 @@ import {
 	useState,
 } from "react";
 import { ownerActions, type TouchTakeover } from "#/kernel/candidates";
+import type { PersonCard } from "#/kernel/person";
 import {
-	daysFrom,
 	intentOf,
 	othersProtected,
 	protectedNotice,
@@ -16,7 +16,6 @@ import {
 } from "#/kernel/person-status";
 import type { MemberStage } from "#/kernel/sourcing-list";
 import { TOUCH_INTENTS, type Touch } from "#/kernel/touch";
-import type { PersonCard } from "#/platform/db/schema";
 import { type CurrentOwner, OwnerMenu } from "./person-owner";
 import {
 	DayText,
@@ -45,13 +44,16 @@ import { toast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
 import { useViewerPermissions } from "./viewer-permissions";
 
+/** 返回 false 表示用户在确认接手时放弃了，什么都没有保存。 */
+export type SaveTouch = (
+	personId: string,
+	touch: Touch,
+	takeover?: TouchTakeover,
+) => Promise<boolean>;
+
 type RosterValue = {
 	today: string;
-	saveTouch?: (
-		personId: string,
-		touch: Touch,
-		takeover?: TouchTakeover,
-	) => Promise<void>;
+	saveTouch?: SaveTouch;
 	refresh: () => Promise<void> | void;
 };
 
@@ -92,28 +94,22 @@ function ownerOf(person: RosterPerson): CurrentOwner {
 	};
 }
 
-function touchOf(
-	person: RosterPerson,
-	today: string,
-	change: Partial<Touch>,
-): Touch {
-	const intent = TOUCH_INTENTS.find((v) => v === person.touchIntent) ?? null;
-	// 已过期的下次跟进视为本次已完成，不再沿用
-	const nextFollowUp =
-		person.nextFollowUpAt && daysFrom(person.nextFollowUpAt, today) >= 0
-			? person.nextFollowUpAt
-			: null;
+/**
+ * 名单上直接改意向或下次跟进：只改这一项，另一项沿用现状（过期的下次跟进也照旧留着，仍在待跟进里）。
+ * 不填联系日期，这不是一次新的联系。
+ */
+function touchOf(person: RosterPerson, change: Partial<Touch>): Touch {
 	return {
-		intent,
-		nextFollowUp,
+		intent: TOUCH_INTENTS.find((v) => v === person.touchIntent) ?? null,
+		nextFollowUp: person.nextFollowUpAt,
 		notes: "",
-		touched: today,
+		touched: null,
 		...change,
 	};
 }
 
 function useSaveTouch(person: RosterPerson) {
-	const { saveTouch, refresh, today } = useRoster();
+	const { saveTouch, refresh } = useRoster();
 	const { abilities } = useViewerPermissions();
 	if (
 		!saveTouch ||
@@ -123,7 +119,7 @@ function useSaveTouch(person: RosterPerson) {
 		return null;
 	return async (change: Partial<Touch>, done: string) => {
 		try {
-			await saveTouch(person.personId, touchOf(person, today, change));
+			if (!(await saveTouch(person.personId, touchOf(person, change)))) return;
 			toast.success(done);
 		} catch (error) {
 			toast.error(
@@ -302,7 +298,6 @@ export function OwnerCell({ person }: { person: RosterPerson }) {
 							{
 								external: true,
 								ownerId: person.ownerId,
-								ownerProtected: person.ownerProtected,
 							},
 							{
 								admin: viewer.admin,
@@ -438,9 +433,11 @@ export function TouchDialog({
 					onCancel={onClose}
 					owner={ownerOf(person)}
 					save={async (touch, takeover) => {
-						await saveTouch(person.personId, touch, takeover);
+						if (!(await saveTouch(person.personId, touch, takeover)))
+							return false;
 						onClose();
 						await refresh();
+						return true;
 					}}
 				/>
 			</ModalBody>

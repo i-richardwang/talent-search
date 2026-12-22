@@ -16,11 +16,16 @@ import {
 	unanswered,
 	understood,
 } from "#/kernel/search/intent";
-import type { Query } from "#/kernel/search/query";
 import {
+	CONDITION_MAX,
 	contentKey,
+	type DraftCondition,
 	identityKey,
+	isLegacy,
 	type QueryCondition,
+	readWhereDraft,
+	type SearchSpec,
+	type WhereDraft,
 } from "#/kernel/search/query";
 import type {
 	Discovery,
@@ -31,32 +36,43 @@ import type {
 	SubmitIssue,
 	TraceStep,
 } from "#/kernel/search/trace";
+import { conditionFromWhere } from "#/platform/db/sandbox";
 
 export const SUBMIT = "submit" as const;
 
 const FOUND_SHOWN = 8;
 
-function probeReply(tried: Trial) {
+function probeReply(tried: Trial, refused: readonly Refused[]) {
 	return {
-		conditions: tried.conditions.map(({ condition, people, problem }) => ({
-			label: condition.label,
-			mode: condition.mode,
-			people,
-			problem,
-		})),
-		total: tried.total,
-		...(tried.overflow.length > 0 && { tooBroad: tried.overflow }),
+		conditions: [
+			...tried.conditions.map(({ condition, people, problem }) => ({
+				label: condition.label,
+				mode: condition.mode,
+				people,
+				problem,
+			})),
+			...refused.map((r) => ({ ...r, people: null })),
+		],
+		...(refused.length > 0
+			? { total: null }
+			: {
+					total: tried.total,
+					...(tried.overflow.length > 0 && { tooBroad: tried.overflow }),
+				}),
 	};
 }
 
-function probeTrace(tried: Trial): Probe {
+function probeTrace(tried: Trial, refused: readonly Refused[]): Probe {
 	return {
-		conditions: tried.conditions.map(({ condition, people, problem }) => ({
-			label: condition.label,
-			mode: condition.mode,
-			people: problem === null ? people : null,
-		})),
-		total: tried.total,
+		conditions: [
+			...tried.conditions.map(({ condition, people, problem }) => ({
+				label: condition.label,
+				mode: condition.mode,
+				people: problem === null ? people : null,
+			})),
+			...refused.map(({ label, mode }) => ({ label, mode, people: null })),
+		],
+		total: refused.length > 0 ? null : tried.total,
 	};
 }
 
@@ -98,9 +114,40 @@ function discoveryTrace(discovery: Discovery): DiscoveryTrace {
 	}
 }
 
-export async function trial(query: Query, rootTurnId: string) {
-	const result = await probeQuery(query, rootTurnId);
-	const byId = new Map(query.conditions.map((c) => [c.id, c]));
+type Refused = Pick<WhereDraft, "label" | "mode"> & { problem: string };
+
+/** 模型写的条件在这里变成判断树；写不成的逐条说明怎么改，一条都不悄悄丢，也不进入后面的任何一步。 */
+async function lowered(
+	written: Submission["conditions"],
+	base: readonly QueryCondition[],
+): Promise<{ drafts: DraftCondition[]; refused: Refused[] }> {
+	const ids = new Set(written.map((c) => c.id));
+	const room =
+		CONDITION_MAX - base.filter((c) => isLegacy(c) && !ids.has(c.id)).length;
+	const drafts: DraftCondition[] = [];
+	const refused: Refused[] = [];
+	for (const [i, one] of written.entries()) {
+		const refuse = (problem: string) =>
+			refused.push({ label: one.label, mode: one.mode, problem });
+		if (i >= room) {
+			refuse(`一次最多写 ${room} 条，这是第 ${i + 1} 条：和别的合并，或去掉`);
+			continue;
+		}
+		const draft = readWhereDraft(one);
+		if (!draft.ok) {
+			refuse(draft.problem);
+			continue;
+		}
+		const read = await conditionFromWhere(draft.value);
+		if (read.ok) drafts.push(read.condition);
+		else refuse(read.problem);
+	}
+	return { drafts, refused };
+}
+
+export async function trial(spec: SearchSpec, rootTurnId: string) {
+	const result = await probeQuery(spec, rootTurnId);
+	const byId = new Map(spec.conditions.map((c) => [c.id, c]));
 	return {
 		conditions: result.conditions.flatMap(({ id, people, problem }) => {
 			const condition = byId.get(id);
@@ -109,7 +156,7 @@ export async function trial(query: Query, rootTurnId: string) {
 				: [];
 		}),
 		total: result.total,
-		overflow: query.conditions
+		overflow: spec.conditions
 			.filter((c) => result.overflow.includes(c.id))
 			.map((c) => c.label),
 	};
@@ -121,13 +168,29 @@ type Problem = SubmitIssue & { message: string };
 
 type Checked = { result: Understood; hard: Problem[]; soft: Problem[] };
 
+/** 原样显示给 HR 的每一句话。 */
+function shownTexts({ spec, notes }: Understood) {
+	const { current, others } = notes?.choices ?? { current: null, others: [] };
+	return [
+		...spec.conditions.map((c) => ({ where: "label", text: c.label })),
+		{ where: "note 的 says", text: notes?.says },
+		{ where: "note 的 current", text: current },
+		...others.flatMap((o) => [
+			{ where: "note 的 options 里的 label", text: o.label },
+			{ where: "note 的 options 里的 detail", text: o.detail },
+		]),
+	].flatMap(({ where, text }) => (text ? [{ where, text }] : []));
+}
+
 async function checkSubmission(
 	submitted: Submission,
 	base: readonly QueryCondition[],
 	rootTurnId: string,
+	said: string,
 ): Promise<Checked> {
-	const result = understood(submitted, base);
-	const table = result.query.conditions;
+	const { drafts, refused } = await lowered(submitted.conditions, base);
+	const result = understood(drafts, submitted.note, base);
+	const table = result.spec.conditions;
 	const known = new Set(base.map(identityKey));
 	const isNew = (c: QueryCondition) => !known.has(identityKey(c));
 	const hard = new Map<string, Problem>();
@@ -141,22 +204,18 @@ async function checkSubmission(
 			message:
 				"note 的 options 一项都用不上：写了 options 就要写 current，说现在这份条件是按哪种理解找的；每一项的 label 是 HR 会说的另一句回答",
 		});
-	const dropped = submitted.conditions.length - table.length;
-	if (dropped > 0)
-		add(hard, {
-			kind: "form",
-			subject: null,
-			message: `有 ${dropped} 条条件形状不对被丢掉了：每条要有 label、mode、from、where；exclude 只用于 experience；seek、minMonths 只写在 experience 上，seek 的 patterns 和 criterion 至少写一样`,
-		});
-	for (const c of table) {
-		const leaked = internalWordsIn(c.label);
+	for (const { where, text } of shownTexts(result)) {
+		// HR 自己说过的词是业务用语：要找做过大模型的人，条件里就得写模型。
+		const leaked = internalWordsIn(text).filter((word) => !said.includes(word));
 		if (leaked.length > 0)
 			add(hard, {
 				kind: "wording",
 				// 避免将泄漏的内部术语写入面向用户的 trace（见 `SubmitIssue`）
 				subject: null,
-				message: `「${c.label}」的 label 原样显示给 HR，不要用「${leaked.join("、")}」这样的词`,
+				message: `${where}「${text}」原样显示给 HR，不要用「${leaked.join("、")}」这样的词`,
 			});
+	}
+	for (const c of table) {
 		if (c.seek && !c.seek.criterion && isNew(c))
 			add(hard, {
 				kind: "form",
@@ -164,28 +223,31 @@ async function checkSubmission(
 				message: `「${c.label}」的 seek 没写 criterion：写清楚什么样的经历算、什么不算`,
 			});
 	}
-	const tried = await trial({ conditions: table }, rootTurnId);
+	const unrunnable = (label: string, problem: string) =>
+		add(hard, {
+			kind: "unrunnable",
+			subject: label,
+			message: `「${label}」写不对，原样再提交也不收：${problem}`,
+		});
+	for (const { label, problem } of refused) unrunnable(label, problem);
+	const tried = await trial(result.spec, rootTurnId);
 	for (const { condition: c, people, problem } of tried.conditions) {
-		if (problem) {
-			add(hard, {
-				kind: "unrunnable",
-				subject: c.label,
-				message: `「${c.label}」写不对，原样再提交也不收：${problem}`,
-			});
-		} else if (people === 0 && isNew(c) && c.mode !== "exclude")
+		if (problem) unrunnable(c.label, problem);
+		else if (people === 0 && isNew(c) && c.mode !== "exclude")
 			add(soft, {
 				kind: "unfound",
 				subject: c.label,
 				message: `「${c.label}」一个人都找不到，这不是条件写错。如果只是叫法没对上，用 find 核对后改正则；如果条件已准确表达 HR 的要求，照原样再提交。不要为得到结果拆开同一段经历的要求、删除限定或换成其他要求；哪一项没有人名单上会说，note 里不用说`,
 			});
 	}
-	for (const label of tried.overflow)
-		add(soft, {
+	// 有条件没写成时试跑的不是完整的表，宽不宽等改好再说
+	for (const label of refused.length > 0 ? [] : tried.overflow)
+		add(hard, {
 			kind: "tooBroad",
 			subject: label,
-			message: `「${label}」找出的经历太多，名单出不来：写得更具体一些`,
+			message: `「${label}」找出的经历太多，名单出不来，原样再提交也不收：正则换成更具体的说法，或在 where 里收窄范围`,
 		});
-	const failure = unanswered(submitted, result);
+	const failure = unanswered(result);
 	if (failure && hard.size === 0)
 		add(hard, { kind: "form", subject: null, message: failure });
 	return {
@@ -199,17 +261,28 @@ export function agentTools({
 	base,
 	record,
 	rootTurnId,
+	said = [],
 }: {
 	base: readonly QueryCondition[];
 	record: (step: TraceStep) => Promise<void>;
 	rootTurnId: string;
+	/** HR 在这次搜索里说过的话；其中的词可以原样出现在给 HR 看的文字里。 */
+	said?: readonly string[];
 }) {
+	const spoken = [...said, ...base.map((c) => c.label)].join("\n");
 	let last: {
 		submitted: Submission;
 		checked: Checked;
 		passed: boolean;
 	} | null = null;
 	const answered = new Map<string, Promise<unknown>>();
+	// 查询类工具同一步里并行，提交要对照上一次的内容，逐个来。
+	let submitting: Promise<unknown> = Promise.resolve();
+	const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+		const mine = submitting.then(work);
+		submitting = mine.catch(() => {});
+		return mine;
+	};
 
 	const once = <T>(key: string, look: () => Promise<T>): Promise<T> => {
 		const hit = answered.get(key);
@@ -269,55 +342,62 @@ export function agentTools({
 				"试跑完整条件表，返回各条件的独立命中人数、名单总人数与执行问题。",
 			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
 			execute: async ({ conditions }) => {
-				const { query } = understood({ conditions }, base);
+				const { drafts, refused } = await lowered(conditions, base);
+				const { spec } = understood(drafts, null, base);
 				// 缓存键需包含 label，防止仅修改标签时命中旧响应
-				const key = query.conditions.map((c) => [c.label, contentKey(c)]);
+				const key = spec.conditions.map((c) => [c.label, contentKey(c)]);
 				const tried = await once(JSON.stringify(["probe", key]), () =>
-					trial(query, rootTurnId),
+					trial(spec, rootTurnId),
 				);
 				await record({
 					at: Date.now(),
 					tool: "probe",
-					probe: probeTrace(tried),
+					probe: probeTrace(tried, refused),
 				});
-				return probeReply(tried);
+				return probeReply(tried, refused);
 			},
 		}),
 		[SUBMIT]: tool({
 			description:
-				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“无人匹配”或“范围过宽”且符合用户明确要求时，原样重交可通过；语法、形状、用词等硬错误原样重交仍会被拒。",
+				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“无人匹配”且条件已准确表达用户要求时，原样重交可通过；语法、形状、用词、范围过宽等硬错误原样重交仍会被拒。",
 			inputSchema: submissionSchema,
-			execute: async (submitted) => {
-				const resubmitted =
-					last !== null &&
-					JSON.stringify(last.submitted) === JSON.stringify(submitted);
-				const checked = await checkSubmission(submitted, base, rootTurnId);
-				const problems = resubmitted
-					? checked.hard
-					: [...checked.hard, ...checked.soft];
-				last = {
-					submitted,
-					checked,
-					passed: problems.length === 0,
-				};
-				if (last.passed) return { passed: true };
-				await record({
-					at: Date.now(),
-					tool: SUBMIT,
-					issues: problems.map(({ kind, subject }) => ({ kind, subject })),
-				});
-				return { passed: false, problems: problems.map((p) => p.message) };
-			},
+			execute: (submitted) =>
+				inTurn(async () => {
+					const resubmitted =
+						last !== null &&
+						JSON.stringify(last.submitted) === JSON.stringify(submitted);
+					const checked = await checkSubmission(
+						submitted,
+						base,
+						rootTurnId,
+						spoken,
+					);
+					const problems = resubmitted
+						? checked.hard
+						: [...checked.hard, ...checked.soft];
+					last = {
+						submitted,
+						checked,
+						passed: problems.length === 0,
+					};
+					if (last.passed) return { passed: true };
+					await record({
+						at: Date.now(),
+						tool: SUBMIT,
+						issues: problems.map(({ kind, subject }) => ({ kind, subject })),
+					});
+					return { passed: false, problems: problems.map((p) => p.message) };
+				}),
 		}),
 	};
 	return {
 		base,
 		tools,
 		passed: () => last?.passed ?? false,
-		/** 步数耗尽时允许忽略软问题发布末次提交，仅硬错误拒绝。 */
+		/** 步数耗尽时交回末次提交：找不到人也是合法的结果，照样发布；有硬错误的不发布，没理解成要如实说。 */
 		answer: (): { result: Understood } | { error: string } | null => {
 			if (!last) return null;
-			const { result, hard } = last.checked;
+			const { hard, result } = last.checked;
 			return hard.length > 0
 				? { error: hard.map((problem) => problem.message).join("；") }
 				: { result };

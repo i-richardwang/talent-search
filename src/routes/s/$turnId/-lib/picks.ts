@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useReducer, useRef } from "react";
+import { useViewerPermissions } from "#/components/viewer-permissions";
+import type { Claim } from "#/kernel/search/query";
 import type {
 	RankedResult,
 	ResultPerson,
 	SearchOutcome,
-} from "#/capabilities/search/result";
-import { useViewerPermissions } from "#/components/viewer-permissions";
-import type { Claim } from "#/kernel/search/query";
+} from "#/kernel/search/result";
 import { type ClaimLine, claimLines } from "./claim-lines";
 
 export type Pick = { personId: string; name: string; rank: number };

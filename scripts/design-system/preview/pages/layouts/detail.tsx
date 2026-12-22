@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { WorkspaceSplit } from "#/components/ui/app-layout";
 import { PageHeader } from "#/routes/-components/page-header";
 import { PersonProfilePage } from "#/routes/p/$personId";
 import {
@@ -6,7 +7,6 @@ import {
 	PersonNotFound,
 	PersonPending,
 } from "#/routes/s/$turnId/-components/person";
-import { SidePanel } from "#/routes/s/$turnId/-components/side-panel";
 import { Segmented } from "../../kit/segmented";
 import { Routed } from "../../routed";
 import { useSampleTouches } from "../../samples/contacts";
@@ -77,20 +77,20 @@ export function DetailPage() {
 				{state === "profile" && data ? (
 					<PersonProfilePage data={data} key={personId} today={SAMPLE_TODAY} />
 				) : (
-					<div className="flex min-h-0 flex-1 justify-center">
-						<SidePanel
-							conversation={null}
-							detail={
-								state === "loaded" ? (
-									<PersonPane personId={personId} />
-								) : state === "pending" ? (
-									<PersonPending />
-								) : (
-									<PersonNotFound />
-								)
-							}
-						/>
-					</div>
+					<WorkspaceSplit
+						detail={
+							state === "loaded" ? (
+								<PersonPane personId={personId} />
+							) : state === "pending" ? (
+								<PersonPending />
+							) : (
+								<PersonNotFound />
+							)
+						}
+						label="人员详情"
+					>
+						{null}
+					</WorkspaceSplit>
 				)}
 			</Shell>
 		</Routed>

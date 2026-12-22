@@ -74,18 +74,29 @@
 	background: var(--color-container);
 }
 
+/* 页面正文的栅格按工作区或列表栏的宽度排，不按视口：导航与助手开着时也不会挤坏。 */
 .ui-app-workspace {
 	isolation: isolate;
+	container: workspace / inline-size;
 	position: relative;
 	display: flex;
 	flex: 1;
-	flex-direction: row;
+	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
 	overflow: hidden;
 }
 
+.ui-app-split {
+	display: flex;
+	flex: 1;
+	flex-direction: row;
+	min-width: 0;
+	min-height: 0;
+}
+
 .ui-app-workspace-main {
+	container-type: inline-size;
 	position: relative;
 	display: flex;
 	flex: 1;
@@ -98,27 +109,50 @@
 .ui-app-workspace-detail {
 	display: flex;
 	flex: none;
-	flex-direction: column;
 	min-width: 0;
 	min-height: 0;
-	width: clamp(440px, 48%, var(--container-detail-wide));
-	border-inline-start: 1px solid var(--color-border-secondary);
 	background: var(--color-container);
-	overflow: hidden;
 
-	&:empty {
+	&[data-fluid] {
+		flex-direction: column;
+		width: clamp(440px, 48%, var(--container-detail-wide));
+		overflow: hidden;
+		border-inline-start: 1px solid var(--color-border-secondary);
+	}
+}
+
+.ui-app-workspace-pane {
+	overflow: hidden;
+}
+
+@container workspace (width >= 880px) {
+	.ui-action-icon.ui-app-detail-back {
 		display: none;
 	}
 }
 
-.ui-app-workspace[data-detail-focus] > .ui-app-workspace-main {
-	display: none;
-}
+/* 与 app-layout.tsx 的 WORKSPACE_SPLIT_MIN 一致。 */
+@container workspace (width < 880px) {
+	.ui-app-split[data-detail] > .ui-app-workspace-main,
+	.ui-app-workspace-detail[data-aside],
+	.ui-app-workspace-detail > .ui-draggable-panel-handle,
+	.ui-action-icon.ui-app-detail-close {
+		display: none;
+	}
 
-.ui-app-workspace[data-detail-focus] > .ui-app-workspace-detail {
-	flex: 1;
-	width: 100%;
-	border-inline-start: 0;
+	.ui-app-workspace-detail,
+	.ui-app-workspace-detail[data-fluid] {
+		flex: 1;
+		width: 100%;
+		border-inline-start: 0;
+	}
+
+	/* 拖动面板把宽度写在行内样式上，占满时用上下限盖过它。 */
+	.ui-app-workspace-detail > .ui-draggable-panel-frame,
+	.ui-app-workspace-pane {
+		min-width: 100%;
+		max-width: 100%;
+	}
 }
 
 :where(.dark) .ui-app-content-card {

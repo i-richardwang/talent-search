@@ -1,16 +1,12 @@
-import {
-	createFileRoute,
-	Outlet,
-	redirect,
-	useRouter,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useCallback, useEffect } from "react";
-import type { TaskPages } from "#/capabilities/corpus/tasks";
 import { pageParam } from "#/kernel/paging";
-import { TASK_KINDS } from "#/kernel/task";
+import { TASK_KINDS, type TaskPages } from "#/kernel/task";
 import { tasksStatus } from "#/surfaces/rpc/admin-functions";
 import { AdminPage } from "../-components/admin-page";
+import { MasterDetail } from "../-components/master-detail";
 import { titled } from "../-lib/page-title";
+import { poll } from "../-lib/poll";
 import { TaskBoard } from "./-components/task-board";
 
 export const Route = createFileRoute("/tasks")({
@@ -42,24 +38,26 @@ function Tasks() {
 		[router],
 	);
 
-	useEffect(() => {
-		const timer = setInterval(
-			() => void refresh(),
-			running ? POLL_BUSY_MS : POLL_IDLE_MS,
-		);
-		return () => clearInterval(timer);
-	}, [running, refresh]);
+	useEffect(
+		() =>
+			poll(running ? POLL_BUSY_MS : POLL_IDLE_MS, async () => {
+				await refresh();
+				return true;
+			}),
+		[running, refresh],
+	);
 
 	return (
-		<AdminPage title="任务">
-			<TaskBoard
-				assembly={assembly}
-				busy={running}
-				judge={judge}
-				lanes={lanes}
-				onDone={refresh}
-			/>
-			<Outlet />
-		</AdminPage>
+		<MasterDetail>
+			<AdminPage title="任务">
+				<TaskBoard
+					assembly={assembly}
+					busy={running}
+					judge={judge}
+					lanes={lanes}
+					onDone={refresh}
+				/>
+			</AdminPage>
+		</MasterDetail>
 	);
 }

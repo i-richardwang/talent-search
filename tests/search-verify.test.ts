@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import type { SearchFilters } from "#/capabilities/search/params";
-import type { QueryCondition } from "#/kernel/search/query";
-import type { VerifyStreamEvent } from "#/kernel/search/verification";
+import { UI_ORIGIN } from "#/kernel/audit";
+import type { SearchFilters } from "#/kernel/search/params";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
+import {
+	needsVerification,
+	type VerifyStreamEvent,
+} from "#/kernel/search/verification";
+import { person } from "./conditions";
 import { answerChat, judged, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -15,13 +20,25 @@ const { manageAccount } = await import("#/capabilities/admin/accounts");
 const { handleAuth } = await import("#/platform/auth/auth");
 const { requireViewer } = await import("#/platform/auth/access");
 const { handleSearchVerify } = await import("#/surfaces/http/search-verify");
-const { createTurn, settleAttempt, deleteSearch } = await import(
+const { createTurn, settleCompile, deleteSearch } = await import(
 	"#/capabilities/search/turn-store"
 );
 const { loadVerificationPlan } = await import("#/capabilities/search/verify");
 const { verifyPlan } = await import("#/agents/search/verify");
-const { pool } = await import("#/platform/db");
-const { criterionKey } = await import("#/capabilities/search/verdict");
+const { db, pool } = await import("#/platform/db");
+const { verdictKeySql } = await import("#/capabilities/search/verdict");
+const { sql } = await import("drizzle-orm");
+
+/** 这条判据已经落盘的核验结论：结论按「判据 + 经历内容」寻址，对着现有经历找回来。 */
+async function savedVerdicts(criterion: string) {
+	const { rows } = await db.execute<{
+		output: { verdict: string; score: number | null };
+	}>(sql`
+		select distinct c.input_key, c.output from conclusion c
+		join experience e on c.input_key = ${verdictKeySql(criterion)}
+		where c.kind = 'assess'`);
+	return rows.map((row) => row.output);
+}
 const { execute } = await import("#/capabilities/search/execute");
 const { mergeVerification } = await import(
 	"#/routes/s/$turnId/-lib/viewport-verify"
@@ -88,12 +105,16 @@ before(async () => {
 	other = await login("verify.b", [ORG]);
 });
 async function turnOf(actor: Session, conditions: QueryCondition[]) {
-	const { turnId, attempt } = await createTurn(actor.id, {
-		kind: "sentence",
-		text: "研发",
-	});
-	assert.ok(attempt);
-	await settleAttempt(turnId, attempt, { spec: { query: { conditions } } });
+	const { turnId, compile } = await createTurn(
+		actor.id,
+		{
+			kind: "sentence",
+			text: "研发",
+		},
+		UI_ORIGIN,
+	);
+	assert.ok(compile);
+	await settleCompile(compile, { spec: { conditions } }, []);
 	return turnId;
 }
 const turn = (actor: Session, criterion: string) =>
@@ -105,6 +126,7 @@ function post(
 	signal?: AbortSignal,
 	from = origin,
 	filters?: SearchFilters,
+	force?: unknown,
 ) {
 	return handleSearchVerify(
 		new Request(`${origin}/api/search/verify`, {
@@ -116,7 +138,7 @@ function post(
 				"content-type": "application/json",
 			},
 			signal,
-			body: JSON.stringify({ turnId, personIds, filters }),
+			body: JSON.stringify({ turnId, personIds, filters, force }),
 		}),
 	);
 }
@@ -131,10 +153,14 @@ const success = {
 	],
 };
 test("鉴权、来源、请求上限、归属和编译状态先于流", async () => {
-	const { turnId } = await createTurn(owner.id, {
-		kind: "sentence",
-		text: "研发",
-	});
+	const { turnId } = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "研发",
+		},
+		UI_ORIGIN,
+	);
 	assert.equal((await post(turnId, ids, { ...owner, cookie: "" })).status, 401);
 	assert.equal(
 		(await post(turnId, ids, owner, undefined, "https://other.invalid")).status,
@@ -147,6 +173,164 @@ test("鉴权、来源、请求上限、归属和编译状态先于流", async ()
 	assert.equal((await post(turnId, [...ids, ...ids])).status, 400);
 	assert.equal((await post(turnId, ["甲".repeat(12000)])).status, 413);
 });
+test("理解进度的订阅：鉴权、来源和归属先于流；每条事件带序号，凭序号续读；停止经同一个地址", async () => {
+	const { handleSearchCompile } = await import(
+		"#/surfaces/http/search-compile"
+	);
+	const { launchCompile } = await import("#/agents/search/runner");
+	const { loadThread } = await import("#/capabilities/search/turn-store");
+	const call = (
+		turnId: string,
+		{
+			cookie = owner.cookie,
+			method = "GET",
+			from = origin,
+			afterSeq,
+		}: {
+			cookie?: string;
+			method?: string;
+			from?: string;
+			afterSeq?: number;
+		} = {},
+	) =>
+		handleSearchCompile(
+			new Request(
+				`${origin}/api/search/compile?turnId=${turnId}${afterSeq === undefined ? "" : `&afterSeq=${afterSeq}`}`,
+				{ method, headers: { host: "localhost:3100", origin: from, cookie } },
+			),
+		);
+	const frames = async (response: Response) =>
+		(await response.text())
+			.split("\n\n")
+			.filter(Boolean)
+			.map((frame) => {
+				const [id, data] = frame.split("\n");
+				assert.ok(id && data, frame);
+				assert.match(id, /^id: \d+$/);
+				assert.match(data, /^data: /);
+				return [Number(id.slice(4)), JSON.parse(data.slice(6))] as const;
+			});
+
+	const { turnId, compile } = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "研发",
+		},
+		UI_ORIGIN,
+	);
+	assert.ok(compile);
+	assert.equal((await call(turnId, { cookie: "" })).status, 401);
+	assert.equal(
+		(await call(turnId, { from: "https://evil.invalid" })).status,
+		403,
+	);
+	assert.equal((await call("")).status, 400);
+	for (const method of ["GET", "DELETE"])
+		assert.equal(
+			(await call(turnId, { cookie: other.cookie, method })).status,
+			404,
+			"别人的搜索和不存在的一样",
+		);
+
+	const restore = answerChat(() => ({ items: [] }));
+	try {
+		const response = await call(turnId);
+		assert.match(
+			response.headers.get("content-type") ?? "",
+			/text\/event-stream/,
+		);
+		const running = launchCompile(compile);
+		const events = await frames(response);
+		assert.equal(await running, true);
+		const last = events.at(-1);
+		assert.deepEqual(last?.[1], { type: "settled" });
+		assert.deepEqual(
+			events.map(([seq]) => seq),
+			events.map((_, index) => index + 1),
+			"序号从 1 起逐条递增",
+		);
+		assert.deepEqual(
+			await frames(await call(turnId, { afterSeq: (last?.[0] ?? 0) - 1 })),
+			[last],
+		);
+	} finally {
+		restore();
+	}
+
+	const pending = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "研发",
+		},
+		UI_ORIGIN,
+	);
+	assert.ok(pending.compile);
+	const reading = frames(await call(pending.turnId));
+	assert.deepEqual(
+		await (await call(pending.turnId, { method: "DELETE" })).json(),
+		{ stopped: true },
+	);
+	// 这次理解没有进程在跑（只登记了运行）：取消记在库里，由持有它的一方收尾；这里替它收尾。
+	const { failCompile } = await import("#/capabilities/search/turn-store");
+	await failCompile(pending.compile, "stopped");
+	assert.deepEqual(
+		(await reading).map(([, event]) => event),
+		[{ type: "failed", fault: "stopped" }],
+	);
+	assert.equal(
+		(await loadThread(owner.id, pending.turnId))?.at(-1)?.fault,
+		"stopped",
+	);
+	await deleteSearch(owner.id, pending.turnId);
+	await deleteSearch(owner.id, turnId);
+});
+
+test("事件流空闲时定时发一行注释保活，读的一方断开后不再订阅", async () => {
+	const { runEventStream } = await import("#/surfaces/http/run-sse");
+	const leaving = new AbortController();
+	let unsubscribed = false;
+	const response = runEventStream(
+		new Request(`${origin}/api/search/compile`, { signal: leaving.signal }),
+		(send, signal) =>
+			new Promise<void>((resolve) => {
+				send(1, { type: "step" });
+				signal.addEventListener("abort", () => {
+					unsubscribed = true;
+					resolve();
+				});
+			}),
+		{ keepaliveMs: 15 },
+	);
+	const reader = response.body?.getReader();
+	assert.ok(reader);
+	const decoder = new TextDecoder();
+	let text = "";
+	while ((text.match(/: ping\n\n/g) ?? []).length < 2) {
+		const { value, done } = await reader.read();
+		assert.equal(done, false);
+		text += decoder.decode(value);
+	}
+	assert.ok(
+		text.startsWith('id: 1\ndata: {"type":"step"}\n\n: ping\n\n'),
+		text,
+	);
+	leaving.abort();
+	assert.equal((await reader.read()).done, true);
+	assert.equal(unsubscribed, true);
+
+	const { eventStream } = await import("#/surfaces/http/event-stream");
+	const broken = eventStream(
+		new Request(`${origin}/api/search/verify`),
+		async (send) => {
+			send({ type: "person" });
+			throw new Error("内含简历原文的上游报错");
+		},
+	);
+	await assert.rejects(broken.text(), /^Error: 事件流中断$/);
+});
+
 test("缓存立即出流，逐人完成，不等待慢请求，跨账号复用始终服从 RLS", async () => {
 	const criterion = "本人主导研发";
 	const first = await turn(owner, criterion);
@@ -255,6 +439,28 @@ test("单人超时不会影响另外十四人", async () => {
 		delete process.env.LLM_ASSESS_TIMEOUT_MS;
 	}
 });
+test("排队等名额不算进时限：名额只有一个、总耗时远超单次时限，十五人照样都核验完", async () => {
+	const id = await turn(owner, "排队不计时");
+	process.env.LLM_ASSESS_TIMEOUT_MS = "100";
+	process.env.LLM_ASSESS_CONCURRENCY = "1";
+	const restore = answerChat(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 40));
+		return success;
+	});
+	try {
+		const frames = parse(await (await post(id, ids)).text());
+		assert.deepEqual(frames.at(-1), {
+			type: "done",
+			verified: 15,
+			cached: 0,
+			failed: 0,
+		});
+	} finally {
+		restore();
+		delete process.env.LLM_ASSESS_TIMEOUT_MS;
+		delete process.env.LLM_ASSESS_CONCURRENCY;
+	}
+});
 test("断开连接取消在途核验，队列停止，未落盘", async () => {
 	const criterion = "中断核验";
 	const id = await turn(owner, criterion);
@@ -276,15 +482,7 @@ test("断开连接取消在途核验，队列停止，未落盘", async () => {
 		blocked.resolve();
 		await new Promise((resolve) => setTimeout(resolve, 70));
 		assert.ok(calls <= 8);
-		assert.equal(
-			(
-				await pool.query(
-					"select 1 from experience_verdict where criterion_key=$1",
-					[criterionKey(criterion)],
-				)
-			).rowCount,
-			0,
-		);
+		assert.deepEqual(await savedVerdicts(criterion), []);
 	} finally {
 		blocked.resolve();
 		restore();
@@ -292,23 +490,29 @@ test("断开连接取消在途核验，队列停止，未落盘", async () => {
 });
 
 test("按同一套条件和沙箱谓词召回，多条件中有一个失败就不写入该人的任何新结论", async () => {
-	const { turnId, attempt } = await createTurn(owner.id, {
-		kind: "sentence",
-		text: "多条件",
-	});
-	assert.ok(attempt);
+	const { turnId, compile } = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "多条件",
+		},
+		UI_ORIGIN,
+	);
+	assert.ok(compile);
 	const query = {
 		conditions: [
-			judged("one", ["研发"], "研发职责", { where: "e.months >= 12" }),
+			judged("one", ["研发"], "研发职责", {
+				predicate: { kind: "compare", col: "months", op: ">=", value: 12 },
+			}),
 			judged("two", ["研发"], "岗位职责", { mode: "boost" }),
 			judged("three", ["研发"], "短期岗位", {
 				mode: "exclude",
-				where: "e.months < 12",
+				predicate: { kind: "compare", col: "months", op: "<", value: 12 },
 			}),
 			judged("four", ["研发"], "停用", { off: "user" }),
 		],
 	};
-	await settleAttempt(turnId, attempt, { spec: { query } });
+	await settleCompile(compile, { spec: query }, []);
 	const load = async () => {
 		const plan = await loadVerificationPlan(owner.id, turnId, ["VS-0"]);
 		assert.ok(plan?.ready);
@@ -376,7 +580,7 @@ test("全局缓存只补缺失证据，模型切换隔离版本，数据库拒�
 		const { ASSESS_RUBRIC } = await import("#/kernel/search/verification");
 		const fingerprint = rubricFingerprint(ASSESS_RUBRIC);
 		assert.match(fingerprint, /^[0-9a-f]{8}$/);
-		assert.equal(rubricVersion(), `assess-v3:${fingerprint}:synthetic-other`);
+		assert.equal(rubricVersion(), `assess-v4:${fingerprint}:synthetic-other`);
 		assert.notEqual(rubricFingerprint(`${ASSESS_RUBRIC}。`), fingerprint);
 		assert.equal((await load())?.pending.length, 1);
 		for (const invalid of [
@@ -388,7 +592,7 @@ test("全局缓存只补缺失证据，模型切换隔离版本，数据库拒�
 				saveVerdicts([invalid]),
 				(error: unknown) =>
 					(error as { cause?: { constraint?: string } }).cause?.constraint ===
-					"experience_verdict_tri_state_v1",
+					"conclusion_assess_valid",
 			);
 	} finally {
 		process.env.LLM_MODEL = model;
@@ -458,11 +662,11 @@ const byExperience = <T extends { conditionId: string; experienceId: number }>(
 			a.experienceId - b.experienceId,
 	);
 async function listed(turnId: string, filters: SearchFilters = {}) {
-	const plan = await pool.query<{ spec: { query: { conditions: [] } } }>(
+	const plan = await pool.query<{ spec: SearchSpec }>(
 		"select spec from search_turn where id=$1",
 		[turnId],
 	);
-	const query = plan.rows[0]?.spec.query;
+	const query = plan.rows[0]?.spec;
 	assert.ok(query);
 	const outcome = await execute(query, turnId, filters);
 	assert.ok(outcome.order === "evidence");
@@ -566,16 +770,9 @@ test("不在这次搜索名单上的人不核验：没过确定的条件、被�
 			label: "有外部经历",
 			mode: "exclude",
 			from: "experience",
-			where: "e.kind = 'external'",
+			predicate: { kind: "compare", col: "kind", op: "=", value: "external" },
 		},
-		{
-			id: "senior",
-			label: "职级 P7",
-			mode: "must",
-			from: "person",
-			where: "p.level_band = :band",
-			params: { band: "P7" },
-		},
+		person("level", "P7"),
 	]);
 	assert.ok(
 		!(await listed(id)).results.some((r) =>
@@ -606,22 +803,28 @@ test("不在这次搜索名单上的人不核验：没过确定的条件、被�
 });
 
 test("加分核验失败保留必须条件已决的符合与不符", async () => {
-	const { turnId, attempt } = await createTurn(owner.id, {
-		kind: "sentence",
-		text: "已决状态",
-	});
-	assert.ok(attempt);
+	const { turnId, compile } = await createTurn(
+		owner.id,
+		{
+			kind: "sentence",
+			text: "已决状态",
+		},
+		UI_ORIGIN,
+	);
+	assert.ok(compile);
 	const required = "研发已决";
-	await settleAttempt(turnId, attempt, {
-		spec: {
-			query: {
+	await settleCompile(
+		compile,
+		{
+			spec: {
 				conditions: [
 					judged("must", ["研发"], required),
 					judged("bonus", ["研发"], "附加研发", { mode: "boost" }),
 				],
 			},
 		},
-	});
+		[],
+	);
 	const { saveVerdicts } = await import("#/capabilities/search/judged");
 	const plan = await loadVerificationPlan(owner.id, turnId, ["VS-0", "VS-1"]);
 	assert.ok(plan?.ready);
@@ -652,6 +855,131 @@ test("加分核验失败保留必须条件已决的符合与不符", async () =>
 					frame.result.personId === "VS-0" ? "fit" : "unfit",
 				);
 			}
+	} finally {
+		restore();
+	}
+});
+
+test("已有边界结论、另一段还没核验：先按已知结论展示，核验只读剩下那段并得出最终结论", async () => {
+	const { saveVerdicts } = await import("#/capabilities/search/judged");
+	for (const mode of ["must", "exclude"] as const) {
+		const criterion = `边界未完-${mode}`;
+		const id = await turnOf(owner, [
+			judged("dev", ["研发"], criterion, { mode }),
+		]);
+		const person = async () => {
+			const row = (await listed(id)).results.find(
+				(r) => r.person.personId === MULTI,
+			);
+			assert.ok(row);
+			return row.verification;
+		};
+		const plan = await loadVerificationPlan(owner.id, id, [MULTI]);
+		assert.ok(plan?.ready);
+		const pending = plan.people[0]?.claims[0]?.pending ?? [];
+		assert.equal(pending.length, 2);
+		const read = pending.find((s) => s.segmentText.includes("多段甲"));
+		assert.ok(read);
+		await saveVerdicts([
+			{
+				content: read.content,
+				criterion,
+				verdict: "borderline",
+				score: 40,
+				quote: null,
+				reason: "职责边界不清",
+			},
+		]);
+		const known = await person();
+		assert.equal(known.status, "borderline");
+		assert.equal(known.claims[0]?.complete, false);
+		assert.ok(needsVerification(known), "边界不是终点，还有一段没读");
+
+		const prompts: string[] = [];
+		const restore = answerChat((_, prompt) => {
+			prompts.push(prompt);
+			return success;
+		});
+		try {
+			const [event] = parse(await (await post(id, [MULTI])).text());
+			assert.ok(event?.type === "person");
+			assert.equal(prompts.length, 1);
+			assert.match(prompts[0] ?? "", /多段乙/);
+			assert.doesNotMatch(prompts[0] ?? "", /多段甲/);
+			assert.equal(event.segments.length, 2);
+			assert.equal(event.result.claims[0]?.status, "fit");
+			assert.equal(event.result.claims[0]?.complete, true);
+			assert.equal(event.result.status, mode === "must" ? "fit" : "unfit");
+			assert.ok(!needsVerification(event.result));
+			assert.deepEqual(await person(), event.result);
+		} finally {
+			restore();
+		}
+	}
+});
+
+test("重新核验：已有结论的人整个重读，新结论覆盖缓存，之后的名单与核验都以新结论为准", async () => {
+	const criterion = "重新核验";
+	const id = await turn(owner, criterion);
+	let calls = 0;
+	let answer: unknown = success;
+	const restore = answerChat(() => {
+		calls++;
+		return answer;
+	});
+	const saved = () => savedVerdicts(criterion);
+	const verify = async (force?: unknown) => {
+		const [event] = parse(
+			await (
+				await post(id, ["VS-2"], owner, undefined, origin, undefined, force)
+			).text(),
+		);
+		assert.ok(event?.type === "person");
+		return event;
+	};
+	try {
+		assert.equal((await verify()).result.status, "fit");
+		assert.equal((await verify()).result.status, "fit");
+		assert.equal(calls, 1, "没要求重新核验时直接用缓存");
+		assert.equal(
+			(await post(id, ["VS-2"], owner, undefined, origin, undefined, "yes"))
+				.status,
+			400,
+		);
+
+		answer = {
+			items: [{ n: 1, verdict: "unfit", reason: "只是挂名，没有实际负责" }],
+		};
+		const again = await verify(true);
+		assert.equal(calls, 2);
+		assert.equal(again.result.status, "unfit");
+		assert.deepEqual(again.segments[0]?.result, {
+			verdict: "unfit",
+			score: null,
+			quote: null,
+			reason: "只是挂名，没有实际负责",
+		});
+		assert.deepEqual(await saved(), [
+			{
+				verdict: "unfit",
+				score: null,
+				quote: null,
+				reason: "只是挂名，没有实际负责",
+			},
+		]);
+		assert.equal((await verify()).result.status, "unfit");
+		assert.equal(calls, 2, "覆盖后的结论就是新的缓存");
+		const row = (await listed(id)).results.find(
+			(r) => r.person.personId === "VS-2",
+		);
+		assert.equal(row?.verification.status, "unfit");
+
+		// 重新核验失败时旧结论原样保留，只标记这次没成功。
+		answer = { items: [] };
+		const failed = await verify(true);
+		assert.ok(failed.result.failed);
+		assert.equal(failed.result.status, "unfit");
+		assert.equal((await saved())[0]?.verdict, "unfit");
 	} finally {
 		restore();
 	}

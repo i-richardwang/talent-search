@@ -1,9 +1,9 @@
 import { Columns2Icon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import type { TouchEntry } from "#/capabilities/pool/person-touches";
-import type { ResumeSource } from "#/capabilities/pool/resume-files";
-import type { PersonDetail as PersonDetailData } from "#/capabilities/search/result";
-import type { PersonListData } from "#/capabilities/sourcing/lists";
+import type { ResumeSource } from "#/kernel/resume";
+import type { PersonDetail as PersonDetailData } from "#/kernel/search/result";
+import type { PersonListData } from "#/kernel/sourcing-list";
+import type { TouchEntry } from "#/kernel/touch";
 import { DetailSection } from "./detail-drawer";
 import { PersonCareer } from "./person-career";
 import { PersonInterviews } from "./person-interviews";
@@ -133,7 +133,7 @@ export function PersonProfile({
 						active === "career" &&
 						files.length > 0 && (
 							<Button
-								className="max-xl:hidden"
+								className="@max-4xl:hidden"
 								icon={Columns2Icon}
 								onClick={() => setSplit(!comparing)}
 								size="small"
@@ -178,7 +178,7 @@ export function PersonProfile({
 						{aside}
 					</div>
 				</ScrollArea>
-				<div className="flex min-h-0 min-w-0 flex-1 border-border-secondary p-4 max-xl:hidden xl:border-s">
+				<div className="flex min-h-0 min-w-0 flex-1 border-border-secondary p-4 @max-4xl:hidden @4xl:border-s">
 					<ResumePreview items={data.sources} />
 				</div>
 			</div>
@@ -191,7 +191,7 @@ export function PersonProfile({
 		);
 	return (
 		<ScrollArea className="min-h-0 flex-1">
-			<div className="mx-auto grid w-full max-w-(--container-profile) grid-cols-1 gap-8 px-6 pt-6 pb-24 lg:grid-cols-[minmax(0,1fr)_var(--container-profile-aside)] lg:items-start">
+			<div className="mx-auto grid w-full max-w-(--container-profile) grid-cols-1 gap-8 px-6 pt-6 pb-24 @4xl:grid-cols-[minmax(0,1fr)_var(--container-profile-aside)] @4xl:items-start">
 				{main}
 				<aside
 					aria-label={
@@ -282,6 +282,7 @@ function Section({
 				<ResumeSources
 					external={person.talentType === "外部候选人"}
 					items={data.sources}
+					personId={person.personId}
 				/>
 			);
 		case "lists":

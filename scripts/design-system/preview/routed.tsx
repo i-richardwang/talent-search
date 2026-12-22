@@ -7,16 +7,16 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { createContext, type ReactNode, use, useState } from "react";
-import type { RecentPage } from "#/capabilities/search/turn-store";
 import { DeploymentProvider } from "#/components/deployment-context";
 import {
 	permissionsFor,
 	ViewerPermissions,
 } from "#/components/viewer-permissions";
 import { abilitiesOf } from "#/kernel/auth";
+import type { HistoryPage } from "#/kernel/history";
 import { ALL_MODULES, type DeploymentConfig } from "#/kernel/modules";
+import { StaticHistory } from "#/routes/-lib/history";
 import { type NavPrefs, navPrefsOf } from "#/routes/-lib/nav-prefs";
-import { StaticRecents } from "#/routes/-lib/recents";
 import type { currentUser } from "#/surfaces/rpc/auth-functions";
 import { OUTCOME } from "./samples/people";
 import { RECENT, THREAD } from "./samples/thread";
@@ -46,13 +46,13 @@ const PATHS = [
 
 export type RootData = {
 	nav: NavPrefs;
-	recent: RecentPage | null;
+	recent: HistoryPage | null;
 	understanding: boolean;
 	assessAvailable: boolean;
 	user: Awaited<ReturnType<typeof currentUser>>;
 };
 
-const ROOT_DATA: RootData = {
+export const ROOT_DATA: RootData = {
 	user: {
 		id: "sample-admin",
 		name: "演示管理员",
@@ -71,13 +71,15 @@ const ROOT_DATA: RootData = {
 	understanding: true,
 	assessAvailable: false,
 };
-const TURN_DATA = { result: OUTCOME, thread: THREAD, lists: [] };
+export const TURN_DATA = { result: OUTCOME, thread: THREAD, lists: [] };
 
 function memoryRouter(url: string, rootData: RootData) {
+	const context = { user: rootData.user };
 	const root = createRootRoute({
+		beforeLoad: () => context,
 		component: () => (
 			<ViewerPermissions value={permissionsFor(rootData.user)}>
-				<StaticRecents page={rootData.recent}>{use(Content)}</StaticRecents>
+				<StaticHistory page={rootData.recent}>{use(Content)}</StaticHistory>
 			</ViewerPermissions>
 		),
 		loader: () => rootData,
@@ -104,6 +106,7 @@ function memoryRouter(url: string, rootData: RootData) {
 	router.stores.setMatches(
 		router.matchRoutes(router.state.location).map((match) => ({
 			...match,
+			context: { ...match.context, ...context },
 			loaderData: loaded.get(match.routeId),
 			status: "success",
 		})),

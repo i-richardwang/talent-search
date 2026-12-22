@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import type { Root } from "react-dom/client";
 import type {
-	CommitResult,
+	CommitOutcome,
 	CopilotProposal,
+	OperationPlan,
 	OperationPreviewItem,
 	WorkspaceOp,
 } from "#/kernel/workspace-ops";
@@ -60,6 +61,7 @@ const PROPOSAL: CopilotProposal = {
 			reason: "在职员工不登记联系",
 		}),
 	],
+	digest: "提议时的指纹",
 	ambiguous: [
 		{
 			reason: "有两位同名合成",
@@ -86,71 +88,77 @@ afterEach(() => {
 	host.remove();
 });
 
-function harness() {
+const HELD = "顾问乙 正处于近期跟进保护期，确认已和对方沟通后再接管";
+const RECEIPTS = [
+	["applied", "已登记联系"],
+	["skipped", "跟进人没有变化"],
+	["failed", "清单已归档，请先恢复"],
+] as const;
+
+/** 假服务端：held 是还在保护期里的人；指纹由操作和逐项结果拼成，情况一变就跟着变。 */
+function harness(proposal: CopilotProposal = PROPOSAL) {
+	const held = new Set(["X1"]);
 	const previewed: WorkspaceOp[][] = [];
-	const committed: WorkspaceOp[][] = [];
-	const notified: { operations: WorkspaceOp[]; result: CommitResult }[] = [];
-	let refreshed = 0;
+	const committed: { operations: WorkspaceOp[]; digest: string }[] = [];
+	const state = { failing: false, refreshed: 0, touched: "未触达" };
+	const planOf = (operations: WorkspaceOp[]): OperationPlan => {
+		const items = operations.map((op, index) => {
+			const personId = "personId" in op ? op.personId : "";
+			if (op.kind !== "record_touch")
+				return preview(op.kind, "ready", "「平台储备」 · 同名合成", { index });
+			if (held.has(personId))
+				return preview(op.kind, "needs_confirm", "外部甲", {
+					index,
+					warning: HELD,
+				});
+			return preview(
+				op.kind,
+				"ready",
+				personId === "X1" ? "外部甲" : "外部丁",
+				{
+					index,
+					diff: [
+						{ field: "求职意向", before: state.touched, after: "开放可聊" },
+					],
+				},
+			);
+		});
+		return { items, digest: JSON.stringify([operations, items]) };
+	};
 	const actions = {
 		preview: async (operations: WorkspaceOp[]) => {
 			previewed.push(operations);
-			const [op] = operations;
-			if (op?.kind === "record_touch")
-				return [preview("record_touch", "ready", "外部甲")];
-			return [
-				preview("list_upsert_member", "ready", "「平台储备」 · 同名合成"),
-			];
+			if (state.failing) throw new Error("断网");
+			return planOf(operations);
 		},
-		commit: async (operations: WorkspaceOp[]): Promise<CommitResult> => {
-			committed.push(operations);
+		commit: async (
+			operations: WorkspaceOp[],
+			digest: string,
+		): Promise<CommitOutcome> => {
+			committed.push({ digest, operations });
+			const plan = planOf(operations);
+			if (plan.digest !== digest) return { status: "drifted", plan };
 			return {
-				applied: 1,
-				skipped: 1,
-				failed: 1,
-				receipts: [
-					{
-						index: 0,
-						kind: "record_touch",
-						status: "applied",
-						message: "已登记联系",
-					},
-					{
-						index: 1,
-						kind: "record_touch",
-						status: "skipped",
-						message: "跟进人没有变化",
-					},
-					{
-						index: 2,
-						kind: "list_upsert_member",
-						status: "failed",
-						message: "清单已归档，请先恢复",
-					},
-				],
+				status: "committed",
+				result: {
+					applied: 1,
+					skipped: 1,
+					failed: 1,
+					receipts: operations.map((op, index) => {
+						const [status, message] = RECEIPTS[index] ?? RECEIPTS[0];
+						return { index, kind: op.kind, status, message };
+					}),
+				},
 			};
 		},
 		refresh: () => {
-			refreshed++;
+			state.refreshed++;
 		},
 	};
 	act(() =>
-		root.render(
-			<CopilotProposalCard
-				actions={actions}
-				onCommitted={(operations, result) =>
-					notified.push({ operations, result })
-				}
-				proposal={PROPOSAL}
-			/>,
-		),
+		root.render(<CopilotProposalCard actions={actions} proposal={proposal} />),
 	);
-	return {
-		actions,
-		previewed,
-		committed,
-		notified,
-		refreshed: () => refreshed,
-	};
+	return { actions, committed, held, planOf, previewed, state };
 }
 
 const items = () => [...host.querySelectorAll("li")];
@@ -191,47 +199,48 @@ test("四种状态：可执行默认勾选、需确认不勾选并给出接管�
 	assert.equal(commitButton()?.textContent, "确认执行（1 项）");
 });
 
-test("确认接管后重新预检并勾选；挑选重名候选人后补成一项操作；执行后逐项给出回执并刷新页面", async () => {
-	const h = harness();
-	const confirm = [
-		...itemOf("外部甲").querySelectorAll('[role="checkbox"]'),
-	].at(-1);
-	assert.ok(confirm);
-	await act(async () => (confirm as HTMLElement).click());
+const buttonOf = (match: (text: string) => boolean) => {
+	const found = [...host.querySelectorAll("button")].find((b) =>
+		match(b.textContent ?? ""),
+	);
+	assert.ok(found);
+	return found;
+};
+const click = async (element: Element | undefined) => {
+	assert.ok(element);
+	await act(async () => (element as HTMLElement).click());
 	await settle();
-	assert.deepEqual(h.previewed[0], [
-		{ kind: "record_touch", personId: "X1", touch, takeover: "confirm" },
-	]);
+};
+const confirmBoxOf = (li: Element) =>
+	[...li.querySelectorAll('[role="checkbox"]')].at(-1);
+const [ready, takeover] = PROPOSAL.operations;
+assert.ok(ready && takeover);
+const joined: WorkspaceOp = {
+	kind: "list_upsert_member",
+	listId: LIST,
+	stage: "跟进中",
+	personId: "X2",
+};
+
+test("勾选确认只是卡片上的选择，不改操作；每次改选都对会执行的整批取指纹，执行时原样带回", async () => {
+	const h = harness();
+	await click(confirmBoxOf(itemOf("外部甲")));
+	assert.deepEqual(h.previewed, [[ready, takeover]]);
 	assert.equal(boxOf(itemOf("外部甲")).getAttribute("aria-checked"), "true");
 	assert.equal(commitButton()?.textContent, "确认执行（2 项）");
 
-	const pick = [...host.querySelectorAll("button")].find((b) =>
-		b.textContent?.includes("后端工程师"),
-	);
-	assert.ok(pick);
-	await act(async () => pick.click());
-	await settle();
-	assert.deepEqual(h.previewed[1], [
-		{
-			kind: "list_upsert_member",
-			listId: LIST,
-			stage: "跟进中",
-			personId: "X2",
-		},
-	]);
-	assert.doesNotMatch(host.textContent ?? "", /有两位同名合成/);
-	assert.doesNotMatch(host.textContent ?? "", /未选定人员/);
+	await click(buttonOf((text) => text.includes("后端工程师")));
+	assert.deepEqual(h.previewed[1], [ready, takeover, joined]);
+	assert.doesNotMatch(host.textContent ?? "", /有两位同名合成|未选定人员/);
 	assert.equal(commitButton()?.textContent, "确认执行（3 项）");
 
-	await act(async () => commitButton()?.click());
-	await settle();
-	assert.deepEqual(
-		h.committed[0]?.map((op) => op.kind),
-		["record_touch", "record_touch", "list_upsert_member"],
-	);
-	assert.equal(h.notified.length, 1);
-	assert.equal(h.notified[0]?.result.applied, 1);
-	assert.equal(h.refreshed(), 1);
+	await click(commitButton());
+	const operations = [ready, takeover, joined];
+	assert.deepEqual(h.committed, [
+		{ digest: h.planOf(operations).digest, operations },
+	]);
+	assert.equal(h.previewed.length, 2, "指纹是现成的，执行前不再取");
+	assert.equal(h.state.refreshed, 1);
 	assert.equal(commitButton(), undefined);
 	assert.match(itemOf("外部丁").textContent ?? "", /已生效/);
 	assert.match(itemOf("外部甲").textContent ?? "", /已跳过.*跟进人没有变化/);
@@ -239,53 +248,89 @@ test("确认接管后重新预检并勾选；挑选重名候选人后补成一�
 	assert.doesNotMatch(itemOf("在职合成").textContent ?? "", /已生效|已跳过/);
 });
 
-test("重名挑人失败在对应待选项内报错，且修改联系记录也支持就地编辑", async () => {
-	const previewed: WorkspaceOp[][] = [];
-	act(() =>
-		root.render(
-			<CopilotProposalCard
-				actions={{
-					preview: async (ops) => {
-						previewed.push(ops);
-						if (ops[0]?.kind === "list_upsert_member") throw new Error("boom");
-						return [preview("revise_touch", "ready", "外部丁的联系记录")];
-					},
-					commit: async () => ({
-						applied: 0,
-						skipped: 0,
-						failed: 0,
-						receipts: [],
-					}),
-					refresh: () => {},
-				}}
-				proposal={{
-					operations: [{ kind: "revise_touch", touchId: 7, touch }],
-					previews: [preview("revise_touch", "ready", "外部丁的联系记录")],
-					ambiguous: PROPOSAL.ambiguous,
-				}}
-			/>,
-		),
+test("数据变了就换成最新情况、什么都不执行，提示核对后再点一次；接管的说明变了要重新勾选", async () => {
+	const h = harness();
+	await click(confirmBoxOf(itemOf("外部甲")));
+	h.state.touched = "暂不联系";
+	h.held.delete("X1");
+	await click(commitButton());
+	assert.equal(h.committed.length, 1);
+	assert.match(host.textContent ?? "", /数据刚有变化，已更新为最新情况/);
+	assert.match(itemOf("外部丁").textContent ?? "", /暂不联系 → 开放可聊/);
+	assert.equal(
+		itemOf("外部甲").querySelectorAll('[role="checkbox"]').length,
+		1,
 	);
-	const pick = [...host.querySelectorAll("button")].find((b) =>
-		b.textContent?.includes("后端工程师"),
-	);
-	assert.ok(pick);
-	await act(async () => pick.click());
-	await settle();
-	assert.match(host.textContent ?? "", /没能更新这一项/);
+	assert.equal(commitButton()?.textContent, "确认执行（2 项）");
 
-	const edit = [...host.querySelectorAll("button")].find(
-		(b) => b.textContent === "修改",
+	h.held.add("X1");
+	await click(commitButton());
+	assert.equal(h.committed.length, 2);
+	assert.equal(
+		boxOf(itemOf("外部甲")).getAttribute("aria-checked"),
+		"false",
+		"又进了保护期，之前没有就这句话确认过",
 	);
-	assert.ok(edit);
-	await act(async () => edit.click());
-	const save = [...host.querySelectorAll("button")].find(
-		(b) => b.textContent === "保存",
+	assert.equal(commitButton()?.textContent, "确认执行（1 项）");
+
+	await click(commitButton());
+	assert.deepEqual(h.committed[2]?.operations, [ready]);
+	assert.match(itemOf("外部丁").textContent ?? "", /已生效/);
+});
+
+test("整批提议原样执行时直接用提议时的指纹；不全执行的先补取，和看到的一致才提交", async () => {
+	const operations = [ready];
+	const h = harness();
+	const plan = h.planOf(operations);
+	h.state.touched = "暂不联系";
+	await click(commitButton());
+	assert.deepEqual(h.previewed, [operations]);
+	assert.equal(h.committed.length, 0, "看到的已经过时，先更新给用户看");
+	assert.match(host.textContent ?? "", /数据刚有变化/);
+	await click(commitButton());
+	assert.equal(h.committed.length, 1);
+
+	act(() => root.unmount());
+	root = createRoot(host);
+	const whole = harness({
+		operations,
+		previews: plan.items,
+		digest: plan.digest,
+		ambiguous: [],
+	});
+	await click(commitButton());
+	assert.deepEqual(whole.previewed, []);
+	assert.deepEqual(whole.committed, [{ digest: plan.digest, operations }]);
+	assert.match(itemOf("外部丁").textContent ?? "", /已生效/);
+});
+
+test("取不到预检时：挑人和修改在原处报错，改选先记下、执行时再取", async () => {
+	const h = harness();
+	h.state.failing = true;
+	await click(buttonOf((text) => text.includes("后端工程师")));
+	assert.match(host.textContent ?? "", /没能更新这一项/);
+	assert.match(host.textContent ?? "", /有两位同名合成/);
+
+	await click(buttonOf((text) => text === "修改"));
+	await click(buttonOf((text) => text === "保存"));
+	assert.match(itemOf("外部丁").textContent ?? "", /没能更新这一项/);
+
+	await click(confirmBoxOf(itemOf("外部甲")));
+	assert.equal(commitButton()?.textContent, "确认执行（2 项）");
+	h.state.failing = false;
+	await click(commitButton());
+	assert.deepEqual(h.committed[0]?.operations, [ready, takeover]);
+});
+
+test("修改联系记录就地编辑，保存后对整批重新预检", async () => {
+	const h = harness();
+	await click(buttonOf((text) => text === "修改"));
+	await click(buttonOf((text) => text === "保存"));
+	assert.deepEqual(
+		h.previewed.map((ops) => ops.map((op) => op.kind)),
+		[["record_touch"]],
 	);
-	assert.ok(save);
-	await act(async () => save.click());
-	await settle();
-	assert.equal(previewed.at(-1)?.[0]?.kind, "revise_touch");
+	assert.equal(commitButton()?.textContent, "确认执行（1 项）");
 });
 
 test("工作台页面上下文：三层互不覆盖、切换抽屉不触发无限重渲染，卸载自动撤回", () => {

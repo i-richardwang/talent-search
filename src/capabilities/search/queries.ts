@@ -1,7 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
-import { defineQuery } from "../registry";
-import { discover, discoverInput, normalizeMatch } from "./discover";
+import { DomainError } from "#/kernel/errors";
 import {
 	addKeyword,
 	conditionsOfKeywords,
@@ -9,9 +8,11 @@ import {
 	KEYWORD_LABEL,
 	type KeywordField,
 	type Keywords,
-	keywordTitle,
 	NO_KEYWORDS,
-} from "./keywords";
+} from "#/kernel/search/keywords";
+import { CONDITION_MAX, labelsInSentence } from "#/kernel/search/query";
+import { defineQuery } from "../registry";
+import { discover, discoverInput, normalizeMatch } from "./discover";
 import { peopleOf } from "./people";
 import { searchAs } from "./search";
 
@@ -22,15 +23,17 @@ const keywordInput = z.array(z.string().trim().min(1)).max(10).optional();
 function keywordsOf(
 	input: Partial<Record<KeywordField, string[]>> & { minMonths?: number },
 ) {
+	if (input.minMonths && !input.what?.length)
+		throw new DomainError("最少月数说的是做相关经历多久，要和经历或技能一起填");
 	let keywords: Keywords = {
 		...NO_KEYWORDS,
 		minMonths: input.minMonths ?? null,
 	};
 	for (const field of KEYWORD_FIELDS)
 		for (const value of input[field] ?? []) {
-			const next = addKeyword(keywords, field, value);
+			const next = addKeyword(keywords, field, value, CONDITION_MAX);
 			if (next === null)
-				throw new Error(
+				throw new DomainError(
 					`「${value}」不能作为${KEYWORD_LABEL[field]}搜索词，或搜索词太多`,
 				);
 			keywords = { ...keywords, [field]: next };
@@ -57,7 +60,7 @@ export const searchTalent = defineQuery({
 	}),
 	run: async (actor, input) => {
 		const conditions = conditionsOfKeywords(keywordsOf(input));
-		if (conditions.length === 0) throw new Error("请至少给一个搜索词");
+		if (conditions.length === 0) throw new DomainError("请至少给一个搜索词");
 		const outcome = await searchAs(
 			actor.id,
 			{ conditions },
@@ -70,7 +73,11 @@ export const searchTalent = defineQuery({
 		};
 	},
 	audit: [
-		{ kind: "search", title: (input) => keywordTitle(keywordsOf(input)) },
+		{
+			kind: "search",
+			title: (input) =>
+				labelsInSentence(conditionsOfKeywords(keywordsOf(input))),
+		},
 		{
 			kind: "view-people",
 			people: (out) => out.people.map((p) => p.personId),

@@ -91,3 +91,102 @@ test("端点没理会必须调用工具、只回了正文，算没作答，不�
 		globalThis.fetch = original;
 	}
 });
+
+/** 每一步都去查目录、从不提交的模型；delayMs 是每次答复要的时间。 */
+function wandering(delayMs = 0) {
+	const requests: {
+		tools: { function: { name: string } }[];
+		tool_choice?: unknown;
+	}[] = [];
+	const original = globalThis.fetch;
+	globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+		const request = JSON.parse(String(init?.body));
+		requests.push(request);
+		await new Promise((resolve, reject) => {
+			setTimeout(resolve, delayMs);
+			init?.signal?.addEventListener("abort", () =>
+				reject(init.signal?.reason),
+			);
+		});
+		const name = request.tools[0].function.name;
+		return Response.json({
+			id: "c",
+			created: 0,
+			model: "fake",
+			choices: [
+				{
+					index: 0,
+					message: {
+						role: "assistant",
+						content: null,
+						tool_calls: ["a", "b"].map((id) => ({
+							id: `${requests.length}-${id}`,
+							type: "function",
+							function: { name, arguments: "{}" },
+						})),
+					},
+					finish_reason: "tool_calls",
+				},
+			],
+		});
+	}) as typeof fetch;
+	return { requests, restore: () => (globalThis.fetch = original) };
+}
+
+test("查询类工具同一步里并行；最后一步只留提交并要求必须调用工具，不按名强制", async () => {
+	const { requests, restore } = wandering();
+	let running = 0;
+	let peak = 0;
+	const agent = {
+		base: [],
+		tools: {
+			discover: tool({
+				inputSchema: z.object({}),
+				execute: async () => {
+					peak = Math.max(peak, ++running);
+					await new Promise((resolve) => setTimeout(resolve, 5));
+					running--;
+					return "";
+				},
+			}),
+			submit: tool({
+				inputSchema: z.object({}),
+				execute: async () => "没通过",
+			}),
+		},
+		passed: () => false,
+		answer: () => null,
+	} as never;
+	try {
+		await assert.rejects(
+			understand("做过算法的人", FACTS, agent),
+			UnansweredError,
+		);
+	} finally {
+		restore();
+	}
+	assert.equal(peak, 2);
+	assert.equal(requests.length, 10);
+	assert.deepEqual(
+		requests.at(-1)?.tools.map((t) => t.function.name),
+		["submit"],
+	);
+	assert.ok(requests.every((r) => r.tool_choice === "required"));
+});
+
+test("整次理解有总时限：模型一步步都答得上来，也不会一直绕下去", async () => {
+	const { requests, restore } = wandering(60);
+	process.env.LLM_UNDERSTAND_TIMEOUT_MS = "200";
+	const started = Date.now();
+	try {
+		const error = await understand("做过算法的人", FACTS, STUB_AGENT).catch(
+			(e) => e,
+		);
+		assert.equal(endpointFault(error), "unreachable");
+		assert.ok(Date.now() - started < 500);
+		assert.ok(requests.length < 10);
+	} finally {
+		restore();
+		delete process.env.LLM_UNDERSTAND_TIMEOUT_MS;
+	}
+});

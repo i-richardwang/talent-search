@@ -1,7 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
-import type { SearchResult } from "#/capabilities/search/result";
+import { isEditableTarget, matchesHotkey } from "#/components/ui/hotkey";
+import type { SearchResult } from "#/kernel/search/result";
 import type { View } from "./view-params";
+
+const CHOICE_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 export function useKeyboardFlow({
 	onChoose,
@@ -33,16 +36,10 @@ export function useKeyboardFlow({
 
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
-			if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-			// 跳过输入法组字阶段的按键
-			if (e.isComposing || e.key === "Process") return;
 			const el = document.activeElement;
 			const busy =
-				el instanceof HTMLElement &&
-				(el.tagName === "INPUT" ||
-					el.tagName === "TEXTAREA" ||
-					el.tagName === "SELECT" ||
-					el.isContentEditable ||
+				isEditableTarget(el) ||
+				(el instanceof HTMLElement &&
 					el.closest('[role="listbox"],[role="dialog"],[role="menu"]') !==
 						null);
 			const control =
@@ -54,23 +51,24 @@ export function useKeyboardFlow({
 			const reading =
 				el instanceof HTMLElement && el.closest("[data-pane=detail]") !== null;
 
-			if (e.key === "/" && !busy && !control) {
+			if (matchesHotkey(e, "/") && !busy && !control) {
 				e.preventDefault();
 				onEditQuery();
 				return;
 			}
-			if (e.key === "?" && !busy && !control) {
+			if (matchesHotkey(e, "?") && !busy && !control) {
 				e.preventDefault();
 				onHelp();
 				return;
 			}
-			if (onChoose && /^[1-9]$/.test(e.key) && !busy && !control) {
+			const digit = CHOICE_KEYS.find((key) => matchesHotkey(e, key));
+			if (onChoose && digit && !busy && !control) {
 				if (e.repeat) return;
 				e.preventDefault();
-				onChoose(Number(e.key));
+				onChoose(Number(digit));
 				return;
 			}
-			if (e.key === "Escape") {
+			if (matchesHotkey(e, "esc")) {
 				if (busy) return;
 				if (personId) {
 					e.preventDefault();
@@ -90,7 +88,7 @@ export function useKeyboardFlow({
 
 			const at = results.findIndex((r) => r.person.personId === personId);
 
-			if (onPick && e.key === " " && at >= 0) {
+			if (onPick && matchesHotkey(e, "space") && at >= 0) {
 				e.preventDefault();
 				const one = results[at]?.person.personId;
 				if (one) onPick(one);
@@ -98,9 +96,9 @@ export function useKeyboardFlow({
 			}
 
 			const step =
-				e.key === "ArrowDown" || e.key === "j"
+				matchesHotkey(e, "down") || matchesHotkey(e, "j")
 					? 1
-					: e.key === "ArrowUp" || e.key === "k"
+					: matchesHotkey(e, "up") || matchesHotkey(e, "k")
 						? -1
 						: 0;
 			if (step === 0) return;

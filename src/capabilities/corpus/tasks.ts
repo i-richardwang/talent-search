@@ -1,34 +1,35 @@
 import "@tanstack/react-start/server-only";
-import { eq, ne, sql } from "drizzle-orm";
+import { ne, sql } from "drizzle-orm";
+import { deploymentAssembly } from "#/capabilities/admin/assembly";
+import { UI_ORIGIN } from "#/kernel/audit";
+import type { Assembly } from "#/kernel/modules";
+import { pageAt, RUNS_PAGE, tablePage } from "#/kernel/paging";
+import { RUN_INTERRUPTED } from "#/kernel/run";
+import type { TaskLane, TaskLog, TaskPages, TaskRunView } from "#/kernel/task";
 import {
-	type Assembly,
-	deploymentAssembly,
-} from "#/capabilities/admin/assembly";
-import { pageAt, RUNS_PAGE, type TablePage, tablePage } from "#/kernel/paging";
-import {
+	type DeriveProgress,
+	type Judge,
 	type Rejudge,
 	TASK_KINDS,
 	type TaskKind,
 	type TaskOrigin,
 	type TaskTrigger,
 } from "#/kernel/task";
+import { recordTaskEvent } from "#/platform/audit/audit";
 import { db, pool } from "#/platform/db";
 import {
-	acquireCorpusSession,
-	type CorpusClient,
-	type CorpusSession,
-	corpusSessionOwners,
-} from "#/platform/db/corpus-session";
-import { auditEvent, deriveSchedule, taskRun } from "#/platform/db/schema";
+	appendRunEvent,
+	finishRun,
+	holdRun,
+	RunConflict,
+	type RunRow,
+	startRun,
+} from "#/platform/db/run";
+import { deriveSchedule } from "#/platform/db/schema";
 import { withReadSnapshot } from "#/platform/db/snapshot";
+import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import type { SyncPart } from "./contract";
-import {
-	type DeriveProgress,
-	type DeriveRefresh,
-	derive,
-	progress,
-} from "./derive";
-import type { Judge } from "./judgment";
+import { type DeriveRefresh, derive, progress } from "./derive";
 import type { Report } from "./report";
 import { review } from "./review";
 import { reviewApiOpen, reviewJudge } from "./review-judge";
@@ -41,11 +42,15 @@ const FLUSH_MS = 400;
 /** 展开 error.cause 链的最大深度，防止循环引用。 */
 const CAUSE_DEPTH = 5;
 
-/** 单轮解析最长运行时长；超时主动释放写者锁，避免阻塞排队的同步任务。 */
+/** 单轮解析最长运行时长；到时间后收尾，剩下的留给下一轮。 */
 const DERIVE_BUDGET_MS = 10 * 60_000;
+/** 单轮词表整理最长运行时长；判过的词分批生效，到时间停下不丢已判的结果。 */
+const REVIEW_BUDGET_MS = 60 * 60_000;
+
+/** 同类任务正在跑、又必须排在它后面跑时，隔这么久再看一次。 */
+const LANE_WAIT_MS = 1_000;
 
 type TaskWork = (
-	session: CorpusSession,
 	report: Report,
 	input: {
 		source: SourceConfig | null;
@@ -54,16 +59,19 @@ type TaskWork = (
 		part: SyncPart;
 		runId: number;
 		solve: CorpusSolver;
+		/** 有人取消或服务要退出时中止；没做完就停手的要抛出中止原因。 */
+		signal: AbortSignal;
 	},
 ) => Promise<void>;
 
 const WORK: Record<TaskKind, TaskWork> = {
-	sync: (session, report, { source, part }) => {
+	sync: (report, { source, part, signal }) => {
 		if (!source) throw new Error("同步任务缺少数据源配置");
-		return sync(session, source, report, part);
+		return sync(source, report, part, signal);
 	},
-	derive: async (session, report, { runId, refresh, solve }) => {
-		await derive(session, report, {
+	derive: async (report, { runId, refresh, solve, signal }) => {
+		await derive(report, {
+			signal,
 			budgetMs: DERIVE_BUDGET_MS,
 			solve,
 			recordBatch: async (client, segments) => {
@@ -75,40 +83,20 @@ const WORK: Record<TaskKind, TaskWork> = {
 			refresh,
 		});
 	},
-	review: async (session, report, { rejudge, solve }) => {
+	review: async (report, { rejudge, solve, signal }) => {
 		const judge = reviewJudge();
 		if (judge === "off") return;
-		await review(session, report, { judge, rejudge, solve });
+		await review(report, {
+			budgetMs: REVIEW_BUDGET_MS,
+			judge,
+			rejudge,
+			solve,
+			signal,
+		});
 		if (judge === "external" && !reviewApiOpen())
 			report("  外部整理接口未启用，请配置独立于 DERIVE_TOKEN 的 REVIEW_TOKEN");
 	},
 };
-
-export type TaskOutcome = "running" | "interrupted" | "failed" | "done";
-
-/** 时刻与耗时在数据库侧统一计算，避免服务端与客户端时区或时钟差异引发 React 水合不一致。 */
-export type TaskRunView = {
-	id: number;
-	trigger: TaskTrigger | null;
-	requestedBy: string | null;
-	processed: number | null;
-	kind: TaskKind;
-	source: string;
-	startedAt: string;
-	ageSeconds: number;
-	seconds: number | null;
-	error: string | null;
-	outcome: TaskOutcome;
-};
-
-export type TaskLane = {
-	kind: TaskKind;
-	latest: TaskRunView | null;
-	runs: TablePage<TaskRunView>;
-	derivation?: { progress: DeriveProgress; automatic: boolean };
-};
-
-export type TaskPages = Partial<Record<TaskKind, number>>;
 
 type TasksState = {
 	assembly: Assembly;
@@ -117,23 +105,22 @@ type TasksState = {
 	judge: Judge;
 };
 
-type StoredRun = Omit<TaskRunView, "outcome">;
-
-function outcome(run: StoredRun, live: boolean): TaskOutcome {
-	if (run.seconds !== null) return run.error ? "failed" : "done";
-	return live ? "running" : "interrupted";
-}
+type StoredRun = TaskRunView;
 
 type TaskHead = StoredRun & { total: number };
 
-const taskSessionName = (runId: number) => `talent-search task ${runId}`;
-
 const runContext = sql`r.kind, r.source, r.trigger, r.processed, u.name as "requestedBy",
 	to_char(r.started_at, 'YYYY-MM-DD HH24:MI') as "startedAt"`;
-const runColumns = sql`${runContext}, r.id, r.error,
+/** 租约过期的运行（进程没了）与已经记为中断的，读出来都是 interrupted；读取不改库。 */
+const interrupted = sql`((x.status = 'running' and x.lease_until < now())
+	or (x.status = 'failed' and x.error = ${RUN_INTERRUPTED}))`;
+const runColumns = sql`${runContext}, r.id,
+	case when ${interrupted} then null else x.error end as error,
+	case when ${interrupted} then 'interrupted' else x.status end as outcome,
 	extract(epoch from now() - r.started_at)::int as "ageSeconds",
-	extract(epoch from (r.finished_at - r.started_at))::int as seconds`;
-const runRequester = sql`left join audit_event a on a.id = r.request_event_id
+	extract(epoch from (x.finished_at - r.started_at))::int as seconds`;
+const runRequester = sql`join run x on x.id = r.run_id
+	left join audit_event a on a.id = r.request_event_id
 	left join auth_user u on u.id = a.user_id`;
 
 async function readTaskHeads(
@@ -147,13 +134,12 @@ async function readTaskHeads(
 		)
 		select ${runColumns}, h.total
 		from task_run r join heads h on h.id = r.id
-		${runRequester}
-		for share of r`);
+		${runRequester}`);
 	return rows;
 }
 
 async function automaticDeriveEnabled(
-	client: CorpusClient = pool,
+	client: Queryable = pool,
 ): Promise<boolean> {
 	const { rows } = await client.query<{ enabled: boolean }>(
 		"select enabled from derive_schedule where kind='derive'",
@@ -176,9 +162,10 @@ export async function setAutomaticDerive(
 			})
 			.returning({ kind: deriveSchedule.kind });
 		if (changed.length)
-			await tx.insert(auditEvent).values({
+			await recordTaskEvent(tx, {
 				userId,
 				action: enabled ? "enable-derive-schedule" : "disable-derive-schedule",
+				origin: UI_ORIGIN,
 			});
 	});
 }
@@ -189,10 +176,7 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 		automaticDeriveEnabled(),
 	]);
 	return db.transaction(async (store) => {
-		// 先对最新运行行加 FOR SHARE 锁再查持锁连接，防止收尾事务在观测期间更新状态并释放写者锁
 		const heads = await readTaskHeads(store);
-		const owners = await corpusSessionOwners(store);
-		const active = owners.length > 0;
 		// 显式投影字段，避免将 log 等额外列透传给前端
 		const seen = (row: StoredRun): TaskRunView => ({
 			error: row.error,
@@ -201,7 +185,7 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 			trigger: row.trigger,
 			requestedBy: row.requestedBy,
 			kind: row.kind,
-			outcome: outcome(row, owners.includes(taskSessionName(row.id))),
+			outcome: row.outcome,
 			seconds: row.seconds,
 			source: row.source,
 			startedAt: row.startedAt,
@@ -249,65 +233,22 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 				),
 				...(kind === "derive" && { derivation: { progress, automatic } }),
 			})),
-			running: active,
+			running: heads.some((head) => head.outcome === "running"),
 		};
 	});
 }
 
-export type TaskLog = Pick<
-	TaskRunView,
-	"kind" | "source" | "startedAt" | "trigger" | "processed" | "requestedBy"
-> & { log: string[] };
-
 export async function taskLog(runId: number) {
 	const { rows } = await db.execute<TaskLog>(sql`
-		select ${runContext}, r.log from task_run r
-		${runRequester} where r.id = ${runId}`);
+		select ${runContext}, array(
+			select e.payload #>> '{}' from run_event e
+			where e.run_id = r.run_id and e.type = 'log' order by e.seq) as log
+		from task_run r ${runRequester} where r.id = ${runId}`);
 	return rows[0] ?? null;
 }
 
 export async function deriveProgress(): Promise<DeriveProgress> {
 	return withReadSnapshot("all", progress);
-}
-
-/** 串行化日志落库，防止旧快照覆盖新进度；单次失败不影响内存缓冲。 */
-function logger(runId: number) {
-	const log: string[] = [];
-	let writing: Promise<void> = Promise.resolve();
-	let timer: ReturnType<typeof setTimeout> | null = null;
-
-	const flush = (): Promise<void> => {
-		if (timer) {
-			clearTimeout(timer);
-			timer = null;
-		}
-		if (log.length === 0) return writing;
-		const lines = [...log];
-		writing = writing
-			.then(async () => {
-				await db
-					.update(taskRun)
-					.set({ log: lines })
-					.where(eq(taskRun.id, runId));
-			})
-			.catch((error) => {
-				console.error(`任务 ${runId} 的日志进度没能写入：`, error);
-			});
-		return writing;
-	};
-
-	const report: Report = (line) => {
-		log.push(line);
-		if (!timer) timer = setTimeout(flush, FLUSH_MS);
-	};
-
-	return {
-		report,
-		finish: async () => {
-			await flush();
-			return log;
-		},
-	};
 }
 
 function causeChain(error: unknown): string[] {
@@ -324,12 +265,13 @@ function causeChain(error: unknown): string[] {
 	return lines.length ? lines : [String(error)];
 }
 
-/** 持有语料锁时检查。共享表锁使管理员的切换与本轮运行记录的发布串行。 */
+/** 自动解析的开关只管排班和导入触发的运行；管理员手动发起、外部交回结果后的运行不受它限制。 */
 async function queuedDeriveNeeded(
-	client: CorpusClient,
+	client: Queryable,
 	trigger: Exclude<TaskTrigger, "cli">,
 ) {
-	if (trigger !== "admin") {
+	if (trigger === "schedule" || trigger === "import") {
+		// 共享表锁使管理员的切换与本轮运行记录的发布串行。
 		await client.query("lock table derive_schedule in share mode");
 		if (!(await automaticDeriveEnabled(client))) return false;
 	}
@@ -337,40 +279,42 @@ async function queuedDeriveNeeded(
 	return done !== total;
 }
 
+/** failure 说明这次为什么没做完；做完了为 null。 */
 type TaskResult = { runId: number; failure: string | null };
 
+const STOPPED = "任务没做完就被中止了";
+
+type Registered = { taskId: number; run: RunRow };
+
+/**
+ * 同一类任务同时只跑一个：运行表按任务类别只容一次在跑，多个实例并发发起时由它裁决。
+ * 上一次没收尾的（租约过期）在这里改记为中断。同类正在跑时返回 "busy"，这一轮不需要跑时返回 null。
+ */
 async function registerRun(
-	client: CorpusClient,
 	kind: TaskKind,
 	source: string,
 	origin: TaskOrigin,
-): Promise<number | null> {
+): Promise<Registered | "busy" | null> {
 	try {
-		await client.query("begin");
-		if (
-			kind === "derive" &&
-			origin.trigger !== "cli" &&
-			!(await queuedDeriveNeeded(client, origin.trigger))
-		) {
-			await client.query("commit");
-			return null;
-		}
-		const { rows } = await client.query<{ id: number }>(
-			`insert into task_run (kind, source, trigger, request_event_id, processed, log)
-			 values ($1, $2, $3, $4, case when $1='derive' then 0 end, '{}'::text[]) returning id`,
-			[kind, source, origin.trigger, origin.requestEventId],
-		);
-		const row = rows[0];
-		if (!row) throw new Error("没能写入这次任务的记录");
-		const runId = row.id;
-		// 提交前先登记 application_name，避免观测方看到已提交运行行却查不到持锁会话而误判为 interrupted
-		await client.query("select set_config('application_name', $1, false)", [
-			taskSessionName(runId),
-		]);
-		await client.query("commit");
-		return runId;
+		return await withTransaction(async (client) => {
+			if (
+				kind === "derive" &&
+				origin.trigger !== "cli" &&
+				!(await queuedDeriveNeeded(client, origin.trigger))
+			)
+				return null;
+			const run = await startRun({ kind, subjectId: kind }, client);
+			const { rows } = await client.query<{ id: number }>(
+				`insert into task_run (kind, run_id, source, trigger, request_event_id, processed)
+				 values ($1, $2, $3, $4, $5, case when $1='derive' then 0 end) returning id`,
+				[kind, run.id, source, origin.trigger, origin.requestEventId],
+			);
+			const row = rows[0];
+			if (!row) throw new Error("没能写入这次任务的记录");
+			return { taskId: row.id, run };
+		});
 	} catch (error) {
-		await client.query("rollback");
+		if (error instanceof RunConflict) return "busy";
 		throw error;
 	}
 }
@@ -378,6 +322,7 @@ async function registerRun(
 export type RunTask = <K extends TaskKind>(
 	kind: K,
 	options: TaskOrigin & {
+		/** 同类任务正在跑时排队等它结束；不等则直接返回 null。 */
 		wait?: boolean;
 		part?: K extends "sync" ? SyncPart : never;
 		echo?: Report;
@@ -386,56 +331,55 @@ export type RunTask = <K extends TaskKind>(
 	},
 ) => Promise<TaskResult | null>;
 
-/** 语料任务在写者锁内执行；解析与词表整理的内置处理器由智能体层传入，本层不调模型。 */
+/** 解析与词表整理的内置处理器由智能体层传入，本层不调模型。 */
 export const taskRunner =
 	(solve: CorpusSolver): RunTask =>
 	async (kind, options) => {
-		const session = await acquireCorpusSession(options.wait ?? false, kind);
-		if (!session) return null;
-		try {
-			const source = kind === "sync" ? sourceConfig() : null;
-			const runId = await registerRun(
-				session.client,
-				kind,
-				source?.name ?? "",
-				options,
-			);
-			if (runId === null) return null;
-
-			const { report, finish } = logger(runId);
-			const say: Report = (line) => {
-				options.echo?.(line);
-				report(line);
-			};
-
-			let failure: string | null = null;
-			try {
-				try {
-					await WORK[kind](session, say, {
-						rejudge: options.rejudge ?? null,
-						refresh: options.refresh,
-						part: options.part ?? "all",
-						runId,
-						source,
-						solve,
-					});
-				} catch (error) {
-					const chain = causeChain(error);
-					failure = chain[0] ?? String(error);
-					for (const [depth, line] of chain.entries())
-						say(depth === 0 ? `✖ ${line}` : `  ${"  ".repeat(depth)}↳ ${line}`);
-				}
-				const log = await finish();
-				await db
-					.update(taskRun)
-					.set({ finishedAt: new Date(), error: failure, log })
-					.where(eq(taskRun.id, runId));
-			} catch (error) {
-				console.error(`任务 ${runId} 的记录没能收尾：`, error);
-				failure ??= causeChain(error)[0] ?? String(error);
-			}
-			return { runId, failure };
-		} finally {
-			await session.release();
+		const source = kind === "sync" ? sourceConfig() : null;
+		let registered = await registerRun(kind, source?.name ?? "", options);
+		while (registered === "busy" && options.wait) {
+			await new Promise((resolve) => setTimeout(resolve, LANE_WAIT_MS));
+			registered = await registerRun(kind, source?.name ?? "", options);
 		}
+		if (registered === null || registered === "busy") return null;
+		const { taskId } = registered;
+		// 续租、日志落库都在运行上：进程没了租约到期，读的时候就是已中断。
+		const run = holdRun(registered.run, { flushMs: FLUSH_MS });
+		const say: Report = (line) => {
+			options.echo?.(line);
+			appendRunEvent(run.id, "log", line);
+		};
+
+		let failure: string | null = null;
+		let stopped = false;
+		try {
+			await WORK[kind](say, {
+				rejudge: options.rejudge ?? null,
+				refresh: options.refresh,
+				part: options.part ?? "all",
+				runId: taskId,
+				source,
+				solve,
+				signal: run.signal,
+			});
+		} catch (error) {
+			stopped = run.signal.aborted;
+			const chain = stopped ? [STOPPED] : causeChain(error);
+			failure = chain[0] ?? String(error);
+			for (const [depth, line] of chain.entries())
+				say(depth === 0 ? `✖ ${line}` : `  ${"  ".repeat(depth)}↳ ${line}`);
+		}
+		const finished = await finishRun(
+			run.id,
+			stopped
+				? { status: "stopped" }
+				: failure
+					? { status: "failed", error: failure }
+					: { status: "done" },
+		);
+		if (!finished) {
+			console.error(`任务 ${taskId} 的记录没能收尾`);
+			failure ??= "任务记录没能收尾";
+		}
+		return { runId: taskId, failure };
 	};

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { sanitizeFilters, sanitizeLimit } from "#/capabilities/search/params";
-import { RESULT_MAX, RESULT_PAGE } from "#/capabilities/search/weights";
 import { ALL_MODULES } from "#/kernel/modules";
+import { sanitizeFilters, sanitizeLimit } from "#/kernel/search/params";
+import { RESULT_MAX, RESULT_PAGE } from "#/kernel/search/weights";
 
 describe("检索端点参数", () => {
 	test("筛选只接受约定形状，并在边界清理文本", () => {

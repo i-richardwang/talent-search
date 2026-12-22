@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronUpIcon, Maximize2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { DetailDrawer } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
 import {
@@ -10,6 +10,7 @@ import {
 } from "#/components/person-detail";
 import { PersonTitle } from "#/components/person-summary";
 import { ActionIcon } from "#/components/ui/action-icon";
+import { isEditableTarget, matchesHotkey } from "#/components/ui/hotkey";
 
 type DrawerNavigation = {
 	prev?: () => void;
@@ -34,40 +35,6 @@ export function siblingNavigation(
 	};
 }
 
-function isEditable(target: EventTarget | null): boolean {
-	if (!(target instanceof HTMLElement)) return false;
-	const tag = target.tagName;
-	return (
-		tag === "INPUT" ||
-		tag === "TEXTAREA" ||
-		tag === "SELECT" ||
-		target.isContentEditable
-	);
-}
-
-export function PersonDrawer({
-	close,
-	title,
-	extra,
-	children,
-}: {
-	close: () => void;
-	title: ReactNode;
-	extra?: ReactNode;
-	children: ReactNode;
-}) {
-	return (
-		<DetailDrawer
-			width="var(--container-detail-wide)"
-			close={close}
-			extra={extra}
-			title={title}
-		>
-			{children}
-		</DetailDrawer>
-	);
-}
-
 export function PersonRecord({
 	data,
 	today,
@@ -86,22 +53,15 @@ export function PersonRecord({
 	const next = navigation?.next;
 	const hasNavigation = Boolean(prev || next);
 	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-		if (
-			event.defaultPrevented ||
-			event.altKey ||
-			event.ctrlKey ||
-			event.metaKey ||
-			event.shiftKey ||
-			isEditable(event.target)
-		)
-			return;
-		if (event.key === "ArrowUp" && prev) {
-			event.preventDefault();
-			prev();
-		} else if (event.key === "ArrowDown" && next) {
-			event.preventDefault();
-			next();
-		}
+		if (isEditableTarget(event.target)) return;
+		const jump = matchesHotkey(event, "up")
+			? prev
+			: matchesHotkey(event, "down")
+				? next
+				: undefined;
+		if (!jump) return;
+		event.preventDefault();
+		jump();
 	});
 
 	useEffect(() => {
@@ -111,7 +71,7 @@ export function PersonRecord({
 	}, [hasNavigation]);
 
 	return (
-		<PersonDrawer
+		<DetailDrawer
 			close={close}
 			extra={
 				<>
@@ -157,6 +117,6 @@ export function PersonRecord({
 				scene={scene}
 				today={today}
 			/>
-		</PersonDrawer>
+		</DetailDrawer>
 	);
 }

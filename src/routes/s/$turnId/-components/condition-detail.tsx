@@ -1,11 +1,5 @@
 import { CheckIcon, ListFilterIcon, XIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
-import type {
-	ConditionExplained,
-	Option,
-	Piece,
-	Row,
-} from "#/capabilities/search/explain";
 import { Accordion } from "#/components/ui/accordion";
 import { Block } from "#/components/ui/block";
 import { Descriptions, DescriptionsItem } from "#/components/ui/descriptions";
@@ -14,7 +8,17 @@ import { Icon } from "#/components/ui/icon";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { duration } from "#/kernel/format";
-import { labelsInSentence, type QueryCondition } from "#/kernel/search/query";
+import { LEGACY_NOTE } from "#/kernel/search/condition-label";
+import type {
+	ConditionExplained,
+	Option,
+	Piece,
+} from "#/kernel/search/explain";
+import {
+	isLegacy,
+	labelsInSentence,
+	type QueryCondition,
+} from "#/kernel/search/query";
 import { IconCell } from "../../../-components/icon-cell";
 
 export function ConditionList({
@@ -40,6 +44,11 @@ export function ConditionList({
 						<span className="flex min-w-0 items-center gap-1.5">
 							<IconCell className="text-fg-secondary" icon={ListFilterIcon} />
 							<span className="min-w-0">{labelsInSentence([c])}</span>
+							{isLegacy(c) && (
+								<Text className="shrink-0" size="xs" type="tertiary">
+									{LEGACY_NOTE}
+								</Text>
+							)}
 						</span>
 					),
 				};
@@ -166,28 +175,19 @@ function Options({ options }: { options: readonly Option[] }) {
 }
 
 function Card({ option: { lead, rows } }: { option: Option }) {
-	const flat = rows.filter((r) => r.kind !== "nested");
-	const nested = rows.filter(
-		(r): r is Extract<Row, { kind: "nested" }> => r.kind === "nested",
-	);
+	const facts = rows.filter((r) => r.kind === "fact");
+	const nested = rows.filter((r) => r.kind === "nested");
 	return (
 		<Block gap={8} padding={10} variant="outlined">
 			{lead && <Text weight="medium">{lead}</Text>}
-			{flat.length > 0 && (
+			{facts.length > 0 && (
 				<Descriptions size="small">
-					{flat.map((row, i) =>
-						row.kind === "fact" ? (
-							// biome-ignore lint/suspicious/noArrayIndexKey: 同上
-							<DescriptionsItem key={i} label={row.field}>
-								<Pieces pieces={row.value} />
-							</DescriptionsItem>
-						) : (
-							// biome-ignore lint/suspicious/noArrayIndexKey: 同上
-							<DescriptionsItem key={i} label="其他">
-								<Text type="tertiary">另有一项限定，这里说不清楚</Text>
-							</DescriptionsItem>
-						),
-					)}
+					{facts.map((row, i) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: 同上
+						<DescriptionsItem key={i} label={row.field}>
+							<Pieces pieces={row.value} />
+						</DescriptionsItem>
+					))}
 				</Descriptions>
 			)}
 			{nested.map((row, i) => (

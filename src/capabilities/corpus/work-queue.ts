@@ -1,37 +1,57 @@
 import "@tanstack/react-start/server-only";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { sqlParameters } from "#/kernel/sql";
 import { recordPeople } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
+import { blindRedactors } from "#/platform/db/blind-redactors";
+import {
+	readConclusions,
+	saveConclusions,
+	storable,
+} from "#/platform/db/conclusion";
 import { withReadSnapshot } from "#/platform/db/snapshot";
-import { deriveAnswer, pendingInputs, saveResults } from "./derive-requests";
-import type { DeriveKind } from "./derive-standard";
+import {
+	type DeriveKind,
+	deriveStandard,
+	modelInput,
+	pendingDerive,
+	unanswered,
+} from "./derive-standard";
 import {
 	agentJudge,
 	modelJudge,
 	openWords,
 	type Question,
 	type Submission,
-	submitJudgment,
 	submitPlacement,
 } from "./judgment";
 import type { Report } from "./report";
-import { GUIDE, guideIdentity } from "./review-guide";
+import { GUIDE, reviewVersion } from "./review-guide";
 import { PLACEMENT_SCHEMA } from "./vocabulary-rules";
 
 /**
- * 语料待办队列：经历解析（derive）与词表判定（review）的领取与交卷协议。
- * 外部处理方经 MCP / HTTP 投影使用，内置处理器在进程内直接调用同一组函数；
- * 只有外部读取写 derive-read 审计，内置处理器交卷时附上模型名以复用回答缓存。
+ * 语料待办：缺结论的经历输入（derive）与待判词（review）。结论只写进 conclusion 表，
+ * 外部处理方经 MCP / HTTP 领题交卷，内置处理器在进程内领同一批题、逐条作答后直接写结论；
+ * 只有外部读取写 derive-read 审计。
  */
 
 export type CorpusQueueKind = DeriveKind | "review";
 
-/** 内置处理器：领一批、答一批，直到队列取空或超过截止时刻。由智能体层提供，任务层注入。 */
-export type CorpusSolver = (
-	kind: CorpusQueueKind,
-	report: Report,
-	deadline?: number,
-) => Promise<void>;
+/** 内置处理器由智能体层提供、任务层注入；本层不调模型。 */
+export type CorpusSolver = {
+	/** 逐条作答并写结论，直到没有缺结论的输入或 signal 中止；中止不算失败，已写的结论都在。 */
+	derive: (
+		kind: DeriveKind,
+		report: Report,
+		signal: AbortSignal,
+	) => Promise<void>;
+	/** 判编号在 after 之后的一页待判词，交回接收的个数与这一页最后一个编号（没有更多时为 null）。 */
+	review: (
+		report: Report,
+		page: { signal: AbortSignal; after: number; limit: number },
+	) => Promise<{ answered: number; last: number | null }>;
+};
 
 const MAX_DERIVE_BATCH = 100;
 export const DERIVE_BODY_BYTES = 512 * 1024;
@@ -40,7 +60,8 @@ const REVIEW_LIMIT_MAX = 100;
 export const REVIEW_LIMIT_DEFAULT = 20;
 
 const deriveKind = z.enum(["extract", "align"]);
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+/** 领题时给出的函数版本，交卷时原样带回。 */
+const version = z.string().min(1).max(200);
 
 export const deriveClaim = z
 	.object({
@@ -53,10 +74,19 @@ export const deriveClaim = z
 
 export type DeriveClaim = z.output<typeof deriveClaim>;
 
+const id = z.int32().positive();
+function deriveAnswer<T extends z.ZodType>(result: T) {
+	return z.union([
+		z.strictObject({ id, result }),
+		z.strictObject({ id, unable: z.literal(true) }),
+	]);
+}
+const answerEnvelope = deriveAnswer(z.unknown());
+
 function deriveSubmission<T extends z.ZodType>(answer: T) {
 	return z.object({
 		kind: deriveKind,
-		standard: sha256,
+		standard: version,
 		results: z.array(answer).min(1).max(MAX_DERIVE_BATCH),
 	});
 }
@@ -71,12 +101,11 @@ export const reviewClaim = z.object({
 
 export const reviewSubmission = z.object({
 	id: z.int32().positive(),
-	guideIdentity: sha256,
+	guideIdentity: version,
 	judge: z.string(),
 	judgment: PLACEMENT_SCHEMA,
 });
 
-/** 外部协议的工具名、说明与入参；内置处理器沿用其中的逐项结果格式。 */
 export const CORPUS_TOOLS = {
 	derive_list: {
 		description:
@@ -103,8 +132,6 @@ export const CORPUS_TOOLS = {
 export type CorpusTool = keyof typeof CORPUS_TOOLS;
 
 type Delivery = {
-	/** 内置处理器的模型名：交卷时据此复用回答缓存并记录判定方。 */
-	model?: string;
 	/** 有新答案入库后立即安排下一轮应用；失败只记日志，不影响已接收的回执。 */
 	onAccepted?: () => Promise<unknown>;
 };
@@ -118,26 +145,182 @@ async function afterAccepted(onAccepted: Delivery["onAccepted"]) {
 	}
 }
 
-export async function claimDeriveBatch(
-	claim: DeriveClaim,
-	reader: "builtin" | "external",
-) {
-	const { personIds, ...batch } = await withReadSnapshot("all", (client) =>
-		pendingInputs(client, claim),
-	);
-	if (reader === "external")
-		await recordPeople(pool, { action: "derive-read", personIds });
+type InputText = { title: string; company: string; description: string };
+
+/**
+ * 缺结论的输入各取一段经历作代表，编号就是这段经历的编号。
+ * 解析方属于不可见人名的一档：原文里出现的本人姓名、工号、人员编号与登记的联系方式先遮掉再交出。
+ */
+async function pendingInputs({ kind, limit, part, parts }: DeriveClaim) {
+	const { standard, rows } = await withReadSnapshot("all", async (client) => {
+		const standard = await deriveStandard(client);
+		const { bind, values } = sqlParameters();
+		const { rows } = await client.query<
+			InputText & { id: number; key: string; person_id: string }
+		>(
+			`with due as (
+			select min(e.id) as id from experience e
+			where ${modelInput(kind, standard)} and ${pendingDerive(kind, standard, bind)}
+				and ${unanswered(kind, standard, bind)}
+			group by e.derive_input_key
+			having min(e.id) % ${bind(parts)}::int = ${bind(part)}::int
+			order by 1 limit ${bind(limit)}::int
+		)
+		select e.id,e.derive_input_key as key,e.person_id,e.title,e.company,e.description
+		from due join experience e on e.id=due.id order by e.id`,
+			values,
+		);
+		return { rows, standard };
+	});
+	const redactors = await blindRedactors(rows.map((row) => row.person_id));
+	const spec = standard[kind];
+	return {
+		personIds: rows.map((row) => row.person_id),
+		instructions: spec.system,
+		schema: spec.schema,
+		tree: standard.tree,
+		standard: spec.version,
+		inputs: rows.flatMap(
+			({ id, key, person_id, title, company, description }) => {
+				const redact = redactors.get(person_id);
+				if (!redact) return [];
+				return [
+					{
+						id,
+						key,
+						source: { title, company, description },
+						title: redact(title),
+						company: redact(company),
+						description: redact(description),
+					},
+				];
+			},
+		),
+	};
+}
+
+/** 内置处理器领题：带上输入键和原文，作答后凭输入键直接写结论。 */
+export async function claimDeriveInputs(kind: DeriveKind, limit: number) {
+	const { personIds: _people, ...batch } = await pendingInputs({
+		kind,
+		limit,
+		part: 0,
+		parts: 1,
+	});
 	return batch;
+}
+
+export type DeriveInputs = Awaited<ReturnType<typeof claimDeriveInputs>>;
+
+/** 内置处理器交卷：output 为 null 记作未能作答；同一输入已有结论时保留先到的那份。 */
+export async function saveDeriveAnswer(
+	kind: DeriveKind,
+	fnVersion: string,
+	key: string,
+	output: unknown,
+	model: string,
+) {
+	if (output !== null && !storable(output))
+		throw new Error("解析回答含有数据库存不下的字符");
+	await saveConclusions(
+		pool,
+		kind,
+		fnVersion,
+		[{ inputKey: key, output }],
+		model,
+	);
+}
+
+/** 外部领题：只给编号与遮过的文字，并写读取审计。 */
+export async function claimDeriveBatch(claim: DeriveClaim) {
+	const batch = await pendingInputs(claim);
+	await recordPeople(pool, {
+		action: "derive-read",
+		personIds: batch.personIds,
+	});
+	return {
+		instructions: batch.instructions,
+		schema: z.toJSONSchema(batch.schema),
+		standard: batch.standard,
+		inputs: batch.inputs.map(({ id, title, company, description }) => ({
+			id,
+			title,
+			company,
+			description,
+		})),
+	};
 }
 
 export type DeriveBatch = Awaited<ReturnType<typeof claimDeriveBatch>>;
 
+type Receipt =
+	| { index: number; status: "invalid" }
+	| { id: number; status: "accepted" | "conflict" | "expired" | "invalid" };
+type Answer = { id: number; output: unknown };
+
+/**
+ * 外部交卷：版本对不上或经历已不在的回 expired；结论按输入键先到先得，
+ * 同一输入交来不同的结果回 conflict。序列目录中途变了也不会写错：结论记在交卷所凭的那一版名下。
+ */
 export async function submitDeriveBatch(
 	{ kind, standard, results }: DeriveEnvelope,
-	{ model, onAccepted }: Delivery = {},
+	{ onAccepted }: Delivery = {},
 ) {
-	const { receipts, added } = await saveResults(kind, standard, results, model);
-	if (added) await afterAccepted(onAccepted);
+	const current = await deriveStandard(pool);
+	const spec = current[kind];
+	const items = results.map((value, index): Receipt | Answer => {
+		const parsed = answerEnvelope.safeParse(value);
+		if (!parsed.success) return { index, status: "invalid" };
+		const { id } = parsed.data;
+		if (standard !== spec.version) return { id, status: "expired" };
+		if ("unable" in parsed.data) return { id, output: null };
+		const checked = spec.schema.safeParse(parsed.data.result);
+		if (!checked.success || !storable(checked.data))
+			return { id, status: "invalid" };
+		return { id, output: checked.data };
+	});
+	const answers = items.filter((item): item is Answer => "output" in item);
+	const { rows } = await pool.query<{ id: number; key: string }>(
+		`select e.id, e.derive_input_key as key from experience e
+		 where e.id=any($1::int[]) and ${modelInput(kind, current)}`,
+		[answers.map(({ id }) => id)],
+	);
+	const keyOf = new Map(rows.map((row) => [row.id, row.key]));
+	const keys = [...keyOf.values()];
+	const before = await readConclusions(pool, kind, spec.version, keys);
+	const first = new Map<string, unknown>();
+	for (const { id, output } of answers) {
+		const key = keyOf.get(id);
+		if (key && !before.has(key) && !first.has(key)) first.set(key, output);
+	}
+	const added = await saveConclusions(
+		pool,
+		kind,
+		spec.version,
+		[...first].map(([inputKey, output]) => ({ inputKey, output })),
+	);
+	// 并发的另一批可能抢先写了同一输入，按库里胜出的那份回执。
+	const stored =
+		added.size === first.size
+			? null
+			: await readConclusions(pool, kind, spec.version, keys);
+	const receipts = items.map((item): Receipt => {
+		if ("status" in item) return item;
+		const key = keyOf.get(item.id);
+		if (!key) return { id: item.id, status: "expired" };
+		const kept =
+			before.get(key) ??
+			stored?.get(key) ??
+			(first.has(key) ? { output: first.get(key) } : undefined);
+		return {
+			id: item.id,
+			status:
+				kept && isDeepStrictEqual(kept.output, item.output)
+					? "accepted"
+					: "conflict",
+		};
+	});
+	if (added.size) await afterAccepted(onAccepted);
 	return { results: receipts };
 }
 
@@ -162,35 +345,32 @@ export type ReviewBatch = {
 
 export async function claimReviewBatch(
 	limit = REVIEW_LIMIT_DEFAULT,
-	skipped?: readonly number[],
+	after = 0,
 ): Promise<ReviewBatch> {
-	const identity = guideIdentity();
-	const rows = await openWords(pool, identity, limit, skipped && [...skipped]);
+	const identity = reviewVersion();
+	const rows = await openWords(pool, identity, limit, after);
 	return {
 		words: rows.map((one) => ({
 			collectedAt: one.collectedAt.toISOString(),
-			guideIdentity: one.guideIdentity,
+			guideIdentity: one.fnVersion,
 			id: one.id,
 			near: one.near,
 			people: one.people,
 			word: one.word,
+			writers: one.writers,
 		})),
 		guide: { identity, text: GUIDE },
 	};
 }
 
 export type ReviewOutcome =
-	| { ok: true; submission: Submission | "invalid" }
+	| { ok: true; submission: Submission }
 	| { ok: false; why: string };
 
-/**
- * 交回一个词的判定。structure 只校验结构后入队（HTTP 接口，领域规则留待整理任务应用时执行）；
- * placement 当场按当前词与参考词核对领域规则（MCP 与内置处理器）。
- */
+/** 交回一个词的判定：当场按这个词和它的参考词核对领域规则，不合格的不入库，判定方可以改了再交。 */
 export async function submitReviewItem(
 	body: unknown,
-	check: "structure" | "placement",
-	{ model, onAccepted }: Delivery = {},
+	{ model, onAccepted }: Delivery & { model?: string } = {},
 ): Promise<ReviewOutcome> {
 	if (typeof body !== "object" || body === null)
 		return { ok: false, why: "这份判定不是 JSON" };
@@ -201,7 +381,7 @@ export async function submitReviewItem(
 		judgment,
 	} = body as Record<string, unknown>;
 	if (!Number.isInteger(id)) return { ok: false, why: "缺 id" };
-	if (typeof identity !== "string" || !/^[a-f0-9]{64}$/.test(identity))
+	if (!version.safeParse(identity).success)
 		return { ok: false, why: "缺 guideIdentity" };
 	const name = model ? modelJudge(model) : agentJudge(judge);
 	if (!name)
@@ -215,9 +395,14 @@ export async function submitReviewItem(
 		Array.isArray(judgment)
 	)
 		return { ok: false, why: "judgment 不是对象" };
-	if (identity !== guideIdentity()) return { ok: true, submission: "missing" };
-	const write = check === "placement" ? submitPlacement : submitJudgment;
-	const submission = await write(pool, id as number, identity, name, judgment);
+	if (identity !== reviewVersion()) return { ok: true, submission: "missing" };
+	const submission = await submitPlacement(
+		pool,
+		id as number,
+		identity as string,
+		name,
+		judgment,
+	);
 	if (submission === "accepted") await afterAccepted(onAccepted);
 	return { ok: true, submission };
 }

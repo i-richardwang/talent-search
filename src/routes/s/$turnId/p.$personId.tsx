@@ -4,8 +4,8 @@ import {
 	useLoaderData,
 } from "@tanstack/react-router";
 import { use } from "react";
-import { activeConditions } from "#/capabilities/search/compile";
 import { localDate } from "#/kernel/format";
+import { activeConditions } from "#/kernel/search/query";
 import { fetchPerson } from "#/surfaces/rpc/people-functions";
 import { useLocalDay } from "../../-lib/local-day";
 import {

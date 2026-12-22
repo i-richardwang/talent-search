@@ -21,11 +21,7 @@ export type CandidateFilters = z.infer<typeof candidateFilters>;
 
 const personId = z.string().min(1).max(64);
 export const ownerMutation = z.discriminatedUnion("action", [
-	z.object({
-		action: z.literal("claim"),
-		personId,
-		confirmTakeover: z.boolean().optional(),
-	}),
+	z.object({ action: z.literal("claim"), personId }),
 	z.object({
 		action: z.literal("transfer"),
 		personId,
@@ -41,32 +37,24 @@ export const ownerMutation = z.discriminatedUnion("action", [
 export type OwnerMutation = z.infer<typeof ownerMutation>;
 
 export function ownerActions(
-	person: {
-		external: boolean;
-		ownerId: string | null;
-		ownerProtected: boolean;
-	},
+	person: { external: boolean; ownerId: string | null },
 	viewer: { id: string | null; admin: boolean; operate: boolean },
 ) {
 	const canOperate = person.external && viewer.operate;
 	const isOwner = viewer.id !== null && viewer.id === person.ownerId;
 	return {
-		claim:
-			!canOperate || isOwner
-				? null
-				: person.ownerProtected && !viewer.admin
-					? ("confirm" as const)
-					: ("direct" as const),
+		canClaim: canOperate && !isOwner,
 		canTransfer: canOperate && (isOwner || viewer.admin),
 		canRelease:
 			canOperate && person.ownerId !== null && (isOwner || viewer.admin),
 	};
 }
 
-export const touchTakeover = z.enum(["direct", "confirm"]);
+/** 登记联系时同时接管别人的跟进；保护期内是否要先确认由服务端判断。 */
+export const touchTakeover = z.literal("direct");
 export type TouchTakeover = z.infer<typeof touchTakeover>;
 
-/** 接手他人近期跟进保护期内的候选人须显式确认；管理员与本人不受保护期限制。预检与落库共用。 */
+/** 接手他人近期跟进保护期内的候选人须先确认；管理员与本人不受保护期限制。 */
 export function takeoverNeedsConfirm(
 	person: { ownerId: string | null; ownerProtected: boolean },
 	viewer: { id: string; admin: boolean },
@@ -81,6 +69,3 @@ export function takeoverNeedsConfirm(
 
 export const protectedOwnerWarning = (owner: string) =>
 	`${owner} 正处于近期跟进保护期，确认已和对方沟通后再接管`;
-
-export const protectedOwnerRefusal = (owner: string) =>
-	`${owner} 正处于近期跟进保护期，请确认沟通后再接管`;

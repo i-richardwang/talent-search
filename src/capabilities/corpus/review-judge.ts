@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
+import type { Judge } from "#/kernel/task";
 import { profileConfigured } from "#/platform/ai/router";
-import type { Judge } from "./judgment";
 
 type Env = NodeJS.ProcessEnv;
 

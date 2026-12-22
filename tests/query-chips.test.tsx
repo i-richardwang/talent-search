@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition } from "#/kernel/search/query";
 import { QueryChips } from "#/routes/s/$turnId/-components/query-chips";
 import { visibleText } from "./render";
@@ -21,18 +22,23 @@ const chip = (
 	mode,
 	from: "experience",
 	seek: { patterns: [label] },
-	where: "true",
+	predicate: TRUE,
 	...more,
 });
 
 describe("查询 chip", () => {
-	test("chip 上是那句标签，SQL 和正则不上 chip", () => {
+	test("chip 上是那句标签，判断内容和正则不上 chip", () => {
 		const text = seen([
 			chip("近三年两次绩效 A 及以上", "must", {
 				from: "person",
 				seek: undefined,
-				where:
-					"(select count(*) from rating r where r.person_id = p.person_id) >= 2",
+				predicate: {
+					kind: "count",
+					relation: "rating",
+					where: TRUE,
+					op: ">=",
+					value: 2,
+				},
 			}),
 			chip("在甲辰科技做过推荐", "must", {
 				seek: { patterns: ["推荐算法", "推荐系统"] },
@@ -40,7 +46,7 @@ describe("查询 chip", () => {
 		]);
 		assert.match(text, /近三年两次绩效 A 及以上/);
 		assert.match(text, /在甲辰科技做过推荐/);
-		assert.doesNotMatch(text, /select|推荐系统/);
+		assert.doesNotMatch(text, /select|rating|推荐系统/);
 	});
 
 	test("加分、排除写成字，必须是默认，不写强度", () => {
@@ -78,6 +84,15 @@ describe("查询 chip", () => {
 			assert.match(html, /aria-haspopup="menu"/);
 			assert.doesNotMatch(html, /删除条件/);
 		}
+	});
+
+	test("换不成的旧条件写着「旧条件已停用」，没有菜单可启用，只能删", () => {
+		const old = chip("校名很长", "boost", { off: "legacy", seek: undefined });
+		const html = markup([old, chip("算法")]);
+		assert.match(visibleText(html), /校名很长\s*旧条件已停用/);
+		assert.match(html, /aria-label="删除条件「校名很长」"/);
+		assert.equal(html.match(/aria-haspopup="menu"/g)?.length, 1);
+		assert.doesNotMatch(html, /aria-label="[^"]*校名很长，已停用"/);
 	});
 
 	test("没有条件就不画", () => {

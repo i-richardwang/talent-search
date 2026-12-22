@@ -1,16 +1,11 @@
-import {
-	createFileRoute,
-	Outlet,
-	redirect,
-	useLocation,
-	useParams,
-} from "@tanstack/react-router";
+import { createFileRoute, redirect, useParams } from "@tanstack/react-router";
 import { GitBranchIcon, TableIcon } from "lucide-react";
 import { ToggleGroup } from "#/components/ui/toggle-group";
 import { listQueryText, pageParam } from "#/kernel/paging";
 import { excludedTable } from "#/surfaces/rpc/admin-functions";
 import { termTable, termTree } from "#/surfaces/rpc/corpus-functions";
-import { AdminPage, useListPending } from "../-components/admin-page";
+import { AdminPage, useListTarget } from "../-components/admin-page";
+import { MasterDetail } from "../-components/master-detail";
 import { titled } from "../-lib/page-title";
 import { TermTable } from "./-components/term-table";
 import { TermTreeView } from "./-components/term-tree";
@@ -67,63 +62,61 @@ function Terms() {
 	const navigate = Route.useNavigate();
 	const { user } = Route.useRouteContext();
 	const { word } = useParams({ strict: false });
-	const pending = useListPending("/terms");
-	const target = useLocation({
-		select: (location) =>
-			location.pathname === "/terms" ? termSearch(location.search) : undefined,
-		structuralSharing: true,
-	});
+	const target = useListTarget("/terms");
 	const activeExcluded =
 		user?.abilities["term:review"] && target
 			? Boolean(target.excluded)
 			: excluded;
 	const activeView =
-		!activeExcluded && (target?.view ?? view) === "tree" ? "tree" : "table";
+		!activeExcluded && (target ? target.view : view) === "tree"
+			? "tree"
+			: "table";
 
 	return (
-		<AdminPage
-			right={
-				!activeExcluded && (
-					<ToggleGroup
-						aria-label="技能词典视图"
-						onChange={(next) =>
-							void navigate({
-								search: {
-									q: "",
-									page: undefined,
-									view: next === "tree" ? "tree" : undefined,
-								},
-							})
-						}
-						options={[
-							{ value: "table", label: "列表", icon: TableIcon },
-							{ value: "tree", label: "层级树", icon: GitBranchIcon },
-						]}
-						value={activeView}
+		<MasterDetail>
+			<AdminPage
+				right={
+					!activeExcluded && (
+						<ToggleGroup
+							aria-label="技能词典视图"
+							onChange={(next) =>
+								void navigate({
+									search: {
+										q: "",
+										page: undefined,
+										view: next === "tree" ? "tree" : undefined,
+									},
+								})
+							}
+							options={[
+								{ value: "table", label: "列表", icon: TableIcon },
+								{ value: "tree", label: "层级树", icon: GitBranchIcon },
+							]}
+							value={activeView}
+						/>
+					)
+				}
+				title="技能词典"
+			>
+				{loaded.mode === "tree" ? (
+					<TermTreeView
+						items={loaded.items}
+						selected={word}
+						showPending={Boolean(user?.abilities["term:review"])}
 					/>
-				)
-			}
-			title="技能词典"
-		>
-			{loaded.mode === "tree" ? (
-				<TermTreeView
-					items={loaded.items}
-					selected={word}
-					showPending={Boolean(user?.abilities["term:review"])}
-				/>
-			) : (
-				<TermTable
-					activeExcluded={activeExcluded}
-					excluded={excluded}
-					pending={pending}
-					q={q}
-					targetQuery={target?.q ?? q}
-					rejudge={user?.abilities["term:review"] ? rejudge : undefined}
-					selected={word}
-					table={loaded.table}
-				/>
-			)}
-			<Outlet />
-		</AdminPage>
+				) : (
+					<TermTable
+						activeExcluded={activeExcluded}
+						excluded={excluded}
+						pending={target !== undefined}
+						q={q}
+						targetQuery={target?.q ?? q}
+						rejudge={user?.abilities["term:review"] ? rejudge : undefined}
+						selected={word}
+						table={loaded.table}
+					/>
+				)}
+			</AdminPage>
+		</MasterDetail>
 	);
 }

@@ -1,4 +1,9 @@
-import { useLocation, useRouterState } from "@tanstack/react-router";
+import {
+	type RegisteredRouter,
+	type RouteById,
+	useRouter,
+	useRouterState,
+} from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { Block } from "#/components/ui/block";
 import { ScrollArea } from "#/components/ui/scroll-area";
@@ -56,24 +61,27 @@ export function AdminBody({
 	);
 }
 
-export function isListPending(
-	path: AdminListPath,
-	state: {
-		status: string;
-		location: { pathname: string; searchStr: string };
-		resolvedLocation?: { pathname: string; searchStr: string };
-	},
-): boolean {
-	return (
-		state.status === "pending" &&
-		state.location.pathname === path &&
-		state.resolvedLocation?.pathname === path &&
-		state.location.searchStr !== state.resolvedLocation.searchStr
-	);
-}
+type SearchOf<Path extends AdminListPath> = RouteById<
+	RegisteredRouter["routeTree"],
+	Path
+>["types"]["fullSearchSchema"];
 
-export function useListPending(path: AdminListPath) {
-	return useRouterState({ select: (state) => isListPending(path, state) });
+/**
+ * 列表正在换成的搜索与分页条件，没有在换时为 undefined。
+ * 比的是列表这条路由自己的加载键：打开着哪条详情、换了哪个详情参数都不算。
+ */
+export function useListTarget<Path extends AdminListPath>(path: Path) {
+	const router = useRouter();
+	const search = useRouterState({
+		select: (state): object | undefined => {
+			if (state.status !== "pending") return undefined;
+			const listed = (match: { routeId: string }) => match.routeId === path;
+			const shown = state.matches.find(listed);
+			const next = router.matchRoutes(state.location).find(listed);
+			return shown && next && shown.id !== next.id ? next.search : undefined;
+		},
+	});
+	return search as SearchOf<Path> | undefined;
 }
 
 export function ListSurface({
@@ -99,13 +107,6 @@ export function listSearchParams(search: Record<string, unknown>) {
 		q: listQueryText(search.q),
 		page: pageParam(search.page),
 	};
-}
-
-export function useTargetQuery(path: AdminListPath): string | undefined {
-	return useLocation({
-		select: (location) =>
-			location.pathname === path ? listQueryText(location.search.q) : undefined,
-	});
 }
 
 export function listSearch(page: number, q: string) {

@@ -7,8 +7,57 @@ export const PLACEMENT_SCHEMA = z.object({
 	target: z.string(),
 });
 
-// 每个待判词取向量最相近的 8 个参考词，不设相似度阈值，由判定方决定是否匹配。
-const NEAR = 8;
+export const NEAR = 8;
+
+function grams(word: string): Set<string> {
+	const chars = [...word.normalize("NFKC").toLowerCase().replace(/\s+/g, "")];
+	if (chars.length < 2) return new Set(chars);
+	return new Set(chars.slice(1).map((char, i) => chars[i] + char));
+}
+
+/**
+ * 字面相近的参考词：按相邻两字的片段重合度（Dice）排序。
+ * 先按片段建倒排，每个词只和至少共有一个片段的词比较，词表再大也不做两两全比。
+ */
+export function nearest(pool: readonly string[]) {
+	const sizes = pool.map((word) => grams(word).size);
+	const postings = new Map<string, number[]>();
+	for (const [i, word] of pool.entries())
+		for (const gram of grams(word)) {
+			const list = postings.get(gram);
+			if (list) list.push(i);
+			else postings.set(gram, [i]);
+		}
+	return (word: string, limit = NEAR): string[] => {
+		const own = grams(word);
+		const shared = new Map<number, number>();
+		for (const gram of own)
+			for (const i of postings.get(gram) ?? [])
+				shared.set(i, (shared.get(i) ?? 0) + 1);
+		return [...shared]
+			.filter(([i]) => pool[i] !== word)
+			.map(([i, count]) => ({
+				i,
+				score: (2 * count) / (own.size + (sizes[i] as number)),
+			}))
+			.sort((a, b) => b.score - a.score || a.i - b.i)
+			.slice(0, limit)
+			.map(({ i }) => pool[i] as string);
+	};
+}
+
+/** 两路参考词轮流各取一个，去重后取前 limit 个。 */
+export function interleave(
+	first: readonly string[],
+	second: readonly string[],
+	limit = NEAR,
+): string[] {
+	const merged = new Set<string>();
+	for (let i = 0; i < Math.max(first.length, second.length); i++)
+		for (const word of [first[i], second[i]])
+			if (word !== undefined) merged.add(word);
+	return [...merged].slice(0, limit);
+}
 
 /** reviewedAt 为 null 表示待判或已退回；aliasSentBack 表示别名已退回待重判，保留旧检索映射但不再作为同义合并锚点。 */
 export type Decision = {
@@ -74,54 +123,15 @@ export function validate(table: Table): void {
 	}
 }
 
-export function nearest(
-	pool: string[],
-	vectors: number[][],
-): (word: string, vector: number[]) => string[] {
-	const unit = (vector: number[]) => {
-		const norm = Math.hypot(...vector) || 1;
-		return Float32Array.from(vector, (value) => value / norm);
-	};
-	const candidates = vectors.map(unit);
-	return (word, vector) => {
-		const anchor = unit(vector);
-		const best: { at: number; score: number }[] = [];
-		for (let at = 0; at < candidates.length; at++) {
-			if (pool[at] === word) continue;
-			const score = similarity(anchor, candidates[at] as Float32Array);
-			if (best.length === NEAR && score <= (best[NEAR - 1]?.score ?? 0))
-				continue;
-			const slot = best.findIndex((one) => score > one.score);
-			best.splice(slot === -1 ? best.length : slot, 0, { at, score });
-			if (best.length > NEAR) best.pop();
-		}
-		return best.map((one) => pool[one.at] as string);
-	};
-}
-
-// 4 路展开累加消除数据依赖，提升大词表全量点积吞吐。
-function similarity(a: Float32Array, b: Float32Array): number {
-	const even = a.length - (a.length % 4);
-	let s0 = 0;
-	let s1 = 0;
-	let s2 = 0;
-	let s3 = 0;
-	for (let i = 0; i < even; i += 4) {
-		s0 += (a[i] as number) * (b[i] as number);
-		s1 += (a[i + 1] as number) * (b[i + 1] as number);
-		s2 += (a[i + 2] as number) * (b[i + 2] as number);
-		s3 += (a[i + 3] as number) * (b[i + 3] as number);
-	}
-	for (let i = even; i < a.length; i++)
-		s0 += (a[i] as number) * (b[i] as number);
-	return s0 + s1 + s2 + s3;
-}
-
-/** 原样命中参考词时不做全半角规范化，避免丢失简历原词身份。 */
+/**
+ * 原样命中参考词时不做全半角规范化，避免丢失简历原词身份。
+ * mayName 为假时归属只能指向参考词：判定方起的上位名字没人写，再让它另起一个名字，上位词会一层层凭空长出来。
+ */
 export function conform(
 	raw: unknown,
 	word: string,
 	near: string[],
+	mayName = true,
 ): Verdict | null {
 	const parsed = PLACEMENT_SCHEMA.safeParse(raw);
 	if (!parsed.success) return null;
@@ -135,7 +145,8 @@ export function conform(
 	if (kind === "同一件事")
 		return near.includes(target) ? { as: target, kind: "same" } : null;
 	if (kind === "属于")
-		return near.includes(target) || [...target].length <= MAX_TAG_LEN
+		return near.includes(target) ||
+			(mayName && [...target].length <= MAX_TAG_LEN)
 			? { kind: "under", parent: target }
 			: null;
 	return null;
@@ -225,10 +236,17 @@ export function place(
 		return [...changed];
 	}
 
-	const named = verdict.kind === "under" ? standard(verdict.parent) : null;
-	decide(word, word, null);
-	const parent = above(word, named);
-	if (parent !== null && !table.has(parent)) decide(parent, parent, null);
+	if (verdict.kind === "alone") {
+		decide(word, word, null);
+		return [...changed];
+	}
+
+	// 归属指向不是能力的词、或会绕回自己时整条判定不成立：不改表、不记时间，这个词留到下一轮重判。
+	const parent = standard(verdict.parent);
+	if (parent === null) return [];
+	for (let at: string | null = parent; at !== null; at = ancestor(table, at))
+		if (at === word) return [];
+	if (!table.has(parent)) decide(parent, parent, null);
 	decide(word, word, parent);
 	return [...changed];
 }

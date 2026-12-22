@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DomainError } from "./errors";
 import { orgName, orgPathOf } from "./org";
 
 export const PROFILE_VISIBILITIES = ["public", "org"] as const;
@@ -21,9 +22,10 @@ export function profileRangeOf(
 	const org = typeof orgPath === "string" ? orgPathOf(orgPath) : "";
 	if (visibility === "public" || visibility === undefined || visibility === "")
 		if (!org) return PUBLIC_RANGE;
-		else throw new Error("全公司可见的资料不能指定组织");
-	if (visibility !== "org") throw new Error("可见范围只能是全公司或指定组织");
-	if (!org) throw new Error("请选择可见组织");
+		else throw new DomainError("全公司可见的资料不能指定组织");
+	if (visibility !== "org")
+		throw new DomainError("可见范围只能是全公司或指定组织");
+	if (!org) throw new DomainError("请选择可见组织");
 	return { visibility: "org", orgPath: org };
 }
 

@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { loginDestination } from "#/kernel/auth";
 import { authClient } from "../-lib/auth-client";
 import { titled } from "../-lib/page-title";
+import { clearCurrentUserCache } from "../-lib/viewer";
 import { LoginScreen } from "./-components/login-screen";
 
 export const Route = createFileRoute("/login")({
@@ -30,6 +31,7 @@ function Login() {
 						"用户名或密码不正确，或账号已停用，请重试或联系管理员",
 					);
 				}
+				clearCurrentUserCache();
 				// 使用整页跳转清空上一账号的客户端路由缓存，避免跨账号残留业务数据。
 				window.location.replace(destination);
 			}}

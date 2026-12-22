@@ -1,33 +1,35 @@
 import "@tanstack/react-start/server-only";
 import { deriveMode } from "#/capabilities/corpus/derive-standard";
 import { reviewJudge } from "#/capabilities/corpus/review-judge";
+import type { Abilities } from "#/kernel/auth";
+import type { Assembly } from "#/kernel/modules";
 import {
 	type DeploymentConfig,
 	deploymentSummary,
-	type Edition,
 	editionLabel,
 	MODULE_IDS,
 	MODULE_MANIFEST,
-	type ModuleId,
 } from "#/kernel/modules";
 import { borrowedTier, profileConfigured } from "#/platform/ai/router";
-import { deployment } from "#/platform/runtime/deployment";
+import { deployment, moduleEnabled } from "#/platform/runtime/deployment";
 
-type AssemblyCapability = {
-	label: string;
-	status: string;
-	ready: boolean;
-};
+export const currentDeployment = (): DeploymentConfig => deployment();
 
-/** 任务页「系统装配」：只给管理员看形态与各项能力是否接通，不含地址或密钥。 */
-export type Assembly = {
-	edition: Edition | "custom";
-	editionLabel: string;
-	instanceName: string | null;
-	modules: { id: ModuleId; label: string; enabled: boolean }[];
-	queues: string[];
-	capabilities: AssemblyCapability[];
-};
+/** 页面上两处 AI 入口是否显示：联系纪要整理与 AI 助手共用一个端点，都要助手模块启用且端点已配置。 */
+export function assistantsFor(abilities: Abilities) {
+	const ready = moduleEnabled("copilot") && profileConfigured("copilot");
+	return {
+		touchAssist: abilities["pool:operate"] && ready,
+		copilot: abilities["copilot:use"] && ready,
+	};
+}
+
+export function searchAssists() {
+	return {
+		understanding: profileConfigured("understanding"),
+		assessAvailable: profileConfigured("assess"),
+	};
+}
 
 const opened = (label: string, ready: boolean, off: string) => ({
 	label,
@@ -35,16 +37,13 @@ const opened = (label: string, ready: boolean, off: string) => ({
 	ready,
 });
 
-const BORROWED: Record<string, string> = {
-	TOUCH: "联系纪要整理",
-	LLM: "AI 搜索",
-};
+const BORROWED: Record<string, string> = { LLM: "AI 搜索" };
 
 /** AI 助手未单独配置端点时借用低档端点：能用，但生产环境应指向独立的合规端点。 */
-function copilotCapability(): AssemblyCapability {
+function copilotCapability(): Assembly["capabilities"][number] {
 	if (!profileConfigured("copilot"))
 		return opened("AI 助手", false, "未开通，页面上不显示入口");
-	const borrowed = borrowedTier("copilot");
+	const borrowed = borrowedTier();
 	return {
 		label: "AI 助手",
 		status: borrowed
@@ -54,7 +53,10 @@ function copilotCapability(): AssemblyCapability {
 	};
 }
 
-const DERIVE: Record<ReturnType<typeof deriveMode>, AssemblyCapability> = {
+const DERIVE: Record<
+	ReturnType<typeof deriveMode>,
+	Assembly["capabilities"][number]
+> = {
 	model: {
 		label: "经历解析",
 		status: "AI 抽取能力并对齐岗位序列",
@@ -64,7 +66,10 @@ const DERIVE: Record<ReturnType<typeof deriveMode>, AssemblyCapability> = {
 	text: { label: "经历解析", status: "未开通 AI，只建经历索引", ready: false },
 };
 
-const REVIEW: Record<ReturnType<typeof reviewJudge>, AssemblyCapability> = {
+const REVIEW: Record<
+	ReturnType<typeof reviewJudge>,
+	Assembly["capabilities"][number]
+> = {
 	model: { label: "技能词典整理", status: "AI 整理", ready: true },
 	external: { label: "技能词典整理", status: "由外部服务整理", ready: true },
 	off: { label: "技能词典整理", status: "已关闭", ready: false },

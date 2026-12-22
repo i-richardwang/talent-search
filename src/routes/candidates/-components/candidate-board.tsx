@@ -1,13 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
 import { UploadIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import type { Decision } from "#/capabilities/ingestion/decision";
+import { useState } from "react";
 import { ResumeUpload } from "#/components/resume-upload";
+import type { SaveTouch } from "#/components/roster-cells";
 import { Button } from "#/components/ui/button";
 import { Tabs } from "#/components/ui/tabs";
 import { Text } from "#/components/ui/text";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import type { TouchTakeover } from "#/kernel/candidates";
+import type { Decision } from "#/kernel/resume-import";
 import type { Touch } from "#/kernel/touch";
 import type { ProfileRange } from "#/kernel/visibility";
 import { AdminPage } from "#/routes/-components/admin-page";
@@ -24,11 +24,7 @@ export type CandidateBoardData = Awaited<ReturnType<typeof loadCandidateBoard>>;
 
 export type CandidateActions = {
 	draftTouch: (person: string, text: string, today: string) => Promise<Touch>;
-	recordTouch: (
-		person: string,
-		touch: Touch,
-		takeover?: TouchTakeover,
-	) => Promise<void>;
+	saveTouch: SaveTouch;
 	decide: (id: string, choice: Decision | "retry") => Promise<void>;
 	upload: (
 		range: ProfileRange,
@@ -49,14 +45,12 @@ export function CandidateBoard({
 	actions,
 	pending = false,
 	today,
-	children,
 }: {
 	board: CandidateBoardData;
 	search: CandidateSearch;
 	actions: CandidateActions;
 	pending?: boolean;
 	today: string;
-	children?: ReactNode;
 }) {
 	const { abilities } = useViewerPermissions();
 	const operate = abilities["pool:operate"];
@@ -161,7 +155,6 @@ export function CandidateBoard({
 					refreshImports={actions.refresh}
 				/>
 			)}
-			{children}
 		</ResumeDrop>
 	);
 }

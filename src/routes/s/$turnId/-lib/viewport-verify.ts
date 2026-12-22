@@ -1,6 +1,6 @@
 import { createContext, useEffect, useMemo, useSyncExternalStore } from "react";
-import type { SearchFilters } from "#/capabilities/search/params";
-import type { RankedResult, SearchOutcome } from "#/capabilities/search/result";
+import type { SearchFilters } from "#/kernel/search/params";
+import type { RankedResult, SearchOutcome } from "#/kernel/search/result";
 import {
 	needsVerification,
 	type PersonVerification,
@@ -24,6 +24,8 @@ export type VerificationFilter = "all" | "fit" | "hideUnfit";
 export type LiveVerification = {
 	verification: PersonVerification;
 	segments: readonly SegmentConclusion[];
+	/** 用户要求重新核验得到的结论：名单上已有完整结论时也以它为准。 */
+	forced?: boolean;
 };
 
 const segmentKey = (conditionId: string, experienceId: number) =>
@@ -72,6 +74,17 @@ function waits(v: PersonVerification, busy: ReadonlySet<string>) {
 	return needsVerification(v) && !busy.has(v.personId);
 }
 
+/** 名单上还没核验完的人叠加流里到达的结论；已有完整结论的人只叠加重新核验的结果。 */
+function liveFor(
+	result: RankedResult,
+	overlay: ReadonlyMap<string, LiveVerification>,
+) {
+	const live = overlay.get(result.person.personId);
+	return live && (live.forced || needsVerification(result.verification))
+		? live
+		: undefined;
+}
+
 function viewport(turnId: string) {
 	let current: Snapshot = {
 		scope: scopeOf({}),
@@ -91,11 +104,13 @@ function viewport(turnId: string) {
 		for (const notify of listeners) notify();
 	}
 
-	async function start(ids: readonly string[]) {
+	/** force：已有结论的人也整个重新核验，新结论覆盖旧结论。 */
+	async function start(ids: readonly string[], force = false) {
 		const pending = new Map<string, PersonVerification>();
 		for (const id of ids) {
 			const v = rows.get(id);
-			if (v && waits(v, current.busy)) pending.set(id, v);
+			if (v && !current.busy.has(id) && (force || needsVerification(v)))
+				pending.set(id, v);
 		}
 		if (!pending.size) return;
 		const controller = new AbortController();
@@ -115,6 +130,7 @@ function viewport(turnId: string) {
 				live: new Map(current.live).set(result.personId, {
 					verification: result,
 					segments: Array.isArray(segments) ? segments : [],
+					...(force && { forced: true }),
 				}),
 			});
 		}
@@ -122,7 +138,12 @@ function viewport(turnId: string) {
 			const response = await fetch("/api/search/verify", {
 				method: "POST",
 				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ turnId, personIds, filters }),
+				body: JSON.stringify({
+					turnId,
+					personIds,
+					filters,
+					...(force && { force }),
+				}),
 				signal,
 			});
 			if (response.status === 200 && response.body)
@@ -138,6 +159,7 @@ function viewport(turnId: string) {
 					live.set(id, {
 						verification: { ...v, failed: true },
 						segments: live.get(id)?.segments ?? [],
+						...(force && { forced: true }),
 					});
 					busy.delete(id);
 				}
@@ -225,6 +247,12 @@ function viewport(turnId: string) {
 			if (!rows.get(id)?.failed) void start([id]);
 		},
 		start,
+		/** 失败后重试：原本就有完整结论的人是重新核验失败，重试仍是重新核验。 */
+		retry(id: string) {
+			const v = rows.get(id);
+			if (v?.failed) void start([id], !needsVerification(v));
+		},
+		reverify: (id: string) => start([id], true),
 		setFilter: (filter: VerificationFilter) => update({ filter }),
 		abort,
 	};
@@ -250,14 +278,7 @@ export function useViewportVerify(
 	const merged = useMemo(
 		() =>
 			outcome.order === "evidence" && outcome.verifiable
-				? outcome.results.map((r) =>
-						mergeVerification(
-							r,
-							needsVerification(r.verification)
-								? overlay.get(r.person.personId)
-								: undefined,
-						),
-					)
+				? outcome.results.map((r) => mergeVerification(r, liveFor(r, overlay)))
 				: null,
 		[outcome, overlay],
 	);
@@ -307,8 +328,8 @@ export function useViewportVerify(
 					failures: retry.length,
 					verifyMore: () => client.start(next.slice(0, VERIFY_PEOPLE_MAX)),
 					retryFailed: () => client.start(retry.slice(0, VERIFY_PEOPLE_MAX)),
-					retryPerson: (id: string) =>
-						client.start(retry.filter((failed) => failed === id)),
+					retryPerson: client.retry,
+					reverifyPerson: client.reverify,
 					observe: client.observe,
 					abort: client.abort,
 				}

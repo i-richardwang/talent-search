@@ -1,4 +1,8 @@
-import { useLoaderData, useNavigate } from "@tanstack/react-router";
+import {
+	useLoaderData,
+	useNavigate,
+	useRouteContext,
+} from "@tanstack/react-router";
 import {
 	ActivityIcon,
 	BookUserIcon,
@@ -23,12 +27,14 @@ import { matchesHotkey } from "#/components/ui/hotkey";
 import { toast } from "#/components/ui/toast";
 import { useViewerPermissions } from "#/components/viewer-permissions";
 import { useWorkspaceContext } from "#/components/workspace-context";
+import { historyKey } from "#/kernel/history";
 import { roleLine } from "#/kernel/person-status";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { quickLookup } from "#/surfaces/rpc/people-functions";
 import { COMMIT_FAILED, useCommit } from "../-lib/commit";
-import { standalone } from "../-lib/recent";
-import { SEARCH_MODE_ICON } from "./mode-select";
+import { recentLabel } from "../-lib/recent";
+import { COMPOSER_ICON } from "./mode-select";
+import { recentIcon } from "./recent-item";
 
 type LookupResult = Awaited<ReturnType<typeof quickLookup>>;
 type NavCommandItem = CommandItem & { keywords: string };
@@ -40,7 +46,8 @@ export function GlobalCommandMenu({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
-	const { user, understanding } = useLoaderData({ from: "__root__" });
+	const { user } = useRouteContext({ from: "__root__" });
+	const { understanding } = useLoaderData({ from: "__root__" });
 	const { copilot } = useViewerPermissions();
 	const { modules } = useDeployment();
 	const navigate = useNavigate();
@@ -133,7 +140,7 @@ export function GlobalCommandMenu({
 				{
 					id: "action:ask-ai",
 					title: `按「${trimmed}」发起 AI 搜索`,
-					icon: SEARCH_MODE_ICON.conversation,
+					icon: COMPOSER_ICON.sentence,
 					onSelect: () => void launchSearch(trimmed),
 				},
 			],
@@ -175,47 +182,39 @@ export function GlobalCommandMenu({
 		});
 	}
 
-	const sessions = copilot ? (workspace?.sessions ?? []) : [];
-	const matches = sessions.filter((s) =>
-		s.title.toLowerCase().includes(needle),
-	);
-	if (matches.length)
+	if (data?.history.length)
 		groups.push({
-			id: "sessions",
-			title: "最近对话",
-			items: matches.map((s) => ({
-				id: `session:${s.id}`,
-				title: s.title || "新对话",
-				icon: SparklesIcon,
-				onSelect: () => {
-					handleOpenChange(false);
-					workspace?.openSession(s.id);
-					if (s.latestTurnId)
-						void navigate({
-							to: "/s/$turnId",
-							params: { turnId: s.latestTurnId },
-							search: {},
-						});
-				},
-			})),
+			id: "history",
+			title: copilot ? "最近记录" : "最近搜索",
+			items: data.history.map((record) =>
+				record.kind === "session"
+					? {
+							id: historyKey(record),
+							title: record.title || "新对话",
+							icon: SparklesIcon,
+							onSelect: () => {
+								handleOpenChange(false);
+								workspace?.openSession(record.sessionId);
+								if (record.latestTurnId)
+									void navigate({
+										to: "/s/$turnId",
+										params: { turnId: record.latestTurnId },
+										search: {},
+									});
+							},
+						}
+					: {
+							id: historyKey(record),
+							title: recentLabel(record),
+							icon: recentIcon(record),
+							onSelect: () =>
+								void navigate({
+									params: { turnId: record.turnId },
+									to: "/s/$turnId",
+								}),
+						},
+			),
 		});
-	const searches = standalone(data?.searches ?? [], sessions);
-	if (searches.length) {
-		groups.push({
-			id: "searches",
-			title: "最近搜索",
-			items: searches.map((item) => ({
-				id: `search:${item.turnId}`,
-				title: item.title,
-				icon: SEARCH_MODE_ICON[item.mode],
-				onSelect: () =>
-					void navigate({
-						params: { turnId: item.turnId },
-						to: "/s/$turnId",
-					}),
-			})),
-		});
-	}
 
 	const navItems: NavCommandItem[] = [
 		{
