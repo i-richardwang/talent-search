@@ -287,10 +287,12 @@ export async function compileState(
 	owner: string,
 	turnId: string,
 ): Promise<CompileState | null> {
-	const [turn] = await db
-		.select({ pending: sql<boolean>`${unsettled}` })
-		.from(searchTurn)
-		.where(turnOf(owner, turnId));
+	const [turn] = await withCorpusSnapshot({ account: owner }, (store) =>
+		store
+			.select({ pending: sql<boolean>`${unsettled}` })
+			.from(searchTurn)
+			.where(turnOf(owner, turnId)),
+	);
 	if (!turn) return null;
 	if (!turn.pending) return { settled: true };
 	return { settled: false, run: await latestRun(COMPILE, turnId) };

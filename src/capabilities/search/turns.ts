@@ -83,6 +83,35 @@ export function matchInTurn(
 	});
 }
 
+/** 页面打开着的人不在当前加载的名单里时单独取他；看的是单个人，与打开档案记同一条查看，同一天只留一条。 */
+export const readPersonMatch = defineQuery({
+	id: "search.person-match",
+	module: "core",
+	privacy: "workspace",
+	channels: ["ui"],
+	description:
+		"单独读取一个人在我的某次搜索里的核验结论与依据；不是我的搜索，或他已不在候选人里时为空。",
+	input: z.object({
+		turnId: z.string(),
+		filters: z.custom<SearchFilters>(),
+		personId: z.string(),
+	}),
+	run: (actor, { turnId, filters, personId }) =>
+		matchInTurn(actor.id, turnId, filters, personId),
+	audit: [
+		{
+			kind: "view-resource",
+			action: "view",
+			resource: (out) =>
+				out && {
+					type: "person",
+					id: out.verification.personId,
+					people: [out.verification.personId],
+				},
+		},
+	],
+});
+
 export const listRecentSearches = defineQuery({
 	id: "search.recent",
 	toolName: "list_recent_searches",

@@ -4,6 +4,7 @@ import {
 	currentDeployment,
 	searchAssists,
 } from "#/capabilities/admin/assembly";
+import { executeQuery } from "#/capabilities/executor";
 import { validateCommit } from "#/capabilities/search/commit-input";
 import { explainThread } from "#/capabilities/search/explain";
 import { search, suggest } from "#/capabilities/search/search";
@@ -12,7 +13,7 @@ import {
 	deleteSearch,
 	loadThread,
 } from "#/capabilities/search/turn-store";
-import { matchInTurn } from "#/capabilities/search/turns";
+import { readPersonMatch } from "#/capabilities/search/turns";
 import { linkedLists } from "#/capabilities/sourcing/lists";
 import { listHistory } from "#/capabilities/workspace/history";
 import { UI_ORIGIN } from "#/kernel/audit";
@@ -87,7 +88,7 @@ export const loadPersonMatch = createServerFn({ method: "GET" })
 		}),
 	)
 	.handler(({ data, context }) =>
-		matchInTurn(context.viewer.id, data.turnId, data.filters, data.personId),
+		executeQuery(readPersonMatch, context.viewer, "ui", data),
 	);
 
 export const commitTurn = createServerFn({ method: "POST" })

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, describe, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { UI_ORIGIN } from "#/kernel/audit";
@@ -18,11 +19,15 @@ after(teardown);
 // 必须在 setup() 设置临时库环境变量后再动态导入 #/db。
 const { db, pool } = await import("#/platform/db");
 const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
-const { createTurn, listRecent, loadThread, settleCompile } = await import(
-	"#/capabilities/search/turn-store"
-);
+const { compileState, createTurn, listRecent, loadThread, settleCompile } =
+	await import("#/capabilities/search/turn-store");
+const { actorOf } = await import("#/platform/auth/access");
+const { executeQuery } = await import("#/capabilities/executor");
+const { personPage } = await import("#/capabilities/people/queries");
 const { loadVerificationPlan } = await import("#/capabilities/search/verify");
-const { matchInTurn } = await import("#/capabilities/search/turns");
+const { matchInTurn, readPersonMatch } = await import(
+	"#/capabilities/search/turns"
+);
 const { verifyTurn } = await import("#/agents/search/verify");
 
 describe("语料快照", () => {
@@ -89,6 +94,7 @@ describe("搜索记录按本人的读取范围取", () => {
 	}
 	const reads = (owner: string, turnId: string) => ({
 		thread: () => loadThread(owner, turnId),
+		state: () => compileState(owner, turnId),
 		plan: () => loadVerificationPlan(owner, turnId, { mode: "frontier" }),
 		match: () => matchInTurn(owner, turnId, {}, "SNAP-T1"),
 		recent: async () =>
@@ -96,7 +102,7 @@ describe("搜索记录按本人的读取范围取", () => {
 			null,
 	});
 
-	test("本人读得到，别人读不到；行级权限收紧时四处读取一起变空，没有一处绕开它", async () => {
+	test("本人读得到，别人读不到；行级权限收紧时五处读取一起变空，没有一处绕开它", async () => {
 		await seed([
 			{
 				personId: "SNAP-T1",
@@ -147,5 +153,114 @@ describe("搜索记录按本人的读取范围取", () => {
 		} finally {
 			restore();
 		}
+	});
+});
+
+describe("单独取一个人的依据", () => {
+	const PERSON = "SNAP-V1";
+	const actor = actorOf(
+		{
+			id: OWNER,
+			name: "合成账号",
+			username: "synthetic.owner",
+			role: null,
+			poolAccess: "none",
+		},
+		{ kind: "session" },
+	);
+	const views = async () => {
+		const { rows } = await pool.query<{
+			action: string;
+			channel: string;
+			person_ids: string[];
+		}>(
+			`select action, channel, person_ids from audit_event
+			 where resource_type = 'person' and resource_id = $1 and user_id = $2`,
+			[PERSON, OWNER],
+		);
+		return rows;
+	};
+
+	test("与打开档案记同一条查看，一天只有一条；没取到人不记；记不上就不给看", async () => {
+		await seed([
+			{
+				personId: PERSON,
+				name: "查看样例",
+				segments: [{ title: "查看口径", months: 12 }],
+			},
+		]);
+		const { turnId, compile } = await createTurn(
+			OWNER,
+			{ kind: "sentence", text: "查看口径" },
+			UI_ORIGIN,
+		);
+		assert.ok(compile);
+		await settleCompile(
+			compile,
+			{ spec: { conditions: [judged("dev", ["查看口径"], "做过查看")] } },
+			[],
+		);
+		const read = (over: { turnId?: string; personId?: string } = {}) =>
+			executeQuery(readPersonMatch, actor, "ui", {
+				turnId,
+				filters: {},
+				personId: PERSON,
+				...over,
+			});
+
+		for (const nobody of [{ turnId: "missing" }, { personId: "SNAP-NONE" }])
+			assert.equal(await read(nobody), null);
+		assert.deepEqual(await views(), []);
+		const { rows } = await pool.query(
+			"select 1 from audit_event where resource_id = 'SNAP-NONE'",
+		);
+		assert.equal(rows.length, 0);
+
+		await pool.query(`
+			create function refuse_audit() returns trigger language plpgsql as
+				$$ begin raise exception '合成的审计故障'; end $$;
+			create trigger refuse_audit before insert on audit_event
+				for each row execute function refuse_audit()`);
+		try {
+			await assert.rejects(read());
+		} finally {
+			await pool.query(
+				"drop trigger refuse_audit on audit_event; drop function refuse_audit()",
+			);
+		}
+		assert.deepEqual(await views(), []);
+
+		const match = await read();
+		assert.equal(match?.verification.personId, PERSON);
+		await read();
+		assert.ok(
+			await executeQuery(personPage, actor, "ui", { personId: PERSON }),
+		);
+		await read();
+		assert.deepEqual(await views(), [
+			{ action: "view", channel: "ui", person_ids: [PERSON] },
+		]);
+	});
+
+	test("页面只经带审计的那一条路取，助手与外部令牌用不了", async () => {
+		const source = await readFile(
+			new URL("../src/surfaces/rpc/search-functions.ts", import.meta.url),
+			"utf8",
+		);
+		assert.match(
+			source,
+			/executeQuery\(readPersonMatch, context\.viewer, "ui", data\)/,
+		);
+		assert.doesNotMatch(source, /matchInTurn/);
+		for (const channel of ["copilot", "mcp"] as const)
+			await assert.rejects(
+				executeQuery(
+					readPersonMatch,
+					actor,
+					channel,
+					{ turnId: "missing", filters: {}, personId: PERSON },
+					{ zone: "workspace" },
+				),
+			);
 	});
 });
