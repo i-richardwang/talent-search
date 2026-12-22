@@ -26,19 +26,16 @@ const { createTurn, settleCompile, deleteSearch } = await import(
 const { loadVerificationPlan } = await import("#/capabilities/search/verify");
 const { verifyPlan } = await import("#/agents/search/verify");
 const { db, pool } = await import("#/platform/db");
-const { criterionKey, verdictKeySql } = await import(
-	"#/capabilities/search/verdict"
-);
+const { verdictKeySql } = await import("#/capabilities/search/verdict");
 const { sql } = await import("drizzle-orm");
 
 /** 这条判据已经落盘的核验结论：结论按「判据 + 经历内容」寻址，对着现有经历找回来。 */
 async function savedVerdicts(criterion: string) {
-	const key = sql`${criterionKey(criterion)}::text`;
 	const { rows } = await db.execute<{
 		output: { verdict: string; score: number | null };
 	}>(sql`
 		select distinct c.input_key, c.output from conclusion c
-		join experience e on c.input_key = ${verdictKeySql(key)}
+		join experience e on c.input_key = ${verdictKeySql(criterion)}
 		where c.kind = 'assess'`);
 	return rows.map((row) => row.output);
 }
@@ -583,7 +580,7 @@ test("全局缓存只补缺失证据，模型切换隔离版本，数据库拒�
 		const { ASSESS_RUBRIC } = await import("#/kernel/search/verification");
 		const fingerprint = rubricFingerprint(ASSESS_RUBRIC);
 		assert.match(fingerprint, /^[0-9a-f]{8}$/);
-		assert.equal(rubricVersion(), `assess-v3:${fingerprint}:synthetic-other`);
+		assert.equal(rubricVersion(), `assess-v4:${fingerprint}:synthetic-other`);
 		assert.notEqual(rubricFingerprint(`${ASSESS_RUBRIC}。`), fingerprint);
 		assert.equal((await load())?.pending.length, 1);
 		for (const invalid of [

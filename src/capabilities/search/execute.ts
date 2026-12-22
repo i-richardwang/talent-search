@@ -50,7 +50,12 @@ import {
 import { enabledModules } from "#/platform/runtime/deployment";
 import { descriptionMatches, matchedPhrasesIn } from "./phrases";
 import { type Fact, type PopulationFact, pageEvidence, rank } from "./rank";
-import { criterionKey, rubricVersion, verdictKeySql } from "./verdict";
+import {
+	rubricVersion,
+	SEGMENT_CONTENT,
+	underCriterion,
+	verdictKeySql,
+} from "./verdict";
 
 type Verdicts = ReadonlyMap<number, SegmentVerdict>;
 
@@ -262,7 +267,10 @@ async function fetchHits(
 	return new Map(rows.map((row) => [row.cond, row]));
 }
 
-/** 带判据的条件在这些段上已有的核验结论；没有判据就没有结论可读。 */
+/**
+ * 带判据的条件在这些段上已有的核验结论；没有判据就没有结论可读。
+ * 有命中的段就按键逐段取；没有字面可召回的条件人人的经历都算候选，先看这条判据名下有没有结论，没有就不必翻经历。
+ */
 async function fetchVerdicts(
 	store: DbExecutor,
 	seeking: readonly Seeking[],
@@ -270,27 +278,53 @@ async function fetchVerdicts(
 	personIds?: readonly string[],
 ): Promise<Map<number, Map<number, SegmentVerdict>>> {
 	const out = new Map<number, Map<number, SegmentVerdict>>();
-	const parts = seeking.flatMap(({ cond, seek }) => {
-		if (!seek.criterion) return [];
-		const ids = hits.get(cond)?.ids;
-		if (seek.patterns.length > 0 && !ids) return [];
-		return [
-			sql`select ${cond}::int as cond, e.id, v.output from experience e
-				join conclusion v on v.kind = 'assess' and v.fn_version = ${rubricVersion()}
-					and v.input_key = ${verdictKeySql(sql`${criterionKey(seek.criterion)}::text`)}
-				where not e.unemployed and v.output is not null ${ofPeople(personIds)}
-				${ids ? sql`and e.id in (select unnest(${ids}::int[]))` : sql``}`,
-		];
-	});
-	if (parts.length === 0) return out;
-	const { rows } = await store.execute<{
-		cond: number;
-		id: number;
-		output: SegmentVerdict;
-	}>(sql.join(parts, sql` union all `));
-	for (const { cond, id, output } of rows) {
+	const add = (cond: number, id: number, output: SegmentVerdict) => {
 		const known = out.get(cond) ?? new Map<number, SegmentVerdict>();
 		out.set(cond, known.set(id, output));
+	};
+	const listed: SQL[] = [];
+	const open: SQL[] = [];
+	for (const { cond, seek } of seeking) {
+		if (!seek.criterion) continue;
+		const ids = hits.get(cond)?.ids;
+		if (seek.patterns.length === 0)
+			open.push(sql`
+				select ${cond}::int as cond, split_part(v.input_key, ':', 2) as content, v.output
+				from conclusion v where v.kind = 'assess' and v.fn_version = ${rubricVersion()}
+					and ${underCriterion(seek.criterion)} and v.output is not null`);
+		else if (ids)
+			listed.push(sql`
+				select ${cond}::int as cond, e.id, ${verdictKeySql(seek.criterion)} as key
+				from experience e where e.id = any(${ids}::int[]) and not e.unemployed`);
+	}
+	if (listed.length > 0) {
+		const { rows } = await store.execute<{
+			cond: number;
+			id: number;
+			output: SegmentVerdict;
+		}>(sql`
+			with wanted as materialized (${sql.join(listed, sql` union all `)})
+			select w.cond, w.id, v.output from wanted w
+			join conclusion v on v.kind = 'assess' and v.fn_version = ${rubricVersion()}
+				and v.input_key = w.key
+			where v.output is not null`);
+		for (const { cond, id, output } of rows) add(cond, id, output);
+	}
+	if (open.length > 0) {
+		const { rows: known } = await store.execute<{
+			cond: number;
+			content: string;
+			output: SegmentVerdict;
+		}>(sql.join(open, sql` union all `));
+		if (known.length === 0) return out;
+		const contents = [...new Set(known.map((row) => row.content))];
+		const { rows } = await store.execute<{ id: number; content: string }>(sql`
+			select e.id, ${SEGMENT_CONTENT} as content from experience e
+			where not e.unemployed ${ofPeople(personIds)}
+				and ${SEGMENT_CONTENT} = any(${sql.param(contents)}::text[])`);
+		const segments = Map.groupBy(rows, (row) => row.content);
+		for (const { cond, content, output } of known)
+			for (const { id } of segments.get(content) ?? []) add(cond, id, output);
 	}
 	return out;
 }

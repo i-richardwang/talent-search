@@ -5,18 +5,12 @@ import type { Queryable } from "./transaction";
 
 export type ConclusionKind = (typeof CONCLUSION_KINDS)[number];
 
-const SEPARATOR = "\x1f";
-
 /** 函数版本里的指纹：提示词、规约或目录的文字一变，版本跟着变。 */
 export function digest(text: string): string {
 	return createHash("sha256").update(text).digest("hex").slice(0, 12);
 }
 
-/** 输入各部分按固定顺序拼接后取 SHA-256；SQL 侧用同一个分隔符拼，两边算出同一个键。 */
-export function inputKey(...parts: string[]): string {
-	return createHash("sha256").update(parts.join(SEPARATOR)).digest("hex");
-}
-
+/** 输入各部分按固定顺序拼接后取 SHA-256。 */
 export const inputKeySql = (...parts: string[]) =>
 	`encode(sha256(convert_to(${parts.join(` || E'\\x1f' || `)}, 'UTF8')), 'hex')`;
 
