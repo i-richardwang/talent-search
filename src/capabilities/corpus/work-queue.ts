@@ -40,12 +40,16 @@ export type CorpusQueueKind = DeriveKind | "review";
 
 /** 内置处理器由智能体层提供、任务层注入；本层不调模型。 */
 export type CorpusSolver = {
-	/** 逐条作答并写结论，直到没有缺结论的输入或到截止时刻。 */
-	derive: (kind: DeriveKind, report: Report, deadline: number) => Promise<void>;
+	/** 逐条作答并写结论，直到没有缺结论的输入或 signal 中止；中止不算失败，已写的结论都在。 */
+	derive: (
+		kind: DeriveKind,
+		report: Report,
+		signal: AbortSignal,
+	) => Promise<void>;
 	/** 判编号在 after 之后的一页待判词，交回接收的个数与这一页最后一个编号（没有更多时为 null）。 */
 	review: (
 		report: Report,
-		page: { deadline: number; after: number; limit: number },
+		page: { signal: AbortSignal; after: number; limit: number },
 	) => Promise<{ answered: number; last: number | null }>;
 };
 

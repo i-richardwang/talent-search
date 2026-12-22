@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
+import { limited } from "#/kernel/concurrent";
 import { DomainError } from "#/kernel/errors";
 import { sqlParameters } from "#/kernel/sql";
 import type { DeriveProgress } from "#/kernel/task";
@@ -280,6 +281,9 @@ async function markForRefresh(
 type DeriveOutcome = { done: number; left: number };
 
 type DeriveRun = {
+	/** 中止时在途的模型调用随之取消，已写的结论与已落库的批次都保留，随后抛出中止原因。 */
+	signal: AbortSignal;
+	/** 整轮的时限；到时间后收尾，剩下的留给下一轮。 */
 	budgetMs: number;
 	/** 内置模型解析时逐条作答并写结论的处理器；它不在任何事务或锁里运行。 */
 	solve: CorpusSolver;
@@ -293,9 +297,10 @@ type DeriveRun = {
  */
 export async function derive(
 	report: Report,
-	{ budgetMs, solve, recordBatch, refresh }: DeriveRun,
+	{ signal, budgetMs, solve, recordBatch, refresh }: DeriveRun,
 ): Promise<DeriveOutcome> {
 	const deadline = Date.now() + budgetMs;
+	const stop = limited(signal, budgetMs);
 
 	let standard = await deriveStandard(pool);
 	if (standard.mode === "external" && !deriveToken())
@@ -313,14 +318,10 @@ export async function derive(
 	if (standard.mode === "model") {
 		const kinds = [...(await awaitingAnswers(pool, standard)).keys()];
 		for (const [index, kind] of kinds.entries()) {
-			const now = Date.now();
-			if (now >= deadline) break;
+			if (stop.aborted) break;
+			const share = (deadline - Date.now()) / (kinds.length - index);
 			try {
-				await solve.derive(
-					kind,
-					report,
-					now + (deadline - now) / (kinds.length - index),
-				);
+				await solve.derive(kind, report, limited(stop, share));
 			} catch (error) {
 				agentFailure ??= { error };
 			}
@@ -328,6 +329,7 @@ export async function derive(
 		// 模型作答期间同步可能换了序列目录，落库按最新的版本取结论。
 		if (kinds.length) standard = await deriveStandard(pool);
 	}
+	signal.throwIfAborted();
 	const total = await underived(pool, standard);
 	if (standard.mode === "text")
 		report("  未配置解析模型，为新经历建立原文索引");
@@ -336,7 +338,8 @@ export async function derive(
 	let done = 0;
 	let afterId = 0;
 	const loaded = standard;
-	while (afterId === 0 || Date.now() < deadline) {
+	while (afterId === 0 || !stop.aborted) {
+		signal.throwIfAborted();
 		const batch = await withTransaction(async (client) => {
 			await phraseSharedLock(client);
 			const rows = await parseBatch(client, loaded, afterId);

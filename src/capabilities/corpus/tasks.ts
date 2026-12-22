@@ -57,16 +57,19 @@ type TaskWork = (
 		part: SyncPart;
 		runId: number;
 		solve: CorpusSolver;
+		/** 有人取消或服务要退出时中止；没做完就停手的要抛出中止原因。 */
+		signal: AbortSignal;
 	},
 ) => Promise<void>;
 
 const WORK: Record<TaskKind, TaskWork> = {
-	sync: (report, { source, part }) => {
+	sync: (report, { source, part, signal }) => {
 		if (!source) throw new Error("同步任务缺少数据源配置");
-		return sync(source, report, part);
+		return sync(source, report, part, signal);
 	},
-	derive: async (report, { runId, refresh, solve }) => {
+	derive: async (report, { runId, refresh, solve, signal }) => {
 		await derive(report, {
+			signal,
 			budgetMs: DERIVE_BUDGET_MS,
 			solve,
 			recordBatch: async (client, segments) => {
@@ -78,7 +81,7 @@ const WORK: Record<TaskKind, TaskWork> = {
 			refresh,
 		});
 	},
-	review: async (report, { rejudge, solve }) => {
+	review: async (report, { rejudge, solve, signal }) => {
 		const judge = reviewJudge();
 		if (judge === "off") return;
 		await review(report, {
@@ -86,6 +89,7 @@ const WORK: Record<TaskKind, TaskWork> = {
 			judge,
 			rejudge,
 			solve,
+			signal,
 		});
 		if (judge === "external" && !reviewApiOpen())
 			report("  外部整理接口未启用，请配置独立于 DERIVE_TOKEN 的 REVIEW_TOKEN");
@@ -272,7 +276,10 @@ async function queuedDeriveNeeded(
 	return done !== total;
 }
 
+/** failure 说明这次为什么没做完；做完了为 null。 */
 type TaskResult = { runId: number; failure: string | null };
+
+const STOPPED = "任务没做完就被中止了";
 
 type Registered = { taskId: number; run: RunRow };
 
@@ -341,6 +348,7 @@ export const taskRunner =
 		};
 
 		let failure: string | null = null;
+		let stopped = false;
 		try {
 			await WORK[kind](say, {
 				rejudge: options.rejudge ?? null,
@@ -349,16 +357,22 @@ export const taskRunner =
 				runId: taskId,
 				source,
 				solve,
+				signal: run.signal,
 			});
 		} catch (error) {
-			const chain = causeChain(error);
+			stopped = run.signal.aborted;
+			const chain = stopped ? [STOPPED] : causeChain(error);
 			failure = chain[0] ?? String(error);
 			for (const [depth, line] of chain.entries())
 				say(depth === 0 ? `✖ ${line}` : `  ${"  ".repeat(depth)}↳ ${line}`);
 		}
 		const finished = await finishRun(
 			run.id,
-			failure ? { status: "failed", error: failure } : { status: "done" },
+			stopped
+				? { status: "stopped" }
+				: failure
+					? { status: "failed", error: failure }
+					: { status: "done" },
 		);
 		if (!finished) {
 			console.error(`任务 ${taskId} 的记录没能收尾`);

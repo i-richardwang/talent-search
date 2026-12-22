@@ -306,7 +306,6 @@ export function GlobalRightPanel({
 						</Text>
 					)}
 					{chat.messages.map((message, i) => {
-						if (message.status === "running" && pending) return null;
 						const at = Date.parse(message.createdAt);
 						if (message.role === "user")
 							return (

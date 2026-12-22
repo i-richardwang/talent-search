@@ -1,5 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { pool } from "#/platform/db";
+import { abortHeldRuns } from "#/platform/db/run";
 import { stopQueue } from "#/platform/jobs/queue";
 
 const SIGNALS = ["SIGTERM", "SIGINT"] as const;
@@ -9,10 +10,13 @@ type Signals = Pick<NodeJS.Process, "once" | "exit">;
 const REGISTERED = Symbol.for("talent-search.shutdown");
 const registry = globalThis as { [REGISTERED]?: true };
 
-/** 先停后台任务再关连接池：任务收尾还要写库。收尾失败也退出，不让进程挂着不走。 */
+/**
+ * 先让在跑的运行停手并写下结束状态，再停队列，最后关连接池：前两步都还要写库。
+ * 收尾失败也退出，不让进程挂着不走。
+ */
 export async function shutdown(): Promise<number> {
 	let code = 0;
-	for (const close of [stopQueue, () => pool.end()]) {
+	for (const close of [abortHeldRuns, stopQueue, () => pool.end()]) {
 		try {
 			await close();
 		} catch (error) {

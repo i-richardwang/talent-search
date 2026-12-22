@@ -23,7 +23,8 @@ beforeEach(async () => {
 });
 
 function runDerive(budgetMs = 10_000, refresh?: DeriveRefresh) {
-	return derive(() => {}, { budgetMs, solve: corpusSolver, refresh });
+	const { signal } = new AbortController();
+	return derive(() => {}, { signal, budgetMs, solve: corpusSolver, refresh });
 }
 
 function segment(description: string) {

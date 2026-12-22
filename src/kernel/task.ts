@@ -11,6 +11,7 @@ export type TaskTrigger = (typeof TASK_TRIGGERS)[number];
 export const TASK_STATUSES = [
 	"running",
 	"done",
+	"stopped",
 	"failed",
 	"interrupted",
 ] as const;

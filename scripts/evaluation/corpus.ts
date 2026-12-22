@@ -10,7 +10,7 @@ import { withTransaction } from "#/platform/db/transaction";
 import { ownerOf } from "./schema-name";
 
 /** 验收不设时限：一批用例答完为止。 */
-const NO_DEADLINE = Number.POSITIVE_INFINITY;
+const NEVER = new AbortController().signal;
 
 async function requireIsolatedCorpus() {
 	const { rows } = await pool.query<{ schema: string }>(
@@ -60,7 +60,7 @@ export async function experienceAnswers(
 		if (spec.mode !== "model") throw new Error("经历验收需要配置抽取模型端点");
 		return spec[kind].version;
 	});
-	await corpusSolver.derive(kind, report, NO_DEADLINE);
+	await corpusSolver.derive(kind, report, NEVER);
 	const answers = await pool.query<{ result: unknown }>(
 		`select c.output as result from experience e
 		 left join conclusion c on c.kind=$1 and c.fn_version=$2 and c.input_key=e.derive_input_key
@@ -89,7 +89,7 @@ export async function evaluateReview(cases: Question[][], report: Report) {
 			after = (
 				await corpusSolver.review(report, {
 					after,
-					deadline: NO_DEADLINE,
+					signal: NEVER,
 					limit: 100,
 				})
 			).last;

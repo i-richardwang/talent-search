@@ -103,6 +103,7 @@ function extract<S extends typeof resumeSchema | typeof partSchema>(
 	pages: Page[],
 	total: number,
 	asOf: string,
+	abortSignal: AbortSignal,
 ) {
 	return runStructured({
 		profile: "resume",
@@ -113,6 +114,7 @@ function extract<S extends typeof resumeSchema | typeof partSchema>(
 		// 离线视觉端点不一定支持按名强制调用工具。
 		force: "required",
 		attempts: 2,
+		abortSignal,
 		accept: (draft) => checked(draft as Resume, asOf),
 		failure: "简历解析未提交有效结果",
 	});
@@ -153,15 +155,19 @@ function merged(parts: Resume[]): Resume {
  * 页面由程序读全、按固定规则配图，模型只做一件事：看完交回结构化简历；
  * 交回的内容剥离经历里的联系方式并按日期规则校验，不合格的交还模型修正一次。
  */
-export async function parseResume(pdf: Pdf, asOf: string): Promise<Resume> {
+export async function parseResume(
+	pdf: Pdf,
+	asOf: string,
+	signal: AbortSignal,
+): Promise<Resume> {
 	const pages = await readPages(pdf);
 	const chunks = chunked(pages);
 	const [whole] = chunks;
 	if (chunks.length === 1 && whole)
-		return extract(resumeSchema, whole, pdf.pageCount, asOf);
+		return extract(resumeSchema, whole, pdf.pageCount, asOf, signal);
 	const parts: Resume[] = [];
 	for (const chunk of chunks)
-		parts.push(await extract(partSchema, chunk, pdf.pageCount, asOf));
+		parts.push(await extract(partSchema, chunk, pdf.pageCount, asOf, signal));
 	const combined = resumeSchema.safeParse(merged(parts));
 	if (!combined.success) throw new Error("简历解析未提交有效结果");
 	const result = checked(combined.data, asOf);

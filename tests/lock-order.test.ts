@@ -69,6 +69,7 @@ const importing = (batch: ReturnType<typeof batchOf>) =>
 const idle = async () => ({ answered: 0, last: null });
 const deriving = () =>
 	derive(() => {}, {
+		signal: new AbortController().signal,
 		budgetMs: 10_000,
 		solve: { derive: async () => {}, review: idle },
 	});

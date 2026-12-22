@@ -26,6 +26,7 @@ import { pool } from "#/platform/db";
 import { readConclusions, saveConclusions } from "#/platform/db/conclusion";
 import { identityLock } from "#/platform/db/locks";
 import {
+	type Finish,
 	finishRun,
 	type HeldRun,
 	holdRun,
@@ -112,6 +113,7 @@ export type ResumeParser = {
 	parse: (
 		pdf: Awaited<ReturnType<typeof openResumePdf>>,
 		asOf: string,
+		signal: AbortSignal,
 	) => Promise<Resume>;
 };
 
@@ -192,22 +194,22 @@ async function claimNext(): Promise<{ task: Claimed; run: HeldRun } | null> {
 	}
 }
 
+/** 领一份待读的简历处理完；读到一半被中止时为 stopped，这一份原样留着，下一轮接着读。 */
 export async function processNextResume(parser: ResumeParser) {
 	const claimed = await claimNext();
 	if (!claimed) return "idle" as const;
-	let failure: string | null = null;
+	const { task, run } = claimed;
+	let end: Finish = { status: "failed", error: "处理失败" };
 	try {
-		return await processClaimed(claimed.task, parser, (reason) => {
-			failure = reason;
-		});
-	} catch (error) {
-		failure = "处理失败";
-		throw error;
-	} finally {
-		await finishRun(
-			claimed.run.id,
-			failure ? { status: "failed", error: failure } : { status: "done" },
+		const { outcome, ...ended } = await processClaimed(
+			task,
+			parser,
+			run.signal,
 		);
+		end = ended;
+		return outcome;
+	} finally {
+		await finishRun(run.id, end);
 	}
 }
 type ImportStage =
@@ -227,11 +229,14 @@ function failureReason(stage: ImportStage, error: unknown) {
 	}
 	return "连接失败或未提交有效结果";
 }
+type Processed = Pick<Finish, "status" | "error"> & {
+	outcome: "published" | "processed" | "stopped";
+};
 async function processClaimed(
 	task: Claimed,
 	parser: ResumeParser,
-	failed: (reason: string) => void,
-) {
+	signal: AbortSignal,
+): Promise<Processed> {
 	let stage: ImportStage = "资料权限";
 	try {
 		const input = await withReadSnapshot(
@@ -262,7 +267,7 @@ async function processClaimed(
 				const pdf = await openResumePdf(original);
 				try {
 					stage = "离线模型";
-					return await parser.parse(pdf, task.day);
+					return await parser.parse(pdf, task.day, signal);
 				} finally {
 					await pdf.close();
 				}
@@ -273,6 +278,7 @@ async function processClaimed(
 				[task.id, draft],
 			);
 		}
+		signal.throwIfAborted();
 		stage = "资料发布";
 		const published = await withTransaction(async (c) => {
 			await identityLock(c);
@@ -300,18 +306,22 @@ async function processClaimed(
 			return classifyImport(c, task, current);
 		});
 		if (published) await pruneOrphanPhrases();
-		return published ? "published" : "processed";
+		return { status: "done", outcome: published ? "published" : "processed" };
 	} catch (error) {
+		if (signal.aborted) return { status: "stopped", outcome: "stopped" };
 		// PDF 与端点异常都可能含原件内容，仅记录步骤、系统任务编号和受控原因。
 		const reason = failureReason(stage, error);
 		console.error("简历导入失败", { task: task.id, stage, reason });
-		failed(`${stage}：${reason}`);
 		await pool.query(
 			"update resume_import set status='failed',message=$2 where id=$1 and status='processing'",
 			[task.id, "没读出来，请对照原件填写"],
 		);
+		return {
+			status: "failed",
+			error: `${stage}：${reason}`,
+			outcome: "processed",
+		};
 	}
-	return "processed" as const;
 }
 
 export async function decideImport(

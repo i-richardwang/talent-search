@@ -71,7 +71,7 @@ async function setup(boss: PgBoss): Promise<void> {
 		let published = false;
 		for (let i = 0; i < 8; i++) {
 			const outcome = await processNextResume(resumeParser);
-			if (outcome === "idle") break;
+			if (outcome === "idle" || outcome === "stopped") break;
 			if (outcome === "published") published = true;
 		}
 		if (published)

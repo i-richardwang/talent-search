@@ -20,6 +20,11 @@ export async function concurrently<T>(
 	if (stop.signal.aborted) throw stop.signal.reason;
 }
 
+/** 给 signal 再加一个时限：有人要求停下或时间到了，哪个先来都中止。 */
+export function limited(signal: AbortSignal, ms: number): AbortSignal {
+	return AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, ms))]);
+}
+
 /** 上限可传函数：每次放行时现取，改了配置对后续排队立即生效。 */
 export function gate(limit: number | (() => number)) {
 	const cap = typeof limit === "number" ? () => limit : limit;

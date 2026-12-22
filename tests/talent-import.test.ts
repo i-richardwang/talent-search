@@ -106,7 +106,11 @@ test("离线解析按固定流程读全每一页：图像走标准 user 消息�
 		const document = await openResumePdf(bytes);
 		const trace = answerResume(draft);
 		try {
-			const out = await parseResume(document, "2025-04-07");
+			const out = await parseResume(
+				document,
+				"2025-04-07",
+				new AbortController().signal,
+			);
 			const pngs = [];
 			for (let page = 1; page <= document.pageCount; page++)
 				pngs.push(
@@ -2188,6 +2192,34 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 		).skipped,
 		1,
 	);
+});
+
+test("读到一半服务要退出：这一份不算失败，也不发布，下一轮接着读", async () => {
+	const { abortHeldRuns } = await import("#/platform/db/run");
+	const id = await api.uploadResume(
+		OWNER,
+		PUBLIC_RANGE,
+		"合成中断.pdf",
+		pdf("interrupted import"),
+	);
+	const outcome = await api.processNextResume({
+		version: () => "synthetic-hanging",
+		parse: (_pdf, _asOf, signal) =>
+			new Promise((_, reject) => {
+				signal.addEventListener("abort", () => reject(signal.reason));
+				void abortHeldRuns();
+			}),
+	});
+	assert.equal(outcome, "stopped");
+	assert.equal((await state(id)).status, "processing");
+	const { rows } = await pool.query(
+		"select status, error from run where kind='resume_import' and subject_id=$1",
+		[id],
+	);
+	assert.deepEqual(rows, [{ status: "stopped", error: null }]);
+	answerResume({ ...draft, name: "合成接着读" });
+	await api.processNextResume(resumeParser);
+	assert.equal((await state(id)).draft.name, "合成接着读");
 });
 
 test("还有在读的简历按账号判断，不分可见范围，独立于当前搜索", async () => {

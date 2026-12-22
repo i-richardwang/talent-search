@@ -53,6 +53,7 @@ async function seedTable(rows: SeedRow[]) {
 async function runReview(
 	rejudge: Rejudge | null = null,
 	budgetMs = 60_000,
+	signal = new AbortController().signal,
 ): Promise<string[]> {
 	const said: string[] = [];
 	const judge = reviewJudge();
@@ -61,6 +62,7 @@ async function runReview(
 		budgetMs,
 		judge: judge as "model" | "external",
 		rejudge,
+		signal,
 		solve: corpusSolver,
 	});
 	return said;
@@ -69,7 +71,7 @@ async function runReview(
 function solveOnce(report: (line: string) => void = () => {}) {
 	return corpusSolver.review(report, {
 		after: 0,
-		deadline: Date.now() + 60_000,
+		signal: AbortSignal.timeout(60_000),
 		limit: 40,
 	});
 }
@@ -1049,6 +1051,14 @@ test("一轮的时间用完就停：判完的页已经生效，剩下的词留�
 		assert.ok((rows[0]?.judged ?? 0) < 45);
 
 		assert.deepEqual(await runReview(null, 0).then(() => calls), timed);
+
+		const reason = new Error("合成的停止请求");
+		const stop = new AbortController();
+		const stopped = runReview(null, 60_000, stop.signal);
+		while (calls === timed) await new Promise((r) => setTimeout(r, 5));
+		stop.abort(reason);
+		await assert.rejects(stopped, reason);
+		assert.ok(calls < 45, `被要求停下后不再问新的词，实际问了 ${calls} 次`);
 		await runReview();
 		assert.deepEqual(await openList(), []);
 		assert.deepEqual(await unjudged(), []);

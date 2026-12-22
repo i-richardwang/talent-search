@@ -27,18 +27,22 @@ export type RunRow = {
 	cancelRequested: boolean;
 	error: string | null;
 	result: unknown;
-	createdAt: Date;
+	startedAt: string;
 };
 
 /** 同一对象已有一次运行在跑。 */
 export class RunConflict extends Error {}
 /** 这个账号同时在跑的同类运行到了上限。 */
 export class RunCapExceeded extends Error {}
+/** 服务要退出而中止运行时，signal.reason 是它；其余的中止都是有人请求停止。 */
+export class RunShutdown extends Error {}
 
 const LEASE_MS = 60_000;
 const BEAT_MS = 10_000;
 const FLUSH_MS = 400;
 const FOLLOW_POLL_MS = 1_000;
+/** 服务退出时等运行收尾的上限；容器给的退出时间有限，还要留给队列与连接池。 */
+const SHUTDOWN_GRACE_MS = 5_000;
 
 const dialect = new PgDialect();
 
@@ -55,7 +59,8 @@ const seconds = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 
 const COLUMNS = sql`id, kind, subject_id as "subjectId", owner_id as "ownerId", status,
 	(status = 'running' and lease_until < now()) as expired,
-	cancel_requested_at is not null as "cancelRequested", error, result, created_at as "createdAt"`;
+	cancel_requested_at is not null as "cancelRequested", error, result,
+	to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "startedAt"`;
 
 type Live = {
 	row: RunRow;
@@ -68,6 +73,7 @@ type Live = {
 	flushMs: number;
 	timer: ReturnType<typeof setTimeout> | null;
 	beat: ReturnType<typeof setInterval>;
+	released: PromiseWithResolvers<void>;
 };
 
 // 挂在 globalThis 上：开发服务器热重载重新执行本模块时，在跑的运行不丢订阅与取消句柄。
@@ -85,8 +91,13 @@ export function effectiveStatus(
 		: { status: row.status, error: row.error };
 }
 
+/** 没人收尾就没了的运行：租约已过期，或已经被改记为中断。 */
+export const wasInterrupted = (
+	row: Pick<RunRow, "status" | "expired" | "error">,
+) => effectiveStatus(row).error === RUN_INTERRUPTED;
+
 /** 把租约过期的运行改记为中断并补上结束事件。只在发起与取消这类写入路径上调用，读取路径一律不改库。 */
-async function expireStale(
+export async function expireStale(
 	store: RunStore,
 	kind: RunKind,
 	subjectId: string,
@@ -193,6 +204,7 @@ export function holdRun(
 				(error) => console.error(`运行 ${row.id} 没能续租：`, error),
 			);
 		}, beatMs),
+		released: Promise.withResolvers(),
 	};
 	live.beat.unref?.();
 	held.set(row.id, live);
@@ -266,8 +278,11 @@ export type Finish = {
 	payload?: unknown;
 	/** 过程事件用完即弃（定稿已写进业务表）：结束时只留结束事件。 */
 	compact?: boolean;
-	/** 与结束状态同一事务提交的业务写入；它抛错则整体回滚，运行仍在跑。 */
-	within?: (tx: Tx) => Promise<void>;
+	/**
+	 * 与结束状态同一事务提交的业务写入；它抛错则整体回滚，运行仍在跑。
+	 * 结束事件要带上刚写下的内容（如消息编号）时由它返回 payload。
+	 */
+	within?: (tx: Tx) => Promise<{ payload: unknown } | undefined>;
 };
 
 /**
@@ -280,7 +295,6 @@ export async function finishRun(
 ): Promise<boolean> {
 	const live = held.get(runId);
 	if (live) await flush(live);
-	const terminal = payload ?? { error, result: result ?? null };
 	let event: RunEvent | null = null;
 	try {
 		event = await db.transaction(async (tx) => {
@@ -291,7 +305,9 @@ export async function finishRun(
 					where id = ${runId} and status = 'running' returning id`,
 			);
 			if (!done) return null;
-			await within?.(tx);
+			const written = await within?.(tx);
+			const terminal = written?.payload ??
+				payload ?? { error, result: result ?? null };
 			const [top] = await query<{ seq: number }>(
 				tx,
 				sql`select coalesce(max(seq), 0)::int as seq from run_event where run_id = ${runId}`,
@@ -326,6 +342,25 @@ function release(live: Live, terminal: RunEvent | null) {
 	held.delete(live.row.id);
 	broadcast(live, terminal);
 	live.listeners.clear();
+	live.released.resolve();
+}
+
+/**
+ * 服务退出前中止本进程持有的全部运行，短暂等它们各自写下结束状态。
+ * 等不到的不强求：租约到期后按中断处理。
+ */
+export async function abortHeldRuns(
+	graceMs = SHUTDOWN_GRACE_MS,
+): Promise<void> {
+	const lives = [...held.values()];
+	if (lives.length === 0) return;
+	for (const { controller } of lives)
+		controller.abort(new RunShutdown("服务正在退出"));
+	const settled = new AbortController();
+	void Promise.all(lives.map(({ released }) => released.promise)).then(() =>
+		settled.abort(),
+	);
+	await sleep(graceMs, settled.signal);
 }
 
 /**

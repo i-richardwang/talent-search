@@ -21,6 +21,7 @@ export const RUN_STATUS: Record<
 	{ label: string; tone: StatusTone }
 > = {
 	running: { label: "正在运行", tone: "running" },
+	stopped: { label: "已停止", tone: "interrupted" },
 	interrupted: { label: "中断", tone: "interrupted" },
 	failed: { label: "失败", tone: "error" },
 	done: { label: "成功", tone: "success" },

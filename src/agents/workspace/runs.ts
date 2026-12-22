@@ -1,19 +1,21 @@
 import "@tanstack/react-start/server-only";
 import { failureMessage } from "#/capabilities/errors";
 import {
+	attachCopilotSearch,
 	beginCopilotTurn,
-	COPILOT_INTERRUPTED,
 	finishCopilotTurn,
-	saveCopilotProgress,
 } from "#/capabilities/workspace/sessions";
-import { isTerminalEvent, type RunEvent } from "#/kernel/run";
+import { RUN_INTERRUPTED } from "#/kernel/run";
 import {
-	type CopilotActivity,
-	type CopilotSearch,
+	type CopilotReply,
 	type CopilotStreamEvent,
 	type CopilotTurnInput,
-	type CopilotTurnResult,
-	upsertSearch,
+	copilotEventOf,
+	cutReply,
+	foldCopilotEvents,
+	interruptReply,
+	type SettledReply,
+	settleReply,
 } from "#/kernel/workspace-ops";
 import type { Actor } from "#/platform/auth/access";
 import {
@@ -23,6 +25,7 @@ import {
 	type HeldRun,
 	holdRun,
 	latestRun,
+	RunShutdown,
 	requestCancelRun,
 } from "#/platform/db/run";
 import { runCopilotTurn } from "./copilot";
@@ -30,8 +33,6 @@ import { runCopilotTurn } from "./copilot";
 const COPILOT = "copilot";
 /** 正文按这个间隔攒成一段再记成事件：逐字落库太碎，间隔再长页面上就不连贯。 */
 const TEXT_CHUNK_MS = 100;
-/** 回复途中把进度存进消息的间隔：进程中途没了最多丢这么久的进度。 */
-const PROGRESS_SAVE_MS = 1_500;
 /** 停止后等回复收尾的上限；持有它的实例在别处时靠续租发现取消，最多要等一个心跳。 */
 const STOP_WAIT_MS = 15_000;
 
@@ -53,147 +54,102 @@ export async function startCopilotRun(
 		searchRootId: input.searchRootId,
 	});
 	const run = holdRun(begun.run);
-	const done = execute(actor, run, begun.assistantMessageId, input);
+	const done = execute(actor, run, input);
 	return { session: begun.session, follow: followOf(run.id), done };
 }
 
-async function execute(
-	actor: Actor,
-	run: HeldRun,
-	messageId: number,
-	input: CopilotTurnInput,
-) {
-	const sessionId = run.subjectId;
-	const snapshot = {
-		text: "",
-		activities: new Map<string, CopilotActivity>(),
-		searches: [] as CopilotSearch[],
-	};
-	const emit = (event: CopilotStreamEvent) => {
-		if (!run.signal.aborted) appendRunEvent(run.id, event.type, event);
-	};
+/** 停下来的原因：用户点的就是已停止，服务自己要退出则按中断说，请用户重试。 */
+function stoppedReply(reply: CopilotReply, signal: AbortSignal): SettledReply {
+	return signal.reason instanceof RunShutdown
+		? interruptReply(reply)
+		: cutReply(reply, "stopped", "已停止");
+}
 
+async function execute(actor: Actor, run: HeldRun, input: CopilotTurnInput) {
+	const { signal } = run;
+	let reply = foldCopilotEvents([]);
 	let chunk = "";
 	let chunkTimer: ReturnType<typeof setTimeout> | null = null;
+	const emit = (event: CopilotStreamEvent) => {
+		if (!signal.aborted) appendRunEvent(run.id, event.type, event);
+	};
 	const flushText = () => {
 		if (chunkTimer) clearTimeout(chunkTimer);
 		chunkTimer = null;
-		if (!chunk) return;
-		emit({ type: "text", text: chunk });
+		if (chunk) emit({ type: "text", text: chunk });
 		chunk = "";
 	};
 
-	let saving = Promise.resolve();
-	let saveTimer: ReturnType<typeof setTimeout> | null = null;
-	const saveProgress = () => {
-		saveTimer = null;
-		const patch = {
-			text: snapshot.text,
-			activities: [...snapshot.activities.values()],
-			searches: [...snapshot.searches],
-		};
-		saving = saving
-			.then(() => saveCopilotProgress(actor, sessionId, messageId, patch))
-			.catch(() => console.error("未能保存对话进度"));
-	};
-	const progressed = (delay = PROGRESS_SAVE_MS) => {
-		if (delay === 0 && saveTimer) {
-			clearTimeout(saveTimer);
-			saveTimer = null;
-		}
-		saveTimer ??= setTimeout(saveProgress, delay);
+	let attaching: Promise<unknown> = Promise.resolve();
+	const attach = (turnId: string) => {
+		attaching = attaching
+			.then(() => attachCopilotSearch(actor, run.subjectId, turnId))
+			.catch(() => console.error("未能把搜索挂到对话名下"));
 	};
 
-	let result: CopilotTurnResult | undefined;
-	let failure = "";
+	let failure: string | null = null;
+	let settled: SettledReply;
 	try {
-		result = await runCopilotTurn(actor, input, {
-			signal: run.signal,
-			activities: snapshot.activities,
+		const result = await runCopilotTurn(actor, input, {
+			signal,
 			onEvent(event) {
-				if (run.signal.aborted) return;
+				if (signal.aborted) return;
+				const started = reply.searches.length;
+				reply = foldCopilotEvents([event], reply);
 				if (event.type === "text") {
-					snapshot.text += event.text;
 					chunk += event.text;
 					chunkTimer ??= setTimeout(flushText, TEXT_CHUNK_MS);
-				} else {
-					flushText();
-					if (event.type === "text-reset") snapshot.text = "";
-					if (event.type === "search")
-						upsertSearch(snapshot.searches, event.search);
-					emit(event);
+					return;
 				}
-				// 发起的搜索马上挂到这段对话名下，历史里才不会先冒出一条独立的搜索。
-				progressed(event.type === "search" ? 0 : undefined);
+				flushText();
+				emit(event);
+				if (event.type === "search" && reply.searches.length > started)
+					attach(event.search.turnId);
 			},
 		});
+		signal.throwIfAborted();
+		settled = settleReply(reply, {
+			status: "done",
+			text: result.reply,
+			proposal: result.proposal,
+		});
 	} catch (error) {
-		if (!run.signal.aborted) failure = failureMessage(error);
+		if (signal.aborted) settled = stoppedReply(reply, signal);
+		else {
+			failure = failureMessage(error);
+			settled = cutReply(reply, "failed", failure);
+		}
 	}
 	flushText();
-	if (saveTimer) clearTimeout(saveTimer);
-	await saving;
-	const stopped = run.signal.aborted;
-	if (stopped) {
-		failure = "已停止";
-		result = undefined;
+	await attaching;
+	try {
+		await finishCopilotTurn(actor, run, settled, failure);
+	} catch (error) {
+		await finishFailed(actor, run, reply, failureMessage(error));
 	}
-	const activities = [...snapshot.activities.values()].map(
-		(a): CopilotActivity =>
-			a.state === "running" ? { ...a, state: "failed" } : a,
-	);
-	const searches = snapshot.searches.map(
-		(s): CopilotSearch =>
-			s.status === "running" ? { ...s, status: "failed" } : s,
-	);
-	const status = result ? "done" : stopped ? "stopped" : "failed";
-	const terminal: CopilotStreamEvent = result
-		? {
-				type: "result",
-				messageId,
-				result: { ...result, searches },
-				activities,
-			}
-		: { type: "error", message: failure, messageId };
+}
+
+/** 定稿没能写下：换成一条没完成的消息再写一次；仍写不下就按中断记，过程事件留着，下次发话时据此补记。 */
+async function finishFailed(
+	actor: Actor,
+	run: HeldRun,
+	reply: CopilotReply,
+	reason: string,
+) {
 	try {
 		await finishCopilotTurn(
 			actor,
 			run,
-			messageId,
-			{
-				status,
-				text:
-					result?.reply ??
-					[snapshot.text.trim(), failure].filter(Boolean).join("\n"),
-				proposal: result?.proposal ?? null,
-				activities,
-				searches,
-			},
-			{ error: status === "failed" ? failure : null, payload: terminal },
+			cutReply(reply, "failed", reason),
+			reason,
 		);
-	} catch (error) {
-		const message = failureMessage(error);
+	} catch {
 		await finishRun(run.id, {
 			status: "failed",
-			error: message,
-			compact: true,
-			payload: {
-				type: "error",
-				message,
-				messageId,
-			} satisfies CopilotStreamEvent,
+			error: RUN_INTERRUPTED,
+			payload: { type: "interrupted" } satisfies CopilotStreamEvent,
 		});
 	}
-}
-
-/** 运行事件换成页面认的事件；租约过期补出的结束事件没有带内容，按中断说。 */
-function streamEvent(event: RunEvent): CopilotStreamEvent | null {
-	const payload = event.payload as Partial<CopilotStreamEvent> | null;
-	if (payload && typeof payload === "object" && "type" in payload)
-		return payload as CopilotStreamEvent;
-	return isTerminalEvent(event.type)
-		? { type: "error", message: COPILOT_INTERRUPTED }
-		: null;
 }
 
 function followOf(runId: string): Follow {
@@ -202,7 +158,7 @@ function followOf(runId: string): Follow {
 			runId,
 			afterSeq,
 			(event) => {
-				const wire = streamEvent(event);
+				const wire = copilotEventOf(event);
 				if (wire) onEvent(event.seq, wire);
 			},
 			signal,

@@ -1971,6 +1971,9 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 				('00000000-0000-4000-8000-000000000001', 'user', 'done', '记一下', null),
 				('00000000-0000-4000-8000-000000000001', 'assistant', 'done', '请确认',
 					'{"operations":[],"previews":[],"ambiguous":[]}');
+			insert into copilot_message (session_id, role, status, text, activities, searches) values
+				('00000000-0000-4000-8000-000000000001', 'assistant', 'running', '说到一半',
+					'[{"id":"a","label":"查看寻访清单","state":"running"}]', '[{"turnId":"t-1","title":"合成","status":"running"}]');
 		`);
 	});
 
@@ -2012,7 +2015,9 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 			/ops_hash/,
 		);
 		assert.deepEqual(
-			await owned("select proposal from copilot_message order by id"),
+			await owned(
+				"select proposal from copilot_message where text <> '说到一半' order by id",
+			),
 			[
 				{ proposal: null },
 				{
@@ -2024,6 +2029,25 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 					},
 				},
 			],
+		);
+	});
+
+	test("升级后：消息只存定稿，还标着回复中的改记为没有完成", async () => {
+		assert.deepEqual(
+			await owned(
+				"select status, activities, searches from copilot_message where text = '说到一半'",
+			),
+			[
+				{
+					status: "failed",
+					activities: [{ id: "a", label: "查看寻访清单", state: "failed" }],
+					searches: [{ turnId: "t-1", title: "合成", status: "failed" }],
+				},
+			],
+		);
+		await assert.rejects(
+			owned("update copilot_message set status = 'running'"),
+			/copilot_message_status_2/,
 		);
 	});
 });

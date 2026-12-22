@@ -334,7 +334,6 @@ test("AI 助手：不负责外部候选人的账号拿不到跟进类查询，�
 	assert.deepEqual(result, {
 		reply: "你目前有这些清单。",
 		proposal: null,
-		searches: [],
 	});
 	const tools = seen[0]?.tools ?? [];
 	assert.ok(tools.includes("list_sourcing_lists"));

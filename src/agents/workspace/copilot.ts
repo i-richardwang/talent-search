@@ -22,13 +22,10 @@ import {
 	type CopilotMessage,
 	type CopilotPageContext,
 	type CopilotProposal,
-	type CopilotSearch,
 	type CopilotStoredMessage,
 	type CopilotStreamEvent,
-	type CopilotTurnResult,
 	copilotSearch,
 	copilotTurnInput,
-	upsertSearch,
 	WORKSPACE_OPS_MAX,
 } from "#/kernel/workspace-ops";
 import { endpointFault } from "#/platform/ai/endpoint";
@@ -170,7 +167,7 @@ export function resumeConversation(
 ): CopilotMessage[] {
 	return [
 		...entries
-			.filter((m) => m.status !== "running" && m.text.trim())
+			.filter((m) => m.text.trim())
 			.slice(1 - COPILOT_MESSAGES_MAX)
 			.map(
 				({ role, text, proposal, searches }): CopilotMessage => ({
@@ -213,8 +210,12 @@ function modelMessageOf(m: CopilotMessage): ModelMessage {
 	};
 }
 
+export type CopilotTurnResult = {
+	reply: string;
+	proposal: CopilotProposal | null;
+};
+
 export type CopilotWatch = {
-	activities?: Map<string, CopilotActivity>;
 	signal?: AbortSignal;
 	onEvent?: (event: CopilotStreamEvent) => void;
 };
@@ -226,7 +227,7 @@ export async function runCopilotTurn(
 ): Promise<CopilotTurnResult> {
 	assertModuleEnabled("copilot");
 	const { messages, context, today } = copilotTurnInput.parse(input);
-	const activities = watch.activities ?? new Map<string, CopilotActivity>();
+	const activities = new Map<string, CopilotActivity>();
 	const emit = (event: CopilotStreamEvent) => {
 		if (event.type === "activity")
 			activities.set(event.activity.id, {
@@ -236,7 +237,6 @@ export async function runCopilotTurn(
 		watch.onEvent?.(event);
 	};
 	const latest: { proposal: CopilotProposal | null } = { proposal: null };
-	const searches: CopilotSearch[] = [];
 	const labels = new Map<string, string>([[PROPOSE_TOOL, PROPOSE_ACTIVITY]]);
 	const failed = new Set<string>();
 
@@ -256,10 +256,7 @@ export async function runCopilotTurn(
 	const artifact = (kind: string, payload: unknown) => {
 		if (kind !== "search") return;
 		const search = copilotSearch.safeParse(payload);
-		if (search.success) {
-			upsertSearch(searches, search.data);
-			emit({ type: "search", search: search.data });
-		}
+		if (search.success) emit({ type: "search", search: search.data });
 	};
 	const tools: ToolSet = {};
 	const queries = queriesFor(actor, "copilot", {
@@ -357,7 +354,7 @@ export async function runCopilotTurn(
 			toolCallConcurrency: READ_CONCURRENCY,
 			maxSteps: MAX_STEPS,
 			abortSignal: watch.signal,
-			...(watch.onEvent || watch.activities ? { stream: true, onEvent } : {}),
+			...(watch.onEvent ? { stream: true, onEvent } : {}),
 		});
 		watch.signal?.throwIfAborted();
 		const { proposal } = latest;
@@ -365,15 +362,13 @@ export async function runCopilotTurn(
 		return {
 			reply: reply || (proposal ? PROPOSED : UNFINISHED),
 			proposal,
-			searches,
 		};
 	} catch (error) {
 		watch.signal?.throwIfAborted();
 		console.error("AI 助手调用失败", {
 			reason: endpointFault(error) ?? "invalid-response",
 		});
-		if (latest.proposal)
-			return { reply: PROPOSED, proposal: latest.proposal, searches };
+		if (latest.proposal) return { reply: PROPOSED, proposal: latest.proposal };
 		throw new DomainError(FAILED);
 	}
 }

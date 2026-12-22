@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ownerMutation, touchTakeover } from "./candidates";
 import { DomainError } from "./errors";
 import { PEOPLE_BATCH_MAX } from "./paging";
+import { isTerminalEvent, type RunEvent } from "./run";
 import {
 	LIST_STATUSES,
 	listBriefSchema,
@@ -299,13 +300,6 @@ export const copilotSearch = z.object({
 /** 这一轮里替用户发起的搜索，界面给出打开结果的入口。 */
 export type CopilotSearch = z.infer<typeof copilotSearch>;
 
-export function upsertSearch(searches: CopilotSearch[], search: CopilotSearch) {
-	const index = searches.findIndex((item) => item.turnId === search.turnId);
-	if (index < 0) searches.push(search);
-	else searches[index] = search;
-	return index < 0;
-}
-
 export const copilotMessage = z.object({
 	role: z.enum(["user", "assistant"]),
 	text: z.string().trim().min(1).max(COPILOT_MESSAGE_CHARS),
@@ -381,11 +375,12 @@ const copilotActivity = z.object({
 	state: z.enum(["running", "done", "failed"]),
 });
 export type CopilotActivity = z.infer<typeof copilotActivity>;
-export const copilotStoredMessage = z.object({
-	id: z.int().positive(),
+const copilotStoredMessage = z.object({
+	/** 还没落库、只在页面上呈现的消息编号为负。 */
+	id: z.int(),
 	sessionId: copilotSessionId,
 	role: copilotMessage.shape.role,
-	status: z.enum(["running", "done", "stopped", "failed"]).default("done"),
+	status: z.enum(["done", "stopped", "failed"]).default("done"),
 	text: z.string(),
 	activities: z.array(copilotActivity).nullable(),
 	proposal: copilotStoredProposal.nullable(),
@@ -404,27 +399,152 @@ export const copilotSessionSummary = z.object({
 });
 export type CopilotSessionSummary = z.infer<typeof copilotSessionSummary>;
 export const copilotSessionDetail = copilotSessionSummary.extend({
+	/** 正在进行的回复：它还不是消息，内容要订阅这次运行的事件得到。 */
+	activeRun: z
+		.object({ id: z.string(), startedAt: z.iso.datetime() })
+		.nullable(),
 	messages: z.array(copilotStoredMessage),
 });
 export type CopilotSessionDetail = z.infer<typeof copilotSessionDetail>;
 
-export type CopilotTurnResult = {
-	reply: string;
-	proposal: CopilotProposal | null;
-	searches: CopilotSearch[];
-};
-
-/** AI 助手边做边推给页面的事件；正文以最后一段为准，text-reset 表示前面的过渡说法作废。 */
+/**
+ * AI 助手边做边推给页面的事件；正文以最后一段为准，text-reset 表示前面的过渡说法作废。
+ * 结束事件只有两种：settled 带着已落库的定稿，interrupted 表示进程没了、没人收尾。
+ */
 export type CopilotStreamEvent =
 	| { type: "activity"; activity: CopilotActivity }
 	| { type: "text"; text: string }
 	| { type: "text-reset" }
 	| { type: "session"; session: CopilotSessionSummary }
 	| { type: "search"; search: CopilotSearch }
-	| {
-			type: "result";
-			result: CopilotTurnResult;
-			messageId?: number;
-			activities?: CopilotActivity[];
-	  }
-	| { type: "error"; message: string; messageId?: number };
+	| { type: "settled"; message: CopilotStoredMessage }
+	| { type: "interrupted" };
+
+export const COPILOT_INTERRUPTED = "连接已重置，这一轮未能完成，请重试";
+
+type SettledStatus = CopilotStoredMessage["status"];
+export type CopilotReply = {
+	status: "running" | SettledStatus;
+	text: string;
+	activities: CopilotActivity[];
+	searches: CopilotSearch[];
+	proposal: CopilotStoredProposal | null;
+};
+export type SettledReply = CopilotReply & { status: SettledStatus };
+
+const NO_REPLY: CopilotReply = {
+	status: "running",
+	text: "",
+	activities: [],
+	searches: [],
+	proposal: null,
+};
+
+function upsert<T>(items: T[], item: T, same: (other: T) => boolean): T[] {
+	const index = items.findIndex(same);
+	return index < 0
+		? [...items, item]
+		: items.with(index, { ...items[index], ...item });
+}
+
+/** 回复到此为止：还在进行的步骤与搜索不会再有结果，一并记成没完成。 */
+export function settleReply(
+	reply: CopilotReply,
+	end: Pick<SettledReply, "status" | "text"> &
+		Partial<Pick<SettledReply, "proposal">>,
+): SettledReply {
+	return {
+		...reply,
+		activities: reply.activities.map((a) =>
+			a.state === "running" ? { ...a, state: "failed" } : a,
+		),
+		searches: reply.searches.map((s) =>
+			s.status === "running" ? { ...s, status: "failed" } : s,
+		),
+		...end,
+	};
+}
+
+/** 没说完就停下的回复：已经出来的正文留着，后面写明为什么停下。 */
+export function cutReply(
+	reply: CopilotReply,
+	status: "stopped" | "failed",
+	why: string,
+): SettledReply {
+	const text = [reply.text.trim(), why].filter(Boolean).join("\n");
+	return settleReply(reply, { status, text });
+}
+
+/** 进程没了、没人收尾的回复；已经定稿的不变。 */
+export function interruptReply(reply: CopilotReply): SettledReply {
+	const { status } = reply;
+	return status === "running"
+		? cutReply(reply, "failed", COPILOT_INTERRUPTED)
+		: { ...reply, status };
+}
+
+function foldCopilotEvent(
+	reply: CopilotReply,
+	event: CopilotStreamEvent,
+): CopilotReply {
+	switch (event.type) {
+		case "text":
+			return { ...reply, text: reply.text + event.text };
+		case "text-reset":
+			return { ...reply, text: "" };
+		case "activity": {
+			const { activity } = event;
+			return {
+				...reply,
+				activities: upsert(
+					reply.activities,
+					activity,
+					(a) => a.id === activity.id,
+				),
+			};
+		}
+		case "search": {
+			const { search } = event;
+			return {
+				...reply,
+				searches: upsert(
+					reply.searches,
+					search,
+					(s) => s.turnId === search.turnId,
+				),
+			};
+		}
+		case "settled": {
+			const { status, text, activities, searches, proposal } = event.message;
+			return {
+				status,
+				text,
+				activities: activities ?? [],
+				searches: searches ?? [],
+				proposal,
+			};
+		}
+		case "interrupted":
+			return interruptReply(reply);
+		default:
+			return reply;
+	}
+}
+
+/** 由事件得出回复的内容：服务端定稿、进程没了以后补记、页面实时显示都用它，三处才不会各说各话。 */
+export function foldCopilotEvents(
+	events: Iterable<CopilotStreamEvent>,
+	from: CopilotReply = NO_REPLY,
+): CopilotReply {
+	let reply = from;
+	for (const event of events) reply = foldCopilotEvent(reply, event);
+	return reply;
+}
+
+/** 运行事件换成助手的事件；没有内容的结束事件是租约过期后补记的，按中断说。 */
+export function copilotEventOf(event: RunEvent): CopilotStreamEvent | null {
+	const payload = event.payload as Partial<CopilotStreamEvent> | null;
+	if (payload && typeof payload === "object" && "type" in payload)
+		return payload as CopilotStreamEvent;
+	return isTerminalEvent(event.type) ? { type: "interrupted" } : null;
+}

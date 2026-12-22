@@ -305,7 +305,8 @@ async function replaceHrisContacts(
 export async function sync(
 	sourceConfig: SourceConfig,
 	report: Report,
-	part: SyncPart = "all",
+	part: SyncPart,
+	signal: AbortSignal,
 ): Promise<void> {
 	report(`读取数据源 ${sourceConfig.name}…`);
 	const source = await loadSource(sourceConfig);
@@ -325,6 +326,7 @@ export async function sync(
 		resolveCompany,
 	} = build(data, report);
 
+	signal.throwIfAborted();
 	report("");
 	report("写入…");
 	const counts = await withTransaction(async (client) => {

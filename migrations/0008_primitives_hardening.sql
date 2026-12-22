@@ -1,7 +1,8 @@
 -- 0008_primitives_hardening：收紧几处底层约定。
 -- person_touch：登记日单独存一列；联系日一律取「填了的联系日期，没填就是登记日」，最近联系、排序、保护期与检索用同一口径。
 -- operation_commit：幂等回执记下操作的指纹，同一个键换了操作就拒绝；升级前的回执没有记，留空串。
--- copilot_message：提议带上整批预检的指纹；升级前的提议没有，执行时重新预检。
+-- copilot_message：提议带上整批预检的指纹，升级前的提议没有，执行时重新预检；只存定稿，回复中的内容只在运行事件里，
+--   升级时还标着回复中的消息已经没有进程在跑，改记为没有完成。
 
 ALTER TABLE "person_touch" ADD COLUMN "recorded_day" date;
 UPDATE "person_touch" SET "recorded_day" = "created_at"::date;
@@ -107,3 +108,13 @@ ALTER TABLE "operation_commit" ADD COLUMN "ops_hash" text DEFAULT '' NOT NULL;
 ALTER TABLE "operation_commit" ALTER COLUMN "ops_hash" DROP DEFAULT;
 
 UPDATE "copilot_message" SET "proposal" = "proposal" || '{"digest":null}' WHERE "proposal" IS NOT NULL;
+UPDATE "copilot_message" SET
+	"status" = 'failed',
+	"text" = coalesce(nullif(btrim("text"), ''), '连接已重置，这一轮未能完成，请重试'),
+	"activities" = (select jsonb_agg(case when a ->> 'state' = 'running' then a || '{"state":"failed"}'::jsonb else a end) from jsonb_array_elements("activities") a),
+	"searches" = (select jsonb_agg(case when s ->> 'status' = 'running' then s || '{"status":"failed"}'::jsonb else s end) from jsonb_array_elements("searches") s)
+WHERE "status" = 'running';
+DROP INDEX "copilot_message_one_running";
+ALTER TABLE "copilot_message"
+	DROP CONSTRAINT "copilot_message_status_1",
+	ADD CONSTRAINT "copilot_message_status_2" CHECK ("copilot_message"."status" in ('done','stopped','failed'));

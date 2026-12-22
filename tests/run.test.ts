@@ -8,6 +8,7 @@ const teardown = await setup();
 after(teardown);
 
 const {
+	abortHeldRuns,
 	appendRunEvent,
 	effectiveStatus,
 	finishRun,
@@ -18,6 +19,7 @@ const {
 	requestCancelRun,
 	RunCapExceeded,
 	RunConflict,
+	RunShutdown,
 	startRun,
 } = await import("#/platform/db/run");
 const { db, pool } = await import("#/platform/db");
@@ -93,6 +95,25 @@ describe("同一对象同时只有一次运行", () => {
 		await expire(two.id);
 		assert.ok(await start(), "租约过期的不占名额");
 		await finishRun(third.id, { status: "stopped" });
+	});
+});
+
+describe("服务退出", () => {
+	test("本进程持有的运行都被中止，等它们写下结束状态；不肯收尾的到时限就不等了", async () => {
+		const tidy = holdRun(await compile(subject()));
+		tidy.signal.addEventListener("abort", () => {
+			void sleep(30).then(() => finishRun(tidy.id, { status: "stopped" }));
+		});
+		await abortHeldRuns();
+		assert.ok(tidy.signal.reason instanceof RunShutdown);
+		assert.equal((await readRun(tidy.id))?.status, "stopped");
+
+		const stuck = holdRun(await compile(subject()));
+		await abortHeldRuns(20);
+		assert.equal(stuck.signal.aborted, true);
+		assert.equal((await readRun(stuck.id))?.status, "running");
+		await finishRun(stuck.id, { status: "stopped" });
+		await abortHeldRuns();
 	});
 });
 

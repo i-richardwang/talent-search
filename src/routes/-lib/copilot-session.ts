@@ -2,17 +2,18 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "#/components/ui/toast";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/kernel/format";
-import type {
-	CopilotActivity,
-	CopilotPageContext,
-	CopilotSearch,
-	CopilotSessionDetail,
-	CopilotSessionSummary,
-	CopilotStoredMessage,
-	CopilotStreamEvent,
-	WorkspaceOp,
+import {
+	type CopilotPageContext,
+	type CopilotReply,
+	type CopilotSessionDetail,
+	type CopilotSessionSummary,
+	type CopilotStoredMessage,
+	type CopilotStreamEvent,
+	type CopilotTurnInput,
+	foldCopilotEvents,
+	interruptReply,
+	type WorkspaceOp,
 } from "#/kernel/workspace-ops";
-import { type CopilotTurnInput, upsertSearch } from "#/kernel/workspace-ops";
 import {
 	loadCopilotSession,
 	recordCopilotCommit,
@@ -20,12 +21,7 @@ import {
 import { useHistory } from "./history";
 import { followRunStream } from "./run-stream";
 
-type LiveReply = {
-	text: string;
-	activities: CopilotActivity[];
-	searches: CopilotSearch[];
-	startedAt: number;
-};
+type LiveReply = CopilotReply & { startedAt: number };
 type Conversation = {
 	summary: CopilotSessionSummary | null;
 	messages: CopilotStoredMessage[];
@@ -34,7 +30,7 @@ const empty: Conversation = { summary: null, messages: [] };
 
 function conversation(detail: CopilotSessionDetail | null): Conversation {
 	if (!detail) return empty;
-	const { messages, ...summary } = detail;
+	const { messages, activeRun: _, ...summary } = detail;
 	return { messages, summary };
 }
 
@@ -64,40 +60,21 @@ const postTurn = (input: CopilotTurnInput) => (signal: AbortSignal) =>
 		signal,
 	});
 
-type Settled = Extract<CopilotStreamEvent, { type: "result" | "error" }>;
-
-/** 结束事件就是定稿，与服务端存下的一致，不必再取一遍对话。 */
-function settledReply(
-	event: Settled,
-	live: LiveReply,
+/** 结束事件换成对话里的一条消息：定稿与服务端存下的就是同一条；中断的还没落库，先按已收到的内容呈现。 */
+function endedMessage(
+	event: CopilotStreamEvent,
+	live: CopilotReply,
 	sessionId: string,
-): CopilotStoredMessage {
-	const base = {
-		role: "assistant" as const,
-		id: event.messageId || -live.startedAt - 1,
-		sessionId,
-		createdAt: new Date().toISOString(),
-	};
-	if (event.type === "result")
-		return {
-			...base,
-			status: "done",
-			text: event.result.reply,
-			activities: event.activities ?? live.activities,
-			searches: event.result.searches,
-			proposal: event.result.proposal,
-		};
+	startedAt: number,
+): CopilotStoredMessage | null {
+	if (event.type === "settled") return event.message;
+	if (event.type !== "interrupted") return null;
 	return {
-		...base,
-		status: event.message === "已停止" ? "stopped" : "failed",
-		text: [live.text.trim(), event.message].filter(Boolean).join("\n"),
-		activities: live.activities.map((a) =>
-			a.state === "running" ? { ...a, state: "failed" } : a,
-		),
-		searches: live.searches.map((s) =>
-			s.status === "running" ? { ...s, status: "failed" } : s,
-		),
-		proposal: null,
+		...interruptReply(live),
+		id: -startedAt - 1,
+		sessionId,
+		role: "assistant",
+		createdAt: new Date().toISOString(),
 	};
 }
 
@@ -143,13 +120,8 @@ export function useCopilotSession(
 		};
 		running.current = reader;
 		const { signal } = reader.controller;
-		let live: LiveReply = { text: "", activities: [], searches: [], startedAt };
-		function update(patch: Partial<LiveReply>) {
-			live = { ...live, ...patch };
-			setPending(live);
-		}
-		update({});
-		const steps = new Map<string, CopilotActivity>();
+		let live = foldCopilotEvents([]);
+		setPending({ ...live, startedAt });
 		const connected = () => {
 			if (signal.aborted || !reader.id || reader.connected) return;
 			reader.connected = true;
@@ -167,48 +139,35 @@ export function useCopilotSession(
 				signal,
 				failed: COPILOT_FAILED,
 				isTerminal: (event) =>
-					event.type === "result" || event.type === "error",
+					event.type === "settled" || event.type === "interrupted",
 				onConnected: connected,
 				onEvent: (event) => {
 					if (signal.aborted) return;
-					switch (event.type) {
-						case "session":
-							reader.id = event.session.id;
-							setChat((prev) => ({ ...prev, summary: event.session }));
-							if (!inputSessionId) workspace?.selectSession(event.session.id);
-							connected();
-							break;
-						case "activity": {
-							const a = event.activity;
-							steps.set(a.id, { ...steps.get(a.id), ...a });
-							update({ activities: [...steps.values()] });
-							break;
-						}
-						case "search": {
-							const searches = [...live.searches];
-							const first = upsertSearch(searches, event.search);
-							update({ searches });
-							if (first && !reconnect)
-								latest.current.onSearch(event.search.turnId);
-							break;
-						}
-						case "text":
-							update({ text: live.text + event.text });
-							break;
-						case "text-reset":
-							update({ text: "" });
-							break;
-						case "result":
-						case "error":
-							setChat((prev) => ({
-								...prev,
-								messages: [
-									...prev.messages.filter((m) => m.status !== "running"),
-									settledReply(event, live, reader.id ?? ""),
-								],
-							}));
-							break;
+					if (event.type === "session") {
+						reader.id = event.session.id;
+						setChat((prev) => ({ ...prev, summary: event.session }));
+						if (!inputSessionId) workspace?.selectSession(event.session.id);
+						connected();
+						return;
 					}
+					const started = live.searches.length;
+					const ended = endedMessage(event, live, reader.id ?? "", startedAt);
+					live = foldCopilotEvents([event], live);
+					if (ended)
+						setChat((prev) => ({
+							...prev,
+							messages: [
+								...prev.messages.filter((m) => m.id !== ended.id),
+								ended,
+							],
+						}));
+					else setPending({ ...live, startedAt });
+					if (
+						event.type === "search" &&
+						live.searches.length > started &&
+						!reconnect
+					)
+						latest.current.onSearch(event.search.turnId);
 				},
 			});
 		} catch (e) {
@@ -229,9 +188,8 @@ export function useCopilotSession(
 	const attach = useEffectEvent((detail: CopilotSessionDetail | null) => {
 		setChat(conversation(detail));
 		if (!detail) workspace?.selectSession(null);
-		const last = detail?.messages.at(-1);
-		if (last?.status === "running")
-			void follow(last.sessionId, Date.parse(last.createdAt));
+		if (detail?.activeRun)
+			void follow(detail.id, Date.parse(detail.activeRun.startedAt));
 	});
 	useEffect(
 		() => () => {

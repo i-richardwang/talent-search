@@ -37,7 +37,7 @@ function cursorOf(raw: unknown): [moment: string, id: string] | null {
 
 /**
  * 本人的历史：对话按最近一次回复、独立搜索按最后一轮排在同一条时间线上翻页。
- * 对话发起或接着改过的搜索归在对话名下；不能用 AI 助手的账号看到的就全是搜索。
+ * 对话发起或接着改过的搜索归在对话名下，还没定稿的回复发起的从它的过程里认；不能用 AI 助手的账号看到的就全是搜索。
  */
 export async function listHistory(
 	actor: Actor,
@@ -58,7 +58,12 @@ export async function listHistory(
 				join copilot_message m on m.session_id = s.id
 				cross join lateral jsonb_array_elements(m.searches) ref
 				join search_turn t on t.id = ref->>'turnId' and t.owner_id = s.owner_id
-			where s.owner_id = ${owner}`;
+			where s.owner_id = ${owner}
+			union
+			select t.root_turn_id from run r
+				join run_event e on e.run_id = r.id and e.type = 'search'
+				join search_turn t on t.id = e.payload->'search'->>'turnId' and t.owner_id = r.owner_id
+			where r.kind = 'copilot' and r.owner_id = ${owner}`;
 		const timeline = sql`
 			select 'search' as kind, t.id, t.created_at as moment
 			from search_turn t join search_turn root on root.id = t.root_turn_id

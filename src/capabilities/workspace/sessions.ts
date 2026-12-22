@@ -1,23 +1,31 @@
 import "@tanstack/react-start/server-only";
-import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { DomainError } from "#/kernel/errors";
 import type { RecentSession } from "#/kernel/history";
-import type {
-	CopilotSessionDetail,
-	CopilotSessionSummary,
-	CopilotStoredMessage,
-	CopilotStoredProposal,
+import {
+	type CopilotSessionDetail,
+	type CopilotSessionSummary,
+	type CopilotStoredMessage,
+	type CopilotStreamEvent,
+	copilotEventOf,
+	foldCopilotEvents,
+	interruptReply,
+	type SettledReply,
 } from "#/kernel/workspace-ops";
 import type { Actor } from "#/platform/auth/access";
 import { db } from "#/platform/db";
 import {
 	deleteRuns,
-	type Finish,
+	expireStale,
 	finishRun,
+	latestRun,
 	RunCapExceeded,
 	RunConflict,
 	type RunRow,
+	type RunStore,
+	readRunEvents,
 	startRun,
+	wasInterrupted,
 } from "#/platform/db/run";
 import {
 	copilotMessage as message,
@@ -75,13 +83,12 @@ async function ownedRoot(actor: Actor, turnId?: string, soft = false) {
 const COPILOT = "copilot";
 /** 一个账号同时在回复中的对话上限。 */
 export const COPILOT_ACTIVE_MAX = 3;
-export const COPILOT_INTERRUPTED = "连接已重置，这一轮未能完成，请重试";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const fields = {
 	...getTableColumns(session),
-	// 回复中与否只看运行：在跑且租约没过期。消息行上的状态是定稿前的占位，不拿来判断。
+	// 回复中与否只看运行：在跑且租约没过期。
 	running: sql<boolean>`exists(
  select from run r where r.kind=${COPILOT} and r.subject_id=copilot_session.id
  and r.status='running' and r.lease_until >= now())`,
@@ -95,26 +102,25 @@ const fields = {
  and not exists(select from search_turn n where n.parent_turn_id=t.id) limit 1)`,
 };
 
-/** 没有运行在跑、消息却还标着回复中：进程没了。读的时候按没有完成呈现，库里等下一次发消息时再改。 */
-function settledView(
-	stored: CopilotStoredMessage,
-	running: boolean,
-): CopilotStoredMessage {
-	if (stored.status !== "running" || running) return stored;
-	return {
-		...stored,
-		status: "failed",
-		text: stored.text.trim() || COPILOT_INTERRUPTED,
-		activities:
-			stored.activities?.map((a) =>
-				a.state === "running" ? { ...a, state: "failed" } : a,
-			) ?? null,
-		searches:
-			stored.searches?.map((s) =>
-				s.status === "running" ? { ...s, status: "failed" } : s,
-			) ?? null,
-	};
+/** 上一次回复没人收尾进程就没了：消息没有落下，从它留下的事件里折叠出来。 */
+async function interruptedReply(
+	store: RunStore,
+	sessionId: string,
+	last: Pick<CopilotStoredMessage, "role"> | undefined,
+): Promise<(SettledReply & { startedAt: string }) | null> {
+	if (last?.role !== "user") return null;
+	const run = await latestRun(COPILOT, sessionId, store);
+	if (!run || !wasInterrupted(run)) return null;
+	const events = await readRunEvents(run.id, 0, store);
+	const reply = foldCopilotEvents(
+		events.flatMap((e) => copilotEventOf(e) ?? []),
+	);
+	return { ...interruptReply(reply), startedAt: run.startedAt };
 }
+
+const storedMessage = (
+	row: typeof message.$inferSelect,
+): CopilotStoredMessage => ({ ...row, createdAt: row.createdAt.toISOString() });
 
 /** 历史列表里的对话；读取范围由调用方的快照限定在本人。 */
 export function recentSessions(
@@ -134,6 +140,7 @@ export function recentSessions(
 		.where(inArray(session.id, ids));
 }
 
+/** 一段对话的消息，正在进行的回复另由 activeRun 指出。只读：没人收尾的回复在这里补成一条消息呈现，下次发话时才落库。 */
 export async function loadCopilotSession(
 	actor: Actor,
 	sessionId: string,
@@ -150,14 +157,24 @@ export async function loadCopilotSession(
 			.from(message)
 			.where(eq(message.sessionId, sessionId))
 			.orderBy(message.id);
+		const messages = rows.map(storedMessage);
+		const last = messages.at(-1);
+		const run = row.running ? await latestRun(COPILOT, sessionId, store) : null;
+		const lost = run ? null : await interruptedReply(store, sessionId, last);
+		if (last && lost) {
+			const { startedAt: createdAt, ...reply } = lost;
+			messages.push({
+				...reply,
+				id: -last.id,
+				sessionId,
+				role: "assistant",
+				createdAt,
+			});
+		}
 		return {
 			...summary(row),
-			messages: rows.map((m) =>
-				settledView(
-					{ ...m, createdAt: m.createdAt.toISOString() },
-					row.running,
-				),
-			),
+			activeRun: run && { id: run.id, startedAt: run.startedAt },
+			messages,
 		};
 	});
 }
@@ -177,7 +194,8 @@ export class CopilotBusy extends DomainError {
 }
 
 /**
- * 发一句话：对话（没有就新建）、这句话、回复的占位与这次回复的运行在一个事务里写下。
+ * 发一句话：对话（没有就新建）、这句话与这次回复的运行在一个事务里写下，回复本身到定稿时才成为消息。
+ * 上一次回复没人收尾的，先把它留下的内容补记成没完成的消息。
  * 不会留下一条消息都没有的空对话；同一段对话已有回复在跑、或账号同时在跑的回复到了上限时什么都不写。
  */
 export async function beginCopilotTurn(
@@ -192,6 +210,8 @@ export async function beginCopilotTurn(
 	const root = await ownedRoot(actor, searchRootId);
 	try {
 		return await db.transaction(async (tx) => {
+			// 先锁运行再锁对话，与定稿同序；改记为中断以后，原来的持有方就不能再定稿了。
+			if (sessionId) await expireStale(tx, COPILOT, sessionId);
 			const [row] = sessionId
 				? await tx
 						.update(session)
@@ -211,6 +231,14 @@ export async function beginCopilotTurn(
 						})
 						.returning({ id: session.id });
 			if (!row) throw new DomainError("找不到这段对话");
+			const [last] = await tx
+				.select({ role: message.role })
+				.from(message)
+				.where(eq(message.sessionId, row.id))
+				.orderBy(desc(message.id))
+				.limit(1);
+			const lost = await interruptedReply(tx, row.id, last);
+			if (lost) await insertReply(tx, row.id, lost, new Date(lost.startedAt));
 			const run = await startRun(
 				{
 					kind: COPILOT,
@@ -220,50 +248,18 @@ export async function beginCopilotTurn(
 				},
 				tx,
 			);
-			// 运行登记成功说明没有回复在跑：还标着回复中的消息是上次进程没了留下的，这里改记。
-			await tx
-				.update(message)
-				.set({
-					status: "failed",
-					text: sql`coalesce(nullif(trim(${message.text}),''),${COPILOT_INTERRUPTED})`,
-					activities: sql`(select jsonb_agg(case when a->>'state'='running' then a || '{"state":"failed"}'::jsonb else a end) from jsonb_array_elements(${message.activities}) a)`,
-					searches: sql`(select jsonb_agg(case when s->>'status'='running' then s || '{"status":"failed"}'::jsonb else s end) from jsonb_array_elements(${message.searches}) s)`,
-				})
-				.where(
-					and(eq(message.sessionId, row.id), eq(message.status, "running")),
-				);
-			const [user, assistant] = await tx
-				.insert(message)
-				.values([
-					{
-						sessionId: row.id,
-						role: "user",
-						text: userText,
-						status: "done",
-						searches: root ? [{ turnId: root, title: "" }] : null,
-					},
-					{
-						sessionId: row.id,
-						role: "assistant",
-						text: "",
-						activities: [],
-						searches: [],
-						status: "running",
-					},
-				])
-				.returning({ id: message.id });
-			if (!user || !assistant) throw new Error("未能保存消息");
+			await tx.insert(message).values({
+				sessionId: row.id,
+				role: "user",
+				text: userText,
+				searches: root ? [{ turnId: root, title: "" }] : null,
+			});
 			const [saved] = await tx
 				.select(fields)
 				.from(session)
 				.where(eq(session.id, row.id));
 			if (!saved) throw new Error("未能保存对话");
-			return {
-				session: summary(saved),
-				userMessageId: user.id,
-				assistantMessageId: assistant.id,
-				run,
-			};
+			return { session: summary(saved), run };
 		});
 	} catch (error) {
 		if (error instanceof RunConflict) throw new CopilotConflict();
@@ -272,81 +268,68 @@ export async function beginCopilotTurn(
 	}
 }
 
-type Progress = Pick<
-	typeof message.$inferSelect,
-	"text" | "activities" | "searches"
-> & { searchRootId?: string };
-type Final = Progress & {
-	status: "done" | "stopped" | "failed";
-	proposal: CopilotStoredProposal | null;
-};
-
-async function saveAssistant(
+async function insertReply(
 	tx: Tx,
-	actor: Actor,
 	sessionId: string,
-	messageId: number,
-	root: string | null,
-	patch: Omit<Progress | Final, "searchRootId">,
-) {
+	{ status, text, activities, searches, proposal }: SettledReply,
+	createdAt?: Date,
+): Promise<CopilotStoredMessage> {
 	const [row] = await tx
-		.update(session)
-		.set({
-			updatedAt: sql`clock_timestamp()`,
-			searchRootId: sql`coalesce(${root},${session.searchRootId})`,
+		.insert(message)
+		.values({
+			sessionId,
+			role: "assistant",
+			status,
+			text,
+			activities,
+			searches,
+			proposal,
+			createdAt,
 		})
-		.where(owned(actor, sessionId))
-		.returning({ id: session.id });
-	if (!row) throw new DomainError("找不到这段对话");
-	const [saved] = await tx
-		.update(message)
-		.set(patch)
-		.where(
-			and(
-				eq(message.sessionId, sessionId),
-				eq(message.id, messageId),
-				eq(message.role, "assistant"),
-				eq(message.status, "running"),
-			),
-		)
-		.returning({ id: message.id });
-	if (!saved) throw new DomainError("这轮对话已经结束");
+		.returning();
+	if (!row) throw new Error("未能保存回复");
+	return storedMessage(row);
 }
 
-const rootOfProgress = (actor: Actor, { searchRootId, searches }: Progress) =>
-	ownedRoot(actor, searchRootId ?? searches?.at(-1)?.turnId, true);
-
-/** 回复途中存一份进度：进程中途没了，已经出来的正文、步骤与发起的搜索不丢。 */
-export async function saveCopilotProgress(
+/** 回复途中发起的搜索立刻挂到这段对话名下，历史里才不会先冒出一条独立的搜索。 */
+export async function attachCopilotSearch(
 	actor: Actor,
 	sessionId: string,
-	messageId: number,
-	{ searchRootId, ...patch }: Progress,
-) {
-	assertModuleEnabled("copilot");
-	const root = await rootOfProgress(actor, { searchRootId, ...patch });
-	await db.transaction((tx) =>
-		saveAssistant(tx, actor, sessionId, messageId, root, patch),
-	);
+	turnId: string,
+): Promise<void> {
+	const root = await ownedRoot(actor, turnId, true);
+	if (root)
+		await db
+			.update(session)
+			.set({ searchRootId: root })
+			.where(owned(actor, sessionId));
 }
 
-/** 回复定稿与运行的结束状态一个事务写下；terminal 是结束事件带给订阅方的内容。 */
-export async function finishCopilotTurn(
+/** 回复定稿：助手的消息与运行的结束状态一个事务写下，结束事件带着刚落库的这条消息。 */
+export function finishCopilotTurn(
 	actor: Actor,
 	run: Pick<RunRow, "id" | "subjectId">,
-	messageId: number,
-	{ searchRootId, ...final }: Final,
-	terminal: Pick<Finish, "error" | "payload">,
-) {
+	reply: SettledReply,
+	error: string | null = null,
+): Promise<boolean> {
 	assertModuleEnabled("copilot");
-	const root = await rootOfProgress(actor, { searchRootId, ...final });
 	return finishRun(run.id, {
-		...terminal,
-		status: final.status,
-		result: { messageId },
+		status: reply.status,
+		error,
 		compact: true,
-		within: (tx) =>
-			saveAssistant(tx, actor, run.subjectId, messageId, root, final),
+		within: async (tx) => {
+			const [row] = await tx
+				.update(session)
+				.set({ updatedAt: sql`clock_timestamp()` })
+				.where(owned(actor, run.subjectId))
+				.returning({ id: session.id });
+			if (!row) throw new DomainError("找不到这段对话");
+			const settled: CopilotStreamEvent = {
+				type: "settled",
+				message: await insertReply(tx, run.subjectId, reply),
+			};
+			return { payload: settled };
+		},
 	});
 }
 

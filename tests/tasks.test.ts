@@ -27,6 +27,7 @@ const { claimReviewBatch, submitReviewItem } = await import(
 	"#/capabilities/corpus/work-queue"
 );
 const { db, pool } = await import("#/platform/db");
+const { abortHeldRuns, requestCancelRun } = await import("#/platform/db/run");
 const { withTransaction } = await import("#/platform/db/transaction");
 
 /** 在运行表里占住某一类任务，模拟这一类任务正在别的实例上运行；返回的函数让它结束。 */
@@ -468,6 +469,44 @@ describe("同步与解析", () => {
 			runs.find((one) => one.id === stale.id)?.outcome,
 			"interrupted",
 		);
+	});
+
+	test("运行被停下：在途的模型调用当场取消，同步没开始写就不写，都记成已停止，下一次照常跑完", async () => {
+		await pool.query("delete from conclusion where kind = 'extract'");
+		await pool.query("update experience set extract_applied = null");
+		const asked = Promise.withResolvers<void>();
+		answerChat(() => {
+			asked.resolve();
+			return new Promise(() => {});
+		});
+		const deriving = runTask("derive", { trigger: "cli" });
+		await asked.promise;
+		assert.ok(await requestCancelRun({ kind: "derive", subjectId: "derive" }));
+		assert.match((await deriving)?.failure ?? "", /中止/);
+		const stopped = latest(await tasksState(), "derive");
+		assert.equal(stopped?.outcome, "stopped");
+		assert.equal(stopped?.error, null);
+		assert.ok(await underived());
+
+		await pool.query(
+			"insert into sequence_catalog (seq_l1, seq_l2) values ('合成', '同步会清掉它')",
+		);
+		const kept = () => count("sequence_catalog", "seq_l1 = '合成'");
+		const syncing = await runTask("sync", {
+			trigger: "cli",
+			echo: (line) => {
+				if (line.startsWith("切段与校验")) void abortHeldRuns();
+			},
+		});
+		assert.ok(syncing?.failure);
+		assert.equal(latest(await tasksState(), "sync")?.outcome, "stopped");
+		assert.equal(await kept(), 1);
+
+		restore = answers();
+		for (const kind of ["sync", "derive"] as const)
+			assert.equal((await runTask(kind, { trigger: "cli" }))?.failure, null);
+		assert.equal(await kept(), 0);
+		assert.equal(await underived(), 0);
 	});
 
 	test("跑失败时，那一行说得出为什么，连它的来由", async () => {

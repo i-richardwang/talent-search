@@ -166,7 +166,7 @@ test("词表判定：外部交回和内置处理器走同一道领域规则核�
 	try {
 		await corpusSolver.review(() => {}, {
 			after: 0,
-			deadline: Date.now() + 60_000,
+			signal: AbortSignal.timeout(60_000),
 			limit: 40,
 		});
 	} finally {

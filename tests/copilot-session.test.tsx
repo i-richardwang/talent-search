@@ -135,16 +135,38 @@ test("结束事件就是定稿：不再取一遍对话，也不留在回复中",
 	const stream = await ask("找推荐算法");
 	await stream.send(2, { type: "text", text: "正在" });
 	await stream.send(3, {
-		type: "result",
-		messageId: 9,
-		activities: [],
-		result: { proposal: null, reply: "找到两位合成人选", searches: [] },
+		type: "settled",
+		message: {
+			id: 9,
+			sessionId: SESSION.id,
+			role: "assistant",
+			status: "done",
+			text: "找到两位合成人选",
+			activities: [],
+			proposal: null,
+			searches: [],
+			createdAt: "2026-12-01T00:00:05Z",
+		},
 	});
 	await stream.drop();
 	assert.match(seen() ?? "", /找推荐算法.*找到两位合成人选/);
 	// 测试里没有服务端，真去取对话会落到「没能加载对话」。
 	assert.doesNotMatch(seen() ?? "", /没能加载对话/);
 	assert.equal(workspace?.activeSessionId, SESSION.id);
+	assert.equal(streams.length, 1);
+});
+
+test("回复没人收尾就断了：已经说出来的留着，并写明中断了", async () => {
+	const stream = await ask("找推荐算法");
+	await stream.send(2, {
+		type: "activity",
+		activity: { id: "a", label: "查看寻访清单", state: "running" },
+	});
+	await stream.send(3, { type: "text", text: "说到一半" });
+	await stream.send(4, { type: "interrupted" });
+	await stream.drop();
+	assert.match(seen() ?? "", /说到一半\s*连接已重置/);
+	assert.doesNotMatch(seen() ?? "", /正在思考/);
 	assert.equal(streams.length, 1);
 });
 

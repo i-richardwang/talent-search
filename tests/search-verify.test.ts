@@ -305,6 +305,16 @@ test("事件流空闲时定时发一行注释保活，读的一方断开后不�
 	leaving.abort();
 	assert.equal((await reader.read()).done, true);
 	assert.equal(unsubscribed, true);
+
+	const { eventStream } = await import("#/surfaces/http/event-stream");
+	const broken = eventStream(
+		new Request(`${origin}/api/search/verify`),
+		async (send) => {
+			send({ type: "person" });
+			throw new Error("内含简历原文的上游报错");
+		},
+	);
+	await assert.rejects(broken.text(), /^Error: 事件流中断$/);
 });
 
 test("缓存立即出流，逐人完成，不等待慢请求，跨账号复用始终服从 RLS", async () => {
