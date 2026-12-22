@@ -1,8 +1,8 @@
 import "@tanstack/react-start/server-only";
 import { APICallError } from "ai";
+import { pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
 import { matches } from "#/capabilities/ingestion/match";
 import { openResumePdf } from "#/capabilities/ingestion/pdf";
-import { resolvingPeople } from "#/capabilities/ingestion/profile";
 import {
 	adjudicateImport,
 	classifyImport,
@@ -24,6 +24,7 @@ import { profileConfigured, profileModel } from "#/platform/ai/router";
 import { recordPeople } from "#/platform/audit/audit";
 import { pool } from "#/platform/db";
 import { readConclusions, saveConclusions } from "#/platform/db/conclusion";
+import { identityLock } from "#/platform/db/locks";
 import {
 	finishRun,
 	type HeldRun,
@@ -274,7 +275,7 @@ async function processClaimed(
 		}
 		stage = "资料发布";
 		const published = await withTransaction(async (c) => {
-			await resolvingPeople(c);
+			await identityLock(c);
 			// 资料版本可能在排队等发布时撤权或删除，复用其内容前须在发布事务内读取。
 			const current =
 				draft ??
@@ -298,6 +299,7 @@ async function processClaimed(
 			}
 			return classifyImport(c, task, current);
 		});
+		if (published) await pruneOrphanPhrases();
 		return published ? "published" : "processed";
 	} catch (error) {
 		// PDF 与端点异常都可能含原件内容，仅记录步骤、系统任务编号和受控原因。
@@ -319,7 +321,7 @@ export async function decideImport(
 ) {
 	assertModuleEnabled("pool");
 	const added = await withTransaction(async (c) => {
-		await resolvingPeople(c);
+		await identityLock(c);
 		const { rows } = await c.query<ImportRow>(
 			`select t.*,${capturedDay} from resume_import t where t.id=$1 and t.owner_id=$2 and t.status in ('failed','review') for update`,
 			[id, user],
@@ -336,7 +338,10 @@ export async function decideImport(
 		}
 		return adjudicateImport(c, task, choice);
 	});
-	if (added) await wakeIngestionJob("derive");
+	if (added) {
+		await wakeIngestionJob("derive");
+		await pruneOrphanPhrases();
+	}
 	if (choice === "retry" || choice.action === "cancel")
 		await wakeIngestionJob("resume-import");
 	return added;

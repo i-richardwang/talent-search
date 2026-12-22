@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import { pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
 import { protectedOwnerWarning } from "#/kernel/candidates";
 import { TOUCH_INTENTS } from "#/kernel/touch";
 import {
@@ -246,6 +247,7 @@ export const deleteSource = defineCommand({
 			afterCommit: async () => {
 				await wakeIngestionJob("resume-import");
 				if (removed.needsDerive) await wakeIngestionJob("derive");
+				await pruneOrphanPhrases();
 			},
 		};
 	},

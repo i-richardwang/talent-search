@@ -1,8 +1,9 @@
 import "@tanstack/react-start/server-only";
 import { contactKeys } from "#/platform/db/identity-keys";
+import { identityLock, syncLock } from "#/platform/db/locks";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import type { SourceEmployee, SyncPart } from "./contract";
-import { prunePhrases } from "./phrases";
+import { pruneOrphanPhrases } from "./phrases";
 import {
 	build,
 	type CompanyAliasRow,
@@ -140,7 +141,10 @@ async function stageExperience(
 		);
 }
 
-/** 只动人事资料名下的经历；离职者的人事资料整份删除，任职、工号与经历随之清掉，外部资料原样保留。 */
+/**
+ * 只动人事资料名下的经历；离职者的人事资料整份删除，任职、工号与经历随之清掉，外部资料原样保留。
+ * 只清理这次刚删掉人事资料、又没有别的资料的人，不扫全表。
+ */
 async function reconcileExperience(client: Queryable): Promise<{
 	employeesGone: number;
 	experienceGone: number;
@@ -159,19 +163,22 @@ async function reconcileExperience(client: Queryable): Promise<{
 		 select ${EXPERIENCE_COLUMNS} from staged_experience s
 		 where not exists (select 1 from experience e where ${SAME})`,
 	);
-	const employeesGone = await client.query(
+	const { rows: gone } = await client.query<{ person_id: string }>(
 		`delete from profile_source f where f.source_kind='hris'
-		 and not exists(select from staged_person s where s.person_id=f.person_id)`,
+		 and not exists(select from staged_person s where s.person_id=f.person_id)
+		 returning f.person_id`,
 	);
 	await client.query(
 		`update person p set is_employee=false where p.is_employee
 		 and not exists(select from staged_person s where s.person_id=p.person_id)`,
 	);
 	await client.query(
-		"delete from person p where not exists(select from profile_source s where s.person_id=p.person_id)",
+		`delete from person p where p.person_id=any($1::text[]) and not p.is_employee
+		 and not exists(select from profile_source s where s.person_id=p.person_id)`,
+		[gone.map((row) => row.person_id)],
 	);
 	return {
-		employeesGone: employeesGone.rowCount ?? 0,
+		employeesGone: gone.length,
 		experienceGone: experienceGone.rowCount ?? 0,
 		experienceNew: experienceNew.rowCount ?? 0,
 	};
@@ -292,8 +299,8 @@ async function replaceHrisContacts(
 }
 
 /**
- * 读源与切段校验都在事务之外；写入是一个事务，只和另一次同步排队（按 schema 的事务级锁），
- * 不挡解析、简历发布与词表整理。
+ * 读源与切段校验都在事务之外；写入是一个事务，和另一次同步排队；
+ * 动到人员时还和简历发布、招聘批次导入与资料删除排队，免得把刚挂上外部资料的离职者当成空的删掉。不挡解析与词表整理。
  */
 export async function sync(
 	sourceConfig: SourceConfig,
@@ -321,9 +328,8 @@ export async function sync(
 	report("");
 	report("写入…");
 	const counts = await withTransaction(async (client) => {
-		await client.query(
-			"select pg_advisory_xact_lock(hashtext('talent_sync:' || current_schema()))",
-		);
+		await syncLock(client);
+		if (part !== "knowledge") await identityLock(client);
 		let counts: Awaited<ReturnType<typeof reconcileExperience>> | undefined;
 		if (part !== "knowledge") {
 			await stageEmployees(client, employee);
@@ -351,10 +357,9 @@ export async function sync(
 				resolveCompany,
 			);
 		}
-		// 清理放在最后：取说法的排他锁之后不再等别的行锁，不和并发的资料发布互等。
-		if (part !== "knowledge") await prunePhrases(client);
 		return counts;
 	});
+	if (part !== "knowledge") await pruneOrphanPhrases();
 	if (part !== "people") report(`  现行岗位序列 ${data.sequences.length} 对`);
 	if (counts)
 		report(

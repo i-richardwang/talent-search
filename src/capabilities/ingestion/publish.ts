@@ -1,6 +1,5 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { prunePhrases } from "#/capabilities/corpus/phrases";
 import { appendTouch } from "#/capabilities/pool/person-touches";
 import { DomainError } from "#/kernel/errors";
 import {
@@ -70,7 +69,6 @@ async function saveProfile(
 	if (!profile) throw new Error("未创建资料");
 	if (!(await isLatestInRange(c, personId, range, profile))) return;
 	await activateRange(c, personId, range);
-	await prunePhrases(c);
 }
 
 /** 核对时改过的内容写回已入库的同一份原件，不另起一版。 */
@@ -97,7 +95,6 @@ async function reviseProfile(
 		[profile.id, ...projected(parsed)],
 	);
 	await activateRange(c, personId, range);
-	await prunePhrases(c);
 }
 
 function candidates(c: PoolClient, t: ImportRow, r: Resume) {

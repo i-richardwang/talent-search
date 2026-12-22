@@ -4,6 +4,7 @@ import { DomainError } from "#/kernel/errors";
 import { sqlParameters } from "#/kernel/sql";
 import type { DeriveProgress } from "#/kernel/task";
 import { pool } from "#/platform/db";
+import { phraseSharedLock } from "#/platform/db/locks";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import { alignmentOf, type SeqPair } from "./align";
 import {
@@ -24,10 +25,10 @@ import {
 	type ExtractionResult,
 	extractionOf,
 } from "./extract";
-import { linkingPhrases } from "./phrases";
+import { linkPhrases, type PhraseLink } from "./phrases";
 import type { ExperienceRow } from "./pipeline";
 import type { Report } from "./report";
-import { type Phrasing, phrasesOf } from "./route-texts";
+import { phrasesOf } from "./route-texts";
 import type { CorpusSolver } from "./work-queue";
 
 const BATCH = 200;
@@ -41,17 +42,12 @@ type ParsedRow = {
 	sequence?: SeqPair | null;
 };
 
-type Link = Phrasing & { experienceId: number };
-
-export function phrasePlan(
+/** 按解析结果给每段经历定说法；没有解析结果的用原文。 */
+export function phraseLinks(
 	batch: { row: StoredRow; extraction: ExtractionResult }[],
-): {
-	texts: string[];
-	links: Link[];
-} {
-	const links: Link[] = [];
-	for (const { row, extraction } of batch) {
-		const phrasings = phrasesOf(
+): PhraseLink[] {
+	return batch.flatMap(({ row, extraction }) =>
+		phrasesOf(
 			{
 				kind: row.kind,
 				unemployed: row.unemployed,
@@ -62,10 +58,8 @@ export function phrasePlan(
 				description: row.description,
 			},
 			extraction.status === "done" ? extraction.value : null,
-		);
-		for (const p of phrasings) links.push({ experienceId: row.id, ...p });
-	}
-	return { texts: [...new Set(links.map((link) => link.text))], links };
+		).map((phrasing) => ({ experienceId: row.id, ...phrasing })),
+	);
 }
 
 async function progressOf(client: Queryable, standard: DeriveStandard) {
@@ -180,32 +174,12 @@ async function writeExtraction(
 		extraction ? [{ row, extraction }] : [],
 	);
 	if (!extracts.length) return;
-	const { texts, links } = phrasePlan(extracts);
 	const ids = extracts.map(({ row }) => row.id);
-	await linkingPhrases(client);
-	// 按固定顺序插入：两个事务各自插入同一批新说法时不会互相等成死锁。
-	await client.query(
-		`insert into phrase (text) select t from unnest($1::text[]) as t order by t
-		 on conflict (text_key) do nothing`,
-		[texts],
-	);
 	await client.query(
 		"delete from experience_phrase where experience_id=any($1::int[])",
 		[ids],
 	);
-	await client.query(
-		`insert into experience_phrase (experience_id, route, phrase_id, engagement)
-		 select l.experience_id, l.route, p.id, l.engagement
-		 from unnest($1::int[], $2::text[], $3::text[], $4::text[]) as l(experience_id, route, text, engagement)
-		 join phrase p on p.text_key=md5(l.text)
-		 on conflict do nothing`,
-		[
-			links.map((link) => link.experienceId),
-			links.map((link) => link.route),
-			links.map((link) => link.text),
-			links.map((link) => link.engagement),
-		],
-	);
+	await linkPhrases(client, phraseLinks(extracts));
 	await client.query(
 		`update experience e set extract_applied=r.applied
 		 from unnest($1::int[], $2::text[]) as r(id, applied) where e.id=r.id`,
@@ -249,7 +223,7 @@ export type DeriveRefresh = {
 	limit?: number;
 };
 
-/** 把选中的经历标成待刷新：未能作答的结论删掉重问，其余按当前版本另取结论。 */
+/** 把选中的经历标成待刷新：未能作答的结论删掉重问，其余按当前版本另取结论；别的事务正在改的行这次不标。 */
 async function markForRefresh(
 	client: PoolClient,
 	standard: DeriveStandard,
@@ -277,12 +251,12 @@ async function markForRefresh(
 		x: boolean;
 		a: boolean;
 	}>(
-		`select * from (
-			select e.id, e.derive_input_key as key,
-				${selected("extract", refresh.refreshExtract)} as x,
-				${selected("align", refresh.refreshAlign)} as a
-			from experience e
-		) s where x or a order by id limit ${bind(refresh.limit ?? null)}`,
+		`select e.id, e.derive_input_key as key, picked.x, picked.a
+		 from experience e cross join lateral (select
+			${selected("extract", refresh.refreshExtract)} as x,
+			${selected("align", refresh.refreshAlign)} as a) picked
+		 where picked.x or picked.a order by e.id limit ${bind(refresh.limit ?? null)}
+		 for update of e skip locked`,
 		values,
 	);
 	for (const [kind, flag] of [
@@ -364,6 +338,7 @@ export async function derive(
 	const loaded = standard;
 	while (afterId === 0 || Date.now() < deadline) {
 		const batch = await withTransaction(async (client) => {
+			await phraseSharedLock(client);
 			const rows = await parseBatch(client, loaded, afterId);
 			await writeExtraction(client, loaded, rows);
 			await writeAlignment(client, loaded, rows);

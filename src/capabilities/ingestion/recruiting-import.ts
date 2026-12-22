@@ -1,6 +1,10 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { prunePhrases } from "#/capabilities/corpus/phrases";
+import {
+	linkPhrases,
+	type PhraseLink,
+	pruneOrphanPhrases,
+} from "#/capabilities/corpus/phrases";
 import {
 	assertPublishable,
 	cleanExperience,
@@ -10,6 +14,7 @@ import {
 import { type ProfileRange, profileRangeOf } from "#/kernel/visibility";
 import { recordPeople } from "#/platform/audit/audit";
 import { contactKeys } from "#/platform/db/identity-keys";
+import { identityLock } from "#/platform/db/locks";
 import { ROUND_HAS_EVALUATION } from "#/platform/db/schema";
 import {
 	asReader,
@@ -19,7 +24,6 @@ import {
 import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import {
-	activateRange,
 	createPerson,
 	isLatestInRange,
 	mergeContacts,
@@ -28,7 +32,7 @@ import {
 	priorInRange,
 	projected,
 	projectedParams,
-	resolvingPeople,
+	switchRange,
 } from "./profile";
 import type {
 	RecruitingBatch,
@@ -215,16 +219,17 @@ async function saveCandidateProfile(
 	resume.contacts = mergeContacts(resume.contacts, prior?.parsed.contacts);
 	assertPublishable(resume, asOf);
 	const source = await saveBatchVersion(c, target, resume);
-	if (!source.fresh) return { sourceId: source.id, version: "stale" as const };
+	if (!source.fresh)
+		return { sourceId: source.id, version: "stale" as const, links: [] };
 	await c.query(
 		`insert into person_identity(source_id, person_id, kind, value)
 		 values($1, $2, 'candidate_id', $3) on conflict do nothing`,
 		[source.id, personId, externalId],
 	);
 	if (!(await isLatestInRange(c, personId, range, source.id)))
-		return { sourceId: source.id, version: "historical" as const };
-	await activateRange(c, personId, range);
-	return { sourceId: source.id, version: "current" as const };
+		return { sourceId: source.id, version: "historical" as const, links: [] };
+	const { links } = await switchRange(c, personId, range);
+	return { sourceId: source.id, version: "current" as const, links };
 }
 
 async function saveInterview(
@@ -343,6 +348,7 @@ async function importProfiles(
 	const updated = new Set<string>();
 	const people = new Map<string, string>();
 	const sources = new Map<string, string>();
+	const phrases: PhraseLink[] = [];
 	const counts = {
 		experiences: 0,
 		educations: 0,
@@ -363,7 +369,7 @@ async function importProfiles(
 		);
 		const personId = existing ?? (await createPerson(c));
 		people.set(candidate.candidate_id, personId);
-		const { sourceId, version } = await saveCandidateProfile(
+		const { sourceId, version, links } = await saveCandidateProfile(
 			c,
 			{
 				personId,
@@ -376,6 +382,7 @@ async function importProfiles(
 			profile,
 		);
 		sources.set(candidate.candidate_id, sourceId);
+		phrases.push(...links);
 		if (!existing) created.add(personId);
 		else if (version !== "stale") updated.add(personId);
 		if (version === "current") {
@@ -383,6 +390,7 @@ async function importProfiles(
 			counts.experiences += profile.jobs?.length ?? 0;
 		}
 	}
+	await linkPhrases(c, phrases);
 	return { people, sources, created, updated, ...counts };
 }
 
@@ -428,8 +436,8 @@ export async function importRecruitingBatch(
 ): Promise<RecruitingImportSummary> {
 	const namespace = `${batch.source.replaceAll("%", "%25").replaceAll(":", "%3A")}:`;
 	const batchLabel = options.batchLabel?.trim() || "批量导入档案";
-	return withTransaction(async (c) => {
-		await resolvingPeople(c);
+	const summary = await withTransaction(async (c) => {
+		await identityLock(c);
 		const profiles = await importProfiles(
 			c,
 			batch,
@@ -446,8 +454,6 @@ export async function importRecruitingBatch(
 		);
 		const updated = new Set([...profiles.updated, ...interviews.updated]);
 		for (const id of profiles.created) updated.delete(id);
-		if (batch.hasExperiences && (profiles.created.size || updated.size))
-			await prunePhrases(c);
 		await recordPeople(c, {
 			action: "talent-add",
 			userId: options.actorId,
@@ -468,4 +474,7 @@ export async function importRecruitingBatch(
 			interviewRounds: interviews.interviewRounds,
 		};
 	});
+	if (batch.hasExperiences && summary.created + summary.updated > 0)
+		await pruneOrphanPhrases();
+	return summary;
 }

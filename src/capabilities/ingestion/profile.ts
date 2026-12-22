@@ -1,13 +1,14 @@
 import "@tanstack/react-start/server-only";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
-import { reshapingPhrases } from "#/capabilities/corpus/phrases";
+import { linkPhrases, type PhraseLink } from "#/capabilities/corpus/phrases";
 import { phrasesOf } from "#/capabilities/corpus/route-texts";
 import { educationRank } from "#/kernel/education";
 import { educationSegmentsOf, periods, type Resume } from "#/kernel/resume";
 import type { ProfileRange } from "#/kernel/visibility";
 import { experienceContentKey } from "#/platform/db/content-key";
 import { contactKeys } from "#/platform/db/identity-keys";
+import { phraseSharedLock } from "#/platform/db/locks";
 
 // 人事资料的可见范围也是「指定组织」，按范围找外部资料时必须排除。
 const IN_RANGE =
@@ -60,15 +61,7 @@ export function projected(r: Resume): unknown[] {
 	];
 }
 
-/**
- * 认人、建人、给人挂资料或删资料的事务之间排队：同一个人的两份资料并发发布时，
- * 后到的要看得见先到的那份建的人，否则各建一个。只挡这几条发布路径，不挡同步、解析与联系登记。
- */
-export async function resolvingPeople(c: Pick<PoolClient, "query">) {
-	await c.query(
-		"select pg_advisory_xact_lock(hashtextextended('talent_identity:' || current_schema(), 0))",
-	);
-}
+type RangeSwitched = { needsDerive: boolean; links: PhraseLink[] };
 
 export async function createPerson(c: PoolClient) {
 	const id = randomUUID();
@@ -121,14 +114,15 @@ export async function isLatestInRange(
  * 让可见范围内最新一版资料生效：检索经历、教育与联系方式身份只挂在生效的那一版上，旧版只留原文供核对。
  * 面试与候选人编号属于带它们进来的那份资料，不随生效切换。
  * 要删除某一版时先带 leaving 调用再删：生效权交给剩余的最新一版，内容没变的经历连同解析结果一起挪过去，不随删除丢掉。
- * needsDerive 表示写入了尚未解析的经历段，调用方据此唤醒经历解析。
+ * 新写入的经历先按原文连说法，立刻搜得到；能力词与推断序列等解析任务按结论补上，needsDerive 提醒调用方唤醒它。
+ * 说法不在这里写：links 由调用方在经历行都改完之后交给 linkPhrases。
  */
-export async function activateRange(
+export async function switchRange(
 	c: PoolClient,
 	personId: string,
 	range: ProfileRange,
 	leaving: string | null = null,
-): Promise<{ needsDerive: boolean }> {
+): Promise<RangeSwitched> {
 	const args = rangeArgs(personId, range);
 	const {
 		rows: [latest],
@@ -142,7 +136,7 @@ export async function activateRange(
 		 and id is distinct from $4 order by captured_at desc,seq desc limit 1`,
 		[...args, leaving],
 	);
-	if (!latest) return { needsDerive: false };
+	if (!latest) return { needsDerive: false, links: [] };
 	if (!latest.active) {
 		// 每个范围只允许一版生效，先撤下旧的再立新的。
 		await c.query(
@@ -171,6 +165,16 @@ export async function activateRange(
 		periods(latest.parsed, latest.day),
 		args,
 	);
+}
+
+/** 只改一个人、之后不再动经历行的事务用这个：切换生效版本并连好说法。 */
+export async function activateRange(
+	c: PoolClient,
+	personId: string,
+	range: ProfileRange,
+) {
+	const { links } = await switchRange(c, personId, range);
+	await linkPhrases(c, links);
 }
 
 async function syncContactIdentities(
@@ -220,7 +224,8 @@ async function syncExperiences(
 	sourceId: string,
 	work: ReturnType<typeof periods>,
 	range: unknown[],
-) {
+): Promise<RangeSwitched> {
+	await phraseSharedLock(c);
 	const keys = work.map((e) => experienceContentKey({ ...e, personId }));
 	// 内容没变的经历从旧版挪到新版，编号与已有的解析结果都留着；其余旧经历随之清掉。
 	await c.query(
@@ -238,8 +243,8 @@ async function syncExperiences(
 		 and (e.source_id<>$4 or e.content_key<>all($5::text[]))`,
 		[...range, sourceId, keys],
 	);
+	const links: PhraseLink[] = [];
 	let needsDerive = false;
-	await reshapingPhrases(c);
 	for (const e of work) {
 		const segment = await c.query<{ id: number; added: boolean }>(
 			`insert into experience(source_id,person_id,kind,experience_type,company,title,description,start_date,end_date,months)
@@ -261,30 +266,19 @@ async function syncExperiences(
 		const row = segment.rows[0];
 		if (!row) throw new Error("未保存经历");
 		if (!row.added) continue;
-		// 新写入的经历先按原文建索引，立刻搜得到；能力词与推断序列等解析任务按结论补上。
 		needsDerive = true;
-		for (const p of phrasesOf(
-			{
-				...e,
-				kind: "external",
-				unemployed: false,
-				seqL1: "",
-				seqL2: "",
-				seqL3: "",
-			},
-			null,
-		)) {
-			await c.query(
-				"insert into phrase(text) values($1) on conflict(text_key) do nothing",
-				[p.text],
-			);
-			await c.query(
-				"insert into experience_phrase(experience_id,route,phrase_id) select $1,$2,id from phrase where text_key=md5($3) on conflict do nothing",
-				[row.id, p.route, p.text],
-			);
-		}
+		const segmentOf = {
+			...e,
+			kind: "external",
+			unemployed: false,
+			seqL1: "",
+			seqL2: "",
+			seqL3: "",
+		} as const;
+		for (const phrasing of phrasesOf(segmentOf, null))
+			links.push({ experienceId: row.id, ...phrasing });
 	}
-	return { needsDerive };
+	return { needsDerive, links };
 }
 
 /** 既无任何资料也不在职的人员整体删除，联系、跟进与清单成员随之级联清理。 */

@@ -1,10 +1,9 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { prunePhrases } from "#/capabilities/corpus/phrases";
+import { linkPhrases, pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
 import {
-	activateRange,
 	removeOrphanPerson,
-	resolvingPeople,
+	switchRange,
 } from "#/capabilities/ingestion/profile";
 import type { CandidateFilters } from "#/kernel/candidates";
 import { DomainError } from "#/kernel/errors";
@@ -14,6 +13,7 @@ import type { PersonRole } from "#/kernel/person-status";
 import { escapeLike } from "#/kernel/sql";
 import { type ProfileVisibility, profileRangeOf } from "#/kernel/visibility";
 import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/platform/db/access";
+import { identityLock } from "#/platform/db/locks";
 import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
 import {
 	asReader,
@@ -36,7 +36,7 @@ export async function removeSourceIn(
 	sourceId: string,
 ) {
 	assertModuleEnabled("pool");
-	await resolvingPeople(c);
+	await identityLock(c);
 	const { admin } = await lockPoolOperator(c, user);
 	const {
 		rows: [source],
@@ -56,7 +56,7 @@ export async function removeSourceIn(
 	if (source.created_by !== user && !admin)
 		throw new DomainError("只有上传这份资料的人或管理员可以删除");
 	const range = profileRangeOf(source.visibility, source.org_path);
-	const { needsDerive } = await activateRange(
+	const { needsDerive, links } = await switchRange(
 		c,
 		source.person_id,
 		range,
@@ -64,7 +64,7 @@ export async function removeSourceIn(
 	);
 	await c.query("delete from profile_source where id=$1", [sourceId]);
 	const removedPerson = await removeOrphanPerson(c, source.person_id);
-	await prunePhrases(c);
+	await linkPhrases(c, links);
 	return {
 		removedPerson,
 		needsDerive,
@@ -78,6 +78,7 @@ export async function removeSource(user: string, sourceId: string) {
 	const { removedPerson, needsDerive } = await withTransaction((c) =>
 		removeSourceIn(c, user, sourceId),
 	);
+	await pruneOrphanPhrases();
 	return { removedPerson, needsDerive };
 }
 

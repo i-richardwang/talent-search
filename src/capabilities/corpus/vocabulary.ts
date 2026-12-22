@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { setImmediate } from "node:timers/promises";
 import type { Rejudge } from "#/kernel/task";
 import { pool } from "#/platform/db";
+import { termLock } from "#/platform/db/locks";
 import { SHORT_ROUTES } from "#/platform/db/schema";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import {
@@ -32,13 +33,6 @@ import {
 /** 判定一次生效一批，每批一个短事务：整轮中途停下时已生效的批不丢。 */
 const APPLY_BATCH = 200;
 const COLLECT_BATCH = 500;
-
-/** 词表是整张读出、改完再写回的，改词表的事务之间排队；不挡解析、同步与检索。 */
-async function editingTerms(client: Queryable) {
-	await client.query(
-		"select pg_advisory_xact_lock(hashtextextended('talent_term:' || current_schema(), 0))",
-	);
-}
 
 export async function read(client: Queryable): Promise<Table> {
 	const { rows } = await client.query<{
@@ -117,7 +111,7 @@ export async function applyJudgments(report: Report): Promise<void> {
 	const tally = { alone: 0, excluded: 0, invalid: 0, same: 0, under: 0 };
 	while (true) {
 		const applied = await withTransaction(async (client) => {
-			await editingTerms(client);
+			await termLock(client);
 			const rows = await judged(client, fnVersion, APPLY_BATCH);
 			if (rows.length === 0) return 0;
 			const now = new Date();
@@ -162,7 +156,7 @@ export async function applyJudgments(report: Report): Promise<void> {
 
 export async function renameItems(report: Report): Promise<void> {
 	const { heads, changed } = await withTransaction(async (client) => {
-		await editingTerms(client);
+		await termLock(client);
 		const table = await read(client);
 		const { rows } = await client.query<{ word: string; writers: number }>(
 			"select word, writers from term_in_use where writers > 0",
@@ -191,7 +185,7 @@ export async function sendBack(
 	rejudge: Rejudge,
 ): Promise<void> {
 	const count = await withTransaction(async (client) => {
-		await editingTerms(client);
+		await termLock(client);
 		const { rows } =
 			rejudge.scope === "term"
 				? await client.query<{ word: string }>(

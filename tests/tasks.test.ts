@@ -12,7 +12,7 @@ after(teardown);
 const { runTask } = await import("#/agents/corpus/tasks");
 const { tasksState, taskLog, deriveProgress, setAutomaticDerive } =
 	await import("#/capabilities/corpus/tasks");
-const { phrasePlan } = await import("#/capabilities/corpus/derive");
+const { phraseLinks } = await import("#/capabilities/corpus/derive");
 const { SYSTEM: EXTRACT_SYSTEM } = await import(
 	"#/capabilities/corpus/extract"
 );
@@ -655,14 +655,13 @@ describe("说法规划", () => {
 	});
 
 	test("公司内一段序列和岗位一句，入职前岗位一条，部门名和公司名不进；没读过的段把整段原文当说法", () => {
-		const { texts, links } = phrasePlan(
+		const links = phraseLinks(
 			[segment({}), outside].map((row) => ({
 				row,
 				extraction: { status: "skipped" },
 			})),
 		);
 		const role = "技术 · 算法｜算法工程师";
-		assert.deepEqual(texts, [role, "算法工程师", "负责推荐系统召回"]);
 		assert.deepEqual(
 			links.map((l) => [l.experienceId, l.route, l.text]),
 			[
@@ -674,11 +673,11 @@ describe("说法规划", () => {
 	});
 
 	test("空语料不产出说法和边", () => {
-		assert.deepEqual(phrasePlan([]), { texts: [], links: [] });
+		assert.deepEqual(phraseLinks([]), []);
 	});
 
-	test("抽出来的能力和岗位共用同一张说法表；读过的段原文不再是说法", () => {
-		const { texts, links } = phrasePlan([
+	test("读过的段连抽出来的能力，原文不再是说法", () => {
+		const links = phraseLinks([
 			{ row: segment({}), extraction: { status: "skipped" } },
 			{
 				row: outside,
@@ -694,8 +693,6 @@ describe("说法规划", () => {
 				},
 			},
 		]);
-		assert.equal(texts.filter((t) => t === "算法工程师").length, 1);
-		assert.deepEqual(texts.slice(-2), ["召回", "推荐系统"]);
 		assert.deepEqual(
 			links.filter((l) => l.experienceId === 7 && l.route === "skill"),
 			[
@@ -714,7 +711,6 @@ describe("说法规划", () => {
 				},
 			],
 		);
-		assert.ok(!texts.includes("负责推荐系统召回"));
 		assert.ok(!links.some((l) => l.route === "description"));
 	});
 });

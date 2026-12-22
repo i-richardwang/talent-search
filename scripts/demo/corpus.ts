@@ -1,8 +1,8 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { phrasePlan } from "#/capabilities/corpus/derive";
+import { phraseLinks } from "#/capabilities/corpus/derive";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
-import { prunePhrases } from "#/capabilities/corpus/phrases";
+import { linkPhrases, pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
 import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
 import {
 	adjudicateImport,
@@ -290,7 +290,7 @@ export async function publishDemoCorpus(
 		);
 	}
 
-	return withTransaction(async (c) => {
+	const seeded = await withTransaction(async (c) => {
 		const employee = people.get(employeeHistory.empId);
 		if (!employee) throw new Error("合成样例缺少历史联系对应的员工");
 		// 模拟入职前历史联系流水：该员工当前在职，无法通过 appendTouch 登记，需直接写表
@@ -310,6 +310,8 @@ export async function publishDemoCorpus(
 		}
 		return seedDerived(c, people);
 	});
+	await pruneOrphanPhrases();
+	return seeded;
 }
 
 async function seedDerived(c: PoolClient, people: Map<string, string>) {
@@ -355,7 +357,7 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		"select id,person_id,kind,unemployed,company,title,description,seq_l1,seq_l2,seq_l3 from experience order by id",
 	);
 
-	const batch: Parameters<typeof phrasePlan>[0] = [];
+	const batch: Parameters<typeof phraseLinks>[0] = [];
 	const inferred: [number, string, string][] = [];
 	// 同一段经历可能同时写在一个人的几份资料里，各行用同一份解析结果。
 	const written = new Set<string>();
@@ -380,29 +382,12 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	}
 	if (written.size < jobs.size) throw new Error("部分合成经历未能写入解析结果");
 
-	const { texts, links } = phrasePlan(batch);
-	await c.query(
-		"insert into phrase(text) select * from unnest($1::text[]) on conflict(text_key) do nothing",
-		[texts],
-	);
+	const links = phraseLinks(batch);
 	await c.query(
 		"delete from experience_phrase where experience_id=any($1::int[])",
 		[rows.map((row) => row.id)],
 	);
-	await c.query(
-		`insert into experience_phrase (experience_id,route,phrase_id,engagement)
-		select l.experience_id,l.route,p.id,l.engagement
-		from unnest($1::int[],$2::text[],$3::text[],$4::text[])
-			as l(experience_id,route,text,engagement)
-		join phrase p on p.text_key=md5(l.text)
-		on conflict do nothing`,
-		[
-			links.map((link) => link.experienceId),
-			links.map((link) => link.route),
-			links.map((link) => link.text),
-			links.map((link) => link.engagement),
-		],
-	);
+	await linkPhrases(c, links);
 	await c.query(
 		`update experience e
 		set seq_inferred_l1=r.l1,seq_inferred_l2=r.l2,extract_applied=$4,align_applied=$5
@@ -416,7 +401,6 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 			standard.align.version,
 		],
 	);
-	await prunePhrases(c);
 
 	const shortRoutes: ReadonlySet<Route> = new Set(SHORT_ROUTES);
 	const terms: Table = new Map();
