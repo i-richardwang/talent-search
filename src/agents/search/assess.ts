@@ -139,7 +139,7 @@ function assessChunk(
 	);
 }
 
-const SHARED_BATCH_SEGMENTS = 12;
+export const SHARED_BATCH_SEGMENTS = 12;
 const PERSON_BATCH_SEGMENTS = 6;
 const CHUNK_BYTES = 12 * 1024;
 

@@ -116,24 +116,32 @@ export function useTurnVerify({
 	const [last, setPass] = useState<Pass | null>(null);
 	const [rechecking, setRechecking] = useState(NOBODY);
 	const requests = useRef(new Set<AbortController>());
+	const activePass = useRef<AbortController | null>(null);
 	const pass = last?.scope === scope ? last : null;
 	// 首屏还没来得及发起时也算在核验，不闪现「没看完」。
 	const busy = pass ? pass.running : due;
 
 	const abort = useCallback(() => {
+		activePass.current = null;
 		for (const request of requests.current) request.abort();
 		requests.current.clear();
 		setPass((p) => p && { ...p, running: false });
 		setRechecking(NOBODY);
 	}, []);
 
-	async function tracked(work: (signal: AbortSignal) => Promise<void>) {
+	async function tracked(
+		work: (signal: AbortSignal) => Promise<void>,
+		asPass = false,
+	) {
+		if (asPass && activePass.current) return;
 		const request = new AbortController();
 		requests.current.add(request);
+		if (asPass) activePass.current = request;
 		try {
 			await work(request.signal);
 		} finally {
 			requests.current.delete(request);
+			if (activePass.current === request) activePass.current = null;
 		}
 	}
 
@@ -173,7 +181,7 @@ export function useTurnVerify({
 				list.stop();
 				show({ running: false, progress, failed });
 			}
-		});
+		}, true);
 
 	const reverifyPerson = (personId: string) =>
 		tracked(async (signal) => {

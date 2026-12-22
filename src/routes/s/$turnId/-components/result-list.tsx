@@ -330,10 +330,10 @@ export function ResultList({
 		);
 	});
 
-	// 不符的人有自己的列表；接着往后看时先报进度，不说「都不符合」。
+	// 不符的人有自己的列表；接着往后看或刚断流失败时交给进度/重试态，不说「都不符合」。
 	const empty =
 		outcome.empty?.kind === "allExcluded" &&
-		(showExcluded || verification?.busy)
+		(showExcluded || verification?.busy || verification?.failed)
 			? null
 			: outcome.empty;
 	const content = failure ? (

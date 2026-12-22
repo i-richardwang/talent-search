@@ -582,7 +582,7 @@ describe("范围之外的人", () => {
 		assert.equal(request(1).mode, "more", "重试的还是这一批");
 	});
 
-	test("读过的都不符：直接给接着看和查看不符的人；往后看时改报进度", async () => {
+	test("读过的都不符：直接给接着看和查看不符的人；往后看时改报进度，断流后给出重试", async () => {
 		unread(...crowd);
 		for (const id of crowd.slice(0, VERIFY_FRONTIER)) unfit(id);
 		await mount("/s/t1").render();
@@ -592,7 +592,11 @@ describe("范围之外的人", () => {
 		assert.equal(request(0).mode, "more");
 		assert.match(text(), /正在核验经历…/);
 		assert.doesNotMatch(text(), /都不符合/);
-		await finish(0);
+		await cut(0);
+		assert.match(text(), /还有人没核验完/);
+		await press("重试");
+		assert.equal(request(1).mode, "more", "重试仍接着看下一批");
+		await finish(1);
 		await press("查看不符的 150 人");
 		assert.equal(rows().length, VERIFY_FRONTIER);
 	});

@@ -1077,7 +1077,12 @@ test("自动核验固定在最前的 150 人，刷新与重试不外扩；接着
 	const sizes: number[] = [];
 	const asked = new Set<string>();
 	let answer: (text: string) => object | null = () => no;
-	const restore = answerChat((system, prompt) => {
+	let running = 0;
+	let peak = 0;
+	const restore = answerChat(async (system, prompt) => {
+		peak = Math.max(peak, ++running);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		running--;
 		const { segments } = JSON.parse(prompt) as Prompted;
 		sizes.push(segments.length);
 		for (const { text } of segments) asked.add(text);
@@ -1087,7 +1092,12 @@ test("自动核验固定在最前的 150 人，刷新与重试不外扩；接着
 		assert.equal((await listed(id)).frontierUnread, 150);
 		const first = await verified(id);
 		assert.deepEqual(first.counts, { verified: 150, cached: 0, failed: 0 });
-		assert.equal(sizes.length, Math.ceil(150 / 8), "没有原文的段几个人一起读");
+		assert.equal(
+			sizes.length,
+			Math.ceil(150 / 12),
+			"没有原文的段按 12 段满批合在一起读",
+		);
+		assert.equal(peak, 4, "无原文合批也能跑满并发");
 		assert.equal(asked.size, 150);
 		const outcome = await listed(id);
 		assert.deepEqual(outcome.empty, {

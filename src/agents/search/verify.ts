@@ -17,10 +17,44 @@ import {
 	type VerifyProgress,
 } from "#/kernel/search/verification";
 import { verificationConcurrency } from "#/platform/ai/router";
-import { assessSegments } from "./assess";
+import { assessSegments, SHARED_BATCH_SEGMENTS } from "./assess";
 
-/** 一次读完这么多人再往后走：够凑成一批，又能及早把不符的人排除、报出进度。 */
-const SLICE_PEOPLE = 8;
+/** 带原文的候选人每人至少占一次请求；一组按这个基数切分，既能饱和并发，又能及早落盘和报进度。 */
+const SLICE_REQUESTS = 8;
+
+/**
+ * 按预计请求数切分：无原文的短段最多 12 段合一批（每人计 1/12 次请求），
+ * 凑满并发波次后再切下一组，避免结构化候选人被切得过碎、并发空转。
+ */
+function slicesOf(
+	people: VerificationPlan["people"],
+	pass: number,
+): VerificationPlan["people"][] {
+	const width = Math.max(1, pass);
+	const target = Math.max(SLICE_REQUESTS, width * 2);
+	const maxPeople = SHARED_BATCH_SEGMENTS * width;
+	const slices: VerificationPlan["people"][] = [];
+	let current: VerificationPlan["people"] = [];
+	let weight = 0;
+	for (const person of people) {
+		const described = person.claims.some((c) =>
+			c.pending.some((s) => s.hasDescription),
+		);
+		const cost = described ? 1 : 1 / SHARED_BATCH_SEGMENTS;
+		if (
+			current.length > 0 &&
+			(weight + cost > target || current.length >= maxPeople)
+		) {
+			slices.push(current);
+			current = [];
+			weight = 0;
+		}
+		current.push(person);
+		weight += cost;
+	}
+	if (current.length > 0) slices.push(current);
+	return slices;
+}
 
 type Watch = {
 	signal?: AbortSignal;
@@ -50,10 +84,12 @@ export async function verifyPlan(
 		...settled,
 		failed: 0,
 	};
+	const pass = verificationConcurrency().pass;
 	const limit = gate(() => verificationConcurrency().pass);
 	onProgress?.({ ...progress });
-	for (let i = 0; i < people.length && !signal?.aborted; i += SLICE_PEOPLE) {
-		const readers = people.slice(i, i + SLICE_PEOPLE).map(readerOf);
+	for (const slice of slicesOf(people, pass)) {
+		if (signal?.aborted) break;
+		const readers = slice.map(readerOf);
 		try {
 			await readSlice(plan, readers, limit, signal);
 		} catch (error) {
