@@ -64,7 +64,7 @@ export async function handleSearchVerify(request: Request) {
 	if (body === null) return new Response(null, { status: 413 });
 	let data: z.infer<typeof input>;
 	try {
-		data = input.parse({ mode: "frontier", ...JSON.parse(body) });
+		data = input.parse(JSON.parse(body));
 	} catch {
 		return new Response(null, { status: 400 });
 	}

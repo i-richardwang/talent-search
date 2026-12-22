@@ -130,6 +130,33 @@ describe("搜索记录按本人的读取范围取", () => {
 			assert.ok(await read(), name);
 	});
 
+	test("未完成这一轮查运行状态同样服从 run 的行级权限", async () => {
+		const { turnId, compile } = await createTurn(
+			OWNER,
+			{ kind: "sentence", text: "运行快照口径" },
+			UI_ORIGIN,
+		);
+		assert.ok(compile);
+		const other = await account("synthetic-run-other", [ORG]);
+		assert.equal(await compileState(other, turnId), null);
+		const before = await compileState(OWNER, turnId);
+		assert.equal(before?.settled, false);
+		assert.equal(before.run?.id, compile.id);
+		await db.execute(sql`
+			create policy closed_run_for_test on run as restrictive
+			for select to talent_reader using (false)`);
+		try {
+			const blocked = await compileState(OWNER, turnId);
+			assert.equal(blocked?.settled, false);
+			assert.equal(blocked.run, null);
+		} finally {
+			await db.execute(sql`drop policy closed_run_for_test on run`);
+		}
+		const after = await compileState(OWNER, turnId);
+		assert.equal(after?.settled, false);
+		assert.equal(after.run?.id, compile.id);
+	});
+
 	test("问模型时不占着数据库连接：取数的快照在发请求之前就已结束", async () => {
 		const turnId = await searched();
 		const busy: number[] = [];

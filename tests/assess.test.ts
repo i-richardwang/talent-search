@@ -517,11 +517,15 @@ test("接上别人在途的那次请求：理由里写着自己这边的人就�
 		});
 		const ask = async (...redactors: ((text: string) => string)[]) => {
 			const given: unknown[] = [];
+			const flags: (boolean | undefined)[] = [];
 			await assessorOf({ version: `join-${again}`, ...input, redactors })(
 				[shared],
-				(_, answers) => given.push(...answers),
+				(_, answers, options) => {
+					given.push(...answers);
+					flags.push(options?.replace);
+				},
 			);
-			return given;
+			return { given, flags };
 		};
 		try {
 			const own = someone("合成人一", "YQ100");
@@ -529,10 +533,15 @@ test("接上别人在途的那次请求：理由里写着自己这边的人就�
 			await entered.promise;
 			const joined = ask(own, someone("合成人二", "YQ101"));
 			held.resolve();
-			assert.partialDeepStrictEqual(await first, [{ reason: "接替合成人二" }]);
-			const given = await joined;
+			const firstOut = await first;
+			assert.partialDeepStrictEqual(firstOut.given, [
+				{ reason: "接替合成人二" },
+			]);
+			assert.deepEqual(firstOut.flags, [undefined]);
+			const { given, flags } = await joined;
 			if (again === "本人负责") {
 				assert.partialDeepStrictEqual(given, [{ reason: "本人负责" }]);
+				assert.deepEqual(flags, [true]);
 				assert.equal(calls, 2);
 			} else {
 				assert.deepEqual(given, ["unanswered"]);
@@ -584,20 +593,35 @@ test("一批里有的接上别人在途的、有的自己新发：自己那份�
 	}
 });
 
-test("判据里的「大模型训练」不放过理由里单说的「模型判定」；判据单独说到模型时才允许", async () => {
+test("理由拒绝说处理过程，但放行各类业务模型说法；经历或判据里本来就写着的原词可沿用", async () => {
 	for (const [criterion, reason, kept] of [
 		["大模型训练", "模型判定符合", false],
 		["做过大模型训练", "经模型核对后符合", false],
+		["大模型训练", "工具调用返回符合", false],
+		["负责平台建设", "库里未记录相关经历", false],
+		["负责平台建设", "经核对简历符合要求", false],
 		["大模型训练", "做过大模型训练", true],
+		["大模型训练", "负责模型输出评估与上线", true],
+		[
+			"从事数据仓库或数据模型建设",
+			"岗位为数仓开发工程师，职能明确指向数仓模型与入仓链路开发。",
+			true,
+		],
+		["数据模型建设", "负责维度模型与物理模型设计", true],
 		["负责把模型接进业务", "把模型接进业务", true],
 		["负责把ＡＩ模型接进业务", "把模型接进业务", true],
+		["负责风控模型判定规则", "负责风控模型判定规则", true],
 	] as const) {
 		const restore = answerChat(() => ({ items: [{ n: 1, ...yes, reason }] }));
 		try {
 			const [result] = await assess([segment("岗位：算法")], undefined, {
 				criterion,
 			});
-			assert.equal(result?.reason ?? null, kept ? reason : null, criterion);
+			assert.equal(
+				result?.reason ?? null,
+				kept ? reason : null,
+				`${criterion} / ${reason}`,
+			);
 		} finally {
 			restore();
 		}

@@ -395,10 +395,15 @@ export async function runStructured<
 	}
 }
 
-/** 逐个遮掉回答里的文字，字段名也算；结构不变，模型仍看得出是自己的哪一次回答。 */
+/** 逐个遮掉回答里的文字、数字身份号与字段名；结构不变，模型仍看得出是自己的哪一次回答。 */
 function scrubbed(answer: Answer, redact: (text: string) => string): Answer {
 	const scrub = (value: unknown): unknown => {
 		if (typeof value === "string") return redact(value);
+		if (typeof value === "number") {
+			const text = String(value);
+			const masked = redact(text);
+			return masked === text ? value : masked;
+		}
 		if (Array.isArray(value)) return value.map(scrub);
 		if (value === null || typeof value !== "object") return value;
 		return Object.fromEntries(

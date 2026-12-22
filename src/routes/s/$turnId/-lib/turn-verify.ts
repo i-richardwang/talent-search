@@ -143,12 +143,18 @@ export function useTurnVerify({
 	const [rechecking, setRechecking] = useState(NOBODY);
 	const requests = useRef(new Set<AbortController>());
 	const activePass = useRef<AbortController | null>(null);
+	const latestOutcome = useRef(outcome);
+	latestOutcome.current = outcome;
+	const reconcile = useRef(
+		new Map<string, { from: RosterView; before: SearchOutcome }>(),
+	);
 	const pass = last?.scope === scope ? last : null;
 	// 首屏还没来得及发起时也算在核验，不闪现「没看完」。
 	const busy = pass ? pass.running : due;
 
 	const abort = useCallback(() => {
 		activePass.current = null;
+		reconcile.current.clear();
 		for (const request of requests.current) request.abort();
 		requests.current.clear();
 		setPass((p) => p && { ...p, running: false });
@@ -247,8 +253,15 @@ export function useTurnVerify({
 			if (signal.aborted) return;
 			const nowExcluded = landed(seen) === "excluded";
 			if (!failed) onMoved?.(personId, nowExcluded ? "roster" : "excluded");
+			else
+				reconcile.current.set(personId, {
+					from: viewing,
+					before: latestOutcome.current,
+				});
 			// 没听到结果也可能已经写进去了，一律再取一次。
-			await refresh().catch(() => {});
+			await refresh().catch(() => {
+				reconcile.current.delete(personId);
+			});
 			if (signal.aborted) return;
 			setRechecking((ids) => {
 				const rest = new Set(ids);
@@ -264,6 +277,21 @@ export function useTurnVerify({
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scope 一变就中止为旧名单发起的请求
 	useEffect(() => abort, [abort, scope]);
+	// 没收到结果就断流时，等刷新后的新名单到了再核对：已离开原名单的人不再留在选中里。
+	useEffect(() => {
+		if (reconcile.current.size === 0) return;
+		const shown = new Set(outcome.results.map((r) => r.person.personId));
+		for (const [personId, pending] of reconcile.current) {
+			if (outcome === pending.before) continue;
+			if (pending.from === viewing) {
+				if (!shown.has(personId)) onMoved?.(personId, pending.from);
+				reconcile.current.delete(personId);
+			} else if (shown.has(personId)) {
+				onMoved?.(personId, pending.from);
+				reconcile.current.delete(personId);
+			}
+		}
+	}, [outcome, viewing, onMoved]);
 	const start = useEffectEvent(() => void run({ mode: "frontier" }));
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 换了搜索或筛选要重新发起；同一名单没看完时不自动重来
 	useEffect(() => {

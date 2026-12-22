@@ -14,6 +14,7 @@ import {
 	lanes,
 	type Seats,
 } from "#/kernel/concurrent";
+import { maskContactText } from "#/kernel/contact";
 import type { SearchFilters } from "#/kernel/search/params";
 import {
 	claimsVerified,
@@ -181,6 +182,7 @@ type Pass = {
 	order: readonly number[];
 	criteria: readonly string[];
 	assessors: readonly Assessor[];
+	redactShared: (text: string) => string;
 	width: number;
 	limit: Gate;
 	/** 调用方不要了，或端点不认这次的身份，都从这里停下；排着队的也一起退出。 */
@@ -216,6 +218,9 @@ function passOf(
 			p.claims.flatMap((c) => c.pending.map((s) => s.redact)),
 		),
 	);
+	const everyone = new Set([maskContactText, ...redactors]);
+	const redactShared = (text: string) =>
+		[...everyone].reduce((masked, redact) => redact(masked), text);
 	return {
 		version,
 		order,
@@ -223,6 +228,7 @@ function passOf(
 		assessors: claims.map(({ criterion }) =>
 			assessorOf({ version, criterion, redactors }),
 		),
+		redactShared,
 		width: verificationConcurrency().pass,
 		limit: gate(() => verificationConcurrency().pass),
 		signal: caller ? AbortSignal.any([caller, stop.signal]) : stop.signal,
@@ -277,7 +283,7 @@ async function verifyPlan(
 async function readBatch(
 	batch: readonly Ask[],
 	pass: Pass,
-	keep: (entries: Entry[]) => Promise<SegmentVerdict[]>,
+	keep: (entries: Entry[], replace?: boolean) => Promise<SegmentVerdict[]>,
 	{ isolated, onSettled }: { isolated?: boolean; onSettled?: () => void } = {},
 ) {
 	const at = batch[0]?.at ?? 0;
@@ -291,7 +297,7 @@ async function readBatch(
 	try {
 		await pass.assessors[at]?.(
 			batch,
-			async (asks, answers) => {
+			async (asks, answers, { replace } = {}) => {
 				const judged = asks.flatMap((ask, i) => {
 					const result = judgedOf(answers[i]);
 					if (result) return [{ ask, result }];
@@ -305,6 +311,7 @@ async function readBatch(
 						criterion,
 						...result,
 					})),
+					replace,
 				);
 				for (const [i, { ask, result }] of judged.entries())
 					ask.reader.conclude(ask, kept[i] ?? result);
@@ -330,7 +337,29 @@ async function readBatch(
  */
 async function readInBatches(readers: readonly Reader[], pass: Pass) {
 	const running = new Set<Promise<void>>();
-	const keep = (entries: Entry[]) => saveVerdicts(entries, pass.version);
+	const keep = async (entries: Entry[], replace?: boolean) => {
+		const kept = await saveVerdicts(entries, pass.version, {
+			overwrite: replace,
+		});
+		if (replace) return kept;
+		// 另一份不含本次全部人员的核验可能抢先落盘了带己方人名的旧理由：用本次已校验干净的结论覆写。
+		const dirty = entries.flatMap((entry, i) => {
+			const reason = kept[i]?.reason ?? "";
+			return pass.redactShared(reason) === reason ? [] : [{ i, entry }];
+		});
+		if (dirty.length === 0) return kept;
+		const fixed = await saveVerdicts(
+			dirty.map(({ entry }) => entry),
+			pass.version,
+			{ overwrite: true },
+		);
+		const out = [...kept];
+		for (const [k, { i }] of dirty.entries()) {
+			const next = fixed[k];
+			if (next) out[i] = next;
+		}
+		return out;
+	};
 	for (;;) {
 		while (running.size < pass.width && !pass.signal.aborted) {
 			const batch = nextBatch(readers, pass.order);

@@ -130,7 +130,7 @@ type Ask = {
 };
 function post(
 	turnId: string,
-	ask: Ask = {},
+	ask: Ask = { mode: "frontier" },
 	{
 		actor = owner,
 		signal,
@@ -206,14 +206,18 @@ test("鉴权、来源、请求上限、归属和编译状态先于流", async ()
 		await status(turnId, {}, { from: "https://other.invalid" }),
 		403,
 	);
-	assert.equal(await status(turnId, {}, { actor: other }), 404);
+	assert.equal(
+		await status(turnId, { mode: "frontier" }, { actor: other }),
+		404,
+	);
 	assert.equal(await status("missing"), 404);
-	for (const ask of [{}, { mode: "frontier" }, { mode: "more" }, people("A")])
+	for (const ask of [{ mode: "frontier" }, { mode: "more" }, people("A")])
 		assert.equal(await status(turnId, ask), 409);
 	const tooMany = Array.from({ length: VERIFY_PEOPLE_MAX + 1 }, (_, i) =>
 		String(i),
 	);
 	for (const bad of [
+		{},
 		{ mode: "everyone" },
 		{ mode: "people" },
 		people(),
@@ -254,6 +258,7 @@ test("多出不认识的字段一律拒收：漏写 mode 的重新核验不会�
 	});
 	try {
 		for (const bad of [
+			{},
 			{ personIds: ["VS-0"], force: true },
 			{ personIds: ["VS-0"] },
 			{ mode: "frontier", personIds: ["VS-0"], force: true },
@@ -912,7 +917,7 @@ test("筛选口径与名单一致：筛掉的段不送去核验，筛掉的人�
 		return each(() => ({ ...yes, quote: "参与研发支持" }))(system, prompt);
 	});
 	try {
-		for (const ask of [{}, people("VS-0", MULTI)]) {
+		for (const ask of [{ mode: "frontier" }, people("VS-0", MULTI)]) {
 			const { counts, progress } = await verified(id, { ...ask, filters });
 			assert.equal(progress[0]?.total, 1, "被筛掉的人不计数");
 			assert.equal(counts.failed, 0);

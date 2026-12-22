@@ -281,17 +281,24 @@ test("只回正文、没调用工具的：把原话和要求接在提问后面�
 	assert.match(JSON.stringify(feedback?.content), /仅调用一次 draft/);
 });
 
-test("交还原回答时先遮：正文、嵌套的字段与字段名、没拆开的整段参数都算，结构与回执不变", async () => {
-	const redact = (text: string) => text.replaceAll("合成某甲", "***");
+test("交还原回答时先遮：正文、嵌套字段、字段名、数字身份号与整段参数都算，结构与回执不变", async () => {
+	const redact = (text: string) =>
+		text
+			.replaceAll("合成某甲", "***")
+			.replaceAll("1008611", "***")
+			.replaceAll("13800000000", "***");
 	for (const [reply, echoed] of [
 		[{ text: "合成某甲是三" }, /\*\*\*是三/],
 		[
 			{
 				calls: [
-					["draft", '{"n":"缺","合成某甲":[{"写着":"合成某甲","个数":7}]}'],
+					[
+						"draft",
+						'{"n":"缺","合成某甲":[{"写着":"合成某甲","工号":1008611,"手机":13800000000,"个数":7}]}',
+					],
 				] as [string, string][],
 			},
-			/\*\*\*.*写着.*\*\*\*.*个数.*7/,
+			/\*\*\*.*写着.*\*\*\*.*工号.*\*\*\*.*手机.*\*\*\*.*个数.*7/,
 		],
 		[{ calls: [["draft", '"合成某甲"']] as [string, string][] }, /\*\*\*/],
 	] as const) {
@@ -302,7 +309,7 @@ test("交还原回答时先遮：正文、嵌套的字段与字段名、没拆�
 		assert.equal(await draft({ redact }), 3);
 		assert.equal(requests.length, 2);
 		const second = JSON.stringify(requests[1]?.messages);
-		assert.doesNotMatch(second, /合成某甲/);
+		assert.doesNotMatch(second, /合成某甲|1008611|13800000000/);
 		assert.match(second, echoed);
 	}
 });

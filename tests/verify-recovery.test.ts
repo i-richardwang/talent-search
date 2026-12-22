@@ -774,3 +774,73 @@ test("被拒绝时别人卡着的请求当场断开，不等它自己超时；�
 		waiting.resolve();
 	}
 });
+
+test("接上别人在途的结果带了己方人名时：另问出的干净理由会覆盖已落盘的旧理由", async () => {
+	await seed([
+		{
+			personId: "BF-1",
+			name: "合成丙某",
+			segments: [{ title: "架构", department: "架构一组", months: 12 }],
+		},
+		{
+			personId: "BF-2",
+			name: "合成丁某",
+			segments: [{ title: "架构", department: "架构二组", months: 12 }],
+		},
+	]);
+	const criterion = "主导核心架构";
+	const t = await turnOf(judged("arch", ["架构"], criterion));
+	const holdA = Promise.withResolvers<void>();
+	const enteredA = Promise.withResolvers<void>();
+	const enteredB = Promise.withResolvers<void>();
+	const holdRetry = Promise.withResolvers<void>();
+	const enteredRetry = Promise.withResolvers<void>();
+	let calls = 0;
+	restore = answerChat(async (_, prompt) => {
+		const { segments } = JSON.parse(prompt) as Prompted;
+		if (segments.some((s) => s.text.includes("架构二组"))) {
+			enteredB.resolve();
+			return { items: [{ n: 1, ...yes, reason: "本人负责架构二组" }] };
+		}
+		const at = ++calls;
+		if (at === 1) {
+			enteredA.resolve();
+			await holdA.promise;
+			// 请求 A 不认识合成丁某，理由原样落盘。
+			return { items: [{ n: 1, ...yes, reason: "与合成丁某共事架构" }] };
+		}
+		enteredRetry.resolve();
+		await holdRetry.promise;
+		return { items: [{ n: 1, ...yes, reason: "本人独立负责架构" }] };
+	});
+	try {
+		const first = t.verify({ mode: "people", personIds: ["BF-1"] });
+		await enteredA.promise;
+		const joined = t.verify({ mode: "people", personIds: ["BF-1", "BF-2"] });
+		// 等 AB 真正接上 A 的在途请求（架构二组已单独发出）后再放行 A。
+		await enteredB.promise;
+		holdA.resolve();
+		await first;
+		await enteredRetry.promise;
+		assert.ok(
+			(await saved(criterion)).some((v) => v.reason.includes("合成丁某")),
+		);
+		holdRetry.resolve();
+		assert.deepEqual((await joined).counts, {
+			verified: 2,
+			cached: 0,
+			failed: 0,
+		});
+	} finally {
+		holdA.resolve();
+		holdRetry.resolve();
+	}
+	assert.equal(calls, 2, "AB 接上 A 的在途请求后只另问一次");
+	const stored = await saved(criterion);
+	assert.equal(stored.length, 2);
+	assert.ok(stored.every((v) => !v.reason.includes("合成丁某")));
+	const bf1 = (await t.list()).results.find(
+		(r) => r.person.personId === "BF-1",
+	);
+	assert.equal(bf1?.verification.claims[0]?.reason, "本人独立负责架构");
+});

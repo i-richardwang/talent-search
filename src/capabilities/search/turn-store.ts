@@ -287,15 +287,15 @@ export async function compileState(
 	owner: string,
 	turnId: string,
 ): Promise<CompileState | null> {
-	const [turn] = await withCorpusSnapshot({ account: owner }, (store) =>
-		store
+	return withCorpusSnapshot({ account: owner }, async (store) => {
+		const [turn] = await store
 			.select({ pending: sql<boolean>`${unsettled}` })
 			.from(searchTurn)
-			.where(turnOf(owner, turnId)),
-	);
-	if (!turn) return null;
-	if (!turn.pending) return { settled: true };
-	return { settled: false, run: await latestRun(COMPILE, turnId) };
+			.where(turnOf(owner, turnId));
+		if (!turn) return null;
+		if (!turn.pending) return { settled: true };
+		return { settled: false, run: await latestRun(COMPILE, turnId, store) };
+	});
 }
 
 /** 运行记下的结束原因换成页面上的说法。 */

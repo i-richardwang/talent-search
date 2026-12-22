@@ -1063,4 +1063,22 @@ describe("选中的人只算眼前这份名单", () => {
 		await press("查看 2 人不符");
 		assert.deepEqual([...picks.picked.keys()], ["c"]);
 	});
+
+	test("重新核验在收到进度前断流：已落盘移出名单的人刷新后不再留在选中里", async () => {
+		fit("a");
+		fit("b");
+		await mount("/s/picks-cut").render();
+		await act(async () => {
+			picks.toggle("a");
+			picks.toggle("b");
+		});
+		assert.deepEqual([...picks.picked.keys()], ["a", "b"]);
+
+		await act(async () => current.reverifyPerson("a"));
+		// 服务端已把 a 写成不符，但进度还没送到就断流。
+		unfit("a");
+		await cut(0);
+		assert.deepEqual(rows(), ["b"]);
+		assert.deepEqual([...picks.picked.keys()], ["b"]);
+	});
 });
