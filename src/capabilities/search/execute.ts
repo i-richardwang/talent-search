@@ -12,7 +12,7 @@ import {
 	inactiveReason,
 	type Overflow,
 } from "#/kernel/search/empty";
-import type { SearchFilters } from "#/kernel/search/params";
+import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import {
 	type QueryCondition,
 	type Roles,
@@ -30,7 +30,10 @@ import {
 } from "#/kernel/search/result";
 import {
 	aggregatePersonVerification,
+	claimStanding,
+	NOTHING_TO_READ,
 	type SegmentVerdict,
+	type Verdict,
 } from "#/kernel/search/verification";
 import {
 	ENGAGEMENT_FACTOR,
@@ -49,7 +52,15 @@ import {
 } from "#/platform/db/snapshot";
 import { enabledModules } from "#/platform/runtime/deployment";
 import { descriptionMatches, matchedPhrasesIn } from "./phrases";
-import { type Fact, type PopulationFact, pageEvidence, rank } from "./rank";
+import {
+	type Fact,
+	type PopulationFact,
+	pageEvidence,
+	type Ranked,
+	type RankedPool,
+	rank,
+	type Vetoes,
+} from "./rank";
 import {
 	rubricVersion,
 	SEGMENT_CONTENT,
@@ -487,33 +498,50 @@ async function fetchPreferred(
 	return sets;
 }
 
-/** 只读已有结论给排序用：踩中与否不改变谁在名单上。 */
-async function fetchVetoed(
+/**
+ * 每个候选人在每条带判据的排除项上的结论。排除说的是人，不随维度筛选收窄：
+ * 命中的每一段都要算进来，还没读的段记作没看全。
+ */
+async function fetchVetoes(
 	store: DbExecutor,
 	vetoes: readonly Compiled[],
 	personIds: Iterable<string>,
-): Promise<Set<string>> {
+): Promise<Vetoes> {
 	const ids = [...new Set(personIds)];
-	const parts = vetoes.flatMap(({ where, segments, verdicts }) => {
-		const fits = [...verdicts].flatMap(([id, v]) =>
-			v.verdict === "fit" ? [id] : [],
-		);
-		if (fits.length === 0) return [];
-		return [
-			sql`select e.person_id from ${segments}
-				join person p on p.person_id = e.person_id
-				${whereAll([
-					where,
-					sql`e.id = any(${sql.param(fits)}::int[])`,
-					sql`p.person_id = any(${sql.param(ids)}::text[])`,
-				])}`,
-		];
+	if (vetoes.length === 0 || ids.length === 0) return new Map();
+	const parts = vetoes.map(({ where, segments, verdicts }, at) => {
+		const known = [...verdicts];
+		return sql`
+			select ${at}::int as at, e.person_id, array_agg(distinct v.verdict) as verdicts
+			from ${segments}
+			join person p on p.person_id = e.person_id
+			left join unnest(
+				${sql.param(known.map(([id]) => id))}::int[],
+				${sql.param(known.map(([, v]) => v.verdict))}::text[]
+			) as v(id, verdict) on v.id = e.id
+			${whereAll([where, sql`p.person_id = any(${sql.param(ids)}::text[])`])}
+			group by e.person_id`;
 	});
-	if (parts.length === 0 || ids.length === 0) return new Set();
-	const { rows } = await store.execute<{ person_id: string }>(
-		sql.join(parts, sql` union `),
+	const { rows } = await store.execute<{
+		at: number;
+		person_id: string;
+		verdicts: (Verdict | null)[];
+	}>(sql.join(parts, sql` union all `));
+	const hit = new Map(rows.map((r) => [`${r.at}:${r.person_id}`, r.verdicts]));
+	return new Map(
+		ids.map((id) => [
+			id,
+			vetoes.map((_, at) =>
+				claimStanding(
+					"exclude",
+					(hit.get(`${at}:${id}`) ?? []).map((verdict) => ({
+						verdict,
+						score: null,
+					})),
+				),
+			),
+		]),
 	);
-	return new Set(rows.map((row) => row.person_id));
 }
 
 type Recalled = Pick<
@@ -605,23 +633,31 @@ async function verificationClaims(
 	);
 }
 
-/** 只返回在同一快照与筛选下确属这次搜索名单的人；其余编号不出现在结果里。 */
+/** 这次核验要看哪些人：指定编号，或按核验先后从全部候选人里挑。 */
+export type VerificationPick =
+	| { personIds: readonly string[] }
+	| { choose: (queue: readonly Ranked[]) => readonly Ranked[] };
+
+/** 只返回在同一快照与筛选下确属这次搜索候选人的人；其余编号不出现在结果里。 */
 export async function verificationInputs(
 	store: DbExecutor,
 	spec: SearchSpec,
 	filters: SearchFilters,
-	ids: readonly string[],
+	pick: VerificationPick,
 ) {
 	const roles = rolesOf(spec);
-	const ready = await readyIn(store, spec, ids);
+	const only = "personIds" in pick ? pick.personIds : undefined;
+	const ready = await readyIn(store, spec, only);
 	if (ready.problems.some(Boolean))
 		throw new InvalidQueryError("搜索条件不可用");
 	const found = await restricted(store, () =>
-		evaluate(store, ready, roles, filters, ids),
+		evaluate(store, ready, roles, filters, only),
 	);
 	if (found.kind !== "ranked")
 		throw new DomainError("候选人的经历超过搜索上限");
-	const listed = found.ranked.ranked.map((row) => row.personId);
+	const { queue } = found.pool;
+	const chosen = "choose" in pick ? pick.choose(queue) : queue;
+	const listed = chosen.map((row) => row.personId);
 	const kept = pageEvidence(
 		found.facts,
 		roles.claims,
@@ -639,12 +675,16 @@ export async function verificationInputs(
 	return [...claims].map(([personId, claims]) => ({ personId, claims }));
 }
 
+/** pool 是按核验先后排好的全部候选人，只供演示数据与验收脚本核对，不经接口开放。 */
+type ExecuteView = RosterView | "pool";
+
 /** scope 缺省按搜索链发起人读取；不落搜索链的即时检索须显式传账号范围。 */
 export async function execute(
 	spec: SearchSpec,
 	rootTurnId: string | null,
 	filters: SearchFilters = {},
 	limit: number = RESULT_PAGE,
+	view: ExecuteView = "roster",
 	scope: Scope = chainScope(rootTurnId),
 ): Promise<SearchOutcome> {
 	const roles = rolesOf(spec);
@@ -655,6 +695,7 @@ export async function execute(
 		verifiable,
 		claims,
 		...noOne(),
+		...NOTHING_TO_READ,
 		empty,
 	});
 	return withCorpusSnapshot(scope, async (store) => {
@@ -677,12 +718,20 @@ export async function execute(
 			return claims.length > 0
 				? nothing(found)
 				: { order: "person", claims: [], ...noOne(), empty: found };
+		const { queue, roster, reading } = found.pool;
 		const empty = await emptyReason({
 			filters,
-			total: found.ranked.total,
+			pool: queue.length,
+			total: roster.length,
+			reading,
 			nobody: () => nobodyOf(store, ready, spec),
 		});
-		return present(store, found, spec, roles, filters, limit, empty, ready);
+		return present(store, ready, found, spec, roles, {
+			filters,
+			limit,
+			view,
+			empty,
+		});
 	});
 }
 
@@ -708,7 +757,7 @@ type Evaluated =
 			kind: "ranked";
 			preferred: Set<string>[];
 			facts: Fact[];
-			ranked: ReturnType<typeof rank>;
+			pool: RankedPool;
 	  };
 
 function active(roles: Roles): number {
@@ -744,12 +793,12 @@ async function evaluate(
 	if (people === null) return { kind: "overflowPopulation" };
 	const reached = (people ?? facts).map((f) => f.personId);
 	const preferred = await fetchPreferred(store, prefer.map(ready.of), reached);
-	const vetoed = await fetchVetoed(store, vetoes.map(ready.of), reached);
+	const vetoed = await fetchVetoes(store, vetoes.map(ready.of), reached);
 	return {
 		kind: "ranked",
 		preferred,
 		facts,
-		ranked: rank(
+		pool: rank(
 			facts,
 			people ?? facts,
 			claims,
@@ -764,21 +813,30 @@ async function evaluate(
 
 async function present(
 	store: DbExecutor,
+	ready: Ready,
 	{
 		facts,
-		ranked: { ranked, facets, total },
+		pool: { queue, roster, excluded, reading, facets },
 	}: Extract<Evaluated, { kind: "ranked" }>,
 	spec: SearchSpec,
 	roles: Roles,
-	filters: SearchFilters,
-	limit: number,
-	empty: EmptyReason | null,
-	ready: Ready,
+	{
+		filters,
+		limit,
+		view,
+		empty,
+	}: {
+		filters: SearchFilters;
+		limit: number;
+		view: ExecuteView;
+		empty: EmptyReason | null;
+	},
 ): Promise<SearchOutcome> {
 	const { claims } = roles;
 	const verifiable = criteria(spec).length > 0;
-	const counted = { facets, total };
-	const page = ranked.slice(0, limit);
+	// 人数与分面始终说的是已确认的名单，换看不符的人时也不变。
+	const counted = { facets, total: roster.length };
+	const page = { roster, excluded, pool: queue }[view].slice(0, limit);
 	const personIds = page.map((row) => row.personId);
 	const people =
 		personIds.length === 0
@@ -806,6 +864,7 @@ async function present(
 			claims,
 			results: [],
 			...counted,
+			...reading,
 			empty,
 		};
 
@@ -881,7 +940,15 @@ async function present(
 			},
 		];
 	});
-	return { order: "evidence", verifiable, claims, results, ...counted, empty };
+	return {
+		order: "evidence",
+		verifiable,
+		claims,
+		results,
+		...counted,
+		...reading,
+		empty,
+	};
 }
 
 type ConditionProbe = {
@@ -923,7 +990,7 @@ export async function probe(
 			evaluate(store, ready, roles, {}),
 		);
 		if (found.kind === "ranked")
-			return { conditions, total: found.ranked.total, overflow: [] };
+			return { conditions, total: found.pool.queue.length, overflow: [] };
 		return {
 			conditions,
 			total: null,
@@ -951,7 +1018,7 @@ export function withSearchFacts<T>(
 			evaluate(store, ready, rolesOf(spec), {}),
 		);
 		if (found.kind !== "ranked") return null;
-		return read(store, found.ranked.ranked, found.facts);
+		return read(store, found.pool.queue, found.facts);
 	});
 }
 
@@ -1114,7 +1181,7 @@ export async function matchPerson(
 	);
 	if (found.kind !== "ranked")
 		throw new DomainError("候选人的经历超过搜索上限");
-	if (!found.ranked.total) return null;
+	if (!found.pool.queue.length) return null;
 	const { facts } = found;
 	const kept = pageEvidence(facts, roles.claims, {}, new Set([person]));
 	const claims = await verificationClaims(store, ready, spec, roles, kept, [

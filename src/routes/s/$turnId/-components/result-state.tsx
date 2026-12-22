@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import {
+	BookOpenCheckIcon,
 	MessageSquareWarningIcon,
 	RotateCwIcon,
 	SearchXIcon,
@@ -24,6 +25,7 @@ import {
 } from "../../../-lib/elapsed";
 import { emptyState } from "../-lib/empty-state";
 import type { ListWait, SearchPhase } from "../-lib/nav-phase";
+import type { TurnVerification } from "../-lib/turn-verify";
 import type { View } from "../-lib/view-params";
 
 const ORDER_LABEL: Record<SearchOutcome["order"], string> = {
@@ -35,17 +37,20 @@ export function ResultHeader({
 	wait,
 	order,
 	total,
+	excluded = false,
 }: {
 	wait: ListWait | null;
 	order: SearchOutcome["order"];
 	total: number;
+	/** 列的是核验后不符的人。 */
+	excluded?: boolean;
 }) {
 	return (
 		<p className="flex min-w-0 items-center gap-1" role="status">
 			{!wait && (
 				<>
 					<span className="tabular-nums">{total.toLocaleString()}</span>
-					{` 人 · ${ORDER_LABEL[order]}`}
+					{excluded ? " 人不符" : ` 人 · ${ORDER_LABEL[order]}`}
 				</>
 			)}
 			{wait && (
@@ -68,6 +73,7 @@ export function NoResults({
 	onReviseQuery,
 	onEditQuery,
 	onSay,
+	onVerifyMore,
 }: {
 	reason: EmptyReason;
 	spec: SearchSpec;
@@ -76,30 +82,39 @@ export function NoResults({
 	onReviseQuery: (next: QueryCondition[]) => unknown;
 	onEditQuery: (example?: string) => void;
 	onSay?: (text: string) => unknown;
+	onVerifyMore?: () => unknown;
 }) {
-	const { title, hint, next } = emptyState(reason, {
+	const { title, hint, next, also } = emptyState(reason, {
 		composer,
 		conditions: spec.conditions,
 		onChange,
 		onReviseQuery,
 		onSay,
+		onVerifyMore,
 	});
 	return (
 		<Empty
 			action={
-				next &&
-				(next.kind === "act" ? (
-					<Button
-						onClick={next.onClick}
-						type={reason.kind === "filtered" ? "default" : "primary"}
-					>
-						{next.label}
-					</Button>
-				) : (
-					<Button onClick={() => onEditQuery(next.example)}>
-						{SAY_LABEL[composer]}
-					</Button>
-				))
+				<>
+					{next &&
+						(next.kind === "act" ? (
+							<Button
+								onClick={next.onClick}
+								type={reason.kind === "filtered" ? "default" : "primary"}
+							>
+								{next.label}
+							</Button>
+						) : (
+							<Button onClick={() => onEditQuery(next.example)}>
+								{SAY_LABEL[composer]}
+							</Button>
+						))}
+					{also && (
+						<Button onClick={also.onClick} type="text">
+							{also.label}
+						</Button>
+					)}
+				</>
 			}
 			size="large"
 			description={hint}
@@ -148,6 +163,65 @@ export function ListFailed({
 			icon={MessageSquareWarningIcon}
 			title={copy.title}
 		/>
+	);
+}
+
+export function verifyingText(progress: TurnVerification["progress"]) {
+	return progress
+		? `正在核验经历 ${progress.done}/${progress.total}…`
+		: "正在核验经历…";
+}
+
+/** 有候选人、但还没有一个确认下来：在核验、没核验完，或现在不能核验。 */
+export function NobodyYet({
+	verification,
+	waiting,
+}: {
+	verification?: TurnVerification;
+	/** 正在换成另一份名单：为旧名单停下的核验不算失败。 */
+	waiting: boolean;
+}) {
+	if (!verification?.available)
+		return (
+			<Empty
+				action={
+					<Button render={<Link search={{ mode: "keyword" }} to="/" />}>
+						{FAULT_EXIT_LABEL.keyword}
+					</Button>
+				}
+				size="large"
+				description="这次搜索要读过经历才能列出人选，AI 服务还没有开通。可以先用关键词搜索，或联系管理员。"
+				icon={MessageSquareWarningIcon}
+				title="现在不能核验经历"
+			/>
+		);
+	if (verification.failed && !waiting)
+		return (
+			<Empty
+				action={
+					<Button
+						icon={RotateCwIcon}
+						onClick={verification.retry}
+						type="primary"
+					>
+						{FAULT_EXIT_LABEL.retry}
+					</Button>
+				}
+				size="large"
+				description="多半是网络或服务器的临时问题，重试会从没看完的人接着看。"
+				icon={MessageSquareWarningIcon}
+				title="还有人没核验完"
+			/>
+		);
+	return (
+		<div aria-busy="true" role="status">
+			<Empty
+				size="large"
+				description="确认符合的人会陆续出现在这里。"
+				icon={BookOpenCheckIcon}
+				title={<Text shiny>{verifyingText(verification.progress)}</Text>}
+			/>
+		</div>
 	);
 }
 

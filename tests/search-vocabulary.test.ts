@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { SearchSpec } from "#/kernel/search/query";
+import { RESULT_MAX } from "#/kernel/search/weights";
 import { claim } from "./conditions";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
 const { search: find } = await import("#/capabilities/search/search");
+const { execute } = await import("#/capabilities/search/execute");
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec) => find(spec, SEARCH);
 
@@ -60,7 +62,7 @@ test("写了判据的条件同样带出整项的写法：同义写法上的经�
 		conditions: [judged("后端", ["服务端"], criterion)],
 	};
 	const standing = async () => {
-		const outcome = await search(backend);
+		const outcome = await execute(backend, SEARCH, {}, RESULT_MAX, "pool");
 		if (outcome.order !== "evidence") throw new Error("该是按证据排的名单");
 		return Object.fromEntries(
 			outcome.results.map((r) => [r.person.personId, r.verification.status]),

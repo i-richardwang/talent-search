@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type { Resume } from "#/kernel/resume";
 import { TRUE } from "#/kernel/search/predicate";
 import type { SearchSpec } from "#/kernel/search/query";
+import { RESULT_MAX } from "#/kernel/search/weights";
 import { type ProfileRange, PUBLIC_RANGE } from "#/kernel/visibility";
 import { claim } from "./conditions";
 import {
@@ -352,7 +353,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	assert.equal(hit.total, 1);
 	assert.equal(hit.results[0]?.person.personId, first.person_id);
 	assert.equal(hit.results[0]?.person.touchIntent, "未触达");
-	const { probe } = await import("#/capabilities/search/execute");
+	const { execute, probe } = await import("#/capabilities/search/execute");
 	const root = await openSearch();
 	const query = {
 		conditions: [
@@ -367,9 +368,10 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 		],
 	} satisfies SearchSpec;
 	const mixed = await probe(query, root);
-	const out = await search(query, root);
-	assert.equal(mixed.total, out.total);
+	const out = await execute(query, root, {}, RESULT_MAX, "pool");
 	assert.ok(out.order === "evidence");
+	assert.equal(mixed.total, out.unread);
+	assert.equal(out.total, 0, "读完之前谁都不算确认");
 	assert.equal(new Set(out.results.map((r) => r.person.talentType)).size, 2);
 	assert.ok(out.results.every((r) => r.verification.status === "pending"));
 	await touchStore.addTouch(OWNER, first.person_id, {

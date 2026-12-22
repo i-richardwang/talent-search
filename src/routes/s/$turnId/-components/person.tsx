@@ -11,7 +11,10 @@ import { PersonActions } from "#/components/person-actions";
 import { TIMELINE_RAIL } from "#/components/person-career";
 import { type PersonData, PersonDetail } from "#/components/person-detail";
 import { PersonTitle } from "#/components/person-summary";
-import { namedVerifications } from "#/components/search-verification";
+import {
+	namedVerifications,
+	VerificationBadge,
+} from "#/components/search-verification";
 import { ActionIcon } from "#/components/ui/action-icon";
 import {
 	DetailBack,
@@ -23,7 +26,10 @@ import { Empty } from "#/components/ui/empty";
 import { ScrollArea } from "#/components/ui/scroll-area";
 import { Skeleton } from "#/components/ui/skeleton";
 import type { Evidence } from "#/kernel/search/result";
-import type { PersonVerification } from "#/kernel/search/verification";
+import {
+	type PersonVerification,
+	personScore,
+} from "#/kernel/search/verification";
 import { useSignedInCheck } from "../../../-lib/viewer";
 import { countedOf } from "../-lib/claim-lines";
 import { PaneHeader } from "./pane-header";
@@ -193,6 +199,8 @@ export function Person({
 	labels,
 	turnIds,
 	navigation,
+	rechecking = false,
+	onReverify,
 }: {
 	data: PersonData;
 	today: string;
@@ -202,8 +210,12 @@ export function Person({
 	turnIds: readonly string[];
 	/** 名单里的上一位、下一位；到头的那一侧为空。 */
 	navigation?: { prev?: () => void; next?: () => void };
+	rechecking?: boolean;
+	/** 已有结论的人可以要求重新核验；不传则不提供这个操作。 */
+	onReverify?: () => void;
 }) {
 	const { person } = data;
+	const status = verification?.status ?? "neutral";
 	return (
 		/* 按 personId 重置 key 以重播切人淡入动画，并重置内部页签状态 */
 		<div className="settle h-full" key={person.personId}>
@@ -252,6 +264,24 @@ export function Person({
 					</NavHeaderTitle>
 				}
 			>
+				{verification && status !== "neutral" && (
+					<div className="flex items-center gap-1">
+						<VerificationBadge
+							status={status}
+							score={personScore(verification.claims)}
+						/>
+						{(onReverify || rechecking) && (
+							<Button
+								loading={rechecking}
+								onClick={onReverify}
+								size="small"
+								type="text-secondary"
+							>
+								重新核验
+							</Button>
+						)}
+					</div>
+				)}
 				<PersonDetail
 					data={data}
 					scene={{

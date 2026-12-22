@@ -1,5 +1,6 @@
 import { type Claim, isLegacy, type SearchSpec } from "#/kernel/search/query";
 import { narrows, type SearchFilters } from "./params";
+import type { Reading } from "./verification";
 
 export type Overflow =
 	| { kind: "overflowEvidence"; conditions: Claim[] }
@@ -16,6 +17,8 @@ export type EmptyReason =
 	| { kind: "disabledConditions"; ids: string[] }
 	| { kind: "noConditions" }
 	| { kind: "filtered" }
+	/** 候选人都有，只是看过的无一符合。 */
+	| { kind: "allExcluded"; excluded: number; unread: number }
 	| ({ kind: "unmet" } & Unmet);
 
 export function inactiveReason(spec: SearchSpec): EmptyReason {
@@ -25,13 +28,22 @@ export function inactiveReason(spec: SearchSpec): EmptyReason {
 		: { kind: "allDisabled" };
 }
 
+/** pool 是按条件与筛选圈出的候选人数，total 是其中已确认的人数。还在核验时不算没有结果。 */
 export async function emptyReason(input: {
 	filters: SearchFilters;
+	pool: number;
 	total: number;
+	reading: Pick<Reading, "excluded" | "unread" | "frontierUnread">;
 	nobody: () => Promise<string[]>;
 }): Promise<EmptyReason | null> {
-	const { filters, total, nobody } = input;
+	const { filters, pool, total, reading, nobody } = input;
 	if (total > 0) return null;
+	if (pool > 0) {
+		const { excluded, unread, frontierUnread } = reading;
+		return frontierUnread > 0
+			? null
+			: { kind: "allExcluded", excluded, unread };
+	}
 	if (narrows(filters)) return { kind: "filtered" };
 	return { kind: "unmet", nobody: await nobody() };
 }

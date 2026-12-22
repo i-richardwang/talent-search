@@ -14,7 +14,7 @@ const { Rejected, runAgent, runStructured } = await import(
 	"#/platform/ai/runtime"
 );
 const { observeModelCalls } = await import("#/platform/ai/telemetry");
-const { assessPersonCondition } = await import("#/agents/search/assess");
+const { assessSegments } = await import("#/agents/search/assess");
 
 type Request = {
 	messages: {
@@ -93,11 +93,18 @@ test("结构化抽取自动修复末尾多余括号：读经历的结论照收",
 	const requests = replaying([
 		{ calls: [["assess", '{"items":[{"n":1,"verdict":"unfit"}]}}}']] },
 	]);
-	const results = await assessPersonCondition({
+	const results = await assessSegments({
 		version: "synthetic",
 		label: "巡检",
 		criterion: "设备巡检",
-		segments: [{ content: "runtime-repair", text: "岗位：销售" }],
+		segments: [
+			{
+				personId: "synthetic",
+				content: "runtime-repair",
+				text: "岗位：销售",
+				hasDescription: false,
+			},
+		],
 	});
 	assert.equal(results[0]?.verdict, "unfit");
 	assert.equal(requests.length, 1);

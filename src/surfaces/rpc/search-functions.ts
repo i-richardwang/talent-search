@@ -18,17 +18,29 @@ import { UI_ORIGIN } from "#/kernel/audit";
 import { DomainError } from "#/kernel/errors";
 import type { ThreadTurn } from "#/kernel/search/explain";
 import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/kernel/search/keywords";
-import { sanitizeFilters, sanitizeLimit } from "#/kernel/search/params";
+import {
+	sanitizeFilters,
+	sanitizeLimit,
+	sanitizeRosterView,
+} from "#/kernel/search/params";
 import type { SearchOutcome } from "#/kernel/search/result";
 import { authenticated } from "./auth-functions";
 
 export const loadWorkbench = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.validator((d: { turnId: unknown; filters?: unknown; limit?: unknown }) => ({
-		turnId: String(d.turnId ?? ""),
-		filters: sanitizeFilters(d.filters, currentDeployment().modules),
-		limit: sanitizeLimit(d.limit),
-	}))
+	.validator(
+		(d: {
+			turnId: unknown;
+			filters?: unknown;
+			limit?: unknown;
+			view?: unknown;
+		}) => ({
+			turnId: String(d.turnId ?? ""),
+			filters: sanitizeFilters(d.filters, currentDeployment().modules),
+			limit: sanitizeLimit(d.limit),
+			view: sanitizeRosterView(d.view),
+		}),
+	)
 	.handler(
 		async ({
 			data,
@@ -52,7 +64,13 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 			return {
 				thread,
 				lists,
-				result: await search(turn.spec, head.id, data.filters, data.limit),
+				result: await search(
+					turn.spec,
+					head.id,
+					data.filters,
+					data.limit,
+					data.view,
+				),
 			};
 		},
 	);

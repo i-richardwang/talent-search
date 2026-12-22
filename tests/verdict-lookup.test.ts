@@ -3,6 +3,7 @@ import { after, before, describe, test } from "node:test";
 import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SegmentVerdict } from "#/kernel/search/verification";
+import { RESULT_MAX } from "#/kernel/search/weights";
 import type { DbExecutor } from "#/platform/db/snapshot";
 import { judged, openSearch, seed, setup } from "./fixture";
 
@@ -96,7 +97,7 @@ async function known(
 			recorded,
 			specOf(criterion, patterns),
 			{},
-			people,
+			{ personIds: people },
 		);
 		await inspect(store, queries);
 		return inputs;
@@ -131,7 +132,7 @@ describe("结论的键", () => {
 		});
 		assert.match(segment?.key ?? "", /^[0-9a-f]{64}:[0-9a-f]{32}$/);
 		assert.equal(segment?.key, verdictKey("键的样子", segment?.content ?? ""));
-		assert.match(rubricVersion(), /^assess-v4:/);
+		assert.match(rubricVersion(), /^assess-v5:/);
 	});
 
 	test("内容指纹随抽取版本和推断序列变；相邻两项的字挪个位置不算一样", async () => {
@@ -188,16 +189,18 @@ describe("读已有的核验结论", () => {
 				{ "VL-1": ["unfit"] },
 				"只看点名的人",
 			);
-			const outcome = await execute(specOf("有人核验过", patterns), SEARCH);
-			assert.ok(outcome.order === "evidence");
-			const status = Object.fromEntries(
-				outcome.results.map((r) => [r.person.personId, r.verification.status]),
-			);
-			assert.deepEqual(
-				[status["VL-0"], status["VL-1"], status["VL-2"]],
-				["fit", "unfit", "pending"],
-				"名单上看到的也一样",
-			);
+			const at = async (view: "roster" | "excluded") =>
+				(
+					await execute(
+						specOf("有人核验过", patterns),
+						SEARCH,
+						{},
+						RESULT_MAX,
+						view,
+					)
+				).results.map((r) => r.person.personId);
+			assert.deepEqual(await at("roster"), ["VL-0"], "名单读到的也一样");
+			assert.deepEqual(await at("excluded"), ["VL-1"]);
 		}
 	});
 

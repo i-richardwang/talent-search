@@ -1,0 +1,690 @@
+import "./dom";
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import type { Root } from "react-dom/client";
+import type { Claim } from "#/kernel/search/query";
+import type { RankedResult, SearchOutcome } from "#/kernel/search/result";
+import {
+	type ClaimVerification,
+	NOTHING_TO_READ,
+	VERIFY_FRONTIER,
+	type Verdict,
+	type VerifyProgress,
+	type VerifyStreamEvent,
+} from "#/kernel/search/verification";
+import type { View } from "#/routes/s/$turnId/-lib/view-params";
+import { claim as claimed } from "./conditions";
+import { evidence, experience } from "./rows";
+
+const { act, use, useEffect } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { MotionGlobalConfig } = await import("motion/react");
+MotionGlobalConfig.skipAnimations = true;
+const {
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+	Outlet,
+	RouterProvider,
+	useNavigate,
+	useRouter,
+} = await import("@tanstack/react-router");
+const { ROOT_DATA } = await import("../scripts/design-system/preview/routed");
+const { OUTCOME, RESULTS } = await import(
+	"../scripts/design-system/preview/samples/people"
+);
+const { permissionsFor, ViewerPermissions } = await import(
+	"#/components/viewer-permissions"
+);
+const { Toaster } = await import("#/components/ui/toast");
+const { refreshRoute } = await import("#/routes/-lib/refresh");
+const { useTurnVerify, VerificationContext } = await import(
+	"#/routes/s/$turnId/-lib/turn-verify"
+);
+const { usePicks } = await import("#/routes/s/$turnId/-lib/picks");
+const { ResultList } = await import(
+	"#/routes/s/$turnId/-components/result-list"
+);
+const { rosterView, toFilters, validateView } = await import(
+	"#/routes/s/$turnId/-lib/view-params"
+);
+const { timelineVerification } = await import(
+	"#/routes/s/$turnId/-components/person"
+);
+const { Timeline } = await import("#/components/person-career");
+const { Route: DetailRoute } = await import("#/routes/s/$turnId/p.$personId");
+
+const must: Claim = {
+	...claimed("研发", { criterion: "主导研发" }),
+	id: "one",
+};
+
+/** 服务端替身：每个人的结论由用例改写，名单、不符与未读按同一套规则分。 */
+type Judged = { verdict: Verdict; score?: number; reason?: string } | null;
+const judged = new Map<string, Judged>();
+const nameOf = (id: string) => `合成人选${id}`;
+
+function verdictOf(id: string): ClaimVerification {
+	const known = judged.get(id) ?? null;
+	const status = known?.verdict ?? "pending";
+	return {
+		conditionId: must.id,
+		mode: "must",
+		status,
+		complete: known !== null,
+		experienceId: known ? 1 : null,
+		score: known?.score ?? null,
+		quote: status === "fit" ? "主导研发工具链" : null,
+		reason: known?.reason ?? null,
+	};
+}
+function rowOf(id: string): RankedResult {
+	const sample = RESULTS[0];
+	assert.ok(sample);
+	const verification = verdictOf(id);
+	const { verdict = null } = judged.get(id) ?? {};
+	return {
+		...sample,
+		person: { ...sample.person, personId: id, name: nameOf(id) },
+		verification: {
+			personId: id,
+			status: verification.status === "absent" ? "unfit" : verification.status,
+			claims: [verification],
+		},
+		evidence: [
+			evidence({
+				verdict,
+				matchScore: verification.score,
+				quote: verification.quote,
+				reason: verification.reason,
+			}),
+		],
+		basis: [{ segments: 1, months: 12, endDate: null }],
+	};
+}
+function outcomeFor(view: View): SearchOutcome {
+	const ids = [...judged.keys()];
+	const settled = (id: string) => judged.get(id)?.verdict;
+	const roster = ids
+		.filter((id) => settled(id) === "fit" || settled(id) === "borderline")
+		.sort((a, b) => (judged.get(b)?.score ?? 0) - (judged.get(a)?.score ?? 0));
+	const excluded = ids.filter((id) => settled(id) === "unfit");
+	const unread = ids.length - roster.length - excluded.length;
+	const frontier = ids.slice(0, VERIFY_FRONTIER);
+	const frontierUnread = frontier.filter((id) => !settled(id)).length;
+	return {
+		...OUTCOME,
+		...NOTHING_TO_READ,
+		order: "evidence",
+		claims: [must],
+		verifiable: true,
+		results: (view.excluded ? excluded : roster).map(rowOf),
+		total: roster.length,
+		excluded: excluded.length,
+		unread,
+		frontier: frontier.length,
+		frontierUnread,
+		empty:
+			roster.length === 0 && frontierUnread === 0
+				? { kind: "allExcluded", excluded: excluded.length, unread }
+				: null,
+	};
+}
+
+type RequestRecord = {
+	turnId: string;
+	mode: string;
+	personIds?: string[];
+	filters: Record<string, unknown>;
+	force?: boolean;
+	signal: AbortSignal;
+	stream: ReadableStreamDefaultController<Uint8Array>;
+};
+const requests: RequestRecord[] = [];
+const loads: string[] = [];
+let detailLoads = 0;
+let detailMounts = 0;
+let current: ReturnType<typeof useTurnVerify>;
+let available = true;
+
+function mount(url: string) {
+	const rootRoute = createRootRoute({ component: Outlet });
+	const turn = createRoute({
+		getParentRoute: () => rootRoute,
+		path: "/s/$turnId",
+		validateSearch: validateView,
+		loaderDeps: ({ search }) => search,
+		loader: ({ params, deps }) => {
+			loads.push(`${params.turnId}:${rosterView(deps)}`);
+			return outcomeFor(deps);
+		},
+		component: Workbench,
+	});
+	const detail = createRoute({
+		getParentRoute: () => turn,
+		path: "p/$personId",
+		shouldReload: DetailRoute.options.shouldReload as () => boolean,
+		loader: ({ params }) => {
+			detailLoads++;
+			return params.personId;
+		},
+		component: Detail,
+	});
+	function Workbench() {
+		const outcome = turn.useLoaderData() as SearchOutcome;
+		const { turnId } = turn.useParams();
+		const view = turn.useSearch();
+		const router = useRouter();
+		const navigate = useNavigate();
+		const verification = useTurnVerify({
+			turnId,
+			outcome,
+			assessAvailable: available,
+			filters: toFilters(view),
+			viewing: rosterView(view),
+			refresh: () => refreshRoute(router, "/s/$turnId"),
+		});
+		current = verification;
+		return (
+			<>
+				<ResultList
+					outcome={outcome}
+					verification={verification}
+					excluded={view.excluded}
+					onEditQuery={() => {}}
+					canMore={false}
+					growing={false}
+					onMore={() => {}}
+					turnId={turnId}
+					picks={usePicks(turnId, outcome)}
+					spec={{ conditions: [must] }}
+					personId={undefined}
+					wait={null}
+					composer="sentence"
+					onChange={(next) =>
+						navigate({ to: ".", search: (old) => ({ ...old, ...next }) })
+					}
+					onReviseQuery={() => {}}
+					failure={null}
+				/>
+				<VerificationContext value={verification}>
+					<Outlet />
+				</VerificationContext>
+			</>
+		);
+	}
+	function Detail() {
+		const personId = detail.useLoaderData() as string;
+		const search = turn.useLoaderData() as SearchOutcome;
+		const verification = use(VerificationContext);
+		useEffect(() => {
+			detailMounts++;
+		}, []);
+		const row = search.results.find((r) => r.person.personId === personId) as
+			| RankedResult
+			| undefined;
+		return (
+			<section aria-label="详情">
+				<Timeline
+					counted={new Set([1])}
+					rows={[experience()]}
+					verification={timelineVerification(
+						row?.evidence ?? [],
+						row?.verification,
+						new Map([[must.id, must.label]]),
+					)}
+				/>
+				<button
+					type="button"
+					onClick={() => verification?.reverifyPerson(personId)}
+				>
+					详情里重新核验
+				</button>
+			</section>
+		);
+	}
+	const router = createRouter({
+		history: createMemoryHistory({ initialEntries: [url] }),
+		routeTree: rootRoute.addChildren([turn.addChildren([detail])]),
+	});
+	return {
+		router,
+		render: () =>
+			act(async () => {
+				root.render(
+					<ViewerPermissions value={permissionsFor(ROOT_DATA.user)}>
+						<RouterProvider router={router} />
+						<Toaster />
+					</ViewerPermissions>,
+				);
+				await router.load();
+			}),
+	};
+}
+
+const original = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout };
+/** 隔几秒重取名单的定时器由用例推进，其余照常。 */
+const delayed: (() => void)[] = [];
+let host: HTMLElement;
+let root: Root;
+let status = 200;
+beforeEach(() => {
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	judged.clear();
+	requests.length = 0;
+	loads.length = 0;
+	delayed.length = 0;
+	detailLoads = 0;
+	detailMounts = 0;
+	available = true;
+	status = 200;
+	Object.assign(globalThis, {
+		setTimeout: (work: () => void, ms?: number, ...rest: unknown[]) => {
+			if (ms !== 3_000)
+				return original.setTimeout(work as TimerHandler, ms, ...rest);
+			return delayed.push(work);
+		},
+		fetch: async (url: string, options: RequestInit) => {
+			assert.equal(url, "/api/search/verify");
+			assert.equal(options.method, "POST");
+			const body = new ReadableStream<Uint8Array>({
+				start(stream) {
+					requests.push({
+						...JSON.parse(String(options.body)),
+						signal: options.signal,
+						stream,
+					});
+					options.signal?.addEventListener("abort", () => stream.close(), {
+						once: true,
+					});
+				},
+			});
+			return { status, body };
+		},
+	});
+});
+afterEach(async () => {
+	await act(async () => root.unmount());
+	Object.assign(globalThis, original);
+	document.body.innerHTML = "";
+});
+
+function request(i: number) {
+	const r = requests[i];
+	assert.ok(r, `缺少第 ${i + 1} 次请求`);
+	return r;
+}
+const send = (i: number, ...events: VerifyStreamEvent[]) =>
+	act(async () => {
+		const bytes = new TextEncoder().encode(
+			events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
+		);
+		// 一条事件可能被拆在几块里到达
+		const { stream } = request(i);
+		stream.enqueue(bytes.slice(0, 5));
+		stream.enqueue(bytes.slice(5));
+		await new Promise((resolve) => original.setTimeout(resolve, 5));
+	});
+const progress = (over: Partial<VerifyProgress>): VerifyStreamEvent => ({
+	type: "progress",
+	done: 0,
+	total: 0,
+	confirmed: 0,
+	excluded: 0,
+	failed: 0,
+	...over,
+});
+const finish = (i: number, failed = 0) =>
+	act(async () => {
+		request(i).stream.enqueue(
+			new TextEncoder().encode(
+				`data: ${JSON.stringify({ type: "done", verified: 1, cached: 0, failed })}\n\n`,
+			),
+		);
+		request(i).stream.close();
+		await new Promise((resolve) => original.setTimeout(resolve, 5));
+	});
+const cut = (i: number) =>
+	act(async () => {
+		request(i).stream.close();
+		await new Promise((resolve) => original.setTimeout(resolve, 5));
+	});
+const tick = () =>
+	act(async () => {
+		delayed.shift()?.();
+		await new Promise((resolve) => original.setTimeout(resolve, 5));
+	});
+const text = () => host.textContent ?? "";
+const rows = () =>
+	[...host.querySelectorAll<HTMLElement>("[data-person-id]")].map(
+		(row) => row.dataset.personId,
+	);
+const buttons = () =>
+	[...document.querySelectorAll("button")].map((b) => b.textContent ?? "");
+const press = async (label: string) => {
+	const button = [...document.querySelectorAll("button")].find(
+		(b) => b.textContent === label,
+	);
+	assert.ok(button, `没有「${label}」按钮，现有：${buttons().join("、")}`);
+	await act(async () => {
+		button.click();
+		await new Promise((resolve) => original.setTimeout(resolve, 5));
+	});
+};
+const unread = (...ids: string[]) => {
+	for (const id of ids) judged.set(id, null);
+};
+const fit = (id: string, score = 90) =>
+	judged.set(id, { verdict: "fit", score, reason: "负责从设计到交付" });
+const unfit = (id: string) =>
+	judged.set(id, { verdict: "unfit", reason: "只是挂名" });
+
+describe("自动核验", () => {
+	test("打开名单就核验最前的一批；不能核验、已读完或离开页面时不发请求", async () => {
+		unread("a", "b");
+		const page = mount("/s/t1");
+		await page.render();
+		assert.equal(requests.length, 1);
+		assert.partialDeepStrictEqual(request(0), {
+			turnId: "t1",
+			mode: "frontier",
+			filters: {},
+		});
+		assert.equal(request(0).personIds, undefined);
+		await act(async () => root.unmount());
+		assert.ok(request(0).signal.aborted);
+
+		root = createRoot(host);
+		available = false;
+		await mount("/s/t1").render();
+		assert.equal(requests.length, 1);
+		await act(async () => root.unmount());
+
+		root = createRoot(host);
+		available = true;
+		fit("a");
+		unfit("b");
+		await mount("/s/t1").render();
+		assert.equal(requests.length, 1, "都有结论就不再核验");
+		assert.equal(current.busy, false);
+		assert.equal(current.failed, false);
+	});
+
+	test("还没有人确认时写进度；确认的人陆续出现，隔几秒取一次名单，读完立即再取一次", async () => {
+		unread("a", "b", "c");
+		await mount("/s/t1").render();
+		assert.match(text(), /正在核验经历…/);
+		assert.doesNotMatch(text(), /没有找到|不符合/);
+		await send(0, progress({ total: 3 }));
+		assert.match(text(), /正在核验经历 0\/3…/);
+		assert.equal(loads.length, 1, "没有新结论就不重取");
+
+		fit("a", 80);
+		await send(0, progress({ done: 1, total: 3, confirmed: 1 }));
+		assert.equal(loads.length, 2);
+		assert.deepEqual(rows(), ["a"]);
+		assert.match(text(), /1 人 · 按匹配度排序.*正在核验经历 1\/3…/);
+
+		fit("b", 95);
+		await send(0, progress({ done: 2, total: 3, confirmed: 2 }));
+		assert.equal(loads.length, 2, "几秒内不重复取");
+		assert.deepEqual(rows(), ["a"]);
+		await tick();
+		assert.equal(loads.length, 3);
+		assert.deepEqual(rows(), ["b", "a"], "分高的排到前面");
+
+		unfit("c");
+		await send(0, progress({ done: 3, total: 3, confirmed: 2, excluded: 1 }));
+		await finish(0);
+		assert.equal(loads.length, 4, "读完不等下一次定时");
+		assert.equal(current.busy, false);
+		assert.doesNotMatch(text(), /正在核验|重试/);
+		assert.match(text(), /1 人不符/);
+		assert.equal(requests.length, 1);
+	});
+
+	test("名单更新时开着的详情不重取、不重建，内容跟着变", async () => {
+		unread("a", "b");
+		const page = mount("/s/t1/p/a");
+		await page.render();
+		assert.equal(detailLoads, 1);
+		await send(0, progress({ total: 2 }));
+		fit("a");
+		await send(0, progress({ done: 1, total: 2, confirmed: 1 }));
+		assert.match(
+			host.querySelector("#exp-1")?.textContent ?? "",
+			/主导研发工具链.*负责从设计到交付/,
+		);
+		fit("b");
+		await send(0, progress({ done: 2, total: 2, confirmed: 2 }));
+		await finish(0);
+		assert.ok(loads.length >= 3);
+		assert.equal(detailLoads, 1, "不重复记一次查看");
+		assert.equal(detailMounts, 1);
+		await act(async () => {
+			await page.router.invalidate();
+		});
+		assert.equal(detailLoads, 2, "改了这个人的资料时照样重取");
+	});
+
+	test("换搜索、换筛选立即中止旧请求，新请求带上当前的筛选", async () => {
+		unread("a", "b");
+		const page = mount("/s/t1");
+		await page.render();
+		await act(async () => {
+			await page.router.navigate({
+				to: ".",
+				search: { kind: "external" },
+			} as never);
+		});
+		assert.ok(request(0).signal.aborted);
+		assert.deepEqual(request(1).filters, { kind: "external" });
+		await act(async () => {
+			await page.router.navigate({ to: "/s/t2" } as never);
+		});
+		assert.ok(request(1).signal.aborted);
+		assert.partialDeepStrictEqual(request(2), { turnId: "t2", filters: {} });
+		assert.equal(requests.length, 3);
+	});
+
+	test("只是切到不符的人再切回来：核验照常进行，不重新发起", async () => {
+		unread("a", "b", "c");
+		unfit("c");
+		fit("a");
+		await mount("/s/t1").render();
+		await press("1 人不符");
+		await press("返回名单");
+		assert.equal(requests.length, 1);
+		assert.equal(request(0).signal.aborted, false);
+	});
+});
+
+describe("没核验完", () => {
+	test("服务没开始或中途断开：给重试，已确认的人留着；重试接着同一批看", async () => {
+		unread("a", "b");
+		status = 503;
+		await mount("/s/t1").render();
+		assert.match(text(), /还有人没核验完/);
+		status = 200;
+		await press("重试");
+		assert.equal(request(1).mode, "frontier");
+		await send(1, progress({ total: 2 }));
+		fit("a");
+		await send(1, progress({ done: 1, total: 2, confirmed: 1 }));
+		await cut(1);
+		assert.deepEqual(rows(), ["a"]);
+		assert.match(text(), /还有人没核验完。重试/);
+		await press("重试");
+		assert.equal(request(2).mode, "frontier");
+		fit("b");
+		await finish(2);
+		assert.deepEqual(rows(), ["a", "b"]);
+		assert.doesNotMatch(text(), /还有人没核验完/);
+		assert.equal(requests.length, 3, "不自动反复重试");
+	});
+
+	test("走到结尾但有人没读成：同样给重试", async () => {
+		fit("a");
+		unread("b");
+		await mount("/s/t1").render();
+		await finish(0, 1);
+		assert.equal(current.failed, true);
+		assert.match(text(), /还有人没核验完。重试/);
+	});
+
+	test("现在不能核验：一个人都没确认时说清原因并给去处；已有确认的人时照常列出，写明还有几人没核验", async () => {
+		available = false;
+		unread("a", "b");
+		await mount("/s/t1").render();
+		assert.match(text(), /现在不能核验经历/);
+		assert.match(text(), /AI 服务还没有开通/);
+		const way = [...host.querySelectorAll("a")].find((a) =>
+			a.getAttribute("href")?.startsWith("/?mode=keyword"),
+		);
+		assert.ok(way, "给一条能走的路");
+		assert.doesNotMatch(text(), /正在核验|重试/);
+		await act(async () => root.unmount());
+
+		root = createRoot(host);
+		fit("a");
+		await mount("/s/t1").render();
+		assert.deepEqual(rows(), ["a"]);
+		assert.match(text(), /还有 1 人没有核验/);
+		assert.ok(!buttons().includes("接着看"));
+	});
+});
+
+describe("范围之外的人", () => {
+	const crowd = Array.from({ length: VERIFY_FRONTIER + 20 }, (_, i) =>
+		String(i).padStart(3, "0"),
+	);
+
+	test("最前的一批读完后一行说明加「接着看」，点了才往后读", async () => {
+		unread(...crowd);
+		for (const id of crowd.slice(0, VERIFY_FRONTIER)) unfit(id);
+		fit("000");
+		await mount("/s/t1").render();
+		assert.equal(requests.length, 0, "不自行往后读");
+		assert.match(
+			text(),
+			/候选人较多，已优先核验最可能符合的 150 人。补充条件可覆盖更多人。接着看/,
+		);
+		await press("接着看");
+		assert.equal(request(0).mode, "more");
+		await send(0, progress({ total: 20 }));
+		assert.match(text(), /正在核验经历 0\/20…/);
+		assert.ok(!buttons().includes("接着看"));
+		await cut(0);
+		await press("重试");
+		assert.equal(request(1).mode, "more", "重试的还是这一批");
+	});
+
+	test("读过的都不符：直接给接着看和查看不符的人；往后看时改报进度", async () => {
+		unread(...crowd);
+		for (const id of crowd.slice(0, VERIFY_FRONTIER)) unfit(id);
+		await mount("/s/t1").render();
+		assert.match(text(), /核验过的 150 人都不符合/);
+		assert.match(text(), /还有 20 人没看/);
+		await press("接着看下一批");
+		assert.equal(request(0).mode, "more");
+		assert.match(text(), /正在核验经历…/);
+		assert.doesNotMatch(text(), /都不符合/);
+		await finish(0);
+		await press("查看不符的 150 人");
+		assert.equal(rows().length, VERIFY_FRONTIER);
+	});
+});
+
+describe("不符的人", () => {
+	test("名单上没有他们，也没有「全部 / 仅看符合 / 隐藏不符」；一个链接在两份列表间切换，理由写在行里", async () => {
+		fit("a", 90);
+		fit("b", 85);
+		unfit("c");
+		await mount("/s/t1").render();
+		assert.deepEqual(rows(), ["a", "b"]);
+		for (const gone of ["全部", "仅看符合", "隐藏不符"])
+			assert.ok(!buttons().includes(gone), gone);
+		await press("1 人不符");
+		assert.deepEqual(rows(), ["c"]);
+		assert.match(text(), /1 人不符.*返回名单/);
+		assert.match(text(), /只是挂名/);
+		assert.equal(loads.at(-1), "t1:excluded");
+		await press("返回名单");
+		assert.deepEqual(rows(), ["a", "b"]);
+	});
+
+	test("一个不符的人都没有时，这份列表给出返回", async () => {
+		fit("a");
+		await mount("/s/t1?excluded=true").render();
+		assert.match(text(), /没有不符的人/);
+		await press("返回名单");
+		assert.deepEqual(rows(), ["a"]);
+	});
+});
+
+describe("重新核验", () => {
+	const recheck = async (id: string) => {
+		const open = host.querySelector<HTMLElement>(
+			`[aria-label="查看${nameOf(id)}的匹配依据"]`,
+		);
+		assert.ok(open);
+		await act(async () => open.click());
+		await press("重新核验");
+	};
+
+	test("名单上的人重读后不符：移出名单并说明；从不符里找回来同样说明", async () => {
+		fit("a");
+		await mount("/s/t1").render();
+		assert.match(text(), /符合 · 90/);
+		await recheck("a");
+		assert.partialDeepStrictEqual(request(0), {
+			mode: "people",
+			personIds: ["a"],
+			force: true,
+		});
+		assert.ok(current.rechecking.has("a"));
+		assert.match(text(), /符合 · 90/, "出结果前旧结论不动");
+		assert.match(document.body.textContent ?? "", /正在重新核验…/);
+		unfit("a");
+		await send(0, progress({ done: 1, total: 1, excluded: 1 }));
+		await finish(0);
+		assert.deepEqual(rows(), []);
+		assert.equal(current.rechecking.size, 0);
+		assert.match(
+			document.body.textContent ?? "",
+			/重新核验后不符，已移出名单。/,
+		);
+
+		await press("查看不符的 1 人");
+		await recheck("a");
+		fit("a", 85);
+		await send(1, progress({ done: 1, total: 1, confirmed: 1 }));
+		await finish(1);
+		assert.deepEqual(rows(), []);
+		assert.match(
+			document.body.textContent ?? "",
+			/重新核验后确认留下，已回到名单。/,
+		);
+		await press("返回名单");
+		assert.match(text(), /符合 · 85/);
+	});
+
+	test("没成功时旧结论不动并提示；详情里也能发起，不影响正在进行的核验", async () => {
+		fit("a");
+		unread("b");
+		await mount("/s/t1/p/a").render();
+		assert.equal(request(0).mode, "frontier");
+		await press("详情里重新核验");
+		await press("详情里重新核验");
+		assert.equal(requests.length, 2, "正在重读的人不重复发起");
+		assert.deepEqual(request(1).personIds, ["a"]);
+		await finish(1, 1);
+		assert.match(document.body.textContent ?? "", /没能重新核验，请重试。/);
+		assert.match(text(), /符合 · 90/);
+		assert.equal(request(0).signal.aborted, false);
+		assert.equal(current.busy, true);
+	});
+});

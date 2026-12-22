@@ -7,10 +7,11 @@ import { endpointPolicy, thinkingSwitch, usageIfAccepted } from "./endpoint";
 
 type Env = NodeJS.ProcessEnv;
 
+/** 同时发出的核验请求数：pass 是一次核验自己的上限，requests 是整个进程的上限。 */
 export function verificationConcurrency(env: Env = process.env) {
 	return {
-		people: positiveInt(env.LLM_VERIFY_CONCURRENCY, 8),
-		requests: positiveInt(env.LLM_ASSESS_CONCURRENCY, 16),
+		pass: positiveInt(env.LLM_VERIFY_CONCURRENCY, 4),
+		requests: positiveInt(env.LLM_ASSESS_CONCURRENCY, 8),
 	};
 }
 

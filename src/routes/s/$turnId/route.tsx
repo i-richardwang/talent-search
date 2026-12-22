@@ -5,6 +5,7 @@ import {
 	useLoaderData,
 	useNavigate,
 	useParams,
+	useRouter,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useDeployment } from "#/components/deployment-context";
@@ -25,11 +26,13 @@ import {
 } from "#/kernel/search/query";
 import { emptyFacets, type SearchOutcome } from "#/kernel/search/result";
 import { emptySpec } from "#/kernel/search/spec";
+import { NOTHING_TO_READ } from "#/kernel/search/verification";
 import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { loadWorkbench } from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";
 import type { Composer } from "../../-components/mode-select";
 import { useCommit } from "../../-lib/commit";
+import { refreshRoute } from "../../-lib/refresh";
 import { ConversationDrawer } from "./-components/conversation-drawer";
 import { KeyHelp } from "./-components/key-help";
 import { QueryHeader } from "./-components/query-header";
@@ -46,17 +49,18 @@ import {
 } from "./-lib/keyboard-flow";
 import { listWait, useNavPhase } from "./-lib/nav-phase";
 import { usePicking, usePicks } from "./-lib/picks";
+import { useTurnVerify, VerificationContext } from "./-lib/turn-verify";
 import {
 	activeView,
 	canLoadMore,
 	changesFilters,
 	morePage,
 	pageLimit,
+	rosterView,
 	toFilters,
 	type View,
 	validateView,
 } from "./-lib/view-params";
-import { SearchResultContext, useViewportVerify } from "./-lib/viewport-verify";
 
 // 保持稳定引用，避免结果返回前反复重绑键盘监听
 const NO_OUTCOME: SearchOutcome = {
@@ -66,6 +70,7 @@ const NO_OUTCOME: SearchOutcome = {
 	results: [],
 	facets: emptyFacets(),
 	total: 0,
+	...NOTHING_TO_READ,
 	empty: null,
 };
 const EMPTY_SPEC = emptySpec();
@@ -79,6 +84,7 @@ export const Route = createFileRoute("/s/$turnId")({
 				turnId: params.turnId,
 				filters: toFilters(deps),
 				limit: pageLimit(deps),
+				view: rosterView(deps),
 			},
 		});
 		if (!data) throw notFound();
@@ -140,19 +146,17 @@ function Workbench() {
 					workspace.requestCopilot({ kind: "focus", text: example })
 			: editSearch;
 	const spec = settledSpec ?? EMPTY_SPEC;
-	const {
-		visible: outcome,
-		merged,
-		controls,
-	} = useViewportVerify(
+	const outcome = result ?? NO_OUTCOME;
+	const router = useRouter();
+	const verification = useTurnVerify({
 		turnId,
-		result ?? NO_OUTCOME,
+		outcome,
 		assessAvailable,
-		toFilters(view),
-		personId,
-	);
-	const activeResult = merged?.find((r) => r.person.personId === personId);
-	const { results, total } = outcome;
+		filters: toFilters(view),
+		viewing: rosterView(view),
+		refresh: () => refreshRoute(router, "/s/$turnId"),
+	});
+	const { results } = outcome;
 	const failed =
 		!earlier && attemptFault
 			? { fault: attemptFault, onRetry: retryAttempt }
@@ -165,7 +169,7 @@ function Workbench() {
 
 	const updateView = (next: Partial<View>) => {
 		// 名单即将换成另一批人：不等新名单返回，先停掉为旧名单发起的核验。
-		if (changesFilters(next)) controls?.abort();
+		if (changesFilters(next)) verification.abort();
 		return navigate({
 			to: ".",
 			search: (old) => ({ ...old, n: undefined, ...next }),
@@ -198,11 +202,7 @@ function Workbench() {
 		});
 
 	const picking = usePicking();
-	const picks = usePicks(
-		turnId,
-		outcome,
-		Boolean(controls && controls.filter !== "all"),
-	);
+	const picks = usePicks(turnId, outcome);
 	const title =
 		turn.title ?? (labelsInSentence(activeConditions(settledSpec)) || null);
 	usePublishWorkspaceContext({
@@ -212,7 +212,12 @@ function Workbench() {
 	});
 	usePublishSelection([...picks.picked.values()]);
 
-	const canMore = canLoadMore(view, total);
+	const canMore = canLoadMore(
+		view,
+		view.excluded && outcome.order === "evidence"
+			? outcome.excluded
+			: outcome.total,
+	);
 
 	const conversation =
 		!copilot && (understanding || thread.some((t) => t.said !== null)) ? (
@@ -262,11 +267,11 @@ function Workbench() {
 				conversation={wide && conversation}
 				detail={
 					open && (
-						<SearchResultContext value={activeResult}>
+						<VerificationContext value={verification}>
 							<SiblingContext value={siblings}>
 								<Outlet />
 							</SiblingContext>
-						</SearchResultContext>
+						</VerificationContext>
 					)
 				}
 				header={
@@ -305,8 +310,8 @@ function Workbench() {
 						onSay={say}
 						onStop={(!earlier && stopAttempt) || undefined}
 						outcome={outcome}
-						verification={controls}
-						loaded={result?.results.length}
+						excluded={view.excluded}
+						verification={verification}
 						picks={picks}
 						spec={spec}
 						turnId={turnId}

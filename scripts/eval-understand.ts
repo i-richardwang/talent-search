@@ -368,6 +368,7 @@ try {
 					rootTurnId,
 					{},
 					RESULT_MAX,
+					"pool",
 				);
 				const positions = new Map<string, number>();
 				const order = outcome.results.map(({ person }, index) => {
@@ -375,11 +376,11 @@ try {
 					if (person.empId) positions.set(person.empId, index);
 					return person.empId || person.personId;
 				});
-				roster = `名单 ${outcome.total} 人：${order.slice(0, 12).join(" ")}${order.length > 12 ? " …" : ""}`;
+				roster = `候选 ${order.length} 人：${order.slice(0, 12).join(" ")}${order.length > 12 ? " …" : ""}`;
 				for (const id of c.includes)
-					if (!positions.has(id)) problems.push(`名单上没有 ${id}`);
+					if (!positions.has(id)) problems.push(`候选里没有 ${id}`);
 				for (const id of c.excludes)
-					if (positions.has(id)) problems.push(`名单上不该有 ${id}`);
+					if (positions.has(id)) problems.push(`候选里不该有 ${id}`);
 				for (const [a, b] of c.before) {
 					const i = positions.get(a);
 					const j = positions.get(b);

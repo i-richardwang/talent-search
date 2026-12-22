@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { UserRoundIcon } from "lucide-react";
+import { UserRoundIcon, UsersRoundIcon } from "lucide-react";
 import { IntentTag } from "#/components/person-status";
+import { canRecheck } from "#/components/search-verification";
 import { Button } from "#/components/ui/button";
 import { Checkbox, CheckboxGroup } from "#/components/ui/checkbox";
+import { Empty } from "#/components/ui/empty";
 import { Icon } from "#/components/ui/icon";
 import {
 	ListView,
@@ -27,18 +29,27 @@ import {
 	type SearchSpec,
 } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
-import { needsVerification } from "#/kernel/search/verification";
+import {
+	judgedConstraints,
+	NOTHING_TO_READ,
+} from "#/kernel/search/verification";
 import { RESULT_PAGE } from "#/kernel/search/weights";
 import { cn } from "#/kernel/utils";
 import type { Composer } from "../../../-components/mode-select";
 import { useDelayed } from "../../../-lib/delayed";
 import type { ListWait } from "../-lib/nav-phase";
 import { type Picks, usePicking } from "../-lib/picks";
+import type { TurnVerification } from "../-lib/turn-verify";
 import { reachOf, type View } from "../-lib/view-params";
-import type { VerificationControls } from "../-lib/viewport-verify";
 import { ClaimExcerpt, ClaimProgress, ClaimRow } from "./claim-evidence";
 import { PickDock } from "./pick-dock";
-import { ListFailed, NoResults, ResultHeader } from "./result-state";
+import {
+	ListFailed,
+	NobodyYet,
+	NoResults,
+	ResultHeader,
+	verifyingText,
+} from "./result-state";
 
 const SKELETON_ROWS = 6;
 
@@ -54,67 +65,44 @@ function RowSkeleton({ picking }: { picking: boolean }) {
 	);
 }
 
-const VIEWS = [
-	["all", "全部"],
-	["fit", "仅看符合"],
-	["hideUnfit", "隐藏不符"],
-] as const;
-
-function VerificationBar({
-	controls,
-	shown,
-	loaded,
+/** 核验到哪一步，只在有事可说时出现；一次只说一件。 */
+function VerificationNote({
+	verification,
+	read,
+	unread,
 }: {
-	controls: VerificationControls;
-	shown: number;
-	loaded: number;
+	verification: TurnVerification;
+	/** 已经看完的人数。 */
+	read: number;
+	unread: number;
 }) {
-	const { filter, setFilter, busy, more, failures } = controls;
+	const { available, busy, failed, progress, retry, verifyMore } = verification;
+	const note = busy
+		? { text: verifyingText(progress) }
+		: failed
+			? { text: "还有人没核验完。", label: "重试", onClick: retry }
+			: unread === 0
+				? null
+				: available
+					? {
+							text: `候选人较多，已优先核验最可能符合的 ${read.toLocaleString()} 人。补充条件可覆盖更多人。`,
+							label: "接着看",
+							onClick: verifyMore,
+						}
+					: {
+							text: `还有 ${unread.toLocaleString()} 人没有核验，AI 服务还没有开通。`,
+						};
+	if (!note) return null;
 	return (
-		<div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-			<fieldset className="flex items-center gap-0.5" aria-label="核验结果">
-				{VIEWS.map(([key, label]) => (
-					<Button
-						key={key}
-						type={filter === key ? "fill" : "text-secondary"}
-						size="small"
-						aria-pressed={filter === key}
-						onClick={() => setFilter(key)}
-					>
-						{label}
-					</Button>
-				))}
-			</fieldset>
-			{filter !== "all" && (
-				<span className="text-fg-tertiary tabular-nums">
-					已加载 {loaded} 人中显示 {shown} 人
-				</span>
+		<div className="mt-1 flex flex-wrap items-center gap-x-1 text-fg-tertiary text-xs">
+			<span className="tabular-nums" role="status">
+				{note.text}
+			</span>
+			{note.onClick && (
+				<Button onClick={note.onClick} size="small" type="text">
+					{note.label}
+				</Button>
 			)}
-			<div
-				className="ms-auto flex items-center gap-2 text-fg-tertiary"
-				role="status"
-			>
-				{busy.size > 0 ? (
-					<span>正在核验…</span>
-				) : (
-					<>
-						{failures > 0 && (
-							<Button
-								type="text-secondary"
-								size="small"
-								onClick={controls.retryFailed}
-							>
-								重试 {failures} 人
-							</Button>
-						)}
-						{more > 0 && (
-							<Button type="text" size="small" onClick={controls.verifyMore}>
-								核验其余 {more} 人
-							</Button>
-						)}
-					</>
-				)}
-			</div>
 		</div>
 	);
 }
@@ -122,7 +110,7 @@ function VerificationBar({
 export function ResultList({
 	outcome,
 	verification,
-	loaded = outcome.results.length,
+	excluded: showExcluded = false,
 	personId,
 	wait,
 	canMore,
@@ -141,8 +129,9 @@ export function ResultList({
 	failure,
 }: {
 	outcome: SearchOutcome;
-	verification?: VerificationControls;
-	loaded?: number;
+	verification?: TurnVerification;
+	/** 看的是核验后不符的人。 */
+	excluded?: boolean;
 	personId: string | undefined;
 	wait: ListWait | null;
 	canMore: boolean;
@@ -161,7 +150,14 @@ export function ResultList({
 	picks: Picks;
 	failure: { fault: AttemptFault; onRetry: () => unknown } | null;
 }) {
-	const { results, claims, order, total } = outcome;
+	const { results, claims, order } = outcome;
+	const { excluded, unread } =
+		outcome.order === "evidence" ? outcome : NOTHING_TO_READ;
+	const total = showExcluded ? excluded : outcome.total;
+	const read =
+		judgedConstraints(spec).length > 0
+			? outcome.total + excluded
+			: outcome.total - unread;
 	const verifiable = outcome.order === "evidence" && outcome.verifiable;
 	const labels = verifiable
 		? new Map(activeConditions(spec).map((c) => [c.id, c.label]))
@@ -172,6 +168,7 @@ export function ResultList({
 	// 200ms 延迟内保留旧名单；无旧名单时先仅渲染表头，避免空态闪现
 	const blank = skeleton || (unsettled && results.length === 0);
 	const picking = usePicking();
+	const toRoster = () => onChange({ excluded: undefined });
 
 	const head = (
 		<ListViewHeader
@@ -189,18 +186,37 @@ export function ResultList({
 			}
 		>
 			<div className="flex items-center gap-1">
-				<ResultHeader order={order} total={total} wait={wait} />
+				<ResultHeader
+					excluded={showExcluded}
+					order={order}
+					total={total}
+					wait={wait}
+				/>
 				{onStop && (
 					<Button onClick={onStop} size="small" type="text-secondary">
 						停止
 					</Button>
 				)}
+				{!wait && showExcluded && (
+					<Button onClick={toRoster} size="small" type="text-secondary">
+						返回名单
+					</Button>
+				)}
+				{!wait && !showExcluded && excluded > 0 && (
+					<Button
+						onClick={() => onChange({ excluded: true })}
+						size="small"
+						type="text-secondary"
+					>
+						{excluded.toLocaleString()} 人不符
+					</Button>
+				)}
 			</div>
-			{!blank && verifiable && verification && (
-				<VerificationBar
-					controls={verification}
-					loaded={loaded}
-					shown={results.length}
+			{!wait && verification && (
+				<VerificationNote
+					read={read}
+					unread={unread}
+					verification={verification}
 				/>
 			)}
 		</ListViewHeader>
@@ -214,13 +230,7 @@ export function ResultList({
 	const { viewerId } = useViewerPermissions();
 	const rows = picks.rows.map(({ person: e, lines, verification: row }) => {
 		const v = verifiable ? row : undefined;
-		const busy = verification?.busy.has(e.personId);
-		const retry = v?.failed && verification?.available && !busy;
-		const settled =
-			v !== undefined &&
-			!v.failed &&
-			!needsVerification(v) &&
-			v.claims.some((c) => c.status !== "absent");
+		const rechecking = verification?.rechecking.has(e.personId) ?? false;
 		const current = e.personId === personId;
 		const intent = intentOf(e);
 		const external = e.talentType === "外部候选人";
@@ -234,43 +244,25 @@ export function ResultList({
 				: null;
 		return (
 			<ListViewRow
-				className={cn(
-					"scroll-my-12",
-					v?.status === "unfit" && "opacity-65",
-					wait?.list === "dim" && "opacity-60",
-				)}
+				className={cn("scroll-my-12", wait?.list === "dim" && "opacity-60")}
 				current={current}
 				data-person-id={e.personId}
-				ref={verification?.observe}
 				extra={
 					graded && (
-						<div className="flex flex-col items-end gap-1">
-							<ClaimProgress
-								lines={lines}
-								name={e.name}
-								verification={v}
-								labels={labels}
-								busy={busy}
-								onReverify={
-									settled && verification?.available && !busy
-										? () => verification.reverifyPerson(e.personId)
-										: undefined
-								}
-							/>
-							{retry && (
-								<div className="flex flex-wrap items-center gap-1 text-fg-tertiary text-xs">
-									核验失败
-									<Button
-										size="small"
-										type="text"
-										aria-label={`重新核验${e.name}`}
-										onClick={() => verification.retryPerson(e.personId)}
-									>
-										重试
-									</Button>
-								</div>
-							)}
-						</div>
+						<ClaimProgress
+							lines={lines}
+							name={e.name}
+							verification={v}
+							labels={labels}
+							busy={
+								rechecking || (v?.status === "pending" && verification?.busy)
+							}
+							onReverify={
+								v && verification?.available && canRecheck(v) && !rechecking
+									? () => verification.reverifyPerson(e.personId)
+									: undefined
+							}
+						/>
 					)
 				}
 				key={e.personId}
@@ -338,6 +330,12 @@ export function ResultList({
 		);
 	});
 
+	// 不符的人有自己的列表；接着往后看时先报进度，不说「都不符合」。
+	const empty =
+		outcome.empty?.kind === "allExcluded" &&
+		(showExcluded || verification?.busy)
+			? null
+			: outcome.empty;
 	const content = failure ? (
 		<ListFailed fault={failure.fault} onRetry={failure.onRetry} />
 	) : blank ? (
@@ -349,7 +347,7 @@ export function ResultList({
 					<RowSkeleton key={i} picking={picking.enabled} />
 				))}
 		</ListView>
-	) : outcome.empty ? (
+	) : empty ? (
 		<div
 			aria-busy={wait ? "true" : undefined}
 			className={cn("transition-opacity", wait?.list === "dim" && "opacity-60")}
@@ -360,25 +358,23 @@ export function ResultList({
 				onEditQuery={onEditQuery}
 				onReviseQuery={onReviseQuery}
 				onSay={onSay}
-				reason={outcome.empty}
+				onVerifyMore={
+					verification?.available ? verification.verifyMore : undefined
+				}
+				reason={empty}
 				spec={spec}
 			/>
 		</div>
-	) : loaded > 0 ? (
+	) : results.length > 0 ? (
 		<div aria-busy={wait ? "true" : undefined}>
 			<ListView>
 				{head}
 				{rows}
-				{!results.length && (
-					<li className="px-4 py-6 text-center text-fg-tertiary text-xs">
-						已加载的人选中暂无符合当前筛选的结果
-					</li>
-				)}
 			</ListView>
 			{total > RESULT_PAGE && (
 				<div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 py-3">
 					<span className="text-fg-secondary text-xs">
-						已显示 <b className="tabular-nums">{loaded}</b> 人
+						已显示 <b className="tabular-nums">{results.length}</b> 人
 					</span>
 					{canMore ? (
 						<Button loading={growing} onClick={onMore} size="small">
@@ -387,13 +383,24 @@ export function ResultList({
 					) : (
 						total > reach && (
 							<span className="text-fg-secondary text-xs">
-								{`仅显示匹配度最高的 ${reach} 人。添加条件可以缩小范围。`}
+								{showExcluded
+									? `仅显示前 ${reach} 人。`
+									: `仅显示匹配度最高的 ${reach} 人。添加条件可以缩小范围。`}
 							</span>
 						)
 					)}
 				</div>
 			)}
 		</div>
+	) : showExcluded ? (
+		<Empty
+			action={<Button onClick={toRoster}>返回名单</Button>}
+			icon={UsersRoundIcon}
+			size="large"
+			title="没有不符的人"
+		/>
+	) : verifiable ? (
+		<NobodyYet verification={verification} waiting={wait !== null} />
 	) : null;
 
 	if (!picking.enabled) return content;

@@ -4,17 +4,22 @@ import { parseQuery } from "#/capabilities/search/query-syntax";
 import { emptyReason, inactiveReason } from "#/kernel/search/empty";
 import type { SearchFilters } from "#/kernel/search/params";
 import { legacyCondition, withIds } from "#/kernel/search/query";
+import { NOTHING_TO_READ, type Reading } from "#/kernel/search/verification";
 
 const UNMET = { kind: "unmet", nobody: [] };
 
 function why(args: {
 	filters?: SearchFilters;
+	pool?: number;
 	total?: number;
+	reading?: Partial<Reading>;
 	nobody?: string[];
 }) {
 	return emptyReason({
 		filters: args.filters ?? {},
+		pool: args.pool ?? args.total ?? 0,
 		total: args.total ?? 0,
+		reading: { ...NOTHING_TO_READ, ...args.reading },
 		nobody: async () => args.nobody ?? [],
 	});
 }
@@ -60,7 +65,9 @@ describe("有条件但没人", () => {
 		let counted = false;
 		const reason = await emptyReason({
 			filters: { level: ["P7"] },
+			pool: 0,
 			total: 0,
+			reading: NOTHING_TO_READ,
 			nobody: async () => {
 				counted = true;
 				return [];
@@ -72,5 +79,29 @@ describe("有条件但没人", () => {
 
 	test("什么都没筛还是空：每一项都有人时是凑不到一起", async () => {
 		assert.deepEqual(await why({}), UNMET);
+	});
+});
+
+describe("有候选人，但一个也没确认", () => {
+	test("最前的一批还没读完：不算没有结果", async () => {
+		assert.equal(
+			await why({
+				pool: 200,
+				reading: { excluded: 3, frontierUnread: 147, unread: 197 },
+			}),
+			null,
+		);
+	});
+
+	test("最前的一批都读过、都不符：报出不符与没读的人数，筛着也一样", async () => {
+		for (const filters of [{}, { level: ["P7"] }])
+			assert.deepEqual(
+				await why({
+					filters,
+					pool: 200,
+					reading: { excluded: 150, frontierUnread: 0, unread: 50 },
+				}),
+				{ kind: "allExcluded", excluded: 150, unread: 50 },
+			);
 	});
 });

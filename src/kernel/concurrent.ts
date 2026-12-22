@@ -25,8 +25,14 @@ export function limited(signal: AbortSignal, ms: number): AbortSignal {
 	return AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, ms))]);
 }
 
+/** 占到名额才执行 work；signal 中止时退出排队。 */
+export type Gate = <T>(
+	work: () => Promise<T>,
+	signal?: AbortSignal,
+) => Promise<T>;
+
 /** 上限可传函数：每次放行时现取，改了配置对后续排队立即生效。 */
-export function gate(limit: number | (() => number)) {
+export function gate(limit: number | (() => number)): Gate {
 	const cap = typeof limit === "number" ? () => limit : limit;
 	let running = 0;
 	const waiting: (() => void)[] = [];

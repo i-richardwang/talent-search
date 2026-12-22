@@ -2,141 +2,194 @@ import "@tanstack/react-start/server-only";
 import { saveVerdicts } from "#/capabilities/search/judged";
 import {
 	loadVerificationPlan,
+	type PlannedClaim,
 	type VerificationPlan,
+	type VerifySelection,
 } from "#/capabilities/search/verify";
-import { concurrently } from "#/kernel/concurrent";
+import { type Gate, gate } from "#/kernel/concurrent";
 import type { SearchFilters } from "#/kernel/search/params";
 import {
-	aggregatePersonVerification,
-	type PersonVerification,
-	type SegmentConclusion,
-	segmentConclusions,
-	type VerificationClaim,
+	claimStanding,
+	type SegmentVerdict,
+	type Standing,
+	standingOf,
+	type VerifyCounts,
+	type VerifyProgress,
 } from "#/kernel/search/verification";
 import { verificationConcurrency } from "#/platform/ai/router";
-import { assessPersonCondition } from "./assess";
+import { assessSegments } from "./assess";
 
-export type VerifiedPerson = {
-	result: PersonVerification;
-	segments: SegmentConclusion[];
-};
+/** 一次读完这么多人再往后走：够凑成一批，又能及早把不符的人排除、报出进度。 */
+const SLICE_PEOPLE = 8;
 
 type Watch = {
 	signal?: AbortSignal;
-	onPerson?: (person: VerifiedPerson) => void;
+	onProgress?: (progress: VerifyProgress) => void;
 };
 
-function concluded(
-	personId: string,
-	claims: readonly VerificationClaim[],
-): VerifiedPerson {
+export async function verifyTurn(
+	ownerId: string,
+	turnId: string,
+	selection: VerifySelection,
+	{ filters, ...watch }: Watch & { filters?: SearchFilters } = {},
+): Promise<VerifyCounts | null> {
+	const plan = await loadVerificationPlan(ownerId, turnId, selection, filters);
+	return plan?.ready ? verifyPlan(plan, watch) : null;
+}
+
+/** 按核验先后一组一组地读；中止后立即停手，已存下的结论照样有效。 */
+export async function verifyPlan(
+	plan: VerificationPlan,
+	{ signal, onProgress }: Watch = {},
+): Promise<VerifyCounts> {
+	const { people, settled } = plan;
+	const cached = settled.confirmed + settled.excluded;
+	const progress: VerifyProgress = {
+		done: cached,
+		total: cached + people.length,
+		...settled,
+		failed: 0,
+	};
+	const limit = gate(() => verificationConcurrency().pass);
+	onProgress?.({ ...progress });
+	for (let i = 0; i < people.length && !signal?.aborted; i += SLICE_PEOPLE) {
+		const readers = people.slice(i, i + SLICE_PEOPLE).map(readerOf);
+		try {
+			await readSlice(plan, readers, limit, signal);
+		} catch (error) {
+			if (signal?.aborted) break;
+			throw error;
+		}
+		for (const reader of readers) {
+			progress.done++;
+			progress[reader.outcome()]++;
+		}
+		onProgress?.({ ...progress });
+	}
 	return {
-		result: aggregatePersonVerification(personId, claims),
-		segments: segmentConclusions(claims),
+		verified: progress.done - cached - progress.failed,
+		cached,
+		failed: progress.failed,
 	};
 }
 
-export async function verifySearchPeople(
-	ownerId: string,
-	turnId: string,
-	personIds: readonly string[],
-	watch: Watch & { filters?: SearchFilters; force?: boolean } = {},
-) {
-	const plan = await loadVerificationPlan(
-		ownerId,
-		turnId,
-		personIds,
-		watch.filters,
-		{ force: watch.force },
-	);
-	if (!plan?.ready) return null;
-	return verifyPlan(plan, watch);
+/** 一个人在这次核验里读到哪了。 */
+function readerOf({ claims }: VerificationPlan["people"][number]) {
+	const read = new Map<PlannedClaim, Map<number, SegmentVerdict>>();
+	let failed = false;
+	const standing = (): Standing =>
+		standingOf(
+			claims.map((claim) =>
+				claimStanding(
+					claim.mode,
+					claim.segments.map(({ experienceId, result }) => {
+						const known = result ?? read.get(claim)?.get(experienceId);
+						return {
+							verdict: known?.verdict ?? null,
+							score: known?.score ?? null,
+						};
+					}),
+				),
+			),
+		);
+	return {
+		claims,
+		conclude(claim: PlannedClaim, id: number, result: SegmentVerdict) {
+			const known = read.get(claim) ?? new Map<number, SegmentVerdict>();
+			read.set(claim, known.set(id, result));
+		},
+		fail() {
+			failed = true;
+		},
+		/** 已经不符的不必再读，读失败的留给下一次。 */
+		going: () => !failed && standing() !== "excluded",
+		outcome(): "confirmed" | "excluded" | "failed" {
+			if (standing() === "excluded") return "excluded";
+			return failed ? "failed" : "confirmed";
+		},
+	};
 }
 
-export async function verifyPlan(
+type Reader = ReturnType<typeof readerOf>;
+
+/**
+ * 先读决定去留的条件，要读的段少的在前：一条不符就不再读这个人其余的条件；
+ * 留下来的人再读加分项，加分项互不影响，同时读。
+ */
+async function readSlice(
 	plan: VerificationPlan,
-	{ signal, onPerson }: Watch,
+	readers: readonly Reader[],
+	limit: Gate,
+	signal?: AbortSignal,
 ) {
-	const counts = { verified: 0, cached: 0, failed: 0 };
-	const work = [];
-	for (const person of plan.people) {
-		if (signal?.aborted) return counts;
-		if (person.claims.some((c) => c.pending.length)) work.push(person);
-		else {
-			counts.cached++;
-			onPerson?.(concluded(person.personId, person.claims));
-		}
-	}
-	await concurrently(
-		work,
-		verificationConcurrency().people,
-		async ({ personId, claims }) => {
-			if (signal?.aborted) return;
-			const stop = new AbortController();
-			const abort = signal
-				? AbortSignal.any([signal, stop.signal])
-				: stop.signal;
-			let person: VerifiedPerson;
-			try {
-				const answers = await Promise.all(
-					claims.map(async (c) => {
-						if (!c.pending.length) return [];
-						const results = await assessPersonCondition(
-							{
-								version: plan.version,
-								label: c.label,
-								criterion: c.criterion,
-								segments: c.pending.map(({ content, segmentText }) => ({
-									content,
-									text: segmentText,
-								})),
-								redact: c.pending[0]?.redact,
-							},
-							abort,
-						);
-						return c.pending.map(({ experienceId, content }, i) => {
-							const result = results[i];
-							if (!result) throw new Error("缺少核验结果");
-							return { experienceId, content, criterion: c.criterion, result };
-						});
-					}),
-				);
-				abort.throwIfAborted();
-				const entries = answers.flat();
-				const saved = await saveVerdicts(
-					entries.map(({ content, criterion, result }) => ({
-						content,
-						criterion,
-						...result,
-					})),
-					plan.version,
-					{ overwrite: plan.force },
-				);
-				for (const [i, entry] of entries.entries())
-					entry.result = saved[i] ?? entry.result;
-				const completed = claims.map((c, i) => {
-					const byId = new Map(
-						answers[i]?.map((s) => [s.experienceId, s.result]),
-					);
-					return {
-						...c,
-						segments: c.segments.map((s) => ({
-							...s,
-							result: byId.get(s.experienceId) ?? s.result,
-						})),
-					};
-				});
-				person = concluded(personId, completed);
-				counts.verified++;
-			} catch {
-				stop.abort();
-				if (signal?.aborted) return;
-				counts.failed++;
-				const known = concluded(personId, claims);
-				person = { ...known, result: { ...known.result, failed: true } };
-			}
-			if (!signal?.aborted) onPerson?.(person);
-		},
+	const conditions = (readers[0]?.claims ?? []).map(({ mode }, at) => ({
+		at,
+		mode,
+		segments: readers.reduce(
+			(n, { claims }) => n + (claims[at]?.pending.length ?? 0),
+			0,
+		),
+	}));
+	const read = (at: number) =>
+		readCondition(
+			plan,
+			readers.filter((r) => r.going()),
+			at,
+			limit,
+			signal,
+		);
+	const constraints = conditions
+		.filter((c) => c.mode !== "boost")
+		.sort((a, b) => a.segments - b.segments);
+	for (const { at } of constraints) await read(at);
+	await Promise.all(
+		conditions.filter((c) => c.mode === "boost").map(({ at }) => read(at)),
 	);
-	return counts;
+}
+
+async function readCondition(
+	{ version, force }: VerificationPlan,
+	readers: readonly Reader[],
+	at: number,
+	limit: Gate,
+	signal?: AbortSignal,
+) {
+	const asked = readers.flatMap((reader) => {
+		const claim = reader.claims[at];
+		return (claim?.pending ?? []).map((segment) => ({
+			reader,
+			claim: claim as PlannedClaim,
+			segment,
+		}));
+	});
+	const [first] = asked;
+	if (!first) return;
+	const { label, criterion } = first.claim;
+	try {
+		const answers = await assessSegments(
+			{ version, label, criterion, segments: asked.map((a) => a.segment) },
+			{ signal, limit },
+		);
+		signal?.throwIfAborted();
+		const answered = asked.flatMap((ask, i) => {
+			const result = answers[i];
+			if (result) return [{ ...ask, result }];
+			ask.reader.fail();
+			return [];
+		});
+		const saved = await saveVerdicts(
+			answered.map(({ segment, result }) => ({
+				content: segment.content,
+				criterion,
+				...result,
+			})),
+			version,
+			{ overwrite: force },
+		);
+		for (const [i, { reader, claim, segment, result }] of answered.entries())
+			reader.conclude(claim, segment.experienceId, saved[i] ?? result);
+	} catch {
+		signal?.throwIfAborted();
+		for (const { reader } of asked) reader.fail();
+	}
 }

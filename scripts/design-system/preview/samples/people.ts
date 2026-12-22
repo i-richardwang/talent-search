@@ -9,6 +9,7 @@ import {
 	type RankedResult,
 	type SearchOutcome,
 } from "#/kernel/search/result";
+import { NOTHING_TO_READ } from "#/kernel/search/verification";
 import { RESULT_MAX, RESULT_PAGE } from "#/kernel/search/weights";
 import type { PersonCard } from "#/platform/db/schema";
 import { CLAIMS } from "./conditions";
@@ -768,6 +769,7 @@ export const OUTCOME: SearchOutcome = {
 	results: RESULTS,
 	facets: FACETS,
 	total: RESULTS.length,
+	...NOTHING_TO_READ,
 	empty: null,
 };
 
@@ -787,5 +789,6 @@ export const EMPTY_OUTCOME: SearchOutcome = {
 	results: [],
 	facets: emptyFacets(),
 	total: 0,
+	...NOTHING_TO_READ,
 	empty: { kind: "unmet", nobody: [] },
 };

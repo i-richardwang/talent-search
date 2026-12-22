@@ -27,7 +27,13 @@ function run(
 		composer = "sentence",
 		ai = true,
 		legacy = [],
-	}: { composer?: Composer; ai?: boolean; legacy?: string[] } = {},
+		verify = true,
+	}: {
+		composer?: Composer;
+		ai?: boolean;
+		legacy?: string[];
+		verify?: boolean;
+	} = {},
 ) {
 	const conditions = [
 		...parseQuery(query),
@@ -36,6 +42,7 @@ function run(
 	let changed: Partial<View> | undefined;
 	let revised: QueryCondition[] | undefined;
 	let said: string | undefined;
+	let looked = 0;
 
 	const copy = emptyState(
 		typeof reason === "function" ? reason(conditions) : reason,
@@ -53,6 +60,11 @@ function run(
 					said = text;
 				},
 			}),
+			...(verify && {
+				onVerifyMore: () => {
+					looked++;
+				},
+			}),
 		},
 	);
 	if (copy.next?.kind === "act") copy.next.onClick();
@@ -60,7 +72,7 @@ function run(
 		`${copy.title}${copy.hint}${label(copy.next)}`,
 		MECHANISM,
 	);
-	return { ...copy, conditions, changed, revised, said };
+	return { ...copy, conditions, changed, revised, said, looked };
 }
 
 const label = (next: EmptyNext | null) =>
@@ -228,6 +240,48 @@ describe("旧条件换不成现在的写法", () => {
 				["岗位名很长", "legacy"],
 			],
 		);
+	});
+});
+
+describe("读过的人都不符", () => {
+	const allExcluded = (unread: number): EmptyReason => ({
+		kind: "allExcluded",
+		excluded: 150,
+		unread,
+	});
+
+	test("后面还有人没看：接着看下一批，也能先看看不符的人", () => {
+		const s = run(allExcluded(1200), "算法");
+		assert.equal(s.title, "核验过的 150 人都不符合");
+		assert.match(s.hint, /还有 1,200 人没看/);
+		assert.equal(label(s.next), "接着看下一批");
+		assert.equal(s.looked, 1);
+		assert.equal(s.changed, undefined);
+		assert.equal(s.also?.label, "查看不符的 150 人");
+	});
+
+	test("都看过了，或现在不能核验：请 HR 把要求说得宽一点，仍能看不符的人", () => {
+		for (const s of [
+			run(allExcluded(0), "算法"),
+			run(allExcluded(1200), "算法", { verify: false }),
+		]) {
+			assert.equal(s.next?.kind, "say");
+			assert.equal(s.looked, 0);
+			assert.equal(s.also?.kind, "act");
+		}
+	});
+
+	test("查看不符的人只换看哪一份名单，条件与筛选都不动", () => {
+		let changed: Partial<View> | undefined;
+		emptyState(allExcluded(0), {
+			composer: "sentence",
+			conditions: [],
+			onChange: (next) => {
+				changed = next;
+			},
+			onReviseQuery: () => assert.fail("不该改条件"),
+		}).also?.onClick();
+		assert.deepEqual(changed, { excluded: true });
 	});
 });
 

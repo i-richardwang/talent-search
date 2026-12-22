@@ -75,17 +75,32 @@ export async function readSegments(
 	return rows;
 }
 
+/** 遮好的一段经历，连同本人的遮蔽函数：同一次请求里的共用文字还要用它再遮一遍。 */
+export type SegmentText = {
+	personId: string;
+	content: string;
+	text: string;
+	hasDescription: boolean;
+	redact: Redact;
+};
+
 /** 遮掉本人身份后可以交给模型的经历文字；快照结束之后调用。 */
-export async function segmentTexts(segments: readonly SegmentRow[]) {
+export async function segmentTexts(
+	segments: readonly SegmentRow[],
+): Promise<Map<number, SegmentText>> {
 	const redactors = await blindRedactors(segments.map((row) => row.person_id));
 	return new Map(
 		segments.flatMap((row) => {
 			const redact = redactors.get(row.person_id);
 			if (!redact) return [];
-			const { content } = row;
-			return [
-				[row.id, { content, redact, text: segmentText(row, redact) }] as const,
-			];
+			const segment: SegmentText = {
+				personId: row.person_id,
+				content: row.content,
+				text: segmentText(row, redact),
+				hasDescription: row.description.trim().length > 0,
+				redact,
+			};
+			return [[row.id, segment] as const];
 		}),
 	);
 }

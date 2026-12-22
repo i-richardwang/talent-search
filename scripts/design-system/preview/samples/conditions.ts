@@ -113,6 +113,9 @@ const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
 		],
 	],
 	filtered: [["filtered", { kind: "filtered" }, SPEC]],
+	allExcluded: [
+		["allExcluded", { kind: "allExcluded", excluded: 150, unread: 320 }, SPEC],
+	],
 	overflowEvidence: [
 		[
 			"overflowEvidence",

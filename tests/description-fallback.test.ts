@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import type { SQL } from "drizzle-orm";
 import { UI_ORIGIN } from "#/kernel/audit";
 import type { PatternFinding } from "#/kernel/search/trace";
+import { RESULT_MAX } from "#/kernel/search/weights";
 import { account, agentOn, judged, openSearch, seed, setup } from "./fixture";
 
 const teardown = await setup();
@@ -72,7 +73,7 @@ test("同为必须条件时，短语命中排序优先于原文补召回", async
 	const root = await openSearch();
 	const condition = judged("项目上线", ["运营", "管理", rare], "参与 SAP 上线");
 	const query = { conditions: [condition] };
-	const listed = await execute(query, root);
+	const listed = await execute(query, root, {}, RESULT_MAX, "pool");
 	assert.equal(listed.order, "evidence");
 	assert.deepEqual(
 		listed.results.map((r) => r.person.personId),
@@ -129,7 +130,7 @@ test("小范围重复段按人计数，原文比例门槛保留少量命中", as
 	);
 	const pending = await probe(query, turnId);
 	assert.equal(pending.conditions[0]?.people, 1);
-	const out = await execute(query, turnId);
+	const out = await execute(query, turnId, {}, RESULT_MAX, "pool");
 	assert.ok(out.order === "evidence");
 	assert.equal(out.results[0]?.evidence.length, 2);
 	assert.equal(
@@ -138,11 +139,14 @@ test("小范围重复段按人计数，原文比例门槛保留少量命中", as
 	);
 });
 
-test("原文补查的全部人选立即可见", async () => {
+test("原文补查到的人全部算候选人，一个不少地等着核验", async () => {
 	const query = {
 		conditions: [judged("训练优化", ["FlashAttention"], "做过训练优化")],
 	};
-	assert.equal((await execute(query, await openSearch())).total, 7);
+	const outcome = await execute(query, await openSearch());
+	assert.ok(outcome.order === "evidence");
+	assert.equal(outcome.unread, 7);
+	assert.equal(outcome.frontierUnread, 7);
 });
 
 test("限定人员时先在这些人的段上匹配，只为真正命中的正则核对全库频次", async () => {
@@ -202,11 +206,10 @@ test("核验只看被请求的人时，原文补召回的段与名单一致", as
 		conditions: [judged("项目上线", ["运营", "管理", rare], "参与 SAP 上线")],
 	};
 	await pool.query("update search_turn set spec=$2 where id=$1", [root, spec]);
-	const plan = await loadVerificationPlan("synthetic-owner", root, [
-		"raw",
-		"primary",
-		"wide-0",
-	]);
+	const plan = await loadVerificationPlan("synthetic-owner", root, {
+		mode: "people",
+		personIds: ["raw", "primary", "wide-0"],
+	});
 	assert.ok(plan?.ready);
 	assert.deepEqual(
 		plan.people.map((p) => [p.personId, p.claims[0]?.pending.length]).sort(),
@@ -214,11 +217,11 @@ test("核验只看被请求的人时，原文补召回的段与名单一致", as
 			["primary", 1],
 			["raw", 1],
 		],
-		"wide-0 只命中太常见的词，不在名单上",
+		"wide-0 只命中太常见的词，不是候选人",
 	);
 	assert.match(
 		plan.people.find((p) => p.personId === "raw")?.claims[0]?.pending[0]
-			?.segmentText ?? "",
+			?.text ?? "",
 		/简历原文：负责 SAP 上线/,
 	);
 });

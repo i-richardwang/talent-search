@@ -7,3 +7,8 @@ export function refreshSection(router: AnyRouter, routeId: string) {
 			match.routeId === routeId || match.routeId.startsWith(`${routeId}/`),
 	});
 }
+
+/** 只重取这一条路由。同一地址重取时下级路由默认也会重跑，不该跟着重取的须自己声明 shouldReload。 */
+export function refreshRoute(router: AnyRouter, routeId: string) {
+	return router.invalidate({ filter: (match) => match.routeId === routeId });
+}

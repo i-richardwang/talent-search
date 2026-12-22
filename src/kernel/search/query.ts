@@ -57,7 +57,7 @@ export type Exclusion = QueryCondition & {
 	mode: "exclude";
 };
 
-/** 带判据的排除：是否踩中要靠核验，不参与圈定名单，确认后只把人沉到队尾。 */
+/** 带判据的排除：是否踩中要靠核验，不参与圈定候选，看完确认没踩中的人才进名单。 */
 export type Veto = Exclusion & { seek: Seek & { criterion: string } };
 
 export type Roles = {

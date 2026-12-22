@@ -7,21 +7,6 @@ export const ENGAGEMENT_FACTOR: Record<Engagement, number> = {
 };
 
 export const DESCRIPTION_WEIGHT = 0.75;
-export const MAX_MATCH_SCORE = 100;
-const MAX_MATCH_UPLIFT = 0.5;
-export function matchFactor(score: number | null) {
-	return score === null
-		? 1
-		: 1 + (MAX_MATCH_UPLIFT * (score - 1)) / (MAX_MATCH_SCORE - 1);
-}
-
-/** 边界结论按模型给的分连续折算，始终低于符合；没给分时取中间值。 */
-export function borderlineFactor(score: number | null) {
-	return score === null ? 0.75 : 0.55 + (0.35 * score) / MAX_MATCH_SCORE;
-}
-/** 已核验不符的段不参与打分，这个系数只用来把它排在同一人其他证据之后。 */
-export const UNFIT_FACTOR = 0.15;
-
 export const TENURE_HALF = 48;
 
 export const RECENCY_HALF = 36;

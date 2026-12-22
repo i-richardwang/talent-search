@@ -9,7 +9,10 @@ import { Popover } from "#/components/ui/popover";
 import { ProgressTag } from "#/components/ui/progress-tag";
 import { dots } from "#/kernel/format";
 import { placeOf } from "#/kernel/search/result";
-import type { PersonVerification } from "#/kernel/search/verification";
+import {
+	type PersonVerification,
+	personScore,
+} from "#/kernel/search/verification";
 import type { ClaimLine } from "../-lib/claim-lines";
 import { tenureOf } from "../-lib/evidence";
 import { EvidenceLine, MissedClaims } from "./evidence";
@@ -120,7 +123,7 @@ export function ClaimProgress({
 	verification?: PersonVerification;
 	labels?: ReadonlyMap<string, string>;
 	busy?: boolean;
-	/** 已有完整结论的人可以要求重新核验；不传则不提供这个操作。 */
+	/** 已有结论的人可以要求重新核验；不传则不提供这个操作。 */
 	onReverify?: () => void;
 }) {
 	const details = verification
@@ -130,16 +133,6 @@ export function ClaimProgress({
 	const status =
 		verification && verification.status !== "neutral"
 			? verification.status
-			: null;
-	const score =
-		status === "fit"
-			? (verification?.claims ?? []).reduce<number | null>(
-					(best, c) =>
-						c.mode !== "exclude" && c.status === "fit" && c.score !== null
-							? Math.max(best ?? 0, c.score)
-							: best,
-					null,
-				)
 			: null;
 	const met = lines.filter((l) => l.found).length;
 	return (
@@ -165,13 +158,17 @@ export function ClaimProgress({
 			popupProps={{ "aria-label": `${name}的匹配依据` }}
 			trigger="click"
 		>
-			{status ? (
+			{verification && status ? (
 				<button
 					type="button"
 					className="cursor-pointer rounded-sm"
 					aria-label={`查看${name}的匹配依据`}
 				>
-					<VerificationBadge status={status} score={score} busy={busy} />
+					<VerificationBadge
+						status={status}
+						score={personScore(verification.claims)}
+						busy={busy}
+					/>
 				</button>
 			) : (
 				<ProgressTag

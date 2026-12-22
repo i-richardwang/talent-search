@@ -4,6 +4,7 @@ import { UI_ORIGIN } from "#/kernel/audit";
 import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome } from "#/kernel/search/result";
+import { RESULT_MAX } from "#/kernel/search/weights";
 import {
 	account,
 	conclude,
@@ -39,6 +40,9 @@ const evidence = (outcome: SearchOutcome) => {
 	if (outcome.order !== "evidence") throw new Error("该是按证据排的名单");
 	return outcome;
 };
+/** 全部候选人，按核验先后；名单之外的人也在里面。 */
+const pooled = async (spec: SearchSpec, root = task) =>
+	evidence(await execute(spec, root, {}, RESULT_MAX, "pool")).results;
 
 const highTwice = written({
 	id: "high",
@@ -350,6 +354,10 @@ describe("限定公司的经历", () => {
 describe("写了判据的条件：一段经历算不算听确认过的结论", () => {
 	const risk = (criterion: string) => judged("风控", ["风控"], criterion);
 	const listed = (outcome: SearchOutcome) => ids(outcome.results).sort();
+	const readingOf = (outcome: SearchOutcome) => {
+		const { excluded, unread, frontier, frontierUnread } = evidence(outcome);
+		return [excluded, unread, frontier, frontierUnread];
+	};
 	before(async () => {
 		const one = (
 			personId: string,
@@ -379,33 +387,105 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		]);
 	});
 
-	test("未核验与不符合都保留，名单、分面和试搜人数一致，缓存跨轮生效", async () => {
+	test("名单只列确认的人：核验前是空的，之后总数、分面与分页只数他们；不符与未读各自报数，跨轮共用结论", async () => {
 		const criterion = "风控从业";
 		const q = query(risk(criterion));
 		const first = evidence(await execute(q, task));
 		assert.ok(first.verifiable);
-		assert.ok(first.results.every((r) => r.verification.status === "pending"));
-		assert.equal(first.total, 5);
+		assert.equal(first.total, 0);
+		assert.equal(first.empty, null, "还没读完不算没有结果");
+		assert.deepEqual(first.facets.level, []);
+		assert.deepEqual(readingOf(first), [0, 5, 5, 5]);
+		const queue = await pooled(q);
+		assert.equal(queue.length, 5);
+		assert.ok(queue.every((r) => r.verification.status === "pending"));
+		assert.equal((await probe(q, task)).total, 5, "试搜数的是全部候选人");
+
 		await conclude(task, criterion, false, ["T1"]);
-		await conclude(task, criterion, true, ["T2"]);
+		await conclude(task, criterion, true, ["T2", "T3"]);
 		await conclude(task, criterion, true, ["T1"]);
-		const next = evidence(await execute(q, await openSearch()));
-		assert.equal(next.total, first.total);
-		assert.deepEqual(first.facets, next.facets);
-		assert.equal(next.results.at(-1)?.person.personId, "T1");
-		assert.equal(next.results.at(-1)?.verification.status, "unfit");
-		assert.equal(next.results[0]?.verification.status, "fit");
-		assert.equal((await probe(q, task)).total, first.total);
-		assert.deepEqual(listed(first), listed(next));
+		const task2 = await openSearch();
+		const next = evidence(await execute(q, task2));
+		assert.deepEqual(listed(next), ["T2", "T3"]);
+		assert.equal(next.total, 2);
+		assert.deepEqual(readingOf(next), [1, 2, 5, 2]);
+		assert.deepEqual(
+			next.facets.level.map(({ value, n }) => [value, n]),
+			[
+				["P6", 1],
+				["P7", 1],
+			],
+		);
+		assert.deepEqual(
+			(await pooled(q, task2)).map((r) => r.person.personId),
+			queue.map((r) => r.person.personId),
+			"先看谁不随结论变",
+		);
+		const excluded = evidence(
+			await execute(q, task2, {}, RESULT_MAX, "excluded"),
+		);
+		assert.deepEqual(ids(excluded.results), ["T1"]);
+		assert.equal(excluded.results[0]?.verification.status, "unfit");
+		assert.equal(excluded.total, 2, "看不符的人时，总数与分面仍是名单的");
+		assert.deepEqual(excluded.facets, next.facets);
 	});
+
+	test("名单与不符的人各自分页，前一页是后一页的前缀；筛选对两边同样生效", async () => {
+		const criterion = "风控分页";
+		const q = query(risk(criterion));
+		await conclude(task, criterion, true, ["T1", "T2"]);
+		await conclude(task, criterion, false, ["T3", "T4", "T5"]);
+		for (const [view, size] of [
+			["roster", 2],
+			["excluded", 3],
+		] as const) {
+			const page = async (limit: number) =>
+				ids((await execute(q, task, {}, limit, view)).results);
+			const all = await page(RESULT_MAX);
+			assert.equal(all.length, size);
+			for (let limit = 1; limit <= size; limit++)
+				assert.deepEqual(await page(limit), all.slice(0, limit));
+		}
+		const only = evidence(
+			await execute(q, task, { level: ["P5"] }, RESULT_MAX, "excluded"),
+		);
+		assert.deepEqual(ids(only.results), ["T4"]);
+		assert.deepEqual(only.empty, {
+			kind: "allExcluded",
+			excluded: 1,
+			unread: 0,
+		});
+	});
+
+	test("读过的人都不符时说明不符与没读的人数，一个候选人都没有时仍是原来的原因", async () => {
+		const criterion = "风控全不符";
+		const q = query(risk(criterion));
+		await conclude(task, criterion, false, ["T1", "T2", "T3", "T4"]);
+		assert.equal((await execute(q, task)).empty, null, "还有一人没读完");
+		await conclude(task, criterion, false, ["T5"]);
+		assert.deepEqual((await execute(q, task)).empty, {
+			kind: "allExcluded",
+			excluded: 5,
+			unread: 0,
+		});
+		assert.deepEqual((await execute(q, task, { level: ["P1"] })).empty, {
+			kind: "filtered",
+		});
+		assert.equal(
+			(await execute(query(judged("没有", ["不存在的词"], "没有")), task)).empty
+				?.kind,
+			"unmet",
+		);
+	});
+
 	test("段的内容或解析结果变了，确认过的结论对不上：按没确认过算；变回去又对得上", async () => {
 		const criterion = "本人做风控策略";
 		await conclude(task, criterion, true, ["T1"]);
 		await conclude(task, criterion, false, ["T2", "T3", "T4", "T5"]);
 		const seen = async () => {
-			const outcome = await execute(query(risk(criterion)), task);
-			return evidence(outcome).results.find((r) => r.person.personId === "T1")
-				?.verification.status;
+			const people = await pooled(query(risk(criterion)));
+			return people.find((r) => r.person.personId === "T1")?.verification
+				.status;
 		};
 		const read = "fit";
 		const unread = "pending";
@@ -438,39 +518,39 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		}
 	});
 
-	test("带判据的排除项不改变谁在名单上：核验前后总数与分面不变，确认踩中的人标为不符并沉到队尾", async () => {
+	test("带判据的排除项：没读完的人不上名单，确认踩中的归入不符，没有这类经历的人直接留下", async () => {
 		const criterion = "排除风控";
 		const veto = { ...risk(criterion), mode: "exclude" as const };
-		const all = (q: SearchSpec) => execute(q, task, {}, 500).then(evidence);
-		const statusOf = (outcome: SearchOutcome, id: string) =>
-			evidence(outcome).results.find((r) => r.person.personId === id)
-				?.verification.status;
-		const before = await all(query(veto));
-		assert.equal(statusOf(before, "T1"), "pending");
-		assert.equal(statusOf(before, "E1"), "fit", "没有这类经历的人没踩排除项");
+		const candidates = await pooled(query(veto));
+		const before = evidence(await execute(query(veto), task, {}, RESULT_MAX));
+		assert.equal(before.unread, 5);
+		assert.equal(before.total, candidates.length - 5);
+		assert.ok(listed(before).includes("E1"));
+		assert.equal((await probe(query(veto), task)).total, candidates.length);
 		await conclude(task, criterion, true, ["T1"]);
 		await conclude(task, criterion, false, ["T2"]);
-		const after = await all(query(veto));
-		assert.equal(after.total, before.total);
-		assert.deepEqual(after.facets, before.facets);
-		assert.deepEqual(listed(after), listed(before));
-		assert.equal(after.results.at(-1)?.person.personId, "T1");
-		assert.equal(statusOf(after, "T1"), "unfit");
-		assert.equal(statusOf(after, "T2"), "fit");
-		assert.equal((await probe(query(veto), task)).total, before.total);
+		const after = evidence(await execute(query(veto), task, {}, RESULT_MAX));
+		assert.deepEqual(
+			listed(after),
+			[...listed(before), "T2"].sort(),
+			"读过没踩的人进名单",
+		);
+		assert.deepEqual([after.excluded, after.unread], [1, 3]);
+		const excluded = evidence(
+			await execute(query(veto), task, {}, RESULT_MAX, "excluded"),
+		);
+		assert.deepEqual(ids(excluded.results), ["T1"]);
+		assert.equal(excluded.results[0]?.verification.claims[0]?.status, "fit");
 
 		const sales = judged("销售", ["销售"], "本人做销售", { mode: "exclude" });
 		const both = query(risk("排除前的风控"), sales);
-		const pending = await all(both);
 		await conclude(task, "本人做销售", true, ["T3"]);
-		const sunk = await all(both);
-		assert.equal(sunk.total, pending.total);
-		assert.deepEqual(sunk.facets, pending.facets);
-		assert.deepEqual(listed(sunk), listed(pending));
-		assert.equal(sunk.results.at(-1)?.person.personId, "T3");
-		assert.equal(statusOf(sunk, "T3"), "unfit");
-		assert.ok(
-			sunk.results.slice(0, -1).every((r) => r.verification.status !== "unfit"),
+		const sunk = evidence(await execute(both, task));
+		assert.equal(sunk.total, 0);
+		assert.deepEqual(
+			[sunk.excluded, sunk.unread],
+			[1, 4],
+			"踩中就定，不等必须项",
 		);
 	});
 
@@ -701,9 +781,7 @@ describe("同一段经历出现在两份资料里：人事资料和上传的简�
 	test("核验只读一段，结论对两份资料都算数", async () => {
 		const criterion = "本人负责数据治理";
 		const q = query(judged("治理", ["数据治理"], criterion));
-		const pending = evidence(await execute(q, task)).results.find(
-			(r) => r.person.personId === "D1",
-		);
+		const pending = (await pooled(q)).find((r) => r.person.personId === "D1");
 		assert.equal(pending?.verification.status, "pending");
 		assert.equal(pending?.evidence.length, 1);
 		const { verificationInputs } = await import(
@@ -711,7 +789,7 @@ describe("同一段经历出现在两份资料里：人事资料和上传的简�
 		);
 		const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
 		const [toRead] = await withCorpusSnapshot({ chain: task }, (store) =>
-			verificationInputs(store, q, {}, ["D1"]),
+			verificationInputs(store, q, {}, { personIds: ["D1"] }),
 		);
 		assert.deepEqual(
 			toRead?.claims[0]?.segments.map((s) => s.experienceId),

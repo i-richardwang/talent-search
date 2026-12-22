@@ -2,6 +2,7 @@ import { Tag } from "#/components/ui/tag";
 import type {
 	Assessment,
 	ClaimVerification,
+	PersonVerification,
 } from "#/kernel/search/verification";
 
 const LABELS: Record<Assessment, string> = {
@@ -38,6 +39,11 @@ export function VerificationBadge({
 				: null}
 		</Tag>
 	);
+}
+
+/** 已经得出结论的人才谈得上重新核验。 */
+export function canRecheck({ status }: PersonVerification) {
+	return status !== "pending" && status !== "neutral";
 }
 
 export type NamedVerification = ClaimVerification & {

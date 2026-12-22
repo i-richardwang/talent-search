@@ -18,6 +18,10 @@ export const turnIdSchema = z.string().trim().min(1).max(64);
 
 export const searchUrl = (turnId: string) => `/s/${turnId}`;
 
+/** 名单口径对助手与外部令牌的统一说明。 */
+export const ROSTER_NOTE =
+	"must 与 exclude 要读过经历才定去留：people 与 total 只含读完经历、确认留下的人，excluded 是读过后确认不符的人数，unread 是还没读完的人数，不能把 unread 当作不符，也不能说成没有这样的人。每人的 verification.status：fit 已确认符合，borderline 部分相关或有出入；只有加分项要读经历时人人都在名单上，pending 为还没读完、neutral 为没有命中加分项。claims 逐条给出结论、分数、简历原文摘录 quote 与理由 reason。";
+
 const faultText = (fault: AttemptFault) =>
 	`${FAULT_COPY[fault].title}。${FAULT_COPY[fault].hint}`;
 
@@ -52,6 +56,11 @@ export async function readSearchTurn(
 		notes: turn.notes?.says || null,
 		verifiable: outcome?.order === "evidence" && outcome.verifiable,
 		total: outcome?.total ?? 0,
+		...(outcome?.order === "evidence" && {
+			excluded: outcome.excluded,
+			unread: outcome.unread,
+			frontierUnread: outcome.frontierUnread,
+		}),
 		people: outcome ? peopleOf(outcome, actor, limit) : [],
 	};
 }
@@ -89,7 +98,7 @@ export const getSearchTurn = defineQuery({
 	channels: ["copilot", "mcp"],
 	activity: "查看搜索结果",
 	description: (_actor, channel) =>
-		`读取我的一次搜索：搜索条件（mode 为 must 必须满足、boost 越符合越靠前、exclude 排除）、对需求的理解说明、状态（working 还在找，结果可能还会变 / ready 已找完 / failed 没有完成，看 fault）、命中总人数和排在前面的人（默认 ${TURN_PEOPLE_DEFAULT} 人，最多 ${TURN_PEOPLE_MAX} 人）及其命中的经历片段。需要核验经历的搜索，每人带 verification：status 为 fit 已确认符合、borderline 部分相关或有出入、unfit 已确认不符、pending 还没核验、neutral 满足全部条件但没有命中加分项；claims 逐条给出结论、简历原文摘录 quote 与理由 reason。只能读自己发起的搜索${channel === "mcp" ? "；url 可以交给用户打开完整结果" : ""}。`,
+		`读取我的一次搜索：搜索条件（mode 为 must 必须满足、boost 越符合越靠前、exclude 排除）、对需求的理解说明、状态（working 还在找，结果可能还会变 / ready 已找完 / failed 没有完成，看 fault）、名单总人数 total 和排在前面的人（默认 ${TURN_PEOPLE_DEFAULT} 人，最多 ${TURN_PEOPLE_MAX} 人）及其命中的经历片段。需要核验经历的搜索，${ROSTER_NOTE}只能读自己发起的搜索${channel === "mcp" ? "；url 可以交给用户打开完整结果" : ""}。`,
 	input: z.object({
 		turnId: turnIdSchema,
 		limit: z.int().min(1).max(TURN_PEOPLE_MAX).optional(),

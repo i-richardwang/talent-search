@@ -92,12 +92,12 @@ test("个人清单在搜索链、账号与人员可见范围内运行", async ()
 	assert.ok(official.order === "evidence");
 	assert.deepEqual(
 		official.results.map((r) => [r.person.personId, r.verification.status]),
-		[
-			[ids[0], "fit"],
-			[ids[1], "pending"],
-			[ids[3], "unfit"],
-		],
-		"确认踩中排除项的人留在名单末尾，标为不符",
+		[[ids[0], "fit"]],
+	);
+	assert.deepEqual(
+		[official.excluded, official.unread],
+		[1, 1],
+		"确认踩中排除项的人归入不符，没读完的人另计",
 	);
 	for (const [i, id] of ids.entries()) {
 		const { matches } = await personLists(OWNER, id);
