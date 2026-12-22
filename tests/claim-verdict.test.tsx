@@ -170,6 +170,42 @@ describe("名单行下的一句话", () => {
 		);
 	});
 
+	test("必须项不符、又踩了排除项：先说踩中的排除项，它只有理由、必须项有摘录时也一样", () => {
+		const vetoed = of("exclude", "fit", {
+			reason: "一直是代班",
+			score: 90,
+		});
+		for (const must of [
+			of("must", "unfit", { reason: "只是挂名" }),
+			of("must", "unfit", { reason: "只是挂名", quote: "名义负责人" }),
+		])
+			for (const claims of [
+				[must, vetoed],
+				[vetoed, must],
+			])
+				assert.equal(excerptOf(person(...claims)), "排除项 · 一直是代班");
+		// 踩中了却什么都没留下，就退回说必须项差在哪里。
+		assert.equal(
+			excerptOf(
+				person(
+					of("must", "unfit", { reason: "只是挂名" }),
+					of("exclude", "fit", { score: 90 }),
+				),
+			),
+			"只是挂名",
+		);
+		// 排除项只是拿不准、人是因必须项不符的：说必须项。
+		assert.equal(
+			excerptOf(
+				person(
+					of("must", "unfit", { reason: "只是挂名" }),
+					of("exclude", "borderline", { reason: "可能是代班" }),
+				),
+			),
+			"只是挂名",
+		);
+	});
+
 	test("留在名单上、但有排除项拿不准：先说它，没有摘录就说理由", () => {
 		const must = of("must", "fit", { quote: "主导平台建设", score: 95 });
 		assert.equal(

@@ -179,33 +179,29 @@ export function ClaimProgress({
 	);
 }
 
-/** 名单行下的一句话只解释这个人的结论：不符时说踩了哪条，排除项拿不准时先说它，其余说凭什么符合。 */
+/** 名单行下的一句话只解释这个人的结论：排除项踩中或拿不准时先说它，其次说必须项差在哪里或凭什么符合。 */
 export function ClaimExcerpt({
 	verification,
 }: {
 	verification: PersonVerification;
 }) {
 	const { claims, status } = verification;
-	const doubts = claims.filter(
+	const unfit = status === "unfit";
+	const exclusions = claims.filter(
 		(c) =>
 			c.mode === "exclude" &&
-			c.status === "borderline" &&
+			c.status === (unfit ? "fit" : "borderline") &&
 			(c.quote || c.reason),
 	);
 	const relevant =
-		status === "unfit"
-			? claims.filter((c) =>
-					c.mode === "exclude"
-						? c.status === "fit"
-						: c.mode === "must" && c.status === "unfit",
-				)
-			: doubts.length > 0
-				? doubts
-				: claims.filter(
-						(c) =>
-							c.mode !== "exclude" &&
+		exclusions.length > 0
+			? exclusions
+			: claims.filter((c) =>
+					unfit
+						? c.mode === "must" && c.status === "unfit"
+						: c.mode !== "exclude" &&
 							(c.status === "fit" || c.status === "borderline"),
-					);
+				);
 	const selected =
 		relevant.find((c) => c.status === "fit" && c.quote) ??
 		relevant.find((c) => c.quote) ??
