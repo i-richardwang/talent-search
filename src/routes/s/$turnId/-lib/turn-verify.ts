@@ -11,6 +11,7 @@ import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import type { SearchOutcome } from "#/kernel/search/result";
 import {
 	NOTHING_TO_READ,
+	type Standing,
 	type VerifyCounts,
 	type VerifyProgress,
 	type VerifyStreamEvent,
@@ -119,6 +120,7 @@ export function useTurnVerify({
 	viewing,
 	refresh,
 	onMoved,
+	standing,
 }: {
 	turnId: string;
 	outcome: SearchOutcome;
@@ -129,6 +131,8 @@ export function useTurnVerify({
 	refresh: () => Promise<unknown>;
 	/** 重新核验让一个人离开了 from 这份名单。 */
 	onMoved?: (personId: string, from: RosterView) => void;
+	/** 没听到结果就断流时查这个人的实际归属，按真实结论对选中态纠偏。 */
+	standing?: (personId: string) => Promise<Standing | null>;
 }) {
 	const { excluded, unread, remaining, frontierUnread } =
 		outcome.order === "evidence" ? outcome : NOTHING_TO_READ;
@@ -143,18 +147,12 @@ export function useTurnVerify({
 	const [rechecking, setRechecking] = useState(NOBODY);
 	const requests = useRef(new Set<AbortController>());
 	const activePass = useRef<AbortController | null>(null);
-	const latestOutcome = useRef(outcome);
-	latestOutcome.current = outcome;
-	const reconcile = useRef(
-		new Map<string, { from: RosterView; before: SearchOutcome }>(),
-	);
 	const pass = last?.scope === scope ? last : null;
 	// 首屏还没来得及发起时也算在核验，不闪现「没看完」。
 	const busy = pass ? pass.running : due;
 
 	const abort = useCallback(() => {
 		activePass.current = null;
-		reconcile.current.clear();
 		for (const request of requests.current) request.abort();
 		requests.current.clear();
 		setPass((p) => p && { ...p, running: false });
@@ -251,17 +249,20 @@ export function useTurnVerify({
 				failed = !landed(seen);
 			}
 			if (signal.aborted) return;
-			const nowExcluded = landed(seen) === "excluded";
-			if (!failed) onMoved?.(personId, nowExcluded ? "roster" : "excluded");
-			else
-				reconcile.current.set(personId, {
-					from: viewing,
-					before: latestOutcome.current,
-				});
+			let at = landed(seen);
+			if (!at && standing) {
+				const actual = await standing(personId).catch(() => undefined);
+				if (signal.aborted) return;
+				if (actual === "confirmed") at = "roster";
+				else if (actual === "excluded") at = "excluded";
+				else if (actual !== undefined) {
+					onMoved?.(personId, "roster");
+					onMoved?.(personId, "excluded");
+				}
+			}
+			if (at) onMoved?.(personId, at === "excluded" ? "roster" : "excluded");
 			// 没听到结果也可能已经写进去了，一律再取一次。
-			await refresh().catch(() => {
-				reconcile.current.delete(personId);
-			});
+			await refresh().catch(() => {});
 			if (signal.aborted) return;
 			setRechecking((ids) => {
 				const rest = new Set(ids);
@@ -269,29 +270,14 @@ export function useTurnVerify({
 				return rest;
 			});
 			if (failed) toast.error(RECHECK_FAILED);
-			else if (nowExcluded && viewing === "roster")
+			else if (at === "excluded" && viewing === "roster")
 				toast.success("重新核验后不符，已移出名单。");
-			else if (!nowExcluded && viewing === "excluded")
+			else if (at === "roster" && viewing === "excluded")
 				toast.success("重新核验后确认留下，已回到名单。");
 		});
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scope 一变就中止为旧名单发起的请求
 	useEffect(() => abort, [abort, scope]);
-	// 没收到结果就断流时，等刷新后的新名单到了再核对：已离开原名单的人不再留在选中里。
-	useEffect(() => {
-		if (reconcile.current.size === 0) return;
-		const shown = new Set(outcome.results.map((r) => r.person.personId));
-		for (const [personId, pending] of reconcile.current) {
-			if (outcome === pending.before) continue;
-			if (pending.from === viewing) {
-				if (!shown.has(personId)) onMoved?.(personId, pending.from);
-				reconcile.current.delete(personId);
-			} else if (shown.has(personId)) {
-				onMoved?.(personId, pending.from);
-				reconcile.current.delete(personId);
-			}
-		}
-	}, [outcome, viewing, onMoved]);
 	const start = useEffectEvent(() => void run({ mode: "frontier" }));
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 换了搜索或筛选要重新发起；同一名单没看完时不自动重来
 	useEffect(() => {

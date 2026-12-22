@@ -517,15 +517,15 @@ test("接上别人在途的那次请求：理由里写着自己这边的人就�
 		});
 		const ask = async (...redactors: ((text: string) => string)[]) => {
 			const given: unknown[] = [];
-			const flags: (boolean | undefined)[] = [];
+			const replacing: (string | undefined)[] = [];
 			await assessorOf({ version: `join-${again}`, ...input, redactors })(
 				[shared],
 				(_, answers, options) => {
 					given.push(...answers);
-					flags.push(options?.replace);
+					replacing.push(options?.replacing);
 				},
 			);
-			return { given, flags };
+			return { given, replacing };
 		};
 		try {
 			const own = someone("合成人一", "YQ100");
@@ -537,11 +537,11 @@ test("接上别人在途的那次请求：理由里写着自己这边的人就�
 			assert.partialDeepStrictEqual(firstOut.given, [
 				{ reason: "接替合成人二" },
 			]);
-			assert.deepEqual(firstOut.flags, [undefined]);
-			const { given, flags } = await joined;
+			assert.deepEqual(firstOut.replacing, [undefined]);
+			const { given, replacing } = await joined;
 			if (again === "本人负责") {
 				assert.partialDeepStrictEqual(given, [{ reason: "本人负责" }]);
-				assert.deepEqual(flags, [true]);
+				assert.deepEqual(replacing, ["接替合成人二"]);
 				assert.equal(calls, 2);
 			} else {
 				assert.deepEqual(given, ["unanswered"]);
@@ -597,6 +597,9 @@ test("理由拒绝说处理过程，但放行各类业务模型说法；经历�
 	for (const [criterion, reason, kept] of [
 		["大模型训练", "模型判定符合", false],
 		["做过大模型训练", "经模型核对后符合", false],
+		["负责平台建设", "根据模型的判断，符合要求", false],
+		["负责平台建设", "工具显示未提供相关经历", false],
+		["负责平台建设", "经核对，符合要求", false],
 		["大模型训练", "工具调用返回符合", false],
 		["负责平台建设", "库里未记录相关经历", false],
 		["负责平台建设", "经核对简历符合要求", false],
@@ -610,7 +613,6 @@ test("理由拒绝说处理过程，但放行各类业务模型说法；经历�
 		["数据模型建设", "负责维度模型与物理模型设计", true],
 		["负责把模型接进业务", "把模型接进业务", true],
 		["负责把ＡＩ模型接进业务", "把模型接进业务", true],
-		["负责风控模型判定规则", "负责风控模型判定规则", true],
 	] as const) {
 		const restore = answerChat(() => ({ items: [{ n: 1, ...yes, reason }] }));
 		try {

@@ -26,9 +26,12 @@ import {
 } from "#/kernel/search/query";
 import { emptyFacets, type SearchOutcome } from "#/kernel/search/result";
 import { emptySpec } from "#/kernel/search/spec";
-import { NOTHING_TO_READ } from "#/kernel/search/verification";
+import { NOTHING_TO_READ, standingOf } from "#/kernel/search/verification";
 import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
-import { loadWorkbench } from "#/surfaces/rpc/search-functions";
+import {
+	loadPersonMatch,
+	loadWorkbench,
+} from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";
 import type { Composer } from "../../-components/mode-select";
 import { useCommit } from "../../-lib/commit";
@@ -149,14 +152,19 @@ function Workbench() {
 	const outcome = result ?? NO_OUTCOME;
 	const router = useRouter();
 	const picks = usePicks(turnId, outcome, rosterView(view));
+	const filters = toFilters(view);
 	const verification = useTurnVerify({
 		turnId,
 		outcome,
 		assessAvailable,
-		filters: toFilters(view),
+		filters,
 		viewing: rosterView(view),
 		refresh: () => refreshRoute(router, "/s/$turnId"),
 		onMoved: picks.remove,
+		standing: (id) =>
+			loadPersonMatch({ data: { turnId, filters, personId: id } }).then((m) =>
+				m ? standingOf(m.verification.claims) : null,
+			),
 	});
 	const { results } = outcome;
 	const failed =

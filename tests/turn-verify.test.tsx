@@ -8,6 +8,7 @@ import {
 	type ClaimVerification,
 	canRecheck,
 	NOTHING_TO_READ,
+	standingOf,
 	VERIFY_FRONTIER,
 	type Verdict,
 	type VerifyProgress,
@@ -200,6 +201,8 @@ function mount(url: string) {
 			viewing: rosterView(view),
 			refresh: () => refreshRoute(router, "/s/$turnId"),
 			onMoved: picks.remove,
+			standing: async (id) =>
+				judged.has(id) ? standingOf(rowOf(id).verification.claims) : null,
 		});
 		current = verification;
 		return (
@@ -1080,5 +1083,53 @@ describe("选中的人只算眼前这份名单", () => {
 		await cut(0);
 		assert.deepEqual(rows(), ["b"]);
 		assert.deepEqual([...picks.picked.keys()], ["b"]);
+	});
+
+	test("单页只显示一人时早断流：被别人挤到第二页但仍确认的人保留选中", async () => {
+		fit("a", 90);
+		fit("b", 80);
+		limit = 1;
+		await mount("/s/picks-paged").render();
+		assert.deepEqual(rows(), ["a"]);
+		await act(async () => picks.toggle("a"));
+		assert.deepEqual([...picks.picked.keys()], ["a"]);
+
+		await act(async () => current.reverifyPerson("a"));
+		// b 分数超过 a 把 a 挤出首屏，但 a 仍是确认状态。
+		fit("b", 95);
+		fit("a", 85);
+		await cut(0);
+		assert.deepEqual(rows(), ["b"]);
+		assert.deepEqual([...picks.picked.keys()], ["a"]);
+	});
+
+	test("在不符列表勾选后切回名单并从详情重核早断流：已改判确认的人不再留在不符的选中里", async () => {
+		fit("b", 90);
+		unfit("a");
+		const page = mount("/s/picks-opp?excluded=true");
+		await page.render();
+		await act(async () => picks.toggle("a"));
+		assert.deepEqual([...picks.picked.keys()], ["a"]);
+
+		await act(async () => {
+			await page.router.navigate({
+				to: "/s/$turnId/p/$personId",
+				params: { turnId: "picks-opp", personId: "a" },
+				search: {},
+			} as never);
+		});
+		await press("详情里重新核验");
+		// 服务端已把 a 改为确认，但进度未到即断流。
+		fit("a", 85);
+		await cut(0);
+		await press("查看 0 人不符").catch(() => {});
+		await act(async () => {
+			await page.router.navigate({
+				to: "/s/$turnId",
+				params: { turnId: "picks-opp" },
+				search: { excluded: true },
+			} as never);
+		});
+		assert.deepEqual([...picks.picked.keys()], []);
 	});
 });

@@ -283,7 +283,7 @@ async function verifyPlan(
 async function readBatch(
 	batch: readonly Ask[],
 	pass: Pass,
-	keep: (entries: Entry[], replace?: boolean) => Promise<SegmentVerdict[]>,
+	keep: (entries: Entry[], replacing?: string) => Promise<SegmentVerdict[]>,
 	{ isolated, onSettled }: { isolated?: boolean; onSettled?: () => void } = {},
 ) {
 	const at = batch[0]?.at ?? 0;
@@ -297,7 +297,7 @@ async function readBatch(
 	try {
 		await pass.assessors[at]?.(
 			batch,
-			async (asks, answers, { replace } = {}) => {
+			async (asks, answers, { replacing } = {}) => {
 				const judged = asks.flatMap((ask, i) => {
 					const result = judgedOf(answers[i]);
 					if (result) return [{ ask, result }];
@@ -311,7 +311,7 @@ async function readBatch(
 						criterion,
 						...result,
 					})),
-					replace,
+					replacing,
 				);
 				for (const [i, { ask, result }] of judged.entries())
 					ask.reader.conclude(ask, kept[i] ?? result);
@@ -337,28 +337,35 @@ async function readBatch(
  */
 async function readInBatches(readers: readonly Reader[], pass: Pass) {
 	const running = new Set<Promise<void>>();
-	const keep = async (entries: Entry[], replace?: boolean) => {
-		const kept = await saveVerdicts(entries, pass.version, {
-			overwrite: replace,
-		});
-		if (replace) return kept;
-		// 另一份不含本次全部人员的核验可能抢先落盘了带己方人名的旧理由：用本次已校验干净的结论覆写。
-		const dirty = entries.flatMap((entry, i) => {
-			const reason = kept[i]?.reason ?? "";
-			return pass.redactShared(reason) === reason ? [] : [{ i, entry }];
-		});
-		if (dirty.length === 0) return kept;
-		const fixed = await saveVerdicts(
-			dirty.map(({ entry }) => entry),
+	const keep = async (entries: Entry[], replacing?: string) => {
+		let kept = await saveVerdicts(
+			replacing !== undefined
+				? entries.map((entry) => ({ ...entry, replacing }))
+				: entries,
 			pass.version,
-			{ overwrite: true },
 		);
-		const out = [...kept];
-		for (const [k, { i }] of dirty.entries()) {
-			const next = fixed[k];
-			if (next) out[i] = next;
+		for (let round = 0; round < 3; round++) {
+			// 另一份不含本次全部人员的核验可能抢先落盘了带己方人名的旧理由：
+			// 仅当库里仍是这条不干净旧理由时才条件替换，绝不误盖更新的强制重新核验。
+			const dirty = entries.flatMap((entry, i) => {
+				const reason = kept[i]?.reason ?? "";
+				return pass.redactShared(reason) === reason
+					? []
+					: [{ i, entry: { ...entry, replacing: reason } }];
+			});
+			if (dirty.length === 0) return kept;
+			const fixed = await saveVerdicts(
+				dirty.map(({ entry }) => entry),
+				pass.version,
+			);
+			const next = [...kept];
+			for (const [k, { i }] of dirty.entries()) {
+				const row = fixed[k];
+				if (row) next[i] = row;
+			}
+			kept = next;
 		}
-		return out;
+		throw new Error("经历核验结论未通过脱敏校验");
 	};
 	for (;;) {
 		while (running.size < pass.width && !pass.signal.aborted) {

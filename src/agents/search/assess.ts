@@ -4,7 +4,7 @@ import { z } from "zod";
 import { criterionKey } from "#/capabilities/search/verdict";
 import { type Gate, singleflight } from "#/kernel/concurrent";
 import { cleanContactText, maskContactText } from "#/kernel/contact";
-import { processTermsIn } from "#/kernel/internal-words";
+import { internalWordsIn } from "#/kernel/internal-words";
 import {
 	ASSESS_RUBRIC,
 	QUOTE_MAX,
@@ -40,12 +40,12 @@ function clean(text: string) {
 
 /**
  * 不符的人只能靠理由复核，写长了截断而不丢弃。
- * 拒绝说系统处理过程的词句，不误伤「数仓模型」「维度模型」等业务说法；
- * 经历或判据里本来就写着的原词可以沿用。
+ * 经历或判据里单独说到的词是在说候选人的工作，不算带出系统自己的处理细节；
+ * 「大模型训练」里的模型不算单独说到，不能拿它放过「模型判定」。
  */
 function businessReason(text: string, said: string) {
-	const own = new Set(processTermsIn(said.normalize("NFKC")));
-	const leaked = processTermsIn(text.normalize("NFKC")).some(
+	const own = new Set(internalWordsIn(said.normalize("NFKC")));
+	const leaked = internalWordsIn(text.normalize("NFKC")).some(
 		(word) => !own.has(word),
 	);
 	if (leaked || !clean(text)) return null;
@@ -280,12 +280,12 @@ export function batchesOf<S extends SegmentAsk>(segments: readonly S[]): S[][] {
 
 const flights = singleflight<Answer>();
 
-/** 会一起出结果的一组段。borrowed 是接上别人在途的那次请求；replace 是因借来不干净另问的。 */
+/** 会一起出结果的一组段。borrowed 是接上别人在途的那次请求；replacing 是被拒的借来旧理由，供落盘时条件替换。 */
 type Group<S> = {
 	segments: readonly S[];
 	answers: Promise<readonly Answer[]>;
 	borrowed?: boolean;
-	replace?: boolean;
+	replacing?: string;
 };
 
 /**
@@ -324,11 +324,11 @@ async function finishAll(work: readonly Promise<void>[]) {
 
 export type Assessor = <S extends SegmentAsk>(
 	batch: readonly S[],
-	/** 有了结论就交出，不等同批的其余段；接上别人在途的、逐段重问的，各自分开交。replace 表示因借来不干净另问，须覆盖已落盘的旧理由。 */
+	/** 有了结论就交出，不等同批的其余段；接上别人在途的、逐段重问的，各自分开交。replacing 给出被拒的借来旧理由，仅当库里仍是该旧值时条件替换。 */
 	settle: (
 		segments: readonly S[],
 		answers: readonly Answer[],
-		options?: { replace?: boolean },
+		options?: { replacing?: string },
 	) => unknown,
 	options?: Partial<Dispatch> & {
 		signal?: AbortSignal;
@@ -357,7 +357,7 @@ export function assessorOf({
 		settle: (
 			segments: readonly S[],
 			answers: readonly Answer[],
-			options?: { replace?: boolean },
+			options?: { replacing?: string },
 		) => unknown,
 		{
 			signal,
@@ -371,7 +371,7 @@ export function assessorOf({
 		const askAlone = (
 			own: readonly S[],
 			attempts: number,
-			replace = false,
+			replacing?: string,
 		): Group<S>[] => [
 			{
 				segments: own,
@@ -382,7 +382,7 @@ export function assessorOf({
 					dispatch,
 					signal ?? new AbortController().signal,
 				),
-				replace,
+				replacing,
 			},
 		];
 		const ask = isolated
@@ -407,7 +407,7 @@ export function assessorOf({
 					typeof answer === "object" &&
 					!safe(segment, answer)
 				)
-					again.push(() => askAlone([segment], 2, true));
+					again.push(() => askAlone([segment], 2, answer.reason ?? undefined));
 				else {
 					settled.push(segment);
 					given.push(answer);
@@ -417,7 +417,9 @@ export function assessorOf({
 				await settle(
 					settled,
 					given,
-					group.replace ? { replace: true } : undefined,
+					group.replacing !== undefined
+						? { replacing: group.replacing }
+						: undefined,
 				);
 			await finishAll(
 				again.flatMap((retry) => retry().map((one) => deliver(one, false))),

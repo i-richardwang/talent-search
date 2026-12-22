@@ -105,7 +105,12 @@ export async function segmentTexts(
 	);
 }
 
-type Entry = SegmentVerdict & { criterion: string; content: string };
+type Entry = SegmentVerdict & {
+	criterion: string;
+	content: string;
+	/** 条件覆写：仅当库里现有结论的 reason 正好是这份不干净旧值时才替换，绝不误盖更新的重新核验。 */
+	replacing?: string;
+};
 
 /**
  * 核验结论存进结论表。默认先到先得：并发首写与缓存共用同一份结论，后到的只补上缺的分数与摘录。
@@ -118,14 +123,29 @@ export async function saveVerdicts(
 ): Promise<SegmentVerdict[]> {
 	if (!verdicts.length) return [];
 	const keys = verdicts.map((v) => verdictKey(v.criterion, v.content));
-	const entries = [
-		...new Map(
-			verdicts.map(({ verdict, score, quote, reason }, i) => [
-				keys[i] as string,
-				{ quote, reason, score, verdict },
-			]),
+	const deduped = new Map<
+		string,
+		{ output: SegmentVerdict; replacing?: string }
+	>();
+	for (const [
+		i,
+		{ verdict, score, quote, reason, replacing },
+	] of verdicts.entries()) {
+		const key = keys[i] as string;
+		const previous = deduped.get(key);
+		deduped.set(key, {
+			output: { quote, reason, score, verdict },
+			replacing: replacing ?? previous?.replacing,
+		});
+	}
+	const entries = [...deduped].map(([key, { output }]) => ({ key, output }));
+	const replacing = Object.fromEntries(
+		[...deduped].flatMap(([key, item]) =>
+			item.replacing !== undefined ? [[key, item.replacing]] : [],
 		),
-	].map(([key, output]) => ({ key, output }));
+	);
+	const hasCas = !overwrite && Object.keys(replacing).length > 0;
+	const expected = sql`(${JSON.stringify(replacing)}::jsonb ->> excluded.input_key)`;
 	const kept = (field: "score" | "quote") =>
 		sql.raw(
 			`coalesce(nullif(old.output -> '${field}', 'null'::jsonb), excluded.output -> '${field}')`,
@@ -144,7 +164,21 @@ export async function saveVerdicts(
 			${
 				overwrite
 					? sql`output = excluded.output, failed = false, updated_at = now()`
-					: sql`output = old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")}),
+					: hasCas
+						? sql`output = case
+				when old.output ->> 'reason' = ${expected} then excluded.output
+				else old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")})
+			end,
+			failed = case
+				when old.output ->> 'reason' = ${expected} then false
+				else old.failed
+			end,
+			updated_at = now()
+		where old.output ->> 'reason' = ${expected}
+			or (${expected} is null
+				and old.output ->> 'verdict' = excluded.output ->> 'verdict'
+				and (${missing("score")} or ${missing("quote")}))`
+						: sql`output = old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")}),
 			updated_at = now()
 		where old.output ->> 'verdict' = excluded.output ->> 'verdict'
 			and (${missing("score")} or ${missing("quote")})`

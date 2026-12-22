@@ -844,3 +844,60 @@ test("接上别人在途的结果带了己方人名时：另问出的干净理�
 	);
 	assert.equal(bf1?.verification.claims[0]?.reason, "本人独立负责架构");
 });
+
+test("另问脱敏修复期间若已完成了强制重新核验：条件覆写不盖掉更新的强制重核结论", async () => {
+	const criterion = "修复不盖强刷";
+	const t = await turnOf(judged("arch", ["架构"], criterion));
+	const holdA = Promise.withResolvers<void>();
+	const enteredA = Promise.withResolvers<void>();
+	const enteredB = Promise.withResolvers<void>();
+	const holdRetry = Promise.withResolvers<void>();
+	const enteredRetry = Promise.withResolvers<void>();
+	let mode: "initial" | "force" = "initial";
+	let calls = 0;
+	restore = answerChat(async (_, prompt) => {
+		const { segments } = JSON.parse(prompt) as Prompted;
+		if (segments.some((s) => s.text.includes("架构二组"))) {
+			enteredB.resolve();
+			return { items: [{ n: 1, ...yes, reason: "本人负责架构二组" }] };
+		}
+		if (mode === "force") return { items: [{ n: 1, ...no }] };
+		const at = ++calls;
+		if (at === 1) {
+			enteredA.resolve();
+			await holdA.promise;
+			return { items: [{ n: 1, ...yes, reason: "与合成丁某共事架构" }] };
+		}
+		enteredRetry.resolve();
+		await holdRetry.promise;
+		return { items: [{ n: 1, ...yes, reason: "本人独立负责架构" }] };
+	});
+	try {
+		const first = t.verify({ mode: "people", personIds: ["BF-1"] });
+		await enteredA.promise;
+		const joined = t.verify({ mode: "people", personIds: ["BF-1", "BF-2"] });
+		await enteredB.promise;
+		holdA.resolve();
+		await first;
+		await enteredRetry.promise;
+		// 在 AB 的脱敏另问落盘之前，用户对 BF-1 发起了强制重新核验并定为不符。
+		mode = "force";
+		assert.deepEqual((await t.verify(forced("BF-1"))).counts, {
+			verified: 1,
+			cached: 0,
+			failed: 0,
+		});
+		holdRetry.resolve();
+		await joined;
+	} finally {
+		holdA.resolve();
+		holdRetry.resolve();
+	}
+	assert.deepEqual(await t.idsIn("excluded"), ["BF-1"]);
+	assert.deepEqual(await t.idsIn("roster"), ["BF-2"]);
+	const bf1 = (await t.list("excluded")).results.find(
+		(r) => r.person.personId === "BF-1",
+	);
+	assert.equal(bf1?.verification.claims[0]?.status, "unfit");
+	assert.equal(bf1?.verification.claims[0]?.reason, no.reason);
+});
