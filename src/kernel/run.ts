@@ -1,12 +1,20 @@
+/** 整份直接列出：用展开拼接会被打包器当成有副作用，连同名单一起留在浏览器产物里。 */
+export const RUN_KINDS = [
+	"search_compile",
+	"copilot",
+	"resume_import",
+	"sync",
+	"derive",
+	"review",
+] as const;
+export type RunKind = (typeof RUN_KINDS)[number];
+
 /** 归发起人私有的运行；其余是没有发起人的系统任务。 */
 export const OWNED_RUN_KINDS = [
 	"search_compile",
 	"copilot",
 	"resume_import",
-] as const;
-export const SYSTEM_RUN_KINDS = ["sync", "derive", "review"] as const;
-export const RUN_KINDS = [...OWNED_RUN_KINDS, ...SYSTEM_RUN_KINDS] as const;
-export type RunKind = (typeof RUN_KINDS)[number];
+] as const satisfies readonly RunKind[];
 
 export const RUN_STATUSES = ["running", "done", "stopped", "failed"] as const;
 export type RunStatus = (typeof RUN_STATUSES)[number];
