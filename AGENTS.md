@@ -31,7 +31,7 @@
 - **行级隔离（RLS）与模块门控**：人员与私有记录读取必须经 `withReadSnapshot` / `withCorpusSnapshot` 显式声明 `Scope` 并切至 `talent_reader`；所有来源事实表的 RLS 均从单一视图 `visible_source` 派生，寻访清单复用同一 `orgVisibleToViewer` 谓词。`search_turn`、`copilot_session`、`copilot_message`、`run`、`run_event`、`operation_commit` 均须启用 RLS（`copilot_session` 与 `operation_commit` 严格私有、不开放 `*` 范围）。`pool` / `sourcing` / `copilot` 的新增表、视图与策略须带 `moduleEnabledSql(...)`，写入口先 `assertModuleEnabled(...)`。`withAuditSnapshot` 全库 AST 锁死仅限 `snapshot.ts` 与 `audit.ts` 两处。
 - **规范化条件树**：搜索条件以 `src/kernel/search/predicate.ts` 的封闭 `Predicate` 为唯一持久化形态，畸形条件严格拒绝（禁止静默丢弃），全部否定类列谓词统一用 `includeNull` 表达空值语义；模型编写的 SQL 须经 `sandbox.ts` 解析并下沉为 `Predicate`（不能无损投影中文说明的写法当场拒绝），执行经 `predicate-sql.ts` 在 `talent_query` 下参数化运行，检索执行路径禁止调用模型。
 - **纯粹运行总线与单趟事务内操作**：
-  - 长耗时与流式任务统一使用 `src/platform/db/run.ts` 的租约 `run` + 只追加 `run_event`；`copilot_message` 只存定稿（禁止引入 `running` 状态），读取路径严禁修改数据库运行状态；所有长任务、简历解析与停机流程必须尊重 `run.signal`。
+  - 长耗时与流式任务统一使用 `src/platform/db/run.ts` 的租约 `run` + 只追加 `run_event`；`copilot_message` 只存定稿（禁止引入 `running` 状态），读取路径严禁修改数据库运行状态；所有长任务、简历解析与停机流程必须尊重 `run.signal`。唯一例外是搜索核验（`POST /api/search/verify`）：进度已由 `conclusion` 落盘，断开必须立即停止调用模型，因此有意保持无状态 SSE 流，不登记 `run`。
   - Capability Kernel 中每项写命令只有唯一事务内 `execute(tx, actor, op)`（不区分预检/提交、禁止双轨确认字段与双套参数 Schema）：预检与提交均单趟真做一遍，提交时先按主体编号有序加锁并持锁以本次真实结果校验 `digest`（漂移或缺确认即回滚），通过后同事务落审计并登记含 `ops_hash` 的 `operation_commit` 幂等键；删除与管理类命令类型上锁死 `channels: ["ui"]`。
 - **单一审计出口、全渠道非空写审计与幂等查看审计**：全仓仅 `src/platform/audit/audit.ts` 允许写入 `audit_event`（AST 守卫锁死），只追加不修改；除 `derive-read` 外所有事件强制记录非空 `channel`（`ui` / `copilot` / `mcp` / `system`）；全部渠道的写操作与业务变更同事务提交审计；单资源查看（人员详情、已发布及待审 PDF 原件与匹配候选人）在返回前按 `(user_id, action, resource_type, resource_id, access_day)` 幂等落盘（审计失败则请求失败）；外部令牌返回非空名单前前置审计。
 
