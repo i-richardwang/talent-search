@@ -1,10 +1,34 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { createContext, useEffect } from "react";
 import { isEditableTarget, matchesHotkey } from "#/components/ui/hotkey";
 import type { SearchResult } from "#/kernel/search/result";
 import type { View } from "./view-params";
 
 const CHOICE_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+/** 详情页眉的「上一位 / 下一位」：和 ↑↓ 走的是同一份名单、同一种换人方式。 */
+export const SiblingContext = createContext<
+	{ prev?: () => void; next?: () => void } | undefined
+>(undefined);
+
+type Navigate = ReturnType<typeof useNavigate>;
+
+/** 换到名单里的另一个人。用 replace，浏览器后退键仍回到上一轮搜索。 */
+export function showPerson(
+	navigate: Navigate,
+	at: { turnId: string; view: View },
+	personId: string,
+) {
+	void navigate({
+		to: "/s/$turnId/p/$personId",
+		params: { turnId: at.turnId, personId },
+		search: at.view,
+		replace: true,
+	});
+	document
+		.querySelector(`[data-person-id="${CSS.escape(personId)}"]`)
+		?.scrollIntoView({ block: "nearest" });
+}
 
 export function useKeyboardFlow({
 	onChoose,
@@ -113,16 +137,7 @@ export function useKeyboardFlow({
 			const target = results[next]?.person.personId;
 			if (!target || target === personId) return;
 
-			// 使用 replace 切换详情，保持浏览器后退键返回上一轮搜索
-			navigate({
-				to: "/s/$turnId/p/$personId",
-				params: { turnId, personId: target },
-				search: view,
-				replace: true,
-			});
-			document
-				.querySelector(`[data-person-id="${CSS.escape(target)}"]`)
-				?.scrollIntoView({ block: "nearest" });
+			showPerson(navigate, { turnId, view }, target);
 		};
 
 		window.addEventListener("keydown", onKey);

@@ -26,7 +26,15 @@ bun run sync
 bun run dev
 ```
 
-开发服务默认监听 `http://localhost:3100`，默认读取 `src/capabilities/corpus/sources/sample/` 下的合成样例；启动后后台任务自动推进经历解析与词表整理。生产构建后运行 `bun run build && bun run preview`。
+开发服务默认监听 `http://localhost:3100`，默认读取 `src/capabilities/corpus/sources/sample/` 下的合成样例；启动后后台任务自动推进经历解析与词表整理。生产环境运行 `bun run build && bun run start`：Bun 生产入口托管静态产物并转发动态请求，配置只取进程环境变量（不读 `.env*` 文件），监听 `HOST` / `PORT`（默认 `0.0.0.0:3100`）。
+
+**容器部署**：[compose.yaml](compose.yaml) 编排应用与 PostgreSQL 17，配置读取同目录 `.env`（参照 `.env.example`，另设 `POSTGRES_PASSWORD`）：
+
+```bash
+docker compose build app
+docker compose run --rm app bun --no-env-file scripts/migrate.ts
+docker compose up -d
+```
 
 **数据库角色与零 DDL 运行时**：`bun run db:migrate` 执行 `migrations/` 中的版本化 SQL 迁移并初始化只读角色 `talent_reader`（受 RLS 约束）与 `talent_query`（模型条件执行）。若由 DBA 预先建好角色并授权给应用账号，可加 `--no-roles` 参数运行迁移；**线上应用进程启动后全程只读校验，不执行任何 DDL，无需建角色权限**。
 
@@ -115,7 +123,7 @@ bun run derive --refresh-align --limit 100   # 刷新旧版本对齐结果
 
 ### 站内 AI 助手（`copilot`）
 
-在任意页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存，窄屏切换抽屉），也可在首页主框或 `⌘K` 快捷菜单直接交代需求。助手运行基于统一的数据库租约与只追加事件表（`run` / `run_event`），经 `POST /api/copilot`（上限 512 KiB）原子建会话并流式推送，`GET /api/copilot?sessionId=...&afterSeq=...` 支持刷新、断线与跨实例续流，`DELETE /api/copilot?sessionId=...` 显式取消，**无需粘性路由**。助手会话严格归属当前标签页，不跨标签页干扰其他工作区。搜人请求调用 `ask_search` 切入 `/s/$turnId` 活画布，写操作经真事务回滚预检输出含前后对照的确认卡片，用户确认后与审计及幂等回执同一事务提交。
+在首页以外的页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存，窄屏切换抽屉），也可用 `⌘K` 快捷菜单直接交代需求。首页只有主输入框这一个入口：交代需求后对话在页面中间展开（地址为 `/?chat=<对话编号>`，刷新后仍在），搜出名单后页面换到 `/s/$turnId`、助手回到右栏接着同一条回复。助手运行基于统一的数据库租约与只追加事件表（`run` / `run_event`），经 `POST /api/copilot`（上限 512 KiB）原子建会话并流式推送，`GET /api/copilot?sessionId=...&afterSeq=...` 支持刷新、断线与跨实例续流，`DELETE /api/copilot?sessionId=...` 显式取消，**无需粘性路由**。助手会话严格归属当前标签页，不跨标签页干扰其他工作区。搜人请求调用 `ask_search` 切入 `/s/$turnId` 活画布，写操作经真事务回滚预检输出含前后对照的确认卡片，用户确认后与审计及幂等回执同一事务提交。
 
 ### 搜索编译与按需核验
 
@@ -144,7 +152,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | `GET/POST /api/derive` | 外部脚本领题与提交抽取/对齐批次（支持 `part`/`parts` 分片） | 512 KiB |
 | `GET/POST /api/review` | 外部脚本领词与提交词表归类判定（重复提交返回 409） | 64 KiB |
 
-反向代理须保留对外 `Host` 并透传 SSE 流。
+反向代理须保留对外 `Host` 并透传 SSE 流；生产入口默认只认连接本身的来源地址，前置可信代理时设 `TRUST_PROXY=true` 才采信其 `X-Forwarded-For`。
 
 ## 核心配置
 
@@ -169,6 +177,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 
 ```bash
 bun run dev              # 开发服务器（localhost:3100）
+bun run start            # 生产入口（先 bun run build；配置取进程环境变量）
 bun run doctor           # 按部署形态体检配置、迁移状态、数据库与端点
 bun run demo             # 演示环境（127.0.0.1:3101）
 bun run db:migrate       # 应用版本化 SQL 迁移并同步只读角色权限（存量库首次加 --baseline）

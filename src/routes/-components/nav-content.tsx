@@ -28,6 +28,7 @@ import { useWorkspaceContext } from "#/components/workspace-context";
 import { historyKey } from "#/kernel/history";
 import { candidateSearch } from "../-lib/candidate-search";
 import { useHistory } from "../-lib/history";
+import { useHomeChat } from "../-lib/home-chat";
 import { NAV_RECENT_COUNT } from "../-lib/recent";
 import { AccountMenu } from "./account-menu";
 import { InDrawer, ToggleNavButton, useNavControl } from "./nav-control";
@@ -44,6 +45,7 @@ export function NavContent() {
 	const control = useNavControl();
 	const closeDrawer = use(InDrawer);
 	const matchRoute = useMatchRoute();
+	const homeChat = useHomeChat();
 
 	const on = (
 		to:
@@ -79,13 +81,16 @@ export function NavContent() {
 			</AppNavHeader>
 			<div className="mt-px flex flex-col gap-0.5 px-1">
 				<NavItem
-					active={on("/") && !(copilot && workspace?.activeSessionId)}
+					active={on("/") && !homeChat}
 					icon={SquarePenIcon}
 					render={
 						<Link
+							// 首页展开着一段对话时这里不算当前页；路由默认只比路径，会把它也标成当前。
+							activeOptions={{ exact: true }}
+							search={{}}
 							to="/"
 							onClick={() => {
-								if (copilot) workspace?.openSession(null);
+								if (copilot) workspace?.selectSession(null);
 								closeDrawer?.();
 							}}
 						/>

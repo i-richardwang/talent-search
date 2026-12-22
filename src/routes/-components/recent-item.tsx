@@ -35,6 +35,7 @@ import type { RecentSearch } from "#/kernel/search/turn";
 import { deleteRecent } from "#/surfaces/rpc/search-functions";
 import { deleteCopilotSession } from "#/surfaces/rpc/workspace-functions";
 import { useHistory } from "../-lib/history";
+import { useHomeChat, useOpenSession } from "../-lib/home-chat";
 import { recentLabel } from "../-lib/recent";
 import { COMPOSER_ICON } from "./mode-select";
 import { InDrawer } from "./nav-control";
@@ -85,22 +86,15 @@ export function HistoryLink({
 	session,
 	...props
 }: ComponentProps<"button"> & { session: RecentSession }) {
-	const workspace = useWorkspaceContext();
 	const closeDrawer = use(InDrawer);
-	const navigate = useNavigate();
+	const openSession = useOpenSession();
 	return (
 		<button
 			{...props}
 			type="button"
 			onClick={() => {
 				closeDrawer?.();
-				workspace?.openSession(session.sessionId);
-				if (session.latestTurnId)
-					void navigate({
-						to: "/s/$turnId",
-						params: { turnId: session.latestTurnId },
-						search: {},
-					});
+				void openSession(session);
 			}}
 		/>
 	);
@@ -116,6 +110,8 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 	const remove = useRemoveRecent();
 	const workspace = useWorkspaceContext();
 	const { changed } = useHistory();
+	const navigate = useNavigate();
+	const homeChat = useHomeChat();
 	const session = record.kind === "session" ? record : null;
 	const turnId =
 		record.kind === "session" ? record.latestTurnId : record.turnId;
@@ -124,13 +120,14 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 	const removeSession = ({ sessionId }: RecentSession) =>
 		confirmModal({
 			title: "删除对话",
-			content: `删除「${label}」后无法恢复，关联的搜索记录会保留。`,
+			content: `删除「${label}」的对话记录后无法恢复，已生成的搜索名单仍可查看。`,
 			okText: "删除",
 			onOk: async () => {
 				try {
 					await deleteCopilotSession({ data: { sessionId } });
 					if (workspace?.activeSessionId === sessionId)
 						workspace.selectSession(null);
+					if (homeChat === sessionId) void navigate({ to: "/", search: {} });
 					await changed(sessionId);
 				} catch {
 					toast.error("没能删除对话，请稍后再试");
@@ -180,7 +177,10 @@ export function RecentItem({ record }: { record: HistoryItem }) {
 				}
 				active={
 					session
-						? workspace?.activeSessionId === session.sessionId
+						? // 只在正看着这段对话时点亮：首页展开着它，或名单页开着它搜出的名单。
+							homeChat === session.sessionId ||
+							(workspace?.activeSessionId === session.sessionId &&
+								session.latestTurnId === latest)
 						: turnId === latest
 				}
 				icon={record.kind === "session" ? SparklesIcon : recentIcon(record)}

@@ -35,3 +35,31 @@ export function Logo({ className }: { className?: string }) {
 		</svg>
 	);
 }
+
+/** 助手欢迎区与会话徽标：复用品牌图形，避免全站过度使用通用星星图标。 */
+export function AssistantMark({
+	size = "md",
+	className,
+}: {
+	size?: "sm" | "md" | "lg";
+	className?: string;
+}) {
+	const box =
+		size === "sm"
+			? "size-5 rounded-sm p-0.5"
+			: size === "lg"
+				? "size-12 rounded-lg p-1.5"
+				: "size-9 rounded-md p-1";
+	return (
+		<span
+			aria-hidden="true"
+			className={cn(
+				"inline-flex shrink-0 items-center justify-center border border-border-secondary bg-fill-tertiary shadow-(--elevation-sm)",
+				box,
+				className,
+			)}
+		>
+			<Logo className="size-full" />
+		</span>
+	);
+}

@@ -17,7 +17,7 @@ type Layer = "page" | "selection" | "overlay";
 type Patch = Partial<CopilotPageContext>;
 
 type CopilotRequest =
-	| { kind: "ask"; text: string; fresh?: boolean }
+	| { kind: "ask"; text: string; fresh?: boolean; surface?: "panel" | "stage" }
 	| { kind: "focus"; text?: string };
 /** 这个标签页正在看的对话。 */
 interface ActiveSession {
@@ -75,7 +75,8 @@ export function WorkspaceContextProvider({
 		(next: CopilotRequest) => {
 			if (next.kind === "ask" && next.fresh) selectSession(null);
 			setRequest(next);
-			setCopilotOpen(true);
+			if (!(next.kind === "ask" && next.surface === "stage"))
+				setCopilotOpen(true);
 		},
 		[setCopilotOpen, selectSession],
 	);

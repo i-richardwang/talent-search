@@ -4,10 +4,40 @@ import { Pool } from "pg";
 import { positiveInt } from "#/kernel/env";
 import * as schema from "./schema";
 
-const url = process.env.DATABASE_URL;
-if (!url) throw new Error("DATABASE_URL 未配置");
+const rawUrl = process.env.DATABASE_URL;
+if (!rawUrl) throw new Error("DATABASE_URL 未配置");
+const url: string = rawUrl;
 
-export const pool = new Pool({
+const ISOLATED_TEST_SCHEMA =
+	/(?:^|\s)-c\s+search_path=talent_test_\d+_[0-9a-f]{8}(?:\s|$)/;
+
+function unisolatedTestError(connectionString: string): Error | null {
+	if (process.env.NODE_ENV !== "test") return null;
+	const options =
+		URL.parse(connectionString)?.searchParams.get("options") ?? "";
+	if (ISOLATED_TEST_SCHEMA.test(options)) return null;
+	return new Error(
+		"测试进程禁止连接未隔离的数据库；须先建好临时 schema 并改写 DATABASE_URL，再动态导入服务端数据库模块",
+	);
+}
+
+// 只在真正建连时熔断：纯单测照常静态加载本模块读元数据，但任何测试查询都落不到主库。
+class GuardedPool extends Pool {
+	override connect: Pool["connect"] = ((...args: unknown[]) => {
+		const error = unisolatedTestError(url);
+		if (error) {
+			const callback = args[0];
+			if (typeof callback === "function") {
+				queueMicrotask(() => callback(error));
+				return;
+			}
+			return Promise.reject(error);
+		}
+		return super.connect(...(args as []));
+	}) as Pool["connect"];
+}
+
+export const pool: Pool = new GuardedPool({
 	connectionString: url,
 	max: positiveInt(process.env.PG_POOL_MAX, 20),
 	idleTimeoutMillis: 30_000,

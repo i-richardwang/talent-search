@@ -78,10 +78,14 @@ function endedMessage(
 	};
 }
 
-/** onSearch 只在这一页自己发的话发起了新搜索时调用；后台重连补读到的不算。 */
+/**
+ * onSearch 只在这一页自己发的话发起了新搜索时调用；后台重连补读到的不算。
+ * onSessionCreated 在这一页发的第一句话开出新对话时调用。
+ */
 export function useCopilotSession(
 	context: CopilotPageContext,
 	onSearch: (turnId: string) => void,
+	onSessionCreated?: (id: string) => void,
 ) {
 	const workspace = useWorkspaceContext();
 	const { changed, elsewhere } = useHistory();
@@ -89,8 +93,8 @@ export function useCopilotSession(
 	const [version, setVersion] = useState(0);
 	const reloadChat = () => setVersion((n) => n + 1);
 	// 回复途中页面可能已经换了：事件到达时按当前的页面和开合判断，不按发话那一刻的。
-	const latest = useRef({ onSearch, changed });
-	latest.current = { onSearch, changed };
+	const latest = useRef({ onSearch, changed, onSessionCreated });
+	latest.current = { onSearch, changed, onSessionCreated };
 	const [chat, setChat] = useState(empty);
 	const [pending, setPending] = useState<LiveReply | null>(null);
 	const [error, setError] = useState("");
@@ -146,7 +150,10 @@ export function useCopilotSession(
 					if (event.type === "session") {
 						reader.id = event.session.id;
 						setChat((prev) => ({ ...prev, summary: event.session }));
-						if (!inputSessionId) workspace?.selectSession(event.session.id);
+						if (!inputSessionId) {
+							workspace?.selectSession(event.session.id);
+							latest.current.onSessionCreated?.(event.session.id);
+						}
 						connected();
 						return;
 					}

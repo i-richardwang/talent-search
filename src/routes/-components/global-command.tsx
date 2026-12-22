@@ -1,5 +1,6 @@
 import {
 	useLoaderData,
+	useLocation,
 	useNavigate,
 	useRouteContext,
 } from "@tanstack/react-router";
@@ -32,6 +33,7 @@ import { roleLine } from "#/kernel/person-status";
 import { candidateSearch } from "#/routes/-lib/candidate-search";
 import { quickLookup } from "#/surfaces/rpc/people-functions";
 import { COMMIT_FAILED, useCommit } from "../-lib/commit";
+import { useOpenSession } from "../-lib/home-chat";
 import { recentLabel } from "../-lib/recent";
 import { COMPOSER_ICON } from "./mode-select";
 import { recentIcon } from "./recent-item";
@@ -51,6 +53,8 @@ export function GlobalCommandMenu({
 	const { copilot } = useViewerPermissions();
 	const { modules } = useDeployment();
 	const navigate = useNavigate();
+	const home = useLocation({ select: ({ pathname }) => pathname === "/" });
+	const openSession = useOpenSession();
 	const { commit } = useCommit();
 	const workspace = useWorkspaceContext();
 	const [query, setQuery] = useState("");
@@ -127,6 +131,17 @@ export function GlobalCommandMenu({
 					icon: SparklesIcon,
 					onSelect: () => {
 						handleOpenChange(false);
+						// 首页不停靠助手侧栏：交给助手的话开一段新对话，在首页居中展开。
+						if (home) {
+							workspace.requestCopilot({
+								kind: "ask",
+								fresh: true,
+								surface: "stage",
+								text: trimmed,
+							});
+							void navigate({ to: "/", search: { chat: "new" } });
+							return;
+						}
 						workspace.requestCopilot({ kind: "ask", text: trimmed });
 					},
 				},
@@ -194,13 +209,7 @@ export function GlobalCommandMenu({
 							icon: SparklesIcon,
 							onSelect: () => {
 								handleOpenChange(false);
-								workspace?.openSession(record.sessionId);
-								if (record.latestTurnId)
-									void navigate({
-										to: "/s/$turnId",
-										params: { turnId: record.latestTurnId },
-										search: {},
-									});
+								void openSession(record);
 							},
 						}
 					: {
@@ -223,11 +232,11 @@ export function GlobalCommandMenu({
 			keywords: "home search new 新搜索 新对话 首页",
 			icon: SquarePenIcon,
 			onSelect: () => {
-				if (copilot) workspace?.openSession(null);
-				void navigate({ to: "/" });
+				if (copilot) workspace?.selectSession(null);
+				void navigate({ to: "/", search: {} });
 			},
 		},
-		...(copilot && workspace
+		...(copilot && workspace && !home
 			? [
 					{
 						id: "action:copilot",

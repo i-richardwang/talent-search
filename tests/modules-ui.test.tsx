@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import type { PoolAccess } from "#/kernel/auth";
 import type { HistoryItem, HistoryPage } from "#/kernel/history";
 import type { ModuleSet } from "#/kernel/modules";
+import type { CopilotPageContext } from "#/kernel/workspace-ops";
 
 const { MotionGlobalConfig } = await import("motion/react");
 // happy-dom 的动画不会结束，卸载弹窗时取消动画会抛未处理的拒绝。
@@ -14,7 +15,7 @@ MotionGlobalConfig.skipAnimations = true;
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { isNotFound } = await import("@tanstack/react-router");
+const { isNotFound, useLocation } = await import("@tanstack/react-router");
 const { WorkspaceContextProvider } = await import(
 	"#/components/workspace-context"
 );
@@ -712,7 +713,7 @@ const { PageHeader } = await import("#/routes/-components/page-header");
 const { AppShell } = await import("#/routes/-components/app-shell");
 const { navPrefsOf } = await import("#/routes/-lib/nav-prefs");
 
-test("首页与页头随账号能力切换，快捷跳转始终可用", () => {
+test("首页与页头随账号能力切换，首页不放助手开关，快捷跳转始终可用", () => {
 	for (const modules of [SEARCH, POOL_COPILOT, WORKBENCH]) {
 		const home = (asked?: "keyword") =>
 			html(
@@ -734,7 +735,21 @@ test("首页与页头随账号能力切换，快捷跳转始终可用", () => {
 			initial,
 			modules.copilot ? /搜索方式：AI 助手/ : /搜索方式：AI 搜索/,
 		);
-		assert.equal(initial.includes('aria-label="AI 助手"'), modules.copilot);
+		assert.doesNotMatch(
+			initial,
+			/aria-label="AI 助手"/,
+			"首页只有中间那一个输入框，页头不再放助手开关",
+		);
+		assert.equal(
+			html(
+				modules,
+				<WorkspaceContextProvider>
+					<PageHeader title="人才搜索" />
+				</WorkspaceContextProvider>,
+				"/s/t1",
+			).includes('aria-label="AI 助手"'),
+			modules.copilot,
+		);
 		assert.match(home("keyword"), /搜索方式：关键词搜索/);
 	}
 	assert.doesNotMatch(
@@ -743,19 +758,21 @@ test("首页与页头随账号能力切换，快捷跳转始终可用", () => {
 			<WorkspaceContextProvider>
 				<PageHeader title="人才搜索" />
 			</WorkspaceContextProvider>,
-			"/",
+			"/s/t1",
 			{ role: "user", poolAccess: "read" },
 		),
 		/AI 助手/,
 	);
 });
 
-test("助手开关与详情路由互不干扰", async () => {
+test("助手开关与详情路由互不干扰；首页即使记着展开也不出现侧栏", async () => {
 	const host = await mount(
 		WORKBENCH,
 		<WorkspaceContextProvider>
 			<PageHeader title="搜索" />
 		</WorkspaceContextProvider>,
+		undefined,
+		"/s/t1",
 	);
 	const toggle = host.querySelector<HTMLButtonElement>(
 		'button[aria-label="AI 助手"]',
@@ -774,6 +791,7 @@ test("助手开关与详情路由互不干扰", async () => {
 				</AppShell>
 			</Routed>,
 		);
+	assert.doesNotMatch(shell("/"), /aria-pressed="true"/);
 	assert.match(shell("/s/t1"), /aria-pressed="true"/);
 	assert.match(shell("/s/t1/p/p1"), /aria-pressed="true"/);
 	assert.match(shell("/candidates/p1"), /aria-pressed="true"/);
@@ -835,6 +853,8 @@ test("桌面助手与画布并排，补充需求可直接填写，切换选人�
 			<AppShell>
 				<Canvas />
 			</AppShell>,
+			undefined,
+			"/s/t1",
 		);
 		const click = async (label: string) => {
 			const control = Array.from(host.querySelectorAll("button")).find(
@@ -853,6 +873,13 @@ test("桌面助手与画布并排，补充需求可直接填写，切换选人�
 		await click("选人");
 		assert.match(panel.textContent ?? "", /已选 1 人/);
 		assert.equal(panel.querySelector("textarea")?.value, "带过团队");
+		const dismiss = panel.querySelector<HTMLButtonElement>(
+			'button[aria-label="移除 已选 1 人"]',
+		);
+		assert.ok(dismiss, "带给助手的页面信息可以逐条划掉");
+		await act(async () => dismiss.click());
+		assert.doesNotMatch(panel.textContent ?? "", /已选 1 人/);
+		assert.equal(panel.querySelector("textarea")?.value, "带过团队");
 	} finally {
 		globalThis.matchMedia = media;
 	}
@@ -868,6 +895,8 @@ test("窄屏只挂载助手抽屉，关闭后回到画布", async () => {
 			<AppShell>
 				<PageHeader title="搜索" />
 			</AppShell>,
+			undefined,
+			"/s/t1",
 		);
 		const toggle = host.querySelector<HTMLButtonElement>(
 			'button[aria-label="AI 助手"]',
@@ -945,12 +974,23 @@ test("导航把对话和独立搜索列在同一组最近记录里，直出就�
 	assert.match(visibleText(markup), /最近记录.*推荐算法对话.*独立搜索/);
 });
 
-test("点开历史里的一段对话：选中它并打开助手", async () => {
+function Where() {
+	const { href } = useLocation();
+	return <output data-where>{href}</output>;
+}
+
+test("点开历史里的一段对话：只聊过天的在首页居中展开，搜过人的回到名单并打开助手", async () => {
+	const SEARCHED: HistoryItem = {
+		...SESSION,
+		latestTurnId: "t7",
+		sessionId: "b",
+		title: "带过团队的后端",
+	};
 	let selected: string | null = null;
 	let opened = false;
 	const host = await mount(
 		WORKBENCH,
-		<StaticHistory page={PAGE}>
+		<StaticHistory page={{ ...PAGE, rows: [...PAGE.rows, SEARCHED] }}>
 			<WorkspaceContextProvider
 				onOpenChange={(open) => {
 					opened = open;
@@ -964,16 +1004,48 @@ test("点开历史里的一段对话：选中它并打开助手", async () => {
 				}}
 			>
 				<NavContent />
+				<Where />
 			</WorkspaceContextProvider>
 		</StaticHistory>,
+		undefined,
+		"/lists",
 	);
-	const item = [...host.querySelectorAll("button")].find((el) =>
-		el.textContent?.includes("推荐算法对话"),
-	);
-	assert.ok(item);
-	await act(async () => item.click());
+	const open = async (title: string) => {
+		const item = [...host.querySelectorAll("button")].find((el) =>
+			el.textContent?.includes(title),
+		);
+		assert.ok(item);
+		await act(async () => item.click());
+		return host.querySelector("[data-where]")?.textContent;
+	};
+	assert.equal(await open("推荐算法对话"), "/?chat=a");
 	assert.equal(selected, "a");
+	assert.equal(opened, false);
+	assert.equal(await open("带过团队的后端"), "/s/t7");
+	assert.equal(selected, "b");
 	assert.equal(opened, true);
+});
+
+test("最近记录只点亮正看着的那段对话，换到别的页面不留两处高亮", () => {
+	const nav = (url: string) =>
+		html(
+			WORKBENCH,
+			<StaticHistory page={PAGE}>
+				<WorkspaceContextProvider
+					session={{ activeSessionId: "a", selectSession: () => {} }}
+				>
+					<NavContent />
+				</WorkspaceContextProvider>
+			</StaticHistory>,
+			url,
+		);
+	const lit = (markup: string) =>
+		[...markup.matchAll(/aria-current="page"[^>]*>(.*?)<\/(?:a|button)>/g)].map(
+			(m) => visibleText(m[1] ?? ""),
+		);
+	assert.deepEqual(lit(nav("/lists")), ["寻访清单"]);
+	assert.deepEqual(lit(nav("/")), ["新对话"]);
+	assert.deepEqual(lit(nav("/?chat=a")), ["推荐算法对话"]);
 });
 
 test("助手画布保留没有选项的理解说明", async () => {
@@ -1088,4 +1160,141 @@ test("快捷命令只给一个 AI 入口", async () => {
 	const popup = document.querySelector(".ui-command-popup");
 	assert.match(popup?.textContent ?? "", /交给 AI 助手：「推荐算法」/);
 	assert.doesNotMatch(popup?.textContent ?? "", /发起 AI 搜索/);
+});
+
+test("首页只有一个输入框；在首页聊天时助手在中间展开，不出现右侧侧栏", async () => {
+	const media = globalThis.matchMedia;
+	globalThis.matchMedia = (query) =>
+		media(query.includes("64rem") ? "(min-width: 1px)" : query);
+	const home = (url: string) =>
+		mount(
+			WORKBENCH,
+			<AppShell>
+				<HomeScreen
+					asked={undefined}
+					error={null}
+					onQuery={() => true}
+					understanding
+				/>
+				<Where />
+			</AppShell>,
+			undefined,
+			url,
+		);
+	try {
+		const plain = await home("/");
+		await act(async () => {
+			await import("#/routes/-components/global-right-panel");
+		});
+		assert.equal(plain.querySelector('[aria-label="AI 助手"]'), null);
+		assert.equal(plain.querySelectorAll("textarea").length, 1);
+		assert.equal(
+			plain
+				.querySelector(".ui-app-workspace")
+				?.hasAttribute("data-stage-active"),
+			false,
+		);
+
+		const chatting = await home("/?chat=new");
+		await act(async () => {
+			await import("#/routes/-components/global-right-panel");
+		});
+		assert.equal(chatting.querySelector('aside[aria-label="AI 助手"]'), null);
+		assert.ok(
+			chatting
+				.querySelector(".ui-app-workspace")
+				?.hasAttribute("data-stage-active"),
+		);
+		const stage = chatting.querySelector(
+			'.ui-app-workspace-stage > section[aria-label="AI 助手"]',
+		);
+		assert.ok(stage, "对话投在工作区中间的舞台上");
+		assert.ok(stage.querySelector('textarea[aria-label="发送给 AI 助手"]'));
+		assert.equal(
+			stage.querySelector('button[aria-label="收起 AI 助手"]'),
+			null,
+		);
+		const back = stage.querySelector<HTMLButtonElement>(
+			'button[aria-label="返回首页"]',
+		);
+		assert.ok(back);
+		await act(async () => back.click());
+		assert.equal(chatting.querySelector("[data-where]")?.textContent, "/");
+		assert.equal(chatting.querySelector('[aria-label="AI 助手"]'), null);
+	} finally {
+		globalThis.matchMedia = media;
+	}
+});
+
+test("助手的开场随页面变化，用语都是业务说法；页眉可以切到历史对话", async () => {
+	const { CopilotWelcome } = await import(
+		"#/routes/-components/copilot-welcome"
+	);
+	const { CopilotToolbar } = await import(
+		"#/routes/-components/copilot-toolbar"
+	);
+	const abilities = abilitiesOf(
+		{ role: "admin", poolAccess: "operate" },
+		WORKBENCH,
+	);
+	const welcome = (context: CopilotPageContext) =>
+		visibleText(
+			renderToStaticMarkup(
+				<CopilotWelcome
+					abilities={abilities}
+					context={context}
+					onPick={() => {}}
+				/>,
+			),
+		);
+	const person: CopilotPageContext = {
+		page: "person",
+		personId: "X1",
+		personName: "林候选",
+	};
+	const selection: CopilotPageContext = {
+		page: "search",
+		turnId: "t1",
+		selectedPeople: [{ personId: "X1", name: "林候选" }],
+	};
+	const scenes: CopilotPageContext[] = [
+		{ page: "other" },
+		person,
+		{ page: "list", listId: "l1", listName: "核心研发储备" },
+		selection,
+		{ page: "follow-ups" },
+		{ page: "candidates" },
+	];
+	for (const context of scenes)
+		assert.deepEqual(internalWordsIn(welcome(context)), [], context.page);
+	assert.match(welcome(person), /林候选.*提炼经历亮点/);
+	assert.match(welcome(selection), /已选中 1 位人选.*对比已选人选/);
+
+	const picked: string[] = [];
+	const host = await mount(
+		WORKBENCH,
+		<StaticHistory page={PAGE}>
+			<CopilotToolbar
+				hasMessages
+				onClose={() => {}}
+				onNew={() => {}}
+				onSelect={(session) => picked.push(session.sessionId)}
+				session={null}
+			/>
+		</StaticHistory>,
+		undefined,
+		"/candidates",
+	);
+	const history = host.querySelector<HTMLButtonElement>(
+		'button[aria-label="历史对话"]',
+	);
+	assert.ok(history, "有历史对话时页眉给出切换入口");
+	await act(async () => history.click());
+	const item = [...document.querySelectorAll("button")].find((el) =>
+		el.textContent?.includes("推荐算法对话"),
+	);
+	assert.ok(item);
+	assert.doesNotMatch(document.body.textContent ?? "", /独立搜索/);
+	await act(async () => item.click());
+	assert.deepEqual(picked, ["a"]);
 });

@@ -1,0 +1,46 @@
+# 应用与 PostgreSQL 17。配置读取同目录 .env（参照 .env.example）；
+# POSTGRES_PASSWORD 写在 .env 中，DATABASE_URL 由下方拼出。
+# 可按需在 .env 指定 POSTGRES_DB（默认 talent），便于新库切换与回退。
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: talent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?在 .env 里设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-talent}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # 仅向宿主机本机开放，供备份与维护
+    ports:
+      - "127.0.0.1:5432:5432"
+    shm_size: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U talent -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    image: talent-search
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://talent:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-talent}
+      TALENT_FILES_DIR: /var/lib/talent-search/resumes
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - resumes:/var/lib/talent-search/resumes
+    ports:
+      - "${APP_PORT:-3100}:3100"
+    # 收尾要等在跑的运行写下结束状态、后台任务让出队列，默认的 10 秒不够。
+    stop_grace_period: 1m
+
+volumes:
+  pgdata:
+  resumes:
