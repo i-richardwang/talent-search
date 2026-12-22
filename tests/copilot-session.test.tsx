@@ -102,6 +102,22 @@ function Probe() {
 	return null;
 }
 
+async function waitFor<T>(
+	read: () => T | undefined,
+	message: string,
+	timeoutMs = 2_000,
+): Promise<T> {
+	const deadline = Date.now() + timeoutMs;
+	for (;;) {
+		const value = read();
+		if (value !== undefined) return value;
+		if (Date.now() >= deadline) assert.fail(message);
+		await act(async () => {
+			await new Promise((done) => setTimeout(done, 10));
+		});
+	}
+}
+
 async function ask(text: string) {
 	await act(async () =>
 		root.render(
@@ -119,10 +135,8 @@ async function ask(text: string) {
 	);
 	await act(async () => {
 		workspace?.requestCopilot({ kind: "ask", text });
-		await new Promise((done) => setTimeout(done, 5));
 	});
-	const [stream] = streams;
-	assert.ok(stream, "没有发出提问");
+	const stream = await waitFor(() => streams[0], "没有发出提问");
 	assert.equal(stream.method, "POST");
 	await stream.send(1, { type: "session", session: SESSION });
 	return stream;
@@ -174,11 +188,7 @@ test("流中途断开：带着最后的序号续读同一段对话，不重发�
 	const stream = await ask("找推荐算法");
 	await stream.send(4, { type: "text", text: "前半句，" });
 	await stream.drop();
-	await act(async () => {
-		await new Promise((done) => setTimeout(done, 600));
-	});
-	const again = streams[1];
-	assert.ok(again, "断线后没有续读");
+	const again = await waitFor(() => streams[1], "断线后没有续读");
 	assert.equal(again.method, "GET");
 	assert.equal(again.url, `/api/copilot?sessionId=${SESSION.id}&afterSeq=4`);
 	await again.send(5, { type: "text", text: "后半句。" });
