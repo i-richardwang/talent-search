@@ -15,6 +15,7 @@ import {
 	claimDeriveInputs,
 	claimReviewBatch,
 	type DeriveInputs,
+	isReviewWordOpen,
 	saveDeriveAnswer,
 	submitReviewItem,
 } from "#/capabilities/corpus/work-queue";
@@ -142,6 +143,9 @@ const solveReview: CorpusSolver["review"] = async (
 	let unable = 0;
 	try {
 		await concurrently(words, CONCURRENCY, async (word, failed) => {
+			// 领题到获得并发槽之间可能发生人员删除或退回：送进 blind 前即时复核分享资格。
+			if (signal.aborted || !(await isReviewWordOpen(word.id, guide.identity)))
+				return;
 			const judgment = await answerWord(
 				guide.text,
 				word,

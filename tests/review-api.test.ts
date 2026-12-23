@@ -87,6 +87,19 @@ test("判定已持久化时，调度故障不把接收结果改成失败", async
 	const restore = external();
 	const logged = mock.method(console, "error", () => {});
 	try {
+		await seed([
+			{
+				personId: "R000",
+				name: "合成调度人",
+				segments: [
+					{
+						kind: "external",
+						months: 12,
+						extracted: { skills: ["合成调度能力"] },
+					},
+				],
+			},
+		]);
 		const id = await queue("合成调度能力", 3);
 		const handlers = Route.options.server?.handlers;
 		assert.ok(handlers && typeof handlers !== "function");

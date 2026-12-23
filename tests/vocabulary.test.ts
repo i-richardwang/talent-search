@@ -11,7 +11,7 @@ const { reviewVersion, GUIDE } = await import(
 	"#/capabilities/corpus/review-guide"
 );
 const { read, sendBack } = await import("#/capabilities/corpus/vocabulary");
-const { openWords, submitPlacement } = await import(
+const { openWords, submitPlacement, submitPlacementIn } = await import(
 	"#/capabilities/corpus/judgment"
 );
 const { review } = await import("#/capabilities/corpus/review");
@@ -99,13 +99,7 @@ async function openList(): Promise<string[]> {
 }
 
 function submitWord(id: number, judge: string, judgment: unknown) {
-	return pool
-		.connect()
-		.then((connection) =>
-			submitPlacement(connection, id, reviewVersion(), judge, judgment).finally(
-				() => connection.release(),
-			),
-		);
+	return submitPlacement(id, reviewVersion(), judge, judgment);
 }
 
 // 和产品里的退回重判一样：词退回待判，它原来的判定一起作废。
@@ -767,17 +761,11 @@ describe("退回重新判定", () => {
 				})),
 			);
 			for (const question of await openWords(connection, reviewVersion())) {
-				await submitPlacement(
-					connection,
-					question.id,
-					reviewVersion(),
-					"agent:test",
-					{
-						kind: "同一件事",
-						target: question.near[0]?.word,
-						why: "合成同义链",
-					},
-				);
+				await submitPlacement(question.id, reviewVersion(), "agent:test", {
+					kind: "同一件事",
+					target: question.near[0]?.word,
+					why: "合成同义链",
+				});
 				await applyJudgments(report);
 			}
 			await renameItems(report);
@@ -843,17 +831,11 @@ describe("退回重新判定", () => {
 				for (const word of order) {
 					const question = questions.find((one) => one.word === word);
 					assert.ok(question);
-					await submitPlacement(
-						connection,
-						question.id,
-						reviewVersion(),
-						"agent:test",
-						{
-							kind: word === "甲" ? "自成一项" : "同一件事",
-							target: word === "甲" ? "" : target,
-							why: "纠正旧别名",
-						},
-					);
+					await submitPlacement(question.id, reviewVersion(), "agent:test", {
+						kind: word === "甲" ? "自成一项" : "同一件事",
+						target: word === "甲" ? "" : target,
+						why: "纠正旧别名",
+					});
 					await applyJudgments(report);
 				}
 				const table = await read(connection);
@@ -870,17 +852,11 @@ describe("退回重新判定", () => {
 				]);
 				const [next] = await openWords(connection, reviewVersion());
 				assert.ok(next);
-				await submitPlacement(
-					connection,
-					next.id,
-					reviewVersion(),
-					"agent:test",
-					{
-						kind: "同一件事",
-						target: "丁",
-						why: "继续合并新同义关系",
-					},
-				);
+				await submitPlacement(next.id, reviewVersion(), "agent:test", {
+					kind: "同一件事",
+					target: "丁",
+					why: "继续合并新同义关系",
+				});
 				await applyJudgments(report);
 				const merged = await read(connection);
 				assert.equal(merged.get("甲")?.canonical, "甲");
@@ -978,13 +954,11 @@ describe("退回重新判定", () => {
 			});
 			for (const question of old) {
 				assert.equal(
-					await submitPlacement(
-						connection,
-						question.id,
-						reviewVersion(),
-						"agent:test",
-						{ kind: "自成一项", target: "", why: "合成" },
-					),
+					await submitPlacement(question.id, reviewVersion(), "agent:test", {
+						kind: "自成一项",
+						target: "",
+						why: "合成",
+					}),
 					question.word === "培训" ? "missing" : "accepted",
 				);
 			}
@@ -1256,4 +1230,172 @@ test("已入队的词或参考词后来掉到只剩一人时，领题立刻拦�
 		if (before === undefined) delete process.env.REVIEW_JUDGE;
 		else process.env.REVIEW_JUDGE = before;
 	}
+});
+
+test("领题后排队等并发槽期间失去分享资格的词与参考词，轮到发送前被拦下，不进 blind", async () => {
+	await seedTable([]);
+	const { collect } = await import("#/capabilities/corpus/judgment");
+	const fillers = Array.from({ length: 8 }, (_, i) => `并发槽${i}号`);
+	await seed([
+		{
+			personId: "slot-skill",
+			name: "合成并发槽",
+			segments: [
+				{ kind: "external", months: 12, extracted: { skills: fillers } },
+			],
+		},
+		{
+			personId: "slot-drop-1",
+			name: "合成失格甲",
+			segments: [{ kind: "external", months: 12, title: "并发失效岗" }],
+		},
+		{
+			personId: "slot-drop-2",
+			name: "合成失格乙",
+			segments: [{ kind: "external", months: 12, title: "并发失效岗" }],
+		},
+		{
+			personId: "slot-peer-1",
+			name: "合成同行甲",
+			segments: [{ kind: "external", months: 12, title: "并发失效同行" }],
+		},
+		{
+			personId: "slot-peer-2",
+			name: "合成同行乙",
+			segments: [{ kind: "external", months: 12, title: "并发失效同行" }],
+		},
+	]);
+	// 先入队 8 个占满并发槽的技能，再入队第 9、10 题（待判词自身失格、参考词失格）。
+	await collect(pool, reviewVersion(), [
+		...fillers.map((word) => ({ word, people: 1, writers: 1, near: [] })),
+		{ word: "并发失效岗", people: 2, writers: 2, near: [] },
+		{
+			word: "并发失效同行",
+			people: 2,
+			writers: 2,
+			near: [{ word: "并发失效岗", people: 2 }],
+		},
+	]);
+	let active = 0;
+	let releaseSlots: (() => void) | undefined;
+	const gate = new Promise<void>((resolve) => {
+		releaseSlots = resolve;
+	});
+	const asked: string[] = [];
+	const restore = answerChat(async (_system, prompt) => {
+		asked.push(prompt);
+		active++;
+		if (active === 8) {
+			// 前 8 题全部占住并发槽时删掉一人，使第 9 题自身和第 10 题参考词同时失去分享资格。
+			await pool.query("delete from person where person_id = 'slot-drop-2'");
+			releaseSlots?.();
+		} else if (active < 8) {
+			await gate;
+		}
+		return { kind: "自成一项", target: "", why: "合成并发槽" };
+	});
+	try {
+		await solveOnce();
+	} finally {
+		releaseSlots?.();
+		restore();
+	}
+	assert.deepEqual(asked.map(askedWord).sort(), fillers.sort());
+	assert.ok(
+		!asked.join("\n").includes("并发失效岗"),
+		`失格词与失格参考词绝不能发进 blind：${asked.join("\n---\n")}`,
+	);
+});
+
+test("退回重判与迟到提交并发交错：行锁序列化，旧回答绝不会污染重收后的同名新题", async () => {
+	const { collectWords } = await import("#/capabilities/corpus/vocabulary");
+	await seedTable([["并发重判词", "并发重判词", JUDGED]]);
+	await seed([
+		{
+			personId: "race-1",
+			name: "合成竞态人",
+			segments: [
+				{
+					kind: "external",
+					months: 12,
+					extracted: { skills: ["并发重判词"] },
+				},
+			],
+		},
+	]);
+	const noop = () => {};
+
+	// 场景一：旧提交先锁住队列行，退回重判必须等它提交后再一并清掉旧行与刚写入的结论。
+	await pool.query(
+		"update term set reviewed_at = null where word = '并发重判词'",
+	);
+	await collectWords(noop);
+	const first = await openWord("并发重判词");
+	assert.ok(first);
+	const conn1 = await client();
+	try {
+		await conn1.query("begin");
+		assert.equal(
+			await submitPlacementIn(conn1, first.id, reviewVersion(), "agent:old", {
+				kind: "不是能力",
+				target: "",
+				why: "旧提交",
+			}),
+			"accepted",
+		);
+		let sendBackDone = false;
+		const sending = sendBack(noop, {
+			scope: "term",
+			word: "并发重判词",
+			branch: false,
+		}).then(() => {
+			sendBackDone = true;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		assert.equal(sendBackDone, false, "旧提交持行锁期间退回重判必须等待");
+		await conn1.query("commit");
+		await sending;
+	} finally {
+		await conn1.query("rollback").catch(() => {});
+		conn1.release();
+	}
+	await collectWords(noop);
+	const reopened = await openWord("并发重判词");
+	assert.ok(reopened, "重收后的同名新题仍处于待判，未被旧提交劫持");
+	assert.equal(reopened.inputKey, first.inputKey);
+	assert.equal(
+		(
+			await pool.query(
+				"select from conclusion where kind = 'review' and output ->> 'word' = '并发重判词'",
+			)
+		).rowCount,
+		0,
+	);
+
+	// 场景二：退回重判先删行并持锁，迟到提交阻塞直至其提交，醒来后返回 missing 且不写结论。
+	const conn2 = await client();
+	let latePromise: Promise<string>;
+	try {
+		await conn2.query("begin");
+		await conn2.query("delete from review_word where id = $1", [reopened.id]);
+		latePromise = submitPlacement(reopened.id, reviewVersion(), "agent:late", {
+			kind: "不是能力",
+			target: "",
+			why: "迟到提交",
+		});
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		await conn2.query("commit");
+	} finally {
+		await conn2.query("rollback").catch(() => {});
+		conn2.release();
+	}
+	assert.equal(await latePromise, "missing");
+	assert.equal(
+		(
+			await pool.query(
+				"select from conclusion where kind = 'review' and output ->> 'word' = '并发重判词'",
+			)
+		).rowCount,
+		0,
+	);
 });

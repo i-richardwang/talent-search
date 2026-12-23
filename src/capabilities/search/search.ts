@@ -12,6 +12,7 @@ import {
 	type KeywordField,
 	parseKeyword,
 } from "#/kernel/search/keywords";
+import { ORDINAL_STREAM } from "#/kernel/search/ordinal";
 import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import type { SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome, Suggestion } from "#/kernel/search/result";
@@ -141,9 +142,15 @@ export async function lookupNames(
 	});
 }
 
+const ORDINAL_SCALE: Readonly<Record<string, string>> = {
+	"person.level_band": ORDINAL_STREAM.level,
+	"person.education": ORDINAL_STREAM.education,
+	"education.education": ORDINAL_STREAM.education,
+};
+
 /**
  * 枚举一列的取值与人数，结果供查询理解使用（blind 区）。
- * 只有系统封闭字典或受 scale 约束的有序档位可单人列出；来源自由填写的列须满足 BLIND_MIN_PEOPLE。
+ * 只有系统封闭字典或经 scale 核验的有序档位可单人列出；来源自由填写的列须满足 BLIND_MIN_PEOPLE。
  */
 export async function valuesOf(
 	store: DbExecutor,
@@ -154,8 +161,13 @@ export async function valuesOf(
 	const declared = columnOf(relation, column);
 	const col = sql`t.${sql.identifier(column)}`;
 	const rank = rankOf(relation, column);
+	const scaleStream =
+		declared?.values === "ordinal"
+			? (stream ?? ORDINAL_SCALE[`${relation}.${column}`])
+			: undefined;
 	const closed =
-		declared?.values === "closed" || declared?.values === "ordinal";
+		declared?.values === "closed" ||
+		(declared?.values === "ordinal" && Boolean(scaleStream));
 	const value =
 		declared?.type === "text[]"
 			? sql`unnest(${col})`
@@ -168,6 +180,11 @@ export async function valuesOf(
 			["", ...NOT_A_VALUE].map((v) => sql`${v}`),
 			sql`, `,
 		)}) ${stream ? sql`and t.stream = ${stream}` : sql``}
+		${
+			scaleStream
+				? sql`and exists (select from ${sql.identifier(catalogSchema())}.scale s where s.stream = ${scaleStream} and s.value = v.name)`
+				: sql``
+		}
 		group by 1
 		${closed ? sql`` : sql`having count(distinct t.person_id) >= ${BLIND_MIN_PEOPLE}`}
 		order by ${rank ? sql`min(t.${sql.identifier(rank)}), ` : sql``}people desc, name`);

@@ -933,9 +933,14 @@ describe("算法、定价与外卖一起搜", () => {
 	});
 
 	test("含扩展汉字、SQL 字符数未超但 JS UTF-16 长度超限的名称不进联想", async () => {
+		const { KEYWORD_RULES } = await import("#/kernel/search/keywords");
 		const astral = "𠮷"; // 1 个 Unicode 码点，2 个 UTF-16 码元
-		const tooLongTitle = `扩展岗${astral.repeat(30)}`; // 33 码点 <= 40，但 JS 长度 63 > 40
+		const tooLongTitle = `扩展岗${astral.repeat(12)}`; // 15 码点 <= 24，但 JS 长度 27 > 24
 		const tooLongCompany = `扩展厂${astral.repeat(60)}`; // 63 码点 <= 99，但 JS 长度 123 > 99
+		assert.ok([...tooLongTitle].length <= KEYWORD_RULES.what.max);
+		assert.ok(tooLongTitle.length > KEYWORD_RULES.what.max);
+		assert.ok([...tooLongCompany].length <= KEYWORD_RULES.company.max);
+		assert.ok(tooLongCompany.length > KEYWORD_RULES.company.max);
 		await seed([
 			{
 				personId: "ASTRAL-1",

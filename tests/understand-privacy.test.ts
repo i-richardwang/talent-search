@@ -359,6 +359,12 @@ test("只有一人写过的自由填写目录取值不进入首轮提示词与 d
 		 ('ZQ7309', 'hipo', '2025-02-01', '公用状态')`,
 		[PERSONAL.personId, `${own}状态`],
 	);
+	// 即使历史脏数据在评级流里绕过写入校验落了档外文字，valuesOf 经 scale 核验后也不会放进 blind。
+	await pool.query(
+		`insert into employee_record (person_id, stream, period_start, period_end, value)
+		 values ($1, 'perf', '2025-07-01', '2025-12-31', $2)`,
+		[PERSONAL.personId, `${own}异常档`],
+	);
 
 	const { discover } = await import("#/capabilities/search/discover");
 	for (const [relation, column, shared, stream] of [
@@ -368,6 +374,7 @@ test("只有一人写过的自由填写目录取值不进入首轮提示词与 d
 		["experience", "company_tag", "公用公司档", undefined],
 		["experience", "company_nature", "公用性质", undefined],
 		["status", "value", "公用状态", "hipo"],
+		["rating", "value", "A", "perf"],
 	] as const) {
 		const res = await discover("all", { relation, column, stream });
 		assert.equal(res.kind, "values", `${relation}.${column}`);

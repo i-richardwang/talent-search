@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { BLIND_MIN_PEOPLE } from "#/kernel/trust-zones";
 import { saveConclusions } from "#/platform/db/conclusion";
-import type { Queryable } from "#/platform/db/transaction";
+import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import type { Report } from "./report";
 import { conform } from "./vocabulary-rules";
 
@@ -103,6 +103,25 @@ export async function openWords(
 	return rows.map(pending);
 }
 
+/** 某条队列行当下是否仍存在、未作答且词与全部参考词仍满足分享资格。 */
+export async function isWordOpen(
+	client: Queryable,
+	id: number,
+	fnVersion: string,
+): Promise<boolean> {
+	const { rows } = await client.query<{ ok: boolean }>(
+		`with ${SHAREABLE_WORDS}
+		 select exists (
+		   select from review_word r
+		   where r.id = $1 and r.fn_version = $2
+		     and not exists (select from conclusion c where ${ANSWERED})
+		     and ${ROW_SHAREABLE}
+		 ) as ok`,
+		[id, fnVersion],
+	);
+	return rows[0]?.ok === true;
+}
+
 export async function busyWords(
 	client: Queryable,
 	fnVersion: string,
@@ -148,8 +167,23 @@ export function conformTo(
 
 export type Submission = "accepted" | "invalid" | "missing" | "taken";
 
-/** 判定按这个词和它的参考词核对领域规则后才写成结论；同一个问题先到先得。 */
+/**
+ * 判定在独立短事务内按行锁住 review_word，核对分享资格与领域规则后再写结论：
+ * 退回重判的 forget() 须删同一行 review_word，靠行锁序列化，避免迟到提交写进重收后的同名新题。
+ */
 export async function submitPlacement(
+	id: number,
+	fnVersion: string,
+	judge: string,
+	judgment: unknown,
+): Promise<Submission> {
+	return withTransaction((client) =>
+		submitPlacementIn(client, id, fnVersion, judge, judgment),
+	);
+}
+
+/** 须在事务内调用：持有 review_word 行锁直至提交，供 submitPlacement 与并发测试复用。 */
+export async function submitPlacementIn(
 	client: Queryable,
 	id: number,
 	fnVersion: string,
@@ -157,14 +191,22 @@ export async function submitPlacement(
 	judgment: unknown,
 ): Promise<Submission> {
 	const { rows } = await client.query<
-		Pick<Row, "word" | "near" | "writers" | "input_key"> & { taken: boolean }
+		Pick<Row, "word" | "near" | "writers" | "input_key"> & {
+			taken: boolean;
+			shareable: boolean;
+		}
 	>(
-		`select r.word, r.near, r.writers, r.input_key, exists (select from conclusion c where ${ANSWERED}) as taken
-		 from review_word r where r.id = $1 and r.fn_version = $2`,
+		`with ${SHAREABLE_WORDS}
+		 select r.word, r.near, r.writers, r.input_key,
+		   exists (select from conclusion c where ${ANSWERED}) as taken,
+		   (${ROW_SHAREABLE}) as shareable
+		 from review_word r
+		 where r.id = $1 and r.fn_version = $2
+		 for update of r`,
 		[id, fnVersion],
 	);
 	const row = rows[0];
-	if (!row) return "missing";
+	if (!row?.shareable) return "missing";
 	if (row.taken) return "taken";
 	if (!conformTo(row, judgment)) return "invalid";
 	const saved = await saveConclusions(

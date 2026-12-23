@@ -20,6 +20,7 @@ import {
 } from "./derive-standard";
 import {
 	agentJudge,
+	isWordOpen,
 	modelJudge,
 	openWords,
 	type Question,
@@ -363,6 +364,14 @@ export async function claimReviewBatch(
 	};
 }
 
+export async function isReviewWordOpen(
+	id: number,
+	guideIdentity: string,
+): Promise<boolean> {
+	if (guideIdentity !== reviewVersion()) return false;
+	return isWordOpen(pool, id, guideIdentity);
+}
+
 export type ReviewOutcome =
 	| { ok: true; submission: Submission }
 	| { ok: false; why: string };
@@ -397,7 +406,6 @@ export async function submitReviewItem(
 		return { ok: false, why: "judgment 不是对象" };
 	if (identity !== reviewVersion()) return { ok: true, submission: "missing" };
 	const submission = await submitPlacement(
-		pool,
 		id as number,
 		identity as string,
 		name,
