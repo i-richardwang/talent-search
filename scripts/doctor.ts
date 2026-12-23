@@ -1,7 +1,9 @@
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { parseArgs } from "node:util";
 import { Client } from "pg";
+import { type ModelFacts, probeModel } from "#/agents/probe";
 import { deriveMode, deriveToken } from "#/capabilities/corpus/derive-standard";
 import { reviewJudge, reviewToken } from "#/capabilities/corpus/review-judge";
 import { canWriteWorkspace, deploymentAbilitiesOf } from "#/kernel/auth";
@@ -13,8 +15,12 @@ import {
 	moduleName,
 	resolveDeployment,
 } from "#/kernel/modules";
+import { THINKING_PARAMS } from "#/platform/ai/endpoint";
 import {
 	borrowedTier,
+	type Endpoint,
+	MODEL_PROFILES,
+	type ModelProfile,
 	profileConfigured,
 	profileModel,
 	resolveEndpoint,
@@ -94,6 +100,8 @@ export type FilesFacts = {
 export type Probes = {
 	database(url: string, catalog: string): Promise<DatabaseFacts>;
 	files(dir: string): Promise<FilesFacts>;
+	/** 会真的调用模型并花费用量：只在 --probe-ai 时给出，不给就不测。 */
+	model?(profile: ModelProfile): Promise<ModelFacts>;
 };
 
 const check = (level: Level, label: string, detail: string): Check => ({
@@ -103,6 +111,15 @@ const check = (level: Level, label: string, detail: string): Check => ({
 });
 
 const value = (env: Env, key: string) => env[key]?.trim() || undefined;
+
+/** 配置写错会在解析时抛错：记成这一项的错误，其余各项照查。 */
+function attempt(label: string, run: () => Check): Check {
+	try {
+		return run();
+	} catch (error) {
+		return check("fail", label, messageOf(error));
+	}
+}
 
 function configuredKeys(env: Env, prefix: string) {
 	return Object.keys(env)
@@ -284,75 +301,75 @@ function workspaceEndpoint(env: Env) {
 		: model;
 }
 
+/** 对齐没有单独配置模型时与抽取相同，只报一个。 */
+function deriveModels(env: Env): string {
+	const extract = profileModel("extract", env);
+	const align = profileModel("align", env);
+	return align === extract ? extract : `${extract}，对齐用 ${align}`;
+}
+
 function engineChecks(env: Env): Check[] {
-	const checks: Check[] = [
-		profileConfigured("understanding", env)
-			? check(
+	return [
+		attempt("AI 搜索", () =>
+			profileConfigured("understanding", env)
+				? check(
+						"ok",
+						"AI 搜索",
+						`已配置，模型 ${value(env, "LLM_MODEL")}，核验单次请求超时 ${resolveEndpoint("assess", env).timeoutMs} 毫秒，每次核验最多并发 ${verificationConcurrency(env).pass} 次请求，整个进程最多 ${verificationConcurrency(env).requests} 次`,
+					)
+				: check(
+						"warn",
+						"AI 搜索",
+						"未配置 LLM_BASE_URL 与 LLM_MODEL，只开放关键词搜索",
+					),
+		),
+		attempt("经历解析", () => {
+			const mode = deriveMode(env);
+			if (mode === "model")
+				return check(
 					"ok",
-					"AI 搜索",
-					`已配置，模型 ${value(env, "LLM_MODEL")}，核验单次请求超时 ${resolveEndpoint("assess", env).timeoutMs} 毫秒，每次核验最多并发 ${verificationConcurrency(env).pass} 次请求，整个进程最多 ${verificationConcurrency(env).requests} 次`,
-				)
-			: check(
+					"经历解析",
+					`AI 抽取能力并对齐岗位序列，模型 ${deriveModels(env)}`,
+				);
+			if (mode === "text")
+				return check(
 					"warn",
-					"AI 搜索",
-					"未配置 LLM_BASE_URL 与 LLM_MODEL，只开放关键词搜索",
-				),
-	];
-	try {
-		const mode = deriveMode(env);
-		checks.push(
-			mode === "model"
-				? check(
-						"ok",
+					"经历解析",
+					"未配置 EXTRACT_BASE_URL 与 EXTRACT_MODEL，只按经历原文检索，不抽取能力",
+				);
+			return deriveToken(env)
+				? check("ok", "经历解析", "由外部服务经 /api/derive 解析")
+				: check(
+						"fail",
 						"经历解析",
-						`AI 抽取能力并对齐岗位序列，模型 ${profileModel("extract", env)}`,
-					)
-				: mode === "text"
-					? check(
-							"warn",
-							"经历解析",
-							"未配置 EXTRACT_BASE_URL 与 EXTRACT_MODEL，只按经历原文检索，不抽取能力",
-						)
-					: deriveToken(env)
-						? check("ok", "经历解析", "由外部服务经 /api/derive 解析")
-						: check(
-								"fail",
-								"经历解析",
-								"DERIVE_MODE=external 需要 DERIVE_TOKEN，且不能与 REVIEW_TOKEN 相同",
-							),
-		);
-	} catch (error) {
-		checks.push(check("fail", "经历解析", messageOf(error)));
-	}
-	try {
-		const judge = reviewJudge(env);
-		checks.push(
-			judge === "model"
-				? check(
-						"ok",
+						"DERIVE_MODE=external 需要 DERIVE_TOKEN，且不能与 REVIEW_TOKEN 相同",
+					);
+		}),
+		attempt("技能词典整理", () => {
+			const judge = reviewJudge(env);
+			if (judge === "model")
+				return check(
+					"ok",
+					"技能词典整理",
+					`AI 整理，模型 ${profileModel("review", env)}`,
+				);
+			if (judge === "off")
+				return check(
+					"info",
+					"技能词典整理",
+					value(env, "REVIEW_JUDGE") === "off"
+						? "已按 REVIEW_JUDGE=off 关闭"
+						: "未配置抽取端点与整理模型，不运行",
+				);
+			return reviewToken(env)
+				? check("ok", "技能词典整理", "由外部服务经 /api/review 整理")
+				: check(
+						"fail",
 						"技能词典整理",
-						`AI 整理，模型 ${profileModel("review", env)}`,
-					)
-				: judge === "off"
-					? check(
-							"info",
-							"技能词典整理",
-							value(env, "REVIEW_JUDGE") === "off"
-								? "已按 REVIEW_JUDGE=off 关闭"
-								: "未配置抽取端点与整理模型，不运行",
-						)
-					: reviewToken(env)
-						? check("ok", "技能词典整理", "由外部服务经 /api/review 整理")
-						: check(
-								"fail",
-								"技能词典整理",
-								"REVIEW_JUDGE=external 需要 REVIEW_TOKEN，且不能与 DERIVE_TOKEN 相同",
-							),
-		);
-	} catch (error) {
-		checks.push(check("fail", "技能词典整理", messageOf(error)));
-	}
-	return checks;
+						"REVIEW_JUDGE=external 需要 REVIEW_TOKEN，且不能与 DERIVE_TOKEN 相同",
+					);
+		}),
+	];
 }
 
 async function moduleChecks(
@@ -363,24 +380,28 @@ async function moduleChecks(
 	const checks: Check[] = [];
 	if (modules.pool) {
 		checks.push(
-			profileConfigured("resume", env)
-				? check(
-						"ok",
-						"简历解析",
-						`已配置离线视觉端点，模型 ${profileModel("resume", env)}`,
-					)
-				: check(
-						"warn",
-						"简历解析",
-						"未配置 RESUME_BASE_URL 与 RESUME_MODEL，上传的 PDF 简历要手工录入核对，招聘批次导入不受影响",
-					),
-			modules.copilot && profileConfigured("copilot", env)
-				? check("ok", "联系纪要整理", "与 AI 助手共用模型端点")
-				: check(
-						"info",
-						"联系纪要整理",
-						"AI 助手没有开通，登记联系只用手动表单",
-					),
+			attempt("简历解析", () =>
+				profileConfigured("resume", env)
+					? check(
+							"ok",
+							"简历解析",
+							`已配置离线视觉端点，模型 ${profileModel("resume", env)}`,
+						)
+					: check(
+							"warn",
+							"简历解析",
+							"未配置 RESUME_BASE_URL 与 RESUME_MODEL，上传的 PDF 简历要手工录入核对，招聘批次导入不受影响",
+						),
+			),
+			attempt("联系纪要整理", () =>
+				modules.copilot && profileConfigured("copilot", env)
+					? check("ok", "联系纪要整理", "与 AI 助手共用模型端点")
+					: check(
+							"info",
+							"联系纪要整理",
+							"AI 助手没有开通，登记联系只用手动表单",
+						),
+			),
 		);
 		const dir = filesDir(env);
 		checks.push(diagnoseFiles(dir, await probes.files(dir)));
@@ -400,13 +421,15 @@ async function moduleChecks(
 	}
 	if (modules.copilot)
 		checks.push(
-			profileConfigured("copilot", env)
-				? check("ok", moduleName("copilot"), workspaceEndpoint(env))
-				: check(
-						"warn",
-						moduleName("copilot"),
-						"已启用但没有可用的模型端点，页面不显示AI 助手入口；请配置 COPILOT_* 或 LLM_*",
-					),
+			attempt(moduleName("copilot"), () =>
+				profileConfigured("copilot", env)
+					? check("ok", moduleName("copilot"), workspaceEndpoint(env))
+					: check(
+							"warn",
+							moduleName("copilot"),
+							"已启用但没有可用的模型端点，页面不显示AI 助手入口；请配置 COPILOT_* 或 LLM_*",
+						),
+			),
 		);
 	else {
 		const leftover = configuredKeys(env, "COPILOT_");
@@ -463,9 +486,125 @@ async function databaseChecks(
 	);
 }
 
+const PROFILE_LABEL: Record<ModelProfile, string> = {
+	understanding: "搜索理解",
+	assess: "经历核验",
+	extract: "经历抽取",
+	align: "序列对齐",
+	review: "技能词典整理",
+	copilot: "AI 助手",
+	resume: "简历解析",
+};
+
+/** 思考开关换个写法才可能生效：点名该改哪一项配置，以及还能试哪几种。 */
+function otherSpelling(env: Env, { profile, tier, thinkingParam }: Endpoint) {
+	const own = `${profile.toUpperCase()}_THINKING_PARAM`;
+	const key = value(env, own) ? own : `${tier}_THINKING_PARAM`;
+	const others = THINKING_PARAMS.filter((param) => param !== thinkingParam);
+	return `请把 ${key} 从 ${thinkingParam} 换成 ${others.join(" 或 ")} 再试`;
+}
+
+function diagnoseModel(
+	env: Env,
+	label: string,
+	endpoint: Endpoint,
+	{ latencyMs, fault, refusal, reasoningTokens, reasoned }: ModelFacts,
+): Check {
+	const thinking = reasoned || (reasoningTokens ?? 0) > 0;
+	const thought =
+		reasoningTokens !== null
+			? `思考用了 ${reasoningTokens} 个 token`
+			: reasoned
+				? "答复里带了思考内容"
+				: "端点没有回报思考用量";
+	const spent = `模型 ${endpoint.model}，用时 ${latencyMs} 毫秒，${thought}`;
+	if (endpoint.thinking === "off" && thinking)
+		return check(
+			"fail",
+			label,
+			`已设置关闭思考但没有生效：${spent}；${otherSpelling(env, endpoint)}`,
+		);
+	switch (fault) {
+		case null:
+			return endpoint.thinking === "off" && reasoningTokens === null
+				? check("warn", label, `${spent}，无法确认思考已经关闭`)
+				: check("ok", label, spent);
+		case "timeout":
+			return check("fail", label, `${latencyMs} 毫秒内没有等到回复`);
+		case "unreachable":
+			return check("fail", label, `连不上 ${endpoint.tier}_BASE_URL`);
+		case "rejected":
+			return check(
+				"fail",
+				label,
+				`端点拒绝了请求（${refusal}）${
+					endpoint.thinking === "default"
+						? ""
+						: `；如果是不认思考开关，${otherSpelling(env, endpoint)}`
+				}`,
+			);
+		case "truncated":
+			return check(
+				"warn",
+				label,
+				`${spent}，输出上限内还没有调用工具，未能确认工具调用可用`,
+			);
+		default:
+			return check(
+				"fail",
+				label,
+				`${spent}，没有按要求调用工具，需要支持 tool_choice=required 的模型`,
+			);
+	}
+}
+
+/** 没启用的模块不测；配置写错的已在前面逐项报过，这里测不了。 */
+function probeTargets(env: Env, modules: ModuleSet | undefined): Endpoint[] {
+	return MODEL_PROFILES.flatMap((profile) => {
+		if (profile === "copilot" && !modules?.copilot) return [];
+		if (profile === "resume" && !modules?.pool) return [];
+		try {
+			return profileConfigured(profile, env)
+				? [resolveEndpoint(profile, env)]
+				: [];
+		} catch {
+			return [];
+		}
+	});
+}
+
+/** 地址、密钥、模型与思考设置都相同的几档只测一次。 */
+async function modelChecks(
+	env: Env,
+	targets: readonly Endpoint[],
+	probe: NonNullable<Probes["model"]>,
+): Promise<Check[]> {
+	if (targets.length === 0)
+		return [check("info", "实测", "没有可以测的模型端点")];
+	const groups = Map.groupBy(
+		targets,
+		({ baseURL, apiKey, model, thinking, thinkingParam }) =>
+			JSON.stringify([baseURL, apiKey, model, thinking, thinkingParam]),
+	);
+	return Promise.all(
+		[...groups.values()].flatMap(([endpoint, ...same]) => {
+			if (!endpoint) return [];
+			const label = [endpoint, ...same]
+				.map(({ profile }) => PROFILE_LABEL[profile])
+				.join("、");
+			return probe(endpoint.profile).then(
+				(facts) => diagnoseModel(env, label, endpoint, facts),
+				(error) => check("fail", label, messageOf(error)),
+			);
+		}),
+	);
+}
+
+const PROBES: Probes = { database: probeDatabase, files: probeFiles };
+
 export async function runDoctor(
 	env: Env,
-	probes: Probes = { database: probeDatabase, files: probeFiles },
+	probes: Probes = PROBES,
 ): Promise<Section[]> {
 	const deployment = deploymentChecks(env);
 	const database = databaseUrl(env);
@@ -482,6 +621,18 @@ export async function runDoctor(
 					{
 						title: "按模块",
 						checks: await moduleChecks(env, deployment.config.modules, probes),
+					},
+				]
+			: []),
+		...(probes.model
+			? [
+					{
+						title: "模型端点实测",
+						checks: await modelChecks(
+							env,
+							probeTargets(env, deployment.config?.modules),
+							probes.model,
+						),
 					},
 				]
 			: []),
@@ -612,7 +763,13 @@ export async function probeFiles(dir: string): Promise<FilesFacts> {
 }
 
 if (import.meta.main) {
-	const sections = await runDoctor(process.env);
+	const { values } = parseArgs({
+		options: { "probe-ai": { type: "boolean", default: false } },
+	});
+	const sections = await runDoctor(process.env, {
+		...PROBES,
+		...(values["probe-ai"] && { model: probeModel }),
+	});
 	console.log(formatDoctorReport(sections));
 	process.exitCode = doctorPassed(sections) ? 0 : 1;
 }
