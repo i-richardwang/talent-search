@@ -8,7 +8,7 @@ import type {
 	StreamFact,
 } from "#/kernel/search/trace";
 import { activeCatalog } from "#/platform/db/catalog";
-import { catalogSchema } from "#/platform/db/catalog-schema";
+import { catalogExperience, catalogSchema } from "#/platform/db/catalog-schema";
 import { type Scope, withCorpusSnapshot } from "#/platform/db/snapshot";
 import { enabledModules } from "#/platform/runtime/deployment";
 import { lookupNames, valuesOf } from "./search";
@@ -49,7 +49,6 @@ export async function streamFacts(scope: Scope): Promise<StreamFact[]> {
 
 export async function companyFacts(scope: Scope): Promise<CompanyFacts> {
 	return withCorpusSnapshot(scope, async (store) => {
-		const view = sql`${sql.identifier(catalogSchema())}.experience`;
 		const [tree, main, any, circles, natures, coverage] = [
 			await store.execute<{ name: string; parent: string | null }>(
 				sql`select name, parent from industry`,
@@ -66,7 +65,7 @@ export async function companyFacts(scope: Scope): Promise<CompanyFacts> {
 				select count(*)::int as segments,
 					count(company_name)::int as recognized,
 					count(industries)::int as labelled
-				from ${view} where kind = 'external'`),
+				from ${catalogExperience()} where kind = 'external'`),
 		];
 		const peopleOf = (values: typeof main) =>
 			new Map(values.map((v) => [v.name, v.people]));

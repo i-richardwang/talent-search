@@ -44,6 +44,7 @@ import {
 	UNSTATED_ENGAGEMENT,
 } from "#/kernel/search/weights";
 import { escapeLike } from "#/kernel/sql";
+import { catalogExperience } from "#/platform/db/catalog-schema";
 import { compilePredicate, scopeOf } from "#/platform/db/predicate-sql";
 import { restricted, sandboxProblem } from "#/platform/db/sandbox";
 import { experience, personCard } from "#/platform/db/schema";
@@ -224,8 +225,8 @@ const NO_HITS = {
 
 const ofPeople = (personIds?: readonly string[]) =>
 	personIds
-		? sql`and e.person_id = any(${sql.param(personIds)}::text[])`
-		: sql``;
+		? sql`e.person_id = any(${sql.param(personIds)}::text[])`
+		: sql`true`;
 
 async function fetchHits(
 	store: DbExecutor,
@@ -249,8 +250,8 @@ async function fetchHits(
 		) as q(cond, phrase_id)
 		join experience_phrase ep on ep.phrase_id = q.phrase_id
 		join phrase ph on ph.id = ep.phrase_id
-		join experience e on e.id = ep.experience_id
-		where not e.unemployed ${ofPeople(personIds)}
+		join ${catalogExperience()} e on e.id = ep.experience_id
+		where ${ofPeople(personIds)}
 		group by q.cond`);
 	return new Map(rows.map((row) => [row.cond, row]));
 }
@@ -283,7 +284,7 @@ async function fetchVerdicts(
 		else if (ids)
 			listed.push(sql`
 				select ${cond}::int as cond, e.id, ${verdictKeySql(seek.criterion)} as key
-				from experience e where e.id = any(${ids}::int[]) and not e.unemployed`);
+				from experience e where e.id = any(${ids}::int[])`);
 	}
 	if (listed.length > 0) {
 		const { rows } = await store.execute<{
@@ -308,7 +309,7 @@ async function fetchVerdicts(
 		const contents = [...new Set(known.map((row) => row.content))];
 		const { rows } = await store.execute<{ id: number; content: string }>(sql`
 			select e.id, ${SEGMENT_CONTENT} as content from experience e
-			where not e.unemployed ${ofPeople(personIds)}
+			where e.id in (select id from ${catalogExperience()}) and ${ofPeople(personIds)}
 				and ${SEGMENT_CONTENT} = any(${sql.param(contents)}::text[])`);
 		const segments = Map.groupBy(rows, (row) => row.content);
 		for (const { cond, content, output } of known)

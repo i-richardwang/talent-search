@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
 import type { Seek } from "#/kernel/search/query";
+import { catalogExperience } from "#/platform/db/catalog-schema";
 import type { DbExecutor } from "#/platform/db/snapshot";
 
 export type MatchedPhrases = { phraseIds: number[] } | { problem: string };
@@ -52,9 +53,9 @@ async function matchPhrases(
 	const own = personIds
 		? sql`own as materialized (
 				select p.id, p.text from phrase p where p.id in (
-					select ep.phrase_id from experience e
+					select ep.phrase_id from ${catalogExperience()} e
 					join experience_phrase ep on ep.experience_id = e.id
-					where e.person_id = any(${sql.param(personIds)}::text[]) and not e.unemployed)
+					where e.person_id = any(${sql.param(personIds)}::text[]))
 			),`
 		: sql``;
 	const result = await matching(store, () =>

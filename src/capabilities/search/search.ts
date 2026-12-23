@@ -18,7 +18,7 @@ import type {
 import { RESULT_PAGE } from "#/kernel/search/weights";
 import { escapeLike } from "#/kernel/sql";
 import { MAX_TERM_LEN } from "#/kernel/term";
-import { catalogSchema } from "#/platform/db/catalog-schema";
+import { catalogExperience, catalogSchema } from "#/platform/db/catalog-schema";
 import { SHORT_ROUTES } from "#/platform/db/schema";
 import {
 	type DbExecutor,
@@ -64,7 +64,7 @@ export async function findPhrases(
 						select p.id, ep.route, e.person_id
 						from phrase p
 						join experience_phrase ep on ep.phrase_id = p.id
-						join experience e on e.id = ep.experience_id and not e.unemployed
+						join ${catalogExperience()} e on e.id = ep.experience_id
 						where p.text ~* ${pattern}
 					), said as (
 						select h.id, count(distinct h.person_id)::int as people
@@ -116,8 +116,8 @@ export async function lookupNames(
 				field === "school"
 					? sql`select p.school as name, p.person_id from ${schoolRelation} p
 						where ${anyLike([name], [sql`p.school`])}`
-					: sql`select ${PLACE_NAME[field]} as name, e.person_id from experience e
-						where not e.unemployed and ${placeLike(field, [name])}`;
+					: sql`select ${PLACE_NAME[field]} as name, e.person_id from ${catalogExperience()} e
+						where ${placeLike(field, [name])}`;
 			const [people] = (
 				await store.execute<{ n: number }>(sql`
 				select count(distinct person_id)::int as n from (${matched}) m`)
@@ -241,7 +241,7 @@ async function abilitiesLike(
 			SHORT_ROUTES.map((route) => sql`${route}`),
 			sql`, `,
 		)})
-		join experience e on e.id = ep.experience_id and not e.unemployed
+		join ${catalogExperience()} e on e.id = ep.experience_id
 		left join term t on t.word = p.text
 		where length(p.text) <= ${MAX_TERM_LEN} and p.text ilike ${`%${escapeLike(q)}%`} and t.excluded is not true
 		group by 1
@@ -260,13 +260,13 @@ async function namedRows(
 	if (field === "school")
 		return sql`select school as value, person_id from person_card where school ilike ${contains}`;
 	if (field === "company")
-		return sql`select e.company as value, e.person_id from experience e
-			where not e.unemployed and e.company ilike ${contains}`;
+		return sql`select e.company as value, e.person_id from ${catalogExperience()} e
+			where e.company ilike ${contains}`;
 	// 部门条件按整条路径找，上级部门也要给得出来，人数含它下面的各级
 	if (field === "department")
-		return sql`select unit.name as value, e.person_id from experience e
+		return sql`select unit.name as value, e.person_id from ${catalogExperience()} e
 			cross join lateral unnest(string_to_array(e.department_path, ${ORG_SEPARATOR}) || e.department) unit(name)
-			where not e.unemployed and unit.name ilike ${contains}
+			where unit.name ilike ${contains}
 				and (e.department ilike ${contains} or e.department_path ilike ${contains})`;
 	const { rows } = await store.execute<{ name: string }>(
 		sql`select name from industry where name ilike ${contains}`,
@@ -274,7 +274,7 @@ async function namedRows(
 	if (rows.length === 0) return null;
 	const names = sql.param(rows.map((r) => r.name));
 	return sql`select main.name as value, e.person_id
-		from ${sql.identifier(catalogSchema())}.experience e
+		from ${catalogExperience()} e
 		cross join lateral unnest(e.main_industries) main(name)
 		where e.main_industries && ${names}::text[] and main.name = any(${names}::text[])`;
 }

@@ -37,7 +37,9 @@ const { execute, personMatch, probe } = await import(
 	"#/capabilities/search/execute"
 );
 const { matchedPhrasesIn } = await import("#/capabilities/search/phrases");
-const { findPhrases } = await import("#/capabilities/search/search");
+const { findPhrases, lookupNames, suggest } = await import(
+	"#/capabilities/search/search"
+);
 const { searchTalent } = await import("#/capabilities/search/queries");
 const { executeQuery } = await import("#/capabilities/executor");
 const { actorOf } = await import("#/platform/auth/access");
@@ -51,6 +53,22 @@ const { linkPhrases, phraseLinks, STORED_COLUMNS } = await import(
 type StoredRow = import("#/capabilities/corpus/phrases").StoredRow;
 type ExtractionResult =
 	import("#/capabilities/corpus/extract").ExtractionResult;
+
+type Store = import("#/platform/db/snapshot").DbExecutor;
+type Scope = import("#/platform/db/snapshot").Scope;
+
+/** 照常执行，同时把每条语句和它取回的行交给 seen。 */
+const watched = (store: Store, seen: (query: SQL, rows: unknown[]) => void) =>
+	new Proxy(store, {
+		get(target, key, receiver) {
+			if (key !== "execute") return Reflect.get(target, key, receiver);
+			return async (query: SQL) => {
+				const out = await target.execute(query);
+				seen(query, out.rows ?? []);
+				return out;
+			};
+		},
+	});
 
 const only = (...patterns: string[]): SearchSpec => ({
 	conditions: patterns.map((pattern) => claim(pattern)),
@@ -479,17 +497,8 @@ describe("只看一个人时不读别人的文字", () => {
 	test("正则只在他自己的几条说法上执行，不扫全部说法", async () => {
 		await withCorpusSnapshot("all", async (store) => {
 			const asked: SQL[] = [];
-			const spied = new Proxy(store, {
-				get(target, key, receiver) {
-					if (key !== "execute") return Reflect.get(target, key, receiver);
-					return (query: SQL) => {
-						asked.push(query);
-						return target.execute(query);
-					};
-				},
-			});
 			const [matched] = await matchedPhrasesIn(
-				spied,
+				watched(store, (query) => asked.push(query)),
 				[{ patterns: ["琥珀"] }],
 				["SOLO"],
 			);
@@ -530,6 +539,112 @@ describe("只看一个人时不读别人的文字", () => {
 				assert.deepEqual(alone?.evidence, evidence);
 			}
 		}
+	});
+});
+
+describe("一段经历写在两份资料里：试写法、联想、召回与名单看到的是同一份", () => {
+	const PERSON = "COPIES";
+	const skill = "玄圃测绘";
+	const title = "玄圃顾问";
+	const company = "合成玄圃公司";
+	let hris = 0;
+	let resume = 0;
+
+	before(async () => {
+		await seed([
+			{
+				personId: PERSON,
+				name: "合成双份",
+				org: "合成北区",
+				segments: [segment({ months: 12, title, company })],
+			},
+		]);
+		const [original] = await rowsOf(PERSON);
+		assert.ok(original);
+		hris = original.id;
+		// 简历里一字不差地写着同一段，而且只有简历这一份解析出了技能
+		const copied = await pool.query<{ id: number }>(
+			`with file as (
+				insert into resume_file(sha256,size_bytes) values(repeat('c', 64), 1) returning id
+			), source as (
+				insert into profile_source(person_id,source_kind,visibility,org_path,active,captured_day,name,
+					resume_file_id,filename,parsed,contacts)
+				select $1,'pdf_resume','public',null,true,current_date,'合成双份',
+					file.id,'合成简历.pdf','{}'::jsonb,'{}'::jsonb from file returning id
+			)
+			insert into experience(source_id,person_id,kind,start_date,end_date,company,company_meta,title,description,months)
+			select source.id,person_id,kind,start_date,end_date,company,company_meta,title,description,months
+			from experience, source where experience.id=$2 returning id`,
+			[PERSON, hris],
+		);
+		resume = copied.rows[0]?.id as number;
+		const copy = (await rowsOf(PERSON)).find((row) => row.id === resume);
+		assert.ok(copy);
+		await withTransaction((client) =>
+			linkPhrases(
+				client,
+				phraseLinks([
+					{
+						row: copy,
+						extraction: {
+							status: "done",
+							value: { items: [{ text: skill, engagement: "主导" }] },
+						},
+					},
+				]),
+			),
+		);
+	});
+
+	const seenBy = async (scope: Scope, word: string) => {
+		const [finding] = await findPhrases(scope, [word]);
+		const listed = await suggest(scope, "what", word);
+		const recalled: string[] = [];
+		await withCorpusSnapshot(scope, (store) =>
+			personMatch(
+				watched(store, (_query, rows) => {
+					for (const row of rows as { phrase_ids?: string; ids?: string }[])
+						if (row.phrase_ids && row.ids) recalled.push(row.ids);
+				}),
+				only(word),
+				{},
+				PERSON,
+			),
+		);
+		const out = await execute(only(word), null, {}, 10, "roster", scope);
+		assert.ok(out.order === "evidence");
+		return {
+			试写法: finding?.people,
+			联想: listed.some((s) => s.field === "what" && s.value === word),
+			召回: recalled,
+			名单: out.results.flatMap((r) => r.evidence.map((e) => e.experienceId)),
+		};
+	};
+	const nowhere = { 试写法: 0, 联想: false, 召回: [], 名单: [] };
+	const on = (id: number) => ({
+		试写法: 1,
+		联想: true,
+		召回: [`{${id}}`],
+		名单: [id],
+	});
+
+	test("两份都看得到时四处都只认最早那一份，另一份上多出来的技能哪里都不露面", async () => {
+		assert.deepEqual(await seenBy("all", title), on(hris));
+		assert.deepEqual(await seenBy("all", skill), nowhere);
+	});
+
+	test("只看得到简历的账号，四处都认简历那一份", async () => {
+		const outsider = {
+			account: await account("copies-outsider", ["合成南区"]),
+		};
+		assert.deepEqual(await seenBy(outsider, title), on(resume));
+		assert.deepEqual(await seenBy(outsider, skill), on(resume));
+	});
+
+	test("按公司名看目录与联想，这个人只数一次", async () => {
+		const [named] = await lookupNames("all", "company", [company]);
+		assert.equal(named?.people, 1);
+		assert.equal((await suggest("all", "company", company)).length, 1);
 	});
 });
 
