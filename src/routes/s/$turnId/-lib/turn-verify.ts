@@ -17,21 +17,16 @@ import {
 	type VerifyStreamEvent,
 	type VerifyWindow,
 } from "#/kernel/search/verification";
+import type { QueueSelection } from "#/kernel/search/verification-queue";
 import { readEvents } from "../../../-lib/read-events";
 import { useTabId } from "../../../-lib/stored";
-import {
-	began,
-	finished,
-	type PassSelection,
-	parseReach,
-	type Reach,
-} from "./verify-reach";
+import { began, finished, parseReach, type Reach } from "./verify-reach";
 
 const REFRESH_MS = 3_000;
 const RECHECK_FAILED = "没能重新核验，请重试。";
 
 type VerifyRequest = { turnId: string; filters: SearchFilters } & (
-	| PassSelection
+	| QueueSelection
 	| { mode: "people"; personIds: string[]; force: true }
 );
 
@@ -90,7 +85,7 @@ function paced(refresh: () => Promise<unknown>) {
 
 type Pass = {
 	scope: string;
-	selection: PassSelection;
+	selection: QueueSelection;
 	running: boolean;
 	progress: VerifyProgress | null;
 	failed: boolean;
@@ -175,7 +170,7 @@ export function useTurnVerify({
 		}
 	}
 
-	const run = (selection: PassSelection) =>
+	const run = (selection: QueueSelection) =>
 		tracked(async (signal) => {
 			const show = (change: Partial<Pass>) => {
 				if (signal.aborted) return;

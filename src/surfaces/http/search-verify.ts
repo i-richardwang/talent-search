@@ -5,10 +5,14 @@ import { turnIdSchema } from "#/capabilities/search/turns";
 import { DomainError } from "#/kernel/errors";
 import { sanitizeFilters } from "#/kernel/search/params";
 import {
-	VERIFY_FRONTIER,
 	VERIFY_PEOPLE_MAX,
 	type VerifyStreamEvent,
 } from "#/kernel/search/verification";
+import {
+	queueHash,
+	queuePosition,
+	retryPositions,
+} from "#/kernel/search/verification-queue";
 import { profileConfigured } from "#/platform/ai/router";
 import { type Actor, requireViewer } from "#/platform/auth/access";
 import { rejectForeignOrigin } from "#/platform/http/origin-guard";
@@ -17,25 +21,19 @@ import { enabledModules } from "#/platform/runtime/deployment";
 import { eventStream } from "./event-stream";
 
 const scope = { turnId: turnIdSchema, filters: z.unknown().optional() };
-const position = z.int().nonnegative();
-const queueHash = z.string().min(1).max(64);
 /** 多出不认识的字段一律拒收：漏写 mode 的重新核验，不能当成自动核验去读一百多人。 */
 const input = z.discriminatedUnion("mode", [
 	z.strictObject({ ...scope, mode: z.literal("frontier") }),
 	z.strictObject({
 		...scope,
 		mode: z.literal("more"),
-		after: position.optional(),
+		after: queuePosition.optional(),
 		queueHash: queueHash.optional(),
 	}),
 	z.strictObject({
 		...scope,
 		mode: z.literal("retry"),
-		positions: z
-			.array(position)
-			.min(1)
-			.max(VERIFY_FRONTIER)
-			.refine((all) => new Set(all).size === all.length),
+		positions: retryPositions,
 		queueHash,
 	}),
 	z.strictObject({

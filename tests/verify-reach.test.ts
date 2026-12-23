@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { VERIFY_FRONTIER } from "#/kernel/search/verification";
+import type { QueueSelection } from "#/kernel/search/verification-queue";
 import {
 	began,
 	finished,
-	type PassSelection,
 	parseReach,
 	type Reach,
 } from "#/routes/s/$turnId/-lib/verify-reach";
@@ -16,9 +16,9 @@ const saw = (picked: number[], cursor: number, queueHash = "甲") => ({
 	cursor,
 	picked,
 });
-const frontier: PassSelection = { mode: "frontier" };
-const more: PassSelection = { mode: "more" };
-const retry = (positions: number[]): PassSelection => ({
+const frontier: QueueSelection = { mode: "frontier" };
+const more: QueueSelection = { mode: "more" };
+const retry = (positions: number[]): QueueSelection => ({
 	mode: "retry",
 	positions,
 	queueHash: "甲",
@@ -96,6 +96,11 @@ test("候选人换过一批，旧位置与没读完的几批一起作废；存�
 	for (const bad of [
 		null,
 		"{坏的",
+		JSON.stringify({ ...old, queueHash: "" }),
+		JSON.stringify({ ...old, cursor: -1 }),
+		...[null, [], [-1], [1, 1], ["1"], upTo(0, VERIFY_FRONTIER + 1)].map(
+			(batch) => JSON.stringify({ ...old, unfinished: [batch] }),
+		),
 		"null",
 		JSON.stringify({
 			queueHash: "甲",

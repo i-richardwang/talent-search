@@ -12,21 +12,13 @@ import {
 	type VerificationClaim,
 	type VerifyWindow,
 } from "#/kernel/search/verification";
+import type { QueueSelection } from "#/kernel/search/verification-queue";
 import { withCorpusSnapshot } from "#/platform/db/snapshot";
 import { type VerificationPick, verificationInputs } from "./execute";
 import { readSegments, type SegmentText, segmentTexts } from "./judged";
 import type { Ranked } from "./rank";
 import { ownTurn } from "./turn-store";
 import { rubricVersion } from "./verdict";
-
-/** 按候选人先后挑人来看；先后只由检索事实决定，重试与刷新都落在同一批人上。 */
-type QueueSelection =
-	/** 排在最前的一批。 */
-	| { mode: "frontier" }
-	/** 从 after 往后接着看一批；已看完的跳过，读不成的人也不挡住后面的。 */
-	| { mode: "more"; after?: number; queueHash?: string }
-	/** 只重读上次挑中的那几位里还没看完的，绝不多看别人。 */
-	| { mode: "retry"; positions: readonly number[]; queueHash: string };
 
 /** people 是指定的人，force 时已有结论的段也重读一遍。 */
 export type VerifySelection =
