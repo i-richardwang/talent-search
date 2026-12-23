@@ -4,6 +4,7 @@ import {
 } from "@tanstack/react-start/server";
 import { createServerEntry } from "@tanstack/react-start/server-entry";
 import { bootDeployment } from "#/capabilities/admin/assembly";
+import { quietOnDisconnect } from "#/platform/http/disconnect";
 import { registerShutdown } from "#/platform/runtime/shutdown";
 import { startJobs } from "#/surfaces/jobs";
 
@@ -14,5 +15,5 @@ void startJobs().catch((error) => console.error("后台任务没能启动：", e
 registerShutdown();
 
 export default createServerEntry({
-	fetch: createStartHandler(defaultStreamHandler),
+	fetch: quietOnDisconnect(createStartHandler(defaultStreamHandler)),
 });
