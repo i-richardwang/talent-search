@@ -101,6 +101,34 @@ describe("一行证据看得见的部分", () => {
 		assert.match(byDepth, /技能/);
 		assert.match(byDepth, /主导 · 推荐系统/);
 	});
+
+	test("部门命中写出全路径，公司命中写出公司名，都带上当时的岗位", () => {
+		const byDepartment = seen(
+			evidence({
+				route: "department",
+				department: "外卖运营部",
+				departmentPath: "合成集团>本地生活>外卖运营部",
+			}),
+			basis(),
+		);
+		assert.match(byDepartment, /任职部门/);
+		assert.match(byDepartment, /合成集团 \/ 本地生活 \/ 外卖运营部/);
+		assert.match(byDepartment, /算法工程师/);
+		assert.match(
+			seen(
+				evidence({ route: "department", department: "外卖运营部" }),
+				basis(),
+			),
+			/外卖运营部/,
+		);
+
+		const byCompany = seen(
+			evidence({ route: "company", kind: "external", company: "合成外卖科技" }),
+			basis(),
+		);
+		assert.match(byCompany, /公司 合成外卖科技/);
+		assert.match(byCompany, /算法工程师/);
+	});
 });
 
 describe("没命中的条件合成一行", () => {

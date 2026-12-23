@@ -48,7 +48,7 @@ export async function findPhrases(
 				return store.execute<{ name: string | null; people: number }>(sql`
 					select p.text as name, count(distinct e.person_id)::int as people
 					from phrase p
-					join experience_phrase ep on ep.phrase_id = p.id and ep.route <> 'description'
+					join experience_phrase ep on ep.phrase_id = p.id and ep.route in ('role', 'title', 'skill')
 					join experience e on e.id = ep.experience_id and not e.unemployed
 					where p.text ~* ${pattern}
 					group by grouping sets ((p.text), ())

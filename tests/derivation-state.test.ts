@@ -86,7 +86,7 @@ async function routes(personId: string) {
 	).rows.map((r) => r.route);
 }
 
-test("抽取答不出记为未能作答、按原文检索，成功的空抽取不退回原文", async () => {
+test("抽取答不出记为未能作答；答不出与空抽取都照样按原文检索", async () => {
 	await seed([
 		{ personId: "E1", name: "合成抽取", segments: [segment("答不出样例")] },
 		{ personId: "E2", name: "合成抽取", segments: [segment("空抽取样例")] },
@@ -107,7 +107,7 @@ test("抽取答不出记为未能作答、按原文检索，成功的空抽取�
 		[false, false],
 	]);
 	assert.ok((await routes("E1")).includes("description"));
-	assert.ok(!(await routes("E2")).includes("description"));
+	assert.deepEqual(await routes("E2"), await routes("E1"));
 });
 
 for (const [label, invalid] of [
@@ -275,7 +275,7 @@ test("无模型模式只给新经历建原文索引，待刷新的经历保留�
 			),
 		);
 		assert.ok(settled.every((r) => r.align_applied?.startsWith("align-v1:")));
-		assert.ok(!(await routes("E2")).includes("description"));
+		assert.ok((await routes("E2")).includes("description"));
 	} finally {
 		delete process.env.DERIVE_MODE;
 		delete process.env.DERIVE_TOKEN;

@@ -532,6 +532,7 @@ export function evidenceOn(
 		endDate: x.endDate,
 		company: x.company,
 		department: x.department,
+		departmentPath: x.departmentPath,
 		title: x.title,
 		seq: seq.filter(Boolean).join(" · "),
 		...over,

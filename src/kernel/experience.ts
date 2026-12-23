@@ -1,3 +1,5 @@
+import { dots } from "./format";
+
 export const EXPERIENCE_TYPES = ["work", "internship", "project"] as const;
 
 export type ExperienceType = (typeof EXPERIENCE_TYPES)[number];
@@ -15,8 +17,15 @@ export function isExperienceType(value: unknown): value is ExperienceType {
 export const EXPERIENCE_KINDS = ["internal", "external"] as const;
 export type ExperienceKind = (typeof EXPERIENCE_KINDS)[number];
 
-/** 一段经历被搜到的来源：任职记录、岗位、简历原文、技能。 */
-export const ROUTES = ["role", "title", "description", "skill"] as const;
+/** 一段经历被搜到的来源：任职记录、岗位、简历原文、技能、任职部门、公司。 */
+export const ROUTES = [
+	"role",
+	"title",
+	"description",
+	"skill",
+	"department",
+	"company",
+] as const;
 export type Route = (typeof ROUTES)[number];
 
 export type CompanyMeta = {
@@ -46,3 +55,31 @@ export type ExperienceRecord = {
 	description: string;
 	months: number;
 };
+
+export type RegisteredFields = Pick<
+	ExperienceRecord,
+	| "kind"
+	| "company"
+	| "department"
+	| "departmentPath"
+	| "title"
+	| "seqL1"
+	| "seqL2"
+	| "seqL3"
+	| "description"
+>;
+
+/**
+ * 一段经历登记在案的全部文字。检索索引与核验读的原文都只从这里取，
+ * 核验读得到的字就一定搜得到；公司内没有公司名，外部没有部门与登记序列。
+ */
+export function registeredTexts(s: RegisteredFields) {
+	const internal = s.kind === "internal";
+	return {
+		department: internal ? s.departmentPath || s.department : "",
+		company: internal ? "" : s.company,
+		sequence: internal ? dots(s.seqL1, s.seqL2, s.seqL3) : "",
+		title: s.title,
+		description: s.description,
+	};
+}

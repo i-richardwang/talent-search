@@ -109,7 +109,7 @@ flowchart TB
 
 - **三处同源与启动目录无关**：生产部署（`bun run db:migrate`）、演示环境（`bun run demo`）与所有隔离集成测试（[`scripts/evaluation/database.ts`](../scripts/evaluation/database.ts) 的临时 schema）运行同一份迁移引擎与同一批 SQL 文件，已执行的迁移禁止篡改。`resolveMigrationsDir` 从模块路径向上定位 `migrations/`（再回退 `process.cwd()`），不依赖服务启动目录。
 - **零 DDL Web 运行时**：[`src/platform/db/ready.ts`](../src/platform/db/ready.ts) 在进程首次读取前执行纯只读核验（检查迁移版本、校验和、门控视图、RLS 开关与策略完整性，以及 `session_user` 对 `talent_reader`/`talent_query` 的 `SET` 权限）。线上 Web 进程不再执行 `CREATE ROLE`、`GRANT` 或 `ALTER POLICY`，数据库账号无需 `CREATEROLE` 或 DDL 权限。
-- **结构漂移守卫**：[`tests/migrations.test.ts`](../tests/migrations.test.ts) 逐项比对 `schema.ts` 与迁移后数据库的表、列、约束、索引、视图定义与 RLS 策略条件，并对每次跨版本升级（`0001 → 0009`）做真实数据保真验证。
+- **结构漂移守卫**：[`tests/migrations.test.ts`](../tests/migrations.test.ts) 逐项比对 `schema.ts` 与迁移后数据库的表、列、约束、索引、视图定义与 RLS 策略条件，并对每次跨版本升级（`0001 → 0010`）做真实数据保真验证。
 
 ### 2. AI 编译器运行时与计量
 
@@ -222,7 +222,7 @@ flowchart LR
 | 守卫范围 | 验证入口 |
 | --- | --- |
 | 五层 0 例外向下依赖、浏览器/服务端边界、`corpus`↔`search` 与 `corpus`↛`ingestion` 绝缘、生成式调用仅限 `agents/`、`kernel/` 纯净、`surfaces/rpc/` 边界、`withAuditSnapshot` 仅两处、单一 `auditEvent` 写出口、单一 `execute` 命令契约、零 `facts.ts`/零 `canWrite` | [`tests/architecture.test.ts`](../tests/architecture.test.ts) |
-| 版本化迁移引擎、模块相对路径定位、校验和防篡改、`schema.ts` 与迁移后库零漂移、`0001→0009` 跨版本数据保真升级、Web 零 DDL 运行时验证 | [`tests/migrations.test.ts`](../tests/migrations.test.ts) |
+| 版本化迁移引擎、模块相对路径定位、校验和防篡改、`schema.ts` 与迁移后库零漂移、`0001→0010` 跨版本数据保真升级、Web 零 DDL 运行时验证 | [`tests/migrations.test.ts`](../tests/migrations.test.ts) |
 | `Predicate` 条件树规范化、否定空值三值等价性、严格拒收畸形条件与旧条件 `legacy` 停用保留、`assess` 前缀索引 `EXPLAIN` 验证、累计时长门槛的上下限、名单 / 不符 / 未读三分、核验先后与结论无关、同样的事实与结论在各处结果相同、合批脱敏与短路、断点重试与接着看、重新核验的先后、拒绝后立即停手、排序与分数同源 | [`predicate`](../tests/predicate.test.ts)、[`verdict-lookup`](../tests/verdict-lookup.test.ts)、[`verification`](../tests/verification.test.ts)、[`rank`](../tests/rank.test.ts)、[`execute`](../tests/execute.test.ts)、[`assess`](../tests/assess.test.ts)、[`search-verify`](../tests/search-verify.test.ts)、[`verify-recovery`](../tests/verify-recovery.test.ts)、[`search-determinism`](../tests/search-determinism.test.ts)、[`person-standing`](../tests/person-standing.test.ts)、[`verify-reach`](../tests/verify-reach.test.ts)、[`turn-verify`](../tests/turn-verify.test.tsx) |
 | 统一内容寻址 `conclusion`、四级全局锁序与双连接并发无死锁/不误删外部资料、查看者无关全来源 `blindRedactors` 脱敏、确定性逐页 PDF 流水线 | [`lock-order`](../tests/lock-order.test.ts)、[`derivation-state`](../tests/derivation-state.test.ts)、[`contact`](../tests/contact.test.ts)、[`understand-privacy`](../tests/understand-privacy.test.ts)、[`external-derive`](../tests/external-derive.test.ts)、[`talent-import`](../tests/talent-import.test.ts) |
 | 单趟 `Operation` 持锁验指纹防漂移、`ops_hash` 幂等回执、全渠道非空事务写审计与幂等资源查看审计、纯净三层能力格与 RLS 隔离 | [`workspace-ops`](../tests/workspace-ops.test.ts)、[`workspace-mcp`](../tests/workspace-mcp.test.ts)、[`audit`](../tests/audit.test.ts)、[`capabilities`](../tests/capabilities.test.ts)、[`search-snapshot`](../tests/search-snapshot.test.ts)、[`profile-visibility`](../tests/profile-visibility.test.ts)、[`modules-server`](../tests/modules-server.test.ts) |

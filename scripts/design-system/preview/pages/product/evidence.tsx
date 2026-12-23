@@ -65,6 +65,22 @@ const ROUTE_EVIDENCE: Record<
 		title: "数据分析师",
 		seq: "技术 · 数据分析",
 	},
+	department: {
+		phrase: null,
+		engagement: null,
+		company: "",
+		department: "推荐算法部",
+		title: "算法专家",
+		seq: "技术 · 算法",
+	},
+	company: {
+		phrase: null,
+		engagement: null,
+		company: "某丙科技",
+		department: "",
+		title: "产品经理",
+		seq: "产品 · 产品经理",
+	},
 };
 
 const ROUTES = Object.keys(ROUTE_EVIDENCE) as Route[];
@@ -160,7 +176,7 @@ function Routes() {
 				<TableBody>
 					{ROUTES.map((route) => {
 						const { evidence, basis } = sample(route, {
-							external: route !== "role",
+							external: route !== "role" && route !== "department",
 						});
 						return (
 							<TableRow key={route}>
@@ -270,7 +286,7 @@ export function EvidencePage() {
 			facts={[`${ROUTES.length} 类来源`, "命中与未命中两种点", "加分标记"]}
 			rules={{
 				notes: [
-					"点只说命中没有：Dot 和 EVIDENCE_FILL 不分来源，职业轨迹条和时间线读同一套。来源用字写在证据行上：任职记录、岗位、技能、简历原文；技能前面带投入档（主导、做过、提到）。",
+					"点只说命中没有：Dot 和 EVIDENCE_FILL 不分来源，职业轨迹条和时间线读同一套。来源用字写在证据行上：任职记录、岗位、技能、简历原文、任职部门、公司；技能前面带投入档（主导、做过、提到）。",
 					"来源不决定名次也不决定去留：名次只看投入、做了多久、离现在多近。",
 					"右端显示的时长和排序用的时长是同一份，不另算。",
 					"证据行出现在名单行尾的依据气泡里，12px：条件词和时长是次要色（做完的时长退到三级灰），命中的字段与字段名三级灰，上下文四级灰。",

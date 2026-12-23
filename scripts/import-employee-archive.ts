@@ -7,6 +7,12 @@ import {
 	FAILED_MARK,
 	TEXT_APPLIED,
 } from "#/capabilities/corpus/derive-standard";
+import {
+	linkPhrases,
+	phraseLinks,
+	STORED_COLUMNS,
+	type StoredRow,
+} from "#/capabilities/corpus/phrases";
 import { RUN_INTERRUPTED } from "#/kernel/run";
 import { pool } from "#/platform/db";
 import { withTransaction } from "#/platform/db/transaction";
@@ -190,6 +196,11 @@ async function importEmployeeArchive(archive: string, retire: boolean) {
 				[`${target}.${table}`, column],
 			);
 		}
+		// 旧库解析过的经历没留下部门、公司与原文的说法，按现在的规则补齐。
+		const { rows: stored } = await c.query<StoredRow>(
+			`select ${STORED_COLUMNS.join(",")} from experience`,
+		);
+		await linkPhrases(c, phraseLinks(stored.map((row) => ({ row }))));
 		return {
 			queries,
 			people: people.rowCount,

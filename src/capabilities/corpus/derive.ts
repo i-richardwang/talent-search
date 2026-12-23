@@ -21,47 +21,23 @@ import {
 	TEXT_APPLIED,
 	unanswered,
 } from "./derive-standard";
+import { type ExtractionResult, extractionOf } from "./extract";
 import {
-	type DeriveInput,
-	type ExtractionResult,
-	extractionOf,
-} from "./extract";
-import { linkPhrases, type PhraseLink } from "./phrases";
-import type { ExperienceRow } from "./pipeline";
+	linkPhrases,
+	phraseLinks,
+	STORED_COLUMNS,
+	type StoredRow,
+} from "./phrases";
 import type { Report } from "./report";
-import { phrasesOf } from "./route-texts";
 import type { CorpusSolver } from "./work-queue";
 
 const BATCH = 200;
-
-type StoredRow = DeriveInput &
-	Pick<ExperienceRow, "seq_l1" | "seq_l2" | "seq_l3"> & { id: number };
 
 type ParsedRow = {
 	row: StoredRow;
 	extraction?: ExtractionResult;
 	sequence?: SeqPair | null;
 };
-
-/** 按解析结果给每段经历定说法；没有解析结果的用原文。 */
-export function phraseLinks(
-	batch: { row: StoredRow; extraction: ExtractionResult }[],
-): PhraseLink[] {
-	return batch.flatMap(({ row, extraction }) =>
-		phrasesOf(
-			{
-				kind: row.kind,
-				unemployed: row.unemployed,
-				title: row.title,
-				seqL1: row.seq_l1,
-				seqL2: row.seq_l2,
-				seqL3: row.seq_l3,
-				description: row.description,
-			},
-			extraction.status === "done" ? extraction.value : null,
-		).map((phrasing) => ({ experienceId: row.id, ...phrasing })),
-	);
-}
 
 async function progressOf(client: Queryable, standard: DeriveStandard) {
 	const { bind, values } = sqlParameters();
@@ -139,7 +115,7 @@ async function parseBatch(
 			align_ready: boolean;
 		}
 	>(
-		`select e.id,e.kind,e.unemployed,e.company,e.title,e.description,e.seq_l1,e.seq_l2,e.seq_l3,
+		`select ${STORED_COLUMNS.map((column) => `e.${column}`).join(",")},
 			${textOnly ? "null" : "x.output"} as extraction, ${textOnly ? "null" : "a.output"} as alignment,
 			${extractReady} as extract_ready, ${alignReady} as align_ready
 		 from experience e
@@ -332,7 +308,7 @@ export async function derive(
 	signal.throwIfAborted();
 	const total = await underived(pool, standard);
 	if (standard.mode === "text")
-		report("  未配置解析模型，为新经历建立原文索引");
+		report("  未配置解析模型，经历按登记的文字检索");
 	report(`  待解析 ${total} 段`);
 
 	let done = 0;

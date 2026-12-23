@@ -1,6 +1,6 @@
 /** 检索目录的元数据：查询理解的提示词、条件的列校验与条件说明共用这一份；与视图逐列一致由 platform/db/catalog.ts 在编译期核对。 */
 import { type DimKey, KIND_NAMES } from "../dimensions";
-import { EXPERIENCE_TYPE_NAMES } from "../experience";
+import { EXPERIENCE_TYPE_NAMES, type Route } from "../experience";
 import type { ModuleId } from "../modules";
 import { STATUS_FIELD } from "../person-status";
 
@@ -739,14 +739,16 @@ export const HIT = relation({
 			nullable: false,
 			label: "命中来源",
 			meaning:
-				"命中来源类型：role（公司内任职）、title（外部岗位）、skill（抽取能力词）、description（简历原文）",
+				"命中的是经历的哪一处文字：role（公司内的序列与岗位）、title（外部岗位）、skill（抽取能力词）、description（简历原文）、department（公司内的部门全路径）、company（外部公司名）",
 			values: "enum",
 			says: {
 				role: "任职记录",
 				title: "岗位",
 				skill: "技能",
 				description: "简历原文",
-			},
+				department: "任职部门",
+				company: "公司",
+			} satisfies Record<Route, string>,
 		},
 		phrase: {
 			type: "text",

@@ -1058,9 +1058,10 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 	const { rows: initialPhrases } = await preservedPhrases();
 	const segmentId = initialPhrases[0]?.id;
 	assert.ok(segmentId);
-	// 模拟这段经历已经解析过：原文索引换成了解析结果，水位记着解析版本。
+	// 模拟这段经历已经解析过：多出一条技能，水位记着解析版本。
 	await pool.query(
-		"delete from experience_phrase where experience_id=$1 and route='description'",
+		`with skill as (insert into phrase(text) values('合成技能') returning id)
+		 insert into experience_phrase(experience_id,route,phrase_id) select $1,'skill',id from skill`,
 		[segmentId],
 	);
 	await pool.query(
@@ -1070,7 +1071,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 	const { rows: publishedPhrases } = await preservedPhrases();
 	assert.deepEqual(
 		publishedPhrases.map((row) => row.route),
-		["title"],
+		["company", "description", "skill", "title"],
 	);
 	const updated = {
 		...original,

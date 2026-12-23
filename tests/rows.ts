@@ -17,6 +17,7 @@ export const evidence = (over: Partial<Evidence> = {}): Evidence => ({
 	endDate: null,
 	company: "",
 	department: "云梯物流",
+	departmentPath: "",
 	title: "算法工程师",
 	seq: "技术 · 算法",
 	...over,

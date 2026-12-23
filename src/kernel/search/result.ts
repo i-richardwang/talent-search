@@ -26,6 +26,7 @@ export type Evidence = {
 	endDate: string | null;
 	company: string;
 	department: string;
+	departmentPath: string;
 	title: string;
 	seq: string;
 };

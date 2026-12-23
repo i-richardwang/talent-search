@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { type Fact, queueOrder, rosterOf } from "#/capabilities/search/rank";
 import { ENGAGEMENTS } from "#/kernel/engagement";
+import { ROUTES } from "#/kernel/experience";
 import { TRUE } from "#/kernel/search/predicate";
 import type { Claim } from "#/kernel/search/query";
 
@@ -26,7 +27,7 @@ const input = z.object({
 							text: z.string().trim().min(1),
 							months: z.int().positive(),
 							end: z.iso.date().nullable(),
-							route: z.enum(["role", "title", "description", "skill"]),
+							route: z.enum(ROUTES),
 							engagement: z.enum(ENGAGEMENTS).nullish(),
 						}),
 					)

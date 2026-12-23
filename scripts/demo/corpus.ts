@@ -1,8 +1,13 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { phraseLinks } from "#/capabilities/corpus/derive";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
-import { linkPhrases, pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
+import {
+	linkPhrases,
+	phraseLinks,
+	pruneOrphanPhrases,
+	STORED_COLUMNS,
+	type StoredRow,
+} from "#/capabilities/corpus/phrases";
 import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
 import {
 	adjudicateImport,
@@ -342,22 +347,11 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 			add(candidate.name, job.company, job.title, job);
 	for (const [employee, company, title, result] of employeeReadings)
 		add(employee, company, title, result);
-	const { rows } = await c.query<{
-		id: number;
-		person_id: string;
-		kind: "internal" | "external";
-		unemployed: boolean;
-		company: string;
-		title: string;
-		description: string;
-		seq_l1: string;
-		seq_l2: string;
-		seq_l3: string;
-	}>(
-		"select id,person_id,kind,unemployed,company,title,description,seq_l1,seq_l2,seq_l3 from experience order by id",
+	const { rows } = await c.query<StoredRow & { person_id: string }>(
+		`select person_id,${STORED_COLUMNS.join(",")} from experience order by id`,
 	);
 
-	const batch: Parameters<typeof phraseLinks>[0] = [];
+	const batch: Parameters<typeof phraseLinks>[0][number][] = [];
 	const inferred: [number, string, string][] = [];
 	// 同一段经历可能同时写在一个人的几份资料里，各行用同一份解析结果。
 	const written = new Set<string>();

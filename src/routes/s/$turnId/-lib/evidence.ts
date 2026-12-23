@@ -1,4 +1,5 @@
 import { dots, years } from "#/kernel/format";
+import { orgLabel } from "#/kernel/org";
 import { routeLabel } from "#/kernel/search/evidence";
 import {
 	type ClaimBasis,
@@ -36,6 +37,14 @@ export function evidenceField(evidence: Evidence): {
 						: dots(evidence.engagement, evidence.phrase),
 				context: dots(evidence.title, placeOf(evidence)),
 			};
+		case "department":
+			return {
+				label,
+				value: orgLabel(evidence.departmentPath || evidence.department),
+				context: evidence.title,
+			};
+		case "company":
+			return { label, value: evidence.company, context: evidence.title };
 	}
 }
 

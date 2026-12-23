@@ -17,13 +17,19 @@ import {
 	PgView,
 } from "drizzle-orm/pg-core";
 import { Client } from "pg";
+import type { StoredRow } from "#/capabilities/corpus/phrases";
 import {
 	type ExperienceFields,
 	experienceCondition,
 	personCondition,
 } from "#/kernel/search/fields";
-import { predicateKey, predicateSchema } from "#/kernel/search/predicate";
-import type { SearchSpec } from "#/kernel/search/query";
+import {
+	canonical,
+	predicateKey,
+	predicateSchema,
+	TRUE,
+} from "#/kernel/search/predicate";
+import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import {
 	baselineSchema,
 	checkSchemaReady,
@@ -61,6 +67,9 @@ const { parseWhereToPredicate, restricted } = await import(
 );
 const { compilePredicate } = await import("#/platform/db/predicate-sql");
 const { upgradeSearchSpecs } = await import("../scripts/upgrade-search-specs");
+const { phraseLinks, STORED_COLUMNS } = await import(
+	"#/capabilities/corpus/phrases"
+);
 
 after(async () => {
 	await pool.end();
@@ -1125,6 +1134,7 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
+			"0010_unified_experience_routes",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 	});
@@ -1238,6 +1248,7 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
+			"0010_unified_experience_routes",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const [catalog] = await owned<{ hash: string }>(
@@ -1465,6 +1476,7 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
+			"0010_unified_experience_routes",
 		]);
 		assert.equal(
 			schemaReadyProblem(await checkSchemaReady(client, old)),
@@ -1653,6 +1665,7 @@ describe("0006 搜索理解、助手回复与后台任务的进行状态并进�
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
+			"0010_unified_experience_routes",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -1939,6 +1952,7 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 			"0007_canonical_condition_tree",
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
+			"0010_unified_experience_routes",
 		]);
 		assert.equal(await problem(), LEGACY_SPECS_MESSAGE);
 		await assert.rejects(
@@ -2124,6 +2138,7 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
+			"0010_unified_experience_routes",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -2329,6 +2344,7 @@ describe("0009 「空值当空文本比」的旧标记换成否定判断统一�
 	test("升级后：一处旧标记都不剩，换出来的条件都合规；没带旧标记的一字不动", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0009_search_conclusion_hardening",
+			"0010_unified_experience_routes",
 		]);
 		const { rows } = await client.query<{ left: number }>(
 			`select count(*)::int as left from "${old.schema}".search_turn
@@ -2404,6 +2420,185 @@ describe("0009 「空值当空文本比」的旧标记换成否定判断统一�
 				now.params,
 			);
 			assert.deepEqual(rows, [{ differ: 0 }], FORMER[i]?.sql ?? "");
+		}
+	});
+});
+
+describe("0010 核验读得到的文字全部搜得到", () => {
+	const old = { schema: tempSchema(), catalog: "" };
+	old.catalog = catalogOf(old.schema);
+	const client = new Client({ connectionString: base });
+	const before0010 = migrations.filter((one) => one.version < "0010");
+	const GUARD = {
+		kind: "in",
+		col: "route",
+		hit: true,
+		values: ["role", "title", "skill"],
+	};
+	const EXTERNAL = {
+		kind: "compare",
+		col: "kind",
+		op: "=",
+		value: "external",
+	};
+	const RECENT = { kind: "compare", col: "months", op: ">=", value: 12 };
+	const ONLY_TITLE = {
+		kind: "compare",
+		col: "route",
+		hit: true,
+		op: "=",
+		value: "title",
+	};
+	const excluded = (predicate: unknown, seek: unknown, over = {}) => ({
+		id: "one",
+		label: "外卖",
+		mode: "exclude",
+		from: "experience",
+		...(seek ? { seek } : {}),
+		predicate,
+		...over,
+	});
+	const word = { patterns: ["外卖"] };
+	/** 升级前的条件，与升级后应当的判断；没列判断的原样不动。 */
+	const CONDITIONS: [name: string, before: unknown, after?: unknown][] = [
+		["不限范围的排除", excluded({ kind: "true" }, word), GUARD],
+		[
+			"带一项范围的排除",
+			excluded(EXTERNAL, word, { off: "user" }),
+			{ kind: "and", items: [EXTERNAL, GUARD] },
+		],
+		[
+			"带几项范围的排除",
+			excluded({ kind: "and", items: [EXTERNAL, RECENT] }, word),
+			{ kind: "and", items: [EXTERNAL, RECENT, GUARD] },
+		],
+		["自己限定过来源的", excluded(ONLY_TITLE, word)],
+		[
+			"限定写在里层的",
+			excluded({ kind: "or", items: [ONLY_TITLE, EXTERNAL] }, word),
+		],
+		[
+			"要读经历才定的排除",
+			excluded({ kind: "true" }, { ...word, criterion: "做过外卖才算" }),
+		],
+		["只看范围的排除", excluded(EXTERNAL, null)],
+		["必须项", excluded({ kind: "true" }, word, { mode: "must" })],
+	];
+
+	after(async () => {
+		await client.query(
+			`drop schema if exists "${old.catalog}", "${old.schema}" cascade`,
+		);
+		await client.end();
+	});
+
+	async function owned<T extends Record<string, unknown>>(
+		query: string,
+		params: unknown[] = [],
+	) {
+		await client.query(`set search_path to "${old.schema}"`);
+		try {
+			return (await client.query<T>(query, params)).rows;
+		} finally {
+			await client.query("reset search_path");
+		}
+	}
+
+	const fingerprints = () =>
+		owned(
+			`select e.id, e.extract_applied, e.align_applied,
+				md5(e.content_key || E'\\x1f' || coalesce(e.extract_applied, '')) as content
+			 from experience e order by e.id`,
+		);
+	let before: unknown[] = [];
+
+	test("升级前：解析过的只剩岗位与技能，没解析的有原文，刚同步的一条都没有", async () => {
+		await client.connect();
+		await migrateSchema(client, { ...old, migrations: before0010 });
+		await owned(`
+			insert into auth_user (id, name, email, username) values ('u-a', '合成甲', 'u-a@users.invalid', 'u.a');
+			insert into person (person_id, is_employee) values ('P1', true);
+			insert into profile_source (id, person_id, source_kind, visibility, org_path, active, captured_day, name)
+				values ('S1', 'P1', 'hris', 'org', '合成集团', true, '2026-01-01', '合成甲');
+			insert into experience (source_id, person_id, kind, unemployed, start_date, company, department, department_path,
+				title, seq_l1, seq_l2, seq_l3, description, months, extract_applied, align_applied) values
+				('S1', 'P1', 'internal', false, '2024-01-01', '', '外卖运营部', '合成集团>外卖运营部', '运营经理', '运营', '', '商家', '', 12, 'extract-v1:甲', 'align-v1:甲'),
+				('S1', 'P1', 'internal', false, '2023-01-01', '', '定价部', '', '', '', '', '', '', 12, 'extract-v1:甲', 'align-v1:甲'),
+				('S1', 'P1', 'external', false, '2022-01-01', '合成科技', '', '', '算法工程师', '', '', '', '负责外卖定价', 12, 'extract-v1:甲', 'align-v1:甲'),
+				('S1', 'P1', 'external', false, '2021-01-01', '合成科技', '', '', '算法工程师', '', '', '', '没解析的原文', 12, 'text', null),
+				('S1', 'P1', 'external', false, '2020-01-01', '', '', '', '产品经理', '', '', '', '', 12, null, null),
+				('S1', 'P1', 'external', true, '2019-01-01', '', '', '', '待业', '', '', '', '', 12, 'extract-v1:甲', 'align-v1:甲');
+			insert into phrase (text) values ('运营 · 商家｜运营经理'), ('算法工程师'), ('动态定价'), ('没解析的原文');
+			insert into experience_phrase (experience_id, route, phrase_id, engagement)
+				select r.id, r.route, p.id, r.engagement from (values
+					(1, 'role', '运营 · 商家｜运营经理', null),
+					(3, 'title', '算法工程师', null), (3, 'skill', '动态定价', '主导'),
+					(4, 'title', '算法工程师', null), (4, 'description', '没解析的原文', null)
+				) r(id, route, text, engagement) join phrase p on p.text = r.text;
+		`);
+		await owned(
+			"insert into search_turn (id, owner_id, root_turn_id, raw_text, spec) values ('t', 'u-a', 't', '合成的一句话', $1)",
+			[JSON.stringify({ conditions: CONDITIONS.map(([, one]) => one) })],
+		);
+		before = await fingerprints();
+	});
+
+	test("升级后：每段都有自己登记的全部文字，与现在写入的规则一字不差；技能与投入档不动", async () => {
+		assert.deepEqual(await migrateSchema(client, old), [
+			"0010_unified_experience_routes",
+		]);
+		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
+		const rows = await owned<StoredRow>(
+			`select ${STORED_COLUMNS.join(",")} from experience order by id`,
+		);
+		const links = await owned<{
+			id: number;
+			route: string;
+			text: string;
+			engagement: string | null;
+		}>(
+			`select ep.experience_id as id, ep.route, p.text, ep.engagement
+			 from experience_phrase ep join phrase p on p.id = ep.phrase_id`,
+		);
+		const listed = (id: number, route: string, text: string, by: unknown) =>
+			JSON.stringify([id, route, text, by]);
+		assert.deepEqual(
+			links.map((l) => listed(l.id, l.route, l.text, l.engagement)).sort(),
+			[
+				...phraseLinks(rows.map((row) => ({ row }))).map((l) =>
+					listed(l.experienceId, l.route, l.text, l.engagement),
+				),
+				listed(3, "skill", "动态定价", "主导"),
+			].sort(),
+		);
+		assert.deepEqual(
+			links
+				.filter((l) => l.id === 3 && l.route !== "skill")
+				.map((l) => l.text)
+				.sort(),
+			["合成科技", "算法工程师", "负责外卖定价"].sort(),
+		);
+		assert.ok(!links.some((l) => l.id === 6), "待业的段仍没有说法");
+	});
+
+	test("升级后：解析版本与内容指纹不变，已有的核验结论照样有效", async () => {
+		assert.deepEqual(await fingerprints(), before);
+	});
+
+	test("升级后：不读经历的旧排除写明只看任职记录、岗位与技能，其余条件一字不动", async () => {
+		const [turn] = await owned<{ spec: SearchSpec }>(
+			"select spec from search_turn where id = 't'",
+		);
+		assert.ok(turn);
+		for (const [i, [name, was, predicate]] of CONDITIONS.entries()) {
+			const now: QueryCondition | undefined = turn.spec.conditions[i];
+			assert.deepEqual(
+				now,
+				predicate ? { ...(was as object), predicate } : was,
+				name,
+			);
+			assert.ok(predicateSchema.safeParse(now?.predicate).success, name);
+			assert.deepEqual(now?.predicate, canonical(now?.predicate ?? TRUE), name);
 		}
 	});
 });

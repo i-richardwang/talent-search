@@ -271,6 +271,8 @@ async function syncExperiences(
 			...e,
 			kind: "external",
 			unemployed: false,
+			department: "",
+			departmentPath: "",
 			seqL1: "",
 			seqL2: "",
 			seqL3: "",

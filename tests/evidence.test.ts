@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Route } from "#/kernel/experience";
+import { ROUTES, type Route } from "#/kernel/experience";
+import { HIT } from "#/kernel/search/catalog";
 import { bestEvidencePerClaim, routeLabel } from "#/kernel/search/evidence";
 import type { Claim } from "#/kernel/search/query";
 import { claim } from "./conditions";
@@ -12,16 +13,19 @@ const claims = (...what: string[]): Claim[] => what.map((w) => claim(w));
 
 describe("来源的写法", () => {
 	test("每一类来源各有确切的写法", () => {
-		const routes: Route[] = ["role", "title", "skill", "description"];
+		const says = {
+			role: "任职记录",
+			title: "岗位",
+			skill: "技能",
+			description: "简历原文",
+			department: "任职部门",
+			company: "公司",
+		};
 		assert.deepEqual(
-			Object.fromEntries(routes.map((r) => [r, routeLabel(r)])),
-			{
-				role: "任职记录",
-				title: "岗位",
-				skill: "技能",
-				description: "简历原文",
-			},
+			Object.fromEntries(ROUTES.map((r) => [r, routeLabel(r)])),
+			says,
 		);
+		assert.deepEqual(HIT.columns.route.says, says, "条件说明里用同一套叫法");
 	});
 });
 

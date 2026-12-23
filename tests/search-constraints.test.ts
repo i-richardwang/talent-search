@@ -135,7 +135,7 @@ describe("检索数据约束", () => {
 			db.execute(sql`
 				insert into experience_phrase (experience_id, route, phrase_id)
 				values (1, 'org', (select min(id) from phrase))`),
-			violates("experience_phrase_route_valid_8"),
+			violates("experience_phrase_route_valid_9"),
 		);
 	});
 

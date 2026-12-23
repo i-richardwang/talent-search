@@ -207,7 +207,7 @@ bun run eval:match run     # 合成经历匹配度盲评（真实语料 `corpus 
 `src/` 严格分五层向下依赖，并额外守卫浏览器/服务端边界（由 `tests/architecture.test.ts` 静态守卫，详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）：
 
 ```text
-migrations/            版本化 SQL 迁移文件（0001–0009，生产、演示与测试三处同源）
+migrations/            版本化 SQL 迁移文件（0001–0010，生产、演示与测试三处同源）
 src/kernel/            纯契约与纯代数：条件树与中文说明投影、核验代数、能力格、信任区、脱敏、DomainError
 src/platform/          数据库（迁移、只读校验、RLS、Predicate SQL 投影、Conclusion、Run）、AI 运行时与计量、鉴权、审计、队列、存储
 src/capabilities/      领域能力与 Capability Kernel（catalog / executor 事务预检与原子提交）

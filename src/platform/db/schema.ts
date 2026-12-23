@@ -1569,8 +1569,8 @@ export const experiencePhrase = pgTable(
 		primaryKey({ columns: [t.experienceId, t.route, t.phraseId] }),
 		index("experience_phrase_phrase").on(t.phraseId),
 		check(
-			"experience_phrase_route_valid_8",
-			sql`${t.route} in ('role', 'title', 'description', 'skill')`,
+			"experience_phrase_route_valid_9",
+			sql`${t.route} in ('role', 'title', 'description', 'skill', 'department', 'company')`,
 		),
 		check(
 			"experience_phrase_engagement_valid_1",
