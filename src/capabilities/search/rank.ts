@@ -189,6 +189,20 @@ function hitClassFor(
 		: Math.max(0, ...classes("boost"));
 }
 
+/** 同一段经历最多同时命中几条必须项：一段里全做过，比分散在几段里拼起来更像要找的人。没有必须项时为 0。 */
+function sameSegmentOf(
+	claims: readonly Claim[],
+	hits: readonly (readonly Fact[])[],
+) {
+	const covered = new Map<number, number>();
+	for (const [i, claim] of claims.entries()) {
+		if (claim.mode !== "must") continue;
+		for (const id of new Set((hits[i] ?? []).map((f) => f.id)))
+			covered.set(id, (covered.get(id) ?? 0) + 1);
+	}
+	return Math.max(0, ...covered.values());
+}
+
 /** 每个候选人在每条要读经历的排除项上的结论；没有这类排除项时为空。 */
 export type Vetoes = ReadonlyMap<string, readonly ClaimStanding[]>;
 
@@ -249,6 +263,7 @@ function measure(
 		status: personStatusOf(judged),
 		unsettled: needsVerification(judged),
 		material: judged.some((c) => c.status !== "absent"),
+		sameSegment: sameSegmentOf(claims, hits),
 		hitClass: hitClassFor(claims, hits),
 		prior: combined(claims, strengths(hits), bonus),
 		tier: personTier(judged),
@@ -417,12 +432,13 @@ export type Ranked = {
 	unsettled: boolean;
 	/** 有经历可读：要读经历的条件里至少有一条命中了段。 */
 	material: boolean;
+	sameSegment: number;
 	hitClass: number;
 	/** 只由检索事实算出的强弱，不随核验结论变化。 */
 	prior: number;
 	tier: number;
 	score: number | null;
-	/** 去掉不符的段之后的强弱，只用来给同分的人排先后。 */
+	/** 去掉不符的段之后的强弱，只在命中强度也相同时排先后。 */
 	depth: number;
 	basis: (ClaimBasis | null)[];
 	/** 逐条主张成立与否：必须项够格才会在这里；要读经历的加分项须已确认符合。 */
@@ -436,17 +452,23 @@ const byPersonId = (a: Ranked, b: Ranked) =>
 function inQueue(a: Ranked, b: Ranked) {
 	return (
 		Number(b.material) - Number(a.material) ||
+		b.sameSegment - a.sameSegment ||
 		b.hitClass - a.hitClass ||
 		b.prior - a.prior ||
 		byPersonId(a, b)
 	);
 }
 
-/** 名单先后：分数、结论、强弱依次比较，没有分数的在后，最后按编号，增大 limit 时前缀不变。 */
+/**
+ * 名单先后：先看核验给的分数与结论，再看同一段里凑齐了几条必须项、写在哪一处，时长与近因最后才比。
+ * 没有分数的在后；最后按编号，增大 limit 时前缀不变。
+ */
 function inRoster(a: Ranked, b: Ranked) {
 	return (
 		(b.score ?? -1) - (a.score ?? -1) ||
 		b.tier - a.tier ||
+		b.sameSegment - a.sameSegment ||
+		b.hitClass - a.hitClass ||
 		b.depth - a.depth ||
 		byPersonId(a, b)
 	);
