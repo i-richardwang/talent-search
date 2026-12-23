@@ -33,6 +33,7 @@ import {
 	MODES,
 	type Mode,
 	type QueryCondition,
+	withMode,
 	withOff,
 } from "#/kernel/search/query";
 
@@ -44,12 +45,6 @@ const MODE_HINT: Record<Mode, string> = {
 
 /** 排除说的是不要有某类经历的人，人员条件没有这一档。 */
 const PERSON_MODES = MODES.filter((mode) => mode !== "exclude");
-
-/** 切换为排除模式时移除 minMonths：排除仅判断是否存在匹配经历，不使用累计时长。 */
-function withMode(c: QueryCondition, mode: Mode): QueryCondition {
-	const { minMonths, ...rest } = c;
-	return mode === "exclude" ? { ...rest, mode } : { ...c, mode };
-}
 
 export function QueryChips({
 	conditions,

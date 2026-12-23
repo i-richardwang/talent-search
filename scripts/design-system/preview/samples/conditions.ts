@@ -56,6 +56,7 @@ export const CLAIMS: Claim[] = rolesOf(SPEC).claims;
 
 const reading = (condition: QueryCondition, criterion: string) => ({
 	...condition,
+	predicate: TRUE,
 	seek: { patterns: condition.seek?.patterns ?? [], criterion },
 });
 

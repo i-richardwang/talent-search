@@ -521,6 +521,17 @@ function childrenOf(p: Predicate): Predicate[] {
 	}
 }
 
+/** 判断里有没有哪一处看的是命中 h 的这一列，藏在子查询或比较的另一头也算。 */
+export function usesHit(p: Predicate, col: string): boolean {
+	const refs: Ref[] = [];
+	if ("col" in p) refs.push(p);
+	if ("value" in p && isRef(p.value)) refs.push(p.value.ref);
+	return (
+		refs.some((ref) => ref.hit === true && ref.col === col) ||
+		childrenOf(p).some((child) => usesHit(child, col))
+	);
+}
+
 function sizeOf(p: Predicate): { nodes: number; depth: number } {
 	const inner = childrenOf(p).map(sizeOf);
 	return {

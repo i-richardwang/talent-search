@@ -2033,6 +2033,57 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 		await client.query("rollback");
 	});
 
+	test("存着 SQL 的按词排除换过来只看任职记录、岗位与技能；要读经历或写明了看哪处的照旧", async () => {
+		const exclude = (id: string, over = {}) =>
+			bySql("e.kind = 'external'", {
+				id,
+				label: id,
+				mode: "exclude",
+				from: "experience",
+				seek: { patterns: ["外包"] },
+				params: {},
+				...over,
+			});
+		await client.query("begin");
+		await client.query(
+			`alter table "${old.schema}".search_turn drop constraint search_turn_spec_canonical`,
+		);
+		await save("t-exclude", {
+			conditions: [
+				exclude("plain"),
+				exclude("read", { seek: { patterns: ["外包"], criterion: "做外包" } }),
+				exclude("titled", { where: "h.route = 'title'" }),
+			],
+		});
+		await upgrade();
+		const external = {
+			kind: "compare",
+			col: "kind",
+			op: "=",
+			value: "external",
+		};
+		assert.deepEqual(
+			(await saved())["t-exclude"]?.conditions.map((c) => c.predicate),
+			[
+				{
+					kind: "and",
+					items: [
+						external,
+						{
+							kind: "in",
+							col: "route",
+							hit: true,
+							values: ["role", "title", "skill"],
+						},
+					],
+				},
+				external,
+				{ kind: "compare", col: "route", hit: true, op: "=", value: "title" },
+			],
+		);
+		await client.query("rollback");
+	});
+
 	test("换成判断树：旧工号列换成人员编号，同名的参数和文字不动；再跑一次没有可换的，库放行", async () => {
 		assert.deepEqual(await upgrade(), { changed: 2, retired: [] });
 		assert.deepEqual(await upgrade(), { changed: 0, retired: [] });

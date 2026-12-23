@@ -20,6 +20,7 @@ import { ORDINAL_RANK_COLUMN, ORDINAL_STREAM } from "./ordinal";
 import { allOf, anyOf, type Predicate } from "./predicate";
 import {
 	type DraftCondition,
+	guardedExclusion,
 	identified,
 	type Mode,
 	type QueryCondition,
@@ -117,11 +118,13 @@ function anyName(names: readonly string[]): string | null {
 }
 
 function built(draft: DraftCondition, off: "user" | undefined): QueryCondition {
-	return identified({
-		...draft,
-		label: boundedText(draft.label) ?? draft.label,
-		...(off && { off }),
-	});
+	return identified(
+		guardedExclusion({
+			...draft,
+			label: boundedText(draft.label) ?? draft.label,
+			...(off && { off }),
+		}),
+	);
 }
 
 /** 什么都没填，或同时要公司内与外部时，不成条件。 */

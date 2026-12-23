@@ -80,7 +80,7 @@ export function ConditionDetail({
 						<Criterion text={work.criterion} />
 					) : (
 						<span className="flex flex-wrap items-center gap-1">
-							<Text>简历里写到</Text>
+							<Text>经历里写到</Text>
 							<Pieces pieces={work.written} />
 						</span>
 					)}
