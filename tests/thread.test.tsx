@@ -5,7 +5,7 @@ import { internalWordsIn } from "#/kernel/internal-words";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import type { ThreadTurn } from "#/kernel/search/explain";
 import type { TurnNotes } from "#/kernel/search/intent";
-import type { TraceStep } from "#/kernel/search/trace";
+import type { FoundTrace, TraceStep } from "#/kernel/search/trace";
 import type { Progress } from "#/kernel/search/turn";
 import {
 	answerAt,
@@ -392,6 +392,23 @@ describe("检索人才库的过程", () => {
 			"人才库中没有「银河学院」",
 		]);
 		assert.deepEqual(stepFindings(trace[3] as TraceStep), ["本科、硕士"]);
+	});
+
+	test("只在原文、部门或公司名里写到时照实说，不说没有找到", () => {
+		const said = (found: FoundTrace) =>
+			stepFindings({ at: 0, tool: "find", found: [found] });
+		assert.deepEqual(
+			said({
+				phrases: 0,
+				top: [],
+				descriptionMatched: true,
+				placeMatched: true,
+			}),
+			["简历原文中也有相关表述", "部门或公司名中也有相关字样"],
+		);
+		assert.deepEqual(said({ phrases: 0, top: [] }), [
+			"人才库中没有找到这样的说法",
+		]);
 	});
 
 	test("看人才库概况：只说有哪些记录、从什么时候起，不写人数", () => {

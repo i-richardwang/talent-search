@@ -19,6 +19,7 @@ import {
 	account,
 	agentOn,
 	judged,
+	ORG,
 	openSearch,
 	type Seed,
 	seed,
@@ -37,6 +38,9 @@ const { execute, personMatch, probe } = await import(
 );
 const { matchedPhrasesIn } = await import("#/capabilities/search/phrases");
 const { findPhrases } = await import("#/capabilities/search/search");
+const { searchTalent } = await import("#/capabilities/search/queries");
+const { executeQuery } = await import("#/capabilities/executor");
+const { actorOf } = await import("#/platform/auth/access");
 const { createTurn } = await import("#/capabilities/search/turn-store");
 const { readSegments, segmentTexts } = await import(
 	"#/capabilities/search/judged"
@@ -759,6 +763,42 @@ describe("算法、定价与外卖一起搜", () => {
 			["DINE-TEXT"],
 			"只选上级行业，也含它下面的细分",
 		);
+	});
+
+	test("助手与外部令牌按关键词搜人：同类满足任一、不同类都要，说得出命中在哪一处", async () => {
+		const actor = actorOf(
+			{
+				id: await account("dine-viewer", [ORG]),
+				name: "合成账号",
+				username: "dine-viewer",
+				role: "user",
+				poolAccess: "read",
+			},
+			{ kind: "session" },
+		);
+		const ask = (input: Record<string, string[]>) =>
+			executeQuery(searchTalent, actor, "mcp", input, { zone: "workspace" });
+		const byWord = await ask({ what: ["算法", industry] });
+		const routes = Object.fromEntries(
+			byWord.people.map((p) => [p.personId, p.evidence.map((e) => e.route)]),
+		);
+		assert.ok(routes["DINE-IN"]?.includes("department"));
+		assert.ok(routes["DINE-CO"]?.includes("company"));
+		assert.ok(routes["DINE-TEXT"]?.includes("description"));
+		const byIndustry = await ask({
+			what: ["算法"],
+			industry: [industry, "没有这个行业"],
+		});
+		assert.equal(byIndustry.total, 1);
+		assert.deepEqual(
+			byIndustry.people.map((p) => p.personId),
+			["DINE-TEXT"],
+		);
+		assert.equal(
+			(await ask({ what: ["算法"], company: ["合成丙", "合成己"] })).total,
+			2,
+		);
+		assert.equal((await ask({ industry: ["没有这个行业"] })).total, 0);
 	});
 
 	test("行业不当成经历里写过的字：没人写过的上级行业，按词搜不到人", async () => {

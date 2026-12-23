@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import { sql } from "drizzle-orm";
+import { UI_ORIGIN } from "#/kernel/audit";
 import { FACT_MAX } from "#/kernel/search/weights";
 import { claim, experience, person } from "./conditions";
-import { hrisSourceOf, seed, setup } from "./fixture";
+import { account, hrisSourceOf, ORG, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
 const { db } = await import("#/platform/db");
 const { search } = await import("#/capabilities/search/search");
+const { executeQuery } = await import("#/capabilities/executor");
+const { searchTalent } = await import("#/capabilities/search/queries");
+const { createTurn } = await import("#/capabilities/search/turn-store");
+const { readSearchTurn } = await import("#/capabilities/search/turns");
+const { actorOf } = await import("#/platform/auth/access");
 
 // 批量写入后刷新统计信息，避免 RLS 策略下执行计划退化。
 async function analyze() {
@@ -190,11 +196,38 @@ test(
 		await analyze();
 		const wide = claim("工程师");
 		const narrow = claim("星轨");
-		const alone = await search({ conditions: [wide] }, null);
-		assert.deepEqual(alone.empty, {
-			kind: "overflowEvidence",
-			conditions: [wide],
-		});
+		const viewer = await account("capacity-viewer", [ORG]);
+		const actor = actorOf(
+			{
+				id: viewer,
+				name: "合成账号",
+				username: viewer,
+				role: "user",
+				poolAccess: "none",
+			},
+			{ kind: "session" },
+		);
+		const tooMany = /「工程师」太常见，找到的人太多，列不出名单/;
+		await assert.rejects(
+			executeQuery(
+				searchTalent,
+				actor,
+				"mcp",
+				{ what: ["工程师"] },
+				{ zone: "workspace" },
+			),
+			tooMany,
+			"名单出不来时不能报成没有人",
+		);
+		const { turnId } = await createTurn(
+			viewer,
+			{ kind: "spec", spec: { conditions: [wide] } },
+			UI_ORIGIN,
+		);
+		const read = await readSearchTurn(actor, turnId, 10);
+		assert.equal(read.total, null);
+		assert.match(read.problem ?? "", tooMany);
+
 		const together = await search(
 			{ conditions: [narrow, wide, claim("工程师", { mode: "boost" })] },
 			null,

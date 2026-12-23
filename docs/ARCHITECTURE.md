@@ -128,8 +128,11 @@ flowchart TB
 
 1. **单一条件树与单链搜索**：
    - AI 搜索由 `understand` 作为 `search_compile` 运行推进（`GET /api/search/compile` SSE 流式推送轨迹、`DELETE /api/search/compile` 随时中止），提交时 `sandbox.ts` 一次性解析 SQL 为封闭 `Predicate` 树；无法无损翻译为中文说明的写法当场拒绝重写，畸形条件严格拒收（绝不静默丢弃）。所有否定类列谓词统一用 `includeNull` 表达空值语义，在 SQL 三值逻辑与中文说明间逐项对齐。
-   - 关键词搜索在前端/核心层直接构造 `Predicate` 条件树，写入同一条 `search_turn` 链，下一轮可直接用自然语言追问或由 AI 助手接手微调；历史升级无法无损转换的旧条件保留原名称并标记 `off: "legacy"`，不悄悄放宽名单。
+   - 关键词搜索在前端/核心层直接构造 `Predicate` 条件树，写入同一条 `search_turn` 链，下一轮可直接用自然语言追问或由 AI 助手接手微调；几个词用顿号、逗号或换行隔开可一次写下，有一个不合规或放不下就整批不收并说清原因。经历词每词一条、都要满足；公司、行业、部门、学校各合成一条，同类满足任一即可。「行业」只落成 `main_industries` 的结构化判断，行业名从不写进可检索的文字；写经历词时的联想同时给出同名的行业、部门（含上级部门）与公司，由用户选定加到哪一类；历史升级无法无损转换的旧条件保留原名称并标记 `off: "legacy"`，不悄悄放宽名单。
 2. **确定性执行、前缀索引核验读取与统一排序代数**：
+   - **一段经历有哪些文字，全系统只有一份说法**：[`registeredTexts`](../src/kernel/experience.ts) 定义登记的文字，[`route-texts.ts`](../src/capabilities/corpus/route-texts.ts) 据此展开成六路（`role` 任职记录、`title` 岗位、`description` 简历原文、`skill` 技能、`department` 任职部门、`company` 公司）写入 `experience_phrase`，核验读的段落文字取自同一处，内容指纹覆盖其中每一项：核验读得到的字都搜得到，反过来也一样；任何一项变了，旧结论都不会套用。登记的文字在同步与入库时当场可搜，模型解析只往上叠加技能；没解析、解析失败与没抽出技能，都不会少一个字。`department`、`company`、`description` 不进词表、技能分面与 `term_in_use`。
+   - **召回只走一条路**（[`phrases.ts`](../src/capabilities/search/phrases.ts)、`execute.ts` 的 `fetchHits`）：正则匹配六路说法，命中词表里的词时展开同义词，再按 `Predicate`（含 `h.route`、`h.engagement`）逐处判断，每段留最强的一处作依据。没有按命中数切换的旁路，也没有段数阈值；一个人命不命中只看他自己写了什么，与谁在看、库里还有多少人无关。单独看一个人时只匹配他自己的说法。正则写错或超时一律报错，不当成没有命中；取回的事实超过上限时明确报告范围太宽。有必须项且不止一条主张时，先定下必须项全都碰得上的人，再取他们的经历，一个宽词不会撑爆整次搜索。
+   - **按词排除默认只认任职记录、岗位与技能**：不带 `criterion` 的排除命中即生效，条件里明写 `h.route in ('role','title','skill')`，条件详情照实说明；原文、部门与公司名里带到一句不会把人排除。需要读经历的排除不加这条限制。
    - `execute.ts` 在同一授权快照内由 `predicate-sql.ts` 生成参数化 SQL（匹配经历以数组参数传入，无需每请求建临时表 `hit`），在 `talent_query` 角色下执行；`catalog.experience` 自动对跨来源同 `content_key` 经历去重，并在不读公司列时保持规划器连接消除。
    - 核验结论以纯文本 `IMMUTABLE` 指纹构造拼接键 `criterionKey:segmentContent`（`assess-v6`），无字面 `patterns` 的纯判据搜索使用防泄漏范围比较（`~>=~` / `~<~`）直击 `conclusion_assess_prefix` 部分索引，避免在 RLS 下全表哈希扫描 `experience`。
    - **只有两类底层事实**：当前授权快照里的人员与经历 `E`，以及按内容寻址、可以只有一部分的结论 `V`（`(判据, 段内容) → 结论`）。其余全部现算，不另存、不另立规则：

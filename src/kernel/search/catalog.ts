@@ -764,6 +764,7 @@ export const HIT = relation({
 	},
 	notes: [
 		"hit 表示正则召回的候选段。带 criterion 的条件，命中的段随后逐段核验：must 与 exclude 核验后才定去留，名单只列确认留下的人，must 的候选段全部不符或 exclude 确认踩中的人归入不符；boost 只影响先后，不影响去留。不带 criterion 的 exclude 命中即排除。",
+		"正则命中的文字太宽时，写 h.route in ('role', 'title', 'skill') 只看任职记录、岗位与能力词，不看简历原文、部门与公司名。",
 		"seek.patterns 为空时每段经历生成一行，route 为默认登记来源（内部 role、外部 title）。",
 		"同一经历段命中多条时，由执行外壳按段去重保留最优一条。",
 	],

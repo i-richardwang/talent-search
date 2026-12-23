@@ -76,6 +76,7 @@ export type FoundTrace = {
 	phrases: number;
 	top: string[];
 	descriptionMatched?: boolean;
+	placeMatched?: boolean;
 };
 
 export type Probe = {

@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { DomainError } from "#/kernel/errors";
+import { overflowText } from "#/kernel/search/empty";
 import {
 	addKeyword,
 	conditionsOfKeywords,
@@ -13,7 +14,7 @@ import {
 import { CONDITION_MAX, labelsInSentence } from "#/kernel/search/query";
 import { defineQuery } from "../registry";
 import { discover, discoverInput, normalizeMatch } from "./discover";
-import { peopleOf } from "./people";
+import { peopleOf, ROUTE_NOTE } from "./people";
 import { searchAs } from "./search";
 
 const SEARCH_LIMIT = 30;
@@ -48,11 +49,11 @@ export const searchTalent = defineQuery({
 	privacy: "workspace",
 	channels: ["copilot", "mcp"],
 	activity: "按关键词搜人",
-	description:
-		"按关键词搜人（同一类填多个词表示都要有）：what 是经历或技能，company、department、school 是公司、部门、学校名，minMonths 是相关经历最少月数。只做字面检索，不理解长句。返回命中总数与排在前面的人及其命中的经历片段。",
+	description: `按关键词搜人：what 是经历或技能，填几个就要几个都有；company、industry、department、school 是公司、行业、部门、学校名，同一类填多个时满足任一即可，不同类之间都要满足；minMonths 是相关经历最少月数。company 与 industry 只看公司外的经历，department 只看公司内的任职；industry 按公司登记的主营行业找，名称要与人才库里的写法一致，拿不准先用 discover_catalog 查 experience 的 main_industries。只做字面检索，不理解长句。返回总人数与排在前面的人及其命中的经历片段，${ROUTE_NOTE}。人太多列不出名单时报错并说明原因，不等于没有这样的人。`,
 	input: z.object({
 		what: keywordInput,
 		company: keywordInput,
+		industry: keywordInput,
 		department: keywordInput,
 		school: keywordInput,
 		minMonths: z.int().min(1).max(600).optional(),
@@ -67,6 +68,8 @@ export const searchTalent = defineQuery({
 			{},
 			input.limit ?? SEARCH_LIMIT,
 		);
+		const overflow = overflowText(outcome.empty);
+		if (overflow) throw new DomainError(overflow);
 		return {
 			total: outcome.total,
 			people: peopleOf(outcome, actor, input.limit ?? SEARCH_LIMIT),

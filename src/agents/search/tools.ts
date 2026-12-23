@@ -80,6 +80,7 @@ function foundTrace(finding: PatternFinding): FoundTrace {
 	return {
 		phrases: finding.phrases,
 		...(finding.descriptionPeople ? { descriptionMatched: true } : {}),
+		...(finding.placePeople ? { placeMatched: true } : {}),
 		top: finding.top.slice(0, FOUND_SHOWN).map((m) => m.name),
 	};
 }
@@ -245,7 +246,7 @@ async function checkSubmission(
 		add(hard, {
 			kind: "tooBroad",
 			subject: label,
-			message: `「${label}」找出的经历太多，名单出不来，原样再提交也不收：正则换成更具体的说法，或在 where 里收窄范围`,
+			message: `「${label}」找出的经历太多，名单出不来，原样再提交也不收：先在 where 里加 h.route in ('role', 'title', 'skill') 只看任职记录、岗位与能力词，仍太多再把正则换成更具体的说法，或加别的限定`,
 		});
 	const failure = unanswered(result);
 	if (failure && hard.size === 0)
@@ -319,7 +320,7 @@ export function agentTools({
 		}),
 		find: tool({
 			description:
-				"测试不区分大小写的正则，返回短语种数、短语命中人数、高频短语和简历原文命中人数。原文人数仅供参考，正式检索只补入命中段数较少的正则，并展开短语同义词。",
+				"测试不区分大小写的正则，与正式检索匹配同一份经历文字：phrases 与 people 是任职记录、岗位与能力词里的写法种数与人数，top 是其中写的人最多的写法；descriptionPeople 是简历原文里写到的人数，placePeople 是部门与公司名里写到的人数。正式检索另外展开能力词的同义词。",
 			inputSchema: z.object({
 				patterns: z.array(z.string()).meta({ description: "待测试的正则列表" }),
 			}),

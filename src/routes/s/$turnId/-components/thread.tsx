@@ -389,6 +389,7 @@ function foundLine(f: FoundTrace): string[] {
 						: `人才库中有${names}`,
 				];
 	if (f.descriptionMatched) lines.push("简历原文中也有相关表述");
+	if (f.placeMatched) lines.push("部门或公司名中也有相关字样");
 	return lines;
 }
 

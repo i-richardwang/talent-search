@@ -932,6 +932,7 @@ test("每查一次记一步，步里只有线程画得出的：说法、写法�
 				found: [
 					{
 						descriptionMatched: true,
+						placeMatched: true,
 						phrases: 2,
 						top: ["推荐系统", "个性化推荐"],
 					},

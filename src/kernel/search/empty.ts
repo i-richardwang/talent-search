@@ -21,6 +21,15 @@ export type EmptyReason =
 	| { kind: "allExcluded"; excluded: number; remaining: number }
 	| ({ kind: "unmet" } & Unmet);
 
+/** 名单出不来的原因，说给助手与外部令牌；这时人数不是 0，不能当成没有这样的人。 */
+export function overflowText(empty: EmptyReason | null): string | null {
+	if (empty?.kind === "overflowEvidence")
+		return `${empty.conditions.map((c) => `「${c.label}」`).join("")}太常见，找到的人太多，列不出名单。请换一个更具体的说法，或再加别的条件缩小范围`;
+	if (empty?.kind === "overflowPopulation")
+		return "找到的人太多，列不出名单。请再加一个经历或技能缩小范围";
+	return null;
+}
+
 export function inactiveReason(spec: SearchSpec): EmptyReason {
 	if (spec.conditions.length === 0) return { kind: "noConditions" };
 	return spec.conditions.every(isLegacy)
