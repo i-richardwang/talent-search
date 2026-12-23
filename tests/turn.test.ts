@@ -42,6 +42,17 @@ const { db, pool } = await import("#/platform/db");
 const { searchTurn } = await import("#/platform/db/schema");
 const { sql } = await import("drizzle-orm");
 
+const asOwner = actorOf(
+	{
+		id: OWNER,
+		name: "合成账号",
+		username: "synthetic.owner",
+		role: "user",
+		poolAccess: "none",
+	},
+	{ kind: "session" },
+);
+
 async function loadTurn(id: string) {
 	return (await loadThread(OWNER, id))?.find((turn) => turn.id === id) ?? null;
 }
@@ -218,7 +229,16 @@ describe("补充需求", () => {
 			[(await row())?.title, (await row())?.spec, (await row())?.status],
 			["合成新任务", null, "working"],
 		);
+		const unready = await readSearchTurn(asOwner, turnId, 10);
+		assert.deepEqual(
+			[unready.status, unready.total, unready.people],
+			["working", null, []],
+			"条件还没整理出来，不能报成 0 人",
+		);
 		await settle(turnId);
+		const ready = await readSearchTurn(asOwner, turnId, 10);
+		assert.equal(ready.status, "ready");
+		assert.equal(typeof ready.total, "number");
 		assert.equal((await row())?.status, null);
 		assert.ok((await row())?.spec);
 	});
@@ -704,21 +724,9 @@ describe("旧条件换不成现在的写法", () => {
 		assert.deepEqual(outcome.empty, { kind: "allLegacy" });
 		assert.equal(outcome.total, 0);
 		assert.deepEqual((await loadTurn(turnId))?.spec, { conditions: legacy });
-		const read = await readSearchTurn(
-			actorOf(
-				{
-					id: OWNER,
-					name: "合成账号",
-					username: "synthetic.owner",
-					role: "user",
-					poolAccess: "none",
-				},
-				{ kind: "session" },
-			),
-			turnId,
-			10,
-		);
+		const read = await readSearchTurn(asOwner, turnId, 10);
 		assert.deepEqual([read.conditions, read.people], [[], []]);
+		assert.equal(read.total, 0);
 	});
 
 	test("接着说一句话：没提到的旧条件留着，按它的编号重新写的换下它", async () => {

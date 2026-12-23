@@ -162,6 +162,13 @@ describe("捞说法", () => {
 		assert.match(broken?.problem ?? "", /^正则写不对/);
 		assert.equal(broken?.people, 0);
 		assert.equal(fine?.people, 40);
+		const { call, steps } = await agentOn(SEARCH);
+		await call("find", { patterns: ["推荐("] });
+		assert.deepEqual(
+			steps.map((step) => step.tool === "find" && step.found),
+			[[{ phrases: 0, top: [], problem: true }]],
+			"步里记下没查成，不带正则",
+		);
 	});
 });
 

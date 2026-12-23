@@ -9,6 +9,7 @@ import {
 import { probe as probeQuery } from "#/capabilities/search/execute";
 import { findPhrases } from "#/capabilities/search/search";
 import { internalWordsIn } from "#/kernel/internal-words";
+import type { Overflow } from "#/kernel/search/empty";
 import {
 	type Submission,
 	submissionSchema,
@@ -16,7 +17,9 @@ import {
 	unanswered,
 	understood,
 } from "#/kernel/search/intent";
+import { usesHit } from "#/kernel/search/predicate";
 import {
+	type Claim,
 	CONDITION_MAX,
 	contentKey,
 	type DraftCondition,
@@ -42,7 +45,36 @@ export const SUBMIT = "submit" as const;
 
 const FOUND_SHOWN = 8;
 
+function narrowing({ seek, predicate }: Claim): string {
+	const tighter = "把正则换成更具体的说法，或在 where 里加别的限定";
+	if (seek.patterns.length === 0)
+		return "这一条没写正则，要读 where 圈出的全部经历，在 where 里用公司、行业、岗位或时间收窄范围";
+	return usesHit(predicate, "route")
+		? `已经限定了写在哪一处，${tighter}`
+		: `先在 where 里加 h.route in ('role', 'title', 'skill') 只看任职记录、岗位与能力词，仍太多再${tighter}`;
+}
+
+/** 名单出不来时说清宽在哪里、怎么收窄；试跑与提交共用。 */
+function tooBroad(overflow: Overflow | null): Problem[] {
+	if (!overflow) return [];
+	if (overflow.kind === "overflowPopulation")
+		return [
+			{
+				kind: "tooBroad",
+				subject: null,
+				message:
+					"符合条件的人太多，名单出不来，不是没有这样的人：现在没有一条必须满足的 seek 把范围圈小。HR 说过的要求有漏写的就补上；都写全了就照原样再提交，名单上会请 HR 再补一句，不要替 HR 加要求",
+			},
+		];
+	return overflow.conditions.map((c) => ({
+		kind: "tooBroad",
+		subject: c.label,
+		message: `「${c.label}」找出的经历太多，名单出不来，原样再提交也不收：${narrowing(c)}`,
+	}));
+}
+
 function probeReply(tried: Trial, refused: readonly Refused[]) {
+	const broad = tooBroad(tried.overflow);
 	return {
 		conditions: [
 			...tried.conditions.map(({ condition, people, problem }) => ({
@@ -57,7 +89,7 @@ function probeReply(tried: Trial, refused: readonly Refused[]) {
 			? { total: null }
 			: {
 					total: tried.total,
-					...(tried.overflow.length > 0 && { tooBroad: tried.overflow }),
+					...(broad.length > 0 && { tooBroad: broad.map((b) => b.message) }),
 				}),
 	};
 }
@@ -73,12 +105,14 @@ function probeTrace(tried: Trial, refused: readonly Refused[]): Probe {
 			...refused.map(({ label, mode }) => ({ label, mode, people: null })),
 		],
 		total: refused.length > 0 ? null : tried.total,
+		...(refused.length === 0 && tried.overflow ? { tooBroad: true } : {}),
 	};
 }
 
 function foundTrace(finding: PatternFinding): FoundTrace {
 	return {
 		phrases: finding.phrases,
+		...(finding.problem === null ? {} : { problem: true }),
 		...(finding.descriptionPeople ? { descriptionMatched: true } : {}),
 		...(finding.placePeople ? { placeMatched: true } : {}),
 		top: finding.top.slice(0, FOUND_SHOWN).map((m) => m.name),
@@ -160,9 +194,7 @@ export async function trial(spec: SearchSpec, rootTurnId: string) {
 				: [];
 		}),
 		total: result.total,
-		overflow: spec.conditions
-			.filter((c) => result.overflow.includes(c.id))
-			.map((c) => c.label),
+		overflow: result.overflow,
 	};
 }
 
@@ -244,13 +276,11 @@ async function checkSubmission(
 				message: `「${c.label}」一个人都找不到，这不是条件写错。如果只是叫法没对上，用 find 核对后改正则；如果条件已准确表达 HR 的要求，照原样再提交。不要为得到结果拆开同一段经历的要求、删除限定或换成其他要求；哪一项没有人名单上会说，note 里不用说`,
 			});
 	}
-	// 有条件没写成时试跑的不是完整的表，宽不宽等改好再说
-	for (const label of refused.length > 0 ? [] : tried.overflow)
-		add(hard, {
-			kind: "tooBroad",
-			subject: label,
-			message: `「${label}」找出的经历太多，名单出不来，原样再提交也不收：先在 where 里加 h.route in ('role', 'title', 'skill') 只看任职记录、岗位与能力词，仍太多再把正则换成更具体的说法，或加别的限定`,
-		});
+	// 有条件没写成时试跑的不是完整的表，宽不宽等改好再说。
+	// HR 本来就只说了「本科」这样的要求时没有可收窄的，原样重交就收，由名单页请他补一句。
+	const wide = tried.overflow?.kind === "overflowPopulation" ? soft : hard;
+	for (const problem of refused.length > 0 ? [] : tooBroad(tried.overflow))
+		add(wide, problem);
 	const failure = unanswered(result);
 	if (failure && hard.size === 0)
 		add(hard, { kind: "form", subject: null, message: failure });
@@ -323,7 +353,7 @@ export function agentTools({
 		}),
 		find: tool({
 			description:
-				"测试不区分大小写的正则，与正式检索匹配同一份经历文字：phrases 与 people 是任职记录、岗位与能力词里的写法种数与人数，top 是其中写的人最多的写法，只列至少两个人写过的，phrases 大于 0 而 top 为空表示确有人写到、只是写法各不相同；descriptionPeople 是简历原文里写到的人数，placePeople 是部门与公司名里写到的人数。正式检索另外展开能力词的同义词。",
+				"测试不区分大小写的正则，与正式检索匹配同一份经历文字：phrases 与 people 是任职记录、岗位与能力词里的写法种数与人数，top 是其中写的人最多的写法，只列至少两个人写过的，phrases 大于 0 而 top 为空表示确有人写到、只是写法各不相同；descriptionPeople 是简历原文里写到的人数，placePeople 是部门与公司名里写到的人数；problem 不为空表示这一条没查成，人数为 0 不代表没有。正式检索另外展开能力词的同义词。",
 			inputSchema: z.object({
 				patterns: z.array(z.string()).meta({ description: "待测试的正则列表" }),
 			}),
@@ -343,7 +373,7 @@ export function agentTools({
 		}),
 		probe: tool({
 			description:
-				"试跑完整条件表，返回各条件的独立命中人数、候选人数与执行问题。",
+				"试跑完整条件表，返回各条件的独立命中人数、候选人数与执行问题；带 tooBroad 时是人或经历太多、名单出不来，按里面说的收窄，不是没有人。",
 			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
 			execute: async ({ conditions }) => {
 				const { drafts, refused } = await lowered(conditions, base);
@@ -363,7 +393,7 @@ export function agentTools({
 		}),
 		[SUBMIT]: tool({
 			description:
-				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“无人匹配”且条件已准确表达用户要求时，原样重交可通过；语法、形状、用词、范围过宽等硬错误原样重交仍会被拒。",
+				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“无人匹配”或“符合条件的人太多”且条件已准确表达用户要求时，原样重交可通过；语法、形状、用词、经历太多等硬错误原样重交仍会被拒。",
 			inputSchema: submissionSchema,
 			execute: (submitted) =>
 				inTurn(async () => {

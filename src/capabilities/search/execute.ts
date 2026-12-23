@@ -984,7 +984,8 @@ type ConditionProbe = {
 type ProbeResult = {
 	conditions: ConditionProbe[];
 	total: number | null;
-	overflow: string[];
+	/** 人或经历太多、列不出名单的原因；这时 total 为空，不是没有人。 */
+	overflow: Overflow | null;
 };
 
 export async function probe(
@@ -1009,20 +1010,13 @@ export async function probe(
 			};
 		});
 		if (conditions.some((c) => c.problem !== null) || active(roles) === 0)
-			return { conditions, total: null, overflow: [] };
+			return { conditions, total: null, overflow: null };
 		const found = await restricted(store, () =>
 			evaluate(store, ready, roles, {}),
 		);
-		if (found.kind === "ranked")
-			return { conditions, total: found.queue.length, overflow: [] };
-		return {
-			conditions,
-			total: null,
-			overflow:
-				found.kind === "overflowEvidence"
-					? found.conditions.map((c) => c.id)
-					: [],
-		};
+		return found.kind === "ranked"
+			? { conditions, total: found.queue.length, overflow: null }
+			: { conditions, total: null, overflow: found };
 	});
 }
 

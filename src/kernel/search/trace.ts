@@ -76,6 +76,8 @@ export type DiscoveryTrace =
 
 export type FoundTrace = {
 	phrases: number;
+	/** 这一种没查成，人数为 0 不代表没有；原因里带着正则，只告诉模型，不进轨迹。 */
+	problem?: true;
 	top: string[];
 	descriptionMatched?: boolean;
 	placeMatched?: boolean;
@@ -88,9 +90,11 @@ export type Probe = {
 		people: number | null;
 	}[];
 	total: number | null;
+	/** 人或经历太多、列不出名单，total 因此为空。 */
+	tooBroad?: true;
 };
 
-/** wording 故障的 subject 必须为 null，避免将禁用内部术语回显到界面。 */
+/** wording 故障的 subject 必须为 null，避免将禁用内部术语回显到界面；tooBroad 的为 null 时说的是整份条件。 */
 export type SubmitIssue = {
 	kind: "form" | "wording" | "unrunnable" | "unfound" | "tooBroad";
 	subject: string | null;

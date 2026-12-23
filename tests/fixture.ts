@@ -73,6 +73,7 @@ export type Tried = {
 		problem: string | null;
 	}[];
 	total: number | null;
+	tooBroad?: string[];
 };
 
 export type Checked = { passed: boolean; problems?: string[] };

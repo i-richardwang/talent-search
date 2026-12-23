@@ -357,6 +357,7 @@ function probeFindings(p: Probe): string[] {
 				: [],
 	);
 	if (problems.length > 0) return problems;
+	if (p.tooBroad) return ["每一项都找得到，合起来人太多，名单出不来"];
 	return [
 		p.total === 0
 			? "每一项都找得到，合起来没有人符合"
@@ -366,6 +367,8 @@ function probeFindings(p: Probe): string[] {
 
 function issueLine({ kind, subject }: SubmitIssue): string {
 	if (kind === "wording") return "有一条的说法要换成更直白的话";
+	if (kind === "tooBroad" && subject === null)
+		return "符合的人太多，名单出不来";
 	if (kind === "form" || subject === null) return "有的搜索条件没写完整";
 	if (kind === "unrunnable") return `「${subject}」这样写搜不了`;
 	if (kind === "unfound") return `人才库中没有符合「${subject}」的人`;
@@ -394,6 +397,7 @@ function foundLine(f: FoundTrace): string[] {
 				];
 	if (f.descriptionMatched) lines.push("简历原文中也有相关表述");
 	if (f.placeMatched) lines.push("部门或公司名中也有相关字样");
+	if (f.problem) lines.push("有的说法没能查成，不代表人才库中没有");
 	return lines;
 }
 
@@ -428,8 +432,8 @@ export function Process({
 export function stepFindings(step: TraceStep): string[] {
 	switch (step.tool) {
 		case "find": {
-			const lines = step.found.flatMap(foundLine);
-			return lines.length > 0 ? lines : ["人才库中没有找到这样的说法"];
+			const lines = new Set(step.found.flatMap(foundLine));
+			return lines.size > 0 ? [...lines] : ["人才库中没有找到这样的说法"];
 		}
 		case "discover":
 			return discoveryFindings(step.discovery);
