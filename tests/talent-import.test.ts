@@ -1992,8 +1992,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	});
 	try {
 		assert.deepEqual(await assistTouch(actor, input), expected);
-		assert.equal(requests[0]?.enable_thinking, false);
-		assert.deepEqual(requests[0]?.thinking, { type: "disabled" });
+		assert.equal(requests[0]?.reasoning_effort, "none");
 		assert.deepEqual(JSON.parse(chats[0] ?? ""), {
 			calendar: {
 				today: input.today,
@@ -2012,7 +2011,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	process.env.COPILOT_ENABLE_THINKING = "true";
 	const restoreThinking = answerChat((_system, _prompt, request) => {
 		assert.equal(request.tool_choice, "required");
-		assert.equal(request.enable_thinking, true);
+		assert.equal(request.reasoning_effort, "medium");
 		return expected;
 	});
 	try {

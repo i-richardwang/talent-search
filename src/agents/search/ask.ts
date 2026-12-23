@@ -15,7 +15,7 @@ import { launchCompile } from "./runner";
 import { verifyTurn } from "./verify";
 
 const ASK_PEOPLE_DEFAULT = 15;
-/** 核验只占用这么久：到点就交付已确认的人，余下的计入没看完，不拖垮助手这一步的时限。 */
+/** 核验只占用这么久：到点就交付已确认的人，余下的计入没看完，不让用户在对话里干等。 */
 const VERIFY_BUDGET_MS = 30_000;
 
 /**

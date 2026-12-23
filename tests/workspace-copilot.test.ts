@@ -390,7 +390,7 @@ test("AI 助手端点：COPILOT 没配时借用 LLM，密钥跟随地址所在�
 			{
 				baseURL: "http://copilot.invalid",
 				apiKey: "copilot-key",
-				thinking: undefined,
+				thinking: "default",
 				model: "copilot-model",
 				timeoutMs: 5000,
 				tier: "COPILOT",

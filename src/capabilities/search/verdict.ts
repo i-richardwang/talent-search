@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
 import { ASSESS_RUBRIC } from "#/kernel/search/verification";
-import { profileModel } from "#/platform/ai/router";
+import { resolveEndpoint } from "#/platform/ai/router";
 
 export function rubricFingerprint(rubric: string): string {
 	return createHash("sha256").update(rubric).digest("hex").slice(0, 8);
@@ -10,9 +10,10 @@ export function rubricFingerprint(rubric: string): string {
 
 const FINGERPRINT = rubricFingerprint(ASSESS_RUBRIC);
 
-/** 规约文本或模型一变，旧结论自动失配，无需手工升版本。 */
+/** 规约文本、模型或思考开关一变，旧结论自动失配，无需手工升版本。 */
 export function rubricVersion(): string {
-	return `assess-v6:${FINGERPRINT}:${profileModel("assess")}`;
+	const { model = "", thinking } = resolveEndpoint("assess");
+	return `assess-v6:${FINGERPRINT}:${model}:${thinking}`;
 }
 
 export function criterionKey(criterion: string): string {

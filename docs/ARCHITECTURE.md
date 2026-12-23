@@ -113,12 +113,16 @@ flowchart TB
 
 ### 2. AI 编译器运行时与计量
 
-统一运行时 [`src/platform/ai/runtime.ts`](../src/platform/ai/runtime.ts) 按任务本质提供两种原语，并统一注入全抖动指数退避、末尾多余括号修复（`trailingBrackets`）、网关 `stream_options` 兼容降级、可配采样温度与结构化 Telemetry 计量（`profile`、`zone`、`model`、`steps`、`inputTokens`、`outputTokens`、`cachedTokens`、`latencyMs`、`retries`、`repaired`、`fault`，不记录业务明文）：
+统一运行时 [`src/platform/ai/runtime.ts`](../src/platform/ai/runtime.ts) 按任务本质提供两种原语，并统一注入全抖动指数退避、末尾多余括号修复（`trailingBrackets`）、网关 `stream_options` 兼容降级、可配采样温度与结构化 Telemetry 计量（`profile`、`zone`、`model`、`steps`、`inputTokens`、`outputTokens`、`cachedTokens`、`reasoningTokens`、`reasoned`、`latencyMs`、`retries`、`repaired`、`fault`，不记录业务明文；[`src/server.ts`](../src/server.ts) 启动时登记，每次调用输出一行 `model_call` JSON）：
 
 | 原语 | 适用场景 | 调用方 |
 | --- | --- | --- |
 | **`runStructured`** | 单步结构化编译（强制工具提交 + Zod 与 `accept()` 校验 + 定向自我修正，含 0/多工具调用纠偏） | 经历核验（`assess`）、内置语料单条并发抽取/对齐/词表整理（`corpus/solver`）、确定性逐页 PDF 视觉解析（`resume-parser`）、联系纪要草稿（`touch-draft`） |
 | **`runAgent`** | 依赖中间观测的多步探索 | 查询编译（`understand`，只读工具并行、`submit` 串行、总预算上限与 `tooBroad` 硬拒绝）、站内 AI 助手（`copilot`，动态上下文随最新用户消息发送以保护系统提示词前缀缓存） |
+
+- **时限只防卡死，不催进度**：`endpointPolicy` 管每次 HTTP 请求的超时与重发；多步对话（查询编译、站内助手）另有一个宽松的总时限，只兜住一直绕不出来的对话，默认总能容下一次超时、等满退避再重发，助手的总时限还包得住它等的那次完整编译。界面有实时进度与「停止」，要不要继续等由用户决定。
+- **故障如实分类**：`unreachable`（没连上，含 DNS 与 TLS）、`timeout`（等不到回应）、`rejected`（端点拒绝）各有说法。调用方把自己的时限并进 `signal` 时，先认超时，剩下的中止才算有人叫停；流式回答中途被掐断同样报出，不把半截话当成答完。
+- **思考开关每档只发一种写法**：`*_THINKING_PARAM` 选定网关认的字段，运行时不协商、不叠加；写错的值在启动与体检时直接报错。`bun run doctor --probe-ai` 走同一条调用路径发一次合成请求，关了思考却仍有思考用量即判错误。核验结论的版本含思考开关，开与关得出的结论互不混用。
 
 ### 3. 搜索全链路：条件树编译 → 确定性圈出候选人 → 按固定先后核验 → 名单只列确认的人
 
@@ -146,7 +150,7 @@ flowchart TB
    - 只有模型答了却不合格（`Unanswered`）的跨人批次才逐段各问一次；超时、限流与服务端错误只保留运行时自带的一次重发，不拆批加压；密钥不对或没有权限时，在让出并发名额之前就中止整次核验，在途的断开，逐段重问与重新核验排着队的都不再发，余下的人算没读成。
    - 分数按结论分段：`fit` 75–100、`borderline` 1–74，越界退回重答，通过后归到最近的 5 分档；`unfit` 不带分数与摘录。每个结论都必须有一句不为空的业务理由。
    - `POST /api/search/verify` 经共用 [`event-stream.ts`](../src/surfaces/http/event-stream.ts)（含 15s keepalive）推送 `progress`（计数，按队列核验时首个另带 `window`）与 `done`；请求体按 `mode` 严格校验，多出不认识的字段一律 400；人员与结论一律由页面重新读取名单得到，不另设一份流内状态。端点未配置返回 503，条件不成立返回 422。断开即停，已落盘的结论照样有效。
-   - `mode: "people"` + `force: true` 重读指定人员：不接别人在途的结论；请求一到、取数之前就给点名的每个人占好位置，同一个人在本进程内按到达先后一次一次读，先点的再慢也不会反过来盖住后点的；同一判据下的同一段内容只问一次，去留按哪份结论算，写下的就是哪份；读完或已确定不符才一次覆盖 `conclusion`，中途失败时旧结论原样保留。模型调用始终在数据库事务之外；单次超时在 `assessGate` 放行后计时。
+   - `mode: "people"` + `force: true` 重读指定人员：不接别人在途的结论；请求一到、取数之前就给点名的每个人占好位置，同一个人在本进程内按到达先后一次一次读，先点的再慢也不会反过来盖住后点的；同一判据下的同一段内容只问一次，去留按哪份结论算，写下的就是哪份；读完或已确定不符才一次覆盖 `conclusion`，中途失败时旧结论原样保留。模型调用始终在数据库事务之外；单次超时在 `assessGate` 放行后计时，一次核验最多用三倍的时间，容得下一次超时、一次重发和一次纠正重答。
 
 ### 4. 离线语料、确定性简历解析与可证明无环锁序
 
@@ -222,4 +226,4 @@ flowchart LR
 | `Predicate` 条件树规范化、否定空值三值等价性、严格拒收畸形条件与旧条件 `legacy` 停用保留、`assess` 前缀索引 `EXPLAIN` 验证、累计时长门槛的上下限、名单 / 不符 / 未读三分、核验先后与结论无关、同样的事实与结论在各处结果相同、合批脱敏与短路、断点重试与接着看、重新核验的先后、拒绝后立即停手、排序与分数同源 | [`predicate`](../tests/predicate.test.ts)、[`verdict-lookup`](../tests/verdict-lookup.test.ts)、[`verification`](../tests/verification.test.ts)、[`rank`](../tests/rank.test.ts)、[`execute`](../tests/execute.test.ts)、[`assess`](../tests/assess.test.ts)、[`search-verify`](../tests/search-verify.test.ts)、[`verify-recovery`](../tests/verify-recovery.test.ts)、[`search-determinism`](../tests/search-determinism.test.ts)、[`person-standing`](../tests/person-standing.test.ts)、[`verify-reach`](../tests/verify-reach.test.ts)、[`turn-verify`](../tests/turn-verify.test.tsx) |
 | 统一内容寻址 `conclusion`、四级全局锁序与双连接并发无死锁/不误删外部资料、查看者无关全来源 `blindRedactors` 脱敏、确定性逐页 PDF 流水线 | [`lock-order`](../tests/lock-order.test.ts)、[`derivation-state`](../tests/derivation-state.test.ts)、[`contact`](../tests/contact.test.ts)、[`understand-privacy`](../tests/understand-privacy.test.ts)、[`external-derive`](../tests/external-derive.test.ts)、[`talent-import`](../tests/talent-import.test.ts) |
 | 单趟 `Operation` 持锁验指纹防漂移、`ops_hash` 幂等回执、全渠道非空事务写审计与幂等资源查看审计、纯净三层能力格与 RLS 隔离 | [`workspace-ops`](../tests/workspace-ops.test.ts)、[`workspace-mcp`](../tests/workspace-mcp.test.ts)、[`audit`](../tests/audit.test.ts)、[`capabilities`](../tests/capabilities.test.ts)、[`search-snapshot`](../tests/search-snapshot.test.ts)、[`profile-visibility`](../tests/profile-visibility.test.ts)、[`modules-server`](../tests/modules-server.test.ts) |
-| 纯粹 `run` 总线（消息只存定稿、`foldCopilotEvents`、`run.signal` 与停机中止）、AI Telemetry 与退避/预算、前端单一分栏与多形态 UI 收敛、`doctor` 体检与优雅停机 | [`run`](../tests/run.test.ts)、[`copilot-reply`](../tests/copilot-reply.test.ts)、[`ai-runtime`](../tests/ai-runtime.test.ts)、[`copilot-search`](../tests/copilot-search.test.ts)、[`modules-ui`](../tests/modules-ui.test.tsx)、[`doctor`](../tests/doctor.test.ts)、[`shutdown`](../tests/shutdown.test.ts) |
+| 纯粹 `run` 总线（消息只存定稿、`foldCopilotEvents`、`run.signal` 与停机中止）、AI Telemetry 与退避/预算、前端单一分栏与多形态 UI 收敛、`doctor` 体检与优雅停机 | [`run`](../tests/run.test.ts)、[`copilot-reply`](../tests/copilot-reply.test.ts)、[`ai-runtime`](../tests/ai-runtime.test.ts)、[`ai-router`](../tests/ai-router.test.ts)、[`endpoint`](../tests/endpoint.test.ts)、[`copilot-search`](../tests/copilot-search.test.ts)、[`modules-ui`](../tests/modules-ui.test.tsx)、[`doctor`](../tests/doctor.test.ts)、[`shutdown`](../tests/shutdown.test.ts)、[`disconnect`](../tests/disconnect.test.ts) |

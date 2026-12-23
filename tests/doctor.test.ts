@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { ModelFacts } from "#/agents/probe";
+import type { ModelProfile } from "#/platform/ai/router";
 import {
 	type Check,
 	type DatabaseFacts,
@@ -52,8 +54,14 @@ const READY: DatabaseFacts = {
 	legacySpecs: false,
 };
 
-function probes(database: DatabaseFacts | Error = READY) {
-	const calls = { database: [] as string[], files: [] as string[] };
+type ModelProbe = (profile: ModelProfile) => ModelFacts | Error;
+
+function probes(database: DatabaseFacts | Error = READY, model?: ModelProbe) {
+	const calls = {
+		database: [] as string[],
+		files: [] as string[],
+		model: [] as string[],
+	};
 	const fake: Probes = {
 		async database(url) {
 			calls.database.push(url);
@@ -64,6 +72,14 @@ function probes(database: DatabaseFacts | Error = READY) {
 			calls.files.push(dir);
 			return { kind: "dir", base: dir, writable: true };
 		},
+		...(model && {
+			async model(profile) {
+				calls.model.push(profile);
+				const facts = model(profile);
+				if (facts instanceof Error) throw facts;
+				return facts;
+			},
+		}),
 	};
 	return { fake, calls };
 }
@@ -71,8 +87,9 @@ function probes(database: DatabaseFacts | Error = READY) {
 async function doctor(
 	env: Record<string, string>,
 	database: DatabaseFacts | Error = READY,
+	model?: ModelProbe,
 ) {
-	const { fake, calls } = probes(database);
+	const { fake, calls } = probes(database, model);
 	const sections = await runDoctor(env, fake);
 	return { sections, calls, report: formatDoctorReport(sections) };
 }
@@ -253,6 +270,210 @@ test("装配非法、缺密钥与令牌冲突都算错误，以非零码退出",
 		const run = await doctor({ ...BASE, TALENT_EDITION: "search", ...env });
 		assert.deepEqual(levels(run.sections, "fail"), [label], label);
 	}
+});
+
+test("思考开关的写法配错时逐项报出，不按缺省写法放过，其余检查照做", async () => {
+	for (const [key, labels] of [
+		[
+			"LLM_THINKING_PARAM",
+			["AI 搜索", "联系纪要整理", "站内 AI 助手（copilot）"],
+		],
+		["EXTRACT_THINKING_PARAM", ["经历解析", "技能词典整理"]],
+		["ALIGN_THINKING_PARAM", ["经历解析"]],
+		["RESUME_THINKING_PARAM", ["简历解析"]],
+	] as const) {
+		const { sections, calls } = await doctor(
+			{ ...BASE, ...ENDPOINTS, [key]: "effort" },
+			READY,
+			() => ANSWERED,
+		);
+		assert.deepEqual(levels(sections, "fail"), labels, key);
+		assert.match(
+			sections.flatMap((one) => one.checks).find((one) => one.level === "fail")
+				?.detail ?? "",
+			new RegExp(`${key}=effort 无效，只能是 reasoning_effort`),
+		);
+		assert.ok(calls.model.length > 0, "配置没写错的几档照测");
+	}
+});
+
+const ANSWERED: ModelFacts = {
+	latencyMs: 321,
+	fault: null,
+	refusal: null,
+	reasoningTokens: 0,
+	reasoned: false,
+};
+
+test("缺省不调用模型；--probe-ai 才实测，设置相同的几档只测一次，没启用的模块不测", async () => {
+	const env = {
+		...BASE,
+		...ENDPOINTS,
+		RESUME_BASE_URL: "http://resume.invalid/v1",
+		RESUME_MODEL: "synthetic-resume",
+	};
+	assert.equal(
+		section((await doctor(env)).sections, "模型端点实测").length,
+		0,
+		"不要求时不出现这一节",
+	);
+
+	const tested = async (over: Record<string, string>) => {
+		const { sections, calls } = await doctor(
+			{ ...env, ...over },
+			READY,
+			() => ANSWERED,
+		);
+		const checks = section(sections, "模型端点实测");
+		assert.equal(checks.length, calls.model.length);
+		return checks.map((one) => one.label);
+	};
+	assert.deepEqual(await tested({}), [
+		"搜索理解、经历核验、AI 助手",
+		"经历抽取、序列对齐、技能词典整理",
+		"简历解析",
+	]);
+	assert.deepEqual(await tested({ TALENT_EDITION: "search" }), [
+		"搜索理解、经历核验",
+		"经历抽取、序列对齐、技能词典整理",
+	]);
+	assert.deepEqual(
+		await tested({
+			TALENT_EDITION: "sourcing",
+			REVIEW_MODEL: "synthetic-review",
+			ALIGN_ENABLE_THINKING: "false",
+		}),
+		["搜索理解、经历核验", "经历抽取", "序列对齐", "技能词典整理"],
+	);
+
+	const none = await doctor(
+		{ ...BASE, TALENT_EDITION: "search" },
+		READY,
+		() => ANSWERED,
+	);
+	assert.deepEqual(none.calls.model, []);
+	assert.match(none.report, /没有可以测的模型端点/);
+});
+
+test("实测关掉思考却仍在思考算错误，点名该换哪一项写法；没回报用量只提醒", async () => {
+	const probed = async (facts: Partial<ModelFacts>, over = {}) => {
+		const { sections } = await doctor(
+			{
+				...BASE,
+				LLM_BASE_URL: ENDPOINTS.LLM_BASE_URL,
+				LLM_MODEL: ENDPOINTS.LLM_MODEL,
+				LLM_ENABLE_THINKING: "false",
+				TALENT_EDITION: "search",
+				...over,
+			},
+			READY,
+			() => ({ ...ANSWERED, ...facts }),
+		);
+		const [one] = section(sections, "模型端点实测");
+		assert.ok(one);
+		assert.equal(doctorPassed(sections), one.level !== "fail");
+		return [one.level, one.detail];
+	};
+	assert.deepEqual(await probed({}), [
+		"ok",
+		"模型 synthetic-llm，用时 321 毫秒，思考用了 0 个 token",
+	]);
+	assert.deepEqual(await probed({ reasoningTokens: 812 }), [
+		"fail",
+		"已设置关闭思考但没有生效：模型 synthetic-llm，用时 321 毫秒，思考用了 812 个 token；请把 LLM_THINKING_PARAM 从 reasoning_effort 换成 chat_template_kwargs 或 flags 再试",
+	]);
+	assert.deepEqual(
+		await probed(
+			{ reasoningTokens: null, reasoned: true, fault: "truncated" },
+			{ LLM_THINKING_PARAM: "flags" },
+		),
+		[
+			"fail",
+			"已设置关闭思考但没有生效：模型 synthetic-llm，用时 321 毫秒，答复里带了思考内容；请把 LLM_THINKING_PARAM 从 flags 换成 reasoning_effort 或 chat_template_kwargs 再试",
+		],
+	);
+	assert.deepEqual(await probed({ reasoningTokens: null }), [
+		"warn",
+		"模型 synthetic-llm，用时 321 毫秒，端点没有回报思考用量，无法确认思考已经关闭",
+	]);
+	const thinking = { LLM_ENABLE_THINKING: "true" };
+	assert.equal((await probed({ reasoningTokens: 812 }, thinking))[0], "ok");
+	assert.equal((await probed({ fault: "truncated" }, thinking))[0], "warn");
+	for (const [fault, detail] of [
+		["timeout", /321 毫秒内没有等到回复/],
+		["unreachable", /连不上 LLM_BASE_URL/],
+		["unanswered", /没有按要求调用工具/],
+	] as const) {
+		const [level, said] = await probed({ fault, reasoningTokens: null });
+		assert.equal(level, "fail");
+		assert.match(said ?? "", detail);
+	}
+	const refused = { fault: "rejected", refusal: "HTTP 400，Unknown field" };
+	assert.match(
+		(await probed(refused as Partial<ModelFacts>))[1] ?? "",
+		/端点拒绝了请求（HTTP 400，Unknown field）；如果是不认思考开关，请把 LLM_THINKING_PARAM/,
+	);
+	assert.doesNotMatch(
+		(
+			await probed(refused as Partial<ModelFacts>, { LLM_ENABLE_THINKING: "" })
+		)[1] ?? "",
+		/THINKING_PARAM/,
+	);
+	assert.doesNotMatch(
+		(
+			await probed({
+				fault: "rejected",
+				refusal: "HTTP 503，No available channel",
+			})
+		)[1] ?? "",
+		/THINKING_PARAM/,
+	);
+});
+
+test("实测跳过外部解析与关闭的词表整理，不因未启用的覆盖配置误报", async () => {
+	const external = await doctor(
+		{
+			...BASE,
+			...ENDPOINTS,
+			TALENT_EDITION: "search",
+			DERIVE_MODE: "external",
+			DERIVE_TOKEN: "derive-token",
+			REVIEW_JUDGE: "off",
+			ALIGN_MODEL: "unused-align-model",
+		},
+		READY,
+		() => ANSWERED,
+	);
+	assert.deepEqual(external.calls.model, ["understanding"]);
+});
+
+test("实测自己出错也只算这一档的错误；助手单独改过写法时点名它自己那一项", async () => {
+	const { sections } = await doctor(
+		{
+			...BASE,
+			...ENDPOINTS,
+			LLM_ENABLE_THINKING: "false",
+			COPILOT_THINKING_PARAM: "flags",
+		},
+		READY,
+		(profile) =>
+			profile === "extract"
+				? new Error("合成的实测故障")
+				: { ...ANSWERED, reasoningTokens: 5 },
+	);
+	const checks = section(sections, "模型端点实测");
+	assert.match(
+		line(checks, "搜索理解、经历核验")?.detail ?? "",
+		/请把 LLM_THINKING_PARAM 从 reasoning_effort/,
+	);
+	assert.match(
+		line(checks, "AI 助手")?.detail ?? "",
+		/请把 COPILOT_THINKING_PARAM 从 flags/,
+	);
+	assert.equal(
+		line(checks, "经历抽取、序列对齐、技能词典整理")?.detail,
+		"合成的实测故障",
+	);
 });
 
 test("对外的 http 访问地址只提醒，连接串只显示主机与库名", async () => {
@@ -452,6 +673,7 @@ test("命令行打印体检报告，有错误时以非零码退出", () => {
 	assert.match(run.stdout, /^人才搜索部署体检\n/);
 	assert.match(run.stdout, /错误 {2}数据库地址：DATABASE_URL 未配置/);
 	assert.match(run.stdout, /结论：有 1 项错误需要先处理/);
+	assert.doesNotMatch(run.stdout, /模型端点实测/);
 });
 
 const teardown = await setup();

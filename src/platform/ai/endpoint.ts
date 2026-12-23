@@ -6,6 +6,11 @@ const BACKOFF_BASE_MS = 2_000;
 const BACKOFF_CAP_MS = 30_000;
 const RETRY_AFTER_MAX_MS = 60_000;
 
+/** 请求没送到端点。SDK 只认一部分连接错误码，DNS 与 TLS 失败会原样漏过去，所以在这里就标明。 */
+class Unconnected extends Error {
+	override name = "Unconnected";
+}
+
 /** 按单次 HTTP 请求粒度重试（调用方须将 SDK 的 maxRetries 设为 0），确保多步对话或分批嵌入仅重发失败的那一步。 */
 export function endpointPolicy({
 	timeoutMs,
@@ -32,9 +37,14 @@ export function endpointPolicy({
 				wait = delayOf(response, attempt);
 				await response.body?.cancel();
 			} catch (error) {
-				if (lifetime.aborted || attempt >= retries) throw error;
 				// Fetch 规范下网络连接/DNS 失败均抛出 TypeError
-				if (!isTimeout(error) && !(error instanceof TypeError)) throw error;
+				const failure =
+					error instanceof TypeError
+						? new Unconnected(error.message, { cause: error })
+						: error;
+				if (lifetime.aborted || attempt >= retries) throw failure;
+				if (!isTimeout(failure) && !(failure instanceof Unconnected))
+					throw failure;
 				wait = backoff(attempt);
 			}
 			await sleep(wait, lifetime);
@@ -117,7 +127,8 @@ export type { EndpointFault };
 
 export function endpointFault(error: unknown): EndpointFault | null {
 	for (let current = error; current instanceof Error; current = current.cause) {
-		if (current.name === "TimeoutError") return "unreachable";
+		if (isTimeout(current)) return "timeout";
+		if (current instanceof Unconnected) return "unreachable";
 		if (APICallError.isInstance(current))
 			return current.statusCode === undefined ? "unreachable" : "rejected";
 	}
@@ -132,15 +143,34 @@ export function endpointDenied(error: unknown): boolean {
 	return false;
 }
 
-/** 未配置时不改请求体以避免标准端点拒收未知字段；同时发送 enable_thinking 与 thinking.type 以兼容 SiliconFlow/DeepSeek 等网关。 */
-export function thinkingSwitch(setting: string | undefined) {
-	if (!setting) return {};
-	const on = setting === "true";
+export type Thinking = "on" | "off" | "default";
+
+/** 各家网关认的思考开关写法不同，不认的多半悄悄忽略：每档只发一种，由部署方选定，`bun run doctor --probe-ai` 核对是否生效。 */
+const THINKING_FIELDS = {
+	reasoning_effort: (on: boolean) => ({
+		reasoning_effort: on ? "medium" : "none",
+	}),
+	chat_template_kwargs: (on: boolean) => ({
+		chat_template_kwargs: { enable_thinking: on, thinking: on },
+	}),
+	flags: (on: boolean) => ({
+		enable_thinking: on,
+		thinking: { type: on ? "enabled" : "disabled" },
+	}),
+};
+
+export type ThinkingParam = keyof typeof THINKING_FIELDS;
+
+export const THINKING_PARAMS = Object.keys(THINKING_FIELDS) as ThinkingParam[];
+
+/** 没有设置思考开关时不改请求体，避免标准端点拒收未知字段。 */
+export function thinkingSwitch(thinking: Thinking, param: ThinkingParam) {
+	if (thinking === "default") return {};
+	const fields = THINKING_FIELDS[param](thinking === "on");
 	return {
 		transformRequestBody: (body: Record<string, unknown>) => ({
 			...body,
-			enable_thinking: on,
-			thinking: { type: on ? "enabled" : "disabled" },
+			...fields,
 		}),
 	};
 }

@@ -3,7 +3,14 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
 import { positiveInt } from "#/kernel/env";
 import { type TrustZone, TrustZoneViolation } from "#/kernel/trust-zones";
-import { endpointPolicy, thinkingSwitch, usageIfAccepted } from "./endpoint";
+import {
+	endpointPolicy,
+	THINKING_PARAMS,
+	type Thinking,
+	type ThinkingParam,
+	thinkingSwitch,
+	usageIfAccepted,
+} from "./endpoint";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -17,9 +24,9 @@ export function verificationConcurrency(env: Env = process.env) {
 
 /**
  * 时限口径：request 每次 HTTP 请求（含重试）各自计时，配了 totalMs 时整次对话另有总时限；
- * total 覆盖整次多步对话；stepped 每步单独计时，整轮再给三倍余量。
+ * total 覆盖整次多步对话。
  */
-type Budget = "request" | "total" | "stepped";
+type Budget = "request" | "total";
 
 type Resolved = {
 	/** 命中地址的配置档（环境变量前缀）。 */
@@ -27,7 +34,8 @@ type Resolved = {
 	baseURL: string | undefined;
 	apiKey: string | undefined;
 	model: string | undefined;
-	thinking: string | undefined;
+	thinking: Thinking;
+	thinkingParam: ThinkingParam;
 	/** 不设时按 0；undefined 表示不发这个参数，由端点自己决定。 */
 	temperature: number | undefined;
 	timeoutMs: number;
@@ -53,13 +61,44 @@ function temperatureOf(setting: string | undefined): number | undefined {
 	return parsed >= 0 ? parsed : 0;
 }
 
+function thinkingOf(setting: string | undefined): Thinking {
+	if (!setting) return "default";
+	return setting === "true" ? "on" : "off";
+}
+
+/** 取各档里最先配置的写法；写错的值当场报出是哪一项，不悄悄换成缺省写法。 */
+function thinkingParamOf(env: Env, ...tiers: string[]): ThinkingParam {
+	const key = tiers
+		.map((tier) => `${tier}_THINKING_PARAM`)
+		.find((name) => value(env, name));
+	if (!key) return "reasoning_effort";
+	const setting = value(env, key);
+	const param = THINKING_PARAMS.find((one) => one === setting);
+	if (!param)
+		throw new Error(
+			`${key}=${setting} 无效，只能是 ${THINKING_PARAMS.join("、")}`,
+		);
+	return param;
+}
+
+const TURN_CEILING_MS = 300_000;
+
+/**
+ * 多步对话的总时限只兜住一直绕不出来的对话，不催还在推进的：
+ * 单次请求超时、等满退避再重发一次，也用不完它。
+ */
+function turnCeiling(timeoutMs: number): number {
+	return Math.max(TURN_CEILING_MS, timeoutMs * 3);
+}
+
 function prefixed(env: Env, prefix: string, timeoutMs: number): Resolved {
 	return {
 		tier: prefix,
 		baseURL: value(env, `${prefix}_BASE_URL`),
 		apiKey: value(env, `${prefix}_API_KEY`),
 		model: value(env, `${prefix}_MODEL`),
-		thinking: value(env, `${prefix}_ENABLE_THINKING`),
+		thinking: thinkingOf(value(env, `${prefix}_ENABLE_THINKING`)),
+		thinkingParam: thinkingParamOf(env, prefix),
 		temperature: temperatureOf(value(env, `${prefix}_TEMPERATURE`)),
 		timeoutMs: positiveInt(env[`${prefix}_TIMEOUT_MS`], timeoutMs),
 	};
@@ -78,9 +117,23 @@ function tiered(env: Env, tiers: readonly string[], timeoutMs: number) {
 		baseURL: value(env, `${tier}_BASE_URL`),
 		apiKey: value(env, `${tier}_API_KEY`),
 		model: pick("MODEL"),
-		thinking: pick("ENABLE_THINKING"),
+		thinking: thinkingOf(pick("ENABLE_THINKING")),
+		thinkingParam: thinkingParamOf(env, ...chain),
 		temperature: temperatureOf(pick("TEMPERATURE")),
 		timeoutMs: positiveInt(pick("TIMEOUT_MS"), timeoutMs),
+	};
+}
+
+/** 查询理解；AI 助手定自己的总时限时也要按它算。 */
+function understanding(env: Env) {
+	const endpoint = prefixed(env, "LLM", 60_000);
+	return {
+		...endpoint,
+		totalMs: positiveInt(
+			env.LLM_UNDERSTAND_TIMEOUT_MS,
+			turnCeiling(endpoint.timeoutMs),
+		),
+		maxOutputTokens: positiveInt(env.LLM_MAX_OUTPUT_TOKENS, 16_000),
 	};
 }
 
@@ -90,11 +143,7 @@ const PROFILES = {
 		retries: 1,
 		budget: "request",
 		requires: "LLM_BASE_URL 与 LLM_MODEL",
-		resolve: (env) => ({
-			...prefixed(env, "LLM", 60_000),
-			totalMs: positiveInt(env.LLM_UNDERSTAND_TIMEOUT_MS, 120_000),
-			maxOutputTokens: positiveInt(env.LLM_MAX_OUTPUT_TOKENS, 16_000),
-		}),
+		resolve: understanding,
 	},
 	assess: {
 		zone: "blind",
@@ -102,11 +151,11 @@ const PROFILES = {
 		budget: "request",
 		requires: "LLM_BASE_URL 与 LLM_MODEL",
 		resolve: (env) => ({
-			...prefixed(env, "LLM", 25_000),
+			...prefixed(env, "LLM", 60_000),
 			temperature: temperatureOf(
 				value(env, "LLM_ASSESS_TEMPERATURE") ?? value(env, "LLM_TEMPERATURE"),
 			),
-			timeoutMs: positiveInt(env.LLM_ASSESS_TIMEOUT_MS, 25_000),
+			timeoutMs: positiveInt(env.LLM_ASSESS_TIMEOUT_MS, 60_000),
 		}),
 	},
 	extract: {
@@ -131,7 +180,11 @@ const PROFILES = {
 				baseURL: own ?? extract.baseURL,
 				apiKey: own ? value(env, "ALIGN_API_KEY") : extract.apiKey,
 				model: value(env, "ALIGN_MODEL") ?? extract.model,
-				thinking: value(env, "ALIGN_ENABLE_THINKING") ?? extract.thinking,
+				thinking: thinkingOf(
+					value(env, "ALIGN_ENABLE_THINKING") ??
+						value(env, "EXTRACT_ENABLE_THINKING"),
+				),
+				thinkingParam: thinkingParamOf(env, "ALIGN", "EXTRACT"),
 				temperature: temperatureOf(
 					value(env, "ALIGN_TEMPERATURE") ?? value(env, "EXTRACT_TEMPERATURE"),
 				),
@@ -158,9 +211,16 @@ const PROFILES = {
 	copilot: {
 		zone: "workspace",
 		retries: 1,
-		budget: "stepped",
+		budget: "request",
 		requires: "COPILOT_* 或 LLM_* 的地址与模型",
-		resolve: (env) => tiered(env, ["COPILOT", "LLM"], 60_000),
+		// 助手会等自己发起的搜索理解完：总时限把那一整次也包进来，不然先到点的是外面这层。
+		resolve: (env) => {
+			const endpoint = tiered(env, ["COPILOT", "LLM"], 60_000);
+			return {
+				...endpoint,
+				totalMs: turnCeiling(endpoint.timeoutMs) + understanding(env).totalMs,
+			};
+		},
 	},
 	// 离线视觉端点只读 RESUME_*，任何配置项都不回退到别的档，避免含个人信息的整页内容流向其他端点。
 	resume: {
@@ -244,14 +304,20 @@ function configuredEndpoint(profile: ModelProfile) {
 	return endpoint;
 }
 
+/** 只在这一次调用里生效的上限，盖过档位配置。 */
+export type CallLimits = Pick<
+	Endpoint,
+	"timeoutMs" | "retries" | "maxOutputTokens"
+>;
+
 /** onRetry 在这次调用的某个请求被重发时回调，供度量计数。 */
 export function languageModel<P extends ChatProfile>(
 	profile: P,
 	zone: ZoneOf<P>,
-	onRetry?: () => void,
+	{ onRetry, limits }: { onRetry?: () => void; limits?: CallLimits } = {},
 ): { model: LanguageModel; endpoint: Endpoint; modelId: string } {
 	assertZone(profile, zone);
-	const endpoint = configuredEndpoint(profile);
+	const endpoint = { ...configuredEndpoint(profile), ...limits };
 	const modelId = endpoint.model as string;
 	const provider = createOpenAICompatible({
 		name: `talent-${endpoint.profile}`,
@@ -266,7 +332,7 @@ export function languageModel<P extends ChatProfile>(
 				onRetry,
 			}),
 		),
-		...thinkingSwitch(endpoint.thinking),
+		...thinkingSwitch(endpoint.thinking, endpoint.thinkingParam),
 	});
 	return { model: provider(modelId), endpoint, modelId };
 }

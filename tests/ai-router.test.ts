@@ -88,7 +88,7 @@ test("离线简历解析只读 RESUME_*：别档全配齐也不借用，时限�
 	assert.equal(borrowed.baseURL, undefined);
 	assert.equal(borrowed.apiKey, undefined);
 	assert.equal(borrowed.model, undefined);
-	assert.equal(borrowed.thinking, undefined);
+	assert.equal(borrowed.thinking, "default");
 	assert.equal(borrowed.timeoutMs, 180_000);
 
 	const own = resolveEndpoint("resume", {
@@ -120,7 +120,7 @@ test("序列对齐：地址与密钥成对取自同一档，模型、思考开�
 			"http://extract.invalid/v1",
 			"extract-key",
 			"extract-model",
-			"true",
+			"on",
 			2222,
 		],
 	);
@@ -137,7 +137,7 @@ test("序列对齐：地址与密钥成对取自同一档，模型、思考开�
 			"http://align.invalid/v1",
 			undefined,
 			"extract-model",
-			"false",
+			"off",
 			3333,
 		],
 	);
@@ -192,7 +192,7 @@ test("核验继承盲区地址与模型，单次时限独立，限流与 5xx 重
 	assert.equal(assess.baseURL, EVERY_OTHER_TIER.LLM_BASE_URL);
 	assert.equal(assess.apiKey, EVERY_OTHER_TIER.LLM_API_KEY);
 	assert.equal(assess.model, EVERY_OTHER_TIER.LLM_MODEL);
-	assert.equal(assess.timeoutMs, 25000);
+	assert.equal(assess.timeoutMs, 60_000);
 	assert.equal(assess.retries, 1);
 	assert.equal(assess.budget, "request");
 	assert.equal(
@@ -216,15 +216,83 @@ test("AI 助手借用 LLM_* 时沿用它的时限；有自己的端点时只读�
 	assert.equal(resolveEndpoint("copilot", EVERY_OTHER_TIER).timeoutMs, 60_000);
 });
 
-test("查询理解每次请求各自计时，整次另有总时限", () => {
+test("查询理解每次请求各自计时，整次另有总时限；明确配置的总时限原样采用", () => {
 	const endpoint = resolveEndpoint("understanding", EVERY_OTHER_TIER);
 	assert.equal(endpoint.timeoutMs, 1111);
-	assert.equal(endpoint.totalMs, 120_000);
+	assert.equal(endpoint.totalMs, 300_000);
 	assert.equal(
-		resolveEndpoint("understanding", { LLM_UNDERSTAND_TIMEOUT_MS: "500" })
-			.totalMs,
+		resolveEndpoint("understanding", { LLM_TIMEOUT_MS: "180000" }).totalMs,
+		540_000,
+	);
+	assert.equal(
+		resolveEndpoint("understanding", {
+			LLM_TIMEOUT_MS: "180000",
+			LLM_UNDERSTAND_TIMEOUT_MS: "500",
+		}).totalMs,
 		500,
 	);
+});
+
+test("总时限只兜底：单次请求超时、等满退避再重发一次仍有余量；助手的总时限包得住它等的那次理解", () => {
+	const RETRY_AFTER_MAX_MS = 60_000;
+	for (const timeoutMs of [1_000, 60_000, 100_000, 119_000, 180_000, 600_000]) {
+		const env = { LLM_TIMEOUT_MS: String(timeoutMs) };
+		const understanding = resolveEndpoint("understanding", env);
+		const copilot = resolveEndpoint("copilot", env);
+		assert.equal(copilot.budget, "request");
+		const retried = timeoutMs * 2 + RETRY_AFTER_MAX_MS;
+		assert.ok((understanding.totalMs ?? 0) > retried, String(timeoutMs));
+		assert.ok(
+			(copilot.totalMs ?? 0) > (understanding.totalMs ?? 0) + retried,
+			String(timeoutMs),
+		);
+	}
+});
+
+test("思考开关的写法缺省为 reasoning_effort，沿用关系与思考开关相同；写错的值报出是哪一项", () => {
+	const param = (profile: (typeof MODEL_PROFILES)[number], env: Env = {}) =>
+		resolveEndpoint(profile, env).thinkingParam;
+	for (const profile of MODEL_PROFILES)
+		assert.equal(param(profile), "reasoning_effort");
+
+	const llm = { LLM_THINKING_PARAM: "chat_template_kwargs" };
+	for (const profile of ["understanding", "assess", "copilot"] as const)
+		assert.equal(param(profile, llm), "chat_template_kwargs");
+	assert.equal(
+		param("copilot", { ...EVERY_OTHER_TIER, ...llm }),
+		"reasoning_effort",
+		"有自己的端点时不读 LLM_*",
+	);
+	assert.equal(
+		param("copilot", { ...llm, COPILOT_THINKING_PARAM: "flags" }),
+		"flags",
+	);
+
+	const extract = { ...llm, EXTRACT_THINKING_PARAM: "flags" };
+	for (const profile of ["extract", "align", "review"] as const)
+		assert.equal(param(profile, extract), "flags");
+	assert.equal(
+		param("align", {
+			...extract,
+			ALIGN_THINKING_PARAM: "chat_template_kwargs",
+		}),
+		"chat_template_kwargs",
+	);
+	assert.equal(param("resume", extract), "reasoning_effort");
+	assert.equal(param("resume", { RESUME_THINKING_PARAM: "flags" }), "flags");
+
+	for (const [profile, key] of [
+		["understanding", "LLM_THINKING_PARAM"],
+		["copilot", "COPILOT_THINKING_PARAM"],
+		["align", "ALIGN_THINKING_PARAM"],
+		["resume", "RESUME_THINKING_PARAM"],
+	] as const)
+		assert.throws(
+			() => param(profile, { [key]: "reasoning-effort" }),
+			new RegExp(
+				`${key}=reasoning-effort 无效，只能是 reasoning_effort、chat_template_kwargs、flags`,
+			),
+		);
 });
 
 test("温度缺省为 0；default 与 auto 表示不发送；没单独设的沿用同一端点的", () => {

@@ -18,6 +18,7 @@ import type { z } from "zod";
 import { type EndpointFault, endpointFault } from "./endpoint";
 import { trailingBrackets, violation } from "./repair";
 import {
+	type CallLimits,
 	type ChatProfile,
 	type Endpoint,
 	languageModel,
@@ -39,15 +40,20 @@ export type EmitEvent = (event: AgentEvent) => void | Promise<void>;
 
 const FAULT_MESSAGE: Record<AgentFault, string> = {
 	unreachable: "暂时连不上服务，请稍后再试",
+	timeout: "等待回复超时，请稍后再试",
 	rejected: "服务拒绝了这次请求，请稍后再试",
 	unanswered: "没有得到有效的回答，请换个说法再试",
 	aborted: "已停止",
 	invalid: "没有得到有效的回答，请稍后再试",
 };
 
+/** 调用方常把自己的时限并进 signal：先认超时，剩下的中止才是有人叫停。 */
 export function faultOf(error: unknown, signal?: AbortSignal): AgentFault {
+	const fault = endpointFault(error);
+	if (fault === "timeout" || endpointFault(signal?.reason) === "timeout")
+		return "timeout";
 	if (signal?.aborted) return "aborted";
-	return endpointFault(error) ?? "invalid";
+	return fault ?? "invalid";
 }
 
 export function faultMessage(fault: AgentFault): string {
@@ -64,6 +70,9 @@ type BaseSpec<P extends ChatProfile> = {
 	zone: ZoneOf<P>;
 	instructions: string;
 	abortSignal?: AbortSignal;
+	limits?: CallLimits;
+	/** 这次调用的度量，与全局观察者收到的是同一份。 */
+	onMeasured?: (record: ModelCallRecord<AgentFault>) => void;
 };
 
 export type AgentSpec<
@@ -91,27 +100,37 @@ export type AgentOutcome = {
 	violated: boolean;
 };
 
-type Timeout = number | { stepMs?: number; totalMs: number } | undefined;
-
-function timeoutOf(endpoint: Endpoint): Timeout {
-	switch (endpoint.budget) {
-		case "request":
-			return endpoint.totalMs && { totalMs: endpoint.totalMs };
-		case "total":
-			return endpoint.timeoutMs;
-		case "stepped":
-			return { stepMs: endpoint.timeoutMs, totalMs: endpoint.timeoutMs * 3 };
-	}
+/** 整次对话的总时限；单次请求的超时与重发由 endpointPolicy 管，这里不再另设，免得抢在重发之前掐断。 */
+function totalTimeout(endpoint: Endpoint): number | undefined {
+	return endpoint.budget === "total" ? endpoint.timeoutMs : endpoint.totalMs;
 }
 
+/** SDK 把没回报的思考用量也补成 0；从端点的原始用量里取，才分得清没回报与没思考。 */
+function reasoningTokensOf({ raw }: LanguageModelUsage): number | undefined {
+	const details = raw?.completion_tokens_details;
+	if (typeof details !== "object" || details === null) return;
+	if (!("reasoning_tokens" in details)) return;
+	const { reasoning_tokens: tokens } = details;
+	return typeof tokens === "number" ? tokens : undefined;
+}
+
+type Reply = {
+	usage: LanguageModelUsage;
+	content: readonly { type: string }[];
+};
+
 /** 量一次调用：从开始到 report 为止的步数、重发、用量与耗时。端点没有回报用量时保持 null。 */
-function meter(operation: ModelCallRecord["operation"]) {
+function meter(
+	operation: ModelCallRecord["operation"],
+	onMeasured?: (record: ModelCallRecord<AgentFault>) => void,
+) {
 	const started = performance.now();
-	const tally = { steps: 0, retries: 0, repaired: false };
+	const tally = { steps: 0, retries: 0, repaired: false, reasoned: false };
 	const usage: ModelCallRecord["usage"] = {
 		inputTokens: null,
 		outputTokens: null,
 		cachedTokens: null,
+		reasoningTokens: null,
 	};
 	const add = (key: keyof typeof usage, tokens: number | undefined) => {
 		if (tokens !== undefined) usage[key] = (usage[key] ?? 0) + tokens;
@@ -126,18 +145,21 @@ function meter(operation: ModelCallRecord["operation"]) {
 		onRetry: () => {
 			tally.retries++;
 		},
-		onReply: ({ usage: spent }: { usage: LanguageModelUsage }) => {
+		onReply: ({ usage: spent, content }: Reply) => {
 			tally.steps++;
+			if (content.some((part) => part.type === "reasoning"))
+				tally.reasoned = true;
 			add("inputTokens", spent.inputTokens);
 			add("outputTokens", spent.outputTokens);
 			add("cachedTokens", spent.inputTokenDetails.cacheReadTokens);
+			add("reasoningTokens", reasoningTokensOf(spent));
 		},
 		report: (
 			{ profile, zone }: Endpoint,
 			model: string,
 			fault: AgentFault | null,
-		) =>
-			reportModelCall({
+		) => {
+			const record = {
 				operation,
 				profile,
 				zone,
@@ -146,7 +168,10 @@ function meter(operation: ModelCallRecord["operation"]) {
 				latencyMs: Math.round(performance.now() - started),
 				usage,
 				fault,
-			}),
+			};
+			reportModelCall(record);
+			onMeasured?.(record);
+		},
 	};
 }
 
@@ -161,12 +186,11 @@ type StreamPart =
 export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 	spec: AgentSpec<P, TOOLS>,
 ): Promise<AgentOutcome> {
-	const metered = meter("agent");
-	const { model, endpoint, modelId } = languageModel(
-		spec.profile,
-		spec.zone,
-		metered.onRetry,
-	);
+	const metered = meter("agent", spec.onMeasured);
+	const { model, endpoint, modelId } = languageModel(spec.profile, spec.zone, {
+		onRetry: metered.onRetry,
+		limits: spec.limits,
+	});
 	const emit = spec.onEvent ?? (() => {});
 	const settings = {
 		model,
@@ -186,7 +210,7 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		temperature: endpoint.temperature,
 		maxRetries: 0,
 		maxOutputTokens: endpoint.maxOutputTokens,
-		timeout: timeoutOf(endpoint),
+		timeout: totalTimeout(endpoint),
 		onLanguageModelCallEnd: metered.onReply,
 		onStepStart: ({ stepNumber }: { stepNumber: number }) =>
 			emit({ type: "step_start", step: stepNumber }),
@@ -218,6 +242,10 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 				...settings,
 				onError: ({ error }) => {
 					failure ??= { error };
+				},
+				// 中止与总时限到点时流只是提前结束，不报错；不接住就会把半截回答当成答完。
+				onAbort: ({ reason }) => {
+					failure ??= { error: reason };
 				},
 			});
 			const drained = await drain(
@@ -314,12 +342,11 @@ export async function runStructured<
 	S extends z.ZodType,
 	T,
 >(spec: StructuredSpec<P, S, T>): Promise<T> {
-	const metered = meter("structured");
-	const { model, endpoint, modelId } = languageModel(
-		spec.profile,
-		spec.zone,
-		metered.onRetry,
-	);
+	const metered = meter("structured", spec.onMeasured);
+	const { model, endpoint, modelId } = languageModel(spec.profile, spec.zone, {
+		onRetry: metered.onRetry,
+		limits: spec.limits,
+	});
 	const { name, description, input } = spec.tool;
 	const tools = { [name]: tool({ description, inputSchema: input }) };
 	const attempts = Math.max(1, spec.attempts ?? 1);
@@ -341,7 +368,7 @@ export async function runStructured<
 				temperature: endpoint.temperature,
 				maxRetries: 0,
 				maxOutputTokens: endpoint.maxOutputTokens,
-				timeout: timeoutOf(endpoint),
+				timeout: totalTimeout(endpoint),
 				onLanguageModelCallEnd: metered.onReply,
 			});
 			return { calls: toolCalls };

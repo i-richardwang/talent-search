@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { afterEach, describe, test } from "node:test";
+import { afterEach, describe, mock, test } from "node:test";
 import { tool } from "ai";
 import { z } from "zod";
+import type { EmitEvent } from "#/platform/ai/runtime";
 import type { ModelCallRecord } from "#/platform/ai/telemetry";
 
 process.env.LLM_BASE_URL = "http://llm.invalid/v1";
@@ -10,11 +11,14 @@ for (const key of ["COPILOT_BASE_URL", "COPILOT_MODEL"])
 	delete process.env[key];
 
 const { leadingObject } = await import("#/platform/ai/repair");
-const { Rejected, runAgent, runStructured } = await import(
+const { faultOf, Rejected, runAgent, runStructured } = await import(
 	"#/platform/ai/runtime"
 );
-const { observeModelCalls } = await import("#/platform/ai/telemetry");
+const { logModelCall, observeModelCalls } = await import(
+	"#/platform/ai/telemetry"
+);
 const { assessSegments } = await import("#/agents/search/assess");
+const { probeModel } = await import("#/agents/probe");
 
 type Request = {
 	messages: {
@@ -25,11 +29,24 @@ type Request = {
 	}[];
 	tool_choice?: unknown;
 	temperature?: number;
+	max_tokens?: number;
+	reasoning_effort?: string;
+	chat_template_kwargs?: unknown;
+	enable_thinking?: boolean;
+	thinking?: unknown;
 };
-type Reply =
-	| { text: string }
+type Reply = (
+	| { text: string; finish?: string }
 	| { calls: [name: string, args: string][] }
-	| { status: number };
+	| { status: number; message?: string }
+	| { hang: true }
+) & {
+	delayMs?: number;
+	/** 端点回报的思考用量；不给就是没有回报。 */
+	reasoningTokens?: number;
+	/** 答复里的思考内容。 */
+	reasoning?: string;
+};
 
 const original = globalThis.fetch;
 const random = Math.random;
@@ -39,20 +56,48 @@ afterEach(() => {
 	observeModelCalls(null);
 });
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const untilAborted = (signal: AbortSignal | null | undefined) =>
+	new Promise<never>((_resolve, reject) => {
+		signal?.addEventListener("abort", () => reject(signal.reason));
+	});
+
+/** 临时改环境变量，跑完还原。 */
+async function withEnv<T>(env: Record<string, string>, run: () => Promise<T>) {
+	const saved = Object.keys(env).map((key) => [key, process.env[key]] as const);
+	Object.assign(process.env, env);
+	try {
+		return await run();
+	} finally {
+		for (const [key, value] of saved)
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+	}
+}
+
 /** 按顺序回放模型应答，记录每次请求体。 */
 function replaying(replies: Reply[]) {
 	const requests: Request[] = [];
 	globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
 		requests.push(JSON.parse(String(init?.body)));
 		const reply = replies[Math.min(requests.length, replies.length) - 1];
+		if (reply && "hang" in reply) return untilAborted(init?.signal);
+		if (reply?.delayMs)
+			await Promise.race([sleep(reply.delayMs), untilAborted(init?.signal)]);
 		if (!reply || "status" in reply)
-			return new Response("{}", { status: reply?.status ?? 500 });
+			return Response.json(
+				reply?.message ? { error: { message: reply.message } } : {},
+				{ status: reply?.status ?? 500 },
+			);
+		const thought = reply.reasoning && { reasoning_content: reply.reasoning };
 		const message =
 			"text" in reply
-				? { role: "assistant", content: reply.text }
+				? { role: "assistant", content: reply.text, ...thought }
 				: {
 						role: "assistant",
 						content: null,
+						...thought,
 						tool_calls: reply.calls.map(([name, args], i) => ({
 							id: `call-${requests.length}-${i}`,
 							type: "function",
@@ -67,7 +112,8 @@ function replaying(replies: Reply[]) {
 				{
 					index: 0,
 					message,
-					finish_reason: "text" in reply ? "stop" : "tool_calls",
+					finish_reason:
+						"text" in reply ? (reply.finish ?? "stop") : "tool_calls",
 				},
 			],
 			usage: {
@@ -75,6 +121,11 @@ function replaying(replies: Reply[]) {
 				completion_tokens: 10,
 				total_tokens: 110,
 				prompt_tokens_details: { cached_tokens: 40 },
+				...(reply.reasoningTokens !== undefined && {
+					completion_tokens_details: {
+						reasoning_tokens: reply.reasoningTokens,
+					},
+				}),
 			},
 		});
 	}) as typeof fetch;
@@ -350,6 +401,282 @@ test("温度缺省为 0；设成 default 时请求里不带这个参数", async 
 	}
 });
 
+const chat = (
+	over: {
+		stream?: boolean;
+		onEvent?: EmitEvent;
+		abortSignal?: AbortSignal;
+	} = {},
+) =>
+	runAgent({
+		profile: "understanding",
+		zone: "blind",
+		instructions: "x",
+		prompt: "x",
+		tools: {},
+		maxSteps: 1,
+		...over,
+	});
+
+const THINKING_FIELDS = [
+	"reasoning_effort",
+	"chat_template_kwargs",
+	"enable_thinking",
+	"thinking",
+] as const;
+
+test("思考开关每档只发一种写法，多步对话与结构化抽取的请求体一致；没设开关时一个字段都不加", async () => {
+	const sent = async (env: Record<string, string>) =>
+		withEnv(env, async () => {
+			const requests = replaying([
+				{ text: "好" },
+				{ calls: [["draft", '{"n":3}']] },
+			]);
+			await chat();
+			await draft();
+			const [agent, structured] = requests.map((request) =>
+				Object.fromEntries(
+					THINKING_FIELDS.filter((key) => key in request).map((key) => [
+						key,
+						request[key],
+					]),
+				),
+			);
+			assert.deepEqual(structured, agent);
+			return agent;
+		});
+	assert.deepEqual(await sent({}), {});
+	assert.deepEqual(await sent({ LLM_THINKING_PARAM: "flags" }), {});
+	for (const [param, off, on] of [
+		["", { reasoning_effort: "none" }, { reasoning_effort: "medium" }],
+		[
+			"chat_template_kwargs",
+			{ chat_template_kwargs: { enable_thinking: false, thinking: false } },
+			{ chat_template_kwargs: { enable_thinking: true, thinking: true } },
+		],
+		[
+			"flags",
+			{ enable_thinking: false, thinking: { type: "disabled" } },
+			{ enable_thinking: true, thinking: { type: "enabled" } },
+		],
+	] as const) {
+		const LLM_THINKING_PARAM = param;
+		assert.deepEqual(
+			await sent({ LLM_ENABLE_THINKING: "false", LLM_THINKING_PARAM }),
+			off,
+		);
+		assert.deepEqual(
+			await sent({ LLM_ENABLE_THINKING: "true", LLM_THINKING_PARAM }),
+			on,
+		);
+	}
+});
+
+describe("超时与中止", () => {
+	const faults = () => {
+		const seen: (string | null)[] = [];
+		observeModelCalls((record) => seen.push(record.fault));
+		return seen;
+	};
+
+	test("并进 signal 的时限到点算超时，有人叫停才算中止", async () => {
+		const seen = faults();
+		replaying([{ hang: true }]);
+		const ask = (signal: AbortSignal) =>
+			runStructured({
+				profile: "assess",
+				zone: "blind",
+				instructions: "x",
+				prompt: "x",
+				tool: { name: "draft", description: "x", input: z.object({}) },
+				accept: () => 1,
+				abortSignal: AbortSignal.any([new AbortController().signal, signal]),
+				failure: "x",
+			});
+		await assert.rejects(ask(AbortSignal.timeout(30)));
+		const stop = new AbortController();
+		setTimeout(() => stop.abort(), 30);
+		await assert.rejects(ask(stop.signal));
+		assert.deepEqual(seen, ["timeout", "aborted"]);
+
+		const expired = AbortSignal.abort(new DOMException("到点", "TimeoutError"));
+		assert.equal(faultOf(new Error("别的说法"), expired), "timeout");
+		assert.equal(
+			faultOf(new Error("外层", { cause: expired.reason })),
+			"timeout",
+		);
+	});
+
+	test("助手的一次请求超时后照样重发，不会被整轮时限抢先掐断", async () => {
+		Math.random = () => 0;
+		const records: ModelCallRecord[] = [];
+		observeModelCalls((record) => records.push(record));
+		const requests = replaying([
+			{ hang: true },
+			{ calls: [["draft", '{"n":3}']] },
+		]);
+		await withEnv({ COPILOT_TIMEOUT_MS: "60" }, async () =>
+			assert.equal(await draft(), 3),
+		);
+		assert.equal(requests.length, 2);
+		assert.deepEqual(
+			records.map(({ retries, fault }) => [retries, fault]),
+			[[1, null]],
+		);
+	});
+
+	test("核验容得下一次超时、一次重发和一次纠正重答", async () => {
+		Math.random = () => 0;
+		const answer = (verdict: string, score: number | null): Reply => ({
+			delayMs: 180,
+			calls: [
+				[
+					"assess",
+					JSON.stringify({
+						items: [
+							{ n: 1, verdict, score, quote: null, reason: "独立负责巡检" },
+						],
+					}),
+				],
+			],
+		});
+		const requests = replaying([
+			{ hang: true },
+			answer("fit", 10),
+			answer("fit", 90),
+		]);
+		const [result] = await withEnv({ LLM_ASSESS_TIMEOUT_MS: "300" }, () =>
+			assessSegments({
+				version: "deadline",
+				criterion: "设备巡检",
+				segments: [
+					{
+						personId: "synthetic",
+						content: "runtime-deadline",
+						text: "岗位：巡检",
+						hasDescription: false,
+					},
+				],
+			}),
+		);
+		assert.equal(result?.verdict, "fit");
+		assert.equal(requests.length, 3);
+	});
+
+	test("流式回答中途到了总时限或被叫停都要报出来，半截话不当成答完", async () => {
+		const seen = faults();
+		const half = () => {
+			globalThis.fetch = (async (_input: unknown, init?: RequestInit) =>
+				new Response(
+					new ReadableStream({
+						start(controller) {
+							const chunk = {
+								id: "c",
+								created: 0,
+								model: "fake",
+								choices: [
+									{ index: 0, delta: { role: "assistant", content: "半截" } },
+								],
+							};
+							controller.enqueue(
+								new TextEncoder().encode(`data: ${JSON.stringify(chunk)}\n\n`),
+							);
+							init?.signal?.addEventListener("abort", () =>
+								controller.error(init.signal?.reason),
+							);
+						},
+					}),
+					{ headers: { "content-type": "text/event-stream" } },
+				)) as typeof fetch;
+		};
+		const events: string[] = [];
+		const onEvent = (event: { type: string; fault?: string }) => {
+			if (event.type !== "step_start") events.push(event.fault ?? event.type);
+		};
+		half();
+		await withEnv({ LLM_UNDERSTAND_TIMEOUT_MS: "60" }, () =>
+			assert.rejects(chat({ stream: true, onEvent }), { name: "TimeoutError" }),
+		);
+		half();
+		const stop = new AbortController();
+		setTimeout(() => stop.abort(), 60);
+		await assert.rejects(
+			chat({ stream: true, onEvent, abortSignal: stop.signal }),
+			{ name: "AbortError" },
+		);
+		assert.deepEqual(seen, ["timeout", "aborted"]);
+		assert.deepEqual(events, [
+			"text_delta",
+			"timeout",
+			"text_delta",
+			"aborted",
+		]);
+	});
+});
+
+describe("体检用的实测", () => {
+	test("走正式调用的同一条路径：同样的思考开关，只问一次、不重发，输出有上限", async () => {
+		const requests = replaying([
+			{ calls: [["confirm", '{"answer":18}']], reasoningTokens: 0 },
+		]);
+		const { latencyMs, ...facts } = await withEnv(
+			{ LLM_ENABLE_THINKING: "false" },
+			() => probeModel("understanding"),
+		);
+		assert.ok(latencyMs >= 0);
+		assert.deepEqual(facts, {
+			fault: null,
+			refusal: null,
+			reasoningTokens: 0,
+			reasoned: false,
+		});
+		assert.equal(requests.length, 1);
+		assert.equal(requests[0]?.reasoning_effort, "none");
+		assert.equal(requests[0]?.tool_choice, "required");
+		assert.equal(requests[0]?.max_tokens, 1_024);
+	});
+
+	test("思考没关掉、输出耗尽、只回正文、被拒绝和连不上各报各的", async () => {
+		const probed = async (reply: Reply) => {
+			const requests = replaying([reply]);
+			const { latencyMs: _, ...facts } = await probeModel("extract");
+			assert.equal(requests.length, 1, "一次都不重发");
+			return facts;
+		};
+		const quiet = { refusal: null, reasoningTokens: null, reasoned: false };
+		await withEnv(
+			{ EXTRACT_BASE_URL: "http://extract.invalid/v1", EXTRACT_MODEL: "fake" },
+			async () => {
+				assert.deepEqual(
+					await probed({
+						calls: [["confirm", '{"answer":18}']],
+						reasoningTokens: 812,
+						reasoning: "先想想",
+					}),
+					{ ...quiet, fault: null, reasoningTokens: 812, reasoned: true },
+				);
+				assert.deepEqual(await probed({ text: "", finish: "length" }), {
+					...quiet,
+					fault: "truncated",
+				});
+				assert.deepEqual(await probed({ text: "好的" }), {
+					...quiet,
+					fault: "unanswered",
+				});
+				assert.deepEqual(
+					await probed({ status: 503, message: "Unknown field" }),
+					{ ...quiet, fault: "rejected", refusal: "HTTP 503，Unknown field" },
+				);
+				globalThis.fetch = (async () => {
+					throw new TypeError("fetch failed");
+				}) as unknown as typeof fetch;
+				assert.equal((await probeModel("extract")).fault, "unreachable");
+			},
+		);
+		await assert.rejects(probeModel("resume"), /模型端点未配置/);
+	});
+});
+
 describe("模型调用的度量", () => {
 	const observed = () => {
 		const records: ModelCallRecord[] = [];
@@ -387,7 +714,13 @@ describe("模型调用的度量", () => {
 				steps: 2,
 				retries: 0,
 				repaired: true,
-				usage: { inputTokens: 200, outputTokens: 20, cachedTokens: 80 },
+				reasoned: false,
+				usage: {
+					inputTokens: 200,
+					outputTokens: 20,
+					cachedTokens: 80,
+					reasoningTokens: null,
+				},
 				fault: null,
 			},
 		]);
@@ -463,7 +796,65 @@ describe("模型调用的度量", () => {
 			inputTokens: null,
 			outputTokens: null,
 			cachedTokens: null,
+			reasoningTokens: null,
 		});
+	});
+
+	test("思考用量逐步累加：端点报 0 就记 0，没报的保持 null；答复里有思考内容单独记下", async () => {
+		const records = observed();
+		const answer = { calls: [["draft", '{"n":3}']] as [string, string][] };
+		replaying([
+			{ calls: [["draft", '{"n":0}']], reasoningTokens: 30 },
+			{ ...answer, reasoningTokens: 12 },
+		]);
+		await draft();
+		replaying([{ ...answer, reasoningTokens: 0 }]);
+		await draft();
+		replaying([{ ...answer, reasoning: "先想想" }]);
+		await draft();
+		assert.deepEqual(
+			records.map(({ usage, reasoned }) => [usage.reasoningTokens, reasoned]),
+			[
+				[42, false],
+				[0, false],
+				[null, true],
+			],
+		);
+	});
+
+	test("生产日志一次调用一行 JSON，只有计数与枚举", async () => {
+		const { mock: logged } = mock.method(console, "info", () => {});
+		try {
+			observeModelCalls(logModelCall);
+			replaying([{ calls: [["draft", '{"n":3}']], reasoningTokens: 5 }]);
+			await draft();
+			assert.equal(logged.callCount(), 1);
+			const [line, ...rest] = logged.calls[0]?.arguments ?? [];
+			assert.deepEqual(rest, []);
+			assert.doesNotMatch(line, /\n|给个数|给一个正数/);
+			const { latencyMs, ...record } = JSON.parse(line);
+			assert.ok(latencyMs >= 0);
+			assert.deepEqual(record, {
+				event: "model_call",
+				operation: "structured",
+				profile: "copilot",
+				zone: "workspace",
+				model: "fake",
+				steps: 1,
+				retries: 0,
+				repaired: false,
+				reasoned: false,
+				usage: {
+					inputTokens: 100,
+					outputTokens: 10,
+					cachedTokens: 40,
+					reasoningTokens: 5,
+				},
+				fault: null,
+			});
+		} finally {
+			logged.restore();
+		}
 	});
 
 	test("度量里没有提示词、回答与人员信息；观察者出错不影响调用", async () => {

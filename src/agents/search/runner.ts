@@ -12,6 +12,7 @@ import {
 	restartTurn,
 	settleCompile,
 } from "#/capabilities/search/turn-store";
+import { errorTrace } from "#/kernel/errors";
 import { isTerminalEvent, type RunEvent } from "#/kernel/run";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import type { TraceStep } from "#/kernel/search/trace";
@@ -76,8 +77,16 @@ async function processTurn(run: HeldRun, watch: TurnWatch): Promise<boolean> {
 		signal.throwIfAborted();
 		return await settleCompile(run, settled, trace);
 	} catch (error) {
-		await failCompile(run, signal.aborted ? "stopped" : faultOf(error)).catch(
-			() => console.error("无法记录搜索编译失败", run.subjectId),
+		const fault = faultOf(error, signal);
+		if (fault !== "stopped")
+			console.error("搜索理解未完成", {
+				turnId: run.subjectId,
+				runId: run.id,
+				fault,
+				...(fault === "broken" && { error: errorTrace(error) }),
+			});
+		await failCompile(run, fault).catch(() =>
+			console.error("无法记录搜索编译失败", run.subjectId),
 		);
 		return false;
 	}
@@ -186,7 +195,9 @@ async function understandTurn(
 	);
 }
 
-function faultOf(error: unknown): AttemptFault {
+/** 助手发起的搜索，signal 里还带着助手那一轮的总时限：到点是超时，不是用户点了停止。 */
+function faultOf(error: unknown, signal: AbortSignal): AttemptFault {
+	if (signal.aborted) return endpointFault(signal.reason) ?? "stopped";
 	const fault = endpointFault(error);
 	if (fault) return fault;
 	if (error instanceof UnansweredError) return "unanswered";

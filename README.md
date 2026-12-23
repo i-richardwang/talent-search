@@ -164,7 +164,8 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` | 是 | 会话密钥（≥32 字符）与固定访问 Origin |
 | `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` | 否 | 部署形态（默认 `workbench`）、模块增减与实例名 |
 | `LLM_BASE_URL` / `LLM_MODEL` / `LLM_TEMPERATURE` | 否 | `blind` 区：查询编译和经历核验共用（推理模型可将温度设为 `default`） |
-| `LLM_UNDERSTAND_TIMEOUT_MS` / `LLM_ASSESS_TIMEOUT_MS` | 否 | 查询编译总时限（默认 `120000` ms）与单次核验超时（默认 `25000` ms，进并发闸门后计时） |
+| `*_ENABLE_THINKING` / `*_THINKING_PARAM` | 否 | 思考开关（不设则不发送）与它的写法：`reasoning_effort`（默认）、`chat_template_kwargs`、`flags`；前缀为 `LLM` / `EXTRACT` / `ALIGN` / `COPILOT` / `RESUME`。用 `bun run doctor --probe-ai` 核对端点是否真的照做 |
+| `LLM_TIMEOUT_MS` / `LLM_UNDERSTAND_TIMEOUT_MS` / `LLM_ASSESS_TIMEOUT_MS` | 否 | 查询编译单次请求超时（默认 `60000` ms）、整次编译的兜底时限（默认 `300000` ms 与单次超时三倍取大）与单次核验超时（默认 `60000` ms，进并发闸门后计时） |
 | `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每次核验的并发请求数（默认 `4`）与整个进程的核验请求并发上限（默认 `8`） |
 | `EXTRACT_BASE_URL` / `EXTRACT_MODEL` | 否 | `blind` 区：经历抽取（需 `tool_choice=required`）；对齐与整理默认复用 |
 | `ALIGN_BASE_URL` / `ALIGN_MODEL` / `REVIEW_MODEL` | 否 | `blind` 区：序列对齐与词表整理独立端点/模型覆盖 |
@@ -179,6 +180,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 bun run dev              # 开发服务器（localhost:3100）
 bun run start            # 生产入口（先 bun run build；配置取进程环境变量）
 bun run doctor           # 按部署形态体检配置、迁移状态、数据库与端点
+bun run doctor --probe-ai # 另向每个模型端点发一次合成的工具调用，核对连通、耗时与思考开关是否生效
 bun run demo             # 演示环境（127.0.0.1:3101）
 bun run db:migrate       # 应用版本化 SQL 迁移并同步只读角色权限（存量库首次加 --baseline）
 bun run db:upgrade-specs # 将历史搜索条件升级为规范化条件树（0007 迁移后按需执行）

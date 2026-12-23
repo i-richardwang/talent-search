@@ -162,6 +162,13 @@ test("生成式模型调用只在智能体层发起", () => {
 	assert.deepEqual(callers, []);
 });
 
+test("服务启动时登记模型调用的度量，开发与生产走同一个入口", () => {
+	assert.match(
+		readFileSync(join(ROOT, "src/server.ts"), "utf8"),
+		/^observeModelCalls\(logModelCall\);$/m,
+	);
+});
+
 test("交给看不到人名的一方之前，脱敏只有一个出口", () => {
 	const users = SOURCES.filter((file) =>
 		/\bblindRedactor\b/.test(readFileSync(join(ROOT, file), "utf8")),

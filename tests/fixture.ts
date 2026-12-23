@@ -604,6 +604,7 @@ export async function setup() {
 		"MODEL",
 		"API_KEY",
 		"ENABLE_THINKING",
+		"THINKING_PARAM",
 		"TIMEOUT_MS",
 	])
 		delete process.env[`COPILOT_${key}`];

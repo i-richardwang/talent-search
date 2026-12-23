@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import { errorTrace } from "#/kernel/errors";
 
 const KEEPALIVE_MS = 15_000;
 
@@ -6,7 +7,7 @@ const KEEPALIVE_MS = 15_000;
 export type SendEvent = (event: unknown, seq?: number) => void;
 
 /**
- * SSE 回应的共用底层：produce 边做边发，做完即关流，抛错则断流。
+ * SSE 回应的共用底层：produce 边做边发，做完即关流，抛错则记日志并断流。
  * 没有事件时每 15 秒发一行注释保活，免得代理把空闲连接掐掉；
  * 请求断开或读的一方取消时中止 signal，由 produce 自己停手。
  */
@@ -42,7 +43,9 @@ export function eventStream(
 			produce((event, seq) => {
 				const id = seq === undefined ? "" : `id: ${seq}\n`;
 				write(`${id}data: ${JSON.stringify(event)}\n\n`);
-			}, stop.signal).then(close, () => {
+			}, stop.signal).then(close, (error) => {
+				if (!stop.signal.aborted)
+					console.error("事件流异常：", errorTrace(error));
 				if (end()) controller.error(new Error("事件流中断"));
 			});
 		},
