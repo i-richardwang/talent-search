@@ -185,13 +185,14 @@ function askModel(
 			abortSignal: AbortSignal.any([abortSignal, deadline]),
 			failure: "经历核验未完成",
 		});
-	// 排队等名额不计时：放行后才开始算，否则名额紧时排在后面的人没问就先超时。
+	// 三倍的时限容得下一次超时、一次重发和一次纠正重答；排队等名额不计时，放行后才开始算，
+	// 否则名额紧时排在后面的人没问就先超时。
 	return limit(
 		() =>
 			assessGate(
 				() =>
 					ask(
-						AbortSignal.timeout(resolveEndpoint("assess").timeoutMs * 2),
+						AbortSignal.timeout(resolveEndpoint("assess").timeoutMs * 3),
 					).catch((error) => {
 						if (endpointDenied(error)) onDenied?.();
 						throw error;

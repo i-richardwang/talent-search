@@ -208,7 +208,7 @@ describe("每一次请求各自超时、各自重试", () => {
 		}
 	});
 
-	test("次数用完还是超时：重发 retries 次，交出来的是超时，认作连不上", async () => {
+	test("次数用完还是超时：重发 retries 次，交出来的是超时", async () => {
 		Math.random = () => 0;
 		const server = await endpoint(() => "hang");
 		try {
@@ -220,7 +220,7 @@ describe("每一次请求各自超时、各自重试", () => {
 				}),
 			);
 			assert.equal(server.bodies.length, 3);
-			assert.equal(endpointFault(error), "unreachable");
+			assert.equal(endpointFault(error), "timeout");
 		} finally {
 			await server.stop();
 		}
@@ -305,6 +305,31 @@ describe("每一次请求各自超时、各自重试", () => {
 		);
 		assert.equal(resent, 2);
 		assert.equal(endpointFault(error), "unreachable");
+	});
+
+	test("DNS 与 TLS 失败也认作连不上；代码自己的 TypeError 不算", async () => {
+		const original = globalThis.fetch;
+		try {
+			for (const [code, message] of [
+				["ETIMEOUT", "getaddrinfo ETIMEOUT llm.invalid"],
+				["EPROTO", "The TLS handshake failed"],
+			] as const) {
+				globalThis.fetch = (async () => {
+					throw Object.assign(new TypeError(message), { code });
+				}) as unknown as typeof fetch;
+				const error = await failure(() =>
+					generateText({
+						model: providerAt("http://llm.invalid/v1", 0)("fake"),
+						prompt: "做过算法的人",
+						maxRetries: 0,
+					}),
+				);
+				assert.equal(endpointFault(error), "unreachable", code);
+			}
+		} finally {
+			globalThis.fetch = original;
+		}
+		assert.equal(endpointFault(new TypeError("x is not a function")), null);
 	});
 
 	test("重发前的等待是全抖动指数退避：超时后也等，上限逐次翻倍", async () => {

@@ -200,7 +200,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 	});
 
 	test("AI 服务连不上、报错时不怪这段描述，也不叫人换说法", async () => {
-		for (const fault of ["unreachable", "rejected"] as const) {
+		for (const fault of ["unreachable", "timeout", "rejected"] as const) {
 			const text = await beforeResults(fault);
 			assert.match(text, /这句需求已经记下/);
 			assert.doesNotMatch(text, /换个说法|没能理解/);
@@ -208,6 +208,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 			assert.match(text, /改用关键词搜索/, "不经过 AI 的那条路照样能用");
 		}
 		assert.match(await beforeResults("unreachable"), /AI 服务暂时连不上/);
+		assert.match(await beforeResults("timeout"), /AI 响应超时/);
 		assert.match(await beforeResults("rejected"), /AI 服务出了问题/);
 	});
 

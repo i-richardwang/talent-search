@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { UI_ORIGIN } from "#/kernel/audit";
 import {
@@ -334,6 +334,73 @@ describe("补充需求", () => {
 			"已经停了，没有可停的",
 		);
 		assert.deepEqual(wordsOf(await retried(turnId)), ["算法"]);
+	});
+
+	test("没理解完时留一行日志：超时、出错与停止各归各的，日志里没有需求原话", async () => {
+		const said = "合成某甲那样的算法专家";
+		const original = globalThis.fetch;
+		const hang = ((_url: unknown, init?: RequestInit) =>
+			new Promise((_resolve, reject) =>
+				init?.signal?.addEventListener("abort", () =>
+					reject(init.signal?.reason),
+				),
+			)) as typeof fetch;
+		const { mock: logged } = mock.method(console, "error", () => {});
+		const attempt = async (reply: typeof fetch, signal?: AbortSignal) => {
+			const { turnId, compile } = await createTurn(
+				OWNER,
+				{ kind: "sentence", text: said },
+				UI_ORIGIN,
+			);
+			assert.ok(compile);
+			logged.resetCalls();
+			globalThis.fetch = reply;
+			assert.equal(await launchCompile(compile, { signal }), false);
+			const lines = logged.calls.map((call) => call.arguments);
+			assert.doesNotMatch(JSON.stringify(lines), /合成某甲/);
+			return {
+				fault: (await loadTurn(turnId))?.fault,
+				lines,
+				head: { turnId, runId: compile.id },
+			};
+		};
+		try {
+			process.env.LLM_UNDERSTAND_TIMEOUT_MS = "100";
+			const slow = await attempt(hang);
+			assert.equal(slow.fault, "timeout");
+			assert.deepEqual(slow.lines, [
+				["搜索理解未完成", { ...slow.head, fault: "timeout" }],
+			]);
+			delete process.env.LLM_UNDERSTAND_TIMEOUT_MS;
+
+			const outer = await attempt(hang, AbortSignal.timeout(100));
+			assert.equal(outer.fault, "timeout", "助手那一轮到点，不是有人点了停止");
+			assert.equal(outer.lines.length, 1);
+
+			const stop = new AbortController();
+			const stopped = await attempt(
+				((url: unknown, init?: RequestInit) => {
+					queueMicrotask(() => stop.abort());
+					return hang(url as string, init);
+				}) as typeof fetch,
+				stop.signal,
+			);
+			assert.equal(stopped.fault, "stopped");
+			assert.deepEqual(stopped.lines, [], "自己停的不算出错");
+
+			const broken = await attempt((async () => {
+				throw new Error(`failed query params: ${said}`);
+			}) as unknown as typeof fetch);
+			assert.equal(broken.fault, "broken");
+			assert.partialDeepStrictEqual(broken.lines, [
+				["搜索理解未完成", { ...broken.head, fault: "broken" }],
+			]);
+			assert.match(JSON.stringify(broken.lines), /"name":"Error".*turn\.test/);
+		} finally {
+			delete process.env.LLM_UNDERSTAND_TIMEOUT_MS;
+			globalThis.fetch = original;
+			logged.restore();
+		}
 	});
 
 	test("从哪一轮取线程都是整条链；不存在的记录没有线程", async () => {

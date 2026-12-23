@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { UI_ORIGIN } from "#/kernel/audit";
 import type { SearchFilters } from "#/kernel/search/params";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
@@ -444,7 +444,46 @@ test("事件流空闲时定时发一行注释保活，读的一方断开后不�
 			throw new Error("内含简历原文的上游报错");
 		},
 	);
-	await assert.rejects(broken.text(), /^Error: 事件流中断$/);
+	const { mock: logged } = mock.method(console, "error", () => {});
+	try {
+		await assert.rejects(broken.text(), /^Error: 事件流中断$/);
+		assert.equal(logged.callCount(), 1, "没人接的报错要留下记录");
+		const line = JSON.stringify(logged.calls[0]?.arguments);
+		assert.match(line, /事件流异常.*"name":"Error".*search-verify\.test/);
+		assert.doesNotMatch(line, /简历原文/);
+
+		logged.resetCalls();
+		const gone = new AbortController();
+		const left = eventStream(
+			new Request(`${origin}/api/search/verify`, { signal: gone.signal }),
+			(_send, signal) =>
+				new Promise((_resolve, reject) =>
+					signal.addEventListener("abort", () => reject(signal.reason)),
+				),
+		);
+		gone.abort();
+		assert.equal(await left.text(), "");
+		assert.equal(logged.callCount(), 0, "人走了引起的中止不算异常");
+	} finally {
+		logged.restore();
+	}
+});
+
+test("思考开关一变，结论的版本跟着变：开着思考得出的结论不当成关掉的用", async () => {
+	const { rubricVersion } = await import("#/capabilities/search/verdict");
+	const versions = new Set([rubricVersion()]);
+	try {
+		for (const setting of ["true", "false"]) {
+			process.env.LLM_ENABLE_THINKING = setting;
+			versions.add(rubricVersion());
+		}
+	} finally {
+		delete process.env.LLM_ENABLE_THINKING;
+	}
+	assert.deepEqual(
+		[...versions].map((version) => version.split(":").at(-1)),
+		["default", "on", "off"],
+	);
 });
 
 test("流里只报人数；已有结论直接算完成，跨账号复用始终服从 RLS", async () => {
@@ -827,7 +866,10 @@ test("全局缓存只补缺失证据，模型切换隔离版本，数据库拒�
 		const { ASSESS_RUBRIC } = await import("#/kernel/search/verification");
 		const fingerprint = rubricFingerprint(ASSESS_RUBRIC);
 		assert.match(fingerprint, /^[0-9a-f]{8}$/);
-		assert.equal(rubricVersion(), `assess-v6:${fingerprint}:synthetic-other`);
+		assert.equal(
+			rubricVersion(),
+			`assess-v6:${fingerprint}:synthetic-other:default`,
+		);
 		assert.notEqual(rubricFingerprint(`${ASSESS_RUBRIC}。`), fingerprint);
 		assert.equal((await load())?.pending.length, 1);
 		for (const invalid of [

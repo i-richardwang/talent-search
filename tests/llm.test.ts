@@ -182,7 +182,7 @@ test("整次理解有总时限：模型一步步都答得上来，也不会一�
 		const error = await understand("做过算法的人", FACTS, STUB_AGENT).catch(
 			(e) => e,
 		);
-		assert.equal(endpointFault(error), "unreachable");
+		assert.equal(endpointFault(error), "timeout");
 		assert.ok(Date.now() - started < 500);
 		assert.ok(requests.length < 10);
 	} finally {
