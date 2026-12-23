@@ -268,6 +268,8 @@ function measure(
 		prior: combined(claims, strengths(hits), bonus),
 		tier: personTier(judged),
 		score: personScore(judged),
+		holdingSameSegment: sameSegmentOf(claims, holding),
+		holdingHitClass: hitClassFor(claims, holding),
 		depth: combined(claims, strengths(holding), bonus),
 		// 依据只报没被判不符的段，时长不够时看得出差多少；全部不符时仍报命中的段，好让人看到凭什么入围。
 		basis: hits.map((facts, i) => {
@@ -438,6 +440,9 @@ export type Ranked = {
 	prior: number;
 	tier: number;
 	score: number | null;
+	/** 去掉不符的段之后，单段最多同时命中的必须项数与档位，只用于确认名单排序。 */
+	holdingSameSegment: number;
+	holdingHitClass: number;
 	/** 去掉不符的段之后的强弱，只在命中强度也相同时排先后。 */
 	depth: number;
 	basis: (ClaimBasis | null)[];
@@ -467,8 +472,8 @@ function inRoster(a: Ranked, b: Ranked) {
 	return (
 		(b.score ?? -1) - (a.score ?? -1) ||
 		b.tier - a.tier ||
-		b.sameSegment - a.sameSegment ||
-		b.hitClass - a.hitClass ||
+		b.holdingSameSegment - a.holdingSameSegment ||
+		b.holdingHitClass - a.holdingHitClass ||
 		b.depth - a.depth ||
 		byPersonId(a, b)
 	);

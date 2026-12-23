@@ -1195,6 +1195,33 @@ describe("名单先后", () => {
 		]);
 	});
 
+	test("被判不符的强命中或同段命中不再抬高名单先后，但不影响核验队列顺序", () => {
+		const musts = judged("must", "must");
+		const facts = [
+			// 「虚高」有同段强命中被判不符，真正符合的两段分散且写在原文里
+			unfit("虚高", { id: 9_301, claim: 0, route: "title", months: 60 }),
+			unfit("虚高", { id: 9_301, claim: 1, route: "title", months: 60 }),
+			fit("虚高", 80, {
+				id: 9_302,
+				claim: 0,
+				route: "description",
+				months: 12,
+			}),
+			fit("虚高", 80, {
+				id: 9_303,
+				claim: 1,
+				route: "description",
+				months: 12,
+			}),
+			// 「扎实」的两条符合都在同一段岗位里
+			fit("扎实", 80, { id: 9_304, claim: 0, route: "title", months: 12 }),
+			fit("扎实", 80, { id: 9_304, claim: 1, route: "title", months: 12 }),
+		];
+		const { queue, roster } = run(facts, musts);
+		assert.equal(queue[0]?.sameSegment, 2);
+		assert.deepEqual(ids(roster), ["扎实", "虚高"]);
+	});
+
 	test("先看结论再看分数，时长与近因只排同分的人，最后按编号", () => {
 		const facts = [
 			borderline("边界高", 70, { months: 240 }),
