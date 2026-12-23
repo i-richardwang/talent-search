@@ -10,7 +10,7 @@ import type { DbExecutor } from "#/platform/db/snapshot";
 import { rubricVersion, SEGMENT_CONTENT, verdictKey } from "./verdict";
 
 /** 经历原文，可能写着本人的姓名与联系方式；只能交给 segmentTexts 遮过再用。 */
-export type SegmentRow = {
+type SegmentRow = {
 	person_id: string;
 	id: number;
 	content: string;
@@ -122,22 +122,20 @@ export async function saveVerdicts(
 	{ overwrite = false }: { overwrite?: boolean } = {},
 ): Promise<SegmentVerdict[]> {
 	if (!verdicts.length) return [];
-	const keys = verdicts.map((v) => verdictKey(v.criterion, v.content));
 	const deduped = new Map<
 		string,
 		{ output: SegmentVerdict; replacing?: string }
 	>();
-	for (const [
-		i,
-		{ verdict, score, quote, reason, replacing },
-	] of verdicts.entries()) {
-		const key = keys[i] as string;
-		const previous = deduped.get(key);
-		deduped.set(key, {
-			output: { quote, reason, score, verdict },
-			replacing: replacing ?? previous?.replacing,
-		});
-	}
+	const keys = verdicts.map(
+		({ criterion, content, verdict, score, quote, reason, replacing }) => {
+			const key = verdictKey(criterion, content);
+			deduped.set(key, {
+				output: { quote, reason, score, verdict },
+				replacing: replacing ?? deduped.get(key)?.replacing,
+			});
+			return key;
+		},
+	);
 	const entries = [...deduped].map(([key, { output }]) => ({ key, output }));
 	const replacing = Object.fromEntries(
 		[...deduped].flatMap(([key, item]) =>
@@ -154,35 +152,26 @@ export async function saveVerdicts(
 		sql.raw(
 			`(old.output ->> '${field}' is null and excluded.output ->> '${field}' is not null)`,
 		);
+	const supplemented = sql`old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")})`;
+	const canSupplement = sql`old.output ->> 'verdict' = excluded.output ->> 'verdict'
+		and (${missing("score")} or ${missing("quote")})`;
+	// 条件替换失配说明结论已变，连补分与摘录也不能覆盖后到的强制重核。
+	const matches = sql`old.output ->> 'reason' = ${expected}`;
+	const update = overwrite
+		? sql`output = excluded.output, failed = false, updated_at = now()`
+		: hasCas
+			? sql`output = case when ${matches} then excluded.output else ${supplemented} end,
+				failed = case when ${matches} then false else old.failed end,
+				updated_at = now()
+			where ${matches} or (${expected} is null and ${canSupplement})`
+			: sql`output = ${supplemented}, updated_at = now() where ${canSupplement}`;
 	type Saved = { input_key: string; output: SegmentVerdict };
 	const { rows } = await db.execute<Saved>(sql`
 		insert into conclusion as old (kind, fn_version, input_key, output, model)
 		select 'assess', ${version}, v.key, v.output, ${profileModel("assess")}
 		from jsonb_to_recordset(${JSON.stringify(entries)}::jsonb) as v(key text, output jsonb)
 		order by v.key
-		on conflict (kind, fn_version, input_key) do update set
-			${
-				overwrite
-					? sql`output = excluded.output, failed = false, updated_at = now()`
-					: hasCas
-						? sql`output = case
-				when old.output ->> 'reason' = ${expected} then excluded.output
-				else old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")})
-			end,
-			failed = case
-				when old.output ->> 'reason' = ${expected} then false
-				else old.failed
-			end,
-			updated_at = now()
-		where old.output ->> 'reason' = ${expected}
-			or (${expected} is null
-				and old.output ->> 'verdict' = excluded.output ->> 'verdict'
-				and (${missing("score")} or ${missing("quote")}))`
-						: sql`output = old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")}),
-			updated_at = now()
-		where old.output ->> 'verdict' = excluded.output ->> 'verdict'
-			and (${missing("score")} or ${missing("quote")})`
-			}
+		on conflict (kind, fn_version, input_key) do update set ${update}
 		returning input_key, output`);
 	// 并发首写可能已被另一实例抢先提交，冲突时回读胜出的结论，保证流与刷新后的名单一致。
 	const saved =

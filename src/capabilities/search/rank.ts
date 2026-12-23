@@ -232,9 +232,10 @@ function measure(
 	});
 	const kept = hits.map((facts) => facts.filter((f) => f.verdict !== "unfit"));
 	// 去掉不符的段后不够时长的条件不算成立，不能再抬高深度。
-	const holding = kept.map((facts, i) =>
-		basisOf(claims[i] as Claim, facts) ? facts : [],
-	);
+	const holding = claims.map((claim, i) => {
+		const facts = kept[i] ?? [];
+		return basisOf(claim, facts) ? facts : [];
+	});
 	const strengths = (list: readonly (readonly Fact[])[]) =>
 		list.map((facts) => (facts.length > 0 ? strengthOf(facts, now) : null));
 	const bonus =
@@ -307,8 +308,6 @@ function tally<F extends PopulationFact>(
 	}
 	return out;
 }
-
-const every = () => true;
 
 /**
  * 各维各取值的人数，都从某一份确认名单里数：没选中的取值在去掉这一维后的名单里数「换成它还留得下的人」，
@@ -384,7 +383,7 @@ export function facetsOf(
 	const cleared = (own: readonly PopulationFact[]) =>
 		standingOf(vetoes.get(own[0]?.personId ?? "") ?? []) === "confirmed";
 	if (!claims.some((claim) => claim.mode === "must"))
-		return censusOf(population, filters, modules, cleared, every);
+		return censusOf(population, filters, modules, cleared, keepAll);
 	return censusOf(
 		facts,
 		filters,
