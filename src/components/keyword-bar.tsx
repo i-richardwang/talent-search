@@ -62,6 +62,7 @@ import {
 	type Keywords,
 	keywordLimit,
 	NO_KEYWORDS,
+	separated,
 	splitKeywords,
 } from "#/kernel/search/keywords";
 import { CONDITION_MAX, type QueryCondition } from "#/kernel/search/query";
@@ -79,10 +80,11 @@ const NAMED_FIELDS = KEYWORD_FIELDS.filter(
 	(field): field is NamedField => field !== "what",
 );
 
-/** 行业要整个名字对得上才有人，只从建议里选，不给「照写的加」。 */
-const AS_TYPED: Record<Exclude<KeywordField, "industry">, string> = {
+/** 行业只从建议里选，不给「照写的加」。 */
+const AS_TYPED: Record<KeywordField, string | null> = {
 	what: "直接搜索",
 	company: "名称包含",
+	industry: null,
 	department: "名称包含",
 	school: "名称包含",
 };
@@ -277,7 +279,11 @@ function NameButton({
 						keywords={keywords}
 						onTypedChange={onTypedChange}
 						onValuesChange={onValuesChange}
-						placeholder={`输入${label}，回车添加`}
+						placeholder={
+							AS_TYPED[field]
+								? `输入${label}，回车添加`
+								: `输入${label}，从建议里选`
+						}
 						room={room}
 						typed={typed}
 						variant="filled"
@@ -420,11 +426,13 @@ function TermEntry({
 		note: string | null;
 	}) => ReactNode;
 }) {
-	const [found, setFound] = useState<Suggestion[]>([]);
-	const [answered, setAnswered] = useState<string | null>(null);
+	const [answer, setAnswer] = useState<{
+		to: string;
+		found: Suggestion[];
+	} | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [open, setOpen] = useState(false);
-	const [highlighted, setHighlighted] = useState(false);
+	const [highlighted, setHighlighted] = useState<string | null>(null);
 	const [rejected, setRejected] = useState<string | null>(null);
 	const [pending, startTransition] = useTransition();
 	const asking = useRef<AbortController | null>(null);
@@ -432,6 +440,8 @@ function TermEntry({
 	const limit = keywordLimit(keywords, field, room);
 	const full = values.length >= limit;
 	const words = splitKeywords(typed);
+	/** 只认对着现在这几个字给的建议；null 是还没答上来。 */
+	const found = answer?.to === typed.trim() && !full ? answer.found : null;
 	useEffect(() => () => asking.current?.abort(), []);
 
 	function ask(text: string) {
@@ -440,7 +450,7 @@ function TermEntry({
 		asking.current?.abort();
 		const [needle, ...more] = splitKeywords(text);
 		if (!needle || more.length > 0 || full) {
-			setFound([]);
+			setAnswer(null);
 			setFailed(false);
 			return;
 		}
@@ -455,13 +465,12 @@ function TermEntry({
 				});
 				if (controller.signal.aborted) return;
 				startTransition(() => {
-					setFound(list);
-					setAnswered(needle);
+					setAnswer({ to: text.trim(), found: list });
 				});
 			} catch {
 				if (controller.signal.aborted) return;
 				startTransition(() => {
-					setFound([]);
+					setAnswer(null);
 					setFailed(true);
 				});
 			}
@@ -470,12 +479,16 @@ function TermEntry({
 
 	function settle(target: KeywordField, next: string[]) {
 		if (next !== keywords[target]) onValuesChange(target, next);
-		setHighlighted(false);
+		setHighlighted(null);
 		ask("");
 	}
 
-	/** 放不下或有不合规的词时一个都不加，字留在框里。 */
+	/** 放不下或有不合规的词时一个都不加，字留在框里。行业写全了又正好在建议里，等同于点了那一条。 */
 	function addTyped(text: string) {
+		const named =
+			field === "industry" &&
+			found?.find((s) => s.value.toLowerCase() === text.trim().toLowerCase());
+		if (named) return addSuggested(named.field, named.value);
 		const added = addKeywords(keywords, field, text, room);
 		if ("values" in added) settle(field, added.values);
 		else ask(splitKeywords(text).join("、"));
@@ -491,16 +504,12 @@ function TermEntry({
 	const asTyped =
 		"values" in draft && draft.values !== values ? words.join("、") : null;
 	const typedNote =
-		words.length > 1
-			? `分成 ${words.length} 个添加`
-			: field === "industry"
-				? null
-				: AS_TYPED[field];
-	const unknownIndustry =
-		field === "industry" &&
-		answered !== null &&
-		answered === asTyped &&
-		!found.some((s) => s.value === asTyped);
+		words.length > 1 ? `分成 ${words.length} 个添加` : AS_TYPED[field];
+	const industryNote = () => {
+		if (field !== "industry" || words.length !== 1 || full) return null;
+		if (failed) return "暂时没有建议，请稍后再试。";
+		return found?.length === 0 ? "当前范围内没有匹配的行业。" : null;
+	};
 	const option = (
 		id: string,
 		value: string,
@@ -527,7 +536,7 @@ function TermEntry({
 		...(asTyped && typedNote
 			? [option("typed", asTyped, typedNote, () => addTyped(typed))]
 			: []),
-		...(full ? [] : found)
+		...(found ?? [])
 			.filter(
 				(s) =>
 					!keywords[s.field].includes(s.value) &&
@@ -550,8 +559,8 @@ function TermEntry({
 
 	const note =
 		rejected ??
+		industryNote() ??
 		("problem" in draft ? draft.problem : null) ??
-		(unknownIndustry ? `人才库里没有叫「${asTyped}」的行业。` : null) ??
 		(failed ? "暂无建议，可直接回车添加。" : full ? fullText(limit) : null);
 
 	const tags = values.map((v) => (
@@ -577,7 +586,7 @@ function TermEntry({
 				if (event.nativeEvent.isComposing) return;
 				if (
 					event.key === "Enter" &&
-					!(shown && highlighted) &&
+					!(shown && options.some((o) => o.id === highlighted)) &&
 					words.length > 0
 				) {
 					event.preventDefault();
@@ -598,7 +607,9 @@ function TermEntry({
 				aria-label={KEYWORD_LABEL[field]}
 				filter={null}
 				onChange={ask}
-				onItemHighlighted={(item) => setHighlighted(item !== undefined)}
+				onItemHighlighted={(item) =>
+					setHighlighted((item as TermOption | undefined)?.id ?? null)
+				}
 				onOpenChange={setOpen}
 				onSelect={(picked) => picked.pick()}
 				open={shown}
@@ -616,11 +627,15 @@ function TermEntry({
 	return children({ input, note, tags });
 }
 
-/** 粘进来的是一列词时给出粘完以后的整段字；单行框会把换行吞掉，几个词连成一个，所以要抢在它前面读。 */
+/** 粘进来的带着换行或分隔符时给出粘完以后的整段字；单行框会把换行吞掉，前后的词连成一个，所以要抢在它前面读。 */
 function pastedInto(event: ClipboardEvent<HTMLElement>): string | null {
 	const input = event.target;
 	const pasted = event.clipboardData.getData("text");
-	if (!(input instanceof HTMLInputElement) || splitKeywords(pasted).length < 2)
+	if (
+		!(input instanceof HTMLInputElement) ||
+		!separated(pasted) ||
+		splitKeywords(pasted).length === 0
+	)
 		return null;
 	const { value, selectionStart, selectionEnd } = input;
 	return (

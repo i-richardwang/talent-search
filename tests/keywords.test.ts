@@ -8,8 +8,10 @@ import {
 	type Keywords,
 	keywordLimit,
 	NO_KEYWORDS,
+	separated,
 	splitKeywords,
 } from "#/kernel/search/keywords";
+import { predicateSchema } from "#/kernel/search/predicate";
 import { CONDITION_MAX, labelsInSentence } from "#/kernel/search/query";
 import { claim, experience, person } from "./conditions";
 
@@ -38,6 +40,16 @@ test("名称与经历词分别校验，长名称和单字名称都收", () => {
 	assert.equal(add(full, "company", "合成公司"), null);
 	const names = k({ company: Array.from({ length: 8 }, (_, i) => `公司${i}`) });
 	assert.equal(add(names, "company", "合成公司")?.length, 9);
+});
+
+test("收下的名称存成条件一定不超长：全是要转义的字符也一样，再长一个字就不收", () => {
+	for (const field of ["company", "department", "school"] as const) {
+		const longest = "%".repeat(99);
+		assert.deepEqual(add(NO_KEYWORDS, field, longest), [longest]);
+		assert.equal(add(NO_KEYWORDS, field, `${longest}_`), null);
+		const [condition] = conditionsOfKeywords(k({ [field]: [longest] }));
+		assert.ok(predicateSchema.safeParse(condition?.predicate).success);
+	}
 });
 
 test("能填多少看这次搜索还剩几条", () => {
@@ -135,15 +147,42 @@ describe("一次写下几个词", () => {
 		assert.deepEqual(
 			applyKeywordDrafts(
 				NO_KEYWORDS,
-				{ what: "算法、定价", industry: "外卖，电商" },
+				{ what: "算法、定价", department: "增长组，定价组" },
 				CONDITION_MAX,
 			),
-			k({ what: ["算法", "定价"], industry: ["外卖", "电商"] }),
+			k({ what: ["算法", "定价"], department: ["增长组", "定价组"] }),
 		);
 		assert.equal(
 			applyKeywordDrafts(NO_KEYWORDS, { what: "算法、价" }, CONDITION_MAX),
 			null,
 		);
+	});
+
+	test("行业只能从建议里选：手写的不论几个都不收，整份草稿也不能提交；已经选上的不算新写的", () => {
+		const picked = k({ industry: ["外卖"] });
+		for (const text of ["电商", "电商、物流", "外卖、电商"])
+			assert.deepEqual(addKeywords(picked, "industry", text, CONDITION_MAX), {
+				problem: "行业要从建议里逐个选。",
+			});
+		assert.deepEqual(addKeywords(picked, "industry", "外卖", CONDITION_MAX), {
+			values: ["外卖"],
+		});
+		assert.deepEqual(add(picked, "industry", "电商"), ["外卖", "电商"]);
+		assert.equal(
+			applyKeywordDrafts(
+				NO_KEYWORDS,
+				{ what: "算法", industry: "虚构行业" },
+				CONDITION_MAX,
+			),
+			null,
+		);
+	});
+
+	test("粘进来的是不是一列词，看原文里有没有换行或分隔符，不看去重后剩几个", () => {
+		for (const text of ["算法\n算法", "\n定价", "定价\r\n", "算法、定价"])
+			assert.ok(separated(text), JSON.stringify(text));
+		for (const text of ["算法", "Product Manager", ""])
+			assert.ok(!separated(text), JSON.stringify(text));
 	});
 
 	test("点选的建议原样加，名称里带逗号也不拆", () => {

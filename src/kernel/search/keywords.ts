@@ -38,7 +38,12 @@ export const KEYWORD_FIELDS = [
 ] as const;
 export type KeywordField = (typeof KEYWORD_FIELDS)[number];
 
-const NAME_RULE = { min: 1, max: TEXT_MAX, parse: boundedText };
+/** 名称存成按包含匹配的判断：前后各加一个 %，特殊字符还要转义，最长也不能超过取值上限。 */
+const NAME_RULE = {
+	min: 1,
+	max: Math.floor((TEXT_MAX - 2) / 2),
+	parse: boundedText,
+};
 export const KEYWORD_RULES = {
 	what: { min: MIN_TERM_LEN, max: MAX_TERM_LEN, parse: termOf },
 	company: NAME_RULE,
@@ -85,6 +90,8 @@ export function addKeyword(
 
 const SEPARATOR = /[、，,\r\n]+/;
 
+export const separated = (text: string) => SEPARATOR.test(text);
+
 /** 一次写下或粘进来的几个词；空格不拆，英文词组照原样。 */
 export function splitKeywords(text: string): string[] {
 	const words = text.split(SEPARATOR).map((word) => word.trim());
@@ -93,7 +100,10 @@ export function splitKeywords(text: string): string[] {
 
 export type Added = { values: string[] } | { problem: string };
 
-/** 写下的几个词一起加：有一个不合规或放不下就一个都不加，并说明是哪里不行。 */
+/**
+ * 写下的几个词一起加：有一个不合规或放不下就一个都不加，并说明是哪里不行。
+ * 行业要整个名字对得上才有人，手写的一律不收，只能从建议里选。
+ */
 export function addKeywords(
 	k: Keywords,
 	field: KeywordField,
@@ -118,8 +128,10 @@ export function addKeywords(
 	const added = values.length - k[field].length;
 	if (added === 0) return { values: k[field] };
 	const limit = keywordLimit(k, field, room);
-	if (values.length <= limit) return { values };
 	const free = limit - k[field].length;
+	if (field === "industry" && free > 0)
+		return { problem: "行业要从建议里逐个选。" };
+	if (values.length <= limit) return { values };
 	return {
 		problem:
 			free > 0

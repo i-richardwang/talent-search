@@ -2,7 +2,22 @@ import "./dom";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import type { Root } from "react-dom/client";
+import type { KeywordField } from "#/kernel/search/keywords";
 import type { QueryCondition } from "#/kernel/search/query";
+import type { Suggestion } from "#/kernel/search/result";
+
+type Ask = { data: { field: KeywordField; q: string }; signal: AbortSignal };
+
+/** 每次要建议时怎么答；默认没有建议。 */
+let answer: (ask: Ask) => Promise<Suggestion[]> = async () => [];
+
+// node:test 的 mock.module 在 Bun 里还没实现；不引入 Bun 的全局类型，只声明用到的一处。
+const { mock } = (await import("bun:test" as string)) as {
+	mock: { module(id: string, load: () => unknown): void };
+};
+mock.module("#/surfaces/rpc/search-functions", () => ({
+	suggestTerms: (ask: Ask) => answer(ask),
+}));
 
 const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -15,6 +30,7 @@ let searched: string[][] = [];
 
 beforeEach(() => {
 	searched = [];
+	answer = async () => [];
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -24,13 +40,35 @@ afterEach(async () => {
 	document.body.innerHTML = "";
 });
 
+/** 正在用的那个输入框：弹层开着时是弹层里的，否则是主框。 */
 const box = () => {
-	const input = host.querySelector("input");
+	const input =
+		document.querySelector<HTMLInputElement>("[role=dialog] input") ??
+		host.querySelector("input");
 	assert.ok(input);
 	return input;
 };
 const tags = () =>
-	[...host.querySelectorAll(".ui-tag")].map((tag) => tag.textContent);
+	[...document.querySelectorAll(".ui-tag")].map((tag) => tag.textContent);
+const offered = () =>
+	[...document.querySelectorAll<HTMLElement>("[role=option]")].map(
+		(item) => item.textContent,
+	);
+const said = () => document.body.textContent ?? "";
+const industries =
+	(...names: string[]) =>
+	async (): Promise<Suggestion[]> =>
+		names.map((value) => ({ field: "industry", value, people: 3 }));
+
+async function submit() {
+	await act(async () => host.querySelector("form")?.requestSubmit());
+}
+
+async function toggle(label: string) {
+	const button = host.querySelector<HTMLElement>(`[aria-label^="${label}"]`);
+	assert.ok(button);
+	await act(async () => button.click());
+}
 
 async function open(room?: number) {
 	await act(async () =>
@@ -52,7 +90,10 @@ async function type(input: HTMLInputElement, text: string) {
 			HTMLInputElement.prototype,
 			"value",
 		)?.set?.call(input, text);
-		input.dispatchEvent(new Event("input", { bubbles: true }));
+		// 不带 inputType 的输入会被当成自动填充，不展开建议
+		input.dispatchEvent(
+			new InputEvent("input", { bubbles: true, inputType: "insertText" }),
+		);
 	});
 }
 
@@ -100,6 +141,17 @@ describe("关键词输入框", () => {
 		assert.equal((await paste("增长 运营")).defaultPrevented, false);
 	});
 
+	test("粘进来的字里有换行就拆，哪怕去掉重复只剩一个词，或换行在最前面", async () => {
+		await open();
+		await type(box(), "推荐");
+		box().setSelectionRange(2, 2);
+		assert.ok((await paste("\n定价")).defaultPrevented);
+		assert.deepEqual(tags(), ["推荐", "定价"]);
+		assert.ok((await paste("算法\n算法")).defaultPrevented);
+		assert.deepEqual(tags(), ["推荐", "定价", "算法"]);
+		assert.equal((await paste("\n")).defaultPrevented, false);
+	});
+
 	test("有一个词不行就一个都不加：字留在框里、说清原因、不能提交", async () => {
 		await open(2);
 		await paste("算法\n定\n外卖");
@@ -115,8 +167,91 @@ describe("关键词输入框", () => {
 	test("没回车就提交，写着的几个词各成一条条件", async () => {
 		await open();
 		await type(box(), "算法、定价");
-		await act(async () => host.querySelector("form")?.requestSubmit());
+		await submit();
 		assert.deepEqual(searched, [["算法", "定价"]]);
+	});
+
+	test("字改了、新的建议还没到：上一次的建议不再列出来，不会选错", async () => {
+		await open();
+		answer = async ({ data }) => [
+			{ field: "what", value: `${data.q}工程`, people: null },
+		];
+		await type(box(), "算法");
+		assert.deepEqual(offered(), ["算法直接搜索", "算法工程"]);
+		answer = ({ signal }) =>
+			new Promise((_, reject) => {
+				signal.addEventListener("abort", () => reject(signal.reason));
+			});
+		await type(box(), "定价");
+		assert.deepEqual(offered(), ["定价直接搜索"]);
+	});
+
+	test("选中过一条建议又接着改字，回车加的是现在写的，不是刚才选中的", async () => {
+		await open();
+		answer = async ({ data }) => [
+			{ field: "what", value: `${data.q}工程`, people: null },
+		];
+		await type(box(), "算法");
+		await press("ArrowDown");
+		await press("ArrowDown");
+		await type(box(), "定价");
+		await press("Enter");
+		assert.deepEqual(tags(), ["定价"]);
+		await type(box(), "算法");
+		await press("ArrowDown");
+		await press("ArrowDown");
+		await press("Enter");
+		assert.deepEqual(tags(), ["定价", "算法工程"]);
+	});
+});
+
+describe("行业只从建议里选", () => {
+	beforeEach(async () => {
+		await open();
+		await toggle("行业");
+	});
+
+	test("人才库里没有的行业，回车、收起、粘贴、提交都加不进去，照实说没有匹配的", async () => {
+		await type(box(), "虚构行业");
+		assert.match(said(), /当前范围内没有匹配的行业/);
+		await press("Enter");
+		assert.match(said(), /当前范围内没有匹配的行业/);
+		await toggle("行业");
+		assert.equal(box().value, "虚构行业", "收不起来，写的字还在");
+		await submit();
+		await type(box(), "");
+		await paste("虚构一\n虚构二");
+		assert.match(said(), /行业要从建议里逐个选/);
+		await press("Enter");
+		await submit();
+		assert.deepEqual(tags(), []);
+		assert.deepEqual(searched, []);
+	});
+
+	test("点建议、或把名字写全再回车，加进去的都是建议里的那个名字", async () => {
+		answer = industries("外卖", "Synthetic 外卖");
+		await type(box(), "外");
+		await press("Enter");
+		assert.deepEqual(tags(), [], "没写全就回车不算选");
+		const [first] = document.querySelectorAll<HTMLElement>("[role=option]");
+		assert.equal(first?.textContent, "外卖3 人");
+		await act(async () => first?.click());
+		assert.deepEqual(tags(), ["外卖"]);
+		await type(box(), "synthetic 外卖");
+		await press("Enter");
+		assert.deepEqual(tags(), ["外卖", "Synthetic 外卖"]);
+		await toggle("行业");
+		await submit();
+		assert.deepEqual(searched, [["行业 · 外卖 或 Synthetic 外卖"]]);
+	});
+
+	test("建议没取到时说稍后再试，不说没有，也不说可以直接回车", async () => {
+		answer = async () => {
+			throw new Error("合成的网络错误");
+		};
+		await type(box(), "外卖");
+		assert.match(said(), /暂时没有建议，请稍后再试/);
+		assert.doesNotMatch(said(), /没有匹配|直接回车/);
 	});
 });
 

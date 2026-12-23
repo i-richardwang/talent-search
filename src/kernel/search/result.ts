@@ -205,7 +205,7 @@ export function emptyFacets(): Facets {
 	return facets;
 }
 
-/** 一条联想：加进哪一类条件、加什么；经历词按包含检索，数不准人数，不写。 */
+/** 一条联想：加进哪一类条件、加什么；只有行业按整个名字找，人数对得上，其余按包含找，不写人数。 */
 export type Suggestion = {
 	field: KeywordField;
 	value: string;

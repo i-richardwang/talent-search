@@ -5,8 +5,9 @@ import { STRONG_ROUTES } from "#/kernel/experience";
 import { ORG_SEPARATOR } from "#/kernel/org";
 import { columnOf, rankOf } from "#/kernel/search/catalog";
 import type { NameField } from "#/kernel/search/condition-label";
+import { MIN_TERM_LEN } from "#/kernel/search/fields";
 import type { Vocabulary } from "#/kernel/search/intent";
-import type { KeywordField } from "#/kernel/search/keywords";
+import { KEYWORD_RULES, type KeywordField } from "#/kernel/search/keywords";
 import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import type { SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome, Suggestion } from "#/kernel/search/result";
@@ -231,7 +232,7 @@ async function suggestIn(
 	return out;
 }
 
-/** 比一个经历词还长的说法选了也加不进去，不给。 */
+/** 太短或太长、选了也加不进去的说法不给。 */
 async function abilitiesLike(
 	store: DbExecutor,
 	q: string,
@@ -247,7 +248,8 @@ async function abilitiesLike(
 		)})
 		join ${catalogExperience()} e on e.id = ep.experience_id
 		left join term t on t.word = p.text
-		where length(p.text) <= ${MAX_TERM_LEN} and p.text ilike ${`%${escapeLike(q)}%`} and t.excluded is not true
+		where length(coalesce(t.canonical, p.text)) between ${MIN_TERM_LEN} and ${MAX_TERM_LEN}
+			and p.text ilike ${`%${escapeLike(q)}%`} and t.excluded is not true
 		group by 1
 		order by lead desc, people desc, value
 		limit ${SUGGEST_MAX}`);
@@ -294,10 +296,15 @@ async function namesLike(
 	const found = await store.execute<{ value: string; people: number }>(sql`
 		select value, count(distinct person_id)::int as people
 		from (${rows}) t
-		where value <> ''
+		where length(value) between 1 and ${KEYWORD_RULES[field].max}
 		group by value
 		order by (lower(value) = lower(${q})) desc, (value ilike ${`${escapeLike(q)}%`}) desc,
 			people desc, value
 		limit ${limit}`);
-	return found.rows.map(({ value, people }) => ({ field, value, people }));
+	// 公司、部门与学校按包含检索，选了「某某」也会找到「某某集团」的人，这里的人数对不上；行业按整名找才对得上。
+	return found.rows.map(({ value, people }) => ({
+		field,
+		value,
+		people: field === "industry" ? people : null,
+	}));
 }
