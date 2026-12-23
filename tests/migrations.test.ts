@@ -23,13 +23,8 @@ import {
 	experienceCondition,
 	personCondition,
 } from "#/kernel/search/fields";
-import {
-	canonical,
-	predicateKey,
-	predicateSchema,
-	TRUE,
-} from "#/kernel/search/predicate";
-import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
+import { predicateKey, predicateSchema, TRUE } from "#/kernel/search/predicate";
+import type { SearchSpec } from "#/kernel/search/query";
 import {
 	baselineSchema,
 	checkSchemaReady,
@@ -2033,57 +2028,6 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 		await client.query("rollback");
 	});
 
-	test("存着 SQL 的按词排除换过来只看任职记录、岗位与技能；要读经历或写明了看哪处的照旧", async () => {
-		const exclude = (id: string, over = {}) =>
-			bySql("e.kind = 'external'", {
-				id,
-				label: id,
-				mode: "exclude",
-				from: "experience",
-				seek: { patterns: ["外包"] },
-				params: {},
-				...over,
-			});
-		await client.query("begin");
-		await client.query(
-			`alter table "${old.schema}".search_turn drop constraint search_turn_spec_canonical`,
-		);
-		await save("t-exclude", {
-			conditions: [
-				exclude("plain"),
-				exclude("read", { seek: { patterns: ["外包"], criterion: "做外包" } }),
-				exclude("titled", { where: "h.route = 'title'" }),
-			],
-		});
-		await upgrade();
-		const external = {
-			kind: "compare",
-			col: "kind",
-			op: "=",
-			value: "external",
-		};
-		assert.deepEqual(
-			(await saved())["t-exclude"]?.conditions.map((c) => c.predicate),
-			[
-				{
-					kind: "and",
-					items: [
-						external,
-						{
-							kind: "in",
-							col: "route",
-							hit: true,
-							values: ["role", "title", "skill"],
-						},
-					],
-				},
-				external,
-				{ kind: "compare", col: "route", hit: true, op: "=", value: "title" },
-			],
-		);
-		await client.query("rollback");
-	});
-
 	test("换成判断树：旧工号列换成人员编号，同名的参数和文字不动；再跑一次没有可换的，库放行", async () => {
 		assert.deepEqual(await upgrade(), { changed: 2, retired: [] });
 		assert.deepEqual(await upgrade(), { changed: 0, retired: [] });
@@ -2480,61 +2424,19 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 	old.catalog = catalogOf(old.schema);
 	const client = new Client({ connectionString: base });
 	const before0010 = migrations.filter((one) => one.version < "0010");
-	const GUARD = {
-		kind: "in",
-		col: "route",
-		hit: true,
-		values: ["role", "title", "skill"],
+	/** 命中即排除、没写看哪几处的旧条件：默认限制在执行时才推导，升级不去改它。 */
+	const SPEC = {
+		conditions: [
+			{
+				id: "one",
+				label: "外卖",
+				mode: "exclude",
+				from: "experience",
+				seek: { patterns: ["外卖"] },
+				predicate: TRUE,
+			},
+		],
 	};
-	const EXTERNAL = {
-		kind: "compare",
-		col: "kind",
-		op: "=",
-		value: "external",
-	};
-	const RECENT = { kind: "compare", col: "months", op: ">=", value: 12 };
-	const ONLY_TITLE = {
-		kind: "compare",
-		col: "route",
-		hit: true,
-		op: "=",
-		value: "title",
-	};
-	const excluded = (predicate: unknown, seek: unknown, over = {}) => ({
-		id: "one",
-		label: "外卖",
-		mode: "exclude",
-		from: "experience",
-		...(seek ? { seek } : {}),
-		predicate,
-		...over,
-	});
-	const word = { patterns: ["外卖"] };
-	/** 升级前的条件，与升级后应当的判断；没列判断的原样不动。 */
-	const CONDITIONS: [name: string, before: unknown, after?: unknown][] = [
-		["不限范围的排除", excluded({ kind: "true" }, word), GUARD],
-		[
-			"带一项范围的排除",
-			excluded(EXTERNAL, word, { off: "user" }),
-			{ kind: "and", items: [EXTERNAL, GUARD] },
-		],
-		[
-			"带几项范围的排除",
-			excluded({ kind: "and", items: [EXTERNAL, RECENT] }, word),
-			{ kind: "and", items: [EXTERNAL, RECENT, GUARD] },
-		],
-		["自己限定过来源的", excluded(ONLY_TITLE, word)],
-		[
-			"限定写在里层的",
-			excluded({ kind: "or", items: [ONLY_TITLE, EXTERNAL] }, word),
-		],
-		[
-			"要读经历才定的排除",
-			excluded({ kind: "true" }, { ...word, criterion: "做过外卖才算" }),
-		],
-		["只看范围的排除", excluded(EXTERNAL, null)],
-		["必须项", excluded({ kind: "true" }, word, { mode: "must" })],
-	];
 
 	after(async () => {
 		await client.query(
@@ -2589,7 +2491,7 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		`);
 		await owned(
 			"insert into search_turn (id, owner_id, root_turn_id, raw_text, spec) values ('t', 'u-a', 't', '合成的一句话', $1)",
-			[JSON.stringify({ conditions: CONDITIONS.map(([, one]) => one) })],
+			[JSON.stringify(SPEC)],
 		);
 		before = await fingerprints();
 	});
@@ -2636,20 +2538,9 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		assert.deepEqual(await fingerprints(), before);
 	});
 
-	test("升级后：不读经历的旧排除写明只看任职记录、岗位与技能，其余条件一字不动", async () => {
-		const [turn] = await owned<{ spec: SearchSpec }>(
-			"select spec from search_turn where id = 't'",
-		);
-		assert.ok(turn);
-		for (const [i, [name, was, predicate]] of CONDITIONS.entries()) {
-			const now: QueryCondition | undefined = turn.spec.conditions[i];
-			assert.deepEqual(
-				now,
-				predicate ? { ...(was as object), predicate } : was,
-				name,
-			);
-			assert.ok(predicateSchema.safeParse(now?.predicate).success, name);
-			assert.deepEqual(now?.predicate, canonical(now?.predicate ?? TRUE), name);
-		}
+	test("升级后：搜索记录里的条件一字不动", async () => {
+		assert.deepEqual(await owned("select spec from search_turn"), [
+			{ spec: SPEC },
+		]);
 	});
 });

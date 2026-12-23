@@ -14,7 +14,7 @@ import {
 	type Ref,
 	type Scalar,
 } from "./predicate";
-import type { QueryCondition } from "./query";
+import { effectivePredicate, type QueryCondition } from "./query";
 
 /** 记录流的编号对应的叫法。 */
 export type StreamNames = ReadonlyMap<string, string>;
@@ -570,7 +570,7 @@ export function explainCondition(
 	const base: Frame = {
 		relation: c.from === "person" ? CATALOG.person : CATALOG.experience,
 	};
-	const explained = new Explainer(streams).expr(c.predicate, [base]);
+	const explained = new Explainer(streams).expr(effectivePredicate(c), [base]);
 	const criterion = c.seek?.criterion?.trim();
 	return {
 		work: c.seek

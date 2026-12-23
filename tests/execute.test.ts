@@ -554,7 +554,7 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		);
 	});
 
-	test("不带判据的排除项仍是确定的排除：命中即不在名单上", async () => {
+	test("不带判据的排除项仍是确定的排除：任职记录、岗位或技能命中即不在名单上，只在原文里提过的留下", async () => {
 		const hard: QueryCondition = {
 			id: "no-risk",
 			label: "做过风控",
@@ -565,7 +565,10 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		};
 		const outcome = await execute(query(hard), task, {}, 500);
 		assert.equal(outcome.order, "person");
-		assert.ok(!ids(outcome.results).some((id) => /^T[1-5]$/.test(id)));
+		assert.deepEqual(
+			ids(outcome.results).filter((id) => /^T[1-5]$/.test(id)),
+			["T4"],
+		);
 		assert.ok(ids(outcome.results).includes("E1"));
 	});
 

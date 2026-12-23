@@ -17,7 +17,6 @@ import {
 } from "#/kernel/search/fields";
 import {
 	type DraftCondition,
-	guardedExclusion,
 	legacyCondition,
 	readDraft,
 	readWhereDraft,
@@ -116,8 +115,7 @@ async function upgraded(raw: Legacy): Promise<DraftCondition | string> {
 		{ ...written.value, where: personKeys(written.value.where) },
 		ALL_MODULES,
 	);
-	// 当时的正则只搜任职记录、岗位与技能，照原来的范围排除，不因来源变多而多排除人
-	return read.ok ? guardedExclusion(read.condition) : read.problem;
+	return read.ok ? read.condition : read.problem;
 }
 
 /** 换不了的条件默认整批不生效并列出来；retire 时停用这些条件、只留名称，其余照换。 */

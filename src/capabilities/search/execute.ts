@@ -14,6 +14,7 @@ import {
 } from "#/kernel/search/empty";
 import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import {
+	effectivePredicate,
 	type QueryCondition,
 	type Roles,
 	rolesOf,
@@ -1103,7 +1104,7 @@ async function readyIn(
 	const problems: (ConditionProblem | null)[] = spec.conditions.map(() => null);
 	const wheres = spec.conditions.map((c, cond) => {
 		if (c.off) return null;
-		const compiled = compilePredicate(c.predicate, scopeOf(c));
+		const compiled = compilePredicate(effectivePredicate(c), scopeOf(c));
 		if (compiled.ok) return compiled.sql;
 		problems[cond] = {
 			text: compiled.problem,

@@ -232,7 +232,24 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 		},
 		explained: {
 			months: null,
-			options: [],
+			options: [
+				{
+					lead: null,
+					rows: [
+						{
+							kind: "fact",
+							field: "命中来源",
+							value: [
+								{ tag: "任职记录" },
+								{ word: "/" },
+								{ tag: "岗位" },
+								{ word: "/" },
+								{ tag: "技能" },
+							],
+						},
+					],
+				},
+			],
 			work: { written: [{ tag: "销售" }, { word: "/" }, { tag: "BD" }] },
 		},
 	},

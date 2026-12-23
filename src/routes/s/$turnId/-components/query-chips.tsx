@@ -43,8 +43,11 @@ const MODE_HINT: Record<Mode, string> = {
 	exclude: "不保留有这类经历的人",
 };
 
-/** 排除说的是不要有某类经历的人，人员条件没有这一档。 */
-const PERSON_MODES = MODES.filter((mode) => mode !== "exclude");
+/** 排除说的是不要有某一段经历的人：人员条件与要求累计年限的条件都没有这一档。 */
+const modesOf = ({ from, minMonths }: QueryCondition) =>
+	from === "person" || minMonths
+		? MODES.filter((mode) => mode !== "exclude")
+		: MODES;
 
 export function QueryChips({
 	conditions,
@@ -94,7 +97,6 @@ function ChipMenu({
 	chip: QueryCondition;
 	onChange: (next: QueryCondition) => void;
 }) {
-	const modes = chip.from === "person" ? PERSON_MODES : MODES;
 	const actions: DropdownItem[] = [
 		{ type: "divider" },
 		{
@@ -133,7 +135,7 @@ function ChipMenu({
 							onValueChange={(mode: Mode) => onChange(withMode(chip, mode))}
 							value={chip.mode}
 						>
-							{modes.map((mode) => (
+							{modesOf(chip).map((mode) => (
 								<DropdownMenuRadioItemPrimitive
 									key={mode}
 									label={MODE_NAME[mode]}

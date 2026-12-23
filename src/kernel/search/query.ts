@@ -323,37 +323,31 @@ export function withOff<C extends Head>(c: C, off: "user" | null): C {
 	return (off ? { ...rest, off } : rest) as C;
 }
 
-/** 命中就排除、不再读经历的条件，默认只认任职记录、岗位与技能：原文里顺带提到一句，不该把人排除掉。 */
+export function withMode(c: QueryCondition, mode: Mode): QueryCondition {
+	return { ...c, mode };
+}
+
 const ON_STRONG_ROUTES: Predicate = {
 	kind: "in",
 	col: "route",
 	hit: true,
 	values: [...STRONG_ROUTES],
 };
-const STRONG_KEY = predicateKey(ON_STRONG_ROUTES);
 
-/** 自己写明了看哪几处的不改；要读经历才下结论的不加，提到的地方都该去读。 */
-export function guardedExclusion<C extends DraftCondition>(c: C): C {
-	if (c.mode !== "exclude" || !c.seek || c.seek.criterion) return c;
-	if (usesHit(c.predicate, "route")) return c;
-	return { ...c, predicate: allOf([c.predicate, ON_STRONG_ROUTES]) };
-}
-
-function withoutGuard(predicate: Predicate): Predicate {
-	const items = predicate.kind === "and" ? predicate.items : [predicate];
-	return allOf(items.filter((item) => predicateKey(item) !== STRONG_KEY));
-}
-
-/** 换强度：排除按单段判断，不带累计时长；默认的来源限制随排除而来，也随它去掉。 */
-export function withMode(c: QueryCondition, mode: Mode): QueryCondition {
-	if (mode === c.mode) return c;
-	if (mode === "exclude") {
-		const { minMonths: _minMonths, ...rest } = c;
-		return guardedExclusion({ ...rest, mode });
-	}
-	return c.mode === "exclude" && c.seek && !c.seek.criterion
-		? { ...c, mode, predicate: withoutGuard(c.predicate) }
-		: { ...c, mode };
+/**
+ * 条件实际执行的判断。条件里只存说过的要求；按词排除、命中即生效又没说看哪几处时，只认任职记录、岗位与技能，
+ * 不因原文、部门或公司名里带到一句就把人排除。执行与条件说明都从这里取。
+ */
+export function effectivePredicate({
+	mode,
+	seek,
+	predicate,
+}: Pick<QueryCondition, "mode" | "seek" | "predicate">): Predicate {
+	const byWords =
+		mode === "exclude" && seek && !seek.criterion && seek.patterns.length > 0;
+	return byWords && !usesHit(predicate, "route")
+		? allOf([predicate, ON_STRONG_ROUTES])
+		: predicate;
 }
 
 export function labelsInSentence(
