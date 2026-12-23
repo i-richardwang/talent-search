@@ -25,8 +25,14 @@ export function limited(signal: AbortSignal, ms: number): AbortSignal {
 	return AbortSignal.any([signal, AbortSignal.timeout(Math.max(0, ms))]);
 }
 
+/** 占到名额才执行 work；signal 中止时退出排队。 */
+export type Gate = <T>(
+	work: () => Promise<T>,
+	signal?: AbortSignal,
+) => Promise<T>;
+
 /** 上限可传函数：每次放行时现取，改了配置对后续排队立即生效。 */
-export function gate(limit: number | (() => number)) {
+export function gate(limit: number | (() => number)): Gate {
 	const cap = typeof limit === "number" ? () => limit : limit;
 	let running = 0;
 	const waiting: (() => void)[] = [];
@@ -66,19 +72,80 @@ export function gate(limit: number | (() => number)) {
 	};
 }
 
+/** 等 work 完成；signal 先中止就不再等。 */
+async function unlessAborted(work: Promise<void>, signal?: AbortSignal) {
+	if (!signal) return work;
+	const left = Promise.withResolvers<never>();
+	const abort = () => left.reject(signal.reason);
+	signal.addEventListener("abort", abort, { once: true });
+	try {
+		signal.throwIfAborted();
+		await Promise.race([work, left.promise]);
+	} finally {
+		signal.removeEventListener("abort", abort);
+	}
+}
+
+export type Seats = {
+	/** 等前面占了这个键的都离开再做；做完、做坏或不等了都让出位置。 */
+	run<T>(key: string, work: () => Promise<T>, signal?: AbortSignal): Promise<T>;
+	/** 让出还没用上的全部位置。 */
+	leave(): void;
+};
+
+/**
+ * 按键排队：调用的当场就占好全部键的位置，之后再晚开工，先后也不变。
+ * 几个键是一起占的，两次占位在每个键上的先后都相同，不会互相等死。
+ */
+export function lanes(): (keys: readonly string[]) => Seats {
+	const tails = new Map<string, Promise<void>>();
+	return (keys) => {
+		const seats = new Map(
+			[...new Set(keys)].map((key) => {
+				const ahead = tails.get(key) ?? Promise.resolve();
+				const { promise, resolve: leave } = Promise.withResolvers<void>();
+				const tail = ahead.then(() => promise);
+				tails.set(key, tail);
+				void tail.then(() => {
+					if (tails.get(key) === tail) tails.delete(key);
+				});
+				return [key, { ahead, leave }] as const;
+			}),
+		);
+		return {
+			async run(key, work, signal) {
+				const seat = seats.get(key);
+				if (!seat) throw new Error("没有占过这个位置");
+				try {
+					await unlessAborted(seat.ahead, signal);
+					signal?.throwIfAborted();
+					return await work();
+				} finally {
+					seat.leave();
+				}
+			},
+			leave() {
+				for (const { leave } of seats.values()) leave();
+			},
+		};
+	};
+}
+
 /**
  * 同键的在途工作只执行一次，一份工作可以一次产出多个键的结果。
  * 订阅者各自可以提前退出；一份工作的订阅者全部退出时才中止它，并立刻让出键位，
  * 后来者不会接到一份已被中止的工作。结束即清理，失败不留存。
  */
 export function singleflight<T>() {
-	const flights = new Map<string, (signal?: AbortSignal) => Promise<T>>();
+	type Seat = { work: object; join: (signal?: AbortSignal) => Promise<T> };
+	const flights = new Map<string, Seat>();
 	return {
-		has: (key: string) => flights.has(key),
+		/** 这个键在哪一份在途工作里；几个键的返回值相同就是同一份，会一起出结果。 */
+		workOf: (key: string): object | undefined => flights.get(key)?.work,
 		join(key: string, signal?: AbortSignal): Promise<T> {
-			const join = flights.get(key);
-			return join
-				? join(signal)
+			const seat = flights.get(key);
+			return seat
+				? seat.join(signal)
 				: Promise.reject(new Error("没有这份在途工作"));
 		},
 		launch(
@@ -109,12 +176,13 @@ export function singleflight<T>() {
 							.finally(() => signal.removeEventListener("abort", leave));
 					});
 				};
-				flights.set(key, join);
-				return { key, join };
+				const seat = { work: stop, join };
+				flights.set(key, seat);
+				return { key, seat };
 			});
 			const release = () => {
-				for (const { key, join } of seats)
-					if (flights.get(key) === join) flights.delete(key);
+				for (const { key, seat } of seats)
+					if (flights.get(key) === seat) flights.delete(key);
 			};
 			const results = work(stop.signal).finally(release);
 			results.catch(() => {});

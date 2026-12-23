@@ -83,6 +83,40 @@ const rows = (items: DropdownItem[]) =>
 					: [],
 	);
 
+test("能多选的维人数全是 0 也要露出来、点得动：选上两样才够时长的人，靠它才找得到", () => {
+	const facets: Facets = {
+		...FACETS,
+		companyTag: [
+			{ value: "大厂", n: 0 },
+			{ value: "外企", n: 0 },
+		],
+	};
+	const at = (view: View) =>
+		filterFields(facets, view, ALL_MODULES).find(
+			(f) => f.key === "companyTag",
+		) as FilterField;
+	const bar = visibleText(
+		renderToStaticMarkup(
+			<FilterBar fields={[at({})]} onChange={() => {}} textFilters={[]} />,
+		),
+	);
+	assert.ok(bar.includes(at({}).title), bar);
+	const changes: Partial<View>[] = [];
+	const pick = (view: View, label: string) => {
+		const item = fieldItems(at(view), (next) => changes.push(next)).find(
+			(i) => i.type === "checkbox" && i.label === label,
+		);
+		assert.ok(item?.type === "checkbox" && !item.disabled, label);
+		item.onCheckedChange?.(true);
+	};
+	pick({}, "大厂");
+	pick({ companyTag: ["大厂"] }, "外企");
+	assert.deepEqual(changes, [
+		{ companyTag: ["大厂"] },
+		{ companyTag: ["大厂", "外企"] },
+	]);
+});
+
 describe("钮上的字", () => {
 	test("数得出人的维一维一个钮，数不出的不出现", () => {
 		const text = seen({});
@@ -167,6 +201,23 @@ describe("菜单里的项", () => {
 			(r) => r.label === "外部经历",
 		);
 		assert.equal(zero?.disabled, true);
+	});
+
+	test("能多选的维数到 0 也点得了：几个取值合起来可能正好够时长", () => {
+		const facets: Facets = {
+			...FACETS,
+			companyTag: [
+				{ value: "大厂", n: 0 },
+				{ value: "外企", n: 0 },
+			],
+		};
+		const companies = filterFields(facets, {}, ALL_MODULES).find(
+			(f) => f.key === "companyTag",
+		) as FilterField;
+		assert.deepEqual(
+			rows(fieldItems(companies, () => {})).map((r) => r.disabled),
+			[false, false],
+		);
 	});
 
 	test("选中的那一项归零了照样点得动，否则取消不掉", () => {

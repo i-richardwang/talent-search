@@ -10,7 +10,7 @@ import type { DbExecutor } from "#/platform/db/snapshot";
 import { rubricVersion, SEGMENT_CONTENT, verdictKey } from "./verdict";
 
 /** 经历原文，可能写着本人的姓名与联系方式；只能交给 segmentTexts 遮过再用。 */
-export type SegmentRow = {
+type SegmentRow = {
 	person_id: string;
 	id: number;
 	content: string;
@@ -75,22 +75,42 @@ export async function readSegments(
 	return rows;
 }
 
+/** 遮好的一段经历，连同本人的遮蔽函数：同一次请求里的共用文字还要用它再遮一遍。 */
+export type SegmentText = {
+	personId: string;
+	content: string;
+	text: string;
+	hasDescription: boolean;
+	redact: Redact;
+};
+
 /** 遮掉本人身份后可以交给模型的经历文字；快照结束之后调用。 */
-export async function segmentTexts(segments: readonly SegmentRow[]) {
+export async function segmentTexts(
+	segments: readonly SegmentRow[],
+): Promise<Map<number, SegmentText>> {
 	const redactors = await blindRedactors(segments.map((row) => row.person_id));
 	return new Map(
 		segments.flatMap((row) => {
 			const redact = redactors.get(row.person_id);
 			if (!redact) return [];
-			const { content } = row;
-			return [
-				[row.id, { content, redact, text: segmentText(row, redact) }] as const,
-			];
+			const segment: SegmentText = {
+				personId: row.person_id,
+				content: row.content,
+				text: segmentText(row, redact),
+				hasDescription: row.description.trim().length > 0,
+				redact,
+			};
+			return [[row.id, segment] as const];
 		}),
 	);
 }
 
-type Entry = SegmentVerdict & { criterion: string; content: string };
+type Entry = SegmentVerdict & {
+	criterion: string;
+	content: string;
+	/** 条件覆写：仅当库里现有结论的 reason 正好是这份不干净旧值时才替换，绝不误盖更新的重新核验。 */
+	replacing?: string;
+};
 
 /**
  * 核验结论存进结论表。默认先到先得：并发首写与缓存共用同一份结论，后到的只补上缺的分数与摘录。
@@ -102,15 +122,28 @@ export async function saveVerdicts(
 	{ overwrite = false }: { overwrite?: boolean } = {},
 ): Promise<SegmentVerdict[]> {
 	if (!verdicts.length) return [];
-	const keys = verdicts.map((v) => verdictKey(v.criterion, v.content));
-	const entries = [
-		...new Map(
-			verdicts.map(({ verdict, score, quote, reason }, i) => [
-				keys[i] as string,
-				{ quote, reason, score, verdict },
-			]),
+	const deduped = new Map<
+		string,
+		{ output: SegmentVerdict; replacing?: string }
+	>();
+	const keys = verdicts.map(
+		({ criterion, content, verdict, score, quote, reason, replacing }) => {
+			const key = verdictKey(criterion, content);
+			deduped.set(key, {
+				output: { quote, reason, score, verdict },
+				replacing: replacing ?? deduped.get(key)?.replacing,
+			});
+			return key;
+		},
+	);
+	const entries = [...deduped].map(([key, { output }]) => ({ key, output }));
+	const replacing = Object.fromEntries(
+		[...deduped].flatMap(([key, item]) =>
+			item.replacing !== undefined ? [[key, item.replacing]] : [],
 		),
-	].map(([key, output]) => ({ key, output }));
+	);
+	const hasCas = !overwrite && Object.keys(replacing).length > 0;
+	const expected = sql`(${JSON.stringify(replacing)}::jsonb ->> excluded.input_key)`;
 	const kept = (field: "score" | "quote") =>
 		sql.raw(
 			`coalesce(nullif(old.output -> '${field}', 'null'::jsonb), excluded.output -> '${field}')`,
@@ -119,21 +152,26 @@ export async function saveVerdicts(
 		sql.raw(
 			`(old.output ->> '${field}' is null and excluded.output ->> '${field}' is not null)`,
 		);
+	const supplemented = sql`old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")})`;
+	const canSupplement = sql`old.output ->> 'verdict' = excluded.output ->> 'verdict'
+		and (${missing("score")} or ${missing("quote")})`;
+	// 条件替换失配说明结论已变，连补分与摘录也不能覆盖后到的强制重核。
+	const matches = sql`old.output ->> 'reason' = ${expected}`;
+	const update = overwrite
+		? sql`output = excluded.output, failed = false, updated_at = now()`
+		: hasCas
+			? sql`output = case when ${matches} then excluded.output else ${supplemented} end,
+				failed = case when ${matches} then false else old.failed end,
+				updated_at = now()
+			where ${matches} or (${expected} is null and ${canSupplement})`
+			: sql`output = ${supplemented}, updated_at = now() where ${canSupplement}`;
 	type Saved = { input_key: string; output: SegmentVerdict };
 	const { rows } = await db.execute<Saved>(sql`
 		insert into conclusion as old (kind, fn_version, input_key, output, model)
 		select 'assess', ${version}, v.key, v.output, ${profileModel("assess")}
 		from jsonb_to_recordset(${JSON.stringify(entries)}::jsonb) as v(key text, output jsonb)
 		order by v.key
-		on conflict (kind, fn_version, input_key) do update set
-			${
-				overwrite
-					? sql`output = excluded.output, failed = false, updated_at = now()`
-					: sql`output = old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")}),
-			updated_at = now()
-		where old.output ->> 'verdict' = excluded.output ->> 'verdict'
-			and (${missing("score")} or ${missing("quote")})`
-			}
+		on conflict (kind, fn_version, input_key) do update set ${update}
 		returning input_key, output`);
 	// 并发首写可能已被另一实例抢先提交，冲突时回读胜出的结论，保证流与刷新后的名单一致。
 	const saved =

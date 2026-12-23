@@ -3,7 +3,11 @@ import type { Engagement } from "#/kernel/engagement";
 import type { ExperienceRecord, Route } from "#/kernel/experience";
 import type { PersonCard } from "#/kernel/person";
 import type { Claim } from "#/kernel/search/query";
-import type { PersonVerification, Verdict } from "#/kernel/search/verification";
+import type {
+	PersonVerification,
+	Reading,
+	Verdict,
+} from "#/kernel/search/verification";
 import type { EmptyReason } from "./empty";
 
 export type Evidence = {
@@ -173,19 +177,20 @@ export type ClaimBasis = {
 export type Facets = { [K in DimKey]: Facet<K>[] };
 
 type Outcome = {
+	/** 只数名单上的人；没看全的与不符的都不计入。 */
 	facets: Facets;
 	total: number;
-
 	empty: EmptyReason | null;
 };
 
 export type SearchOutcome =
-	| (Outcome & {
-			order: "evidence";
-			verifiable: boolean;
-			claims: Claim[];
-			results: RankedResult[];
-	  })
+	| (Outcome &
+			Reading & {
+				order: "evidence";
+				verifiable: boolean;
+				claims: Claim[];
+				results: RankedResult[];
+			})
 	| (Outcome & {
 			order: "person";
 			claims: [];

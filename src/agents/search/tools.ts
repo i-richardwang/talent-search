@@ -339,7 +339,7 @@ export function agentTools({
 		}),
 		probe: tool({
 			description:
-				"试跑完整条件表，返回各条件的独立命中人数、名单总人数与执行问题。",
+				"试跑完整条件表，返回各条件的独立命中人数、候选人数与执行问题。",
 			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
 			execute: async ({ conditions }) => {
 				const { drafts, refused } = await lowered(conditions, base);

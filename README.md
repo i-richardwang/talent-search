@@ -125,10 +125,10 @@ bun run derive --refresh-align --limit 100   # 刷新旧版本对齐结果
 
 在首页以外的页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存，窄屏切换抽屉），也可用 `⌘K` 快捷菜单直接交代需求。首页只有主输入框这一个入口：交代需求后对话在页面中间展开（地址为 `/?chat=<对话编号>`，刷新后仍在），搜出名单后页面换到 `/s/$turnId`、助手回到右栏接着同一条回复。助手运行基于统一的数据库租约与只追加事件表（`run` / `run_event`），经 `POST /api/copilot`（上限 512 KiB）原子建会话并流式推送，`GET /api/copilot?sessionId=...&afterSeq=...` 支持刷新、断线与跨实例续流，`DELETE /api/copilot?sessionId=...` 显式取消，**无需粘性路由**。助手会话严格归属当前标签页，不跨标签页干扰其他工作区。搜人请求调用 `ask_search` 切入 `/s/$turnId` 活画布，写操作经真事务回滚预检输出含前后对照的确认卡片，用户确认后与审计及幂等回执同一事务提交。
 
-### 搜索编译与按需核验
+### 搜索编译与经历核验
 
 - **流式搜索编译**：自然语言轮次经 `GET /api/search/compile?turnId=...&afterSeq=...` 实时推送探索步骤并支持 `DELETE /api/search/compile?turnId=...` 中止；编译完成后写入封闭条件树，关键词与自然语言在同一条搜索链上无缝衔接。
-- **按需核验经历**：搜索条件一经写入即可读取完整命中名单。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, personIds, filters?, force? }`，每次 1–25 个编号。SSE 先发已全核验缓存人选，再按完成顺序逐人发 `person`（含人员结论 `result` 与逐段结论 `segments`），最后发 `done`。请求断开即取消，无需粘性会话。网页按视口自动核验，打开详情的人优先；支持「核验其余 N 人」、单行重试与对已核验人选点击「重新核验」（`force: true`）覆盖缓存。
+- **核验经历**：带判据的必须项与排除项要读过经历才能定去留，名单只列确认留下的人。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, filters?, mode, … }`，`mode` 为必填：`frontier` 读排在最前的 150 人里还没读完的；`more` 从 `after` 往后再读 150 个没读完的人；`retry` 带 `positions`（1–150 个不重复的位置）与 `queueHash`，只重读这几位里没读完的；`people` 带 `personIds` 读指定的 1–25 人，`force: true` 时连已有结论一起重读。缺 `mode` 或多出不认识的字段均返回 400。SSE 推送 `progress`（`done` / `total` / `confirmed` / `excluded` / `failed`，均为人数，按队列核验时首个另带 `window`：挑中的位置 `picked`、下次接着看的起点 `cursor` 与 `queueHash`）与末尾一次 `done`（`verified` / `cached` / `failed`），不带人员内容；网页据此重新读取名单。核验端点未配置时返回 503，条件无法执行时返回 422。请求断开即停止，已得出的结论保留，无需粘性会话。
 
 ### 个人工作台 MCP（`mcp`）
 
@@ -163,9 +163,9 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | `DATABASE_URL` / `PG_POOL_MAX` | 是 / 否 | PostgreSQL 17 连接串与单进程连接池上限（默认 `20`） |
 | `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` | 是 | 会话密钥（≥32 字符）与固定访问 Origin |
 | `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` | 否 | 部署形态（默认 `workbench`）、模块增减与实例名 |
-| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_TEMPERATURE` | 否 | `blind` 区：查询编译和按需核验共用（推理模型可将温度设为 `default`） |
+| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_TEMPERATURE` | 否 | `blind` 区：查询编译和经历核验共用（推理模型可将温度设为 `default`） |
 | `LLM_UNDERSTAND_TIMEOUT_MS` / `LLM_ASSESS_TIMEOUT_MS` | 否 | 查询编译总时限（默认 `120000` ms）与单次核验超时（默认 `25000` ms，进并发闸门后计时） |
-| `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每批并发人数（默认 `8`）与单进程核验并发上限（默认 `16`） |
+| `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每次核验的并发请求数（默认 `4`）与整个进程的核验请求并发上限（默认 `8`） |
 | `EXTRACT_BASE_URL` / `EXTRACT_MODEL` | 否 | `blind` 区：经历抽取（需 `tool_choice=required`）；对齐与整理默认复用 |
 | `ALIGN_BASE_URL` / `ALIGN_MODEL` / `REVIEW_MODEL` | 否 | `blind` 区：序列对齐与词表整理独立端点/模型覆盖 |
 | `COPILOT_BASE_URL` / `COPILOT_MODEL` | 否 | `workspace` 区：整理助手与联系纪要草稿（未配时回退 `LLM_*`，生产须配独立合规端点） |

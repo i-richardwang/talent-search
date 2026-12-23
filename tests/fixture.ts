@@ -167,6 +167,10 @@ type DeriveTurn = {
 };
 /** 这一次调用模型端点出故障，不是模型答得不对。 */
 export const OUTAGE = Symbol("模型端点故障");
+/** 核验经历时答它，端点就按这个状态码拒绝；自动重试不用等。 */
+export class ModelFault {
+	constructor(readonly status: number) {}
+}
 /** 返回文字只回正文不交卷；返回对象作为这段经历的回答交回；OUTAGE 让端点报错；undefined 按 answerChat 作答。 */
 type CorpusStep = (
 	turn: DeriveTurn,
@@ -460,10 +464,16 @@ function startModelServer() {
 						: {
 								items: segments.map(({ n, text }) =>
 									fakeFits(criterion, text)
-										? { n, verdict: "fit", score: 90 }
-										: { n, verdict: "unfit" },
+										? { n, verdict: "fit", score: 90, reason: "做过这类工作" }
+										: { n, verdict: "unfit", reason: "没有做过这类工作" },
 								),
 							};
+					if (answer instanceof ModelFault) {
+						res
+							.writeHead(answer.status, { "retry-after-ms": "1" })
+							.end("合成的模型端点故障");
+						return;
+					}
 					calls([["assess", answer]]);
 					return;
 				}

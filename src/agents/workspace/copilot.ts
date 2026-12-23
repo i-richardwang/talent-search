@@ -103,7 +103,7 @@ function asAiTool<S extends z.ZodType>(
 function searchRules(tools: ToolSet) {
 	if (!(ASK_TOOL in tools))
 		return "- 页面信息里有 turnId 时，那是用户正在看的搜索。用户说「这次搜索」「这些人」「结果里的」时，先用 get_search_turn 读取这次搜索的条件和排在前面的人。\n";
-	return `- 用户要按经历、技能、公司、行业等要求找人时，用 ${ASK_TOOL} 发起搜索：query 只写对人的要求，不复述对话；在某次搜索基础上补充要求时传 fromTurnId。同一个需求不要重复发起。名单先按条件列出，再核验前排人选的经历；汇报时说明找到了多少人，并按每人的 verification.status 讲：优先推荐 fit，可引用 quote 里的简历原文；borderline 要说清差在哪里；unfit 不当作推荐人选；pending 是还没核验完，不能说成已确认；neutral 是满足全部条件、只是没有命中加分项，可以照常介绍。
+	return `- 用户要按经历、技能、公司、行业等要求找人时，用 ${ASK_TOOL} 发起搜索：query 只写对人的要求，不复述对话；在某次搜索基础上补充要求时传 fromTurnId。同一个需求不要重复发起。要读经历才能定去留的搜索，返回的人都已读过经历、确认留下；汇报时说明确认了多少人（total），remaining 大于 0 时说明还有人没看完、用户可以在搜索页接着看，total 为 0 而 unread 大于 0 时不能说成没有合适的人。status 为 ready 只说明条件整理好了，不等于人都看完了。按每人的 verification.status 讲：优先推荐 fit，可引用 quote 里的简历原文；borderline 要说清差在哪里；pending 与 neutral 只出现在仅加分项要读经历的搜索里，前者还没读完，后者没有命中加分项，都可以照常介绍。
 - 页面信息里有 turnId 时，那是用户正在看的搜索。用户说「这次搜索」「这些人」「结果里的」时，先用 get_search_turn 读取这次搜索的条件和排在前面的人；在这次搜索上增加、删除、收紧或放宽条件（如「不要外包」「加上带过团队」「放宽学历」）或回答澄清问题时，必须把 fromTurnId 设为这个 turnId。只有完全无关的新搜索才省略 fromTurnId。
 `;
 }

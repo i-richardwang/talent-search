@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { UI_ORIGIN } from "#/kernel/audit";
-import { exploreAndCapture, OWNER, seed, seedStream, setup } from "./fixture";
+import {
+	exploreAndCapture,
+	judged,
+	OWNER,
+	seed,
+	seedStream,
+	setup,
+} from "./fixture";
 
 const teardown = await setup();
 after(teardown);
@@ -11,6 +18,7 @@ const { createTurn, loadThread } = await import(
 );
 const { launchCompile } = await import("#/agents/search/runner");
 const { withDeployment } = await import("#/platform/runtime/deployment");
+const { pool } = await import("#/platform/db");
 
 const SECRETS = {
 	names: ["龙骧甲", "龙骧乙", "龙骧丙"],
@@ -79,8 +87,21 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 		assert.ok(turn?.spec, "理解完成，条件写进了记录");
 		steps = (turn.trace ?? []).map((step) => step.tool);
 		assert.ok(capture.bodies.every((body) => !body.includes("首席观星官")));
-		const { verifySearchPeople } = await import("#/agents/search/verify");
-		await verifySearchPeople(OWNER, turnId, SECRETS.personIds);
+		// 三个人的经历合在一次请求里，共用的条件名与判据里写着其中两人的姓名与工号。
+		const criterion = `和${SECRETS.names[0]}（${SECRETS.personIds[1]}）一样做过推荐系统`;
+		await pool.query("update search_turn set spec=$2 where id=$1", [
+			turnId,
+			{
+				conditions: [
+					judged("reader", ["推荐系统"], criterion, {
+						label: `像${SECRETS.names[2]}那样的人`,
+					}),
+				],
+			},
+		]);
+		const { verifyTurn } = await import("#/agents/search/verify");
+		const counts = await verifyTurn(OWNER, turnId, { mode: "frontier" });
+		assert.equal(counts?.verified, 3);
 	} finally {
 		capture.stop();
 	}
@@ -109,14 +130,15 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 				request.tools?.length === 1 &&
 				request.tools[0]?.function.name === "assess",
 		);
-	assert.equal(reading.length, 3, "每人独立核验");
+	assert.equal(reading.length, 1, "没有原文的经历三个人一起读");
 	const read = reading[0]?.messages.find((m) => m.role === "user")?.content;
 	const texts = [
 		...(read ?? "").matchAll(
 			/外部的经历，公司：星河科技\\n岗位：首席观星官\\n技能：推荐系统/g,
 		),
 	];
-	assert.equal(texts.length, 1, read ?? "");
+	assert.equal(texts.length, 3, read ?? "");
+	assert.match(read ?? "", /一样做过推荐系统/);
 	assert.doesNotMatch(answered, /首席观星官/, "经历的文字不进查询理解的对话");
 	assert.deepEqual(steps.sort(), ["discover", "discover", "find", "probe"]);
 	const prompt = bodies[0] ?? "";

@@ -12,7 +12,7 @@ const FINGERPRINT = rubricFingerprint(ASSESS_RUBRIC);
 
 /** 规约文本或模型一变，旧结论自动失配，无需手工升版本。 */
 export function rubricVersion(): string {
-	return `assess-v4:${FINGERPRINT}:${profileModel("assess")}`;
+	return `assess-v6:${FINGERPRINT}:${profileModel("assess")}`;
 }
 
 export function criterionKey(criterion: string): string {

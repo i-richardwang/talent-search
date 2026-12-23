@@ -1,6 +1,7 @@
 import { ALL_MODULES, type ModuleSet } from "#/kernel/modules";
 import {
 	FILTER_KEYS,
+	type RosterView,
 	type SearchFilters,
 	sanitizeFilters,
 } from "#/kernel/search/params";
@@ -8,15 +9,25 @@ import { RESULT_MAX, RESULT_PAGE } from "#/kernel/search/weights";
 
 export type View = SearchFilters & {
 	n?: number;
+	/** 看的是核验后不符的人，而不是名单。 */
+	excluded?: true;
 };
 
 /** 路由 validateSearch 阶段尚无装配上下文，按全量维度解析；进入页面后再按激活模块收敛。 */
 export function validateView(s: Record<string, unknown>): View {
-	return { ...sanitizeFilters(s, ALL_MODULES), n: pageSize(s.n) };
+	return {
+		...sanitizeFilters(s, ALL_MODULES),
+		n: pageSize(s.n),
+		...(s.excluded === true && { excluded: true }),
+	};
 }
 
 export function activeView(view: View, modules: ModuleSet): View {
-	return { ...sanitizeFilters(view, modules), n: view.n };
+	return {
+		...sanitizeFilters(view, modules),
+		n: view.n,
+		...(view.excluded && { excluded: true }),
+	};
 }
 
 function pageSize(v: unknown) {
@@ -28,6 +39,10 @@ function pageSize(v: unknown) {
 
 export function pageLimit(v: View) {
 	return v.n ?? RESULT_PAGE;
+}
+
+export function rosterView(v: View): RosterView {
+	return v.excluded ? "excluded" : "roster";
 }
 
 export function reachOf(total: number) {
@@ -49,13 +64,21 @@ export function changesFilters(next: Partial<View>) {
 export function onlyMore(next: View, prev: View | undefined) {
 	if (!prev) return false;
 	if (pageLimit(next) <= pageLimit(prev)) return false;
-	return FILTER_KEYS.every((k) => same(next[k], prev[k]));
+	return sameList(next, prev);
 }
 
 export function viewChanged(next: View, prev: View | undefined) {
 	if (!prev) return true;
 	if (pageLimit(next) !== pageLimit(prev)) return true;
-	return FILTER_KEYS.some((key) => !same(next[key], prev[key]));
+	return !sameList(next, prev);
+}
+
+/** 筛选与看的是哪一份名单都没变，只可能差在加载了多少。 */
+function sameList(next: View, prev: View) {
+	return (
+		next.excluded === prev.excluded &&
+		FILTER_KEYS.every((key) => same(next[key], prev[key]))
+	);
 }
 
 function same(a: View[keyof View], b: View[keyof View]) {
@@ -64,7 +87,7 @@ function same(a: View[keyof View], b: View[keyof View]) {
 }
 
 export function toFilters(v: View): SearchFilters {
-	const { n: _page, ...filters } = v;
+	const { n: _page, excluded: _list, ...filters } = v;
 	return filters;
 }
 

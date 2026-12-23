@@ -1,7 +1,9 @@
 import { Tag } from "#/components/ui/tag";
-import type {
-	Assessment,
-	ClaimVerification,
+import {
+	type Assessment,
+	type ClaimVerification,
+	type PersonVerification,
+	personBadge,
 } from "#/kernel/search/verification";
 
 const LABELS: Record<Assessment, string> = {
@@ -37,6 +39,27 @@ export function VerificationBadge({
 				? ` · ${score}`
 				: null}
 		</Tag>
+	);
+}
+
+/** 名单行与详情页眉共用：符合程度一枚标签；排除项拿不准时另挂一枚，不改写符合程度。 */
+export function PersonVerdict({
+	verification,
+	busy,
+}: {
+	verification: PersonVerification;
+	busy?: boolean;
+}) {
+	const { verdict, doubted } = personBadge(verification);
+	return (
+		<>
+			{verdict && <VerificationBadge {...verdict} busy={busy} />}
+			{doubted && (
+				<Tag color="warning" size="small">
+					排除项待确认
+				</Tag>
+			)}
+		</>
 	);
 }
 

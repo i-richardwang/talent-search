@@ -39,7 +39,7 @@ flowchart TB
     end
 
     subgraph L4["4 · agents（生成式模型唯一调用层）"]
-        SearchAgent["搜索编译器 & 单人核验（blind）"]
+        SearchAgent["搜索编译器 & 经历核验（blind）"]
         CopilotAgent["站内 AI 助手 & 联系草稿（workspace）"]
         ResumeAgent["确定性逐页 PDF 视觉解析（offline-pii）"]
         CorpusAgent["内置单条并发语料求解器（blind）"]
@@ -120,18 +120,33 @@ flowchart TB
 | **`runStructured`** | 单步结构化编译（强制工具提交 + Zod 与 `accept()` 校验 + 定向自我修正，含 0/多工具调用纠偏） | 经历核验（`assess`）、内置语料单条并发抽取/对齐/词表整理（`corpus/solver`）、确定性逐页 PDF 视觉解析（`resume-parser`）、联系纪要草稿（`touch-draft`） |
 | **`runAgent`** | 依赖中间观测的多步探索 | 查询编译（`understand`，只读工具并行、`submit` 串行、总预算上限与 `tooBroad` 硬拒绝）、站内 AI 助手（`copilot`，动态上下文随最新用户消息发送以保护系统提示词前缀缓存） |
 
-### 3. 搜索全链路：条件树编译 → 确定性秒出名单 → 视口按人核验
+### 3. 搜索全链路：条件树编译 → 确定性圈出候选人 → 按固定先后核验 → 名单只列确认的人
 
 1. **单一条件树与单链搜索**：
    - AI 搜索由 `understand` 作为 `search_compile` 运行推进（`GET /api/search/compile` SSE 流式推送轨迹、`DELETE /api/search/compile` 随时中止），提交时 `sandbox.ts` 一次性解析 SQL 为封闭 `Predicate` 树；无法无损翻译为中文说明的写法当场拒绝重写，畸形条件严格拒收（绝不静默丢弃）。所有否定类列谓词统一用 `includeNull` 表达空值语义，在 SQL 三值逻辑与中文说明间逐项对齐。
    - 关键词搜索在前端/核心层直接构造 `Predicate` 条件树，写入同一条 `search_turn` 链，下一轮可直接用自然语言追问或由 AI 助手接手微调；历史升级无法无损转换的旧条件保留原名称并标记 `off: "legacy"`，不悄悄放宽名单。
 2. **确定性执行、前缀索引核验读取与统一排序代数**：
    - `execute.ts` 在同一授权快照内由 `predicate-sql.ts` 生成参数化 SQL（匹配经历以数组参数传入，无需每请求建临时表 `hit`），在 `talent_query` 角色下执行；`catalog.experience` 自动对跨来源同 `content_key` 经历去重，并在不读公司列时保持规划器连接消除。
-   - 核验结论以纯文本 `IMMUTABLE` 指纹构造拼接键 `criterionKey:segmentContent`（`assess-v4`），无字面 `patterns` 的纯判据搜索使用防泄漏范围比较（`~>=~` / `~<~`）直击 `conclusion_assess_prefix` 部分索引，避免在 RLS 下全表哈希扫描 `experience`。
-   - 排序（[`rank.ts`](../src/capabilities/search/rank.ts)）与核验（[`verification.ts`](../src/kernel/search/verification.ts)）共享同一套 `claimStatusOf` / `personStatusOf` 代数：候选集、总数与分面严格缓存透明；打分阶段剔除已判 `unfit` 段的工龄/近因与加分贡献，`borderline` 连续使用其 1–100 分值，`must` 全不符与带判据 `exclude` 命中完全对偶沉底。
-3. **双分量核验、共用 SSE 心跳与显式重验**：
-   - 每条带判据条件同时产出 `status`（已知最佳结论：`fit`/`borderline`/`pending`/`unfit`/`absent`）与 `complete`（该条件全部命中段是否均已核验）。`needsVerification` 检查 `!complete`，彻底杜绝“已有 `borderline` 缓存时漏核其余未读段”的缓存不透明漏洞。
-   - `POST /api/search/verify` 经共用 [`event-stream.ts`](../src/surfaces/http/event-stream.ts)（含 15s keepalive）无状态流式逐人推送 `person`（含人员结论与逐段结论，与刷新态严格同构），支持 `force: true` 按人强制重验并覆盖 `conclusion` 缓存，单人超时在 `assessGate` 放行后计时，进程内由 `singleflight` 合并相同核验。
+   - 核验结论以纯文本 `IMMUTABLE` 指纹构造拼接键 `criterionKey:segmentContent`（`assess-v6`），无字面 `patterns` 的纯判据搜索使用防泄漏范围比较（`~>=~` / `~<~`）直击 `conclusion_assess_prefix` 部分索引，避免在 RLS 下全表哈希扫描 `experience`。
+   - **只有两类底层事实**：当前授权快照里的人员与经历 `E`，以及按内容寻址、可以只有一部分的结论 `V`（`(判据, 段内容) → 结论`）。其余全部现算，不另存、不另立规则：
+     - `E → 候选人与核验先后`（[`rank.ts`](../src/capabilities/search/rank.ts) 的 `queueOrder`），完全不看结论，因此刷新、重试与多人同看都落在同一批人上；
+     - `E + V + 筛选 → 每个人的去留、分数、结论档、依据与还要不要读`，由 [`execute.ts`](../src/capabilities/search/execute.ts) 的 `evaluate()` 一次算出，再由 `present()` 取成一页名单、不符的人与分面。详情页单独取一个人（`personMatch`）、清单匹配（`matchPerson`）、助手与个人 MCP 的 `readSearchTurn`、核验要读谁（`verificationInputs`）都从同一次计算里取；
+     - 核验只往 `V` 里补缺的结论，读到哪一步算确认、哪一步可以停，用的是同一组函数（`claimsVerified` / `standingOf`）。[`search-determinism`](../tests/search-determinism.test.ts) 打乱完成先后、改变批大小、中途停下再接着读，验证 `E` 与 `V` 相同时以上各处结果逐字相同。
+   - **一条条件的结论**（[`verification.ts`](../src/kernel/search/verification.ts)）由累计时长门槛 `M`（`minMonths`，不设时有一段就算）决定。把段按分数从高到低累计时长，刚好攒够 `M` 的那一段的分数就是 `S_M`，它也是界面摘录与理由所指的那一段。没读的段按 0 分估得下限 `L`，按 100 分估得上限 `H`：`H = 0` 时剩下的怎么判都不够，当即不成立、不再读其余段；`L > 0` 时按 `L` 给出结论；其余为待定。全部命中段都有结论，或 `H = 0`，才算成定局（`complete`）。必须项与加分项同一算法；排除项不看时长，有一段 `fit` 就算踩中。召回仍按命中段的原始时长，不受结论影响。
+   - **一个人的去留**：约束性判据（带 `criterion` 的 `must` / `exclude`）全部成定局且没有不成立的是**名单**；任一约束已确定不成立的是**不符**，不等其余条件；其余是**未读**。没有约束性判据时名单就是全部候选人，带判据的加分项照常自动核验、只影响先后，判不符也不减分。
+   - `total`、分面与分页只对名单计算；`excluded`、`unread`（去留未定）、`remaining`（还有经历可读，含只差加分项的人）、`frontier` 与 `frontierUnread` 另行报数，不符的人经 `view: "excluded"` 走同一条分页路径。界面不在客户端再过滤，加载的 50 行就是 50 个已确认的人。
+   - 收窄筛选会同时去掉一部分经历：候选人只减不增，但没读完的那段被筛掉后，剩下的经历可能已全部读过，名单因此可能多出人。分面按同一套去留规则在「再选上这个取值」的名单里数，这样的人所在的取值不会消失，也不会显示 0。人数与有哪些取值可选是两回事：能多选的维，名单上的人算数的经历里有的取值都列出来，单选它留不下任何人时人数写 0（20 个月大厂加 20 个月外企、要求累计 36 个月，两样一起选才有人）；只能单选的维不列选了也没人的取值。手填的取值（如经历时长至少 9 个月）不在预设档位里，照样按当前名单数人。
+   - 有两套先后，各管一件事。**先看谁**（`queueOrder`）：有经历可读 → 命中档位（岗位、任职或主导的技能 > 做过 > 只提到或只写在原文里）→ 时长、近因、强度与加分项 → 编号。**名单先后**：匹配分（没有分数的在后）→ 结论档 → 去掉不符段后的时长近因强度 → 编号。匹配分 `personScore` 有必须项或排除项要读经历时取必须项里最低的一条，都没有时取加分项里最高的一条，与行尾、浮层里的分数是同一次计算；排除项拿不准不改写分数与先后，另挂「排除项待确认」。
+3. **按先后合批、只补缺的核验**：
+   - 核验不登记运行：`POST /api/search/verify` 是有意保留的例外，用不留状态的 SSE 流，不进 `run` / `run_event`。进度本来就由 `conclusion` 逐批记着，断开后重新请求就从剩下的接着读；而没有人在看名单时必须立刻停止调用模型，不能像后台任务那样继续跑完。
+   - 每次请求按 `queueOrder` 现算该读谁。同一条先后上有三种走法：`frontier` 读最前 `VERIFY_FRONTIER = 150` 人里没读完的；`more` 从上次看到的位置往后再挑 150 个没读完的，读不成的人不会挡住后面的，后面没有了再回头补前面的；`retry` 只重读点名的那几个位置（至多 150 个）里没读完的，绝不多看别人。另有 `people` 读指定的人。首个进度事件带上 `window { queueHash, cursor, picked }`：`picked` 是这次挑中的位置，不含中间跳过的人；`cursor` 是下次接着看的起点。`queueHash` 是候选人先后的指纹，对不上时 `retry` 什么也不读、`more` 从头开始，由页面按新名单重来。页面把位置按 `(轮次, 筛选)` 存在本标签页里，没读成的每一批单独记、不合并，「重试未完成」一次重试一批、没成就换下一批；刷新后它与「接着看」仍各自可用。
+   - 每条带判据条件同时产出 `status`（已知最佳结论：`fit`/`borderline`/`pending`/`unfit`/`absent`）与 `complete`；`complete` 为假的约束不能算确认，已有 `borderline` 缓存也要把其余段读完。
+   - [`verifyPlan`](../src/agents/search/verify.ts) 不分组等人：同时在读的批数有上限，空出一个就从最靠前、还没读完的人该读的那条条件开始，把同一条件下眼下能读的段凑满一批，读完一批立即落盘。约束性条件按待读段数从少到多逐条读，已判不符的人不再读其余条件，留下的人再读加分项。
+   - [`assessorOf`](../src/agents/search/assess.ts) 按材料决定合批（`batchesOf` 是唯一的切批规则）：没有简历原文的段跨人合批（每次至多 12 段、12 KiB），带 `简历原文` 的段一次只读一个人（至多 6 段、12 KiB）。单段超过 12 KiB 时独占一次请求，保留全文。每段文本过本人的脱敏器；凡是会被别人看到的文字——整批共用的判据、跨人合批的段、模型写回的理由、退回重答时交还的原回答——都再过一遍这次计划里**全部人员**的脱敏器，不论谁在哪条条件上已有结论，在切批之前就定好，拆开重问也不会带出不在这一批里的人。条件的显示名不进提示词。相同版本、判据与内容的段在进程内由 `singleflight` 合并：接上别人在途的与自己新发的分开等、分开落盘，别人那次卡住不拖累自己的；接来的理由要用自己这次的脱敏器再验一遍，写着自己这边的人就不收，单独另问。理由里的系统用语只有经历或判据单独说到时才放行，「大模型训练」不放过「模型判定」。
+   - 只有模型答了却不合格（`Unanswered`）的跨人批次才逐段各问一次；超时、限流与服务端错误只保留运行时自带的一次重发，不拆批加压；密钥不对或没有权限时，在让出并发名额之前就中止整次核验，在途的断开，逐段重问与重新核验排着队的都不再发，余下的人算没读成。
+   - 分数按结论分段：`fit` 75–100、`borderline` 1–74，越界退回重答，通过后归到最近的 5 分档；`unfit` 不带分数与摘录。每个结论都必须有一句不为空的业务理由。
+   - `POST /api/search/verify` 经共用 [`event-stream.ts`](../src/surfaces/http/event-stream.ts)（含 15s keepalive）推送 `progress`（计数，按队列核验时首个另带 `window`）与 `done`；请求体按 `mode` 严格校验，多出不认识的字段一律 400；人员与结论一律由页面重新读取名单得到，不另设一份流内状态。端点未配置返回 503，条件不成立返回 422。断开即停，已落盘的结论照样有效。
+   - `mode: "people"` + `force: true` 重读指定人员：不接别人在途的结论；请求一到、取数之前就给点名的每个人占好位置，同一个人在本进程内按到达先后一次一次读，先点的再慢也不会反过来盖住后点的；同一判据下的同一段内容只问一次，去留按哪份结论算，写下的就是哪份；读完或已确定不符才一次覆盖 `conclusion`，中途失败时旧结论原样保留。模型调用始终在数据库事务之外；单次超时在 `assessGate` 放行后计时。
 
 ### 4. 离线语料、确定性简历解析与可证明无环锁序
 
@@ -168,7 +183,7 @@ flowchart TB
 4. **单一审计出口、全渠道非空写审计与资源级幂等查看审计（[`audit.ts`](../src/platform/audit/audit.ts)）**：
    - 全仓仅 [`audit.ts`](../src/platform/audit/audit.ts) 允许写入 `audit_event`（AST 守卫锁死），只追加不修改；除外部解析服务 `derive-read` 外，所有审计均在类型与数据库约束层（`audit_event_actor_subject_v4`）强制记录非空 `channel`（`ui`/`copilot`/`mcp`/`system`）与 `token_id`。
    - **全部渠道的写操作**均与业务改动同事务提交审计；审计失败则业务回滚。
-   - 单资源查看（人员详情、已发布 PDF、待审 PDF 原件与待审匹配候选人）按 `(user_id, action, resource_type, resource_id, access_day)` 幂等落盘：审计失败仍阻断返回，同日重复刷新或预取不再灌水；外部令牌批量返回非空名单前仍前置写访问审计。
+   - 单资源查看（人员详情、搜索里单独取一个人的依据、已发布 PDF、待审 PDF 原件与待审匹配候选人）按 `(user_id, action, resource_type, resource_id, access_day)` 幂等落盘：审计失败仍阻断返回，同日重复刷新或预取不再灌水；外部令牌批量返回非空名单前仍前置写访问审计。
 
 ---
 
@@ -204,7 +219,7 @@ flowchart LR
 | --- | --- |
 | 五层 0 例外向下依赖、浏览器/服务端边界、`corpus`↔`search` 与 `corpus`↛`ingestion` 绝缘、生成式调用仅限 `agents/`、`kernel/` 纯净、`surfaces/rpc/` 边界、`withAuditSnapshot` 仅两处、单一 `auditEvent` 写出口、单一 `execute` 命令契约、零 `facts.ts`/零 `canWrite` | [`tests/architecture.test.ts`](../tests/architecture.test.ts) |
 | 版本化迁移引擎、模块相对路径定位、校验和防篡改、`schema.ts` 与迁移后库零漂移、`0001→0009` 跨版本数据保真升级、Web 零 DDL 运行时验证 | [`tests/migrations.test.ts`](../tests/migrations.test.ts) |
-| `Predicate` 条件树规范化、否定空值三值等价性、严格拒收畸形条件与旧条件 `legacy` 停用保留、`assess` 前缀索引 `EXPLAIN` 验证、核验双分量 `best × complete` 与重验、排序代数对齐 | [`predicate`](../tests/predicate.test.ts)、[`verdict-lookup`](../tests/verdict-lookup.test.ts)、[`verification`](../tests/verification.test.ts)、[`rank`](../tests/rank.test.ts)、[`execute`](../tests/execute.test.ts)、[`search-verify`](../tests/search-verify.test.ts) |
+| `Predicate` 条件树规范化、否定空值三值等价性、严格拒收畸形条件与旧条件 `legacy` 停用保留、`assess` 前缀索引 `EXPLAIN` 验证、累计时长门槛的上下限、名单 / 不符 / 未读三分、核验先后与结论无关、同样的事实与结论在各处结果相同、合批脱敏与短路、断点重试与接着看、重新核验的先后、拒绝后立即停手、排序与分数同源 | [`predicate`](../tests/predicate.test.ts)、[`verdict-lookup`](../tests/verdict-lookup.test.ts)、[`verification`](../tests/verification.test.ts)、[`rank`](../tests/rank.test.ts)、[`execute`](../tests/execute.test.ts)、[`assess`](../tests/assess.test.ts)、[`search-verify`](../tests/search-verify.test.ts)、[`verify-recovery`](../tests/verify-recovery.test.ts)、[`search-determinism`](../tests/search-determinism.test.ts)、[`person-standing`](../tests/person-standing.test.ts)、[`verify-reach`](../tests/verify-reach.test.ts)、[`turn-verify`](../tests/turn-verify.test.tsx) |
 | 统一内容寻址 `conclusion`、四级全局锁序与双连接并发无死锁/不误删外部资料、查看者无关全来源 `blindRedactors` 脱敏、确定性逐页 PDF 流水线 | [`lock-order`](../tests/lock-order.test.ts)、[`derivation-state`](../tests/derivation-state.test.ts)、[`contact`](../tests/contact.test.ts)、[`understand-privacy`](../tests/understand-privacy.test.ts)、[`external-derive`](../tests/external-derive.test.ts)、[`talent-import`](../tests/talent-import.test.ts) |
-| 单趟 `Operation` 持锁验指纹防漂移、`ops_hash` 幂等回执、全渠道非空事务写审计与幂等资源查看审计、纯净三层能力格与 RLS 隔离 | [`workspace-ops`](../tests/workspace-ops.test.ts)、[`workspace-mcp`](../tests/workspace-mcp.test.ts)、[`audit`](../tests/audit.test.ts)、[`capabilities`](../tests/capabilities.test.ts)、[`profile-visibility`](../tests/profile-visibility.test.ts)、[`modules-server`](../tests/modules-server.test.ts) |
+| 单趟 `Operation` 持锁验指纹防漂移、`ops_hash` 幂等回执、全渠道非空事务写审计与幂等资源查看审计、纯净三层能力格与 RLS 隔离 | [`workspace-ops`](../tests/workspace-ops.test.ts)、[`workspace-mcp`](../tests/workspace-mcp.test.ts)、[`audit`](../tests/audit.test.ts)、[`capabilities`](../tests/capabilities.test.ts)、[`search-snapshot`](../tests/search-snapshot.test.ts)、[`profile-visibility`](../tests/profile-visibility.test.ts)、[`modules-server`](../tests/modules-server.test.ts) |
 | 纯粹 `run` 总线（消息只存定稿、`foldCopilotEvents`、`run.signal` 与停机中止）、AI Telemetry 与退避/预算、前端单一分栏与多形态 UI 收敛、`doctor` 体检与优雅停机 | [`run`](../tests/run.test.ts)、[`copilot-reply`](../tests/copilot-reply.test.ts)、[`ai-runtime`](../tests/ai-runtime.test.ts)、[`copilot-search`](../tests/copilot-search.test.ts)、[`modules-ui`](../tests/modules-ui.test.tsx)、[`doctor`](../tests/doctor.test.ts)、[`shutdown`](../tests/shutdown.test.ts) |

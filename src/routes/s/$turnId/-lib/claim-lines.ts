@@ -21,8 +21,9 @@ export function claimLines(
 		const selected = ranked?.verification.claims.find(
 			(c) => c.conditionId === claim.id,
 		);
+		// 时长不够而不符时，依据讲的是攒下来的那些段，不是被判不符的那一段。
 		const evidence =
-			selected?.experienceId != null
+			selected?.experienceId != null && selected.status !== "unfit"
 				? (all.find(
 						(e) => e.claim === i && e.experienceId === selected.experienceId,
 					) ?? best[i])

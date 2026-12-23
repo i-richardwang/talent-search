@@ -7,14 +7,16 @@ import {
 import type { Composer } from "../../../-components/mode-select";
 import { CLEARED_FILTERS, type View } from "./view-params";
 
-export type EmptyNext =
-	| { kind: "act"; label: string; onClick: () => unknown }
-	| { kind: "say"; example?: string };
+type EmptyAct = { kind: "act"; label: string; onClick: () => unknown };
+
+export type EmptyNext = EmptyAct | { kind: "say"; example?: string };
 
 type EmptyCopy = {
 	title: string;
 	hint: string;
 	next: EmptyNext | null;
+	/** 与 next 并列的另一个去处。 */
+	also?: EmptyAct;
 };
 
 type Handlers = {
@@ -24,7 +26,14 @@ type Handlers = {
 	onChange: (next: Partial<View>) => void;
 	onReviseQuery: (next: QueryCondition[]) => unknown;
 	onSay?: (text: string) => unknown;
+	/** 接着核验下一批人；现在不能核验时不传。 */
+	onVerifyMore?: () => unknown;
 };
+
+/** 表头与没有人时的画面用同一套说法。 */
+export const VERIFY_MORE = "接着看";
+export const VERIFY_RETRY = "重试未完成";
+export const excludedLabel = (n: number) => `查看 ${n.toLocaleString()} 人不符`;
 
 const say = (example?: string): EmptyNext => ({ kind: "say", example });
 
@@ -151,6 +160,31 @@ const COPY: {
 			onClick: () => h.onChange(CLEARED_FILTERS),
 		},
 	}),
+	allExcluded: ({ excluded, remaining }, h) => {
+		const copy = {
+			title: `核验过的 ${excluded.toLocaleString()} 人都不符合`,
+			also: {
+				kind: "act" as const,
+				label: excludedLabel(excluded),
+				onClick: () => h.onChange({ excluded: true }),
+			},
+		};
+		if (remaining > 0 && h.onVerifyMore)
+			return {
+				...copy,
+				hint: `还有 ${remaining.toLocaleString()} 人没看，可以接着看，或者把要求说得宽一点。`,
+				next: {
+					kind: "act",
+					label: VERIFY_MORE,
+					onClick: h.onVerifyMore,
+				},
+			};
+		return {
+			...copy,
+			hint: "可以看看他们差在哪里，再把要求说得宽一点。",
+			next: say("换个说法，或把要求说得宽一点"),
+		};
+	},
 	unmet: (reason, h) => unmet(reason, h),
 };
 

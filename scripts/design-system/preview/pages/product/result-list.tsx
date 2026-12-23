@@ -18,15 +18,23 @@ import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
 import { ResultList } from "#/routes/s/$turnId/-components/result-list";
 import type { ListWait } from "#/routes/s/$turnId/-lib/nav-phase";
 import { usePicks } from "#/routes/s/$turnId/-lib/picks";
+import type { TurnVerification } from "#/routes/s/$turnId/-lib/turn-verify";
 import { Control, Controls } from "../../kit/controls";
 import { DocPage } from "../../kit/page";
 import { Segmented } from "../../kit/segmented";
 import { Example, ExampleGrid } from "../../kit/stage";
 import { Routed } from "../../routed";
-import { EMPTIES, KEYWORD_SPEC, MASTER, SPEC } from "../../samples/conditions";
+import {
+	EMPTIES,
+	JUDGED_SPEC,
+	KEYWORD_SPEC,
+	MASTER,
+	SPEC,
+} from "../../samples/conditions";
 import {
 	EMPTY_OUTCOME,
 	firstOf,
+	JUDGED_OUTCOME,
 	OUTCOME,
 	OVER_LIMIT,
 	PEOPLE_OUTCOME,
@@ -42,6 +50,7 @@ type ListProps = {
 	wait?: ListWait | null;
 	canMore?: boolean;
 	fault?: AttemptFault | null;
+	verification?: TurnVerification;
 };
 
 function List({
@@ -52,6 +61,7 @@ function List({
 	wait = null,
 	canMore = false,
 	fault = null,
+	verification,
 }: ListProps) {
 	const picks = usePicks(LATEST_TURN_ID, outcome);
 	const [growing, setGrowing] = useState(false);
@@ -76,11 +86,33 @@ function List({
 				picks={picks}
 				spec={spec}
 				turnId={LATEST_TURN_ID}
+				verification={verification}
 				wait={wait}
 			/>
 		</Routed>
 	);
 }
+
+const VERIFYING: TurnVerification = {
+	abort: () => {},
+	available: true,
+	busy: true,
+	failed: false,
+	hasMore: false,
+	progress: { confirmed: 3, done: 48, excluded: 45, failed: 0, total: 150 },
+	rechecking: new Set(),
+	retry: () => {},
+	reverifyPerson: () => {},
+	verifyMore: () => {},
+};
+
+const UNFINISHED: TurnVerification = {
+	...VERIFYING,
+	busy: false,
+	failed: true,
+	hasMore: true,
+	progress: null,
+};
 
 type State =
 	| "list"
@@ -204,6 +236,30 @@ function Usage() {
 				</div>
 			</Example>
 			<Example
+				description="有要读经历的条件时，名单边读边补；行尾是符合程度和分数，排除项拿不准的人另挂一个提醒，不降分。"
+				title="正在核验"
+			>
+				<div className="w-full">
+					<List
+						outcome={JUDGED_OUTCOME}
+						spec={JUDGED_SPEC}
+						verification={VERIFYING}
+					/>
+				</div>
+			</Example>
+			<Example
+				description="有人没读成时，重试只补没读完的人；不想等也可以直接接着看后面的人，不符的人随时能查看。"
+				title="没核验完"
+			>
+				<div className="w-full">
+					<List
+						outcome={JUDGED_OUTCOME}
+						spec={JUDGED_SPEC}
+						verification={UNFINISHED}
+					/>
+				</div>
+			</Example>
+			<Example
 				description="超出加载上限时不静默截断：说清显示了多少、共多少，下一步是加条件缩小范围。"
 				title="超出上限"
 			>
@@ -237,14 +293,14 @@ export function ResultListPage() {
 			]}
 			rules={{
 				notes: [
-					"名单只从检索来，谁在上面、排第几由检索决定；名单位置表达顺序，分数和名次不显示。",
+					"没有要读经历的条件时，名单就是检索圈出的全部人；有时名单只列核验后确认留下的人。先后先看分数再看结论，行尾的分数从上到下只降不升。",
 					"第二行写这个人凭哪段经历进的名单：第一条命中的主张里最对得上的一段，不止一段时写「等 N 段」、时长写累计；条件名只在条件那一排，不在每一行重复。",
 					"行尾的命中标签只在有加分条件时出现：必须的条件名单上人人都命中，几条里命中几条只在有加分条件时因人而异。",
 					"整行可点，覆盖层是真链接，支持中键、右键、键盘；选择框和行尾的命中标签压在覆盖层上，不进链接。",
 					"选择框一直在；按住 Shift 点选择框连选，Esc 清空已选。批量操作用选择非空时才出现的 Toolbar。",
 					`改筛选时旧名单留在原地调到六成；换问题时旧名单撤下，${SKELETON_DELAY / 1000} 秒后换成同形的占位行，表头说在做什么，等过 ${ELAPSED_SHOW_AFTER_MS / 1000} 秒写出秒数。`,
 					"列表不静默截断：说明已显示数、总数、排序和加载上限。",
-					"条件变化后立即重新检索，待核验的人选也会出现在名单中。",
+					"核验进行时表头写进度，名单每隔几秒补上新确认的人；不符的人收在「查看 N 人不符」里，点开用同一份列表看。没核验完时「重试未完成」和「接着看」各自可点。",
 					"空态成因由检索层判定，这里为每种原因写出结论和下一步；理解失败不是空名单。",
 				],
 				usage: `<ResultList\n  outcome={outcome}\n  picks={usePicks(turnId, outcome)}\n  spec={spec}\n  turnId={turnId}\n  …\n/>`,

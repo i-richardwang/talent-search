@@ -972,7 +972,16 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 	);
 });
 
-test("编译完成先通知画布，核验全部失败仍返回初排名单", async () => {
+type Asked = {
+	status: string;
+	total: number;
+	excluded: number;
+	unread: number;
+	frontierUnread: number;
+	people: { personId: string; verification: { status: string } }[];
+};
+
+test("编译完成先通知画布；经历一段也没读成时照样交付，说清还有几人没读完，不当成没有人", async () => {
 	const actor = await actorFor(await account("cs_degrade", [ORG]));
 	const events: string[] = [];
 	const restore = answerChat(() => {
@@ -992,25 +1001,23 @@ test("编译完成先通知画布，核验全部失败仍返回初排名单", as
 				zone: "workspace",
 				artifact: (_, data) => events.push((data as { status: string }).status),
 			},
-		)) as {
-			status: string;
-			total: number;
-			people: { verification: { status: string } }[];
-		};
+		)) as Asked;
 		assert.deepEqual(events.slice(0, 3), ["running", "ready", "assess"]);
 		assert.equal(result.status, "ready");
-		assert.equal(result.total, 2);
-		assert.deepEqual(
-			result.people.map((p) => p.verification.status),
-			["pending", "pending"],
-		);
+		assert.partialDeepStrictEqual(result, {
+			total: 0,
+			excluded: 0,
+			unread: 2,
+			frontierUnread: 2,
+			people: [],
+		});
 	} finally {
 		restore();
 		process.env.LLM_MODEL = model;
 	}
 });
 
-test("核验到了时限就交付已有名单：没核验完的人保持待核验，这一步不报错", async () => {
+test("核验到了时限就交付已确认的人：没读完的人计入未读，这一步不报错", async () => {
 	const actor = await actorFor(await account("cs_budget", [VERIFY_ORG]));
 	const blocked = Promise.withResolvers<void>();
 	const restore = answerChat(async () => {
@@ -1020,20 +1027,20 @@ test("核验到了时限就交付已有名单：没核验完的人保持待核�
 	const progress: string[] = [];
 	try {
 		const started = performance.now();
-		const result = await executeQuery(
+		const result = (await executeQuery(
 			askSearch(80),
 			actor,
 			"copilot",
 			{ query: VERIFY_SKILL },
 			{ zone: "workspace", progress: (label) => progress.push(label) },
-		);
+		)) as Asked;
 		assert.ok(performance.now() - started < 5_000);
-		assert.equal(result.status, "ready");
-		assert.equal(result.total, 5);
-		assert.deepEqual(
-			result.people.map((p) => p.verification?.status),
-			Array(5).fill("pending"),
-		);
+		assert.partialDeepStrictEqual(result, {
+			status: "ready",
+			total: 0,
+			unread: 5,
+			people: [],
+		});
 		assert.equal(progress.at(-1), "核验候选人经历（0/5）");
 	} finally {
 		blocked.resolve();
@@ -1041,34 +1048,51 @@ test("核验到了时限就交付已有名单：没核验完的人保持待核�
 	}
 });
 
-test("逐人播报核验进度；不符的人排到最后，补到前排的新面孔只再核验一轮", async () => {
+test("只核验一趟：读完最前的一批就交付，名单只有确认的人，不符的人只报数", async () => {
 	const actor = await actorFor(await account("cs_rounds", [VERIFY_ORG]));
 	let calls = 0;
 	const restore = answerChat((_, prompt) => {
 		calls++;
 		const { segments } = JSON.parse(prompt) as { segments: { n: number }[] };
-		return { items: segments.map(({ n }) => ({ n, verdict: "unfit" })) };
+		return {
+			items: segments.map(({ n }) =>
+				n <= 3
+					? { n, verdict: "fit", score: 90, reason: "做过" }
+					: { n, verdict: "unfit", reason: "没有做过" },
+			),
+		};
 	});
 	const progress: string[] = [];
-	try {
-		const result = await executeQuery(
+	const ask = async () =>
+		(await executeQuery(
 			askSearch(),
 			actor,
 			"copilot",
 			{ query: VERIFY_SKILL, limit: 2 },
 			{ zone: "workspace", progress: (label) => progress.push(label) },
-		);
-		const round = [0, 1, 2].map((n) => `核验候选人经历（${n}/2）`);
+		)) as Asked;
+	const verifying = () =>
+		progress.filter((label) => label.startsWith("核验候选人经历"));
+	try {
+		const result = await ask();
+		assert.deepEqual(verifying(), [
+			"核验候选人经历（0/5）",
+			"核验候选人经历（5/5）",
+		]);
+		assert.equal(calls, 1, "五个人的经历都没有原文，一次读完");
+		assert.partialDeepStrictEqual(result, {
+			total: 3,
+			excluded: 2,
+			unread: 0,
+			frontierUnread: 0,
+		});
 		assert.deepEqual(
-			progress.filter((label) => label.startsWith("核验候选人经历")),
-			[...round, ...round],
+			result.people.map((p) => p.verification.status),
+			["fit", "fit"],
 		);
-		assert.equal(calls, 4, "两轮各核验两人，第三批补上来的人不再追");
-		assert.equal(result.total, 5, "不符的人仍在名单里，只是排到最后");
-		assert.deepEqual(
-			result.people.map((p) => p.verification?.status),
-			["pending", "unfit"],
-		);
+		await ask();
+		assert.equal(calls, 1, "已经读过的人不再读");
+		assert.equal(verifying().length, 2);
 	} finally {
 		restore();
 	}

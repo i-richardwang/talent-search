@@ -5,7 +5,7 @@ import { columnOf, rankOf } from "#/kernel/search/catalog";
 import type { NameField } from "#/kernel/search/condition-label";
 import type { Vocabulary } from "#/kernel/search/intent";
 import type { KeywordField } from "#/kernel/search/keywords";
-import type { SearchFilters } from "#/kernel/search/params";
+import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import type { SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome, Suggestion } from "#/kernel/search/result";
 import type {
@@ -175,8 +175,9 @@ export function search(
 	rootTurnId: string | null,
 	filters: SearchFilters = {},
 	limit: number = RESULT_PAGE,
+	view: RosterView = "roster",
 ): Promise<SearchOutcome> {
-	return execute(spec, rootTurnId, filters, limit);
+	return execute(spec, rootTurnId, filters, limit, view);
 }
 
 /** 不建搜索链的即时检索，按账号数据范围读取。 */
@@ -186,7 +187,7 @@ export function searchAs(
 	filters: SearchFilters = {},
 	limit: number = RESULT_PAGE,
 ): Promise<SearchOutcome> {
-	return execute(spec, null, filters, limit, { account });
+	return execute(spec, null, filters, limit, "roster", { account });
 }
 
 const SUGGEST_MAX = 8;

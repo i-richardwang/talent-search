@@ -4,6 +4,7 @@ import {
 	currentDeployment,
 	searchAssists,
 } from "#/capabilities/admin/assembly";
+import { executeQuery } from "#/capabilities/executor";
 import { validateCommit } from "#/capabilities/search/commit-input";
 import { explainThread } from "#/capabilities/search/explain";
 import { search, suggest } from "#/capabilities/search/search";
@@ -12,23 +13,36 @@ import {
 	deleteSearch,
 	loadThread,
 } from "#/capabilities/search/turn-store";
+import { readPersonMatch } from "#/capabilities/search/turns";
 import { linkedLists } from "#/capabilities/sourcing/lists";
 import { listHistory } from "#/capabilities/workspace/history";
 import { UI_ORIGIN } from "#/kernel/audit";
 import { DomainError } from "#/kernel/errors";
 import type { ThreadTurn } from "#/kernel/search/explain";
 import { KEYWORD_FIELDS, KEYWORD_RULES } from "#/kernel/search/keywords";
-import { sanitizeFilters, sanitizeLimit } from "#/kernel/search/params";
+import {
+	sanitizeFilters,
+	sanitizeLimit,
+	sanitizeRosterView,
+} from "#/kernel/search/params";
 import type { SearchOutcome } from "#/kernel/search/result";
 import { authenticated } from "./auth-functions";
 
 export const loadWorkbench = createServerFn({ method: "GET" })
 	.middleware([authenticated])
-	.validator((d: { turnId: unknown; filters?: unknown; limit?: unknown }) => ({
-		turnId: String(d.turnId ?? ""),
-		filters: sanitizeFilters(d.filters, currentDeployment().modules),
-		limit: sanitizeLimit(d.limit),
-	}))
+	.validator(
+		(d: {
+			turnId: unknown;
+			filters?: unknown;
+			limit?: unknown;
+			view?: unknown;
+		}) => ({
+			turnId: String(d.turnId ?? ""),
+			filters: sanitizeFilters(d.filters, currentDeployment().modules),
+			limit: sanitizeLimit(d.limit),
+			view: sanitizeRosterView(d.view),
+		}),
+	)
 	.handler(
 		async ({
 			data,
@@ -52,9 +66,29 @@ export const loadWorkbench = createServerFn({ method: "GET" })
 			return {
 				thread,
 				lists,
-				result: await search(turn.spec, head.id, data.filters, data.limit),
+				result: await search(
+					turn.spec,
+					head.id,
+					data.filters,
+					data.limit,
+					data.view,
+				),
 			};
 		},
+	);
+
+/** 打开着的人不在当前加载的名单里时，单独取他在这次搜索里的结论与依据；不重取档案，也不动名单。 */
+export const loadPersonMatch = createServerFn({ method: "GET" })
+	.middleware([authenticated])
+	.validator(
+		(d: { turnId: unknown; filters?: unknown; personId: unknown }) => ({
+			turnId: String(d.turnId ?? ""),
+			filters: sanitizeFilters(d.filters, currentDeployment().modules),
+			personId: String(d.personId ?? ""),
+		}),
+	)
+	.handler(({ data, context }) =>
+		executeQuery(readPersonMatch, context.viewer, "ui", data),
 	);
 
 export const commitTurn = createServerFn({ method: "POST" })

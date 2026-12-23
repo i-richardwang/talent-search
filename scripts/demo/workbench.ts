@@ -12,6 +12,7 @@ import {
 	type QueryCondition,
 	withIds,
 } from "#/kernel/search/query";
+import { RESULT_MAX } from "#/kernel/search/weights";
 import { recordSearch } from "#/platform/audit/audit";
 import { db, pool } from "#/platform/db";
 import { conditionFromWhere } from "#/platform/db/sandbox";
@@ -94,11 +95,10 @@ export async function seedWorkbench(
 				);
 			});
 			if (say && scored.length) {
-				const plan = await loadVerificationPlan(
-					ownerId,
-					id,
-					scored.map((s) => s.id),
-				);
+				const plan = await loadVerificationPlan(ownerId, id, {
+					mode: "people",
+					personIds: scored.map((s) => s.id),
+				});
 				if (!plan?.ready) throw new Error("演示搜索未就绪");
 				for (const p of plan.people) {
 					const score = scoreOf.get(p.personId);
@@ -121,24 +121,21 @@ export async function seedWorkbench(
 			if (outcome.results.length === 0)
 				throw new Error(`演示搜索无结果：${id}`);
 			if (index === rounds.length - 1) {
-				const matched = new Set(outcome.results.map((r) => r.person.personId));
+				const listed = new Set(outcome.results.map((r) => r.person.personId));
 				for (const entry of scored)
-					if (!matched.has(entry.id))
+					if (!deferred.has(entry.id) && !listed.has(entry.id))
 						throw new Error(`演示搜索 ${id} 未命中预置评分对象：${entry.key}`);
 				if (pendingPeople.length > 0) {
-					const pendingIds = new Set(
-						outcome.order === "evidence"
-							? outcome.results
-									.filter((r) =>
-										r.verification.claims.some((c) => c.status === "pending"),
-									)
-									.map((r) => r.person.personId)
-							: [],
+					const pool = await execute(spec, root, {}, RESULT_MAX, "pool");
+					const unread = new Set(
+						pool.results
+							.map((r) => r.person.personId)
+							.filter((personId) => !listed.has(personId)),
 					);
 					for (const entry of pendingPeople)
-						if (!pendingIds.has(entry.id))
+						if (!unread.has(entry.id))
 							throw new Error(
-								`演示搜索 ${id} 未保留待确认候选人：${entry.key}`,
+								`演示搜索 ${id} 未保留待核验候选人：${entry.key}`,
 							);
 				}
 			}

@@ -11,6 +11,7 @@ import { abilitiesOf } from "#/kernel/auth";
 import { ALL_MODULES } from "#/kernel/modules";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import { emptyFacets } from "#/kernel/search/result";
+import { NOTHING_TO_READ } from "#/kernel/search/verification";
 import { HomeScreen } from "#/routes/-components/home-screen";
 import { ZeroState } from "#/routes/-components/zero-state";
 import { StaticHistory } from "#/routes/-lib/history";
@@ -173,6 +174,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 						results: [],
 						facets: emptyFacets(),
 						total: 0,
+						...NOTHING_TO_READ,
 						empty: null,
 					}}
 					picks={NO_PICKS}
@@ -243,6 +245,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 					results: [],
 					facets: emptyFacets(),
 					total: 0,
+					...NOTHING_TO_READ,
 					empty: { kind: "unmet", nobody: [claim("量子炼金").id] },
 				}}
 				spec={{
@@ -277,6 +280,7 @@ describe("产品文案使用常规 SaaS 语言", () => {
 					results: [],
 					facets: emptyFacets(),
 					total: 0,
+					...NOTHING_TO_READ,
 					empty: { kind: "unmet", nobody: [] },
 				}}
 				spec={{

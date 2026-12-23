@@ -3,23 +3,20 @@ import { z } from "zod";
 import { defineQuery } from "#/capabilities/registry";
 import { createTurn } from "#/capabilities/search/turn-store";
 import {
+	ROSTER_NOTE,
 	readSearchTurn,
 	TURN_PEOPLE_MAX,
 	turnIdSchema,
 } from "#/capabilities/search/turns";
-import { VERIFY_PEOPLE_MAX } from "#/capabilities/search/verify";
 import { stepTitle } from "#/kernel/search/trace";
-import { needsVerification } from "#/kernel/search/verification";
 import { type CopilotSearch, SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import { profileConfigured } from "#/platform/ai/router";
 import { launchCompile } from "./runner";
-import { verifySearchPeople } from "./verify";
+import { verifyTurn } from "./verify";
 
 const ASK_PEOPLE_DEFAULT = 15;
-/** 核验只占用这么久：到点就交付已有结论，余下的人保持待核验，不拖垮助手这一步的时限。 */
+/** 核验只占用这么久：到点就交付已确认的人，余下的计入没看完，不拖垮助手这一步的时限。 */
 const VERIFY_BUDGET_MS = 30_000;
-/** 首轮把不符的人沉底后，补位到前排的新面孔再核验一轮，不再往下追。 */
-const VERIFY_ROUNDS = 2;
 
 /**
  * 替用户发起一次 AI 搜索。搜索理解只拿到这一句需求本身：对话与页面上下文都不交过去；
@@ -38,7 +35,7 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 		prerequisite: () =>
 			profileConfigured("understanding") ? null : "AI 搜索还没开通",
 		description: (_actor, channel) =>
-			`用一句话需求替用户发起搜索，和在搜索页输入一句话一样：先按条件列出名单，再在限定时间内核验前排人选的经历。每人的 verification.status：fit 已确认符合，borderline 部分相关或有出入，unfit 已确认不符，pending 还没核验完、不能当作已符合，neutral 满足全部条件、只是没有命中加分项；claims 里的 quote 是简历原文摘录，reason 是理由。query 只写对人的要求（经历、技能、公司、行业、年限等），不要复述对话。要在某次搜索基础上补充或修改需求，传 fromTurnId，query 只写这次补充的话。返回这次搜索的 turnId、${channel === "mcp" ? "url、" : ""}条件、理解说明、命中总人数和排在前面的人（默认 ${ASK_PEOPLE_DEFAULT} 人）。status 为 failed 时看 fault。`,
+			`用一句话需求替用户发起搜索，和在搜索页输入一句话一样：先按条件圈出候选人，再在限定时间内读最可能符合的人的经历。${ROSTER_NOTE}query 只写对人的要求（经历、技能、公司、行业、年限等），不要复述对话。要在某次搜索基础上补充或修改需求，传 fromTurnId，query 只写这次补充的话。返回这次搜索的 turnId、${channel === "mcp" ? "url、" : ""}条件、理解说明、名单总人数和排在前面的人（默认 ${ASK_PEOPLE_DEFAULT} 人）。status 为 failed 时看 fault。`,
 		input: z.object({
 			query: z.string().trim().min(1).max(1000),
 			fromTurnId: turnIdSchema.optional(),
@@ -76,48 +73,31 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 				status: ready ? "ready" : "failed",
 				title: query.slice(0, SEARCH_TITLE_MAX),
 			} satisfies CopilotSearch);
-			let out = await readSearchTurn(actor, turnId, size);
-			if (!out.verifiable || !profileConfigured("assess")) return out;
+			const out = await readSearchTurn(actor, turnId, size);
+			if (!out.frontierUnread || !profileConfigured("assess")) return out;
 			const budget = new AbortController();
 			const timer = setTimeout(() => budget.abort(), verifyBudgetMs);
 			const within = signal
 				? AbortSignal.any([signal, budget.signal])
 				: budget.signal;
-			const asked = new Set<string>();
 			try {
-				for (let round = 0; round < VERIFY_ROUNDS && !within.aborted; round++) {
-					const ids = out.people.flatMap((p) =>
-						p.verification &&
-						needsVerification(p.verification) &&
-						!asked.has(p.personId)
-							? [p.personId]
-							: [],
-					);
-					if (!ids.length) break;
-					let done = 0;
-					const report = () =>
-						progress?.(`核验候选人经历（${done}/${ids.length}）`);
-					report();
-					for (let i = 0; i < ids.length; i += VERIFY_PEOPLE_MAX) {
-						const batch = ids.slice(i, i + VERIFY_PEOPLE_MAX);
-						for (const id of batch) asked.add(id);
-						await verifySearchPeople(actor.id, turnId, batch, {
-							signal: within,
-							onPerson: () => {
-								done++;
-								report();
-							},
-						});
-					}
-					signal?.throwIfAborted();
-					out = await readSearchTurn(actor, turnId, size);
-				}
+				await verifyTurn(
+					actor.id,
+					turnId,
+					{ mode: "frontier" },
+					{
+						signal: within,
+						onProgress: ({ done, total }) =>
+							progress?.(`核验候选人经历（${done}/${total}）`),
+					},
+				);
 			} catch {
-				signal?.throwIfAborted();
+				// 核验没做完不影响交付：已确认的人照样列出，其余计入没看完。
 			} finally {
 				clearTimeout(timer);
 			}
-			return out;
+			signal?.throwIfAborted();
+			return readSearchTurn(actor, turnId, size);
 		},
 		audit: [
 			{

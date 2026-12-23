@@ -7,9 +7,11 @@ import {
 	dimCompare,
 	dimId,
 	dimMatches,
+	dimPicked,
 	dimRank,
 	dimValues,
-	type Facet,
+	isMulti,
+	type Picked,
 } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
 import type { ExperienceType, Route } from "#/kernel/experience";
@@ -22,16 +24,25 @@ import {
 	emptyFacets,
 	type Facets,
 } from "#/kernel/search/result";
-import { claimStatusOf, personStatusOf } from "#/kernel/search/verification";
+import {
+	type ClaimStanding,
+	claimStanding,
+	needsVerification,
+	personScore,
+	personStatusOf,
+	personTier,
+	type Reading,
+	type Standing,
+	standingOf,
+	VERIFY_FRONTIER,
+	type VerificationStatus,
+} from "#/kernel/search/verification";
 import {
 	BOOST_WEIGHT,
-	borderlineFactor,
 	DESCRIPTION_WEIGHT,
 	ENGAGEMENT_FACTOR,
-	matchFactor,
 	RECENCY_HALF,
 	TENURE_HALF,
-	UNFIT_FACTOR,
 } from "#/kernel/search/weights";
 
 export type PopulationFact = DimSource & { personId: string };
@@ -49,26 +60,29 @@ export type Fact = PopulationFact &
 		endDate: string | null;
 	};
 
-function closer(a: Fact, b: Fact) {
-	return matchWeight(a) - matchWeight(b);
+/** 只由检索事实决定的命中强度，不看核验结论。 */
+function hitWeight({ route, engagement }: Pick<Fact, "route" | "engagement">) {
+	if (route === "description") return DESCRIPTION_WEIGHT;
+	return route === "skill" ? ENGAGEMENT_FACTOR[engagement ?? "做过"] : 1;
 }
 
-function matchWeight(f: Fact) {
-	const engagement =
-		f.route === "description"
-			? DESCRIPTION_WEIGHT
-			: f.route === "skill"
-				? ENGAGEMENT_FACTOR[f.engagement ?? "做过"]
-				: 1;
-	const factor =
-		f.verdict === "fit"
-			? matchFactor(f.matchScore)
-			: f.verdict === "borderline"
-				? borderlineFactor(f.matchScore)
-				: f.verdict === "unfit"
-					? UNFIT_FACTOR
-					: 1;
-	return engagement * factor;
+/** 3：岗位、任职或主导的技能；2：做过的技能；1：只提到，或只在原文里写着。 */
+function hitClassOf({ route, engagement }: Fact): number {
+	if (route === "description") return 1;
+	if (route !== "skill" || engagement === "主导") return 3;
+	return engagement === "提到" ? 1 : 2;
+}
+
+const VERDICT_RANK = { fit: 3, borderline: 2, unfit: 0 } as const;
+
+/** 同一人名下的证据：结论好的在前，未核验的排在不符之前，同档看分数，再看命中强度。 */
+function closer(a: Fact, b: Fact) {
+	const rankOf = (f: Fact) => (f.verdict ? VERDICT_RANK[f.verdict] : 1);
+	return (
+		rankOf(a) - rankOf(b) ||
+		(a.matchScore ?? 0) - (b.matchScore ?? 0) ||
+		hitWeight(a) - hitWeight(b)
+	);
 }
 
 /** 值域 [0, 1) 的饱和曲线，避免超长时长压平区分度。 */
@@ -90,28 +104,14 @@ export function gapMonths(endDate: string | null, now: Date) {
 	return m > 0 ? m : 0;
 }
 
-/**
- * 一条主张对名次的贡献。谁在名单上看全部命中段（basisOf），与有没有核验结论无关；
- * 打分只看没被核验为不符的段，全部不符时 depth 为 null，依据仍报命中的段。
- */
-function claimValue(claim: Claim, facts: Fact[] | undefined, now: Date) {
-	if (!facts) return null;
-	const recalled = basisOf(claim, facts);
-	if (!recalled) return null;
-	const scoring = facts.filter((f) => f.verdict !== "unfit");
-	if (scoring.length === 0) return { depth: null, basis: recalled };
-	const basis = tenureOf(scoring);
-	const best = scoring.reduce(
-		(max, fact) => Math.max(max, matchWeight(fact)),
-		0,
+/** 命中强度乘以时长与近因；同一条主张只取最强的一次命中，时长按全部段累计。 */
+function strengthOf(facts: readonly Fact[], now: Date) {
+	const { months, endDate } = tenureOf(facts);
+	return (
+		Math.max(...facts.map(hitWeight)) *
+		saturate(months, TENURE_HALF) *
+		decay(gapMonths(endDate, now), RECENCY_HALF)
 	);
-	return {
-		depth:
-			best *
-			saturate(basis.months, TENURE_HALF) *
-			decay(gapMonths(basis.endDate, now), RECENCY_HALF),
-		basis,
-	};
 }
 
 /** 同一段有几条说法命中时月份和段数都只算一次。 */
@@ -150,21 +150,7 @@ function byClaim(facts: readonly Fact[]): Person {
 	return p;
 }
 
-function bucket(facts: Fact[], keep: (f: Fact) => boolean) {
-	const byEmp = new Map<string, Person>();
-	for (const f of facts) {
-		if (!keep(f)) continue;
-		let p = byEmp.get(f.personId);
-		if (!p) {
-			p = new Map();
-			byEmp.set(f.personId, p);
-		}
-		addFact(p, f);
-	}
-	return byEmp;
-}
-
-function complete(p: Person, claims: Claim[]) {
+function complete(p: Person, claims: readonly Claim[]) {
 	for (const [i, claim] of claims.entries()) {
 		if (claim.mode !== "must") continue;
 		if (!basisOf(claim, p.get(i) ?? [])) return false;
@@ -172,217 +158,346 @@ function complete(p: Person, claims: Claim[]) {
 	return true;
 }
 
-/**
- * 沉底与否和核验结论用同一套算法：必须项的命中段全部不符，或已确认踩中带判据的排除项（vetoed）。
- * 沉底的人排在所有人之后，depth 只在沉底的人之间比较。
- */
-function measure(
-	p: Person,
-	claims: Claim[],
-	preferred: readonly ReadonlySet<string>[],
-	vetoed: ReadonlySet<string>,
-	personId: string,
-	now: Date,
+/** 必须项相乘、加分项上浮；一段也没有时必须项归零、加分项不加。 */
+function combined(
+	claims: readonly Claim[],
+	strengths: readonly (number | null)[],
+	bonus: number,
 ) {
-	let depth = 1;
-	const basis: (ClaimBasis | null)[] = [];
-	const statuses: Parameters<typeof personStatusOf>[0][number][] = claims.map(
-		(claim, i) => ({
-			mode: claim.mode,
-			status: claimStatusOf((p.get(i) ?? []).map((f) => f.verdict)),
-		}),
+	return claims.reduce((product, { mode }, i) => {
+		const strength = strengths[i] ?? 0;
+		return product * (mode === "must" ? strength : 1 + BOOST_WEIGHT * strength);
+	}, bonus);
+}
+
+/** 必须项里最弱的一条决定档位；没有必须项时看加分项里最强的一条，都没有为 0。 */
+function hitClassFor(
+	claims: readonly Claim[],
+	hits: readonly (readonly Fact[])[],
+) {
+	const classes = (mode: Claim["mode"]) =>
+		claims.flatMap((claim, i) =>
+			claim.mode === mode
+				? [Math.max(0, ...(hits[i] ?? []).map(hitClassOf))]
+				: [],
+		);
+	const musts = classes("must");
+	return musts.length > 0
+		? Math.min(...musts)
+		: Math.max(0, ...classes("boost"));
+}
+
+/** 每个候选人在每条要读经历的排除项上的结论；没有这类排除项时为空。 */
+export type Vetoes = ReadonlyMap<string, readonly ClaimStanding[]>;
+
+function standingIn(claim: Claim, facts: readonly Fact[]): ClaimStanding {
+	return claimStanding(
+		claim.mode,
+		facts.map(({ verdict, matchScore, months }) => ({
+			verdict,
+			score: matchScore,
+			months,
+		})),
+		claim.minMonths,
 	);
-	if (vetoed.has(personId)) statuses.push({ mode: "exclude", status: "fit" });
-	for (const [i, claim] of claims.entries()) {
-		const value = claimValue(claim, p.get(i), now);
-		if (claim.mode === "must" && !value)
-			throw new Error(`必须的主张 ${i} 没有证据却进了打分`);
-		basis.push(value?.basis ?? null);
-		if (claim.mode === "must") depth *= value?.depth ?? 0;
-		else if (value?.depth) depth *= 1 + BOOST_WEIGHT * value.depth;
-	}
-	for (const set of preferred) if (set.has(personId)) depth *= 1 + BOOST_WEIGHT;
-	return { depth, basis, rejected: personStatusOf(statuses) === "unfit" };
+}
+
+/** 需要读经历才能判断的条件在这个人身上的结论；连命中的段都凑不够时长的加分项视同没有命中。 */
+function standingsOf(
+	p: Person,
+	claims: readonly Claim[],
+	vetoes: readonly ClaimStanding[] = [],
+): ClaimStanding[] {
+	return [
+		...claims.flatMap((claim, i) => {
+			if (!claim.seek.criterion) return [];
+			const facts = p.get(i) ?? [];
+			return [standingIn(claim, basisOf(claim, facts) ? facts : [])];
+		}),
+		...vetoes,
+	];
+}
+
+function measure(
+	personId: string,
+	p: Person,
+	claims: readonly Claim[],
+	preferred: readonly ReadonlySet<string>[],
+	vetoes: Vetoes,
+	now: Date,
+): Ranked {
+	const hits = claims.map((claim, i) => {
+		const facts = p.get(i) ?? [];
+		return basisOf(claim, facts) ? facts : [];
+	});
+	const kept = hits.map((facts) => facts.filter((f) => f.verdict !== "unfit"));
+	// 去掉不符的段后不够时长的条件不算成立，不能再抬高深度。
+	const holding = claims.map((claim, i) => {
+		const facts = kept[i] ?? [];
+		return basisOf(claim, facts) ? facts : [];
+	});
+	const strengths = (list: readonly (readonly Fact[])[]) =>
+		list.map((facts) => (facts.length > 0 ? strengthOf(facts, now) : null));
+	const bonus =
+		(1 + BOOST_WEIGHT) ** preferred.filter((set) => set.has(personId)).length;
+	const judged = standingsOf(p, claims, vetoes.get(personId));
+	return {
+		personId,
+		standing: standingOf(judged),
+		status: personStatusOf(judged),
+		unsettled: needsVerification(judged),
+		material: judged.some((c) => c.status !== "absent"),
+		hitClass: hitClassFor(claims, hits),
+		prior: combined(claims, strengths(hits), bonus),
+		tier: personTier(judged),
+		score: personScore(judged),
+		depth: combined(claims, strengths(holding), bonus),
+		// 依据只报没被判不符的段，时长不够时看得出差多少；全部不符时仍报命中的段，好让人看到凭什么入围。
+		basis: hits.map((facts, i) => {
+			const counted = kept[i]?.length ? kept[i] : facts;
+			return counted.length > 0 ? tenureOf(counted) : null;
+		}),
+		met: claims.map((claim, i) =>
+			claim.mode === "boost" && claim.seek.criterion
+				? standingIn(claim, hits[i] ?? []).status === "fit"
+				: (hits[i]?.length ?? 0) > 0,
+		),
+	};
 }
 
 const keepAll = () => true;
 
+function activeKeys(f: SearchFilters, except?: DimKey) {
+	return DIM_KEYS.filter((key) => key !== except && f[key] !== undefined);
+}
+
 function keeps(f: SearchFilters, except?: DimKey) {
-	const keys = DIM_KEYS.filter((key) => key !== except && f[key] !== undefined);
+	const keys = activeKeys(f, except);
 	return keys.length
 		? (x: PopulationFact) => keys.every((key) => dimMatches(key, f[key], x))
 		: keepAll;
 }
 
-function facetRows<K extends DimKey, F extends PopulationFact>(
-	facts: readonly F[],
-	key: K,
-	filters: SearchFilters,
-	qualifies: (person: readonly F[]) => boolean,
-): Facet<K>[] {
-	const domain = tally(facts, key, keepAll, qualifies);
-	const keep = keeps(filters, key);
-	const live = keep === keepAll ? domain : tally(facts, key, keep, qualifies);
-	return [...domain].map(([id, { value, rank }]) => ({
-		value,
-		n: live.get(id)?.n ?? 0,
-		...(rank !== undefined && { rank }),
-	}));
-}
+type Tally = Map<string, { value: DimUnit[DimKey]; rank?: number; n: number }>;
 
-function tally<K extends DimKey, F extends PopulationFact>(
-	facts: readonly F[],
-	key: K,
-	keep: (f: F) => boolean,
-	qualifies: (person: readonly F[]) => boolean,
-) {
-	const byValue = new Map<
-		string,
-		{ value: DimUnit[K]; rank?: number; people: Map<string, F[]> }
-	>();
-	for (const f of facts) {
-		if (!keep(f)) continue;
-		for (const value of dimValues(key, f)) {
-			const id = dimId(key, value);
-			let bucket = byValue.get(id);
-			if (!bucket) {
-				bucket = { value, rank: dimRank(key, f), people: new Map() };
-				byValue.set(id, bucket);
+/** 把每个人的段按这一维的取值分开，逐个取值数有多少人算数。 */
+function tally<F extends PopulationFact>(
+	people: Iterable<readonly F[]>,
+	key: DimKey,
+	counts: (own: readonly F[]) => boolean,
+): Tally {
+	const out: Tally = new Map();
+	for (const facts of people) {
+		const own = new Map<
+			string,
+			{ value: DimUnit[DimKey]; rank?: number; facts: F[] }
+		>();
+		for (const f of facts)
+			for (const value of dimValues(key, f)) {
+				const id = dimId(key, value);
+				const known = own.get(id);
+				if (known) known.facts.push(f);
+				else own.set(id, { value, rank: dimRank(key, f), facts: [f] });
 			}
-			const list = bucket.people.get(f.personId);
-			if (list) list.push(f);
-			else bucket.people.set(f.personId, [f]);
+		for (const [id, { value, rank, facts }] of own) {
+			if (!counts(facts)) continue;
+			const known = out.get(id);
+			if (known) known.n++;
+			else out.set(id, { value, rank, n: 1 });
 		}
 	}
-	const out = new Map<
-		string,
-		{ value: DimUnit[K]; rank?: number; n: number }
-	>();
-	for (const [id, bucket] of byValue) {
-		let n = 0;
-		for (const person of bucket.people.values()) if (qualifies(person)) n++;
-		if (n > 0) out.set(id, { value: bucket.value, rank: bucket.rank, n });
-	}
 	return out;
 }
 
-function computeFacets(
-	facts: Fact[],
-	claims: Claim[],
+/**
+ * 各维各取值的人数，都从某一份确认名单里数：没选中的取值在去掉这一维后的名单里数「换成它还留得下的人」，
+ * 选中的取值就在当前名单里数。
+ * 有哪些取值可选另算：能多选的维，名单上的人哪段经历算数，那段的取值就可选，哪怕单选它一个人也留不下，
+ * 几个取值合起来仍可能正好够时长；不然 HR 看不到该选什么。
+ * 收窄筛选可能把没读完的段筛掉、让人得到确认，所以当前名单上的取值也要并进来，不能只看不筛选时有哪些。
+ */
+function censusOf<F extends PopulationFact>(
+	facts: readonly F[],
 	filters: SearchFilters,
 	modules: ModuleSet,
+	confirmed: (own: readonly F[]) => boolean,
+	counted: (f: F) => boolean,
 ): Facets {
+	const everyone = Map.groupBy(facts, (f) => f.personId);
+	const lists = new Map<string, F[][]>();
+	const listUnder = (except?: DimKey, on = filters) => {
+		const id = activeKeys(on, except).join();
+		let people = lists.get(id);
+		if (!people) {
+			const keep = keeps(on, except);
+			people = [...everyone.values()].flatMap((all) => {
+				const own = keep === keepAll ? all : all.filter(keep);
+				return own.length > 0 && confirmed(own) ? [own] : [];
+			});
+			lists.set(id, people);
+		}
+		return people;
+	};
+	const current = listUnder();
 	const out = emptyFacets();
-	for (const key of activeDimKeys(modules))
-		fill(
-			out,
-			key,
-			facetRows(facts, key, filters, (person) =>
-				complete(byClaim(person), claims),
-			),
-		);
-	return out;
-}
-
-/** 用 Object.assign 规避 TS 对 Facets 联合键直接赋值的类型限制。 */
-function fill(out: Facets, key: DimKey, rows: Facet[]) {
-	Object.assign(out, {
-		[key]: rows.sort((a, b) => dimCompare(key, a, b)),
-	});
-}
-
-function populationFacets(
-	facts: PopulationFact[],
-	filters: SearchFilters,
-	modules: ModuleSet,
-): Facets {
-	const out = emptyFacets();
-	for (const key of activeDimKeys(modules))
-		fill(
-			out,
-			key,
-			facetRows(facts, key, filters, () => true),
-		);
-	return out;
-}
-
-export type Ranked = {
-	rejected: boolean;
-	personId: string;
-	depth: number;
-	basis: (ClaimBasis | null)[];
-};
-
-/** 同分按 personId 稳定破平，保证增大 limit 翻页时前缀不变。 */
-function byDepth(a: Ranked, b: Ranked) {
-	return (
-		Number(a.rejected) - Number(b.rejected) ||
-		b.depth - a.depth ||
-		a.personId.localeCompare(b.personId)
-	);
-}
-
-export function order(
-	facts: Fact[],
-	population: PopulationFact[],
-	claims: Claim[],
-	filters: SearchFilters,
-	now: Date,
-	preferred: readonly ReadonlySet<string>[] = [],
-	vetoed: ReadonlySet<string> = new Set(),
-): Ranked[] {
-	const ranked: Ranked[] = [];
-	const evidence = bucket(facts, keeps(filters));
-	const candidates = new Set(
-		population.filter(keeps(filters)).map((row) => row.personId),
-	);
-	for (const personId of candidates) {
-		const p = evidence.get(personId) ?? new Map<number, Fact[]>();
-		if (!complete(p, claims)) continue;
-		ranked.push({
-			personId,
-			...measure(p, claims, preferred, vetoed, personId, now),
+	for (const key of activeDimKeys(modules)) {
+		const others = listUnder(key);
+		const offered = isMulti(key)
+			? (own: readonly F[]) => own.some(counted)
+			: confirmed;
+		const rows: Tally = new Map();
+		for (const people of new Set([listUnder(undefined, {}), others, current]))
+			for (const [id, row] of tally(people, key, offered))
+				if (!rows.has(id)) rows.set(id, { ...row, n: 0 });
+		for (const [id, row] of tally(others, key, confirmed)) rows.set(id, row);
+		// 选中的取值不走取值清单：手填的「经历时长至少 9 个月」不在预设的档位里，照样要数得到人。
+		for (const value of dimPicked<DimKey>(filters[key])) {
+			const id = dimId(key, value);
+			const picked = (isMulti(key) ? [value] : value) as Picked[DimKey];
+			const n = current.filter((own) =>
+				own.some((f) => counted(f) && dimMatches(key, picked, f)),
+			).length;
+			const known = rows.get(id);
+			if (known || n > 0) rows.set(id, { value, ...known, n });
+		}
+		const facet = [...rows.values()].map(({ value, n, rank }) => ({
+			value,
+			n,
+			...(rank !== undefined && { rank }),
+		}));
+		// 用 Object.assign 规避 TS 对 Facets 联合键直接赋值的类型限制。
+		Object.assign(out, {
+			[key]: facet.sort((a, b) => dimCompare(key, a, b)),
 		});
 	}
-	return ranked.sort(byDepth);
+	return out;
 }
 
-export function rank(
-	facts: Fact[],
-	population: PopulationFact[],
-	claims: Claim[],
+/** 只数名单上的人：不符与还没读完的人不进任何取值的计数。 */
+export function facetsOf(
+	{ facts, population, vetoes }: Pool,
+	claims: readonly Claim[],
+	filters: SearchFilters,
+	modules: ModuleSet,
+): Facets {
+	const cleared = (own: readonly PopulationFact[]) =>
+		standingOf(vetoes.get(own[0]?.personId ?? "") ?? []) === "confirmed";
+	if (!claims.some((claim) => claim.mode === "must"))
+		return censusOf(population, filters, modules, cleared, keepAll);
+	return censusOf(
+		facts,
+		filters,
+		modules,
+		(own) => {
+			const p = byClaim(own);
+			const judged = standingsOf(p, claims, vetoes.get(own[0]?.personId ?? ""));
+			return complete(p, claims) && standingOf(judged) === "confirmed";
+		},
+		(f) => f.verdict !== "unfit" && claims[f.claim]?.mode === "must",
+	);
+}
+
+/** 一次检索取回的事实与已有结论，名单、分面、不符与待核验的人都只从它算出。 */
+export type Pool = {
+	facts: readonly Fact[];
+	/** 没有必须项时按全体候选人数人头；有必须项时就是命中的段。 */
+	population: readonly PopulationFact[];
+	/** 满足各条偏好的人，与偏好逐条对应。 */
+	preferred: readonly ReadonlySet<string>[];
+	vetoes: Vetoes;
+};
+
+export type Ranked = {
+	personId: string;
+	standing: Standing;
+	status: VerificationStatus;
+	/** 还有条件没看全，值得接着核验。 */
+	unsettled: boolean;
+	/** 有经历可读：要读经历的条件里至少有一条命中了段。 */
+	material: boolean;
+	hitClass: number;
+	/** 只由检索事实算出的强弱，不随核验结论变化。 */
+	prior: number;
+	tier: number;
+	score: number | null;
+	/** 去掉不符的段之后的强弱，只用来给同分的人排先后。 */
+	depth: number;
+	basis: (ClaimBasis | null)[];
+	/** 逐条主张成立与否：必须项够格才会在这里；要读经历的加分项须已确认符合。 */
+	met: boolean[];
+};
+
+const byPersonId = (a: Ranked, b: Ranked) =>
+	a.personId.localeCompare(b.personId);
+
+/** 先看谁：只依据检索事实，核验到一半或重试时顺序都不变。没有经历可读的人排在最后，不占核验的位置。 */
+function inQueue(a: Ranked, b: Ranked) {
+	return (
+		Number(b.material) - Number(a.material) ||
+		b.hitClass - a.hitClass ||
+		b.prior - a.prior ||
+		byPersonId(a, b)
+	);
+}
+
+/** 名单先后：分数、结论、强弱依次比较，没有分数的在后，最后按编号，增大 limit 时前缀不变。 */
+function inRoster(a: Ranked, b: Ranked) {
+	return (
+		(b.score ?? -1) - (a.score ?? -1) ||
+		b.tier - a.tier ||
+		b.depth - a.depth ||
+		byPersonId(a, b)
+	);
+}
+
+/** 按核验先后排好的全部候选人：谁在里面、谁在前面都与核验结论无关。 */
+export function queueOrder(
+	{ facts, population, preferred, vetoes }: Pool,
+	claims: readonly Claim[],
 	filters: SearchFilters,
 	now: Date,
-	modules: ModuleSet,
-	preferred: readonly ReadonlySet<string>[] = [],
-	vetoed: ReadonlySet<string> = new Set(),
-): {
-	ranked: Ranked[];
-	facets: Facets;
-	total: number;
+): Ranked[] {
+	const keep = keeps(filters);
+	const evidence = Map.groupBy(facts.filter(keep), (f) => f.personId);
+	const candidates = new Set(population.filter(keep).map((f) => f.personId));
+	const queue: Ranked[] = [];
+	for (const personId of candidates) {
+		const p = byClaim(evidence.get(personId) ?? []);
+		if (complete(p, claims))
+			queue.push(measure(personId, p, claims, preferred, vetoes, now));
+	}
+	return queue.sort(inQueue);
+}
+
+/** 名单、不符的人与核验进度，全部由核验先后那一份分出来。 */
+export function rosterOf(queue: readonly Ranked[]): {
+	roster: Ranked[];
+	excluded: Ranked[];
+	reading: Reading;
 } {
-	const ranked = order(
-		facts,
-		population,
-		claims,
-		filters,
-		now,
-		preferred,
-		vetoed,
-	);
+	const standing = (wanted: Standing) =>
+		queue.filter((r) => r.standing === wanted);
+	const unsettled = (rows: readonly Ranked[]) =>
+		rows.filter((r) => r.unsettled).length;
+	const frontier = queue.slice(0, VERIFY_FRONTIER);
+	const excluded = standing("excluded");
 	return {
-		ranked,
-		facets: claims.some((claim) => claim.mode === "must")
-			? computeFacets(facts, claims, filters, modules)
-			: populationFacets(population, filters, modules),
-		total: ranked.length,
+		roster: standing("confirmed").sort(inRoster),
+		excluded,
+		reading: {
+			excluded: excluded.length,
+			unread: standing("unread").length,
+			remaining: unsettled(queue),
+			frontier: frontier.length,
+			frontierUnread: unsettled(frontier),
+		},
 	};
 }
 
 const PER_CLAIM = "\u0001";
 
 export function pageEvidence(
-	facts: Fact[],
+	facts: readonly Fact[],
 	claims: readonly Claim[],
 	filters: SearchFilters,
 	personIds: Set<string>,

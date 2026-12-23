@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Fact, order } from "#/capabilities/search/rank";
+import { type Fact, queueOrder, rosterOf } from "#/capabilities/search/rank";
 import { ENGAGEMENTS } from "#/kernel/engagement";
 import { TRUE } from "#/kernel/search/predicate";
 import type { Claim } from "#/kernel/search/query";
@@ -50,11 +50,16 @@ const liveInput = z.object({
 		.min(1),
 });
 type JudgedClaim = Claim & { seek: { criterion: string } };
+type SegmentText = {
+	text: string;
+	hasDescription: boolean;
+	redact?: (text: string) => string;
+};
 type Trial = {
 	label: string;
 	claims: JudgedClaim[];
 	facts: Fact[];
-	texts: Map<number, string>;
+	texts: Map<number, SegmentText>;
 	population: number;
 };
 type Decision = {
@@ -182,7 +187,7 @@ async function liveTrial(label: string, claims: JudgedClaim[]): Promise<Trial> {
 	const texts = await segmentTexts(segments);
 	return {
 		...rest,
-		texts: new Map([...texts].map(([id, { text }]) => [id, text])),
+		texts,
 	};
 }
 
@@ -193,12 +198,17 @@ function textOf(trial: Trial, id: number) {
 }
 
 async function compare(trial: Trial, now: Date, id: string) {
-	const { assessPersonCondition } = await import("#/agents/search/assess");
-	const { concurrently } = await import("#/kernel/concurrent");
+	const { assessSegments } = await import("#/agents/search/assess");
 	const evidence = trial.facts;
-	const baseline = order(evidence, evidence, trial.claims, {}, now).map(
-		(r) => r.personId,
-	);
+	const queueOf = (facts: readonly Fact[]) =>
+		queueOrder(
+			{ facts, population: facts, preferred: [], vetoes: new Map() },
+			trial.claims,
+			{},
+			now,
+		);
+	const queue = queueOf(evidence);
+	const baseline = queue.map((r) => r.personId);
 	const eligible = new Set(baseline);
 	const gradedFacts = evidence.map((f) => ({ ...f }));
 	const decisions: Decision[] = [];
@@ -208,24 +218,21 @@ async function compare(trial: Trial, now: Date, id: string) {
 			seek: { criterion },
 		} = c;
 		const facts = gradedFacts.filter((f) => f.claim === i);
-		const groups = Map.groupBy(facts, (f) => f.personId);
-		await concurrently([...groups.values()], 8, async (rows) => {
-			const results = await assessPersonCondition({
-				version: "eval-match",
-				label,
-				criterion,
-				segments: rows.map((f) => ({
-					content: String(f.id),
-					text: textOf(trial, f.id),
-				})),
-			});
-			for (const [index, f] of rows.entries()) {
-				const result = results[index];
-				if (!result) throw new Error("缺少核验结果");
-				f.verdict = result.verdict;
-				f.matchScore = result.score;
-			}
+		const results = await assessSegments({
+			version: "eval-match",
+			criterion,
+			segments: facts.map((f) => ({
+				...textOf(trial, f.id),
+				personId: f.personId,
+				content: String(f.id),
+			})),
 		});
+		for (const [index, f] of facts.entries()) {
+			const result = results[index];
+			if (!result) throw new Error("缺少核验结果");
+			f.verdict = result.verdict;
+			f.matchScore = result.score;
+		}
 		decisions.push({
 			label,
 			criterion,
@@ -239,9 +246,9 @@ async function compare(trial: Trial, now: Date, id: string) {
 			),
 		});
 	}
-	const graded = order(gradedFacts, gradedFacts, trial.claims, {}, now).map(
-		(r) => r.personId,
-	);
+	const { roster, excluded } = rosterOf(queueOf(gradedFacts));
+	// 名单只列确认留下的人；不符的接在后面，两份顺序才比得了同一批人。
+	const graded = [...roster, ...excluded].map((r) => r.personId);
 	if (graded.length !== baseline.length || graded.some((p) => !eligible.has(p)))
 		throw new Error("评分改变了入围名单");
 	const pool = shuffled([
@@ -269,7 +276,7 @@ async function compare(trial: Trial, now: Date, id: string) {
 			blind.push(
 				`> 任职段 ${f.months} 个月，${f.endDate ? `${f.endDate} 结束` : "仍在任"}`,
 				...textOf(trial, segId)
-					.split(/\r?\n/)
+					.text.split(/\r?\n/)
 					.map((t) => `> ${t.trimEnd()}  `),
 				"",
 			);
@@ -364,7 +371,12 @@ async function prepare(file: string, parent: string, live: boolean) {
 					claims: [claim(q)],
 					facts,
 					population: new Set(facts.map((f) => f.personId)).size,
-					texts: new Map(group.segments.map((s, i) => [i + 1, s.text])),
+					texts: new Map(
+						group.segments.map((s, i) => [
+							i + 1,
+							{ text: s.text, hasDescription: s.text.includes("简历原文：") },
+						]),
+					),
 				});
 		}
 	}

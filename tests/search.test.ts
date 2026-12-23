@@ -23,7 +23,9 @@ const { search: find, vocabulary } = await import(
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec, filters?: SearchFilters, limit?: number) =>
 	find(spec, SEARCH, filters, limit);
-const { overflowContributors } = await import("#/capabilities/search/execute");
+const { execute, overflowContributors } = await import(
+	"#/capabilities/search/execute"
+);
 const { parseWhereToPredicate } = await import("#/platform/db/sandbox");
 const run = async (query: string, filters = {}, limit?: number) => {
 	const outcome = await search(
@@ -35,7 +37,7 @@ const run = async (query: string, filters = {}, limit?: number) => {
 		throw new Error("要求查询得有经历主张，只有人的条件排不出名次");
 	return outcome;
 };
-const { RESULT_PAGE } = await import("#/kernel/search/weights");
+const { RESULT_MAX, RESULT_PAGE } = await import("#/kernel/search/weights");
 const idsOf = (query: string) => parseQuery(query).map((c) => c.id);
 
 before(async () => {
@@ -400,7 +402,10 @@ describe("命中路径判定", () => {
 		const safety = {
 			conditions: [judged("安全", ["安全"], criterion)],
 		};
-		assert.deepEqual(routes(await search(safety)), ["role"]);
+		assert.deepEqual(
+			routes(await execute(safety, SEARCH, {}, RESULT_MAX, "pool")),
+			["role"],
+		);
 		await conclude(SEARCH, criterion, true, ["T004"]);
 		assert.deepEqual(routes(await search(safety)), ["role"]);
 	});

@@ -1,6 +1,7 @@
-import { type PopulationFact, rank } from "#/capabilities/search/rank";
+import { facetsOf, type PopulationFact } from "#/capabilities/search/rank";
 import { overseasValue } from "#/kernel/dimensions";
 import { ALL_MODULES } from "#/kernel/modules";
+import { rolesOf } from "#/kernel/search/query";
 import {
 	type Evidence,
 	emptyFacets,
@@ -9,9 +10,14 @@ import {
 	type RankedResult,
 	type SearchOutcome,
 } from "#/kernel/search/result";
+import {
+	aggregatePersonVerification,
+	NOTHING_TO_READ,
+	type SegmentVerdict,
+} from "#/kernel/search/verification";
 import { RESULT_MAX, RESULT_PAGE } from "#/kernel/search/weights";
 import type { PersonCard } from "#/platform/db/schema";
-import { CLAIMS } from "./conditions";
+import { CLAIMS, INTERN_ONLY, JUDGED_SPEC, LED } from "./conditions";
 
 type SampleExperience = PersonDetail["timeline"][number] & {
 	personId: string;
@@ -737,14 +743,12 @@ const FACTS: PopulationFact[] = EXPERIENCES.map((x) => {
 	};
 });
 
-export const FACETS: Facets = rank(
-	[],
-	FACTS,
+export const FACETS: Facets = facetsOf(
+	{ facts: [], population: FACTS, preferred: [], vetoes: new Map() },
 	[],
 	{},
-	new Date(2026, 0, 1),
 	ALL_MODULES,
-).facets;
+);
 
 export const TWO_PAGES = 2 * RESULT_PAGE;
 
@@ -768,6 +772,92 @@ export const OUTCOME: SearchOutcome = {
 	results: RESULTS,
 	facets: FACETS,
 	total: RESULTS.length,
+	...NOTHING_TO_READ,
+	empty: null,
+};
+
+function judgedRow(
+	personId: string,
+	experienceId: number,
+	led: SegmentVerdict,
+	interned?: SegmentVerdict,
+): RankedResult {
+	const person = PEOPLE.find((row) => row.personId === personId);
+	if (!person) throw new Error(`样例里没有 ${personId}`);
+	const x = experience(experienceId);
+	return {
+		person,
+		verification: aggregatePersonVerification(personId, [
+			{
+				conditionId: LED.id,
+				mode: LED.mode,
+				segments: [{ experienceId, result: led }],
+			},
+			{
+				conditionId: INTERN_ONLY.id,
+				mode: INTERN_ONLY.mode,
+				segments: interned ? [{ experienceId, result: interned }] : [],
+			},
+		]),
+		depth: x.months,
+		evidence: [
+			evidenceOn(x, {
+				conditionId: LED.id,
+				route: "role",
+				verdict: led.verdict,
+				matchScore: led.score,
+				quote: led.quote,
+				reason: led.reason,
+			}),
+		],
+		basis: [{ months: x.months, endDate: x.endDate, segments: 1 }],
+	};
+}
+
+const JUDGED_ROWS = [
+	judgedRow("T0106", 602, {
+		verdict: "fit",
+		score: 95,
+		quote: "主导推荐系统从离线到实时的改造",
+		reason: "带队主导推荐系统改造",
+	}),
+	judgedRow(
+		"T0101",
+		101,
+		{
+			verdict: "fit",
+			score: 85,
+			quote: "从零搭建实时特征管线",
+			reason: "独立负责召回与排序",
+		},
+		{
+			verdict: "borderline",
+			score: 40,
+			quote: null,
+			reason: "起始阶段是否为实习没有写明",
+		},
+	),
+	judgedRow("T0104", 401, {
+		verdict: "borderline",
+		score: 60,
+		quote: "负责排序策略上线与效果评估",
+		reason: "负责排序环节，是否主导整体不明",
+	}),
+];
+
+/** 名单只列确认留下的人；还有人没看，也有人不符。 */
+export const JUDGED_OUTCOME: SearchOutcome = {
+	order: "evidence",
+	verifiable: true,
+	claims: rolesOf(JUDGED_SPEC).claims,
+	results: JUDGED_ROWS,
+	facets: FACETS,
+	total: JUDGED_ROWS.length,
+	excluded: 141,
+	unread: 326,
+	remaining: 326,
+	frontier: 150,
+	frontierUnread: 6,
 	empty: null,
 };
 
@@ -787,5 +877,6 @@ export const EMPTY_OUTCOME: SearchOutcome = {
 	results: [],
 	facets: emptyFacets(),
 	total: 0,
+	...NOTHING_TO_READ,
 	empty: { kind: "unmet", nobody: [] },
 };

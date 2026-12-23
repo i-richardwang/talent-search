@@ -6,6 +6,7 @@ import {
 	morePage,
 	onlyMore,
 	pageLimit,
+	rosterView,
 	toFilters,
 	validateView,
 	viewChanged,
@@ -214,5 +215,23 @@ describe("翻页与换查询要分得开", () => {
 			true,
 		);
 		assert.equal(viewChanged({ ...base, n: 100 }, base), true);
+	});
+});
+
+describe("看名单还是看不符的人", () => {
+	test("地址里只认明确的 true，缺省是名单", () => {
+		assert.equal(rosterView(validateView({ excluded: true })), "excluded");
+		for (const v of [undefined, false, "yes", 1])
+			assert.equal(rosterView(validateView({ excluded: v })), "roster");
+		assert.ok(!("excluded" in validateView({})));
+	});
+
+	test("两份名单互换算换了列表，不算加载更多；不进检索的筛选", () => {
+		const roster = validateView({ n: RESULT_PAGE * 2 });
+		const excluded = validateView({ excluded: true, n: RESULT_PAGE * 3 });
+		assert.ok(viewChanged(excluded, roster));
+		assert.ok(!onlyMore(excluded, roster));
+		assert.ok(onlyMore({ ...excluded, ...morePage(excluded) }, excluded));
+		assert.deepEqual(toFilters(excluded), toFilters(roster));
 	});
 });

@@ -26,11 +26,11 @@ export const experience = (fields: ExperienceFields) =>
 
 export function claim(
 	what: string | readonly string[],
-	over: ExperienceFields = {},
+	{ criterion, ...over }: ExperienceFields & { criterion?: string } = {},
 ): Claim {
 	const c = experience({ what: listOf(what), ...over });
 	if (!isClaim(c)) throw new Error("写的不是一条经历主张");
-	return c;
+	return criterion ? { ...c, seek: { ...c.seek, criterion } } : c;
 }
 
 export const person = (
