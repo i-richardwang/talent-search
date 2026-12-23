@@ -520,6 +520,10 @@ describe("只看一个人时不读别人的文字", () => {
 						);
 				}
 			}
+			assert.ok(
+				read.length > 0,
+				"计划里要找得到跑正则的那一步，否则没有核对到",
+			);
 			assert.ok(Math.max(...read) <= 3, read.join());
 		});
 	});

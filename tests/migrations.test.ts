@@ -65,6 +65,9 @@ const { upgradeSearchSpecs } = await import("../scripts/upgrade-search-specs");
 const { phraseLinks, STORED_COLUMNS } = await import(
 	"#/capabilities/corpus/phrases"
 );
+const { SEGMENT_CONTENT, verdictKeySql } = await import(
+	"#/capabilities/search/verdict"
+);
 
 after(async () => {
 	await pool.end();
@@ -2457,12 +2460,29 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		}
 	}
 
+	const asked = (query: SQL) => {
+		const { sql: text, params } = dialect.sqlToQuery(query);
+		return owned(text, params);
+	};
 	const fingerprints = () =>
-		owned(
-			`select e.id, e.extract_applied, e.align_applied,
-				md5(e.content_key || E'\\x1f' || coalesce(e.extract_applied, '')) as content
-			 from experience e order by e.id`,
-		);
+		asked(sql`
+			select e.id, e.extract_applied, e.align_applied, ${SEGMENT_CONTENT} as content
+			from experience e order by e.id`);
+	const CRITERION = "本人做过定价";
+	const RUBRIC = "assess-v6:合成规约";
+	/** 按检索取结论的同一个键去找：找得到才算没有失配。 */
+	const verdicts = () =>
+		asked(sql`
+			select e.id, v.output from experience e
+			join conclusion v on v.kind = 'assess' and v.fn_version = ${RUBRIC}
+				and v.input_key = ${verdictKeySql(CRITERION)}
+			order by e.id`);
+	const VERDICT = {
+		verdict: "fit",
+		score: 90,
+		quote: "负责外卖定价",
+		reason: "做过定价",
+	};
 	let before: unknown[] = [];
 
 	test("升级前：解析过的只剩岗位与技能，没解析的有原文，刚同步的一条都没有", async () => {
@@ -2488,7 +2508,13 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 					(3, 'title', '算法工程师', null), (3, 'skill', '动态定价', '主导'),
 					(4, 'title', '算法工程师', null), (4, 'description', '没解析的原文', null)
 				) r(id, route, text, engagement) join phrase p on p.text = r.text;
+			update experience set seq_inferred_l1 = '技术', seq_inferred_l2 = '算法' where id = 3;
 		`);
+		await asked(sql`
+			insert into conclusion (kind, fn_version, input_key, output)
+			select 'assess', ${RUBRIC}, ${verdictKeySql(CRITERION)}, ${JSON.stringify(VERDICT)}::jsonb
+			from experience e where e.id = 3`);
+		assert.deepEqual(await verdicts(), [{ id: 3, output: VERDICT }]);
 		await owned(
 			"insert into search_turn (id, owner_id, root_turn_id, raw_text, spec) values ('t', 'u-a', 't', '合成的一句话', $1)",
 			[JSON.stringify(SPEC)],
@@ -2536,6 +2562,7 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 
 	test("升级后：解析版本与内容指纹不变，已有的核验结论照样有效", async () => {
 		assert.deepEqual(await fingerprints(), before);
+		assert.deepEqual(await verdicts(), [{ id: 3, output: VERDICT }]);
 	});
 
 	test("升级后：搜索记录里的条件一字不动", async () => {
