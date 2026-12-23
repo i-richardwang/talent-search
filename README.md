@@ -165,7 +165,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` | 否 | 部署形态（默认 `workbench`）、模块增减与实例名 |
 | `LLM_BASE_URL` / `LLM_MODEL` / `LLM_TEMPERATURE` | 否 | `blind` 区：查询编译和经历核验共用（推理模型可将温度设为 `default`） |
 | `*_ENABLE_THINKING` / `*_THINKING_PARAM` | 否 | 思考开关（不设则不发送）与它的写法：`reasoning_effort`（默认）、`chat_template_kwargs`、`flags`；前缀为 `LLM` / `EXTRACT` / `ALIGN` / `COPILOT` / `RESUME`。用 `bun run doctor --probe-ai` 核对端点是否真的照做 |
-| `LLM_TIMEOUT_MS` / `LLM_UNDERSTAND_TIMEOUT_MS` / `LLM_ASSESS_TIMEOUT_MS` | 否 | 查询编译单次请求超时（默认 `60000` ms）、整次编译的兜底时限（默认 `300000` ms 与单次超时三倍取大）与单次核验超时（默认 `30000` ms，进并发闸门后计时） |
+| `LLM_TIMEOUT_MS` / `LLM_UNDERSTAND_TIMEOUT_MS` / `LLM_ASSESS_TIMEOUT_MS` | 否 | 查询编译单次请求超时（默认 `60000` ms）、整次编译的兜底时限（默认 `300000` ms 与单次超时三倍取大）与单次核验超时（默认 `60000` ms，进并发闸门后计时） |
 | `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每次核验的并发请求数（默认 `4`）与整个进程的核验请求并发上限（默认 `8`） |
 | `EXTRACT_BASE_URL` / `EXTRACT_MODEL` | 否 | `blind` 区：经历抽取（需 `tool_choice=required`）；对齐与整理默认复用 |
 | `ALIGN_BASE_URL` / `ALIGN_MODEL` / `REVIEW_MODEL` | 否 | `blind` 区：序列对齐与词表整理独立端点/模型覆盖 |

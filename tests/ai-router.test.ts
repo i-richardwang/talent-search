@@ -192,7 +192,7 @@ test("核验继承盲区地址与模型，单次时限独立，限流与 5xx 重
 	assert.equal(assess.baseURL, EVERY_OTHER_TIER.LLM_BASE_URL);
 	assert.equal(assess.apiKey, EVERY_OTHER_TIER.LLM_API_KEY);
 	assert.equal(assess.model, EVERY_OTHER_TIER.LLM_MODEL);
-	assert.equal(assess.timeoutMs, 30_000);
+	assert.equal(assess.timeoutMs, 60_000);
 	assert.equal(assess.retries, 1);
 	assert.equal(assess.budget, "request");
 	assert.equal(

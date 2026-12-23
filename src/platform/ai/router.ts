@@ -151,11 +151,11 @@ const PROFILES = {
 		budget: "request",
 		requires: "LLM_BASE_URL 与 LLM_MODEL",
 		resolve: (env) => ({
-			...prefixed(env, "LLM", 30_000),
+			...prefixed(env, "LLM", 60_000),
 			temperature: temperatureOf(
 				value(env, "LLM_ASSESS_TEMPERATURE") ?? value(env, "LLM_TEMPERATURE"),
 			),
-			timeoutMs: positiveInt(env.LLM_ASSESS_TIMEOUT_MS, 30_000),
+			timeoutMs: positiveInt(env.LLM_ASSESS_TIMEOUT_MS, 60_000),
 		}),
 	},
 	extract: {
