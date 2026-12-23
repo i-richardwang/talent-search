@@ -61,6 +61,17 @@ before(async () => {
 			],
 		},
 		...Array.from({ length: 2 }, (_, i) => ({
+			personId: `G${i}`,
+			name: `庚${i}`,
+			segments: [
+				{
+					months: 12,
+					department: "仓储中台",
+					departmentPath: "星河事业部/仓储中台",
+				},
+			],
+		})),
+		...Array.from({ length: 2 }, (_, i) => ({
 			personId: `E${i}`,
 			name: `戊${i}`,
 			segments: [external("星图工作室", ["星图测绘"])],
@@ -168,8 +179,8 @@ describe("看目录", () => {
 		const [department] = await lookupNames("all", "department", ["星河"]);
 		assert.deepEqual(
 			department,
-			{ query: "星河", people: 1, values: [{ name: "推荐中台", people: 1 }] },
-			"路径里含「星河事业部」的那段，给的是末级部门名",
+			{ query: "星河", people: 3, values: [{ name: "仓储中台", people: 2 }] },
+			"路径里含「星河事业部」的给末级部门名；只有一个人的「推荐中台」只计人数",
 		);
 	});
 
@@ -473,7 +484,7 @@ describe("试跑", () => {
 			result.conditions.map((c) => c.problem ?? c.people),
 			[2, 8, 6, 8, 6],
 		);
-		assert.equal(result.total, 50);
+		assert.equal(result.total, 52);
 	});
 
 	test("写错的那一条给出原因，别的照数；整份不数", async () => {
@@ -951,7 +962,7 @@ test("每查一次记一步，步里只有线程画得出的：说法、写法�
 				discovery: {
 					kind: "names",
 					subject: "部门",
-					found: [{ query: "星河", values: ["推荐中台"] }],
+					found: [{ query: "星河", values: ["仓储中台"] }],
 				},
 			},
 			{

@@ -411,6 +411,25 @@ describe("检索人才库的过程", () => {
 		]);
 	});
 
+	test("有人写到、但名称不列出来时照样说有，不说没有", () => {
+		assert.deepEqual(
+			stepFindings({
+				at: 0,
+				tool: "discover",
+				discovery: {
+					kind: "names",
+					subject: "公司",
+					found: [{ query: "青崖", values: [], matched: true }],
+				},
+			}),
+			["人才库中有「青崖」"],
+		);
+		assert.deepEqual(
+			stepFindings({ at: 0, tool: "find", found: [{ phrases: 3, top: [] }] }),
+			["人才库中有 3 种说法"],
+		);
+	});
+
 	test("看人才库概况：只说有哪些记录、从什么时候起，不写人数", () => {
 		const facts = stepFindings({
 			at: 0,

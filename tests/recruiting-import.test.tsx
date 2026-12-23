@@ -824,9 +824,7 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			{ relation: "education", column: "school", match: ["仅本科"] },
 		);
 		assert.ok(names.kind === "names");
-		assert.deepEqual(names.found[0]?.values, [
-			{ name: "仅本科出现的大学", people: 1 },
-		]);
+		assert.equal(names.found[0]?.people, 1);
 		const tiers = await discover(
 			{ account: USER_TECH },
 			{ relation: "education", column: "school_tier" },

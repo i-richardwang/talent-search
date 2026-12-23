@@ -344,8 +344,7 @@ function discoveryFindings(d: DiscoveryTrace): string[] {
 				)
 			: ["人才库中没有绩效、高潜这类记录"];
 	if (d.kind === "values") return [d.values.join("、") || "人才库中没有取值"];
-	if (d.kind === "names")
-		return d.found.map((f) => findingLine(f.query, f.values));
+	if (d.kind === "names") return d.found.map(findingLine);
 	return ["这一项人才库中查不到"];
 }
 
@@ -373,9 +372,14 @@ function issueLine({ kind, subject }: SubmitIssue): string {
 	return `「${subject}」找出的太多，名单出不来`;
 }
 
-function findingLine(query: string, values: readonly string[]) {
-	if (values.length === 0) return `人才库中没有「${query}」`;
-	return `人才库中有「${query}」，包括${values.join("、")}`;
+function findingLine({
+	query,
+	values,
+	matched,
+}: Extract<DiscoveryTrace, { kind: "names" }>["found"][number]) {
+	if (values.length > 0)
+		return `人才库中有「${query}」，包括${values.join("、")}`;
+	return `人才库中${matched ? "有" : "没有"}「${query}」`;
 }
 
 function foundLine(f: FoundTrace): string[] {
@@ -384,9 +388,9 @@ function foundLine(f: FoundTrace): string[] {
 		f.phrases === 0
 			? []
 			: [
-					f.phrases > f.top.length
-						? `人才库中有${names}等 ${f.phrases} 种说法`
-						: `人才库中有${names}`,
+					f.phrases === f.top.length
+						? `人才库中有${names}`
+						: `人才库中有${names ? `${names}等` : ""} ${f.phrases} 种说法`,
 				];
 	if (f.descriptionMatched) lines.push("简历原文中也有相关表述");
 	if (f.placeMatched) lines.push("部门或公司名中也有相关字样");

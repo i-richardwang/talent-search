@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { setImmediate } from "node:timers/promises";
 import type { Rejudge } from "#/kernel/task";
+import { BLIND_MIN_PEOPLE } from "#/kernel/trust-zones";
 import { pool } from "#/platform/db";
 import { termLock } from "#/platform/db/locks";
 import { SHORT_ROUTES } from "#/platform/db/schema";
@@ -87,10 +88,19 @@ async function write(client: Queryable, decisions: [string, Decision][]) {
 
 type Word = Member & { writers: number };
 
+/**
+ * 交给判定方的词，待判词与参考词都从这里取。技能是从遮过姓名的文字里抽出来的；岗位名是原样登记的，
+ * 只有一个人写过的可能带着他的姓名，不交出去。
+ */
+const SHAREABLE = `u.writers = 0 or u.writers >= ${BLIND_MIN_PEOPLE} or exists (
+	select from phrase p join experience_phrase ep on ep.phrase_id = p.id and ep.route = 'skill'
+	where p.text_key = md5(u.word))`;
+
 async function vocabulary(client: Queryable) {
 	const { rows } = await client.query<Word & { alias: boolean }>(
 		`select u.word, u.people, u.writers, coalesce(t.word <> t.canonical, false) as alias
 		 from term_in_use u left join term t on t.word = u.word
+		 where ${SHAREABLE}
 		 order by u.word`,
 	);
 	const word = ({ word, people, writers }: Word): Word => ({

@@ -110,13 +110,21 @@ export async function agentOn(
 }
 
 let exploring: string[] | null = null;
-export function exploreAndCapture(): { bodies: string[]; stop: () => void } {
+/** 假模型第一步多做的几次查询，排在固定的那几次之后。 */
+let exploringMore: readonly [tool: string, input: unknown][] = [];
+
+export function exploreAndCapture(more: typeof exploringMore = []): {
+	bodies: string[];
+	stop: () => void;
+} {
 	const bodies: string[] = [];
 	exploring = bodies;
+	exploringMore = more;
 	return {
 		bodies,
 		stop: () => {
 			exploring = null;
+			exploringMore = [];
 		},
 	};
 }
@@ -509,6 +517,7 @@ function startModelServer() {
 								},
 							],
 							["probe", { conditions }],
+							...exploringMore,
 						]);
 					else calls([["submit", table]]);
 					return;

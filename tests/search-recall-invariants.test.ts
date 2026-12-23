@@ -727,6 +727,7 @@ describe("试写法的结果会发给查询理解：只列能力写法，其余�
 				name: "合成二",
 				segments: [
 					{ months: 12, title: "会计", departmentPath: "合成集团>云杉机密部" },
+					segment({ months: 12, extracted: { skills: ["云杉建模"] } }),
 				],
 			},
 			{
@@ -748,13 +749,10 @@ describe("试写法的结果会发给查询理解：只列能力写法，其余�
 		assert.deepEqual(finding, {
 			pattern: word,
 			phrases: 2,
-			people: 1,
+			people: 2,
 			descriptionPeople: 1,
 			placePeople: 2,
-			top: [
-				{ name: "云杉工程师", people: 1 },
-				{ name: "云杉建模", people: 1 },
-			],
+			top: [{ name: "云杉建模", people: 2 }],
 			problem: null,
 		});
 		for (const text of [JSON.stringify(finding), JSON.stringify(steps)]) {

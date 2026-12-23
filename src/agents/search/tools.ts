@@ -108,6 +108,9 @@ function discoveryTrace(discovery: Discovery): DiscoveryTrace {
 				found: discovery.found.map((f) => ({
 					query: f.query,
 					values: f.values.map((v) => v.name),
+					...(f.people > 0 && f.values.length === 0
+						? { matched: true as const }
+						: {}),
 				})),
 			};
 		case "problem":
@@ -296,7 +299,7 @@ export function agentTools({
 	const tools = {
 		discover: tool({
 			description:
-				"查询数据目录分布：省略 relation 返回各视图行数与记录流覆盖总览；指定 relation 与 column 返回有限取值列的人数分布；公司、部门、学校列配合 match 按包含匹配返回库内写法。",
+				"查询数据目录分布：省略 relation 返回各视图行数与记录流覆盖总览；指定 relation 与 column 返回有限取值列的人数分布；公司、部门、学校列配合 match 按包含匹配返回人数 people 与库内写法 values；values 只列至少两个人写过的，people 大于 0 而 values 为空表示确有人写到、只是写法各不相同。",
 			inputSchema: discoverInput,
 			execute: async (input) => {
 				const match = normalizeMatch(input.match);
@@ -320,7 +323,7 @@ export function agentTools({
 		}),
 		find: tool({
 			description:
-				"测试不区分大小写的正则，与正式检索匹配同一份经历文字：phrases 与 people 是任职记录、岗位与能力词里的写法种数与人数，top 是其中写的人最多的写法；descriptionPeople 是简历原文里写到的人数，placePeople 是部门与公司名里写到的人数。正式检索另外展开能力词的同义词。",
+				"测试不区分大小写的正则，与正式检索匹配同一份经历文字：phrases 与 people 是任职记录、岗位与能力词里的写法种数与人数，top 是其中写的人最多的写法，只列至少两个人写过的，phrases 大于 0 而 top 为空表示确有人写到、只是写法各不相同；descriptionPeople 是简历原文里写到的人数，placePeople 是部门与公司名里写到的人数。正式检索另外展开能力词的同义词。",
 			inputSchema: z.object({
 				patterns: z.array(z.string()).meta({ description: "待测试的正则列表" }),
 			}),

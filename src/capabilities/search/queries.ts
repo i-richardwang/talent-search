@@ -98,7 +98,7 @@ export const discoverCatalog = defineQuery({
 	channels: ["copilot", "mcp"],
 	activity: "查看人才库分布",
 	description:
-		"查看人才库的分布与写法，只返回人数统计，不返回具体的人，很快。不带 relation 时返回各目录视图的行数与评级、状态记录的覆盖概况；带 relation 与 column 时返回有限取值列（如职级、学历、名企圈、公司性质）每个取值的人数；公司、部门、学校名在 match 里写要找的名字，返回人才库里包含它的写法与人数；查评级或状态的取值时在 stream 里写记录流名。适合在搜人之前确认取值与写法。",
+		"查看人才库的分布与写法，只返回人数统计，不返回具体的人，很快。不带 relation 时返回各目录视图的行数与评级、状态记录的覆盖概况；带 relation 与 column 时返回有限取值列（如职级、学历、名企圈、公司性质）每个取值的人数；公司、部门、学校名在 match 里写要找的名字，返回包含它的总人数，以及至少两个人写过的写法与各自人数；查评级或状态的取值时在 stream 里写记录流名。适合在搜人之前确认取值与写法。",
 	input: discoverInput,
 	run: (actor, input) =>
 		discover(

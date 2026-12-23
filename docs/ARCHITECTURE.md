@@ -180,7 +180,7 @@ flowchart TB
 ## 五、四维纵深安全与审计模型
 
 1. **三级模型信任区（[`trust-zones.ts`](../src/kernel/trust-zones.ts)、[`router.ts`](../src/platform/ai/router.ts)）**：
-   - `blind`（`understanding` / `assess` / `extract` / `align` / `review`）：系统自有经历与目录数据进入 `blind` 前必须经查看者无关的唯一脱敏源 [`blindRedactors`](../src/platform/db/blind-redactors.ts) + [`blindRedactor`](../src/kernel/redaction.ts)（聚合该人全库所有来源的姓名、工号、编号与联系方式，并做 NFKC 全角兜底），绝不受当前查看者 RLS 裁剪而漏遮或污染共享缓存，绝不跨区借用端点。
+   - `blind`（`understanding` / `assess` / `extract` / `align` / `review`）：系统自有经历与目录数据进入 `blind` 前必须经查看者无关的唯一脱敏源 [`blindRedactors`](../src/platform/db/blind-redactors.ts) + [`blindRedactor`](../src/kernel/redaction.ts)（聚合该人全库所有来源的姓名、工号、编号与联系方式，并做 NFKC 全角兜底），绝不受当前查看者 RLS 裁剪而漏遮或污染共享缓存，绝不跨区借用端点。聚合出来的词表与名称列表对不上某一个人、没法逐人遮，按「公共说法还是个人文字」划界：至少 `BLIND_MIN_PEOPLE = 2` 位不同的人写过才列出来（试写法的 `top`、查名字的 `values`、送去整理的岗位名），只有一个人写过的只计入人数；技能是从遮过的文字里抽出来的，不受此限。
    - `workspace`（`copilot`，含联系纪要整理；不再设独立 `TOUCH_*`）：可发送当前账号可见的姓名、清单与联系纪要；本地可回退 `LLM_*`，生产须指独立合规端点；非 UI 通道（`copilot` / `mcp`）取/执行只读能力在类型上强制必传 `zone`。
    - `offline-pii`（`resume`）：含完整 PII 的 PDF 文字与 PNG 仅发往 `RESUME_*` 离线端点，绝不回退；入库前经 [`contact.ts`](../src/kernel/contact.ts) 精确剥离联系方式而不误伤日期与指标数字。
 2. **纯净三层能力格（[`modules.ts`](../src/kernel/modules.ts)、[`auth.ts`](../src/kernel/auth.ts)）**：

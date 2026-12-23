@@ -12,7 +12,7 @@ export type PatternFinding = {
 	descriptionPeople: number;
 	/** 部门路径或公司名里带着这几个字的人数。 */
 	placePeople: number;
-	/** 只列任职记录、岗位与技能的写法；原文、部门与公司不列。 */
+	/** 只列至少两个人写过的任职记录、岗位与技能；原文、部门与公司不列。 */
 	top: Matched[];
 	problem: string | null;
 };
@@ -20,6 +20,7 @@ export type PatternFinding = {
 export type NameFinding = {
 	query: string;
 	people: number;
+	/** 只列至少两个人写过的名称；人数照全部算。 */
 	values: Matched[];
 };
 
@@ -68,7 +69,8 @@ export type DiscoveryTrace =
 	| {
 			kind: "names";
 			subject: string;
-			found: { query: string; values: string[] }[];
+			/** matched：有人写到，但没有一种写法够两个人，只说有、不列名称。 */
+			found: { query: string; values: string[]; matched?: true }[];
 	  }
 	| { kind: "problem" };
 

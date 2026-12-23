@@ -18,6 +18,7 @@ import type {
 import { RESULT_PAGE } from "#/kernel/search/weights";
 import { escapeLike } from "#/kernel/sql";
 import { MAX_TERM_LEN } from "#/kernel/term";
+import { BLIND_MIN_PEOPLE } from "#/kernel/trust-zones";
 import { catalogExperience, catalogSchema } from "#/platform/db/catalog-schema";
 import { SHORT_ROUTES } from "#/platform/db/schema";
 import {
@@ -47,7 +48,7 @@ const ABILITY_ROUTES = sql.join(
 type Tested = Omit<PatternFinding, "pattern" | "problem">;
 
 /**
- * 与正式检索读同一份说法。结果会发给查询理解：能写出来的只有任职记录、岗位与技能，
+ * 与正式检索读同一份说法。结果会发给查询理解：能写出来的只有几个人都写过的任职记录、岗位与技能，
  * 简历原文、部门与公司只报人数。
  */
 export async function findPhrases(
@@ -71,6 +72,7 @@ export async function findPhrases(
 						from hit h where h.route in (${ABILITY_ROUTES}) group by h.id
 					), listed as (
 						select p.text as name, s.people from said s join phrase p on p.id = s.id
+						where s.people >= ${BLIND_MIN_PEOPLE}
 						order by s.people desc, p.text limit ${MAX_FOUND}
 					)
 					select (select count(*)::int from said) as phrases,
@@ -99,6 +101,7 @@ export async function findPhrases(
 	});
 }
 
+/** 结果会发给查询理解：名称只列几个人都写过的，人数照全部算。 */
 export async function lookupNames(
 	scope: Scope,
 	field: NameField,
@@ -125,6 +128,7 @@ export async function lookupNames(
 			const shown = await store.execute<Matched>(sql`
 				select name, count(distinct person_id)::int as people
 				from (${matched}) m group by name
+				having count(distinct person_id) >= ${BLIND_MIN_PEOPLE}
 				order by people desc, name limit ${MAX_TO_SHOW}`);
 			out.push({ query: name, people: people?.n ?? 0, values: shown.rows });
 		}

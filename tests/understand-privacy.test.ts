@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { UI_ORIGIN } from "#/kernel/audit";
+import type { NameFinding, PatternFinding } from "#/kernel/search/trace";
 import {
+	agentOn,
 	exploreAndCapture,
 	judged,
 	OWNER,
+	openSearch,
 	seed,
 	seedStream,
 	setup,
@@ -147,6 +150,88 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 	for (const body of bodies)
 		for (const secret of [...SECRETS.names, ...SECRETS.personIds])
 			assert.ok(!body.includes(secret), `请求体里出现了「${secret}」`);
+});
+
+test("只有一个人写过的岗位、公司与部门名只计人数，名称不进查询理解的任何请求", async () => {
+	const PERSONAL = { name: "龙骧丁", personId: "ZQ7304" };
+	const own = `${PERSONAL.name}${PERSONAL.personId}`;
+	const segments = (tag: string) => [
+		{
+			kind: "external" as const,
+			months: 12,
+			title: `${tag}青崖顾问`,
+			company: `${tag}青崖工作室`,
+		},
+		{ months: 12, title: "专员", department: `${tag}青崖小组` },
+	];
+	await seed([
+		{ ...PERSONAL, segments: segments(own) },
+		...["ZQ7305", "ZQ7306"].map((personId, i) => ({
+			personId,
+			name: `龙骧共${i}`,
+			segments: segments("公用"),
+		})),
+	]);
+	const names = (column: string) =>
+		["discover", { relation: "experience", column, match: ["青崖"] }] as const;
+	const { call, steps } = await agentOn(await openSearch());
+	const [found] = await call<PatternFinding[]>("find", { patterns: ["青崖"] });
+	assert.deepEqual(found, {
+		pattern: "青崖",
+		phrases: 2,
+		people: 3,
+		descriptionPeople: 0,
+		placePeople: 3,
+		top: [{ name: "公用青崖顾问", people: 2 }],
+		problem: null,
+	});
+	for (const [column, value] of [
+		["company", "公用青崖工作室"],
+		["department", "公用青崖小组"],
+	] as const) {
+		const seen = await call<{ found: NameFinding[] }>(...names(column));
+		assert.deepEqual(seen.found, [
+			{ query: "青崖", people: 3, values: [{ name: value, people: 2 }] },
+		]);
+	}
+	const [mine] = (
+		await call<{ found: NameFinding[] }>("discover", {
+			relation: "experience",
+			column: "company",
+			match: [PERSONAL.name],
+		})
+	).found;
+	assert.deepEqual([mine?.people, mine?.values], [1, []]);
+	const last = steps.at(-1);
+	assert.ok(last?.tool === "discover" && last.discovery.kind === "names");
+	assert.equal(last.discovery.found[0]?.matched, true, "有人写到，只是不列");
+	assert.ok(!JSON.stringify(steps).includes(own));
+
+	const capture = exploreAndCapture([
+		[...names("company")],
+		[...names("department")],
+		["find", { patterns: ["青崖"] }],
+	]);
+	try {
+		const { turnId, compile } = await createTurn(
+			OWNER,
+			{ kind: "sentence", text: "青崖顾问" },
+			UI_ORIGIN,
+		);
+		assert.ok(compile);
+		await launchCompile(compile);
+		const turn = (await loadThread(OWNER, turnId))?.find(
+			(t) => t.id === turnId,
+		);
+		assert.ok(turn?.spec);
+	} finally {
+		capture.stop();
+	}
+	const sent = capture.bodies.join("\n");
+	for (const shared of ["公用青崖顾问", "公用青崖工作室", "公用青崖小组"])
+		assert.ok(sent.includes(shared), `大家都写的「${shared}」照样列出`);
+	for (const secret of [own, PERSONAL.name, PERSONAL.personId])
+		assert.ok(!sent.includes(secret), `请求体里出现了「${secret}」`);
 });
 
 test("接着说的一句话带着之前的对话：前面说过什么、条件怎么变的都在请求里", async () => {

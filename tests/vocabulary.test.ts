@@ -1066,3 +1066,34 @@ test("一轮的时间用完就停：判完的页已经生效，剩下的词留�
 		restore();
 	}
 });
+
+test("只有一个人写过的岗位名不送判，也不作参考词；技能和大家都写的岗位名照送", async () => {
+	await seedTable([]);
+	const titled = (title: string, skills: string[] = []) => [
+		{ kind: "external" as const, months: 12, title, extracted: { skills } },
+	];
+	await seed([
+		{ personId: "v1", name: "合成戊", segments: titled("合成戊的顾问") },
+		{ personId: "v2", name: "合成己", segments: titled("共写顾问") },
+		{ personId: "v3", name: "合成庚", segments: titled("共写顾问") },
+		{
+			personId: "v4",
+			name: "合成辛",
+			segments: titled("顾问建模", ["顾问建模", "顾问测绘"]),
+		},
+	]);
+	const asked: string[] = [];
+	const restore = answerByWord({}, asked);
+	try {
+		await runReview();
+	} finally {
+		restore();
+	}
+	const ours = asked.map(askedWord).filter((word) => word.includes("顾问"));
+	assert.deepEqual([...new Set(ours)].sort(), [
+		"共写顾问",
+		"顾问建模",
+		"顾问测绘",
+	]);
+	assert.ok(!asked.join("\n").includes("合成戊"));
+});

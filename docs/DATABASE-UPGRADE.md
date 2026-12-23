@@ -23,7 +23,7 @@
      - `0007_canonical_condition_tree`：移除旧 `spec.query` 外壳并添加规范化条件树约束；
      - `0008_primitives_hardening`：`person_touch` 补 `recorded_day` 统一有效联系日、`operation_commit` 补 `ops_hash`、`copilot_message` 移除 `running` 状态与旧占位索引、`audit_event` 补全历史 `channel` 并收紧非空约束、`sourcing_list_visible` 复用统一组织谓词；
      - `0009_search_conclusion_hardening`：建立 `conclusion_assess_prefix` 前缀索引（旧版 `assess-v3` 核验结论随用随重验）、将历史条件树中旧 `coalesceBlank` 递归等价升级为统一 `includeNull`；
-     - `0010_unified_experience_routes`：经历可检索的文字增加任职部门与公司，已解析过的经历补回简历原文，尚未解析的经历连上登记的文字（不动 `extract_applied`，已有核验结论照旧有效）。不改 `search_turn`：按词排除默认只看任职记录、岗位与技能，这条限制在执行时推导，历史条件不会因新增来源多排除人。需要扫一遍全部经历，请在停写窗口执行。
+     - `0010_unified_experience_routes`：经历可检索的文字增加任职部门与公司，已解析过的经历补回简历原文，尚未解析的经历连上登记的文字（不动 `extract_applied`，已有核验结论照旧有效）。不改 `search_turn`：按词排除默认只看任职记录、岗位与技能，这条限制在执行时推导，历史条件不会因新增来源多排除人。需要扫一遍全部经历，请在停写窗口执行。同一版起词表整理不再送判只有一个人写过的岗位名，还在排队的词会作废后重新收集，已判过的词不重判。
 3. **升级历史搜索条件树**：若 `0007` 提示库中存在旧 SQL/关键词格式搜索条件，运行幂等转换脚本并核验约束：
 
    ```bash
