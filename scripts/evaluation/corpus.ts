@@ -81,8 +81,38 @@ export async function evaluateReview(cases: Question[][], report: Report) {
 	const results: unknown[][] = [];
 	const version = reviewVersion();
 	for (const questions of cases) {
-		await pool.query("delete from review_word");
-		await pool.query("delete from conclusion where kind='review'");
+		const words = [
+			...new Set(
+				questions.flatMap((q) => [q.word, ...q.near.map((one) => one.word)]),
+			),
+		];
+		await withTransaction(async (client) => {
+			await client.query("delete from review_word");
+			await client.query("delete from conclusion where kind='review'");
+			await client.query("delete from person");
+			await client.query("delete from phrase");
+			if (words.length === 0) return;
+			// 领题走线上同一套分享资格核对：在临时验收库里把待测词挂成已脱敏技能边。
+			await client.query("insert into person(person_id) values('eval-review')");
+			await client.query(
+				`insert into profile_source(id,person_id,source_kind,visibility,org_path,active,captured_day,name)
+				 values('eval-review','eval-review','hris','org','',true,current_date,'验收样例')`,
+			);
+			const { rows } = await client.query<{ id: number }>(
+				`insert into experience(source_id,person_id,kind,unemployed,title,company,description,start_date,months)
+				 values('eval-review','eval-review','external',false,'','','',date '2020-01-01',1) returning id`,
+			);
+			const experienceId = rows[0]?.id;
+			await client.query(
+				"insert into phrase(text) select unnest($1::text[]) on conflict(text_key) do nothing",
+				[words],
+			);
+			await client.query(
+				`insert into experience_phrase(experience_id,route,phrase_id)
+				 select $2,'skill',p.id from phrase p where p.text = any($1::text[])`,
+				[words, experienceId],
+			);
+		});
 		await collect(pool, version, questions);
 		let after: number | null = 0;
 		while (after !== null)

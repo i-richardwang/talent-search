@@ -931,4 +931,26 @@ describe("算法、定价与外卖一起搜", () => {
 			assert.ok(kept.includes(id), id);
 		assert.ok(!kept.includes("DINE-SPLIT"));
 	});
+
+	test("含扩展汉字、SQL 字符数未超但 JS UTF-16 长度超限的名称不进联想", async () => {
+		const astral = "𠮷"; // 1 个 Unicode 码点，2 个 UTF-16 码元
+		const tooLongTitle = `扩展岗${astral.repeat(30)}`; // 33 码点 <= 40，但 JS 长度 63 > 40
+		const tooLongCompany = `扩展厂${astral.repeat(60)}`; // 63 码点 <= 99，但 JS 长度 123 > 99
+		await seed([
+			{
+				personId: "ASTRAL-1",
+				name: "合成扩展字",
+				segments: [
+					{
+						kind: "external",
+						months: 12,
+						company: tooLongCompany,
+						title: tooLongTitle,
+					},
+				],
+			},
+		]);
+		assert.deepEqual(await suggest("all", "what", "扩展岗"), []);
+		assert.deepEqual(await suggest("all", "company", "扩展厂"), []);
+	});
 });

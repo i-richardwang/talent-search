@@ -39,6 +39,13 @@ describe("一行查询语法", () => {
 			experience({ company: ["字节", "腾讯"], mode: "boost" }),
 			experience({ department: ["推荐平台部"] }),
 		]);
+		assert.deepEqual(
+			parseQuery("industry:消费\\/零售,industry:消费\\/零售/外卖"),
+			[
+				experience({ industry: ["消费/零售"] }),
+				experience({ industry: ["消费/零售", "外卖"] }),
+			],
+		);
 	});
 
 	test("人的条件自成一条，写 >= 就是及以上；认不出的键就是经历词里的字", () => {

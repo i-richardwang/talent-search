@@ -2501,6 +2501,7 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 				('S1', 'P1', 'external', false, '2021-01-01', '合成科技', '', '', '算法工程师', '', '', '', '没解析的原文', 12, 'text', null),
 				('S1', 'P1', 'external', false, '2020-01-01', '', '', '', '产品经理', '', '', '', '', 12, null, null),
 				('S1', 'P1', 'external', true, '2019-01-01', '', '', '', '待业', '', '', '', '', 12, 'extract-v1:甲', 'align-v1:甲');
+			insert into term (word, canonical, reviewed_at) values ('历史词', '历史词', now());
 			insert into phrase (text) values ('运营 · 商家｜运营经理'), ('算法工程师'), ('动态定价'), ('没解析的原文');
 			insert into experience_phrase (experience_id, route, phrase_id, engagement)
 				select r.id, r.route, p.id, r.engagement from (values
@@ -2565,9 +2566,13 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		assert.deepEqual(await verdicts(), [{ id: 3, output: VERDICT }]);
 	});
 
-	test("升级后：搜索记录里的条件一字不动", async () => {
+	test("升级后：搜索记录里的条件一字不动，历史词条保守标为非模型起名", async () => {
 		assert.deepEqual(await owned("select spec from search_turn"), [
 			{ spec: SPEC },
 		]);
+		assert.deepEqual(
+			await owned("select word, coined from term where word = '历史词'"),
+			[{ word: "历史词", coined: false }],
+		);
 	});
 });

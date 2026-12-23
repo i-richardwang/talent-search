@@ -1499,6 +1499,8 @@ export const term = pgTable(
 		aliasSentBack: boolean("alias_sent_back").notNull().default(false),
 		parent: text("parent").references((): AnyPgColumn => term.word),
 		excluded: boolean("excluded").notNull().default(false),
+		/** 仅判定方凭空起出的上位名置 true，与语料里原样登记的词区分。 */
+		coined: boolean("coined").notNull().default(false),
 		reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
 	},
 	(t) => [

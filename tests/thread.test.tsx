@@ -531,6 +531,22 @@ describe("检索人才库的过程", () => {
 			assert.deepEqual(internalWordsIn(lines.join("")), []);
 		});
 
+		test("既有零命中项又整体人太多时，两条原因一并给出", () => {
+			const lines = probed({
+				conditions: [
+					{ ...must, label: "本科及以上", people: 300 },
+					{ mode: "boost", label: "量子炼金", people: 0 },
+				],
+				total: null,
+				tooBroad: true,
+			});
+			assert.deepEqual(lines, [
+				"人才库中没有符合「量子炼金」的人",
+				"合起来人太多，名单出不来",
+			]);
+			assert.deepEqual(internalWordsIn(lines.join("")), []);
+		});
+
 		test("每一项都找得到、确认完了合起来没有人：说出来，AI 接着改条件", () => {
 			assert.deepEqual(
 				probed({

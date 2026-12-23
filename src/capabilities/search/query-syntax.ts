@@ -25,6 +25,25 @@ const PART_SPLIT = /\s+/;
 const VALUE_SPLIT = "/";
 const AT_LEAST = ">=";
 
+/** 用 `/` 分隔并列取值；值本身含 `/` 时写 `\/`（如 `industry:消费\/零售`）。 */
+function splitValues(raw: string): string[] {
+	const out: string[] = [];
+	let current = "";
+	for (let i = 0; i < raw.length; i++) {
+		if (raw[i] === "\\" && raw[i + 1] === VALUE_SPLIT) {
+			current += VALUE_SPLIT;
+			i++;
+		} else if (raw[i] === VALUE_SPLIT) {
+			out.push(current);
+			current = "";
+		} else {
+			current += raw[i];
+		}
+	}
+	out.push(current);
+	return out;
+}
+
 const EXPERIENCE_KEYS = [
 	"company",
 	"department",
@@ -53,9 +72,9 @@ function conditionOf(group: string): QueryCondition | null {
 		const field = PERSON_FIELDS.find((f) => f === key);
 		if (field) person = { field, raw };
 		else if (key === "kind" || key === "minMonths")
-			fields[key] = raw.split(VALUE_SPLIT)[0];
+			fields[key] = splitValues(raw)[0];
 		else if ((EXPERIENCE_KEYS as readonly string[]).includes(key))
-			fields[key] = raw.split(VALUE_SPLIT);
+			fields[key] = splitValues(raw);
 		else words.push(part);
 	}
 	const { field, raw } = person ?? {};
@@ -66,12 +85,12 @@ function conditionOf(group: string): QueryCondition | null {
 					field,
 					...(raw.startsWith(AT_LEAST)
 						? { atLeast: raw.slice(AT_LEAST.length) }
-						: { values: raw.split(VALUE_SPLIT) }),
+						: { values: splitValues(raw) }),
 				})
 			: experienceCondition({
 					...(fields as ExperienceFields),
 					...shared,
-					...(words.length > 0 && { what: words.join(" ").split(VALUE_SPLIT) }),
+					...(words.length > 0 && { what: splitValues(words.join(" ")) }),
 				});
 	if (!condition) throw new DomainError(`「${group.trim()}」不成一条条件`);
 	return condition;

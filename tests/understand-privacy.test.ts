@@ -306,3 +306,106 @@ test("纯净寻才形态下理解流程同样不泄露姓名工号，且提示�
 				assert.ok(!body.includes(secret), `请求体里出现了「${secret}」`);
 	});
 });
+
+test("只有一人写过的自由填写目录取值不进入首轮提示词与 discover，两人共有的正常列出", async () => {
+	const PERSONAL = { name: "龙骧戊", personId: "ZQ7307" };
+	const own = `${PERSONAL.name}${PERSONAL.personId}`;
+	await seed([
+		{
+			...PERSONAL,
+			education: "本科",
+			recruitment: `${own}内推`,
+			schoolTier: `${own}特有档`,
+			segments: [
+				{
+					kind: "external",
+					months: 12,
+					company: "星河科技",
+					title: "架构师",
+					companyTag: `${own}标签`,
+				},
+			],
+		},
+		...["ZQ7308", "ZQ7309"].map((personId, i) => ({
+			personId,
+			name: `龙骧共有${i}`,
+			education: "本科",
+			recruitment: "公用内推渠道",
+			schoolTier: "公用学校档",
+			segments: [
+				{
+					kind: "external" as const,
+					months: 12,
+					company: "星河科技",
+					title: "架构师",
+					companyTag: "公用公司档",
+				},
+			],
+		})),
+	]);
+	await pool.query(
+		`update experience set company_meta = jsonb_set(coalesce(company_meta, '{}'::jsonb), '{nature}', to_jsonb($2::text))
+		 where person_id = $1`,
+		[PERSONAL.personId, `${own}性质`],
+	);
+	await pool.query(
+		`update experience set company_meta = jsonb_set(coalesce(company_meta, '{}'::jsonb), '{nature}', '"公用性质"'::jsonb)
+		 where person_id in ('ZQ7308', 'ZQ7309')`,
+	);
+	await pool.query(
+		`insert into employee_record (person_id, stream, period_start, value) values
+		 ($1, 'hipo', '2025-02-01', $2),
+		 ('ZQ7308', 'hipo', '2025-02-01', '公用状态'),
+		 ('ZQ7309', 'hipo', '2025-02-01', '公用状态')`,
+		[PERSONAL.personId, `${own}状态`],
+	);
+
+	const { discover } = await import("#/capabilities/search/discover");
+	for (const [relation, column, shared, stream] of [
+		["person", "recruitment", "公用内推渠道", undefined],
+		["person", "school_tier", "公用学校档", undefined],
+		["education", "school_tier", "公用学校档", undefined],
+		["experience", "company_tag", "公用公司档", undefined],
+		["experience", "company_nature", "公用性质", undefined],
+		["status", "value", "公用状态", "hipo"],
+	] as const) {
+		const res = await discover("all", { relation, column, stream });
+		assert.equal(res.kind, "values", `${relation}.${column}`);
+		if (res.kind !== "values") continue;
+		const names = res.values.map((v) => v.name);
+		assert.ok(names.includes(shared), `${relation}.${column} 应列出共有取值`);
+		assert.ok(
+			!names.some((n) => n.includes(own)),
+			`${relation}.${column} 泄露了单人取值：${names.join("、")}`,
+		);
+	}
+
+	const capture = exploreAndCapture();
+	try {
+		const { turnId, compile } = await createTurn(
+			OWNER,
+			{ kind: "sentence", text: "推荐系统" },
+			UI_ORIGIN,
+		);
+		assert.ok(compile);
+		await launchCompile(compile);
+		const turn = (await loadThread(OWNER, turnId))?.find(
+			(t) => t.id === turnId,
+		);
+		assert.ok(turn?.spec);
+	} finally {
+		capture.stop();
+	}
+	const first = capture.bodies[0] ?? "";
+	for (const shared of [
+		"公用内推渠道",
+		"公用学校档",
+		"公用公司档",
+		"公用性质",
+		"公用状态",
+	])
+		assert.ok(first.includes(shared), `首轮提示词应含共有取值「${shared}」`);
+	for (const body of capture.bodies)
+		for (const secret of [own, PERSONAL.name, PERSONAL.personId])
+			assert.ok(!body.includes(secret), `首轮请求体泄露了「${secret}」`);
+});

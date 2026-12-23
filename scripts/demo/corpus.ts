@@ -403,11 +403,20 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		canonical: string,
 		parent: string | null = null,
 		excluded = false,
-	) => ({ canonical, parent, excluded, aliasSentBack: false, reviewedAt });
+		coined = false,
+	) => ({
+		canonical,
+		parent,
+		excluded,
+		coined,
+		aliasSentBack: false,
+		reviewedAt,
+	});
 	for (const link of links)
 		if (shortRoutes.has(link.route)) terms.set(link.text, decision(link.text));
 	for (const [parent, children] of Object.entries(vocabulary.groups)) {
-		if (!terms.has(parent)) terms.set(parent, decision(parent));
+		if (!terms.has(parent))
+			terms.set(parent, decision(parent, null, false, true));
 		for (const child of children) {
 			const existing = terms.get(child);
 			if (existing?.parent)
@@ -421,13 +430,14 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		terms.set(word, decision(word, null, true));
 	validate(terms);
 	await c.query(
-		`insert into term(word,canonical,parent,excluded,reviewed_at)
-		select *,$5 from unnest($1::text[],$2::text[],$3::text[],$4::bool[])`,
+		`insert into term(word,canonical,parent,excluded,coined,reviewed_at)
+		select *,$6 from unnest($1::text[],$2::text[],$3::text[],$4::bool[],$5::bool[])`,
 		[
 			[...terms.keys()],
 			[...terms.values()].map((t) => t.canonical),
 			[...terms.values()].map((t) => t.parent),
 			[...terms.values()].map((t) => t.excluded),
+			[...terms.values()].map((t) => t.coined),
 			reviewedAt,
 		],
 	);

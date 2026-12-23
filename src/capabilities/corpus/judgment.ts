@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import { BLIND_MIN_PEOPLE } from "#/kernel/trust-zones";
 import { saveConclusions } from "#/platform/db/conclusion";
 import type { Queryable } from "#/platform/db/transaction";
 import type { Report } from "./report";
@@ -46,6 +47,29 @@ const COLUMNS =
 const ANSWERED = `c.kind = 'review' and c.fn_version = r.fn_version and c.input_key = r.input_key`;
 const ANSWER = `conclusion c on ${ANSWERED}`;
 
+/**
+ * 当前可以交进 blind 的词表口径：至少 BLIND_MIN_PEOPLE 人亲手写过、由判定方凭空起出（term.coined），
+ * 或从已脱敏原文里抽出的技能。收词、领题与清理陈旧队列共用这一份。
+ */
+export const SHAREABLE = `u.writers >= ${BLIND_MIN_PEOPLE}
+	or coalesce(t.coined, false)
+	or exists (
+		select from phrase p join experience_phrase ep on ep.phrase_id = p.id and ep.route = 'skill'
+		where p.text_key = md5(u.word))`;
+
+const SHAREABLE_WORDS = `shareable as (
+	select u.word
+	from term_in_use u
+	left join term t on t.word = u.word
+	where ${SHAREABLE}
+)`;
+
+const ROW_SHAREABLE = `exists (select from shareable s where s.word = r.word)
+	and not exists (
+		select from jsonb_array_elements(r.near) n
+		where not exists (select from shareable s where s.word = n ->> 'word')
+	)`;
+
 function pending(row: Row): Pending {
 	return {
 		collectedAt: row.collected_at,
@@ -59,7 +83,7 @@ function pending(row: Row): Pending {
 	};
 }
 
-/** 还没有判定的词，按编号从 after 之后取。 */
+/** 还没有判定且词与参考词当下仍满足分享资格的词，按编号从 after 之后取。 */
 export async function openWords(
 	client: Queryable,
 	fnVersion: string,
@@ -67,9 +91,12 @@ export async function openWords(
 	after = 0,
 ): Promise<Pending[]> {
 	const { rows } = await client.query<Row>(
-		`select ${COLUMNS}
+		`with ${SHAREABLE_WORDS}
+		 select ${COLUMNS}
 		 from review_word r
-		 where r.fn_version = $1 and r.id > $2 and not exists (select from conclusion c where ${ANSWERED})
+		 where r.fn_version = $1 and r.id > $2
+		   and not exists (select from conclusion c where ${ANSWERED})
+		   and ${ROW_SHAREABLE}
 		 order by r.id limit $3`,
 		[fnVersion, after, limit ?? null],
 	);
@@ -150,18 +177,28 @@ export async function submitPlacement(
 	return saved.size ? "accepted" : "taken";
 }
 
-/** 判定标准换版后旧队列作废；旧版的结论留在结论表里，新版读不到它们。 */
+/** 判定标准换版后旧队列作废；未作答但词或参考词已不再满足分享门槛的陈旧问题一并移出，由收词重算。 */
 export async function discardStale(
 	client: Queryable,
 	report: Report,
 	fnVersion: string,
 ): Promise<void> {
-	const { rowCount } = await client.query(
+	const { rowCount: outdated } = await client.query(
 		"delete from review_word where fn_version <> $1",
 		[fnVersion],
 	);
-	if (rowCount)
-		report(`  ${rowCount} 个词的判定标准已更新，已作废并按新标准重收`);
+	if (outdated)
+		report(`  ${outdated} 个词的判定标准已更新，已作废并按新标准重收`);
+	const { rowCount: unshareable } = await client.query(
+		`with ${SHAREABLE_WORDS}
+		 delete from review_word r
+		 where r.fn_version = $1
+		   and not exists (select from conclusion c where ${ANSWERED})
+		   and not (${ROW_SHAREABLE})`,
+		[fnVersion],
+	);
+	if (unshareable)
+		report(`  ${unshareable} 个待判词或参考词不再满足分享门槛，已移出队列`);
 }
 
 /** 已有判定、还没生效的词，按编号取一批并锁住队列行。 */

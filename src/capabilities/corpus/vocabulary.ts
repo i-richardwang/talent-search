@@ -1,7 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { setImmediate } from "node:timers/promises";
 import type { Rejudge } from "#/kernel/task";
-import { BLIND_MIN_PEOPLE } from "#/kernel/trust-zones";
 import { pool } from "#/platform/db";
 import { termLock } from "#/platform/db/locks";
 import { SHORT_ROUTES } from "#/platform/db/schema";
@@ -17,6 +16,7 @@ import {
 	type Question,
 	remove,
 	retract,
+	SHAREABLE,
 } from "./judgment";
 import type { Report } from "./report";
 import { reviewVersion } from "./review-guide";
@@ -42,9 +42,10 @@ export async function read(client: Queryable): Promise<Table> {
 		alias_sent_back: boolean;
 		parent: string | null;
 		excluded: boolean;
+		coined: boolean;
 		reviewed_at: Date | null;
 	}>(
-		"select word, canonical, alias_sent_back, parent, excluded, reviewed_at from term",
+		"select word, canonical, alias_sent_back, parent, excluded, coined, reviewed_at from term",
 	);
 	const table: Table = new Map(
 		rows.map((row) => [
@@ -53,6 +54,7 @@ export async function read(client: Queryable): Promise<Table> {
 				canonical: row.canonical,
 				aliasSentBack: row.alias_sent_back,
 				excluded: row.excluded,
+				coined: row.coined,
 				parent: row.parent,
 				reviewedAt: row.reviewed_at,
 			},
@@ -66,13 +68,14 @@ export async function read(client: Queryable): Promise<Table> {
 async function write(client: Queryable, decisions: [string, Decision][]) {
 	if (decisions.length === 0) return;
 	await client.query(
-		`insert into term (word, canonical, parent, excluded, reviewed_at, alias_sent_back)
+		`insert into term (word, canonical, parent, excluded, coined, reviewed_at, alias_sent_back)
 		 select * from unnest(
-		   $1::text[], $2::text[], $3::text[], $4::boolean[], $5::timestamptz[], $6::boolean[])
+		   $1::text[], $2::text[], $3::text[], $4::boolean[], $5::boolean[], $6::timestamptz[], $7::boolean[])
 		 on conflict (word) do update
 		 set canonical = excluded.canonical,
 		     parent = excluded.parent,
 		     excluded = excluded.excluded,
+		     coined = excluded.coined,
 		     reviewed_at = excluded.reviewed_at,
 		     alias_sent_back = excluded.alias_sent_back`,
 		[
@@ -80,6 +83,7 @@ async function write(client: Queryable, decisions: [string, Decision][]) {
 			decisions.map(([, decision]) => decision.canonical),
 			decisions.map(([, decision]) => decision.parent),
 			decisions.map(([, decision]) => decision.excluded),
+			decisions.map(([, decision]) => decision.coined),
 			decisions.map(([, decision]) => decision.reviewedAt),
 			decisions.map(([, decision]) => decision.aliasSentBack),
 		],
@@ -87,14 +91,6 @@ async function write(client: Queryable, decisions: [string, Decision][]) {
 }
 
 type Word = Member & { writers: number };
-
-/**
- * 交给判定方的词，待判词与参考词都从这里取。技能是从遮过姓名的文字里抽出来的；岗位名是原样登记的，
- * 只有一个人写过的可能带着他的姓名，不交出去。
- */
-const SHAREABLE = `u.writers = 0 or u.writers >= ${BLIND_MIN_PEOPLE} or exists (
-	select from phrase p join experience_phrase ep on ep.phrase_id = p.id and ep.route = 'skill'
-	where p.text_key = md5(u.word))`;
 
 async function vocabulary(client: Queryable) {
 	const { rows } = await client.query<Word & { alias: boolean }>(

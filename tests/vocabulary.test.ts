@@ -515,7 +515,7 @@ describe("判定交给外部", () => {
 			await connection.query("delete from review_word");
 			await connection.query(
 				`insert into review_word (fn_version, word, people, writers, near, collected_at)
-				 values ($1, '陈年词', 3, 3, '[{"word":"陈年写法","people":2}]'::jsonb,
+				 values ($1, 'Python', 2, 2, '[{"word":"Java","people":1}]'::jsonb,
 				         now() - interval '30 days')`,
 				[reviewVersion()],
 			);
@@ -523,8 +523,14 @@ describe("判定交给外部", () => {
 			connection.release();
 		}
 		await runReview();
-		assert.ok(await openWord("陈年词"), "收了一个月的词还在队列里");
-		await pool.query("delete from review_word where word = '陈年词'");
+		const kept = await openWord("Python");
+		assert.ok(kept, "收了一个月、当下仍满足分享资格的词还在队列里");
+		assert.ok(
+			Date.now() - kept.collectedAt.getTime() > 20 * 86_400_000,
+			"原样留着，不是删了重收",
+		);
+		await pool.query("delete from review_word where word = 'Python'");
+		await runReview();
 	});
 
 	test("判定方起的名字也要判一次，人数按它下面的人算", async () => {
@@ -666,6 +672,7 @@ describe("判定交给外部", () => {
 				{
 					canonical: "Java",
 					aliasSentBack: false,
+					coined: false,
 					excluded: true,
 					parent: null,
 					reviewedAt: undefined,
@@ -785,6 +792,19 @@ describe("退回重新判定", () => {
 	test("旧别名改归另一项，分批和逆序生效都不会把旧项带过去", async () => {
 		const { collect } = await import("#/capabilities/corpus/judgment");
 		const { applyJudgments } = await import("#/capabilities/corpus/vocabulary");
+		await seed([
+			{
+				personId: "alias-rejudge-1",
+				name: "合成别名重判人",
+				segments: [
+					{
+						kind: "external",
+						months: 12,
+						extracted: { skills: ["甲", "乙", "丙", "丁"] },
+					},
+				],
+			},
+		]);
 		for (const order of [
 			["甲", "乙"],
 			["乙", "甲"],
@@ -874,6 +894,19 @@ describe("退回重新判定", () => {
 
 	test("同一个队列问题复用回答，人工退回后的新问题重新问，模型看到的文字不变", async () => {
 		await seedTable([["合成纠错能力", "合成纠错能力", JUDGED]]);
+		await seed([
+			{
+				personId: "retry-1",
+				name: "合成纠错人",
+				segments: [
+					{
+						kind: "external",
+						months: 12,
+						extracted: { skills: ["合成纠错能力"] },
+					},
+				],
+			},
+		]);
 		const { collect } = await import("#/capabilities/corpus/judgment");
 		const { judged } = await import("#/capabilities/corpus/judgment");
 		const prompts: string[] = [];
@@ -916,6 +949,19 @@ describe("退回重新判定", () => {
 		await seedTable([
 			["培训", "培训", JUDGED],
 			["Java", "Java", JUDGED],
+		]);
+		await seed([
+			{
+				personId: "rejudge-1",
+				name: "合成退回人",
+				segments: [
+					{
+						kind: "external",
+						months: 12,
+						extracted: { skills: ["培训", "Java"] },
+					},
+				],
+			},
 		]);
 		const { collect } = await import("#/capabilities/corpus/judgment");
 		const connection = await client();
@@ -989,6 +1035,19 @@ describe("退回重新判定", () => {
 
 test("内置判定方读到 invalid 后可修正同一词，首份有效回答进入队列", async () => {
 	await seedTable([]);
+	await seed([
+		{
+			personId: "invalid-retry-1",
+			name: "合成修正人",
+			segments: [
+				{
+					kind: "external",
+					months: 12,
+					extracted: { skills: ["样例词"] },
+				},
+			],
+		},
+	]);
 	const { collect, judged } = await import("#/capabilities/corpus/judgment");
 	const connection = await client();
 	let attempts = 0;
@@ -1096,4 +1155,105 @@ test("只有一个人写过的岗位名不送判，也不作参考词；技能�
 		"顾问测绘",
 	]);
 	assert.ok(!asked.join("\n").includes("合成戊"));
+});
+
+test("失去直接写法的历史标准词（coined=false）不会借 writers=0 重新进 blind，哪怕退回重判", async () => {
+	await seedTable([
+		["历史单人顾问A", "历史单人顾问A", JUDGED],
+		["子顾问B", "子顾问B", JUDGED, "历史单人顾问A"],
+		["别名顾问C", "历史单人顾问A", JUDGED],
+	]);
+	const titled = (title: string) => [
+		{ kind: "external" as const, months: 12, title },
+	];
+	// 历史单人顾问A 已没有任何经历在写（writers = 0），但通过子词与别名仍在 term_in_use 里（people >= 2）。
+	await seed([
+		{ personId: "leg-1", name: "合成历史甲", segments: titled("子顾问B") },
+		{ personId: "leg-2", name: "合成历史乙", segments: titled("子顾问B") },
+		{ personId: "leg-3", name: "合成历史丙", segments: titled("别名顾问C") },
+		{ personId: "leg-4", name: "合成历史丁", segments: titled("别名顾问C") },
+		{ personId: "leg-5", name: "合成历史戊", segments: titled("新顾问D") },
+		{ personId: "leg-6", name: "合成历史己", segments: titled("新顾问D") },
+	]);
+	const asked: string[] = [];
+	const restore = answerByWord(
+		{
+			新顾问D: { why: "归入上位", kind: "属于", target: "凭空起的顾问上位" },
+			凭空起的顾问上位: { why: "独立", kind: "自成一项", target: "" },
+		},
+		asked,
+	);
+	try {
+		await runReview({
+			scope: "term",
+			word: "历史单人顾问A",
+			branch: false,
+		});
+		// 第二轮验证：凭空起出的上位名（coined=true, writers=0）照样会进队列判一次。
+		await runReview();
+	} finally {
+		restore();
+	}
+	assert.ok(
+		!asked.join("\n").includes("历史单人顾问A"),
+		`历史单人标准词绝不能进 blind：${asked.join("\n---\n")}`,
+	);
+	assert.ok(
+		asked.some((prompt) => askedWord(prompt) === "凭空起的顾问上位"),
+		"判定方凭空起出的上位名（coined=true）照样能判一次",
+	);
+});
+
+test("已入队的词或参考词后来掉到只剩一人时，领题立刻拦下，下一轮清理并按新参考词重收", async () => {
+	const before = process.env.REVIEW_JUDGE;
+	process.env.REVIEW_JUDGE = "external";
+	try {
+		await seedTable([]);
+		const titled = (title: string) => [
+			{ kind: "external" as const, months: 12, title },
+		];
+		await seed([
+			{ personId: "drop-1", name: "合成撤甲", segments: titled("星海调度岗") },
+			{ personId: "drop-2", name: "合成撤乙", segments: titled("星海调度岗") },
+			{ personId: "drop-3", name: "合成撤丙", segments: titled("星海调度台") },
+			{ personId: "drop-4", name: "合成撤丁", segments: titled("星海调度台") },
+		]);
+		await runReview();
+		const initialTarget = await openWord("星海调度岗");
+		const initialPeer = await openWord("星海调度台");
+		assert.ok(initialTarget);
+		assert.ok(initialPeer);
+		assert.ok(
+			initialPeer.near.some((one) => one.word === "星海调度岗"),
+			"入队时两词互为参考词",
+		);
+
+		// 删掉其中一个写「星海调度岗」的人：现在只剩 1 人写，立刻不再满足分享门槛。
+		await pool.query("delete from person where person_id = 'drop-2'");
+		const { claimReviewBatch } = await import(
+			"#/capabilities/corpus/work-queue"
+		);
+		const claimed = await claimReviewBatch(200);
+		assert.ok(
+			!claimed.words.some(
+				(w) =>
+					w.word === "星海调度岗" ||
+					w.near.some((n) => n.word === "星海调度岗"),
+			),
+			"未等下一轮整理，领题就已经把失效待判词和带失效参考词的行都拦下",
+		);
+		assert.equal(await openWord("星海调度岗"), undefined);
+		assert.equal(await openWord("星海调度台"), undefined);
+
+		// 下一轮整理清理陈旧行后，「星海调度台」按当下干净的参考词重收且生成新 inputKey；「星海调度岗」不再入队。
+		await runReview();
+		assert.equal(await openWord("星海调度岗"), undefined);
+		const refreshed = await openWord("星海调度台");
+		assert.ok(refreshed, "仍满足门槛的词已按新参考词重新入队");
+		assert.ok(!refreshed.near.some((one) => one.word === "星海调度岗"));
+		assert.notEqual(refreshed.inputKey, initialPeer.inputKey);
+	} finally {
+		if (before === undefined) delete process.env.REVIEW_JUDGE;
+		else process.env.REVIEW_JUDGE = before;
+	}
 });

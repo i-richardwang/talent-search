@@ -1,6 +1,9 @@
 -- 0010_unified_experience_routes：一段经历里核验读得到的文字，全部搜得到。
 -- experience_phrase：来源多出任职部门与公司；已解析过的经历补回简历原文，还没解析的经历也连上登记的文字。
 --   extract_applied 不动：它在核验结论的内容指纹里，改了已有结论会全部失配。
+-- term.coined：记录该标准词是否由判定方凭空起出；历史词保守置 false，免得失去原文的旧单人岗位名被误当成上位词。
+
+ALTER TABLE "term" ADD COLUMN "coined" boolean NOT NULL DEFAULT false;
 
 ALTER TABLE "experience_phrase" DROP CONSTRAINT "experience_phrase_route_valid_8";
 ALTER TABLE "experience_phrase" ADD CONSTRAINT "experience_phrase_route_valid_9" CHECK ("experience_phrase"."route" in ('role', 'title', 'description', 'skill', 'department', 'company'));

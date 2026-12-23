@@ -189,6 +189,33 @@ describe("看目录", () => {
 			{ query: "星河", people: 3, values: [{ name: "仓储中台", people: 2 }] },
 			"路径里含「星河事业部」的给末级部门名；只有一个人的「推荐中台」只计人数",
 		);
+		const { pool } = await import("#/platform/db");
+		await seed([
+			{
+				personId: "NULL-DEPT-1",
+				name: "合成无末级甲",
+				segments: [{ months: 12, departmentPath: "空末级事业部/一组" }],
+			},
+			{
+				personId: "NULL-DEPT-2",
+				name: "合成无末级乙",
+				segments: [{ months: 12, departmentPath: "空末级事业部/一组" }],
+			},
+		]);
+		try {
+			const [pathOnly] = await lookupNames("all", "department", [
+				"空末级事业部",
+			]);
+			assert.deepEqual(
+				pathOnly,
+				{ query: "空末级事业部", people: 2, values: [] },
+				"只有部门路径没有末级部门名时，人数照算，values 里不出 null",
+			);
+		} finally {
+			await pool.query(
+				"delete from person where person_id in ('NULL-DEPT-1', 'NULL-DEPT-2')",
+			);
+		}
 	});
 
 	test("学校名按包含匹配；匹配不到的是 0", async () => {
@@ -363,16 +390,16 @@ describe("看目录", () => {
 			await pool.query("delete from record_stream");
 		}
 	});
-	test("状态流的取值和评级流走同一条路：按人数列出每个取值，总览里也带上", async () => {
+	test("状态流的取值和评级流走同一条路：只列多人共有的取值，总览里也带上", async () => {
 		const { pool } = await import("#/platform/db");
 		await seedStream({
 			stream: "hipo",
 			kind: "status",
 			label: "高潜",
-			records: ["A0", "A1", "A2"].map((personId, i) => ({
+			records: ["A0", "A1", "A2", "A3", "A4", "A5"].map((personId, i) => ({
 				personId,
 				periodStart: "2025-01-01",
-				value: i === 0 ? "观察" : "高潜",
+				value: i === 0 ? "单人状态" : i < 3 ? "观察" : "高潜",
 			})),
 		});
 		try {
@@ -386,8 +413,8 @@ describe("看目录", () => {
 					kind: "values",
 					subject: "高潜的状态",
 					values: [
-						{ name: "高潜", people: 2 },
-						{ name: "观察", people: 1 },
+						{ name: "高潜", people: 3 },
+						{ name: "观察", people: 2 },
 					],
 				},
 			);

@@ -308,7 +308,11 @@ describe("提交判定", () => {
 				personId: "R001",
 				name: "甲",
 				segments: [
-					{ kind: "external", months: 12, extracted: { skills: ["数据分析"] } },
+					{
+						kind: "external",
+						months: 12,
+						extracted: { skills: ["数据分析", "数据分析工作"] },
+					},
 				],
 			},
 		]);

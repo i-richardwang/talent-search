@@ -7,7 +7,11 @@ import { columnOf, rankOf } from "#/kernel/search/catalog";
 import type { NameField } from "#/kernel/search/condition-label";
 import { MIN_TERM_LEN } from "#/kernel/search/fields";
 import type { Vocabulary } from "#/kernel/search/intent";
-import { KEYWORD_RULES, type KeywordField } from "#/kernel/search/keywords";
+import {
+	KEYWORD_RULES,
+	type KeywordField,
+	parseKeyword,
+} from "#/kernel/search/keywords";
 import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import type { SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome, Suggestion } from "#/kernel/search/result";
@@ -128,7 +132,7 @@ export async function lookupNames(
 			).rows;
 			const shown = await store.execute<Matched>(sql`
 				select name, count(distinct person_id)::int as people
-				from (${matched}) m group by name
+				from (${matched}) m where name is not null group by name
 				having count(distinct person_id) >= ${BLIND_MIN_PEOPLE}
 				order by people desc, name limit ${MAX_TO_SHOW}`);
 			out.push({ query: name, people: people?.n ?? 0, values: shown.rows });
@@ -137,16 +141,23 @@ export async function lookupNames(
 	});
 }
 
+/**
+ * 枚举一列的取值与人数，结果供查询理解使用（blind 区）。
+ * 只有系统封闭字典或受 scale 约束的有序档位可单人列出；来源自由填写的列须满足 BLIND_MIN_PEOPLE。
+ */
 export async function valuesOf(
 	store: DbExecutor,
 	relation: string,
 	column: string,
 	stream?: string,
 ): Promise<Matched[]> {
+	const declared = columnOf(relation, column);
 	const col = sql`t.${sql.identifier(column)}`;
 	const rank = rankOf(relation, column);
+	const closed =
+		declared?.values === "closed" || declared?.values === "ordinal";
 	const value =
-		columnOf(relation, column)?.type === "text[]"
+		declared?.type === "text[]"
 			? sql`unnest(${col})`
 			: sql`(values (${col}::text))`;
 	const { rows } = await store.execute<Matched>(sql`
@@ -158,6 +169,7 @@ export async function valuesOf(
 			sql`, `,
 		)}) ${stream ? sql`and t.stream = ${stream}` : sql``}
 		group by 1
+		${closed ? sql`` : sql`having count(distinct t.person_id) >= ${BLIND_MIN_PEOPLE}`}
 		order by ${rank ? sql`min(t.${sql.identifier(rank)}), ` : sql``}people desc, name`);
 	return rows;
 }
@@ -253,8 +265,11 @@ async function abilitiesLike(
 		group by 1
 		order by lead desc, people desc, value
 		limit ${SUGGEST_MAX}`);
-	// 实际检索按字面包含且扩展同义词，短语聚合人数与检索结果不一致，故不返回单条人数
-	return rows.map((r) => ({ field: "what", value: r.value, people: null }));
+	// 实际检索按字面包含且扩展同义词，短语聚合人数与检索结果不一致，故不返回单条人数；
+	// SQL length 按字符计数，最终再用 parseKeyword 按 JS 长度与词面规则把关。
+	return rows
+		.filter((r) => parseKeyword("what", r.value) !== undefined)
+		.map((r) => ({ field: "what", value: r.value, people: null }));
 }
 
 /** 名字里含这几个字的取值，(value, person_id) 逐人列出。 */
@@ -302,9 +317,11 @@ async function namesLike(
 			people desc, value
 		limit ${limit}`);
 	// 公司、部门与学校按包含检索，选了「某某」也会找到「某某集团」的人，这里的人数对不上；行业按整名找才对得上。
-	return found.rows.map(({ value, people }) => ({
-		field,
-		value,
-		people: field === "industry" ? people : null,
-	}));
+	return found.rows
+		.filter((r) => parseKeyword(field, r.value) !== undefined)
+		.map(({ value, people }) => ({
+			field,
+			value,
+			people: field === "industry" ? people : null,
+		}));
 }

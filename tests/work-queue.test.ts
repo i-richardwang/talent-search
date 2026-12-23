@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
-import { answerChat, setup } from "./fixture";
+import { answerChat, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
@@ -128,6 +128,19 @@ test("外部领取写读取审计，内置领取不写；两条路径领到同�
 
 test("词表判定：外部交回和内置处理器走同一道领域规则核对，不合格的不入库", async () => {
 	await pool.query("delete from review_word");
+	await seed([
+		{
+			personId: "wq-review-1",
+			name: "合成队列人",
+			segments: [
+				{
+					kind: "external",
+					months: 12,
+					extracted: { skills: ["合成队列甲", "合成队列乙"] },
+				},
+			],
+		},
+	]);
 	const identity = reviewVersion();
 	await collect(pool, identity, [
 		{ word: "合成队列甲", people: 1, writers: 1, near: [] },

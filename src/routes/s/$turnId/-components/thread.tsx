@@ -356,8 +356,13 @@ function probeFindings(p: Probe): string[] {
 				? [`人才库中没有符合「${c.label}」的人`]
 				: [],
 	);
+	if (p.tooBroad)
+		problems.push(
+			problems.length > 0
+				? "合起来人太多，名单出不来"
+				: "每一项都找得到，合起来人太多，名单出不来",
+		);
 	if (problems.length > 0) return problems;
-	if (p.tooBroad) return ["每一项都找得到，合起来人太多，名单出不来"];
 	return [
 		p.total === 0
 			? "每一项都找得到，合起来没有人符合"

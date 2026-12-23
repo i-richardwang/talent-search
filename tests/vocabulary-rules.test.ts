@@ -24,6 +24,7 @@ function tableOf(rows: [string, string, (string | null)?, boolean?][]): Table {
 				canonical,
 				aliasSentBack: false,
 				excluded: excluded ?? false,
+				coined: false,
 				parent: parent ?? null,
 				reviewedAt: BEFORE,
 			},
@@ -68,7 +69,7 @@ describe("校验判定方的原话", () => {
 		);
 		assert.deepEqual(
 			conform({ kind: "属于", target: "分析", why: "" }, "数分", near),
-			{ kind: "under", parent: "分析" },
+			{ kind: "under", parent: "分析", coined: true },
 		);
 		assert.deepEqual(
 			conform({ kind: "自成一项", target: "", why: "" }, "数分", near),
@@ -93,6 +94,7 @@ describe("校验判定方的原话", () => {
 		assert.deepEqual(conform(raw, "示例组件", [target]), {
 			kind: "under",
 			parent: target,
+			coined: false,
 		});
 		assert.equal(conform(raw, "示例组件", []), null);
 	});
@@ -100,7 +102,11 @@ describe("校验判定方的原话", () => {
 	test("判定方起的上位名字再判时，归属只能指向参考词，不能另起新名字", () => {
 		const said = (target: string) =>
 			conform({ kind: "属于", target, why: "" }, "分析", near, false);
-		assert.deepEqual(said("数据分析"), { kind: "under", parent: "数据分析" });
+		assert.deepEqual(said("数据分析"), {
+			kind: "under",
+			parent: "数据分析",
+			coined: false,
+		});
 		assert.equal(said("通用能力"), null);
 	});
 
@@ -116,15 +122,31 @@ describe("校验判定方的原话", () => {
 		assert.equal(conform("属于 分析", "数分", near), null);
 	});
 
-	test("起的名字折叠全半角，原样命中的参考词保留写法", () => {
+	test("起的名字折叠全半角，原样命中的参考词保留写法；只有凭空起出的上位名才标 coined", () => {
 		assert.deepEqual(
 			conform({ kind: "属于", target: " ＢＩ ", why: "" }, "数分", near),
-			{ kind: "under", parent: "BI" },
+			{ kind: "under", parent: "BI", coined: true },
 		);
 		assert.deepEqual(
 			conform({ kind: "属于", target: "ＢＩ", why: "" }, "数分", ["ＢＩ"]),
-			{ kind: "under", parent: "ＢＩ" },
+			{ kind: "under", parent: "ＢＩ", coined: false },
 		);
+		const table = tableOf([["历史旧词", "历史旧词"]]);
+		place(
+			table,
+			"数分",
+			{ kind: "under", parent: "新上位名", coined: true },
+			NOW,
+		);
+		place(
+			table,
+			"数分二",
+			{ kind: "under", parent: "历史旧词", coined: true },
+			NOW,
+		);
+		assert.equal(table.get("新上位名")?.coined, true);
+		assert.equal(table.get("数分")?.coined, false);
+		assert.equal(table.get("历史旧词")?.coined, false);
 	});
 });
 

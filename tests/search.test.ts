@@ -45,6 +45,7 @@ before(async () => {
 		{
 			personId: "T001",
 			name: "两条主张都在任职记录或岗位上",
+			schoolTier: "985",
 			segments: [
 				{ seqL2: "算法", months: 36 },
 				{ title: "运营", months: 24, kind: "external" },

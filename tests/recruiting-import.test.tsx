@@ -831,7 +831,22 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 		);
 		assert.ok(
 			tiers.kind === "values" &&
-				tiers.values.some((v) => v.name === "本科特有档"),
+				!tiers.values.some((v) => v.name === "本科特有档"),
+			"仅 1 人的自由填写学校档不得进入 blind 目录枚举",
+		);
+		const cat = catalogSchema();
+		assert.deepEqual(
+			await withReadSnapshot(
+				{ account: USER_TECH },
+				async (c) =>
+					(
+						await c.query(
+							`select school_tier from "${cat}".education where person_id=$1 and education='本科'`,
+							[id],
+						)
+					).rows,
+			),
+			[{ school_tier: "本科特有档" }],
 		);
 		const linked = await importRecruitingBatch(
 			recruitingBatch({
@@ -844,7 +859,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			{ actorId: OWNER },
 		);
 		assert.equal(linked.people.get("stages"), id);
-		const cat = catalogSchema();
 		const merged = await withReadSnapshot(
 			{ account: USER_TECH },
 			async (c) =>
