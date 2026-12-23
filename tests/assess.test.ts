@@ -6,13 +6,21 @@ import { answerChat, ModelFault, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
-const { assessorOf, assessSegments, batchesOf, chunksOf, excerpt } =
-	await import("#/agents/search/assess");
+const {
+	sharedRedactor,
+	assessorOf,
+	assessSegments,
+	batchesOf,
+	chunksOf,
+	excerpt,
+} = await import("#/agents/search/assess");
 type Segment = Parameters<typeof assessSegments>[0]["segments"][number];
 type Watch = Parameters<typeof assessSegments>[1];
 
 const text = "岗位：系统工程师\n简历原文：独立负责\n  平台建设，跟进发布。";
 const input = { criterion: "负责平台建设" };
+const testAssessor = (version: string) =>
+	assessorOf({ version, ...input, redactShared: sharedRedactor([]) });
 let serial = 0;
 /** 每段给一个不重复的内容键，互不共用在途结论；是否带原文按文本自己的标记算。 */
 const segment = (text: string, over: Partial<Segment> = {}): Segment => ({
@@ -457,7 +465,10 @@ test("经历里写着这次核验里的别人：跨人合批的段连别人的�
 		await assessorOf({
 			version: "structured",
 			criterion: "接替过合成人丁",
-			redactors: [...batch.flatMap((s) => s.redact ?? []), outside],
+			redactShared: sharedRedactor([
+				...batch.flatMap((s) => s.redact ?? []),
+				outside,
+			]),
 		})(batch, (_, given) => answers.push(...given));
 		assert.equal(answers.length, 2);
 		assert.equal(asked.length, 1);
@@ -488,7 +499,7 @@ test("回答带着登记姓名被退回重答时，第二次请求里也没有�
 		await assessorOf({
 			version: "echo",
 			...input,
-			redactors: [someone("合成人丁", "YQ999")],
+			redactShared: sharedRedactor([someone("合成人丁", "YQ999")]),
 		})([segment("岗位：平台")], (_, given) => answers.push(...given));
 		assert.equal(requests.length, 2);
 		assert.match(requests[1] ?? "", /带过/, "原回答还是交还了");
@@ -518,13 +529,14 @@ test("接上别人在途的那次请求：理由里写着自己这边的人就�
 		const ask = async (...redactors: ((text: string) => string)[]) => {
 			const given: unknown[] = [];
 			const replacing: (string | undefined)[] = [];
-			await assessorOf({ version: `join-${again}`, ...input, redactors })(
-				[shared],
-				(_, answers, options) => {
-					given.push(...answers);
-					replacing.push(options?.replacing);
-				},
-			);
+			await assessorOf({
+				version: `join-${again}`,
+				...input,
+				redactShared: sharedRedactor(redactors),
+			})([shared], (_, answers, options) => {
+				given.push(...answers);
+				replacing.push(options?.replacing);
+			});
 			return { given, replacing };
 		};
 		try {
@@ -565,7 +577,7 @@ test("一批里有的接上别人在途的、有的自己新发：自己那份�
 		return { items: [{ n: 1, ...yes }] };
 	});
 	const [a, b] = [segment("岗位：卡住"), segment("岗位：不卡")];
-	const assessor = assessorOf({ version: "groups", ...input, redactors: [] });
+	const assessor = testAssessor("groups");
 	const settled: string[] = [];
 	const leaving = new AbortController();
 	const both = Promise.withResolvers<void>();
@@ -678,10 +690,7 @@ test("端点出错时不拆开重问：密钥不对只发一次，限流与服�
 				segment(`岗位：己${i}`, { personId: `${i}` }),
 			);
 			const answers: unknown[] = [];
-			await assessorOf({ version: "fault", ...input, redactors: [] })(
-				batch,
-				(_, given) => answers.push(...given),
-			);
+			await testAssessor("fault")(batch, (_, given) => answers.push(...given));
 			assert.deepEqual(
 				answers,
 				batch.map(() => (requests === 1 ? "denied" : "endpoint")),
@@ -707,21 +716,17 @@ test("被拒绝时先通知停手、再让出名额：排在后面的请求没�
 		try {
 			for (const isolated of [false, true]) {
 				const log: string[] = [];
-				await assessorOf({ version: "denied", ...input, redactors: [] })(
-					[segment("岗位：被拒绝")],
-					() => {},
-					{
-						isolated,
-						onDenied: () => log.push("停手"),
-						limit: async (work) => {
-							try {
-								return await work();
-							} finally {
-								log.push("让出");
-							}
-						},
+				await testAssessor("denied")([segment("岗位：被拒绝")], () => {}, {
+					isolated,
+					onDenied: () => log.push("停手"),
+					limit: async (work) => {
+						try {
+							return await work();
+						} finally {
+							log.push("让出");
+						}
 					},
-				);
+				});
 				assert.deepEqual(log, expected, `${status}`);
 			}
 		} finally {
@@ -747,10 +752,7 @@ test("端点超时也不拆开重问；没配置端点时一次都不发", async
 	const settle = (_: unknown, given: readonly unknown[]) =>
 		answers.push(...given);
 	try {
-		await assessorOf({ version: "slow", ...input, redactors: [] })(
-			batch,
-			settle,
-		);
+		await testAssessor("slow")(batch, settle);
 		assert.deepEqual(answers, ["endpoint", "endpoint"]);
 		assert.ok(sizes.length > 0 && sizes.every((n) => n === 2));
 
@@ -759,10 +761,7 @@ test("端点超时也不拆开重问；没配置端点时一次都不发", async
 		const url = process.env.LLM_BASE_URL;
 		delete process.env.LLM_BASE_URL;
 		try {
-			await assessorOf({ version: "none", ...input, redactors: [] })(
-				batch,
-				settle,
-			);
+			await testAssessor("none")(batch, settle);
 		} finally {
 			process.env.LLM_BASE_URL = url;
 		}
@@ -794,7 +793,7 @@ test("重新核验自成一路：不接别人在途的结论，也不让别人�
 	});
 	const ask = async (isolated: boolean) => {
 		let score: number | null = null;
-		await assessorOf({ version: "isolated", ...input, redactors: [] })(
+		await testAssessor("isolated")(
 			batch,
 			(_, [answer]) => {
 				score = typeof answer === "object" ? answer.score : null;

@@ -68,7 +68,7 @@ export function excerpt(fullText: string, rawQuote?: string | null) {
 
 type Redact = (text: string) => string;
 
-export type SegmentAsk = {
+type SegmentAsk = {
 	personId: string;
 	content: string;
 	text: string;
@@ -81,7 +81,7 @@ export type SegmentAsk = {
  * denied 是密钥不对、没有权限或还没配置，再问多少次都一样。
  */
 type Unjudged = "unanswered" | "endpoint" | "denied";
-export type Answer = SegmentVerdict | Unjudged;
+type Answer = SegmentVerdict | Unjudged;
 
 export const judgedOf = (answer: Answer | undefined): SegmentVerdict | null =>
 	typeof answer === "object" ? answer : null;
@@ -103,24 +103,10 @@ type Question = {
 	redactShared: Redact;
 };
 
-/**
- * 遮蔽在切块、去重与逐段重问之前就定下来：同一次核验里谁都可能与谁合批，
- * 只按当时那一批人遮，拆开重问时就会带出不在这一批里的人。
- */
-function questionOf(
-	version: string,
-	criterion: string,
-	redactors: Iterable<Redact>,
-): Question {
-	const everyone = new Set([maskContactText, ...redactors]);
-	const redactShared = (text: string) =>
-		[...everyone].reduce((masked, redact) => redact(masked), text);
-	return {
-		version,
-		key: criterionKey(criterion),
-		criterion: redactShared(criterion),
-		redactShared,
-	};
+/** 切批前固定全体脱敏器，拆批重问和并发回读也必须遮住同一批身份。 */
+export function sharedRedactor(redactors: Iterable<Redact>): Redact {
+	const everyone = [...new Set([maskContactText, ...redactors])];
+	return (text) => everyone.reduce((masked, redact) => redact(masked), text);
 }
 
 /** 跨人合批的段彼此看得见，要遮全体；带原文的段单独一个人读，只遮本人。 */
@@ -322,14 +308,15 @@ async function finishAll(work: readonly Promise<void>[]) {
 		if (done.status === "rejected") throw done.reason;
 }
 
+type Settle<S> = (
+	segments: readonly S[],
+	answers: readonly Answer[],
+	options?: { replacing?: string },
+) => unknown;
+
 export type Assessor = <S extends SegmentAsk>(
 	batch: readonly S[],
-	/** 有了结论就交出，不等同批的其余段；接上别人在途的、逐段重问的，各自分开交。replacing 给出被拒的借来旧理由，仅当库里仍是该旧值时条件替换。 */
-	settle: (
-		segments: readonly S[],
-		answers: readonly Answer[],
-		options?: { replacing?: string },
-	) => unknown,
+	settle: Settle<S>,
 	options?: Partial<Dispatch> & {
 		signal?: AbortSignal;
 		/** 用户要求的重新核验：不接别人在途的结论，也不让别人接到这一次的。 */
@@ -337,28 +324,25 @@ export type Assessor = <S extends SegmentAsk>(
 	},
 ) => Promise<void>;
 
-/**
- * 按同一判据核验一批又一批经历段。redactors 是这次核验里全部人员的遮蔽函数，读过没读过的都算；
- * 之后每次给一批（batchesOf 切出的一块），跨人合批没能作答时才逐段各问一次，不让一段拖累同批的其他人。
- * 端点出错时拆开重问只会成倍加压，直接交回。
- */
+/** 仅跨人批次的无效回答逐段重问，端点故障时拆批会放大负载。 */
 export function assessorOf({
 	version,
 	criterion,
-	redactors,
+	redactShared,
 }: {
 	version: string;
 	criterion: string;
-	redactors: Iterable<Redact>;
+	redactShared: Redact;
 }): Assessor {
-	const question = questionOf(version, criterion, redactors);
+	const question: Question = {
+		version,
+		key: criterionKey(criterion),
+		criterion: redactShared(criterion),
+		redactShared,
+	};
 	return async <S extends SegmentAsk>(
 		batch: readonly S[],
-		settle: (
-			segments: readonly S[],
-			answers: readonly Answer[],
-			options?: { replacing?: string },
-		) => unknown,
+		settle: Settle<S>,
 		{
 			signal,
 			limit = unlimited,
@@ -439,7 +423,7 @@ export async function assessSegments(
 ): Promise<(SegmentVerdict | null)[]> {
 	const assess = assessorOf({
 		...question,
-		redactors: segments.map(({ redact = maskContactText }) => redact),
+		redactShared: sharedRedactor(segments.flatMap((s) => s.redact ?? [])),
 	});
 	const out = new Map<SegmentAsk, SegmentVerdict | null>();
 	await Promise.all(

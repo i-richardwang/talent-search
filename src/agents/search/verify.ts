@@ -14,7 +14,6 @@ import {
 	lanes,
 	type Seats,
 } from "#/kernel/concurrent";
-import { maskContactText } from "#/kernel/contact";
 import type { SearchFilters } from "#/kernel/search/params";
 import {
 	claimsVerified,
@@ -25,7 +24,13 @@ import {
 	type VerifyWindow,
 } from "#/kernel/search/verification";
 import { verificationConcurrency } from "#/platform/ai/router";
-import { type Assessor, assessorOf, batchesOf, judgedOf } from "./assess";
+import {
+	type Assessor,
+	assessorOf,
+	batchesOf,
+	judgedOf,
+	sharedRedactor,
+} from "./assess";
 
 type Watch = {
 	signal?: AbortSignal;
@@ -33,7 +38,7 @@ type Watch = {
 	onProgress?: (progress: VerifyProgress, window?: VerifyWindow) => void;
 };
 
-export type Verification = {
+type Verification = {
 	ready: true;
 	run: (watch?: Watch) => Promise<VerifyCounts>;
 	/** 不打算开始了：让出已经排上的位置。 */
@@ -89,7 +94,6 @@ export async function verifyTurn(
 	return opened?.ready ? opened.run(watch) : null;
 }
 
-/** 一个人的一段待读经历。 */
 type Ask = PlannedClaim["pending"][number] & { reader: Reader; at: number };
 
 /** 一个人在这次核验里读到哪了。去留只按与名单同一套算法判断，这里不另立规则。 */
@@ -113,7 +117,7 @@ class Reader {
 		);
 	}
 
-	/** 结论答的是「判据加经历内容」：这个人名下问同一件事的条件与段一起定下，不再各问一遍。 */
+	/** 同一判据和内容共用结论，须同时更新所有引用它的条件。 */
 	conclude(ask: Ask, result: SegmentVerdict) {
 		for (const [at, { criterion, pending }] of this.claims.entries()) {
 			if (criterion !== this.claims[ask.at]?.criterion) continue;
@@ -175,7 +179,6 @@ type Outcome = "confirmed" | "excluded" | "failed";
 type Finished = readonly [Reader, Outcome];
 type Entry = SegmentVerdict & { criterion: string; content: string };
 
-/** 一次核验里各批共用的东西。 */
 type Pass = {
 	version: string;
 	/** 全体按同一个顺序读条件：要读的段少的在前，一条不符就省下其余的；加分项最后读。 */
@@ -202,31 +205,30 @@ function passOf(
 ): Pass {
 	const stop = new AbortController();
 	const claims = people[0]?.claims ?? [];
-	const pendingAt = (at: number) =>
-		people.flatMap((p) => p.claims[at]?.pending ?? []);
+
 	const order = claims
 		.map(({ mode }, at) => ({
 			at,
 			boost: Number(mode === "boost"),
-			segments: pendingAt(at).length,
+			segments: people.reduce(
+				(n, p) => n + (p.claims[at]?.pending.length ?? 0),
+				0,
+			),
 		}))
 		.sort((a, b) => a.boost - b.boost || a.segments - b.segments)
 		.map(({ at }) => at);
 	// 有几条条件已经有结论的人也在里面：他照样会与别人合批读其余的条件，登记信息处处都要遮。
-	const redactors = new Set(
+	const redactShared = sharedRedactor(
 		people.flatMap((p) =>
 			p.claims.flatMap((c) => c.pending.map((s) => s.redact)),
 		),
 	);
-	const everyone = new Set([maskContactText, ...redactors]);
-	const redactShared = (text: string) =>
-		[...everyone].reduce((masked, redact) => redact(masked), text);
 	return {
 		version,
 		order,
 		criteria: claims.map((c) => c.criterion),
 		assessors: claims.map(({ criterion }) =>
-			assessorOf({ version, criterion, redactors }),
+			assessorOf({ version, criterion, redactShared }),
 		),
 		redactShared,
 		width: verificationConcurrency().pass,
@@ -238,7 +240,6 @@ function passOf(
 	};
 }
 
-/** 按核验先后逐批地读；中止后不再发起，已存下的结论照样有效。 */
 async function verifyPlan(
 	plan: VerificationPlan,
 	{ signal, onProgress }: Watch,
@@ -338,15 +339,15 @@ async function readBatch(
 async function readInBatches(readers: readonly Reader[], pass: Pass) {
 	const running = new Set<Promise<void>>();
 	const keep = async (entries: Entry[], replacing?: string) => {
-		let kept = await saveVerdicts(
+		const kept = await saveVerdicts(
 			replacing !== undefined
 				? entries.map((entry) => ({ ...entry, replacing }))
 				: entries,
 			pass.version,
 		);
-		const dirtyOf = (rows: readonly SegmentVerdict[]) =>
+		const dirtyOf = () =>
 			entries.flatMap((entry, i) => {
-				const reason = rows[i]?.reason ?? "";
+				const reason = kept[i]?.reason ?? "";
 				return pass.redactShared(reason) === reason
 					? []
 					: [{ i, entry: { ...entry, replacing: reason } }];
@@ -354,20 +355,19 @@ async function readInBatches(readers: readonly Reader[], pass: Pass) {
 		for (let round = 0; round < 3; round++) {
 			// 另一份不含本次全部人员的核验可能抢先落盘了带己方人名的旧理由：
 			// 仅当库里仍是这条不干净旧理由时才条件替换，绝不误盖更新的强制重新核验。
-			const dirty = dirtyOf(kept);
+			const dirty = dirtyOf();
 			if (dirty.length === 0) return kept;
 			const fixed = await saveVerdicts(
 				dirty.map(({ entry }) => entry),
 				pass.version,
 			);
-			const next = [...kept];
+
 			for (const [k, { i }] of dirty.entries()) {
 				const row = fixed[k];
-				if (row) next[i] = row;
+				if (row) kept[i] = row;
 			}
-			kept = next;
 		}
-		if (dirtyOf(kept).length === 0) return kept;
+		if (dirtyOf().length === 0) return kept;
 		throw new Error("经历核验结论未通过脱敏校验");
 	};
 	for (;;) {
