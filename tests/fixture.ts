@@ -634,7 +634,7 @@ export const violates = (constraint: string) => (error: unknown) =>
 	(error as { cause?: { constraint?: string } }).cause?.constraint ===
 	constraint;
 
-type Seed = {
+export type Seed = {
 	personId: string;
 	name: string;
 	curLevel?: string;

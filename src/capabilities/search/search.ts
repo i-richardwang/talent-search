@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { NOT_A_VALUE, VOCAB_KEYS, type VocabKey } from "#/kernel/dimensions";
+import { STRONG_ROUTES } from "#/kernel/experience";
 import { columnOf, rankOf } from "#/kernel/search/catalog";
 import type { NameField } from "#/kernel/search/condition-label";
 import type { Vocabulary } from "#/kernel/search/intent";
@@ -23,7 +24,7 @@ import {
 	withCorpusSnapshot,
 } from "#/platform/db/snapshot";
 import { anyLike, execute, placeLike } from "./execute";
-import { DESCRIPTION_ELIGIBLE, matching } from "./phrases";
+import { matching } from "./phrases";
 
 type Place = "company" | "department";
 
@@ -36,6 +37,17 @@ const MAX_TO_SHOW = 8;
 
 const MAX_FOUND = 40;
 
+const ABILITY_ROUTES = sql.join(
+	STRONG_ROUTES.map((route) => sql`${route}`),
+	sql`, `,
+);
+
+type Tested = Omit<PatternFinding, "pattern" | "problem">;
+
+/**
+ * 与正式检索读同一份说法。结果会发给查询理解：能写出来的只有任职记录、岗位与技能，
+ * 简历原文、部门与公司只报人数。
+ */
 export async function findPhrases(
 	scope: Scope,
 	patterns: readonly string[],
@@ -45,45 +57,41 @@ export async function findPhrases(
 		for (const pattern of new Set(patterns)) {
 			const found = await matching(store, async () => {
 				await store.execute(sql`select '' ~* ${pattern}`);
-				return store.execute<{ name: string | null; people: number }>(sql`
-					select p.text as name, count(distinct e.person_id)::int as people
-					from phrase p
-					join experience_phrase ep on ep.phrase_id = p.id and ep.route in ('role', 'title', 'skill')
-					join experience e on e.id = ep.experience_id and not e.unemployed
-					where p.text ~* ${pattern}
-					group by grouping sets ((p.text), ())
-					order by people desc, p.text`);
+				const { rows } = await store.execute<Tested>(sql`
+					with hit as materialized (
+						select p.id, ep.route, e.person_id
+						from phrase p
+						join experience_phrase ep on ep.phrase_id = p.id
+						join experience e on e.id = ep.experience_id and not e.unemployed
+						where p.text ~* ${pattern}
+					), said as (
+						select h.id, count(distinct h.person_id)::int as people
+						from hit h where h.route in (${ABILITY_ROUTES}) group by h.id
+					), listed as (
+						select p.text as name, s.people from said s join phrase p on p.id = s.id
+						order by s.people desc, p.text limit ${MAX_FOUND}
+					)
+					select (select count(*)::int from said) as phrases,
+						(select coalesce(json_agg(l order by l.people desc, l.name), '[]') from listed l) as top,
+						count(distinct person_id) filter (where route in (${ABILITY_ROUTES}))::int as people,
+						count(distinct person_id) filter (where route = 'description')::int as "descriptionPeople",
+						count(distinct person_id) filter (where route in ('department', 'company'))::int as "placePeople"
+					from hit`);
+				return rows[0];
 			});
-			if ("problem" in found) {
-				out.push({
-					pattern,
-					phrases: 0,
-					people: 0,
-					descriptionPeople: null,
-					top: [],
-					problem: found.problem,
-				});
-				continue;
-			}
-			const description = await matching(store, () =>
-				store.execute<{ people: number }>(sql`
-					select count(distinct e.person_id)::int as people from experience e
-					where ${DESCRIPTION_ELIGIBLE} and e.description ~* ${pattern}`),
+			out.push(
+				"problem" in found || !found.value
+					? {
+							pattern,
+							phrases: 0,
+							people: 0,
+							descriptionPeople: 0,
+							placePeople: 0,
+							top: [],
+							problem: "problem" in found ? found.problem : null,
+						}
+					: { pattern, ...found.value, problem: null },
 			);
-			const top = found.value.rows.flatMap(({ name, people }) =>
-				name === null ? [] : [{ name, people }],
-			);
-			out.push({
-				pattern,
-				phrases: top.length,
-				people: found.value.rows.find((row) => row.name === null)?.people ?? 0,
-				descriptionPeople:
-					"value" in description
-						? (description.value.rows[0]?.people ?? 0)
-						: null,
-				top: top.slice(0, MAX_FOUND),
-				problem: null,
-			});
 		}
 		return out;
 	});

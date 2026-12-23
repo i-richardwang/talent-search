@@ -28,6 +28,13 @@ export const ROUTES = [
 ] as const;
 export type Route = (typeof ROUTES)[number];
 
+/** 直接说明本人做什么的几处；原文、部门与公司名只是旁证。 */
+export const STRONG_ROUTES = [
+	"role",
+	"title",
+	"skill",
+] as const satisfies readonly Route[];
+
 export type CompanyMeta = {
 	company_tag?: string;
 	nature?: string;

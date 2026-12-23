@@ -111,13 +111,14 @@ before(async () => {
 });
 
 describe("捞说法", () => {
-	test("每条正则捞到多少种说法、多少人，写的人多的在前；不带词表里的其他写法，另计可见的外部原文人数", async () => {
+	test("每条正则捞到多少种说法、多少人，写的人多的在前；不带词表里的其他写法，原文与部门、公司名里的另计人数", async () => {
 		assert.deepEqual(await findPhrases("all", ["推荐", "个性化", "量子炼金"]), [
 			{
 				pattern: "推荐",
 				phrases: 2,
 				people: 8,
-				descriptionPeople: 0,
+				descriptionPeople: 1,
+				placePeople: 1,
 				top: [
 					{ name: "推荐系统", people: 6 },
 					{ name: "个性化推荐", people: 2 },
@@ -129,6 +130,7 @@ describe("捞说法", () => {
 				phrases: 1,
 				people: 2,
 				descriptionPeople: 0,
+				placePeople: 0,
 				top: [{ name: "个性化推荐", people: 2 }],
 				problem: null,
 			},
@@ -137,6 +139,7 @@ describe("捞说法", () => {
 				phrases: 0,
 				people: 0,
 				descriptionPeople: 0,
+				placePeople: 0,
 				top: [],
 				problem: null,
 			},
@@ -926,7 +929,13 @@ test("每查一次记一步，步里只有线程画得出的：说法、写法�
 		[
 			{
 				tool: "find",
-				found: [{ phrases: 2, top: ["推荐系统", "个性化推荐"] }],
+				found: [
+					{
+						descriptionMatched: true,
+						phrases: 2,
+						top: ["推荐系统", "个性化推荐"],
+					},
+				],
 			},
 			{
 				tool: "discover",

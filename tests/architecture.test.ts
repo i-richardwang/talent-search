@@ -213,6 +213,48 @@ test("核心层是纯代码：不碰服务端、数据库与 Node 内置模块�
 	);
 });
 
+/** 源文件里最外层的模板与字符串，嵌在 ${} 里的片段算在外层那一条里。 */
+function sqlTexts(file: string): string[] {
+	const text = readFileSync(join(ROOT, file), "utf8");
+	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+	const found: string[] = [];
+	const visit = (node: ts.Node) => {
+		if (ts.isTemplateLiteral(node) || ts.isStringLiteral(node))
+			found.push(node.getText(source));
+		else ts.forEachChild(node, visit);
+	};
+	visit(source);
+	return found;
+}
+
+test("说法的文字只能经看得见的经历取出：说法表自己没有行级安全", () => {
+	const importing = SOURCES.filter(
+		(file) =>
+			file !== "src/platform/db/schema.ts" &&
+			/import\s*(?:type\s*)?\{[^}]*\bphrase\b[^}]*\}\s*from\s*"#\/platform\/db\/schema"/.test(
+				readFileSync(join(ROOT, file), "utf8"),
+			),
+	);
+	assert.deepEqual(importing, [], "不用表对象绕开下面的检查");
+	const bare = SOURCES.flatMap((file) =>
+		sqlTexts(file)
+			.filter(
+				(text) =>
+					/\b(?:from|join|into)\s+"?phrase\b/i.test(text) &&
+					!/\bexperience_phrase\b/.test(text),
+			)
+			.map((text) => ({ file, text: text.replace(/\s+/g, " ") })),
+	);
+	const allowed: Record<string, RegExp> = {
+		"src/capabilities/corpus/phrases.ts": /^`insert into phrase \(text\)/,
+		// 只交出编号，文字由 fetchHits 连着经历再取
+		"src/capabilities/search/phrases.ts":
+			/\) select p\.id from \$\{personIds \? sql`own` : sql`phrase`\} p where /,
+	};
+	for (const { file, text } of bare)
+		assert.match(text, allowed[file] ?? /$^/, `${file} 直接取了说法的文字`);
+});
+
 test("读取全部模块的快照只在快照与审计回看两处出现", () => {
 	const scripts = globSync("scripts/**/*.{ts,tsx}", { cwd: ROOT });
 	const users = [...SOURCES, ...scripts]

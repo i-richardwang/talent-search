@@ -157,3 +157,53 @@ test("加分门槛支持超过单语句参数上限的候选经历", capacity, a
 	assert.equal(boosted.results[1]?.person.personId, "S00004");
 	assert.deepEqual(boosted.facets, baseline.facets);
 });
+
+test(
+	"先定下必须项全都碰得上的人，再取经历：一个宽词不会撑爆整次搜索",
+	capacity,
+	async () => {
+		await seed([
+			{
+				personId: "N1",
+				name: "合成两样都有",
+				segments: [
+					{
+						kind: "external",
+						title: "工程师",
+						company: "星轨科技",
+						months: 12,
+					},
+				],
+			},
+			{
+				personId: "N2",
+				name: "合成只有宽词",
+				segments: [{ kind: "external", title: "工程师", months: 12 }],
+			},
+		]);
+		await db.execute(sql`with added as (
+		insert into experience (source_id, person_id, kind, start_date, title, months)
+		select ${HRIS("'N2'")}, 'N2', 'external', date '1000-01-01' + n, '工程师', 1
+		from generate_series(1, ${FACT_MAX}) n returning id)
+		insert into experience_phrase (experience_id, route, phrase_id)
+		select a.id, 'title', p.id from added a cross join phrase p where p.text = '工程师'`);
+		await analyze();
+		const wide = claim("工程师");
+		const narrow = claim("星轨");
+		const alone = await search({ conditions: [wide] }, null);
+		assert.deepEqual(alone.empty, {
+			kind: "overflowEvidence",
+			conditions: [wide],
+		});
+		const together = await search(
+			{ conditions: [narrow, wide, claim("工程师", { mode: "boost" })] },
+			null,
+		);
+		assert.equal(together.empty, null);
+		assert.deepEqual(
+			together.results.map((r) => r.person.personId),
+			["N1"],
+		);
+		assert.deepEqual(together.facets.kind, [{ value: "external", n: 1 }]);
+	},
+);

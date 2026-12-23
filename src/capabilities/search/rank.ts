@@ -39,10 +39,11 @@ import {
 } from "#/kernel/search/verification";
 import {
 	BOOST_WEIGHT,
-	DESCRIPTION_WEIGHT,
-	ENGAGEMENT_FACTOR,
+	ENGAGEMENT_WEIGHT,
 	RECENCY_HALF,
+	ROUTE_WEIGHT,
 	TENURE_HALF,
+	UNSTATED_ENGAGEMENT,
 } from "#/kernel/search/weights";
 
 export type PopulationFact = DimSource & { personId: string };
@@ -62,15 +63,16 @@ export type Fact = PopulationFact &
 
 /** 只由检索事实决定的命中强度，不看核验结论。 */
 function hitWeight({ route, engagement }: Pick<Fact, "route" | "engagement">) {
-	if (route === "description") return DESCRIPTION_WEIGHT;
-	return route === "skill" ? ENGAGEMENT_FACTOR[engagement ?? "做过"] : 1;
+	return route === "skill"
+		? ENGAGEMENT_WEIGHT[engagement ?? UNSTATED_ENGAGEMENT]
+		: ROUTE_WEIGHT[route];
 }
 
-/** 3：岗位、任职或主导的技能；2：做过的技能；1：只提到，或只在原文里写着。 */
-function hitClassOf({ route, engagement }: Fact): number {
-	if (route === "description") return 1;
-	if (route !== "skill" || engagement === "主导") return 3;
-	return engagement === "提到" ? 1 : 2;
+/** 3：岗位、任职记录或主导的技能；2：做过的技能；1：只提到，或只写在原文、部门、公司名里。 */
+function hitClassOf(fact: Pick<Fact, "route" | "engagement">): number {
+	const weight = hitWeight(fact);
+	if (weight >= ENGAGEMENT_WEIGHT.主导) return 3;
+	return weight >= ENGAGEMENT_WEIGHT.做过 ? 2 : 1;
 }
 
 const VERDICT_RANK = { fit: 3, borderline: 2, unfit: 0 } as const;

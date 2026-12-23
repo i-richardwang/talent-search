@@ -20,7 +20,11 @@ import {
 	VERIFY_FRONTIER,
 	type Verdict,
 } from "#/kernel/search/verification";
-import { BOOST_WEIGHT, ENGAGEMENT_FACTOR } from "#/kernel/search/weights";
+import {
+	BOOST_WEIGHT,
+	ENGAGEMENT_WEIGHT,
+	ROUTE_WEIGHT,
+} from "#/kernel/search/weights";
 import { claim } from "./conditions";
 
 // 固定基准日期，避免近因衰减随系统时间变化。
@@ -100,14 +104,39 @@ const orderOf = (facts: Fact[], t?: Claim[], f?: SearchFilters) =>
 const yearsAgo = (n: number) => `${NOW.getFullYear() - n}-01-01`;
 
 describe("命中来源权重", () => {
-	test("原文补查低于岗位和主导技能", () => {
-		const role = depthOf([fact({ personId: "A", route: "role" })]);
-		const skill = depthOf([
-			fact({ personId: "A", route: "skill", engagement: "主导" }),
-		]);
-		const raw = depthOf([fact({ personId: "A", route: "description" })]);
-		assert.equal(role, skill);
-		assert.equal(role * 0.75, raw);
+	test("岗位、任职记录与主导的技能一样强；其余依次是做过、提到、原文、部门、公司名", () => {
+		const strength = (over: Partial<Fact>) =>
+			depthOf([fact({ personId: "A", ...over })]);
+		const full = strength({ route: "role" });
+		assert.equal(strength({ route: "title" }), full);
+		assert.equal(strength({ route: "skill", engagement: "主导" }), full);
+		assert.equal(
+			strength({ route: "skill" }),
+			strength({ route: "skill", engagement: "做过" }),
+			"没写投入的按做过算",
+		);
+		const weaker = [
+			strength({ route: "skill", engagement: "做过" }),
+			strength({ route: "skill", engagement: "提到" }),
+			strength({ route: "description" }),
+			strength({ route: "department" }),
+			strength({ route: "company" }),
+		];
+		assert.deepEqual(
+			weaker,
+			[
+				ENGAGEMENT_WEIGHT.做过,
+				ENGAGEMENT_WEIGHT.提到,
+				ROUTE_WEIGHT.description,
+				ROUTE_WEIGHT.department,
+				ROUTE_WEIGHT.company,
+			].map((weight) => full * weight),
+		);
+		assert.deepEqual(
+			weaker,
+			weaker.toSorted((a, b) => b - a),
+		);
+		assert.ok((weaker[0] ?? 0) < full);
 	});
 
 	test("简历里做了很久的，排在一段早已离开的短任职记录前面", () => {
@@ -417,9 +446,9 @@ describe("必须与加分", () => {
 	test("必须的主张之间深度相乘：一条浅，整个人被压下去", () => {
 		const facts = [
 			fact({ personId: "A", claim: 0 }),
-			fact({ personId: "A", claim: 1, route: "description" }),
+			fact({ personId: "A", claim: 1, route: "skill", engagement: "提到" }),
 			fact({ personId: "B", claim: 0 }),
-			fact({ personId: "B", claim: 1, route: "skill", engagement: "提到" }),
+			fact({ personId: "B", claim: 1, route: "description" }),
 		];
 		assert.deepEqual(orderOf(facts, two), ["A", "B"]);
 		const { roster: ranked } = run(facts, two);
@@ -427,7 +456,8 @@ describe("必须与加分", () => {
 		const b = ranked.find((r) => r.personId === "B");
 		assert.ok(
 			Math.abs(
-				(b?.depth ?? 0) - ((a?.depth ?? 0) / 0.75) * ENGAGEMENT_FACTOR.提到,
+				(b?.depth ?? 0) -
+					((a?.depth ?? 0) / ENGAGEMENT_WEIGHT.提到) * ROUTE_WEIGHT.description,
 			) < 1e-12,
 		);
 	});

@@ -5,9 +5,14 @@ export type Matched = { name: string; people: number };
 
 export type PatternFinding = {
 	pattern: string;
+	/** 任职记录、岗位与技能里命中的写法有几种、涉及多少人。 */
 	phrases: number;
 	people: number;
-	descriptionPeople: number | null;
+	/** 简历原文写到的人数。 */
+	descriptionPeople: number;
+	/** 部门路径或公司名里带着这几个字的人数。 */
+	placePeople: number;
+	/** 只列任职记录、岗位与技能的写法；原文、部门与公司不列。 */
 	top: Matched[];
 	problem: string | null;
 };

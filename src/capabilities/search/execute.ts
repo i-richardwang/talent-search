@@ -36,9 +36,11 @@ import {
 	type Verdict,
 } from "#/kernel/search/verification";
 import {
-	ENGAGEMENT_FACTOR,
+	ENGAGEMENT_WEIGHT,
 	FACT_MAX,
 	RESULT_PAGE,
+	ROUTE_WEIGHT,
+	UNSTATED_ENGAGEMENT,
 } from "#/kernel/search/weights";
 import { escapeLike } from "#/kernel/sql";
 import { compilePredicate, scopeOf } from "#/platform/db/predicate-sql";
@@ -51,7 +53,7 @@ import {
 	withCorpusSnapshot,
 } from "#/platform/db/snapshot";
 import { enabledModules } from "#/platform/runtime/deployment";
-import { descriptionMatches, matchedPhrasesIn } from "./phrases";
+import { matchedPhrasesIn } from "./phrases";
 import {
 	type Fact,
 	facetsOf,
@@ -231,52 +233,24 @@ async function fetchHits(
 ): Promise<Map<number, HitRow>> {
 	const listed = seeking.filter(({ seek }) => seek.patterns.length > 0);
 	if (listed.length === 0) return new Map();
-	const description = await descriptionMatches(
-		store,
-		listed.flatMap(({ seek }) => (seek.criterion ? seek.patterns : [])),
-		personIds,
-	);
 	const edges = listed.flatMap(({ cond, phraseIds }) =>
 		phraseIds.map((phraseId) => ({ cond, phraseId })),
 	);
-	const written = listed.flatMap(({ cond, seek }) =>
-		seek.criterion
-			? [
-					...new Set(
-						seek.patterns.flatMap((pattern) => description.get(pattern) ?? []),
-					),
-				].map((id) => ({ cond, id }))
-			: [],
-	);
 	const { rows } = await store.execute<HitRow>(sql`
-		with primary_hits as (
-			select q.cond, ep.experience_id, ep.route::text as route,
-				case when ep.route = 'skill' then ph.text end as phrase,
-				ep.phrase_id, ep.engagement::text as engagement
-			from unnest(
-				${sql.param(edges.map((r) => r.cond))}::int[],
-				${sql.param(edges.map((r) => r.phraseId))}::int[]
-			) as q(cond, phrase_id)
-			join experience_phrase ep on ep.phrase_id = q.phrase_id
-			join phrase ph on ph.id = ep.phrase_id
-			join experience e on e.id = ep.experience_id
-			where not e.unemployed ${ofPeople(personIds)}
-		), caught as (
-			select * from primary_hits
-			union all
-			select f.cond, f.id, 'description', null::text, null::int, null::text
-			from unnest(
-				${sql.param(written.map((r) => r.cond))}::int[],
-				${sql.param(written.map((r) => r.id))}::int[]
-			) as f(cond, id)
-			where not exists (
-				select 1 from primary_hits p where p.cond = f.cond and p.experience_id = f.id)
-		)
-		select k.cond, array_agg(k.experience_id)::text as ids,
-			array_agg(k.route)::text as routes, array_agg(k.phrase)::text as phrases,
-			array_agg(k.phrase_id)::text as phrase_ids,
-			array_agg(k.engagement)::text as engagements
-		from caught k group by k.cond`);
+		select q.cond, array_agg(ep.experience_id)::text as ids,
+			array_agg(ep.route)::text as routes,
+			array_agg(case when ep.route = 'skill' then ph.text end)::text as phrases,
+			array_agg(ep.phrase_id)::text as phrase_ids,
+			array_agg(ep.engagement)::text as engagements
+		from unnest(
+			${sql.param(edges.map((r) => r.cond))}::int[],
+			${sql.param(edges.map((r) => r.phraseId))}::int[]
+		) as q(cond, phrase_id)
+		join experience_phrase ep on ep.phrase_id = q.phrase_id
+		join phrase ph on ph.id = ep.phrase_id
+		join experience e on e.id = ep.experience_id
+		where not e.unemployed ${ofPeople(personIds)}
+		group by q.cond`);
 	return new Map(rows.map((row) => [row.cond, row]));
 }
 
@@ -371,17 +345,19 @@ function viewOf(
 	];
 }
 
-const HIT_ENGAGEMENT = sql`case when h.route = 'skill' then
-	case h.engagement ${sql.join(
-		Object.entries(ENGAGEMENT_FACTOR).map(
-			([engagement, factor]) =>
-				sql`when ${engagement} then ${factor}::double precision`,
+const weighed = (column: SQL, weights: Readonly<Record<string, number>>) =>
+	sql`case ${column} ${sql.join(
+		Object.entries(weights).map(
+			([value, weight]) => sql`when ${value} then ${weight}::double precision`,
 		),
 		sql` `,
-	)} else ${ENGAGEMENT_FACTOR.做过}::double precision end
-	else 1 end`;
+	)} end`;
 
-/** 每段取投入度最高并优先采用短语命中，并在 FACT_MAX 计数前完成去重。 */
+const HIT_WEIGHT = sql`case when h.route = 'skill'
+	then ${weighed(sql`coalesce(h.engagement, ${UNSTATED_ENGAGEMENT})`, ENGAGEMENT_WEIGHT)}
+	else ${weighed(sql`h.route`, ROUTE_WEIGHT)} end`;
+
+/** 条件先逐处命中判断，再按强度每段留一处，并在 FACT_MAX 计数前完成去重。 */
 function factsOf(
 	{ where, segments }: Compiled,
 	claim: number,
@@ -394,8 +370,7 @@ function factsOf(
 		from ${segments}
 		join person p on p.person_id = e.person_id
 		${whereAll([where, ...person])}
-		order by e.id, ${HIT_ENGAGEMENT} desc,
-			(h.route = 'description'), h.route, h.phrase_id`;
+		order by e.id, ${HIT_WEIGHT} desc, h.route, h.phrase_id`;
 }
 
 const NO_VERDICT = {
@@ -429,6 +404,29 @@ type FactLoad =
 	| { kind: "loaded"; facts: Fact[] }
 	| { kind: "overflow"; claims: number[] };
 
+/**
+ * 必须项之外还有别的主张时，先定下必须项全都碰得上的人：缺一条必须项的人怎么筛都进不了名单，不必取他的段。
+ * 用不着先定时为 null。
+ */
+async function reachedPeople(
+	store: DbExecutor,
+	claims: readonly Compiled[],
+	person: readonly SQL[],
+): Promise<string[] | null> {
+	const musts = claims.filter(({ condition }) => condition.mode === "must");
+	if (musts.length === 0 || claims.length === 1) return null;
+	const { rows } = await store.execute<{ ids: string[] }>(sql`
+		select coalesce(array_agg(p.person_id), '{}') as ids from person p
+		${whereAll([
+			...person,
+			...musts.map(
+				(must) =>
+					sql`p.person_id in (select m.person_id from (${selectedOf(must)}) m)`,
+			),
+		])}`);
+	return rows[0]?.ids ?? [];
+}
+
 /** 此处不应用分面维度筛选，以便在内存中为各维独立计算分面计数。 */
 async function fetchFacts(
 	store: DbExecutor,
@@ -436,8 +434,14 @@ async function fetchFacts(
 	person: readonly SQL[],
 ): Promise<FactLoad> {
 	if (claims.length === 0) return { kind: "loaded", facts: [] };
+	const reached = await reachedPeople(store, claims, person);
+	if (reached?.length === 0) return { kind: "loaded", facts: [] };
+	const ids = sql`any(${sql.param(reached)}::text[])`;
+	const within = reached
+		? [sql`p.person_id = ${ids}`, sql`e.person_id = ${ids}`]
+		: person;
 	const facts = sql.join(
-		claims.map((claim, at) => sql`(${factsOf(claim, at, person)})`),
+		claims.map((claim, at) => sql`(${factsOf(claim, at, within)})`),
 		sql` union all `,
 	);
 	const { rows } = await store.execute<FactRow>(sql`
@@ -1113,6 +1117,7 @@ async function readyIn(
 	const matched = await matchedPhrasesIn(
 		store,
 		sought.map((s) => s.seek),
+		personIds,
 	);
 	const seeking = sought.flatMap(({ cond, seek }, at): Seeking[] => {
 		const phrases = matched[at];

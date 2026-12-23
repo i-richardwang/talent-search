@@ -40,23 +40,33 @@ export async function matching<T>(
 	}
 }
 
+/**
+ * 命中的说法：字面对得上的，加上词表里与它同义的。同义词从词表直接找，不靠库里有没有别人写过；
+ * 限定人员时先取出这些人的说法再匹配，不读别人的，与不限定时在他们身上得到的结果一致。
+ */
 async function matchPhrases(
 	store: DbExecutor,
-	seek: Seek,
+	{ patterns }: Seek,
+	personIds?: readonly string[],
 ): Promise<MatchedPhrases> {
+	const own = personIds
+		? sql`own as materialized (
+				select p.id, p.text from phrase p where p.id in (
+					select ep.phrase_id from experience e
+					join experience_phrase ep on ep.experience_id = e.id
+					where e.person_id = any(${sql.param(personIds)}::text[]) and not e.unemployed)
+			),`
+		: sql``;
 	const result = await matching(store, () =>
 		store.execute<{ id: number }>(sql`
-			with caught as (
-				select p.text from phrase p
-				where p.text ~* any(${sql.param(seek.patterns)}::text[])
-			),
-			same as (
+			with ${own} same as materialized (
 				select t.word from term t
 				where t.canonical in (
-					select g.canonical from caught c join term g on g.word = c.text)
+					select g.canonical from term g
+					where g.word ~* any(${sql.param(patterns)}::text[]))
 			)
-			select p.id from phrase p
-			where p.text in (select text from caught)
+			select p.id from ${personIds ? sql`own` : sql`phrase`} p
+			where p.text ~* any(${sql.param(patterns)}::text[])
 				or p.text in (select word from same)`),
 	);
 	return "problem" in result
@@ -68,6 +78,7 @@ async function matchPhrases(
 export async function matchedPhrasesIn(
 	store: DbExecutor,
 	seeks: readonly Seek[],
+	personIds?: readonly string[],
 ) {
 	const result: MatchedPhrases[] = [];
 	for (const seek of seeks) {
@@ -81,7 +92,7 @@ export async function matchedPhrasesIn(
 			),
 		);
 		if ("value" in checked) {
-			result.push(await matchPhrases(store, seek));
+			result.push(await matchPhrases(store, seek, personIds));
 			continue;
 		}
 		let problem = checked.problem;
@@ -99,84 +110,4 @@ export async function matchedPhrasesIn(
 		result.push({ problem });
 	}
 	return result;
-}
-
-const DESCRIPTION_FALLBACK_MAX = 250;
-const DESCRIPTION_FALLBACK_SHARE = 0.15;
-const DESCRIPTION_FALLBACK_MIN = 20;
-
-export const DESCRIPTION_ELIGIBLE = sql`e.kind = 'external' and not e.unemployed and e.description <> ''`;
-
-async function fallbackLimit(store: DbExecutor): Promise<number | null> {
-	const size = await matching(store, () =>
-		store.execute<{ n: number }>(sql`
-			select count(*)::int as n from (
-				select 1 from experience e where ${DESCRIPTION_ELIGIBLE}
-				limit ${Math.ceil(DESCRIPTION_FALLBACK_MAX / DESCRIPTION_FALLBACK_SHARE)}
-			) eligible`),
-	);
-	if ("problem" in size) return null;
-	return Math.min(
-		DESCRIPTION_FALLBACK_MAX,
-		Math.max(
-			DESCRIPTION_FALLBACK_MIN,
-			Math.floor((size.value.rows[0]?.n ?? 0) * DESCRIPTION_FALLBACK_SHARE),
-		),
-	);
-}
-
-async function matchesAmong(
-	store: DbExecutor,
-	patterns: readonly string[],
-	personIds: readonly string[],
-): Promise<Map<string, number[]> | null> {
-	const found = await matching(store, () =>
-		store.execute<{ pattern: string; id: number }>(sql`
-			select q.pattern, e.id
-			from unnest(${sql.param(patterns)}::text[]) as q(pattern)
-			join experience e on e.person_id = any(${sql.param(personIds)}::text[])
-				and ${DESCRIPTION_ELIGIBLE} and e.description ~* q.pattern`),
-	);
-	// 合批里有一个正则不可执行就整批失败，退回逐个正则的全库匹配。
-	if ("problem" in found) return null;
-	const matches = new Map<string, number[]>();
-	for (const { pattern, id } of found.value.rows) {
-		const ids = matches.get(pattern);
-		if (ids) ids.push(id);
-		else matches.set(pattern, [id]);
-	}
-	return matches;
-}
-
-/**
- * 原文匹配在 restricted() 之外执行，避免向 catalog.experience 沙箱暴露 description。
- * 限定人员时先在这些人的段上匹配，只有真正命中的正则才付出一次全表扫描去核对它是否足够低频。
- */
-export async function descriptionMatches(
-	store: DbExecutor,
-	patterns: readonly string[],
-	personIds?: readonly string[],
-): Promise<Map<string, number[]>> {
-	const matches = new Map<string, number[]>();
-	const unique = [...new Set(patterns)];
-	if (!unique.length) return matches;
-	const among = personIds && (await matchesAmong(store, unique, personIds));
-	const rare = among ? unique.filter((p) => among.has(p)) : unique;
-	if (!rare.length) return matches;
-	const limit = await fallbackLimit(store);
-	if (limit === null) return matches;
-	for (const pattern of rare) {
-		const found = await matching(store, () =>
-			store.execute<{ id: number }>(sql`
-				select e.id from experience e
-				where ${DESCRIPTION_ELIGIBLE} and e.description ~* ${pattern}
-				limit ${limit + 1}`),
-		);
-		if ("value" in found && found.value.rows.length <= limit)
-			matches.set(
-				pattern,
-				among?.get(pattern) ?? found.value.rows.map(({ id }) => id),
-			);
-	}
-	return matches;
 }
