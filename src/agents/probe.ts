@@ -28,12 +28,14 @@ export async function probeModel(profile: ModelProfile): Promise<ModelFacts> {
 		const { violated, finishReason } = await runAgent({
 			profile,
 			zone: profileZone(profile),
-			instructions: "你在做连通性检查，只按要求调用工具。",
-			prompt: "调用 confirm，word 填 ok。",
+			instructions: "你在做连通性检查，算出结果后调用 confirm 提交。",
+			// 复读一词太简单，推理模型常常跳过思考，漏检没生效的关思考开关；加一道两步算术才测得出。
+			prompt:
+				"甲比乙大 3 岁，丙比甲小 5 岁，今年乙 20 岁。丙今年几岁？调用 confirm 提交 answer。",
 			tools: {
 				confirm: tool({
-					description: "确认收到",
-					inputSchema: z.object({ word: z.string() }),
+					description: "提交结果",
+					inputSchema: z.object({ answer: z.number() }),
 					execute: async () => "ok",
 				}),
 			},

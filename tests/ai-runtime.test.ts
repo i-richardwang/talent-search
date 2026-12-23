@@ -617,7 +617,7 @@ describe("超时与中止", () => {
 describe("体检用的实测", () => {
 	test("走正式调用的同一条路径：同样的思考开关，只问一次、不重发，输出有上限", async () => {
 		const requests = replaying([
-			{ calls: [["confirm", '{"word":"ok"}']], reasoningTokens: 0 },
+			{ calls: [["confirm", '{"answer":18}']], reasoningTokens: 0 },
 		]);
 		const { latencyMs, ...facts } = await withEnv(
 			{ LLM_ENABLE_THINKING: "false" },
@@ -649,7 +649,7 @@ describe("体检用的实测", () => {
 			async () => {
 				assert.deepEqual(
 					await probed({
-						calls: [["confirm", '{"word":"ok"}']],
+						calls: [["confirm", '{"answer":18}']],
 						reasoningTokens: 812,
 						reasoning: "先想想",
 					}),
