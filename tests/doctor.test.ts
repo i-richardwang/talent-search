@@ -419,6 +419,32 @@ test("实测关掉思考却仍在思考算错误，点名该换哪一项写法�
 		)[1] ?? "",
 		/THINKING_PARAM/,
 	);
+	assert.doesNotMatch(
+		(
+			await probed({
+				fault: "rejected",
+				refusal: "HTTP 503，No available channel",
+			})
+		)[1] ?? "",
+		/THINKING_PARAM/,
+	);
+});
+
+test("实测跳过外部解析与关闭的词表整理，不因未启用的覆盖配置误报", async () => {
+	const external = await doctor(
+		{
+			...BASE,
+			...ENDPOINTS,
+			TALENT_EDITION: "search",
+			DERIVE_MODE: "external",
+			DERIVE_TOKEN: "derive-token",
+			REVIEW_JUDGE: "off",
+			ALIGN_MODEL: "unused-align-model",
+		},
+		READY,
+		() => ANSWERED,
+	);
+	assert.deepEqual(external.calls.model, ["understanding"]);
 });
 
 test("实测自己出错也只算这一档的错误；助手单独改过写法时点名它自己那一项", async () => {

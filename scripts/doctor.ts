@@ -538,9 +538,10 @@ function diagnoseModel(
 				"fail",
 				label,
 				`端点拒绝了请求（${refusal}）${
-					endpoint.thinking === "default"
-						? ""
-						: `；如果是不认思考开关，${otherSpelling(env, endpoint)}`
+					endpoint.thinking !== "default" &&
+					/^HTTP (?:400|422)\b/.test(refusal ?? "")
+						? `；如果是不认思考开关，${otherSpelling(env, endpoint)}`
+						: ""
 				}`,
 			);
 		case "truncated":
@@ -558,11 +559,28 @@ function diagnoseModel(
 	}
 }
 
-/** 没启用的模块不测；配置写错的已在前面逐项报过，这里测不了。 */
+/** 没启用的模块与不走内置模型的后台任务不测；配置写错的已在前面逐项报过，这里测不了。 */
 function probeTargets(env: Env, modules: ModuleSet | undefined): Endpoint[] {
+	const deriveByModel = (() => {
+		try {
+			return deriveMode(env) === "model";
+		} catch {
+			return false;
+		}
+	})();
+	const reviewByModel = (() => {
+		try {
+			return reviewJudge(env) === "model";
+		} catch {
+			return false;
+		}
+	})();
 	return MODEL_PROFILES.flatMap((profile) => {
 		if (profile === "copilot" && !modules?.copilot) return [];
 		if (profile === "resume" && !modules?.pool) return [];
+		if ((profile === "extract" || profile === "align") && !deriveByModel)
+			return [];
+		if (profile === "review" && !reviewByModel) return [];
 		try {
 			return profileConfigured(profile, env)
 				? [resolveEndpoint(profile, env)]
