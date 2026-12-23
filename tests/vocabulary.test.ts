@@ -1307,6 +1307,72 @@ test("领题后排队等并发槽期间失去分享资格的词与参考词，�
 	);
 });
 
+test("首次外发后失去分享资格：纠正重答、HTTP 503 与连接失败重试均不再向 blind 重发", async () => {
+	const { collect } = await import("#/capabilities/corpus/judgment");
+	for (const kind of ["invalid", "http503", "network"] as const) {
+		await seedTable([]);
+		const word = `重试失格_${kind}`;
+		const dropPerson = `retry-drop-${kind}-2`;
+		await seed([
+			{
+				personId: `retry-drop-${kind}-1`,
+				name: "合成重试甲",
+				segments: [{ kind: "external", months: 12, title: word }],
+			},
+			{
+				personId: dropPerson,
+				name: "合成重试乙",
+				segments: [{ kind: "external", months: 12, title: word }],
+			},
+		]);
+		await collect(pool, reviewVersion(), [
+			{ word, people: 2, writers: 2, near: [] },
+		]);
+
+		let outbound = 0;
+		const drop = () =>
+			pool.query("delete from person where person_id = $1", [dropPerson]);
+
+		if (kind === "invalid") {
+			const restore = answerChat(async () => {
+				outbound++;
+				await drop();
+				return { kind: "同一件事", target: "外人", why: "故意不合格" };
+			});
+			try {
+				await solveOnce();
+			} finally {
+				restore();
+			}
+		} else {
+			const realFetch = globalThis.fetch;
+			const realRandom = Math.random;
+			Math.random = () => 0;
+			globalThis.fetch = (async () => {
+				outbound++;
+				await drop();
+				if (kind === "http503")
+					return new Response("busy", {
+						status: 503,
+						headers: { "retry-after-ms": "1" },
+					});
+				throw new TypeError("socket hang up");
+			}) as unknown as typeof fetch;
+			try {
+				await solveOnce();
+			} finally {
+				globalThis.fetch = realFetch;
+				Math.random = realRandom;
+			}
+		}
+		assert.equal(
+			outbound,
+			1,
+			`${kind}：首次外发后已失格，重发必须被 beforeSend 当场拦下`,
+		);
+	}
+});
+
 test("退回重判与迟到提交并发交错：行锁序列化，旧回答绝不会污染重收后的同名新题", async () => {
 	const { collectWords } = await import("#/capabilities/corpus/vocabulary");
 	await seedTable([["并发重判词", "并发重判词", JUDGED]]);

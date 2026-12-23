@@ -310,11 +310,19 @@ export type CallLimits = Pick<
 	"timeoutMs" | "retries" | "maxOutputTokens"
 >;
 
-/** onRetry 在这次调用的某个请求被重发时回调，供度量计数。 */
+/** onRetry 在这次调用的某个请求被重发时回调，供度量计数；beforeSend 在每次实际外发 HTTP 请求前复核。 */
 export function languageModel<P extends ChatProfile>(
 	profile: P,
 	zone: ZoneOf<P>,
-	{ onRetry, limits }: { onRetry?: () => void; limits?: CallLimits } = {},
+	{
+		onRetry,
+		limits,
+		beforeSend,
+	}: {
+		onRetry?: () => void;
+		limits?: CallLimits;
+		beforeSend?: () => Promise<boolean>;
+	} = {},
 ): { model: LanguageModel; endpoint: Endpoint; modelId: string } {
 	assertZone(profile, zone);
 	const endpoint = { ...configuredEndpoint(profile), ...limits };
@@ -330,6 +338,7 @@ export function languageModel<P extends ChatProfile>(
 				timeoutMs: endpoint.timeoutMs,
 				retries: endpoint.retries,
 				onRetry,
+				beforeSend,
 			}),
 		),
 		...thinkingSwitch(endpoint.thinking, endpoint.thinkingParam),
