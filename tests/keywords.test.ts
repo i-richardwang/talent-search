@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
 	addKeyword,
+	addKeywords,
 	applyKeywordDrafts,
 	conditionsOfKeywords,
 	type Keywords,
 	keywordLimit,
 	NO_KEYWORDS,
+	splitKeywords,
 } from "#/kernel/search/keywords";
 import { CONDITION_MAX, labelsInSentence } from "#/kernel/search/query";
 import { claim, experience, person } from "./conditions";
@@ -20,7 +22,12 @@ const add = (
 ) => addKeyword(keywords, field, input, room);
 
 test("名称与经历词分别校验，长名称和单字名称都收", () => {
-	for (const field of ["company", "department", "school"] as const) {
+	for (const field of [
+		"company",
+		"industry",
+		"department",
+		"school",
+	] as const) {
 		const name = "合成星海智能系统与跨区域企业服务技术研究开发有限公司";
 		assert.deepEqual(add(NO_KEYWORDS, field, name), [name]);
 		assert.deepEqual(add(NO_KEYWORDS, field, "甲"), ["甲"]);
@@ -78,12 +85,81 @@ test("所有框的草稿一起提交，未确认的词同样占用条件容量",
 	assert.deepEqual(initial.company, []);
 });
 
+describe("一次写下几个词", () => {
+	test("按顿号、逗号与换行拆开，去掉重复和空的；英文词组里的空格不拆", () => {
+		assert.deepEqual(
+			splitKeywords("算法、定价，外卖,Product Manager\r\n算法\n\n 增长 、"),
+			["算法", "定价", "外卖", "Product Manager", "增长"],
+		);
+		assert.deepEqual(splitKeywords(" 、，\n"), []);
+	});
+
+	test("几个词一起加进来，已有的不重复占位；没有新词时原样不动", () => {
+		const k1 = k({ what: ["算法"] });
+		assert.deepEqual(addKeywords(k1, "what", "算法、定价、外卖", 3), {
+			values: ["算法", "定价", "外卖"],
+		});
+		const same = addKeywords(k1, "what", "算法，算法", 3);
+		assert.ok("values" in same);
+		assert.equal(same.values, k1.what);
+	});
+
+	test("有一个不合规或放不下，就一个都不加，并说清是哪里不行", () => {
+		const problem = (text: string, room = CONDITION_MAX, field = "what") => {
+			const added = addKeywords(
+				k({ what: ["算法"] }),
+				field as "what" | "company",
+				text,
+				room,
+			);
+			return "problem" in added ? added.problem : null;
+		};
+		assert.equal(
+			problem("定价、甲、外卖"),
+			"「甲」太短，至少 2 个字。这几个词都没有加上。",
+		);
+		assert.match(problem(`定价、${"能".repeat(25)}`) ?? "", /太长.*都没有加上/);
+		assert.equal(problem("甲"), "「甲」太短，至少 2 个字。");
+		assert.equal(
+			problem("定价、外卖、增长", 3),
+			"还能再加 2 个，这里有 3 个，这几个词都没有加上。",
+		);
+		assert.equal(problem("定价", 1), "最多 1 个，请先移除一个。");
+		assert.equal(
+			problem("甲辰、乙巳", 1, "company"),
+			"搜索条件已满，请先移除一条。",
+		);
+	});
+
+	test("还没回车的草稿同样拆开；其中一个不行就整份不收", () => {
+		assert.deepEqual(
+			applyKeywordDrafts(
+				NO_KEYWORDS,
+				{ what: "算法、定价", industry: "外卖，电商" },
+				CONDITION_MAX,
+			),
+			k({ what: ["算法", "定价"], industry: ["外卖", "电商"] }),
+		);
+		assert.equal(
+			applyKeywordDrafts(NO_KEYWORDS, { what: "算法、价" }, CONDITION_MAX),
+			null,
+		);
+	});
+
+	test("点选的建议原样加，名称里带逗号也不拆", () => {
+		assert.deepEqual(add(NO_KEYWORDS, "company", "Synthetic Foods, Inc."), [
+			"Synthetic Foods, Inc.",
+		]);
+	});
+});
+
 describe("框 → 条件表", () => {
-	test("做过什么每个词一条必须主张；公司、部门、学校各一条，词之间满足其一", () => {
+	test("做过什么每个词一条必须主张；公司、行业、部门、学校各一条，词之间满足其一", () => {
 		const conditions = conditionsOfKeywords(
 			k({
 				what: ["推荐", "机器学习"],
 				company: ["字节", "快手"],
+				industry: ["外卖", "电商"],
 				department: ["推荐平台部"],
 				school: ["浙大"],
 			}),
@@ -92,12 +168,13 @@ describe("框 → 条件表", () => {
 			claim("推荐"),
 			claim("机器学习"),
 			experience({ company: ["字节", "快手"] }),
+			experience({ industry: ["外卖", "电商"] }),
 			experience({ department: ["推荐平台部"] }),
 			person("school", "浙大"),
 		]);
 		assert.equal(
 			labelsInSentence(conditions),
-			"推荐、机器学习、字节 或 快手、推荐平台部、学校 · 浙大",
+			"推荐、机器学习、字节 或 快手、行业 · 外卖 或 电商、推荐平台部、学校 · 浙大",
 		);
 	});
 

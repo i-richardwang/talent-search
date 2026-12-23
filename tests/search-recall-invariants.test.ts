@@ -3,12 +3,18 @@ import { after, before, describe, test } from "node:test";
 import { type SQL, sql } from "drizzle-orm";
 import { UI_ORIGIN } from "#/kernel/audit";
 import type { Route } from "#/kernel/experience";
+import {
+	conditionsOfKeywords,
+	type Keywords,
+	NO_KEYWORDS,
+	splitKeywords,
+} from "#/kernel/search/keywords";
 import type { Predicate } from "#/kernel/search/predicate";
 import type { SearchSpec } from "#/kernel/search/query";
 import type { RankedResult } from "#/kernel/search/result";
 import type { PatternFinding } from "#/kernel/search/trace";
 import { evidenceField } from "#/routes/s/$turnId/-lib/evidence";
-import { claim } from "./conditions";
+import { claim, experience } from "./conditions";
 import {
 	account,
 	agentOn,
@@ -16,6 +22,7 @@ import {
 	openSearch,
 	type Seed,
 	seed,
+	seedCompanies,
 	setup,
 } from "./fixture";
 
@@ -645,5 +652,126 @@ describe("试写法的结果会发给查询理解：只列能力写法，其余�
 			[finding?.people, finding?.descriptionPeople, finding?.placePeople],
 			[0, 0, 1],
 		);
+	});
+});
+
+describe("算法、定价与外卖一起搜", () => {
+	const industry = "合成外卖";
+
+	before(async () => {
+		await seed([
+			{
+				personId: "DINE-IN",
+				name: "合成内部",
+				segments: [
+					{
+						months: 24,
+						title: "定价算法工程师",
+						departmentPath: "合成集团>合成外卖事业部>增长组",
+					},
+				],
+			},
+			{
+				personId: "DINE-CO",
+				name: "合成公司名",
+				segments: [
+					segment({
+						months: 24,
+						title: "算法工程师",
+						company: "闪送合成外卖网络",
+						extracted: { skills: ["动态定价"] },
+					}),
+				],
+			},
+			{
+				personId: "DINE-TEXT",
+				name: "合成原文",
+				segments: [
+					segment({
+						months: 24,
+						title: "算法工程师",
+						company: "合成青禾网络",
+						description: "负责合成外卖业务的定价策略",
+						extracted: { skills: ["供需建模"] },
+					}),
+				],
+			},
+			{
+				personId: "DINE-SPLIT",
+				name: "合成拼凑",
+				segments: [
+					segment({ months: 90, title: "算法工程师", company: "合成丙公司" }),
+					segment({ months: 90, title: "定价经理", company: "合成丁公司" }),
+					segment({ months: 90, title: "合成外卖运营", company: "合成戊公司" }),
+				],
+			},
+			{
+				personId: "DINE-NONE",
+				name: "合成不沾边",
+				segments: [
+					segment({
+						months: 24,
+						title: "定价算法工程师",
+						company: "合成己公司",
+					}),
+				],
+			},
+		]);
+		await seedCompanies({ 合成本地生活: null, 合成外卖: "合成本地生活" }, [
+			{
+				name: "合成青禾网络",
+				mainIndustries: ["合成外卖", "合成本地生活"],
+			},
+		]);
+	});
+
+	const typed = (over: Partial<Keywords>): SearchSpec => ({
+		conditions: conditionsOfKeywords({ ...NO_KEYWORDS, ...over }),
+	});
+
+	test("业务写在部门、公司名还是原文里都搜得到，同一段里做过三样的排在拼凑的前面", async () => {
+		const words = splitKeywords("算法、定价、合成外卖");
+		const results = await ranked(typed({ what: words }));
+		assert.deepEqual(
+			results.map((r) => r.person.personId),
+			["DINE-IN", "DINE-CO", "DINE-TEXT", "DINE-SPLIT"],
+		);
+		const routes = new Map(
+			results.map((r) => [
+				r.person.personId,
+				new Set(r.evidence.map((e) => e.route)),
+			]),
+		);
+		assert.ok(routes.get("DINE-IN")?.has("department"));
+		assert.ok(routes.get("DINE-CO")?.has("company"));
+		assert.ok(routes.get("DINE-TEXT")?.has("description"));
+	});
+
+	test("选「行业」按公司登记的主营行业找，公司名里没有这几个字也算；名字里有却没登记的不算", async () => {
+		const spec = typed({ what: ["算法", "定价"], industry: [industry] });
+		assert.deepEqual(await found(spec), ["DINE-TEXT"]);
+		const { results } = await execute(
+			typed({ industry: ["合成本地生活"] }),
+			null,
+		);
+		assert.deepEqual(
+			results.map((r) => r.person.personId),
+			["DINE-TEXT"],
+			"只选上级行业，也含它下面的细分",
+		);
+	});
+
+	test("行业不当成经历里写过的字：没人写过的上级行业，按词搜不到人", async () => {
+		assert.deepEqual(await found(typed({ what: ["合成本地生活"] })), []);
+	});
+
+	test("按词排除只看任职记录、岗位与技能；原文、部门与公司名里带到的人留下", async () => {
+		const exclude = experience({ mode: "exclude", what: [industry] });
+		const kept = await found({
+			conditions: [...typed({ what: ["算法"] }).conditions, exclude],
+		});
+		for (const id of ["DINE-IN", "DINE-CO", "DINE-TEXT", "DINE-NONE"])
+			assert.ok(kept.includes(id), id);
+		assert.ok(!kept.includes("DINE-SPLIT"));
 	});
 });

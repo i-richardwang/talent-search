@@ -1,6 +1,7 @@
 import { FILTER_LIST_MAX } from "../dimensions";
 import { MAX_TERM_LEN } from "../term";
 import { boundedText, TEXT_MAX } from "../text";
+import { INDUSTRY_LABEL } from "./condition-label";
 import {
 	experienceCondition,
 	MIN_TERM_LEN,
@@ -12,6 +13,7 @@ import type { QueryCondition } from "./query";
 export type Keywords = {
 	what: string[];
 	company: string[];
+	industry: string[];
 	department: string[];
 	school: string[];
 	minMonths: number | null;
@@ -20,6 +22,7 @@ export type Keywords = {
 export const NO_KEYWORDS: Keywords = {
 	what: [],
 	company: [],
+	industry: [],
 	department: [],
 	school: [],
 	minMonths: null,
@@ -29,6 +32,7 @@ export const NO_KEYWORDS: Keywords = {
 export const KEYWORD_FIELDS = [
 	"what",
 	"company",
+	"industry",
 	"department",
 	"school",
 ] as const;
@@ -38,6 +42,7 @@ const NAME_RULE = { min: 1, max: TEXT_MAX, parse: boundedText };
 export const KEYWORD_RULES = {
 	what: { min: MIN_TERM_LEN, max: MAX_TERM_LEN, parse: termOf },
 	company: NAME_RULE,
+	industry: NAME_RULE,
 	department: NAME_RULE,
 	school: NAME_RULE,
 };
@@ -48,7 +53,7 @@ export function parseKeyword(field: KeywordField, input: string) {
 	return input.trim().length <= rule.max ? rule.parse(input) : undefined;
 }
 
-/** room：这次搜索还能再加几条条件。经历词一词一条，公司、部门、学校各合成一条。 */
+/** room：这次搜索还能再加几条条件。经历词一词一条，公司、行业、部门、学校各合成一条。 */
 export function keywordLimit(
 	k: Keywords,
 	field: KeywordField,
@@ -61,6 +66,7 @@ export function keywordLimit(
 	return k[field].length || k.what.length + names < room ? FILTER_LIST_MAX : 0;
 }
 
+/** 原样加一个词，不拆：点选的建议和逐个给出的参数里，名称本身可能带逗号。 */
 export function addKeyword(
 	k: Keywords,
 	field: KeywordField,
@@ -77,6 +83,56 @@ export function addKeyword(
 		: null;
 }
 
+const SEPARATOR = /[、，,\r\n]+/;
+
+/** 一次写下或粘进来的几个词；空格不拆，英文词组照原样。 */
+export function splitKeywords(text: string): string[] {
+	const words = text.split(SEPARATOR).map((word) => word.trim());
+	return [...new Set(words.filter(Boolean))];
+}
+
+export type Added = { values: string[] } | { problem: string };
+
+/** 写下的几个词一起加：有一个不合规或放不下就一个都不加，并说明是哪里不行。 */
+export function addKeywords(
+	k: Keywords,
+	field: KeywordField,
+	text: string,
+	room: number,
+): Added {
+	const words = splitKeywords(text);
+	const together = words.length > 1 ? "这几个词都没有加上。" : "";
+	const { min, max } = KEYWORD_RULES[field];
+	const values = [...k[field]];
+	for (const word of words) {
+		const value = parseKeyword(field, word);
+		if (!value)
+			return {
+				problem:
+					(word.length < min
+						? `「${word}」太短，至少 ${min} 个字。`
+						: `「${word.slice(0, 8)}…」太长，最多 ${max} 个字。`) + together,
+			};
+		if (!values.includes(value)) values.push(value);
+	}
+	const added = values.length - k[field].length;
+	if (added === 0) return { values: k[field] };
+	const limit = keywordLimit(k, field, room);
+	if (values.length <= limit) return { values };
+	const free = limit - k[field].length;
+	return {
+		problem:
+			free > 0
+				? `还能再加 ${free} 个，这里有 ${added} 个，${together}`
+				: fullText(limit),
+	};
+}
+
+export const fullText = (limit: number) =>
+	limit > 0
+		? `最多 ${limit} 个，请先移除一个。`
+		: "搜索条件已满，请先移除一条。";
+
 export function applyKeywordDrafts(
 	keywords: Keywords,
 	drafts: Partial<Record<KeywordField, string>>,
@@ -84,9 +140,9 @@ export function applyKeywordDrafts(
 ): Keywords | null {
 	let next = keywords;
 	for (const field of KEYWORD_FIELDS) {
-		const values = addKeyword(next, field, drafts[field] ?? "", room);
-		if (values === null) return null;
-		next = { ...next, [field]: values };
+		const added = addKeywords(next, field, drafts[field] ?? "", room);
+		if ("problem" in added) return null;
+		next = { ...next, [field]: added.values };
 	}
 	return next;
 }
@@ -94,6 +150,7 @@ export function applyKeywordDrafts(
 export const KEYWORD_LABEL: Record<KeywordField, string> = {
 	what: "经历或技能",
 	company: "公司",
+	industry: INDUSTRY_LABEL,
 	department: "部门",
 	school: "学校",
 };
@@ -107,6 +164,7 @@ export function conditionsOfKeywords(k: Keywords): QueryCondition[] {
 			}),
 		),
 		experienceCondition({ company: k.company }),
+		experienceCondition({ industry: k.industry }),
 		experienceCondition({ department: k.department }),
 		personCondition({ field: "school", values: k.school }),
 	].filter((c) => c !== null);

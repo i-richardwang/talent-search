@@ -29,6 +29,7 @@ const EXPERIENCE_KEYS = [
 	"company",
 	"department",
 	"companyTag",
+	"industry",
 	"kind",
 	"minMonths",
 ] as const;

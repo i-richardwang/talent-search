@@ -2,12 +2,14 @@ import {
 	BuildingComplexIcon,
 	CheckIcon,
 	ClockIcon,
+	FactoryIcon,
 	GraduationCapIcon,
 	LoaderCircle,
 	type LucideIcon,
 	NetworkIcon,
 } from "lucide-react";
 import {
+	type ClipboardEvent,
 	type ReactNode,
 	type Ref,
 	useEffect,
@@ -16,7 +18,10 @@ import {
 	useState,
 	useTransition,
 } from "react";
-import { AutoComplete } from "#/components/ui/auto-complete";
+import {
+	AutoComplete,
+	type AutoCompleteOption,
+} from "#/components/ui/auto-complete";
 import {
 	ChatInput,
 	ChatInputAction,
@@ -44,18 +49,20 @@ import { Icon } from "#/components/ui/icon";
 import { Popover } from "#/components/ui/popover";
 import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
-import type { NameField } from "#/kernel/search/condition-label";
+import { dots } from "#/kernel/format";
 import {
 	addKeyword,
+	addKeywords,
 	applyKeywordDrafts,
 	conditionsOfKeywords,
+	fullText,
+	KEYWORD_FIELDS,
 	KEYWORD_LABEL,
-	KEYWORD_RULES,
 	type KeywordField,
 	type Keywords,
 	keywordLimit,
 	NO_KEYWORDS,
-	parseKeyword,
+	splitKeywords,
 } from "#/kernel/search/keywords";
 import { CONDITION_MAX, type QueryCondition } from "#/kernel/search/query";
 import type { Suggestion } from "#/kernel/search/result";
@@ -66,21 +73,35 @@ export type KeywordBarHandle = {
 	focus: () => void;
 };
 
-const AS_TYPED: Record<KeywordField, string> = {
+type NamedField = Exclude<KeywordField, "what">;
+
+const NAMED_FIELDS = KEYWORD_FIELDS.filter(
+	(field): field is NamedField => field !== "what",
+);
+
+/** 行业要整个名字对得上才有人，只从建议里选，不给「照写的加」。 */
+const AS_TYPED: Record<Exclude<KeywordField, "industry">, string> = {
 	what: "直接搜索",
 	company: "名称包含",
 	department: "名称包含",
 	school: "名称包含",
 };
 
-const NAME_ICON: Record<NameField, LucideIcon> = {
+const NAME_ICON: Record<NamedField, LucideIcon> = {
 	company: BuildingComplexIcon,
+	industry: FactoryIcon,
 	department: NetworkIcon,
 	school: GraduationCapIcon,
 };
 
 const YEAR_STEPS = [1, 2, 3, 5, 10];
-const EMPTY_DRAFTS = { what: "", company: "", department: "", school: "" };
+const EMPTY_DRAFTS: Record<KeywordField, string> = {
+	what: "",
+	company: "",
+	industry: "",
+	department: "",
+	school: "",
+};
 
 const monthsOf = (years: number | null) =>
 	years != null && years > 0 ? Math.round(years * 12) : null;
@@ -124,8 +145,13 @@ export function KeywordBar({
 	};
 	const conditions = conditionsOfKeywords(keywords);
 	const nothing = conditions.length === 0;
-	const setField = (field: KeywordField) => (values: string[]) =>
+	const setField = (field: KeywordField, values: string[]) =>
 		setPicked((k) => ({ ...k, [field]: values }));
+	/** 这一框写着的还没算数，别的框写着的先占位。 */
+	const around = (field: KeywordField): Keywords => ({
+		...keywords,
+		[field]: picked[field],
+	});
 
 	return (
 		<form
@@ -148,11 +174,11 @@ export function KeywordBar({
 				<ChatInputBody>
 					<TermEntry
 						field="what"
-						limit={keywordLimit(picked, "what", room)}
+						keywords={around("what")}
 						onTypedChange={setTyped("what")}
-						onValuesChange={setField("what")}
+						onValuesChange={setField}
+						room={room}
 						typed={drafts.what}
-						values={picked.what}
 						variant="borderless"
 					>
 						{({ input, tags, note }) => (
@@ -187,16 +213,15 @@ export function KeywordBar({
 					left={
 						<>
 							{left}
-							{(["company", "department", "school"] as const).map((field) => (
+							{NAMED_FIELDS.map((field) => (
 								<NameButton
 									field={field}
 									key={field}
-									keywords={keywords}
-									room={room}
+									keywords={around(field)}
 									onTypedChange={setTyped(field)}
-									onValuesChange={setField(field)}
+									onValuesChange={setField}
+									room={room}
 									typed={drafts[field]}
-									values={picked[field]}
 								/>
 							))}
 							<YearsMenu
@@ -223,20 +248,19 @@ function NameButton({
 	keywords,
 	room,
 	field,
-	values,
 	onValuesChange,
 	typed,
 	onTypedChange,
 }: {
 	keywords: Keywords;
 	room: number;
-	field: NameField;
-	values: string[];
-	onValuesChange: (values: string[]) => void;
+	field: NamedField;
+	onValuesChange: (field: KeywordField, values: string[]) => void;
 	typed: string;
 	onTypedChange: (text: string) => void;
 }) {
 	const [open, setOpen] = useState(false);
+	const values = keywords[field];
 	const label = KEYWORD_LABEL[field];
 	const shown =
 		values.length === 0
@@ -250,12 +274,12 @@ function NameButton({
 				<div className="flex w-72 flex-col gap-2">
 					<TermEntry
 						field={field}
-						limit={keywordLimit(keywords, field, room)}
+						keywords={keywords}
 						onTypedChange={onTypedChange}
 						onValuesChange={onValuesChange}
 						placeholder={`输入${label}，回车添加`}
+						room={room}
 						typed={typed}
-						values={values}
 						variant="filled"
 					>
 						{({ input, tags, note }) => (
@@ -279,9 +303,9 @@ function NameButton({
 			}
 			onOpenChange={(open) => {
 				if (open) return setOpen(true);
-				const next = addKeyword(keywords, field, typed, room);
-				if (next === null) return;
-				onValuesChange(next);
+				const added = addKeywords(keywords, field, typed, room);
+				if ("problem" in added) return;
+				onValuesChange(field, added.values);
 				onTypedChange("");
 				setOpen(false);
 			}}
@@ -368,10 +392,12 @@ function YearsMenu({
 	);
 }
 
+type TermOption = AutoCompleteOption & { pick: () => void };
+
 function TermEntry({
-	limit,
+	keywords,
+	room,
 	field,
-	values,
 	onValuesChange,
 	typed,
 	onTypedChange,
@@ -379,10 +405,11 @@ function TermEntry({
 	placeholder = "",
 	children,
 }: {
-	limit: number;
+	/** 各类已经填好的词，不含这一框正在写的。 */
+	keywords: Keywords;
+	room: number;
 	field: KeywordField;
-	values: string[];
-	onValuesChange: (values: string[]) => void;
+	onValuesChange: (field: KeywordField, values: string[]) => void;
 	typed: string;
 	onTypedChange: (text: string) => void;
 	variant: "borderless" | "filled";
@@ -394,27 +421,25 @@ function TermEntry({
 	}) => ReactNode;
 }) {
 	const [found, setFound] = useState<Suggestion[]>([]);
+	const [answered, setAnswered] = useState<string | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [open, setOpen] = useState(false);
 	const [highlighted, setHighlighted] = useState(false);
 	const [rejected, setRejected] = useState<string | null>(null);
 	const [pending, startTransition] = useTransition();
 	const asking = useRef<AbortController | null>(null);
-	const q = typed.trim();
-	const rule = KEYWORD_RULES[field];
+	const values = keywords[field];
+	const limit = keywordLimit(keywords, field, room);
 	const full = values.length >= limit;
+	const words = splitKeywords(typed);
 	useEffect(() => () => asking.current?.abort(), []);
-	const invalidText = (text: string) =>
-		text.length < rule.min
-			? `「${text}」太短，至少 ${rule.min} 个字。`
-			: `「${text.slice(0, 8)}…」太长，最多 ${rule.max} 个字。`;
 
 	function ask(text: string) {
 		onTypedChange(text);
 		setRejected(null);
 		asking.current?.abort();
-		const needle = text.trim();
-		if (!needle || full) {
+		const [needle, ...more] = splitKeywords(text);
+		if (!needle || more.length > 0 || full) {
 			setFound([]);
 			setFailed(false);
 			return;
@@ -429,7 +454,10 @@ function TermEntry({
 					signal: controller.signal,
 				});
 				if (controller.signal.aborted) return;
-				startTransition(() => setFound(list));
+				startTransition(() => {
+					setFound(list);
+					setAnswered(needle);
+				});
 			} catch {
 				if (controller.signal.aborted) return;
 				startTransition(() => {
@@ -440,22 +468,46 @@ function TermEntry({
 		});
 	}
 
-	function add(text: string) {
-		const t = text.trim();
-		const term = parseKeyword(field, t);
-		if (!term) {
-			setRejected(invalidText(t));
-			return;
-		}
-		if (full) return;
-		if (!values.includes(term)) onValuesChange([...values, term]);
+	function settle(target: KeywordField, next: string[]) {
+		if (next !== keywords[target]) onValuesChange(target, next);
 		setHighlighted(false);
 		ask("");
 	}
 
-	const parsed = parseKeyword(field, q);
-	const asTyped = parsed && !values.includes(parsed) && !full ? parsed : null;
-	const option = (value: string, note: string | null) => ({
+	/** 放不下或有不合规的词时一个都不加，字留在框里。 */
+	function addTyped(text: string) {
+		const added = addKeywords(keywords, field, text, room);
+		if ("values" in added) settle(field, added.values);
+		else ask(splitKeywords(text).join("、"));
+	}
+
+	function addSuggested(target: KeywordField, value: string) {
+		const next = addKeyword(keywords, target, value, room);
+		if (next) return settle(target, next);
+		setRejected(fullText(keywordLimit(keywords, target, room)));
+	}
+
+	const draft = addKeywords(keywords, field, typed, room);
+	const asTyped =
+		"values" in draft && draft.values !== values ? words.join("、") : null;
+	const typedNote =
+		words.length > 1
+			? `分成 ${words.length} 个添加`
+			: field === "industry"
+				? null
+				: AS_TYPED[field];
+	const unknownIndustry =
+		field === "industry" &&
+		answered !== null &&
+		answered === asTyped &&
+		!found.some((s) => s.value === asTyped);
+	const option = (
+		id: string,
+		value: string,
+		note: string | null,
+		pick: () => void,
+	): TermOption => ({
+		id,
 		label: (
 			<span className="flex min-w-0 flex-1 items-baseline justify-between gap-3">
 				<Text className="min-w-0" ellipsis>
@@ -468,33 +520,50 @@ function TermEntry({
 				)}
 			</span>
 		),
+		pick,
 		value,
 	});
 	const options = [
-		...(asTyped ? [option(asTyped, AS_TYPED[field])] : []),
+		...(asTyped && typedNote
+			? [option("typed", asTyped, typedNote, () => addTyped(typed))]
+			: []),
 		...(full ? [] : found)
-			.filter((s) => s.value !== asTyped && !values.includes(s.value))
-			.map((s) => option(s.value, s.people != null ? `${s.people} 人` : null)),
+			.filter(
+				(s) =>
+					!keywords[s.field].includes(s.value) &&
+					!(typedNote && s.field === field && s.value === asTyped),
+			)
+			.map((s) =>
+				option(
+					`${s.field}:${s.value}`,
+					s.value,
+					dots(
+						s.field === field ? null : KEYWORD_LABEL[s.field],
+						s.people === null ? null : `${s.people} 人`,
+					),
+					() => addSuggested(s.field, s.value),
+				),
+			),
 	];
 
 	const shown = open && options.length > 0;
 
 	const note =
 		rejected ??
-		(q && !parsed ? invalidText(q) : null) ??
-		(failed
-			? "暂无建议，可直接回车添加。"
-			: full
-				? limit === 0
-					? "搜索条件已满，请先移除一条。"
-					: `最多 ${limit} 个，请先移除一个。`
-				: null);
+		("problem" in draft ? draft.problem : null) ??
+		(unknownIndustry ? `人才库里没有叫「${asTyped}」的行业。` : null) ??
+		(failed ? "暂无建议，可直接回车添加。" : full ? fullText(limit) : null);
 
 	const tags = values.map((v) => (
 		<Tag
 			closable
 			key={v}
-			onClose={() => onValuesChange(values.filter((x) => x !== v))}
+			onClose={() =>
+				onValuesChange(
+					field,
+					values.filter((x) => x !== v),
+				)
+			}
 		>
 			{v}
 		</Tag>
@@ -506,23 +575,32 @@ function TermEntry({
 			className="min-w-32 flex-1"
 			onKeyDownCapture={(event) => {
 				if (event.nativeEvent.isComposing) return;
-				if (event.key === "Enter" && !(shown && highlighted) && q) {
+				if (
+					event.key === "Enter" &&
+					!(shown && highlighted) &&
+					words.length > 0
+				) {
 					event.preventDefault();
 					event.stopPropagation();
-					add(typed);
+					addTyped(typed);
 				} else if (event.key === "Backspace" && !typed && values.length > 0) {
-					onValuesChange(values.slice(0, -1));
+					onValuesChange(field, values.slice(0, -1));
 				}
+			}}
+			onPasteCapture={(event) => {
+				const text = pastedInto(event);
+				if (!text) return;
+				event.preventDefault();
+				addTyped(text);
 			}}
 		>
 			<AutoComplete
 				aria-label={KEYWORD_LABEL[field]}
 				filter={null}
-				onChange={(text, details) =>
-					details.reason === "item-press" ? add(text) : ask(text)
-				}
+				onChange={ask}
 				onItemHighlighted={(item) => setHighlighted(item !== undefined)}
 				onOpenChange={setOpen}
+				onSelect={(picked) => picked.pick()}
 				open={shown}
 				options={options}
 				placeholder={placeholder}
@@ -536,4 +614,18 @@ function TermEntry({
 	);
 
 	return children({ input, note, tags });
+}
+
+/** 粘进来的是一列词时给出粘完以后的整段字；单行框会把换行吞掉，几个词连成一个，所以要抢在它前面读。 */
+function pastedInto(event: ClipboardEvent<HTMLElement>): string | null {
+	const input = event.target;
+	const pasted = event.clipboardData.getData("text");
+	if (!(input instanceof HTMLInputElement) || splitKeywords(pasted).length < 2)
+		return null;
+	const { value, selectionStart, selectionEnd } = input;
+	return (
+		value.slice(0, selectionStart ?? value.length) +
+		pasted +
+		value.slice(selectionEnd ?? value.length)
+	);
 }

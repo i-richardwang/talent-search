@@ -103,12 +103,32 @@ describe("按栏位拼条件", () => {
 		});
 	});
 
+	test("行业限定外部公司的主营行业，几个里符合一个就行", () => {
+		const c = experience({ industry: ["外卖", "电商"] });
+		assert.deepEqual(c.predicate, {
+			kind: "array",
+			col: "main_industries",
+			op: "overlap",
+			values: ["外卖", "电商"],
+		});
+		assert.equal(c.label, "行业 · 外卖 或 电商");
+		assert.equal(c.seek, undefined, "只看公司登记的行业，不去经历文字里找");
+		assert.equal(
+			experience({ industry: ["外卖"], what: ["运营"] }).label,
+			"行业 · 外卖 · 运营",
+		);
+	});
+
 	test("按词排除时写明只看任职记录、岗位与技能；只排除公司或部门的没有词，不加", () => {
 		assert.deepEqual(
 			experience({ mode: "exclude", what: ["外包"] }).predicate,
 			STRONG,
 		);
-		for (const fields of [{ company: ["甲辰"] }, { department: ["客服部"] }])
+		for (const fields of [
+			{ company: ["甲辰"] },
+			{ department: ["客服部"] },
+			{ industry: ["外卖"] },
+		])
 			assert.deepEqual(
 				experience({ mode: "exclude", ...fields }).predicate,
 				experience(fields).predicate,
@@ -122,6 +142,8 @@ describe("按栏位拼条件", () => {
 		for (const fields of [
 			{ department, company: ["字节"] },
 			{ department, companyTag: ["大厂"] },
+			{ department, industry: ["外卖"] },
+			{ industry: ["外卖"], kind: "internal" as const },
 			{ department, kind: "external" as const },
 			{ company: ["字节"], kind: "internal" as const },
 			{ what: ["的"] },

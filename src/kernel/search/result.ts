@@ -2,6 +2,7 @@ import { DIM_KEYS, type DimKey, type Facet } from "#/kernel/dimensions";
 import type { Engagement } from "#/kernel/engagement";
 import type { ExperienceRecord, Route } from "#/kernel/experience";
 import type { PersonCard } from "#/kernel/person";
+import type { KeywordField } from "#/kernel/search/keywords";
 import type { Claim } from "#/kernel/search/query";
 import type {
 	PersonVerification,
@@ -204,4 +205,9 @@ export function emptyFacets(): Facets {
 	return facets;
 }
 
-export type Suggestion = { value: string; people: number | null };
+/** 一条联想：加进哪一类条件、加什么；经历词按包含检索，数不准人数，不写。 */
+export type Suggestion = {
+	field: KeywordField;
+	value: string;
+	people: number | null;
+};

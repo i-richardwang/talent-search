@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { NOT_A_VALUE, VOCAB_KEYS, type VocabKey } from "#/kernel/dimensions";
 import { STRONG_ROUTES } from "#/kernel/experience";
+import { ORG_SEPARATOR } from "#/kernel/org";
 import { columnOf, rankOf } from "#/kernel/search/catalog";
 import type { NameField } from "#/kernel/search/condition-label";
 import type { Vocabulary } from "#/kernel/search/intent";
@@ -16,6 +17,7 @@ import type {
 } from "#/kernel/search/trace";
 import { RESULT_PAGE } from "#/kernel/search/weights";
 import { escapeLike } from "#/kernel/sql";
+import { MAX_TERM_LEN } from "#/kernel/term";
 import { catalogSchema } from "#/platform/db/catalog-schema";
 import { SHORT_ROUTES } from "#/platform/db/schema";
 import {
@@ -199,6 +201,9 @@ export function searchAs(
 }
 
 const SUGGEST_MAX = 8;
+/** 写经历词时顺带给出的行业、部门与公司，每类几条。 */
+const SUGGEST_BESIDE = 2;
+const PLACE_FIELDS = ["industry", "department", "company"] as const;
 
 export async function suggest(
 	scope: Scope,
@@ -215,40 +220,80 @@ async function suggestIn(
 	field: KeywordField,
 	q: string,
 ): Promise<Suggestion[]> {
-	const contains = `%${escapeLike(q)}%`;
-	const prefix = `${escapeLike(q)}%`;
+	if (field !== "what") return namesLike(store, field, q, SUGGEST_MAX);
+	const out = await abilitiesLike(store, q);
+	for (const beside of PLACE_FIELDS)
+		out.push(...(await namesLike(store, beside, q, SUGGEST_BESIDE)));
+	return out;
+}
 
-	if (field === "what") {
-		const { rows } = await store.execute<{ value: string }>(sql`
-			select coalesce(t.canonical, p.text) as value,
-				count(distinct e.person_id)::int as people,
-				bool_or(p.text ilike ${prefix}) as lead
-			from phrase p
-			join experience_phrase ep on ep.phrase_id = p.id and ep.route in (${sql.join(
-				SHORT_ROUTES.map((route) => sql`${route}`),
-				sql`, `,
-			)})
-			join experience e on e.id = ep.experience_id and not e.unemployed
-			left join term t on t.word = p.text
-			where p.text ilike ${contains} and t.excluded is not true
-			group by 1
-			order by lead desc, people desc, value
-			limit ${SUGGEST_MAX}`);
-		// 实际检索按字面包含且扩展同义词，短语聚合人数与检索结果不一致，故不返回单条人数
-		return rows.map((r) => ({ value: r.value, people: null }));
-	}
+/** 比一个经历词还长的说法选了也加不进去，不给。 */
+async function abilitiesLike(
+	store: DbExecutor,
+	q: string,
+): Promise<Suggestion[]> {
+	const { rows } = await store.execute<{ value: string }>(sql`
+		select coalesce(t.canonical, p.text) as value,
+			count(distinct e.person_id)::int as people,
+			bool_or(p.text ilike ${`${escapeLike(q)}%`}) as lead
+		from phrase p
+		join experience_phrase ep on ep.phrase_id = p.id and ep.route in (${sql.join(
+			SHORT_ROUTES.map((route) => sql`${route}`),
+			sql`, `,
+		)})
+		join experience e on e.id = ep.experience_id and not e.unemployed
+		left join term t on t.word = p.text
+		where length(p.text) <= ${MAX_TERM_LEN} and p.text ilike ${`%${escapeLike(q)}%`} and t.excluded is not true
+		group by 1
+		order by lead desc, people desc, value
+		limit ${SUGGEST_MAX}`);
+	// 实际检索按字面包含且扩展同义词，短语聚合人数与检索结果不一致，故不返回单条人数
+	return rows.map((r) => ({ field: "what", value: r.value, people: null }));
+}
 
-	const source =
-		field === "school"
-			? sql`select school as value, person_id from person_card where school ilike ${contains}`
-			: sql`select ${PLACE_NAME[field]} as value, e.person_id from experience e
-				where not e.unemployed and ${PLACE_NAME[field]} ilike ${contains}`;
-	const { rows } = await store.execute<{ value: string; people: number }>(sql`
+/** 名字里含这几个字的取值，(value, person_id) 逐人列出。 */
+async function namedRows(
+	store: DbExecutor,
+	field: Exclude<KeywordField, "what">,
+	contains: string,
+): Promise<SQL | null> {
+	if (field === "school")
+		return sql`select school as value, person_id from person_card where school ilike ${contains}`;
+	if (field === "company")
+		return sql`select e.company as value, e.person_id from experience e
+			where not e.unemployed and e.company ilike ${contains}`;
+	// 部门条件按整条路径找，上级部门也要给得出来，人数含它下面的各级
+	if (field === "department")
+		return sql`select unit.name as value, e.person_id from experience e
+			cross join lateral unnest(string_to_array(e.department_path, ${ORG_SEPARATOR}) || e.department) unit(name)
+			where not e.unemployed and unit.name ilike ${contains}
+				and (e.department ilike ${contains} or e.department_path ilike ${contains})`;
+	const { rows } = await store.execute<{ name: string }>(
+		sql`select name from industry where name ilike ${contains}`,
+	);
+	if (rows.length === 0) return null;
+	const names = sql.param(rows.map((r) => r.name));
+	return sql`select main.name as value, e.person_id
+		from ${sql.identifier(catalogSchema())}.experience e
+		cross join lateral unnest(e.main_industries) main(name)
+		where e.main_industries && ${names}::text[] and main.name = any(${names}::text[])`;
+}
+
+async function namesLike(
+	store: DbExecutor,
+	field: Exclude<KeywordField, "what">,
+	q: string,
+	limit: number,
+): Promise<Suggestion[]> {
+	const rows = await namedRows(store, field, `%${escapeLike(q)}%`);
+	if (!rows) return [];
+	const found = await store.execute<{ value: string; people: number }>(sql`
 		select value, count(distinct person_id)::int as people
-		from (${source}) t
+		from (${rows}) t
 		where value <> ''
 		group by value
-		order by (value ilike ${prefix}) desc, people desc, value
-		limit ${SUGGEST_MAX}`);
-	return rows;
+		order by (lower(value) = lower(${q})) desc, (value ilike ${`${escapeLike(q)}%`}) desc,
+			people desc, value
+		limit ${limit}`);
+	return found.rows.map(({ value, people }) => ({ field, value, people }));
 }

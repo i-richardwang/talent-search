@@ -74,6 +74,7 @@ export const KEYWORD_SPEC: SearchSpec = {
 	conditions: conditionsOfKeywords({
 		what: ["推荐系统"],
 		company: ["某甲科技"],
+		industry: [],
 		department: [],
 		school: [],
 		minMonths: 24,

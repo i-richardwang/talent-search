@@ -143,7 +143,14 @@ describe("产品文案使用常规 SaaS 语言", () => {
 		);
 		const text = visibleText(html);
 		assert.doesNotMatch(html, /<textarea/);
-		for (const label of ["经历或技能", "公司", "部门", "学校", "累计年限"])
+		for (const label of [
+			"经历或技能",
+			"公司",
+			"行业",
+			"部门",
+			"学校",
+			"累计年限",
+		])
 			assert.match(text, new RegExp(label));
 	});
 
