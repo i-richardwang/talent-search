@@ -129,6 +129,7 @@ export type ClaimStanding = Pick<
 >;
 
 type Weighed = {
+	experienceId?: number;
 	verdict: Verdict | null;
 	score: number | null;
 	months?: number;
@@ -143,6 +144,7 @@ function levelOf({ verdict, score }: Weighed, unread: 0 | 100): number {
 /**
  * 从分数最高的段往下累计时长，刚好攒够 minMonths 的那一段就是这条条件的分数所在：
  * 分数不低于它的经历合起来够长。怎么都攒不够时没有这样的段。
+ * 早先存下的结论可能没有分数，按该档起点估，排在同档有分数的后面；再按编号，结果不随传入的先后变。
  */
 function crossing<S extends Weighed>(
 	segments: readonly S[],
@@ -152,7 +154,12 @@ function crossing<S extends Weighed>(
 	let months = 0;
 	return segments
 		.filter((s) => levelOf(s, unread) > 0)
-		.toSorted((a, b) => levelOf(b, unread) - levelOf(a, unread))
+		.toSorted(
+			(a, b) =>
+				levelOf(b, unread) - levelOf(a, unread) ||
+				Number(b.score !== null) - Number(a.score !== null) ||
+				(a.experienceId ?? 0) - (b.experienceId ?? 0),
+		)
 		.find((s) => {
 			months += s.months ?? 1;
 			return months >= minMonths;

@@ -1196,30 +1196,66 @@ describe("名单先后", () => {
 	});
 
 	test("被判不符的强命中或同段命中不再抬高名单先后，但不影响核验队列顺序", () => {
-		const musts = judged("must", "must");
+		const both = (
+			personId: string,
+			segments: [number, number],
+			over: Partial<Fact>,
+		) =>
+			segments.map((id, claim) =>
+				fact({ personId, id, claim, route: "title", ...over }),
+			);
+		const fitting = { verdict: "fit", matchScore: 80 } as const;
 		const facts = [
-			// 「虚高」有同段强命中被判不符，真正符合的两段分散且写在原文里
-			unfit("虚高", { id: 9_301, claim: 0, route: "title", months: 60 }),
-			unfit("虚高", { id: 9_301, claim: 1, route: "title", months: 60 }),
-			fit("虚高", 80, {
-				id: 9_302,
-				claim: 0,
+			// 两个「虚高」的同段岗位都被判不符，真正符合的一个只写在原文里，一个分散在两段，时长都远超「扎实」。
+			...both("虚高原文", [9_301, 9_301], { verdict: "unfit", months: 60 }),
+			...both("虚高原文", [9_302, 9_302], {
+				...fitting,
 				route: "description",
-				months: 12,
+				months: 120,
 			}),
-			fit("虚高", 80, {
-				id: 9_303,
-				claim: 1,
-				route: "description",
-				months: 12,
-			}),
-			// 「扎实」的两条符合都在同一段岗位里
-			fit("扎实", 80, { id: 9_304, claim: 0, route: "title", months: 12 }),
-			fit("扎实", 80, { id: 9_304, claim: 1, route: "title", months: 12 }),
+			...both("虚高分散", [9_303, 9_303], { verdict: "unfit", months: 60 }),
+			...both("虚高分散", [9_304, 9_305], { ...fitting, months: 120 }),
+			...both("扎实", [9_306, 9_306], { ...fitting, months: 1 }),
 		];
-		const { queue, roster } = run(facts, musts);
-		assert.equal(queue[0]?.sameSegment, 2);
-		assert.deepEqual(ids(roster), ["扎实", "虚高"]);
+		const { queue, roster } = run(facts, judged("must", "must"));
+		assert.deepEqual(
+			queue.map((r) => [r.sameSegment, r.hitClass]),
+			[
+				[2, 3],
+				[2, 3],
+				[2, 3],
+			],
+			"先看谁不看结论，三个人的命中一样强",
+		);
+		assert.equal(ids(queue).at(-1), "扎实");
+		assert.deepEqual(
+			roster.map((r) => [r.personId, r.holdingSameSegment, r.holdingHitClass]),
+			[
+				["扎实", 2, 3],
+				["虚高原文", 2, 1],
+				["虚高分散", 1, 3],
+			],
+		);
+		const byDepth = roster.toSorted((a, b) => b.depth - a.depth);
+		assert.equal(ids(byDepth).at(-1), "扎实", "只比时长与近因时恰好排反");
+	});
+
+	test("同档里有没有分数的旧结论，段以什么先后取回来，分数与名单先后都不变", () => {
+		const facts = [
+			fact({ personId: "甲", id: 9_401, verdict: "fit" }),
+			fit("甲", 75, { id: 9_402 }),
+			borderline("乙", 70, { id: 9_403 }),
+			fit("丙", 80, { id: 9_404 }),
+		];
+		for (const list of [facts, facts.toReversed()])
+			assert.deepEqual(
+				run(list, judged("must")).roster.map((r) => [r.personId, r.score]),
+				[
+					["丙", 80],
+					["甲", 75],
+					["乙", 70],
+				],
+			);
 	});
 
 	test("先看结论再看分数，时长与近因只排同分的人，最后按编号", () => {

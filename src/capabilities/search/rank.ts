@@ -209,7 +209,8 @@ export type Vetoes = ReadonlyMap<string, readonly ClaimStanding[]>;
 function standingIn(claim: Claim, facts: readonly Fact[]): ClaimStanding {
 	return claimStanding(
 		claim.mode,
-		facts.map(({ verdict, matchScore, months }) => ({
+		facts.map(({ id, verdict, matchScore, months }) => ({
+			experienceId: id,
 			verdict,
 			score: matchScore,
 			months,
