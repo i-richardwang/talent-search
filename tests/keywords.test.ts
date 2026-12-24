@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+	addDraft,
 	addKeyword,
-	addKeywords,
-	applyKeywordDrafts,
+	applyDrafts,
 	conditionsOfKeywords,
+	type Draft,
+	type KeywordField,
 	type Keywords,
 	keywordLimit,
 	NO_KEYWORDS,
@@ -18,10 +20,19 @@ import { claim, experience, person } from "./conditions";
 const k = (over: Partial<Keywords>): Keywords => ({ ...NO_KEYWORDS, ...over });
 const add = (
 	keywords: Keywords,
-	field: Parameters<typeof addKeyword>[1],
+	field: KeywordField,
 	input: string,
 	room = CONDITION_MAX,
-) => addKeyword(keywords, field, input, room);
+) => {
+	const added = addKeyword(keywords, field, input, room);
+	return "values" in added ? added.values : null;
+};
+const written = (texts: Partial<Record<KeywordField, string>>) =>
+	Object.fromEntries(
+		Object.entries(texts).map(([field, text]) => [field, { text }]),
+	) as Partial<Record<KeywordField, Draft>>;
+const industries = (...names: string[]) =>
+	names.map((value) => ({ field: "industry" as const, value, people: 3 }));
 
 test("名称与经历词分别校验，长名称和单字名称都收", () => {
 	for (const field of [
@@ -73,9 +84,9 @@ test("关键词草稿区分无改动与无法接纳，不能提交时丢弃输�
 
 test("所有框的草稿一起提交，未确认的词同样占用条件容量", () => {
 	const initial = k({ what: Array.from({ length: 10 }, (_, i) => `能力${i}`) });
-	const accepted = applyKeywordDrafts(
+	const accepted = applyDrafts(
 		initial,
-		{ what: "推荐算法", company: "合成公司" },
+		written({ what: "推荐算法", company: "合成公司" }),
 		CONDITION_MAX,
 	);
 	assert.ok(accepted);
@@ -83,15 +94,15 @@ test("所有框的草稿一起提交，未确认的词同样占用条件容量",
 	assert.deepEqual(accepted.company, ["合成公司"]);
 	assert.equal(conditionsOfKeywords(accepted).length, CONDITION_MAX);
 	assert.equal(
-		applyKeywordDrafts(
+		applyDrafts(
 			initial,
-			{ what: "推荐算法", company: "合成公司", school: "合成学校" },
+			written({ what: "推荐算法", company: "合成公司", school: "合成学校" }),
 			CONDITION_MAX,
 		),
 		null,
 	);
 	assert.equal(
-		applyKeywordDrafts(initial, { company: "名".repeat(201) }, CONDITION_MAX),
+		applyDrafts(initial, written({ company: "名".repeat(201) }), CONDITION_MAX),
 		null,
 	);
 	assert.deepEqual(initial.company, []);
@@ -108,20 +119,20 @@ describe("一次写下几个词", () => {
 
 	test("几个词一起加进来，已有的不重复占位；没有新词时原样不动", () => {
 		const k1 = k({ what: ["算法"] });
-		assert.deepEqual(addKeywords(k1, "what", "算法、定价、外卖", 3), {
+		assert.deepEqual(addDraft(k1, "what", { text: "算法、定价、外卖" }, 3), {
 			values: ["算法", "定价", "外卖"],
 		});
-		const same = addKeywords(k1, "what", "算法，算法", 3);
+		const same = addDraft(k1, "what", { text: "算法，算法" }, 3);
 		assert.ok("values" in same);
 		assert.equal(same.values, k1.what);
 	});
 
 	test("有一个不合规或放不下，就一个都不加，并说清是哪里不行", () => {
 		const problem = (text: string, room = CONDITION_MAX, field = "what") => {
-			const added = addKeywords(
+			const added = addDraft(
 				k({ what: ["算法"] }),
 				field as "what" | "company",
-				text,
+				{ text },
 				room,
 			);
 			return "problem" in added ? added.problem : null;
@@ -145,33 +156,58 @@ describe("一次写下几个词", () => {
 
 	test("还没回车的草稿同样拆开；其中一个不行就整份不收", () => {
 		assert.deepEqual(
-			applyKeywordDrafts(
+			applyDrafts(
 				NO_KEYWORDS,
-				{ what: "算法、定价", department: "增长组，定价组" },
+				written({ what: "算法、定价", department: "增长组，定价组" }),
 				CONDITION_MAX,
 			),
 			k({ what: ["算法", "定价"], department: ["增长组", "定价组"] }),
 		);
 		assert.equal(
-			applyKeywordDrafts(NO_KEYWORDS, { what: "算法、价" }, CONDITION_MAX),
+			applyDrafts(NO_KEYWORDS, written({ what: "算法、价" }), CONDITION_MAX),
 			null,
 		);
 	});
 
-	test("行业只能从建议里选：手写的不论几个都不收，整份草稿也不能提交；已经选上的不算新写的", () => {
+	test("行业只从建议里选：和建议同名才收，收的是建议里的写法；已经选上的不算新写的", () => {
 		const picked = k({ industry: ["外卖"] });
+		const draft = (text: string, ...names: string[]) =>
+			addDraft(
+				picked,
+				"industry",
+				{ text, offered: industries(...names) },
+				CONDITION_MAX,
+			);
 		for (const text of ["电商", "电商、物流", "外卖、电商"])
-			assert.deepEqual(addKeywords(picked, "industry", text, CONDITION_MAX), {
+			assert.deepEqual(draft(text, "电商平台"), {
 				problem: "行业要从建议里逐个选。",
 			});
-		assert.deepEqual(addKeywords(picked, "industry", "外卖", CONDITION_MAX), {
-			values: ["外卖"],
+		assert.deepEqual(draft("外卖"), { values: ["外卖"] });
+		assert.deepEqual(draft(" synthetic 电商 ", "电商", "Synthetic 电商"), {
+			values: ["外卖", "Synthetic 电商"],
 		});
-		assert.deepEqual(add(picked, "industry", "电商"), ["外卖", "电商"]);
+	});
+
+	test("收起浮层和提交走同一条：行业没对上的字不算写过、也不拦人，其余的收不下就要先改好", () => {
+		const settle = (draft: Draft) =>
+			applyDrafts(
+				k({ industry: ["外卖"] }),
+				{ what: { text: "算法" }, industry: draft },
+				CONDITION_MAX,
+			);
+		for (const text of ["虚构行业", "虚构一、虚构二", "外"])
+			assert.deepEqual(
+				settle({ text, offered: industries("外卖", "电商") }),
+				k({ what: ["算法"], industry: ["外卖"] }),
+			);
+		assert.deepEqual(
+			settle({ text: "电商", offered: industries("电商") })?.industry,
+			["外卖", "电商"],
+		);
 		assert.equal(
-			applyKeywordDrafts(
+			applyDrafts(
 				NO_KEYWORDS,
-				{ what: "算法", industry: "虚构行业" },
+				{ what: { text: "价" }, industry: { text: "虚构行业" } },
 				CONDITION_MAX,
 			),
 			null,

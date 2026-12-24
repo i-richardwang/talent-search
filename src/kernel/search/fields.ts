@@ -19,6 +19,7 @@ import { INDUSTRY_LABEL, NAME_LABEL } from "./condition-label";
 import { ORDINAL_RANK_COLUMN, ORDINAL_STREAM } from "./ordinal";
 import { allOf, anyOf, type Predicate } from "./predicate";
 import {
+	allowedModes,
 	type DraftCondition,
 	identified,
 	type Mode,
@@ -159,8 +160,11 @@ export function experienceCondition(
 			op: "overlap",
 			values: industry,
 		});
-	// 排除按单段时长算，不跨段累计
-	if (mode === "exclude" && minMonths)
+	// 排除不跨段累计，按单段时长算
+	const cumulative = allowedModes({ from: "experience", minMonths }).includes(
+		mode,
+	);
+	if (minMonths && !cumulative)
 		items.push({ kind: "compare", col: "months", op: ">=", value: minMonths });
 	if (items.length === 0 && what.length === 0 && !minMonths) return null;
 	return built(
@@ -178,7 +182,7 @@ export function experienceCondition(
 			from: "experience",
 			...(what.length > 0 && { seek: { patterns: what.map(literalPattern) } }),
 			predicate: allOf(items),
-			...(mode !== "exclude" && minMonths && { minMonths }),
+			...(minMonths && cumulative && { minMonths }),
 		},
 		fields.off,
 	);
@@ -191,7 +195,11 @@ export function personCondition({
 	atLeast,
 	off,
 }: PersonFields): QueryCondition | null {
-	if (mode === "exclude" || !PERSON_FIELDS.includes(field)) return null;
+	if (
+		!allowedModes({ from: "person" }).includes(mode) ||
+		!PERSON_FIELDS.includes(field)
+	)
+		return null;
 	if (atLeast !== undefined && isOrdinal(field)) {
 		const [band] = listed(field, [atLeast]);
 		return band

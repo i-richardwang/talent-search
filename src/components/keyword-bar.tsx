@@ -51,10 +51,11 @@ import { Tag } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
 import { dots } from "#/kernel/format";
 import {
+	addDraft,
 	addKeyword,
-	addKeywords,
-	applyKeywordDrafts,
+	applyDrafts,
 	conditionsOfKeywords,
+	type Draft,
 	fullText,
 	KEYWORD_FIELDS,
 	KEYWORD_LABEL,
@@ -97,16 +98,30 @@ const NAME_ICON: Record<NamedField, LucideIcon> = {
 };
 
 const YEAR_STEPS = [1, 2, 3, 5, 10];
-const EMPTY_DRAFTS: Record<KeywordField, string> = {
-	what: "",
-	company: "",
-	industry: "",
-	department: "",
-	school: "",
+const EMPTY: Draft = { text: "" };
+const EMPTY_DRAFTS: Record<KeywordField, Draft> = {
+	what: EMPTY,
+	company: EMPTY,
+	industry: EMPTY,
+	department: EMPTY,
+	school: EMPTY,
 };
 
 const monthsOf = (years: number | null) =>
 	years != null && years > 0 ? Math.round(years * 12) : null;
+
+/** 一个框要用到的全部：填好的词、正在写的字，以及它们怎么变。 */
+type Entry = {
+	field: KeywordField;
+	/** 各类已经填好的词，不含这一框正在写的。 */
+	keywords: Keywords;
+	room: number;
+	draft: Draft;
+	onValuesChange: (field: KeywordField, values: string[]) => void;
+	onTyped: (text: string) => void;
+	/** text 是照着哪几个字给的建议；字已经改了就不算数。 */
+	onOffered: (text: string, offered: readonly Suggestion[]) => void;
+};
 
 export function KeywordBar({
 	room = CONDITION_MAX,
@@ -126,8 +141,6 @@ export function KeywordBar({
 }) {
 	const [picked, setPicked] = useState<Keywords>(NO_KEYWORDS);
 	const [drafts, setDrafts] = useState(EMPTY_DRAFTS);
-	const setTyped = (field: KeywordField) => (text: string) =>
-		setDrafts((current) => ({ ...current, [field]: text }));
 	const [years, setYears] = useState<number | null>(null);
 	const [busy, setBusy] = useState(false);
 	const whatBox = useRef<HTMLDivElement>(null);
@@ -140,19 +153,29 @@ export function KeywordBar({
 		if (autoFocus) whatBox.current?.querySelector("input")?.focus();
 	}, [autoFocus]);
 
-	const drafted = applyKeywordDrafts(picked, drafts, room);
+	const drafted = applyDrafts(picked, drafts, room);
 	const keywords: Keywords = {
 		...(drafted ?? picked),
 		minMonths: monthsOf(years),
 	};
 	const conditions = conditionsOfKeywords(keywords);
 	const nothing = conditions.length === 0;
-	const setField = (field: KeywordField, values: string[]) =>
-		setPicked((k) => ({ ...k, [field]: values }));
-	/** 这一框写着的还没算数，别的框写着的先占位。 */
-	const around = (field: KeywordField): Keywords => ({
-		...keywords,
-		[field]: picked[field],
+	const entry = <F extends KeywordField>(field: F) => ({
+		field,
+		// 这一框写着的还没算数，别的框写着的先占位
+		keywords: { ...keywords, [field]: picked[field] },
+		room,
+		draft: drafts[field],
+		onValuesChange: (target: KeywordField, values: string[]) =>
+			setPicked((k) => ({ ...k, [target]: values })),
+		onTyped: (text: string) =>
+			setDrafts((current) => ({ ...current, [field]: { text } })),
+		onOffered: (text: string, offered: readonly Suggestion[]) =>
+			setDrafts((current) =>
+				current[field].text === text
+					? { ...current, [field]: { text, offered } }
+					: current,
+			),
 	});
 
 	return (
@@ -174,15 +197,7 @@ export function KeywordBar({
 		>
 			<ChatInput size={size}>
 				<ChatInputBody>
-					<TermEntry
-						field="what"
-						keywords={around("what")}
-						onTypedChange={setTyped("what")}
-						onValuesChange={setField}
-						room={room}
-						typed={drafts.what}
-						variant="borderless"
-					>
+					<TermEntry {...entry("what")} variant="borderless">
 						{({ input, tags, note }) => (
 							<>
 								<div
@@ -192,7 +207,7 @@ export function KeywordBar({
 									{tags}
 									{input}
 								</div>
-								{picked.what.length === 0 && !drafts.what && (
+								{picked.what.length === 0 && !drafts.what.text && (
 									<ChatInputPlaceholder
 										hint={
 											<span className="inline-flex items-center">
@@ -216,15 +231,7 @@ export function KeywordBar({
 						<>
 							{left}
 							{NAMED_FIELDS.map((field) => (
-								<NameButton
-									field={field}
-									key={field}
-									keywords={around(field)}
-									onTypedChange={setTyped(field)}
-									onValuesChange={setField}
-									room={room}
-									typed={drafts[field]}
-								/>
+								<NameButton key={field} {...entry(field)} />
 							))}
 							<YearsMenu
 								disabled={keywords.what.length === 0}
@@ -246,21 +253,8 @@ export function KeywordBar({
 	);
 }
 
-function NameButton({
-	keywords,
-	room,
-	field,
-	onValuesChange,
-	typed,
-	onTypedChange,
-}: {
-	keywords: Keywords;
-	room: number;
-	field: NamedField;
-	onValuesChange: (field: KeywordField, values: string[]) => void;
-	typed: string;
-	onTypedChange: (text: string) => void;
-}) {
+function NameButton(entry: Entry & { field: NamedField }) {
+	const { field, keywords, room, draft, onValuesChange, onTyped } = entry;
 	const [open, setOpen] = useState(false);
 	const values = keywords[field];
 	const label = KEYWORD_LABEL[field];
@@ -275,17 +269,12 @@ function NameButton({
 			content={
 				<div className="flex w-72 flex-col gap-2">
 					<TermEntry
-						field={field}
-						keywords={keywords}
-						onTypedChange={onTypedChange}
-						onValuesChange={onValuesChange}
+						{...entry}
 						placeholder={
 							AS_TYPED[field]
 								? `输入${label}，回车添加`
 								: `输入${label}，从建议里选`
 						}
-						room={room}
-						typed={typed}
 						variant="filled"
 					>
 						{({ input, tags, note }) => (
@@ -309,10 +298,10 @@ function NameButton({
 			}
 			onOpenChange={(open) => {
 				if (open) return setOpen(true);
-				const added = addKeywords(keywords, field, typed, room);
-				if ("problem" in added) return;
-				onValuesChange(field, added.values);
-				onTypedChange("");
+				const settled = applyDrafts(keywords, { [field]: draft }, room);
+				if (settled === null) return;
+				onValuesChange(field, settled[field]);
+				onTyped("");
 				setOpen(false);
 			}}
 			open={open}
@@ -404,20 +393,14 @@ function TermEntry({
 	keywords,
 	room,
 	field,
+	draft,
 	onValuesChange,
-	typed,
-	onTypedChange,
+	onTyped,
+	onOffered,
 	variant,
 	placeholder = "",
 	children,
-}: {
-	/** 各类已经填好的词，不含这一框正在写的。 */
-	keywords: Keywords;
-	room: number;
-	field: KeywordField;
-	onValuesChange: (field: KeywordField, values: string[]) => void;
-	typed: string;
-	onTypedChange: (text: string) => void;
+}: Entry & {
 	variant: "borderless" | "filled";
 	placeholder?: string;
 	children: (parts: {
@@ -426,10 +409,6 @@ function TermEntry({
 		note: string | null;
 	}) => ReactNode;
 }) {
-	const [answer, setAnswer] = useState<{
-		to: string;
-		found: Suggestion[];
-	} | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [open, setOpen] = useState(false);
 	const [highlighted, setHighlighted] = useState<string | null>(null);
@@ -439,18 +418,16 @@ function TermEntry({
 	const values = keywords[field];
 	const limit = keywordLimit(keywords, field, room);
 	const full = values.length >= limit;
-	const words = splitKeywords(typed);
-	/** 只认对着现在这几个字给的建议；null 是还没答上来。 */
-	const found = answer?.to === typed.trim() && !full ? answer.found : null;
+	const words = splitKeywords(draft.text);
+	const found = full ? undefined : draft.offered;
 	useEffect(() => () => asking.current?.abort(), []);
 
 	function ask(text: string) {
-		onTypedChange(text);
+		onTyped(text);
 		setRejected(null);
 		asking.current?.abort();
 		const [needle, ...more] = splitKeywords(text);
 		if (!needle || more.length > 0 || full) {
-			setAnswer(null);
 			setFailed(false);
 			return;
 		}
@@ -464,15 +441,10 @@ function TermEntry({
 					signal: controller.signal,
 				});
 				if (controller.signal.aborted) return;
-				startTransition(() => {
-					setAnswer({ to: text.trim(), found: list });
-				});
+				startTransition(() => onOffered(text, list));
 			} catch {
 				if (controller.signal.aborted) return;
-				startTransition(() => {
-					setAnswer(null);
-					setFailed(true);
-				});
+				startTransition(() => setFailed(true));
 			}
 		});
 	}
@@ -483,26 +455,23 @@ function TermEntry({
 		ask("");
 	}
 
-	/** 放不下或有不合规的词时一个都不加，字留在框里。行业写全了又正好在建议里，等同于点了那一条。 */
-	function addTyped(text: string) {
-		const named =
-			field === "industry" &&
-			found?.find((s) => s.value.toLowerCase() === text.trim().toLowerCase());
-		if (named) return addSuggested(named.field, named.value);
-		const added = addKeywords(keywords, field, text, room);
-		if ("values" in added) settle(field, added.values);
-		else ask(splitKeywords(text).join("、"));
+	/** 收不下的字留在框里，note 说明原因。 */
+	function addTyped(typed: Draft) {
+		const added = addDraft(keywords, field, typed, room);
+		if ("values" in added) return settle(field, added.values);
+		const left = splitKeywords(typed.text).join("、");
+		if (left !== draft.text || failed) ask(left);
 	}
 
-	function addSuggested(target: KeywordField, value: string) {
-		const next = addKeyword(keywords, target, value, room);
-		if (next) return settle(target, next);
-		setRejected(fullText(keywordLimit(keywords, target, room)));
+	function addSuggested({ field: target, value }: Suggestion) {
+		const added = addKeyword(keywords, target, value, room);
+		if ("values" in added) return settle(target, added.values);
+		setRejected(added.problem);
 	}
 
-	const draft = addKeywords(keywords, field, typed, room);
+	const typed = addDraft(keywords, field, draft, room);
 	const asTyped =
-		"values" in draft && draft.values !== values ? words.join("、") : null;
+		"values" in typed && typed.values !== values ? words.join("、") : null;
 	const typedNote =
 		words.length > 1 ? `分成 ${words.length} 个添加` : AS_TYPED[field];
 	const industryNote = () => {
@@ -534,7 +503,7 @@ function TermEntry({
 	});
 	const options = [
 		...(asTyped && typedNote
-			? [option("typed", asTyped, typedNote, () => addTyped(typed))]
+			? [option("typed", asTyped, typedNote, () => addTyped(draft))]
 			: []),
 		...(found ?? [])
 			.filter(
@@ -550,7 +519,7 @@ function TermEntry({
 						s.field === field ? null : KEYWORD_LABEL[s.field],
 						s.people === null ? null : `${s.people} 人`,
 					),
-					() => addSuggested(s.field, s.value),
+					() => addSuggested(s),
 				),
 			),
 	];
@@ -560,7 +529,7 @@ function TermEntry({
 	const note =
 		rejected ??
 		industryNote() ??
-		("problem" in draft ? draft.problem : null) ??
+		("problem" in typed ? typed.problem : null) ??
 		(failed ? "暂无建议，可直接回车添加。" : full ? fullText(limit) : null);
 
 	const tags = values.map((v) => (
@@ -591,8 +560,12 @@ function TermEntry({
 				) {
 					event.preventDefault();
 					event.stopPropagation();
-					addTyped(typed);
-				} else if (event.key === "Backspace" && !typed && values.length > 0) {
+					addTyped(draft);
+				} else if (
+					event.key === "Backspace" &&
+					!draft.text &&
+					values.length > 0
+				) {
 					onValuesChange(field, values.slice(0, -1));
 				}
 			}}
@@ -600,7 +573,7 @@ function TermEntry({
 				const text = pastedInto(event);
 				if (!text) return;
 				event.preventDefault();
-				addTyped(text);
+				addTyped({ text });
 			}}
 		>
 			<AutoComplete
@@ -618,7 +591,7 @@ function TermEntry({
 				suffix={
 					pending ? <Icon icon={LoaderCircle} size="small" spin /> : undefined
 				}
-				value={typed}
+				value={draft.text}
 				variant={variant}
 			/>
 		</div>

@@ -1,5 +1,5 @@
 import { DIMENSIONS } from "../dimensions";
-import { CATALOG, type CatalogRelation, HIT } from "./catalog";
+import { CATALOG, type CatalogRelation, HIT, ordinalOfRank } from "./catalog";
 import type { ConditionExplained, Option, Piece, Row } from "./explain";
 import {
 	type CompareOp,
@@ -149,13 +149,9 @@ class Explainer {
 			}
 			case "scale": {
 				const { relation } = this.frame(p, frames);
-				const ordinal =
-					Object.entries(relation.columns).find(
-						([, c]) => c.values === "ordinal" && c.rank === p.col,
-					)?.[0] ?? p.col;
 				return this.judged(p, frames, scaleWords[p.op](tag(p.value)), {
 					...p,
-					col: ordinal,
+					col: ordinalOfRank(relation, p.col)?.name ?? p.col,
 				});
 			}
 			case "exists": {

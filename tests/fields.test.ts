@@ -15,17 +15,27 @@ import {
 } from "#/kernel/search/predicate";
 import { explainCondition } from "#/kernel/search/predicate-explain";
 import {
+	allowedModes,
 	CONDITION_MAX,
 	contentKey,
 	draftsOf,
 	effectivePredicate,
+	identityKey,
 	legacyCondition,
+	MODES,
 	type QueryCondition,
+	readDraft,
+	whatKey,
 	withIds,
 	withMode,
 	withOff,
 } from "#/kernel/search/query";
-import { appended, sanitizeSpec } from "#/kernel/search/spec";
+import {
+	appended,
+	changesOf,
+	sameConditions,
+	sanitizeSpec,
+} from "#/kernel/search/spec";
 import { MAX_TERM_LEN } from "#/kernel/term";
 import { boundedText, TEXT_MAX } from "#/kernel/text";
 import { atLeast, claim, experience, person } from "./conditions";
@@ -186,6 +196,51 @@ describe("身份", () => {
 		assert.equal(boost.id, claim(["带团队", "团队管理"], { mode: "boost" }).id);
 		assert.equal(contentKey(boost), contentKey({ ...boost, off: "user" }));
 		assert.notEqual(contentKey(boost), contentKey({ ...boost, mode: "must" }));
+	});
+
+	test("说的是什么不含怎么用：换强度、停用、改名都还是那一条；换了词、判断或判据就不是", () => {
+		const algo = claim("算法");
+		for (const used of [
+			withMode(algo, "exclude"),
+			withOff(algo, "user"),
+			{ ...algo, label: "做过算法" },
+		]) {
+			assert.equal(whatKey(used), whatKey(algo));
+			assert.equal(identityKey(used), identityKey(algo));
+		}
+		for (const other of [
+			claim("推荐"),
+			claim("算法", { company: ["甲辰"] }),
+			claim("算法", { criterion: "本人做算法研发" }),
+			claim("算法", { minMonths: 12 }),
+		])
+			assert.notEqual(whatKey(other), whatKey(algo));
+		assert.notEqual(identityKey({ ...algo, id: "other" }), identityKey(algo));
+	});
+
+	test("只换了强度也是一次改动，历史里要看得见", () => {
+		const algo = claim("算法");
+		const excluded = withMode(algo, "exclude");
+		assert.deepEqual(changesOf([algo, boost], [excluded, boost]), {
+			added: [excluded],
+			removed: [algo],
+		});
+		assert.equal(sameConditions([algo], [excluded]), false);
+		assert.equal(sameConditions([algo], [{ ...algo }]), true);
+	});
+
+	test("界面给的几档强度，正好是交上来能收下的那几档", () => {
+		for (const c of [
+			claim("算法"),
+			claim("算法", { minMonths: 12 }),
+			experience({ company: ["甲辰"] }),
+			person("level", ["P7"]),
+		])
+			assert.deepEqual(
+				MODES.filter((mode) => readDraft(withMode(c, mode)).ok),
+				allowedModes(c),
+				c.label,
+			);
 	});
 
 	test("往已有条件后面加：重复的不再加，停用着的同一条改为启用", () => {

@@ -10,9 +10,9 @@ import {
 	type CatalogRelation,
 	columnOf,
 	HIT,
+	ordinalOfRank,
 	relationNamed,
 } from "#/kernel/search/catalog";
-import { ORDINAL_RANK_COLUMN, ORDINAL_STREAM } from "#/kernel/search/ordinal";
 import {
 	isRef,
 	isToday,
@@ -326,10 +326,10 @@ class Renderer {
 
 	private scale(p: PredicateOf<"scale">, frames: readonly Frame[]): Part {
 		const { name, frame } = this.column(p, frames);
-		if (p.hit || !isRank(frame.relation, p.col))
-			reject(`${name} 不是档高，不能和 scale 里的档比`);
+		const ordinal = p.hit ? undefined : ordinalOfRank(frame.relation, p.col);
+		if (!ordinal) reject(`${name} 不是档高，不能和 scale 里的档比`);
 		let stream: Part;
-		if (Object.hasOwn(frame.relation.columns, "stream")) {
+		if (ordinal.scale === "stream") {
 			const own = p.stream ?? frame.stream;
 			if (p.stream !== undefined && frame.stream && p.stream !== frame.stream)
 				reject(
@@ -337,10 +337,9 @@ class Renderer {
 				);
 			stream = own === undefined ? `${frame.alias}.stream` : text(own);
 		} else {
-			const own = streamOfRank(p.col);
-			if (p.stream !== undefined && p.stream !== own)
-				reject(`${name} 要和 scale 里 stream = '${own}' 的档比`);
-			stream = text(own);
+			if (p.stream !== undefined && p.stream !== ordinal.scale)
+				reject(`${name} 要和 scale 里 stream = '${ordinal.scale}' 的档比`);
+			stream = text(ordinal.scale);
 		}
 		return [
 			`${name} ${p.op} (select s.rank from scale s where s.stream = `,
@@ -420,18 +419,6 @@ function linkOf(parent: Frame, alias: string, relation: CatalogRelation) {
 			? `${alias}.process_id = ${parent.alias}.id`
 			: `${alias}.id = ${parent.alias}.process_id`;
 	return `${alias}.person_id = ${parent.alias}.person_id`;
-}
-
-function isRank(relation: CatalogRelation, name: string): boolean {
-	return Object.values(relation.columns).some(
-		(c) => c.values === "ordinal" && c.rank === name,
-	);
-}
-
-function streamOfRank(column: string): string {
-	return column === ORDINAL_RANK_COLUMN.level
-		? ORDINAL_STREAM.level
-		: ORDINAL_STREAM.education;
 }
 
 function flat(part: Part): (string | Value)[] {

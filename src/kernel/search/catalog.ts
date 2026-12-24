@@ -3,15 +3,27 @@ import { type DimKey, KIND_NAMES } from "../dimensions";
 import { EXPERIENCE_TYPE_NAMES, type Route } from "../experience";
 import type { ModuleId } from "../modules";
 import { STATUS_FIELD } from "../person-status";
+import type { OrdinalStream } from "./ordinal";
+
+/**
+ * 一列的取值能不能逐个列出来，只在这里声明；不写的不能列。
+ * - "closed"：系统封闭枚举、布尔投影、记录流或独立知识字典，可直接枚举；
+ * - "ordinal"：scale 里登记过的有序档位，可直接枚举；rank 是存档高的列，scale 是档位所属的流，
+ *   写 "stream" 的由同一行的 stream 列给出；
+ * - "open"：来源自由填写的列，进入 blind 前必须满足 BLIND_MIN_PEOPLE。
+ */
+export type ValuePolicy<C extends string = string> =
+	| { values?: "closed" | "open" }
+	| {
+			values: "ordinal";
+			rank: NoInfer<C>;
+			scale: OrdinalStream | "stream";
+	  };
 
 /**
  * says、dimension 与 nullable 仅用于条件说明，不进入提示词。
  * nullable: false 标注视图里一定有值的列，与视图是否一致由 tests/catalog-nullable.test.ts 核对。
  * module 标注只在对应模块启用时才能查的部分。
- * values 区分三类有限取值：
- * - "closed"：系统封闭枚举、布尔投影、记录流或独立知识字典，可直接枚举；
- * - "ordinal"：受 scale 约束的有序档位，可直接枚举；
- * - "open"：来源自由填写的列，进入 blind 前必须满足 BLIND_MIN_PEOPLE。
  */
 type CatalogColumn<C extends string = string> = {
 	type: "text" | "int" | "date" | "text[]";
@@ -21,7 +33,7 @@ type CatalogColumn<C extends string = string> = {
 	dimension?: DimKey;
 	module?: ModuleId;
 	nullable?: false;
-} & ({ values?: "closed" | "open" } | { values: "ordinal"; rank: NoInfer<C> });
+} & ValuePolicy<C>;
 
 export type CatalogRelation<C extends string = string> = {
 	name: string;
@@ -91,6 +103,7 @@ const person = relation({
 			meaning: "当前职级归入的档",
 			values: "ordinal",
 			rank: "level_rank",
+			scale: "level",
 		},
 		level_rank: {
 			type: "int",
@@ -104,6 +117,7 @@ const person = relation({
 			meaning: "最高学历：高中及以下、大专、本科、硕士、博士",
 			values: "ordinal",
 			rank: "education_rank",
+			scale: "education",
 		},
 		education_rank: {
 			type: "int",
@@ -327,6 +341,7 @@ const education = relation({
 			meaning: "这一段的学历档：高中及以下、大专、本科、硕士、博士",
 			values: "ordinal",
 			rank: "education_rank",
+			scale: "education",
 		},
 		education_rank: {
 			type: "int",
@@ -638,6 +653,7 @@ const rating = relation({
 			meaning: "这一期评的档",
 			values: "ordinal",
 			rank: "value_rank",
+			scale: "stream",
 		},
 		value_rank: {
 			type: "int",
@@ -801,7 +817,10 @@ export function columnOf(relation: string, column: string) {
 		: undefined;
 }
 
-export function rankOf(relation: string, column: string): string | null {
-	const declared = columnOf(relation, column);
-	return declared?.values === "ordinal" ? declared.rank : null;
+/** 存档高的列说的是哪一列档位；不是档高就没有。 */
+export function ordinalOfRank(relation: CatalogRelation, rank: string) {
+	for (const [name, column] of Object.entries(relation.columns))
+		if (column.values === "ordinal" && column.rank === rank)
+			return { name, scale: column.scale };
+	return undefined;
 }

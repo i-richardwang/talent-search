@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { getViewSelectedFields } from "drizzle-orm";
 import type { ExperienceRecord } from "#/kernel/experience";
 import type { PersonCard } from "#/kernel/person";
-import { CATALOG, rankOf } from "#/kernel/search/catalog";
+import { CATALOG, ordinalOfRank } from "#/kernel/search/catalog";
 import { ORDINAL_RANK_COLUMN, ORDINAL_STREAM } from "#/kernel/search/ordinal";
 import {
 	catalogPerson,
@@ -34,8 +34,10 @@ test("有高低之分的条件在核心层声明的档高列，就是人员目�
 			.filter(([, c]) => c.dimension === field && c.values === "ordinal")
 			.map(([name]) => name);
 		assert.equal(columns.length, 1, `${field} 在人员目录里只有一列`);
-		const column = columns[0] ?? "";
-		assert.equal(rankOf("person", column), ORDINAL_RANK_COLUMN[field]);
+		assert.deepEqual(ordinalOfRank(person, ORDINAL_RANK_COLUMN[field]), {
+			name: columns[0],
+			scale: ORDINAL_STREAM[field],
+		});
 		assert.ok(viewColumns.includes(ORDINAL_RANK_COLUMN[field]));
 	}
 	assert.deepEqual(

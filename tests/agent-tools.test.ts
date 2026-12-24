@@ -716,6 +716,35 @@ describe("提交搜索条件", () => {
 		assert.deepEqual(await kept.call("submit", table(same)), { passed: true });
 	});
 
+	test("把没写判据的关键词改成排除，和 HR 在页面上切换得到同一条条件，不用补判据", async () => {
+		const { effectivePredicate, withMode } = await import(
+			"#/kernel/search/query"
+		);
+		const { usesHit } = await import("#/kernel/search/predicate");
+		const [company, keyword] = parseQuery("company:星河, 推荐");
+		assert.ok(company && keyword);
+		const agent = await agentOn(SEARCH, [company, keyword]);
+		const [kept, word] = drafted("company:星河, 推荐");
+		assert.ok(kept && word);
+		const written = [
+			{ ...kept, id: company.id, label: company.label },
+			{
+				...unjudged(word),
+				id: keyword.id,
+				label: keyword.label,
+				mode: "exclude" as const,
+			},
+		];
+		assert.deepEqual(await agent.call("submit", table(written)), {
+			passed: true,
+		});
+		const answer = agent.answer();
+		assert.ok(answer && "result" in answer);
+		const byHand = withMode(keyword, "exclude");
+		assert.deepEqual(answer.result.spec.conditions, [company, byHand]);
+		assert.ok(usesHit(effectivePredicate(byHand), "route"));
+	});
+
 	test("显式写了空 seek 的经历条件不录取，不能变成人人满足的背景条件", async () => {
 		const agent = await agentOn(SEARCH);
 		const submitted = table([

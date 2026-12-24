@@ -3,7 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { NOT_A_VALUE, VOCAB_KEYS, type VocabKey } from "#/kernel/dimensions";
 import { STRONG_ROUTES } from "#/kernel/experience";
 import { ORG_SEPARATOR } from "#/kernel/org";
-import { columnOf, rankOf } from "#/kernel/search/catalog";
+import { columnOf } from "#/kernel/search/catalog";
 import type { NameField } from "#/kernel/search/condition-label";
 import { MIN_TERM_LEN } from "#/kernel/search/fields";
 import type { Vocabulary } from "#/kernel/search/intent";
@@ -12,7 +12,6 @@ import {
 	type KeywordField,
 	parseKeyword,
 } from "#/kernel/search/keywords";
-import { ORDINAL_STREAM } from "#/kernel/search/ordinal";
 import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import type { SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome, Suggestion } from "#/kernel/search/result";
@@ -130,12 +129,6 @@ export async function lookupNames(
 	});
 }
 
-const ORDINAL_SCALE: Readonly<Record<string, string>> = {
-	"person.level_band": ORDINAL_STREAM.level,
-	"person.education": ORDINAL_STREAM.education,
-	"education.education": ORDINAL_STREAM.education,
-};
-
 /**
  * 枚举一列的取值与人数，结果供查询理解使用（blind 区）。
  * 只有系统封闭字典或经 scale 核验的有序档位可单人列出；来源自由填写的列须满足 BLIND_MIN_PEOPLE。
@@ -148,15 +141,10 @@ export async function valuesOf(
 ): Promise<ColumnValues> {
 	const declared = columnOf(relation, column);
 	const col = sql`t.${sql.identifier(column)}`;
-	const rank = rankOf(relation, column);
-	const scaleStream =
-		declared?.values === "ordinal"
-			? (stream ?? ORDINAL_SCALE[`${relation}.${column}`])
-			: undefined;
-	const closed =
-		declared?.values === "closed" ||
-		(declared?.values === "ordinal" && Boolean(scaleStream));
-	const least = closed ? 1 : BLIND_MIN_PEOPLE;
+	const ordinal = declared?.values === "ordinal" ? declared : undefined;
+	const scale = ordinal?.scale === "stream" ? stream : ordinal?.scale;
+	const least =
+		declared?.values === "closed" || scale !== undefined ? 1 : BLIND_MIN_PEOPLE;
 	const value =
 		declared?.type === "text[]"
 			? sql`unnest(${col})`
@@ -164,7 +152,7 @@ export async function valuesOf(
 	const { rows } = await store.execute<ColumnValues>(sql`
 		with named as (
 			select v.name, count(distinct t.person_id)::int as people,
-				${rank ? sql`min(t.${sql.identifier(rank)})` : sql`0`} as rank
+				${ordinal ? sql`min(t.${sql.identifier(ordinal.rank)})` : sql`0`} as rank
 			from ${sql.identifier(catalogSchema())}.${sql.identifier(relation)} t
 			cross join lateral ${value} as v(name)
 			where v.name is not null and v.name not in (${sql.join(
@@ -172,8 +160,8 @@ export async function valuesOf(
 				sql`, `,
 			)}) ${stream ? sql`and t.stream = ${stream}` : sql``}
 			${
-				scaleStream
-					? sql`and exists (select from ${sql.identifier(catalogSchema())}.scale s where s.stream = ${scaleStream} and s.value = v.name)`
+				scale
+					? sql`and exists (select from ${sql.identifier(catalogSchema())}.scale s where s.stream = ${scale} and s.value = v.name)`
 					: sql``
 			}
 			group by 1

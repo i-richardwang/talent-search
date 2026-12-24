@@ -45,15 +45,18 @@ export function appended(
 	return next;
 }
 
+/** 用法变了也是改动，要让 HR 看见。 */
+const entryKey = (c: QueryCondition) => `${c.mode}\u0001${identityKey(c)}`;
+
 export function changesOf(
 	base: readonly QueryCondition[],
 	next: readonly QueryCondition[],
 ): { added: QueryCondition[]; removed: QueryCondition[] } {
-	const had = new Set(base.map(identityKey));
-	const has = new Set(next.map(identityKey));
+	const had = new Set(base.map(entryKey));
+	const has = new Set(next.map(entryKey));
 	return {
-		added: next.filter((c) => !had.has(identityKey(c))),
-		removed: base.filter((c) => !has.has(identityKey(c))),
+		added: next.filter((c) => !had.has(entryKey(c))),
+		removed: base.filter((c) => !has.has(entryKey(c))),
 	};
 }
 
@@ -67,7 +70,7 @@ export function sameConditions(
 			const n = next[i];
 			return (
 				n !== undefined &&
-				identityKey(c) === identityKey(n) &&
+				entryKey(c) === entryKey(n) &&
 				Boolean(c.off) === Boolean(n.off)
 			);
 		})

@@ -33,11 +33,11 @@ function keywordsOf(
 	for (const field of KEYWORD_FIELDS)
 		for (const value of input[field] ?? []) {
 			const next = addKeyword(keywords, field, value, CONDITION_MAX);
-			if (next === null)
+			if ("problem" in next)
 				throw new DomainError(
 					`「${value}」不能作为${KEYWORD_LABEL[field]}搜索词，或搜索词太多`,
 				);
-			keywords = { ...keywords, [field]: next };
+			keywords = { ...keywords, [field]: next.values };
 		}
 	return keywords;
 }
