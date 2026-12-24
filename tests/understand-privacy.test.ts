@@ -124,15 +124,11 @@ test("一次理解发给模型的请求体里没有姓名和工号", async () =>
 		.map(
 			(body) =>
 				JSON.parse(body) as {
-					tools?: { function: { name: string } }[];
+					response_format?: { type: string };
 					messages: { role: string; content: string }[];
 				},
 		)
-		.filter(
-			(request) =>
-				request.tools?.length === 1 &&
-				request.tools[0]?.function.name === "assess",
-		);
+		.filter((request) => request.response_format?.type === "json_schema");
 	assert.equal(reading.length, 1, "没有原文的经历三个人一起读");
 	const read = reading[0]?.messages.find((m) => m.role === "user")?.content;
 	const texts = [

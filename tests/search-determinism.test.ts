@@ -332,9 +332,10 @@ for (const [index, [name, conditions]] of SHAPES.entries())
 			if (slow) await new Promise((r) => setTimeout(r, upTo(4)));
 			leave?.();
 			return {
-				items: shuffled(segments).map(({ n, text }) => ({
+				elements: shuffled(segments).map(({ n, text }) => ({
 					n,
 					...answerTo(criterion, Number(/第(\d+)段/.exec(text)?.[1])),
+					quote: null,
 					reason: "按经历判断",
 				})),
 			};

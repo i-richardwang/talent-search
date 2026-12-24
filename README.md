@@ -129,7 +129,21 @@ bun run derive --refresh-align --limit 100   # 刷新旧版本对齐结果
 
 - **召回只看这个人写了什么**：任职记录、岗位、技能及其同义词、简历原文、任职部门与公司名全部可搜，同步或入库后当场生效，模型还没解析完也搜得到；命中与库里人数、谁在看无关。条件写坏、超时或范围太宽都明确报出，不当成没有人（`search_talent` 报错，`get_search_turn` 与 `ask_search` 返回 `problem`，不带 `total` 与 `people`）。外部行业只按公司登记的主营行业限定，不从经历文字里猜。
 - **流式搜索编译**：自然语言轮次经 `GET /api/search/compile?turnId=...&afterSeq=...` 实时推送探索步骤并支持 `DELETE /api/search/compile?turnId=...` 中止；编译完成后写入封闭条件树，关键词与自然语言在同一条搜索链上无缝衔接。
-- **核验经历**：带判据的必须项与排除项要读过经历才能定去留，名单只列确认留下的人。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, filters?, mode, … }`，`mode` 为必填：`frontier` 读排在最前的 150 人里还没读完的；`more` 从 `after` 往后再读 150 个没读完的人；`retry` 带 `positions`（1–150 个不重复的位置）与 `queueHash`，只重读这几位里没读完的；`people` 带 `personIds` 读指定的 1–25 人，`force: true` 时连已有结论一起重读。缺 `mode` 或多出不认识的字段均返回 400。SSE 推送 `progress`（`done` / `total` / `confirmed` / `excluded` / `failed`，均为人数，按队列核验时首个另带 `window`：挑中的位置 `picked`、下次接着看的起点 `cursor` 与 `queueHash`）与末尾一次 `done`（`verified` / `cached` / `failed`），不带人员内容；网页据此重新读取名单。核验端点未配置时返回 503，条件无法执行时返回 422。请求断开即停止，已得出的结论保留，无需粘性会话。
+
+#### 经历核验
+
+经历按判据合批，模型在同一请求内逐段返回。普通核验通过校验就能保存，首位满足全部约束的人可立即入榜，后续刷新合并。修改评分规约、模型或思考开关会使既有结论失配，下次核验按需重算。
+
+`POST /api/search/verify` 需要同源登录会话，JSON 请求体上限 32 KiB。必填 `turnId`、`mode`，可附 `filters`。未知字段或格式错误返回 400，条件无法执行返回 422，端点未配置返回 503。
+
+| `mode` | 范围 |
+| --- | --- |
+| `frontier` | 队首 150 人中尚未读完的人 |
+| `more` | 从 `after` 往后再选至多 150 个未读完的人，可附 `queueHash` |
+| `retry` | 仅补读 `positions` 指定的位置（1–150 个，不能重复），需提供 `queueHash` |
+| `people` | 仅核验 `personIds` 指定的 1–25 人，`force: true` 时按人重新核验并一次替换 |
+
+SSE 只推送进度。`progress` 按人数报告 `done / total / confirmed / excluded / failed`，队列模式首条附 `window { picked, cursor, queueHash }`。`rosterChanged: true` 提示重新读取名单，加分项尚未读完时 `done` 可以不变。最后一条 `done` 汇总 `verified / cached / failed`。断开后保留已保存的结论，重新请求可续读。
 
 ### 个人工作台 MCP（`mcp`）
 
@@ -164,7 +178,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | `DATABASE_URL` / `PG_POOL_MAX` | 是 / 否 | PostgreSQL 17 连接串与单进程连接池上限（默认 `20`） |
 | `BETTER_AUTH_SECRET` / `BETTER_AUTH_URL` | 是 | 会话密钥（≥32 字符）与固定访问 Origin |
 | `TALENT_EDITION` / `TALENT_MODULES` / `TALENT_INSTANCE_NAME` | 否 | 部署形态（默认 `workbench`）、模块增减与实例名 |
-| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_TEMPERATURE` | 否 | `blind` 区：查询编译和经历核验共用（推理模型可将温度设为 `default`） |
+| `LLM_BASE_URL` / `LLM_MODEL` / `LLM_TEMPERATURE` | 否 | `blind` 区：查询编译和经历核验共用。核验要求兼容 `stream=true` 与 `response_format=json_schema`，推理模型可将温度设为 `default` |
 | `*_ENABLE_THINKING` / `*_THINKING_PARAM` | 否 | 思考开关（不设则不发送）与它的写法：`reasoning_effort`（默认）、`chat_template_kwargs`、`flags`；前缀为 `LLM` / `EXTRACT` / `ALIGN` / `COPILOT` / `RESUME`。用 `bun run doctor --probe-ai` 核对端点是否真的照做 |
 | `LLM_TIMEOUT_MS` / `LLM_UNDERSTAND_TIMEOUT_MS` / `LLM_ASSESS_TIMEOUT_MS` | 否 | 查询编译单次请求超时（默认 `60000` ms）、整次编译的兜底时限（默认 `300000` ms 与单次超时三倍取大）与单次核验超时（默认 `60000` ms，进并发闸门后计时） |
 | `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每次核验的并发请求数（默认 `4`）与整个进程的核验请求并发上限（默认 `8`） |
@@ -181,7 +195,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 bun run dev              # 开发服务器（localhost:3100）
 bun run start            # 生产入口（先 bun run build；配置取进程环境变量）
 bun run doctor           # 按部署形态体检配置、迁移状态、数据库与端点
-bun run doctor --probe-ai # 另向每个模型端点发一次合成的工具调用，核对连通、耗时与思考开关是否生效
+bun run doctor --probe-ai # 按配置和协议分组实测，经历核验单独检查流式结构化输出
 bun run demo             # 演示环境（127.0.0.1:3101）
 bun run db:migrate       # 应用版本化 SQL 迁移并同步只读角色权限（存量库首次加 --baseline）
 bun run db:upgrade-specs # 将历史搜索条件升级为规范化条件树（0007 迁移后按需执行）

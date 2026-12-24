@@ -54,30 +54,43 @@ async function streamVerify(
 	return end.counts;
 }
 
-/** 隔几秒才重取一次名单；上一次还没取完时不叠加，免得互相打断谁也取不完。 */
-function paced(refresh: () => Promise<unknown>) {
+/** 首次确认与收尾不能等冷却，但仍要排在在途的刷新之后，避免互相打断。 */
+function paced() {
 	let waiting: ReturnType<typeof setTimeout> | undefined;
-	let running = false;
-	let again = false;
+	let running: Promise<void> | undefined;
+	let pending: (() => Promise<unknown>) | undefined;
+	let urgent = false;
 	let stopped = false;
-	async function run() {
-		running = true;
-		again = false;
-		await refresh().catch(() => {});
-		running = false;
+
+	async function drain() {
+		while (pending) {
+			const refresh = pending;
+			pending = undefined;
+			urgent = false;
+			await refresh().catch(() => {});
+			if (!urgent) break;
+		}
+		running = undefined;
 		if (stopped) return;
 		waiting = setTimeout(() => {
 			waiting = undefined;
-			if (again) void run();
+			if (pending) running = drain();
 		}, REFRESH_MS);
 	}
 	return {
-		request() {
-			if (running || waiting) again = true;
-			else void run();
+		request(refresh: () => Promise<unknown>, now: boolean) {
+			pending = refresh;
+			if (now) {
+				urgent = true;
+				clearTimeout(waiting);
+				waiting = undefined;
+			}
+			if (!running && !waiting) running = drain();
+			return running;
 		},
 		stop() {
 			stopped = true;
+			pending = undefined;
 			clearTimeout(waiting);
 		},
 	};
@@ -90,6 +103,29 @@ type Pass = {
 	progress: VerifyProgress | null;
 	failed: boolean;
 };
+
+/** 只记本页的耗时，已有名单不能当作本次新确认的人。 */
+function frontierTiming(initialTotal: number) {
+	const start = performance.now();
+	const seen = new Set<string>();
+	function once(name: string) {
+		if (seen.has(name)) return;
+		seen.add(name);
+		performance.measure(`verify.${name}`, { start });
+	}
+	return {
+		progress(next: VerifyProgress) {
+			once("progress");
+			if (next.rosterChanged) once("confirmed");
+		},
+		rendered(listing: Listing) {
+			if (initialTotal !== 0) return;
+			if (listing.results.length > 0) once("firstRow");
+			if (listing.results.length >= 5) once("fiveRows");
+		},
+		end: () => once("end"),
+	};
+}
 
 const NOBODY: ReadonlySet<string> = new Set();
 
@@ -142,17 +178,36 @@ export function useTurnVerify({
 	const [rechecking, setRechecking] = useState(NOBODY);
 	const requests = useRef(new Set<AbortController>());
 	const activePass = useRef<AbortController | null>(null);
+	const list = useRef<ReturnType<typeof paced> | null>(null);
+	const timing = useRef<ReturnType<typeof frontierTiming> | null>(null);
 	const pass = last?.scope === scope ? last : null;
 	// 首屏还没来得及发起时也算在核验，不闪现「没看完」。
 	const busy = pass ? pass.running : due;
 
 	const abort = useCallback(() => {
 		activePass.current = null;
+		timing.current = null;
+		list.current?.stop();
+		list.current = null;
 		for (const request of requests.current) request.abort();
 		requests.current.clear();
 		setPass((p) => p && { ...p, running: false });
 		setRechecking(NOBODY);
 	}, []);
+
+	useEffect(() => {
+		if (viewing !== "roster") timing.current = null;
+		if (listing) timing.current?.rendered(listing);
+		if (pass?.running === false) {
+			timing.current?.end();
+			timing.current = null;
+		}
+	}, [viewing, listing, pass?.running]);
+
+	function reload(now: boolean) {
+		list.current ??= paced();
+		return list.current.request(refresh, now);
+	}
 
 	async function tracked(
 		work: (signal: AbortSignal) => Promise<void>,
@@ -172,6 +227,10 @@ export function useTurnVerify({
 
 	const run = (selection: QueueSelection) =>
 		tracked(async (signal) => {
+			timing.current =
+				selection.mode === "frontier" && viewing === "roster" && listing
+					? frontierTiming(listing.total)
+					: null;
 			const show = (change: Partial<Pass>) => {
 				if (signal.aborted) return;
 				setPass({
@@ -183,7 +242,7 @@ export function useTurnVerify({
 					...change,
 				});
 			};
-			const list = paced(refresh);
+			let firstConfirmation = true;
 			let progress: VerifyProgress | null = null;
 			let window: VerifyWindow | undefined;
 			let at = reach;
@@ -198,11 +257,15 @@ export function useTurnVerify({
 					{ turnId, filters, ...selection },
 					signal,
 					(next) => {
+						timing.current?.progress(next);
 						if (next.window) {
 							window = next.window;
 							remember(began(at, window, selection));
 						}
-						if (progress && next.done > progress.done) list.request();
+						if (next.rosterChanged || (progress && next.done > progress.done)) {
+							void reload(firstConfirmation && !!next.rosterChanged);
+							if (next.rosterChanged) firstConfirmation = false;
+						}
 						progress = next;
 						show({ progress });
 					},
@@ -212,9 +275,8 @@ export function useTurnVerify({
 			} catch {
 				// 断流时已存下的结论仍然有效，由用户重试接着看。
 			}
-			list.stop();
 			// 中途断开也要再取一次：断开之前读完的人已经有结论了。
-			if (!signal.aborted) await refresh().catch(() => {});
+			if (!signal.aborted) await reload(true);
 			show({ running: false, progress, failed });
 		}, true);
 
@@ -257,7 +319,7 @@ export function useTurnVerify({
 			}
 			if (at) onMoved?.(personId, at === "excluded" ? "roster" : "excluded");
 			// 没听到结果也可能已经写进去了，一律再取一次。
-			await refresh().catch(() => {});
+			await reload(true);
 			if (signal.aborted) return;
 			setRechecking((ids) => {
 				const rest = new Set(ids);

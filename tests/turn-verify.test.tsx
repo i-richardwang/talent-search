@@ -163,7 +163,7 @@ let current: ReturnType<typeof useTurnVerify>;
 let picks: ReturnType<typeof usePicks>;
 let available = true;
 
-function mount(url: string) {
+function mount(url: string, afterRefresh?: () => Promise<void>) {
 	const rootRoute = createRootRoute({ component: Outlet });
 	const turn = createRoute({
 		getParentRoute: () => rootRoute,
@@ -199,7 +199,10 @@ function mount(url: string) {
 			assessAvailable: available,
 			filters: toFilters(view),
 			viewing: rosterView(view),
-			refresh: () => refreshRoute(router, "/s/$turnId"),
+			refresh: async () => {
+				await refreshRoute(router, "/s/$turnId");
+				await afterRefresh?.();
+			},
 			onMoved: picks.remove,
 			standing: async (id) =>
 				judged.has(id) ? standingOf(rowOf(id).verification.claims) : null,
@@ -295,7 +298,11 @@ function mount(url: string) {
 	};
 }
 
-const original = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout };
+const original = {
+	fetch: globalThis.fetch,
+	setTimeout: globalThis.setTimeout,
+	clearTimeout: globalThis.clearTimeout,
+};
 /** 隔几秒重取名单的定时器由用例推进，其余照常。 */
 const delayed: (() => void)[] = [];
 let host: HTMLElement;
@@ -321,7 +328,15 @@ beforeEach(() => {
 		setTimeout: (work: () => void, ms?: number, ...rest: unknown[]) => {
 			if (ms !== 3_000)
 				return original.setTimeout(work as TimerHandler, ms, ...rest);
-			return delayed.push(work);
+			delayed.push(work);
+			return work;
+		},
+		clearTimeout: (
+			handle: Parameters<typeof clearTimeout>[0] | (() => void),
+		) => {
+			if (typeof handle !== "function") return original.clearTimeout(handle);
+			const i = delayed.indexOf(handle);
+			if (i >= 0) delayed.splice(i, 1);
 		},
 		fetch: async (url: string, options: RequestInit) => {
 			assert.equal(url, "/api/search/verify");
@@ -423,6 +438,31 @@ const unfit = (id: string) =>
 	judged.set(id, { verdict: "unfit", reason: "只是挂名" });
 
 describe("自动核验", () => {
+	test("首屏计时跟随实际名单渲染，同一轮不会把进度通知算作新行", async () => {
+		const measured = (name: string) =>
+			performance.getEntriesByName(`verify.${name}`, "measure").length;
+		performance.clearMeasures();
+		unread("a", "b", "c", "d", "e");
+		await mount("/s/timing").render();
+		await send(0, progress({ total: 5 }));
+		assert.equal(measured("progress"), 1);
+		assert.equal(measured("firstRow"), 0);
+		fit("a");
+		await send(0, progress({ total: 5, rosterChanged: true }));
+		assert.equal(measured("confirmed"), 1);
+		assert.equal(measured("firstRow"), 1);
+		for (const id of ["b", "c", "d", "e"]) fit(id);
+		await send(
+			0,
+			progress({ total: 5, done: 5, confirmed: 5, rosterChanged: true }),
+		);
+		assert.equal(measured("fiveRows"), 0);
+		await finish(0);
+		assert.equal(measured("firstRow"), 1);
+		assert.equal(measured("fiveRows"), 1);
+		assert.equal(measured("end"), 1);
+	});
+
 	test("打开名单就核验最前的一批；不能核验、已读完或离开页面时不发请求", async () => {
 		unread("a", "b");
 		const page = mount("/s/t1");
@@ -484,6 +524,93 @@ describe("自动核验", () => {
 		assert.doesNotMatch(text(), /正在核验|重试/);
 		assert.match(text(), /1 人不符/);
 		assert.equal(requests.length, 1);
+	});
+
+	test("先有不符，第一人确认不等加分项和冷却，后续新增合并重取", async () => {
+		unread("a", "b", "c", "d");
+		await mount("/s/early").render();
+		await send(0, progress({ total: 4 }));
+		unfit("a");
+		const counts = { done: 1, total: 4, excluded: 1 };
+		await send(0, progress(counts));
+		assert.equal(loads.length, 2);
+		fit("b", 80);
+		await send(0, progress({ ...counts, rosterChanged: true }));
+		assert.deepEqual(rows(), ["b"]);
+		assert.equal(loads.length, 3);
+		assert.match(text(), /正在核验经历 1\/4/);
+
+		fit("c", 95);
+		await send(0, progress({ ...counts, rosterChanged: true }));
+		fit("d", 90);
+		await send(
+			0,
+			progress({ ...counts, done: 2, confirmed: 1, rosterChanged: true }),
+		);
+		assert.equal(loads.length, 3);
+		assert.equal(delayed.length, 1);
+		await tick();
+		assert.deepEqual(rows(), ["c", "d", "b"]);
+		assert.equal(loads.length, 4);
+	});
+
+	test("第一次确认时上一趟还没取完，等取完立即补取，收尾仍然串行", async () => {
+		unread("a", "b", "c");
+		const first = Promise.withResolvers<void>();
+		const second = Promise.withResolvers<void>();
+		await mount("/s/in-flight", () =>
+			loads.length === 2 ? first.promise : second.promise,
+		).render();
+		await send(0, progress({ total: 3 }));
+		const counts = { done: 1, total: 3, failed: 1 };
+		await send(0, progress(counts));
+		fit("b", 80);
+		await send(0, progress({ ...counts, rosterChanged: true }));
+		assert.equal(loads.length, 2, "首位确认不打断在途刷新");
+		await act(async () => first.resolve());
+		assert.deepEqual(rows(), ["b"]);
+		assert.equal(loads.length, 3, "不用等冷却");
+		fit("c", 95);
+		await send(
+			0,
+			progress({ ...counts, done: 2, confirmed: 1, rosterChanged: true }),
+		);
+		await finish(0, 1);
+		assert.equal(loads.length, 3, "收尾也不打断在途刷新");
+		assert.equal(current.busy, true);
+		await act(async () => second.resolve());
+		assert.deepEqual(rows(), ["c", "b"]);
+		assert.equal(current.busy, false);
+		assert.equal(loads.length, 4, "待取与收尾合并");
+		await tick();
+		assert.equal(loads.length, 4);
+	});
+
+	test("切换筛选后，在途的旧名单刷新结束时不再补取", async () => {
+		unread("a", "b", "c");
+		const held = Promise.withResolvers<void>();
+		const page = mount("/s/change", () => held.promise);
+		await page.render();
+		await send(0, progress({ total: 3 }));
+		unfit("a");
+		await send(0, progress({ done: 1, total: 3, excluded: 1 }));
+		fit("b");
+		await send(
+			0,
+			progress({ done: 1, total: 3, excluded: 1, rosterChanged: true }),
+		);
+		await act(async () => {
+			await page.router.navigate({
+				to: ".",
+				search: { kind: "external" },
+			} as never);
+		});
+		assert.ok(request(0).signal.aborted);
+		assert.equal(requests.length, 2);
+		const prior = loads.length;
+		await act(async () => held.resolve());
+		await tick();
+		assert.equal(loads.length, prior);
 	});
 
 	test("名单更新时开着的详情不重取、不重建，内容跟着变", async () => {
@@ -750,6 +877,33 @@ describe("重新核验", () => {
 		assert.match(text(), /符合 · 75/);
 		assert.deepEqual([...picks.picked.keys()], ["a"]);
 		assert.match(document.body.textContent ?? "", /没能重新核验，请重试。/);
+	});
+
+	test("自动刷新还在途时重核结束并断流，两次收尾只补取一次", async () => {
+		fit("a");
+		unread("b", "c");
+		const held = Promise.withResolvers<void>();
+		await mount("/s/shared", () => held.promise).render();
+		await send(0, progress({ total: 3, done: 1, confirmed: 1 }));
+		assert.equal(loads.length, 1, "缓存结论不触发重取");
+		fit("b");
+		await send(
+			0,
+			progress({ total: 3, done: 2, confirmed: 2, rosterChanged: true }),
+		);
+		await act(async () => current.reverifyPerson("a"));
+		unfit("a");
+		await send(1, progress({ total: 1, done: 1, excluded: 1 }));
+		await finish(1);
+		fit("c", 95);
+		await cut(0);
+		assert.equal(loads.length, 2);
+		assert.ok(current.rechecking.has("a"));
+		await act(async () => held.resolve());
+		assert.equal(loads.length, 3);
+		assert.deepEqual(rows(), ["c", "b"]);
+		assert.equal(current.rechecking.size, 0);
+		assert.equal(current.busy, false);
 	});
 
 	test("没成功时旧结论不动并提示；详情里也能发起，不影响正在进行的核验", async () => {

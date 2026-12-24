@@ -323,6 +323,7 @@ export function languageModel<P extends ChatProfile>(
 		name: `talent-${endpoint.profile}`,
 		baseURL: endpoint.baseURL as string,
 		...(endpoint.apiKey && { apiKey: endpoint.apiKey }),
+		supportsStructuredOutputs: profile === "assess",
 		// 流式回答缺省不带用量，要明确要。
 		includeUsage: true,
 		fetch: usageIfAccepted(

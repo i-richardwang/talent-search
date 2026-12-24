@@ -71,6 +71,7 @@ export const Route = createFileRoute("/s/$turnId")({
 	validateSearch: validateView,
 	loaderDeps: ({ search }) => search,
 	loader: async ({ params, deps }) => {
+		const start = performance.now();
 		const data = await loadWorkbench({
 			data: {
 				turnId: params.turnId,
@@ -79,6 +80,8 @@ export const Route = createFileRoute("/s/$turnId")({
 				view: rosterView(deps),
 			},
 		});
+		if (typeof window !== "undefined")
+			performance.measure("verify.workbench", { start });
 		if (!data) throw notFound();
 		return data;
 	},

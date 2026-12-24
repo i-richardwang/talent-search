@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import { randomInt } from "node:crypto";
 import { z } from "zod";
 
 import { criterionKey } from "#/capabilities/search/verdict";
@@ -10,24 +11,23 @@ import {
 	QUOTE_MAX,
 	REASON_MAX,
 	type SegmentVerdict,
-	scoreRule,
 	snapScore,
 } from "#/kernel/search/verification";
 import { endpointDenied } from "#/platform/ai/endpoint";
 import { profileConfigured, resolveEndpoint } from "#/platform/ai/router";
-import { Rejected, runStructured, Unanswered } from "#/platform/ai/runtime";
+import {
+	IncompleteStream,
+	runStructuredStream,
+	Unanswered,
+} from "#/platform/ai/runtime";
 import { assessGate } from "./assess-gate";
 
-const input = z.object({
-	items: z.array(
-		z.object({
-			n: z.int(),
-			reason: z.string().nullish(),
-			verdict: z.enum(["fit", "borderline", "unfit"]),
-			score: z.number().nullish(),
-			quote: z.string().nullish(),
-		}),
-	),
+export const assessmentElement = z.object({
+	n: z.int(),
+	reason: z.string(),
+	verdict: z.enum(["fit", "borderline", "unfit"]),
+	score: z.number().nullable(),
+	quote: z.string().nullable(),
 });
 
 function clean(text: string) {
@@ -81,6 +81,7 @@ type SegmentAsk = {
  * denied 是密钥不对、没有权限或还没配置，再问多少次都一样。
  */
 type Unjudged = "unanswered" | "endpoint" | "denied";
+type GapCause = Unjudged | "interrupted" | "truncated";
 type Answer = SegmentVerdict | Unjudged;
 
 export const judgedOf = (answer: Answer | undefined): SegmentVerdict | null =>
@@ -125,104 +126,144 @@ const reasonFor = (
 	reason: string | null | undefined,
 ) => businessReason(redactShared(reason?.trim() ?? ""), criterion + text);
 
-function askModel(
+function judgment(
 	question: Question,
-	segments: readonly SegmentAsk[],
-	attempts: number,
-	{ limit, onDenied }: Dispatch,
-	abortSignal: AbortSignal,
-): Promise<SegmentVerdict[]> {
-	const { criterion, redactShared } = question;
-	const texts = segments.map((segment) => textFor(question, segment));
-	const ask = (deadline: AbortSignal) =>
-		runStructured({
-			profile: "assess",
-			zone: "blind",
-			instructions: ASSESS_RUBRIC,
-			prompt: JSON.stringify({
-				criterion,
-				segments: texts.map((text, i) => ({ n: i + 1, text })),
-			}),
-			tool: {
-				name: "assess",
-				description: "逐段提交理由、符合程度与摘录",
-				input,
-			},
-			accept: ({ items }) => {
-				const byNumber = new Map(items.map((item) => [item.n, item]));
-				if (items.length !== texts.length || byNumber.size !== texts.length)
-					return new Rejected("每个编号必须恰好出现一次");
-				const results: SegmentVerdict[] = [];
-				for (const [i, text] of texts.entries()) {
-					const item = byNumber.get(i + 1);
-					if (!item) return new Rejected(`缺少编号 ${i + 1}`);
-					const { verdict } = item;
-					const reason = reasonFor(question, text, item.reason);
-					if (reason === null)
-						return new Rejected(
-							`编号 ${i + 1} 的 reason 须写一句业务理由，不能为空，也不能带人名、工号、联系方式或处理过程`,
-						);
-					if (verdict === "unfit") {
-						results.push({ verdict, score: null, quote: null, reason });
-						continue;
-					}
-					const score = snapScore(verdict, item.score);
-					if (score === null)
-						return new Rejected(
-							`编号 ${i + 1} 判 ${verdict} 时 score 须取 ${scoreRule(verdict)}`,
-						);
-					results.push({
-						verdict,
-						score,
-						quote: excerpt(text, item.quote),
-						reason,
-					});
-				}
-				return results;
-			},
-			attempts,
-			redact: redactShared,
-			abortSignal: AbortSignal.any([abortSignal, deadline]),
-			failure: "经历核验未完成",
-		});
-	// 三倍的时限容得下一次超时、一次重发和一次纠正重答；排队等名额不计时，放行后才开始算，
-	// 否则名额紧时排在后面的人没问就先超时。
-	return limit(
-		() =>
-			assessGate(
-				() =>
-					ask(
-						AbortSignal.timeout(resolveEndpoint("assess").timeoutMs * 3),
-					).catch((error) => {
-						if (endpointDenied(error)) onDenied?.();
-						throw error;
-					}),
-				abortSignal,
-			),
-		abortSignal,
-	);
+	text: string,
+	item: z.infer<typeof assessmentElement>,
+): SegmentVerdict | null {
+	const reason = reasonFor(question, text, item.reason);
+	if (reason === null) return null;
+	const { verdict } = item;
+	if (verdict === "unfit") return { verdict, score: null, quote: null, reason };
+	const score = snapScore(verdict, item.score);
+	return score === null
+		? null
+		: { verdict, score, quote: excerpt(text, item.quote), reason };
 }
 
-async function answersOf(
+type Publish = (key: string, answer: Answer) => void;
+
+/** 编号只在这一次请求内作数，跳过一段后靠顺序猜下一个号不会碰巧猜中。 */
+async function askModel(
 	question: Question,
-	segments: readonly SegmentAsk[],
-	attempts: number,
+	segments: ReadonlyMap<string, SegmentAsk>,
+	{ limit, onDenied }: Dispatch,
+	signal: AbortSignal,
+	publish: Publish,
+	phase: "initial" | "retry",
+): Promise<GapCause> {
+	if (!profileConfigured("assess")) return "denied";
+	const pending = new Map<number, { key: string; text: string }>();
+	const inputs = [...segments].map(([key, segment]) => {
+		let n: number;
+		do n = randomInt(100, 1000);
+		while (pending.has(n) || pending.has(n - 1) || pending.has(n + 1));
+		const text = textFor(question, segment);
+		pending.set(n, { key, text });
+		return { n, text };
+	});
+	function consume(n: number) {
+		const row = pending.get(n);
+		if (!row) throw new Unanswered("核验编号重复或未知");
+		pending.delete(n);
+		return row;
+	}
+	const ask = async (): Promise<GapCause> => {
+		// 放行后才计时。初次请求允许端点重发一次，补缺不再重发。
+		const { timeoutMs, maxOutputTokens } = resolveEndpoint("assess");
+		const retry = phase === "retry";
+		try {
+			await runStructuredStream({
+				profile: "assess",
+				zone: "blind",
+				instructions: ASSESS_RUBRIC,
+				prompt: JSON.stringify({
+					criterion: question.criterion,
+					segments: inputs,
+				}),
+				element: assessmentElement,
+				count: inputs.length,
+				onInvalid(item) {
+					const parsed = assessmentElement.pick({ n: true }).safeParse(item);
+					if (!parsed.success) throw new Unanswered("无法识别核验编号");
+					consume(parsed.data.n);
+				},
+				onElement(item) {
+					const row = consume(item.n);
+					const result = judgment(question, row.text, item);
+					if (result) publish(row.key, result);
+				},
+				abortSignal: AbortSignal.any([
+					signal,
+					AbortSignal.timeout(retry ? timeoutMs : timeoutMs * 2),
+				]),
+				limits: retry ? { timeoutMs, maxOutputTokens, retries: 0 } : undefined,
+				failure: "经历核验未完成",
+			});
+		} catch (error) {
+			signal.throwIfAborted();
+			if (endpointDenied(error)) {
+				onDenied?.();
+				return "denied";
+			}
+			if (error instanceof IncompleteStream) {
+				return error.reason === "interrupted" ? "interrupted" : "truncated";
+			}
+			if (!(error instanceof Unanswered)) return "endpoint";
+		}
+		return "unanswered";
+	};
+	return limit(() => assessGate(ask, signal), signal);
+}
+
+/** 只补一次。传输中断合批续问，输出受限则分段隔离。 */
+async function answerBatch(
+	question: Question,
+	segments: ReadonlyMap<string, SegmentAsk>,
 	dispatch: Dispatch,
 	signal: AbortSignal,
-): Promise<Answer[]> {
-	if (!profileConfigured("assess")) return segments.map(() => "denied");
-	try {
-		return await askModel(question, segments, attempts, dispatch, signal);
-	} catch (error) {
-		signal.throwIfAborted();
-		const why: Unjudged =
-			error instanceof Unanswered
-				? "unanswered"
-				: endpointDenied(error)
-					? "denied"
-					: "endpoint";
-		return segments.map(() => why);
+	publish: Publish,
+	needed: (key: string) => boolean,
+) {
+	const remaining = new Map(segments);
+	const accept: Publish = (key, answer) => {
+		remaining.delete(key);
+		publish(key, answer);
+	};
+	const missing = await askModel(
+		question,
+		segments,
+		dispatch,
+		signal,
+		accept,
+		"initial",
+	);
+	signal.throwIfAborted();
+	const gaps = [...remaining].filter(([key]) => needed(key));
+	if (!gaps.length) return;
+	if (missing === "endpoint" || missing === "denied") {
+		for (const [key] of gaps) accept(key, missing);
+		return;
 	}
+	const split =
+		missing === "truncated" ||
+		(missing === "unanswered" && gaps.some(([, s]) => !s.hasDescription));
+	const groups = split ? gaps.map((entry) => [entry]) : [gaps];
+	await finishAll(
+		groups.map(async (group) => {
+			const cause = await askModel(
+				question,
+				new Map(group),
+				dispatch,
+				signal,
+				accept,
+				"retry",
+			);
+			const failed =
+				cause === "interrupted" || cause === "truncated" ? "endpoint" : cause;
+			for (const [key] of group) if (remaining.has(key)) accept(key, failed);
+		}),
+	);
 }
 
 const SHARED_BATCH_SEGMENTS = 12;
@@ -251,57 +292,28 @@ export function chunksOf<S extends { text: string }>(
 }
 
 /** 只有结构化信息的段很短，不同的人合在一次请求里；带简历原文的段一次只读一个人。每一块就是一次请求。 */
-export function batchesOf<S extends SegmentAsk>(segments: readonly S[]): S[][] {
+export function batchesOf<S extends SegmentAsk>(
+	segments: readonly S[],
+	{ moreStructured = false } = {},
+): S[][] {
 	const structured = segments.filter((s) => !s.hasDescription);
 	const described = Map.groupBy(
 		segments.filter((s) => s.hasDescription),
 		(s) => s.personId,
 	);
+	const shared = chunksOf(structured, SHARED_BATCH_SEGMENTS);
+	const tail = shared.at(-1);
+	if (moreStructured && tail && tail.length < SHARED_BATCH_SEGMENTS)
+		shared.pop();
 	return [
-		...chunksOf(structured, SHARED_BATCH_SEGMENTS),
+		...shared,
 		...[...described.values()].flatMap((own) =>
 			chunksOf(own, PERSON_BATCH_SEGMENTS),
 		),
 	];
 }
 
-const flights = singleflight<Answer>();
-
-/** 会一起出结果的一组段。borrowed 是接上别人在途的那次请求；replacing 是被拒的借来旧理由，供落盘时条件替换。 */
-type Group<S> = {
-	segments: readonly S[];
-	answers: Promise<readonly Answer[]>;
-	borrowed?: boolean;
-	replacing?: string;
-};
-
-/**
- * 问一次。同一版本、同一判据下内容相同的段，进程内只在途核验一次，键与落盘缓存一致。
- * 接上别人在途的与自己新发的各成一组：谁先读完谁先落盘，别人那次卡住不拖累自己的。
- */
-function askShared<S extends SegmentAsk>(
-	question: Question,
-	segments: readonly S[],
-	attempts: number,
-	dispatch: Dispatch,
-	signal?: AbortSignal,
-): Group<S>[] {
-	signal?.throwIfAborted();
-	const keyOf = ({ content }: SegmentAsk) =>
-		[question.version, question.key, content].join("\n");
-	const groups = Map.groupBy(segments, (s) => flights.workOf(keyOf(s)));
-	const own = groups.get(undefined) ?? [];
-	const fresh = new Map(own.map((segment) => [keyOf(segment), segment]));
-	if (fresh.size > 0)
-		flights.launch([...fresh.keys()], (stopped) =>
-			answersOf(question, [...fresh.values()], attempts, dispatch, stopped),
-		);
-	return [...groups].map(([work, group]) => ({
-		segments: group,
-		answers: Promise.all(group.map((s) => flights.join(keyOf(s), signal))),
-		borrowed: work !== undefined,
-	}));
-}
+const flights = singleflight<Answer>((answer) => typeof answer === "object");
 
 /** 等全部做完再报错：一件做坏，不丢下另外几件已经做成的。 */
 async function finishAll(work: readonly Promise<void>[]) {
@@ -312,7 +324,6 @@ async function finishAll(work: readonly Promise<void>[]) {
 type Settle<S> = (
 	segments: readonly S[],
 	answers: readonly Answer[],
-	options?: { replacing?: string },
 ) => unknown;
 
 export type Assessor = <S extends SegmentAsk>(
@@ -325,7 +336,27 @@ export type Assessor = <S extends SegmentAsk>(
 	},
 ) => Promise<void>;
 
-/** 仅跨人批次的无效回答逐段重问，端点故障时拆批会放大负载。 */
+/** 同一键的所有引用一起交付。首项就绪即排短写入，写入途中到达的项合并为下一次。 */
+function deliveries<S>(settle: Settle<S>, signal: AbortSignal) {
+	const ready: { segments: S[]; answer: Answer }[] = [];
+	let tail = Promise.resolve();
+	async function flush() {
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		const group = ready.splice(0);
+		signal.throwIfAborted();
+		await settle(
+			group.flatMap((item) => item.segments),
+			group.flatMap((item) => item.segments.map(() => item.answer)),
+		);
+	}
+	return (segments: S[], answer: Answer) => {
+		ready.push({ segments, answer });
+		// 每组只承接上一组的顺序，失败由各自的等待者接收。
+		if (ready.length === 1) tail = tail.then(flush, flush);
+		return tail;
+	};
+}
+
 export function assessorOf({
 	version,
 	criterion,
@@ -345,72 +376,59 @@ export function assessorOf({
 		batch: readonly S[],
 		settle: Settle<S>,
 		{
-			signal,
+			signal = new AbortController().signal,
 			limit = unlimited,
 			onDenied,
 			isolated = false,
 		}: Parameters<Assessor>[2] = {},
 	) => {
-		signal?.throwIfAborted();
+		signal.throwIfAborted();
 		const dispatch = { limit, onDenied };
-		const askAlone = (
-			own: readonly S[],
-			attempts: number,
-			replacing?: string,
-		): Group<S>[] => [
-			{
-				segments: own,
-				answers: answersOf(
-					question,
-					own,
-					attempts,
-					dispatch,
-					signal ?? new AbortController().signal,
+		const deliver = deliveries(settle, signal);
+		const pool = isolated ? singleflight<Answer>() : flights;
+		const refs = Map.groupBy(batch, (s) =>
+			[question.version, question.key, s.content].join("\n"),
+		);
+		const fresh = new Map<string, S>();
+		for (const [key, [segment]] of refs)
+			if (segment && !pool.has(key)) fresh.set(key, segment);
+		const work: Promise<void>[] = [];
+		if (fresh.size)
+			work.push(
+				pool.launch(
+					[...fresh.keys()],
+					(stop, publish, needed) =>
+						answerBatch(question, fresh, dispatch, stop, publish, needed),
+					signal,
 				),
-				replacing,
-			},
-		];
-		const ask = isolated
-			? askAlone
-			: (own: readonly S[], attempts: number) =>
-					askShared(question, own, attempts, dispatch, signal);
-		// 别人那次只遮了他自己那批人：理由里写着这一次的人就不能接，自己另问。
-		const safe = (segment: S, { reason }: SegmentVerdict) =>
-			reasonFor(question, textFor(question, segment), reason) !== null;
-		const shared = batch.length > 1 && batch.some((s) => !s.hasDescription);
-		const deliver = async (group: Group<S>, splits: boolean) => {
-			const answers = await group.answers;
-			const settled: S[] = [];
-			const given: Answer[] = [];
-			const again: (() => Group<S>[])[] = [];
-			for (const [i, segment] of group.segments.entries()) {
-				const answer = answers[i] ?? "unanswered";
-				if (splits && answer === "unanswered")
-					again.push(() => ask([segment], 1));
-				else if (
-					group.borrowed &&
-					typeof answer === "object" &&
-					!safe(segment, answer)
-				)
-					again.push(() => askAlone([segment], 2, answer.reason ?? undefined));
-				else {
-					settled.push(segment);
-					given.push(answer);
-				}
-			}
-			if (settled.length > 0)
-				await settle(
-					settled,
-					given,
-					group.replacing !== undefined
-						? { replacing: group.replacing }
-						: undefined,
-				);
-			await finishAll(
-				again.flatMap((retry) => retry().map((one) => deliver(one, false))),
 			);
-		};
-		await finishAll(ask(batch, 2).map((group) => deliver(group, shared)));
+		async function receive(key: string, segments: S[]) {
+			const answer = await pool.join(key, signal);
+			const first = segments[0];
+			if (
+				!first ||
+				fresh.has(key) ||
+				typeof answer !== "object" ||
+				reasonFor(question, textFor(question, first), answer.reason)
+			)
+				return deliver(segments, answer);
+
+			// 借用的理由未通过本次脱敏检查，单独补问，修复结果不共享。
+			let repaired: Answer = "unanswered";
+			await answerBatch(
+				question,
+				new Map([[key, first]]),
+				dispatch,
+				signal,
+				(_, value) => {
+					repaired = value;
+				},
+				() => true,
+			);
+			return deliver(segments, repaired);
+		}
+		for (const [key, segments] of refs) work.push(receive(key, segments));
+		await finishAll(work);
 	};
 }
 

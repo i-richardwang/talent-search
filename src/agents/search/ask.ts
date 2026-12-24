@@ -87,14 +87,18 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 				? AbortSignal.any([signal, budget.signal])
 				: budget.signal;
 			try {
+				let lastDone: number | undefined;
 				await verifyTurn(
 					actor.id,
 					turnId,
 					{ mode: "frontier" },
 					{
 						signal: within,
-						onProgress: ({ done, total }) =>
-							progress?.(`核验候选人经历（${done}/${total}）`),
+						onProgress: ({ done, total }) => {
+							if (done !== lastDone)
+								progress?.(`核验候选人经历（${done}/${total}）`);
+							lastDone = done;
+						},
 					},
 				);
 			} catch {

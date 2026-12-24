@@ -517,7 +517,9 @@ function diagnoseModel(
 			: reasoned
 				? "答复里带了思考内容"
 				: "端点没有回报思考用量";
-	const spent = `模型 ${endpoint.model}，用时 ${latencyMs} 毫秒，${thought}`;
+	const assessing = endpoint.profile === "assess";
+	const protocol = assessing && !fault ? "，流式结构化请求收到两条结果" : "";
+	const spent = `模型 ${endpoint.model}，用时 ${latencyMs} 毫秒，${thought}${protocol}`;
 	if (endpoint.thinking === "off" && thinking)
 		return check(
 			"fail",
@@ -537,7 +539,7 @@ function diagnoseModel(
 			return check(
 				"fail",
 				label,
-				`端点拒绝了请求（${refusal}）${
+				`端点拒绝了${assessing ? "流式结构化请求（stream=true、response_format=json_schema）" : "请求"}（${refusal}）${
 					endpoint.thinking !== "default" &&
 					/^HTTP (?:400|422)\b/.test(refusal ?? "")
 						? `；如果是不认思考开关，${otherSpelling(env, endpoint)}`
@@ -548,13 +550,17 @@ function diagnoseModel(
 			return check(
 				"warn",
 				label,
-				`${spent}，输出上限内还没有调用工具，未能确认工具调用可用`,
+				assessing
+					? `${spent}，流式结构化结果被截断`
+					: `${spent}，输出上限内还没有调用工具，未能确认工具调用可用`,
 			);
 		default:
 			return check(
 				"fail",
 				label,
-				`${spent}，没有按要求调用工具，需要支持 tool_choice=required 的模型`,
+				assessing
+					? `${spent}，未收到完整合规的流式结构化结果，请核对 stream=true 和 response_format=json_schema 支持`
+					: `${spent}，没有按要求调用工具，需要支持 tool_choice=required 的模型`,
 			);
 	}
 }
@@ -591,7 +597,7 @@ function probeTargets(env: Env, modules: ModuleSet | undefined): Endpoint[] {
 	});
 }
 
-/** 地址、密钥、模型与思考设置都相同的几档只测一次。 */
+/** 同一端点的相同设置按协议分组，工具调用不能证明流式结构化输出可用。 */
 async function modelChecks(
 	env: Env,
 	targets: readonly Endpoint[],
@@ -601,8 +607,15 @@ async function modelChecks(
 		return [check("info", "实测", "没有可以测的模型端点")];
 	const groups = Map.groupBy(
 		targets,
-		({ baseURL, apiKey, model, thinking, thinkingParam }) =>
-			JSON.stringify([baseURL, apiKey, model, thinking, thinkingParam]),
+		({ baseURL, apiKey, model, thinking, thinkingParam, profile }) =>
+			JSON.stringify([
+				baseURL,
+				apiKey,
+				model,
+				thinking,
+				thinkingParam,
+				profile === "assess",
+			]),
 	);
 	return Promise.all(
 		[...groups.values()].flatMap(([endpoint, ...same]) => {

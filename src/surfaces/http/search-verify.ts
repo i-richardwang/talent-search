@@ -69,6 +69,7 @@ export async function handleSearchVerify(request: Request) {
 	if (!profileConfigured("assess"))
 		return new Response("AI 服务还没有开通", { status: 503 });
 	let opened: Awaited<ReturnType<typeof openVerification>>;
+	const start = performance.now();
 	try {
 		opened = await openVerification(
 			actor.id,
@@ -83,6 +84,7 @@ export async function handleSearchVerify(request: Request) {
 	}
 	if (!opened) return new Response(null, { status: 404 });
 	if (!opened.ready) return new Response(null, { status: 409 });
+	const planMs = Math.round(performance.now() - start);
 	const { run, cancel } = opened;
 	let started = false;
 	const response = eventStream(request, async (send, signal) => {
@@ -97,5 +99,6 @@ export async function handleSearchVerify(request: Request) {
 	});
 	// 请求在取数期间就断开了：流不会开始，排好的位置要让出来。
 	if (!started) cancel();
+	response.headers.set("server-timing", `plan;dur=${planMs}`);
 	return response;
 }
