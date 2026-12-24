@@ -41,7 +41,7 @@ import { ThreadScrollArea } from "../../../-components/thread-scroll-area";
 import { ConditionList } from "./condition-detail";
 
 function diff(previous: Turn | null, spec: QueryCondition[]) {
-	if (previous === null) return { added: spec, removed: [] };
+	if (previous === null) return { added: spec, updated: [], removed: [] };
 	return changesOf(previous.spec?.conditions ?? [], spec);
 }
 
@@ -63,14 +63,21 @@ function Reply({
 		) : (
 			<p>这段需求还搜不了</p>
 		);
-	const { added, removed } = diff(previous, spec);
-	if (added.length === 0 && removed.length === 0) return <p>搜索条件未变</p>;
+	const { added, updated, removed } = diff(previous, spec);
+	if (added.length === 0 && updated.length === 0 && removed.length === 0)
+		return <p>搜索条件未变</p>;
 	return (
 		<div className="flex flex-col gap-1">
 			{added.length > 0 && (
 				<>
 					<p>已添加：</p>
 					<ConditionList conditions={added} explained={explained} />
+				</>
+			)}
+			{updated.length > 0 && (
+				<>
+					<p>已调整：</p>
+					<ConditionList conditions={updated} explained={explained} />
 				</>
 			)}
 			{removed.length > 0 && <p>已移除 {labelsInSentence(removed)}</p>}
@@ -82,9 +89,10 @@ function editText(previous: Turn | null, spec: QueryCondition[]) {
 	if (previous === null) return `按条件搜索：${labelsInSentence(spec)}`;
 	if (previous.spec && sameConditions(previous.spec.conditions, spec))
 		return "搜索条件未变";
-	const { added, removed } = diff(previous, spec);
+	const { added, updated, removed } = diff(previous, spec);
 	const parts = [
 		added.length > 0 ? `添加 ${labelsInSentence(added)}` : null,
+		updated.length > 0 ? `调整 ${labelsInSentence(updated)}` : null,
 		removed.length > 0 ? `移除 ${labelsInSentence(removed)}` : null,
 	].filter((part) => part !== null);
 	return parts.length > 0
@@ -343,10 +351,21 @@ function discoveryFindings(d: DiscoveryTrace): string[] {
 						`人才库中有${s.label}记录${s.first ? `，${s.first} 起` : "，还没有内容"}`,
 				)
 			: ["人才库中没有绩效、高潜这类记录"];
-	if (d.kind === "values") return [d.values.join("、") || "人才库中没有取值"];
-	if (d.kind === "names")
-		return d.found.map((f) => findingLine(f.query, f.values));
+	if (d.kind === "values") return [valuesLine(d)];
+	if (d.kind === "names") return d.found.map(findingLine);
 	return ["这一项人才库中查不到"];
+}
+
+function valuesLine({
+	values,
+	suppressed = 0,
+}: Extract<DiscoveryTrace, { kind: "values" }>) {
+	if (values.length === 0)
+		return suppressed > 0
+			? "人才库中有记录，但写法太分散，每种只有一个人"
+			: "人才库中没有取值";
+	const more = suppressed > 0 ? "，另有写法各只有一个人" : "";
+	return `${values.join("、")}${more}`;
 }
 
 function probeFindings(p: Probe): string[] {
@@ -357,6 +376,13 @@ function probeFindings(p: Probe): string[] {
 				? [`人才库中没有符合「${c.label}」的人`]
 				: [],
 	);
+	if (p.failed) problems.push("合起来没能查成，不代表没有人符合");
+	if (p.tooBroad)
+		problems.push(
+			problems.length > 0
+				? "合起来人太多，名单出不来"
+				: "每一项都找得到，合起来人太多，名单出不来",
+		);
 	if (problems.length > 0) return problems;
 	return [
 		p.total === 0
@@ -367,28 +393,38 @@ function probeFindings(p: Probe): string[] {
 
 function issueLine({ kind, subject }: SubmitIssue): string {
 	if (kind === "wording") return "有一条的说法要换成更直白的话";
+	if (kind === "tooBroad" && subject === null)
+		return "符合的人太多，名单出不来";
+	if (kind === "unrunnable")
+		return subject === null ? "合起来没能查成" : `「${subject}」这样写搜不了`;
 	if (kind === "form" || subject === null) return "有的搜索条件没写完整";
-	if (kind === "unrunnable") return `「${subject}」这样写搜不了`;
 	if (kind === "unfound") return `人才库中没有符合「${subject}」的人`;
 	return `「${subject}」找出的太多，名单出不来`;
 }
 
-function findingLine(query: string, values: readonly string[]) {
-	if (values.length === 0) return `人才库中没有「${query}」`;
-	return `人才库中有「${query}」，包括${values.join("、")}`;
+function findingLine({
+	query,
+	values,
+	matched,
+}: Extract<DiscoveryTrace, { kind: "names" }>["found"][number]) {
+	if (values.length > 0)
+		return `人才库中有「${query}」，包括${values.join("、")}`;
+	return `人才库中${matched ? "有" : "没有"}「${query}」`;
 }
 
 function foundLine(f: FoundTrace): string[] {
+	if (f.problem) return ["有的说法没能查成，不代表人才库中没有"];
 	const names = f.top.join("、");
 	const lines =
 		f.phrases === 0
 			? []
 			: [
-					f.phrases > f.top.length
-						? `人才库中有${names}等 ${f.phrases} 种说法`
-						: `人才库中有${names}`,
+					f.phrases === f.top.length
+						? `人才库中有${names}`
+						: `人才库中有${names ? `${names}等` : ""} ${f.phrases} 种说法`,
 				];
 	if (f.descriptionMatched) lines.push("简历原文中也有相关表述");
+	if (f.placeMatched) lines.push("部门或公司名中也有相关字样");
 	return lines;
 }
 
@@ -423,8 +459,8 @@ export function Process({
 export function stepFindings(step: TraceStep): string[] {
 	switch (step.tool) {
 		case "find": {
-			const lines = step.found.flatMap(foundLine);
-			return lines.length > 0 ? lines : ["人才库中没有找到这样的说法"];
+			const lines = new Set(step.found.flatMap(foundLine));
+			return lines.size > 0 ? [...lines] : ["人才库中没有找到这样的说法"];
 		}
 		case "discover":
 			return discoveryFindings(step.discovery);

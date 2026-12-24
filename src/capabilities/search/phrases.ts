@@ -1,9 +1,18 @@
 import "@tanstack/react-start/server-only";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Seek } from "#/kernel/search/query";
+import { catalogExperience } from "#/platform/db/catalog-schema";
 import type { DbExecutor } from "#/platform/db/snapshot";
 
-export type MatchedPhrases = { phraseIds: number[] } | { problem: string };
+/** 一条条件命中的段，按列存成数组：在应用角色下取出，原样绑进只读角色的查询，执行期间不建任何表。 */
+export type Hits = {
+	ids: string;
+	routes: string;
+	phrases: string;
+	engagements: string;
+};
+
+type Matching<T> = { value: T } | { problem: string };
 
 const MATCH_TIMEOUT = "10s";
 
@@ -21,7 +30,7 @@ export async function matching<T>(
 	store: DbExecutor,
 	run: () => Promise<T>,
 	subject = "正则",
-): Promise<{ value: T } | { problem: string }> {
+): Promise<Matching<T>> {
 	await store.execute(
 		sql.raw(
 			`savepoint matching; set local statement_timeout = '${MATCH_TIMEOUT}'`,
@@ -40,143 +49,92 @@ export async function matching<T>(
 	}
 }
 
-async function matchPhrases(
-	store: DbExecutor,
-	seek: Seek,
-): Promise<MatchedPhrases> {
-	const result = await matching(store, () =>
-		store.execute<{ id: number }>(sql`
-			with caught as (
-				select p.text from phrase p
-				where p.text ~* any(${sql.param(seek.patterns)}::text[])
-			),
-			same as (
-				select t.word from term t
-				where t.canonical in (
-					select g.canonical from caught c join term g on g.word = c.text)
-			)
-			select p.id from phrase p
-			where p.text in (select text from caught)
-				or p.text in (select word from same)`),
-	);
-	return "problem" in result
-		? result
-		: { phraseIds: result.value.rows.map((row) => row.id) };
-}
-
-/** 先对空串执行正则校验，确保空语料下也能发现无效正则。 */
-export async function matchedPhrasesIn(
-	store: DbExecutor,
-	seeks: readonly Seek[],
-) {
-	const result: MatchedPhrases[] = [];
-	for (const seek of seeks) {
-		if (seek.patterns.length === 0) {
-			result.push({ phraseIds: [] });
-			continue;
-		}
-		const checked = await matching(store, () =>
-			store.execute(
-				sql`select '' ~* pattern from unnest(${sql.param(seek.patterns)}::text[]) as pattern`,
-			),
-		);
-		if ("value" in checked) {
-			result.push(await matchPhrases(store, seek));
-			continue;
-		}
-		let problem = checked.problem;
-		for (const pattern of seek.patterns) {
-			const single = await matching(
-				store,
-				() => store.execute(sql`select '' ~* ${pattern}`),
-				`正则「${pattern}」`,
-			);
-			if ("problem" in single) {
-				problem = single.problem;
-				break;
-			}
-		}
-		result.push({ problem });
-	}
-	return result;
-}
-
-const DESCRIPTION_FALLBACK_MAX = 250;
-const DESCRIPTION_FALLBACK_SHARE = 0.15;
-const DESCRIPTION_FALLBACK_MIN = 20;
-
-export const DESCRIPTION_ELIGIBLE = sql`e.kind = 'external' and not e.unemployed and e.description <> ''`;
-
-async function fallbackLimit(store: DbExecutor): Promise<number | null> {
-	const size = await matching(store, () =>
-		store.execute<{ n: number }>(sql`
-			select count(*)::int as n from (
-				select 1 from experience e where ${DESCRIPTION_ELIGIBLE}
-				limit ${Math.ceil(DESCRIPTION_FALLBACK_MAX / DESCRIPTION_FALLBACK_SHARE)}
-			) eligible`),
-	);
-	if ("problem" in size) return null;
-	return Math.min(
-		DESCRIPTION_FALLBACK_MAX,
-		Math.max(
-			DESCRIPTION_FALLBACK_MIN,
-			Math.floor((size.value.rows[0]?.n ?? 0) * DESCRIPTION_FALLBACK_SHARE),
-		),
-	);
-}
-
-async function matchesAmong(
-	store: DbExecutor,
-	patterns: readonly string[],
-	personIds: readonly string[],
-): Promise<Map<string, number[]> | null> {
-	const found = await matching(store, () =>
-		store.execute<{ pattern: string; id: number }>(sql`
-			select q.pattern, e.id
-			from unnest(${sql.param(patterns)}::text[]) as q(pattern)
-			join experience e on e.person_id = any(${sql.param(personIds)}::text[])
-				and ${DESCRIPTION_ELIGIBLE} and e.description ~* q.pattern`),
-	);
-	// 合批里有一个正则不可执行就整批失败，退回逐个正则的全库匹配。
-	if ("problem" in found) return null;
-	const matches = new Map<string, number[]>();
-	for (const { pattern, id } of found.value.rows) {
-		const ids = matches.get(pattern);
-		if (ids) ids.push(id);
-		else matches.set(pattern, [id]);
-	}
-	return matches;
-}
+export const ofPeople = (personIds?: readonly string[]): SQL =>
+	personIds
+		? sql`e.person_id = any(${sql.param(personIds)}::text[])`
+		: sql`true`;
 
 /**
- * 原文匹配在 restricted() 之外执行，避免向 catalog.experience 沙箱暴露 description。
- * 限定人员时先在这些人的段上匹配，只有真正命中的正则才付出一次全表扫描去核对它是否足够低频。
+ * 简历原文里写到的段：在经历行里就地匹配，由行级安全挡住看不见的，不经没有行级安全的说法词典。
+ * 目录视图不带原文，视图只用来认出去重后算数的那一份。
  */
-export async function descriptionMatches(
+export const describedIn = (matched: SQL): SQL => sql`experience e
+	where e.description <> '' and ${matched} and e.id in (select id from ${catalogExperience()})`;
+
+/**
+ * 命中的说法：字面对得上的，加上词表里与它同义的。同义词从词表直接找，不靠库里有没有别人写过。
+ * 词典没有行级安全，先只取命中的编号，文字连上看得见的经历才取；
+ * 限定人员时先圈出这些人自己的说法再匹配，不读别人的，与不限定时在他们身上得到的结果一致。
+ */
+function saidIn(patterns: SQL, personIds?: readonly string[]): SQL {
+	const matched = sql`p.text ~* any(${patterns}) or p.text in (select word from same)`;
+	return personIds
+		? sql`own as materialized (
+				select ep.experience_id, ep.route, ep.engagement, p.text
+				from ${catalogExperience()} e
+				join experience_phrase ep on ep.experience_id = e.id
+				join phrase p on p.id = ep.phrase_id
+				where ${ofPeople(personIds)}
+			), said as (select * from own p where ${matched})`
+		: sql`matched as materialized (select p.id from phrase p where ${matched}),
+			said as (
+				select ep.experience_id, ep.route, ep.engagement, p.text
+				from matched m
+				join experience_phrase ep on ep.phrase_id = m.id
+				join phrase p on p.id = ep.phrase_id
+				join ${catalogExperience()} e on e.id = ep.experience_id
+			)`;
+}
+
+/** 先对空串执行正则校验，确保空语料下也能发现无效正则；写错时指出是哪一条。 */
+async function invalidPattern(
 	store: DbExecutor,
 	patterns: readonly string[],
-	personIds?: readonly string[],
-): Promise<Map<string, number[]>> {
-	const matches = new Map<string, number[]>();
-	const unique = [...new Set(patterns)];
-	if (!unique.length) return matches;
-	const among = personIds && (await matchesAmong(store, unique, personIds));
-	const rare = among ? unique.filter((p) => among.has(p)) : unique;
-	if (!rare.length) return matches;
-	const limit = await fallbackLimit(store);
-	if (limit === null) return matches;
-	for (const pattern of rare) {
-		const found = await matching(store, () =>
-			store.execute<{ id: number }>(sql`
-				select e.id from experience e
-				where ${DESCRIPTION_ELIGIBLE} and e.description ~* ${pattern}
-				limit ${limit + 1}`),
+): Promise<string | null> {
+	const checked = await matching(store, () =>
+		store.execute(
+			sql`select '' ~* pattern from unnest(${sql.param(patterns)}::text[]) as pattern`,
+		),
+	);
+	if ("value" in checked) return null;
+	for (const pattern of patterns) {
+		const single = await matching(
+			store,
+			() => store.execute(sql`select '' ~* ${pattern}`),
+			`正则「${pattern}」`,
 		);
-		if ("value" in found && found.value.rows.length <= limit)
-			matches.set(
-				pattern,
-				among?.get(pattern) ?? found.value.rows.map(({ id }) => id),
-			);
+		if ("problem" in single) return single.problem;
 	}
-	return matches;
+	return checked.problem;
+}
+
+/** 一条条件字面命中的全部段与命中在哪一处；一次查询取完，命中的编号不回到应用再传回去。 */
+export async function hitsOf(
+	store: DbExecutor,
+	{ patterns }: Seek,
+	personIds?: readonly string[],
+): Promise<Matching<Hits>> {
+	const invalid = await invalidPattern(store, patterns);
+	if (invalid) return { problem: invalid };
+	const asked = sql`${sql.param(patterns)}::text[]`;
+	return matching(store, async () => {
+		const { rows } = await store.execute<Hits>(sql`
+			with same as materialized (
+				select t.word from term t
+				where t.canonical in (
+					select g.canonical from term g where g.word ~* any(${asked}))
+			), ${saidIn(asked, personIds)}
+			select coalesce(array_agg(h.experience_id), '{}')::text as ids,
+				coalesce(array_agg(h.route), '{}')::text as routes,
+				coalesce(array_agg(h.phrase), '{}')::text as phrases,
+				coalesce(array_agg(h.engagement), '{}')::text as engagements
+			from (
+				select experience_id, route, case when route = 'skill' then text end as phrase, engagement
+				from said
+				union all
+				select e.id, 'description', null, null
+				from ${describedIn(sql`e.description ~* any(${asked})`)} and ${ofPeople(personIds)}
+			) h`);
+		return rows[0] as Hits;
+	});
 }

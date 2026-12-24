@@ -143,12 +143,21 @@ describe("产品文案使用常规 SaaS 语言", () => {
 		);
 		const text = visibleText(html);
 		assert.doesNotMatch(html, /<textarea/);
-		for (const label of ["经历或技能", "公司", "部门", "学校", "累计年限"])
+		for (const label of [
+			"经历或技能",
+			"公司",
+			"行业",
+			"部门",
+			"学校",
+			"累计年限",
+		])
 			assert.match(text, new RegExp(label));
 	});
 
 	test("结果数量使用中性状态，不暴露检索术语", () => {
-		const text = seen(<ResultHeader order="evidence" total={12} wait={null} />);
+		const text = seen(
+			<ResultHeader listed={{ order: "evidence", total: 12 }} wait={null} />,
+		);
 		assert.match(text, /12\s*人/);
 		assert.match(text, /按匹配度排序/);
 	});

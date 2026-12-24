@@ -8,7 +8,7 @@ import { explainCondition } from "#/kernel/search/predicate-explain";
 import { PUBLIC_RANGE } from "#/kernel/visibility";
 import type { Scope } from "#/platform/db/snapshot";
 import { addSource, OWNER, setup } from "./fixture";
-
+import { listing } from "./listing";
 import {
 	seedRecruitingScope,
 	TECH_ORG,
@@ -26,7 +26,7 @@ const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { importRecruitingBatch } = await import(
 	"#/capabilities/ingestion/recruiting-import"
 );
-const { execute } = await import("#/capabilities/search/execute");
+const { execute } = listing(await import("#/capabilities/search/execute"));
 const { personDetail } = await import("#/capabilities/people/data");
 const { written } = await import("./written");
 const { resumeResponse } = await import("#/capabilities/pool/resume-files");
@@ -824,16 +824,29 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			{ relation: "education", column: "school", match: ["仅本科"] },
 		);
 		assert.ok(names.kind === "names");
-		assert.deepEqual(names.found[0]?.values, [
-			{ name: "仅本科出现的大学", people: 1 },
-		]);
+		assert.equal(names.found[0]?.people, 1);
 		const tiers = await discover(
 			{ account: USER_TECH },
 			{ relation: "education", column: "school_tier" },
 		);
 		assert.ok(
 			tiers.kind === "values" &&
-				tiers.values.some((v) => v.name === "本科特有档"),
+				!tiers.values.some((v) => v.name === "本科特有档"),
+			"仅 1 人的自由填写学校档不得进入 blind 目录枚举",
+		);
+		const cat = catalogSchema();
+		assert.deepEqual(
+			await withReadSnapshot(
+				{ account: USER_TECH },
+				async (c) =>
+					(
+						await c.query(
+							`select school_tier from "${cat}".education where person_id=$1 and education='本科'`,
+							[id],
+						)
+					).rows,
+			),
+			[{ school_tier: "本科特有档" }],
 		);
 		const linked = await importRecruitingBatch(
 			recruitingBatch({
@@ -846,7 +859,6 @@ describe("experience_type、多段教育、来源渠道与外部批量导入", (
 			{ actorId: OWNER },
 		);
 		assert.equal(linked.people.get("stages"), id);
-		const cat = catalogSchema();
 		const merged = await withReadSnapshot(
 			{ account: USER_TECH },
 			async (c) =>

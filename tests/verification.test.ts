@@ -541,6 +541,48 @@ test("时长门槛：证据取刚好凑够时长的那一段，说明为什么�
 	]);
 });
 
+test("同档的段谁先传入都一样：有分数的先用，再按经历编号取，结论、分数与依据都不变", () => {
+	const segment = (experienceId: number, score: number | null) => ({
+		experienceId,
+		months: 12,
+		result: {
+			verdict: "fit" as const,
+			score,
+			quote: null,
+			reason: String(experienceId),
+		},
+	});
+	const segments = [segment(1, null), segment(2, 75), segment(3, 75)];
+	const orders = [
+		[0, 1, 2],
+		[0, 2, 1],
+		[1, 0, 2],
+		[1, 2, 0],
+		[2, 0, 1],
+		[2, 1, 0],
+	];
+	for (const [minMonths, score, experienceId] of [
+		[12, 75, 2],
+		[24, 75, 3],
+		[36, null, 1],
+	] as const)
+		for (const order of orders) {
+			const [settled] = aggregatePersonVerification("x", [
+				{
+					conditionId: "a",
+					mode: "must",
+					minMonths,
+					segments: order.flatMap((i) => segments[i] ?? []),
+				},
+			]).claims;
+			assert.deepEqual(
+				[settled?.status, settled?.score, settled?.experienceId],
+				["fit", score, experienceId],
+				`累计 ${minMonths} 个月，顺序 ${order}`,
+			);
+		}
+});
+
 test("已有结论与要不要接着核验分开：还有段没核验时，结论先按已知的最好证据给，核验继续", () => {
 	const person = (
 		mode: VerificationClaim["mode"],

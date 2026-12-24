@@ -7,6 +7,8 @@ const ROUTE_LABEL: Record<Route, string> = {
 	title: "岗位",
 	description: "简历原文",
 	skill: "技能",
+	department: "任职部门",
+	company: "公司",
 };
 
 export function routeLabel(route: Route) {

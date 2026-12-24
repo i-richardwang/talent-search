@@ -46,9 +46,9 @@ function rows(key: DimKey, candidates: Facet[], picked: unknown[]): Facet[] {
 	return [...absent.map((value) => ({ value, n: 0 })), ...candidates];
 }
 
-function field(key: DimKey, facets: Facets, view: View): FilterField {
+function field(key: DimKey, facets: Facets | null, view: View): FilterField {
 	const picked = dimPicked(view[key]);
-	const all = rows(key, facets[key] as Facet[], picked);
+	const all = rows(key, (facets?.[key] ?? []) as Facet[], picked);
 	const values = picked.map((v) => dimId(key, v));
 	return {
 		key,
@@ -75,8 +75,9 @@ function write(key: DimKey, ids: string[], all: Facet[]): Partial<View> {
 	};
 }
 
+/** 名单没出来时没有分面，只留已经选上的取值，好让人取消。 */
 export function filterFields(
-	facets: Facets,
+	facets: Facets | null,
 	view: View,
 	modules: ModuleSet,
 ): FilterField[] {

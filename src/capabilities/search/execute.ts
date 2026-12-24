@@ -7,40 +7,40 @@ import type { Route } from "#/kernel/experience";
 import { dots } from "#/kernel/format";
 import type { ModuleId } from "#/kernel/modules";
 import {
-	type EmptyReason,
 	emptyReason,
 	inactiveReason,
 	type Overflow,
 } from "#/kernel/search/empty";
 import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import {
+	effectivePredicate,
 	type QueryCondition,
 	type Roles,
 	rolesOf,
 	type SearchSpec,
 	type Seek,
 } from "#/kernel/search/query";
-import {
-	type Evidence,
-	emptyFacets,
-	type Facets,
-	type RankedResult,
-	type ResultPerson,
-	type SearchOutcome,
+import type {
+	Evidence,
+	RankedResult,
+	ResultPerson,
+	SearchOutcome,
 } from "#/kernel/search/result";
 import {
 	aggregatePersonVerification,
 	claimStanding,
-	NOTHING_TO_READ,
 	type SegmentVerdict,
 	type Verdict,
 } from "#/kernel/search/verification";
 import {
-	ENGAGEMENT_FACTOR,
+	ENGAGEMENT_WEIGHT,
 	FACT_MAX,
 	RESULT_PAGE,
+	ROUTE_WEIGHT,
+	UNSTATED_ENGAGEMENT,
 } from "#/kernel/search/weights";
 import { escapeLike } from "#/kernel/sql";
+import { catalogExperience } from "#/platform/db/catalog-schema";
 import { compilePredicate, scopeOf } from "#/platform/db/predicate-sql";
 import { restricted, sandboxProblem } from "#/platform/db/sandbox";
 import { experience, personCard } from "#/platform/db/schema";
@@ -51,7 +51,7 @@ import {
 	withCorpusSnapshot,
 } from "#/platform/db/snapshot";
 import { enabledModules } from "#/platform/runtime/deployment";
-import { descriptionMatches, matchedPhrasesIn } from "./phrases";
+import { type Hits, hitsOf, ofPeople } from "./phrases";
 import {
 	type Fact,
 	facetsOf,
@@ -106,10 +106,6 @@ export function placeLike(
 			? [sql`e.company`]
 			: [sql`e.department`, sql`e.department_path`],
 	);
-}
-
-function noOne(): { results: []; facets: Facets; total: number } {
-	return { results: [], facets: emptyFacets(), total: 0 };
 }
 
 const RESULT_COLUMNS = {
@@ -187,98 +183,18 @@ function whereAll(conds: readonly SQL[]): SQL {
 		: sql``;
 }
 
-/** 命中的段按列存成数组：在应用角色下取出，原样绑进只读角色的查询，执行期间不建任何表。 */
-type HitRow = {
-	cond: number;
-	ids: string;
-	routes: string;
-	phrases: string;
-	phrase_ids: string;
-	engagements: string;
-};
-
-type Seeking = { cond: number; seek: Seek; phraseIds: number[] };
+type Seeking = { cond: number; seek: Seek };
 
 const SEGMENTS = sql`experience e`;
 
 /** 不靠字面召回的条件逐段都算命中，来源按经历种类说。 */
 const EVERY_SEGMENT = sql`experience e cross join lateral (
 	select case e.kind when 'internal' then 'role' else 'title' end as route,
-		null::text as phrase, null::int as phrase_id, null::text as engagement) h`;
+		null::text as phrase, null::text as engagement) h`;
 
-const listedSegments = (hit: HitRow) => sql`experience e join unnest(
-	${hit.ids}::int[], ${hit.routes}::text[], ${hit.phrases}::text[],
-	${hit.phrase_ids}::int[], ${hit.engagements}::text[]
-) as h(experience_id, route, phrase, phrase_id, engagement) on h.experience_id = e.id`;
-
-const NO_HITS = {
-	ids: "{}",
-	routes: "{}",
-	phrases: "{}",
-	phrase_ids: "{}",
-	engagements: "{}",
-};
-
-const ofPeople = (personIds?: readonly string[]) =>
-	personIds
-		? sql`and e.person_id = any(${sql.param(personIds)}::text[])`
-		: sql``;
-
-async function fetchHits(
-	store: DbExecutor,
-	seeking: readonly Seeking[],
-	personIds?: readonly string[],
-): Promise<Map<number, HitRow>> {
-	const listed = seeking.filter(({ seek }) => seek.patterns.length > 0);
-	if (listed.length === 0) return new Map();
-	const description = await descriptionMatches(
-		store,
-		listed.flatMap(({ seek }) => (seek.criterion ? seek.patterns : [])),
-		personIds,
-	);
-	const edges = listed.flatMap(({ cond, phraseIds }) =>
-		phraseIds.map((phraseId) => ({ cond, phraseId })),
-	);
-	const written = listed.flatMap(({ cond, seek }) =>
-		seek.criterion
-			? [
-					...new Set(
-						seek.patterns.flatMap((pattern) => description.get(pattern) ?? []),
-					),
-				].map((id) => ({ cond, id }))
-			: [],
-	);
-	const { rows } = await store.execute<HitRow>(sql`
-		with primary_hits as (
-			select q.cond, ep.experience_id, ep.route::text as route,
-				case when ep.route = 'skill' then ph.text end as phrase,
-				ep.phrase_id, ep.engagement::text as engagement
-			from unnest(
-				${sql.param(edges.map((r) => r.cond))}::int[],
-				${sql.param(edges.map((r) => r.phraseId))}::int[]
-			) as q(cond, phrase_id)
-			join experience_phrase ep on ep.phrase_id = q.phrase_id
-			join phrase ph on ph.id = ep.phrase_id
-			join experience e on e.id = ep.experience_id
-			where not e.unemployed ${ofPeople(personIds)}
-		), caught as (
-			select * from primary_hits
-			union all
-			select f.cond, f.id, 'description', null::text, null::int, null::text
-			from unnest(
-				${sql.param(written.map((r) => r.cond))}::int[],
-				${sql.param(written.map((r) => r.id))}::int[]
-			) as f(cond, id)
-			where not exists (
-				select 1 from primary_hits p where p.cond = f.cond and p.experience_id = f.id)
-		)
-		select k.cond, array_agg(k.experience_id)::text as ids,
-			array_agg(k.route)::text as routes, array_agg(k.phrase)::text as phrases,
-			array_agg(k.phrase_id)::text as phrase_ids,
-			array_agg(k.engagement)::text as engagements
-		from caught k group by k.cond`);
-	return new Map(rows.map((row) => [row.cond, row]));
-}
+const listedSegments = (hits: Hits) => sql`experience e join unnest(
+	${hits.ids}::int[], ${hits.routes}::text[], ${hits.phrases}::text[], ${hits.engagements}::text[]
+) as h(experience_id, route, phrase, engagement) on h.experience_id = e.id`;
 
 /**
  * 带判据的条件在这些段上已有的核验结论；没有判据就没有结论可读。
@@ -287,7 +203,7 @@ async function fetchHits(
 async function fetchVerdicts(
 	store: DbExecutor,
 	seeking: readonly Seeking[],
-	hits: ReadonlyMap<number, HitRow>,
+	hits: ReadonlyMap<number, Hits>,
 	personIds?: readonly string[],
 ): Promise<Map<number, Map<number, SegmentVerdict>>> {
 	const out = new Map<number, Map<number, SegmentVerdict>>();
@@ -308,7 +224,7 @@ async function fetchVerdicts(
 		else if (ids)
 			listed.push(sql`
 				select ${cond}::int as cond, e.id, ${verdictKeySql(seek.criterion)} as key
-				from experience e where e.id = any(${ids}::int[]) and not e.unemployed`);
+				from experience e where e.id = any(${ids}::int[])`);
 	}
 	if (listed.length > 0) {
 		const { rows } = await store.execute<{
@@ -333,7 +249,7 @@ async function fetchVerdicts(
 		const contents = [...new Set(known.map((row) => row.content))];
 		const { rows } = await store.execute<{ id: number; content: string }>(sql`
 			select e.id, ${SEGMENT_CONTENT} as content from experience e
-			where not e.unemployed ${ofPeople(personIds)}
+			where e.id in (select id from ${catalogExperience()}) and ${ofPeople(personIds)}
 				and ${SEGMENT_CONTENT} = any(${sql.param(contents)}::text[])`);
 		const segments = Map.groupBy(rows, (row) => row.content);
 		for (const { cond, content, output } of known)
@@ -371,17 +287,19 @@ function viewOf(
 	];
 }
 
-const HIT_ENGAGEMENT = sql`case when h.route = 'skill' then
-	case h.engagement ${sql.join(
-		Object.entries(ENGAGEMENT_FACTOR).map(
-			([engagement, factor]) =>
-				sql`when ${engagement} then ${factor}::double precision`,
+const weighed = (column: SQL, weights: Readonly<Record<string, number>>) =>
+	sql`case ${column} ${sql.join(
+		Object.entries(weights).map(
+			([value, weight]) => sql`when ${value} then ${weight}::double precision`,
 		),
 		sql` `,
-	)} else ${ENGAGEMENT_FACTOR.做过}::double precision end
-	else 1 end`;
+	)} end`;
 
-/** 每段取投入度最高并优先采用短语命中，并在 FACT_MAX 计数前完成去重。 */
+const HIT_WEIGHT = sql`case when h.route = 'skill'
+	then ${weighed(sql`coalesce(h.engagement, ${UNSTATED_ENGAGEMENT})`, ENGAGEMENT_WEIGHT)}
+	else ${weighed(sql`h.route`, ROUTE_WEIGHT)} end`;
+
+/** 条件先逐处命中判断，再按强度每段留一处，并在 FACT_MAX 计数前完成去重。 */
 function factsOf(
 	{ where, segments }: Compiled,
 	claim: number,
@@ -394,8 +312,7 @@ function factsOf(
 		from ${segments}
 		join person p on p.person_id = e.person_id
 		${whereAll([where, ...person])}
-		order by e.id, ${HIT_ENGAGEMENT} desc,
-			(h.route = 'description'), h.route, h.phrase_id`;
+		order by e.id, ${HIT_WEIGHT} desc, h.route, h.phrase collate "C"`;
 }
 
 const NO_VERDICT = {
@@ -429,6 +346,29 @@ type FactLoad =
 	| { kind: "loaded"; facts: Fact[] }
 	| { kind: "overflow"; claims: number[] };
 
+/**
+ * 必须项之外还有别的主张时，先定下必须项全都碰得上的人：缺一条必须项的人怎么筛都进不了名单，不必取他的段。
+ * 用不着先定时为 null。
+ */
+async function reachedPeople(
+	store: DbExecutor,
+	claims: readonly Compiled[],
+	person: readonly SQL[],
+): Promise<string[] | null> {
+	const musts = claims.filter(({ condition }) => condition.mode === "must");
+	if (musts.length === 0 || claims.length === 1) return null;
+	const { rows } = await store.execute<{ ids: string[] }>(sql`
+		select coalesce(array_agg(p.person_id), '{}') as ids from person p
+		${whereAll([
+			...person,
+			...musts.map(
+				(must) =>
+					sql`p.person_id in (select m.person_id from (${selectedOf(must)}) m)`,
+			),
+		])}`);
+	return rows[0]?.ids ?? [];
+}
+
 /** 此处不应用分面维度筛选，以便在内存中为各维独立计算分面计数。 */
 async function fetchFacts(
 	store: DbExecutor,
@@ -436,8 +376,14 @@ async function fetchFacts(
 	person: readonly SQL[],
 ): Promise<FactLoad> {
 	if (claims.length === 0) return { kind: "loaded", facts: [] };
+	const reached = await reachedPeople(store, claims, person);
+	if (reached?.length === 0) return { kind: "loaded", facts: [] };
+	const ids = sql`any(${sql.param(reached)}::text[])`;
+	const within = reached
+		? [sql`p.person_id = ${ids}`, sql`e.person_id = ${ids}`]
+		: person;
 	const facts = sql.join(
-		claims.map((claim, at) => sql`(${factsOf(claim, at, person)})`),
+		claims.map((claim, at) => sql`(${factsOf(claim, at, within)})`),
 		sql` union all `,
 	);
 	const { rows } = await store.execute<FactRow>(sql`
@@ -690,16 +636,6 @@ export async function execute(
 	scope: Scope = chainScope(rootTurnId),
 ): Promise<SearchOutcome> {
 	const roles = rolesOf(spec);
-	const { claims } = roles;
-	const verifiable = criteria(spec).length > 0;
-	const nothing = (empty: EmptyReason): SearchOutcome => ({
-		order: "evidence",
-		verifiable,
-		claims,
-		...noOne(),
-		...NOTHING_TO_READ,
-		empty,
-	});
 	return withCorpusSnapshot(scope, async (store) => {
 		const ready = await readyIn(store, spec);
 		for (const [i, problem] of ready.problems.entries())
@@ -710,16 +646,14 @@ export async function execute(
 		const ids = spec.conditions
 			.filter((_, i) => Boolean(ready.problems[i]?.disabledModule))
 			.map((c) => c.id);
-		if (ids.length > 0) return nothing({ kind: "disabledConditions", ids });
-		if (active(roles) === 0) return nothing(inactiveReason(spec));
+		if (ids.length > 0)
+			return { order: "unlisted", reason: { kind: "disabledConditions", ids } };
+		if (active(roles) === 0)
+			return { order: "unlisted", reason: inactiveReason(spec) };
 		const found = await restricted(store, () =>
 			evaluate(store, ready, roles, filters),
 		);
-		if (found.kind === "overflowEvidence") return nothing(found);
-		if (found.kind === "overflowPopulation")
-			return claims.length > 0
-				? nothing(found)
-				: { order: "person", claims: [], ...noOne(), empty: found };
+		if (found.kind !== "ranked") return { order: "unlisted", reason: found };
 		return present(store, ready, found, spec, roles, { filters, limit, view });
 	});
 }
@@ -822,6 +756,7 @@ async function matchesOf(
 					endDate: experience.endDate,
 					company: experience.company,
 					department: experience.department,
+					departmentPath: experience.departmentPath,
 					title: experience.title,
 					seqL1: experience.seqL1,
 					seqL2: experience.seqL2,
@@ -857,6 +792,7 @@ async function matchesOf(
 					endDate: segment.endDate,
 					company: segment.company,
 					department: segment.department,
+					departmentPath: segment.departmentPath,
 					title: segment.title,
 					seq: dots(segment.seqL1, segment.seqL2, segment.seqL3),
 				},
@@ -967,16 +903,19 @@ export async function personMatch(
 	return matchOf(personId);
 }
 
-type ConditionProbe = {
-	id: string;
-	people: number | null;
-	problem: string | null;
-};
+type Tried = { people: number } | { problem: string };
+
+/** 整份条件合起来：圈出多少人；人或经历太多、列不出名单；或每条单独都跑得动、合起来没跑成。 */
+export type Whole =
+	| { total: number }
+	| { overflow: Overflow }
+	| { problem: string };
 
 type ProbeResult = {
-	conditions: ConditionProbe[];
-	total: number | null;
-	overflow: string[];
+	/** 停用的条件不试。 */
+	conditions: ({ id: string } & Tried)[];
+	/** 有条件没跑成，或没有启用的条件时，合起来没有意义，为 null。 */
+	whole: Whole | null;
 };
 
 export async function probe(
@@ -991,29 +930,26 @@ export async function probe(
 			ready.all,
 			sql`count(distinct s.person_id)::int`,
 		);
-		const conditions = spec.conditions.map((c, i): ConditionProbe => {
+		const conditions = spec.conditions.flatMap(({ id }, i) => {
+			const unusable = ready.problems[i];
+			if (unusable) return [{ id, problem: unusable.text }];
 			const n = counts[i];
-			return {
-				id: c.id,
-				people: n && "value" in n ? n.value : null,
-				problem:
-					ready.problems[i]?.text ?? (n && "problem" in n ? n.problem : null),
-			};
+			if (!n) return [];
+			return ["value" in n ? { id, people: n.value } : { id, ...n }];
 		});
-		if (conditions.some((c) => c.problem !== null) || active(roles) === 0)
-			return { conditions, total: null, overflow: [] };
-		const found = await restricted(store, () =>
+		if (conditions.some((c) => "problem" in c) || active(roles) === 0)
+			return { conditions, whole: null };
+		const tried = await attempted(store, () =>
 			evaluate(store, ready, roles, {}),
 		);
-		if (found.kind === "ranked")
-			return { conditions, total: found.queue.length, overflow: [] };
+		if ("problem" in tried) return { conditions, whole: tried };
+		const found = tried.value;
 		return {
 			conditions,
-			total: null,
-			overflow:
-				found.kind === "overflowEvidence"
-					? found.conditions.map((c) => c.id)
-					: [],
+			whole:
+				found.kind === "ranked"
+					? { total: found.queue.length }
+					: { overflow: found },
 		};
 	});
 }
@@ -1097,7 +1033,7 @@ async function readyIn(
 	const problems: (ConditionProblem | null)[] = spec.conditions.map(() => null);
 	const wheres = spec.conditions.map((c, cond) => {
 		if (c.off) return null;
-		const compiled = compilePredicate(c.predicate, scopeOf(c));
+		const compiled = compilePredicate(effectivePredicate(c), scopeOf(c));
 		if (compiled.ok) return compiled.sql;
 		problems[cond] = {
 			text: compiled.problem,
@@ -1105,67 +1041,71 @@ async function readyIn(
 		};
 		return null;
 	});
-	const sought = spec.conditions.flatMap(({ seek }, cond) =>
-		seek && wheres[cond] ? [{ cond, seek }] : [],
-	);
-	const matched = await matchedPhrasesIn(
-		store,
-		sought.map((s) => s.seek),
-	);
-	const seeking = sought.flatMap(({ cond, seek }, at): Seeking[] => {
-		const phrases = matched[at];
-		if (!phrases) return [];
-		if ("problem" in phrases) {
-			problems[cond] = { text: phrases.problem };
-			return [];
+	const seeking: Seeking[] = [];
+	const hits = new Map<number, Hits>();
+	for (const [cond, { seek }] of spec.conditions.entries()) {
+		if (!seek || !wheres[cond]) continue;
+		if (seek.patterns.length > 0) {
+			const found = await hitsOf(store, seek, personIds);
+			if ("problem" in found) {
+				problems[cond] = { text: found.problem };
+				continue;
+			}
+			hits.set(cond, found.value);
 		}
-		return [{ cond, seek, phraseIds: phrases.phraseIds }];
-	});
-	const hits = await fetchHits(store, seeking, personIds);
+		seeking.push({ cond, seek });
+	}
 	const verdicts = await fetchVerdicts(store, seeking, hits, personIds);
 	const all = spec.conditions.map((condition, cond): Compiled | null => {
 		const where = wheres[cond];
 		if (!where || problems[cond]) return null;
-		const { seek } = condition;
+		const listed = hits.get(cond);
 		return {
 			condition,
 			where,
-			segments: !seek
-				? SEGMENTS
-				: seek.patterns.length === 0
+			segments: listed
+				? listedSegments(listed)
+				: condition.seek
 					? EVERY_SEGMENT
-					: listedSegments(hits.get(cond) ?? { cond, ...NO_HITS }),
+					: SEGMENTS,
 			verdicts: verdicts.get(cond) ?? new Map(),
 		};
 	});
 	return new Ready(all, problems);
 }
 
+type Attempt<T> = { value: T } | { problem: string };
+
+/** 在只读角色下试跑：条件写得不对或跑得太久说成一句问题，数据库自身的故障照常抛出。 */
+async function attempted<T>(
+	store: DbExecutor,
+	run: () => Promise<T>,
+): Promise<Attempt<T>> {
+	try {
+		return { value: await restricted(store, run) };
+	} catch (error) {
+		const problem = sandboxProblem(error);
+		if (problem === null) throw error;
+		return { problem };
+	}
+}
+
 async function eachSelected<T>(
 	store: DbExecutor,
 	conditions: readonly (Compiled | null)[],
 	aggregate: SQL,
-): Promise<({ value: T } | { problem: string } | null)[]> {
-	const out: ({ value: T } | { problem: string } | null)[] = [];
-	for (const one of conditions) {
-		if (!one) {
-			out.push(null);
-			continue;
-		}
-		try {
-			const value = await restricted(store, async () => {
-				const { rows } = await store.execute<{ v: T }>(
-					sql`select ${aggregate} as v from (${selectedOf(one)}) s`,
-				);
-				return rows[0]?.v as T;
-			});
-			out.push({ value });
-		} catch (error) {
-			const problem = sandboxProblem(error);
-			if (problem === null) throw error;
-			out.push({ problem });
-		}
-	}
+): Promise<(Attempt<T> | null)[]> {
+	const out: (Attempt<T> | null)[] = [];
+	for (const one of conditions)
+		out.push(
+			one &&
+				(await attempted(store, async () => {
+					const { rows } = await store.execute<{ v: T }>(
+						sql`select ${aggregate} as v from (${selectedOf(one)}) s`,
+					);
+					return rows[0]?.v as T;
+				})),
+		);
 	return out;
 }
 

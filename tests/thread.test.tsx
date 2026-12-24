@@ -5,7 +5,7 @@ import { internalWordsIn } from "#/kernel/internal-words";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import type { ThreadTurn } from "#/kernel/search/explain";
 import type { TurnNotes } from "#/kernel/search/intent";
-import type { TraceStep } from "#/kernel/search/trace";
+import type { FoundTrace, TraceStep } from "#/kernel/search/trace";
 import type { Progress } from "#/kernel/search/turn";
 import {
 	answerAt,
@@ -394,6 +394,73 @@ describe("检索人才库的过程", () => {
 		assert.deepEqual(stepFindings(trace[3] as TraceStep), ["本科、硕士"]);
 	});
 
+	test("只在原文、部门或公司名里写到时照实说，不说没有找到", () => {
+		const said = (found: FoundTrace) =>
+			stepFindings({ at: 0, tool: "find", found: [found] });
+		assert.deepEqual(
+			said({
+				phrases: 0,
+				top: [],
+				descriptionMatched: true,
+				placeMatched: true,
+			}),
+			["简历原文中也有相关表述", "部门或公司名中也有相关字样"],
+		);
+		assert.deepEqual(said({ phrases: 0, top: [] }), [
+			"人才库中没有找到这样的说法",
+		]);
+	});
+
+	test("没查成的说法照实说没查成，不说没有找到；几种都没查成只说一遍", () => {
+		const failed: FoundTrace = { problem: true };
+		// 旧轨迹里没查成的还带着一排 0
+		const before = { phrases: 0, top: [], problem: true } as FoundTrace;
+		const findings = stepFindings({
+			at: 0,
+			tool: "find",
+			found: [failed, { phrases: 1, top: ["算法"] }, before],
+		});
+		assert.deepEqual(findings, [
+			"有的说法没能查成，不代表人才库中没有",
+			"人才库中有算法",
+		]);
+		assert.deepEqual(internalWordsIn(findings.join("")), []);
+	});
+
+	test("取值太分散与没有取值分开说", () => {
+		const said = (values: string[], suppressed?: number) =>
+			stepFindings({
+				at: 0,
+				tool: "discover",
+				discovery: { kind: "values", subject: "公司档", values, suppressed },
+			});
+		assert.deepEqual(said([]), ["人才库中没有取值"]);
+		assert.deepEqual(said([], 3), [
+			"人才库中有记录，但写法太分散，每种只有一个人",
+		]);
+		assert.deepEqual(said(["知名公司"], 3), ["知名公司，另有写法各只有一个人"]);
+		assert.deepEqual(said(["知名公司"]), ["知名公司"]);
+	});
+
+	test("有人写到、但名称不列出来时照样说有，不说没有", () => {
+		assert.deepEqual(
+			stepFindings({
+				at: 0,
+				tool: "discover",
+				discovery: {
+					kind: "names",
+					subject: "公司",
+					found: [{ query: "青崖", values: [], matched: true }],
+				},
+			}),
+			["人才库中有「青崖」"],
+		);
+		assert.deepEqual(
+			stepFindings({ at: 0, tool: "find", found: [{ phrases: 3, top: [] }] }),
+			["人才库中有 3 种说法"],
+		);
+	});
+
 	test("看人才库概况：只说有哪些记录、从什么时候起，不写人数", () => {
 		const facts = stepFindings({
 			at: 0,
@@ -414,16 +481,20 @@ describe("检索人才库的过程", () => {
 				{ kind: "form", subject: null },
 				{ kind: "wording", subject: null },
 				{ kind: "unrunnable", subject: "近三年两次 A" },
+				{ kind: "unrunnable", subject: null },
 				{ kind: "unfound", subject: "量子炼金" },
 				{ kind: "tooBroad", subject: "做过开发" },
+				{ kind: "tooBroad", subject: null },
 			],
 		});
 		assert.deepEqual(findings, [
 			"有的搜索条件没写完整",
 			"有一条的说法要换成更直白的话",
 			"「近三年两次 A」这样写搜不了",
+			"合起来没能查成",
 			"人才库中没有符合「量子炼金」的人",
 			"「做过开发」找出的太多，名单出不来",
+			"符合的人太多，名单出不来",
 		]);
 		assert.deepEqual(internalWordsIn(findings.join("")), []);
 	});
@@ -467,6 +538,42 @@ describe("检索人才库的过程", () => {
 			for (const found of lines)
 				assert.deepEqual(found, ["每一项在人才库中都找得到"]);
 			assert.deepEqual(internalWordsIn(lines.flat().join("")), []);
+		});
+
+		test("人太多列不出名单：照实说，不说成每一项都找得到就完了", () => {
+			const lines = probed({
+				conditions: [{ ...must, label: "本科及以上", people: 300 }],
+				total: null,
+				tooBroad: true,
+			});
+			assert.deepEqual(lines, ["每一项都找得到，合起来人太多，名单出不来"]);
+			assert.deepEqual(internalWordsIn(lines.join("")), []);
+		});
+
+		test("合起来没查成：说没查成，不说成每一项都找得到", () => {
+			const lines = probed({
+				conditions: [{ ...must, label: "做过推荐", people: 40 }],
+				total: null,
+				failed: true,
+			});
+			assert.deepEqual(lines, ["合起来没能查成，不代表没有人符合"]);
+			assert.deepEqual(internalWordsIn(lines.join("")), []);
+		});
+
+		test("既有零命中项又整体人太多时，两条原因一并给出", () => {
+			const lines = probed({
+				conditions: [
+					{ ...must, label: "本科及以上", people: 300 },
+					{ mode: "boost", label: "量子炼金", people: 0 },
+				],
+				total: null,
+				tooBroad: true,
+			});
+			assert.deepEqual(lines, [
+				"人才库中没有符合「量子炼金」的人",
+				"合起来人太多，名单出不来",
+			]);
+			assert.deepEqual(internalWordsIn(lines.join("")), []);
 		});
 
 		test("每一项都找得到、确认完了合起来没有人：说出来，AI 接着改条件", () => {

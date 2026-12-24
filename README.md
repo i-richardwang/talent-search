@@ -127,6 +127,7 @@ bun run derive --refresh-align --limit 100   # 刷新旧版本对齐结果
 
 ### 搜索编译与经历核验
 
+- **召回只看这个人写了什么**：任职记录、岗位、技能及其同义词、简历原文、任职部门与公司名全部可搜，同步或入库后当场生效，模型还没解析完也搜得到；命中与库里人数、谁在看无关。条件写坏、超时或范围太宽都明确报出，不当成没有人（`search_talent` 报错，`get_search_turn` 与 `ask_search` 返回 `problem`，不带 `total` 与 `people`）。外部行业只按公司登记的主营行业限定，不从经历文字里猜。
 - **流式搜索编译**：自然语言轮次经 `GET /api/search/compile?turnId=...&afterSeq=...` 实时推送探索步骤并支持 `DELETE /api/search/compile?turnId=...` 中止；编译完成后写入封闭条件树，关键词与自然语言在同一条搜索链上无缝衔接。
 - **核验经历**：带判据的必须项与排除项要读过经历才能定去留，名单只列确认留下的人。`POST /api/search/verify` 接受同源登录会话和不超过 32 KiB 的 JSON `{ turnId, filters?, mode, … }`，`mode` 为必填：`frontier` 读排在最前的 150 人里还没读完的；`more` 从 `after` 往后再读 150 个没读完的人；`retry` 带 `positions`（1–150 个不重复的位置）与 `queueHash`，只重读这几位里没读完的；`people` 带 `personIds` 读指定的 1–25 人，`force: true` 时连已有结论一起重读。缺 `mode` 或多出不认识的字段均返回 400。SSE 推送 `progress`（`done` / `total` / `confirmed` / `excluded` / `failed`，均为人数，按队列核验时首个另带 `window`：挑中的位置 `picked`、下次接着看的起点 `cursor` 与 `queueHash`）与末尾一次 `done`（`verified` / `cached` / `failed`），不带人员内容；网页据此重新读取名单。核验端点未配置时返回 503，条件无法执行时返回 422。请求断开即停止，已得出的结论保留，无需粘性会话。
 
@@ -207,7 +208,7 @@ bun run eval:match run     # 合成经历匹配度盲评（真实语料 `corpus 
 `src/` 严格分五层向下依赖，并额外守卫浏览器/服务端边界（由 `tests/architecture.test.ts` 静态守卫，详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)）：
 
 ```text
-migrations/            版本化 SQL 迁移文件（0001–0009，生产、演示与测试三处同源）
+migrations/            版本化 SQL 迁移文件（0001–0010，生产、演示与测试三处同源）
 src/kernel/            纯契约与纯代数：条件树与中文说明投影、核验代数、能力格、信任区、脱敏、DomainError
 src/platform/          数据库（迁移、只读校验、RLS、Predicate SQL 投影、Conclusion、Run）、AI 运行时与计量、鉴权、审计、队列、存储
 src/capabilities/      领域能力与 Capability Kernel（catalog / executor 事务预检与原子提交）

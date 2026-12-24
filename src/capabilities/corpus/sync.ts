@@ -1,9 +1,15 @@
 import "@tanstack/react-start/server-only";
 import { contactKeys } from "#/platform/db/identity-keys";
-import { identityLock, syncLock } from "#/platform/db/locks";
+import { identityLock, phraseSharedLock, syncLock } from "#/platform/db/locks";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import type { SourceEmployee, SyncPart } from "./contract";
-import { pruneOrphanPhrases } from "./phrases";
+import {
+	linkPhrases,
+	pruneOrphanPhrases,
+	REGISTERED_COLUMNS,
+	type RegisteredRow,
+	registeredLinks,
+} from "./phrases";
 import {
 	build,
 	type CompanyAliasRow,
@@ -148,7 +154,7 @@ async function stageExperience(
 async function reconcileExperience(client: Queryable): Promise<{
 	employeesGone: number;
 	experienceGone: number;
-	experienceNew: number;
+	experienceNew: RegisteredRow[];
 }> {
 	const SAME = "s.source_id=e.source_id and s.content_key=e.content_key";
 	const experienceGone = await client.query(
@@ -158,10 +164,11 @@ async function reconcileExperience(client: Queryable): Promise<{
 	await client.query(
 		`update experience e set months = s.months from staged_experience s where ${SAME} and e.months <> s.months`,
 	);
-	const experienceNew = await client.query(
+	const experienceNew = await client.query<RegisteredRow>(
 		`insert into experience (${EXPERIENCE_COLUMNS})
 		 select ${EXPERIENCE_COLUMNS} from staged_experience s
-		 where not exists (select 1 from experience e where ${SAME})`,
+		 where not exists (select 1 from experience e where ${SAME})
+		 returning ${REGISTERED_COLUMNS.join(",")}`,
 	);
 	const { rows: gone } = await client.query<{ person_id: string }>(
 		`delete from profile_source f where f.source_kind='hris'
@@ -180,7 +187,7 @@ async function reconcileExperience(client: Queryable): Promise<{
 	return {
 		employeesGone: gone.length,
 		experienceGone: experienceGone.rowCount ?? 0,
-		experienceNew: experienceNew.rowCount ?? 0,
+		experienceNew: experienceNew.rows,
 	};
 }
 
@@ -301,6 +308,7 @@ async function replaceHrisContacts(
 /**
  * 读源与切段校验都在事务之外；写入是一个事务，和另一次同步排队；
  * 动到人员时还和简历发布、招聘批次导入与资料删除排队，免得把刚挂上外部资料的离职者当成空的删掉。不挡解析与词表整理。
+ * 新经历的登记文字同一事务里连好，同步完就搜得到；解析只在这之上补技能。
  */
 export async function sync(
 	sourceConfig: SourceConfig,
@@ -331,7 +339,10 @@ export async function sync(
 	report("写入…");
 	const counts = await withTransaction(async (client) => {
 		await syncLock(client);
-		if (part !== "knowledge") await identityLock(client);
+		if (part !== "knowledge") {
+			await identityLock(client);
+			await phraseSharedLock(client);
+		}
 		let counts: Awaited<ReturnType<typeof reconcileExperience>> | undefined;
 		if (part !== "knowledge") {
 			await stageEmployees(client, employee);
@@ -359,6 +370,8 @@ export async function sync(
 				resolveCompany,
 			);
 		}
+		if (counts)
+			await linkPhrases(client, registeredLinks(counts.experienceNew));
 		return counts;
 	});
 	if (part !== "knowledge") await pruneOrphanPhrases();
@@ -366,7 +379,7 @@ export async function sync(
 	if (counts)
 		report(
 			`  人员 ${employee.length} 人，其中离开 ${counts.employeesGone} 人；` +
-				`经历 ${experience.length} 段，新增 ${counts.experienceNew} 段、` +
+				`经历 ${experience.length} 段，新增 ${counts.experienceNew.length} 段、` +
 				`离开 ${counts.experienceGone} 段`,
 		);
 }

@@ -20,7 +20,11 @@ import {
 	VERIFY_FRONTIER,
 	type Verdict,
 } from "#/kernel/search/verification";
-import { BOOST_WEIGHT, ENGAGEMENT_FACTOR } from "#/kernel/search/weights";
+import {
+	BOOST_WEIGHT,
+	ENGAGEMENT_WEIGHT,
+	ROUTE_WEIGHT,
+} from "#/kernel/search/weights";
 import { claim } from "./conditions";
 
 // 固定基准日期，避免近因衰减随系统时间变化。
@@ -100,28 +104,60 @@ const orderOf = (facts: Fact[], t?: Claim[], f?: SearchFilters) =>
 const yearsAgo = (n: number) => `${NOW.getFullYear() - n}-01-01`;
 
 describe("命中来源权重", () => {
-	test("原文补查低于岗位和主导技能", () => {
-		const role = depthOf([fact({ personId: "A", route: "role" })]);
-		const skill = depthOf([
-			fact({ personId: "A", route: "skill", engagement: "主导" }),
-		]);
-		const raw = depthOf([fact({ personId: "A", route: "description" })]);
-		assert.equal(role, skill);
-		assert.equal(role * 0.75, raw);
+	test("岗位、任职记录与主导的技能一样强；其余依次是做过、提到、原文、部门、公司名", () => {
+		const strength = (over: Partial<Fact>) =>
+			depthOf([fact({ personId: "A", ...over })]);
+		const full = strength({ route: "role" });
+		assert.equal(strength({ route: "title" }), full);
+		assert.equal(strength({ route: "skill", engagement: "主导" }), full);
+		assert.equal(
+			strength({ route: "skill" }),
+			strength({ route: "skill", engagement: "做过" }),
+			"没写投入的按做过算",
+		);
+		const weaker = [
+			strength({ route: "skill", engagement: "做过" }),
+			strength({ route: "skill", engagement: "提到" }),
+			strength({ route: "description" }),
+			strength({ route: "department" }),
+			strength({ route: "company" }),
+		];
+		assert.deepEqual(
+			weaker,
+			[
+				ENGAGEMENT_WEIGHT.做过,
+				ENGAGEMENT_WEIGHT.提到,
+				ROUTE_WEIGHT.description,
+				ROUTE_WEIGHT.department,
+				ROUTE_WEIGHT.company,
+			].map((weight) => full * weight),
+		);
+		assert.deepEqual(
+			weaker,
+			weaker.toSorted((a, b) => b - a),
+		);
+		assert.ok((weaker[0] ?? 0) < full);
 	});
 
-	test("简历里做了很久的，排在一段早已离开的短任职记录前面", () => {
+	test("写在哪一处压过时长：岗位上写着的一年，排在只在原文或公司名里写到的十年前面", () => {
 		assert.deepEqual(
 			orderOf([
+				fact({ personId: "公司名", route: "company", months: 240 }),
+				fact({ personId: "原文", route: "description", months: 120 }),
 				fact({
-					personId: "A",
-					route: "role",
-					months: 6,
-					endDate: yearsAgo(10),
+					personId: "做过",
+					route: "skill",
+					engagement: "做过",
+					months: 24,
 				}),
-				fact({ personId: "B", route: "skill", months: 96 }),
+				fact({
+					personId: "岗位",
+					route: "title",
+					months: 12,
+					endDate: yearsAgo(5),
+				}),
 			]),
-			["B", "A"],
+			["岗位", "做过", "原文", "公司名"],
 		);
 	});
 });
@@ -417,9 +453,9 @@ describe("必须与加分", () => {
 	test("必须的主张之间深度相乘：一条浅，整个人被压下去", () => {
 		const facts = [
 			fact({ personId: "A", claim: 0 }),
-			fact({ personId: "A", claim: 1, route: "description" }),
+			fact({ personId: "A", claim: 1, route: "skill", engagement: "提到" }),
 			fact({ personId: "B", claim: 0 }),
-			fact({ personId: "B", claim: 1, route: "skill", engagement: "提到" }),
+			fact({ personId: "B", claim: 1, route: "description" }),
 		];
 		assert.deepEqual(orderOf(facts, two), ["A", "B"]);
 		const { roster: ranked } = run(facts, two);
@@ -427,7 +463,8 @@ describe("必须与加分", () => {
 		const b = ranked.find((r) => r.personId === "B");
 		assert.ok(
 			Math.abs(
-				(b?.depth ?? 0) - ((a?.depth ?? 0) / 0.75) * ENGAGEMENT_FACTOR.提到,
+				(b?.depth ?? 0) -
+					((a?.depth ?? 0) / ENGAGEMENT_WEIGHT.提到) * ROUTE_WEIGHT.description,
 			) < 1e-12,
 		);
 	});
@@ -944,6 +981,52 @@ describe("先看谁", () => {
 		);
 	});
 
+	test("一段里同时做过全部必须项的，排在分散几段拼起来的前面，哪怕后者写得更明确、做得更久", () => {
+		const musts = judged("must", "must", "must");
+		const together = [0, 1, 2].map((claim) =>
+			fact({
+				id: 9_001,
+				personId: "同一段",
+				claim,
+				route: "description",
+				months: 6,
+			}),
+		);
+		const partly = [0, 1, 2].map((claim) =>
+			fact({
+				id: claim < 2 ? 9_002 : 9_003,
+				personId: "凑两段",
+				claim,
+				months: 60,
+			}),
+		);
+		const scattered = [0, 1, 2].map((claim) =>
+			fact({ personId: "三段拼", claim, months: 240 }),
+		);
+		const { queue } = run([...scattered, ...partly, ...together], musts);
+		assert.deepEqual(
+			queue.map((r) => [r.personId, r.sameSegment]),
+			[
+				["同一段", 3],
+				["凑两段", 2],
+				["三段拼", 1],
+			],
+		);
+	});
+
+	test("同段覆盖只数必须项：加分项落在哪一段都不算，同一条说法命中几次也只算一次", () => {
+		const facts = [
+			fact({ id: 9_101, personId: "A" }),
+			fact({ id: 9_101, personId: "A", route: "description" }),
+			fact({ id: 9_101, personId: "A", claim: 1 }),
+		];
+		const same = (...modes: Claim["mode"][]) =>
+			run(facts, judged(...modes)).queue[0]?.sameSegment;
+		assert.equal(same("must", "boost"), 1);
+		assert.equal(same("must", "must"), 2);
+		assert.equal(same("boost", "boost"), 0);
+	});
+
 	test("多条必须项看最弱的一条；没有必须项时看加分项里最强的一条；只有排除项时不分档", () => {
 		const both = [
 			fact({ personId: "A", months: 240 }),
@@ -1086,6 +1169,95 @@ describe("先看谁", () => {
 });
 
 describe("名单先后", () => {
+	test("同分同结论的人：先看几条必须项是不是同一段里做的，再看写在哪一处，最后才比时长", () => {
+		const person = (
+			personId: string,
+			segments: [number, number],
+			over: Partial<Fact>,
+		) => segments.map((id, claim) => fit(personId, 80, { id, claim, ...over }));
+		const { roster } = run(
+			[
+				...person("分散很久", [9_201, 9_202], { months: 240 }),
+				...person("同段原文", [9_203, 9_203], {
+					route: "description",
+					months: 120,
+				}),
+				...person("同段岗位", [9_204, 9_204], { months: 12 }),
+				...person("分数高", [9_205, 9_206], { matchScore: 85, months: 1 }),
+			],
+			judged("must", "must"),
+		);
+		assert.deepEqual(ids(roster), [
+			"分数高",
+			"同段岗位",
+			"同段原文",
+			"分散很久",
+		]);
+	});
+
+	test("被判不符的强命中或同段命中不再抬高名单先后，但不影响核验队列顺序", () => {
+		const both = (
+			personId: string,
+			segments: [number, number],
+			over: Partial<Fact>,
+		) =>
+			segments.map((id, claim) =>
+				fact({ personId, id, claim, route: "title", ...over }),
+			);
+		const fitting = { verdict: "fit", matchScore: 80 } as const;
+		const facts = [
+			// 两个「虚高」的同段岗位都被判不符，真正符合的一个只写在原文里，一个分散在两段，时长都远超「扎实」。
+			...both("虚高原文", [9_301, 9_301], { verdict: "unfit", months: 60 }),
+			...both("虚高原文", [9_302, 9_302], {
+				...fitting,
+				route: "description",
+				months: 120,
+			}),
+			...both("虚高分散", [9_303, 9_303], { verdict: "unfit", months: 60 }),
+			...both("虚高分散", [9_304, 9_305], { ...fitting, months: 120 }),
+			...both("扎实", [9_306, 9_306], { ...fitting, months: 1 }),
+		];
+		const { queue, roster } = run(facts, judged("must", "must"));
+		assert.deepEqual(
+			queue.map((r) => [r.sameSegment, r.hitClass]),
+			[
+				[2, 3],
+				[2, 3],
+				[2, 3],
+			],
+			"先看谁不看结论，三个人的命中一样强",
+		);
+		assert.equal(ids(queue).at(-1), "扎实");
+		assert.deepEqual(
+			roster.map((r) => [r.personId, r.holdingSameSegment, r.holdingHitClass]),
+			[
+				["扎实", 2, 3],
+				["虚高原文", 2, 1],
+				["虚高分散", 1, 3],
+			],
+		);
+		const byDepth = roster.toSorted((a, b) => b.depth - a.depth);
+		assert.equal(ids(byDepth).at(-1), "扎实", "只比时长与近因时恰好排反");
+	});
+
+	test("同档里有没有分数的旧结论，段以什么先后取回来，分数与名单先后都不变", () => {
+		const facts = [
+			fact({ personId: "甲", id: 9_401, verdict: "fit" }),
+			fit("甲", 75, { id: 9_402 }),
+			borderline("乙", 70, { id: 9_403 }),
+			fit("丙", 80, { id: 9_404 }),
+		];
+		for (const list of [facts, facts.toReversed()])
+			assert.deepEqual(
+				run(list, judged("must")).roster.map((r) => [r.personId, r.score]),
+				[
+					["丙", 80],
+					["甲", 75],
+					["乙", 70],
+				],
+			);
+	});
+
 	test("先看结论再看分数，时长与近因只排同分的人，最后按编号", () => {
 		const facts = [
 			borderline("边界高", 70, { months: 240 }),

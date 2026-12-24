@@ -1,7 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, useEffect } from "react";
 import { isEditableTarget, matchesHotkey } from "#/components/ui/hotkey";
-import type { SearchResult } from "#/kernel/search/result";
 import type { View } from "./view-params";
 
 const CHOICE_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -34,7 +33,7 @@ export function useKeyboardFlow({
 	onChoose,
 	onEditQuery,
 	onCloseDetail,
-	results,
+	shownIds,
 	personId,
 	turnId,
 	view,
@@ -46,7 +45,8 @@ export function useKeyboardFlow({
 	onChoose?: (n: number) => void;
 	onEditQuery: () => void;
 	onCloseDetail: () => void;
-	results: SearchResult[];
+	/** 名单上的人，按显示的先后。 */
+	shownIds: readonly string[];
 	personId: string | undefined;
 	turnId: string;
 	view: View;
@@ -105,17 +105,16 @@ export function useKeyboardFlow({
 					return;
 				}
 			}
-			if (busy || control || reading || results.length === 0) return;
+			if (busy || control || reading || shownIds.length === 0) return;
 
 			// 禁用长按连发：避免导航滞后读到旧 personId，或按住空格反复切换选中
 			if (e.repeat) return;
 
-			const at = results.findIndex((r) => r.person.personId === personId);
+			const at = personId ? shownIds.indexOf(personId) : -1;
 
 			if (onPick && matchesHotkey(e, "space") && at >= 0) {
 				e.preventDefault();
-				const one = results[at]?.person.personId;
-				if (one) onPick(one);
+				if (personId) onPick(personId);
 				return;
 			}
 
@@ -132,9 +131,9 @@ export function useKeyboardFlow({
 				at < 0
 					? step > 0
 						? 0
-						: results.length - 1
-					: Math.min(Math.max(at + step, 0), results.length - 1);
-			const target = results[next]?.person.personId;
+						: shownIds.length - 1
+					: Math.min(Math.max(at + step, 0), shownIds.length - 1);
+			const target = shownIds[next];
 			if (!target || target === personId) return;
 
 			showPerson(navigate, { turnId, view }, target);
@@ -150,7 +149,7 @@ export function useKeyboardFlow({
 		picked,
 		onClearPicks,
 		onHelp,
-		results,
+		shownIds,
 		personId,
 		turnId,
 		view,

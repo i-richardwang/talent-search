@@ -1,8 +1,14 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { phraseLinks } from "#/capabilities/corpus/derive";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
-import { linkPhrases, pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
+import {
+	linkPhrases,
+	pruneOrphanPhrases,
+	REGISTERED_COLUMNS,
+	type RegisteredRow,
+	registeredLinks,
+	skillLinks,
+} from "#/capabilities/corpus/phrases";
 import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
 import {
 	adjudicateImport,
@@ -342,28 +348,16 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 			add(candidate.name, job.company, job.title, job);
 	for (const [employee, company, title, result] of employeeReadings)
 		add(employee, company, title, result);
-	const { rows } = await c.query<{
-		id: number;
-		person_id: string;
-		kind: "internal" | "external";
-		unemployed: boolean;
-		company: string;
-		title: string;
-		description: string;
-		seq_l1: string;
-		seq_l2: string;
-		seq_l3: string;
-	}>(
-		"select id,person_id,kind,unemployed,company,title,description,seq_l1,seq_l2,seq_l3 from experience order by id",
+	const { rows } = await c.query<RegisteredRow & { person_id: string }>(
+		`select person_id,${REGISTERED_COLUMNS.join(",")} from experience order by id`,
 	);
 
-	const batch: Parameters<typeof phraseLinks>[0] = [];
+	const batch: Parameters<typeof skillLinks>[0][number][] = [];
 	const inferred: [number, string, string][] = [];
 	// 同一段经历可能同时写在一个人的几份资料里，各行用同一份解析结果。
 	const written = new Set<string>();
 	for (const row of rows) {
 		if (row.kind !== "external" || row.unemployed) {
-			batch.push({ row, extraction: { status: "skipped" } });
 			inferred.push([row.id, "", ""]);
 			continue;
 		}
@@ -382,11 +376,8 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	}
 	if (written.size < jobs.size) throw new Error("部分合成经历未能写入解析结果");
 
-	const links = phraseLinks(batch);
-	await c.query(
-		"delete from experience_phrase where experience_id=any($1::int[])",
-		[rows.map((row) => row.id)],
-	);
+	const links = [...registeredLinks(rows), ...skillLinks(batch)];
+	await c.query("delete from experience_phrase where route='skill'");
 	await linkPhrases(c, links);
 	await c.query(
 		`update experience e
@@ -409,11 +400,20 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		canonical: string,
 		parent: string | null = null,
 		excluded = false,
-	) => ({ canonical, parent, excluded, aliasSentBack: false, reviewedAt });
+		coined = false,
+	) => ({
+		canonical,
+		parent,
+		excluded,
+		coined,
+		aliasSentBack: false,
+		reviewedAt,
+	});
 	for (const link of links)
 		if (shortRoutes.has(link.route)) terms.set(link.text, decision(link.text));
 	for (const [parent, children] of Object.entries(vocabulary.groups)) {
-		if (!terms.has(parent)) terms.set(parent, decision(parent));
+		if (!terms.has(parent))
+			terms.set(parent, decision(parent, null, false, true));
 		for (const child of children) {
 			const existing = terms.get(child);
 			if (existing?.parent)
@@ -427,13 +427,14 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 		terms.set(word, decision(word, null, true));
 	validate(terms);
 	await c.query(
-		`insert into term(word,canonical,parent,excluded,reviewed_at)
-		select *,$5 from unnest($1::text[],$2::text[],$3::text[],$4::bool[])`,
+		`insert into term(word,canonical,parent,excluded,coined,reviewed_at)
+		select *,$6 from unnest($1::text[],$2::text[],$3::text[],$4::bool[],$5::bool[])`,
 		[
 			[...terms.keys()],
 			[...terms.values()].map((t) => t.canonical),
 			[...terms.values()].map((t) => t.parent),
 			[...terms.values()].map((t) => t.excluded),
+			[...terms.values()].map((t) => t.coined),
 			reviewedAt,
 		],
 	);

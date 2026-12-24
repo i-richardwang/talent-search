@@ -521,6 +521,17 @@ function childrenOf(p: Predicate): Predicate[] {
 	}
 }
 
+/** 判断里有没有哪一处看的是命中 h 的这一列，藏在子查询或比较的另一头也算。 */
+export function usesHit(p: Predicate, col: string): boolean {
+	const refs: Ref[] = [];
+	if ("col" in p) refs.push(p);
+	if ("value" in p && isRef(p.value)) refs.push(p.value.ref);
+	return (
+		refs.some((ref) => ref.hit === true && ref.col === col) ||
+		childrenOf(p).some((child) => usesHit(child, col))
+	);
+}
+
 function sizeOf(p: Predicate): { nodes: number; depth: number } {
 	const inner = childrenOf(p).map(sizeOf);
 	return {
@@ -529,8 +540,13 @@ function sizeOf(p: Predicate): { nodes: number; depth: number } {
 	};
 }
 
-/** 外来的树先核对形状再归一；列与关系是否存在、类型是否对得上由数据库层核对。 */
-export const predicateSchema = node.transform(canonical).refine((p) => {
+/** 判断树是不是在节点数与深度上限内。 */
+export function fitsLimits(p: Predicate): boolean {
 	const { nodes, depth } = sizeOf(p);
 	return nodes <= NODES_MAX && depth <= DEPTH_MAX;
-}, "条件太复杂");
+}
+
+/** 外来的树先核对形状再归一；列与关系是否存在、类型是否对得上由数据库层核对。 */
+export const predicateSchema = node
+	.transform(canonical)
+	.refine(fitsLimits, "条件太复杂");

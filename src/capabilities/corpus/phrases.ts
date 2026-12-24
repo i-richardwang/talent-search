@@ -1,10 +1,70 @@
 import "@tanstack/react-start/server-only";
 import { phraseExclusiveLock } from "#/platform/db/locks";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
-import type { Phrasing } from "./route-texts";
+import type { ExtractionResult } from "./extract";
+import type { ExperienceRow } from "./pipeline";
+import { type Phrasing, registeredPhrases, skillPhrases } from "./route-texts";
 
 /** 一段经历与它的一条说法。 */
 export type PhraseLink = Phrasing & { experienceId: number };
+
+/** 定登记说法要用到的经历列；简历原文不进词典，也就不取。 */
+export type RegisteredRow = Pick<
+	ExperienceRow,
+	| "kind"
+	| "unemployed"
+	| "company"
+	| "department"
+	| "department_path"
+	| "title"
+	| "seq_l1"
+	| "seq_l2"
+	| "seq_l3"
+> & { id: number };
+
+export const REGISTERED_COLUMNS: readonly (keyof RegisteredRow)[] = [
+	"id",
+	"kind",
+	"unemployed",
+	"company",
+	"department",
+	"department_path",
+	"title",
+	"seq_l1",
+	"seq_l2",
+	"seq_l3",
+];
+
+/** 登记的说法在经历入库时连上，之后不再改写。 */
+export function registeredLinks(rows: readonly RegisteredRow[]): PhraseLink[] {
+	return rows.flatMap((row) =>
+		registeredPhrases({
+			kind: row.kind,
+			unemployed: row.unemployed,
+			company: row.company,
+			department: row.department,
+			departmentPath: row.department_path,
+			title: row.title,
+			seqL1: row.seq_l1,
+			seqL2: row.seq_l2,
+			seqL3: row.seq_l3,
+		}).map((phrasing) => ({ experienceId: row.id, ...phrasing })),
+	);
+}
+
+/** 解析成功的经历再连上技能。 */
+export function skillLinks(
+	batch: readonly { row: { id: number }; extraction: ExtractionResult }[],
+): PhraseLink[] {
+	return batch.flatMap(({ row, extraction }) =>
+		extraction.status === "done"
+			? skillPhrases(extraction.value).map((phrasing) => ({
+					experienceId: row.id,
+					...phrasing,
+				}))
+			: [],
+	);
+}
 
 /**
  * 给经历连上说法。须已取 phraseSharedLock；一个事务里只调用一次，放在经历行都改完之后：

@@ -4,6 +4,9 @@ export const ORDINAL_STREAM = {
 	education: "education",
 } as const;
 
+export type OrdinalStream =
+	(typeof ORDINAL_STREAM)[keyof typeof ORDINAL_STREAM];
+
 export const ORDINAL_RANK_COLUMN = {
 	level: "level_rank",
 	education: "education_rank",

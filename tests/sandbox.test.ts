@@ -139,6 +139,7 @@ describe("解析白名单接受的写法", () => {
 			...conditionsOfKeywords({
 				what: ["推荐"],
 				company: ["乙未"],
+				industry: ["合成行业"],
 				department: ["推荐部"],
 				school: ["某学院"],
 				minMonths: 36,

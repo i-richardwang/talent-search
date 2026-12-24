@@ -7,6 +7,12 @@ export function zoneAllows(caller: TrustZone, required: TrustZone): boolean {
 	return TRUST_ZONES.indexOf(caller) >= TRUST_ZONES.indexOf(required);
 }
 
+/**
+ * 进 blind 的词表与名称列表里，一种写法至少要有这么多位不同的人写过才列出来：
+ * 大家都这么写的是公共说法；只有一个人写过的是他自己的文字，可能带着姓名或工号，只计人数。
+ */
+export const BLIND_MIN_PEOPLE = 2;
+
 export class TrustZoneViolation extends Error {
 	override name = "TrustZoneViolation";
 }

@@ -182,6 +182,114 @@ type StreamPart =
 	| { type: "error"; error: unknown }
 	| { type: string };
 
+function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+	if (signal.aborted) {
+		work.catch(() => {});
+		return Promise.reject(signal.reason ?? new Error("aborted"));
+	}
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => {
+			work.catch(() => {});
+			reject(signal.reason ?? new Error("aborted"));
+		};
+		signal.addEventListener("abort", onAbort, { once: true });
+		work.then(
+			(value) => {
+				signal.removeEventListener("abort", onAbort);
+				resolve(value);
+			},
+			(error) => {
+				signal.removeEventListener("abort", onAbort);
+				reject(error);
+			},
+		);
+	});
+}
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+	return (
+		value !== null && typeof value === "object" && Symbol.asyncIterator in value
+	);
+}
+
+/**
+ * SDK 会把工具抛出的异常原文当作这次调用的结果发给下一步的模型，里面可能带着 SQL 与人员编号。
+ * 记下第一个异常并停掉整次对话，同时打断仍在等待的并行工具，由 runAgent 原样抛给调用方；
+ * 保留 AsyncIterable 工具契约；该让模型知道的失败由工具自己写进结果。
+ */
+function haltingOnFailure<TOOLS extends ToolSet>(
+	tools: TOOLS,
+	signal?: AbortSignal,
+) {
+	const stop = new AbortController();
+	const combined = AbortSignal.any(
+		signal ? [signal, stop.signal] : [stop.signal],
+	);
+	let failure: { error: unknown } | undefined;
+	let aborted: { reason: unknown } | undefined;
+	const fail = (error: unknown) => {
+		failure ??= { error };
+		if (!stop.signal.aborted) stop.abort(error);
+	};
+	const noteAbort = (toolSignal: AbortSignal) => {
+		if (toolSignal.aborted && !stop.signal.aborted)
+			aborted ??= { reason: toolSignal.reason ?? new Error("aborted") };
+	};
+	const guarded = Object.entries(tools).map(([name, one]) => {
+		const run = one.execute;
+		if (!run) return [name, one];
+		const execute: typeof run = (input, options) => {
+			const toolSignal = options.abortSignal
+				? AbortSignal.any([options.abortSignal, stop.signal])
+				: combined;
+			let out: ReturnType<typeof run>;
+			try {
+				out = run(input, { ...options, abortSignal: toolSignal });
+			} catch (error) {
+				if (toolSignal.aborted) noteAbort(toolSignal);
+				else fail(error);
+				throw error;
+			}
+			if (isAsyncIterable(out)) {
+				const source = out;
+				return (async function* () {
+					let iterator: AsyncIterator<unknown> | undefined;
+					try {
+						iterator = source[Symbol.asyncIterator]();
+						while (true) {
+							const step = await raceAbort(iterator.next(), toolSignal);
+							if (step.done) return;
+							yield step.value;
+						}
+					} catch (error) {
+						if (toolSignal.aborted) {
+							noteAbort(toolSignal);
+							iterator?.return?.().catch(() => {});
+						} else fail(error);
+						throw error;
+					}
+				})() as ReturnType<typeof run>;
+			}
+			const pending = Promise.resolve(out).catch((error) => {
+				if (toolSignal.aborted) noteAbort(toolSignal);
+				else fail(error);
+				throw error;
+			});
+			return raceAbort(pending, toolSignal).catch((error) => {
+				noteAbort(toolSignal);
+				throw error;
+			}) as ReturnType<typeof run>;
+		};
+		return [name, { ...one, execute }];
+	});
+	return {
+		tools: Object.fromEntries(guarded) as TOOLS,
+		signal: combined,
+		failure: () => failure,
+		aborted: () => aborted,
+	};
+}
+
 /** 多步工具循环：按档位取模型时核对信任区；末步只回正文违反 toolChoice 时不抛错，以 violated 交还调用方。 */
 export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 	spec: AgentSpec<P, TOOLS>,
@@ -191,12 +299,22 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		onRetry: metered.onRetry,
 		limits: spec.limits,
 	});
-	const emit = spec.onEvent ?? (() => {});
+	let ended = false;
+	const emit: EmitEvent = (event) => {
+		if (ended) return;
+		if (event.type === "done" || event.type === "error") ended = true;
+		return spec.onEvent?.(event);
+	};
+	const guarded = haltingOnFailure(spec.tools, spec.abortSignal);
+	const stopped = () =>
+		Boolean(
+			guarded.failure() || guarded.aborted() || spec.abortSignal?.aborted,
+		);
 	const settings = {
 		model,
 		instructions: spec.instructions,
 		...(spec.messages ? { messages: spec.messages } : { prompt: spec.prompt }),
-		tools: spec.tools,
+		tools: guarded.tools,
 		toolChoice: spec.toolChoice,
 		repairToolCall: metered.repair,
 		toolCallConcurrency: spec.toolCallConcurrency ?? 1,
@@ -206,33 +324,39 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 			...(spec.done ? [spec.done] : []),
 			...(spec.stopWhen ?? []),
 		],
-		abortSignal: spec.abortSignal,
+		abortSignal: guarded.signal,
 		temperature: endpoint.temperature,
 		maxRetries: 0,
 		maxOutputTokens: endpoint.maxOutputTokens,
 		timeout: totalTimeout(endpoint),
 		onLanguageModelCallEnd: metered.onReply,
-		onStepStart: ({ stepNumber }: { stepNumber: number }) =>
-			emit({ type: "step_start", step: stepNumber }),
-		onToolExecutionStart: ({ toolCall }: { toolCall: ToolCallRef }) =>
-			emit({
+		onStepStart: ({ stepNumber }: { stepNumber: number }) => {
+			if (stopped()) return;
+			return emit({ type: "step_start", step: stepNumber });
+		},
+		onToolExecutionStart: ({ toolCall }: { toolCall: ToolCallRef }) => {
+			if (stopped()) return;
+			return emit({
 				type: "tool_start",
 				tool: toolCall.toolName,
 				callId: toolCall.toolCallId,
-			}),
+			});
+		},
 		onToolExecutionEnd: ({
 			toolCall,
 			toolOutput,
 		}: {
 			toolCall: ToolCallRef;
 			toolOutput: { type: string };
-		}) =>
-			emit({
+		}) => {
+			if (stopped()) return;
+			return emit({
 				type: "tool_end",
 				tool: toolCall.toolName,
 				callId: toolCall.toolCallId,
 				ok: toolOutput.type === "tool-result",
-			}),
+			});
+		},
 	};
 	try {
 		let outcome: AgentOutcome;
@@ -260,6 +384,13 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 				settled,
 			);
 		}
+		// 工具抛错、被叫停或到总时限的那一步恰好也是最后一步时，SDK 照常返回。
+		const broken = guarded.failure();
+		if (broken) throw broken.error;
+		const halted = guarded.aborted();
+		if (halted) throw halted.reason;
+		if (spec.abortSignal?.aborted)
+			throw spec.abortSignal.reason ?? new Error("aborted");
 		metered.report(
 			endpoint,
 			modelId,
@@ -267,7 +398,11 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		);
 		await emit({ type: "done", text: outcome.text });
 		return outcome;
-	} catch (error) {
+	} catch (caught) {
+		const halted = guarded.aborted();
+		const { error } =
+			guarded.failure() ??
+			(halted ? { error: halted.reason } : { error: caught });
 		const fault = faultOf(error, spec.abortSignal);
 		metered.report(endpoint, modelId, fault);
 		await emit({ type: "error", message: faultMessage(fault), fault });

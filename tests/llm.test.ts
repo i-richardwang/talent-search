@@ -11,21 +11,23 @@ const { understand, UnansweredError } = await import(
 const { endpointFault } = await import("#/platform/ai/endpoint");
 const { APICallError, tool } = await import("ai");
 
+const NONE = { values: [], suppressed: 0 };
+
 const FACTS = {
 	vocab: {
-		companyTag: [],
-		level: [],
-		recruitment: [],
-		education: [],
-		schoolTier: [],
-		overseas: [],
+		companyTag: NONE,
+		level: NONE,
+		recruitment: NONE,
+		education: NONE,
+		schoolTier: NONE,
+		overseas: NONE,
 	},
 	streams: [],
 	history: [],
 	company: {
 		industries: [],
-		circles: [],
-		natures: [],
+		circles: NONE,
+		natures: NONE,
 		segments: 0,
 		recognized: 0,
 		labelled: 0,

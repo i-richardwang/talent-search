@@ -8,7 +8,7 @@ import type {
 	StreamFact,
 } from "#/kernel/search/trace";
 import { activeCatalog } from "#/platform/db/catalog";
-import { catalogSchema } from "#/platform/db/catalog-schema";
+import { catalogExperience, catalogSchema } from "#/platform/db/catalog-schema";
 import { type Scope, withCorpusSnapshot } from "#/platform/db/snapshot";
 import { enabledModules } from "#/platform/runtime/deployment";
 import { lookupNames, valuesOf } from "./search";
@@ -22,7 +22,7 @@ const NAME_COLUMNS: Record<string, Record<string, NameField>> = {
 export async function streamFacts(scope: Scope): Promise<StreamFact[]> {
 	return withCorpusSnapshot(scope, async (store) => {
 		const { rows } = await store.execute<StreamFact>(sql`
-			select s.stream, s.label, s.kind, s.period,
+			select s.stream, s.label, s.kind, s.period, 0 as suppressed,
 				count(distinct r.person_id)::int as people,
 				count(distinct r.period_start)::int as periods,
 				to_char(min(r.period_start), 'YYYY-MM-DD') as first,
@@ -39,17 +39,22 @@ export async function streamFacts(scope: Scope): Promise<StreamFact[]> {
 			from record_stream s left join employee_record r on r.stream = s.stream
 			group by s.stream order by s.stream`);
 		for (const fact of rows)
-			if (fact.kind === "status")
-				fact.values = (
-					await valuesOf(store, "status", "value", fact.stream)
-				).map((v) => v.name);
+			if (fact.kind === "status") {
+				const { values, suppressed } = await valuesOf(
+					store,
+					"status",
+					"value",
+					fact.stream,
+				);
+				fact.values = values.map((v) => v.name);
+				fact.suppressed = suppressed;
+			}
 		return rows;
 	});
 }
 
 export async function companyFacts(scope: Scope): Promise<CompanyFacts> {
 	return withCorpusSnapshot(scope, async (store) => {
-		const view = sql`${sql.identifier(catalogSchema())}.experience`;
 		const [tree, main, any, circles, natures, coverage] = [
 			await store.execute<{ name: string; parent: string | null }>(
 				sql`select name, parent from industry`,
@@ -66,9 +71,9 @@ export async function companyFacts(scope: Scope): Promise<CompanyFacts> {
 				select count(*)::int as segments,
 					count(company_name)::int as recognized,
 					count(industries)::int as labelled
-				from ${view} where kind = 'external'`),
+				from ${catalogExperience()} where kind = 'external'`),
 		];
-		const peopleOf = (values: typeof main) =>
+		const peopleOf = ({ values }: typeof main) =>
 			new Map(values.map((v) => [v.name, v.people]));
 		const mainOf = peopleOf(main);
 		const anyOf = peopleOf(any);
@@ -181,9 +186,9 @@ export async function discover(
 	return {
 		kind: "values",
 		subject: streamLabel ? `${streamLabel}的${subject}` : subject,
-		values: await withCorpusSnapshot(scope, (store) =>
+		...(await withCorpusSnapshot(scope, (store) =>
 			valuesOf(store, relation.name, column, stream),
-		),
+		)),
 	};
 }
 

@@ -8,7 +8,11 @@
 - **严禁真实数据入库**：真实员工/候选人资料、PDF 原件、联系方式、查询快照及私有适配器的表名/字典码不得进入仓库代码、文档或夹具；测试与样例仅用合成数据。
 - **测试完全隔离**：运行测试前必须将 `TALENT_SOURCE` 固定为合成样例，使用临时 schema（`search_path` 仅含当前用例 schema，经同一套 `migrations/` 建库）与进程内假模型，严禁触碰 `.env.local` 中的真实数据源。
 - **三级信任区边界**：
-  - `blind`（查询理解、经历核验、经历抽取、序列对齐、词表整理）：所有系统自有经历数据进入 `blind` 前必须经查看者无关的唯一脱敏源 `src/platform/db/blind-redactors.ts` + `src/kernel/redaction.ts`（聚齐该人全库所有来源的登记姓名、工号、编号与联系方式并做 NFKC 兜底，`tests/understand-privacy.test.ts` 与 `tests/external-derive.test.ts` 守卫）；禁止受当前查看者 RLS 裁剪、禁止跨区借用端点。
+  - `blind`（查询理解、经历核验、经历抽取、序列对齐、词表整理）按文字是谁写的定界，禁止跨区借用端点：
+    - 系统自己的说明、封闭枚举、档位表、行业与名企知识字典，直接进；
+    - 模型或判定方产出的文字（上一轮条件的判据、`term.coined` 上位词、从已脱敏原文抽取的技能），直接进；
+    - 查看者自己输入、或主动选入检索条件的词，按查看者的原话对待，直接进；搜索框联想面向有权限的 HR，不设人数门槛；
+    - 库里某个人写下的文字只过一道闸：带着人的整段经查看者无关的唯一脱敏源 `src/platform/db/blind-redactors.ts` + `src/kernel/redaction.ts` 逐人遮蔽（聚齐该人全库所有来源的登记姓名、工号、编号与联系方式并做 NFKC 兜底，禁止受当前查看者 RLS 裁剪）；不带人的聚合列表、词表与来源自由填写的目录取值只列至少 2 位不同人员写过的（`src/kernel/trust-zones.ts` 的 `BLIND_MIN_PEOPLE`），只有 1 人写过的只计入人数。人数门槛在取数快照上判定一次，不跨事务反复核对。由 `tests/understand-privacy.test.ts`、`tests/external-derive.test.ts` 与 `tests/vocabulary.test.ts` 守卫。
   - `offline-pii`（PDF 视觉解析）：仅发往独立配置的 `RESUME_*` 离线视觉端点，禁止回退任何其他档；入库前经 `src/kernel/contact.ts` 精确剥离联系方式，禁止使用泛化正则误伤日期或业务指标。
   - `workspace`（`COPILOT_*`，含站内整理助手与联系纪要草稿）：会发送当前账号可见的姓名、清单与联系纪要，本地可回退 `LLM_*`，生产须指向独立合规端点；禁止再设独立 `TOUCH_*` 档位或绕过 `copilot` 模块门控。
   - 模型密钥仅经环境变量注入，禁止写入代码或数据库。
@@ -41,7 +45,7 @@
   - `src/kernel/` ← `src/platform/` ← `src/capabilities/` ← `src/agents/` ← `src/surfaces/` ← `routes / components`（含 `import type` 零例外）。
   - **浏览器打包红线**：`src/routes/`（非 `api/`）与 `src/components/` 只允许引用 `src/kernel/` 与 `src/surfaces/rpc/`，连 `import type` 都不允许触碰 `platform/`、`capabilities/`、`agents/` 或非 RPC `surfaces/`。
   - `src/kernel/` 保持绝对纯净，不依赖 `server-only`、数据库、Node 内置模块、AI SDK 或任何层外模块；其余触及数据库或密钥的服务端模块须声明 `import "@tanstack/react-start/server-only"`。
-  - 生成式模型调用只经 `src/platform/ai/runtime.ts` 且只在 `src/agents/` 发起；非 UI 通道（`copilot` / `mcp`）取/执行只读能力在类型上强制必传 `zone`。
+  - 生成式模型调用只经 `src/platform/ai/runtime.ts` 且只在 `src/agents/` 发起；`runAgent` 的工具抛出未处理的异常即停掉整次对话、原样抛给调用方，禁止把异常原文（SQL、参数、人员编号）交还模型，要让模型改写的失败由工具写进返回值；非 UI 通道（`copilot` / `mcp`）取/执行只读能力在类型上强制必传 `zone`。
   - `src/capabilities/corpus/` 与 `src/capabilities/search/` 互不 import；`src/capabilities/corpus/` 禁止 import `src/capabilities/ingestion/`；HRIS 适配器只经 `src/capabilities/corpus/contract.ts` 交互，私有适配器不进 Vite 构建。
   - `src/surfaces/` 禁止引用 `src/platform/db/`；`src/surfaces/rpc/` 仅可引用 `capabilities/`、`agents/`、`kernel/` 与 `platform/auth/access.ts`；`src/routes/api/` 只允许转发到 `src/surfaces/`（认证路由转发至 `src/platform/auth/auth.ts`）。
   - 路由内 `-` 前缀文件/目录为路由私有，禁止跨路由导入；产品代码禁止导入 `scripts/design-system/`。

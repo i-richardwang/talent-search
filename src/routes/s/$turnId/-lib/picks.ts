@@ -3,9 +3,10 @@ import { useViewerPermissions } from "#/components/viewer-permissions";
 import type { RosterView } from "#/kernel/search/params";
 import type { Claim } from "#/kernel/search/query";
 import type {
+	Listing,
 	RankedResult,
 	ResultPerson,
-	SearchOutcome,
+	SearchResult,
 } from "#/kernel/search/result";
 import { type ClaimLine, claimLines } from "./claim-lines";
 
@@ -153,22 +154,24 @@ function rowOf(
 	};
 }
 
+// 保持稳定引用，避免没有名单时反复重算选中态
+const NOBODY: readonly SearchResult[] = [];
+const NO_CLAIMS: Claim[] = [];
+
 /** 选中态仅存于内存（不写入 URL 以免污染历史栈），切换搜索轮次时自动清空。 */
 export function usePicks(
 	turnId: string,
-	outcome: SearchOutcome,
+	listing: Listing | null,
 	view: RosterView = "roster",
 ) {
+	const results = listing?.results ?? NOBODY;
+	const claims = listing?.claims ?? NO_CLAIMS;
 	const rows = useMemo(
 		() =>
-			outcome.order === "person"
-				? outcome.results.map((r, i) =>
-						rowOf(r.person, null, i + 1, outcome.claims),
-					)
-				: outcome.results.map((r, i) =>
-						rowOf(r.person, r, i + 1, outcome.claims),
-					),
-		[outcome.order, outcome.results, outcome.claims],
+			results.map((r, i) =>
+				rowOf(r.person, "verification" in r ? r : null, i + 1, claims),
+			),
+		[results, claims],
 	);
 
 	// 渲染期同步对齐 turnId/rows，避免新名单首帧闪现旧选中数

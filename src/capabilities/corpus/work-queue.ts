@@ -397,7 +397,6 @@ export async function submitReviewItem(
 		return { ok: false, why: "judgment 不是对象" };
 	if (identity !== reviewVersion()) return { ok: true, submission: "missing" };
 	const submission = await submitPlacement(
-		pool,
 		id as number,
 		identity as string,
 		name,

@@ -6,23 +6,30 @@ import { defaultPortalContainer } from "#/components/ui/floating";
 import { type InputVariant, inputVariants } from "#/components/ui/input";
 import { cn } from "#/kernel/utils";
 
-interface AutoCompleteOption {
+export interface AutoCompleteOption {
+	/** 选项的身份；填进框里的字可以相同，身份不能相同。 */
+	id: string;
 	label: ReactNode;
 	value: string;
 }
 
 type RootProps = ComponentProps<typeof Autocomplete.Root>;
 
-interface AutoCompleteProps
+const containsText = (item: unknown, query: string) =>
+	(item as AutoCompleteOption).value
+		.toLowerCase()
+		.includes(query.trim().toLowerCase());
+
+interface AutoCompleteProps<Option extends AutoCompleteOption>
 	extends Pick<
 		RootProps,
-		"filter" | "onItemHighlighted" | "onOpenChange" | "open" | "value"
+		"filter" | "onItemHighlighted" | "onOpenChange" | "open"
 	> {
-	onChange: (
-		value: string,
-		details: Autocomplete.Root.ChangeEventDetails,
-	) => void;
-	options: AutoCompleteOption[];
+	value: string;
+	onChange: (text: string) => void;
+	/** 点选或回车选中一项；不给时把它的字填进框里。 */
+	onSelect?: (option: Option) => void;
+	options: Option[];
 	placeholder: string;
 	suffix?: ReactNode;
 	"aria-label"?: string;
@@ -30,23 +37,30 @@ interface AutoCompleteProps
 	variant?: InputVariant;
 }
 
-export function AutoComplete({
+export function AutoComplete<Option extends AutoCompleteOption>({
 	options,
 	onChange,
+	onSelect = (option) => onChange(option.value),
 	placeholder,
 	suffix,
 	"aria-label": ariaLabel,
 	className,
 	variant,
+	filter = containsText,
 	...rest
-}: AutoCompleteProps) {
+}: AutoCompleteProps<Option>) {
 	const anchorRef = useRef<HTMLDivElement>(null);
 
 	return (
 		<Autocomplete.Root
-			itemToStringValue={(item) => (item as AutoCompleteOption).value}
+			filter={filter}
+			itemToStringValue={(item) => (item as Option).id}
 			items={options}
-			onValueChange={onChange}
+			onValueChange={(text, { reason }) => {
+				if (reason !== "item-press") return onChange(text);
+				const picked = options.find((option) => option.id === text);
+				if (picked) onSelect(picked);
+			}}
 			openOnInputClick
 			{...rest}
 		>
@@ -69,10 +83,10 @@ export function AutoComplete({
 				>
 					<Autocomplete.Popup className="ui-dropdown-menu-popup ui-auto-complete-popup">
 						<Autocomplete.List className="ui-auto-complete-list">
-							{(item: AutoCompleteOption) => (
+							{(item: Option) => (
 								<Autocomplete.Item
 									className="ui-dropdown-menu-item"
-									key={item.value}
+									key={item.id}
 									value={item}
 								>
 									{item.label}

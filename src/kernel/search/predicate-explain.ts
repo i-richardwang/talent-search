@@ -1,5 +1,5 @@
 import { DIMENSIONS } from "../dimensions";
-import { CATALOG, type CatalogRelation, HIT } from "./catalog";
+import { CATALOG, type CatalogRelation, HIT, ordinalOfRank } from "./catalog";
 import type { ConditionExplained, Option, Piece, Row } from "./explain";
 import {
 	type CompareOp,
@@ -14,7 +14,7 @@ import {
 	type Ref,
 	type Scalar,
 } from "./predicate";
-import type { QueryCondition } from "./query";
+import { effectivePredicate, type QueryCondition } from "./query";
 
 /** 记录流的编号对应的叫法。 */
 export type StreamNames = ReadonlyMap<string, string>;
@@ -149,13 +149,9 @@ class Explainer {
 			}
 			case "scale": {
 				const { relation } = this.frame(p, frames);
-				const ordinal =
-					Object.entries(relation.columns).find(
-						([, c]) => c.values === "ordinal" && c.rank === p.col,
-					)?.[0] ?? p.col;
 				return this.judged(p, frames, scaleWords[p.op](tag(p.value)), {
 					...p,
-					col: ordinal,
+					col: ordinalOfRank(relation, p.col)?.name ?? p.col,
 				});
 			}
 			case "exists": {
@@ -570,7 +566,7 @@ export function explainCondition(
 	const base: Frame = {
 		relation: c.from === "person" ? CATALOG.person : CATALOG.experience,
 	};
-	const explained = new Explainer(streams).expr(c.predicate, [base]);
+	const explained = new Explainer(streams).expr(effectivePredicate(c), [base]);
 	const criterion = c.seek?.criterion?.trim();
 	return {
 		work: c.seek

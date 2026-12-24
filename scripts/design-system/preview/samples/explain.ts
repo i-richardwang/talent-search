@@ -221,7 +221,7 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 	{
 		title: "排除",
 		description:
-			"排除的条件先说一句「有下面这样一段经历的人不要」；关键词条件没写判断标准，工作内容写简历里写到什么。",
+			"排除的条件先说一句「有下面这样一段经历的人不要」；关键词条件没写判断标准，工作内容说经历里写到什么，并写明只看任职记录、岗位与技能。",
 		condition: {
 			from: "experience",
 			id: "sample-sales",
@@ -232,7 +232,24 @@ export const EXPLAIN_SAMPLES: Sample[] = [
 		},
 		explained: {
 			months: null,
-			options: [],
+			options: [
+				{
+					lead: null,
+					rows: [
+						{
+							kind: "fact",
+							field: "命中来源",
+							value: [
+								{ tag: "任职记录" },
+								{ word: "/" },
+								{ tag: "岗位" },
+								{ word: "/" },
+								{ tag: "技能" },
+							],
+						},
+					],
+				},
+			],
 			work: { written: [{ tag: "销售" }, { word: "/" }, { tag: "BD" }] },
 		},
 	},

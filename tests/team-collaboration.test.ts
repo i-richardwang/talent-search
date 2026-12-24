@@ -12,6 +12,7 @@ import {
 	seed,
 	setup,
 } from "./fixture";
+import { listing } from "./listing";
 
 const stop = await setup();
 after(stop);
@@ -19,7 +20,7 @@ after(stop);
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { personDetail, peoplePage } = await import("#/capabilities/people/data");
-const { search } = await import("#/capabilities/search/search");
+const { search } = listing(await import("#/capabilities/search/search"));
 const { changePersonOwner, ownerCandidatesFor, assigneesFor } = await import(
 	"#/capabilities/pool/person-owners"
 );

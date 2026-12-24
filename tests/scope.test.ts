@@ -4,11 +4,14 @@ import { UI_ORIGIN } from "#/kernel/audit";
 import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import { account, addSource, ORG, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 
-const { execute, probe } = await import("#/capabilities/search/execute");
+const { execute, probe } = listing(
+	await import("#/capabilities/search/execute"),
+);
 const { findPhrases, suggest } = await import("#/capabilities/search/search");
 const { discover } = await import("#/capabilities/search/discover");
 const { listTerms } = await import("#/capabilities/corpus/terms");
@@ -102,10 +105,9 @@ describe("名单和试跑只有范围里的人", () => {
 	test("人的条件、试跑的人数都只数范围里的人；没有部门的人不在任何账号的范围里", async () => {
 		assert.equal((await execute(query(everyone), chain)).total, 1);
 		assert.equal((await execute(query(everyone), null)).total, 3);
-		assert.equal(
-			(await probe(query(dispatch), chain)).conditions[0]?.people,
-			1,
-		);
+		const { conditions, whole } = await probe(query(dispatch), chain);
+		assert.deepEqual(conditions, [{ id: dispatch.id, people: 1 }]);
+		assert.deepEqual(whole, { total: 1 });
 	});
 
 	test("找人任务不存在时一个人都没有", async () => {

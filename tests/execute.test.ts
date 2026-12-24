@@ -3,7 +3,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { UI_ORIGIN } from "#/kernel/audit";
 import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
-import type { SearchOutcome } from "#/kernel/search/result";
+import type { Listing } from "#/kernel/search/result";
 import { RESULT_MAX } from "#/kernel/search/weights";
 import {
 	account,
@@ -14,12 +14,13 @@ import {
 	seedStream,
 	setup,
 } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 
-const { execute, probe, selection } = await import(
-	"#/capabilities/search/execute"
+const { execute, probe, selection } = listing(
+	await import("#/capabilities/search/execute"),
 );
 const { db, pool } = await import("#/platform/db");
 const { employeeRecord } = await import("#/platform/db/schema");
@@ -36,7 +37,7 @@ const query = (...conditions: QueryCondition[]): SearchSpec => ({
 });
 const ids = (list: { person: { personId: string } }[]) =>
 	list.map((r) => r.person.personId);
-const evidence = (outcome: SearchOutcome) => {
+const evidence = (outcome: Listing) => {
 	if (outcome.order !== "evidence") throw new Error("该是按证据排的名单");
 	return outcome;
 };
@@ -185,10 +186,8 @@ describe("按期记录的门槛：三年内两次高绩效", () => {
 		assert.deepEqual(ids(outcome.results).sort(), ["R1", "R4", "R6"]);
 		assert.equal(outcome.total, 3);
 		const tried = await probe(query(highTwice), task);
-		assert.deepEqual(tried.conditions, [
-			{ id: "high", people: 3, problem: null },
-		]);
-		assert.equal(tried.total, 3);
+		assert.deepEqual(tried.conditions, [{ id: "high", people: 3 }]);
+		assert.deepEqual(tried.whole, { total: 3 });
 	});
 
 	test("连续两期：两期首尾相接", async () => {
@@ -251,10 +250,10 @@ describe("限定公司的经历", () => {
 	test("试跑每条单独数人，谁也不改别的条件读到的：排除数的是它最多会拦下的人", async () => {
 		const tried = await probe(query(atJiachen, noIntern), task);
 		assert.deepEqual(tried.conditions, [
-			{ id: "rec", people: 3, problem: null },
-			{ id: "intern", people: 1, problem: null },
+			{ id: "rec", people: 3 },
+			{ id: "intern", people: 1 },
 		]);
-		assert.equal(tried.total, 2);
+		assert.deepEqual(tried.whole, { total: 2 });
 	});
 
 	test("只剩排除也出名单：它和门槛一样只定去留，人才库里没有这种经历的人都在", async () => {
@@ -269,11 +268,8 @@ describe("限定公司的经历", () => {
 			assert.ok(!listed.includes("E4"), "E4 有一段实习");
 			assert.equal(outcome.empty, null);
 			const tried = await probe(query(...conditions), task);
-			assert.deepEqual(
-				tried.conditions.flatMap((c) => (c.people === null ? [] : [c])),
-				[{ id: "intern", people: 1, problem: null }],
-			);
-			assert.equal(tried.total, outcome.total);
+			assert.deepEqual(tried.conditions, [{ id: "intern", people: 1 }]);
+			assert.deepEqual(tried.whole, { total: outcome.total });
 		}
 	});
 
@@ -325,8 +321,8 @@ describe("限定公司的经历", () => {
 		assert.deepEqual(
 			tried.conditions,
 			[
-				{ id: "jiachen", people: 3, problem: null },
-				{ id: "intern", people: 1, problem: null },
+				{ id: "jiachen", people: 3 },
+				{ id: "intern", people: 1 },
 			],
 			"待过甲辰的三个人都数到：E4 的实习段照样读得到",
 		);
@@ -338,10 +334,11 @@ describe("限定公司的经历", () => {
 			where: "e.title ~ '实习('",
 		});
 		const tried = await probe(query(atJiachen, broken), task);
-		assert.equal(tried.conditions[0]?.people, 3);
-		assert.equal(tried.conditions[1]?.people, null);
-		assert.match(tried.conditions[1]?.problem ?? "", /2201B/);
-		assert.equal(tried.total, null);
+		const [fine, unusable] = tried.conditions;
+		assert.deepEqual(fine, { id: "rec", people: 3 });
+		assert.ok(unusable && "problem" in unusable && !("people" in unusable));
+		assert.match(unusable.problem, /2201B/);
+		assert.equal(tried.whole, null);
 		await assert.rejects(execute(query(atJiachen, broken), task));
 	});
 
@@ -353,8 +350,8 @@ describe("限定公司的经历", () => {
 
 describe("写了判据的条件：一段经历算不算听确认过的结论", () => {
 	const risk = (criterion: string) => judged("风控", ["风控"], criterion);
-	const listed = (outcome: SearchOutcome) => ids(outcome.results).sort();
-	const readingOf = (outcome: SearchOutcome) => {
+	const listed = (outcome: Listing) => ids(outcome.results).sort();
+	const readingOf = (outcome: Listing) => {
 		const { excluded, unread, frontier, frontierUnread } = evidence(outcome);
 		return [excluded, unread, frontier, frontierUnread];
 	};
@@ -399,7 +396,11 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		const queue = await pooled(q);
 		assert.equal(queue.length, 5);
 		assert.ok(queue.every((r) => r.verification.status === "pending"));
-		assert.equal((await probe(q, task)).total, 5, "试搜数的是全部候选人");
+		assert.deepEqual(
+			(await probe(q, task)).whole,
+			{ total: 5 },
+			"试搜数的是全部候选人",
+		);
 
 		await conclude(task, criterion, false, ["T1"]);
 		await conclude(task, criterion, true, ["T2", "T3"]);
@@ -526,7 +527,9 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		assert.equal(before.unread, 5);
 		assert.equal(before.total, candidates.length - 5);
 		assert.ok(listed(before).includes("E1"));
-		assert.equal((await probe(query(veto), task)).total, candidates.length);
+		assert.deepEqual((await probe(query(veto), task)).whole, {
+			total: candidates.length,
+		});
 		await conclude(task, criterion, true, ["T1"]);
 		await conclude(task, criterion, false, ["T2"]);
 		const after = evidence(await execute(query(veto), task, {}, RESULT_MAX));
@@ -554,7 +557,7 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		);
 	});
 
-	test("不带判据的排除项仍是确定的排除：命中即不在名单上", async () => {
+	test("不带判据的排除项仍是确定的排除：任职记录、岗位或技能命中即不在名单上，只在原文里提过的留下", async () => {
 		const hard: QueryCondition = {
 			id: "no-risk",
 			label: "做过风控",
@@ -565,7 +568,10 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 		};
 		const outcome = await execute(query(hard), task, {}, 500);
 		assert.equal(outcome.order, "person");
-		assert.ok(!ids(outcome.results).some((id) => /^T[1-5]$/.test(id)));
+		assert.deepEqual(
+			ids(outcome.results).filter((id) => /^T[1-5]$/.test(id)),
+			["T4"],
+		);
 		assert.ok(ids(outcome.results).includes("E1"));
 	});
 
@@ -601,9 +607,10 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 	test("正则写不对：试跑把问题记在这一条上，执行时整份不能执行", async () => {
 		const broken = judged("坏正则", ["风控("], "本人做风控策略");
 		const tried = await probe(query(broken), task);
-		assert.equal(tried.conditions[0]?.people, null);
-		assert.match(tried.conditions[0]?.problem ?? "", /正则「风控\(」写不对/);
-		assert.equal(tried.total, null);
+		const [unusable] = tried.conditions;
+		assert.ok(unusable && "problem" in unusable && !("people" in unusable));
+		assert.match(unusable.problem, /正则「风控\(」写不对/);
+		assert.equal(tried.whole, null);
 		await assert.rejects(execute(query(broken), task), /坏正则.*不能执行/);
 	});
 });
@@ -662,7 +669,7 @@ describe("选中了什么：验收给条件认身份", () => {
 			selection(all),
 		]);
 		assert.deepEqual(
-			tried.conditions.map((c) => c.people),
+			tried.conditions.map((c) => ("people" in c ? c.people : null)),
 			lists.map((l) => (l.selected ? people(l.selected).length : null)),
 		);
 		assert.deepEqual(people(lists[2]?.selected ?? []), ["E1", "E3"]);
@@ -753,7 +760,9 @@ describe("同一段经历出现在两份资料里：人事资料和上传的简�
 
 		const longEnough = { ...atDingyou, minMonths: 36 };
 		assert.equal((await execute(query(longEnough), task)).total, 0);
-		assert.equal((await probe(query(longEnough), task)).total, 0);
+		assert.deepEqual((await probe(query(longEnough), task)).whole, {
+			total: 0,
+		});
 	});
 
 	test("模型写的条件读到的也是一段：数段数、加月数都不翻倍", async () => {

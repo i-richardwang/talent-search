@@ -11,9 +11,9 @@ import {
 	type SearchSpec,
 	withOff,
 } from "./query";
-import type { Matched } from "./trace";
+import type { ColumnValues } from "./trace";
 
-export type Vocabulary = { [K in VocabKey]: readonly Matched[] };
+export type Vocabulary = { [K in VocabKey]: ColumnValues };
 
 const conditionItem = z.object({
 	id: z.string().optional().meta({
@@ -34,7 +34,7 @@ const conditionItem = z.object({
 		.object({
 			criterion: z.string().optional().meta({
 				description:
-					"2–3 句自包含的判定标准，明确符合与不符合边界，供后续逐段审查经历使用。新增条件必填；原样沿用现有条件时照抄，原来没有就省略",
+					"2–3 句自包含的判定标准，明确符合与不符合边界，供后续逐段审查经历使用。新增条件必填；沿用现有条件时照抄，原来没有就省略，只改 mode 也一样",
 			}),
 			patterns: z.array(z.string()).meta({
 				description:

@@ -1,7 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { sql } from "drizzle-orm";
-import type { ExperienceType } from "#/kernel/experience";
-import { dots } from "#/kernel/format";
+import { type ExperienceType, registeredTexts } from "#/kernel/experience";
 import type { SegmentVerdict } from "#/kernel/search/verification";
 import { profileModel } from "#/platform/ai/router";
 import { db } from "#/platform/db";
@@ -27,25 +26,33 @@ type SegmentRow = {
 	skills: { text: string; engagement: string | null }[];
 };
 
-/** 故意不含起止时间（时效与时长由排序层处理）且不截断原文，避免模型因信息缺失持久化误判结论。 */
+/**
+ * 只写得到登记文字、技能与简历原文：核验读到的每个字都搜得到。
+ * 故意不含起止时间（时效与时长由排序层处理）且不截断原文，避免模型因信息缺失持久化误判结论。
+ */
 function segmentText(row: SegmentRow, redact: Redact): string {
 	const lines: string[] = [];
+	const { department, company, sequence, title } = registeredTexts({
+		kind: row.kind,
+		company: row.company,
+		department: row.department,
+		departmentPath: row.department_path,
+		title: row.title,
+		seqL1: row.seq_l1,
+		seqL2: row.seq_l2,
+		seqL3: row.seq_l3,
+	});
 	if (row.kind === "internal")
-		lines.push(
-			`公司内的任职，部门：${row.department_path || row.department || "未登记"}`,
-		);
+		lines.push(`公司内的任职，部门：${department || "未登记"}`);
 	else if (row.experience_type === "project")
-		lines.push(
-			row.company ? `独立项目经历，机构：${row.company}` : "独立项目经历",
-		);
+		lines.push(company ? `独立项目经历，机构：${company}` : "独立项目经历");
 	else {
 		const kind =
 			row.experience_type === "internship" ? "外部实习经历" : "外部的经历";
-		lines.push(`${kind}，公司：${row.company || "未登记"}`);
+		lines.push(`${kind}，公司：${company || "未登记"}`);
 	}
-	const seq = dots(row.seq_l1, row.seq_l2, row.seq_l3);
-	if (seq) lines.push(`序列：${seq}`);
-	lines.push(`岗位：${row.title || "未登记"}`);
+	if (sequence) lines.push(`序列：${sequence}`);
+	lines.push(`岗位：${title || "未登记"}`);
 	if (row.skills.length > 0)
 		lines.push(
 			`技能：${row.skills
@@ -53,8 +60,8 @@ function segmentText(row: SegmentRow, redact: Redact): string {
 				.join("、")}`,
 		);
 	const header = redact(lines.join("\n")).replaceAll("简历原文：", "简历原文:");
-	const description = redact(row.description.trim());
-	return description ? `${header}\n简历原文：${description}` : header;
+	const original = redact(row.description.trim());
+	return original ? `${header}\n简历原文：${original}` : header;
 }
 
 /** 在调用方的快照里取经历原文，只取得到这份快照看得见的段。 */

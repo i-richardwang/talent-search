@@ -20,6 +20,7 @@ import {
 	seed,
 	setup,
 } from "./fixture";
+import { listing } from "./listing";
 import { pdf } from "./synthetic-pdf";
 
 const stop = await setup();
@@ -31,7 +32,7 @@ after(async () => {
 });
 const { written } = await import("./written");
 const { pool } = await import("#/platform/db");
-const { search } = await import("#/capabilities/search/search");
+const { search } = listing(await import("#/capabilities/search/search"));
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const api = await import("#/capabilities/pool/talent-import");
 const { resumeParser } = await import("#/agents/ingestion/resume-parser");
@@ -353,7 +354,9 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	assert.equal(hit.total, 1);
 	assert.equal(hit.results[0]?.person.personId, first.person_id);
 	assert.equal(hit.results[0]?.person.touchIntent, "未触达");
-	const { execute, probe } = await import("#/capabilities/search/execute");
+	const { execute, probe } = listing(
+		await import("#/capabilities/search/execute"),
+	);
 	const root = await openSearch();
 	const query = {
 		conditions: [
@@ -370,7 +373,7 @@ test("离线工具回执纠错、立即检索、重复版本、资料权限、�
 	const mixed = await probe(query, root);
 	const out = await execute(query, root, {}, RESULT_MAX, "pool");
 	assert.ok(out.order === "evidence");
-	assert.equal(mixed.total, out.unread);
+	assert.deepEqual(mixed.whole, { total: out.unread });
 	assert.equal(out.total, 0, "读完之前谁都不算确认");
 	assert.equal(new Set(out.results.map((r) => r.person.talentType)).size, 2);
 	assert.ok(out.results.every((r) => r.verification.status === "pending"));
@@ -1058,9 +1061,10 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 	const { rows: initialPhrases } = await preservedPhrases();
 	const segmentId = initialPhrases[0]?.id;
 	assert.ok(segmentId);
-	// 模拟这段经历已经解析过：原文索引换成了解析结果，水位记着解析版本。
+	// 模拟这段经历已经解析过：多出一条技能，水位记着解析版本。
 	await pool.query(
-		"delete from experience_phrase where experience_id=$1 and route='description'",
+		`with skill as (insert into phrase(text) values('合成技能') returning id)
+		 insert into experience_phrase(experience_id,route,phrase_id) select $1,'skill',id from skill`,
 		[segmentId],
 	);
 	await pool.query(
@@ -1070,7 +1074,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 	const { rows: publishedPhrases } = await preservedPhrases();
 	assert.deepEqual(
 		publishedPhrases.map((row) => row.route),
-		["title"],
+		["company", "skill", "title"],
 	);
 	const updated = {
 		...original,
@@ -2084,7 +2088,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	const { changeList, listBoard } = await import(
 		"#/capabilities/sourcing/lists"
 	);
-	const { execute } = await import("#/capabilities/search/execute");
+	const { execute } = listing(await import("#/capabilities/search/execute"));
 	const { catalogSchema } = await import("#/platform/db/catalog-schema");
 	const task = await ingest(
 		"new sourcing resume",

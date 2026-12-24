@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import type { Root } from "react-dom/client";
 import type { Claim } from "#/kernel/search/query";
-import type { RankedResult, SearchOutcome } from "#/kernel/search/result";
+import type { Listing, RankedResult } from "#/kernel/search/result";
 import {
 	type ClaimVerification,
 	canRecheck,
@@ -107,7 +107,7 @@ function rowOf(id: string): RankedResult {
 		basis: [{ segments: 1, months: 12, endDate: null }],
 	};
 }
-function outcomeFor(view: View): SearchOutcome {
+function outcomeFor(view: View): Listing {
 	const ids = [...judged.keys()];
 	const settled = (id: string) => judged.get(id)?.verdict;
 	const roster = ids
@@ -187,7 +187,7 @@ function mount(url: string) {
 		component: Detail,
 	});
 	function Workbench() {
-		const outcome = turn.useLoaderData() as SearchOutcome;
+		const outcome = turn.useLoaderData() as Listing;
 		const { turnId } = turn.useParams();
 		const view = turn.useSearch();
 		const router = useRouter();
@@ -195,7 +195,7 @@ function mount(url: string) {
 		picks = usePicks(turnId, outcome, rosterView(view));
 		const verification = useTurnVerify({
 			turnId,
-			outcome,
+			listing: outcome,
 			assessAvailable: available,
 			filters: toFilters(view),
 			viewing: rosterView(view),
@@ -235,7 +235,7 @@ function mount(url: string) {
 	}
 	function Detail() {
 		const personId = detail.useLoaderData() as string;
-		const search = turn.useLoaderData() as SearchOutcome;
+		const search = turn.useLoaderData() as Listing;
 		const verification = use(VerificationContext);
 		useEffect(() => {
 			detailMounts++;

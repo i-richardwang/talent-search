@@ -13,6 +13,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { search } from "#/capabilities/search/search";
+import { unlistedText } from "#/kernel/search/empty";
 import { RESULT_MAX } from "#/kernel/search/weights";
 import { pool } from "#/platform/db";
 
@@ -89,10 +90,12 @@ try {
 			{},
 			RESULT_MAX,
 		);
+		if (outcome.order === "unlisted")
+			throw new Error(`${c.name}：${unlistedText(outcome.reason)}`);
 		if (outcome.order === "person")
 			throw new Error(`${c.name}：用例得有经历主张，只有人的条件排不出名次`);
 		if (outcome.verifiable) throw new Error("关键词检索不应触发经历核验");
-		const { results, total, empty } = outcome;
+		const { results, total } = outcome;
 		const rankOf = new Map(
 			results.flatMap((r, i) =>
 				[r.person.empId, r.person.personId].map((id) => [id, i + 1] as const),
@@ -116,11 +119,7 @@ try {
 				(c.reject.length > 0
 					? `，误召 ${intruders.length}/${c.reject.length}`
 					: "") +
-				`，命中 ${total} 人${
-					empty?.kind === "overflowEvidence"
-						? `（匹配事实过多：${empty.conditions.map((c) => c.label).join("、")}）`
-						: ""
-				}`,
+				`，命中 ${total} 人`,
 		);
 		console.log(`   ${marks}`);
 	}

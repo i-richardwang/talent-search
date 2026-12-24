@@ -15,10 +15,11 @@ import { dots, duration } from "../format";
 import { escapeLike } from "../sql";
 import { MAX_TERM_LEN } from "../term";
 import { boundedText, escapeRegExp } from "../text";
-import { NAME_LABEL } from "./condition-label";
+import { INDUSTRY_LABEL, NAME_LABEL } from "./condition-label";
 import { ORDINAL_RANK_COLUMN, ORDINAL_STREAM } from "./ordinal";
 import { allOf, anyOf, type Predicate } from "./predicate";
 import {
+	allowedModes,
 	type DraftCondition,
 	identified,
 	type Mode,
@@ -42,6 +43,8 @@ export type ExperienceFields = {
 	company?: readonly string[];
 	department?: readonly string[];
 	companyTag?: readonly string[];
+	/** 公司的主营行业，写法与人才库里的行业名一致；选上级行业就包含它下面的细分。 */
+	industry?: readonly string[];
 	kind?: DimUnit["kind"];
 	minMonths?: number;
 	off?: "user";
@@ -133,10 +136,14 @@ export function experienceCondition(
 	const company = textList(fields.company) ?? [];
 	const department = textList(fields.department) ?? [];
 	const companyTag = listed("companyTag", fields.companyTag);
+	const industry = textList(fields.industry) ?? [];
 	const kind = DIMENSIONS.kind.parse(fields.kind);
 	const minMonths = DIMENSIONS.minMonths.parse(fields.minMonths);
 	const external =
-		company.length > 0 || companyTag.length > 0 || kind === "external";
+		company.length > 0 ||
+		companyTag.length > 0 ||
+		industry.length > 0 ||
+		kind === "external";
 	const internal = department.length > 0 || kind === "internal";
 	if (external && internal) return null;
 	const items: Predicate[] = [];
@@ -146,8 +153,18 @@ export function experienceCondition(
 		items.push(namedLike(["department", "department_path"], department));
 	if (companyTag.length)
 		items.push({ kind: "in", col: "company_tag", values: companyTag });
-	// 排除按单段时长算，不跨段累计
-	if (mode === "exclude" && minMonths)
+	if (industry.length)
+		items.push({
+			kind: "array",
+			col: "main_industries",
+			op: "overlap",
+			values: industry,
+		});
+	// 排除不跨段累计，按单段时长算
+	const cumulative = allowedModes({ from: "experience", minMonths }).includes(
+		mode,
+	);
+	if (minMonths && !cumulative)
 		items.push({ kind: "compare", col: "months", op: ">=", value: minMonths });
 	if (items.length === 0 && what.length === 0 && !minMonths) return null;
 	return built(
@@ -155,6 +172,7 @@ export function experienceCondition(
 			label: dots(
 				kind ? dimOption("kind", kind) : null,
 				anyName(companyTag),
+				industry.length ? dots(INDUSTRY_LABEL, anyName(industry)) : null,
 				anyName(company),
 				anyName(department),
 				anyName(what),
@@ -164,7 +182,7 @@ export function experienceCondition(
 			from: "experience",
 			...(what.length > 0 && { seek: { patterns: what.map(literalPattern) } }),
 			predicate: allOf(items),
-			...(mode !== "exclude" && minMonths && { minMonths }),
+			...(minMonths && cumulative && { minMonths }),
 		},
 		fields.off,
 	);
@@ -177,7 +195,11 @@ export function personCondition({
 	atLeast,
 	off,
 }: PersonFields): QueryCondition | null {
-	if (mode === "exclude" || !PERSON_FIELDS.includes(field)) return null;
+	if (
+		!allowedModes({ from: "person" }).includes(mode) ||
+		!PERSON_FIELDS.includes(field)
+	)
+		return null;
 	if (atLeast !== undefined && isOrdinal(field)) {
 		const [band] = listed(field, [atLeast]);
 		return band

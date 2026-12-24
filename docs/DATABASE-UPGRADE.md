@@ -2,12 +2,12 @@
 
 所有操作均须在**停写后的备份副本**上执行，验收通过后再切换应用连接。自 `migrations/` 版本化 SQL 迁移启用后，新版本升级统一通过 `bun run db:migrate` 完成；历史 `db:push` 章节仅保留给仍停留在更早版本的库参考。
 
-## 升级到版本化迁移与六原语架构（`0001`–`0009`）
+## 升级到版本化迁移与六原语架构（`0001`–`0010`）
 
 适用于已完成「从按搜索链判定升级到按人核验」（即处于旧版 `db:push` 最新结构）的存量数据库。更早版本须先按下方对应历史章节升至 `0001_initial` 结构后再执行本节。
 
 1. **停写并全量备份**：停止全部旧应用实例与后台任务，对数据库与 `TALENT_FILES_DIR` 目录完成备份。强烈建议先在停写副本上演练并做迁移前后核心表行数（`person`、`profile_source`、`experience`、`person_education`、`interview_process`、`search_turn`、`audit_event`）对账。
-2. **纳管基线并自动执行 `0002`–`0009`**：将 `DATABASE_URL` 指向备份副本并运行：
+2. **纳管基线并自动执行 `0002`–`0010`**：将 `DATABASE_URL` 指向备份副本并运行：
 
    ```bash
    bun run db:migrate --baseline
@@ -22,7 +22,8 @@
      - `0006_unified_run`：新增统一 `run` / `run_event` 表，清理 `search_turn` 旧轮询列；
      - `0007_canonical_condition_tree`：移除旧 `spec.query` 外壳并添加规范化条件树约束；
      - `0008_primitives_hardening`：`person_touch` 补 `recorded_day` 统一有效联系日、`operation_commit` 补 `ops_hash`、`copilot_message` 移除 `running` 状态与旧占位索引、`audit_event` 补全历史 `channel` 并收紧非空约束、`sourcing_list_visible` 复用统一组织谓词；
-     - `0009_search_conclusion_hardening`：建立 `conclusion_assess_prefix` 前缀索引（旧版 `assess-v3` 核验结论随用随重验）、将历史条件树中旧 `coalesceBlank` 递归等价升级为统一 `includeNull`。
+     - `0009_search_conclusion_hardening`：建立 `conclusion_assess_prefix` 前缀索引（旧版 `assess-v3` 核验结论随用随重验）、将历史条件树中旧 `coalesceBlank` 递归等价升级为统一 `includeNull`；
+     - `0010_unified_experience_routes`：经历可检索的文字增加任职部门与公司，所有经历连上登记的短文字；简历原文撤出没有行级安全的 `phrase`，改为检索时在经历行里就地匹配（不动 `extract_applied`，已有核验结论照旧有效）。不改 `search_turn`：按词排除默认只看任职记录、岗位与技能，这条限制在执行时推导，历史条件不会因新增来源多排除人。需要扫一遍全部经历，请在停写窗口执行。同一版起词表整理不再送判只有一个人写过的岗位名，还在排队的词会作废后重新收集，已判过的词不重判。
 3. **升级历史搜索条件树**：若 `0007` 提示库中存在旧 SQL/关键词格式搜索条件，运行幂等转换脚本并核验约束：
 
    ```bash

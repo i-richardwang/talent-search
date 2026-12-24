@@ -8,6 +8,8 @@ export const NAME_LABEL = {
 
 export type NameField = keyof typeof NAME_LABEL;
 
+export const INDUSTRY_LABEL = "行业";
+
 export const MODE_NAME: Record<Mode, string> = {
 	must: "必须",
 	boost: "加分",

@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { linkPhrases, type PhraseLink } from "#/capabilities/corpus/phrases";
-import { phrasesOf } from "#/capabilities/corpus/route-texts";
+import { registeredPhrases } from "#/capabilities/corpus/route-texts";
 import { educationRank } from "#/kernel/education";
 import { educationSegmentsOf, periods, type Resume } from "#/kernel/resume";
 import type { ProfileRange } from "#/kernel/visibility";
@@ -271,11 +271,13 @@ async function syncExperiences(
 			...e,
 			kind: "external",
 			unemployed: false,
+			department: "",
+			departmentPath: "",
 			seqL1: "",
 			seqL2: "",
 			seqL3: "",
 		} as const;
-		for (const phrasing of phrasesOf(segmentOf, null))
+		for (const phrasing of registeredPhrases(segmentOf))
 			links.push({ experienceId: row.id, ...phrasing });
 	}
 	return { needsDerive, links };

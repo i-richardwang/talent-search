@@ -59,19 +59,20 @@ export function interleave(
 	return [...merged].slice(0, limit);
 }
 
-/** reviewedAt 为 null 表示待判或已退回；aliasSentBack 表示别名已退回待重判，保留旧检索映射但不再作为同义合并锚点。 */
+/** reviewedAt 为 null 表示待判或已退回；aliasSentBack 表示别名已退回待重判，保留旧检索映射但不再作为同义合并锚点；coined 表示该词由判定方凭空起出。 */
 export type Decision = {
 	canonical: string;
 	aliasSentBack: boolean;
 	parent: string | null;
 	excluded: boolean;
+	coined: boolean;
 	reviewedAt: Date | null;
 };
 export type Table = Map<string, Decision>;
 
 export type Verdict =
 	| { kind: "same"; as: string }
-	| { kind: "under"; parent: string }
+	| { kind: "under"; parent: string; coined?: boolean }
 	| { kind: "alone" }
 	| { kind: "excluded" };
 
@@ -147,7 +148,7 @@ export function conform(
 	if (kind === "属于")
 		return near.includes(target) ||
 			(mayName && [...target].length <= MAX_TAG_LEN)
-			? { kind: "under", parent: target }
+			? { kind: "under", parent: target, coined: !near.includes(target) }
 			: null;
 	return null;
 }
@@ -165,6 +166,7 @@ export function place(
 		canonical: string,
 		parent: string | null,
 		excluded = false,
+		coined = table.get(one)?.coined ?? false,
 	) => {
 		const decision: Decision = {
 			canonical,
@@ -175,6 +177,7 @@ export function place(
 				!(verdict.kind === "same" && one === verdict.as) &&
 				(table.get(one)?.aliasSentBack ?? false),
 			excluded,
+			coined,
 			parent,
 			reviewedAt:
 				one === word
@@ -246,7 +249,8 @@ export function place(
 	if (parent === null) return [];
 	for (let at: string | null = parent; at !== null; at = ancestor(table, at))
 		if (at === word) return [];
-	if (!table.has(parent)) decide(parent, parent, null);
+	if (!table.has(parent))
+		decide(parent, parent, null, false, verdict.coined ?? false);
 	decide(word, word, parent);
 	return [...changed];
 }

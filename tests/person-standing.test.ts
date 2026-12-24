@@ -5,13 +5,16 @@ import type { SearchFilters } from "#/kernel/search/params";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import type { Verdict } from "#/kernel/search/verification";
 import { judged, OWNER, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 const { createTurn, settleCompile } = await import(
 	"#/capabilities/search/turn-store"
 );
-const { execute, matchPerson } = await import("#/capabilities/search/execute");
+const { execute, matchPerson } = listing(
+	await import("#/capabilities/search/execute"),
+);
 const { matchInTurn } = await import("#/capabilities/search/turns");
 const { saveVerdicts } = await import("#/capabilities/search/judged");
 const { verdictKeySql } = await import("#/capabilities/search/verdict");

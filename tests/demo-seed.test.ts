@@ -28,6 +28,7 @@ import {
 import { catalogOf, tempSchema } from "../scripts/evaluation/schema-name";
 import { claim } from "./conditions";
 import { OWNER, personLists, setup } from "./fixture";
+import { listing } from "./listing";
 
 test("演示护栏拒绝业务数据库、连接参数绕路与自定义数据源", () => {
 	const env = (database: string) => ({
@@ -451,7 +452,7 @@ after(async () => {
 const { seedDemo } = await import("../scripts/demo/seed");
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const { execute } = await import("#/capabilities/search/execute");
+const { execute } = listing(await import("#/capabilities/search/execute"));
 const { personDetail } = await import("#/capabilities/people/data");
 const { deriveStandard } = await import(
 	"#/capabilities/corpus/derive-standard"

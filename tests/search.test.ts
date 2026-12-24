@@ -12,19 +12,19 @@ import {
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
 import { evidenceField, tenureOf } from "#/routes/s/$turnId/-lib/evidence";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 
 // 必须在 setup() 设置临时库环境变量后再动态导入数据库模块。
-const { search: find, vocabulary } = await import(
-	"#/capabilities/search/search"
-);
+const searchApi = await import("#/capabilities/search/search");
+const { search: find, vocabulary } = listing(searchApi);
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec, filters?: SearchFilters, limit?: number) =>
 	find(spec, SEARCH, filters, limit);
-const { execute, overflowContributors } = await import(
-	"#/capabilities/search/execute"
+const { execute, overflowContributors } = listing(
+	await import("#/capabilities/search/execute"),
 );
 const { parseWhereToPredicate } = await import("#/platform/db/sandbox");
 const run = async (query: string, filters = {}, limit?: number) => {
@@ -45,6 +45,7 @@ before(async () => {
 		{
 			personId: "T001",
 			name: "两条主张都在任职记录或岗位上",
+			schoolTier: "985",
 			segments: [
 				{ seqL2: "算法", months: 36 },
 				{ title: "运营", months: 24, kind: "external" },
@@ -679,7 +680,7 @@ describe("跟人走的筛选", () => {
 		const v = await vocabulary("all");
 		assert.deepEqual(Object.keys(v).sort(), [...VOCAB_KEYS].sort());
 		for (const key of VOCAB_KEYS) {
-			const names = v[key].map((x) => x.name);
+			const names = v[key].values.map((x) => x.name);
 			assert.ok(names.length > 0, `${key} 一个取值都没数出来`);
 			assert.ok(!names.includes(""), `${key} 把空串当成了取值`);
 			for (const notValue of NOT_A_VALUE)
@@ -688,12 +689,12 @@ describe("跟人走的筛选", () => {
 					`${key} 把「${notValue}」当成了取值`,
 				);
 			assert.ok(
-				v[key].every((x) => x.people > 0),
+				v[key].values.every((x) => x.people > 0),
 				`${key} 的取值都至少有一个人`,
 			);
 		}
 		const names = (key: (typeof VOCAB_KEYS)[number]) =>
-			v[key].map((x) => x.name);
+			v[key].values.map((x) => x.name);
 		assert.ok(names("level").includes("P6") && names("level").includes("P7"));
 		assert.ok(
 			names("recruitment").includes("校招") &&
@@ -1052,11 +1053,15 @@ describe("停用的词", () => {
 		assert.equal(off.total, only.total);
 	});
 
-	test("全停用了就没有可排的人——和空查询同一个结果", async () => {
-		const { claims, results, total } = await run("~算法,~运营");
-		assert.deepEqual(claims, []);
-		assert.deepEqual(results, []);
-		assert.equal(total, 0);
+	test("全停用了就没有可排的人——和空查询一样属于未执行，不报假 0 人", async () => {
+		assert.deepEqual(
+			await searchApi.search({ conditions: parseQuery("~算法,~运营") }, SEARCH),
+			{ order: "unlisted", reason: { kind: "allDisabled" } },
+		);
+		assert.deepEqual(await searchApi.search({ conditions: [] }, SEARCH), {
+			order: "unlisted",
+			reason: { kind: "noConditions" },
+		});
 	});
 
 	test("换不成的旧条件不参与：结果和没写它一样，强度是排除也不拦人", async () => {

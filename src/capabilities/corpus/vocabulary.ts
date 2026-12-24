@@ -16,6 +16,7 @@ import {
 	type Question,
 	remove,
 	retract,
+	SHAREABLE,
 } from "./judgment";
 import type { Report } from "./report";
 import { reviewVersion } from "./review-guide";
@@ -41,9 +42,10 @@ export async function read(client: Queryable): Promise<Table> {
 		alias_sent_back: boolean;
 		parent: string | null;
 		excluded: boolean;
+		coined: boolean;
 		reviewed_at: Date | null;
 	}>(
-		"select word, canonical, alias_sent_back, parent, excluded, reviewed_at from term",
+		"select word, canonical, alias_sent_back, parent, excluded, coined, reviewed_at from term",
 	);
 	const table: Table = new Map(
 		rows.map((row) => [
@@ -52,6 +54,7 @@ export async function read(client: Queryable): Promise<Table> {
 				canonical: row.canonical,
 				aliasSentBack: row.alias_sent_back,
 				excluded: row.excluded,
+				coined: row.coined,
 				parent: row.parent,
 				reviewedAt: row.reviewed_at,
 			},
@@ -65,13 +68,14 @@ export async function read(client: Queryable): Promise<Table> {
 async function write(client: Queryable, decisions: [string, Decision][]) {
 	if (decisions.length === 0) return;
 	await client.query(
-		`insert into term (word, canonical, parent, excluded, reviewed_at, alias_sent_back)
+		`insert into term (word, canonical, parent, excluded, coined, reviewed_at, alias_sent_back)
 		 select * from unnest(
-		   $1::text[], $2::text[], $3::text[], $4::boolean[], $5::timestamptz[], $6::boolean[])
+		   $1::text[], $2::text[], $3::text[], $4::boolean[], $5::boolean[], $6::timestamptz[], $7::boolean[])
 		 on conflict (word) do update
 		 set canonical = excluded.canonical,
 		     parent = excluded.parent,
 		     excluded = excluded.excluded,
+		     coined = excluded.coined,
 		     reviewed_at = excluded.reviewed_at,
 		     alias_sent_back = excluded.alias_sent_back`,
 		[
@@ -79,6 +83,7 @@ async function write(client: Queryable, decisions: [string, Decision][]) {
 			decisions.map(([, decision]) => decision.canonical),
 			decisions.map(([, decision]) => decision.parent),
 			decisions.map(([, decision]) => decision.excluded),
+			decisions.map(([, decision]) => decision.coined),
 			decisions.map(([, decision]) => decision.reviewedAt),
 			decisions.map(([, decision]) => decision.aliasSentBack),
 		],
@@ -91,6 +96,7 @@ async function vocabulary(client: Queryable) {
 	const { rows } = await client.query<Word & { alias: boolean }>(
 		`select u.word, u.people, u.writers, coalesce(t.word <> t.canonical, false) as alias
 		 from term_in_use u left join term t on t.word = u.word
+		 where ${SHAREABLE}
 		 order by u.word`,
 	);
 	const word = ({ word, people, writers }: Word): Word => ({

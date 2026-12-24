@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import { phrasesOf } from "#/capabilities/corpus/route-texts";
+import {
+	registeredPhrases,
+	skillPhrases,
+} from "#/capabilities/corpus/route-texts";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { UI_ORIGIN } from "#/kernel/audit";
 import type { Engagement } from "#/kernel/engagement";
@@ -67,12 +70,11 @@ function fakeIntent(text: string, base: unknown[]) {
 }
 
 export type Tried = {
-	conditions: {
-		label: string;
-		people: number | null;
-		problem: string | null;
-	}[];
-	total: number | null;
+	conditions: { label: string; people?: number; problem?: string }[];
+	/** 名单没查出来时没有 total，看 tooBroad 或 problem。 */
+	total?: number;
+	tooBroad?: string[];
+	problem?: string;
 };
 
 export type Checked = { passed: boolean; problems?: string[] };
@@ -110,13 +112,21 @@ export async function agentOn(
 }
 
 let exploring: string[] | null = null;
-export function exploreAndCapture(): { bodies: string[]; stop: () => void } {
+/** 假模型第一步多做的几次查询，排在固定的那几次之后。 */
+let exploringMore: readonly [tool: string, input: unknown][] = [];
+
+export function exploreAndCapture(more: typeof exploringMore = []): {
+	bodies: string[];
+	stop: () => void;
+} {
 	const bodies: string[] = [];
 	exploring = bodies;
+	exploringMore = more;
 	return {
 		bodies,
 		stop: () => {
 			exploring = null;
+			exploringMore = [];
 		},
 	};
 }
@@ -509,6 +519,7 @@ function startModelServer() {
 								},
 							],
 							["probe", { conditions }],
+							...exploringMore,
 						]);
 					else calls([["submit", table]]);
 					return;
@@ -634,7 +645,7 @@ export const violates = (constraint: string) => (error: unknown) =>
 	(error as { cause?: { constraint?: string } }).cause?.constraint ===
 	constraint;
 
-type Seed = {
+export type Seed = {
 	personId: string;
 	name: string;
 	curLevel?: string;
@@ -865,16 +876,14 @@ async function insertSeed(rows: Seed[]) {
 	const specs = rows.flatMap((r) => r.segments);
 	const links = inserted.flatMap((s, i) => {
 		const extracted = specs[i]?.extracted;
-		return phrasesOf(
-			s,
-			extracted
-				? {
-						items: (extracted.skills ?? []).map((one) =>
-							typeof one === "string" ? { text: one, engagement: null } : one,
-						),
-					}
-				: null,
-		).map((p) => ({ experienceId: s.id, ...p }));
+		return [
+			...registeredPhrases(s),
+			...skillPhrases({
+				items: (extracted?.skills ?? []).map((one) =>
+					typeof one === "string" ? { text: one, engagement: null } : one,
+				),
+			}),
+		].map((p) => ({ experienceId: s.id, ...p }));
 	});
 	const texts = [...new Set(links.map((l) => l.text))];
 	if (texts.length === 0) return;

@@ -29,10 +29,11 @@ import {
 import { Icon } from "#/components/ui/icon";
 import { LEGACY_NOTE, MODE_NAME } from "#/kernel/search/condition-label";
 import {
+	allowedModes,
 	isLegacy,
-	MODES,
 	type Mode,
 	type QueryCondition,
+	withMode,
 	withOff,
 } from "#/kernel/search/query";
 
@@ -41,15 +42,6 @@ const MODE_HINT: Record<Mode, string> = {
 	boost: "满足此条件的人排在前面",
 	exclude: "不保留有这类经历的人",
 };
-
-/** 排除说的是不要有某类经历的人，人员条件没有这一档。 */
-const PERSON_MODES = MODES.filter((mode) => mode !== "exclude");
-
-/** 切换为排除模式时移除 minMonths：排除仅判断是否存在匹配经历，不使用累计时长。 */
-function withMode(c: QueryCondition, mode: Mode): QueryCondition {
-	const { minMonths, ...rest } = c;
-	return mode === "exclude" ? { ...rest, mode } : { ...c, mode };
-}
 
 export function QueryChips({
 	conditions,
@@ -99,7 +91,6 @@ function ChipMenu({
 	chip: QueryCondition;
 	onChange: (next: QueryCondition) => void;
 }) {
-	const modes = chip.from === "person" ? PERSON_MODES : MODES;
 	const actions: DropdownItem[] = [
 		{ type: "divider" },
 		{
@@ -138,7 +129,7 @@ function ChipMenu({
 							onValueChange={(mode: Mode) => onChange(withMode(chip, mode))}
 							value={chip.mode}
 						>
-							{modes.map((mode) => (
+							{allowedModes(chip).map((mode) => (
 								<DropdownMenuRadioItemPrimitive
 									key={mode}
 									label={MODE_NAME[mode]}

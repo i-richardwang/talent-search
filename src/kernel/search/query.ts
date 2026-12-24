@@ -1,14 +1,18 @@
 import { z } from "zod";
 import { DomainError } from "../errors";
+import { STRONG_ROUTES } from "../experience";
 import { hashOf } from "../hash";
 import { boundedText } from "../text";
 import { MODE_NAME } from "./condition-label";
 import {
+	allOf,
+	fitsLimits,
 	type Predicate,
 	predicateKey,
 	predicateSchema,
 	type Scalar,
 	TRUE,
+	usesHit,
 } from "./predicate";
 
 export const MODES = ["must", "boost", "exclude"] as const;
@@ -169,14 +173,25 @@ const head = {
 		.optional(),
 };
 
+/** 排除说的是不要有某一段经历的人：人的条件与要求累计年限的条件都没有这一档。 */
+export function allowedModes({
+	from,
+	minMonths,
+}: Pick<Head, "from" | "minMonths">): readonly Mode[] {
+	return from === "person" || minMonths
+		? MODES.filter((mode) => mode !== "exclude")
+		: MODES;
+}
+
 /** 哪些栏位能一起写；写在用不上的地方不替人去掉，去掉了条件的意思就变了。 */
-function misplaced({ from, mode, seek, minMonths }: Head): string | null {
-	if (from === "person" && mode === "exclude")
-		return "exclude 只用于 experience";
+function misplaced(c: Head): string | null {
+	const { from, mode, seek, minMonths } = c;
+	if (!allowedModes(c).includes(mode))
+		return from === "person"
+			? "exclude 只用于 experience"
+			: "exclude 不写 minMonths：排除按单段时长算，写进 where，例如 e.months >= 12";
 	if (from === "person" && (seek || minMonths))
 		return "seek、minMonths 只写在 experience 上";
-	if (mode === "exclude" && minMonths)
-		return "exclude 不写 minMonths：排除按单段时长算，写进 where，例如 e.months >= 12";
 	return null;
 }
 
@@ -268,13 +283,14 @@ export function draftsOf(raw: unknown): DraftCondition[] {
 export function legacyCondition(raw: unknown): DraftCondition {
 	const { id, label, mode, from } = fieldsOf(raw);
 	const kept = MODES.find((m) => m === mode) ?? "must";
+	const ofPerson =
+		from === "person" && allowedModes({ from: "person" }).includes(kept);
 	return {
 		...(typeof id === "string" && ID.test(id) && { id }),
 		label: boundedText(label) ?? "没有名称的条件",
 		mode: kept,
 		off: "legacy",
-		// 人的条件没有排除
-		from: from === "person" && kept !== "exclude" ? "person" : "experience",
+		from: ofPerson ? "person" : "experience",
 		predicate: TRUE,
 	};
 }
@@ -292,11 +308,11 @@ export function withIds(drafts: readonly DraftCondition[]): QueryCondition[] {
 	});
 }
 
-export function contentKey(c: DraftCondition): string {
+/** 一条条件说的是什么：找谁、怎么认。必须、加分还是排除，停没停用，叫什么名字，都是怎么用它，不算在内。 */
+export function whatKey(c: DraftCondition): string {
 	// 旧条件的内容已经读不出来，只和同名的旧条件算一样，不和任何能用的条件算一样
-	if (isLegacy(c)) return JSON.stringify([c.off, c.mode, c.from, c.label]);
+	if (isLegacy(c)) return JSON.stringify([c.off, c.from, c.label]);
 	return JSON.stringify([
-		c.mode,
 		c.from,
 		c.seek ? [c.seek.patterns, c.seek.criterion ?? null] : null,
 		predicateKey(c.predicate),
@@ -304,14 +320,18 @@ export function contentKey(c: DraftCondition): string {
 	]);
 }
 
+/** 说的一样、用法也一样。 */
+export const contentKey = (c: DraftCondition): string =>
+	`${c.mode}\u0001${whatKey(c)}`;
+
 /** 编号由内容算出：同样的关键词每次得到同一条条件。 */
 export function identified(draft: DraftCondition): QueryCondition {
 	return { ...draft, id: `c${hashOf(contentKey(draft))}` };
 }
 
-export function identityKey(c: QueryCondition): string {
-	return `${c.id}\u0001${contentKey(c)}`;
-}
+/** 还是原来那一条，内容也没动过；只换了用法的仍算同一条，手工切换和 AI 切换一个样。 */
+export const identityKey = (c: QueryCondition): string =>
+	`${c.id}\u0001${whatKey(c)}`;
 
 /** 停用或启用一条条件；换不成的旧条件没有内容可启用，原样返回。 */
 export function withOff<C extends Head>(c: C, off: "user" | null): C {
@@ -319,6 +339,53 @@ export function withOff<C extends Head>(c: C, off: "user" | null): C {
 	const { off: _off, ...rest } = c;
 	return (off ? { ...rest, off } : rest) as C;
 }
+
+export function withMode(c: QueryCondition, mode: Mode): QueryCondition {
+	return { ...c, mode };
+}
+
+const ON_STRONG_ROUTES: Predicate = {
+	kind: "in",
+	col: "route",
+	hit: true,
+	values: [...STRONG_ROUTES],
+};
+
+/**
+ * 条件实际执行的判断。条件里只存说过的要求；按词排除、命中即生效又没说看哪几处时，只认任职记录、岗位与技能，
+ * 不因原文、部门或公司名里带到一句就把人排除。执行与条件说明都从这里取。
+ */
+export function effectivePredicate({
+	mode,
+	seek,
+	predicate,
+}: Pick<QueryCondition, "mode" | "seek" | "predicate">): Predicate {
+	const byWords = mode === "exclude" && seek && !seek.criterion;
+	return byWords && matchesAnywhere({ seek, predicate })
+		? onStrongRoutes(predicate)
+		: predicate;
+}
+
+const onStrongRoutes = (predicate: Predicate) =>
+	allOf([predicate, ON_STRONG_ROUTES]);
+
+/** 按字面找、又没说看哪几处：原文、部门与公司名里带到的也算。 */
+export const matchesAnywhere = ({
+	seek,
+	predicate,
+}: Pick<QueryCondition, "seek" | "predicate">): boolean =>
+	(seek?.patterns.length ?? 0) > 0 && !usesHit(predicate, "route");
+
+/** 能不能按 HR 主动收窄改写成只看强证据，且改完的判断树仍符合复杂度上限。 */
+export const canNarrowToStrongRoutes = (
+	c: Pick<QueryCondition, "seek" | "predicate">,
+): boolean => matchesAnywhere(c) && fitsLimits(onStrongRoutes(c.predicate));
+
+/** HR 主动收窄：只看写在任职记录、岗位与技能上的。 */
+export const withStrongRoutes = (c: QueryCondition): QueryCondition => ({
+	...c,
+	predicate: onStrongRoutes(c.predicate),
+});
 
 export function labelsInSentence(
 	conditions: readonly Pick<QueryCondition, "label" | "mode">[],

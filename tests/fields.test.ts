@@ -8,17 +8,45 @@ import {
 	VALUES_MAX,
 } from "#/kernel/search/fields";
 import {
+	allOf,
+	anyOf,
+	type Predicate,
+	usesHit,
+} from "#/kernel/search/predicate";
+import { explainCondition } from "#/kernel/search/predicate-explain";
+import {
+	allowedModes,
 	CONDITION_MAX,
 	contentKey,
 	draftsOf,
+	effectivePredicate,
+	identityKey,
 	legacyCondition,
+	MODES,
+	type QueryCondition,
+	readDraft,
+	whatKey,
 	withIds,
+	withMode,
 	withOff,
+	withStrongRoutes,
 } from "#/kernel/search/query";
-import { appended, sanitizeSpec } from "#/kernel/search/spec";
+import {
+	appended,
+	changesOf,
+	sameConditions,
+	sanitizeSpec,
+} from "#/kernel/search/spec";
 import { MAX_TERM_LEN } from "#/kernel/term";
 import { boundedText, TEXT_MAX } from "#/kernel/text";
 import { atLeast, claim, experience, person } from "./conditions";
+
+const STRONG: Predicate = {
+	kind: "in",
+	col: "route",
+	hit: true,
+	values: ["role", "title", "skill"],
+};
 
 describe("经历词的边界", () => {
 	test("字面原样保留，只去掉两头的空白", () => {
@@ -95,11 +123,29 @@ describe("按栏位拼条件", () => {
 		});
 	});
 
+	test("行业限定外部公司的主营行业，几个里符合一个就行", () => {
+		const c = experience({ industry: ["外卖", "电商"] });
+		assert.deepEqual(c.predicate, {
+			kind: "array",
+			col: "main_industries",
+			op: "overlap",
+			values: ["外卖", "电商"],
+		});
+		assert.equal(c.label, "行业 · 外卖 或 电商");
+		assert.equal(c.seek, undefined, "只看公司登记的行业，不去经历文字里找");
+		assert.equal(
+			experience({ industry: ["外卖"], what: ["运营"] }).label,
+			"行业 · 外卖 · 运营",
+		);
+	});
+
 	test("一段经历满足不了的、什么都没填的，不成条件", () => {
 		const department = ["推荐平台部"];
 		for (const fields of [
 			{ department, company: ["字节"] },
 			{ department, companyTag: ["大厂"] },
+			{ department, industry: ["外卖"] },
+			{ industry: ["外卖"], kind: "internal" as const },
 			{ department, kind: "external" as const },
 			{ company: ["字节"], kind: "internal" as const },
 			{ what: ["的"] },
@@ -153,11 +199,138 @@ describe("身份", () => {
 		assert.notEqual(contentKey(boost), contentKey({ ...boost, mode: "must" }));
 	});
 
+	test("说的是什么不含怎么用：换强度、停用、改名都还是那一条；换了词、判断或判据就不是", () => {
+		const algo = claim("算法");
+		for (const used of [
+			withMode(algo, "exclude"),
+			withOff(algo, "user"),
+			{ ...algo, label: "做过算法" },
+		]) {
+			assert.equal(whatKey(used), whatKey(algo));
+			assert.equal(identityKey(used), identityKey(algo));
+		}
+		for (const other of [
+			claim("推荐"),
+			claim("算法", { company: ["甲辰"] }),
+			claim("算法", { criterion: "本人做算法研发" }),
+			claim("算法", { minMonths: 12 }),
+		])
+			assert.notEqual(whatKey(other), whatKey(algo));
+		assert.notEqual(identityKey({ ...algo, id: "other" }), identityKey(algo));
+	});
+
+	test("只换了强度或收窄范围也是一次调整，历史里要看得见且不把同一条报成又加又删", () => {
+		const algo = claim("算法");
+		const excluded = withMode(algo, "exclude");
+		assert.deepEqual(changesOf([algo, boost], [excluded, boost]), {
+			added: [],
+			updated: [excluded],
+			removed: [],
+		});
+		const narrowed = withStrongRoutes(algo);
+		assert.deepEqual(changesOf([algo, boost], [narrowed, boost]), {
+			added: [],
+			updated: [narrowed],
+			removed: [],
+		});
+		assert.equal(sameConditions([algo], [excluded]), false);
+		assert.equal(sameConditions([algo], [narrowed]), false);
+		assert.equal(sameConditions([algo], [{ ...algo }]), true);
+	});
+
+	test("界面给的几档强度，正好是交上来能收下的那几档", () => {
+		for (const c of [
+			claim("算法"),
+			claim("算法", { minMonths: 12 }),
+			experience({ company: ["甲辰"] }),
+			person("level", ["P7"]),
+		])
+			assert.deepEqual(
+				MODES.filter((mode) => readDraft(withMode(c, mode)).ok),
+				allowedModes(c),
+				c.label,
+			);
+	});
+
 	test("往已有条件后面加：重复的不再加，停用着的同一条改为启用", () => {
 		const algo = claim("算法");
 		assert.deepEqual(
 			appended([{ ...algo, off: "user" }, boost], [algo, claim("产品")]),
 			[algo, boost, claim("产品")],
+		);
+	});
+});
+
+describe("按词排除默认只看哪几处", () => {
+	const excluding = (c: QueryCondition) => withMode(c, "exclude");
+	const titled: Predicate = {
+		kind: "compare",
+		col: "route",
+		hit: true,
+		op: "=",
+		value: "title",
+	};
+
+	test("命中就排除的，执行时只认任职记录、岗位与技能；存着的条件里不多写一个字", () => {
+		for (const fields of [
+			{},
+			{ company: ["甲辰"] },
+			{ company: ["甲辰"], kind: "external" as const },
+		]) {
+			const c = experience({ mode: "exclude", what: ["外包"], ...fields });
+			assert.deepEqual(effectivePredicate(c), allOf([c.predicate, STRONG]));
+			assert.equal(usesHit(c.predicate, "route"), false);
+		}
+	});
+
+	test("自己写明了看哪几处的照写的来，写在里层也算", () => {
+		for (const predicate of [
+			titled,
+			anyOf([
+				titled,
+				{ kind: "compare", col: "kind", op: "=", value: "external" },
+			]),
+		])
+			assert.deepEqual(
+				effectivePredicate(excluding({ ...claim("外包"), predicate })),
+				predicate,
+			);
+	});
+
+	test("必须与加分、要读经历才定的排除、没有词的排除都不加", () => {
+		for (const c of [
+			claim("外包"),
+			claim("外包", { mode: "boost" }),
+			excluding(claim("外包", { criterion: "只做过外包" })),
+			excluding({
+				...claim("外包"),
+				seek: { patterns: [], criterion: "外包" },
+			}),
+			experience({ mode: "exclude", company: ["甲辰"] }),
+		])
+			assert.deepEqual(effectivePredicate(c), c.predicate);
+	});
+
+	test("条件详情说的就是实际执行的", () => {
+		const said = (c: QueryCondition) =>
+			JSON.stringify(explainCondition(c, new Map()).options);
+		assert.match(said(excluding(claim("外包"))), /任职记录.*岗位.*技能/);
+		assert.equal(said(claim("外包")), "[]");
+	});
+
+	test("换强度只换强度，来回换原样还原", () => {
+		for (const c of [
+			claim("外包"),
+			claim("外包", { company: ["甲辰"] }),
+			{ ...claim("外包"), predicate: titled },
+			experience({ company: ["甲辰"] }),
+		]) {
+			assert.deepEqual(excluding(c), { ...c, mode: "exclude" });
+			assert.deepEqual(withMode(excluding(c), "must"), c);
+		}
+		assert.equal(
+			withMode(claim("推荐", { minMonths: 36 }), "boost").minMonths,
+			36,
 		);
 	});
 });

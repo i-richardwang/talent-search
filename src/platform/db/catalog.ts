@@ -81,7 +81,7 @@ export function catalogText(modules: ModuleSet): string {
 			`${r.name}（${r.label}，一行是${r.rows}${alias}）`,
 			...Object.entries(r.columns).map(
 				([name, c]) =>
-					`  ${name} ${c.type}：${c.label}。${c.meaning}${c.values === "ordinal" ? "（有高低）" : c.values === "enum" ? "（有限取值）" : ""}`,
+					`  ${name} ${c.type}：${c.label}。${c.meaning}${c.values === "ordinal" ? "（有高低）" : c.values ? "（有限取值）" : ""}`,
 			),
 			...r.notes.map((n) => `  · ${n}`),
 		].join("\n");

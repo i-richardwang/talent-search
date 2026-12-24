@@ -12,7 +12,9 @@ after(teardown);
 const { runTask } = await import("#/agents/corpus/tasks");
 const { tasksState, taskLog, deriveProgress, setAutomaticDerive } =
 	await import("#/capabilities/corpus/tasks");
-const { phraseLinks } = await import("#/capabilities/corpus/derive");
+const { registeredLinks, skillLinks } = await import(
+	"#/capabilities/corpus/phrases"
+);
 const { SYSTEM: EXTRACT_SYSTEM } = await import(
 	"#/capabilities/corpus/extract"
 );
@@ -138,7 +140,7 @@ describe("同步与解析", () => {
 		assert.equal((await queued)?.failure, null);
 	});
 
-	test("同步只搬原始的一半：人和段进来了，说法一条都没有", async () => {
+	test("同步完就能按登记的文字搜到，只差解析才有的技能", async () => {
 		const run = await runTask("sync", { trigger: "cli" });
 		assert.ok(run);
 		assert.equal(run.failure, null);
@@ -147,7 +149,14 @@ describe("同步与解析", () => {
 		assert.equal(await count("record_stream"), 2);
 		assert.equal(await count("employee_record"), 47);
 		assert.ok((await count("experience")) > 20);
-		assert.equal(await count("phrase"), 0);
+		assert.equal(
+			await count(
+				"experience",
+				"not unemployed and not exists (select from experience_phrase ep where ep.experience_id = experience.id)",
+			),
+			0,
+		);
+		assert.equal(await count("experience_phrase", "route = 'skill'"), 0);
 		assert.equal(await underived(), await count("experience"));
 
 		const state = await tasksState();
@@ -286,6 +295,7 @@ describe("同步与解析", () => {
 				periods: 2,
 				stream: "hipo",
 				values: ["入池"],
+				suppressed: 0,
 			},
 			{
 				first: "2023-01-01",
@@ -297,6 +307,7 @@ describe("同步与解析", () => {
 				periods: 7,
 				stream: "perf",
 				values: ["C", "B", "B+", "A", "A+"],
+				suppressed: 0,
 			},
 		]);
 	});
@@ -386,8 +397,7 @@ describe("同步与解析", () => {
 		);
 	});
 
-	test("抽取答不出的长描述整段当说法，长过 btree 一行也照样写进去", async () => {
-		// 使用不可压缩的哈希拼接串绕过 TOAST 压缩，确保超过 btree 2704 字节单行上限。
+	test("抽取答不出的长描述留在经历里就地匹配，不写进说法表", async () => {
 		const long = Array.from({ length: 160 }, (_, i) =>
 			createHash("sha256").update(String(i)).digest("hex"),
 		).join("");
@@ -411,11 +421,14 @@ describe("同步与解析", () => {
 			restore = answers();
 		}
 		assert.equal(await underived(), 0);
-		const { rows } = await db.execute<{ n: number }>(sql`
-			select count(*)::int as n from experience_phrase ep
-			join phrase p on p.id = ep.phrase_id
-			where ep.route = 'description' and p.text = ${long}`);
-		assert.equal(rows[0]?.n, 1);
+		const { rows } = await db.execute(
+			sql`select from phrase where length(text) > 1000`,
+		);
+		assert.deepEqual(rows, []);
+		const { findPhrases } = await import("#/capabilities/search/search");
+		const [finding] = await findPhrases("all", [long.slice(-64)]);
+		assert.ok(finding && "people" in finding);
+		assert.equal(finding.descriptionPeople, 1);
 	});
 
 	test("后台跑的那一轮：一路轮询到成功，中间没有一刻像中断", async () => {
@@ -668,7 +681,7 @@ describe("说法规划", () => {
 		end_date: null,
 		company: "",
 		department: "平台技术部",
-		department_path: "示例科技/技术中心/平台技术部",
+		department_path: "示例科技>技术中心>平台技术部",
 		company_meta: null,
 		title: "算法工程师",
 		seq_l1: "技术",
@@ -693,30 +706,27 @@ describe("说法规划", () => {
 		description: "负责推荐系统召回",
 	});
 
-	test("公司内一段序列和岗位一句，入职前岗位一条，部门名和公司名不进；没读过的段把整段原文当说法", () => {
-		const links = phraseLinks(
-			[segment({}), outside].map((row) => ({
-				row,
-				extraction: { status: "skipped" },
-			})),
-		);
+	test("公司内有任职记录与部门全路径，入职前有岗位与公司；简历原文不进词典", () => {
+		const links = registeredLinks([segment({}), outside]);
 		const role = "技术 · 算法｜算法工程师";
 		assert.deepEqual(
 			links.map((l) => [l.experienceId, l.route, l.text]),
 			[
 				[1, "role", role],
+				[1, "department", "示例科技>技术中心>平台技术部"],
 				[7, "title", "算法工程师"],
-				[7, "description", "负责推荐系统召回"],
+				[7, "company", "云枢智能"],
 			],
 		);
 	});
 
 	test("空语料不产出说法和边", () => {
-		assert.deepEqual(phraseLinks([]), []);
+		assert.deepEqual(registeredLinks([]), []);
+		assert.deepEqual(skillLinks([]), []);
 	});
 
-	test("读过的段连抽出来的能力，原文不再是说法", () => {
-		const links = phraseLinks([
+	test("读过的段加上抽出来的能力，没读过的没有", () => {
+		const links = skillLinks([
 			{ row: segment({}), extraction: { status: "skipped" } },
 			{
 				row: outside,
@@ -732,25 +742,21 @@ describe("说法规划", () => {
 				},
 			},
 		]);
-		assert.deepEqual(
-			links.filter((l) => l.experienceId === 7 && l.route === "skill"),
-			[
-				{
-					experienceId: 7,
-					route: "skill",
-					text: "算法工程师",
-					engagement: "做过",
-				},
-				{ experienceId: 7, route: "skill", text: "召回", engagement: null },
-				{
-					experienceId: 7,
-					route: "skill",
-					text: "推荐系统",
-					engagement: "主导",
-				},
-			],
-		);
-		assert.ok(!links.some((l) => l.route === "description"));
+		assert.deepEqual(links, [
+			{
+				experienceId: 7,
+				route: "skill",
+				text: "算法工程师",
+				engagement: "做过",
+			},
+			{ experienceId: 7, route: "skill", text: "召回", engagement: null },
+			{
+				experienceId: 7,
+				route: "skill",
+				text: "推荐系统",
+				engagement: "主导",
+			},
+		]);
 	});
 });
 

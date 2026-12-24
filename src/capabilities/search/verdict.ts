@@ -20,8 +20,20 @@ export function criterionKey(criterion: string): string {
 	return createHash("sha256").update(criterion).digest("hex");
 }
 
-/** 一段经历交给核验的内容指纹：原文、抽取结论的版本或推断序列一变，旧结论自动失配。 */
-export const SEGMENT_CONTENT: SQL = sql`md5(e.content_key || E'\\x1f' || coalesce(e.extract_applied, '') || E'\\x1f' || e.seq_inferred_l1 || E'\\x1f' || e.seq_inferred_l2)`;
+/**
+ * 部门名不在路径上时，送审文字会在路径末段接上部门名；把它并入内容指纹，
+ * 只让送审文字真变了的经历失配，其余已有核验结论继续复用。
+ */
+const EXTRA_DEPARTMENT: SQL = sql`case
+	when e.kind = 'internal' and e.department_path <> '' and e.department <> ''
+		and e.department <> all(string_to_array(e.department_path, '>'))
+	then E'\\x1f' || e.department else '' end`;
+
+/**
+ * 一段经历交给核验的内容指纹：登记字段、原文、抽取结论的版本或推断序列一变，旧结论自动失配。
+ * 算的是入料，不是送审的那段字：改了段落的拼法或遮蔽规则它认不出，要作废旧结论得手工升 rubricVersion 里的版本号。
+ */
+export const SEGMENT_CONTENT: SQL = sql`md5(e.content_key || E'\\x1f' || coalesce(e.extract_applied, '') || E'\\x1f' || e.seq_inferred_l1 || E'\\x1f' || e.seq_inferred_l2 || ${EXTRA_DEPARTMENT})`;
 
 /** 核验结论在结论表里的输入键：判据在前、经历内容指纹在后，一条判据名下的结论连成一段。 */
 export function verdictKey(criterion: string, content: string): string {

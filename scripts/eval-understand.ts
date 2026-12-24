@@ -33,6 +33,7 @@ import { createTurn, deleteSearch } from "#/capabilities/search/turn-store";
 import { UI_ORIGIN } from "#/kernel/audit";
 import { internalWordsIn } from "#/kernel/internal-words";
 import { ORG_SEPARATOR } from "#/kernel/org";
+import { unlistedText } from "#/kernel/search/empty";
 import {
 	contentKey,
 	labelsInSentence,
@@ -300,16 +301,17 @@ try {
 					problems.push(`没有一条和「${want.label}」选中同样的段或人`);
 			}
 
-			const { added } = changesOf(c.base, next);
+			const { added, updated } = changesOf(c.base, next);
+			const fresh = [...added, ...updated];
 			for (const { mode, word } of c.add)
-				if (!added.some((one) => one.mode === mode && mentions(one, word)))
+				if (!fresh.some((one) => one.mode === mode && mentions(one, word)))
 					problems.push(`没加上「${word}」（${mode}）`);
 			for (const group of c.together)
-				if (!added.some((one) => group.every((word) => mentions(one, word))))
+				if (!fresh.some((one) => group.every((word) => mentions(one, word))))
 					problems.push(`「${group.join("」「")}」没写在同一条里`);
 			for (const group of c.apart)
 				if (
-					added.some(
+					fresh.some(
 						(one) => group.filter((word) => mentions(one, word)).length > 1,
 					)
 				)
@@ -370,6 +372,10 @@ try {
 					RESULT_MAX,
 					"pool",
 				);
+				if (outcome.order === "unlisted") {
+					problems.push(unlistedText(outcome.reason));
+					continue;
+				}
 				const positions = new Map<string, number>();
 				const order = outcome.results.map(({ person }, index) => {
 					positions.set(person.personId, index);

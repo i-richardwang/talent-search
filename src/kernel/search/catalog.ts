@@ -1,8 +1,24 @@
 /** 检索目录的元数据：查询理解的提示词、条件的列校验与条件说明共用这一份；与视图逐列一致由 platform/db/catalog.ts 在编译期核对。 */
 import { type DimKey, KIND_NAMES } from "../dimensions";
-import { EXPERIENCE_TYPE_NAMES } from "../experience";
+import { EXPERIENCE_TYPE_NAMES, type Route } from "../experience";
 import type { ModuleId } from "../modules";
 import { STATUS_FIELD } from "../person-status";
+import type { OrdinalStream } from "./ordinal";
+
+/**
+ * 一列的取值能不能逐个列出来，只在这里声明；不写的不能列。
+ * - "closed"：系统封闭枚举、布尔投影、记录流或独立知识字典，可直接枚举；
+ * - "ordinal"：scale 里登记过的有序档位，可直接枚举；rank 是存档高的列，scale 是档位所属的流，
+ *   写 "stream" 的由同一行的 stream 列给出；
+ * - "open"：来源自由填写的列，进入 blind 前必须满足 BLIND_MIN_PEOPLE。
+ */
+export type ValuePolicy<C extends string = string> =
+	| { values?: "closed" | "open" }
+	| {
+			values: "ordinal";
+			rank: NoInfer<C>;
+			scale: OrdinalStream | "stream";
+	  };
 
 /**
  * says、dimension 与 nullable 仅用于条件说明，不进入提示词。
@@ -17,7 +33,7 @@ type CatalogColumn<C extends string = string> = {
 	dimension?: DimKey;
 	module?: ModuleId;
 	nullable?: false;
-} & ({ values?: "enum" } | { values: "ordinal"; rank: NoInfer<C> });
+} & ValuePolicy<C>;
 
 export type CatalogRelation<C extends string = string> = {
 	name: string;
@@ -47,7 +63,7 @@ const person = relation({
 			label: STATUS_FIELD.intent,
 			dimension: "touchIntent",
 			module: "pool",
-			values: "enum",
+			values: "closed",
 			meaning:
 				"非在职人才最近明确的意向；未触达表示没有记录，已联系未明确表示有记录但没有意向。在职员工为空。",
 		},
@@ -70,7 +86,7 @@ const person = relation({
 			label: STATUS_FIELD.talentType,
 			dimension: "talentType",
 			module: "pool",
-			values: "enum",
+			values: "closed",
 			meaning:
 				"有权查看的在职员工或外部候选人；只有外部资料的人没有内部职级、部门、入职日、绩效",
 		},
@@ -87,6 +103,7 @@ const person = relation({
 			meaning: "当前职级归入的档",
 			values: "ordinal",
 			rank: "level_rank",
+			scale: "level",
 		},
 		level_rank: {
 			type: "int",
@@ -100,6 +117,7 @@ const person = relation({
 			meaning: "最高学历：高中及以下、大专、本科、硕士、博士",
 			values: "ordinal",
 			rank: "education_rank",
+			scale: "education",
 		},
 		education_rank: {
 			type: "int",
@@ -128,21 +146,21 @@ const person = relation({
 			dimension: "schoolTier",
 			meaning:
 				"最高学历那所学校的档（985、211、QS100 这类），档与档之间不比高低",
-			values: "enum",
+			values: "open",
 		},
 		overseas: {
 			type: "text",
 			label: "海外学历",
 			dimension: "overseas",
 			meaning: "最高学历是不是海外取得：是、否；为空表示没有记录",
-			values: "enum",
+			values: "closed",
 		},
 		recruitment: {
 			type: "text",
 			label: "招聘渠道",
 			dimension: "recruitment",
 			meaning: "校招、社招这类",
-			values: "enum",
+			values: "open",
 		},
 		hire_date: { type: "date", label: "入职日", meaning: "入职公司的日期" },
 		cur_dept: {
@@ -184,7 +202,7 @@ const experience = relation({
 			label: "来源",
 			dimension: "kind",
 			meaning: "internal 表示公司内任职，external 表示外部经历",
-			values: "enum",
+			values: "closed",
 			says: KIND_NAMES,
 		},
 		experience_type: {
@@ -194,7 +212,7 @@ const experience = relation({
 			dimension: "experienceType",
 			meaning:
 				"work 为全职工作，internship 为实习，project 为独立科研/校园/开源项目；公司内任职固定为 work",
-			values: "enum",
+			values: "closed",
 			says: EXPERIENCE_TYPE_NAMES,
 		},
 		start_date: {
@@ -225,13 +243,13 @@ const experience = relation({
 			label: "公司档",
 			dimension: "companyTag",
 			meaning: "人事登记的外部公司档次；公司内任职为空",
-			values: "enum",
+			values: "open",
 		},
 		company_nature: {
 			type: "text",
 			label: "企业性质",
 			meaning: "人事登记的外部企业性质（如民企、外企、国企）",
-			values: "enum",
+			values: "open",
 		},
 		company_name: {
 			type: "text",
@@ -248,19 +266,19 @@ const experience = relation({
 			label: "主营行业",
 			dimension: "industry",
 			meaning: "外部公司主营行业（含所有上级行业）",
-			values: "enum",
+			values: "closed",
 		},
 		industries: {
 			type: "text[]",
 			label: "涉足行业",
 			meaning: "外部公司全部涉足行业（含主营及所有上级行业）",
-			values: "enum",
+			values: "closed",
 		},
 		company_circles: {
 			type: "text[]",
 			label: "名企组合",
 			meaning: "外部公司所属的名企集合（如四大、MBB）",
-			values: "enum",
+			values: "closed",
 		},
 		department: {
 			type: "text",
@@ -323,6 +341,7 @@ const education = relation({
 			meaning: "这一段的学历档：高中及以下、大专、本科、硕士、博士",
 			values: "ordinal",
 			rank: "education_rank",
+			scale: "education",
 		},
 		education_rank: {
 			type: "int",
@@ -344,14 +363,14 @@ const education = relation({
 			label: "学校档",
 			dimension: "schoolTier",
 			meaning: "这一段学校的档（985、211、QS100 这类），档与档之间不比高低",
-			values: "enum",
+			values: "open",
 		},
 		overseas: {
 			type: "text",
 			label: "海外学历",
 			dimension: "overseas",
 			meaning: "这一段是不是在海外取得：是、否；为空表示没有记录",
-			values: "enum",
+			values: "closed",
 		},
 		graduation_year: {
 			type: "int",
@@ -398,7 +417,7 @@ const touch = relation({
 			type: "text",
 			label: "当次求职意向",
 			meaning: "此次联系中明确登记的意向",
-			values: "enum",
+			values: "closed",
 		},
 		next_follow_up_at: {
 			type: "date",
@@ -439,7 +458,7 @@ const interview = relation({
 			type: "text",
 			label: "投递渠道",
 			meaning: "当次投递来源，例如社招、校招、实习",
-			values: "enum",
+			values: "open",
 		},
 		job_title: {
 			type: "text",
@@ -475,7 +494,7 @@ const interview = relation({
 			type: "text",
 			label: "流程结论",
 			meaning: "例如通过未入职、面试通过、未通过、流程中止、未面试",
-			values: "enum",
+			values: "open",
 		},
 		outcome_reason: {
 			type: "text",
@@ -498,14 +517,14 @@ const interview = relation({
 			nullable: false,
 			label: "有面试评价",
 			meaning: "是否存在有效历史评价：是、否",
-			values: "enum",
+			values: "closed",
 		},
 		evaluation_missing: {
 			type: "text",
 			nullable: false,
 			label: "评价缺失",
 			meaning: "历史评价是否缺失或未面试：是、否",
-			values: "enum",
+			values: "closed",
 		},
 		summary_text: {
 			type: "text",
@@ -569,7 +588,7 @@ const interviewRound = relation({
 			type: "text",
 			label: "单轮结论",
 			meaning: "例如通过、待定、未通过",
-			values: "enum",
+			values: "open",
 		},
 		round_score: {
 			type: "text",
@@ -618,7 +637,7 @@ const rating = relation({
 			nullable: false,
 			label: "记录流",
 			meaning: "哪一条评级流，例如绩效；有哪些流用 discover 查",
-			values: "enum",
+			values: "closed",
 		},
 		period_start: {
 			nullable: false,
@@ -634,6 +653,7 @@ const rating = relation({
 			meaning: "这一期评的档",
 			values: "ordinal",
 			rank: "value_rank",
+			scale: "stream",
 		},
 		value_rank: {
 			type: "int",
@@ -667,14 +687,14 @@ const status = relation({
 			nullable: false,
 			label: "记录流",
 			meaning: "哪一条状态流，例如高潜池；有哪些流用 discover 查",
-			values: "enum",
+			values: "closed",
 		},
 		value: {
 			type: "text",
 			nullable: false,
 			label: "状态",
 			meaning: "这一段处于什么状态",
-			values: "enum",
+			values: "open",
 		},
 		valid_from: {
 			nullable: false,
@@ -739,14 +759,16 @@ export const HIT = relation({
 			nullable: false,
 			label: "命中来源",
 			meaning:
-				"命中来源类型：role（公司内任职）、title（外部岗位）、skill（抽取能力词）、description（简历原文）",
-			values: "enum",
+				"命中的是经历的哪一处文字：role（公司内的序列与岗位）、title（外部岗位）、skill（抽取能力词）、description（简历原文）、department（公司内的部门全路径）、company（外部公司名）",
+			values: "closed",
 			says: {
 				role: "任职记录",
 				title: "岗位",
 				skill: "技能",
 				description: "简历原文",
-			},
+				department: "任职部门",
+				company: "公司",
+			} satisfies Record<Route, string>,
 		},
 		phrase: {
 			type: "text",
@@ -757,11 +779,12 @@ export const HIT = relation({
 			type: "text",
 			label: "投入",
 			meaning: "能力词投入深度：主导、做过、提到（仅 skill 类型非空）",
-			values: "enum",
+			values: "closed",
 		},
 	},
 	notes: [
 		"hit 表示正则召回的候选段。带 criterion 的条件，命中的段随后逐段核验：must 与 exclude 核验后才定去留，名单只列确认留下的人，must 的候选段全部不符或 exclude 确认踩中的人归入不符；boost 只影响先后，不影响去留。不带 criterion 的 exclude 命中即排除。",
+		"正则命中的文字太宽时，写 h.route in ('role', 'title', 'skill') 只看任职记录、岗位与能力词，不看简历原文、部门与公司名。",
 		"seek.patterns 为空时每段经历生成一行，route 为默认登记来源（内部 role、外部 title）。",
 		"同一经历段命中多条时，由执行外壳按段去重保留最优一条。",
 	],
@@ -794,7 +817,10 @@ export function columnOf(relation: string, column: string) {
 		: undefined;
 }
 
-export function rankOf(relation: string, column: string): string | null {
-	const declared = columnOf(relation, column);
-	return declared?.values === "ordinal" ? declared.rank : null;
+/** 存档高的列说的是哪一列档位；不是档高就没有。 */
+export function ordinalOfRank(relation: CatalogRelation, rank: string) {
+	for (const [name, column] of Object.entries(relation.columns))
+		if (column.values === "ordinal" && column.rank === rank)
+			return { name, scale: column.scale };
+	return undefined;
 }

@@ -1290,15 +1290,18 @@ export async function restricted<T>(
 	}
 }
 
-/** 屏蔽 Postgres 22 类数据异常原文以防泄漏行数据；非数据库错误返回 null。 */
+/** 写条件的人改一改就能好的错误类别：不支持的写法、子查询多行、取值异常、语法与引用、写得过于复杂。 */
+const STATEMENT_FAULT = /^(0A|21|22|42|54)[0-9A-Z]{3}$/;
+
+/** 条件本身的问题才说给写条件的一方；连接、资源与内部故障返回 null 由调用方抛出。取值异常的原文会带出行数据，只给代码。 */
 export function sandboxProblem(error: unknown): string | null {
 	const cause = (error as { cause?: unknown }).cause ?? error;
 	const pg = cause as { code?: unknown; message?: unknown };
-	if (typeof pg.code !== "string" || !/^[0-9A-Z]{5}$/.test(pg.code))
-		return null;
-	if (pg.code.startsWith("22"))
-		return `执行出错（${pg.code}）：取值和类型对不上，或者算出来越界了；检查比较两边的类型和参数`;
+	if (typeof pg.code !== "string") return null;
 	if (pg.code === "57014")
 		return `执行出错（${pg.code}）：超时了，写得简单一些`;
+	if (!STATEMENT_FAULT.test(pg.code)) return null;
+	if (pg.code.startsWith("22"))
+		return `执行出错（${pg.code}）：取值和类型对不上，或者算出来越界了；检查比较两边的类型和参数`;
 	return `执行出错（${pg.code}）：${String(pg.message).split("\n")[0]}`;
 }

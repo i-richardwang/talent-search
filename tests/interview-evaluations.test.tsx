@@ -5,7 +5,7 @@ import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
 import { explainCondition } from "#/kernel/search/predicate-explain";
 import { claim } from "./conditions";
 import { addSource, OWNER, setup } from "./fixture";
-
+import { listing } from "./listing";
 import {
 	seedRecruitingScope,
 	TECH_ORG,
@@ -23,7 +23,7 @@ const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { importRecruitingBatch } = await import(
 	"#/capabilities/ingestion/recruiting-import"
 );
-const { execute } = await import("#/capabilities/search/execute");
+const { execute } = listing(await import("#/capabilities/search/execute"));
 const { personDetail } = await import("#/capabilities/people/data");
 const { written } = await import("./written");
 const { PersonInterviews } = await import("#/components/person-interviews");

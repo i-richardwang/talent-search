@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseQuery } from "#/capabilities/search/query-syntax";
+import { STRONG_ROUTES } from "#/kernel/experience";
+import { internalWordsIn } from "#/kernel/internal-words";
 import type { EmptyReason } from "#/kernel/search/empty";
 import {
+	type Claim,
 	legacyCondition,
 	type QueryCondition,
 	rolesOf,
 	withIds,
+	withStrongRoutes,
 } from "#/kernel/search/query";
 import type { Composer } from "#/routes/-components/mode-select";
 import {
 	type EmptyNext,
 	emptyState,
+	type NoListReason,
 } from "#/routes/s/$turnId/-lib/empty-state";
 import {
 	CLEARED_FILTERS,
@@ -21,18 +26,21 @@ import {
 const MECHANISM = /加分|必须|强度|停用这一项|范围过大/;
 
 function run(
-	reason: EmptyReason | ((conditions: QueryCondition[]) => EmptyReason),
+	reason: NoListReason | ((conditions: QueryCondition[]) => NoListReason),
 	query = "",
 	{
 		composer = "sentence",
 		ai = true,
 		legacy = [],
 		verify = true,
+		pick = "next",
 	}: {
 		composer?: Composer;
 		ai?: boolean;
 		legacy?: string[];
 		verify?: boolean;
+		/** 点哪一个按钮。 */
+		pick?: "next" | "also";
 	} = {},
 ) {
 	const conditions = [
@@ -67,20 +75,20 @@ function run(
 			}),
 		},
 	);
-	if (copy.next?.kind === "act") copy.next.onClick();
-	assert.doesNotMatch(
-		`${copy.title}${copy.hint}${label(copy.next)}`,
-		MECHANISM,
-	);
+	const picked = copy[pick];
+	if (picked?.kind === "act") picked.onClick();
+	const shown = [copy.title, copy.hint, label(copy.next), label(copy.also)];
+	assert.doesNotMatch(shown.join(""), MECHANISM);
+	assert.deepEqual(internalWordsIn(shown.join("\n")), []);
 	return { ...copy, conditions, changed, revised, said, looked };
 }
 
-const label = (next: EmptyNext | null) =>
+const label = (next: EmptyNext | null | undefined) =>
 	next?.kind === "act" ? next.label : "";
 
 const widest =
 	(...labels: string[]) =>
-	(conditions: QueryCondition[]): EmptyReason => ({
+	(conditions: QueryCondition[]): NoListReason => ({
 		kind: "overflowEvidence",
 		conditions: rolesOf({ conditions }).claims.filter((c) =>
 			labels.includes(c.label),
@@ -164,24 +172,86 @@ describe("每一项都有人，只是没有人同时符合", () => {
 });
 
 describe("找到的人太多", () => {
-	test("太宽的那一项去掉之后还有别的条件：一键去掉再找", () => {
+	const STRONG_ONLY = "只看写在岗位、任职与技能上的";
+	const strong = {
+		kind: "in",
+		col: "route",
+		hit: true,
+		values: [...STRONG_ROUTES],
+	};
+
+	test("由 HR 决定要不要收窄：只看写在岗位、任职与技能上的，其余条件与说法都不动", () => {
 		const s = run(widest("经理"), "算法,经理");
 		assert.equal(s.title, "「经理」太常见，找到的人太多");
-		assert.equal(label(s.next), "去掉「经理」再找");
-		const off = s.revised?.filter((c) => c.off).map((c) => c.label);
-		assert.deepEqual(off, ["经理"], "只去掉太宽的那一项");
+		assert.equal(label(s.next), STRONG_ONLY);
+		const [algorithm, manager] = s.conditions;
+		assert.deepEqual(s.revised, [algorithm, { ...manager, predicate: strong }]);
 		assert.equal(s.changed, undefined, "筛选不是病因");
 	});
 
-	test("几项都太宽时按钮说「这几项」", () => {
-		const s = run(widest("经理", "沟通"), "算法,经理,沟通");
-		assert.equal(label(s.next), "去掉这几项再找");
+	test("还有别的条件：也可以一键去掉太宽的那一项", () => {
+		const s = run(widest("经理"), "算法,经理", { pick: "also" });
+		assert.equal(label(s.also), "去掉「经理」再找");
+		const off = s.revised?.filter((c) => c.off).map((c) => c.label);
+		assert.deepEqual(off, ["经理"], "只去掉太宽的那一项");
+		const several = run(widest("经理", "沟通"), "算法,经理,沟通");
+		assert.equal(label(several.also), "去掉这几项再找");
 	});
 
-	test("太宽的就是全部条件：去掉就什么都不剩，请 HR 说得具体些", () => {
+	test("太宽的就是全部条件：去掉就什么都不剩，另一条路是请 HR 说得具体些", () => {
 		const s = run(widest("经理"), "经理");
-		assert.equal(s.next?.kind, "say");
-		assert.equal(s.revised, undefined);
+		assert.equal(label(s.next), STRONG_ONLY);
+		assert.equal(s.also?.kind, "say");
+		assert.equal(s.revised?.length, 1);
+	});
+
+	test("已经限定过写在哪一处、或本来就不按字面找的，不再给这个按钮", () => {
+		const [algorithm, manager] = parseQuery("算法,经理");
+		assert.ok(algorithm && manager);
+		const reading = { ...manager, seek: { patterns: [], criterion: "能带人" } };
+		for (const wide of [withStrongRoutes(manager), reading]) {
+			const handlers = {
+				composer: "sentence" as const,
+				onChange: () => {},
+				onReviseQuery: () => {},
+			};
+			const overflow = (conditions: QueryCondition[]) =>
+				emptyState(
+					{ kind: "overflowEvidence", conditions: [wide as Claim] },
+					{ ...handlers, conditions },
+				);
+			assert.equal(label(overflow([algorithm, wide]).next), "去掉「经理」再找");
+			assert.equal(overflow([wide]).next?.kind, "say");
+			assert.equal(overflow([wide]).also, undefined);
+		}
+	});
+
+	test("条件树已经卡在节点上限时不再给收窄按钮，免得改出超限条件", () => {
+		const [manager] = parseQuery("经理");
+		assert.ok(manager);
+		const maxed: QueryCondition = {
+			...manager,
+			predicate: {
+				kind: "or",
+				items: Array.from({ length: 199 }, (_, i) => ({
+					kind: "compare" as const,
+					col: "title",
+					op: "=" as const,
+					value: `岗位${i}`,
+				})),
+			},
+		};
+		const state = emptyState(
+			{ kind: "overflowEvidence", conditions: [maxed as Claim] },
+			{
+				composer: "sentence",
+				conditions: [maxed],
+				onChange: () => {},
+				onReviseQuery: () => {},
+			},
+		);
+		assert.equal(state.next?.kind, "say");
+		assert.equal(state.also, undefined);
 	});
 
 	test("只有职级这类条件、人太多：请 HR 补充一句", () => {
@@ -257,7 +327,7 @@ describe("读过的人都不符", () => {
 		assert.equal(label(s.next), "接着看");
 		assert.equal(s.looked, 1);
 		assert.equal(s.changed, undefined);
-		assert.equal(s.also?.label, "查看 150 人不符");
+		assert.equal(label(s.also), "查看 150 人不符");
 	});
 
 	test("都看过了，或现在不能核验：请 HR 把要求说得宽一点，仍能看不符的人", () => {
@@ -272,16 +342,9 @@ describe("读过的人都不符", () => {
 	});
 
 	test("查看不符的人只换看哪一份名单，条件与筛选都不动", () => {
-		let changed: Partial<View> | undefined;
-		emptyState(allExcluded(0), {
-			composer: "sentence",
-			conditions: [],
-			onChange: (next) => {
-				changed = next;
-			},
-			onReviseQuery: () => assert.fail("不该改条件"),
-		}).also?.onClick();
-		assert.deepEqual(changed, { excluded: true });
+		const s = run(allExcluded(0), "算法", { pick: "also" });
+		assert.deepEqual(s.changed, { excluded: true });
+		assert.equal(s.revised, undefined);
 	});
 });
 

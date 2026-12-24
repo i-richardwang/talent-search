@@ -61,6 +61,17 @@ before(async () => {
 			],
 		},
 		...Array.from({ length: 2 }, (_, i) => ({
+			personId: `G${i}`,
+			name: `庚${i}`,
+			segments: [
+				{
+					months: 12,
+					department: "仓储中台",
+					departmentPath: "星河事业部/仓储中台",
+				},
+			],
+		})),
+		...Array.from({ length: 2 }, (_, i) => ({
 			personId: `E${i}`,
 			name: `戊${i}`,
 			segments: [external("星图工作室", ["星图测绘"])],
@@ -111,43 +122,51 @@ before(async () => {
 });
 
 describe("捞说法", () => {
-	test("每条正则捞到多少种说法、多少人，写的人多的在前；不带词表里的其他写法，另计可见的外部原文人数", async () => {
+	test("每条正则捞到多少种说法、多少人，写的人多的在前；不带词表里的其他写法，原文与部门、公司名里的另计人数", async () => {
 		assert.deepEqual(await findPhrases("all", ["推荐", "个性化", "量子炼金"]), [
 			{
 				pattern: "推荐",
 				phrases: 2,
 				people: 8,
-				descriptionPeople: 0,
+				descriptionPeople: 1,
+				placePeople: 1,
 				top: [
 					{ name: "推荐系统", people: 6 },
 					{ name: "个性化推荐", people: 2 },
 				],
-				problem: null,
 			},
 			{
 				pattern: "个性化",
 				phrases: 1,
 				people: 2,
 				descriptionPeople: 0,
+				placePeople: 0,
 				top: [{ name: "个性化推荐", people: 2 }],
-				problem: null,
 			},
 			{
 				pattern: "量子炼金",
 				phrases: 0,
 				people: 0,
 				descriptionPeople: 0,
+				placePeople: 0,
 				top: [],
-				problem: null,
 			},
 		]);
 	});
 
 	test("正则写不对的给出原因，别的照捞", async () => {
 		const [broken, fine] = await findPhrases("all", ["推荐(", "考古"]);
-		assert.match(broken?.problem ?? "", /^正则写不对/);
-		assert.equal(broken?.people, 0);
-		assert.equal(fine?.people, 40);
+		assert.ok(broken && "problem" in broken && !("people" in broken));
+		assert.match(broken.problem, /^正则写不对/);
+		assert.ok(fine && "people" in fine);
+		assert.equal(fine.people, 40);
+		const { call, steps } = await agentOn(SEARCH);
+		await call("find", { patterns: ["推荐("] });
+		assert.deepEqual(
+			steps.map((step) => step.tool === "find" && step.found),
+			[[{ problem: true }]],
+			"步里记下没查成，不带正则",
+		);
 	});
 });
 
@@ -165,9 +184,36 @@ describe("看目录", () => {
 		const [department] = await lookupNames("all", "department", ["星河"]);
 		assert.deepEqual(
 			department,
-			{ query: "星河", people: 1, values: [{ name: "推荐中台", people: 1 }] },
-			"路径里含「星河事业部」的那段，给的是末级部门名",
+			{ query: "星河", people: 3, values: [{ name: "仓储中台", people: 2 }] },
+			"路径里含「星河事业部」的给末级部门名；只有一个人的「推荐中台」只计人数",
 		);
+		const { pool } = await import("#/platform/db");
+		await seed([
+			{
+				personId: "NULL-DEPT-1",
+				name: "合成无末级甲",
+				segments: [{ months: 12, departmentPath: "空末级事业部/一组" }],
+			},
+			{
+				personId: "NULL-DEPT-2",
+				name: "合成无末级乙",
+				segments: [{ months: 12, departmentPath: "空末级事业部/一组" }],
+			},
+		]);
+		try {
+			const [pathOnly] = await lookupNames("all", "department", [
+				"空末级事业部",
+			]);
+			assert.deepEqual(
+				pathOnly,
+				{ query: "空末级事业部", people: 2, values: [] },
+				"只有部门路径没有末级部门名时，人数照算，values 里不出 null",
+			);
+		} finally {
+			await pool.query(
+				"delete from person where person_id in ('NULL-DEPT-1', 'NULL-DEPT-2')",
+			);
+		}
 	});
 
 	test("学校名按包含匹配；匹配不到的是 0", async () => {
@@ -203,7 +249,7 @@ describe("看目录", () => {
 		assert.deepEqual(values, {
 			kind: "values",
 			subject: "公司档",
-			values: vocab.companyTag,
+			...vocab.companyTag,
 		});
 	});
 
@@ -236,7 +282,10 @@ describe("看目录", () => {
 			{ name: "消费/零售", parent: null, main: 6, any: 6 },
 			{ name: "外卖", parent: "消费/零售", main: 6, any: 6 },
 		]);
-		assert.deepEqual(facts.circles, [{ name: "某组合", people: 6 }]);
+		assert.deepEqual(facts.circles, {
+			values: [{ name: "某组合", people: 6 }],
+			suppressed: 0,
+		});
 		assert.deepEqual(
 			[facts.segments, facts.recognized, facts.labelled],
 			[55, 8, 8],
@@ -326,6 +375,7 @@ describe("看目录", () => {
 						{ name: "B", people: 1 },
 						{ name: "A", people: 2 },
 					],
+					suppressed: 0,
 				},
 			);
 			assert.equal(
@@ -342,16 +392,16 @@ describe("看目录", () => {
 			await pool.query("delete from record_stream");
 		}
 	});
-	test("状态流的取值和评级流走同一条路：按人数列出每个取值，总览里也带上", async () => {
+	test("状态流的取值和评级流走同一条路：只列多人共有的取值，总览里也带上", async () => {
 		const { pool } = await import("#/platform/db");
 		await seedStream({
 			stream: "hipo",
 			kind: "status",
 			label: "高潜",
-			records: ["A0", "A1", "A2"].map((personId, i) => ({
+			records: ["A0", "A1", "A2", "A3", "A4", "A5"].map((personId, i) => ({
 				personId,
 				periodStart: "2025-01-01",
-				value: i === 0 ? "观察" : "高潜",
+				value: i === 0 ? "单人状态" : i < 3 ? "观察" : "高潜",
 			})),
 		});
 		try {
@@ -365,9 +415,10 @@ describe("看目录", () => {
 					kind: "values",
 					subject: "高潜的状态",
 					values: [
-						{ name: "高潜", people: 2 },
-						{ name: "观察", people: 1 },
+						{ name: "高潜", people: 3 },
+						{ name: "观察", people: 2 },
 					],
+					suppressed: 1,
 				},
 			);
 			assert.equal(
@@ -379,8 +430,8 @@ describe("看目录", () => {
 			assert.equal(overview.kind, "overview");
 			if (overview.kind !== "overview") return;
 			assert.deepEqual(
-				overview.streams.map((s) => [s.stream, s.values]),
-				[["hipo", ["高潜", "观察"]]],
+				overview.streams.map((s) => [s.stream, s.values, s.suppressed]),
+				[["hipo", ["高潜", "观察"], 1]],
 			);
 		} finally {
 			await pool.query("delete from record_stream");
@@ -470,7 +521,7 @@ describe("试跑", () => {
 			result.conditions.map((c) => c.problem ?? c.people),
 			[2, 8, 6, 8, 6],
 		);
-		assert.equal(result.total, 50);
+		assert.equal(result.total, 52);
 	});
 
 	test("写错的那一条给出原因，别的照数；整份不数", async () => {
@@ -488,7 +539,7 @@ describe("试跑", () => {
 		});
 		assert.equal(result.conditions[0]?.people, 9);
 		assert.match(result.conditions[1]?.problem ?? "", /person_id/);
-		assert.equal(result.total, null);
+		assert.ok(!("total" in result));
 	});
 
 	test("执行时才报的错不把取值带回给模型", async () => {
@@ -521,7 +572,7 @@ describe("试跑", () => {
 				},
 			],
 		});
-		assert.equal(result.conditions[0]?.people, null);
+		assert.equal(result.conditions[0]?.people, undefined);
 		assert.match(result.conditions[0]?.problem ?? "", /length/);
 	});
 });
@@ -665,6 +716,35 @@ describe("提交搜索条件", () => {
 		assert.deepEqual(await kept.call("submit", table(same)), { passed: true });
 	});
 
+	test("把没写判据的关键词改成排除，和 HR 在页面上切换得到同一条条件，不用补判据", async () => {
+		const { effectivePredicate, withMode } = await import(
+			"#/kernel/search/query"
+		);
+		const { usesHit } = await import("#/kernel/search/predicate");
+		const [company, keyword] = parseQuery("company:星河, 推荐");
+		assert.ok(company && keyword);
+		const agent = await agentOn(SEARCH, [company, keyword]);
+		const [kept, word] = drafted("company:星河, 推荐");
+		assert.ok(kept && word);
+		const written = [
+			{ ...kept, id: company.id, label: company.label },
+			{
+				...unjudged(word),
+				id: keyword.id,
+				label: keyword.label,
+				mode: "exclude" as const,
+			},
+		];
+		assert.deepEqual(await agent.call("submit", table(written)), {
+			passed: true,
+		});
+		const answer = agent.answer();
+		assert.ok(answer && "result" in answer);
+		const byHand = withMode(keyword, "exclude");
+		assert.deepEqual(answer.result.spec.conditions, [company, byHand]);
+		assert.ok(usesHit(effectivePredicate(byHand), "route"));
+	});
+
 	test("显式写了空 seek 的经历条件不录取，不能变成人人满足的背景条件", async () => {
 		const agent = await agentOn(SEARCH);
 		const submitted = table([
@@ -694,12 +774,12 @@ describe("提交搜索条件", () => {
 			tried.conditions.map((c) => [c.label, c.people]),
 			[
 				["推荐", 9],
-				["时长不对", null],
-				["正则太长", null],
-				["不要本科", null],
+				["时长不对", undefined],
+				["正则太长", undefined],
+				["不要本科", undefined],
 			],
 		);
-		assert.equal(tried.total, null);
+		assert.ok(!("total" in tried));
 		const said = [
 			/时长不对.*minMonths 写 1 到 600/,
 			/正则太长.*最多 120 字/,
@@ -926,7 +1006,14 @@ test("每查一次记一步，步里只有线程画得出的：说法、写法�
 		[
 			{
 				tool: "find",
-				found: [{ phrases: 2, top: ["推荐系统", "个性化推荐"] }],
+				found: [
+					{
+						descriptionMatched: true,
+						placeMatched: true,
+						phrases: 2,
+						top: ["推荐系统", "个性化推荐"],
+					},
+				],
 			},
 			{
 				tool: "discover",
@@ -941,7 +1028,7 @@ test("每查一次记一步，步里只有线程画得出的：说法、写法�
 				discovery: {
 					kind: "names",
 					subject: "部门",
-					found: [{ query: "星河", values: ["推荐中台"] }],
+					found: [{ query: "星河", values: ["仓储中台"] }],
 				},
 			},
 			{
@@ -995,6 +1082,40 @@ test("同一份条件只改了标签再试跑：回的是新的标签", async ()
 		renamed.conditions.map((c) => c.label),
 		["做过推荐"],
 	);
+});
+
+test("同名同内容的一条停用、另一条启用：probe 缓存区分停用状态，不会把启用的折成空条件", async () => {
+	const [draft] = drafted("推荐");
+	assert.ok(draft);
+	const disabled = {
+		id: "off-1",
+		label: draft.label,
+		mode: "must" as const,
+		from: "experience" as const,
+		seek: draft.seek,
+		predicate: { kind: "true" as const },
+		off: "user" as const,
+	};
+	const enabled = {
+		...disabled,
+		id: "on-1",
+		mode: "boost" as const,
+		off: undefined,
+	};
+	const { call } = await agentOn(SEARCH, [disabled, enabled]);
+	const first = await call<{ conditions: unknown[]; total: number | null }>(
+		"probe",
+		{ conditions: [{ ...draft, id: disabled.id }] },
+	);
+	assert.deepEqual(first.conditions, []);
+	const second = await call<{
+		conditions: { people: number }[];
+		total: number | null;
+	}>("probe", {
+		conditions: [{ ...draft, id: enabled.id, mode: "must" }],
+	});
+	assert.equal(second.conditions.length, 1);
+	assert.ok((second.conditions[0]?.people ?? 0) > 0);
 });
 
 test("编译器只提供目录、短语、试跑和提交", async () => {

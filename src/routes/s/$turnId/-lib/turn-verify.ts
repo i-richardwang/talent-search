@@ -8,7 +8,7 @@ import {
 } from "react";
 import { toast } from "#/components/ui/toast";
 import type { RosterView, SearchFilters } from "#/kernel/search/params";
-import type { SearchOutcome } from "#/kernel/search/result";
+import type { Listing } from "#/kernel/search/result";
 import {
 	NOTHING_TO_READ,
 	type Standing,
@@ -109,7 +109,7 @@ function landed(progress: VerifyProgress | null) {
  */
 export function useTurnVerify({
 	turnId,
-	outcome,
+	listing,
 	assessAvailable,
 	filters,
 	viewing,
@@ -118,21 +118,21 @@ export function useTurnVerify({
 	standing,
 }: {
 	turnId: string;
-	outcome: SearchOutcome;
+	listing: Listing | null;
 	assessAvailable: boolean;
 	filters: SearchFilters;
 	viewing: RosterView;
-	/** 重取名单；完成后 outcome 已是新的。 */
+	/** 重取名单；完成后 listing 已是新的。 */
 	refresh: () => Promise<unknown>;
 	/** 重新核验让一个人离开了 from 这份名单。 */
 	onMoved?: (personId: string, from: RosterView) => void;
 	/** 没听到结果就断流时查这个人的实际归属，按真实结论对选中态纠偏。 */
 	standing?: (personId: string) => Promise<Standing | null>;
 }) {
+	const ranked = listing?.order === "evidence" ? listing : null;
 	const { excluded, unread, remaining, frontierUnread } =
-		outcome.order === "evidence" ? outcome : NOTHING_TO_READ;
-	const available =
-		assessAvailable && outcome.order === "evidence" && outcome.verifiable;
+		ranked ?? NOTHING_TO_READ;
+	const available = assessAvailable && Boolean(ranked?.verifiable);
 	const due = available && frontierUnread > 0;
 	const scope = JSON.stringify([turnId, filters]);
 	const [stored, store] = useTabId(`verify:${scope}`);
@@ -279,7 +279,7 @@ export function useTurnVerify({
 		if (due) start();
 	}, [due, scope]);
 
-	const candidates = outcome.total + excluded + unread;
+	const candidates = (ranked?.total ?? 0) + excluded + unread;
 	const behind = remaining > frontierUnread;
 	const retryable = unfinished.reduce((n, batch) => n + batch.length, 0);
 	return {
