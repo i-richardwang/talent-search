@@ -343,9 +343,21 @@ function discoveryFindings(d: DiscoveryTrace): string[] {
 						`人才库中有${s.label}记录${s.first ? `，${s.first} 起` : "，还没有内容"}`,
 				)
 			: ["人才库中没有绩效、高潜这类记录"];
-	if (d.kind === "values") return [d.values.join("、") || "人才库中没有取值"];
+	if (d.kind === "values") return [valuesLine(d)];
 	if (d.kind === "names") return d.found.map(findingLine);
 	return ["这一项人才库中查不到"];
+}
+
+function valuesLine({
+	values,
+	suppressed = 0,
+}: Extract<DiscoveryTrace, { kind: "values" }>) {
+	if (values.length === 0)
+		return suppressed > 0
+			? "人才库中有记录，但写法太分散，每种只有一个人"
+			: "人才库中没有取值";
+	const more = suppressed > 0 ? "，另有写法各只有一个人" : "";
+	return `${values.join("、")}${more}`;
 }
 
 function probeFindings(p: Probe): string[] {
@@ -393,6 +405,7 @@ function findingLine({
 }
 
 function foundLine(f: FoundTrace): string[] {
+	if (f.problem) return ["有的说法没能查成，不代表人才库中没有"];
 	const names = f.top.join("、");
 	const lines =
 		f.phrases === 0
@@ -404,7 +417,6 @@ function foundLine(f: FoundTrace): string[] {
 				];
 	if (f.descriptionMatched) lines.push("简历原文中也有相关表述");
 	if (f.placeMatched) lines.push("部门或公司名中也有相关字样");
-	if (f.problem) lines.push("有的说法没能查成，不代表人才库中没有");
 	return lines;
 }
 

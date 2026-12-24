@@ -5,11 +5,14 @@ import { UI_ORIGIN } from "#/kernel/audit";
 import { FACT_MAX } from "#/kernel/search/weights";
 import { claim, experience, person } from "./conditions";
 import { account, hrisSourceOf, ORG, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 const { db } = await import("#/platform/db");
-const { findPhrases, search } = await import("#/capabilities/search/search");
+const { findPhrases, search } = listing(
+	await import("#/capabilities/search/search"),
+);
 const { hitsOf } = await import("#/capabilities/search/phrases");
 const { linkPhrases, REGISTERED_COLUMNS, registeredLinks } = await import(
 	"#/capabilities/corpus/phrases"
@@ -231,8 +234,10 @@ test(
 			UI_ORIGIN,
 		);
 		const read = await readSearchTurn(actor, turnId, 10);
-		assert.equal(read.total, null);
-		assert.match(read.problem ?? "", tooMany);
+		assert.ok("problem" in read);
+		assert.match(read.problem, tooMany);
+		for (const counted of ["total", "people", "unread"])
+			assert.ok(!(counted in read), `列不出时不带 ${counted}`);
 
 		const together = await search(
 			{ conditions: [narrow, wide, claim("工程师", { mode: "boost" })] },
@@ -331,8 +336,8 @@ test("几万段互不相同的长简历原文：宽词、混合词与窄可见�
 		const [found] = await timed(`${label}，试查宽词`, () =>
 			findPhrases(scope, ["日常协作"]),
 		);
-		assert.equal(found?.problem, null);
-		assert.equal(found?.descriptionPeople, everyone);
+		assert.ok(found && "people" in found, JSON.stringify(found));
+		assert.equal(found.descriptionPeople, everyone);
 	}
 	const total = async (word: string) =>
 		(await search({ conditions: [claim(word)] }, null)).total;

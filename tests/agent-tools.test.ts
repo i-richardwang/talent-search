@@ -134,7 +134,6 @@ describe("捞说法", () => {
 					{ name: "推荐系统", people: 6 },
 					{ name: "个性化推荐", people: 2 },
 				],
-				problem: null,
 			},
 			{
 				pattern: "个性化",
@@ -143,7 +142,6 @@ describe("捞说法", () => {
 				descriptionPeople: 0,
 				placePeople: 0,
 				top: [{ name: "个性化推荐", people: 2 }],
-				problem: null,
 			},
 			{
 				pattern: "量子炼金",
@@ -152,21 +150,21 @@ describe("捞说法", () => {
 				descriptionPeople: 0,
 				placePeople: 0,
 				top: [],
-				problem: null,
 			},
 		]);
 	});
 
 	test("正则写不对的给出原因，别的照捞", async () => {
 		const [broken, fine] = await findPhrases("all", ["推荐(", "考古"]);
-		assert.match(broken?.problem ?? "", /^正则写不对/);
-		assert.equal(broken?.people, 0);
-		assert.equal(fine?.people, 40);
+		assert.ok(broken && "problem" in broken && !("people" in broken));
+		assert.match(broken.problem, /^正则写不对/);
+		assert.ok(fine && "people" in fine);
+		assert.equal(fine.people, 40);
 		const { call, steps } = await agentOn(SEARCH);
 		await call("find", { patterns: ["推荐("] });
 		assert.deepEqual(
 			steps.map((step) => step.tool === "find" && step.found),
-			[[{ phrases: 0, top: [], problem: true }]],
+			[[{ problem: true }]],
 			"步里记下没查成，不带正则",
 		);
 	});
@@ -251,7 +249,7 @@ describe("看目录", () => {
 		assert.deepEqual(values, {
 			kind: "values",
 			subject: "公司档",
-			values: vocab.companyTag,
+			...vocab.companyTag,
 		});
 	});
 
@@ -284,7 +282,10 @@ describe("看目录", () => {
 			{ name: "消费/零售", parent: null, main: 6, any: 6 },
 			{ name: "外卖", parent: "消费/零售", main: 6, any: 6 },
 		]);
-		assert.deepEqual(facts.circles, [{ name: "某组合", people: 6 }]);
+		assert.deepEqual(facts.circles, {
+			values: [{ name: "某组合", people: 6 }],
+			suppressed: 0,
+		});
 		assert.deepEqual(
 			[facts.segments, facts.recognized, facts.labelled],
 			[55, 8, 8],
@@ -374,6 +375,7 @@ describe("看目录", () => {
 						{ name: "B", people: 1 },
 						{ name: "A", people: 2 },
 					],
+					suppressed: 0,
 				},
 			);
 			assert.equal(
@@ -416,6 +418,7 @@ describe("看目录", () => {
 						{ name: "高潜", people: 3 },
 						{ name: "观察", people: 2 },
 					],
+					suppressed: 1,
 				},
 			);
 			assert.equal(
@@ -427,8 +430,8 @@ describe("看目录", () => {
 			assert.equal(overview.kind, "overview");
 			if (overview.kind !== "overview") return;
 			assert.deepEqual(
-				overview.streams.map((s) => [s.stream, s.values]),
-				[["hipo", ["高潜", "观察"]]],
+				overview.streams.map((s) => [s.stream, s.values, s.suppressed]),
+				[["hipo", ["高潜", "观察"], 1]],
 			);
 		} finally {
 			await pool.query("delete from record_stream");
@@ -536,7 +539,7 @@ describe("试跑", () => {
 		});
 		assert.equal(result.conditions[0]?.people, 9);
 		assert.match(result.conditions[1]?.problem ?? "", /person_id/);
-		assert.equal(result.total, null);
+		assert.ok(!("total" in result));
 	});
 
 	test("执行时才报的错不把取值带回给模型", async () => {
@@ -569,7 +572,7 @@ describe("试跑", () => {
 				},
 			],
 		});
-		assert.equal(result.conditions[0]?.people, null);
+		assert.equal(result.conditions[0]?.people, undefined);
 		assert.match(result.conditions[0]?.problem ?? "", /length/);
 	});
 });
@@ -742,12 +745,12 @@ describe("提交搜索条件", () => {
 			tried.conditions.map((c) => [c.label, c.people]),
 			[
 				["推荐", 9],
-				["时长不对", null],
-				["正则太长", null],
-				["不要本科", null],
+				["时长不对", undefined],
+				["正则太长", undefined],
+				["不要本科", undefined],
 			],
 		);
-		assert.equal(tried.total, null);
+		assert.ok(!("total" in tried));
 		const said = [
 			/时长不对.*minMonths 写 1 到 600/,
 			/正则太长.*最多 120 字/,

@@ -6,12 +6,13 @@ import type { SegmentVerdict } from "#/kernel/search/verification";
 import { RESULT_MAX } from "#/kernel/search/weights";
 import type { DbExecutor } from "#/platform/db/snapshot";
 import { judged, openSearch, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 
-const { execute, verificationInputs } = await import(
-	"#/capabilities/search/execute"
+const { execute, verificationInputs } = listing(
+	await import("#/capabilities/search/execute"),
 );
 const { readSegments, saveVerdicts } = await import(
 	"#/capabilities/search/judged"

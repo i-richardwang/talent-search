@@ -14,9 +14,8 @@ import {
 	FAULT_EXIT_LABEL,
 	faultExits,
 } from "#/kernel/search/attempt-fault";
-import type { EmptyReason } from "#/kernel/search/empty";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
-import type { SearchOutcome } from "#/kernel/search/result";
+import type { Listing } from "#/kernel/search/result";
 import type { Composer } from "../../../-components/mode-select";
 import {
 	ELAPSED_SHOW_AFTER_MS,
@@ -24,8 +23,10 @@ import {
 	useElapsed,
 } from "../../../-lib/elapsed";
 import {
+	type EmptyNext,
 	emptyState,
 	excludedLabel,
+	type NoListReason,
 	VERIFY_MORE,
 	VERIFY_RETRY,
 } from "../-lib/empty-state";
@@ -33,29 +34,28 @@ import type { ListWait, SearchPhase } from "../-lib/nav-phase";
 import type { TurnVerification } from "../-lib/turn-verify";
 import type { View } from "../-lib/view-params";
 
-const ORDER_LABEL: Record<SearchOutcome["order"], string> = {
+const ORDER_LABEL: Record<Listing["order"], string> = {
 	evidence: "按匹配度排序",
 	person: "默认顺序",
 };
 
 export function ResultHeader({
 	wait,
-	order,
-	total,
+	listed,
 	excluded = false,
 }: {
 	wait: ListWait | null;
-	order: SearchOutcome["order"];
-	total: number;
+	/** 名单还没出来时没有人数可说。 */
+	listed: Pick<Listing, "order" | "total"> | null;
 	/** 列的是核验后不符的人。 */
 	excluded?: boolean;
 }) {
 	return (
 		<p className="flex min-w-0 items-center gap-1" role="status">
-			{!wait && (
+			{!wait && listed && (
 				<>
-					<span className="tabular-nums">{total.toLocaleString()}</span>
-					{excluded ? " 人不符" : ` 人 · ${ORDER_LABEL[order]}`}
+					<span className="tabular-nums">{listed.total.toLocaleString()}</span>
+					{excluded ? " 人不符" : ` 人 · ${ORDER_LABEL[listed.order]}`}
 				</>
 			)}
 			{wait && (
@@ -80,7 +80,7 @@ export function NoResults({
 	onSay,
 	onVerifyMore,
 }: {
-	reason: EmptyReason;
+	reason: NoListReason;
 	spec: SearchSpec;
 	composer: Composer;
 	onChange: (next: Partial<View>) => void;
@@ -97,28 +97,21 @@ export function NoResults({
 		onSay,
 		onVerifyMore,
 	});
+	const button = (to: EmptyNext, type: "primary" | "default" | "text") => (
+		<Button
+			onClick={to.kind === "act" ? to.onClick : () => onEditQuery(to.example)}
+			type={type}
+		>
+			{to.kind === "act" ? to.label : SAY_LABEL[composer]}
+		</Button>
+	);
+	const primary = next?.kind === "act" && reason.kind !== "filtered";
 	return (
 		<Empty
 			action={
 				<>
-					{next &&
-						(next.kind === "act" ? (
-							<Button
-								onClick={next.onClick}
-								type={reason.kind === "filtered" ? "default" : "primary"}
-							>
-								{next.label}
-							</Button>
-						) : (
-							<Button onClick={() => onEditQuery(next.example)}>
-								{SAY_LABEL[composer]}
-							</Button>
-						))}
-					{also && (
-						<Button onClick={also.onClick} type="text">
-							{also.label}
-						</Button>
-					)}
+					{next && button(next, primary ? "primary" : "default")}
+					{also && button(also, "text")}
 				</>
 			}
 			size="large"

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { after, test } from "node:test";
 import { sql } from "drizzle-orm";
+import type { Overflow } from "#/kernel/search/empty";
+import { matchesAnywhere } from "#/kernel/search/query";
 import { FACT_MAX } from "#/kernel/search/weights";
 import {
 	agentOn,
@@ -18,11 +21,12 @@ const teardown = await setup();
 after(teardown);
 
 const { db } = await import("#/platform/db");
+const { execute } = await import("#/capabilities/search/execute");
 
 const heavy = { timeout: 40_000 };
 
 test(
-	"条件宽到列不出名单：步数用完也好、原样再交也好，都不当成理解好的发布",
+	"HR 的原话就这么宽、经历太多列不出来：说清楚宽在哪里，原样再交可以通过，由名单页请 HR 收窄",
 	heavy,
 	async () => {
 		await seed([
@@ -52,38 +56,55 @@ test(
 		const first = await agent.call<Checked>("submit", broad);
 		assert.equal(first.passed, false);
 		assert.match(first.problems?.join() ?? "", /找出的经历太多/);
-		assert.deepEqual(await agent.call("submit", broad), first);
-		const unsettled = agent.answer();
-		assert.ok(unsettled && "error" in unsettled);
-		assert.match(unsettled.error, /找出的经历太多/);
+		const giving = agent.answer();
+		assert.ok(
+			giving && "result" in giving,
+			"步数用完时照末次提交发布，由名单页说明",
+		);
+		assert.deepEqual(await agent.call("submit", broad), { passed: true });
+		const answer = agent.answer();
+		assert.ok(answer && "result" in answer);
+		assert.ok(
+			answer.result.spec.conditions.every(matchesAnywhere),
+			"没有替 HR 限定写在哪一处",
+		);
+		const { overflow } = (await execute(answer.result.spec, null)) as {
+			overflow?: Overflow;
+		};
+		assert.equal(overflow?.kind, "overflowEvidence");
+
+		const cli = spawnSync(
+			process.execPath,
+			["--no-env-file", "scripts/query.ts", "工程师"],
+			{ encoding: "utf8", env: process.env },
+		);
+		assert.match(cli.stdout, /列不出名单.*「工程师」太常见/);
+		assert.doesNotMatch(cli.stdout, /命中/);
+		assert.equal(cli.status, 1, cli.stderr);
 	},
 );
 
 test(
-	"经历太多时按这一条现在的写法说怎么收窄：没限定写在哪里的才建议限定，没写正则的只建议用 where",
+	"经历太多时只说宽在哪一条，不教模型限定写在哪一处；试跑没有人数可报",
 	heavy,
 	async () => {
 		const { call } = await agentOn(await openSearch());
 		const [broad] = drafted("工程师");
-		const adviceFor = async (over: Record<string, unknown>) => {
+		for (const over of [
+			{},
+			{ where: "h.route in ('role', 'title', 'skill')" },
+			{ seek: { criterion: "能独当一面", patterns: [] } },
+		]) {
 			const tried = await call<Tried>("probe", {
 				conditions: [{ ...broad, ...over }],
 			});
-			assert.equal(tried.total, null);
+			assert.ok(!("total" in tried), JSON.stringify(tried));
 			assert.equal(tried.tooBroad?.length, 1);
-			return tried.tooBroad?.[0] ?? "";
-		};
-		assert.match(await adviceFor({}), /先在 where 里加 h\.route in/);
-		const onRoutes = await adviceFor({
-			where: "h.route in ('role', 'title', 'skill')",
-		});
-		assert.match(onRoutes, /更具体的说法/);
-		assert.doesNotMatch(onRoutes, /h\.route/);
-		const byReading = await adviceFor({
-			seek: { criterion: "能独当一面", patterns: [] },
-		});
-		assert.match(byReading, /在 where 里用公司、行业、岗位或时间收窄/);
-		assert.doesNotMatch(byReading, /h\.route|更具体的说法/);
+			const [message = ""] = tried.tooBroad ?? [];
+			assert.match(message, /不是没有这样的人/);
+			assert.match(message, /不要替 HR 加限定/);
+			assert.doesNotMatch(message, /route/);
+		}
 	},
 );
 
@@ -99,7 +120,8 @@ test(
 			where: "p.school is null or p.school is not null",
 		};
 		const tried = await agent.call<Tried>("probe", { conditions: [anyone] });
-		assert.deepEqual([tried.conditions[0]?.people, tried.total], [1, null]);
+		assert.equal(tried.conditions[0]?.people, 1);
+		assert.ok(!("total" in tried));
 		assert.match(tried.tooBroad?.join() ?? "", /^符合条件的人太多/);
 		const [first, second] = [
 			await agent.call<Checked>("submit", table([anyone])),

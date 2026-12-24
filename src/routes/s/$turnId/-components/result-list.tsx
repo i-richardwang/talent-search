@@ -27,7 +27,7 @@ import {
 	type QueryCondition,
 	type SearchSpec,
 } from "#/kernel/search/query";
-import type { SearchOutcome } from "#/kernel/search/result";
+import { listingOf, type SearchOutcome } from "#/kernel/search/result";
 import { canRecheck, NOTHING_TO_READ } from "#/kernel/search/verification";
 import { RESULT_PAGE } from "#/kernel/search/weights";
 import { cn } from "#/kernel/utils";
@@ -126,7 +126,8 @@ export function ResultList({
 	picks,
 	failure,
 }: {
-	outcome: SearchOutcome;
+	/** 还没有结果时为 null。 */
+	outcome: SearchOutcome | null;
 	verification?: TurnVerification;
 	/** 看的是核验后不符的人。 */
 	excluded?: boolean;
@@ -148,20 +149,23 @@ export function ResultList({
 	picks: Picks;
 	failure: { fault: AttemptFault; onRetry: () => unknown } | null;
 }) {
-	const { results, claims, order } = outcome;
-	const { excluded, unread, remaining } =
-		outcome.order === "evidence" ? outcome : NOTHING_TO_READ;
-	const total = showExcluded ? excluded : outcome.total;
-	const read = outcome.total + excluded + unread - remaining;
-	const verifiable = outcome.order === "evidence" && outcome.verifiable;
+	const listing = listingOf(outcome);
+	const ranked = listing?.order === "evidence" ? listing : null;
+	const { excluded, unread, remaining } = ranked ?? NOTHING_TO_READ;
+	const claims = ranked?.claims ?? [];
+	const confirmed = listing?.total ?? 0;
+	const total = showExcluded ? excluded : confirmed;
+	const read = confirmed + excluded + unread - remaining;
+	const verifiable = ranked?.verifiable ?? false;
 	const labels = verifiable
 		? new Map(activeConditions(spec).map((c) => [c.id, c.label]))
 		: undefined;
 	const reach = reachOf(total);
 	const unsettled = wait?.list === "skeleton";
 	const skeleton = useDelayed(unsettled);
+	const count = listing?.results.length ?? 0;
 	// 200ms 延迟内保留旧名单；无旧名单时先仅渲染表头，避免空态闪现
-	const blank = skeleton || (unsettled && results.length === 0);
+	const blank = skeleton || (unsettled && count === 0);
 	const picking = usePicking();
 	const toRoster = () => onChange({ excluded: undefined });
 	const toExcluded = () => onChange({ excluded: true });
@@ -170,10 +174,10 @@ export function ResultList({
 		<ListViewHeader
 			pick={
 				picking.enabled ? (
-					<Tooltip title={`全选这 ${results.length} 人`}>
+					<Tooltip title={`全选这 ${count} 人`}>
 						<Checkbox
-							aria-label={`全选这 ${results.length} 人`}
-							disabled={blank || results.length === 0}
+							aria-label={`全选这 ${count} 人`}
+							disabled={blank || count === 0}
 							parent
 							size={18}
 						/>
@@ -184,8 +188,7 @@ export function ResultList({
 			<div className="flex items-center gap-1">
 				<ResultHeader
 					excluded={showExcluded}
-					order={order}
-					total={total}
+					listed={listing && { order: listing.order, total }}
 					wait={wait}
 				/>
 				{onStop && (
@@ -323,11 +326,13 @@ export function ResultList({
 	});
 
 	// 不符的人有自己的列表；正在往后看、或还有人没读成时先说进度与重试，不说「都不符合」。
-	const empty =
-		outcome.empty?.kind === "allExcluded" &&
-		(showExcluded || verification?.busy || verification?.failed)
-			? null
-			: outcome.empty;
+	const reason =
+		outcome?.order === "unlisted"
+			? outcome.overflow
+			: listing?.empty?.kind === "allExcluded" &&
+					(showExcluded || verification?.busy || verification?.failed)
+				? null
+				: listing?.empty;
 	const content = failure ? (
 		<ListFailed fault={failure.fault} onRetry={failure.onRetry} />
 	) : blank ? (
@@ -339,7 +344,7 @@ export function ResultList({
 					<RowSkeleton key={i} picking={picking.enabled} />
 				))}
 		</ListView>
-	) : empty ? (
+	) : reason ? (
 		<div
 			aria-busy={wait ? "true" : undefined}
 			className={cn("transition-opacity", wait?.list === "dim" && "opacity-60")}
@@ -353,11 +358,11 @@ export function ResultList({
 				onVerifyMore={
 					verification?.hasMore ? verification.verifyMore : undefined
 				}
-				reason={empty}
+				reason={reason}
 				spec={spec}
 			/>
 		</div>
-	) : results.length > 0 ? (
+	) : count > 0 ? (
 		<div aria-busy={wait ? "true" : undefined}>
 			<ListView>
 				{head}
@@ -366,7 +371,7 @@ export function ResultList({
 			{total > RESULT_PAGE && (
 				<div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 py-3">
 					<span className="text-fg-secondary text-xs">
-						已显示 <b className="tabular-nums">{results.length}</b> 人
+						已显示 <b className="tabular-nums">{count}</b> 人
 					</span>
 					{canMore ? (
 						<Button loading={growing} onClick={onMore} size="small">

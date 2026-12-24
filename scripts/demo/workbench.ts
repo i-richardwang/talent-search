@@ -12,6 +12,7 @@ import {
 	type QueryCondition,
 	withIds,
 } from "#/kernel/search/query";
+import { listingOf } from "#/kernel/search/result";
 import { RESULT_MAX } from "#/kernel/search/weights";
 import { recordSearch } from "#/platform/audit/audit";
 import { db, pool } from "#/platform/db";
@@ -117,9 +118,8 @@ export async function seedWorkbench(
 					);
 				}
 			}
-			const outcome = await execute(spec, root);
-			if (outcome.results.length === 0)
-				throw new Error(`演示搜索无结果：${id}`);
+			const outcome = listingOf(await execute(spec, root));
+			if (!outcome?.results.length) throw new Error(`演示搜索无结果：${id}`);
 			if (index === rounds.length - 1) {
 				const listed = new Set(outcome.results.map((r) => r.person.personId));
 				for (const entry of scored)
@@ -128,7 +128,7 @@ export async function seedWorkbench(
 				if (pendingPeople.length > 0) {
 					const pool = await execute(spec, root, {}, RESULT_MAX, "pool");
 					const unread = new Set(
-						pool.results
+						(listingOf(pool)?.results ?? [])
 							.map((r) => r.person.personId)
 							.filter((personId) => !listed.has(personId)),
 					);

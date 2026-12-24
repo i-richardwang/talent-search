@@ -12,11 +12,12 @@ import { ALL_MODULES } from "#/kernel/modules";
 import { type SearchFilters, sanitizeFilters } from "#/kernel/search/params";
 import { asConditions } from "./conditions";
 import { seed, seedCompanies, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 
-const { search } = await import("#/capabilities/search/search");
+const { search } = listing(await import("#/capabilities/search/search"));
 
 const run = async (query: string, filters: SearchFilters = {}) => {
 	const outcome = await search(

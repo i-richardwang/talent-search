@@ -68,8 +68,8 @@ export const searchTalent = defineQuery({
 			{},
 			input.limit ?? SEARCH_LIMIT,
 		);
-		const overflow = overflowText(outcome.empty);
-		if (overflow) throw new DomainError(overflow);
+		if (outcome.order === "unlisted")
+			throw new DomainError(overflowText(outcome.overflow));
 		return {
 			total: outcome.total,
 			people: peopleOf(outcome, actor, input.limit ?? SEARCH_LIMIT),

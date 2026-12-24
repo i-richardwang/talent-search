@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import type { KeywordField } from "#/kernel/search/keywords";
 import { account, ORG, seed, seedCompanies, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 
-const { searchAs, suggest } = await import("#/capabilities/search/search");
+const { searchAs, suggest } = listing(
+	await import("#/capabilities/search/search"),
+);
 const { conditionsOfKeywords, NO_KEYWORDS } = await import(
 	"#/kernel/search/keywords"
 );

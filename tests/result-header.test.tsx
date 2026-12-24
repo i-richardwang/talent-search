@@ -9,7 +9,7 @@ import { visibleText } from "./render";
 const render = (wait: ListWait | null = null, total = 38) =>
 	visibleText(
 		renderToStaticMarkup(
-			<ResultHeader order="evidence" total={total} wait={wait} />,
+			<ResultHeader listed={{ order: "evidence", total }} wait={wait} />,
 		),
 	);
 

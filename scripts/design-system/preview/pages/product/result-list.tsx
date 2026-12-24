@@ -11,7 +11,11 @@ import {
 } from "#/components/ui/table";
 import type { AttemptFault } from "#/kernel/search/attempt-fault";
 import type { SearchSpec } from "#/kernel/search/query";
-import type { SearchOutcome } from "#/kernel/search/result";
+import {
+	type Listing,
+	listingOf,
+	type SearchOutcome,
+} from "#/kernel/search/result";
 import type { Composer } from "#/routes/-components/mode-select";
 import { SKELETON_DELAY } from "#/routes/-lib/delayed";
 import { ELAPSED_SHOW_AFTER_MS } from "#/routes/-lib/elapsed";
@@ -63,7 +67,7 @@ function List({
 	fault = null,
 	verification,
 }: ListProps) {
-	const picks = usePicks(LATEST_TURN_ID, outcome);
+	const picks = usePicks(LATEST_TURN_ID, listingOf(outcome));
 	const [growing, setGrowing] = useState(false);
 	const grow = () => {
 		setGrowing(true);
@@ -114,6 +118,8 @@ const UNFINISHED: TurnVerification = {
 	progress: null,
 };
 
+type StateProps = Omit<ListProps, "outcome"> & { outcome?: Listing };
+
 type State =
 	| "list"
 	| "people"
@@ -122,7 +128,7 @@ type State =
 	| "empty"
 	| "failed";
 
-const STATE_PROPS: Record<State, ListProps> = {
+const STATE_PROPS: Record<State, StateProps> = {
 	empty: { outcome: EMPTY_OUTCOME },
 	failed: { fault: "unreachable" },
 	list: {},
@@ -201,7 +207,12 @@ function Empties() {
 							<TableCell className="font-mono text-xs">{name}</TableCell>
 							<TableCell className="w-full">
 								<List
-									outcome={{ ...EMPTY_OUTCOME, empty: reason }}
+									outcome={
+										reason.kind === "overflowEvidence" ||
+										reason.kind === "overflowPopulation"
+											? { order: "unlisted", overflow: reason }
+											: { ...EMPTY_OUTCOME, empty: reason }
+									}
 									spec={spec}
 								/>
 							</TableCell>

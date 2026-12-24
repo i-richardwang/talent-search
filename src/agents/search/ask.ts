@@ -76,7 +76,11 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 				title: query.slice(0, SEARCH_TITLE_MAX),
 			} satisfies CopilotSearch);
 			const out = await readSearchTurn(actor, turnId, size);
-			if (!out.frontierUnread || !profileConfigured("assess")) return out;
+			if (
+				!("people" in out && out.frontierUnread) ||
+				!profileConfigured("assess")
+			)
+				return out;
 			const budget = new AbortController();
 			const timer = setTimeout(() => budget.abort(), verifyBudgetMs);
 			const within = signal
@@ -104,7 +108,8 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 		audit: [
 			{
 				kind: "view-people",
-				people: (out) => out.people.map((p) => p.personId),
+				people: (out) =>
+					"people" in out ? out.people.map((p) => p.personId) : [],
 				tokenOnly: true,
 			},
 		],

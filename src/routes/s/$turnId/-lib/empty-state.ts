@@ -1,8 +1,10 @@
-import type { EmptyReason, Unmet } from "#/kernel/search/empty";
+import type { EmptyReason, Overflow, Unmet } from "#/kernel/search/empty";
 import {
 	labelsInSentence,
+	matchesAnywhere,
 	type QueryCondition,
 	withOff,
+	withStrongRoutes,
 } from "#/kernel/search/query";
 import type { Composer } from "../../../-components/mode-select";
 import { CLEARED_FILTERS, type View } from "./view-params";
@@ -11,12 +13,15 @@ type EmptyAct = { kind: "act"; label: string; onClick: () => unknown };
 
 export type EmptyNext = EmptyAct | { kind: "say"; example?: string };
 
+/** 名单上没有人，或人太多列不出来。 */
+export type NoListReason = EmptyReason | Overflow;
+
 type EmptyCopy = {
 	title: string;
 	hint: string;
 	next: EmptyNext | null;
 	/** 与 next 并列的另一个去处。 */
-	also?: EmptyAct;
+	also?: EmptyNext;
 };
 
 type Handlers = {
@@ -43,8 +48,8 @@ const quoted = (conditions: readonly QueryCondition[]) =>
 	conditions.map((c) => `「${c.label}」`).join("");
 
 const COPY: {
-	[K in EmptyReason["kind"]]: (
-		reason: Extract<EmptyReason, { kind: K }>,
+	[K in NoListReason["kind"]]: (
+		reason: Extract<NoListReason, { kind: K }>,
 		h: Handlers,
 	) => EmptyCopy;
 } = {
@@ -52,30 +57,51 @@ const COPY: {
 		const wide = new Set(reason.conditions.map((c) => c.id));
 		const rest = h.conditions.filter((c) => !c.off && !wide.has(c.id));
 		const title = `${quoted(reason.conditions)}太常见，找到的人太多`;
-		if (rest.length > 0)
+		const specific = byKeyword(h)
+			? "再加一个更具体的词，比如具体的业务或技术。"
+			: "换一个更具体的说法，比如做过哪类项目、负责哪块业务。";
+		const otherwise: EmptyNext =
+			rest.length > 0
+				? {
+						kind: "act",
+						label:
+							reason.conditions.length > 1
+								? "去掉这几项再找"
+								: `去掉${quoted(reason.conditions)}再找`,
+						onClick: () =>
+							h.onReviseQuery(
+								h.conditions.map((c) =>
+									wide.has(c.id) ? withOff(c, "user") : c,
+								),
+							),
+					}
+				: say("说得具体一些，比如：做过哪类项目、负责哪块业务");
+		const narrowable = new Set(
+			reason.conditions.filter(matchesAnywhere).map((c) => c.id),
+		);
+		if (narrowable.size > 0)
 			return {
 				title,
-				hint: "去掉后按其余的条件找，或者换一个更具体的说法。",
+				hint: `简历里顺带提到的也算在内。可以只看写在岗位、任职与技能上的，${rest.length > 0 ? "或者去掉后按其余的条件找。" : `或者${specific}`}`,
 				next: {
 					kind: "act",
-					label:
-						reason.conditions.length > 1
-							? "去掉这几项再找"
-							: `去掉${quoted(reason.conditions)}再找`,
+					label: "只看写在岗位、任职与技能上的",
 					onClick: () =>
 						h.onReviseQuery(
 							h.conditions.map((c) =>
-								wide.has(c.id) ? withOff(c, "user") : c,
+								narrowable.has(c.id) ? withStrongRoutes(c) : c,
 							),
 						),
 				},
+				also: otherwise,
 			};
 		return {
 			title,
-			hint: byKeyword(h)
-				? "再加一个更具体的词，比如具体的业务或技术。"
-				: "换一个更具体的说法，比如做过哪类项目、负责哪块业务。",
-			next: say("说得具体一些，比如：做过哪类项目、负责哪块业务"),
+			hint:
+				rest.length > 0
+					? "去掉后按其余的条件找，或者换一个更具体的说法。"
+					: specific,
+			next: otherwise,
 		};
 	},
 	overflowPopulation: (_reason, h) => ({
@@ -264,8 +290,11 @@ function absent(
 	};
 }
 
-export function emptyState(reason: EmptyReason, handlers: Handlers): EmptyCopy {
+export function emptyState(
+	reason: NoListReason,
+	handlers: Handlers,
+): EmptyCopy {
 	// TS 无法关联索引查表后的联合分支参数类型，此处做收窄断言
-	const copy = COPY[reason.kind] as (r: EmptyReason, h: Handlers) => EmptyCopy;
+	const copy = COPY[reason.kind] as (r: NoListReason, h: Handlers) => EmptyCopy;
 	return copy(reason, handlers);
 }

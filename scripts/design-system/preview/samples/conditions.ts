@@ -1,4 +1,3 @@
-import type { EmptyReason } from "#/kernel/search/empty";
 import {
 	type ExperienceFields,
 	experienceCondition,
@@ -12,6 +11,7 @@ import {
 	rolesOf,
 	type SearchSpec,
 } from "#/kernel/search/query";
+import type { NoListReason } from "#/routes/s/$turnId/-lib/empty-state";
 
 function built(condition: QueryCondition | null): QueryCondition {
 	if (!condition) throw new Error("样例写的不成一条条件");
@@ -110,13 +110,13 @@ export const LEGACY: QueryCondition = {
 	predicate: TRUE,
 };
 
-type EmptyCase<K extends EmptyReason["kind"]> = [
+type EmptyCase<K extends NoListReason["kind"]> = [
 	name: string,
-	reason: Extract<EmptyReason, { kind: K }>,
+	reason: Extract<NoListReason, { kind: K }>,
 	spec: SearchSpec,
 ];
 
-const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
+const EMPTY_CASES: { [K in NoListReason["kind"]]: EmptyCase<K>[] } = {
 	unmet: [
 		[
 			"unmet · 一项没有人",
@@ -172,5 +172,5 @@ const EMPTY_CASES: { [K in EmptyReason["kind"]]: EmptyCase<K>[] } = {
 	],
 };
 
-export const EMPTIES: EmptyCase<EmptyReason["kind"]>[] =
+export const EMPTIES: EmptyCase<NoListReason["kind"]>[] =
 	Object.values(EMPTY_CASES).flat();

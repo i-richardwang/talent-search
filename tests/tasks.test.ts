@@ -295,6 +295,7 @@ describe("同步与解析", () => {
 				periods: 2,
 				stream: "hipo",
 				values: ["入池"],
+				suppressed: 0,
 			},
 			{
 				first: "2023-01-01",
@@ -306,6 +307,7 @@ describe("同步与解析", () => {
 				periods: 7,
 				stream: "perf",
 				values: ["C", "B", "B+", "A", "A+"],
+				suppressed: 0,
 			},
 		]);
 	});
@@ -425,7 +427,8 @@ describe("同步与解析", () => {
 		assert.deepEqual(rows, []);
 		const { findPhrases } = await import("#/capabilities/search/search");
 		const [finding] = await findPhrases("all", [long.slice(-64)]);
-		assert.equal(finding?.descriptionPeople, 1);
+		assert.ok(finding && "people" in finding);
+		assert.equal(finding.descriptionPeople, 1);
 	});
 
 	test("后台跑的那一轮：一路轮询到成功，中间没有一刻像中断", async () => {

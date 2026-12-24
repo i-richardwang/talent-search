@@ -412,17 +412,34 @@ describe("检索人才库的过程", () => {
 	});
 
 	test("没查成的说法照实说没查成，不说没有找到；几种都没查成只说一遍", () => {
-		const failed: FoundTrace = { phrases: 0, top: [], problem: true };
+		const failed: FoundTrace = { problem: true };
+		// 旧轨迹里没查成的还带着一排 0
+		const before = { phrases: 0, top: [], problem: true } as FoundTrace;
 		const findings = stepFindings({
 			at: 0,
 			tool: "find",
-			found: [failed, { phrases: 1, top: ["算法"] }, failed],
+			found: [failed, { phrases: 1, top: ["算法"] }, before],
 		});
 		assert.deepEqual(findings, [
 			"有的说法没能查成，不代表人才库中没有",
 			"人才库中有算法",
 		]);
 		assert.deepEqual(internalWordsIn(findings.join("")), []);
+	});
+
+	test("取值太分散与没有取值分开说", () => {
+		const said = (values: string[], suppressed?: number) =>
+			stepFindings({
+				at: 0,
+				tool: "discover",
+				discovery: { kind: "values", subject: "公司档", values, suppressed },
+			});
+		assert.deepEqual(said([]), ["人才库中没有取值"]);
+		assert.deepEqual(said([], 3), [
+			"人才库中有记录，但写法太分散，每种只有一个人",
+		]);
+		assert.deepEqual(said(["知名公司"], 3), ["知名公司，另有写法各只有一个人"]);
+		assert.deepEqual(said(["知名公司"]), ["知名公司"]);
 	});
 
 	test("有人写到、但名称不列出来时照样说有，不说没有", () => {

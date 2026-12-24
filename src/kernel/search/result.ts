@@ -9,7 +9,7 @@ import type {
 	Reading,
 	Verdict,
 } from "#/kernel/search/verification";
-import type { EmptyReason } from "./empty";
+import type { EmptyReason, Overflow } from "./empty";
 
 export type Evidence = {
 	conditionId: string;
@@ -178,26 +178,37 @@ export type ClaimBasis = {
 
 export type Facets = { [K in DimKey]: Facet<K>[] };
 
-type Outcome = {
+type Listed = {
 	/** 只数名单上的人；没看全的与不符的都不计入。 */
 	facets: Facets;
 	total: number;
 	empty: EmptyReason | null;
 };
 
-export type SearchOutcome =
-	| (Outcome &
+/** 列出了名单：人数、分面与名单都是查出来的，0 就是一个也没有。 */
+export type Listing =
+	| (Listed &
 			Reading & {
 				order: "evidence";
 				verifiable: boolean;
 				claims: Claim[];
 				results: RankedResult[];
 			})
-	| (Outcome & {
+	| (Listed & {
 			order: "person";
 			claims: [];
 			results: PopulationResult[];
 	  });
+
+/** 列不出名单：没有人数可说，也就不带人数和空名单，免得被当成没有人。 */
+type Unlisted = { order: "unlisted"; overflow: Overflow };
+
+export type SearchOutcome = Listing | Unlisted;
+
+/** 列出来的名单；还没有结果，或列不出时为 null。 */
+export function listingOf(outcome: SearchOutcome | null): Listing | null {
+	return outcome?.order === "unlisted" ? null : outcome;
+}
 
 export function emptyFacets(): Facets {
 	const facets = {} as Facets;

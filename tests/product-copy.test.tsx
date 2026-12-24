@@ -155,7 +155,9 @@ describe("产品文案使用常规 SaaS 语言", () => {
 	});
 
 	test("结果数量使用中性状态，不暴露检索术语", () => {
-		const text = seen(<ResultHeader order="evidence" total={12} wait={null} />);
+		const text = seen(
+			<ResultHeader listed={{ order: "evidence", total: 12 }} wait={null} />,
+		);
 		assert.match(text, /12\s*人/);
 		assert.match(text, /按匹配度排序/);
 	});

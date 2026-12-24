@@ -4,13 +4,16 @@ import { UI_ORIGIN } from "#/kernel/audit";
 import type { SearchFilters } from "#/kernel/search/params";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import { answerChat, judged, OWNER, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 const { createTurn, settleCompile } = await import(
 	"#/capabilities/search/turn-store"
 );
-const { execute, matchPerson } = await import("#/capabilities/search/execute");
+const { execute, matchPerson } = listing(
+	await import("#/capabilities/search/execute"),
+);
 const { matchInTurn, readSearchTurn } = await import(
 	"#/capabilities/search/turns"
 );
@@ -204,6 +207,7 @@ async function project(spec: SearchSpec, turnId: string) {
 	const whole = views[0];
 	assert.ok(whole);
 	const read = await readSearchTurn(actor, turnId, 30);
+	assert.ok("people" in read);
 	assert.deepEqual(
 		read.people.map((p) => [
 			p.personId,

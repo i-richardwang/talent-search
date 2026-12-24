@@ -6,9 +6,9 @@ import {
 	type Evidence,
 	emptyFacets,
 	type Facets,
+	type Listing,
 	type PersonDetail,
 	type RankedResult,
-	type SearchOutcome,
 } from "#/kernel/search/result";
 import {
 	aggregatePersonVerification,
@@ -755,18 +755,18 @@ export const TWO_PAGES = 2 * RESULT_PAGE;
 
 export const OVER_LIMIT = 2 * RESULT_MAX;
 
-/** 两支实现相同，用于分别收窄 SearchOutcome 联合类型。 */
+/** 两支实现相同，用于分别收窄 Listing 联合类型。 */
 export function firstOf(
-	outcome: SearchOutcome,
+	outcome: Listing,
 	count: number,
 	total = outcome.total,
-): SearchOutcome {
+): Listing {
 	return outcome.order === "evidence"
 		? { ...outcome, results: outcome.results.slice(0, count), total }
 		: { ...outcome, results: outcome.results.slice(0, count), total };
 }
 
-export const OUTCOME: SearchOutcome = {
+export const OUTCOME: Listing = {
 	order: "evidence",
 	verifiable: false,
 	claims: CLAIMS,
@@ -847,7 +847,7 @@ const JUDGED_ROWS = [
 ];
 
 /** 名单只列确认留下的人；还有人没看，也有人不符。 */
-export const JUDGED_OUTCOME: SearchOutcome = {
+export const JUDGED_OUTCOME: Listing = {
 	order: "evidence",
 	verifiable: true,
 	claims: rolesOf(JUDGED_SPEC).claims,
@@ -862,7 +862,7 @@ export const JUDGED_OUTCOME: SearchOutcome = {
 	empty: null,
 };
 
-export const PEOPLE_OUTCOME: SearchOutcome = {
+export const PEOPLE_OUTCOME: Listing = {
 	order: "person",
 	claims: [],
 	results: RESULTS.map((r) => ({ person: r.person })),
@@ -871,7 +871,7 @@ export const PEOPLE_OUTCOME: SearchOutcome = {
 	empty: null,
 };
 
-export const EMPTY_OUTCOME: SearchOutcome = {
+export const EMPTY_OUTCOME: Listing = {
 	order: "evidence",
 	verifiable: false,
 	claims: CLAIMS,

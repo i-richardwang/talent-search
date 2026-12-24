@@ -145,7 +145,11 @@ describe("检索工具执行到一半数据库报错", () => {
 		await assert.rejects(run(), /整份条件合起来没跑成.*57014/);
 		assert.ok(bound.length >= 2, "试跑与提交都碰上了超时");
 		for (const params of bound) assert.match(params, /SYN-FAULT-7301/);
-		assert.match(repliesIn(bodies[1]), /"total":null.*超时了/);
+		assert.match(
+			repliesIn(bodies[1]),
+			/"problem":"整份条件合起来没跑成.*超时了/,
+		);
+		assert.doesNotMatch(repliesIn(bodies[1]), /"total"/, "没查成就不报人数");
 		assert.match(repliesIn(bodies[2]), /"passed":false.*原样再提交也不收/);
 		assertClean(bodies);
 	});

@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { claim, experience, person } from "./conditions";
 import { seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
-const { search } = await import("#/capabilities/search/search");
+const { search } = listing(await import("#/capabilities/search/search"));
 
 await seed([
 	{

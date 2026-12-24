@@ -21,7 +21,7 @@ import {
 import { sanitizeFilters } from "#/kernel/search/params";
 import { TRUE } from "#/kernel/search/predicate";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
-import type { SearchOutcome } from "#/kernel/search/result";
+import type { Listing } from "#/kernel/search/result";
 import { PUBLIC_RANGE } from "#/kernel/visibility";
 import {
 	account,
@@ -33,6 +33,7 @@ import {
 	seed,
 	setup,
 } from "./fixture";
+import { listing } from "./listing";
 
 const stop = await setup();
 after(stop);
@@ -46,7 +47,9 @@ const { checkSchemaReady, schemaReadyProblem } = await import(
 	"#/platform/db/migrations"
 );
 const { catalogText } = await import("#/platform/db/catalog");
-const { search, searchAs } = await import("#/capabilities/search/search");
+const { search, searchAs } = listing(
+	await import("#/capabilities/search/search"),
+);
 const { actorOf } = await import("#/platform/auth/access");
 const { createApiToken } = await import("#/platform/auth/api-tokens");
 const { listAudit } = await import("#/platform/audit/audit");
@@ -111,7 +114,7 @@ const inEdition = <T>(
 	fn: () => Promise<T>,
 ): Promise<T> => withDeployment(config, fn);
 
-const idsOf = (outcome: SearchOutcome) =>
+const idsOf = (outcome: Listing) =>
 	outcome.results.map((r) => r.person.personId).sort();
 
 await seed([

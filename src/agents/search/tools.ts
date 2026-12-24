@@ -6,7 +6,7 @@ import {
 	discoverInput,
 	normalizeMatch,
 } from "#/capabilities/search/discover";
-import { probe as probeQuery } from "#/capabilities/search/execute";
+import { probe as probeQuery, type Whole } from "#/capabilities/search/execute";
 import { findPhrases } from "#/capabilities/search/search";
 import { internalWordsIn } from "#/kernel/internal-words";
 import type { Overflow } from "#/kernel/search/empty";
@@ -17,9 +17,7 @@ import {
 	unanswered,
 	understood,
 } from "#/kernel/search/intent";
-import { usesHit } from "#/kernel/search/predicate";
 import {
-	type Claim,
 	CONDITION_MAX,
 	contentKey,
 	type DraftCondition,
@@ -45,18 +43,11 @@ export const SUBMIT = "submit" as const;
 
 const FOUND_SHOWN = 8;
 
-function narrowing({ seek, predicate }: Claim): string {
-	const tighter = "把正则换成更具体的说法，或在 where 里加别的限定";
-	if (seek.patterns.length === 0)
-		return "这一条没写正则，要读 where 圈出的全部经历，在 where 里用公司、行业、岗位或时间收窄范围";
-	return usesHit(predicate, "route")
-		? `已经限定了写在哪一处，${tighter}`
-		: `先在 where 里加 h.route in ('role', 'title', 'skill') 只看任职记录、岗位与能力词，仍太多再${tighter}`;
-}
-
-/** 名单出不来时说清宽在哪里、怎么收窄；试跑与提交共用。 */
-function tooBroad(overflow: Overflow | null): Problem[] {
-	if (!overflow) return [];
+/**
+ * 名单出不来时说清宽在哪里；试跑与提交共用。一律可以原样重交：宽是 HR 的原话时由名单页请他收窄，
+ * 模型不替他加限定。
+ */
+function tooBroad(overflow: Overflow): Problem[] {
 	if (overflow.kind === "overflowPopulation")
 		return [
 			{
@@ -69,54 +60,59 @@ function tooBroad(overflow: Overflow | null): Problem[] {
 	return overflow.conditions.map((c) => ({
 		kind: "tooBroad",
 		subject: c.label,
-		message: `「${c.label}」找出的经历太多，名单出不来，原样再提交也不收：${narrowing(c)}`,
+		message: `「${c.label}」找出的经历太多，名单出不来，不是没有这样的人：正则写得比 HR 的要求宽、或漏写了他说过的限定就改；HR 的要求本来就这么宽就照原样再提交，名单上会请 HR 收窄，不要替 HR 加限定`,
 	}));
 }
 
 const together = (problem: string) => `整份条件合起来没跑成：${problem}`;
 
+/** 有条件没写成时，试跑的不是完整的表，合起来的结果不作数。 */
+const wholeOf = (
+	{ whole }: Trial,
+	refused: readonly Refused[],
+): Whole | Record<string, never> =>
+	refused.length === 0 && whole ? whole : {};
+
 function probeReply(tried: Trial, refused: readonly Refused[]) {
-	const broad = tooBroad(tried.overflow);
+	const whole = wholeOf(tried, refused);
 	return {
 		conditions: [
-			...tried.conditions.map(({ condition, people, problem }) => ({
-				label: condition.label,
-				mode: condition.mode,
-				people,
-				problem,
+			...tried.conditions.map(({ condition: { label, mode }, ...result }) => ({
+				label,
+				mode,
+				...result,
 			})),
-			...refused.map((r) => ({ ...r, people: null })),
+			...refused,
 		],
-		...(refused.length > 0
-			? { total: null }
-			: {
-					total: tried.total,
-					...(tried.problem && { problem: together(tried.problem) }),
-					...(broad.length > 0 && { tooBroad: broad.map((b) => b.message) }),
-				}),
+		...("overflow" in whole
+			? { tooBroad: tooBroad(whole.overflow).map((b) => b.message) }
+			: "problem" in whole
+				? { problem: together(whole.problem) }
+				: whole),
 	};
 }
 
 function probeTrace(tried: Trial, refused: readonly Refused[]): Probe {
+	const whole = wholeOf(tried, refused);
 	return {
 		conditions: [
-			...tried.conditions.map(({ condition, people, problem }) => ({
-				label: condition.label,
-				mode: condition.mode,
-				people: problem === null ? people : null,
+			...tried.conditions.map(({ condition: { label, mode }, ...result }) => ({
+				label,
+				mode,
+				people: "people" in result ? result.people : null,
 			})),
 			...refused.map(({ label, mode }) => ({ label, mode, people: null })),
 		],
-		total: refused.length > 0 ? null : tried.total,
-		...(refused.length === 0 && tried.overflow ? { tooBroad: true } : {}),
-		...(refused.length === 0 && tried.problem ? { failed: true } : {}),
+		total: "total" in whole ? whole.total : null,
+		...("overflow" in whole && { tooBroad: true }),
+		...("problem" in whole && { failed: true }),
 	};
 }
 
 function foundTrace(finding: PatternFinding): FoundTrace {
+	if ("problem" in finding) return { problem: true };
 	return {
 		phrases: finding.phrases,
-		...(finding.problem === null ? {} : { problem: true }),
 		...(finding.descriptionPeople ? { descriptionMatched: true } : {}),
 		...(finding.placePeople ? { placeMatched: true } : {}),
 		top: finding.top.slice(0, FOUND_SHOWN).map((m) => m.name),
@@ -138,6 +134,7 @@ function discoveryTrace(discovery: Discovery): DiscoveryTrace {
 				kind: "values",
 				subject: discovery.subject,
 				values: discovery.values.map((v) => v.name),
+				...(discovery.suppressed > 0 && { suppressed: discovery.suppressed }),
 			};
 		case "names":
 			return {
@@ -188,18 +185,14 @@ async function lowered(
 }
 
 export async function trial(spec: SearchSpec, rootTurnId: string) {
-	const result = await probeQuery(spec, rootTurnId);
+	const { conditions, whole } = await probeQuery(spec, rootTurnId);
 	const byId = new Map(spec.conditions.map((c) => [c.id, c]));
 	return {
-		conditions: result.conditions.flatMap(({ id, people, problem }) => {
+		conditions: conditions.flatMap(({ id, ...result }) => {
 			const condition = byId.get(id);
-			return condition && !condition.off
-				? [{ condition, people, problem }]
-				: [];
+			return condition ? [{ condition, ...result }] : [];
 		}),
-		total: result.total,
-		overflow: result.overflow,
-		problem: result.problem,
+		whole,
 	};
 }
 
@@ -272,26 +265,24 @@ async function checkSubmission(
 		});
 	for (const { label, problem } of refused) unrunnable(label, problem);
 	const tried = await trial(result.spec, rootTurnId);
-	for (const { condition: c, people, problem } of tried.conditions) {
-		if (problem) unrunnable(c.label, problem);
-		else if (people === 0 && isNew(c) && c.mode !== "exclude")
+	for (const { condition: c, ...found } of tried.conditions) {
+		if ("problem" in found) unrunnable(c.label, found.problem);
+		else if (found.people === 0 && isNew(c) && c.mode !== "exclude")
 			add(soft, {
 				kind: "unfound",
 				subject: c.label,
 				message: `「${c.label}」一个人都找不到，这不是条件写错。如果只是叫法没对上，用 find 核对后改正则；如果条件已准确表达 HR 的要求，照原样再提交。不要为得到结果拆开同一段经历的要求、删除限定或换成其他要求；哪一项没有人名单上会说，note 里不用说`,
 			});
 	}
-	if (tried.problem)
+	const whole = wholeOf(tried, refused);
+	if ("problem" in whole)
 		add(hard, {
 			kind: "unrunnable",
 			subject: null,
-			message: `${together(tried.problem)}，原样再提交也不收`,
+			message: `${together(whole.problem)}，原样再提交也不收`,
 		});
-	// 有条件没写成时试跑的不是完整的表，宽不宽等改好再说。
-	// HR 本来就只说了「本科」这样的要求时没有可收窄的，原样重交就收，由名单页请他补一句。
-	const wide = tried.overflow?.kind === "overflowPopulation" ? soft : hard;
-	for (const problem of refused.length > 0 ? [] : tooBroad(tried.overflow))
-		add(wide, problem);
+	if ("overflow" in whole)
+		for (const problem of tooBroad(whole.overflow)) add(soft, problem);
 	const failure = unanswered(result);
 	if (failure && hard.size === 0)
 		add(hard, { kind: "form", subject: null, message: failure });
@@ -340,7 +331,7 @@ export function agentTools({
 	const tools = {
 		discover: tool({
 			description:
-				"查询数据目录分布：省略 relation 返回各视图行数与记录流覆盖总览；指定 relation 与 column 返回有限取值列的人数分布；公司、部门、学校列配合 match 按包含匹配返回人数 people 与库内写法 values；values 只列至少两个人写过的，people 大于 0 而 values 为空表示确有人写到、只是写法各不相同。",
+				"查询数据目录分布：省略 relation 返回各视图行数与记录流覆盖总览；指定 relation 与 column 返回有限取值列的人数分布；公司、部门、学校列配合 match 按包含匹配返回人数 people 与库内写法 values；suppressed 是另有几种取值各只有一个人、没有列出。",
 			inputSchema: discoverInput,
 			execute: async (input) => {
 				const match = normalizeMatch(input.match);
@@ -364,7 +355,7 @@ export function agentTools({
 		}),
 		find: tool({
 			description:
-				"测试不区分大小写的正则，与正式检索匹配同一份经历文字：phrases 与 people 是任职记录、岗位与能力词里的写法种数与人数，top 是其中写的人最多的写法，只列至少两个人写过的，phrases 大于 0 而 top 为空表示确有人写到、只是写法各不相同；descriptionPeople 是简历原文里写到的人数，placePeople 是部门与公司名里写到的人数；problem 不为空表示这一条没查成，人数为 0 不代表没有。正式检索另外展开能力词的同义词。",
+				"测试不区分大小写的正则，与正式检索匹配同一份经历文字：phrases 与 people 是任职记录、岗位与能力词里的写法种数与人数，top 是其中写的人最多的写法；descriptionPeople 是简历原文里写到的人数，placePeople 是部门与公司名里写到的人数；带 problem 的一条没查成，没有人数。正式检索另外展开能力词的同义词。",
 			inputSchema: z.object({
 				patterns: z.array(z.string()).meta({ description: "待测试的正则列表" }),
 			}),
@@ -384,7 +375,7 @@ export function agentTools({
 		}),
 		probe: tool({
 			description:
-				"试跑完整条件表，返回各条件的独立命中人数、候选人数与执行问题；带 tooBroad 时是人或经历太多、名单出不来，按里面说的收窄，不是没有人。",
+				"试跑完整条件表，返回各条件的独立命中人数、候选人数 total 与执行问题；没有 total 时名单没查出来，不是没有人：看 tooBroad 或 problem。",
 			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
 			execute: async ({ conditions }) => {
 				const { drafts, refused } = await lowered(conditions, base);
@@ -404,7 +395,7 @@ export function agentTools({
 		}),
 		[SUBMIT]: tool({
 			description:
-				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“无人匹配”或“符合条件的人太多”且条件已准确表达用户要求时，原样重交可通过；语法、形状、用词、经历太多等硬错误原样重交仍会被拒。",
+				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“一个人都找不到”或“名单出不来”且条件已准确表达用户要求时，原样重交可通过；语法、形状、用词等硬错误原样重交仍会被拒。",
 			inputSchema: submissionSchema,
 			execute: (submitted) =>
 				inTurn(async () => {

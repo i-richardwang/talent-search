@@ -70,13 +70,11 @@ function fakeIntent(text: string, base: unknown[]) {
 }
 
 export type Tried = {
-	conditions: {
-		label: string;
-		people: number | null;
-		problem: string | null;
-	}[];
-	total: number | null;
+	conditions: { label: string; people?: number; problem?: string }[];
+	/** 名单没查出来时没有 total，看 tooBroad 或 problem。 */
+	total?: number;
 	tooBroad?: string[];
+	problem?: string;
 };
 
 export type Checked = { passed: boolean; problems?: string[] };

@@ -28,7 +28,7 @@ export const ROSTER_NOTE =
 
 /** 名单出不来、条件还没整理出来与没有人分开说。 */
 export const TOTAL_NOTE =
-	"total 为空时不能说成没有这样的人：有 problem 是人太多、名单列不出来，没有 problem 是条件还没整理出来，看 status；";
+	"没有 total 和 people 时不能说成没有这样的人：有 problem 是人太多、名单列不出来，没有 problem 是条件还没整理出来，看 status；";
 
 const faultText = (fault: AttemptFault) =>
 	`${FAULT_COPY[fault].title}。${FAULT_COPY[fault].hint}`;
@@ -50,7 +50,6 @@ export async function readSearchTurn(
 	const outcome = turn.spec
 		? await search(turn.spec, head.id, {}, limit)
 		: null;
-	const overflow = overflowText(outcome?.empty ?? null);
 	return {
 		turnId,
 		url: searchUrl(turnId),
@@ -64,16 +63,19 @@ export async function readSearchTurn(
 		})),
 		notes: turn.notes?.says || null,
 		verifiable: outcome?.order === "evidence" && outcome.verifiable,
-		total: overflow ? null : (outcome?.total ?? null),
-		...(overflow && { problem: overflow }),
-		...(outcome?.order === "evidence" && {
-			excluded: outcome.excluded,
-			unread: outcome.unread,
-			remaining: outcome.remaining,
-			frontier: outcome.frontier,
-			frontierUnread: outcome.frontierUnread,
-		}),
-		people: outcome ? peopleOf(outcome, actor, limit) : [],
+		...(outcome?.order === "unlisted"
+			? { problem: overflowText(outcome.overflow) }
+			: outcome && {
+					total: outcome.total,
+					...(outcome.order === "evidence" && {
+						excluded: outcome.excluded,
+						unread: outcome.unread,
+						remaining: outcome.remaining,
+						frontier: outcome.frontier,
+						frontierUnread: outcome.frontierUnread,
+					}),
+					people: peopleOf(outcome, actor, limit),
+				}),
 	};
 }
 
@@ -162,7 +164,8 @@ export const getSearchTurn = defineQuery({
 	audit: [
 		{
 			kind: "view-people",
-			people: (out) => out.people.map((p) => p.personId),
+			people: (out) =>
+				"people" in out ? out.people.map((p) => p.personId) : [],
 			tokenOnly: true,
 		},
 	],

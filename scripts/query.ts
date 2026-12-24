@@ -2,6 +2,7 @@ import "@tanstack/react-start/server-only";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { search } from "#/capabilities/search/search";
 import { dots, period } from "#/kernel/format";
+import { overflowText } from "#/kernel/search/empty";
 import { routeLabel } from "#/kernel/search/evidence";
 import type { Claim } from "#/kernel/search/query";
 import { placeOf } from "#/kernel/search/result";
@@ -26,10 +27,17 @@ if (!q) throw new Error('用法：bun run query "查询词"');
 
 const t0 = Date.now();
 const outcome = await search({ conditions: parseQuery(q) }, null);
+const ms = Date.now() - t0;
+if (outcome.order === "unlisted") {
+	console.log(
+		`查询「${q}」列不出名单，${ms}ms：${overflowText(outcome.overflow)}`,
+	);
+	await pool.end();
+	process.exit(1);
+}
 if (outcome.order === "person")
 	throw new Error("查询得有说了做过什么的经历主张，只有门槛排不出名次");
 const { claims, results, total } = outcome;
-const ms = Date.now() - t0;
 
 const shown = claims.map(claimText).join(", ");
 const top = results.slice(0, SHOWN);

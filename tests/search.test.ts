@@ -12,19 +12,20 @@ import {
 import { claimLines } from "#/routes/s/$turnId/-lib/claim-lines";
 import { evidenceField, tenureOf } from "#/routes/s/$turnId/-lib/evidence";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 
 // 必须在 setup() 设置临时库环境变量后再动态导入数据库模块。
-const { search: find, vocabulary } = await import(
-	"#/capabilities/search/search"
+const { search: find, vocabulary } = listing(
+	await import("#/capabilities/search/search"),
 );
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec, filters?: SearchFilters, limit?: number) =>
 	find(spec, SEARCH, filters, limit);
-const { execute, overflowContributors } = await import(
-	"#/capabilities/search/execute"
+const { execute, overflowContributors } = listing(
+	await import("#/capabilities/search/execute"),
 );
 const { parseWhereToPredicate } = await import("#/platform/db/sandbox");
 const run = async (query: string, filters = {}, limit?: number) => {
@@ -680,7 +681,7 @@ describe("跟人走的筛选", () => {
 		const v = await vocabulary("all");
 		assert.deepEqual(Object.keys(v).sort(), [...VOCAB_KEYS].sort());
 		for (const key of VOCAB_KEYS) {
-			const names = v[key].map((x) => x.name);
+			const names = v[key].values.map((x) => x.name);
 			assert.ok(names.length > 0, `${key} 一个取值都没数出来`);
 			assert.ok(!names.includes(""), `${key} 把空串当成了取值`);
 			for (const notValue of NOT_A_VALUE)
@@ -689,12 +690,12 @@ describe("跟人走的筛选", () => {
 					`${key} 把「${notValue}」当成了取值`,
 				);
 			assert.ok(
-				v[key].every((x) => x.people > 0),
+				v[key].values.every((x) => x.people > 0),
 				`${key} 的取值都至少有一个人`,
 			);
 		}
 		const names = (key: (typeof VOCAB_KEYS)[number]) =>
-			v[key].map((x) => x.name);
+			v[key].values.map((x) => x.name);
 		assert.ok(names("level").includes("P6") && names("level").includes("P7"));
 		assert.ok(
 			names("recruitment").includes("校招") &&

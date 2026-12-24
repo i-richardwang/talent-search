@@ -183,7 +183,6 @@ test("只有一个人写过的岗位、公司与部门名只计人数，名称�
 		descriptionPeople: 0,
 		placePeople: 3,
 		top: [{ name: "公用青崖顾问", people: 2 }],
-		problem: null,
 	});
 	for (const [column, value] of [
 		["company", "公用青崖工作室"],
@@ -385,6 +384,8 @@ test("只有一人写过的自由填写目录取值不进入首轮提示词与 d
 			!names.some((n) => n.includes(own)),
 			`${relation}.${column} 泄露了单人取值：${names.join("、")}`,
 		);
+		// 档外文字不是取值，不计数；其余各列说得出还有没列出来的
+		assert.equal(res.suppressed > 0, relation !== "rating", column);
 	}
 
 	const capture = exploreAndCapture();
@@ -412,6 +413,16 @@ test("只有一人写过的自由填写目录取值不进入首轮提示词与 d
 		"公用状态",
 	])
 		assert.ok(first.includes(shared), `首轮提示词应含共有取值「${shared}」`);
+	for (const column of ["person.recruitment", "experience.company_nature"])
+		assert.match(
+			first,
+			new RegExp(`${column}：[^\\\\]*另有 \\d+ 种取值各只有一个人`),
+		);
+	assert.match(
+		first,
+		/experience\.company_circles：（人才库里没有取值）/,
+		"没有取值与没列出来分开说",
+	);
 	for (const body of capture.bodies)
 		for (const secret of [own, PERSONAL.name, PERSONAL.personId])
 			assert.ok(!body.includes(secret), `首轮请求体泄露了「${secret}」`);

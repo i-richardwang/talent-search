@@ -33,6 +33,7 @@ import { createTurn, deleteSearch } from "#/capabilities/search/turn-store";
 import { UI_ORIGIN } from "#/kernel/audit";
 import { internalWordsIn } from "#/kernel/internal-words";
 import { ORG_SEPARATOR } from "#/kernel/org";
+import { overflowText } from "#/kernel/search/empty";
 import {
 	contentKey,
 	labelsInSentence,
@@ -370,6 +371,10 @@ try {
 					RESULT_MAX,
 					"pool",
 				);
+				if (outcome.order === "unlisted") {
+					problems.push(overflowText(outcome.overflow));
+					continue;
+				}
 				const positions = new Map<string, number>();
 				const order = outcome.results.map(({ person }, index) => {
 					positions.set(person.personId, index);

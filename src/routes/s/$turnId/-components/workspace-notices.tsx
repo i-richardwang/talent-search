@@ -36,7 +36,7 @@ export function WorkspaceNotices({
 	turnId: string;
 	/** 这句话还没理解完时没有条件可改，为 null。 */
 	conditions: Conditions | null;
-	facets: Facets;
+	facets: Facets | null;
 	view: View;
 	onViewChange: (next: Partial<View>) => void;
 }) {

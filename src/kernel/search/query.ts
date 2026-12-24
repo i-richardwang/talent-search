@@ -343,12 +343,27 @@ export function effectivePredicate({
 	seek,
 	predicate,
 }: Pick<QueryCondition, "mode" | "seek" | "predicate">): Predicate {
-	const byWords =
-		mode === "exclude" && seek && !seek.criterion && seek.patterns.length > 0;
-	return byWords && !usesHit(predicate, "route")
-		? allOf([predicate, ON_STRONG_ROUTES])
+	const byWords = mode === "exclude" && seek && !seek.criterion;
+	return byWords && matchesAnywhere({ seek, predicate })
+		? onStrongRoutes(predicate)
 		: predicate;
 }
+
+const onStrongRoutes = (predicate: Predicate) =>
+	allOf([predicate, ON_STRONG_ROUTES]);
+
+/** 按字面找、又没说看哪几处：原文、部门与公司名里带到的也算。 */
+export const matchesAnywhere = ({
+	seek,
+	predicate,
+}: Pick<QueryCondition, "seek" | "predicate">): boolean =>
+	(seek?.patterns.length ?? 0) > 0 && !usesHit(predicate, "route");
+
+/** HR 主动收窄：只看写在任职记录、岗位与技能上的。 */
+export const withStrongRoutes = (c: QueryCondition): QueryCondition => ({
+	...c,
+	predicate: onStrongRoutes(c.predicate),
+});
 
 export function labelsInSentence(
 	conditions: readonly Pick<QueryCondition, "label" | "mode">[],

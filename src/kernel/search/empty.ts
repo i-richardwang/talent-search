@@ -2,14 +2,15 @@ import { type Claim, isLegacy, type SearchSpec } from "#/kernel/search/query";
 import { narrows, type SearchFilters } from "./params";
 import type { Reading } from "./verification";
 
+/** 人或经历太多、列不出名单的原因。 */
 export type Overflow =
 	| { kind: "overflowEvidence"; conditions: Claim[] }
 	| { kind: "overflowPopulation" };
 
 export type Unmet = { nobody: string[] };
 
+/** 名单查出来了，上面一个人也没有的原因。 */
 export type EmptyReason =
-	| Overflow
 	| { kind: "allDisabled" }
 	/** 剩下的都是升级时换不成的旧条件，没有可以启用的。 */
 	| { kind: "allLegacy" }
@@ -21,13 +22,11 @@ export type EmptyReason =
 	| { kind: "allExcluded"; excluded: number; remaining: number }
 	| ({ kind: "unmet" } & Unmet);
 
-/** 名单出不来的原因，说给助手与外部令牌；这时人数不是 0，不能当成没有这样的人。 */
-export function overflowText(empty: EmptyReason | null): string | null {
-	if (empty?.kind === "overflowEvidence")
-		return `${empty.conditions.map((c) => `「${c.label}」`).join("")}太常见，找到的人太多，列不出名单。请换一个更具体的说法，或再加别的条件缩小范围`;
-	if (empty?.kind === "overflowPopulation")
-		return "找到的人太多，列不出名单。请再加一个经历或技能缩小范围";
-	return null;
+/** 名单出不来的原因，说给助手、外部令牌与命令行。 */
+export function overflowText(overflow: Overflow): string {
+	return overflow.kind === "overflowEvidence"
+		? `${overflow.conditions.map((c) => `「${c.label}」`).join("")}太常见，找到的人太多，列不出名单。请换一个更具体的说法，或再加别的条件缩小范围`
+		: "找到的人太多，列不出名单。请再加一个经历或技能缩小范围";
 }
 
 export function inactiveReason(spec: SearchSpec): EmptyReason {

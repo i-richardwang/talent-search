@@ -4,11 +4,12 @@ import type { SearchSpec } from "#/kernel/search/query";
 import { RESULT_MAX } from "#/kernel/search/weights";
 import { claim } from "./conditions";
 import { conclude, judged, openSearch, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
-const { search: find } = await import("#/capabilities/search/search");
-const { execute } = await import("#/capabilities/search/execute");
+const { search: find } = listing(await import("#/capabilities/search/search"));
+const { execute } = listing(await import("#/capabilities/search/execute"));
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec) => find(spec, SEARCH);
 

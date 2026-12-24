@@ -26,6 +26,7 @@ import {
 	seedCompanies,
 	setup,
 } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
@@ -33,8 +34,8 @@ after(teardown);
 const { pool } = await import("#/platform/db");
 const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
 const { withTransaction } = await import("#/platform/db/transaction");
-const { execute, personMatch, probe } = await import(
-	"#/capabilities/search/execute"
+const { execute, personMatch, probe } = listing(
+	await import("#/capabilities/search/execute"),
 );
 const { hitsOf } = await import("#/capabilities/search/phrases");
 const { findPhrases, lookupNames, suggest } = await import(
@@ -76,7 +77,6 @@ const only = (...patterns: string[]): SearchSpec => ({
 async function ranked(spec: SearchSpec): Promise<RankedResult[]> {
 	const out = await execute(spec, null, {}, 1_000, "pool");
 	assert.ok(out.order === "evidence");
-	assert.equal(out.empty?.kind.startsWith("overflow") ?? false, false);
 	return out.results;
 }
 
@@ -658,7 +658,7 @@ describe("一段经历写在两份资料里：试写法、联想、召回与名�
 		const out = await execute(only(word), null, {}, 10, "roster", scope);
 		assert.ok(out.order === "evidence");
 		return {
-			试写法: finding?.people,
+			试写法: finding && "people" in finding ? finding.people : finding,
 			联想: listed.some((s) => s.field === "what" && s.value === word),
 			召回: recalled,
 			名单: out.results.flatMap((r) => r.evidence.map((e) => e.experienceId)),
@@ -704,10 +704,18 @@ test("写坏的正则明确报错，不当成没有人", async () => {
 	};
 	await assert.rejects(execute(broken, null), /坏正则.*优\(.*写不对/s);
 	const tried = await probe(broken, await openSearch());
-	assert.match(tried.conditions[0]?.problem ?? "", /写不对/);
-	assert.equal(tried.total, null);
+	const [unusable] = tried.conditions;
+	assert.ok(unusable && "problem" in unusable);
+	assert.match(unusable.problem, /写不对/);
+	assert.equal(tried.whole, null);
 	const [finding] = await findPhrases("all", ["优("]);
-	assert.match(finding?.problem ?? "", /写不对/);
+	assert.ok(finding && "problem" in finding);
+	assert.match(finding.problem, /写不对/);
+	assert.deepEqual(
+		Object.keys(finding),
+		["pattern", "problem"],
+		"没查成时不带一排 0",
+	);
 });
 
 test("匹配超时明确报错，不当成没有人", async () => {
@@ -797,7 +805,6 @@ describe("试写法的结果会发给查询理解：只列能力写法，其余�
 			descriptionPeople: 1,
 			placePeople: 2,
 			top: [{ name: "云杉建模", people: 2 }],
-			problem: null,
 		});
 		for (const text of [JSON.stringify(finding), JSON.stringify(steps)]) {
 			assert.ok(!text.includes(marker));
@@ -809,10 +816,14 @@ describe("试写法的结果会发给查询理解：只列能力写法，其余�
 	test("只数看得见的人", async () => {
 		const viewer = await account("spruce-viewer", ["合成东区"]);
 		const [finding] = await findPhrases({ account: viewer }, [word]);
-		assert.deepEqual(
-			[finding?.people, finding?.descriptionPeople, finding?.placePeople],
-			[0, 0, 1],
-		);
+		assert.deepEqual(finding, {
+			pattern: word,
+			phrases: 0,
+			people: 0,
+			descriptionPeople: 0,
+			placePeople: 1,
+			top: [],
+		});
 	});
 });
 

@@ -12,6 +12,7 @@ import {
 import { RESULT_MAX } from "#/kernel/search/weights";
 import { person } from "./conditions";
 import { answerChat, judged, ORG, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
@@ -42,7 +43,7 @@ async function savedVerdicts(criterion: string) {
 		where c.kind = 'assess'`);
 	return rows.map((row) => row.output);
 }
-const { execute } = await import("#/capabilities/search/execute");
+const { execute } = listing(await import("#/capabilities/search/execute"));
 const MULTI = "VS-MULTI";
 const ids = Array.from({ length: 15 }, (_, i) => `VS-${i}`);
 const outside = "外部合成组织";

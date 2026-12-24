@@ -24,9 +24,9 @@ import {
 	labelsInSentence,
 	type QueryCondition,
 } from "#/kernel/search/query";
-import { emptyFacets, type SearchOutcome } from "#/kernel/search/result";
+import { listingOf } from "#/kernel/search/result";
 import { emptySpec } from "#/kernel/search/spec";
-import { NOTHING_TO_READ, standingOf } from "#/kernel/search/verification";
+import { standingOf } from "#/kernel/search/verification";
 import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
 import {
 	loadPersonMatch,
@@ -65,17 +65,6 @@ import {
 	validateView,
 } from "./-lib/view-params";
 
-// 保持稳定引用，避免结果返回前反复重绑键盘监听
-const NO_OUTCOME: SearchOutcome = {
-	order: "evidence",
-	verifiable: false,
-	claims: [],
-	results: [],
-	facets: emptyFacets(),
-	total: 0,
-	...NOTHING_TO_READ,
-	empty: null,
-};
 const EMPTY_SPEC = emptySpec();
 
 export const Route = createFileRoute("/s/$turnId")({
@@ -149,13 +138,13 @@ function Workbench() {
 					workspace.requestCopilot({ kind: "focus", text: example })
 			: editSearch;
 	const spec = settledSpec ?? EMPTY_SPEC;
-	const outcome = result ?? NO_OUTCOME;
+	const listing = listingOf(result);
 	const router = useRouter();
-	const picks = usePicks(turnId, outcome, rosterView(view));
+	const picks = usePicks(turnId, listing, rosterView(view));
 	const filters = toFilters(view);
 	const verification = useTurnVerify({
 		turnId,
-		outcome,
+		listing,
 		assessAvailable,
 		filters,
 		viewing: rosterView(view),
@@ -166,7 +155,6 @@ function Workbench() {
 				m ? standingOf(m.verification.claims) : null,
 			),
 	});
-	const { results } = outcome;
 	const failed =
 		!earlier && attemptFault
 			? { fault: attemptFault, onRetry: retryAttempt }
@@ -221,12 +209,14 @@ function Workbench() {
 	});
 	usePublishSelection([...picks.picked.values()]);
 
-	const canMore = canLoadMore(
-		view,
-		view.excluded && outcome.order === "evidence"
-			? outcome.excluded
-			: outcome.total,
-	);
+	const canMore =
+		listing !== null &&
+		canLoadMore(
+			view,
+			view.excluded && listing.order === "evidence"
+				? listing.excluded
+				: listing.total,
+		);
 
 	const conversation =
 		!copilot && (understanding || thread.some((t) => t.said !== null)) ? (
@@ -250,7 +240,7 @@ function Workbench() {
 	const [help, setHelp] = useState(false);
 	const siblings = personId
 		? siblingNavigation(
-				results.map((r) => r.person),
+				picks.rows.map((r) => r.person),
 				personId,
 				(target) => showPerson(navigate, { turnId, view }, target),
 			)
@@ -264,7 +254,7 @@ function Workbench() {
 		onHelp: () => setHelp(true),
 		onPick: picking.enabled ? picks.toggle : undefined,
 		picked: picks.picked.size,
-		results,
+		shownIds: picks.shownIds,
 		personId,
 		turnId,
 		view,
@@ -318,7 +308,7 @@ function Workbench() {
 						onReviseQuery={reviseTo}
 						onSay={say}
 						onStop={(!earlier && stopAttempt) || undefined}
-						outcome={outcome}
+						outcome={result}
 						excluded={view.excluded}
 						verification={verification}
 						picks={picks}
@@ -361,7 +351,7 @@ function Workbench() {
 								: null
 						}
 						earlier={earlier}
-						facets={outcome.facets}
+						facets={listing?.facets ?? null}
 						latestId={latest.id}
 						onViewChange={updateView}
 						turnId={turnId}

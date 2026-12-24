@@ -11,9 +11,9 @@ import {
 	type SearchSpec,
 	withOff,
 } from "./query";
-import type { Matched } from "./trace";
+import type { ColumnValues } from "./trace";
 
-export type Vocabulary = { [K in VocabKey]: readonly Matched[] };
+export type Vocabulary = { [K in VocabKey]: ColumnValues };
 
 const conditionItem = z.object({
 	id: z.string().optional().meta({

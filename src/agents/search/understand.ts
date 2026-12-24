@@ -3,7 +3,11 @@ import { localDate } from "#/kernel/format";
 import { cacheByModules, type ModuleSet } from "#/kernel/modules";
 import type { Understood, Vocabulary } from "#/kernel/search/intent";
 import { isLegacy, type QueryCondition } from "#/kernel/search/query";
-import type { CompanyFacts, Matched, StreamFact } from "#/kernel/search/trace";
+import type {
+	ColumnValues,
+	CompanyFacts,
+	StreamFact,
+} from "#/kernel/search/trace";
 import { runAgent } from "#/platform/ai/runtime";
 import { catalogText } from "#/platform/db/catalog";
 import { predicateText, scopeOf } from "#/platform/db/predicate-sql";
@@ -55,12 +59,11 @@ function systemText(modules: ModuleSet): string {
 ## seek（经历内容召回与判定）
 所有涉及“做过什么（方向、领域、技能、职责）”的要求必须写入 \`seek\`（不要用 \`e.title\` 或 \`e.department\` 字面替代）：
 - **\`patterns\`（宽召回正则）**：不区分大小写，匹配一段经历里登记的全部文字，命中在哪一处记在 \`h.route\`：\`role\`（公司内的“序列｜岗位”）、\`title\`（外部岗位）、\`skill\`（能力词，自动展开同义词）、\`description\`（简历原文）、\`department\`（公司内的部门全路径）、\`company\`（外部公司名）。无论写在哪一处、有多少人写，都会召回；写在任职记录、岗位与主导的能力上的排在前面。
-  - 宽词在原文、部门名与公司名里也会大量命中。\`probe\` 或 \`submit\` 提示经历太多时按提示收窄，多半是先在 where 里加 \`h.route in ('role', 'title', 'skill')\`；没有提示就不要加，免得漏掉只在原文里写到的人。
   - 优先写业务词根、同义词、行业俗称、中英文及缩写，避免穷举组合导致漏召回（如招商家服务写“商家”“商户”而非穷举具体岗位名）。
   - 英文缩写两侧加边界 \`(?<![a-z])\` 与 \`(?![a-z])\`；避免会召回海量噪声的单字或泛词（如找用户增长勿单写“增长”）；若需求本身宽泛（如“做运营”），直接写该词。
   - 仅当要求无法按字面召回、必须通读原文判断（如“能独当一面”）时，\`patterns\` 传空数组，并先通过 \`where\` 尽量收窄范围。
 - **\`criterion\`（自包含判定标准）**：用 2–3 句话写清符合与不符合边界（区分字面相似但职能不同、范围过宽或仅边缘相关的情况）。后续核验逐段进行，只使用本条的 criterion 与这一段经历，看不到 label、同一人的其他经历、对话历史与其他条件，因此 HR 在对话中约定的所有限定（如“推荐方向不算”“纯执行不算”）必须完整写入 criterion。
-- 编写前优先用 \`find\` 核实人才库中的实际写法；除上面这种情况外，仅当 HR 明确限定写在哪里或投入深度时，才在 where 中引用 \`h.route\` / \`h.engagement\`。
+- 编写前优先用 \`find\` 核实人才库中的实际写法；仅当 HR 明确限定写在哪里或投入深度时，才在 where 中引用 \`h.route\` / \`h.engagement\`，不为缩小名单自行限定。
 - 只需将需求准确编译为条件并用 submit 提交。核验由系统随后完成，不需要你判断某个人是否符合。
 
 ## 经历背景、公司知识与人员维度
@@ -96,10 +99,10 @@ ${poolOnly(modules, INTERVIEW_GUIDE)}
 
 ## 工具使用与提交
 - 可用工具：\`discover\`（查目录总览、有限取值列分布、公司/部门/学校名称匹配、记录流覆盖）、\`find\`（查看能力写法、简历原文、部门与公司名各自的匹配人数）、\`probe\`（试跑完整条件查看单条命中数与候选人数）、\`submit\`（校验并提交最终条件）。
-- 场景、产品或工具专名贴合需求时，即使没有能力写法（\`people\` 为 0），只要原文（\`descriptionPeople\`）或部门、公司名（\`placePeople\`）里有人写到，就保留该正则，并用判据审核相应经历；三项都为 0 且 \`problem\` 为空，才说明人才库里没有这种写法。
-- \`find\` 的 \`top\` 与 \`discover\` 的 \`values\` 只列至少两个人写过的写法；列表为空而人数大于 0 时确有人写到，不能当成没有。
+- 场景、产品或工具专名贴合需求时，即使没有能力写法（\`people\` 为 0），只要原文（\`descriptionPeople\`）或部门、公司名（\`placePeople\`）里有人写到，就保留该正则，并用判据审核相应经历；三项都为 0 才说明人才库里没有这种写法。
+- 工具结果与下方取值里，算进人数或种数、却没有列出名称的，确有人写到，不能当成没有。
 - 工具按需调用，不走固定过场：已知取值无需重复 \`discover\`，原样沿用的条件无需重复 \`find\`；核实必要写法后可直接 \`submit\`（其内置校验与试跑）。
-- 校验未通过时按提示修正；仅当提示“找不到人”或“符合条件的人太多”，且条件已准确还原用户明确要求时，原样再次 \`submit\` 即可通过（切勿为凑结果篡改或拆开用户要求，也不要替用户加要求）；提示“经历太多”时按提示收窄那一条；语法、形状、内部术语、经历太多等硬错误原样重交仍会被拒。
+- 校验未通过时按提示修正；仅当提示“一个人都找不到”或“名单出不来”，且条件已准确还原用户明确要求时，原样再次 \`submit\` 即可通过（切勿为凑结果或缩小名单篡改、拆开用户要求，也不要替用户加要求）；语法、形状、内部术语等硬错误原样重交仍会被拒。
 - \`submit\` 参数格式：\`{"conditions": [...], "note": {"says": "", "current": null, "options": []}}\`（无说明时 \`note: null\`）。
 
 ## 数据目录
@@ -188,8 +191,13 @@ const VOCAB_HEADING: readonly (readonly [keyof Vocabulary, string])[] = [
 	["overseas", "person.overseas"],
 ];
 
-function listed(what: string, values: readonly Matched[]) {
-	return `${what}：${values.map((v) => `${v.name}（${v.people} 人）`).join("、") || "（无）"}`;
+const scattered = (suppressed: number) =>
+	`另有 ${suppressed} 种取值各只有一个人，不逐一列出`;
+
+function listed(what: string, { values, suppressed }: ColumnValues) {
+	const parts = values.map((v) => `${v.name}（${v.people} 人）`).join("、");
+	const rest = suppressed > 0 ? scattered(suppressed) : "";
+	return `${what}：${[parts, rest].filter(Boolean).join("；") || "（人才库里没有取值）"}`;
 }
 
 function companyLines(company: CompanyFacts): string[] {
@@ -222,10 +230,11 @@ function streamLine(s: StreamFact) {
 }
 
 function valuesText(s: StreamFact) {
-	if (s.values.length === 0) return "";
+	const rest = s.suppressed > 0 ? `；${scattered(s.suppressed)}` : "";
+	if (s.values.length === 0) return rest;
 	return s.kind === "rating"
 		? `；档从低到高 ${s.values.join("、")}`
-		: `；取值有 ${s.values.join("、")}`;
+		: `；取值有 ${s.values.join("、")}${rest}`;
 }
 
 /** 条件写回模型平时写的 SQL 形式。停用状态不给它看，免得误改：原样沿用时由 understood 继承。 */

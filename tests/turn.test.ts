@@ -20,6 +20,7 @@ import {
 	setup,
 	violates,
 } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
@@ -35,7 +36,7 @@ const {
 const { followCompile, launchCompile, stopCompile } = await import(
 	"#/agents/search/runner"
 );
-const { search } = await import("#/capabilities/search/search");
+const { search } = listing(await import("#/capabilities/search/search"));
 const { readSearchTurn } = await import("#/capabilities/search/turns");
 const { actorOf } = await import("#/platform/auth/access");
 const { db, pool } = await import("#/platform/db");
@@ -230,14 +231,15 @@ describe("补充需求", () => {
 			["合成新任务", null, "working"],
 		);
 		const unready = await readSearchTurn(asOwner, turnId, 10);
-		assert.deepEqual(
-			[unready.status, unready.total, unready.people],
-			["working", null, []],
+		assert.equal(unready.status, "working");
+		assert.ok(
+			!("total" in unready) && !("people" in unready),
 			"条件还没整理出来，不能报成 0 人",
 		);
 		await settle(turnId);
 		const ready = await readSearchTurn(asOwner, turnId, 10);
 		assert.equal(ready.status, "ready");
+		assert.ok("total" in ready);
 		assert.equal(typeof ready.total, "number");
 		assert.equal((await row())?.status, null);
 		assert.ok((await row())?.spec);
@@ -725,6 +727,7 @@ describe("旧条件换不成现在的写法", () => {
 		assert.equal(outcome.total, 0);
 		assert.deepEqual((await loadTurn(turnId))?.spec, { conditions: legacy });
 		const read = await readSearchTurn(asOwner, turnId, 10);
+		assert.ok("total" in read);
 		assert.deepEqual([read.conditions, read.people], [[], []]);
 		assert.equal(read.total, 0);
 	});

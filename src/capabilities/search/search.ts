@@ -17,8 +17,10 @@ import type { RosterView, SearchFilters } from "#/kernel/search/params";
 import type { SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome, Suggestion } from "#/kernel/search/result";
 import type {
+	ColumnValues,
 	Matched,
 	NameFinding,
+	PatternCount,
 	PatternFinding,
 } from "#/kernel/search/trace";
 import { RESULT_PAGE } from "#/kernel/search/weights";
@@ -51,8 +53,6 @@ const ABILITY_ROUTES = sql.join(
 	sql`, `,
 );
 
-type Tested = Omit<PatternFinding, "pattern" | "problem">;
-
 /**
  * 与正式检索读同一份文字。结果会发给查询理解：能写出来的只有几个人都写过的任职记录、岗位与技能，
  * 简历原文、部门与公司只报人数。
@@ -66,7 +66,7 @@ export async function findPhrases(
 		for (const pattern of new Set(patterns)) {
 			const found = await matching(store, async () => {
 				await store.execute(sql`select '' ~* ${pattern}`);
-				const { rows } = await store.execute<Tested>(sql`
+				const { rows } = await store.execute<PatternCount>(sql`
 					with hit as materialized (
 						select p.text, ep.route, e.person_id
 						from phrase p
@@ -87,21 +87,9 @@ export async function findPhrases(
 							from ${describedIn(sql`e.description ~* ${pattern}`)}) as "descriptionPeople",
 						count(distinct person_id) filter (where route in ('department', 'company'))::int as "placePeople"
 					from hit`);
-				return rows[0];
+				return rows[0] as PatternCount;
 			});
-			out.push(
-				"problem" in found || !found.value
-					? {
-							pattern,
-							phrases: 0,
-							people: 0,
-							descriptionPeople: 0,
-							placePeople: 0,
-							top: [],
-							problem: "problem" in found ? found.problem : null,
-						}
-					: { pattern, ...found.value, problem: null },
-			);
+			out.push({ pattern, ...("problem" in found ? found : found.value) });
 		}
 		return out;
 	});
@@ -157,7 +145,7 @@ export async function valuesOf(
 	relation: string,
 	column: string,
 	stream?: string,
-): Promise<Matched[]> {
+): Promise<ColumnValues> {
 	const declared = columnOf(relation, column);
 	const col = sql`t.${sql.identifier(column)}`;
 	const rank = rankOf(relation, column);
@@ -168,27 +156,34 @@ export async function valuesOf(
 	const closed =
 		declared?.values === "closed" ||
 		(declared?.values === "ordinal" && Boolean(scaleStream));
+	const least = closed ? 1 : BLIND_MIN_PEOPLE;
 	const value =
 		declared?.type === "text[]"
 			? sql`unnest(${col})`
 			: sql`(values (${col}::text))`;
-	const { rows } = await store.execute<Matched>(sql`
-		select v.name, count(distinct t.person_id)::int as people
-		from ${sql.identifier(catalogSchema())}.${sql.identifier(relation)} t
-		cross join lateral ${value} as v(name)
-		where v.name is not null and v.name not in (${sql.join(
-			["", ...NOT_A_VALUE].map((v) => sql`${v}`),
-			sql`, `,
-		)}) ${stream ? sql`and t.stream = ${stream}` : sql``}
-		${
-			scaleStream
-				? sql`and exists (select from ${sql.identifier(catalogSchema())}.scale s where s.stream = ${scaleStream} and s.value = v.name)`
-				: sql``
-		}
-		group by 1
-		${closed ? sql`` : sql`having count(distinct t.person_id) >= ${BLIND_MIN_PEOPLE}`}
-		order by ${rank ? sql`min(t.${sql.identifier(rank)}), ` : sql``}people desc, name`);
-	return rows;
+	const { rows } = await store.execute<ColumnValues>(sql`
+		with named as (
+			select v.name, count(distinct t.person_id)::int as people,
+				${rank ? sql`min(t.${sql.identifier(rank)})` : sql`0`} as rank
+			from ${sql.identifier(catalogSchema())}.${sql.identifier(relation)} t
+			cross join lateral ${value} as v(name)
+			where v.name is not null and v.name not in (${sql.join(
+				["", ...NOT_A_VALUE].map((v) => sql`${v}`),
+				sql`, `,
+			)}) ${stream ? sql`and t.stream = ${stream}` : sql``}
+			${
+				scaleStream
+					? sql`and exists (select from ${sql.identifier(catalogSchema())}.scale s where s.stream = ${scaleStream} and s.value = v.name)`
+					: sql``
+			}
+			group by 1
+		)
+		select
+			coalesce(json_agg(json_build_object('name', name, 'people', people)
+				order by rank, people desc, name) filter (where people >= ${least}), '[]') as values,
+			count(*) filter (where people < ${least})::int as suppressed
+		from named`);
+	return rows[0] as ColumnValues;
 }
 
 const VOCAB_COLUMN: Record<
@@ -205,7 +200,7 @@ const VOCAB_COLUMN: Record<
 
 export async function vocabulary(scope: Scope): Promise<Vocabulary> {
 	return withCorpusSnapshot(scope, async (store) => {
-		const vocab = {} as { [K in VocabKey]: Matched[] };
+		const vocab = {} as Vocabulary;
 		for (const key of VOCAB_KEYS) {
 			const { relation, column } = VOCAB_COLUMN[key];
 			vocab[key] = await valuesOf(store, relation, column);

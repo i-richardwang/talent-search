@@ -4,13 +4,14 @@ import { UI_ORIGIN } from "#/kernel/audit";
 import type { QueryCondition, SearchSpec } from "#/kernel/search/query";
 import type { VerifyWindow } from "#/kernel/search/verification";
 import { answerChat, judged, ModelFault, OWNER, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
 const { createTurn, settleCompile } = await import(
 	"#/capabilities/search/turn-store"
 );
-const { execute } = await import("#/capabilities/search/execute");
+const { execute } = listing(await import("#/capabilities/search/execute"));
 const { loadVerificationPlan, queueHashOf, selectFrom } = await import(
 	"#/capabilities/search/verify"
 );

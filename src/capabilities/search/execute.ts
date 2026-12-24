@@ -24,7 +24,6 @@ import {
 import {
 	type Evidence,
 	emptyFacets,
-	type Facets,
 	type RankedResult,
 	type ResultPerson,
 	type SearchOutcome,
@@ -110,10 +109,6 @@ export function placeLike(
 			? [sql`e.company`]
 			: [sql`e.department`, sql`e.department_path`],
 	);
-}
-
-function noOne(): { results: []; facets: Facets; total: number } {
-	return { results: [], facets: emptyFacets(), total: 0 };
 }
 
 const RESULT_COLUMNS = {
@@ -646,11 +641,13 @@ export async function execute(
 	const roles = rolesOf(spec);
 	const { claims } = roles;
 	const verifiable = criteria(spec).length > 0;
-	const nothing = (empty: EmptyReason): SearchOutcome => ({
+	const nobody = (empty: EmptyReason): SearchOutcome => ({
 		order: "evidence",
 		verifiable,
 		claims,
-		...noOne(),
+		results: [],
+		facets: emptyFacets(),
+		total: 0,
 		...NOTHING_TO_READ,
 		empty,
 	});
@@ -664,16 +661,12 @@ export async function execute(
 		const ids = spec.conditions
 			.filter((_, i) => Boolean(ready.problems[i]?.disabledModule))
 			.map((c) => c.id);
-		if (ids.length > 0) return nothing({ kind: "disabledConditions", ids });
-		if (active(roles) === 0) return nothing(inactiveReason(spec));
+		if (ids.length > 0) return nobody({ kind: "disabledConditions", ids });
+		if (active(roles) === 0) return nobody(inactiveReason(spec));
 		const found = await restricted(store, () =>
 			evaluate(store, ready, roles, filters),
 		);
-		if (found.kind === "overflowEvidence") return nothing(found);
-		if (found.kind === "overflowPopulation")
-			return claims.length > 0
-				? nothing(found)
-				: { order: "person", claims: [], ...noOne(), empty: found };
+		if (found.kind !== "ranked") return { order: "unlisted", overflow: found };
 		return present(store, ready, found, spec, roles, { filters, limit, view });
 	});
 }
@@ -923,19 +916,19 @@ export async function personMatch(
 	return matchOf(personId);
 }
 
-type ConditionProbe = {
-	id: string;
-	people: number | null;
-	problem: string | null;
-};
+type Tried = { people: number } | { problem: string };
+
+/** 整份条件合起来：圈出多少人；人或经历太多、列不出名单；或每条单独都跑得动、合起来没跑成。 */
+export type Whole =
+	| { total: number }
+	| { overflow: Overflow }
+	| { problem: string };
 
 type ProbeResult = {
-	conditions: ConditionProbe[];
-	total: number | null;
-	/** 人或经历太多、列不出名单的原因；这时 total 为空，不是没有人。 */
-	overflow: Overflow | null;
-	/** 每条单独都跑得动、合起来没跑成的原因。 */
-	problem: string | null;
+	/** 停用的条件不试。 */
+	conditions: ({ id: string } & Tried)[];
+	/** 有条件没跑成，或没有启用的条件时，合起来没有意义，为 null。 */
+	whole: Whole | null;
 };
 
 export async function probe(
@@ -950,31 +943,27 @@ export async function probe(
 			ready.all,
 			sql`count(distinct s.person_id)::int`,
 		);
-		const conditions = spec.conditions.map((c, i): ConditionProbe => {
+		const conditions = spec.conditions.flatMap(({ id }, i) => {
+			const unusable = ready.problems[i];
+			if (unusable) return [{ id, problem: unusable.text }];
 			const n = counts[i];
-			return {
-				id: c.id,
-				people: n && "value" in n ? n.value : null,
-				problem:
-					ready.problems[i]?.text ?? (n && "problem" in n ? n.problem : null),
-			};
+			if (!n) return [];
+			return ["value" in n ? { id, people: n.value } : { id, ...n }];
 		});
-		if (conditions.some((c) => c.problem !== null) || active(roles) === 0)
-			return { conditions, total: null, overflow: null, problem: null };
+		if (conditions.some((c) => "problem" in c) || active(roles) === 0)
+			return { conditions, whole: null };
 		const tried = await attempted(store, () =>
 			evaluate(store, ready, roles, {}),
 		);
-		if ("problem" in tried)
-			return { conditions, total: null, overflow: null, ...tried };
+		if ("problem" in tried) return { conditions, whole: tried };
 		const found = tried.value;
-		return found.kind === "ranked"
-			? {
-					conditions,
-					total: found.queue.length,
-					overflow: null,
-					problem: null,
-				}
-			: { conditions, total: null, overflow: found, problem: null };
+		return {
+			conditions,
+			whole:
+				found.kind === "ranked"
+					? { total: found.queue.length }
+					: { overflow: found },
+		};
 	});
 }
 

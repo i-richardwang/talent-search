@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import type { DeriveRefresh } from "#/capabilities/corpus/derive";
 import { claim } from "./conditions";
 import { answerChat, answerCorpusStep, OUTAGE, seed, setup } from "./fixture";
+import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
@@ -13,7 +14,9 @@ const { corpusSolver } = await import("#/agents/corpus/solver");
 const { SYSTEM: EXTRACT_SYSTEM } = await import(
 	"#/capabilities/corpus/extract"
 );
-const { findPhrases, search } = await import("#/capabilities/search/search");
+const { findPhrases, search } = listing(
+	await import("#/capabilities/search/search"),
+);
 const { personDetail } = await import("#/capabilities/people/data");
 
 beforeEach(async () => {
@@ -110,7 +113,7 @@ test("抽取答不出记为未能作答；答不出与空抽取都照样搜得�
 	assert.deepEqual(await routes("E2"), ["title"]);
 	const found = await findPhrases("all", ["答不出样例", "空抽取样例"]);
 	assert.deepEqual(
-		found.map((finding) => finding.descriptionPeople),
+		found.map((one) => "people" in one && one.descriptionPeople),
 		[1, 1],
 	);
 });
