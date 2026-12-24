@@ -27,6 +27,7 @@ import {
 import {
 	type ClaimStanding,
 	claimStanding,
+	NOTHING_TO_READ,
 	needsVerification,
 	personScore,
 	personStatusOf,
@@ -499,29 +500,25 @@ export function queueOrder(
 	return queue.sort(inQueue);
 }
 
-/** 名单、不符的人与核验进度，全部由核验先后那一份分出来。 */
 export function rosterOf(queue: readonly Ranked[]): {
 	roster: Ranked[];
-	excluded: Ranked[];
 	reading: Reading;
 } {
-	const standing = (wanted: Standing) =>
-		queue.filter((r) => r.standing === wanted);
-	const unsettled = (rows: readonly Ranked[]) =>
-		rows.filter((r) => r.unsettled).length;
-	const frontier = queue.slice(0, VERIFY_FRONTIER);
-	const excluded = standing("excluded");
-	return {
-		roster: standing("confirmed").sort(inRoster),
-		excluded,
-		reading: {
-			excluded: excluded.length,
-			unread: standing("unread").length,
-			remaining: unsettled(queue),
-			frontier: frontier.length,
-			frontierUnread: unsettled(frontier),
-		},
+	const roster: Ranked[] = [];
+	const reading: Reading = {
+		...NOTHING_TO_READ,
+		frontier: Math.min(queue.length, VERIFY_FRONTIER),
 	};
+	for (const [index, row] of queue.entries()) {
+		if (row.standing === "confirmed") roster.push(row);
+		else if (row.standing === "excluded") reading.excluded++;
+		else reading.unread++;
+		if (row.unsettled) {
+			reading.remaining++;
+			if (index < reading.frontier) reading.frontierUnread++;
+		}
+	}
+	return { roster: roster.sort(inRoster), reading };
 }
 
 const PER_CLAIM = "\u0001";

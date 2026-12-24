@@ -13,7 +13,7 @@ const {
 	Outlet,
 	RouterProvider,
 } = await import("@tanstack/react-router");
-const { refreshRoute, refreshSection } = await import("#/routes/-lib/refresh");
+const { refreshSection } = await import("#/routes/-lib/refresh");
 
 let host: HTMLElement;
 let root: Root;
@@ -87,36 +87,19 @@ async function open() {
 	return { calls, gates, refreshing, router, seen };
 }
 
-test("重取一条路由：新数据换上页面之后才算完成，慢的时候不提前返回；开着的下级不跟着重取", async () => {
-	const { calls, gates, refreshing, router, seen } = await open();
-	const { done, running } = await refreshing(() =>
-		refreshRoute(router, "/list"),
-	);
-	assert.equal(calls.list, 2);
-	assert.deepEqual(done, {}, "数据还没回来，不能算完成");
-	assert.equal(seen(), "名单 1档案 1", "等的时候旧内容留着");
-	await act(async () => {
-		gates[0]?.resolve();
-		await running();
-	});
-	assert.deepEqual(done.data, 2);
-	assert.equal(seen(), "名单 2档案 1");
-	assert.equal(calls.detail, 1);
-});
-
 test("连着重取两次：每一次完成时页面都不比它发起时旧", async () => {
 	const { gates, refreshing, router, seen } = await open();
 	for (const expected of [2, 3]) {
 		const { done, running } = await refreshing(() =>
-			refreshRoute(router, "/list"),
+			refreshSection(router, "/list"),
 		);
 		assert.deepEqual(done, {});
 		await act(async () => {
-			gates.at(-1)?.resolve();
+			for (const gate of gates) gate.resolve();
 			await running();
 		});
 		assert.deepEqual(done.data, expected);
-		assert.equal(seen(), `名单 ${expected}档案 1`);
+		assert.equal(seen(), `名单 ${expected}档案 ${expected}`);
 	}
 });
 

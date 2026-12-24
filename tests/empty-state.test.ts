@@ -32,13 +32,11 @@ function run(
 		composer = "sentence",
 		ai = true,
 		legacy = [],
-		verify = true,
 		pick = "next",
 	}: {
 		composer?: Composer;
 		ai?: boolean;
 		legacy?: string[];
-		verify?: boolean;
 		/** 点哪一个按钮。 */
 		pick?: "next" | "also";
 	} = {},
@@ -50,7 +48,6 @@ function run(
 	let changed: Partial<View> | undefined;
 	let revised: QueryCondition[] | undefined;
 	let said: string | undefined;
-	let looked = 0;
 
 	const copy = emptyState(
 		typeof reason === "function" ? reason(conditions) : reason,
@@ -68,11 +65,6 @@ function run(
 					said = text;
 				},
 			}),
-			...(verify && {
-				onVerifyMore: () => {
-					looked++;
-				},
-			}),
 		},
 	);
 	const picked = copy[pick];
@@ -80,7 +72,7 @@ function run(
 	const shown = [copy.title, copy.hint, label(copy.next), label(copy.also)];
 	assert.doesNotMatch(shown.join(""), MECHANISM);
 	assert.deepEqual(internalWordsIn(shown.join("\n")), []);
-	return { ...copy, conditions, changed, revised, said, looked };
+	return { ...copy, conditions, changed, revised, said };
 }
 
 const label = (next: EmptyNext | null | undefined) =>
@@ -313,39 +305,11 @@ describe("旧条件换不成现在的写法", () => {
 	});
 });
 
-describe("读过的人都不符", () => {
-	const allExcluded = (remaining: number): EmptyReason => ({
-		kind: "allExcluded",
-		excluded: 150,
-		remaining,
-	});
-
-	test("后面还有人没看：接着看下一批，也能先看看不符的人", () => {
-		const s = run(allExcluded(1200), "算法");
-		assert.equal(s.title, "核验过的 150 人都不符合");
-		assert.match(s.hint, /还有 1,200 人没看/);
-		assert.equal(label(s.next), "接着看");
-		assert.equal(s.looked, 1);
-		assert.equal(s.changed, undefined);
-		assert.equal(label(s.also), "查看 150 人不符");
-	});
-
-	test("都看过了，或现在不能核验：请 HR 把要求说得宽一点，仍能看不符的人", () => {
-		for (const s of [
-			run(allExcluded(0), "算法"),
-			run(allExcluded(1200), "算法", { verify: false }),
-		]) {
-			assert.equal(s.next?.kind, "say");
-			assert.equal(s.looked, 0);
-			assert.equal(s.also?.kind, "act");
-		}
-	});
-
-	test("查看不符的人只换看哪一份名单，条件与筛选都不动", () => {
-		const s = run(allExcluded(0), "算法", { pick: "also" });
-		assert.deepEqual(s.changed, { excluded: true });
-		assert.equal(s.revised, undefined);
-	});
+test("确认没有匹配人选时，引导放宽条件", () => {
+	const s = run({ kind: "noMatches" }, "算法");
+	assert.equal(s.title, "没有找到符合要求的人选");
+	assert.equal(s.next?.kind, "say");
+	assert.equal(s.also, undefined);
 });
 
 describe("其余情形", () => {

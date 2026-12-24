@@ -101,20 +101,15 @@ const VERIFYING: TurnVerification = {
 	abort: () => {},
 	available: true,
 	busy: true,
-	failed: false,
-	hasMore: false,
+	problem: null,
 	progress: { confirmed: 3, done: 48, excluded: 45, failed: 0, total: 150 },
-	rechecking: new Set(),
-	retry: () => {},
-	reverifyPerson: () => {},
 	verifyMore: () => {},
+	refreshList: null,
 };
 
 const UNFINISHED: TurnVerification = {
 	...VERIFYING,
 	busy: false,
-	failed: true,
-	hasMore: true,
 	progress: null,
 };
 
@@ -209,7 +204,7 @@ function Empties() {
 								<List
 									outcome={
 										reason.kind === "filtered" ||
-										reason.kind === "allExcluded" ||
+										reason.kind === "noMatches" ||
 										reason.kind === "unmet"
 											? { ...EMPTY_OUTCOME, empty: reason }
 											: { order: "unlisted", reason }
@@ -260,8 +255,8 @@ function Usage() {
 				</div>
 			</Example>
 			<Example
-				description="有人没读成时，重试只补没读完的人；不想等也可以直接接着看后面的人，不符的人随时能查看。"
-				title="没核验完"
+				description="有候选人尚未确定是否符合时，保留当前名单，允许继续搜索。"
+				title="继续搜索"
 			>
 				<div className="w-full">
 					<List
@@ -312,7 +307,7 @@ export function ResultListPage() {
 					"选择框一直在；按住 Shift 点选择框连选，Esc 清空已选。批量操作用选择非空时才出现的 Toolbar。",
 					`改筛选时旧名单留在原地调到六成；换问题时旧名单撤下，${SKELETON_DELAY / 1000} 秒后换成同形的占位行，表头说在做什么，等过 ${ELAPSED_SHOW_AFTER_MS / 1000} 秒写出秒数。`,
 					"列表不静默截断：说明已显示数、总数、排序和加载上限。",
-					"核验进行时表头写进度，名单每隔几秒补上新确认的人；不符的人收在「查看 N 人不符」里，点开用同一份列表看。没核验完时「重试未完成」和「接着看」各自可点。",
+					"核验时名单陆续加入确认的人。尚未确定是否符合的人单独计数，加分项只影响排序。",
 					"空态成因由检索层判定，这里为每种原因写出结论和下一步；理解失败不是空名单。",
 				],
 				usage: `<ResultList\n  outcome={outcome}\n  picks={usePicks(turnId, outcome)}\n  spec={spec}\n  turnId={turnId}\n  …\n/>`,

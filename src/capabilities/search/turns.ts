@@ -24,7 +24,7 @@ export const searchUrl = (turnId: string) => `/s/${turnId}`;
 
 /** 名单口径对助手与外部令牌的统一说明。 */
 export const ROSTER_NOTE =
-	"must 与 exclude 要读过经历才定去留：people 与 total 只含读完经历、确认留下的人，excluded 是读过后确认不符的人数，unread 是还定不了去留的人数，不能把 unread 当作不符，也不能说成没有这样的人；remaining 是还可以接着读经历的人数，含已在名单上、只差加分项没读完的；frontier 是自动核验覆盖的人数，frontierUnread 是其中还没读完的。status 为 ready 只表示需求已整理成条件，不表示人都读完了，读没读完看 unread 与 remaining。每人的 verification.status：fit 已确认符合，borderline 部分相关或有出入；只有加分项要读经历时人人都在名单上，pending 为还没读完、neutral 为没有命中加分项。claims 逐条给出结论、分数、简历原文摘录 quote 与理由 reason。";
+	"people 与 total 只包含已确认留在名单的人。unread 是去留未定的人数，大于 0 时不能断言没有合适人选，可在搜索页继续搜索。remaining 包含 unread 及只差加分项的人，只有加分项未完成时名单已确定，排序仍可能更新。ready 只表示条件已整理好。每人的 verification.status：fit 符合，borderline 有出入；仅加分项需要核验时，pending 表示尚未读完，neutral 表示未命中加分项。claims 提供逐条结论、分数、原文摘录 quote 与理由 reason。";
 
 /** 名单出不来、条件还没整理出来与没有人分开说。 */
 export const TOTAL_NOTE =
@@ -37,7 +37,7 @@ const faultText = (fault: AttemptFault) =>
  * 读取本人的一次搜索：条件、理解说明、进度与排在前面的人。只认发起人本人，
  * 管理员也读不到别人的搜索；结果按搜索链发起人的数据范围检索。
  */
-export async function readSearchTurn(
+export async function loadSearchTurn(
 	actor: Actor,
 	turnId: string,
 	limit: number,
@@ -50,7 +50,7 @@ export async function readSearchTurn(
 	const outcome = turn.spec
 		? await search(turn.spec, head.id, {}, limit)
 		: null;
-	return {
+	const result = {
 		turnId,
 		url: searchUrl(turnId),
 		title: head.title ?? labelsInSentence(conditions),
@@ -68,18 +68,27 @@ export async function readSearchTurn(
 			: outcome && {
 					total: outcome.total,
 					...(outcome.order === "evidence" && {
-						excluded: outcome.excluded,
 						unread: outcome.unread,
 						remaining: outcome.remaining,
-						frontier: outcome.frontier,
-						frontierUnread: outcome.frontierUnread,
 					}),
 					people: peopleOf(outcome, actor, limit),
 				}),
 	};
+	return {
+		result,
+		needsFrontier: outcome?.order === "evidence" && outcome.frontierUnread > 0,
+	};
 }
 
-/** 本人某次搜索里单独一个人的结论与依据；不是本人的搜索，或他已不是候选人时为 null。 */
+export async function readSearchTurn(
+	actor: Actor,
+	turnId: string,
+	limit: number,
+) {
+	return (await loadSearchTurn(actor, turnId, limit)).result;
+}
+
+/** 本人某次搜索里单独一个人的结论与依据；不是本人的搜索，或他已不在名单中时为 null。 */
 export function matchInTurn(
 	ownerId: string,
 	turnId: string,
@@ -99,7 +108,7 @@ export const readPersonMatch = defineQuery({
 	privacy: "workspace",
 	channels: ["ui"],
 	description:
-		"单独读取一个人在我的某次搜索里的核验结论与依据；不是我的搜索，或他已不在候选人里时为空。",
+		"单独读取一个人在我的某次搜索里的核验结论与依据；不是我的搜索，或他已不在名单中时为空。",
 	input: z.object({
 		turnId: z.string(),
 		filters: z.custom<SearchFilters>(),

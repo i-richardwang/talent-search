@@ -1,19 +1,12 @@
 import "@tanstack/react-start/server-only";
 import { saveVerdicts } from "#/capabilities/search/judged";
-import { verdictKey } from "#/capabilities/search/verdict";
 import {
 	loadVerificationPlan,
 	type PlannedClaim,
 	type VerificationPlan,
 	type VerifySelection,
 } from "#/capabilities/search/verify";
-import {
-	concurrently,
-	type Gate,
-	gate,
-	lanes,
-	type Seats,
-} from "#/kernel/concurrent";
+import { type Gate, gate } from "#/kernel/concurrent";
 import type { SearchFilters } from "#/kernel/search/params";
 import {
 	claimsVerified,
@@ -31,6 +24,7 @@ import {
 	judgedOf,
 	sharedRedactor,
 } from "./assess";
+import { reportAssessment } from "./assessment-metrics";
 
 type Watch = {
 	signal?: AbortSignal;
@@ -38,50 +32,18 @@ type Watch = {
 	onProgress?: (progress: VerifyProgress, window?: VerifyWindow) => void;
 };
 
-type Verification = {
-	ready: true;
-	run: (watch?: Watch) => Promise<VerifyCounts>;
-	/** 不打算开始了：让出已经排上的位置。 */
-	cancel: () => void;
-};
-
-/** 同一个人的重新核验按到达的先后排队：先点的先写完，不会反过来盖住后点的那一次。 */
-const rereads = lanes();
-
-/**
- * 取好要读的经历，等调用方开始。重新核验在取数之前就排好队，取数快慢不改变先后；
- * 拿到之后必须 run 或 cancel，否则后来的人一直等着。
- */
 export async function openVerification(
 	ownerId: string,
 	turnId: string,
 	selection: VerifySelection,
 	filters?: SearchFilters,
-): Promise<Verification | { ready: false } | null> {
-	const seats =
-		selection.mode === "people" && selection.force
-			? rereads(selection.personIds)
-			: undefined;
-	const cancel = () => seats?.leave();
-	try {
-		const plan = await loadVerificationPlan(
-			ownerId,
-			turnId,
-			selection,
-			filters,
-		);
-		if (plan?.ready)
-			return {
-				ready: true,
-				run: (watch = {}) => verifyPlan(plan, watch, seats).finally(cancel),
-				cancel,
-			};
-		cancel();
-		return plan;
-	} catch (error) {
-		cancel();
-		throw error;
-	}
+) {
+	const plan = await loadVerificationPlan(ownerId, turnId, selection, filters);
+	if (!plan?.ready) return plan;
+	return {
+		ready: true as const,
+		run: (watch: Watch = {}) => verifyPlan(plan, watch),
+	};
 }
 
 export async function verifyTurn(
@@ -190,7 +152,6 @@ class Reader {
 
 type Outcome = "confirmed" | "excluded" | "failed";
 type Finished = readonly [Reader, Outcome];
-type Entry = SegmentVerdict & { criterion: string; content: string };
 
 type Pass = {
 	version: string;
@@ -256,7 +217,6 @@ function passOf(
 async function verifyPlan(
 	plan: VerificationPlan,
 	{ signal, onProgress }: Watch,
-	seats: Seats | undefined,
 ): Promise<VerifyCounts> {
 	const { people, settled, window } = plan;
 	const cached = settled.confirmed + settled.excluded;
@@ -279,9 +239,7 @@ async function verifyPlan(
 		);
 	});
 	onProgress?.({ ...progress }, window);
-	await (seats
-		? rereadEach([...unfinished], pass, seats)
-		: readInBatches([...unfinished], pass));
+	await readInBatches([...unfinished], pass);
 	// 密钥不对时余下的人没有再问，也算没读成。
 	if (!pass.cancelled())
 		pass.finish([...unfinished].map((reader) => [reader, "failed"]));
@@ -292,28 +250,17 @@ async function verifyPlan(
 	};
 }
 
-/**
- * 读一批。keep 把结论留下来并交回最终作数的那一份；没有结论的段记在本人头上。
- * 自己不抛错：调用方不要了，没答完的段原样留着，其余的错都算这几个人没读成。
- */
 async function readBatch(
 	batch: readonly Ask[],
 	pass: Pass,
-	keep: (entries: Entry[]) => Promise<SegmentVerdict[]>,
-	{
-		isolated,
-		onSettled,
-	}: {
-		isolated?: boolean;
-		onSettled?: (rosterChanged: boolean) => void;
-	} = {},
+	onSettled: (rosterChanged: boolean) => void,
 ) {
 	const at = batch[0]?.at ?? 0;
 	const criterion = pass.criteria[at] ?? "";
 	const left = new Set(batch);
 	const leave = (asks: readonly Ask[], rosterChanged = false) => {
 		for (const ask of asks) if (left.delete(ask)) ask.reader.inFlight--;
-		onSettled?.(rosterChanged);
+		onSettled(rosterChanged);
 	};
 	for (const ask of batch) ask.reader.dispatch(ask);
 	try {
@@ -327,13 +274,18 @@ async function readBatch(
 					ask.reader.fail();
 					return [];
 				});
-				const kept = await keep(
+				const kept = await saveVerdicts(
 					judged.map(({ ask, result }) => ({
 						content: ask.content,
 						criterion,
 						...result,
 					})),
-				);
+					pass.version,
+					{ redactShared: pass.redactShared },
+				).catch((error) => {
+					reportAssessment({ writeFailed: judged.length });
+					throw error;
+				});
 				let rosterChanged = false;
 				for (const [i, { ask }] of judged.entries()) {
 					const result = kept[i];
@@ -346,7 +298,6 @@ async function readBatch(
 				signal: pass.signal,
 				limit: pass.limit,
 				onDenied: pass.deny,
-				isolated,
 			},
 		);
 	} catch {
@@ -361,8 +312,6 @@ async function readInBatches(readers: readonly Reader[], pass: Pass) {
 	const running = new Set<Ask[]>();
 	const started = new Set<number>();
 	let changed = Promise.withResolvers<void>();
-	const keep = (entries: Entry[]) =>
-		saveVerdicts(entries, pass.version, { redactShared: pass.redactShared });
 	for (;;) {
 		while (running.size < pass.width && !pass.signal.aborted) {
 			const batch = nextBatch(readers, pass.order, running, started);
@@ -380,7 +329,7 @@ async function readInBatches(readers: readonly Reader[], pass: Pass) {
 				if (running.size < pass.width) changed.resolve();
 			};
 			running.add(batch);
-			void readBatch(batch, pass, keep, { onSettled }).finally(() => {
+			void readBatch(batch, pass, onSettled).finally(() => {
 				running.delete(batch);
 				changed.resolve();
 			});
@@ -418,51 +367,4 @@ function nextBatch(
 		const batch = byHead.get(ask);
 		if (batch) return batch;
 	}
-}
-
-function rereadEach(readers: readonly Reader[], pass: Pass, seats: Seats) {
-	return concurrently(readers, pass.width, (reader) =>
-		seats
-			.run(reader.personId, () => reread(reader, pass), pass.signal)
-			.catch((error) => {
-				if (!pass.signal.aborted) throw error;
-			}),
-	);
-}
-
-/**
- * 重新核验一个人：结论先攒着，全部读完或已确定不符才一次写入，中途失败时旧结论原样保留。
- * 同一判据下内容相同的经历只问一次：去留按哪份结论算出来，写进去的就是哪份。
- */
-async function reread(reader: Reader, pass: Pass) {
-	const fresh: Entry[] = [];
-	const keep = async (entries: Entry[]) => {
-		fresh.push(...entries);
-		return entries;
-	};
-	while (!pass.signal.aborted) {
-		const asks = new Map<string, Ask>();
-		for (const at of reader.open(pass.order))
-			for (const ask of reader.asks(at)) {
-				const key = verdictKey(pass.criteria[at] ?? "", ask.content);
-				if (!asks.has(key)) asks.set(key, ask);
-			}
-		if (asks.size === 0) break;
-		const byClaim = Map.groupBy(asks.values(), (ask) => ask.at);
-		await Promise.all(
-			[...byClaim.values()]
-				.flatMap((own) => batchesOf(own))
-				.map((batch) => readBatch(batch, pass, keep, { isolated: true })),
-		);
-	}
-	if (pass.signal.aborted) return;
-	const outcome = reader.outcome(pass.order);
-	if (!outcome) return;
-	if (outcome !== "failed")
-		try {
-			await saveVerdicts(fresh, pass.version, { overwrite: true });
-		} catch {
-			return pass.finish([[reader, "failed"]]);
-		}
-	pass.finish([[reader, outcome]]);
 }

@@ -8,7 +8,6 @@ import { use } from "react";
 import { useDeployment } from "#/components/deployment-context";
 import { localDate } from "#/kernel/format";
 import { activeConditions } from "#/kernel/search/query";
-import { canRecheck } from "#/kernel/search/verification";
 import { fetchPerson } from "#/surfaces/rpc/people-functions";
 import { loadPersonMatch } from "#/surfaces/rpc/search-functions";
 import { useLocalDay } from "../../-lib/local-day";
@@ -20,11 +19,11 @@ import {
 } from "./-components/person";
 import { SiblingContext } from "./-lib/keyboard-flow";
 import { usePersonMatch } from "./-lib/person-match";
-import { VerificationContext } from "./-lib/turn-verify";
 import { activeView, toFilters } from "./-lib/view-params";
+import { SearchResultContext } from "./-lib/workbench";
 
 export const Route = createFileRoute("/s/$turnId/p/$personId")({
-	// 核验期间名单每隔几秒重取一次；开着的档案只在打开时或被明确要求时才重取。
+	// 档案只在打开或明确要求时重取，核验依据跟随名单更新。
 	shouldReload: ({ cause }) => cause === "enter",
 	loader: async ({ params }) => {
 		const data = await fetchPerson({ data: { personId: params.personId } });
@@ -42,8 +41,8 @@ export const Route = createFileRoute("/s/$turnId/p/$personId")({
 function Detail() {
 	const { data, today } = Route.useLoaderData();
 	useLocalDay(today, Route.id);
-	const { result: search, thread } = useLoaderData({ from: "/s/$turnId" });
-	const verification = use(VerificationContext);
+	const search = use(SearchResultContext);
+	const { thread } = useLoaderData({ from: "/s/$turnId" });
 	const { turnId } = Route.useParams();
 	const labels = new Map(
 		activeConditions(thread.find((t) => t.id === turnId)?.spec ?? null).map(
@@ -61,7 +60,6 @@ function Detail() {
 		search,
 		load: () => loadPersonMatch({ data: { turnId, filters, personId } }),
 	});
-	const rechecking = verification?.rechecking.has(personId) ?? false;
 	return (
 		<Person
 			data={data}
@@ -69,15 +67,6 @@ function Detail() {
 			verification={match?.verification}
 			labels={labels}
 			navigation={use(SiblingContext)}
-			onReverify={
-				verification?.available &&
-				match &&
-				canRecheck(match.verification) &&
-				!rechecking
-					? () => verification.reverifyPerson(personId)
-					: undefined
-			}
-			rechecking={rechecking}
 			today={today}
 			turnIds={thread.map((turn) => turn.id)}
 		/>

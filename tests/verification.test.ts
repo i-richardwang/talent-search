@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
 	aggregatePersonVerification,
 	type ClaimStatus,
-	canRecheck,
 	claimStanding,
 	needsVerification,
 	personBadge,
@@ -366,22 +365,6 @@ test("结论标签：写着符合时分数必在 75 以上，写着边界时必�
 		verdict: null,
 		doubted: false,
 	});
-});
-
-test("读出过结论的人才能重新核验，加分项不符的也算；没读过或没有命中段的不能", () => {
-	const recheck = (...statuses: ClaimStatus[]) =>
-		canRecheck(
-			aggregatePersonVerification(
-				"x",
-				statuses.map((s, i) => claim("boost", s, String(i))),
-			),
-		);
-	assert.ok(recheck("unfit"));
-	assert.ok(recheck("pending", "borderline"));
-	assert.ok(!recheck("pending"));
-	assert.ok(!recheck("absent"));
-	assert.ok(!recheck("pending", "absent"));
-	assert.ok(!recheck());
 });
 
 type Weighed = Parameters<typeof claimStanding>[1][number];

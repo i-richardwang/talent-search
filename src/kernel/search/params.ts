@@ -43,13 +43,6 @@ export function narrows(filters: SearchFilters) {
 	return FILTER_KEYS.some((key) => filters[key] !== undefined);
 }
 
-/** 同一次搜索的两份名单：已确认的人，与核验后不符的人。 */
-export type RosterView = "roster" | "excluded";
-
-export function sanitizeRosterView(value: unknown): RosterView {
-	return value === "excluded" ? "excluded" : "roster";
-}
-
 export function sanitizeLimit(value: unknown): number {
 	const limit = Number(value);
 	if (!Number.isInteger(limit) || limit <= 0) return RESULT_PAGE;

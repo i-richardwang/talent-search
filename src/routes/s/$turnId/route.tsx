@@ -5,7 +5,6 @@ import {
 	useLoaderData,
 	useNavigate,
 	useParams,
-	useRouter,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useDeployment } from "#/components/deployment-context";
@@ -26,16 +25,11 @@ import {
 } from "#/kernel/search/query";
 import { listingOf } from "#/kernel/search/result";
 import { emptySpec } from "#/kernel/search/spec";
-import { standingOf } from "#/kernel/search/verification";
 import { SEARCH_TITLE_MAX } from "#/kernel/workspace-ops";
-import {
-	loadPersonMatch,
-	loadWorkbench,
-} from "#/surfaces/rpc/search-functions";
+import { loadWorkbench } from "#/surfaces/rpc/search-functions";
 import { TurnNotFound } from "../../-components/dead-end";
 import type { Composer } from "../../-components/mode-select";
 import { useCommit } from "../../-lib/commit";
-import { refreshRoute } from "../../-lib/refresh";
 import { ConversationDrawer } from "./-components/conversation-drawer";
 import { KeyHelp } from "./-components/key-help";
 import { QueryHeader } from "./-components/query-header";
@@ -52,36 +46,37 @@ import {
 } from "./-lib/keyboard-flow";
 import { listWait, useNavPhase } from "./-lib/nav-phase";
 import { usePicking, usePicks } from "./-lib/picks";
-import { useTurnVerify, VerificationContext } from "./-lib/turn-verify";
+import { useTurnVerify } from "./-lib/turn-verify";
 import {
 	activeView,
 	canLoadMore,
 	changesFilters,
 	morePage,
 	pageLimit,
-	rosterView,
 	toFilters,
 	type View,
 	validateView,
 } from "./-lib/view-params";
+import { SearchResultContext, useWorkbench } from "./-lib/workbench";
 
 const EMPTY_SPEC = emptySpec();
+
+async function readWorkbench(turnId: string, view: View, signal?: AbortSignal) {
+	const start = performance.now();
+	const data = await loadWorkbench({
+		data: { turnId, filters: toFilters(view), limit: pageLimit(view) },
+		signal,
+	});
+	if (typeof window !== "undefined")
+		performance.measure("verify.workbench", { start });
+	return data;
+}
 
 export const Route = createFileRoute("/s/$turnId")({
 	validateSearch: validateView,
 	loaderDeps: ({ search }) => search,
 	loader: async ({ params, deps }) => {
-		const start = performance.now();
-		const data = await loadWorkbench({
-			data: {
-				turnId: params.turnId,
-				filters: toFilters(deps),
-				limit: pageLimit(deps),
-				view: rosterView(deps),
-			},
-		});
-		if (typeof window !== "undefined")
-			performance.measure("verify.workbench", { start });
+		const data = await readWorkbench(params.turnId, deps);
 		if (!data) throw notFound();
 		return data;
 	},
@@ -90,8 +85,14 @@ export const Route = createFileRoute("/s/$turnId")({
 });
 
 function Workbench() {
-	const { thread, lists, result } = Route.useLoaderData();
 	const { turnId } = Route.useParams();
+	const search = Route.useSearch();
+	const { data, stale, refresh } = useWorkbench(
+		Route.useLoaderData(),
+		(signal) => readWorkbench(turnId, search, signal),
+	);
+	if (!data) throw notFound();
+	const { thread, lists, result } = data;
 	const { understanding, assessAvailable } = useLoaderData({
 		from: "__root__",
 	});
@@ -101,7 +102,7 @@ function Workbench() {
 	const earlier = latest.id !== turnId;
 	const { spec: settledSpec } = turn;
 	const { modules } = useDeployment();
-	const view = activeView(Route.useSearch(), modules);
+	const view = activeView(search, modules);
 	const navigate = useNavigate();
 	const { personId } = useParams({ strict: false });
 	const { commit, error: commitError } = useCommit();
@@ -142,21 +143,15 @@ function Workbench() {
 			: editSearch;
 	const spec = settledSpec ?? EMPTY_SPEC;
 	const listing = listingOf(result);
-	const router = useRouter();
-	const picks = usePicks(turnId, listing, rosterView(view));
+	const picks = usePicks(turnId, listing);
 	const filters = toFilters(view);
 	const verification = useTurnVerify({
 		turnId,
 		listing,
 		assessAvailable,
 		filters,
-		viewing: rosterView(view),
-		refresh: () => refreshRoute(router, "/s/$turnId"),
-		onMoved: picks.remove,
-		standing: (id) =>
-			loadPersonMatch({ data: { turnId, filters, personId: id } }).then((m) =>
-				m ? standingOf(m.verification.claims) : null,
-			),
+		stale,
+		refresh,
 	});
 	const failed =
 		!earlier && attemptFault
@@ -212,14 +207,7 @@ function Workbench() {
 	});
 	usePublishSelection([...picks.picked.values()]);
 
-	const canMore =
-		listing !== null &&
-		canLoadMore(
-			view,
-			view.excluded && listing.order === "evidence"
-				? listing.excluded
-				: listing.total,
-		);
+	const canMore = listing !== null && canLoadMore(view, listing.total);
 
 	const conversation =
 		!copilot && (understanding || thread.some((t) => t.said !== null)) ? (
@@ -269,11 +257,11 @@ function Workbench() {
 				conversation={wide && conversation}
 				detail={
 					open && (
-						<VerificationContext value={verification}>
-							<SiblingContext value={siblings}>
+						<SiblingContext value={siblings}>
+							<SearchResultContext value={result}>
 								<Outlet />
-							</SiblingContext>
-						</VerificationContext>
+							</SearchResultContext>
+						</SiblingContext>
 					)
 				}
 				header={
@@ -312,7 +300,6 @@ function Workbench() {
 						onSay={say}
 						onStop={(!earlier && stopAttempt) || undefined}
 						outcome={result}
-						excluded={view.excluded}
 						verification={verification}
 						picks={picks}
 						spec={spec}

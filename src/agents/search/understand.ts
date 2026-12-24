@@ -35,7 +35,7 @@ function poolOnly(modules: ModuleSet, line: string) {
 function systemText(modules: ModuleSet): string {
 	return `你是面向 HR 的人才搜索查询理解助手。根据当前搜索条件表（首轮为空）、历史对话上下文与 HR 本轮输入，生成完整的新搜索条件表，必要时附带单句说明（note），通过 submit 工具提交。
 
-提交后，系统先按条件圈出候选人。条件里没有带 criterion 的 must 或 exclude 时，候选人立即全部列出；只要有一条，就从最可能符合的人开始逐段核验经历，名单只列核验后确认留下的人，确认不符的另列一处供 HR 查看。排除项不带 criterion 时命中即排除；带 criterion 时，核验确认踩中的人归入不符。带 criterion 的 boost 只影响先后。
+提交后，系统先按条件圈出候选人。条件里没有带 criterion 的 must 或 exclude 时，候选人立即全部列出；只要有一条，就从最可能符合的人开始逐段核验经历，名单只列核验后确认留下的人。排除项不带 criterion 时命中即排除；带 criterion 时，核验确认踩中才排除。带 criterion 的 boost 只影响先后。
 
 ## 多轮对话与条件更新规则
 历史对话记录了各轮原话、条件增删记录及此前的说明/提问，仅用于消解指代（如“不是这个意思”“按刚才那样”“第二种”）。条件状态一律以当前条件表为准：

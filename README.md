@@ -132,18 +132,16 @@ bun run derive --refresh-align --limit 100   # 刷新旧版本对齐结果
 
 #### 经历核验
 
-经历按判据合批，模型在同一请求内逐段返回。普通核验通过校验就能保存，首位满足全部约束的人可立即入榜，后续刷新合并。修改评分规约、模型或思考开关会使既有结论失配，下次核验按需重算。
+经历按判据合批，模型在同一请求内逐段返回。逐段校验通过即可保存，首位满足全部约束的人可立即入榜，后续刷新合并。修改评分规约、模型或思考开关会使既有结论失配，下次核验按需重算。
 
 `POST /api/search/verify` 需要同源登录会话，JSON 请求体上限 32 KiB。必填 `turnId`、`mode`，可附 `filters`。未知字段或格式错误返回 400，条件无法执行返回 422，端点未配置返回 503。
 
 | `mode` | 范围 |
 | --- | --- |
 | `frontier` | 队首 150 人中尚未读完的人 |
-| `more` | 从 `after` 往后再选至多 150 个未读完的人，可附 `queueHash` |
-| `retry` | 仅补读 `positions` 指定的位置（1–150 个，不能重复），需提供 `queueHash` |
-| `people` | 仅核验 `personIds` 指定的 1–25 人，`force: true` 时按人重新核验并一次替换 |
+| `more` | 每次选至多 150 个未完成的人。续查时同时传 `after`（上次的 `cursor`）和 `queueHash`。未传、顺序变化或后面无人待核验时从头选取 |
 
-SSE 只推送进度。`progress` 按人数报告 `done / total / confirmed / excluded / failed`，队列模式首条附 `window { picked, cursor, queueHash }`。`rosterChanged: true` 提示重新读取名单，加分项尚未读完时 `done` 可以不变。最后一条 `done` 汇总 `verified / cached / failed`。断开后保留已保存的结论，重新请求可续读。
+SSE 只推送进度。`progress` 按人数报告 `done / total / confirmed / excluded / failed`，首条附 `window { cursor, queueHash }`。`rosterChanged: true` 提示重新读取名单，加分项尚未读完时 `done` 可以不变。最后一条 `done` 汇总 `verified / cached / failed`。断开后保留已保存的结论，重新请求可续读。
 
 ### 个人工作台 MCP（`mcp`）
 

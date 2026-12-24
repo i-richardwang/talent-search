@@ -146,18 +146,21 @@ async function project(spec: SearchSpec, turnId: string) {
 	const duty = turnOfDuty++;
 	const views = await Promise.all(
 		FILTERS.map(async (filters, at) => {
-			const [roster, excluded, pool] = await Promise.all(
-				(["roster", "excluded", "pool"] as const).map(async (view) => {
+			const [roster, pool] = await Promise.all(
+				(["roster", "pool"] as const).map(async (view) => {
 					const outcome = await execute(spec, turnId, filters, 100, view);
 					assert.ok(outcome.order === "evidence");
 					return outcome;
 				}),
 			);
-			assert.ok(roster && excluded && pool);
+			assert.ok(roster && pool);
+			const excluded = pool.results.filter(
+				(r) => r.verification.status === "unfit",
+			);
 			const idsOf = ({ results }: typeof roster) =>
 				results.map((r) => r.person.personId);
 			assert.equal(roster.total, roster.results.length);
-			assert.equal(roster.excluded, excluded.results.length);
+			assert.equal(roster.excluded, excluded.length);
 			assert.equal(
 				roster.total + roster.excluded + roster.unread,
 				pool.results.length,
@@ -167,15 +170,15 @@ async function project(spec: SearchSpec, turnId: string) {
 					roster.frontierUnread <= roster.remaining &&
 					roster.remaining <= pool.results.length,
 			);
-			assert.deepEqual(excluded.facets, roster.facets);
+			assert.deepEqual(pool.facets, roster.facets);
 			assert.equal(
 				roster.facets.level.reduce((n, o) => n + o.n, 0),
 				filters.level
 					? roster.total + outsideOf(roster.facets, filters)
 					: roster.total,
 			);
-			// 详情单独取一个人时，与他在名单、不符或未读里的那一行一字不差。
-			const row = new Map(pool.results.map((r) => [r.person.personId, r]));
+			// 详情与名单同源，包括名单以外返回空。
+			const row = new Map(roster.results.map((r) => [r.person.personId, r]));
 			await Promise.all(
 				PEOPLE.filter((_, i) => (i + duty) % FILTERS.length === at).map(
 					async ({ personId }) => {
@@ -195,7 +198,7 @@ async function project(spec: SearchSpec, turnId: string) {
 			);
 			return {
 				roster: roster.results,
-				excluded: excluded.results,
+				excluded,
 				queue: idsOf(pool),
 				facets: roster.facets,
 				counts: [roster.excluded, roster.unread, roster.remaining],
@@ -216,8 +219,7 @@ async function project(spec: SearchSpec, turnId: string) {
 		whole.roster.map((r) => [r.person.personId, r.verification]),
 	);
 	assert.equal(read.total, whole.roster.length);
-	assert.deepEqual([read.excluded, read.unread, read.remaining], whole.counts);
-	assert.deepEqual([read.frontier, read.frontierUnread], whole.frontier);
+	assert.deepEqual([read.unread, read.remaining], whole.counts.slice(1));
 
 	const matches = await withCorpusSnapshot(
 		{ account: OWNER },

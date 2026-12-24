@@ -115,14 +115,11 @@ export async function segmentTexts(
 type Entry = SegmentVerdict & { criterion: string; content: string };
 type Saved = { input_key: string; output: SegmentVerdict };
 
-/** 普通核验只补同判定下缺失的分数与摘录。只有用户发起的重新核验能整条覆盖。 */
+/** 同一内容只补同判定下缺失的分数与摘录，冲突时沿用先写入的结论。 */
 export async function saveVerdicts(
 	verdicts: readonly Entry[],
 	version = rubricVersion(),
-	{
-		overwrite = false,
-		redactShared,
-	}: { overwrite?: boolean; redactShared?: Redact } = {},
+	{ redactShared }: { redactShared?: Redact } = {},
 ): Promise<SegmentVerdict[]> {
 	if (!verdicts.length) return [];
 	const byKey = new Map<string, SegmentVerdict>();
@@ -145,18 +142,15 @@ export async function saveVerdicts(
 	const supplemented = sql`old.output || jsonb_build_object('score', ${kept("score")}, 'quote', ${kept("quote")})`;
 	const canSupplement = sql`old.output ->> 'verdict' = excluded.output ->> 'verdict'
 		and (${missing("score")} or ${missing("quote")})`;
-	const update = overwrite
-		? sql`output = excluded.output, failed = false, updated_at = now()`
-		: sql`output = ${supplemented}, updated_at = now() where ${canSupplement}`;
 	return db.transaction(async (tx) => {
 		const { rows } = await tx.execute<Saved>(sql`
 			insert into conclusion as old (kind, fn_version, input_key, output, model)
 			select 'assess', ${version}, v.key, v.output, ${profileModel("assess")}
 			from jsonb_to_recordset(${JSON.stringify(entries)}::jsonb) as v(key text, output jsonb)
 			order by v.key
-			on conflict (kind, fn_version, input_key) do update set ${update}
+			on conflict (kind, fn_version, input_key) do update set output = ${supplemented}, updated_at = now() where ${canSupplement}
 			returning input_key, output`);
-		// ON CONFLICT 也锁住未通过 WHERE 的行。持锁回读首写结果，修正理由时不会误盖并发重核。
+		// ON CONFLICT 也锁住未通过 WHERE 的行。持锁回读首写结果，脱敏修正与首写结论保持一致。
 		const saved = new Map(
 			rows.map(({ input_key, output }) => [input_key, output]),
 		);

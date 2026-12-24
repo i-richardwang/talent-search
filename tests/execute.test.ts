@@ -422,52 +422,36 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 			queue.map((r) => r.person.personId),
 			"先看谁不随结论变",
 		);
-		const excluded = evidence(
-			await execute(q, task2, {}, RESULT_MAX, "excluded"),
+		assert.equal(
+			(await pooled(q, task2)).find((r) => r.person.personId === "T1")
+				?.verification.status,
+			"unfit",
 		);
-		assert.deepEqual(ids(excluded.results), ["T1"]);
-		assert.equal(excluded.results[0]?.verification.status, "unfit");
-		assert.equal(excluded.total, 2, "看不符的人时，总数与分面仍是名单的");
-		assert.deepEqual(excluded.facets, next.facets);
 	});
 
-	test("名单与不符的人各自分页，前一页是后一页的前缀；筛选对两边同样生效", async () => {
+	test("分页只含确认人选，筛选后无一符合时给出空态", async () => {
 		const criterion = "风控分页";
 		const q = query(risk(criterion));
 		await conclude(task, criterion, true, ["T1", "T2"]);
 		await conclude(task, criterion, false, ["T3", "T4", "T5"]);
-		for (const [view, size] of [
-			["roster", 2],
-			["excluded", 3],
-		] as const) {
-			const page = async (limit: number) =>
-				ids((await execute(q, task, {}, limit, view)).results);
-			const all = await page(RESULT_MAX);
-			assert.equal(all.length, size);
-			for (let limit = 1; limit <= size; limit++)
-				assert.deepEqual(await page(limit), all.slice(0, limit));
-		}
-		const only = evidence(
-			await execute(q, task, { level: ["P5"] }, RESULT_MAX, "excluded"),
-		);
-		assert.deepEqual(ids(only.results), ["T4"]);
-		assert.deepEqual(only.empty, {
-			kind: "allExcluded",
-			excluded: 1,
-			remaining: 0,
-		});
+		const page = async (limit: number) =>
+			ids((await execute(q, task, {}, limit)).results);
+		const all = await page(RESULT_MAX);
+		assert.deepEqual(new Set(all), new Set(["T1", "T2"]));
+		assert.deepEqual(await page(1), all.slice(0, 1));
+		const only = evidence(await execute(q, task, { level: ["P5"] }));
+		assert.deepEqual(only.results, []);
+		assert.deepEqual(only.empty, { kind: "noMatches" });
 	});
 
-	test("读过的人都不符时说明不符与没读的人数，一个候选人都没有时仍是原来的原因", async () => {
+	test("全部读完都不符时才确认没有结果，一个候选人都没有时仍是原来的原因", async () => {
 		const criterion = "风控全不符";
 		const q = query(risk(criterion));
 		await conclude(task, criterion, false, ["T1", "T2", "T3", "T4"]);
 		assert.equal((await execute(q, task)).empty, null, "还有一人没读完");
 		await conclude(task, criterion, false, ["T5"]);
 		assert.deepEqual((await execute(q, task)).empty, {
-			kind: "allExcluded",
-			excluded: 5,
-			remaining: 0,
+			kind: "noMatches",
 		});
 		assert.deepEqual((await execute(q, task, { level: ["P1"] })).empty, {
 			kind: "filtered",
@@ -539,11 +523,12 @@ describe("写了判据的条件：一段经历算不算听确认过的结论", (
 			"读过没踩的人进名单",
 		);
 		assert.deepEqual([after.excluded, after.unread], [1, 3]);
-		const excluded = evidence(
-			await execute(query(veto), task, {}, RESULT_MAX, "excluded"),
+		assert.ok(!listed(after).includes("T1"));
+		assert.equal(
+			(await pooled(query(veto), task)).find((r) => r.person.personId === "T1")
+				?.verification.claims[0]?.status,
+			"fit",
 		);
-		assert.deepEqual(ids(excluded.results), ["T1"]);
-		assert.equal(excluded.results[0]?.verification.claims[0]?.status, "fit");
 
 		const sales = judged("销售", ["销售"], "本人做销售", { mode: "exclude" });
 		const both = query(risk("排除前的风控"), sales);

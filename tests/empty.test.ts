@@ -98,7 +98,7 @@ describe("有候选人，但一个也没确认", () => {
 		);
 	});
 
-	test("最前的一批都读过、都不符：报出不符与没读的人数，筛着也一样", async () => {
+	test("第一批都不符，仍有候选人未确认时不宣告没有结果", async () => {
 		for (const filters of [{}, { level: ["P7"] }])
 			assert.deepEqual(
 				await why({
@@ -111,7 +111,7 @@ describe("有候选人，但一个也没确认", () => {
 						unread: 50,
 					},
 				}),
-				{ kind: "allExcluded", excluded: 150, remaining: 50 },
+				null,
 			);
 	});
 });

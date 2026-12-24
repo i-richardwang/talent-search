@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useReducer, useRef } from "react";
 import { useViewerPermissions } from "#/components/viewer-permissions";
-import type { RosterView } from "#/kernel/search/params";
 import type { Claim } from "#/kernel/search/query";
 import type {
 	Listing,
@@ -32,25 +31,19 @@ type Listed = { pick: Pick };
 
 type Selection = {
 	turnId: string;
-	view: RosterView;
 	rows: readonly Listed[];
-	/** 只算眼前这份名单里选的人；名单与不符的人各选各的。 */
 	picked: ReadonlyMap<string, Pick>;
-	/** 在另一份名单里选过的人，切回去时还在。 */
-	aside: ReadonlyMap<string, Pick>;
 };
 
 type Action =
 	| {
 			type: "show";
 			turnId: string;
-			view?: RosterView;
 			rows: readonly Listed[];
 	  }
 	| { type: "check"; ids: readonly string[] }
 	| { type: "toggle"; personId: string }
-	/** from 是他原先所在的名单，缺省为眼前这份。 */
-	| { type: "remove"; personId: string; from?: RosterView }
+	| { type: "remove"; personId: string }
 	| { type: "pickRange"; from: number; to: number }
 	| { type: "clear" };
 
@@ -63,12 +56,8 @@ function withAll(
 	return next;
 }
 
-export function opened(
-	turnId: string,
-	rows: readonly Listed[],
-	view: RosterView = "roster",
-): Selection {
-	return { aside: NONE, picked: NONE, rows, turnId, view };
+export function opened(turnId: string, rows: readonly Listed[]): Selection {
+	return { picked: NONE, rows, turnId };
 }
 
 function without(
@@ -83,14 +72,8 @@ function without(
 export function select(state: Selection, action: Action): Selection {
 	switch (action.type) {
 		case "show": {
-			const { view = state.view } = action;
 			if (action.turnId !== state.turnId)
-				return opened(action.turnId, action.rows, view);
-			if (view !== state.view)
-				return select(
-					{ ...state, view, picked: state.aside, aside: state.picked },
-					action,
-				);
+				return opened(action.turnId, action.rows);
 			const { rows } = action;
 			if (state.picked.size === 0) return { ...state, rows };
 			const picked = new Map(state.picked);
@@ -120,13 +103,10 @@ export function select(state: Selection, action: Action): Selection {
 			picked.set(action.personId, pick);
 			return { ...state, picked };
 		}
-		case "remove": {
-			const { personId, from = state.view } = action;
-			const list = from === state.view ? "picked" : "aside";
-			return state[list].has(personId)
-				? { ...state, [list]: without(state[list], personId) }
+		case "remove":
+			return state.picked.has(action.personId)
+				? { ...state, picked: without(state.picked, action.personId) }
 				: state;
-		}
 		case "pickRange":
 			return {
 				...state,
@@ -159,11 +139,7 @@ const NOBODY: readonly SearchResult[] = [];
 const NO_CLAIMS: Claim[] = [];
 
 /** 选中态仅存于内存（不写入 URL 以免污染历史栈），切换搜索轮次时自动清空。 */
-export function usePicks(
-	turnId: string,
-	listing: Listing | null,
-	view: RosterView = "roster",
-) {
+export function usePicks(turnId: string, listing: Listing | null) {
 	const results = listing?.results ?? NOBODY;
 	const claims = listing?.claims ?? NO_CLAIMS;
 	const rows = useMemo(
@@ -175,9 +151,9 @@ export function usePicks(
 	);
 
 	// 渲染期同步对齐 turnId/rows，避免新名单首帧闪现旧选中数
-	const [state, dispatch] = useReducer(select, opened(turnId, rows, view));
-	if (state.turnId !== turnId || state.view !== view || state.rows !== rows)
-		dispatch({ rows, turnId, type: "show", view });
+	const [state, dispatch] = useReducer(select, opened(turnId, rows));
+	if (state.turnId !== turnId || state.rows !== rows)
+		dispatch({ rows, turnId, type: "show" });
 	const { picked } = state;
 
 	const shownIds = useMemo(() => rows.map((r) => r.pick.personId), [rows]);
@@ -204,8 +180,7 @@ export function usePicks(
 	);
 
 	const remove = useCallback(
-		(personId: string, from?: RosterView) =>
-			dispatch({ from, personId, type: "remove" }),
+		(personId: string) => dispatch({ personId, type: "remove" }),
 		[],
 	);
 

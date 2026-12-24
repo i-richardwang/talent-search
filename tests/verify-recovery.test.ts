@@ -27,7 +27,7 @@ const { execute } = listing(await import("#/capabilities/search/execute"));
 const { loadVerificationPlan, queueHashOf, selectFrom } = await import(
 	"#/capabilities/search/verify"
 );
-const { openVerification, verifyTurn } = await import("#/agents/search/verify");
+const { verifyTurn } = await import("#/agents/search/verify");
 const { saveVerdicts } = await import("#/capabilities/search/judged");
 const { db, pool } = await import("#/platform/db");
 const { sql } = await import("drizzle-orm");
@@ -38,12 +38,6 @@ type Prompted = {
 	segments: { n: number; text: string }[];
 };
 const yes = { quote: null, verdict: "fit", score: 90, reason: "本人负责" };
-const partly = {
-	quote: null,
-	verdict: "borderline",
-	score: 40,
-	reason: "只参与一部分",
-};
 const no = { score: null, quote: null, verdict: "unfit", reason: "没有做过" };
 
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,12 +77,12 @@ async function turnOf(...conditions: QueryCondition[]) {
 	assert.ok(compile);
 	const spec: SearchSpec = { conditions };
 	await settleCompile(compile, { spec }, []);
-	const list = async (view: "roster" | "excluded" | "pool" = "roster") => {
+	const list = async (view: "roster" | "pool" = "roster") => {
 		const outcome = await execute(spec, turnId, {}, 500, view);
 		assert.ok(outcome.order === "evidence");
 		return outcome;
 	};
-	const idsIn = async (view: "roster" | "excluded" | "pool") =>
+	const idsIn = async (view: "roster" | "pool") =>
 		(await list(view)).results.map((r) => r.person.personId);
 	const verify = async (selection: Selection, signal?: AbortSignal) => {
 		const windows: VerifyWindow[] = [];
@@ -101,7 +95,7 @@ async function turnOf(...conditions: QueryCondition[]) {
 			},
 		});
 		assert.ok(counts);
-		assert.ok(windows.length <= 1, "挑中的人只随第一次进度给出");
+		assert.ok(windows.length <= 1, "游标只随第一次进度给出");
 		return { counts, window: windows[0], seen };
 	};
 	return { turnId, list, idsIn, verify };
@@ -218,32 +212,26 @@ test("同批两人约束通过后及时通知名单变化，不等加分项也�
 	});
 });
 
-test("只补加分项与强制重核不报新进名单", async () => {
+test("只补加分项不报新进名单", async () => {
 	const t = await turnOf(
 		judged("bonus", ["研发"], "附加研发经历", { mode: "boost" }),
 	);
-	const must = await turnOf(judged("must", ["研发"], "重新确认研发经历"));
 	answering(() => yes);
 	const seen: VerifyProgress[] = [];
-	for (const [turn, force] of [
-		[t, false],
-		[must, true],
-	] as const) {
-		await verifyTurn(
-			OWNER,
-			turn.turnId,
-			{ mode: "people", personIds: ["RD-1"], force },
-			{ onProgress: (p) => seen.push(p) },
-		);
-	}
+	await verifyTurn(
+		OWNER,
+		t.turnId,
+		{ mode: "people", personIds: ["RD-1"] },
+		{ onProgress: (p) => seen.push(p) },
+	);
 	assert.deepEqual(
 		seen.map((p) => p.confirmed),
-		[0, 1, 0, 1],
+		[0, 1],
 	);
 	assert.ok(seen.every((p) => !p.rosterChanged));
 });
 
-test("一个人一直读不成：不挡接着看与查看不符；重试只重问上次挑中的人里没读成的，绝不多看别人", async () => {
+test("一个人读不成不阻塞后续人选，到队尾才回头补他", async () => {
 	const t = await turnOf(judged("qc", ["质检"], "卡住的人"));
 	const stuck = `质检${Number(STUCK.slice(3))}组`;
 	let broken = true;
@@ -261,54 +249,52 @@ test("一个人一直读不成：不挡接着看与查看不符；重试只重�
 	const { window } = first;
 	assert.ok(window);
 	const { queueHash } = window;
-	const upTo = (from: number, to: number) =>
-		Array.from({ length: to - from }, (_, i) => from + i);
-	assert.deepEqual(window, { queueHash, cursor: 150, picked: upTo(0, 150) });
-	assert.ok((await t.idsIn("excluded")).length > 0, "不符的人当场能看");
-
-	// 重试：只问卡住的那一个。
-	asked.length = 0;
-	const retried = await t.verify({
-		mode: "retry",
-		queueHash,
-		positions: window.picked,
-	});
-	assert.deepEqual(retried.counts, { verified: 0, cached: 0, failed: 1 });
-	assert.deepEqual(retried.window, { queueHash, cursor: 0, picked: [at] });
-	assert.deepEqual(new Set(textsOf()).size, 1);
-	assert.ok(textsOf().every((text) => text.includes(stuck)));
-
-	// 接着看：从上次的尾巴往后，读得到后面全部二十人，不被卡住的人占位。
+	assert.deepEqual(window, { queueHash, cursor: 150 });
+	assert.ok((await t.list()).excluded > 0);
 	asked.length = 0;
 	const more = await t.verify({ mode: "more", after: 150, queueHash });
 	assert.deepEqual(more.counts, { verified: 20, cached: 0, failed: 0 });
-	assert.deepEqual(more.window, {
-		queueHash,
-		cursor: 170,
-		picked: upTo(150, 170),
-	});
+	assert.deepEqual(more.window, { queueHash, cursor: 170 });
 	assert.ok(textsOf().every((text) => !text.includes(stuck)));
 
-	// 后面这一批已经读完，再重试它什么也不问；候选人换过一批的旧位置、超出范围的位置同样不问。
 	asked.length = 0;
-	for (const [positions, hash] of [
-		[upTo(150, 170), queueHash],
-		[window.picked, "旧的"],
-		[[170, 9999], queueHash],
-	] as const) {
-		const none = await t.verify({ mode: "retry", queueHash: hash, positions });
-		assert.deepEqual(none.counts, { verified: 0, cached: 0, failed: 0 });
-		assert.deepEqual(none.window, { queueHash, cursor: 0, picked: [] });
-	}
-	assert.equal(asked.length, 0);
-
-	// 后面没有人了，再接着看就回头补卡住的那一个。
 	broken = false;
 	const back = await t.verify({ mode: "more", after: 170, queueHash });
 	assert.deepEqual(back.counts, { verified: 1, cached: 0, failed: 0 });
 	assert.ok(textsOf().every((text) => text.includes(stuck)));
 	assert.deepEqual(await t.idsIn("pool"), queue, "先后始终不变");
 	assert.equal((await t.list()).remaining, 0);
+});
+
+test("写入失败只记经历段数，未知结论不入名单，继续搜索可以补齐", async () => {
+	const { observeAssessments } = await import(
+		"#/agents/search/assessment-metrics"
+	);
+	const t = await turnOf(judged("rd", ["职责"], "结论写入失败"));
+	const seen: object[] = [];
+	answering(() => yes);
+	await pool.query(`
+		create function reject_write() returns trigger language plpgsql as
+			$$ begin raise exception '合成写入异常'; end $$;
+		create trigger reject_write before insert on conclusion
+			for each row execute function reject_write()`);
+	observeAssessments((counts) => seen.push(counts));
+	try {
+		const { counts } = await t.verify({ mode: "people", personIds: ["RD-0"] });
+		assert.deepEqual(counts, { verified: 0, cached: 0, failed: 1 });
+		assert.deepEqual(seen, [{ writeFailed: 1 }]);
+		const outcome = await t.list();
+		assert.equal(outcome.total, 0);
+		assert.equal(outcome.excluded, 0);
+	} finally {
+		observeAssessments(null);
+		await pool.query(
+			"drop trigger reject_write on conclusion; drop function reject_write()",
+		);
+	}
+	const next = await t.verify({ mode: "more" });
+	assert.equal(next.counts.failed, 0);
+	assert.ok((await t.idsIn("roster")).includes("RD-0"));
 });
 
 test("密钥不对时立刻停手：只有已经发出的几次请求，其余的人不再问，都算没读成", async () => {
@@ -340,7 +326,7 @@ test("端点限流时每一批只有它自己的那次重发，不拆成逐人�
 	);
 });
 
-test("单并发、指定人选与重试都按十二段合批", async () => {
+test("单并发与指定人选都按十二段合批", async () => {
 	const asked = answering(() => yes);
 	for (const key of ["LLM_VERIFY_CONCURRENCY", "LLM_ASSESS_CONCURRENCY"]) {
 		const t = await turnOf(judged("qc", ["质检"], `单并发${key}`));
@@ -355,23 +341,12 @@ test("单并发、指定人选与重试都按十二段合批", async () => {
 			delete process.env[key];
 		}
 	}
-	const positions = Array.from({ length: 12 }, (_, i) => i);
 	const t = await turnOf(judged("qc", ["质检"], "点名合批"));
 	const personIds = (await t.idsIn("pool")).slice(0, 12);
 	await t.verify({ mode: "people", personIds });
-	const retry = await turnOf(judged("qc", ["质检"], "重试合批"));
-	const plan = await loadVerificationPlan(OWNER, retry.turnId, {
-		mode: "frontier",
-	});
-	assert.ok(plan?.ready && plan.window);
-	await retry.verify({
-		mode: "retry",
-		queueHash: plan.window.queueHash,
-		positions,
-	});
 	assert.deepEqual(
 		asked.map((batch) => batch.segments.length),
-		[12, 12],
+		[12],
 	);
 });
 
@@ -398,101 +373,9 @@ test("剩下的经历全部符合也凑不够时长：不发请求，直接归�
 	const { counts } = await t.verify({ mode: "frontier" });
 	assert.deepEqual(counts, { verified: 0, cached: 1, failed: 0 });
 	assert.equal(asked.length, 0);
-	assert.deepEqual(await t.idsIn("excluded"), ["PM-1"]);
+	assert.equal((await t.list()).excluded, 1);
 	const outcome = await t.list();
 	assert.deepEqual([outcome.unread, outcome.remaining], [0, 0]);
-});
-
-test("重新核验：两条必须项有一条没读成时，两条旧结论都原样保留；都读成才一起换掉", async () => {
-	const [a, b] = ["整组替换甲", "整组替换乙"];
-	const t = await turnOf(judged("a", ["研发"], a), judged("b", ["研发"], b));
-	const people = { mode: "people", personIds: ["RD-0"] } as const;
-	answering(() => yes);
-	await t.verify(people);
-	const verdicts = async () =>
-		[...(await saved(a)), ...(await saved(b))].map((v) => v.verdict);
-	assert.deepEqual(await verdicts(), ["fit", "fit"]);
-
-	const half = answering((_, criterion) => (criterion === b ? null : partly));
-	const failed = await t.verify({ ...people, force: true });
-	assert.deepEqual(failed.counts, { verified: 0, cached: 0, failed: 1 });
-	assert.ok(half.some((r) => r.criterion === a));
-	assert.deepEqual(await verdicts(), ["fit", "fit"], "读成的那条也不单独换");
-	assert.equal((await t.list()).results[0]?.verification.claims[0]?.score, 90);
-
-	answering(() => partly);
-	const clean = await t.verify({ ...people, force: true });
-	assert.deepEqual(clean.counts, { verified: 1, cached: 0, failed: 0 });
-	assert.deepEqual(await verdicts(), ["borderline", "borderline"]);
-});
-
-test("重新核验时已确定不符就写入并停下，后面的条件不再问；半途中止则什么都不写", async () => {
-	const [a, b] = ["提前定下甲", "提前定下乙"];
-	const t = await turnOf(judged("a", ["研发"], a), judged("b", ["研发"], b));
-	const people = { mode: "people", personIds: ["RD-1"], force: true } as const;
-	answering(() => yes);
-	await t.verify(people);
-
-	const held = Promise.withResolvers<void>();
-	const entered = Promise.withResolvers<void>();
-	const stop = new AbortController();
-	answering(
-		() => partly,
-		({ criterion }) => {
-			if (criterion !== b) return undefined;
-			entered.resolve();
-			return held.promise;
-		},
-	);
-	const running = t.verify(people, stop.signal);
-	await entered.promise;
-	stop.abort();
-	const { counts } = await running;
-	held.resolve();
-	assert.deepEqual(counts, { verified: 0, cached: 0, failed: 0 });
-	assert.equal((await saved(a))[0]?.verdict, "fit", "甲已读出新结论，但没写");
-
-	const asked = answering(() => no);
-	assert.equal((await t.verify(people)).counts.verified, 1);
-	assert.deepEqual(
-		asked.map((r) => r.criterion),
-		[a],
-	);
-	assert.equal((await saved(a))[0]?.verdict, "unfit");
-	assert.equal((await saved(b))[0]?.verdict, "fit");
-	assert.deepEqual(await t.idsIn("excluded"), ["RD-1"]);
-});
-
-test("重新核验与自动核验各读各的；连点两次按先后排队，最后点的那次作数", async () => {
-	const criterion = "连点两次";
-	const t = await turnOf(judged("rd", ["研发"], criterion));
-	const only = { mode: "people", personIds: ["RD-2"] } as const;
-	const first = Promise.withResolvers<void>();
-	let calls = 0;
-	let running = 0;
-	let peak = 0;
-	restore = answerChat(async (_, prompt) => {
-		const at = ++calls;
-		peak = Math.max(peak, ++running);
-		if (at === 1) await first.promise;
-		else await tick(10);
-		running--;
-		return {
-			elements: [{ n: segmentNumber(prompt), ...yes, score: 75 + 5 * at }],
-		};
-	});
-	const normal = t.verify(only);
-	while (calls < 1) await tick(2);
-	const forced = [1, 2].map(() => t.verify({ ...only, force: true }));
-	const results = await Promise.all(forced);
-	assert.ok(results.every((r) => r.counts.verified === 1));
-	assert.equal(calls, 3, "自动核验还在途，两次重新核验各自发了一次请求");
-	assert.equal(peak, 2, "同一个人的两次重新核验一前一后");
-	assert.equal((await saved(criterion))[0]?.score, 90);
-	// 更早发起的自动核验后返回，不盖掉重新核验的结论。
-	first.resolve();
-	await normal;
-	assert.equal((await saved(criterion))[0]?.score, 90);
 });
 
 test("接上别人在途的、自己又新发的：自己那份读完当场落盘，随后断开也不丢", async () => {
@@ -575,199 +458,70 @@ test("条件甲已经有结论的人，照样在条件甲的提问里被遮掉�
 	assert.match(JSON.stringify(asked), /筹备组/);
 });
 
-test("重试只问点名的那几个位置：其间被别处用掉结论又失效的人，不会跟着重读", async () => {
-	const t = await turnOf(judged("qc", ["质检"], "精确重试"));
-	const everyone = await t.idsIn("pool");
-	const nameAt = (at: number) => `质检${Number(everyone[at]?.slice(3))}组`;
-	const plan = await loadVerificationPlan(OWNER, t.turnId, { mode: "more" });
-	assert.ok(plan?.ready && plan.window);
-	const verdicts = plan.people.map(({ claims }) => ({
-		criterion: "精确重试",
-		content: claims[0]?.pending[0]?.content ?? "",
-		...yes,
-		verdict: "fit" as const,
-		quote: null,
+test("前 150 人全部卡住时仍可推进到第 151 人，再折返补齐，单次不超预算", () => {
+	const queue = Array.from({ length: 151 }, (_, i) => ({
+		personId: String(i),
+		unsettled: true,
 	}));
-	// 最前的十人读完了，接着看从第十位起：中间 10 到 139 已有结论，只剩 140 到 149 要读，149 读不成。
-	await saveVerdicts(verdicts.slice(0, 140));
-	const { queueHash } = plan.window;
-	const asked = answering((text) => (text.includes(nameAt(149)) ? null : yes));
-	const more = await t.verify({ mode: "more", after: 10, queueHash });
-	assert.equal(more.window?.picked[0], 140, "中间跳过的人不在挑中的位置里");
-	assert.ok(more.window.picked.includes(149));
-	assert.equal(more.counts.failed, 1);
-
-	// 换了说法、换了经历都会让旧结论失效；这里直接去掉中间那些人的。
-	const { criterionKey } = await import("#/capabilities/search/verdict");
-	await db.execute(sql`delete from conclusion where kind = 'assess'
-		and input_key in (${sql.join(
-			verdicts
-				.slice(0, 140)
-				.map((v) => sql`${`${criterionKey(v.criterion)}:${v.content}`}`),
-			sql`, `,
-		)})`);
-	asked.length = 0;
-	const retried = await t.verify({
-		mode: "retry",
-		queueHash,
-		positions: more.window.picked,
-	});
-	assert.deepEqual(retried.window?.picked, [149]);
-	assert.ok(
-		asked.every((r) => r.segments.length === 1) &&
-			asked.every((r) => r.segments[0]?.text.includes(nameAt(149))),
-	);
-	assert.equal(retried.counts.failed, 1);
-});
-
-test("接着看从 150 起跳过 149 个已有结论的人、只挑中 299：他们的结论后来失效，重试 299 时也不会读到", () => {
-	const queueOf = (unsettled: (at: number) => boolean) =>
-		Array.from({ length: 301 }, (_, at) => ({
-			personId: `P${at}`,
-			unsettled: unsettled(at),
-			standing: "confirmed",
-		})) as unknown as Parameters<typeof selectFrom>[0];
-	const before = queueOf((at) => at >= 299);
-	const queueHash = queueHashOf(before);
-	const more = selectFrom(before.slice(0, 300), {
+	const first = selectFrom(queue, { mode: "frontier" });
+	const { cursor, queueHash } = first.window;
+	assert.equal(first.people.length, 150);
+	assert.equal(cursor, 150);
+	const next = selectFrom(queue, { mode: "more", queueHash, after: cursor });
+	assert.deepEqual(next.people, queue.slice(150));
+	assert.equal(next.window.cursor, 151);
+	const back = selectFrom(queue, {
 		mode: "more",
-		after: 150,
-	});
-	assert.deepEqual(more.picked, [299]);
-	assert.equal(more.cursor, 300);
-	const stale = queueOf((at) => at >= 150);
-	const positions = more.picked;
-	assert.deepEqual(selectFrom(stale, { mode: "retry", queueHash, positions }), {
 		queueHash,
-		cursor: 0,
-		picked: [299],
+		after: next.window.cursor,
 	});
-	assert.deepEqual(
-		selectFrom(stale, { mode: "retry", queueHash, positions: [7, 299, 160] })
-			.picked,
-		[160, 299],
-		"其间已经读完的不再读",
-	);
+	assert.deepEqual(back.people, queue.slice(0, 150));
+	assert.deepEqual(back.window, first.window);
 });
 
-const forced = (...personIds: string[]) =>
-	({ mode: "people", personIds, force: true }) as const;
-
-test("先点的重新核验还没轮到某个人时，后点的那次也排在它后面：旧的不会反过来盖住新的", async () => {
-	const criterion = "先来后到";
-	const t = await turnOf(judged("rd", ["研发"], criterion));
-	process.env.LLM_VERIFY_CONCURRENCY = "1";
-	const held = Promise.withResolvers<void>();
-	const entered = Promise.withResolvers<void>();
-	const order: string[] = [];
-	restore = answerChat(async (_, prompt) => {
-		const who = prompt.includes("职责3，") ? "甲" : "乙";
-		const nth = order.filter((at) => at === who).length;
-		order.push(who);
-		if (who === "甲") {
-			entered.resolve();
-			await held.promise;
-		}
-		return {
-			elements: [
-				{ n: segmentNumber(prompt), ...yes, score: nth === 0 ? 75 : 100 },
-			],
-		};
-	});
-	try {
-		const older = t.verify(forced("RD-3", "RD-4"));
-		await entered.promise;
-		const newer = t.verify(forced("RD-4"));
-		await tick(60);
-		assert.deepEqual(order, ["甲"], "后点的那次等着先点的");
-		held.resolve();
-		const both = await Promise.all([older, newer]);
-		assert.deepEqual(
-			both.map((r) => r.counts.verified),
-			[2, 1],
-		);
-	} finally {
-		held.resolve();
-		delete process.env.LLM_VERIFY_CONCURRENCY;
-	}
-	assert.deepEqual(order, ["甲", "乙", "乙"]);
-	const scores = new Map(
-		(await t.list()).results.map((r) => [
-			r.person.personId,
-			r.verification.claims[0]?.score,
-		]),
-	);
-	assert.equal(scores.get("RD-4"), 100, "作数的是后点的那次");
-	assert.equal(scores.get("RD-3"), 75);
-});
-
-test("先点的那次取数再慢也占着前面的位置；取好了却不开始的，让出位置后别人照常进行", async () => {
-	const criterion = "取数快慢";
-	const t = await turnOf(judged("rd", ["研发"], criterion));
-	let calls = 0;
-	restore = answerChat((_, prompt) => ({
-		elements: [{ n: segmentNumber(prompt), ...yes, score: 70 + 5 * ++calls }],
+test("自动只处理前 150 个位置，继续时跳过已完成的人，队列变化后从头看", () => {
+	const queue = Array.from({ length: 300 }, (_, i) => ({
+		personId: String(i),
+		unsettled: i === 7 || i === 299,
 	}));
-	const only = forced("RD-5");
-	const open = () => openVerification(OWNER, t.turnId, only);
-	// 先点的那次卡在取数上：它要的第一个数据库连接迟迟不来。
-	const connected = Promise.withResolvers<void>();
-	const connect = pool.connect;
-	pool.connect = (async () => {
-		pool.connect = connect;
-		await connected.promise;
-		return pool.connect();
-	}) as unknown as typeof pool.connect;
-	const older = open();
-	const newer = await open();
-	assert.ok(newer?.ready);
-	const finishedFirst: string[] = [];
-	const second = newer.run().then(() => finishedFirst.push("后点的"));
-	await tick(40);
-	assert.equal(calls, 0, "先点的还在取数，后点的不抢先");
-	connected.resolve();
-	const first = await older;
-	assert.ok(first?.ready);
-	await first.run().then(() => finishedFirst.push("先点的"));
-	await second;
-	assert.deepEqual(finishedFirst, ["先点的", "后点的"]);
-	assert.equal((await saved(criterion))[0]?.score, 80);
-
-	const dropped = await open();
-	assert.ok(dropped?.ready);
-	const next = t.verify(only);
-	await tick(40);
-	assert.equal(calls, 2);
-	dropped.cancel();
-	assert.equal((await next).counts.verified, 1);
-	// 读不到这次搜索的、取数出错的，同样不占着位置。
-	assert.equal(await openVerification("别的账号", t.turnId, only), null);
-	await assert.rejects(
-		t.verify(forced("RD-5", ...Array.from({ length: 25 }, (_, i) => `甲${i}`))),
-		RangeError,
-	);
-	assert.equal((await t.verify(only)).counts.verified, 1);
+	const queueHash = queueHashOf(queue);
+	const first = selectFrom(queue, { mode: "frontier" });
+	assert.deepEqual(first.people, [queue[7]]);
+	assert.deepEqual(first.window, { queueHash, cursor: 150 });
+	const selection = { mode: "more", queueHash, after: 150 } as const;
+	const more = selectFrom(queue, selection);
+	assert.deepEqual(more.people, [queue[299]]);
+	assert.equal(more.window.cursor, 300);
+	const changed = queue.slice(1);
+	const moved = selectFrom(changed, selection);
+	assert.deepEqual(moved.people, [queue[7], queue[299]]);
+	assert.notEqual(moved.window.queueHash, queueHash);
 });
 
-test("必须项与加分项问的是同一件事：重新核验只问一次，去留与写下的结论是同一份", async () => {
-	const criterion = "一问两用";
-	const t = await turnOf(
-		judged("must", ["研发"], criterion),
-		judged("bonus", ["研发"], criterion, { mode: "boost" }),
-	);
+test("必须项与加分项问的是同一件事：只问一次，去留与写下的结论是同一份", async () => {
 	for (const [answers, outcome] of [
 		[[yes, no], "confirmed"],
 		[[no, yes], "excluded"],
 	] as const) {
+		const criterion = `一问两用${outcome}`;
+		const t = await turnOf(
+			judged("must", ["研发"], criterion),
+			judged("bonus", ["研发"], criterion, { mode: "boost" }),
+		);
 		let calls = 0;
 		restore = answerChat((_, prompt) => ({
 			elements: [{ n: segmentNumber(prompt), ...answers[calls++ % 2] }],
 		}));
 		const seen: number[] = [];
-		const counts = await verifyTurn(OWNER, t.turnId, forced("RD-6"), {
-			onProgress: (p) =>
-				seen.push(outcome === "confirmed" ? p.confirmed : p.excluded),
-		});
+		const counts = await verifyTurn(
+			OWNER,
+			t.turnId,
+			{ mode: "people", personIds: ["RD-6"] },
+			{
+				onProgress: (p) =>
+					seen.push(outcome === "confirmed" ? p.confirmed : p.excluded),
+			},
+		);
 		assert.equal(calls, 1, "同一判据、同一段经历只问一次");
 		assert.deepEqual(counts, { verified: 1, cached: 0, failed: 0 });
 		assert.deepEqual(seen, [0, 1]);
@@ -775,9 +529,9 @@ test("必须项与加分项问的是同一件事：重新核验只问一次，�
 			(await saved(criterion)).map((v) => v.verdict),
 			[answers[0].verdict],
 		);
-		const row = (
-			await t.list(outcome === "confirmed" ? "roster" : "excluded")
-		).results.find((r) => r.person.personId === "RD-6");
+		const row = (await t.list("pool")).results.find(
+			(r) => r.person.personId === "RD-6",
+		);
 		assert.deepEqual(
 			row?.verification.claims.map((c) => c.status),
 			[answers[0].verdict, answers[0].verdict],
@@ -785,7 +539,7 @@ test("必须项与加分项问的是同一件事：重新核验只问一次，�
 	}
 });
 
-test("两条加分项问的是同一件事：重新核验同时读它们也只问一次，两条用的都是写下的那份结论", async () => {
+test("两条加分项问的是同一件事：同时读它们也只问一次，两条用的都是写下的那份结论", async () => {
 	const [must, bonus] = ["独立做过研发", "带过研发团队"];
 	const t = await turnOf(
 		judged("must", ["研发"], must),
@@ -800,7 +554,7 @@ test("两条加分项问的是同一件事：重新核验同时读它们也只�
 		calls.push(criterion);
 		return { elements: [{ n: segmentNumber(prompt), ...answer }] };
 	});
-	const { counts } = await t.verify(forced("RD-7"));
+	const { counts } = await t.verify({ mode: "people", personIds: ["RD-7"] });
 	assert.deepEqual(counts, { verified: 1, cached: 0, failed: 0 });
 	assert.deepEqual(calls, [must, bonus]);
 	assert.deepEqual(
@@ -814,9 +568,7 @@ test("两条加分项问的是同一件事：重新核验同时读它们也只�
 	);
 });
 
-test("一个请求被拒绝，其余全部停手：在途的断开、逐段重问的与重新核验排着队的都不再发", async () => {
-	const t = await turnOf(judged("rd", ["研发"], "重读时被拒绝"));
-	// 自动核验：合批答不上来、拆成逐段重问，其中一段被拒绝。
+test("逐段补问中一旦被拒绝，排队的请求也不再发", async () => {
 	const qc = await turnOf(judged("qc", ["质检"], "拆开后被拒绝"));
 	const picked = Array.from(
 		{ length: 24 },
@@ -841,17 +593,6 @@ test("一个请求被拒绝，其余全部停手：在途的断开、逐段重�
 			assert.ok(alone >= 1 && alone <= 2, `${status} 逐段又问了 ${alone} 次`);
 			await tick(20);
 			assert.equal(asked.filter((n) => n === 1).length, alone);
-
-			// 重新核验：同时只读两个人，第一个就被拒绝，后面的人一次都不问。
-			let calls = 0;
-			restore = answerChat((_, prompt) => {
-				if (prompt.includes("重读时被拒绝")) calls++;
-				return new ModelFault(status);
-			});
-			const ids = Array.from({ length: 8 }, (_, i) => `RD-${i}`);
-			const again = await t.verify(forced(...ids));
-			assert.deepEqual(again.counts, { verified: 0, cached: 0, failed: 8 });
-			assert.ok(calls <= 2, `${status} 重新核验发了 ${calls} 次`);
 		}
 	} finally {
 		delete process.env.LLM_VERIFY_CONCURRENCY;
@@ -988,76 +729,6 @@ test("接上别人在途的结果带了己方人名时：另问出的干净理�
 	assert.equal(bf1?.verification.claims[0]?.reason, "本人独立负责架构");
 });
 
-test("等待干净理由期间完成了强制重核，迟到的普通核验保留重核结论", async () => {
-	const criterion = "修复不盖强刷";
-	const t = await turnOf(judged("arch", ["架构"], criterion));
-	const holdA = Promise.withResolvers<void>();
-	const enteredA = Promise.withResolvers<void>();
-	const enteredB = Promise.withResolvers<void>();
-	const holdRetry = Promise.withResolvers<void>();
-	const enteredRetry = Promise.withResolvers<void>();
-	let mode: "initial" | "force" = "initial";
-	let calls = 0;
-	restore = answerChat(async (_, prompt) => {
-		const { segments } = JSON.parse(prompt) as Prompted;
-		if (segments.some((s) => s.text.includes("架构二组"))) {
-			enteredB.resolve();
-			return {
-				elements: [
-					{ n: segmentNumber(prompt), ...yes, reason: "本人负责架构二组" },
-				],
-			};
-		}
-		if (mode === "force")
-			return { elements: [{ n: segmentNumber(prompt), ...no }] };
-		const at = ++calls;
-		if (at === 1) {
-			enteredA.resolve();
-			await holdA.promise;
-			return {
-				elements: [
-					{ n: segmentNumber(prompt), ...yes, reason: "与合成丁某共事架构" },
-				],
-			};
-		}
-		enteredRetry.resolve();
-		await holdRetry.promise;
-		return {
-			elements: [
-				{ n: segmentNumber(prompt), ...yes, reason: "本人独立负责架构" },
-			],
-		};
-	});
-	try {
-		const first = t.verify({ mode: "people", personIds: ["BF-1"] });
-		await enteredA.promise;
-		const joined = t.verify({ mode: "people", personIds: ["BF-1", "BF-2"] });
-		await enteredB.promise;
-		holdA.resolve();
-		await first;
-		await enteredRetry.promise;
-		// 在 AB 的脱敏另问落盘之前，用户对 BF-1 发起了强制重新核验并定为不符。
-		mode = "force";
-		assert.deepEqual((await t.verify(forced("BF-1"))).counts, {
-			verified: 1,
-			cached: 0,
-			failed: 0,
-		});
-		holdRetry.resolve();
-		await joined;
-	} finally {
-		holdA.resolve();
-		holdRetry.resolve();
-	}
-	assert.deepEqual(await t.idsIn("excluded"), ["BF-1"]);
-	assert.deepEqual(await t.idsIn("roster"), ["BF-2"]);
-	const bf1 = (await t.list("excluded")).results.find(
-		(r) => r.person.personId === "BF-1",
-	);
-	assert.equal(bf1?.verification.claims[0]?.status, "unfit");
-	assert.equal(bf1?.verification.claims[0]?.reason, no.reason);
-});
-
 test("并发首写的理由需要脱敏时，普通核验不能改判、改分或挪用相反的理由", async () => {
 	const criterion = "并发首写的脱敏范围";
 	const t = await turnOf(judged("arch", ["架构"], criterion));
@@ -1099,7 +770,7 @@ test("并发首写的理由需要脱敏时，普通核验不能改判、改分�
 		cached: 0,
 		failed: 0,
 	});
-	assert.deepEqual(await t.idsIn("excluded"), ["BF-1"]);
+	assert.deepEqual(await t.idsIn("roster"), ["BF-2"]);
 	const stored = await saved(criterion);
 	assert.deepEqual(
 		stored.find((v) => v.verdict === "fit"),
