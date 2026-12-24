@@ -226,9 +226,14 @@ function haltingOnFailure<TOOLS extends ToolSet>(
 		signal ? [signal, stop.signal] : [stop.signal],
 	);
 	let failure: { error: unknown } | undefined;
+	let aborted: { reason: unknown } | undefined;
 	const fail = (error: unknown) => {
 		failure ??= { error };
 		if (!stop.signal.aborted) stop.abort(error);
+	};
+	const noteAbort = (toolSignal: AbortSignal) => {
+		if (toolSignal.aborted && !stop.signal.aborted)
+			aborted ??= { reason: toolSignal.reason ?? new Error("aborted") };
 	};
 	const guarded = Object.entries(tools).map(([name, one]) => {
 		const run = one.execute;
@@ -241,31 +246,39 @@ function haltingOnFailure<TOOLS extends ToolSet>(
 			try {
 				out = run(input, { ...options, abortSignal: toolSignal });
 			} catch (error) {
-				fail(error);
+				if (toolSignal.aborted) noteAbort(toolSignal);
+				else fail(error);
 				throw error;
 			}
 			if (isAsyncIterable(out)) {
 				const source = out;
 				return (async function* () {
-					const iterator = source[Symbol.asyncIterator]();
+					let iterator: AsyncIterator<unknown> | undefined;
 					try {
+						iterator = source[Symbol.asyncIterator]();
 						while (true) {
 							const step = await raceAbort(iterator.next(), toolSignal);
 							if (step.done) return;
 							yield step.value;
 						}
 					} catch (error) {
-						if (toolSignal.aborted) iterator.return?.().catch(() => {});
-						else fail(error);
+						if (toolSignal.aborted) {
+							noteAbort(toolSignal);
+							iterator?.return?.().catch(() => {});
+						} else fail(error);
 						throw error;
 					}
 				})() as ReturnType<typeof run>;
 			}
 			const pending = Promise.resolve(out).catch((error) => {
-				if (!toolSignal.aborted) fail(error);
+				if (toolSignal.aborted) noteAbort(toolSignal);
+				else fail(error);
 				throw error;
 			});
-			return raceAbort(pending, toolSignal) as ReturnType<typeof run>;
+			return raceAbort(pending, toolSignal).catch((error) => {
+				noteAbort(toolSignal);
+				throw error;
+			}) as ReturnType<typeof run>;
 		};
 		return [name, { ...one, execute }];
 	});
@@ -273,6 +286,7 @@ function haltingOnFailure<TOOLS extends ToolSet>(
 		tools: Object.fromEntries(guarded) as TOOLS,
 		signal: combined,
 		failure: () => failure,
+		aborted: () => aborted,
 	};
 }
 
@@ -292,6 +306,10 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		return spec.onEvent?.(event);
 	};
 	const guarded = haltingOnFailure(spec.tools, spec.abortSignal);
+	const stopped = () =>
+		Boolean(
+			guarded.failure() || guarded.aborted() || spec.abortSignal?.aborted,
+		);
 	const settings = {
 		model,
 		instructions: spec.instructions,
@@ -313,11 +331,11 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		timeout: totalTimeout(endpoint),
 		onLanguageModelCallEnd: metered.onReply,
 		onStepStart: ({ stepNumber }: { stepNumber: number }) => {
-			if (guarded.failure()) return;
+			if (stopped()) return;
 			return emit({ type: "step_start", step: stepNumber });
 		},
 		onToolExecutionStart: ({ toolCall }: { toolCall: ToolCallRef }) => {
-			if (guarded.failure()) return;
+			if (stopped()) return;
 			return emit({
 				type: "tool_start",
 				tool: toolCall.toolName,
@@ -331,7 +349,7 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 			toolCall: ToolCallRef;
 			toolOutput: { type: string };
 		}) => {
-			if (guarded.failure()) return;
+			if (stopped()) return;
 			return emit({
 				type: "tool_end",
 				tool: toolCall.toolName,
@@ -366,9 +384,13 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 				settled,
 			);
 		}
-		// 工具抛错的那一步恰好也是最后一步时，SDK 照常返回。
+		// 工具抛错、被叫停或到总时限的那一步恰好也是最后一步时，SDK 照常返回。
 		const broken = guarded.failure();
 		if (broken) throw broken.error;
+		const halted = guarded.aborted();
+		if (halted) throw halted.reason;
+		if (spec.abortSignal?.aborted)
+			throw spec.abortSignal.reason ?? new Error("aborted");
 		metered.report(
 			endpoint,
 			modelId,
@@ -377,7 +399,10 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		await emit({ type: "done", text: outcome.text });
 		return outcome;
 	} catch (caught) {
-		const { error } = guarded.failure() ?? { error: caught };
+		const halted = guarded.aborted();
+		const { error } =
+			guarded.failure() ??
+			(halted ? { error: halted.reason } : { error: caught });
 		const fault = faultOf(error, spec.abortSignal);
 		metered.report(endpoint, modelId, fault);
 		await emit({ type: "error", message: faultMessage(fault), fault });

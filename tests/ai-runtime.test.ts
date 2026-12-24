@@ -399,6 +399,110 @@ describe("工具抛出未处理的异常", () => {
 			(error) => error === broken,
 		);
 		assert.equal(failedReqs.length, 1);
+
+		const initBroken = new Error(LEAKED);
+		const initReqs = replaying([
+			{ calls: [["gen", "{}"]] },
+			{ text: "不应到达" },
+		]);
+		const initEvents: string[] = [];
+		await assert.rejects(
+			runAgent({
+				profile: "understanding",
+				zone: "blind",
+				instructions: "x",
+				prompt: "x",
+				maxSteps: 3,
+				tools: {
+					gen: tool({
+						inputSchema: z.object({}),
+						execute: () => ({
+							[Symbol.asyncIterator]() {
+								throw initBroken;
+							},
+						}),
+					}),
+				},
+				onEvent: (event) => {
+					initEvents.push(
+						event.type === "error" ? `error:${event.fault}` : event.type,
+					);
+				},
+			}),
+			(error) => error === initBroken,
+		);
+		assert.equal(initReqs.length, 1);
+		assert.doesNotMatch(JSON.stringify(initReqs), /SYN-PERSON|error-text/);
+		assert.equal(initEvents.at(-1), "error:invalid");
+	});
+
+	test("非流式末步或终态已满足时，挂起工具被调用方取消或到总时限都不当成成功", async () => {
+		for (const [maxSteps, done] of [
+			[1, undefined],
+			[5, () => true],
+		] as const) {
+			const stop = new AbortController();
+			replaying([{ calls: [["stuck", "{}"]] }]);
+			const events: string[] = [];
+			setTimeout(() => stop.abort(), 15);
+			await assert.rejects(
+				runAgent({
+					profile: "understanding",
+					zone: "blind",
+					instructions: "x",
+					prompt: "x",
+					maxSteps,
+					done,
+					abortSignal: stop.signal,
+					tools: {
+						stuck: tool({
+							inputSchema: z.object({}),
+							execute: () => new Promise<string>(() => {}),
+						}),
+					},
+					onEvent: (event) => {
+						events.push(
+							event.type === "error" ? `error:${event.fault}` : event.type,
+						);
+					},
+				}),
+			);
+			assert.equal(events.at(-1), "error:aborted");
+			assert.ok(!events.includes("done"));
+		}
+
+		for (const [maxSteps, done] of [
+			[1, undefined],
+			[5, () => true],
+		] as const) {
+			await withEnv({ LLM_UNDERSTAND_TIMEOUT_MS: "25" }, async () => {
+				replaying([{ calls: [["stuck", "{}"]] }]);
+				const events: string[] = [];
+				await assert.rejects(
+					runAgent({
+						profile: "understanding",
+						zone: "blind",
+						instructions: "x",
+						prompt: "x",
+						maxSteps,
+						done,
+						tools: {
+							stuck: tool({
+								inputSchema: z.object({}),
+								execute: () => new Promise<string>(() => {}),
+							}),
+						},
+						onEvent: (event) => {
+							events.push(
+								event.type === "error" ? `error:${event.fault}` : event.type,
+							);
+						},
+					}),
+				);
+				assert.equal(events.at(-1), "error:timeout");
+				assert.ok(!events.includes("done"));
+			});
+		}
 	});
 
 	test("调用方已经叫停时仍报已停止", async () => {

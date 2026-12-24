@@ -81,14 +81,20 @@ export async function importEmployeeArchive(archive: string, retire: boolean) {
 			from = "",
 			replace: Record<string, string> = {},
 		) {
-			const cols = await columns(c, target, table);
-			const select = cols.map(
+			const dstCols = await columns(c, target, table);
+			const srcNames = new Set(
+				(await columns(c, archive, source)).map((col) => col.column_name),
+			);
+			const active = dstCols.filter(
+				({ column_name: n }) => n in replace || srcNames.has(n),
+			);
+			const select = active.map(
 				({ column_name: n }) => replace[n] ?? `s.${ident(n)}`,
 			);
-			for (const col of cols)
+			for (const col of dstCols)
 				if (col.is_identity === "YES")
 					sequences.push({ table, column: col.column_name });
-			return c.query(`insert into ${ident(target)}.${ident(table)}(${cols.map((v) => ident(v.column_name)).join(",")}) overriding system value
+			return c.query(`insert into ${ident(target)}.${ident(table)}(${active.map((v) => ident(v.column_name)).join(",")}) overriding system value
 				select ${select.join(",")} from ${src}.${ident(source)} s ${from}`);
 		}
 		for (const table of commonBefore) await copy(table);
@@ -137,10 +143,13 @@ export async function importEmployeeArchive(archive: string, retire: boolean) {
 			person_id: "m.person_id",
 			is_employee: "true",
 		});
+		const empCols = new Set(
+			(await columns(c, archive, "employee")).map((col) => col.column_name),
+		);
 		await c.query(`insert into profile_source(person_id,source_kind,visibility,org_path,active,captured_day,
 				name,education_level,education_rank,school,major,graduation_year,school_tier,overseas_educated,recruitment)
 			select m.person_id,'hris','org',s.cur_dept_path,true,(now() at time zone 'UTC')::date,
-				s.name,s.education_level,s.education_rank,s.school,s.major,s.graduation_year,s.school_tier,s.overseas_educated,s.recruitment
+				s.name,s.education_level,s.education_rank,s.school,${empCols.has("major") ? "s.major" : "''"},${empCols.has("graduation_year") ? "s.graduation_year" : "null"},s.school_tier,s.overseas_educated,s.recruitment
 			from ${src}.employee s ${linked}`);
 		await copy("employment", "employee", linked, {
 			person_id: "m.person_id",
@@ -195,6 +204,9 @@ export async function importEmployeeArchive(archive: string, retire: boolean) {
 				`${standard.align.current}legacy`,
 			],
 		);
+		const auditCols = new Set(
+			(await columns(c, archive, "audit_event")).map((col) => col.column_name),
+		);
 		const audits = await copy(
 			"audit_event",
 			"audit_event",
@@ -202,6 +214,10 @@ export async function importEmployeeArchive(archive: string, retire: boolean) {
 			{
 				person_ids:
 					"case when m.person_id is not null then array[m.person_id] end",
+				...(!auditCols.has("channel") && {
+					channel:
+						"case when s.action = 'derive-read' then null when s.user_id is null then 'system' else 'ui' end",
+				}),
 			},
 		);
 		for (const { table, column } of sequences) {

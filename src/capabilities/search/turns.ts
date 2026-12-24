@@ -28,7 +28,7 @@ export const ROSTER_NOTE =
 
 /** 名单出不来、条件还没整理出来与没有人分开说。 */
 export const TOTAL_NOTE =
-	"没有 total 和 people 时不能说成没有这样的人：有 problem 是人太多、名单列不出来，没有 problem 是条件还没整理出来，看 status；";
+	"没有 total 和 people 时不能说成没有这样的人：有 problem 表示这次搜索没有执行或名单列不出来（如没有条件、条件已停用、依赖未开放模块或人太多），按 problem 原样说明；没有 problem 是条件还没整理出来，看 status；";
 
 const faultText = (fault: AttemptFault) =>
 	`${FAULT_COPY[fault].title}。${FAULT_COPY[fault].hint}`;
