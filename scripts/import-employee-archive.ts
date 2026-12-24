@@ -7,8 +7,15 @@ import {
 	FAILED_MARK,
 	TEXT_APPLIED,
 } from "#/capabilities/corpus/derive-standard";
+import {
+	linkPhrases,
+	REGISTERED_COLUMNS,
+	type RegisteredRow,
+	registeredLinks,
+} from "#/capabilities/corpus/phrases";
 import { RUN_INTERRUPTED } from "#/kernel/run";
 import { pool } from "#/platform/db";
+import { phraseSharedLock } from "#/platform/db/locks";
 import { withTransaction } from "#/platform/db/transaction";
 import { upgradeSearchSpecs } from "./upgrade-search-specs";
 
@@ -147,8 +154,17 @@ async function importEmployeeArchive(archive: string, retire: boolean) {
 		await copy("employee_record", "employee_record", linked, {
 			person_id: "m.person_id",
 		});
-		await copy("phrase");
-		await copy("experience_phrase");
+		// 只搬技能：登记的说法在编号续上之后按现在的规则重连，旧库里存成说法的简历原文不带过来。
+		await copy(
+			"phrase",
+			"phrase",
+			`where exists(select from ${src}.experience_phrase ep where ep.phrase_id=s.id and ep.route='skill')`,
+		);
+		await copy(
+			"experience_phrase",
+			"experience_phrase",
+			"where s.route='skill'",
+		);
 		// 旧库的解析结果没有结论可搬，水位记成当前语义版本下的旧结果：不重新问模型，--refresh-* 时再按新版本取结论。
 		const standard = await deriveStandard(c);
 		await c.query(
@@ -166,7 +182,7 @@ async function importEmployeeArchive(archive: string, retire: boolean) {
 				from ${src}.experience old
 				left join (
 					select experience_id, true as has_phrases, bool_or(route='description') as uses_description
-					from experience_phrase group by experience_id
+					from ${src}.experience_phrase group by experience_id
 				) p on p.experience_id=old.id
 			) source where e.id=source.id`,
 			[
@@ -190,6 +206,11 @@ async function importEmployeeArchive(archive: string, retire: boolean) {
 				[`${target}.${table}`, column],
 			);
 		}
+		const { rows: registered } = await c.query<RegisteredRow>(
+			`select ${REGISTERED_COLUMNS.join(",")} from experience`,
+		);
+		await phraseSharedLock(c);
+		await linkPhrases(c, registeredLinks(registered));
 		return {
 			queries,
 			people: people.rowCount,

@@ -33,7 +33,7 @@ import {
 	withCorpusSnapshot,
 } from "#/platform/db/snapshot";
 import { anyLike, execute, placeLike } from "./execute";
-import { matching } from "./phrases";
+import { describedIn, matching } from "./phrases";
 
 type Place = "company" | "department";
 
@@ -54,7 +54,7 @@ const ABILITY_ROUTES = sql.join(
 type Tested = Omit<PatternFinding, "pattern" | "problem">;
 
 /**
- * 与正式检索读同一份说法。结果会发给查询理解：能写出来的只有几个人都写过的任职记录、岗位与技能，
+ * 与正式检索读同一份文字。结果会发给查询理解：能写出来的只有几个人都写过的任职记录、岗位与技能，
  * 简历原文、部门与公司只报人数。
  */
 export async function findPhrases(
@@ -68,23 +68,23 @@ export async function findPhrases(
 				await store.execute(sql`select '' ~* ${pattern}`);
 				const { rows } = await store.execute<Tested>(sql`
 					with hit as materialized (
-						select p.id, ep.route, e.person_id
+						select p.text, ep.route, e.person_id
 						from phrase p
 						join experience_phrase ep on ep.phrase_id = p.id
 						join ${catalogExperience()} e on e.id = ep.experience_id
 						where p.text ~* ${pattern}
 					), said as (
-						select h.id, count(distinct h.person_id)::int as people
-						from hit h where h.route in (${ABILITY_ROUTES}) group by h.id
+						select text as name, count(distinct person_id)::int as people
+						from hit where route in (${ABILITY_ROUTES}) group by text
 					), listed as (
-						select p.text as name, s.people from said s join phrase p on p.id = s.id
-						where s.people >= ${BLIND_MIN_PEOPLE}
-						order by s.people desc, p.text limit ${MAX_FOUND}
+						select name, people from said where people >= ${BLIND_MIN_PEOPLE}
+						order by people desc, name limit ${MAX_FOUND}
 					)
 					select (select count(*)::int from said) as phrases,
 						(select coalesce(json_agg(l order by l.people desc, l.name), '[]') from listed l) as top,
 						count(distinct person_id) filter (where route in (${ABILITY_ROUTES}))::int as people,
-						count(distinct person_id) filter (where route = 'description')::int as "descriptionPeople",
+						(select count(distinct e.person_id)::int
+							from ${describedIn(sql`e.description ~* ${pattern}`)}) as "descriptionPeople",
 						count(distinct person_id) filter (where route in ('department', 'company'))::int as "placePeople"
 					from hit`);
 				return rows[0];

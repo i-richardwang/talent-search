@@ -27,24 +27,21 @@ type SegmentRow = {
 };
 
 /**
- * 只写得到登记文字与技能：核验读到的每个字都搜得到，也都算进内容指纹。
+ * 只写得到登记文字、技能与简历原文：核验读到的每个字都搜得到，也都算进内容指纹。
  * 故意不含起止时间（时效与时长由排序层处理）且不截断原文，避免模型因信息缺失持久化误判结论。
  */
 function segmentText(row: SegmentRow, redact: Redact): string {
 	const lines: string[] = [];
-	const { department, company, sequence, title, description } = registeredTexts(
-		{
-			kind: row.kind,
-			company: row.company,
-			department: row.department,
-			departmentPath: row.department_path,
-			title: row.title,
-			seqL1: row.seq_l1,
-			seqL2: row.seq_l2,
-			seqL3: row.seq_l3,
-			description: row.description,
-		},
-	);
+	const { department, company, sequence, title } = registeredTexts({
+		kind: row.kind,
+		company: row.company,
+		department: row.department,
+		departmentPath: row.department_path,
+		title: row.title,
+		seqL1: row.seq_l1,
+		seqL2: row.seq_l2,
+		seqL3: row.seq_l3,
+	});
 	if (row.kind === "internal")
 		lines.push(`公司内的任职，部门：${department || "未登记"}`);
 	else if (row.experience_type === "project")
@@ -63,7 +60,7 @@ function segmentText(row: SegmentRow, redact: Redact): string {
 				.join("、")}`,
 		);
 	const header = redact(lines.join("\n")).replaceAll("简历原文：", "简历原文:");
-	const original = redact(description.trim());
+	const original = redact(row.description.trim());
 	return original ? `${header}\n简历原文：${original}` : header;
 }
 

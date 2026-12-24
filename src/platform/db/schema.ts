@@ -33,9 +33,9 @@ import { POOL_ACCESS, TOKEN_NAME_MAX, TOKEN_SCOPES } from "#/kernel/auth";
 import { ENGAGEMENTS } from "#/kernel/engagement";
 import {
 	type CompanyMeta,
+	DICTIONARY_ROUTES,
 	EXPERIENCE_KINDS,
 	EXPERIENCE_TYPES,
-	ROUTES,
 	type Route,
 } from "#/kernel/experience";
 import type { Resume } from "#/kernel/resume";
@@ -1541,7 +1541,7 @@ export const SHORT_ROUTES = [
 	"title",
 ] as const satisfies readonly Route[];
 
-/** 长原文可能超出 Postgres btree 索引上限，用 md5(text) 保证唯一并用 hash 索引查等值。 */
+/** 说法词典：登记的短文字与技能，没有行级安全，简历原文不进来。用 md5(text) 保证唯一，不受 btree 索引的长度上限约束。 */
 export const phrase = pgTable(
 	"phrase",
 	{
@@ -1561,7 +1561,7 @@ export const experiencePhrase = pgTable(
 		experienceId: integer("experience_id")
 			.notNull()
 			.references(() => experience.id, { onDelete: "cascade" }),
-		route: text("route", { enum: ROUTES }).notNull(),
+		route: text("route", { enum: DICTIONARY_ROUTES }).notNull(),
 		phraseId: integer("phrase_id")
 			.notNull()
 			.references(() => phrase.id, { onDelete: "cascade" }),
@@ -1572,7 +1572,7 @@ export const experiencePhrase = pgTable(
 		index("experience_phrase_phrase").on(t.phraseId),
 		check(
 			"experience_phrase_route_valid_9",
-			sql`${t.route} in ('role', 'title', 'description', 'skill', 'department', 'company')`,
+			sql`${t.route} in ('role', 'title', 'skill', 'department', 'company')`,
 		),
 		check(
 			"experience_phrase_engagement_valid_1",

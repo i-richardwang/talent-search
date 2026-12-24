@@ -21,20 +21,30 @@ import {
 	TEXT_APPLIED,
 	unanswered,
 } from "./derive-standard";
-import { type ExtractionResult, extractionOf } from "./extract";
 import {
-	linkPhrases,
-	phraseLinks,
-	STORED_COLUMNS,
-	type StoredRow,
-} from "./phrases";
+	type DeriveInput,
+	type ExtractionResult,
+	extractionOf,
+} from "./extract";
+import { linkPhrases, skillLinks } from "./phrases";
 import type { Report } from "./report";
 import type { CorpusSolver } from "./work-queue";
 
 const BATCH = 200;
 
+type DeriveRow = DeriveInput & { id: number };
+
+const DERIVE_COLUMNS: readonly (keyof DeriveRow)[] = [
+	"id",
+	"kind",
+	"unemployed",
+	"company",
+	"title",
+	"description",
+];
+
 type ParsedRow = {
-	row: StoredRow;
+	row: DeriveRow;
 	extraction?: ExtractionResult;
 	sequence?: SeqPair | null;
 };
@@ -108,14 +118,14 @@ async function parseBatch(
 		`left join conclusion ${alias} on ${alias}.kind=${bind(kind)}
 			and ${alias}.fn_version=${bind(standard[kind].version)} and ${alias}.input_key=e.derive_input_key`;
 	const { rows } = await client.query<
-		StoredRow & {
+		DeriveRow & {
 			extraction: unknown;
 			alignment: unknown;
 			extract_ready: boolean;
 			align_ready: boolean;
 		}
 	>(
-		`select ${STORED_COLUMNS.map((column) => `e.${column}`).join(",")},
+		`select ${DERIVE_COLUMNS.map((column) => `e.${column}`).join(",")},
 			${textOnly ? "null" : "x.output"} as extraction, ${textOnly ? "null" : "a.output"} as alignment,
 			${extractReady} as extract_ready, ${alignReady} as align_ready
 		 from experience e
@@ -153,10 +163,10 @@ async function writeExtraction(
 	if (!extracts.length) return;
 	const ids = extracts.map(({ row }) => row.id);
 	await client.query(
-		"delete from experience_phrase where experience_id=any($1::int[])",
+		"delete from experience_phrase where experience_id=any($1::int[]) and route='skill'",
 		[ids],
 	);
-	await linkPhrases(client, phraseLinks(extracts));
+	await linkPhrases(client, skillLinks(extracts));
 	await client.query(
 		`update experience e set extract_applied=r.applied
 		 from unnest($1::int[], $2::text[]) as r(id, applied) where e.id=r.id`,

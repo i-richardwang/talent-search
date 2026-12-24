@@ -1,3 +1,4 @@
+import { departmentText } from "#/kernel/experience";
 import { dots, years } from "#/kernel/format";
 import { orgLabel } from "#/kernel/org";
 import { routeLabel } from "#/kernel/search/evidence";
@@ -40,7 +41,7 @@ export function evidenceField(evidence: Evidence): {
 		case "department":
 			return {
 				label,
-				value: orgLabel(evidence.departmentPath || evidence.department),
+				value: orgLabel(departmentText(evidence)),
 				context: evidence.title,
 			};
 		case "company":

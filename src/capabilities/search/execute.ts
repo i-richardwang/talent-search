@@ -55,7 +55,7 @@ import {
 	withCorpusSnapshot,
 } from "#/platform/db/snapshot";
 import { enabledModules } from "#/platform/runtime/deployment";
-import { matchedPhrasesIn } from "./phrases";
+import { type Hits, hitsOf, ofPeople } from "./phrases";
 import {
 	type Fact,
 	facetsOf,
@@ -191,70 +191,18 @@ function whereAll(conds: readonly SQL[]): SQL {
 		: sql``;
 }
 
-/** 命中的段按列存成数组：在应用角色下取出，原样绑进只读角色的查询，执行期间不建任何表。 */
-type HitRow = {
-	cond: number;
-	ids: string;
-	routes: string;
-	phrases: string;
-	phrase_ids: string;
-	engagements: string;
-};
-
-type Seeking = { cond: number; seek: Seek; phraseIds: number[] };
+type Seeking = { cond: number; seek: Seek };
 
 const SEGMENTS = sql`experience e`;
 
 /** 不靠字面召回的条件逐段都算命中，来源按经历种类说。 */
 const EVERY_SEGMENT = sql`experience e cross join lateral (
 	select case e.kind when 'internal' then 'role' else 'title' end as route,
-		null::text as phrase, null::int as phrase_id, null::text as engagement) h`;
+		null::text as phrase, null::text as engagement) h`;
 
-const listedSegments = (hit: HitRow) => sql`experience e join unnest(
-	${hit.ids}::int[], ${hit.routes}::text[], ${hit.phrases}::text[],
-	${hit.phrase_ids}::int[], ${hit.engagements}::text[]
-) as h(experience_id, route, phrase, phrase_id, engagement) on h.experience_id = e.id`;
-
-const NO_HITS = {
-	ids: "{}",
-	routes: "{}",
-	phrases: "{}",
-	phrase_ids: "{}",
-	engagements: "{}",
-};
-
-const ofPeople = (personIds?: readonly string[]) =>
-	personIds
-		? sql`e.person_id = any(${sql.param(personIds)}::text[])`
-		: sql`true`;
-
-async function fetchHits(
-	store: DbExecutor,
-	seeking: readonly Seeking[],
-	personIds?: readonly string[],
-): Promise<Map<number, HitRow>> {
-	const listed = seeking.filter(({ seek }) => seek.patterns.length > 0);
-	if (listed.length === 0) return new Map();
-	const edges = listed.flatMap(({ cond, phraseIds }) =>
-		phraseIds.map((phraseId) => ({ cond, phraseId })),
-	);
-	const { rows } = await store.execute<HitRow>(sql`
-		select q.cond, array_agg(ep.experience_id)::text as ids,
-			array_agg(ep.route)::text as routes,
-			array_agg(case when ep.route = 'skill' then ph.text end)::text as phrases,
-			array_agg(ep.phrase_id)::text as phrase_ids,
-			array_agg(ep.engagement)::text as engagements
-		from unnest(
-			${sql.param(edges.map((r) => r.cond))}::int[],
-			${sql.param(edges.map((r) => r.phraseId))}::int[]
-		) as q(cond, phrase_id)
-		join experience_phrase ep on ep.phrase_id = q.phrase_id
-		join phrase ph on ph.id = ep.phrase_id
-		join ${catalogExperience()} e on e.id = ep.experience_id
-		where ${ofPeople(personIds)}
-		group by q.cond`);
-	return new Map(rows.map((row) => [row.cond, row]));
-}
+const listedSegments = (hits: Hits) => sql`experience e join unnest(
+	${hits.ids}::int[], ${hits.routes}::text[], ${hits.phrases}::text[], ${hits.engagements}::text[]
+) as h(experience_id, route, phrase, engagement) on h.experience_id = e.id`;
 
 /**
  * 带判据的条件在这些段上已有的核验结论；没有判据就没有结论可读。
@@ -263,7 +211,7 @@ async function fetchHits(
 async function fetchVerdicts(
 	store: DbExecutor,
 	seeking: readonly Seeking[],
-	hits: ReadonlyMap<number, HitRow>,
+	hits: ReadonlyMap<number, Hits>,
 	personIds?: readonly string[],
 ): Promise<Map<number, Map<number, SegmentVerdict>>> {
 	const out = new Map<number, Map<number, SegmentVerdict>>();
@@ -372,7 +320,7 @@ function factsOf(
 		from ${segments}
 		join person p on p.person_id = e.person_id
 		${whereAll([where, ...person])}
-		order by e.id, ${HIT_WEIGHT} desc, h.route, h.phrase_id`;
+		order by e.id, ${HIT_WEIGHT} desc, h.route, h.phrase collate "C"`;
 }
 
 const NO_VERDICT = {
@@ -1117,37 +1065,33 @@ async function readyIn(
 		};
 		return null;
 	});
-	const sought = spec.conditions.flatMap(({ seek }, cond) =>
-		seek && wheres[cond] ? [{ cond, seek }] : [],
-	);
-	const matched = await matchedPhrasesIn(
-		store,
-		sought.map((s) => s.seek),
-		personIds,
-	);
-	const seeking = sought.flatMap(({ cond, seek }, at): Seeking[] => {
-		const phrases = matched[at];
-		if (!phrases) return [];
-		if ("problem" in phrases) {
-			problems[cond] = { text: phrases.problem };
-			return [];
+	const seeking: Seeking[] = [];
+	const hits = new Map<number, Hits>();
+	for (const [cond, { seek }] of spec.conditions.entries()) {
+		if (!seek || !wheres[cond]) continue;
+		if (seek.patterns.length > 0) {
+			const found = await hitsOf(store, seek, personIds);
+			if ("problem" in found) {
+				problems[cond] = { text: found.problem };
+				continue;
+			}
+			hits.set(cond, found.value);
 		}
-		return [{ cond, seek, phraseIds: phrases.phraseIds }];
-	});
-	const hits = await fetchHits(store, seeking, personIds);
+		seeking.push({ cond, seek });
+	}
 	const verdicts = await fetchVerdicts(store, seeking, hits, personIds);
 	const all = spec.conditions.map((condition, cond): Compiled | null => {
 		const where = wheres[cond];
 		if (!where || problems[cond]) return null;
-		const { seek } = condition;
+		const listed = hits.get(cond);
 		return {
 			condition,
 			where,
-			segments: !seek
-				? SEGMENTS
-				: seek.patterns.length === 0
+			segments: listed
+				? listedSegments(listed)
+				: condition.seek
 					? EVERY_SEGMENT
-					: listedSegments(hits.get(cond) ?? { cond, ...NO_HITS }),
+					: SEGMENTS,
 			verdicts: verdicts.get(cond) ?? new Map(),
 		};
 	});

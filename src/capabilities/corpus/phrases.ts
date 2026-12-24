@@ -1,21 +1,28 @@
 import "@tanstack/react-start/server-only";
 import { phraseExclusiveLock } from "#/platform/db/locks";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
-import type { DeriveInput, ExtractionResult } from "./extract";
+import type { ExtractionResult } from "./extract";
 import type { ExperienceRow } from "./pipeline";
-import { type Phrasing, phrasesOf } from "./route-texts";
+import { type Phrasing, registeredPhrases, skillPhrases } from "./route-texts";
 
 /** 一段经历与它的一条说法。 */
 export type PhraseLink = Phrasing & { experienceId: number };
 
-/** 定说法要用到的经历列。 */
-export type StoredRow = DeriveInput &
-	Pick<
-		ExperienceRow,
-		"seq_l1" | "seq_l2" | "seq_l3" | "department" | "department_path"
-	> & { id: number };
+/** 定登记说法要用到的经历列；简历原文不进词典，也就不取。 */
+export type RegisteredRow = Pick<
+	ExperienceRow,
+	| "kind"
+	| "unemployed"
+	| "company"
+	| "department"
+	| "department_path"
+	| "title"
+	| "seq_l1"
+	| "seq_l2"
+	| "seq_l3"
+> & { id: number };
 
-export const STORED_COLUMNS: readonly (keyof StoredRow)[] = [
+export const REGISTERED_COLUMNS: readonly (keyof RegisteredRow)[] = [
 	"id",
 	"kind",
 	"unemployed",
@@ -23,32 +30,39 @@ export const STORED_COLUMNS: readonly (keyof StoredRow)[] = [
 	"department",
 	"department_path",
 	"title",
-	"description",
 	"seq_l1",
 	"seq_l2",
 	"seq_l3",
 ];
 
-/** 给每段经历定说法：登记的文字都在，解析成功的再加上技能。 */
-export function phraseLinks(
-	batch: readonly { row: StoredRow; extraction?: ExtractionResult }[],
+/** 登记的说法在经历入库时连上，之后不再改写。 */
+export function registeredLinks(rows: readonly RegisteredRow[]): PhraseLink[] {
+	return rows.flatMap((row) =>
+		registeredPhrases({
+			kind: row.kind,
+			unemployed: row.unemployed,
+			company: row.company,
+			department: row.department,
+			departmentPath: row.department_path,
+			title: row.title,
+			seqL1: row.seq_l1,
+			seqL2: row.seq_l2,
+			seqL3: row.seq_l3,
+		}).map((phrasing) => ({ experienceId: row.id, ...phrasing })),
+	);
+}
+
+/** 解析成功的经历再连上技能。 */
+export function skillLinks(
+	batch: readonly { row: { id: number }; extraction: ExtractionResult }[],
 ): PhraseLink[] {
 	return batch.flatMap(({ row, extraction }) =>
-		phrasesOf(
-			{
-				kind: row.kind,
-				unemployed: row.unemployed,
-				company: row.company,
-				department: row.department,
-				departmentPath: row.department_path,
-				title: row.title,
-				seqL1: row.seq_l1,
-				seqL2: row.seq_l2,
-				seqL3: row.seq_l3,
-				description: row.description,
-			},
-			extraction?.status === "done" ? extraction.value : null,
-		).map((phrasing) => ({ experienceId: row.id, ...phrasing })),
+		extraction.status === "done"
+			? skillPhrases(extraction.value).map((phrasing) => ({
+					experienceId: row.id,
+					...phrasing,
+				}))
+			: [],
 	);
 }
 

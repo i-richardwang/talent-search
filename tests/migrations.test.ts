@@ -17,7 +17,7 @@ import {
 	PgView,
 } from "drizzle-orm/pg-core";
 import { Client } from "pg";
-import type { StoredRow } from "#/capabilities/corpus/phrases";
+import type { RegisteredRow } from "#/capabilities/corpus/phrases";
 import {
 	type ExperienceFields,
 	experienceCondition,
@@ -62,7 +62,7 @@ const { parseWhereToPredicate, restricted } = await import(
 );
 const { compilePredicate } = await import("#/platform/db/predicate-sql");
 const { upgradeSearchSpecs } = await import("../scripts/upgrade-search-specs");
-const { phraseLinks, STORED_COLUMNS } = await import(
+const { REGISTERED_COLUMNS, registeredLinks } = await import(
 	"#/capabilities/corpus/phrases"
 );
 const { SEGMENT_CONTENT, verdictKeySql } = await import(
@@ -2485,6 +2485,8 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 	};
 	let before: unknown[] = [];
 
+	const LONG = "负责外卖定价的长原文".repeat(400);
+
 	test("升级前：解析过的只剩岗位与技能，没解析的有原文，刚同步的一条都没有", async () => {
 		await client.connect();
 		await migrateSchema(client, { ...old, migrations: before0010 });
@@ -2500,14 +2502,20 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 				('S1', 'P1', 'external', false, '2022-01-01', '合成科技', '', '', '算法工程师', '', '', '', '负责外卖定价', 12, 'extract-v1:甲', 'align-v1:甲'),
 				('S1', 'P1', 'external', false, '2021-01-01', '合成科技', '', '', '算法工程师', '', '', '', '没解析的原文', 12, 'text', null),
 				('S1', 'P1', 'external', false, '2020-01-01', '', '', '', '产品经理', '', '', '', '', 12, null, null),
-				('S1', 'P1', 'external', true, '2019-01-01', '', '', '', '待业', '', '', '', '', 12, 'extract-v1:甲', 'align-v1:甲');
+				('S1', 'P1', 'external', true, '2019-01-01', '', '', '', '待业', '', '', '', '', 12, 'extract-v1:甲', 'align-v1:甲'),
+				('S1', 'P1', 'internal', false, '2018-01-01', '', '外卖组', '合成集团>业务中心', '', '', '', '', '', 12, null, null),
+				('S1', 'P1', 'internal', false, '2017-01-01', '', '外卖组', '合成集团>外卖组>一组', '', '', '', '', '', 12, null, null),
+				('S1', 'P1', 'internal', false, '2016-01-01', '', '', '合成集团>业务中心', '', '', '', '', '', 12, null, null),
+				('S1', 'P1', 'external', false, '2015-01-01', '', '', '', '', '', '', '', '${LONG}', 12, 'text', null),
+				('S1', 'P1', 'external', false, '2014-01-01', '原文同名公司', '', '', '', '', '', '', '原文同名公司', 12, 'text', null);
 			insert into term (word, canonical, reviewed_at) values ('历史词', '历史词', now());
-			insert into phrase (text) values ('运营 · 商家｜运营经理'), ('算法工程师'), ('动态定价'), ('没解析的原文');
+			insert into phrase (text) values ('运营 · 商家｜运营经理'), ('算法工程师'), ('动态定价'), ('没解析的原文'), ('${LONG}'), ('原文同名公司');
 			insert into experience_phrase (experience_id, route, phrase_id, engagement)
 				select r.id, r.route, p.id, r.engagement from (values
 					(1, 'role', '运营 · 商家｜运营经理', null),
 					(3, 'title', '算法工程师', null), (3, 'skill', '动态定价', '主导'),
-					(4, 'title', '算法工程师', null), (4, 'description', '没解析的原文', null)
+					(4, 'title', '算法工程师', null), (4, 'description', '没解析的原文', null),
+					(10, 'description', '${LONG}', null), (11, 'description', '原文同名公司', null)
 				) r(id, route, text, engagement) join phrase p on p.text = r.text;
 			update experience set seq_inferred_l1 = '技术', seq_inferred_l2 = '算法' where id = 3;
 		`);
@@ -2523,13 +2531,13 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		before = await fingerprints();
 	});
 
-	test("升级后：每段都有自己登记的全部文字，与现在写入的规则一字不差；技能与投入档不动", async () => {
+	test("升级后：每段都有自己登记的全部短文字，与现在写入的规则一字不差；技能与投入档不动", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0010_unified_experience_routes",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
-		const rows = await owned<StoredRow>(
-			`select ${STORED_COLUMNS.join(",")} from experience order by id`,
+		const rows = await owned<RegisteredRow>(
+			`select ${REGISTERED_COLUMNS.join(",")} from experience order by id`,
 		);
 		const links = await owned<{
 			id: number;
@@ -2545,7 +2553,7 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		assert.deepEqual(
 			links.map((l) => listed(l.id, l.route, l.text, l.engagement)).sort(),
 			[
-				...phraseLinks(rows.map((row) => ({ row }))).map((l) =>
+				...registeredLinks(rows).map((l) =>
 					listed(l.experienceId, l.route, l.text, l.engagement),
 				),
 				listed(3, "skill", "动态定价", "主导"),
@@ -2556,9 +2564,44 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 				.filter((l) => l.id === 3 && l.route !== "skill")
 				.map((l) => l.text)
 				.sort(),
-			["合成科技", "算法工程师", "负责外卖定价"].sort(),
+			["合成科技", "算法工程师"].sort(),
 		);
 		assert.ok(!links.some((l) => l.id === 6), "待业的段仍没有说法");
+		assert.deepEqual(
+			links
+				.filter((l) => l.route === "department" && l.id > 6)
+				.sort((a, b) => a.id - b.id)
+				.map((l) => l.text),
+			["合成集团>业务中心>外卖组", "合成集团>外卖组>一组", "合成集团>业务中心"],
+			"部门名不在路径上时接在末段",
+		);
+	});
+
+	test("升级后：简历原文撤出说法表，留在经历行里；没有经历指着的说法一并清掉", async () => {
+		const phrases = (
+			await owned<{ text: string }>("select text from phrase order by text")
+		).map((row) => row.text);
+		assert.ok(!phrases.includes("没解析的原文"));
+		assert.ok(!phrases.includes(LONG));
+		assert.ok(phrases.includes("原文同名公司"), "公司名还指着的说法留下");
+		assert.deepEqual(
+			await owned(
+				"select from phrase p where not exists (select from experience_phrase ep where ep.phrase_id = p.id)",
+			),
+			[],
+		);
+		assert.deepEqual(
+			await owned(
+				"select description from experience where id in (4, 10) order by id",
+			),
+			[{ description: "没解析的原文" }, { description: LONG }],
+		);
+		await assert.rejects(
+			owned(
+				"insert into experience_phrase (experience_id, route, phrase_id) select 4, 'description', id from phrase limit 1",
+			),
+			/experience_phrase_route_valid_9/,
+		);
 	});
 
 	test("升级后：解析版本与内容指纹不变，已有的核验结论照样有效", async () => {

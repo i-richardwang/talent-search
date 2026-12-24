@@ -14,7 +14,7 @@ const ALIGN_LABEL = "align-v1";
 
 /** 没有解析模型时，经历只按原文建索引，水位记成它。 */
 export const TEXT_APPLIED = "text";
-/** 点名刷新的经历水位记成它：等新结论落库，其间原有的说法与推断照旧可查，没有模型时也不退成原文索引。 */
+/** 点名刷新的经历水位记成它：等新结论落库，其间原有的说法与推断照旧可查，没有模型时也不清掉。 */
 export const STALE_APPLIED = "stale";
 /** 水位末尾带它，表示落库用的是一条未能作答的结论。 */
 export const FAILED_MARK = "!";

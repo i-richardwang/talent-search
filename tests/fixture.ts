@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import { phrasesOf } from "#/capabilities/corpus/route-texts";
+import {
+	registeredPhrases,
+	skillPhrases,
+} from "#/capabilities/corpus/route-texts";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { UI_ORIGIN } from "#/kernel/audit";
 import type { Engagement } from "#/kernel/engagement";
@@ -875,16 +878,14 @@ async function insertSeed(rows: Seed[]) {
 	const specs = rows.flatMap((r) => r.segments);
 	const links = inserted.flatMap((s, i) => {
 		const extracted = specs[i]?.extracted;
-		return phrasesOf(
-			s,
-			extracted
-				? {
-						items: (extracted.skills ?? []).map((one) =>
-							typeof one === "string" ? { text: one, engagement: null } : one,
-						),
-					}
-				: null,
-		).map((p) => ({ experienceId: s.id, ...p }));
+		return [
+			...registeredPhrases(s),
+			...skillPhrases({
+				items: (extracted?.skills ?? []).map((one) =>
+					typeof one === "string" ? { text: one, engagement: null } : one,
+				),
+			}),
+		].map((p) => ({ experienceId: s.id, ...p }));
 	});
 	const texts = [...new Set(links.map((l) => l.text))];
 	if (texts.length === 0) return;

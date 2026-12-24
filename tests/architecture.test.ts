@@ -227,6 +227,38 @@ function sqlTexts(file: string): string[] {
 	return found;
 }
 
+/** 直接读说法表的每一层查询：取最近一对括号之内的文字，再把更深的括号抹掉。 */
+function phraseReads(text: string): string[] {
+	return [...text.matchAll(/\b(?:from|join|into)\s+"?phrase\b/gi)].map(
+		({ index }) => {
+			let start = index;
+			for (let depth = 0; start > 0; start--) {
+				if (text[start - 1] === ")") depth++;
+				else if (text[start - 1] === "(" && depth-- === 0) break;
+			}
+			let end = index;
+			for (let depth = 0; end < text.length; end++) {
+				if (text[end] === "(") depth++;
+				else if (text[end] === ")" && depth-- === 0) break;
+			}
+			let level = text.slice(start, end);
+			for (let before = ""; before !== level; ) {
+				before = level;
+				level = level.replace(/\([^()]*\)/g, "");
+			}
+			return level.replace(/\s+/g, " ").trim();
+		},
+	);
+}
+
+/** 同一层里连着 experience_phrase 才算经过经历；没连的只许交出编号。 */
+const barePhraseReads = (text: string) =>
+	phraseReads(text).filter(
+		(level) =>
+			!/\bexperience_phrase\b/.test(level) &&
+			!/^select p\.id from phrase p where /.test(level),
+	);
+
 test("说法的文字只能经看得见的经历取出：说法表自己没有行级安全", () => {
 	const importing = SOURCES.filter(
 		(file) =>
@@ -236,23 +268,33 @@ test("说法的文字只能经看得见的经历取出：说法表自己没有�
 			),
 	);
 	assert.deepEqual(importing, [], "不用表对象绕开下面的检查");
+	const allowed: Record<string, RegExp> = {
+		"src/capabilities/corpus/phrases.ts":
+			/^`(?:insert into phrase |delete from phrase p )/,
+		// 词表整理以属主身份看全部语料，不经查看者的只读角色。
+		"src/capabilities/corpus/vocabulary.ts":
+			/^select (?:p\.id, p\.text as word from phrase p where|pair\.word, p\.text as other,) /,
+	};
 	const bare = SOURCES.flatMap((file) =>
 		sqlTexts(file)
-			.filter(
-				(text) =>
-					/\b(?:from|join|into)\s+"?phrase\b/i.test(text) &&
-					!/\bexperience_phrase\b/.test(text),
-			)
-			.map((text) => ({ file, text: text.replace(/\s+/g, " ") })),
+			.flatMap(barePhraseReads)
+			.map((level) => ({ file, level })),
 	);
-	const allowed: Record<string, RegExp> = {
-		"src/capabilities/corpus/phrases.ts": /^`insert into phrase \(text\)/,
-		// 只交出编号，文字由 fetchHits 连着经历再取
-		"src/capabilities/search/phrases.ts":
-			/\) select p\.id from \$\{personIds \? sql`own` : sql`phrase`\} p where /,
-	};
-	for (const { file, text } of bare)
-		assert.match(text, allowed[file] ?? /$^/, `${file} 直接取了说法的文字`);
+	for (const { file, level } of bare)
+		assert.match(level, allowed[file] ?? /$^/, `${file} 直接取了说法的文字`);
+	const search = "src/capabilities/search/phrases.ts";
+	const byId = sqlTexts(search).filter((text) =>
+		text.includes("select p.id from phrase p"),
+	);
+	assert.equal(byId.length, 1, "检索先取命中的编号");
+	for (const leaking of ["p.text", "p.id, p.text", "*"])
+		assert.equal(
+			barePhraseReads(
+				(byId[0] ?? "").replace("select p.id from", `select ${leaking} from`),
+			).length,
+			1,
+			`改成 select ${leaking} 要拦得住`,
+		);
 });
 
 test("读取全部模块的快照只在快照与审计回看两处出现", () => {

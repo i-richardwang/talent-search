@@ -1071,7 +1071,7 @@ test("其他账号可补传但不能删除别人上传的资料，同一采集�
 	const { rows: publishedPhrases } = await preservedPhrases();
 	assert.deepEqual(
 		publishedPhrases.map((row) => row.route),
-		["company", "description", "skill", "title"],
+		["company", "skill", "title"],
 	);
 	const updated = {
 		...original,

@@ -9,7 +9,13 @@ import { account, hrisSourceOf, ORG, seed, setup } from "./fixture";
 const teardown = await setup();
 after(teardown);
 const { db } = await import("#/platform/db");
-const { search } = await import("#/capabilities/search/search");
+const { findPhrases, search } = await import("#/capabilities/search/search");
+const { hitsOf } = await import("#/capabilities/search/phrases");
+const { linkPhrases, REGISTERED_COLUMNS, registeredLinks } = await import(
+	"#/capabilities/corpus/phrases"
+);
+const { withCorpusSnapshot } = await import("#/platform/db/snapshot");
+const { withTransaction } = await import("#/platform/db/transaction");
 const { executeQuery } = await import("#/capabilities/executor");
 const { searchTalent } = await import("#/capabilities/search/queries");
 const { createTurn } = await import("#/capabilities/search/turn-store");
@@ -240,3 +246,99 @@ test(
 		assert.deepEqual(together.facets.kind, [{ value: "external", n: 1 }]);
 	},
 );
+
+test("几万段互不相同的长简历原文：宽词、混合词与窄可见范围都查得完也查得准", {
+	timeout: 60_000,
+}, async () => {
+	const PEOPLE = 40_000;
+	const VISIBLE = 40;
+	const MENTIONS = 1_000;
+	const narrow = await account("long-text-viewer", ["合成集团>窄区"]);
+	await db.execute(sql`
+		insert into person (person_id, is_employee)
+		select 'L' || lpad(n::text, 5, '0'), true from generate_series(1, ${PEOPLE}::int) n`);
+	await db.execute(sql`
+		insert into profile_source (person_id, source_kind, visibility, org_path, active, captured_day, name)
+		select person_id, 'hris', 'org',
+			case when right(person_id, 5)::int <= ${VISIBLE}::int then '合成集团>窄区' else '合成集团>别处' end,
+			true, current_date, '合成长文'
+		from person`);
+	await db.execute(sql`
+		insert into employment (person_id, source_id, emp_id)
+		select person_id, id, person_id from profile_source`);
+	// 每人的原文都不一样，也压不动：四十段散列之间夹着人人都写的宽词，与少数人写的窄词
+	await db.execute(sql`
+		insert into experience (source_id, person_id, kind, start_date, title, company, months, description)
+		select f.id, f.person_id, 'external', date '2000-01-01', '专员', '合成公司', 12,
+			'负责日常协作。' || (select string_agg(md5(f.person_id || n), ' ') from generate_series(1, 40) n)
+				|| case when right(f.person_id, 5)::int % ${PEOPLE / MENTIONS}::int = 0 then '主导潮汐调度' else '' end
+		from profile_source f`);
+	await withTransaction(async (client) => {
+		const { rows } = await client.query(
+			`select ${REGISTERED_COLUMNS.join(",")} from experience`,
+		);
+		await linkPhrases(client, registeredLinks(rows));
+	});
+	await analyze();
+	await db.execute(sql`analyze phrase, employment`);
+
+	const { rows: stored } = await db.execute<{ text: string }>(
+		sql`select text from phrase order by text`,
+	);
+	assert.deepEqual(
+		stored.map((row) => row.text),
+		["专员", "合成公司"],
+		"几万段原文没有一个字进说法词典",
+	);
+
+	const timed = async <T>(label: string, run: () => Promise<T>) => {
+		const started = performance.now();
+		const value = await run();
+		console.info(`${label}：${Math.round(performance.now() - started)} 毫秒`);
+		return value;
+	};
+	const scopes = [
+		["看得到全部", "all", PEOPLE, MENTIONS],
+		["只看得到 40 人", { account: narrow }, VISIBLE, 1],
+	] as const;
+	for (const [label, scope, everyone, few] of scopes) {
+		const hits = (patterns: string[]) =>
+			withCorpusSnapshot(scope, async (store) => {
+				const matched = await hitsOf(store, { patterns });
+				assert.ok("value" in matched, JSON.stringify(matched));
+				return {
+					people: matched.value.ids.split(",").length,
+					routes: new Set(matched.value.routes.slice(1, -1).split(",")),
+				};
+			});
+		assert.deepEqual(await timed(`${label}，宽词`, () => hits(["日常协作"])), {
+			people: everyone,
+			routes: new Set(["description"]),
+		});
+		assert.deepEqual(await timed(`${label}，窄词`, () => hits(["潮汐调度"])), {
+			people: few,
+			routes: new Set(["description"]),
+		});
+		assert.deepEqual(
+			await timed(`${label}，登记与原文混合`, () =>
+				hits(["合成公司", "潮汐.*调度"]),
+			),
+			{
+				people: everyone + few,
+				routes: new Set(["company", "description"]),
+			},
+		);
+		const [found] = await timed(`${label}，试查宽词`, () =>
+			findPhrases(scope, ["日常协作"]),
+		);
+		assert.equal(found?.problem, null);
+		assert.equal(found?.descriptionPeople, everyone);
+	}
+	const total = async (word: string) =>
+		(await search({ conditions: [claim(word)] }, null)).total;
+	assert.equal(
+		await timed("整次搜索，窄词", () => total("潮汐调度")),
+		MENTIONS,
+	);
+	assert.equal(await timed("整次搜索，宽词", () => total("日常协作")), PEOPLE);
+});

@@ -5,10 +5,10 @@ import { type Queryable, withTransaction } from "#/platform/db/transaction";
 import type { SourceEmployee, SyncPart } from "./contract";
 import {
 	linkPhrases,
-	phraseLinks,
 	pruneOrphanPhrases,
-	STORED_COLUMNS,
-	type StoredRow,
+	REGISTERED_COLUMNS,
+	type RegisteredRow,
+	registeredLinks,
 } from "./phrases";
 import {
 	build,
@@ -154,7 +154,7 @@ async function stageExperience(
 async function reconcileExperience(client: Queryable): Promise<{
 	employeesGone: number;
 	experienceGone: number;
-	experienceNew: StoredRow[];
+	experienceNew: RegisteredRow[];
 }> {
 	const SAME = "s.source_id=e.source_id and s.content_key=e.content_key";
 	const experienceGone = await client.query(
@@ -164,11 +164,11 @@ async function reconcileExperience(client: Queryable): Promise<{
 	await client.query(
 		`update experience e set months = s.months from staged_experience s where ${SAME} and e.months <> s.months`,
 	);
-	const experienceNew = await client.query<StoredRow>(
+	const experienceNew = await client.query<RegisteredRow>(
 		`insert into experience (${EXPERIENCE_COLUMNS})
 		 select ${EXPERIENCE_COLUMNS} from staged_experience s
 		 where not exists (select 1 from experience e where ${SAME})
-		 returning ${STORED_COLUMNS.join(",")}`,
+		 returning ${REGISTERED_COLUMNS.join(",")}`,
 	);
 	const { rows: gone } = await client.query<{ person_id: string }>(
 		`delete from profile_source f where f.source_kind='hris'
@@ -371,10 +371,7 @@ export async function sync(
 			);
 		}
 		if (counts)
-			await linkPhrases(
-				client,
-				phraseLinks(counts.experienceNew.map((row) => ({ row }))),
-			);
+			await linkPhrases(client, registeredLinks(counts.experienceNew));
 		return counts;
 	});
 	if (part !== "knowledge") await pruneOrphanPhrases();

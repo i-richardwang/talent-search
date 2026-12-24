@@ -3,10 +3,11 @@ import type { PoolClient } from "pg";
 import { deriveStandard } from "#/capabilities/corpus/derive-standard";
 import {
 	linkPhrases,
-	phraseLinks,
 	pruneOrphanPhrases,
-	STORED_COLUMNS,
-	type StoredRow,
+	REGISTERED_COLUMNS,
+	type RegisteredRow,
+	registeredLinks,
+	skillLinks,
 } from "#/capabilities/corpus/phrases";
 import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
 import {
@@ -347,17 +348,16 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 			add(candidate.name, job.company, job.title, job);
 	for (const [employee, company, title, result] of employeeReadings)
 		add(employee, company, title, result);
-	const { rows } = await c.query<StoredRow & { person_id: string }>(
-		`select person_id,${STORED_COLUMNS.join(",")} from experience order by id`,
+	const { rows } = await c.query<RegisteredRow & { person_id: string }>(
+		`select person_id,${REGISTERED_COLUMNS.join(",")} from experience order by id`,
 	);
 
-	const batch: Parameters<typeof phraseLinks>[0][number][] = [];
+	const batch: Parameters<typeof skillLinks>[0][number][] = [];
 	const inferred: [number, string, string][] = [];
 	// 同一段经历可能同时写在一个人的几份资料里，各行用同一份解析结果。
 	const written = new Set<string>();
 	for (const row of rows) {
 		if (row.kind !== "external" || row.unemployed) {
-			batch.push({ row, extraction: { status: "skipped" } });
 			inferred.push([row.id, "", ""]);
 			continue;
 		}
@@ -376,11 +376,8 @@ async function seedDerived(c: PoolClient, people: Map<string, string>) {
 	}
 	if (written.size < jobs.size) throw new Error("部分合成经历未能写入解析结果");
 
-	const links = phraseLinks(batch);
-	await c.query(
-		"delete from experience_phrase where experience_id=any($1::int[])",
-		[rows.map((row) => row.id)],
-	);
+	const links = [...registeredLinks(rows), ...skillLinks(batch)];
+	await c.query("delete from experience_phrase where route='skill'");
 	await linkPhrases(c, links);
 	await c.query(
 		`update experience e

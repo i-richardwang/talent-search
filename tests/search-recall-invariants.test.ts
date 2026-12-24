@@ -36,7 +36,7 @@ const { withTransaction } = await import("#/platform/db/transaction");
 const { execute, personMatch, probe } = await import(
 	"#/capabilities/search/execute"
 );
-const { matchedPhrasesIn } = await import("#/capabilities/search/phrases");
+const { hitsOf } = await import("#/capabilities/search/phrases");
 const { findPhrases, lookupNames, suggest } = await import(
 	"#/capabilities/search/search"
 );
@@ -47,10 +47,9 @@ const { createTurn } = await import("#/capabilities/search/turn-store");
 const { readSegments, segmentTexts } = await import(
 	"#/capabilities/search/judged"
 );
-const { linkPhrases, phraseLinks, STORED_COLUMNS } = await import(
-	"#/capabilities/corpus/phrases"
-);
-type StoredRow = import("#/capabilities/corpus/phrases").StoredRow;
+const { linkPhrases, REGISTERED_COLUMNS, registeredLinks, skillLinks } =
+	await import("#/capabilities/corpus/phrases");
+type RegisteredRow = import("#/capabilities/corpus/phrases").RegisteredRow;
 type ExtractionResult =
 	import("#/capabilities/corpus/extract").ExtractionResult;
 
@@ -91,8 +90,8 @@ const segment = (over: Seed["segments"][number]) => ({
 
 const rowsOf = async (personId: string) =>
 	(
-		await pool.query<StoredRow>(
-			`select ${STORED_COLUMNS.join(",")} from experience where person_id=$1 order by id`,
+		await pool.query<RegisteredRow>(
+			`select ${REGISTERED_COLUMNS.join(",")} from experience where person_id=$1 order by id`,
 			[personId],
 		)
 	).rows;
@@ -135,16 +134,13 @@ describe("解析到哪一步都不影响搜不搜得到", () => {
 		);
 		for (const { personId, state } of people) {
 			const rows = await rowsOf(personId);
-			await withTransaction(async (client) => {
-				await client.query(
-					"delete from experience_phrase where experience_id=any($1::int[])",
-					[rows.map((row) => row.id)],
-				);
-				await linkPhrases(
+			const extraction = STATES[state] as ExtractionResult;
+			await withTransaction((client) =>
+				linkPhrases(
 					client,
-					phraseLinks(rows.map((row) => ({ row, extraction: STATES[state] }))),
-				);
-			});
+					skillLinks(rows.map((row) => ({ row, extraction }))),
+				),
+			);
 		}
 	});
 
@@ -283,7 +279,7 @@ describe("核验读得到的字与搜得到的字一一对应", () => {
 		const [inside] = await rowsOf("TWOWAY");
 		assert.ok(inside);
 		await withTransaction((client) =>
-			linkPhrases(client, phraseLinks([{ row: inside }])),
+			linkPhrases(client, registeredLinks([inside])),
 		);
 	});
 
@@ -318,7 +314,7 @@ describe("核验读得到的字与搜得到的字一一对应", () => {
 			assert.ok(label);
 			if (route === "description") assert.equal(value, null);
 			else if (route === "department")
-				assert.equal(value, word.replaceAll(">", " / "));
+				assert.equal(value, "合成集团 / 壬癸部门 / 只在部门名里");
 			else if (route !== "role") assert.ok(value?.includes(word), word);
 		};
 		for (const [column, word] of Object.entries(INSIDE))
@@ -326,6 +322,48 @@ describe("核验读得到的字与搜得到的字一一对应", () => {
 		for (const [column, word] of Object.entries(OUTSIDE))
 			await check(outside.text, word, ROUTE_OF[column] ?? "title");
 		await check(outside.text, "午未技能", "skill");
+		await check(inside.text, "只在部门名里", "department");
+	});
+
+	test("登记的部门名不在路径里时，照样搜得到、核验读得到", async () => {
+		await seed([
+			{
+				personId: "TEAM",
+				name: "合成小组",
+				segments: [
+					{
+						months: 12,
+						title: "专员",
+						departmentPath: "合成集团>业务中心",
+						department: "外卖组",
+					},
+					{
+						months: 12,
+						title: "专员",
+						departmentPath: "合成集团>到店组",
+						department: "到店组",
+					},
+				],
+			},
+		]);
+		for (const word of ["外卖组", "业务中心>外卖组", "业务中心"]) {
+			const [hit, ...rest] = await ranked(only(word));
+			assert.equal(hit?.person.personId, "TEAM", word);
+			assert.deepEqual(rest, []);
+			assert.equal(hit?.evidence[0]?.route, "department");
+			assert.equal(
+				evidenceField(hit?.evidence[0] as never).value,
+				"合成集团 / 业务中心 / 外卖组",
+			);
+		}
+		const ids = (await rowsOf("TEAM")).map((row) => row.id);
+		const texts = await segmentTexts(
+			await withCorpusSnapshot("all", (store) => readSegments(store, ids)),
+		);
+		assert.deepEqual(
+			ids.map((id) => texts.get(id)?.text.match(/合成集团.*/)?.[0]),
+			["合成集团>业务中心>外卖组", "合成集团>到店组"],
+		);
 	});
 
 	test("搜得到的每一条说法，核验都读得到", async () => {
@@ -335,15 +373,13 @@ describe("核验读得到的字与搜得到的字一一对应", () => {
 			 join phrase p on p.id=ep.phrase_id where ep.experience_id=any($1::int[])`,
 			[ids],
 		);
-		assert.ok(rows.length >= 6);
+		assert.ok(rows.length >= 5);
 		for (const { id, text } of rows)
 			for (const part of text.split("｜"))
 				assert.ok(
 					(id === ids[0] ? inside : outside).text.includes(part),
 					`${part} 不在核验读的文字里`,
 				);
-		assert.ok(!inside.text.includes("只在部门名里"));
-		assert.deepEqual(await found(only("只在部门名里")), []);
 	});
 
 	test("任何一处登记文字变了，内容指纹跟着变，旧结论不会套到新文字上", async () => {
@@ -494,16 +530,20 @@ describe("只看一个人时不读别人的文字", () => {
 		...(plan.Plans ?? []).flatMap(nodes),
 	];
 
-	test("正则只在他自己的几条说法上执行，不扫全部说法", async () => {
+	test("正则只在他自己的几条说法与原文上执行，不扫别人的", async () => {
 		await withCorpusSnapshot("all", async (store) => {
 			const asked: SQL[] = [];
-			const [matched] = await matchedPhrasesIn(
+			const matched = await hitsOf(
 				watched(store, (query) => asked.push(query)),
-				[{ patterns: ["琥珀"] }],
+				{ patterns: ["琥珀"] },
 				["SOLO"],
 			);
-			assert.ok(matched && "phraseIds" in matched);
-			assert.equal(matched.phraseIds.length, 3, "岗位、原文与同义的技能");
+			assert.ok("value" in matched);
+			assert.deepEqual(matched.value.routes.slice(1, -1).split(",").sort(), [
+				"description",
+				"skill",
+				"title",
+			]);
 			const read: number[] = [];
 			for (const query of asked) {
 				if ((query as { queryChunks?: unknown[] }).queryChunks?.length === 1)
@@ -585,9 +625,9 @@ describe("一段经历写在两份资料里：试写法、联想、召回与名�
 		const copy = (await rowsOf(PERSON)).find((row) => row.id === resume);
 		assert.ok(copy);
 		await withTransaction((client) =>
-			linkPhrases(
-				client,
-				phraseLinks([
+			linkPhrases(client, [
+				...registeredLinks([copy]),
+				...skillLinks([
 					{
 						row: copy,
 						extraction: {
@@ -596,7 +636,7 @@ describe("一段经历写在两份资料里：试写法、联想、召回与名�
 						},
 					},
 				]),
-			),
+			]),
 		);
 	});
 
@@ -607,8 +647,8 @@ describe("一段经历写在两份资料里：试写法、联想、召回与名�
 		await withCorpusSnapshot(scope, (store) =>
 			personMatch(
 				watched(store, (_query, rows) => {
-					for (const row of rows as { phrase_ids?: string; ids?: string }[])
-						if (row.phrase_ids && row.ids) recalled.push(row.ids);
+					for (const { ids } of rows as { ids?: string }[])
+						if (ids && ids !== "{}") recalled.push(ids);
 				}),
 				only(word),
 				{},
@@ -691,10 +731,10 @@ test("匹配超时明确报错，不当成没有人", async () => {
 					};
 				},
 			});
-			const [matched] = await matchedPhrasesIn(hurried, [
-				{ patterns: ["^(.+)(.+)(.+)丙\\1\\2\\3$"] },
-			]);
-			assert.ok(matched && "problem" in matched, JSON.stringify(matched));
+			const matched = await hitsOf(hurried, {
+				patterns: ["^(.+)(.+)(.+)丙\\1\\2\\3$"],
+			});
+			assert.ok("problem" in matched, JSON.stringify(matched));
 			assert.match(matched.problem, /跑得太久/);
 		});
 	} finally {
