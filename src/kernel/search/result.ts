@@ -9,7 +9,7 @@ import type {
 	Reading,
 	Verdict,
 } from "#/kernel/search/verification";
-import type { EmptyReason, Overflow } from "./empty";
+import type { EmptyReason, UnlistedReason } from "./empty";
 
 export type Evidence = {
 	conditionId: string;
@@ -200,8 +200,8 @@ export type Listing =
 			results: PopulationResult[];
 	  });
 
-/** 列不出名单：没有人数可说，也就不带人数和空名单，免得被当成没有人。 */
-type Unlisted = { order: "unlisted"; overflow: Overflow };
+/** 列不出名单：没有执行或人太多，没有人数可说，也就不带人数和空名单，免得被当成没有人。 */
+type Unlisted = { order: "unlisted"; reason: UnlistedReason };
 
 export type SearchOutcome = Listing | Unlisted;
 

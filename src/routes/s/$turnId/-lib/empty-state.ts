@@ -1,7 +1,7 @@
-import type { EmptyReason, Overflow, Unmet } from "#/kernel/search/empty";
+import type { NoListReason, Unmet } from "#/kernel/search/empty";
 import {
+	canNarrowToStrongRoutes,
 	labelsInSentence,
-	matchesAnywhere,
 	type QueryCondition,
 	withOff,
 	withStrongRoutes,
@@ -9,12 +9,11 @@ import {
 import type { Composer } from "../../../-components/mode-select";
 import { CLEARED_FILTERS, type View } from "./view-params";
 
+export type { NoListReason };
+
 type EmptyAct = { kind: "act"; label: string; onClick: () => unknown };
 
 export type EmptyNext = EmptyAct | { kind: "say"; example?: string };
-
-/** 名单上没有人，或人太多列不出来。 */
-export type NoListReason = EmptyReason | Overflow;
 
 type EmptyCopy = {
 	title: string;
@@ -77,7 +76,7 @@ const COPY: {
 					}
 				: say("说得具体一些，比如：做过哪类项目、负责哪块业务");
 		const narrowable = new Set(
-			reason.conditions.filter(matchesAnywhere).map((c) => c.id),
+			reason.conditions.filter(canNarrowToStrongRoutes).map((c) => c.id),
 		);
 		if (narrowable.size > 0)
 			return {

@@ -51,12 +51,17 @@ const entryKey = (c: QueryCondition) => `${c.mode}\u0001${identityKey(c)}`;
 export function changesOf(
 	base: readonly QueryCondition[],
 	next: readonly QueryCondition[],
-): { added: QueryCondition[]; removed: QueryCondition[] } {
-	const had = new Set(base.map(entryKey));
-	const has = new Set(next.map(entryKey));
+): {
+	added: QueryCondition[];
+	updated: QueryCondition[];
+	removed: QueryCondition[];
+} {
+	const had = new Map(base.map((c) => [c.id, entryKey(c)]));
+	const has = new Set(next.map((c) => c.id));
 	return {
-		added: next.filter((c) => !had.has(entryKey(c))),
-		removed: base.filter((c) => !has.has(entryKey(c))),
+		added: next.filter((c) => !had.has(c.id)),
+		updated: next.filter((c) => had.has(c.id) && had.get(c.id) !== entryKey(c)),
+		removed: base.filter((c) => !has.has(c.id)),
 	};
 }
 

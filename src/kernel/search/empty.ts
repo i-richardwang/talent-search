@@ -7,20 +7,27 @@ export type Overflow =
 	| { kind: "overflowEvidence"; conditions: Claim[] }
 	| { kind: "overflowPopulation" };
 
-export type Unmet = { nobody: string[] };
-
-/** 名单查出来了，上面一个人也没有的原因。 */
-export type EmptyReason =
+/** 没有执行或人太多，名单列不出来的原因；这时没有人数可说。 */
+export type UnlistedReason =
+	| Overflow
 	| { kind: "allDisabled" }
 	/** 剩下的都是升级时换不成的旧条件，没有可以启用的。 */
 	| { kind: "allLegacy" }
 	/** ids：引用了当前部署未开放数据的条件，只出现在历史搜索里。 */
 	| { kind: "disabledConditions"; ids: string[] }
-	| { kind: "noConditions" }
+	| { kind: "noConditions" };
+
+export type Unmet = { nobody: string[] };
+
+/** 名单查出来了，上面一个人也没有的原因。 */
+export type EmptyReason =
 	| { kind: "filtered" }
 	/** 候选人都有，只是看过的无一符合。 */
 	| { kind: "allExcluded"; excluded: number; remaining: number }
 	| ({ kind: "unmet" } & Unmet);
+
+/** 名单上没有人，或根本列不出名单的原因。 */
+export type NoListReason = EmptyReason | UnlistedReason;
 
 /** 名单出不来的原因，说给助手、外部令牌与命令行。 */
 export function overflowText(overflow: Overflow): string {
@@ -29,7 +36,24 @@ export function overflowText(overflow: Overflow): string {
 		: "找到的人太多，列不出名单。请再加一个经历或技能缩小范围";
 }
 
-export function inactiveReason(spec: SearchSpec): EmptyReason {
+/** 未执行或列不出名单的原因，说给助手、外部令牌与命令行。 */
+export function unlistedText(reason: UnlistedReason): string {
+	switch (reason.kind) {
+		case "overflowEvidence":
+		case "overflowPopulation":
+			return overflowText(reason);
+		case "noConditions":
+			return "当前没有搜索条件，还没有执行检索";
+		case "allDisabled":
+			return "搜索条件都已停用，还没有执行检索";
+		case "allLegacy":
+			return "旧搜索条件已停用，无法直接执行，请重新整理条件";
+		case "disabledConditions":
+			return "部分搜索条件依赖当前版本未开放的数据，无法执行";
+	}
+}
+
+export function inactiveReason(spec: SearchSpec): UnlistedReason {
 	if (spec.conditions.length === 0) return { kind: "noConditions" };
 	return spec.conditions.every(isLegacy)
 		? { kind: "allLegacy" }

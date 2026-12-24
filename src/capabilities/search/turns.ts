@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { DomainError } from "#/kernel/errors";
 import { type AttemptFault, FAULT_COPY } from "#/kernel/search/attempt-fault";
-import { overflowText } from "#/kernel/search/empty";
+import { unlistedText } from "#/kernel/search/empty";
 import type { SearchFilters } from "#/kernel/search/params";
 import { activeConditions, labelsInSentence } from "#/kernel/search/query";
 import type { Actor } from "#/platform/auth/access";
@@ -64,7 +64,7 @@ export async function readSearchTurn(
 		notes: turn.notes?.says || null,
 		verifiable: outcome?.order === "evidence" && outcome.verifiable,
 		...(outcome?.order === "unlisted"
-			? { problem: overflowText(outcome.overflow) }
+			? { problem: unlistedText(outcome.reason) }
 			: outcome && {
 					total: outcome.total,
 					...(outcome.order === "evidence" && {

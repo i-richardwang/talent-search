@@ -1,7 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { DomainError } from "#/kernel/errors";
-import { overflowText } from "#/kernel/search/empty";
+import { unlistedText } from "#/kernel/search/empty";
 import {
 	addKeyword,
 	conditionsOfKeywords,
@@ -69,7 +69,7 @@ export const searchTalent = defineQuery({
 			input.limit ?? SEARCH_LIMIT,
 		);
 		if (outcome.order === "unlisted")
-			throw new DomainError(overflowText(outcome.overflow));
+			throw new DomainError(unlistedText(outcome.reason));
 		return {
 			total: outcome.total,
 			people: peopleOf(outcome, actor, input.limit ?? SEARCH_LIMIT),

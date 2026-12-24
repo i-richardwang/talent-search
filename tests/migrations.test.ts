@@ -2460,12 +2460,19 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		}
 	}
 
-	const asked = (query: SQL) => {
-		const { sql: text, params } = dialect.sqlToQuery(query);
-		return owned(text, params);
+	type FingerprintRow = {
+		id: number;
+		extract_applied: string | null;
+		align_applied: string | null;
+		content: string;
 	};
+	const asked = <T extends Record<string, unknown>>(query: SQL) => {
+		const { sql: text, params } = dialect.sqlToQuery(query);
+		return owned<T>(text, params);
+	};
+	const LEGACY_CONTENT = sql`md5(e.content_key || E'\\x1f' || coalesce(e.extract_applied, '') || E'\\x1f' || e.seq_inferred_l1 || E'\\x1f' || e.seq_inferred_l2)`;
 	const fingerprints = () =>
-		asked(sql`
+		asked<FingerprintRow>(sql`
 			select e.id, e.extract_applied, e.align_applied, ${SEGMENT_CONTENT} as content
 			from experience e order by e.id`);
 	const CRITERION = "本人做过定价";
@@ -2483,7 +2490,18 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		quote: "负责外卖定价",
 		reason: "做过定价",
 	};
-	let before: unknown[] = [];
+	const STALE_UNFIT = {
+		verdict: "unfit",
+		score: null,
+		quote: null,
+		reason: "旧核验看不到路径外的部门名",
+	};
+	let before: {
+		id: number;
+		extract_applied: string | null;
+		align_applied: string | null;
+		content: string;
+	}[] = [];
 
 	const LONG = "负责外卖定价的长原文".repeat(400);
 
@@ -2521,14 +2539,20 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		`);
 		await asked(sql`
 			insert into conclusion (kind, fn_version, input_key, output)
-			select 'assess', ${RUBRIC}, ${verdictKeySql(CRITERION)}, ${JSON.stringify(VERDICT)}::jsonb
+			select 'assess', ${RUBRIC}, split_part(${verdictKeySql(CRITERION)}, ':', 1) || ':' || ${LEGACY_CONTENT}, ${JSON.stringify(VERDICT)}::jsonb
 			from experience e where e.id = 3`);
+		await asked(sql`
+			insert into conclusion (kind, fn_version, input_key, output)
+			select 'assess', ${RUBRIC}, split_part(${verdictKeySql(CRITERION)}, ':', 1) || ':' || ${LEGACY_CONTENT}, ${JSON.stringify(STALE_UNFIT)}::jsonb
+			from experience e where e.id = 7`);
 		assert.deepEqual(await verdicts(), [{ id: 3, output: VERDICT }]);
 		await owned(
 			"insert into search_turn (id, owner_id, root_turn_id, raw_text, spec) values ('t', 'u-a', 't', '合成的一句话', $1)",
 			[JSON.stringify(SPEC)],
 		);
-		before = await fingerprints();
+		before = await asked<FingerprintRow>(sql`
+			select e.id, e.extract_applied, e.align_applied, ${LEGACY_CONTENT} as content
+			from experience e order by e.id`);
 	});
 
 	test("升级后：每段都有自己登记的全部短文字，与现在写入的规则一字不差；技能与投入档不动", async () => {
@@ -2604,8 +2628,18 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		);
 	});
 
-	test("升级后：解析版本与内容指纹不变，已有的核验结论照样有效", async () => {
-		assert.deepEqual(await fingerprints(), before);
+	test("升级后：送审文字未变的段指纹不变、旧结论照样有效；补入路径外部门名的段旧不符结论精准失配", async () => {
+		const after = await fingerprints();
+		assert.deepEqual(
+			after.filter((row) => row.id !== 7),
+			before.filter((row) => row.id !== 7),
+			"其余经历指纹与升级前一致",
+		);
+		assert.notEqual(
+			after.find((row) => row.id === 7)?.content,
+			before.find((row) => row.id === 7)?.content,
+			"补入路径外部门名的经历指纹变化，不再复用看不到该部门名的旧不符结论",
+		);
 		assert.deepEqual(await verdicts(), [{ id: 3, output: VERDICT }]);
 	});
 

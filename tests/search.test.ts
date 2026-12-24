@@ -18,9 +18,8 @@ const teardown = await setup();
 after(teardown);
 
 // 必须在 setup() 设置临时库环境变量后再动态导入数据库模块。
-const { search: find, vocabulary } = listing(
-	await import("#/capabilities/search/search"),
-);
+const searchApi = await import("#/capabilities/search/search");
+const { search: find, vocabulary } = listing(searchApi);
 const SEARCH = await openSearch();
 const search = (spec: SearchSpec, filters?: SearchFilters, limit?: number) =>
 	find(spec, SEARCH, filters, limit);
@@ -1054,11 +1053,15 @@ describe("停用的词", () => {
 		assert.equal(off.total, only.total);
 	});
 
-	test("全停用了就没有可排的人——和空查询同一个结果", async () => {
-		const { claims, results, total } = await run("~算法,~运营");
-		assert.deepEqual(claims, []);
-		assert.deepEqual(results, []);
-		assert.equal(total, 0);
+	test("全停用了就没有可排的人——和空查询一样属于未执行，不报假 0 人", async () => {
+		assert.deepEqual(
+			await searchApi.search({ conditions: parseQuery("~算法,~运营") }, SEARCH),
+			{ order: "unlisted", reason: { kind: "allDisabled" } },
+		);
+		assert.deepEqual(await searchApi.search({ conditions: [] }, SEARCH), {
+			order: "unlisted",
+			reason: { kind: "noConditions" },
+		});
 	});
 
 	test("换不成的旧条件不参与：结果和没写它一样，强度是排除也不拦人", async () => {

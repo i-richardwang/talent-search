@@ -333,7 +333,8 @@ export function agentTools({
 			description:
 				"查询数据目录分布：省略 relation 返回各视图行数与记录流覆盖总览；指定 relation 与 column 返回有限取值列的人数分布；公司、部门、学校列配合 match 按包含匹配返回人数 people 与库内写法 values；suppressed 是另有几种取值各只有一个人、没有列出。",
 			inputSchema: discoverInput,
-			execute: async (input) => {
+			execute: async (input, { abortSignal }) => {
+				abortSignal?.throwIfAborted();
 				const match = normalizeMatch(input.match);
 				const discovery = await once(
 					JSON.stringify([
@@ -345,6 +346,7 @@ export function agentTools({
 					]),
 					() => discover({ chain: rootTurnId }, { ...input, match }),
 				);
+				abortSignal?.throwIfAborted();
 				await record({
 					at: Date.now(),
 					tool: "discover",
@@ -359,12 +361,14 @@ export function agentTools({
 			inputSchema: z.object({
 				patterns: z.array(z.string()).meta({ description: "待测试的正则列表" }),
 			}),
-			execute: async ({ patterns }) => {
+			execute: async ({ patterns }, { abortSignal }) => {
+				abortSignal?.throwIfAborted();
 				const inputs = normalizeMatch(patterns);
 				const found = await once(
 					JSON.stringify(["find", ...inputs.toSorted()]),
 					() => findPhrases({ chain: rootTurnId }, inputs),
 				);
+				abortSignal?.throwIfAborted();
 				await record({
 					at: Date.now(),
 					tool: "find",
@@ -377,14 +381,21 @@ export function agentTools({
 			description:
 				"试跑完整条件表，返回各条件的独立命中人数、候选人数 total 与执行问题；没有 total 时名单没查出来，不是没有人：看 tooBroad 或 problem。",
 			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
-			execute: async ({ conditions }) => {
+			execute: async ({ conditions }, { abortSignal }) => {
+				abortSignal?.throwIfAborted();
 				const { drafts, refused } = await lowered(conditions, base);
+				abortSignal?.throwIfAborted();
 				const { spec } = understood(drafts, null, base);
-				// 缓存键需包含 label，防止仅修改标签时命中旧响应
-				const key = spec.conditions.map((c) => [c.label, contentKey(c)]);
+				// 缓存键需包含 label 与停用状态，防止改标签或启停后命中旧响应
+				const key = spec.conditions.map((c) => [
+					c.label,
+					Boolean(c.off),
+					contentKey(c),
+				]);
 				const tried = await once(JSON.stringify(["probe", key]), () =>
 					trial(spec, rootTurnId),
 				);
+				abortSignal?.throwIfAborted();
 				await record({
 					at: Date.now(),
 					tool: "probe",
@@ -397,8 +408,9 @@ export function agentTools({
 			description:
 				"提交最终条件表与说明。校验通过即完成本轮理解；未通过时返回具体问题供修正。仅“一个人都找不到”或“名单出不来”且条件已准确表达用户要求时，原样重交可通过；语法、形状、用词等硬错误原样重交仍会被拒。",
 			inputSchema: submissionSchema,
-			execute: (submitted) =>
+			execute: (submitted, { abortSignal }) =>
 				inTurn(async () => {
+					abortSignal?.throwIfAborted();
 					const resubmitted =
 						last !== null &&
 						JSON.stringify(last.submitted) === JSON.stringify(submitted);
@@ -408,6 +420,7 @@ export function agentTools({
 						rootTurnId,
 						spoken,
 					);
+					abortSignal?.throwIfAborted();
 					const problems = resubmitted
 						? checked.hard
 						: [...checked.hard, ...checked.soft];

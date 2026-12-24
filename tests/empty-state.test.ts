@@ -226,6 +226,34 @@ describe("找到的人太多", () => {
 		}
 	});
 
+	test("条件树已经卡在节点上限时不再给收窄按钮，免得改出超限条件", () => {
+		const [manager] = parseQuery("经理");
+		assert.ok(manager);
+		const maxed: QueryCondition = {
+			...manager,
+			predicate: {
+				kind: "or",
+				items: Array.from({ length: 199 }, (_, i) => ({
+					kind: "compare" as const,
+					col: "title",
+					op: "=" as const,
+					value: `岗位${i}`,
+				})),
+			},
+		};
+		const state = emptyState(
+			{ kind: "overflowEvidence", conditions: [maxed as Claim] },
+			{
+				composer: "sentence",
+				conditions: [maxed],
+				onChange: () => {},
+				onReviseQuery: () => {},
+			},
+		);
+		assert.equal(state.next?.kind, "say");
+		assert.equal(state.also, undefined);
+	});
+
 	test("只有职级这类条件、人太多：请 HR 补充一句", () => {
 		const s = run({ kind: "overflowPopulation" });
 		assert.equal(s.title, "找到的人太多，列不出来");

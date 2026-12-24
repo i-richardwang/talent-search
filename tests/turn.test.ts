@@ -20,7 +20,6 @@ import {
 	setup,
 	violates,
 } from "./fixture";
-import { listing } from "./listing";
 
 const teardown = await setup();
 after(teardown);
@@ -36,7 +35,7 @@ const {
 const { followCompile, launchCompile, stopCompile } = await import(
 	"#/agents/search/runner"
 );
-const { search } = listing(await import("#/capabilities/search/search"));
+const searchApi = await import("#/capabilities/search/search");
 const { readSearchTurn } = await import("#/capabilities/search/turns");
 const { actorOf } = await import("#/platform/auth/access");
 const { db, pool } = await import("#/platform/db");
@@ -717,19 +716,58 @@ describe("旧条件换不成现在的写法", () => {
 	const outcomeOf = async (turnId: string) => {
 		const turn = await loadTurn(turnId);
 		assert.ok(turn?.spec);
-		return search(turn.spec, turnId);
+		return searchApi.search(turn.spec, turnId);
 	};
 
-	test("整次搜索只剩旧条件也打得开：名单是空的，说得出是旧条件停用了，不当成没有要求列出所有人", async () => {
+	test("整次搜索只剩旧条件也打得开：不报假 0 人，说得出是旧条件停用了，不当成没有要求列出所有人", async () => {
 		const turnId = await opened();
 		const outcome = await outcomeOf(turnId);
-		assert.deepEqual(outcome.empty, { kind: "allLegacy" });
-		assert.equal(outcome.total, 0);
+		assert.deepEqual(outcome, {
+			order: "unlisted",
+			reason: { kind: "allLegacy" },
+		});
 		assert.deepEqual((await loadTurn(turnId))?.spec, { conditions: legacy });
 		const read = await readSearchTurn(asOwner, turnId, 10);
-		assert.ok("total" in read);
-		assert.deepEqual([read.conditions, read.people], [[], []]);
-		assert.equal(read.total, 0);
+		assert.equal("total" in read, false);
+		assert.equal("people" in read, false);
+		assert.deepEqual(read.conditions, []);
+		assert.ok("problem" in read);
+		assert.match(read.problem, /旧搜索条件已停用/);
+	});
+
+	test("没有条件或条件全停用时，readSearchTurn 同样说明未执行，不报 total: 0", async () => {
+		const emptyTurn = await answering(
+			() => ({
+				conditions: [],
+				note: { says: "人才库里没有工作地点", current: null, options: [] },
+			}),
+			async () => {
+				const { turnId } = await createTurn(
+					OWNER,
+					{ kind: "sentence", text: "只看在北京的" },
+					UI_ORIGIN,
+				);
+				await settle(turnId);
+				return turnId;
+			},
+		);
+		const [one] = parseQuery("推荐");
+		assert.ok(one);
+		const { turnId: offTurn } = await createTurn(
+			OWNER,
+			{ kind: "spec", spec: { conditions: [{ ...one, off: "user" }] } },
+			UI_ORIGIN,
+		);
+		for (const [turnId, expected] of [
+			[emptyTurn, /当前没有搜索条件/],
+			[offTurn, /搜索条件都已停用/],
+		] as const) {
+			const read = await readSearchTurn(asOwner, turnId, 10);
+			assert.equal("total" in read, false);
+			assert.equal("people" in read, false);
+			assert.ok("problem" in read);
+			assert.match(read.problem, expected);
+		}
 	});
 
 	test("接着说一句话：没提到的旧条件留着，按它的编号重新写的换下它", async () => {

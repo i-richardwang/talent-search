@@ -1084,6 +1084,40 @@ test("同一份条件只改了标签再试跑：回的是新的标签", async ()
 	);
 });
 
+test("同名同内容的一条停用、另一条启用：probe 缓存区分停用状态，不会把启用的折成空条件", async () => {
+	const [draft] = drafted("推荐");
+	assert.ok(draft);
+	const disabled = {
+		id: "off-1",
+		label: draft.label,
+		mode: "must" as const,
+		from: "experience" as const,
+		seek: draft.seek,
+		predicate: { kind: "true" as const },
+		off: "user" as const,
+	};
+	const enabled = {
+		...disabled,
+		id: "on-1",
+		mode: "boost" as const,
+		off: undefined,
+	};
+	const { call } = await agentOn(SEARCH, [disabled, enabled]);
+	const first = await call<{ conditions: unknown[]; total: number | null }>(
+		"probe",
+		{ conditions: [{ ...draft, id: disabled.id }] },
+	);
+	assert.deepEqual(first.conditions, []);
+	const second = await call<{
+		conditions: { people: number }[];
+		total: number | null;
+	}>("probe", {
+		conditions: [{ ...draft, id: enabled.id, mode: "must" }],
+	});
+	assert.equal(second.conditions.length, 1);
+	assert.ok((second.conditions[0]?.people ?? 0) > 0);
+});
+
 test("编译器只提供目录、短语、试跑和提交", async () => {
 	const { tools } = await agentOn(SEARCH);
 	assert.deepEqual(Object.keys(tools).sort(), [

@@ -15,7 +15,7 @@ import {
 } from "#/capabilities/corpus/phrases";
 import { RUN_INTERRUPTED } from "#/kernel/run";
 import { pool } from "#/platform/db";
-import { phraseSharedLock } from "#/platform/db/locks";
+import { identityLock, phraseSharedLock, termLock } from "#/platform/db/locks";
 import { withTransaction } from "#/platform/db/transaction";
 import { upgradeSearchSpecs } from "./upgrade-search-specs";
 
@@ -48,10 +48,9 @@ const commonBefore = [
 	"industry",
 	"company",
 	"company_alias",
-	"term",
 	"derive_schedule",
 ];
-async function importEmployeeArchive(archive: string, retire: boolean) {
+export async function importEmployeeArchive(archive: string, retire: boolean) {
 	if (!/^[a-z_][a-z_0-9]{0,62}$/.test(archive))
 		throw new Error("无效的源 schema 名");
 	return withTransaction(async (c) => {
@@ -62,7 +61,7 @@ async function importEmployeeArchive(archive: string, retire: boolean) {
 			throw new Error("目标库必须使用独立的空 schema");
 		const src = ident(archive);
 		const tables = await c.query<{ name: string }>(
-			"select table_name as name from information_schema.tables where table_schema=$1 and table_type='BASE TABLE'",
+			"select table_name as name from information_schema.tables where table_schema=$1 and table_type='BASE TABLE' and table_name <> 'schema_migrations'",
 			[target],
 		);
 		for (const { name } of tables.rows) {
@@ -71,6 +70,10 @@ async function importEmployeeArchive(archive: string, retire: boolean) {
 			);
 			if (used.rowCount) throw new Error(`目标表 ${name} 已有数据`);
 		}
+		// 严守全局锁序：identityLock → termLock → phraseSharedLock → 业务行
+		await identityLock(c);
+		await termLock(c);
+		await phraseSharedLock(c);
 		const sequences: { table: string; column: string }[] = [];
 		async function copy(
 			table: string,
@@ -89,6 +92,7 @@ async function importEmployeeArchive(archive: string, retire: boolean) {
 				select ${select.join(",")} from ${src}.${ident(source)} s ${from}`);
 		}
 		for (const table of commonBefore) await copy(table);
+		await copy("term", "term", "", { coined: "false" });
 		// 理解过程只随理解完的一轮保留；没理解完的旧记录没有运行，页面上按没有完成呈现，可以重试。
 		await c.query(
 			`create temp table archive_spec on commit drop as
@@ -209,7 +213,6 @@ async function importEmployeeArchive(archive: string, retire: boolean) {
 		const { rows: registered } = await c.query<RegisteredRow>(
 			`select ${REGISTERED_COLUMNS.join(",")} from experience`,
 		);
-		await phraseSharedLock(c);
 		await linkPhrases(c, registeredLinks(registered));
 		return {
 			queries,

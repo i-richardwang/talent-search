@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { parseQuery } from "#/capabilities/search/query-syntax";
 import { search } from "#/capabilities/search/search";
 import { dots, period } from "#/kernel/format";
-import { overflowText } from "#/kernel/search/empty";
+import { unlistedText } from "#/kernel/search/empty";
 import { routeLabel } from "#/kernel/search/evidence";
 import type { Claim } from "#/kernel/search/query";
 import { placeOf } from "#/kernel/search/result";
@@ -30,7 +30,7 @@ const outcome = await search({ conditions: parseQuery(q) }, null);
 const ms = Date.now() - t0;
 if (outcome.order === "unlisted") {
 	console.log(
-		`查询「${q}」列不出名单，${ms}ms：${overflowText(outcome.overflow)}`,
+		`查询「${q}」列不出名单，${ms}ms：${unlistedText(outcome.reason)}`,
 	);
 	await pool.end();
 	process.exit(1);

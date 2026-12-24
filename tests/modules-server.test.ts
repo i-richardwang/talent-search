@@ -47,9 +47,9 @@ const { checkSchemaReady, schemaReadyProblem } = await import(
 	"#/platform/db/migrations"
 );
 const { catalogText } = await import("#/platform/db/catalog");
-const { search, searchAs } = listing(
-	await import("#/capabilities/search/search"),
-);
+const searchApi = await import("#/capabilities/search/search");
+const { search, searchAs } = listing(searchApi);
+const { readSearchTurn } = await import("#/capabilities/search/turns");
 const { actorOf } = await import("#/platform/auth/access");
 const { createApiToken } = await import("#/platform/auth/api-tokens");
 const { listAudit } = await import("#/platform/audit/audit");
@@ -323,12 +323,26 @@ test("模型写的条件只认启用模块的目录；引用停用模块的报�
 test("历史搜索带了联系条件：纯净寻才里提示去掉再找，切回工作台照常出结果", async () => {
 	assert.deepEqual(idsOf(await search(HISTORY, "mod-history")), ["MOD-X1"]);
 	await inEdition("search", async () => {
-		const outcome = await search(HISTORY, "mod-history");
-		assert.deepEqual(outcome.empty, {
-			kind: "disabledConditions",
-			ids: [TOUCHED.id],
+		const outcome = await searchApi.search(HISTORY, "mod-history");
+		assert.deepEqual(outcome, {
+			order: "unlisted",
+			reason: { kind: "disabledConditions", ids: [TOUCHED.id] },
 		});
-		assert.equal(outcome.total, 0);
+		const owner = actorOf(
+			{
+				id: OWNER,
+				name: "合成账号",
+				username: "synthetic.owner",
+				role: null,
+				poolAccess: "operate",
+			},
+			{ kind: "session" },
+		);
+		const read = await readSearchTurn(owner, "mod-history", 10);
+		assert.equal("total" in read, false);
+		assert.equal("people" in read, false);
+		assert.ok("problem" in read);
+		assert.match(read.problem, /未开放的数据/);
 		const revised: SearchSpec = {
 			conditions: [EVERYONE, { ...TOUCHED, off: "user" }],
 		};

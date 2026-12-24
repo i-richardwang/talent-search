@@ -7,7 +7,6 @@ import type { Route } from "#/kernel/experience";
 import { dots } from "#/kernel/format";
 import type { ModuleId } from "#/kernel/modules";
 import {
-	type EmptyReason,
 	emptyReason,
 	inactiveReason,
 	type Overflow,
@@ -21,17 +20,15 @@ import {
 	type SearchSpec,
 	type Seek,
 } from "#/kernel/search/query";
-import {
-	type Evidence,
-	emptyFacets,
-	type RankedResult,
-	type ResultPerson,
-	type SearchOutcome,
+import type {
+	Evidence,
+	RankedResult,
+	ResultPerson,
+	SearchOutcome,
 } from "#/kernel/search/result";
 import {
 	aggregatePersonVerification,
 	claimStanding,
-	NOTHING_TO_READ,
 	type SegmentVerdict,
 	type Verdict,
 } from "#/kernel/search/verification";
@@ -639,18 +636,6 @@ export async function execute(
 	scope: Scope = chainScope(rootTurnId),
 ): Promise<SearchOutcome> {
 	const roles = rolesOf(spec);
-	const { claims } = roles;
-	const verifiable = criteria(spec).length > 0;
-	const nobody = (empty: EmptyReason): SearchOutcome => ({
-		order: "evidence",
-		verifiable,
-		claims,
-		results: [],
-		facets: emptyFacets(),
-		total: 0,
-		...NOTHING_TO_READ,
-		empty,
-	});
 	return withCorpusSnapshot(scope, async (store) => {
 		const ready = await readyIn(store, spec);
 		for (const [i, problem] of ready.problems.entries())
@@ -661,12 +646,14 @@ export async function execute(
 		const ids = spec.conditions
 			.filter((_, i) => Boolean(ready.problems[i]?.disabledModule))
 			.map((c) => c.id);
-		if (ids.length > 0) return nobody({ kind: "disabledConditions", ids });
-		if (active(roles) === 0) return nobody(inactiveReason(spec));
+		if (ids.length > 0)
+			return { order: "unlisted", reason: { kind: "disabledConditions", ids } };
+		if (active(roles) === 0)
+			return { order: "unlisted", reason: inactiveReason(spec) };
 		const found = await restricted(store, () =>
 			evaluate(store, ready, roles, filters),
 		);
-		if (found.kind !== "ranked") return { order: "unlisted", overflow: found };
+		if (found.kind !== "ranked") return { order: "unlisted", reason: found };
 		return present(store, ready, found, spec, roles, { filters, limit, view });
 	});
 }

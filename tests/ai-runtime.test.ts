@@ -295,6 +295,112 @@ describe("工具抛出未处理的异常", () => {
 		assert.equal(events.at(-1), "error:invalid");
 	});
 
+	test("非流式并发工具一个失败、另一个不响应中止：立刻退出不挂住，终态后不再发 tool_end", async () => {
+		const broken = new Error(LEAKED);
+		const requests = replaying([
+			{
+				calls: [
+					["boom", "{}"],
+					["stuck", "{}"],
+				],
+			},
+			{ text: "不应到达" },
+		]);
+		const events: string[] = [];
+		const started = performance.now();
+		await assert.rejects(
+			runAgent({
+				profile: "understanding",
+				zone: "blind",
+				instructions: "x",
+				prompt: "x",
+				toolCallConcurrency: 4,
+				maxSteps: 3,
+				tools: {
+					boom: tool({
+						inputSchema: z.object({}),
+						execute: async (): Promise<string> => {
+							await new Promise((r) => setTimeout(r, 10));
+							throw broken;
+						},
+					}),
+					stuck: tool({
+						inputSchema: z.object({}),
+						execute: () => new Promise<string>(() => {}),
+					}),
+				},
+				onEvent: (event) => {
+					events.push(
+						event.type === "error" ? `error:${event.fault}` : event.type,
+					);
+				},
+			}),
+			(error) => error === broken,
+		);
+		assert.ok(
+			performance.now() - started < 500,
+			"并行挂起工具应随中止立刻结束，不能拖到超时",
+		);
+		assert.equal(requests.length, 1);
+		assert.equal(events.at(-1), "error:invalid");
+		assert.equal(
+			events.indexOf("error:invalid"),
+			events.length - 1,
+			"终态 error 之后不应再发出 tool_end",
+		);
+	});
+
+	test("保留 AsyncIterable 工具契约：正常产出值且内部抛错时同样立刻中止", async () => {
+		const requests = replaying([{ calls: [["gen", "{}"]] }, { text: "完成" }]);
+		let ran = false;
+		const outcome = await runAgent({
+			profile: "understanding",
+			zone: "blind",
+			instructions: "x",
+			prompt: "x",
+			maxSteps: 3,
+			tools: {
+				gen: tool({
+					inputSchema: z.object({}),
+					execute: async function* () {
+						ran = true;
+						yield "阶段一";
+						yield "最终值";
+					},
+				}),
+			},
+		});
+		assert.equal(ran, true);
+		assert.equal(outcome.text, "完成");
+		assert.equal(requests.length, 2);
+
+		const broken = new Error(LEAKED);
+		const failedReqs = replaying([
+			{ calls: [["gen", "{}"]] },
+			{ text: "不应到达" },
+		]);
+		await assert.rejects(
+			runAgent({
+				profile: "understanding",
+				zone: "blind",
+				instructions: "x",
+				prompt: "x",
+				maxSteps: 3,
+				tools: {
+					gen: tool({
+						inputSchema: z.object({}),
+						execute: async function* () {
+							yield "阶段一";
+							throw broken;
+						},
+					}),
+				},
+			}),
+			(error) => error === broken,
+		);
+		assert.equal(failedReqs.length, 1);
+	});
+
 	test("调用方已经叫停时仍报已停止", async () => {
 		const stop = new AbortController();
 		replaying([{ calls: [["wait", "{}"]] }]);

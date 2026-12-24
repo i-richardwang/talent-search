@@ -41,7 +41,7 @@ import { ThreadScrollArea } from "../../../-components/thread-scroll-area";
 import { ConditionList } from "./condition-detail";
 
 function diff(previous: Turn | null, spec: QueryCondition[]) {
-	if (previous === null) return { added: spec, removed: [] };
+	if (previous === null) return { added: spec, updated: [], removed: [] };
 	return changesOf(previous.spec?.conditions ?? [], spec);
 }
 
@@ -63,14 +63,21 @@ function Reply({
 		) : (
 			<p>这段需求还搜不了</p>
 		);
-	const { added, removed } = diff(previous, spec);
-	if (added.length === 0 && removed.length === 0) return <p>搜索条件未变</p>;
+	const { added, updated, removed } = diff(previous, spec);
+	if (added.length === 0 && updated.length === 0 && removed.length === 0)
+		return <p>搜索条件未变</p>;
 	return (
 		<div className="flex flex-col gap-1">
 			{added.length > 0 && (
 				<>
 					<p>已添加：</p>
 					<ConditionList conditions={added} explained={explained} />
+				</>
+			)}
+			{updated.length > 0 && (
+				<>
+					<p>已调整：</p>
+					<ConditionList conditions={updated} explained={explained} />
 				</>
 			)}
 			{removed.length > 0 && <p>已移除 {labelsInSentence(removed)}</p>}
@@ -82,9 +89,10 @@ function editText(previous: Turn | null, spec: QueryCondition[]) {
 	if (previous === null) return `按条件搜索：${labelsInSentence(spec)}`;
 	if (previous.spec && sameConditions(previous.spec.conditions, spec))
 		return "搜索条件未变";
-	const { added, removed } = diff(previous, spec);
+	const { added, updated, removed } = diff(previous, spec);
 	const parts = [
 		added.length > 0 ? `添加 ${labelsInSentence(added)}` : null,
+		updated.length > 0 ? `调整 ${labelsInSentence(updated)}` : null,
 		removed.length > 0 ? `移除 ${labelsInSentence(removed)}` : null,
 	].filter((part) => part !== null);
 	return parts.length > 0

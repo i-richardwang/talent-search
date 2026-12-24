@@ -208,10 +208,11 @@ function Empties() {
 							<TableCell className="w-full">
 								<List
 									outcome={
-										reason.kind === "overflowEvidence" ||
-										reason.kind === "overflowPopulation"
-											? { order: "unlisted", overflow: reason }
-											: { ...EMPTY_OUTCOME, empty: reason }
+										reason.kind === "filtered" ||
+										reason.kind === "allExcluded" ||
+										reason.kind === "unmet"
+											? { ...EMPTY_OUTCOME, empty: reason }
+											: { order: "unlisted", reason }
 									}
 									spec={spec}
 								/>

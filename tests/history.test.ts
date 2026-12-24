@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { historyLines, type PastTurn } from "#/capabilities/search/history";
 import { parseQuery } from "#/capabilities/search/query-syntax";
-import { withOff } from "#/kernel/search/query";
+import { withOff, withStrongRoutes } from "#/kernel/search/query";
 
 const algo = parseQuery("算法, +带团队");
 const ASKED = {
@@ -43,11 +43,17 @@ describe("之前的对话", () => {
 			{ said: null, conditions: algo.slice(0, 1), notes: null },
 			{ said: null, conditions: algo.slice(0, 1), notes: null },
 			{ said: null, conditions: [withOff(first, "user")], notes: null },
+			{
+				said: null,
+				conditions: [withStrongRoutes(first)],
+				notes: null,
+			},
 		];
 		assert.deepEqual(historyLines(past).slice(1), [
 			"HR 自己改了条件：去掉 带团队（加分）。",
 			"HR 沿用了原来的条件，没有改动。",
 			"HR 自己停用或启用了几条条件。",
+			"HR 自己改了条件：调整 算法。",
 		]);
 	});
 

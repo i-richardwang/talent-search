@@ -182,33 +182,96 @@ type StreamPart =
 	| { type: "error"; error: unknown }
 	| { type: string };
 
+function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+	if (signal.aborted) {
+		work.catch(() => {});
+		return Promise.reject(signal.reason ?? new Error("aborted"));
+	}
+	return new Promise<T>((resolve, reject) => {
+		const onAbort = () => {
+			work.catch(() => {});
+			reject(signal.reason ?? new Error("aborted"));
+		};
+		signal.addEventListener("abort", onAbort, { once: true });
+		work.then(
+			(value) => {
+				signal.removeEventListener("abort", onAbort);
+				resolve(value);
+			},
+			(error) => {
+				signal.removeEventListener("abort", onAbort);
+				reject(error);
+			},
+		);
+	});
+}
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+	return (
+		value !== null && typeof value === "object" && Symbol.asyncIterator in value
+	);
+}
+
 /**
  * SDK 会把工具抛出的异常原文当作这次调用的结果发给下一步的模型，里面可能带着 SQL 与人员编号。
- * 记下第一个异常并停掉整次对话，由 runAgent 原样抛给调用方；该让模型知道的失败由工具自己写进结果。
+ * 记下第一个异常并停掉整次对话，同时打断仍在等待的并行工具，由 runAgent 原样抛给调用方；
+ * 保留 AsyncIterable 工具契约；该让模型知道的失败由工具自己写进结果。
  */
 function haltingOnFailure<TOOLS extends ToolSet>(
 	tools: TOOLS,
 	signal?: AbortSignal,
 ) {
 	const stop = new AbortController();
+	const combined = AbortSignal.any(
+		signal ? [signal, stop.signal] : [stop.signal],
+	);
 	let failure: { error: unknown } | undefined;
+	const fail = (error: unknown) => {
+		failure ??= { error };
+		if (!stop.signal.aborted) stop.abort(error);
+	};
 	const guarded = Object.entries(tools).map(([name, one]) => {
 		const run = one.execute;
 		if (!run) return [name, one];
-		const execute: typeof run = async (input, options) => {
+		const execute: typeof run = (input, options) => {
+			const toolSignal = options.abortSignal
+				? AbortSignal.any([options.abortSignal, stop.signal])
+				: combined;
+			let out: ReturnType<typeof run>;
 			try {
-				return await run(input, options);
+				out = run(input, { ...options, abortSignal: toolSignal });
 			} catch (error) {
-				failure ??= { error };
-				stop.abort();
+				fail(error);
 				throw error;
 			}
+			if (isAsyncIterable(out)) {
+				const source = out;
+				return (async function* () {
+					const iterator = source[Symbol.asyncIterator]();
+					try {
+						while (true) {
+							const step = await raceAbort(iterator.next(), toolSignal);
+							if (step.done) return;
+							yield step.value;
+						}
+					} catch (error) {
+						if (toolSignal.aborted) iterator.return?.().catch(() => {});
+						else fail(error);
+						throw error;
+					}
+				})() as ReturnType<typeof run>;
+			}
+			const pending = Promise.resolve(out).catch((error) => {
+				if (!toolSignal.aborted) fail(error);
+				throw error;
+			});
+			return raceAbort(pending, toolSignal) as ReturnType<typeof run>;
 		};
 		return [name, { ...one, execute }];
 	});
 	return {
 		tools: Object.fromEntries(guarded) as TOOLS,
-		signal: AbortSignal.any(signal ? [signal, stop.signal] : [stop.signal]),
+		signal: combined,
 		failure: () => failure,
 	};
 }
@@ -222,7 +285,12 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		onRetry: metered.onRetry,
 		limits: spec.limits,
 	});
-	const emit = spec.onEvent ?? (() => {});
+	let ended = false;
+	const emit: EmitEvent = (event) => {
+		if (ended) return;
+		if (event.type === "done" || event.type === "error") ended = true;
+		return spec.onEvent?.(event);
+	};
 	const guarded = haltingOnFailure(spec.tools, spec.abortSignal);
 	const settings = {
 		model,
@@ -244,27 +312,33 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		maxOutputTokens: endpoint.maxOutputTokens,
 		timeout: totalTimeout(endpoint),
 		onLanguageModelCallEnd: metered.onReply,
-		onStepStart: ({ stepNumber }: { stepNumber: number }) =>
-			emit({ type: "step_start", step: stepNumber }),
-		onToolExecutionStart: ({ toolCall }: { toolCall: ToolCallRef }) =>
-			emit({
+		onStepStart: ({ stepNumber }: { stepNumber: number }) => {
+			if (guarded.failure()) return;
+			return emit({ type: "step_start", step: stepNumber });
+		},
+		onToolExecutionStart: ({ toolCall }: { toolCall: ToolCallRef }) => {
+			if (guarded.failure()) return;
+			return emit({
 				type: "tool_start",
 				tool: toolCall.toolName,
 				callId: toolCall.toolCallId,
-			}),
+			});
+		},
 		onToolExecutionEnd: ({
 			toolCall,
 			toolOutput,
 		}: {
 			toolCall: ToolCallRef;
 			toolOutput: { type: string };
-		}) =>
-			emit({
+		}) => {
+			if (guarded.failure()) return;
+			return emit({
 				type: "tool_end",
 				tool: toolCall.toolName,
 				callId: toolCall.toolCallId,
 				ok: toolOutput.type === "tool-result",
-			}),
+			});
+		},
 	};
 	try {
 		let outcome: AgentOutcome;

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { after, test } from "node:test";
 import { sql } from "drizzle-orm";
-import type { Overflow } from "#/kernel/search/empty";
 import { matchesAnywhere } from "#/kernel/search/query";
 import { FACT_MAX } from "#/kernel/search/weights";
 import {
@@ -68,10 +67,9 @@ test(
 			answer.result.spec.conditions.every(matchesAnywhere),
 			"没有替 HR 限定写在哪一处",
 		);
-		const { overflow } = (await execute(answer.result.spec, null)) as {
-			overflow?: Overflow;
-		};
-		assert.equal(overflow?.kind, "overflowEvidence");
+		const outcome = await execute(answer.result.spec, null);
+		assert.equal(outcome.order, "unlisted");
+		assert.equal(outcome.reason.kind, "overflowEvidence");
 
 		const cli = spawnSync(
 			process.execPath,
@@ -81,6 +79,15 @@ test(
 		assert.match(cli.stdout, /列不出名单.*「工程师」太常见/);
 		assert.doesNotMatch(cli.stdout, /命中/);
 		assert.equal(cli.status, 1, cli.stderr);
+
+		const offCli = spawnSync(
+			process.execPath,
+			["--no-env-file", "scripts/query.ts", "~工程师"],
+			{ encoding: "utf8", env: process.env },
+		);
+		assert.match(offCli.stdout, /列不出名单.*搜索条件都已停用/);
+		assert.doesNotMatch(offCli.stdout, /命中/);
+		assert.equal(offCli.status, 1, offCli.stderr);
 	},
 );
 

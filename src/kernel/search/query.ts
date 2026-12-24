@@ -6,6 +6,7 @@ import { boundedText } from "../text";
 import { MODE_NAME } from "./condition-label";
 import {
 	allOf,
+	fitsLimits,
 	type Predicate,
 	predicateKey,
 	predicateSchema,
@@ -374,6 +375,11 @@ export const matchesAnywhere = ({
 	predicate,
 }: Pick<QueryCondition, "seek" | "predicate">): boolean =>
 	(seek?.patterns.length ?? 0) > 0 && !usesHit(predicate, "route");
+
+/** 能不能按 HR 主动收窄改写成只看强证据，且改完的判断树仍符合复杂度上限。 */
+export const canNarrowToStrongRoutes = (
+	c: Pick<QueryCondition, "seek" | "predicate">,
+): boolean => matchesAnywhere(c) && fitsLimits(onStrongRoutes(c.predicate));
 
 /** HR 主动收窄：只看写在任职记录、岗位与技能上的。 */
 export const withStrongRoutes = (c: QueryCondition): QueryCondition => ({

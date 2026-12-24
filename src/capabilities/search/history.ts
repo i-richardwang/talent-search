@@ -14,9 +14,10 @@ function changed(
 	base: readonly QueryCondition[],
 	next: readonly QueryCondition[],
 ): string | null {
-	const { added, removed } = changesOf(base, next);
+	const { added, updated, removed } = changesOf(base, next);
 	const parts = [
 		added.length > 0 ? `加上 ${labelsInSentence(added)}` : null,
+		updated.length > 0 ? `调整 ${labelsInSentence(updated)}` : null,
 		removed.length > 0 ? `去掉 ${labelsInSentence(removed)}` : null,
 	].filter((part) => part !== null);
 	return parts.length > 0 ? parts.join("；") : null;

@@ -328,7 +328,7 @@ export function ResultList({
 	// 不符的人有自己的列表；正在往后看、或还有人没读成时先说进度与重试，不说「都不符合」。
 	const reason =
 		outcome?.order === "unlisted"
-			? outcome.overflow
+			? outcome.reason
 			: listing?.empty?.kind === "allExcluded" &&
 					(showExcluded || verification?.busy || verification?.failed)
 				? null

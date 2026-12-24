@@ -136,17 +136,22 @@ describe("结论的键", () => {
 		assert.match(rubricVersion(), /^assess-v6:/);
 	});
 
-	test("内容指纹随抽取版本和推断序列变；相邻两项的字挪个位置不算一样", async () => {
+	test("内容指纹随抽取版本、推断序列与路径外部门名变；相邻两项的字挪个位置不算一样", async () => {
 		const fingerprint = async (
 			applied: string | null,
 			l1: string,
 			l2: string,
+			extra: {
+				kind?: string;
+				department?: string;
+				departmentPath?: string;
+			} = {},
 		) =>
 			(
 				await db.execute<{ content: string }>(sql`
 					select ${SEGMENT_CONTENT} as content from (values
-						('原文'::text, ${applied}::text, ${l1}::text, ${l2}::text)
-					) as e(content_key, extract_applied, seq_inferred_l1, seq_inferred_l2)`)
+						('原文'::text, ${applied}::text, ${l1}::text, ${l2}::text, ${extra.kind ?? "internal"}::text, ${extra.department ?? ""}::text, ${extra.departmentPath ?? ""}::text)
+					) as e(content_key, extract_applied, seq_inferred_l1, seq_inferred_l2, kind, department, department_path)`)
 			).rows[0]?.content;
 		const all = await Promise.all([
 			fingerprint(null, "", ""),
@@ -154,9 +159,29 @@ describe("结论的键", () => {
 			fingerprint("v1", "技术", "算法"),
 			fingerprint("v1", "技术算", "法"),
 			fingerprint("v1技", "术", "算法"),
+			fingerprint("v1", "技术", "算法", {
+				department: "外卖组",
+				departmentPath: "合成集团>业务中心",
+			}),
 		]);
 		assert.equal(new Set(all).size, all.length);
 		assert.equal(await fingerprint("", "", ""), all[0], "没抽取过与空着同义");
+		assert.equal(
+			await fingerprint("v1", "技术", "算法", {
+				department: "外卖组",
+				departmentPath: "合成集团>外卖组",
+			}),
+			all[2],
+			"部门名已在路径里时指纹保持不变",
+		);
+		assert.equal(
+			await fingerprint("v1", "技术", "算法", {
+				department: "外卖组",
+				departmentPath: "",
+			}),
+			all[2],
+			"原先就没有路径时指纹保持不变",
+		);
 	});
 });
 

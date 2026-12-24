@@ -29,6 +29,7 @@ import {
 	withIds,
 	withMode,
 	withOff,
+	withStrongRoutes,
 } from "#/kernel/search/query";
 import {
 	appended,
@@ -218,14 +219,22 @@ describe("身份", () => {
 		assert.notEqual(identityKey({ ...algo, id: "other" }), identityKey(algo));
 	});
 
-	test("只换了强度也是一次改动，历史里要看得见", () => {
+	test("只换了强度或收窄范围也是一次调整，历史里要看得见且不把同一条报成又加又删", () => {
 		const algo = claim("算法");
 		const excluded = withMode(algo, "exclude");
 		assert.deepEqual(changesOf([algo, boost], [excluded, boost]), {
-			added: [excluded],
-			removed: [algo],
+			added: [],
+			updated: [excluded],
+			removed: [],
+		});
+		const narrowed = withStrongRoutes(algo);
+		assert.deepEqual(changesOf([algo, boost], [narrowed, boost]), {
+			added: [],
+			updated: [narrowed],
+			removed: [],
 		});
 		assert.equal(sameConditions([algo], [excluded]), false);
+		assert.equal(sameConditions([algo], [narrowed]), false);
 		assert.equal(sameConditions([algo], [{ ...algo }]), true);
 	});
 

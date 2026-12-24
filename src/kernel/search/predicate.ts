@@ -540,8 +540,13 @@ function sizeOf(p: Predicate): { nodes: number; depth: number } {
 	};
 }
 
-/** 外来的树先核对形状再归一；列与关系是否存在、类型是否对得上由数据库层核对。 */
-export const predicateSchema = node.transform(canonical).refine((p) => {
+/** 判断树是不是在节点数与深度上限内。 */
+export function fitsLimits(p: Predicate): boolean {
 	const { nodes, depth } = sizeOf(p);
 	return nodes <= NODES_MAX && depth <= DEPTH_MAX;
-}, "条件太复杂");
+}
+
+/** 外来的树先核对形状再归一；列与关系是否存在、类型是否对得上由数据库层核对。 */
+export const predicateSchema = node
+	.transform(canonical)
+	.refine(fitsLimits, "条件太复杂");
