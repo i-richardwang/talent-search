@@ -3,16 +3,21 @@ import {
 	type FinishReason,
 	generateText,
 	isStepCount,
+	jsonSchema,
 	type LanguageModelUsage,
 	type ModelMessage,
+	NoObjectGeneratedError,
+	Output,
 	type PrepareStepFunction,
 	type StopCondition,
 	streamText,
 	type ToolCallRepairFunction,
 	type ToolChoice,
 	type ToolSet,
+	TypeValidationError,
 	tool,
 	type UserContent,
+	zodSchema,
 } from "ai";
 import type { z } from "zod";
 import { type EndpointFault, endpointFault } from "./endpoint";
@@ -448,6 +453,104 @@ export class Rejected {
 
 /** 模型答了、但几次都没交出合格的回答；与端点故障和中止区分开，调用方可以把它记成「未能作答」。 */
 export class Unanswered extends Error {}
+
+export class IncompleteStream extends Error {
+	constructor(
+		message: string,
+		readonly reason: "length" | "content-filter" | "interrupted",
+	) {
+		super(message);
+	}
+}
+
+/** 已交出的元素不回收。编号等跨元素约束由调用方按到达顺序检查。 */
+export async function runStructuredStream<T>(
+	spec: BaseSpec<"assess"> & {
+		prompt: string;
+		element: z.ZodType<T>;
+		count: number;
+		onElement: (item: T) => void;
+		onInvalid?: (item: unknown) => void;
+		failure: string;
+	},
+): Promise<void> {
+	const metered = meter("structured", spec.onMeasured);
+	const { model, endpoint, modelId } = languageModel(spec.profile, spec.zone, {
+		onRetry: metered.onRetry,
+		limits: spec.limits,
+	});
+	const stop = new AbortController();
+	const signal = spec.abortSignal
+		? AbortSignal.any([stop.signal, spec.abortSignal])
+		: stop.signal;
+	let started = false;
+	try {
+		signal.throwIfAborted();
+		const result = streamText({
+			model,
+			instructions: spec.instructions,
+			prompt: spec.prompt,
+			output: Output.array({
+				// SDK 会跳过校验失败的元素。把校验留在消费端，才能检查坏项的编号。
+				element: jsonSchema<unknown>(await zodSchema(spec.element).jsonSchema),
+				minItems: spec.count,
+				maxItems: spec.count,
+			}),
+			abortSignal: signal,
+			temperature: endpoint.temperature,
+			maxRetries: 0,
+			maxOutputTokens: endpoint.maxOutputTokens,
+			timeout: totalTimeout(endpoint),
+			onLanguageModelCallEnd: metered.onReply,
+			onChunk: ({ chunk }) => {
+				if (chunk.type === "text-delta" || chunk.type === "reasoning-delta")
+					started = true;
+			},
+			onError: ({ error }) => stop.abort(error),
+			onAbort: ({ reason }) => stop.abort(reason),
+		});
+		for await (const item of result.elementStream) {
+			signal.throwIfAborted();
+			const parsed = spec.element.safeParse(item);
+			if (parsed.success) spec.onElement(parsed.data);
+			else if (spec.onInvalid) spec.onInvalid(item);
+			else throw new Unanswered(spec.failure);
+		}
+		signal.throwIfAborted();
+		const reason = await result.finishReason;
+		if (reason !== "stop")
+			throw new IncompleteStream(
+				spec.failure,
+				reason === "length" || reason === "content-filter"
+					? reason
+					: "interrupted",
+			);
+		await result.output;
+		metered.report(endpoint, modelId, null);
+	} catch (caught) {
+		const malformed =
+			NoObjectGeneratedError.isInstance(caught) ||
+			TypeValidationError.isInstance(caught);
+		const error = signal.aborted
+			? signal.reason
+			: malformed
+				? new Unanswered(spec.failure)
+				: caught;
+		const fault =
+			error instanceof Unanswered
+				? "unanswered"
+				: faultOf(error, spec.abortSignal);
+		const interrupted =
+			started &&
+			!(error instanceof IncompleteStream) &&
+			(fault === "timeout" || fault === "unreachable" || fault === "invalid");
+		// 消费方拒收元素时，结束迭代本身不会停止上游生成。
+		stop.abort();
+		metered.report(endpoint, modelId, fault);
+		if (interrupted) throw new IncompleteStream(spec.failure, "interrupted");
+		throw error;
+	}
+}
 
 export type StructuredSpec<
 	P extends ChatProfile,

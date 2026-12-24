@@ -11,9 +11,14 @@ for (const key of ["COPILOT_BASE_URL", "COPILOT_MODEL"])
 	delete process.env[key];
 
 const { leadingObject } = await import("#/platform/ai/repair");
-const { faultOf, Rejected, runAgent, runStructured } = await import(
-	"#/platform/ai/runtime"
-);
+const {
+	faultOf,
+	Rejected,
+	runAgent,
+	runStructured,
+	runStructuredStream,
+	Unanswered,
+} = await import("#/platform/ai/runtime");
 const { logModelCall, observeModelCalls } = await import(
 	"#/platform/ai/telemetry"
 );
@@ -21,6 +26,20 @@ const { assessSegments } = await import("#/agents/search/assess");
 const { probeModel } = await import("#/agents/probe");
 
 type Request = {
+	stream?: boolean;
+	response_format?: {
+		type: string;
+		json_schema: {
+			schema: {
+				properties: {
+					elements: {
+						maxItems: number;
+						items: { properties: Record<string, unknown>; required: string[] };
+					};
+				};
+			};
+		};
+	};
 	messages: {
 		role: string;
 		content: unknown;
@@ -37,6 +56,7 @@ type Request = {
 };
 type Reply = (
 	| { text: string; finish?: string }
+	| { stream: (request: Request, signal: AbortSignal) => Response }
 	| { calls: [name: string, args: string][] }
 	| { status: number; message?: string }
 	| { hang: true }
@@ -90,6 +110,11 @@ function replaying(replies: Reply[]) {
 				reply?.message ? { error: { message: reply.message } } : {},
 				{ status: reply?.status ?? 500 },
 			);
+		if ("stream" in reply) {
+			const request = requests.at(-1);
+			assert.ok(request?.stream && init?.signal);
+			return reply.stream(request, init.signal);
+		}
 		const thought = reply.reasoning && { reasoning_content: reply.reasoning };
 		const message =
 			"text" in reply
@@ -140,31 +165,179 @@ test("截取首个完整对象，只容忍末尾多余的闭合括号", () => {
 	assert.equal(leadingObject('{"a":"\\"}"'), null);
 });
 
-test("结构化抽取自动修复末尾多余括号：读经历的结论照收", async () => {
-	const requests = replaying([
-		{
-			calls: [
-				[
-					"assess",
-					'{"items":[{"n":1,"verdict":"unfit","reason":"只做过销售"}]}}}',
-				],
-			],
-		},
-	]);
-	const results = await assessSegments({
-		version: "synthetic",
-		criterion: "设备巡检",
-		segments: [
-			{
-				personId: "synthetic",
-				content: "runtime-repair",
-				text: "岗位：销售",
-				hasDescription: false,
-			},
-		],
-	});
-	assert.equal(results[0]?.verdict, "unfit");
+test("结构化抽取自动修复末尾多余括号", async () => {
+	const requests = replaying([{ calls: [["draft", '{"n":3}}}']] }]);
+	assert.equal(await draft(), 3);
 	assert.equal(requests.length, 1);
+});
+
+function textFrame(content: string, finish_reason: string | null = null) {
+	const chunk = {
+		id: "c",
+		created: 0,
+		model: "fake",
+		choices: [{ index: 0, delta: { content }, finish_reason }],
+	};
+	return `data: ${JSON.stringify(chunk)}\n\n`;
+}
+
+const eventHeaders = { headers: { "content-type": "text/event-stream" } };
+
+function lastFrames(content: string, reason = "stop") {
+	return `${textFrame(content)}${textFrame("", reason)}data: [DONE]\n\n`;
+}
+
+function finishedStream(content: string, reason = "stop") {
+	return new Response(lastFrames(content, reason), eventHeaders);
+}
+
+describe("逐条结构化输出", () => {
+	const read = (
+		onElement: (item: { n: number }) => void,
+		abortSignal?: AbortSignal,
+	) =>
+		runStructuredStream({
+			profile: "assess",
+			zone: "blind",
+			instructions: "逐项给出编号",
+			prompt: "给两个编号",
+			element: z.object({ n: z.int() }),
+			count: 2,
+			onElement,
+			abortSignal,
+			failure: "编号未完成",
+		});
+
+	function paused() {
+		const encoder = new TextEncoder();
+		const tail = Promise.withResolvers<void>();
+		const stopped = Promise.withResolvers<void>();
+		const requests = replaying([
+			{
+				stream: (_, signal) =>
+					new Response(
+						new ReadableStream({
+							start(controller) {
+								signal.addEventListener("abort", () => {
+									stopped.resolve();
+									controller.error(signal.reason);
+								});
+								controller.enqueue(
+									encoder.encode(textFrame('{"elements":[{"n":1},{"n":')),
+								);
+								void tail.promise.then(() => {
+									controller.enqueue(encoder.encode(lastFrames("2}]}")));
+									controller.close();
+								});
+							},
+						}),
+						eventHeaders,
+					),
+			},
+		]);
+		return { requests, stopped: stopped.promise, finish: tail.resolve };
+	}
+
+	test("同一次请求内先收到完整的第一条，余下响应随后才放行", async () => {
+		const { requests, finish } = paused();
+		const seen: number[] = [];
+		const first = Promise.withResolvers<void>();
+		const running = read(({ n }) => {
+			seen.push(n);
+			first.resolve();
+		});
+		await Promise.race([first.promise, running]);
+		assert.deepEqual(seen, [1]);
+		finish();
+		await running;
+		assert.deepEqual(seen, [1, 2]);
+		assert.equal(requests.length, 1);
+		const format = requests[0]?.response_format;
+		assert.equal(format?.type, "json_schema");
+		assert.equal(format?.json_schema.schema.properties.elements.maxItems, 2);
+	});
+
+	test("消费者拒收时直接中止上游，不等剩余元素", async () => {
+		const { requests, stopped } = paused();
+		const refusal = new Unanswered("编号重复");
+		await assert.rejects(
+			read(() => {
+				throw refusal;
+			}),
+			(error) => error === refusal,
+		);
+		await stopped;
+		assert.equal(requests.length, 1);
+	});
+
+	test("收到第一条后调用方中止，不把流当成正常结束", async () => {
+		const { requests, stopped } = paused();
+		const stop = new AbortController();
+		await assert.rejects(
+			read(() => stop.abort(), stop.signal),
+			{ name: "AbortError" },
+		);
+		await stopped;
+		assert.equal(requests.length, 1);
+	});
+
+	test("无效元素、超量与缺项算作未答，不重发已交付元素", async () => {
+		for (const items of [[1, "坏"], [1, 2, 3], [1]]) {
+			const requests = replaying([
+				{
+					stream: () =>
+						finishedStream(
+							JSON.stringify({ elements: items.map((n) => ({ n })) }),
+						),
+				},
+			]);
+			const seen: number[] = [];
+			await assert.rejects(
+				read(({ n }) => seen.push(n)),
+				Unanswered,
+			);
+			assert.equal(seen[0], 1);
+			assert.deepEqual(seen, [1, 2].slice(0, seen.length));
+			assert.equal(requests.length, 1);
+		}
+	});
+
+	test("传输层坏帧后的元素不能继续交付，也不能当成漏答重试", async () => {
+		const requests = replaying([
+			{
+				stream: () =>
+					new Response(
+						`data: {}\n\n${lastFrames('{"elements":[{"n":1},{"n":2}]}')}`,
+						eventHeaders,
+					),
+			},
+		]);
+		const seen: number[] = [];
+		await assert.rejects(
+			read(({ n }) => seen.push(n)),
+			(error) => !(error instanceof Unanswered),
+		);
+		assert.deepEqual(seen, []);
+		assert.equal(requests.length, 1);
+	});
+
+	test("截断与身份拒绝区别于正常结束的漏答", async () => {
+		const requests = replaying([
+			{ stream: () => finishedStream('{"elements":[{"n":1},{"n":', "length") },
+			{ status: 401 },
+		]);
+		const seen: number[] = [];
+		await assert.rejects(
+			read(({ n }) => seen.push(n)),
+			(error) => error instanceof Error && !(error instanceof Unanswered),
+		);
+		assert.deepEqual(seen, [1]);
+		await assert.rejects(
+			read(() => {}),
+			(error) => faultOf(error) === "rejected",
+		);
+		assert.equal(requests.length, 2);
+	});
 });
 
 test("多步工具循环同样修复参数，并按顺序报出步骤、工具起止与结束", async () => {
@@ -852,20 +1025,22 @@ describe("超时与中止", () => {
 		);
 	});
 
-	test("核验容得下一次超时、一次重发和一次纠正重答", async () => {
+	test("核验容得下一次超时、一次重发和一次补缺", async () => {
 		Math.random = () => 0;
 		const answer = (verdict: string, score: number | null): Reply => ({
 			delayMs: 180,
-			calls: [
-				[
-					"assess",
+			stream: ({ messages }) => {
+				const {
+					segments: [{ n }],
+				} = JSON.parse(String(messages.at(-1)?.content));
+				return finishedStream(
 					JSON.stringify({
-						items: [
-							{ n: 1, verdict, score, quote: null, reason: "独立负责巡检" },
+						elements: [
+							{ n, verdict, score, quote: null, reason: "独立负责巡检" },
 						],
 					}),
-				],
-			],
+				);
+			},
 		});
 		const requests = replaying([
 			{ hang: true },
@@ -961,6 +1136,53 @@ describe("体检用的实测", () => {
 		assert.equal(requests[0]?.reasoning_effort, "none");
 		assert.equal(requests[0]?.tool_choice, "required");
 		assert.equal(requests[0]?.max_tokens, 1_024);
+	});
+
+	test("经历核验单次请求使用流式结构化输出，校验两个不同编号并沿用体检预算", async () => {
+		const first = {
+				n: 371,
+				verdict: "fit",
+				score: 90,
+				quote: null,
+				reason: "负责巡检",
+			},
+			second = {
+				n: 824,
+				verdict: "unfit",
+				score: null,
+				quote: null,
+				reason: "从事文案编辑",
+			};
+		for (const [elements, expected] of [
+			[[second, first], null],
+			[[first, first], "unanswered"],
+			[[first], "unanswered"],
+			[[first, { n: 824 }], "unanswered"],
+		] as const) {
+			const requests = replaying([
+				{ stream: () => finishedStream(JSON.stringify({ elements })) },
+			]);
+			const facts = await probeModel("assess");
+			assert.equal(facts.fault, expected);
+			assert.equal(requests.length, 1);
+			assert.equal(requests[0]?.stream, true);
+			assert.equal(requests[0]?.response_format?.type, "json_schema");
+			const schema =
+				requests[0]?.response_format?.json_schema.schema.properties.elements
+					.items;
+			assert.ok(schema);
+			assert.deepEqual(
+				schema.required.toSorted(),
+				Object.keys(schema.properties).sort(),
+			);
+			assert.equal(requests[0]?.max_tokens, 1024);
+			assert.equal(requests[0]?.tool_choice, undefined);
+		}
+		replaying([{ stream: () => finishedStream('{"elements":[', "length") }]);
+		assert.equal((await probeModel("assess")).fault, "truncated");
+		const requests = replaying([{ status: 503, message: "Unavailable" }]);
+		assert.equal((await probeModel("assess")).fault, "rejected");
+		assert.equal(requests.length, 1);
 	});
 
 	test("思考没关掉、输出耗尽、只回正文、被拒绝和连不上各报各的", async () => {
@@ -1201,4 +1423,68 @@ describe("模型调用的度量", () => {
 		assert.equal(seen.length, 1);
 		assert.doesNotMatch(seen[0] ?? "", /给个数|给一个正数|"n"/);
 	});
+});
+
+test("响应头之后正文超时，合批补一次缺项，保留已经交付的结论", async () => {
+	const answer = (n: number) => ({
+		n,
+		reason: "负责巡检",
+		verdict: "fit",
+		score: 90,
+		quote: null,
+	});
+	const read = (request: Request): { n: number; text: string }[] =>
+		JSON.parse(String(request.messages.at(-1)?.content)).segments;
+	const requests = replaying([
+		{
+			stream: (request, signal) =>
+				new Response(
+					new ReadableStream({
+						start(controller) {
+							const item = answer(read(request)[0]?.n ?? 0);
+							controller.enqueue(
+								new TextEncoder().encode(
+									textFrame(`{"elements":[${JSON.stringify(item)},{`),
+								),
+							);
+							signal.addEventListener(
+								"abort",
+								() => controller.error(signal.reason),
+								{ once: true },
+							);
+						},
+					}),
+					eventHeaders,
+				),
+		},
+		{
+			stream: (request) =>
+				finishedStream(
+					JSON.stringify({ elements: read(request).map(({ n }) => answer(n)) }),
+				),
+		},
+	]);
+	const result = await withEnv({ LLM_ASSESS_TIMEOUT_MS: "200" }, () =>
+		assessSegments({
+			version: "partial-timeout",
+			criterion: "巡检",
+			segments: ["甲", "乙", "丙"].map((text) => ({
+				personId: text,
+				content: text,
+				text,
+				hasDescription: false,
+			})),
+		}),
+	);
+	assert.deepEqual(
+		requests.map((r) => read(r).map((s) => s.text)),
+		[
+			["甲", "乙", "丙"],
+			["乙", "丙"],
+		],
+	);
+	assert.deepEqual(
+		result.map((r) => r?.score),
+		[90, 90, 90],
+	);
 });

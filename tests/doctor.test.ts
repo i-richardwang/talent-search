@@ -305,7 +305,7 @@ const ANSWERED: ModelFacts = {
 	reasoned: false,
 };
 
-test("缺省不调用模型；--probe-ai 才实测，设置相同的几档只测一次，没启用的模块不测", async () => {
+test("缺省不调用模型；--probe-ai 才实测，设置和协议相同的几档只测一次，没启用的模块不测", async () => {
 	const env = {
 		...BASE,
 		...ENDPOINTS,
@@ -329,12 +329,14 @@ test("缺省不调用模型；--probe-ai 才实测，设置相同的几档只测
 		return checks.map((one) => one.label);
 	};
 	assert.deepEqual(await tested({}), [
-		"搜索理解、经历核验、AI 助手",
+		"搜索理解、AI 助手",
+		"经历核验",
 		"经历抽取、序列对齐、技能词典整理",
 		"简历解析",
 	]);
 	assert.deepEqual(await tested({ TALENT_EDITION: "search" }), [
-		"搜索理解、经历核验",
+		"搜索理解",
+		"经历核验",
 		"经历抽取、序列对齐、技能词典整理",
 	]);
 	assert.deepEqual(
@@ -343,7 +345,7 @@ test("缺省不调用模型；--probe-ai 才实测，设置相同的几档只测
 			REVIEW_MODEL: "synthetic-review",
 			ALIGN_ENABLE_THINKING: "false",
 		}),
-		["搜索理解、经历核验", "经历抽取", "序列对齐", "技能词典整理"],
+		["搜索理解", "经历核验", "经历抽取", "序列对齐", "技能词典整理"],
 	);
 
 	const none = await doctor(
@@ -353,6 +355,32 @@ test("缺省不调用模型；--probe-ai 才实测，设置相同的几档只测
 	);
 	assert.deepEqual(none.calls.model, []);
 	assert.match(none.report, /没有可以测的模型端点/);
+});
+
+test("经历核验单测流式结构化协议，工具调用成功不能代替核验通过", async () => {
+	for (const fault of [null, "unanswered", "invalid", "rejected"] as const) {
+		const { sections } = await doctor(
+			{ ...BASE, ...ENDPOINTS, TALENT_EDITION: "search" },
+			READY,
+			(profile) =>
+				profile === "assess"
+					? {
+							...ANSWERED,
+							fault,
+							refusal: fault === "rejected" ? "HTTP 400，Unknown field" : null,
+						}
+					: ANSWERED,
+		);
+		const checks = section(sections, "模型端点实测");
+		assert.equal(line(checks, "搜索理解")?.level, "ok");
+		const assessment = line(checks, "经历核验");
+		assert.equal(assessment?.level, fault ? "fail" : "ok");
+		assert.match(
+			assessment?.detail ?? "",
+			fault ? /response_format=json_schema/ : /流式结构化请求收到两条结果/,
+		);
+		assert.doesNotMatch(assessment?.detail ?? "", /工具|tool_choice/);
+	}
 });
 
 test("实测关掉思考却仍在思考算错误，点名该换哪一项写法；没回报用量只提醒", async () => {
@@ -444,7 +472,7 @@ test("实测跳过外部解析与关闭的词表整理，不因未启用的覆�
 		READY,
 		() => ANSWERED,
 	);
-	assert.deepEqual(external.calls.model, ["understanding"]);
+	assert.deepEqual(external.calls.model, ["understanding", "assess"]);
 });
 
 test("实测自己出错也只算这一档的错误；助手单独改过写法时点名它自己那一项", async () => {
@@ -463,7 +491,7 @@ test("实测自己出错也只算这一档的错误；助手单独改过写法�
 	);
 	const checks = section(sections, "模型端点实测");
 	assert.match(
-		line(checks, "搜索理解、经历核验")?.detail ?? "",
+		line(checks, "搜索理解")?.detail ?? "",
 		/请把 LLM_THINKING_PARAM 从 reasoning_effort/,
 	);
 	assert.match(

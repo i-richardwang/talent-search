@@ -1022,7 +1022,7 @@ test("核验到了时限就交付已确认的人：没读完的人计入未读�
 	const blocked = Promise.withResolvers<void>();
 	const restore = answerChat(async () => {
 		await blocked.promise;
-		return { items: [] };
+		return { elements: [] };
 	});
 	const progress: string[] = [];
 	try {
@@ -1055,10 +1055,16 @@ test("只核验一趟：读完最前的一批就交付，名单只有确认的�
 		calls++;
 		const { segments } = JSON.parse(prompt) as { segments: { n: number }[] };
 		return {
-			items: segments.map(({ n }) =>
-				n <= 3
-					? { n, verdict: "fit", score: 90, reason: "做过" }
-					: { n, verdict: "unfit", reason: "没有做过" },
+			elements: segments.map(({ n }, i) =>
+				i < 3
+					? { n, verdict: "fit", score: 90, quote: null, reason: "做过" }
+					: {
+							n,
+							verdict: "unfit",
+							score: null,
+							quote: null,
+							reason: "没有做过",
+						},
 			),
 		};
 	});

@@ -10,8 +10,17 @@ import {
 	type VerifyStreamEvent,
 } from "#/kernel/search/verification";
 import { RESULT_MAX } from "#/kernel/search/weights";
+import { readEvents } from "#/routes/-lib/read-events";
 import { person } from "./conditions";
-import { answerChat, judged, ORG, seed, setup } from "./fixture";
+import {
+	AssessmentStream,
+	answerChat,
+	judged,
+	ORG,
+	seed,
+	segmentNumber,
+	setup,
+} from "./fixture";
 import { listing } from "./listing";
 
 const teardown = await setup();
@@ -180,7 +189,7 @@ const each =
 				return item && { n, ...item };
 			},
 		);
-		return { items: items.includes(null) ? [] : items };
+		return { elements: items.includes(null) ? [] : items };
 	};
 const yes = {
 	verdict: "fit",
@@ -188,8 +197,15 @@ const yes = {
 	quote: "主导研发",
 	reason: "本人负责",
 };
-const no = { verdict: "unfit", reason: "只是挂名，没有实际负责" };
-const success = { items: [{ n: 1, ...yes }] };
+const no = {
+	score: null,
+	quote: null,
+	verdict: "unfit",
+	reason: "只是挂名，没有实际负责",
+};
+const success = (prompt: string) => ({
+	elements: [{ n: segmentNumber(prompt), ...yes }],
+});
 test("鉴权、来源、请求上限、归属和编译状态先于流", async () => {
 	const { turnId } = await createTurn(
 		owner.id,
@@ -350,7 +366,7 @@ test("理解进度的订阅：鉴权、来源和归属先于流；每条事件�
 			"别人的搜索和不存在的一样",
 		);
 
-	const restore = answerChat(() => ({ items: [] }));
+	const restore = answerChat(() => ({ elements: [] }));
 	try {
 		const response = await call(turnId);
 		assert.match(
@@ -487,16 +503,18 @@ test("思考开关一变，结论的版本跟着变：开着思考得出的结�
 	);
 });
 
-test("流里只报人数；已有结论直接算完成，跨账号复用始终服从 RLS", async () => {
+test("流里只报人数和入榜提示；已有结论直接算完成，跨账号复用始终服从 RLS", async () => {
 	const criterion = "本人主导研发";
 	const first = await turn(owner, criterion);
 	const prompts: string[] = [];
 	const restore = answerChat((_, prompt) => {
 		prompts.push(prompt);
-		return success;
+		return success(prompt);
 	});
 	try {
-		const initial = await verified(first, people("VS-0", "VS-14", "VS-0"));
+		const response = await post(first, people("VS-0", "VS-14", "VS-0"));
+		assert.match(response.headers.get("server-timing") ?? "", /^plan;dur=\d+$/);
+		const initial = await reported(response);
 		assert.deepEqual(initial, {
 			counts: { verified: 2, cached: 0, failed: 0 },
 			progress: [
@@ -510,6 +528,7 @@ test("流里只报人数；已有结论直接算完成，跨账号复用始终�
 				},
 				...[1, 2].map((done) => ({
 					type: "progress",
+					rosterChanged: true,
 					done,
 					total: 2,
 					confirmed: done,
@@ -639,9 +658,9 @@ test("排队等名额不算进时限：名额只有一个、总耗时远超单�
 	const id = await turn(owner, "排队不计时");
 	process.env.LLM_ASSESS_TIMEOUT_MS = "100";
 	process.env.LLM_ASSESS_CONCURRENCY = "1";
-	const restore = answerChat(async () => {
+	const restore = answerChat(async (_, prompt) => {
 		await new Promise((resolve) => setTimeout(resolve, 40));
-		return success;
+		return success(prompt);
 	});
 	try {
 		assert.deepEqual((await verified(id, people(...ids))).counts, {
@@ -661,11 +680,11 @@ test("一次核验同时发出的请求不超过设定", async () => {
 	process.env.LLM_VERIFY_CONCURRENCY = "2";
 	let running = 0;
 	let peak = 0;
-	const restore = answerChat(async () => {
+	const restore = answerChat(async (_, prompt) => {
 		peak = Math.max(peak, ++running);
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		running--;
-		return success;
+		return success(prompt);
 	});
 	try {
 		await verified(id, people(...ids.slice(0, 8)));
@@ -683,12 +702,12 @@ test("断开连接取消在途核验，不再发新请求；前面已读完的�
 	const blocked = Promise.withResolvers<void>();
 	const entered = Promise.withResolvers<void>();
 	let calls = 0;
-	const restore = answerChat(async () => {
+	const restore = answerChat(async (_, prompt) => {
 		if (++calls > 8) {
 			if (calls === 12) entered.resolve();
 			await blocked.promise;
 		}
-		return success;
+		return success(prompt);
 	});
 	try {
 		const stream = await post(id, people(...ids), { signal: stop.signal });
@@ -738,7 +757,7 @@ test("按同一套条件和沙箱谓词召回；一条条件没读成，读成�
 		["three", 0],
 	]);
 	const restore = answerChat((_, prompt) =>
-		prompt.includes("岗位职责") ? { items: [] } : success,
+		prompt.includes("岗位职责") ? { elements: [] } : success(prompt),
 	);
 	try {
 		assert.deepEqual((await verified(id, people("VS-0"))).counts, {
@@ -896,11 +915,11 @@ test("同一人被两个请求同时核验只调一次；别的实例抢先落�
 	const entered = Promise.withResolvers<void>();
 	const resume = Promise.withResolvers<void>();
 	let calls = 0;
-	const restore = answerChat(async () => {
+	const restore = answerChat(async (_, prompt) => {
 		calls++;
 		entered.resolve();
 		await resume.promise;
-		return { items: [{ n: 1, ...no }] };
+		return { elements: [{ n: segmentNumber(prompt), ...no }] };
 	});
 	try {
 		const slow = await post(id, people("VS-0"));
@@ -1052,7 +1071,7 @@ test("加分项没读成不动去留：必须项已定的人照样留下或归�
 	let calls = 0;
 	const restore = answerChat(() => {
 		calls++;
-		return { items: [] };
+		return { elements: [] };
 	});
 	try {
 		const { counts, progress } = await verified(id, people("VS-0", "VS-1"));
@@ -1131,10 +1150,12 @@ test("重新核验：整个重读，新结论覆盖缓存，人随之移出或�
 	const criterion = "重新核验";
 	const id = await turn(owner, criterion);
 	let calls = 0;
-	let answer: unknown = success;
-	const restore = answerChat(() => {
+	let answer: object | null = yes;
+	const restore = answerChat((_, prompt) => {
 		calls++;
-		return answer;
+		return {
+			elements: answer ? [{ n: segmentNumber(prompt), ...answer }] : [],
+		};
 	});
 	const where = async () => {
 		const at = async (view: "roster" | "excluded") =>
@@ -1155,7 +1176,7 @@ test("重新核验：整个重读，新结论覆盖缓存，人随之移出或�
 		assert.equal((await once()).counts.cached, 1);
 		assert.equal(calls, 1, "没要求重新核验时直接用缓存");
 
-		answer = { items: [{ n: 1, ...no }] };
+		answer = no;
 		const again = await once(true);
 		assert.equal(calls, 2);
 		assert.equal(again.progress[0]?.done, 0, "重读的人不算已完成");
@@ -1164,12 +1185,12 @@ test("重新核验：整个重读，新结论覆盖缓存，人随之移出或�
 			{ ...no, score: null, quote: null },
 		]);
 
-		answer = { items: [] };
+		answer = null;
 		assert.equal((await once(true)).counts.failed, 1);
 		assert.equal(await where(), "不符");
 		assert.equal((await savedVerdicts(criterion))[0]?.verdict, "unfit");
 
-		answer = success;
+		answer = yes;
 		await once(true);
 		assert.equal(await where(), "名单");
 	} finally {
@@ -1182,9 +1203,9 @@ test("重新核验的请求在开始读之前就断开了：一次都不问，�
 	const gone = new AbortController();
 	gone.abort();
 	let calls = 0;
-	const restore = answerChat(() => {
+	const restore = answerChat((_, prompt) => {
 		calls++;
-		return success;
+		return success(prompt);
 	});
 	try {
 		const ask = { ...people("VS-3"), force: true };
@@ -1231,7 +1252,7 @@ test("自动核验固定在最前的 150 人，刷新与重试不外扩；接着
 		assert.equal(
 			sizes.length,
 			Math.ceil(150 / 12),
-			"没有原文的段按 12 段满批合在一起读",
+			"没有原文的段统一按十二段合批",
 		);
 		assert.equal(peak, 4, "无原文合批也能跑满并发");
 		assert.equal(asked.size, 150);
@@ -1252,7 +1273,12 @@ test("自动核验固定在最前的 150 人，刷新与重试不外扩；接着
 		});
 		assert.equal(sizes.length, 0, "一直不符也不自行往后读");
 
-		answer = () => ({ verdict: "borderline", score: 40, reason: "部分相关" });
+		answer = () => ({
+			quote: null,
+			verdict: "borderline",
+			score: 40,
+			reason: "部分相关",
+		});
 		const more = await verified(id, { mode: "more" });
 		assert.deepEqual(more.counts, { verified: 20, cached: 0, failed: 0 });
 		assert.equal(more.progress[0]?.total, 20, "接着看只算这一批");
@@ -1277,4 +1303,83 @@ test("进程内直接核验与接口同一套：不可见的搜索返回空，�
 	const done = opened.run({ onProgress: (p) => seen.push(p.done) });
 	assert.deepEqual(seen, [1]);
 	assert.deepEqual(await done, { verified: 0, cached: 1, failed: 0 });
+});
+
+test("同一请求只交出首段就能通过 SSE 读到正式名单，截断重试只补余下十一段", async () => {
+	const criterion = "独立负责抽检";
+	await seed(
+		Array.from({ length: 12 }, (_, i) => ({
+			personId: `stream-${i}`,
+			name: `抽检样例${i}`,
+			segments: [{ title: "抽检", department: `抽检${i}组`, months: 12 }],
+		})),
+	);
+	const id = await turnOf(owner, [judged("qc", ["抽检"], criterion)]);
+	const release = Promise.withResolvers<void>();
+	const arrived = Promise.withResolvers<void>();
+	const calls: string[][] = [];
+	const restore = answerChat((_, body) => {
+		const { segments } = JSON.parse(body) as Prompted;
+		calls.push(segments.map((s) => s.text));
+		const items = segments.map(({ n }) => ({ n, ...yes }));
+		if (calls.length > 1) return { elements: items };
+		async function* partial() {
+			yield `{"elements":[${JSON.stringify(items[0])},{"n":`;
+			await release.promise;
+		}
+		return new AssessmentStream(partial(), "length");
+	});
+	try {
+		const response = await post(id, { mode: "more" });
+		assert.ok(response.body);
+		const events: VerifyStreamEvent[] = [];
+		const reading = readEvents<VerifyStreamEvent>(response.body, (event) => {
+			events.push(event);
+			if (event.type === "progress" && event.rosterChanged) arrived.resolve();
+		});
+		const timeout = setTimeout(
+			() => arrived.reject(new Error("首条未提前交付")),
+			3000,
+		);
+		try {
+			await Promise.race([arrived.promise, reading]);
+			assert.deepEqual(
+				calls.map((c) => c.length),
+				[12],
+			);
+			assert.equal((await savedVerdicts(criterion)).length, 1);
+			const partial = await listed(id);
+			assert.deepEqual([partial.total, partial.unread], [1, 11]);
+			assert.equal(
+				events.some((e) => e.type === "done"),
+				false,
+			);
+			assert.ok(
+				events.some(
+					(e) => e.type === "progress" && e.rosterChanged && e.done === 1,
+				),
+			);
+		} finally {
+			clearTimeout(timeout);
+			release.resolve();
+			await reading;
+		}
+		assert.deepEqual(events.at(-1), {
+			type: "done",
+			verified: 12,
+			cached: 0,
+			failed: 0,
+		});
+		assert.equal(calls.length, 12);
+		assert.deepEqual(calls.slice(1).flat().sort(), calls[0]?.slice(1).sort());
+		assert.deepEqual((await verified(id, { mode: "more" })).counts, {
+			verified: 0,
+			cached: 0,
+			failed: 0,
+		});
+		assert.equal(calls.length, 12);
+		assert.equal((await listed(id)).total, 12);
+	} finally {
+		restore();
+	}
 });

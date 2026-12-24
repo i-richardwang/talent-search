@@ -10,6 +10,7 @@ import {
 	ORG,
 	OWNER,
 	seed,
+	segmentNumber,
 	setup,
 } from "./fixture";
 
@@ -160,10 +161,18 @@ describe("搜索记录按本人的读取范围取", () => {
 	test("问模型时不占着数据库连接：取数的快照在发请求之前就已结束", async () => {
 		const turnId = await searched();
 		const busy: number[] = [];
-		const restore = answerChat(() => {
+		const restore = answerChat((_, prompt) => {
 			busy.push(pool.totalCount - pool.idleCount);
 			return {
-				items: [{ n: 1, verdict: "fit", score: 90, reason: "做过快照" }],
+				elements: [
+					{
+						n: segmentNumber(prompt),
+						verdict: "fit",
+						score: 90,
+						quote: null,
+						reason: "做过快照",
+					},
+				],
 			};
 		});
 		try {

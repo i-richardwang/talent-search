@@ -119,6 +119,7 @@ class Reader {
 
 	/** 同一判据和内容共用结论，须同时更新所有引用它的条件。 */
 	conclude(ask: Ask, result: SegmentVerdict) {
+		const wasUnread = standingOf(this.verified) === "unread";
 		for (const [at, { criterion, pending }] of this.claims.entries()) {
 			if (criterion !== this.claims[ask.at]?.criterion) continue;
 			for (const { content, experienceId } of pending)
@@ -136,6 +137,7 @@ class Reader {
 				})),
 			})),
 		);
+		return wasUnread && standingOf(this.verified) === "confirmed";
 	}
 
 	fail() {
@@ -159,6 +161,17 @@ class Reader {
 
 	asks(at: number): Ask[] {
 		return [...(this.waiting[at] ?? [])];
+	}
+
+	canUnlock(from: number, at: number) {
+		return (
+			from !== at &&
+			this.claims[from]?.mode !== "boost" &&
+			!this.failed &&
+			!this.excluded &&
+			!this.verified[from]?.complete &&
+			this.asks(at).some((ask) => !ask.hasDescription)
+		);
 	}
 
 	dispatch(ask: Ask) {
@@ -195,7 +208,7 @@ type Pass = {
 	/** 是调用方不要了：没读完的留给下一次，不算失败。 */
 	cancelled: () => boolean;
 	/** 一起读到头的人一起报，只算一次进度。 */
-	finish: (done: readonly Finished[]) => void;
+	finish: (done: readonly Finished[], rosterChanged?: boolean) => void;
 };
 
 function passOf(
@@ -256,12 +269,14 @@ async function verifyPlan(
 	const unfinished = new Set(
 		people.map((p) => new Reader(p.personId, p.claims)),
 	);
-	const pass = passOf(plan, signal, (finished) => {
+	const pass = passOf(plan, signal, (finished, rosterChanged) => {
 		const fresh = finished.filter(([reader]) => unfinished.delete(reader));
-		if (fresh.length === 0) return;
+		if (!rosterChanged && fresh.length === 0) return;
 		for (const [, outcome] of fresh) progress[outcome]++;
 		progress.done += fresh.length;
-		onProgress?.({ ...progress });
+		onProgress?.(
+			rosterChanged ? { ...progress, rosterChanged } : { ...progress },
+		);
 	});
 	onProgress?.({ ...progress }, window);
 	await (seats
@@ -284,21 +299,27 @@ async function verifyPlan(
 async function readBatch(
 	batch: readonly Ask[],
 	pass: Pass,
-	keep: (entries: Entry[], replacing?: string) => Promise<SegmentVerdict[]>,
-	{ isolated, onSettled }: { isolated?: boolean; onSettled?: () => void } = {},
+	keep: (entries: Entry[]) => Promise<SegmentVerdict[]>,
+	{
+		isolated,
+		onSettled,
+	}: {
+		isolated?: boolean;
+		onSettled?: (rosterChanged: boolean) => void;
+	} = {},
 ) {
 	const at = batch[0]?.at ?? 0;
 	const criterion = pass.criteria[at] ?? "";
 	const left = new Set(batch);
-	const leave = (asks: readonly Ask[]) => {
+	const leave = (asks: readonly Ask[], rosterChanged = false) => {
 		for (const ask of asks) if (left.delete(ask)) ask.reader.inFlight--;
-		onSettled?.();
+		onSettled?.(rosterChanged);
 	};
 	for (const ask of batch) ask.reader.dispatch(ask);
 	try {
 		await pass.assessors[at]?.(
 			batch,
-			async (asks, answers, { replacing } = {}) => {
+			async (asks, answers) => {
 				const judged = asks.flatMap((ask, i) => {
 					const result = judgedOf(answers[i]);
 					if (result) return [{ ask, result }];
@@ -312,11 +333,14 @@ async function readBatch(
 						criterion,
 						...result,
 					})),
-					replacing,
 				);
-				for (const [i, { ask, result }] of judged.entries())
-					ask.reader.conclude(ask, kept[i] ?? result);
-				leave(asks);
+				let rosterChanged = false;
+				for (const [i, { ask }] of judged.entries()) {
+					const result = kept[i];
+					if (!result) ask.reader.fail();
+					else if (ask.reader.conclude(ask, result)) rosterChanged = true;
+				}
+				leave(asks, rosterChanged);
 			},
 			{
 				signal: pass.signal,
@@ -332,77 +356,67 @@ async function readBatch(
 	}
 }
 
-/**
- * 自动核验：同时在读的批数有上限，空出一个就补下一批，每批读完立刻落盘，不等别的批。
- * 每次都从最靠前的人里该读的那条条件开始，把同一条条件下眼下能读的段凑成一批。
- */
+/** 已落盘的段可以解锁下一条条件，原请求仍占并发位直到流结束。 */
 async function readInBatches(readers: readonly Reader[], pass: Pass) {
-	const running = new Set<Promise<void>>();
-	const keep = async (entries: Entry[], replacing?: string) => {
-		const kept = await saveVerdicts(
-			replacing !== undefined
-				? entries.map((entry) => ({ ...entry, replacing }))
-				: entries,
-			pass.version,
-		);
-		const dirtyOf = () =>
-			entries.flatMap((entry, i) => {
-				const reason = kept[i]?.reason ?? "";
-				return pass.redactShared(reason) === reason
-					? []
-					: [{ i, entry: { ...entry, replacing: reason } }];
-			});
-		for (let round = 0; round < 3; round++) {
-			// 另一份不含本次全部人员的核验可能抢先落盘了带己方人名的旧理由：
-			// 仅当库里仍是这条不干净旧理由时才条件替换，绝不误盖更新的强制重新核验。
-			const dirty = dirtyOf();
-			if (dirty.length === 0) return kept;
-			const fixed = await saveVerdicts(
-				dirty.map(({ entry }) => entry),
-				pass.version,
-			);
-
-			for (const [k, { i }] of dirty.entries()) {
-				const row = fixed[k];
-				if (row) kept[i] = row;
-			}
-		}
-		if (dirtyOf().length === 0) return kept;
-		throw new Error("经历核验结论未通过脱敏校验");
-	};
+	const running = new Set<Ask[]>();
+	const started = new Set<number>();
+	let changed = Promise.withResolvers<void>();
+	const keep = (entries: Entry[]) =>
+		saveVerdicts(entries, pass.version, { redactShared: pass.redactShared });
 	for (;;) {
 		while (running.size < pass.width && !pass.signal.aborted) {
-			const batch = nextBatch(readers, pass.order);
-			if (!batch) break;
+			const batch = nextBatch(readers, pass.order, running, started);
+			if (!batch?.[0]) break;
+			if (!batch[0].hasDescription) started.add(batch[0].at);
 			const own = new Set(batch.map((ask) => ask.reader));
-			const onSettled = () =>
+			const onSettled = (rosterChanged: boolean) => {
 				pass.finish(
 					[...own].flatMap((reader): Finished[] => {
 						const outcome = reader.outcome(pass.order);
 						return outcome ? [[reader, outcome]] : [];
 					}),
+					rosterChanged,
 				);
-			const job = readBatch(batch, pass, keep, { onSettled }).finally(() =>
-				running.delete(job),
-			);
-			running.add(job);
+				if (running.size < pass.width) changed.resolve();
+			};
+			running.add(batch);
+			void readBatch(batch, pass, keep, { onSettled }).finally(() => {
+				running.delete(batch);
+				changed.resolve();
+			});
 		}
 		if (running.size === 0) return;
-		await Promise.race(running);
+		await changed.promise;
+		changed = Promise.withResolvers<void>();
 	}
 }
 
 function nextBatch(
 	readers: readonly Reader[],
 	order: readonly number[],
+	running: ReadonlySet<Ask[]>,
+	started: ReadonlySet<number>,
 ): Ask[] | undefined {
-	for (const reader of readers) {
-		const head = reader.open(order).flatMap((at) => reader.asks(at))[0];
-		if (!head) continue;
-		const ready = readers.flatMap((r) =>
-			r.open(order).includes(head.at) ? r.asks(head.at) : [],
-		);
-		return batchesOf(ready).find((batch) => batch.includes(head));
+	const ready = readers.flatMap((reader) =>
+		reader.open(order).flatMap((at) => reader.asks(at)),
+	);
+	const byHead = new Map<Ask, Ask[]>();
+	for (const [at, asks] of Map.groupBy(ready, (ask) => ask.at)) {
+		// 首批立即发出。只在前序请求还会带来同条件的结构化经历时等待合批。
+		const moreStructured =
+			started.has(at) &&
+			[...running].some((batch) =>
+				batch.some(
+					(ask) => !ask.hasDescription && ask.reader.canUnlock(ask.at, at),
+				),
+			);
+		for (const batch of batchesOf(asks, { moreStructured })) {
+			if (batch[0]) byHead.set(batch[0], batch);
+		}
+	}
+	for (const ask of ready) {
+		const batch = byHead.get(ask);
+		if (batch) return batch;
 	}
 }
 
@@ -441,6 +455,7 @@ async function reread(reader: Reader, pass: Pass) {
 				.map((batch) => readBatch(batch, pass, keep, { isolated: true })),
 		);
 	}
+	if (pass.signal.aborted) return;
 	const outcome = reader.outcome(pass.order);
 	if (!outcome) return;
 	if (outcome !== "failed")

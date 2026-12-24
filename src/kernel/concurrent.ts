@@ -136,12 +136,11 @@ export function lanes(): (keys: readonly string[]) => Seats {
  * 订阅者各自可以提前退出；一份工作的订阅者全部退出时才中止它，并立刻让出键位，
  * 后来者不会接到一份已被中止的工作。结束即清理，失败不留存。
  */
-export function singleflight<T>() {
-	type Seat = { work: object; join: (signal?: AbortSignal) => Promise<T> };
+export function singleflight<T>(retain: (value: T) => boolean = () => true) {
+	type Seat = { join: (signal?: AbortSignal) => Promise<T> };
 	const flights = new Map<string, Seat>();
 	return {
-		/** 这个键在哪一份在途工作里；几个键的返回值相同就是同一份，会一起出结果。 */
-		workOf: (key: string): object | undefined => flights.get(key)?.work,
+		has: (key: string) => flights.has(key),
 		join(key: string, signal?: AbortSignal): Promise<T> {
 			const seat = flights.get(key);
 			return seat
@@ -150,42 +149,84 @@ export function singleflight<T>() {
 		},
 		launch(
 			keys: readonly string[],
-			work: (signal: AbortSignal) => Promise<readonly T[]>,
-		) {
+			work: (
+				signal: AbortSignal,
+				publish: (key: string, value: T) => void,
+				needed: (key: string) => boolean,
+			) => Promise<void>,
+			caller?: AbortSignal,
+		): Promise<void> {
 			const stop = new AbortController();
-			let subscribers = 0;
-			const seats = keys.map((key, i) => {
+			const seats = new Map<
+				string,
+				Seat & {
+					result: PromiseWithResolvers<T>;
+					waiting: number;
+					done: boolean;
+				}
+			>();
+			const releaseKey = (key: string) => {
+				if (flights.get(key) === seats.get(key)) flights.delete(key);
+			};
+			const release = () => {
+				for (const key of seats.keys()) releaseKey(key);
+			};
+			const stopIfIdle = () => {
+				for (const seat of seats.values())
+					if (!seat.done && seat.waiting) return;
+				release();
+				stop.abort(caller?.reason);
+			};
+			for (const key of keys) {
+				const result = Promise.withResolvers<T>();
+				result.promise.catch(() => {});
 				const join = (signal?: AbortSignal) => {
-					const mine = results.then((all) => all[i] as T);
-					if (!signal) {
-						subscribers++;
-						return mine;
-					}
-					if (signal.aborted) return Promise.reject(signal.reason);
-					subscribers++;
+					if (signal?.aborted) return Promise.reject(signal.reason);
+					if (seat.done) return result.promise;
+					seat.waiting++;
 					return new Promise<T>((resolve, reject) => {
-						const leave = () => {
-							reject(signal.reason);
-							if (--subscribers > 0) return;
-							release();
-							stop.abort(signal.reason);
+						const abort = () => {
+							reject(signal?.reason);
+							if (seat.done) return;
+							if (--seat.waiting === 0) releaseKey(key);
+							stopIfIdle();
 						};
-						signal.addEventListener("abort", leave, { once: true });
-						mine
+						signal?.addEventListener("abort", abort, { once: true });
+						result.promise
 							.then(resolve, reject)
-							.finally(() => signal.removeEventListener("abort", leave));
+							.finally(() => signal?.removeEventListener("abort", abort));
 					});
 				};
-				const seat = { work: stop, join };
+				const seat = { join, result, waiting: 0, done: false };
 				flights.set(key, seat);
-				return { key, seat };
-			});
-			const release = () => {
-				for (const { key, seat } of seats)
-					if (flights.get(key) === seat) flights.delete(key);
+				seats.set(key, seat);
+			}
+			const publish = (key: string, value: T) => {
+				const seat = seats.get(key);
+				if (!seat || seat.done) return;
+				seat.done = true;
+				if (!retain(value)) releaseKey(key);
+				seat.result.resolve(value);
+				// 发起方已退出，借用方只等其中几个键。正常答齐时则让流自行收尾。
+				if (
+					caller?.aborted ||
+					(seat.waiting && [...seats.values()].some((s) => !s.done))
+				)
+					stopIfIdle();
 			};
-			const results = work(stop.signal).finally(release);
-			results.catch(() => {});
+			caller?.addEventListener("abort", stopIfIdle, { once: true });
+			const finish = (error?: unknown) => {
+				caller?.removeEventListener("abort", stopIfIdle);
+				release();
+				for (const seat of seats.values())
+					if (!seat.done)
+						seat.result.reject(error ?? new Error("在途工作未交付"));
+			};
+			const done = work(stop.signal, publish, (key) => {
+				const seat = seats.get(key);
+				return !!seat && !seat.done && seat.waiting > 0;
+			}).then(finish, finish);
+			return unlessAborted(done, caller);
 		},
 	};
 }

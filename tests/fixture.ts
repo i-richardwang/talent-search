@@ -168,6 +168,17 @@ export function answerChat(
 	};
 }
 
+export function segmentNumber(prompt: string, index = 0): number {
+	return JSON.parse(prompt).segments[index].n;
+}
+
+export class AssessmentStream {
+	constructor(
+		readonly parts: AsyncIterable<string>,
+		readonly finish = "stop",
+	) {}
+}
+
 type DeriveTurn = {
 	kind: "extract" | "align";
 	/** 这次要答的那段经历：岗位、公司、描述三行，已遮掉本人标识。 */
@@ -286,6 +297,7 @@ function startModelServer() {
 					tool_choice?: { function?: { name?: string } } | string;
 					tools?: { function: { name: string } }[];
 					stream?: boolean;
+					response_format?: { type: string };
 				};
 				const { messages } = request;
 				const users = messages
@@ -462,20 +474,33 @@ function startModelServer() {
 					]);
 					return;
 				}
-				if (submitTool === "assess") {
+				if (request.stream && request.response_format?.type === "json_schema") {
 					exploring?.push(body);
 					const prompt = users[0] ?? "";
 					const { criterion, segments } = JSON.parse(prompt) as {
 						criterion: string;
 						segments: { n: number; text: string }[];
 					};
+					const system = messages[0]?.content ?? "";
 					const answer = chatAnswer
-						? await chatAnswer(messages[0]?.content ?? "", prompt, request)
+						? await chatAnswer(system, prompt, request)
 						: {
-								items: segments.map(({ n, text }) =>
+								elements: segments.map(({ n, text }) =>
 									fakeFits(criterion, text)
-										? { n, verdict: "fit", score: 90, reason: "做过这类工作" }
-										: { n, verdict: "unfit", reason: "没有做过这类工作" },
+										? {
+												n,
+												verdict: "fit",
+												score: 90,
+												quote: null,
+												reason: "做过这类工作",
+											}
+										: {
+												n,
+												verdict: "unfit",
+												score: null,
+												quote: null,
+												reason: "没有做过这类工作",
+											},
 								),
 							};
 					if (answer instanceof ModelFault) {
@@ -484,7 +509,16 @@ function startModelServer() {
 							.end("合成的模型端点故障");
 						return;
 					}
-					calls([["assess", answer]]);
+					if (answer instanceof AssessmentStream) {
+						res.writeHead(200, { "content-type": "text/event-stream" });
+						for await (const content of answer.parts) {
+							if (res.destroyed) return;
+							res.write(chunk({ content }, null));
+						}
+						res.end(`${chunk({}, answer.finish)}data: [DONE]\n\n`);
+						return;
+					}
+					reply({ role: "assistant", content: JSON.stringify(answer) }, "stop");
 					return;
 				}
 				const understanding = users.find((u) => u.includes(SENTENCE_PREFIX));

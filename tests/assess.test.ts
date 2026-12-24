@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { gate } from "#/kernel/concurrent";
 import { blindRedactor } from "#/kernel/redaction";
-import { answerChat, ModelFault, setup } from "./fixture";
+import {
+	AssessmentStream,
+	answerChat,
+	ModelFault,
+	segmentNumber,
+	setup,
+} from "./fixture";
 
 const teardown = await setup();
 after(teardown);
@@ -49,12 +55,15 @@ function answering(answer: (text: string) => object | null) {
 		asked.push(request);
 		const items = request.segments.map(({ n, text }) => {
 			const item = answer(text);
-			return item && { n, ...item };
+			return item instanceof ModelFault || item === null
+				? item
+				: { n, ...item };
 		});
-		const fault = request.segments
-			.map(({ text }) => answer(text))
-			.find((item) => item instanceof ModelFault);
-		return fault ?? { items: items.includes(null) ? [] : items };
+		return (
+			items.find((item) => item instanceof ModelFault) ?? {
+				elements: items.includes(null) ? [] : items,
+			}
+		);
 	});
 	return {
 		asked,
@@ -62,7 +71,7 @@ function answering(answer: (text: string) => object | null) {
 		texts: () => asked.map((r) => r.segments.map((s) => s.text)),
 	};
 }
-const yes = { verdict: "fit", score: 90, reason: "本人负责" };
+const yes = { quote: null, verdict: "fit", score: 90, reason: "本人负责" };
 
 test("只接受原文中的连续摘录，忽略换行与多空格，超过六十字不收", () => {
 	assert.equal(excerpt(text, "独立负责   平台建设"), "独立负责 平台建设");
@@ -84,16 +93,16 @@ test("容忍额外字段，按编号恢复三态，剥离编造内容，分数�
 		prompt = body;
 		return {
 			extra: true,
-			items: [
+			elements: [
 				{
-					n: 3,
+					n: segmentNumber(body, 2),
 					verdict: "unfit",
 					score: 1,
 					quote: "跟进发布",
 					reason: "仅跟进发布",
 				},
 				{
-					n: 1,
+					n: segmentNumber(prompt),
 					verdict: "fit",
 					score: 99,
 					quote: "平台建设",
@@ -101,7 +110,7 @@ test("容忍额外字段，按编号恢复三态，剥离编造内容，分数�
 					extra: 1,
 				},
 				{
-					n: 2,
+					n: segmentNumber(body, 1),
 					verdict: "borderline",
 					score: 32,
 					quote: "并未出现",
@@ -165,14 +174,19 @@ test("每一档都要有一句干净的理由：缺了、只有空白、带人�
 	const verdicts = [
 		{ verdict: "fit", score: 90 },
 		{ verdict: "borderline", score: 40 },
-		{ verdict: "unfit" },
+		{ verdict: "unfit", score: null },
 	];
 	for (const item of verdicts)
 		for (const reason of bad) {
 			let calls = 0;
-			const restore = answerChat(() => ({
-				items: [
-					{ n: 1, ...item, reason: ++calls === 1 ? reason : "负责平台建设" },
+			const restore = answerChat((_, prompt) => ({
+				elements: [
+					{
+						n: segmentNumber(prompt),
+						quote: null,
+						...item,
+						reason: ++calls === 1 ? reason : "负责平台建设",
+					},
 				],
 			}));
 			try {
@@ -186,10 +200,17 @@ test("每一档都要有一句干净的理由：缺了、只有空白、带人�
 		}
 });
 
-test("漏号、重复与越界编号、段外分数都退回重答，两次不成则没有结论", async () => {
-	const item = { n: 1, verdict: "borderline", score: 1, reason: "部分相关" };
+test("漏号与越界编号、段外分数都退回重答，两次不成则没有结论", async () => {
+	const item = {
+		quote: null,
+		verdict: "borderline",
+		score: 1,
+		reason: "部分相关",
+	};
 	let calls = 0;
-	const restore = answerChat(() => ({ items: ++calls === 1 ? [] : [item] }));
+	const restore = answerChat((_, prompt) => ({
+		elements: ++calls === 1 ? [] : [{ n: segmentNumber(prompt), ...item }],
+	}));
 	try {
 		assert.equal((await assess([segment(text)]))[0]?.score, 5);
 		assert.equal(calls, 2);
@@ -204,15 +225,11 @@ test("漏号、重复与越界编号、段外分数都退回重答，两次不�
 			score,
 		})),
 	];
-	for (const items of [
-		[item, item],
-		[{ ...item, n: 2 }],
-		...outOfBand.map((bad) => [bad]),
-	]) {
+	for (const bad of [{ ...item, n: 2 }, ...outOfBand]) {
 		calls = 0;
-		const restore = answerChat(() => {
+		const restore = answerChat((_, prompt) => {
 			calls++;
-			return { items };
+			return { elements: [{ n: segmentNumber(prompt), ...bad }] };
 		});
 		try {
 			assert.deepEqual(await assess([segment(text)]), [null]);
@@ -225,9 +242,15 @@ test("漏号、重复与越界编号、段外分数都退回重答，两次不�
 
 test("不截断长原文；理由写长了截到三十字，不丢掉", async () => {
 	const end = "负责最终验收";
-	const restore = answerChat(() => ({
-		items: [
-			{ n: 1, verdict: "fit", score: 85, quote: end, reason: "𠮷".repeat(81) },
+	const restore = answerChat((_, prompt) => ({
+		elements: [
+			{
+				n: segmentNumber(prompt),
+				verdict: "fit",
+				score: 85,
+				quote: end,
+				reason: "𠮷".repeat(81),
+			},
 		],
 	}));
 	try {
@@ -246,9 +269,9 @@ test("不截断长原文；理由写长了截到三十字，不丢掉", async ()
 test("简历摘录与业务理由允许模型和工具；经历或判据里本来就写着的词可以用在理由里", async () => {
 	const quote = "主导大语言模型训练和研发工具链建设";
 	const reasons = ["负责大模型训练和工具链交付", "负责把模型接进业务"];
-	const restore = answerChat(() => ({
-		items: reasons.map((reason, i) => ({
-			n: i + 1,
+	const restore = answerChat((_, prompt) => ({
+		elements: reasons.map((reason, i) => ({
+			n: segmentNumber(prompt, i),
 			verdict: "fit",
 			score: 90,
 			quote,
@@ -309,10 +332,7 @@ test("十五段的长简历分三次核验，各块独立编号，按原顺序�
 			[3, 6, 6],
 		);
 		for (const { segments } of asked)
-			assert.deepEqual(
-				segments.map((s) => s.n),
-				segments.map((_, i) => i + 1),
-			);
+			assert.equal(new Set(segments.map((s) => s.n)).size, segments.length);
 	} finally {
 		restore();
 	}
@@ -406,7 +426,7 @@ test("带原文与不带原文的人混在一起：单独读一个人的那一�
 	}
 });
 
-test("合批两次不成后逐段重问：每一次重问都用同一份遮过的判据", async () => {
+test("合批缺答后逐段补问：每一次重问都用同一份遮过的判据", async () => {
 	const { asked, restore } = answering(() => null);
 	try {
 		const out = await assess(
@@ -417,8 +437,8 @@ test("合批两次不成后逐段重问：每一次重问都用同一份遮过�
 		assert.ok(out.every((r) => r === null));
 		assert.deepEqual(
 			asked.map((r) => r.segments.length).sort((a, b) => b - a),
-			[12, 12, ...Array(12 + 2).fill(1)],
-			"十二段的一批问两次再拆成十二次；只有一段的那批问两次，不再拆",
+			[12, ...Array(12 + 2).fill(1)],
+			"十二段的一批只补缺一次；只有一段的那批问两次，不再拆",
 		);
 		for (const request of asked)
 			assert.doesNotMatch(JSON.stringify(request), PII);
@@ -481,12 +501,12 @@ test("经历里写着这次核验里的别人：跨人合批的段连别人的�
 
 test("回答带着登记姓名被退回重答时，第二次请求里也没有这个名字，全角工号同样遮掉", async () => {
 	const requests: string[] = [];
-	const restore = answerChat((_, __, request) => {
+	const restore = answerChat((_, prompt, request) => {
 		requests.push(JSON.stringify(request));
 		return {
-			items: [
+			elements: [
 				{
-					n: 1,
+					n: segmentNumber(prompt),
 					...yes,
 					reason:
 						requests.length === 1 ? "合成人丁（ＹＱ９９９）带过" : "本人负责",
@@ -502,7 +522,7 @@ test("回答带着登记姓名被退回重答时，第二次请求里也没有�
 			redactShared: sharedRedactor([someone("合成人丁", "YQ999")]),
 		})([segment("岗位：平台")], (_, given) => answers.push(...given));
 		assert.equal(requests.length, 2);
-		assert.match(requests[1] ?? "", /带过/, "原回答还是交还了");
+		assert.doesNotMatch(requests[1] ?? "", /带过/, "原回答不再带入补问");
 		assert.doesNotMatch(requests.join(""), /合成人丁|YQ999|ＹＱ９９９/);
 		assert.partialDeepStrictEqual(answers, [{ reason: "本人负责" }]);
 	} finally {
@@ -519,25 +539,30 @@ test("接上别人在途的那次请求：理由里写着自己这边的人就�
 		const held = Promise.withResolvers<void>();
 		const entered = Promise.withResolvers<void>();
 		let calls = 0;
-		const restore = answerChat(async () => {
-			if (++calls > 1) return { items: [{ n: 1, ...yes, reason: again }] };
+		const restore = answerChat(async (_, prompt) => {
+			if (++calls > 1)
+				return {
+					elements: [{ n: segmentNumber(prompt), ...yes, reason: again }],
+				};
 			entered.resolve();
 			await held.promise;
 			// 第一次请求不知道合成人二是谁，没能遮掉。
-			return { items: [{ n: 1, ...yes, reason: "接替合成人二" }] };
+			return {
+				elements: [
+					{ n: segmentNumber(prompt), ...yes, reason: "接替合成人二" },
+				],
+			};
 		});
 		const ask = async (...redactors: ((text: string) => string)[]) => {
 			const given: unknown[] = [];
-			const replacing: (string | undefined)[] = [];
 			await assessorOf({
 				version: `join-${again}`,
 				...input,
 				redactShared: sharedRedactor(redactors),
-			})([shared], (_, answers, options) => {
+			})([shared], (_, answers) => {
 				given.push(...answers);
-				replacing.push(options?.replacing);
 			});
-			return { given, replacing };
+			return given;
 		};
 		try {
 			const own = someone("合成人一", "YQ100");
@@ -546,14 +571,10 @@ test("接上别人在途的那次请求：理由里写着自己这边的人就�
 			const joined = ask(own, someone("合成人二", "YQ101"));
 			held.resolve();
 			const firstOut = await first;
-			assert.partialDeepStrictEqual(firstOut.given, [
-				{ reason: "接替合成人二" },
-			]);
-			assert.deepEqual(firstOut.replacing, [undefined]);
-			const { given, replacing } = await joined;
+			assert.partialDeepStrictEqual(firstOut, [{ reason: "接替合成人二" }]);
+			const given = await joined;
 			if (again === "本人负责") {
 				assert.partialDeepStrictEqual(given, [{ reason: "本人负责" }]);
-				assert.deepEqual(replacing, ["接替合成人二"]);
 				assert.equal(calls, 2);
 			} else {
 				assert.deepEqual(given, ["unanswered"]);
@@ -574,7 +595,7 @@ test("一批里有的接上别人在途的、有的自己新发：自己那份�
 			entered.resolve();
 			await held.promise;
 		}
-		return { items: [{ n: 1, ...yes }] };
+		return { elements: [{ n: segmentNumber(prompt), ...yes }] };
 	});
 	const [a, b] = [segment("岗位：卡住"), segment("岗位：不卡")];
 	const assessor = testAssessor("groups");
@@ -631,7 +652,9 @@ test("理由拒绝说处理过程，但放行各类业务模型说法；经历�
 		["负责把模型接进业务", "把模型接进业务", true],
 		["负责把ＡＩ模型接进业务", "把模型接进业务", true],
 	] as const) {
-		const restore = answerChat(() => ({ items: [{ n: 1, ...yes, reason }] }));
+		const restore = answerChat((_, prompt) => ({
+			elements: [{ n: segmentNumber(prompt), ...yes, reason }],
+		}));
 		try {
 			const [result] = await assess([segment("岗位：算法")], undefined, {
 				criterion,
@@ -647,7 +670,7 @@ test("理由拒绝说处理过程，但放行各类业务模型说法；经历�
 	}
 });
 
-test("跨人合批两次不成后逐段各问一次，一段坏不拖累同批的其他人；带原文的不拆", async () => {
+test("跨人合批缺答后逐段各补一次，一段坏不拖累同批的其他人；带原文的不拆", async () => {
 	const { asked, restore } = answering((text) =>
 		text.includes("坏") ? null : yes,
 	);
@@ -663,8 +686,8 @@ test("跨人合批两次不成后逐段各问一次，一段坏不拖累同批�
 		);
 		assert.deepEqual(
 			asked.map((r) => r.segments.length),
-			[3, 3, 1, 1, 1],
-			"合批两次，再逐段各一次",
+			[3, 1, 1, 1],
+			"合批一次，再逐段各一次",
 		);
 		asked.length = 0;
 		assert.deepEqual(
@@ -747,7 +770,7 @@ test("端点超时也不拆开重问；没配置端点时一次都不发", async
 	const restore = answerChat(async (_, prompt) => {
 		sizes.push((JSON.parse(prompt) as Prompted).segments.length);
 		await held.promise;
-		return { items: [] };
+		return { elements: [] };
 	});
 	const answers: unknown[] = [];
 	const settle = (_: unknown, given: readonly unknown[]) =>
@@ -784,12 +807,14 @@ test("重新核验自成一路：不接别人在途的结论，也不让别人�
 		Promise.withResolvers<void>(),
 	];
 	let calls = 0;
-	const restore = answerChat(async () => {
+	const restore = answerChat(async (_, prompt) => {
 		const at = calls++;
 		entered[at]?.resolve();
 		await gates[at]?.promise;
 		return {
-			items: [{ n: 1, ...yes, score: at === 0 ? 75 : 100 }],
+			elements: [
+				{ n: segmentNumber(prompt), ...yes, score: at === 0 ? 75 : 100 },
+			],
 		};
 	});
 	const ask = async (isolated: boolean) => {
@@ -851,7 +876,8 @@ test("一次核验的并发上限由调用方给，合批与逐段重问都受�
 		running--;
 		const { segments } = JSON.parse(prompt) as Prompted;
 		return {
-			items: segments.length > 1 ? [] : [{ n: 1, ...yes }],
+			elements:
+				segments.length > 1 ? [] : [{ n: segmentNumber(prompt), ...yes }],
 		};
 	});
 	try {
@@ -877,20 +903,26 @@ test("同一版本、判据与内容的段并发只调一次；一方取消不�
 	const segments = [segment(text), segment(`${text}补充`)];
 	const ask = (signal?: AbortSignal, own = segments, version = "shared") =>
 		assess(own, { signal }, { version });
-	const answer = {
-		items: [
-			{ n: 1, ...yes, quote: "平台建设" },
-			{ n: 2, verdict: "unfit", reason: "没有做过" },
+	const answer = (prompt: string) => ({
+		elements: [
+			{ n: segmentNumber(prompt), ...yes, quote: "平台建设" },
+			{
+				n: segmentNumber(prompt, 1),
+				verdict: "unfit",
+				score: null,
+				quote: null,
+				reason: "没有做过",
+			},
 		],
-	};
+	});
 	let calls = 0;
 	let hold = Promise.withResolvers<void>();
 	let entered = Promise.withResolvers<void>();
-	const restore = answerChat(async () => {
+	const restore = answerChat(async (_, prompt) => {
 		calls++;
 		entered.resolve();
 		await hold.promise;
-		return answer;
+		return answer(prompt);
 	});
 	try {
 		const leaving = new AbortController();
@@ -960,14 +992,196 @@ test("同一次请求里内容相同的段只问一次，每一处都拿到结�
 test("失败不留存：同一段下一次重新核验", async () => {
 	const segments = [segment(text)];
 	let calls = 0;
-	const restore = answerChat(() => ({
-		items: ++calls <= 2 ? [] : [{ n: 1, verdict: "unfit", reason: "没有做过" }],
+	const restore = answerChat((_, prompt) => ({
+		elements:
+			++calls <= 2
+				? []
+				: [
+						{
+							n: segmentNumber(prompt),
+							verdict: "unfit",
+							score: null,
+							quote: null,
+							reason: "没有做过",
+						},
+					],
 	}));
 	try {
 		assert.deepEqual(await assess(segments), [null]);
 		assert.equal((await assess(segments))[0]?.verdict, "unfit");
 		assert.equal(calls, 3);
 	} finally {
+		restore();
+	}
+});
+
+test("编号重复或越界时已完成的段不改判，余下只补缺，非法编号之后的结果不消费", async () => {
+	for (const kind of [
+		"重复",
+		"坏项重复",
+		"越界",
+		"非法分数",
+		"漏字段",
+		"编号丢失",
+	]) {
+		const asked: Prompted[] = [];
+		const restore = answerChat((_, body) => {
+			const request = JSON.parse(body) as Prompted;
+			asked.push(request);
+			const [a, b, c] = request.segments;
+			if (!a) throw new Error("空请求");
+			if (!b || !c) return { elements: [{ n: a.n, ...yes, score: 85 }] };
+			const bad =
+				kind === "坏项重复"
+					? { n: a.n, ...yes, score: "90" }
+					: kind === "漏字段"
+						? { n: b.n, verdict: "fit", reason: "负责" }
+						: kind === "编号丢失"
+							? yes
+							: kind === "非法分数"
+								? { n: b.n, ...yes, score: 4 }
+								: { n: kind === "重复" ? a.n : 1, ...yes, score: 75 };
+			return {
+				elements: [{ n: a.n, ...yes }, bad, { n: c.n, ...yes, score: 100 }],
+			};
+		});
+		try {
+			const out = await assess(["甲", "乙", "丙"].map((t) => segment(t)));
+			assert.deepEqual(
+				out.map((r) => r?.score),
+				[90, 85, kind === "非法分数" || kind === "漏字段" ? 100 : 85],
+			);
+			assert.deepEqual(
+				asked
+					.slice(1)
+					.flatMap((r) => r.segments.map((s) => s.text))
+					.sort(),
+				kind === "非法分数" || kind === "漏字段" ? ["乙"] : ["乙", "丙"].sort(),
+			);
+			const ids = asked[0]?.segments.map((s) => s.n) ?? [];
+			for (const n of ids)
+				assert.ok(n >= 100 && n <= 999 && !ids.includes(n + 1));
+			assert.equal(new Set(ids).size, 3);
+		} finally {
+			restore();
+		}
+	}
+});
+
+test("同一请求尚未结束时，首段的所有引用和在途借用者已拿到结论，直到流结束才释放并发名额", async () => {
+	const assessor = testAssessor("per-key");
+	const a = segment("甲"),
+		b = segment("乙");
+	const hold = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<void>();
+	const output = Promise.withResolvers<void>();
+	let calls = 0,
+		freed = false;
+	const restore = answerChat((_, body) => {
+		calls++;
+		const { segments } = JSON.parse(body) as Prompted;
+		return new AssessmentStream(
+			(async function* () {
+				started.resolve();
+				await output.promise;
+				yield '{"elements":[' +
+					JSON.stringify({ n: segments[0]?.n, ...yes }) +
+					',{"n":';
+				await hold.promise;
+				yield `${JSON.stringify({ n: segments[1]?.n, ...yes }).slice(5)}]}`;
+			})(),
+		);
+	});
+	try {
+		const landed = Promise.withResolvers<void>();
+		const delivered: string[][] = [];
+		const own = assessor(
+			[a, { ...a, personId: "另一个" }, b],
+			(rows) => {
+				delivered.push(rows.map((row) => row.text));
+				landed.resolve();
+			},
+			{
+				limit: async (work) => {
+					try {
+						return await work();
+					} finally {
+						freed = true;
+					}
+				},
+			},
+		);
+		await started.promise;
+		const borrowed = assessor([a], (_, answers) =>
+			assert.partialDeepStrictEqual(answers, [{ score: 90 }]),
+		);
+		output.resolve();
+		try {
+			await Promise.all([landed.promise, borrowed]);
+			assert.deepEqual(delivered, [["甲", "甲"]]);
+			assert.equal(freed, false);
+		} finally {
+			hold.resolve();
+			await own;
+		}
+		assert.equal(calls, 1);
+		assert.equal(freed, true);
+		assert.deepEqual(delivered, [["甲", "甲"], ["乙"]]);
+	} finally {
+		restore();
+		hold.resolve();
+		output.resolve();
+	}
+});
+
+test("初次请求遇端点故障重发一次，补缺遇故障不再重发", async () => {
+	let calls = 0;
+	const restore = answerChat(() =>
+		++calls === 2 ? { elements: [] } : new ModelFault(503),
+	);
+	try {
+		assert.deepEqual(await assess([segment("岗位：巡检")]), [null]);
+		assert.equal(calls, 3);
+	} finally {
+		restore();
+	}
+});
+
+test("首段写入失败时，写入期间到达的后续段仍独立交付", async () => {
+	const writing = Promise.withResolvers<void>();
+	const restore = answerChat(
+		(_, prompt) =>
+			new AssessmentStream(
+				(async function* () {
+					const { segments } = JSON.parse(prompt) as Prompted;
+					const [first, ...rest] = segments.map(({ n }) =>
+						JSON.stringify({ n, ...yes }),
+					);
+					yield `{"elements":[${first},{`;
+					await writing.promise;
+					yield `${rest.join(",").slice(1)}]}`;
+				})(),
+			),
+	);
+	const saved: string[] = [];
+	try {
+		await assert.rejects(
+			testAssessor("failed-write")(
+				["甲", "乙", "丙"].map((t) => segment(t)),
+				async (rows) => {
+					if (rows[0]?.text === "甲") {
+						writing.resolve();
+						await new Promise((resolve) => setTimeout(resolve, 10));
+						throw new Error("合成写入失败");
+					}
+					saved.push(...rows.map((r) => r.text));
+				},
+			),
+			/合成写入失败/,
+		);
+		assert.deepEqual(saved, ["乙", "丙"]);
+	} finally {
+		writing.resolve();
 		restore();
 	}
 });
