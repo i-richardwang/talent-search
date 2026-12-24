@@ -1232,145 +1232,32 @@ test("已入队的词或参考词后来掉到只剩一人时，领题立刻拦�
 	}
 });
 
-test("领题后排队等并发槽期间失去分享资格的词与参考词，轮到发送前被拦下，不进 blind", async () => {
+test("能不能交进 blind 在领题那一刻判定一次：领走之后才掉到一人的题照常判完", async () => {
 	await seedTable([]);
-	const { collect } = await import("#/capabilities/corpus/judgment");
-	const fillers = Array.from({ length: 8 }, (_, i) => `并发槽${i}号`);
+	const titled = (title: string) => [
+		{ kind: "external" as const, months: 12, title },
+	];
 	await seed([
-		{
-			personId: "slot-skill",
-			name: "合成并发槽",
-			segments: [
-				{ kind: "external", months: 12, extracted: { skills: fillers } },
-			],
-		},
-		{
-			personId: "slot-drop-1",
-			name: "合成失格甲",
-			segments: [{ kind: "external", months: 12, title: "并发失效岗" }],
-		},
-		{
-			personId: "slot-drop-2",
-			name: "合成失格乙",
-			segments: [{ kind: "external", months: 12, title: "并发失效岗" }],
-		},
-		{
-			personId: "slot-peer-1",
-			name: "合成同行甲",
-			segments: [{ kind: "external", months: 12, title: "并发失效同行" }],
-		},
-		{
-			personId: "slot-peer-2",
-			name: "合成同行乙",
-			segments: [{ kind: "external", months: 12, title: "并发失效同行" }],
-		},
+		{ personId: "snap-1", name: "合成快照甲", segments: titled("快照岗") },
+		{ personId: "snap-2", name: "合成快照乙", segments: titled("快照岗") },
 	]);
-	// 先入队 8 个占满并发槽的技能，再入队第 9、10 题（待判词自身失格、参考词失格）。
-	await collect(pool, reviewVersion(), [
-		...fillers.map((word) => ({ word, people: 1, writers: 1, near: [] })),
-		{ word: "并发失效岗", people: 2, writers: 2, near: [] },
-		{
-			word: "并发失效同行",
-			people: 2,
-			writers: 2,
-			near: [{ word: "并发失效岗", people: 2 }],
-		},
-	]);
-	let active = 0;
-	let releaseSlots: (() => void) | undefined;
-	const gate = new Promise<void>((resolve) => {
-		releaseSlots = resolve;
-	});
-	const asked: string[] = [];
-	const restore = answerChat(async (_system, prompt) => {
-		asked.push(prompt);
-		active++;
-		if (active === 8) {
-			// 前 8 题全部占住并发槽时删掉一人，使第 9 题自身和第 10 题参考词同时失去分享资格。
-			await pool.query("delete from person where person_id = 'slot-drop-2'");
-			releaseSlots?.();
-		} else if (active < 8) {
-			await gate;
-		}
-		return { kind: "自成一项", target: "", why: "合成并发槽" };
-	});
-	try {
-		await solveOnce();
-	} finally {
-		releaseSlots?.();
-		restore();
-	}
-	assert.deepEqual(asked.map(askedWord).sort(), fillers.sort());
-	assert.ok(
-		!asked.join("\n").includes("并发失效岗"),
-		`失格词与失格参考词绝不能发进 blind：${asked.join("\n---\n")}`,
-	);
-});
-
-test("首次外发后失去分享资格：纠正重答、HTTP 503 与连接失败重试均不再向 blind 重发", async () => {
 	const { collect } = await import("#/capabilities/corpus/judgment");
-	for (const kind of ["invalid", "http503", "network"] as const) {
-		await seedTable([]);
-		const word = `重试失格_${kind}`;
-		const dropPerson = `retry-drop-${kind}-2`;
-		await seed([
-			{
-				personId: `retry-drop-${kind}-1`,
-				name: "合成重试甲",
-				segments: [{ kind: "external", months: 12, title: word }],
-			},
-			{
-				personId: dropPerson,
-				name: "合成重试乙",
-				segments: [{ kind: "external", months: 12, title: word }],
-			},
-		]);
-		await collect(pool, reviewVersion(), [
-			{ word, people: 2, writers: 2, near: [] },
-		]);
-
-		let outbound = 0;
-		const drop = () =>
-			pool.query("delete from person where person_id = $1", [dropPerson]);
-
-		if (kind === "invalid") {
-			const restore = answerChat(async () => {
-				outbound++;
-				await drop();
-				return { kind: "同一件事", target: "外人", why: "故意不合格" };
-			});
-			try {
-				await solveOnce();
-			} finally {
-				restore();
-			}
-		} else {
-			const realFetch = globalThis.fetch;
-			const realRandom = Math.random;
-			Math.random = () => 0;
-			globalThis.fetch = (async () => {
-				outbound++;
-				await drop();
-				if (kind === "http503")
-					return new Response("busy", {
-						status: 503,
-						headers: { "retry-after-ms": "1" },
-					});
-				throw new TypeError("socket hang up");
-			}) as unknown as typeof fetch;
-			try {
-				await solveOnce();
-			} finally {
-				globalThis.fetch = realFetch;
-				Math.random = realRandom;
-			}
-		}
-		assert.equal(
-			outbound,
-			1,
-			`${kind}：首次外发后已失格，重发必须被 beforeSend 当场拦下`,
-		);
-	}
+	const { claimReviewBatch } = await import("#/capabilities/corpus/work-queue");
+	await collect(pool, reviewVersion(), [
+		{ word: "快照岗", people: 2, writers: 2, near: [] },
+	]);
+	const [claimed] = (await claimReviewBatch(10)).words;
+	assert.equal(claimed?.word, "快照岗");
+	await pool.query("delete from person where person_id = 'snap-2'");
+	assert.deepEqual((await claimReviewBatch(10)).words, [], "再领就领不到了");
+	assert.equal(
+		await submitPlacement(claimed.id, reviewVersion(), "agent:test", {
+			kind: "自成一项",
+			target: "",
+			why: "合成快照",
+		}),
+		"accepted",
+	);
 });
 
 test("退回重判与迟到提交并发交错：行锁序列化，旧回答绝不会污染重收后的同名新题", async () => {

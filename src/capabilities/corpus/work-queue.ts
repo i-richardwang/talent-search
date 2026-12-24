@@ -20,7 +20,6 @@ import {
 } from "./derive-standard";
 import {
 	agentJudge,
-	isWordOpen,
 	modelJudge,
 	openWords,
 	type Question,
@@ -362,14 +361,6 @@ export async function claimReviewBatch(
 		})),
 		guide: { identity, text: GUIDE },
 	};
-}
-
-export async function isReviewWordOpen(
-	id: number,
-	guideIdentity: string,
-): Promise<boolean> {
-	if (guideIdentity !== reviewVersion()) return false;
-	return isWordOpen(pool, id, guideIdentity);
 }
 
 export type ReviewOutcome =

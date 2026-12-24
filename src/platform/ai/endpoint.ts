@@ -11,29 +11,15 @@ class Unconnected extends Error {
 	override name = "Unconnected";
 }
 
-/** 外发前复核未通过（如待判词已失去分享资格），主动放弃本次及后续重试，不再发起 HTTP 请求。 */
-export class SendCancelled extends Error {
-	override name = "SendCancelled";
-}
-
-export function isSendCancelled(error: unknown): boolean {
-	for (let current = error; current instanceof Error; current = current.cause)
-		if (current instanceof SendCancelled) return true;
-	return false;
-}
-
 /** 按单次 HTTP 请求粒度重试（调用方须将 SDK 的 maxRetries 设为 0），确保多步对话或分批嵌入仅重发失败的那一步。 */
 export function endpointPolicy({
 	timeoutMs,
 	retries,
 	onRetry,
-	beforeSend,
 }: {
 	timeoutMs: number;
 	retries: number;
 	onRetry?: () => void;
-	/** 每次真正发出 HTTP 请求前（含首次、纠正重答与传输层重试）复核；返回 false 立即中止、不再外发。 */
-	beforeSend?: () => Promise<boolean>;
 }): typeof fetch {
 	const limitMs = timeoutMs + retries * (timeoutMs + RETRY_AFTER_MAX_MS);
 	const request: typeof fetch = async (input, init) => {
@@ -41,8 +27,6 @@ export function endpointPolicy({
 		const deadline = AbortSignal.timeout(limitMs);
 		const lifetime = caller ? AbortSignal.any([caller, deadline]) : deadline;
 		for (let attempt = 0; ; attempt++) {
-			lifetime.throwIfAborted();
-			if (beforeSend && !(await beforeSend())) throw new SendCancelled();
 			lifetime.throwIfAborted();
 			const own = AbortSignal.timeout(timeoutMs);
 			const signal = AbortSignal.any([lifetime, own]);
@@ -142,7 +126,6 @@ async function sleep(ms: number, signal: AbortSignal | undefined) {
 export type { EndpointFault };
 
 export function endpointFault(error: unknown): EndpointFault | null {
-	if (isSendCancelled(error)) return null;
 	for (let current = error; current instanceof Error; current = current.cause) {
 		if (isTimeout(current)) return "timeout";
 		if (current instanceof Unconnected) return "unreachable";

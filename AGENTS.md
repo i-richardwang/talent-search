@@ -8,7 +8,11 @@
 - **严禁真实数据入库**：真实员工/候选人资料、PDF 原件、联系方式、查询快照及私有适配器的表名/字典码不得进入仓库代码、文档或夹具；测试与样例仅用合成数据。
 - **测试完全隔离**：运行测试前必须将 `TALENT_SOURCE` 固定为合成样例，使用临时 schema（`search_path` 仅含当前用例 schema，经同一套 `migrations/` 建库）与进程内假模型，严禁触碰 `.env.local` 中的真实数据源。
 - **三级信任区边界**：
-  - `blind`（查询理解、经历核验、经历抽取、序列对齐、词表整理）：所有系统自有经历数据进入 `blind` 前必须经查看者无关的唯一脱敏源 `src/platform/db/blind-redactors.ts` + `src/kernel/redaction.ts`（聚齐该人全库所有来源的登记姓名、工号、编号与联系方式并做 NFKC 兜底，`tests/understand-privacy.test.ts` 与 `tests/external-derive.test.ts` 守卫）；禁止受当前查看者 RLS 裁剪、禁止跨区借用端点。进入 `blind` 的聚合词表、名称列表与来源自由填写的目录取值只展示至少 2 位不同人员共有的写法（`src/kernel/trust-zones.ts` 的 `BLIND_MIN_PEOPLE`）；仅 1 人写过的自由文本不得原样进入 `blind`，只计入人数；系统封闭枚举、档位表、行业与名企知识字典、判定方凭空起出的上位词（`term.coined`）及已脱敏抽取的技能不受此限；单人经历仍经 `blindRedactors` 逐人脱敏。
+  - `blind`（查询理解、经历核验、经历抽取、序列对齐、词表整理）按文字是谁写的定界，禁止跨区借用端点：
+    - 系统自己的说明、封闭枚举、档位表、行业与名企知识字典，直接进；
+    - 模型或判定方产出的文字（上一轮条件的判据、`term.coined` 上位词、从已脱敏原文抽取的技能），直接进；
+    - 查看者自己输入、或主动选入检索条件的词，按查看者的原话对待，直接进；搜索框联想面向有权限的 HR，不设人数门槛；
+    - 库里某个人写下的文字只过一道闸：带着人的整段经查看者无关的唯一脱敏源 `src/platform/db/blind-redactors.ts` + `src/kernel/redaction.ts` 逐人遮蔽（聚齐该人全库所有来源的登记姓名、工号、编号与联系方式并做 NFKC 兜底，禁止受当前查看者 RLS 裁剪）；不带人的聚合列表、词表与来源自由填写的目录取值只列至少 2 位不同人员写过的（`src/kernel/trust-zones.ts` 的 `BLIND_MIN_PEOPLE`），只有 1 人写过的只计入人数。人数门槛在取数快照上判定一次，不跨事务反复核对。由 `tests/understand-privacy.test.ts`、`tests/external-derive.test.ts` 与 `tests/vocabulary.test.ts` 守卫。
   - `offline-pii`（PDF 视觉解析）：仅发往独立配置的 `RESUME_*` 离线视觉端点，禁止回退任何其他档；入库前经 `src/kernel/contact.ts` 精确剥离联系方式，禁止使用泛化正则误伤日期或业务指标。
   - `workspace`（`COPILOT_*`，含站内整理助手与联系纪要草稿）：会发送当前账号可见的姓名、清单与联系纪要，本地可回退 `LLM_*`，生产须指向独立合规端点；禁止再设独立 `TOUCH_*` 档位或绕过 `copilot` 模块门控。
   - 模型密钥仅经环境变量注入，禁止写入代码或数据库。

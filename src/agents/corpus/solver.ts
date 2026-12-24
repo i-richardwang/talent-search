@@ -15,18 +15,12 @@ import {
 	claimDeriveInputs,
 	claimReviewBatch,
 	type DeriveInputs,
-	isReviewWordOpen,
 	saveDeriveAnswer,
 	submitReviewItem,
 } from "#/capabilities/corpus/work-queue";
 import { concurrently } from "#/kernel/concurrent";
 import { profileModel } from "#/platform/ai/router";
-import {
-	isSendCancelled,
-	Rejected,
-	runStructured,
-	Unanswered,
-} from "#/platform/ai/runtime";
+import { Rejected, runStructured, Unanswered } from "#/platform/ai/runtime";
 import { storable } from "#/platform/db/conclusion";
 
 /** 同时在途的模型调用数；一条经历一次调用，互不拖累。 */
@@ -112,12 +106,7 @@ function questionOf({ word, people, near }: Question) {
 	return `要判的词：${line({ word, people })}\n参考词：\n${near.map(line).join("\n")}`;
 }
 
-function answerWord(
-	guide: string,
-	word: Question,
-	abortSignal: AbortSignal,
-	beforeSend: () => Promise<boolean>,
-) {
+function answerWord(guide: string, word: Question, abortSignal: AbortSignal) {
 	return runStructured({
 		profile: "review",
 		zone: "blind",
@@ -139,7 +128,6 @@ function answerWord(
 		force: "required",
 		attempts: ATTEMPTS,
 		abortSignal,
-		beforeSend,
 		failure: `${ROLE.review}没有按约定交回判定`,
 	});
 }
@@ -154,19 +142,14 @@ const solveReview: CorpusSolver["review"] = async (
 	let unable = 0;
 	try {
 		await concurrently(words, CONCURRENCY, async (word, failed) => {
-			if (signal.aborted) return;
-			// 每次真正外发 HTTP 请求前（含首次、纠正重答与传输层重试）都经 beforeSend 复核分享资格。
 			const judgment = await answerWord(
 				guide.text,
 				word,
 				AbortSignal.any([signal, failed]),
-				() => isReviewWordOpen(word.id, guide.identity),
 			).catch((error: unknown) => {
 				if (error instanceof Unanswered) return null;
-				if (isSendCancelled(error)) return undefined;
 				throw error;
 			});
-			if (judgment === undefined) return;
 			if (judgment === null) {
 				unable++;
 				return;

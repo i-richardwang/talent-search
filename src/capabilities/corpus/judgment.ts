@@ -48,8 +48,8 @@ const ANSWERED = `c.kind = 'review' and c.fn_version = r.fn_version and c.input_
 const ANSWER = `conclusion c on ${ANSWERED}`;
 
 /**
- * 当前可以交进 blind 的词表口径：至少 BLIND_MIN_PEOPLE 人亲手写过、由判定方凭空起出（term.coined），
- * 或从已脱敏原文里抽出的技能。收词、领题与清理陈旧队列共用这一份。
+ * 可以交进 blind 的词表口径：至少 BLIND_MIN_PEOPLE 人亲手写过、由判定方凭空起出（term.coined），
+ * 或从已脱敏原文里抽出的技能。收词、领题与清理陈旧队列共用这一份，各在自己取数的那一刻判定一次。
  */
 export const SHAREABLE = `u.writers >= ${BLIND_MIN_PEOPLE}
 	or coalesce(t.coined, false)
@@ -83,7 +83,7 @@ function pending(row: Row): Pending {
 	};
 }
 
-/** 还没有判定且词与参考词当下仍满足分享资格的词，按编号从 after 之后取。 */
+/** 还没有判定、且词与参考词都可以交进 blind 的题，按编号从 after 之后取。 */
 export async function openWords(
 	client: Queryable,
 	fnVersion: string,
@@ -101,25 +101,6 @@ export async function openWords(
 		[fnVersion, after, limit ?? null],
 	);
 	return rows.map(pending);
-}
-
-/** 某条队列行当下是否仍存在、未作答且词与全部参考词仍满足分享资格。 */
-export async function isWordOpen(
-	client: Queryable,
-	id: number,
-	fnVersion: string,
-): Promise<boolean> {
-	const { rows } = await client.query<{ ok: boolean }>(
-		`with ${SHAREABLE_WORDS}
-		 select exists (
-		   select from review_word r
-		   where r.id = $1 and r.fn_version = $2
-		     and not exists (select from conclusion c where ${ANSWERED})
-		     and ${ROW_SHAREABLE}
-		 ) as ok`,
-		[id, fnVersion],
-	);
-	return rows[0]?.ok === true;
 }
 
 export async function busyWords(
@@ -168,7 +149,7 @@ export function conformTo(
 export type Submission = "accepted" | "invalid" | "missing" | "taken";
 
 /**
- * 判定在独立短事务内按行锁住 review_word，核对分享资格与领域规则后再写结论：
+ * 判定在独立短事务内按行锁住 review_word，核对领域规则后再写结论：
  * 退回重判的 forget() 须删同一行 review_word，靠行锁序列化，避免迟到提交写进重收后的同名新题。
  */
 export async function submitPlacement(
@@ -191,22 +172,17 @@ export async function submitPlacementIn(
 	judgment: unknown,
 ): Promise<Submission> {
 	const { rows } = await client.query<
-		Pick<Row, "word" | "near" | "writers" | "input_key"> & {
-			taken: boolean;
-			shareable: boolean;
-		}
+		Pick<Row, "word" | "near" | "writers" | "input_key"> & { taken: boolean }
 	>(
-		`with ${SHAREABLE_WORDS}
-		 select r.word, r.near, r.writers, r.input_key,
-		   exists (select from conclusion c where ${ANSWERED}) as taken,
-		   (${ROW_SHAREABLE}) as shareable
+		`select r.word, r.near, r.writers, r.input_key,
+		   exists (select from conclusion c where ${ANSWERED}) as taken
 		 from review_word r
 		 where r.id = $1 and r.fn_version = $2
 		 for update of r`,
 		[id, fnVersion],
 	);
 	const row = rows[0];
-	if (!row?.shareable) return "missing";
+	if (!row) return "missing";
 	if (row.taken) return "taken";
 	if (!conformTo(row, judgment)) return "invalid";
 	const saved = await saveConclusions(
@@ -219,7 +195,7 @@ export async function submitPlacementIn(
 	return saved.size ? "accepted" : "taken";
 }
 
-/** 判定标准换版后旧队列作废；未作答但词或参考词已不再满足分享门槛的陈旧问题一并移出，由收词重算。 */
+/** 判定标准换版后旧队列作废；还没判、但词或参考词已不能交进 blind 的题一并移出，由收词重算。 */
 export async function discardStale(
 	client: Queryable,
 	report: Report,

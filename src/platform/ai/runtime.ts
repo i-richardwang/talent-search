@@ -15,10 +15,7 @@ import {
 	type UserContent,
 } from "ai";
 import type { z } from "zod";
-import { type EndpointFault, endpointFault, isSendCancelled } from "./endpoint";
-
-export { isSendCancelled };
-
+import { type EndpointFault, endpointFault } from "./endpoint";
 import { trailingBrackets, violation } from "./repair";
 import {
 	type CallLimits,
@@ -50,9 +47,8 @@ const FAULT_MESSAGE: Record<AgentFault, string> = {
 	invalid: "没有得到有效的回答，请稍后再试",
 };
 
-/** 调用方常把自己的时限并进 signal：先认主动放弃与超时，剩下的中止才是有人叫停。 */
+/** 调用方常把自己的时限并进 signal：先认超时，剩下的中止才是有人叫停。 */
 export function faultOf(error: unknown, signal?: AbortSignal): AgentFault {
-	if (isSendCancelled(error)) return "aborted";
 	const fault = endpointFault(error);
 	if (fault === "timeout" || endpointFault(signal?.reason) === "timeout")
 		return "timeout";
@@ -75,8 +71,6 @@ type BaseSpec<P extends ChatProfile> = {
 	instructions: string;
 	abortSignal?: AbortSignal;
 	limits?: CallLimits;
-	/** 每次真正外发 HTTP 请求前复核（覆盖首次、纠正重答与传输层重试）；返回 false 立即中止。 */
-	beforeSend?: () => Promise<boolean>;
 	/** 这次调用的度量，与全局观察者收到的是同一份。 */
 	onMeasured?: (record: ModelCallRecord<AgentFault>) => void;
 };
@@ -227,7 +221,6 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 	const { model, endpoint, modelId } = languageModel(spec.profile, spec.zone, {
 		onRetry: metered.onRetry,
 		limits: spec.limits,
-		beforeSend: spec.beforeSend,
 	});
 	const emit = spec.onEvent ?? (() => {});
 	const guarded = haltingOnFailure(spec.tools, spec.abortSignal);
@@ -389,7 +382,6 @@ export async function runStructured<
 	const { model, endpoint, modelId } = languageModel(spec.profile, spec.zone, {
 		onRetry: metered.onRetry,
 		limits: spec.limits,
-		beforeSend: spec.beforeSend,
 	});
 	const { name, description, input } = spec.tool;
 	const tools = { [name]: tool({ description, inputSchema: input }) };
