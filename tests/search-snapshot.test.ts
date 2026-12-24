@@ -6,6 +6,7 @@ import { UI_ORIGIN } from "#/kernel/audit";
 import {
 	account,
 	answerChat,
+	conclude,
 	judged,
 	ORG,
 	OWNER,
@@ -79,7 +80,7 @@ describe("语料快照", () => {
 });
 
 describe("搜索记录按本人的读取范围取", () => {
-	async function searched() {
+	async function searched(criterion = "做过快照") {
 		const { turnId, compile } = await createTurn(
 			OWNER,
 			{ kind: "sentence", text: "快照口径" },
@@ -88,7 +89,7 @@ describe("搜索记录按本人的读取范围取", () => {
 		assert.ok(compile);
 		await settleCompile(
 			compile,
-			{ spec: { conditions: [judged("dev", ["快照口径"], "做过快照")] } },
+			{ spec: { conditions: [judged("dev", ["快照口径"], criterion)] } },
 			[],
 		);
 		return turnId;
@@ -112,6 +113,7 @@ describe("搜索记录按本人的读取范围取", () => {
 			},
 		]);
 		const turnId = await searched();
+		await conclude(turnId, "做过快照", true, ["SNAP-T1"]);
 		const other = await account("synthetic-other", [ORG]);
 		for (const [name, read] of Object.entries(reads(OWNER, turnId)))
 			assert.ok(await read(), name);
@@ -159,7 +161,7 @@ describe("搜索记录按本人的读取范围取", () => {
 	});
 
 	test("问模型时不占着数据库连接：取数的快照在发请求之前就已结束", async () => {
-		const turnId = await searched();
+		const turnId = await searched("负责快照");
 		const busy: number[] = [];
 		const restore = answerChat((_, prompt) => {
 			busy.push(pool.totalCount - pool.idleCount);
@@ -179,12 +181,8 @@ describe("搜索记录按本人的读取范围取", () => {
 			const counts = await verifyTurn(OWNER, turnId, { mode: "frontier" });
 			assert.deepEqual(counts, { verified: 1, cached: 0, failed: 0 });
 			assert.deepEqual(busy, [0]);
-			busy.length = 0;
-			await verifyTurn(OWNER, turnId, {
-				mode: "people",
-				personIds: ["SNAP-T1"],
-				force: true,
-			});
+			const again = await verifyTurn(OWNER, turnId, { mode: "frontier" });
+			assert.deepEqual(again, { verified: 0, cached: 1, failed: 0 });
 			assert.deepEqual(busy, [0]);
 		} finally {
 			restore();
@@ -244,6 +242,8 @@ describe("单独取一个人的依据", () => {
 				...over,
 			});
 
+		assert.equal(await read(), null, "去留未定时不提供匹配详情");
+		await conclude(turnId, "做过查看", true, [PERSON]);
 		for (const nobody of [{ turnId: "missing" }, { personId: "SNAP-NONE" }])
 			assert.equal(await read(nobody), null);
 		assert.deepEqual(await views(), []);

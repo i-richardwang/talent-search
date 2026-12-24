@@ -21,6 +21,11 @@ import {
 	Unanswered,
 } from "#/platform/ai/runtime";
 import { assessGate } from "./assess-gate";
+import {
+	type AssessmentMetrics,
+	type Rejection,
+	reportAssessment,
+} from "./assessment-metrics";
 
 export const assessmentElement = z.object({
 	n: z.int(),
@@ -38,21 +43,22 @@ function clean(text: string) {
 		: null;
 }
 
-/**
- * 不符的人只能靠理由复核，写长了截断而不丢弃。
- * 经历或判据里单独说到的词是在说候选人的工作，不算带出系统自己的处理细节；
- * 「大模型训练」里的模型不算单独说到，不能拿它放过「模型判定」。
- */
+/** 经历或判据里原本就有的业务用词可以复用。 */
 function businessReason(text: string, said: string) {
+	if (!text) return "emptyReason";
+	if (!clean(text)) return "sensitiveReason";
 	const own = new Set(internalWordsIn(said.normalize("NFKC")));
 	const leaked = internalWordsIn(text.normalize("NFKC")).some(
 		(word) => !own.has(word),
 	);
-	if (leaked || !clean(text)) return null;
+	if (leaked) return "internalReason";
 	const letters = Array.from(text);
-	return letters.length > REASON_MAX
-		? `${letters.slice(0, REASON_MAX - 1).join("")}…`
-		: text;
+	return {
+		reason:
+			letters.length > REASON_MAX
+				? `${letters.slice(0, REASON_MAX - 1).join("")}…`
+				: text,
+	};
 }
 
 export function excerpt(fullText: string, rawQuote?: string | null) {
@@ -130,14 +136,15 @@ function judgment(
 	question: Question,
 	text: string,
 	item: z.infer<typeof assessmentElement>,
-): SegmentVerdict | null {
-	const reason = reasonFor(question, text, item.reason);
-	if (reason === null) return null;
+): SegmentVerdict | Rejection {
+	const checked = reasonFor(question, text, item.reason);
+	if (typeof checked === "string") return checked;
+	const { reason } = checked;
 	const { verdict } = item;
 	if (verdict === "unfit") return { verdict, score: null, quote: null, reason };
 	const score = snapScore(verdict, item.score);
 	return score === null
-		? null
+		? "invalidScore"
 		: { verdict, score, quote: excerpt(text, item.quote), reason };
 }
 
@@ -151,6 +158,7 @@ async function askModel(
 	signal: AbortSignal,
 	publish: Publish,
 	phase: "initial" | "retry",
+	reject: (cause: Rejection, count?: number) => void,
 ): Promise<GapCause> {
 	if (!profileConfigured("assess")) return "denied";
 	const pending = new Map<number, { key: string; text: string }>();
@@ -162,9 +170,12 @@ async function askModel(
 		pending.set(n, { key, text });
 		return { n, text };
 	});
-	function consume(n: number) {
-		const row = pending.get(n);
-		if (!row) throw new Unanswered("核验编号重复或未知");
+	function consume(n: number | undefined) {
+		const row = n === undefined ? undefined : pending.get(n);
+		if (n === undefined || !row) {
+			reject("invalidNumber");
+			throw new Unanswered("核验编号缺失、重复或未知");
+		}
 		pending.delete(n);
 		return row;
 	}
@@ -185,13 +196,14 @@ async function askModel(
 				count: inputs.length,
 				onInvalid(item) {
 					const parsed = assessmentElement.pick({ n: true }).safeParse(item);
-					if (!parsed.success) throw new Unanswered("无法识别核验编号");
-					consume(parsed.data.n);
+					consume(parsed.data?.n);
+					reject("invalidShape");
 				},
 				onElement(item) {
 					const row = consume(item.n);
 					const result = judgment(question, row.text, item);
-					if (result) publish(row.key, result);
+					if (typeof result === "string") reject(result);
+					else publish(row.key, result);
 				},
 				abortSignal: AbortSignal.any([
 					signal,
@@ -211,6 +223,7 @@ async function askModel(
 			}
 			if (!(error instanceof Unanswered)) return "endpoint";
 		}
+		if (pending.size) reject("unreturned", pending.size);
 		return "unanswered";
 	};
 	return limit(() => assessGate(ask, signal), signal);
@@ -225,45 +238,43 @@ async function answerBatch(
 	publish: Publish,
 	needed: (key: string) => boolean,
 ) {
+	const counts: AssessmentMetrics = {};
+	const reject = (cause: Rejection, count = 1) => {
+		counts[cause] = (counts[cause] ?? 0) + count;
+	};
 	const remaining = new Map(segments);
 	const accept: Publish = (key, answer) => {
 		remaining.delete(key);
 		publish(key, answer);
 	};
-	const missing = await askModel(
-		question,
-		segments,
-		dispatch,
-		signal,
-		accept,
-		"initial",
-	);
+	const ask = (batch: typeof segments, phase: "initial" | "retry") =>
+		askModel(question, batch, dispatch, signal, accept, phase, reject);
+	const missing = await ask(segments, "initial");
 	signal.throwIfAborted();
 	const gaps = [...remaining].filter(([key]) => needed(key));
-	if (!gaps.length) return;
+	if (!gaps.length) return reportAssessment(counts);
 	if (missing === "endpoint" || missing === "denied") {
 		for (const [key] of gaps) accept(key, missing);
-		return;
+		return reportAssessment(counts);
 	}
 	const split =
 		missing === "truncated" ||
 		(missing === "unanswered" && gaps.some(([, s]) => !s.hasDescription));
 	const groups = split ? gaps.map((entry) => [entry]) : [gaps];
+	let exhausted = 0;
 	await finishAll(
 		groups.map(async (group) => {
-			const cause = await askModel(
-				question,
-				new Map(group),
-				dispatch,
-				signal,
-				accept,
-				"retry",
-			);
+			const cause = await ask(new Map(group), "retry");
 			const failed =
 				cause === "interrupted" || cause === "truncated" ? "endpoint" : cause;
-			for (const [key] of group) if (remaining.has(key)) accept(key, failed);
+			for (const [key] of group)
+				if (remaining.has(key)) {
+					exhausted++;
+					accept(key, failed);
+				}
 		}),
 	);
+	reportAssessment({ ...counts, retried: gaps.length, exhausted });
 }
 
 const SHARED_BATCH_SEGMENTS = 12;
@@ -331,8 +342,6 @@ export type Assessor = <S extends SegmentAsk>(
 	settle: Settle<S>,
 	options?: Partial<Dispatch> & {
 		signal?: AbortSignal;
-		/** 用户要求的重新核验：不接别人在途的结论，也不让别人接到这一次的。 */
-		isolated?: boolean;
 	},
 ) => Promise<void>;
 
@@ -379,23 +388,21 @@ export function assessorOf({
 			signal = new AbortController().signal,
 			limit = unlimited,
 			onDenied,
-			isolated = false,
 		}: Parameters<Assessor>[2] = {},
 	) => {
 		signal.throwIfAborted();
 		const dispatch = { limit, onDenied };
 		const deliver = deliveries(settle, signal);
-		const pool = isolated ? singleflight<Answer>() : flights;
 		const refs = Map.groupBy(batch, (s) =>
 			[question.version, question.key, s.content].join("\n"),
 		);
 		const fresh = new Map<string, S>();
 		for (const [key, [segment]] of refs)
-			if (segment && !pool.has(key)) fresh.set(key, segment);
+			if (segment && !flights.has(key)) fresh.set(key, segment);
 		const work: Promise<void>[] = [];
 		if (fresh.size)
 			work.push(
-				pool.launch(
+				flights.launch(
 					[...fresh.keys()],
 					(stop, publish, needed) =>
 						answerBatch(question, fresh, dispatch, stop, publish, needed),
@@ -403,17 +410,19 @@ export function assessorOf({
 				),
 			);
 		async function receive(key: string, segments: S[]) {
-			const answer = await pool.join(key, signal);
+			const answer = await flights.join(key, signal);
 			const first = segments[0];
 			if (
 				!first ||
 				fresh.has(key) ||
 				typeof answer !== "object" ||
-				reasonFor(question, textFor(question, first), answer.reason)
+				typeof reasonFor(question, textFor(question, first), answer.reason) !==
+					"string"
 			)
 				return deliver(segments, answer);
 
 			// 借用的理由未通过本次脱敏检查，单独补问，修复结果不共享。
+			reportAssessment({ reuseRejected: 1 });
 			let repaired: Answer = "unanswered";
 			await answerBatch(
 				question,

@@ -4,6 +4,7 @@ import { defineQuery } from "#/capabilities/registry";
 import { ROUTE_NOTE } from "#/capabilities/search/people";
 import { createTurn } from "#/capabilities/search/turn-store";
 import {
+	loadSearchTurn,
 	ROSTER_NOTE,
 	readSearchTurn,
 	TOTAL_NOTE,
@@ -75,12 +76,12 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 				status: ready ? "ready" : "failed",
 				title: query.slice(0, SEARCH_TITLE_MAX),
 			} satisfies CopilotSearch);
-			const out = await readSearchTurn(actor, turnId, size);
-			if (
-				!("people" in out && out.frontierUnread) ||
-				!profileConfigured("assess")
-			)
-				return out;
+			const { result, needsFrontier } = await loadSearchTurn(
+				actor,
+				turnId,
+				size,
+			);
+			if (!needsFrontier || !profileConfigured("assess")) return result;
 			const budget = new AbortController();
 			const timer = setTimeout(() => budget.abort(), verifyBudgetMs);
 			const within = signal

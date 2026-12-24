@@ -60,13 +60,8 @@ const settle = async (
 	criterion: string,
 	personId: string,
 	verdict: SegmentVerdict,
-	overwrite = false,
 ) =>
-	saveVerdicts(
-		[{ ...verdict, criterion, content: await contentOf(personId) }],
-		undefined,
-		{ overwrite },
-	);
+	saveVerdicts([{ ...verdict, criterion, content: await contentOf(personId) }]);
 
 /** 不靠字面召回，与靠字面召回：读结论走两条路，读到的要一样。 */
 const RECALL = { 不靠字面: [], 靠字面: ["研发"] };
@@ -215,36 +210,26 @@ describe("读已有的核验结论", () => {
 				{ "VL-1": ["unfit"] },
 				"只看点名的人",
 			);
-			const at = async (view: "roster" | "excluded") =>
-				(
-					await execute(
-						specOf("有人核验过", patterns),
-						SEARCH,
-						{},
-						RESULT_MAX,
-						view,
-					)
-				).results.map((r) => r.person.personId);
-			assert.deepEqual(await at("roster"), ["VL-0"], "名单读到的也一样");
-			assert.deepEqual(await at("excluded"), ["VL-1"]);
+			const result = await execute(
+				specOf("有人核验过", patterns),
+				SEARCH,
+				{},
+				RESULT_MAX,
+			);
+			assert.deepEqual(
+				result.results.map((r) => r.person.personId),
+				["VL-0"],
+			);
 		}
 	});
 
-	test("重新核验：新结论覆盖旧的，两种召回之后读到的都是新的", async () => {
-		await settle("重新核验过", "VL-0", FIT);
-		await settle("重新核验过", "VL-0", UNFIT);
+	test("同一判据与内容，冲突写入后两种召回都保留首份结论", async () => {
+		await settle("并发写入", "VL-0", FIT);
+		await settle("并发写入", "VL-0", UNFIT);
 		for (const patterns of Object.values(RECALL))
-			assert.deepEqual(
-				(await known("重新核验过", patterns, ["VL-0"])).verdicts,
-				{ "VL-0": ["fit"] },
-				"没说要重来：先到的算数",
-			);
-		await settle("重新核验过", "VL-0", UNFIT, true);
-		for (const patterns of Object.values(RECALL))
-			assert.deepEqual(
-				(await known("重新核验过", patterns, ["VL-0"])).verdicts,
-				{ "VL-0": ["unfit"] },
-			);
+			assert.deepEqual((await known("并发写入", patterns, ["VL-0"])).verdicts, {
+				"VL-0": ["fit"],
+			});
 	});
 
 	test("经历内容变了：旧结论不再算数，两种召回都要重新核验", async () => {

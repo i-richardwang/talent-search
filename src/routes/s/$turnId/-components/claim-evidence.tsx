@@ -4,7 +4,6 @@ import {
 	PersonVerdict,
 	VerificationDetail,
 } from "#/components/search-verification";
-import { Button } from "#/components/ui/button";
 import { Popover } from "#/components/ui/popover";
 import { ProgressTag } from "#/components/ui/progress-tag";
 import { dots } from "#/kernel/format";
@@ -116,15 +115,12 @@ export function ClaimProgress({
 	verification,
 	labels,
 	busy,
-	onReverify,
 }: {
 	name: string;
 	lines: ClaimLine[];
 	verification?: PersonVerification;
 	labels?: ReadonlyMap<string, string>;
 	busy?: boolean;
-	/** 已有结论的人可以要求重新核验；不传则不提供这个操作。 */
-	onReverify?: () => void;
 }) {
 	const details = namedVerifications(verification?.claims ?? [], labels);
 	const badge = verification && personBadge(verification);
@@ -142,18 +138,6 @@ export function ClaimProgress({
 			content={
 				<div className="max-h-[60dvh] w-(--container-detail) max-w-full overflow-y-auto">
 					<ClaimEvidence lines={lines} details={details} />
-					{onReverify && (
-						<div className="mt-2 flex justify-end">
-							<Button onClick={onReverify} size="small" type="text">
-								重新核验
-							</Button>
-						</div>
-					)}
-					{busy && verification?.status !== "pending" && (
-						<p className="mt-2 text-right text-fg-tertiary text-xs">
-							正在重新核验…
-						</p>
-					)}
 				</div>
 			}
 			placement="bottomRight"
@@ -179,29 +163,24 @@ export function ClaimProgress({
 	);
 }
 
-/** 名单行下的一句话只解释这个人的结论：排除项踩中或拿不准时先说它，其次说必须项差在哪里或凭什么符合。 */
 export function ClaimExcerpt({
-	verification,
+	verification: { claims },
 }: {
 	verification: PersonVerification;
 }) {
-	const { claims, status } = verification;
-	const unfit = status === "unfit";
-	const exclusions = claims.filter(
+	const doubts = claims.filter(
 		(c) =>
 			c.mode === "exclude" &&
-			c.status === (unfit ? "fit" : "borderline") &&
+			c.status === "borderline" &&
 			(c.quote || c.reason),
 	);
-	const relevant =
-		exclusions.length > 0
-			? exclusions
-			: claims.filter((c) =>
-					unfit
-						? c.mode === "must" && c.status === "unfit"
-						: c.mode !== "exclude" &&
-							(c.status === "fit" || c.status === "borderline"),
-				);
+	const relevant = doubts.length
+		? doubts
+		: claims.filter(
+				(c) =>
+					c.mode !== "exclude" &&
+					(c.status === "fit" || c.status === "borderline"),
+			);
 	const selected =
 		relevant.find((c) => c.status === "fit" && c.quote) ??
 		relevant.find((c) => c.quote) ??

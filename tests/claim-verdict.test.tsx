@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PersonData } from "#/components/person-detail";
 import {
 	type ClaimVerification,
-	canRecheck,
 	type PersonVerification,
 	personStatusOf,
 } from "#/kernel/search/verification";
@@ -65,7 +64,7 @@ const excerptOf = (verification: PersonVerification) =>
 		renderToStaticMarkup(<ClaimExcerpt verification={verification} />),
 	);
 /** 详情页眉那一行：不含下面的档案。 */
-function header(verification: PersonVerification, onReverify?: () => void) {
+function header(verification: PersonVerification) {
 	const data: PersonData = {
 		person: SAMPLE_EXTERNAL_PERSON,
 		owner: SAMPLE_OWNER,
@@ -82,7 +81,6 @@ function header(verification: PersonVerification, onReverify?: () => void) {
 				<Person
 					data={data}
 					evidence={[]}
-					onReverify={onReverify}
 					today={SAMPLE_TODAY}
 					turnIds={[]}
 					verification={verification}
@@ -133,79 +131,17 @@ describe("名单行与详情页眉写同样的结论", () => {
 		assert.doesNotMatch(html(absent), /<button/);
 	});
 
-	test("加分项读过不符的人：不算命中一条，仍能要求重新核验", () => {
+	test("加分项不符合不计入命中", () => {
 		const neutral = person(of("boost", "unfit", { reason: "只是挂名" }));
 		assert.equal(neutral.status, "neutral");
 		const text = row(neutral, [line("boost", "boost")]);
 		assert.match(text, /0\/1/);
 		assert.doesNotMatch(text, /1\/1|不符|符合/);
-		assert.ok(canRecheck(neutral));
-		assert.match(
-			header(neutral, () => {}),
-			/重新核验/,
-		);
 		assert.doesNotMatch(header(neutral), /不符|符合/);
 	});
 });
 
 describe("名单行下的一句话", () => {
-	test("不符时说踩了哪一条；排除项踩中的写明是排除项", () => {
-		assert.equal(
-			excerptOf(
-				person(
-					of("must", "unfit", { reason: "只是挂名" }),
-					of("boost", "fit", { quote: "带过团队", score: 90 }),
-				),
-			),
-			"只是挂名",
-		);
-		assert.equal(
-			excerptOf(
-				person(
-					of("must", "fit", { quote: "主导平台建设", score: 95 }),
-					of("exclude", "fit", { quote: "临时代班三个月", score: 90 }),
-				),
-			),
-			"排除项 · 临时代班三个月",
-		);
-	});
-
-	test("必须项不符、又踩了排除项：先说踩中的排除项，它只有理由、必须项有摘录时也一样", () => {
-		const vetoed = of("exclude", "fit", {
-			reason: "一直是代班",
-			score: 90,
-		});
-		for (const must of [
-			of("must", "unfit", { reason: "只是挂名" }),
-			of("must", "unfit", { reason: "只是挂名", quote: "名义负责人" }),
-		])
-			for (const claims of [
-				[must, vetoed],
-				[vetoed, must],
-			])
-				assert.equal(excerptOf(person(...claims)), "排除项 · 一直是代班");
-		// 踩中了却什么都没留下，就退回说必须项差在哪里。
-		assert.equal(
-			excerptOf(
-				person(
-					of("must", "unfit", { reason: "只是挂名" }),
-					of("exclude", "fit", { score: 90 }),
-				),
-			),
-			"只是挂名",
-		);
-		// 排除项只是拿不准、人是因必须项不符的：说必须项。
-		assert.equal(
-			excerptOf(
-				person(
-					of("must", "unfit", { reason: "只是挂名" }),
-					of("exclude", "borderline", { reason: "可能是代班" }),
-				),
-			),
-			"只是挂名",
-		);
-	});
-
 	test("留在名单上、但有排除项拿不准：先说它，没有摘录就说理由", () => {
 		const must = of("must", "fit", { quote: "主导平台建设", score: 95 });
 		assert.equal(

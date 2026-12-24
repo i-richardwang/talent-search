@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { gate } from "#/kernel/concurrent";
 import { blindRedactor } from "#/kernel/redaction";
 import {
@@ -198,6 +198,67 @@ test("每一档都要有一句干净的理由：缺了、只有空白、带人�
 				restore();
 			}
 		}
+});
+
+test("补问按段、拒收按次数计数，日志不含编号、原文、理由或登记信息", async () => {
+	const { observeAssessments, logAssessment } = await import(
+		"#/agents/search/assessment-metrics"
+	);
+	const { mock: logged } = mock.method(console, "info", () => {});
+	const bad = [
+		{ reason: "   " },
+		{ reason: "合成某甲负责" },
+		{ reason: "模型判定该人符合" },
+		{ score: 74 },
+		{ verdict: "未知" },
+	];
+	const redact = blindRedactor({
+		names: ["合成某甲"],
+		empId: "YQ999",
+		personId: "synthetic-person",
+	});
+	let calls = 0;
+	const restore = answerChat((_, prompt) => {
+		const { segments } = JSON.parse(prompt) as Prompted;
+		const first = ++calls === 1;
+		return {
+			elements: segments.map(({ n }, i) => ({
+				n,
+				...yes,
+				...(first ? bad[i] : i === 4 ? { n: 1 } : {}),
+			})),
+		};
+	});
+	try {
+		observeAssessments(logAssessment);
+		const answers = await assess(
+			bad.map((_, i) => segment(text + i, { redact })),
+		);
+		assert.equal(calls, 2);
+		assert.deepEqual(
+			answers.map((answer) => answer?.verdict ?? null),
+			["fit", "fit", "fit", "fit", null],
+		);
+		assert.equal(logged.callCount(), 1);
+		const [line, ...rest] = logged.calls[0]?.arguments ?? [];
+		assert.deepEqual(rest, []);
+		assert.deepEqual(JSON.parse(line), {
+			event: "assessment",
+			emptyReason: 1,
+			sensitiveReason: 1,
+			internalReason: 1,
+			invalidScore: 1,
+			invalidShape: 1,
+			invalidNumber: 1,
+			retried: 5,
+			unreturned: 1,
+			exhausted: 1,
+		});
+	} finally {
+		observeAssessments(null);
+		logged.restore();
+		restore();
+	}
 });
 
 test("漏号与越界编号、段外分数都退回重答，两次不成则没有结论", async () => {
@@ -738,21 +799,18 @@ test("被拒绝时先通知停手、再让出名额：排在后面的请求没�
 	] as const) {
 		const { restore } = answering(() => new ModelFault(status));
 		try {
-			for (const isolated of [false, true]) {
-				const log: string[] = [];
-				await testAssessor("denied")([segment("岗位：被拒绝")], () => {}, {
-					isolated,
-					onDenied: () => log.push("停手"),
-					limit: async (work) => {
-						try {
-							return await work();
-						} finally {
-							log.push("让出");
-						}
-					},
-				});
-				assert.deepEqual(log, expected, `${status}`);
-			}
+			const log: string[] = [];
+			await testAssessor("denied")([segment("岗位：被拒绝")], () => {}, {
+				onDenied: () => log.push("停手"),
+				limit: async (work) => {
+					try {
+						return await work();
+					} finally {
+						log.push("让出");
+					}
+				},
+			});
+			assert.deepEqual(log, expected, `${status}`);
 		} finally {
 			restore();
 		}
@@ -795,53 +853,6 @@ test("端点超时也不拆开重问；没配置端点时一次都不发", async
 		held.resolve();
 		if (previous === undefined) delete process.env.LLM_ASSESS_TIMEOUT_MS;
 		else process.env.LLM_ASSESS_TIMEOUT_MS = previous;
-		restore();
-	}
-});
-
-test("重新核验自成一路：不接别人在途的结论，也不让别人接到它的", async () => {
-	const batch = [segment("岗位：重读", { personId: "A" })];
-	const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-	const entered = [
-		Promise.withResolvers<void>(),
-		Promise.withResolvers<void>(),
-	];
-	let calls = 0;
-	const restore = answerChat(async (_, prompt) => {
-		const at = calls++;
-		entered[at]?.resolve();
-		await gates[at]?.promise;
-		return {
-			elements: [
-				{ n: segmentNumber(prompt), ...yes, score: at === 0 ? 75 : 100 },
-			],
-		};
-	});
-	const ask = async (isolated: boolean) => {
-		let score: number | null = null;
-		await testAssessor("isolated")(
-			batch,
-			(_, [answer]) => {
-				score = typeof answer === "object" ? answer.score : null;
-			},
-			{ isolated },
-		);
-		return score;
-	};
-	try {
-		const normal = ask(false);
-		await entered[0]?.promise;
-		const forced = ask(true);
-		await entered[1]?.promise;
-		const joined = ask(false);
-		gates[1]?.resolve();
-		assert.equal(await forced, 100);
-		gates[0]?.resolve();
-		assert.equal(await normal, 75);
-		assert.equal(await joined, 75);
-		assert.equal(calls, 2);
-	} finally {
-		for (const gate of gates) gate.resolve();
 		restore();
 	}
 });
@@ -989,7 +1000,7 @@ test("同一次请求里内容相同的段只问一次，每一处都拿到结�
 	}
 });
 
-test("失败不留存：同一段下一次重新核验", async () => {
+test("失败不留存：下次还可以核验同一段", async () => {
 	const segments = [segment(text)];
 	let calls = 0;
 	const restore = answerChat((_, prompt) => ({

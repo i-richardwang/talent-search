@@ -247,7 +247,9 @@ async function compare(trial: Trial, now: Date, id: string) {
 			),
 		});
 	}
-	const { roster, excluded } = rosterOf(queueOf(gradedFacts));
+	const gradedQueue = queueOf(gradedFacts);
+	const { roster } = rosterOf(gradedQueue);
+	const excluded = gradedQueue.filter((row) => row.standing === "excluded");
 	// 名单只列确认留下的人；不符的接在后面，两份顺序才比得了同一批人。
 	const graded = [...roster, ...excluded].map((r) => r.personId);
 	if (graded.length !== baseline.length || graded.some((p) => !eligible.has(p)))

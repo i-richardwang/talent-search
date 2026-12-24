@@ -12,7 +12,7 @@ import {
 	type KeywordField,
 	parseKeyword,
 } from "#/kernel/search/keywords";
-import type { RosterView, SearchFilters } from "#/kernel/search/params";
+import type { SearchFilters } from "#/kernel/search/params";
 import type { SearchSpec } from "#/kernel/search/query";
 import type { SearchOutcome, Suggestion } from "#/kernel/search/result";
 import type {
@@ -202,9 +202,8 @@ export function search(
 	rootTurnId: string | null,
 	filters: SearchFilters = {},
 	limit: number = RESULT_PAGE,
-	view: RosterView = "roster",
 ): Promise<SearchOutcome> {
-	return execute(spec, rootTurnId, filters, limit, view);
+	return execute(spec, rootTurnId, filters, limit);
 }
 
 /** 不建搜索链的即时检索，按账号数据范围读取。 */

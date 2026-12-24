@@ -87,12 +87,8 @@ async function searchOf(...conditions: QueryCondition[]) {
 			),
 		alone: (personId: string, filters: SearchFilters = {}) =>
 			matchInTurn(OWNER, turnId, filters, personId),
-		list: async (
-			filters: SearchFilters = {},
-			view: "roster" | "excluded" = "roster",
-			limit = 100,
-		) => {
-			const outcome = await execute(spec, turnId, filters, limit, view);
+		list: async (filters: SearchFilters = {}, limit = 100) => {
+			const outcome = await execute(spec, turnId, filters, limit);
 			assert.ok(outcome.order === "evidence");
 			return {
 				...outcome,
@@ -165,10 +161,7 @@ test("筛掉没读完的那一段后得到确认的人：名单、分面、详�
 	assert.deepEqual(whole.ids, []);
 	assert.equal(whole.unread, 7);
 	assert.deepEqual(whole.facets.companyTag, []);
-	assert.equal(
-		(await s.alone("PS-half"))?.verification.claims[0]?.complete,
-		false,
-	);
+	assert.equal(await s.alone("PS-half"), null);
 
 	const filters = { kind: "external" } satisfies SearchFilters;
 	const narrowed = await s.list(filters);
@@ -189,13 +182,13 @@ test("筛掉没读完的那一段后得到确认的人：名单、分面、详�
 	assert.equal(await s.alone("PS-fit", filters), null, "筛掉的人不是候选人");
 });
 
-test("排在加载范围之外、或归入不符的人，单独取到的结论与他那一行相同", async () => {
+test("单人详情可超出分页，但不返回名单外的结论", async () => {
 	const work = "干过供应链";
 	const s = await searchOf(judged("供应链", ["供应链"], work));
 	await conclude(work, "PS-fit", "fit");
 	await conclude(work, "PS-edge", "borderline");
 	await conclude(work, "PS-out", "unfit");
-	const first = await s.list({}, "roster", 1);
+	const first = await s.list({}, 1);
 	assert.deepEqual(first.ids, ["PS-fit"]);
 	assert.equal(first.total, 2);
 	const second = (await s.list()).results[1];
@@ -203,13 +196,7 @@ test("排在加载范围之外、或归入不符的人，单独取到的结论�
 		verification: second?.verification,
 		evidence: second?.evidence,
 	});
-	const [out] = (await s.list({}, "excluded")).results;
-	const alone = await s.alone("PS-out");
-	assert.equal(alone?.verification.status, "unfit");
-	assert.deepEqual(alone, {
-		verification: out?.verification,
-		evidence: out?.evidence,
-	});
+	assert.equal(await s.alone("PS-out"), null);
 	assert.equal(await s.alone("PS-none"), null);
 	assert.equal(await s.alone("不存在"), null);
 });
@@ -224,5 +211,6 @@ test("累计时长：两段都符合才够长的人，读完一段还待确认�
 	assert.equal((await s.match("PS-fit"))?.status, undefined, "总共不够三年");
 	await conclude(work, "PS-long", "unfit", 1);
 	assert.equal(await s.match("PS-long"), null);
-	assert.deepEqual((await s.list({}, "excluded")).ids, ["PS-long"]);
+	assert.equal(await s.alone("PS-long"), null);
+	assert.equal((await s.list()).excluded, 1);
 });

@@ -88,6 +88,7 @@ function run(
 	const queue = queueOrder(pool, t, f, NOW);
 	return {
 		queue,
+		excluded: queue.filter((r) => r.standing === "excluded"),
 		...rosterOf(queue),
 		facets: facetsOf(pool, t, f, ALL_MODULES),
 	};

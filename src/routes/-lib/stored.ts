@@ -62,7 +62,7 @@ export function useStoredWidth(
 	return [width, setWidth] as const;
 }
 
-function readTab(key: string): string | null {
+export function readTab(key: string): string | null {
 	const kept = tabMemory.get(key);
 	if (kept !== undefined) return kept;
 	try {
@@ -72,7 +72,7 @@ function readTab(key: string): string | null {
 	}
 }
 
-function writeTab(key: string, value: string) {
+export function writeTab(key: string, value: string) {
 	tabMemory.set(key, value);
 	try {
 		sessionStorage.setItem(PREFIX + key, value);

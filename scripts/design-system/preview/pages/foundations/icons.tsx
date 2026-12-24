@@ -84,7 +84,6 @@ import {
 	UserCog,
 	UserRound,
 	Users,
-	UsersRound,
 	UserX,
 	X,
 } from "lucide-react";
@@ -102,7 +101,6 @@ export const PRODUCT_ICONS: [
 	["LoaderCircle", LoaderCircle, "正在处理，转圈"],
 	["SearchX", SearchX, "没有找到匹配的人或词"],
 	["BookOpenCheck", BookOpenCheck, "正在读候选人的经历，还没有人确认下来"],
-	["UsersRound", UsersRound, "核验后不符的人：一个也没有"],
 	["MessageSquareWarning", MessageSquareWarning, "AI 没有整理出搜索条件"],
 	["RotateCw", RotateCw, "重试"],
 	["CloudAlert", CloudAlert, "这一页没能打开"],

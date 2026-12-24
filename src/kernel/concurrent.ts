@@ -86,51 +86,6 @@ async function unlessAborted(work: Promise<void>, signal?: AbortSignal) {
 	}
 }
 
-export type Seats = {
-	/** 等前面占了这个键的都离开再做；做完、做坏或不等了都让出位置。 */
-	run<T>(key: string, work: () => Promise<T>, signal?: AbortSignal): Promise<T>;
-	/** 让出还没用上的全部位置。 */
-	leave(): void;
-};
-
-/**
- * 按键排队：调用的当场就占好全部键的位置，之后再晚开工，先后也不变。
- * 几个键是一起占的，两次占位在每个键上的先后都相同，不会互相等死。
- */
-export function lanes(): (keys: readonly string[]) => Seats {
-	const tails = new Map<string, Promise<void>>();
-	return (keys) => {
-		const seats = new Map(
-			[...new Set(keys)].map((key) => {
-				const ahead = tails.get(key) ?? Promise.resolve();
-				const { promise, resolve: leave } = Promise.withResolvers<void>();
-				const tail = ahead.then(() => promise);
-				tails.set(key, tail);
-				void tail.then(() => {
-					if (tails.get(key) === tail) tails.delete(key);
-				});
-				return [key, { ahead, leave }] as const;
-			}),
-		);
-		return {
-			async run(key, work, signal) {
-				const seat = seats.get(key);
-				if (!seat) throw new Error("没有占过这个位置");
-				try {
-					await unlessAborted(seat.ahead, signal);
-					signal?.throwIfAborted();
-					return await work();
-				} finally {
-					seat.leave();
-				}
-			},
-			leave() {
-				for (const { leave } of seats.values()) leave();
-			},
-		};
-	};
-}
-
 /**
  * 同键的在途工作只执行一次，一份工作可以一次产出多个键的结果。
  * 订阅者各自可以提前退出；一份工作的订阅者全部退出时才中止它，并立刻让出键位，

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gate, lanes, singleflight } from "#/kernel/concurrent";
+import { gate, singleflight } from "#/kernel/concurrent";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -121,69 +121,6 @@ test("一个订阅者取消只退出自己；全部取消才中止工作并立�
 	const fresh = flights.join("k");
 	await assert.rejects(late, /早就取消/);
 	assert.equal(await fresh, "新的");
-});
-
-test("同键的工作一件接一件做，不同键互不等待；做坏一件不挡后面的，排队时离开就不做了", async () => {
-	const reserve = lanes();
-	const queue = <T>(
-		key: string,
-		work: () => Promise<T>,
-		signal?: AbortSignal,
-	) => reserve([key]).run(key, work, signal);
-	const log: string[] = [];
-	const first = Promise.withResolvers<void>();
-	const a = queue("甲", async () => {
-		log.push("甲一开始");
-		await first.promise;
-		log.push("甲一结束");
-		throw new Error("甲一坏了");
-	});
-	const b = queue("甲", async () => {
-		log.push("甲二");
-		return 2;
-	});
-	const leaving = new AbortController();
-	const c = queue(
-		"甲",
-		async () => {
-			log.push("不该做");
-		},
-		leaving.signal,
-	);
-	assert.equal(await queue("乙", async () => "乙"), "乙");
-	assert.deepEqual(log, ["甲一开始"]);
-	leaving.abort(new Error("不等了"));
-	await assert.rejects(c, /不等了/);
-	first.resolve();
-	await assert.rejects(a, /甲一坏了/);
-	assert.equal(await b, 2);
-	assert.deepEqual(log, ["甲一开始", "甲一结束", "甲二"]);
-	assert.equal(await queue("甲", async () => 4), 4);
-});
-
-test("位置在占的当场定下：先占的再晚开工也在前面；几个键一起占，交叉着占也不会互相等死；不用的位置能一次让出", async () => {
-	const reserve = lanes();
-	const log: string[] = [];
-	const work = (name: string) => async () => {
-		log.push(name);
-	};
-	const early = reserve(["甲", "乙"]);
-	const late = reserve(["乙", "甲", "乙"]);
-	const waiting = [late.run("乙", work("后乙")), late.run("甲", work("后甲"))];
-	await tick();
-	assert.deepEqual(log, [], "先占的还没开工，后占的等着");
-	await early.run("乙", work("先乙"));
-	await tick();
-	assert.deepEqual(log, ["先乙", "后乙"], "乙空出来了，不必等甲");
-	await early.run("甲", work("先甲"));
-	await Promise.all(waiting);
-	assert.deepEqual(log, ["先乙", "后乙", "先甲", "后甲"]);
-
-	const unused = reserve(["甲", "乙"]);
-	const next = reserve(["甲"]).run("甲", async () => "轮到了");
-	unused.leave();
-	assert.equal(await next, "轮到了");
-	await assert.rejects(unused.run("丙", work("丙")), /没有占过/);
 });
 
 test("失败不留存：同键下一次重新执行", async () => {

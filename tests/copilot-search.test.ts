@@ -975,9 +975,8 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 type Asked = {
 	status: string;
 	total: number;
-	excluded: number;
 	unread: number;
-	frontierUnread: number;
+	remaining: number;
 	people: { personId: string; verification: { status: string } }[];
 };
 
@@ -1006,9 +1005,8 @@ test("编译完成先通知画布；经历一段也没读成时照样交付，�
 		assert.equal(result.status, "ready");
 		assert.partialDeepStrictEqual(result, {
 			total: 0,
-			excluded: 0,
 			unread: 2,
-			frontierUnread: 2,
+			remaining: 2,
 			people: [],
 		});
 	} finally {
@@ -1048,7 +1046,7 @@ test("核验到了时限就交付已确认的人：没读完的人计入未读�
 	}
 });
 
-test("只核验一趟：读完最前的一批就交付，名单只有确认的人，不符的人只报数", async () => {
+test("只核验一趟：读完最前的一批就交付，只返回名单和未确认人数", async () => {
 	const actor = await actorFor(await account("cs_rounds", [VERIFY_ORG]));
 	let calls = 0;
 	const restore = answerChat((_, prompt) => {
@@ -1086,11 +1084,11 @@ test("只核验一趟：读完最前的一批就交付，名单只有确认的�
 			"核验候选人经历（5/5）",
 		]);
 		assert.equal(calls, 1, "五个人的经历都没有原文，一次读完");
+		assert.ok(!("excluded" in result) && !("frontierUnread" in result));
 		assert.partialDeepStrictEqual(result, {
 			total: 3,
-			excluded: 2,
 			unread: 0,
-			frontierUnread: 0,
+			remaining: 0,
 		});
 		assert.deepEqual(
 			result.people.map((p) => p.verification.status),

@@ -3,11 +3,7 @@ import type { RankedResult, SearchOutcome } from "#/kernel/search/result";
 
 export type PersonMatch = Pick<RankedResult, "verification" | "evidence">;
 
-/**
- * 打开着的人在这次搜索里的结论与依据。名单里有他就用那一行；他排到了没加载的后面，
- * 或重新核验后换到了另一份名单，就单独取他一个人的，不重取名单，也不重取档案。
- * 名单每次更新后跟着重取；取到之前先留着上一次的，免得内容闪没。换了筛选不留：那是按另一组经历下的结论。
- */
+/** 打开的人排到已加载范围以外时单独取依据。同一筛选里保留上次结果，切换筛选后不沿用。 */
 export function usePersonMatch({
 	scope,
 	personId,

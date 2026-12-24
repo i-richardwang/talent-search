@@ -1,9 +1,7 @@
 import type { Mode } from "./query";
 
-/** 自动核验的范围：排在最前的这么多人；更靠后的由用户要求再接着看。 */
+/** 自动核验的范围：优先核验队首这些人，继续搜索时也以此为上限。 */
 export const VERIFY_FRONTIER = 150;
-/** 指定人员重新核验时一次最多带的人数。 */
-export const VERIFY_PEOPLE_MAX = 25;
 
 export const REASON_MAX = 30;
 export const QUOTE_MAX = 60;
@@ -65,15 +63,10 @@ export type VerifyProgress = {
 	failed: number;
 };
 export type VerifyCounts = { verified: number; cached: number; failed: number };
-/**
- * 一次核验看的是候选人先后里的哪几位：picked 是他们的位置，从小到大，不含中间跳过的人；
- * 接着看就从 cursor 开始，重试不挪动它，恒为 0。
- * queueHash 是这份先后的指纹，变了说明候选人已不是原来那批，位置不再作数。
- */
+/** 位置随候选人顺序变化而失效，是否已完成只看保存的结论。 */
 export type VerifyWindow = {
 	queueHash: string;
 	cursor: number;
-	picked: number[];
 };
 export type VerifyStreamEvent =
 	| ({ type: "progress"; window?: VerifyWindow } & VerifyProgress)
@@ -348,11 +341,6 @@ export function personBadge({
 		verdict: { status: said, score: scored ? personScore(claims) : null },
 		doubted,
 	};
-}
-
-/** 读过经历、得出过结论的人才谈得上重新核验。 */
-export function canRecheck({ claims }: Pick<PersonVerification, "claims">) {
-	return claims.some((c) => c.status !== "pending" && c.status !== "absent");
 }
 
 /** 逐条条件在一个人身上的结论。名单、详情与核验都由它从同样的段结论算出，不另立规则。 */

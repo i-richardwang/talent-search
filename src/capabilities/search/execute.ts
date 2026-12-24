@@ -11,7 +11,7 @@ import {
 	inactiveReason,
 	type Overflow,
 } from "#/kernel/search/empty";
-import type { RosterView, SearchFilters } from "#/kernel/search/params";
+import type { SearchFilters } from "#/kernel/search/params";
 import {
 	effectivePredicate,
 	type QueryCondition,
@@ -624,7 +624,7 @@ export async function verificationInputs(
 }
 
 /** pool 是按核验先后排好的全部候选人，只供演示数据与验收脚本核对，不经接口开放。 */
-type ExecuteView = RosterView | "pool";
+type ExecuteView = "roster" | "pool";
 
 /** scope 缺省按搜索链发起人读取；不落搜索链的即时检索须显式传账号范围。 */
 export async function execute(
@@ -815,9 +815,8 @@ async function present(
 ): Promise<SearchOutcome> {
 	const { claims } = roles;
 	const { queue } = found;
-	const { roster, excluded, reading } = rosterOf(queue);
+	const { roster, reading } = rosterOf(queue);
 	const verifiable = criteria(spec).length > 0;
-	// 人数与分面始终说的是已确认的名单，换看不符的人时也不变。
 	const counted = {
 		facets: facetsOf(found, claims, filters, enabledModules()),
 		total: roster.length,
@@ -829,7 +828,7 @@ async function present(
 			nobody: () => nobodyOf(store, ready, spec),
 		}),
 	};
-	const page = { roster, excluded, pool: queue }[view].slice(0, limit);
+	const page = (view === "pool" ? queue : roster).slice(0, limit);
 	const personIds = page.map((row) => row.personId);
 	const people =
 		personIds.length === 0
@@ -873,10 +872,7 @@ async function present(
 	};
 }
 
-/**
- * 单看一个人在这次搜索里的结论与依据，与名单上那一行同一算法。
- * 他可能不在当前加载的名单里：排到了后面，或重新核验后换到了另一份。不再是候选人时为 null。
- */
+/** 单人详情可以超出当前分页，仍须在本次筛选的名单上。 */
 export async function personMatch(
 	store: DbExecutor,
 	spec: SearchSpec,
@@ -890,7 +886,8 @@ export async function personMatch(
 	const found = await restricted(store, () =>
 		evaluate(store, ready, roles, filters, [personId]),
 	);
-	if (found.kind !== "ranked" || found.queue.length === 0) return null;
+	if (found.kind !== "ranked" || found.queue[0]?.standing !== "confirmed")
+		return null;
 	const matchOf = await matchesOf(
 		store,
 		ready,

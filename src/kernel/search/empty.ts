@@ -22,8 +22,7 @@ export type Unmet = { nobody: string[] };
 /** 名单查出来了，上面一个人也没有的原因。 */
 export type EmptyReason =
 	| { kind: "filtered" }
-	/** 候选人都有，只是看过的无一符合。 */
-	| { kind: "allExcluded"; excluded: number; remaining: number }
+	| { kind: "noMatches" }
 	| ({ kind: "unmet" } & Unmet);
 
 /** 名单上没有人，或根本列不出名单的原因。 */
@@ -65,17 +64,12 @@ export async function emptyReason(input: {
 	filters: SearchFilters;
 	pool: number;
 	total: number;
-	reading: Pick<Reading, "excluded" | "remaining" | "frontierUnread">;
+	reading: Pick<Reading, "unread">;
 	nobody: () => Promise<string[]>;
 }): Promise<EmptyReason | null> {
 	const { filters, pool, total, reading, nobody } = input;
 	if (total > 0) return null;
-	if (pool > 0) {
-		const { excluded, remaining, frontierUnread } = reading;
-		return frontierUnread > 0
-			? null
-			: { kind: "allExcluded", excluded, remaining };
-	}
+	if (pool > 0) return reading.unread > 0 ? null : { kind: "noMatches" };
 	if (narrows(filters)) return { kind: "filtered" };
 	return { kind: "unmet", nobody: await nobody() };
 }
