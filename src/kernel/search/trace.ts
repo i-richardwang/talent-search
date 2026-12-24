@@ -92,9 +92,11 @@ export type Probe = {
 	total: number | null;
 	/** 人或经历太多、列不出名单，total 因此为空。 */
 	tooBroad?: true;
+	/** 每一条单独都查得动，合起来没查成。 */
+	failed?: true;
 };
 
-/** wording 故障的 subject 必须为 null，避免将禁用内部术语回显到界面；tooBroad 的为 null 时说的是整份条件。 */
+/** wording 故障的 subject 必须为 null，避免将禁用内部术语回显到界面；tooBroad 与 unrunnable 的为 null 时说的是整份条件。 */
 export type SubmitIssue = {
 	kind: "form" | "wording" | "unrunnable" | "unfound" | "tooBroad";
 	subject: string | null;

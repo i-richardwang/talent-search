@@ -208,6 +208,123 @@ test("多步工具循环同样修复参数，并按顺序报出步骤、工具�
 	]);
 });
 
+describe("工具抛出未处理的异常", () => {
+	const LEAKED = "Failed query: select 1 params: SYN-PERSON-1";
+	const failing = (stream = false) => {
+		const broken = new Error(LEAKED);
+		const later = mock.fn(async () => ({ ok: true }));
+		const events: string[] = [];
+		const run = (maxSteps: number, done?: () => boolean) =>
+			runAgent({
+				profile: "understanding",
+				zone: "blind",
+				instructions: "x",
+				prompt: "x",
+				stream,
+				tools: {
+					lookup: tool({
+						inputSchema: z.object({}),
+						execute: async (): Promise<string> => {
+							throw broken;
+						},
+					}),
+					later: tool({ inputSchema: z.object({}), execute: later }),
+				},
+				maxSteps,
+				done,
+				onEvent: (event) => {
+					events.push(
+						event.type === "error" ? `error:${event.fault}` : event.type,
+					);
+				},
+			});
+		return { broken, later, events, run };
+	};
+	const both: Reply = {
+		calls: [
+			["lookup", "{}"],
+			["later", "{}"],
+		],
+	};
+
+	test("停掉整次对话并把原始异常抛给调用方：不再请求模型，排在后面的工具也不做", async () => {
+		const requests = replaying([both, { text: "收到" }]);
+		const { broken, later, events, run } = failing();
+		await assert.rejects(run(5), (error) => error === broken);
+		assert.equal(requests.length, 1);
+		assert.equal(later.mock.callCount(), 0);
+		assert.equal(events.at(-1), "error:invalid", "不说成有人叫停");
+		assert.doesNotMatch(JSON.stringify(requests), /SYN-PERSON|error-text/);
+	});
+
+	test("恰好是最后一步、或调用方的终态已满足时，也不当成正常结束", async () => {
+		for (const [maxSteps, done] of [
+			[1, undefined],
+			[5, () => true],
+		] as const) {
+			replaying([{ calls: [["lookup", "{}"]] }]);
+			const { broken, run } = failing();
+			await assert.rejects(run(maxSteps, done), (error) => error === broken);
+		}
+	});
+
+	test("流式对话同样只发一次请求，抛出的是原始异常而不是中止", async () => {
+		const bodies: string[] = [];
+		globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+			bodies.push(String(init?.body));
+			const chunk = (delta: object, finish: string | null) =>
+				`data: ${JSON.stringify({ id: "c", created: 0, model: "fake", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+			const call = {
+				index: 0,
+				id: "call-0",
+				type: "function",
+				function: { name: "lookup", arguments: "{}" },
+			};
+			return new Response(
+				[
+					chunk({ role: "assistant", tool_calls: [call] }, null),
+					chunk({}, "tool_calls"),
+					"data: [DONE]\n\n",
+				].join(""),
+				{ headers: { "content-type": "text/event-stream" } },
+			);
+		}) as typeof fetch;
+		const { broken, events, run } = failing(true);
+		await assert.rejects(run(5), (error) => error === broken);
+		assert.equal(bodies.length, 1);
+		assert.equal(events.at(-1), "error:invalid");
+	});
+
+	test("调用方已经叫停时仍报已停止", async () => {
+		const stop = new AbortController();
+		replaying([{ calls: [["wait", "{}"]] }]);
+		const faults: string[] = [];
+		await assert.rejects(
+			runAgent({
+				profile: "understanding",
+				zone: "blind",
+				instructions: "x",
+				prompt: "x",
+				abortSignal: stop.signal,
+				tools: {
+					wait: tool({
+						inputSchema: z.object({}),
+						execute: async (_input, { abortSignal }) => {
+							stop.abort();
+							abortSignal?.throwIfAborted();
+						},
+					}),
+				},
+				maxSteps: 3,
+				onEvent: (event) => {
+					if (event.type === "error") faults.push(event.fault);
+				},
+			}),
+		);
+		assert.deepEqual(faults, ["aborted"]);
+	});
+});
+
 test("要求调用工具却只回正文时不抛错，交给调用方按终态判断", async () => {
 	replaying([{ text: "我想先聊聊" }]);
 	const outcome = await runAgent({

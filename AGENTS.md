@@ -41,7 +41,7 @@
   - `src/kernel/` ← `src/platform/` ← `src/capabilities/` ← `src/agents/` ← `src/surfaces/` ← `routes / components`（含 `import type` 零例外）。
   - **浏览器打包红线**：`src/routes/`（非 `api/`）与 `src/components/` 只允许引用 `src/kernel/` 与 `src/surfaces/rpc/`，连 `import type` 都不允许触碰 `platform/`、`capabilities/`、`agents/` 或非 RPC `surfaces/`。
   - `src/kernel/` 保持绝对纯净，不依赖 `server-only`、数据库、Node 内置模块、AI SDK 或任何层外模块；其余触及数据库或密钥的服务端模块须声明 `import "@tanstack/react-start/server-only"`。
-  - 生成式模型调用只经 `src/platform/ai/runtime.ts` 且只在 `src/agents/` 发起；非 UI 通道（`copilot` / `mcp`）取/执行只读能力在类型上强制必传 `zone`。
+  - 生成式模型调用只经 `src/platform/ai/runtime.ts` 且只在 `src/agents/` 发起；`runAgent` 的工具抛出未处理的异常即停掉整次对话、原样抛给调用方，禁止把异常原文（SQL、参数、人员编号）交还模型，要让模型改写的失败由工具写进返回值；非 UI 通道（`copilot` / `mcp`）取/执行只读能力在类型上强制必传 `zone`。
   - `src/capabilities/corpus/` 与 `src/capabilities/search/` 互不 import；`src/capabilities/corpus/` 禁止 import `src/capabilities/ingestion/`；HRIS 适配器只经 `src/capabilities/corpus/contract.ts` 交互，私有适配器不进 Vite 构建。
   - `src/surfaces/` 禁止引用 `src/platform/db/`；`src/surfaces/rpc/` 仅可引用 `capabilities/`、`agents/`、`kernel/` 与 `platform/auth/access.ts`；`src/routes/api/` 只允许转发到 `src/surfaces/`（认证路由转发至 `src/platform/auth/auth.ts`）。
   - 路由内 `-` 前缀文件/目录为路由私有，禁止跨路由导入；产品代码禁止导入 `scripts/design-system/`。

@@ -464,6 +464,7 @@ describe("检索人才库的过程", () => {
 				{ kind: "form", subject: null },
 				{ kind: "wording", subject: null },
 				{ kind: "unrunnable", subject: "近三年两次 A" },
+				{ kind: "unrunnable", subject: null },
 				{ kind: "unfound", subject: "量子炼金" },
 				{ kind: "tooBroad", subject: "做过开发" },
 				{ kind: "tooBroad", subject: null },
@@ -473,6 +474,7 @@ describe("检索人才库的过程", () => {
 			"有的搜索条件没写完整",
 			"有一条的说法要换成更直白的话",
 			"「近三年两次 A」这样写搜不了",
+			"合起来没能查成",
 			"人才库中没有符合「量子炼金」的人",
 			"「做过开发」找出的太多，名单出不来",
 			"符合的人太多，名单出不来",
@@ -528,6 +530,16 @@ describe("检索人才库的过程", () => {
 				tooBroad: true,
 			});
 			assert.deepEqual(lines, ["每一项都找得到，合起来人太多，名单出不来"]);
+			assert.deepEqual(internalWordsIn(lines.join("")), []);
+		});
+
+		test("合起来没查成：说没查成，不说成每一项都找得到", () => {
+			const lines = probed({
+				conditions: [{ ...must, label: "做过推荐", people: 40 }],
+				total: null,
+				failed: true,
+			});
+			assert.deepEqual(lines, ["合起来没能查成，不代表没有人符合"]);
 			assert.deepEqual(internalWordsIn(lines.join("")), []);
 		});
 

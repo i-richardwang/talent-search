@@ -73,6 +73,8 @@ function tooBroad(overflow: Overflow | null): Problem[] {
 	}));
 }
 
+const together = (problem: string) => `整份条件合起来没跑成：${problem}`;
+
 function probeReply(tried: Trial, refused: readonly Refused[]) {
 	const broad = tooBroad(tried.overflow);
 	return {
@@ -89,6 +91,7 @@ function probeReply(tried: Trial, refused: readonly Refused[]) {
 			? { total: null }
 			: {
 					total: tried.total,
+					...(tried.problem && { problem: together(tried.problem) }),
 					...(broad.length > 0 && { tooBroad: broad.map((b) => b.message) }),
 				}),
 	};
@@ -106,6 +109,7 @@ function probeTrace(tried: Trial, refused: readonly Refused[]): Probe {
 		],
 		total: refused.length > 0 ? null : tried.total,
 		...(refused.length === 0 && tried.overflow ? { tooBroad: true } : {}),
+		...(refused.length === 0 && tried.problem ? { failed: true } : {}),
 	};
 }
 
@@ -195,6 +199,7 @@ export async function trial(spec: SearchSpec, rootTurnId: string) {
 		}),
 		total: result.total,
 		overflow: result.overflow,
+		problem: result.problem,
 	};
 }
 
@@ -276,6 +281,12 @@ async function checkSubmission(
 				message: `「${c.label}」一个人都找不到，这不是条件写错。如果只是叫法没对上，用 find 核对后改正则；如果条件已准确表达 HR 的要求，照原样再提交。不要为得到结果拆开同一段经历的要求、删除限定或换成其他要求；哪一项没有人名单上会说，note 里不用说`,
 			});
 	}
+	if (tried.problem)
+		add(hard, {
+			kind: "unrunnable",
+			subject: null,
+			message: `${together(tried.problem)}，原样再提交也不收`,
+		});
 	// 有条件没写成时试跑的不是完整的表，宽不宽等改好再说。
 	// HR 本来就只说了「本科」这样的要求时没有可收窄的，原样重交就收，由名单页请他补一句。
 	const wide = tried.overflow?.kind === "overflowPopulation" ? soft : hard;

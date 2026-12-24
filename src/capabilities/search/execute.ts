@@ -986,6 +986,8 @@ type ProbeResult = {
 	total: number | null;
 	/** 人或经历太多、列不出名单的原因；这时 total 为空，不是没有人。 */
 	overflow: Overflow | null;
+	/** 每条单独都跑得动、合起来没跑成的原因。 */
+	problem: string | null;
 };
 
 export async function probe(
@@ -1010,13 +1012,21 @@ export async function probe(
 			};
 		});
 		if (conditions.some((c) => c.problem !== null) || active(roles) === 0)
-			return { conditions, total: null, overflow: null };
-		const found = await restricted(store, () =>
+			return { conditions, total: null, overflow: null, problem: null };
+		const tried = await attempted(store, () =>
 			evaluate(store, ready, roles, {}),
 		);
+		if ("problem" in tried)
+			return { conditions, total: null, overflow: null, ...tried };
+		const found = tried.value;
 		return found.kind === "ranked"
-			? { conditions, total: found.queue.length, overflow: null }
-			: { conditions, total: null, overflow: found };
+			? {
+					conditions,
+					total: found.queue.length,
+					overflow: null,
+					problem: null,
+				}
+			: { conditions, total: null, overflow: found, problem: null };
 	});
 }
 
@@ -1144,31 +1154,38 @@ async function readyIn(
 	return new Ready(all, problems);
 }
 
+type Attempt<T> = { value: T } | { problem: string };
+
+/** 在只读角色下试跑：条件写得不对或跑得太久说成一句问题，数据库自身的故障照常抛出。 */
+async function attempted<T>(
+	store: DbExecutor,
+	run: () => Promise<T>,
+): Promise<Attempt<T>> {
+	try {
+		return { value: await restricted(store, run) };
+	} catch (error) {
+		const problem = sandboxProblem(error);
+		if (problem === null) throw error;
+		return { problem };
+	}
+}
+
 async function eachSelected<T>(
 	store: DbExecutor,
 	conditions: readonly (Compiled | null)[],
 	aggregate: SQL,
-): Promise<({ value: T } | { problem: string } | null)[]> {
-	const out: ({ value: T } | { problem: string } | null)[] = [];
-	for (const one of conditions) {
-		if (!one) {
-			out.push(null);
-			continue;
-		}
-		try {
-			const value = await restricted(store, async () => {
-				const { rows } = await store.execute<{ v: T }>(
-					sql`select ${aggregate} as v from (${selectedOf(one)}) s`,
-				);
-				return rows[0]?.v as T;
-			});
-			out.push({ value });
-		} catch (error) {
-			const problem = sandboxProblem(error);
-			if (problem === null) throw error;
-			out.push({ problem });
-		}
-	}
+): Promise<(Attempt<T> | null)[]> {
+	const out: (Attempt<T> | null)[] = [];
+	for (const one of conditions)
+		out.push(
+			one &&
+				(await attempted(store, async () => {
+					const { rows } = await store.execute<{ v: T }>(
+						sql`select ${aggregate} as v from (${selectedOf(one)}) s`,
+					);
+					return rows[0]?.v as T;
+				})),
+		);
 	return out;
 }
 

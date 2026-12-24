@@ -356,6 +356,7 @@ function probeFindings(p: Probe): string[] {
 				? [`人才库中没有符合「${c.label}」的人`]
 				: [],
 	);
+	if (p.failed) problems.push("合起来没能查成，不代表没有人符合");
 	if (p.tooBroad)
 		problems.push(
 			problems.length > 0
@@ -374,8 +375,9 @@ function issueLine({ kind, subject }: SubmitIssue): string {
 	if (kind === "wording") return "有一条的说法要换成更直白的话";
 	if (kind === "tooBroad" && subject === null)
 		return "符合的人太多，名单出不来";
+	if (kind === "unrunnable")
+		return subject === null ? "合起来没能查成" : `「${subject}」这样写搜不了`;
 	if (kind === "form" || subject === null) return "有的搜索条件没写完整";
-	if (kind === "unrunnable") return `「${subject}」这样写搜不了`;
 	if (kind === "unfound") return `人才库中没有符合「${subject}」的人`;
 	return `「${subject}」找出的太多，名单出不来`;
 }

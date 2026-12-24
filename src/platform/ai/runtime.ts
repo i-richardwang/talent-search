@@ -188,6 +188,37 @@ type StreamPart =
 	| { type: "error"; error: unknown }
 	| { type: string };
 
+/**
+ * SDK 会把工具抛出的异常原文当作这次调用的结果发给下一步的模型，里面可能带着 SQL 与人员编号。
+ * 记下第一个异常并停掉整次对话，由 runAgent 原样抛给调用方；该让模型知道的失败由工具自己写进结果。
+ */
+function haltingOnFailure<TOOLS extends ToolSet>(
+	tools: TOOLS,
+	signal?: AbortSignal,
+) {
+	const stop = new AbortController();
+	let failure: { error: unknown } | undefined;
+	const guarded = Object.entries(tools).map(([name, one]) => {
+		const run = one.execute;
+		if (!run) return [name, one];
+		const execute: typeof run = async (input, options) => {
+			try {
+				return await run(input, options);
+			} catch (error) {
+				failure ??= { error };
+				stop.abort();
+				throw error;
+			}
+		};
+		return [name, { ...one, execute }];
+	});
+	return {
+		tools: Object.fromEntries(guarded) as TOOLS,
+		signal: AbortSignal.any(signal ? [signal, stop.signal] : [stop.signal]),
+		failure: () => failure,
+	};
+}
+
 /** 多步工具循环：按档位取模型时核对信任区；末步只回正文违反 toolChoice 时不抛错，以 violated 交还调用方。 */
 export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 	spec: AgentSpec<P, TOOLS>,
@@ -199,11 +230,12 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		beforeSend: spec.beforeSend,
 	});
 	const emit = spec.onEvent ?? (() => {});
+	const guarded = haltingOnFailure(spec.tools, spec.abortSignal);
 	const settings = {
 		model,
 		instructions: spec.instructions,
 		...(spec.messages ? { messages: spec.messages } : { prompt: spec.prompt }),
-		tools: spec.tools,
+		tools: guarded.tools,
 		toolChoice: spec.toolChoice,
 		repairToolCall: metered.repair,
 		toolCallConcurrency: spec.toolCallConcurrency ?? 1,
@@ -213,7 +245,7 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 			...(spec.done ? [spec.done] : []),
 			...(spec.stopWhen ?? []),
 		],
-		abortSignal: spec.abortSignal,
+		abortSignal: guarded.signal,
 		temperature: endpoint.temperature,
 		maxRetries: 0,
 		maxOutputTokens: endpoint.maxOutputTokens,
@@ -267,6 +299,9 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 				settled,
 			);
 		}
+		// 工具抛错的那一步恰好也是最后一步时，SDK 照常返回。
+		const broken = guarded.failure();
+		if (broken) throw broken.error;
 		metered.report(
 			endpoint,
 			modelId,
@@ -274,7 +309,8 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		);
 		await emit({ type: "done", text: outcome.text });
 		return outcome;
-	} catch (error) {
+	} catch (caught) {
+		const { error } = guarded.failure() ?? { error: caught };
 		const fault = faultOf(error, spec.abortSignal);
 		metered.report(endpoint, modelId, fault);
 		await emit({ type: "error", message: faultMessage(fault), fault });
