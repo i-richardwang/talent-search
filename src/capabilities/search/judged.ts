@@ -6,6 +6,7 @@ import { profileModel } from "#/platform/ai/router";
 import { db } from "#/platform/db";
 import { blindRedactors, type Redact } from "#/platform/db/blind-redactors";
 import type { DbExecutor } from "#/platform/db/snapshot";
+import { SearchTerms } from "./terms";
 import { rubricVersion, SEGMENT_CONTENT, verdictKey } from "./verdict";
 
 /** 经历原文，可能写着本人的姓名与联系方式；只能交给 segmentTexts 遮过再用。 */
@@ -94,8 +95,14 @@ export type SegmentText = {
 /** 遮掉本人身份后可以交给模型的经历文字；快照结束之后调用。 */
 export async function segmentTexts(
 	segments: readonly SegmentRow[],
+	privateTerms?: readonly string[] | null,
 ): Promise<Map<number, SegmentText>> {
 	const redactors = await blindRedactors(segments.map((row) => row.person_id));
+	if (privateTerms?.length) {
+		const terms = new SearchTerms(privateTerms);
+		for (const [id, redact] of redactors)
+			redactors.set(id, (text) => terms.redact(redact(text)));
+	}
 	return new Map(
 		segments.flatMap((row) => {
 			const redact = redactors.get(row.person_id);

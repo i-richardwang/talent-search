@@ -4,10 +4,13 @@ import {
 	attachCopilotSearch,
 	beginCopilotTurn,
 	finishCopilotTurn,
+	visibleCopilotEvent,
 } from "#/capabilities/workspace/sessions";
 import { RUN_INTERRUPTED } from "#/kernel/run";
 import {
+	appendCopilotText,
 	type CopilotReply,
+	type CopilotResume,
 	type CopilotStreamEvent,
 	type CopilotTurnInput,
 	copilotEventOf,
@@ -54,8 +57,13 @@ export async function startCopilotRun(
 		searchRootId: input.searchRootId,
 	});
 	const run = holdRun(begun.run);
-	const done = execute(actor, run, input);
-	return { session: begun.session, follow: followOf(run.id), done };
+	const done = execute(actor, run, input, begun.userMessageId);
+	return {
+		session: begun.session,
+		userMessageId: begun.userMessageId,
+		follow: followOf(actor, run.id),
+		done,
+	};
 }
 
 /** 停下来的原因：用户点的就是已停止，服务自己要退出则按中断说，请用户重试。 */
@@ -65,10 +73,15 @@ function stoppedReply(reply: CopilotReply, signal: AbortSignal): SettledReply {
 		: cutReply(reply, "stopped", "已停止");
 }
 
-async function execute(actor: Actor, run: HeldRun, input: CopilotTurnInput) {
+async function execute(
+	actor: Actor,
+	run: HeldRun,
+	input: CopilotTurnInput,
+	userMessageId: number,
+) {
 	const { signal } = run;
 	let reply = foldCopilotEvents([]);
-	let chunk = "";
+	let chunk: Pick<CopilotReply, "text" | "refs"> = { text: "" };
 	let chunkTimer: ReturnType<typeof setTimeout> | null = null;
 	const emit = (event: CopilotStreamEvent) => {
 		if (!signal.aborted) appendRunEvent(run.id, event.type, event);
@@ -76,8 +89,8 @@ async function execute(actor: Actor, run: HeldRun, input: CopilotTurnInput) {
 	const flushText = () => {
 		if (chunkTimer) clearTimeout(chunkTimer);
 		chunkTimer = null;
-		if (chunk) emit({ type: "text", text: chunk });
-		chunk = "";
+		if (chunk.text) emit({ type: "text", ...chunk });
+		chunk = { text: "" };
 	};
 
 	let attaching: Promise<unknown> = Promise.resolve();
@@ -88,6 +101,7 @@ async function execute(actor: Actor, run: HeldRun, input: CopilotTurnInput) {
 	};
 
 	let failure: string | null = null;
+	let resume: CopilotResume | undefined;
 	let settled: SettledReply;
 	try {
 		const result = await runCopilotTurn(actor, input, {
@@ -97,7 +111,7 @@ async function execute(actor: Actor, run: HeldRun, input: CopilotTurnInput) {
 				const started = reply.searches.length;
 				reply = foldCopilotEvents([event], reply);
 				if (event.type === "text") {
-					chunk += event.text;
+					chunk = appendCopilotText(chunk, event);
 					chunkTimer ??= setTimeout(flushText, TEXT_CHUNK_MS);
 					return;
 				}
@@ -108,9 +122,11 @@ async function execute(actor: Actor, run: HeldRun, input: CopilotTurnInput) {
 			},
 		});
 		signal.throwIfAborted();
+		resume = result.resume;
 		settled = settleReply(reply, {
 			status: "done",
 			text: result.reply,
+			refs: result.refs,
 			proposal: result.proposal,
 		});
 	} catch (error) {
@@ -123,7 +139,10 @@ async function execute(actor: Actor, run: HeldRun, input: CopilotTurnInput) {
 	flushText();
 	await attaching;
 	try {
-		await finishCopilotTurn(actor, run, settled, failure);
+		await finishCopilotTurn(actor, run, settled, failure, {
+			userMessageId,
+			resume,
+		});
 	} catch (error) {
 		await finishFailed(actor, run, reply, failureMessage(error));
 	}
@@ -152,17 +171,31 @@ async function finishFailed(
 	}
 }
 
-function followOf(runId: string): Follow {
-	return (afterSeq, onEvent, signal) =>
-		followRun(
+function followOf(actor: Actor, runId: string): Follow {
+	return async (afterSeq, onEvent, signal) => {
+		// 运行总线同步广播；按序完成可见性检查后再推进页面收到的事件编号。
+		const failed = new AbortController();
+		const stop = AbortSignal.any([signal, failed.signal]);
+		let pending = Promise.resolve();
+		await followRun(
 			runId,
 			afterSeq,
 			(event) => {
 				const wire = copilotEventOf(event);
-				if (wire) onEvent(event.seq, wire);
+				if (!wire) return;
+				pending = pending
+					.then(async () => {
+						if (stop.aborted) return;
+						const visible = await visibleCopilotEvent(actor, wire);
+						if (!stop.aborted) onEvent(event.seq, visible);
+					})
+					.catch(() => failed.abort());
 			},
-			signal,
+			stop,
 		);
+		await pending;
+		failed.signal.throwIfAborted();
+	};
 }
 
 /** 订阅本人一段对话最近一次回复的事件；没有回复过或不是本人的对话为 null。 */
@@ -171,7 +204,7 @@ export async function followCopilotRun(
 	sessionId: string,
 ): Promise<Follow | null> {
 	const run = await latestRun(COPILOT, sessionId);
-	return run && run.ownerId === actor.id ? followOf(run.id) : null;
+	return run && run.ownerId === actor.id ? followOf(actor, run.id) : null;
 }
 
 /** 停止本人一段对话正在进行的回复，等它收尾。回复在别的实例上跑也停得下来。 */

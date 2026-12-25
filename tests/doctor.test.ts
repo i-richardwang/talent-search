@@ -61,8 +61,13 @@ function probes(database: DatabaseFacts | Error = READY, model?: ModelProbe) {
 		database: [] as string[],
 		files: [] as string[],
 		model: [] as string[],
+		pii: 0,
 	};
 	const fake: Probes = {
+		async pii() {
+			calls.pii++;
+			return true;
+		},
 		async database(url) {
 			calls.database.push(url);
 			if (database instanceof Error) throw database;
@@ -115,6 +120,7 @@ test("纯净寻才只查搜索要用的，外部人才库的配置明确写着�
 	assert.ok(doctorPassed(sections));
 	assert.deepEqual(levels(sections, "warn"), []);
 	assert.deepEqual(calls.files, [], "不启用外部人才库时不检查原件目录");
+	assert.equal(calls.pii, 0);
 	assert.match(report, /通过 {2}形态：纯净寻才（search）/);
 	assert.match(report, /实例：合成网约车/);
 	assert.match(
@@ -152,6 +158,7 @@ test("完整工作台逐项核对简历解析、原件目录、AI 助手与令�
 	assert.ok(doctorPassed(full.sections));
 	assert.deepEqual(levels(full.sections, "warn"), []);
 	assert.equal(full.calls.files.length, 1);
+	assert.equal(full.calls.pii, 1);
 	const modules = section(full.sections, "按模块");
 	assert.deepEqual(
 		modules.map((one) => [one.level, one.label]),
@@ -160,6 +167,7 @@ test("完整工作台逐项核对简历解析、原件目录、AI 助手与令�
 			["ok", "联系纪要整理"],
 			["ok", "原件目录"],
 			["ok", "站内 AI 助手（copilot）"],
+			["ok", "本地个人信息保护"],
 			["info", "个人工作台 MCP（mcp）"],
 		],
 	);
@@ -169,6 +177,7 @@ test("完整工作台逐项核对简历解析、原件目录、AI 助手与令�
 	);
 
 	const bare = await doctor({ ...BASE });
+	assert.equal(bare.calls.pii, 0);
 	assert.ok(doctorPassed(bare.sections), "缺模型端点只提醒，不算错误");
 	assert.deepEqual(levels(bare.sections, "warn"), [
 		"AI 搜索",
@@ -181,6 +190,26 @@ test("完整工作台逐项核对简历解析、原件目录、AI 助手与令�
 		/站内 AI 助手（copilot）：已启用但没有可用的模型端点，页面不显示AI 助手入口/,
 	);
 	assert.match(bare.report, /上传的 PDF 简历要手工录入核对/);
+});
+
+test("启用 AI 助手并配置端点时，本地保护加载失败须阻止体检通过", async () => {
+	const dir = "/synthetic/guard";
+	const { fake } = probes();
+	fake.pii = async (env) => {
+		assert.equal(env.TALENT_PII_DIR, dir);
+		return false;
+	};
+	const sections = await runDoctor(
+		{
+			...BASE,
+			...ENDPOINTS,
+			TALENT_MODULES: "sourcing,copilot",
+			TALENT_PII_DIR: dir,
+		},
+		fake,
+	);
+	assert.deepEqual(levels(sections, "fail"), ["本地个人信息保护"]);
+	assert.match(formatDoctorReport(sections), /bun run pii:install/);
 });
 
 test("纯净寻才加个人工作台 MCP 时，令牌只能签仅查看", async () => {

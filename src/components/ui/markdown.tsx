@@ -1,25 +1,55 @@
 import type { ReactNode } from "react";
 import { cn } from "#/kernel/utils";
 
+type InlineSpan = { start: number; end: number; node: ReactNode };
+type Format = { render: (text: string) => ReactNode; links: boolean };
+
+// 先隔离可信节点，再解析 Markdown，姓名中的特殊字符不能改变分栏、格式或链接地址。
+function withSpans(text: string, links: boolean, spans?: InlineSpan[]) {
+	if (!spans?.length)
+		return blocks(text.split(/\r?\n/), { links, render: (s) => s });
+	const source = text.replaceAll("\uFFFC", "\uFFFD");
+	let marked = "";
+	let cursor = 0;
+	for (const [i, { start, end }] of spans.entries()) {
+		marked += `${source.slice(cursor, start)}\uFFFC${i}\uFFFC`;
+		cursor = end;
+	}
+	marked += source.slice(cursor);
+	return blocks(marked.split(/\r?\n/), {
+		links,
+		render: (s) =>
+			s
+				.split(/\uFFFC(\d+)\uFFFC/)
+				.map((part, i) => (i % 2 ? spans[Number(part)]?.node : part)),
+	});
+}
+
 function safeLink(url: string) {
 	return !/[\s\\]/.test(url) && /^(?:https?:\/\/[^/]|\/(?!\/))/i.test(url);
 }
 
-function inline(text: string, depth = 0): ReactNode {
-	if (depth >= 8) return text;
+function inline(text: string, format: Format, depth = 0): ReactNode {
+	const { render } = format;
+	if (depth >= 8) return render(text);
 	const tokens =
-		/`([^`\n]+)`|\*\*([^*\n]+)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)|~~([^~\n]+)~~|\[([^[\]\n]+)\]\(([^()\n]+)\)/g;
+		/`([^`\n]+)`|\*\*([^*\n]+)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)|~~([^~\n]+)~~|!?\[([^[\]\n]*)\]\(([^()\n]+)\)/g;
 	const nodes: ReactNode[] = [];
 	let last = 0;
 	for (const match of text.matchAll(tokens)) {
 		const [raw, code, strong, em, del, label, url] = match;
 		const key = match.index;
-		nodes.push(text.slice(last, key));
-		if (code) nodes.push(<code key={key}>{code}</code>);
+		nodes.push(render(text.slice(last, key)));
+		if (code) nodes.push(<code key={key}>{render(code)}</code>);
 		else if (strong)
-			nodes.push(<strong key={key}>{inline(strong, depth + 1)}</strong>);
-		else if (em) nodes.push(<em key={key}>{inline(em, depth + 1)}</em>);
-		else if (del) nodes.push(<del key={key}>{inline(del, depth + 1)}</del>);
+			nodes.push(
+				<strong key={key}>{inline(strong, format, depth + 1)}</strong>,
+			);
+		else if (em) nodes.push(<em key={key}>{inline(em, format, depth + 1)}</em>);
+		else if (del)
+			nodes.push(<del key={key}>{inline(del, format, depth + 1)}</del>);
+		else if (!format.links || raw.startsWith("!") || raw.includes("\uFFFC"))
+			nodes.push(render(label ?? ""));
 		else if (url && safeLink(url))
 			nodes.push(
 				<a
@@ -34,7 +64,7 @@ function inline(text: string, depth = 0): ReactNode {
 		else nodes.push(raw);
 		last = key + raw.length;
 	}
-	nodes.push(text.slice(last));
+	nodes.push(render(text.slice(last)));
 	return nodes;
 }
 
@@ -60,8 +90,9 @@ function tableAt(lines: string[], i: number) {
 	);
 }
 
-function blocks(lines: string[], depth = 0): ReactNode {
-	if (depth >= 16) return lines.join("\n");
+function blocks(lines: string[], format: Format, depth = 0): ReactNode {
+	const { render } = format;
+	if (depth >= 16) return render(lines.join("\n"));
 	const nodes: ReactNode[] = [];
 	let i = 0;
 	while (i < lines.length) {
@@ -76,7 +107,7 @@ function blocks(lines: string[], depth = 0): ReactNode {
 			const body = lines.slice(start, i).join("\n");
 			nodes.push(
 				<pre key={key}>
-					<code>{body}</code>
+					<code>{render(body)}</code>
 				</pre>,
 			);
 			i++;
@@ -84,7 +115,7 @@ function blocks(lines: string[], depth = 0): ReactNode {
 			const Tag =
 				(["h1", "h2", "h3", "h4"] as const)[(title[1]?.length ?? 1) - 1] ??
 				"h4";
-			nodes.push(<Tag key={key}>{inline(title[2] ?? "")}</Tag>);
+			nodes.push(<Tag key={key}>{inline(title[2] ?? "", format)}</Tag>);
 		} else if (rule.test(line)) {
 			nodes.push(<hr key={key} />);
 		} else if (quote.test(line)) {
@@ -92,7 +123,7 @@ function blocks(lines: string[], depth = 0): ReactNode {
 			while (i < lines.length && quote.test(lines[i] ?? ""))
 				quoted.push((lines[i++] ?? "").replace(quote, ""));
 			nodes.push(
-				<blockquote key={key}>{blocks(quoted, depth + 1)}</blockquote>,
+				<blockquote key={key}>{blocks(quoted, format, depth + 1)}</blockquote>,
 			);
 		} else if (item) {
 			const indent = item[1]?.length ?? 0;
@@ -119,8 +150,8 @@ function blocks(lines: string[], depth = 0): ReactNode {
 				items.push(
 					<li key={start}>
 						{body.length === 1
-							? inline(body[0] ?? "")
-							: blocks(body, depth + 1)}
+							? inline(body[0] ?? "", format)
+							: blocks(body, format, depth + 1)}
 					</li>,
 				);
 			}
@@ -134,7 +165,7 @@ function blocks(lines: string[], depth = 0): ReactNode {
 				rows.push(
 					<tr key={i++}>
 						{row.map(({ value: cell, column }) => (
-							<td key={column}>{inline(cell)}</td>
+							<td key={column}>{inline(cell, format)}</td>
 						))}
 					</tr>,
 				);
@@ -145,7 +176,7 @@ function blocks(lines: string[], depth = 0): ReactNode {
 						<thead>
 							<tr>
 								{columns.map(({ value: cell, column }) => (
-									<th key={column}>{inline(cell)}</th>
+									<th key={column}>{inline(cell, format)}</th>
 								))}
 							</tr>
 						</thead>
@@ -166,7 +197,9 @@ function blocks(lines: string[], depth = 0): ReactNode {
 					break;
 				i++;
 			}
-			nodes.push(<p key={key}>{inline(lines.slice(key, i).join("\n"))}</p>);
+			nodes.push(
+				<p key={key}>{inline(lines.slice(key, i).join("\n"), format)}</p>,
+			);
 		}
 	}
 	return nodes;
@@ -174,14 +207,18 @@ function blocks(lines: string[], depth = 0): ReactNode {
 
 export function Markdown({
 	children,
+	links = true,
+	spans,
 	compact = false,
 }: {
 	children: string;
+	links?: boolean;
+	spans?: InlineSpan[];
 	compact?: boolean;
 }) {
 	return (
 		<div className={cn("ui-markdown", compact && "ui-markdown-compact")}>
-			{blocks(children.split(/\r?\n/))}
+			{withSpans(children, links, spans)}
 		</div>
 	);
 }

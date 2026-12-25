@@ -21,7 +21,11 @@ import {
 import { DomainError } from "#/kernel/errors";
 import { followUpFilters } from "#/kernel/follow-ups";
 import { decisionSchema } from "#/kernel/resume-import";
-import { optionalTouchSchema, touchSchema } from "#/kernel/touch";
+import {
+	optionalTouchSchema,
+	touchChangeSchema,
+	touchSchema,
+} from "#/kernel/touch";
 import { profileRangeOf } from "#/kernel/visibility";
 import { planDigest } from "#/kernel/workspace-ops";
 import { requireAbility } from "./auth-functions";
@@ -89,7 +93,7 @@ export const reviseTouch = createServerFn({ method: "POST" })
 	.validator(
 		z.object({
 			id: z.int().positive(),
-			touch: touchSchema.nullable(),
+			touch: touchChangeSchema.nullable(),
 		}),
 	)
 	.handler(({ context, data }) =>

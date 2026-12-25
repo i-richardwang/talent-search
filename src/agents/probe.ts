@@ -11,6 +11,7 @@ import {
 	Unanswered,
 } from "#/platform/ai/runtime";
 import type { ModelCallRecord } from "#/platform/ai/telemetry";
+import { WorkspacePrivacy } from "#/platform/ai/workspace-privacy";
 import { assessmentElement } from "./search/assess";
 
 const LIMITS = { timeoutMs: 20_000, retries: 0, maxOutputTokens: 1_024 };
@@ -63,6 +64,7 @@ export async function probeModel(profile: ModelProfile): Promise<ModelFacts> {
 			const { violated, finishReason } = await runAgent({
 				profile,
 				zone: profileZone(profile),
+				privacy: new WorkspacePrivacy(),
 				instructions: "你在做连通性检查，算出结果后调用 confirm 提交。",
 				// 复读一词太简单，推理模型常常跳过思考，漏检没生效的关思考开关；加一道两步算术才测得出。
 				prompt:

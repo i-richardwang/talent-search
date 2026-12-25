@@ -54,6 +54,7 @@ import { PROFILE_VISIBILITIES } from "#/kernel/visibility";
 import type {
 	CommitReceipt,
 	CopilotActivity,
+	CopilotRef,
 	CopilotSearch,
 	CopilotStoredProposal,
 } from "#/kernel/workspace-ops";
@@ -1627,6 +1628,7 @@ export const searchTurn = pgTable(
 		rootTurnId: text("root_turn_id").notNull(),
 		parentTurnId: text("parent_turn_id").unique("search_turn_line"),
 		rawText: text("raw_text"),
+		privateTerms: jsonb("private_terms").$type<string[]>(),
 		spec: jsonb("spec").$type<SearchSpec>(),
 		notes: jsonb("notes").$type<TurnNotes>(),
 		trace: jsonb("trace").$type<TraceStep[]>(),
@@ -1787,6 +1789,7 @@ export const copilotMessage = pgTable(
 			.notNull()
 			.default("done"),
 		activities: jsonb("activities").$type<CopilotActivity[]>(),
+		refs: jsonb("refs").$type<CopilotRef[]>(),
 		proposal: jsonb("proposal").$type<CopilotStoredProposal>(),
 		searches: jsonb("searches").$type<CopilotSearch[]>(),
 		createdAt: created(),

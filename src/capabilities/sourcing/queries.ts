@@ -123,7 +123,7 @@ export const getSourcingList = defineQuery({
 			pages: table.pages,
 			total: table.total,
 			members: table.rows.map((m) => ({
-				...cardOf(m, { pool: poolVisible }),
+				...cardOf(m, actor),
 				stage: m.stage,
 				note: m.note,
 				...(poolVisible ? { lastTouchedAt: m.lastTouchedAt } : {}),

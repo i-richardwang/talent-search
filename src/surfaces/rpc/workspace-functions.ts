@@ -2,15 +2,22 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { stopCopilotRun } from "#/agents/workspace/runs";
 import { planCommands } from "#/capabilities/executor";
+import { lookupCandidates } from "#/capabilities/people/queries";
 import {
 	createApiToken,
 	listApiTokens,
 	revokeApiToken,
 } from "#/capabilities/workspace/api-tokens";
-import { commitCopilotProposal } from "#/capabilities/workspace/commit";
+import {
+	commitCopilotProposal,
+	editCopilotDraft,
+} from "#/capabilities/workspace/commit";
 import * as sessions from "#/capabilities/workspace/sessions";
 import { tokenRequest } from "#/kernel/auth";
+
 import {
+	copilotBatch,
+	copilotDraftChange,
 	copilotSessionId,
 	planDigest,
 	workspaceOps,
@@ -42,6 +49,11 @@ export const previewWorkspaceOps = createServerFn({ method: "POST" })
 	);
 
 const copilot = requireAbility("copilot:use");
+export const findCopilotCandidates = createServerFn({ method: "POST" })
+	.middleware([requireAbility(["copilot:use"], ["list:write", "pool:operate"])])
+	.validator(z.object({ q: z.string().trim().min(1).max(64) }))
+	.handler(({ context, data }) => lookupCandidates(context.viewer, data.q));
+
 const sessionInput = z.object({ sessionId: copilotSessionId });
 export const loadCopilotSession = createServerFn({ method: "GET" })
 	.middleware([copilot])
@@ -56,11 +68,24 @@ export const deleteCopilotSession = createServerFn({ method: "POST" })
 		await stopCopilotRun(context.viewer, data.sessionId);
 		return sessions.deleteCopilotSession(context.viewer, data.sessionId);
 	});
+export const editCopilotProposal = createServerFn({ method: "POST" })
+	.middleware([requireAbility(["copilot:use"], ["list:write", "pool:operate"])])
+	.validator(
+		sessionInput.extend({
+			messageId: z.int().positive(),
+			revision: z.int().nonnegative(),
+			change: copilotDraftChange,
+		}),
+	)
+	.handler(({ context, data }) => editCopilotDraft(context.viewer, data));
+
 export const recordCopilotCommit = createServerFn({ method: "POST" })
 	.middleware([requireAbility(["copilot:use"], ["list:write", "pool:operate"])])
 	.validator(
 		sessionInput.extend({
 			messageId: z.int().positive(),
+			revision: z.int().nonnegative(),
+			batch: copilotBatch,
 			operations: workspaceOps,
 			digest: planDigest,
 		}),

@@ -1133,6 +1133,8 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
 			"0010_unified_experience_routes",
+			"0011_copilot_message_refs",
+			"0012_search_turn_terms",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 	});
@@ -1247,6 +1249,8 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
 			"0010_unified_experience_routes",
+			"0011_copilot_message_refs",
+			"0012_search_turn_terms",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const [catalog] = await owned<{ hash: string }>(
@@ -1475,6 +1479,8 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
 			"0010_unified_experience_routes",
+			"0011_copilot_message_refs",
+			"0012_search_turn_terms",
 		]);
 		assert.equal(
 			schemaReadyProblem(await checkSchemaReady(client, old)),
@@ -1664,6 +1670,8 @@ describe("0006 搜索理解、助手回复与后台任务的进行状态并进�
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
 			"0010_unified_experience_routes",
+			"0011_copilot_message_refs",
+			"0012_search_turn_terms",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -1951,6 +1959,8 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
 			"0010_unified_experience_routes",
+			"0011_copilot_message_refs",
+			"0012_search_turn_terms",
 		]);
 		assert.equal(await problem(), LEGACY_SPECS_MESSAGE);
 		await assert.rejects(
@@ -2137,6 +2147,8 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 			"0008_primitives_hardening",
 			"0009_search_conclusion_hardening",
 			"0010_unified_experience_routes",
+			"0011_copilot_message_refs",
+			"0012_search_turn_terms",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -2343,6 +2355,8 @@ describe("0009 「空值当空文本比」的旧标记换成否定判断统一�
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0009_search_conclusion_hardening",
 			"0010_unified_experience_routes",
+			"0011_copilot_message_refs",
+			"0012_search_turn_terms",
 		]);
 		const { rows } = await client.query<{ left: number }>(
 			`select count(*)::int as left from "${old.schema}".search_turn
@@ -2558,6 +2572,8 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 	test("升级后：每段都有自己登记的全部短文字，与现在写入的规则一字不差；技能与投入档不动", async () => {
 		assert.deepEqual(await migrateSchema(client, old), [
 			"0010_unified_experience_routes",
+			"0011_copilot_message_refs",
+			"0012_search_turn_terms",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const rows = await owned<RegisteredRow>(

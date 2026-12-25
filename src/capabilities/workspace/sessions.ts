@@ -3,6 +3,7 @@ import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { DomainError } from "#/kernel/errors";
 import type { RecentSession } from "#/kernel/history";
 import {
+	type CopilotResume,
 	type CopilotSessionDetail,
 	type CopilotSessionSummary,
 	type CopilotStoredMessage,
@@ -34,6 +35,8 @@ import {
 } from "#/platform/db/schema";
 import { type DbExecutor, withCorpusSnapshot } from "#/platform/db/snapshot";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
+import { anchorSources, mergeDraft } from "./proposals";
+import { renderReferences, visibleMessages, visiblePeople } from "./references";
 
 const owned = (actor: Actor, id: string) =>
 	and(eq(session.id, id), eq(session.ownerId, actor.id));
@@ -118,9 +121,56 @@ async function interruptedReply(
 	return { ...interruptReply(reply), startedAt: run.startedAt };
 }
 
-const storedMessage = (
-	row: typeof message.$inferSelect,
-): CopilotStoredMessage => ({ ...row, createdAt: row.createdAt.toISOString() });
+function storedMessage({
+	refs,
+	createdAt,
+	...row
+}: typeof message.$inferSelect): CopilotStoredMessage {
+	return {
+		...row,
+		...(refs?.length && { refs }),
+		createdAt: createdAt.toISOString(),
+	};
+}
+
+export async function visibleCopilotEvent(
+	actor: Actor,
+	event: CopilotStreamEvent,
+): Promise<CopilotStreamEvent> {
+	if (event.type === "text" && event.refs?.length)
+		return renderReferences(
+			event,
+			await visiblePeople(
+				actor,
+				event.refs.map((r) => r.personId),
+			),
+		);
+	if (event.type !== "settled") return event;
+	assertModuleEnabled("copilot");
+	// 结束事件写入后，卡片可能已确认，重连时只用当前账号仍可见的最新定稿。
+	const current = await readCopilotMessage(
+		actor,
+		event.message.sessionId,
+		event.message.id,
+	);
+	return current ? { ...event, message: current } : { type: "interrupted" };
+}
+
+export async function readCopilotMessage(
+	actor: Actor,
+	sessionId: string,
+	messageId: number,
+) {
+	assertModuleEnabled("copilot");
+	return withCorpusSnapshot({ account: actor.id }, async (store) => {
+		const rows = await store
+			.select()
+			.from(message)
+			.where(and(eq(message.sessionId, sessionId), eq(message.id, messageId)));
+		const [current] = await visibleMessages(store, rows.map(storedMessage));
+		return current;
+	});
+}
 
 /** 历史列表里的对话；读取范围由调用方的快照限定在本人。 */
 export function recentSessions(
@@ -174,7 +224,7 @@ export async function loadCopilotSession(
 		return {
 			...summary(row),
 			activeRun: run && { id: run.id, startedAt: run.startedAt },
-			messages,
+			messages: await visibleMessages(store, messages),
 		};
 	});
 }
@@ -248,18 +298,22 @@ export async function beginCopilotTurn(
 				},
 				tx,
 			);
-			await tx.insert(message).values({
-				sessionId: row.id,
-				role: "user",
-				text: userText,
-				searches: root ? [{ turnId: root, title: "" }] : null,
-			});
+			const [user] = await tx
+				.insert(message)
+				.values({
+					sessionId: row.id,
+					role: "user",
+					text: userText,
+					searches: root ? [{ turnId: root, title: "" }] : null,
+				})
+				.returning({ id: message.id });
+			if (!user) throw new Error("未能保存消息");
 			const [saved] = await tx
 				.select(fields)
 				.from(session)
 				.where(eq(session.id, row.id));
 			if (!saved) throw new Error("未能保存对话");
-			return { session: summary(saved), run };
+			return { session: summary(saved), run, userMessageId: user.id };
 		});
 	} catch (error) {
 		if (error instanceof RunConflict) throw new CopilotConflict();
@@ -271,7 +325,7 @@ export async function beginCopilotTurn(
 async function insertReply(
 	tx: Tx,
 	sessionId: string,
-	{ status, text, activities, searches, proposal }: SettledReply,
+	{ status, text, refs, activities, searches, proposal }: SettledReply,
 	createdAt?: Date,
 ): Promise<CopilotStoredMessage> {
 	const [row] = await tx
@@ -281,6 +335,7 @@ async function insertReply(
 			role: "assistant",
 			status,
 			text,
+			refs,
 			activities,
 			searches,
 			proposal,
@@ -311,6 +366,7 @@ export function finishCopilotTurn(
 	run: Pick<RunRow, "id" | "subjectId">,
 	reply: SettledReply,
 	error: string | null = null,
+	input?: { userMessageId: number; resume?: CopilotResume },
 ): Promise<boolean> {
 	assertModuleEnabled("copilot");
 	return finishRun(run.id, {
@@ -324,9 +380,32 @@ export function finishCopilotTurn(
 				.where(owned(actor, run.subjectId))
 				.returning({ id: session.id });
 			if (!row) throw new DomainError("找不到这段对话");
+			let proposal = input
+				? anchorSources(reply.proposal, input.userMessageId)
+				: reply.proposal;
+			if (input?.resume && reply.status === "done") {
+				// 原卡与提交入口锁同一行，续办和确认并发时只可能有一个版本生效。
+				const original = and(
+					eq(message.id, input.resume.messageId),
+					eq(message.sessionId, row.id),
+					eq(message.role, "assistant"),
+				);
+				const [card] = await tx
+					.select({ proposal: message.proposal })
+					.from(message)
+					.where(original)
+					.for("update");
+				if (!card?.proposal || !proposal)
+					throw new DomainError("原提议已更新，请刷新对话");
+				proposal = mergeDraft(card.proposal, input.resume, proposal);
+				if (proposal)
+					proposal.originId = card.proposal.originId ?? input.resume.messageId;
+				await tx.update(message).set({ proposal: null }).where(original);
+			}
 			const settled: CopilotStreamEvent = {
 				type: "settled",
-				message: await insertReply(tx, run.subjectId, reply),
+				...(input?.resume && { replacedMessageId: input.resume.messageId }),
+				message: await insertReply(tx, run.subjectId, { ...reply, proposal }),
 			};
 			return { payload: settled };
 		},

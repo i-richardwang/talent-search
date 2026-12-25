@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import { randomBytes } from "node:crypto";
-import { and, eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { AuditOrigin } from "#/kernel/audit";
 import { DomainError } from "#/kernel/errors";
 import { RUN_INTERRUPTED } from "#/kernel/run";
@@ -28,6 +28,7 @@ import {
 import type { SearchTurn } from "#/platform/db/schema";
 import { searchTurn } from "#/platform/db/schema";
 import { type DbExecutor, withCorpusSnapshot } from "#/platform/db/snapshot";
+import { assessmentSpec } from "./verdict";
 
 function newId() {
 	return randomBytes(8).toString("base64url");
@@ -41,10 +42,18 @@ async function insertTurn(
 		owner: string;
 		parent: SearchTurn | null;
 		rawText: string | null;
+		privateTerms?: readonly string[];
 		spec: SearchSpec | null;
 	},
 ): Promise<SearchTurn> {
 	const id = newId();
+	// 条件和历史可以从任意旧轮次复制，保护范围沿搜索链保留，和助手消息窗口无关。
+	const terms = [
+		...new Set([
+			...(row.parent?.privateTerms ?? []),
+			...(row.privateTerms ?? []),
+		]),
+	];
 	const [inserted] = await tx
 		.insert(searchTurn)
 		.values({
@@ -53,7 +62,8 @@ async function insertTurn(
 			rootTurnId: row.parent ? row.parent.rootTurnId : id,
 			parentTurnId: row.parent?.id ?? null,
 			rawText: row.rawText,
-			spec: row.spec,
+			privateTerms: terms.length ? terms : null,
+			spec: row.spec && assessmentSpec(row.spec, terms),
 		})
 		.returning();
 	if (!inserted) throw new Error("查询记录没能写入");
@@ -125,6 +135,7 @@ export async function createTurn(
 	input: QueryInput,
 	origin: AuditOrigin,
 	from?: string,
+	privateTerms?: readonly string[],
 ): Promise<{ turnId: string; compile: RunRow | null }> {
 	admit(input);
 	const created = await db.transaction(async (tx) => {
@@ -136,6 +147,7 @@ export async function createTurn(
 				owner,
 				parent: null,
 				rawText: text,
+				privateTerms,
 				spec,
 			});
 			return {
@@ -182,6 +194,7 @@ export async function createTurn(
 			owner,
 			parent,
 			rawText: text,
+			privateTerms,
 			spec,
 		});
 		await deleteRuns(COMPILE, replaced, tx);
@@ -310,12 +323,31 @@ export async function ownTurn(
 	store: DbExecutor,
 	owner: string,
 	turnId: string,
-): Promise<{ spec: SearchSpec | null } | null> {
+): Promise<Pick<SearchTurn, "spec" | "privateTerms"> | null> {
 	const [turn] = await store
-		.select({ spec: searchTurn.spec })
+		.select({ spec: searchTurn.spec, privateTerms: searchTurn.privateTerms })
 		.from(searchTurn)
 		.where(turnOf(owner, turnId));
 	return turn ?? null;
+}
+
+export async function protectedSearchTerms(
+	owner: string,
+	turnIds: readonly string[],
+) {
+	if (!turnIds.length) return [];
+	const rows = await withCorpusSnapshot({ account: owner }, (store) =>
+		store
+			.select({ terms: searchTurn.privateTerms })
+			.from(searchTurn)
+			.where(
+				and(
+					eq(searchTurn.ownerId, owner),
+					inArray(searchTurn.id, [...turnIds]),
+				),
+			),
+	);
+	return [...new Set(rows.flatMap((row) => row.terms ?? []))];
 }
 
 export async function loadThread(

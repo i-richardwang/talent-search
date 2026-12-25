@@ -14,7 +14,7 @@
     - 查看者自己输入、或主动选入检索条件的词，按查看者的原话对待，直接进；搜索框联想面向有权限的 HR，不设人数门槛；
     - 库里某个人写下的文字只过一道闸：带着人的整段经查看者无关的唯一脱敏源 `src/platform/db/blind-redactors.ts` + `src/kernel/redaction.ts` 逐人遮蔽（聚齐该人全库所有来源的登记姓名、工号、编号与联系方式并做 NFKC 兜底，禁止受当前查看者 RLS 裁剪）；不带人的聚合列表、词表与来源自由填写的目录取值只列至少 2 位不同人员写过的（`src/kernel/trust-zones.ts` 的 `BLIND_MIN_PEOPLE`），只有 1 人写过的只计入人数。人数门槛在取数快照上判定一次，不跨事务反复核对。由 `tests/understand-privacy.test.ts`、`tests/external-derive.test.ts` 与 `tests/vocabulary.test.ts` 守卫。
   - `offline-pii`（PDF 视觉解析）：仅发往独立配置的 `RESUME_*` 离线视觉端点，禁止回退任何其他档；入库前经 `src/kernel/contact.ts` 精确剥离联系方式，禁止使用泛化正则误伤日期或业务指标。
-  - `workspace`（`COPILOT_*`，含站内整理助手与联系纪要草稿）：会发送当前账号可见的姓名、清单与联系纪要，本地可回退 `LLM_*`，生产须指向独立合规端点；禁止再设独立 `TOUCH_*` 档位或绕过 `copilot` 模块门控。
+  - `workspace`（`COPILOT_*`，含站内整理助手与联系纪要草稿）：模型输入须经本地识别和遮蔽，识别失败停止发送。助手仅用本轮签发的引用指向人员和同事，联系方式不自动回填。独立搜索和个人 MCP 沿用各自的数据规则。本地可回退 `LLM_*`，生产须指向独立合规端点；禁止再设独立 `TOUCH_*` 档位或绕过 `copilot` 模块门控。
   - 模型密钥仅经环境变量注入，禁止写入代码或数据库。
 
 ## 数据库、版本化迁移与全局锁序

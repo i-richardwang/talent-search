@@ -30,6 +30,7 @@ import {
 	type ZoneOf,
 } from "./router";
 import { type ModelCallRecord, reportModelCall } from "./telemetry";
+import type { WorkspacePrivacy } from "./workspace-privacy";
 
 export type AgentFault = EndpointFault | "unanswered" | "aborted" | "invalid";
 
@@ -69,7 +70,9 @@ type Conversation =
 	| { prompt: string; messages?: never }
 	| { prompt?: never; messages: ModelMessage[] };
 
-type BaseSpec<P extends ChatProfile> = {
+type BaseSpec<P extends ChatProfile> = ("copilot" extends P
+	? { privacy: WorkspacePrivacy }
+	: { privacy?: never }) & {
 	/** 模型档位与它所属的信任区；两者在类型与运行期都必须一致。 */
 	profile: P;
 	zone: ZoneOf<P>;
@@ -315,6 +318,18 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		Boolean(
 			guarded.failure() || guarded.aborted() || spec.abortSignal?.aborted,
 		);
+	const prepareStep: PrepareStepFunction<TOOLS> | undefined =
+		spec.zone === "workspace"
+			? async (step) => {
+					const privacy = spec.privacy;
+					if (!privacy) throw new Error("缺少工作台隐私保护");
+					const prepared = await spec.prepareStep?.(step);
+					return {
+						...prepared,
+						messages: await privacy.replay(prepared?.messages ?? step.messages),
+					};
+				}
+			: spec.prepareStep;
 	const settings = {
 		model,
 		instructions: spec.instructions,
@@ -323,7 +338,7 @@ export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
 		toolChoice: spec.toolChoice,
 		repairToolCall: metered.repair,
 		toolCallConcurrency: spec.toolCallConcurrency ?? 1,
-		prepareStep: spec.prepareStep,
+		prepareStep,
 		stopWhen: [
 			isStepCount(spec.maxSteps),
 			...(spec.done ? [spec.done] : []),
@@ -560,7 +575,7 @@ export type StructuredSpec<
 	/** 文字，或带图片等内容块的一条 user 消息。 */
 	prompt: UserContent;
 	tool: { name: string; description: string; input: S };
-	accept: (value: z.output<S>) => T | Rejected;
+	accept: (value: z.output<S>) => T | Rejected | Promise<T | Rejected>;
 	/** required 兼容不支持按名强制工具调用的网关。 */
 	force?: "named" | "required";
 	/** 大于 1 时，没交出合格的回答就把原回答和不合格的原因一起交还模型重答。 */
@@ -589,13 +604,17 @@ export async function runStructured<
 	const tools = { [name]: tool({ description, inputSchema: input }) };
 	const attempts = Math.max(1, spec.attempts ?? 1);
 	const asked: ModelMessage[] = [{ role: "user", content: spec.prompt }];
+	if (spec.zone === "workspace" && !spec.privacy)
+		throw new Error("缺少工作台隐私保护");
 
 	const ask = async (messages: ModelMessage[]): Promise<Answer> => {
 		try {
 			const { toolCalls } = await generateText({
 				model,
 				instructions: spec.instructions,
-				messages,
+				messages: spec.privacy
+					? await spec.privacy.replay(messages, spec.redact)
+					: messages,
 				tools,
 				toolChoice:
 					spec.force === "required"
@@ -616,7 +635,7 @@ export async function runStructured<
 			return { text: violated.text };
 		}
 	};
-	const judge = (answer: Answer): T | Rejected => {
+	const judge = async (answer: Answer): Promise<T | Rejected> => {
 		const [call, ...rest] = "calls" in answer ? answer.calls : [];
 		if (call?.toolName !== name || rest.length > 0)
 			return new Rejected(`必须调用一次且仅调用一次 ${name}`);
@@ -634,18 +653,17 @@ export async function runStructured<
 		for (let attempt = 0; attempt < attempts; attempt++) {
 			spec.abortSignal?.throwIfAborted();
 			const answer = await ask(messages);
-			const verdict = judge(answer);
+			const verdict = await judge(answer);
 			if (!(verdict instanceof Rejected)) {
 				metered.report(endpoint, modelId, null);
 				return verdict;
 			}
-			messages = [
-				...asked,
-				...correction(
-					spec.redact ? scrubbed(answer, spec.redact) : answer,
-					verdict.reason,
-				),
-			];
+			if (attempt + 1 === attempts) break;
+			const feedback = correction(
+				spec.redact ? scrubbed(answer, spec.redact) : answer,
+				verdict.reason,
+			);
+			messages = [...asked, ...feedback];
 		}
 		throw new Unanswered(spec.failure);
 	} catch (error) {

@@ -39,7 +39,11 @@ type Head = {
 export type QueryCondition = Head & { id: string; predicate: Predicate };
 
 /** 一次搜索的全部条件；关键词、AI、命令行与历史记录都是这一种形状。 */
-export type SearchSpec = { conditions: QueryCondition[] };
+export type SearchSpec = {
+	conditions: QueryCondition[];
+	/** 同一判据在送审前遮掉了不同的检索词时不能共用结论。只存遮词规则摘要。 */
+	assessmentMask?: string;
+};
 
 export type DraftCondition = Head & { id?: string; predicate: Predicate };
 

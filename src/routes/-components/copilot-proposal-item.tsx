@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { type Quote, SourceQuote } from "#/components/source-quote";
 import { TouchFields } from "#/components/touch-fields";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Form } from "#/components/ui/form";
-import { TextArea } from "#/components/ui/input";
+import { Input, TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { Tag, type TagColor } from "#/components/ui/tag";
 import { Text } from "#/components/ui/text";
@@ -13,12 +14,14 @@ import {
 	MEMBER_STAGES,
 	type MemberStage,
 } from "#/kernel/sourcing-list";
-import { type Touch, touchSchema } from "#/kernel/touch";
+import type { TouchChange } from "#/kernel/touch";
 import {
 	COMMAND_LABEL,
 	type CommitReceipt,
 	type CopilotAmbiguous,
+	copilotReviseTouchOp,
 	type OperationPreviewItem,
+	recordTouchOp,
 	type WorkspaceOp,
 } from "#/kernel/workspace-ops";
 
@@ -29,12 +32,18 @@ export type ProposalEntry = {
 	selected: boolean;
 	/** 用户勾选了「确认已沟通并接管」；只对需要先确认的项有意义。 */
 	confirmed: boolean;
-	error?: string;
+	receipt?: CommitReceipt;
 };
 
+export function completed(it: ProposalEntry) {
+	return it.receipt !== undefined && it.receipt.status !== "failed";
+}
+
 /** 点「确认执行」时会不会带上这一项。 */
-export function included({ preview, selected, confirmed }: ProposalEntry) {
+export function included(item: ProposalEntry) {
+	const { preview, selected, confirmed } = item;
 	return (
+		!completed(item) &&
 		selected &&
 		(preview.status === "ready" ||
 			(preview.status === "needs_confirm" && confirmed))
@@ -44,7 +53,6 @@ export function included({ preview, selected, confirmed }: ProposalEntry) {
 export type PendingPick = {
 	key: string;
 	item: CopilotAmbiguous;
-	error?: string;
 };
 
 const RECEIPT: Record<
@@ -66,22 +74,32 @@ function isTouchOp(op: WorkspaceOp): op is TouchOp {
 export function ProposalItem({
 	item,
 	disabled,
-	done,
-	receipt,
+	editing,
+	onEdit,
 	onSelect,
 	onConfirm,
 	onRevise,
+	onRemove,
+	onRetry,
+	error,
+	onRepick,
+	source,
 }: {
 	item: ProposalEntry;
 	disabled: boolean;
-	done: boolean;
-	receipt?: CommitReceipt;
+	editing: boolean;
+	onEdit: (active: boolean) => void;
 	onSelect: (selected: boolean) => void;
 	onConfirm: (confirmed: boolean) => void;
 	onRevise: (op: WorkspaceOp) => void;
+	onRemove: () => void;
+	onRetry: () => void;
+	error?: string;
+	onRepick?: () => void;
+	source?: Quote;
 }) {
-	const { op, preview } = item;
-	const [editing, setEditing] = useState(false);
+	const { op, preview, receipt } = item;
+	const done = completed(item);
 	const blocked = preview.status === "blocked";
 	const guarded = preview.status === "needs_confirm";
 	const locked = done || disabled;
@@ -93,9 +111,11 @@ export function ProposalItem({
 			<div className="flex items-start gap-2">
 				<Checkbox
 					aria-label={`执行：${preview.target}`}
-					checked={included(item)}
+					checked={done || included(item)}
 					className="mt-0.5"
-					disabled={locked || blocked || (guarded && !item.confirmed)}
+					disabled={
+						locked || editing || blocked || (guarded && !item.confirmed)
+					}
 					onChange={onSelect}
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -126,12 +146,40 @@ export function ProposalItem({
 							))}
 						</dl>
 					)}
+					{source && !editing && (
+						<SourceQuote
+							target={preview.target}
+							{...source}
+							disabled={locked}
+							notes={
+								op.kind === "record_touch"
+									? op.touch.notes
+									: op.kind === "revise_touch"
+										? op.touch.appendNotes
+										: undefined
+							}
+							onChange={
+								!editable
+									? undefined
+									: op.kind === "record_touch"
+										? (notes) =>
+												onRevise({ ...op, touch: { ...op.touch, notes } })
+										: op.kind === "revise_touch" && op.touch.notes === undefined
+											? (appendNotes) =>
+													onRevise({
+														...op,
+														touch: { ...op.touch, appendNotes },
+													})
+											: undefined
+							}
+						/>
+					)}
 					{blocked && preview.reason && (
 						<Text as="p" className="text-error" size="sm">
 							{preview.reason}
 						</Text>
 					)}
-					{preview.warning && (
+					{preview.warning && !done && (
 						<Text
 							as="p"
 							className={guarded ? "text-warning" : undefined}
@@ -144,7 +192,7 @@ export function ProposalItem({
 					{guarded && !done && (
 						<Checkbox
 							checked={item.confirmed}
-							disabled={locked}
+							disabled={locked || editing}
 							onChange={onConfirm}
 						>
 							确认已沟通并接管
@@ -160,43 +208,68 @@ export function ProposalItem({
 							{receipt.message}
 						</Text>
 					)}
-					{item.error && (
+					{error && (
 						<Text as="p" className="text-error" size="sm">
-							{item.error}
+							{error}
 						</Text>
 					)}
-					{editable && !editing && (
-						<div>
+					{!done && !editing && (
+						<div className="flex flex-wrap gap-2">
+							{blocked && (
+								<Button
+									disabled={locked}
+									onClick={onRetry}
+									outdent="start"
+									size="small"
+									type="text"
+								>
+									重新检查
+								</Button>
+							)}
+							{editable && (
+								<Button
+									disabled={locked}
+									onClick={() => onEdit(true)}
+									outdent="start"
+									size="small"
+									type="text"
+								>
+									修改
+								</Button>
+							)}
+							{onRepick && (
+								<Button
+									disabled={locked}
+									onClick={onRepick}
+									size="small"
+									type="text"
+								>
+									更换人选
+								</Button>
+							)}
 							<Button
 								disabled={locked}
-								onClick={() => setEditing(true)}
-								outdent="start"
+								onClick={onRemove}
 								size="small"
-								type="text"
+								type="text-secondary"
 							>
-								修改
+								移出草稿
 							</Button>
 						</div>
 					)}
 					{editable && editing && isTouchOp(op) && (
 						<TouchEditor
 							disabled={locked}
-							onCancel={() => setEditing(false)}
-							onSave={(next) => {
-								setEditing(false);
-								onRevise(next);
-							}}
+							onCancel={() => onEdit(false)}
+							onSave={onRevise}
 							op={op}
 						/>
 					)}
 					{editable && editing && op.kind === "list_upsert_member" && (
 						<MemberEditor
 							disabled={locked}
-							onCancel={() => setEditing(false)}
-							onSave={(next) => {
-								setEditing(false);
-								onRevise(next);
-							}}
+							onCancel={() => onEdit(false)}
+							onSave={onRevise}
 							op={op}
 						/>
 					)}
@@ -217,19 +290,27 @@ function TouchEditor({
 	onSave: (op: TouchOp) => void;
 	onCancel: () => void;
 }) {
-	const [touch, setTouch] = useState<Touch>(op.touch);
+	const [touch, setTouch] = useState<TouchChange>(op.touch);
 	const [error, setError] = useState<string>();
 
 	function save() {
-		const parsed = touchSchema.safeParse(touch);
+		const command =
+			op.kind === "record_touch" ? recordTouchOp : copilotReviseTouchOp;
+		const parsed = command.safeParse({ ...op, touch });
 		if (!parsed.success)
 			return setError(parsed.error.issues[0]?.message ?? "请检查填写内容");
-		onSave({ ...op, touch: parsed.data });
+		onSave(parsed.data);
 	}
 
 	return (
 		<div className="flex flex-col gap-3 rounded-md bg-fill-tertiary p-3">
-			<TouchFields error={error} onChange={setTouch} value={touch} />
+			<TouchFields
+				disabled={disabled}
+				error={error}
+				onChange={setTouch}
+				revising={op.kind === "revise_touch"}
+				value={touch}
+			/>
 			<div className="flex justify-end gap-2">
 				<Button disabled={disabled} onClick={onCancel} size="small">
 					取消
@@ -271,6 +352,7 @@ function MemberEditor({
 				<RadioGroup
 					aria-label={STATUS_FIELD.stage}
 					className="flex flex-wrap gap-x-4 gap-y-2"
+					disabled={disabled}
 					onChange={(v) => setStage(MEMBER_STAGES.find((s) => s === v))}
 					value={stage ?? ""}
 				>
@@ -283,6 +365,7 @@ function MemberEditor({
 			</Form.Field>
 			<Form.Field label="清单备注" layout="vertical" name="note">
 				<TextArea
+					disabled={disabled}
 					maxLength={MEMBER_NOTE_MAX}
 					onChange={(e) => setNote(e.target.value)}
 					rows={2}
@@ -301,26 +384,130 @@ function MemberEditor({
 	);
 }
 
+type Candidates = {
+	people: CopilotAmbiguous["candidates"];
+	total: number;
+	hasMore: boolean;
+};
+export type CandidateLookup = (
+	q: string,
+	signal: AbortSignal,
+) => Promise<Candidates>;
+
+function useCandidates(q: string, lookup?: CandidateLookup) {
+	const [result, setResult] = useState<{ q: string; data?: Candidates }>();
+	useEffect(() => {
+		if (!q || !lookup) return;
+		const request = new AbortController();
+		const timer = setTimeout(async () => {
+			try {
+				const data = await lookup(q, request.signal);
+				if (!request.signal.aborted) setResult({ q, data });
+			} catch {
+				if (!request.signal.aborted) setResult({ q });
+			}
+		}, 200);
+		return () => {
+			clearTimeout(timer);
+			request.abort();
+		};
+	}, [q, lookup]);
+	return result?.q === q ? result : undefined;
+}
+
 export function AmbiguousItem({
-	entry,
+	group,
+	replacing,
+	onRemove,
+	onCancel,
+	error,
 	disabled,
 	onPick,
+	lookup,
+	source,
 }: {
-	entry: PendingPick;
+	lookup?: CandidateLookup;
+	source?: Quote;
+	group: PendingPick[];
+	replacing?: ProposalEntry;
+	onRemove: (key: string) => void;
+	onCancel: () => void;
+	error?: string;
 	disabled: boolean;
 	onPick: (personId: string) => void;
 }) {
-	const { item } = entry;
+	const [query, setQuery] = useState("");
+	const q = query.trim();
+	const result = useCandidates(q, lookup);
+	const item = group[0]?.item;
+	if (!item && !replacing) return null;
+	const candidates = q
+		? (result?.data?.people ?? [])
+		: (item?.candidates ?? []);
+	const hint = q
+		? !result
+			? "正在查找…"
+			: !result.data
+				? "未能查找，请稍后再试"
+				: result.data.total
+					? `找到 ${result.data.total} 人${result.data.hasMore ? "，请补充更具体的线索" : ""}`
+					: "没有找到，请换个关键词"
+		: item?.truncated
+			? "只列出部分人选，可继续查找"
+			: "";
 	return (
-		<div className="flex flex-col gap-2 rounded-md bg-fill-tertiary p-3">
-			<div className="flex flex-wrap items-center gap-2">
-				<Tag color="warning" size="small">
-					{COMMAND_LABEL[item.draft.kind]}
-				</Tag>
-				<Text size="sm">{item.reason}</Text>
-			</div>
+		<li className="flex flex-col gap-2 rounded-md bg-fill-tertiary p-3">
+			{replacing ? (
+				<div className="flex items-center justify-between gap-2">
+					<Text size="sm">更换人选 · {replacing.preview.target}</Text>
+					<Button
+						size="small"
+						type="text"
+						disabled={disabled}
+						onClick={onCancel}
+					>
+						取消
+					</Button>
+				</div>
+			) : (
+				<>
+					{group.map(({ key, item }) => (
+						<div key={key} className="flex items-center justify-between gap-2">
+							<Tag color="warning" size="small">
+								{COMMAND_LABEL[item.draft.kind]}
+							</Tag>
+							<Button
+								size="small"
+								type="text-secondary"
+								disabled={disabled}
+								onClick={() => onRemove(key)}
+							>
+								移出草稿
+							</Button>
+						</div>
+					))}
+					<Text size="sm">{item?.reason}</Text>
+				</>
+			)}
+			{source && <SourceQuote {...source} />}
+			{lookup && (
+				<Input
+					aria-label="查找其他人选"
+					placeholder="输入姓名、工号、公司或岗位"
+					size="small"
+					disabled={disabled}
+					maxLength={64}
+					value={query}
+					onChange={(e) => setQuery(e.target.value)}
+				/>
+			)}
+			{hint && (
+				<Text role="status" size="xs" type="secondary">
+					{hint}
+				</Text>
+			)}
 			<ul aria-label="请选择是哪一位" className="flex flex-col gap-1">
-				{item.candidates.map((c) => (
+				{candidates.map((c) => (
 					<li key={c.personId}>
 						<Button
 							block
@@ -339,11 +526,11 @@ export function AmbiguousItem({
 					</li>
 				))}
 			</ul>
-			{entry.error && (
+			{error && (
 				<Text as="p" className="text-error" size="sm">
-					{entry.error}
+					{error}
 				</Text>
 			)}
-		</div>
+		</li>
 	);
 }

@@ -21,6 +21,7 @@ const DEFAULTS = {
 	BETTER_AUTH_URL: DEMO_ORIGIN,
 };
 const MODEL_KEYS = new Set([
+	"TALENT_PII_DIR",
 	"LLM_BASE_URL",
 	"LLM_API_KEY",
 	"LLM_MODEL",

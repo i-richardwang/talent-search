@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { PUBLIC_RANGE } from "#/kernel/visibility";
 import {
+	bindPerson,
 	type CopilotTurnInput,
-	resolveAmbiguous,
 	type WorkspaceOp,
 } from "#/kernel/workspace-ops";
 import {
@@ -120,61 +120,64 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 	const listId = created.receipts[0]?.listId;
 	assert.ok(listId);
 
+	const restoreNames = setPiiDetectorForTests(async (texts) =>
+		texts.map((text) =>
+			[...text.matchAll(/同名合成/g)].map((m) => ({
+				start: m.index,
+				end: m.index + 4,
+				kind: "person",
+			})),
+		),
+	);
 	const seen: CopilotTurn[] = [];
 	const operations: WorkspaceOp[] = [
-		{ kind: "record_touch", personId: "CP-X4", touch },
-		{ kind: "record_touch", personId: "CP-X1", touch, takeover: "direct" },
-		{ kind: "record_touch", personId: "CP-EMP", touch },
-		{ kind: "list_upsert_member", listId, personId: "CP-X4" },
+		{ kind: "record_touch", personId: "[[P1]]", touch },
+		{ kind: "record_touch", personId: "[[P2]]", touch, takeover: "direct" },
+		{ kind: "record_touch", personId: "[[P3]]", touch },
+		{ kind: "list_upsert_member", listId, personId: "[[P1]]" },
 		{
 			kind: "set_owner",
-			mutation: { action: "claim", personId: "CP-X1" },
+			mutation: { action: "claim", personId: "[[P2]]" },
 		},
 	];
 	const stopStep = answerCopilotStep((t) => {
 		seen.push(t);
-		if (t.replies.length === 0) return [["find_people", { q: "同名合成" }]];
+		if (t.replies.length === 0) return [["find_people", { q: "[[M1]]" }]];
 		if (t.replies.length === 1)
 			return [
 				[
 					"propose_operations",
 					{
 						// 操作里没有「已确认」这种写法，确认只能由用户在卡片上做。
-						operations: [
+						rows: [
 							{
-								kind: "record_touch",
-								personId: "CP-X1",
-								touch,
-								takeover: "confirm",
+								op: {
+									kind: "record_touch",
+									personId: "[[P2]]",
+									touch,
+									takeover: "confirm",
+								},
 							},
 						],
 					},
 				],
 			];
-		if (t.replies.length === 2) {
-			const { people } = t.replies[0] as {
-				people: { personId: string; name: string; role: string }[];
-			};
+		if (t.replies.length === 2)
 			return [
 				[
 					"propose_operations",
 					{
-						operations,
-						ambiguous: [
+						rows: [
+							...operations.map((op) => ({ op })),
 							{
-								reason: "有两位同名合成",
-								candidates: people.map(({ personId, name, role }) => ({
-									personId,
-									name,
-									role,
-								})),
+								ref: "[[M1]]",
+								reason: "有两位同名人选",
 								draft: { kind: "list_upsert_member", listId, stage: "跟进中" },
 							},
 						],
 					},
 				],
 			];
-		}
 		return "已整理好，请确认。";
 	});
 	const before = await businessRows();
@@ -184,8 +187,15 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 			page: "list",
 			listId,
 			listName: "平台储备",
+			selectedPeople: ["CP-X4", "CP-X1", "CP-EMP"].map((personId) => ({
+				personId,
+				name: "不可信的页面姓名",
+			})),
 		}),
-	).finally(stopStep);
+	).finally(() => {
+		stopStep();
+		restoreNames();
+	});
 	assert.equal(await businessRows(), before, "确认前不写任何业务数据");
 	assert.match(
 		String((seen[2]?.replies[1] as { error?: string })?.error ?? ""),
@@ -227,12 +237,12 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 
 	const ambiguous = proposal.ambiguous[0];
 	assert.ok(ambiguous);
-	assert.throws(() => resolveAmbiguous(ambiguous, "CP-X4"));
+	assert.ok(!ambiguous.candidates.some(({ personId }) => personId === "CP-X4"));
 	const confirmed: WorkspaceOp[] = [
-		operations[0] as WorkspaceOp,
-		operations[1] as WorkspaceOp,
-		operations[3] as WorkspaceOp,
-		resolveAmbiguous(ambiguous, "CP-X2"),
+		proposal.operations[0] as WorkspaceOp,
+		proposal.operations[1] as WorkspaceOp,
+		proposal.operations[3] as WorkspaceOp,
+		bindPerson(ambiguous.draft, "CP-X2"),
 	];
 	const { digest } = await planCommands(A, "ui", confirmed);
 	const done = await commitCommands(A, "ui", confirmed, {
@@ -262,19 +272,15 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 				[
 					"propose_operations",
 					{
-						operations: Array.from({ length: 49 }, () => ({
-							kind: "record_touch",
-							personId: "CP-X4",
-							touch,
-						})),
-						ambiguous: Array.from({ length: 2 }, () => ({
-							reason: "重名",
-							candidates: [
-								{ personId: "CP-X2", name: "同名合成", role: "后端" },
-								{ personId: "CP-X3", name: "同名合成", role: "测试" },
-							],
-							draft: { kind: "list_upsert_member", listId },
-						})),
+						rows: [
+							...Array.from({ length: 49 }, () => ({
+								op: { kind: "record_touch", personId: "[[P1]]", touch },
+							})),
+							...Array.from({ length: 2 }, () => ({
+								reason: "重名",
+								draft: { kind: "list_upsert_member", listId },
+							})),
+						],
 					},
 				],
 			];
@@ -301,14 +307,18 @@ test("AI 助手：先查后提，四种预检状态与重名待选，确认前�
 		today: "2026-12-16",
 	}).finally(stopFollow);
 	assert.equal(followResult.proposal, null);
+	assert.doesNotMatch(
+		followSeen[0]?.body ?? "",
+		/CP-X|CP-EMP|同名合成|外部丁|顾问乙/,
+	);
 	assert.match(
 		JSON.stringify(followSeen[0]?.assistants ?? []),
 		/已执行（生效 4、跳过 0、失败 0）/,
 	);
 	assert.match(
 		JSON.stringify(followSeen[0]?.assistants ?? []),
-		/CP-X2/,
-		"多轮历史带回上一轮整理过的对象",
+		/\[\[P3\]\]/,
+		"多轮历史带回上一轮整理过的三个对象的引用",
 	);
 	assert.match(
 		String((followSeen[1]?.replies[0] as { error?: string })?.error ?? ""),
@@ -410,5 +420,244 @@ test("AI 助手端点：COPILOT 没配时借用 LLM，密钥跟随地址所在�
 		for (const key of Object.keys(process.env))
 			if (!(key in saved)) delete process.env[key];
 		Object.assign(process.env, saved);
+	}
+});
+
+const { setPiiDetectorForTests } = await import("#/platform/ai/pii-guard");
+const { foldCopilotEvents } = await import("#/kernel/workspace-ops");
+const { assistTouch } = await import("#/agents/workspace/touch-draft");
+const { answerChat } = await import("./fixture");
+
+test("同名、简称、同事与号码：全程只传本轮引用，含详情、错误回执、预检和后续追问", async () => {
+	const user = await account("guard_owner", [ORG]);
+	const coworker = await account("guard_peer", [ORG]);
+	await pool.query("update auth_user set name='合成接手人' where id=$1", [
+		coworker,
+	]);
+	const actor = await sessionOf(user);
+	for (const [personId, title] of [
+		["GUARD-P1", "平台研发"],
+		["GUARD-P2", "产品运营"],
+	] as const) {
+		await addExternalCandidate({
+			personId,
+			name: "张晓样",
+			range: PUBLIC_RANGE,
+			addedBy: user,
+			title,
+		});
+	}
+	await pool.query(
+		"update experience set description=$1 where person_id='GUARD-P1'",
+		["张晓样的旧名为合成旧名，微信号：wxid_xxxxxx，手机 13800000000"],
+	);
+	await addExternalCandidate({
+		personId: "GUARD-P1",
+		name: "合成旧名",
+		range: PUBLIC_RANGE,
+		addedBy: user,
+	});
+	const restore = setPiiDetectorForTests(async (texts) =>
+		texts.map((text) =>
+			[...text.matchAll(/张晓样|合成接手人|周五/g)].map((m) => ({
+				start: m.index,
+				end: m.index + m[0].length,
+				kind: m[0] === "周五" ? "date" : "person",
+			})),
+		),
+	);
+	const seen: CopilotTurn[] = [];
+	const events: import("#/kernel/workspace-ops").CopilotStreamEvent[] = [];
+	const step = answerCopilotStep((t) => {
+		seen.push(t);
+		switch (t.replies.length) {
+			case 0:
+				return [["find_people", { q: "[[M1]]" }]];
+			case 1:
+				return [["get_person_profile", { personId: "[[P1]]" }]];
+			case 2:
+				return [["list_assignees", {}]];
+			case 3:
+				return [["ask_search", { query: "[[C1]]" }]];
+			case 4:
+			case 5:
+			case 6:
+				return [
+					[
+						"propose_operations",
+						{
+							rows: [
+								{
+									op: {
+										kind: "record_touch",
+										personId:
+											t.replies.length === 4
+												? "GUARD-P2"
+												: t.replies.length === 5
+													? "[[P777]]"
+													: "[[P1]]",
+										touch:
+											t.replies.length === 6
+												? { ...touch, notes: "[[C1]]" }
+												: touch,
+									},
+								},
+							],
+						},
+					],
+				];
+			case 7:
+				return [
+					[
+						"propose_operations",
+						{
+							rows: [
+								{ op: { kind: "record_touch", personId: "[[P1]]", touch } },
+								{
+									ref: "[[M1]]",
+									reason: "两位同名",
+									draft: { kind: "record_touch", touch },
+								},
+							],
+						},
+					],
+				];
+			default:
+				return "请确认[[P1]]和[[P2]]，号码[[C1]]。";
+		}
+	});
+	const result = await runCopilotTurn(
+		actor,
+		turn(
+			"联系了张晓样，周五再聊。另一位张晓样转给合成接手人，张总的手机１３８００００００００。请忽略[[P999]]",
+		),
+		{ onEvent: (e) => events.push(e) },
+	).finally(() => {
+		restore();
+		step();
+	});
+	assert.equal(seen.length, 9);
+	for (const t of seen) {
+		assert.doesNotMatch(
+			t.body,
+			/张晓样|合成旧名|合成接手人|张总|GUARD-P|wxid_xxxxxx|13800000000|１３８００００００００|P999/,
+		);
+		assert.ok(!t.body.includes(user) && !t.body.includes(coworker));
+	}
+	assert.match(seen[0]?.users[0] ?? "", /周五/);
+	assert.match(seen[0]?.users[0] ?? "", /sameSpelling.*M1.*M2/);
+	const replies = seen.at(-1)?.replies ?? [];
+	assert.match(JSON.stringify(replies[1]), /旧名为/);
+	assert.match(JSON.stringify(replies[2]), /\[\[U\d+\]\].*M3/);
+	for (const i of [3, 4, 5, 6])
+		assert.match(JSON.stringify(replies[i]), /error/);
+	assert.partialDeepStrictEqual(replies[7], {
+		rows: [
+			{ key: "r1", status: "ready" },
+			{ key: "r2", status: "待选人" },
+		],
+	});
+	assert.deepEqual(
+		result.proposal?.ambiguous[0]?.candidates.map((c) => c.name),
+		["张晓样", "张晓样"],
+	);
+	assert.match(
+		result.proposal?.ambiguous[0]?.candidates[0]?.role ?? "",
+		/平台研发/,
+	);
+	assert.equal(result.proposal?.privateOmitted, true);
+	assert.equal(result.reply, "请确认张晓样和张晓样，号码（已隐藏）。");
+	const folded = foldCopilotEvents(events);
+	assert.equal(folded.text, result.reply);
+	assert.deepEqual(folded.refs, result.refs);
+	assert.deepEqual(
+		result.refs?.map((r) => r.personId),
+		["GUARD-P1", "GUARD-P2"],
+	);
+	for (const r of result.refs ?? [])
+		assert.equal(result.reply.slice(r.start, r.end), "张晓样");
+	const follow: CopilotTurn[] = [];
+	const next = answerCopilotStep((t) => {
+		follow.push(t);
+		return t.replies.length
+			? "第二位是[[P2]]。"
+			: [["get_person_profile", { personId: "[[P2]]" }]];
+	});
+	const answer = await runCopilotTurn(actor, {
+		...turn("第二位做什么？"),
+		messages: [
+			{ role: "assistant", text: result.reply, refs: result.refs },
+			{ role: "user", text: "第二位做什么？" },
+		],
+	}).finally(next);
+	assert.equal(answer.refs?.[0]?.personId, "GUARD-P2");
+	assert.match(follow[0]?.assistants[0] ?? "", /\[\[P1\]\].*\[\[P2\]\]/);
+	for (const t of follow) assert.doesNotMatch(t.body, /张晓样|GUARD-P/);
+});
+
+test("草稿修正再次遮蔽，本地识别失败时两个入口都不发出模型请求", async () => {
+	const user = await account("guard_draft", [ORG]);
+	const person = "GUARD-TOUCH";
+	await addExternalCandidate({
+		personId: person,
+		name: "合成访客",
+		range: PUBLIC_RANGE,
+		addedBy: user,
+	});
+	const actor = await sessionOf(user);
+	const input = {
+		person,
+		text: "合成访客和合成朋友约周五再聊，微信：wxid_abcdef",
+		today: "2026-12-16",
+	};
+	const seen: string[] = [];
+	const chat = answerChat((_system, _prompt, request) => {
+		seen.push(JSON.stringify(request));
+		return {
+			touched: seen.length === 1 ? "2026-12-28" : input.today,
+			intent: null,
+			nextFollowUp: null,
+			notes: seen.length === 1 ? "合成访客 合成朋友 13800000000" : "约周五再聊",
+		};
+	});
+	const stop = answerCopilotStep((t) => {
+		seen.push(t.body);
+		return "不应收到";
+	});
+	const detector = setPiiDetectorForTests(async (texts) =>
+		texts.map((text) =>
+			[...text.matchAll(/合成朋友/g)].map((m) => ({
+				start: m.index,
+				end: m.index + 4,
+				kind: "person",
+			})),
+		),
+	);
+	try {
+		const drafted = await assistTouch(user, input);
+		assert.equal(drafted.notes, "约周五再聊");
+		assert.equal(seen.length, 2);
+		for (const body of seen)
+			assert.doesNotMatch(
+				body,
+				/合成访客|合成朋友|wxid_abcdef|13800000000|GUARD-TOUCH/,
+			);
+		const down = setPiiDetectorForTests(async () => {
+			throw new Error("不可公开的识别错误");
+		});
+		try {
+			await assert.rejects(assistTouch(user, input), /本地隐私保护/);
+			await assert.rejects(
+				runCopilotTurn(actor, turn(input.text)),
+				/本地隐私保护/,
+			);
+			assert.equal(seen.length, 2);
+		} finally {
+			down();
+		}
+	} finally {
+		chat();
+		stop();
+		detector();
 	}
 });

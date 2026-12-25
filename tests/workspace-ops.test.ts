@@ -978,6 +978,102 @@ test("只执行一遍：核对过的那一遍就是留下的那一遍，行锁�
 	assert.equal(plain.needsConfirm, false, "不需要确认的一次就提交");
 });
 
+test("修改跟进仅展示并更新指定内容，合并最新记录后校验，追加备注不回显原文", async () => {
+	const user = await account("revise-day", [ORG]);
+	const personId = "SYNTH-REVISE";
+	await addExternalCandidate({
+		personId,
+		name: "合成跟进",
+		range: PUBLIC_RANGE,
+		addedBy: user,
+	});
+	const actor = await sessionOf(user);
+	const touch = {
+		touched: "2026-01-10",
+		intent: "流程中" as const,
+		nextFollowUp: "2026-01-20",
+		notes: "合成纪要 synthetic-only@example.invalid",
+	};
+	const record: WorkspaceOp = { kind: "record_touch", personId, touch };
+	await runCommand(actor, "ui", record);
+	const current = async () => {
+		const {
+			rows: [item],
+		} = await pool.query<{
+			id: number;
+			touched: string;
+			intent: string | null;
+			nextFollowUp: string;
+			notes: string;
+		}>(
+			`select id,touched_at::text as touched,intent,next_follow_up_at::text as "nextFollowUp",notes
+			 from person_touch where person_id=$1 order by id limit 1`,
+			[personId],
+		);
+		assert.ok(item);
+		return item;
+	};
+	const { id } = await current();
+	const edit = { kind: "revise_touch" as const, touchId: id };
+	const date = { ...edit, touch: { nextFollowUp: "2026-01-30" } };
+	const preview = await plan(actor, "copilot", [date]);
+	assert.deepEqual(preview.items[0]?.diff, [
+		{
+			field: "下次跟进",
+			before: touch.nextFollowUp,
+			after: date.touch.nextFollowUp,
+		},
+	]);
+	assert.doesNotMatch(JSON.stringify(preview), /example\.invalid/);
+	const notes = `${touch.notes}\n用户刚补充的内容`;
+	await runCommand(actor, "ui", { ...edit, touch: { notes } });
+	const done = await commitCommands(actor, "ui", [date], {
+		expectedDigest: preview.digest,
+		via: "copilot",
+	});
+	assert.equal(done.applied, 1);
+	assert.deepEqual(await current(), { id, ...touch, ...date.touch, notes });
+
+	const invalid = await planCommands(actor, "copilot", [
+		{ ...edit, touch: { nextFollowUp: "2025-12-31" } },
+		{ ...edit, touch: { appendNotes: "长".repeat(2000) } },
+	]);
+	assert.match(invalid[0]?.reason ?? "", /早于联系日期/);
+	assert.match(invalid[1]?.reason ?? "", /不能超过 2000/);
+	await assert.rejects(
+		plan(actor, "copilot", [{ ...edit, touch: { notes: "" } }]),
+	);
+
+	const append = {
+		...edit,
+		touch: { intent: null, appendNotes: "约好下周沟通" },
+	};
+	const updated = await plan(actor, "copilot", [append]);
+	assert.deepEqual(updated.items[0]?.diff, [
+		{ field: "求职意向", before: touch.intent, after: null },
+		{ field: "追加备注", before: null, after: append.touch.appendNotes },
+	]);
+	await commitCommands(actor, "ui", [append], {
+		expectedDigest: updated.digest,
+		via: "copilot",
+	});
+	assert.deepEqual(await current(), {
+		id,
+		...touch,
+		...date.touch,
+		intent: null,
+		notes: [notes, append.touch.appendNotes].join("\n"),
+	});
+
+	const sameDay = await plan(actor, "copilot", [record]);
+	assert.match(sameDay.items[0]?.warning ?? "", /同一天/);
+	assert.equal(sameDay.items[0]?.status, "ready");
+	const again = await commitCommands(actor, "ui", [record], {
+		expectedDigest: sameDay.digest,
+	});
+	assert.equal(again.applied, 1, "同一天可以登记另一次沟通");
+});
+
 test("两批操作点到同样的人和清单、次序相反：都做完，不互等", async () => {
 	const user = await account("cross-a", [ORG]);
 	for (const personId of ["CROSS-X1", "CROSS-X2"])
@@ -1023,6 +1119,37 @@ test("两批操作点到同样的人和清单、次序相反：都做完，不�
 		done.map((r) => r.applied),
 		done.map(() => 4),
 	);
+	const samples = async () =>
+		(
+			await pool.query<{ id: number; notes: string }>(
+				"select id,notes from person_touch where author_id=$1 order by id limit 2",
+				[user],
+			)
+		).rows;
+	const rows = await samples();
+	assert.equal(rows.length, 2);
+	const additions = ["甲", "乙", "丙", "丁"];
+	await Promise.all(
+		additions.map(async (appendNotes, i) => {
+			const edits = rows.map(({ id }) => ({
+				kind: "revise_touch",
+				touchId: id,
+				touch: { appendNotes },
+			}));
+			const result = await commitCommands(
+				actor,
+				"ui",
+				i % 2 ? edits : edits.reverse(),
+			);
+			assert.equal(result.applied, 2);
+		}),
+	);
+	for (const { notes } of await samples())
+		assert.deepEqual(
+			notes.split("\n").slice(1).sort(),
+			[...additions].sort(),
+			"并发追加没有相互覆盖",
+		);
 });
 
 test("同一个幂等键只执行一次；审计与业务写入同生共死；页面单条操作同样留痕", async () => {

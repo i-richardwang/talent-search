@@ -1,6 +1,46 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { optionalTouchSchema, touchSchema } from "#/kernel/touch";
+import {
+	changedTouchFields,
+	optionalTouchSchema,
+	touchChangeSchema,
+	touchSchema,
+} from "#/kernel/touch";
+import {
+	copilotReviseTouchOp,
+	type OpOf,
+	reviseTouchOp,
+} from "#/kernel/workspace-ops";
+
+test("修改联系只携带改动，显式留空才清除，助手只能追加备注", () => {
+	const before = touchSchema.parse({
+		touched: "2026-01-10",
+		nextFollowUp: "2026-02-10",
+		intent: "流程中",
+		notes: "合成纪要",
+	});
+	const change = changedTouchFields(before, { ...before, nextFollowUp: null });
+	assert.deepEqual(change, { nextFollowUp: null });
+	const edit: OpOf<"revise_touch"> = {
+		kind: "revise_touch",
+		touchId: 1,
+		touch: change,
+	};
+	assert.deepEqual(reviseTouchOp.parse(edit), edit);
+	assert.deepEqual(copilotReviseTouchOp.parse(edit), edit);
+	for (const touch of [
+		{},
+		{ touched: undefined },
+		{ appendNotes: "  " },
+		{ notes: "", appendNotes: "追加" },
+	])
+		assert.equal(touchChangeSchema.safeParse(touch).success, false);
+	for (const notes of ["", "合成替换"]) {
+		const replace: typeof edit = { ...edit, touch: { ...change, notes } };
+		assert.deepEqual(reviseTouchOp.parse(replace), replace);
+		assert.equal(copilotReviseTouchOp.safeParse(replace).success, false);
+	}
+});
 
 test("联系记录需要内容、有效意向和有序的跟进日期", () => {
 	assert.equal(touchSchema.safeParse({ intent: "开放可聊" }).success, true);

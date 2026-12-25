@@ -107,6 +107,11 @@ function surfaceOf(poolAccess: PoolAccess) {
 	const json = propose ? z.toJSONSchema(propose) : null;
 	const properties = (json as { properties?: Record<string, unknown> } | null)
 		?.properties;
+	const options = (
+		properties?.rows as
+			| { items: { anyOf: { properties: Record<string, unknown> }[] } }
+			| undefined
+	)?.items.anyOf;
 	return {
 		copilotTools: queriesFor(actor, "copilot", { zone: "workspace" }).map(
 			(q) => q.toolName,
@@ -115,8 +120,8 @@ function surfaceOf(poolAccess: PoolAccess) {
 			(q) => q.toolName,
 		),
 		mcpOps: ops ? kindsIn(z.toJSONSchema(ops)) : [],
-		copilotOps: kindsIn(properties?.operations),
-		copilotDrafts: kindsIn(properties?.ambiguous),
+		copilotOps: kindsIn(options?.map((o) => o.properties.op)),
+		copilotDrafts: kindsIn(options?.map((o) => o.properties.draft)),
 		proposeText: JSON.stringify(json),
 	};
 }

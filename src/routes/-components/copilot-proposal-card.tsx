@@ -1,18 +1,23 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { Quote } from "#/components/source-quote";
 import { Button } from "#/components/ui/button";
 import { Text } from "#/components/ui/text";
 import {
 	COMMAND_LABEL,
 	type CommitOutcome,
-	type CommitReceipt,
+	type CopilotBatch,
+	type CopilotDraftChange,
 	type CopilotStoredProposal,
 	type OperationPlan,
 	type OperationPreviewItem,
-	resolveAmbiguous,
+	proposalPerson,
+	proposalRows,
 	type WorkspaceOp,
 } from "#/kernel/workspace-ops";
 import {
 	AmbiguousItem,
+	type CandidateLookup,
+	completed,
 	included,
 	type PendingPick,
 	type ProposalEntry,
@@ -20,8 +25,14 @@ import {
 } from "./copilot-proposal-item";
 
 export type ProposalActions = {
+	lookup?: CandidateLookup;
+	edit: (change: CopilotDraftChange) => Promise<void>;
 	preview: (operations: WorkspaceOp[]) => Promise<OperationPlan>;
-	commit: (operations: WorkspaceOp[], digest: string) => Promise<CommitOutcome>;
+	commit: (
+		operations: WorkspaceOp[],
+		digest: string,
+		batch: CopilotBatch,
+	) => Promise<CommitOutcome>;
 	refresh: () => void;
 };
 
@@ -31,19 +42,50 @@ const CHANGED = "数据刚有变化，已更新为最新情况，看过后再点
 /** digest 是当前会执行的整批操作的预检指纹；null 表示这一批还没有整批预检过。 */
 type Draft = { entries: ProposalEntry[]; digest: string | null };
 
-function entryOf(
-	key: string,
-	op: WorkspaceOp,
-	preview: OperationPreviewItem,
-): ProposalEntry {
-	return { confirmed: false, key, op, preview, selected: true };
-}
-
-function firstDraft(proposal: CopilotStoredProposal): Draft {
-	const entries = proposal.operations.flatMap((op, i) => {
-		const preview = proposal.previews[i];
-		return preview ? [entryOf(`op-${i}`, op, preview)] : [];
-	});
+function firstDraft(
+	proposal: CopilotStoredProposal,
+	prior?: ProposalEntry[],
+): Draft {
+	const previous = new Map(prior?.map((e) => [e.key, e]));
+	const entries = proposalRows(proposal).flatMap(
+		({ key, op, preview, item, done }) => {
+			if (!op) return [];
+			const actual = done?.op ?? op;
+			const candidate = item?.candidates.find(
+				(c) => c.personId === proposalPerson(actual),
+			);
+			const display = preview ?? {
+				diff: [],
+				index: 0,
+				kind: actual.kind,
+				status: "ready" as const,
+				target: [candidate?.name, candidate?.role].filter(Boolean).join(" · "),
+				warning: done ? undefined : "沿用已确认的人选，勾选后查看详情",
+			};
+			const old = previous.get(key);
+			const samePerson =
+				old && proposalPerson(old.op) === proposalPerson(actual);
+			return [
+				{
+					key,
+					op: actual,
+					preview: done
+						? { ...display, diff: [], warning: undefined }
+						: display,
+					selected:
+						old?.selected ??
+						(Boolean(preview) &&
+							(Boolean(prior) || !proposal.completed?.length)),
+					confirmed: Boolean(
+						old?.confirmed &&
+							samePerson &&
+							old.preview.warning === display.warning,
+					),
+					receipt: done?.receipt,
+				},
+			];
+		},
+	);
 	return {
 		digest: entries.every(included) ? proposal.digest : null,
 		entries,
@@ -61,7 +103,7 @@ function withPreviews(
 		const preview = latest.get(it.key);
 		if (!preview) return it;
 		const confirmed = it.confirmed && preview.warning === it.preview.warning;
-		return { ...it, confirmed, error: undefined, preview };
+		return { ...it, confirmed, receipt: undefined, preview };
 	});
 }
 
@@ -72,34 +114,82 @@ const shown = (entries: ProposalEntry[]) =>
 			.map(({ key, preview: { index: _, ...preview } }) => [key, preview]),
 	);
 
+function sourceOf(
+	proposal: CopilotStoredProposal,
+	key: string,
+	read?: (id: number) => string | undefined,
+): Quote | undefined {
+	const ref = proposal.sources?.[key];
+	if (!read || !ref) return;
+	const { messageId, start, end } = ref;
+	const text = read(messageId);
+	if (!text || start < 0 || start >= end || end > text.length) return;
+	return {
+		text,
+		focus: start === 0 && end === text.length ? undefined : { start, end },
+	};
+}
+
 export function CopilotProposalCard({
 	proposal,
 	actions,
+	sourceText,
+	disabled = false,
 }: {
+	disabled?: boolean;
+	sourceText?: (id: number) => string | undefined;
 	proposal: CopilotStoredProposal;
 	actions: ProposalActions;
 }) {
-	const [draft, setDraft] = useState(() => firstDraft(proposal));
-	const [pending, setPending] = useState<PendingPick[]>(() =>
-		proposal.ambiguous.map((item, i) => ({ item, key: `pick-${i}` })),
-	);
+	const [view, setView] = useState(() => ({
+		proposal,
+		draft: firstDraft(proposal),
+	}));
+	const { draft } = view;
+	const setDraft = (draft: Draft) => setView({ proposal, draft });
+	const [failure, setFailure] = useState<{ key: string; message: string }>();
+	const [picking, setPicking] = useState<string>();
+	const [editing, setEditing] = useState<string>();
 	const [planning, setPlanning] = useState(false);
 	const [committing, setCommitting] = useState(false);
-	const [receipts, setReceipts] = useState<Map<string, CommitReceipt> | null>(
-		null,
-	);
+	const retry = useRef<{ digest: string; batch: CopilotBatch } | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
-	const done = receipts !== null;
-	const busy = planning || committing;
+	const rows = proposalRows(proposal);
+	const groups = new Map<string, PendingPick[]>();
+	const bound = new Set<string>();
+	const groupByKey = new Map<string, PendingPick[]>();
+	for (const { key, item } of rows) {
+		if (!item) continue;
+		if (item.boundBy) {
+			bound.add(key);
+			bound.add(item.boundBy);
+			continue;
+		}
+		const id = item.groupKey ? `group:${item.groupKey}` : key;
+		const group = groups.get(id) ?? [];
+		group.push({ key, item });
+		groups.set(id, group);
+		groupByKey.set(key, group);
+	}
+	const byKey = new Map(draft.entries.map((entry) => [entry.key, entry]));
+	if (view.proposal !== proposal) {
+		setDraft(firstDraft(proposal, draft.entries));
+		setEditing(undefined);
+		setPicking(undefined);
+		setFailure(undefined);
+		setProblem(null);
+	}
+	const pendingCount = rows.length - draft.entries.length;
+	const finished = draft.entries.filter(completed).length;
+	const done = finished === rows.length;
+	const locked = disabled || planning || committing;
+	const busy = locked || editing !== undefined || picking !== undefined;
 	const chosen = draft.entries.filter(included);
 
-	/**
-	 * 对会执行的整批操作取一份预检；changed 是刚改过的那一项，不管选没选都要更新它。
-	 * 预检之后有项不再能执行，就去掉它们再取一次，直到这份指纹对应的正是会执行的那一批。
-	 */
-	async function plan(entries: ProposalEntry[], changed?: string) {
+	// 预检后有项不再能执行，就去掉它们再取一次，让指纹始终对应将执行的那一批。
+	async function plan(entries: ProposalEntry[], check?: string) {
 		let current = entries;
-		let batch = current.filter((it) => included(it) || it.key === changed);
+		let batch = current.filter((it) => included(it) || it.key === check);
 		while (batch.length) {
 			const { items, digest } = await actions.preview(batch.map((it) => it.op));
 			current = withPreviews(current, batch, items);
@@ -110,13 +200,20 @@ export function CopilotProposalCard({
 		return { digest: null, entries: current };
 	}
 
-	async function update(change: () => Promise<Draft>, failed: () => void) {
+	async function save(change: CopilotDraftChange) {
 		setPlanning(true);
+		setFailure(undefined);
 		setProblem(null);
 		try {
-			setDraft(await change());
-		} catch {
-			failed();
+			await actions.edit(change);
+		} catch (error) {
+			setFailure({
+				key: change.key,
+				message:
+					error instanceof Error && error.message
+						? error.message
+						: PREVIEW_FAILED,
+			});
 		} finally {
 			setPlanning(false);
 		}
@@ -126,59 +223,46 @@ export function CopilotProposalCard({
 		draft.entries.map((it) => (it.key === key ? { ...it, ...change } : it));
 
 	/** 改选没能取到预检时先记下选择，点「确认执行」时再取。 */
-	function reselect(entries: ProposalEntry[]) {
+	async function reselect(entries: ProposalEntry[], check?: string) {
 		setDraft({ digest: null, entries });
-		void update(
-			() => plan(entries),
-			() => {},
-		);
+		setPlanning(true);
+		setProblem(null);
+		setFailure(undefined);
+		try {
+			setDraft(await plan(entries, check));
+		} catch {
+			if (check) setFailure({ key: check, message: PREVIEW_FAILED });
+		} finally {
+			setPlanning(false);
+		}
 	}
 
 	const choose = (key: string, change: Partial<ProposalEntry>) =>
 		reselect(patched(key, change));
 
 	// 全选只管不用另行确认就能执行的项；要先确认接管的仍须逐项勾。
-	const ready = draft.entries.filter((it) => it.preview.status === "ready");
+	const ready = draft.entries.filter(
+		(it) => !completed(it) && it.preview.status === "ready",
+	);
 	const allSelected = ready.length > 0 && ready.every((it) => it.selected);
 	const selectAll = (selected: boolean) =>
 		reselect(
 			draft.entries.map((it) =>
-				it.preview.status === "ready" ? { ...it, selected } : it,
+				ready.includes(it) ? { ...it, selected } : it,
 			),
 		);
 
-	function revise(key: string, op: WorkspaceOp) {
-		void update(
-			() => plan(patched(key, { op }), key),
-			() =>
-				setDraft({
-					...draft,
-					entries: patched(key, { error: PREVIEW_FAILED }),
-				}),
-		);
-	}
-
-	function pick({ item, key }: PendingPick, personId: string) {
-		const op = resolveAmbiguous(item, personId);
-		const added = entryOf(key, op, {
-			diff: [],
-			index: 0,
-			kind: op.kind,
-			status: "blocked",
-			target: "",
-		});
-		void update(
-			async () => {
-				const next = await plan([...draft.entries, added], key);
-				setPending((list) => list.filter((p) => p.key !== key));
-				return next;
-			},
-			() =>
-				setPending((list) =>
-					list.map((p) =>
-						p.key === key ? { ...p, error: PREVIEW_FAILED } : p,
-					),
-				),
+	function canRepick(entry: ProposalEntry) {
+		if (completed(entry) || bound.has(entry.key)) return false;
+		const group = groupByKey.get(entry.key);
+		if (!group)
+			return entry.op.kind === "record_touch" && Boolean(actions.lookup);
+		return (
+			group[0]?.key === entry.key &&
+			group.every(({ key }) => {
+				const other = byKey.get(key);
+				return !other || !completed(other);
+			})
 		);
 	}
 
@@ -196,10 +280,19 @@ export function CopilotProposalCard({
 			const { digest, entries } = current;
 			const batch = entries.filter(included);
 			if (!digest) return;
+			const keys = batch.map((it) => it.key);
+			if (
+				retry.current?.digest !== digest ||
+				retry.current.batch.keys.join() !== keys.join()
+			) {
+				retry.current = { digest, batch: { id: crypto.randomUUID(), keys } };
+			}
 			const outcome = await actions.commit(
 				batch.map((it) => it.op),
 				digest,
+				retry.current.batch,
 			);
+			retry.current = null;
 			if (outcome.status !== "committed") {
 				const latest = withPreviews(entries, batch, outcome.plan.items);
 				setDraft({
@@ -211,14 +304,18 @@ export function CopilotProposalCard({
 				});
 				return setProblem(CHANGED);
 			}
-			setReceipts(
-				new Map(
-					outcome.result.receipts.flatMap((r) => {
-						const it = batch[r.index];
-						return it ? [[it.key, r] as const] : [];
-					}),
-				),
+			const receipts = new Map(
+				outcome.result.receipts.map((r) => [batch[r.index]?.key, r]),
 			);
+			setDraft({
+				digest: null,
+				entries: entries.map((it) => {
+					const receipt = receipts.get(it.key);
+					return receipt
+						? { ...it, receipt, selected: false, confirmed: false }
+						: it;
+				}),
+			});
 			actions.refresh();
 		} catch (error) {
 			setProblem(
@@ -257,7 +354,7 @@ export function CopilotProposalCard({
 	}
 	return (
 		<section
-			aria-label="待确认的操作"
+			aria-label={done ? "操作结果" : "待确认的操作"}
 			className="flex flex-col overflow-hidden rounded-lg border border-border-secondary bg-container shadow-(--elevation-sm)"
 		>
 			<div className="flex min-h-10 items-center justify-between gap-2 border-border-secondary border-b bg-fill-quaternary px-3 py-1.5">
@@ -266,7 +363,9 @@ export function CopilotProposalCard({
 						{done ? "操作结果" : "待确认的操作"}
 					</Text>
 					<Text size="xs" type="tertiary">
-						共 {draft.entries.length + pending.length} 项
+						{finished > 0 && !done
+							? `已处理 ${finished} 项 · 待处理 ${rows.length - finished} 项`
+							: `共 ${rows.length} 项`}
 					</Text>
 				</div>
 				{!done && ready.length > 1 && (
@@ -281,48 +380,80 @@ export function CopilotProposalCard({
 				)}
 			</div>
 			<div className="flex max-h-80 flex-col gap-3 overflow-y-auto p-3">
-				{draft.entries.length > 0 && (
-					<ul className="flex flex-col gap-3">
-						{draft.entries.map((it) => (
-							<ProposalItem
-								disabled={busy}
-								done={done}
-								item={it}
-								key={it.key}
-								onConfirm={(confirmed) =>
-									choose(it.key, { confirmed, selected: true })
-								}
-								onRevise={(op) => revise(it.key, op)}
-								onSelect={(selected) => choose(it.key, { selected })}
-								receipt={receipts?.get(it.key)}
-							/>
-						))}
-					</ul>
+				{!done && proposal.privateOmitted && (
+					<Text size="xs" type="secondary">
+						已省略部分个人信息。需要保留联系方式时，请从原话中选取。
+					</Text>
 				)}
-				{!done &&
-					pending.map((entry) => (
-						<AmbiguousItem
-							disabled={busy}
-							entry={entry}
-							key={entry.key}
-							onPick={(personId) => pick(entry, personId)}
-						/>
-					))}
+				<ul className="flex flex-col gap-3">
+					{rows.map(({ key }) => {
+						const source = sourceOf(proposal, key, sourceText);
+						const it = byKey.get(key);
+						const error = failure?.key === key ? failure.message : undefined;
+						if (it && picking !== key)
+							return (
+								<ProposalItem
+									source={source}
+									disabled={
+										locked ||
+										picking !== undefined ||
+										(editing !== undefined && editing !== key)
+									}
+									editing={editing === key}
+									onEdit={(active) => setEditing(active ? key : undefined)}
+									item={it}
+									error={error}
+									key={key}
+									onConfirm={(confirmed) =>
+										choose(key, { confirmed, selected: true })
+									}
+									onRevise={(op) => save({ key, op })}
+									onRetry={() => reselect(draft.entries, key)}
+									onRepick={canRepick(it) ? () => setPicking(key) : undefined}
+									onRemove={() => save({ key, remove: true })}
+									onSelect={(selected) => choose(key, { selected })}
+								/>
+							);
+						const group = groupByKey.get(key);
+						if (!it && group?.[0]?.key !== key) return null;
+						return (
+							<AmbiguousItem
+								source={source}
+								lookup={actions.lookup}
+								disabled={it ? locked : busy}
+								group={group ?? []}
+								replacing={it}
+								onCancel={() => {
+									setPicking(undefined);
+									setFailure(undefined);
+								}}
+								onRemove={(key) => save({ key, remove: true })}
+								error={
+									group?.some((row) => row.key === failure?.key)
+										? failure?.message
+										: error
+								}
+								key={key}
+								onPick={(personId) => save({ key, personId })}
+							/>
+						);
+					})}
+				</ul>
 				{problem && (
 					<Text as="p" className="text-error" size="sm">
 						{problem}
 					</Text>
 				)}
 			</div>
-			{!done && draft.entries.length > 0 && (
+			{!done && draft.entries.length > finished && (
 				<div className="flex flex-wrap items-center justify-end gap-2.5 border-border-secondary border-t bg-fill-quaternary px-3 py-2.5">
-					{pending.length > 0 && (
+					{pendingCount > 0 && (
 						<Text className="me-auto" size="xs" type="secondary">
-							另有 {pending.length} 项未选定人员，本次不执行
+							另有 {pendingCount} 项未选定人员，本次不执行
 						</Text>
 					)}
 					<Button
-						disabled={chosen.length === 0 || planning}
+						disabled={chosen.length === 0 || busy}
 						loading={committing}
 						onClick={() => void commit()}
 						size="small"

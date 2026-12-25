@@ -1,0 +1,11 @@
+{
+	"revision": "7216b6a3b897ef903d4b1ba367ae6fb95b0fa5e4",
+	"files": {
+		"int8/model_int8.onnx": "0a070d3113615e33ba3b84d6bd486f663a377c04c4b056e7381732179f51832a",
+		"int8/model_int8.onnx_data": "0ba34216ceead01e0ae2dfd8e46d52b67e7aee80b04f722d9b758613a91c0067",
+		"int8/tokenizer.json": "0cf3b235ef125658015a6c8026a5fe6f28088bf825101a990ec18a10200feef4",
+		"int8/config.json": "2c20003590d642e273c03c4c7c82d9849fa75f64bf29a71ec0a0c9a20ba4a150",
+		"LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+		"licenses/MiniLM-MIT.txt": "904dc4d8749877f1dba1cda48200d2462dccbeb7c134d5e4ef6fa75e0198c8fe"
+	}
+}

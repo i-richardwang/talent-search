@@ -121,7 +121,7 @@ async function waitFor<T>(
 	}
 }
 
-async function ask(text: string) {
+async function ask(text: string, userMessageId?: number) {
 	await act(async () =>
 		root.render(
 			<Routed
@@ -141,7 +141,7 @@ async function ask(text: string) {
 	});
 	const stream = await waitFor(() => streams[0], "没有发出提问");
 	assert.equal(stream.method, "POST");
-	await stream.send(1, { type: "session", session: SESSION });
+	await stream.send(1, { type: "session", session: SESSION, userMessageId });
 	return stream;
 }
 
@@ -304,4 +304,84 @@ test("刷新或从链接进到首页的某段对话：按地址选中它；点�
 		"清掉的对话没有被地址又选回来",
 	);
 	assert.equal(host.querySelector(".ui-app-workspace-stage > section"), null);
+});
+
+test("新发的话可立即展开出处，同一份提议续办只剩最新入口", async () => {
+	const text = "合成甲，明天再聊。";
+	const first = await ask(text, 101);
+	const settled = (id: number, originId?: number): CopilotStreamEvent => ({
+		type: "settled",
+		message: {
+			id,
+			sessionId: SESSION.id,
+			role: "assistant",
+			status: "done",
+			text: "请确认",
+			activities: [],
+			searches: [],
+			createdAt: SESSION.createdAt,
+			proposal: {
+				originId,
+				operations: [
+					{
+						kind: "record_touch",
+						personId: "SYNTH-A",
+						touch: { touched: null, notes: "明天再聊" },
+					},
+				],
+				previews: [
+					{
+						kind: "record_touch",
+						index: 0,
+						target: "合成甲",
+						status: "ready",
+						diff: [],
+					},
+				],
+				ambiguous: [],
+				digest: null,
+				sources: { "op-0": { messageId: 101, start: 0, end: 3 } },
+			},
+		},
+	});
+	await first.send(2, settled(102));
+	await first.drop();
+	assert.equal(host.querySelector("blockquote")?.textContent, text);
+	await act(async () => {
+		workspace?.requestCopilot({ kind: "ask", text: "继续处理剩下的" });
+	});
+	const next = await waitFor(() => streams[1], "未发出续办");
+	await next.send(1, { type: "session", session: SESSION, userMessageId: 103 });
+	await next.send(2, settled(104, 102));
+	await next.drop();
+	assert.equal(host.querySelectorAll('[aria-label="待确认的操作"]').length, 1);
+	assert.equal(host.querySelectorAll("blockquote").length, 1);
+	assert.equal(host.querySelector("blockquote")?.textContent, text);
+	await act(async () => {
+		workspace?.requestCopilot({ kind: "ask", text: "剩下的都不用记了" });
+	});
+	const cancel = await waitFor(() => streams[2], "没有发送撤回请求");
+	await cancel.send(1, {
+		type: "session",
+		session: SESSION,
+		userMessageId: 105,
+	});
+	await cancel.send(2, {
+		type: "settled",
+		replacedMessageId: 104,
+		message: {
+			id: 106,
+			sessionId: SESSION.id,
+			role: "assistant",
+			status: "done",
+			text: "待办已撤回",
+			activities: [],
+			searches: [],
+			proposal: null,
+			createdAt: SESSION.createdAt,
+		},
+	});
+	await cancel.drop();
+	assert.equal(host.querySelectorAll('[aria-label="待确认的操作"]').length, 0);
+	assert.match(seen() ?? "", /待办已撤回/);
 });

@@ -189,6 +189,7 @@ async function understandTurn(
 			base,
 			record,
 			rootTurnId: row.rootTurnId,
+			privateTerms: row.privateTerms,
 			said: [rawText, ...past.flatMap((turn) => turn.said ?? [])],
 		}),
 		signal,

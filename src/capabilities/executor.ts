@@ -11,18 +11,21 @@ import {
 	zoneAllows,
 } from "#/kernel/trust-zones";
 import {
-	ambiguousSchema,
+	type AmbiguousDraft,
 	COMMAND_LABEL,
-	COPILOT_AMBIGUOUS_MAX,
 	type CommandKind,
 	type CommandOp,
 	type CommitOutcome,
 	type CommitReceipt,
 	type CommitResult,
-	type CopilotAmbiguous,
+	type DraftUpdate,
+	draftClearField,
+	draftMemberFields,
+	draftTouchFields,
 	type OperationPlan,
 	type OperationPreviewItem,
 	type OpOf,
+	proposalKey,
 	type Submitted,
 	WORKSPACE_OPS_MAX,
 	type WorkspaceOp,
@@ -46,7 +49,7 @@ import {
 import { moduleEnabled } from "#/platform/runtime/deployment";
 import { COMMANDS, QUERIES } from "./catalog";
 import { failureMessage } from "./errors";
-import { lockFollowing } from "./pool/person-touches";
+import { lockFollowing, lockTouches } from "./pool/person-touches";
 import type {
 	AnyQuery,
 	AuditPolicy,
@@ -273,8 +276,13 @@ export function operationsSchemaFor(actor: Actor, channel: Channel) {
 }
 
 export type ProposalInput = {
-	operations?: WorkspaceOp[];
-	ambiguous?: CopilotAmbiguous[];
+	resume?: "new" | number;
+	rows: (
+		| { op: WorkspaceOp; ref?: string }
+		| { draft: AmbiguousDraft; reason: string; ref?: string }
+		| DraftUpdate
+		| { key: string; remove: true }
+	)[];
 };
 
 export function proposeSchemaFor(
@@ -285,24 +293,51 @@ export function proposeSchemaFor(
 		available.map((command) => commandInput(command, "copilot")),
 	);
 	if (!union) return null;
-	const drafts = available.flatMap((command) =>
-		command.ambiguousDraft ? [command.ambiguousDraft] : [],
+	const drafts = unionOf(
+		available.flatMap((command) =>
+			command.ambiguousDraft ? [command.ambiguousDraft] : [],
+		),
 	);
-	const ambiguous = drafts.length ? ambiguousSchema(drafts) : z.never();
+	const ref = z
+		.string()
+		.regex(/^\[\[M[1-9]\d*\]\]$/)
+		.optional();
+	const touch = actor.abilities["pool:operate"];
+	const fields = {
+		...(touch && draftTouchFields),
+		...(actor.abilities["list:write"] && draftMemberFields),
+	};
+	const row = z.union([
+		z.strictObject({ op: union, ref }),
+		...(drafts
+			? [
+					z.strictObject({
+						draft: drafts,
+						reason: z.string().trim().min(1).max(200),
+						ref,
+					}),
+				]
+			: []),
+		z.strictObject({ key: proposalKey, remove: z.literal(true) }),
+		z.strictObject({
+			key: proposalKey,
+			personId: z.string().min(1).max(64).optional(),
+			set: z.strictObject(fields).optional(),
+			...(touch && {
+				clear: z.array(draftClearField).min(1).max(3).optional(),
+			}),
+		}),
+	]);
 	return z
-		.object({
-			operations: z.array(union).max(WORKSPACE_OPS_MAX).optional(),
-			ambiguous: z.array(ambiguous).max(COPILOT_AMBIGUOUS_MAX).optional(),
+		.strictObject({
+			resume: z.union([z.literal("new"), z.int().positive()]).optional(),
+			rows: z
+				.array(row)
+				.max(WORKSPACE_OPS_MAX, `单次最多整理 ${WORKSPACE_OPS_MAX} 项操作`),
 		})
 		.refine(
-			(v) => Boolean(v.operations?.length || v.ambiguous?.length),
-			"operations 与 ambiguous 至少一项不能为空",
-		)
-		.refine(
-			(v) =>
-				(v.operations?.length ?? 0) + (v.ambiguous?.length ?? 0) <=
-				WORKSPACE_OPS_MAX,
-			`单次最多整理 ${WORKSPACE_OPS_MAX} 项操作`,
+			(v) => v.rows.length > 0 || typeof v.resume === "number",
+			"请说明要整理的内容",
 		) as unknown as z.ZodType<ProposalInput>;
 }
 
@@ -351,7 +386,7 @@ async function attempt(
 }
 
 /** 操作里点到的人：被拒绝的操作也会在说明里露出对方姓名，预检的访问记录要把他们算上。 */
-function referencedPeople(value: unknown, found = new Set<string>()) {
+export function referencedPeople(value: unknown, found = new Set<string>()) {
 	if (Array.isArray(value)) {
 		for (const item of value) referencedPeople(item, found);
 		return found;
@@ -360,7 +395,10 @@ function referencedPeople(value: unknown, found = new Set<string>()) {
 	for (const [key, inner] of Object.entries(value)) {
 		if (key === "personId" && typeof inner === "string") found.add(inner);
 		else if (key === "people" && Array.isArray(inner)) {
-			for (const id of inner) if (typeof id === "string") found.add(id);
+			for (const item of inner) {
+				if (typeof item === "string") found.add(item);
+				else referencedPeople(item, found);
+			}
 		} else referencedPeople(inner, found);
 	}
 	return found;
@@ -399,6 +437,10 @@ async function lockSubjects(tx: PoolClient, ops: readonly WorkspaceOp[]) {
 	await tx.query(
 		"select from sourcing_list where id=any($1::text[]) order by id for no key update",
 		[lists],
+	);
+	await lockTouches(
+		tx,
+		ops.flatMap((op) => ("touchId" in op ? [op.touchId] : [])),
 	);
 }
 
@@ -658,10 +700,19 @@ export async function commitWithin(
 	actor: Actor,
 	channel: Channel,
 	input: unknown,
-	{ expectedDigest, idempotencyKey, via = channel }: CommitOptions = {},
+	{
+		expectedDigest,
+		idempotencyKey,
+		via = channel,
+		replayOnly,
+		itemKeys,
+	}: CommitOptions & {
+		replayOnly?: boolean;
+		itemKeys?: readonly string[];
+	} = {},
 ): Promise<Committed> {
 	const ops = batchSchema(channel).parse(input);
-	const opsHash = sha256(ops);
+	const opsHash = sha256(itemKeys ? { itemKeys, ops } : ops);
 	if (idempotencyKey !== undefined) {
 		const receipts = await replayOf(tx, actor, idempotencyKey, opsHash);
 		if (receipts)
@@ -672,6 +723,7 @@ export async function commitWithin(
 				afterCommit: [],
 			};
 	}
+	if (replayOnly) throw new IdempotencyConflict();
 	await tx.query("savepoint commit_batch");
 	const done = await perform(tx, actor, channel, ops);
 	const plan = { items: done.items, digest: digestOf(actor, ops, done.items) };

@@ -206,6 +206,7 @@ export function answerCorpusStep(step: CorpusStep) {
 }
 
 export type CopilotTurn = {
+	body: string;
 	tools: string[];
 	system: string;
 	users: string[];
@@ -411,6 +412,7 @@ function startModelServer() {
 						return;
 					}
 					const step = await copilotStep({
+						body,
 						tools: request.tools.map((t) => t.function.name),
 						system: messages.find((m) => m.role === "system")?.content ?? "",
 						users,
@@ -638,6 +640,10 @@ export async function setup() {
 	}
 
 	const modelServer = await startModelServer();
+	const { setPiiDetectorForTests } = await import("#/platform/ai/pii-guard");
+	const restoreDetector = setPiiDetectorForTests(async (texts) =>
+		texts.map(() => []),
+	);
 	process.env.LLM_BASE_URL = modelServer.url;
 	process.env.LLM_MODEL = "fake";
 	delete process.env.LLM_ASSESS_TIMEOUT_MS;
@@ -670,6 +676,7 @@ export async function setup() {
 	return async function teardown() {
 		const { pool } = await import("#/platform/db");
 		await pool.end();
+		restoreDetector();
 		await modelServer.close();
 		await isolated.close();
 	};

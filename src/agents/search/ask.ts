@@ -21,11 +21,11 @@ const ASK_PEOPLE_DEFAULT = 15;
 /** 核验只占用这么久：到点就交付已确认的人，余下的计入没看完，不让用户在对话里干等。 */
 const VERIFY_BUDGET_MS = 30_000;
 
-/**
- * 替用户发起一次 AI 搜索。搜索理解只拿到这一句需求本身：对话与页面上下文都不交过去；
- * 之后读经历、下结论时发给模型的内容由 blindRedactors 按人员的结构化字段去掉姓名与工号。
- */
-export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
+/** 只有助手能交来本轮签发的原话引用。搜索者看原词，理解与核验按搜索链里的保护范围取值。 */
+export function askSearch(
+	verifyBudgetMs: number = VERIFY_BUDGET_MS,
+	bindings?: (query: string) => ReadonlyMap<string, string>,
+) {
 	return defineQuery({
 		id: "search.ask",
 		toolName: "ask_search",
@@ -46,14 +46,19 @@ export function askSearch(verifyBudgetMs: number = VERIFY_BUDGET_MS) {
 		}),
 		run: async (
 			actor,
-			{ query, fromTurnId, limit },
+			{ query: sentence, fromTurnId, limit },
 			{ signal, progress, artifact, origin },
 		) => {
+			const terms = bindings?.(sentence);
+			const query = terms?.size
+				? sentence.replace(/\[\[M[1-9]\d*\]\]/g, (ref) => terms.get(ref) ?? ref)
+				: sentence;
 			const { turnId, compile } = await createTurn(
 				actor.id,
 				{ kind: "sentence", text: query },
 				origin,
 				fromTurnId,
+				terms && [...terms.values()],
 			);
 			artifact?.("search", {
 				turnId,

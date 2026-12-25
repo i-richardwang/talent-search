@@ -70,6 +70,7 @@ async function profileFor(
 	reference: string,
 	listId: string | undefined,
 	pool: boolean,
+	includeAuthorId: boolean,
 ) {
 	const store = drizzle(client);
 	const identity =
@@ -118,7 +119,7 @@ async function profileFor(
 		};
 	const owner = await ownerFor(client, row);
 	const sources = await sourcesFor(store, person.personId);
-	const touches = await touchesFor(store, person.personId);
+	const touches = await touchesFor(store, person.personId, includeAuthorId);
 	const interviews = await interviewsFor(store, person.personId);
 	return { person, owner, educations, interviews, sources, touches };
 }
@@ -180,6 +181,7 @@ async function educationsFor(
 }
 
 type DetailOptions = {
+	includeAuthorId?: boolean;
 	listId?: string;
 	/** 查看者看不了外部人才库时不读跟进人、原件、联系与面试记录。 */
 	pool?: boolean;
@@ -199,7 +201,7 @@ export function personDetail(
 export async function personDetailIn(
 	client: PoolClient,
 	reference: string,
-	{ listId, pool = true }: DetailOptions = {},
+	{ listId, pool = true, includeAuthorId = false }: DetailOptions = {},
 ) {
 	const store = drizzle(client);
 	const profile = await profileFor(
@@ -207,6 +209,7 @@ export async function personDetailIn(
 		reference,
 		listId,
 		pool && moduleEnabled("pool"),
+		includeAuthorId,
 	);
 	if (!profile) return null;
 	const timeline = await store

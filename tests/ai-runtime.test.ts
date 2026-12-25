@@ -10,6 +10,9 @@ process.env.LLM_MODEL = "fake";
 for (const key of ["COPILOT_BASE_URL", "COPILOT_MODEL"])
 	delete process.env[key];
 
+const { WorkspacePrivacy } = await import("#/platform/ai/workspace-privacy");
+const { setPiiDetectorForTests } = await import("#/platform/ai/pii-guard");
+setPiiDetectorForTests(async (texts) => texts.map(() => []));
 const { leadingObject } = await import("#/platform/ai/repair");
 const {
 	faultOf,
@@ -754,6 +757,7 @@ test("确定性校验不过时把拒收理由交还模型修正，第二份合�
 	]);
 	const value = await runStructured({
 		profile: "copilot",
+		privacy: new WorkspacePrivacy(),
 		zone: "workspace",
 		instructions: "给一个正数",
 		prompt: "给个数",
@@ -781,6 +785,7 @@ test("信任区不符的调用一次请求都不发", async () => {
 	await assert.rejects(
 		runStructured({
 			profile: "copilot",
+			privacy: new WorkspacePrivacy(),
 			zone: "blind" as "workspace",
 			instructions: "x",
 			prompt: "x",
@@ -802,6 +807,7 @@ const draft = (
 ) =>
 	runStructured({
 		profile: "copilot",
+		privacy: new WorkspacePrivacy(),
 		zone: "workspace",
 		instructions: "给一个正数",
 		prompt: "给个数",
@@ -1300,6 +1306,7 @@ describe("模型调用的度量", () => {
 		}) as typeof fetch;
 		const outcome = await runAgent({
 			profile: "copilot",
+			privacy: new WorkspacePrivacy(),
 			zone: "workspace",
 			instructions: "x",
 			prompt: "x",

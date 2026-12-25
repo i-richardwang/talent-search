@@ -16,6 +16,7 @@ import {
 	resolveDeployment,
 } from "#/kernel/modules";
 import { THINKING_PARAMS } from "#/platform/ai/endpoint";
+import { probePiiGuard } from "#/platform/ai/pii-guard";
 import {
 	borrowedTier,
 	type Endpoint,
@@ -100,6 +101,7 @@ export type FilesFacts = {
 export type Probes = {
 	database(url: string, catalog: string): Promise<DatabaseFacts>;
 	files(dir: string): Promise<FilesFacts>;
+	pii(env: Env): Promise<boolean>;
 	/** 会真的调用模型并花费用量：只在 --probe-ai 时给出，不给就不测。 */
 	model?(profile: ModelProfile): Promise<ModelFacts>;
 };
@@ -292,7 +294,7 @@ export function diagnoseFiles(dir: string, facts: FilesFacts): Check {
 		: check("fail", label, `${dir} 不存在，且 ${facts.base} 不可写，无法创建`);
 }
 
-/** 工作台区的端点会把当前账号可见的姓名与联系纪要发出去：借用低档端点时如实说明，生产环境须指向合规可信端点。 */
+/** 即使在本地遮蔽了身份，业务内容仍然敏感。 */
 function workspaceEndpoint(env: Env) {
 	const model = `已配置，模型 ${profileModel("copilot", env)}`;
 	const borrowed = borrowedTier(env);
@@ -419,19 +421,32 @@ async function moduleChecks(
 			),
 		);
 	}
-	if (modules.copilot)
-		checks.push(
-			attempt(moduleName("copilot"), () =>
-				profileConfigured("copilot", env)
-					? check("ok", moduleName("copilot"), workspaceEndpoint(env))
-					: check(
-							"warn",
-							moduleName("copilot"),
-							"已启用但没有可用的模型端点，页面不显示AI 助手入口；请配置 COPILOT_* 或 LLM_*",
-						),
-			),
+	if (modules.copilot) {
+		const endpoint = attempt(moduleName("copilot"), () =>
+			profileConfigured("copilot", env)
+				? check("ok", moduleName("copilot"), workspaceEndpoint(env))
+				: check(
+						"warn",
+						moduleName("copilot"),
+						"已启用但没有可用的模型端点，页面不显示AI 助手入口；请配置 COPILOT_* 或 LLM_*",
+					),
 		);
-	else {
+		checks.push(endpoint);
+		if (endpoint.level === "ok")
+			checks.push(
+				(await probes.pii(env))
+					? check(
+							"ok",
+							"本地个人信息保护",
+							"AstrLink Guard 已通过校验并加载（离线 CPU）",
+						)
+					: check(
+							"fail",
+							"本地个人信息保护",
+							"本地识别模型不可用，AI 助手和联系纪要整理会停止发送。请检查 TALENT_PII_DIR 并运行 bun run pii:install",
+						),
+			);
+	} else {
 		const leftover = configuredKeys(env, "COPILOT_");
 		if (leftover.length > 0)
 			checks.push(
@@ -631,7 +646,11 @@ async function modelChecks(
 	);
 }
 
-const PROBES: Probes = { database: probeDatabase, files: probeFiles };
+const PROBES: Probes = {
+	database: probeDatabase,
+	files: probeFiles,
+	pii: probePiiGuard,
+};
 
 export async function runDoctor(
 	env: Env,

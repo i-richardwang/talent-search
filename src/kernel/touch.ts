@@ -10,12 +10,19 @@ export const TOUCH_INTENTS = [
 
 export type TouchIntent = (typeof TOUCH_INTENTS)[number];
 
+const note = z.string().trim().max(2000, "联系备注不能超过 2000 字");
+const details = z.strictObject({
+	touched: z.iso.date().nullable(),
+	intent: z.enum(TOUCH_INTENTS).nullish(),
+	nextFollowUp: z.iso.date().nullish(),
+	notes: note,
+});
+
 const fields = z
 	.object({
-		touched: z.iso.date().nullable().default(null),
-		intent: z.enum(TOUCH_INTENTS).nullish(),
-		nextFollowUp: z.iso.date().nullish(),
-		notes: z.string().trim().max(2000).default(""),
+		...details.shape,
+		touched: details.shape.touched.default(null),
+		notes: note.default(""),
 	})
 	.refine(
 		(t) => !t.touched || !t.nextFollowUp || t.nextFollowUp >= t.touched,
@@ -34,6 +41,34 @@ export const touchSchema = fields.refine(hasContent, "请至少填写一项联�
 export const optionalTouchSchema = fields.transform((touch) =>
 	hasContent(touch) ? touch : null,
 );
+
+// 修改时缺席的值保留原样。日期先后和内容非空须在合并后判断。
+const changes = details.partial().extend({
+	appendNotes: note.min(1).optional(),
+});
+export type TouchChange = z.infer<typeof changes>;
+const hasChanges = (value: TouchChange) =>
+	Object.values(value).some((field) => field !== undefined);
+export const touchChangeSchema = changes
+	.refine(hasChanges, "请填写要修改的内容")
+	.refine(
+		(t) => t.notes === undefined || t.appendNotes === undefined,
+		"不能同时替换和追加联系备注",
+	);
+export const copilotTouchChange = changes
+	.omit({ notes: true })
+	.refine(hasChanges, "请填写要修改的内容");
+
+export function changedTouchFields(before: Touch, after: Touch): TouchChange {
+	return {
+		...(before.touched !== after.touched && { touched: after.touched }),
+		...(before.intent !== after.intent && { intent: after.intent }),
+		...(before.nextFollowUp !== after.nextFollowUp && {
+			nextFollowUp: after.nextFollowUp,
+		}),
+		...(before.notes !== after.notes && { notes: after.notes }),
+	};
+}
 
 export type TouchEntry = {
 	id: number;

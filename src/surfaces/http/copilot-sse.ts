@@ -75,9 +75,17 @@ export async function handleCopilotStream(request: Request): Promise<Response> {
 			return new Response("找不到这段对话", { status: 404 });
 		// 对话历史只认库里存的：请求里只取最新一句话，带来的其他消息一概不用。
 		input.data.messages = resumeConversation(existing?.messages ?? [], text);
-		const { session, follow } = await startCopilotRun(actor, input.data, text);
+		const { session, follow, userMessageId } = await startCopilotRun(
+			actor,
+			input.data,
+			text,
+		);
 		return runEventStream(request, (send, signal) => follow(0, send, signal), {
-			prelude: { type: "session", session } satisfies CopilotStreamEvent,
+			prelude: {
+				type: "session",
+				session,
+				userMessageId,
+			} satisfies CopilotStreamEvent,
 		});
 	} catch (error) {
 		return new Response(failureMessage(error), {
