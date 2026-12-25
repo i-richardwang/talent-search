@@ -9,7 +9,7 @@ export type BlindIdentity = {
 };
 
 /** 首尾是英文或数字的登记值按整词匹配，工号 1024 不会连带遮掉正文里的 10245。 */
-function exactValue(value: string): string {
+export function exactValue(value: string): string {
 	const lead = /^[a-z0-9]/i.test(value) ? "(?<![a-z0-9])" : "";
 	const tail = /[a-z0-9]$/i.test(value) ? "(?![a-z0-9])" : "";
 	return `${lead}${escapeRegExp(value)}${tail}`;

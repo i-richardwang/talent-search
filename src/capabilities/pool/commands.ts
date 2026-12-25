@@ -4,6 +4,7 @@ import { TOUCH_INTENTS } from "#/kernel/touch";
 import {
 	AMBIGUOUS_DRAFT,
 	COMMAND_LABEL,
+	copilotReviseTouchOp,
 	deleteSourceOp,
 	deleteTouchOp,
 	recordTouchOp,
@@ -39,6 +40,15 @@ export const recordTouch = defineCommand({
 				op.takeover,
 			);
 			const { touch } = op;
+			const ownerNotice =
+				owner === "taken"
+					? `将从 ${subject.ownerName} 手中接管跟进`
+					: subject.ownerId !== null && subject.ownerId !== actor.id
+						? `跟进人仍是 ${subject.ownerName}`
+						: undefined;
+			const repeat = subject.sameDay
+				? "你已为此人登记过同一天的联系，请核对是否为另一次沟通"
+				: undefined;
 			return {
 				status: "applied",
 				target,
@@ -56,13 +66,9 @@ export const recordTouch = defineCommand({
 						: change("跟进人", subject.ownerName || null, actor.name)),
 				],
 				people: [op.personId],
-				needsConfirm,
-				warning:
-					owner === "taken"
-						? `将从 ${subject.ownerName} 手中接管跟进`
-						: subject.ownerId !== null && subject.ownerId !== actor.id
-							? `跟进人仍是 ${subject.ownerName}`
-							: undefined,
+				needsConfirm:
+					needsConfirm && [needsConfirm, repeat].filter(Boolean).join("，"),
+				warning: [ownerNotice, repeat].filter(Boolean).join("，") || undefined,
 				message: "已登记联系",
 				result: undefined,
 			};
@@ -79,25 +85,19 @@ export const reviseTouch = defineCommand({
 	ability: "pool:operate",
 	effect: "mutate",
 	channels: ["ui", "copilot", "mcp"],
-	input: reviseTouchOp,
-	guide:
-		"revise_touch 修改自己登记过的联系（touchId 取自人员资料里 canEdit 为真的记录、touch）",
+	input: (channel) =>
+		channel === "copilot" ? copilotReviseTouchOp : reviseTouchOp,
+	guide: (channel) =>
+		`revise_touch 修改自己登记过的联系，touchId 取自人员资料里 canEdit 为真的记录。touch 只写用户要求变更的内容，未提及的保留原值。明确要清空 touched、intent 或 nextFollowUp 时才填 null。用 appendNotes 追加新的沟通内容，${channel === "copilot" ? "不要复述、替换或清空原备注" : "用 notes 替换备注，两者互斥"}。`,
 	execute: async (tx, actor, op) => {
-		const { personId, before, changed } = await targeting(
-			touchTarget(op.touchId),
-			() => changeTouchIn(tx, actor.id, op.touchId, op.touch),
+		const { personId, diff } = await targeting(touchTarget(op.touchId), () =>
+			changeTouchIn(tx, actor.id, op.touchId, op.touch),
 		);
-		const after = op.touch;
 		return {
-			status: changed ? "applied" : "skipped",
+			status: diff.length ? "applied" : "skipped",
 			target: `${await personLabelIn(tx, actor.id, personId)}的联系记录`,
-			diff: [
-				...change("联系日期", before.touched, after.touched),
-				...change("求职意向", before.intent, after.intent),
-				...change("下次跟进", before.nextFollowUp, after.nextFollowUp),
-				...change("联系备注", before.notes || null, after.notes || null),
-			],
-			message: changed ? "已修改联系记录" : "联系记录没有变化",
+			diff,
+			message: diff.length ? "已修改联系记录" : "联系记录没有变化",
 			people: [personId],
 			result: personId,
 		};
@@ -113,13 +113,13 @@ export const deleteTouch = defineCommand({
 	channels: ["ui"],
 	input: deleteTouchOp,
 	execute: async (tx, actor, op) => {
-		const { personId } = await targeting(touchTarget(op.touchId), () =>
+		const { personId, diff } = await targeting(touchTarget(op.touchId), () =>
 			changeTouchIn(tx, actor.id, op.touchId, null),
 		);
 		return {
 			status: "applied",
 			target: `${await personLabelIn(tx, actor.id, personId)}的联系记录`,
-			diff: change("联系记录", "1 条", null),
+			diff,
 			message: "已删除联系记录",
 			people: [personId],
 			result: personId,

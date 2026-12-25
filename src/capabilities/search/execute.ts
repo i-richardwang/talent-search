@@ -204,6 +204,7 @@ async function fetchVerdicts(
 	store: DbExecutor,
 	seeking: readonly Seeking[],
 	hits: ReadonlyMap<number, Hits>,
+	version: string,
 	personIds?: readonly string[],
 ): Promise<Map<number, Map<number, SegmentVerdict>>> {
 	const out = new Map<number, Map<number, SegmentVerdict>>();
@@ -219,7 +220,7 @@ async function fetchVerdicts(
 		if (seek.patterns.length === 0)
 			open.push(sql`
 				select ${cond}::int as cond, split_part(v.input_key, ':', 2) as content, v.output
-				from conclusion v where v.kind = 'assess' and v.fn_version = ${rubricVersion()}
+				from conclusion v where v.kind = 'assess' and v.fn_version = ${version}
 					and ${underCriterion(seek.criterion)} and v.output is not null`);
 		else if (ids)
 			listed.push(sql`
@@ -234,7 +235,7 @@ async function fetchVerdicts(
 		}>(sql`
 			with wanted as materialized (${sql.join(listed, sql` union all `)})
 			select w.cond, w.id, v.output from wanted w
-			join conclusion v on v.kind = 'assess' and v.fn_version = ${rubricVersion()}
+			join conclusion v on v.kind = 'assess' and v.fn_version = ${version}
 				and v.input_key = w.key
 			where v.output is not null`);
 		for (const { cond, id, output } of rows) add(cond, id, output);
@@ -1052,7 +1053,13 @@ async function readyIn(
 		}
 		seeking.push({ cond, seek });
 	}
-	const verdicts = await fetchVerdicts(store, seeking, hits, personIds);
+	const verdicts = await fetchVerdicts(
+		store,
+		seeking,
+		hits,
+		rubricVersion(spec),
+		personIds,
+	);
 	const all = spec.conditions.map((condition, cond): Compiled | null => {
 		const where = wheres[cond];
 		if (!where || problems[cond]) return null;

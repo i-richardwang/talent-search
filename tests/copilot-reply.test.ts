@@ -5,9 +5,48 @@ import {
 	type CopilotStoredMessage,
 	type CopilotStreamEvent,
 	copilotEventOf,
+	cutReply,
 	foldCopilotEvents,
 	settleReply,
 } from "#/kernel/workspace-ops";
+
+test("人员引用按正文的 UTF-16 下标接续，停止、重置、重新定稿时不遗留旧下标", () => {
+	const reply = foldCopilotEvents([
+		{ type: "text", text: "  🌿" },
+		{
+			type: "text",
+			text: "合成甲",
+			refs: [{ start: 0, end: 3, personId: "S-A" }],
+		},
+		{
+			type: "text",
+			text: "与合成甲。",
+			refs: [{ start: 1, end: 4, personId: "S-B" }],
+		},
+	]);
+	assert.deepEqual(reply.refs, [
+		{ start: 4, end: 7, personId: "S-A" },
+		{ start: 8, end: 11, personId: "S-B" },
+	]);
+	const stopped = cutReply(reply, "stopped", "已停止");
+	assert.equal(stopped.text, "🌿合成甲与合成甲。\n已停止");
+	assert.deepEqual(stopped.refs, [
+		{ start: 2, end: 5, personId: "S-A" },
+		{ start: 6, end: 9, personId: "S-B" },
+	]);
+	assert.deepEqual(
+		foldCopilotEvents([{ type: "interrupted" }], reply).refs,
+		stopped.refs,
+	);
+	assert.deepEqual(
+		foldCopilotEvents([{ type: "text-reset" }], reply),
+		foldCopilotEvents([]),
+	);
+	assert.equal(
+		settleReply(reply, { status: "done", text: "结束" }).refs,
+		undefined,
+	);
+});
 
 const EVENTS: CopilotStreamEvent[] = [
 	{ type: "text", text: "先查一下。" },

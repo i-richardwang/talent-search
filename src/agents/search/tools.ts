@@ -8,6 +8,9 @@ import {
 } from "#/capabilities/search/discover";
 import { probe as probeQuery, type Whole } from "#/capabilities/search/execute";
 import { findPhrases } from "#/capabilities/search/search";
+import { SearchTerms } from "#/capabilities/search/terms";
+import { assessmentSpec } from "#/capabilities/search/verdict";
+import { DomainError } from "#/kernel/errors";
 import { internalWordsIn } from "#/kernel/internal-words";
 import type { Overflow } from "#/kernel/search/empty";
 import {
@@ -24,6 +27,7 @@ import {
 	identityKey,
 	isLegacy,
 	type QueryCondition,
+	readDraft,
 	readWhereDraft,
 	type SearchSpec,
 	type WhereDraft,
@@ -159,6 +163,7 @@ type Refused = Pick<WhereDraft, "label" | "mode"> & { problem: string };
 async function lowered(
 	written: Submission["conditions"],
 	base: readonly QueryCondition[],
+	terms?: SearchTerms,
 ): Promise<{ drafts: DraftCondition[]; refused: Refused[] }> {
 	const ids = new Set(written.map((c) => c.id));
 	const room =
@@ -178,8 +183,18 @@ async function lowered(
 			continue;
 		}
 		const read = await conditionFromWhere(draft.value);
-		if (read.ok) drafts.push(read.condition);
-		else refuse(read.problem);
+		if (!read.ok) refuse(read.problem);
+		else if (!terms) drafts.push(read.condition);
+		else {
+			try {
+				const bound = readDraft(terms.bind(read.condition));
+				if (bound.ok) drafts.push(bound.value);
+				else refuse(bound.problem);
+			} catch (error) {
+				if (!(error instanceof DomainError)) throw error;
+				refuse(error.message);
+			}
+		}
 	}
 	return { drafts, refused };
 }
@@ -221,9 +236,24 @@ async function checkSubmission(
 	base: readonly QueryCondition[],
 	rootTurnId: string,
 	said: string,
+	terms?: SearchTerms,
 ): Promise<Checked> {
-	const { drafts, refused } = await lowered(submitted.conditions, base);
-	const result = understood(drafts, submitted.note, base);
+	const { drafts, refused } = await lowered(submitted.conditions, base, terms);
+	let note = submitted.note;
+	if (terms && note) {
+		try {
+			note = terms.map(note, true);
+		} catch (error) {
+			if (!(error instanceof DomainError)) throw error;
+			return {
+				result: understood(drafts, null, base),
+				hard: [{ kind: "form", subject: null, message: error.message }],
+				soft: [],
+			};
+		}
+	}
+	const result = understood(drafts, note, base);
+	if (terms) result.spec = assessmentSpec(result.spec, terms.values);
 	const table = result.spec.conditions;
 	const known = new Set(base.map(identityKey));
 	const isNew = (c: QueryCondition) => !known.has(identityKey(c));
@@ -298,13 +328,18 @@ export function agentTools({
 	record,
 	rootTurnId,
 	said = [],
+	privateTerms,
 }: {
 	base: readonly QueryCondition[];
+	privateTerms?: readonly string[] | null;
 	record: (step: TraceStep) => Promise<void>;
 	rootTurnId: string;
 	/** HR 在这次搜索里说过的话；其中的词可以原样出现在给 HR 看的文字里。 */
 	said?: readonly string[];
 }) {
+	const terms = privateTerms?.length
+		? new SearchTerms(privateTerms)
+		: undefined;
 	const spoken = [...said, ...base.map((c) => c.label)].join("\n");
 	let last: {
 		submitted: Submission;
@@ -335,7 +370,9 @@ export function agentTools({
 			inputSchema: discoverInput,
 			execute: async (input, { abortSignal }) => {
 				abortSignal?.throwIfAborted();
-				const match = normalizeMatch(input.match);
+				const names = normalizeMatch(input.match);
+				const match = terms ? terms.lookup(names, "name") : names;
+				if ("problem" in match) return { kind: "problem" as const, ...match };
 				const discovery = await once(
 					JSON.stringify([
 						"discover",
@@ -363,7 +400,9 @@ export function agentTools({
 			}),
 			execute: async ({ patterns }, { abortSignal }) => {
 				abortSignal?.throwIfAborted();
-				const inputs = normalizeMatch(patterns);
+				const raw = normalizeMatch(patterns);
+				const inputs = terms ? terms.lookup(raw, "regex") : raw;
+				if ("problem" in inputs) return [inputs];
 				const found = await once(
 					JSON.stringify(["find", ...inputs.toSorted()]),
 					() => findPhrases({ chain: rootTurnId }, inputs),
@@ -383,7 +422,7 @@ export function agentTools({
 			inputSchema: z.object({ conditions: submissionSchema.shape.conditions }),
 			execute: async ({ conditions }, { abortSignal }) => {
 				abortSignal?.throwIfAborted();
-				const { drafts, refused } = await lowered(conditions, base);
+				const { drafts, refused } = await lowered(conditions, base, terms);
 				abortSignal?.throwIfAborted();
 				const { spec } = understood(drafts, null, base);
 				// 缓存键需包含 label 与停用状态，防止改标签或启停后命中旧响应
@@ -393,7 +432,7 @@ export function agentTools({
 					contentKey(c),
 				]);
 				const tried = await once(JSON.stringify(["probe", key]), () =>
-					trial(spec, rootTurnId),
+					trial(assessmentSpec(spec, terms?.values), rootTurnId),
 				);
 				abortSignal?.throwIfAborted();
 				await record({
@@ -419,6 +458,7 @@ export function agentTools({
 						base,
 						rootTurnId,
 						spoken,
+						terms,
 					);
 					abortSignal?.throwIfAborted();
 					const problems = resubmitted
@@ -441,6 +481,7 @@ export function agentTools({
 	};
 	return {
 		base,
+		terms,
 		tools,
 		passed: () => last?.passed ?? false,
 		/** 步数耗尽时交回末次提交：找不到人也是合法的结果，照样发布；有硬错误的不发布，没理解成要如实说。 */

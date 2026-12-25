@@ -117,3 +117,11 @@ export function maskContactText(text: string, contacts?: Partial<Contacts>) {
 export function cleanContactText(text: string, contacts?: Partial<Contacts>) {
 	return replaceContacts(text.normalize("NFKC"), contacts, "").trim();
 }
+
+/** 调用方已做 NFKC 规范化，坐标与本地识别器一致。 */
+export function contactRanges(text: string) {
+	return Array.from(text.matchAll(CONTACT_TEXT), (match) => ({
+		start: match.index,
+		end: match.index + match[0].length,
+	}));
+}

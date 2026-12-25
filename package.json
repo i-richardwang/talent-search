@@ -24,6 +24,7 @@
     "db:upgrade-specs": "bun --env-file=.env.local scripts/upgrade-search-specs.ts",
     "db:studio": "bun --env-file=.env.local --bun drizzle-kit studio",
     "auth:user": "bun --env-file=.env.local scripts/auth-user.ts",
+    "pii:install": "bun --no-env-file scripts/install-pii.ts",
     "doctor": "bun --env-file=.env.local scripts/doctor.ts",
     "format": "biome check --write",
     "check": "biome check",

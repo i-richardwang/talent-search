@@ -19,6 +19,7 @@ docker run -d --name talent-pg \
 cp .env.example .env.local
 # 编辑 .env.local：配置数据库、按需配置模型端点，并用 `openssl rand -base64 32` 生成 BETTER_AUTH_SECRET
 bun install
+bun run pii:install      # 启用站内助手时，先安装 uv，再以服务账号执行一次
 bun run db:migrate
 bun run doctor           # 按当前部署形态核对配置、迁移状态、数据库与模型端点
 bun run auth:user create --username admin --name 管理员 --role admin --org 示例科技
@@ -123,7 +124,19 @@ bun run derive --refresh-align --limit 100   # 刷新旧版本对齐结果
 
 ### 站内 AI 助手（`copilot`）
 
-在首页以外的页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存，窄屏切换抽屉），也可用 `⌘K` 快捷菜单直接交代需求。首页只有主输入框这一个入口：交代需求后对话在页面中间展开（地址为 `/?chat=<对话编号>`，刷新后仍在），搜出名单后页面换到 `/s/$turnId`、助手回到右栏接着同一条回复。助手运行基于统一的数据库租约与只追加事件表（`run` / `run_event`），经 `POST /api/copilot`（上限 512 KiB）原子建会话并流式推送，`GET /api/copilot?sessionId=...&afterSeq=...` 支持刷新、断线与跨实例续流，`DELETE /api/copilot?sessionId=...` 显式取消，**无需粘性路由**。助手会话严格归属当前标签页，不跨标签页干扰其他工作区。搜人请求调用 `ask_search` 切入 `/s/$turnId` 活画布，写操作经真事务回滚预检输出含前后对照的确认卡片，用户确认后与审计及幂等回执同一事务提交。
+可以一次粘贴多人的沟通记录。点回复中的姓名可查看档案，重名时也可以用工号、公司或岗位查找。选定的人保存在本人私有对话里，同一处提及派生的操作共用人选。登记前还可以改选，已经执行其中一项后人选固定。
+
+可以一次交代「第一位先不定下次时间，第二位换成当前这位，第三条不用记了，再加一条昨天的联系」。手动保存的修改、选定的人和加入备注的联系方式都留在本人私有草稿里，勾选状态只在当前页面保留。移除待办不会删除已登记的记录。
+
+可以先确认一部分，之后说「继续处理剩下的」。同一份待办会移到最新回复中，已完成项保留回执。另起一份待办不影响前一份。同一天同一个人有多次联系时会提醒，仍可以分别登记。
+
+站内助手和单人联系草稿都会先在应用服务器本地识别个人信息。可以展开「查看完整原话」，结合上下文确认联系方式属于该人后再点选加入备注。助手不会自动回填号码、邮箱或微信。修改已有记录只提交变化，助手只能追加备注。完整修改或清空原备注请在人员档案中操作。
+
+原话仍保存在本人私有会话中。识别可能漏报或误报，公司、职位和经历也可能间接识别个人，生产环境仍须配置独立合规端点。误判为人名的公司或岗位，可以在联系草稿和搜索条件里恢复。助手发起搜索时，模型只看到受保护词的引用，应用在本地代入原词。后续追问、重试和经历核验也会遮蔽这些词。未配置查询理解时，助手仍可按关键词查找。独立搜索框、离线 PDF 解析和个人 MCP 沿用各自的数据规则。
+
+**本地识别器**使用 [AstrLink Guard](https://huggingface.co/QuantumNous/astrlink-guard) 0.1.3 INT8。安装时需要联网，`bun run pii:install` 使用 uv 准备独立 Python 环境并校验固定版本权重，运行时只用本地 CPU。若要自定义目录，在安装前导出绝对路径 `TALENT_PII_DIR`，服务进程需使用相同路径。非容器部署还须保留 `scripts/pii/`。默认 Docker 镜像包含识别器。无需助手的部署可以用 `docker build --target app -t talent-search .` 跳过识别器下载。这个镜像没有自带识别器，启用助手前应改回默认镜像或挂载完整运行环境。运行 `bun run doctor` 检查。识别器不可用时停止相关模型请求，仍可手工登记。
+
+在首页以外的页面点右上角助手开关或按 `⌘J` / `Ctrl+J` 展开非模态右栏（桌面端与候选人详情同屏共存，窄屏切换抽屉），也可用 `⌘K` 快捷菜单直接交代需求。首页只有主输入框这一个入口：交代需求后对话在页面中间展开（地址为 `/?chat=<对话编号>`，刷新后仍在），搜出名单后页面换到 `/s/$turnId`、助手回到右栏接着同一条回复。助手运行基于统一的数据库租约与只追加事件表（`run` / `run_event`），经 `POST /api/copilot`（上限 512 KiB）原子建会话并流式推送，`GET /api/copilot?sessionId=...&afterSeq=...` 支持刷新、断线与跨实例续流，`DELETE /api/copilot?sessionId=...` 显式取消，**无需粘性路由**。助手会话严格归属当前标签页，不跨标签页干扰其他工作区。自然语言搜人调用 `ask_search` 切入 `/s/$turnId` 活画布，写操作经真事务回滚预检输出含前后对照的确认卡片，用户确认后与审计及幂等回执同一事务提交。
 
 ### 搜索编译与经历核验
 
@@ -182,6 +195,7 @@ codex mcp add talent-search --url https://<站点>/api/mcp/workspace --bearer-to
 | `LLM_VERIFY_CONCURRENCY` / `LLM_ASSESS_CONCURRENCY` | 否 | 每次核验的并发请求数（默认 `4`）与整个进程的核验请求并发上限（默认 `8`） |
 | `EXTRACT_BASE_URL` / `EXTRACT_MODEL` | 否 | `blind` 区：经历抽取（需 `tool_choice=required`）；对齐与整理默认复用 |
 | `ALIGN_BASE_URL` / `ALIGN_MODEL` / `REVIEW_MODEL` | 否 | `blind` 区：序列对齐与词表整理独立端点/模型覆盖 |
+| `TALENT_PII_DIR` | 否 | 本地识别器安装目录，默认 `~/.cache/talent-search/pii` |
 | `COPILOT_BASE_URL` / `COPILOT_MODEL` | 否 | `workspace` 区：整理助手与联系纪要草稿（未配时回退 `LLM_*`，生产须配独立合规端点） |
 | `RESUME_BASE_URL` / `RESUME_MODEL` / `TALENT_FILES_DIR` | 否 | `offline-pii` 区：离线视觉 PDF 解析与原件目录（仅 `pool`，绝不回退其他端点） |
 | `DERIVE_MODE` / `DERIVE_TOKEN` / `REVIEW_JUDGE` / `REVIEW_TOKEN` | 否 | 外部解析/整理开关与独立鉴权令牌 |

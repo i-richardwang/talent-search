@@ -1,4 +1,9 @@
-import { useMatchRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import {
+	Link,
+	useMatchRoute,
+	useNavigate,
+	useRouter,
+} from "@tanstack/react-router";
 import {
 	ChevronRightIcon,
 	CircleAlertIcon,
@@ -41,9 +46,13 @@ import {
 	COPILOT_MESSAGE_CHARS,
 	type CopilotActivity,
 	type CopilotPageContext,
+	type CopilotRef,
 	type CopilotSearch,
 } from "#/kernel/workspace-ops";
-import { previewWorkspaceOps } from "#/surfaces/rpc/workspace-functions";
+import {
+	findCopilotCandidates,
+	previewWorkspaceOps,
+} from "#/surfaces/rpc/workspace-functions";
 import { useCopilotSession } from "../-lib/copilot-session";
 import { useOpenSession } from "../-lib/home-chat";
 import { ASSISTANT_WIDTH } from "../-lib/nav-prefs";
@@ -175,6 +184,7 @@ function SearchCard({
 
 function Reply({
 	text,
+	refs,
 	activities,
 	searches,
 	since,
@@ -182,6 +192,7 @@ function Reply({
 	onShow,
 }: {
 	text: string;
+	refs?: CopilotRef[];
 	activities: CopilotActivity[] | null;
 	searches: CopilotSearch[] | null;
 	since: number;
@@ -234,7 +245,28 @@ function Reply({
 					</p>
 				)
 			)}
-			{text && <Markdown compact>{text}</Markdown>}
+			{text && (
+				<Markdown
+					compact
+					links={false}
+					spans={refs?.map(({ start, end, personId }) => ({
+						start,
+						end,
+						node: (
+							<Link
+								key={start}
+								to="/p/$personId"
+								params={{ personId }}
+								preload={false}
+							>
+								{text.slice(start, end)}
+							</Link>
+						),
+					}))}
+				>
+					{text}
+				</Markdown>
+			)}
 			{searches?.length ? (
 				<div className="flex flex-col gap-1.5">
 					{searches.map((search) => (
@@ -329,7 +361,7 @@ export function GlobalRightPanel({
 				void navigate({ to: "/", search: { chat: id }, replace: true });
 		},
 	);
-	const { chat, pending, busy, loading, error } = session;
+	const { chat, pending, busy, saving, loading, error } = session;
 	const request = workspace?.request;
 	const consume = useEffectEvent(() => {
 		if (!request) return;
@@ -343,12 +375,13 @@ export function GlobalRightPanel({
 		if (
 			!visible ||
 			!request ||
-			(request.kind === "ask" && (busy || (!request.fresh && loading)))
+			(request.kind === "ask" &&
+				(busy || saving || (!request.fresh && loading)))
 		)
 			return;
 		consume();
 		requestAnimationFrame(() => input.current?.focus());
-	}, [request, visible, busy, loading]);
+	}, [request, visible, busy, saving, loading]);
 	const count = chat.messages.length;
 	const latestId = visible
 		? String(pending?.startedAt ?? chat.messages.at(-1)?.id ?? "")
@@ -436,6 +469,7 @@ export function GlobalRightPanel({
 							<div className="flex flex-col gap-2" key={message.id}>
 								<Reply
 									text={message.text}
+									refs={message.refs}
 									searches={message.searches}
 									activities={message.activities}
 									at={at}
@@ -446,16 +480,33 @@ export function GlobalRightPanel({
 								/>
 								{message.proposal && (
 									<CopilotProposalCard
+										disabled={busy || saving}
 										proposal={message.proposal}
+										sourceText={(id) =>
+											chat.messages.find(
+												(m) => m.role === "user" && m.id === id,
+											)?.text
+										}
 										actions={{
+											edit: (change) =>
+												session.edit(
+													message.sessionId,
+													message.id,
+													message.proposal?.revision ?? 0,
+													change,
+												),
+											lookup: (q, signal) =>
+												findCopilotCandidates({ data: { q }, signal }),
 											preview: (operations) =>
 												previewWorkspaceOps({ data: { operations } }),
-											commit: (operations, digest) =>
+											commit: (operations, digest, batch) =>
 												session.commit(
 													message.sessionId,
 													message.id,
+													message.proposal?.revision ?? 0,
 													operations,
 													digest,
+													batch,
 												),
 											refresh: () => void router.invalidate(),
 										}}
@@ -477,7 +528,7 @@ export function GlobalRightPanel({
 				)}
 				onSubmit={(e) => {
 					e.preventDefault();
-					if (!draft.trim() || busy || loading) return;
+					if (!draft.trim() || busy || saving || loading) return;
 					void session.send(draft);
 					setDraft("");
 				}}
@@ -527,7 +578,7 @@ export function GlobalRightPanel({
 						right={
 							<ChatInputSend
 								aria-label="发送"
-								disabled={!draft.trim() || loading}
+								disabled={!draft.trim() || saving || loading}
 								loading={busy}
 								onStop={session.stop}
 							/>

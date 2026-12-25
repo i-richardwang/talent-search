@@ -3,6 +3,8 @@ import { toast } from "#/components/ui/toast";
 import { useWorkspaceContext } from "#/components/workspace-context";
 import { localDate } from "#/kernel/format";
 import {
+	type CopilotBatch,
+	type CopilotDraftChange,
 	type CopilotPageContext,
 	type CopilotReply,
 	type CopilotSessionDetail,
@@ -15,6 +17,7 @@ import {
 	type WorkspaceOp,
 } from "#/kernel/workspace-ops";
 import {
+	editCopilotProposal,
 	loadCopilotSession,
 	recordCopilotCommit,
 } from "#/surfaces/rpc/workspace-functions";
@@ -97,6 +100,7 @@ export function useCopilotSession(
 	latest.current = { onSearch, changed, onSessionCreated };
 	const [chat, setChat] = useState(empty);
 	const [pending, setPending] = useState<LiveReply | null>(null);
+	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
 	const [loadFailed, setLoadFailed] = useState(false);
 	const running = useRef<Reader | null>(null);
@@ -149,7 +153,18 @@ export function useCopilotSession(
 					if (signal.aborted) return;
 					if (event.type === "session") {
 						reader.id = event.session.id;
-						setChat((prev) => ({ ...prev, summary: event.session }));
+						setChat((prev) => ({
+							summary: event.session,
+							messages: prev.messages.map((m) =>
+								m.id === -startedAt && event.userMessageId
+									? {
+											...m,
+											id: event.userMessageId,
+											sessionId: event.session.id,
+										}
+									: m,
+							),
+						}));
 						if (!inputSessionId) {
 							workspace?.selectSession(event.session.id);
 							latest.current.onSessionCreated?.(event.session.id);
@@ -159,12 +174,23 @@ export function useCopilotSession(
 					}
 					const started = live.searches.length;
 					const ended = endedMessage(event, live, reader.id ?? "", startedAt);
+					const replaced =
+						event.type === "settled" ? event.replacedMessageId : undefined;
 					live = foldCopilotEvents([event], live);
 					if (ended)
 						setChat((prev) => ({
 							...prev,
 							messages: [
-								...prev.messages.filter((m) => m.id !== ended.id),
+								...prev.messages
+									.filter((m) => m.id !== ended.id)
+									.map((m) =>
+										m.id === replaced ||
+										(ended.proposal?.originId &&
+											m.proposal &&
+											(m.proposal.originId ?? m.id) === ended.proposal.originId)
+											? { ...m, proposal: null }
+											: m,
+									),
 								ended,
 							],
 						}));
@@ -247,20 +273,52 @@ export function useCopilotSession(
 		return () => request.abort();
 	}, [active, version]);
 
+	async function edit(
+		sessionId: string,
+		messageId: number,
+		revision: number,
+		change: CopilotDraftChange,
+	) {
+		setSaving(true);
+		try {
+			const proposal = await editCopilotProposal({
+				data: { sessionId, messageId, revision, change },
+			});
+			setChat((prev) => ({
+				...prev,
+				messages: prev.messages.map((m) =>
+					m.sessionId === sessionId &&
+					m.id === messageId &&
+					m.proposal &&
+					(m.proposal.revision ?? 0) === revision
+						? { ...m, proposal }
+						: m,
+				),
+			}));
+			void changed(sessionId);
+		} finally {
+			setSaving(false);
+		}
+	}
+
 	async function commit(
 		sessionId: string,
 		messageId: number,
+		revision: number,
 		operations: WorkspaceOp[],
 		digest: string,
+		batch: CopilotBatch,
 	) {
+		setSaving(true);
 		let halted = false;
 		try {
 			const outcome = await recordCopilotCommit({
-				data: { digest, messageId, operations, sessionId },
+				data: { batch, digest, messageId, revision, operations, sessionId },
 			});
 			halted = outcome.status !== "committed";
 			return outcome;
 		} finally {
+			setSaving(false);
 			if (!halted) {
 				reloadChat();
 				void changed(sessionId);
@@ -270,7 +328,7 @@ export function useCopilotSession(
 
 	function send(text: string, fresh = false) {
 		const said = text.trim();
-		if (!said || running.current || (!fresh && loading)) return;
+		if (!said || running.current || saving || (!fresh && loading)) return;
 		const base = fresh ? empty : chat;
 		const sessionId = base.summary?.id;
 		if (fresh) workspace?.selectSession(null);
@@ -304,9 +362,11 @@ export function useCopilotSession(
 		chat: loading ? empty : chat,
 		pending,
 		busy: Boolean(pending),
+		saving,
 		loading,
 		error,
 		commit,
+		edit,
 		send,
 		stop,
 	};

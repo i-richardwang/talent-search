@@ -12,11 +12,17 @@ import { toast } from "#/components/ui/toast";
 import type { TouchTakeover } from "#/kernel/candidates";
 import { localDate } from "#/kernel/format";
 import { protectedNotice, STATUS_FIELD } from "#/kernel/person-status";
-import { type Touch, type TouchEntry, touchSchema } from "#/kernel/touch";
+import {
+	changedTouchFields,
+	type Touch,
+	type TouchEntry,
+	touchSchema,
+} from "#/kernel/touch";
 import { draftTouch, reviseTouch } from "#/surfaces/rpc/talent-functions";
 import { saveTouch } from "./confirmed-writes";
 import type { CurrentOwner } from "./person-owner";
 import { DayText, IntentTag } from "./person-status";
+import { SourceQuote } from "./source-quote";
 import { emptyTouch, TouchFields } from "./touch-fields";
 import { Alert } from "./ui/alert";
 import { Checkbox } from "./ui/checkbox";
@@ -33,7 +39,7 @@ export function PersonTouches({
 	today: string;
 	canRecord: boolean;
 }) {
-	const [editing, setEditing] = useState<number | null>(null);
+	const [editing, setEditing] = useState<TouchEntry | null>(null);
 	if (!items.length)
 		return (
 			<Empty
@@ -49,11 +55,11 @@ export function PersonTouches({
 		<section aria-label="联系记录" className="flex flex-col gap-2">
 			{items.map((entry) => (
 				<ContactRecord
-					disabled={editing !== null && editing !== entry.id}
-					editing={editing === entry.id}
+					disabled={editing !== null && editing.id !== entry.id}
+					initial={editing?.id === entry.id ? editing.touch : undefined}
 					entry={entry}
 					key={entry.id}
-					setEditing={(open) => setEditing(open ? entry.id : null)}
+					setEditing={(open) => setEditing(open ? entry : null)}
 					today={today}
 				/>
 			))}
@@ -180,7 +186,7 @@ export function TouchForm({
 								setValue(await draftFromMemo(memo, localDate(new Date())));
 								setMode("confirm");
 							} catch {
-								toast.error("未能生成草稿，可重试或手动填写");
+								toast.error("未能生成草稿，原话已保留，可切换为手动填写");
 							} finally {
 								setBusy(false);
 							}
@@ -236,6 +242,14 @@ export function TouchForm({
 				</div>
 			)}
 
+			{draftFromMemo && mode !== "memo" && memo.trim() && (
+				<SourceQuote
+					text={memo}
+					notes={value.notes}
+					disabled={busy}
+					onChange={(notes) => setValue({ ...value, notes })}
+				/>
+			)}
 			<TouchFields
 				disabled={busy}
 				error={contact.error?.issues[0]?.message}
@@ -264,22 +278,25 @@ export function TouchForm({
 
 function ContactRecord({
 	entry,
-	editing,
+	initial,
 	setEditing,
 	disabled,
 	today,
 }: {
 	entry: TouchEntry;
-	editing: boolean;
+	initial?: Touch;
 	setEditing: (open: boolean) => void;
 	disabled: boolean;
 	today: string;
 }) {
 	const { touch } = entry;
+	const editing = initial !== undefined;
 	const router = useRouter();
 
 	async function revise(next: Touch | null) {
-		await reviseTouch({ data: { id: entry.id, touch: next } });
+		const changes = next && changedTouchFields(initial ?? touch, next);
+		if (changes === null || Object.keys(changes).length)
+			await reviseTouch({ data: { id: entry.id, touch: changes } });
 		setEditing(false);
 		await router.invalidate();
 	}
@@ -336,7 +353,7 @@ function ContactRecord({
 			{editing ? (
 				<Block padding={12} variant="filled">
 					<TouchForm
-						initial={touch}
+						initial={initial}
 						onCancel={() => setEditing(false)}
 						save={async (next) => {
 							await revise(next);

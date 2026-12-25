@@ -95,7 +95,6 @@ export async function loadVerificationPlan(
 		selection.mode === "people"
 			? { personIds: named(selection.personIds) }
 			: { choose: choose(selection) };
-	const version = rubricVersion();
 	const planned = await withCorpusSnapshot(
 		{ account: ownerId },
 		async (store) => {
@@ -111,15 +110,21 @@ export async function loadVerificationPlan(
 			const segments = await readSegments(store, [
 				...new Set(people.flatMap((p) => p.claims.flatMap(pendingIn))),
 			]);
-			return { ready: true as const, people, segments };
+			return {
+				ready: true as const,
+				privateTerms: turn.privateTerms,
+				version: rubricVersion(turn.spec),
+				people,
+				segments,
+			};
 		},
 	);
 	if (!planned?.ready) return planned;
 	const { people, segments } = planned;
-	const texts = await segmentTexts(segments);
+	const texts = await segmentTexts(segments, planned.privateTerms);
 	return {
 		ready: true,
-		version,
+		version: planned.version,
 		window,
 		settled,
 		people: people.map(({ personId, claims }) => ({

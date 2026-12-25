@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { ownerMutation, touchTakeover } from "./candidates";
-import { DomainError } from "./errors";
 import { PEOPLE_BATCH_MAX } from "./paging";
 import { isTerminalEvent, type RunEvent } from "./run";
 import {
@@ -15,7 +14,12 @@ import {
 	memberStageSchema,
 	personIdSchema,
 } from "./sourcing-list";
-import { touchSchema } from "./touch";
+import {
+	copilotTouchChange,
+	TOUCH_INTENTS,
+	touchChangeSchema,
+	touchSchema,
+} from "./touch";
 
 /**
  * 写操作的同构契约：界面、站内 AI 助手与外部 MCP 都按这里的结构表达同一组命令。
@@ -35,7 +39,10 @@ export const recordTouchOp = z.object({
 export const reviseTouchOp = z.object({
 	kind: z.literal("revise_touch"),
 	touchId: z.int().positive(),
-	touch: touchSchema,
+	touch: touchChangeSchema,
+});
+export const copilotReviseTouchOp = reviseTouchOp.extend({
+	touch: copilotTouchChange,
 });
 
 export const createListOp = z.object({
@@ -234,7 +241,8 @@ export const COPILOT_PAGES = [
 export const COPILOT_SELECTED_MAX = PEOPLE_BATCH_MAX;
 export const COPILOT_MESSAGES_MAX = 12;
 export const COPILOT_MESSAGE_CHARS = 16000;
-export const COPILOT_AMBIGUOUS_MAX = 10;
+export const COPILOT_SEARCHES_MAX = 10;
+export const COPILOT_CANDIDATES_MAX = 15;
 export const SEARCH_TITLE_MAX = 200;
 
 const pickedPerson = z.object({
@@ -276,15 +284,17 @@ export const AMBIGUOUS_DRAFT = {
 	}),
 } as const;
 export type AmbiguousKind = keyof typeof AMBIGUOUS_DRAFT;
-type AmbiguousDraft = z.infer<(typeof AMBIGUOUS_DRAFT)[AmbiguousKind]>;
+export type AmbiguousDraft = z.infer<(typeof AMBIGUOUS_DRAFT)[AmbiguousKind]>;
 
 /** 按给定草稿构造重名待选项结构；AI 助手按账号可用的命令裁剪草稿种类。 */
 export function ambiguousSchema<D extends z.ZodObject>(drafts: readonly D[]) {
 	const [first, ...rest] = drafts;
 	if (!first) throw new Error("重名待选项至少需要一种操作草稿");
 	return z.object({
+		groupKey: z.string().trim().min(1).max(64).optional(),
 		reason: z.string().trim().min(1).max(200),
-		candidates: z.array(ambiguousCandidate).min(2).max(COPILOT_AMBIGUOUS_MAX),
+		candidates: z.array(ambiguousCandidate).max(COPILOT_CANDIDATES_MAX),
+		truncated: z.boolean().optional(),
 		draft: z.discriminatedUnion("kind", [first, ...rest]),
 	});
 }
@@ -300,22 +310,67 @@ export const copilotSearch = z.object({
 /** 这一轮里替用户发起的搜索，界面给出打开结果的入口。 */
 export type CopilotSearch = z.infer<typeof copilotSearch>;
 
+/** 服务端已解析的人名，按所在正文的 UTF-16 下标记录左闭右开区间。 */
+const copilotRef = z.object({
+	start: z.int().nonnegative(),
+	end: z.int().positive(),
+	personId: personIdSchema,
+});
+export type CopilotRef = z.infer<typeof copilotRef>;
+
+export const proposalKey = z.string().regex(/^(?:(?:op|pick)-\d{1,2}|r\d+)$/);
+const proposalKeys = z.array(proposalKey).max(WORKSPACE_OPS_MAX);
+export type CopilotResume = {
+	messageId: number;
+	revision: number;
+	keys: string[];
+};
+
+export const copilotDraftChange = z.union([
+	z.strictObject({ key: proposalKey, op: workspaceOp }),
+	z.strictObject({ key: proposalKey, personId: personIdSchema }),
+	z.strictObject({ key: proposalKey, remove: z.literal(true) }),
+]);
+export type CopilotDraftChange = z.infer<typeof copilotDraftChange>;
+
+export const draftTouchFields = {
+	touched: z.iso.date().optional(),
+	nextFollowUp: z.iso.date().optional(),
+	intent: z.enum(TOUCH_INTENTS).optional(),
+	appendNotes: z.string().trim().min(1).max(2000).optional(),
+};
+export const draftMemberFields = {
+	stage: memberStageSchema.optional(),
+	note: memberNoteSchema.min(1).optional(),
+};
+export const draftClearField = z.enum(["touched", "intent", "nextFollowUp"]);
+export type DraftUpdate = {
+	key: string;
+	personId?: string;
+	set?: z.infer<
+		z.ZodObject<typeof draftTouchFields & typeof draftMemberFields>
+	>;
+	clear?: z.infer<typeof draftClearField>[];
+};
+
 export const copilotMessage = z.object({
 	role: z.enum(["user", "assistant"]),
 	text: z.string().trim().min(1).max(COPILOT_MESSAGE_CHARS),
+	refs: z.array(copilotRef).optional(),
 	/** 携带本轮整理出的操作及是否已执行，供多轮追问增量增删改。 */
 	proposal: z
 		.object({
+			messageId: z.int().positive().optional(),
+			revision: z.int().nonnegative().optional(),
+			keys: proposalKeys.optional(),
 			operations: z.array(workspaceOp).max(WORKSPACE_OPS_MAX),
-			ambiguous: z
-				.array(copilotAmbiguous)
-				.max(COPILOT_AMBIGUOUS_MAX)
-				.optional(),
+			ambiguous: z.array(copilotAmbiguous).max(WORKSPACE_OPS_MAX).optional(),
+			completed: z.array(workspaceOp).max(WORKSPACE_OPS_MAX).optional(),
 			committed: commitCounts.optional(),
 		})
 		.optional(),
 	/** 携带本轮发起的搜索，供多轮追问沿原链补充条件或直接读取结果。 */
-	searches: z.array(copilotSearch).max(COPILOT_AMBIGUOUS_MAX).optional(),
+	searches: z.array(copilotSearch).max(COPILOT_SEARCHES_MAX).optional(),
 });
 export type CopilotMessage = z.infer<typeof copilotMessage>;
 
@@ -333,13 +388,10 @@ export const copilotTurnInput = z.object({
 });
 export type CopilotTurnInput = z.infer<typeof copilotTurnInput>;
 
-export function resolveAmbiguous(
-	item: CopilotAmbiguous,
+export function bindPerson(
+	draft: AmbiguousDraft,
 	personId: string,
 ): WorkspaceOp {
-	if (!item.candidates.some((c) => c.personId === personId))
-		throw new DomainError("请从候选人中选择");
-	const draft: AmbiguousDraft = item.draft;
 	switch (draft.kind) {
 		case "record_touch":
 		case "list_upsert_member":
@@ -353,7 +405,20 @@ export function resolveAmbiguous(
 	}
 }
 
+const proposalSource = z.object({
+	messageId: z.int().nonnegative(),
+	start: z.int().nonnegative(),
+	end: z.int().positive(),
+});
+export type CopilotProposalSource = z.infer<typeof proposalSource>;
+
 const copilotProposal = z.object({
+	nextRow: z.int().positive().optional(),
+	revision: z.int().nonnegative().optional(),
+	originId: z.int().positive().optional(),
+	keys: proposalKeys.optional(),
+	sources: z.record(proposalKey, proposalSource).optional(),
+	privateOmitted: z.literal(true).optional(),
 	operations: z.array(workspaceOp),
 	previews: z.array(operationPreview),
 	/** 整批操作的预检指纹；没有可执行的操作时为 null。 */
@@ -361,12 +426,106 @@ const copilotProposal = z.object({
 	ambiguous: z.array(copilotAmbiguous),
 });
 export type CopilotProposal = z.infer<typeof copilotProposal>;
+export const copilotBatch = z.object({
+	id: z.uuid(),
+	keys: proposalKeys.min(1),
+});
+export type CopilotBatch = z.infer<typeof copilotBatch>;
 export const copilotStoredProposal = copilotProposal.extend({
+	ambiguous: z.array(
+		copilotAmbiguous.extend({
+			selectedPersonId: personIdSchema.optional(),
+			boundBy: proposalKey.optional(),
+			preview: operationPreview.optional(),
+		}),
+	),
+	completed: z
+		.array(
+			z.object({ key: proposalKey, op: workspaceOp, receipt: commitReceipt }),
+		)
+		.optional(),
 	committedOps: workspaceOps.optional(),
 	committed: commitCounts.optional(),
 	receipts: z.array(commitReceipt).optional(),
 });
 export type CopilotStoredProposal = z.infer<typeof copilotStoredProposal>;
+
+export function proposalPerson(op: WorkspaceOp) {
+	if ("personId" in op) return op.personId;
+	if (op.kind === "set_owner" && "personId" in op.mutation)
+		return op.mutation.personId;
+}
+
+/** 旧提议的整条纪要无法区分用户要清空和模型漏填。 */
+export function obsoleteRevision(op: WorkspaceOp) {
+	return op.kind === "revise_touch" && op.touch.notes !== undefined;
+}
+
+/** 存储按是否需要选人分组，展示与对话始终沿用用户最初的行序。 */
+export function inDraftOrder<T extends { key: string | undefined }>(rows: T[]) {
+	const order = (key?: string) =>
+		key?.startsWith("r") ? Number(key.slice(1)) : 0;
+	return rows.sort((a, b) => order(a.key) - order(b.key));
+}
+
+/** 同一处提及可以派生多项操作；其中一项确认后，其余项只能沿用这个人。 */
+export function proposalRows(proposal: CopilotStoredProposal) {
+	const pickKey = (i: number) =>
+		proposal.keys?.[proposal.operations.length + i] ?? `pick-${i}`;
+	const completed = new Map(proposal.completed?.map((it) => [it.key, it]));
+	const bound = new Map<string, string>();
+	for (const [i, item] of proposal.ambiguous.entries()) {
+		const done = completed.get(pickKey(i));
+		const id = done ? proposalPerson(done.op) : item.selectedPersonId;
+		if (item.groupKey && id) bound.set(item.groupKey, id);
+	}
+	return inDraftOrder([
+		...proposal.operations.map((op, i) => {
+			const key = proposal.keys?.[i] ?? `op-${i}`;
+			return {
+				key,
+				op,
+				item: undefined,
+				preview: proposal.previews[i],
+				done: completed.get(key),
+			};
+		}),
+		...proposal.ambiguous.map((item, i) => {
+			const key = pickKey(i);
+			const id =
+				item.selectedPersonId ?? (item.groupKey && bound.get(item.groupKey));
+			const done = completed.get(key);
+			const op = done?.op ?? (id ? bindPerson(item.draft, id) : undefined);
+			return { key, op, item, preview: item.preview, done };
+		}),
+	]);
+}
+
+function remainingRows(proposal: CopilotStoredProposal) {
+	const rows =
+		proposal.committed || proposal.committedOps
+			? []
+			: proposalRows(proposal).filter(
+					(row) => !row.done && !(row.op && obsoleteRevision(row.op)),
+				);
+	return {
+		operations: rows.filter((row) => row.op),
+		ambiguous: rows.filter((row) => !row.op),
+	};
+}
+
+export function remainingProposalKeys(proposal: CopilotStoredProposal) {
+	const { operations, ambiguous } = remainingRows(proposal);
+	return [...operations, ...ambiguous].map((row) => row.key);
+}
+
+export function remainingProposal(proposal: CopilotStoredProposal) {
+	const { operations, ambiguous } = remainingRows(proposal);
+	return {
+		operations: operations.flatMap((row) => row.op ?? []),
+		ambiguous: ambiguous.flatMap((row) => row.item ?? []),
+	};
+}
 
 const copilotActivity = z.object({
 	id: z.string(),
@@ -382,6 +541,7 @@ const copilotStoredMessage = z.object({
 	role: copilotMessage.shape.role,
 	status: z.enum(["done", "stopped", "failed"]).default("done"),
 	text: z.string(),
+	refs: z.array(copilotRef).optional(),
 	activities: z.array(copilotActivity).nullable(),
 	proposal: copilotStoredProposal.nullable(),
 	searches: z.array(copilotSearch).nullable(),
@@ -413,11 +573,15 @@ export type CopilotSessionDetail = z.infer<typeof copilotSessionDetail>;
  */
 export type CopilotStreamEvent =
 	| { type: "activity"; activity: CopilotActivity }
-	| { type: "text"; text: string }
+	| { type: "text"; text: string; refs?: CopilotRef[] }
 	| { type: "text-reset" }
-	| { type: "session"; session: CopilotSessionSummary }
+	| { type: "session"; session: CopilotSessionSummary; userMessageId?: number }
 	| { type: "search"; search: CopilotSearch }
-	| { type: "settled"; message: CopilotStoredMessage }
+	| {
+			type: "settled";
+			replacedMessageId?: number;
+			message: CopilotStoredMessage;
+	  }
 	| { type: "interrupted" };
 
 export const COPILOT_INTERRUPTED = "连接已重置，这一轮未能完成，请重试";
@@ -426,6 +590,7 @@ type SettledStatus = CopilotStoredMessage["status"];
 export type CopilotReply = {
 	status: "running" | SettledStatus;
 	text: string;
+	refs?: CopilotRef[];
 	activities: CopilotActivity[];
 	searches: CopilotSearch[];
 	proposal: CopilotStoredProposal | null;
@@ -449,8 +614,8 @@ function upsert<T>(items: T[], item: T, same: (other: T) => boolean): T[] {
 
 /** 回复到此为止：还在进行的步骤与搜索不会再有结果，一并记成没完成。 */
 export function settleReply(
-	reply: CopilotReply,
-	end: Pick<SettledReply, "status" | "text"> &
+	{ refs: _, ...reply }: CopilotReply,
+	end: Pick<SettledReply, "status" | "text" | "refs"> &
 		Partial<Pick<SettledReply, "proposal">>,
 ): SettledReply {
 	return {
@@ -472,7 +637,12 @@ export function cutReply(
 	why: string,
 ): SettledReply {
 	const text = [reply.text.trim(), why].filter(Boolean).join("\n");
-	return settleReply(reply, { status, text });
+	const offset = reply.text.length - reply.text.trimStart().length;
+	return settleReply(reply, {
+		status,
+		text,
+		...(reply.refs && { refs: shiftRefs(reply.refs, -offset) }),
+	});
 }
 
 /** 进程没了、没人收尾的回复；已经定稿的不变。 */
@@ -483,15 +653,40 @@ export function interruptReply(reply: CopilotReply): SettledReply {
 		: { ...reply, status };
 }
 
+function shiftRefs(refs: CopilotRef[], offset: number): CopilotRef[] {
+	return refs.map(({ start, end, personId }) => ({
+		start: start + offset,
+		end: end + offset,
+		personId,
+	}));
+}
+
+type ReplyText = Pick<CopilotReply, "text" | "refs">;
+
+export function appendCopilotText<T extends ReplyText>(
+	reply: T,
+	chunk: ReplyText,
+): T {
+	const next = { ...reply, text: reply.text + chunk.text };
+	if (chunk.refs?.length)
+		next.refs = [
+			...(reply.refs ?? []),
+			...shiftRefs(chunk.refs, reply.text.length),
+		];
+	return next;
+}
+
 function foldCopilotEvent(
 	reply: CopilotReply,
 	event: CopilotStreamEvent,
 ): CopilotReply {
 	switch (event.type) {
 		case "text":
-			return { ...reply, text: reply.text + event.text };
-		case "text-reset":
-			return { ...reply, text: "" };
+			return appendCopilotText(reply, event);
+		case "text-reset": {
+			const { refs: _, ...rest } = reply;
+			return { ...rest, text: "" };
+		}
 		case "activity": {
 			const { activity } = event;
 			return {
@@ -515,10 +710,12 @@ function foldCopilotEvent(
 			};
 		}
 		case "settled": {
-			const { status, text, activities, searches, proposal } = event.message;
+			const { status, text, refs, activities, searches, proposal } =
+				event.message;
 			return {
 				status,
 				text,
+				...(refs && { refs }),
 				activities: activities ?? [],
 				searches: searches ?? [],
 				proposal,

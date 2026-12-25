@@ -173,6 +173,7 @@ test("AI 助手替用户搜人：对话与页面上的人名不进搜索理解�
 	});
 
 	assert.ok(seen[0]?.tools.includes("ask_search"));
+	assert.ok(!seen[0]?.tools.includes("search_talent"));
 	assert.match(seen[0]?.system ?? "", /ask_search 发起搜索/);
 	assert.match(seen[0]?.system ?? "", /必须把 fromTurnId 设为这个 turnId/);
 	assert.doesNotMatch(
@@ -202,9 +203,11 @@ test("AI 助手替用户搜人：对话与页面上的人名不进搜索理解�
 	assert.equal(asked.status, "ready");
 	assert.equal(asked.total, 2, "范围外的人不算进命中人数");
 	assert.deepEqual(asked.people.map((p) => p.personId).sort(), [
-		"CS-A1",
-		"CS-A2",
+		"[[P1]]",
+		"[[P2]]",
 	]);
+	for (const { body } of seen)
+		assert.doesNotMatch(body, /CS-A[12]|搜索甲|搜索乙/);
 	assert.equal((await listRecent(owner, 10)).length, 1);
 
 	assert.ok(capture.bodies.length > 0, "搜索理解确实被调用了");
@@ -336,6 +339,7 @@ test("按需求搜人：没配搜索理解时哪里都不出现；中途停下�
 		);
 		await runCopilotTurn(A, turnInput([{ role: "user", text: "找人" }]));
 		assert.ok(!seen[0]?.tools.includes("ask_search"));
+		assert.ok(seen[0]?.tools.includes("search_talent"));
 		assert.doesNotMatch(seen[0]?.system ?? "", /ask_search/);
 	} finally {
 		stopStep();
@@ -783,6 +787,7 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 	);
 	const confirm = (actor: typeof owner, messageId: number) =>
 		commitCopilotProposal(actor, {
+			revision: 0,
 			sessionId: id,
 			messageId,
 			operations,
@@ -807,6 +812,7 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 	const saved = await sessions.loadCopilotSession(owner, id);
 	assert.equal(saved?.title, "甲".repeat(199));
 	assert.deepEqual(saved?.messages[1]?.proposal, {
+		revision: 1,
 		operations,
 		previews: JSON.parse(JSON.stringify(items)),
 		digest,

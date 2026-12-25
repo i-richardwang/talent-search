@@ -282,10 +282,17 @@ export async function understand(
 	agent: AgentTools,
 	abortSignal?: AbortSignal,
 ): Promise<Understood> {
+	const { terms } = agent;
+	const table = agent.base.filter((c) => !isLegacy(c)).map(asWritten);
+	const current = JSON.stringify(terms ? terms.map(table) : table);
 	const outcome = await runAgent({
 		profile: "understanding",
 		zone: "blind",
-		instructions: systemPrompt(),
+		instructions:
+			systemPrompt() +
+			(terms
+				? "\n[[M数字]] 是本地保留的原词，按上下文理解公司、岗位等，不要猜词。可用完整引用查目录和短语。条件中把引用原样放入 label 和 params（如 %[[M1]]%）或 patterns，不要放进 where。需要同段的要求保留在同一条条件，criterion 只写要核验的业务事实。"
+				: ""),
 		prompt: [
 			"取值",
 			...VOCAB_HEADING.map(([key, heading]) => listed(heading, vocab[key])),
@@ -293,7 +300,7 @@ export async function understand(
 			"\n记录流",
 			...(streams.length > 0 ? streams.map(streamLine) : ["（没有）"]),
 			...(history.length > 0 ? ["\n之前的对话：", ...history] : []),
-			`\n当前的条件表：${JSON.stringify(agent.base.filter((c) => !isLegacy(c)).map(asWritten))}`,
+			`\n当前的条件表：${current}`,
 			...legacyLines(agent.base.filter(isLegacy)),
 			`\n今天：${localDate(new Date())}`,
 			`\n这句话：${text}`,
@@ -303,15 +310,38 @@ export async function understand(
 		toolCallConcurrency: READ_CONCURRENCY,
 		maxSteps: AGENT_STEPS,
 		done: agent.passed,
-		prepareStep: ({ stepNumber, messages }) =>
-			stepNumber === AGENT_STEPS - 1
-				? {
-						// 有的网关不认按名强制：只留提交这一个工具，再要求必须调用工具。
-						activeTools: [SUBMIT],
-						toolChoice: "required",
-						messages: [...messages, { role: "user", content: LAST_STEP }],
-					}
-				: {},
+		prepareStep: ({ stepNumber, messages }) => {
+			// 首句、历史、条件和工具反馈均从本地原值投影，试跑及检索始终使用原条件。
+			const safe = terms
+				? messages.map((message) => {
+						if (message.role === "user" && typeof message.content === "string")
+							return { ...message, content: terms.hide(message.content) };
+						if (message.role === "tool")
+							return {
+								...message,
+								content: message.content.map((part) =>
+									part.type === "tool-result" && part.output.type === "json"
+										? {
+												...part,
+												output: {
+													...part.output,
+													value: terms.map(part.output.value),
+												},
+											}
+										: part,
+								),
+							};
+						return message;
+					})
+				: messages;
+			if (stepNumber !== AGENT_STEPS - 1) return { messages: safe };
+			return {
+				// 有的网关不认按名强制：只留提交这一个工具，再要求必须调用工具。
+				activeTools: [SUBMIT],
+				toolChoice: "required",
+				messages: [...safe, { role: "user", content: LAST_STEP }],
+			};
+		},
 		abortSignal,
 	});
 	const answer = agent.answer();

@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
+import type { SearchSpec } from "#/kernel/search/query";
 import { ASSESS_RUBRIC } from "#/kernel/search/verification";
 import { resolveEndpoint } from "#/platform/ai/router";
 
@@ -10,10 +11,22 @@ export function rubricFingerprint(rubric: string): string {
 
 const FINGERPRINT = rubricFingerprint(ASSESS_RUBRIC);
 
+export function assessmentSpec(
+	spec: SearchSpec,
+	terms?: readonly string[] | null,
+): SearchSpec {
+	if (!terms?.length) return { conditions: spec.conditions };
+	const assessmentMask = createHash("sha256")
+		.update(JSON.stringify(terms.toSorted()))
+		.digest("hex");
+	return { conditions: spec.conditions, assessmentMask };
+}
+
 /** 规约文本、模型或思考开关一变，旧结论自动失配，无需手工升版本。 */
-export function rubricVersion(): string {
+export function rubricVersion(spec?: SearchSpec): string {
 	const { model = "", thinking } = resolveEndpoint("assess");
-	return `assess-v6:${FINGERPRINT}:${model}:${thinking}`;
+	const base = `assess-v6:${FINGERPRINT}:${model}:${thinking}`;
+	return spec?.assessmentMask ? `${base}:mask:${spec.assessmentMask}` : base;
 }
 
 export function criterionKey(criterion: string): string {

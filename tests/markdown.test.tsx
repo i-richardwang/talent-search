@@ -54,3 +54,48 @@ test("生成中的标记和未闭合代码保留正文", () => {
 	);
 	assert.match(render(`${"> ".repeat(1000)}末尾`), /末尾/);
 });
+
+test("同名的不同人员在表格和加粗中指向各自档案，正文不能伪造引用或把姓名装进外链", () => {
+	const name = "合成|[甲](https://invalid.example)";
+	const text = `\uFFFC0\uFFFC\n\n| **${name}** | 名单 |\n| --- | --- |\n| [${name}](https://invalid.example) | [链接](https://invalid.example/${name}) |`;
+	const spans = [...text.matchAll(/合成\|/g)].map(({ index: start }, i) => ({
+		start,
+		end: start + name.length,
+		node: (
+			<a key={start} href={`/p/synth-${i}`}>
+				{name}
+			</a>
+		),
+	}));
+	const html = renderToStaticMarkup(<Markdown spans={spans}>{text}</Markdown>);
+	assert.match(html, /<th><strong><a href="\/p\/synth-0">/);
+	assert.match(html, /<td><a href="\/p\/synth-1">/);
+	assert.equal(html.match(/href=/g)?.length, 2);
+	assert.doesNotMatch(html, /href="https:|\uFFFC/);
+});
+
+test("助手只允许本地生成的人员链接，正文里的网址、图片和伪造档案链接均不导航", () => {
+	const text =
+		"[合成甲](/p/wrong) [详情](https://invalid.example/合成甲) ![图](https://invalid.example) ![](https://invalid.example/other)";
+	const html = renderToStaticMarkup(
+		<Markdown
+			links={false}
+			spans={[
+				{
+					start: 1,
+					end: 4,
+					node: (
+						<a key="p" href="/p/correct">
+							合成甲
+						</a>
+					),
+				},
+			]}
+		>
+			{text}
+		</Markdown>,
+	);
+	assert.equal(html.match(/href=/g)?.length, 1);
+	assert.match(html, /href="\/p\/correct">合成甲<\/a> 详情 图/);
+	assert.doesNotMatch(html, /wrong|invalid\.example|<img/);
+});

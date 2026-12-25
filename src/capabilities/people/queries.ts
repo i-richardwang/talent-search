@@ -5,15 +5,40 @@ import {
 	personListMemberships,
 } from "#/capabilities/sourcing/lists";
 import { DomainError } from "#/kernel/errors";
+import { roleLine } from "#/kernel/person-status";
+import { employeeNumber } from "#/kernel/pii-mention";
 import { listIdSchema, personIdSchema } from "#/kernel/sourcing-list";
+import { COPILOT_CANDIDATES_MAX } from "#/kernel/workspace-ops";
+import type { Actor } from "#/platform/auth/access";
 import { withReadSnapshot } from "#/platform/db/snapshot";
-import { moduleEnabled } from "#/platform/runtime/deployment";
+import {
+	assertModuleEnabled,
+	moduleEnabled,
+} from "#/platform/runtime/deployment";
 import { defineQuery } from "../registry";
-import { cardOf, searchPersonCards } from "./cards";
+import { cardOf, findPersonCards } from "./cards";
 import { personDetailIn } from "./data";
 
-const FIND_LIMIT = 15;
 const TOUCHES_SHOWN = 10;
+
+export async function lookupCandidates(actor: Actor, q: string) {
+	assertModuleEnabled("copilot");
+	const [first, ...terms] = employeeNumber(q) ? [q] : q.trim().split(/\s+/);
+	if (!first) return { people: [], total: 0, hasMore: false };
+	const { rows, total, hasMore } = await withReadSnapshot(
+		{ account: actor.id },
+		(c) => findPersonCards(c, first, COPILOT_CANDIDATES_MAX, { terms }),
+	);
+	return {
+		people: rows.map((row) => ({
+			personId: row.personId,
+			name: row.name,
+			role: roleLine(row),
+		})),
+		total,
+		hasMore,
+	};
+}
 
 export const findPeople = defineQuery({
 	id: "people.find",
@@ -30,20 +55,27 @@ export const findPeople = defineQuery({
 				? ["人才类型", "现任或最近职位", "跟进人", "求职意向", "下次跟进日"]
 				: ["现任职位"]),
 		];
-		return `按姓名、工号、公司、部门或岗位查人，用来把对话里提到的人确定到唯一的 personId。最多返回 15 条：${fields.join("、")}。同名时按职位区分，仍分不清就问用户，不要猜。`;
+		return `按姓名、工号、公司、部门或岗位查人，用来把对话里提到的人确定到唯一的 personId。最多返回 ${COPILOT_CANDIDATES_MAX} 条：${fields.join("、")}。可同时给 company（最近公司）、role（岗位或部门）缩小范围。total 为总数，hasMore 为真时名单不全，不能据此断定人选。同名时仍分不清就问用户，不要猜。`;
 	},
 	input: z.object({
 		q: z.string().trim().min(1).max(64),
-		limit: z.int().min(1).max(FIND_LIMIT).optional(),
+		company: z.string().trim().min(1).max(64).optional(),
+		role: z.string().trim().min(1).max(64).optional(),
+		limit: z.int().min(1).max(COPILOT_CANDIDATES_MAX).optional(),
 	}),
-	run: async (actor, { q, limit }) => {
-		const rows = await withReadSnapshot({ account: actor.id }, (c) =>
-			searchPersonCards(c, q, limit ?? FIND_LIMIT),
+	run: async (actor, { q, limit, company, role }) => {
+		const { rows, total, hasMore } = await withReadSnapshot(
+			{ account: actor.id },
+			(c) =>
+				findPersonCards(c, q, limit ?? COPILOT_CANDIDATES_MAX, {
+					company,
+					role,
+				}),
 		);
 		return {
-			people: rows.map((row) =>
-				cardOf(row, { pool: actor.abilities["pool:read"] }),
-			),
+			total,
+			hasMore,
+			people: rows.map((row) => cardOf(row, actor)),
 		};
 	},
 	audit: [
@@ -78,11 +110,14 @@ export const getPersonProfile = defineQuery({
 		return `读取一个人的完整资料：${parts.join("、")}。每次读取都会记入访问日志。`;
 	},
 	input: z.object({ personId: personIdSchema }),
-	run: async (actor, { personId }) => {
+	run: async (actor, { personId }, { origin }) => {
 		const poolVisible = actor.abilities["pool:read"];
 		const listVisible = actor.abilities["list:read"];
 		const found = await withReadSnapshot({ account: actor.id }, async (c) => {
-			const detail = await personDetailIn(c, personId, { pool: poolVisible });
+			const detail = await personDetailIn(c, personId, {
+				pool: poolVisible,
+				includeAuthorId: origin.channel === "copilot",
+			});
 			return (
 				detail && {
 					detail,
@@ -145,6 +180,7 @@ export const getPersonProfile = defineQuery({
 						touches: detail.touches.slice(0, TOUCHES_SHOWN).map((t) => ({
 							touchId: t.id,
 							author: t.author,
+							...(t.authorId ? { authorId: t.authorId } : {}),
 							canEdit: t.canEdit,
 							...t.touch,
 						})),

@@ -13,7 +13,7 @@ export const ROUTE_NOTE =
 export function peopleOf(listing: Listing, actor: Actor, limit: number) {
 	const results: SearchResult[] = listing.results.slice(0, limit);
 	return results.map((r) => ({
-		...cardOf(r.person, { pool: actor.abilities["pool:read"] }),
+		...cardOf(r.person, actor),
 		...("verification" in r ? { verification: r.verification } : {}),
 		evidence:
 			"evidence" in r

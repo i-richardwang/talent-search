@@ -31,7 +31,7 @@ export const TRUST_ZONE_RULES: Record<TrustZone, ZoneRule> = {
 	},
 	workspace: {
 		label: "工作台协作",
-		carries: "当前账号可见的姓名、联系纪要与清单",
+		carries: "本地遮蔽后的人员引用、联系纪要与清单，可能含未识别的个人信息",
 		borrows: true,
 	},
 	"offline-pii": {

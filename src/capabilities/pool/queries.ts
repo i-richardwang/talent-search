@@ -40,7 +40,7 @@ export const listCandidates = defineQuery({
 				? { pendingImports: board.pendingImports }
 				: {}),
 			candidates: table.rows.map((r) => ({
-				...cardOf(r, { pool: true }),
+				...cardOf(r, actor),
 				lastTouchedAt: r.lastTouchedAt,
 				latestNotes: r.latestNotes,
 			})),
@@ -81,7 +81,7 @@ export const listFollowUps = defineQuery({
 			pages: table.pages,
 			total: table.total,
 			people: table.rows.map((r) => ({
-				...cardOf(r, { pool: true }),
+				...cardOf(r, actor),
 				lastTouchedAt: r.lastTouchedAt,
 				latestNotes: r.latestNotes,
 				...(listVisible

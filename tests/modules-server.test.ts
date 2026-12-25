@@ -642,7 +642,11 @@ test("内部寻访加AI 助手：只查人和清单、只整理清单操作", as
 		assert.ok(turn);
 		assert.deepEqual(
 			turn.tools.sort(),
-			[...reads, "ask_search", "propose_operations"].sort(),
+			[
+				...reads.filter((name) => name !== "search_talent"),
+				"ask_search",
+				"propose_operations",
+			].sort(),
 		);
 		assert.match(turn.system, /create_list/);
 		assert.match(turn.system, /查清人、清单和搜索/);
