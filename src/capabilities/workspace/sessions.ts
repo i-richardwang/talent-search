@@ -25,6 +25,7 @@ import {
 	type RunRow,
 	type RunStore,
 	readRunEvents,
+	releaseRuns,
 	startRun,
 	wasInterrupted,
 } from "#/platform/db/run";
@@ -470,13 +471,15 @@ export async function appendCopilotMessage(
 
 export async function deleteCopilotSession(actor: Actor, sessionId: string) {
 	assertModuleEnabled("copilot");
-	return db.transaction(async (tx) => {
+	const deletedRuns = await db.transaction(async (tx) => {
 		const deleted = await tx
 			.delete(session)
 			.where(owned(actor, sessionId))
 			.returning({ id: session.id });
-		if (deleted.length === 0) return false;
-		await deleteRuns(COPILOT, [sessionId], tx);
-		return true;
+		if (deleted.length === 0) return null;
+		return deleteRuns(COPILOT, [sessionId], tx);
 	});
+	if (deletedRuns === null) return false;
+	releaseRuns(deletedRuns);
+	return true;
 }

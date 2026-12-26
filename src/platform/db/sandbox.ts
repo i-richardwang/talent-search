@@ -495,6 +495,8 @@ class Lowering {
 			const contained = op === "<@" ? left : right;
 			if (
 				column.t !== "column" ||
+				column.plus ||
+				column.blank ||
 				array.t !== "array" ||
 				(op !== "&&" && contained !== array)
 			)
@@ -567,6 +569,10 @@ class Lowering {
 		const right = this.term(body.rexpr, frames);
 		const equal = COMPARES[op];
 		if (right.t === "column" && left.t === "const") {
+			if (right.plus || right.blank)
+				return reject(
+					"一组取值这样比：:v = any(列)（含）、:v <> all(列)（不含）",
+				);
 			const op =
 				!every && equal === "="
 					? "overlap"
@@ -581,13 +587,16 @@ class Lowering {
 		}
 		if (left.t !== "column" || right.t !== "array")
 			return reject("any / all 的写法：列 = any(array[…]) 或 :v = any(列)");
-		if (!left.blank && ((!every && equal === "=") || (every && equal === "<>")))
+		if ((!every && equal === "=") || (every && equal === "<>")) {
+			if (left.plus || left.blank)
+				return reject("any / all 的左边直接写列名，不要加减或 coalesce");
 			return {
 				kind: "in",
 				...left.ref,
 				values: right.values.map((v) => fitted(left.column, v)),
 				...(every && { negated: true }),
 			};
+		}
 		return {
 			kind: every ? "and" : "or",
 			items: right.values.map((value) =>
@@ -1111,7 +1120,10 @@ let loaded: Promise<void> | null = null;
 
 /** SQL 解析器是 WASM，用 whereToPredicate 之前先等它装好。 */
 export function parserReady(): Promise<void> {
-	loaded ??= loadModule();
+	loaded ??= loadModule().catch((error) => {
+		loaded = null;
+		throw error;
+	});
 	return loaded;
 }
 
@@ -1282,6 +1294,7 @@ export async function restricted<T>(
 			sql.raw(`set local statement_timeout = '${STATEMENT_TIMEOUT}'`),
 		);
 		await store.execute(sql.raw(`set local work_mem = '${WORK_MEM}'`));
+		// 显式将 pg_temp 置末，避免 PostgreSQL 隐式优先搜索临时 schema。
 		await store.execute(sql.raw(`set local search_path = ${schema}, pg_temp`));
 		return await run();
 	} finally {

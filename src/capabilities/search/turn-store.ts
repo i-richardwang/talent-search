@@ -23,6 +23,7 @@ import {
 	latestRun,
 	RunConflict,
 	type RunRow,
+	releaseRuns,
 	startRun,
 } from "#/platform/db/run";
 import type { SearchTurn } from "#/platform/db/schema";
@@ -197,13 +198,15 @@ export async function createTurn(
 			privateTerms,
 			spec,
 		});
-		await deleteRuns(COMPILE, replaced, tx);
+		const deletedRuns = await deleteRuns(COMPILE, replaced, tx);
 		return {
 			turnId: turn.id,
 			compile: await compileOf(tx, turn),
 			replaced,
+			deletedRuns,
 		};
 	});
+	if (created.deletedRuns) releaseRuns(created.deletedRuns);
 	return { turnId: created.turnId, compile: created.compile };
 }
 
@@ -438,7 +441,7 @@ export async function deleteSearch(
 	owner: string,
 	turnId: string,
 ): Promise<string[]> {
-	return db.transaction(async (tx) => {
+	const { ids, deletedRuns } = await db.transaction(async (tx) => {
 		const rows = await tx
 			.delete(searchTurn)
 			.where(
@@ -452,7 +455,9 @@ export async function deleteSearch(
 			)
 			.returning({ id: searchTurn.id });
 		const ids = rows.map((one) => one.id);
-		await deleteRuns(COMPILE, ids, tx);
-		return ids;
+		const deletedRuns = await deleteRuns(COMPILE, ids, tx);
+		return { ids, deletedRuns };
 	});
+	releaseRuns(deletedRuns);
+	return ids;
 }

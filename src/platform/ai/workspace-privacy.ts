@@ -79,6 +79,57 @@ export class WorkspacePrivacy {
 				Object.entries(value).map(([k, v]) => [apply(k), visit(v, apply)]),
 			);
 		}
+		function assertOnlyOwnKeys(
+			record: Record<string, unknown>,
+			allowed: readonly string[],
+		) {
+			for (const key of Object.keys(record)) {
+				if (!allowed.includes(key) && record[key] !== undefined)
+					throw new PrivacyUnavailable();
+			}
+		}
+		function visitToolOutput(
+			output: unknown,
+			apply: (s: string) => string,
+		): unknown {
+			if (!output || typeof output !== "object" || Array.isArray(output))
+				throw new PrivacyUnavailable();
+			const record = output as Record<string, unknown>;
+			if (!Object.hasOwn(record, "type") || !Object.hasOwn(record, "value"))
+				throw new PrivacyUnavailable();
+			assertOnlyOwnKeys(record, ["type", "value"]);
+			switch (record.type) {
+				case "text":
+				case "error-text":
+					if (typeof record.value !== "string") throw new PrivacyUnavailable();
+					return { type: record.type, value: apply(record.value) };
+				case "json":
+				case "error-json":
+					return { type: record.type, value: visit(record.value, apply) };
+				case "content": {
+					if (!Array.isArray(record.value)) throw new PrivacyUnavailable();
+					return {
+						type: "content",
+						value: record.value.map((item) => {
+							if (!item || typeof item !== "object" || Array.isArray(item))
+								throw new PrivacyUnavailable();
+							const entry = item as Record<string, unknown>;
+							if (
+								!Object.hasOwn(entry, "type") ||
+								!Object.hasOwn(entry, "text")
+							)
+								throw new PrivacyUnavailable();
+							assertOnlyOwnKeys(entry, ["type", "text"]);
+							if (entry.type === "text" && typeof entry.text === "string")
+								return { type: "text", text: apply(entry.text) };
+							throw new PrivacyUnavailable();
+						}),
+					};
+				}
+				default:
+					throw new PrivacyUnavailable();
+			}
+		}
 		const project = (apply: (s: string) => string) =>
 			messages.map((m) => {
 				if (typeof m.content === "string")
@@ -89,7 +140,7 @@ export class WorkspacePrivacy {
 						if (part.type === "tool-call")
 							return { ...part, input: visit(part.input, apply) };
 						if (part.type === "tool-result")
-							return { ...part, output: visit(part.output, apply) };
+							return { ...part, output: visitToolOutput(part.output, apply) };
 						if ("text" in part) return { ...part, text: apply(part.text) };
 						throw new PrivacyUnavailable();
 					}),

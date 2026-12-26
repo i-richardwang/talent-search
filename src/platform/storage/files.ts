@@ -1,5 +1,5 @@
 import "@tanstack/react-start/server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -27,8 +27,7 @@ export const files: FileStore = {
 	async put(sha, bytes) {
 		const { dir, path } = location(sha);
 		await mkdir(dir, { recursive: true, mode: 0o700 });
-		// 该内容的写入和回收持有同一把语料写锁。固定临时名让中断的写入也能回收。
-		const temp = `${path}.partial`;
+		const temp = `${path}.${randomUUID()}.partial`;
 		try {
 			await writeFile(temp, bytes, { flag: "w", mode: 0o600 });
 			await rename(temp, path);

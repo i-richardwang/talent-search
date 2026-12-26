@@ -23,11 +23,3 @@ export type TermDetail = Omit<TermEntry, "parent"> & {
 	parent: { canonical: string; people: number } | null;
 	children: { canonical: string; people: number }[];
 };
-
-export type TermTreeItem = {
-	canonical: string;
-	parent: string | null;
-	aliases: string[];
-	people: number;
-	pending: boolean;
-};

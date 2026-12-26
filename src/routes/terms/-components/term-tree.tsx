@@ -12,14 +12,14 @@ import { Empty } from "#/components/ui/empty";
 import { SearchBar } from "#/components/ui/search-bar";
 import { Tree, type TreeDataNode } from "#/components/ui/tree";
 import { integer } from "#/kernel/format";
-import type { TermTreeItem } from "#/kernel/term";
+import type { TermEntry } from "#/kernel/term";
 import { ListSurface } from "#/routes/-components/admin-page";
 
-type BuiltNode = TermTreeItem & {
+type BuiltNode = TermEntry & {
 	children: BuiltNode[];
 };
 
-function buildForest(items: readonly TermTreeItem[]): BuiltNode[] {
+function buildForest(items: readonly TermEntry[]): BuiltNode[] {
 	const byWord = new Map<string, BuiltNode>();
 	for (const item of items) {
 		byWord.set(item.canonical, { ...item, children: [] });
@@ -80,7 +80,7 @@ export function TermTreeView({
 	selected,
 	showPending = false,
 }: {
-	items: readonly TermTreeItem[];
+	items: readonly TermEntry[];
 	selected?: string;
 	showPending?: boolean;
 }) {

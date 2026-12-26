@@ -29,6 +29,15 @@ export const ROUTES = [
 ] as const;
 export type Route = (typeof ROUTES)[number];
 
+export const ROUTE_LABEL: Record<Route, string> = {
+	role: "任职记录",
+	title: "岗位",
+	description: "简历原文",
+	skill: "技能",
+	department: "任职部门",
+	company: "公司",
+};
+
 /** 存进说法词典的几处短文字；简历原文不进词典，留在经历行里按行级安全就地匹配。 */
 export const DICTIONARY_ROUTES = [
 	"role",

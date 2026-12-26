@@ -1135,6 +1135,7 @@ describe("0003 把存量库升到「每份资料自带档案与可见范围」",
 			"0010_unified_experience_routes",
 			"0011_copilot_message_refs",
 			"0012_search_turn_terms",
+			"0013_run_visible_private",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 	});
@@ -1251,6 +1252,7 @@ describe("0004 把模型的结论并进一张按内容寻址的结论表", () =>
 			"0010_unified_experience_routes",
 			"0011_copilot_message_refs",
 			"0012_search_turn_terms",
+			"0013_run_visible_private",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const [catalog] = await owned<{ hash: string }>(
@@ -1481,6 +1483,7 @@ describe("0005 审计带上入口与令牌，搜索记录只归发起人，清�
 			"0010_unified_experience_routes",
 			"0011_copilot_message_refs",
 			"0012_search_turn_terms",
+			"0013_run_visible_private",
 		]);
 		assert.equal(
 			schemaReadyProblem(await checkSchemaReady(client, old)),
@@ -1672,6 +1675,7 @@ describe("0006 搜索理解、助手回复与后台任务的进行状态并进�
 			"0010_unified_experience_routes",
 			"0011_copilot_message_refs",
 			"0012_search_turn_terms",
+			"0013_run_visible_private",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -1961,6 +1965,7 @@ describe("0007 搜索条件只存判断树一种形状", () => {
 			"0010_unified_experience_routes",
 			"0011_copilot_message_refs",
 			"0012_search_turn_terms",
+			"0013_run_visible_private",
 		]);
 		assert.equal(await problem(), LEGACY_SPECS_MESSAGE);
 		await assert.rejects(
@@ -2149,6 +2154,7 @@ describe("0008 联系日统一、确认与幂等、消息状态与审计入口�
 			"0010_unified_experience_routes",
 			"0011_copilot_message_refs",
 			"0012_search_turn_terms",
+			"0013_run_visible_private",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		assert.deepEqual(
@@ -2357,6 +2363,7 @@ describe("0009 「空值当空文本比」的旧标记换成否定判断统一�
 			"0010_unified_experience_routes",
 			"0011_copilot_message_refs",
 			"0012_search_turn_terms",
+			"0013_run_visible_private",
 		]);
 		const { rows } = await client.query<{ left: number }>(
 			`select count(*)::int as left from "${old.schema}".search_turn
@@ -2574,6 +2581,7 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 			"0010_unified_experience_routes",
 			"0011_copilot_message_refs",
 			"0012_search_turn_terms",
+			"0013_run_visible_private",
 		]);
 		assert.equal(schemaReadyProblem(await checkSchemaReady(client, old)), null);
 		const rows = await owned<RegisteredRow>(
@@ -2666,6 +2674,56 @@ describe("0010 核验读得到的文字全部搜得到", () => {
 		assert.deepEqual(
 			await owned("select word, coined from term where word = '历史词'"),
 			[{ word: "历史词", coined: false }],
+		);
+	});
+});
+
+describe("run_visible 严格私有范围", () => {
+	test("copilot 与 resume_import 在 * 范围下不可见，仅本人且对应模块启用时可见", async () => {
+		const userId = "run-rls-owner";
+		await owner.query(
+			`insert into auth_user (id, name, email, username, role)
+			 values ($1, '合成私有运行', 'run-rls@users.invalid', 'run.rls', 'user')
+			 on conflict (id) do nothing`,
+			[userId],
+		);
+		await owner.query(
+			`insert into run (id, kind, subject_id, owner_id, status, lease_until) values
+				('rls-copilot', 'copilot', 's-rls', $1, 'running', now() + interval '1 minute'),
+				('rls-import', 'resume_import', 'i-rls', $1, 'running', now() + interval '1 minute')
+			 on conflict (id) do nothing`,
+			[userId],
+		);
+		async function visible(scope: string, modules: string) {
+			return db.transaction(async (tx) => {
+				await tx.execute(
+					sql`select set_config('talent.scope', ${scope}, true)`,
+				);
+				await tx.execute(
+					sql`select set_config('talent.modules', ${modules}, true)`,
+				);
+				const { rows } = await tx.execute<{ id: string }>(
+					sql`select id from run where id in ('rls-copilot', 'rls-import') order by id`,
+				);
+				return rows.map((r) => r.id);
+			});
+		}
+		assert.deepEqual(await visible("*", "*"), []);
+		assert.deepEqual(await visible(userId, "*"), ["rls-copilot", "rls-import"]);
+		assert.deepEqual(await visible(userId, "pool"), ["rls-import"]);
+		assert.deepEqual(await visible(userId, "copilot"), ["rls-copilot"]);
+		assert.deepEqual(await visible(userId, ""), []);
+		assert.deepEqual(
+			await withReadSnapshot("all", async (store) => {
+				const { rows } = await store.query<{ id: string }>(
+					"select id from run where id in ('rls-copilot', 'rls-import') order by id",
+				);
+				return rows.map((r) => r.id);
+			}),
+			[],
+		);
+		await owner.query(
+			"delete from run where id in ('rls-copilot', 'rls-import')",
 		);
 	});
 });

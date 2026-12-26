@@ -2,7 +2,7 @@ import "@tanstack/react-start/server-only";
 import { type SQL, sql } from "drizzle-orm";
 import { pageAt, type TablePage, tablePage } from "#/kernel/paging";
 import { escapeLike } from "#/kernel/sql";
-import type { TermDetail, TermEntry, TermTreeItem } from "#/kernel/term";
+import type { TermDetail, TermEntry } from "#/kernel/term";
 import { type Scope, withCorpusSnapshot } from "#/platform/db/snapshot";
 
 /** 物化当前在用词视图，避免在同一查询的多个 CTE 中重复计算。 */
@@ -70,9 +70,9 @@ export function listTerms(
 	});
 }
 
-export function listTermTree(scope: Scope): Promise<TermTreeItem[]> {
+export function listTermTree(scope: Scope): Promise<TermEntry[]> {
 	return withCorpusSnapshot(scope, async (store) => {
-		const { rows } = await store.execute<TermTreeItem>(sql`
+		const { rows } = await store.execute<TermEntry>(sql`
 			with ${IN_USE}, ${headsOf(false)}, ${SPELLINGS}, ${QUEUED}
 			select
 				h.word as canonical,

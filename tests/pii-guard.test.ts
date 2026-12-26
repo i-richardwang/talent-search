@@ -157,3 +157,153 @@ test("称谓匹配不切开完整业务词，仍能保护日常口语中的简�
 		"请联系***、***和***",
 	);
 });
+
+test("replay 保护 tool-result.output 协议外壳并继续脱敏内部 PII", async () => {
+	const { PrivacyUnavailable, WorkspacePrivacy } = await import(
+		"#/platform/ai/workspace-privacy"
+	);
+	const restore = setPiiDetectorForTests(async (texts) =>
+		texts.map((text) =>
+			[...text.matchAll(/json|text|type|value|张三/g)].map((m) => ({
+				start: m.index,
+				end: m.index + m[0].length,
+				kind: "person",
+			})),
+		),
+	);
+	const privacy = new WorkspacePrivacy();
+	const redact = (s: string) =>
+		s.replaceAll("json", "***").replaceAll("text", "***");
+	try {
+		const replayed = await privacy.replay(
+			[
+				{
+					role: "tool",
+					content: [
+						{
+							type: "tool-result",
+							toolCallId: "c1",
+							toolName: "lookup",
+							output: {
+								type: "json",
+								value: { note: "张三用了 json", nested: "value" },
+							},
+						},
+						{
+							type: "tool-result",
+							toolCallId: "c2",
+							toolName: "lookup",
+							output: { type: "text", value: "张三 text" },
+						},
+						{
+							type: "tool-result",
+							toolCallId: "c3",
+							toolName: "lookup",
+							output: { type: "error-text", value: "张三失败" },
+						},
+						{
+							type: "tool-result",
+							toolCallId: "c4",
+							toolName: "lookup",
+							output: { type: "error-json", value: { reason: "type" } },
+						},
+						{
+							type: "tool-result",
+							toolCallId: "c5",
+							toolName: "lookup",
+							output: {
+								type: "content",
+								value: [{ type: "text", text: "张三 json" }],
+							},
+						},
+					],
+				},
+			],
+			redact,
+		);
+		const parts = replayed[0]?.content as Array<{
+			type: "tool-result";
+			output: unknown;
+		}>;
+		assert.deepEqual(parts[0]?.output, {
+			type: "json",
+			value: { note: "***用了 ***", nested: "***" },
+		});
+		assert.deepEqual(parts[1]?.output, { type: "text", value: "*** ***" });
+		assert.deepEqual(parts[2]?.output, {
+			type: "error-text",
+			value: "***失败",
+		});
+		assert.deepEqual(parts[3]?.output, {
+			type: "error-json",
+			value: { reason: "***" },
+		});
+		assert.deepEqual(parts[4]?.output, {
+			type: "content",
+			value: [{ type: "text", text: "*** ***" }],
+		});
+
+		await assert.rejects(
+			privacy.replay([
+				{
+					role: "tool",
+					content: [
+						{
+							type: "tool-result",
+							toolCallId: "c6",
+							toolName: "lookup",
+							output: { type: "execution-denied", reason: "no" },
+						},
+					],
+				},
+			]),
+			PrivacyUnavailable,
+		);
+
+		const forged = Object.assign(Object.create({ type: "text" }), {
+			value: "hello",
+		});
+		const forgedContent = Object.assign(Object.create({ type: "text" }), {
+			text: "hello",
+		});
+		for (const bad of [
+			{
+				type: "text",
+				value: "ok",
+				providerOptions: { vendor: { leak: "张三" } },
+			},
+			{ type: "json", value: {}, extra: "张三" },
+			{
+				type: "content",
+				value: [
+					{ type: "text", text: "ok", providerOptions: { leak: "张三" } },
+				],
+			},
+			{
+				type: "content",
+				value: [{ type: "text", text: "ok", extra: "张三" }],
+			},
+			forged,
+			{ type: "content", value: [forgedContent] },
+		]) {
+			await assert.rejects(
+				privacy.replay([
+					{
+						role: "tool",
+						content: [
+							{
+								type: "tool-result",
+								toolCallId: "c7",
+								toolName: "lookup",
+								output: bad as never,
+							},
+						],
+					},
+				]),
+				PrivacyUnavailable,
+			);
+		}
+	} finally {
+		restore();
+	}
+});

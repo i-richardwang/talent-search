@@ -1422,10 +1422,11 @@ export const run = pgTable(
 		),
 		readPolicy(
 			"run_visible",
-			sql`case ${t.kind} when 'copilot' then ${COPILOT_ON} when 'resume_import' then ${POOL_ON} else true end
-				and (${ALL} or case when ${t.ownerId} is null
+			sql`case ${t.kind} when 'copilot' then ${COPILOT_ON} and ${t.ownerId} = ${SCOPE}
+				when 'resume_import' then ${POOL_ON} and ${t.ownerId} = ${SCOPE}
+				else ${ALL} or case when ${t.ownerId} is null
 					then exists(select from auth_user u where u.id=${SCOPE} and u.banned is not true and ${sql.raw(isAdminSql("u"))})
-					else ${t.ownerId} = ${SCOPE} end)`,
+					else ${t.ownerId} = ${SCOPE} end end`,
 		),
 	],
 );

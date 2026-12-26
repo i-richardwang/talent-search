@@ -24,9 +24,9 @@ import { type EndpointFault, endpointFault } from "./endpoint";
 import { trailingBrackets, violation } from "./repair";
 import {
 	type CallLimits,
-	type ChatProfile,
 	type Endpoint,
 	languageModel,
+	type ModelProfile,
 	type ZoneOf,
 } from "./router";
 import { type ModelCallRecord, reportModelCall } from "./telemetry";
@@ -70,7 +70,7 @@ type Conversation =
 	| { prompt: string; messages?: never }
 	| { prompt?: never; messages: ModelMessage[] };
 
-type BaseSpec<P extends ChatProfile> = ("copilot" extends P
+type BaseSpec<P extends ModelProfile> = ("copilot" extends P
 	? { privacy: WorkspacePrivacy }
 	: { privacy?: never }) & {
 	/** 模型档位与它所属的信任区；两者在类型与运行期都必须一致。 */
@@ -84,7 +84,7 @@ type BaseSpec<P extends ChatProfile> = ("copilot" extends P
 };
 
 export type AgentSpec<
-	P extends ChatProfile,
+	P extends ModelProfile,
 	TOOLS extends ToolSet,
 > = BaseSpec<P> &
 	Conversation & {
@@ -299,7 +299,7 @@ function haltingOnFailure<TOOLS extends ToolSet>(
 }
 
 /** 多步工具循环：按档位取模型时核对信任区；末步只回正文违反 toolChoice 时不抛错，以 violated 交还调用方。 */
-export async function runAgent<P extends ChatProfile, TOOLS extends ToolSet>(
+export async function runAgent<P extends ModelProfile, TOOLS extends ToolSet>(
 	spec: AgentSpec<P, TOOLS>,
 ): Promise<AgentOutcome> {
 	const metered = meter("agent", spec.onMeasured);
@@ -568,7 +568,7 @@ export async function runStructuredStream<T>(
 }
 
 export type StructuredSpec<
-	P extends ChatProfile,
+	P extends ModelProfile,
 	S extends z.ZodType,
 	T,
 > = BaseSpec<P> & {
@@ -591,7 +591,7 @@ type Answer =
 
 /** 单步结构化抽取：强制调用一次提交工具，经 accept 确定性核对后交回。 */
 export async function runStructured<
-	P extends ChatProfile,
+	P extends ModelProfile,
 	S extends z.ZodType,
 	T,
 >(spec: StructuredSpec<P, S, T>): Promise<T> {

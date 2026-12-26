@@ -9,7 +9,7 @@ import {
 	type RunStatus,
 	type RunTerminal,
 } from "#/kernel/run";
-import { db } from "#/platform/db";
+import { db, pool } from "#/platform/db";
 import type { Queryable } from "./transaction";
 
 /** 连接池、事务里的连接与 drizzle 的库或事务都能当它用。 */
@@ -73,6 +73,7 @@ type Live = {
 	flushMs: number;
 	timer: ReturnType<typeof setTimeout> | null;
 	beat: ReturnType<typeof setInterval>;
+	leaseTimer: ReturnType<typeof setTimeout>;
 	released: PromiseWithResolvers<void>;
 };
 
@@ -116,22 +117,35 @@ export async function expireStale(
 	);
 }
 
+type StartRunBase = {
+	kind: RunKind;
+	subjectId: string;
+	ownerId?: string | null;
+	leaseMs?: number;
+};
+
 /**
  * 登记一次运行。同一对象已有运行在跑时抛 RunConflict；上一次的租约过期了就先把它记为中断。
  * 可以放在调用方的事务里与业务写入一起提交；提交后再用 holdRun 接手续租。
  * maxActivePerOwner 须在事务里用：靠事务级锁让同一账号的并发发起逐个计数。
  */
+export function startRun(
+	input: StartRunBase & { maxActivePerOwner: number },
+	store: RunStore,
+): Promise<RunRow>;
+export function startRun(
+	input: StartRunBase & { maxActivePerOwner?: undefined },
+	store?: RunStore,
+): Promise<RunRow>;
 export async function startRun(
-	input: {
-		kind: RunKind;
-		subjectId: string;
-		ownerId?: string | null;
-		leaseMs?: number;
-		maxActivePerOwner?: number;
-	},
+	input: StartRunBase & { maxActivePerOwner?: number },
 	store: RunStore = db,
 ): Promise<RunRow> {
 	const { kind, subjectId, ownerId = null, maxActivePerOwner } = input;
+	if (maxActivePerOwner !== undefined && (store === db || store === pool))
+		return db.transaction((tx) =>
+			startRun({ ...input, maxActivePerOwner }, tx),
+		);
 	await expireStale(store, kind, subjectId);
 	if (maxActivePerOwner !== undefined && ownerId !== null) {
 		await query(
@@ -172,6 +186,18 @@ export async function renewRunLease(
 	return { cancelled: row?.cancelled ?? true };
 }
 
+type RenewFn = typeof renewRunLease;
+let fakeRenew: RenewFn | undefined;
+export function setRenewRunLeaseForTests(fn: RenewFn): () => void {
+	if (process.env.NODE_ENV !== "test")
+		throw new Error("setRenewRunLeaseForTests 仅限测试环境");
+	const previous = fakeRenew;
+	fakeRenew = fn;
+	return () => {
+		fakeRenew = previous;
+	};
+}
+
 export type HeldRun = RunRow & { signal: AbortSignal };
 
 /**
@@ -187,6 +213,17 @@ export function holdRun(
 	}: { leaseMs?: number; beatMs?: number; flushMs?: number } = {},
 ): HeldRun {
 	const controller = new AbortController();
+	const renew = fakeRenew ?? renewRunLease;
+	let leaseUntil = performance.now() + leaseMs;
+	let inFlight = false;
+	const armLeaseTimer = () => {
+		const timer = setTimeout(
+			() => controller.abort(),
+			Math.max(0, leaseUntil - performance.now()),
+		);
+		timer.unref?.();
+		return timer;
+	};
 	const live: Live = {
 		row,
 		controller,
@@ -196,13 +233,35 @@ export function holdRun(
 		writing: Promise.resolve(),
 		flushMs,
 		timer: null,
+		leaseTimer: armLeaseTimer(),
 		beat: setInterval(() => {
-			renewRunLease(row.id, leaseMs).then(
-				({ cancelled }) => {
-					if (cancelled) controller.abort();
-				},
-				(error) => console.error(`运行 ${row.id} 没能续租：`, error),
-			);
+			if (performance.now() >= leaseUntil) {
+				controller.abort();
+				return;
+			}
+			if (inFlight) return;
+			inFlight = true;
+			const attemptedAt = performance.now();
+			renew(row.id, leaseMs)
+				.then(
+					({ cancelled }) => {
+						if (held.get(row.id) !== live) return;
+						leaseUntil = Math.max(leaseUntil, attemptedAt + leaseMs);
+						if (cancelled || performance.now() >= leaseUntil) {
+							controller.abort();
+							return;
+						}
+						clearTimeout(live.leaseTimer);
+						live.leaseTimer = armLeaseTimer();
+					},
+					(error) => {
+						console.error(`运行 ${row.id} 没能续租：`, error);
+						if (performance.now() >= leaseUntil) controller.abort();
+					},
+				)
+				.finally(() => {
+					inFlight = false;
+				});
 		}, beatMs),
 		released: Promise.withResolvers(),
 	};
@@ -337,6 +396,7 @@ export async function finishRun(
 
 function release(live: Live, terminal: RunEvent | null) {
 	clearInterval(live.beat);
+	clearTimeout(live.leaseTimer);
 	if (live.timer) clearTimeout(live.timer);
 	live.timer = null;
 	held.delete(live.row.id);
@@ -434,17 +494,23 @@ async function concluded(runId: string): Promise<boolean> {
 	return row !== undefined;
 }
 
+/** 仅删除库中 run 行并返回被删运行编号；调用方须在事务提交后调用 releaseRuns 释放内存句柄。 */
 export async function deleteRuns(
 	kind: RunKind,
 	subjectIds: readonly string[],
 	store: RunStore = db,
-): Promise<void> {
-	if (subjectIds.length === 0) return;
+): Promise<string[]> {
+	if (subjectIds.length === 0) return [];
 	const rows = await query<{ id: string }>(
 		store,
 		sql`delete from run where kind = ${kind} and subject_id = any(${sql.param([...subjectIds])}::text[]) returning id`,
 	);
-	for (const { id } of rows) {
+	return rows.map((one) => one.id);
+}
+
+/** 事务提交后调用：中止并释放本进程持有的对应运行句柄。 */
+export function releaseRuns(runIds: readonly string[]): void {
+	for (const id of runIds) {
 		const live = held.get(id);
 		if (!live) continue;
 		live.controller.abort();

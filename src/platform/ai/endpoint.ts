@@ -11,7 +11,7 @@ class Unconnected extends Error {
 	override name = "Unconnected";
 }
 
-/** 按单次 HTTP 请求粒度重试（调用方须将 SDK 的 maxRetries 设为 0），确保多步对话或分批嵌入仅重发失败的那一步。 */
+/** 按单次 HTTP 请求粒度重试（调用方须将 SDK 的 maxRetries 设为 0），确保多步对话仅重发失败的那一步。 */
 export function endpointPolicy({
 	timeoutMs,
 	retries,

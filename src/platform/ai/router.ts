@@ -233,7 +233,6 @@ const PROFILES = {
 } as const satisfies Record<string, ProfileSpec>;
 
 export type ModelProfile = keyof typeof PROFILES;
-export type ChatProfile = ModelProfile;
 export type ZoneOf<P extends ModelProfile> = (typeof PROFILES)[P]["zone"];
 
 export const MODEL_PROFILES = Object.keys(PROFILES) as ModelProfile[];
@@ -311,7 +310,7 @@ export type CallLimits = Pick<
 >;
 
 /** onRetry 在这次调用的某个请求被重发时回调，供度量计数。 */
-export function languageModel<P extends ChatProfile>(
+export function languageModel<P extends ModelProfile>(
 	profile: P,
 	zone: ZoneOf<P>,
 	{ onRetry, limits }: { onRetry?: () => void; limits?: CallLimits } = {},

@@ -10,16 +10,19 @@ after(teardown);
 const {
 	abortHeldRuns,
 	appendRunEvent,
+	deleteRuns,
 	effectiveStatus,
 	finishRun,
 	followRun,
 	holdRun,
 	readRun,
 	readRunEvents,
+	releaseRuns,
 	requestCancelRun,
 	RunCapExceeded,
 	RunConflict,
 	RunShutdown,
+	setRenewRunLeaseForTests,
 	startRun,
 } = await import("#/platform/db/run");
 const { db, pool } = await import("#/platform/db");
@@ -95,6 +98,30 @@ describe("同一对象同时只有一次运行", () => {
 		await expire(two.id);
 		assert.ok(await start(), "租约过期的不占名额");
 		await finishRun(third.id, { status: "stopped" });
+
+		// 即使误传自动提交的 db，运行期也会自动包短事务锁住上限计数。
+		const guarded = await startRun(
+			{
+				kind: "copilot",
+				subjectId: subject(),
+				ownerId: owner,
+				maxActivePerOwner: 2,
+			},
+			db,
+		);
+		await assert.rejects(
+			startRun(
+				{
+					kind: "copilot",
+					subjectId: subject(),
+					ownerId: owner,
+					maxActivePerOwner: 2,
+				},
+				db,
+			),
+			RunCapExceeded,
+		);
+		await finishRun(guarded.id, { status: "done" });
 	});
 });
 
@@ -322,5 +349,63 @@ describe("事件", () => {
 				[2, "done"],
 			],
 		);
+	});
+});
+
+describe("删除与续租保护", () => {
+	test("deleteRuns 所在事务回滚时句柄保留，提交后 releaseRuns 才中止并释放", async () => {
+		const id = subject();
+		const run = holdRun(await compile(id));
+		await assert.rejects(
+			db.transaction(async (tx) => {
+				const removed = await deleteRuns("search_compile", [id], tx);
+				assert.deepEqual(removed, [run.id]);
+				throw new Error("回滚");
+			}),
+			/回滚/,
+		);
+		assert.equal(run.signal.aborted, false);
+		appendRunEvent(run.id, "step", { kept: true });
+
+		const removed = await db.transaction((tx) =>
+			deleteRuns("search_compile", [id], tx),
+		);
+		assert.deepEqual(removed, [run.id]);
+		assert.equal(run.signal.aborted, false, "提交后需显式调用 releaseRuns");
+		releaseRuns(removed);
+		assert.equal(run.signal.aborted, true);
+		assert.throws(() => appendRunEvent(run.id, "step", {}), /不在本进程/);
+	});
+
+	test("续租持续失败或永久挂起且超过本地租约时主动中止", async () => {
+		const restoreFail = setRenewRunLeaseForTests(async () => {
+			throw new Error("合成数据库断连");
+		});
+		const failed = holdRun(await compile(subject()), {
+			leaseMs: 40,
+			beatMs: 15,
+		});
+		try {
+			assert.equal(failed.signal.aborted, false);
+			await sleep(90);
+			assert.equal(failed.signal.aborted, true);
+		} finally {
+			restoreFail();
+			await finishRun(failed.id, { status: "stopped" });
+		}
+
+		const restoreHang = setRenewRunLeaseForTests(() => new Promise(() => {}));
+		const hung = holdRun(await compile(subject()), {
+			leaseMs: 40,
+			beatMs: 15,
+		});
+		try {
+			assert.equal(hung.signal.aborted, false);
+			await sleep(90);
+			assert.equal(hung.signal.aborted, true);
+		} finally {
+			restoreHang();
+			await finishRun(hung.id, { status: "stopped" });
+		}
 	});
 });
