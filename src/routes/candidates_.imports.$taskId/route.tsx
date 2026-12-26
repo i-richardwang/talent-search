@@ -71,11 +71,13 @@ function ResumeReviewRoute() {
 				);
 				await (next
 					? navigate({
+							ignoreBlocker: true,
 							params: { taskId: next.id },
 							replace: true,
 							to: "/candidates/imports/$taskId",
 						})
 					: navigate({
+							ignoreBlocker: true,
 							search: candidateSearch({ tab: "imports" }),
 							to: "/candidates",
 						}));

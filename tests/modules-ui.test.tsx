@@ -267,7 +267,7 @@ describe("纯净寻才（search）不留清单、外部人才库与AI 助手的�
 	test("快捷键说明不提选人", async () => {
 		await mount(SEARCH, <SearchKeys />);
 		const text = document.body.textContent ?? "";
-		assert.match(text, /切换员工/);
+		assert.match(text, /切换人选/);
 		assert.match(text, /关闭正在看的详情/);
 		assert.doesNotMatch(text, /选择或取消|连续选择|已选/);
 	});
@@ -1297,4 +1297,113 @@ test("助手的开场随页面变化，用语都是业务说法；页眉可以�
 	assert.doesNotMatch(document.body.textContent ?? "", /独立搜索/);
 	await act(async () => item.click());
 	assert.deepEqual(picked, ["a"]);
+});
+
+test("助手开场文案按模块能力裁剪，查看进行中的清单按 list:read 门控", async () => {
+	const { CopilotWelcome } = await import(
+		"#/routes/-components/copilot-welcome"
+	);
+	const renderWelcome = (
+		context: CopilotPageContext,
+		modules: ModuleSet,
+		account?: { role: string; poolAccess: PoolAccess },
+	) =>
+		visibleText(
+			renderToStaticMarkup(
+				<CopilotWelcome
+					abilities={abilitiesOf(
+						account ?? { role: "admin", poolAccess: "operate" },
+						modules,
+					)}
+					context={context}
+					onPick={() => {}}
+				/>,
+			),
+		);
+
+	const person: CopilotPageContext = {
+		page: "person",
+		personId: "X1",
+		personName: "林候选",
+	};
+	const selection: CopilotPageContext = {
+		page: "search",
+		turnId: "t1",
+		selectedPeople: [{ personId: "X1", name: "林候选" }],
+	};
+	const searchWithCopilot: ModuleSet = { ...SEARCH, copilot: true };
+	assert.doesNotMatch(
+		renderWelcome(person, searchWithCopilot),
+		/清单|联系记录/,
+	);
+	assert.doesNotMatch(renderWelcome(selection, searchWithCopilot), /清单/);
+	assert.doesNotMatch(
+		renderWelcome({ page: "search", turnId: "t1" }, searchWithCopilot),
+		/清单/,
+	);
+	assert.doesNotMatch(
+		renderWelcome({ page: "follow-ups" }, searchWithCopilot),
+		/联系进展/,
+	);
+
+	// 只有 list:read（无 list:write）时仍可查看进行中的清单
+	const readOnlySourcing = {
+		...abilitiesOf({ role: "user", poolAccess: "none" }, SOURCING),
+		"list:write": false,
+	};
+	const readOnlyText = visibleText(
+		renderToStaticMarkup(
+			<CopilotWelcome
+				abilities={readOnlySourcing}
+				context={{ page: "other" }}
+				onPick={() => {}}
+			/>,
+		),
+	);
+	assert.match(readOnlyText, /查看进行中的清单/);
+	assert.doesNotMatch(readOnlyText, /整理今日待跟进/);
+});
+
+test("清单空态文案按外部人才库读取能力裁剪", async () => {
+	const { ListWorkspace } = await import(
+		"#/routes/lists/$listId/-components/list-workspace"
+	);
+	const board = {
+		list: {
+			id: "00000000-0000-4000-8000-000000000010",
+			name: "合成寻访清单",
+			title: "合成寻访清单",
+			brief: "",
+			status: "active" as const,
+			visibility: "private" as const,
+			orgPath: null,
+			root: null,
+			turn: null,
+			isOwner: true,
+			canEditMembers: true,
+			canRemoveMembers: true,
+			members: 0,
+		},
+		table: tablePage([], 0, pageAt(0, 1)),
+		externalMembers: 0,
+		owners: [],
+		boardLimit: 100,
+		boardTruncated: false,
+	};
+	const sourcingText = seen(
+		SOURCING,
+		<WorkspaceContextProvider>
+			<ListWorkspace {...board} search={{}} today={SAMPLE_TODAY} />
+		</WorkspaceContextProvider>,
+		`/lists/${board.list.id}`,
+	);
+	assert.doesNotMatch(sourcingText, /外部人才库/);
+	const workbenchText = seen(
+		WORKBENCH,
+		<WorkspaceContextProvider>
+			<ListWorkspace {...board} search={{}} today={SAMPLE_TODAY} />
+		</WorkspaceContextProvider>,
+		`/lists/${board.list.id}`,
+	);
+	assert.match(workbenchText, /外部人才库/);
 });

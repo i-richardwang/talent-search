@@ -180,7 +180,7 @@ async function askModel(
 		return row;
 	}
 	const ask = async (): Promise<GapCause> => {
-		// 放行后才计时。初次请求允许端点重发一次，补缺不再重发。
+		// 单次超时与合法重试窗口由 endpointPolicy 统一控制，补缺不再重试。
 		const { timeoutMs, maxOutputTokens } = resolveEndpoint("assess");
 		const retry = phase === "retry";
 		try {
@@ -205,10 +205,7 @@ async function askModel(
 					if (typeof result === "string") reject(result);
 					else publish(row.key, result);
 				},
-				abortSignal: AbortSignal.any([
-					signal,
-					AbortSignal.timeout(retry ? timeoutMs : timeoutMs * 2),
-				]),
+				abortSignal: signal,
 				limits: retry ? { timeoutMs, maxOutputTokens, retries: 0 } : undefined,
 				failure: "经历核验未完成",
 			});

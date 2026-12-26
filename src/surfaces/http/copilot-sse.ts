@@ -9,8 +9,10 @@ import { failureMessage } from "#/capabilities/errors";
 import {
 	CopilotBusy,
 	CopilotConflict,
+	hasCopilotSession,
 	loadCopilotSession,
 } from "#/capabilities/workspace/sessions";
+import { DomainError } from "#/kernel/errors";
 import { afterSeqOf } from "#/kernel/run";
 import {
 	type CopilotStreamEvent,
@@ -49,7 +51,7 @@ export async function handleCopilotStream(request: Request): Promise<Response> {
 		const id = copilotSessionId.safeParse(params.get("sessionId"));
 		if (!id.success) return new Response("请选择对话", { status: 400 });
 		if (request.method === "DELETE") {
-			if (!(await loadCopilotSession(actor, id.data)))
+			if (!(await hasCopilotSession(actor, id.data)))
 				return new Response("找不到这段对话", { status: 404 });
 			return Response.json({ stopped: await stopCopilotRun(actor, id.data) });
 		}
@@ -94,7 +96,9 @@ export async function handleCopilotStream(request: Request): Promise<Response> {
 					? 409
 					: error instanceof CopilotBusy
 						? 429
-						: 400,
+						: error instanceof DomainError
+							? 400
+							: 500,
 		});
 	}
 }

@@ -179,14 +179,20 @@ export function TouchForm({
 						</Button>
 					)}
 					<Button
-						disabled={!memo.trim()}
+						disabled={!memo.trim() || busy}
+						loading={busy}
 						onClick={async () => {
+							if (busy) return;
 							setBusy(true);
 							try {
 								setValue(await draftFromMemo(memo, localDate(new Date())));
 								setMode("confirm");
-							} catch {
-								toast.error("未能生成草稿，原话已保留，可切换为手动填写");
+							} catch (error) {
+								toast.error(
+									error instanceof Error && error.message
+										? error.message
+										: "未能生成草稿，原话已保留，可切换为手动填写",
+								);
 							} finally {
 								setBusy(false);
 							}

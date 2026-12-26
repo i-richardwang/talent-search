@@ -11,38 +11,66 @@ export type WelcomePrompt = {
 	action: "send" | "fill";
 };
 
-function welcomeCopy(context: CopilotPageContext): {
+function joinActions(parts: (string | false)[]) {
+	const active = parts.filter((part): part is string => Boolean(part));
+	if (active.length <= 1) return active[0] ? `可以${active[0]}` : "";
+	return `可以${active.slice(0, -1).join("、")}，或${active.at(-1)}`;
+}
+
+function welcomeCopy(
+	context: CopilotPageContext,
+	abilities: Abilities,
+): {
 	title: string;
 	description: string;
 } {
 	if (context.selectedPeople?.length) {
 		return {
 			title: `已选中 ${context.selectedPeople.length} 位人选`,
-			description: "可以批量加入清单、对比背景，或继续细化筛选条件",
+			description: joinActions([
+				abilities["list:write"] && "批量加入清单",
+				"对比背景",
+				"继续细化筛选条件",
+			]),
 		};
 	}
 	if (context.personName) {
 		return {
 			title: `关于「${context.personName}」`,
-			description: "可以提炼经历亮点、登记联系记录，或加入寻访清单",
+			description: joinActions([
+				"提炼经历亮点",
+				abilities["pool:operate"] && "登记联系记录",
+				abilities["list:write"] && "加入寻访清单",
+			]),
 		};
 	}
 	if (context.listName) {
 		return {
 			title: `正在处理「${context.listName}」`,
-			description: "可以梳理推进进度、补充人选，或批量更新状态",
+			description: joinActions([
+				"梳理推进进度",
+				abilities["list:write"] && "补充人选",
+				abilities["list:write"] && "批量更新状态",
+			]),
 		};
 	}
 	if (context.turnId) {
 		return {
 			title: "继续推进当前搜索",
-			description: "可以补充或放宽条件、对比人选，或将合适的人加入清单",
+			description: joinActions([
+				"补充或放宽条件",
+				"对比人选",
+				abilities["list:write"] && "将合适的人加入清单",
+			]),
 		};
 	}
 	if (context.page === "follow-ups") {
 		return {
 			title: "梳理今日跟进",
-			description: "可以按优先级整理待跟进人员，或快速登记联系进展",
+			description: joinActions([
+				"按优先级整理待跟进人员",
+				abilities["pool:operate"] && "快速登记联系进展",
+			]),
 		};
 	}
 	if (context.page === "candidates") {
@@ -150,7 +178,7 @@ function welcomePrompts(
 		prompt: "找做过推荐算法、带过团队的人",
 		action: "fill",
 	});
-	if (abilities["list:write"]) {
+	if (abilities["list:read"]) {
 		push({
 			title: "查看进行中的清单",
 			prompt: "我有哪些进行中的寻访清单？",
@@ -177,7 +205,7 @@ export function CopilotWelcome({
 	abilities: Abilities;
 	onPick: (item: WelcomePrompt) => void;
 }) {
-	const { title, description } = welcomeCopy(context);
+	const { title, description } = welcomeCopy(context, abilities);
 	const prompts = welcomePrompts(context, abilities);
 	return (
 		<div className="mt-auto flex w-full flex-col gap-5 pt-8 pb-3">

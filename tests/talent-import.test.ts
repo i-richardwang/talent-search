@@ -104,6 +104,38 @@ async function ingest(
 	await api.processNextResume(resumeParser);
 	return state(id);
 }
+test("离线解析在逐页读取与渲染前检查中断信号", async () => {
+	const { parseResume } = await import("#/agents/ingestion/resume-parser");
+	const rendered: number[] = [];
+	const read: number[] = [];
+	const controller = new AbortController();
+	const stubPdf = {
+		pageCount: 3,
+		readPageText: async (page: number) => {
+			read.push(page);
+			if (page === 1) controller.abort();
+			return "synthetic";
+		},
+		renderPagePng: async (page: number) => {
+			rendered.push(page);
+			return Buffer.from([1]);
+		},
+		close: async () => {},
+	};
+	await assert.rejects(
+		parseResume(stubPdf, "2025-04-07", AbortSignal.abort()),
+		/abort/i,
+	);
+	assert.deepEqual(read, []);
+	assert.deepEqual(rendered, []);
+	await assert.rejects(
+		parseResume(stubPdf, "2025-04-07", controller.signal),
+		/abort/i,
+	);
+	assert.deepEqual(read, [1]);
+	assert.deepEqual(rendered, []);
+});
+
 test("离线解析按固定流程读全每一页：图像走标准 user 消息，不合格的草稿打回修正一次", async () => {
 	const { openResumePdf } = await import("#/capabilities/ingestion/pdf");
 	const { parseResume } = await import("#/agents/ingestion/resume-parser");
@@ -1982,6 +2014,17 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		null,
 	);
 	const { assistTouch } = await import("#/agents/workspace/touch-draft");
+	const { actorOf } = await import("#/platform/auth/access");
+	const touchActor = actorOf(
+		{
+			id: actor,
+			name: actor,
+			username: actor,
+			role: null,
+			poolAccess: "operate",
+		},
+		{ kind: "session" },
+	);
 	const input = { person, today: "2026-11-30", text: "下周三再聊" };
 	const expected = {
 		touched: input.today,
@@ -1999,7 +2042,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		return expected;
 	});
 	try {
-		assert.deepEqual(await assistTouch(actor, input), expected);
+		assert.deepEqual(await assistTouch(touchActor, input), expected);
 		assert.equal(requests[0]?.reasoning_effort, "none");
 		assert.deepEqual(JSON.parse(chats[0] ?? ""), {
 			calendar: {
@@ -2023,7 +2066,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		return expected;
 	});
 	try {
-		assert.deepEqual(await assistTouch(actor, input), expected);
+		assert.deepEqual(await assistTouch(touchActor, input), expected);
 	} finally {
 		delete process.env.COPILOT_ENABLE_THINKING;
 		restoreThinking();
@@ -2031,7 +2074,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	const future = answerChat(() => ({ ...expected, touched: "2026-12-09" }));
 	try {
 		await assert.rejects(
-			assistTouch(actor, input),
+			assistTouch(touchActor, input),
 			/有效联系记录/,
 			"联系日不能晚于今天",
 		);
@@ -2039,17 +2082,17 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		future();
 	}
 	await withDeployment(resolveDeployment({ TALENT_MODULES: "pool" }), () =>
-		assert.rejects(assistTouch(actor, input), /站内 AI 助手/),
+		assert.rejects(assistTouch(touchActor, input), /站内 AI 助手/),
 	);
 	const invalid = answerChat(() => ({ ...expected, intent: "无效档位" }));
 	try {
-		await assert.rejects(assistTouch(actor, input), /有效联系记录/);
+		await assert.rejects(assistTouch(touchActor, input), /有效联系记录/);
 	} finally {
 		invalid();
 	}
 	const extra = answerChat(() => ({ ...expected, extra: "合成字段" }));
 	try {
-		await assert.rejects(assistTouch(actor, input), /有效联系记录/);
+		await assert.rejects(assistTouch(touchActor, input), /有效联系记录/);
 	} finally {
 		extra();
 	}
@@ -2066,7 +2109,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	await assert.rejects(candidateBoard(actor, { ...basic, pendingOnly: true }));
 	await assert.rejects(touchStore.addTouch(actor, person, expected));
 	await assert.rejects(removeSource(actor, ownSource.id), /维护权限/);
-	await assert.rejects(assistTouch(actor, input));
+	await assert.rejects(assistTouch(touchActor, input));
 	await assert.rejects(
 		api.uploadResume(actor, PUBLIC_RANGE, "合成.pdf", pdf("blocked")),
 	);

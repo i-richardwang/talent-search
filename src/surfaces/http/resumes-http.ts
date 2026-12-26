@@ -4,6 +4,7 @@ import {
 	resumeResponse,
 } from "#/capabilities/pool/resume-files";
 import { requireViewer } from "#/platform/auth/access";
+import { rejectForeignOrigin } from "#/platform/http/origin-guard";
 import { moduleEnabled } from "#/platform/runtime/deployment";
 
 const notFound = () => new Response(null, { status: 404 });
@@ -14,6 +15,8 @@ export async function handleResumeFile(
 	source: string,
 ): Promise<Response> {
 	if (!moduleEnabled("pool")) return notFound();
+	const foreign = rejectForeignOrigin(request);
+	if (foreign) return foreign;
 	const user = await requireViewer(request.headers);
 	if (!user.abilities["pool:read"]) return notFound();
 	return resumeResponse(
@@ -28,6 +31,8 @@ export async function handlePendingResumeFile(
 	task: string,
 ): Promise<Response> {
 	if (!moduleEnabled("pool")) return notFound();
+	const foreign = rejectForeignOrigin(request);
+	if (foreign) return foreign;
 	const user = await requireViewer(request.headers, "pool:operate");
 	return pendingResumeResponse(user.id, task);
 }

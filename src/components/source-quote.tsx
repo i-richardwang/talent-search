@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { contactRanges } from "#/kernel/contact";
 import { originalRange, type PiiRange } from "#/kernel/pii-mention";
+import { TOUCH_NOTES_MAX } from "#/kernel/touch";
 
 export type Quote = { text: string; focus?: PiiRange };
 
@@ -61,7 +62,7 @@ export function SourceQuote({
 			const next = [notes, contact].filter(Boolean).join("\n");
 			const action = included
 				? "已加入"
-				: next.length > 2000
+				: next.length > TOUCH_NOTES_MAX
 					? "备注过长"
 					: "加入备注";
 			content.push(
@@ -73,7 +74,7 @@ export function SourceQuote({
 					icon={included ? CheckIcon : PlusIcon}
 					aria-label={`${contact} ${action}`}
 					title={action}
-					disabled={disabled || included || next.length > 2000}
+					disabled={disabled || included || next.length > TOUCH_NOTES_MAX}
 					onClick={() => onChange(next)}
 				>
 					<span className="truncate">{text.slice(span.start, span.end)}</span>

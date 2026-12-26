@@ -2,10 +2,16 @@ import "@tanstack/react-start/server-only";
 import { z } from "zod";
 import { assertTouchable } from "#/capabilities/pool/person-touches";
 import { DomainError } from "#/kernel/errors";
-import { TOUCH_INTENTS, type Touch, touchSchema } from "#/kernel/touch";
+import {
+	TOUCH_INTENTS,
+	TOUCH_NOTES_MAX,
+	type Touch,
+	touchSchema,
+} from "#/kernel/touch";
 import { endpointFault } from "#/platform/ai/endpoint";
 import { Rejected, runStructured } from "#/platform/ai/runtime";
 import { PrivacyUnavailable } from "#/platform/ai/workspace-privacy";
+import type { Actor } from "#/platform/auth/access";
 import { blindRedactors } from "#/platform/db/blind-redactors";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { CALENDAR_RULES, calendarReference } from "./calendar";
@@ -21,7 +27,7 @@ const draftFields = z.strictObject({
 	touched: z.iso.date().nullable(),
 	intent: z.enum(TOUCH_INTENTS).nullable(),
 	nextFollowUp: z.iso.date().nullable(),
-	notes: z.string().max(2000),
+	notes: z.string().max(TOUCH_NOTES_MAX),
 });
 
 /** 联系纪要草稿（workspace 区，与 AI 助手同一个端点）：只发遮蔽后的沟通内容与日期参考，不带人员资料；校验不过时让模型据理由修正一次。 */
@@ -65,16 +71,17 @@ function compileTouch(
 
 /** 先按当前账号核对此人可登记联系，再把沟通原文整理成待人工确认的联系草稿。 */
 export async function assistTouch(
-	user: string,
+	actor: Actor,
 	input: z.input<typeof touchDraftRequest>,
 ): Promise<Touch> {
 	assertModuleEnabled("copilot");
 	const { person, text, today } = touchDraftRequest.parse(input);
-	await assertTouchable(user, person);
+	await assertTouchable(actor.id, person);
 	try {
 		const redact = (await blindRedactors([person])).get(person);
 		if (!redact) throw new PrivacyUnavailable();
 		const words = new UserWords(redact);
+		words.register(actor.name, actor.id, actor.username);
 		const [clean] = await words.encode([redact(text)], () => true);
 		return await compileTouch(today, clean ?? "", words);
 	} catch (error) {

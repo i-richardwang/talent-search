@@ -857,3 +857,216 @@ test("单人草稿和多人提议一样，点击后才把联系方式加入备�
 	);
 	assert.equal(saved, false);
 });
+
+test("部分项 failed 回执在 proposal 快照刷新后保留，编辑或重新预检后清除", async () => {
+	const op0: WorkspaceOp = { kind: "record_touch", personId: "X4", touch };
+	const op1: WorkspaceOp = { kind: "record_touch", personId: "X1", touch };
+	const base: CopilotStoredProposal = {
+		keys: ["op-0", "op-1"],
+		operations: [op0, op1],
+		previews: [
+			preview("record_touch", "ready", "外部丁"),
+			preview("record_touch", "ready", "外部甲"),
+		],
+		digest: "d1",
+		ambiguous: [],
+	};
+	let currentProposal: CopilotStoredProposal = base;
+	const previewCalls: WorkspaceOp[][] = [];
+	const actions: ProposalActions = {
+		edit: async (change) => {
+			if ("op" in change) {
+				currentProposal = {
+					...currentProposal,
+					revision: (currentProposal.revision ?? 0) + 1,
+					digest: null,
+					operations: currentProposal.operations.map((op, i) =>
+						currentProposal.keys?.[i] === change.key ? change.op : op,
+					),
+				};
+				act(() =>
+					root.render(
+						<CopilotProposalCard
+							actions={actions}
+							proposal={currentProposal}
+						/>,
+					),
+				);
+			}
+		},
+		preview: async (operations) => {
+			previewCalls.push(operations);
+			const items = operations.map((op, index) =>
+				preview(
+					op.kind,
+					"ready",
+					"personId" in op && op.personId === "X1" ? "外部甲" : "外部丁",
+					{ index },
+				),
+			);
+			return { items, digest: JSON.stringify([operations, items]) };
+		},
+		commit: async (operations) => ({
+			status: "committed",
+			result: {
+				applied: operations.length > 1 ? 1 : 0,
+				skipped: 0,
+				failed: 1,
+				receipts: operations.map((op, index) =>
+					"personId" in op && op.personId === "X1"
+						? {
+								index,
+								kind: op.kind,
+								status: "failed" as const,
+								message: "对方资料刚被移除",
+							}
+						: {
+								index,
+								kind: op.kind,
+								status: "applied" as const,
+								message: "已登记联系",
+							},
+				),
+			},
+		}),
+		refresh: () => {},
+	};
+	act(() =>
+		root.render(
+			<CopilotProposalCard actions={actions} proposal={currentProposal} />,
+		),
+	);
+	await click(commitButton());
+	assert.match(itemOf("外部甲").textContent ?? "", /对方资料刚被移除/);
+
+	// 模拟 reloadChat() 返回新引用快照：已完成项进 completed，失败项仍在待办且键顺序不同
+	const reorderedOp1: WorkspaceOp = {
+		touch: {
+			notes: touch.notes,
+			nextFollowUp: touch.nextFollowUp,
+			intent: touch.intent,
+			touched: touch.touched,
+		},
+		personId: op1.personId,
+		kind: op1.kind,
+	};
+	currentProposal = {
+		...base,
+		revision: 1,
+		digest: null,
+		operations: [reorderedOp1],
+		keys: ["op-1"],
+		previews: [preview("record_touch", "ready", "外部甲")],
+		completed: [
+			{
+				key: "op-0",
+				op: op0,
+				receipt: {
+					index: 0,
+					kind: "record_touch",
+					status: "applied",
+					message: "已登记联系",
+				},
+			},
+		],
+	};
+	act(() =>
+		root.render(
+			<CopilotProposalCard actions={actions} proposal={currentProposal} />,
+		),
+	);
+	assert.match(
+		itemOf("外部甲").textContent ?? "",
+		/对方资料刚被移除/,
+		"快照刷新后未改动的失败回执应保留",
+	);
+
+	// 重新勾选触发 withPreviews 后应清除失败回执
+	await click(boxOf(itemOf("外部甲")));
+	assert.equal(previewCalls.length, 1);
+	assert.doesNotMatch(itemOf("外部甲").textContent ?? "", /对方资料刚被移除/);
+
+	// 再次提交得到失败回执后，修改操作内容应清除旧的失败回执
+	await click(commitButton());
+	assert.match(itemOf("外部甲").textContent ?? "", /对方资料刚被移除/);
+	const revised: WorkspaceOp = {
+		...op1,
+		touch: { ...touch, notes: "已核实原因" },
+	};
+	await act(async () => {
+		await actions.edit({ key: "op-1", op: revised });
+	});
+	assert.doesNotMatch(itemOf("外部甲").textContent ?? "", /对方资料刚被移除/);
+});
+
+test("TouchForm 整理草稿防重入并透出服务端错误文案", async () => {
+	const { TouchForm } = await import("#/components/person-touches");
+	const { permissionsFor, ViewerPermissions } = await import(
+		"#/components/viewer-permissions"
+	);
+	const { abilitiesOf } = await import("#/kernel/auth");
+	const { ALL_MODULES } = await import("#/kernel/modules");
+	const { Toaster } = await import("#/components/ui/toast");
+	const value = permissionsFor({
+		id: "synthetic",
+		admin: false,
+		touchAssist: true,
+		copilot: true,
+		abilities: abilitiesOf(
+			{ role: "user", poolAccess: "operate" },
+			ALL_MODULES,
+		),
+	});
+	let calls = 0;
+	let rejectDraft!: (error: Error) => void;
+	await act(async () =>
+		root.render(
+			<ViewerPermissions value={value}>
+				<Toaster />
+				<TouchForm
+					draft={() => {
+						calls++;
+						return new Promise((_, reject) => {
+							rejectDraft = reject;
+						});
+					}}
+					save={async () => true}
+				/>
+			</ViewerPermissions>,
+		),
+	);
+	const memo = host.querySelector("textarea");
+	assert.ok(memo);
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)?.set?.call(memo, "今天沟通过意向");
+		memo.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	const draftBtn = buttonOf((t) => t.includes("整理为联系记录"));
+	await act(async () => {
+		draftBtn.click();
+		draftBtn.click();
+	});
+	assert.equal(calls, 1);
+	assert.equal(draftBtn.disabled, true);
+	await act(async () => {
+		rejectDraft(new Error("AI 服务暂不可用，请稍后再试"));
+	});
+	await settle();
+	assert.match(document.body.textContent ?? "", /AI 服务暂不可用，请稍后再试/);
+	assert.equal(draftBtn.disabled, false);
+
+	await act(async () => {
+		draftBtn.click();
+	});
+	await act(async () => {
+		rejectDraft(new Error(""));
+	});
+	await settle();
+	assert.match(
+		document.body.textContent ?? "",
+		/未能生成草稿，原话已保留，可切换为手动填写/,
+	);
+});

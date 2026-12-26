@@ -14,6 +14,7 @@ import {
 	submitDeriveBatch,
 	submitReviewItem,
 } from "#/capabilities/corpus/work-queue";
+import { errorTrace } from "#/kernel/errors";
 
 function toolResult(
 	body: Record<string, unknown>,
@@ -27,7 +28,7 @@ function toolResult(
 }
 
 function toolFailure(error: unknown): CallToolResult {
-	console.error("语料 MCP 工具调用失败", error);
+	console.error("语料 MCP 工具调用失败", errorTrace(error));
 	return toolResult(
 		{ status: "failed", error: "数据处理失败，请查看服务端日志" },
 		true,

@@ -600,6 +600,8 @@ test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨�
 			);
 		for (const method of ["GET", "DELETE"])
 			assert.equal((await join(method, reader)).status, 404);
+		assert.equal(await sessions.hasCopilotSession(actor, id), true);
+		assert.equal(await sessions.hasCopilotSession(actor, "missing"), false);
 		assert.equal(
 			(await streamRequest(operator, { ...body, sessionId: id })).status,
 			409,

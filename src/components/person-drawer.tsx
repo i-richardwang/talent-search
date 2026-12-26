@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronUpIcon, Maximize2Icon } from "lucide-react";
 import { useEffect, useEffectEvent } from "react";
-import { DetailDrawer } from "#/components/detail-drawer";
+import { DETAIL_OVERLAY, DetailDrawer } from "#/components/detail-drawer";
 import { PersonActions } from "#/components/person-actions";
 import {
 	type PersonData,
@@ -35,6 +35,9 @@ export function siblingNavigation(
 	};
 }
 
+const ARROW_CONTROL =
+	'[role="radio"],[role="radiogroup"],[role="combobox"],[role="slider"],[role="tab"],[role="tablist"],[role="spinbutton"],[role="textbox"],[aria-haspopup="menu"],[aria-haspopup="listbox"]';
+
 export function PersonRecord({
 	data,
 	today,
@@ -53,7 +56,13 @@ export function PersonRecord({
 	const next = navigation?.next;
 	const hasNavigation = Boolean(prev || next);
 	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-		if (isEditableTarget(event.target)) return;
+		if (event.repeat) return;
+		const active = document.activeElement;
+		if (isEditableTarget(event.target) || isEditableTarget(active)) return;
+		if (document.querySelector(DETAIL_OVERLAY)) return;
+		const arrowControl = (node: EventTarget | Element | null) =>
+			node instanceof Element && node.closest(ARROW_CONTROL) !== null;
+		if (arrowControl(event.target) || arrowControl(active)) return;
 		const jump = matchesHotkey(event, "up")
 			? prev
 			: matchesHotkey(event, "down")
@@ -75,7 +84,11 @@ export function PersonRecord({
 			close={close}
 			extra={
 				<>
-					<PersonActions owner={data.owner} person={person} />
+					<PersonActions
+						key={person.personId}
+						owner={data.owner}
+						person={person}
+					/>
 					{hasNavigation && (
 						<>
 							<ActionIcon

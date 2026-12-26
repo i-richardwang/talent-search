@@ -1,4 +1,5 @@
 import "@tanstack/react-start/server-only";
+import { errorTrace } from "#/kernel/errors";
 import { eventStream } from "./event-stream";
 
 /** 运行事件的 SSE 回应：每条带 seq。订阅出错时照常关流，客户端会带着最后的 seq 重连续读。 */
@@ -17,7 +18,8 @@ export function runEventStream(
 			try {
 				await follow((seq, event) => send(event, seq), signal);
 			} catch (error) {
-				if (!signal.aborted) console.error("运行事件流中断：", error);
+				if (!signal.aborted)
+					console.error("运行事件流中断：", errorTrace(error));
 			}
 		},
 		keepaliveMs,

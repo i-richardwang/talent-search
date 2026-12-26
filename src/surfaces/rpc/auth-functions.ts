@@ -11,28 +11,6 @@ import { DomainError } from "#/kernel/errors";
 import type { DeploymentConfig } from "#/kernel/modules";
 import { deniedReason, requireViewer, viewer } from "#/platform/auth/access";
 
-/** 登录前也要用（登录页、404），只下发形态、模块与实例名。 */
-export const loadDeployment = createServerFn({ method: "GET" }).handler(
-	(): DeploymentConfig => currentDeployment(),
-);
-
-export const currentUser = createServerFn({ method: "GET" }).handler(
-	async () => {
-		const user = await viewer(getRequestHeaders());
-		return (
-			user && {
-				id: user.id,
-				name: user.name,
-				username: user.username,
-				admin: user.admin,
-				abilities: user.abilities,
-				...assistantsFor(user.abilities),
-				orgs: await accountOrgs(user.id),
-			}
-		);
-	},
-);
-
 /**
  * 每个 RPC 的最外层：业务拒绝与参数错误原样交给页面，数据库与运行时异常只留通用说明，
  * 表名、语句与约束名不出服务端。Response 与跳转不是 Error，原样放行。
@@ -46,6 +24,28 @@ const sanitized = createMiddleware({ type: "function" }).server(
 		}
 	},
 );
+
+/** 登录前也要用（登录页、404），只下发形态、模块与实例名。 */
+export const loadDeployment = createServerFn({ method: "GET" })
+	.middleware([sanitized])
+	.handler((): DeploymentConfig => currentDeployment());
+
+export const currentUser = createServerFn({ method: "GET" })
+	.middleware([sanitized])
+	.handler(async () => {
+		const user = await viewer(getRequestHeaders());
+		return (
+			user && {
+				id: user.id,
+				name: user.name,
+				username: user.username,
+				admin: user.admin,
+				abilities: user.abilities,
+				...assistantsFor(user.abilities),
+				orgs: await accountOrgs(user.id),
+			}
+		);
+	});
 
 export const authenticated = createMiddleware({ type: "function" })
 	.middleware([sanitized])

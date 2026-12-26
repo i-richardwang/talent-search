@@ -34,7 +34,11 @@ import {
 	searchTurn,
 	copilotSession as session,
 } from "#/platform/db/schema";
-import { type DbExecutor, withCorpusSnapshot } from "#/platform/db/snapshot";
+import {
+	type DbExecutor,
+	withCorpusSnapshot,
+	withReadSnapshot,
+} from "#/platform/db/snapshot";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { anchorSources, mergeDraft } from "./proposals";
 import { renderReferences, visibleMessages, visiblePeople } from "./references";
@@ -189,6 +193,20 @@ export function recentSessions(
 		})
 		.from(session)
 		.where(inArray(session.id, ids));
+}
+
+export async function hasCopilotSession(
+	actor: Actor,
+	sessionId: string,
+): Promise<boolean> {
+	assertModuleEnabled("copilot");
+	return withReadSnapshot({ account: actor.id }, async (client) => {
+		const { rowCount } = await client.query(
+			"select 1 from copilot_session where id = $1 and owner_id = $2 limit 1",
+			[sessionId, actor.id],
+		);
+		return (rowCount ?? 0) > 0;
+	});
 }
 
 /** 一段对话的消息，正在进行的回复另由 activeRun 指出。只读：没人收尾的回复在这里补成一条消息呈现，下次发话时才落库。 */
