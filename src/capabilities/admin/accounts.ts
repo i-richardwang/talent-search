@@ -24,6 +24,7 @@ import { escapeLike } from "#/kernel/sql";
 import { recordAccount } from "#/platform/audit/audit";
 import { getAuth } from "#/platform/auth/auth";
 import { db } from "#/platform/db";
+import { rangeVisibleTo } from "#/platform/db/access";
 import {
 	accountScope,
 	apiToken,
@@ -118,6 +119,15 @@ async function setScope(tx: Tx, userId: string, orgs: readonly string[]) {
 	await tx
 		.insert(accountScope)
 		.values(orgs.map((orgPath) => ({ userId, orgPath })));
+	// 组织范围缩窄后，释放已无任何可见外部资料的候选人归属，避免留下幽灵跟进人。
+	await tx.execute(
+		sql`delete from person_owner o where o.owner_id = ${userId}
+			and not exists (
+				select from profile_source ext
+				where ext.person_id = o.person_id and ext.source_kind <> 'hris'
+				and ${sql.raw(rangeVisibleTo("o.owner_id", "ext.visibility", "ext.org_path"))}
+			)`,
+	);
 }
 
 /** 账号不能再维护外部人才库时，名下的候选人一并释放，别人才能直接接手。 */

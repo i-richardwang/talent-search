@@ -8,7 +8,6 @@ import { educationSegmentsOf, periods, type Resume } from "#/kernel/resume";
 import type { ProfileRange } from "#/kernel/visibility";
 import { experienceContentKey } from "#/platform/db/content-key";
 import { contactKeys } from "#/platform/db/identity-keys";
-import { phraseSharedLock } from "#/platform/db/locks";
 
 // 人事资料的可见范围也是「指定组织」，按范围找外部资料时必须排除。
 const IN_RANGE =
@@ -116,6 +115,7 @@ export async function isLatestInRange(
  * 要删除某一版时先带 leaving 调用再删：生效权交给剩余的最新一版，内容没变的经历连同解析结果一起挪过去，不随删除丢掉。
  * 新写入的经历先按原文连说法，立刻搜得到；能力词与推断序列等解析任务按结论补上，needsDerive 提醒调用方唤醒它。
  * 说法不在这里写：links 由调用方在经历行都改完之后交给 linkPhrases。
+ * 调用方须在事务入口按全局锁序先取 identityLock 与 phraseSharedLock。
  */
 export async function switchRange(
 	c: PoolClient,
@@ -225,7 +225,6 @@ async function syncExperiences(
 	work: ReturnType<typeof periods>,
 	range: unknown[],
 ): Promise<RangeSwitched> {
-	await phraseSharedLock(c);
 	const keys = work.map((e) => experienceContentKey({ ...e, personId }));
 	// 内容没变的经历从旧版挪到新版，编号与已有的解析结果都留着；其余旧经历随之清掉。
 	await c.query(

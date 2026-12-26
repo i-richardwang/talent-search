@@ -33,11 +33,11 @@ export async function review(
 ): Promise<void> {
 	const stop = limited(signal, budgetMs);
 	const fnVersion = reviewVersion();
-	await discardStale(pool, report, fnVersion);
-	await applyJudgments(report);
+	await discardStale(pool, report, fnVersion, signal);
+	await applyJudgments(report, signal);
 	// 退回须在 applyJudgments 之后执行，避免队列中旧判定覆盖本次退回。
-	if (rejudge) await sendBack(report, rejudge);
-	await collectWords(report);
+	if (rejudge) await sendBack(report, rejudge, signal);
+	await collectWords(report, signal);
 	const waiting = async () => (await openWords(pool, fnVersion)).length;
 	let failure: { error: unknown } | undefined;
 	if (judge === "model") {
@@ -46,7 +46,7 @@ export async function review(
 			const page = await solve
 				.review(report, { after, signal: stop, limit: REVIEW_PAGE })
 				.catch((error: unknown) => ({ error }));
-			await applyJudgments(report);
+			await applyJudgments(report, signal);
 			if ("error" in page) {
 				failure = page;
 				break;
@@ -61,6 +61,6 @@ export async function review(
 	} else {
 		report(`  判定由外部完成，队列里还有 ${await waiting()} 个词等着判`);
 	}
-	await renameItems(report);
+	await renameItems(report, signal);
 	if (failure) throw failure.error;
 }

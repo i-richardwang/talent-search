@@ -238,7 +238,7 @@ export async function compilableTurn(
 	return row ?? null;
 }
 
-export type Settled = { spec: SearchSpec; notes?: TurnNotes | null };
+type Settled = { spec: SearchSpec; notes?: TurnNotes | null };
 
 /** 理解完成：条件、说明与过程连同运行的结束状态一个事务写下；一轮只写一次，写下后不再改。 */
 export function settleCompile(
@@ -251,12 +251,20 @@ export function settleCompile(
 		compact: true,
 		payload: {},
 		within: async (tx) => {
-			const [row] = await tx
-				.update(searchTurn)
-				.set({ ...settled, trace })
+			const [current] = await tx
+				.select({ privateTerms: searchTurn.privateTerms })
+				.from(searchTurn)
 				.where(and(eq(searchTurn.id, run.subjectId), unsettled))
-				.returning({ id: searchTurn.id });
-			if (!row) throw new Error("搜索已被取代");
+				.for("update");
+			if (!current) throw new Error("搜索已被取代");
+			await tx
+				.update(searchTurn)
+				.set({
+					...settled,
+					spec: assessmentSpec(settled.spec, current.privateTerms),
+					trace,
+				})
+				.where(and(eq(searchTurn.id, run.subjectId), unsettled));
 		},
 	});
 }

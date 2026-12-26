@@ -1,9 +1,9 @@
 import "@tanstack/react-start/server-only";
-import { changePersonOwner } from "#/capabilities/pool/person-owners";
+import { changePersonOwnerIn } from "#/capabilities/pool/person-owners";
 import { execute } from "#/capabilities/search/execute";
 import { saveVerdicts } from "#/capabilities/search/judged";
 import { loadVerificationPlan } from "#/capabilities/search/verify";
-import { changeList } from "#/capabilities/sourcing/lists";
+import { changeListIn } from "#/capabilities/sourcing/lists";
 import { UI_ORIGIN } from "#/kernel/audit";
 import { conditionsOfKeywords } from "#/kernel/search/keywords";
 import {
@@ -18,6 +18,7 @@ import { recordSearch } from "#/platform/audit/audit";
 import { db, pool } from "#/platform/db";
 import { conditionFromWhere } from "#/platform/db/sandbox";
 import { searchTurn } from "#/platform/db/schema";
+import { withTransaction } from "#/platform/db/transaction";
 import type { AccountKey } from "./scenarios";
 import { lists, personOwners, type Search, searches } from "./search-scenarios";
 
@@ -146,10 +147,12 @@ export async function seedWorkbench(
 
 	for (const assignment of personOwners) {
 		const targetPerson = personId(assignment.person);
-		await changePersonOwner(userId(assignment.owner), {
-			action: "claim",
-			personId: targetPerson,
-		});
+		await withTransaction((c) =>
+			changePersonOwnerIn(c, userId(assignment.owner), {
+				action: "claim",
+				personId: targetPerson,
+			}),
+		);
 		if (assignment.assignedDaysAgo) {
 			const assignedAt = new Date(
 				now.getTime() - assignment.assignedDaysAgo * 86_400_000,
@@ -163,38 +166,40 @@ export async function seedWorkbench(
 
 	for (const entry of lists) {
 		const user = userId(entry.owner);
-		const { list } = await changeList(user, {
-			kind: "create_list",
-			name: entry.name,
-			brief: entry.brief,
-			root: entry.search ? rootId(entry.search) : null,
-			visibility: entry.visibility,
-			orgPath: entry.orgPath ?? null,
-			members: Object.keys(entry.members).map((person) => ({
-				personId: personId(person),
-			})),
-		});
-		for (const [person, note] of Object.entries(entry.members))
-			if (note)
-				await changeList(user, {
+		await withTransaction(async (c) => {
+			const { list } = await changeListIn(c, user, {
+				kind: "create_list",
+				name: entry.name,
+				brief: entry.brief,
+				root: entry.search ? rootId(entry.search) : null,
+				visibility: entry.visibility,
+				orgPath: entry.orgPath ?? null,
+				members: Object.keys(entry.members).map((person) => ({
+					personId: personId(person),
+				})),
+			});
+			for (const [person, note] of Object.entries(entry.members))
+				if (note)
+					await changeListIn(c, user, {
+						kind: "list_upsert_member",
+						listId: list,
+						personId: personId(person),
+						note,
+					});
+			for (const [person, stage] of Object.entries(entry.stages ?? {}))
+				await changeListIn(c, user, {
 					kind: "list_upsert_member",
 					listId: list,
 					personId: personId(person),
-					note,
+					stage,
 				});
-		for (const [person, stage] of Object.entries(entry.stages ?? {}))
-			await changeList(user, {
-				kind: "list_upsert_member",
-				listId: list,
-				personId: personId(person),
-				stage,
-			});
-		if (entry.archived)
-			await changeList(user, {
-				kind: "list_set_status",
-				listId: list,
-				status: "archived",
-			});
+			if (entry.archived)
+				await changeListIn(c, user, {
+					kind: "list_set_status",
+					listId: list,
+					status: "archived",
+				});
+		});
 	}
 	return results;
 }

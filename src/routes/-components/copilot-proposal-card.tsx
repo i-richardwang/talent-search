@@ -156,15 +156,9 @@ export function CopilotProposalCard({
 	const [problem, setProblem] = useState<string | null>(null);
 	const rows = proposalRows(proposal);
 	const groups = new Map<string, PendingPick[]>();
-	const bound = new Set<string>();
 	const groupByKey = new Map<string, PendingPick[]>();
 	for (const { key, item } of rows) {
 		if (!item) continue;
-		if (item.boundBy) {
-			bound.add(key);
-			bound.add(item.boundBy);
-			continue;
-		}
 		const id = item.groupKey ? `group:${item.groupKey}` : key;
 		const group = groups.get(id) ?? [];
 		group.push({ key, item });
@@ -253,7 +247,7 @@ export function CopilotProposalCard({
 		);
 
 	function canRepick(entry: ProposalEntry) {
-		if (completed(entry) || bound.has(entry.key)) return false;
+		if (completed(entry)) return false;
 		const group = groupByKey.get(entry.key);
 		if (!group)
 			return entry.op.kind === "record_touch" && Boolean(actions.lookup);

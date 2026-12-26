@@ -420,21 +420,6 @@ test("重开部分完成卡片，同组剩余项已选定人，重新查看后�
 	assert.equal(commitButton(), undefined);
 });
 
-test("旧提议中相互绑定的行也不能单独改人", () => {
-	const [item] = PROPOSAL.ambiguous;
-	assert.ok(item);
-	harness(
-		{
-			operations: [ready],
-			ambiguous: [{ ...item, selectedPersonId: "X4", boundBy: "op-0" }],
-			previews: [preview("record_touch", "ready", "外部丁")],
-			digest: null,
-		},
-		{ lookup: async () => ({ people: [], total: 0, hasMore: false }) },
-	);
-	assert.doesNotMatch(host.textContent ?? "", /更换人选/);
-});
-
 test("数据变了就换成最新情况、什么都不执行，提示核对后再点一次；接管的说明变了要重新勾选", async () => {
 	const h = harness();
 	await click(confirmBoxOf(itemOf("外部甲")));

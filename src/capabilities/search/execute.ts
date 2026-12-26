@@ -80,7 +80,7 @@ type Compiled = {
 	verdicts: Verdicts;
 };
 
-export class InvalidQueryError extends DomainError {
+class InvalidQueryError extends DomainError {
 	override name = "InvalidQueryError";
 }
 

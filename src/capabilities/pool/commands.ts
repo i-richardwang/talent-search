@@ -155,6 +155,8 @@ export const setOwner = defineCommand({
 			if (mutation.action === "assign") {
 				const notes = [
 					moved.missing && `${moved.missing} 人找不到或不能分配`,
+					moved.forbidden &&
+						`${moved.forbidden} 人由他人跟进，无权操作，会跳过`,
 					moved.unseen && `${moved.unseen} 人对方无权查看，会跳过`,
 					moved.held && `${moved.held} 人在他人跟进保护期内，会跳过`,
 				].filter(Boolean);

@@ -13,14 +13,14 @@ import { peopleOf, ROUTE_NOTE } from "./people";
 import { search } from "./search";
 import { listRecent, loadThread, ownTurn } from "./turn-store";
 
-export const TURN_PEOPLE_DEFAULT = 20;
+const TURN_PEOPLE_DEFAULT = 20;
 export const TURN_PEOPLE_MAX = 30;
 const RECENT_DEFAULT = 10;
 const RECENT_MAX = 20;
 
 export const turnIdSchema = z.string().trim().min(1).max(64);
 
-export const searchUrl = (turnId: string) => `/s/${turnId}`;
+const searchUrl = (turnId: string) => `/s/${turnId}`;
 
 /** 名单口径对助手与外部令牌的统一说明。 */
 export const ROSTER_NOTE =

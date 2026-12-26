@@ -276,6 +276,7 @@ test("删除类命令只在界面上逐条执行，类型与运行时都拦住�
 	await withDeployment(EDITIONS.workbench, async () => {
 		for (const channel of ["copilot", "mcp"] as const)
 			await assert.rejects(
+				// @ts-expect-error 单条提交入口只面向页面；运行期同样拒绝其他通道
 				runCommand(sessionOf("operate"), channel, {
 					kind: "delete_list",
 					listId: "00000000-0000-4000-8000-000000000000",

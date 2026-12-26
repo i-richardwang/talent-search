@@ -78,7 +78,9 @@ export const tasksStatus = createServerFn({ method: "GET" })
 				TASK_KINDS.map((kind) => [kind, Number(pages?.[kind]) || 1]),
 			),
 	)
-	.handler(({ data }) => tasksState(data));
+	.handler(({ data, context }) =>
+		tasksState(data, { account: context.viewer.id }),
+	);
 
 export const setAutomaticDeriveEnabled = createServerFn({ method: "POST" })
 	.middleware([requireAbility("task:manage")])
@@ -93,7 +95,9 @@ export const setAutomaticDeriveEnabled = createServerFn({ method: "POST" })
 export const taskLog = createServerFn({ method: "GET" })
 	.middleware([requireAbility("task:manage")])
 	.validator(z.object({ runId: z.int32().positive() }))
-	.handler(({ data }) => runLog(data.runId));
+	.handler(({ data, context }) =>
+		runLog(data.runId, { account: context.viewer.id }),
+	);
 
 export const requestTask = createServerFn({ method: "POST" })
 	.middleware([requireAbility("task:manage")])

@@ -14,9 +14,11 @@ import { files } from "#/platform/storage/files";
 const UPLOAD_GRACE = "10 minutes";
 
 /**
- * 清理没人引用的原件，连同按文件内容缓存的解析结果一起删。失败时元数据留存，下次继续清理。
- * 与上传并发时靠行锁分先后：上传重新登记同一份文件会刷新登记时间并等这里的行锁，
- * 这里锁行时按最新的登记时间重新核对，刚刷新过的跳过。
+ * 清理没人引用的原件，连同按文件内容缓存的解析结果一起删。
+ * 先删库行再删磁盘文件且均在提交前完成：
+ * 1) 任何 SQL 异常都在触碰磁盘前回滚，不留指向缺失原件的损坏记录；
+ * 2) 未提交的 DELETE 持有 sha256 唯一索引元组锁，并发上传同一份文件会在 ON CONFLICT(sha256)
+ *    排队等到物理删除完成并提交后才执行 files.put，避免删掉刚重新上传的原件。
  */
 export async function collectFiles() {
 	await withTransaction(async (c) => {
@@ -27,13 +29,21 @@ export async function collectFiles() {
 			and not exists(select from profile_source s where s.resume_file_id=f.id)
 			and not exists(select from resume_import t where t.file_id=f.id)
 			order by f.created_at,f.id limit 256 for update of f skip locked`);
-		for (const f of rows) {
-			await files.delete(f.sha256);
-			await c.query(
-				"delete from conclusion where kind='resume_parse' and input_key=$1",
-				[f.sha256],
-			);
-			await c.query("delete from resume_file where id=$1", [f.id]);
+		if (!rows.length) return;
+		const ids = rows.map((f) => f.id);
+		const shas = rows.map((f) => f.sha256);
+		await c.query(
+			"delete from conclusion where kind='resume_parse' and input_key=any($1::text[])",
+			[shas],
+		);
+		await c.query("delete from resume_file where id=any($1::text[])", [ids]);
+		for (const sha of shas) {
+			await files.delete(sha).catch((error) => {
+				console.error("清理孤立原件文件失败", {
+					sha,
+					reason: error instanceof Error ? error.message : String(error),
+				});
+			});
 		}
 	});
 }

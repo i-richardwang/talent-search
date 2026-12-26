@@ -109,7 +109,7 @@ export async function companyFacts(scope: Scope): Promise<CompanyFacts> {
 	});
 }
 
-export const DISCOVER_MATCH_MAX = 12;
+const DISCOVER_MATCH_MAX = 12;
 
 export const discoverInput = z.object({
 	relation: z

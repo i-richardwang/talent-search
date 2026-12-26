@@ -1,6 +1,7 @@
 import "@tanstack/react-start/server-only";
 import { createHash } from "node:crypto";
 import { type SQL, sql } from "drizzle-orm";
+import { ORG_SEPARATOR } from "#/kernel/org";
 import type { SearchSpec } from "#/kernel/search/query";
 import { ASSESS_RUBRIC } from "#/kernel/search/verification";
 import { resolveEndpoint } from "#/platform/ai/router";
@@ -39,7 +40,7 @@ export function criterionKey(criterion: string): string {
  */
 const EXTRA_DEPARTMENT: SQL = sql`case
 	when e.kind = 'internal' and e.department_path <> '' and e.department <> ''
-		and e.department <> all(string_to_array(e.department_path, '>'))
+		and e.department <> all(string_to_array(e.department_path, ${ORG_SEPARATOR}))
 	then E'\\x1f' || e.department else '' end`;
 
 /**

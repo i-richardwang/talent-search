@@ -110,12 +110,16 @@ async function vocabulary(client: Queryable) {
 	};
 }
 
-export async function applyJudgments(report: Report): Promise<void> {
+export async function applyJudgments(
+	report: Report,
+	signal?: AbortSignal,
+): Promise<void> {
 	const fnVersion = reviewVersion();
 	const lines: string[] = [];
 	const judges: Parameters<typeof byJudge>[0] = [];
 	const tally = { alone: 0, excluded: 0, invalid: 0, same: 0, under: 0 };
 	while (true) {
+		signal?.throwIfAborted();
 		const applied = await withTransaction(async (client) => {
 			await termLock(client);
 			const rows = await judged(client, fnVersion, APPLY_BATCH);
@@ -160,7 +164,11 @@ export async function applyJudgments(report: Report): Promise<void> {
 	for (const line of lines) report(line);
 }
 
-export async function renameItems(report: Report): Promise<void> {
+export async function renameItems(
+	report: Report,
+	signal?: AbortSignal,
+): Promise<void> {
+	signal?.throwIfAborted();
 	const { heads, changed } = await withTransaction(async (client) => {
 		await termLock(client);
 		const table = await read(client);
@@ -189,7 +197,9 @@ export async function renameItems(report: Report): Promise<void> {
 export async function sendBack(
 	report: Report,
 	rejudge: Rejudge,
+	signal?: AbortSignal,
 ): Promise<void> {
+	signal?.throwIfAborted();
 	const count = await withTransaction(async (client) => {
 		await termLock(client);
 		const { rows } =
@@ -268,7 +278,11 @@ async function writtenTogether(
  * 给每个还没判过的词配上参考词再入队：一路是字面相近的写法，一路是常写在同一段经历里的词，
  * 两路都只用库里已有的数据，不调任何模型。
  */
-export async function collectWords(report: Report): Promise<void> {
+export async function collectWords(
+	report: Report,
+	signal?: AbortSignal,
+): Promise<void> {
+	signal?.throwIfAborted();
 	const fnVersion = reviewVersion();
 	const table = await read(pool);
 	const all = await vocabulary(pool);
@@ -288,6 +302,7 @@ export async function collectWords(report: Report): Promise<void> {
 	const people = new Map(candidates.map((one) => [one.word, one.people]));
 	const literal = nearest(candidates.map((one) => one.word));
 	for (let start = 0; start < due.length; start += COLLECT_BATCH) {
+		signal?.throwIfAborted();
 		const batch = due.slice(start, start + COLLECT_BATCH);
 		const together = await writtenTogether(
 			pool,
@@ -296,7 +311,10 @@ export async function collectWords(report: Report): Promise<void> {
 		const questions: Question[] = [];
 		for (const one of batch) {
 			// 词表大时逐词找参考词耗时较长，定期让出事件循环避免阻塞在线请求。
-			if (questions.length % 64 === 0) await setImmediate();
+			if (questions.length % 64 === 0) {
+				signal?.throwIfAborted();
+				await setImmediate();
+			}
 			const cooccurring = (together.get(one.word) ?? [])
 				.map((word) => table.get(word)?.canonical ?? word)
 				.filter((word) => word !== one.word && people.has(word));

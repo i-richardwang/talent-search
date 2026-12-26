@@ -8,7 +8,7 @@ process.env.DATABASE_URL ??= "postgres://shutdown-test.invalid/none";
 delete process.env.PG_POOL_MAX;
 const { pool } = await import("#/platform/db");
 const { startQueue, stopQueue } = await import("#/platform/jobs/queue");
-const { registerShutdown, shutdown } = await import(
+const { registerShutdown, shutdown, shutdownSignal } = await import(
 	"#/platform/runtime/shutdown"
 );
 
@@ -82,9 +82,12 @@ test("终止信号只登记一次，收尾只跑一遍后按结果退出", async
 	assert.deepEqual(exits, [0]);
 });
 
-test("收尾停掉队列并关闭连接池，出错也给出退出码", async () => {
+test("收尾停掉队列并关闭连接池，中止停机信号，出错也给出退出码", async () => {
+	const stop = shutdownSignal();
+	assert.equal(stop.aborted, false);
 	await startQueue(async () => {});
 	assert.equal(await shutdown(), 0);
+	assert.equal(stop.aborted, true);
 	assert.equal(pool.ended, true);
 	const logged = mock.method(console, "error", () => {});
 	try {

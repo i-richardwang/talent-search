@@ -55,7 +55,7 @@ export const SYSTEM = `你是帮 HR 整理外部工作经历的分析助手。�
 输出：
 {"items": [{"text": "数据仓库", "depth": "主导"}, {"text": "ETL", "depth": "做过"}, {"text": "Spark", "depth": "做过"}, {"text": "Hive", "depth": "做过"}, {"text": "数据质量", "depth": "做过"}, {"text": "推荐算法优化", "depth": "做过"}, {"text": "Flink", "depth": "提到"}]}`;
 
-export const extractionSchema = z.object({
+const extractionSchema = z.object({
 	items: z.array(z.object({ text: z.string(), depth: z.enum(ENGAGEMENTS) })),
 });
 

@@ -18,7 +18,7 @@ const { pruneOrphanPhrases } = await import("#/capabilities/corpus/phrases");
 const { importRecruitingBatch } = await import(
 	"#/capabilities/ingestion/recruiting-import"
 );
-const { removeSource } = await import("#/capabilities/pool/candidates");
+const { removeSource } = await import("./seed-helpers");
 const { runTask } = await import("#/agents/corpus/tasks");
 
 /** 每位候选人两段经历；整批的说法倒着写，和解析按编号取行的次序相反。 */

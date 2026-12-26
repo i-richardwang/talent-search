@@ -15,6 +15,7 @@ const { withDeployment } = await import("#/platform/runtime/deployment");
 const { listHistory } = await import("#/capabilities/workspace/history");
 const { quickLookup } = await import("#/capabilities/quick-lookup");
 const sessions = await import("#/capabilities/workspace/sessions");
+const { createCopilotSession } = await import("./seed-helpers");
 const { createTurn, deleteSearch } = await import(
 	"#/capabilities/search/turn-store"
 );
@@ -67,7 +68,7 @@ test("对话和独立搜索按时间排在一起；对话里的搜索不另占�
 	const before = await searched(actor, "较早的搜索");
 	const inside = await searched(actor, "对话里的搜索");
 	const later = await searched(actor, "较晚的搜索");
-	const { id } = await sessions.createCopilotSession(actor, {
+	const { id } = await createCopilotSession(actor, {
 		searchRootId: inside,
 		title: "合成对话",
 	});
@@ -99,7 +100,7 @@ test("翻页不重不漏：同一时刻的记录、中途删掉和新增的都�
 		await placeSearch(id, 7);
 		made.push(id);
 	}
-	const { id: talk } = await sessions.createCopilotSession(actor, {
+	const { id: talk } = await createCopilotSession(actor, {
 		title: "同一时刻的对话",
 	});
 	await placeSession(talk, 7);
@@ -130,7 +131,7 @@ test("只看得到自己的；没有 AI 助手的部署里对话不出现，它�
 	const mine = await person("history_mine");
 	const other = await person("history_other");
 	const inside = await searched(mine, "对话里的搜索");
-	const { id } = await sessions.createCopilotSession(mine, {
+	const { id } = await createCopilotSession(mine, {
 		searchRootId: inside,
 		title: "我的对话",
 	});
@@ -150,10 +151,10 @@ test("只看得到自己的；没有 AI 助手的部署里对话不出现，它�
 
 test("快捷检索按标题和原话找历史，通配符按字面算", async () => {
 	const actor = await person("history_lookup");
-	const { id } = await sessions.createCopilotSession(actor, {
+	const { id } = await createCopilotSession(actor, {
 		title: "推荐算法 100% 对话",
 	});
-	await sessions.createCopilotSession(actor, { title: "无关的对话" });
+	await createCopilotSession(actor, { title: "无关的对话" });
 	const found = async (q: string) =>
 		(await quickLookup(actor, q)).history.map(historyKey);
 	assert.deepEqual(await found("推荐算法"), [`session:${id}`]);

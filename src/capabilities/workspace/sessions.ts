@@ -413,62 +413,6 @@ export function finishCopilotTurn(
 	});
 }
 
-export async function createCopilotSession(
-	actor: Actor,
-	{ title, searchRootId }: { title: string; searchRootId?: string },
-) {
-	assertModuleEnabled("copilot");
-	const [created] = await db
-		.insert(session)
-		.values({
-			ownerId: actor.id,
-			title: titleOf(title),
-			searchRootId: await ownedRoot(actor, searchRootId),
-		})
-		.returning();
-	if (!created) throw new Error("未能新建对话");
-	return summary(created);
-}
-
-type MessageInput = Omit<
-	typeof message.$inferInsert,
-	"sessionId" | "createdAt" | "id"
-> & { searchRootId?: string };
-export async function appendCopilotMessage(
-	actor: Actor,
-	sessionId: string,
-	{ searchRootId, ...input }: MessageInput,
-) {
-	assertModuleEnabled("copilot");
-	const root = await ownedRoot(
-		actor,
-		searchRootId ?? input.searches?.at(-1)?.turnId,
-	);
-	return db.transaction(async (tx) => {
-		const [row] = await tx
-			.update(session)
-			.set({
-				updatedAt: sql`clock_timestamp()`,
-				title:
-					input.role === "user"
-						? sql`coalesce(nullif(${session.title}, ''),${titleOf(input.text)})`
-						: undefined,
-				searchRootId: root
-					? sql`coalesce(${root}, ${session.searchRootId})`
-					: undefined,
-			})
-			.where(owned(actor, sessionId))
-			.returning({ id: session.id });
-		if (!row) throw new DomainError("找不到这段对话");
-		const [saved] = await tx
-			.insert(message)
-			.values({ ...input, sessionId })
-			.returning({ id: message.id });
-		if (!saved) throw new Error("未能保存消息");
-		return saved.id;
-	});
-}
-
 export async function deleteCopilotSession(actor: Actor, sessionId: string) {
 	assertModuleEnabled("copilot");
 	const deletedRuns = await db.transaction(async (tx) => {

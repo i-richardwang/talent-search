@@ -785,7 +785,7 @@ const CHANGED = "这位候选人的情况刚有变化，看过后再确认";
  */
 export async function submitCommand<K extends CommandKind>(
 	actor: Actor,
-	channel: Channel,
+	channel: "ui",
 	op: OpOf<K>,
 	expectedDigest?: string,
 ): Promise<Submitted<ResultOf<K>>> {
@@ -816,7 +816,7 @@ export async function submitCommand<K extends CommandKind>(
 /** 不会要求确认的单条写操作：直接交回结果。 */
 export async function runCommand<K extends CommandKind>(
 	actor: Actor,
-	channel: Channel,
+	channel: "ui",
 	op: OpOf<K>,
 ): Promise<ResultOf<K>> {
 	const done = await submitCommand(actor, channel, op);

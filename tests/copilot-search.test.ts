@@ -28,6 +28,7 @@ const ORIGIN = "http://localhost:3100";
 const PASSWORD = "Synthetic-login-42!";
 
 const sessions = await import("#/capabilities/workspace/sessions");
+const { createCopilotSession } = await import("./seed-helpers");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { pool } = await import("#/platform/db");
 const { actorOf } = await import("#/platform/auth/access");
@@ -541,8 +542,8 @@ test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨�
 	);
 	const foreign = await actorFor(await account("foreign_chain", [ORG]));
 	await assert.rejects(
-		sessions.createCopilotSession(foreign, {
-			title: "合成",
+		sessions.beginCopilotTurn(foreign, {
+			userText: "合成",
 			searchRootId: event.search.turnId,
 		}),
 		/找不到这次搜索/,
@@ -749,20 +750,25 @@ test("AI 助手流式入口：模块关闭不存在，未登录、无权与跨�
 test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存量读写", async () => {
 	const owner = await actorFor(await account("session_owner", [ORG]));
 	const other = await actorFor(await account("session_other", [ORG]));
-	const { id } = await sessions.createCopilotSession(owner, { title: "" });
-	const user = await sessions.appendCopilotMessage(owner, id, {
-		role: "user",
-		text: `${"甲".repeat(199)}🌿`,
+	const started = await sessions.beginCopilotTurn(owner, {
+		userText: `${"甲".repeat(199)}🌿`,
 	});
+	const id = started.session.id;
+	const user = started.userMessageId;
 	const operations = [
 		{ kind: "create_list" as const, name: "合成清单", brief: "" },
 	];
 	const { items, digest } = await planCommands(owner, "copilot", operations);
-	const message = await sessions.appendCopilotMessage(owner, id, {
-		role: "assistant",
+	await sessions.finishCopilotTurn(owner, started.run, {
+		status: "done",
 		text: "请确认",
+		activities: [],
+		searches: [],
 		proposal: { operations, previews: items, digest, ambiguous: [] },
 	});
+	const loaded = await sessions.loadCopilotSession(owner, id);
+	const message = loaded?.messages.at(-1)?.id;
+	assert.ok(message);
 	const visible = (account: string) =>
 		withReadSnapshot(
 			{ account },
@@ -780,9 +786,9 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 	assert.equal(await sessions.loadCopilotSession(other, id), null);
 	assert.equal(await sessions.deleteCopilotSession(other, id), false);
 	await assert.rejects(
-		sessions.appendCopilotMessage(other, id, {
-			role: "user",
-			text: "不能写入",
+		sessions.beginCopilotTurn(other, {
+			sessionId: id,
+			userText: "不能写入",
 		}),
 	);
 	const confirm = (actor: typeof owner, messageId: number) =>
@@ -828,11 +834,11 @@ test("会话按账号隔离，提议只能确认一次，模块关闭拒绝存�
 			assert.deepEqual(await listedSessions(owner), []);
 			for (const run of [
 				() => sessions.loadCopilotSession(owner, id),
-				() => sessions.createCopilotSession(owner, { title: "" }),
+				() => sessions.beginCopilotTurn(owner, { userText: "新建" }),
 				() =>
-					sessions.appendCopilotMessage(owner, id, {
-						role: "user",
-						text: "测试",
+					sessions.beginCopilotTurn(owner, {
+						sessionId: id,
+						userText: "测试",
 					}),
 				() => confirm(owner, message),
 				() => sessions.deleteCopilotSession(owner, id),
@@ -866,7 +872,7 @@ test("断开当前页面后，重新订阅的两个页面都能看到后续正�
 		(await pool.query("select id from auth_user where username=$1", [username]))
 			.rows[0].id,
 	);
-	const { id } = await sessions.createCopilotSession(actor, {
+	const { id } = await createCopilotSession(actor, {
 		title: "合成对话",
 	});
 	const reached = Promise.withResolvers<void>();
@@ -925,7 +931,7 @@ test("并发提交只保留一对消息，恢复后可继续，跨搜索切换�
 	};
 	const first = await createTurn(actor.id, spec, UI_ORIGIN);
 	const second = await createTurn(actor.id, spec, UI_ORIGIN);
-	const { id } = await sessions.createCopilotSession(actor, { title: "" });
+	const { id } = await createCopilotSession(actor, { title: "" });
 	const start = (root: string) =>
 		sessions.beginCopilotTurn(actor, {
 			sessionId: id,

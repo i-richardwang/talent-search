@@ -152,6 +152,15 @@ test("语料域不引用资料入库域：同步只管 HRIS 自己那份资料",
 	assert.deepEqual(crossing, []);
 });
 
+test("资料入库域不引用外部人才库域：入库只提供底层解析与资料投影", () => {
+	const crossing = EDGES.filter(
+		(edge) =>
+			edge.from.startsWith("src/capabilities/ingestion/") &&
+			edge.to.startsWith("src/capabilities/pool/"),
+	).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(crossing, []);
+});
+
 test("生成式模型调用只在智能体层发起", () => {
 	const callers = EDGES.filter(
 		(edge) =>

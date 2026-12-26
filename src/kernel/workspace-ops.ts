@@ -435,7 +435,6 @@ export const copilotStoredProposal = copilotProposal.extend({
 	ambiguous: z.array(
 		copilotAmbiguous.extend({
 			selectedPersonId: personIdSchema.optional(),
-			boundBy: proposalKey.optional(),
 			preview: operationPreview.optional(),
 		}),
 	),
