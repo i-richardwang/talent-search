@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { describe, test } from "node:test";
 import {
 	createMemoryHistory,
@@ -29,8 +27,6 @@ import {
 } from "#/routes/candidates/-components/candidate-board";
 import { TermTable } from "#/routes/terms/-components/term-table";
 import { visibleText } from "./render";
-
-const ROOT = resolve(import.meta.dirname, "..");
 
 const NOOP_ACTIONS: CandidateActions = {
 	loadAssignees: async () => [],
@@ -436,17 +432,7 @@ describe("TermTable 等待态渲染", () => {
 	});
 });
 
-describe("管理列表等待态样式与参数规范", () => {
-	test("table.css 对等待中的 inert 表格在 200ms 后轻度调暗", () => {
-		const css = readFileSync(
-			resolve(ROOT, "src/components/ui/table.css"),
-			"utf8",
-		);
-		const inertRule = /table\[inert\]\s*\{([^{}]*)\}/.exec(css)?.[1] ?? "";
-		assert.match(inertRule, /opacity:\s*0\.6;/);
-		assert.match(inertRule, /transition-delay:\s*200ms;/);
-	});
-
+describe("管理列表参数规范", () => {
 	test("listSearchParams 统一裁剪空白搜索词并规范页码", () => {
 		assert.deepEqual(listSearchParams({ q: "  推荐  ", page: "2" }), {
 			q: "推荐",

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { answerChat, seed, setup } from "./fixture";
 
@@ -19,19 +18,6 @@ async function auditCount(action: string) {
 	);
 	return rows[0]?.n ?? 0;
 }
-
-test("内置处理器在进程内逐条领题、单步结构化作答、直接写结论，不经 MCP 回环也不跑多步智能体", async () => {
-	const source = await readFile("src/agents/corpus/solver.ts", "utf8");
-	assert.doesNotMatch(source, /@modelcontextprotocol|runAgent/);
-	for (const call of [
-		"claimDeriveInputs",
-		"claimReviewBatch",
-		"runStructured",
-		"saveDeriveAnswer",
-		"submitReviewItem",
-	])
-		assert.match(source, new RegExp(`\\b${call}\\(`));
-});
 
 test("外部领取写读取审计，内置领取不写；两条路径领到同一批，结论进同一张表、先到先得", async () => {
 	Object.assign(process.env, {

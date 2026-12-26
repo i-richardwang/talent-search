@@ -47,19 +47,28 @@ function workerPath() {
 }
 
 function startWorker(env: NodeJS.ProcessEnv) {
-	const root = piiDirectory(env);
-	const child = spawn(
-		join(root, "venv/bin/python"),
-		["-I", "-B", workerPath(), root],
-		{
-			stdio: ["pipe", "pipe", "ignore"],
-			env: {
-				ORT_DISABLE_TELEMETRY: "1",
-				HF_HUB_OFFLINE: "1",
-				TOKENIZERS_PARALLELISM: "false",
-			},
-		},
-	);
+	const override = process.env.NODE_ENV === "test" ? testWorker : undefined;
+	const timeoutMs = override?.timeoutMs ?? TIMEOUT_MS;
+	const child = override
+		? spawn(override.command, [...(override.args ?? [])], {
+				stdio: ["pipe", "pipe", "ignore"],
+				env: override.env ?? { PATH: process.env.PATH ?? "" },
+			})
+		: (() => {
+				const root = piiDirectory(env);
+				return spawn(
+					join(root, "venv/bin/python"),
+					["-I", "-B", workerPath(), root],
+					{
+						stdio: ["pipe", "pipe", "ignore"],
+						env: {
+							ORT_DISABLE_TELEMETRY: "1",
+							HF_HUB_OFFLINE: "1",
+							TOKENIZERS_PARALLELISM: "false",
+						},
+					},
+				);
+			})();
 	const lines = createInterface({ input: child.stdout });
 	// 空闲进程不应拖住命令行退出。Bun 的子进程管道额外持有事件循环引用。
 	if ("unref" in child.stdout && typeof child.stdout.unref === "function")
@@ -72,6 +81,7 @@ function startWorker(env: NodeJS.ProcessEnv) {
 		closed = true;
 		clearTimeout(idle);
 		pending?.reject(unavailable());
+		pending = undefined;
 		child.kill();
 	}
 	child.on("error", () => {
@@ -110,7 +120,7 @@ function startWorker(env: NodeJS.ProcessEnv) {
 				pending = reply;
 				child.stdin.write(`${JSON.stringify(texts)}\n`);
 				const result: unknown = JSON.parse(await reply.promise);
-				idle = setTimeout(close, TIMEOUT_MS).unref();
+				idle = setTimeout(close, timeoutMs).unref();
 				child.unref();
 				return result;
 			} finally {
@@ -125,15 +135,39 @@ export async function probePiiGuard(
 	env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
 	let probe: ReturnType<typeof startWorker> | undefined;
+	const timeoutMs =
+		process.env.NODE_ENV === "test" && testWorker?.timeoutMs
+			? Math.min(testWorker.timeoutMs, 15_000)
+			: 15_000;
 	try {
 		probe = startWorker(env);
-		const answer = await probe.ask([], AbortSignal.timeout(15_000));
+		const answer = await probe.ask([], AbortSignal.timeout(timeoutMs));
 		return Array.isArray(answer) && answer.length === 0;
 	} catch {
 		return false;
 	} finally {
 		probe?.close();
 	}
+}
+
+export type PiiWorkerCommand = {
+	command: string;
+	args?: readonly string[];
+	env?: NodeJS.ProcessEnv;
+	timeoutMs?: number;
+};
+let testWorker: PiiWorkerCommand | undefined;
+export function setPiiWorkerForTests(config: PiiWorkerCommand): () => void {
+	if (process.env.NODE_ENV !== "test") throw unavailable();
+	const previous = testWorker;
+	worker?.close();
+	worker = undefined;
+	testWorker = config;
+	return () => {
+		worker?.close();
+		worker = undefined;
+		testWorker = previous;
+	};
 }
 
 let fake: typeof detectPii | undefined;
@@ -156,13 +190,18 @@ export async function detectPii(
 ): Promise<PiiSpan[][]> {
 	signal?.throwIfAborted();
 	if (!texts.length) return [];
+	const timeoutMs =
+		process.env.NODE_ENV === "test" && testWorker?.timeoutMs
+			? testWorker.timeoutMs
+			: TIMEOUT_MS;
 	const deadline = signal
-		? limited(signal, TIMEOUT_MS)
-		: AbortSignal.timeout(TIMEOUT_MS);
+		? limited(signal, timeoutMs)
+		: AbortSignal.timeout(timeoutMs);
 	const detector = fake;
 	return serial(async () => {
 		try {
-			if (!detector && process.env.NODE_ENV === "test") throw unavailable();
+			if (!detector && process.env.NODE_ENV === "test" && !testWorker)
+				throw unavailable();
 			if (!detector && (!worker || worker.closed))
 				worker = startWorker(process.env);
 			const raw = detector

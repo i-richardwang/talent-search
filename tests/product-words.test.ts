@@ -19,6 +19,8 @@ const FILES = [
 	...sources("src/components"),
 	"src/kernel/search/condition-label.ts",
 	"src/kernel/search/fields.ts",
+	"src/kernel/search/predicate-explain.ts",
+	"src/capabilities/errors.ts",
 ];
 
 function literals(path: string): string[] {

@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { DomainError } from "#/kernel/errors";
 import {
 	detectPii,
 	type PiiSpan,
 	piiDirectory,
+	probePiiGuard,
 	setPiiDetectorForTests,
+	setPiiWorkerForTests,
 } from "#/platform/ai/pii-guard";
 
 const source = "🌿联系甲某";
@@ -306,4 +312,238 @@ test("replay 保护 tool-result.output 协议外壳并继续脱敏内部 PII", a
 	} finally {
 		restore();
 	}
+});
+
+/** 轮询判断某子进程是否已退出。 */
+async function waitExited(pid: number, maxMs = 3000): Promise<void> {
+	const deadline = Date.now() + maxMs;
+	for (;;) {
+		try {
+			process.kill(pid, 0);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
+		}
+		assert.ok(Date.now() < deadline, `子进程 ${pid} 未在规定时间内退出`);
+		await sleep(15);
+	}
+}
+
+describe("真实子进程协议桥", () => {
+	async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
+		const dir = await mkdtemp(join(tmpdir(), "pii-bridge-"));
+		try {
+			return await fn(dir);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	}
+
+	async function writeFakeWorker(dir: string, script: string): Promise<string> {
+		const path = join(dir, "worker.mjs");
+		await writeFile(path, script, "utf8");
+		return path;
+	}
+
+	test("正常握手 ready、批次识别返回与长驻进程复用", async () => {
+		await withTempDir(async (dir) => {
+			const pidLog = join(dir, "pids.log");
+			const script = await writeFakeWorker(
+				dir,
+				`import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+appendFileSync(${JSON.stringify(pidLog)}, process.pid + "\\n");
+const rl = createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+	const texts = JSON.parse(line);
+	const out = texts.map((text) => {
+		const idx = text.indexOf("甲某");
+		return idx >= 0 ? [{ kind: "person", start: idx, end: idx + 2 }] : [];
+	});
+	process.stdout.write(JSON.stringify(out) + "\\n");
+});
+`,
+			);
+			const restore = setPiiWorkerForTests({
+				command: process.execPath,
+				args: [script],
+			});
+			try {
+				assert.equal(await probePiiGuard(), true);
+				assert.deepEqual(await detectPii(["", source]), [[], [person]]);
+				assert.deepEqual(await detectPii([source]), [[person]]);
+				const pids = (await readFile(pidLog, "utf8")).trim().split("\n");
+				// probePiiGuard 起一次独立探测进程；两次 detectPii 复用同一个长驻进程。
+				assert.equal(pids.length, 2);
+				assert.notEqual(pids[0], pids[1]);
+			} finally {
+				restore();
+			}
+		});
+	});
+
+	test("进程启动失败与退出码 2/3 均拒绝并净化异常", async () => {
+		await withTempDir(async (dir) => {
+			// 未配置测试替身时，不存在的安装目录应令 probePiiGuard 返回 false。
+			assert.equal(
+				await probePiiGuard({ TALENT_PII_DIR: join(dir, "missing-pii-dir") }),
+				false,
+			);
+
+			// 无法启动的命令
+			const restoreMissing = setPiiWorkerForTests({
+				command: join(dir, "nonexistent-binary"),
+			});
+			try {
+				assert.equal(await probePiiGuard(), false);
+				await assert.rejects(detectPii([source]), (error) => {
+					assert.ok(error instanceof DomainError);
+					assert.ok(!error.message.includes(source));
+					assert.equal(error.cause, undefined);
+					return true;
+				});
+			} finally {
+				restoreMissing();
+			}
+
+			// 退出码 2（加载失败）与退出码 3（识别失败）
+			for (const code of [2, 3]) {
+				const script = await writeFakeWorker(dir, `process.exit(${code});\n`);
+				const restore = setPiiWorkerForTests({
+					command: process.execPath,
+					args: [script],
+				});
+				try {
+					assert.equal(await probePiiGuard(), false);
+					await assert.rejects(detectPii([source]), (error) => {
+						assert.ok(error instanceof DomainError);
+						assert.ok(!error.message.includes(source));
+						assert.equal(error.cause, undefined);
+						return true;
+					});
+				} finally {
+					restore();
+				}
+			}
+		});
+	});
+
+	test("坏 JSON 响应立即熔断并杀进程，下次请求重新拉起恢复", async () => {
+		await withTempDir(async (dir) => {
+			const pidLog = join(dir, "pids.log");
+			const stateFile = join(dir, "runs.txt");
+			const script = await writeFakeWorker(
+				dir,
+				`import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+appendFileSync(${JSON.stringify(pidLog)}, process.pid + "\\n");
+const firstRun = !existsSync(${JSON.stringify(stateFile)});
+if (firstRun) writeFileSync(${JSON.stringify(stateFile)}, "1");
+const rl = createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+	if (firstRun) {
+		process.stdout.write("{broken-json\\n");
+		return;
+	}
+	const texts = JSON.parse(line);
+	process.stdout.write(JSON.stringify(texts.map(() => [${JSON.stringify(person)}])) + "\\n");
+});
+`,
+			);
+			const restore = setPiiWorkerForTests({
+				command: process.execPath,
+				args: [script],
+			});
+			try {
+				await assert.rejects(detectPii([source]), DomainError);
+				const firstPid = Number(
+					(await readFile(pidLog, "utf8")).trim().split("\n")[0],
+				);
+				await waitExited(firstPid);
+				assert.deepEqual(await detectPii([source]), [[person]]);
+				const pids = (await readFile(pidLog, "utf8")).trim().split("\n");
+				assert.equal(pids.length, 2);
+				assert.notEqual(pids[0], pids[1]);
+			} finally {
+				restore();
+			}
+		});
+	});
+
+	test("无 pending 时收到意外 stdout 行主动熔断杀进程", async () => {
+		await withTempDir(async (dir) => {
+			const pidLog = join(dir, "pids.log");
+			const script = await writeFakeWorker(
+				dir,
+				`import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+appendFileSync(${JSON.stringify(pidLog)}, process.pid + "\\n");
+const rl = createInterface({ input: process.stdin });
+rl.on("line", () => {
+	process.stdout.write(JSON.stringify([[${JSON.stringify(person)}]]) + "\\n");
+	setTimeout(() => {
+		process.stdout.write("[]\\n");
+	}, 20);
+});
+`,
+			);
+			const restore = setPiiWorkerForTests({
+				command: process.execPath,
+				args: [script],
+			});
+			try {
+				assert.deepEqual(await detectPii([source]), [[person]]);
+				const firstPid = Number(
+					(await readFile(pidLog, "utf8")).trim().split("\n")[0],
+				);
+				// 意外 stdout 行触发主动熔断并杀进程
+				await waitExited(firstPid);
+				// 后续请求自动重新拉起新进程
+				assert.deepEqual(await detectPii([source]), [[person]]);
+				const pids = (await readFile(pidLog, "utf8")).trim().split("\n");
+				assert.equal(pids.length, 2);
+				assert.notEqual(pids[0], pids[1]);
+			} finally {
+				restore();
+			}
+		});
+	});
+
+	test("单次请求超时杀进程后，下次请求自动重新拉起恢复", async () => {
+		await withTempDir(async (dir) => {
+			const pidLog = join(dir, "pids.log");
+			const stateFile = join(dir, "stalled.txt");
+			const script = await writeFakeWorker(
+				dir,
+				`import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+appendFileSync(${JSON.stringify(pidLog)}, process.pid + "\\n");
+const shouldStall = !existsSync(${JSON.stringify(stateFile)});
+if (shouldStall) writeFileSync(${JSON.stringify(stateFile)}, "1");
+const rl = createInterface({ input: process.stdin });
+rl.on("line", () => {
+	if (shouldStall) return;
+	process.stdout.write(JSON.stringify([[${JSON.stringify(person)}]]) + "\\n");
+});
+`,
+			);
+			const restore = setPiiWorkerForTests({
+				command: process.execPath,
+				args: [script],
+				timeoutMs: 150,
+			});
+			try {
+				await assert.rejects(detectPii([source]), DomainError);
+				const firstPid = Number(
+					(await readFile(pidLog, "utf8")).trim().split("\n")[0],
+				);
+				await waitExited(firstPid);
+				assert.deepEqual(await detectPii([source]), [[person]]);
+				const pids = (await readFile(pidLog, "utf8")).trim().split("\n");
+				assert.equal(pids.length, 2);
+				assert.notEqual(pids[0], pids[1]);
+			} finally {
+				restore();
+			}
+		});
+	});
 });
