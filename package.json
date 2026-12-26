@@ -18,7 +18,6 @@
     "icons": "bun --no-env-file scripts/icons/cli.ts",
     "build": "bun --bun vite build",
     "start": "bun --no-env-file scripts/serve.ts",
-    "preview": "bun --env-file=.env.local --bun vite preview",
     "db:migrate": "bun --env-file=.env.local scripts/migrate.ts",
     "db:import-employees": "bun --env-file=.env.local scripts/import-employee-archive.ts",
     "db:upgrade-specs": "bun --env-file=.env.local scripts/upgrade-search-specs.ts",
