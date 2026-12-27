@@ -932,6 +932,7 @@ export function build(
 	data: SourceData,
 	report: Report,
 	asOf: Date = today(),
+	signal?: AbortSignal,
 ): {
 	employee: EmployeeRow[];
 	experience: ExperienceRow[];
@@ -943,6 +944,7 @@ export function build(
 	companyAliases: CompanyAliasRow[];
 	resolveCompany: CompanyResolver;
 } {
+	signal?.throwIfAborted();
 	let profiles = normalizeProfiles(data.employees, report);
 	profiles = reject(
 		profiles,
@@ -957,10 +959,13 @@ export function build(
 	for (const profile of profiles) {
 		const identity = JSON.stringify([
 			profile.emp_id,
+			profile.linked_person_id,
 			profile.name,
 			profile.hire_date?.getTime() ?? null,
 			profile.education_level,
 			profile.school,
+			profile.major,
+			profile.graduation_year,
 			profile.school_tier,
 			profile.overseas_educated,
 			profile.recruitment,
@@ -1002,6 +1007,7 @@ export function build(
 		report,
 	);
 
+	signal?.throwIfAborted();
 	const internal = buildInternal(assignments, asOf, report);
 	report(`  公司内 ${internal.length} 段`);
 
@@ -1011,12 +1017,14 @@ export function build(
 	for (const profile of profiles)
 		if (profile.hire_date) hireDates.set(profile.emp_id, profile.hire_date);
 
+	signal?.throwIfAborted();
 	const outside = buildExternal(external, hireDates, asOf, report);
 	const idle = outside.filter((row) => row.unemployed).length;
 	report(`  入职前 ${outside.length} 段（其中待业 ${idle} 段）`);
+	signal?.throwIfAborted();
 	const knowledge = buildCompanies(data, outside, report);
 
-	const experience = [
+	const combined = [
 		...internal.map(
 			(segment): ExperienceRow => ({
 				emp_id: segment.emp_id,
@@ -1038,12 +1046,40 @@ export function build(
 			}),
 		),
 		...outside,
-	].sort(
+	];
+	// 上游导出可能含完全相同的经历行，先按内容去重避免触发唯一约束导致整次同步回滚。
+	const uniqueExperience = new Map<string, ExperienceRow>();
+	for (const row of combined) {
+		const key = JSON.stringify([
+			row.emp_id,
+			row.kind,
+			row.unemployed,
+			row.start_date,
+			row.end_date,
+			row.company,
+			row.department,
+			row.department_path,
+			row.company_meta,
+			row.title,
+			row.seq_l1,
+			row.seq_l2,
+			row.seq_l3,
+			row.level,
+			row.description,
+		]);
+		if (!uniqueExperience.has(key)) uniqueExperience.set(key, row);
+	}
+	if (combined.length !== uniqueExperience.size)
+		report(
+			`  经历整行重复 ${combined.length - uniqueExperience.size} 段，已去重`,
+		);
+	const experience = [...uniqueExperience.values()].sort(
 		(a, b) =>
 			a.emp_id.localeCompare(b.emp_id) ||
 			a.start_date.localeCompare(b.start_date),
 	);
 
+	signal?.throwIfAborted();
 	const streams = recordStreams(data.streams);
 	const scale = scaleRows(bands, streams, data.scales);
 	const records = buildRecords(

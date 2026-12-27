@@ -4,7 +4,7 @@ import { after, before, describe, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExperienceRow } from "#/capabilities/corpus/pipeline";
 import type { TaskOutcome } from "#/kernel/task";
-import { answerChat, OWNER, seed, setup } from "./fixture";
+import { account, answerChat, ORG, OWNER, seed, setup } from "./fixture";
 
 const teardown = await setup();
 after(teardown);
@@ -836,4 +836,98 @@ test("事务没能回滚干净的连接不还回池里", async () => {
 		release.mock.restore();
 	}
 	assert.equal(release.mock.calls[0]?.arguments[0], true);
+});
+
+test("传入 refresh 时即使自动解析关闭且全部已解析也不被短路", async () => {
+	const runs = await count("task_run", "kind = 'derive'");
+	await setAutomaticDerive(OWNER, false);
+	try {
+		assert.equal(await underived(), 0);
+		assert.equal(await runTask("derive", { trigger: "schedule" }), null);
+		const refreshed = await runTask("derive", {
+			trigger: "schedule",
+			refresh: { retryFailed: true },
+		});
+		assert.ok(refreshed);
+		assert.equal(refreshed.failure, null);
+		assert.equal(await count("task_run", "kind = 'derive'"), runs + 1);
+	} finally {
+		await setAutomaticDerive(OWNER, true);
+	}
+});
+
+test("tasksState 与 taskLog 在 talent_reader RLS 下仅管理员可见系统任务", async () => {
+	const adminId = await account("tasks-rls-admin", [ORG]);
+	const userId = await account("tasks-rls-user", [ORG]);
+	await db.execute(
+		sql`update auth_user set role = 'admin' where id = ${adminId}`,
+	);
+	const runId = await recorded("sync", "done", ["仅管理员可见日志"]);
+
+	const adminState = await tasksState({}, { account: adminId });
+	assert.equal(latest(adminState, "sync")?.id, runId);
+	assert.deepEqual((await taskLog(runId, { account: adminId }))?.log, [
+		"仅管理员可见日志",
+	]);
+
+	const userState = await tasksState({}, { account: userId });
+	assert.equal(latest(userState, "sync"), null);
+	assert.equal(userState.running, false);
+	assert.equal(await taskLog(runId, { account: userId }), null);
+});
+
+test("wait 排队等待可被 signal 立即唤醒退出", async () => {
+	const leave = await occupyLane("derive");
+	const controller = new AbortController();
+	const startedAt = performance.now();
+	try {
+		const timer = setTimeout(() => controller.abort(), 50);
+		try {
+			const result = await runTask("derive", {
+				trigger: "cli",
+				wait: true,
+				signal: controller.signal,
+			});
+			assert.equal(result, null);
+			assert.ok(performance.now() - startedAt < 500);
+		} finally {
+			clearTimeout(timer);
+		}
+	} finally {
+		await leave();
+	}
+});
+
+test("数据源含重复经历行时同步去重入库不触发唯一约束错误", async () => {
+	const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const dir = await mkdtemp(join(tmpdir(), "talent-dup-exp-"));
+	const previous = process.env.TALENT_CSV_DIR;
+	process.env.TALENT_CSV_DIR = dir;
+	try {
+		await writeFile(
+			join(dir, "employees.csv"),
+			"emp_id,name,hire_date,education_level,school,school_tier,overseas_educated,recruitment\nE1,合成甲,2022-01-01,本科,合成大学,,false,社招\n",
+		);
+		await writeFile(
+			join(dir, "assignments.csv"),
+			"emp_id,start_date,end_date,department,department_path,title,level,seq_l1,seq_l2,seq_l3,segment_key\nE1,2022-01-01,,研发部,示例科技>研发部,工程师,P6,技术,后端,,\nE1,2022-01-01,,研发部,示例科技>研发部,工程师,P6,技术,后端,,\n",
+		);
+		await writeFile(
+			join(dir, "external.csv"),
+			"emp_id,start_date,end_date,company,title,description,company_tag,nature,unemployed\nE1,2020-01-01,2021-12-31,合成公司,开发,负责服务端,,,false\nE1,2020-01-01,2021-12-31,合成公司,开发,负责服务端,,,false\n",
+		);
+		await writeFile(join(dir, "levels.csv"), "level,band,rank\nP6,中级,6\n");
+		await writeFile(join(dir, "sequences.csv"), "seq_l1,seq_l2\n技术,后端\n");
+		const run = await runTask("sync", { trigger: "cli" });
+		assert.ok(run);
+		assert.equal(run.failure, null);
+		assert.equal(await count("experience"), 2);
+		assert.match(await logText(run.runId), /经历整行重复 2 段，已去重/);
+	} finally {
+		if (previous === undefined) delete process.env.TALENT_CSV_DIR;
+		else process.env.TALENT_CSV_DIR = previous;
+		await rm(dir, { recursive: true, force: true });
+	}
 });

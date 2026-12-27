@@ -36,10 +36,14 @@ const { search } = listing(await import("#/capabilities/search/search"));
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const api = await import("#/capabilities/pool/talent-import");
 const { resumeParser } = await import("#/agents/ingestion/resume-parser");
-const touchStore = await import("#/capabilities/pool/person-touches");
-const { candidateBoard, candidateTodos, removeSource } = await import(
+const { touchesFor } = await import("#/capabilities/pool/person-touches");
+const { candidateBoard, candidateTodos } = await import(
 	"#/capabilities/pool/candidates"
 );
+const { addTouch, changeList, changeTouch, removeSource } = await import(
+	"./seed-helpers"
+);
+const touchStore = { touchesFor, addTouch, changeTouch };
 const originals = await import("#/capabilities/pool/resume-files");
 const { runTask } = await import("#/agents/corpus/tasks");
 const { files } = await import("#/platform/storage/files");
@@ -100,6 +104,38 @@ async function ingest(
 	await api.processNextResume(resumeParser);
 	return state(id);
 }
+test("离线解析在逐页读取与渲染前检查中断信号", async () => {
+	const { parseResume } = await import("#/agents/ingestion/resume-parser");
+	const rendered: number[] = [];
+	const read: number[] = [];
+	const controller = new AbortController();
+	const stubPdf = {
+		pageCount: 3,
+		readPageText: async (page: number) => {
+			read.push(page);
+			if (page === 1) controller.abort();
+			return "synthetic";
+		},
+		renderPagePng: async (page: number) => {
+			rendered.push(page);
+			return Buffer.from([1]);
+		},
+		close: async () => {},
+	};
+	await assert.rejects(
+		parseResume(stubPdf, "2025-04-07", AbortSignal.abort()),
+		/abort/i,
+	);
+	assert.deepEqual(read, []);
+	assert.deepEqual(rendered, []);
+	await assert.rejects(
+		parseResume(stubPdf, "2025-04-07", controller.signal),
+		/abort/i,
+	);
+	assert.deepEqual(read, [1]);
+	assert.deepEqual(rendered, []);
+});
+
 test("离线解析按固定流程读全每一页：图像走标准 user 消息，不合格的草稿打回修正一次", async () => {
 	const { openResumePdf } = await import("#/capabilities/ingestion/pdf");
 	const { parseResume } = await import("#/agents/ingestion/resume-parser");
@@ -1978,6 +2014,17 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		null,
 	);
 	const { assistTouch } = await import("#/agents/workspace/touch-draft");
+	const { actorOf } = await import("#/platform/auth/access");
+	const touchActor = actorOf(
+		{
+			id: actor,
+			name: actor,
+			username: actor,
+			role: null,
+			poolAccess: "operate",
+		},
+		{ kind: "session" },
+	);
 	const input = { person, today: "2026-11-30", text: "下周三再聊" };
 	const expected = {
 		touched: input.today,
@@ -1995,7 +2042,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		return expected;
 	});
 	try {
-		assert.deepEqual(await assistTouch(actor, input), expected);
+		assert.deepEqual(await assistTouch(touchActor, input), expected);
 		assert.equal(requests[0]?.reasoning_effort, "none");
 		assert.deepEqual(JSON.parse(chats[0] ?? ""), {
 			calendar: {
@@ -2019,7 +2066,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		return expected;
 	});
 	try {
-		assert.deepEqual(await assistTouch(actor, input), expected);
+		assert.deepEqual(await assistTouch(touchActor, input), expected);
 	} finally {
 		delete process.env.COPILOT_ENABLE_THINKING;
 		restoreThinking();
@@ -2027,7 +2074,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	const future = answerChat(() => ({ ...expected, touched: "2026-12-09" }));
 	try {
 		await assert.rejects(
-			assistTouch(actor, input),
+			assistTouch(touchActor, input),
 			/有效联系记录/,
 			"联系日不能晚于今天",
 		);
@@ -2035,17 +2082,17 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 		future();
 	}
 	await withDeployment(resolveDeployment({ TALENT_MODULES: "pool" }), () =>
-		assert.rejects(assistTouch(actor, input), /站内 AI 助手/),
+		assert.rejects(assistTouch(touchActor, input), /站内 AI 助手/),
 	);
 	const invalid = answerChat(() => ({ ...expected, intent: "无效档位" }));
 	try {
-		await assert.rejects(assistTouch(actor, input), /有效联系记录/);
+		await assert.rejects(assistTouch(touchActor, input), /有效联系记录/);
 	} finally {
 		invalid();
 	}
 	const extra = answerChat(() => ({ ...expected, extra: "合成字段" }));
 	try {
-		await assert.rejects(assistTouch(actor, input), /有效联系记录/);
+		await assert.rejects(assistTouch(touchActor, input), /有效联系记录/);
 	} finally {
 		extra();
 	}
@@ -2062,7 +2109,7 @@ test("模块权限约束资料读取、删除、联系草稿与待办", async ()
 	await assert.rejects(candidateBoard(actor, { ...basic, pendingOnly: true }));
 	await assert.rejects(touchStore.addTouch(actor, person, expected));
 	await assert.rejects(removeSource(actor, ownSource.id), /维护权限/);
-	await assert.rejects(assistTouch(actor, input));
+	await assert.rejects(assistTouch(touchActor, input));
 	await assert.rejects(
 		api.uploadResume(actor, PUBLIC_RANGE, "合成.pdf", pdf("blocked")),
 	);
@@ -2085,9 +2132,7 @@ test("外部沟通备注可检索，个人清单混合收录并随资料授权�
 	const { account } = await import("./fixture");
 	const actor = await account("catalog-touch-owner", [ORG]);
 	const { discover } = await import("#/capabilities/search/discover");
-	const { changeList, listBoard } = await import(
-		"#/capabilities/sourcing/lists"
-	);
+	const { listBoard } = await import("#/capabilities/sourcing/lists");
 	const { execute } = listing(await import("#/capabilities/search/execute"));
 	const { catalogSchema } = await import("#/platform/db/catalog-schema");
 	const task = await ingest(
@@ -2278,4 +2323,163 @@ test("还有在读的简历按账号判断，不分可见范围，独立于当�
 		completed.table.rows.map((row) => row.id),
 		[queuedId],
 	);
+});
+
+test("重复简历附带联系记录入库时，同事务补记 workspace-op 审计", async () => {
+	const resume: Resume = {
+		...draft,
+		name: "合成重复联系审计",
+		contacts: {
+			phone: "15500000099",
+			email: "dup-touch@example.invalid",
+			wechat: "",
+		},
+	};
+	const first = await ingest("duplicate touch audit pdf", resume);
+	assert.equal(first.status, "added");
+	assert.ok(first.person_id);
+	const personId: string = first.person_id;
+	const before = (
+		await pool.query<{ n: number }>(
+			"select count(*)::int as n from audit_event where user_id=$1 and action='workspace-op' and $2=any(person_ids)",
+			[OWNER, personId],
+		)
+	).rows[0]?.n;
+	const repeatId = await api.uploadResume(
+		OWNER,
+		PUBLIC_RANGE,
+		"重复原件带联系.pdf",
+		pdf("duplicate touch audit pdf"),
+		{ touched: "2025-03-01", notes: "重复上传附带的沟通记录" },
+	);
+	assert.equal(await api.processNextResume(resumeParser), "processed");
+	const repeated = await state(repeatId);
+	assert.equal(repeated.status, "duplicate");
+	assert.equal(repeated.person_id, personId);
+	const touches = await visibleTouches(OWNER, personId);
+	assert.ok(
+		touches.some((t) => t.touch.notes === "重复上传附带的沟通记录"),
+		"联系记录已落盘",
+	);
+	const after = (
+		await pool.query<{ text: string | null; channel: string | null }>(
+			"select text, channel from audit_event where user_id=$1 and action='workspace-op' and $2=any(person_ids) order by id",
+			[OWNER, personId],
+		)
+	).rows;
+	assert.equal(after.length, (before ?? 0) + 1);
+	assert.deepEqual(after.at(-1), { text: "登记联系 1 人", channel: "ui" });
+});
+
+test("租约过期被另一 run 接管后，旧 run 的成功发布与失败回写均被 finishRun 拦截", async () => {
+	// 场景 1：旧实例解析变慢，租约过期后新实例接管并发布；旧实例随后返回结果，不得重复建人、写联系或改状态。
+	const taskA = await api.uploadResume(
+		OWNER,
+		PUBLIC_RANGE,
+		"脑裂成功.pdf",
+		pdf("split-brain success pdf"),
+		{ touched: "2025-03-02", notes: "脑裂防重联系" },
+	);
+	const reachedA = Promise.withResolvers<void>();
+	const releaseA = Promise.withResolvers<void>();
+	const staleResume: Resume = {
+		...draft,
+		name: "旧实例不该入库",
+		contacts: { phone: "", email: "", wechat: "" },
+	};
+	const freshResume: Resume = {
+		...draft,
+		name: "新实例成功入库",
+		contacts: { phone: "", email: "", wechat: "" },
+	};
+	const worker1 = api.processNextResume({
+		version: () => "split-brain-v1",
+		parse: async () => {
+			reachedA.resolve();
+			await releaseA.promise;
+			return staleResume;
+		},
+	});
+	await reachedA.promise;
+	await pool.query(
+		"update run set lease_until = now() - interval '1 second' where kind='resume_import' and subject_id=$1",
+		[taskA],
+	);
+	const worker2Outcome = await api.processNextResume({
+		version: () => "split-brain-v2",
+		parse: async () => freshResume,
+	});
+	assert.equal(worker2Outcome, "published");
+	const afterTakeover = await state(taskA);
+	assert.equal(afterTakeover.status, "added");
+	assert.ok(afterTakeover.person_id);
+	const winnerPerson: string = afterTakeover.person_id;
+	releaseA.resolve();
+	assert.equal(await worker1, "processed");
+	assert.equal((await state(taskA)).status, "added");
+	assert.equal((await state(taskA)).person_id, winnerPerson);
+	assert.equal((await visibleTouches(OWNER, winnerPerson)).length, 1);
+	assert.equal(
+		(
+			await pool.query(
+				"select 1 from profile_source where name='旧实例不该入库'",
+			)
+		).rowCount,
+		0,
+		"旧实例不得建人或写资料",
+	);
+
+	// 场景 2：旧实例租约过期后，新实例接管并正在处理；旧实例此时抛错，不得把新实例的任务覆写成 failed。
+	const taskB = await api.uploadResume(
+		OWNER,
+		PUBLIC_RANGE,
+		"脑裂失败.pdf",
+		pdf("split-brain failure pdf"),
+	);
+	const reachedB1 = Promise.withResolvers<void>();
+	const releaseB1 = Promise.withResolvers<void>();
+	const reachedB2 = Promise.withResolvers<void>();
+	const releaseB2 = Promise.withResolvers<void>();
+	const originalError = console.error;
+	console.error = () => {};
+	try {
+		const failingWorker = api.processNextResume({
+			version: () => "split-brain-fail-v1",
+			parse: async () => {
+				reachedB1.resolve();
+				await releaseB1.promise;
+				throw new Error("旧实例延迟异常");
+			},
+		});
+		await reachedB1.promise;
+		await pool.query(
+			"update run set lease_until = now() - interval '1 second' where kind='resume_import' and subject_id=$1",
+			[taskB],
+		);
+		const takingWorker = api.processNextResume({
+			version: () => "split-brain-fail-v2",
+			parse: async () => {
+				reachedB2.resolve();
+				await releaseB2.promise;
+				return {
+					...draft,
+					name: "接管后正常完成",
+					contacts: { phone: "", email: "", wechat: "" },
+				};
+			},
+		});
+		await reachedB2.promise;
+		releaseB1.resolve();
+		assert.equal(await failingWorker, "processed");
+		assert.equal(
+			(await state(taskB)).status,
+			"processing",
+			"旧实例失败回写不得把新实例的 processing 覆盖成 failed",
+		);
+		releaseB2.resolve();
+		assert.equal(await takingWorker, "published");
+		assert.equal((await state(taskB)).status, "added");
+	} finally {
+		console.error = originalError;
+	}
 });

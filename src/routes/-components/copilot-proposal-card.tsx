@@ -42,6 +42,22 @@ const CHANGED = "数据刚有变化，已更新为最新情况，看过后再点
 /** digest 是当前会执行的整批操作的预检指纹；null 表示这一批还没有整批预检过。 */
 type Draft = { entries: ProposalEntry[]; digest: string | null };
 
+function sameValue(a: unknown, b: unknown): boolean {
+	if (Object.is(a, b)) return true;
+	if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
+	if (Array.isArray(a) !== Array.isArray(b)) return false;
+	if (Array.isArray(a) && Array.isArray(b))
+		return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+	const ra = a as Record<string, unknown>;
+	const rb = b as Record<string, unknown>;
+	const ka = Object.keys(ra).filter((k) => ra[k] !== undefined);
+	const kb = Object.keys(rb).filter((k) => rb[k] !== undefined);
+	return (
+		ka.length === kb.length &&
+		ka.every((k) => Object.hasOwn(rb, k) && sameValue(ra[k], rb[k]))
+	);
+}
+
 function firstDraft(
 	proposal: CopilotStoredProposal,
 	prior?: ProposalEntry[],
@@ -65,6 +81,8 @@ function firstDraft(
 			const old = previous.get(key);
 			const samePerson =
 				old && proposalPerson(old.op) === proposalPerson(actual);
+			const sameOp =
+				samePerson && old.op.kind === actual.kind && sameValue(old.op, actual);
 			return [
 				{
 					key,
@@ -81,7 +99,11 @@ function firstDraft(
 							samePerson &&
 							old.preview.warning === display.warning,
 					),
-					receipt: done?.receipt,
+					receipt:
+						done?.receipt ??
+						(sameOp && old?.receipt?.status === "failed"
+							? old.receipt
+							: undefined),
 				},
 			];
 		},
@@ -156,15 +178,9 @@ export function CopilotProposalCard({
 	const [problem, setProblem] = useState<string | null>(null);
 	const rows = proposalRows(proposal);
 	const groups = new Map<string, PendingPick[]>();
-	const bound = new Set<string>();
 	const groupByKey = new Map<string, PendingPick[]>();
 	for (const { key, item } of rows) {
 		if (!item) continue;
-		if (item.boundBy) {
-			bound.add(key);
-			bound.add(item.boundBy);
-			continue;
-		}
 		const id = item.groupKey ? `group:${item.groupKey}` : key;
 		const group = groups.get(id) ?? [];
 		group.push({ key, item });
@@ -253,7 +269,7 @@ export function CopilotProposalCard({
 		);
 
 	function canRepick(entry: ProposalEntry) {
-		if (completed(entry) || bound.has(entry.key)) return false;
+		if (completed(entry)) return false;
 		const group = groupByKey.get(entry.key);
 		if (!group)
 			return entry.op.kind === "record_touch" && Boolean(actions.lookup);

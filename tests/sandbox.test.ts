@@ -215,6 +215,30 @@ describe("解析白名单拒绝的写法", () => {
 		["说不成一句话的函数", "length(e.title) > 4", /length/, EXPERIENCE],
 		["列换类型", "e.company::int > 0", /类型/, EXPERIENCE],
 		["列上做乘法", "e.months * 2 > 24", /拿列直接去比/, EXPERIENCE],
+		[
+			"any 数组比较拒绝列上加减",
+			"e.months + 6 = any(array[12, 24])",
+			/加减或 coalesce/,
+			EXPERIENCE,
+		],
+		[
+			"all 数组比较拒绝日期加减",
+			"e.start_date + 30 <> all(array['2024-01-01'])",
+			/加减或 coalesce/,
+			EXPERIENCE,
+		],
+		[
+			"数组重叠拒绝列上加减",
+			"e.main_industries + 1 && array['AI']",
+			/&&/,
+			EXPERIENCE,
+		],
+		[
+			"any(列) 拒绝 coalesce 包装",
+			"'AI' = any(coalesce(e.main_industries, ''))",
+			/any\(列\)/,
+			EXPERIENCE,
+		],
 	];
 	for (const [name, where, reason, scope] of cases)
 		test(name, async () => {

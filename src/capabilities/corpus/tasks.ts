@@ -26,8 +26,13 @@ import {
 	startRun,
 } from "#/platform/db/run";
 import { deriveSchedule } from "#/platform/db/schema";
-import { withReadSnapshot } from "#/platform/db/snapshot";
+import {
+	type Scope,
+	withCorpusSnapshot,
+	withReadSnapshot,
+} from "#/platform/db/snapshot";
 import { type Queryable, withTransaction } from "#/platform/db/transaction";
+import { shutdownSignal } from "#/platform/runtime/shutdown";
 import type { SyncPart } from "./contract";
 import { type DeriveRefresh, derive, progress } from "./derive";
 import type { Report } from "./report";
@@ -128,9 +133,10 @@ async function readTaskHeads(
 ): Promise<TaskHead[]> {
 	const { rows } = await store.execute<TaskHead>(sql`
 		with heads as (
-			select distinct on (kind) id,
-				count(*) over (partition by kind)::int as total
-			from task_run order by kind, started_at desc, id desc
+			select distinct on (t.kind) t.id,
+				count(*) over (partition by t.kind)::int as total
+			from task_run t join run x on x.id = t.run_id
+			order by t.kind, t.started_at desc, t.id desc
 		)
 		select ${runColumns}, h.total
 		from task_run r join heads h on h.id = r.id
@@ -170,12 +176,15 @@ export async function setAutomaticDerive(
 	});
 }
 
-export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
+export async function tasksState(
+	want: TaskPages = {},
+	scope: Scope = "all",
+): Promise<TasksState> {
 	const [progress, automatic] = await Promise.all([
 		deriveProgress(),
 		automaticDeriveEnabled(),
 	]);
-	return db.transaction(async (store) => {
+	return withCorpusSnapshot(scope, async (store) => {
 		const heads = await readTaskHeads(store);
 		// 显式投影字段，避免将 log 等额外列透传给前端
 		const seen = (row: StoredRun): TaskRunView => ({
@@ -206,6 +215,7 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 		from (
 			select r.*, row_number() over (partition by r.kind order by r.started_at desc, r.id desc) as n
 			from task_run r
+			join run x on x.id = r.run_id
 			join unnest(
 				${sql.param(heads.map((h) => h.kind))}::text[],
 				${sql.param(heads.map((h) => h.id))}::int[]
@@ -238,12 +248,14 @@ export async function tasksState(want: TaskPages = {}): Promise<TasksState> {
 	});
 }
 
-export async function taskLog(runId: number) {
-	const { rows } = await db.execute<TaskLog>(sql`
-		select ${runContext}, array(
-			select e.payload #>> '{}' from run_event e
-			where e.run_id = r.run_id and e.type = 'log' order by e.seq) as log
-		from task_run r ${runRequester} where r.id = ${runId}`);
+export async function taskLog(runId: number, scope: Scope = "all") {
+	const { rows } = await withCorpusSnapshot(scope, (store) =>
+		store.execute<TaskLog>(sql`
+			select ${runContext}, array(
+				select e.payload #>> '{}' from run_event e
+				where e.run_id = r.run_id and e.type = 'log' order by e.seq) as log
+			from task_run r ${runRequester} where r.id = ${runId}`),
+	);
 	return rows[0] ?? null;
 }
 
@@ -294,12 +306,14 @@ async function registerRun(
 	kind: TaskKind,
 	source: string,
 	origin: TaskOrigin,
+	refresh?: DeriveRefresh,
 ): Promise<Registered | "busy" | null> {
 	try {
 		return await withTransaction(async (client) => {
 			if (
 				kind === "derive" &&
 				origin.trigger !== "cli" &&
+				!refresh &&
 				!(await queuedDeriveNeeded(client, origin.trigger))
 			)
 				return null;
@@ -319,11 +333,25 @@ async function registerRun(
 	}
 }
 
-export type RunTask = <K extends TaskKind>(
+function waitFor(ms: number, signal: AbortSignal): Promise<void> {
+	return new Promise((resolve) => {
+		if (signal.aborted) return resolve();
+		const done = () => {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", done);
+			resolve();
+		};
+		const timer = setTimeout(done, ms);
+		signal.addEventListener("abort", done, { once: true });
+	});
+}
+
+type RunTask = <K extends TaskKind>(
 	kind: K,
 	options: TaskOrigin & {
 		/** 同类任务正在跑时排队等它结束；不等则直接返回 null。 */
 		wait?: boolean;
+		signal?: AbortSignal;
 		part?: K extends "sync" ? SyncPart : never;
 		echo?: Report;
 		rejudge?: K extends "review" ? Rejudge | null : never;
@@ -336,10 +364,27 @@ export const taskRunner =
 	(solve: CorpusSolver): RunTask =>
 	async (kind, options) => {
 		const source = kind === "sync" ? sourceConfig() : null;
-		let registered = await registerRun(kind, source?.name ?? "", options);
+		const stop = shutdownSignal();
+		const waitSignal = options.signal
+			? AbortSignal.any([options.signal, stop])
+			: stop;
+		if (waitSignal.aborted) return null;
+		let registered = await registerRun(
+			kind,
+			source?.name ?? "",
+			options,
+			options.refresh,
+		);
 		while (registered === "busy" && options.wait) {
-			await new Promise((resolve) => setTimeout(resolve, LANE_WAIT_MS));
-			registered = await registerRun(kind, source?.name ?? "", options);
+			if (waitSignal.aborted) return null;
+			await waitFor(LANE_WAIT_MS, waitSignal);
+			if (waitSignal.aborted) return null;
+			registered = await registerRun(
+				kind,
+				source?.name ?? "",
+				options,
+				options.refresh,
+			);
 		}
 		if (registered === null || registered === "busy") return null;
 		const { taskId } = registered;

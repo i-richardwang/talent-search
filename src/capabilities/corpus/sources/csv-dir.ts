@@ -1,31 +1,6 @@
 /**
- * 参考数据源：目录内的 5 个必选 CSV、3 个可选记录 CSV 与 5 个可选公司知识 CSV，
- * 列名对应 `src/capabilities/corpus/contract.ts` 契约。未配置 `TALENT_CSV_DIR` 时读取仓库内置合成样例。
- *
- *     <TALENT_CSV_DIR>/
- *       employees.csv    emp_id,name,hire_date,education_level,school,school_tier,
- *                        overseas_educated,recruitment[,phone,email,linked_person_id]
- *       assignments.csv  emp_id,start_date,end_date,department,department_path,title,level,
- *                        seq_l1,seq_l2,seq_l3[,segment_key]
- *       external.csv     emp_id,start_date,end_date,company,title,description,
- *                        company_tag,nature,unemployed
- *       levels.csv       level,band,rank
- *       sequences.csv    seq_l1,seq_l2
- *       streams.csv      stream,kind,label,period,notes                        （可选）
- *       scales.csv       stream,value,rank                                     （可选）
- *       records.csv      emp_id,stream,period_start,period_end,value,recorded_at（可选）
- *       industries.csv          name,parent                                    （可选）
- *       companies.csv           name,group_name                                （可选）
- *       company_industries.csv  company,industry,main                          （可选）
- *       company_circles.csv     company,circle                                 （可选）
- *       company_aliases.csv     raw_name,company                               （可选）
- *
- * 格式约定：
- * - 可选文件缺失视为空表；声明评级流（rating）时须提供 scales.csv。
- * - 日期为 YYYY-MM-DD，留空表示「至今」或未知；education_level 取 EDUCATION_LADDER 之一；rank 为整数。
- * - 布尔列（unemployed、main、overseas_educated）接受 true/1/Y/yes/是 与 false/0/N/no/否；
- *   留空时 unemployed、main 按 false 处理，overseas_educated 保留为未知（null）。
- * - assignments.csv 缺 segment_key 列时自动按「department|title」生成；显式留空则不做相邻段合并。
+ * 内置参考数据源：读取 `TALENT_CSV_DIR` 目录下的契约 CSV（未配置时使用仓库合成样例）。
+ * 列定义与校验规则见 `src/capabilities/corpus/contract.ts`。
  */
 
 import { access, readFile } from "node:fs/promises";
@@ -94,7 +69,9 @@ function trimmed(row: RawRow, column: string): string {
 export async function extract(
 	report: Report,
 	part: SyncPart = "all",
+	signal?: AbortSignal,
 ): Promise<SourceData> {
+	signal?.throwIfAborted();
 	const configured = process.env.TALENT_CSV_DIR?.trim();
 	if (!configured) report("  未配置 TALENT_CSV_DIR，读取仓库自带的合成样例");
 	const directory = resolve(configured || SAMPLE_DIR);
@@ -130,6 +107,7 @@ export async function extract(
 		part === "people" ? [] : readOptional(directory, "company_aliases.csv"),
 	]);
 
+	signal?.throwIfAborted();
 	for (const row of assignments)
 		if (!Object.hasOwn(row, "segment_key"))
 			row.segment_key = `${trimmed(row, "department")}|${trimmed(row, "title")}`;

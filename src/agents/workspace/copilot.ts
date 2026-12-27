@@ -43,7 +43,6 @@ import { TurnCodec } from "./codec";
 import { proposalEditor } from "./proposal";
 import { workspaceQueries } from "./queries";
 
-/** AI 助手的模型档位所在的信任区，只拿得到这一区能承接的工具。 */
 const ZONE = "workspace";
 const PROPOSE_TOOL = "propose_operations";
 const PROPOSE_ACTIVITY = "整理待确认的操作";
@@ -131,7 +130,7 @@ function asAiTool<S extends z.ZodType>(
 					result = { error: error.message };
 				}
 				if (spec.name === "find_people")
-					hooks.codec.recordCandidates(args, result);
+					hooks.codec.recordCandidates(parsed.data as Args, result);
 				return hooks.codec.output(spec.name, result);
 			};
 			return spec.serial ? hooks.exclusive(run) : run();

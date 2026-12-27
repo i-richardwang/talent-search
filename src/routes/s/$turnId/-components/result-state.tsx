@@ -156,7 +156,7 @@ export function ListFailed({
 	);
 }
 
-export function verifyingText(progress: TurnVerification["progress"]) {
+function verifyingText(progress: TurnVerification["progress"]) {
 	return progress
 		? `正在核验经历 ${progress.done}/${progress.total}…`
 		: "正在核验经历…";

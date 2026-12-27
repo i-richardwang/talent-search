@@ -5,7 +5,11 @@ import type { SourceData, SyncPart } from "./contract";
 import type { Report } from "./report";
 
 type Source = {
-	extract: (report: Report, part?: SyncPart) => Promise<SourceData>;
+	extract: (
+		report: Report,
+		part?: SyncPart,
+		signal?: AbortSignal,
+	) => Promise<SourceData>;
 };
 
 export type SourceConfig = {

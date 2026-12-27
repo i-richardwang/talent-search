@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { after, describe, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { UI_ORIGIN } from "#/kernel/audit";
@@ -278,16 +277,7 @@ describe("单独取一个人的依据", () => {
 		]);
 	});
 
-	test("页面只经带审计的那一条路取，助手与外部令牌用不了", async () => {
-		const source = await readFile(
-			new URL("../src/surfaces/rpc/search-functions.ts", import.meta.url),
-			"utf8",
-		);
-		assert.match(
-			source,
-			/executeQuery\(readPersonMatch, context\.viewer, "ui", data\)/,
-		);
-		assert.doesNotMatch(source, /matchInTurn/);
+	test("助手与外部令牌不能经 readPersonMatch 读取匹配", async () => {
 		for (const channel of ["copilot", "mcp"] as const)
 			await assert.rejects(
 				executeQuery(

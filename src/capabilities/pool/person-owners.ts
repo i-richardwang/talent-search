@@ -22,7 +22,6 @@ import {
 	lockPoolOperator,
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
-import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { CONTACTABLE_PEOPLE, lockFollowing } from "./person-touches";
 
@@ -41,10 +40,7 @@ const ASSIGNABLE = `u.banned is not true and ${CAN_OPERATE_POOL}
  where a.user_id=$2 and b.user_id=u.id))`;
 
 /** 须在目标账号的读取范围内调用。 */
-export async function queryContactable(
-	c: PoolClient,
-	people: readonly string[],
-) {
+async function queryContactable(c: PoolClient, people: readonly string[]) {
 	const { rows } = await c.query<{ person_id: string }>(
 		`select distinct person_id from (${CONTACTABLE_PEOPLE}) p where person_id=any($1)`,
 		[people],
@@ -54,11 +50,11 @@ export async function queryContactable(
 
 type Move =
 	| { kind: "change" | "same" | "confirm" }
-	| { kind: "refused"; reason: string };
+	| { kind: "refused"; cause: "forbidden" | "unseen"; reason: string };
 
 /**
  * 跟进人能否从现状变成 to，认领、转交、释放与批量分配共用这一条规则：
- * 转交与释放只有当前跟进人或管理员能做；接手人要看得到这位候选人；
+ * 转交、释放及批量改派他人跟进的候选人只有当前跟进人或管理员能做；接手人要看得到这位候选人；
  * 从别人保护期内接手须先确认（管理员不受限）。
  */
 function ownerMove(
@@ -69,19 +65,26 @@ function ownerMove(
 	visibleToTarget: ReadonlySet<string> | null,
 ): Move {
 	if (
-		(action === "transfer" || action === "release") &&
 		!actor.admin &&
-		p.ownerId !== actor.id
+		p.ownerId !== actor.id &&
+		(action === "transfer" ||
+			action === "release" ||
+			(action === "assign" && p.ownerId !== null && to !== actor.id))
 	)
 		return {
 			kind: "refused",
+			cause: "forbidden",
 			reason:
-				action === "transfer"
-					? "仅当前跟进人或管理员可以转交跟进"
-					: "仅当前跟进人或管理员可以释放跟进",
+				action === "release" || (action === "assign" && to === null)
+					? "仅当前跟进人或管理员可以释放跟进"
+					: "仅当前跟进人或管理员可以转交跟进",
 		};
 	if (visibleToTarget && !visibleToTarget.has(p.personId))
-		return { kind: "refused", reason: "目标账号无权查看该候选人" };
+		return {
+			kind: "refused",
+			cause: "unseen",
+			reason: "目标账号无权查看该候选人",
+		};
 	if (p.ownerId === to) return { kind: "same" };
 	return takeoverNeedsConfirm(p, actor)
 		? { kind: "confirm" }
@@ -98,6 +101,7 @@ export type OwnerChange = {
 	subject: (PersonRole & OwnerState & { name: string }) | null;
 	/** 批量分配里没有改的各有多少人。 */
 	missing: number;
+	forbidden: number;
 	unseen: number;
 	held: number;
 	/** 单人从别人的保护期内接手，须先确认：已照样改过，不确认就由调用方回滚。 */
@@ -153,6 +157,7 @@ export async function changePersonOwnerIn(
 			? await asReader(c, targetId, () => queryContactable(c, people))
 			: null;
 	const changes: string[] = [];
+	let forbidden = 0;
 	let unseen = 0;
 	let held = 0;
 	let needsConfirm: string | undefined;
@@ -160,7 +165,8 @@ export async function changePersonOwnerIn(
 		const move = ownerMove(p, targetId, data.action, actor, visibleToTarget);
 		if (move.kind === "refused") {
 			if (single) throw new DomainError(move.reason);
-			unseen++;
+			if (move.cause === "forbidden") forbidden++;
+			else unseen++;
 		} else if (move.kind === "confirm" && !single) held++;
 		else if (move.kind !== "same") {
 			if (move.kind === "confirm")
@@ -186,29 +192,15 @@ export async function changePersonOwnerIn(
 		toName,
 		subject: single ? (rows[0] ?? null) : null,
 		missing: people.length - rows.length,
+		forbidden,
 		unseen,
 		held,
 		needsConfirm,
 	};
 }
 
-/** 独立事务里调整一次跟进人；不经执行器、不记审计，只供脚本与测试直接准备数据。 */
-export async function changePersonOwner(
-	user: string,
-	input: OwnerMutation,
-	confirmed = false,
-) {
-	return withTransaction(async (c) => {
-		const change = await changePersonOwnerIn(c, user, input);
-		if (change.needsConfirm && !confirmed)
-			throw new DomainError(change.needsConfirm);
-		const { updated, skipped, changedIds } = change;
-		return { updated, skipped, changedIds };
-	});
-}
-
 /** 须在全部范围内调用：要看到操作人范围之外的同事账号。 */
-export async function queryAssignees(
+async function queryAssignees(
 	c: PoolClient,
 	user: string,
 	person: string | null,

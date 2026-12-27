@@ -8,25 +8,38 @@ import { escapeRegExp } from "#/kernel/text";
 /** 搜索链只存本地词值。编号按这条链里的首次出现顺序生成，与助手对话的临时编号无关。 */
 export class SearchTerms {
 	private readonly tokens = new Map<string, string>();
-	private readonly pattern: RegExp;
+	private readonly pattern: RegExp | null;
 
 	constructor(readonly values: readonly string[]) {
-		for (const [i, value] of values.entries())
-			for (const variant of [value, escapeLike(value), escapeRegExp(value)])
-				this.tokens.set(variant, `[[M${i + 1}]]`);
-		this.pattern = new RegExp(
-			[...this.tokens.keys()]
-				.sort((a, b) => b.length - a.length)
-				.map(escapeRegExp)
-				.join("|"),
-			"giu",
-		);
+		for (const [i, value] of values.entries()) {
+			if (!value) continue;
+			for (const variant of [value, escapeLike(value), escapeRegExp(value)]) {
+				const key = variant.toLowerCase();
+				if (!this.tokens.has(key)) this.tokens.set(key, `[[M${i + 1}]]`);
+			}
+		}
+		this.pattern =
+			this.tokens.size === 0
+				? null
+				: new RegExp(
+						[...this.tokens.keys()]
+							.sort((a, b) => b.length - a.length)
+							.map(escapeRegExp)
+							.join("|"),
+						"giu",
+					);
 	}
 
 	hide = (text: string) =>
-		text.replace(this.pattern, (value) => this.tokens.get(value) ?? "***");
+		this.pattern
+			? text.replace(
+					this.pattern,
+					(value) => this.tokens.get(value.toLowerCase()) ?? "***",
+				)
+			: text;
 
-	redact = (text: string) => text.replace(this.pattern, "***");
+	redact = (text: string) =>
+		this.pattern ? text.replace(this.pattern, "***") : text;
 
 	private resolve(text: string, format: (s: string) => string = (s) => s) {
 		const result = text.replace(/\[\[M([1-9]\d*)\]\]/g, (_ref, id) => {

@@ -24,7 +24,6 @@ import {
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
 import { TOUCH_DAY, TOUCH_ORDER } from "#/platform/db/touch-order";
-import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { change } from "../verdict";
 
@@ -172,21 +171,6 @@ export async function appendTouch(
 	}
 }
 
-/** 独立事务里登记一次联系；不经执行器、不记审计，只供脚本与测试直接准备数据。 */
-export async function addTouch(
-	user: string,
-	personId: string,
-	touch: Touch,
-	takeover?: TouchTakeover,
-	confirmed = false,
-) {
-	return withTransaction(async (c) => {
-		const done = await recordTouchIn(c, user, personId, touch, takeover);
-		if (done.needsConfirm && !confirmed)
-			throw new DomainError(done.needsConfirm);
-	});
-}
-
 /** 修改（input 为空则删除）本人可改的一条联系记录，须在调用方的事务里执行。 */
 export async function changeTouchIn(
 	c: PoolClient,
@@ -235,18 +219,8 @@ export async function changeTouchIn(
 	return { personId, diff };
 }
 
-/** 独立事务里改一条联系记录；不经执行器、不记审计，只供脚本与测试直接准备数据。 */
-export async function changeTouch(
-	user: string,
-	id: number,
-	input: Touch | null,
-) {
-	return withTransaction(
-		async (c) => (await changeTouchIn(c, user, id, input)).personId,
-	);
-}
 /** 本人可改的一条联系记录；须在已声明账号范围的读取上下文内调用。 */
-export async function editableTouch(c: Pick<PoolClient, "query">, id: number) {
+async function editableTouch(c: Pick<PoolClient, "query">, id: number) {
 	const {
 		rows: [row],
 	} = await c.query<{ personId: string; touch: Touch }>(

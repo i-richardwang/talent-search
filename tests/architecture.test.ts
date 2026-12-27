@@ -49,9 +49,23 @@ function resolveSpec(from: string, spec: string): string | null {
 	return null;
 }
 
+const SOURCE_FILES = new Map<string, ts.SourceFile>();
+function sourceFileOf(file: string): ts.SourceFile {
+	let cached = SOURCE_FILES.get(file);
+	if (!cached) {
+		cached = ts.createSourceFile(
+			file,
+			readFileSync(join(ROOT, file), "utf8"),
+			ts.ScriptTarget.Latest,
+			true,
+		);
+		SOURCE_FILES.set(file, cached);
+	}
+	return cached;
+}
+
 function edgesOf(file: string): Edge[] {
-	const text = readFileSync(join(ROOT, file), "utf8");
-	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+	const source = sourceFileOf(file);
 	const edges: Edge[] = [];
 	const add = (spec: string, typeOnly: boolean) => {
 		const to = resolveSpec(file, spec);
@@ -152,6 +166,15 @@ test("语料域不引用资料入库域：同步只管 HRIS 自己那份资料",
 	assert.deepEqual(crossing, []);
 });
 
+test("资料入库域不引用外部人才库域：入库只提供底层解析与资料投影", () => {
+	const crossing = EDGES.filter(
+		(edge) =>
+			edge.from.startsWith("src/capabilities/ingestion/") &&
+			edge.to.startsWith("src/capabilities/pool/"),
+	).map((e) => `${e.from} → ${e.to}`);
+	assert.deepEqual(crossing, []);
+});
+
 test("生成式模型调用只在智能体层发起", () => {
 	const callers = EDGES.filter(
 		(edge) =>
@@ -160,6 +183,279 @@ test("生成式模型调用只在智能体层发起", () => {
 			layerOf(edge.from) !== "agents",
 	).map((e) => e.from);
 	assert.deepEqual(callers, []);
+});
+
+test("业务层禁止直调生成式 AI SDK 绕过 runtime.ts", () => {
+	const ALLOWED_AI_VALUES = new Set(["tool", "jsonSchema", "APICallError"]);
+	const violations: string[] = [];
+	const targetLayers = new Set<Layer>(["capabilities", "agents", "surfaces"]);
+	for (const file of SOURCES.filter((f) => targetLayers.has(layerOf(f)))) {
+		const source = sourceFileOf(file);
+		const checkSpecifier = (
+			spec: string,
+			kind: "import" | "export" | "dynamic",
+			node: ts.Node,
+		) => {
+			if (spec !== "ai" && !spec.startsWith("@ai-sdk/")) return;
+			if (kind === "dynamic") {
+				violations.push(`${file} 动态导入 ${spec}`);
+				return;
+			}
+			if (spec.startsWith("@ai-sdk/")) {
+				if (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly)
+					return;
+				if (ts.isExportDeclaration(node) && node.isTypeOnly) return;
+				violations.push(`${file} 直接引用 ${spec}`);
+				return;
+			}
+			if (ts.isImportDeclaration(node)) {
+				const clause = node.importClause;
+				if (!clause) {
+					violations.push(`${file} 副作用导入 ai`);
+					return;
+				}
+				if (clause.isTypeOnly) return;
+				if (clause.name) violations.push(`${file} 默认导入 ai`);
+				const bindings = clause.namedBindings;
+				if (!bindings) return;
+				if (ts.isNamespaceImport(bindings)) {
+					violations.push(`${file} 命名空间导入 ai`);
+					return;
+				}
+				for (const el of bindings.elements) {
+					if (el.isTypeOnly) continue;
+					const imported = el.propertyName?.text ?? el.name.text;
+					if (!ALLOWED_AI_VALUES.has(imported))
+						violations.push(`${file} 从 ai 导入 ${imported}`);
+				}
+				return;
+			}
+			if (ts.isExportDeclaration(node)) {
+				if (node.isTypeOnly) return;
+				if (!node.exportClause || !ts.isNamedExports(node.exportClause)) {
+					violations.push(`${file} 透传导出 ai`);
+					return;
+				}
+				for (const el of node.exportClause.elements) {
+					if (el.isTypeOnly) continue;
+					const exported = el.propertyName?.text ?? el.name.text;
+					if (!ALLOWED_AI_VALUES.has(exported))
+						violations.push(`${file} 从 ai 导出 ${exported}`);
+				}
+			}
+		};
+		const visit = (node: ts.Node) => {
+			if (
+				ts.isImportDeclaration(node) &&
+				ts.isStringLiteral(node.moduleSpecifier)
+			)
+				checkSpecifier(node.moduleSpecifier.text, "import", node);
+			else if (
+				ts.isExportDeclaration(node) &&
+				node.moduleSpecifier &&
+				ts.isStringLiteral(node.moduleSpecifier)
+			)
+				checkSpecifier(node.moduleSpecifier.text, "export", node);
+			else if (
+				ts.isCallExpression(node) &&
+				node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+				node.arguments[0] &&
+				ts.isStringLiteral(node.arguments[0])
+			)
+				checkSpecifier(node.arguments[0].text, "dynamic", node);
+			ts.forEachChild(node, visit);
+		};
+		visit(source);
+	}
+	assert.deepEqual(violations, []);
+});
+
+test("全仓 RPC 入口统一经鉴权与错误净化中间件", () => {
+	const PUBLIC_RPC: Record<string, ReadonlySet<string>> = {
+		"src/surfaces/rpc/auth-functions.ts": new Set([
+			"loadDeployment",
+			"currentUser",
+		]),
+	};
+	// 确认 createServerFn 不在 rpc/*-functions.ts 之外出现
+	const strayServerFns: string[] = [];
+	for (const file of SOURCES) {
+		if (/^src\/surfaces\/rpc\/[a-z-]+-functions\.ts$/.test(file)) continue;
+		const source = sourceFileOf(file);
+		const scan = (node: ts.Node) => {
+			if (
+				ts.isCallExpression(node) &&
+				ts.isIdentifier(node.expression) &&
+				node.expression.text === "createServerFn"
+			)
+				strayServerFns.push(file);
+			ts.forEachChild(node, scan);
+		};
+		scan(source);
+	}
+	assert.deepEqual(strayServerFns, [], "createServerFn 只能在 RPC 入口定义");
+
+	// 核对 auth-functions.ts 自身：authenticated 与 requireAbility 均套在 sanitized 之上
+	const authSource = sourceFileOf("src/surfaces/rpc/auth-functions.ts");
+	const hasSanitizedMiddleware = (node: ts.Node): boolean => {
+		let ok = false;
+		const scan = (child: ts.Node) => {
+			if (
+				ts.isCallExpression(child) &&
+				ts.isPropertyAccessExpression(child.expression) &&
+				child.expression.name.text === "middleware" &&
+				child.arguments[0] &&
+				ts.isArrayLiteralExpression(child.arguments[0]) &&
+				child.arguments[0].elements.some(
+					(el) => ts.isIdentifier(el) && el.text === "sanitized",
+				)
+			)
+				ok = true;
+			ts.forEachChild(child, scan);
+		};
+		scan(node);
+		return ok;
+	};
+	let checkedAuthenticated = false;
+	let checkedRequireAbility = false;
+	for (const stmt of authSource.statements) {
+		if (ts.isVariableStatement(stmt)) {
+			for (const decl of stmt.declarationList.declarations) {
+				if (ts.isIdentifier(decl.name) && decl.name.text === "authenticated") {
+					checkedAuthenticated = true;
+					assert.ok(
+						decl.initializer && hasSanitizedMiddleware(decl.initializer),
+						"authenticated 必须挂载 sanitized 中间件",
+					);
+				}
+			}
+		} else if (
+			ts.isFunctionDeclaration(stmt) &&
+			stmt.name?.text === "requireAbility"
+		) {
+			checkedRequireAbility = true;
+			assert.ok(
+				stmt.body && hasSanitizedMiddleware(stmt.body),
+				"requireAbility 必须挂载 sanitized 中间件",
+			);
+		}
+	}
+	assert.ok(checkedAuthenticated && checkedRequireAbility);
+
+	const rpcFiles = SOURCES.filter((file) =>
+		/^src\/surfaces\/rpc\/[a-z-]+-functions\.ts$/.test(file),
+	);
+	let checkedCount = 0;
+	const violations: string[] = [];
+
+	for (const file of rpcFiles) {
+		const source = sourceFileOf(file);
+		const isAuthFile = file === "src/surfaces/rpc/auth-functions.ts";
+		const authIdents = new Set<string>(isAuthFile ? ["authenticated"] : []);
+		const abilityFns = new Set<string>(isAuthFile ? ["requireAbility"] : []);
+		const sanitizedIdents = new Set<string>(isAuthFile ? ["sanitized"] : []);
+
+		// 收集从 ./auth-functions 导入的中间件符号
+		for (const stmt of source.statements) {
+			if (
+				!ts.isImportDeclaration(stmt) ||
+				!ts.isStringLiteral(stmt.moduleSpecifier)
+			)
+				continue;
+			if (
+				resolveSpec(file, stmt.moduleSpecifier.text) !==
+				"src/surfaces/rpc/auth-functions.ts"
+			)
+				continue;
+			const bindings = stmt.importClause?.namedBindings;
+			if (!bindings || !ts.isNamedImports(bindings)) continue;
+			for (const el of bindings.elements) {
+				if (el.isTypeOnly) continue;
+				const imported = el.propertyName?.text ?? el.name.text;
+				if (imported === "authenticated") authIdents.add(el.name.text);
+				if (imported === "requireAbility") abilityFns.add(el.name.text);
+			}
+		}
+
+		// 收集本文件顶层由 authenticated / requireAbility(...) 派生的只读别名
+		const isAuthMiddlewareExpr = (expr: ts.Expression): boolean => {
+			if (ts.isIdentifier(expr)) return authIdents.has(expr.text);
+			if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression))
+				return abilityFns.has(expr.expression.text);
+			return false;
+		};
+		for (const stmt of source.statements) {
+			if (!ts.isVariableStatement(stmt)) continue;
+			for (const decl of stmt.declarationList.declarations) {
+				if (
+					ts.isIdentifier(decl.name) &&
+					decl.initializer &&
+					isAuthMiddlewareExpr(decl.initializer)
+				)
+					authIdents.add(decl.name.text);
+			}
+		}
+
+		// 检查文件中每一处 createServerFn(...) 调用链
+		const visit = (node: ts.Node) => {
+			if (
+				ts.isCallExpression(node) &&
+				ts.isIdentifier(node.expression) &&
+				node.expression.text === "createServerFn"
+			) {
+				checkedCount++;
+				const middlewares: ts.Expression[] = [];
+				let cur: ts.Node = node;
+				while (cur.parent) {
+					if (
+						ts.isPropertyAccessExpression(cur.parent) &&
+						cur.parent.expression === cur &&
+						ts.isCallExpression(cur.parent.parent) &&
+						cur.parent.parent.expression === cur.parent
+					) {
+						const method = cur.parent.name.text;
+						const call = cur.parent.parent;
+						if (
+							method === "middleware" &&
+							call.arguments[0] &&
+							ts.isArrayLiteralExpression(call.arguments[0])
+						) {
+							for (const el of call.arguments[0].elements) middlewares.push(el);
+						}
+						cur = call;
+					} else {
+						break;
+					}
+				}
+				const fnName =
+					cur.parent &&
+					ts.isVariableDeclaration(cur.parent) &&
+					ts.isIdentifier(cur.parent.name)
+						? cur.parent.name.text
+						: "<anonymous>";
+				const isPublic = PUBLIC_RPC[file]?.has(fnName) ?? false;
+				if (middlewares.length === 0) {
+					violations.push(`${file}:${fnName} 缺少 .middleware(...)`);
+				} else if (isPublic) {
+					if (
+						!middlewares.some(
+							(m) => ts.isIdentifier(m) && sanitizedIdents.has(m.text),
+						)
+					)
+						violations.push(`${file}:${fnName}（公开白名单）缺少 sanitized`);
+				} else if (!middlewares.some(isAuthMiddlewareExpr)) {
+					violations.push(
+						`${file}:${fnName} 缺少 authenticated 或 requireAbility(...)`,
+					);
+				}
+			}
+			ts.forEachChild(node, visit);
+		};
+		visit(source);
+	}
+
+	assert.ok(checkedCount > 50, `应覆盖全部 RPC，实际仅检出 ${checkedCount}`);
+	assert.deepEqual(violations, []);
 });
 
 test("服务启动时登记模型调用的度量，开发与生产走同一个入口", () => {
@@ -251,23 +547,83 @@ function phraseReads(text: string): string[] {
 	);
 }
 
-/** 同一层里连着 experience_phrase 才算经过经历；没连的只许交出编号。 */
+/** 同一层里须以非外连接的方式连着 experience_phrase 才算经过经历；没连的只许交出编号。 */
+const innerJoinsExperiencePhrase = (level: string): boolean => {
+	// 外连接或交叉连接不能过滤掉无可见经历的说法行
+	if (
+		/\b(?:left|full|cross)\s+(?:outer\s+)?join\s+"?experience_phrase\b/i.test(
+			level,
+		) ||
+		/\b(?:right|full)\s+(?:outer\s+)?join\s+"?phrase\b/i.test(level)
+	)
+		return false;
+	return /\b(?:from|join|into|,)\s+"?experience_phrase\b/i.test(level);
+};
+
 const barePhraseReads = (text: string) =>
 	phraseReads(text).filter(
 		(level) =>
-			!/\bexperience_phrase\b/.test(level) &&
+			!innerJoinsExperiencePhrase(level) &&
 			!/^select p\.id from phrase p where /.test(level),
 	);
 
 test("说法的文字只能经看得见的经历取出：说法表自己没有行级安全", () => {
-	const importing = SOURCES.filter(
-		(file) =>
-			file !== "src/platform/db/schema.ts" &&
-			/import\s*(?:type\s*)?\{[^}]*\bphrase\b[^}]*\}\s*from\s*"#\/platform\/db\/schema"/.test(
-				readFileSync(join(ROOT, file), "utf8"),
-			),
-	);
+	const importing: string[] = [];
+	for (const file of SOURCES) {
+		if (file === "src/platform/db/schema.ts") continue;
+		const source = sourceFileOf(file);
+		const visit = (node: ts.Node) => {
+			if (
+				ts.isImportDeclaration(node) &&
+				ts.isStringLiteral(node.moduleSpecifier) &&
+				resolveSpec(file, node.moduleSpecifier.text) ===
+					"src/platform/db/schema.ts"
+			) {
+				const bindings = node.importClause?.namedBindings;
+				if (bindings && ts.isNamespaceImport(bindings)) {
+					if (file !== "src/platform/db/index.ts")
+						importing.push(`${file}（import * as）`);
+				} else if (bindings && ts.isNamedImports(bindings)) {
+					for (const el of bindings.elements) {
+						const name = el.propertyName?.text ?? el.name.text;
+						if (name === "phrase") importing.push(`${file}（导入 phrase）`);
+					}
+				}
+			} else if (
+				ts.isExportDeclaration(node) &&
+				node.moduleSpecifier &&
+				ts.isStringLiteral(node.moduleSpecifier) &&
+				resolveSpec(file, node.moduleSpecifier.text) ===
+					"src/platform/db/schema.ts"
+			) {
+				if (!node.exportClause || !ts.isNamedExports(node.exportClause))
+					importing.push(`${file}（export *）`);
+				else {
+					for (const el of node.exportClause.elements) {
+						const name = el.propertyName?.text ?? el.name.text;
+						if (name === "phrase") importing.push(`${file}（导出 phrase）`);
+					}
+				}
+			} else if (
+				ts.isCallExpression(node) &&
+				node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+				node.arguments[0] &&
+				ts.isStringLiteral(node.arguments[0]) &&
+				resolveSpec(file, node.arguments[0].text) ===
+					"src/platform/db/schema.ts"
+			) {
+				importing.push(`${file}（动态导入 schema）`);
+			}
+			ts.forEachChild(node, visit);
+		};
+		visit(source);
+	}
 	assert.deepEqual(importing, [], "不用表对象绕开下面的检查");
+	assert.doesNotMatch(
+		readFileSync(join(ROOT, "src/platform/db/index.ts"), "utf8"),
+		/\bschema\s*(?:\.\s*phrase\b|\[\s*["']phrase["']\s*\])/,
+		"db/index.ts 仅传 schema 给 drizzle，不应直接引用 schema.phrase",
+	);
 	const allowed: Record<string, RegExp> = {
 		"src/capabilities/corpus/phrases.ts":
 			/^`(?:insert into phrase |delete from phrase p )/,
@@ -294,6 +650,19 @@ test("说法的文字只能经看得见的经历取出：说法表自己没有�
 			).length,
 			1,
 			`改成 select ${leaking} 要拦得住`,
+		);
+	for (const outerJoinBypass of [
+		"select p.text from phrase p left join experience_phrase ep on ep.phrase_id = p.id",
+		"select p.text from phrase p left outer join experience_phrase ep on ep.phrase_id = p.id",
+		"select p.text from phrase p full join experience_phrase ep on ep.phrase_id = p.id",
+		"select p.text from phrase p cross join experience_phrase ep",
+		"select p.text from experience_phrase ep right join phrase p on ep.phrase_id = p.id",
+		"select p.text from experience_phrase ep full outer join phrase p on ep.phrase_id = p.id",
+	])
+		assert.equal(
+			barePhraseReads(outerJoinBypass).length,
+			1,
+			`外连接绕过要拦得住：${outerJoinBypass}`,
 		);
 });
 
@@ -480,4 +849,184 @@ test("查询编译与核验入口各自独立，确定性执行路径不触发�
 		"src/capabilities/search/verify.ts",
 	])
 		assert.ok(!seen.has(file), file);
+});
+
+test("路由内 - 前缀私有文件与目录不得跨父路由被导入", () => {
+	// 根路由器挂接全局错误兜底页是唯一允许的路由外引用
+	const ROUTER_EXEMPT = new Set([
+		"src/router.tsx → src/routes/-components/dead-end.tsx",
+	]);
+	const violations: string[] = [];
+	for (const edge of EDGES) {
+		if (!edge.to.startsWith("src/routes/")) continue;
+		const segments = relative("src/routes", edge.to).split("/");
+		for (let i = 0; i < segments.length; i++) {
+			if (!segments[i]?.startsWith("-")) continue;
+			const ownerDir =
+				i === 0 ? "src/routes" : join("src/routes", ...segments.slice(0, i));
+			if (!edge.from.startsWith(`${ownerDir}/`)) {
+				const key = `${edge.from} → ${edge.to}`;
+				if (!ROUTER_EXEMPT.has(key)) violations.push(key);
+				break;
+			}
+		}
+	}
+	assert.deepEqual(violations, []);
+});
+
+test("触及数据库或模型路由的服务端模块必须声明 server-only（schema 与纯片段助手除外）", () => {
+	const hasServerOnly = (file: string): boolean => {
+		const source = sourceFileOf(file);
+		return source.statements.some(
+			(stmt) =>
+				ts.isImportDeclaration(stmt) &&
+				ts.isStringLiteral(stmt.moduleSpecifier) &&
+				stmt.moduleSpecifier.text === "@tanstack/react-start/server-only",
+		);
+	};
+
+	// platform/db 下不接触数据库连接与运行时的纯 SQL/哈希片段文件与 schema.ts（供 drizzle-kit CJS 加载）
+	const PURE_DB_HELPERS = new Set([
+		"src/platform/db/schema.ts",
+		"src/platform/db/access.ts",
+		"src/platform/db/catalog-schema.ts",
+		"src/platform/db/catalog.ts",
+		"src/platform/db/content-key.ts",
+		"src/platform/db/identity-keys.ts",
+		"src/platform/db/person-role.ts",
+		"src/platform/db/touch-order.ts",
+	]);
+
+	// 1. platform/ai 下全部模块均须声明 server-only
+	const missingAi = SOURCES.filter(
+		(file) => file.startsWith("src/platform/ai/") && !hasServerOnly(file),
+	);
+	assert.deepEqual(missingAi, [], "platform/ai 模块都应声明 server-only");
+
+	// 2. platform/db 下除白名单外全部模块均须声明 server-only；白名单纯助手不得触碰连接池或 pg
+	const missingDb = SOURCES.filter(
+		(file) =>
+			file.startsWith("src/platform/db/") &&
+			!PURE_DB_HELPERS.has(file) &&
+			!hasServerOnly(file),
+	);
+	assert.deepEqual(missingDb, [], "platform/db 服务端模块都应声明 server-only");
+	const impureHelpers: string[] = [];
+	for (const file of PURE_DB_HELPERS) {
+		const source = sourceFileOf(file);
+		for (const stmt of source.statements) {
+			if (
+				!ts.isImportDeclaration(stmt) ||
+				!ts.isStringLiteral(stmt.moduleSpecifier)
+			)
+				continue;
+			const spec = stmt.moduleSpecifier.text;
+			const resolved = resolveSpec(file, spec);
+			if (
+				/^(?:pg|pg-boss|drizzle-orm\/node-postgres)$/.test(spec) ||
+				resolved === "src/platform/db/index.ts"
+			)
+				impureHelpers.push(`${file} → ${spec}`);
+		}
+	}
+	assert.deepEqual(impureHelpers, [], "纯 SQL/哈希助手不得引入数据库连接");
+
+	// 3. 任何非 server.ts 源码若以值导入 platform/ai/**、schema.ts 或带 server-only 的 platform/db/**，自身亦须声明 server-only
+	const serverModules = new Set(
+		SOURCES.filter(
+			(file) =>
+				file.startsWith("src/platform/ai/") ||
+				file === "src/platform/db/schema.ts" ||
+				(file.startsWith("src/platform/db/") && hasServerOnly(file)),
+		),
+	);
+	const missingCallers = [
+		...new Set(
+			EDGES.filter(
+				(edge) =>
+					!edge.typeOnly &&
+					edge.from !== "src/server.ts" &&
+					serverModules.has(edge.to) &&
+					!hasServerOnly(edge.from),
+			).map((edge) => edge.from),
+		),
+	].sort();
+	assert.deepEqual(
+		missingCallers,
+		[],
+		"触及数据库或模型端点的服务端模块须声明 server-only",
+	);
+});
+
+test("语料处理器不直连 MCP 或对话代理；搜索匹配 RPC 必须经带审计的只读能力", () => {
+	// 1. solver.ts 禁止导入 @modelcontextprotocol/* 或 runtime.ts 的 runAgent
+	const solverFile = "src/agents/corpus/solver.ts";
+	const solverSource = sourceFileOf(solverFile);
+	const solverViolations: string[] = [];
+	const scanSolver = (node: ts.Node) => {
+		if (
+			ts.isImportDeclaration(node) &&
+			ts.isStringLiteral(node.moduleSpecifier)
+		) {
+			const spec = node.moduleSpecifier.text;
+			if (spec.startsWith("@modelcontextprotocol/"))
+				solverViolations.push(`导入 ${spec}`);
+			if (resolveSpec(solverFile, spec) === "src/platform/ai/runtime.ts") {
+				const bindings = node.importClause?.namedBindings;
+				if (bindings && ts.isNamespaceImport(bindings))
+					solverViolations.push("命名空间导入 runtime.ts");
+				else if (bindings && ts.isNamedImports(bindings)) {
+					for (const el of bindings.elements) {
+						const name = el.propertyName?.text ?? el.name.text;
+						if (name === "runAgent") solverViolations.push("导入 runAgent");
+					}
+				}
+			}
+		} else if (
+			ts.isCallExpression(node) &&
+			node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+			node.arguments[0] &&
+			ts.isStringLiteral(node.arguments[0]) &&
+			node.arguments[0].text.startsWith("@modelcontextprotocol/")
+		) {
+			solverViolations.push(`动态导入 ${node.arguments[0].text}`);
+		}
+		ts.forEachChild(node, scanSolver);
+	};
+	scanSolver(solverSource);
+	assert.deepEqual(solverViolations, []);
+
+	// 2. search-functions.ts 禁止直接导入 matchInTurn，须经带审计的 readPersonMatch
+	const searchRpc = "src/surfaces/rpc/search-functions.ts";
+	const searchSource = sourceFileOf(searchRpc);
+	let importsReadPersonMatch = false;
+	const searchViolations: string[] = [];
+	const scanSearchRpc = (node: ts.Node) => {
+		if (
+			ts.isImportDeclaration(node) &&
+			ts.isStringLiteral(node.moduleSpecifier)
+		) {
+			const resolved = resolveSpec(searchRpc, node.moduleSpecifier.text);
+			const bindings = node.importClause?.namedBindings;
+			if (bindings && ts.isNamedImports(bindings)) {
+				for (const el of bindings.elements) {
+					const name = el.propertyName?.text ?? el.name.text;
+					if (name === "matchInTurn")
+						searchViolations.push(`直接导入 matchInTurn（${resolved ?? ""}）`);
+					if (
+						name === "readPersonMatch" &&
+						resolved === "src/capabilities/search/turns.ts"
+					)
+						importsReadPersonMatch = true;
+				}
+			}
+		}
+		ts.forEachChild(node, scanSearchRpc);
+	};
+	scanSearchRpc(searchSource);
+	assert.deepEqual(searchViolations, []);
+	assert.ok(
+		importsReadPersonMatch,
+		"search-functions.ts 应经 readPersonMatch 读取",
+	);
 });

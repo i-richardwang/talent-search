@@ -253,7 +253,7 @@ export class TurnCodec {
 				(key === "owner" && !["mine", "unassigned"].includes(value))
 			) {
 				const colleague = byToken(this.colleagues, value);
-				if (!colleague.assignable)
+				if (key !== "owner" && !colleague.assignable)
 					throw new DomainError("请先在可转交的同事中选择");
 				return colleague.id;
 			}

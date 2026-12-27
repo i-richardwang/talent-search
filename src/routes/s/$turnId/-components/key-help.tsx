@@ -28,7 +28,7 @@ const CHOOSE_KEY: Key = {
 const SWITCH_KEY: Key = {
 	desc: "也可以按 J、K",
 	keys: "up+down",
-	title: "切换员工",
+	title: "切换人选",
 };
 
 const PICK_KEYS: Key[] = [

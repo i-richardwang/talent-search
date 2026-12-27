@@ -1,6 +1,6 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { linkPhrases, pruneOrphanPhrases } from "#/capabilities/corpus/phrases";
+import { linkPhrases } from "#/capabilities/corpus/phrases";
 import {
 	removeOrphanPerson,
 	switchRange,
@@ -13,7 +13,7 @@ import type { PersonRole } from "#/kernel/person-status";
 import { escapeLike } from "#/kernel/sql";
 import { type ProfileVisibility, profileRangeOf } from "#/kernel/visibility";
 import { CAN_OPERATE_POOL, CAN_READ_POOL } from "#/platform/db/access";
-import { identityLock } from "#/platform/db/locks";
+import { identityLock, phraseSharedLock } from "#/platform/db/locks";
 import { PERSON_ROLE, roleMatches } from "#/platform/db/person-role";
 import {
 	asReader,
@@ -21,7 +21,6 @@ import {
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
 import { TOUCH_ORDER } from "#/platform/db/touch-order";
-import { withTransaction } from "#/platform/db/transaction";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { dueFor, FOLLOW_FIELDS, followDateFilter } from "./follow-ups";
 
@@ -37,6 +36,7 @@ export async function removeSourceIn(
 ) {
 	assertModuleEnabled("pool");
 	await identityLock(c);
+	await phraseSharedLock(c);
 	const { admin } = await lockPoolOperator(c, user);
 	const {
 		rows: [source],
@@ -71,15 +71,6 @@ export async function removeSourceIn(
 		personId: source.person_id,
 		name: source.name,
 	};
-}
-
-/** 独立事务里删一份资料；不经执行器、不记审计，只供脚本与测试直接准备数据。 */
-export async function removeSource(user: string, sourceId: string) {
-	const { removedPerson, needsDerive } = await withTransaction((c) =>
-		removeSourceIn(c, user, sourceId),
-	);
-	await pruneOrphanPhrases();
-	return { removedPerson, needsDerive };
 }
 
 export async function candidateTodos(user: string, today?: string) {

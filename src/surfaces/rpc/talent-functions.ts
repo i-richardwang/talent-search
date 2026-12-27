@@ -62,9 +62,9 @@ export const reviewResume = createServerFn({ method: "GET" })
 	.validator(z.string())
 	.handler(({ context, data }) => reviewImport(context.viewer.id, data));
 export const draftTouch = createServerFn({ method: "POST" })
-	.middleware([requireAbility("pool:operate")])
+	.middleware([requireAbility(["copilot:use"], ["pool:operate"])])
 	.validator(touchDraftRequest)
-	.handler(({ data, context }) => assistTouch(context.viewer.id, data));
+	.handler(({ data, context }) => assistTouch(context.viewer, data));
 export const recordTouch = createServerFn({ method: "POST" })
 	.middleware([requireAbility("pool:operate")])
 	.validator(

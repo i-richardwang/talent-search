@@ -2,7 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { InfoIcon, XIcon } from "lucide-react";
 import { dots } from "#/kernel/format";
 import { STATUS_FIELD } from "#/kernel/person-status";
-import type { PersonListData } from "#/kernel/sourcing-list";
+import { MEMBER_NOTE_MAX, type PersonListData } from "#/kernel/sourcing-list";
 import { StageSelect, StageTag } from "./person-status";
 import { applyList, useListMember } from "./sourcing-list-actions";
 import { ActionIcon } from "./ui/action-icon";
@@ -20,9 +20,6 @@ import { TextLink } from "./ui/text-link";
 import { Tooltip } from "./ui/tooltip";
 
 type Membership = PersonListData["members"][number];
-
-/** 与数据库清单备注长度约束保持一致。 */
-const NOTE_MAX = 500;
 
 export function ListScene({
 	listId,
@@ -72,7 +69,7 @@ export function ListScene({
 					{canEdit ? (
 						<EditableText
 							aria-label={STATUS_FIELD.memberNote}
-							maxLength={NOTE_MAX}
+							maxLength={MEMBER_NOTE_MAX}
 							multiline
 							onChangeEnd={(note) => changeNote(person, note)}
 							placeholder="添加备注"

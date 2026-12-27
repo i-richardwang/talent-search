@@ -1351,4 +1351,27 @@ describe("一次找人任务只属于发起它的账号", () => {
 			violates("search_turn_chain"),
 		);
 	});
+
+	test("settleCompile 在存储边界按 private_terms 自动补齐 assessmentMask", async () => {
+		const { settleCompile } = await import("#/capabilities/search/turn-store");
+		const { assessmentSpec } = await import("#/capabilities/search/verdict");
+		const terms = ["合成受保护词"];
+		const created = await createTurn(
+			OWNER,
+			{ kind: "sentence", text: "算法" },
+			UI_ORIGIN,
+			undefined,
+			terms,
+		);
+		assert.ok(created.compile);
+		const rawSpec: SearchSpec = { conditions: parseQuery("算法") };
+		assert.equal(rawSpec.assessmentMask, undefined);
+		assert.equal(
+			await settleCompile(created.compile, { spec: rawSpec }, []),
+			true,
+		);
+		const settled = await loadTurn(created.turnId);
+		assert.deepEqual(settled?.spec, assessmentSpec(rawSpec, terms));
+		assert.ok(settled?.spec?.assessmentMask);
+	});
 });

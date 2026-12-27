@@ -581,6 +581,58 @@ describe("人群", () => {
 		assert.match(out.said, /字段冲突 1 人/);
 		assert.match(out.said, /E1/);
 	});
+
+	for (const [field, a, b] of [
+		["linked_person_id", "P-1", "P-2"],
+		["major", "计算机", "数学"],
+		["graduation_year", "2018", "2019"],
+	] as const) {
+		test(`同工号仅 ${field} 不同也按字段冲突拒收`, () => {
+			const out = run({
+				people: [
+					{ emp_id: "E1", [field]: a } as Partial<typeof PERSON>,
+					{ emp_id: "E1", [field]: b } as Partial<typeof PERSON>,
+					{ emp_id: "E2" },
+				],
+				assignments: [
+					{ emp_id: "E1", start_date: "2020-01-01" },
+					{ emp_id: "E2", start_date: "2020-01-01" },
+				],
+			});
+
+			assert.deepEqual(
+				out.employee.map((row) => row.emp_id),
+				["E2"],
+			);
+			assert.match(out.said, /字段冲突 1 人/);
+			assert.match(out.said, /E1/);
+		});
+	}
+
+	test("完全相同的外部经历行与无 segment_key 内部经历行自动去重并报告", () => {
+		const dupExternal = {
+			emp_id: "E1",
+			start_date: "2018-01-01",
+			end_date: "2019-12-31",
+			company: "合成科技",
+			title: "工程师",
+			description: "负责后端",
+		};
+		const dupInternal = {
+			emp_id: "E1",
+			start_date: "2020-01-01",
+			end_date: "2021-12-31",
+			segment_key: "",
+		};
+		const out = run({
+			assignments: [dupInternal, dupInternal],
+			external: [dupExternal, dupExternal],
+		});
+
+		assert.equal(internal(out).length, 1);
+		assert.equal(external(out).length, 1);
+		assert.match(out.said, /经历整行重复 2 段，已去重/);
+	});
 });
 
 describe("记录", () => {

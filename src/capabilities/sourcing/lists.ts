@@ -47,7 +47,6 @@ import {
 	withCorpusSnapshot,
 	withReadSnapshot,
 } from "#/platform/db/snapshot";
-import { withTransaction } from "#/platform/db/transaction";
 import {
 	assertModuleEnabled,
 	moduleEnabled,
@@ -451,14 +450,6 @@ async function assertOwnRoot(c: PoolClient, user: string, root: string) {
 	if (!found.rowCount) throw new DomainError("找不到这次搜索");
 }
 
-/** 独立事务里改一次清单；不经执行器、不记审计，只供脚本与测试直接准备数据。 */
-export async function changeList(user: string, input: SourcingCommand) {
-	const { list, added, existing, skipped, addedIds } = await withTransaction(
-		(c) => changeListIn(c, user, input),
-	);
-	return { list, added, existing, skipped, addedIds };
-}
-
 type Linked = {
 	id: string;
 	name: string;
@@ -540,7 +531,8 @@ export async function homeLists(user: string): Promise<HomeList[]> {
 		})),
 	);
 }
-export function linkedLists(user: string, root: string) {
+export async function linkedLists(user: string, root: string) {
+	assertModuleEnabled("sourcing");
 	return withReadSnapshot(
 		{ account: user },
 		async (c) =>

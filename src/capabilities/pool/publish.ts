@@ -1,6 +1,16 @@
 import "@tanstack/react-start/server-only";
 import type { PoolClient } from "pg";
-import { appendTouch } from "#/capabilities/pool/person-touches";
+import { exactPersonId, matches } from "#/capabilities/ingestion/match";
+import {
+	activateRange,
+	createPerson,
+	isLatestInRange,
+	mergeContacts,
+	PROJECTED_COLUMNS,
+	priorInRange,
+	projected,
+	projectedParams,
+} from "#/capabilities/ingestion/profile";
 import { UI_ORIGIN } from "#/kernel/audit";
 import { DomainError } from "#/kernel/errors";
 import {
@@ -17,19 +27,10 @@ import {
 	type ProfileVisibility,
 	profileRangeOf,
 } from "#/kernel/visibility";
-import { recordPeople } from "#/platform/audit/audit";
+import { COMMAND_LABEL } from "#/kernel/workspace-ops";
+import { recordPeople, recordWorkspaceOp } from "#/platform/audit/audit";
 import { asReader, authorizedRange } from "#/platform/db/snapshot";
-import { exactPersonId, matches } from "./match";
-import {
-	activateRange,
-	createPerson,
-	isLatestInRange,
-	mergeContacts,
-	PROJECTED_COLUMNS,
-	priorInRange,
-	projected,
-	projectedParams,
-} from "./profile";
+import { appendTouch } from "./person-touches";
 
 export type ImportRow = {
 	id: string;
@@ -204,7 +205,13 @@ async function publish(
 			personIds: [id],
 			origin: UI_ORIGIN,
 		});
-	if (t.touch) await appendTouch(c, t.owner_id, id, t.touch);
+	if (t.touch && (await appendTouch(c, t.owner_id, id, t.touch)))
+		await recordWorkspaceOp(c, {
+			userId: t.owner_id,
+			text: `${COMMAND_LABEL.record_touch} 1 人`,
+			personIds: [id],
+			origin: UI_ORIGIN,
+		});
 	await c.query(
 		"update resume_import set status=$2,draft=null,touch=null,file_id=null,person_id=$3,message='' where id=$1",
 		[t.id, status, id],

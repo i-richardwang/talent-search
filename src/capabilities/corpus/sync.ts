@@ -166,8 +166,9 @@ async function reconcileExperience(client: Queryable): Promise<{
 	);
 	const experienceNew = await client.query<RegisteredRow>(
 		`insert into experience (${EXPERIENCE_COLUMNS})
-		 select ${EXPERIENCE_COLUMNS} from staged_experience s
+		 select distinct on (s.source_id, s.content_key) ${EXPERIENCE_COLUMNS} from staged_experience s
 		 where not exists (select 1 from experience e where ${SAME})
+		 order by s.source_id, s.content_key
 		 returning ${REGISTERED_COLUMNS.join(",")}`,
 	);
 	const { rows: gone } = await client.query<{ person_id: string }>(
@@ -318,8 +319,9 @@ export async function sync(
 ): Promise<void> {
 	report(`读取数据源 ${sourceConfig.name}…`);
 	const source = await loadSource(sourceConfig);
-	const data = await source.extract(report, part);
+	const data = await source.extract(report, part, signal);
 
+	signal.throwIfAborted();
 	report("");
 	report("切段与校验…");
 	const {
@@ -332,7 +334,7 @@ export async function sync(
 		companies,
 		companyAliases,
 		resolveCompany,
-	} = build(data, report);
+	} = build(data, report, undefined, signal);
 
 	signal.throwIfAborted();
 	report("");
@@ -374,7 +376,10 @@ export async function sync(
 			await linkPhrases(client, registeredLinks(counts.experienceNew));
 		return counts;
 	});
-	if (part !== "knowledge") await pruneOrphanPhrases();
+	if (part !== "knowledge") {
+		signal.throwIfAborted();
+		await pruneOrphanPhrases();
+	}
 	if (part !== "people") report(`  现行岗位序列 ${data.sequences.length} 对`);
 	if (counts)
 		report(

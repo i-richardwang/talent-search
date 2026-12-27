@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
 import type { PersonData } from "#/components/person-detail";
 import { ResumePreview, ResumeSources } from "#/components/resume-sources";
 import { abilitiesOf } from "#/kernel/auth";
@@ -355,14 +356,58 @@ describe("导出名", () => {
 
 test("产品代码和产品样式不引用设计系统", () => {
 	const root = resolve(import.meta.dirname, "../src");
+	const violations: string[] = [];
+	const hasDesignSystemText = (node: ts.Node): string | null => {
+		if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+			return node.text.includes("design-system") ? node.text : null;
+		if (ts.isTemplateExpression(node)) {
+			const raw = node.getText();
+			return raw.includes("design-system") ? raw : null;
+		}
+		return null;
+	};
 	for (const file of readdirSync(root, { recursive: true })) {
 		if (typeof file !== "string" || !/\.(tsx?|css)$/.test(file)) continue;
-		assert.doesNotMatch(
-			readFileSync(resolve(root, file), "utf8"),
-			/(?:from|import)\s*["'][^"']*design-system/,
-			`src/${file}`,
+		const content = readFileSync(resolve(root, file), "utf8");
+		if (file.endsWith(".css")) {
+			if (/(?:@import|url\s*\()\s*["']?[^"')]*design-system/.test(content))
+				violations.push(`src/${file}`);
+			continue;
+		}
+		const source = ts.createSourceFile(
+			file,
+			content,
+			ts.ScriptTarget.Latest,
+			true,
 		);
+		const visit = (node: ts.Node) => {
+			if (
+				(ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+				node.moduleSpecifier
+			) {
+				const hit = hasDesignSystemText(node.moduleSpecifier);
+				if (hit) violations.push(`src/${file}: ${hit}`);
+			} else if (
+				ts.isCallExpression(node) &&
+				(node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+					(ts.isIdentifier(node.expression) &&
+						node.expression.text === "require")) &&
+				node.arguments[0]
+			) {
+				const hit = hasDesignSystemText(node.arguments[0]);
+				if (hit) violations.push(`src/${file}: dynamic ${hit}`);
+			} else if (
+				ts.isImportTypeNode(node) &&
+				ts.isLiteralTypeNode(node.argument)
+			) {
+				const hit = hasDesignSystemText(node.argument.literal);
+				if (hit) violations.push(`src/${file}: type ${hit}`);
+			}
+			ts.forEachChild(node, visit);
+		};
+		visit(source);
 	}
+	assert.deepEqual(violations, []);
 });
 
 describe("产品图标", () => {

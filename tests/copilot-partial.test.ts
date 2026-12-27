@@ -27,8 +27,12 @@ const { planCommands, proposeSchemaFor } = await import(
 const { commitCopilotProposal, editCopilotDraft } = await import(
 	"#/capabilities/workspace/commit"
 );
-const { createCopilotSession, appendCopilotMessage, loadCopilotSession } =
-	await import("#/capabilities/workspace/sessions");
+const { loadCopilotSession } = await import(
+	"#/capabilities/workspace/sessions"
+);
+const { appendCopilotMessage, createCopilotSession } = await import(
+	"./seed-helpers"
+);
 
 const { editRows } = await import("#/capabilities/workspace/proposals");
 async function selectCopilotPerson(
@@ -942,4 +946,96 @@ test("待选行可以先改内容，选人、移除和补录不改变其余行�
 	assert.equal(row.op.personId, "PA2");
 	assert.equal(row.op.touch.notes, touch.notes);
 	assert.equal(proposalRows(chosen)[1]?.op, undefined);
+});
+
+test("旧提议混有整段改写 revise_touch 时，同卡其他合法行仍可编辑、选人与移除", async () => {
+	const res = await pool.query<{ id: string }>(
+		"select id from person_touch where author_id=$1 and person_id='PA1' limit 1",
+		[id],
+	);
+	const touchId = Number(res.rows[0]?.id);
+	assert.ok(touchId);
+	const stale: WorkspaceOp = {
+		kind: "revise_touch",
+		touchId,
+		touch: { touched: null, notes: "旧版整段覆盖", nextFollowUp: "2026-12-30" },
+	};
+	const valid: WorkspaceOp = {
+		kind: "record_touch",
+		personId: "PA2",
+		touch: { touched: null, notes: "同卡正常联系" },
+	};
+	const ambiguous = same("旧卡同行");
+	const plan = await planCommands(actor, "ui", [stale, valid]);
+	const messageId = await appendCopilotMessage(actor, sessionId, {
+		role: "assistant",
+		text: "含过时修订的旧卡",
+		proposal: {
+			operations: [stale, valid],
+			previews: plan.items,
+			ambiguous: [ambiguous],
+			digest: null,
+		},
+	});
+	const edited = await editCopilotDraft(actor, {
+		sessionId,
+		messageId,
+		revision: 0,
+		change: {
+			key: "op-1",
+			op: {
+				...valid,
+				touch: { touched: null, notes: "编辑后的备注" },
+			},
+		},
+	});
+	assert.equal(edited?.revision, 1);
+	const picked = await editCopilotDraft(actor, {
+		sessionId,
+		messageId,
+		revision: 1,
+		change: { key: "pick-0", personId: "PA3" },
+	});
+	assert.equal(picked?.revision, 2);
+	assert.equal(picked?.ambiguous[0]?.selectedPersonId, "PA3");
+	const removed = await editCopilotDraft(actor, {
+		sessionId,
+		messageId,
+		revision: 2,
+		change: { key: "op-1", remove: true },
+	});
+	assert.equal(removed?.revision, 3);
+	assert.equal(removed?.operations.length, 1);
+});
+
+test("全失败批次不递增草稿 revision，断线重发同一幂等键稳定返回原失败回执", async () => {
+	const { changeList } = await import("./seed-helpers");
+	const { list: emptyList } = await changeList(id, {
+		kind: "create_list",
+		name: "全失败重放测试清单",
+		brief: "",
+	});
+	const failing: WorkspaceOp = {
+		kind: "list_remove_member",
+		listId: emptyList,
+		personId: "PA1",
+	};
+	const batch = await proposal([failing]);
+	const req = await batch.request(["op-0"], [failing]);
+	const first = await commitCopilotProposal(actor, req);
+	assert.equal(first.status, "committed");
+	assert.equal(first.result.applied, 0);
+	assert.equal(first.result.skipped, 0);
+	assert.equal(first.result.failed, 1);
+	const afterFirst = await batch.read();
+	assert.equal(afterFirst.revision ?? 0, 0, "全失败批次不空递增 revision");
+	const replayed = await commitCopilotProposal(actor, req);
+	assert.deepEqual(replayed, first, "同幂等键断线重发命中回放而非 staleDraft");
+	const removed = await editCopilotDraft(actor, {
+		sessionId,
+		messageId: batch.messageId,
+		revision: 0,
+		change: { key: "op-0", remove: true },
+	});
+	assert.equal(removed, null);
 });

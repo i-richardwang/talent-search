@@ -57,7 +57,7 @@ const MAX_DERIVE_BATCH = 100;
 export const DERIVE_BODY_BYTES = 512 * 1024;
 export const REVIEW_BODY_BYTES = 64 * 1024;
 const REVIEW_LIMIT_MAX = 100;
-export const REVIEW_LIMIT_DEFAULT = 20;
+const REVIEW_LIMIT_DEFAULT = 20;
 
 const deriveKind = z.enum(["extract", "align"]);
 /** 领题时给出的函数版本，交卷时原样带回。 */
@@ -72,7 +72,7 @@ export const deriveClaim = z
 	})
 	.refine((v) => v.part < v.parts);
 
-export type DeriveClaim = z.output<typeof deriveClaim>;
+type DeriveClaim = z.output<typeof deriveClaim>;
 
 const id = z.int32().positive();
 function deriveAnswer<T extends z.ZodType>(result: T) {
@@ -93,13 +93,13 @@ function deriveSubmission<T extends z.ZodType>(answer: T) {
 
 /** 单条结果格式错误时按项回执 invalid，不整批拒收。 */
 export const deriveEnvelope = deriveSubmission(z.unknown());
-export type DeriveEnvelope = z.output<typeof deriveEnvelope>;
+type DeriveEnvelope = z.output<typeof deriveEnvelope>;
 
-export const reviewClaim = z.object({
+const reviewClaim = z.object({
 	limit: z.int().min(1).max(REVIEW_LIMIT_MAX).optional(),
 });
 
-export const reviewSubmission = z.object({
+const reviewSubmission = z.object({
 	id: z.int32().positive(),
 	guideIdentity: version,
 	judge: z.string(),
@@ -128,8 +128,6 @@ export const CORPUS_TOOLS = {
 		input: reviewSubmission,
 	},
 } as const;
-
-export type CorpusTool = keyof typeof CORPUS_TOOLS;
 
 type Delivery = {
 	/** 有新答案入库后立即安排下一轮应用；失败只记日志，不影响已接收的回执。 */
@@ -251,8 +249,6 @@ export async function claimDeriveBatch(claim: DeriveClaim) {
 	};
 }
 
-export type DeriveBatch = Awaited<ReturnType<typeof claimDeriveBatch>>;
-
 type Receipt =
 	| { index: number; status: "invalid" }
 	| { id: number; status: "accepted" | "conflict" | "expired" | "invalid" };
@@ -324,8 +320,6 @@ export async function submitDeriveBatch(
 	return { results: receipts };
 }
 
-export type DeriveReceipts = Awaited<ReturnType<typeof submitDeriveBatch>>;
-
 export function reviewLimitOf(url: string): number {
 	const raw = Number(new URL(url).searchParams.get("limit"));
 	if (!Number.isInteger(raw) || raw <= 0) return REVIEW_LIMIT_DEFAULT;
@@ -338,7 +332,7 @@ type PendingWord = Question & {
 	collectedAt: string;
 };
 
-export type ReviewBatch = {
+type ReviewBatch = {
 	words: PendingWord[];
 	guide: { identity: string; text: string };
 };
@@ -363,7 +357,7 @@ export async function claimReviewBatch(
 	};
 }
 
-export type ReviewOutcome =
+type ReviewOutcome =
 	| { ok: true; submission: Submission }
 	| { ok: false; why: string };
 
@@ -425,5 +419,3 @@ export function reviewReceipt(result: ReviewOutcome) {
 			return { status: result.submission, error: "这个词已经有人判过了" };
 	}
 }
-
-export type ReviewReceipt = ReturnType<typeof reviewReceipt>;

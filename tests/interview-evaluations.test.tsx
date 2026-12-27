@@ -642,7 +642,7 @@ describe("历史面试评价全链路", () => {
 			earlier.ids.length + 1,
 		);
 
-		const { removeSource } = await import("#/capabilities/pool/candidates");
+		const { removeSource } = await import("./seed-helpers");
 		const {
 			rows: [latest],
 		} = await pool.query<{ id: string }>(

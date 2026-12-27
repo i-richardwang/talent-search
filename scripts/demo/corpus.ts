@@ -10,17 +10,18 @@ import {
 	skillLinks,
 } from "#/capabilities/corpus/phrases";
 import { type Table, validate } from "#/capabilities/corpus/vocabulary-rules";
+import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
+import { importRecruitingBatch } from "#/capabilities/ingestion/recruiting-import";
+import { appendTouch } from "#/capabilities/pool/person-touches";
 import {
 	adjudicateImport,
 	classifyImport,
 	type ImportRow,
-} from "#/capabilities/ingestion/publish";
-import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
-import { importRecruitingBatch } from "#/capabilities/ingestion/recruiting-import";
-import { appendTouch } from "#/capabilities/pool/person-touches";
+} from "#/capabilities/pool/publish";
 import { highestEducation } from "#/kernel/education";
 import type { Route } from "#/kernel/experience";
 import type { Resume } from "#/kernel/resume";
+import { identityLock, phraseSharedLock } from "#/platform/db/locks";
 import { SHORT_ROUTES } from "#/platform/db/schema";
 import { withTransaction } from "#/platform/db/transaction";
 import { digest, files } from "#/platform/storage/files";
@@ -145,6 +146,8 @@ export async function publishDemoCorpus(
 		const owner = userId(input.owner);
 		const range = demoRanges[input.range];
 		return withTransaction(async (c) => {
+			await identityLock(c);
+			await phraseSharedLock(c);
 			await files.put(sha, bytes);
 			const added = await c.query<{ id: string }>(
 				`insert into resume_file(sha256,size_bytes) values($1,$2)
@@ -297,6 +300,7 @@ export async function publishDemoCorpus(
 	}
 
 	const seeded = await withTransaction(async (c) => {
+		await phraseSharedLock(c);
 		const employee = people.get(employeeHistory.empId);
 		if (!employee) throw new Error("合成样例缺少历史联系对应的员工");
 		// 模拟入职前历史联系流水：该员工当前在职，无法通过 appendTouch 登记，需直接写表

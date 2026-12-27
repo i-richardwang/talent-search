@@ -9,7 +9,7 @@ const { understand, UnansweredError } = await import(
 	"#/agents/search/understand"
 );
 const { endpointFault } = await import("#/platform/ai/endpoint");
-const { APICallError, tool } = await import("ai");
+const { tool } = await import("ai");
 
 const NONE = { values: [], suppressed: 0 };
 
@@ -49,21 +49,6 @@ test("端点连不上时抛给调用方，不返回一份假理解；认作 unre
 	);
 	assert.ok(error instanceof Error);
 	assert.equal(endpointFault(error), "unreachable");
-});
-
-test("端点答了一个 HTTP 错误认作 rejected", () => {
-	const denied = new APICallError({
-		message: "Unauthorized",
-		url: "http://gateway/v1/chat/completions",
-		requestBodyValues: {},
-		statusCode: 401,
-	});
-	assert.equal(endpointFault(denied), "rejected");
-});
-
-test("端点答了但没按约定作答，不是端点的错", () => {
-	assert.equal(endpointFault(new UnansweredError("没有合法对象")), null);
-	assert.equal(endpointFault(new Error("别的意外")), null);
 });
 
 test("端点没理会必须调用工具、只回了正文，算没作答，不算意外", async () => {

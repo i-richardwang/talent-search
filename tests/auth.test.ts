@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { executeMiddleware } from "@tanstack/react-start";
+import { createMiddleware, executeMiddleware } from "@tanstack/react-start";
 import { createServerEntry } from "@tanstack/react-start/server";
 import { runWithStartContext } from "@tanstack/start-storage-context";
 import {
@@ -12,6 +12,7 @@ import {
 	POOL_ACCESS,
 	type PoolAccess,
 } from "#/kernel/auth";
+import { DomainError } from "#/kernel/errors";
 import { ALL_MODULES, EDITION_MANIFEST } from "#/kernel/modules";
 import {
 	CAN_OPERATE_POOL,
@@ -28,7 +29,9 @@ process.env.BETTER_AUTH_SECRET =
 process.env.BETTER_AUTH_URL = "http://localhost:3100";
 
 const { getAuth, handleAuth } = await import("#/platform/auth/auth");
-const { requireAbility } = await import("#/surfaces/rpc/auth-functions");
+const { authenticated, requireAbility } = await import(
+	"#/surfaces/rpc/auth-functions"
+);
 const { requireViewer, viewer } = await import("#/platform/auth/access");
 const {
 	changeOwnPassword,
@@ -215,11 +218,39 @@ test("已发布简历隐藏不可见原件，待核对简历先检查维护能�
 	});
 	const id = "synthetic-missing";
 	const headers = await login(username);
+	headers.set("host", new URL(ORIGIN).host);
 	const ctx = {
 		context: undefined,
 		request: new Request(ORIGIN, { headers }),
 		next: () => assert.fail("原件路由应直接响应"),
 	};
+	for (const badHeaders of [
+		new Headers({ cookie: headers.get("cookie") ?? "", host: "evil.invalid" }),
+		new Headers({
+			cookie: headers.get("cookie") ?? "",
+			host: new URL(ORIGIN).host,
+			origin: "https://evil.invalid",
+		}),
+	]) {
+		const foreign = {
+			...ctx,
+			request: new Request(ORIGIN, { headers: badHeaders }),
+		};
+		const deniedOriginal: unknown = await original({
+			...foreign,
+			params: { source: id },
+			pathname: "/api/resumes/$source",
+		});
+		const deniedDraft: unknown = await draft({
+			...foreign,
+			params: { task: id },
+			pathname: "/api/resumes/pending/$task",
+		});
+		assert.ok(deniedOriginal instanceof Response);
+		assert.equal(deniedOriginal.status, 403);
+		assert.ok(deniedDraft instanceof Response);
+		assert.equal(deniedDraft.status, 403);
+	}
 	const hidden = await original({
 		...ctx,
 		params: { source: id },
@@ -250,6 +281,69 @@ test("已发布简历隐藏不可见原件，待核对简历先检查维护能�
 	const missing = await task();
 	assert.ok(missing instanceof Response);
 	assert.equal(missing.status, 404);
+});
+
+test("currentUser 与 loadDeployment 均挂载 sanitized 中间件并净化未预期异常", async () => {
+	const { readFileSync } = await import("node:fs");
+	const { GENERIC_FAILURE } = await import("#/capabilities/errors");
+	const source = readFileSync("src/surfaces/rpc/auth-functions.ts", "utf8");
+	assert.match(
+		source,
+		/export const loadDeployment = createServerFn\(\{ method: "GET" \}\)\s*\.middleware\(\[sanitized\]\)/,
+	);
+	assert.match(
+		source,
+		/export const currentUser = createServerFn\(\{ method: "GET" \}\)\s*\.middleware\(\[sanitized\]\)/,
+	);
+	const [sanitizedMiddleware] = authenticated.options.middleware ?? [];
+	assert.ok(sanitizedMiddleware);
+	const runWith = (fn: () => unknown) =>
+		runWithStartContext(
+			{
+				request: new Request(ORIGIN),
+				handlerType: "serverFn",
+				startOptions: {},
+				contextAfterGlobalMiddlewares: {},
+				getRouter: () => {
+					throw new Error("此测试不使用路由");
+				},
+			},
+			() =>
+				executeMiddleware(
+					[
+						sanitizedMiddleware,
+						createMiddleware({ type: "function" }).server(({ next }) =>
+							next({ context: { value: fn() } }),
+						),
+					],
+					"server",
+					{
+						method: "GET",
+						data: undefined,
+						serverFnMeta: { id: "test-sanitize" },
+					},
+				),
+		);
+	assert.equal(
+		((await runWith(() => null)).context as { value?: unknown }).value,
+		null,
+	);
+	const leaked = await runWith(() => {
+		throw new Error("SELECT secret FROM pg_shadow");
+	});
+	assert.ok(leaked.error instanceof Error);
+	assert.equal(leaked.error.message, GENERIC_FAILURE);
+	assert.doesNotMatch(leaked.error.message, /pg_shadow|SELECT/);
+	const domain = await runWith(() => {
+		throw new DomainError("业务拒绝");
+	});
+	assert.ok(domain.error instanceof DomainError);
+	assert.equal(domain.error.message, "业务拒绝");
+	const response = await runWith(() => {
+		throw new Response("forbidden", { status: 403 });
+	});
+	assert.ok(response.error instanceof Response);
+	assert.equal(response.error.status, 403);
 });
 
 test("只接受本站返回地址，角色必须完整匹配", () => {

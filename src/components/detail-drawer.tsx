@@ -10,7 +10,7 @@ import { Text } from "#/components/ui/text";
 
 export const DETAIL_LABEL_WIDTH = 96;
 
-const OVERLAY =
+export const DETAIL_OVERLAY =
 	'[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]';
 
 /** 一条记录的详情，放在 WorkspaceSplit 的详情栏里；Esc 关闭，打字或有弹层开着时让给它们。 */
@@ -30,7 +30,7 @@ export function DetailDrawer({
 	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
 		if (!matchesHotkey(event, "esc")) return;
 		if (isEditableTarget(document.activeElement)) return;
-		if (document.querySelector(OVERLAY)) return;
+		if (document.querySelector(DETAIL_OVERLAY)) return;
 		event.preventDefault();
 		close();
 	});

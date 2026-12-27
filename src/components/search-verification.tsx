@@ -13,7 +13,7 @@ const LABELS: Record<Assessment, string> = {
 	pending: "待核验",
 };
 
-export function VerificationBadge({
+function VerificationBadge({
 	status,
 	score,
 	busy = false,

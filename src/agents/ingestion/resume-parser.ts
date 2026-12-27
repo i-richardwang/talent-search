@@ -41,13 +41,15 @@ export function resumeParseVersion(): string {
 const partSchema = resumeSchema.extend({ name: z.string().trim().max(256) });
 
 /** 页数不多时每页都给图像；页数多时文字层够用的页只给文字，其余的连图像一起给。 */
-async function readPages(pdf: Pdf): Promise<Page[]> {
+async function readPages(pdf: Pdf, signal: AbortSignal): Promise<Page[]> {
 	const pages: Page[] = [];
 	for (let page = 1; page <= pdf.pageCount; page++) {
+		signal.throwIfAborted();
 		const text = await pdf.readPageText(page);
 		const imaged =
 			pdf.pageCount <= IMAGES_PER_CALL ||
 			text.replace(/\s/g, "").length < SPARSE_PAGE_CHARS;
+		if (imaged) signal.throwIfAborted();
 		pages.push({
 			page,
 			text,
@@ -150,17 +152,13 @@ function merged(parts: Resume[]): Resume {
 	};
 }
 
-/**
- * PDF 简历视觉解析（offline-pii 区）：整页文字与图像只发往 RESUME_* 离线端点。
- * 页面由程序读全、按固定规则配图，模型只做一件事：看完交回结构化简历；
- * 交回的内容剥离经历里的联系方式并按日期规则校验，不合格的交还模型修正一次。
- */
+/** PDF 简历视觉解析（offline-pii 区）：仅发往 RESUME_* 离线端点。 */
 export async function parseResume(
 	pdf: Pdf,
 	asOf: string,
 	signal: AbortSignal,
 ): Promise<Resume> {
-	const pages = await readPages(pdf);
+	const pages = await readPages(pdf, signal);
 	const chunks = chunked(pages);
 	const [whole] = chunks;
 	if (chunks.length === 1 && whole)

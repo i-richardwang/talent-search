@@ -70,7 +70,7 @@ test("拟联系草稿时保留原话中的业务词，遮蔽符号被拒后重�
 		};
 	});
 	try {
-		const draft = await assistTouch(actor.id, input);
+		const draft = await assistTouch(actor, input);
 		assert.equal(draft.notes, "手上有小米和李宁的 offer");
 		assert.equal(drafts.length, 2);
 		for (const body of drafts) {
@@ -79,6 +79,46 @@ test("拟联系草稿时保留原话中的业务词，遮蔽符号被拒后重�
 				body,
 				/谭合成|小米|李宁|１３８００００００００|13800000000|SYNTHETIC-WORDS/,
 			);
+		}
+	} finally {
+		finish();
+	}
+});
+
+test("拟联系草稿同时遮蔽操作人姓名、账号名与编号", async () => {
+	const opActor = actorOf(
+		{
+			id: actor.id,
+			name: "操作人合成名",
+			username: "op.synth",
+			role: null,
+			poolAccess: "operate",
+		},
+		{ kind: "session" },
+	);
+	const input = {
+		person: personId,
+		today: "2026-12-16",
+		text: `操作人合成名（op.synth / ${opActor.id}）约定下周跟进`,
+	};
+	const sent: string[] = [];
+	const finish = answerChat((_system, prompt, request) => {
+		sent.push(prompt, JSON.stringify(request));
+		return {
+			touched: input.today,
+			intent: null,
+			nextFollowUp: null,
+			notes: "约定下周跟进",
+		};
+	});
+	try {
+		const draft = await assistTouch(opActor, input);
+		assert.equal(draft.notes, "约定下周跟进");
+		assert.ok(sent.length >= 2);
+		for (const body of sent) {
+			assert.ok(!body.includes("操作人合成名"));
+			assert.ok(!body.includes("op.synth"));
+			assert.ok(!body.includes(opActor.id));
 		}
 	} finally {
 		finish();
@@ -301,5 +341,71 @@ test("查人后本地识别中断就停发，恢复后重试与后续步骤始�
 	} finally {
 		restart?.();
 		stop();
+	}
+});
+
+test("只读权限下 list_candidates 可按同事引用筛选，写操作仍须可转交同事", async () => {
+	const reader = actorOf(
+		{
+			id: await account("words_pool_reader", [ORG]),
+			name: "只读合成查看者",
+			username: "pool.reader",
+			role: null,
+			poolAccess: "read",
+		},
+		{ kind: "session" },
+	);
+	const codec = new TurnCodec(reader);
+	await codec.conversation([{ role: "user", text: "看合成跟进人的候选人" }], {
+		page: "other",
+	});
+	const projected = await codec.output("list_candidates", {
+		candidates: [{ personId, ownerName: "合成跟进人", ownerId: "peer-1" }],
+	});
+	const token = JSON.stringify(projected).match(/\[\[U\d+\]\]/)?.[0];
+	assert.ok(token, "list_candidates 应为同事签发引用");
+	const decoded = await codec.decode("list_candidates", { owner: token });
+	assert.equal(decoded.owner, "peer-1");
+	await assert.rejects(
+		codec.decode("propose_operations", {
+			rows: [{ op: { kind: "set_owner", toUserId: token } }],
+		}),
+		/可转交的同事/,
+	);
+});
+
+test("find_people 参数含前后空白时仍记录候选集供同名提议使用", async () => {
+	const touch = { touched: "2026-12-16", intent: null, notes: "沟通" };
+	const finish = answerCopilotStep((turn) => {
+		if (!turn.replies.length) return [["find_people", { q: " [[M1]] " }]];
+		if (turn.replies.length === 1)
+			return [
+				[
+					"propose_operations",
+					{
+						rows: [
+							{
+								ref: "[[M1]]",
+								reason: "需要确认人选",
+								draft: { kind: "record_touch", touch },
+							},
+						],
+					},
+				],
+			];
+		return "请确认候选人。";
+	});
+	try {
+		const answer = await runCopilotTurn(actor, {
+			context: { page: "other" },
+			today: "2026-12-16",
+			messages: [{ role: "user", text: "记录谭合成的沟通" }],
+		});
+		assert.deepEqual(
+			answer.proposal?.ambiguous[0]?.candidates.map((c) => c.personId),
+			[personId],
+		);
+	} finally {
+		finish();
 	}
 });

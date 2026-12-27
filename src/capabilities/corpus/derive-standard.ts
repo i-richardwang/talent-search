@@ -52,7 +52,7 @@ async function sequenceCatalog(client: Queryable) {
 	return catalog;
 }
 
-export function extractVersion(): string {
+function extractVersion(): string {
 	return `${EXTRACT_LABEL}:${digest(SYSTEM)}`;
 }
 

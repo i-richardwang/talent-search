@@ -10,7 +10,12 @@ export const TOUCH_INTENTS = [
 
 export type TouchIntent = (typeof TOUCH_INTENTS)[number];
 
-const note = z.string().trim().max(2000, "联系备注不能超过 2000 字");
+export const TOUCH_NOTES_MAX = 2000;
+
+const note = z
+	.string()
+	.trim()
+	.max(TOUCH_NOTES_MAX, `联系备注不能超过 ${TOUCH_NOTES_MAX} 字`);
 const details = z.strictObject({
 	touched: z.iso.date().nullable(),
 	intent: z.enum(TOUCH_INTENTS).nullish(),

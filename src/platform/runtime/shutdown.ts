@@ -15,10 +15,17 @@ const REGISTERED = Symbol.for("talent-search.shutdown");
  * 入口在构建产物之外，只能经 globalThis 约定，不能互相 import。
  */
 const BEFORE_SHUTDOWN = Symbol.for("talent-search.before-shutdown");
+const SHUTDOWN_SIGNAL = Symbol.for("talent-search.shutdown-signal");
 const registry = globalThis as {
 	[REGISTERED]?: true;
 	[BEFORE_SHUTDOWN]?: () => unknown;
+	[SHUTDOWN_SIGNAL]?: AbortController;
 };
+
+export function shutdownSignal(): AbortSignal {
+	registry[SHUTDOWN_SIGNAL] ??= new AbortController();
+	return registry[SHUTDOWN_SIGNAL].signal;
+}
 
 type Closers = {
 	abortRuns: () => Promise<void>;
@@ -51,6 +58,8 @@ export async function shutdown(
 	drainMs = DRAIN_GRACE_MS,
 ): Promise<number> {
 	let code = 0;
+	registry[SHUTDOWN_SIGNAL] ??= new AbortController();
+	registry[SHUTDOWN_SIGNAL].abort(new Error("服务正在退出"));
 	const failed = (error: unknown) => {
 		console.error("停止服务时出错：", error);
 		code = 1;

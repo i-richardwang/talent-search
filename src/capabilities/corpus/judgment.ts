@@ -200,13 +200,16 @@ export async function discardStale(
 	client: Queryable,
 	report: Report,
 	fnVersion: string,
+	signal?: AbortSignal,
 ): Promise<void> {
+	signal?.throwIfAborted();
 	const { rowCount: outdated } = await client.query(
 		"delete from review_word where fn_version <> $1",
 		[fnVersion],
 	);
 	if (outdated)
 		report(`  ${outdated} 个词的判定标准已更新，已作废并按新标准重收`);
+	signal?.throwIfAborted();
 	const { rowCount: unshareable } = await client.query(
 		`with ${SHAREABLE_WORDS}
 		 delete from review_word r

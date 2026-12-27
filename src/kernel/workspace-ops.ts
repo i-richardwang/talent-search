@@ -17,6 +17,7 @@ import {
 import {
 	copilotTouchChange,
 	TOUCH_INTENTS,
+	TOUCH_NOTES_MAX,
 	touchChangeSchema,
 	touchSchema,
 } from "./touch";
@@ -337,7 +338,7 @@ export const draftTouchFields = {
 	touched: z.iso.date().optional(),
 	nextFollowUp: z.iso.date().optional(),
 	intent: z.enum(TOUCH_INTENTS).optional(),
-	appendNotes: z.string().trim().min(1).max(2000).optional(),
+	appendNotes: z.string().trim().min(1).max(TOUCH_NOTES_MAX).optional(),
 };
 export const draftMemberFields = {
 	stage: memberStageSchema.optional(),
@@ -435,7 +436,6 @@ export const copilotStoredProposal = copilotProposal.extend({
 	ambiguous: z.array(
 		copilotAmbiguous.extend({
 			selectedPersonId: personIdSchema.optional(),
-			boundBy: proposalKey.optional(),
 			preview: operationPreview.optional(),
 		}),
 	),

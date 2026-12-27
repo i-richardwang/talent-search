@@ -15,7 +15,7 @@ import {
 import { type ProfileRange, profileRangeOf } from "#/kernel/visibility";
 import { recordPeople } from "#/platform/audit/audit";
 import { contactKeys } from "#/platform/db/identity-keys";
-import { identityLock } from "#/platform/db/locks";
+import { identityLock, phraseSharedLock } from "#/platform/db/locks";
 import { ROUND_HAS_EVALUATION } from "#/platform/db/schema";
 import {
 	asReader,
@@ -442,6 +442,7 @@ export async function importRecruitingBatch(
 	const batchLabel = options.batchLabel?.trim() || "批量导入档案";
 	const summary = await withTransaction(async (c) => {
 		await identityLock(c);
+		await phraseSharedLock(c);
 		const profiles = await importProfiles(
 			c,
 			batch,

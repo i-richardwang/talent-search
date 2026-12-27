@@ -27,13 +27,11 @@ const { resumeConversation, runCopilotTurn } = await import(
 	"#/agents/workspace/copilot"
 );
 const { visiblePeople } = await import("#/capabilities/workspace/references");
-const {
-	appendCopilotMessage,
-	beginCopilotTurn,
-	createCopilotSession,
-	finishCopilotTurn,
-	loadCopilotSession,
-} = await import("#/capabilities/workspace/sessions");
+const { beginCopilotTurn, finishCopilotTurn, loadCopilotSession } =
+	await import("#/capabilities/workspace/sessions");
+const { appendCopilotMessage, createCopilotSession } = await import(
+	"./seed-helpers"
+);
 
 const OUTSIDE = "合成集团乙";
 const P1 = "SYNTH-A";

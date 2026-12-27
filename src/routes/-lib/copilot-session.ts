@@ -310,16 +310,16 @@ export function useCopilotSession(
 		batch: CopilotBatch,
 	) {
 		setSaving(true);
-		let halted = false;
+		let committed = false;
 		try {
 			const outcome = await recordCopilotCommit({
 				data: { batch, digest, messageId, revision, operations, sessionId },
 			});
-			halted = outcome.status !== "committed";
+			committed = outcome.status === "committed";
 			return outcome;
 		} finally {
 			setSaving(false);
-			if (!halted) {
+			if (committed) {
 				reloadChat();
 				void changed(sessionId);
 			}

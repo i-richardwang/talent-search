@@ -245,7 +245,7 @@
 		content: "";
 		pointer-events: none;
 		position: absolute;
-		z-index: 1;
+		z-index: var(--z-index-raise);
 		inset-block-start: 50%;
 		inset-inline: 0;
 		height: var(--date-picker-cell-height);
@@ -264,7 +264,7 @@
 .ui-date-picker-cell-inner {
 	cursor: pointer;
 	position: relative;
-	z-index: 2;
+	z-index: calc(var(--z-index-raise) + 1);
 	display: inline-block;
 	min-width: var(--date-picker-cell-height);
 	height: var(--date-picker-cell-height);
@@ -289,7 +289,7 @@
 	&[data-today][data-in-view]::before {
 		content: "";
 		position: absolute;
-		z-index: 1;
+		z-index: var(--z-index-raise);
 		inset: 0;
 		border: 1px solid var(--color-primary);
 		border-radius: var(--radius-sm);

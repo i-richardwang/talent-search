@@ -21,15 +21,17 @@ const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
 const { personDetail, peoplePage } = await import("#/capabilities/people/data");
 const { search } = listing(await import("#/capabilities/search/search"));
-const { changePersonOwner, ownerCandidatesFor, assigneesFor } = await import(
+const { ownerCandidatesFor, assigneesFor } = await import(
 	"#/capabilities/pool/person-owners"
 );
-const { addTouch, assertTouchable } = await import(
-	"#/capabilities/pool/person-touches"
-);
+const { assertTouchable } = await import("#/capabilities/pool/person-touches");
 const { followUps } = await import("#/capabilities/pool/follow-ups");
-const { changeList, homeLists, linkedLists, listBoard, listLists } =
-	await import("#/capabilities/sourcing/lists");
+const { homeLists, linkedLists, listBoard, listLists } = await import(
+	"#/capabilities/sourcing/lists"
+);
+const { addTouch, changeList, changePersonOwner } = await import(
+	"./seed-helpers"
+);
 const { candidateBoard, candidateTodos } = await import(
 	"#/capabilities/pool/candidates"
 );
@@ -1209,4 +1211,171 @@ test("登记联系时接管：保护期外直接接管，保护期内须确认�
 	await addTouch(admin, "TK-1", touch, "direct", true);
 	assert.equal(await ownerOf(), admin);
 	await assert.rejects(addTouch(reader, "TK-1", touch, "direct"), /维护权限/);
+});
+
+test("批量 assign 对过保护期的他人跟进候选人禁止非管理员释放或转交第三方，仍允许分配无人跟进与认领给自己", async () => {
+	const { actorOf } = await import("#/platform/auth/access");
+	const { commitCommands, planCommands } = await import(
+		"#/capabilities/executor"
+	);
+	const opA = await account("assign-guard-a", [ORG]);
+	const opB = await account("assign-guard-b", [ORG]);
+	const opC = await account("assign-guard-c", [ORG]);
+	const actorA = actorOf(
+		{
+			id: opA,
+			name: "非管甲",
+			username: "assign-guard-a",
+			role: null,
+			poolAccess: "operate",
+		},
+		{ kind: "session" },
+	);
+	await addExternalCandidate({
+		personId: "ASSIGN-OTHER",
+		name: "他人跟进已过保护期",
+		range: PUBLIC_RANGE,
+		addedBy: opB,
+	});
+	await addExternalCandidate({
+		personId: "ASSIGN-FREE",
+		name: "无人跟进候选人",
+		range: PUBLIC_RANGE,
+		addedBy: opB,
+	});
+	await changePersonOwner(opB, { action: "claim", personId: "ASSIGN-OTHER" });
+	await pool.query(
+		"update person_owner set assigned_at = current_date - 30 where person_id = 'ASSIGN-OTHER'",
+	);
+	const ownerOf = async (personId: string) =>
+		(
+			await pool.query<{ owner_id: string }>(
+				"select owner_id from person_owner where person_id=$1",
+				[personId],
+			)
+		).rows[0]?.owner_id ?? null;
+
+	// 1. 过保护期后，非管理员批量释放他人跟进候选人被跳过，且提示准确（不误报对方无权查看）
+	const releaseOp = {
+		kind: "set_owner" as const,
+		mutation: {
+			action: "assign" as const,
+			people: ["ASSIGN-OTHER"],
+			toUserId: null,
+		},
+	};
+	const releasePlan = await planCommands(actorA, "ui", [releaseOp]);
+	assert.match(releasePlan.items[0]?.warning ?? "", /由他人跟进，无权操作/);
+	assert.doesNotMatch(releasePlan.items[0]?.warning ?? "", /对方无权查看/);
+	const releaseCommit = await commitCommands(actorA, "ui", [releaseOp], {
+		expectedDigest: releasePlan.digest,
+	});
+	assert.equal(releaseCommit.status, "committed");
+	assert.equal(releaseCommit.result.skipped, 1);
+	assert.equal(await ownerOf("ASSIGN-OTHER"), opB);
+
+	// 2. 非管理员批量分配给第三方 opC：他人跟进的跳过，无人跟进的成功分配给 opC
+	const toThirdOp = {
+		kind: "set_owner" as const,
+		mutation: {
+			action: "assign" as const,
+			people: ["ASSIGN-OTHER", "ASSIGN-FREE"],
+			toUserId: opC,
+		},
+	};
+	const toThirdPlan = await planCommands(actorA, "ui", [toThirdOp]);
+	assert.match(toThirdPlan.items[0]?.warning ?? "", /1 人由他人跟进，无权操作/);
+	const toThirdCommit = await commitCommands(actorA, "ui", [toThirdOp], {
+		expectedDigest: toThirdPlan.digest,
+	});
+	assert.equal(toThirdCommit.status, "committed");
+	assert.equal(toThirdCommit.result.applied, 1);
+	assert.equal(await ownerOf("ASSIGN-OTHER"), opB);
+	assert.equal(await ownerOf("ASSIGN-FREE"), opC);
+
+	// 3. 过保护期后，非管理员批量认领给自己仍允许
+	const claimSelfOp = {
+		kind: "set_owner" as const,
+		mutation: {
+			action: "assign" as const,
+			people: ["ASSIGN-OTHER"],
+			toUserId: opA,
+		},
+	};
+	const claimSelfCommit = await commitCommands(actorA, "ui", [claimSelfOp]);
+	assert.equal(claimSelfCommit.status, "committed");
+	assert.equal(claimSelfCommit.result.applied, 1);
+	assert.equal(await ownerOf("ASSIGN-OTHER"), opA);
+});
+
+test("setScope 缩窄组织范围时同事务释放失去可见性的候选人归属，仍可见的保留", async () => {
+	const { manageAccount, setUserScope } = await import(
+		"#/capabilities/admin/accounts"
+	);
+	const scopeAdmin = await account("scope-owner-admin", [ORG]);
+	await pool.query("update auth_user set role='admin' where id=$1", [
+		scopeAdmin,
+	]);
+	const narrowOp = await account("scope_narrow_op", [TECH_ORG, SALES_ORG]);
+	await seed([
+		{
+			personId: "SCOPE-EMP-TECH",
+			name: "研发组织锚点",
+			org: TECH_ORG,
+			segments: [{ title: "工程师", months: 12 }],
+		},
+		{
+			personId: "SCOPE-EMP-SALES",
+			name: "销售组织锚点",
+			org: SALES_ORG,
+			segments: [{ title: "销售", months: 12 }],
+		},
+	]);
+	await addExternalCandidate({
+		personId: "SCOPE-TECH",
+		name: "研发定向候选人",
+		range: TECH_RANGE,
+		addedBy: narrowOp,
+	});
+	await addExternalCandidate({
+		personId: "SCOPE-SALES",
+		name: "销售定向候选人",
+		range: { visibility: "org", orgPath: SALES_ORG },
+		addedBy: narrowOp,
+	});
+	await addExternalCandidate({
+		personId: "SCOPE-PUB",
+		name: "全公司可见候选人",
+		range: PUBLIC_RANGE,
+		addedBy: narrowOp,
+	});
+	for (const personId of ["SCOPE-TECH", "SCOPE-SALES", "SCOPE-PUB"])
+		await changePersonOwner(narrowOp, { action: "claim", personId });
+	const owners = async () =>
+		Object.fromEntries(
+			(
+				await pool.query<{ person_id: string; owner_id: string }>(
+					"select person_id, owner_id from person_owner where person_id = any($1)",
+					[["SCOPE-TECH", "SCOPE-SALES", "SCOPE-PUB"]],
+				)
+			).rows.map((r) => [r.person_id, r.owner_id]),
+		);
+	assert.deepEqual(await owners(), {
+		"SCOPE-TECH": narrowOp,
+		"SCOPE-SALES": narrowOp,
+		"SCOPE-PUB": narrowOp,
+	});
+	await setUserScope(scopeAdmin, "scope_narrow_op", [TECH_ORG], "operate");
+	assert.deepEqual(await owners(), {
+		"SCOPE-TECH": narrowOp,
+		"SCOPE-PUB": narrowOp,
+	});
+	await manageAccount({
+		action: "set-scope",
+		username: "scope_narrow_op",
+		orgs: [SALES_ORG],
+	});
+	assert.deepEqual(await owners(), {
+		"SCOPE-PUB": narrowOp,
+	});
 });

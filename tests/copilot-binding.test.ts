@@ -67,6 +67,34 @@ test("原话的通配符与正则字符只作字面值，未签发的引用不�
 	assert.throws(() => terms.bind({ ...bound, label: "[[M3]]" }), /原话引用/);
 });
 
+test("英文受保护词按大小写无关映射回原引用，空词集退化为恒等函数", () => {
+	const terms = new SearchTerms(["Acme"]);
+	assert.equal(
+		terms.hide("曾在 acme 与 ACME 任职"),
+		"曾在 [[M1]] 与 [[M1]] 任职",
+	);
+	assert.equal(terms.redact("曾在 acme 与 ACME 任职"), "曾在 *** 与 *** 任职");
+	assert.deepEqual(
+		terms.bind({
+			from: "experience",
+			mode: "must",
+			label: "在[[M1]]",
+			predicate: { kind: "compare", col: "company", op: "=", value: "[[M1]]" },
+		}),
+		{
+			from: "experience",
+			mode: "must",
+			label: "在Acme",
+			predicate: { kind: "compare", col: "company", op: "=", value: "Acme" },
+		},
+	);
+
+	for (const empty of [new SearchTerms([]), new SearchTerms([""])]) {
+		assert.equal(empty.hide("原样保留 Acme"), "原样保留 Acme");
+		assert.equal(empty.redact("原样保留 Acme"), "原样保留 Acme");
+	}
+});
+
 test("公司被误遮时用本地参数约束同一段经历，正式名单支持继续搜索，历史、试跑与核验不暴露原词", async () => {
 	await seed([
 		{

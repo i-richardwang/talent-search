@@ -31,7 +31,7 @@ const { importRecruitingBatch } = await import(
 	"#/capabilities/ingestion/recruiting-import"
 );
 const { personDetail } = await import("#/capabilities/people/data");
-const { removeSource } = await import("#/capabilities/pool/candidates");
+const { removeSource } = await import("./seed-helpers");
 const { runCommand } = await import("#/capabilities/executor");
 const { actorOf } = await import("#/platform/auth/access");
 const ownerActor = actorOf(

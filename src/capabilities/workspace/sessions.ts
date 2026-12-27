@@ -25,6 +25,7 @@ import {
 	type RunRow,
 	type RunStore,
 	readRunEvents,
+	releaseRuns,
 	startRun,
 	wasInterrupted,
 } from "#/platform/db/run";
@@ -33,7 +34,11 @@ import {
 	searchTurn,
 	copilotSession as session,
 } from "#/platform/db/schema";
-import { type DbExecutor, withCorpusSnapshot } from "#/platform/db/snapshot";
+import {
+	type DbExecutor,
+	withCorpusSnapshot,
+	withReadSnapshot,
+} from "#/platform/db/snapshot";
 import { assertModuleEnabled } from "#/platform/runtime/deployment";
 import { anchorSources, mergeDraft } from "./proposals";
 import { renderReferences, visibleMessages, visiblePeople } from "./references";
@@ -188,6 +193,20 @@ export function recentSessions(
 		})
 		.from(session)
 		.where(inArray(session.id, ids));
+}
+
+export async function hasCopilotSession(
+	actor: Actor,
+	sessionId: string,
+): Promise<boolean> {
+	assertModuleEnabled("copilot");
+	return withReadSnapshot({ account: actor.id }, async (client) => {
+		const { rowCount } = await client.query(
+			"select 1 from copilot_session where id = $1 and owner_id = $2 limit 1",
+			[sessionId, actor.id],
+		);
+		return (rowCount ?? 0) > 0;
+	});
 }
 
 /** 一段对话的消息，正在进行的回复另由 activeRun 指出。只读：没人收尾的回复在这里补成一条消息呈现，下次发话时才落库。 */
@@ -412,71 +431,17 @@ export function finishCopilotTurn(
 	});
 }
 
-export async function createCopilotSession(
-	actor: Actor,
-	{ title, searchRootId }: { title: string; searchRootId?: string },
-) {
-	assertModuleEnabled("copilot");
-	const [created] = await db
-		.insert(session)
-		.values({
-			ownerId: actor.id,
-			title: titleOf(title),
-			searchRootId: await ownedRoot(actor, searchRootId),
-		})
-		.returning();
-	if (!created) throw new Error("未能新建对话");
-	return summary(created);
-}
-
-type MessageInput = Omit<
-	typeof message.$inferInsert,
-	"sessionId" | "createdAt" | "id"
-> & { searchRootId?: string };
-export async function appendCopilotMessage(
-	actor: Actor,
-	sessionId: string,
-	{ searchRootId, ...input }: MessageInput,
-) {
-	assertModuleEnabled("copilot");
-	const root = await ownedRoot(
-		actor,
-		searchRootId ?? input.searches?.at(-1)?.turnId,
-	);
-	return db.transaction(async (tx) => {
-		const [row] = await tx
-			.update(session)
-			.set({
-				updatedAt: sql`clock_timestamp()`,
-				title:
-					input.role === "user"
-						? sql`coalesce(nullif(${session.title}, ''),${titleOf(input.text)})`
-						: undefined,
-				searchRootId: root
-					? sql`coalesce(${root}, ${session.searchRootId})`
-					: undefined,
-			})
-			.where(owned(actor, sessionId))
-			.returning({ id: session.id });
-		if (!row) throw new DomainError("找不到这段对话");
-		const [saved] = await tx
-			.insert(message)
-			.values({ ...input, sessionId })
-			.returning({ id: message.id });
-		if (!saved) throw new Error("未能保存消息");
-		return saved.id;
-	});
-}
-
 export async function deleteCopilotSession(actor: Actor, sessionId: string) {
 	assertModuleEnabled("copilot");
-	return db.transaction(async (tx) => {
+	const deletedRuns = await db.transaction(async (tx) => {
 		const deleted = await tx
 			.delete(session)
 			.where(owned(actor, sessionId))
 			.returning({ id: session.id });
-		if (deleted.length === 0) return false;
-		await deleteRuns(COPILOT, [sessionId], tx);
-		return true;
+		if (deleted.length === 0) return null;
+		return deleteRuns(COPILOT, [sessionId], tx);
 	});
+	if (deletedRuns === null) return false;
+	releaseRuns(deletedRuns);
+	return true;
 }

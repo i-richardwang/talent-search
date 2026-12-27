@@ -8,8 +8,20 @@ import { authOrigin } from "#/platform/auth/auth-settings";
 export function rejectForeignOrigin(request: Request): Response | null {
 	const origin = authOrigin();
 	const host = request.headers.get("host");
-	const hostname = host && URL.parse(`http://${host}`)?.hostname;
-	if (hostname !== origin.hostname) return new Response(null, { status: 403 });
+	const parsed =
+		host && !/[/?#@\s\\]|\p{Cc}|:$/u.test(host)
+			? URL.parse(`http://${host}`)
+			: null;
+	if (
+		!parsed ||
+		parsed.username ||
+		parsed.password ||
+		parsed.search ||
+		parsed.hash ||
+		parsed.pathname !== "/" ||
+		parsed.hostname !== origin.hostname
+	)
+		return new Response(null, { status: 403 });
 	const from = request.headers.get("origin");
 	if (from !== null && from !== origin.origin)
 		return new Response(null, { status: 403 });

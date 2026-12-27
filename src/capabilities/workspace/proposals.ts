@@ -158,12 +158,7 @@ function changePerson(row: Row, personId: string, rows: Row[]) {
 	const group = row.item?.groupKey;
 	const linked = group ? rows.filter((r) => r.item?.groupKey === group) : [row];
 	for (const r of linked) {
-		if (
-			r.done ||
-			r.item?.boundBy ||
-			rows.some((item) => item.item?.boundBy === r.key)
-		)
-			throw new DomainError("人选与已确认的操作不一致");
+		if (r.done) throw new DomainError("人选与已确认的操作不一致");
 		if (r.op && proposalPerson(r.op) === personId) continue;
 		const notes =
 			r.op?.kind === "record_touch"

@@ -634,7 +634,7 @@ test("草稿修正再次遮蔽，本地识别失败时两个入口都不发出�
 		),
 	);
 	try {
-		const drafted = await assistTouch(user, input);
+		const drafted = await assistTouch(actor, input);
 		assert.equal(drafted.notes, "约周五再聊");
 		assert.equal(seen.length, 2);
 		for (const body of seen)
@@ -646,7 +646,7 @@ test("草稿修正再次遮蔽，本地识别失败时两个入口都不发出�
 			throw new Error("不可公开的识别错误");
 		});
 		try {
-			await assert.rejects(assistTouch(user, input), /本地隐私保护/);
+			await assert.rejects(assistTouch(actor, input), /本地隐私保护/);
 			await assert.rejects(
 				runCopilotTurn(actor, turn(input.text)),
 				/本地隐私保护/,

@@ -3,7 +3,12 @@ import { Form } from "#/components/ui/form";
 import { TextArea } from "#/components/ui/input";
 import { Radio, RadioGroup } from "#/components/ui/radio";
 import { INTENT_UNKNOWN, STATUS_FIELD } from "#/kernel/person-status";
-import { TOUCH_INTENTS, type Touch, type TouchChange } from "#/kernel/touch";
+import {
+	TOUCH_INTENTS,
+	TOUCH_NOTES_MAX,
+	type Touch,
+	type TouchChange,
+} from "#/kernel/touch";
 
 export const emptyTouch: Touch = {
 	touched: null,
@@ -98,7 +103,7 @@ export function TouchFields<T extends TouchChange>({
 			>
 				<TextArea
 					disabled={disabled}
-					maxLength={2000}
+					maxLength={TOUCH_NOTES_MAX}
 					onChange={(e) =>
 						onChange(
 							revising

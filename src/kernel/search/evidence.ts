@@ -1,15 +1,6 @@
-import type { Route } from "#/kernel/experience";
+import { ROUTE_LABEL, type Route } from "#/kernel/experience";
 import type { Claim } from "#/kernel/search/query";
 import type { Evidence } from "./result";
-
-const ROUTE_LABEL: Record<Route, string> = {
-	role: "任职记录",
-	title: "岗位",
-	description: "简历原文",
-	skill: "技能",
-	department: "任职部门",
-	company: "公司",
-};
 
 export function routeLabel(route: Route) {
 	return ROUTE_LABEL[route];

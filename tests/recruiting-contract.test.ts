@@ -4,8 +4,10 @@ import { recruitingBatch } from "#/capabilities/ingestion/recruiting-contract";
 import {
 	educationSegmentsOf,
 	educationSummary,
+	experienceDates,
 	experienceTypeOf,
 	periods,
+	type Resume,
 	resumeSchema,
 } from "#/kernel/resume";
 
@@ -702,4 +704,44 @@ describe("简历解析 schema 向后兼容性", () => {
 			["internship", "project"],
 		);
 	});
+});
+
+test("简历核对与发布用同一个采集日和起止日期规则", () => {
+	const capturedOn = "2024-03-12";
+	const resume: Resume = {
+		name: "合成候选人",
+		school: "",
+		education: "",
+		contacts: { phone: "", email: "", wechat: "" },
+		experiences: [],
+	};
+	for (const [start, end, field, expected] of [
+		["", "至今", "start", "请填写开始日期"],
+		["2024-01", "", "end", "请填写结束日期，仍在职的标为「至今」"],
+		["2024-01", "2024-04", "end", "日期不能在未来"],
+		["2024-02", "2024-01", "end", "结束日期早于开始日期"],
+	] as const) {
+		const job = { start, end, company: "", title: "合成岗位", description: "" };
+		const edited = { ...resume, experiences: [job] };
+		assert.equal(experienceDates(job, capturedOn)[field].error, expected);
+		assert.throws(() => periods(edited, capturedOn), {
+			message: `第 1 段：${expected}`,
+		});
+	}
+	const incomplete = {
+		start: "",
+		end: "至今",
+		company: "",
+		title: "合成岗位",
+		description: "",
+	};
+	assert.deepEqual(
+		periods({ ...resume, experiences: [incomplete] }, capturedOn, "draft"),
+		[],
+	);
+	const valid = { ...incomplete, start: "2024-01", end: "2024-03" };
+	assert.equal(
+		periods({ ...resume, experiences: [valid] }, capturedOn)[0]?.endDate,
+		capturedOn,
+	);
 });

@@ -156,7 +156,7 @@ export async function editCopilotDraft(
 		const locked = await lockedProposal(tx, actor, sessionId, messageId);
 		const next = mergeDraft(locked, { revision, keys, messageId }, planned);
 		const changed = proposalRows(edited).flatMap((r) =>
-			!r.done && r.op ? [r.op] : [],
+			!r.done && r.op && !obsoleteRevision(r.op) ? [r.op] : [],
 		);
 		if (changed.length) await assertVisible(tx, actor, changed);
 		await tx.query("update copilot_message set proposal=$2 where id=$1", [
@@ -210,7 +210,11 @@ export async function commitCopilotProposal(
 				throw new DomainError("这些操作已经执行过了，请刷新对话查看结果");
 			throw error;
 		});
-		if (done.status === "committed" && !done.replayed) {
+		if (
+			done.status === "committed" &&
+			!done.replayed &&
+			done.result.applied + done.result.skipped > 0
+		) {
 			const update = progress(proposal, keys, ops, done.result.receipts);
 			await tx.query(
 				"update copilot_message set proposal = (proposal - 'completed') || $2::jsonb where id=$1",

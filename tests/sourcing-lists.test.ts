@@ -19,8 +19,10 @@ const stop = await setup();
 after(stop);
 const { pool } = await import("#/platform/db");
 const { withReadSnapshot } = await import("#/platform/db/snapshot");
-const { changeList, homeLists, linkedLists, listLists, listBoard } =
-	await import("#/capabilities/sourcing/lists");
+const { homeLists, linkedLists, listLists, listBoard } = await import(
+	"#/capabilities/sourcing/lists"
+);
+const { changeList } = await import("./seed-helpers");
 const { execute } = listing(await import("#/capabilities/search/execute"));
 const { written } = await import("./written");
 test("个人清单在搜索链、账号与人员可见范围内运行", async () => {
